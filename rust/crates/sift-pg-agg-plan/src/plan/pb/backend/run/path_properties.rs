@@ -1,8 +1,5 @@
 use crate::abi::consts::{PVC_RECURSE_AGGREGATES, PVC_RECURSE_WINDOWFUNCS};
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::host::inlines::copy_string;
 use crate::plan::host::{invoke, pg};
 use crate::plan::pb::backend::run::*;
@@ -125,14 +122,6 @@ impl RefusalNotice {
         Ok(())
     }
 }
-pub(crate) fn record_refusal(why: u32) -> Result<(), SiftError> {
-    invoke::void_u32_int(
-        sift_stats_refusal as *mut sift_abi::PgNode,
-        why as u64,
-        (-1i64) as u64,
-    )?;
-    Ok(())
-}
 pub(crate) fn scope_context(
     previous: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -144,18 +133,6 @@ pub(crate) fn scope_context(
     }
     Ok(cur.cast())
 }
-pub(crate) fn touch_transaction() -> Result<(), SiftError> {
-    invoke::void(sift_xact_touch as *mut sift_abi::PgNode)?;
-    Ok(())
-}
-pub(crate) fn extra_children(
-    plan: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr(
-        sift_plan_extra_children as *mut sift_abi::PgNode,
-        plan,
-    )?)
-}
 pub(crate) fn scope_placed(
     plan: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -165,12 +142,6 @@ pub(crate) fn scope_placed(
     Ok(invoke::ptr_ptr(
         sift_agg_scope_placed as *mut sift_abi::PgNode,
         plan,
-    )?)
-}
-pub(crate) fn tuple_count(store: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::u64_ptr(
-        tuplestore_tuple_count as *mut sift_abi::PgNode,
-        store,
     )?)
 }
 pub(crate) fn scope_unread(
@@ -225,9 +196,6 @@ pub(crate) fn clear_memo(
     invoke::void_ptr(sift_cache_delete_context as *mut sift_abi::PgNode, context)?;
     unsafe { ptr::write_bytes(slot.cast::<u8>(), 0, stride) };
     Ok(())
-}
-pub(crate) fn new_specs() -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::alloc_zero(struct_size(SZ_SIFTSCOPESPECS))
 }
 pub(crate) fn cached_specs(
     rel: u32,
@@ -345,14 +313,6 @@ pub(crate) fn materialize_scope(
     fd_set(all, FD_SIFTSCOPESPECS_N, n + 1);
     Ok(())
 }
-pub(crate) fn scope_pairs(
-    index: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr(
-        sift_scope_am_pairs as *mut sift_abi::PgNode,
-        index,
-    )?)
-}
 pub(crate) fn scope_message(
     query: *mut sift_abi::PgNode,
     pairs: *mut sift_abi::PgNode,
@@ -367,26 +327,6 @@ pub(crate) fn scope_message(
         let msg = format!("_scope: {s0} -> {s1}\0");
         Ok(copy_string(msg.as_ptr().cast_mut().cast())?)
     }
-}
-pub(crate) fn column_scope(
-    index: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr(
-        sift_col_options_scope as *mut sift_abi::PgNode,
-        index,
-    )?)
-}
-pub(crate) fn table_scope(
-    index: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr(
-        sift_table_scope_option as *mut sift_abi::PgNode,
-        index,
-    )?)
-}
-pub(crate) fn register_cache(kind: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_cache_register as *mut sift_abi::PgNode, kind)?;
-    Ok(())
 }
 pub(crate) fn memo_matches(
     slot: *mut sift_abi::PgNode,
@@ -427,18 +367,6 @@ pub(crate) fn partial_path(
     crate::plan::host::client::fd_set(par, FD_PATH_TOTAL_COST, total.to_bits());
     pg::add_partial_path(rel.cast(), par)?;
     Ok(())
-}
-pub(crate) fn secured(
-    root: *mut sift_abi::PgNode,
-    rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<bool, SiftError> {
-    Ok(invoke::bool_ptr_ptr(rel_secured as *mut sift_abi::PgNode, root, rel.cast())? != 0)
-}
-pub(crate) fn has_score(
-    root: *mut sift_abi::PgNode,
-    rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<bool, SiftError> {
-    Ok(!invoke::ptr_ptr_ptr(score_exprs as *mut sift_abi::PgNode, root, rel.cast())?.is_null())
 }
 pub fn rewrite_pass(pass: u64, query: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     use crate::plan::bridge::pt::PtRestHost;
@@ -571,31 +499,6 @@ pub(crate) fn shift_plan(context: *mut sift_abi::PgNode) -> Result<[u64; 4], Sif
     };
     Ok([parse, bri, oex, u64::from(!pr.is_null())])
 }
-pub(crate) fn in_date_range(
-    value: *mut sift_abi::PgNode,
-    bounds: &[i32],
-    low: *mut sift_abi::PgNode,
-    high: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_i32_i32_bool_ptr_ptr(
-        agg_date_in_range as *mut sift_abi::PgNode,
-        value,
-        bounds[0] as u64,
-        bounds[1] as u64,
-        0,
-        low,
-        high,
-    )?)
-}
-pub(crate) fn append_quals(
-    left: *mut sift_abi::PgNode,
-    right: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(
-        unsafe { agg_append_and_quals((left).cast(), (right).cast()) }
-            .map(|p| p.cast::<sift_abi::PgNode>())?,
-    )
-}
 pub(crate) fn place_keys(
     context: *mut sift_abi::PgNode,
     base: *mut sift_abi::PgNode,
@@ -649,10 +552,6 @@ pub(crate) fn card_ensure_col(stats: *mut sift_abi::PgNode, col: u64) -> Result<
     op_d(4, 6, ap)?;
     Ok(())
 }
-pub(crate) fn refuse_init_pg() -> Result<(), SiftError> {
-    op_d(1, 5, crate::plan::host::operations::ApPlanHooks::default())?;
-    Ok(())
-}
 pub(crate) fn plan_qual_sel(
     stmt: *mut sift_abi::PgNode,
     qual: *mut sift_abi::PgNode,
@@ -664,4 +563,139 @@ pub(crate) fn plan_qual_sel(
         .with_u(&[0, 0, scan, rel]);
     let r = op_d(4, 1, ap)?;
     Ok((r.cost, r.rows))
+}
+pub(crate) fn record_refusal(why: u32) -> Result<(), SiftError> {
+    invoke::void_u32_int(
+        sift_stats_refusal as *mut sift_abi::PgNode,
+        why as u64,
+        (-1i64) as u64,
+    )?;
+    Ok(())
+}
+pub(crate) fn touch_transaction() -> Result<(), SiftError> {
+    invoke::void(sift_xact_touch as *mut sift_abi::PgNode)?;
+    Ok(())
+}
+pub(crate) fn extra_children(
+    plan: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(invoke::ptr_ptr(
+        sift_plan_extra_children as *mut sift_abi::PgNode,
+        plan,
+    )?)
+}
+pub(crate) fn tuple_count(store: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+    Ok(invoke::u64_ptr(
+        tuplestore_tuple_count as *mut sift_abi::PgNode,
+        store,
+    )?)
+}
+pub(crate) fn new_specs() -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::alloc_zero(struct_size(SZ_SIFTSCOPESPECS))
+}
+pub(crate) fn scope_pairs(
+    index: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(invoke::ptr_ptr(
+        sift_scope_am_pairs as *mut sift_abi::PgNode,
+        index,
+    )?)
+}
+pub(crate) fn column_scope(
+    index: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(invoke::ptr_ptr(
+        sift_col_options_scope as *mut sift_abi::PgNode,
+        index,
+    )?)
+}
+pub(crate) fn table_scope(
+    index: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(invoke::ptr_ptr(
+        sift_table_scope_option as *mut sift_abi::PgNode,
+        index,
+    )?)
+}
+pub(crate) fn register_cache(kind: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    invoke::void_ptr(sift_cache_register as *mut sift_abi::PgNode, kind)?;
+    Ok(())
+}
+pub(crate) fn secured(
+    root: *mut sift_abi::PgNode,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<bool, SiftError> {
+    Ok(invoke::bool_ptr_ptr(rel_secured as *mut sift_abi::PgNode, root, rel.cast())? != 0)
+}
+pub(crate) fn has_score(
+    root: *mut sift_abi::PgNode,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<bool, SiftError> {
+    Ok(!invoke::ptr_ptr_ptr(score_exprs as *mut sift_abi::PgNode, root, rel.cast())?.is_null())
+}
+pub(crate) fn outer_ref(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    crate::ile::safety_pred::outer_refs_node_impl(node, 0)
+}
+pub(crate) fn planner_replaces(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    Ok(
+        unsafe { sift_cte_planner_replaces((node).cast(), core::ptr::null_mut()) }
+            .map(u64::from)?
+            != 0,
+    )
+}
+pub(crate) use pg::sort_expression;
+pub(crate) fn window_vars(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(pull_vars(
+        node,
+        PVC_RECURSE_AGGREGATES | PVC_RECURSE_WINDOWFUNCS | PVC_RECURSE_PLACEHOLDERS,
+    )?)
+}
+pub(crate) fn safe_quals(quals: *mut sift_abi::PgNode, flags: u8) -> Result<bool, SiftError> {
+    Ok(unsafe { sift_cte_quals_ec_safe((quals).cast(), flags) }.map(u64::from)? != 0)
+}
+pub(crate) use pg::ast_ands_implicit as and_clauses;
+pub(crate) fn contains_window(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    Ok(pg::ast_window(node)? != 0)
+}
+pub(crate) fn inlined(cte: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    Ok(invoke::bool_ptr(sift_cte_inlined as *mut sift_abi::PgNode, cte)? != 0)
+}
+pub(crate) fn folded_query(
+    cache: *mut sift_abi::PgNode,
+    query: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(invoke::ptr_ptr_ptr(
+        sift_cte_folded_query_cached as *mut sift_abi::PgNode,
+        cache,
+        query,
+    )?)
+}
+pub(crate) fn in_date_range(
+    value: *mut sift_abi::PgNode,
+    bounds: &[i32],
+    low: *mut sift_abi::PgNode,
+    high: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    Ok(invoke::bool_ptr_i32_i32_bool_ptr_ptr(
+        agg_date_in_range as *mut sift_abi::PgNode,
+        value,
+        bounds[0] as u64,
+        bounds[1] as u64,
+        0,
+        low,
+        high,
+    )?)
+}
+pub(crate) fn append_quals(
+    left: *mut sift_abi::PgNode,
+    right: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(
+        unsafe { agg_append_and_quals((left).cast(), (right).cast()) }
+            .map(|p| p.cast::<sift_abi::PgNode>())?,
+    )
+}
+pub(crate) fn refuse_init_pg() -> Result<(), SiftError> {
+    op_d(1, 5, crate::plan::host::operations::ApPlanHooks::default())?;
+    Ok(())
 }

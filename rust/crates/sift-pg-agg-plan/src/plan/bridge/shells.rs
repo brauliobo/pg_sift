@@ -29,9 +29,7 @@ use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_pg_base::pg::frame::global as pg_global;
 pub const F_ARRAY_LENGTH: u32 = 2176;
 pub const F_CARDINALITY: u32 = 3179;
-pub use crate::abi::consts::INDEX_MAX_KEYS;
-pub use crate::abi::consts::SAGG_E_ELEMS_TEXT;
-pub use crate::abi::consts::SIFT_AGG_JHELD_VATT;
+pub use crate::abi::consts::{INDEX_MAX_KEYS, SAGG_E_ELEMS_TEXT, SIFT_AGG_JHELD_VATT};
 pub use crate::plan::consts::{SAGG_E_UNNEST, SIFT_AGG_JVIRT_SPAN};
 pub use crate::plan::star::run::CSiftStarIntersectIn;
 /// Mirror of private `SiftGraceJoin` (`src/agg/expr/pg.h`).

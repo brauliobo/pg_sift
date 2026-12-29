@@ -1,7 +1,6 @@
 use super::*;
 use crate::plan::host::pg;
-use crate::plan::hybrid::state;
-use crate::plan::hybrid::store;
+use crate::plan::hybrid::{state, store};
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::host::handle;

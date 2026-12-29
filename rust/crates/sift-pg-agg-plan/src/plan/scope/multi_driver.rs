@@ -37,10 +37,6 @@ use sift_scope_plan::scope_drivers::{MultiRelTryHost, drive_multi_rel_pair_searc
 const FCLAUSE_DIST_NOTNULL: i32 = 0x0800;
 use crate::plan::consts::OID_INT8;
 #[inline]
-fn rel_joininfo_empty(rel: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(scope_pg::relation_shape(rel.cast_mut())?.2 == 0)
-}
-#[inline]
 fn map_fact_lateral_ok(
     fact: *const sift_abi::PgNode,
     map_rel: *const sift_abi::PgNode,
@@ -48,10 +44,6 @@ fn map_fact_lateral_ok(
     let fact_rti = scope_pg::relation_base(fact.cast_mut())?.0 as i32;
     let lat = scope_pg::relation_base(map_rel.cast_mut())?.2;
     bms_is_member(fact_rti, lat)
-}
-#[inline]
-fn scan_exact_float() -> Result<bool, SiftError> {
-    Ok((guc_snapshot()?.0 & 16) != 0)
 }
 struct ScratchPlan(*mut CScopePlan);
 impl ScratchPlan {
@@ -600,4 +592,10 @@ pub unsafe fn sift_agg_scope_compile_lookup_group(
             lookup_find_and_reg_group(&mut *p, g, slot_ref)
         })
     }
+}
+fn rel_joininfo_empty(rel: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+    Ok(scope_pg::relation_shape(rel.cast_mut())?.2 == 0)
+}
+fn scan_exact_float() -> Result<bool, SiftError> {
+    Ok((guc_snapshot()?.0 & 16) != 0)
 }

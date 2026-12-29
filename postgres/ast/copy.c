@@ -254,9 +254,6 @@ SiftStatus sift_ile_copy_index(uint64 arg0, uint64 arg2, uint64 arg3, void *arg4
 	done:
 		(void)0;
 	); }
-uint64 sift_ile_examine_rtes(void) { return QTW_EXAMINE_RTES_BEFORE; }
-uint64 sift_ile_skip_subqueries(void) { return QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES | QTW_IGNORE_JOINALIASES; }
-uint64 sift_ile_skip_join_aliases(void) { return QTW_IGNORE_JOINALIASES; }
 SiftStatus sift_ile_change(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] = ((arg1 == 0   ? (ChangeVarNodes(P(Node, arg0), (int)arg2, (int)arg3, 0), 0)
 				   : arg1 == 1 ? U(bms_make_singleton((int)arg0))

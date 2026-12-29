@@ -44,9 +44,6 @@ pub unsafe fn sift_rs_f6_arith_const_bound(v: f64, out: *mut SiftRsArithBound) -
     }
     true
 }
-pub fn sift_rs_f6_int_width_max_abs(bits: u8) -> f64 {
-    int_width_max_abs(bits)
-}
 pub unsafe fn sift_rs_f6_arith_binop(
     op: u8,
     a: *const SiftRsArithBound,
@@ -87,70 +84,6 @@ pub fn sift_rs_f6_advice_trunc_unit(stride_us: i64) -> *const c_char {
         _ => core::ptr::null(),
     }
 }
-pub fn sift_rs_f6_cte_alt_order_ok(
-    serial_append_needed: bool,
-    trial_has_par_append: bool,
-    full_join_order_needed: bool,
-    hoisted: i32,
-    bounded_union: bool,
-    same_join_order: bool,
-) -> bool {
-    cte_alt_order_ok(
-        serial_append_needed,
-        trial_has_par_append,
-        full_join_order_needed,
-        hoisted,
-        bounded_union,
-        same_join_order,
-    )
-}
-pub fn sift_rs_f6_cte_alt_agg_ok(
-    trial_has_agg: bool,
-    union_scans_safe: bool,
-    union_collapsed: bool,
-    left_partials: bool,
-    trial_has_family: bool,
-    plain_has_family: bool,
-) -> bool {
-    cte_alt_agg_ok(
-        trial_has_agg,
-        union_scans_safe,
-        union_collapsed,
-        left_partials,
-        trial_has_family,
-        plain_has_family,
-    )
-}
-pub fn sift_rs_f6_cte_lateral_beats(
-    order_ok: bool,
-    ds: i32,
-    db: i32,
-    cs: f64,
-    extra: f64,
-    cb: f64,
-    fuzz: f64,
-) -> bool {
-    cte_lateral_beats(order_ok, ds, db, cs, extra, cb, fuzz)
-}
-pub fn sift_rs_f6_agg_members_again(
-    members: bool,
-    reads_map_members: bool,
-    ok: bool,
-    int_casts: bool,
-    exact_values: bool,
-    members_raise: bool,
-    has_post_filter: bool,
-) -> bool {
-    agg_members_again(
-        members,
-        reads_map_members,
-        ok,
-        int_casts,
-        exact_values,
-        members_raise,
-        has_post_filter,
-    )
-}
 pub unsafe fn sift_rs_f6_star_fit_int_keys(
     src: *const i64,
     n: u32,
@@ -185,12 +118,6 @@ pub unsafe fn sift_rs_f6_star_fit_int_ranges(
         star_fit_int_ranges(l, h, tlo, thi) as u32
     }
 }
-pub fn sift_rs_f6_series_cost(pairs: f64, cpu_operator_cost: f64) -> f64 {
-    series_cost_exact(pairs, cpu_operator_cost)
-}
-pub fn sift_rs_f6_semi_rel_too_small(force: bool, pages: f64, tuples: f64) -> bool {
-    semi_rel_too_small(force, pages, tuples)
-}
 pub unsafe fn sift_rs_f6_truth_apply_op(is_not: bool, booltesttype: u8, tv: *mut u8) {
     if tv.is_null() {
         return;
@@ -210,9 +137,6 @@ pub unsafe fn sift_rs_f6_bin_band_arm_eff(pm: u8, map_mode: bool, seen: *mut u8)
         return 0;
     };
     bin_band_arm_eff(pm, map_mode, s)
-}
-pub fn sift_rs_f6_bin_band_remainder(map_mode: bool, seen: u8) -> u8 {
-    bin_band_remainder(map_mode, seen)
 }
 #[derive(Debug)]
 pub struct SiftRsF6BinBandFinalizeArgs<'a0, 'a1, 'a2, 'a3> {
@@ -293,4 +217,80 @@ pub fn sift_rs_f6_scope_shape_reason(code: u8) -> *const c_char {
         8 => c"a scan reads one scope relation: another join to a scope relation stays a join".as_ptr(),
         _ => c"the table of keys may hold a key more than once, and the join counts a row for each of them".as_ptr(),
     }
+}
+pub fn sift_rs_f6_int_width_max_abs(bits: u8) -> f64 {
+    int_width_max_abs(bits)
+}
+pub fn sift_rs_f6_cte_alt_order_ok(
+    serial_append_needed: bool,
+    trial_has_par_append: bool,
+    full_join_order_needed: bool,
+    hoisted: i32,
+    bounded_union: bool,
+    same_join_order: bool,
+) -> bool {
+    cte_alt_order_ok(
+        serial_append_needed,
+        trial_has_par_append,
+        full_join_order_needed,
+        hoisted,
+        bounded_union,
+        same_join_order,
+    )
+}
+pub fn sift_rs_f6_cte_alt_agg_ok(
+    trial_has_agg: bool,
+    union_scans_safe: bool,
+    union_collapsed: bool,
+    left_partials: bool,
+    trial_has_family: bool,
+    plain_has_family: bool,
+) -> bool {
+    cte_alt_agg_ok(
+        trial_has_agg,
+        union_scans_safe,
+        union_collapsed,
+        left_partials,
+        trial_has_family,
+        plain_has_family,
+    )
+}
+pub fn sift_rs_f6_cte_lateral_beats(
+    order_ok: bool,
+    ds: i32,
+    db: i32,
+    cs: f64,
+    extra: f64,
+    cb: f64,
+    fuzz: f64,
+) -> bool {
+    cte_lateral_beats(order_ok, ds, db, cs, extra, cb, fuzz)
+}
+pub fn sift_rs_f6_agg_members_again(
+    members: bool,
+    reads_map_members: bool,
+    ok: bool,
+    int_casts: bool,
+    exact_values: bool,
+    members_raise: bool,
+    has_post_filter: bool,
+) -> bool {
+    agg_members_again(
+        members,
+        reads_map_members,
+        ok,
+        int_casts,
+        exact_values,
+        members_raise,
+        has_post_filter,
+    )
+}
+pub fn sift_rs_f6_series_cost(pairs: f64, cpu_operator_cost: f64) -> f64 {
+    series_cost_exact(pairs, cpu_operator_cost)
+}
+pub fn sift_rs_f6_semi_rel_too_small(force: bool, pages: f64, tuples: f64) -> bool {
+    semi_rel_too_small(force, pages, tuples)
+}
+pub fn sift_rs_f6_bin_band_remainder(map_mode: bool, seen: u8) -> u8 {
+    bin_band_remainder(map_mode, seen)
 }

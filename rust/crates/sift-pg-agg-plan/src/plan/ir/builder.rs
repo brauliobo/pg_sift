@@ -33,9 +33,6 @@ pub unsafe fn sift_rs_query_ir_new(
         Box::into_raw(Box::new(SiftRsQueryIr { inner: ir }))
     }
 }
-pub unsafe fn sift_rs_query_ir_drop(ir: *mut SiftRsQueryIr) {
-    unsafe { drop_boxed(ir) };
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftRsRelDesc {
@@ -571,9 +568,6 @@ pub fn sift_rs_catalog_new() -> *mut SiftRsCatalog {
         inner: StoreCatalogSnapshot::default(),
     }))
 }
-pub unsafe fn sift_rs_catalog_drop(cat: *mut SiftRsCatalog) {
-    unsafe { drop_boxed(cat) };
-}
 #[derive(Debug)]
 pub struct SiftRsCatalogAddStoreArgs {
     pub cat: *mut SiftRsCatalog,
@@ -648,4 +642,10 @@ pub unsafe fn sift_rs_catalog_add_store(
         };
         cat_ref.inner.push(snap).0
     }
+}
+pub unsafe fn sift_rs_query_ir_drop(ir: *mut SiftRsQueryIr) {
+    unsafe { drop_boxed(ir) };
+}
+pub unsafe fn sift_rs_catalog_drop(cat: *mut SiftRsCatalog) {
+    unsafe { drop_boxed(cat) };
 }

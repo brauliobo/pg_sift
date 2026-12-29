@@ -4,8 +4,6 @@ use crate::plan::bridge::ast_helpers;
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pg_ast::pg_equal;
 use crate::plan::consts::{F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_UNNEST_ANYARRAY};
-use crate::plan::cte::leaf::fd_ptr;
-use crate::plan::cte::leaf::fd_set_ptr;
 use crate::plan::cte::leaf::{
     FD_AGG_FILTER, FD_AGG_LVLSUP, FD_ALIAS_COLNAMES, FD_CVIO_ARG, FD_FE_ARGS, FD_FROM_LIST,
     FD_FROM_QUALS, FD_JOIN_LARG, FD_JOIN_QUALS, FD_JOIN_RARG, FD_JOIN_RTI, FD_JOIN_TYPE,
@@ -19,6 +17,7 @@ use crate::plan::cte::leaf::{
     node_tags, p_bms_add, p_bms_empty, p_bms_free, p_bms_member, p_bms_members, p_lappend,
     p_list_free, p_list_len, p_list_make2, p_list_nth, p_list_slice, with_cstr,
 };
+use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::cte::tree::{
     WalkCtrl, make_bool_const, make_null_const_like, make_tle, make_var, mutate_expr, mutate_query,
     walk_children, walk_expr, walk_query,

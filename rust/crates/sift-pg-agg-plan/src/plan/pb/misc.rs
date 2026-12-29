@@ -1,16 +1,16 @@
-use super::PB_TAG_AGGREF as TAG_AGGREF;
-use super::backend;
 use super::backend::query;
+use super::{PB_TAG_AGGREF as TAG_AGGREF, backend};
 use super::{
     TAG_SUBSCR, bms_membership, list_len, list_nth, node_tag, pg_copy_object, pg_equal,
     pg_expr_walk, pg_lappend, pg_palloc,
 };
 use crate::hooks::{sift_like_needle_borrow, sift_like_parse, sift_like_shape_holds};
-use crate::plan::consts::F_ARRAY_AGG_ANYNONARRAY_WORD as F_ARRAY_AGG_ANYNONARRAY;
-use crate::plan::consts::RTE_RELATION_WORD as RTE_RELATION;
 use crate::plan::consts::{
     AGGKIND_NORMAL, BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RELOPT_OTHER_MEMBER_REL, TAG_CONST,
     TAG_OPEXPR, TAG_VAR,
+};
+use crate::plan::consts::{
+    F_ARRAY_AGG_ANYNONARRAY_WORD as F_ARRAY_AGG_ANYNONARRAY, RTE_RELATION_WORD as RTE_RELATION,
 };
 use crate::plan::host::pg;
 use core::ffi::{CStr, c_char};
@@ -27,8 +27,7 @@ const SIFT_CUT_NONE: u32 = 0;
 const SIFT_CUT_ROWS: u32 = 1;
 use sift_pg_base::abi::consts::SIFT_CUT_RANK;
 const SIFT_CUT_MAX: i32 = i32::MAX >> 3;
-use crate::plan::consts::RELKIND_RELATION_WORD as RELKIND_RELATION;
-use crate::plan::consts::SIFT_LIKE_OTHER;
+use crate::plan::consts::{RELKIND_RELATION_WORD as RELKIND_RELATION, SIFT_LIKE_OTHER};
 /// C-ABI mirror of `SiftCut` (`src/agg/order/ffi.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]

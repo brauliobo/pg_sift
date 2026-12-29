@@ -64,9 +64,6 @@ pub(crate) fn unplanned_const_call_impl(
         );
     Ok(!widen)
 }
-pub fn sublink_accumulates_arrays_impl(kind: u32, coltype: u32) -> Result<bool, SiftError> {
-    Ok(kind == ARRAY_SUBLINK && native::type_info_bool(5, u64::from(coltype))?)
-}
 pub fn hashed_test_raises_with(
     testexpr: *mut sift_abi::PgNode,
     mut raises: impl FnMut(u32, *mut sift_abi::PgNode, u32, u32) -> Result<bool, SiftError>,
@@ -228,12 +225,6 @@ pub fn query_derives_raising_impl(q: *const sift_abi::PgNode) -> Result<bool, Si
     }
     Ok(user >= 2)
 }
-pub unsafe fn agg_query_derives_raising(q: *const sift_abi::PgNode) -> bool {
-    ile_pg_entry!(true, { query_derives_raising_impl(q) })
-}
-pub(crate) fn type_user_compared_impl(typid: u32) -> Result<bool, SiftError> {
-    user_compared(typid, 0)
-}
 pub unsafe extern "C" fn agg_type_user_compared(typid: u32) -> bool {
     ile_pg_entry!(true, { type_user_compared_impl(typid) })
 }
@@ -263,9 +254,6 @@ fn constant_pattern_match(
         return Ok(true);
     }
     native::regex_bool(p as *mut _, u64::from(op_idx >= 4), u64::from(inputcollid))
-}
-pub(crate) fn type_user_range_impl(typid: u32) -> Result<bool, SiftError> {
-    user_range(typid)
 }
 pub fn builtin_call_raises_queries_impl(
     name: &str,
@@ -418,6 +406,18 @@ pub(crate) fn btree_pair_user_proc_impl(opf: u32, lt: u32, rt: u32) -> Result<bo
         || lhash >= FIRST_NORMAL_OID
         || rhash >= FIRST_NORMAL_OID
         || ord_proc >= FIRST_NORMAL_OID)
+}
+pub fn sublink_accumulates_arrays_impl(kind: u32, coltype: u32) -> Result<bool, SiftError> {
+    Ok(kind == ARRAY_SUBLINK && native::type_info_bool(5, u64::from(coltype))?)
+}
+pub(crate) fn type_user_compared_impl(typid: u32) -> Result<bool, SiftError> {
+    user_compared(typid, 0)
+}
+pub(crate) fn type_user_range_impl(typid: u32) -> Result<bool, SiftError> {
+    user_range(typid)
+}
+pub unsafe fn agg_query_derives_raising(q: *const sift_abi::PgNode) -> bool {
+    ile_pg_entry!(true, { query_derives_raising_impl(q) })
 }
 pub unsafe fn agg_btree_pair_user_proc(opf: u32, lt: u32, rt: u32) -> bool {
     ile_pg_entry!(true, { btree_pair_user_proc_impl(opf, lt, rt) })

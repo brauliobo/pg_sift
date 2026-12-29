@@ -401,14 +401,6 @@ pub fn hyb_state_detach(sh: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     )?;
     Ok(())
 }
-#[inline]
-pub fn hyb_matches_ptr(ptr: &RustHybState) -> *mut CSiftMatchKeys {
-    ptr.matches_ptr as usize as *mut CSiftMatchKeys
-}
-#[inline]
-pub fn hyb_pm_ptr(ptr: &RustHybState) -> *mut CSiftPageMatch {
-    ptr.pm_ptr as usize as *mut CSiftPageMatch
-}
 pub fn hyb_run_stats(run: u64) -> Result<CSiftHybridStats, SiftError> {
     let p = crate::plan::s1::hybrid::exec::hybrid_stats(run as usize as *mut sift_abi::PgNode)?
         .cast::<CSiftHybridStats>();
@@ -516,4 +508,10 @@ pub fn hyb_start_or_tail(
         }
         Ok(())
     }
+}
+pub fn hyb_matches_ptr(ptr: &RustHybState) -> *mut CSiftMatchKeys {
+    ptr.matches_ptr as usize as *mut CSiftMatchKeys
+}
+pub fn hyb_pm_ptr(ptr: &RustHybState) -> *mut CSiftPageMatch {
+    ptr.pm_ptr as usize as *mut CSiftPageMatch
 }

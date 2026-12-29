@@ -19,8 +19,7 @@ use crate::plan::unnest::host::{
 };
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM};
 use sift_abi::pg::{
     BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID,

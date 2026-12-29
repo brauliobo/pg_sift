@@ -27,22 +27,21 @@ pub use crate::plan::consts::F_COUNT_ANY;
 pub use sift_agg_vexpr::ast::F_COUNT_STAR;
 pub const F_SUM_INT2: u32 = 2109;
 pub use crate::abi::consts::F_DATE_TIMESTAMP;
-pub use crate::plan::consts::F_EQSEL_OID as F_EQSEL;
-pub use crate::plan::consts::F_FLOAT8_FLOAT4_OID as F_FLOAT8_FLOAT4;
 pub use crate::plan::consts::{F_DATE_PL_INTERVAL, F_ELEM_CONTAINED_BY_RANGE};
+pub use crate::plan::consts::{F_EQSEL_OID as F_EQSEL, F_FLOAT8_FLOAT4_OID as F_FLOAT8_FLOAT4};
 pub const F_FLOAT8_NUMERIC: u32 = 1746;
 pub use crate::abi::consts::DT_NOBEGIN;
-pub use crate::plan::consts::DATEVAL_NOBEGIN_LONG as DATEVAL_NOBEGIN;
-pub use crate::plan::consts::F_INT8_NUMERIC;
-pub use crate::plan::consts::F_NUMERIC_INT4_OID as F_NUMERIC_INT4;
+pub use crate::plan::consts::{
+    DATEVAL_NOBEGIN_LONG as DATEVAL_NOBEGIN, F_INT8_NUMERIC, F_NUMERIC_INT4_OID as F_NUMERIC_INT4,
+};
 pub use crate::plan::consts::{F_UNNEST_ANYARRAY, INDEX_VAR, SELF_ITEM_PTR_ATTNO};
 pub const FIRST_LOW_INVALID_HEAP_ATTNO: i32 = -7;
 pub const MAX_TUPLE_ATTR_NUMBER: i32 = 1664;
-pub use crate::plan::consts::RELKIND_PARTITIONED_TABLE_BYTE as RELKIND_PARTITIONED_TABLE;
-pub use crate::plan::consts::RELKIND_RELATION_BYTE as RELKIND_RELATION;
-pub use crate::plan::consts::RELOPT_BASEREL_ID as RELOPT_BASEREL;
-pub use crate::plan::consts::RELOPT_JOINREL_ID as RELOPT_JOINREL;
-pub use crate::plan::consts::RELOPT_OTHER_MEMBER_REL_ID as RELOPT_OTHER_MEMBER_REL;
+pub use crate::plan::consts::{
+    RELKIND_PARTITIONED_TABLE_BYTE as RELKIND_PARTITIONED_TABLE,
+    RELKIND_RELATION_BYTE as RELKIND_RELATION, RELOPT_BASEREL_ID as RELOPT_BASEREL,
+    RELOPT_JOINREL_ID as RELOPT_JOINREL, RELOPT_OTHER_MEMBER_REL_ID as RELOPT_OTHER_MEMBER_REL,
+};
 pub const RELOPT_UPPER_REL: u32 = 4;
 pub const AGG_PLAIN: u32 = 0;
 pub const AGG_SORTED: u32 = 1;
@@ -51,11 +50,12 @@ pub use crate::abi::consts::{
     PVC_INCLUDE_AGGREGATES, PVC_INCLUDE_WINDOWFUNCS, PVC_RECURSE_PLACEHOLDERS,
 };
 pub const PVC_INCLUDE_PLACEHOLDERS: i32 = 0x0010;
-pub use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
-pub use crate::plan::consts::QTW_IGNORE_CTE_SUBQUERIES_INT as QTW_IGNORE_CTE_SUBQUERIES;
-pub use crate::plan::consts::QTW_IGNORE_JOINALIASES_INT as QTW_IGNORE_JOINALIASES;
-pub use crate::plan::consts::QTW_IGNORE_RANGE_TABLE_INT as QTW_IGNORE_RANGE_TABLE;
-pub use crate::plan::consts::QTW_IGNORE_RT_SUBQUERIES_INT as QTW_IGNORE_RT_SUBQUERIES;
+pub use crate::plan::consts::{
+    QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES_INT as QTW_IGNORE_CTE_SUBQUERIES,
+    QTW_IGNORE_JOINALIASES_INT as QTW_IGNORE_JOINALIASES,
+    QTW_IGNORE_RANGE_TABLE_INT as QTW_IGNORE_RANGE_TABLE,
+    QTW_IGNORE_RT_SUBQUERIES_INT as QTW_IGNORE_RT_SUBQUERIES,
+};
 pub const QTW_DONT_COPY_QUERY: i32 = 0x40;
 pub const TYPECACHE_EQ_OPR: i32 = 0x0001;
 pub const TYPECACHE_LT_OPR: i32 = 0x0002;
@@ -67,8 +67,10 @@ pub use crate::abi::consts::{
     SIFT_AGG_BQ_RELID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JINT_VATT, SIFT_AGG_JPRES_VATT,
     SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT, SIFT_AGG_SCALE_DATUM, SIFT_AGG_SCORE_ATTNO,
 };
-pub use crate::plan::consts::SIFT_AGG_ELEM_PRESENT_ATTNO as SIFT_AGG_ELEM_PRESENT;
-pub use crate::plan::consts::SIFT_AGG_PARAM_ROWS_ID as SIFT_AGG_PARAM_ROWS;
+pub use crate::plan::consts::{
+    SIFT_AGG_ELEM_PRESENT_ATTNO as SIFT_AGG_ELEM_PRESENT,
+    SIFT_AGG_PARAM_ROWS_ID as SIFT_AGG_PARAM_ROWS,
+};
 pub use sift_pg_agg_exec::abi::par::{SIFT_AGG_ROWS_ALL, SIFT_ROWS_MORSELS};
 pub const SIFT_FUSE_PATHS_DONE: u8 = 0x01;
 pub use crate::plan::consts::SIFT_OPEN_OPS;
@@ -317,37 +319,6 @@ pub fn agg_col_class(c: &CSiftAggCol) -> u32 {
     }
 }
 #[inline]
-pub fn agg_kind_distinct(k: u32) -> bool {
-    matches!(
-        k,
-        SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
-    )
-}
-#[inline]
-pub fn agg_kind_reads_column(k: u32) -> bool {
-    !matches!(k, SAGG_COUNT_STAR | SAGG_GROUPING | SAGG_COUNT_ROWS)
-}
-#[inline]
-pub fn agg_kind_valued(k: u32) -> bool {
-    matches!(k, SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT)
-}
-#[inline]
-pub fn agg_arg_cmp_type(typid: u32) -> bool {
-    matches!(agg_class(typid), SAGG_C_I32 | SAGG_C_I64 | SAGG_C_F64) && typid != NUMERICOID
-}
-#[inline]
-pub fn agg_star_preserves_dim(mode: u32) -> bool {
-    matches!(mode, SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | 10 | 11)
-}
-#[inline]
-pub fn agg_vatt_is_json(att: i32) -> bool {
-    att >= SIFT_AGG_JVIRT_VATT
-}
-#[inline]
-pub fn agg_vatt_is_presence(att: i32) -> bool {
-    (SIFT_AGG_JPRES_VATT..SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN).contains(&att)
-}
-#[inline]
 pub fn agg_vatt_raises(att: i32) -> bool {
     const JF8: i32 = SIFT_AGG_JVIRT_VATT + 2 * SIFT_AGG_JVIRT_SPAN;
     (JF8..SIFT_AGG_JPRES_VATT).contains(&att) || att >= SIFT_AGG_JINT_VATT
@@ -398,11 +369,33 @@ pub fn agg_refused_at(p: &mut CAggPlan, why: u32, at: *mut sift_abi::PgNode) -> 
     }
     false
 }
-#[inline]
+pub fn agg_kind_distinct(k: u32) -> bool {
+    matches!(
+        k,
+        SAGG_COUNT_DISTINCT | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT
+    )
+}
+pub fn agg_kind_reads_column(k: u32) -> bool {
+    !matches!(k, SAGG_COUNT_STAR | SAGG_GROUPING | SAGG_COUNT_ROWS)
+}
+pub fn agg_kind_valued(k: u32) -> bool {
+    matches!(k, SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT)
+}
+pub fn agg_arg_cmp_type(typid: u32) -> bool {
+    matches!(agg_class(typid), SAGG_C_I32 | SAGG_C_I64 | SAGG_C_F64) && typid != NUMERICOID
+}
+pub fn agg_star_preserves_dim(mode: u32) -> bool {
+    matches!(mode, SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | 10 | 11)
+}
+pub fn agg_vatt_is_json(att: i32) -> bool {
+    att >= SIFT_AGG_JVIRT_VATT
+}
+pub fn agg_vatt_is_presence(att: i32) -> bool {
+    (SIFT_AGG_JPRES_VATT..SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN).contains(&att)
+}
 pub fn zero_col() -> CSiftAggCol {
     FromZeros::new_zeroed()
 }
-#[inline]
 pub fn zero_spec() -> CSiftAggSpec {
     FromZeros::new_zeroed()
 }

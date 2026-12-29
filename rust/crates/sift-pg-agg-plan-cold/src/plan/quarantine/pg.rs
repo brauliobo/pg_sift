@@ -31,8 +31,7 @@ use sift_pg_agg_abi::sys::crt_entry::{
 use sift_pg_agg_abi::sys_common::ERRCODE_OBJECT_NOT_IN_PREREQ;
 use sift_pg_base::abi::consts::{PG_ERROR, PG_LOG, PG_WARNING};
 use sift_pg_base::guard::call_host;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 use sift_pg_core::sys::runtime::quarantine::{C_QUAR_REASON_LEN, CQuarEntry, CQuarKey};
 use sift_quarantine::QUAR_ENTRIES;
 use std::ffi::CString;
@@ -270,48 +269,52 @@ pub unsafe fn sift_quarantine_define_gucs() {
     }
 }
 pub unsafe fn quarantine_rows_srf(fcinfo: *mut HostCallInfo) {
-    let mut r = EntryResultSet::default();
-    r.i32s_0 = 0;
-    r.p0 = fcinfo.cast();
-    unsafe { pg_global::call(|err| r.call(err)) };
-    let mut copy = vec![CQuarEntry::default(); QUAR_ENTRIES];
-    let mut live: c_int = 0;
     unsafe {
-        pg_global::result(|| {
-            sift_rs_quar_collect_and_reap(MyDatabaseId, copy.as_mut_ptr(), &mut live)
-        });
-    }
-    let mk_text = |s: *const c_char| -> u64 {
-        let mut tr = EntryResultSet::default();
-        tr.i32s_0 = 2;
-        tr.p0 = s.cast_mut().cast();
-        unsafe { pg_global::call(|err| tr.call(err)) };
-        tr.u64s_0
-    };
-    for e in &copy[..live.max(0) as usize] {
-        if !unsafe { sift_may_inspect_rel(e.indexoid) } {
-            continue;
+        let mut r = EntryResultSet::default();
+        r.i32s_0 = 0;
+        r.p0 = fcinfo.cast();
+        pg_global::call(|err| r.call(err));
+        let mut copy = vec![CQuarEntry::default(); QUAR_ENTRIES];
+        let mut live: c_int = 0;
+        {
+            pg_global::result(|| {
+                sift_rs_quar_collect_and_reap(MyDatabaseId, copy.as_mut_ptr(), &mut live)
+            });
         }
-        let mut vals: [u64; 11] = [
-            u64::from(e.indexoid),
-            u64::from(e.file.rel),
-            e.detected_at as u64,
-            u64::from(e.confirmed),
-            u64::from(e.persisted),
-            mk_text(unsafe { unpack_sql_state(e.sqlerrcode) }),
-            mk_text(e.reason.as_ptr().cast()),
-            u64::from(e.detections),
-            e.skipped_writes,
-            e.skipped_vacuums,
-            e.refused_scans,
-        ];
-        let mut nulls = [false; 11];
-        let mut pr = EntryResultSet::default();
-        pr.i32s_0 = 1;
-        pr.p0 = fcinfo.cast();
-        pr.p1 = vals.as_mut_ptr().cast();
-        pr.p2 = nulls.as_mut_ptr().cast();
-        unsafe { pg_global::call(|err| pr.call(err)) };
+        let mk_text = |s: *const c_char| -> u64 {
+            let mut tr = EntryResultSet::default();
+            tr.i32s_0 = 2;
+            tr.p0 = s.cast_mut().cast();
+            pg_global::call(|err| tr.call(err));
+            tr.u64s_0
+        };
+        for e in &copy[..live.max(0) as usize] {
+            if !sift_may_inspect_rel(e.indexoid) {
+                continue;
+            }
+            let mut vals: [u64; 11] = [
+                u64::from(e.indexoid),
+                u64::from(e.file.rel),
+                e.detected_at as u64,
+                u64::from(e.confirmed),
+                u64::from(e.persisted),
+                mk_text(unpack_sql_state(e.sqlerrcode)),
+                mk_text(e.reason.as_ptr().cast()),
+                u64::from(e.detections),
+                e.skipped_writes,
+                e.skipped_vacuums,
+                e.refused_scans,
+            ];
+            let mut nulls = [false; 11];
+            let mut pr = EntryResultSet {
+                i32s_0: 1,
+                p0: fcinfo.cast(),
+                p1: vals.as_mut_ptr().cast(),
+                p2: nulls.as_mut_ptr().cast(),
+                ..Default::default()
+            };
+            pg_global::call(|err| pr.call(err));
+        }
     }
 }
 pub unsafe fn meta_quarantined_rs(indexoid: u32) -> bool {

@@ -1,8 +1,6 @@
 pub use crate::hooks::sift_scope_legs_find;
 use crate::ile::keys_src;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, operations, pg};
 use core::mem;
@@ -186,12 +184,6 @@ pub fn cstr_to_text(p: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, S
     let len = unsafe { CStr::from_ptr(p.cast()) }.to_bytes().len() as u64;
     invoke::ptr_ptr_int(cstring_to_text_with_len as *mut sift_abi::PgNode, p, len)
 }
-pub fn is_polymorphic(ty: u32) -> bool {
-    matches!(
-        ty,
-        2276 | 2277 | 2283 | 2776 | 3500 | 3831 | 5077 | 5078 | 5079 | 5080 | 4537 | 4538
-    )
-}
 pub fn memo_publish(
     sl: *mut sift_abi::PgNode,
     cx: *mut sift_abi::PgNode,
@@ -322,10 +314,6 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
     }
 }
 
-pub(crate) fn native_kind(node: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(matches!(node, 6 | 7 | 10 | 11)))
-}
-
 pub(crate) fn leaf_holds(
     node: *mut sift_abi::PgNode,
     other: u64,
@@ -400,7 +388,7 @@ pub(crate) fn missing_column(
     let an = invoke::ptr_u32_i16_bool(get_attname as *mut sift_abi::PgNode, rid, other, 0)?;
     let s = unsafe { CStr::from_ptr(an.cast()) }.to_str().unwrap_or("");
     let msg = format!("the index does not hold the column \"{s}\"\0");
-    Ok(pg::duplicate(msg.as_ptr().cast_mut().cast())?)
+    pg::duplicate(msg.as_ptr().cast_mut().cast())
 }
 pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool, SiftError> {
     match a.action {
@@ -510,8 +498,10 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
             let rt_p = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_ROOT);
             let rl = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_REL);
             let col_fn = if a.mode != 0 && er.is_null() {
-                let mut ra = crate::plan::host::operations::ApCteHost::default();
-                ra.action = 15;
+                let mut ra = crate::plan::host::operations::ApCteHost {
+                    action: 15,
+                    ..Default::default()
+                };
                 operations::pg_cte_host(&mut ra)?;
                 ra.plan
             } else {
@@ -590,4 +580,13 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
         }
         _ => Ok(false),
     }
+}
+pub fn is_polymorphic(ty: u32) -> bool {
+    matches!(
+        ty,
+        2276 | 2277 | 2283 | 2776 | 3500 | 3831 | 5077 | 5078 | 5079 | 5080 | 4537 | 4538
+    )
+}
+pub(crate) fn native_kind(node: u64) -> Result<u64, SiftError> {
+    Ok(u64::from(matches!(node, 6 | 7 | 10 | 11)))
 }

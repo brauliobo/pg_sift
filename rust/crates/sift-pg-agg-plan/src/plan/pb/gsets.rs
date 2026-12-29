@@ -766,5 +766,4 @@ pub(super) fn text_qual_rs(
     let lim = query::text_arms() as i32;
     group::text_qual(p, ri, lim as i64)
 }
-pub(super) use group::compile_text as compile_text_rs;
-pub(super) use group::score_column as export_score_col;
+pub(super) use group::{compile_text as compile_text_rs, score_column as export_score_col};

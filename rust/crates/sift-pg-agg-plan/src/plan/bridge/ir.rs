@@ -32,14 +32,6 @@ use sift_plan_ir::pg_ast::{
     PG_RTE_SUBQUERY, PG_RTE_TABLESAMPLE, PG_RTE_VALUES, PgAstRead, PgCteInfo, PgJoinInfo, PgPtr,
     PgQueryInfo, PgRteInfo, PgVarInfo,
 };
-#[inline]
-pub fn pg_ptr(u: u64) -> PgPtr {
-    PgPtr { raw: u as *mut _ }
-}
-#[inline]
-pub fn ptr_u(p: PgPtr) -> u64 {
-    p.raw as u64
-}
 pub fn cstr_str(p: u64) -> String {
     if p == 0 {
         return String::new();
@@ -82,27 +74,6 @@ impl PgAstRead for PlIrHost {
             TAG_LIST => PG_NODE_LIST,
             _ => 0,
         }
-    }
-    fn list_len(&self, list: PgPtr) -> usize {
-        pg_ast::list_len(list)
-    }
-    fn list_nth(&self, list: PgPtr, idx: usize) -> PgPtr {
-        pg_ast::list_nth(list, idx)
-    }
-    fn list_nth_int(&self, list: PgPtr, idx: usize) -> i32 {
-        pg_ast::list_nth_int(list, idx)
-    }
-    fn list_nth_oid(&self, list: PgPtr, idx: usize) -> u32 {
-        pg_ast::list_nth_oid(list, idx)
-    }
-    fn bms_member(&self, bms: PgPtr, x: i32) -> bool {
-        pg_ast::bms_member(bms, x)
-    }
-    fn bms_empty(&self, bms: PgPtr) -> bool {
-        bms.raw.is_null()
-    }
-    fn bms_members(&self, bms: PgPtr) -> Vec<u32> {
-        pg_ast::bms_members(bms)
     }
     fn query_info(&self, q: PgPtr) -> PgQueryInfo {
         let u = q.raw.cast::<c_void>();
@@ -331,6 +302,38 @@ impl PgAstRead for PlIrHost {
             nodes::window_clause((u) as usize as u64)[1] as usize as *mut PgNode
         })
     }
+    fn collect_sublink_queries(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
+        let l = ast_helpers::collect_sublinks_impl(q.raw.cast(), 0)?;
+        let mut out = Vec::new();
+        for sl in list_to_vec(l.cast())? {
+            let sq = read::sublink_select(sl as usize as *mut sift_abi::PgNode).cast::<PgNode>();
+            if !sq.is_null() && tag_of((sq).cast()) == TAG_QUERY {
+                out.push(PgPtr::new(sq));
+            }
+        }
+        Ok(out)
+    }
+    fn list_len(&self, list: PgPtr) -> usize {
+        pg_ast::list_len(list)
+    }
+    fn list_nth(&self, list: PgPtr, idx: usize) -> PgPtr {
+        pg_ast::list_nth(list, idx)
+    }
+    fn list_nth_int(&self, list: PgPtr, idx: usize) -> i32 {
+        pg_ast::list_nth_int(list, idx)
+    }
+    fn list_nth_oid(&self, list: PgPtr, idx: usize) -> u32 {
+        pg_ast::list_nth_oid(list, idx)
+    }
+    fn bms_member(&self, bms: PgPtr, x: i32) -> bool {
+        pg_ast::bms_member(bms, x)
+    }
+    fn bms_empty(&self, bms: PgPtr) -> bool {
+        bms.raw.is_null()
+    }
+    fn bms_members(&self, bms: PgPtr) -> Vec<u32> {
+        pg_ast::bms_members(bms)
+    }
     fn equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
         pg_ast::pg_equal(a, b)
     }
@@ -346,15 +349,10 @@ impl PgAstRead for PlIrHost {
     fn bms_add(&mut self, bms: PgPtr, x: i32) -> Result<PgPtr, SiftError> {
         pg_ast::pg_bms_add(bms, x)
     }
-    fn collect_sublink_queries(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
-        let l = ast_helpers::collect_sublinks_impl(q.raw.cast(), 0)?;
-        let mut out = Vec::new();
-        for sl in list_to_vec(l.cast())? {
-            let sq = read::sublink_select(sl as usize as *mut sift_abi::PgNode).cast::<PgNode>();
-            if !sq.is_null() && tag_of((sq).cast()) == TAG_QUERY {
-                out.push(PgPtr::new(sq));
-            }
-        }
-        Ok(out)
-    }
+}
+pub fn pg_ptr(u: u64) -> PgPtr {
+    PgPtr { raw: u as *mut _ }
+}
+pub fn ptr_u(p: PgPtr) -> u64 {
+    p.raw as u64
 }

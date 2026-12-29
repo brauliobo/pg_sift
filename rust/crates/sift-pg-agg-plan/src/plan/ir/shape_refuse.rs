@@ -1,7 +1,6 @@
 use crate::plan::common::write_opt;
 use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 pub use sift_pg_agg_exec::shared::plan::ir_shape_refuse::{
     SiftDateBin, SiftDateBinShape, SiftInterval16,
 };
@@ -16,11 +15,6 @@ use sift_plan_ir::types::JoinType;
 #[derive(Debug)]
 pub struct SiftRsFilterReg {
     inner: FilterReg,
-}
-pub fn sift_rs_freg_create(max_filters: u32) -> *mut SiftRsFilterReg {
-    Box::into_raw(Box::new(SiftRsFilterReg {
-        inner: FilterReg::with_limit(max_filters as usize),
-    }))
 }
 pub unsafe extern "C" fn sift_rs_freg_drop(r: *mut SiftRsFilterReg) {
     if !r.is_null() {
@@ -154,9 +148,6 @@ const fn ssj_to_ir(t: c_int) -> JoinType {
         5 => JoinType::Anti,
         _ => JoinType::Other,
     }
-}
-pub fn sift_shape_build_bytes(rows: f64, width: f64) -> u64 {
-    shape_build_bytes(rows, width)
 }
 pub unsafe fn sift_shape_join(s: *const SiftJoinShape, join_type_out: *mut c_int) -> c_int {
     unsafe {
@@ -538,4 +529,12 @@ pub unsafe fn sift_rs_refuse_candidate_label(arm: *const c_char) -> *const c_cha
         "sift_scope" => c"Scope index".as_ptr(),
         _ => arm,
     }
+}
+pub fn sift_rs_freg_create(max_filters: u32) -> *mut SiftRsFilterReg {
+    Box::into_raw(Box::new(SiftRsFilterReg {
+        inner: FilterReg::with_limit(max_filters as usize),
+    }))
+}
+pub fn sift_shape_build_bytes(rows: f64, width: f64) -> u64 {
+    shape_build_bytes(rows, width)
 }

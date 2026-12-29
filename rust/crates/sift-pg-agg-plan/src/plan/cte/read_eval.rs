@@ -3,8 +3,6 @@ use crate::ile::jsonb;
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pg_ast::{PgCteHost, bms_members, node_kind, pg_contain_volatile};
 use crate::plan::cte::hoist::is_jsonb_srf_oid_rs;
-use crate::plan::cte::leaf::fd_ptr;
-use crate::plan::cte::leaf::fd_set_ptr;
 use crate::plan::cte::leaf::{
     FD_AGG_COLLID, FD_AGG_DIRECTARGS, FD_AGG_DISTINCT, FD_AGG_FILTER, FD_AGG_KIND, FD_AGG_LVLSUP,
     FD_AGG_ORDER, FD_AGG_TYPE, FD_COALESCE_ARGS, FD_FROM_QUALS, FD_NTEST_ARG, FD_NTEST_ISROW,
@@ -17,6 +15,7 @@ use crate::plan::cte::leaf::{
     node_tags, p_bms_add, p_bms_empty, p_bms_free, p_list_free, p_list_make3, p_list_make4,
     p_list_slice, p_ptrs_to_list,
 };
+use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::cte::left::{run_lateral_fn_after_body_ok_rs, run_rte_subquery_rs};
 use crate::plan::cte::tree::{
     WalkCtrl, body_may_raise, cte_kept, mutate_expr, planner_replaces, strip_sublinks,
@@ -252,12 +251,6 @@ impl CteReadEvalHost for PgCteHost {
         }
         (false, false, PgPtr::default())
     }
-    fn cte_body_may_raise_pg(&mut self, chk: PgPtr) -> Result<bool, SiftError> {
-        body_may_raise(chk.raw)
-    }
-    fn has_any_sublink_in_expr(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
-        expr_probe_rs(expr.raw.cast(), 1, 0, 0)
-    }
     fn query_conds_implicit(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let quals =
             fd_ptr(client::fd_ptr(q.raw.cast(), FD_Q_JOINTREE), FD_FROM_QUALS).cast::<PgNode>();
@@ -313,9 +306,6 @@ impl CteReadEvalHost for PgCteHost {
         p_bms_free(cols.cast());
         Ok(ok)
     }
-    fn grouped_bounds_ok(&mut self, q: PgPtr) -> Result<bool, SiftError> {
-        run_grouped_bounds_ok(self, q)
-    }
     fn fold_having_keeps_rows(&mut self, q: PgPtr) -> Result<(bool, bool), SiftError> {
         let (ok, having) = run_fold_consts(self, super::leaf::child(q, FD_Q_HAVING), 2, 0)?;
         if !ok {
@@ -332,9 +322,6 @@ impl CteReadEvalHost for PgCteHost {
             }
         }
         Ok((true, has_non_agg))
-    }
-    fn expr_has_early_stop_sublink(&mut self, _n: PgPtr) -> Result<bool, SiftError> {
-        Ok(false)
     }
     fn query_exprs_drop_rows(&mut self, q: PgPtr, body: PgPtr) -> Result<bool, SiftError> {
         if client::node_tags(q.raw.cast(), false).1 == NK_QUERY {
@@ -374,15 +361,6 @@ impl CteReadEvalHost for PgCteHost {
             && read::var_attno(e) as i16 == col
             && read::var_levelsup(e) == 0)
     }
-    fn te_kept_and_expr(&self, te: PgPtr, all: bool, used: PgPtr) -> (bool, PgPtr) {
-        (
-            cte_kept(te.raw.cast(), all, used.raw.cast()),
-            PgPtr::new(read::tle_expr(te.raw)),
-        )
-    }
-    fn agg_arg_has_col(&mut self, expr: PgPtr, rti: u32, col: i16) -> Result<bool, SiftError> {
-        expr_probe_rs(expr.raw.cast(), 0, rti, col)
-    }
     fn rtf_is_jsonb_srf(&mut self, rtf: PgPtr) -> Result<bool, SiftError> {
         let fe = client::fd_ptr(rtf.raw.cast(), FD_RTF_EXPR);
         Ok(node_tags(fe).1 == NK_FUNC && is_jsonb_srf_oid_rs(read::func_id(fe) as u32)?)
@@ -403,16 +381,6 @@ impl CteReadEvalHost for PgCteHost {
     fn list_free(&mut self, list: PgPtr) {
         p_list_free(list.raw.cast());
     }
-    fn list_cons(&mut self, elem: PgPtr, list: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(expressions::prepend(elem, list)?)
-    }
-    fn te_by_resno(&self, tlist: PgPtr, attno: i16) -> PgPtr {
-        PgPtr::new(
-            expressions::target_by_resno(tlist, attno as i64 as u64)
-                .map(|p: PgPtr| p.raw.cast::<PgNode>())
-                .unwrap_or(ptr::null_mut::<PgNode>()),
-        )
-    }
     fn expr_op_or_func_info(&mut self, n: PgPtr) -> Result<(u32, PgPtr), SiftError> {
         if client::node_tags(n.raw.cast(), false).1 == NK_OP {
             pg::ast_set_op(n.raw.cast())?;
@@ -426,9 +394,6 @@ impl CteReadEvalHost for PgCteHost {
                 PgPtr::new(read::func_args(n.raw).cast()),
             ))
         }
-    }
-    fn expr_may_raise(&mut self, q: PgPtr, n: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::query_expr_raises(q, n)? != 0)
     }
     fn aggref_float_info(&mut self, a: PgPtr) -> Result<(u32, u32, PgPtr), SiftError> {
         let p = a.raw.cast::<sift_abi::PgNode>();
@@ -453,12 +418,6 @@ impl CteReadEvalHost for PgCteHost {
             fd_ptr(p, FD_AGG_FILTER),
         )? as usize as *mut PgNode;
         Ok((fid, flags, PgPtr::new(l3)))
-    }
-    fn te_expr_only(&self, te: PgPtr) -> (bool, PgPtr) {
-        (
-            read::tle_resjunk(te.raw) != 0,
-            PgPtr::new(read::tle_expr(te.raw)),
-        )
     }
     fn prepare_chk_query(
         &mut self,
@@ -502,9 +461,6 @@ impl CteReadEvalHost for PgCteHost {
             stripped,
         ))
     }
-    fn join_quals_raise(&mut self, _chk: PgPtr) -> Result<bool, SiftError> {
-        Ok(false)
-    }
     fn rte_fn_raises(&mut self, chk: PgPtr, rte: PgPtr) -> Result<bool, SiftError> {
         let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
         let nq = expressions::alloc_zero(q_sz)?.cast::<PgNode>();
@@ -514,32 +470,6 @@ impl CteReadEvalHost for PgCteHost {
             checks::query_expr_raises(PgPtr::new(nq), super::leaf::child(rte, FD_RTE_FUNCS))? != 0;
         pg::free(nq.cast::<sift_abi::PgNode>())?;
         Ok(r)
-    }
-    fn lateral_fn_after_body_ok(
-        &mut self,
-        f: PgPtr,
-        rte: PgPtr,
-        uncond_reach: PgPtr,
-        stack: PgPtr,
-        parents_tf: PgPtr,
-        owner: PgPtr,
-        body: PgPtr,
-        name: PgPtr,
-        safe_queries: PgPtr,
-        where_raises_non_exact: bool,
-    ) -> Result<(bool, bool), SiftError> {
-        run_lateral_fn_after_body_ok_rs(
-            (f.raw) as usize as u64,
-            (rte.raw) as usize as u64,
-            uncond_reach.raw.cast(),
-            stack.raw.cast(),
-            parents_tf.raw.cast(),
-            owner.raw.cast(),
-            body.raw.cast(),
-            name.raw.cast(),
-            safe_queries.raw.cast(),
-            where_raises_non_exact,
-        )
     }
     fn rte_other_raises(&mut self, chk: PgPtr, rte: PgPtr) -> Result<bool, SiftError> {
         let rk = read::rte_kind(rte.raw);
@@ -566,9 +496,6 @@ impl CteReadEvalHost for PgCteHost {
             }
         }
         Ok(r)
-    }
-    fn where_qual_raises(&mut self, chk: PgPtr, qual: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::query_qual_raises(chk, qual)? != 0)
     }
     fn pull_expr_varnos(&mut self, expr: PgPtr) -> Result<(BTreeSet<u32>, bool, bool), SiftError> {
         let bms = expressions::varnos(expr)?.raw;
@@ -603,12 +530,6 @@ impl CteReadEvalHost for PgCteHost {
             return Ok(true);
         }
         Ok(false)
-    }
-    fn tlist_may_raise(&mut self, chk: PgPtr) -> Result<bool, SiftError> {
-        Ok(
-            checks::query_expr_raises(chk, PgPtr::new(read::query_target_list(chk.raw).cast()))?
-                != 0,
-        )
     }
     fn inspect_tlist_entry(
         &mut self,
@@ -648,6 +569,84 @@ impl CteReadEvalHost for PgCteHost {
             out.stripped_may_raise = checks::query_expr_raises(chk, PgPtr::new(stripped))? != 0;
         }
         Ok(out)
+    }
+    fn te_kept_and_expr(&self, te: PgPtr, all: bool, used: PgPtr) -> (bool, PgPtr) {
+        (
+            cte_kept(te.raw.cast(), all, used.raw.cast()),
+            PgPtr::new(read::tle_expr(te.raw)),
+        )
+    }
+    fn te_by_resno(&self, tlist: PgPtr, attno: i16) -> PgPtr {
+        PgPtr::new(
+            expressions::target_by_resno(tlist, attno as i64 as u64)
+                .map(|p: PgPtr| p.raw.cast::<PgNode>())
+                .unwrap_or(ptr::null_mut::<PgNode>()),
+        )
+    }
+    fn te_expr_only(&self, te: PgPtr) -> (bool, PgPtr) {
+        (
+            read::tle_resjunk(te.raw) != 0,
+            PgPtr::new(read::tle_expr(te.raw)),
+        )
+    }
+    fn cte_body_may_raise_pg(&mut self, chk: PgPtr) -> Result<bool, SiftError> {
+        body_may_raise(chk.raw)
+    }
+    fn has_any_sublink_in_expr(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
+        expr_probe_rs(expr.raw.cast(), 1, 0, 0)
+    }
+    fn grouped_bounds_ok(&mut self, q: PgPtr) -> Result<bool, SiftError> {
+        run_grouped_bounds_ok(self, q)
+    }
+    fn expr_has_early_stop_sublink(&mut self, _n: PgPtr) -> Result<bool, SiftError> {
+        Ok(false)
+    }
+    fn agg_arg_has_col(&mut self, expr: PgPtr, rti: u32, col: i16) -> Result<bool, SiftError> {
+        expr_probe_rs(expr.raw.cast(), 0, rti, col)
+    }
+    fn list_cons(&mut self, elem: PgPtr, list: PgPtr) -> Result<PgPtr, SiftError> {
+        Ok(expressions::prepend(elem, list)?)
+    }
+    fn expr_may_raise(&mut self, q: PgPtr, n: PgPtr) -> Result<bool, SiftError> {
+        Ok(checks::query_expr_raises(q, n)? != 0)
+    }
+    fn join_quals_raise(&mut self, _chk: PgPtr) -> Result<bool, SiftError> {
+        Ok(false)
+    }
+    fn lateral_fn_after_body_ok(
+        &mut self,
+        f: PgPtr,
+        rte: PgPtr,
+        uncond_reach: PgPtr,
+        stack: PgPtr,
+        parents_tf: PgPtr,
+        owner: PgPtr,
+        body: PgPtr,
+        name: PgPtr,
+        safe_queries: PgPtr,
+        where_raises_non_exact: bool,
+    ) -> Result<(bool, bool), SiftError> {
+        run_lateral_fn_after_body_ok_rs(
+            (f.raw) as usize as u64,
+            (rte.raw) as usize as u64,
+            uncond_reach.raw.cast(),
+            stack.raw.cast(),
+            parents_tf.raw.cast(),
+            owner.raw.cast(),
+            body.raw.cast(),
+            name.raw.cast(),
+            safe_queries.raw.cast(),
+            where_raises_non_exact,
+        )
+    }
+    fn where_qual_raises(&mut self, chk: PgPtr, qual: PgPtr) -> Result<bool, SiftError> {
+        Ok(checks::query_qual_raises(chk, qual)? != 0)
+    }
+    fn tlist_may_raise(&mut self, chk: PgPtr) -> Result<bool, SiftError> {
+        Ok(
+            checks::query_expr_raises(chk, PgPtr::new(read::query_target_list(chk.raw).cast()))?
+                != 0,
+        )
     }
     fn sorts_raise(&mut self, q: PgPtr) -> Result<bool, SiftError> {
         Ok(checks::sorts_raise(q)? != 0)

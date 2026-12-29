@@ -3,13 +3,9 @@ use super::*;
 use crate::ile::safety_pred;
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::cols_api;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
-use crate::plan::host::client::pull_vars;
+use crate::plan::host::client::{
+    fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, pull_vars,
+};
 use crate::plan::host::client::{list_length, read};
 use crate::plan::host::inlines::{copy_string, host_op};
 use crate::plan::host::{inspect, invoke, pg};
@@ -21,12 +17,6 @@ pub(crate) struct GroupPlan {
     pub output: *mut sift_abi::HostRelOptInfo,
     pub extra: Ptr,
     pub expressions: Ptr,
-}
-pub(crate) fn can_raise(query: Ptr, aggregate: Ptr, args: Ptr) -> Result<bool, SiftError> {
-    Ok(
-        invoke::bool_ptr(agg_aggref_raises as *mut sift_abi::PgNode, aggregate)? != 0
-            || safety_pred::query_expr_may_raise_impl(query, args)?,
-    )
 }
 pub(crate) fn deparse_context(oid: u64) -> Result<Ptr, SiftError> {
     let ap = pg::relation_name(oid)?;
@@ -507,14 +497,6 @@ pub(crate) fn score_column(plan: Ptr, expr: Ptr, column: Ptr) -> Result<u64, Sif
     }
     Ok(u64::from(ok))
 }
-pub(crate) fn is_score(expr: Ptr, relation: u64) -> Result<bool, SiftError> {
-    Ok(invoke::bool_ptr_u32_ptr(
-        sift_is_score_expr as *mut sift_abi::PgNode,
-        expr,
-        relation,
-        core::ptr::null_mut(),
-    )? != 0)
-}
 fn new_plan(
     group: &GroupPlan,
     members: bool,
@@ -529,4 +511,18 @@ fn new_plan(
     fd_set(p, FD_AGGPLAN_MEMBERS, u64::from(members));
     fd_set(p, option, 1);
     Ok(p)
+}
+pub(crate) fn can_raise(query: Ptr, aggregate: Ptr, args: Ptr) -> Result<bool, SiftError> {
+    Ok(
+        invoke::bool_ptr(agg_aggref_raises as *mut sift_abi::PgNode, aggregate)? != 0
+            || safety_pred::query_expr_may_raise_impl(query, args)?,
+    )
+}
+pub(crate) fn is_score(expr: Ptr, relation: u64) -> Result<bool, SiftError> {
+    Ok(invoke::bool_ptr_u32_ptr(
+        sift_is_score_expr as *mut sift_abi::PgNode,
+        expr,
+        relation,
+        core::ptr::null_mut(),
+    )? != 0)
 }

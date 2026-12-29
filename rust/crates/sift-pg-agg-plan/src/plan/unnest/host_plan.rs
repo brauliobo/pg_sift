@@ -3,8 +3,7 @@ use crate::plan::abi::unnest::{
     CSiftAggKey, CSiftAggPgIn, CSiftAggPgItem, SVD_PG_EXPR, pgexpr_item_zero,
 };
 use crate::plan::cost::model::SiftCardStatsView;
-use crate::plan::unnest::host::UNNEST_TAG_LIST as TAG_LIST;
-use crate::plan::unnest::host::requests;
+use crate::plan::unnest::host::{UNNEST_TAG_LIST as TAG_LIST, requests};
 use crate::plan::unnest::host::{list_len, list_nth, mcxt_pfree, node_inspect};
 use core::ffi::{c_int, c_void};
 use core::ptr;

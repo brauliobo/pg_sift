@@ -14,8 +14,7 @@ use crate::plan::scope::periods::{is_int_type, period_rel_rows};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg::exec;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_NO_LOCK, bms_add, bms_count, bms_free, bms_intersect, bms_is_member, bms_next,
     bms_singleton_member, collect_rtis, copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll,
@@ -25,8 +24,7 @@ use crate::plan::scope::pg_leaf::{
 };
 use crate::plan::scope::plan_path::index_col;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_host::SiftError;
 use sift_scope_plan::dim::{arr_flag_path_matches, dim_rel_budget_ok};
 use sift_scope_plan::join_graph::{
@@ -613,22 +611,6 @@ pub fn scope_unique_col_oid(
     let ec_opfs = scope_pg::equivalence(ec, 1)?[0];
     find_unique_1col_index(drel, pk_att, |opf| list_member_oid(ec_opfs, opf))
 }
-pub fn scope_unique_col(
-    drel: *mut sift_abi::PgNode,
-    pk_att: i16,
-    ec: u64,
-) -> Result<bool, SiftError> {
-    Ok(scope_unique_col_oid(drel, pk_att, ec)? != 0)
-}
-pub fn scope_unique_op_index(
-    drel: *mut sift_abi::PgNode,
-    pk_att: i16,
-    opno: u32,
-) -> Result<u32, SiftError> {
-    find_unique_1col_index(drel, pk_att, |opf| {
-        Ok(nodes::operator_strategy(u64::from(opno), u64::from(opf))? == 3)
-    })
-}
 pub fn add_dim_rel(
     p: *mut CScopePlan,
     drel: *mut sift_abi::PgNode,
@@ -750,3 +732,19 @@ pub fn dim_compose_setup(
     Ok(true)
 }
 pub use crate::plan::scope::dim_compose::dimension_groups::*;
+pub fn scope_unique_col(
+    drel: *mut sift_abi::PgNode,
+    pk_att: i16,
+    ec: u64,
+) -> Result<bool, SiftError> {
+    Ok(scope_unique_col_oid(drel, pk_att, ec)? != 0)
+}
+pub fn scope_unique_op_index(
+    drel: *mut sift_abi::PgNode,
+    pk_att: i16,
+    opno: u32,
+) -> Result<u32, SiftError> {
+    find_unique_1col_index(drel, pk_att, |opf| {
+        Ok(nodes::operator_strategy(u64::from(opno), u64::from(opf))? == 3)
+    })
+}

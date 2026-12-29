@@ -115,12 +115,6 @@ fn mutate_key_cols(
         Ok(MutAction::Recurse)
     })
 }
-pub fn key_cols_query_impl(
-    sub: *const sift_abi::PgNode,
-    cols: *mut PgList,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    mutate_key_cols(copy_object(sub)?, true, cols, 1)
-}
 pub fn lift_outer_cols_impl(
     sub: *const sift_abi::PgNode,
     map: *const u32,
@@ -149,12 +143,6 @@ pub fn lift_outer_cols_impl(
         Ok(MutAction::Replace(v))
     })?;
     Ok(if ok { q } else { ptr::null_mut() })
-}
-pub fn key_cols_impl(
-    n: *mut sift_abi::PgNode,
-    cols: *mut PgList,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    mutate_key_cols(n, false, cols, 0)
 }
 pub fn subquery_rte_impl(
     sub: *mut sift_abi::PgNode,
@@ -720,3 +708,15 @@ pub fn keys_order_apply(
 pub use super::root_pg_cb::ile_root_pg_cb;
 use crate::abi::consts::PARAM_EXTERN;
 use crate::abi::consts::{RTE_CTE, RTE_FUNCTION, RTE_VALUES};
+pub fn key_cols_query_impl(
+    sub: *const sift_abi::PgNode,
+    cols: *mut PgList,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    mutate_key_cols(copy_object(sub)?, true, cols, 1)
+}
+pub fn key_cols_impl(
+    n: *mut sift_abi::PgNode,
+    cols: *mut PgList,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    mutate_key_cols(n, false, cols, 0)
+}

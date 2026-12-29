@@ -9,10 +9,8 @@ use crate::plan::s1::star_plan;
 use crate::plan::star::plan::{HoistCtx, dim_nulling_step, hoist_dim_expr, hoist_step};
 use crate::plan::star::run::star_budget_for;
 use core::ffi::c_int;
-use core::mem;
-use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use core::{mem, ptr};
+use sift_abi::{PgList, PgNode};
 use sift_cost::star::dim_cost::STAR_MAX_KEYS;
 use sift_cost::star::plan::{
     star_add_costs, star_add_key_slot, star_allow_row_tests, star_classify_clause_key,
@@ -24,8 +22,7 @@ use sift_pg_agg_abi::agg::{CSiftAggExt, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const SAGG_EMPTY_UNKNOWN: u32 = 4;
-use crate::abi::consts::BMS_MULTIPLE;
-use crate::abi::consts::JOIN_FULL;
+use crate::abi::consts::{BMS_MULTIPLE, JOIN_FULL};
 use sift_pg_base::abi::sift_types::CSiftAggKey;
 #[derive(Copy, Clone, Default)]
 struct StarDim {
@@ -679,15 +676,6 @@ pub fn star_rows_paths_entry(r: &mut S1Io) -> Result<(), SiftError> {
     )?;
     Ok(())
 }
-pub fn dim_project_pexprs_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = (dim_project_pexprs(
-        r.subject as usize as *mut sift_abi::PgNode,
-        r.mode as c_int,
-        r.input as usize as *mut sift_abi::PgNode,
-        r.context as usize as *mut sift_abi::PgNode,
-    )?) as usize as u64;
-    Ok(())
-}
 pub fn star_joined_col_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         let (p, e, out_ptr) = (
@@ -740,25 +728,6 @@ pub fn star_joined_col_entry(r: &mut S1Io) -> Result<(), SiftError> {
         out.collid = native_ast::collation(e.cast_const())? as u32;
         r.out[0] = 1;
     }
-    Ok(())
-}
-pub fn compile_snap_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    crate::plan::star::plan::star_compile_snap(
-        r.subject as usize as *mut sift_abi::PgNode,
-        r.input as usize as *mut sift_abi::PgNode,
-    )?;
-    Ok(())
-}
-pub fn compile_restore_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    crate::plan::star::plan::star_compile_restore(
-        r.subject as usize as *mut sift_abi::PgNode,
-        r.input as usize as *mut sift_abi::PgNode,
-    )?;
-    Ok(())
-}
-pub fn group_key_resno_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] =
-        star_plan::tail::query_target_list(r.subject as usize as *mut sift_abi::PgNode, r.mode)?;
     Ok(())
 }
 pub fn star_column_entry(r: &mut S1Io) -> Result<(), SiftError> {
@@ -937,5 +906,33 @@ pub fn star_clause_callback_entry(r: &mut S1Io) -> Result<(), SiftError> {
             }
         };
     }
+    Ok(())
+}
+pub fn dim_project_pexprs_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = (dim_project_pexprs(
+        r.subject as usize as *mut sift_abi::PgNode,
+        r.mode as c_int,
+        r.input as usize as *mut sift_abi::PgNode,
+        r.context as usize as *mut sift_abi::PgNode,
+    )?) as usize as u64;
+    Ok(())
+}
+pub fn compile_snap_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    crate::plan::star::plan::star_compile_snap(
+        r.subject as usize as *mut sift_abi::PgNode,
+        r.input as usize as *mut sift_abi::PgNode,
+    )?;
+    Ok(())
+}
+pub fn compile_restore_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    crate::plan::star::plan::star_compile_restore(
+        r.subject as usize as *mut sift_abi::PgNode,
+        r.input as usize as *mut sift_abi::PgNode,
+    )?;
+    Ok(())
+}
+pub fn group_key_resno_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] =
+        star_plan::tail::query_target_list(r.subject as usize as *mut sift_abi::PgNode, r.mode)?;
     Ok(())
 }

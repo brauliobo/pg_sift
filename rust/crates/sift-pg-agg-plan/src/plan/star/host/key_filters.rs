@@ -158,12 +158,6 @@ pub fn star_map_impl(r_u64: *mut sift_abi::PgNode, src: u64) -> Result<(), SiftE
         star_set_pair_empty(r, &pushes)
     }
 }
-pub unsafe fn sift_agg_star_shared(r: *const CSiftAggStarRun) -> u32 {
-    unsafe { (*r).nshared }
-}
-pub unsafe fn sift_agg_star_key_filters(r: *const CSiftAggStarRun) -> u32 {
-    unsafe { (*r).key_filters }
-}
 pub unsafe fn sift_agg_star_leaf_reads(r: *const CSiftAggStarRun) -> u64 {
     let (r, ndims) = unsafe { (&*r, (*(*r).x).ndims as usize) };
     let mut total = 0u64;
@@ -183,11 +177,17 @@ pub unsafe fn sift_agg_star_cache(
         (*r).hits + (*r).built > 0
     }
 }
-pub unsafe fn sift_agg_star_add_key_filters(r: *mut CSiftAggStarRun, columns: u32) {
-    unsafe { (*r).key_filters += columns };
-}
 pub unsafe extern "C" fn sift_agg_star_set_key_filters(r: *mut CSiftAggStarRun, columns: u32) {
     unsafe { (*r).key_filters = columns };
+}
+pub unsafe fn sift_agg_star_shared(r: *const CSiftAggStarRun) -> u32 {
+    unsafe { (*r).nshared }
+}
+pub unsafe fn sift_agg_star_key_filters(r: *const CSiftAggStarRun) -> u32 {
+    unsafe { (*r).key_filters }
+}
+pub unsafe fn sift_agg_star_add_key_filters(r: *mut CSiftAggStarRun, columns: u32) {
+    unsafe { (*r).key_filters += columns };
 }
 pub unsafe fn sift_agg_star_set_budget(r: *mut CSiftAggStarRun, b: *mut sift_abi::PgNode) {
     unsafe { (*r).exec_budget = b.cast() };

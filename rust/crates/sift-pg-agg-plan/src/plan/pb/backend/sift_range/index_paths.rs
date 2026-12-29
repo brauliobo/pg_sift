@@ -1,12 +1,7 @@
 use super::*;
-use crate::ile::host_spec;
-use crate::ile::safety_pred;
-use crate::ile::util;
+use crate::ile::{host_spec, safety_pred, util};
 use crate::plan::consts;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
+use crate::plan::host::client::{fd_get, fd_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::pack;
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, operations, pg};
@@ -27,12 +22,6 @@ pub fn add_relation_paths(
         rte,
     )?;
     Ok(())
-}
-pub fn cardinality_leaf(column: i64, index_id: u64) -> Result<i64, SiftError> {
-    Ok(i64::from(util::rel_card_leaf_impl(
-        index_id as u32,
-        column as i32,
-    )?))
 }
 #[derive(Debug, Default)]
 pub struct CostSettingsResult {
@@ -105,22 +94,9 @@ pub fn index_selectivity(
     let ops = invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut sift_abi::PgNode, ioid, 0)?;
     bridge::tail::answer_fraction(ops, spec, clauses, ioid)
 }
-pub fn table_lead(relid: u64) -> Result<i64, SiftError> {
-    Ok(invoke::i16_u32(sift_agg_table_lead as *mut sift_abi::PgNode, relid)? as i64)
-}
 pub fn range_prune(quals: *mut sift_abi::PgNode, index_id: u64) -> Result<f64, SiftError> {
     let ops = invoke::ptr_u32_bool(sift_store_ops_for_oid as *mut sift_abi::PgNode, index_id, 0)?;
     bridge::tail::prune_fraction(ops, quals, index_id)
-}
-pub fn note_qual_estimate(count: u64) -> Result<(), SiftError> {
-    crate::plan::host::inlines::sift_stat_add(25, count as i64)?;
-    Ok(())
-}
-pub fn may_own(access_method: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(sift_store_ops_may_own(
-        access_method as u32,
-        false,
-    )))
 }
 #[derive(Debug, Default)]
 pub struct OpenFlagsResult {
@@ -177,11 +153,13 @@ pub fn cached_open(relid: u64, is_table: u64) -> Result<u64, SiftError> {
     let features = inspect::features(ops);
     Ok(if (features.scope & 4) != 0 {
         let ins = [relid];
-        let mut ca = crate::plan::host::operations::ApScopeExec::default();
-        ca.action = 7;
-        ca.mode = 11;
-        ca.scope = ops.cast();
-        ca.context = ins.as_ptr().cast_mut().cast();
+        let mut ca = crate::plan::host::operations::ApScopeExec {
+            action: 7,
+            mode: 11,
+            scope: ops.cast(),
+            context: ins.as_ptr().cast_mut().cast(),
+            ..Default::default()
+        };
         operations::scope_exec(&mut ca)?;
         ca.action
     } else {
@@ -258,13 +236,6 @@ pub fn dimension_at(
     };
     Ok(result)
 }
-pub fn relation_flag(rel: *mut sift_abi::HostRelOptInfo) -> Result<u64, SiftError> {
-    Ok(inspect::rel_flags(rel.cast()) & 1)
-}
-pub fn free_spec(spec: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    crate::plan::host::inlines::sift_agg_spec_free(spec)?;
-    Ok(())
-}
 #[derive(Debug, Default)]
 pub struct PlanIndexResult {
     pub index: *mut sift_abi::HostIndexOptInfo,
@@ -296,11 +267,13 @@ pub fn leading_attribute(index: *mut sift_abi::HostIndexOptInfo) -> Result<i64, 
     let mut res = 0i64;
     if (features.order & (1 << 10)) != 0 {
         let ins = [ioid, 0];
-        let mut la = crate::plan::host::operations::ApScopeExec::default();
-        la.action = 7;
-        la.mode = 12;
-        la.scope = ops.cast();
-        la.context = ins.as_ptr().cast_mut().cast();
+        let mut la = crate::plan::host::operations::ApScopeExec {
+            action: 7,
+            mode: 12,
+            scope: ops.cast(),
+            context: ins.as_ptr().cast_mut().cast(),
+            ..Default::default()
+        };
         operations::scope_exec(&mut la)?;
         let l = la.action as i64;
         if l > 0 && l <= nc as i64 {
@@ -308,9 +281,6 @@ pub fn leading_attribute(index: *mut sift_abi::HostIndexOptInfo) -> Result<i64, 
         }
     }
     Ok(res)
-}
-pub fn has_param(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(safety_pred::has_any_param_impl(node)?))
 }
 #[derive(Debug, Default)]
 pub struct ColumnEstimateResult {
@@ -406,11 +376,6 @@ pub fn json_leaf(spec: *mut sift_abi::PgNode, attribute: i64) -> Result<JsonLeaf
         weight: if js { if two { 2.0 } else { 1.0 } } else { 0.0 },
     })
 }
-pub fn address_fraction(index_id: u64) -> Result<f64, SiftError> {
-    Ok(f64::from_bits(
-        unsafe { sift_agg_index_addr_frac((index_id) as u32) }.map(f64::to_bits)?,
-    ))
-}
 #[derive(Debug, Default)]
 pub struct ExpressionCostResult {
     pub columns: *mut sift_abi::PgBitmapset,
@@ -429,20 +394,6 @@ pub fn expression_cost(
         columns: r.query.cast(),
         cost: r.cost,
     })
-}
-pub fn granule_cells(
-    view: *mut sift_abi::PgNode,
-    index: *mut sift_abi::HostIndexOptInfo,
-    spec: *mut sift_abi::PgNode,
-    rows: f64,
-) -> Result<f64, SiftError> {
-    Ok(f64::from_bits(invoke::f64_ptr_ptr_ptr_f64(
-        sift_agg_preagg_granule_cells as *mut sift_abi::PgNode,
-        view,
-        index.cast(),
-        spec,
-        rows.to_bits(),
-    )?))
 }
 #[derive(Debug, Default)]
 pub struct ReadColumnsResult {
@@ -502,6 +453,54 @@ pub fn compatible_types(
     ))
 }
 pub use crate::ile::util::node_hash_impl as node_hash;
+pub fn cardinality_leaf(column: i64, index_id: u64) -> Result<i64, SiftError> {
+    Ok(i64::from(util::rel_card_leaf_impl(
+        index_id as u32,
+        column as i32,
+    )?))
+}
+pub fn table_lead(relid: u64) -> Result<i64, SiftError> {
+    Ok(invoke::i16_u32(sift_agg_table_lead as *mut sift_abi::PgNode, relid)? as i64)
+}
+pub fn may_own(access_method: u64) -> Result<u64, SiftError> {
+    Ok(u64::from(sift_store_ops_may_own(
+        access_method as u32,
+        false,
+    )))
+}
+pub fn address_fraction(index_id: u64) -> Result<f64, SiftError> {
+    Ok(f64::from_bits(
+        unsafe { sift_agg_index_addr_frac((index_id) as u32) }.map(f64::to_bits)?,
+    ))
+}
+pub fn note_qual_estimate(count: u64) -> Result<(), SiftError> {
+    crate::plan::host::inlines::sift_stat_add(25, count as i64)?;
+    Ok(())
+}
+pub fn relation_flag(rel: *mut sift_abi::HostRelOptInfo) -> Result<u64, SiftError> {
+    Ok(inspect::rel_flags(rel.cast()) & 1)
+}
+pub fn free_spec(spec: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    crate::plan::host::inlines::sift_agg_spec_free(spec)?;
+    Ok(())
+}
+pub fn has_param(node: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+    Ok(u64::from(safety_pred::has_any_param_impl(node)?))
+}
+pub fn granule_cells(
+    view: *mut sift_abi::PgNode,
+    index: *mut sift_abi::HostIndexOptInfo,
+    spec: *mut sift_abi::PgNode,
+    rows: f64,
+) -> Result<f64, SiftError> {
+    Ok(f64::from_bits(invoke::f64_ptr_ptr_ptr_f64(
+        sift_agg_preagg_granule_cells as *mut sift_abi::PgNode,
+        view,
+        index.cast(),
+        spec,
+        rows.to_bits(),
+    )?))
+}
 pub fn base_clauses(
     index: *mut sift_abi::HostIndexOptInfo,
     quals: *mut sift_abi::PgNode,

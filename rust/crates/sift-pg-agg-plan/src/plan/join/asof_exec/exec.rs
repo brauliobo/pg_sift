@@ -3,15 +3,13 @@ use crate::plan::consts::SIFT_AGG_MAX_COLS;
 use crate::plan::consts::{OID_DATE, OID_INT4};
 use crate::plan::host::join as join_host;
 use crate::plan::join::asof::{CSiftAsofBatch, sift_asof_stats};
-use crate::plan::join::pg::JoinScanStep;
-use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::{JoinScanStep, u64_p};
 use crate::plan::join::pg::{
     cscan_end_owned, list_len, list_make_ptrs, list_nth, list_nth_int, mcxt_create_small,
     mcxt_delete, mcxt_reset, opt_cstr, pg_cfi, pg_own_box,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_abi::agg::SVEC_DATUM;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_I32};
 use sift_host::SiftError;

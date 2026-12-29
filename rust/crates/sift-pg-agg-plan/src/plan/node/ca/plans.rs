@@ -409,13 +409,17 @@ request!(
         index0: i32,
         index1: i32
     } | a,
-    _err | sift_ca_members(
-        a.flag0,
-        a.arg0.cast(),
-        a.arg1.cast(),
-        a.index0,
-        &raw mut a.index1
-    )
+    _err | {
+        a.index1 = if a.flag0 {
+            i32::from(sift_pg_base::pg::externs::bms_is_subset(
+                a.arg0.cast(),
+                a.arg1.cast(),
+            ))
+        } else {
+            sift_pg_base::pg::externs::bms_next_member(a.arg0.cast(), a.index0)
+        };
+        SiftStatus::Ok
+    }
 );
 request!(
     Window {
@@ -439,15 +443,23 @@ request!(
         &raw mut a.flag0
     )
 );
-request!(
-    ListNumber {
-        flag0: bool,
-        arg0: Ptr,
-        index0: i32,
-        value0: u64
-    } | a,
-    _err | sift_ca_list_number(a.arg0.cast(), a.index0, a.flag0, &raw mut a.value0)
-);
+#[derive(Default, Clone, Copy, Debug)]
+pub struct ListNumber {
+    pub flag0: bool,
+    pub arg0: Ptr,
+    pub index0: i32,
+    pub value0: u64,
+}
+impl Request for ListNumber {
+    fn execute(&mut self) -> Result<(), SiftError> {
+        self.value0 = if self.flag0 {
+            crate::plan::host::client::list_oid(self.arg0.cast(), i64::from(self.index0))
+        } else {
+            crate::plan::host::client::list_int(self.arg0.cast(), i64::from(self.index0))
+        };
+        Ok(())
+    }
+}
 request!(
     Quals {
         flag0: bool,

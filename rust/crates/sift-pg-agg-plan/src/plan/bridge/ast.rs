@@ -30,133 +30,56 @@ pub unsafe fn sift_agg_root_pg_cb(
         crate::guard::run_ffi(err, _f)
     }
 }
+macro_rules! forward_pg_ast_methods {
+    ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty;)*) => {$(
+        fn $name(&mut self, $($arg: $ty),*) -> Result<$ret, Self::Err> { self.0.$name($($arg),*) }
+    )*};
+}
+pub(crate) use forward_pg_ast_methods;
 macro_rules! impl_pg_ast_host_forward {
     ($ty:ty) => {
         impl sift_agg_vexpr::ast::PgAstHost for $ty {
             type Err = sift_host::SiftError;
-            fn expr_kind(&mut self, n: u64) -> Result<u32, Self::Err> {
-                self.0.expr_kind(n)
-            }
-            fn strip_relabel(&mut self, n: u64) -> Result<u64, Self::Err> {
-                self.0.strip_relabel(n)
-            }
-            fn equal_nodes(&mut self, a: u64, b: u64) -> Result<bool, Self::Err> {
-                self.0.equal_nodes(a, b)
-            }
-            fn expr_type(&mut self, n: u64) -> Result<u32, Self::Err> {
-                self.0.expr_type(n)
-            }
-            fn base_type(&mut self, oid: u32) -> Result<u32, Self::Err> {
-                self.0.base_type(oid)
-            }
-            fn coll_det(&mut self, collid: u32) -> Result<bool, Self::Err> {
-                self.0.coll_det(collid)
-            }
-            fn list_len(&mut self, l: u64) -> Result<usize, Self::Err> {
-                self.0.list_len(l)
-            }
-            fn list_nth(&mut self, l: u64, i: usize) -> Result<u64, Self::Err> {
-                self.0.list_nth(l, i)
-            }
-            fn list_nth_int(&mut self, l: u64, i: usize) -> Result<i32, Self::Err> {
-                self.0.list_nth_int(l, i)
-            }
-            fn list_nth_oid(&mut self, l: u64, i: usize) -> Result<u32, Self::Err> {
-                self.0.list_nth_oid(l, i)
-            }
-            fn list_append(&mut self, l: u64, p: u64) -> Result<u64, Self::Err> {
-                self.0.list_append(l, p)
-            }
-            fn list_append_unique_ptr(&mut self, l: u64, p: u64) -> Result<u64, Self::Err> {
-                self.0.list_append_unique_ptr(l, p)
-            }
-            fn list_member_ptr(&mut self, l: u64, p: u64) -> Result<bool, Self::Err> {
-                self.0.list_member_ptr(l, p)
-            }
-            fn list_concat(&mut self, a: u64, b: u64) -> Result<u64, Self::Err> {
-                self.0.list_concat(a, b)
-            }
-            fn list_copy(&mut self, l: u64) -> Result<u64, Self::Err> {
-                self.0.list_copy(l)
-            }
-            fn list_copy_tail(&mut self, l: u64, skip: usize) -> Result<u64, Self::Err> {
-                self.0.list_copy_tail(l, skip)
-            }
-            fn list_cons(&mut self, p: u64, l: u64) -> Result<u64, Self::Err> {
-                self.0.list_cons(p, l)
-            }
-            fn list_free(&mut self, l: u64) -> Result<(), Self::Err> {
-                self.0.list_free(l)
-            }
-            fn var_info(&mut self, v: u64) -> Result<sift_agg_vexpr::ast::VarInfo, Self::Err> {
-                self.0.var_info(v)
-            }
-            fn op_or_func_info(
-                &mut self,
-                n: u64,
-            ) -> Result<sift_agg_vexpr::ast::OpOrFuncInfo, Self::Err> {
-                self.0.op_or_func_info(n)
-            }
-            fn not_arg(&mut self, n: u64) -> Result<u64, Self::Err> {
-                self.0.not_arg(n)
-            }
-            fn bool_args(&mut self, n: u64) -> Result<u64, Self::Err> {
-                self.0.bool_args(n)
-            }
-            fn nulltest_info(&mut self, n: u64) -> Result<(bool, bool, u64), Self::Err> {
-                self.0.nulltest_info(n)
-            }
-            fn const_text_eq(&mut self, n: u64, want: &str) -> Result<bool, Self::Err> {
-                self.0.const_text_eq(n, want)
-            }
-            fn const_is_empty_jsonb(&mut self, n: u64) -> Result<bool, Self::Err> {
-                self.0.const_is_empty_jsonb(n)
-            }
-            fn str_val_eq(&mut self, s: u64, want: &str) -> Result<bool, Self::Err> {
-                self.0.str_val_eq(s, want)
-            }
-            fn cstr_eq(&mut self, a: u64, b: u64) -> Result<bool, Self::Err> {
-                self.0.cstr_eq(a, b)
-            }
-            fn cstr_eq_str(&mut self, p: u64, want: &str) -> Result<bool, Self::Err> {
-                self.0.cstr_eq_str(p, want)
-            }
-            fn doc_chain(&mut self, expr: u64) -> Result<(u64, u64), Self::Err> {
-                self.0.doc_chain(expr)
-            }
-            fn query_rtable(&mut self, q: u64) -> Result<u64, Self::Err> {
-                self.0.query_rtable(q)
-            }
-            fn query_tlist(&mut self, q: u64) -> Result<u64, Self::Err> {
-                self.0.query_tlist(q)
-            }
-            fn query_ctelist(&mut self, q: u64) -> Result<u64, Self::Err> {
-                self.0.query_ctelist(q)
-            }
-            fn query_has_setops(&mut self, q: u64) -> Result<bool, Self::Err> {
-                self.0.query_has_setops(q)
-            }
-            fn query_has_sublinks(&mut self, q: u64) -> Result<bool, Self::Err> {
-                self.0.query_has_sublinks(q)
-            }
-            fn rte_info(
-                &mut self,
-                root: u64,
-                rte: u64,
-            ) -> Result<sift_agg_vexpr::ast::RteInfo, Self::Err> {
-                self.0.rte_info(root, rte)
-            }
-            fn rtf_single_funcexpr(&mut self, functions: u64) -> Result<u64, Self::Err> {
-                self.0.rtf_single_funcexpr(functions)
-            }
-            fn cte_info(&mut self, cte: u64) -> Result<(u64, bool, u64), Self::Err> {
-                self.0.cte_info(cte)
-            }
-            fn tle_by_resno(&mut self, tlist: u64, resno: i16) -> Result<(bool, u64), Self::Err> {
-                self.0.tle_by_resno(tlist, resno)
-            }
-            fn rte_clear_functions(&mut self, rte: u64) -> Result<(), Self::Err> {
-                self.0.rte_clear_functions(rte)
+            $crate::plan::bridge::ast::forward_pg_ast_methods! {
+            expr_kind(n: u64) -> u32;
+            strip_relabel(n: u64) -> u64;
+            equal_nodes(a: u64, b: u64) -> bool;
+            expr_type(n: u64) -> u32;
+            base_type(oid: u32) -> u32;
+            coll_det(collid: u32) -> bool;
+            list_len(l: u64) -> usize;
+            list_nth(l: u64, i: usize) -> u64;
+            list_nth_int(l: u64, i: usize) -> i32;
+            list_nth_oid(l: u64, i: usize) -> u32;
+            list_append(l: u64, p: u64) -> u64;
+            list_append_unique_ptr(l: u64, p: u64) -> u64;
+            list_member_ptr(l: u64, p: u64) -> bool;
+            list_concat(a: u64, b: u64) -> u64;
+            list_copy(l: u64) -> u64;
+            list_copy_tail(l: u64, skip: usize) -> u64;
+            list_cons(p: u64, l: u64) -> u64;
+            list_free(l: u64) -> ();
+            var_info(v: u64) -> sift_agg_vexpr::ast::VarInfo;
+            op_or_func_info(n: u64) -> sift_agg_vexpr::ast::OpOrFuncInfo;
+            not_arg(n: u64) -> u64;
+            bool_args(n: u64) -> u64;
+            nulltest_info(n: u64) -> (bool, bool, u64);
+            const_text_eq(n: u64, want: &str) -> bool;
+            const_is_empty_jsonb(n: u64) -> bool;
+            str_val_eq(s: u64, want: &str) -> bool;
+            cstr_eq(a: u64, b: u64) -> bool;
+            cstr_eq_str(p: u64, want: &str) -> bool;
+            doc_chain(expr: u64) -> (u64, u64);
+            query_rtable(q: u64) -> u64;
+            query_tlist(q: u64) -> u64;
+            query_ctelist(q: u64) -> u64;
+            query_has_setops(q: u64) -> bool;
+            query_has_sublinks(q: u64) -> bool;
+            rte_info(root: u64, rte: u64) -> sift_agg_vexpr::ast::RteInfo;
+            rtf_single_funcexpr(functions: u64) -> u64;
+            cte_info(cte: u64) -> (u64, bool, u64);
+            tle_by_resno(tlist: u64, resno: i16) -> (bool, u64);
+            rte_clear_functions(rte: u64) -> ();
             }
         }
     };
@@ -165,168 +88,50 @@ pub(crate) use impl_pg_ast_host_forward;
 macro_rules! impl_lateral_keys_host_forward {
     ($ty:ty) => {
         impl sift_agg_vexpr::lateral_keys::LateralKeysHost for $ty {
-            fn root_rel_array_size(&mut self, root: u64) -> Result<usize, Self::Err> {
-                self.0.root_rel_array_size(root)
-            }
-            fn root_simple_rel(&mut self, root: u64, r: usize) -> Result<u64, Self::Err> {
-                self.0.root_simple_rel(root, r)
-            }
-            fn root_rtable_len(&mut self, root: u64) -> Result<usize, Self::Err> {
-                self.0.root_rtable_len(root)
-            }
-            fn root_outer_join_rels(&mut self, root: u64) -> Result<u64, Self::Err> {
-                self.0.root_outer_join_rels(root)
-            }
-            fn root_join_info_list(&mut self, root: u64) -> Result<u64, Self::Err> {
-                self.0.root_join_info_list(root)
-            }
-            fn root_parent(&mut self, root: u64) -> Result<u64, Self::Err> {
-                self.0.root_parent(root)
-            }
-            fn root_parse_ctelist(&mut self, root: u64) -> Result<u64, Self::Err> {
-                self.0.root_parse_ctelist(root)
-            }
-            fn planner_rt_fetch(&mut self, root: u64, r: u32) -> Result<u64, Self::Err> {
-                self.0.planner_rt_fetch(root, r)
-            }
-            fn rel_snap(
-                &mut self,
-                rel: u64,
-            ) -> Result<sift_agg_vexpr::lateral_keys::RelSnap, Self::Err> {
-                self.0.rel_snap(rel)
-            }
-            fn shape_meta(&mut self, sh: u64) -> Result<(u64, usize), Self::Err> {
-                self.0.shape_meta(sh)
-            }
-            fn shape_dim(
-                &mut self,
-                sh: u64,
-                d: usize,
-            ) -> Result<sift_agg_vexpr::lateral_keys::JoinDimSnap, Self::Err> {
-                self.0.shape_dim(sh, d)
-            }
-            fn shape_elem_key_rel(&mut self, sh: u64, relid: u32) -> Result<u64, Self::Err> {
-                self.0.shape_elem_key_rel(sh, relid)
-            }
-            fn join_role(&mut self, sh: u64, var: u64) -> Result<i32, Self::Err> {
-                self.0.join_role(sh, var)
-            }
-            fn bms_is_member(&mut self, x: u32, a: u64) -> Result<bool, Self::Err> {
-                self.0.bms_is_member(x, a)
-            }
-            fn bms_is_subset(&mut self, a: u64, b: u64) -> Result<bool, Self::Err> {
-                self.0.bms_is_subset(a, b)
-            }
-            fn bms_overlap(&mut self, a: u64, b: u64) -> Result<bool, Self::Err> {
-                self.0.bms_overlap(a, b)
-            }
-            fn bms_num_members(&mut self, a: u64) -> Result<usize, Self::Err> {
-                self.0.bms_num_members(a)
-            }
-            fn bms_singleton(&mut self, a: u64) -> Result<Option<u32>, Self::Err> {
-                self.0.bms_singleton(a)
-            }
-            fn bms_members(&mut self, a: u64) -> Result<Vec<u32>, Self::Err> {
-                self.0.bms_members(a)
-            }
-            fn bms_add_member(&mut self, a: u64, x: u32) -> Result<u64, Self::Err> {
-                self.0.bms_add_member(a, x)
-            }
-            fn bms_add_members(&mut self, a: u64, b: u64) -> Result<u64, Self::Err> {
-                self.0.bms_add_members(a, b)
-            }
-            fn bms_difference(&mut self, a: u64, b: u64) -> Result<u64, Self::Err> {
-                self.0.bms_difference(a, b)
-            }
-            fn bms_copy(&mut self, a: u64) -> Result<u64, Self::Err> {
-                self.0.bms_copy(a)
-            }
-            fn bms_free(&mut self, a: u64) -> Result<(), Self::Err> {
-                self.0.bms_free(a)
-            }
-            fn sj_info(&mut self, sj: u64) -> Result<(i32, u64, u64, u64, u32), Self::Err> {
-                self.0.sj_info(sj)
-            }
-            fn rinfo_info(&mut self, ri: u64) -> Result<(u64, u64, bool), Self::Err> {
-                self.0.rinfo_info(ri)
-            }
-            fn gen_join_implied_eqs(
-                &mut self,
-                root: u64,
-                all: u64,
-                outer: u64,
-                rel: u64,
-            ) -> Result<u64, Self::Err> {
-                self.0.gen_join_implied_eqs(root, all, outer, rel)
-            }
-            fn pull_var_clause(&mut self, node: u64) -> Result<u64, Self::Err> {
-                self.0.pull_var_clause(node)
-            }
-            fn rinfos_may_raise(&mut self, l: u64) -> Result<bool, Self::Err> {
-                self.0.rinfos_may_raise(l)
-            }
-            fn node_may_raise(&mut self, n: u64) -> Result<bool, Self::Err> {
-                self.0.node_may_raise(n)
-            }
-            fn node_volatile(&mut self, n: u64) -> Result<bool, Self::Err> {
-                self.0.node_volatile(n)
-            }
-            fn node_has_subplans(&mut self, n: u64) -> Result<bool, Self::Err> {
-                self.0.node_has_subplans(n)
-            }
-            fn node_has_param(&mut self, n: u64) -> Result<bool, Self::Err> {
-                self.0.node_has_param(n)
-            }
-            fn node_has_vars_lvl1(&mut self, n: u64) -> Result<bool, Self::Err> {
-                self.0.node_has_vars_lvl1(n)
-            }
-            fn node_has_var_clause(&mut self, n: u64) -> Result<bool, Self::Err> {
-                self.0.node_has_var_clause(n)
-            }
-            fn rel_has_subclass(&mut self, relid: u32) -> Result<bool, Self::Err> {
-                self.0.rel_has_subclass(relid)
-            }
-            fn query_has_mod_or_rowmarks(&mut self, q: u64) -> Result<bool, Self::Err> {
-                self.0.query_has_mod_or_rowmarks(q)
-            }
-            fn remap_columns_ok(&mut self, n: u64, map: &[u32]) -> Result<(u64, bool), Self::Err> {
-                self.0.remap_columns_ok(n, map)
-            }
-            fn filter_dim_keys_unique(
-                &mut self,
-                root: u64,
-                rel: u64,
-                have: u64,
-                semi: bool,
-                plain: bool,
-            ) -> Result<bool, Self::Err> {
-                self.0.filter_dim_keys_unique(root, rel, have, semi, plain)
-            }
-            fn keys_query_build(
-                &mut self,
-                root: u64,
-                rels: u64,
-                quals: u64,
-                cols: u64,
-                map: &[u32],
-            ) -> Result<u64, Self::Err> {
-                self.0.keys_query_build(root, rels, quals, cols, map)
-            }
-            fn keys_order_apply(
-                &mut self,
-                q: u64,
-                cols: u64,
-                keys: u64,
-                probes: u64,
-                scan: u64,
-            ) -> Result<(), Self::Err> {
-                self.0.keys_order_apply(q, cols, keys, probes, scan)
-            }
-            fn fact_filtered_rows(&mut self, root: u64, fact: u64) -> Result<f64, Self::Err> {
-                self.0.fact_filtered_rows(root, fact)
-            }
-            fn var_num_distinct(&mut self, root: u64, var: u64) -> Result<f64, Self::Err> {
-                self.0.var_num_distinct(root, var)
+            $crate::plan::bridge::ast::forward_pg_ast_methods! {
+            root_rel_array_size(root: u64) -> usize;
+            root_simple_rel(root: u64, r: usize) -> u64;
+            root_rtable_len(root: u64) -> usize;
+            root_outer_join_rels(root: u64) -> u64;
+            root_join_info_list(root: u64) -> u64;
+            root_parent(root: u64) -> u64;
+            root_parse_ctelist(root: u64) -> u64;
+            planner_rt_fetch(root: u64, r: u32) -> u64;
+            rel_snap(rel: u64) -> sift_agg_vexpr::lateral_keys::RelSnap;
+            shape_meta(sh: u64) -> (u64, usize);
+            shape_dim(sh: u64, d: usize) -> sift_agg_vexpr::lateral_keys::JoinDimSnap;
+            shape_elem_key_rel(sh: u64, relid: u32) -> u64;
+            join_role(sh: u64, var: u64) -> i32;
+            bms_is_member(x: u32, a: u64) -> bool;
+            bms_is_subset(a: u64, b: u64) -> bool;
+            bms_overlap(a: u64, b: u64) -> bool;
+            bms_num_members(a: u64) -> usize;
+            bms_singleton(a: u64) -> Option<u32>;
+            bms_members(a: u64) -> Vec<u32>;
+            bms_add_member(a: u64, x: u32) -> u64;
+            bms_add_members(a: u64, b: u64) -> u64;
+            bms_difference(a: u64, b: u64) -> u64;
+            bms_copy(a: u64) -> u64;
+            bms_free(a: u64) -> ();
+            sj_info(sj: u64) -> (i32, u64, u64, u64, u32);
+            rinfo_info(ri: u64) -> (u64, u64, bool);
+            gen_join_implied_eqs(root: u64, all: u64, outer: u64, rel: u64) -> u64;
+            pull_var_clause(node: u64) -> u64;
+            rinfos_may_raise(l: u64) -> bool;
+            node_may_raise(n: u64) -> bool;
+            node_volatile(n: u64) -> bool;
+            node_has_subplans(n: u64) -> bool;
+            node_has_param(n: u64) -> bool;
+            node_has_vars_lvl1(n: u64) -> bool;
+            node_has_var_clause(n: u64) -> bool;
+            rel_has_subclass(relid: u32) -> bool;
+            query_has_mod_or_rowmarks(q: u64) -> bool;
+            remap_columns_ok(n: u64, map: &[u32]) -> (u64, bool);
+            filter_dim_keys_unique(root: u64, rel: u64, have: u64, semi: bool, plain: bool) -> bool;
+            keys_query_build(root: u64, rels: u64, quals: u64, cols: u64, map: &[u32]) -> u64;
+            keys_order_apply(q: u64, cols: u64, keys: u64, probes: u64, scan: u64) -> ();
+            fact_filtered_rows(root: u64, fact: u64) -> f64;
+            var_num_distinct(root: u64, var: u64) -> f64;
             }
         }
     };

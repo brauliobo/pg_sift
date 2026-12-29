@@ -31,16 +31,6 @@ use sift_pg_agg_abi::externs::{
     FreeExprContext, FunctionCall2Coll, TupleDescInitEntry, TupleDescInitEntryCollation,
     fmgr_info_cxt,
 };
-pub fn current_context() -> *mut sift_abi::PgNode {
-    snapshot::planner_settings().current_context.cast()
-}
-pub fn spill_create() -> Result<*mut sift_abi::PgNode, SiftError> {
-    invoke::ptr_bool(BufFileCreateTemp as *mut sift_abi::PgNode, 0)
-}
-pub fn spill_close(file: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(BufFileClose as *mut sift_abi::PgNode, file)?;
-    Ok(())
-}
 pub fn spill_tell(file: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let (mut segment, mut offset): (c_int, i64) = (0, 0);
     invoke::void_ptr_ptr_ptr(
@@ -50,6 +40,169 @@ pub fn spill_tell(file: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> 
         (&raw mut offset).cast(),
     )?;
     Ok((segment as u32 as u64, offset as u64))
+}
+pub fn slot_value(slot: *mut sift_abi::PgNode, att: i64) -> Result<(u64, u64), SiftError> {
+    let cell = pg::slot_attr(slot, att)?;
+    Ok((cell.value, cell.is_null))
+}
+pub fn set_slot_value(
+    slot: *mut sift_abi::PgNode,
+    att: u64,
+    value: u64,
+    is_null: bool,
+) -> Result<(), SiftError> {
+    let cells = pg::slot_info(slot, 0)?;
+    arr_rw(cells.values, 8, att, true, value);
+    arr_rw(cells.nulls, 1, att, true, u64::from(is_null));
+    Ok(())
+}
+pub fn set_slot_nulls(slot: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    let cells = pg::slot_info(slot, 0)?;
+    unsafe { ptr::write_bytes(cells.nulls.cast::<u8>(), 1, cells.natts as usize) };
+    Ok(())
+}
+pub fn expression_context(
+    state: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    if state.is_null() {
+        invoke::ptr(CreateStandaloneExprContext as *mut sift_abi::PgNode)
+    } else {
+        pg::expr_context(field_pointer(state, FD_PLANSTATE_STATE))
+    }
+}
+pub fn evaluate(
+    expr: *mut sift_abi::PgNode,
+    context: *mut sift_abi::PgNode,
+) -> Result<(u64, u64), SiftError> {
+    let result = pg::eval_switch(expr, context)?;
+    Ok((result.value, result.is_null))
+}
+pub fn packed_bytes(value: u64) -> Result<(*mut sift_abi::PgNode, u64), SiftError> {
+    let packed = pg::packed_bytes(value)?;
+    Ok((packed.data, packed.len))
+}
+pub fn function_info(
+    context: *mut sift_abi::PgNode,
+    function: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let info = pg::context_zero(context, struct_size(SZ_FMGRINFO))?;
+    invoke::void_u32_ptr_ptr(
+        fmgr_info_cxt as *mut sift_abi::PgNode,
+        function,
+        info,
+        context,
+    )?;
+    Ok(info)
+}
+pub fn vector_datum(
+    vector: *mut sift_abi::PgNode,
+    row: u64,
+    typid: u64,
+    scale: u64,
+) -> Result<(u64, u64), SiftError> {
+    let (value, is_null) = vec_datum_res(
+        unsafe { &*vector.cast() },
+        row as u16,
+        typid as u32,
+        scale as i32,
+    )?;
+    Ok((value, u64::from(is_null)))
+}
+pub fn native_datum(
+    vector: *mut sift_abi::PgNode,
+    row: u64,
+    typid: u64,
+    scale: u64,
+) -> Result<u64, SiftError> {
+    let vec = unsafe { &*vector.cast::<sift_pg_agg_abi::vector::CSiftVec>() };
+    Ok(native_datum_res(vec, row as u16, typid as u32, scale as i32)? as u64)
+}
+pub fn put_result(
+    typid: u64,
+    vector: *mut sift_abi::PgNode,
+    row: u64,
+    value: u64,
+    expression: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    let results = fd_ptr(expression, FD_SIFTAGGPGEXPR_RESULT_CX);
+    let context = if results.is_null() {
+        tuple_memory(fd_ptr(expression, FD_SIFTAGGPGEXPR_ECONTEXT))
+    } else {
+        results
+    };
+    let old = pg::switch(context);
+    let res = result_put_res(typid as u32, vector.cast(), row as u16, value as usize);
+    let _ = pg::switch(old);
+    res
+}
+pub fn open_step(
+    state: *mut sift_abi::PgNode,
+    step: *mut sift_abi::PgNode,
+    spec: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    let mut why: *const sift_abi::PgNode = ptr::null();
+    unsafe {
+        sift_agg_step_open(
+            state.cast(),
+            step.cast(),
+            1,
+            spec.cast(),
+            (&raw mut why).cast(),
+        )
+    }?;
+    Ok(())
+}
+pub fn step_runs(
+    step: *mut sift_abi::PgNode,
+    vector: *mut sift_abi::PgNode,
+    selection: *mut sift_abi::PgNode,
+    heads: *mut sift_abi::PgNode,
+    runs: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    let mut args = crate::plan::host::operations::ApStarExec::default()
+        .ptrs((step, vector, selection, heads, runs));
+    args.kind = 11;
+    Ok(op_e(operations::star_exec, 1, args)?.action)
+}
+pub fn bind_input_column(
+    bind: *mut sift_abi::PgNode,
+    context: *mut sift_abi::PgNode,
+    att: u64,
+    typid: u64,
+    scale: i64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let mut args = crate::plan::host::operations::ApStarExec::default().ptrs((bind, context));
+    args.value = att;
+    args.flags = typid;
+    args.kind = 14;
+    args.index = scale;
+    Ok(op_e(operations::star_exec, 1, args)?.state.cast())
+}
+pub fn sort_next_raw(
+    sort: *mut sift_abi::PgNode,
+) -> Result<(u64, *mut sift_abi::PgNode), SiftError> {
+    let mut raw: *const u8 = ptr::null();
+    let mut len: u32 = 0;
+    let found = invoke::bool_ptr_ptr_ptr(
+        sift_bsort_next_raw as *mut sift_abi::PgNode,
+        sort,
+        (&raw mut raw).cast(),
+        (&raw mut len).cast(),
+    )?;
+    Ok((found, raw.cast_mut().cast()))
+}
+pub fn current_context() -> *mut sift_abi::PgNode {
+    snapshot::planner_settings().current_context.cast()
+}
+pub fn spill_create() -> Result<*mut sift_abi::PgNode, SiftError> {
+    invoke::ptr_bool(BufFileCreateTemp as *mut sift_abi::PgNode, 0)
+}
+pub fn numeric_nan() -> Result<u64, SiftError> {
+    Ok(datum_numeric_nan_res()? as u64)
+}
+pub fn spill_close(file: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    invoke::void_ptr(BufFileClose as *mut sift_abi::PgNode, file)?;
+    Ok(())
 }
 pub fn spill_seek(
     file: *mut sift_abi::PgNode,
@@ -138,38 +291,7 @@ pub fn build_projection(
         fd_ptr(input, FD_TUPLETABLESLOT_TTS_TUPLEDESCRIPTOR),
     )
 }
-pub fn slot_value(slot: *mut sift_abi::PgNode, att: i64) -> Result<(u64, u64), SiftError> {
-    let cell = pg::slot_attr(slot, att)?;
-    Ok((cell.value, cell.is_null))
-}
-pub fn set_slot_value(
-    slot: *mut sift_abi::PgNode,
-    att: u64,
-    value: u64,
-    is_null: bool,
-) -> Result<(), SiftError> {
-    let cells = pg::slot_info(slot, 0)?;
-    arr_rw(cells.values, 8, att, true, value);
-    arr_rw(cells.nulls, 1, att, true, u64::from(is_null));
-    Ok(())
-}
-pub fn set_slot_nulls(slot: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    let cells = pg::slot_info(slot, 0)?;
-    unsafe { ptr::write_bytes(cells.nulls.cast::<u8>(), 1, cells.natts as usize) };
-    Ok(())
-}
-pub fn expression_context(
-    state: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    if state.is_null() {
-        invoke::ptr(CreateStandaloneExprContext as *mut sift_abi::PgNode)
-    } else {
-        pg::expr_context(field_pointer(state, FD_PLANSTATE_STATE))
-    }
-}
-pub fn reset_expression_context(context: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    inlines::reset_expr_context(context)
-}
+pub use inlines::reset_expr_context as reset_expression_context;
 pub fn rescan_expression_context(context: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::void_ptr(ReScanExprContext as *mut sift_abi::PgNode, context)?;
     Ok(())
@@ -187,30 +309,6 @@ pub fn set_scan_tuple(context: *mut sift_abi::PgNode, slot: *mut sift_abi::PgNod
 pub fn set_outer_tuple(context: *mut sift_abi::PgNode, slot: *mut sift_abi::PgNode) {
     fd_set_ptr(context, FD_EXPRCONTEXT_ECXT_OUTERTUPLE, slot);
 }
-pub fn evaluate(
-    expr: *mut sift_abi::PgNode,
-    context: *mut sift_abi::PgNode,
-) -> Result<(u64, u64), SiftError> {
-    let result = pg::eval_switch(expr, context)?;
-    Ok((result.value, result.is_null))
-}
-pub fn packed_bytes(value: u64) -> Result<(*mut sift_abi::PgNode, u64), SiftError> {
-    let packed = pg::packed_bytes(value)?;
-    Ok((packed.data, packed.len))
-}
-pub fn function_info(
-    context: *mut sift_abi::PgNode,
-    function: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let info = pg::context_zero(context, struct_size(SZ_FMGRINFO))?;
-    invoke::void_u32_ptr_ptr(
-        fmgr_info_cxt as *mut sift_abi::PgNode,
-        function,
-        info,
-        context,
-    )?;
-    Ok(info)
-}
 pub fn values_equal(
     info: *mut sift_abi::PgNode,
     collation: u64,
@@ -224,93 +322,6 @@ pub fn values_equal(
         left,
         right,
     )? != 0)
-}
-pub fn vector_datum(
-    vector: *mut sift_abi::PgNode,
-    row: u64,
-    typid: u64,
-    scale: u64,
-) -> Result<(u64, u64), SiftError> {
-    let (value, is_null) = vec_datum_res(
-        unsafe { &*vector.cast() },
-        row as u16,
-        typid as u32,
-        scale as i32,
-    )?;
-    Ok((value, u64::from(is_null)))
-}
-pub fn native_datum(
-    vector: *mut sift_abi::PgNode,
-    row: u64,
-    typid: u64,
-    scale: u64,
-) -> Result<u64, SiftError> {
-    let vec = unsafe { &*vector.cast::<sift_pg_agg_abi::vector::CSiftVec>() };
-    Ok(native_datum_res(vec, row as u16, typid as u32, scale as i32)? as u64)
-}
-pub fn numeric_nan() -> Result<u64, SiftError> {
-    Ok(datum_numeric_nan_res()? as u64)
-}
-pub fn put_result(
-    typid: u64,
-    vector: *mut sift_abi::PgNode,
-    row: u64,
-    value: u64,
-    expression: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    let results = fd_ptr(expression, FD_SIFTAGGPGEXPR_RESULT_CX);
-    let context = if results.is_null() {
-        tuple_memory(fd_ptr(expression, FD_SIFTAGGPGEXPR_ECONTEXT))
-    } else {
-        results
-    };
-    let old = pg::switch(context);
-    let res = result_put_res(typid as u32, vector.cast(), row as u16, value as usize);
-    let _ = pg::switch(old);
-    res
-}
-pub fn open_step(
-    state: *mut sift_abi::PgNode,
-    step: *mut sift_abi::PgNode,
-    spec: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    let mut why: *const sift_abi::PgNode = ptr::null();
-    unsafe {
-        sift_agg_step_open(
-            state.cast(),
-            step.cast(),
-            1,
-            spec.cast(),
-            (&raw mut why).cast(),
-        )
-    }?;
-    Ok(())
-}
-pub fn step_runs(
-    step: *mut sift_abi::PgNode,
-    vector: *mut sift_abi::PgNode,
-    selection: *mut sift_abi::PgNode,
-    heads: *mut sift_abi::PgNode,
-    runs: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    let mut args = crate::plan::host::operations::ApStarExec::default()
-        .ptrs((step, vector, selection, heads, runs));
-    args.kind = 11;
-    Ok(op_e(operations::star_exec, 1, args)?.action)
-}
-pub fn bind_input_column(
-    bind: *mut sift_abi::PgNode,
-    context: *mut sift_abi::PgNode,
-    att: u64,
-    typid: u64,
-    scale: i64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut args = crate::plan::host::operations::ApStarExec::default().ptrs((bind, context));
-    args.value = att;
-    args.flags = typid;
-    args.kind = 14;
-    args.index = scale;
-    Ok(op_e(operations::star_exec, 1, args)?.state.cast())
 }
 pub fn aggregate_item(state: *mut sift_abi::PgNode, index: u64) -> u64 {
     arr_rw(
@@ -379,19 +390,6 @@ pub fn sort_put_raw(
 pub fn sort_finish(sort: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::void_ptr(sift_bsort_finish as *mut sift_abi::PgNode, sort)?;
     Ok(())
-}
-pub fn sort_next_raw(
-    sort: *mut sift_abi::PgNode,
-) -> Result<(u64, *mut sift_abi::PgNode), SiftError> {
-    let mut raw: *const u8 = ptr::null();
-    let mut len: u32 = 0;
-    let found = invoke::bool_ptr_ptr_ptr(
-        sift_bsort_next_raw as *mut sift_abi::PgNode,
-        sort,
-        (&raw mut raw).cast(),
-        (&raw mut len).cast(),
-    )?;
-    Ok((found, raw.cast_mut().cast()))
 }
 pub fn sort_skip(sort: *mut sift_abi::PgNode, rows: i64) -> Result<(), SiftError> {
     invoke::bool_ptr_u64(sift_bsort_skip as *mut sift_abi::PgNode, sort, rows as u64)?;

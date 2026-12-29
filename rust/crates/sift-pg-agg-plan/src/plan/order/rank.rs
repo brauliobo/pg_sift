@@ -255,43 +255,45 @@ unsafe fn rank_of(
     k: &RankKeyState,
     err: &mut SiftErrBuf,
 ) -> Result<(Vec<u32>, u32), SiftStatus> {
-    if k.nd == 0 {
-        return Ok((Vec::new(), 0));
-    }
-    let nd = k.nd as usize;
-    let mut vals: Vec<IdVal> = Vec::with_capacity(nd);
-    for i in 0..nd {
-        vals.push(IdVal {
-            id: (i as u32) + 1,
-            val: k.val[i],
-        });
-    }
-    let ssup = k.ssup;
-    fallible_sort(&mut vals, &mut |a, b| {
-        let mut c: c_int = 0;
-        let st = unsafe { sift_apc_rank_apply_cmp(ssup.cast(), a.val, b.val, &mut c, err) };
-        if st == SiftStatus::Ok { Ok(c) } else { Err(st) }
-    })?;
-    let mut rank = vec![0u32; nd + 1];
-    let mut r = 0u32;
-    for i in 0..nd {
-        let bump = if i == 0 {
-            true
-        } else {
-            let mut c: c_int = 0;
-            check_status(unsafe {
-                sift_apc_rank_apply_cmp(ssup.cast(), vals[i - 1].val, vals[i].val, &mut c, err)
-            })?;
-            c != 0
-        };
-        if bump {
-            r += 1;
+    unsafe {
+        if k.nd == 0 {
+            return Ok((Vec::new(), 0));
         }
-        rank[vals[i].id as usize] = r;
+        let nd = k.nd as usize;
+        let mut vals: Vec<IdVal> = Vec::with_capacity(nd);
+        for i in 0..nd {
+            vals.push(IdVal {
+                id: (i as u32) + 1,
+                val: k.val[i],
+            });
+        }
+        let ssup = k.ssup;
+        fallible_sort(&mut vals, &mut |a, b| {
+            let mut c: c_int = 0;
+            let st = sift_apc_rank_apply_cmp(ssup.cast(), a.val, b.val, &mut c, err);
+            if st == SiftStatus::Ok { Ok(c) } else { Err(st) }
+        })?;
+        let mut rank = vec![0u32; nd + 1];
+        let mut r = 0u32;
+        for i in 0..nd {
+            let bump = if i == 0 {
+                true
+            } else {
+                let mut c: c_int = 0;
+                check_status({
+                    sift_apc_rank_apply_cmp(ssup.cast(), vals[i - 1].val, vals[i].val, &mut c, err)
+                })?;
+                c != 0
+            };
+            if bump {
+                r += 1;
+            }
+            rank[vals[i].id as usize] = r;
+        }
+        rank[0] = if k.nulls_first { 0 } else { r + 1 };
+        sift_apc_rank_cxt_reset(rowcxt);
+        Ok((rank, r))
     }
-    rank[0] = if k.nulls_first { 0 } else { r + 1 };
-    unsafe { sift_apc_rank_cxt_reset(rowcxt) };
-    Ok((rank, r))
 }
 #[derive(Copy, Clone)]
 struct KeyPackMeta {

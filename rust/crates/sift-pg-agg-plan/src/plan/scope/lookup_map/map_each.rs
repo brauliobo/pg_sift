@@ -2,9 +2,7 @@ use super::*;
 use crate::guard;
 pub use crate::plan::scope::keys_cube::mm_test;
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::cat;
-use crate::plan::scope::pg::exec;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{cat, exec, nodes};
 use crate::plan::scope::pg_leaf;
 use core::ffi::c_void;
 use core::mem;
@@ -514,12 +512,11 @@ pub fn map_slot_passes_quals(p: *const CScopePlan, slot_m: i32) -> Result<bool, 
     Ok(true)
 }
 pub fn map_eval_slot_row(p: &CScopePlan, slot_m: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let pl = p;
-    let m_id = scope_pg::relation_base(pl.map_rel.cast())?.0 as u32;
-    let key_ptr = pl.layout.meas_key[slot_m as usize].as_ptr();
+    let m_id = scope_pg::relation_base(p.map_rel.cast())?.0 as u32;
+    let key_ptr = p.layout.meas_key[slot_m as usize].as_ptr();
     let mut row = 0u64;
-    for i in 0..list_len((pl.map_out_exprs) as usize as u64)? {
-        let e = list_nth((pl.map_out_exprs) as usize as u64, i)?;
+    for i in 0..list_len((p.map_out_exprs) as usize as u64)? {
+        let e = list_nth((p.map_out_exprs) as usize as u64, i)?;
         let c = eval_map_key_expr(m_id, key_ptr, e)?;
         row = lappend(row, c)?;
     }

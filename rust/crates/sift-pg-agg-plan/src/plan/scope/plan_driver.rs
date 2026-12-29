@@ -297,11 +297,45 @@ impl Drop for DirectCandHost {
     }
 }
 impl ScopeCandidateHost for DirectCandHost {
+    fn reset_cand_from_base(&mut self) {
+        unsafe { ptr::copy_nonoverlapping(self.base, self.cand, 1) };
+    }
+    fn open_cand(&mut self) {
+        let _ = crate::plan::pb::scope::scope_open_rs(self.cand.cast());
+    }
+    fn close_cand(&mut self) {
+        let _ = crate::plan::host::scope::summary::scope_close(self.cand.cast());
+    }
+    fn reset_spec(&mut self, ord: i32) {
+        unsafe { reset_plan_spec(self.cand, ord) };
+    }
+    fn has_exec(&self) -> bool {
+        unsafe {
+            let s = (*self.cand).scope.cast::<CSiftScopeOpsPrefix>();
+            !s.is_null() && !(*s).exec.is_null()
+        }
+    }
+    fn record_derived_refusal(&mut self) {
+        let _ = plan_refuse_derived(self.cand);
+    }
+    fn save_cand_as_best(&mut self) {
+        unsafe { ptr::copy_nonoverlapping(self.cand, self.best, 1) };
+    }
+    fn propagate_cand_why(&mut self) {
+        unsafe {
+            if !(*self.cand).why.is_null() && (*self.p).why.is_null() {
+                (*self.p).why = (*self.cand).why;
+            }
+        }
+    }
+    fn commit_best(&mut self) {
+        unsafe { ptr::copy_nonoverlapping(self.best, self.p, 1) };
+    }
     fn n_indexes(&self) -> i32 {
         self.n_idx
     }
-    fn reset_cand_from_base(&mut self) {
-        unsafe { ptr::copy_nonoverlapping(self.base, self.cand, 1) };
+    fn cand_scope_count(&self) -> i32 {
+        crate::plan::host::scope::summary::scope_count(self.cand.cast()).map_or(0, |r| r as i32)
     }
     fn try_table_usable(&mut self) -> bool {
         crate::plan::pb::scope::scope_table_usable_rs(self.cand.cast()).unwrap_or(false)
@@ -318,35 +352,23 @@ impl ScopeCandidateHost for DirectCandHost {
             })
             .unwrap_or(false)
     }
-    fn open_cand(&mut self) {
-        let _ = crate::plan::pb::scope::scope_open_rs(self.cand.cast());
-    }
-    fn cand_scope_count(&self) -> i32 {
-        crate::plan::host::scope::summary::scope_count(self.cand.cast()).map_or(0, |r| r as i32)
-    }
-    fn close_cand(&mut self) {
-        let _ = crate::plan::host::scope::summary::scope_close(self.cand.cast());
-    }
-    fn reset_spec(&mut self, ord: i32) {
-        unsafe { reset_plan_spec(self.cand, ord) };
-    }
-    fn scope_matches(&mut self, ord: i32) -> bool {
-        unsafe { sift_agg_scope_matches(self.cand, ord) }
-    }
     fn pairs_groups_ok(&mut self) -> bool {
         plan_pairs_groups_ok(self.cand).unwrap_or(false)
     }
-    fn has_exec(&self) -> bool {
-        unsafe {
-            let s = (*self.cand).scope.cast::<CSiftScopeOpsPrefix>();
-            !s.is_null() && !(*s).exec.is_null()
-        }
+    fn check_alike(&mut self) -> bool {
+        self.like.is_null() || scope_alike(self.like, self.cand).unwrap_or(false)
+    }
+    fn cand_cost(&mut self) -> f64 {
+        candidate_cost(self.cand).unwrap_or(f64::MAX)
     }
     fn has_summary(&self) -> bool {
         unsafe { !(*self.cand).summary.is_null() }
     }
     fn has_member_cover_or_rel(&self) -> bool {
         unsafe { (*self.cand).spec.has_member_rel || (*self.cand).spec.has_cover_probe }
+    }
+    fn scope_matches(&mut self, ord: i32) -> bool {
+        unsafe { sift_agg_scope_matches(self.cand, ord) }
     }
     fn compile_target_and_semi(&mut self) -> bool {
         (unsafe { compile::compile_target_rs(self.cand, self.extra, self.out) })
@@ -355,28 +377,6 @@ impl ScopeCandidateHost for DirectCandHost {
     fn compile_scan_and_semi(&mut self) -> bool {
         (unsafe { compile::compile_scan_rs(self.cand, self.extra, self.out) })
             && semi_ok(self.cand).unwrap_or(false)
-    }
-    fn check_alike(&mut self) -> bool {
-        self.like.is_null() || scope_alike(self.like, self.cand).unwrap_or(false)
-    }
-    fn record_derived_refusal(&mut self) {
-        let _ = plan_refuse_derived(self.cand);
-    }
-    fn cand_cost(&mut self) -> f64 {
-        candidate_cost(self.cand).unwrap_or(f64::MAX)
-    }
-    fn save_cand_as_best(&mut self) {
-        unsafe { ptr::copy_nonoverlapping(self.cand, self.best, 1) };
-    }
-    fn propagate_cand_why(&mut self) {
-        unsafe {
-            if !(*self.cand).why.is_null() && (*self.p).why.is_null() {
-                (*self.p).why = (*self.cand).why;
-            }
-        }
-    }
-    fn commit_best(&mut self) {
-        unsafe { ptr::copy_nonoverlapping(self.best, self.p, 1) };
     }
 }
 unsafe fn compile_relation_direct(
@@ -407,10 +407,6 @@ struct DirectUpperHost {
     why: *const c_char,
 }
 impl ScopePlanHost for DirectUpperHost {
-    fn upper_precheck(&mut self) -> bool {
-        plan_upper_precheck(self.root, self.input_rel.cast(), self.out).unwrap_or(false)
-            && !unsafe { sift_cte_join_needs_deferred_fence(self.root.cast()) }
-    }
     fn resolve_semi(&mut self) -> (i32, i32, bool) {
         let _ = resolve_semi(self.scope, self.root, self.input_rel, &mut self.semi);
         let nji = scope_pg::join_summary(self.root.cast()).map_or(0, |r| r[0] as i32);
@@ -540,9 +536,6 @@ impl ScopePlanHost for DirectUpperHost {
         }
         emitted
     }
-    fn compile_single(&mut self, mode: ScopeCompileMode) -> bool {
-        unsafe { compile_relation_direct(self.plan, ptr::null(), self.extra, self.out, mode) }
-    }
     fn emit_single_path(&mut self) {
         if let Ok(list) = lappend(0, (self.plan.cast::<c_void>()) as usize as u64) {
             let _ = add_path_parts(list, self.input_rel, self.out, self.extra);
@@ -562,6 +555,13 @@ impl ScopePlanHost for DirectUpperHost {
         if !self.why.is_null() {
             refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, self.why, false);
         }
+    }
+    fn upper_precheck(&mut self) -> bool {
+        plan_upper_precheck(self.root, self.input_rel.cast(), self.out).unwrap_or(false)
+            && !unsafe { sift_cte_join_needs_deferred_fence(self.root.cast()) }
+    }
+    fn compile_single(&mut self, mode: ScopeCompileMode) -> bool {
+        unsafe { compile_relation_direct(self.plan, ptr::null(), self.extra, self.out, mode) }
     }
 }
 impl Drop for DirectUpperHost {

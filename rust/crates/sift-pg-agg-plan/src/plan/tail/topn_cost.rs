@@ -13,22 +13,17 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::pg::{
     lappend, list_copy_head, list_len, list_make3, list_nth, list_to_vec, make_var, tag_of,
 };
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::read;
+use crate::plan::host::client::{field_pointer, read};
 use crate::plan::host::fields::FD_SIFTORDEROPS_LEAD_ATT;
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::snapshot;
+use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::ir::emit_cost::{sift_agg_plan_bound_scan, sift_agg_star_pass_cost};
 use crate::plan::pb::core::sift_agg_cold_share;
 use crate::plan::pb::cost_scan::sift_agg_topk_offset_cost;
 use crate::plan::rewrites::path_build::make_path_impl;
 use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_cost;
-use core::ffi::c_int;
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::pg::INT4OID;

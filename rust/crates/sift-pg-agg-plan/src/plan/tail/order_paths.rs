@@ -13,11 +13,9 @@ use crate::plan::bridge::pg::{
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::host::client::read;
-use crate::plan::host::fields;
-use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::set;
+use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::host::snapshot;
+use crate::plan::host::{fields, rewrite as nodes};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgList;

@@ -8,9 +8,7 @@ use crate::hooks::{
 use crate::plan::abi::join::{
     CSiftAggJoinDim, CSiftAggJoinShape, SIFT_STAR_MAX_DIMS, SIFT_STAR_MAX_KEYS,
 };
-use crate::plan::host::client;
-use crate::plan::host::fields;
-use crate::plan::host::join as join_host;
+use crate::plan::host::{client, fields, join as join_host};
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
     bms_free, bms_is_member, bms_members, bms_num_members, list_append, list_len, list_nth, p_u64,
@@ -431,89 +429,87 @@ fn try_fact(
     elem: *mut sift_abi::PgNode,
     stmt: &JoinStmt,
 ) -> Result<(), SiftError> {
-    {
-        let mut sh: CSiftAggJoinShape = FromZeros::new_zeroed();
-        sh.fact = fact.cast();
-        sh.elem = elem.cast();
-        let mut js = *stmt;
-        let base = join_host::ext::plan_base_relids(root, js.input_rel)?;
-        note_try_fact();
-        if !elem.is_null() {
-            let ok_un =
-                join_host::ext::unnest_rte_joined(root, fact, elem, (&raw mut sh.rte).cast())? != 0;
-            let ok_ser = !ok_un
-                && join_host::ext::series_rte(root, fact, elem, (&raw mut sh.series).cast())? != 0;
-            if !ok_un && !ok_ser {
-                return Ok(());
-            }
-        }
-        if !shape_of(
-            root,
-            js.input_rel,
-            output_rel,
-            js.extra,
-            base,
-            &mut sh,
-            js.topk > 0,
-        )? || (js.topk > 0 && !join_rows_shape_ok(root, &sh)?)
-        {
+    let mut sh: CSiftAggJoinShape = FromZeros::new_zeroed();
+    sh.fact = fact.cast();
+    sh.elem = elem.cast();
+    let mut js = *stmt;
+    let base = join_host::ext::plan_base_relids(root, js.input_rel)?;
+    note_try_fact();
+    if !elem.is_null() {
+        let ok_un =
+            join_host::ext::unnest_rte_joined(root, fact, elem, (&raw mut sh.rte).cast())? != 0;
+        let ok_ser = !ok_un
+            && join_host::ext::series_rte(root, fact, elem, (&raw mut sh.series).cast())? != 0;
+        if !ok_un && !ok_ser {
             return Ok(());
         }
-        if js.topk == 0 {
-            let (ok, need_split) = join_prep_test_dim(
+    }
+    if !shape_of(
+        root,
+        js.input_rel,
+        output_rel,
+        js.extra,
+        base,
+        &mut sh,
+        js.topk > 0,
+    )? || (js.topk > 0 && !join_rows_shape_ok(root, &sh)?)
+    {
+        return Ok(());
+    }
+    if js.topk == 0 {
+        let (ok, need_split) = join_prep_test_dim(
+            u64_p(root),
+            u64_p(output_rel),
+            u64_p(js.input_rel),
+            u64_p((&raw mut sh).cast::<sift_abi::PgNode>()),
+        )?;
+        if !ok && need_split {
+            let (rte, series) = (sh.rte, sh.series);
+            sh = FromZeros::new_zeroed();
+            sh.fact = fact.cast();
+            sh.elem = elem.cast();
+            sh.rte = rte;
+            sh.series = series;
+            sh.split_semi = true;
+            if !shape_of(
+                root,
+                js.input_rel,
+                output_rel,
+                js.extra,
+                base,
+                &mut sh,
+                false,
+            )? {
+                return Ok(());
+            }
+            let _ = join_prep_test_dim(
                 u64_p(root),
                 u64_p(output_rel),
                 u64_p(js.input_rel),
                 u64_p((&raw mut sh).cast::<sift_abi::PgNode>()),
             )?;
-            if !ok && need_split {
-                let (rte, series) = (sh.rte, sh.series);
-                sh = FromZeros::new_zeroed();
-                sh.fact = fact.cast();
-                sh.elem = elem.cast();
-                sh.rte = rte;
-                sh.series = series;
-                sh.split_semi = true;
-                if !shape_of(
-                    root,
-                    js.input_rel,
-                    output_rel,
-                    js.extra,
-                    base,
-                    &mut sh,
-                    false,
-                )? {
-                    return Ok(());
-                }
-                let _ = join_prep_test_dim(
-                    u64_p(root),
-                    u64_p(output_rel),
-                    u64_p(js.input_rel),
-                    u64_p((&raw mut sh).cast::<sift_abi::PgNode>()),
-                )?;
-            }
         }
-        plan_dims(root, &mut sh)?;
-        let in_rows = f64::from_bits(join_host::structs::relation_size(js.input_rel)?[0]);
-        let guess = join_guessed_keys(root, &sh, in_rows)?;
-        let skew = join_skew_keys(root, &sh, in_rows)?;
-        js.lift_rows = join_charge_and_lift(
-            u64_p(fact),
-            u64_p(output_rel),
-            guess,
-            skew,
-            in_rows,
-            js.charge,
-        )?;
-        js.sh = &raw const sh;
-        join_host::ext::tail::add_fact_paths(
-            root,
-            fact,
-            output_rel,
-            (&raw const js).cast_mut().cast(),
-        )?;
-        Ok(())
     }
+    plan_dims(root, &mut sh)?;
+    let in_rows = f64::from_bits(join_host::structs::relation_size(js.input_rel)?[0]);
+    let guess = join_guessed_keys(root, &sh, in_rows)?;
+    let skew = join_skew_keys(root, &sh, in_rows)?;
+    js.lift_rows = join_charge_and_lift(
+        u64_p(fact),
+        u64_p(output_rel),
+        guess,
+        skew,
+        in_rows,
+        js.charge,
+    )?;
+    js.sh = &raw const sh;
+    join_host::ext::tail::add_fact_paths(
+        root,
+        fact,
+        output_rel,
+        (&raw const js).cast_mut().cast(),
+    )?;
+    Ok(())
 }
 fn try_facts(
     root: *mut sift_abi::PgNode,

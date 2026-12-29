@@ -1,49 +1,11 @@
 use super::*;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_ptrs;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
-use crate::plan::host::client::read;
+use crate::plan::host::client::{
+    fd_get, fd_ptr, fd_ptrs, fd_set, fd_set_ptr, field_pointer, list_node, read,
+};
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke};
 use core::ffi::c_void;
 use core::ptr;
-pub fn restriction(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    field_pointer(p0, FD_INDEXCLAUSE_RINFO)
-}
-pub fn index_clause(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    field_pointer(
-        field_pointer(p0, FD_INDEXCLAUSE_RINFO),
-        FD_RESTRICTINFO_CLAUSE,
-    )
-}
-pub fn index_column(p0: *mut sift_abi::PgNode) -> u64 {
-    fd_get(p0, FD_INDEXCLAUSE_INDEXCOL)
-}
-pub fn subplan_id(p0: *mut sift_abi::PgNode) -> u64 {
-    fd_get(p0, FD_SUBPLAN_PLAN_ID)
-}
-pub fn range_function(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    field_pointer(p0, FD_RANGETBLFUNCTION_FUNCEXPR)
-}
-pub fn join_type(p0: *mut sift_abi::PgNode) -> u64 {
-    fd_get(p0, FD_JOINEXPR_JOINTYPE)
-}
-pub fn placeholder_expr(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    field_pointer(p0, FD_PLACEHOLDERVAR_PHEXPR)
-}
-pub fn grouping_refs(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    field_pointer(p0, FD_GROUPINGFUNC_REFS)
-}
-pub fn placeholder_id(p0: *mut sift_abi::PgNode) -> u64 {
-    fd_get(p0, FD_PLACEHOLDERVAR_PHID)
-}
-pub fn param_kind(p0: *mut sift_abi::PgNode) -> u64 {
-    read::param_kind(p0)
-}
 #[derive(Clone, Copy, Debug)]
 pub struct NullTest {
     pub arg: *mut sift_abi::PgNode,
@@ -72,9 +34,6 @@ pub fn boolean_expr(p0: *mut sift_abi::PgNode) -> BooleanExpr {
         args: args,
         kind: bo,
     }
-}
-pub fn stats_kind(p0: *mut sift_abi::PgNode) -> u64 {
-    fd_get(p0, FD_STATISTICEXTINFO_KIND) & 0xFF
 }
 #[derive(Clone, Copy, Debug)]
 pub struct Cte {
@@ -115,12 +74,6 @@ pub fn subroot(
     };
     sr.cast()
 }
-pub fn relabel_arg(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    field_pointer(p0, FD_RELABELTYPE_ARG)
-}
-pub fn aggregate_infos(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    field_pointer(p0, FD_PLANNERINFO_AGGINFOS)
-}
 #[derive(Clone, Copy, Debug)]
 pub struct AggregateInfo {
     pub aggref: *mut sift_abi::PgNode,
@@ -133,15 +86,6 @@ pub fn aggregate_info(p0: *mut sift_abi::PgNode) -> AggregateInfo {
         aggref: list_node(ar.cast(), 0).cast(),
         transno: tn as i64,
     }
-}
-pub fn opfamily(p0: *mut sift_abi::PgNode, i0: i64) -> u64 {
-    arr_rw(
-        field_pointer(p0, FD_INDEXOPTINFO_OPFAMILY),
-        4,
-        i0 as u64,
-        false,
-        0,
-    )
 }
 #[derive(Clone, Copy, Debug)]
 pub struct FromExpr {
@@ -247,9 +191,6 @@ pub fn window_function(p0: *mut sift_abi::PgNode) -> WindowFunction {
         reference: wr,
     }
 }
-pub fn index_keys(p0: *mut sift_abi::HostIndexOptInfo) -> *mut sift_abi::PgNode {
-    field_pointer(p0.cast(), FD_INDEXOPTINFO_INDEXKEYS)
-}
 pub fn string_width(
     p0: *mut sift_abi::HostRelOptInfo,
     p1: *mut sift_abi::HostIndexOptInfo,
@@ -282,12 +223,6 @@ pub fn sift_id_check(p0: *mut sift_abi::PgNode, u0: u64) -> u64 {
         _ => (inspect::method_flags(p0) >> 7) & 1,
     }
 }
-pub fn count_specs() {
-    unsafe { snapshot::sift_ap_count_specs() }
-}
-pub fn count_legs() {
-    unsafe { snapshot::sift_ap_count_legs() }
-}
 pub fn memo_ring(ring: *mut sift_abi::PgNode) -> (*mut sift_abi::PgNode, usize, usize) {
     let base = fd_ptr(ring, FD_SIFTSCOPEMEMORING_RING);
     let stride = fd_get(ring, FD_SIFTSCOPEMEMORING_STRIDE);
@@ -298,9 +233,6 @@ pub fn memo_slot(slot: *mut sift_abi::HostSlot) -> (*mut sift_abi::PgNode, u64) 
     let context = fd_ptr(slot.cast(), FD_SIFTSCOPEMEMOSLOT_CX);
     let used = fd_get(slot.cast(), FD_SIFTSCOPEMEMOSLOT_USED);
     (context, used)
-}
-pub fn used_in_transaction(used: u64) -> Result<bool, sift_host::SiftError> {
-    Ok(invoke::bool_u64(sift_cache_used_in_xact as *mut sift_abi::PgNode, used)? != 0)
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct AggplanInfo {
@@ -454,6 +386,75 @@ pub fn agg_call_info(p0: *mut sift_abi::PgNode) -> AggCallInfo {
         json_leaf: jl as i64,
     }
 }
+pub fn set_targets(
+    p: *mut sift_abi::PgNode,
+    targets: *mut sift_abi::PgNode,
+    having: *mut sift_abi::PgNode,
+) {
+    fd_set_ptr(p, FD_QUERY_TARGETLIST, targets);
+    fd_set_ptr(p, FD_QUERY_HAVINGQUAL, having);
+}
+pub fn count_specs() {
+    unsafe { snapshot::sift_ap_count_specs() }
+}
+pub fn count_legs() {
+    unsafe { snapshot::sift_ap_count_legs() }
+}
+pub fn used_in_transaction(used: u64) -> Result<bool, sift_host::SiftError> {
+    Ok(invoke::bool_u64(sift_cache_used_in_xact as *mut sift_abi::PgNode, used)? != 0)
+}
+pub fn restriction(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+    field_pointer(p0, FD_INDEXCLAUSE_RINFO)
+}
+pub fn index_clause(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+    field_pointer(
+        field_pointer(p0, FD_INDEXCLAUSE_RINFO),
+        FD_RESTRICTINFO_CLAUSE,
+    )
+}
+pub fn index_column(p0: *mut sift_abi::PgNode) -> u64 {
+    fd_get(p0, FD_INDEXCLAUSE_INDEXCOL)
+}
+pub fn subplan_id(p0: *mut sift_abi::PgNode) -> u64 {
+    fd_get(p0, FD_SUBPLAN_PLAN_ID)
+}
+pub fn range_function(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+    field_pointer(p0, FD_RANGETBLFUNCTION_FUNCEXPR)
+}
+pub fn join_type(p0: *mut sift_abi::PgNode) -> u64 {
+    fd_get(p0, FD_JOINEXPR_JOINTYPE)
+}
+pub fn placeholder_expr(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+    field_pointer(p0, FD_PLACEHOLDERVAR_PHEXPR)
+}
+pub fn grouping_refs(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+    field_pointer(p0, FD_GROUPINGFUNC_REFS)
+}
+pub fn placeholder_id(p0: *mut sift_abi::PgNode) -> u64 {
+    fd_get(p0, FD_PLACEHOLDERVAR_PHID)
+}
+pub(crate) use read::param_kind;
+pub fn stats_kind(p0: *mut sift_abi::PgNode) -> u64 {
+    fd_get(p0, FD_STATISTICEXTINFO_KIND) & 0xFF
+}
+pub fn relabel_arg(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+    field_pointer(p0, FD_RELABELTYPE_ARG)
+}
+pub fn aggregate_infos(p0: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
+    field_pointer(p0, FD_PLANNERINFO_AGGINFOS)
+}
+pub fn opfamily(p0: *mut sift_abi::PgNode, i0: i64) -> u64 {
+    arr_rw(
+        field_pointer(p0, FD_INDEXOPTINFO_OPFAMILY),
+        4,
+        i0 as u64,
+        false,
+        0,
+    )
+}
+pub fn index_keys(p0: *mut sift_abi::HostIndexOptInfo) -> *mut sift_abi::PgNode {
+    field_pointer(p0.cast(), FD_INDEXOPTINFO_INDEXKEYS)
+}
 pub fn set_target_expr(p: *mut sift_abi::PgNode, expr: *mut sift_abi::PgNode) {
     fd_set_ptr(p, FD_TARGETENTRY_EXPR, expr)
 }
@@ -465,14 +466,4 @@ pub fn set_rows(p: *mut sift_abi::PgNode, rows: f64) {
 }
 pub fn set_quals(p: *mut sift_abi::PgNode, quals: *mut sift_abi::PgNode) {
     fd_set_ptr(p, FD_FROMEXPR_QUALS, quals)
-}
-pub fn set_targets(
-    p: *mut sift_abi::PgNode,
-    targets: *mut sift_abi::PgNode,
-    having: *mut sift_abi::PgNode,
-) {
-    {
-        fd_set_ptr(p, FD_QUERY_TARGETLIST, targets);
-        fd_set_ptr(p, FD_QUERY_HAVINGQUAL, having);
-    }
 }

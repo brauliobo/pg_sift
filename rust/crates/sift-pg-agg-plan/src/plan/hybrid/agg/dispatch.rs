@@ -102,10 +102,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         spec,
                         group_desc as i64,
                     )?;
-                    {
-                        if let Some(par) = (*ptr).agg_par.as_mut() {
-                            par.run = io_out.1;
-                        }
+                    if let Some(par) = (*ptr).agg_par.as_mut() {
+                        par.run = io_out.1;
                     }
                     if io_out.0 != 0 {
                         for i in ngroup..natts {
@@ -352,14 +350,12 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                             hash_limit: io_out.2 as usize,
                             pool_max: SIFT_RADIX_DSM_POOL_MAX_BYTES,
                         });
-                        {
-                            if let Some(par) = (*ptr).agg_par.as_mut() {
-                                par.dir_buf = dir_buf;
-                                par.dir_len = dir_len;
-                                par.nblocks = nblocks;
-                                par.blk_step = step;
-                                par.n_units = units;
-                            }
+                        if let Some(par) = (*ptr).agg_par.as_mut() {
+                            par.dir_buf = dir_buf;
+                            par.dir_len = dir_len;
+                            par.nblocks = nblocks;
+                            par.blk_step = step;
+                            par.n_units = units;
                         }
                         let old2 = pg::switch(mcx);
                         let mut fio_f: [f64; 4] = [budget, 0.0, 0.0, 0.0];
@@ -394,14 +390,12 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         } else {
                             core::ptr::null_mut::<sift_abi::PgNode>().cast()
                         };
-                        {
-                            if let Some(par) = (*ptr).agg_par.as_mut() {
-                                par.hdr = wa.0.cast();
-                                par.agg_hdr = u64_p(wa.1);
-                                par.published = false;
-                            }
-                            (*ptr).shared_dir = u64_p(sdir);
+                        if let Some(par) = (*ptr).agg_par.as_mut() {
+                            par.hdr = wa.0.cast();
+                            par.agg_hdr = u64_p(wa.1);
+                            par.published = false;
                         }
+                        (*ptr).shared_dir = u64_p(sdir);
                     }
                     _ => {
                         agg_par_publish(sh, ptr)?;

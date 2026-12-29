@@ -1,5 +1,3 @@
-use super::PB_TAG_BOOLEXPR as TAG_BOOLEXPR;
-use super::backend;
 use super::backend::query;
 use super::card::{
     CardQueryBuf, build_card_query, card_expr_pred, const_array_len_rs, fill_c_card_query,
@@ -7,6 +5,7 @@ use super::card::{
 };
 use super::price::ordering_op_rs;
 use super::range::range_join_rows_rs;
+use super::{PB_TAG_BOOLEXPR as TAG_BOOLEXPR, backend};
 use super::{bms_membership, list_len, list_nth, node_tag, pg_lappend, pg_list_free};
 use crate::plan::consts::{
     AND_EXPR, BMS_SINGLETON, OR_EXPR, RELOPT_BASEREL, SIFT_AGG_CARD_TRUST, SIFT_CSTAT_HAS_RANGE,

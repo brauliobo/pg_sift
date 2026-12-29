@@ -3,13 +3,10 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::ile::safety;
-use crate::ile::safety_pred;
-use crate::ile::unique_key;
+use crate::ile::{safety, safety_pred, unique_key};
 use crate::plan::cte::leaf;
 use crate::plan::host::fields;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, throwing};
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::ptr;
@@ -22,23 +19,11 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_QUERY as TAG_QUERY, REWRITE_TAG_RTE as TAG_RTE, REWRITE_TAG_VAR as TAG_VAR,
 };
 use crate::plan::bridge::ast_helpers::group_exprs_ptr;
-use crate::plan::bridge::pg::bms_add_member;
-use crate::plan::bridge::pg::bms_is_empty;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::cstr_eq;
-use crate::plan::bridge::pg::expr_kids;
-use crate::plan::bridge::pg::expr_type_mod_coll;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::make_ands_explicit;
-use crate::plan::bridge::pg::make_ands_implicit;
-use crate::plan::bridge::pg::make_null_const;
-use crate::plan::bridge::pg::make_null_test;
-use crate::plan::bridge::pg::query_kids;
-use crate::plan::bridge::pg::query_replace_kids;
-use crate::plan::bridge::pg::rt_fetch;
-use crate::plan::bridge::pg::tag_of;
+use crate::plan::bridge::pg::{
+    bms_add_member, bms_is_empty, copy_object, cstr_eq, expr_kids, expr_type_mod_coll, lappend,
+    list_len, list_nth, make_ands_explicit, make_ands_implicit, make_null_const, make_null_test,
+    query_kids, query_replace_kids, rt_fetch, tag_of,
+};
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
 use crate::plan::cte::tree::WalkCtrl;

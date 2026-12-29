@@ -1,17 +1,17 @@
-use super::PB_TAG_AGGREF as TAG_AGGREF;
-use super::backend;
 use super::backend::query;
 use super::refuse::{arm_candidate_refused_rs, arms_noted};
+use super::{PB_TAG_AGGREF as TAG_AGGREF, backend};
 use super::{
     list_len, list_nth, node_tag, pg_copy_object, pg_expr_walk, pg_lappend, pg_list_make1,
 };
 use crate::abi::consts::SCOPE_MAX_BIN_BANDS;
-use crate::plan::consts::F_AVG_FLOAT4_WORD as F_AVG_FLOAT4;
-use crate::plan::consts::F_AVG_FLOAT8_WORD as F_AVG_FLOAT8;
-use crate::plan::consts::RTE_RELATION_WORD as RTE_RELATION;
 use crate::plan::consts::{
     AGG_REFUSE_DETACHED, AGG_REFUSE_NONE, AGG_REFUSE_PREDICATE, F_SUM_FLOAT4, F_SUM_FLOAT8,
     TAG_CONST, TAG_VAR,
+};
+use crate::plan::consts::{
+    F_AVG_FLOAT4_WORD as F_AVG_FLOAT4, F_AVG_FLOAT8_WORD as F_AVG_FLOAT8,
+    RTE_RELATION_WORD as RTE_RELATION,
 };
 use crate::plan::cost::scope::sift_rs_scope_readiness_refusal as scope_readiness_refusal;
 use crate::plan::cte::decisions::sift_rs_f6_marker_join_reason;

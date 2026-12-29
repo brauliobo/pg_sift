@@ -6,8 +6,7 @@ use crate::abi::consts::{
     SIFT_AGG_JPRES_VATT,
 };
 use crate::guard::cstr_or_empty;
-use crate::hooks::pg_children_iter;
-use crate::hooks::pg_fields;
+use crate::hooks::{pg_children_iter, pg_fields};
 use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_COERCE_VIA_IO, TAG_FUNCEXPR, TAG_VAR, copy_object, cstr_ref, list_append,
@@ -19,8 +18,7 @@ use crate::plan::host::client::bitmap;
 use crate::plan::host::pg::bms_free;
 use crate::plan::join::pg::u64_p;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::PgList;
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
 use sift_agg_vexpr::jsonb_check::{
@@ -350,87 +348,85 @@ fn walk_fact_numeric_paths(
 pub unsafe fn sift_agg_fact_numeric_paths(
     p: *mut c_void,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    {
-        let pw = native::json_raw(0, p, 0, 0, 0, 0, 0)?;
-        let p1 = native::json_raw(1, p, 0, 0, 0, 0, 0)?;
-        if pw[2] == 0 || p1[1] == 0 || (pw[6] & 2) == 0 {
-            return Ok(ptr::null_mut());
+    let pw = native::json_raw(0, p, 0, 0, 0, 0, 0)?;
+    let p1 = native::json_raw(1, p, 0, 0, 0, 0, 0)?;
+    if pw[2] == 0 || p1[1] == 0 || (pw[6] & 2) == 0 {
+        return Ok(ptr::null_mut());
+    }
+    let root = u64_ptr::<c_void>(pw[0]);
+    let rel = u64_ptr::<c_void>(pw[1]);
+    let relid = pw[3] as u32;
+    let ix = u64_ptr::<c_void>(pw[4]);
+    let ops = pw[5] as usize as *mut sift_abi::PgNode;
+    let is_table = (pw[6] & 1) != 0;
+    let rw = native::rel_info_raw(rel as *mut _)?;
+    let br = u64_ptr::<c_void>(rw[6]);
+    let (mut leaves_bms, mut min_cast_cost) = (ptr::null_mut(), 1e100f64);
+    for i in 0..list_len(br.cast_const().cast())? {
+        let riw = native::restriction_raw(list_nth(br.cast_const().cast(), i)?)?;
+        if (riw[6] & 1) != 0 {
+            continue;
         }
-        let root = u64_ptr::<c_void>(pw[0]);
-        let rel = u64_ptr::<c_void>(pw[1]);
-        let relid = pw[3] as u32;
-        let ix = u64_ptr::<c_void>(pw[4]);
-        let ops = pw[5] as usize as *mut sift_abi::PgNode;
-        let is_table = (pw[6] & 1) != 0;
-        let rw = native::rel_info_raw(rel as *mut _)?;
-        let br = u64_ptr::<c_void>(rw[6]);
-        let (mut leaves_bms, mut min_cast_cost) = (ptr::null_mut(), 1e100f64);
-        for i in 0..list_len(br.cast_const().cast())? {
-            let riw = native::restriction_raw(list_nth(br.cast_const().cast(), i)?)?;
-            if (riw[6] & 1) != 0 {
-                continue;
+        let mut found = false;
+        walk_fact_numeric_paths(p.cast(), u64_ptr(riw[0]), &mut leaves_bms, &mut found)?;
+        if found {
+            let qc = native::scan_cost_raw(3, riw[0], root.cast(), 0, 0, 0, 0)?;
+            min_cast_cost = min_cast_cost.min(f64::from_bits(qc[0]) + f64::from_bits(qc[1]));
+        }
+    }
+    if leaves_bms.is_null() {
+        return Ok(ptr::null_mut());
+    }
+    if !ix.is_null() {
+        let ixw = fields::index((ix).cast());
+        let indpred = u64_ptr::<c_void>(ixw[1]);
+        if !indpred.is_null() {
+            if ixw[2] == 0 {
+                bms_free(leaves_bms.cast())?;
+                return Ok(ptr::null_mut());
             }
-            let mut found = false;
-            walk_fact_numeric_paths(p.cast(), u64_ptr(riw[0]), &mut leaves_bms, &mut found)?;
-            if found {
-                let qc = native::scan_cost_raw(3, riw[0], root.cast(), 0, 0, 0, 0)?;
-                min_cast_cost = min_cast_cost.min(f64::from_bits(qc[0]) + f64::from_bits(qc[1]));
-            }
-        }
-        if leaves_bms.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        if !ix.is_null() {
-            let ixw = fields::index((ix).cast());
-            let indpred = u64_ptr::<c_void>(ixw[1]);
-            if !indpred.is_null() {
-                if ixw[2] == 0 {
+            for j in 0..list_len(indpred.cast_const().cast())? {
+                let pred = copy_object(list_nth(indpred.cast_const().cast(), j)?)?;
+                leaf::change_vars(pred, 1, rw[0])?;
+                let mut matched = false;
+                for i in 0..list_len(br.cast_const().cast())? {
+                    let riw = native::restriction_raw(list_nth(br.cast_const().cast(), i)?)?;
+                    if (riw[6] & 1) != 0
+                        || native_ast::volatile((riw[0]) as *const _)? != 0
+                        || planned_expr_may_raise_after_impl(
+                            root.cast(),
+                            u64_ptr(riw[0]),
+                            ptr::null_mut(),
+                        )?
+                        || !nodes_equal(u64_ptr(riw[0]), pred)?
+                    {
+                        continue;
+                    }
+                    let qc = native::scan_cost_raw(3, riw[0], root.cast(), 0, 0, 0, 0)?;
+                    if f64::from_bits(qc[0]) + f64::from_bits(qc[1]) < min_cast_cost {
+                        matched = true;
+                        break;
+                    }
+                }
+                if !matched {
                     bms_free(leaves_bms.cast())?;
                     return Ok(ptr::null_mut());
                 }
-                for j in 0..list_len(indpred.cast_const().cast())? {
-                    let pred = copy_object(list_nth(indpred.cast_const().cast(), j)?)?;
-                    leaf::change_vars(pred, 1, rw[0])?;
-                    let mut matched = false;
-                    for i in 0..list_len(br.cast_const().cast())? {
-                        let riw = native::restriction_raw(list_nth(br.cast_const().cast(), i)?)?;
-                        if (riw[6] & 1) != 0
-                            || native_ast::volatile((riw[0]) as *const _)? != 0
-                            || planned_expr_may_raise_after_impl(
-                                root.cast(),
-                                u64_ptr(riw[0]),
-                                ptr::null_mut(),
-                            )?
-                            || !nodes_equal(u64_ptr(riw[0]), pred)?
-                        {
-                            continue;
-                        }
-                        let qc = native::scan_cost_raw(3, riw[0], root.cast(), 0, 0, 0, 0)?;
-                        if f64::from_bits(qc[0]) + f64::from_bits(qc[1]) < min_cast_cost {
-                            matched = true;
-                            break;
-                        }
-                    }
-                    if !matched {
-                        bms_free(leaves_bms.cast())?;
-                        return Ok(ptr::null_mut());
-                    }
-                }
             }
         }
-        let host = native::relation_ptr(12, u64::from(relid), ACCESS_SHARE_LOCK as u64)?;
-        let mut out_l: *mut sift_abi::PgNode = ptr::null_mut();
-        if native::json_bool(3, ops, 0, host, u64::from(is_table), leaves_bms, 0)? {
-            let mut leaf = bitmap(leaves_bms).next(-1);
-            while leaf >= 0 {
-                out_l = list_append_int(out_l.cast(), leaf)?.cast();
-                leaf = bitmap(leaves_bms).next(leaf);
-            }
-        }
-        leaf::unlock_relation(host, NO_LOCK as u64)?;
-        bms_free(leaves_bms.cast())?;
-        Ok(out_l.cast())
     }
+    let host = native::relation_ptr(12, u64::from(relid), ACCESS_SHARE_LOCK as u64)?;
+    let mut out_l: *mut sift_abi::PgNode = ptr::null_mut();
+    if native::json_bool(3, ops, 0, host, u64::from(is_table), leaves_bms, 0)? {
+        let mut leaf = bitmap(leaves_bms).next(-1);
+        while leaf >= 0 {
+            out_l = list_append_int(out_l.cast(), leaf)?.cast();
+            leaf = bitmap(leaves_bms).next(leaf);
+        }
+    }
+    leaf::unlock_relation(host, NO_LOCK as u64)?;
+    bms_free(leaves_bms.cast())?;
+    Ok(out_l.cast())
 }
 fn guarded_numeric_path(spec: &CSiftAggSpec, c: &CSiftAggCol) -> Result<bool, SiftError> {
     if !is_numeric_cast_type(c.typid) || c.jleaf <= 0 || c.jtype {

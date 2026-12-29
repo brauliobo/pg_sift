@@ -7,8 +7,7 @@ use core::ptr;
 #[cfg(feature = "host-pg")]
 pub mod host;
 use crate::guard::opt_slice;
-use crate::hooks::pg_fields;
-use crate::hooks::pg_node_list;
+use crate::hooks::{pg_fields, pg_node_list};
 use crate::plan::consts::{
     PVC_RECURSE_AGGREGATES_LONG as PVC_RECURSE_AGGREGATES, SHQ_EXISTS_LONG as SHQ_EXISTS,
     SHQ_RESIDUAL_LONG as SHQ_RESIDUAL,
@@ -20,11 +19,9 @@ use crate::plan::hybrid::semi::{
     is_exists_clause, is_hybrid_plan_tree, score_outside,
 };
 use crate::plan::s1::host::{S1Io, pg_make_const};
-use core::ffi::c_int;
-use core::ffi::c_void;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use core::ffi::{c_int, c_void};
 use sift_abi::pg::{FLOAT8OID, NUMERICOID};
+use sift_abi::{PgList, PgNode};
 use sift_col_am::hybrid_quals::run_hybrid_qual_pushable;
 use sift_col_am::hybrid_semi::run_exists_as_arrays;
 use sift_cost::hybrid_cost::{

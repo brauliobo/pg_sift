@@ -12,8 +12,7 @@ use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::{list_int, list_length, list_ptr, read};
 use crate::plan::host::fields::FD_STRING_SVAL;
 use core::ffi::{c_int, c_void};
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_abi::PgList;
 use sift_abi::agg::SAGG_STRING_AGG;
 use sift_abi::pg::TEXTOID;
@@ -33,20 +32,6 @@ use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 /* ---- 2. SiftAggSpec & SiftAggExt pack / unpack / source remap ---- */
 pub unsafe fn sift_agg_ext_new() -> Result<*mut CSiftAggExt, sift_host::SiftError> {
     ext_new_impl()
-}
-pub(crate) fn ext_new_impl() -> Result<*mut CSiftAggExt, SiftError> {
-    Ok(pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftAggExt>(), true)?.cast())
-}
-fn ints_to_list(buf: &[i32]) -> Result<*mut sift_abi::PgNode, SiftError> {
-    native::int_list_ptr(buf.as_ptr().cast_mut().cast(), buf.len() as u64)
-}
-fn list_nth(list: *const sift_abi::PgNode, index: i32) -> *mut sift_abi::PgNode {
-    list_ptr(list.cast(), i64::from(index))
-        .cast::<c_void>()
-        .cast()
-}
-fn int_at(list: *const PgList, index: i32) -> i32 {
-    list_int(list, i64::from(index)) as i32
 }
 fn list_to_ints(l: *const PgList) -> Vec<i32> {
     if l.is_null() {
@@ -704,14 +689,12 @@ pub unsafe extern "C" fn sift_agg_spec_of_source(
 pub unsafe fn sift_agg_spec_renames(
     spec: *const CSiftAggSpec,
 ) -> Result<bool, sift_host::SiftError> {
-    {
-        let mut s = unsafe { *spec };
-        Ok(s.ext.is_null()
-            && s.jsonqual.is_null()
-            && s.jmembers.is_null()
-            && s.text_indexoid == 0
-            && visit_spec_cols_mut(&mut s, |c| c.jleaf == 0 && c.jmember == 0))
-    }
+    let mut s = unsafe { *spec };
+    Ok(s.ext.is_null()
+        && s.jsonqual.is_null()
+        && s.jmembers.is_null()
+        && s.text_indexoid == 0
+        && visit_spec_cols_mut(&mut s, |c| c.jleaf == 0 && c.jmember == 0))
 }
 #[inline]
 pub fn xdim_key_col_impl(xd: &CSiftAggXDim, k: usize) -> Result<CSiftAggCol, SiftError> {
@@ -771,27 +754,39 @@ pub unsafe fn sift_agg_ext_resolve(
     x: *mut CSiftAggExt,
     custom_plans: *const PgList,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        let ex = unsafe { &mut *x };
-        let nd = ex.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
-        for d in 0..nd {
-            let xd = &mut ex.dim[d];
-            let p = list_nth(custom_plans.cast(), d as i32);
-            for k in 0..(xd.nkeys.clamp(0, xd.kcol.len() as i32) as usize) {
-                xd.kcol[k] = if xd.kres[k] > 0 {
-                    xd.kres[k] as i16
-                } else {
-                    col_pos(p, xd.kvarno[k], xd.kcol[k])?
-                };
-            }
-            for c in 0..(xd.npay.clamp(0, xd.pcol.len() as i32) as usize) {
-                xd.pcol[c] = if xd.pres[c] > 0 {
-                    xd.pres[c] as i16
-                } else {
-                    col_pos(p, xd.pvarno[c], xd.pcol[c])?
-                };
-            }
+    let ex = unsafe { &mut *x };
+    let nd = ex.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
+    for d in 0..nd {
+        let xd = &mut ex.dim[d];
+        let p = list_nth(custom_plans.cast(), d as i32);
+        for k in 0..(xd.nkeys.clamp(0, xd.kcol.len() as i32) as usize) {
+            xd.kcol[k] = if xd.kres[k] > 0 {
+                xd.kres[k] as i16
+            } else {
+                col_pos(p, xd.kvarno[k], xd.kcol[k])?
+            };
         }
-        Ok(())
+        for c in 0..(xd.npay.clamp(0, xd.pcol.len() as i32) as usize) {
+            xd.pcol[c] = if xd.pres[c] > 0 {
+                xd.pres[c] as i16
+            } else {
+                col_pos(p, xd.pvarno[c], xd.pcol[c])?
+            };
+        }
     }
+    Ok(())
+}
+pub(crate) fn ext_new_impl() -> Result<*mut CSiftAggExt, SiftError> {
+    Ok(pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftAggExt>(), true)?.cast())
+}
+fn ints_to_list(buf: &[i32]) -> Result<*mut sift_abi::PgNode, SiftError> {
+    native::int_list_ptr(buf.as_ptr().cast_mut().cast(), buf.len() as u64)
+}
+fn list_nth(list: *const sift_abi::PgNode, index: i32) -> *mut sift_abi::PgNode {
+    list_ptr(list.cast(), i64::from(index))
+        .cast::<c_void>()
+        .cast()
+}
+fn int_at(list: *const PgList, index: i32) -> i32 {
+    list_int(list, i64::from(index)) as i32
 }

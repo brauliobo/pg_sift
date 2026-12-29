@@ -8,13 +8,11 @@ use crate::hooks::{
 use crate::ile::keys_src::{sift_agg_source_enter, sift_agg_table_spec_cost};
 use crate::ile::util::{sift_agg_rel_card_leaf, sift_agg_rel_card_view};
 use crate::plan::cost::model::sift_card_scope_rows;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, struct_size};
+use crate::plan::host::client::{fd_ptr, field_pointer};
 use crate::plan::host::externs::CreateStandaloneExprContext;
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines;
-use crate::plan::host::snapshot;
+use crate::plan::host::{inlines, snapshot};
 use crate::plan::host::{invoke, pg};
 use crate::plan::pb::core::sift_agg_cold_share;
 use crate::plan::pb::exports::card::{
@@ -50,26 +48,6 @@ pub fn eval_const(p0: *mut sift_abi::PgNode, p1: u64) -> Result<u64, SiftError> 
     invoke::void_ptr_bool(FreeExprContext as *mut sift_abi::PgNode, ec, 1)?;
     Ok((pg::make_const(ty, tm, col, tl, res, u64::from(nl), u64::from(bv))?) as usize as u64)
 }
-pub fn relation_blocks(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    Ok([
-        invoke::u32_ptr_int(
-            RelationGetNumberOfBlocksInFork as *mut sift_abi::PgNode,
-            a,
-            0,
-        )?,
-        0,
-        0,
-        0,
-    ])
-}
-pub fn foreign_keys(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
-    Ok([
-        (invoke::ptr_ptr(RelationGetFKeyList as *mut sift_abi::PgNode, a)?) as usize as u64,
-        0,
-        0,
-        0,
-    ])
-}
 pub fn foreign_key_info(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let cr = fd_get(a, FD_FOREIGNKEYCACHEINFO_CONRELID);
     let cfr = fd_get(a, FD_FOREIGNKEYCACHEINFO_CONFRELID);
@@ -78,23 +56,6 @@ pub fn foreign_key_info(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError>
     let k0 = arr_rw(fd_addr(a, FD_FOREIGNKEYCACHEINFO_CONKEY), 2, 0, false, 0) & 0xFFFF;
     let f0 = arr_rw(fd_addr(a, FD_FOREIGNKEYCACHEINFO_CONFKEY), 2, 0, false, 0) & 0xFFFF;
     Ok([cr, cfr, (nk & 0xFFFF_FFFF) | (k0 << 16) | (f0 << 32), oid])
-}
-pub fn rel_misc_try_index_open(a: u64, g0: u64) -> Result<[u64; 4], SiftError> {
-    Ok([
-        (invoke::ptr_u32_u32(try_index_open as *mut sift_abi::PgNode, a, g0)?) as usize as u64,
-        0,
-        0,
-        0,
-    ])
-}
-pub fn source_enter(a: u64, g0: u64, g1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr_bool_ptr(
-        sift_agg_source_enter as *mut sift_abi::PgNode,
-        a as usize as *mut sift_abi::PgNode,
-        u64::from(g0 != 0),
-        g1,
-    )?;
-    Ok(())
 }
 pub fn schema_col(sp: *mut sift_abi::PgNode, v1: u64, idx: i64) -> Result<[u64; 4], SiftError> {
     let ix = fd_ptr(sp, FD_SCOPEPLAN_INDEX);
@@ -514,4 +475,41 @@ pub fn aggplan_spec_fields(
             Ok([fs | (fa << 16) | (kc << 32), kx | (kr << 32), ft, 0])
         }
     }
+}
+pub fn relation_blocks(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
+    Ok([
+        invoke::u32_ptr_int(
+            RelationGetNumberOfBlocksInFork as *mut sift_abi::PgNode,
+            a,
+            0,
+        )?,
+        0,
+        0,
+        0,
+    ])
+}
+pub fn foreign_keys(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
+    Ok([
+        (invoke::ptr_ptr(RelationGetFKeyList as *mut sift_abi::PgNode, a)?) as usize as u64,
+        0,
+        0,
+        0,
+    ])
+}
+pub fn rel_misc_try_index_open(a: u64, g0: u64) -> Result<[u64; 4], SiftError> {
+    Ok([
+        (invoke::ptr_u32_u32(try_index_open as *mut sift_abi::PgNode, a, g0)?) as usize as u64,
+        0,
+        0,
+        0,
+    ])
+}
+pub fn source_enter(a: u64, g0: u64, g1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    invoke::void_ptr_bool_ptr(
+        sift_agg_source_enter as *mut sift_abi::PgNode,
+        a as usize as *mut sift_abi::PgNode,
+        u64::from(g0 != 0),
+        g1,
+    )?;
+    Ok(())
 }

@@ -500,7 +500,6 @@ SiftStatus sift_ca_seek(int64 num0, BufFile *arg0, SiftErrBuf *err) { SIFT_LEAF_
 			ereport(ERROR, (errcode(ERRCODE_IO_ERROR), errmsg("could not seek a spill file of the groups"),
 							errhint("Check the free space of the temporary tablespace.")));
 	); }
-SiftStatus sift_ca_indexes(void *arg0, void **arg1, SiftErrBuf *err) { SIFT_LEAF_TRY((void)((*arg1) = RelationGetIndexList((Relation)arg0))); }
 SiftStatus sift_ca_desc_equal(bool *flag0, void *arg0, void *arg1, SiftErrBuf *err) { SIFT_LEAF_TRY((void)((*flag0) = equalTupleDescs((TupleDesc)arg0, (TupleDesc)arg1))); }
 SiftStatus sift_ca_generation(uint64 *value0) {
 	(void)((*value0) = sift_catmemo_gen(&proc_memo_ring));

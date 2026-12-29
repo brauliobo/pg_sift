@@ -11,13 +11,12 @@ use crate::plan::consts::{
     SAGG_E_UNNEST,
 };
 use crate::plan::unnest::elements::members_rte_inner;
-use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
-use crate::plan::unnest::host::UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_PARAM as TAG_PARAM;
-use crate::plan::unnest::host::UNNEST_TAG_PHV as TAG_PHV;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
 use crate::plan::unnest::host::{TAG_SUBSCRIPTING, requests};
+use crate::plan::unnest::host::{
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV,
+    UNNEST_TAG_VAR as TAG_VAR,
+};
 use crate::plan::unnest::host::{
     bms_equal, bms_is_empty, bms_make_singleton, cb_finish, check_stack_and_interrupts, expr_type,
     get_element_type, get_opcode, lappend, lappend_int, lappend_oid, list_len, list_nth,
@@ -284,26 +283,28 @@ unsafe extern "C" fn outer_terms_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-        if n.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let c = unsafe { &mut *ctx.cast::<OuterTermsCtx>() };
-        let ni = node_inspect(n.cast())?;
-        if ni.tag == TAG_PARAM {
-            let np = list_len(c.par_param.cast())?;
-            for k in 0..np {
-                let id = list_nth_int(c.par_param.cast(), k)?;
-                if ni.i32s[0] == PARAM_EXEC && ni.i32s[1] == id {
-                    return pg_copy(list_nth(c.args.cast(), k)?);
-                }
+    unsafe {
+        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+            if n.is_null() {
+                return Ok(ptr::null_mut());
             }
-            c.ok = false;
-            return Ok(n.cast());
-        }
-        mutator_recurse(n.cast(), (outer_terms_cb as *mut u8).cast(), ctx.cast())
-    })();
-    unsafe { cb_finish((res).map(|p| p.cast()), n.cast(), st, err) }
+            let c = &mut *ctx.cast::<OuterTermsCtx>();
+            let ni = node_inspect(n.cast())?;
+            if ni.tag == TAG_PARAM {
+                let np = list_len(c.par_param.cast())?;
+                for k in 0..np {
+                    let id = list_nth_int(c.par_param.cast(), k)?;
+                    if ni.i32s[0] == PARAM_EXEC && ni.i32s[1] == id {
+                        return pg_copy(list_nth(c.args.cast(), k)?);
+                    }
+                }
+                c.ok = false;
+                return Ok(n.cast());
+            }
+            mutator_recurse(n.cast(), (outer_terms_cb as *mut u8).cast(), ctx.cast())
+        })();
+        cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
+    }
 }
 pub fn unnest_exists_rte_inner(
     rte_ptr: *const sift_abi::PgNode,

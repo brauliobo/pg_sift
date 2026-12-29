@@ -171,14 +171,6 @@ pg_direct!(pub(crate) make_ints(values: Ptr, count: u64) -> Ptr => {
     for k in 0..count as usize { out = server::lappend_int(out, (*values.cast::<u64>().add(k)) as c_int); }
     out.cast()
 });
-#[inline]
-pub(crate) fn alloc(bytes: u64) -> Result<Ptr, SiftError> {
-    mcxt::pg_alloc_cur(bytes as usize, false).map(|p| p.cast())
-}
-#[inline]
-pub(crate) fn alloc_zero(bytes: u64) -> Result<Ptr, SiftError> {
-    mcxt::pg_alloc_cur(bytes as usize, true).map(|p| p.cast())
-}
 pg_call!(resize, sift_ap_resize, (value: Ptr, bytes: u64), Ptr);
 pg_nothrow!(pub free(value: Ptr) -> Ptr => { externs::pfree(value.cast()); value });
 #[inline]
@@ -211,14 +203,6 @@ pub(crate) fn duplicate_n(value: Ptr, bytes: u64) -> Result<Ptr, SiftError> {
 pub fn switch(context: Ptr) -> Ptr {
     // SAFETY: `context` is a live PG `MemoryContext`.
     unsafe { mcxt::mcxt_switch(context.cast()).cast() }
-}
-#[inline]
-pub fn context_alloc(context: Ptr, bytes: u64) -> Result<Ptr, SiftError> {
-    mcxt::pg_alloc_in(context.cast(), bytes as usize, false).map(|p| p.cast())
-}
-#[inline]
-pub fn context_zero(context: Ptr, bytes: u64) -> Result<Ptr, SiftError> {
-    mcxt::pg_alloc_in(context.cast(), bytes as usize, true).map(|p| p.cast())
 }
 pg_direct!(pub(crate) aligned(context: Ptr, bytes: u64, align: u64, flags: i64) -> Ptr => server::MemoryContextAllocAligned(resolve_mcxt(context), bytes as usize, align as usize, flags as c_int).cast());
 pg_direct!(pub delete_context(context: Ptr) -> Ptr => { externs::MemoryContextDelete(context.cast()); context });
@@ -278,18 +262,6 @@ fn bool_op_is(n: Ptr, op: i32) -> u64 {
                 sys::pg_node_tag(n.cast()) == l.t_boolexpr && sys::pg_bool_op(n.cast()) == op
             },
     )
-}
-#[inline]
-pub(crate) fn ast_is_and(n: Ptr) -> u64 {
-    bool_op_is(n, sys::pg_layout().and_expr)
-}
-#[inline]
-pub(crate) fn ast_is_or(n: Ptr) -> u64 {
-    bool_op_is(n, sys::pg_layout().or_expr)
-}
-#[inline]
-pub(crate) fn ast_is_not(n: Ptr) -> u64 {
-    bool_op_is(n, sys::pg_layout().not_expr)
 }
 pg_call!(pub ast_has_vars, sift_ap_ast_has_vars, (n: Ptr), u64);
 pg_direct!(pub(crate) ast_vars_at_level(n: Ptr, index: i64) -> u64 => {
@@ -471,3 +443,24 @@ pg_call!(copy_entry, sift_ap_copy_entry, (entry: Ptr), Ptr);
 
 mod ext;
 pub use ext::*;
+pub(crate) fn alloc(bytes: u64) -> Result<Ptr, SiftError> {
+    mcxt::pg_alloc_cur(bytes as usize, false).map(|p| p.cast())
+}
+pub(crate) fn alloc_zero(bytes: u64) -> Result<Ptr, SiftError> {
+    mcxt::pg_alloc_cur(bytes as usize, true).map(|p| p.cast())
+}
+pub fn context_alloc(context: Ptr, bytes: u64) -> Result<Ptr, SiftError> {
+    mcxt::pg_alloc_in(context.cast(), bytes as usize, false).map(|p| p.cast())
+}
+pub fn context_zero(context: Ptr, bytes: u64) -> Result<Ptr, SiftError> {
+    mcxt::pg_alloc_in(context.cast(), bytes as usize, true).map(|p| p.cast())
+}
+pub(crate) fn ast_is_and(n: Ptr) -> u64 {
+    bool_op_is(n, sys::pg_layout().and_expr)
+}
+pub(crate) fn ast_is_or(n: Ptr) -> u64 {
+    bool_op_is(n, sys::pg_layout().or_expr)
+}
+pub(crate) fn ast_is_not(n: Ptr) -> u64 {
+    bool_op_is(n, sys::pg_layout().not_expr)
+}

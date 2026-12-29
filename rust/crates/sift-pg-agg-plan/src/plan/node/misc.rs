@@ -7,8 +7,7 @@ use crate::plan::abi::unnest::PROVOLATILE_VOLATILE;
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_pg_agg_abi::core_expr_str;
 use sift_pg_base::guard;
 use sift_pg_core::sys::crt::host_cb as native_ast;
@@ -56,40 +55,44 @@ pub unsafe extern "C" fn sift_agg_fifo_put(
     values: *const usize,
     isnull: *const bool,
 ) {
-    rs_void(|| {
-        // SAFETY: caller guarantees `f` is valid.
-        let (store, row_cx) = unsafe { ((*f).store, (*f).row_cx) };
-        sift_pg_base::req!(ca::TupleStore; oid0: 1, index0: 0, arg0: store.cast(), arg1: desc.cast(), arg2: values.cast_mut().cast(), arg3: isnull.cast_mut().cast()).execute()?;
-        unsafe { sift_r3_mcxt_reset(row_cx) };
-        Ok(())
-    });
+    unsafe {
+        rs_void(|| {
+            // SAFETY: caller guarantees `f` is valid.
+            let (store, row_cx) = ((*f).store, (*f).row_cx);
+            sift_pg_base::req!(ca::TupleStore; oid0: 1, index0: 0, arg0: store.cast(), arg1: desc.cast(), arg2: values.cast_mut().cast(), arg3: isnull.cast_mut().cast()).execute()?;
+            sift_r3_mcxt_reset(row_cx);
+            Ok(())
+        });
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_fifo_get(f: *mut CSiftAggFifo, slot: *mut c_void) -> *mut c_void {
-    rs_out(|| {
-        let store = unsafe { (*f).store };
-        let mc = ca::TupleStore {
-            oid0: 1,
-            index0: 4,
-            arg0: store.cast(),
-            ..Default::default()
-        }
-        .run()?;
-        let old = unsafe { sift_r3_mcxt_switch(mc.arg1.cast::<HostMemCtx>()) };
-        let mut a = ca::TupleStore::default();
-        a.oid0 = 1;
-        a.index0 = 1;
-        a.arg0 = store.cast();
-        a.arg1 = slot.cast();
-        let res = a.execute();
-        unsafe { sift_r3_mcxt_switch(old) };
-        res?;
-        if a.flag0 {
-            return Ok(slot);
-        }
-        snapshot::clear_store(store.cast())?;
-        Ok(ptr::null_mut())
-    })
+    unsafe {
+        rs_out(|| {
+            let store = (*f).store;
+            let mc = ca::TupleStore {
+                oid0: 1,
+                index0: 4,
+                arg0: store.cast(),
+                ..Default::default()
+            }
+            .run()?;
+            let old = sift_r3_mcxt_switch(mc.arg1.cast::<HostMemCtx>());
+            let mut a = ca::TupleStore::default();
+            a.oid0 = 1;
+            a.index0 = 1;
+            a.arg0 = store.cast();
+            a.arg1 = slot.cast();
+            let res = a.execute();
+            sift_r3_mcxt_switch(old);
+            res?;
+            if a.flag0 {
+                return Ok(slot);
+            }
+            snapshot::clear_store(store.cast())?;
+            Ok(ptr::null_mut())
+        })
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_fifo_clear(f: *mut CSiftAggFifo) {
@@ -103,21 +106,23 @@ pub unsafe extern "C" fn sift_agg_fifo_clear(f: *mut CSiftAggFifo) {
 }
 
 pub unsafe fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
-    rs_void(|| {
-        // SAFETY: caller guarantees `f` is valid.
-        let (store, row_cx) = unsafe { ((*f).store, (*f).row_cx) };
-        if !store.is_null() {
-            snapshot::end_store(store.cast())?;
-        }
-        if !row_cx.is_null() {
-            unsafe { sift_r3_mcxt_delete(row_cx) };
-        }
-        unsafe {
-            (*f).row_cx = ptr::null_mut();
-            (*f).store = ptr::null_mut();
-        }
-        Ok(())
-    });
+    unsafe {
+        rs_void(|| {
+            // SAFETY: caller guarantees `f` is valid.
+            let (store, row_cx) = ((*f).store, (*f).row_cx);
+            if !store.is_null() {
+                snapshot::end_store(store.cast())?;
+            }
+            if !row_cx.is_null() {
+                sift_r3_mcxt_delete(row_cx);
+            }
+            {
+                (*f).row_cx = ptr::null_mut();
+                (*f).store = ptr::null_mut();
+            }
+            Ok(())
+        });
+    }
 }
 
 /* ---- 2. Lateral RTE registration (agg/ffi.h) ---- */
@@ -406,68 +411,6 @@ fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
     Ok(entry)
 }
 
-pub(crate) fn builtin_fid_raises_slice(
-    fid: u32,
-    args: *mut sift_abi::PgNode,
-    result: u32,
-    inputcollid: u32,
-    unfolded: bool,
-    in_body: c_int,
-    unrun: bool,
-    unplanned: bool,
-    quals: *mut sift_abi::PgNode,
-    rtable: *mut PgList,
-    queries_slice: &[u64],
-    ignore_bc_trunc: bool,
-) -> Result<bool, SiftError> {
-    builtin_fid_raises_core(
-        fid,
-        args,
-        result,
-        inputcollid,
-        unfolded,
-        in_body,
-        unrun,
-        unplanned,
-        quals,
-        rtable,
-        ptr::null_mut(),
-        Some(queries_slice),
-        ignore_bc_trunc,
-    )
-}
-
-pub(crate) fn builtin_fid_raises_impl(
-    fid: u32,
-    args: *mut sift_abi::PgNode,
-    result: u32,
-    inputcollid: u32,
-    unfolded: bool,
-    in_body: c_int,
-    unrun: bool,
-    unplanned: bool,
-    quals: *mut sift_abi::PgNode,
-    rtable: *mut PgList,
-    queries: *mut PgList,
-    ignore_bc_trunc: bool,
-) -> Result<bool, SiftError> {
-    builtin_fid_raises_core(
-        fid,
-        args,
-        result,
-        inputcollid,
-        unfolded,
-        in_body,
-        unrun,
-        unplanned,
-        quals,
-        rtable,
-        queries,
-        None,
-        ignore_bc_trunc,
-    )
-}
-
 fn builtin_fid_raises_core(
     fid: u32,
     args: *mut sift_abi::PgNode,
@@ -601,94 +544,96 @@ pub unsafe fn sift_agg_agg_linear(
     a_ptr: *const CSiftAggCall,
     lin_ptr: *mut CSiftAggLinear,
 ) -> bool {
-    rs_out(|| {
-        // SAFETY: caller guarantees `spec_ptr`, `a_ptr`, `lin_ptr` are valid.
-        let (spec, a) = unsafe { (&*spec_ptr, &*a_ptr) };
-        if a.arg.derive <= 0 || (a.kind != SAGG_SUM && a.kind != SAGG_AVG) {
-            return Ok(false);
-        }
-        let d = &spec.derive[(a.arg.derive - 1) as usize];
-        if d.kind != SVD_PG_EXPR {
-            return Ok(false);
-        }
-        let mut it: CSiftAggPgItem = unsafe { mem::zeroed() };
-        unsafe {
-            sift_agg_pgexpr_item(spec_ptr, d as *const core_expr_str::CSiftAggDerive, &mut it);
-        }
-        if it.nin != 1
-            || it.col[0].src != SAGG_SRC_ATTR
-            || it.col[0].jleaf != 0
-            || !oid_is_int(it.col[0].typid)
-        {
-            return Ok(false);
-        }
-        let e = (it.expr).cast::<sift_abi::PgNode>();
-        if pg_fields::tag(e.cast_const()) != 4 {
-            return Ok(false);
-        }
-        let args = pg_fields::op_args(e.cast_const()).cast::<c_void>();
-        let opfuncid = (pg_fields::operator(e.cast_const()) >> 32) as u32;
-        let res_type = native_ast::expr_type(e.cast_const())? as u32;
-        if pg_list_len(args.cast())? != 2 || !oid_is_int(res_type) {
-            return Ok(false);
-        }
-        let fa = sift_pg_base::req!(ca::Column; oid0: 1, oid4: opfuncid).run()?;
-        if fa.arg1.is_null() {
-            return Ok(false);
-        }
-        let fname = unsafe { CStr::from_ptr(fa.arg1.cast::<c_char>()) }
-            .to_str()
-            .unwrap_or("");
-        let o = parse_pg_int_op(fname);
-        if o == 0 {
-            return Ok(false);
-        }
-        let l = pg_list_nth(args.cast(), 0)?;
-        let r = pg_list_nth(args.cast(), 1)?;
-        let lt = pg_fields::tag(l as *const _);
-        let rt = pg_fields::tag(r as *const _);
-        let var_left = lt == 1 && rt == 2;
-        if !var_left && !(lt == 2 && rt == 1) {
-            return Ok(false);
-        }
-        let (var, k_node) = if var_left { (l, r) } else { (r, l) };
-        let kpk = pg_fields::const_info(k_node as *const _);
-        let ktype = (kpk & 0xffff_ffff) as u32;
-        let knull = (kpk >> 32) != 0;
-        let vtype = native_ast::expr_type(var as *const _)? as u32;
-        if knull || !oid_is_int(ktype) || !oid_is_int(vtype) {
-            return Ok(false);
-        }
-        let cv = snapshot::expression(k_node)?;
-        let kv = match ktype {
-            INT2OID => i64::from(cv.value as i16),
-            INT4OID => i64::from(cv.value as i32),
-            _ => cv.value as i64,
-        };
-        if o == b'-' && var_left && kv == i64::MIN {
-            return Ok(false);
-        }
-        unsafe {
-            *lin_ptr = CSiftAggLinear {
-                mul: if o == b'*' {
-                    kv
-                } else if o == b'-' && !var_left {
-                    -1
-                } else {
-                    1
-                },
-                add: if o == b'*' {
-                    0
-                } else if o == b'+' || !var_left {
-                    kv
-                } else {
-                    -kv
-                },
-                r#type: res_type,
+    unsafe {
+        rs_out(|| {
+            // SAFETY: caller guarantees `spec_ptr`, `a_ptr`, `lin_ptr` are valid.
+            let (spec, a) = (&*spec_ptr, &*a_ptr);
+            if a.arg.derive <= 0 || (a.kind != SAGG_SUM && a.kind != SAGG_AVG) {
+                return Ok(false);
+            }
+            let d = &spec.derive[(a.arg.derive - 1) as usize];
+            if d.kind != SVD_PG_EXPR {
+                return Ok(false);
+            }
+            let mut it: CSiftAggPgItem = mem::zeroed();
+            {
+                sift_agg_pgexpr_item(spec_ptr, d as *const core_expr_str::CSiftAggDerive, &mut it);
+            }
+            if it.nin != 1
+                || it.col[0].src != SAGG_SRC_ATTR
+                || it.col[0].jleaf != 0
+                || !oid_is_int(it.col[0].typid)
+            {
+                return Ok(false);
+            }
+            let e = (it.expr).cast::<sift_abi::PgNode>();
+            if pg_fields::tag(e.cast_const()) != 4 {
+                return Ok(false);
+            }
+            let args = pg_fields::op_args(e.cast_const()).cast::<c_void>();
+            let opfuncid = (pg_fields::operator(e.cast_const()) >> 32) as u32;
+            let res_type = native_ast::expr_type(e.cast_const())? as u32;
+            if pg_list_len(args.cast())? != 2 || !oid_is_int(res_type) {
+                return Ok(false);
+            }
+            let fa = sift_pg_base::req!(ca::Column; oid0: 1, oid4: opfuncid).run()?;
+            if fa.arg1.is_null() {
+                return Ok(false);
+            }
+            let fname = CStr::from_ptr(fa.arg1.cast::<c_char>())
+                .to_str()
+                .unwrap_or("");
+            let o = parse_pg_int_op(fname);
+            if o == 0 {
+                return Ok(false);
+            }
+            let l = pg_list_nth(args.cast(), 0)?;
+            let r = pg_list_nth(args.cast(), 1)?;
+            let lt = pg_fields::tag(l as *const _);
+            let rt = pg_fields::tag(r as *const _);
+            let var_left = lt == 1 && rt == 2;
+            if !var_left && !(lt == 2 && rt == 1) {
+                return Ok(false);
+            }
+            let (var, k_node) = if var_left { (l, r) } else { (r, l) };
+            let kpk = pg_fields::const_info(k_node as *const _);
+            let ktype = (kpk & 0xffff_ffff) as u32;
+            let knull = (kpk >> 32) != 0;
+            let vtype = native_ast::expr_type(var as *const _)? as u32;
+            if knull || !oid_is_int(ktype) || !oid_is_int(vtype) {
+                return Ok(false);
+            }
+            let cv = snapshot::expression(k_node)?;
+            let kv = match ktype {
+                INT2OID => i64::from(cv.value as i16),
+                INT4OID => i64::from(cv.value as i32),
+                _ => cv.value as i64,
             };
-        }
-        Ok(true)
-    })
+            if o == b'-' && var_left && kv == i64::MIN {
+                return Ok(false);
+            }
+            {
+                *lin_ptr = CSiftAggLinear {
+                    mul: if o == b'*' {
+                        kv
+                    } else if o == b'-' && !var_left {
+                        -1
+                    } else {
+                        1
+                    },
+                    add: if o == b'*' {
+                        0
+                    } else if o == b'+' || !var_left {
+                        kv
+                    } else {
+                        -kv
+                    },
+                    r#type: res_type,
+                };
+            }
+            Ok(true)
+        })
+    }
 }
 
 pub unsafe extern "C" fn sift_agg_numeric_paths(
@@ -709,4 +654,64 @@ pub unsafe extern "C" fn sift_agg_numeric_paths(
         }
         Ok(paths)
     })
+}
+pub(crate) fn builtin_fid_raises_slice(
+    fid: u32,
+    args: *mut sift_abi::PgNode,
+    result: u32,
+    inputcollid: u32,
+    unfolded: bool,
+    in_body: c_int,
+    unrun: bool,
+    unplanned: bool,
+    quals: *mut sift_abi::PgNode,
+    rtable: *mut PgList,
+    queries_slice: &[u64],
+    ignore_bc_trunc: bool,
+) -> Result<bool, SiftError> {
+    builtin_fid_raises_core(
+        fid,
+        args,
+        result,
+        inputcollid,
+        unfolded,
+        in_body,
+        unrun,
+        unplanned,
+        quals,
+        rtable,
+        ptr::null_mut(),
+        Some(queries_slice),
+        ignore_bc_trunc,
+    )
+}
+pub(crate) fn builtin_fid_raises_impl(
+    fid: u32,
+    args: *mut sift_abi::PgNode,
+    result: u32,
+    inputcollid: u32,
+    unfolded: bool,
+    in_body: c_int,
+    unrun: bool,
+    unplanned: bool,
+    quals: *mut sift_abi::PgNode,
+    rtable: *mut PgList,
+    queries: *mut PgList,
+    ignore_bc_trunc: bool,
+) -> Result<bool, SiftError> {
+    builtin_fid_raises_core(
+        fid,
+        args,
+        result,
+        inputcollid,
+        unfolded,
+        in_body,
+        unrun,
+        unplanned,
+        quals,
+        rtable,
+        queries,
+        None,
+        ignore_bc_trunc,
+    )
 }

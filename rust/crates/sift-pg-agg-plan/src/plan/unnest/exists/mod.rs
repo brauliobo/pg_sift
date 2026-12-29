@@ -20,15 +20,12 @@ use crate::plan::unnest::exists::inits::{
 pub use crate::plan::unnest::exists::plan::{
     unnest_test_info_inner, unnest_test_ri_inner, unnest_tests_beside_inner,
 };
-use crate::plan::unnest::host::UNNEST_TAG_AGGREF as TAG_AGGREF;
-use crate::plan::unnest::host::UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST;
-use crate::plan::unnest::host::UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_CASEEXPR as TAG_CASEEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_PARAM as TAG_PARAM;
-use crate::plan::unnest::host::UNNEST_TAG_SUBPLAN as TAG_SUBPLAN;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
-use crate::plan::unnest::host::requests;
+use crate::plan::unnest::host::{
+    UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST,
+    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM,
+    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR, requests,
+};
 use crate::plan::unnest::host::{
     bms_is_empty, cb_finish, get_commutator, get_negator, lappend, list_len, list_make1,
     list_make2, list_member_ptr, list_nth, list_nth_int, make_ands_explicit, make_ands_implicit,

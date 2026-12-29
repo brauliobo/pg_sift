@@ -48,29 +48,6 @@ pub fn sift_rs_gpu_device_shape(
         all_aggs_plain,
     })
 }
-pub fn sift_rs_gpu_topn_shape(nkeys: c_int, with_ties: bool, key0_typid: u32) -> bool {
-    topn_shape_ok(nkeys, with_ties, key0_typid)
-}
-pub fn sift_rs_gpu_topn_forced(
-    gpu_mode: c_int,
-    nkeys: c_int,
-    with_ties: bool,
-    key0_typid: u32,
-) -> bool {
-    topn_forced(gpu_mode, nkeys, with_ties, key0_typid)
-}
-pub fn sift_rs_gpu_vec_type(typid: u32) -> u32 {
-    vec_type_of(typid)
-}
-pub fn sift_rs_gpu_zone_domain(typid: u32) -> bool {
-    zone_domain(domain_of(typid))
-}
-pub fn sift_rs_gpu_is_text(typid: u32) -> bool {
-    is_text_oid(typid)
-}
-pub fn sift_rs_gpu_cmp_op(strat: c_int, neg_strat: c_int) -> c_int {
-    cmp_op_from_strategy(strat, neg_strat)
-}
 pub unsafe fn sift_rs_gpu_compare_type(
     var_typid: u32,
     const_typid: u32,
@@ -82,9 +59,6 @@ pub unsafe fn sift_rs_gpu_compare_type(
     };
     unsafe { write_opt(type_out, vt) };
     true
-}
-pub fn sift_rs_gpu_in_list_ok(var_typid: u32, elem_typid: u32, nin: c_int) -> bool {
-    in_list_domain_ok(var_typid, elem_typid, nin.max(0) as usize)
 }
 pub unsafe fn sift_rs_gpu_bin_base(
     date_source: bool,
@@ -208,4 +182,30 @@ pub unsafe extern "C" fn sift_rs_gpu_cpu_rows_cb(
         Some(0) => EMPTY_RETRY_MASK.as_ptr(),
         Some(p) => p as *const u64,
     }
+}
+pub fn sift_rs_gpu_topn_shape(nkeys: c_int, with_ties: bool, key0_typid: u32) -> bool {
+    topn_shape_ok(nkeys, with_ties, key0_typid)
+}
+pub fn sift_rs_gpu_topn_forced(
+    gpu_mode: c_int,
+    nkeys: c_int,
+    with_ties: bool,
+    key0_typid: u32,
+) -> bool {
+    topn_forced(gpu_mode, nkeys, with_ties, key0_typid)
+}
+pub fn sift_rs_gpu_vec_type(typid: u32) -> u32 {
+    vec_type_of(typid)
+}
+pub fn sift_rs_gpu_zone_domain(typid: u32) -> bool {
+    zone_domain(domain_of(typid))
+}
+pub fn sift_rs_gpu_is_text(typid: u32) -> bool {
+    is_text_oid(typid)
+}
+pub fn sift_rs_gpu_cmp_op(strat: c_int, neg_strat: c_int) -> c_int {
+    cmp_op_from_strategy(strat, neg_strat)
+}
+pub fn sift_rs_gpu_in_list_ok(var_typid: u32, elem_typid: u32, nin: c_int) -> bool {
+    in_list_domain_ok(var_typid, elem_typid, nin.max(0) as usize)
 }

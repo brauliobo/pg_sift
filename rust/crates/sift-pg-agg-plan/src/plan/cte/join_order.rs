@@ -257,12 +257,6 @@ impl CteJoinOrderHost for PgCteHost {
         out.flags = fl;
         out
     }
-    fn quiet_plan(&mut self, plan: PgPtr) -> Result<bool, SiftError> {
-        quiet_plan_rs(plan.raw.cast())
-    }
-    fn quiet_sort(&mut self, plan: PgPtr) -> Result<bool, SiftError> {
-        quiet_sort_rs(plan.raw.cast())
-    }
     fn agg_sorted_drains_ok(&mut self, plan: PgPtr) -> Result<bool, SiftError> {
         let p = plan.raw.cast::<sift_abi::PgNode>();
         let tlist = fd_ptr(p, FD_PLAN_TLIST).cast::<PgNode>();
@@ -353,12 +347,6 @@ impl CteJoinOrderHost for PgCteHost {
         }
         Ok(ids.into_iter().collect())
     }
-    fn initplan_ids(&self, init_plan: PgPtr) -> Vec<i32> {
-        client::ptr_list_vec(init_plan.raw.cast())
-            .into_iter()
-            .map(|sp| fd_get(sp as usize as *mut sift_abi::PgNode, FD_SP_PLAN_ID) as i32)
-            .collect()
-    }
     fn lookup_rel_ok(
         &mut self,
         rtable: PgPtr,
@@ -378,12 +366,6 @@ impl CteJoinOrderHost for PgCteHost {
             }
         }
         Ok(true)
-    }
-    fn rte_raises_itself(&mut self, rte: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::rte_raises(rte)? != 0)
-    }
-    fn subplan_is_quiet(&mut self, stmt: PgPtr, subplan: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::quiet_subplan(stmt.raw.cast(), subplan.raw.cast())? != 0)
     }
     fn scan_origin_id(&self, rtable: PgPtr, rti: u32) -> i32 {
         let rte = p_list_nth(rtable.raw.cast(), (rti as usize).saturating_sub(1))
@@ -409,5 +391,23 @@ impl CteJoinOrderHost for PgCteHost {
             in_nonempty_quiet: o.nonempty_quiet_ctes.contains(&so.cte_id),
             in_quiet_lookups: o.quiet_lookups.contains(&scan_id),
         }
+    }
+    fn initplan_ids(&self, init_plan: PgPtr) -> Vec<i32> {
+        client::ptr_list_vec(init_plan.raw.cast())
+            .into_iter()
+            .map(|sp| fd_get(sp as usize as *mut sift_abi::PgNode, FD_SP_PLAN_ID) as i32)
+            .collect()
+    }
+    fn quiet_plan(&mut self, plan: PgPtr) -> Result<bool, SiftError> {
+        quiet_plan_rs(plan.raw.cast())
+    }
+    fn quiet_sort(&mut self, plan: PgPtr) -> Result<bool, SiftError> {
+        quiet_sort_rs(plan.raw.cast())
+    }
+    fn rte_raises_itself(&mut self, rte: PgPtr) -> Result<bool, SiftError> {
+        Ok(checks::rte_raises(rte)? != 0)
+    }
+    fn subplan_is_quiet(&mut self, stmt: PgPtr, subplan: PgPtr) -> Result<bool, SiftError> {
+        Ok(checks::quiet_subplan(stmt.raw.cast(), subplan.raw.cast())? != 0)
     }
 }

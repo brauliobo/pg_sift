@@ -12,8 +12,7 @@ use crate::plan::scope::periods::is_int_type;
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg::exec;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, bms_next, cstr_to_pg, expr_eq,
     guc_snapshot, lappend, list_append_unique_oid, list_len, list_make1, list_member_oid, list_nth,

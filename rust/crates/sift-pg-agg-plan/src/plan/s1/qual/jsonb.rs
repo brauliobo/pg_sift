@@ -1,11 +1,6 @@
 #![cfg(feature = "host-pg")]
 use super::*;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_length;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length};
 use crate::plan::host::inlines::pack;
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, pg};
@@ -20,14 +15,6 @@ pub fn set_op(a0: *mut sift_abi::PgNode, a1: u64) -> Result<(), SiftError> {
 pub fn set_opexpr_args(a0: u64, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     fd_set_ptr(u2p(a0), FD_OPEXPR_ARGS, a1);
     Ok(a0)
-}
-pub fn family_member() -> Result<u64, SiftError> {
-    let ap = pg::family_member(1976, 20, 20, 3)?;
-    Ok(ap)
-}
-pub fn json_datum(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let ap = pg::json_datum(a0)?;
-    Ok(ap)
 }
 pub fn features(a0: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -169,12 +156,6 @@ pub fn jsonb_json_root(
 ) -> Result<u64, SiftError> {
     let ap = pg::json_root(read::const_value(a0), a1)?;
     Ok(u64::from((ap.flags & 8) != 0))
-}
-pub fn member(a0: u64, i1: i64) -> Result<u64, SiftError> {
-    Ok(u64::from(
-        crate::plan::host::client::bitmap(field_pointer(u2p(a0), FD_SIFTAGGREL_NOTNULL).cast())
-            .member((i1) as i32),
-    ))
 }
 pub fn path_vars(
     a0: *mut sift_abi::PgNode,
@@ -346,7 +327,7 @@ pub fn lookup_operator(
     a1: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let oa = pg::lookup_operator(3802, 25, 1, c"->".as_ptr().cast_mut().cast())?;
-    Ok(pg::make_op(oa, 3802, 0, a0, a1, 0, 0, 0)?)
+    pg::make_op(oa, 3802, 0, a0, a1, 0, 0, 0)
 }
 pub fn jsonb_u2p(a0: u64, a1: u64, a2: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -437,12 +418,6 @@ pub fn append_json_scan_key(
     let _ = op_d(9, ap)?;
     Ok(())
 }
-pub fn subscriptingref_refcontainertype(a0: u64) -> Result<u64, SiftError> {
-    Ok(Ok::<u64, SiftError>(u64::from(
-        node_tags(u2p(a0), false).1 == 37
-            && fd_get(u2p(a0), FD_SUBSCRIPTINGREF_REFCONTAINERTYPE) == 3802,
-    ))?)
-}
 pub fn aggrel_relid_fields(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
@@ -469,19 +444,9 @@ pub fn aggrel_relid_fields(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, 
     out[0] = value? as usize as u64;
     Ok((out[0], out[1], out[2], out[3]))
 }
-pub fn text_with_len(
-    a0: *mut sift_abi::PgNode,
-    a1: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = pg::text_with_len(a0, a1 as i64)?;
-    Ok(ap)
-}
 pub fn duplicate_n(a0: *mut sift_abi::PgNode, a1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let s = pg::duplicate_n(a0, a1)?;
-    Ok(pg::make_string(s, 0)?)
-}
-pub fn make_integer(i1: i64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::make_integer(i1)?)
+    pg::make_string(s, 0)
 }
 pub fn text_cstring(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64), SiftError> {
     unsafe {
@@ -544,9 +509,6 @@ pub fn text_cstring(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64), SiftEr
         out[0] = value?;
         Ok((out[0], out[1], out[2]))
     }
-}
-pub fn coll_det(a0: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::host::inlines::agg_coll_det(a0)?))
 }
 pub fn operator_info(a0: u64) -> Result<u64, SiftError> {
     let ap = pg::operator_info(a0)?;
@@ -611,4 +573,30 @@ pub fn const_value(a0: *mut sift_abi::PgNode, i1: i64) -> Result<(u64, u64, u64)
         };
         Ok((out[0], out[1], out[2]))
     }
+}
+pub fn family_member() -> Result<u64, SiftError> {
+    pg::family_member(1976, 20, 20, 3)
+}
+pub fn member(a0: u64, i1: i64) -> Result<u64, SiftError> {
+    Ok(u64::from(
+        crate::plan::host::client::bitmap(field_pointer(u2p(a0), FD_SIFTAGGREL_NOTNULL).cast())
+            .member((i1) as i32),
+    ))
+}
+pub fn subscriptingref_refcontainertype(a0: u64) -> Result<u64, SiftError> {
+    Ok(Ok::<u64, SiftError>(u64::from(
+        node_tags(u2p(a0), false).1 == 37
+            && fd_get(u2p(a0), FD_SUBSCRIPTINGREF_REFCONTAINERTYPE) == 3802,
+    ))?)
+}
+pub(crate) use pg::make_integer;
+pub fn coll_det(a0: u64) -> Result<u64, SiftError> {
+    Ok(u64::from(crate::plan::host::inlines::agg_coll_det(a0)?))
+}
+pub(crate) use pg::json_datum;
+pub fn text_with_len(
+    a0: *mut sift_abi::PgNode,
+    a1: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::text_with_len(a0, a1 as i64)
 }

@@ -19,14 +19,10 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::INDEX_VAR;
-use crate::plan::cte::cols;
-use crate::plan::cte::cols_api;
+use crate::plan::cte::{cols, cols_api};
 use crate::plan::host::client::read;
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::pb::exports::join::sift_agg_tests_contains_quals;
 use crate::plan::qual::exports::{sift_agg_contains_quals, sift_agg_json_presence};
 use crate::plan::qual::filter::index_qual_impl;

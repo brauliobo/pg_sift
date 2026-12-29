@@ -279,24 +279,6 @@ pub fn exec_run_rows_finish(a: &mut CExecArgs) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub fn exec_fused_info(a: &mut CExecArgs) -> Result<(), SiftError> {
-    crate::plan::fuse::cohort::fused_info(a)
-}
-pub fn exec_fused_try_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
-    crate::plan::fuse::cohort::fused_try_arm(a)
-}
-pub fn exec_fused_apply_keep(a: &mut CExecArgs) -> Result<(), SiftError> {
-    crate::plan::fuse::cohort::fused_apply_keep(a)
-}
-pub fn exec_fused_run_alone(a: &mut CExecArgs) -> Result<(), SiftError> {
-    crate::plan::fuse::cohort::fused_run_alone(a)
-}
-pub fn exec_fused_unnest(a: &mut CExecArgs) -> Result<(), SiftError> {
-    crate::plan::fuse::cohort::fused_unnest(a)
-}
-pub fn exec_fused_scan_passes(a: &mut CExecArgs) -> Result<(), SiftError> {
-    crate::plan::fuse::cohort::fused_scan_passes(a)
-}
 pub fn exec_begin_sources(a: &mut CExecArgs) -> Result<(), SiftError> {
     unsafe {
         let st = a.st;
@@ -707,3 +689,9 @@ fn initialize_rows(
     }
     Ok(())
 }
+pub use crate::plan::fuse::cohort::fused_apply_keep as exec_fused_apply_keep;
+pub use crate::plan::fuse::cohort::fused_info as exec_fused_info;
+pub use crate::plan::fuse::cohort::fused_run_alone as exec_fused_run_alone;
+pub use crate::plan::fuse::cohort::fused_scan_passes as exec_fused_scan_passes;
+pub use crate::plan::fuse::cohort::fused_try_arm as exec_fused_try_arm;
+pub use crate::plan::fuse::cohort::fused_unnest as exec_fused_unnest;

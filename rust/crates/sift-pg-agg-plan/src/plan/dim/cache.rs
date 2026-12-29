@@ -1,9 +1,8 @@
-use crate::hooks::pg_children_iter;
-use crate::hooks::pg_fields;
 use crate::hooks::{
     caches_sift_cache_delete_context as sift_cache_delete_context,
     caches_sift_cache_tick as sift_cache_tick,
 };
+use crate::hooks::{pg_children_iter, pg_fields};
 use crate::hooks::{sift_cache_register, sift_syscache_register};
 use crate::plan::dim::keyed::{shm_bump_expr, shm_bump_type};
 use crate::plan::dim::registry::{
@@ -150,14 +149,6 @@ pub unsafe extern "C" fn drop_dim_try(p: *mut c_void) {
 #[derive(Debug)]
 pub struct DimPin {
     pub ent: *mut DimEnt,
-}
-#[inline]
-fn rel_loc_eq(a: &CRelFileLocator, b: &CRelFileLocator) -> bool {
-    a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
-}
-#[inline]
-pub fn dimcache_expr_changed(e: &DimEnt, t: &SiftDimTry) -> bool {
-    dimcache_expr_changed_inner(e.expr_epoch, e.type_epoch, t.type_sensitive)
 }
 pub fn rel_meta(
     heap: *mut HostRel,
@@ -529,4 +520,10 @@ pub unsafe extern "C" fn sift_dimcache_whole_table(
 }
 pub unsafe extern "C" fn sift_dimcache_stamped(t: *const SiftDimTry) -> bool {
     unsafe { t.as_ref().is_some_and(|x| x.stamped) }
+}
+fn rel_loc_eq(a: &CRelFileLocator, b: &CRelFileLocator) -> bool {
+    a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
+}
+pub fn dimcache_expr_changed(e: &DimEnt, t: &SiftDimTry) -> bool {
+    dimcache_expr_changed_inner(e.expr_epoch, e.type_epoch, t.type_sensitive)
 }

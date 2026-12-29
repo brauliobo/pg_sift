@@ -19,16 +19,14 @@ use crate::ile::pg::{
 };
 use crate::ile_pg_entry;
 use core::ffi::{c_char, c_int};
-use core::mem;
-use core::ptr;
 use core::sync::atomic::Ordering;
+use core::{mem, ptr};
 use sift_abi::PgList;
 use sift_abi::handles::{Path, SiftAggSource, SiftAggVexpr, SiftCardStatsView};
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_misc::sift_agg_force;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
-use sift_pg_base::guard;
-use sift_pg_base::host_result;
+use sift_pg_base::{guard, host_result};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const CSTRINGOID: u32 = 2275;
 #[repr(C)]
@@ -178,22 +176,8 @@ pub unsafe fn sift_agg_live_outer_paths(
     })
 }
 /* ---- Store dispatch ---- */
-#[inline]
-pub fn store_ops_for_oid(relid: u32, is_table: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
-    native::store_ptr(2, u64::from(relid), u64::from(is_table))
-}
-#[inline]
-pub fn store_order_ops(relid: u32, is_table: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
-    native::store_ptr(3, u64::from(relid), u64::from(is_table))
-}
-pub(crate) fn rel_owned_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
-    Ok(!store_ops_for_oid(relid, is_table)?.is_null())
-}
 pub unsafe extern "C" fn sift_agg_rel_owned(relid: u32, is_table: bool) -> bool {
     ile_pg_entry!(false, { rel_owned_impl(relid, is_table) })
-}
-pub(crate) fn rel_ordered_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
-    Ok(!store_order_ops(relid, is_table)?.is_null())
 }
 pub unsafe extern "C" fn sift_agg_rel_ordered(relid: u32, is_table: bool) -> bool {
     ile_pg_entry!(false, { rel_ordered_impl(relid, is_table) })
@@ -292,13 +276,11 @@ pub unsafe extern "C" fn sift_agg_rel_row_frac(relid: u32) -> f64 {
     })
 }
 pub unsafe fn sift_agg_index_addr_frac(indexoid: u32) -> Result<f64, sift_host::SiftError> {
-    {
-        let ops = store_ops_for_oid(indexoid, false)?;
-        if ops.is_null() {
-            return Ok(0.0);
-        }
-        native::store_stats_f64(4, ops, u64::from(indexoid), 0, 1, 0, 0)
+    let ops = store_ops_for_oid(indexoid, false)?;
+    if ops.is_null() {
+        return Ok(0.0);
     }
+    native::store_stats_f64(4, ops, u64::from(indexoid), 0, 1, 0, 0)
 }
 pub unsafe extern "C" fn sift_agg_rel_open(
     estate: *mut sift_abi::PgExecutorState,
@@ -546,4 +528,16 @@ pub unsafe extern "C" fn sift_agg_session_dependent(n: *mut sift_abi::PgNode) ->
 }
 pub unsafe extern "C" fn sift_agg_packed_has_volatile(n: *mut sift_abi::PgNode) -> bool {
     ile_pg_entry!(false, { packed_expr_matches(n, true) })
+}
+pub fn store_ops_for_oid(relid: u32, is_table: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
+    native::store_ptr(2, u64::from(relid), u64::from(is_table))
+}
+pub fn store_order_ops(relid: u32, is_table: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
+    native::store_ptr(3, u64::from(relid), u64::from(is_table))
+}
+pub(crate) fn rel_owned_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
+    Ok(!store_ops_for_oid(relid, is_table)?.is_null())
+}
+pub(crate) fn rel_ordered_impl(relid: u32, is_table: bool) -> Result<bool, SiftError> {
+    Ok(!store_order_ops(relid, is_table)?.is_null())
 }

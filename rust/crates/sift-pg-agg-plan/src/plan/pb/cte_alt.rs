@@ -1,6 +1,3 @@
-use super::PB_TAG_QUERY as TAG_QUERY;
-use super::PB_TAG_RTE as TAG_RTE;
-use super::backend;
 use super::backend::query;
 use super::cte::{
     CteTrial, PlannerParams, alt_agg_ok, alternative_order_ok, cte_inline_ctes_rs,
@@ -10,6 +7,7 @@ use super::cte::{
 use super::read_plan::{plan_no_costlier_plain_rs, plan_no_costlier_rs};
 use super::refuse::arms_save_rs;
 use super::rules_cte::cte_rewrite_rs;
+use super::{PB_TAG_QUERY as TAG_QUERY, PB_TAG_RTE as TAG_RTE, backend};
 use super::{
     list_len, list_nth, node_tag, pg_copy_object, pg_equal, pg_mcxt_delete, pg_mcxt_switch,
     pg_query_walk,
@@ -97,16 +95,13 @@ pub(super) fn plan_cte_alt_rs(
     let found = wi.fences as i32;
     let scope_keys = wi.skipped as i32;
     let hoisted = wi.hits as i32;
-    let pruned_only_cand = postgres.is_null() && found == 0 && !union_collapsed && unsafe {
-        crate::plan::cte::exports::sift_cte_prune_materialized_outputs(alt)
-    };
+    let pruned_only_cand = postgres.is_null()
+        && found == 0
+        && !union_collapsed
+        && unsafe { crate::plan::cte::exports::sift_cte_prune_materialized_outputs(alt) };
     let mut rewrites = cte_rewrite_rs(alt, found, scope_keys, union_collapsed)?;
-    let only_pruned = pruned_only_cand
-        && !rewrites.0
-        && !rewrites.1
-        && !rewrites.2
-        && !rewrites.3
-        && !rewrites.4;
+    let only_pruned =
+        pruned_only_cand && !rewrites.0 && !rewrites.1 && !rewrites.2 && !rewrites.3 && !rewrites.4;
     let changed = only_pruned || ((rewrites.0 || rewrites.1) && !pg_equal(alt, pp.parse)?);
     let gf = query::guc_flags();
     let agg_force = (gf.flags & (1 << 4)) != 0;

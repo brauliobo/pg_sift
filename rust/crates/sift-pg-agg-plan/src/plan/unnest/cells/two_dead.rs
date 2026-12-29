@@ -12,14 +12,12 @@ use crate::plan::scope::route_cache::CSiftAggScopeRoute;
 pub use crate::plan::unnest::cells::two_bind::{
     elem_single_eq_slot_inner, jexpr_injective_dim_pay_inner,
 };
-use crate::plan::unnest::host::UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST;
-use crate::plan::unnest::host::UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_CASEEXPR as TAG_CASEEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
-use crate::plan::unnest::host::UNNEST_TAG_NULLTEST as TAG_NULLTEST;
-use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_SAOP as TAG_SAOP;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
+use crate::plan::unnest::host::{
+    UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
+    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR,
+};
 use crate::plan::unnest::host::{
     ast_set_lhs, contain_volatile, expr_collation, get_opcode, lappend, list_len, list_nth,
     make_var, mcxt_alloc, node_inspect, pg_copy, requests, strip_relabel_const,
@@ -316,16 +314,6 @@ pub unsafe fn dead_jexpr_elem_inner(
     *elem_slot_out = col.slot;
     Ok(true)
 }
-pub unsafe fn sift_agg_two_dead_jexpr_elem(
-    x: *const CSiftAggExt,
-    mapped_rcol: c_int,
-    expr: *const sift_abi::PgNode,
-    elem_slot_out: *mut c_int,
-) -> bool {
-    pg_call_ret(false, || unsafe {
-        dead_jexpr_elem_inner(&*x, mapped_rcol, expr, &mut *elem_slot_out)
-    })
-}
 pub fn coll_det(collid: u32) -> Result<bool, SiftError> {
     if collid == 0 {
         return Ok(true);
@@ -589,6 +577,17 @@ pub unsafe fn filter_dims_ok_inner(
         Ok(true)
     }
 }
+/* ---- Dead lookup plan inspection & binding ---- */
+pub unsafe fn sift_agg_two_dead_jexpr_elem(
+    x: *const CSiftAggExt,
+    mapped_rcol: c_int,
+    expr: *const sift_abi::PgNode,
+    elem_slot_out: *mut c_int,
+) -> bool {
+    pg_call_ret(false, || unsafe {
+        dead_jexpr_elem_inner(&*x, mapped_rcol, expr, &mut *elem_slot_out)
+    })
+}
 pub unsafe fn sift_agg_two_filter_dims_ok(
     inner: *const CSiftAggSpec,
     unused_left_dim: c_int,
@@ -608,4 +607,3 @@ pub unsafe fn sift_agg_two_filter_dims_ok(
         )
     })
 }
-/* ---- Dead lookup plan inspection & binding ---- */

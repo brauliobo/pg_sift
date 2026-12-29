@@ -406,69 +406,71 @@ pub unsafe fn exec_end_run(
     stats: *const CSiftAggScanStats,
     ran: bool,
 ) -> Result<(), SiftError> {
-    let mut ps: CSiftAggParSummary = unsafe { core::mem::zeroed() };
-    let mut cs = CExecArgs {
-        st: st.cast(),
-        ptr_a: (&raw mut ps).cast(),
-        flag_a: false,
-        ..CExecArgs::default()
-    };
-    exec_end_stats_and_teardown(&mut cs)?;
-    let s = unsafe { &*stats };
-    let inp = FoldStatsInput {
-        ran,
-        par_ran: ps.ran,
-        spills: cs.u64_a,
-        par_workers: ps.workers,
-        grans: s.grans,
-        par_grans_scanned: ps.grans_scanned,
-        grans_preagg: s.grans_preagg,
-        par_grans_preagg: ps.grans_preagg,
-        grans_pruned_zone: s.grans_pruned_zone,
-        par_grans_pruned_zone: ps.grans_pruned_zone,
-        grans_pruned_skip: s.grans_pruned_skip,
-        grans_pruned_bloom: s.grans_pruned_bloom,
-        par_grans_pruned_skip: ps.grans_pruned_skip,
-        par_grans_pruned_bloom: ps.grans_pruned_bloom,
-        grans_pruned_search: s.grans_pruned_search,
-        rows: s.rows,
-        par_rows_scanned: ps.rows_scanned,
-        heap_vet_rows: s.heap_vet_rows,
-        par_heap_vet_rows: ps.heap_vet_rows,
-        dirty_rows: s.dirty_rows,
-        par_dirty_rows: ps.dirty_rows,
-        dim_hits: cs.u32_a,
-        dim_built: cs.u32_b,
-    };
-    if let Some(d) = compute_stat_deltas(&inp) {
-        let vals: [i64; 13] = [
-            d.group_spills,
-            d.scans,
-            d.workers,
-            d.units,
-            d.units_preagg,
-            d.units_pruned_zone,
-            d.units_pruned_set,
-            d.units_pruned_search,
-            d.rows_decoded,
-            d.rows_vetted,
-            d.rows_dirty,
-            d.lookup_hits,
-            d.lookup_misses,
-        ];
-        let mut ap = CExecArgs {
+    unsafe {
+        let mut ps: CSiftAggParSummary = core::mem::zeroed();
+        let mut cs = CExecArgs {
             st: st.cast(),
-            ptr_a: vals.as_ptr().cast_mut().cast(),
+            ptr_a: (&raw mut ps).cast(),
+            flag_a: false,
             ..CExecArgs::default()
         };
-        exec_end_apply_stats(&mut ap)?;
+        exec_end_stats_and_teardown(&mut cs)?;
+        let s = &*stats;
+        let inp = FoldStatsInput {
+            ran,
+            par_ran: ps.ran,
+            spills: cs.u64_a,
+            par_workers: ps.workers,
+            grans: s.grans,
+            par_grans_scanned: ps.grans_scanned,
+            grans_preagg: s.grans_preagg,
+            par_grans_preagg: ps.grans_preagg,
+            grans_pruned_zone: s.grans_pruned_zone,
+            par_grans_pruned_zone: ps.grans_pruned_zone,
+            grans_pruned_skip: s.grans_pruned_skip,
+            grans_pruned_bloom: s.grans_pruned_bloom,
+            par_grans_pruned_skip: ps.grans_pruned_skip,
+            par_grans_pruned_bloom: ps.grans_pruned_bloom,
+            grans_pruned_search: s.grans_pruned_search,
+            rows: s.rows,
+            par_rows_scanned: ps.rows_scanned,
+            heap_vet_rows: s.heap_vet_rows,
+            par_heap_vet_rows: ps.heap_vet_rows,
+            dirty_rows: s.dirty_rows,
+            par_dirty_rows: ps.dirty_rows,
+            dim_hits: cs.u32_a,
+            dim_built: cs.u32_b,
+        };
+        if let Some(d) = compute_stat_deltas(&inp) {
+            let vals: [i64; 13] = [
+                d.group_spills,
+                d.scans,
+                d.workers,
+                d.units,
+                d.units_preagg,
+                d.units_pruned_zone,
+                d.units_pruned_set,
+                d.units_pruned_search,
+                d.rows_decoded,
+                d.rows_vetted,
+                d.rows_dirty,
+                d.lookup_hits,
+                d.lookup_misses,
+            ];
+            let mut ap = CExecArgs {
+                st: st.cast(),
+                ptr_a: vals.as_ptr().cast_mut().cast(),
+                ..CExecArgs::default()
+            };
+            exec_end_apply_stats(&mut ap)?;
+        }
+        let mut td = CExecArgs {
+            st: st.cast(),
+            flag_a: true,
+            ..CExecArgs::default()
+        };
+        exec_end_stats_and_teardown(&mut td)
     }
-    let mut td = CExecArgs {
-        st: st.cast(),
-        flag_a: true,
-        ..CExecArgs::default()
-    };
-    exec_end_stats_and_teardown(&mut td)
 }
 pub fn exec_rescan_run(st: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let mut a = CExecArgs {

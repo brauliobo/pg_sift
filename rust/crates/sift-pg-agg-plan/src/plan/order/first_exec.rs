@@ -13,8 +13,7 @@ use sift_abi::handles::{Plan, ScanState};
 use sift_abi::{HostMemCtx, PgList};
 use sift_host::SiftError;
 use sift_pg_agg_abi::exec_first_exec::CSiftAggFirstStats;
-use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
-use sift_pg_agg_abi::externs::sift_r3_mcxt_delete;
+use sift_pg_agg_abi::externs::{sift_cpg_mcxt_switch as sift_r3_mcxt_switch, sift_r3_mcxt_delete};
 unsafe extern "C" fn first_qcx_drop_cb(arg: *mut c_void) {
     FIRST_STATES.with(|m| m.borrow_mut().remove(&(arg as usize)));
 }
@@ -173,7 +172,8 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_first_next(ss: *mut ScanState) -> *mut sift_abi::HostSlot {
-    rs_out(|| {
+    unsafe {
+        rs_out(|| {
         let n0 = crate::plan::node::snapshot::scan_node(ss.cast())?;
         let slot = n0.slot;
         let mut st_opt = FIRST_STATES.with(|m| m.borrow_mut().remove(&(ss as usize)));
@@ -186,14 +186,14 @@ pub unsafe extern "C" fn sift_ca_first_next(ss: *mut ScanState) -> *mut sift_abi
             }
             crate::plan::node::clear_slot(slot.cast())?;
             if st.sorted.is_null() {
-                let old = unsafe { sift_r3_mcxt_switch(st.cx) };
+                let old = sift_r3_mcxt_switch(st.cx);
                 let mut na = ca::PathRuntime::default();
                 na.oid0 = 10;
                 na.index0 = 2;
                 na.arg0 = st.first;
                 na.arg1 = slot;
                 let nres = na.execute();
-                unsafe { sift_r3_mcxt_switch(old) };
+                sift_r3_mcxt_switch(old);
                 nres?;
                 return Ok(if na.flag0 { slot } else { ptr::null_mut() });
             }
@@ -214,6 +214,7 @@ pub unsafe extern "C" fn sift_ca_first_next(ss: *mut ScanState) -> *mut sift_abi
         res
     })
     .cast()
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ca_first_exec(

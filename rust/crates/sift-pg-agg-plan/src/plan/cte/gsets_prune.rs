@@ -3,8 +3,6 @@ use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pg_ast::{
     PgCteHost, node_kind, pg_contain_volatile, pg_equal, var_fields,
 };
-use crate::plan::cte::leaf::fd_ptr;
-use crate::plan::cte::leaf::fd_set_ptr;
 use crate::plan::cte::leaf::{
     FD_BOOL_ARGS, FD_BOOL_OP, FD_BTEST_ARG, FD_BTEST_TYPE, FD_FE_ARGS, FD_GF_LVLSUP, FD_NTEST_ARG,
     FD_NTEST_ISROW, FD_NTEST_TYPE, FD_OPER_ARGS, FD_OPER_FUNCID, FD_PHV_EXPR, FD_PHV_LVLSUP,
@@ -20,6 +18,7 @@ use crate::plan::cte::leaf::{
     PG_SL_ANY, fd_get, fd_set, node_tags, p_bms_member, p_lappend, p_list_len, p_list_nth,
     p_list_slice, pg_is_18_plus,
 };
+use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::cte::tree::{WalkCtrl, postagg_raises, walk_children};
 use crate::plan::host::client;
 use crate::plan::host::client::read;

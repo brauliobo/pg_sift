@@ -6,8 +6,7 @@ use super::safety::{
 };
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
 use crate::guard::opt_slice;
-use crate::hooks::pg_children_iter;
-use crate::hooks::pg_fields;
+use crate::hooks::{pg_children_iter, pg_fields};
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_COERCE_VIA_IO, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST, TAG_OPEXPR, TAG_QUERY,
@@ -20,15 +19,13 @@ use crate::plan::host::client;
 use crate::plan::host::pg::bms_free;
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
-use core::mem;
-use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use core::{mem, ptr};
 use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_JSONB,
     SIFT_COLT_TEXT,
 };
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, TEXTOID};
+use sift_abi::{PgList, PgNode};
 use sift_agg_vexpr::ast::PgPtr;
 use sift_agg_vexpr::jsonb_exact::{
     ConstSnap, ExactWalkAction, JsonbExactHost, check_cte_body_query, check_exact_expr_node,
@@ -424,82 +421,78 @@ fn ext_stream(x: &CSiftAggExt, s: i32) -> &CSiftAggXElem {
 pub unsafe fn sift_agg_unnest_tests_exact_safe(
     p: *const c_void,
 ) -> Result<bool, sift_host::SiftError> {
-    {
-        if p.is_null() {
-            return Ok(false);
-        }
-        let pw = native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?;
-        let p1 = native::json_raw(1, p.cast_mut(), 0, 0, 0, 0, 0)?;
-        let xp = u64_ptr::<CSiftAggExt>(p1[2]);
-        if xp.is_null() || pw[7] == 0 || (pw[6] & 4) == 0 {
-            return Ok(false);
-        }
-        let x = unsafe { &*xp };
-        if !x.unnest || x.ntests == 0 {
-            return Ok(false);
-        }
-        for i in 0..list_len(x.test_quals.cast_const().cast())? {
-            let tq = list_nth(x.test_quals.cast_const().cast(), i)?;
-            for j in 0..3 {
-                if planned_expr_may_raise_impl(u64_ptr(pw[0]), list_nth(tq, j)?)? {
-                    return Ok(false);
-                }
-            }
-        }
-        let host = open_exact_host(p.cast())?;
-        if host.is_null() {
-            return Ok(false);
-        }
-        let mut ok = true;
-        for t in 0..(x.ntests.max(0) as usize) {
-            let xt = &x.test[t];
-            ok = !xt.joined
-                && xt.doc_leaf < 0
-                && xt.stream >= 0
-                && xt.stream <= x.nstreams
-                && stream_recordset_exact(p.cast(), host, ext_stream(x, xt.stream))?;
-            if !ok {
-                break;
-            }
-        }
-        leaf::unlock_relation(host, NO_LOCK as u64)?;
-        Ok(ok)
+    if p.is_null() {
+        return Ok(false);
     }
+    let pw = native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?;
+    let p1 = native::json_raw(1, p.cast_mut(), 0, 0, 0, 0, 0)?;
+    let xp = u64_ptr::<CSiftAggExt>(p1[2]);
+    if xp.is_null() || pw[7] == 0 || (pw[6] & 4) == 0 {
+        return Ok(false);
+    }
+    let x = unsafe { &*xp };
+    if !x.unnest || x.ntests == 0 {
+        return Ok(false);
+    }
+    for i in 0..list_len(x.test_quals.cast_const().cast())? {
+        let tq = list_nth(x.test_quals.cast_const().cast(), i)?;
+        for j in 0..3 {
+            if planned_expr_may_raise_impl(u64_ptr(pw[0]), list_nth(tq, j)?)? {
+                return Ok(false);
+            }
+        }
+    }
+    let host = open_exact_host(p.cast())?;
+    if host.is_null() {
+        return Ok(false);
+    }
+    let mut ok = true;
+    for t in 0..(x.ntests.max(0) as usize) {
+        let xt = &x.test[t];
+        ok = !xt.joined
+            && xt.doc_leaf < 0
+            && xt.stream >= 0
+            && xt.stream <= x.nstreams
+            && stream_recordset_exact(p.cast(), host, ext_stream(x, xt.stream))?;
+        if !ok {
+            break;
+        }
+    }
+    leaf::unlock_relation(host, NO_LOCK as u64)?;
+    Ok(ok)
 }
 pub unsafe fn sift_agg_test_dim_keys_exact_safe(
     p: *const c_void,
 ) -> Result<bool, sift_host::SiftError> {
-    {
-        if p.is_null() {
-            return Ok(false);
-        }
-        let pw = native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?;
-        let p1 = native::json_raw(1, p.cast_mut(), 0, 0, 0, 0, 0)?;
-        let xp = u64_ptr::<CSiftAggExt>(p1[2]);
-        if xp.is_null() || p1[3] == 0 || pw[7] == 0 || (pw[6] & 4) == 0 {
-            return Ok(false);
-        }
-        let x = unsafe { &*xp };
-        if !x.unnest || x.ntests == 0 {
-            return Ok(false);
-        }
-        let host = open_exact_host(p.cast())?;
-        if host.is_null() {
-            return Ok(false);
-        }
-        let mut ok = true;
-        for t in 0..(x.ntests.max(0) as usize) {
-            let xt = &x.test[t];
-            if xt.dim >= x.nmain && xt.doc_leaf < 0 && xt.stream >= 0 && xt.stream <= x.nstreams {
-                ok = stream_recordset_exact(p.cast(), host, ext_stream(x, xt.stream))?;
-                if !ok {
-                    break;
-                }
+    if p.is_null() {
+        return Ok(false);
+    }
+    let pw = native::json_raw(0, p.cast_mut(), 0, 0, 0, 0, 0)?;
+    let p1 = native::json_raw(1, p.cast_mut(), 0, 0, 0, 0, 0)?;
+    let xp = u64_ptr::<CSiftAggExt>(p1[2]);
+    if xp.is_null() || p1[3] == 0 || pw[7] == 0 || (pw[6] & 4) == 0 {
+        return Ok(false);
+    }
+    let x = unsafe { &*xp };
+    if !x.unnest || x.ntests == 0 {
+        return Ok(false);
+    }
+    let host = open_exact_host(p.cast())?;
+    if host.is_null() {
+        return Ok(false);
+    }
+    let mut ok = true;
+    for t in 0..(x.ntests.max(0) as usize) {
+        let xt = &x.test[t];
+        if xt.dim >= x.nmain && xt.doc_leaf < 0 && xt.stream >= 0 && xt.stream <= x.nstreams {
+            ok = stream_recordset_exact(p.cast(), host, ext_stream(x, xt.stream))?;
+            if !ok {
+                break;
             }
         }
-        leaf::unlock_relation(host, NO_LOCK as u64)?;
-        Ok(ok)
     }
+    leaf::unlock_relation(host, NO_LOCK as u64)?;
+    Ok(ok)
 }
 /* ---- IleExactBridge + sift_exact_expr_walker ---- */
 fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
@@ -590,9 +583,6 @@ impl JsonbExactHost for IleExactBridge {
             is_empty_text_array,
         })
     }
-    fn first_union_arm(&mut self, sub: PgPtr) -> Result<PgPtr, SiftError> {
-        first_union_arm(sub)
-    }
     fn coerce_io_info(&mut self, n: PgPtr) -> Result<(PgPtr, u32), SiftError> {
         let w = native::coercion_raw(n as *mut _)?;
         Ok((w[0], w[1] as u32))
@@ -607,18 +597,6 @@ impl JsonbExactHost for IleExactBridge {
         )?;
         Ok((w[0], w[1] as i64 as i16))
     }
-    fn aggref_fnoid(&mut self, n: PgPtr) -> Result<u32, SiftError> {
-        Ok(pg_fields::agg_info(n as *const _) as u32)
-    }
-    fn aggref_raises(&mut self, a: PgPtr, q: PgPtr) -> Result<bool, SiftError> {
-        Ok(aggref_raises_impl(u64_ptr(a))? && !native::relation_bool(18, a, q)?)
-    }
-    fn coalesce_args(&mut self, n: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(native_ast::coalesce_args(n as *const _))
-    }
-    fn nullif_args(&mut self, n: PgPtr) -> Result<PgPtr, SiftError> {
-        leaf::nullif_args(n as usize as *mut sift_abi::PgNode)
-    }
     fn make_text_const_path(&mut self, const_node: PgPtr) -> Result<PgPtr, SiftError> {
         if node_tag(u64_ptr(const_node))? != TAG_CONST {
             return Ok(0);
@@ -631,6 +609,38 @@ impl JsonbExactHost for IleExactBridge {
         let s = native::string_ptr(cs as *mut _)?;
         crate::ile::pg::pg_free(cs)?;
         Ok(u64_p(list_append(ptr::null_mut(), s)?))
+    }
+    fn schema_covers_path(
+        &mut self,
+        cx: PgPtr,
+        att: i16,
+        path: PgPtr,
+        is_srf: bool,
+    ) -> Result<bool, SiftError> {
+        let c = unsafe { &*u64_ptr::<CExactQueryCx>(cx) };
+        exact_schema_covers_path_impl(
+            c.ir.cast(),
+            c.ops.cast(),
+            c.cs.cast(),
+            att,
+            u64_ptr(path),
+            is_srf,
+        )
+    }
+    fn first_union_arm(&mut self, sub: PgPtr) -> Result<PgPtr, SiftError> {
+        first_union_arm(sub)
+    }
+    fn aggref_fnoid(&mut self, n: PgPtr) -> Result<u32, SiftError> {
+        Ok(pg_fields::agg_info(n as *const _) as u32)
+    }
+    fn aggref_raises(&mut self, a: PgPtr, q: PgPtr) -> Result<bool, SiftError> {
+        Ok(aggref_raises_impl(u64_ptr(a))? && !native::relation_bool(18, a, q)?)
+    }
+    fn coalesce_args(&mut self, n: PgPtr) -> Result<PgPtr, SiftError> {
+        Ok(native_ast::coalesce_args(n as *const _))
+    }
+    fn nullif_args(&mut self, n: PgPtr) -> Result<PgPtr, SiftError> {
+        leaf::nullif_args(n as usize as *mut sift_abi::PgNode)
     }
     fn json_build_object_catalog_oid(&mut self) -> Result<u32, SiftError> {
         Ok(native::catalog_raw()?[2] as u32)
@@ -652,23 +662,6 @@ impl JsonbExactHost for IleExactBridge {
     }
     fn query_jointree_quals(&mut self, q: PgPtr) -> Result<PgPtr, SiftError> {
         Ok(native_ast::quals(q as *const _))
-    }
-    fn schema_covers_path(
-        &mut self,
-        cx: PgPtr,
-        att: i16,
-        path: PgPtr,
-        is_srf: bool,
-    ) -> Result<bool, SiftError> {
-        let c = unsafe { &*u64_ptr::<CExactQueryCx>(cx) };
-        exact_schema_covers_path_impl(
-            c.ir.cast(),
-            c.ops.cast(),
-            c.cs.cast(),
-            att,
-            u64_ptr(path),
-            is_srf,
-        )
     }
     fn rel_exact_bounded(
         &mut self,

@@ -183,14 +183,6 @@ pub unsafe fn sift_agg_fuse_run_bounded(estate: *const sift_abi::PgExecutorState
 pub unsafe extern "C" fn sift_rs_plan_fuse_reg_gone(estate: *mut sift_abi::PgExecutorState) {
     FUSE_REGS.with(|r| r.borrow_mut().retain(|(e, _)| *e != estate.cast()));
 }
-pub fn fuse_find_reg(estate: *mut sift_abi::PgExecutorState) -> Option<*mut CSiftAggFuseReg> {
-    FUSE_REGS.with(|r| {
-        r.borrow()
-            .iter()
-            .find(|(e, _)| *e == estate.cast())
-            .map(|(_, reg)| *reg)
-    })
-}
 pub fn fuse_reg_get_or_create(
     estate: *mut sift_abi::PgExecutorState,
 ) -> Result<*mut CSiftAggFuseReg, SiftError> {
@@ -319,26 +311,6 @@ pub unsafe extern "C" fn sift_rs_plan_fuse_visit_deps_node(
         Ok(())
     });
     ret
-}
-pub fn fuse_arm_to_rs(a: &CSiftAggFuseArm, id: u32) -> SiftRsFuseArmDesc {
-    SiftRsFuseArmDesc {
-        arm_id: id,
-        index_oid: a.indexoid,
-        is_table: a.is_table,
-        parallel: a.parallel,
-        ordered: a.ordered,
-        unnest: a.unnest,
-        param_exec: a.param_exec,
-        cube_served: a.cube_served,
-        dependency: a.dependency,
-        session_dep: false,
-        nparts: a.nparts as u32,
-        parts_sig: a.parts_sig,
-        snap_id: (a.snap.cast_mut()) as usize as u64,
-        raise_mask: u64::from(a.raise_mask),
-        route_sig: 0,
-        jsonqual_sig: 0,
-    }
 }
 #[inline]
 pub unsafe fn cohort_arms_ptr(c: *mut CSiftAggFuseCohort) -> *mut *mut CSiftAggFuseArm {
@@ -639,3 +611,31 @@ pub unsafe extern "C" fn sift_agg_fuse_dispatch(
     consumed
 }
 pub use crate::plan::fuse::show::*;
+pub fn fuse_find_reg(estate: *mut sift_abi::PgExecutorState) -> Option<*mut CSiftAggFuseReg> {
+    FUSE_REGS.with(|r| {
+        r.borrow()
+            .iter()
+            .find(|(e, _)| *e == estate.cast())
+            .map(|(_, reg)| *reg)
+    })
+}
+pub fn fuse_arm_to_rs(a: &CSiftAggFuseArm, id: u32) -> SiftRsFuseArmDesc {
+    SiftRsFuseArmDesc {
+        arm_id: id,
+        index_oid: a.indexoid,
+        is_table: a.is_table,
+        parallel: a.parallel,
+        ordered: a.ordered,
+        unnest: a.unnest,
+        param_exec: a.param_exec,
+        cube_served: a.cube_served,
+        dependency: a.dependency,
+        session_dep: false,
+        nparts: a.nparts as u32,
+        parts_sig: a.parts_sig,
+        snap_id: (a.snap.cast_mut()) as usize as u64,
+        raise_mask: u64::from(a.raise_mask),
+        route_sig: 0,
+        jsonqual_sig: 0,
+    }
+}

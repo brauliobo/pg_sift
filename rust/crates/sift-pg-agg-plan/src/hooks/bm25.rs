@@ -1,9 +1,6 @@
 use sift_abi::handles::{
     SiftDirSnapshot, SiftIndexState, SiftMatchIter, SiftPar, SiftPlan, SiftQuery, SiftRanker,
 };
-pub unsafe fn sift_plan_set_tidbridge(a0: *mut sift_abi::PgNode, a1: *const sift_abi::PgNode) {
-    unsafe { sift_pg_bm25::eval::sift_plan_set_tidbridge(a0.cast(), a1.cast()) }
-}
 pub unsafe extern "C" fn sift_state_close(a0: *mut SiftIndexState) {
     unsafe { sift_pg_bm25::eval::sift_state_close(a0.cast()) }
 }
@@ -101,9 +98,6 @@ pub unsafe extern "C" fn sift_plan_recheck(
 ) -> bool {
     unsafe { sift_pg_bm25::phrase_api::sift_plan_recheck(a0.cast(), a1) }
 }
-pub unsafe fn sift_plan_recheck_needed(a0: *const SiftPlan) -> bool {
-    unsafe { sift_pg_bm25::phrase_api::sift_plan_recheck_needed(a0.cast()) }
-}
 pub unsafe extern "C" fn sift_rank_begin(
     a0: *mut core::ffi::c_void,
     a1: i64,
@@ -136,3 +130,9 @@ pub unsafe extern "C" fn sift_rank_ties(a0: *mut core::ffi::c_void) {
     unsafe { sift_pg_bm25::rank_api::sift_rank_ties(a0.cast()) }
 }
 pub use sift_pg_bm25::wbind::scoring::sift_shared_dir;
+pub unsafe fn sift_plan_set_tidbridge(a0: *mut sift_abi::PgNode, a1: *const sift_abi::PgNode) {
+    unsafe { sift_pg_bm25::eval::sift_plan_set_tidbridge(a0.cast(), a1.cast()) }
+}
+pub unsafe fn sift_plan_recheck_needed(a0: *const SiftPlan) -> bool {
+    unsafe { sift_pg_bm25::phrase_api::sift_plan_recheck_needed(a0.cast()) }
+}

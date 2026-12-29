@@ -1,7 +1,6 @@
-pub use crate::hooks::sift_spill_nparts_of;
-pub use crate::hooks::sift_spill_part_bytes;
-pub use crate::hooks::sift_spill_part_records;
-pub use crate::hooks::sift_spill_total_bytes;
+pub use crate::hooks::{
+    sift_spill_nparts_of, sift_spill_part_bytes, sift_spill_part_records, sift_spill_total_bytes,
+};
 pub use crate::plan::bridge::shells::{
     gj_bits_close as sift_agg2_gj_bits_close, gj_bits_get as sift_agg2_gj_bits_get,
     gj_bits_open as sift_agg2_gj_bits_open, gj_bits_set as sift_agg2_gj_bits_set,

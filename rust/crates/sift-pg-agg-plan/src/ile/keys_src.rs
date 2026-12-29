@@ -2,8 +2,7 @@ use super::native;
 use super::safety::{index_complete_impl, query_has_rls_root_impl, rel_security_ok_impl};
 use super::util::{sift_agg_rel_owned, sift_agg_rel_row_frac};
 use crate::abi::consts::{ACCESS_SHARE_LOCK, NO_LOCK};
-use crate::hooks::pg_fields;
-use crate::hooks::sift_rs_table_spec_prune_adjust;
+use crate::hooks::{pg_fields, sift_rs_table_spec_prune_adjust};
 use crate::ile::leaf;
 use crate::ile::pg::{
     TAG_INDEX_ONLY_SCAN, TAG_INDEX_SCAN, TAG_SEQ_SCAN, list_len, list_nth, node_tag, pg_alloc_in,
@@ -14,10 +13,8 @@ use crate::plan::abi::rewrite::CSiftAggCostIn;
 use crate::plan::consts::SIFT_OPEN_OPS;
 use crate::plan::host::client::bitmap;
 use core::ffi::{c_int, c_void};
-use core::mem;
-use core::ptr;
-use sift_abi::HostRelOptInfo;
-use sift_abi::PgList;
+use core::{mem, ptr};
+use sift_abi::{HostRelOptInfo, PgList};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
@@ -59,9 +56,6 @@ pub(crate) fn rel_scannable_impl(relid: u32) -> Result<bool, SiftError> {
     }
     leaf::close_relation(rel)?;
     Ok(found)
-}
-pub unsafe fn sift_agg_rel_scannable(relid: u32) -> bool {
-    ile_pg_entry!(false, { rel_scannable_impl(relid) })
 }
 fn rel_is_tbl(
     root: *mut sift_abi::HostPlannerInfo,
@@ -127,9 +121,6 @@ pub unsafe extern "C" fn sift_agg_base_rel_ok(
 ) -> bool {
     ile_pg_entry!(false, { base_rel_ok_impl(root, rel) })
 }
-pub(super) fn source_usable(source: &CSiftAggRelSource) -> Result<bool, SiftError> {
-    Ok(source.is_table || index_complete_impl(source.ix.cast())?)
-}
 pub unsafe extern "C" fn sift_agg_source_usable(s: *const CSiftAggRelSource) -> bool {
     ile_pg_entry!(false, { source_usable(unsafe { &*s }) })
 }
@@ -148,9 +139,6 @@ fn qual_cols(rel: *mut sift_abi::PgNode, key: i16) -> Result<*mut sift_abi::PgNo
         cols = native::attributes_ptr(cl, rw[0], cols as *mut _)?;
     }
     Ok(cols)
-}
-fn table_lead_impl(relid: u32) -> Result<i16, SiftError> {
-    Ok(native::scan_cost(4, u64::from(relid), ptr::null_mut(), 0, 0, 0, 0)? as i64 as i16)
 }
 pub unsafe extern "C" fn sift_agg_table_lead(relid: u32) -> i16 {
     ile_pg_entry!(0, { table_lead_impl(relid) })
@@ -263,13 +251,6 @@ fn table_qual_cost_impl(
         }
     }
     Ok(per)
-}
-pub unsafe fn sift_agg_table_qual_cost(
-    root: *mut sift_abi::HostPlannerInfo,
-    relid: u32,
-    vqual: *const PgList,
-) -> Result<f64, sift_host::SiftError> {
-    table_qual_cost_impl(root, relid, vqual)
 }
 pub unsafe extern "C" fn sift_agg_table_spec_cost(
     root: *mut sift_abi::HostPlannerInfo,
@@ -474,20 +455,6 @@ pub unsafe extern "C" fn sift_agg_source_close(
         Ok(())
     })
 }
-pub(crate) fn plan_bind_impl(
-    p: *mut sift_abi::PgNode,
-    s: *const CSiftAggRelSource,
-    rel: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
-    native::json_bool(9, p, s.cast_mut().cast::<sift_abi::PgNode>(), rel, 0, 0, 0)
-}
-pub unsafe fn sift_agg_plan_bind(
-    p: *mut sift_abi::PgNode,
-    s: *const CSiftAggRelSource,
-    rel: *mut sift_abi::PgNode,
-) -> Result<bool, sift_host::SiftError> {
-    plan_bind_impl(p, s, rel)
-}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_source_enter(
     source: *mut sift_abi::HostRel,
@@ -605,6 +572,19 @@ use crate::abi::consts::{
     RELKIND_MATVIEW, RELKIND_PARTITIONED_TABLE, RELKIND_RELATION, RTE_RELATION,
 };
 pub use crate::abi::sift_types::CSiftAggKey;
+pub(super) fn source_usable(source: &CSiftAggRelSource) -> Result<bool, SiftError> {
+    Ok(source.is_table || index_complete_impl(source.ix.cast())?)
+}
+fn table_lead_impl(relid: u32) -> Result<i16, SiftError> {
+    Ok(native::scan_cost(4, u64::from(relid), ptr::null_mut(), 0, 0, 0, 0)? as i64 as i16)
+}
+pub(crate) fn plan_bind_impl(
+    p: *mut sift_abi::PgNode,
+    s: *const CSiftAggRelSource,
+    rel: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
+    native::json_bool(9, p, s.cast_mut().cast::<sift_abi::PgNode>(), rel, 0, 0, 0)
+}
 fn prune_fraction(
     root: *mut sift_abi::HostPlannerInfo,
     relation: &[u64; 8],
@@ -619,4 +599,21 @@ fn prune_fraction(
         i64::from(lead) as u64,
         0,
     )
+}
+pub unsafe fn sift_agg_rel_scannable(relid: u32) -> bool {
+    ile_pg_entry!(false, { rel_scannable_impl(relid) })
+}
+pub unsafe fn sift_agg_table_qual_cost(
+    root: *mut sift_abi::HostPlannerInfo,
+    relid: u32,
+    vqual: *const PgList,
+) -> Result<f64, sift_host::SiftError> {
+    table_qual_cost_impl(root, relid, vqual)
+}
+pub unsafe fn sift_agg_plan_bind(
+    p: *mut sift_abi::PgNode,
+    s: *const CSiftAggRelSource,
+    rel: *mut sift_abi::PgNode,
+) -> Result<bool, sift_host::SiftError> {
+    plan_bind_impl(p, s, rel)
 }

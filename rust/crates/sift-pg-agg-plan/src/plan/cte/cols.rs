@@ -7,16 +7,14 @@
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::consts;
-use crate::plan::cte::leaf::fd_ptr;
-use crate::plan::cte::leaf::fd_set_ptr;
+use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::host::client::read;
 use crate::plan::host::cte;
 use crate::plan::host::cte::expressions;
-use crate::plan::host::inspect;
-use crate::plan::host::pg;
 use crate::plan::host::scope::run;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::snapshot;
+use crate::plan::host::{inspect, pg};
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::ptr;

@@ -9,18 +9,17 @@ use crate::plan::consts::{
     F_JSONB_EXISTS_ANY, F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR, SAGG_E_UNNEST,
 };
 use crate::plan::unnest::elements::{array_test_array_inner, array_test_call_inner};
-use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
-use crate::plan::unnest::host::UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
-use crate::plan::unnest::host::requests;
+use crate::plan::unnest::host::{
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, requests,
+};
 use crate::plan::unnest::host::{
     func_args, get_commutator, get_opcode, jb_iter_init, jb_iter_next, lappend, list_nth,
     make_const, make_opclause, node_inspect, pg_copy, strip_relabel,
 };
 pub use crate::plan::unnest::path_filter::{unnest_cmp_pred_inner, unnest_path_quals_inner};
 use core::ffi::c_char;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::pg::{BOOLOID, INT8OID, JSONBOID, TEXTOID};
 use sift_host::SiftError;
 pub const PATH_CNF_CLAUSES: usize = 32;
@@ -36,12 +35,6 @@ pub fn call_func(e: *const sift_abi::PgNode) -> Result<u32, SiftError> {
     } else {
         Ok(0)
     }
-}
-pub fn exists_call(fid: u32) -> bool {
-    fid == F_JSONB_EXISTS || fid == F_JSONB_EXISTS_ANY || fid == F_JSONB_EXISTS_ALL
-}
-pub fn contains_call(fid: u32) -> bool {
-    fid == F_JSONB_CONTAINS || fid == F_JSONB_CONTAINED
 }
 pub fn pattern_array(
     e: *const sift_abi::PgNode,
@@ -452,4 +445,10 @@ pub unsafe extern "C" fn sift_agg_unnest_path_members(
     pg_call_ret(ptr::null_mut(), || {
         unnest_path_members_inner(clause.cast(), rest.cast()).map(|p| p.cast())
     })
+}
+pub fn exists_call(fid: u32) -> bool {
+    fid == F_JSONB_EXISTS || fid == F_JSONB_EXISTS_ANY || fid == F_JSONB_EXISTS_ALL
+}
+pub fn contains_call(fid: u32) -> bool {
+    fid == F_JSONB_CONTAINS || fid == F_JSONB_CONTAINED
 }

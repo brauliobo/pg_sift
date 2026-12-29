@@ -10,11 +10,10 @@ use crate::hooks::sift_agg_inset_filter;
 pub use crate::plan::abi::unnest::CSiftAggInCol;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-pub use sift_abi::pg::BOOLOID as PG_BOOLOID;
-pub use sift_abi::pg::JSONBOID as PG_JSONBOID;
-pub use sift_abi::pg::NUMERICOID as PG_NUMERICOID;
-pub use sift_abi::pg::TEXTOID as PG_TEXTOID;
-pub use sift_abi::pg::VARCHAROID as PG_VARCHAROID;
+pub use sift_abi::pg::{
+    BOOLOID as PG_BOOLOID, JSONBOID as PG_JSONBOID, NUMERICOID as PG_NUMERICOID,
+    TEXTOID as PG_TEXTOID, VARCHAROID as PG_VARCHAROID,
+};
 use sift_abi::{HostMemCtx, HostRel, SiftStatus};
 use sift_agg_vexpr::agg_root::agg_vec_type_decode;
 use sift_agg_vexpr::vexpr_plan::{
@@ -300,14 +299,12 @@ pub fn vx_op(op: u32, a: &mut CVxArgs) -> Result<(), SiftError> {
                         err,
                     )
                 })?;
-                {
-                    (a.flag_a, a.flag_b, a.i32_a, a.i64_a) = (
-                        scale_special,
-                        scale_failed,
-                        scale_scale as c_int,
-                        scale_result,
-                    );
-                };
+                (a.flag_a, a.flag_b, a.i32_a, a.i64_a) = (
+                    scale_special,
+                    scale_failed,
+                    scale_scale as c_int,
+                    scale_result,
+                );
             }
             VXO_PARAM_EVAL => {
                 let mut param_found: bool = a.flag_a;
@@ -423,10 +420,8 @@ pub fn vx_op(op: u32, a: &mut CVxArgs) -> Result<(), SiftError> {
                         err,
                     )
                 })?;
-                {
-                    a.flag_a = cstring_ok;
-                    a.str_a = cstring_result.cast::<c_char>().cast_const();
-                };
+                a.flag_a = cstring_ok;
+                a.str_a = cstring_result.cast::<c_char>().cast_const();
             }
             _ => {}
         }
@@ -622,29 +617,31 @@ pub unsafe fn sift_rs_vexpr_filter_prep(
     out: *mut u64,
     need_count: bool,
 ) -> u16 {
-    let words = (n as usize).div_ceil(64).min(VEC_WORDS);
-    let same = !src_mask.is_null() && src_mask == out.cast_const();
-    let mut buf = [0u64; VEC_WORDS];
-    let out_s = unsafe { opt_slice_mut(out, VEC_WORDS) };
-    if same && out_s.len() == VEC_WORDS {
-        buf[..words].copy_from_slice(&out_s[..words]);
+    unsafe {
+        let words = (n as usize).div_ceil(64).min(VEC_WORDS);
+        let same = !src_mask.is_null() && src_mask == out.cast_const();
+        let mut buf = [0u64; VEC_WORDS];
+        let out_s = opt_slice_mut(out, VEC_WORDS);
+        if same && out_s.len() == VEC_WORDS {
+            buf[..words].copy_from_slice(&out_s[..words]);
+        }
+        let src_opt = if src_mask.is_null() {
+            None
+        } else if same {
+            Some(&buf[..words])
+        } else {
+            Some(opt_slice(src_mask, words))
+        };
+        let mut dst = [0u64; VEC_WORDS];
+        if same {
+            dst[..words].copy_from_slice(&buf[..words]);
+        }
+        let left = prep_filter_mask(src_opt, same, n, &mut dst, need_count);
+        if out_s.len() == VEC_WORDS {
+            out_s.copy_from_slice(&dst);
+        }
+        left
     }
-    let src_opt = if src_mask.is_null() {
-        None
-    } else if same {
-        Some(&buf[..words])
-    } else {
-        Some(unsafe { opt_slice(src_mask, words) })
-    };
-    let mut dst = [0u64; VEC_WORDS];
-    if same {
-        dst[..words].copy_from_slice(&buf[..words]);
-    }
-    let left = prep_filter_mask(src_opt, same, n, &mut dst, need_count);
-    if out_s.len() == VEC_WORDS {
-        out_s.copy_from_slice(&dst);
-    }
-    left
 }
 pub unsafe fn sift_rs_vexpr_compile(
     keep: *mut HostMemCtx,

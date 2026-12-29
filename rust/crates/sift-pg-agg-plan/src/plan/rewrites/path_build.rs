@@ -8,10 +8,8 @@
 #![cfg(feature = "host-pg")]
 
 use crate::plan::cte::leaf;
-use crate::plan::host::fields;
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, throwing};
+use crate::plan::host::{fields, invoke};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
@@ -29,19 +27,10 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_PARAM as TAG_PARAM, REWRITE_TAG_PROJ_PATH as TAG_PROJ_PATH,
     REWRITE_TAG_SUBPLAN as TAG_SUBPLAN, REWRITE_TAG_VAR as TAG_VAR, TAG_GROUP_PATH, TAG_GSETS_PATH,
 };
-use crate::plan::bridge::pg::bms_add_member;
-use crate::plan::bridge::pg::bms_is_empty;
-use crate::plan::bridge::pg::bms_is_member;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::expr_kids;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::lappend_oid;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::pg_equal;
-use crate::plan::bridge::pg::run_pg;
-use crate::plan::bridge::pg::tag_of;
-use crate::plan::bridge::pg::tlist_add;
+use crate::plan::bridge::pg::{
+    bms_add_member, bms_is_empty, bms_is_member, copy_object, expr_kids, lappend, lappend_oid,
+    list_len, list_nth, pg_equal, run_pg, tag_of, tlist_add,
+};
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::cte::exports::sift_cte_join_needs_deferred_fence;

@@ -67,16 +67,6 @@ pub struct SiftPgVarInfo {
     pub varattno: i16,
 }
 #[inline]
-pub fn to_ptr(p: PgPtr) -> *mut sift_abi::PgNode {
-    p.raw.cast()
-}
-#[inline]
-pub fn from_ptr(p: *const sift_abi::PgNode) -> PgPtr {
-    PgPtr {
-        raw: p.cast_mut().cast(),
-    }
-}
-#[inline]
 pub unsafe fn req_mut<'a, T>(ptr: *mut T, name: &str) -> Result<&'a mut T, SiftError> {
     unsafe { ptr.as_mut() }.ok_or_else(|| SiftError::invalid(format!("null {name}")))
 }
@@ -89,26 +79,6 @@ pub unsafe fn cstr_to_string(p: *const c_char) -> String {
         Ok(s) => s.to_owned(),
         Err(_) => cstr.to_string_lossy().into_owned(),
     }
-}
-pub fn check_stack_and_int() -> Result<(), SiftError> {
-    crate::plan::host::pg::ast_check_stack()?;
-    Ok(())
-}
-#[inline]
-pub fn list_len(list: PgPtr) -> usize {
-    client::list_length(list.raw.cast()) as usize
-}
-#[inline]
-pub fn list_nth(list: PgPtr, idx: usize) -> PgPtr {
-    from_ptr(
-        unsafe { sift_pg_sys::pg_list_nth_ptr(list.raw.cast(), idx) }.expect("valid list index"),
-    )
-}
-pub fn list_nth_int(list: PgPtr, idx: usize) -> i32 {
-    client::list_int(list.raw.cast(), idx as i64) as i32
-}
-pub fn list_nth_oid(list: PgPtr, idx: usize) -> u32 {
-    client::list_oid(list.raw.cast(), idx as i64) as u32
 }
 #[inline]
 pub fn node_kind(node: PgPtr) -> u8 {
@@ -217,7 +187,6 @@ pub fn join_fields(node: PgPtr) -> SiftPgJoinInfo {
     }
     out
 }
-#[inline]
 pub fn rte_fields(rte: PgPtr) -> SiftPgRteInfo {
     if rte.is_null() {
         return SiftPgRteInfo::default();
@@ -309,23 +278,8 @@ pub fn var_fields(var: PgPtr) -> SiftPgVarInfo {
         varattno: read::var_attno(p) as i16,
     }
 }
-pub fn pg_equal(a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
-    Ok(pg::ast_equal(to_ptr(a), to_ptr(b))? != 0)
-}
 pub fn pg_list_from(nodes: impl IntoIterator<Item = PgPtr>) -> Result<PgPtr, SiftError> {
     nodes.into_iter().try_fold(PgPtr::default(), pg_list_append)
-}
-pub fn pg_list_append(list: PgPtr, elem: PgPtr) -> Result<PgPtr, SiftError> {
-    Ok(from_ptr(pg::append(to_ptr(list), to_ptr(elem))?))
-}
-pub fn pg_list_append_unique_ptr(list: PgPtr, elem: PgPtr) -> Result<PgPtr, SiftError> {
-    Ok(from_ptr(pg::unique_ptr(to_ptr(list), to_ptr(elem))?))
-}
-pub fn pg_bms_add(bms: PgPtr, x: i32) -> Result<PgPtr, SiftError> {
-    Ok(from_ptr(pg::bms_add_member(to_ptr(bms), i64::from(x))?))
-}
-pub fn pg_contain_volatile(node: PgPtr) -> Result<bool, SiftError> {
-    Ok(pg::ast_volatile(to_ptr(node))? != 0)
 }
 pub fn collect_sublink_queries(q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
     let mut out = Vec::new();
@@ -352,9 +306,6 @@ pub fn collect_sublink_queries(q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         },
     )?;
     Ok(out)
-}
-pub fn bms_member(bms: PgPtr, x: i32) -> bool {
-    x >= 0 && client::bitmap(bms.raw.cast()).member(x)
 }
 pub fn bms_members(bms: PgPtr) -> Vec<u32> {
     let set = client::bitmap(bms.raw.cast());
@@ -386,33 +337,6 @@ where
 pub struct PgCteHost;
 impl PgAstRead for PgCteHost {
     type Error = SiftError;
-    fn check_stack_and_int(&mut self) -> Result<(), SiftError> {
-        check_stack_and_int()
-    }
-    fn node_kind(&self, n: PgPtr) -> u8 {
-        node_kind(n)
-    }
-    fn list_len(&self, list: PgPtr) -> usize {
-        list_len(list)
-    }
-    fn list_nth(&self, list: PgPtr, idx: usize) -> PgPtr {
-        list_nth(list, idx)
-    }
-    fn list_nth_int(&self, list: PgPtr, idx: usize) -> i32 {
-        list_nth_int(list, idx)
-    }
-    fn list_nth_oid(&self, list: PgPtr, idx: usize) -> u32 {
-        list_nth_oid(list, idx)
-    }
-    fn bms_member(&self, bms: PgPtr, x: i32) -> bool {
-        bms_member(bms, x)
-    }
-    fn bms_empty(&self, bms: PgPtr) -> bool {
-        bms.is_null()
-    }
-    fn bms_members(&self, bms: PgPtr) -> Vec<u32> {
-        bms_members(bms)
-    }
     fn query_info(&self, q: PgPtr) -> PgQueryInfo {
         let p = query_ptrs(q);
         PgQueryInfo {
@@ -481,6 +405,30 @@ impl PgAstRead for PgCteHost {
             varattno: v.varattno,
         }
     }
+    fn node_kind(&self, n: PgPtr) -> u8 {
+        node_kind(n)
+    }
+    fn list_len(&self, list: PgPtr) -> usize {
+        list_len(list)
+    }
+    fn list_nth(&self, list: PgPtr, idx: usize) -> PgPtr {
+        list_nth(list, idx)
+    }
+    fn list_nth_int(&self, list: PgPtr, idx: usize) -> i32 {
+        list_nth_int(list, idx)
+    }
+    fn list_nth_oid(&self, list: PgPtr, idx: usize) -> u32 {
+        list_nth_oid(list, idx)
+    }
+    fn bms_member(&self, bms: PgPtr, x: i32) -> bool {
+        bms_member(bms, x)
+    }
+    fn bms_empty(&self, bms: PgPtr) -> bool {
+        bms.is_null()
+    }
+    fn bms_members(&self, bms: PgPtr) -> Vec<u32> {
+        bms_members(bms)
+    }
     fn sgc_ref(&self, sgc: PgPtr) -> u32 {
         client::fd_get(sgc.raw.cast(), FD_SGC_REF) as u32
     }
@@ -488,6 +436,9 @@ impl PgAstRead for PgCteHost {
         sift_plan_ir::pg_ast::PgPtr {
             raw: client::field_pointer(wc.raw, FD_WC_PART),
         }
+    }
+    fn check_stack_and_int(&mut self) -> Result<(), SiftError> {
+        check_stack_and_int()
     }
     fn equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
         pg_equal(a, b)
@@ -507,4 +458,48 @@ impl PgAstRead for PgCteHost {
     fn collect_sublink_queries(&mut self, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         collect_sublink_queries(q)
     }
+}
+pub fn to_ptr(p: PgPtr) -> *mut sift_abi::PgNode {
+    p.raw.cast()
+}
+pub fn from_ptr(p: *const sift_abi::PgNode) -> PgPtr {
+    PgPtr {
+        raw: p.cast_mut().cast(),
+    }
+}
+pub fn list_len(list: PgPtr) -> usize {
+    client::list_length(list.raw.cast()) as usize
+}
+pub fn list_nth_int(list: PgPtr, idx: usize) -> i32 {
+    client::list_int(list.raw.cast(), idx as i64) as i32
+}
+pub fn list_nth_oid(list: PgPtr, idx: usize) -> u32 {
+    client::list_oid(list.raw.cast(), idx as i64) as u32
+}
+pub fn pg_equal(a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
+    Ok(pg::ast_equal(to_ptr(a), to_ptr(b))? != 0)
+}
+pub fn pg_list_append(list: PgPtr, elem: PgPtr) -> Result<PgPtr, SiftError> {
+    Ok(from_ptr(pg::append(to_ptr(list), to_ptr(elem))?))
+}
+pub fn pg_list_append_unique_ptr(list: PgPtr, elem: PgPtr) -> Result<PgPtr, SiftError> {
+    Ok(from_ptr(pg::unique_ptr(to_ptr(list), to_ptr(elem))?))
+}
+pub fn pg_bms_add(bms: PgPtr, x: i32) -> Result<PgPtr, SiftError> {
+    Ok(from_ptr(pg::bms_add_member(to_ptr(bms), i64::from(x))?))
+}
+pub fn pg_contain_volatile(node: PgPtr) -> Result<bool, SiftError> {
+    Ok(pg::ast_volatile(to_ptr(node))? != 0)
+}
+pub fn bms_member(bms: PgPtr, x: i32) -> bool {
+    x >= 0 && client::bitmap(bms.raw.cast()).member(x)
+}
+pub fn check_stack_and_int() -> Result<(), SiftError> {
+    crate::plan::host::pg::ast_check_stack()?;
+    Ok(())
+}
+pub fn list_nth(list: PgPtr, idx: usize) -> PgPtr {
+    from_ptr(
+        unsafe { sift_pg_sys::pg_list_nth_ptr(list.raw.cast(), idx) }.expect("valid list index"),
+    )
 }

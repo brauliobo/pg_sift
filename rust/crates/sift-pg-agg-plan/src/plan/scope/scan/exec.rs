@@ -2,8 +2,7 @@ use super::*;
 use crate::plan::host::scope::summary;
 use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
-use crate::plan::scope::pg::exec;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{exec, nodes};
 use core::ffi::c_void;
 use core::mem;
 use sift_abi::PgNode;
@@ -918,7 +917,7 @@ pub unsafe extern "C" fn sift_rs_scope_scan_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let nd = node;
             if op == 0 {
                 return scan_begin(nd.cast(), a.cast(), c);
@@ -950,7 +949,6 @@ pub unsafe extern "C" fn sift_rs_scope_scan_cb(
                 _ => {}
             }
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }

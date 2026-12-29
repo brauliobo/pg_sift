@@ -1,25 +1,19 @@
 #![cfg(feature = "host-pg")]
 use crate::hooks;
 use crate::plan::bridge::support;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
     fd_addr, fd_batch, fd_get, fd_set, list_length, read, struct_size,
 };
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, list_node};
 use crate::plan::host::fields::*;
-use crate::plan::host::invoke;
-use crate::plan::host::operations;
-use crate::plan::host::pg;
-use crate::plan::host::snapshot;
+use crate::plan::host::{invoke, operations, pg, snapshot};
 use crate::plan::s1::exports;
 use crate::plan::scope::route_cache;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
-use sift_pg_base::guard;
-use sift_pg_base::host_result;
+use sift_pg_base::{guard, host_result};
 macro_rules! pack {
     ($args:ident, $($field:ident $([$offset:literal])? = $values:expr),+ $(,)?) => {{
         $($crate::plan::host::inlines::pack!(@one $args, $field $([$offset])?, $values);)+
@@ -53,10 +47,6 @@ macro_rules! host_op {
     }};
 }
 pub(crate) use host_op;
-#[inline]
-fn u2p(v: u64) -> *mut sift_abi::PgNode {
-    v as usize as *mut sift_abi::PgNode
-}
 use sift_pg_base::pg::{ast, externs};
 pub fn pgstat_count_index_scan(rel: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe extern "C" {
@@ -159,12 +149,6 @@ pub fn sift_rel_unique_bound(
     unsafe { host_result!(sift_ap_rel_unique_bound(root, rel, &raw mut out)) }?;
     Ok(out)
 }
-pub fn sift_collate_is_c(oid: u64) -> Result<bool, SiftError> {
-    pg::collate_is_c(oid as u32)
-}
-pub fn sift_ctype_is_c(oid: u64) -> Result<bool, SiftError> {
-    pg::ctype_is_c(oid as u32)
-}
 pub fn sift_op_strategies(opno: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe extern "C" {
         fn sift_ap_btree_strategies(
@@ -260,12 +244,6 @@ pub fn sift_stat_add(stat: u64, n: i64) -> Result<(), SiftError> {
     }
     Ok(unsafe { sift_ap_stat_add(stat as _, n) })
 }
-pub fn sift_relid_is_sift_table(oid: u64) -> Result<bool, SiftError> {
-    pg::relid_is_sift_table(oid as u32)
-}
-pub fn is_parallel_worker() -> Result<bool, SiftError> {
-    Ok(unsafe { sift_pg_base::pg::externs::sift_pg_is_parallel_worker() })
-}
 pub fn sift_merge_outer_presorted(m: *const sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe extern "C" {
         fn sift_ap_merge_outer_presorted(m: *const c_void) -> u64;
@@ -307,12 +285,6 @@ pub fn sift_agg_class(typid: u64) -> u64 {
 pub fn sift_agg_arg_val_type(typid: u64) -> bool {
     let c = sift_agg_class(typid);
     (c == 1 || c == 2) && typid != 1700
-}
-pub fn sift_agg_kind_distinct(kind: u64) -> bool {
-    matches!(kind, 6 | 18 | 19)
-}
-pub fn sift_agg_vatt_is_json(attno: i64) -> bool {
-    attno >= (3 << 13)
 }
 pub fn sift_agg_col_input_attno(c: *const sift_abi::PgNode) -> i64 {
     let attno = fd_get(c, FD_SIFTAGGCOL_ATTNO);
@@ -413,7 +385,7 @@ pub fn sift_agg_spec_reads_score(s: *const sift_abi::PgNode) -> bool {
 }
 pub fn sift_agg_arg_list(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let node = pg::target_entry(expr, 1, core::ptr::null_mut(), 0, 0)?;
-    Ok(pg::list1(node)?)
+    pg::list1(node)
 }
 pub fn sift_agg_tlist_add(
     tlist_pp: &mut *mut sift_abi::PgNode,
@@ -462,12 +434,6 @@ pub fn sift_agg_budget_update(
 pub fn sift_work_budget() -> u64 {
     let settings = snapshot::planner_settings();
     (settings.work_mem.max(1) as u64) * 1024
-}
-pub fn sift_hash_budget() -> Result<u64, SiftError> {
-    Ok(unsafe { hooks::sift_r3_dist_hash_budget() })
-}
-pub fn sift_agg_par_two_stage_cap(workers: u32) -> u32 {
-    65536u32.min(262_144u32 / workers)
 }
 pub fn sift_agg_join_keeps_side(jt: u64, outer: bool) -> bool {
     if outer {
@@ -592,9 +558,6 @@ pub fn sift_int_key_datum(ty: u64, v: i64) -> u64 {
         23 | 1082 => v as i32 as u32 as u64,
         _ => v as u64,
     }
-}
-pub fn sift_int_pair(a: u64, b: u64) -> bool {
-    matches!(a, 21 | 23 | 20) && matches!(b, 21 | 23 | 20)
 }
 pub fn sift_plan_disabled(plan: *const sift_abi::PgNode) -> (i64, f64) {
     let (dis, cost) = support::sift_plan_disabled_rs(plan);
@@ -743,22 +706,6 @@ pub fn sift_vec_cell_size(t: u64) -> u64 {
         _ => 16,
     }
 }
-pub fn sift_vn_rewrite_aggs(e: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_bool(
-        exports::sift_vn_rewrite_aggs_opts as *mut sift_abi::PgNode,
-        e,
-        1,
-    )?)
-}
-pub fn sift_vn_rewrite_tlist(
-    tl: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_bool(
-        exports::sift_vn_rewrite_tlist_opts as *mut sift_abi::PgNode,
-        tl,
-        1,
-    )?)
-}
 pub(crate) fn scalar_op(
     op: fn(&mut operations::ApJoinExec) -> Result<(), SiftError>,
     values: &[u64],
@@ -854,4 +801,50 @@ pub(crate) fn extern_param(
     super::client::fd_set(node, FD_PARAM_PARAMCOLLID, coll);
     super::client::fd_set(node, FD_PARAM_LOCATION, (-1i64) as u64);
     Ok(node)
+}
+fn u2p(v: u64) -> *mut sift_abi::PgNode {
+    v as usize as *mut sift_abi::PgNode
+}
+pub fn sift_collate_is_c(oid: u64) -> Result<bool, SiftError> {
+    pg::collate_is_c(oid as u32)
+}
+pub fn sift_ctype_is_c(oid: u64) -> Result<bool, SiftError> {
+    pg::ctype_is_c(oid as u32)
+}
+pub fn sift_relid_is_sift_table(oid: u64) -> Result<bool, SiftError> {
+    pg::relid_is_sift_table(oid as u32)
+}
+pub fn sift_agg_kind_distinct(kind: u64) -> bool {
+    matches!(kind, 6 | 18 | 19)
+}
+pub fn sift_agg_vatt_is_json(attno: i64) -> bool {
+    attno >= (3 << 13)
+}
+pub fn sift_agg_par_two_stage_cap(workers: u32) -> u32 {
+    65536u32.min(262_144u32 / workers)
+}
+pub fn sift_int_pair(a: u64, b: u64) -> bool {
+    matches!(a, 21 | 23 | 20) && matches!(b, 21 | 23 | 20)
+}
+pub fn is_parallel_worker() -> Result<bool, SiftError> {
+    Ok(unsafe { sift_pg_base::pg::externs::sift_pg_is_parallel_worker() })
+}
+pub fn sift_hash_budget() -> Result<u64, SiftError> {
+    Ok(unsafe { hooks::sift_r3_dist_hash_budget() })
+}
+pub fn sift_vn_rewrite_aggs(e: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(invoke::ptr_ptr_bool(
+        exports::sift_vn_rewrite_aggs_opts as *mut sift_abi::PgNode,
+        e,
+        1,
+    )?)
+}
+pub fn sift_vn_rewrite_tlist(
+    tl: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(invoke::ptr_ptr_bool(
+        exports::sift_vn_rewrite_tlist_opts as *mut sift_abi::PgNode,
+        tl,
+        1,
+    )?)
 }

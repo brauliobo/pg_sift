@@ -16,16 +16,13 @@ use crate::plan::unnest::exists::{
     EXISTS_ROW_OPERATORS, TestBuilt, TestCand, TestStreams, VECTOR_TEST_ROW_OPERATORS,
     collect_cands, exists_quals, sub_rel, test_node,
 };
-use crate::plan::unnest::host::UNNEST_TAG_AGGREF as TAG_AGGREF;
-use crate::plan::unnest::host::UNNEST_TAG_CASEEXPR as TAG_CASEEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
-use crate::plan::unnest::host::UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_PHV as TAG_PHV;
-use crate::plan::unnest::host::UNNEST_TAG_RESTRICTINFO as TAG_RESTRICTINFO;
-use crate::plan::unnest::host::UNNEST_TAG_SUBPLAN as TAG_SUBPLAN;
-use crate::plan::unnest::host::UNNEST_TAG_TARGETENTRY as TAG_TARGETENTRY;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
 use crate::plan::unnest::host::{TAG_SUBSCRIPTING, requests};
+use crate::plan::unnest::host::{
+    UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_CASEEXPR as TAG_CASEEXPR,
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_PHV as TAG_PHV,
+    UNNEST_TAG_RESTRICTINFO as TAG_RESTRICTINFO, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
+    UNNEST_TAG_TARGETENTRY as TAG_TARGETENTRY, UNNEST_TAG_VAR as TAG_VAR,
+};
 use crate::plan::unnest::host::{
     bms_is_subset, lappend, list_copy, list_len, list_make1, list_make3, list_nth,
     list_nth_cell_ptr_addr, list_nth_oid, make_bool_const, make_opclause, make_var, mcxt_alloc,

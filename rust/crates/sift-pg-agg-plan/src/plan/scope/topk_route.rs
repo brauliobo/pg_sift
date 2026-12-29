@@ -77,9 +77,6 @@ impl ScopeTopkHost for DirectTopkHost {
             .and_then(|r| list_len(r[2]))
             .unwrap_or(0)
     }
-    fn try_table_usable(&mut self) -> bool {
-        crate::plan::pb::scope::scope_table_usable_rs(self.plan.cast()).unwrap_or(false)
-    }
     fn clear_table_opfamily(&mut self) {
         unsafe { (*self.plan).table_opfamily = ptr::null() };
     }
@@ -99,9 +96,6 @@ impl ScopeTopkHost for DirectTopkHost {
     fn open_scope(&mut self) {
         let _ = crate::plan::pb::scope::scope_open_rs(self.plan.cast());
     }
-    fn scope_count(&self) -> i32 {
-        crate::plan::host::scope::summary::scope_count(self.plan.cast()).map_or(0, |r| r as i32)
-    }
     fn close_scope(&mut self) {
         let _ = crate::plan::host::scope::summary::scope_close(self.plan.cast());
     }
@@ -116,12 +110,6 @@ impl ScopeTopkHost for DirectTopkHost {
         (unsafe { sift_agg_scope_matches(self.plan, ord) })
             && key_filter(self.plan).unwrap_or(false)
             && key_bound(self.plan).unwrap_or(false)
-    }
-    fn check_step(&mut self, step: u8) -> bool {
-        plan_topk_step(self.plan, self.target, step).unwrap_or(false)
-    }
-    fn semi_ok(&mut self) -> bool {
-        semi_ok(self.plan).unwrap_or(false)
     }
     fn set_why_if_unset(&mut self, why: &'static str) {
         let code = (0..6u8).find(|&c| topk_refusal_why(c) == why).unwrap_or(5);
@@ -139,9 +127,6 @@ impl ScopeTopkHost for DirectTopkHost {
             (*self.plan).spec.ncols = (*self.plan).scan_spec.nkeys;
         }
     }
-    fn emit_topk_path(&mut self) -> bool {
-        plan_topk_emit(self.plan, self.root, self.out, self.target.cast()).unwrap_or(false)
-    }
     fn capture_why(&mut self) {
         if self.why.is_null() {
             self.why = unsafe { (*self.plan).why };
@@ -151,6 +136,21 @@ impl ScopeTopkHost for DirectTopkHost {
         if !self.why.is_null() {
             refuse::arm_refused_cstr_rs("scope", AGG_REFUSE_SCOPE, self.why, false);
         }
+    }
+    fn scope_count(&self) -> i32 {
+        crate::plan::host::scope::summary::scope_count(self.plan.cast()).map_or(0, |r| r as i32)
+    }
+    fn try_table_usable(&mut self) -> bool {
+        crate::plan::pb::scope::scope_table_usable_rs(self.plan.cast()).unwrap_or(false)
+    }
+    fn check_step(&mut self, step: u8) -> bool {
+        plan_topk_step(self.plan, self.target, step).unwrap_or(false)
+    }
+    fn semi_ok(&mut self) -> bool {
+        semi_ok(self.plan).unwrap_or(false)
+    }
+    fn emit_topk_path(&mut self) -> bool {
+        plan_topk_emit(self.plan, self.root, self.out, self.target.cast()).unwrap_or(false)
     }
 }
 impl Drop for DirectTopkHost {

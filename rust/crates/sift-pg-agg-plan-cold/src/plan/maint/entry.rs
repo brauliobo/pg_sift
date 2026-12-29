@@ -194,12 +194,6 @@ pub unsafe extern "C" fn sift_quarantine_reason(index: *mut sift_abi::HostRel) -
     unsafe { pg_result(index, || sift_rs_quar_orch_reason(index, &mut out)) };
     out
 }
-pub unsafe fn sift_quarantine_mark(index: *mut sift_abi::HostRel) {
-    unsafe { pg_result(index, || sift_rs_quar_orch_mark(index)) };
-}
-pub unsafe fn sift_quarantine_for_crash(index: *mut sift_abi::HostRel, reason: *const c_char) {
-    unsafe { pg_result(index, || sift_rs_quar_orch_for_crash(index, reason)) };
-}
 pub unsafe extern "C" fn sift_quarantine_stopped(index: *mut sift_abi::HostRel, kind: u32) {
     unsafe { pg_result(index, || sift_rs_quar_orch_skip(index, kind, true)) };
 }
@@ -230,4 +224,10 @@ pub unsafe extern "C" fn sift_quarantine_run(
         fn_cb(arg);
         true
     }
+}
+pub unsafe fn sift_quarantine_mark(index: *mut sift_abi::HostRel) {
+    unsafe { pg_result(index, || sift_rs_quar_orch_mark(index)) };
+}
+pub unsafe fn sift_quarantine_for_crash(index: *mut sift_abi::HostRel, reason: *const c_char) {
+    unsafe { pg_result(index, || sift_rs_quar_orch_for_crash(index, reason)) };
 }

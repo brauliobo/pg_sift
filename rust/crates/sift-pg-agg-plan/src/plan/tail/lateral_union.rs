@@ -18,19 +18,14 @@ use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::cte::exports::sift_cte_cols_read;
 use crate::plan::host::client::read;
-use crate::plan::host::fields;
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::{fields, invoke, rewrite as nodes};
 use crate::plan::join::pg::u64_p;
 use crate::plan::tail::key_push_filter::key_sublink_impl;
 use core::ffi::{c_char, c_void};
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
 use sift_abi::pg::NUMERICOID;
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 fn pullable_sub(s: *mut PgNode) -> Result<bool, SiftError> {
     if s.is_null() {

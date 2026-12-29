@@ -187,18 +187,16 @@ pub unsafe extern "C" fn agg_aggref_raises(a: *const sift_abi::PgNode) -> bool {
 pub unsafe fn agg_aggref_trans_raises(
     a: *const sift_abi::PgNode,
 ) -> Result<bool, sift_host::SiftError> {
-    {
-        let fnoid = pg_fields::agg_info(a.cast()) as u32;
-        if fnoid != F_SUM_NUMERIC && fnoid != F_AVG_NUMERIC {
-            return aggref_raises_impl(a);
-        }
-        let kind = native_ast::agg_flags(a.cast()) & 0xff;
-        let aw = fields::aggregate((a.cast_mut()).cast());
-        let args = u64_ptr::<c_void>(aw[3]);
-        Ok(kind != AGGKIND_NORMAL
-            || sort_raises_impl(u64_ptr(aw[1]), args.cast())?
-            || sort_raises_impl(u64_ptr(aw[2]), args.cast())?)
+    let fnoid = pg_fields::agg_info(a.cast()) as u32;
+    if fnoid != F_SUM_NUMERIC && fnoid != F_AVG_NUMERIC {
+        return aggref_raises_impl(a);
     }
+    let kind = native_ast::agg_flags(a.cast()) & 0xff;
+    let aw = fields::aggregate((a.cast_mut()).cast());
+    let args = u64_ptr::<c_void>(aw[3]);
+    Ok(kind != AGGKIND_NORMAL
+        || sort_raises_impl(u64_ptr(aw[1]), args.cast())?
+        || sort_raises_impl(u64_ptr(aw[2]), args.cast())?)
 }
 pub fn winfunc_raises_impl(w: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let ww = fields::window_func((w.cast_mut()).cast());
@@ -478,14 +476,8 @@ pub(crate) fn query_reads_rls_impl(q: *const sift_abi::PgNode) -> Result<bool, S
     }
     Ok(res)
 }
-pub fn agg_query_reads_rls(q: *const sift_abi::PgNode) -> bool {
-    ile_pg_entry!(true, { query_reads_rls_impl(q) })
-}
 pub unsafe extern "C" fn agg_relid_has_rls(relid: u32) -> bool {
     ile_pg_entry!(true, { relid_has_rls_impl(relid) })
-}
-pub(crate) fn relid_has_rls_impl(relid: u32) -> Result<bool, SiftError> {
-    Ok(leaf::row_security(u64::from(relid), 0)? != RLS_NONE)
 }
 /* ---- 3. safety_expr & safety primitives ---- */
 pub fn rinfos_may_raise_impl(rinfos: *const PgList) -> Result<bool, SiftError> {
@@ -550,3 +542,9 @@ pub fn initplan_of_impl(
 }
 pub use super::safety_pred::*;
 use crate::abi::consts::AGGKIND_NORMAL;
+pub fn agg_query_reads_rls(q: *const sift_abi::PgNode) -> bool {
+    ile_pg_entry!(true, { query_reads_rls_impl(q) })
+}
+pub(crate) fn relid_has_rls_impl(relid: u32) -> Result<bool, SiftError> {
+    Ok(leaf::row_security(u64::from(relid), 0)? != RLS_NONE)
+}

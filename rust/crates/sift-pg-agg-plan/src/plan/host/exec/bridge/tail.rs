@@ -1,9 +1,5 @@
 use super::*;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::inlines::scalar_array;
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, pg};
@@ -220,8 +216,7 @@ pub fn star_keys(
             if fm == 0 {
                 return Ok(0);
             }
-            let oa = pg::family_member(fm, ty, ty, st)?;
-            Ok(oa)
+            pg::family_member(fm, ty, ty, st)
         };
         let (eq, ge, le) = (opf_mem(3)?, opf_mem(4)?, opf_mem(2)?);
         let bd = ii && ps[i].kind != 0 && ge != 0 && le != 0;

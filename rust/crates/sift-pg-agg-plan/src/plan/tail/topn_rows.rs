@@ -29,15 +29,11 @@ use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::SIFT_OPEN_OPS;
 use crate::plan::cte::cols_api;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::read;
+use crate::plan::host::client::{field_pointer, read};
 use crate::plan::host::fields::{FD_SIFTORDEROPS_LEAD_ATT, FD_SIFTORDEROPS_WALK_ROWS};
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::snapshot;
+use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::join::plan::lookup::sift_agg_join_rows_paths;
 use crate::plan::order::jsonb::sift_agg_json_cast_order_ok;
 use crate::plan::pb::cost_scan::sift_agg_scan_cost;
@@ -56,8 +52,7 @@ use crate::plan::tail::topk_hooks::{rows_count_of_impl, rows_k_of_impl};
 use crate::plan::unnest::exists::plan::sift_agg_unnest_exists_seed;
 use crate::plan::unnest::plan::sift_agg_unnest_ready;
 use core::ffi::c_void;
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_cost::plan_cost::{
     RowsIndexWalkCostArgs, rows_index_walk_cost, rows_limit_skip_check, rows_served_asks,
 };

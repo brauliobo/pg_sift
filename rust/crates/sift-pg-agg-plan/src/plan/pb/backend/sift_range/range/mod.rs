@@ -1,10 +1,7 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::*;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
+use crate::plan::host::client::{fd_get, fd_ptr, field_pointer, list_node};
 use crate::plan::host::pg;
 use core::ffi::c_void;
 #[derive(Default)]

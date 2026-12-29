@@ -3,14 +3,10 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::ile::safety_pred;
-use crate::ile::util;
-use crate::plan::cte::cols_api;
-use crate::plan::cte::leaf;
-use crate::plan::host::fields;
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::throwing;
+use crate::ile::{safety_pred, util};
+use crate::plan::cte::{cols_api, leaf};
+use crate::plan::host::rewrite::{catalog, throwing};
+use crate::plan::host::{fields, invoke};
 use core::ffi::c_void;
 use core::ffi::{CStr, c_char};
 use core::mem::MaybeUninit;
@@ -27,8 +23,7 @@ use sift_vec::cte_plan::plan::{AffineKeyPrepareArgs, affine_key_prepare};
 use sift_vec::cte_plan::plan::{NativeAggPostCheckArgs, native_agg_post_check};
 use sift_vec::cte_plan::plan::{XdimKeyIsMapKeyArgs, xdim_key_is_map_key};
 
-use crate::hooks::sift_datebin_init;
-use crate::hooks::sift_dkey_datum_type;
+use crate::hooks::{sift_datebin_init, sift_dkey_datum_type};
 use crate::plan::host::inlines::sift_agg_ext_piped;
 use crate::plan::ir::shape_refuse::{
     SiftDateBin, SiftDateBinShape, SiftInterval16, sift_shape_datebin,
@@ -50,20 +45,10 @@ use crate::plan::abi::rewrite::{
     agg_refused_at, zero_col,
 };
 use crate::plan::bridge::ast_helpers::{base_type_oid, coll_det, mapped_distinct_cells_impl};
-use crate::plan::bridge::pg::bms_is_empty;
-use crate::plan::bridge::pg::bms_is_member;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::expr_type_mod_coll;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_make1;
-use crate::plan::bridge::pg::list_member_int;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::palloc;
-use crate::plan::bridge::pg::pg_equal;
-use crate::plan::bridge::pg::tag_of;
-use crate::plan::bridge::pg::tlist_add;
+use crate::plan::bridge::pg::{
+    bms_is_empty, bms_is_member, copy_object, expr_type_mod_coll, lappend, list_len, list_make1,
+    list_member_int, list_nth, list_to_vec, palloc, pg_equal, tag_of, tlist_add,
+};
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::consts::{
     AGG_REFUSE_KEY, PG_CATALOG_NAMESPACE, SAGG_E_EACH, SAGG_E_EACH_TEXT, SVD_NUM_EXPR,

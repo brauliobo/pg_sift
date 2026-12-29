@@ -6,11 +6,10 @@ use crate::plan::abi::star::{
     SAGG_J_SEMI_EQUI, star_filters, star_keeps_fact, star_period,
 };
 use crate::plan::bridge::support::sift_star_chunks;
-use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
-use crate::plan::consts::SAGG_EMPTY_ALL;
-use crate::plan::consts::SSO_DONE_WORD as SSO_DONE;
-use crate::plan::consts::SSO_EMPTY;
-use crate::plan::consts::SSO_SCAN_WORD as SSO_SCAN;
+use crate::plan::consts::{
+    MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SAGG_EMPTY_ALL, SSO_DONE_WORD as SSO_DONE, SSO_EMPTY,
+    SSO_SCAN_WORD as SSO_SCAN,
+};
 use crate::plan::consts::{
     SAGG_J_FULL_EQUI, SAGG_J_RANGE_RIGHT, SAGG_J_RIGHT_ANTI, SAGG_J_RIGHT_EQUI,
 };
@@ -87,42 +86,6 @@ pub struct CSiftStarIntersectIn {
     pub pushes: *const bool,
     pub found: *const *const c_void,
     pub budget: u64,
-}
-#[inline]
-pub fn star_shape_preserves_dim(m: u32) -> bool {
-    matches!(
-        m,
-        SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
-    )
-}
-#[inline]
-fn star_preserves_only_dim(m: u32) -> bool {
-    matches!(
-        m,
-        SAGG_J_RIGHT_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
-    )
-}
-#[inline]
-pub fn star_shape_emptied_by_dim(m: u32) -> bool {
-    matches!(
-        m,
-        SAGG_J_INNER_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_RANGE_SMALL | SAGG_J_RANGE_SEMI
-    )
-}
-#[inline]
-fn star_parts_split(sh: &CSiftStarShape) -> bool {
-    sh.nkeys > 0 && !star_period(sh.mode)
-}
-#[inline]
-pub fn star_dim_split(r: &CSiftAggStarRun, d: usize) -> bool {
-    r.pass[d].nparts > 1
-        || r.pass[d].chunk > 0
-        || r.pass[d].chunk_more
-        || (r.pass[d].keyed && !r.pass[d].in_keys)
-}
-#[inline]
-pub fn star_dim_lim(r: &CSiftAggStarRun, d: usize) -> bool {
-    r.pass[d].nparts > 1 || r.pass[d].chunk_more || r.pass[d].keyed
 }
 pub fn star_streams_nulls(r: &CSiftAggStarRun, d: usize) -> Result<bool, SiftError> {
     let mode = unsafe { (*r.x).dim[d].mode };
@@ -464,4 +427,34 @@ pub fn star_set_pair_empty(
     };
     r.pair_empty = star_leaves::star_intersect_empty((&raw const isin).cast_mut().cast())? != 0;
     Ok(())
+}
+pub fn star_shape_preserves_dim(m: u32) -> bool {
+    matches!(
+        m,
+        SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
+    )
+}
+fn star_preserves_only_dim(m: u32) -> bool {
+    matches!(
+        m,
+        SAGG_J_RIGHT_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
+    )
+}
+pub fn star_shape_emptied_by_dim(m: u32) -> bool {
+    matches!(
+        m,
+        SAGG_J_INNER_EQUI | SAGG_J_SEMI_EQUI | SAGG_J_RANGE_SMALL | SAGG_J_RANGE_SEMI
+    )
+}
+fn star_parts_split(sh: &CSiftStarShape) -> bool {
+    sh.nkeys > 0 && !star_period(sh.mode)
+}
+pub fn star_dim_split(r: &CSiftAggStarRun, d: usize) -> bool {
+    r.pass[d].nparts > 1
+        || r.pass[d].chunk > 0
+        || r.pass[d].chunk_more
+        || (r.pass[d].keyed && !r.pass[d].in_keys)
+}
+pub fn star_dim_lim(r: &CSiftAggStarRun, d: usize) -> bool {
+    r.pass[d].nparts > 1 || r.pass[d].chunk_more || r.pass[d].keyed
 }

@@ -1,10 +1,8 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::{p2u, u2p};
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, struct_size};
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::set_pointers;
 use crate::plan::host::{invoke, pg};
@@ -536,26 +534,6 @@ pub fn finish_batch(
     );
     Ok(())
 }
-pub fn init_equal_key(
-    key: *mut sift_abi::PgNode,
-    attribute: i64,
-    collation: u64,
-    procedure: u64,
-    datum: u64,
-) -> Result<(), SiftError> {
-    invoke::void_ptr_int_i16_u16_u32_u32_u32_u64(
-        ScanKeyEntryInitialize as *mut sift_abi::PgNode,
-        key,
-        0,
-        attribute as u64,
-        3,
-        0,
-        collation,
-        procedure,
-        datum,
-    )?;
-    Ok(())
-}
 pub fn combine_values(
     function: *mut sift_abi::PgNode,
     context: *mut sift_abi::PgNode,
@@ -713,6 +691,26 @@ pub fn allocate_columns(
         ],
     );
     Ok([p0, p1, p2])
+}
+pub fn init_equal_key(
+    key: *mut sift_abi::PgNode,
+    attribute: i64,
+    collation: u64,
+    procedure: u64,
+    datum: u64,
+) -> Result<(), SiftError> {
+    invoke::void_ptr_int_i16_u16_u32_u32_u32_u64(
+        ScanKeyEntryInitialize as *mut sift_abi::PgNode,
+        key,
+        0,
+        attribute as u64,
+        3,
+        0,
+        collation,
+        procedure,
+        datum,
+    )?;
+    Ok(())
 }
 pub fn topk_dimension(spec: *mut sift_abi::PgNode, index: i64) -> *mut sift_abi::PgNode {
     u2p(fd_get(spec, FD_SCOPESPEC_TOPK_DIMS) + index as u64 * struct_size(SZ_SCOPETOPKDIM))

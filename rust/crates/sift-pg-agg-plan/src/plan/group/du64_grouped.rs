@@ -22,19 +22,18 @@ pub unsafe fn sift_rs_du64g_set_budget(d: *mut SiftRsDu64G, budget_bytes: u64) {
         set.0.set_budget(budget_bytes);
     }
 }
-pub unsafe fn sift_rs_du64g_bytes(d: *const SiftRsDu64G) -> u64 {
-    unsafe { d.as_ref() }.map_or(0, |s| s.0.bytes())
-}
 pub unsafe fn sift_rs_du64g_add(
     d: *mut SiftRsDu64G,
     gid: u32,
     value: u64,
     stats: *mut SiftDuStats,
 ) -> bool {
-    let (Some(set), st) = (unsafe { d.as_mut() }, unsafe { stats.as_mut() }) else {
-        return false;
-    };
-    set.0.put_one(gid, value, du64_pair_hash(value, gid), st)
+    unsafe {
+        let (Some(set), st) = (d.as_mut(), stats.as_mut()) else {
+            return false;
+        };
+        set.0.put_one(gid, value, du64_pair_hash(value, gid), st)
+    }
 }
 pub unsafe fn sift_rs_du64g_add_batch(
     d: *mut SiftRsDu64G,
@@ -76,15 +75,14 @@ pub unsafe fn sift_rs_du64g_groups_prepare(
     stats: *mut SiftDuStats,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    {
+    unsafe {
         let _f = || {
-            let (set, st) =
-                unsafe { (req_mut(d, "sift_rs_du64g_groups_prepare")?, stats.as_mut()) };
+            let (set, st) = (req_mut(d, "sift_rs_du64g_groups_prepare")?, stats.as_mut());
             let host = CAbiHost;
             set.0
                 .prepare_groups(final_scratch_limit, st, || check_interrupts(&host))
         };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
+        sift_pg_base::guard::run_ffi(err, _f)
     }
 }
 unsafe fn cursor_next_pair(
@@ -112,6 +110,25 @@ unsafe fn cursor_next_pair(
         false
     }
 }
+pub unsafe fn sift_rs_du64g_pairs_prepare(
+    d: *mut SiftRsDu64G,
+    final_scratch_limit: u64,
+    stats: *mut SiftDuStats,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        let _f = || {
+            let (set, st) = (req_mut(d, "sift_rs_du64g_pairs_prepare")?, stats.as_mut());
+            let host = CAbiHost;
+            set.0
+                .prepare_pairs(final_scratch_limit, st, || check_interrupts(&host))
+        };
+        sift_pg_base::guard::run_ffi(err, _f)
+    }
+}
+pub unsafe fn sift_rs_du64g_bytes(d: *const SiftRsDu64G) -> u64 {
+    unsafe { d.as_ref() }.map_or(0, |s| s.0.bytes())
+}
 pub unsafe fn sift_rs_du64g_groups_next(
     d: *const SiftRsDu64G,
     cursor: *mut u64,
@@ -119,22 +136,6 @@ pub unsafe fn sift_rs_du64g_groups_next(
     cnt_out: *mut u64,
 ) -> bool {
     unsafe { cursor_next_pair(d, cursor, gid_out, cnt_out, Du64GCore::groups_next) }
-}
-pub unsafe fn sift_rs_du64g_pairs_prepare(
-    d: *mut SiftRsDu64G,
-    final_scratch_limit: u64,
-    stats: *mut SiftDuStats,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    {
-        let _f = || {
-            let (set, st) = unsafe { (req_mut(d, "sift_rs_du64g_pairs_prepare")?, stats.as_mut()) };
-            let host = CAbiHost;
-            set.0
-                .prepare_pairs(final_scratch_limit, st, || check_interrupts(&host))
-        };
-        unsafe { sift_pg_base::guard::run_ffi(err, _f) }
-    }
 }
 pub unsafe fn sift_rs_du64g_pairs_next(
     d: *const SiftRsDu64G,

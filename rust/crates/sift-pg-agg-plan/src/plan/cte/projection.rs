@@ -1,6 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::bridge::ir::ptr_u;
+use crate::plan::bridge::ir::{pg_ptr, ptr_u};
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
@@ -74,15 +73,6 @@ impl CteProjectionHost for PgCteHost {
             PgPtr::new(g),
             is_other,
         )
-    }
-    fn setop_is_union(&self, setop: PgPtr) -> bool {
-        client::fd_get(setop.raw.cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
-    }
-    fn expr_has_sublink(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        Ok(expressions::has_sublink(n)? != 0)
-    }
-    fn var_nulling_has(&self, var: PgPtr, rti: u32) -> bool {
-        p_bms_member(read::var_nulling(var.raw).cast(), rti as i32)
     }
     fn relids_in_jointree(&mut self, n: PgPtr) -> Result<BTreeSet<u32>, SiftError> {
         let bms = expressions::jointree_relids(n, 1)?.raw;
@@ -220,9 +210,6 @@ impl CteProjectionHost for PgCteHost {
         let cols = crate::plan::cte::body::take_members(self, members, |member| member as i16);
         Ok((all, cols))
     }
-    fn expr_prunable_subq(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
-        Ok(!pg_contain_volatile(expr)? && expressions::returns_set(expr)? == 0)
-    }
     fn expr_prunable_mat_cte(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
         let p = expr.raw;
         Ok(checks::node_quiet(p.cast())? != 0
@@ -236,9 +223,6 @@ impl CteProjectionHost for PgCteHost {
         let nc = make_null_const_like(read::tle_expr(te.raw))?;
         client::fd_set_ptr(te.raw.cast(), FD_TE_EXPR, nc);
         Ok(())
-    }
-    fn has_agg_or_window(&mut self, q: PgPtr) -> Result<bool, SiftError> {
-        run_has_agg_or_window(self, q, q, 16)
     }
     fn collect_query_sublinks_and_joins(
         &mut self,
@@ -288,6 +272,21 @@ impl CteProjectionHost for PgCteHost {
             },
         )?;
         Ok(QueryFilterItems { sublinks, joins })
+    }
+    fn setop_is_union(&self, setop: PgPtr) -> bool {
+        client::fd_get(setop.raw.cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
+    }
+    fn var_nulling_has(&self, var: PgPtr, rti: u32) -> bool {
+        p_bms_member(read::var_nulling(var.raw).cast(), rti as i32)
+    }
+    fn expr_has_sublink(&mut self, n: PgPtr) -> Result<bool, SiftError> {
+        Ok(expressions::has_sublink(n)? != 0)
+    }
+    fn expr_prunable_subq(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
+        Ok(!pg_contain_volatile(expr)? && expressions::returns_set(expr)? == 0)
+    }
+    fn has_agg_or_window(&mut self, q: PgPtr) -> Result<bool, SiftError> {
+        run_has_agg_or_window(self, q, q, 16)
     }
     fn query_reads_rls(&mut self, root: PgPtr) -> Result<bool, SiftError> {
         Ok(checks::query_reads_rls(root)? != 0)

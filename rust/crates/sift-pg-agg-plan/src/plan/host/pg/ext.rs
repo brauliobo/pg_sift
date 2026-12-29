@@ -281,10 +281,6 @@ pg_call!(datum_hash, sift_ap_datum_hash, (value:u64, byval:i64, len:i64), u64);
 pg_call!(packed_bytes, sift_ap_packed_bytes, (value:u64), ApPacked);
 pg_call!(bytea_const, sift_ap_bytea_const, (len:u64, data:Ptr), Ptr);
 pg_action!(copy_interval, sift_ap_copy_interval, (value:u64, dest:Ptr));
-#[inline]
-pub(crate) fn widen(value: u64) -> Result<f64, SiftError> {
-    Ok(float4::wide(f32::from_bits(value as u32)))
-}
 pg_call!(text_datum, sift_ap_text_datum, (value:Ptr), u64);
 pg_call!(text_cstring, sift_ap_text_cstring, (value:u64), Ptr);
 pg_direct!(pub(crate) text_with_len(value: Ptr, len: i64) -> Ptr => server::cstring_to_text_with_len(value.cast(), len as c_int).cast());
@@ -295,14 +291,6 @@ pg_call!(timezone, sift_ap_timezone, (name:Ptr), Ptr);
 pg_call!(pages_fetched, sift_ap_pages_fetched, (tuples:f64, pages:f64, index_pages:f64, root:Ptr), f64);
 pg_call!(pub datum_size, sift_ap_datum_size, (value:u64, byval:u64, len:i64), u64);
 pg_call!(expanded, sift_ap_expanded, (value:u64), u64);
-#[inline]
-pub(crate) fn float4(value: f64) -> Result<u64, SiftError> {
-    Ok(u64::from(float4::narrow(value).to_bits()))
-}
-#[inline]
-pub fn float8(value: f64) -> Result<u64, SiftError> {
-    Ok(value.to_bits())
-}
 pg_call!(numeric, sift_ap_numeric, (value:i64), u64);
 #[repr(C)]
 #[derive(Default)]
@@ -614,30 +602,12 @@ pg_action!(count_join, sift_ap_count_join, ());
 pg_call!(disabled_nodes, sift_ap_disabled_nodes, (path:Ptr), u64);
 pg_call!(compare_disabled, sift_ap_compare_disabled, (lhs:Ptr, rhs:Ptr), ApDisabled);
 pg_action!(set_disabled, sift_ap_set_disabled, (path:Ptr, count:i64));
-#[inline]
-pub(crate) fn outer_first(path: Ptr) -> Result<u64, SiftError> {
-    Ok(u64::from(
-        crate::plan::host::inlines::sift_agg_join_hash_outer_first(path),
-    ))
-}
-#[inline]
-pub(crate) fn sorts_outer(path: Ptr) -> Result<u64, SiftError> {
-    Ok(u64::from(
-        crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(path)?,
-    ))
-}
 pg_call!(allow_materialize, sift_ap_allow_materialize, (extra:Ptr), u64);
 pg_call!(unique_subpath, sift_ap_unique_subpath, (path:Ptr), Ptr);
 pg_call!(join_type, sift_ap_join_type, (kind:u64), u64);
 pg_direct!(pub(crate) node_string(node: Ptr) -> Ptr => sift_pg_agg_exec::abi::pg_sys::nodeToString(node.cast()).cast());
 pg_direct!(pub(crate) format_type(oid: u64) -> Ptr => super::format_type_be(oid as u32).cast());
 pg_call!(pushed_down, sift_ap_pushed_down, (info:Ptr, ids:Ptr), u64);
-#[inline]
-pub(crate) fn is_aggregate(path: Ptr) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::pb::misc_plan::sift_is_agg_path(
-        path.cast(),
-    )))
-}
 pg_action!(record_open, sift_ap_record_open, (record:Ptr, value:u64, context:Ptr, ordinal:i64, error:Ptr));
 pg_call!(record_check, sift_ap_record_check, (record:Ptr, value:u64, context:Ptr), Ptr);
 #[repr(C)]
@@ -736,3 +706,27 @@ pg_call!(session_zone, sift_ap_session_zone, (name: Ptr), Ptr);
 pg_call!(window_run, sift_ap_window_run, (context: Ptr, spec: Ptr, source: Ptr, carry: Ptr, emit: Ptr, arg: Ptr), Ptr);
 pg_action!(datebin_check, sift_ap_datebin_check, (status: u64));
 pg_action!(bigint_overflow, sift_ap_bigint_overflow, ());
+pub(crate) fn widen(value: u64) -> Result<f64, SiftError> {
+    Ok(float4::wide(f32::from_bits(value as u32)))
+}
+pub(crate) fn float4(value: f64) -> Result<u64, SiftError> {
+    Ok(u64::from(float4::narrow(value).to_bits()))
+}
+pub fn float8(value: f64) -> Result<u64, SiftError> {
+    Ok(value.to_bits())
+}
+pub(crate) fn outer_first(path: Ptr) -> Result<u64, SiftError> {
+    Ok(u64::from(
+        crate::plan::host::inlines::sift_agg_join_hash_outer_first(path),
+    ))
+}
+pub(crate) fn sorts_outer(path: Ptr) -> Result<u64, SiftError> {
+    Ok(u64::from(
+        crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(path)?,
+    ))
+}
+pub(crate) fn is_aggregate(path: Ptr) -> Result<u64, SiftError> {
+    Ok(u64::from(crate::plan::pb::misc_plan::sift_is_agg_path(
+        path.cast(),
+    )))
+}

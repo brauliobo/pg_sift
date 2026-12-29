@@ -6,8 +6,7 @@ use crate::plan::s1::exec::star_leaves;
 use crate::plan::s1::hybrid;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use sift_abi::{PgList, PgNode};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 impl HybPlanHost for S1HybPlanHost {
     fn shape_ok(&mut self, for_agg: bool) -> Result<(bool, i32, bool, bool), SiftError> {

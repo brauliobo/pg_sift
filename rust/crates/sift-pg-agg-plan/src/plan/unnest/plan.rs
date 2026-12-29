@@ -13,8 +13,7 @@ use crate::plan::expr::lower::sift_agg_vec_type;
 use crate::plan::node::pipe::exports::sift_agg_vec_col;
 use crate::plan::unnest::elements_quals::unnest_elem_quals_inner;
 use crate::plan::unnest::exists::plan::unnest_test_ri_inner;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
-use crate::plan::unnest::host::requests;
+use crate::plan::unnest::host::{UNNEST_TAG_VAR as TAG_VAR, requests};
 use crate::plan::unnest::host::{
     bms_equal, bms_make_singleton, expr_type, get_base_type, lappend, list_free, list_insert_nth,
     list_len, list_make2, list_nth, make_null_const, mcxt_current, node_inspect, pg_copy,
@@ -84,9 +83,6 @@ pub unsafe extern "C" fn sift_agg_quals_in_order(
     pg_call_ret(ptr::null_mut(), || {
         quals_in_order_inner(root, infos).map(|ptr| ptr.cast())
     })
-}
-fn table_datum(c: &CSiftAggCol) -> bool {
-    sift_rs_un_col_pred(0, c, col_class(c), false)
 }
 unsafe fn table_rows_ok(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p);
@@ -224,12 +220,6 @@ fn is_untyped(pv: &crate::plan::unnest::host_plan::AggPlanView, col: &CSiftAggCo
     };
     let ex = pv.jb_unnest_keys() && pv.jb_exact_values();
     sift_rs_un_col_pred(2, &c, col_class(&c), ex)
-}
-fn is_non_native(_pv: &crate::plan::unnest::host_plan::AggPlanView, c: &CSiftAggCol) -> bool {
-    sift_rs_un_col_pred(3, c, 0, false)
-}
-fn is_non_native_qual(_pv: &crate::plan::unnest::host_plan::AggPlanView, c: &CSiftAggCol) -> bool {
-    sift_rs_un_col_pred(4, c, 0, false)
 }
 unsafe fn store_reads_cols(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p);
@@ -516,4 +506,13 @@ pub unsafe extern "C" fn sift_agg_unnest_filter_as_case(
             Ok(plain.cast())
         }
     })
+}
+fn table_datum(c: &CSiftAggCol) -> bool {
+    sift_rs_un_col_pred(0, c, col_class(c), false)
+}
+fn is_non_native(_pv: &crate::plan::unnest::host_plan::AggPlanView, c: &CSiftAggCol) -> bool {
+    sift_rs_un_col_pred(3, c, 0, false)
+}
+fn is_non_native_qual(_pv: &crate::plan::unnest::host_plan::AggPlanView, c: &CSiftAggCol) -> bool {
+    sift_rs_un_col_pred(4, c, 0, false)
 }

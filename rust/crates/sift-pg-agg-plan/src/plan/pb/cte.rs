@@ -7,8 +7,7 @@ use super::{
     pg_copy_object, pg_mcxt_delete, pg_mcxt_switch,
 };
 use crate::plan::consts::{JOIN_INNER, JOIN_LEFT, RTE_CTE, RTE_SUBQUERY_WORD as RTE_SUBQUERY};
-use crate::plan::host::invoke;
-use crate::plan::host::pg;
+use crate::plan::host::{invoke, pg};
 use core::ptr;
 use sift_host::SiftError;
 use sift_planner::{cte_alt_agg_ok, cte_alt_order_ok};
@@ -154,8 +153,9 @@ pub fn plan_in_cx(
     let _ = pg_mcxt_switch(caller);
     Ok((res?, cx.cast()))
 }
-pub use super::cte_inline::cte_inline_ctes_impl as cte_inline_ctes_rs;
-pub use super::cte_inline::mark_cte_impl as mark_cte_cb;
+pub use super::cte_inline::{
+    cte_inline_ctes_impl as cte_inline_ctes_rs, mark_cte_impl as mark_cte_cb,
+};
 pub fn plan_scope_keys_inline(
     pp: PlannerParams,
     w: *mut sift_abi::PgNode,

@@ -377,10 +377,8 @@ pub unsafe extern "C" fn sift_agg_json_payload_member(
             S1Io::handles([handle(payload), ptr::null(), handle(keys), handle(cx)])
                 .word(1, u64::from(len)),
         );
-        {
-            *out = r[1] as usize as *const c_char;
-            *outlen = r[2] as u32;
-        }
+        *out = r[1] as usize as *const c_char;
+        *outlen = r[2] as u32;
         r[0] != 0
     }
 }

@@ -1,10 +1,8 @@
-use super::PB_TAG_SAOP as TAG_SAOP;
-use super::backend;
 use super::backend::query;
 use super::cost::{card_leaf_rs, card_leaf_value_rs};
+use super::{PB_TAG_SAOP as TAG_SAOP, backend};
 use super::{list_len, list_nth, node_tag, pg_lappend};
-use crate::plan::consts::IS_NULL;
-use crate::plan::consts::PARAM_EXTERN_WORD as PARAM_EXTERN;
+use crate::plan::consts::{IS_NULL, PARAM_EXTERN_WORD as PARAM_EXTERN};
 use crate::plan::consts::{
     PG_CATALOG_NAMESPACE, SCP_EQ, SCP_IN, SCP_RANGE, TAG_CONST, TAG_FUNCEXPR, TAG_NULLTEST,
     TAG_OPEXPR, TAG_PARAM, TAG_VAR,
@@ -25,24 +23,6 @@ const SCP_IS_NULL: c_int = 0;
 const SCP_IS_NOT_NULL: c_int = 1;
 const SCP_KEY_EXISTS: c_int = 2;
 const SCP_KEY_ABSENT: c_int = 3;
-fn zero_pred() -> SiftCardPred {
-    SiftCardPred {
-        kind: 0,
-        col: 0,
-        has_lo: false,
-        has_hi: false,
-        unknown_len: false,
-        is_hash: false,
-        lo: 0,
-        hi: 0,
-        vals: ptr::null(),
-        nvals: 0,
-        dict_absent: false,
-        dict_lo: 0,
-        dict_hi: 0,
-        dict_n: 0,
-    }
-}
 #[derive(Debug)]
 pub struct CardQueryBuf {
     pub preds: [SiftCardPred; CARD_MAX_PREDS],
@@ -445,6 +425,38 @@ pub fn build_card_query(
     }
     Ok(out)
 }
+pub fn may_leak(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+) -> Result<bool, SiftError> {
+    let pi = query::planner_info(root);
+    let qi = query::query_info(pi.parse.cast());
+    if (qi.flags & (1 << 5)) != 0 {
+        return Ok(true);
+    }
+    let ri = query::rel_info(rel.cast());
+    let rta = query::planner_rt(root, ri.relid);
+    let ca = backend::sift_range::rte_has_rls(root, rta.cast())?;
+    Ok(ca != 0)
+}
+fn zero_pred() -> SiftCardPred {
+    SiftCardPred {
+        kind: 0,
+        col: 0,
+        has_lo: false,
+        has_hi: false,
+        unknown_len: false,
+        is_hash: false,
+        lo: 0,
+        hi: 0,
+        vals: ptr::null(),
+        nvals: 0,
+        dict_absent: false,
+        dict_lo: 0,
+        dict_hi: 0,
+        dict_n: 0,
+    }
+}
 pub fn fill_c_card_query(
     buf: &CardQueryBuf,
     out_c: *mut sift_abi::PgNode,
@@ -460,18 +472,4 @@ pub fn fill_c_card_query(
         buf.vals.len() as u64,
     )?;
     Ok(())
-}
-pub fn may_leak(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::HostRelOptInfo,
-) -> Result<bool, SiftError> {
-    let pi = query::planner_info(root);
-    let qi = query::query_info(pi.parse.cast());
-    if (qi.flags & (1 << 5)) != 0 {
-        return Ok(true);
-    }
-    let ri = query::rel_info(rel.cast());
-    let rta = query::planner_rt(root, ri.relid);
-    let ca = backend::sift_range::rte_has_rls(root, rta.cast())?;
-    Ok(ca != 0)
 }

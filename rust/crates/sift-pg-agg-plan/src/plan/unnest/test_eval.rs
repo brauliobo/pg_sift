@@ -11,11 +11,10 @@ use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SPO_EQ;
 use crate::plan::unnest::cursor::{CSiftUnnestIn, sift_unnest_elem_mask};
 use crate::plan::unnest::elements_quals::unnest_elem_clause_exec_inner;
-use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
-use crate::plan::unnest::host::UNNEST_TAG_LIST as TAG_LIST;
-use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
-use crate::plan::unnest::host::requests;
+use crate::plan::unnest::host::{
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_VAR as TAG_VAR, requests,
+};
 use crate::plan::unnest::host::{
     lappend, list_len, list_make1, list_nth, list_nth_int, make_bool_expr, mcxt_alloc,
     mcxt_repalloc, node_inspect, rs_own,
@@ -156,9 +155,6 @@ pub unsafe extern "C" fn sift_agg_elem_eval_open(
         Ok(elem_eval_open_exec(cx, quals.cast(), ptr::null_mut(), ptr::null_mut())?.cast())
     })
 }
-pub unsafe fn sift_agg_elem_eval_pg(ee: *const SiftAggElemEval) -> bool {
-    unsafe { !ee.is_null() && (*ee).has_pg }
-}
 pub unsafe fn elem_eval_cols_inner(ee_ptr: *const SiftAggElemEval) -> Result<u64, SiftError> {
     if ee_ptr.is_null() {
         return Ok(0);
@@ -180,9 +176,6 @@ pub unsafe fn elem_eval_cols_inner(ee_ptr: *const SiftAggElemEval) -> Result<u64
         }
         Ok(cols)
     }
-}
-pub unsafe fn sift_agg_elem_eval_cols(ee: *const sift_abi::handles::SiftAggElemEval) -> u64 {
-    pg_call_ret(0, || unsafe { elem_eval_cols_inner(ee.cast()) })
 }
 pub unsafe extern "C" fn sift_agg_elem_eval_where_mask(
     ee_ptr: *const SiftAggElemEval,
@@ -272,7 +265,7 @@ unsafe fn eval_step_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let ee = &mut *arg.cast::<SiftAggElemEval>();
             let st = &*ee.step.add(k as usize);
             let words = cnt.div_ceil(64) as usize;
@@ -343,8 +336,7 @@ unsafe fn eval_step_cb(
                 }
             }
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn elem_eval_inner(
@@ -518,7 +510,7 @@ unsafe fn eval_part_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let t = &*arg.cast::<SiftAggRowTests>();
             let ee = t.ee[k as usize][i as usize];
             if !ee.is_null() {
@@ -529,8 +521,7 @@ unsafe fn eval_part_cb(
                 ptr::write_bytes(keep.add(start), 0xff, end.saturating_sub(start));
             }
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 unsafe fn eval_or_arm_cb(
@@ -544,15 +535,14 @@ unsafe fn eval_or_arm_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let t = &*arg.cast::<SiftAggRowTests>();
             let arms = list_nth((t.ors[k as usize]).cast(), g_idx)?.cast::<SiftAggElemEval>();
             if !arms.is_null() {
                 elem_eval_inner(arms, ev, lo, hi, ptr::null(), any)?;
             }
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 unsafe fn eval_dim_cb(
@@ -568,7 +558,7 @@ unsafe fn eval_dim_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let t = &mut *arg.cast::<SiftAggRowTests>();
             let dr = t.dim_res[k as usize];
             if !dr.is_null() {
@@ -589,8 +579,7 @@ unsafe fn eval_dim_cb(
                 )?;
             }
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe extern "C" fn sift_agg_row_tests_eval_mask(
@@ -790,4 +779,10 @@ pub unsafe extern "C" fn sift_agg_elem_leaf_pred(
         r.arg2 = v.cast();
         Ok(r.execute()?.u64s[0] != 0)
     })
+}
+pub unsafe fn sift_agg_elem_eval_pg(ee: *const SiftAggElemEval) -> bool {
+    unsafe { !ee.is_null() && (*ee).has_pg }
+}
+pub unsafe fn sift_agg_elem_eval_cols(ee: *const sift_abi::handles::SiftAggElemEval) -> u64 {
+    pg_call_ret(0, || unsafe { elem_eval_cols_inner(ee.cast()) })
 }

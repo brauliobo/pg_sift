@@ -12,11 +12,8 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::cte::cols_api;
 use crate::plan::host::client::read;
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::qual::exports::sift_agg_json_doc_att;
 use crate::plan::qual::index_quals::{idx_var_rs, present_leaf_rs, ql_ext_dispatch};
 use crate::plan::rewrites::plan_compile::plan_rel_impl;

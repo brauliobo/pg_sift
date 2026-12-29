@@ -1,8 +1,6 @@
 use crate::hooks::{sift_agg_group_update_cells, sift_agg_pipe_cells, sift_scope_members};
 use crate::hooks::{sift_scope_changed, sift_scope_take};
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
 use crate::plan::host::inlines;
 use crate::plan::host::{invoke, pg};
 use sift_abi::PgNode;

@@ -21,7 +21,7 @@ pub unsafe fn sift_rs_acc_wide_add(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let slot = acc
                 .as_mut()
                 .ok_or_else(|| SiftError::invalid("sift_rs_acc_wide_add: null accumulator"))?;
@@ -34,8 +34,7 @@ pub unsafe fn sift_rs_acc_wide_add(
             })?;
             *slot = SiftAggAcc::from_wide(wide);
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn sift_rs_acc_wide_combine(
@@ -44,7 +43,7 @@ pub unsafe fn sift_rs_acc_wide_combine(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let d = dst
                 .as_mut()
                 .ok_or_else(|| SiftError::invalid("sift_rs_acc_wide_combine: null dst"))?;
@@ -60,7 +59,6 @@ pub unsafe fn sift_rs_acc_wide_combine(
             })?;
             *d = SiftAggAcc::from_wide(wide);
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }

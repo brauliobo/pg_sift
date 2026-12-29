@@ -1,9 +1,7 @@
 use super::*;
 use crate::guard;
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::cat;
-use crate::plan::scope::pg::exec;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{cat, exec, nodes};
 use core::ffi::c_void;
 /* ---- Route plan (`agg_plan_scope_route_plan.c`) ---- */
 pub fn rescan_param(n: u64) -> Result<bool, SiftError> {

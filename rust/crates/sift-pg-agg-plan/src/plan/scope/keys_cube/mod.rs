@@ -20,8 +20,7 @@ use crate::plan::scope::matching::{key_clause, plain_rel_rte};
 use crate::plan::scope::periods::cover::outer_join;
 use crate::plan::scope::periods::{is_int_eq_op, is_int_type};
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::cat;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     PgScopeHost, TryAuxCtx, bms_is_member, bms_next, copy_obj, cstr_to_pg, expr_eq,
     expr_type_mod_coll, init_aux_scope_plan, lappend, lcons, list_len, list_make1, list_nth,

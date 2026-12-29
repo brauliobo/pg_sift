@@ -12,8 +12,7 @@ use crate::plan::join::pg::{
     pg_cost_gucs, pg_expr_type, pg_node_tag, pg_var_info,
 };
 use core::ffi::{c_int, c_void};
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_host::SiftError;
 use sift_pg_agg_abi::input::CSiftAggInput;
 use sift_planner::join::asof_exec::{

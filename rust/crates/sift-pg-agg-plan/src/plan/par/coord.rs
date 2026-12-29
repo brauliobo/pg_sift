@@ -1,7 +1,8 @@
-use crate::plan::consts::SAGG_P_RADIX_GROUPED_INT as SAGG_P_RADIX_GROUPED;
-use crate::plan::consts::SAGG_P_RADIX_UNGROUPED_DIST_INT as SAGG_P_RADIX_UNGROUPED_DIST;
-use crate::plan::consts::SAGG_P_ROWS_INT as SAGG_P_ROWS;
-use crate::plan::consts::SAGG_P_TWO_STAGE_INT as SAGG_P_TWO_STAGE;
+use crate::plan::consts::{
+    SAGG_P_RADIX_GROUPED_INT as SAGG_P_RADIX_GROUPED,
+    SAGG_P_RADIX_UNGROUPED_DIST_INT as SAGG_P_RADIX_UNGROUPED_DIST, SAGG_P_ROWS_INT as SAGG_P_ROWS,
+    SAGG_P_TWO_STAGE_INT as SAGG_P_TWO_STAGE,
+};
 use core::ffi::{c_char, c_int};
 use sift_abi::agg::{
     SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
@@ -12,15 +13,18 @@ use sift_ht::hash::hash1;
 use sift_pg_agg_exec::consts::{CALL_OFF_KIND, SIFT_AGG_CALL_SIZE, SPEC_OFF_AGG, SPEC_OFF_NAGGS};
 use sift_pg_base::abi::consts::SIFT_PAR_MIN_SHARE_BYTES;
 const SIFT_PAR_LOCAL_BYTES: u64 = 32 << 20;
-use crate::plan::consts::SIFT_RADIX_CHUNK_SIZE_COST as SIFT_RADIX_CHUNK_SIZE;
-use crate::plan::consts::SIFT_RADIX_DSM_POOL_MAX_BYTES_COST as SIFT_RADIX_DSM_POOL_MAX_BYTES;
+use crate::plan::consts::{
+    SIFT_RADIX_CHUNK_SIZE_COST as SIFT_RADIX_CHUNK_SIZE,
+    SIFT_RADIX_DSM_POOL_MAX_BYTES_COST as SIFT_RADIX_DSM_POOL_MAX_BYTES,
+};
 use sift_pg_base::abi::consts::SIFT_PAR_SCAN_BYTES;
 const SIFT_PAR_POOL_BIG_GROUPS: f64 = 400_000.0;
 const SIFT_PAR_POOL_BIG: f64 = 1.5;
 const SIFT_PAR_POOL_SAFETY: f64 = 1.25;
 const SIFT_PAR_DIST_FLAT_SHARE: f64 = 0.3;
-use crate::plan::consts::SIFT_HT_MIN_SLOTS_WORD as SIFT_HT_MIN_SLOTS;
-use crate::plan::consts::SIFT_MEM_EXACT_BLOCK_WORD as SIFT_MEM_EXACT_BLOCK;
+use crate::plan::consts::{
+    SIFT_HT_MIN_SLOTS_WORD as SIFT_HT_MIN_SLOTS, SIFT_MEM_EXACT_BLOCK_WORD as SIFT_MEM_EXACT_BLOCK,
+};
 use sift_pg_agg_exec::abi::vec::{SIFT_HT_MAX_LOAD_DEN, SIFT_HT_MAX_LOAD_NUM};
 pub fn sift_agg_par_strategy_name(strategy: c_int) -> *const c_char {
     match strategy {
@@ -142,12 +146,6 @@ pub unsafe fn sift_rs_par_add_u64s(dst: *mut u64, src: *const u64, n: usize) {
         unsafe { *dst.add(i) = (*dst.add(i)).wrapping_add(*src.add(i)) };
     }
 }
-pub fn sift_rs_par_zone_bound_type(typid: u32) -> bool {
-    matches!(
-        typid,
-        INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
-    )
-}
 #[derive(Debug)]
 pub struct SiftRsParUnitExcludedArgs {
     pub active: bool,
@@ -231,13 +229,19 @@ pub fn sift_rs_par_ht_growth(
     }
     growth
 }
-pub fn sift_rs_par_plain_set_hash(set_idx: u32) -> u64 {
-    hash1(u64::from(set_idx))
-}
 pub fn sift_rs_par_scope_mergeable(kind: u32, arg_class: u32, exact_float: bool) -> bool {
     match kind {
         SAGG_COUNT_STAR | SAGG_COUNT | SAGG_COUNT_DISTINCT | SAGG_MIN | SAGG_MAX => true,
         SAGG_SUM | SAGG_AVG => !exact_float || arg_class != SAGG_C_F64,
         _ => false,
     }
+}
+pub fn sift_rs_par_zone_bound_type(typid: u32) -> bool {
+    matches!(
+        typid,
+        INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
+    )
+}
+pub fn sift_rs_par_plain_set_hash(set_idx: u32) -> u64 {
+    hash1(u64::from(set_idx))
 }

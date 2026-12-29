@@ -1,8 +1,5 @@
 use crate::plan::cte::cols_api;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::host::scope::run::*;
 use crate::plan::host::{inspect, invoke, pg};
 use core::ffi::c_void;

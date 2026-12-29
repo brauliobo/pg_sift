@@ -231,16 +231,18 @@ pub unsafe fn agg_mode_finish(
     accs: *mut *mut CAggAcc,
     nsid: u32,
 ) -> Result<(), SiftError> {
-    let info = ga_mode_info(ga)?;
-    let m = info.arg1.cast::<RsAggMode>();
-    let mut ctx = ModeCbCtx {
-        m,
-        agen: agen.cast(),
-        ga: ga.cast(),
-        accs,
-    };
-    let tbl = unsafe { (*m).tbl };
-    unsafe { osa_mode_finish_run(tbl.cast(), (&raw mut ctx).cast(), mode_cb, nsid) }
+    unsafe {
+        let info = ga_mode_info(ga)?;
+        let m = info.arg1.cast::<RsAggMode>();
+        let mut ctx = ModeCbCtx {
+            m,
+            agen: agen.cast(),
+            ga: ga.cast(),
+            accs,
+        };
+        let tbl = (*m).tbl;
+        osa_mode_finish_run(tbl.cast(), (&raw mut ctx).cast(), mode_cb, nsid)
+    }
 }
 /* ---- OSA ship ---- */
 struct RsOsaHeld {
@@ -353,52 +355,54 @@ pub unsafe fn agg_osa_put(
     out: *mut CAggAcc,
     buf: *mut CSiftHugeBytes,
 ) -> Result<bool, SiftError> {
-    let info = ga_mode_info(ga)?;
-    let (h, header) = unsafe { (&mut *info.arg2.cast::<RsOsaHeld>(), (*buf).len) };
-    let mut file = 0i32;
-    let mut off = 0i64;
-    let mut left = 0u64;
-    if !unsafe { osa_ship_pos_get_inner(h.rs.cast(), sid, &mut file, &mut off, &mut left) } {
-        unsafe { (*out).v1 = 0 };
-        return Ok(false);
-    }
-    unsafe { sift_pg_base::c::buffile_seek(h.pairs, file, off, 0) }?;
-    let mut npairs = 0u32;
-    sift_pg_base::req!(ca::GroupUpdate; oid0: 15, index0: 2, arg0: buf.cast(), arg1: (&raw const npairs).cast_mut().cast(), oid1: 4).execute()?;
-    loop {
-        sift_pg_base::pg::check_interrupts()?;
-        let mut count = 0i64;
-        let mut len = 0u32;
-        unsafe {
-            sift_pg_base::c::buffile_read_exact(h.pairs, (&raw mut count).cast::<u8>(), 8)?;
-            sift_pg_base::c::buffile_read_exact(h.pairs, (&raw mut len).cast::<u8>(), 4)?;
-        }
-        for (ptr_v, sz) in [
-            ((&raw const count).cast::<u8>(), 8u32),
-            ((&raw const len).cast(), 4u32),
-        ] {
-            crate::plan::node::hbytes_put(buf.cast(), ptr_v.cast(), sz)?;
-        }
-        let ra = sift_pg_base::req!(ca::GroupUpdate; oid0: 15, index0: 3, arg0: buf.cast(), value0: u64::from(len)).run()?;
-        unsafe {
-            sift_pg_base::c::buffile_read_exact(h.pairs, ra.arg2.cast::<u8>(), len as usize)?;
-            (*buf).len += len as usize;
-        }
-        npairs += 1;
-        left -= 1;
-        if left == 0 || (unsafe { (*buf).len } - header) >= OSA_RECORD_BYTES {
-            break;
-        }
-    }
-    let mut no = 0i64;
     unsafe {
-        buffile_tell(h.pairs, &mut file, &mut no);
-        osa_ship_pos_set_inner(h.rs.cast(), sid, file, no, left, true);
-        let dst = (*buf).buf.add(header);
-        ptr::copy_nonoverlapping((&raw const npairs).cast::<u8>(), dst, 4);
-        (*out).v1 = 1;
+        let info = ga_mode_info(ga)?;
+        let (h, header) = (&mut *info.arg2.cast::<RsOsaHeld>(), (*buf).len);
+        let mut file = 0i32;
+        let mut off = 0i64;
+        let mut left = 0u64;
+        if !osa_ship_pos_get_inner(h.rs.cast(), sid, &mut file, &mut off, &mut left) {
+            (*out).v1 = 0;
+            return Ok(false);
+        }
+        sift_pg_base::c::buffile_seek(h.pairs, file, off, 0)?;
+        let mut npairs = 0u32;
+        sift_pg_base::req!(ca::GroupUpdate; oid0: 15, index0: 2, arg0: buf.cast(), arg1: (&raw const npairs).cast_mut().cast(), oid1: 4).execute()?;
+        loop {
+            sift_pg_base::pg::check_interrupts()?;
+            let mut count = 0i64;
+            let mut len = 0u32;
+            {
+                sift_pg_base::c::buffile_read_exact(h.pairs, (&raw mut count).cast::<u8>(), 8)?;
+                sift_pg_base::c::buffile_read_exact(h.pairs, (&raw mut len).cast::<u8>(), 4)?;
+            }
+            for (ptr_v, sz) in [
+                ((&raw const count).cast::<u8>(), 8u32),
+                ((&raw const len).cast(), 4u32),
+            ] {
+                crate::plan::node::hbytes_put(buf.cast(), ptr_v.cast(), sz)?;
+            }
+            let ra = sift_pg_base::req!(ca::GroupUpdate; oid0: 15, index0: 3, arg0: buf.cast(), value0: u64::from(len)).run()?;
+            {
+                sift_pg_base::c::buffile_read_exact(h.pairs, ra.arg2.cast::<u8>(), len as usize)?;
+                (*buf).len += len as usize;
+            }
+            npairs += 1;
+            left -= 1;
+            if left == 0 || ((*buf).len - header) >= OSA_RECORD_BYTES {
+                break;
+            }
+        }
+        let mut no = 0i64;
+        {
+            buffile_tell(h.pairs, &mut file, &mut no);
+            osa_ship_pos_set_inner(h.rs.cast(), sid, file, no, left, true);
+            let dst = (*buf).buf.add(header);
+            ptr::copy_nonoverlapping((&raw const npairs).cast::<u8>(), dst, 4);
+            (*out).v1 = 1;
+        }
+        Ok(left > 0)
     }
-    Ok(left > 0)
 }
 pub unsafe fn agg_osa_take(
     agen: *mut sift_abi::handles::AggGen,

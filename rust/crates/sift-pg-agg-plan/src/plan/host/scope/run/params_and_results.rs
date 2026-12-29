@@ -1,11 +1,6 @@
 use crate::plan::abi::star;
 use crate::plan::consts;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::copy_string;
 use crate::plan::host::scope::run::*;
 use crate::plan::host::snapshot;
@@ -40,9 +35,11 @@ pub fn star_plan(a: &mut crate::plan::host::operations::ApStarPlan) -> Result<bo
             Ok(true)
         }
         2 => {
-            let mut ra = crate::plan::host::operations::ApStarPlan::default();
-            ra.action = 2;
-            ra.value = a.value;
+            let mut ra = crate::plan::host::operations::ApStarPlan {
+                action: 2,
+                value: a.value,
+                ..Default::default()
+            };
             operations::pg_star_plan(&mut ra)?;
             let [tfn_id, ffn, cfn, sfn, dfn, tty] = [
                 ra.action,
@@ -393,10 +390,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 Ok(true)
             }
             (2, 2) => {
-                let mut ra = crate::plan::host::operations::ApPlanHooks::default();
-                ra.action = 2;
-                ra.hook = 99;
-                operations::pg_plan_hooks(&mut ra)?;
+                let ra = plan_hook(99)?;
                 let slots = ra.query.cast::<SpecsMemoSlot>();
                 let target = CStr::from_ptr(a.query.cast()).to_bytes();
                 for i in 0..8 {
@@ -414,10 +408,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 Ok(true)
             }
             (2, 3) => {
-                let mut ra = crate::plan::host::operations::ApPlanHooks::default();
-                ra.action = 2;
-                ra.hook = 98;
-                operations::pg_plan_hooks(&mut ra)?;
+                plan_hook(98)?;
                 let g0 = snapshot::planner_settings();
                 a.query = (invoke::ptr_ptr_ptr(
                     sift_cache_create_context_in as *mut sift_abi::PgNode,
@@ -428,10 +419,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 Ok(true)
             }
             (2, 4) => {
-                let mut ra = crate::plan::host::operations::ApPlanHooks::default();
-                ra.action = 2;
-                ra.hook = 97;
-                operations::pg_plan_hooks(&mut ra)?;
+                let ra = plan_hook(97)?;
                 let slot = ra.action as usize;
                 let s = &mut *ra.query.cast::<SpecsMemoSlot>().add(slot);
                 if memo_publish(core::ptr::from_mut(s).cast(), a.query.cast())? {
@@ -447,10 +435,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 Ok(true)
             }
             (2, 5) => {
-                let mut ra = crate::plan::host::operations::ApPlanHooks::default();
-                ra.action = 2;
-                ra.hook = 96;
-                operations::pg_plan_hooks(&mut ra)?;
+                let ra = plan_hook(96)?;
                 let g = ra.action;
                 let slots = ra.query.cast::<LegsMemoSlot>();
                 for i in 0..4 {
@@ -483,10 +468,12 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     a.kind as u64,
                     a.sql.cast(),
                 )? as i64;
-                let mut ra = crate::plan::host::operations::ApPlanHooks::default();
-                ra.action = 2;
-                ra.hook = 95;
-                ra.flags = a.flags;
+                let mut ra = crate::plan::host::operations::ApPlanHooks {
+                    action: 2,
+                    hook: 95,
+                    flags: a.flags,
+                    ..Default::default()
+                };
                 operations::pg_plan_hooks(&mut ra)?;
                 *a = crate::plan::host::operations::ApPlanHooks::default()
                     .with_u(&[ra.action])
@@ -494,10 +481,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                 Ok(true)
             }
             (2, 7) => {
-                let mut ra = crate::plan::host::operations::ApPlanHooks::default();
-                ra.action = 2;
-                ra.hook = 94;
-                operations::pg_plan_hooks(&mut ra)?;
+                let ra = plan_hook(94)?;
                 let slot = ra.action as usize;
                 let s = &mut *ra.query.cast::<LegsMemoSlot>().add(slot);
                 let g0 = snapshot::planner_settings();
@@ -653,4 +637,14 @@ fn put_values(
         n.as_ptr().cast_mut().cast(),
     )?;
     Ok(())
+}
+
+fn plan_hook(hook: u64) -> Result<crate::plan::host::operations::ApPlanHooks, SiftError> {
+    let mut ra = crate::plan::host::operations::ApPlanHooks {
+        action: 2,
+        hook,
+        ..Default::default()
+    };
+    operations::pg_plan_hooks(&mut ra)?;
+    Ok(ra)
 }

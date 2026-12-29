@@ -159,18 +159,6 @@ impl CteBarrierHost for PgCteHost {
         p_list_free(new_l as usize as *mut sift_abi::PgNode);
         Ok(ok)
     }
-    fn nulltest_info(&self, nt: PgPtr) -> (bool, PgPtr) {
-        (
-            client::fd_get(nt.raw.cast(), FD_NTEST_ISROW) != 0,
-            super::leaf::child(nt, FD_NTEST_ARG),
-        )
-    }
-    fn unwrap_relabel(&self, n: PgPtr) -> PgPtr {
-        PgPtr::new(unwrap_relabel(n.raw.cast()))
-    }
-    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
-        run_cte_inlined(self, cte)
-    }
     fn fold_consts(&mut self, n: PgPtr) -> Result<Option<PgPtr>, SiftError> {
         let (ok, res) = run_fold_consts(self, n, 0, 0)?;
         Ok(ok.then_some(res))
@@ -183,6 +171,28 @@ impl CteBarrierHost for PgCteHost {
         let bms = expressions::jointree_relids(n, u64::from(include_joins))?.raw;
         Ok(self.bms_members(PgPtr::new(bms)).into_iter().collect())
     }
+    fn predicate_refuted(&mut self, mapped: PgPtr, filters: &[PgPtr]) -> Result<bool, SiftError> {
+        let fl = pg_list_from(filters.iter().copied())?.raw;
+        let res = expressions::refuted(mapped, PgPtr::new(fl))? != 0;
+        p_list_free(fl.cast());
+        Ok(res)
+    }
+    fn pull_varnos(&mut self, quals: PgPtr) -> Result<BTreeSet<u32>, SiftError> {
+        let bms = expressions::varnos(quals)?.raw;
+        Ok(self.bms_members(PgPtr::new(bms)).into_iter().collect())
+    }
+    fn nulltest_info(&self, nt: PgPtr) -> (bool, PgPtr) {
+        (
+            client::fd_get(nt.raw.cast(), FD_NTEST_ISROW) != 0,
+            super::leaf::child(nt, FD_NTEST_ARG),
+        )
+    }
+    fn unwrap_relabel(&self, n: PgPtr) -> PgPtr {
+        PgPtr::new(unwrap_relabel(n.raw.cast()))
+    }
+    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
+        run_cte_inlined(self, cte)
+    }
     fn remap_reader_expr(
         &mut self,
         clause: PgPtr,
@@ -193,15 +203,5 @@ impl CteBarrierHost for PgCteHost {
             remap_reader_expr(clause.raw.cast(), q.raw.cast(), rti, 0, false)?
                 .map(|p| PgPtr::new(p.cast())),
         )
-    }
-    fn predicate_refuted(&mut self, mapped: PgPtr, filters: &[PgPtr]) -> Result<bool, SiftError> {
-        let fl = pg_list_from(filters.iter().copied())?.raw;
-        let res = expressions::refuted(mapped, PgPtr::new(fl))? != 0;
-        p_list_free(fl.cast());
-        Ok(res)
-    }
-    fn pull_varnos(&mut self, quals: PgPtr) -> Result<BTreeSet<u32>, SiftError> {
-        let bms = expressions::varnos(quals)?.raw;
-        Ok(self.bms_members(PgPtr::new(bms)).into_iter().collect())
     }
 }

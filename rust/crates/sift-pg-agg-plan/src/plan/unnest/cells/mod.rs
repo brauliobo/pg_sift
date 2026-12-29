@@ -19,10 +19,11 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
 pub use crate::plan::unnest::cells::vqual::{cells_may_raise_inner, cells_vqual_ok_inner};
-use crate::plan::unnest::host::UNNEST_TAG_PARAM as TAG_PARAM;
-use crate::plan::unnest::host::UNNEST_TAG_SUBLINK as TAG_SUBLINK;
-use crate::plan::unnest::host::UNNEST_TAG_SUBPLAN as TAG_SUBPLAN;
 use crate::plan::unnest::host::{TAG_ALTSUBPLAN, requests};
+use crate::plan::unnest::host::{
+    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
+    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
+};
 use crate::plan::unnest::host::{
     agg_type_native, cb_finish, contain_volatile, get_base_type, list_concat_copy, list_free,
     list_len, list_member_int, list_nth, make_bool_const, mcxt_current, mutator_recurse,
@@ -125,15 +126,6 @@ pub unsafe fn dist_notnull_elem_inner(
             return Ok(-1);
         }
         Ok(col.slot)
-    }
-}
-pub unsafe fn sift_agg_dist_notnull_elem(spec: *const CSiftAggSpec, fclause: c_int) -> c_int {
-    pg_call_ret(-1, || unsafe { dist_notnull_elem_inner(spec, fclause) })
-}
-unsafe fn filter_dist_only_notnull(spec: *const CSiftAggSpec, f: c_int) -> Result<bool, SiftError> {
-    unsafe {
-        Ok(dist_notnull_elem_inner(spec, f + 1)? >= 0
-            && sift_rs_un_filter_dist_only_notnull(spec, f + 1))
     }
 }
 pub unsafe fn filter_cols(
@@ -287,39 +279,6 @@ pub fn cells_pgexpr_ok_inner(e: *const sift_abi::PgNode) -> Result<bool, SiftErr
 pub unsafe extern "C" fn sift_agg_cells_pgexpr_ok(e: *const sift_abi::PgNode) -> bool {
     pg_call_ret(false, || cells_pgexpr_ok_inner(e.cast()))
 }
-pub unsafe fn attr_key_ok(k: *const CSiftAggCol) -> Result<bool, SiftError> {
-    unsafe {
-        Ok(sift_rs_un_attr_col_ok(
-            k,
-            agg_type_native((*k).typid)?,
-            false,
-        ))
-    }
-}
-pub unsafe fn cells_attr_input_ok_inner(k: *const CSiftAggCol) -> Result<bool, SiftError> {
-    unsafe {
-        Ok(sift_rs_un_attr_col_ok(
-            k,
-            agg_type_native((*k).typid)?,
-            true,
-        ))
-    }
-}
-pub unsafe fn sift_agg_cells_attr_input_ok(k: *const CSiftAggCol) -> bool {
-    pg_call_ret(false, || unsafe { cells_attr_input_ok_inner(k) })
-}
-unsafe fn two_key_input(
-    col: *const CSiftAggCol,
-    lookup_dims: u32,
-    key_lookup_dims: &mut u32,
-) -> Result<bool, SiftError> {
-    unsafe {
-        Ok(
-            sift_rs_un_two_key_dim_input(col, lookup_dims, key_lookup_dims)
-                || cells_attr_input_ok_inner(col)?,
-        )
-    }
-}
 pub unsafe fn cells_jexpr_inputs_ok_inner(
     spec_ptr: *const CSiftAggSpec,
     je: *const sift_abi::PgNode,
@@ -379,36 +338,6 @@ unsafe fn derive_pgexpr_inputs_ok(
         Ok(true)
     }
 }
-pub unsafe fn cells_derive_inputs_ok_inner(
-    spec_ptr: *const CSiftAggSpec,
-    k: c_int,
-    lookup_dims: u32,
-    key_lookup_dims: &mut u32,
-) -> Result<bool, SiftError> {
-    unsafe {
-        derive_pgexpr_inputs_ok(spec_ptr, k, |col| {
-            two_key_input(col, lookup_dims, key_lookup_dims)
-        })
-    }
-}
-unsafe fn f2_input_ok(
-    rc: *const CSiftAggCol,
-    ldim: c_int,
-    kdim: c_int,
-    dims: &mut u64,
-) -> Result<bool, SiftError> {
-    unsafe {
-        Ok(sift_rs_un_cells_f2_input_ok(
-            rc,
-            ldim,
-            kdim,
-            get_base_type((*rc).typid)?,
-            SIFT_STAR_MAX_PAY as c_int,
-            cells_attr_input_ok_inner(rc)?,
-            dims,
-        ))
-    }
-}
 pub unsafe fn rcol_expr_f2_ok(
     spec_ptr: *const CSiftAggSpec,
     e: *const sift_abi::PgNode,
@@ -442,6 +371,78 @@ pub unsafe fn rcol_expr_f2_ok(
         }
         list_free(vars.cast())?;
         Ok(ok)
+    }
+}
+pub unsafe fn sift_agg_dist_notnull_elem(spec: *const CSiftAggSpec, fclause: c_int) -> c_int {
+    pg_call_ret(-1, || unsafe { dist_notnull_elem_inner(spec, fclause) })
+}
+unsafe fn filter_dist_only_notnull(spec: *const CSiftAggSpec, f: c_int) -> Result<bool, SiftError> {
+    unsafe {
+        Ok(dist_notnull_elem_inner(spec, f + 1)? >= 0
+            && sift_rs_un_filter_dist_only_notnull(spec, f + 1))
+    }
+}
+pub unsafe fn attr_key_ok(k: *const CSiftAggCol) -> Result<bool, SiftError> {
+    unsafe {
+        Ok(sift_rs_un_attr_col_ok(
+            k,
+            agg_type_native((*k).typid)?,
+            false,
+        ))
+    }
+}
+pub unsafe fn cells_attr_input_ok_inner(k: *const CSiftAggCol) -> Result<bool, SiftError> {
+    unsafe {
+        Ok(sift_rs_un_attr_col_ok(
+            k,
+            agg_type_native((*k).typid)?,
+            true,
+        ))
+    }
+}
+pub unsafe fn sift_agg_cells_attr_input_ok(k: *const CSiftAggCol) -> bool {
+    pg_call_ret(false, || unsafe { cells_attr_input_ok_inner(k) })
+}
+unsafe fn two_key_input(
+    col: *const CSiftAggCol,
+    lookup_dims: u32,
+    key_lookup_dims: &mut u32,
+) -> Result<bool, SiftError> {
+    unsafe {
+        Ok(
+            sift_rs_un_two_key_dim_input(col, lookup_dims, key_lookup_dims)
+                || cells_attr_input_ok_inner(col)?,
+        )
+    }
+}
+pub unsafe fn cells_derive_inputs_ok_inner(
+    spec_ptr: *const CSiftAggSpec,
+    k: c_int,
+    lookup_dims: u32,
+    key_lookup_dims: &mut u32,
+) -> Result<bool, SiftError> {
+    unsafe {
+        derive_pgexpr_inputs_ok(spec_ptr, k, |col| {
+            two_key_input(col, lookup_dims, key_lookup_dims)
+        })
+    }
+}
+unsafe fn f2_input_ok(
+    rc: *const CSiftAggCol,
+    ldim: c_int,
+    kdim: c_int,
+    dims: &mut u64,
+) -> Result<bool, SiftError> {
+    unsafe {
+        Ok(sift_rs_un_cells_f2_input_ok(
+            rc,
+            ldim,
+            kdim,
+            get_base_type((*rc).typid)?,
+            SIFT_STAR_MAX_PAY as c_int,
+            cells_attr_input_ok_inner(rc)?,
+            dims,
+        ))
     }
 }
 pub unsafe fn derive_f2_ok(

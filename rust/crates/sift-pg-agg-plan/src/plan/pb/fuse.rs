@@ -1,6 +1,5 @@
-use super::PB_TAG_SAOP as TAG_SAOP;
-use super::backend;
 use super::backend::query;
+use super::{PB_TAG_SAOP as TAG_SAOP, backend};
 use super::{
     bms_is_member, list_len, list_nth, node_tag, pg_equal, pg_lappend, pg_mcxt_delete,
     pg_mcxt_switch,

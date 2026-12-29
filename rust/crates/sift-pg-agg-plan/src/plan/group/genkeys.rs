@@ -323,9 +323,6 @@ pub unsafe extern "C" fn sift_agg_genkeys_new(
 ) -> *mut RsAggGenKeys {
     rs_out(|| genkeys_new_res(cx, spec, code_text))
 }
-pub unsafe fn sift_agg_genkeys_spec(g: *const RsAggGenKeys) -> *const CSiftAggSpec {
-    unsafe { &raw const (*g).spec }
-}
 pub fn genkeys_presize_res(g_ptr: *mut RsAggGenKeys, est: u64, budget: u64) {
     unsafe {
         if g_ptr.is_null() {
@@ -472,9 +469,6 @@ pub unsafe fn sift_agg_genkeys_vec_hash(
         })
     }
 }
-pub unsafe fn sift_agg_genkeys_datum(g: *const RsAggGenKeys, k: c_int, code: i64) -> usize {
-    unsafe { sift_genkey_datum((*g).agen[k as usize], code as u32) }
-}
 pub unsafe extern "C" fn sift_agg_genkeys_intern(g: *mut RsAggGenKeys, k: c_int, d: usize) -> i64 {
     rs_out(|| {
         let agen = unsafe { (*g).agen[k as usize] };
@@ -609,9 +603,6 @@ pub unsafe extern "C" fn sift_agg_genkeys_is(g: *const RsAggGenKeys, k: c_int) -
 pub unsafe extern "C" fn sift_agg_genkeys_typid(g: *const RsAggGenKeys, k: c_int) -> u32 {
     unsafe { (*g).typid[k as usize] }
 }
-pub unsafe fn sift_agg_genkeys_hash(g: *const RsAggGenKeys, k: c_int, code: i64) -> u32 {
-    unsafe { sift_genkey_code_hash((*g).agen[k as usize], code as u32) }
-}
 pub unsafe fn sift_agg_genkeys_put(
     g_ptr: *const RsAggGenKeys,
     k: c_int,
@@ -637,26 +628,28 @@ pub unsafe fn sift_agg_genkeys_get(
     k: c_int,
     p: *mut *const c_char,
 ) -> i64 {
-    rs_out(|| {
-        let g = unsafe { &mut *g_ptr };
-        let old = unsafe { sift_r3_mcxt_switch(g.scratch) };
-        let res = (|| {
-            let a = ca::Serialize {
-                oid0: 1,
-                arg0: unsafe { *p }.cast_mut().cast(),
-                ..Default::default()
+    unsafe {
+        rs_out(|| {
+            let g = &mut *g_ptr;
+            let old = sift_r3_mcxt_switch(g.scratch);
+            let res = (|| {
+                let a = ca::Serialize {
+                    oid0: 1,
+                    arg0: (*p).cast_mut().cast(),
+                    ..Default::default()
+                }
+                .run()?;
+                let code = genkey_intern_res((g.agen[k as usize]).cast(), a.value0 as usize)?;
+                *p = a.arg0.cast::<c_char>();
+                Ok(i64::from(code))
+            })();
+            {
+                sift_r3_mcxt_switch(old);
+                sift_r3_mcxt_reset(g.scratch);
             }
-            .run()?;
-            let code = genkey_intern_res((g.agen[k as usize]).cast(), a.value0 as usize)?;
-            unsafe { *p = a.arg0.cast::<c_char>() };
-            Ok(i64::from(code))
-        })();
-        unsafe {
-            sift_r3_mcxt_switch(old);
-            sift_r3_mcxt_reset(g.scratch);
-        }
-        res
-    })
+            res
+        })
+    }
 }
 pub unsafe fn sift_agg_genkeys_equal(
     g_ptr: *mut RsAggGenKeys,
@@ -664,30 +657,32 @@ pub unsafe fn sift_agg_genkeys_equal(
     a_ptr: *mut *const c_char,
     b_ptr: *mut *const c_char,
 ) -> bool {
-    rs_out(|| {
-        let g = unsafe { &mut *g_ptr };
-        let old = unsafe { sift_r3_mcxt_switch(g.scratch) };
-        let res = (|| {
-            let read_key = |pp: *mut *const c_char| -> Result<usize, SiftError> {
-                let r = ca::Serialize {
-                    oid0: 1,
-                    arg0: unsafe { *pp }.cast_mut().cast(),
-                    ..Default::default()
-                }
-                .run()?;
-                unsafe { *pp = r.arg0.cast::<c_char>() };
-                Ok(r.value0 as usize)
-            };
-            let da = read_key(a_ptr)?;
-            let db = read_key(b_ptr)?;
-            genkey_equal_res((g.agen[k as usize]).cast(), da, db)
-        })();
-        unsafe {
-            sift_r3_mcxt_switch(old);
-            sift_r3_mcxt_reset(g.scratch);
-        }
-        res
-    })
+    unsafe {
+        rs_out(|| {
+            let g = &mut *g_ptr;
+            let old = sift_r3_mcxt_switch(g.scratch);
+            let res = (|| {
+                let read_key = |pp: *mut *const c_char| -> Result<usize, SiftError> {
+                    let r = ca::Serialize {
+                        oid0: 1,
+                        arg0: (*pp).cast_mut().cast(),
+                        ..Default::default()
+                    }
+                    .run()?;
+                    *pp = r.arg0.cast::<c_char>();
+                    Ok(r.value0 as usize)
+                };
+                let da = read_key(a_ptr)?;
+                let db = read_key(b_ptr)?;
+                genkey_equal_res((g.agen[k as usize]).cast(), da, db)
+            })();
+            {
+                sift_r3_mcxt_switch(old);
+                sift_r3_mcxt_reset(g.scratch);
+            }
+            res
+        })
+    }
 }
 pub unsafe fn sift_agg_genkeys_reset(g_ptr: *mut RsAggGenKeys) {
     let g = unsafe { &mut *g_ptr };
@@ -741,3 +736,12 @@ pub(crate) const EMPTY_KEY_VECTOR: CSiftVec = CSiftVec {
     typlen: 0,
     typbyval: false,
 };
+pub unsafe fn sift_agg_genkeys_spec(g: *const RsAggGenKeys) -> *const CSiftAggSpec {
+    unsafe { &raw const (*g).spec }
+}
+pub unsafe fn sift_agg_genkeys_datum(g: *const RsAggGenKeys, k: c_int, code: i64) -> usize {
+    unsafe { sift_genkey_datum((*g).agen[k as usize], code as u32) }
+}
+pub unsafe fn sift_agg_genkeys_hash(g: *const RsAggGenKeys, k: c_int, code: i64) -> u32 {
+    unsafe { sift_genkey_code_hash((*g).agen[k as usize], code as u32) }
+}

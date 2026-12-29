@@ -104,38 +104,11 @@ pub const PB_TAG_SEQ_SCAN: u64 = 79;
 use crate::plan::cte::tree::{WalkCtrl, walk_expr, walk_query};
 use crate::plan::host::client;
 pub use backend::query::map_pb_tag as node_tag;
-pub fn list_len(list: *const sift_abi::PgNode) -> i32 {
-    client::list_length(list.cast()) as i32
-}
-pub fn list_nth(list: *const sift_abi::PgNode, idx: i32) -> *mut sift_abi::PgNode {
-    (client::list_ptr(list.cast(), idx as i64).cast::<::core::ffi::c_void>()).cast()
-}
-pub fn list_nth_int(list: *const PgList, idx: i32) -> i32 {
-    client::list_int(list, idx as i64) as i32
-}
-pub fn list_nth_oid(list: *const PgList, idx: i32) -> u32 {
-    client::list_oid(list, idx as i64) as u32
-}
-pub fn list_member_ptr(list: *const PgList, ptr: *const sift_abi::PgNode) -> bool {
-    client::contains_ptr(list, ptr.cast_mut()) != 0
-}
-pub fn list_member_int(list: *const PgList, v: i32) -> bool {
-    client::contains_int(list, v as i64) != 0
-}
 pub fn bms_next_member(bms: *const PgBitmapset, prev: i32) -> i32 {
     if bms.is_null() {
         return -2;
     }
     client::bitmap(bms).next(prev)
-}
-pub fn bms_is_empty(bms: *const PgBitmapset) -> bool {
-    bms.is_null()
-}
-pub fn bms_membership(bms: *const PgBitmapset) -> u64 {
-    client::bitmap(bms).membership()
-}
-pub fn bms_is_member(x: i32, bms: *const PgBitmapset) -> bool {
-    client::bitmap(bms).member(x)
 }
 pub(crate) use crate::plan::host::pg::{
     append as pg_lappend, list1 as pg_list_make1, list2 as pg_list_make2, list3 as pg_list_make3,
@@ -145,15 +118,6 @@ pub fn pg_list_free(list: *mut PgList) -> Result<(), SiftError> {
         pg::free_list(list.cast())?;
     }
     Ok(())
-}
-pub fn pg_copy_object(node: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::ast_copy(node.cast_mut())
-}
-pub fn pg_equal(x: *const sift_abi::PgNode, y: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(pg::ast_equal(x.cast_mut(), y.cast_mut())? != 0)
-}
-pub fn pg_pstrdup(s: &str) -> Result<*mut c_char, SiftError> {
-    Ok(pg::duplicate_n(s.as_ptr().cast_mut().cast(), s.len() as u64)?.cast())
 }
 #[inline]
 pub fn pg_pstrdup_c(p: *const c_char) -> Result<*mut c_char, SiftError> {
@@ -191,10 +155,6 @@ pub fn pg_pfree<T>(p: *mut T) -> Result<(), SiftError> {
         pg::free(p.cast())?;
     }
     Ok(())
-}
-#[inline]
-pub fn pg_check_interrupts() -> Result<(), SiftError> {
-    pg::ast_check_stack().map(|_| ())
 }
 pub use sift_pg_base::guard::opt_cstr as cstr_opt;
 struct PlannerWalkContext<'a> {
@@ -301,3 +261,42 @@ pub static sift_vtbl_agg_plan_plan_pb: sift_pg_base::FnTable<9> = sift_pg_base::
     (misc_plan::sift_is_agg_scan_excl_join_filter as *const ::core::ffi::c_void).cast(),
     (misc_plan::sift_is_scope_scan as *const ::core::ffi::c_void).cast(),
 ]);
+pub fn list_len(list: *const sift_abi::PgNode) -> i32 {
+    client::list_length(list.cast()) as i32
+}
+pub fn list_nth(list: *const sift_abi::PgNode, idx: i32) -> *mut sift_abi::PgNode {
+    (client::list_ptr(list.cast(), idx as i64).cast::<::core::ffi::c_void>()).cast()
+}
+pub fn list_nth_int(list: *const PgList, idx: i32) -> i32 {
+    client::list_int(list, idx as i64) as i32
+}
+pub fn list_nth_oid(list: *const PgList, idx: i32) -> u32 {
+    client::list_oid(list, idx as i64) as u32
+}
+pub fn list_member_ptr(list: *const PgList, ptr: *const sift_abi::PgNode) -> bool {
+    client::contains_ptr(list, ptr.cast_mut()) != 0
+}
+pub fn list_member_int(list: *const PgList, v: i32) -> bool {
+    client::contains_int(list, v as i64) != 0
+}
+pub fn bms_is_empty(bms: *const PgBitmapset) -> bool {
+    bms.is_null()
+}
+pub fn bms_membership(bms: *const PgBitmapset) -> u64 {
+    client::bitmap(bms).membership()
+}
+pub fn bms_is_member(x: i32, bms: *const PgBitmapset) -> bool {
+    client::bitmap(bms).member(x)
+}
+pub fn pg_copy_object(node: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::ast_copy(node.cast_mut())
+}
+pub fn pg_equal(x: *const sift_abi::PgNode, y: *const sift_abi::PgNode) -> Result<bool, SiftError> {
+    Ok(pg::ast_equal(x.cast_mut(), y.cast_mut())? != 0)
+}
+pub fn pg_pstrdup(s: &str) -> Result<*mut c_char, SiftError> {
+    Ok(pg::duplicate_n(s.as_ptr().cast_mut().cast(), s.len() as u64)?.cast())
+}
+pub fn pg_check_interrupts() -> Result<(), SiftError> {
+    pg::ast_check_stack().map(|_| ())
+}

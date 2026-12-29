@@ -1,12 +1,12 @@
-use super::PB_TAG_BOOLEXPR as TAG_BOOLEXPR;
-use super::PB_TAG_RELABEL as TAG_RELABEL;
-use super::backend;
 use super::backend::query;
 use super::cost::{card_leaf_rs, cte_root_rs};
 use super::price::{clause_prune_rs, lead_heap_att_rs};
+use super::{PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_RELABEL as TAG_RELABEL, backend};
 use super::{list_len, list_nth, node_tag, pg_lappend, pg_list_make1};
-use crate::plan::consts::F_ELEM_CONTAINED_BY_RANGE_WORD as F_ELEM_CONTAINED_BY_RANGE;
-use crate::plan::consts::F_RANGE_CONTAINS_ELEM_WORD as F_RANGE_CONTAINS_ELEM;
+use crate::plan::consts::{
+    F_ELEM_CONTAINED_BY_RANGE_WORD as F_ELEM_CONTAINED_BY_RANGE,
+    F_RANGE_CONTAINS_ELEM_WORD as F_RANGE_CONTAINS_ELEM,
+};
 use crate::plan::consts::{OR_EXPR, RTE_CTE, RTE_VALUES, TAG_CONST, TAG_OPEXPR, TAG_VAR};
 use crate::plan::cost::model::{
     SiftCardStatsView, SiftCardZone, SiftRsInterval, sift_rs_range_join_merge_intervals,

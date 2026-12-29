@@ -1,6 +1,5 @@
-use super::PB_TAG_RELABEL as TAG_RELABEL;
-use super::backend;
 use super::backend::query;
+use super::{PB_TAG_RELABEL as TAG_RELABEL, backend};
 use super::{list_len, list_nth, node_tag, pg_expr_walk, pg_pstrdup};
 use crate::abi::consts::USECS_PER_MINUTE;
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_VAR};
@@ -400,11 +399,6 @@ pub(super) fn json_float_int_rs(typid: u32, f: f64, out: *mut u64) -> Result<u32
     }
     Ok(crate::plan::consts::SAGG_JX_VALUE_ID)
 }
-pub(super) fn export_resolve_tz(
-    nm: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    crate::plan::host::pg::timezone(nm.cast())
-}
 pub(super) fn export_step_open(
     cx: *mut sift_abi::HostMemCtx,
     e: *mut sift_abi::PgNode,
@@ -423,6 +417,11 @@ pub(super) fn export_step_open(
     qa.flags = u64::from(local);
     qa.execute()?;
     Ok(u64::from(us > 0))
+}
+pub(super) fn export_resolve_tz(
+    nm: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    crate::plan::host::pg::timezone(nm.cast())
 }
 pub(super) fn export_json_exc_raise(
     pl: *mut sift_abi::PgNode,

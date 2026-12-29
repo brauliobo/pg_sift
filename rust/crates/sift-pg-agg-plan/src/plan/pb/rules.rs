@@ -1,19 +1,19 @@
-use super::PB_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH;
-use super::PB_TAG_GATHER_MERGE_PATH as TAG_GATHER_MERGE_PATH;
-use super::PB_TAG_PROJ_PATH as TAG_PROJ_PATH;
-use super::backend;
 use super::backend::query;
 use super::misc_plan::is_agg_path_rs;
 use super::refuse::{arm_cost_note_rs, arms_noted};
 use super::{
+    PB_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH, PB_TAG_GATHER_MERGE_PATH as TAG_GATHER_MERGE_PATH,
+    PB_TAG_PROJ_PATH as TAG_PROJ_PATH, backend,
+};
+use super::{
     TAG_GATHER_PATH, bms_membership, list_len, list_nth, list_nth_oid, node_tag, pg_lappend,
 };
-use crate::plan::consts::F_INT2EQ_WORD as F_INT2EQ;
-use crate::plan::consts::F_INT4EQ_WORD as F_INT4EQ;
-use crate::plan::consts::F_INT8EQ_WORD as F_INT8EQ;
 use crate::plan::consts::{
     AGGKIND_NORMAL, BMS_SINGLETON, F_FLOAT8MUL, F_SUM_FLOAT4, F_SUM_FLOAT8, PG_CATALOG_NAMESPACE,
     RELOPT_BASEREL, SELF_ITEM_POINTER_ATTNO, TAG_CONST, TAG_OPEXPR, TAG_VAR,
+};
+use crate::plan::consts::{
+    F_INT2EQ_WORD as F_INT2EQ, F_INT4EQ_WORD as F_INT4EQ, F_INT8EQ_WORD as F_INT8EQ,
 };
 use crate::plan::host::pg;
 use core::cell::RefCell;

@@ -45,23 +45,6 @@ pub unsafe fn bit_at(m: *const u64, i: u32) -> bool {
     ((w >> (i & 63)) & 1) != 0
 }
 #[inline]
-pub unsafe fn host_alloc_in(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    zero: bool,
-) -> *mut sift_abi::PgNode {
-    unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, ptr::null_mut()).cast() }
-}
-#[inline]
-pub unsafe fn host_realloc_ptr(
-    p: *mut sift_abi::PgNode,
-    new_bytes: usize,
-) -> *mut sift_abi::PgNode {
-    unsafe {
-        sift_host_realloc(p.cast(), ptr::null_mut(), new_bytes.max(1), ptr::null_mut()).cast()
-    }
-}
-#[inline]
 pub unsafe fn host_free_ptr<T>(p: *mut T) {
     if !p.is_null() {
         unsafe { sift_host_free(p) };
@@ -83,6 +66,7 @@ unsafe extern "C" {
     pub fn sift_pg_planner_config() -> ir::SiftRsPlannerConfig;
     pub fn sift_pg_path_disabled_nodes(p: *const c_void) -> i32;
 }
+pub use crate::hooks::sift_store_ops_for_oid;
 pub use crate::hooks::{sift_explain_wanted, sift_json_build_object_calls};
 pub use crate::ile::keys_src::sift_agg_rel_scannable;
 pub use crate::ile::safety::agg_query_reads_rls;
@@ -93,27 +77,6 @@ pub use crate::plan::node::datum::sift_agg_type_native;
 pub use crate::plan::rewrites::union_collapse::sift_agg_union_scans_safe;
 pub use crate::plan::scope::route_plan::sift_agg_scope_planned;
 pub use crate::plan::star::run_exports::sift_agg_star_budget;
-#[inline]
-pub unsafe fn sift_agg_param_value(
-    params: *const sift_abi::PgNode,
-    p: *const sift_abi::PgNode,
-    val: *mut usize,
-    isnull: *mut bool,
-) -> bool {
-    unsafe { granule_bounds::sift_agg_param_value(params.cast_mut().cast(), p.cast(), val, isnull) }
-}
-#[inline]
-pub unsafe fn sift_agg_rel_card_view(relid: u32, is_table: bool) -> *const CCardStatsView {
-    unsafe { util::sift_agg_rel_card_view(relid, is_table) }.cast()
-}
-pub use crate::hooks::sift_store_ops_for_oid;
-#[inline]
-pub unsafe fn sift_agg_scope_route_same(
-    a: *const sift_abi::PgNode,
-    b: *const sift_abi::PgNode,
-) -> bool {
-    unsafe { crate::plan::scope::route_plan::sift_agg_scope_route_same(a.cast(), b.cast()) }
-}
 /// Minimal prefix of `SiftCardStatsView` (`src/agg/ext.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -122,15 +85,7 @@ pub struct CCardStatsView {
     pub total_granules: u64,
 }
 /* ---- Pure Rust equivalents of C `static inline` helpers ---- */
-#[inline]
-pub fn sift_agg_class(typid: u32) -> c_int {
-    agg_class_for_oid(typid) as i32
-}
 pub use crate::hooks::sift_r3_dist_hash_budget as sift_hash_budget;
-#[inline]
-pub fn sift_f4_datum_wide(d: usize) -> f64 {
-    sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))
-}
 #[inline]
 pub unsafe fn sift_f2_tid(tid: *const sift_abi::PgNode) -> u64 {
     unsafe {
@@ -149,17 +104,6 @@ pub unsafe fn sift_bytes_free(b: *mut sift_abi::PgNode) {
         }
         *bp = mem::zeroed();
     }
-}
-#[inline]
-pub fn sift_star_parts_split(sh: &CSiftStarShape) -> bool {
-    !star_period(sh.mode) && sh.nkeys > 0
-}
-#[inline]
-pub fn sift_star_chunks(mode: u32, on_pairs: bool) -> bool {
-    mode != SAGG_J_RANGE_SEMI
-        && mode != SAGG_J_RANGE_ANTI
-        && mode != SAGG_J_RANGE_LEFT
-        && !(on_pairs && (star_filters(mode) || star_keeps_fact(mode)))
 }
 pub use self::strip_relabel_node as sift_strip_relabel_const;
 #[inline]
@@ -212,10 +156,6 @@ pub(crate) use planner_reads::{
     sublink_is_any_or_exists, target_entry_fields, two_input_states, var_fields,
 };
 #[inline]
-pub fn cur_mcxt() -> *mut HostMemCtx {
-    current_context() as usize as *mut HostMemCtx
-}
-#[inline]
 pub fn node_kind(n: *const sift_abi::PgNode) -> u64 {
     if n.is_null() { 0 } else { expression_kind(n) }
 }
@@ -225,22 +165,6 @@ pub fn strip_relabel_node(mut n: *const sift_abi::PgNode) -> *const sift_abi::Pg
         n = relabel_arg(n) as usize as *const sift_abi::PgNode;
     }
     n
-}
-#[inline]
-pub fn list_len(l: *const sift_abi::PgNode) -> c_int {
-    leaf::p_list_len(l.cast_mut()) as i32
-}
-#[inline]
-pub fn list_nth(l: *const sift_abi::PgNode, idx: c_int) -> *mut sift_abi::PgNode {
-    (leaf::p_list_nth(l.cast_mut(), idx.max(0) as usize).cast::<c_void>()).cast()
-}
-#[inline]
-pub fn list_nth_oid(l: *const sift_abi::PgList, idx: c_int) -> u32 {
-    leaf::p_list_nth_oid((l.cast_mut()).cast(), idx.max(0) as usize)
-}
-#[inline]
-pub fn bms_member(bms: *const sift_abi::PgBitmapset, x: c_int) -> bool {
-    leaf::p_bms_member((bms.cast_mut()).cast(), x)
 }
 #[inline]
 pub fn pg_str_eq_ci(p: *const c_char, expected: &str) -> bool {
@@ -257,23 +181,6 @@ pub const fn pg_sqlstate(c: &[u8; 5]) -> u32 {
         | ((((c[2] - b'0') & 0x3f) as u32) << 12)
         | ((((c[3] - b'0') & 0x3f) as u32) << 18)
         | ((((c[4] - b'0') & 0x3f) as u32) << 24)
-}
-#[inline]
-pub fn err_limit(msg: &str, hint: &str) -> SiftError {
-    SiftError::limit(msg.to_owned(), hint.to_owned())
-}
-#[inline]
-pub fn err_internal(msg: &str) -> SiftError {
-    SiftError::invariant(msg.to_owned())
-}
-#[inline]
-pub fn err_sqlstate(code: &[u8; 5], msg: String, detail: &str, hint: &str) -> SiftError {
-    SiftError::new(sift_host::SiftErrorKind::HostSqlState {
-        sqlstate: pg_sqlstate(code),
-        msg,
-        detail: detail.to_owned(),
-        hint: hint.to_owned(),
-    })
 }
 #[inline]
 pub fn text_const_datum(node: *const sift_abi::PgNode) -> Option<u64> {
@@ -342,4 +249,80 @@ pub fn binary_operator(op: *const sift_abi::PgNode) -> Option<BinaryOperator> {
         left: list_nth(args.cast(), 0),
         right: list_nth(args.cast(), 1),
     })
+}
+pub fn sift_agg_class(typid: u32) -> c_int {
+    agg_class_for_oid(typid) as i32
+}
+pub fn sift_f4_datum_wide(d: usize) -> f64 {
+    sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))
+}
+pub fn sift_star_parts_split(sh: &CSiftStarShape) -> bool {
+    !star_period(sh.mode) && sh.nkeys > 0
+}
+pub fn sift_star_chunks(mode: u32, on_pairs: bool) -> bool {
+    mode != SAGG_J_RANGE_SEMI
+        && mode != SAGG_J_RANGE_ANTI
+        && mode != SAGG_J_RANGE_LEFT
+        && !(on_pairs && (star_filters(mode) || star_keeps_fact(mode)))
+}
+pub fn cur_mcxt() -> *mut HostMemCtx {
+    current_context() as usize as *mut HostMemCtx
+}
+pub fn list_len(l: *const sift_abi::PgNode) -> c_int {
+    leaf::p_list_len(l.cast_mut()) as i32
+}
+pub fn list_nth(l: *const sift_abi::PgNode, idx: c_int) -> *mut sift_abi::PgNode {
+    (leaf::p_list_nth(l.cast_mut(), idx.max(0) as usize).cast::<c_void>()).cast()
+}
+pub fn list_nth_oid(l: *const sift_abi::PgList, idx: c_int) -> u32 {
+    leaf::p_list_nth_oid((l.cast_mut()).cast(), idx.max(0) as usize)
+}
+pub fn bms_member(bms: *const sift_abi::PgBitmapset, x: c_int) -> bool {
+    leaf::p_bms_member((bms.cast_mut()).cast(), x)
+}
+pub fn err_limit(msg: &str, hint: &str) -> SiftError {
+    SiftError::limit(msg.to_owned(), hint.to_owned())
+}
+pub fn err_internal(msg: &str) -> SiftError {
+    SiftError::invariant(msg.to_owned())
+}
+pub fn err_sqlstate(code: &[u8; 5], msg: String, detail: &str, hint: &str) -> SiftError {
+    SiftError::new(sift_host::SiftErrorKind::HostSqlState {
+        sqlstate: pg_sqlstate(code),
+        msg,
+        detail: detail.to_owned(),
+        hint: hint.to_owned(),
+    })
+}
+pub unsafe fn sift_agg_rel_card_view(relid: u32, is_table: bool) -> *const CCardStatsView {
+    unsafe { util::sift_agg_rel_card_view(relid, is_table) }.cast()
+}
+pub unsafe fn sift_agg_scope_route_same(
+    a: *const sift_abi::PgNode,
+    b: *const sift_abi::PgNode,
+) -> bool {
+    unsafe { crate::plan::scope::route_plan::sift_agg_scope_route_same(a.cast(), b.cast()) }
+}
+pub unsafe fn host_alloc_in(
+    cx: *mut HostMemCtx,
+    bytes: usize,
+    zero: bool,
+) -> *mut sift_abi::PgNode {
+    unsafe { sift_host_alloc(cx, ptr::null_mut(), bytes.max(1), 8, zero, ptr::null_mut()).cast() }
+}
+pub unsafe fn host_realloc_ptr(
+    p: *mut sift_abi::PgNode,
+    new_bytes: usize,
+) -> *mut sift_abi::PgNode {
+    unsafe {
+        sift_host_realloc(p.cast(), ptr::null_mut(), new_bytes.max(1), ptr::null_mut()).cast()
+    }
+}
+pub unsafe fn sift_agg_param_value(
+    params: *const sift_abi::PgNode,
+    p: *const sift_abi::PgNode,
+    val: *mut usize,
+    isnull: *mut bool,
+) -> bool {
+    unsafe { granule_bounds::sift_agg_param_value(params.cast_mut().cast(), p.cast(), val, isnull) }
 }

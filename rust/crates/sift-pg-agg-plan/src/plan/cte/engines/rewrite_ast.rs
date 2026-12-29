@@ -1,6 +1,5 @@
 use super::*;
-use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::bridge::ir::ptr_u;
+use crate::plan::bridge::ir::{pg_ptr, ptr_u};
 use crate::plan::bridge::pt::{PlanRestHost, plan_bridge_dispatch};
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::host::client;
@@ -13,41 +12,9 @@ use sift_planner::plan_rewrites::{
 };
 impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
     type Error = SiftError;
-    fn node_tag(&self, ptr: u64) -> Result<u64, Self::Error> {
-        Ok(rewrite_tag(ptr, 0)?[0])
-    }
     fn not_arg(&self, ptr: u64) -> Result<Option<u64>, Self::Error> {
         let r = rewrite_tag(ptr, 0)?;
         Ok((r[0] == NT_NOT).then_some(r[1]))
-    }
-    fn len_of(&self, list: u64) -> Result<usize, Self::Error> {
-        Ok(p_list_len(list as usize as *mut sift_abi::PgNode))
-    }
-    fn nth_ptr(&self, list: u64, idx: usize) -> Result<u64, Self::Error> {
-        Ok(u64_p(p_list_nth(
-            list as usize as *mut sift_abi::PgNode,
-            idx,
-        )))
-    }
-    fn nth_oid(&self, list: u64, idx: usize) -> Result<u32, Self::Error> {
-        Ok(p_list_nth_oid(list as usize as *mut sift_abi::PgNode, idx))
-    }
-    fn push_ptr(&self, list: u64, elem: u64) -> Result<u64, Self::Error> {
-        p_lappend(list, elem)
-    }
-    fn drop_list(&self, list: u64) -> Result<(), Self::Error> {
-        p_list_free(list as usize as *mut sift_abi::PgNode);
-        Ok(())
-    }
-    fn bms_member(&self, bms: u64, member: i32) -> Result<bool, Self::Error> {
-        Ok(p_bms_member(bms as usize as *mut sift_abi::PgNode, member))
-    }
-    fn bms_count(&self, bms: u64) -> Result<usize, Self::Error> {
-        Ok(expressions::bitmap_count(pg_ptr(bms))? as usize)
-    }
-    fn drop_bms(&self, bms: u64) -> Result<(), Self::Error> {
-        p_bms_free(bms as usize as *mut sift_abi::PgNode);
-        Ok(())
     }
     fn query_head(&self, q: u64) -> Result<QueryHead, Self::Error> {
         if q == 0 {
@@ -79,9 +46,6 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
             ctelevelsup: r[2] as u32,
         })
     }
-    fn ref_rtindex(&self, node: u64) -> Result<u32, Self::Error> {
-        Ok(read::range_index(node as usize as *const c_void) as u32)
-    }
     fn jointree_from_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
         let fp = node as usize as *const c_void;
         Ok((u64_p(read::from_list(fp)), u64_p(read::from_quals(fp))))
@@ -94,6 +58,52 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
             rarg: r[2],
             quals: r[3],
         })
+    }
+    fn const_head(&self, node: u64) -> Result<ConstHead, Self::Error> {
+        let r = rewrite_const(node as usize as *mut sift_abi::PgNode)?;
+        Ok(ConstHead {
+            is_null: r[0] != 0,
+            typid: r[1] as u32,
+            datum: r[2],
+            is_true: r[3] != 0,
+        })
+    }
+    fn nulltest_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
+        let nt = fd_get(node as usize as *mut sift_abi::PgNode, FD_NTEST_TYPE);
+        Ok((
+            fd_get(node as usize as *mut sift_abi::PgNode, FD_NTEST_ARG),
+            u64::from(nt == PG_NTEST_IS_NOT_NULL)
+                | (u64::from(nt == PG_NTEST_IS_NULL) << 1)
+                | (u64::from(fd_get(node as usize as *mut sift_abi::PgNode, FD_NTEST_ISROW) != 0)
+                    << 2),
+        ))
+    }
+    fn node_tag(&self, ptr: u64) -> Result<u64, Self::Error> {
+        Ok(rewrite_tag(ptr, 0)?[0])
+    }
+    fn len_of(&self, list: u64) -> Result<usize, Self::Error> {
+        Ok(p_list_len(list as usize as *mut sift_abi::PgNode))
+    }
+    fn nth_ptr(&self, list: u64, idx: usize) -> Result<u64, Self::Error> {
+        Ok(u64_p(p_list_nth(
+            list as usize as *mut sift_abi::PgNode,
+            idx,
+        )))
+    }
+    fn nth_oid(&self, list: u64, idx: usize) -> Result<u32, Self::Error> {
+        Ok(p_list_nth_oid(list as usize as *mut sift_abi::PgNode, idx))
+    }
+    fn push_ptr(&self, list: u64, elem: u64) -> Result<u64, Self::Error> {
+        p_lappend(list, elem)
+    }
+    fn bms_member(&self, bms: u64, member: i32) -> Result<bool, Self::Error> {
+        Ok(p_bms_member(bms as usize as *mut sift_abi::PgNode, member))
+    }
+    fn bms_count(&self, bms: u64) -> Result<usize, Self::Error> {
+        Ok(expressions::bitmap_count(pg_ptr(bms))? as usize)
+    }
+    fn ref_rtindex(&self, node: u64) -> Result<u32, Self::Error> {
+        Ok(read::range_index(node as usize as *const c_void) as u32)
     }
     fn tle_head(&self, node: u64) -> Result<TleHead, Self::Error> {
         Ok(TleHead {
@@ -117,27 +127,8 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
             ),
         })
     }
-    fn const_head(&self, node: u64) -> Result<ConstHead, Self::Error> {
-        let r = rewrite_const(node as usize as *mut sift_abi::PgNode)?;
-        Ok(ConstHead {
-            is_null: r[0] != 0,
-            typid: r[1] as u32,
-            datum: r[2],
-            is_true: r[3] != 0,
-        })
-    }
     fn op_fields(&self, node: u64) -> Result<[u64; 4], Self::Error> {
         rewrite_operator(node as usize as *mut sift_abi::PgNode)
-    }
-    fn nulltest_fields(&self, node: u64) -> Result<(u64, u64), Self::Error> {
-        let nt = fd_get(node as usize as *mut sift_abi::PgNode, FD_NTEST_TYPE);
-        Ok((
-            fd_get(node as usize as *mut sift_abi::PgNode, FD_NTEST_ARG),
-            u64::from(nt == PG_NTEST_IS_NOT_NULL)
-                | (u64::from(nt == PG_NTEST_IS_NULL) << 1)
-                | (u64::from(fd_get(node as usize as *mut sift_abi::PgNode, FD_NTEST_ISROW) != 0)
-                    << 2),
-        ))
     }
     fn func_fields(&self, node: u64) -> Result<[u64; 4], Self::Error> {
         rewrite_function(node as usize as *mut sift_abi::PgNode)
@@ -189,6 +180,18 @@ impl sift_planner::plan_rewrites::PlanHost for PlanRestHost<'_> {
     }
     fn target_entry(&self, list: u64, attno: i16) -> Result<u64, Self::Error> {
         expressions::target_by_resno(pg_ptr(list), attno as u64).map(ptr_u)
+    }
+    fn drop_list(&self, list: u64) -> Result<(), Self::Error> {
+        {
+            p_list_free(list as usize as *mut sift_abi::PgNode);
+            Ok(())
+        }
+    }
+    fn drop_bms(&self, bms: u64) -> Result<(), Self::Error> {
+        {
+            p_bms_free(bms as usize as *mut sift_abi::PgNode);
+            Ok(())
+        }
     }
     fn br(
         &self,

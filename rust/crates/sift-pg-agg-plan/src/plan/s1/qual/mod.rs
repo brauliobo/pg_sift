@@ -2,11 +2,8 @@ use sift_abi::PgNode;
 #[cfg(feature = "host-pg")]
 pub mod jsonb;
 use super::{op_d, u2p};
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
 use crate::plan::host::client::{arr_rw, fd_get, fd_set, list_ptr, node_tags, read, struct_size};
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::exec::hybrid;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, pack};
@@ -151,9 +148,6 @@ pub fn qual_text_qual_of(a0: *mut PgNode) -> Result<u64, SiftError> {
     )?;
     Ok(out[0])
 }
-pub fn node_has_param(a0: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(agg_node_has_param as *mut PgNode, a0)?)
-}
 pub fn input_init_info(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError> {
     fd_set(
         a1,
@@ -290,16 +284,6 @@ pub fn set_aggsplitquals_text_fields(a0: *mut PgNode) -> Result<(), SiftError> {
     fd_set(a0, FD_SIFTAGGSPLITQUALS_HAS_MACHINE, 0);
     Ok(())
 }
-pub fn aggsplitquals_text(a0: u64) -> Result<*mut PgNode, SiftError> {
-    Ok(fd_ptr(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT))
-}
-pub fn input_add_text(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::int_ptr_ptr(
-        sift_agg_input_add_text as *mut PgNode,
-        a0,
-        a1,
-    )?)
-}
 pub fn wrap_filtered_source(
     a0: *mut PgNode,
     a1: *mut PgNode,
@@ -319,9 +303,6 @@ pub fn join_exec(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApJoinExec::default();
     host_op!(ap, join_exec, u = [14], p = [a0, a1])?;
     Ok(ap.action)
-}
-pub fn context_zero(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(pg::context_zero(a0, 128)?)
 }
 pub fn qual_context_zero(
     a0: *mut PgNode,
@@ -484,9 +465,6 @@ pub fn filter_batch(
     );
     Ok(op_d(10, ap)?.action)
 }
-pub fn vexpr_ctx_new(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(invoke::ptr_ptr(sift_vexpr_ctx_new as *mut PgNode, a0)?)
-}
 pub fn pipe_column(
     a0: *mut PgNode,
     a1: u64,
@@ -501,4 +479,23 @@ pub fn pipe_column(
         i = [12]
     );
     Ok(op_d(10, ap)?.plan.cast())
+}
+pub fn node_has_param(a0: *mut PgNode) -> Result<u64, SiftError> {
+    Ok(invoke::bool_ptr(agg_node_has_param as *mut PgNode, a0)?)
+}
+pub fn aggsplitquals_text(a0: u64) -> Result<*mut PgNode, SiftError> {
+    Ok(fd_ptr(u2p(a0), FD_SIFTAGGSPLITQUALS_TEXT))
+}
+pub fn input_add_text(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
+    Ok(invoke::int_ptr_ptr(
+        sift_agg_input_add_text as *mut PgNode,
+        a0,
+        a1,
+    )?)
+}
+pub fn context_zero(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    pg::context_zero(a0, 128)
+}
+pub fn vexpr_ctx_new(a0: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    Ok(invoke::ptr_ptr(sift_vexpr_ctx_new as *mut PgNode, a0)?)
 }

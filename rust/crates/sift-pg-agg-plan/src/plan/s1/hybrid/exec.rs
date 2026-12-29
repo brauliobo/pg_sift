@@ -2,9 +2,7 @@
 pub(crate) mod parallel;
 use super::*;
 use crate::ile::host_spec;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::{fd_get, fd_ptr, field_pointer};
 use crate::plan::host::exec::hybrid;
 use crate::plan::host::inlines::{host_op, pack};
 use crate::plan::host::snapshot;
@@ -77,10 +75,6 @@ pub fn copy_tuple_attribute(
     op_e(operations::star_exec, 4, ap)?;
     Ok(())
 }
-pub fn tupdesc_finalize(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    crate::plan::host::inlines::sift_tupdesc_finalize(a2.cast())?;
-    Ok(())
-}
 pub fn scan_range_quals(
     a0: *mut sift_abi::PgNode,
     a1: u64,
@@ -134,20 +128,14 @@ pub fn add_scan_stats(a0: *mut sift_abi::PgNode, a2: u64) -> Result<(u64, u64), 
     };
     Ok((out[0], out[1]))
 }
-pub fn custom_rescan(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    pg::custom_rescan(a0)?;
-    Ok(())
-}
-pub fn table_close(a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    pg::table_close(a1, 1)?;
-    Ok(())
-}
 pub fn scope_catalog(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-    ap.action = 6;
-    ap.kind = 5;
-    ap.flags = 27;
-    ap.object = a2.cast();
+    let mut ap = crate::plan::host::operations::ApScopeCatalog {
+        action: 6,
+        kind: 5,
+        flags: 27,
+        object: a2.cast(),
+        ..Default::default()
+    };
     operations::scope_catalog(&mut ap)?;
     Ok(ap.action as usize as *mut sift_abi::PgNode)
 }
@@ -235,17 +223,6 @@ pub fn emit_chunk(
     );
     Ok(op_e(operations::star_exec, 4, ap)?.action)
 }
-pub fn iter_end(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_iter_end as *mut sift_abi::PgNode, a2)?;
-    Ok(())
-}
-pub fn iter_next(a2: u64, a3: u64) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        sift_iter_next as *mut sift_abi::PgNode,
-        a2 as usize as *mut sift_abi::PgNode,
-        a3 as usize as *mut sift_abi::PgNode,
-    )?)
-}
 pub fn bind_store_host(
     a0: *mut sift_abi::PgNode,
     a2: u64,
@@ -256,12 +233,6 @@ pub fn bind_store_host(
     pack!(ap, p = [a0], u[1] = [8, 8, a2, a3, a4], i = [10]);
     op_e(operations::star_exec, 4, ap)?;
     Ok(())
-}
-pub fn plan_dir_version(a2: u64) -> Result<u64, SiftError> {
-    Ok(invoke::u32_ptr(
-        sift_plan_dir_version as *mut sift_abi::PgNode,
-        a2 as usize as *mut sift_abi::PgNode,
-    )?)
 }
 pub fn hybrid_fields(
     a0: *mut sift_abi::PgNode,
@@ -292,13 +263,6 @@ pub fn hybrid_a_bridge(a1: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftErro
         (br) as usize as u64
     };
     Ok((out[0], out[1]))
-}
-pub fn hybrid_end(a2: u64) -> Result<(), SiftError> {
-    invoke::void_ptr(
-        sift_hybrid_end as *mut sift_abi::PgNode,
-        a2 as usize as *mut sift_abi::PgNode,
-    )?;
-    Ok(())
 }
 pub fn table_quals(a0: *mut sift_abi::PgNode, a2: u64) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
@@ -343,44 +307,20 @@ pub fn scan_quals(
     };
     Ok((out[0], out[1]))
 }
-pub fn vis_blocks_allvisible(
-    a2: *mut sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
-    a4: u64,
-    a5: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_u32_ptr(
-        sift_vis_blocks_allvisible as *mut sift_abi::PgNode,
-        a2,
-        a3,
-        a4,
-        a5,
-    )?;
-    Ok(())
-}
-pub fn accepts_key(a2: u64, a3: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(p_u64::<sift_abi::PgNode>(a2).cast(), a3)?)
-}
-pub fn vis_filter_page(
-    a2: *mut sift_abi::PgNode,
-    a3: u64,
-    a4: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    invoke::int_ptr_u32_ptr(sift_vis_filter_page as *mut sift_abi::PgNode, a2, a3, a4)?;
-    Ok(())
-}
 pub fn index_key_columns(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(ap, p = [a2], i = [2]);
     Ok(op_e(operations::star_exec, 2, ap)?.state.cast())
 }
 pub fn scan_column_type(a0: *mut sift_abi::PgNode, a2: u64) -> Result<u64, SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarExec::default();
-    ap.state = a0.cast();
-    ap.value = 8;
-    ap.flags = 10;
-    ap.count = 10;
-    ap.kind = 10;
+    let ap = crate::plan::host::operations::ApStarExec {
+        state: a0.cast(),
+        value: 8,
+        flags: 10,
+        count: 10,
+        kind: 10,
+        ..Default::default()
+    };
     let hs = op_e(operations::star_exec, 4, ap)?.state;
     let sa = pg::slot_info(hs.cast(), 0)?;
     let tuple_attr = inspect::tuple_attr(sa.desc, a2 as i64 - 1);
@@ -422,9 +362,6 @@ pub fn float4(a2: u64, a3: u64, f: &mut [f64; 4]) -> Result<(), SiftError> {
         }
     }?;
     Ok(())
-}
-pub fn ctype_is_c(a2: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(!crate::plan::host::inlines::sift_ctype_is_c(a2)?))
 }
 pub fn index_scan_keys(
     a0: *mut sift_abi::PgNode,
@@ -533,17 +470,13 @@ pub fn begin_contexts(
 pub fn scan_catalog(a2: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
     host_op!(ap, scope_catalog, p = [a2], i = [1], u = [1])?;
-    let mut r2 = crate::plan::host::operations::ApScopeCatalog::default();
-    r2.object = a2.cast();
-    r2.kind = 2;
+    let r2 = crate::plan::host::operations::ApScopeCatalog {
+        object: a2.cast(),
+        kind: 2,
+        ..Default::default()
+    };
     let _ = r2;
     invoke::index_attributes(a2)
-}
-pub fn col_rel(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(fd_ptr(
-        invoke::ptr_ptr(sift_col_rel as *mut sift_abi::PgNode, a2)?,
-        FD_SIFTCOLREL_FIRST,
-    ))
 }
 pub fn column_definition(
     a0: *mut sift_abi::PgNode,
@@ -594,10 +527,6 @@ pub fn init_scan_keys(
         (r.state) as usize as u64
     };
     Ok((out[0], out[1], out[2], out[3]))
-}
-pub fn runtime_keys(a2: *mut sift_abi::PgNode, a3: u64, a4: u64) -> Result<(), SiftError> {
-    pg::runtime_keys(a2, p_u64::<sift_abi::PgNode>(a3).cast(), a4 as i64)?;
-    Ok(())
 }
 pub fn scan_key_info(
     a0: *mut sift_abi::PgNode,
@@ -660,16 +589,6 @@ pub fn set_output_tid(a0: *mut sift_abi::PgNode, a2: u64) -> Result<(), SiftErro
     op_e(operations::star_exec, 4, ap)?;
     Ok(())
 }
-pub fn float4_datum(f: &mut [f64; 4]) -> Result<u64, SiftError> {
-    let ap = pg::float4(f[0])?;
-    Ok(ap)
-}
-pub fn par_estimate(a2: u64) -> Result<u64, SiftError> {
-    Ok(invoke::u64_int(
-        sift_par_estimate as *mut sift_abi::PgNode,
-        a2,
-    )?)
-}
 pub fn view_value_datum(
     a0: *mut sift_abi::PgNode,
     a2: *mut sift_abi::PgNode,
@@ -719,17 +638,6 @@ pub fn attach_state(
     op_e(operations::star_exec, 4, ap)?;
     Ok(())
 }
-pub fn hybrid_stats(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::hybrid_stats(a2)? as usize as *mut sift_abi::PgNode)
-}
-pub fn explain_text(
-    a0: *mut sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
-    a4: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    pg::explain_text(a0, a3, a4)?;
-    Ok(())
-}
 pub fn join_exec(
     a0: *mut sift_abi::PgNode,
     a3: *mut sift_abi::PgNode,
@@ -775,21 +683,19 @@ pub fn plan_docs(a2: *mut sift_abi::PgNode, f: &mut [f64; 4]) -> Result<(), Sift
     Ok(())
 }
 pub fn scan_store_quals(a0: *mut sift_abi::PgNode, a4: u64) -> Result<(), SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarExec::default();
-    ap.state = a0.cast();
-    ap.input = ptr::null_mut();
-    ap.context = ptr::null_mut();
-    ap.output = p_u64::<sift_abi::PgNode>(a4).cast();
-    ap.slot = ptr::null_mut();
-    ap.value = 7;
-    ap.flags = 7;
+    let mut ap = crate::plan::host::operations::ApStarExec {
+        state: a0.cast(),
+        input: ptr::null_mut(),
+        context: ptr::null_mut(),
+        output: p_u64::<sift_abi::PgNode>(a4).cast(),
+        slot: ptr::null_mut(),
+        value: 7,
+        flags: 7,
+        ..Default::default()
+    };
     pack!(ap, u[3] = [a4], i = [10]);
     op_e(operations::star_exec, 4, ap)?;
 
-    Ok(())
-}
-pub fn index_close(a1: u64) -> Result<(), SiftError> {
-    pg::index_close(p_u64::<sift_abi::PgNode>(a1).cast(), 1)?;
     Ok(())
 }
 fn shell_operation(
@@ -801,13 +707,6 @@ fn shell_operation(
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(ap, p = [shell, second, third], u[1] = [7, action], i = [10]);
     op_e(operations::star_exec, 4, ap)
-}
-pub fn table_has_predicates(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    a2: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(shell_operation(a0, a1, a2, 6)?.action)
 }
 pub fn lock_relation_predicate(
     a0: *mut sift_abi::PgNode,
@@ -845,27 +744,20 @@ pub fn release_visibility_buffer(a0: *mut sift_abi::PgNode) -> Result<(), SiftEr
     op_e(operations::star_exec, 4, ap)?;
     Ok(())
 }
-pub fn survey_rows(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    a2: *mut sift_abi::PgNode,
-    f: &mut [f64; 4],
-) -> Result<(), SiftError> {
-    f[0] = shell_operation(a0, a1, a2, 4)?.rows;
-    Ok(())
-}
 pub fn bound_selectivity(
     a0: *mut sift_abi::PgNode,
     a1: *mut sift_abi::PgNode,
     a2: *mut sift_abi::PgNode,
     f: &mut [f64; 4],
 ) -> Result<(), SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarExec::default();
-    ap.state = a0.cast();
-    ap.input = a1.cast();
-    ap.context = a2.cast();
-    ap.value = 0;
-    ap.kind = 9;
+    let ap = crate::plan::host::operations::ApStarExec {
+        state: a0.cast(),
+        input: a1.cast(),
+        context: a2.cast(),
+        value: 0,
+        kind: 9,
+        ..Default::default()
+    };
     f[0] = op_e(operations::star_exec, 4, ap)?.rows;
     Ok(())
 }
@@ -906,13 +798,6 @@ pub fn deparse_pushed_quals(
     );
     Ok(op_e(operations::star_exec, 4, ap)?.state.cast())
 }
-pub fn hybrid_a_accept(a2: *mut sift_abi::PgNode, a3: u64) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_u64(
-        sift_hybrid_a_accept as *mut sift_abi::PgNode,
-        a2,
-        a3,
-    )?)
-}
 pub fn scan_store(
     a0: *mut sift_abi::PgNode,
     a1: *mut sift_abi::PgNode,
@@ -920,16 +805,140 @@ pub fn scan_store(
     a4: u64,
     a5: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let mut ap = crate::plan::host::operations::ApStarExec::default();
-    ap.state = a0.cast();
-    ap.input = a1.cast();
-    ap.context = a2.cast();
-    ap.output = p_u64::<sift_abi::PgNode>(a4).cast();
-    ap.slot = a5.cast();
-    ap.value = 7;
-    ap.flags = 5;
+    let mut ap = crate::plan::host::operations::ApStarExec {
+        state: a0.cast(),
+        input: a1.cast(),
+        context: a2.cast(),
+        output: p_u64::<sift_abi::PgNode>(a4).cast(),
+        slot: a5.cast(),
+        value: 7,
+        flags: 5,
+        ..Default::default()
+    };
     pack!(ap, u[3] = [a4], i = [10]);
     op_e(operations::star_exec, 4, ap)?;
 
     Ok(())
+}
+pub fn iter_next(a2: u64, a3: u64) -> Result<u64, SiftError> {
+    Ok(invoke::bool_ptr_ptr(
+        sift_iter_next as *mut sift_abi::PgNode,
+        a2 as usize as *mut sift_abi::PgNode,
+        a3 as usize as *mut sift_abi::PgNode,
+    )?)
+}
+pub fn plan_dir_version(a2: u64) -> Result<u64, SiftError> {
+    Ok(invoke::u32_ptr(
+        sift_plan_dir_version as *mut sift_abi::PgNode,
+        a2 as usize as *mut sift_abi::PgNode,
+    )?)
+}
+pub fn ctype_is_c(a2: u64) -> Result<u64, SiftError> {
+    Ok(u64::from(!crate::plan::host::inlines::sift_ctype_is_c(a2)?))
+}
+pub fn par_estimate(a2: u64) -> Result<u64, SiftError> {
+    Ok(invoke::u64_int(
+        sift_par_estimate as *mut sift_abi::PgNode,
+        a2,
+    )?)
+}
+pub fn tupdesc_finalize(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    crate::plan::host::inlines::sift_tupdesc_finalize(a2.cast())?;
+    Ok(())
+}
+pub fn custom_rescan(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    pg::custom_rescan(a0)?;
+    Ok(())
+}
+pub fn table_close(a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    pg::table_close(a1, 1)?;
+    Ok(())
+}
+pub fn iter_end(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    invoke::void_ptr(sift_iter_end as *mut sift_abi::PgNode, a2)?;
+    Ok(())
+}
+pub fn hybrid_end(a2: u64) -> Result<(), SiftError> {
+    invoke::void_ptr(
+        sift_hybrid_end as *mut sift_abi::PgNode,
+        a2 as usize as *mut sift_abi::PgNode,
+    )?;
+    Ok(())
+}
+pub fn vis_blocks_allvisible(
+    a2: *mut sift_abi::PgNode,
+    a3: *mut sift_abi::PgNode,
+    a4: u64,
+    a5: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    invoke::void_ptr_ptr_u32_ptr(
+        sift_vis_blocks_allvisible as *mut sift_abi::PgNode,
+        a2,
+        a3,
+        a4,
+        a5,
+    )?;
+    Ok(())
+}
+pub fn accepts_key(a2: u64, a3: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+    Ok(invoke::bool_ptr(p_u64::<sift_abi::PgNode>(a2).cast(), a3)?)
+}
+pub fn vis_filter_page(
+    a2: *mut sift_abi::PgNode,
+    a3: u64,
+    a4: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    invoke::int_ptr_u32_ptr(sift_vis_filter_page as *mut sift_abi::PgNode, a2, a3, a4)?;
+    Ok(())
+}
+pub fn col_rel(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(fd_ptr(
+        invoke::ptr_ptr(sift_col_rel as *mut sift_abi::PgNode, a2)?,
+        FD_SIFTCOLREL_FIRST,
+    ))
+}
+pub fn runtime_keys(a2: *mut sift_abi::PgNode, a3: u64, a4: u64) -> Result<(), SiftError> {
+    pg::runtime_keys(a2, p_u64::<sift_abi::PgNode>(a3).cast(), a4 as i64)?;
+    Ok(())
+}
+pub fn float4_datum(f: &mut [f64; 4]) -> Result<u64, SiftError> {
+    pg::float4(f[0])
+}
+pub fn hybrid_stats(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(invoke::hybrid_stats(a2)? as usize as *mut sift_abi::PgNode)
+}
+pub fn explain_text(
+    a0: *mut sift_abi::PgNode,
+    a3: *mut sift_abi::PgNode,
+    a4: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    pg::explain_text(a0, a3, a4)?;
+    Ok(())
+}
+pub fn index_close(a1: u64) -> Result<(), SiftError> {
+    pg::index_close(p_u64::<sift_abi::PgNode>(a1).cast(), 1)?;
+    Ok(())
+}
+pub fn table_has_predicates(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    Ok(shell_operation(a0, a1, a2, 6)?.action)
+}
+pub fn survey_rows(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+    f: &mut [f64; 4],
+) -> Result<(), SiftError> {
+    f[0] = shell_operation(a0, a1, a2, 4)?.rows;
+    Ok(())
+}
+pub fn hybrid_a_accept(a2: *mut sift_abi::PgNode, a3: u64) -> Result<u64, SiftError> {
+    Ok(invoke::bool_ptr_u64(
+        sift_hybrid_a_accept as *mut sift_abi::PgNode,
+        a2,
+        a3,
+    )?)
 }

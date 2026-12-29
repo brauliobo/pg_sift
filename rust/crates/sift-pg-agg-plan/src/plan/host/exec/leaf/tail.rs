@@ -1,9 +1,5 @@
 use super::*;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
-use crate::plan::host::client::read;
+use crate::plan::host::client::{fd_get, fd_ptr, field_pointer, list_node, read};
 use crate::plan::host::inlines;
 use crate::plan::host::{invoke, operations, pg};
 use sift_abi::PgNode;
@@ -131,10 +127,12 @@ pub fn scan_shapes(a: &mut crate::plan::host::operations::ApStarExec) -> Result<
                     let nka = fd_get(rix, FD_FORMDATA_PG_INDEX_INDNKEYATTS);
                     let val = fd_get(rix, FD_FORMDATA_PG_INDEX_INDISVALID);
                     let rdy = fd_get(rix, FD_FORMDATA_PG_INDEX_INDISREADY);
-                    let mut r1 = crate::plan::host::operations::ApScopeCatalog::default();
-                    r1.action = 1;
-                    r1.object = ix.cast();
-                    r1.kind = 1;
+                    let mut r1 = crate::plan::host::operations::ApScopeCatalog {
+                        action: 1,
+                        object: ix.cast(),
+                        kind: 1,
+                        ..Default::default()
+                    };
                     operations::pg_scope_catalog(&mut r1)?;
                     let ex =
                         invoke::ptr_ptr(RelationGetIndexExpressions as *mut PgNode, p0.cast())?;

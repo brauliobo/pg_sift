@@ -5,13 +5,11 @@
 
 use crate::ile::jsonb;
 use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::cte::leaf::fd_ptr;
-use crate::plan::cte::leaf::fd_set_ptr;
-use crate::plan::host::client;
-use crate::plan::host::cte;
+use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
+use crate::plan::host::{client, cte};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
@@ -19,22 +17,18 @@ use std::collections::BTreeSet;
 
 use sift_abi::pg::{DATEOID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
-use sift_plan_ir::cte::body_driver::CalEndpointStep;
-use sift_plan_ir::cte::body_driver::CteBodyHost;
-use sift_plan_ir::cte::body_driver::EvalColStep;
+use sift_plan_ir::cte::body_driver::{CalEndpointStep, CteBodyHost, EvalColStep};
 use sift_plan_ir::cte::fold_driver::run_fold_consts;
 use sift_plan_ir::cte::hoist_driver::run_body_only_hoist_where_raises;
 use sift_plan_ir::cte::projection_driver::run_projects_after_join;
 use sift_plan_ir::cte::props_driver::run_exists_same_srf;
-use sift_plan_ir::cte::read_eval_driver::run_col_evaluated_with_having;
-use sift_plan_ir::cte::read_eval_driver::run_conds_on_folded;
-use sift_plan_ir::cte::read_eval_driver::run_cte_inlined;
-use sift_plan_ir::cte::read_eval_driver::run_cte_union_all;
-use sift_plan_ir::cte::read_eval_driver::run_reader_conds;
+use sift_plan_ir::cte::read_eval_driver::{
+    run_col_evaluated_with_having, run_conds_on_folded, run_cte_inlined, run_cte_union_all,
+    run_reader_conds,
+};
 use sift_plan_ir::pg_ast::{PgAstRead, PgPtr};
 
-use crate::plan::bridge::pg_ast::PgCteHost;
-use crate::plan::bridge::pg_ast::pg_equal;
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_equal};
 use crate::plan::consts::F_DATE_PL_INTERVAL;
 use crate::plan::cte::engines::resolve_values_rtes_rs;
 use crate::plan::cte::leaf::{
@@ -100,10 +94,6 @@ impl CteBodyHost for PgCteHost {
         Ok((PgPtr::new(chk_body), PgPtr::new(rest)))
     }
 
-    fn cte_union_all(&mut self, setops: PgPtr) -> Result<bool, SiftError> {
-        run_cte_union_all(self, setops)
-    }
-
     fn body_expr_may_raise_stack(
         &mut self,
         parents: PgPtr,
@@ -145,20 +135,6 @@ impl CteBodyHost for PgCteHost {
         Ok(())
     }
 
-    fn query_sorts_raise(&mut self, q: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::sorts_raise(q)? != 0)
-    }
-
-    fn projects_after_join(
-        &mut self,
-        top: PgPtr,
-        owner: PgPtr,
-        cte: PgPtr,
-        resno: i16,
-    ) -> Result<bool, SiftError> {
-        run_projects_after_join(self, top, owner, cte, resno)
-    }
-
     fn folds_safe_inputs(&mut self, body: PgPtr, expr: PgPtr) -> Result<bool, SiftError> {
         if client::node_tags(expr.raw.cast(), false).1 == NK_AGGREF
             && client::fd_get(expr.raw.cast(), FD_AGG_LVLSUP) == 0
@@ -173,25 +149,6 @@ impl CteBodyHost for PgCteHost {
             return Ok(!raises);
         }
         Ok(false)
-    }
-
-    fn body_exact_bounded(
-        &mut self,
-        top: PgPtr,
-        parents: PgPtr,
-        cte: PgPtr,
-    ) -> Result<bool, SiftError> {
-        Ok(checks::exact_bounded(top.raw.cast(), parents.raw.cast(), cte.raw.cast())? != 0)
-    }
-
-    fn body_only_hoist_where_raises(
-        &mut self,
-        parents: PgPtr,
-        ancestors: PgPtr,
-        cte: PgPtr,
-        safe_queries: PgPtr,
-    ) -> Result<bool, SiftError> {
-        run_body_only_hoist_where_raises(self, parents, ancestors, cte, safe_queries)
     }
 
     fn tle_info(&self, te: PgPtr) -> (i16, bool, u32, PgPtr) {
@@ -217,10 +174,6 @@ impl CteBodyHost for PgCteHost {
                 PgPtr::new(read::tle_expr(te)),
             )
         }
-    }
-
-    fn contain_var_clause(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
-        Ok(expressions::has_vars(expr)? != 0)
     }
 
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
@@ -268,24 +221,9 @@ impl CteBodyHost for PgCteHost {
         Ok(ok)
     }
 
-    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
-        run_cte_inlined(self, cte)
-    }
-
     fn fold_spine_expr(&mut self, expr: PgPtr) -> Result<Option<PgPtr>, SiftError> {
         let (ok, res) = run_fold_consts(self, expr, 2, 0)?;
         Ok(ok.then_some(res))
-    }
-
-    fn query_limits(&self, q: PgPtr) -> (PgPtr, PgPtr) {
-        (
-            super::leaf::child(q, FD_Q_LIMIT_CNT),
-            super::leaf::child(q, FD_Q_LIMIT_OFF),
-        )
-    }
-
-    fn limit_raises(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::limit_raises(expr)? != 0)
     }
 
     fn const_int8_info(&self, n: PgPtr) -> (bool, bool, i64) {
@@ -297,10 +235,6 @@ impl CteBodyHost for PgCteHost {
             0
         };
         (isnull, is_i8, val)
-    }
-
-    fn reader_conds(&mut self, q: PgPtr) -> Result<PgPtr, SiftError> {
-        run_reader_conds(self, q)
     }
 
     fn cols_read(
@@ -320,42 +254,6 @@ impl CteBodyHost for PgCteHost {
         )?;
         let cols = take_members(self, members, |member| member as i32);
         Ok((all, cols))
-    }
-
-    fn planner_replaces(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        planner_replaces(n.raw.cast())
-    }
-
-    fn conds_on_folded(
-        &mut self,
-        conds: PgPtr,
-        rti: u32,
-        folded: PgPtr,
-    ) -> Result<bool, SiftError> {
-        run_conds_on_folded(self, conds, rti, folded)
-    }
-
-    fn col_evaluated(
-        &mut self,
-        q: PgPtr,
-        rti: u32,
-        col: i16,
-        all: bool,
-        used: PgPtr,
-    ) -> Result<bool, SiftError> {
-        run_col_evaluated_with_having(
-            self,
-            q,
-            super::leaf::child(q, FD_Q_HAVING),
-            rti,
-            col,
-            all,
-            used,
-        )
-    }
-
-    fn sgc_expr(&mut self, sgc: PgPtr, tlist: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(expressions::sort_expression(sgc, tlist)?)
     }
 
     fn eval_col_step(&self, n: PgPtr, need_agg: bool, rti: u32, col: i16) -> EvalColStep {
@@ -582,6 +480,88 @@ impl CteBodyHost for PgCteHost {
             strip(client::fd_ptr(chk.raw.cast(), FD_Q_HAVING))? as usize as *mut sift_abi::PgNode;
         client::fd_set_ptr(chk.raw.cast(), FD_Q_HAVING, hv);
         Ok(())
+    }
+    fn query_limits(&self, q: PgPtr) -> (PgPtr, PgPtr) {
+        (
+            super::leaf::child(q, FD_Q_LIMIT_CNT),
+            super::leaf::child(q, FD_Q_LIMIT_OFF),
+        )
+    }
+    fn cte_union_all(&mut self, setops: PgPtr) -> Result<bool, SiftError> {
+        run_cte_union_all(self, setops)
+    }
+    fn query_sorts_raise(&mut self, q: PgPtr) -> Result<bool, SiftError> {
+        Ok(checks::sorts_raise(q)? != 0)
+    }
+    fn projects_after_join(
+        &mut self,
+        top: PgPtr,
+        owner: PgPtr,
+        cte: PgPtr,
+        resno: i16,
+    ) -> Result<bool, SiftError> {
+        run_projects_after_join(self, top, owner, cte, resno)
+    }
+    fn body_exact_bounded(
+        &mut self,
+        top: PgPtr,
+        parents: PgPtr,
+        cte: PgPtr,
+    ) -> Result<bool, SiftError> {
+        Ok(checks::exact_bounded(top.raw.cast(), parents.raw.cast(), cte.raw.cast())? != 0)
+    }
+    fn body_only_hoist_where_raises(
+        &mut self,
+        parents: PgPtr,
+        ancestors: PgPtr,
+        cte: PgPtr,
+        safe_queries: PgPtr,
+    ) -> Result<bool, SiftError> {
+        run_body_only_hoist_where_raises(self, parents, ancestors, cte, safe_queries)
+    }
+    fn contain_var_clause(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
+        Ok(expressions::has_vars(expr)? != 0)
+    }
+    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
+        run_cte_inlined(self, cte)
+    }
+    fn limit_raises(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
+        Ok(checks::limit_raises(expr)? != 0)
+    }
+    fn reader_conds(&mut self, q: PgPtr) -> Result<PgPtr, SiftError> {
+        run_reader_conds(self, q)
+    }
+    fn planner_replaces(&mut self, n: PgPtr) -> Result<bool, SiftError> {
+        planner_replaces(n.raw.cast())
+    }
+    fn conds_on_folded(
+        &mut self,
+        conds: PgPtr,
+        rti: u32,
+        folded: PgPtr,
+    ) -> Result<bool, SiftError> {
+        run_conds_on_folded(self, conds, rti, folded)
+    }
+    fn col_evaluated(
+        &mut self,
+        q: PgPtr,
+        rti: u32,
+        col: i16,
+        all: bool,
+        used: PgPtr,
+    ) -> Result<bool, SiftError> {
+        run_col_evaluated_with_having(
+            self,
+            q,
+            super::leaf::child(q, FD_Q_HAVING),
+            rti,
+            col,
+            all,
+            used,
+        )
+    }
+    fn sgc_expr(&mut self, sgc: PgPtr, tlist: PgPtr) -> Result<PgPtr, SiftError> {
+        Ok(expressions::sort_expression(sgc, tlist)?)
     }
 }
 pub(crate) fn take_members<C: FromIterator<T>, T>(

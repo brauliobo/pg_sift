@@ -9,8 +9,7 @@ use core::ffi::c_void;
 use core::ffi::{CStr, c_int};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use sift_abi::{PgList, PgNode};
 use sift_pg_base::host_result;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
@@ -47,20 +46,14 @@ use crate::plan::s1::host::S1Io;
 use sift_pg_agg_abi::expr_coalesce::{CSiftValCache, CSiftValSlot};
 
 use crate::abi::consts::SVD_PG_EXPR;
-use crate::plan::consts::SIFT_AGG_PGX_INTS;
-use crate::plan::consts::SVD_NUM_EXPR;
-use sift_pg_agg_exec::consts::SVD_CASE_STR;
-use sift_pg_agg_exec::consts::SVD_URL_HOST;
+use crate::plan::consts::{SIFT_AGG_PGX_INTS, SVD_NUM_EXPR};
+use sift_pg_agg_exec::consts::{SVD_CASE_STR, SVD_URL_HOST};
 
-use crate::plan::consts::TAG_AGGREF;
-use crate::plan::consts::TAG_CONST;
-use crate::plan::consts::TAG_LIST;
-use crate::plan::consts::TAG_VAR;
+use crate::plan::consts::{TAG_AGGREF, TAG_CONST, TAG_LIST, TAG_VAR};
 
-use crate::plan::consts::F_AVG_FLOAT4;
-use crate::plan::consts::F_AVG_FLOAT8;
-use crate::plan::consts::F_SUM_FLOAT4_OID as F_SUM_FLOAT4;
-use crate::plan::consts::F_SUM_FLOAT8_OID as F_SUM_FLOAT8;
+use crate::plan::consts::{
+    F_AVG_FLOAT4, F_AVG_FLOAT8, F_SUM_FLOAT4_OID as F_SUM_FLOAT4, F_SUM_FLOAT8_OID as F_SUM_FLOAT8,
+};
 
 const WHY_CONST_GROUP: &CStr =
     c"its group keys read no column: the one group is a row of the process that read some";
@@ -73,10 +66,6 @@ const WHY_LIMIT_UNSAFE: &CStr =
     c"its LIMIT or OFFSET reads a value the leader sets or runs a function that is not parallel safe";
 
 pub use sift_pg_agg_exec::shared::f2::preagg::CSiftAggPgItem;
-
-pub fn pgexpr_exec(e: u64) -> Result<bool, SiftError> {
-    expr_executable(e)
-}
 
 fn leader_only(root: u64, node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     if node.is_null() {
@@ -475,22 +464,10 @@ fn vn_rewrite_aggs(expr: *mut PgNode, rewrite: bool) -> Result<*mut sift_abi::Pg
     Ok(ast::collapse_offset_sums(m4)?)
 }
 
-pub fn pgexpr_exec_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = u64::from(pgexpr_exec(r.subject)?);
-    Ok(())
-}
 pub fn case_count_pred_entry(r: &mut S1Io) -> Result<(), SiftError> {
     let (pred, res) = expr_case_count_pred(r.subject, r.mode != 0)?.unwrap_or_default();
     r.out[0] = pred;
     r.out[1] = res;
-    Ok(())
-}
-pub fn strip_zero_interval_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = expr_strip_zero_interval(r.subject)?;
-    Ok(())
-}
-pub fn pgexpr_plan_ok_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = u64::from(expr_plan_ok(r.subject, r.input, r.mode != 0)?);
     Ok(())
 }
 pub fn pgexpr_vars_entry(r: &mut S1Io) -> Result<(), SiftError> {
@@ -665,20 +642,6 @@ pub fn spec_expr_serial_why_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let s = &*(r.input as usize as *const CSiftAggSpec);
         r.out[0] = (spec_expr_serial_why(r.subject, s)?) as usize as u64;
     }
-    Ok(())
-}
-pub fn pgexpr_reset_cache_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    pgexpr_reset_cache(r.subject as usize as *mut CSiftAggPgExpr)?;
-    Ok(())
-}
-pub fn pgexpr_open_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = (pgexpr_open(
-        r.subject as usize as *mut sift_abi::PgNode,
-        r.input,
-        r.context as usize as *mut PgNode,
-        r.mode as c_int,
-        r.target as usize as *const CSiftAggPgIn,
-    )?) as usize as u64;
     Ok(())
 }
 pub fn pgexpr_eval_one_entry(r: &mut S1Io) -> Result<(), SiftError> {
@@ -983,5 +946,38 @@ pub fn sift_vn_rewrite_tlist_opts_entry(r: &mut S1Io) -> Result<(), SiftError> {
 }
 pub fn sift_vn_rewrite_target_opts_entry(r: &mut S1Io) -> Result<(), SiftError> {
     r.out[0] = (vn_rewrite_target_opts_impl(r.subject as usize as *mut sift_abi::PgNode, r.mode != 0)?) as usize as u64;
+    Ok(())
+}
+pub fn pgexpr_exec(e: u64) -> Result<bool, SiftError> {
+    expr_executable(e)
+}
+pub fn pgexpr_exec_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = u64::from(pgexpr_exec(r.subject)?);
+    Ok(())
+}
+pub fn strip_zero_interval_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = expr_strip_zero_interval(r.subject)?;
+    Ok(())
+}
+pub fn pgexpr_plan_ok_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = u64::from(expr_plan_ok(r.subject, r.input, r.mode != 0)?);
+    Ok(())
+}
+pub fn pgexpr_reset_cache_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    pgexpr_reset_cache(r.subject as usize as *mut CSiftAggPgExpr)?;
+    Ok(())
+}
+pub fn pgexpr_open_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = (pgexpr_open(
+        r.subject as usize as *mut sift_abi::PgNode,
+        r.input,
+        r.context as usize as *mut PgNode,
+        r.mode as c_int,
+        r.target as usize as *const CSiftAggPgIn,
+    )?) as usize as u64;
+    Ok(())
+}
+pub fn sift_vn_rewrite_aggs_opts_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = (vn_rewrite_aggs(r.subject as usize as *mut PgNode, r.mode != 0)?) as usize as u64;
     Ok(())
 }

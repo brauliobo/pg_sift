@@ -1,12 +1,10 @@
-use super::PB_TAG_BITMAP_HEAP_PATH as TAG_BITMAP_HEAP_PATH;
-use super::PB_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH;
-use super::PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN;
-use super::PB_TAG_INDEX_PATH as TAG_INDEX_PATH;
-use super::PB_TAG_LIMIT_PATH as TAG_LIMIT_PATH;
-use super::PB_TAG_PROJ_PATH as TAG_PROJ_PATH;
-use super::PB_TAG_SORT_PATH as TAG_SORT_PATH;
-use super::backend;
 use super::backend::query;
+use super::{
+    PB_TAG_BITMAP_HEAP_PATH as TAG_BITMAP_HEAP_PATH, PB_TAG_CUSTOM_PATH as TAG_CUSTOM_PATH,
+    PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN, PB_TAG_INDEX_PATH as TAG_INDEX_PATH,
+    PB_TAG_LIMIT_PATH as TAG_LIMIT_PATH, PB_TAG_PROJ_PATH as TAG_PROJ_PATH,
+    PB_TAG_SORT_PATH as TAG_SORT_PATH, backend,
+};
 use super::{
     TAG_MATERIAL_PATH, TAG_RESULT, TAG_RINFO, TAG_SUBQUERY_PATH, TAG_UNIQUE_PATH, bms_membership,
     list_len, list_nth, node_tag, pg_expr_walk,
@@ -89,8 +87,9 @@ pub fn key_pg_ndv_rs(relid: u32, is_table: bool, attno: i32, rows: f64) -> Resul
 }
 const SIFT_DISTINCT_ROW_OPS: f64 = 3.0;
 const SIFT_GEN_STATE_OPS: f64 = 3.5;
-use crate::plan::consts::INDEX_VAR_WORD as INDEX_VAR;
-use crate::plan::consts::SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID;
+use crate::plan::consts::{
+    INDEX_VAR_WORD as INDEX_VAR, SIFT_AGG_BQ_RELID_WORD as SIFT_AGG_BQ_RELID,
+};
 fn bms_add_att(
     bms: *mut sift_abi::PgBitmapset,
     attno: i32,
@@ -98,15 +97,13 @@ fn bms_add_att(
     if attno <= 0 {
         return Ok(bms.cast());
     }
-    let a = pg::bms_add_member(bms.cast(), (attno - FIRST_LOW_INVALID_HEAP_ATT) as i64)?;
-    Ok(a)
+    pg::bms_add_member(bms.cast(), (attno - FIRST_LOW_INVALID_HEAP_ATT) as i64)
 }
 fn bms_add_member_raw(
     bms: *mut sift_abi::PgBitmapset,
     member: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let a = pg::bms_add_member(bms.cast(), member as i64)?;
-    Ok(a)
+    pg::bms_add_member(bms.cast(), member as i64)
 }
 fn pull_attnos_into(
     node: *mut sift_abi::PgNode,
@@ -120,8 +117,7 @@ fn pull_attnos_into(
     if a.is_null() {
         return Ok(cols.cast());
     }
-    let u = pg::bms_union(cols.cast(), a)?;
-    Ok(u)
+    pg::bms_union(cols.cast(), a)
 }
 pub(super) fn spec_ncols_read_rs(spec: *const CSiftAggSpec) -> Result<i32, SiftError> {
     if spec.is_null() {

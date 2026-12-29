@@ -317,20 +317,6 @@ impl ExistsRaiseHost for IleExistsBridge {
         let kld_tl = pg_fields::targets((rw[1]) as *const _);
         Ok((s1, s2, s1_parse, u64_p(kld_tl)))
     }
-    fn planned_query_raises(&mut self, subroot: PgPtr) -> Result<bool, SiftError> {
-        planned_query_may_raise_impl(u64_ptr(subroot))
-    }
-    fn planned_expr_raises(&mut self, subroot: PgPtr, node: PgPtr) -> Result<bool, SiftError> {
-        planned_expr_may_raise_impl(u64_ptr(subroot), u64_ptr(node))
-    }
-    fn keys_copy_without_fn_raises(
-        &mut self,
-        keys_root: PgPtr,
-        fn_rti: u32,
-        fn_rte: PgPtr,
-    ) -> Result<bool, SiftError> {
-        native::may_raise_bool(keys_root as *mut _, u64::from(fn_rti), fn_rte as *mut _)
-    }
     fn expr_typeof_checked(
         &mut self,
         root: PgPtr,
@@ -348,9 +334,6 @@ impl ExistsRaiseHost for IleExistsBridge {
             arg as usize as *mut sift_abi::PgNode,
             buf.as_ptr().cast_mut().cast(),
         )
-    }
-    fn elem_last_in_keys_plan(&mut self, keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftError> {
-        elem_last_in_keys_plan(keys_root, fn_rti)
     }
     fn exists_shape_snap(&mut self, root: PgPtr, sh: PgPtr) -> Result<ExistsShapeSnap, SiftError> {
         unsafe {
@@ -479,9 +462,6 @@ impl ExistsRaiseHost for IleExistsBridge {
         let pushed = (riw[6] & 4) != 0;
         Ok((is_this || is_clone, pushed, is_this, riw[1]))
     }
-    fn root_eq_classes(&mut self, root: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(native::planner_raw(root as *mut _)?[2])
-    }
     fn ec_info(&mut self, ec: PgPtr) -> Result<(bool, PgPtr, PgPtr, bool, PgPtr), SiftError> {
         let w = native::equivalence_raw(ec as *mut _)?;
         Ok((w[0] != 0 || w[2] == 0, w[1], w[2], (w[5] & 2) != 0, w[3]))
@@ -505,6 +485,26 @@ impl ExistsRaiseHost for IleExistsBridge {
             }
             Ok(())
         }
+    }
+    fn planned_query_raises(&mut self, subroot: PgPtr) -> Result<bool, SiftError> {
+        planned_query_may_raise_impl(u64_ptr(subroot))
+    }
+    fn planned_expr_raises(&mut self, subroot: PgPtr, node: PgPtr) -> Result<bool, SiftError> {
+        planned_expr_may_raise_impl(u64_ptr(subroot), u64_ptr(node))
+    }
+    fn keys_copy_without_fn_raises(
+        &mut self,
+        keys_root: PgPtr,
+        fn_rti: u32,
+        fn_rte: PgPtr,
+    ) -> Result<bool, SiftError> {
+        native::may_raise_bool(keys_root as *mut _, u64::from(fn_rti), fn_rte as *mut _)
+    }
+    fn elem_last_in_keys_plan(&mut self, keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftError> {
+        elem_last_in_keys_plan(keys_root, fn_rti)
+    }
+    fn root_eq_classes(&mut self, root: PgPtr) -> Result<PgPtr, SiftError> {
+        Ok(native::planner_raw(root as *mut _)?[2])
     }
 }
 pub fn sift_agg_keyed_dim_may_raise(

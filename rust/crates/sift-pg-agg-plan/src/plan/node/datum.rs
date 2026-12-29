@@ -5,10 +5,9 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 
 use sift_agg_vexpr::agg_root::{mask_has_nan_overlap, numeric_words_to_pg_digits};
-use sift_agg_vexpr::datum::agg_result_vec_type;
-use sift_agg_vexpr::datum::agg_type_is_generic;
-use sift_agg_vexpr::datum::agg_type_is_native;
-use sift_agg_vexpr::datum::agg_vec_type_of;
+use sift_agg_vexpr::datum::{
+    agg_result_vec_type, agg_type_is_generic, agg_type_is_native, agg_vec_type_of,
+};
 use sift_host::SiftError;
 
 use super::{
@@ -57,16 +56,6 @@ pub const fn vec_cell_size(vt: u32) -> u32 {
         SVEC_NUM256 => 32,
         _ => 8,
     }
-}
-
-#[inline]
-fn f4_datum_wide(d: usize) -> f64 {
-    sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))
-}
-
-#[inline]
-fn f4_datum(x: f64) -> usize {
-    sift_pg_base::pg::float4::narrow(x).to_bits() as usize
 }
 
 fn numeric_scaled(lo: u64, hi: i64, scale: i32) -> Result<usize, SiftError> {
@@ -121,10 +110,6 @@ fn detoast_packed(d: usize) -> Result<(*const u8, u32), SiftError> {
     }
     let a = sift_pg_base::req!(ca::Text; value0: d as u64).run()?;
     Ok((a.arg0.cast::<u8>(), a.oid0))
-}
-
-pub fn datum_numeric_nan_res() -> Result<usize, SiftError> {
-    numeric_wire(&[], 0, 0xC000, 0)
 }
 
 pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<usize, SiftError> {
@@ -286,15 +271,17 @@ pub unsafe extern "C" fn sift_agg_key_generic(
 /// # Safety
 /// `v` must be a valid `SVEC_DICT32` vector covering row `r`.
 pub unsafe extern "C" fn sift_agg_dict_text(v: *const CSiftVec, r: u16) -> usize {
-    rs_out(|| {
-        // SAFETY: caller guarantees `v` is a valid `SVEC_DICT32` vector.
-        let vec = unsafe { &*v };
-        let d = unsafe { &*vec.dict.cast::<CSiftGranuleDict>() };
-        let code = unsafe { *vec.data.cast::<u32>().add(usize::from(r)) } as usize;
-        let (o0, o1) = unsafe { (*d.off.add(code), *d.off.add(code + 1)) };
-        let p = unsafe { d.bytes.cast::<u8>().add(o0 as usize) };
-        cstring_text_datum(p, o1 - o0)
-    })
+    unsafe {
+        rs_out(|| {
+            // SAFETY: caller guarantees `v` is a valid `SVEC_DICT32` vector.
+            let vec = &*v;
+            let d = &*vec.dict.cast::<CSiftGranuleDict>();
+            let code = (*vec.data.cast::<u32>().add(usize::from(r))) as usize;
+            let (o0, o1) = (*d.off.add(code), *d.off.add(code + 1));
+            let p = d.bytes.cast::<u8>().add(o0 as usize);
+            cstring_text_datum(p, o1 - o0)
+        })
+    }
 }
 
 /// Converts row `r` of a native `SiftVec` to a PG `Datum` (`sift_agg_native_datum`).
@@ -348,22 +335,24 @@ pub extern "C" fn sift_agg_numeric_nan() -> usize {
 /// # Safety
 /// `v` and `bs` must be valid pointers.
 pub unsafe extern "C" fn sift_agg_refuse_nan(v: *const CSiftVec, bs: *const CSiftBatchSel) {
-    rs_void(|| {
-        // SAFETY: caller guarantees `v` and `bs` are valid.
-        let (vec, sel) = unsafe { (&*v, &*bs) };
-        let nw = usize::from(sel.n_raw).div_ceil(64);
-        if !vec.nan.is_null() {
-            // SAFETY: `vec.nan` has at least `nw` words.
-            let nan = unsafe { core::slice::from_raw_parts(vec.nan, nw) };
-            if mask_has_nan_overlap(nan, &sel.mask[..nw], sel.n_raw) {
-                return Err(SiftError::unsupported(
-                    "a numeric NaN cannot be used by this aggregate on the stored values",
-                    "Run the statement with sift.enable_agg = off.",
-                ));
+    unsafe {
+        rs_void(|| {
+            // SAFETY: caller guarantees `v` and `bs` are valid.
+            let (vec, sel) = (&*v, &*bs);
+            let nw = usize::from(sel.n_raw).div_ceil(64);
+            if !vec.nan.is_null() {
+                // SAFETY: `vec.nan` has at least `nw` words.
+                let nan = core::slice::from_raw_parts(vec.nan, nw);
+                if mask_has_nan_overlap(nan, &sel.mask[..nw], sel.n_raw) {
+                    return Err(SiftError::unsupported(
+                        "a numeric NaN cannot be used by this aggregate on the stored values",
+                        "Run the statement with sift.enable_agg = off.",
+                    ));
+                }
             }
-        }
-        Ok(())
-    });
+            Ok(())
+        });
+    }
 }
 
 /// Extracts row `r` of `v` into a Datum + `*isnull` (`sift_agg_vec_datum`).
@@ -378,11 +367,13 @@ pub unsafe extern "C" fn sift_agg_vec_datum(
     scale: c_int,
     isnull: *mut bool,
 ) -> usize {
-    rs_out(|| {
-        let (value, null) = vec_datum_res(unsafe { &*v }, r, typid, scale)?;
-        unsafe { *isnull = null };
-        Ok(value as usize)
-    })
+    unsafe {
+        rs_out(|| {
+            let (value, null) = vec_datum_res(&*v, r, typid, scale)?;
+            *isnull = null;
+            Ok(value as usize)
+        })
+    }
 }
 
 #[inline]
@@ -477,4 +468,13 @@ pub extern "C" fn sift_agg_result_vec_type(typid: u32) -> u32 {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_result_put(typid: u32, data: *mut c_void, r: u16, d: usize) {
     rs_void(|| result_put_res(typid, data, r, d));
+}
+fn f4_datum_wide(d: usize) -> f64 {
+    sift_pg_base::pg::float4::wide(f32::from_bits(d as u32))
+}
+fn f4_datum(x: f64) -> usize {
+    sift_pg_base::pg::float4::narrow(x).to_bits() as usize
+}
+pub fn datum_numeric_nan_res() -> Result<usize, SiftError> {
+    numeric_wire(&[], 0, 0xC000, 0)
 }

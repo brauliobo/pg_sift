@@ -22,20 +22,15 @@ use crate::plan::bridge::pg::{
 };
 use crate::plan::consts::{F_DATE_PL_INTERVAL, F_ELEM_CONTAINED_BY_RANGE};
 use crate::plan::host::client::read;
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::pb::exports::sift_agg_union_day_shifts;
 use crate::plan::pb::misc_plan::sift_is_agg_scan_excl_join_filter;
 use crate::plan::qual::filter::conjuncts_impl;
 use core::ffi::c_void;
-use core::mem;
-use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use core::{mem, ptr};
 use sift_abi::pg::{DATEOID, INTERVALOID};
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::guard;
 use sift_plan_ir::pg_ast::PgPtr;
@@ -116,11 +111,6 @@ fn jt_has_var(n: *mut sift_abi::PgNode, rti: u32, attno: i16) -> Result<bool, Si
     Ok(false)
 }
 impl UnionCollapseHost for PlIrHost {
-    fn list_append_unique_oid(&mut self, list: PgPtr, oid: u32) -> Result<PgPtr, SiftError> {
-        Ok(PgPtr::new(
-            crate::plan::host::pg::unique_oid(list.raw.cast(), u64::from(oid))?.cast(),
-        ))
-    }
     fn collect_union_arms(&mut self, q: PgPtr, nrtes: i32) -> Result<Vec<PgPtr>, SiftError> {
         let qu = q.raw.cast::<c_void>();
         let setops = read::query_set_operations(qu).cast::<c_void>();
@@ -180,16 +170,6 @@ impl UnionCollapseHost for PlIrHost {
         )?;
         list_free(plist.raw.cast())?;
         Ok(!raises)
-    }
-    fn arm_perminfos_equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
-        pg_equal(
-            (read::query_rteperminfos(a.raw)).cast(),
-            (read::query_rteperminfos(b.raw)).cast(),
-        )
-    }
-    fn setop_ncols(&self, setop: PgPtr) -> usize {
-        list_len(nodes::set_operation((setop.raw).cast())[3] as usize as *mut sift_abi::PgNode)
-            .max(0) as usize
     }
     fn setop_col_is_date(&self, setop: PgPtr, col: usize) -> bool {
         let ct = nodes::set_operation((setop.raw).cast())[3];
@@ -408,9 +388,6 @@ impl UnionCollapseHost for PlIrHost {
             || (inh && catalog::attribute_type(u64::from(relid), 0)?.1 != 0);
         Ok((relid, part_or_inh))
     }
-    fn query_own_aggs_may_raise(&mut self, q: PgPtr) -> Result<bool, SiftError> {
-        Ok(unsafe { agg_query_aggs_may_raise((q.raw).cast()) }.map(u64::from)? != 0)
-    }
     fn rel_exact_bounded(
         &mut self,
         raising_rel: u32,
@@ -603,6 +580,24 @@ impl UnionCollapseHost for PlIrHost {
     fn add_cte_refcount(&mut self, cte: PgPtr, delta: i32) {
         let cur = nodes::cte((cte.raw) as usize as u64)[3] as i64 as i32;
         set::cte_refs((cte.raw).cast(), (cur + delta) as i64 as u64);
+    }
+    fn setop_ncols(&self, setop: PgPtr) -> usize {
+        list_len(nodes::set_operation((setop.raw).cast())[3] as usize as *mut sift_abi::PgNode)
+            .max(0) as usize
+    }
+    fn list_append_unique_oid(&mut self, list: PgPtr, oid: u32) -> Result<PgPtr, SiftError> {
+        Ok(PgPtr::new(
+            crate::plan::host::pg::unique_oid(list.raw.cast(), u64::from(oid))?.cast(),
+        ))
+    }
+    fn arm_perminfos_equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
+        pg_equal(
+            (read::query_rteperminfos(a.raw)).cast(),
+            (read::query_rteperminfos(b.raw)).cast(),
+        )
+    }
+    fn query_own_aggs_may_raise(&mut self, q: PgPtr) -> Result<bool, SiftError> {
+        Ok(unsafe { agg_query_aggs_may_raise((q.raw).cast()) }.map(u64::from)? != 0)
     }
     fn collect_plan_scans(
         &mut self,

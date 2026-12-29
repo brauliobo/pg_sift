@@ -10,8 +10,7 @@ use crate::ile::pg::{
 use crate::ile::{leaf, native};
 use crate::ile_pg_entry;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_pg_agg_abi::core_inset::CSiftAggInSet;

@@ -6,19 +6,16 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::pg_call;
 use crate::plan::host::unnest::node_inspect_hint;
 use crate::plan::unnest::cells::two_dead::coll_det;
-use crate::plan::unnest::host::UNNEST_TAG_CASEEXPR as TAG_CASEEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
-use crate::plan::unnest::host::UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_NULLTEST as TAG_NULLTEST;
-use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_PARAM as TAG_PARAM;
-use crate::plan::unnest::host::UNNEST_TAG_SAOP as TAG_SAOP;
-use crate::plan::unnest::host::UNNEST_TAG_SUBPLAN as TAG_SUBPLAN;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
 use crate::plan::unnest::host::{
     TAG_ALTSUBPLAN, cb_finish, get_tle_by_resno, lappend, lappend_int, list_len, list_member,
     list_nth, list_nth_int, mcxt_switch, mutator_recurse, node_children, node_inspect, pg_copy,
     requests, strip_relabel_const, text_bytes_equal,
+};
+use crate::plan::unnest::host::{
+    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP,
+    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR,
 };
 use crate::plan::unnest::host_plan::safety_flag;
 use core::ffi::{c_int, c_void};

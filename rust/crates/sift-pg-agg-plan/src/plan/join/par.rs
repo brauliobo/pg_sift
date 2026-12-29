@@ -1,12 +1,6 @@
 use crate::plan::common::{c_slice, c_slice_mut};
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use sift_planner::join::exec::{jpar_buf_append, jpar_buf_cap, jpar_next_rec, jpar_worker_budget};
-pub fn sift_rs_jpar_worker_budget(total_budget: u64, nparticipants: u32) -> u64 {
-    jpar_worker_budget(total_budget, nparticipants)
-}
-pub fn sift_rs_jpar_buf_cap(est_build_bytes: u64, total_budget: u64, nparticipants: u32) -> u64 {
-    jpar_buf_cap(est_build_bytes, total_budget, nparticipants)
-}
 #[derive(Debug)]
 pub struct SiftRsJparBufAppendArgs {
     pub data_base: *mut u8,
@@ -79,10 +73,8 @@ pub unsafe fn sift_rs_jpar_next_rec(
         let Some(rec) = jpar_next_rec(buf, off) else {
             return false;
         };
-        {
-            *ko = data_base.add(rec.key_off);
-            *po = data_base.add(rec.pay_off);
-        }
+        *ko = data_base.add(rec.key_off);
+        *po = data_base.add(rec.pay_off);
         *klo = rec.klen;
         *kno = rec.key_null;
         *plo = rec.plen;
@@ -96,4 +88,10 @@ pub unsafe fn sift_rs_jpar_atomic_max_u64(dst: *mut u64, val: u64) {
 pub unsafe fn sift_rs_jpar_atomic_max_u32(dst: *mut u32, val: u32) {
     let atom = unsafe { &*dst.cast::<AtomicU32>() };
     let _ = atom.fetch_max(val, Ordering::AcqRel);
+}
+pub fn sift_rs_jpar_worker_budget(total_budget: u64, nparticipants: u32) -> u64 {
+    jpar_worker_budget(total_budget, nparticipants)
+}
+pub fn sift_rs_jpar_buf_cap(est_build_bytes: u64, total_budget: u64, nparticipants: u32) -> u64 {
+    jpar_buf_cap(est_build_bytes, total_budget, nparticipants)
 }

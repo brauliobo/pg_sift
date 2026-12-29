@@ -23,12 +23,8 @@ use crate::plan::consts::{AGG_REFUSE_WHERE, INDEX_VAR};
 use crate::plan::cte::cols_api;
 use crate::plan::fuse::show::sift_agg_json_length_qual;
 use crate::plan::host::client::read;
-use crate::plan::host::fields;
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::{fields, invoke, rewrite as nodes};
 use crate::plan::pb::exports::card::{sift_agg_compile_text, sift_agg_text_qual};
 use crate::plan::pb::exports::join::{
     sift_agg_marker_joins, sift_agg_marker_take, sift_agg_tests_contains_quals,
@@ -46,14 +42,12 @@ use crate::plan::tail::key_push::{implied_qual_impl, tests_bool_qual_impl};
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_ri;
 use crate::plan::unnest::plan::sift_agg_quals_in_order;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use core::{ptr, slice};
 use sift_abi::agg::SAGG_C_TEXT;
 use sift_abi::pg::{
     BOOLOID, BTLESS_STRATEGY_NUMBER, DATEOID, INT8OID, JSONBOID, NUMERICOID, TIMESTAMPOID, VARHDRSZ,
 };
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftColDef;
 fn stable_op_rs(n: *mut PgNode) -> Result<bool, SiftError> {

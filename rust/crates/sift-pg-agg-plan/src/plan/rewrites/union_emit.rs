@@ -15,12 +15,8 @@ use crate::plan::bridge::pg::{
     vec_to_list,
 };
 use crate::plan::host::client::read;
-use crate::plan::host::fields;
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::{fields, invoke, rewrite as nodes};
 use crate::plan::pb::exports::{sift_agg_make_date_pli, sift_agg_union_day_shifts};
 use crate::plan::rewrites::flat::make_join_expr;
 use core::ffi::c_void;

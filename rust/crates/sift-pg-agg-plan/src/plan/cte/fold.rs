@@ -3,8 +3,6 @@ use crate::ile::jsonb;
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pg_ast::pg_list_from;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
-use crate::plan::cte::leaf::fd_ptr;
-use crate::plan::cte::leaf::fd_set_ptr;
 use crate::plan::cte::leaf::{
     FD_CVIO_ARG, FD_CVIO_RETTYPE, FD_Q_CTES, FD_Q_HAVING, FD_Q_JOINTREE, FD_Q_LIMIT_CNT,
     FD_Q_LIMIT_OFF, FD_Q_RTABLE, FD_Q_SETOPS, FD_Q_TLIST, FD_ROWCMP_OPNOS, FD_RTE_FUNCS,
@@ -14,6 +12,7 @@ use crate::plan::cte::leaf::{
     PL_FIRST_NORMAL_OID, fd_get, fd_set, node_tags, p_lappend, p_list_free, p_list_len,
     p_list_make3, p_list_make5, p_list_nth, p_list_nth_oid, p_list_vec, with_folded_cache_mut,
 };
+use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::cte::tree::{
     WalkCtrl, dummy_cte_rte, no_sql_func, planner_replaces, postagg_raises, strip_sublinks,
     walk_expr,

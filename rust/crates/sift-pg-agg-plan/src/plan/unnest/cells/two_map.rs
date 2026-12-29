@@ -17,8 +17,7 @@ use crate::plan::unnest::cells::two::{
     resolve_sub_var, two_bin_pred, two_filter_eq_ok, two_inner_ok,
 };
 use crate::plan::unnest::cells::two_bind::jexpr_injective_dim_pay_inner;
-use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
+use crate::plan::unnest::host::{UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_VAR as TAG_VAR};
 use crate::plan::unnest::host::{
     agg_key_generic, agg_type_native, bms_is_member, list_len, list_nth, mcxt_alloc, node_inspect,
     pg_equal, pg_globals, strip_relabel_const, text_bytes_equal,

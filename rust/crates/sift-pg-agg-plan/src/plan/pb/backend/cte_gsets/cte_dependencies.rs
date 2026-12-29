@@ -1,12 +1,8 @@
 use super::*;
 use crate::plan::cte::scan;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
-use crate::plan::host::client::read;
+use crate::plan::host::client::{
+    fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, read,
+};
 use crate::plan::host::{invoke, pg};
 #[derive(Default)]
 pub(crate) struct WalkFlags {
@@ -293,7 +289,7 @@ impl ValuesRelation {
         let er = fd_ptr(rt, FD_RANGETBLENTRY_EREF);
         let ifc = fd_get(rt, FD_RANGETBLENTRY_INFROMCL);
         let cpy = |v: *mut sift_abi::PgNode| -> Result<*mut sift_abi::PgNode, SiftError> {
-            Ok(pg::ast_copy(v)?)
+            pg::ast_copy(v)
         };
         fd_set(vr, FD_RANGETBLENTRY_RTEKIND, 5);
         fd_set_ptr(vr, FD_RANGETBLENTRY_VALUES_LISTS, vl);

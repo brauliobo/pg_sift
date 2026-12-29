@@ -6,9 +6,7 @@ use super::cat_walk::{
     var_mut_cb,
 };
 use super::u2p;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::{fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::pg;
@@ -17,9 +15,6 @@ use crate::plan::host::scope::summary;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-pub fn sort_expression(a: u64, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::sort_expression(u2p(a), u2p(b))?)
-}
 pub fn cat_ap_var_mut_cb(
     a: u64,
     b: u64,
@@ -50,27 +45,6 @@ pub fn cat_ap_var_mut_cb(
     }
     Ok(((res) as usize as u64, u64::from(mcx.ok)))
 }
-pub fn walk_expr_children(a: u64) -> Result<u64, SiftError> {
-    Ok((pg::walk_expr_children(u2p(a))?) as usize as u64)
-}
-pub fn table_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = pg::table_open(a, 1)?;
-    Ok(ap)
-}
-pub fn table_close(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError> {
-    pg::table_close(a, value0 as i64)?;
-    Ok(())
-}
-pub fn change_vars(a: u64, b: u64, value0: u64) -> Result<(), SiftError> {
-    pg::ast_change_vars(u2p(a), b, value0, 0)?;
-    Ok(())
-}
-pub fn make_integer(a: u64) -> Result<u64, SiftError> {
-    Ok((pg::make_integer(a as i64)?) as usize as u64)
-}
-pub fn make_string(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok((pg::make_string(a, 1)?) as usize as u64)
-}
 pub fn make_var(
     a: u64,
     value0: u64,
@@ -88,46 +62,6 @@ pub fn make_var(
     )?;
 
     Ok(v)
-}
-pub fn empty_target() -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::empty_target()?)
-}
-pub fn add_column(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    pg::add_column(a, value0, 0)?;
-    Ok(())
-}
-pub fn cost_target(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    pg::cost_target(a, value0)?;
-    Ok(())
-}
-pub fn project_path(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: u64,
-    value2: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::project_path(a, value0, u2p(value1), value2)?)
-}
-pub fn deparse(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = pg::deparse(a, value0, u64::from(value1 != 0), 0)?;
-    Ok(ap)
-}
-pub fn deparse_planning(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    summary::deparse_planning(a, b, value0 != 0)
 }
 pub fn cat_ap_make_var(
     value0: u64,
@@ -147,27 +81,6 @@ pub fn cat_ap_make_var(
     fd_set(v, FD_VAR_VARATTNOSYN, value4);
     Ok(v)
 }
-pub fn make_const(
-    a: u64,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value4: u64,
-    value5: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::make_const(
-        a,
-        i64::from(value5 as i32),
-        value0,
-        value1 as i64,
-        value2,
-        0,
-        u64::from(value4 != 0),
-    )?)
-}
-pub fn relabel(a: *mut sift_abi::PgNode, value1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::relabel(a, 25, i64::from(value1 as i32), 100, 2)?)
-}
 pub fn nulltest_arg_fields(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let nt = new_node(
         9,
@@ -178,37 +91,6 @@ pub fn nulltest_arg_fields(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::Pg
     )?;
     Ok(nt)
 }
-pub fn target_entry(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::target_entry(a, value0 as i64, ptr::null_mut(), 0, 0)?)
-}
-pub fn single_rel_query(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(checks::single_rel_query(a, value0, value1)?)
-}
-pub fn cat_ap_deparse(
-    a: *mut sift_abi::PgNode,
-    b: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = pg::deparse(a, b, 0, 0)?;
-    Ok(ap)
-}
-pub fn index_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = pg::index_open(a, 1)?;
-    Ok(ap)
-}
-pub fn index_close(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError> {
-    pg::index_close(a, value0 as i64)?;
-    Ok(())
-}
-pub fn tle_by_resno(a: *mut sift_abi::PgNode, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::ast_tle_by_resno(a, b as i64))
-}
 pub fn cat_ap_reads_rel_cb(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
     let mut rcx = ReadsRelCtx { rel: b as u32 };
     let mut st = SiftStatus::Ok;
@@ -218,67 +100,6 @@ pub fn cat_ap_reads_rel_cb(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, Sift
         return Err(SiftError::from_err_buf(st, &eb));
     }
     Ok(u64::from(hit))
-}
-pub fn null_const(a: u64, value0: u64, value1: u64) -> Result<u64, SiftError> {
-    Ok((pg::null_const(a, i64::from(value0 as i32), value1)?) as usize as u64)
-}
-pub fn eval_const(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
-    Ok(cat_ops::eval_const(a, b)?)
-}
-pub fn join_rel(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::join_rel(a, value0)?)
-}
-pub fn custom_path(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-    value2: u64,
-    value3: *mut sift_abi::PgNode,
-    value4: *mut sift_abi::PgNode,
-    value5: u64,
-    value6: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::custom_path(
-        a,
-        value3,
-        value4,
-        u2p(value5),
-        value6,
-        f64::from_bits(value0),
-        f64::from_bits(value1),
-        f64::from_bits(value2),
-    )?)
-}
-pub fn target_from_list(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::target_from_list(a)?)
-}
-pub fn postgres_path(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-    value2: *mut sift_abi::PgNode,
-    value3: *mut sift_abi::PgNode,
-    value4: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::postgres_path(
-        a,
-        value0,
-        value1,
-        value2,
-        value3,
-        f64::from_bits(value4),
-    )?)
-}
-pub fn sort_path(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: u64,
-    value2: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::sort_path(a, value0, u2p(value1), value2, -1.0)?)
 }
 pub fn set_path_startup_cost_fields(
     a: *mut sift_abi::PgNode,
@@ -300,10 +121,6 @@ pub fn set_path_pathkeys_fields(
     fd_set(a, FD_PATH_PATHKEYS, value0);
     fd_set(a, FD_CUSTOMPATH_CUSTOM_PATHS, value1);
     fd_set(a, FD_CUSTOMPATH_CUSTOM_PRIVATE, value2);
-    Ok(())
-}
-pub fn add_path(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    pg::add_path(a, value0)?;
     Ok(())
 }
 pub fn set_plan_targetlist_fields(
@@ -342,19 +159,6 @@ pub fn append_oid(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError
     let nw = pg::append_oid(cur, value0)?;
     fd_set_ptr(glob, FD_PLANNERGLOBAL_RELATIONOIDS, nw);
     Ok(())
-}
-pub fn set_reloptinfo_pathlist(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    fd_set_ptr(a, FD_RELOPTINFO_PATHLIST, value0);
-    Ok(())
-}
-pub fn copy_path(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::copy_path(a)?)
-}
-pub fn copy_target(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::copy_target(a)?)
 }
 pub fn cat_ap_set_path_pathkeys_fields(
     a: *mut sift_abi::PgNode,
@@ -398,9 +202,6 @@ pub fn source_close(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftErr
     }
     Ok(())
 }
-pub fn boolean_node(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::boolean_node(a)?)
-}
 pub fn rel_misc_try_index_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let out = cat_ops::rel_misc_try_index_open(a, 1)?;
     Ok(out[0] as usize as *mut sift_abi::PgNode)
@@ -422,9 +223,207 @@ pub fn cat_ap_sublink_id_cb(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, Sif
         (-1i64) as u64
     })
 }
+pub fn sort_expression(a: u64, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::sort_expression(u2p(a), u2p(b))
+}
+pub fn walk_expr_children(a: u64) -> Result<u64, SiftError> {
+    Ok((pg::walk_expr_children(u2p(a))?) as usize as u64)
+}
+pub fn table_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::table_open(a, 1)
+}
+pub fn make_integer(a: u64) -> Result<u64, SiftError> {
+    Ok((pg::make_integer(a as i64)?) as usize as u64)
+}
+pub fn empty_target() -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::empty_target()
+}
+pub fn make_const(
+    a: u64,
+    value0: u64,
+    value1: u64,
+    value2: u64,
+    value4: u64,
+    value5: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(pg::make_const(
+        a,
+        i64::from(value5 as i32),
+        value0,
+        value1 as i64,
+        value2,
+        0,
+        u64::from(value4 != 0),
+    )?)
+}
+pub fn index_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::index_open(a, 1)
+}
+pub fn null_const(a: u64, value0: u64, value1: u64) -> Result<u64, SiftError> {
+    Ok((pg::null_const(a, i64::from(value0 as i32), value1)?) as usize as u64)
+}
+pub fn boolean_node(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::boolean_node(a)
+}
 pub fn relation_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = pg::relation_open(a, 1, u64::from(3 == 4))?;
-    Ok(ap)
+    pg::relation_open(a, 1, u64::from(3 == 4))
+}
+pub fn float_node(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::float_node(f64::from_bits(a))
+}
+pub fn cat_ap_relation_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::relation_open(a, 1, u64::from(4 == 4))
+}
+pub fn table_close(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError> {
+    pg::table_close(a, value0 as i64)?;
+    Ok(())
+}
+pub fn change_vars(a: u64, b: u64, value0: u64) -> Result<(), SiftError> {
+    pg::ast_change_vars(u2p(a), b, value0, 0)?;
+    Ok(())
+}
+pub fn make_string(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+    Ok((pg::make_string(a, 1)?) as usize as u64)
+}
+pub fn add_column(
+    a: *mut sift_abi::PgNode,
+    value0: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    pg::add_column(a, value0, 0)?;
+    Ok(())
+}
+pub fn cost_target(
+    a: *mut sift_abi::PgNode,
+    value0: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    pg::cost_target(a, value0)?;
+    Ok(())
+}
+pub fn project_path(
+    a: *mut sift_abi::PgNode,
+    value0: *mut sift_abi::PgNode,
+    value1: u64,
+    value2: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::project_path(a, value0, u2p(value1), value2)
+}
+pub fn deparse(
+    a: *mut sift_abi::PgNode,
+    value0: u64,
+    value1: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::deparse(a, value0, u64::from(value1 != 0), 0)
+}
+pub fn deparse_planning(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+    value0: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    summary::deparse_planning(a, b, value0 != 0)
+}
+pub fn relabel(a: *mut sift_abi::PgNode, value1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::relabel(a, 25, i64::from(value1 as i32), 100, 2)
+}
+pub fn target_entry(
+    a: *mut sift_abi::PgNode,
+    value0: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::target_entry(a, value0 as i64, ptr::null_mut(), 0, 0)
+}
+pub fn single_rel_query(
+    a: *mut sift_abi::PgNode,
+    value0: *mut sift_abi::PgNode,
+    value1: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    checks::single_rel_query(a, value0, value1)
+}
+pub fn cat_ap_deparse(
+    a: *mut sift_abi::PgNode,
+    b: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::deparse(a, b, 0, 0)
+}
+pub fn index_close(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError> {
+    pg::index_close(a, value0 as i64)?;
+    Ok(())
+}
+pub fn tle_by_resno(a: *mut sift_abi::PgNode, b: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(pg::ast_tle_by_resno(a, b as i64))
+}
+pub fn eval_const(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
+    Ok(cat_ops::eval_const(a, b)?)
+}
+pub fn join_rel(
+    a: *mut sift_abi::PgNode,
+    value0: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::join_rel(a, value0)
+}
+pub fn custom_path(
+    a: *mut sift_abi::PgNode,
+    value0: u64,
+    value1: u64,
+    value2: u64,
+    value3: *mut sift_abi::PgNode,
+    value4: *mut sift_abi::PgNode,
+    value5: u64,
+    value6: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(pg::custom_path(
+        a,
+        value3,
+        value4,
+        u2p(value5),
+        value6,
+        f64::from_bits(value0),
+        f64::from_bits(value1),
+        f64::from_bits(value2),
+    )?)
+}
+pub fn target_from_list(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::target_from_list(a)
+}
+pub fn postgres_path(
+    a: *mut sift_abi::PgNode,
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+    value2: *mut sift_abi::PgNode,
+    value3: *mut sift_abi::PgNode,
+    value4: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(pg::postgres_path(
+        a,
+        value0,
+        value1,
+        value2,
+        value3,
+        f64::from_bits(value4),
+    )?)
+}
+pub fn sort_path(
+    a: *mut sift_abi::PgNode,
+    value0: *mut sift_abi::PgNode,
+    value1: u64,
+    value2: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::sort_path(a, value0, u2p(value1), value2, -1.0)
+}
+pub fn add_path(a: *mut sift_abi::PgNode, value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    pg::add_path(a, value0)?;
+    Ok(())
+}
+pub fn set_reloptinfo_pathlist(
+    a: *mut sift_abi::PgNode,
+    value0: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    fd_set_ptr(a, FD_RELOPTINFO_PATHLIST, value0);
+    Ok(())
+}
+pub fn copy_path(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::copy_path(a)
+}
+pub fn copy_target(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::copy_target(a)
 }
 pub fn relation_close(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     pg::relation_close(a, 1)?;
@@ -440,7 +439,7 @@ pub fn unique_path(
     value1: *mut sift_abi::PgNode,
     value2: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::unique_path(a, value0, value1, value2)?)
+    pg::unique_path(a, value0, value1, value2)
 }
 pub fn set_reloptinfo_rows(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError> {
     fd_set(a, FD_RELOPTINFO_ROWS, value0);
@@ -449,11 +448,4 @@ pub fn set_reloptinfo_rows(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), 
 pub fn set_path_rows(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError> {
     fd_set(a, FD_PATH_ROWS, value0);
     Ok(())
-}
-pub fn float_node(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::float_node(f64::from_bits(a))?)
-}
-pub fn cat_ap_relation_open(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = pg::relation_open(a, 1, u64::from(4 == 4))?;
-    Ok(ap)
 }

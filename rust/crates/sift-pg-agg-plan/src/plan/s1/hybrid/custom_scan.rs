@@ -1,14 +1,8 @@
 use super::*;
-use crate::ile::host_spec;
-use crate::ile::safety_pred;
-use crate::ile::unique_key;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_length;
-use crate::plan::host::client::list_node;
+use crate::ile::{host_spec, safety_pred, unique_key};
+use crate::plan::host::client::{
+    fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_length, list_node,
+};
 use crate::plan::host::inlines::scalar_array;
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, pg};
@@ -22,15 +16,6 @@ pub fn is_score_expr(a0: *mut sift_abi::PgNode, a1: u64) -> Result<u64, SiftErro
         (&raw mut im).cast(),
     )?;
     Ok(ok | (u64::from(im) << 1))
-}
-pub fn restrictinfo_clause(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(fd_ptr(a0, FD_RESTRICTINFO_CLAUSE))
-}
-pub fn append_unique(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::append_unique(a0, a1)?)
 }
 pub fn target_member(
     a0: *mut sift_abi::PgNode,
@@ -226,9 +211,6 @@ pub fn query_has_extern_param(a0: *mut sift_abi::PgNode) -> Result<(u64, u64), S
     };
     Ok((out[0], out[1]))
 }
-pub fn hyb_acl_push_max(a0: u64, a1: u64) -> Result<u64, SiftError> {
-    Ok(crate::plan::host::inlines::sift_hyb_acl_push_max(a0 as i64, a1 as i64) as u64)
-}
 pub fn hyb_plan_list_ptr(a0: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
@@ -274,17 +256,6 @@ pub fn booleantest_location_fields(a0: *mut sift_abi::PgNode) -> Result<(u64, u6
         bt
     };
     Ok((out[0], out[1]))
-}
-pub fn relation_open(a0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = pg::relation_open(a0, 1, 0)?;
-    Ok(ap)
-}
-pub fn relation_close(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    pg::relation_close(a0, 1)?;
-    Ok(())
-}
-pub fn att_not_null(a0: u64, a1: u64) -> Result<u64, SiftError> {
-    Ok(unique_key::att_not_null_impl(a0 as u32, a1 as i32).map(u64::from)?)
 }
 pub fn hyb_plan_copy(
     a0: *mut sift_abi::PgNode,
@@ -348,26 +319,6 @@ pub fn s1_cb(a0: u64, f: &mut [f64; 4]) -> Result<(u64, u64, u64), SiftError> {
         u64::from(m == m1 || m == m2)
     };
     Ok((out[0], out[1], out[2]))
-}
-pub fn custompath_custom_private(
-    a0: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(fd_ptr(a0, FD_CUSTOMPATH_CUSTOM_PRIVATE))
-}
-pub fn list_member(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(pg::list_member(a0, a1)?)
-}
-pub fn score_outputs(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    a2: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_ptr(
-        crate::hooks::score_outputs as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        a2,
-    )?)
 }
 pub fn make_or_copy(
     a0: *mut sift_abi::PgNode,
@@ -465,4 +416,39 @@ pub fn add_aggregate_path(
         )?;
     }
     Ok(ngroup)
+}
+pub fn hyb_acl_push_max(a0: u64, a1: u64) -> Result<u64, SiftError> {
+    Ok(crate::plan::host::inlines::sift_hyb_acl_push_max(a0 as i64, a1 as i64) as u64)
+}
+pub fn relation_open(a0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::relation_open(a0, 1, 0)
+}
+pub fn att_not_null(a0: u64, a1: u64) -> Result<u64, SiftError> {
+    Ok(unique_key::att_not_null_impl(a0 as u32, a1 as i32).map(u64::from)?)
+}
+pub fn restrictinfo_clause(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(fd_ptr(a0, FD_RESTRICTINFO_CLAUSE))
+}
+pub(crate) use pg::append_unique;
+pub fn relation_close(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    pg::relation_close(a0, 1)?;
+    Ok(())
+}
+pub fn custompath_custom_private(
+    a0: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(fd_ptr(a0, FD_CUSTOMPATH_CUSTOM_PRIVATE))
+}
+pub(crate) use pg::list_member;
+pub fn score_outputs(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(invoke::ptr_ptr_ptr_ptr(
+        crate::hooks::score_outputs as *mut sift_abi::PgNode,
+        a0,
+        a1,
+        a2,
+    )?)
 }

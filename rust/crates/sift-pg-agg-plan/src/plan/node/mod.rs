@@ -60,12 +60,6 @@ use sift_pg_agg_abi::externs::sift_host_mcxt_register_cb;
 pub use sift_pg_agg_exec::consts::{SIFT_AGG_MAX_KEYS, SSO_SCAN};
 use std::ffi::CString;
 pub mod ca;
-pub fn reset_expr(ctx: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe { pwt_pg_leaves::c_try(|| pg_sys::sift_plan_reset(ctx.cast())) }
-}
-pub fn clear_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
-    unsafe { pwt_pg_leaves::c_try(|| sift_pg_agg_abi::externs::sift_tgv_clear_slot(slot)) }
-}
 #[inline]
 pub fn hbytes_put(
     buf: *mut sift_abi::PgNode,
@@ -236,10 +230,6 @@ pub fn base_type(typid: u32) -> Result<u32, SiftError> {
         Ok(typid)
     }
 }
-#[inline]
-pub fn text_bytes_equal(collid: u32) -> Result<bool, SiftError> {
-    Ok(native_ast::byte_equal(u32::from(collid))? != 0)
-}
 pub use crate::hooks::sift_r3_sp_agg_class as agg_class;
 #[inline]
 pub(crate) fn pg_gucs() -> Result<ca::Budgets, SiftError> {
@@ -253,10 +243,6 @@ pub fn pg_list_len(list: *const PgList) -> Result<usize, SiftError> {
         return Ok(0);
     }
     Ok(pg_fields::length(list as *const _) as usize)
-}
-#[inline]
-pub fn pg_list_nth(list: *const PgList, idx: usize) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg_fields::nth(list as *const _, idx as i64))
 }
 #[inline]
 pub fn pg_list_nth_int(list: *const PgList, idx: usize) -> Result<i32, SiftError> {
@@ -343,12 +329,6 @@ pub fn pg_bms_subset(
     let a = sift_pg_base::req!(ca::Members; flag0: true, arg0: sub.cast_mut(), arg1: sup.cast_mut().cast()).run()?;
     Ok(a.index1 != 0)
 }
-#[inline]
-pub fn cstring_lossy(s: &str) -> CString {
-    CString::new(s).unwrap_or_else(|_| {
-        CString::new(s.replace('\0', " ")).unwrap_or_else(|_| CString::default())
-    })
-}
 pub fn arm_state(
     state: *mut sift_abi::PgNode,
 ) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
@@ -366,15 +346,6 @@ pub fn arm_tree(plan: *mut sift_abi::PgNode) -> Result<(bool, *mut sift_abi::PgN
 pub fn arm_details(plan: *mut sift_abi::PgNode) -> Result<(u32, u32, bool), SiftError> {
     let s = snapshot::plan_details(plan)?;
     Ok((s.kind, s.subtype, s.aggregate))
-}
-pub fn group_sort_ref(clause: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
-    Ok(ca::Sortref {
-        oid0: 3,
-        arg1: clause,
-        ..Default::default()
-    }
-    .run()?
-    .oid2)
 }
 pub fn scan_plan_qual(
     state: *mut sift_abi::PgNode,
@@ -395,6 +366,32 @@ pub fn dimension_path(
     .run()?
     .arg2
     .cast())
+}
+pub fn text_bytes_equal(collid: u32) -> Result<bool, SiftError> {
+    Ok(native_ast::byte_equal(u32::from(collid))? != 0)
+}
+pub fn pg_list_nth(list: *const PgList, idx: usize) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(pg_fields::nth(list as *const _, idx as i64))
+}
+pub fn cstring_lossy(s: &str) -> CString {
+    CString::new(s).unwrap_or_else(|_| {
+        CString::new(s.replace('\0', " ")).unwrap_or_else(|_| CString::default())
+    })
+}
+pub fn reset_expr(ctx: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    unsafe { pwt_pg_leaves::c_try(|| pg_sys::sift_plan_reset(ctx.cast())) }
+}
+pub fn clear_slot(slot: *mut sift_abi::HostSlot) -> Result<(), SiftError> {
+    unsafe { pwt_pg_leaves::c_try(|| sift_pg_agg_abi::externs::sift_tgv_clear_slot(slot)) }
+}
+pub fn group_sort_ref(clause: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
+    Ok(ca::Sortref {
+        oid0: 3,
+        arg1: clause,
+        ..Default::default()
+    }
+    .run()?
+    .oid2)
 }
 pub fn projection_context(
     expr_context: *mut sift_abi::PgExprContext,

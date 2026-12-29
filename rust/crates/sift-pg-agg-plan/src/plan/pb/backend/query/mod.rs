@@ -8,8 +8,7 @@ use crate::plan::cost::model::SiftRsPbCostParams;
 use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, list_length, node_tags, read};
 use crate::plan::host::fields::*;
-use crate::plan::host::inspect;
-use crate::plan::host::snapshot;
+use crate::plan::host::{inspect, snapshot};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgList;
@@ -206,15 +205,6 @@ macro_rules! planner_setting {
 planner_setting!(explain_refusals, sift_ap_set_explain_refusals);
 planner_setting!(without_agg, sift_ap_set_without_agg);
 planner_setting!(hashjoin, sift_ap_set_hashjoin);
-pub fn pivot_filters() -> u64 {
-    (snapshot::scan_settings().flags >> 8) & 0xffff
-}
-pub fn text_arms() -> u64 {
-    (snapshot::scan_settings().flags >> 24) & 0xffff
-}
-pub fn window_offset() -> u64 {
-    (snapshot::scan_settings().flags >> 40) & 0xffff
-}
 #[derive(Clone, Copy, Debug, Default)]
 pub struct CatalogOids {
     pub col_am: u64,
@@ -356,19 +346,6 @@ pub struct QueryLists {
     pub ctes: *mut sift_abi::PgNode,
     pub jointree: *mut sift_abi::PgNode,
     pub set_operations: *mut sift_abi::PgNode,
-}
-#[inline]
-pub fn query_lists(p0: *mut sift_abi::PgNode) -> QueryLists {
-    QueryLists {
-        targets: read::query_target_list(p0),
-        groups: read::query_group_clause(p0).cast(),
-        grouping_sets: read::query_grouping_sets(p0),
-        distinct: read::query_distinct_clause(p0).cast(),
-        having: read::query_having_qual(p0).cast(),
-        ctes: read::query_cte_list(p0).cast(),
-        jointree: read::query_jointree(p0).cast(),
-        set_operations: read::query_set_operations(p0).cast(),
-    }
 }
 #[derive(Clone, Copy, Debug, Default)]
 pub struct RelInfo {
@@ -562,18 +539,6 @@ pub struct VarInfo {
     pub attno: i64,
     pub typmod: i64,
 }
-#[inline]
-pub fn var_info(p0: *mut sift_abi::PgNode) -> VarInfo {
-    VarInfo {
-        nulling_rels: read::var_nulling(p0).cast(),
-        varno: read::var_no(p0),
-        typid: read::var_type(p0),
-        levelsup: read::var_levelsup(p0),
-        collation: read::var_collid(p0),
-        attno: read::var_attno(p0) as i64,
-        typmod: read::var_typmod(p0) as i64,
-    }
-}
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ConstInfo {
     pub typid: u64,
@@ -627,5 +592,37 @@ pub fn const_info(p0: *mut sift_abi::PgNode) -> ConstInfo {
         integer: iv,
         len: clen as i64,
         float: dv,
+    }
+}
+pub fn pivot_filters() -> u64 {
+    (snapshot::scan_settings().flags >> 8) & 0xffff
+}
+pub fn text_arms() -> u64 {
+    (snapshot::scan_settings().flags >> 24) & 0xffff
+}
+pub fn window_offset() -> u64 {
+    (snapshot::scan_settings().flags >> 40) & 0xffff
+}
+pub fn query_lists(p0: *mut sift_abi::PgNode) -> QueryLists {
+    QueryLists {
+        targets: read::query_target_list(p0),
+        groups: read::query_group_clause(p0).cast(),
+        grouping_sets: read::query_grouping_sets(p0),
+        distinct: read::query_distinct_clause(p0).cast(),
+        having: read::query_having_qual(p0).cast(),
+        ctes: read::query_cte_list(p0).cast(),
+        jointree: read::query_jointree(p0).cast(),
+        set_operations: read::query_set_operations(p0).cast(),
+    }
+}
+pub fn var_info(p0: *mut sift_abi::PgNode) -> VarInfo {
+    VarInfo {
+        nulling_rels: read::var_nulling(p0).cast(),
+        varno: read::var_no(p0),
+        typid: read::var_type(p0),
+        levelsup: read::var_levelsup(p0),
+        collation: read::var_collid(p0),
+        attno: read::var_attno(p0) as i64,
+        typmod: read::var_typmod(p0) as i64,
     }
 }

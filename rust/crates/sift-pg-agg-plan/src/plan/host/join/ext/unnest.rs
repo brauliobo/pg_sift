@@ -1,4 +1,17 @@
 use super::*;
+pub fn unnest_pairs_cost(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    // SAFETY: `a` is a live `CAggPlan` and `b` is a live `RelOptInfo`.
+    Ok(unsafe { crate::plan::unnest::plan_cost::unnest_pairs_cost_inner(a, b.cast()) }?.to_bits())
+}
+pub fn unnest_ready(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+    // SAFETY: `a` is a live `CAggPlan`.
+    Ok(u64::from(unsafe {
+        crate::plan::unnest::plan::unnest_ready_inner(a)
+    }?))
+}
 pub fn series_quals(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(unsafe { sift_agg_series_quals((a).cast()) }.map(u64::from)?)
 }
@@ -7,13 +20,6 @@ pub fn series_cost(a: u64) -> Result<u64, SiftError> {
         sift_agg_series_cost as *mut sift_abi::PgNode,
         a,
     )?)
-}
-pub fn unnest_pairs_cost(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    // SAFETY: `a` is a live `CAggPlan` and `b` is a live `RelOptInfo`.
-    Ok(unsafe { crate::plan::unnest::plan_cost::unnest_pairs_cost_inner(a, b.cast()) }?.to_bits())
 }
 pub fn unnest_rte_joined(
     a: *mut sift_abi::PgNode,
@@ -86,12 +92,6 @@ pub fn unnest_seed_test_dims(
         a,
         b,
     )?)
-}
-pub fn unnest_ready(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    // SAFETY: `a` is a live `CAggPlan`.
-    Ok(u64::from(unsafe {
-        crate::plan::unnest::plan::unnest_ready_inner(a)
-    }?))
 }
 pub fn unnest_column(
     a: *mut sift_abi::PgNode,

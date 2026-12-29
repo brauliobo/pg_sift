@@ -1,10 +1,7 @@
 #![cfg(feature = "host-pg")]
 use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::bridge::pg_ast::PgCteHost;
-use crate::plan::bridge::pg_ast::pg_list_from;
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::cte::engines::resolve_values_rtes_rs;
-use crate::plan::cte::leaf::fd_ptr;
-use crate::plan::cte::leaf::fd_set_ptr;
 use crate::plan::cte::leaf::{
     FD_CC_COPIES, FD_CC_READ, FD_CR_BODY_COPIES, FD_CR_COPIES, FD_CR_DEPS, FD_CR_EXP_COPIES,
     FD_CR_INLINED, FD_CR_MAT_AGG, FD_CR_RAISES, FD_CR_RAISES_BELOW, FD_CR_SCANNABLE, FD_CTE_NAME,
@@ -17,6 +14,7 @@ use crate::plan::cte::leaf::{
     cstr_u64, fd_get, folded_cache_new, node_tags, p_lappend, p_list_free, p_list_len, p_list_nth,
     p_list_slice, with_cstr,
 };
+use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::cte::tree::{PlanWalkAct, body_may_raise, stmt_walk};
 use crate::plan::host::client;
 use crate::plan::host::client::read;
@@ -142,19 +140,6 @@ pub fn tuplestore_cost_rs(
     ))
 }
 impl CteScanHost for PgCteHost {
-    fn rel_scannable_memo(&mut self, memo: PgPtr, relid: u32) -> Result<bool, SiftError> {
-        Ok(!cte::plan(&[
-            5,
-            (memo.raw) as usize as u64,
-            u64::from(relid),
-            0,
-            0,
-            0,
-            0,
-            0,
-        ])?[0]
-            .is_null())
-    }
     fn register_ctes(&mut self, memo: PgPtr, q: PgPtr) -> Result<(), SiftError> {
         cte::plan(&[6, (memo.raw) as usize as u64, 0, 0, 0, 0, 0, 0])?;
         let wq = p_lappend(
@@ -363,12 +348,6 @@ impl CteScanHost for PgCteHost {
             super::leaf::child(sl, FD_SL_TESTEXPR),
         )
     }
-    fn query_has_recursive(&self, q: PgPtr) -> bool {
-        client::fd_get(q.raw.cast(), FD_Q_HAS_REC) != 0
-    }
-    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
-        run_cte_inlined(self, cte)
-    }
     fn move_reader_inline_cte(&mut self, rte: PgPtr, cte: PgPtr) -> Result<(), SiftError> {
         let lvl = client::fd_get(rte.raw.cast(), FD_RTE_CTE_LVL);
         let cq = client::fd_ptr(cte.raw.cast(), FD_CTE_QUERY);
@@ -398,9 +377,6 @@ impl CteScanHost for PgCteHost {
         client::fd_set_ptr(q.raw.cast(), FD_Q_CTES, nl);
         Ok(())
     }
-    fn rte_is_tablefunc(&self, rte: PgPtr) -> bool {
-        read::rte_kind(rte.raw) == PG_RTE_TABLEFUNC
-    }
     fn cte_targetlist_may_raise(&mut self, body: PgPtr) -> Result<bool, SiftError> {
         let q_sz = (expressions::plan_sizes()? >> 32) & 0xffff;
         let nq = expressions::alloc_zero(q_sz)?.cast::<PgNode>();
@@ -413,7 +389,29 @@ impl CteScanHost for PgCteHost {
         pg::free(nq.cast::<sift_abi::PgNode>())?;
         Ok(r)
     }
+    fn query_has_recursive(&self, q: PgPtr) -> bool {
+        client::fd_get(q.raw.cast(), FD_Q_HAS_REC) != 0
+    }
+    fn rte_is_tablefunc(&self, rte: PgPtr) -> bool {
+        read::rte_kind(rte.raw) == PG_RTE_TABLEFUNC
+    }
     fn cte_read_max_steps(&self) -> u64 {
         snapshot::plan_limits().cte_steps
+    }
+    fn rel_scannable_memo(&mut self, memo: PgPtr, relid: u32) -> Result<bool, SiftError> {
+        Ok(!cte::plan(&[
+            5,
+            (memo.raw) as usize as u64,
+            u64::from(relid),
+            0,
+            0,
+            0,
+            0,
+            0,
+        ])?[0]
+            .is_null())
+    }
+    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
+        run_cte_inlined(self, cte)
     }
 }

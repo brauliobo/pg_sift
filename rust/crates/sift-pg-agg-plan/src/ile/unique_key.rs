@@ -15,8 +15,7 @@ use crate::ile_pg_entry;
 use crate::plan::consts::SIFT_AGG_UNIQUE_KEYS;
 use crate::plan::host::client;
 use core::ffi::{c_int, c_void};
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_abi::PgList;
 use sift_abi::pg::BTEQUAL_STRATEGY_NUMBER;
 use sift_host::SiftError;
@@ -386,10 +385,8 @@ pub unsafe fn sift_agg_rel_unique_on(
     n: c_int,
     keys: *const CSiftAggKey,
 ) -> Result<bool, sift_host::SiftError> {
-    {
-        let ks = unsafe { opt_slice(keys, n.max(0) as usize) };
-        rel_unique_on_impl(rel.cast(), ks)
-    }
+    let ks = unsafe { opt_slice(keys, n.max(0) as usize) };
+    rel_unique_on_impl(rel.cast(), ks)
 }
 pub fn query_one_row_at_most_impl(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let fl = native_ast::query_flags(q.cast());
@@ -482,82 +479,79 @@ pub unsafe fn sift_agg_rel_unique_in_bound(
     rel: *const c_void,
     max_rows: *mut u32,
 ) -> Result<bool, sift_host::SiftError> {
-    {
-        let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
-        let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
-        if br.is_null() || ixs.is_null() {
-            return Ok(false);
-        }
-        let (mut ustate, mut found) = (0i32, false);
-        let mut best = u32::MAX;
-        for i in 0..list_len(br.cast_const().cast())? {
-            let cl = u64_ptr::<c_void>(
-                native::restriction_raw(list_nth(br.cast_const().cast(), i)?)?[0],
-            );
-            if node_tag(cl.cast_const().cast())? != TAG_SCALAR_ARRAY_OP {
-                continue;
-            }
-            let s0 = native_ast::scalar_op(cl.cast());
-            let args = u64_ptr::<sift_abi::PgNode>(native_ast::scalar_args(cl.cast()));
-            if (s0 >> 32) == 0
-                || list_len(args.cast_const().cast())? != 2
-                || node_tag(list_nth(args.cast_const().cast(), 1)?)? != TAG_CONST
-            {
-                continue;
-            }
-            if ustate == 0 {
-                ustate = -1;
-                for j in 0..list_len(ixs.cast_const().cast())? {
-                    let iw = native::join_path_raw(
-                        1,
-                        list_nth(ixs.cast_const().cast(), j)?,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                        0,
-                    )?;
-                    if (iw[0] & 1) != 0 && (iw[0] & 2) != 0 && (iw[0] & 4) == 0 && iw[1] > 0 {
-                        ustate = 1;
-                        break;
-                    }
-                }
-                if ustate < 0 {
-                    return Ok(false);
-                }
-            }
-            let key = [CSiftAggKey {
-                expr: list_nth(args.cast_const().cast(), 0)?.cast(),
-                opno: s0 as u32,
-                collid: native_ast::scalar_collation(cl.cast()) as u32,
-                null_safe: false,
-            }];
-            if !rel_unique_on_impl(rel.cast(), &key)? {
-                continue;
-            }
-            if max_rows.is_null() {
-                return Ok(true);
-            }
-            let c = list_nth(args.cast_const().cast(), 1)?;
-            let n = if (pg_fields::const_info(c.cast()) >> 32) == 0 {
-                let raw = leaf::constant_value(c)?;
-                let aw = native::array_raw(raw)?;
-                let cnt = leaf::array_length(aw[0])? as u32;
-                if aw[1] != 0 {
-                    pg_free(u64_ptr(aw[0]))?;
-                }
-                cnt
-            } else {
-                0
-            };
-            best = best.min(n);
-            found = true;
-        }
-        if found {
-            unsafe { *max_rows = best };
-        }
-        Ok(found)
+    let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
+    let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
+    if br.is_null() || ixs.is_null() {
+        return Ok(false);
     }
+    let (mut ustate, mut found) = (0i32, false);
+    let mut best = u32::MAX;
+    for i in 0..list_len(br.cast_const().cast())? {
+        let cl =
+            u64_ptr::<c_void>(native::restriction_raw(list_nth(br.cast_const().cast(), i)?)?[0]);
+        if node_tag(cl.cast_const().cast())? != TAG_SCALAR_ARRAY_OP {
+            continue;
+        }
+        let s0 = native_ast::scalar_op(cl.cast());
+        let args = u64_ptr::<sift_abi::PgNode>(native_ast::scalar_args(cl.cast()));
+        if (s0 >> 32) == 0
+            || list_len(args.cast_const().cast())? != 2
+            || node_tag(list_nth(args.cast_const().cast(), 1)?)? != TAG_CONST
+        {
+            continue;
+        }
+        if ustate == 0 {
+            ustate = -1;
+            for j in 0..list_len(ixs.cast_const().cast())? {
+                let iw = native::join_path_raw(
+                    1,
+                    list_nth(ixs.cast_const().cast(), j)?,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                    0,
+                )?;
+                if (iw[0] & 1) != 0 && (iw[0] & 2) != 0 && (iw[0] & 4) == 0 && iw[1] > 0 {
+                    ustate = 1;
+                    break;
+                }
+            }
+            if ustate < 0 {
+                return Ok(false);
+            }
+        }
+        let key = [CSiftAggKey {
+            expr: list_nth(args.cast_const().cast(), 0)?.cast(),
+            opno: s0 as u32,
+            collid: native_ast::scalar_collation(cl.cast()) as u32,
+            null_safe: false,
+        }];
+        if !rel_unique_on_impl(rel.cast(), &key)? {
+            continue;
+        }
+        if max_rows.is_null() {
+            return Ok(true);
+        }
+        let c = list_nth(args.cast_const().cast(), 1)?;
+        let n = if (pg_fields::const_info(c.cast()) >> 32) == 0 {
+            let raw = leaf::constant_value(c)?;
+            let aw = native::array_raw(raw)?;
+            let cnt = leaf::array_length(aw[0])? as u32;
+            if aw[1] != 0 {
+                pg_free(u64_ptr(aw[0]))?;
+            }
+            cnt
+        } else {
+            0
+        };
+        best = best.min(n);
+        found = true;
+    }
+    if found {
+        unsafe { *max_rows = best };
+    }
+    Ok(found)
 }

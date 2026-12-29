@@ -1,10 +1,8 @@
-use super::PB_TAG_SUBPLAN as TAG_SUBPLAN;
-use super::backend;
 use super::backend::query;
+use super::{PB_TAG_SUBPLAN as TAG_SUBPLAN, backend};
 use super::{list_len, list_nth, node_tag, pg_expr_mut, pg_lappend, pg_list_make2};
-use crate::plan::consts::RTE_SUBQUERY_WORD as RTE_SUBQUERY;
-use crate::plan::consts::RTE_VALUES;
 use crate::plan::consts::{RTE_CTE, RTE_FUNCTION, TAG_FUNCEXPR};
+use crate::plan::consts::{RTE_SUBQUERY_WORD as RTE_SUBQUERY, RTE_VALUES};
 use core::ptr;
 use sift_host::SiftError;
 fn dim_clauses(

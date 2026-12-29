@@ -147,12 +147,6 @@ unsafe fn grow_open_table<E: Copy>(
         *cap_ptr = ncap;
     }
 }
-fn memo_grow(v: &CLazyProbeView) {
-    unsafe { grow_open_table(v.cx, v.memo, v.memo_cap, |e| e.used, |e| e.hash) };
-}
-fn shared_grow(v: &CLazyProbeView) {
-    unsafe { grow_open_table(v.sh_cx, v.sh_ht, v.sh_cap, |e| e.used, |e| e.hash) };
-}
 unsafe fn memo_reset(v: &CLazyProbeView, d: *mut CSiftStarDim) {
     unsafe {
         let mut sh = (*d).shape;
@@ -782,4 +776,10 @@ pub unsafe fn sift_rs_lazy_probe_scatter(
         }
     }
     hits
+}
+fn memo_grow(v: &CLazyProbeView) {
+    unsafe { grow_open_table(v.cx, v.memo, v.memo_cap, |e| e.used, |e| e.hash) };
+}
+fn shared_grow(v: &CLazyProbeView) {
+    unsafe { grow_open_table(v.sh_cx, v.sh_ht, v.sh_cap, |e| e.used, |e| e.hash) };
 }

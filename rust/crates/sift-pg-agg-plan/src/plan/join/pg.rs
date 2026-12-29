@@ -4,22 +4,15 @@ use crate::plan::abi::join::SIFT_STAR_MAX_KEYS;
 pub use crate::plan::consts::{
     OID_BOOL, OID_DATE, OID_INT4, OID_INT8, OID_JSONB, OID_TEXT, OID_TIMESTAMP, OID_TIMESTAMPTZ,
 };
-use crate::plan::host::join as join_host;
-use crate::plan::host::snapshot;
-use crate::plan::join::asof_exec;
-use crate::plan::join::batch_agg;
-use crate::plan::join::batch_pipe;
-use crate::plan::join::hash_exec;
-use crate::plan::join::lookup_found;
+use crate::plan::host::{join as join_host, snapshot};
 use crate::plan::join::plan::lookup;
-use crate::plan::join::push;
-use crate::plan::join::shared_dim;
+use crate::plan::join::{asof_exec, batch_agg, batch_pipe, hash_exec, lookup_found};
+use crate::plan::join::{push, shared_dim};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -182,24 +175,6 @@ pub use crate::plan::scope::pg::{
     list_concat_copy, list_copy, list_free, list_member, list_member_oid, list_member_ptr,
 };
 pub use join_host::{bms_singleton, list_append_unique_ptr, list_concat_unique_ptr};
-pub fn list_len(l: *mut sift_abi::PgList) -> Result<usize, SiftError> {
-    Ok(client::list_length(l.cast_const()) as usize)
-}
-pub fn list_nth(
-    l: *mut sift_abi::PgList,
-    idx: usize,
-) -> Result<*mut sift_abi::HostIndexOptInfo, SiftError> {
-    Ok((client::list_ptr(l.cast_const(), idx as i64)).cast())
-}
-pub fn list_nth_oid(l: *mut PgList, idx: usize) -> Result<u32, SiftError> {
-    Ok(client::list_oid(l.cast_const(), idx as i64) as u32)
-}
-pub fn list_nth_int(l: *mut sift_abi::PgList, idx: usize) -> Result<i32, SiftError> {
-    Ok(client::list_int(l.cast_const(), idx as i64) as i32)
-}
-pub fn list_make_ptrs(items: &[u64]) -> Result<*mut PgNode, SiftError> {
-    join_host::complex::make_list(items).map(|v| v[0])
-}
 pub fn list_make_ints(items: &[i32]) -> Result<u64, SiftError> {
     let vals: Vec<u64> = items.iter().map(|&x| x as i64 as u64).collect();
     join_host::complex::make_ints(&vals).map(|v| u64_p(v[0]))
@@ -231,12 +206,6 @@ pub fn bms_from_u32s(ids: &[u32]) -> Result<*mut sift_abi::PgBitmapset, SiftErro
     let vals: Vec<u64> = ids.iter().map(|&x| u64::from(x)).collect();
     join_host::complex::make_bitmap(&vals).map(|v| v[0].cast())
 }
-pub fn bms_is_member(bms: *mut sift_abi::PgBitmapset, m: u32) -> Result<bool, SiftError> {
-    Ok(client::bitmap(bms.cast_const()).member(m as i32))
-}
-pub fn bms_num_members(bms: *mut sift_abi::PgBitmapset) -> Result<usize, SiftError> {
-    Ok(client::bitmap(bms.cast_const()).count() as usize)
-}
 pub fn bms_mask_u64x4(bms: *mut PgNode) -> Result<[u64; 4], SiftError> {
     let mut w = [0u64; 4];
     for r in bms_members(bms)? {
@@ -245,12 +214,6 @@ pub fn bms_mask_u64x4(bms: *mut PgNode) -> Result<[u64; 4], SiftError> {
         }
     }
     Ok(w)
-}
-pub fn pg_node_tag(n: *mut PgNode) -> Result<u32, SiftError> {
-    Ok(join_host::node_kind(n)?[0] as u32)
-}
-pub fn pg_equal(a: *mut PgNode, b: *mut PgNode) -> Result<bool, SiftError> {
-    Ok(join_host::equal(a, b)? != 0)
 }
 pub fn pg_copy_object(n: *mut PgNode) -> Result<u64, SiftError> {
     if n.is_null() {
@@ -269,9 +232,6 @@ pub fn pg_node_to_string(n: u64) -> Result<String, SiftError> {
     join_host::free(p)?;
     Ok(s)
 }
-pub fn pg_expr_type(n: *mut PgNode) -> Result<u32, SiftError> {
-    Ok(join_host::structs::expression_type(n)?[0] as u32)
-}
 pub fn pg_expr_type_mod_coll(n: *mut PgNode) -> Result<(u32, i32, u32), SiftError> {
     let o = join_host::structs::expression_type(n)?;
     Ok((o[0] as u32, o[1] as i64 as i32, o[2] as u32))
@@ -287,22 +247,6 @@ pub fn pg_var_info(v: *mut PgNode) -> Result<(u32, i16, u32, u32, i32, u32, bool
         (o[2] >> 32) as u32,
         o[3] != 0,
     ))
-}
-pub fn pg_pull_varnos(root: *mut PgNode, n: *mut PgNode) -> Result<u64, SiftError> {
-    join_host::variables(root, n, 0).map(|v| v[0])
-}
-pub fn pg_pull_var_clause(n: *mut PgNode) -> Result<u64, SiftError> {
-    join_host::variables(n, ptr::null_mut(), 1).map(|v| v[0])
-}
-pub fn pg_plain_var(n: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    join_host::ext::is_plain_var(n).map(|v| v[0] as usize as *mut PgNode)
-}
-pub fn pg_strip_relabel(n: u64) -> Result<u64, SiftError> {
-    join_host::ext::strip_relabel_const(n).map(|v| v[0])
-}
-pub fn pg_cfi(check_stack: bool) -> Result<(), SiftError> {
-    join_host::ext::tail::count(u64::from(check_stack))?[0];
-    Ok(())
 }
 pub use sift_pg_base::guard::opt_cstr;
 #[derive(Copy, Clone, Debug)]
@@ -531,4 +475,53 @@ pub struct ExprCbHeader {
 }
 unsafe fn expr_step(ctx: *mut PgNode, node: u64) -> Result<u64, SiftError> {
     unsafe { ((*ctx.cast::<ExprCbHeader>()).step)(ctx, node) }
+}
+pub fn list_make_ptrs(items: &[u64]) -> Result<*mut PgNode, SiftError> {
+    join_host::complex::make_list(items).map(|v| v[0])
+}
+pub fn pg_strip_relabel(n: u64) -> Result<u64, SiftError> {
+    join_host::ext::strip_relabel_const(n).map(|v| v[0])
+}
+pub fn list_len(l: *mut sift_abi::PgList) -> Result<usize, SiftError> {
+    Ok(client::list_length(l.cast_const()) as usize)
+}
+pub fn list_nth(
+    l: *mut sift_abi::PgList,
+    idx: usize,
+) -> Result<*mut sift_abi::HostIndexOptInfo, SiftError> {
+    Ok((client::list_ptr(l.cast_const(), idx as i64)).cast())
+}
+pub fn list_nth_oid(l: *mut PgList, idx: usize) -> Result<u32, SiftError> {
+    Ok(client::list_oid(l.cast_const(), idx as i64) as u32)
+}
+pub fn list_nth_int(l: *mut sift_abi::PgList, idx: usize) -> Result<i32, SiftError> {
+    Ok(client::list_int(l.cast_const(), idx as i64) as i32)
+}
+pub fn bms_is_member(bms: *mut sift_abi::PgBitmapset, m: u32) -> Result<bool, SiftError> {
+    Ok(client::bitmap(bms.cast_const()).member(m as i32))
+}
+pub fn bms_num_members(bms: *mut sift_abi::PgBitmapset) -> Result<usize, SiftError> {
+    Ok(client::bitmap(bms.cast_const()).count() as usize)
+}
+pub fn pg_node_tag(n: *mut PgNode) -> Result<u32, SiftError> {
+    Ok(join_host::node_kind(n)?[0] as u32)
+}
+pub fn pg_equal(a: *mut PgNode, b: *mut PgNode) -> Result<bool, SiftError> {
+    Ok(join_host::equal(a, b)? != 0)
+}
+pub fn pg_expr_type(n: *mut PgNode) -> Result<u32, SiftError> {
+    Ok(join_host::structs::expression_type(n)?[0] as u32)
+}
+pub fn pg_pull_varnos(root: *mut PgNode, n: *mut PgNode) -> Result<u64, SiftError> {
+    join_host::variables(root, n, 0).map(|v| v[0])
+}
+pub fn pg_pull_var_clause(n: *mut PgNode) -> Result<u64, SiftError> {
+    join_host::variables(n, ptr::null_mut(), 1).map(|v| v[0])
+}
+pub fn pg_plain_var(n: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    join_host::ext::is_plain_var(n).map(|v| v[0] as usize as *mut PgNode)
+}
+pub fn pg_cfi(check_stack: bool) -> Result<(), SiftError> {
+    join_host::ext::tail::count(u64::from(check_stack))?[0];
+    Ok(())
 }

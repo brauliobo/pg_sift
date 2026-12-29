@@ -1,10 +1,8 @@
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::{ext, join_cb, u2p};
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::list_node;
 use crate::plan::host::client::{fd_get, fd_set, list_length, node_tags, read};
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, list_node};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::snapshot;
@@ -12,10 +10,6 @@ use crate::plan::host::{operations, pg};
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
-pub fn jpg_scan_path_tag(p: *const sift_abi::PgNode, pt: u8) -> bool {
-    matches!(pt, 1 | 2 | 3 | 6 | 7 | 8 | 9 | 16 | 30)
-        || (pt == 10 && fd_get(p, FD_CUSTOMPATH_CUSTOM_PATHS) == 0)
-}
 const JPG_PATH_CODE: [u8; 37] = {
     let mut t = [0u8; 37];
     t[11] = 2;
@@ -85,9 +79,6 @@ pub fn make_ints(inp: &[u64]) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
     let count = inp.len() as u64;
     out[0] = pg::make_ints(input, count)?.cast();
     Ok(out)
-}
-pub fn window(a: *mut sift_abi::PgNode, b: u64) -> Result<[u64; 4], SiftError> {
-    Ok(crate::plan::host::client::bitmap(a.cast()).window(b as i32))
 }
 pub fn make_bitmap(inp: &[u64]) -> Result<[*mut sift_abi::PgNode; 4], SiftError> {
     let mut out = [ptr::null_mut(); 4];
@@ -161,9 +152,6 @@ pub fn copy(
     let l1 = pg::list1(tle)?;
     fd_set_ptr(gr, FD_AGGREF_ARGS, l1);
     Ok(gr)
-}
-pub fn varattnos(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::ast_varattnos(a, 1)?)
 }
 pub fn copy_var_with_varno(
     a: *mut sift_abi::PgNode,
@@ -269,9 +257,6 @@ pub fn set_param_paramkind_fields(
     };
     out[0] = pa.cast();
     Ok(out)
-}
-pub fn walk_expr_children(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::walk_expr_children(a)?)
 }
 pub fn text_coercion(a: u64) -> Result<u64, SiftError> {
     let co = new_node(
@@ -473,9 +458,6 @@ pub fn equality_operator(a: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftErr
     let ap = pg::equality_operator(a as usize as u64)?;
     Ok((u64::from(ap.eq != 0), ap.reverse))
 }
-pub fn array_type(a: u64) -> Result<u64, SiftError> {
-    Ok(pg::type_array(a as u32)?)
-}
 pub fn array_or_attribute_type(a: u64, b: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
     if b == 0 {
@@ -508,6 +490,22 @@ pub fn range_compare(
         pg::range_overlap(a, b, value0)?
     })
 }
+pub fn jpg_scan_path_tag(p: *const sift_abi::PgNode, pt: u8) -> bool {
+    matches!(pt, 1 | 2 | 3 | 6 | 7 | 8 | 9 | 16 | 30)
+        || (pt == 10 && fd_get(p, FD_CUSTOMPATH_CUSTOM_PATHS) == 0)
+}
+pub fn array_type(a: u64) -> Result<u64, SiftError> {
+    pg::type_array(a as u32)
+}
 pub fn equal_image(a: u64) -> Result<u64, SiftError> {
-    Ok(pg::equal_image(a as u32)?)
+    pg::equal_image(a as u32)
+}
+pub fn window(a: *mut sift_abi::PgNode, b: u64) -> Result<[u64; 4], SiftError> {
+    Ok(crate::plan::host::client::bitmap(a.cast()).window(b as i32))
+}
+pub fn varattnos(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::ast_varattnos(a, 1)
+}
+pub fn walk_expr_children(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::walk_expr_children(a)
 }

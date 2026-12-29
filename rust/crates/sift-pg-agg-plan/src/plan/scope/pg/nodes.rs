@@ -4,14 +4,11 @@ use super::*;
 use crate::abi::consts::PVC_RECURSE_PLACEHOLDERS;
 use crate::ile::safety;
 use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set};
 use crate::plan::host::inlines::host_op;
 use crate::plan::host::scope::shape::checks;
 use crate::plan::host::{inspect, pg};
-use crate::plan::join::pg::p_u64;
-use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::{p_u64, u64_p};
 use crate::plan::scope::pg_leaf;
 use core::ffi::c_void;
 pub use plan_fields::*;
@@ -25,14 +22,13 @@ pub fn type_class(a: u64) -> Result<[u64; 4], SiftError> {
 }
 pub fn rel_security_ok(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-    let pa = a;
     let pb = b;
     host_op!(
         ap,
         scope_catalog,
         u = [6, u64_p(a), 37],
         i = [6],
-        p = [pa, pb]
+        p = [a, pb]
     )?;
     Ok(ap.action)
 }
@@ -66,87 +62,45 @@ fn unnest_plan_u10(a: u64, sub: i64) -> Result<u64, SiftError> {
     )?;
     Ok(ap.action)
 }
-pub fn collation_deterministic(a: u64) -> Result<u64, SiftError> {
-    scope_cat_u6(a, 13)
-}
-pub fn base_expression_relids(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
-    expression_operation(a, b, 55)
-}
 pub fn varnos(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
-    let pa = a;
     let pb = p_u64::<c_void>(b);
-    Ok(u64_p(pg::ast_varnos(pb.cast(), pa)?))
-}
-pub fn node_quiet(a: u64) -> Result<u64, SiftError> {
-    unnest_plan_u10(a, 1)
+    Ok(u64_p(pg::ast_varnos(pb.cast(), a)?))
 }
 pub fn query_reads_rls(a: *mut PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
-    let pa = a;
 
-    host_op!(ap, unnest_plan, u = [10], i = [12], p = [pa])?;
+    host_op!(ap, unnest_plan, u = [10], i = [12], p = [a])?;
     Ok(ap.action)
-}
-pub fn volatile(a: *mut PgNode) -> Result<u64, SiftError> {
-    let pa = a;
-
-    Ok(pg::ast_volatile(pa)?)
-}
-pub fn vars_at_level(a: *mut PgNode) -> Result<u64, SiftError> {
-    let pa = a;
-
-    Ok(pg::ast_vars_at_level(pa, 1)?)
-}
-pub fn query_raises(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(checks::query_raises(a)?)
 }
 pub fn planned_query_may_raise(a: *mut PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-    let pa = a;
     let pb = core::ptr::null_mut();
     host_op!(
         ap,
         scope_catalog,
         u = [6, u64_p(a), 41],
         i = [6],
-        p = [pa, pb]
+        p = [a, pb]
     )?;
     Ok(ap.action)
 }
 pub fn planned_rinfos_may_raise(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
-    let pa = a;
     let pb = b;
-    host_op!(ap, unnest_plan, u = [10], i = [7], p = [pa, pb])?;
+    host_op!(ap, unnest_plan, u = [10], i = [7], p = [a, pb])?;
     Ok(ap.action)
-}
-pub fn subplans(a: *mut PgNode) -> Result<u64, SiftError> {
-    let pa = a;
-
-    Ok(pg::ast_subplans(pa)?)
-}
-pub fn planned_dim_may_raise(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
-    expression_operation(a, b, 40)
 }
 pub fn rel_has_placeholder(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
-    let pa = a;
     let pb = p_u64::<c_void>(b);
     host_op!(
         ap,
         scope_catalog,
         u = [6, b, 54],
         i = [6],
-        p = [pa, pb.cast()]
+        p = [a, pb.cast()]
     )?;
     Ok(ap.action)
-}
-pub fn operator_strategy(a: u64, b: u64) -> Result<u64, SiftError> {
-    let ap = pg::operator_strategy(a, b)?;
-    Ok(ap)
-}
-pub fn node_alone(a: u64) -> Result<u64, SiftError> {
-    unnest_plan_u10(a, 2)
 }
 pub fn operator_info(a: u64) -> Result<u64, SiftError> {
     let ap = pg::operator_info(a)?;
@@ -159,45 +113,21 @@ pub fn default_operator_strategy(a: u64, b: u64) -> Result<u64, SiftError> {
     host_op!(ap, unnest_plan, u = [10, a, b], i = [5])?;
     Ok(ap.action)
 }
-pub fn deterministic(a: u64) -> Result<u64, SiftError> {
-    let ap = pg::deterministic(a as u32)?;
-    Ok(ap)
-}
 pub fn implied(a: u64, b: u64) -> Result<u64, SiftError> {
     let pa = p_u64::<c_void>(a);
     let pb = p_u64::<c_void>(b);
-    Ok(pg::ast_implied(pa.cast(), pb.cast(), 0)?)
+    pg::ast_implied(pa.cast(), pb.cast(), 0)
 }
 pub fn ands_explicit(a: u64) -> Result<*mut PgNode, SiftError> {
     let pa = p_u64::<c_void>(a);
 
-    Ok(pg::ast_ands_explicit(pa.cast())?)
-}
-pub fn type_collatable(a: u64) -> Result<u64, SiftError> {
-    Ok(pg::type_collatable(a as u32)? | (pg::type_byval(a as u32)? << 1))
-}
-pub fn pull_vars(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let pa = a;
-
-    Ok(ap_host::pull_vars(pa, PVC_RECURSE_PLACEHOLDERS)?)
-}
-pub fn keymap_type(a: u64) -> Result<u64, SiftError> {
-    scope_cat_u6(a, 32)
-}
-pub fn has_vars(a: *mut PgNode) -> Result<u64, SiftError> {
-    let pa = a;
-
-    Ok(pg::ast_has_vars(pa)?)
+    pg::ast_ands_explicit(pa.cast())
 }
 pub fn agg(a: *mut PgNode) -> Result<u64, SiftError> {
     let pa = a;
 
     let ca = pg::ast_agg(pa)?;
-    if ca != 0 {
-        Ok(1)
-    } else {
-        Ok(pg::ast_window(pa)?)
-    }
+    if ca != 0 { Ok(1) } else { pg::ast_window(pa) }
 }
 pub fn lookup_subplan_ok(a: u64, b: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
@@ -212,17 +142,6 @@ pub fn lookup_subplan_ok(a: u64, b: u64) -> Result<u64, SiftError> {
     )?;
     Ok(ap.action)
 }
-pub fn guc_independent_type(a: u64) -> Result<u64, SiftError> {
-    scope_cat_u6(a, 31)
-}
-pub fn mutable(a: *mut PgNode) -> Result<u64, SiftError> {
-    let pa = a;
-
-    Ok(pg::ast_mutable(pa)?)
-}
-pub fn has_param(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(checks::has_param(PgPtr::new(a))?)
-}
 pub fn planned_raises(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     if !a.is_null() {
         checks::planned_raises(PgPtr::new(a), PgPtr::new(b))
@@ -236,27 +155,16 @@ pub fn operator_strict(a: u64) -> Result<u64, SiftError> {
     Ok(ap.strict)
 }
 pub fn refuted(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    let pa = a;
     let pb = b;
-    Ok(pg::ast_refuted(pa, pb, 0)?)
-}
-pub fn plain_var(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(checks::plain_var(a)?)
-}
-pub fn jointree_relids(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let pa = a;
-
-    Ok(pg::ast_jointree_relids(pa, 0, 0)?)
+    pg::ast_refuted(a, pb, 0)
 }
 pub fn ands_implicit(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let pa = a;
-
     if a.is_null() {
         Ok(core::ptr::null_mut())
-    } else if node_tags(pa, false).1 == 20 {
+    } else if node_tags(a, false).1 == 20 {
         Ok(a)
     } else {
-        Ok(pg::ast_ands_implicit(pa)?)
+        pg::ast_ands_implicit(a)
     }
 }
 pub fn operator_commutator(a: u64) -> Result<u64, SiftError> {
@@ -264,63 +172,23 @@ pub fn operator_commutator(a: u64) -> Result<u64, SiftError> {
 
     Ok(ap.commutator)
 }
-pub fn type_element(a: u64) -> Result<u64, SiftError> {
-    Ok(pg::type_element(a as u32)?)
-}
-pub fn relid_has_rls(a: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(safety::relid_has_rls_impl(a as u32)?))
-}
-pub fn strip_zero_interval(a: u64) -> Result<u64, SiftError> {
-    scope_cat_u6(a, 50)
-}
-pub fn btree_family(a: u64) -> Result<u64, SiftError> {
-    let ap = pg::btree_family(a as u32)?;
-    Ok(ap)
-}
-pub fn eval_const(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let pa = a;
-
-    Ok(pg::ast_eval_const(pa, ptr::null_mut())?)
-}
 pub fn pathkeys_contained(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    let pa = a;
     let pb = b;
-    let ap = pg::pathkeys_contained(pa, pb)?;
-    Ok(ap)
+    pg::pathkeys_contained(a, pb)
 }
 pub fn parallel_safe(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
-    let pa = a;
     let pb = p_u64::<c_void>(b);
-    let ap = pg::parallel_safe(pa, pb.cast())?;
-    Ok(ap)
-}
-pub fn exec_param(a: u64) -> Result<u64, SiftError> {
-    Ok(checks::exec_param(pg_ptr(a))?)
-}
-pub fn rinfos_may_raise(a: u64) -> Result<u64, SiftError> {
-    scope_cat_u6(a, 45)
+    pg::parallel_safe(a, pb.cast())
 }
 pub fn type_len(a: u64) -> Result<u64, SiftError> {
     let ap = pg::type_len(a as u32)?;
     Ok(ap as u64)
-}
-pub fn type_is_array(a: u64) -> Result<u64, SiftError> {
-    Ok(pg::type_is_array(a as u32)?)
-}
-pub fn strip_coercions(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    let pa = a;
-
-    Ok(pg::ast_strip_coercions(pa)?)
 }
 pub fn type_native(a: u64) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApUnnestPlan::default();
 
     host_op!(ap, unnest_plan, u = [12, 59, a])?;
     Ok(ap.action)
-}
-pub fn check_stack() -> Result<(), SiftError> {
-    pg::ast_check_stack()?;
-    Ok(())
 }
 pub fn scope_expr(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
     let mut out = [0u64; 4];
@@ -388,18 +256,9 @@ pub fn scope_expr(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
             _ => pg::type_array(a as u32),
         },
         22 => Ok(pg::type_collatable(a as u32)? | (pg::type_byval(a as u32)? << 1)),
-        23 => {
-            let ap = pg::operator_strategy(a, b)?;
-            Ok(ap)
-        }
-        24 => {
-            let ap = pg::btree_family(a as u32)?;
-            Ok(ap)
-        }
-        25 => {
-            let ap = pg::family_proc(a, b, b, 1)?;
-            Ok(ap)
-        }
+        23 => pg::operator_strategy(a, b),
+        24 => pg::btree_family(a as u32),
+        25 => pg::family_proc(a, b, b, 1),
         26 => checks::plain_var(a as usize as *mut PgNode),
         27 => {
             host_op!(ap, unnest_plan, u = [10, a, b], i = [5])?;
@@ -409,16 +268,13 @@ pub fn scope_expr(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
             let ap = pg::function_info(a)?;
             Ok(ap.volatility & 0xFF)
         }
-        29 => {
-            let ap = pg::deterministic(a as u32)?;
-            Ok(ap)
-        }
+        29 => pg::deterministic(a as u32),
         30 => {
             let ca = pg::ast_agg(pa.cast())?;
             if ca != 0 {
                 Ok(1)
             } else {
-                Ok(pg::ast_window(pa.cast())?)
+                pg::ast_window(pa.cast())
             }
         }
         34 => {
@@ -613,10 +469,6 @@ pub fn coalesceexpr_args(a: *mut PgNode) -> Result<u64, SiftError> {
     let n = a as *const PgNode;
     Ok(fd_get(n, FD_COALESCEEXPR_ARGS))
 }
-pub fn set_targetentry_resno(a: *mut PgNode, b: u64) -> Result<(), SiftError> {
-    fd_set(a, FD_TARGETENTRY_RESNO, b);
-    Ok(())
-}
 pub fn descending(a: u64) -> Result<(u64, u64, u64), SiftError> {
     let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let ec = fd_get(n.cast(), FD_PATHKEY_PK_ECLASS);
@@ -809,4 +661,99 @@ fn expression_operation(node: *mut PgNode, other: u64, operation: u64) -> Result
         p = [node, p_u64::<sift_abi::PgNode>(other).cast()]
     )?;
     Ok(ap.action)
+}
+pub fn collation_deterministic(a: u64) -> Result<u64, SiftError> {
+    scope_cat_u6(a, 13)
+}
+pub fn node_quiet(a: u64) -> Result<u64, SiftError> {
+    unnest_plan_u10(a, 1)
+}
+pub fn operator_strategy(a: u64, b: u64) -> Result<u64, SiftError> {
+    pg::operator_strategy(a, b)
+}
+pub fn node_alone(a: u64) -> Result<u64, SiftError> {
+    unnest_plan_u10(a, 2)
+}
+pub fn deterministic(a: u64) -> Result<u64, SiftError> {
+    pg::deterministic(a as u32)
+}
+pub fn type_collatable(a: u64) -> Result<u64, SiftError> {
+    Ok(pg::type_collatable(a as u32)? | (pg::type_byval(a as u32)? << 1))
+}
+pub fn keymap_type(a: u64) -> Result<u64, SiftError> {
+    scope_cat_u6(a, 32)
+}
+pub fn guc_independent_type(a: u64) -> Result<u64, SiftError> {
+    scope_cat_u6(a, 31)
+}
+pub fn type_element(a: u64) -> Result<u64, SiftError> {
+    pg::type_element(a as u32)
+}
+pub fn relid_has_rls(a: u64) -> Result<u64, SiftError> {
+    Ok(u64::from(safety::relid_has_rls_impl(a as u32)?))
+}
+pub fn strip_zero_interval(a: u64) -> Result<u64, SiftError> {
+    scope_cat_u6(a, 50)
+}
+pub fn btree_family(a: u64) -> Result<u64, SiftError> {
+    pg::btree_family(a as u32)
+}
+pub fn exec_param(a: u64) -> Result<u64, SiftError> {
+    checks::exec_param(pg_ptr(a))
+}
+pub fn rinfos_may_raise(a: u64) -> Result<u64, SiftError> {
+    scope_cat_u6(a, 45)
+}
+pub fn type_is_array(a: u64) -> Result<u64, SiftError> {
+    pg::type_is_array(a as u32)
+}
+pub fn base_expression_relids(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
+    expression_operation(a, b, 55)
+}
+pub fn volatile(a: *mut PgNode) -> Result<u64, SiftError> {
+    pg::ast_volatile(a)
+}
+pub fn vars_at_level(a: *mut PgNode) -> Result<u64, SiftError> {
+    pg::ast_vars_at_level(a, 1)
+}
+pub fn query_raises(a: *mut PgNode) -> Result<u64, SiftError> {
+    checks::query_raises(a)
+}
+pub fn subplans(a: *mut PgNode) -> Result<u64, SiftError> {
+    pg::ast_subplans(a)
+}
+pub fn planned_dim_may_raise(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
+    expression_operation(a, b, 40)
+}
+pub fn pull_vars(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    Ok(ap_host::pull_vars(a, PVC_RECURSE_PLACEHOLDERS)?)
+}
+pub fn has_vars(a: *mut PgNode) -> Result<u64, SiftError> {
+    pg::ast_has_vars(a)
+}
+pub fn mutable(a: *mut PgNode) -> Result<u64, SiftError> {
+    pg::ast_mutable(a)
+}
+pub fn has_param(a: *mut PgNode) -> Result<u64, SiftError> {
+    checks::has_param(PgPtr::new(a))
+}
+pub fn plain_var(a: *mut PgNode) -> Result<u64, SiftError> {
+    checks::plain_var(a)
+}
+pub fn jointree_relids(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    pg::ast_jointree_relids(a, 0, 0)
+}
+pub fn eval_const(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    pg::ast_eval_const(a, ptr::null_mut())
+}
+pub fn strip_coercions(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
+    pg::ast_strip_coercions(a)
+}
+pub fn check_stack() -> Result<(), SiftError> {
+    pg::ast_check_stack()?;
+    Ok(())
+}
+pub fn set_targetentry_resno(a: *mut PgNode, b: u64) -> Result<(), SiftError> {
+    fd_set(a, FD_TARGETENTRY_RESNO, b);
+    Ok(())
 }

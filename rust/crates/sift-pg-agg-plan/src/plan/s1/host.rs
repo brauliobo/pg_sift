@@ -45,36 +45,6 @@ pub fn s1_special_vars() -> Result<(u32, u32, u32), SiftError> {
     Ok(v)
 }
 pub use sift_pg_agg_exec::shared::plan::s1::{S1Io, handle, s1_enter};
-pub fn pg_make_const(
-    ty: u32,
-    val: u64,
-    typmod: i32,
-    len: i32,
-    isnull: bool,
-    byval: bool,
-    collid: u32,
-    num_from_i64: bool,
-) -> Result<u64, SiftError> {
-    Ok(ast::make_constant(
-        u64::from(ty),
-        val,
-        u64::from(isnull),
-        u64::from(byval) as usize as *mut sift_abi::PgNode,
-        u64::from(collid),
-        u64::from(num_from_i64),
-        i64::from(typmod),
-        i64::from(len),
-    )?)
-}
-pub fn pg_make_null_const(ty: u32, typmod: i32, collid: u32) -> Result<u64, SiftError> {
-    pg_make_const(ty, 0, typmod, -1, true, false, collid, false)
-}
-pub fn pg_make_i64_const(v: i64) -> Result<u64, SiftError> {
-    pg_make_const(20, v as u64, -1, 8, false, true, 0, false)
-}
-pub fn pg_make_i32_const(v: i32) -> Result<u64, SiftError> {
-    pg_make_const(23, v as u32 as u64, -1, 4, false, true, 0, false)
-}
 pub fn pg_make_zero_const(ty: u32) -> Result<u64, SiftError> {
     if ty == 20 {
         pg_make_i64_const(0)
@@ -149,4 +119,34 @@ pub unsafe extern "C" fn sift_rs_s1_call(
         230..=249 => store::dispatch(e, r),
         _ => rows::dispatch(e, r),
     })
+}
+pub fn pg_make_const(
+    ty: u32,
+    val: u64,
+    typmod: i32,
+    len: i32,
+    isnull: bool,
+    byval: bool,
+    collid: u32,
+    num_from_i64: bool,
+) -> Result<u64, SiftError> {
+    Ok(ast::make_constant(
+        u64::from(ty),
+        val,
+        u64::from(isnull),
+        u64::from(byval) as usize as *mut sift_abi::PgNode,
+        u64::from(collid),
+        u64::from(num_from_i64),
+        i64::from(typmod),
+        i64::from(len),
+    )?)
+}
+pub fn pg_make_null_const(ty: u32, typmod: i32, collid: u32) -> Result<u64, SiftError> {
+    pg_make_const(ty, 0, typmod, -1, true, false, collid, false)
+}
+pub fn pg_make_i64_const(v: i64) -> Result<u64, SiftError> {
+    pg_make_const(20, v as u64, -1, 8, false, true, 0, false)
+}
+pub fn pg_make_i32_const(v: i32) -> Result<u64, SiftError> {
+    pg_make_const(23, v as u32 as u64, -1, 4, false, true, 0, false)
 }

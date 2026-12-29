@@ -1,9 +1,3 @@
-use super::PB_TAG_AGG as TAG_AGG;
-use super::PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN;
-use super::PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN;
-use super::PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN;
-use super::PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN;
-use super::backend;
 use super::backend::query;
 use super::misc_plan::{
     is_agg_scan_rs, plan_arm_rs, plan_top_arm_used_rs, stmt_collect_derived_rs,
@@ -11,6 +5,11 @@ use super::misc_plan::{
 use super::refuse::{
     ArmPrice, REFUSE, arm_detail, arm_why, find_or_add_arm, flush_trial_refusals, forget_arms,
     reset_arms_state, set_explain_from_state, sync_explain_flag,
+};
+use super::{
+    PB_TAG_AGG as TAG_AGG, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
+    PB_TAG_INDEX_ONLY_SCAN as TAG_INDEX_ONLY_SCAN, PB_TAG_INDEX_SCAN as TAG_INDEX_SCAN,
+    PB_TAG_SUBQUERY_SCAN as TAG_SUBQUERY_SCAN, backend,
 };
 use super::{
     TAG_BITMAP_INDEX_SCAN, TAG_EXECUTESTMT, TAG_GROUP, cstr_opt, list_len, list_nth, list_nth_oid,

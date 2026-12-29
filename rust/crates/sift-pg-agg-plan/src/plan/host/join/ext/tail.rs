@@ -1,92 +1,9 @@
 use super::*;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::host::inlines::scalar_op;
 use crate::plan::host::snapshot;
 use crate::plan::host::{invoke, operations, pg};
 use core::ptr;
-pub fn jrnl_vouches(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(invoke::int_ptr_ptr_ptr_ptr(
-        sift_jrnl_vouches as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-        value1,
-    )?)
-}
-pub fn jrnl_inserted_rows(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(invoke::u64_ptr_ptr_ptr_ptr(
-        sift_jrnl_inserted_rows as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-        value1,
-    )?)
-}
-pub fn jrnl_changed(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-    value3: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    Ok(invoke::u32_ptr_ptr_ptr_ptr_u32_bool_ptr(
-        sift_jrnl_changed as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-        value1,
-        16384,
-        0,
-        value3,
-    )?)
-}
-pub fn mem_alloc(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_size_size(
-        sift_mem_alloc as *mut sift_abi::PgNode,
-        a,
-        (b) as usize as u64,
-        value0,
-    )?)
-}
-pub fn scope_route_build(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-    value2: *mut sift_abi::PgNode,
-    value3: *mut sift_abi::PgNode,
-    value4: *mut sift_abi::PgNode,
-    value5: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_u32_int_ptr_ptr_ptr_ptr(
-        sift_agg_scope_route_build as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-        value1,
-        value2,
-        value3,
-        value4,
-        value5,
-    )?)
-}
 pub fn scope_route_explain_choice(
     a: u64,
     b: u64,
@@ -482,24 +399,6 @@ fn gjoin_feed(
     };
     Ok(0)
 }
-pub fn gjoin_build(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-    value2: *mut sift_abi::PgNode,
-    value3: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    gjoin_feed(
-        a,
-        b,
-        value0,
-        value1,
-        value2,
-        (value3 as usize as u64) as u32,
-        false,
-    )
-}
 pub fn set_join_filter(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
@@ -515,24 +414,6 @@ pub fn gjoin_build_done(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
 pub fn gjoin_free(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     unsafe { sift_gjoin_free(a.cast()) };
     Ok(0)
-}
-pub fn gjoin_probe(
-    a: *mut sift_abi::PgNode,
-    b: *mut sift_abi::PgNode,
-    value0: u64,
-    value1: u64,
-    value2: *mut sift_abi::PgNode,
-    value3: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    gjoin_feed(
-        a,
-        b,
-        value0,
-        value1,
-        value2,
-        (value3 as usize as u64) as u32,
-        true,
-    )
 }
 pub fn source(
     a: *mut sift_abi::PgNode,
@@ -857,6 +738,122 @@ pub fn count(a: u64) -> Result<[u64; 4], SiftError> {
         pg::ast_check_stack()?;
     };
     Ok(out)
+}
+pub fn jrnl_vouches(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    Ok(invoke::int_ptr_ptr_ptr_ptr(
+        sift_jrnl_vouches as *mut sift_abi::PgNode,
+        a,
+        b,
+        value0,
+        value1,
+    )?)
+}
+pub fn jrnl_inserted_rows(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    Ok(invoke::u64_ptr_ptr_ptr_ptr(
+        sift_jrnl_inserted_rows as *mut sift_abi::PgNode,
+        a,
+        b,
+        value0,
+        value1,
+    )?)
+}
+pub fn jrnl_changed(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+    value0: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+    value3: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    Ok(invoke::u32_ptr_ptr_ptr_ptr_u32_bool_ptr(
+        sift_jrnl_changed as *mut sift_abi::PgNode,
+        a,
+        b,
+        value0,
+        value1,
+        16384,
+        0,
+        value3,
+    )?)
+}
+pub fn mem_alloc(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+    value0: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(invoke::ptr_ptr_size_size(
+        sift_mem_alloc as *mut sift_abi::PgNode,
+        a,
+        (b) as usize as u64,
+        value0,
+    )?)
+}
+pub fn scope_route_build(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+    value0: u64,
+    value1: u64,
+    value2: *mut sift_abi::PgNode,
+    value3: *mut sift_abi::PgNode,
+    value4: *mut sift_abi::PgNode,
+    value5: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(invoke::ptr_ptr_ptr_u32_int_ptr_ptr_ptr_ptr(
+        sift_agg_scope_route_build as *mut sift_abi::PgNode,
+        a,
+        b,
+        value0,
+        value1,
+        value2,
+        value3,
+        value4,
+        value5,
+    )?)
+}
+pub fn gjoin_build(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+    value0: u64,
+    value1: u64,
+    value2: *mut sift_abi::PgNode,
+    value3: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    gjoin_feed(
+        a,
+        b,
+        value0,
+        value1,
+        value2,
+        (value3 as usize as u64) as u32,
+        false,
+    )
+}
+pub fn gjoin_probe(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+    value0: u64,
+    value1: u64,
+    value2: *mut sift_abi::PgNode,
+    value3: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    gjoin_feed(
+        a,
+        b,
+        value0,
+        value1,
+        value2,
+        (value3 as usize as u64) as u32,
+        true,
+    )
 }
 pub fn join_dim_quals_raise(
     a: *mut sift_abi::PgNode,

@@ -16,8 +16,9 @@ use sift_abi::HostMemCtx;
 use sift_abi::handles::{ParallelContext, ScanState};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggScanStats, CSiftAggSpec};
-use sift_pg_agg_abi::externs::sift_cpg_mcxt_current as sift_r3_mcxt_current;
-use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
+use sift_pg_agg_abi::externs::{
+    sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_cpg_mcxt_switch as sift_r3_mcxt_switch,
+};
 use sift_pg_agg_abi::group::CSiftAggGroup;
 /* ---- Public & CustomExec callbacks ---- */
 pub unsafe fn exec_agg_bind_params(st: *mut sift_abi::PgNode) {
@@ -58,68 +59,73 @@ pub unsafe extern "C" fn sift_ca_agg_group_next(
     })
 }
 pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut ScanState) -> *mut sift_abi::HostSlot {
-    rs_out(|| {
-        let n0 = crate::plan::node::snapshot::scan_node(ss.cast())?;
-        let slot = n0.slot;
-        let snap = crate::plan::node::snapshot::aggregate(ss.cast())?;
-        let spec = unsafe { &*snap.spec.cast::<CSiftAggSpec>() };
-        if !snap.ran && (spec.rows || !agg_parallel(ss.cast(), snap.parallel)?) {
-            exec_run_run(ss.cast(), n0.estate.cast())?;
-        }
-        let mut rm = crate::plan::node::snapshot::run_state(ss.cast())?;
-        if spec.nord > 0 && rm.order.is_null() {
-            sift_pg_base::req!(ca::Order; state: ss.cast(), slot, flag1: true).execute()?;
-            rm = super::snapshot::run_state(ss.cast())?;
-        }
-        crate::plan::node::clear_slot(slot.cast())?;
-        let (_, _, ptm) =
-            super::exec_slot_meta(ss.cast(), n0.estate.cast(), slot.cast(), n0.context)?;
-        unsafe { sift_r3_mcxt_switch(ptm.cast::<HostMemCtx>()) };
-        let got = if !rm.rows.is_null() {
-            if !rm.batch.is_null() {
-                let bn = crate::plan::node::snapshot::next_batch(ss.cast(), slot)?;
-                bn.found
-            } else {
-                let rn = crate::plan::node::snapshot::next_row(ss.cast())?;
-                if rn.found {
-                    let sl = crate::plan::node::snapshot::result_slot(ss.cast(), slot)?;
-                    unsafe {
-                        exec_project_row_out(
-                            snap.spec.cast(),
-                            rm.rows,
-                            sl.totals.cast(),
-                            sl.totals_null.cast(),
-                            sl.values.cast(),
-                            sl.nulls.cast(),
-                        );
-                    }
-                    true
-                } else {
-                    false
-                }
+    unsafe {
+        rs_out(|| {
+            let n0 = crate::plan::node::snapshot::scan_node(ss.cast())?;
+            let slot = n0.slot;
+            let snap = crate::plan::node::snapshot::aggregate(ss.cast())?;
+            let spec = &*snap.spec.cast::<CSiftAggSpec>();
+            if !snap.ran && (spec.rows || !agg_parallel(ss.cast(), snap.parallel)?) {
+                exec_run_run(ss.cast(), n0.estate.cast())?;
             }
-        } else if !rm.topk.is_null() {
-            let tn =
-                sift_pg_base::req!(ca::Order; flag2: true, state: ss.cast(), slot: slot).run()?;
-            tn.found
-        } else if !rm.order.is_null() {
-            let on = crate::plan::node::snapshot::next_ordered(ss.cast(), slot)?;
-            on.found
-        } else {
-            unsafe { sift_ca_agg_group_next(ss.cast(), slot.cast()) }
-        };
-        if !got {
-            return Ok(ptr::null_mut());
-        }
-        Ok(unsafe { crate::plan::host::exec::runtime::ExecStoreVirtualTuple(slot.cast()) })
-    })
-    .cast()
+            let mut rm = crate::plan::node::snapshot::run_state(ss.cast())?;
+            if spec.nord > 0 && rm.order.is_null() {
+                sift_pg_base::req!(ca::Order; state: ss.cast(), slot, flag1: true).execute()?;
+                rm = super::snapshot::run_state(ss.cast())?;
+            }
+            crate::plan::node::clear_slot(slot.cast())?;
+            let (_, _, ptm) =
+                super::exec_slot_meta(ss.cast(), n0.estate.cast(), slot.cast(), n0.context)?;
+            sift_r3_mcxt_switch(ptm.cast::<HostMemCtx>());
+            let got = if !rm.rows.is_null() {
+                if !rm.batch.is_null() {
+                    let bn = crate::plan::node::snapshot::next_batch(ss.cast(), slot)?;
+                    bn.found
+                } else {
+                    let rn = crate::plan::node::snapshot::next_row(ss.cast())?;
+                    if rn.found {
+                        let sl = crate::plan::node::snapshot::result_slot(ss.cast(), slot)?;
+                        {
+                            exec_project_row_out(
+                                snap.spec.cast(),
+                                rm.rows,
+                                sl.totals.cast(),
+                                sl.totals_null.cast(),
+                                sl.values.cast(),
+                                sl.nulls.cast(),
+                            );
+                        }
+                        true
+                    } else {
+                        false
+                    }
+                }
+            } else if !rm.topk.is_null() {
+                let tn = sift_pg_base::req!(ca::Order; flag2: true, state: ss.cast(), slot: slot)
+                    .run()?;
+                tn.found
+            } else if !rm.order.is_null() {
+                let on = crate::plan::node::snapshot::next_ordered(ss.cast(), slot)?;
+                on.found
+            } else {
+                sift_ca_agg_group_next(ss.cast(), slot.cast())
+            };
+            if !got {
+                return Ok(ptr::null_mut());
+            }
+            Ok(crate::plan::host::exec::runtime::ExecStoreVirtualTuple(
+                slot.cast(),
+            ))
+        })
+        .cast()
+    }
 }
 pub unsafe extern "C" fn sift_ca_agg_exec(
     node: *mut sift_abi::PgCustomScanState,
 ) -> *mut sift_abi::HostSlot {
-    rs_out(|| {
-        let old = unsafe { sift_r3_mcxt_current() };
+    unsafe {
+        rs_out(|| {
+        let old = sift_r3_mcxt_current();
         let res: Result<*mut sift_abi::PgNode, SiftError> = (|| {
             let n0 = crate::plan::node::snapshot::scan_node(node.cast())?;
             let mut snap = crate::plan::node::snapshot::aggregate(node.cast())?;
@@ -144,34 +150,37 @@ pub unsafe extern "C" fn sift_ca_agg_exec(
                 Ok(es.arg1)
             }
         })();
-        unsafe { sift_r3_mcxt_switch(old) };
+        sift_r3_mcxt_switch(old);
         res
     })
     .cast()
+    }
 }
 pub unsafe extern "C" fn sift_ca_agg_batch_next(
     ctx: *mut c_void,
     out: *mut CSiftPipeBatch,
 ) -> bool {
-    rs_out(|| {
-        unsafe { sift_pipe_batch_reset(out) };
-        while usize::from(unsafe { (*out).nrows }) < SIFT_VEC_LEN {
-            let slot = unsafe { sift_ca_agg_exec(ctx.cast()) };
-            if !slot_has_row(slot.cast()) {
-                break;
+    unsafe {
+        rs_out(|| {
+            sift_pipe_batch_reset(out);
+            while usize::from((*out).nrows) < SIFT_VEC_LEN {
+                let slot = sift_ca_agg_exec(ctx.cast());
+                if !slot_has_row(slot.cast()) {
+                    break;
+                }
+                let mut ap = ca::RescanNode::default();
+                ap.arg0 = ctx.cast();
+                ap.arg1 = out.cast();
+                ap.arg2 = slot.cast();
+                ap.run()?;
             }
-            let mut ap = ca::RescanNode::default();
-            ap.arg0 = ctx.cast();
-            ap.arg1 = out.cast();
-            ap.arg2 = slot.cast();
-            ap.run()?;
-        }
-        if unsafe { (*out).nrows } == 0 {
-            return Ok(false);
-        }
-        unsafe { sift_pipe_batch_finalize(&mut *out) };
-        Ok(true)
-    })
+            if (*out).nrows == 0 {
+                return Ok(false);
+            }
+            sift_pipe_batch_finalize(&mut *out);
+            Ok(true)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_ca_agg_end(node: *mut sift_abi::PgCustomScanState) {
     rs_void(|| {

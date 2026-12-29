@@ -71,15 +71,6 @@ pub unsafe fn sift_rs_du64_add(d: *mut SiftRsDistinctU64, vals: *const u64, n: u
         set.0.add_batch(s)
     }
 }
-pub unsafe fn sift_rs_du64_count(d: *const SiftRsDistinctU64) -> u64 {
-    unsafe { d.as_ref() }.map_or(0, |s| s.0.count())
-}
-pub unsafe fn sift_rs_du64_bytes(d: *const SiftRsDistinctU64) -> u64 {
-    unsafe { d.as_ref() }.map_or(0, |s| s.0.bytes())
-}
-pub unsafe fn sift_rs_du64_bytes_after(d: *const SiftRsDistinctU64, more: u32) -> u64 {
-    unsafe { d.as_ref() }.map_or(0, |s| s.0.bytes_after(more))
-}
 pub unsafe fn sift_rs_du64_iter_next(
     d: *const SiftRsDistinctU64,
     cursor: *mut u64,
@@ -97,4 +88,13 @@ pub unsafe fn sift_rs_du64_iter_next(
             false
         }
     }
+}
+pub unsafe fn sift_rs_du64_count(d: *const SiftRsDistinctU64) -> u64 {
+    unsafe { d.as_ref() }.map_or(0, |s| s.0.count())
+}
+pub unsafe fn sift_rs_du64_bytes(d: *const SiftRsDistinctU64) -> u64 {
+    unsafe { d.as_ref() }.map_or(0, |s| s.0.bytes())
+}
+pub unsafe fn sift_rs_du64_bytes_after(d: *const SiftRsDistinctU64, more: u32) -> u64 {
+    unsafe { d.as_ref() }.map_or(0, |s| s.0.bytes_after(more))
 }

@@ -6,15 +6,13 @@
 use crate::ile::jsonb;
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::cte::fold;
-use crate::plan::cte::leaf::fd_ptr;
-use crate::plan::cte::leaf::fd_set_ptr;
+use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 pub use crate::plan::cte::tree_walk::WalkCtrl;
 use crate::plan::cte::tree_walk::{WalkVisitor, deep_mutate, deep_walk, deep_walk_with};
-use crate::plan::host::client;
-use crate::plan::host::cte;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::pg;
 use crate::plan::host::scope::shape::checks;
+use crate::plan::host::{client, cte};
 use core::ffi::c_void;
 use sift_abi::PgNode;
 use sift_pg_core::sys::crt::host_cb;
@@ -304,10 +302,6 @@ impl WalkVisitor for PlannerReplacesVisitor {
     }
 }
 
-pub fn planner_replaces(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    deep_walk_with(n as usize as u64, None, 0, true, PlannerReplacesVisitor)
-}
-
 pub fn no_sql_func(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let found = walk_expr((n) as usize as u64, true, &mut |x| {
         let (_, k, _) = node_tags(x as usize as *mut sift_abi::PgNode);
@@ -408,14 +402,6 @@ fn strip_sublinks_rec(
     Ok(())
 }
 
-pub fn strip_sublinks(node: *mut sift_abi::PgNode, strip_sl: bool) -> Result<(), SiftError> {
-    strip_sublinks_rec(node, strip_sl, -1)
-}
-
-pub fn cte_kept(te: *mut sift_abi::PgNode, all: bool, used: *mut sift_abi::PgNode) -> bool {
-    all || fd_get(te, FD_TE_SGREF) != 0 || p_bms_member(used.cast(), read::tle_resno(te) as i32)
-}
-
 struct ColRefsState {
     varno: u32,
     depth: i32,
@@ -458,17 +444,6 @@ impl WalkVisitor for ColRefsVisitor<'_> {
     fn visit_tagged(&mut self, x: u64, ast: u8) -> Result<WalkCtrl, SiftError> {
         col_refs_visit_tagged(crate::plan::join::pg::p_u64(x), ast, self.st)
     }
-}
-
-fn col_refs_walk(n: *mut sift_abi::PgNode, st: &mut ColRefsState) -> Result<(), SiftError> {
-    deep_walk_with(
-        crate::plan::join::pg::u64_p(n),
-        None,
-        10,
-        true,
-        ColRefsVisitor { st },
-    )?;
-    Ok(())
 }
 
 fn col_refs_visit_tagged(
@@ -831,20 +806,6 @@ pub fn series_subst_mutator(
     Ok(ok.then_some(out))
 }
 
-fn is_tz_calendar_fn(fid: u32) -> bool {
-    matches!(
-        fid,
-        F_DATE_TIMESTAMPTZ
-            | F_TIMESTAMPTZ_DATE
-            | F_TIMESTAMPTZ_TIMESTAMP
-            | F_TIMESTAMP_TIMESTAMPTZ
-            | F_DATE_TRUNC_TEXT_TIMESTAMPTZ
-            | F_TIMESTAMPTZ_PL_INTERVAL
-            | F_TIMESTAMPTZ_MI_INTERVAL
-            | F_INTERVAL_PL_TIMESTAMPTZ
-    )
-}
-
 pub fn fold_values_expr(n: *mut PgNode) -> Result<Option<*mut PgNode>, SiftError> {
     let mut host = PgCteHost;
     let (ok, mut folded) = run_fold_consts(&mut host, PgPtr::new(n), 2, 0)?;
@@ -903,15 +864,6 @@ pub fn make_null_const_like(expr: *mut PgNode) -> Result<*mut sift_abi::PgNode, 
     expressions::null_const(ti[0], ti[1], ti[2]).map(|p: PgPtr| p.raw.cast::<sift_abi::PgNode>())
 }
 
-pub fn make_int_const(typid: u32, is_i32: bool, val: i64) -> Result<*mut PgNode, SiftError> {
-    expressions::make_const(u64::from(typid), u64::from(is_i32), val as u64)
-        .map(|p: PgPtr| p.raw.cast::<PgNode>())
-}
-
-pub fn make_bool_const(v: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
-    expressions::bool_const(u64::from(v)).map(|p: PgPtr| p.raw.cast::<sift_abi::PgNode>())
-}
-
 pub use crate::plan::bridge::pg::make_var;
 
 pub fn make_tle(
@@ -966,4 +918,43 @@ pub fn unwrap_relabel(mut n: *mut sift_abi::PgNode) -> *mut PgNode {
         n = fd_ptr(n, crate::plan::cte::leaf::FD_RELABEL_ARG);
     }
     n.cast::<PgNode>()
+}
+fn is_tz_calendar_fn(fid: u32) -> bool {
+    matches!(
+        fid,
+        F_DATE_TIMESTAMPTZ
+            | F_TIMESTAMPTZ_DATE
+            | F_TIMESTAMPTZ_TIMESTAMP
+            | F_TIMESTAMP_TIMESTAMPTZ
+            | F_DATE_TRUNC_TEXT_TIMESTAMPTZ
+            | F_TIMESTAMPTZ_PL_INTERVAL
+            | F_TIMESTAMPTZ_MI_INTERVAL
+            | F_INTERVAL_PL_TIMESTAMPTZ
+    )
+}
+pub fn make_int_const(typid: u32, is_i32: bool, val: i64) -> Result<*mut PgNode, SiftError> {
+    expressions::make_const(u64::from(typid), u64::from(is_i32), val as u64)
+        .map(|p: PgPtr| p.raw.cast::<PgNode>())
+}
+pub fn make_bool_const(v: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
+    expressions::bool_const(u64::from(v)).map(|p: PgPtr| p.raw.cast::<sift_abi::PgNode>())
+}
+pub fn planner_replaces(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    deep_walk_with(n as usize as u64, None, 0, true, PlannerReplacesVisitor)
+}
+pub fn strip_sublinks(node: *mut sift_abi::PgNode, strip_sl: bool) -> Result<(), SiftError> {
+    strip_sublinks_rec(node, strip_sl, -1)
+}
+pub fn cte_kept(te: *mut sift_abi::PgNode, all: bool, used: *mut sift_abi::PgNode) -> bool {
+    all || fd_get(te, FD_TE_SGREF) != 0 || p_bms_member(used.cast(), read::tle_resno(te) as i32)
+}
+fn col_refs_walk(n: *mut sift_abi::PgNode, st: &mut ColRefsState) -> Result<(), SiftError> {
+    deep_walk_with(
+        crate::plan::join::pg::u64_p(n),
+        None,
+        10,
+        true,
+        ColRefsVisitor { st },
+    )?;
+    Ok(())
 }

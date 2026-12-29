@@ -2,8 +2,7 @@ use super::*;
 use crate::plan::dim::keyed_open::keyed_next;
 use crate::plan::host::client::slot_has_row;
 use crate::plan::host::pg;
-use crate::plan::s1::exec::star_lazy;
-use crate::plan::s1::exec::star_leaves;
+use crate::plan::s1::exec::{star_lazy, star_leaves};
 use core::mem;
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch;
 pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Result<(), SiftError> {

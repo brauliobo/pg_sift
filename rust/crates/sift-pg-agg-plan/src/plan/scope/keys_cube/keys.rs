@@ -1,7 +1,6 @@
 use super::*;
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::cat;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf;
 use core::ffi::c_void;
 use sift_vec::scope_plan::keys_engine::KeyCountOkPureArgs;

@@ -6,14 +6,11 @@ use crate::hooks::pg_fields;
 use crate::plan::cte::tree;
 use crate::plan::join::pg::u64_p;
 use crate::plan::s1::ast;
-use crate::plan::s1::exec::executor;
-use crate::plan::s1::exec::star_leaves;
-use crate::plan::s1::hybrid::custom_scan;
-use crate::plan::s1::hybrid::exec;
+use crate::plan::s1::exec::{executor, star_leaves};
+use crate::plan::s1::hybrid::{custom_scan, exec};
 use core::ffi::{c_char, c_int};
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use sift_abi::{PgList, PgNode};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::col::{
@@ -48,12 +45,12 @@ const SHQ_ARR_CONTAINS: i32 = 5;
 const SHQ_CARD: i32 = 6;
 const SHQ_NE: i32 = 7;
 const SHQ_NOTIN: i32 = 8;
-use crate::plan::consts::SHQ_EXISTS;
-use crate::plan::consts::SHQ_RESIDUAL;
+use crate::plan::consts::{SHQ_EXISTS, SHQ_RESIDUAL};
 const SHQ_KEYSET: i32 = 11;
 
-use crate::plan::consts::SIFT_ARR_INT4_WORD as SIFT_ARR_INT4;
-use crate::plan::consts::SIFT_ARR_TEXT_WORD as SIFT_ARR_TEXT;
+use crate::plan::consts::{
+    SIFT_ARR_INT4_WORD as SIFT_ARR_INT4, SIFT_ARR_TEXT_WORD as SIFT_ARR_TEXT,
+};
 const SIFT_ARR_INT8: u64 = 3;
 
 use crate::abi::consts::SK_ISNULL;

@@ -35,9 +35,6 @@ pub fn sift_agg_time_bound_zone_safe(tb_ptr: &CSiftTimeBound, zmin: i64, zmax: i
         zmax,
     )
 }
-pub fn sift_rs_tb_safe_intersect(ti: &mut TimeInterval, slo: i64, shi: i64, allow_inf: bool) {
-    safe_intersect(ti, slo, shi, allow_inf);
-}
 pub fn sift_rs_tb_parse_year_f64(d: f64, year_out: &mut i64, has_frac_out: &mut bool) -> bool {
     let Some((y, f)) = parse_year_f64(d) else {
         return false;
@@ -119,6 +116,9 @@ pub fn sift_rs_tb_init_op(typ: u32, strat: c_int, k: i64, ti_out: &mut TimeInter
     };
     *ti_out = ti;
     true
+}
+pub fn sift_rs_tb_safe_intersect(ti: &mut TimeInterval, slo: i64, shi: i64, allow_inf: bool) {
+    safe_intersect(ti, slo, shi, allow_inf);
 }
 pub fn sift_rs_tb_peel_cast_ts_date(ti: &mut TimeInterval) {
     peel_cast_ts_to_date(ti);

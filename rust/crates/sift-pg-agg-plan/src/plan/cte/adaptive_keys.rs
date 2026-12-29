@@ -2,8 +2,6 @@
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::bridge::pg_ast::PgCteHost;
 use crate::plan::bridge::pt::PtRestHost;
-use crate::plan::cte::leaf::fd_ptr;
-use crate::plan::cte::leaf::fd_set_ptr;
 use crate::plan::cte::leaf::{
     ADAPTIVE_ROUTING_ACTIVE, FD_ALIAS_NAME, FD_APP_PLANS, FD_CSCAN_PLANS, FD_CTE_MAT, FD_CTE_NAME,
     FD_CTE_QUERY, FD_CTE_REFCOUNT, FD_CTESCAN_ID, FD_IDXOPT_HYPO, FD_IDXOPT_INDPRED,
@@ -24,6 +22,7 @@ use crate::plan::cte::leaf::{
     QTW_IGNORE_JOINALIASES, arr_get, arr_set, cstr_u64, fd_get, fd_set, is_adaptive_routing_active,
     node_tags, p_bms_empty, p_lappend, p_list_len, p_list_nth, p_list_slice, with_cstr,
 };
+use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::cte::tree::{make_int_const, make_tle, make_var, walk_children};
 use crate::plan::host::client::read;
 use crate::plan::host::cte::expressions;
@@ -80,11 +79,6 @@ pub fn adaptive_branch_rs(root: *mut PgNode) -> u32 {
         p = fd_ptr(p, FD_PINFO_PARENT);
     }
     0
-}
-fn cte_name_used(ctes: *mut PgNode, name: &str) -> bool {
-    p_list_slice(ctes).iter().any(|&cte| {
-        crate::plan::cte::leaf::cstr_eq_str(fd_ptr(cte as usize as *mut PgNode, FD_CTE_NAME), name)
-    })
 }
 fn unique_route_cte_name(plain_q: *mut PgNode, alt_q: *mut PgNode) -> Option<String> {
     let pc = fd_ptr(plain_q, FD_Q_CTES);
@@ -681,9 +675,6 @@ pub fn probe_once_begin_rs() -> Result<bool, SiftError> {
     });
     Ok(true)
 }
-pub fn probe_once_open_rs() -> bool {
-    PROBE_ONCE.with(|p| p.borrow().active)
-}
 pub fn probe_once_end_rs(opened_before: bool) -> Result<(), SiftError> {
     let prev = PROBE_ONCE.with(|p| {
         let mut st = p.borrow_mut();
@@ -946,4 +937,12 @@ pub fn probe_once_stats_hook_rs(
         0,
     ])?;
     Ok(true)
+}
+fn cte_name_used(ctes: *mut PgNode, name: &str) -> bool {
+    p_list_slice(ctes).iter().any(|&cte| {
+        crate::plan::cte::leaf::cstr_eq_str(fd_ptr(cte as usize as *mut PgNode, FD_CTE_NAME), name)
+    })
+}
+pub fn probe_once_open_rs() -> bool {
+    PROBE_ONCE.with(|p| p.borrow().active)
 }

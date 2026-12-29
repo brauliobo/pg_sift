@@ -1,17 +1,5 @@
 use super::*;
 use crate::plan::join::pg::u64_p;
-pub fn group_new(
-    a2: *mut sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
-    a4: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_ptr(
-        sift_agg_group_new as *mut sift_abi::PgNode,
-        a2,
-        a3,
-        a4,
-    )?)
-}
 pub fn fold_end(
     a0: *mut sift_abi::PgNode,
     a1: u64,
@@ -35,17 +23,6 @@ pub fn fold_end(
         i = [10, f[0] as i64]
     );
     op_e(operations::star_exec, 4, ap)?;
-    Ok(())
-}
-pub fn group_finish(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_agg_group_finish as *mut sift_abi::PgNode, a2)?;
-    Ok(())
-}
-pub fn group_free(a2: u64) -> Result<(), SiftError> {
-    invoke::void_ptr(
-        sift_agg_group_free as *mut sift_abi::PgNode,
-        a2 as usize as *mut sift_abi::PgNode,
-    )?;
     Ok(())
 }
 pub fn parallel_shape(
@@ -291,32 +268,6 @@ pub fn or_rows_put(
     op_e(operations::star_exec, 4, ap)?;
     Ok(())
 }
-pub fn state_query(
-    a2: *mut sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
-    a4: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_u32(
-        sift_state_query as *mut sift_abi::PgNode,
-        a2,
-        a3,
-        a4,
-    )?)
-}
-pub fn plan_bind(
-    a2: *mut sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
-    a4: u64,
-    i2: i64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    invoke::ptr_ptr_ptr_int_int(
-        sift_plan_bind as *mut sift_abi::PgNode,
-        a2,
-        a3,
-        a4,
-        i2 as u64,
-    )
-}
 pub fn plan_bind_bridge(
     a2: *mut sift_abi::PgNode,
     a3: *mut sift_abi::PgNode,
@@ -343,14 +294,6 @@ pub fn plan_bind_bridge(
         )
     }
 }
-pub fn rank_end(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_rank_end as *mut sift_abi::PgNode, a2)?;
-    Ok(())
-}
-pub fn state_close(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_state_close as *mut sift_abi::PgNode, a2)?;
-    Ok(())
-}
 pub fn or_rows_end(a0: *mut sift_abi::PgNode, a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(ap, p = [a0, a2], u[1] = [8, 10, 5], i = [10]);
@@ -372,4 +315,61 @@ pub fn rank_next(
         r.action
     };
     Ok((out[0], out[1]))
+}
+pub fn group_new(
+    a2: *mut sift_abi::PgNode,
+    a3: *mut sift_abi::PgNode,
+    a4: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(invoke::ptr_ptr_ptr_ptr(
+        sift_agg_group_new as *mut sift_abi::PgNode,
+        a2,
+        a3,
+        a4,
+    )?)
+}
+pub fn group_finish(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    invoke::void_ptr(sift_agg_group_finish as *mut sift_abi::PgNode, a2)?;
+    Ok(())
+}
+pub fn group_free(a2: u64) -> Result<(), SiftError> {
+    invoke::void_ptr(
+        sift_agg_group_free as *mut sift_abi::PgNode,
+        a2 as usize as *mut sift_abi::PgNode,
+    )?;
+    Ok(())
+}
+pub fn state_query(
+    a2: *mut sift_abi::PgNode,
+    a3: *mut sift_abi::PgNode,
+    a4: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(invoke::ptr_ptr_ptr_u32(
+        sift_state_query as *mut sift_abi::PgNode,
+        a2,
+        a3,
+        a4,
+    )?)
+}
+pub fn plan_bind(
+    a2: *mut sift_abi::PgNode,
+    a3: *mut sift_abi::PgNode,
+    a4: u64,
+    i2: i64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    invoke::ptr_ptr_ptr_int_int(
+        sift_plan_bind as *mut sift_abi::PgNode,
+        a2,
+        a3,
+        a4,
+        i2 as u64,
+    )
+}
+pub fn rank_end(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    invoke::void_ptr(sift_rank_end as *mut sift_abi::PgNode, a2)?;
+    Ok(())
+}
+pub fn state_close(a2: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    invoke::void_ptr(sift_state_close as *mut sift_abi::PgNode, a2)?;
+    Ok(())
 }

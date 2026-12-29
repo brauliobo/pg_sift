@@ -1,12 +1,8 @@
 use super::*;
 use crate::hooks;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
-use crate::plan::host::client::read;
+use crate::plan::host::client::{
+    fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, read,
+};
 use crate::plan::host::fields;
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::scope::summary;
@@ -554,11 +550,6 @@ pub fn store_attribute_info(
     )?;
     Ok((ap.action, ap.tag))
 }
-pub fn storeops_conn(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(u64::from(
-        !a.is_null() && fd_get(a, FD_SIFTSTOREOPS_CONN) != 0,
-    ))
-}
 pub fn dimension_cache_open(
     a: *mut PgNode,
     value0: *mut PgNode,
@@ -582,10 +573,12 @@ fn dimcache_exec(
     kind: i64,
     args_ptr: *mut PgNode,
 ) -> Result<crate::plan::host::operations::ApJoinExec, SiftError> {
-    let mut ap = crate::plan::host::operations::ApJoinExec::default();
-    ap.action = 12;
-    ap.join = a.cast();
-    ap.kind = kind;
+    let mut ap = crate::plan::host::operations::ApJoinExec {
+        action: 12,
+        join: a.cast(),
+        kind: kind,
+        ..Default::default()
+    };
     host_op!(ap, join_exec, p[2] = [args_ptr])?;
     Ok(ap)
 }
@@ -608,13 +601,6 @@ pub fn dimension_cache_find(
     let args = [value0, value1 as usize as *mut PgNode, value2];
     let ap = dimcache_exec(a, 1, args.as_ptr().cast_mut().cast())?;
     Ok((ap.join.cast(), ap.action as usize as *mut PgNode))
-}
-pub fn store_ops_require(relid: u64, is_table: u64) -> Result<*mut PgNode, SiftError> {
-    invoke::ptr_u32_bool(
-        hooks::sift_store_ops_require as *mut PgNode,
-        relid,
-        is_table,
-    )
 }
 pub fn dimension_cache_insert(
     a: *mut PgNode,
@@ -845,4 +831,16 @@ fn join_key_share(
         (&raw mut rows).cast(),
     )?;
     Ok((share, rows.to_bits()))
+}
+pub fn storeops_conn(a: *mut PgNode) -> Result<u64, SiftError> {
+    Ok(u64::from(
+        !a.is_null() && fd_get(a, FD_SIFTSTOREOPS_CONN) != 0,
+    ))
+}
+pub fn store_ops_require(relid: u64, is_table: u64) -> Result<*mut PgNode, SiftError> {
+    invoke::ptr_u32_bool(
+        hooks::sift_store_ops_require as *mut PgNode,
+        relid,
+        is_table,
+    )
 }

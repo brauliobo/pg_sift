@@ -50,54 +50,6 @@ pub fn pl_tag_code(n: *const sift_abi::PgNode) -> u64 {
     sift_pg_sys::pg_rewrite_tag_code(read::node_tag(n.cast_mut()) as usize)
 }
 
-pub(crate) fn var(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    [
-        read::var_no(a),
-        read::var_attno(a),
-        read::var_levelsup(a) | (read::var_type(a) << 32),
-        read::var_collid(a) | (u64::from(!read::var_nulling(a).is_null()) << 32),
-    ]
-}
-
-pub(crate) fn var_source(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    [
-        read::var_typmod(a),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_VAR_VARNULLINGRELS),
-        read::var_nosyn(a),
-        read::var_location(a),
-    ]
-}
-
-pub(crate) fn constant(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    [
-        read::const_type(a),
-        read::const_typmod(a),
-        read::const_collid(a)
-            | (read::const_isnull(a) << 32)
-            | (read::const_byval(a) << 33)
-            | ((read::const_len(a) & 0xffff) << 40),
-        read::const_value(a),
-    ]
-}
-
-pub(crate) fn operator(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    [
-        read::op_no(a),
-        read::op_funcid(a),
-        read::op_resulttype(a) | (read::op_inputcollid(a) << 32),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_OPEXPR_ARGS),
-    ]
-}
-
-pub(crate) fn function(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    [
-        read::func_id(a),
-        read::func_resulttype(a),
-        read::func_inputcollid(a),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_FUNCEXPR_ARGS),
-    ]
-}
-
 pub(crate) fn boolean(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let bop = read::bool_op(a);
     let args = read::bool_args(a).cast::<c_void>();
@@ -112,42 +64,6 @@ pub(crate) fn boolean(a: *mut sift_abi::PgNode) -> [u64; 4] {
         (args) as usize as u64,
         0,
         0,
-    ]
-}
-
-pub(crate) fn boolean_test(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    [
-        read::boolean_test(a),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_BOOLEANTEST_ARG),
-        0,
-        0,
-    ]
-}
-
-pub(crate) fn null_test(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    [
-        u64::from(read::null_test(a) != 0),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_NULLTEST_ARG),
-        read::null_row(a),
-        0,
-    ]
-}
-
-pub(crate) fn sublink(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    [
-        pl_sc(read::sublink_type(a)),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_SUBLINK_TESTEXPR),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_SUBLINK_SUBSELECT),
-        read::sublink_location(a),
-    ]
-}
-
-pub(crate) fn aggregate(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    [
-        read::agg_fnoid(a) | (read::agg_type(a) << 32),
-        read::agg_collid(a) | (read::agg_inputcollid(a) << 32),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_AGGREF_ARGS),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_AGGREF_AGGFILTER),
     ]
 }
 
@@ -180,24 +96,6 @@ pub(crate) fn aggregate_position(a: *mut sift_abi::PgNode) -> [u64; 4] {
     [da, loc, ano & 0xFFFF_FFFF, 0]
 }
 
-pub(crate) fn join(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    [
-        pl_jc(read::join_type(a)) | (read::join_index(a) << 32),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_JOINEXPR_LARG),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_JOINEXPR_RARG),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_JOINEXPR_QUALS),
-    ]
-}
-
-pub(crate) fn from(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    [
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_FROMEXPR_FROMLIST),
-        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_FROMEXPR_QUALS),
-        0,
-        0,
-    ]
-}
-
 pub(crate) fn set_operation(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let p = a.cast_const();
     let sop = fd_get(p, FD_SETOPERATIONSTMT_OP);
@@ -214,22 +112,6 @@ pub(crate) fn set_columns(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let co = fd_get(p, FD_SETOPERATIONSTMT_COLCOLLATIONS);
     let gc = fd_get(p, FD_SETOPERATIONSTMT_GROUPCLAUSES);
     [tm, co, gc, 0]
-}
-
-pub(crate) fn target_entry(a: u64) -> [u64; 4] {
-    [
-        crate::plan::host::client::fd_get(
-            a as usize as *mut sift_abi::PgNode,
-            crate::plan::host::fields::FD_TARGETENTRY_EXPR,
-        ),
-        read::tle_resno(a as usize as *mut sift_abi::PgNode),
-        read::tle_sortgroupref(a as usize as *mut sift_abi::PgNode)
-            | (read::tle_resjunk(a as usize as *mut sift_abi::PgNode) << 32),
-        crate::plan::host::client::fd_get(
-            a as usize as *mut sift_abi::PgNode,
-            crate::plan::host::fields::FD_TARGETENTRY_RESNAME,
-        ),
-    ]
 }
 
 pub(crate) fn sort_group(a: u64) -> [u64; 4] {
@@ -787,4 +669,110 @@ pub(crate) fn relation_source(a: *mut sift_abi::PgNode) -> [u64; 4] {
             FD_SIFTAGGRELSOURCE_PART_ATT,
         ],
     )
+}
+pub(crate) fn var(a: *mut sift_abi::PgNode) -> [u64; 4] {
+    [
+        read::var_no(a),
+        read::var_attno(a),
+        read::var_levelsup(a) | (read::var_type(a) << 32),
+        read::var_collid(a) | (u64::from(!read::var_nulling(a).is_null()) << 32),
+    ]
+}
+pub(crate) fn var_source(a: *mut sift_abi::PgNode) -> [u64; 4] {
+    [
+        read::var_typmod(a),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_VAR_VARNULLINGRELS),
+        read::var_nosyn(a),
+        read::var_location(a),
+    ]
+}
+pub(crate) fn constant(a: *mut sift_abi::PgNode) -> [u64; 4] {
+    [
+        read::const_type(a),
+        read::const_typmod(a),
+        read::const_collid(a)
+            | (read::const_isnull(a) << 32)
+            | (read::const_byval(a) << 33)
+            | ((read::const_len(a) & 0xffff) << 40),
+        read::const_value(a),
+    ]
+}
+pub(crate) fn operator(a: *mut sift_abi::PgNode) -> [u64; 4] {
+    [
+        read::op_no(a),
+        read::op_funcid(a),
+        read::op_resulttype(a) | (read::op_inputcollid(a) << 32),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_OPEXPR_ARGS),
+    ]
+}
+pub(crate) fn function(a: *mut sift_abi::PgNode) -> [u64; 4] {
+    [
+        read::func_id(a),
+        read::func_resulttype(a),
+        read::func_inputcollid(a),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_FUNCEXPR_ARGS),
+    ]
+}
+pub(crate) fn boolean_test(a: *mut sift_abi::PgNode) -> [u64; 4] {
+    [
+        read::boolean_test(a),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_BOOLEANTEST_ARG),
+        0,
+        0,
+    ]
+}
+pub(crate) fn null_test(a: *mut sift_abi::PgNode) -> [u64; 4] {
+    [
+        u64::from(read::null_test(a) != 0),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_NULLTEST_ARG),
+        read::null_row(a),
+        0,
+    ]
+}
+pub(crate) fn sublink(a: *mut sift_abi::PgNode) -> [u64; 4] {
+    [
+        pl_sc(read::sublink_type(a)),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_SUBLINK_TESTEXPR),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_SUBLINK_SUBSELECT),
+        read::sublink_location(a),
+    ]
+}
+pub(crate) fn aggregate(a: *mut sift_abi::PgNode) -> [u64; 4] {
+    [
+        read::agg_fnoid(a) | (read::agg_type(a) << 32),
+        read::agg_collid(a) | (read::agg_inputcollid(a) << 32),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_AGGREF_ARGS),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_AGGREF_AGGFILTER),
+    ]
+}
+pub(crate) fn join(a: *mut sift_abi::PgNode) -> [u64; 4] {
+    [
+        pl_jc(read::join_type(a)) | (read::join_index(a) << 32),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_JOINEXPR_LARG),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_JOINEXPR_RARG),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_JOINEXPR_QUALS),
+    ]
+}
+pub(crate) fn from(a: *mut sift_abi::PgNode) -> [u64; 4] {
+    [
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_FROMEXPR_FROMLIST),
+        crate::plan::host::client::fd_get(a, crate::plan::host::fields::FD_FROMEXPR_QUALS),
+        0,
+        0,
+    ]
+}
+pub(crate) fn target_entry(a: u64) -> [u64; 4] {
+    [
+        crate::plan::host::client::fd_get(
+            a as usize as *mut sift_abi::PgNode,
+            crate::plan::host::fields::FD_TARGETENTRY_EXPR,
+        ),
+        read::tle_resno(a as usize as *mut sift_abi::PgNode),
+        read::tle_sortgroupref(a as usize as *mut sift_abi::PgNode)
+            | (read::tle_resjunk(a as usize as *mut sift_abi::PgNode) << 32),
+        crate::plan::host::client::fd_get(
+            a as usize as *mut sift_abi::PgNode,
+            crate::plan::host::fields::FD_TARGETENTRY_RESNAME,
+        ),
+    ]
 }

@@ -75,17 +75,15 @@ pub unsafe fn sift_agg_scope_is_dim_col(p: *const CScopePlan, col: c_int) -> boo
 pub unsafe fn sift_agg_scope_add_dim_group(p: *mut CScopePlan) -> c_int {
     unsafe {
         let mut slot = 0;
-        {
-            if let Some(plan) = p.as_mut() {
-                pg_regrow_array(
-                    &mut plan.spec.dim_groups,
-                    plan.spec.ngroup_dims,
-                    &mut plan.cap_groups,
-                    4,
-                );
-                slot = plan.spec.ngroup_dims;
-                plan.spec.ngroup_dims += 1;
-            }
+        if let Some(plan) = p.as_mut() {
+            pg_regrow_array(
+                &mut plan.spec.dim_groups,
+                plan.spec.ngroup_dims,
+                &mut plan.cap_groups,
+                4,
+            );
+            slot = plan.spec.ngroup_dims;
+            plan.spec.ngroup_dims += 1;
         }
         slot
     }

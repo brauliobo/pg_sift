@@ -8,9 +8,7 @@ use crate::plan::consts::SSC_INT;
 pub use crate::plan::consts::{
     SAGG_EMPTY_ALL, SAGG_EMPTY_FIRST, SSO_EMPTY, SSO_SCAN_WORD as SSO_SCAN, TAG_CONST,
 };
-use crate::plan::s1::exec::executor;
-use crate::plan::s1::exec::star_lazy;
-use crate::plan::s1::exec::star_leaves;
+use crate::plan::s1::exec::{executor, star_lazy, star_leaves};
 use crate::plan::s1::host::s1_pg_call;
 use crate::plan::star::exec::sift_star_dim_init;
 use crate::plan::star::lazy::exec::star_lazy_try;
@@ -262,10 +260,6 @@ pub unsafe fn shared_lookup_host(
         sift_rs_lazy_shared_finish_row(v, &*ent, ivals.as_ptr(), svals.as_ptr(), filled, &mut row);
         Ok(Some(add_star_row((v.dim_cx).cast(), d, &row)?))
     }
-}
-#[inline]
-pub fn zero_svals() -> [CSiftStrView; SIFT_STAR_MAX_KEYS] {
-    unsafe { core::mem::zeroed() }
 }
 pub fn lazy_probe(
     d: *mut CSiftStarDim,
@@ -646,6 +640,9 @@ pub unsafe fn sift_agg_star_map(r: *mut sift_abi::handles::SiftAggStarRun, src: 
 }
 pub unsafe fn sift_agg_star_passes(r: *const CSiftAggStarRun) -> u32 {
     unsafe { (*r).passes }
+}
+pub fn zero_svals() -> [CSiftStrView; SIFT_STAR_MAX_KEYS] {
+    unsafe { core::mem::zeroed() }
 }
 fn set_key(a: [u64; 6], coll: u32) -> Result<(), SiftError> {
     star_lazy::init_scan_key(

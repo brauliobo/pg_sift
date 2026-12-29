@@ -26,11 +26,8 @@ pub const SAGG_J_RANGE_LEFT: u32 = 12;
 pub use crate::abi::consts::SSC_F64;
 pub const SSP_NONE: u32 = 0;
 pub const SSP_RANGE: u32 = 2;
-use crate::abi::consts::DATEVAL_NOBEGIN;
-use crate::abi::consts::DATEVAL_NOEND;
-use crate::abi::consts::DT_NOBEGIN;
-use crate::abi::consts::DT_NOEND;
 pub use crate::abi::consts::SSP_RANGE_LIST;
+use crate::abi::consts::{DATEVAL_NOBEGIN, DATEVAL_NOEND, DT_NOBEGIN, DT_NOEND};
 const DATETIME_MIN_JULIAN: i32 = 0;
 const POSTGRES_EPOCH_JDATE: i32 = 2_451_545;
 const TIMESTAMP_END_JULIAN: i32 = 109_203_528;
@@ -268,30 +265,36 @@ pub unsafe fn star_dense_bits(d: &CSiftStarDim, pay: usize, i: u32) -> u64 {
 }
 #[inline]
 pub unsafe fn star_pay_null(d: &CSiftStarDim, pay: usize, i: u32) -> bool {
-    if d.dense {
-        let w = unsafe { *d.dnull[pay].add((i >> 6) as usize) };
-        ((w >> (i & 63)) & 1) != 0
-    } else {
-        let col = d.shape.nkeys as usize + pay;
-        unsafe { *d.null[col].add(i as usize) != 0 }
+    unsafe {
+        if d.dense {
+            let w = *d.dnull[pay].add((i >> 6) as usize);
+            ((w >> (i & 63)) & 1) != 0
+        } else {
+            let col = d.shape.nkeys as usize + pay;
+            *d.null[col].add(i as usize) != 0
+        }
     }
 }
 #[inline]
 pub unsafe fn star_pay_bits(d: &CSiftStarDim, pay: usize, i: u32) -> u64 {
-    if d.dense {
-        unsafe { star_dense_bits(d, pay, i) }
-    } else {
-        let col = d.shape.nkeys as usize + pay;
-        unsafe { *d.col[col].add(i as usize) }
+    unsafe {
+        if d.dense {
+            star_dense_bits(d, pay, i)
+        } else {
+            let col = d.shape.nkeys as usize + pay;
+            *d.col[col].add(i as usize)
+        }
     }
 }
 #[inline]
 pub unsafe fn star_pay_len(d: &CSiftStarDim, pay: usize, i: u32) -> u32 {
-    if d.dense {
-        unsafe { *d.dlen[pay].add(i as usize) }
-    } else {
-        let col = d.shape.nkeys as usize + pay;
-        unsafe { *d.len[col].add(i as usize) }
+    unsafe {
+        if d.dense {
+            *d.dlen[pay].add(i as usize)
+        } else {
+            let col = d.shape.nkeys as usize + pay;
+            *d.len[col].add(i as usize)
+        }
     }
 }
 #[inline]
@@ -306,43 +309,34 @@ pub unsafe fn star_row_null_key(d: &CSiftStarDim, i: u32) -> bool {
     }
     false
 }
-#[inline]
 pub unsafe fn star_rows_equal(d: &CSiftStarDim, a: u32, b: u32) -> bool {
-    let ai = a as usize;
-    let bi = b as usize;
-    for k in 0..(d.shape.nkeys as usize) {
-        let na = unsafe { *d.null[k].add(ai) != 0 };
-        let nb = unsafe { *d.null[k].add(bi) != 0 };
-        if na || nb {
-            if na != nb {
-                return false;
+    unsafe {
+        let (ai, bi) = (a as usize, b as usize);
+        for k in 0..(d.shape.nkeys as usize) {
+            match (*d.null[k].add(ai) != 0, *d.null[k].add(bi) != 0) {
+                (true, true) => continue,
+                (true, false) | (false, true) => return false,
+                (false, false) => {}
             }
-            continue;
-        }
-        if d.shape.kcls[k] == SSC_STR {
-            let la = unsafe { *d.len[k].add(ai) } as usize;
-            let lb = unsafe { *d.len[k].add(bi) } as usize;
-            if la != lb {
-                return false;
-            }
-            if la > 0 {
-                let sa = unsafe {
-                    slice::from_raw_parts(d.arena.cast::<u8>().add(*d.col[k].add(ai) as usize), la)
-                };
-                let sb = unsafe {
-                    slice::from_raw_parts(d.arena.cast::<u8>().add(*d.col[k].add(bi) as usize), la)
-                };
-                if sa != sb {
+            if d.shape.kcls[k] == SSC_STR {
+                let (la, lb) = ((*d.len[k].add(ai)) as usize, (*d.len[k].add(bi)) as usize);
+                if la != lb {
                     return false;
                 }
-            }
-        } else {
-            if unsafe { *d.col[k].add(ai) != *d.col[k].add(bi) } {
+                if la > 0 {
+                    let base = d.arena.cast::<u8>();
+                    let sa = slice::from_raw_parts(base.add(*d.col[k].add(ai) as usize), la);
+                    let sb = slice::from_raw_parts(base.add(*d.col[k].add(bi) as usize), la);
+                    if sa != sb {
+                        return false;
+                    }
+                }
+            } else if *d.col[k].add(ai) != *d.col[k].add(bi) {
                 return false;
             }
         }
+        true
     }
-    true
 }
 /* ---- Flat serialization (replaces src/agg/star/flat.c, 107 LOC) ---- */
 fn each_array<F>(d: &mut CSiftStarDim, mut f: F)

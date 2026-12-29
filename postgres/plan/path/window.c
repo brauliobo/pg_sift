@@ -411,11 +411,6 @@ SiftStatus sift_ca_custom(bool flag0, bool flag1, bool *flag2, bool flag3, bool 
 				  (*arg3) = ((CustomScanState *)input_p0)->custom_ps));
 	); }
 SiftStatus sift_ca_change_var(Expr *arg0, void **arg1, int32 index0, SiftErrBuf *err) { SIFT_LEAF_TRY(ChangeVarNodes((Node *)((*arg1) = copyObject((Expr *)arg0)), index0, 1, 0)); }
-SiftStatus sift_ca_members(bool flag0, const Bitmapset *arg0, const Bitmapset *arg1, int32 index0, int32 *index1) {
-	(*index1) = flag0 ? (int32)bms_is_subset((const Bitmapset *)arg0, (const Bitmapset *)arg1)
-					  : bms_next_member((const Bitmapset *)arg0, index0);
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ca_window(const WindowFunc *win, void **filter, Oid *fn, Oid *type, Oid *collation, Oid *input_collation, int32 *location, bool *star) {
 	*filter = win->aggfilter;
 	*fn = win->winfnoid;
@@ -424,10 +419,6 @@ SiftStatus sift_ca_window(const WindowFunc *win, void **filter, Oid *fn, Oid *ty
 	*input_collation = win->inputcollid;
 	*location = win->location;
 	*star = win->winstar;
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ca_list_number(const List *items, int32 index, bool oid, uint64 *value) {
-	*value = oid ? (uint64)list_nth_oid(items, index) : (uint64)list_nth_int(items, index);
 	return SIFT_STATUS_OK;
 }
 SiftStatus sift_ca_limit(Query *arg0, uint64 *value0, SiftErrBuf *err) { SIFT_LEAF_TRY(

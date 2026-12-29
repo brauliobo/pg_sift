@@ -5,13 +5,10 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::ile::keys_src;
-use crate::ile::safety_pred;
-use crate::plan::cte::leaf;
-use crate::plan::cte::tree;
+use crate::ile::{keys_src, safety_pred};
+use crate::plan::cte::{leaf, tree};
 use crate::plan::host::invoke;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, throwing};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgNode;
@@ -38,50 +35,21 @@ use crate::plan::abi::rewrite::{
 use crate::plan::bridge::ast_helpers::{
     add_nulling_relids_impl, add_sort_clause_impl, coll_det, group_exprs_ptr, ungroup_expr_impl,
 };
-use crate::plan::bridge::pg::bms_copy;
-use crate::plan::bridge::pg::bms_is_subset;
-use crate::plan::bridge::pg::bms_make_singleton;
-use crate::plan::bridge::pg::copy_object;
-use crate::plan::bridge::pg::expr_kids;
-use crate::plan::bridge::pg::expr_replace_kids;
-use crate::plan::bridge::pg::expr_type_mod_coll;
-use crate::plan::bridge::pg::lappend;
-use crate::plan::bridge::pg::list_concat_copy;
-use crate::plan::bridge::pg::list_copy;
-use crate::plan::bridge::pg::list_len;
-use crate::plan::bridge::pg::list_make1;
-use crate::plan::bridge::pg::list_make2;
-use crate::plan::bridge::pg::list_member;
-use crate::plan::bridge::pg::list_nth;
-use crate::plan::bridge::pg::list_to_vec;
-use crate::plan::bridge::pg::make_alias;
-use crate::plan::bridge::pg::make_ands_explicit;
-use crate::plan::bridge::pg::make_ands_implicit;
-use crate::plan::bridge::pg::make_from_expr;
-use crate::plan::bridge::pg::make_int8_const;
-use crate::plan::bridge::pg::make_null_const;
-use crate::plan::bridge::pg::make_null_test;
-use crate::plan::bridge::pg::make_opclause;
-use crate::plan::bridge::pg::make_rtr;
-use crate::plan::bridge::pg::make_var;
-use crate::plan::bridge::pg::pg_equal;
-use crate::plan::bridge::pg::pstrdup_bytes;
-use crate::plan::bridge::pg::query_kids;
-use crate::plan::bridge::pg::query_replace_kids;
-use crate::plan::bridge::pg::rt_fetch;
-use crate::plan::bridge::pg::run_pg;
-use crate::plan::bridge::pg::tag_of;
-use crate::plan::bridge::pg::tlist_add;
+use crate::plan::bridge::pg::{
+    bms_copy, bms_is_subset, bms_make_singleton, copy_object, expr_kids, expr_replace_kids,
+    expr_type_mod_coll, lappend, list_concat_copy, list_copy, list_len, list_make1, list_make2,
+    list_member, list_nth, list_to_vec, make_alias, make_ands_explicit, make_ands_implicit,
+    make_from_expr, make_int8_const, make_null_const, make_null_test, make_opclause, make_rtr,
+    make_var, pg_equal, pstrdup_bytes, query_kids, query_replace_kids, rt_fetch, run_pg, tag_of,
+    tlist_add,
+};
 use crate::plan::consts::PG_CATALOG_NAMESPACE;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
 use crate::plan::order::latest::{sift_agg_grouped_topk, sift_agg_topk_limit};
 
-pub use crate::plan::bridge::ir::PlIrHost;
-pub use crate::plan::bridge::ir::cstr_str;
-pub use crate::plan::bridge::ir::pg_ptr;
-pub use crate::plan::bridge::ir::ptr_u;
+pub use crate::plan::bridge::ir::{PlIrHost, cstr_str, pg_ptr, ptr_u};
 
 // ---- Flat rewrite helpers ----
 
@@ -577,14 +545,6 @@ fn wrap_lateral_mut(
 }
 
 impl FlatRewriteHost for PlIrHost {
-    fn node_may_raise(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        Ok(safety_pred::node_may_raise_impl(n.raw.cast())?)
-    }
-
-    fn contain_vars_lvl1(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        Ok(throwing::vars_at_level((n.raw).cast(), 1)? != 0)
-    }
-
     fn inspect_key_eq(&mut self, c: PgPtr) -> Result<(KeyEqInput, PgPtr, PgPtr), SiftError> {
         let u = (c.raw).cast::<c_void>();
         let mut inp = KeyEqInput::default();
@@ -653,22 +613,6 @@ impl FlatRewriteHost for PlIrHost {
     fn sublink_kind_and_sub(&self, sl: PgPtr) -> (bool, bool, PgPtr) {
         let s = nodes::sublink(sl.raw.cast());
         (s[0] == 3, s[0] == 0, pg_ptr(s[2]))
-    }
-
-    fn topk_limit(&mut self, s: PgPtr) -> Result<i32, SiftError> {
-        Ok(invoke::int_ptr_ptr(
-            sift_agg_topk_limit as *mut sift_abi::PgNode,
-            s.raw.cast(),
-            ptr::null_mut(),
-        )? as i64 as i32)
-    }
-
-    fn count_nonjunk_tlist(&self, tlist: PgPtr) -> usize {
-        throwing::nonjunk_count(tlist.raw.cast()).map_or(0, |o| o[0] as usize)
-    }
-
-    fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
-        Ok(keys_src::rel_scannable_impl(relid)?)
     }
 
     fn unique_lookup_ok(&mut self, s: PgPtr, eqs: PgPtr) -> Result<bool, SiftError> {
@@ -915,6 +859,25 @@ impl FlatRewriteHost for PlIrHost {
             as *mut sift_abi::PgNode;
         set::target_list(qu.cast(), ntl);
         Ok(d.changed)
+    }
+    fn count_nonjunk_tlist(&self, tlist: PgPtr) -> usize {
+        throwing::nonjunk_count(tlist.raw.cast()).map_or(0, |o| o[0] as usize)
+    }
+    fn node_may_raise(&mut self, n: PgPtr) -> Result<bool, SiftError> {
+        Ok(safety_pred::node_may_raise_impl(n.raw.cast())?)
+    }
+    fn contain_vars_lvl1(&mut self, n: PgPtr) -> Result<bool, SiftError> {
+        Ok(throwing::vars_at_level((n.raw).cast(), 1)? != 0)
+    }
+    fn topk_limit(&mut self, s: PgPtr) -> Result<i32, SiftError> {
+        Ok(invoke::int_ptr_ptr(
+            sift_agg_topk_limit as *mut sift_abi::PgNode,
+            s.raw.cast(),
+            ptr::null_mut(),
+        )? as i64 as i32)
+    }
+    fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
+        Ok(keys_src::rel_scannable_impl(relid)?)
     }
 }
 

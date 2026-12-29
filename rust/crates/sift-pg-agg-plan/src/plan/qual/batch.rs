@@ -77,10 +77,6 @@ fn result_vec_type_of(t: u32) -> u32 {
         _ => SVEC_DATUM,
     }
 }
-#[inline]
-fn vatt_raises(att: i32) -> bool {
-    (att >= SIFT_AGG_JF8_VATT && att < SIFT_AGG_JPRES_VATT) || att >= SIFT_AGG_JINT_VATT
-}
 #[derive(Debug)]
 pub struct RustPgQual {
     x: *mut CSiftAggPgExpr,
@@ -102,11 +98,6 @@ fn add_input_col(inp: &mut CSiftAggInput, att: i16, typid: u32, vec_ty: u32, sca
     };
     inp.ncols += 1;
     idx as c_int
-}
-fn find_input_col(inp: &CSiftAggInput, att: i16) -> Option<c_int> {
-    (0..(inp.ncols as usize))
-        .find(|&k| inp.col[k].attno == att)
-        .map(|k| k as c_int)
 }
 fn pgqual_add_col(in_ptr: *mut PgNode, var: *mut PgNode) -> Result<c_int, SiftError> {
     let vp = pg_fields::var_info(var.cast_const());
@@ -340,27 +331,12 @@ fn tree_reads_raising(root: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub fn bq_machine_eligible(clause: u64) -> Result<bool, SiftError> {
-    Ok(!(native_ast::mutable(clause as *const _)? != 0)
-        && !pgexpr_exec(clause)?
-        && !tree_reads_numeric(clause)?)
-}
 pub fn bq_machine_runs(in_ptr: u64, clause: u64) -> Result<bool, SiftError> {
     if !bq_machine_eligible(clause)? {
         return Ok(false);
     }
     let ql = ast::single_item_list(clause)?;
     Ok(crate::plan::s1::qual::machine_eligible(ptr::null_mut(), ql, in_ptr, 0)? != 0)
-}
-pub fn bq_text_slot(
-    in_ptr: *mut PgNode,
-    clause: u64,
-    tq_out: *mut PgNode,
-) -> Result<c_int, SiftError> {
-    Ok(
-        crate::plan::s1::qual::text_qual_of(in_ptr, clause as usize as *mut PgNode, tq_out)? as i64
-            as c_int,
-    )
 }
 pub fn bq_step(clause: u64) -> Result<i64, SiftError> {
     if pgexpr_exec(clause)? {
@@ -445,10 +421,6 @@ fn bq_uncast(quals: *mut PgList) -> Result<u64, SiftError> {
         Ok(0)
     }
 }
-pub fn pgqual_plan_ok_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = u64::from(pgqual_plan_ok(r.subject, r.input, r.context)?);
-    Ok(())
-}
 pub fn pgqual_prepare_entry(r: &mut S1Io) -> Result<(), SiftError> {
     let (cx, ps, quals, ordered) = (
         r.subject,
@@ -490,18 +462,6 @@ pub fn bq_plan_stage_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let pg_ok = !has_text && !mach && pgqual_plan_ok(root, in_ptr, clause)?;
         r.out[0] = i64::from(bq_plan_stage(has_text, has_pgx, pg_ok, step_pos, mach)) as u64;
     }
-    Ok(())
-}
-pub fn bq_plan_ok_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = u64::from(bq_plan_ok(r.subject, r.input, r.context)?);
-    Ok(())
-}
-pub fn bq_step_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = bq_step(r.subject)? as u64;
-    Ok(())
-}
-pub fn bq_clause_stage_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = i64::from(bq_clause_stage_impl(r.subject, r.input)?) as u64;
     Ok(())
 }
 pub fn bq_vx_stable_entry(r: &mut S1Io) -> Result<(), SiftError> {
@@ -584,10 +544,6 @@ pub fn bq_open_entry(r: &mut S1Io) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn bq_uncast_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = bq_uncast(r.subject as usize as *mut PgList)?;
-    Ok(())
-}
 pub fn bq_open_uncast_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         let u = bq_uncast(r.input as usize as *mut PgList)?;
@@ -614,13 +570,6 @@ pub fn bq_open_uncast_entry(r: &mut S1Io) -> Result<(), SiftError> {
             r.out[0] = (bq.cast::<c_void>()) as usize as u64;
         }
     }
-    Ok(())
-}
-pub fn bq_filter_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    bq_filter(
-        r.subject as usize as *mut RustBq,
-        r.input as usize as *mut CSiftBatchSel,
-    )?;
     Ok(())
 }
 pub fn bq_limit_text_pruning_entry(r: &mut S1Io) -> Result<(), SiftError> {
@@ -994,4 +943,54 @@ struct CSiftAggBatchHead {
     col: *const CSiftVec,
     masks: *const c_void,
     mask: *const u64,
+}
+fn vatt_raises(att: i32) -> bool {
+    (att >= SIFT_AGG_JF8_VATT && att < SIFT_AGG_JPRES_VATT) || att >= SIFT_AGG_JINT_VATT
+}
+fn find_input_col(inp: &CSiftAggInput, att: i16) -> Option<c_int> {
+    (0..(inp.ncols as usize))
+        .find(|&k| inp.col[k].attno == att)
+        .map(|k| k as c_int)
+}
+pub fn bq_machine_eligible(clause: u64) -> Result<bool, SiftError> {
+    Ok(!(native_ast::mutable(clause as *const _)? != 0)
+        && !pgexpr_exec(clause)?
+        && !tree_reads_numeric(clause)?)
+}
+pub fn bq_text_slot(
+    in_ptr: *mut PgNode,
+    clause: u64,
+    tq_out: *mut PgNode,
+) -> Result<c_int, SiftError> {
+    Ok(
+        crate::plan::s1::qual::text_qual_of(in_ptr, clause as usize as *mut PgNode, tq_out)? as i64
+            as c_int,
+    )
+}
+pub fn pgqual_plan_ok_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = u64::from(pgqual_plan_ok(r.subject, r.input, r.context)?);
+    Ok(())
+}
+pub fn bq_plan_ok_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = u64::from(bq_plan_ok(r.subject, r.input, r.context)?);
+    Ok(())
+}
+pub fn bq_step_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = bq_step(r.subject)? as u64;
+    Ok(())
+}
+pub fn bq_clause_stage_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = i64::from(bq_clause_stage_impl(r.subject, r.input)?) as u64;
+    Ok(())
+}
+pub fn bq_uncast_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = bq_uncast(r.subject as usize as *mut PgList)?;
+    Ok(())
+}
+pub fn bq_filter_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    bq_filter(
+        r.subject as usize as *mut RustBq,
+        r.input as usize as *mut CSiftBatchSel,
+    )?;
+    Ok(())
 }

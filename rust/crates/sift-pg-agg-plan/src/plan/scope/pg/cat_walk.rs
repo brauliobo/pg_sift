@@ -1,9 +1,7 @@
 #![cfg(feature = "host-pg")]
 use super::u2p;
 use crate::plan::abi::unnest;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::list_node;
+use crate::plan::host::client::{fd_get, fd_set_ptr, list_node};
 use crate::plan::host::client::{list_length, node_tags};
 use crate::plan::host::fields::*;
 use crate::plan::host::pg;

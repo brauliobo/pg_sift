@@ -17,9 +17,7 @@ use crate::plan::consts::{
     INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID,
     SELF_ITEM_PTR_ATTNO_LONG as SELF_ITEM_PTR_ATTNO,
 };
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
+use crate::plan::host::client::{fd_ptr, fd_set, fd_set_ptr};
 use crate::plan::host::fields::{
     FD_QUERY_DISTINCTCLAUSE, FD_QUERY_HASDISTINCTON, FD_QUERY_LIMITCOUNT, FD_QUERY_LIMITOFFSET,
     FD_QUERY_SORTCLAUSE, FD_QUERY_TARGETLIST, FD_TARGETENTRY_EXPR, FD_TARGETENTRY_RESNAME,
@@ -611,14 +609,12 @@ pub unsafe fn sift_agg_lateral_adopt(
     dim_paths: *const PgList,
     dim_plans: *const PgList,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        let n = list_len(dim_paths.cast())?.min(list_len(dim_plans.cast())?);
-        for i in 0..n {
-            let p = list_nth(dim_paths.cast(), i)?;
-            let parent = native::join_path_raw(2, p, 0, 0, 0, 0, 0, 0, 0)?[7];
-            let plan = list_nth(dim_plans.cast(), i)?;
-            leaf::register_lateral(root, parent, plan)?;
-        }
-        Ok(())
+    let n = list_len(dim_paths.cast())?.min(list_len(dim_plans.cast())?);
+    for i in 0..n {
+        let p = list_nth(dim_paths.cast(), i)?;
+        let parent = native::join_path_raw(2, p, 0, 0, 0, 0, 0, 0, 0)?[7];
+        let plan = list_nth(dim_plans.cast(), i)?;
+        leaf::register_lateral(root, parent, plan)?;
     }
+    Ok(())
 }

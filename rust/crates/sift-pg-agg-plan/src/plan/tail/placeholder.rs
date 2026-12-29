@@ -16,13 +16,10 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::pt::{PlanRestHost, PtRestHost};
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, set, throwing};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use sift_abi::{PgList, PgNode};
 use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
 fn has_cte_ref_walk(n: *mut PgNode) -> Result<bool, SiftError> {

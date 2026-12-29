@@ -1,5 +1,4 @@
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::{fd_get, fd_ptr};
 use crate::plan::host::inlines::host_op;
 use crate::plan::host::{inspect, invoke, pg};
 use crate::plan::pb::backend::run::*;
@@ -64,16 +63,6 @@ pub(crate) fn literal_bytes(value: *mut sift_abi::PgNode) -> Result<(*mut u8, u3
 pub(crate) fn constant_double(value: *mut sift_abi::PgNode) -> Result<(bool, f64), SiftError> {
     let number = pg::finite_double(u2p(fd_get(value, FD_CONST_CONSTVALUE)))?;
     Ok((number.finite != 0, number.value))
-}
-pub(crate) fn array_count(value: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
-    Ok(pg::array_info(fd_get(value, FD_CONST_CONSTVALUE))?
-        .count
-        .max(0) as u32)
-}
-pub(crate) fn constant_text(
-    value: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    pg::text_cstring(fd_get(value, FD_CONST_CONSTVALUE))
 }
 pub(crate) fn interval_origin(
     stride: *mut sift_abi::PgNode,
@@ -186,17 +175,6 @@ pub(crate) fn prepared_plan(
         plan.kind as i32,
     ))
 }
-pub(crate) fn release_plan(
-    cached: *mut sift_abi::PgNode,
-    estate: *mut sift_abi::PgExecutorState,
-) -> Result<(), SiftError> {
-    op_d(
-        0,
-        3,
-        crate::plan::host::operations::ApPlanHooks::default().ptrs((cached, estate)),
-    )?;
-    Ok(())
-}
 pub(crate) fn replan(
     raw: *mut sift_abi::PgNode,
     sql: *mut sift_abi::PgNode,
@@ -208,4 +186,25 @@ pub(crate) fn replan(
         .ptrs((raw, sql, types, params))
         .with_i(&[i64::from(count)]);
     Ok(op_d(0, 0, ap)?.query.cast())
+}
+pub(crate) fn array_count(value: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
+    Ok(pg::array_info(fd_get(value, FD_CONST_CONSTVALUE))?
+        .count
+        .max(0) as u32)
+}
+pub(crate) fn constant_text(
+    value: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::text_cstring(fd_get(value, FD_CONST_CONSTVALUE))
+}
+pub(crate) fn release_plan(
+    cached: *mut sift_abi::PgNode,
+    estate: *mut sift_abi::PgExecutorState,
+) -> Result<(), SiftError> {
+    op_d(
+        0,
+        3,
+        crate::plan::host::operations::ApPlanHooks::default().ptrs((cached, estate)),
+    )?;
+    Ok(())
 }

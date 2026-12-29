@@ -11,9 +11,8 @@ use crate::hooks::{
 use crate::plan::abi::star::{
     CSiftStarPush, CSiftStarRange, SSC_STR, SSP_EXACT, SSP_NONE, SSP_RANGE, SSP_RANGE_LIST,
 };
-use crate::plan::consts::BT_EQUAL_STRAT_INT as BT_EQUAL_STRAT;
-use crate::plan::consts::SSC_INT;
 use crate::plan::consts::{BMS_SINGLETON, CMD_SELECT, RELOPT_BASEREL, RTE_FUNCTION};
+use crate::plan::consts::{BT_EQUAL_STRAT_INT as BT_EQUAL_STRAT, SSC_INT};
 use crate::plan::consts::{TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_VAR};
 use crate::plan::host::client::fd_ptr;
 use crate::plan::host::pg;
@@ -36,15 +35,6 @@ const F_GEN_SERIES_I8_3: u64 = 1068;
 pub extern "C" fn sift_agg_series_cost(pairs: f64) -> f64 {
     let gc = query::guc_costs();
     series_cost(pairs, gc.operator_cost)
-}
-fn int_key_type(t: u32) -> bool {
-    matches!(
-        t,
-        INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
-    )
-}
-fn plain_int_type(t: u32) -> bool {
-    matches!(t, INT2OID | INT4OID | INT8OID)
 }
 pub(super) fn star_fit_push_rs(
     xd_p: *const sift_abi::PgNode,
@@ -655,4 +645,13 @@ pub(super) fn export_star_lazy_set_index(
     sa.column = i64::from(nc);
     sa.count = i64::from(dr);
     sa.execute()
+}
+fn int_key_type(t: u32) -> bool {
+    matches!(
+        t,
+        INT2OID | INT4OID | INT8OID | DATEOID | TIMESTAMPOID | TIMESTAMPTZOID
+    )
+}
+fn plain_int_type(t: u32) -> bool {
+    matches!(t, INT2OID | INT4OID | INT8OID)
 }

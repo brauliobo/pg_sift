@@ -1,6 +1,5 @@
 #![cfg(feature = "host-pg")]
-pub use crate::hooks::group_int_datum;
-pub use crate::hooks::sift_col_rel;
+pub use crate::hooks::{group_int_datum, sift_col_rel};
 pub use crate::pg::externs::IndexGetRelation;
 pub use crate::plan::node::direct::tuplestore_gettupleslot;
 use core::ffi::c_int;

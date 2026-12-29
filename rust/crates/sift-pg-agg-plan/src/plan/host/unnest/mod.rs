@@ -2,10 +2,8 @@
 pub mod ops;
 #[cfg(feature = "host-pg")]
 pub mod plan_exec;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
 use crate::plan::host::client::{fd_batch, fd_get, list_length, node_tags, read};
+use crate::plan::host::client::{fd_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;
 use crate::plan::host::inspect;
 use crate::plan::unnest::host::SiftUnPgNode;

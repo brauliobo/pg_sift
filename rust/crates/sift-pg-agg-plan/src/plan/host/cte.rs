@@ -42,14 +42,16 @@ pub fn plan(a: &[u64]) -> Result<[*mut PgNode; 8], SiftError> {
     if a[0] == 11 {
         pg::attribute_statistics(u2p(a[1]), u2p(a[2]), a[3] as i64)?;
     } else {
-        let mut ap = crate::plan::host::operations::ApCteHost::default();
-        ap.action = a[0];
-        ap.plan = u2p(a[1]).cast();
-        ap.input = u2p(a[2]).cast();
-        ap.context = u2p(a[3]).cast();
-        ap.target = u2p(a[4]).cast();
-        ap.mode = a[2];
-        ap.kind = a[3] as i64;
+        let mut ap = crate::plan::host::operations::ApCteHost {
+            action: a[0],
+            plan: u2p(a[1]).cast(),
+            input: u2p(a[2]).cast(),
+            context: u2p(a[3]).cast(),
+            target: u2p(a[4]).cast(),
+            mode: a[2],
+            kind: a[3] as i64,
+            ..Default::default()
+        };
         if a[0] == 6 {
             ap.input = u2p(a[3]).cast();
             ap.context = u2p(a[4]).cast();
@@ -93,13 +95,15 @@ pub fn columns(a: &[u64]) -> Result<[u64; 8], SiftError> {
         )?;
         out[0..3].copy_from_slice(&[ap.kind, ap.numeric_paths, ap.type_id]);
     } else {
-        let mut ap = crate::plan::host::operations::ApCteHost::default();
-        ap.action = a[0] + 10;
-        ap.plan = u2p(a[1]).cast();
-        ap.input = u2p(a[2]).cast();
-        ap.context = u2p(a[3]).cast();
-        ap.target = u2p(a[4]).cast();
-        ap.expression = u2p(a[5]).cast();
+        let mut ap = crate::plan::host::operations::ApCteHost {
+            action: a[0] + 10,
+            plan: u2p(a[1]).cast(),
+            input: u2p(a[2]).cast(),
+            context: u2p(a[3]).cast(),
+            target: u2p(a[4]).cast(),
+            expression: u2p(a[5]).cast(),
+            ..Default::default()
+        };
         if a[0] == 3 {
             ap.kind = a[3] as i64;
         } else if a[0] == 5 {

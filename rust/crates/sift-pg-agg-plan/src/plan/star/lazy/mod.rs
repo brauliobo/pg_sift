@@ -5,8 +5,7 @@ use crate::hooks::pg_fields;
 use crate::plan::consts::{PARAM_EXEC_WORD as PARAM_EXEC, TAG_OPEXPR};
 use crate::plan::consts::{TAG_PARAM, TAG_VAR};
 use crate::plan::s1::ast;
-use crate::plan::s1::exec::star_lazy;
-use crate::plan::s1::exec::star_leaves;
+use crate::plan::s1::exec::{star_lazy, star_leaves};
 use crate::plan::s1::host::{s1_pg_call, s1_special_vars};
 use crate::plan::s1::qual;
 use crate::plan::star::exec::sift_star_dim_init;
@@ -14,8 +13,7 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use sift_abi::{PgList, PgNode};
 use sift_cost::star::dim_cost::{STAR_MAX_KEYS, STAR_MAX_PAY};
 use sift_cost::star::lazy::{
     LazyChainNode, LazySpecIr, classify_probed_chain, classify_unprobed_chain, cols_match_keys,

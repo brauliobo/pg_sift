@@ -1,7 +1,6 @@
 use super::*;
 use crate::plan::consts::{LIMIT_OPTION_COUNT, LIMIT_OPTION_WITH_TIES};
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
+use crate::plan::host::client::{fd_get, fd_ptr};
 use crate::plan::host::fields;
 use core::ffi::c_void;
 use core::ptr;
@@ -71,24 +70,6 @@ pub(crate) fn query(a: *mut sift_abi::PgNode) -> [u64; 4] {
         rt as usize as u64,
         (jt) as usize as u64,
         (tl) as usize as u64,
-    ]
-}
-
-pub(crate) fn grouping(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    [
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_GROUPCLAUSE),
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_GROUPINGSETS),
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_HAVINGQUAL),
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_SETOPERATIONS),
-    ]
-}
-
-pub(crate) fn ordering(a: *mut sift_abi::PgNode) -> [u64; 4] {
-    [
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_DISTINCTCLAUSE),
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_SORTCLAUSE),
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_LIMITCOUNT),
-        crate::plan::host::client::fd_get(a, fields::FD_QUERY_LIMITOFFSET),
     ]
 }
 
@@ -184,15 +165,6 @@ pub(crate) fn rte_join(a: *mut sift_abi::PgNode) -> [u64; 4] {
         read::rte_jointype(a),
     ];
     [jav, fns, ge, pl_jc(jt)]
-}
-
-pub(crate) fn rte_columns(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
-    [
-        read::rte_coltypes(a).cast(),
-        read::rte_coltypmods(a).cast(),
-        read::rte_colcollations(a).cast(),
-        read::rte_eref(a).cast(),
-    ]
 }
 
 pub(crate) fn rte_alias(a: *mut sift_abi::PgNode) -> [u64; 4] {
@@ -328,15 +300,6 @@ pub(crate) fn relation(node: *const sift_pg_sys::RelOptInfo) -> [u64; 4] {
         rids,
         nn,
         bri,
-    ]
-}
-
-pub(crate) fn relation_paths(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
-    [
-        (read::relopt_indexlist(a)).cast(),
-        (read::relopt_joininfo(a)).cast(),
-        (read::relopt_pathlist(a)).cast(),
-        read::relopt_cheapest_total_path(a).cast(),
     ]
 }
 
@@ -487,26 +450,6 @@ pub(crate) fn path_target(node: *const sift_pg_sys::PathTarget) -> [u64; 4] {
     [ex, w & 0xFFFF_FFFF, 0, 0]
 }
 
-pub(crate) fn simple_rel(root: *mut sift_abi::PgNode, index: u64) -> *mut sift_abi::PgNode {
-    inspect::simple_rel(root, index as i64)
-}
-
-pub(crate) fn append_rel(root: *mut sift_abi::PgNode, index: u64) -> *mut sift_abi::PgNode {
-    inspect::append_rel(root, index)
-}
-
-pub(crate) fn upper_target(root: *mut sift_abi::PgNode, index: u64) -> u64 {
-    inspect::upper_target(root, index)
-}
-
-pub(crate) fn partition_rel(root: *mut sift_abi::PgNode, index: u64) -> *mut sift_abi::PgNode {
-    inspect::partition_rel(root, index)
-}
-
-pub(crate) fn source_at(root: *mut sift_abi::PgNode, index: u64) -> *mut sift_abi::PgNode {
-    inspect::source(root, index as i64)
-}
-
 pub(crate) fn partition_key(root: *mut sift_abi::PgNode, index: u64) -> [u64; 4] {
     let key = inspect::part_key(root, index as i64);
     [key.exprs, key.family, key.collation, 0]
@@ -515,4 +458,45 @@ pub(crate) fn partition_key(root: *mut sift_abi::PgNode, index: u64) -> [u64; 4]
 pub(crate) fn attribute(root: *mut sift_abi::PgNode, index: u64) -> u64 {
     let attr = inspect::relation_attr(root, index as i64);
     attr.ty | ((attr.typmod & 0xFFFF_FFFF) << 32)
+}
+pub(crate) fn grouping(a: *mut sift_abi::PgNode) -> [u64; 4] {
+    [
+        crate::plan::host::client::fd_get(a, fields::FD_QUERY_GROUPCLAUSE),
+        crate::plan::host::client::fd_get(a, fields::FD_QUERY_GROUPINGSETS),
+        crate::plan::host::client::fd_get(a, fields::FD_QUERY_HAVINGQUAL),
+        crate::plan::host::client::fd_get(a, fields::FD_QUERY_SETOPERATIONS),
+    ]
+}
+pub(crate) fn ordering(a: *mut sift_abi::PgNode) -> [u64; 4] {
+    [
+        crate::plan::host::client::fd_get(a, fields::FD_QUERY_DISTINCTCLAUSE),
+        crate::plan::host::client::fd_get(a, fields::FD_QUERY_SORTCLAUSE),
+        crate::plan::host::client::fd_get(a, fields::FD_QUERY_LIMITCOUNT),
+        crate::plan::host::client::fd_get(a, fields::FD_QUERY_LIMITOFFSET),
+    ]
+}
+pub(crate) fn rte_columns(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
+    [
+        read::rte_coltypes(a).cast(),
+        read::rte_coltypmods(a).cast(),
+        read::rte_colcollations(a).cast(),
+        read::rte_eref(a).cast(),
+    ]
+}
+pub(crate) fn relation_paths(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
+    [
+        (read::relopt_indexlist(a)).cast(),
+        (read::relopt_joininfo(a)).cast(),
+        (read::relopt_pathlist(a)).cast(),
+        read::relopt_cheapest_total_path(a).cast(),
+    ]
+}
+pub(crate) fn simple_rel(root: *mut sift_abi::PgNode, index: u64) -> *mut sift_abi::PgNode {
+    inspect::simple_rel(root, index as i64)
+}
+pub(crate) use inspect::append_rel;
+pub(crate) use inspect::partition_rel;
+pub(crate) use inspect::upper_target;
+pub(crate) fn source_at(root: *mut sift_abi::PgNode, index: u64) -> *mut sift_abi::PgNode {
+    inspect::source(root, index as i64)
 }

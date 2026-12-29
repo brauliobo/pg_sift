@@ -25,8 +25,7 @@ use crate::plan::consts::EXISTS_SUBLINK_ID as EXISTS_SUBLINK;
 use crate::plan::host::client::bitmap;
 use crate::plan::join::pg::u64_p;
 use core::ffi::{c_char, c_void};
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_ht::exists_driver::{

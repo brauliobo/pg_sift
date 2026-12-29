@@ -22,6 +22,16 @@ impl ColScanHost for ColScanBridge {
         let v = unsafe { sift_col_position(ix as _, attno) };
         Ok((v >= 0).then_some(v as usize))
     }
+    fn rowcompare_parts(&mut self, rc: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err> {
+        let mut ops = 0;
+        let args = unsafe { sift_col_row_args(rc as _, &mut ops) };
+        Ok((args, ops))
+    }
+    fn scalar_array_info(&mut self, sa: PgPtr) -> Result<(bool, u32, PgPtr), Self::Err> {
+        let (mut use_or, mut oid) = (false, 0);
+        let args = unsafe { sift_col_array_args(sa as _, &mut use_or, &mut oid) };
+        Ok((use_or, oid, args))
+    }
     fn ix_op_in_opfamily(&mut self, ix: PgPtr, k: usize, opno: u32) -> Result<bool, Self::Err> {
         sift_pg_base::guard::host_out(false, |output, eb| unsafe {
             sift_col_member(ix as _, k, opno, output, eb)
@@ -41,16 +51,6 @@ impl ColScanHost for ColScanBridge {
         sift_pg_base::guard::host_out(false, |output, eb| unsafe {
             sift_col_references(root as _, expr as _, relid, output, eb)
         })
-    }
-    fn rowcompare_parts(&mut self, rc: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err> {
-        let mut ops = 0;
-        let args = unsafe { sift_col_row_args(rc as _, &mut ops) };
-        Ok((args, ops))
-    }
-    fn scalar_array_info(&mut self, sa: PgPtr) -> Result<(bool, u32, PgPtr), Self::Err> {
-        let (mut use_or, mut oid) = (false, 0);
-        let args = unsafe { sift_col_array_args(sa as _, &mut use_or, &mut oid) };
-        Ok((use_or, oid, args))
     }
 }
 pub unsafe fn sift_rs_col_scan_opfamily_clause(

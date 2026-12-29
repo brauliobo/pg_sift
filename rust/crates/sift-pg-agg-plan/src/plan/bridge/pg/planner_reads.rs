@@ -1,8 +1,7 @@
 use crate::plan::join::pg::u64_p;
 use core::ptr;
 use sift_abi::PgNode;
-use sift_pg_base::pg::externs;
-use sift_pg_base::pg::mcxt;
+use sift_pg_base::pg::{externs, mcxt};
 use sift_pg_sys as sys;
 
 #[inline]
@@ -76,30 +75,6 @@ pub(crate) fn current_context() -> u64 {
 pub(crate) fn relabel_arg(p0: *const sift_abi::PgNode) -> u64 {
     // SAFETY: `p0` is a live PG `RelabelType`.
     unsafe { u64_p(sys::pg_relabel_arg(p0.cast())) }
-}
-pub(crate) fn arm_has_marker(p0: *const sift_abi::PgNode) -> u64 {
-    unsafe { sift_pg_plan_read_spec(p0.cast()) }
-}
-pub(crate) fn rte_inherits(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
-    unsafe { sift_pg_plan_read_planner_rt_fetch(p0.cast(), p1.cast()) }
-}
-pub(crate) fn column_has_array_length(
-    p0: *const sift_abi::PgNode,
-    p1: *const sift_abi::PgNode,
-) -> u64 {
-    unsafe { sift_pg_plan_read_col_def_arrlen_head(p0.cast(), p1.cast()) }
-}
-pub(crate) fn column_is_keymap_type(
-    p0: *const sift_abi::PgNode,
-    p1: *const sift_abi::PgNode,
-) -> u64 {
-    unsafe { sift_pg_plan_read_keymap_type(p0.cast(), p1.cast()) }
-}
-pub(crate) fn join_dsm_bytes() -> u64 {
-    unsafe { sift_pg_plan_read_maxalign() }
-}
-pub(crate) fn fuse_cohort_arms_offset() -> u64 {
-    unsafe { sift_pg_plan_read_offsetof() }
 }
 pub(crate) fn restrict_clause(p0: *const sift_abi::PgNode) -> u64 {
     // SAFETY: `p0` is a live PG `RestrictInfo`.
@@ -188,6 +163,111 @@ pub(crate) fn starts_with_const(p0: *const sift_abi::PgNode) -> u64 {
             .is_some_and(|e| !e.is_null() && unsafe { sys::pg_node_tag(e) } == l.t_const),
     )
 }
+pub(crate) fn target_entry_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
+    let tle = p0.cast::<sys::TargetEntry>();
+    // SAFETY: `tle` is a live `TargetEntry` and `p1` points to `[u64; 5]`.
+    unsafe {
+        let name = sys::pg_tle_resname(tle);
+        let out = [
+            u64_p(sys::pg_tle_expr(tle)),
+            i64::from(sys::pg_tle_resno(tle)) as u64,
+            u64::from(sys::pg_tle_resjunk(tle)),
+            u64::from(sys::pg_tle_sortgroupref(tle)),
+            if name.is_null() {
+                u64_p(c"".as_ptr())
+            } else {
+                u64_p(name)
+            },
+        ];
+        ptr::copy_nonoverlapping(out.as_ptr(), p1.cast_mut().cast::<u64>(), 5);
+    }
+    1
+}
+pub(crate) fn sort_group_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
+    let sgc = p0.cast::<sys::SortGroupClause>();
+    // SAFETY: `sgc` is a live `SortGroupClause` and `p1` points to `[u64; 5]`.
+    unsafe {
+        let out = [
+            u64::from(sys::pg_sgc_tle_sortgroupref(sgc)),
+            u64::from(sys::pg_sgc_eqop(sgc)),
+            u64::from(sys::pg_sgc_sortop(sgc)),
+            u64::from(sys::pg_sgc_nulls_first(sgc)),
+            u64::from(sys::pg_sgc_hashable(sgc)),
+        ];
+        ptr::copy_nonoverlapping(out.as_ptr(), p1.cast_mut().cast::<u64>(), 5);
+    }
+    1
+}
+pub(crate) fn restrict_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
+    let ri = p0.cast::<sys::RestrictInfo>();
+    // SAFETY: `ri` is a live `RestrictInfo` and `p1` points to `[u64; 3]`.
+    unsafe {
+        let out = [
+            u64_p(sys::pg_rinfo_clause(ri)),
+            bms_to_u64(sys::pg_rinfo_required_relids(ri)),
+            u64::from(sys::pg_rinfo_is_pushed_down(ri)),
+        ];
+        ptr::copy_nonoverlapping(out.as_ptr(), p1.cast_mut().cast::<u64>(), 3);
+    }
+    1
+}
+pub(crate) fn path_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
+    // SAFETY: `p0` is a live `Path` and `p1` points to `[u64; 6]`.
+    unsafe { sift_pg_plan_read_pg_path_disabled_nodes(p0.cast(), p1.cast()) }
+}
+pub(crate) fn set_list_item(
+    p0: *const sift_abi::PgNode,
+    p1: *const sift_abi::PgNode,
+    i0: i64,
+) -> u64 {
+    // SAFETY: `p0` is a live pointer `List` and `i0 - 10` is a valid element index.
+    unsafe {
+        if let Some(cell) = sys::pg_list_nth_cell(p0.cast(), (i0 - 10) as usize) {
+            cell.byte_add(sys::pg_layout().cell_ptr)
+                .cast::<*mut PgNode>()
+                .write(p1.cast_mut());
+        }
+    }
+    1
+}
+pub(crate) fn plan_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
+    // SAFETY: `p0` is a live `Plan` and `p1` points to `[u64; 10]`.
+    unsafe { sift_pg_plan_read_f64_u64_5_0(p0.cast(), p1.cast()) }
+}
+pub(crate) fn set_left_plan(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
+    // SAFETY: `p0` is a writable `Plan` and `p1` is null or a live `Plan`.
+    unsafe { sys::pg_set_plan_lefttree(p0.cast_mut().cast(), p1.cast_mut().cast()) };
+    1
+}
+pub(crate) fn set_right_plan(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
+    // SAFETY: `p0` is a writable `Plan` and `p1` is null or a live `Plan`.
+    unsafe { sys::pg_set_plan_righttree(p0.cast_mut().cast(), p1.cast_mut().cast()) };
+    1
+}
+pub(crate) fn arm_has_marker(p0: *const sift_abi::PgNode) -> u64 {
+    unsafe { sift_pg_plan_read_spec(p0.cast()) }
+}
+pub(crate) fn rte_inherits(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
+    unsafe { sift_pg_plan_read_planner_rt_fetch(p0.cast(), p1.cast()) }
+}
+pub(crate) fn column_has_array_length(
+    p0: *const sift_abi::PgNode,
+    p1: *const sift_abi::PgNode,
+) -> u64 {
+    unsafe { sift_pg_plan_read_col_def_arrlen_head(p0.cast(), p1.cast()) }
+}
+pub(crate) fn column_is_keymap_type(
+    p0: *const sift_abi::PgNode,
+    p1: *const sift_abi::PgNode,
+) -> u64 {
+    unsafe { sift_pg_plan_read_keymap_type(p0.cast(), p1.cast()) }
+}
+pub(crate) fn join_dsm_bytes() -> u64 {
+    unsafe { sift_pg_plan_read_maxalign() }
+}
+pub(crate) fn fuse_cohort_arms_offset() -> u64 {
+    unsafe { sift_pg_plan_read_offsetof() }
+}
 pub(crate) fn const_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_datum_get_bool(p0.cast(), p1.cast()) }
 }
@@ -260,26 +340,6 @@ pub(crate) fn query_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgN
 pub(crate) fn range_table_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_lateral(p0.cast(), p1.cast()) }
 }
-pub(crate) fn target_entry_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
-    let tle = p0.cast::<sys::TargetEntry>();
-    // SAFETY: `tle` is a live `TargetEntry` and `p1` points to `[u64; 5]`.
-    unsafe {
-        let name = sys::pg_tle_resname(tle);
-        let out = [
-            u64_p(sys::pg_tle_expr(tle)),
-            i64::from(sys::pg_tle_resno(tle)) as u64,
-            u64::from(sys::pg_tle_resjunk(tle)),
-            u64::from(sys::pg_tle_sortgroupref(tle)),
-            if name.is_null() {
-                u64_p(c"".as_ptr())
-            } else {
-                u64_p(name)
-            },
-        ];
-        ptr::copy_nonoverlapping(out.as_ptr(), p1.cast_mut().cast::<u64>(), 5);
-    }
-    1
-}
 pub(crate) fn planner_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_parse(p0.cast(), p1.cast()) }
 }
@@ -288,67 +348,6 @@ pub(crate) fn relation_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::
 }
 pub(crate) fn cte_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_max(p0.cast(), p1.cast()) }
-}
-pub(crate) fn sort_group_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
-    let sgc = p0.cast::<sys::SortGroupClause>();
-    // SAFETY: `sgc` is a live `SortGroupClause` and `p1` points to `[u64; 5]`.
-    unsafe {
-        let out = [
-            u64::from(sys::pg_sgc_tle_sortgroupref(sgc)),
-            u64::from(sys::pg_sgc_eqop(sgc)),
-            u64::from(sys::pg_sgc_sortop(sgc)),
-            u64::from(sys::pg_sgc_nulls_first(sgc)),
-            u64::from(sys::pg_sgc_hashable(sgc)),
-        ];
-        ptr::copy_nonoverlapping(out.as_ptr(), p1.cast_mut().cast::<u64>(), 5);
-    }
-    1
-}
-pub(crate) fn restrict_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
-    let ri = p0.cast::<sys::RestrictInfo>();
-    // SAFETY: `ri` is a live `RestrictInfo` and `p1` points to `[u64; 3]`.
-    unsafe {
-        let out = [
-            u64_p(sys::pg_rinfo_clause(ri)),
-            bms_to_u64(sys::pg_rinfo_required_relids(ri)),
-            u64::from(sys::pg_rinfo_is_pushed_down(ri)),
-        ];
-        ptr::copy_nonoverlapping(out.as_ptr(), p1.cast_mut().cast::<u64>(), 3);
-    }
-    1
-}
-pub(crate) fn path_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
-    // SAFETY: `p0` is a live `Path` and `p1` points to `[u64; 6]`.
-    unsafe { sift_pg_plan_read_pg_path_disabled_nodes(p0.cast(), p1.cast()) }
-}
-pub(crate) fn set_list_item(
-    p0: *const sift_abi::PgNode,
-    p1: *const sift_abi::PgNode,
-    i0: i64,
-) -> u64 {
-    // SAFETY: `p0` is a live pointer `List` and `i0 - 10` is a valid element index.
-    unsafe {
-        if let Some(cell) = sys::pg_list_nth_cell(p0.cast(), (i0 - 10) as usize) {
-            cell.byte_add(sys::pg_layout().cell_ptr)
-                .cast::<*mut PgNode>()
-                .write(p1.cast_mut());
-        }
-    }
-    1
-}
-pub(crate) fn plan_fields(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
-    // SAFETY: `p0` is a live `Plan` and `p1` points to `[u64; 10]`.
-    unsafe { sift_pg_plan_read_f64_u64_5_0(p0.cast(), p1.cast()) }
-}
-pub(crate) fn set_left_plan(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
-    // SAFETY: `p0` is a writable `Plan` and `p1` is null or a live `Plan`.
-    unsafe { sys::pg_set_plan_lefttree(p0.cast_mut().cast(), p1.cast_mut().cast()) };
-    1
-}
-pub(crate) fn set_right_plan(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
-    // SAFETY: `p0` is a writable `Plan` and `p1` is null or a live `Plan`.
-    unsafe { sys::pg_set_plan_righttree(p0.cast_mut().cast(), p1.cast_mut().cast()) };
-    1
 }
 pub(crate) fn set_subquery_plan(p0: *const sift_abi::PgNode, p1: *const sift_abi::PgNode) -> u64 {
     unsafe { sift_pg_plan_read_subplan(p0.cast(), p1.cast()) }

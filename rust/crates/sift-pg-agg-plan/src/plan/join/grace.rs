@@ -259,10 +259,6 @@ pub const fn gj_preserves_build(t: u32) -> bool {
     t == SGJ_RIGHT || t == SGJ_FULL
 }
 #[inline]
-pub fn gj_tab_bytes(t: &GjTab) -> u64 {
-    u64::from(t.rcap) * (size_of::<GjRow>() as u64) + u64::from(t.hcap) * 4 + t.arena_bytes
-}
-#[inline]
 pub fn gj_hash(level: u32, key: &[u8]) -> u64 {
     let bytes = key;
     let seed = (u64::from(level) + 1000).wrapping_mul(0x9e37_79b9_7f4a_7c15);
@@ -663,9 +659,6 @@ pub unsafe extern "C" fn sift_rs_gjoin_drop(p: *mut c_void) {
         drop(unsafe { Box::from_raw(p.cast::<GraceJoinHandle>()) });
     }
 }
-pub fn sift_rs_gjoin_set_has_filter(h: &mut GraceJoinHandle, has_filter: bool) {
-    h.inner.has_filter = has_filter;
-}
 pub unsafe fn sift_rs_gjoin_build(
     h: *mut GraceJoinHandle,
     key: *const u8,
@@ -776,4 +769,10 @@ pub unsafe fn spill_get_next(
     let (mut hash, mut len) = (0u64, 0u32);
     let got = unsafe { sift_agg2_spill_get(set, part, &mut hash, buf, cap, &mut len) }?;
     Ok(got.then_some((hash, len)))
+}
+pub fn gj_tab_bytes(t: &GjTab) -> u64 {
+    u64::from(t.rcap) * (size_of::<GjRow>() as u64) + u64::from(t.hcap) * 4 + t.arena_bytes
+}
+pub fn sift_rs_gjoin_set_has_filter(h: &mut GraceJoinHandle, has_filter: bool) {
+    h.inner.has_filter = has_filter;
 }

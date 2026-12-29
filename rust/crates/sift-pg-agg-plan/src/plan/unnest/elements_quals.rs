@@ -9,17 +9,13 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{AGG_REFUSE_WHERE, F_JSONB_EQ, F_NUMERIC_JSONB, SAGG_E_EACH};
 use crate::plan::unnest::elements::{col_late, elem_var};
-use crate::plan::unnest::host::UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
-use crate::plan::unnest::host::UNNEST_TAG_DISTINCTEXPR as TAG_DISTINCTEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_LIST as TAG_LIST;
-use crate::plan::unnest::host::UNNEST_TAG_NULLTEST as TAG_NULLTEST;
-use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_PARAM as TAG_PARAM;
-use crate::plan::unnest::host::UNNEST_TAG_SAOP as TAG_SAOP;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
-use crate::plan::unnest::host::requests;
+use crate::plan::unnest::host::{
+    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_DISTINCTEXPR as TAG_DISTINCTEXPR, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_LIST as TAG_LIST, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_SAOP as TAG_SAOP,
+    UNNEST_TAG_VAR as TAG_VAR, requests,
+};
 use crate::plan::unnest::host::{
     agg_type_native, ast_set_lhs, cb_finish, expr_type, get_commutator, get_opcode, lappend,
     lappend_int, list_len, list_make1, list_make2, list_nth, make_var, mcxt_current,

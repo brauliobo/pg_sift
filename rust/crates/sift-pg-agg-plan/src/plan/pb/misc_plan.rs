@@ -22,31 +22,6 @@ use core::ptr;
 use sift_abi::PgList;
 use sift_cost::plan_tail::date_shift;
 use sift_host::SiftError;
-#[inline]
-fn id_check(kind: u64, ptr: *const sift_abi::PgNode) -> u64 {
-    query::node_fields::sift_id_check(ptr.cast_mut(), kind)
-}
-pub fn is_agg_path_rs(cp: *const sift_abi::PgNode) -> bool {
-    id_check(0, cp) != 0
-}
-pub fn is_scope_scan_rs(cs: *const sift_abi::PgNode) -> bool {
-    id_check(1, cs) != 0
-}
-pub fn has_agg_spec_rs(cs: *const sift_abi::PgNode) -> bool {
-    id_check(2, cs) != 0
-}
-pub fn is_agg_scan_excl_join_filter_rs(cs: *const sift_abi::PgNode) -> bool {
-    id_check(3, cs) != 0
-}
-pub fn is_agg_family_scan_rs(cs: *const sift_abi::PgNode) -> bool {
-    id_check(4, cs) != 0
-}
-pub fn is_agg_scan_rs(cs: *const sift_abi::PgNode) -> bool {
-    id_check(5, cs) != 0
-}
-pub fn plan_arm_rs(cs: *const sift_abi::PgNode) -> u32 {
-    id_check(6, cs) as u32
-}
 pub extern "C" fn sift_is_agg_path(cp: *const c_void) -> bool {
     is_agg_path_rs(cp.cast())
 }
@@ -310,6 +285,30 @@ pub(super) fn place_date_shift_key_rs(
     });
     let host = PtRestHost::new(&_ext);
     date_shift::run_place_date_shift_key(&host, u64_p(out_e), u64_p(group_exprs.cast_mut()))
+}
+fn id_check(kind: u64, ptr: *const sift_abi::PgNode) -> u64 {
+    query::node_fields::sift_id_check(ptr.cast_mut(), kind)
+}
+pub fn is_agg_path_rs(cp: *const sift_abi::PgNode) -> bool {
+    id_check(0, cp) != 0
+}
+pub fn is_scope_scan_rs(cs: *const sift_abi::PgNode) -> bool {
+    id_check(1, cs) != 0
+}
+pub fn has_agg_spec_rs(cs: *const sift_abi::PgNode) -> bool {
+    id_check(2, cs) != 0
+}
+pub fn is_agg_scan_excl_join_filter_rs(cs: *const sift_abi::PgNode) -> bool {
+    id_check(3, cs) != 0
+}
+pub fn is_agg_family_scan_rs(cs: *const sift_abi::PgNode) -> bool {
+    id_check(4, cs) != 0
+}
+pub fn is_agg_scan_rs(cs: *const sift_abi::PgNode) -> bool {
+    id_check(5, cs) != 0
+}
+pub fn plan_arm_rs(cs: *const sift_abi::PgNode) -> u32 {
+    id_check(6, cs) as u32
 }
 pub(crate) fn export_slice_cuts(
     e: *mut sift_abi::PgNode,

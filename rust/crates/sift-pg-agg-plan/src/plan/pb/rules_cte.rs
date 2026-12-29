@@ -18,14 +18,12 @@ use crate::plan::consts::{
 use crate::plan::consts::{TAG_CONST, TAG_SUBLINK};
 use crate::plan::cte::leaf::{PG_SL_ALL, PG_SL_ANY, PG_SL_EXISTS, PG_SL_EXPR};
 use crate::plan::host::client::read;
-use crate::plan::host::inspect;
-use crate::plan::host::pg;
 use crate::plan::host::rewrite::throwing;
+use crate::plan::host::{inspect, pg};
 use crate::plan::tail::order_push;
 use crate::plan::tail::plan::sift_rs_pt_notnull_relkind_ok;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_planner::{
@@ -214,12 +212,6 @@ pub fn cte_rewrite_rs(
     }
     priced |= scoped | keyed;
     Ok((rows, priced, keyed, scoped, left_partials))
-}
-fn const_key_grouping(
-    ref_id: u32,
-    c: *const sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    backend::run::grouping_func(c.cast_mut(), ref_id)
 }
 fn const_of(mut e: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     while node_tag(e) == TAG_PHV {
@@ -497,22 +489,6 @@ fn rel_att_notnull(rte: *const sift_abi::PgNode, att: i16) -> Result<bool, SiftE
     }
     Ok(true)
 }
-pub fn all_rewrite_ext(
-    _: u32,
-    a: u64,
-    b: u64,
-    _: u64,
-    _: i32,
-    _: &[u64],
-    _: &[i32],
-) -> Result<[u64; 4], SiftError> {
-    Ok([
-        u64::from(rel_att_notnull(a as *const sift_abi::PgNode, b as i16)?),
-        0,
-        0,
-        0,
-    ])
-}
 fn rel_att_unique_notnull(relid: u32, attno: i16) -> Result<bool, SiftError> {
     let (rel, att_ok, indexes) = backend::run::tail::not_null_indexes(relid as u64, attno as i64)?;
     let mut ok = false;
@@ -562,6 +538,32 @@ pub fn shared_reduce_ext(
     };
     Ok([u64::from(flag), 0, 0, 0])
 }
+pub(super) use backend::sift_range::flatten_join_vars as export_shared_flatten_vars;
+fn const_key_grouping(
+    ref_id: u32,
+    c: *const sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    backend::run::grouping_func(c.cast_mut(), ref_id)
+}
+pub fn all_rewrite_ext(
+    _: u32,
+    a: u64,
+    b: u64,
+    _: u64,
+    _: i32,
+    _: &[u64],
+    _: &[i32],
+) -> Result<[u64; 4], SiftError> {
+    Ok([
+        u64::from(rel_att_notnull(a as *const sift_abi::PgNode, b as i16)?),
+        0,
+        0,
+        0,
+    ])
+}
+pub(super) fn export_agg_kind_takes(k: u32, t: u32) -> Result<u64, SiftError> {
+    agg_kind_takes_rs(k, t).map(u64::from)
+}
 pub(super) fn export_normal_cost(
     l: *mut sift_abi::HostRelOptInfo,
     k: f64,
@@ -589,13 +591,9 @@ pub(super) fn export_agg_kind_const(
 ) -> Result<u64, SiftError> {
     agg_kind_with_const_rs(a, g).map(u64::from)
 }
-pub(super) fn export_agg_kind_takes(k: u32, t: u32) -> Result<u64, SiftError> {
-    agg_kind_takes_rs(k, t).map(u64::from)
-}
 pub(super) fn export_agg_kind_takes_col(
     a: *mut sift_abi::PgNode,
     c: bool,
 ) -> Result<u64, SiftError> {
     agg_kind_takes_col_rs(a, c).map(u64::from)
 }
-pub(super) use backend::sift_range::flatten_join_vars as export_shared_flatten_vars;

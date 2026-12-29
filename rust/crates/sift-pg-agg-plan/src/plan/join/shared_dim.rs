@@ -127,9 +127,6 @@ impl RewriteCtx {
         }
     }
 }
-fn rewrite_expr(n: u64, c: &mut RewriteCtx) -> Result<u64, SiftError> {
-    cb_mutate_rewrite_expr(ptr::from_mut(c).cast(), n)
-}
 pub(crate) fn cb_mutate_rewrite_expr(ctx: *mut sift_abi::PgNode, n: u64) -> Result<u64, SiftError> {
     let c = unsafe { &mut *ctx.cast::<RewriteCtx>() };
     if n == 0 || !c.ok {
@@ -753,12 +750,6 @@ fn nestloop_open(
     }
     Ok(Some((key_out, pay_out, buf)))
 }
-fn preserves_dim(mode: u32) -> bool {
-    matches!(
-        mode,
-        SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
-    )
-}
 pub fn sift_agg_shared_dim_open(
     ps_ptr: *const sift_abi::handles::PlanState,
     xd_ptr: *const CSiftAggXDim,
@@ -936,4 +927,13 @@ pub fn sift_agg_shared_dim_abort(h: *mut CSiftAggSharedDim) {
             sift_r3_host_mcxt_delete(cx);
         }
     }
+}
+fn rewrite_expr(n: u64, c: &mut RewriteCtx) -> Result<u64, SiftError> {
+    cb_mutate_rewrite_expr(ptr::from_mut(c).cast(), n)
+}
+fn preserves_dim(mode: u32) -> bool {
+    matches!(
+        mode,
+        SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
+    )
 }

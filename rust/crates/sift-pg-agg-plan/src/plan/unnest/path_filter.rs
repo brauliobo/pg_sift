@@ -14,9 +14,9 @@ use crate::plan::consts::{
     INTEGER_BTREE_FAM_OID,
 };
 use crate::plan::unnest::elements::{array_test_call_inner, array_test_parts_inner};
-use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
-use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
+use crate::plan::unnest::host::{
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_VAR as TAG_VAR,
+};
 use crate::plan::unnest::host::{
     check_stack_and_interrupts, deconstruct_array_datum, func_args, get_negator,
     get_typlenbyvalalign, jb_iter_init, jb_iter_next, jb_lit, lappend, list_len, list_make1,
@@ -31,8 +31,7 @@ use crate::plan::unnest::path::{
 };
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::agg::{SCMP_EQ, SCMP_NE};
 use sift_abi::pg::{
     BOOLOID, BTEQUAL_STRATEGY_NUMBER, BTGREATER_STRATEGY_NUMBER, BTGREATEREQUAL_STRATEGY_NUMBER,

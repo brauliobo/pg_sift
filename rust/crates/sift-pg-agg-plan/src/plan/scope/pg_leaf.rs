@@ -247,28 +247,9 @@ pub use scope_pg::{
     list_nth_oid,
 };
 #[inline]
-pub fn expr_eq(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(scope_pg::expression((a) as usize as u64, (b) as usize as u64, 1)?[0] != 0)
-}
-#[inline]
-pub fn copy_obj(a: u64) -> Result<u64, SiftError> {
-    Ok(scope_pg::expression(a, 0, 2)?[0])
-}
-#[inline]
 pub fn expr_type_mod_coll(n: u64) -> Result<(u32, i32, u32), SiftError> {
     let r = scope_pg::expression(n, 0, 0)?;
     Ok((r[0] as u32, r[1] as i64 as i32, r[2] as u32))
-}
-#[inline]
-pub fn rte_fetch(
-    root: *mut sift_abi::PgNode,
-    rti: u32,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(crate::plan::host::pg::planner_rte(root.cast(), u64::from(rti))?.cast())
-}
-#[inline]
-pub fn rel_at(root: *mut sift_abi::PgNode, rti: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(scope_pg::relation((root) as usize as u64, 100 + rti)?[0] as usize as *mut sift_abi::PgNode)
 }
 #[inline]
 pub fn guc_snapshot() -> Result<(u64, i32, i32, usize), SiftError> {
@@ -339,10 +320,6 @@ pub fn text_datum_to_string(d: u64) -> Result<String, SiftError> {
     Ok(s)
 }
 #[inline]
-pub fn table_open(oid: u32, lock: u64) -> Result<*mut sift_abi::HostRel, SiftError> {
-    Ok(crate::plan::host::pg::table_open(u64::from(oid), lock as i64)?.cast())
-}
-#[inline]
 pub fn table_close(rel: *mut sift_abi::HostRel, lock: u64) -> Result<(), SiftError> {
     if !rel.is_null() {
         crate::plan::host::pg::table_close(rel.cast(), lock as i64)?;
@@ -350,19 +327,11 @@ pub fn table_close(rel: *mut sift_abi::HostRel, lock: u64) -> Result<(), SiftErr
     Ok(())
 }
 #[inline]
-pub fn index_open(oid: u32, lock: u64) -> Result<*mut sift_abi::HostRel, SiftError> {
-    Ok(crate::plan::host::pg::index_open(u64::from(oid), lock as i64)?.cast())
-}
-#[inline]
 pub fn index_close(rel: *mut sift_abi::HostRel, lock: u64) -> Result<(), SiftError> {
     if !rel.is_null() {
         crate::plan::host::pg::index_close(rel.cast(), lock as i64)?;
     }
     Ok(())
-}
-#[inline]
-pub fn get_atttype(relid: u32, attno: i16) -> Result<u32, SiftError> {
-    Ok(tail::attribute_type_of(u64::from(relid), attno as i64 as u64)? as u32)
 }
 pub fn extract_plain_var_op2(
     op_node: u64,
@@ -442,4 +411,28 @@ pub unsafe fn walk_plan_outs(
         Ok(())
     })();
     ok
+}
+pub fn copy_obj(a: u64) -> Result<u64, SiftError> {
+    Ok(scope_pg::expression(a, 0, 2)?[0])
+}
+pub fn table_open(oid: u32, lock: u64) -> Result<*mut sift_abi::HostRel, SiftError> {
+    Ok(crate::plan::host::pg::table_open(u64::from(oid), lock as i64)?.cast())
+}
+pub fn index_open(oid: u32, lock: u64) -> Result<*mut sift_abi::HostRel, SiftError> {
+    Ok(crate::plan::host::pg::index_open(u64::from(oid), lock as i64)?.cast())
+}
+pub fn get_atttype(relid: u32, attno: i16) -> Result<u32, SiftError> {
+    Ok(tail::attribute_type_of(u64::from(relid), attno as i64 as u64)? as u32)
+}
+pub fn expr_eq(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    Ok(scope_pg::expression((a) as usize as u64, (b) as usize as u64, 1)?[0] != 0)
+}
+pub fn rte_fetch(
+    root: *mut sift_abi::PgNode,
+    rti: u32,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(crate::plan::host::pg::planner_rte(root.cast(), u64::from(rti))?.cast())
+}
+pub fn rel_at(root: *mut sift_abi::PgNode, rti: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(scope_pg::relation((root) as usize as u64, 100 + rti)?[0] as usize as *mut sift_abi::PgNode)
 }

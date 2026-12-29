@@ -182,22 +182,6 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-pub fn shm_bump_expr() {
-    unsafe { sift_keyed_bump_expr() }
-}
-pub fn shm_bump_type() {
-    unsafe { sift_keyed_bump_type() }
-}
-pub fn shm_attach(create: bool) -> Result<bool, SiftError> {
-    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_keyed_attach(create, output, eb)
-    })
-}
-fn shm_lock(set: u32, exclusive: bool) -> Result<*mut CShmKeyedScope, SiftError> {
-    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_keyed_scope_lock(set, exclusive, output, eb)
-    })
-}
 pub fn shm_epochs() -> Option<(u64, u64)> {
     let (mut expr, mut typ) = (0, 0);
     unsafe { sift_keyed_epochs(&mut expr, &mut typ) }.then_some((expr, typ))
@@ -229,53 +213,47 @@ pub fn keyed_shm_find(a: &mut CDkArgs) -> Result<(), SiftError> {
 pub fn keyed_extract_key(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
         let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            host_result!(sift_keyed_build(
-                k.loop_ps.cast(),
-                a.ptr_a,
-                k.key_slot.cast(),
-                k.scratch,
-                &mut a.bytes_a,
-                &mut a.u32_a
-            ))?;
-        }
+        host_result!(sift_keyed_build(
+            k.loop_ps.cast(),
+            a.ptr_a,
+            k.key_slot.cast(),
+            k.scratch,
+            &mut a.bytes_a,
+            &mut a.u32_a
+        ))?;
         Ok(())
     }
 }
 pub fn keyed_store_hit(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
         let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            sift_pg_base::host_result!(sift_keyed_restore(
-                k.scratch,
-                a.bytes_a,
-                a.u32_a,
-                k.hit_slot.cast()
-            ))?;
-            a.ptr_a = k.hit_slot.cast();
-        }
+        sift_pg_base::host_result!(sift_keyed_restore(
+            k.scratch,
+            a.bytes_a,
+            a.u32_a,
+            k.hit_slot.cast()
+        ))?;
+        a.ptr_a = k.hit_slot.cast();
         Ok(())
     }
 }
 pub fn keyed_run_inner(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
         let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            sift_pg_base::host_result!(sift_keyed_rescan(
-                k.loop_ps.cast(),
-                k.inner.cast(),
-                k.key_slot.cast(),
-                &mut a.ptr_a
+        sift_pg_base::host_result!(sift_keyed_rescan(
+            k.loop_ps.cast(),
+            k.inner.cast(),
+            k.key_slot.cast(),
+            &mut a.ptr_a
+        ))?;
+        a.flag_b = !k.shm_active && !k.ent.is_null() && (*k.ent).dead;
+        if slot_has_row(a.ptr_a.cast()) && !a.flag_b {
+            sift_pg_base::host_result!(sift_keyed_flatten(
+                a.ptr_a,
+                k.scratch,
+                &mut a.bytes_a,
+                &mut a.u32_a
             ))?;
-            a.flag_b = !k.shm_active && !k.ent.is_null() && (*k.ent).dead;
-            if slot_has_row(a.ptr_a.cast()) && !a.flag_b {
-                sift_pg_base::host_result!(sift_keyed_flatten(
-                    a.ptr_a,
-                    k.scratch,
-                    &mut a.bytes_a,
-                    &mut a.u32_a
-                ))?;
-            }
         }
         Ok(())
     }
@@ -319,70 +297,58 @@ pub fn keyed_close_fallback(a: &mut CDkArgs) -> Result<(), SiftError> {
 }
 pub fn keyed_hash_key(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
-        {
-            a.u64_a = sift_host_hash_bytes_ext(a.bytes_a, a.u32_a as usize, 0);
-            a.u64_b = sift_host_hash_bytes_ext(a.bytes_a, a.u32_a as usize, SIFT_FIB64);
-        }
+        a.u64_a = sift_host_hash_bytes_ext(a.bytes_a, a.u32_a as usize, 0);
+        a.u64_b = sift_host_hash_bytes_ext(a.bytes_a, a.u32_a as usize, SIFT_FIB64);
         Ok(())
     }
 }
 pub fn keyed_setup_shm_local(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
         let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            pg_mcxt_register(k.t.mcx, keyed_local_drop_cb, a.ptr_a.cast())?;
-        }
+        pg_mcxt_register(k.t.mcx, keyed_local_drop_cb, a.ptr_a.cast())?;
         Ok(())
     }
 }
 pub fn keyed_next_start(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
         let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            sift_pg_base::host_result!(sift_keyed_start(
-                k.loop_ps.cast(),
-                k.wrappers.as_ptr().cast(),
-                k.wrappers.len()
-            ))?;
-        }
+        sift_pg_base::host_result!(sift_keyed_start(
+            k.loop_ps.cast(),
+            k.wrappers.as_ptr().cast(),
+            k.wrappers.len()
+        ))?;
         Ok(())
     }
 }
 pub fn keyed_next_outer(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
         let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            sift_pg_base::host_result!(sift_keyed_outer(
-                k.loop_ps.cast(),
-                k.hit_slot.cast(),
-                &mut a.ptr_a,
-                &mut a.ptr_b
-            ))?;
-            a.flag_a = slot_has_row(a.ptr_a.cast());
-        }
+        sift_pg_base::host_result!(sift_keyed_outer(
+            k.loop_ps.cast(),
+            k.hit_slot.cast(),
+            &mut a.ptr_a,
+            &mut a.ptr_b
+        ))?;
+        a.flag_a = slot_has_row(a.ptr_a.cast());
         Ok(())
     }
 }
 pub fn keyed_next_finish(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
         let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            host_result!(sift_keyed_project(
-                k.loop_ps.cast(),
-                k.wrappers.as_ptr().cast(),
-                k.wrappers.len(),
-                &mut a.ptr_a
-            ))?;
-        }
+        host_result!(sift_keyed_project(
+            k.loop_ps.cast(),
+            k.wrappers.as_ptr().cast(),
+            k.wrappers.len(),
+            &mut a.ptr_a
+        ))?;
         Ok(())
     }
 }
 pub fn keyed_readable(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
         let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            a.flag_b = dimcache_readable(&k.t, &a.stamp)?;
-        }
+        a.flag_b = dimcache_readable(&k.t, &a.stamp)?;
         Ok(())
     }
 }
@@ -428,9 +394,7 @@ pub fn keyed_fallback_open(a: &mut CDkArgs) -> Result<(), SiftError> {
 pub fn keyed_stamp(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
         let k = &mut *a.k.cast::<RsKeyedDim>();
-        {
-            a.flag_b = dimcache_journal_stamp(&mut k.t)? && dimcache_readable(&k.t, &k.t.stamp)?;
-        }
+        a.flag_b = dimcache_journal_stamp(&mut k.t)? && dimcache_readable(&k.t, &k.t.stamp)?;
         Ok(())
     }
 }
@@ -487,15 +451,13 @@ pub fn keyed_shm_upsert(a: &mut CDkArgs) -> Result<(), SiftError> {
 }
 pub fn keyed_shm_lookup(a: &mut CDkArgs) -> Result<(), SiftError> {
     unsafe {
-        {
-            a.flag_b = sift_shm_dhash_visit(
-                sift_keyed_probes(),
-                (&raw const a.pkey).cast(),
-                a.u64_a,
-                Some(keyed_probe_read_cb),
-                (&raw mut a.pval).cast(),
-            );
-        }
+        a.flag_b = sift_shm_dhash_visit(
+            sift_keyed_probes(),
+            (&raw const a.pkey).cast(),
+            a.u64_a,
+            Some(keyed_probe_read_cb),
+            (&raw mut a.pval).cast(),
+        );
         Ok(())
     }
 }
@@ -588,4 +550,20 @@ pub fn nestloop_params(loop_ps: *mut sift_abi::PgNode) -> Result<*mut sift_abi::
     let a = crate::plan::node::snapshot::plan_state(loop_ps, false)?;
     let p1 = crate::plan::node::snapshot::plan_details(a.plan)?;
     Ok(p1.secondary)
+}
+pub fn shm_bump_expr() {
+    unsafe { sift_keyed_bump_expr() }
+}
+pub fn shm_bump_type() {
+    unsafe { sift_keyed_bump_type() }
+}
+pub fn shm_attach(create: bool) -> Result<bool, SiftError> {
+    sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+        sift_keyed_attach(create, output, eb)
+    })
+}
+fn shm_lock(set: u32, exclusive: bool) -> Result<*mut CShmKeyedScope, SiftError> {
+    sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
+        sift_keyed_scope_lock(set, exclusive, output, eb)
+    })
 }

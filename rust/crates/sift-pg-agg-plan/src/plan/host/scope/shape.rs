@@ -23,11 +23,8 @@ use crate::plan::bridge::shells_spill::{sift_agg_elems_rte, sift_agg_elems_seed}
 use crate::plan::cte::cols_api::{plan_column_rs, plan_doc_column_rs, plan_read_column_rs};
 use crate::plan::expr::coalesce::sift_agg_jsonb_number_cast;
 use crate::plan::fuse::exec_safety::{agg_lookup_skip_unsafe, sift_agg_subplan_is_quiet};
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
 use crate::plan::host::client::{fd_addr, fd_get, list_length, list_ptr, read, struct_size};
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::externs::IndexGetRelation;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::extern_param;

@@ -25,12 +25,11 @@ use crate::plan::join::pg::u64_p;
 use crate::plan::scope::pg_leaf::PgOnlyHost;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_NUM64, SVEC_NUM128, SVEC_STRVIEW};
 use sift_abi::pg::{
     DATEOID, FLOAT4OID, FLOAT8OID, INT4OID, INT8OID, NUMERICOID, TIMESTAMPOID, TIMESTAMPTZOID,
 };
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::exec_unnest_leaf::CSiftAggWindowSpec;
@@ -54,14 +53,6 @@ fn period_const_day(c: *const sift_abi::PgNode) -> Option<f64> {
         TIMESTAMPOID | TIMESTAMPTZOID => Some((ci.integer as f64 / USECS_PER_DAY_F).floor()),
         _ => None,
     }
-}
-fn invoke_period_cb(
-    cb: *mut sift_abi::PgNode,
-    ctx: *mut sift_abi::PgNode,
-    lo: f64,
-    hi: f64,
-) -> Result<f64, SiftError> {
-    crate::plan::host::exec::bridge::combine_values(cb, ctx, lo, hi)
 }
 pub(super) fn range_join_periods_rs(
     root: *mut sift_abi::HostPlannerInfo,
@@ -488,9 +479,6 @@ pub fn scope_read_indexes_rs(
     a.execute()?;
     Ok(a.relation)
 }
-pub fn scope_rewrite_rs(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    run_scope_rewrite(&PgOnlyHost, q.cast())
-}
 fn scope_rw_see_table(
     relid: u32,
     seen: &mut HashSet<u32>,
@@ -608,18 +596,12 @@ pub(super) fn win_datum_rs(
         let s = &*s_p.cast::<CSiftAggWindowSpec>();
         let fu = f as usize;
         let (fs, v) = (&*s.win.funcs.add(fu), *v_p.cast::<CSiftWinVal>());
-        use sift_pg_agg_exec::consts::SWIN_AVG;
-        use sift_pg_agg_exec::consts::SWIN_FIRST_VALUE;
-        use sift_pg_agg_exec::consts::SWIN_LAG;
-        use sift_pg_agg_exec::consts::SWIN_LEAD;
-        use sift_pg_agg_exec::consts::SWIN_MAX;
-        use sift_pg_agg_exec::consts::SWIN_MIN;
-        use sift_pg_agg_exec::consts::SWIN_SUM;
-        use stream_abi::SWIN_CUME_DIST;
-        use stream_abi::SWIN_LAST_VALUE;
-        use stream_abi::SWIN_NTH_VALUE;
-        use stream_abi::SWIN_NTILE;
-        use stream_abi::SWIN_PERCENT_RANK;
+        use sift_pg_agg_exec::consts::{
+            SWIN_AVG, SWIN_FIRST_VALUE, SWIN_LAG, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_SUM,
+        };
+        use stream_abi::{
+            SWIN_CUME_DIST, SWIN_LAST_VALUE, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK,
+        };
         match fs.kind {
             SWIN_NTILE => Ok((v.as_i64() as i32) as u32 as u64),
             SWIN_PERCENT_RANK | SWIN_CUME_DIST => Ok(v.raw[0]),
@@ -692,9 +674,18 @@ pub(super) fn win_datum_rs(
         }
     }
 }
+fn invoke_period_cb(
+    cb: *mut sift_abi::PgNode,
+    ctx: *mut sift_abi::PgNode,
+    lo: f64,
+    hi: f64,
+) -> Result<f64, SiftError> {
+    crate::plan::host::exec::bridge::combine_values(cb, ctx, lo, hi)
+}
+pub fn scope_rewrite_rs(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
+    run_scope_rewrite(&PgOnlyHost, q.cast())
+}
 pub(super) fn export_datebin_raise(s: u32) -> Result<(), SiftError> {
     crate::plan::host::pg::datebin_check(u64::from(s))
 }
-pub(super) fn export_numavg_datum(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    crate::plan::host::exec::bridge::average_numeric(a)
-}
+pub(super) use crate::plan::host::exec::bridge::average_numeric as export_numavg_datum;

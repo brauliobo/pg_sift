@@ -4,9 +4,8 @@
 use crate::plan::bridge::shells;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
 use core::sync::atomic::{AtomicU64, Ordering};
+use core::{ptr, slice};
 use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::pg::NUMERICOID;
 
@@ -23,8 +22,7 @@ use crate::plan::abi::star::{
     star_anti, star_date_to_ts_key, star_dense_has, star_dense_row, star_hash_bytes64,
     star_keeps_fact, star_mix64, star_pay_bits, star_pay_null, star_period, star_row_null_key,
 };
-use crate::plan::bridge::support::bit_at;
-use crate::plan::bridge::support::host_free_ptr;
+use crate::plan::bridge::support::{bit_at, host_free_ptr};
 use crate::plan::star::exec::sift_star_row_hash;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 
@@ -555,7 +553,6 @@ pub unsafe fn hash_first(d: &CSiftStarDim, p: &CSiftStarProbe, r: u32) -> u32 {
 ///
 /// # Safety
 /// `d_ptr` must be valid.
-#[inline]
 pub unsafe fn sift_star_probe_i64(d_ptr: *const CSiftStarDim, key: i64, valid: bool) -> u32 {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {

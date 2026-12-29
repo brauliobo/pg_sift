@@ -1,9 +1,7 @@
 #![cfg(feature = "host-pg")]
-use crate::ile::keys_src;
-use crate::ile::safety;
+use crate::ile::{keys_src, safety};
 use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::bridge::pg_ast::PgCteHost;
-use crate::plan::bridge::pg_ast::pg_list_from;
+use crate::plan::bridge::pg_ast::{PgCteHost, pg_list_from};
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::cte::leaf::{
     FD_Q_LIMIT_CNT, FD_Q_LIMIT_OFF, FD_RTE_INH, FD_RTE_LATERAL, FD_RTE_RELKIND, FD_RTE_SEC_QUALS,
@@ -56,27 +54,6 @@ impl CteScopeHost for PgCteHost {
         let has_sub = pg::has_subclass(relid)? != 0;
         let has_rls = safety::relid_has_rls_impl(relid as u32)?;
         Ok(!(fd_get(r, FD_RTE_INH) != 0 && has_sub) && !has_rls)
-    }
-    fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
-        keys_src::rel_scannable_impl(relid)
-    }
-    fn query_has_outer_refs(&mut self, q: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::query_outer_refs(q.raw.cast())? != 0)
-    }
-    fn query_expr_may_raise(&mut self, owner: PgPtr, node: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::query_expr_raises(owner, node)? != 0)
-    }
-    fn cte_query_may_raise(&mut self, node: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::query_raises(node.raw.cast())? != 0)
-    }
-    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
-        run_cte_inlined(self, cte)
-    }
-    fn cte_union_all(&mut self, setops: PgPtr) -> Result<bool, SiftError> {
-        run_cte_union_all(self, setops)
-    }
-    fn setop_is_union(&self, setop: PgPtr) -> bool {
-        client::fd_get(setop.raw.cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
     }
     fn sublink_info(&self, sl: PgPtr) -> ScopeSublinkInfo {
         if sl.is_null() {
@@ -200,12 +177,6 @@ impl CteScopeHost for PgCteHost {
             leaf_exprs,
         })
     }
-    fn rte_raises_itself(&mut self, rte: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::rte_raises(rte)? != 0)
-    }
-    fn query_qual_may_raise(&mut self, q: PgPtr, expr: PgPtr) -> Result<bool, SiftError> {
-        Ok(checks::query_qual_raises(q, expr)? != 0)
-    }
     fn cte_ancestors(&mut self, top: PgPtr, q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = run_find_ancestors(self, top, q)?;
         let out = client::ptr_list_vec(lp.raw.cast())
@@ -245,5 +216,32 @@ impl CteScopeHost for PgCteHost {
         p_list_free(out.fence_rtes as usize as *mut PgNode);
         p_list_free(out.deferred_fence_rtes as usize as *mut PgNode);
         Ok(ok)
+    }
+    fn setop_is_union(&self, setop: PgPtr) -> bool {
+        client::fd_get(setop.raw.cast(), FD_SET_COMBINE_OP) == PG_SET_COMBINE_UNION
+    }
+    fn rel_scannable(&mut self, relid: u32) -> Result<bool, SiftError> {
+        keys_src::rel_scannable_impl(relid)
+    }
+    fn query_has_outer_refs(&mut self, q: PgPtr) -> Result<bool, SiftError> {
+        Ok(checks::query_outer_refs(q.raw.cast())? != 0)
+    }
+    fn query_expr_may_raise(&mut self, owner: PgPtr, node: PgPtr) -> Result<bool, SiftError> {
+        Ok(checks::query_expr_raises(owner, node)? != 0)
+    }
+    fn cte_query_may_raise(&mut self, node: PgPtr) -> Result<bool, SiftError> {
+        Ok(checks::query_raises(node.raw.cast())? != 0)
+    }
+    fn cte_inlined(&mut self, cte: PgPtr) -> Result<bool, SiftError> {
+        run_cte_inlined(self, cte)
+    }
+    fn cte_union_all(&mut self, setops: PgPtr) -> Result<bool, SiftError> {
+        run_cte_union_all(self, setops)
+    }
+    fn rte_raises_itself(&mut self, rte: PgPtr) -> Result<bool, SiftError> {
+        Ok(checks::rte_raises(rte)? != 0)
+    }
+    fn query_qual_may_raise(&mut self, q: PgPtr, expr: PgPtr) -> Result<bool, SiftError> {
+        Ok(checks::query_qual_raises(q, expr)? != 0)
     }
 }

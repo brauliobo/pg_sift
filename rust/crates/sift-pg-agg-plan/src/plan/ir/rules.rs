@@ -29,12 +29,6 @@ pub unsafe fn sift_rs_f6_plan_arm_from_name(name_ptr: *const u8, name_len: usize
     };
     plan_arm_from_name(s)
 }
-pub fn sift_rs_f6_arm_cost_within_fuzz(scan: f64, normal: f64) -> bool {
-    arm_cost_within_fuzz(scan, normal)
-}
-pub fn sift_rs_f6_tid_column_first(op_code: u8, col_on_left: bool) -> u8 {
-    tid_column_first(op_code, col_on_left)
-}
 pub unsafe fn sift_rs_f6_tid_narrow(op_code: u8, key: u64, lo: *mut u64, hi: *mut u64) {
     unsafe {
         let (Some(lo_ref), Some(hi_ref)) = (lo.as_mut(), hi.as_mut()) else {
@@ -67,25 +61,6 @@ pub unsafe fn sift_rs_f6_agg_kind_from_name(
         true
     }
 }
-pub fn sift_rs_f6_agg_kind_takes(
-    kind: u32,
-    cls: u32,
-    is_float4: bool,
-    is_numeric: bool,
-    is_text_oid: bool,
-    is_dkey_datum: bool,
-    is_arg_val: bool,
-) -> bool {
-    agg_kind_takes(
-        kind,
-        cls,
-        is_float4,
-        is_numeric,
-        is_text_oid,
-        is_dkey_datum,
-        is_arg_val,
-    )
-}
 pub unsafe fn sift_rs_f6_step_unit_lookup(
     is_field: bool,
     name_ptr: *const u8,
@@ -116,17 +91,6 @@ pub unsafe fn sift_rs_f6_step_unit_lookup(
         }
         true
     }
-}
-pub fn sift_rs_f6_bin_step_gcd(iv_month: i32, iv_day: i32, iv_time: i64, origin: i64) -> i64 {
-    bin_step_gcd(iv_month, iv_day, iv_time, origin)
-}
-pub fn sift_rs_f6_calendar_values_count(
-    span_us: f64,
-    unit_len: f64,
-    unit_cycle: i32,
-    calls: i32,
-) -> f64 {
-    calendar_values_count(span_us, unit_len, unit_cycle, calls)
 }
 #[derive(Debug)]
 pub struct SiftRsF6StepRunsGroupArgs {
@@ -277,26 +241,6 @@ pub unsafe fn sift_rs_f6_cut_decode(location: i32, kind_out: *mut u32, n_out: *m
         }
     }
 }
-pub fn sift_rs_f6_cut_encode(kind: u32, n: i32) -> i32 {
-    cut_encode(kind, n)
-}
-pub fn sift_rs_f6_hybrid_par_shape_ok(
-    base_ok: bool,
-    for_agg: bool,
-    is_baserel: bool,
-    is_other_member: bool,
-    is_singleton: bool,
-    f21: bool,
-) -> bool {
-    hybrid_par_shape_ok(
-        base_ok,
-        for_agg,
-        is_baserel,
-        is_other_member,
-        is_singleton,
-        f21,
-    )
-}
 pub unsafe fn sift_rs_f6_hybrid_par_scale(
     nworkers: i32,
     leader_participation: bool,
@@ -369,9 +313,6 @@ pub fn sift_rs_f6_const_key_same_set_presence(
     let s = set_masks;
     const_key_same_set_presence(s, bit_a, bit_b)
 }
-pub fn sift_rs_f6_path_cost_at_k(startup: f64, total: f64, rows: f64, k: f64) -> f64 {
-    path_cost_at_k(startup, total, rows, k)
-}
 pub unsafe fn sift_rs_f6_memo_ring_oldest_idx(
     populated: *const bool,
     in_xact: *const bool,
@@ -390,4 +331,63 @@ pub unsafe fn sift_rs_f6_memo_ring_oldest_idx(
         )
     };
     memo_ring_oldest_idx(pop, xact, ticks).map_or(-1, |idx| idx as i32)
+}
+pub fn sift_rs_f6_arm_cost_within_fuzz(scan: f64, normal: f64) -> bool {
+    arm_cost_within_fuzz(scan, normal)
+}
+pub fn sift_rs_f6_tid_column_first(op_code: u8, col_on_left: bool) -> u8 {
+    tid_column_first(op_code, col_on_left)
+}
+pub fn sift_rs_f6_agg_kind_takes(
+    kind: u32,
+    cls: u32,
+    is_float4: bool,
+    is_numeric: bool,
+    is_text_oid: bool,
+    is_dkey_datum: bool,
+    is_arg_val: bool,
+) -> bool {
+    agg_kind_takes(
+        kind,
+        cls,
+        is_float4,
+        is_numeric,
+        is_text_oid,
+        is_dkey_datum,
+        is_arg_val,
+    )
+}
+pub fn sift_rs_f6_bin_step_gcd(iv_month: i32, iv_day: i32, iv_time: i64, origin: i64) -> i64 {
+    bin_step_gcd(iv_month, iv_day, iv_time, origin)
+}
+pub fn sift_rs_f6_calendar_values_count(
+    span_us: f64,
+    unit_len: f64,
+    unit_cycle: i32,
+    calls: i32,
+) -> f64 {
+    calendar_values_count(span_us, unit_len, unit_cycle, calls)
+}
+pub fn sift_rs_f6_cut_encode(kind: u32, n: i32) -> i32 {
+    cut_encode(kind, n)
+}
+pub fn sift_rs_f6_hybrid_par_shape_ok(
+    base_ok: bool,
+    for_agg: bool,
+    is_baserel: bool,
+    is_other_member: bool,
+    is_singleton: bool,
+    f21: bool,
+) -> bool {
+    hybrid_par_shape_ok(
+        base_ok,
+        for_agg,
+        is_baserel,
+        is_other_member,
+        is_singleton,
+        f21,
+    )
+}
+pub fn sift_rs_f6_path_cost_at_k(startup: f64, total: f64, rows: f64, k: f64) -> f64 {
+    path_cost_at_k(startup, total, rows, k)
 }

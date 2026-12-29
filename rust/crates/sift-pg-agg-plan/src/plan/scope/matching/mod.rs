@@ -22,8 +22,7 @@ use crate::plan::scope::pg_leaf::{
 };
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
 use core::ffi::c_char;
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_host::SiftError;
 use sift_scope_plan::join_graph::classify_pairs_sjs;
 use sift_scope_plan::match_core::{
@@ -345,10 +344,6 @@ fn plain_arm(a: *mut PgNode) -> Result<Option<(*mut PgNode, *mut PgNode)>, SiftE
         Ok(None)
     }
 }
-fn first_shape(a: u64, rtis: u64, leg: &CSiftScopeLeg) -> Result<bool, SiftError> {
-    Ok(list_len(rtis)? == 1
-        && plain_rel_rte(a as usize as *mut PgNode, list_nth_int(rtis, 0)?, leg.rel)?)
-}
 fn second_shape(
     b: *mut PgNode,
     rtis: u64,
@@ -640,6 +635,10 @@ pub fn match_union_eval_arms(
         return Ok(why_out.is_null());
     }
     Ok(true)
+}
+fn first_shape(a: u64, rtis: u64, leg: &CSiftScopeLeg) -> Result<bool, SiftError> {
+    Ok(list_len(rtis)? == 1
+        && plain_rel_rte(a as usize as *mut PgNode, list_nth_int(rtis, 0)?, leg.rel)?)
 }
 pub fn match_union_build_one_path(
     ctx: &UnionArmCtx,

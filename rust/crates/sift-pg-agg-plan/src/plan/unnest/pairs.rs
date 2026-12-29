@@ -31,8 +31,7 @@ use sift_pg_agg_abi::agg::{CSiftAggPipe, CSiftAggPipeGate, CSiftAggXElem};
 use sift_pg_agg_abi::core_expr_str::{CSiftAggCol, CSiftAggDerive, CSiftVxOut};
 use sift_pg_agg_abi::exec_unnest_plan::{CSiftUnDeriveIns, CSiftUnEmit};
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftVec};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_planner::runtime_layout::{calendar_date_to_ts, calendar_trunc, unnest_month_hash_slot};
 use sift_vec::VEC_LEN;
 #[repr(C)]
@@ -464,12 +463,6 @@ pub unsafe extern "C" fn sift_un_pairs_new(
         Ok(p.cast())
     })
 }
-pub unsafe fn un_pairs_pidx(p: *mut sift_abi::PgNode) -> *mut u32 {
-    unsafe { (*p.cast::<SiftUnPairs>()).pidx.as_mut_ptr() }
-}
-pub unsafe fn un_pairs_eidx(p: *mut sift_abi::PgNode) -> *mut u32 {
-    unsafe { (*p.cast::<SiftUnPairs>()).eidx.as_mut_ptr() }
-}
 pub unsafe fn un_pairs_emit(
     p: *mut sift_abi::PgNode,
     fact: *const CSiftVec,
@@ -501,45 +494,6 @@ fn mark_slot(di: &CSiftUnDeriveIns, on: *mut bool, slot: c_int) {
     let k = slot - di.ncols - di.nel;
     if k >= 0 && k < di.nderive {
         unsafe { *on.add(k as usize) = true };
-    }
-}
-#[inline]
-unsafe fn slot_raising(
-    di: &CSiftUnDeriveIns,
-    slot: c_int,
-    read: *const *mut sift_abi::PgNode,
-) -> c_int {
-    unsafe {
-        sift_rs_un_slot_raising(SiftRsUnSlotRaisingArgs {
-            ncols: di.ncols,
-            nel: di.nel,
-            nderive: di.nderive,
-            late_elem_mask: sift_rs_un_late_elem_mask(di.late_elem),
-            has_late_elem: !di.late_elem.is_null(),
-            nin: di.nin.as_ptr(),
-            ins: di.r#in.as_ptr(),
-            read_ptrs: read.cast(),
-            slot,
-        })
-    }
-}
-#[inline]
-pub unsafe fn slot_holds(
-    e: &CSiftAggXElem,
-    di: &CSiftUnDeriveIns,
-    on: &[bool],
-    slot: c_int,
-    below: c_int,
-) -> bool {
-    unsafe {
-        sift_rs_un_slot_holds(
-            di.ncols,
-            di.nel,
-            sift_rs_un_late_elem_mask(e),
-            on,
-            slot,
-            below,
-        )
     }
 }
 unsafe fn vars_raising(
@@ -741,6 +695,49 @@ pub unsafe fn late_row_gate_inner(
             g.filter_col = fr.execute()?.arg0.cast();
         }
         Ok(g)
+    }
+}
+pub unsafe fn un_pairs_pidx(p: *mut sift_abi::PgNode) -> *mut u32 {
+    unsafe { (*p.cast::<SiftUnPairs>()).pidx.as_mut_ptr() }
+}
+pub unsafe fn un_pairs_eidx(p: *mut sift_abi::PgNode) -> *mut u32 {
+    unsafe { (*p.cast::<SiftUnPairs>()).eidx.as_mut_ptr() }
+}
+unsafe fn slot_raising(
+    di: &CSiftUnDeriveIns,
+    slot: c_int,
+    read: *const *mut sift_abi::PgNode,
+) -> c_int {
+    unsafe {
+        sift_rs_un_slot_raising(SiftRsUnSlotRaisingArgs {
+            ncols: di.ncols,
+            nel: di.nel,
+            nderive: di.nderive,
+            late_elem_mask: sift_rs_un_late_elem_mask(di.late_elem),
+            has_late_elem: !di.late_elem.is_null(),
+            nin: di.nin.as_ptr(),
+            ins: di.r#in.as_ptr(),
+            read_ptrs: read.cast(),
+            slot,
+        })
+    }
+}
+pub unsafe fn slot_holds(
+    e: &CSiftAggXElem,
+    di: &CSiftUnDeriveIns,
+    on: &[bool],
+    slot: c_int,
+    below: c_int,
+) -> bool {
+    unsafe {
+        sift_rs_un_slot_holds(
+            di.ncols,
+            di.nel,
+            sift_rs_un_late_elem_mask(e),
+            on,
+            slot,
+            below,
+        )
     }
 }
 pub unsafe fn sift_un_late_row_gate(

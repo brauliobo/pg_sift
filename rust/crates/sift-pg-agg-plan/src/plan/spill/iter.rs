@@ -33,10 +33,6 @@ fn bf_seek(f: *mut HostBufFile, fileno: i32, offset: i64, whence: c_int) -> Resu
     }
     Ok(())
 }
-#[inline]
-fn bf_read_exact(f: *mut HostBufFile, dst: *mut u8, len: usize) -> Result<(), SiftError> {
-    unsafe { pg_try_call(|| server::BufFileReadExact(f, dst, len)) }
-}
 #[derive(Copy, Clone, Debug)]
 pub struct SpillPartitionFrame {
     pub set: *mut SpillSet,
@@ -133,34 +129,12 @@ fn read_index_page(
     sift_r3_spill_phase_visit(true);
     Ok(())
 }
-fn ht_peak_bytes(ht: &CSiftSaltedHT) -> u64 {
-    spill_ht_peak_bytes(SpillHtPeakBytesArgs {
-        slot_size: size_of::<CSiftAggSlot64>() as u64,
-        capacity: ht.capacity,
-        count: ht.count,
-        grow_at: ht.grow_at,
-        ext_cap: ht.ext_cap,
-        ext_stride: ht.ext_stride,
-        arena_cap: ht.arena_cap,
-        inline_ext: ht.inline_ext,
-    })
-}
 impl RsGroupSpillIter {
-    #[inline]
-    fn open_bytes(&self) -> u64 {
-        u64::from(unsafe { (*self.sp).open_files }) * SPILL_FILE_BYTES
-    }
-    fn split_partitions(&self, depth: u32, open: u64) -> u32 {
-        spill_split_partitions(depth, self.budget, open)
-    }
     fn over_budget(&self, m: &CSiftRecMerge) -> Result<bool, SiftError> {
         let held = unsafe { sift_r3_shape_held(m.shape) }?;
         let ht_bytes = ht_peak_bytes(unsafe { &*m.ht }) + m.dist_bytes + held;
         let lim = self.budget.saturating_sub(self.open_bytes());
         Ok(ht_bytes > lim.max(128 * 1024))
-    }
-    fn values_release(&self) -> Result<(), SiftError> {
-        unsafe { sift_r3_shape_part_begin((*self.sp).shape) }
     }
     fn table_init(&mut self) -> Result<(), SiftError> {
         self.values_release()?;
@@ -604,4 +578,28 @@ impl RsGroupSpillIter {
             Ok(false)
         }
     }
+    fn open_bytes(&self) -> u64 {
+        u64::from(unsafe { (*self.sp).open_files }) * SPILL_FILE_BYTES
+    }
+    fn split_partitions(&self, depth: u32, open: u64) -> u32 {
+        spill_split_partitions(depth, self.budget, open)
+    }
+    fn values_release(&self) -> Result<(), SiftError> {
+        unsafe { sift_r3_shape_part_begin((*self.sp).shape) }
+    }
+}
+fn bf_read_exact(f: *mut HostBufFile, dst: *mut u8, len: usize) -> Result<(), SiftError> {
+    unsafe { pg_try_call(|| server::BufFileReadExact(f, dst, len)) }
+}
+fn ht_peak_bytes(ht: &CSiftSaltedHT) -> u64 {
+    spill_ht_peak_bytes(SpillHtPeakBytesArgs {
+        slot_size: size_of::<CSiftAggSlot64>() as u64,
+        capacity: ht.capacity,
+        count: ht.count,
+        grow_at: ht.grow_at,
+        ext_cap: ht.ext_cap,
+        ext_stride: ht.ext_stride,
+        arena_cap: ht.arena_cap,
+        inline_ext: ht.inline_ext,
+    })
 }

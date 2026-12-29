@@ -1,9 +1,5 @@
 use super::*;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::inlines;
 use crate::plan::host::{inspect, invoke, pg};
 use core::ffi::c_void;
@@ -273,7 +269,7 @@ pub(crate) fn cell_flags(lz: *mut sift_abi::PgNode, index: u64) -> Result<u64, S
     Ok((kcls & 0xFFFF_FFFF) | (knat << 8) | ((pcls & 0xFFFF_FFFF) << 16))
 }
 pub(crate) fn allocate(context: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::context_zero(context, struct_size(SZ_SIFTSTARLAZY))?)
+    pg::context_zero(context, struct_size(SZ_SIFTSTARLAZY))
 }
 pub(crate) fn first_row(
     first: *mut sift_abi::PgNode,
@@ -339,6 +335,5 @@ pub(crate) fn strategy(
         false,
         0,
     );
-    let oa = pg::operator_strategy(operator, opf)?;
-    Ok(oa)
+    pg::operator_strategy(operator, opf)
 }

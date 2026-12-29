@@ -84,11 +84,6 @@ unsafe extern "C" {
         arg0: *mut sift_abi::PgNode,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_ca_indexes(
-        arg0: *mut sift_abi::PgNode,
-        arg1: *mut *mut sift_abi::PgNode,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
     pub(super) fn sift_ca_desc_equal(
         flag0: *mut bool,
         arg0: *mut sift_abi::PgNode,
@@ -556,13 +551,6 @@ unsafe extern "C" {
         index0: i32,
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
-    pub(super) fn sift_ca_members(
-        flag0: bool,
-        arg0: *mut sift_abi::PgNode,
-        arg1: *mut sift_abi::PgNode,
-        index0: i32,
-        index1: *mut i32,
-    ) -> SiftStatus;
     pub(super) fn sift_ca_window(
         win: *const sift_abi::PgNode,
         filter: *mut *mut sift_abi::PgNode,
@@ -572,12 +560,6 @@ unsafe extern "C" {
         input_collation: *mut u32,
         location: *mut i32,
         star: *mut bool,
-    ) -> SiftStatus;
-    pub(super) fn sift_ca_list_number(
-        items: *const sift_abi::PgNode,
-        index: i32,
-        oid: bool,
-        value: *mut u64,
     ) -> SiftStatus;
     pub(super) fn sift_ca_quals(
         arg0: *mut *mut sift_abi::PgNode,

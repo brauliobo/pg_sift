@@ -21,14 +21,12 @@ use crate::plan::unnest::cells::{
     cells_derive_inputs_ok_inner, cells_jexpr_inputs_ok_inner, cells_pgexpr_ok_inner,
 };
 use crate::plan::unnest::elements::elem_null_cast_raises_inner;
-use crate::plan::unnest::host::UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
-use crate::plan::unnest::host::UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_LIST as TAG_LIST;
-use crate::plan::unnest::host::UNNEST_TAG_NULLTEST as TAG_NULLTEST;
-use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
-use crate::plan::unnest::host::requests;
+use crate::plan::unnest::host::{
+    UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR, UNNEST_TAG_CONST as TAG_CONST,
+    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_LIST as TAG_LIST,
+    UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_VAR as TAG_VAR, requests,
+};
 use crate::plan::unnest::host::{
     agg_key_generic, agg_type_native, bms_add_member, bms_free, bms_is_member, bms_num_members,
     contain_subplans, contain_volatile, expr_type, get_tle_by_resno, list_len, list_nth,

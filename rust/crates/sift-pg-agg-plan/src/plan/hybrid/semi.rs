@@ -14,9 +14,8 @@ use crate::plan::s1::hybrid::custom_scan;
 use crate::plan::s1::qual::jsonb;
 use core::ffi::c_int;
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
 use sift_abi::pg::INT8OID;
+use sift_abi::{PgList, PgNode};
 use sift_col_am::hybrid_quals::HybridQualsHost;
 use sift_col_am::hybrid_semi::SemiPlanHost;
 use sift_host::SiftError;
@@ -152,6 +151,39 @@ pub struct S1HybQualsHost {
     pub indexrel: u64,
 }
 impl HybridQualsHost for S1HybQualsHost {
+    fn nulltest_info(&self, nt: u64) -> Result<(bool, u64), SiftError> {
+        let f = native_ast::null_test(nt as *const _);
+        Ok((((f >> 8) & 1) != 0, native_ast::null_arg(nt as *const _)))
+    }
+    fn saop_info(&self, sa: u64) -> Result<(u32, bool, u64, u32), SiftError> {
+        let p = native_ast::scalar_op(sa as *const _);
+        Ok((
+            (p & 0xffff_ffff) as u32,
+            (p >> 32) != 0,
+            native_ast::scalar_args(sa as *const _),
+            native_ast::scalar_collation(sa as *const _) as u32,
+        ))
+    }
+    fn var_attno_if_local(&self, v: u64) -> Result<Option<i16>, SiftError> {
+        let p = pg_fields::var_info(v as *const _);
+        Ok((((p >> 32) & 0xffff) == 0).then_some(((p >> 16) & 0xffff) as i16))
+    }
+    fn store_column(&self, attno: i16) -> Result<i32, SiftError> {
+        let ix = hybrid::store_ops_may_own(self.ix as usize as *mut sift_abi::PgNode)?;
+        let nkey = (ix.1 >> 32) as usize;
+        let keys = unsafe { opt_slice(ix.2 as usize as *const c_int, nkey) };
+        for (i, &k) in keys.iter().enumerate() {
+            if k == c_int::from(attno) {
+                return Ok(i as i32);
+            }
+        }
+        Ok(-1)
+    }
+    fn op_strat_for_col(&self, opno: u32, col: i32) -> Result<i32, SiftError> {
+        let opf = hybrid::store_ops_may_own(self.ix as usize as *mut sift_abi::PgNode)?.3 as usize
+            as *mut sift_abi::PgNode;
+        Ok(hybrid::operator_strategy(opf, u64::from(opno), col as u32 as u64)? as i32)
+    }
     fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
         Ok(pg_fields::tag(n as *const _))
     }
@@ -184,23 +216,6 @@ impl HybridQualsHost for S1HybQualsHost {
             pg_fields::func_collation(f as *const _) as u32,
         ))
     }
-    fn nulltest_info(&self, nt: u64) -> Result<(bool, u64), SiftError> {
-        let f = native_ast::null_test(nt as *const _);
-        Ok((((f >> 8) & 1) != 0, native_ast::null_arg(nt as *const _)))
-    }
-    fn saop_info(&self, sa: u64) -> Result<(u32, bool, u64, u32), SiftError> {
-        let p = native_ast::scalar_op(sa as *const _);
-        Ok((
-            (p & 0xffff_ffff) as u32,
-            (p >> 32) != 0,
-            native_ast::scalar_args(sa as *const _),
-            native_ast::scalar_collation(sa as *const _) as u32,
-        ))
-    }
-    fn var_attno_if_local(&self, v: u64) -> Result<Option<i16>, SiftError> {
-        let p = pg_fields::var_info(v as *const _);
-        Ok((((p >> 32) & 0xffff) == 0).then_some(((p >> 16) & 0xffff) as i16))
-    }
     fn negator(&self, opno: u32) -> Result<u32, SiftError> {
         Ok(native_ast::negator(u32::from(opno))? as u32)
     }
@@ -223,22 +238,6 @@ impl HybridQualsHost for S1HybQualsHost {
     }
     fn commuted_op(&self, op: u64) -> Result<u64, SiftError> {
         commuted_op(op as usize as *mut PgNode)
-    }
-    fn store_column(&self, attno: i16) -> Result<i32, SiftError> {
-        let ix = hybrid::store_ops_may_own(self.ix as usize as *mut sift_abi::PgNode)?;
-        let nkey = (ix.1 >> 32) as usize;
-        let keys = unsafe { opt_slice(ix.2 as usize as *const c_int, nkey) };
-        for (i, &k) in keys.iter().enumerate() {
-            if k == c_int::from(attno) {
-                return Ok(i as i32);
-            }
-        }
-        Ok(-1)
-    }
-    fn op_strat_for_col(&self, opno: u32, col: i32) -> Result<i32, SiftError> {
-        let opf = hybrid::store_ops_may_own(self.ix as usize as *mut sift_abi::PgNode)?.3 as usize
-            as *mut sift_abi::PgNode;
-        Ok(hybrid::operator_strategy(opf, u64::from(opno), col as u32 as u64)? as i32)
     }
     fn op_strat_int(&self, opno: u32) -> Result<i32, SiftError> {
         Ok(hybrid::integer_operator_strategy(u64::from(opno))? as i32)
@@ -273,51 +272,12 @@ impl HybridQualsHost for S1HybQualsHost {
 #[derive(Debug)]
 pub struct S1SemiHost;
 impl SemiPlanHost for S1SemiHost {
-    fn and_list(&self, quals: u64) -> Result<u64, SiftError> {
-        native_ast::clauses(quals as *const _)
-    }
-    fn list_len(&self, list: u64) -> Result<usize, SiftError> {
-        Ok(pg_fields::length(list as *const _) as usize)
-    }
-    fn list_nth(&self, list: u64, idx: usize) -> Result<u64, SiftError> {
-        Ok(native_ast::nth(list as *const _, idx as i64))
-    }
-    fn node_tag(&self, node: u64) -> Result<u64, SiftError> {
-        Ok(pg_fields::tag(node as *const _))
-    }
-    fn peel(&self, node: u64) -> Result<u64, SiftError> {
-        Ok(native_ast::strip(node as *const _))
-    }
-    fn copy_node(&self, node: u64) -> Result<u64, SiftError> {
-        native_ast::copy(node as *const _)
-    }
-    fn query_flags(&self, q: u64) -> Result<u64, SiftError> {
-        Ok(native_ast::query_flags(q as *const _))
-    }
-    fn query_rtable(&self, q: u64) -> Result<u64, SiftError> {
-        Ok(native_ast::rtable(q as *const _))
-    }
-    fn query_fromlist(&self, q: u64) -> Result<u64, SiftError> {
-        Ok(native_ast::fromlist(q as *const _))
-    }
-    fn query_quals(&self, q: u64) -> Result<u64, SiftError> {
-        Ok(native_ast::quals(q as *const _))
-    }
-    fn query_tlist(&self, q: u64) -> Result<u64, SiftError> {
-        Ok(native_ast::targets(q as *const _))
-    }
     fn has_group_sort_distinct_or_limit(&self, q: u64) -> bool {
         let query = q as *const PgNode;
         !pg_fields::groups(query).is_null()
             || !pg_fields::sort(query).is_null()
             || !pg_fields::distinct(query).is_null()
             || !pg_fields::limit(query).is_null()
-    }
-    fn rtr_index(&self, rtr: u64) -> Result<u32, SiftError> {
-        Ok(native_ast::rtindex(rtr as *const _) as u32)
-    }
-    fn rte_at(&self, q: u64, rti: u32) -> Result<u64, SiftError> {
-        Ok(native_ast::rte(q as *const _, u32::from(rti)))
     }
     fn rte_info(&self, rte: u64) -> Result<(u8, u8, bool, bool, bool, u32), SiftError> {
         let fl = native_ast::rte_flags(rte as *const _)?;
@@ -329,19 +289,6 @@ impl SemiPlanHost for S1SemiHost {
             ((fl >> 17) & 1) != 0,
             ((fl >> 18) & 1) != 0,
             relid,
-        ))
-    }
-    fn sublink_info(&self, sl: u64) -> Result<(u64, u64, u64), SiftError> {
-        Ok((
-            native_ast::link_type(sl as *const _),
-            native_ast::subselect(sl as *const _),
-            native_ast::link_test(sl as *const _),
-        ))
-    }
-    fn op_info(&self, op: u64) -> Result<(u32, u64), SiftError> {
-        Ok((
-            (pg_fields::operator(op as *const _) & 0xffff_ffff) as u32,
-            native_ast::op_args(op as *const _),
         ))
     }
     fn var_info(&self, v: u64) -> Result<(u16, i16, u16, u32), SiftError> {
@@ -356,24 +303,6 @@ impl SemiPlanHost for S1SemiHost {
     fn param_info(&self, p: u64) -> Result<(u8, u16), SiftError> {
         let v = native_ast::param(p as *const _);
         Ok(((v & 0xff) as u8, ((v >> 8) & 0xffff) as u16))
-    }
-    fn te_info(&self, te: u64) -> Result<(u64, bool), SiftError> {
-        Ok((
-            native_ast::target_expr(te as *const _),
-            (pg_fields::target_info(te as *const _) & 1) != 0,
-        ))
-    }
-    fn expr_type(&self, e: u64) -> Result<u32, SiftError> {
-        Ok(native_ast::expr_type(e as *const _)? as u32)
-    }
-    fn op_mergejoinable(&self, opno: u32, typid: u32) -> Result<bool, SiftError> {
-        native_ast::mergeable(u32::from(opno), u32::from(typid)).map(|value| value != 0)
-    }
-    fn op_strict(&self, opno: u32) -> Result<bool, SiftError> {
-        native_ast::strict(u32::from(opno)).map(|value| value != 0)
-    }
-    fn typlen(&self, typid: u32) -> Result<i16, SiftError> {
-        Ok((native_ast::typlen(u32::from(typid))? as i64) as i16)
     }
     fn has_match(&self, quals: u64) -> Result<bool, SiftError> {
         if quals == 0 {
@@ -400,9 +329,6 @@ impl SemiPlanHost for S1SemiHost {
             }
         }
         Ok(false)
-    }
-    fn acl_push_max(&self, nquals: i32, width: i32) -> Result<i32, SiftError> {
-        Ok(custom_scan::hyb_acl_push_max(nquals as u32 as u64, width as u32 as u64)? as i64 as i32)
     }
     fn rest_outer_refs_and_quiet(&self, rest_nodes: &[u64]) -> Result<bool, SiftError> {
         let list = pg_node_list(rest_nodes, false)?;
@@ -506,6 +432,79 @@ impl SemiPlanHost for S1SemiHost {
         let ql = pg_node_list(&qs, false)? as usize as *mut sift_abi::PgNode;
         let _ = custom_scan::ands_explicit(alt as usize as *mut sift_abi::PgNode, ql)?;
         Ok(())
+    }
+    fn and_list(&self, quals: u64) -> Result<u64, SiftError> {
+        native_ast::clauses(quals as *const _)
+    }
+    fn list_len(&self, list: u64) -> Result<usize, SiftError> {
+        Ok(pg_fields::length(list as *const _) as usize)
+    }
+    fn list_nth(&self, list: u64, idx: usize) -> Result<u64, SiftError> {
+        Ok(native_ast::nth(list as *const _, idx as i64))
+    }
+    fn node_tag(&self, node: u64) -> Result<u64, SiftError> {
+        Ok(pg_fields::tag(node as *const _))
+    }
+    fn peel(&self, node: u64) -> Result<u64, SiftError> {
+        Ok(native_ast::strip(node as *const _))
+    }
+    fn copy_node(&self, node: u64) -> Result<u64, SiftError> {
+        native_ast::copy(node as *const _)
+    }
+    fn query_flags(&self, q: u64) -> Result<u64, SiftError> {
+        Ok(native_ast::query_flags(q as *const _))
+    }
+    fn query_rtable(&self, q: u64) -> Result<u64, SiftError> {
+        Ok(native_ast::rtable(q as *const _))
+    }
+    fn query_fromlist(&self, q: u64) -> Result<u64, SiftError> {
+        Ok(native_ast::fromlist(q as *const _))
+    }
+    fn query_quals(&self, q: u64) -> Result<u64, SiftError> {
+        Ok(native_ast::quals(q as *const _))
+    }
+    fn query_tlist(&self, q: u64) -> Result<u64, SiftError> {
+        Ok(native_ast::targets(q as *const _))
+    }
+    fn rtr_index(&self, rtr: u64) -> Result<u32, SiftError> {
+        Ok(native_ast::rtindex(rtr as *const _) as u32)
+    }
+    fn rte_at(&self, q: u64, rti: u32) -> Result<u64, SiftError> {
+        Ok(native_ast::rte(q as *const _, u32::from(rti)))
+    }
+    fn sublink_info(&self, sl: u64) -> Result<(u64, u64, u64), SiftError> {
+        Ok((
+            native_ast::link_type(sl as *const _),
+            native_ast::subselect(sl as *const _),
+            native_ast::link_test(sl as *const _),
+        ))
+    }
+    fn op_info(&self, op: u64) -> Result<(u32, u64), SiftError> {
+        Ok((
+            (pg_fields::operator(op as *const _) & 0xffff_ffff) as u32,
+            native_ast::op_args(op as *const _),
+        ))
+    }
+    fn te_info(&self, te: u64) -> Result<(u64, bool), SiftError> {
+        Ok((
+            native_ast::target_expr(te as *const _),
+            (pg_fields::target_info(te as *const _) & 1) != 0,
+        ))
+    }
+    fn expr_type(&self, e: u64) -> Result<u32, SiftError> {
+        Ok(native_ast::expr_type(e as *const _)? as u32)
+    }
+    fn op_mergejoinable(&self, opno: u32, typid: u32) -> Result<bool, SiftError> {
+        native_ast::mergeable(u32::from(opno), u32::from(typid)).map(|value| value != 0)
+    }
+    fn op_strict(&self, opno: u32) -> Result<bool, SiftError> {
+        native_ast::strict(u32::from(opno)).map(|value| value != 0)
+    }
+    fn typlen(&self, typid: u32) -> Result<i16, SiftError> {
+        Ok((native_ast::typlen(u32::from(typid))? as i64) as i16)
+    }
+    fn acl_push_max(&self, nquals: i32, width: i32) -> Result<i32, SiftError> {
+        Ok(custom_scan::hyb_acl_push_max(nquals as u32 as u64, width as u32 as u64)? as i64 as i32)
     }
 }
 pub fn is_hybrid_plan_tree(root: u64) -> Result<bool, SiftError> {

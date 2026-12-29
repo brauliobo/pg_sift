@@ -1,5 +1,3 @@
-use super::PB_TAG_SAOP as TAG_SAOP;
-use super::backend;
 use super::backend::query;
 use super::card::const_array_len_rs;
 use super::card_prune::card_undecided_rs;
@@ -8,6 +6,7 @@ use super::cost_scan::{open_cost_rs, range_prune_rs};
 use super::cost_share::off_key_prune_rs;
 use super::price::{f_prune, index_view, lead_heap_att_rs, stats_parts};
 use super::range::range_join_prune_rs;
+use super::{PB_TAG_SAOP as TAG_SAOP, backend};
 use super::{
     TAG_RINFO, bms_is_member, bms_next_member, list_len, list_nth, node_tag, pg_copy_object,
     pg_expr_walk, pg_lappend,

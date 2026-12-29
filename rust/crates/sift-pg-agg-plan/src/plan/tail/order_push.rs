@@ -10,11 +10,8 @@ use crate::plan::bridge::pg::{
     make_tlist_entry, make_var, pstrdup_bytes, rt_fetch, tag_of,
 };
 use crate::plan::host::client::read;
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, set, throwing};
+use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::join::pg::u64_p;
 use crate::plan::pb::exports::sift_shared_flatten_join_vars;
 use core::ffi::c_void;

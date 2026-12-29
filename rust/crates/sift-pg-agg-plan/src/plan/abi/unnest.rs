@@ -43,9 +43,9 @@ pub const SIFT_TWO_EXT_MAGIC: u32 = 0x5457_4F32;
 pub use crate::abi::consts::{
     SAGG_E_RECORDSET, SAGG_SRC_ATTR, SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_CSTAT_HAS_NDV,
 };
-pub use crate::plan::consts::SAGG_E_UNNEST;
-pub use crate::plan::consts::SIFT_FUSED_MAX_ARMS_INT as SIFT_FUSED_MAX_ARMS;
-pub use crate::plan::consts::SIFT_OPEN_OPS;
+pub use crate::plan::consts::{
+    SAGG_E_UNNEST, SIFT_FUSED_MAX_ARMS_INT as SIFT_FUSED_MAX_ARMS, SIFT_OPEN_OPS,
+};
 pub const SAGG_E_PATH: u32 = 2;
 pub use crate::abi::consts::SAGG_E_ELEMS_TEXT;
 pub use crate::plan::consts::SAGG_E_OBJECT_KEYS;
@@ -60,9 +60,9 @@ pub const SAGG_V_NUMBER: u32 = 4;
 pub const SAGG_V_NUMERIC: u32 = 5;
 pub use crate::abi::consts::{SAGG_J_INNER_EQUI, SAGG_J_LEFT_EQUI, SVD_PG_EXPR};
 pub use crate::plan::consts::SAGG_JX_VALUE_ID as SAGG_JX_VALUE;
-pub use sift_abi::agg::ELEMENT_VALUE as SIFT_ELEM_KIND_VALUE;
-pub use sift_abi::agg::JSON_EXTRACT_RAISES as SAGG_JX_RAISES;
-pub use sift_abi::agg::SAGG_V_INT2;
+pub use sift_abi::agg::{
+    ELEMENT_VALUE as SIFT_ELEM_KIND_VALUE, JSON_EXTRACT_RAISES as SAGG_JX_RAISES, SAGG_V_INT2,
+};
 pub const SIFT_ELEM_KIND_JNULL: i64 = 7;
 pub use crate::abi::consts::{AGG_REFUSE_COST, AGG_REFUSE_NONE, SPK_INT, SPK_STR, SPO_NOT_NULL};
 pub use crate::plan::consts::{AGG_REFUSE_WHERE, SPO_EQ};
@@ -106,15 +106,16 @@ pub use crate::abi::consts::{
     F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP,
     F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_JSONB_BUILD_OBJECT_ANY, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE,
 };
-pub use crate::plan::consts::F_JSONB_ARRAY_ELEMENTS_OID as F_JSONB_ARRAY_ELEMENTS;
-pub use crate::plan::consts::F_JSONB_ARRAY_ELEMENTS_TEXT_OID as F_JSONB_ARRAY_ELEMENTS_TEXT;
-pub use crate::plan::consts::F_JSONB_EACH_OID as F_JSONB_EACH;
-pub use crate::plan::consts::F_JSONB_TO_RECORDSET_OID as F_JSONB_TO_RECORDSET;
 pub use crate::plan::consts::{
     F_COUNT_ANY, F_DATE_MII, F_DATE_PART_TEXT_DATE, F_DATE_PART_TEXT_TIMESTAMP,
     F_DATE_PART_TEXT_TIMESTAMPTZ, F_DATE_PL_INTERVAL, F_DATE_PLI, F_FLOAT8_JSONB,
     F_INTEGER_PL_DATE, F_INTERVAL_PL_DATE, F_JSONB_OBJECT_FIELD, F_JSONB_OBJECT_FIELD_TEXT,
     F_JSONB_TYPEOF, F_NUMERIC_JSONB, F_UNNEST_ANYARRAY,
+};
+pub use crate::plan::consts::{
+    F_JSONB_ARRAY_ELEMENTS_OID as F_JSONB_ARRAY_ELEMENTS,
+    F_JSONB_ARRAY_ELEMENTS_TEXT_OID as F_JSONB_ARRAY_ELEMENTS_TEXT,
+    F_JSONB_EACH_OID as F_JSONB_EACH, F_JSONB_TO_RECORDSET_OID as F_JSONB_TO_RECORDSET,
 };
 pub const F_JSONB_OBJECT_KEYS: u32 = 3931;
 pub use crate::plan::consts::F_JSONB_EACH_TEXT_OID as F_JSONB_EACH_TEXT;
@@ -126,41 +127,32 @@ pub use crate::abi::consts::{
     PVC_INCLUDE_AGGREGATES, PVC_RECURSE_AGGREGATES, PVC_RECURSE_PLACEHOLDERS,
     PVC_RECURSE_WINDOWFUNCS,
 };
-pub use crate::plan::consts::INDEX_VAR_INT as INDEX_VAR;
-pub use crate::plan::consts::INNER_VAR_INT as INNER_VAR;
-pub use crate::plan::consts::OUTER_VAR_INT as OUTER_VAR;
 pub use crate::plan::consts::{
     F_EXTRACT_TEXT_DATE, F_EXTRACT_TEXT_TIMESTAMP, F_EXTRACT_TEXT_TIMESTAMPTZ, F_JSONB_CONTAINED,
     F_JSONB_CONTAINS, F_JSONB_EQ, F_JSONB_EXISTS, F_JSONB_EXISTS_ALL, F_JSONB_EXISTS_ANY,
     QTW_EXAMINE_RTES_BEFORE,
 };
+pub use crate::plan::consts::{
+    INDEX_VAR_INT as INDEX_VAR, INNER_VAR_INT as INNER_VAR, OUTER_VAR_INT as OUTER_VAR,
+};
 pub const MCXT_ALLOC_ZERO: i32 = 0x04;
-pub use crate::plan::consts::CMD_SELECT_INT as CMD_SELECT;
-pub use crate::plan::consts::JOIN_INNER_INT as JOIN_INNER;
-pub use crate::plan::consts::JOIN_LEFT_INT as JOIN_LEFT;
-pub use crate::plan::consts::JOIN_SEMI_INT as JOIN_SEMI;
-pub use crate::plan::consts::PARAM_EXEC_INT as PARAM_EXEC;
-pub use crate::plan::consts::PARAM_EXTERN_INT as PARAM_EXTERN;
-pub use crate::plan::consts::RELKIND_MATVIEW_INT as RELKIND_MATVIEW;
-pub use crate::plan::consts::RELKIND_PARTITIONED_TABLE_INT as RELKIND_PARTITIONED_TABLE;
-pub use crate::plan::consts::RELKIND_RELATION_INT as RELKIND_RELATION;
-pub use crate::plan::consts::RELOPT_BASEREL_INT as RELOPT_BASEREL;
-pub use crate::plan::consts::RELOPT_JOINREL_INT as RELOPT_JOINREL;
-pub use crate::plan::consts::RTE_CTE_INT as RTE_CTE;
-pub use crate::plan::consts::RTE_FUNCTION_INT as RTE_FUNCTION;
-pub use crate::plan::consts::RTE_RELATION_INT as RTE_RELATION;
-pub use crate::plan::consts::RTE_SUBQUERY_INT as RTE_SUBQUERY;
+pub use crate::plan::consts::{
+    CMD_SELECT_INT as CMD_SELECT, JOIN_INNER_INT as JOIN_INNER, JOIN_LEFT_INT as JOIN_LEFT,
+    JOIN_SEMI_INT as JOIN_SEMI, PARAM_EXEC_INT as PARAM_EXEC, PARAM_EXTERN_INT as PARAM_EXTERN,
+    RELKIND_MATVIEW_INT as RELKIND_MATVIEW,
+    RELKIND_PARTITIONED_TABLE_INT as RELKIND_PARTITIONED_TABLE,
+    RELKIND_RELATION_INT as RELKIND_RELATION, RELOPT_BASEREL_INT as RELOPT_BASEREL,
+    RELOPT_JOINREL_INT as RELOPT_JOINREL, RTE_CTE_INT as RTE_CTE, RTE_FUNCTION_INT as RTE_FUNCTION,
+    RTE_RELATION_INT as RTE_RELATION, RTE_SUBQUERY_INT as RTE_SUBQUERY,
+};
 pub const PARAM_SUBLINK: i32 = 2;
-pub use crate::plan::consts::AND_EXPR_INT as AND_EXPR;
-pub use crate::plan::consts::IS_NOT_NULL;
-pub use crate::plan::consts::IS_NULL_INT as IS_NULL;
-pub use crate::plan::consts::OR_EXPR_INT as OR_EXPR;
+pub use crate::plan::consts::{
+    AND_EXPR_INT as AND_EXPR, IS_NOT_NULL, IS_NULL_INT as IS_NULL, OR_EXPR_INT as OR_EXPR,
+};
 pub use crate::plan::consts::{IS_TRUE, NOT_EXPR};
 pub const IS_FALSE: i32 = 2;
 pub const IS_NOT_UNKNOWN: i32 = 5;
-pub use crate::plan::consts::ANY_SUBLINK;
-pub use crate::plan::consts::ARRAY_SUBLINK_INT as ARRAY_SUBLINK;
-pub use crate::plan::consts::EXISTS_SUBLINK;
+pub use crate::plan::consts::{ANY_SUBLINK, ARRAY_SUBLINK_INT as ARRAY_SUBLINK, EXISTS_SUBLINK};
 pub const COERCE_IMPLICIT_CAST: i32 = 2;
 pub const PROVOLATILE_VOLATILE: i32 = b'v' as i32;
 pub use crate::plan::consts::LIMIT_OPTION_COUNT_INT as LIMIT_OPTION_COUNT;
@@ -364,18 +356,6 @@ pub struct CSiftAggExistsSplit {
 }
 pub use crate::plan::abi::join::CSiftAggExistsTestDim;
 #[inline]
-pub fn vatt_is_json(attno: c_int) -> bool {
-    attno >= SIFT_AGG_JVIRT_VATT && attno < SIFT_AGG_JVIRT_VATT + 6 * SIFT_AGG_JVIRT_SPAN
-}
-#[inline]
-pub fn vatt_is_presence(attno: c_int) -> bool {
-    attno >= SIFT_AGG_JPRES_VATT && attno < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN
-}
-#[inline]
-pub fn vatt_is_held(attno: c_int) -> bool {
-    attno >= SIFT_AGG_JHELD_VATT && attno < SIFT_AGG_JHELD_VATT + SIFT_AGG_JVIRT_SPAN
-}
-#[inline]
 pub fn vatt_col(attno: c_int, orig_attno: c_int, typid: u32, scale: c_int) -> CSiftAggCol {
     let (span, base) = (SIFT_AGG_JVIRT_SPAN, SIFT_AGG_JVIRT_VATT);
     let rel = attno - base;
@@ -406,14 +386,6 @@ pub fn vatt_col(attno: c_int, orig_attno: c_int, typid: u32, scale: c_int) -> CS
     c
 }
 #[inline]
-pub fn col_is_flag(c: &CSiftAggCol) -> bool {
-    c.src == SAGG_SRC_ATTR
-        && c.derive == 0
-        && c.jleaf == 0
-        && c.attno >= SIFT_AGG_XFLAG_VATT
-        && c.attno < SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS as c_int
-}
-#[inline]
 pub fn elem_ord_slot(e: &CSiftAggXElem) -> c_int {
     let n = (e.ncols as usize).min(SIFT_AGG_XELEM_COLS);
     for c in 0..n {
@@ -440,10 +412,6 @@ pub fn ext_stream_mut(x: &mut CSiftAggExt, s: c_int) -> &mut CSiftAggXElem {
     }
 }
 #[inline]
-pub fn xdim_key_is_col(d: &CSiftAggXDim, k: usize) -> bool {
-    d.kx[k] == 0
-}
-#[inline]
 pub fn spec_fvec(spec: &CSiftAggSpec) -> c_int {
     let mut n = 2 * spec.naggs;
     let naggs = spec.naggs.max(0) as usize;
@@ -453,23 +421,9 @@ pub fn spec_fvec(spec: &CSiftAggSpec) -> c_int {
     n
 }
 #[inline]
-pub fn spec_nvec(spec: &CSiftAggSpec) -> c_int {
-    spec_fvec(spec) + spec.nfcols
-}
-#[inline]
 pub fn key_bin_idx(spec: &CSiftAggSpec, key_idx: c_int) -> Option<usize> {
     let nb = (spec.nbins.max(0) as usize).min(SIFT_AGG_MAX_KEYS);
     (0..nb).find(|&b| spec.bin[b].key == key_idx)
-}
-#[inline]
-pub fn kind_distinct(kind: u32) -> bool {
-    kind == sift_abi::agg::SAGG_COUNT_DISTINCT
-        || kind == sift_abi::agg::SAGG_SUM_DISTINCT
-        || kind == sift_abi::agg::SAGG_AVG_DISTINCT
-}
-#[inline]
-pub fn distinct_fusable(a: &CSiftAggCall) -> bool {
-    a.kind == sift_abi::agg::SAGG_COUNT_DISTINCT && a.fclause > 0 && a.nxcols == 0
 }
 #[inline]
 pub fn col_class(c: &CSiftAggCol) -> u32 {
@@ -520,4 +474,34 @@ pub fn batch_sel_zero(n_raw: u16) -> CSiftBatchSel {
     let mut bs: CSiftBatchSel = unsafe { core::mem::zeroed() };
     bs.n_raw = n_raw;
     bs
+}
+pub fn vatt_is_json(attno: c_int) -> bool {
+    attno >= SIFT_AGG_JVIRT_VATT && attno < SIFT_AGG_JVIRT_VATT + 6 * SIFT_AGG_JVIRT_SPAN
+}
+pub fn vatt_is_presence(attno: c_int) -> bool {
+    attno >= SIFT_AGG_JPRES_VATT && attno < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN
+}
+pub fn vatt_is_held(attno: c_int) -> bool {
+    attno >= SIFT_AGG_JHELD_VATT && attno < SIFT_AGG_JHELD_VATT + SIFT_AGG_JVIRT_SPAN
+}
+pub fn col_is_flag(c: &CSiftAggCol) -> bool {
+    c.src == SAGG_SRC_ATTR
+        && c.derive == 0
+        && c.jleaf == 0
+        && c.attno >= SIFT_AGG_XFLAG_VATT
+        && c.attno < SIFT_AGG_XFLAG_VATT + SIFT_AGG_XTESTS as c_int
+}
+pub fn xdim_key_is_col(d: &CSiftAggXDim, k: usize) -> bool {
+    d.kx[k] == 0
+}
+pub fn spec_nvec(spec: &CSiftAggSpec) -> c_int {
+    spec_fvec(spec) + spec.nfcols
+}
+pub fn kind_distinct(kind: u32) -> bool {
+    kind == sift_abi::agg::SAGG_COUNT_DISTINCT
+        || kind == sift_abi::agg::SAGG_SUM_DISTINCT
+        || kind == sift_abi::agg::SAGG_AVG_DISTINCT
+}
+pub fn distinct_fusable(a: &CSiftAggCall) -> bool {
+    a.kind == sift_abi::agg::SAGG_COUNT_DISTINCT && a.fclause > 0 && a.nxcols == 0
 }

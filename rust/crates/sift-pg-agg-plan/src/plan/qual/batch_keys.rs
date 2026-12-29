@@ -1,5 +1,7 @@
-pub use self::qual_promote_op_ok as sift_rs_qual_promote_op_ok;
-pub use self::qual_promote_saop_ok as sift_rs_qual_promote_saop_ok;
+pub use self::{
+    qual_promote_op_ok as sift_rs_qual_promote_op_ok,
+    qual_promote_saop_ok as sift_rs_qual_promote_saop_ok,
+};
 use crate::plan::pb::misc::sift_text_qual_holds;
 use core::slice;
 use sift_abi::agg::SVEC_DICT32;

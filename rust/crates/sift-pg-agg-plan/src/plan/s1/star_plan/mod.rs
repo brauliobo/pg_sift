@@ -16,12 +16,10 @@ use crate::ile::unique_key::sift_agg_rel_unique_on;
 use crate::plan::bridge::ast_helpers;
 use crate::plan::cte::cols_api;
 use crate::plan::host::client as ap_host;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{
     arr_rw, fd_addr, fd_batch, fd_get, fd_set, fd_set_batch, list_length, read, struct_size,
 };
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::pack;
 use crate::plan::host::snapshot;
@@ -49,11 +47,6 @@ use crate::plan::unnest::plan::sift_agg_unnest_ready;
 use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
-pub fn alternativesubplan_subplans(
-    a0: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(fd_ptr(a0, FD_ALTERNATIVESUBPLAN_SUBPLANS))
-}
 pub fn copy(
     a1: *mut sift_abi::PgNode,
     a2: *mut sift_abi::PgNode,
@@ -101,11 +94,6 @@ pub fn type_native(
     )?);
     Ok(u64::from(ok_t) | (raises << 1))
 }
-pub fn placeholder_above_join(
-    a0: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    invoke::ptr_ptr(sift_agg_placeholder_above_join as *mut sift_abi::PgNode, a0)
-}
 pub fn relation_estimates(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let rid = fd_get(a0, FD_RELOPTINFO_RELID);
@@ -115,9 +103,6 @@ pub fn relation_estimates(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u
     out[1..4].copy_from_slice(&[rid, rids, tups]);
     out[0] = rows;
     Ok((out[0], out[1], out[2], out[3]))
-}
-pub fn in_target(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(sift_agg_in_target as *mut sift_abi::PgNode, a0, a1)
 }
 pub fn dim_payload_expr(
     a0: *mut sift_abi::PgNode,
@@ -138,19 +123,6 @@ pub fn set_dim_payload_expr(
     pack!(ap, p = [a0, a3], u[1] = [a1, a2], i = [7]);
     let _ = op_d(10, ap)?;
     Ok(())
-}
-pub fn key_types_agree(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
-    invoke::bool_u32_u32_u32(
-        sift_agg_key_types_agree as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        a2,
-    )
-}
-pub fn plannerinfo_eq_classes(
-    a0: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(fd_ptr(a0, FD_PLANNERINFO_EQ_CLASSES))
 }
 pub fn ec_equates(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -268,12 +240,6 @@ pub fn features(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let morsels = u64::from((features.order & 1) != 0);
     let urr = u64::from((features.json & 8) != 0);
     Ok(u64::from(it != 0) | (morsels << 1) | (urr << 2))
-}
-pub fn unnest_exists_seed(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(sift_agg_unnest_exists_seed as *mut sift_abi::PgNode, a0, a1)
 }
 pub fn star_plan_features(
     a0: *mut sift_abi::PgNode,
@@ -473,13 +439,6 @@ pub fn store_ops_for_oid(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
         !ops.is_null() && fd_get(ops, FD_SIFTSTOREOPS_CONN) != 0,
     ))
 }
-pub fn dim_cost(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    a2: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    invoke::f64_ptr_ptr_ptr(sift_agg_dim_cost as *mut sift_abi::PgNode, a0, a1, a2)
-}
 pub fn path_total(
     a0: *mut sift_abi::PgNode,
     a1: *mut sift_abi::PgNode,
@@ -494,12 +453,6 @@ pub fn path_total(
     )?;
     out[0] = dis | (u64::from(noted) << 1) | (pk << 2);
     Ok((out[0], out[1]))
-}
-pub fn join_fact_ok(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(sift_agg_join_fact_ok as *mut sift_abi::PgNode, a0, a1)
 }
 pub fn dim_rel_readable_lim(
     a0: *mut sift_abi::PgNode,
@@ -516,11 +469,6 @@ pub fn dim_rel_readable_lim(
     out[2] = u64::from(ok);
     out[0] = u64::from(ok);
     Ok((out[0], out[1]))
-}
-pub fn plannerinfo_join_info_list(
-    a0: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(fd_ptr(a0, FD_PLANNERINFO_JOIN_INFO_LIST))
 }
 pub fn star_plan_membership(a0: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let jt = fd_get(a0, FD_SPECIALJOININFO_JOINTYPE);
@@ -635,6 +583,56 @@ pub fn pair_expr(
     out[1] = list_length(nw.cast()) - 1;
     out[0] = 1;
     Ok((out[0], out[1]))
+}
+pub fn alternativesubplan_subplans(
+    a0: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(fd_ptr(a0, FD_ALTERNATIVESUBPLAN_SUBPLANS))
+}
+pub fn placeholder_above_join(
+    a0: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    invoke::ptr_ptr(sift_agg_placeholder_above_join as *mut sift_abi::PgNode, a0)
+}
+pub fn in_target(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+    invoke::bool_ptr_ptr(sift_agg_in_target as *mut sift_abi::PgNode, a0, a1)
+}
+pub fn key_types_agree(a0: u64, a1: u64, a2: u64) -> Result<u64, SiftError> {
+    invoke::bool_u32_u32_u32(
+        sift_agg_key_types_agree as *mut sift_abi::PgNode,
+        a0,
+        a1,
+        a2,
+    )
+}
+pub fn plannerinfo_eq_classes(
+    a0: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(fd_ptr(a0, FD_PLANNERINFO_EQ_CLASSES))
+}
+pub fn unnest_exists_seed(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    invoke::bool_ptr_ptr(sift_agg_unnest_exists_seed as *mut sift_abi::PgNode, a0, a1)
+}
+pub fn dim_cost(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    invoke::f64_ptr_ptr_ptr(sift_agg_dim_cost as *mut sift_abi::PgNode, a0, a1, a2)
+}
+pub fn join_fact_ok(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    invoke::bool_ptr_ptr(sift_agg_join_fact_ok as *mut sift_abi::PgNode, a0, a1)
+}
+pub fn plannerinfo_join_info_list(
+    a0: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(fd_ptr(a0, FD_PLANNERINFO_JOIN_INFO_LIST))
 }
 pub fn series_column(
     a0: *mut sift_abi::PgNode,

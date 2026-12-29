@@ -8,21 +8,15 @@ use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE;
 pub use crate::plan::unnest::exists::inits::{
     exists_collect_inits_inner, exists_has_subplan_param_inner, exists_inits_cost_inner,
 };
-use crate::plan::unnest::host::UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST;
-use crate::plan::unnest::host::UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_JOINEXPR as TAG_JOINEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_NULLTEST as TAG_NULLTEST;
-use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_PARAM as TAG_PARAM;
-use crate::plan::unnest::host::UNNEST_TAG_PHV as TAG_PHV;
-use crate::plan::unnest::host::UNNEST_TAG_QUERY as TAG_QUERY;
-use crate::plan::unnest::host::UNNEST_TAG_RTE as TAG_RTE;
-use crate::plan::unnest::host::UNNEST_TAG_RTR as TAG_RTR;
-use crate::plan::unnest::host::UNNEST_TAG_SAOP as TAG_SAOP;
-use crate::plan::unnest::host::UNNEST_TAG_SUBPLAN as TAG_SUBPLAN;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
 use crate::plan::unnest::host::{TAG_RELABELTYPE, requests};
+use crate::plan::unnest::host::{
+    UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST, UNNEST_TAG_BOOLEXPR as TAG_BOOLEXPR,
+    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_JOINEXPR as TAG_JOINEXPR,
+    UNNEST_TAG_NULLTEST as TAG_NULLTEST, UNNEST_TAG_OPEXPR as TAG_OPEXPR,
+    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_QUERY as TAG_QUERY,
+    UNNEST_TAG_RTE as TAG_RTE, UNNEST_TAG_RTR as TAG_RTR, UNNEST_TAG_SAOP as TAG_SAOP,
+    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR,
+};
 use crate::plan::unnest::host::{
     bms_is_empty, cb_finish, check_stack_and_interrupts, contain_volatile, expr_type,
     get_base_type, get_commutator, get_opcode, lappend, list_concat, list_copy, list_len,
@@ -180,9 +174,6 @@ pub fn lookup_var_of(
     let cn = node_inspect(cur.cast())?;
     Ok(if cn.tag == TAG_VAR { Some(cn) } else { None })
 }
-pub fn is_text_type(t: u32) -> bool {
-    t == TEXTOID || t == VARCHAROID
-}
 pub fn join_op_ok(
     fn_type: u32,
     lk_expr: *const sift_abi::PgNode,
@@ -257,53 +248,55 @@ unsafe extern "C" fn strip_nulling_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-        if n.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let c = unsafe { &mut *ctx.cast::<StripNullingCtx>() };
-        let ni = node_inspect(n.cast())?;
-        if ni.tag == TAG_VAR {
-            let v = pg_copy(n.cast())?;
-            if c.join_rti > 0 && ni.i32s[2] == c.depth {
-                let mut mr = requests::EditNode::default();
-                mr.i32s[0] = 1;
-                mr.i32s[4] = 2;
-                mr.u32s[0] = c.join_rti;
-                mr.arg0 = v;
-                mr.execute(36)?;
+    unsafe {
+        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+            if n.is_null() {
+                return Ok(ptr::null_mut());
             }
-            return Ok(v);
-        }
-        if ni.tag == TAG_PHV {
-            let phv = pg_copy(n.cast())?;
-            let inner = run_strip_nulling(ni.ptrs[0].cast(), c)?;
-            let mut mr = requests::EditNode::default();
-            mr.i32s[0] = 2;
-            mr.u32s[0] = if c.join_rti > 0 && ni.i32s[0] == c.depth {
-                c.join_rti
-            } else {
-                0
-            };
-            mr.arg0 = phv;
-            mr.arg1 = inner;
-            mr.execute(36)?;
-            return Ok(phv);
-        }
-        if ni.tag == TAG_QUERY {
-            c.depth += 1;
-            let mut mr = requests::Mutate::default();
-            mr.i32s[0] = 1;
-            mr.arg0 = n.cast();
-            mr.arg1 = (strip_nulling_cb as *mut u8).cast();
-            mr.arg2 = ctx.cast();
-            let q = mr.execute();
-            c.depth -= 1;
-            return Ok(q?.arg0);
-        }
-        mutator_recurse(n.cast(), (strip_nulling_cb as *mut u8).cast(), ctx.cast())
-    })();
-    unsafe { cb_finish((res).map(|p| p.cast()), n.cast(), st, err) }
+            let c = &mut *ctx.cast::<StripNullingCtx>();
+            let ni = node_inspect(n.cast())?;
+            if ni.tag == TAG_VAR {
+                let v = pg_copy(n.cast())?;
+                if c.join_rti > 0 && ni.i32s[2] == c.depth {
+                    let mut mr = requests::EditNode::default();
+                    mr.i32s[0] = 1;
+                    mr.i32s[4] = 2;
+                    mr.u32s[0] = c.join_rti;
+                    mr.arg0 = v;
+                    mr.execute(36)?;
+                }
+                return Ok(v);
+            }
+            if ni.tag == TAG_PHV {
+                let phv = pg_copy(n.cast())?;
+                let inner = run_strip_nulling(ni.ptrs[0].cast(), c)?;
+                let mut mr = requests::EditNode::default();
+                mr.i32s[0] = 2;
+                mr.u32s[0] = if c.join_rti > 0 && ni.i32s[0] == c.depth {
+                    c.join_rti
+                } else {
+                    0
+                };
+                mr.arg0 = phv;
+                mr.arg1 = inner;
+                mr.execute(36)?;
+                return Ok(phv);
+            }
+            if ni.tag == TAG_QUERY {
+                c.depth += 1;
+                let mut mr = requests::Mutate::default();
+                mr.i32s[0] = 1;
+                mr.arg0 = n.cast();
+                mr.arg1 = (strip_nulling_cb as *mut u8).cast();
+                mr.arg2 = ctx.cast();
+                let q = mr.execute();
+                c.depth -= 1;
+                return Ok(q?.arg0);
+            }
+            mutator_recurse(n.cast(), (strip_nulling_cb as *mut u8).cast(), ctx.cast())
+        })();
+        cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
+    }
 }
 fn run_strip_nulling(
     n: *mut sift_abi::PgNode,
@@ -317,12 +310,6 @@ fn run_strip_nulling(
         return Err(crate::guard::err_from_buf(st, &eb));
     }
     Ok(out.cast())
-}
-pub fn op_strict(opno: u32) -> Result<bool, SiftError> {
-    Ok(crate::plan::host::pg::operator_info(u64::from(opno))?.strict != 0)
-}
-fn func_strict(fnid: u32) -> Result<bool, SiftError> {
-    Ok(crate::plan::host::pg::function_info(u64::from(fnid))?.strict != 0)
 }
 fn clause_null_on_rel(expr: *const sift_abi::PgNode, lk_rti: u32) -> Result<bool, SiftError> {
     if expr.is_null() {
@@ -750,4 +737,13 @@ pub fn try_rewrite_join(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     qr.arg2 = list_make1(te)?;
     qr.execute(36)?;
     Ok(true)
+}
+pub fn is_text_type(t: u32) -> bool {
+    t == TEXTOID || t == VARCHAROID
+}
+pub fn op_strict(opno: u32) -> Result<bool, SiftError> {
+    Ok(crate::plan::host::pg::operator_info(u64::from(opno))?.strict != 0)
+}
+fn func_strict(fnid: u32) -> Result<bool, SiftError> {
+    Ok(crate::plan::host::pg::function_info(u64::from(fnid))?.strict != 0)
 }

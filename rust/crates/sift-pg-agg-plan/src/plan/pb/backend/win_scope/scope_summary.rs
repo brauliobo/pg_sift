@@ -1,10 +1,5 @@
 use super::*;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::copy_string;
 use crate::plan::host::{inspect, invoke, operations, pg};
 use core::ffi::c_void;
@@ -259,7 +254,7 @@ impl MarkerOrder {
                 return Ok(ptr::null_mut());
             }
             let s = pg::make_string(p, 1)?;
-            Ok(pg::list1(s)?)
+            pg::list1(s)
         };
         a.marker = pg::list5(l0, ks, mk_s1(why)?, mk_s1(left)?, core::ptr::null_mut())?;
         Ok(())
@@ -342,11 +337,13 @@ impl ExplainScopeMarker {
         if (ord as i64) >= 0 {
             let io_a = pg::index_open(a.index, 1)?;
             let ix = io_a;
-            let mut rn = crate::plan::host::operations::ApScopeCatalog::default();
-            rn.action = 6;
-            rn.kind = 5;
-            rn.flags = 27;
-            rn.object = ix.cast();
+            let mut rn = crate::plan::host::operations::ApScopeCatalog {
+                action: 6,
+                kind: 5,
+                flags: 27,
+                object: ix.cast(),
+                ..Default::default()
+            };
             operations::scope_catalog(&mut rn)?;
             let ss = invoke::ptr_ptr(sift_scope_specs as *mut sift_abi::PgNode, ix)?;
             let s_o = u2p(arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, ord, false, 0));

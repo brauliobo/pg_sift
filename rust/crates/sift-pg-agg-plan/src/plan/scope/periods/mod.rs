@@ -6,8 +6,7 @@ pub mod window;
 use crate::guard;
 use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg, CSiftScopeSemi};
 use crate::plan::consts::{OID_DATE, OID_TIMESTAMP};
-use crate::plan::host::client;
-use crate::plan::host::fields;
+use crate::plan::host::{client, fields};
 use crate::plan::pb::cost;
 use crate::plan::scope::dim_compose::{scope_ec_equality, scope_unique_col};
 use crate::plan::scope::keys_cube::keys::{
@@ -22,8 +21,7 @@ use crate::plan::scope::matching::{
     key_clause, only_varno, plain_rel_rte, plain_select, pred_exact,
 };
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::cat;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, TryAuxCtx, bms_add, bms_copy, bms_del,
     bms_free, bms_intersect, bms_is_member, bms_is_subset, bms_next, bms_overlap, bms_singleton,
@@ -68,10 +66,6 @@ const ZERO_INTERVAL: PgInterval = PgInterval {
     month: 0,
 };
 #[inline]
-pub fn is_int_type(t: u32) -> bool {
-    t == 20 || t == 21 || t == 23
-}
-#[inline]
 pub fn is_var_att(n: u64, varno: i32, attno: i16) -> Result<bool, SiftError> {
     let (t, bare) = strip_relabel(n)?;
     if t != 1 {
@@ -99,9 +93,6 @@ pub fn is_int_eq_op(op: u64) -> Result<bool, SiftError> {
     let lt = expr_type_mod_coll(l)?.0;
     let rt = expr_type_mod_coll(r)?.0;
     Ok(is_int_type(lt) && is_int_type(rt) && nodes::operator_strategy(o.1, 1976)? == 3)
-}
-pub fn eval_const_node(expr: u64, like: u64) -> Result<u64, SiftError> {
-    Ok(cat::eval_const(expr as usize as *mut PgNode, like)?)
 }
 /* ---- Periods engine (`agg_plan_scope_a.c`) ---- */
 fn periods_ext(
@@ -671,3 +662,9 @@ pub fn try_key_rels(
 }
 pub use crate::plan::scope::periods::cover::*;
 pub use crate::plan::scope::periods::window::*;
+pub fn is_int_type(t: u32) -> bool {
+    t == 20 || t == 21 || t == 23
+}
+pub fn eval_const_node(expr: u64, like: u64) -> Result<u64, SiftError> {
+    Ok(cat::eval_const(expr as usize as *mut PgNode, like)?)
+}

@@ -14,14 +14,12 @@ use crate::plan::consts::{F_COUNT_ANY, F_JSONB_OBJECT_FIELD_TEXT};
 pub use crate::plan::unnest::elements_quals::{
     elem_qual_inner, unnest_elem_clause_exec_inner, unnest_elem_quals_inner,
 };
-use crate::plan::unnest::host::UNNEST_TAG_AGGREF as TAG_AGGREF;
-use crate::plan::unnest::host::UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO;
-use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
-use crate::plan::unnest::host::UNNEST_TAG_NULLTEST as TAG_NULLTEST;
-use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_SAOP as TAG_SAOP;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
-use crate::plan::unnest::host::requests;
+use crate::plan::unnest::host::{
+    UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO,
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_SAOP as TAG_SAOP, UNNEST_TAG_VAR as TAG_VAR,
+    requests,
+};
 use crate::plan::unnest::host::{
     cb_finish, deconstruct_array_datum, expr_collation, expr_input_collation, expr_type,
     expr_typmod, get_element_type, get_opcode, get_typlenbyvalalign, lappend, list_len, list_make1,

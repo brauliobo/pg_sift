@@ -390,9 +390,6 @@ pub unsafe fn sift_rs_bsort_begin_tuple(
         SiftStatus::Ok
     }
 }
-pub unsafe fn sift_bsort_set_bound(s: *mut CSiftBlockSort, bound: i64) {
-    unsafe { (*s).bound = bound };
-}
 pub unsafe fn sift_rs_bsort_put_raw(
     s: *mut CSiftBlockSort,
     k0: u64,
@@ -520,9 +517,6 @@ pub unsafe extern "C" fn sift_bsort_end(s: *mut CSiftBlockSort) {
         sift_apc_bsort_ctx_delete(cx);
     }
 }
-pub unsafe fn sift_bsort_stats(s: *const CSiftBlockSort) -> *const CSiftBsStats {
-    unsafe { ptr::addr_of!((*s).stats) }
-}
 pub unsafe extern "C" fn sift_bsort_spilled(s: *const CSiftBlockSort) -> bool {
     unsafe { (*s).tape.nruns > 0 }
 }
@@ -531,4 +525,10 @@ pub unsafe extern "C" fn sift_bsort_nrows(s: *const CSiftBlockSort) -> u64 {
 }
 pub unsafe extern "C" fn sift_bsort_spilled_bytes(s: *const CSiftBlockSort) -> u64 {
     unsafe { (*s).spilled_bytes }
+}
+pub unsafe fn sift_bsort_set_bound(s: *mut CSiftBlockSort, bound: i64) {
+    unsafe { (*s).bound = bound };
+}
+pub unsafe fn sift_bsort_stats(s: *const CSiftBlockSort) -> *const CSiftBsStats {
+    unsafe { ptr::addr_of!((*s).stats) }
 }

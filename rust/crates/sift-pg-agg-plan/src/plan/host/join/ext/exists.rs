@@ -1,5 +1,9 @@
 use super::*;
 use crate::plan::join::pg::u64_p;
+pub fn exists_split_else(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    // SAFETY: `a` is a live `CSiftAggExistsSplit` pointer from the planner.
+    Ok(crate::ile::exists_split::split_else_impl(unsafe { &*a.cast() })?.cast_mut())
+}
 pub fn quals_sel(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(crate::plan::pb::cost_scan::quals_sel_rs(a.cast(), b.cast(), 0)?.to_bits())
 }
@@ -118,8 +122,4 @@ pub fn exists_test_dim_of(
             .cast_mut()
             .cast(),
     )
-}
-pub fn exists_split_else(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    // SAFETY: `a` is a live `CSiftAggExistsSplit` pointer from the planner.
-    Ok(crate::ile::exists_split::split_else_impl(unsafe { &*a.cast() })?.cast_mut())
 }

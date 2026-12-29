@@ -1,6 +1,5 @@
 use crate::guard;
-use crate::hooks::pg_fields;
-use crate::hooks::pg_list;
+use crate::hooks::{pg_fields, pg_list};
 use crate::plan::consts::SIFT_VEC_PAD;
 use crate::plan::expr::compile::pgexpr_exec;
 use crate::plan::expr::lower::CSiftAggInput;
@@ -76,49 +75,12 @@ pub struct S1QualPipeHost {
     pub split_out: u64,
 }
 impl QualPipeHost for S1QualPipeHost {
-    fn list_len(&self, l: u64) -> Result<usize, SiftError> {
-        Ok(pg_fields::length(l as *const _) as usize)
-    }
-    fn list_nth(&self, l: u64, i: usize) -> Result<u64, SiftError> {
-        Ok(native_ast::nth(l as *const _, i as i64))
-    }
-    fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
-        Ok(pg_fields::tag(n as *const _))
-    }
-    fn peel(&self, n: u64) -> Result<u64, SiftError> {
-        Ok(native_ast::strip(n as *const _))
-    }
-    fn expr_type(&self, e: u64) -> Result<u32, SiftError> {
-        Ok(native_ast::expr_type(e as *const _)? as u32)
-    }
-    fn base_type(&self, t: u32) -> Result<u32, SiftError> {
-        Ok(native_ast::base_type(u32::from(t))? as u32)
-    }
-    fn elem_type(&self, t: u32) -> Result<u32, SiftError> {
-        Ok(native_ast::element_type(u32::from(t))? as u32)
-    }
-    fn bool_info(&self, b: u64) -> Result<(u64, u64), SiftError> {
-        Ok((
-            native_ast::bool_kind(b as *const _),
-            native_ast::bool_args(b as *const _),
-        ))
-    }
     fn nulltest_info(&self, nt: u64) -> Result<(u8, bool, u64), SiftError> {
         let f = native_ast::null_test(nt as *const _);
         Ok((
             (f & 0xff) as u8,
             ((f >> 8) & 1) != 0,
             native_ast::null_arg(nt as *const _),
-        ))
-    }
-    fn param_kind(&self, p: u64) -> Result<u8, SiftError> {
-        Ok((native_ast::param(p as *const _) & 0xff) as u8)
-    }
-    fn op_info(&self, op: u64) -> Result<(u32, u64, u32), SiftError> {
-        Ok((
-            (pg_fields::operator(op as *const _) & 0xffff_ffff) as u32,
-            native_ast::op_args(op as *const _),
-            pg_fields::op_collation(op as *const _) as u32,
         ))
     }
     fn saop_info(&self, sa: u64) -> Result<(u32, bool, u64, u32), SiftError> {
@@ -138,18 +100,6 @@ impl QualPipeHost for S1QualPipeHost {
             pg_fields::var_type(v as *const _) as u32,
         ))
     }
-    fn commutator(&self, opno: u32) -> Result<u32, SiftError> {
-        Ok(native_ast::commutator(u32::from(opno))? as u32)
-    }
-    fn text_bytes_eq(&self, coll: u32) -> Result<bool, SiftError> {
-        native_ast::byte_equal(u32::from(coll)).map(|value| value != 0)
-    }
-    fn agg_class(&self, t: u32) -> Result<i32, SiftError> {
-        Ok(native_ast::type_class(u32::from(t))? as i32)
-    }
-    fn bq_has_exec(&self, clause: u64) -> Result<bool, SiftError> {
-        pgexpr_exec(clause)
-    }
     fn bq_add_text(&self, clause: u64, clause_idx: i32) -> Result<bool, SiftError> {
         let bq = unsafe { &mut *self.bq };
         let tq_ptr =
@@ -165,9 +115,6 @@ impl QualPipeHost for S1QualPipeHost {
             q_ptr: (tq_ptr) as usize as u64,
         });
         Ok(true)
-    }
-    fn bq_is_step(&self, clause: u64) -> Result<bool, SiftError> {
-        Ok(bq_step(clause)? > 0)
     }
     fn bq_add_step(&self, clause: u64) -> Result<(), SiftError> {
         let bq = unsafe { &mut *self.bq };
@@ -206,9 +153,6 @@ impl QualPipeHost for S1QualPipeHost {
             step_ptr,
         });
         Ok(())
-    }
-    fn bq_machine_eligible(&self, clause: u64) -> Result<bool, SiftError> {
-        bq_machine_eligible(clause)
     }
     fn bq_machine_runs_one(&self, clause: u64) -> Result<bool, SiftError> {
         bq_machine_runs(unsafe { (*self.bq).in_ptr }, clause)
@@ -255,9 +199,6 @@ impl QualPipeHost for S1QualPipeHost {
         }
         Ok(())
     }
-    fn eval_const_nulltest(&self, nt: u64) -> Result<Option<bool>, SiftError> {
-        eval_null_test(nt, 0)
-    }
     fn bq_index_lookup(
         &self,
         varattno: i16,
@@ -287,45 +228,6 @@ impl QualPipeHost for S1QualPipeHost {
             }
         }
         Ok(None)
-    }
-    fn promote_op_ok(&self, strat: i32, ct: u32, cls: i32, teq: bool) -> bool {
-        sift_rs_qual_promote_op_ok(strat, ct, cls as u32, teq)
-    }
-    fn promote_saop_ok(
-        &self,
-        use_or: bool,
-        amsearcharray: bool,
-        ct: u32,
-        et: u32,
-        cls: i32,
-        strat: i32,
-        teq: bool,
-    ) -> bool {
-        sift_rs_qual_promote_saop_ok(use_or, amsearcharray, ct, et, cls as u32, strat, teq)
-    }
-    fn build_promoted_op(
-        &self,
-        op: u64,
-        opno: u32,
-        var: u64,
-        att: i16,
-        rhs: u64,
-    ) -> Result<u64, SiftError> {
-        Ok((crate::plan::s1::qual::type_base(
-            op as usize as *mut sift_abi::PgNode,
-            u64::from(opno),
-            var as usize as *mut sift_abi::PgNode,
-            rhs as usize as *mut sift_abi::PgNode,
-            i64::from(att),
-        )?) as usize as u64)
-    }
-    fn build_promoted_saop(&self, sa: u64, var: u64, att: i16, rhs: u64) -> Result<u64, SiftError> {
-        Ok((crate::plan::s1::qual::qual_type_base(
-            sa as usize as *mut sift_abi::PgNode,
-            var as usize as *mut sift_abi::PgNode,
-            rhs as usize as *mut sift_abi::PgNode,
-            i64::from(att),
-        )?) as usize as u64)
     }
     fn try_spec_install_iq(&self, iq: u64) -> Result<bool, SiftError> {
         unsafe {
@@ -409,6 +311,103 @@ impl QualPipeHost for S1QualPipeHost {
             self.relid,
             self.split_out as usize as *mut sift_abi::PgNode,
         )? != 0)
+    }
+    fn list_len(&self, l: u64) -> Result<usize, SiftError> {
+        Ok(pg_fields::length(l as *const _) as usize)
+    }
+    fn list_nth(&self, l: u64, i: usize) -> Result<u64, SiftError> {
+        Ok(native_ast::nth(l as *const _, i as i64))
+    }
+    fn node_tag(&self, n: u64) -> Result<u64, SiftError> {
+        Ok(pg_fields::tag(n as *const _))
+    }
+    fn peel(&self, n: u64) -> Result<u64, SiftError> {
+        Ok(native_ast::strip(n as *const _))
+    }
+    fn expr_type(&self, e: u64) -> Result<u32, SiftError> {
+        Ok(native_ast::expr_type(e as *const _)? as u32)
+    }
+    fn base_type(&self, t: u32) -> Result<u32, SiftError> {
+        Ok(native_ast::base_type(u32::from(t))? as u32)
+    }
+    fn elem_type(&self, t: u32) -> Result<u32, SiftError> {
+        Ok(native_ast::element_type(u32::from(t))? as u32)
+    }
+    fn bool_info(&self, b: u64) -> Result<(u64, u64), SiftError> {
+        Ok((
+            native_ast::bool_kind(b as *const _),
+            native_ast::bool_args(b as *const _),
+        ))
+    }
+    fn param_kind(&self, p: u64) -> Result<u8, SiftError> {
+        Ok((native_ast::param(p as *const _) & 0xff) as u8)
+    }
+    fn op_info(&self, op: u64) -> Result<(u32, u64, u32), SiftError> {
+        Ok((
+            (pg_fields::operator(op as *const _) & 0xffff_ffff) as u32,
+            native_ast::op_args(op as *const _),
+            pg_fields::op_collation(op as *const _) as u32,
+        ))
+    }
+    fn commutator(&self, opno: u32) -> Result<u32, SiftError> {
+        Ok(native_ast::commutator(u32::from(opno))? as u32)
+    }
+    fn text_bytes_eq(&self, coll: u32) -> Result<bool, SiftError> {
+        native_ast::byte_equal(u32::from(coll)).map(|value| value != 0)
+    }
+    fn agg_class(&self, t: u32) -> Result<i32, SiftError> {
+        Ok(native_ast::type_class(u32::from(t))? as i32)
+    }
+    fn bq_has_exec(&self, clause: u64) -> Result<bool, SiftError> {
+        pgexpr_exec(clause)
+    }
+    fn bq_is_step(&self, clause: u64) -> Result<bool, SiftError> {
+        Ok(bq_step(clause)? > 0)
+    }
+    fn bq_machine_eligible(&self, clause: u64) -> Result<bool, SiftError> {
+        bq_machine_eligible(clause)
+    }
+    fn eval_const_nulltest(&self, nt: u64) -> Result<Option<bool>, SiftError> {
+        eval_null_test(nt, 0)
+    }
+    fn promote_op_ok(&self, strat: i32, ct: u32, cls: i32, teq: bool) -> bool {
+        sift_rs_qual_promote_op_ok(strat, ct, cls as u32, teq)
+    }
+    fn promote_saop_ok(
+        &self,
+        use_or: bool,
+        amsearcharray: bool,
+        ct: u32,
+        et: u32,
+        cls: i32,
+        strat: i32,
+        teq: bool,
+    ) -> bool {
+        sift_rs_qual_promote_saop_ok(use_or, amsearcharray, ct, et, cls as u32, strat, teq)
+    }
+    fn build_promoted_op(
+        &self,
+        op: u64,
+        opno: u32,
+        var: u64,
+        att: i16,
+        rhs: u64,
+    ) -> Result<u64, SiftError> {
+        Ok((crate::plan::s1::qual::type_base(
+            op as usize as *mut sift_abi::PgNode,
+            u64::from(opno),
+            var as usize as *mut sift_abi::PgNode,
+            rhs as usize as *mut sift_abi::PgNode,
+            i64::from(att),
+        )?) as usize as u64)
+    }
+    fn build_promoted_saop(&self, sa: u64, var: u64, att: i16, rhs: u64) -> Result<u64, SiftError> {
+        Ok((crate::plan::s1::qual::qual_type_base(
+            sa as usize as *mut sift_abi::PgNode,
+            var as usize as *mut sift_abi::PgNode,
+            rhs as usize as *mut sift_abi::PgNode,
+            i64::from(att),
+        )?) as usize as u64)
     }
 }
 fn vexpr_filter_call(

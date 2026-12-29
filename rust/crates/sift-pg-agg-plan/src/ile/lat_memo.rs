@@ -1,8 +1,7 @@
 use super::lat_keys::subquery_rte_impl;
 use super::native;
 use crate::abi::consts::RTE_SUBQUERY;
-use crate::hooks::pg_children_iter;
-use crate::hooks::pg_fields;
+use crate::hooks::{pg_children_iter, pg_fields};
 use crate::ile::leaf;
 use crate::ile::pg::{
     MutAction, TAG_AGGREF, TAG_CUSTOM_PATH, TAG_FUNCEXPR, TAG_NEST_PATH, TAG_PLACEHOLDER_VAR,
@@ -368,15 +367,6 @@ impl LateralMemoHost for IleMemoBridge {
         )?;
         Ok(())
     }
-    fn root_parent(&mut self, root: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(fields::planner((root as usize as *const sift_abi::PgNode).cast())[0])
-    }
-    fn bms_equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
-        native::change_bool(a, 3, b, 0)
-    }
-    fn bms_is_subset(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
-        native::expression_bool(a as usize as *mut sift_abi::PgNode, 7, b)
-    }
     fn call_superset(
         &mut self,
         build_sup: PgPtr,
@@ -450,12 +440,6 @@ impl LateralMemoHost for IleMemoBridge {
         }
         Ok((false, LatKeyedPlanSnap::default()))
     }
-    fn path_has_func_scan(&mut self, path: PgPtr) -> Result<bool, SiftError> {
-        path_has_func_scan(u64_ptr(path))
-    }
-    fn copy_obj(&mut self, node: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(u64_p(copy_object(u64_ptr(node))?))
-    }
     fn fence_deferred_keys_on(&mut self, kq_fenced: PgPtr) -> Result<bool, SiftError> {
         let rt = pg_fields::rtable(kq_fenced as *const _).cast::<c_void>();
         if rt.is_null() {
@@ -468,6 +452,21 @@ impl LateralMemoHost for IleMemoBridge {
             return fence_deferred_keys(sub);
         }
         Ok(false)
+    }
+    fn root_parent(&mut self, root: PgPtr) -> Result<PgPtr, SiftError> {
+        Ok(fields::planner((root as usize as *const sift_abi::PgNode).cast())[0])
+    }
+    fn bms_equal(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
+        native::change_bool(a, 3, b, 0)
+    }
+    fn bms_is_subset(&mut self, a: PgPtr, b: PgPtr) -> Result<bool, SiftError> {
+        native::expression_bool(a as usize as *mut sift_abi::PgNode, 7, b)
+    }
+    fn path_has_func_scan(&mut self, path: PgPtr) -> Result<bool, SiftError> {
+        path_has_func_scan(u64_ptr(path))
+    }
+    fn copy_obj(&mut self, node: PgPtr) -> Result<PgPtr, SiftError> {
+        Ok(u64_p(copy_object(u64_ptr(node))?))
     }
 }
 pub fn lateral_memo_find_dim_impl(

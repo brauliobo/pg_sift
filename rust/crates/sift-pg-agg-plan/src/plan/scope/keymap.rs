@@ -42,16 +42,18 @@ fn km_value_bytes(
     Ok((a.arg1.cast(), a.value1 as u32, a.arg2))
 }
 pub unsafe extern "C" fn sift_member_hash(typid: u32, d: usize) -> u64 {
-    let mut h = 0u64;
-    crate::plan::bridge::support::pg_call(|| {
-        let (s, len, owned) = km_value_bytes(typid, d)?;
-        h = unsafe { sift_member_hash_bytes(s, len) };
-        if !owned.is_null() {
-            unsafe { sift_host_free(owned) };
-        }
-        Ok(())
-    });
-    h
+    unsafe {
+        let mut h = 0u64;
+        crate::plan::bridge::support::pg_call(|| {
+            let (s, len, owned) = km_value_bytes(typid, d)?;
+            h = sift_member_hash_bytes(s, len);
+            if !owned.is_null() {
+                sift_host_free(owned);
+            }
+            Ok(())
+        });
+        h
+    }
 }
 pub unsafe extern "C" fn sift_scope_key_code(typid: u32, km: *mut CSiftKeyMap, d: usize) -> i64 {
     if !km.is_null() {
@@ -245,11 +247,13 @@ pub unsafe extern "C" fn sift_keymap_transient(rel: *mut c_void, att: i16) -> *m
     out
 }
 pub unsafe extern "C" fn sift_keymap_forget(m: *mut CSiftKeyMap) {
-    let km = unsafe { &mut *m };
-    if !km.extra_cx.is_null() {
-        unsafe { pg_mcxt_reset(km.extra_cx) };
+    unsafe {
+        let km = &mut *m;
+        if !km.extra_cx.is_null() {
+            pg_mcxt_reset(km.extra_cx);
+        }
+        km.extra = ptr::null_mut();
     }
-    km.extra = ptr::null_mut();
 }
 pub unsafe fn sift_keymap_transient_n(m: *const CSiftKeyMap) -> u32 {
     unsafe {
@@ -264,16 +268,18 @@ pub unsafe extern "C" fn sift_keymap_typid(m: *const CSiftKeyMap) -> u32 {
     unsafe { (*m).typid }
 }
 pub unsafe extern "C" fn sift_keymap_collect_begin(m: *mut CSiftKeyMap) {
-    crate::plan::bridge::support::pg_call(|| {
-        let km = unsafe { &mut *m };
-        if km.store == 0 {
-            return Ok(());
-        }
-        let ca = sift_pg_base::req!(planner::MemAllocsetCreate; arg0: km.cx.cast(), arg2: c"sift scope pair codes".as_ptr().cast_mut().cast()).run()?;
-        let cx = ca.value0 as usize as *mut sift_abi::PgNode;
-        km.pending = unsafe { sift_cdict_create(cx.cast()) }.cast();
-        Ok(())
-    });
+    unsafe {
+        crate::plan::bridge::support::pg_call(|| {
+            let km = &mut *m;
+            if km.store == 0 {
+                return Ok(());
+            }
+            let ca = sift_pg_base::req!(planner::MemAllocsetCreate; arg0: km.cx.cast(), arg2: c"sift scope pair codes".as_ptr().cast_mut().cast()).run()?;
+            let cx = ca.value0 as usize as *mut sift_abi::PgNode;
+            km.pending = sift_cdict_create(cx.cast()).cast();
+            Ok(())
+        });
+    }
 }
 pub unsafe extern "C" fn sift_keymap_collect_end(
     m: *mut CSiftKeyMap,
@@ -385,38 +391,40 @@ pub unsafe extern "C" fn sift_keymap_code(m: *mut CSiftKeyMap, d: usize, code: *
     }
 }
 pub unsafe extern "C" fn sift_keymap_datum(m: *mut CSiftKeyMap, code: i64) -> usize {
-    let mut out = 0usize;
-    crate::plan::bridge::support::pg_call(|| {
-        let km = unsafe { &mut *m };
-        let vs = if code < 0 {
-            ptr::null_mut()
-        } else {
-            km_store_open(km)?
-        };
-        let (s, len) = if !vs.is_null() {
-            let sa =
+    unsafe {
+        let mut out = 0usize;
+        crate::plan::bridge::support::pg_call(|| {
+            let km = &mut *m;
+            let vs = if code < 0 {
+                ptr::null_mut()
+            } else {
+                km_store_open(km)?
+            };
+            let (s, len) = if !vs.is_null() {
+                let sa =
                 sift_pg_base::req!(planner::KeystoreString; arg0: vs, value0: code as u32 as u64)
                     .run()?;
-            (sa.arg1.cast_const().cast::<c_char>(), sa.value1 as u32)
-        } else {
-            let mut len = 0u32;
-            let sp = unsafe { sift_cdict_str(km.extra.cast(), (-1 - code) as u32, &mut len) };
-            (sp as *const c_char, len)
-        };
-        let mut da = planner::SiftDamageOtherData::default();
-        da.arg0 = s.cast_mut().cast();
-        da.value0 = u64::from(km.typid);
-        da.value1 = u64::from(len);
-        da.number1 = code;
-        let res = da.execute();
-        if !vs.is_null() {
-            km_store_close(km, vs)?;
-        }
-        res?;
-        out = da.value2 as usize;
-        Ok(())
-    });
-    out
+                (sa.arg1.cast_const().cast::<c_char>(), sa.value1 as u32)
+            } else {
+                let mut len = 0u32;
+                let sp = sift_cdict_str(km.extra.cast(), (-1 - code) as u32, &mut len);
+                (sp as *const c_char, len)
+            };
+            let mut da = planner::SiftDamageOtherData::default();
+            da.arg0 = s.cast_mut().cast();
+            da.value0 = u64::from(km.typid);
+            da.value1 = u64::from(len);
+            da.number1 = code;
+            let res = da.execute();
+            if !vs.is_null() {
+                km_store_close(km, vs)?;
+            }
+            res?;
+            out = da.value2 as usize;
+            Ok(())
+        });
+        out
+    }
 }
 pub unsafe extern "C" fn sift_keymap_bytes(
     m: *mut CSiftKeyMap,

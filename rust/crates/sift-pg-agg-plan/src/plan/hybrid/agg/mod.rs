@@ -29,8 +29,7 @@ use crate::plan::join::pg::u64_p;
 use crate::plan::par::coord::sift_agg_par_strategy_name;
 use crate::plan::s1::host::S1Io;
 use core::ffi::c_int;
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_host::SiftError;
 use sift_planner::hybrid_scan::{
     INVALID_BLOCK_NUMBER, SIFT_OFFMASK_WORDS, hybrid_par_chunk_budget, hybrid_par_morsel_blocks,
@@ -279,23 +278,21 @@ fn agg_par_shutdown(
         let end_res = crate::plan::s1::hybrid::exec::parallel_end(sh, run, agg_hdr)?;
         let escalated = end_res.0 != 0;
         let is_worker = end_res.1 != 0;
-        {
-            if let Some(par) = (*ptr).agg_par.as_mut() {
-                par.run = 0;
-                if is_rescan {
-                    par.published = false;
-                    par.have_total = false;
-                    return Ok(());
+        if let Some(par) = (*ptr).agg_par.as_mut() {
+            par.run = 0;
+            if is_rescan {
+                par.published = false;
+                par.have_total = false;
+                return Ok(());
+            }
+            if !hdr.is_null() && !have_total {
+                hybrid_par_hdr_totals_core(&*hdr, &mut par.totals);
+                if !agg_hdr.is_null() {
+                    par.escalated = escalated;
                 }
-                if !hdr.is_null() && !have_total {
-                    hybrid_par_hdr_totals_core(&*hdr, &mut par.totals);
-                    if !agg_hdr.is_null() {
-                        par.escalated = escalated;
-                    }
-                    par.have_total = true;
-                    par.hdr = ptr::null_mut();
-                    par.agg_hdr = 0;
-                }
+                par.have_total = true;
+                par.hdr = ptr::null_mut();
+                par.agg_hdr = 0;
             }
         }
         if !is_worker {
@@ -356,18 +353,16 @@ fn agg_par_init_or_reinit(
             let nb = crate::plan::s1::hybrid::exec::worker_count(heap, pcxt)?;
             let nblocks = nb.0 as u32;
             let (step, units) = hybrid_par_plan_units(nblocks, nb.1 as i32, SIFT_SB_PAGES);
-            {
-                if let Some(par) = (*ptr).agg_par.as_mut() {
-                    par.run = 0;
-                    par.dir_dp = INVALID_DSA_POINTER;
-                    par.dir_buf = 0;
-                    par.dir_len = 0;
-                    par.nblocks = nblocks;
-                    par.blk_step = step;
-                    par.n_units = units;
-                }
-                (*ptr).shared_dir = 0;
+            if let Some(par) = (*ptr).agg_par.as_mut() {
+                par.run = 0;
+                par.dir_dp = INVALID_DSA_POINTER;
+                par.dir_buf = 0;
+                par.dir_len = 0;
+                par.nblocks = nblocks;
+                par.blk_step = step;
+                par.n_units = units;
             }
+            (*ptr).shared_dir = 0;
         }
         let (mut dir_buf, mut dir_len, n_units, blk_step, nblocks) = {
             let par = (*ptr).agg_par.as_ref().unwrap();
@@ -383,11 +378,9 @@ fn agg_par_init_or_reinit(
             let ex = crate::plan::s1::hybrid::exec::index_directory(sh, text_index)?;
             dir_buf = ex.0;
             dir_len = ex.1 as usize;
-            {
-                if let Some(par) = (*ptr).agg_par.as_mut() {
-                    par.dir_buf = dir_buf;
-                    par.dir_len = dir_len;
-                }
+            if let Some(par) = (*ptr).agg_par.as_mut() {
+                par.dir_buf = dir_buf;
+                par.dir_len = dir_len;
             }
         }
         let mut dp = INVALID_DSA_POINTER;
@@ -400,13 +393,11 @@ fn agg_par_init_or_reinit(
             if da.0 != INVALID_DSA_POINTER {
                 dp = da.0;
                 let _ = crate::plan::host::pg::free(dir_buf as usize as *mut sift_abi::PgNode)?;
-                {
-                    if let Some(par) = (*ptr).agg_par.as_mut() {
-                        par.dir_buf = 0;
-                        par.dir_dp = dp;
-                    }
-                    (*ptr).shared_dir = da.1;
+                if let Some(par) = (*ptr).agg_par.as_mut() {
+                    par.dir_buf = 0;
+                    par.dir_dp = dp;
                 }
+                (*ptr).shared_dir = da.1;
             }
         }
         let io_out = crate::plan::s1::hybrid::exec::parallel_launch(
@@ -424,22 +415,20 @@ fn agg_par_init_or_reinit(
         let hdr = io_out.0 as usize as *mut CHybridParHdr;
         let agg_hdr = io_out.1;
         let agg_off = io_out.2 as usize;
-        {
-            if !reinit {
-                (*hdr).magic = SIFT_HYB_PAR_MAGIC;
-                (*hdr).agg_off = agg_off;
-            }
-            (*hdr).n_units = n_units;
-            (*hdr).blk_step = blk_step;
-            (*hdr).nblocks = nblocks;
-            (*hdr).dir_dp = dp;
-            hybrid_par_hdr_init_core(&*hdr);
-            if let Some(par) = (*ptr).agg_par.as_mut() {
-                par.hdr = hdr;
-                par.agg_hdr = agg_hdr;
-                par.published = false;
-                par.have_total = false;
-            }
+        if !reinit {
+            (*hdr).magic = SIFT_HYB_PAR_MAGIC;
+            (*hdr).agg_off = agg_off;
+        }
+        (*hdr).n_units = n_units;
+        (*hdr).blk_step = blk_step;
+        (*hdr).nblocks = nblocks;
+        (*hdr).dir_dp = dp;
+        hybrid_par_hdr_init_core(&*hdr);
+        if let Some(par) = (*ptr).agg_par.as_mut() {
+            par.hdr = hdr;
+            par.agg_hdr = agg_hdr;
+            par.published = false;
+            par.have_total = false;
         }
         Ok(())
     }

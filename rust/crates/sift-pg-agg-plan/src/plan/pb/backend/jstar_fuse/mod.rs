@@ -16,14 +16,11 @@ use crate::ile::host_spec;
 use crate::ile::safety::{agg_planned_rinfos_may_raise, agg_rinfos_may_raise};
 use crate::ile::safety_pred;
 use crate::plan::abi::unnest::CSiftAggCol;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
 use crate::plan::host::client::{
     arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, list_length, list_ptr, node_tags, pull_vars,
     read,
 };
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{host_op, new_node};
 use crate::plan::host::{inspect, invoke, pg};

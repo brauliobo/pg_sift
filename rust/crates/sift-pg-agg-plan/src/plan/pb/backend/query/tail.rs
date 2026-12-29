@@ -1,9 +1,5 @@
 use super::*;
-use crate::plan::host::client::fd_batch;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::{fd_batch, fd_get, fd_ptr, fd_set, field_pointer};
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgList;

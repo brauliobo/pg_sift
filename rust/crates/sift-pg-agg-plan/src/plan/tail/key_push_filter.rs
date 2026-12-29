@@ -7,9 +7,7 @@ use crate::plan::bridge::pg::{
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::host::client::read;
 use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::join::pg::u64_p;
 use core::ffi::c_void;
 use core::ptr;

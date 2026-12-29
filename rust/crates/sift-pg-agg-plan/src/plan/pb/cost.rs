@@ -93,8 +93,7 @@ pub fn card_group_estimate_rs(
     if groups >= 1.0 {
         return Ok(groups);
     }
-    let eg = pg::estimate_groups(root.cast(), group_exprs.cast(), rows)?;
-    Ok(eg)
+    pg::estimate_groups(root.cast(), group_exprs.cast(), rows)
 }
 pub fn group_spill_cost_rs(
     spec: *const sift_abi::handles::SiftAggSpec,

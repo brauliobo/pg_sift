@@ -210,15 +210,6 @@ macro_rules! field_getters {
         )*
     };
 }
-#[inline]
-fn map_zone(z: SiftCardZone) -> CardZone {
-    CardZone {
-        min: z.min,
-        max: z.max,
-        nnull: z.nnull,
-        flags: z.flags,
-    }
-}
 enum BorrowedZones<'a> {
     Empty,
     PerCol(&'a [*const SiftCardZone]),
@@ -305,18 +296,6 @@ impl CardStatsSource for BorrowedCardStatsView<'_> {
         n_joints => joints,
     );
     #[inline]
-    fn col(&self, col: usize) -> Option<&SiftColCardStats> {
-        self.cols.get(col)
-    }
-    #[inline]
-    fn part(&self, idx: usize) -> Option<CardPartition> {
-        self.parts.get(idx).map(|p| CardPartition {
-            rows: p.rows,
-            lo: p.lo,
-            hi: p.hi,
-        })
-    }
-    #[inline]
     fn sample(&self, g: usize) -> SampleGranule {
         let sgr = self.sample[g];
         SampleGranule {
@@ -364,6 +343,16 @@ impl CardStatsSource for BorrowedCardStatsView<'_> {
             ndv_est: j.ndv_est,
         }
     }
+    fn col(&self, col: usize) -> Option<&SiftColCardStats> {
+        self.cols.get(col)
+    }
+    fn part(&self, idx: usize) -> Option<CardPartition> {
+        self.parts.get(idx).map(|p| CardPartition {
+            rows: p.rows,
+            lo: p.lo,
+            hi: p.hi,
+        })
+    }
 }
 struct BorrowedCardQuery<'a> {
     preds: &'a [SiftCardPred],
@@ -402,10 +391,6 @@ impl CardQuerySource for BorrowedCardQuery<'_> {
         has_uncovered: bool,
     );
     #[inline]
-    fn npreds(&self) -> usize {
-        self.preds.len()
-    }
-    #[inline]
     fn pred(&self, idx: usize) -> CardPredRef<'_> {
         let p = &self.preds[idx];
         let kind = match p.kind {
@@ -436,7 +421,9 @@ impl CardQuerySource for BorrowedCardQuery<'_> {
             dict_n: p.dict_n,
         }
     }
-    #[inline]
+    fn npreds(&self) -> usize {
+        self.preds.len()
+    }
     fn payload_cols(&self) -> &[u16] {
         self.payload_cols
     }
@@ -498,9 +485,6 @@ pub unsafe extern "C" fn sift_card_mean(cs: *const SiftColCardStats) -> f64 {
         return -1.0;
     };
     card_mean(c).unwrap_or(-1.0)
-}
-pub fn sift_card_ndv(d: f64, n: f64, r_out: f64) -> f64 {
-    card_ndv(d, n, r_out)
 }
 pub fn sift_card_ndv_multi(d: &[f64], nkeys: c_int, r_out: f64, cells: f64) -> f64 {
     if nkeys <= 0 || d.is_empty() {
@@ -588,4 +572,15 @@ pub fn sift_rs_range_join_sample_share(
         }
     }
     ((f64::from(keep.max(1)) / f64::from(n_sample)).max(floor_share)).min(1.0)
+}
+fn map_zone(z: SiftCardZone) -> CardZone {
+    CardZone {
+        min: z.min,
+        max: z.max,
+        nnull: z.nnull,
+        flags: z.flags,
+    }
+}
+pub fn sift_card_ndv(d: f64, n: f64, r_out: f64) -> f64 {
+    card_ndv(d, n, r_out)
 }

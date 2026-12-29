@@ -14,8 +14,7 @@ use crate::plan::scope::match_driver::{
 };
 use crate::plan::scope::periods::cover::{outer_join, semi_ok, table_col_is_unique};
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::cat;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     TryAuxCtx, bms_copy, bms_count, bms_del, bms_is_member, bms_next, list_len, list_make1,
     list_nth, pg_alloc_typed, rel_at, rte_fetch, strip_relabel, tag,
@@ -553,28 +552,30 @@ unsafe fn walk_outer_expr(
     cols: &[InnerCol],
     val_nn_mask: u8,
 ) -> Result<bool, SiftError> {
-    if node == 0 {
-        return Ok(true);
-    }
-    let t = tag(node)?;
-    if t == ST_AGGREF {
-        return unsafe { compile_outer_agg(p, addr_ptr(node), sub_rti, cols, val_nn_mask) };
-    }
-    if t == ST_VAR {
-        let Some(InnerCol::LcStr(sidx)) = resolve_sub_var(node, sub_rti, cols)? else {
-            return Ok(false);
-        };
-        let pl = unsafe { &*p };
-        let found = pl.spec.lc_group_str[..usize::from(pl.spec.lc_ngroup_strs)].contains(&sidx);
-        return Ok(found);
-    }
-    let kids = cat::walk_expr_children(node)?;
-    for i in 0..list_len(kids)? {
-        if !unsafe { walk_outer_expr(p, list_nth(kids, i)?, sub_rti, cols, val_nn_mask)? } {
-            return Ok(false);
+    unsafe {
+        if node == 0 {
+            return Ok(true);
         }
+        let t = tag(node)?;
+        if t == ST_AGGREF {
+            return compile_outer_agg(p, addr_ptr(node), sub_rti, cols, val_nn_mask);
+        }
+        if t == ST_VAR {
+            let Some(InnerCol::LcStr(sidx)) = resolve_sub_var(node, sub_rti, cols)? else {
+                return Ok(false);
+            };
+            let pl = &*p;
+            let found = pl.spec.lc_group_str[..usize::from(pl.spec.lc_ngroup_strs)].contains(&sidx);
+            return Ok(found);
+        }
+        let kids = cat::walk_expr_children(node)?;
+        for i in 0..list_len(kids)? {
+            if !walk_outer_expr(p, list_nth(kids, i)?, sub_rti, cols, val_nn_mask)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
-    Ok(true)
 }
 
 fn two_level_summary_covered(cand: &CScopePlan) -> Result<bool, SiftError> {

@@ -9,8 +9,7 @@ use crate::plan::node::{
     pg_list_make2, pg_list_nth, rs_out, rs_void,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::handles::ParamListInfoData;
 use sift_agg_vexpr::agg_root::{
     BoundSlot, agg_bound_merge, agg_range_is_empty, coalesce_fallback_rejects,

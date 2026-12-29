@@ -103,13 +103,6 @@ pub fn reset_arms_state(st: &mut RefuseState) {
     st.cur_query_level = 1;
     st.saved_stack.clear();
 }
-#[inline]
-fn is_noting_arms(st: &RefuseState) -> bool {
-    !st.why_store.is_null() || st.explaining || st.noticing
-}
-pub fn arms_noted() -> bool {
-    REFUSE.with(|r| is_noting_arms(&r.borrow()))
-}
 pub fn on_assign_notice(newval: bool) {
     REFUSE.with(|r| {
         let mut st = r.borrow_mut();
@@ -180,18 +173,6 @@ fn watched_cx() -> Result<*mut sift_abi::PgNode, SiftError> {
     let cx = backend::run::path_properties::scope_context(cur.cast())?;
     REFUSE.with(|r| r.borrow_mut().watched_cx = cx.cast());
     Ok(cx)
-}
-pub fn arm_why(a: &ArmPrice) -> u32 {
-    sift_rs_refusal_arm_why(SiftRsRefusalArmWhyArgs {
-        used: a.used,
-        scan: a.scan,
-        normal: a.normal,
-        spill: a.spill,
-        placed: a.placed,
-        why_rows: a.why_rows,
-        scan_rows: a.scan_rows,
-        raw_why: a.why,
-    })
 }
 pub fn find_or_add_arm(st: &mut RefuseState, name: &str, candidate_oid: u32) -> usize {
     if let Some(idx) = st.arms.iter().position(|x| {
@@ -580,9 +561,6 @@ pub(super) fn export_refusals_begin() -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub(super) fn export_explain_take() -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(explain_take_rs()?)
-}
 pub(super) fn export_agg_refuse(
     ar: *mut sift_abi::PgNode,
     dt: *mut sift_abi::PgNode,
@@ -730,4 +708,25 @@ pub(super) fn export_note_preagg_used(oid: u32) -> Result<(), SiftError> {
         });
     }
     Ok(())
+}
+fn is_noting_arms(st: &RefuseState) -> bool {
+    !st.why_store.is_null() || st.explaining || st.noticing
+}
+pub fn arms_noted() -> bool {
+    REFUSE.with(|r| is_noting_arms(&r.borrow()))
+}
+pub fn arm_why(a: &ArmPrice) -> u32 {
+    sift_rs_refusal_arm_why(SiftRsRefusalArmWhyArgs {
+        used: a.used,
+        scan: a.scan,
+        normal: a.normal,
+        spill: a.spill,
+        placed: a.placed,
+        why_rows: a.why_rows,
+        scan_rows: a.scan_rows,
+        raw_why: a.why,
+    })
+}
+pub(super) fn export_explain_take() -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(explain_take_rs()?)
 }

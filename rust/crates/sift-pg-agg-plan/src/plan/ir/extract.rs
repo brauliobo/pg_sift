@@ -27,8 +27,7 @@ use crate::plan::ir::builder::{
     sift_rs_query_ir_add_sort_group, sift_rs_query_ir_add_target, sift_rs_query_ir_add_var_expr,
     sift_rs_query_ir_drop, sift_rs_query_ir_new,
 };
-use crate::plan::join::pg::p_u64;
-use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::{p_u64, u64_p};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::PgList;

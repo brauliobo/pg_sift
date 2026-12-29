@@ -12,18 +12,13 @@ use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
 use crate::plan::pb::cost::cte_root_rs;
 use crate::plan::unnest::exists::plan::unnest_test_info_inner;
-use crate::plan::unnest::host::UNNEST_TAG_AGGREF as TAG_AGGREF;
-use crate::plan::unnest::host::UNNEST_TAG_FROMEXPR as TAG_FROMEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_JOINEXPR as TAG_JOINEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_NULLTEST as TAG_NULLTEST;
-use crate::plan::unnest::host::UNNEST_TAG_PARAM as TAG_PARAM;
-use crate::plan::unnest::host::UNNEST_TAG_PHV as TAG_PHV;
-use crate::plan::unnest::host::UNNEST_TAG_RTR as TAG_RTR;
-use crate::plan::unnest::host::UNNEST_TAG_SUBLINK as TAG_SUBLINK;
-use crate::plan::unnest::host::UNNEST_TAG_SUBPLAN as TAG_SUBPLAN;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
-use crate::plan::unnest::host::UNNEST_TAG_WINDOWFUNC as TAG_WINDOWFUNC;
-use crate::plan::unnest::host::requests;
+use crate::plan::unnest::host::{
+    UNNEST_TAG_AGGREF as TAG_AGGREF, UNNEST_TAG_FROMEXPR as TAG_FROMEXPR,
+    UNNEST_TAG_JOINEXPR as TAG_JOINEXPR, UNNEST_TAG_NULLTEST as TAG_NULLTEST,
+    UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_PHV as TAG_PHV, UNNEST_TAG_RTR as TAG_RTR,
+    UNNEST_TAG_SUBLINK as TAG_SUBLINK, UNNEST_TAG_SUBPLAN as TAG_SUBPLAN,
+    UNNEST_TAG_VAR as TAG_VAR, UNNEST_TAG_WINDOWFUNC as TAG_WINDOWFUNC, requests,
+};
 use crate::plan::unnest::host::{
     bms_is_member, bms_next_member, bms_overlap, cb_finish, check_stack_and_interrupts,
     expr_collation, expr_typmod, get_tle_by_resno, lappend, list_len, list_make2, list_nth,

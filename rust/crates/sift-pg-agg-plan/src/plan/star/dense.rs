@@ -14,14 +14,6 @@ use sift_cost::star::dim_cost::{
 };
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 #[inline]
-pub fn dense_bytes_of(sh: &CSiftStarShape, cap: u64, arena_cap: u64) -> u64 {
-    star_dense_bytes_calc(sh.npay as usize, &sh.pcls, &sh.pwidth, cap, arena_cap)
-}
-#[inline]
-pub fn arena_grown_of(d: &CSiftStarDim, len: u64) -> u64 {
-    star_arena_grown_calc(d.arena_used, d.arena_cap, len)
-}
-#[inline]
 unsafe fn set_bit(m: *mut u64, s: u64, on: bool) {
     if on {
         unsafe { *m.add((s >> 6) as usize) |= 1u64 << (s & 63) };
@@ -265,4 +257,10 @@ pub unsafe fn sift_star_dense_free(d: &mut CSiftStarDim) {
             d.dlen[c] = ptr::null_mut();
         }
     }
+}
+pub fn dense_bytes_of(sh: &CSiftStarShape, cap: u64, arena_cap: u64) -> u64 {
+    star_dense_bytes_calc(sh.npay as usize, &sh.pcls, &sh.pwidth, cap, arena_cap)
+}
+pub fn arena_grown_of(d: &CSiftStarDim, len: u64) -> u64 {
+    star_arena_grown_calc(d.arena_used, d.arena_cap, len)
 }

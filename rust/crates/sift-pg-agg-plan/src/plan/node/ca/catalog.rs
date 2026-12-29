@@ -143,7 +143,13 @@ request!(
         arg0: Ptr,
         arg1: Ptr
     } | a,
-    err | sift_ca_indexes(a.arg0.cast(), (&raw mut a.arg1).cast(), err)
+    err | crate::guard::run_ffi(err, || {
+        a.arg1 = sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::externs::RelationGetIndexList(a.arg0.cast())
+        })?
+        .cast();
+        Ok(())
+    })
 );
 request!(
     DescEqual {

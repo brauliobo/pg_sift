@@ -73,11 +73,13 @@ pub unsafe fn vx_ext_load_str_col(d: *mut CSiftVec, src: *const CSiftVec, n: u16
     }
 }
 pub unsafe fn vx_ext_load_str_const(d: *mut CSiftVec, sv: *const CSiftStrView, n: u16) {
-    let (dst, val) = unsafe { (&mut *d, *sv) };
-    dst.all_valid = true;
-    dst.valid = ptr::null_mut();
-    let out = unsafe { opt_slice_mut(dst.data.cast::<CSiftStrView>(), n as usize) };
-    out.fill(val);
+    unsafe {
+        let (dst, val) = (&mut *d, *sv);
+        dst.all_valid = true;
+        dst.valid = ptr::null_mut();
+        let out = opt_slice_mut(dst.data.cast::<CSiftStrView>(), n as usize);
+        out.fill(val);
+    }
 }
 #[derive(Debug)]
 pub struct VxExtArithI16Args {
@@ -165,15 +167,17 @@ pub unsafe fn sift_rs_vx_before_fail(
     out.cast_const()
 }
 pub unsafe fn sift_rs_vx_drop_dead(d: *mut CSiftVec, buf: *mut u64, f: &CVexprFail, n: u16) {
-    let (fail, dst) = unsafe { (f, &mut *d) };
-    if fail.row == i32::MAX {
-        return;
+    unsafe {
+        let (fail, dst) = (f, &mut *d);
+        if fail.row == i32::MAX {
+            return;
+        }
+        let nw = words_for_rows(n);
+        let (sv, out) = (vec_valid_opt(dst, nw), opt_slice_mut(buf, nw));
+        drop_dead_valid(sv, out, fail.row, n);
+        dst.valid = buf;
+        dst.all_valid = false;
     }
-    let nw = words_for_rows(n);
-    let (sv, out) = unsafe { (vec_valid_opt(dst, nw), opt_slice_mut(buf, nw)) };
-    drop_dead_valid(sv, out, fail.row, n);
-    dst.valid = buf;
-    dst.all_valid = false;
 }
 pub unsafe fn sift_rs_vx_cmp_str_byte(
     av_v: &CSiftVec,

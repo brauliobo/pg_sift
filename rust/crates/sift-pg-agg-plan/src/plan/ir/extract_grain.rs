@@ -243,78 +243,83 @@ pub unsafe extern "C" fn sift_agg_date_trunc_unit(
     node: *const c_void,
     stride_us: *mut i64,
 ) -> bool {
-    if node_kind(node.cast()) != 2 {
-        return false;
+    unsafe {
+        if node_kind(node.cast()) != 2 {
+            return false;
+        }
+        let mut c = [0u64; 4];
+        let _ = const_fields(node.cast(), c.as_mut_ptr().cast());
+        if c[0] != 0 || (c[1] as u32) != TEXTOID {
+            return false;
+        }
+        let mut ok = false;
+        crate::plan::bridge::support::pg_call(|| {
+            let a = sift_pg_base::req!(planner::TextDatumGetCstring; value0: c[2]).run()?;
+            let s = a.value0 as usize as *mut c_char;
+            ok = sift_rs_date_trunc_unit(s, cstr_len(s), stride_us);
+            sift_host_free(s);
+            Ok(())
+        });
+        ok
     }
-    let mut c = [0u64; 4];
-    let _ = const_fields(node.cast(), c.as_mut_ptr().cast());
-    if c[0] != 0 || (c[1] as u32) != TEXTOID {
-        return false;
-    }
-    let mut ok = false;
-    crate::plan::bridge::support::pg_call(|| {
-        let a = sift_pg_base::req!(planner::TextDatumGetCstring; value0: c[2]).run()?;
-        let s = a.value0 as usize as *mut c_char;
-        ok = unsafe { sift_rs_date_trunc_unit(s, cstr_len(s), stride_us) };
-        unsafe { sift_host_free(s) };
-        Ok(())
-    });
-    ok
 }
 pub unsafe extern "C" fn sift_agg_date_trunc_source(
     expr: *const c_void,
     stride_us: *mut i64,
 ) -> *const c_void {
-    if node_kind(expr.cast()) != 3 {
-        return ptr::null();
-    }
-    let mut out: *const sift_abi::PgNode = ptr::null();
-    crate::plan::bridge::support::pg_call(|| {
-        let mut fi = [0u64; 5];
-        let _ = func_expr_fields(expr.cast(), fi.as_mut_ptr().cast());
-        let fid = fi[0] as u32;
-        let args = fi[4] as usize as *const PgList;
-        let nargs = list_len(args.cast());
-        let mut src = if fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT
-            && nargs == 3
-            && const_text_eq(list_nth(args.cast(), 2), "Etc/UTC")?
-        {
-            list_nth(args.cast(), 1)
-        } else if fid == F_DATE_TRUNC_TEXT_TIMESTAMP && nargs == 2 {
-            list_nth(args.cast(), 1)
-        } else {
-            return Ok(());
-        };
-        if node_kind(src) == 3 {
-            let mut cfi = [0u64; 5];
-            let _ = func_expr_fields(src, cfi.as_mut_ptr().cast());
-            let cfid = cfi[0] as u32;
-            let cargs = cfi[4] as usize as *const PgList;
-            if cfid == F_TIMESTAMP_DATE {
-                src = list_nth(cargs.cast(), 0);
-            } else if cfid == F_TIMEZONE_TEXT_TIMESTAMPTZ
-                && const_text_eq(list_nth(cargs.cast(), 0), "Etc/UTC")?
-            {
-                src = list_nth(cargs.cast(), 1);
-            }
+    unsafe {
+        if node_kind(expr.cast()) != 3 {
+            return ptr::null();
         }
-        let unit_node = list_nth(args.cast(), 0);
-        if node_kind(unit_node) == 2 {
-            let mut uc = [0u64; 4];
-            let _ = const_fields(unit_node, uc.as_mut_ptr().cast());
-            if uc[0] == 0 && (uc[1] as u32) == TEXTOID {
-                let a = sift_pg_base::req!(planner::TextDatumGetCstring; value0: uc[2]).run()?;
-                let s = a.value0 as usize as *mut c_char;
-                let ok = unsafe { sift_rs_date_trunc_unit(s, cstr_len(s), stride_us) };
-                unsafe { sift_host_free(s) };
-                if ok {
-                    out = src;
+        let mut out: *const sift_abi::PgNode = ptr::null();
+        crate::plan::bridge::support::pg_call(|| {
+            let mut fi = [0u64; 5];
+            let _ = func_expr_fields(expr.cast(), fi.as_mut_ptr().cast());
+            let fid = fi[0] as u32;
+            let args = fi[4] as usize as *const PgList;
+            let nargs = list_len(args.cast());
+            let mut src = if fid == F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT
+                && nargs == 3
+                && const_text_eq(list_nth(args.cast(), 2), "Etc/UTC")?
+            {
+                list_nth(args.cast(), 1)
+            } else if fid == F_DATE_TRUNC_TEXT_TIMESTAMP && nargs == 2 {
+                list_nth(args.cast(), 1)
+            } else {
+                return Ok(());
+            };
+            if node_kind(src) == 3 {
+                let mut cfi = [0u64; 5];
+                let _ = func_expr_fields(src, cfi.as_mut_ptr().cast());
+                let cfid = cfi[0] as u32;
+                let cargs = cfi[4] as usize as *const PgList;
+                if cfid == F_TIMESTAMP_DATE {
+                    src = list_nth(cargs.cast(), 0);
+                } else if cfid == F_TIMEZONE_TEXT_TIMESTAMPTZ
+                    && const_text_eq(list_nth(cargs.cast(), 0), "Etc/UTC")?
+                {
+                    src = list_nth(cargs.cast(), 1);
                 }
             }
-        }
-        Ok(())
-    });
-    out.cast()
+            let unit_node = list_nth(args.cast(), 0);
+            if node_kind(unit_node) == 2 {
+                let mut uc = [0u64; 4];
+                let _ = const_fields(unit_node, uc.as_mut_ptr().cast());
+                if uc[0] == 0 && (uc[1] as u32) == TEXTOID {
+                    let a =
+                        sift_pg_base::req!(planner::TextDatumGetCstring; value0: uc[2]).run()?;
+                    let s = a.value0 as usize as *mut c_char;
+                    let ok = sift_rs_date_trunc_unit(s, cstr_len(s), stride_us);
+                    sift_host_free(s);
+                    if ok {
+                        out = src;
+                    }
+                }
+            }
+            Ok(())
+        });
+        out.cast()
+    }
 }
 /* ---- 4. Fact, Distinct & Semi-Scope Helpers ---- */
 pub unsafe extern "C" fn sift_agg_compile_fact_source(

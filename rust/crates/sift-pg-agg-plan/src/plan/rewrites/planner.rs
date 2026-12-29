@@ -29,39 +29,6 @@ fn col_to_rs(c: &CSiftAggCol) -> DeriveCol {
         jflags,
     }
 }
-fn col_from_rs(c: DeriveCol) -> CSiftAggCol {
-    CSiftAggCol {
-        attno: c.attno,
-        typid: c.typid,
-        scale: c.scale,
-        jleaf: c.jleaf,
-        jmember: c.jflags >> 3,
-        jtype: (c.jflags & 1) != 0,
-        jsonb_cast: (c.jflags & 2) != 0,
-        jint: (c.jflags & 4) != 0,
-        src: c.src as u32,
-        dim: 0,
-        slot: c.slot,
-        derive: 0,
-        collid: 0,
-    }
-}
-fn item_to_rs(it: &CSiftAggTopKItem) -> SortItemSpec {
-    SortItemSpec {
-        pos: it.pos,
-        sortop: it.sortop,
-        collid: it.collid,
-        nulls_first: i32::from(it.nulls_first),
-    }
-}
-fn item_from_rs(it: SortItemSpec) -> CSiftAggTopKItem {
-    CSiftAggTopKItem {
-        pos: it.pos,
-        sortop: it.sortop,
-        collid: it.collid,
-        nulls_first: it.nulls_first != 0,
-    }
-}
 pub unsafe fn derive_pack_rs(s: *const CSiftAggSpec) -> Result<Vec<i32>, SiftError> {
     unsafe {
         if s.is_null() {
@@ -338,5 +305,38 @@ pub unsafe fn write_derive_rs(d: *mut CSiftAggDerive, u: &[u64], else_bytes: &[u
     if else_bytes.len() >= SIFT_AGG_ELSE_BYTES {
         dst.else_bytes
             .copy_from_slice(&else_bytes[..SIFT_AGG_ELSE_BYTES]);
+    }
+}
+fn col_from_rs(c: DeriveCol) -> CSiftAggCol {
+    CSiftAggCol {
+        attno: c.attno,
+        typid: c.typid,
+        scale: c.scale,
+        jleaf: c.jleaf,
+        jmember: c.jflags >> 3,
+        jtype: (c.jflags & 1) != 0,
+        jsonb_cast: (c.jflags & 2) != 0,
+        jint: (c.jflags & 4) != 0,
+        src: c.src as u32,
+        dim: 0,
+        slot: c.slot,
+        derive: 0,
+        collid: 0,
+    }
+}
+fn item_to_rs(it: &CSiftAggTopKItem) -> SortItemSpec {
+    SortItemSpec {
+        pos: it.pos,
+        sortop: it.sortop,
+        collid: it.collid,
+        nulls_first: i32::from(it.nulls_first),
+    }
+}
+fn item_from_rs(it: SortItemSpec) -> CSiftAggTopKItem {
+    CSiftAggTopKItem {
+        pos: it.pos,
+        sortop: it.sortop,
+        collid: it.collid,
+        nulls_first: it.nulls_first != 0,
     }
 }

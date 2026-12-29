@@ -6,8 +6,7 @@ use crate::ile::dim_keys::{sift_agg_dim_keys_filter, sift_agg_dim_keys_plan};
 use crate::ile::host_spec::sift_agg_ext_resolve;
 use crate::ile::jsonb::sift_agg_fact_numeric_paths;
 use crate::ile::lat_plan::sift_agg_lateral_adopt;
-use crate::ile::safety_pred;
-use crate::ile::util;
+use crate::ile::{safety_pred, util};
 use crate::plan::abi::rewrite::{
     AGG_REFUSE_JSON_ORDER, AGG_REFUSE_JSONB, AGG_REFUSE_NONE, CAggPlan, CSiftAggRel,
     REWRITE_TAG_AGGREF as TAG_AGGREF, REWRITE_TAG_CONST as TAG_CONST, REWRITE_TAG_PHV as TAG_PHV,
@@ -26,10 +25,9 @@ use crate::plan::consts::{
 use crate::plan::cte::cols_api;
 use crate::plan::fuse::api::sift_agg_fuse_plan_paths;
 use crate::plan::host::client::read;
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
 use crate::plan::host::snapshot;
+use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::pb::exports::{
     sift_agg_arm_used, sift_agg_const_key_groupings, sift_agg_const_keys_as_written,
     sift_agg_const_keys_output,
@@ -49,8 +47,7 @@ use crate::plan::tail::order_paths::free_spec_pub;
 use crate::plan::tail::rows_out::{placeholder_key_impl, rows_window_aggs_impl};
 use crate::plan::unnest::exists::inits::sift_agg_exists_adopt_inits;
 use core::ffi::c_void;
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_abi::PgList;
 use sift_abi::agg::SAGG_C_DATUM;
 use sift_abi::{SiftErrBuf, SiftStatus};

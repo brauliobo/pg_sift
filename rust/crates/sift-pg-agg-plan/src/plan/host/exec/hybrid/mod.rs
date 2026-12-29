@@ -1,7 +1,5 @@
 pub use crate::hooks::key_value;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, pg};
 #[cfg(feature = "host-pg")]
@@ -86,10 +84,6 @@ pub fn key_of_tid(t: [u16; 3]) -> u64 {
     let blk = ((u32::from(t[0])) << 16) | u32::from(t[1]);
     ((u64::from(blk)) << 16) | u64::from(t[2])
 }
-#[inline]
-pub fn s1_cb(idx: u32) -> *mut sift_abi::PgNode {
-    unsafe { sift_ap_s1_cb(idx) }
-}
 #[repr(C)]
 pub(crate) struct HybridFields {
     rs: *mut c_void,
@@ -114,10 +108,6 @@ unsafe extern "C" {
 }
 pub(crate) fn hybrid_fields(shell: *mut sift_abi::PgNode) -> HybridFields {
     unsafe { sift_ap_hybrid_fields(shell.cast()) }
-}
-#[inline]
-pub fn typealign(al: usize, len: usize) -> usize {
-    (len + al - 1) & !(al - 1)
 }
 pub fn handle(a: &mut crate::plan::host::operations::ApStarExec) -> Result<bool, SiftError> {
     if a.action != 4 {
@@ -620,4 +610,10 @@ fn hybrid_context(name: &core::ffi::CStr) -> Result<*mut sift_abi::PgNode, SiftE
         context.cast(),
         name.as_ptr().cast_mut().cast(),
     )?)
+}
+pub fn s1_cb(idx: u32) -> *mut sift_abi::PgNode {
+    unsafe { sift_ap_s1_cb(idx) }
+}
+pub fn typealign(al: usize, len: usize) -> usize {
+    (len + al - 1) & !(al - 1)
 }

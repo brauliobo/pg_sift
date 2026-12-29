@@ -1,9 +1,7 @@
 use super::*;
 use crate::plan::host::scope::summary;
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::cat;
-use crate::plan::scope::pg::exec;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{cat, exec, nodes};
 use core::ffi::c_void;
 /* ---- Path engine (`agg_plan_scope_path.c`) ---- */
 pub fn path_ext(

@@ -3,18 +3,6 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{PgList, PgNode};
 #[inline]
-pub fn length(list: *const PgList) -> u64 {
-    list_length(list)
-}
-#[inline]
-pub fn nth(list: *const PgList, index: i64) -> *mut sift_abi::PgNode {
-    list_ptr(list, index).cast()
-}
-#[inline]
-pub fn strip(node: *const PgNode) -> *mut sift_abi::PgNode {
-    node_tags(node.cast(), true).4
-}
-#[inline]
 pub fn tag(node: *const PgNode) -> u64 {
     if node.is_null() {
         0
@@ -244,4 +232,13 @@ pub fn agg_info(node: *const PgNode) -> u64 {
     }
     (unsafe { sift_pg_sys::pg_agg_fnoid(node.cast()) } as u64)
         | ((unsafe { sift_pg_sys::pg_agg_type(node.cast()) } as u64) << 32)
+}
+pub fn length(list: *const PgList) -> u64 {
+    list_length(list)
+}
+pub fn nth(list: *const PgList, index: i64) -> *mut sift_abi::PgNode {
+    list_ptr(list, index).cast()
+}
+pub fn strip(node: *const PgNode) -> *mut sift_abi::PgNode {
+    node_tags(node.cast(), true).4
 }

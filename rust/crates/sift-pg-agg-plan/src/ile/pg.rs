@@ -2,8 +2,7 @@ use crate::guard::run_ffi;
 use crate::hooks::pg_fields;
 use crate::ile::{leaf, native};
 use crate::plan::host::client;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
+use crate::plan::host::client::{fd_ptr, fd_set_ptr};
 use crate::plan::join::pg::u64_p;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
@@ -89,50 +88,11 @@ pub fn list_len(l: *const sift_abi::PgNode) -> Result<i32, SiftError> {
     Ok(pg_fields::length(l.cast()) as i32)
 }
 #[inline]
-pub fn list_nth(l: *const sift_abi::PgNode, idx: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(client::list_node(l.cast(), i64::from(idx)).cast())
-}
-#[inline]
-pub fn list_nth_int(l: *const PgList, idx: i32) -> Result<i32, SiftError> {
-    Ok(client::list_int(l, i64::from(idx)) as i32)
-}
-#[inline]
-pub fn list_nth_oid(l: *const PgList, idx: i32) -> Result<u32, SiftError> {
-    Ok(client::list_oid(l, i64::from(idx)) as u32)
-}
-#[inline]
-pub fn list_append(l: *mut PgList, item: *mut sift_abi::PgNode) -> Result<*mut PgList, SiftError> {
-    Ok(native::append_ptr(l as *mut _, item as *mut _)?.cast())
-}
-#[inline]
-pub fn list_append_int(l: *mut PgList, v: i32) -> Result<*mut PgList, SiftError> {
-    Ok(native::append_int_ptr(l as *mut _, v as i64 as u64)?.cast())
-}
-#[inline]
-pub fn list_concat(a: *mut PgList, b: *const PgList) -> Result<*mut PgList, SiftError> {
-    Ok(native::concat_ptr(a as *mut _, b as *mut _)?.cast())
-}
-#[inline]
-pub fn list_copy(l: *const PgList) -> Result<*mut PgList, SiftError> {
-    Ok(native::copy_list_ptr(l as *mut _)?.cast())
-}
-#[inline]
 pub fn node_tag(n: *const sift_abi::PgNode) -> Result<i32, SiftError> {
     if n.is_null() {
         return Ok(0);
     }
     Ok(pg_fields::tag(n.cast()) as i32)
-}
-#[inline]
-pub fn copy_object(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(u64_ptr(native_ast::copy(n.cast())?))
-}
-#[inline]
-pub fn nodes_equal(
-    a: *const sift_abi::PgNode,
-    b: *const sift_abi::PgNode,
-) -> Result<bool, SiftError> {
-    Ok(native_ast::equal(a.cast(), b.cast())? != 0)
 }
 #[inline]
 pub fn expr_type(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
@@ -154,10 +114,6 @@ pub fn expr_type(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
         }
     }
     Ok(native_ast::expr_type(n.cast())? as u32)
-}
-#[inline]
-pub fn get_base_type(oid: u32) -> Result<u32, SiftError> {
-    Ok(native_ast::base_type(u32::from(oid))? as u32)
 }
 #[inline]
 pub fn children_of(
@@ -191,23 +147,11 @@ pub fn cstr_ref<'a>(p: *const c_char) -> Option<&'a str> {
     }
 }
 #[inline]
-pub fn pg_alloc_in(
-    cx: *mut HostMemCtx,
-    sz: usize,
-    zero: bool,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    native::alloc_ptr(cx as *mut _, sz.max(1) as u64, zero)
-}
-#[inline]
 pub fn pg_free(p: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if !p.is_null() {
         leaf::free(p)?;
     }
     Ok(())
-}
-#[inline]
-pub fn mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
-    Ok(native::switch_ptr(cx as *mut _)?.cast())
 }
 #[inline]
 pub fn pg_globals() -> Result<PgGlobals, SiftError> {
@@ -396,6 +340,49 @@ pub(super) fn reset_subquery(rte: *mut sift_abi::PgNode) {
         core::ptr::null_mut::<c_void>(),
     );
     fd_set(rte, FD_RANGETBLENTRY_LATERAL, 0);
+}
+pub fn list_nth(l: *const sift_abi::PgNode, idx: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(client::list_node(l.cast(), i64::from(idx)).cast())
+}
+pub fn list_nth_int(l: *const PgList, idx: i32) -> Result<i32, SiftError> {
+    Ok(client::list_int(l, i64::from(idx)) as i32)
+}
+pub fn list_nth_oid(l: *const PgList, idx: i32) -> Result<u32, SiftError> {
+    Ok(client::list_oid(l, i64::from(idx)) as u32)
+}
+pub fn list_copy(l: *const PgList) -> Result<*mut PgList, SiftError> {
+    Ok(native::copy_list_ptr(l as *mut _)?.cast())
+}
+pub fn copy_object(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(u64_ptr(native_ast::copy(n.cast())?))
+}
+pub fn nodes_equal(
+    a: *const sift_abi::PgNode,
+    b: *const sift_abi::PgNode,
+) -> Result<bool, SiftError> {
+    Ok(native_ast::equal(a.cast(), b.cast())? != 0)
+}
+pub fn get_base_type(oid: u32) -> Result<u32, SiftError> {
+    Ok(native_ast::base_type(u32::from(oid))? as u32)
+}
+pub fn list_append(l: *mut PgList, item: *mut sift_abi::PgNode) -> Result<*mut PgList, SiftError> {
+    Ok(native::append_ptr(l as *mut _, item as *mut _)?.cast())
+}
+pub fn list_append_int(l: *mut PgList, v: i32) -> Result<*mut PgList, SiftError> {
+    Ok(native::append_int_ptr(l as *mut _, v as i64 as u64)?.cast())
+}
+pub fn list_concat(a: *mut PgList, b: *const PgList) -> Result<*mut PgList, SiftError> {
+    Ok(native::concat_ptr(a as *mut _, b as *mut _)?.cast())
+}
+pub fn pg_alloc_in(
+    cx: *mut HostMemCtx,
+    sz: usize,
+    zero: bool,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    native::alloc_ptr(cx as *mut _, sz.max(1) as u64, zero)
+}
+pub fn mcxt_switch(cx: *mut HostMemCtx) -> Result<*mut HostMemCtx, SiftError> {
+    Ok(native::switch_ptr(cx as *mut _)?.cast())
 }
 pub(super) fn raise_cte_level(rte: *mut sift_abi::PgNode, by: u64) {
     fd_set(

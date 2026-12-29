@@ -1,11 +1,11 @@
 use super::backend;
 use super::backend::query;
 use super::{bms_is_member, bms_next_member, list_len, list_nth, list_nth_int, pg_pstrdup};
-use crate::plan::consts::RELKIND_MATVIEW_WORD as RELKIND_MATVIEW;
-use crate::plan::consts::RELKIND_RELATION_WORD as RELKIND_RELATION;
-use crate::plan::consts::RTE_RELATION_WORD as RTE_RELATION;
-use crate::plan::consts::RTE_SUBQUERY_WORD as RTE_SUBQUERY;
 use crate::plan::consts::{JOIN_SEMI, RELKIND_FOREIGN_TABLE, RELKIND_VIEW};
+use crate::plan::consts::{
+    RELKIND_MATVIEW_WORD as RELKIND_MATVIEW, RELKIND_RELATION_WORD as RELKIND_RELATION,
+    RTE_RELATION_WORD as RTE_RELATION, RTE_SUBQUERY_WORD as RTE_SUBQUERY,
+};
 use crate::plan::cte::decisions::sift_rs_f6_scope_shape_reason;
 use crate::plan::host::pg;
 use core::ffi::c_char;

@@ -1,5 +1,4 @@
-use crate::hooks::sift_agg_unnest_group_of;
-use crate::hooks::sift_explain_wanted;
+use crate::hooks::{sift_agg_unnest_group_of, sift_explain_wanted};
 use crate::plan::bridge::pg::planner;
 use crate::plan::bridge::pg::planner::Request;
 use crate::plan::bridge::shells::CSiftAggLeaves;
@@ -141,80 +140,82 @@ pub unsafe extern "C" fn sift_agg_scope_show(
     ancestors: *mut c_void,
     es: *mut sift_abi::PgExplainState,
 ) {
-    crate::plan::bridge::support::pg_call(|| {
-        let mut si = [0u64; 9];
-        let _ = scope_show_fields(s.cast(), si.as_mut_ptr().cast());
-        let summary_oid = si[0] as u32;
-        let rel = si[1] as usize as *mut sift_abi::PgNode;
-        let ord = si[2] as c_int;
-        let key_rel = si[3] != 0;
-        let key = si[4] as usize as *const sift_abi::PgNode;
-        let nkeys = si[5] as i64;
-        let once = si[6] != 0;
-        let show_grp = si[7] != 0;
-        let fallback = si[8] as usize as *const c_char;
-        let summary = if summary_oid != 0 {
-            let oa =
-                sift_pg_base::req!(planner::IndexOpen; value0: u64::from(summary_oid)).run()?;
-            oa.value0 as usize as *mut sift_abi::PgNode
-        } else {
-            rel
-        };
-        let body = (|| -> Result<(), SiftError> {
-            let spa = sift_pg_base::req!(planner::ScopeSpecs; arg0: summary).run()?;
-            let specs = spa.value0 as usize as *const CScopeSpecsHead;
-            let name = if !specs.is_null() && ord < unsafe { (*specs).n } {
-                unsafe { (*(*specs).s[ord as usize]).key_name }
+    unsafe {
+        crate::plan::bridge::support::pg_call(|| {
+            let mut si = [0u64; 9];
+            let _ = scope_show_fields(s.cast(), si.as_mut_ptr().cast());
+            let summary_oid = si[0] as u32;
+            let rel = si[1] as usize as *mut sift_abi::PgNode;
+            let ord = si[2] as c_int;
+            let key_rel = si[3] != 0;
+            let key = si[4] as usize as *const sift_abi::PgNode;
+            let nkeys = si[5] as i64;
+            let once = si[6] != 0;
+            let show_grp = si[7] != 0;
+            let fallback = si[8] as usize as *const c_char;
+            let summary = if summary_oid != 0 {
+                let oa =
+                    sift_pg_base::req!(planner::IndexOpen; value0: u64::from(summary_oid)).run()?;
+                oa.value0 as usize as *mut sift_abi::PgNode
             } else {
-                c"?".as_ptr()
+                rel
             };
-            let fa = sift_pg_base::req!(planner::Psprintf; arg0: summary.cast(), arg2: name.cast_mut().cast()).run()?;
-            explain_text(c"Scope Index", fa.value0 as usize as *const c_char, es)?;
-            if key_rel {
-                explain_text(c"Scope Keys From", c"Joined relations".as_ptr(), es)?;
-            }
-            if key.is_null() {
-                if !key_rel {
-                    explain_text(c"Scope Key", c"All".as_ptr(), es)?;
-                } else if nkeys >= 0 {
-                    explain_int(c"Scope Key Count", nkeys, es)?;
-                }
-            } else if node_kind(key) == 2 {
-                let cnt = unsafe { sift_agg_scope_const_keys(key.cast()) };
-                explain_int(c"Scope Key Count", i64::from(cnt), es)?;
-            } else {
-                let da = sift_pg_base::req!(planner::DeparseExpression; arg0: key.cast_mut(), arg1: es, arg2: ps.cast(), arg4: ancestors.cast()).run()?;
-                explain_text(c"Scope Key", da.value0 as usize as *const c_char, es)?;
-                if nkeys >= 0 {
-                    explain_int(c"Scope Key Count", nkeys, es)?;
-                }
-            }
-            explain_text(
-                c"Scope Row Matching",
-                if once {
-                    c"Once per member"
+            let body = (|| -> Result<(), SiftError> {
+                let spa = sift_pg_base::req!(planner::ScopeSpecs; arg0: summary).run()?;
+                let specs = spa.value0 as usize as *const CScopeSpecsHead;
+                let name = if !specs.is_null() && ord < (*specs).n {
+                    (*(*specs).s[ord as usize]).key_name
                 } else {
-                    c"Once per matching key and member"
+                    c"?".as_ptr()
+                };
+                let fa = sift_pg_base::req!(planner::Psprintf; arg0: summary.cast(), arg2: name.cast_mut().cast()).run()?;
+                explain_text(c"Scope Index", fa.value0 as usize as *const c_char, es)?;
+                if key_rel {
+                    explain_text(c"Scope Keys From", c"Joined relations".as_ptr(), es)?;
                 }
-                .as_ptr(),
-                es,
-            )?;
-            if show_grp {
-                explain_text(c"Scope Group Key", name, es)?;
+                if key.is_null() {
+                    if !key_rel {
+                        explain_text(c"Scope Key", c"All".as_ptr(), es)?;
+                    } else if nkeys >= 0 {
+                        explain_int(c"Scope Key Count", nkeys, es)?;
+                    }
+                } else if node_kind(key) == 2 {
+                    let cnt = sift_agg_scope_const_keys(key.cast());
+                    explain_int(c"Scope Key Count", i64::from(cnt), es)?;
+                } else {
+                    let da = sift_pg_base::req!(planner::DeparseExpression; arg0: key.cast_mut(), arg1: es, arg2: ps.cast(), arg4: ancestors.cast()).run()?;
+                    explain_text(c"Scope Key", da.value0 as usize as *const c_char, es)?;
+                    if nkeys >= 0 {
+                        explain_int(c"Scope Key Count", nkeys, es)?;
+                    }
+                }
+                explain_text(
+                    c"Scope Row Matching",
+                    if once {
+                        c"Once per member"
+                    } else {
+                        c"Once per matching key and member"
+                    }
+                    .as_ptr(),
+                    es,
+                )?;
+                if show_grp {
+                    explain_text(c"Scope Group Key", name, es)?;
+                }
+                Ok(())
+            })();
+            if summary != rel {
+                let mut ca = planner::IndexClose::default();
+                ca.arg0 = summary;
+                let _ = ca.execute();
+            }
+            body?;
+            if !fallback.is_null() {
+                explain_text(c"Scope Fallback", fallback, es)?;
             }
             Ok(())
-        })();
-        if summary != rel {
-            let mut ca = planner::IndexClose::default();
-            ca.arg0 = summary;
-            let _ = ca.execute();
-        }
-        body?;
-        if !fallback.is_null() {
-            explain_text(c"Scope Fallback", fallback, es)?;
-        }
-        Ok(())
-    });
+        });
+    }
 }
 pub unsafe extern "C" fn sift_agg_scope_show_scan(
     stats: *const c_void,

@@ -1,6 +1,5 @@
 use super::api;
-use crate::guard::call_host;
-use crate::guard::opt_slice;
+use crate::guard::{call_host, opt_slice};
 use crate::plan::abi::join::visit_spec_base_cols;
 use core::ffi::{CStr, c_int};
 use sift_abi::HostPlannerInfo;

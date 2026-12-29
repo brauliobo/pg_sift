@@ -9,16 +9,13 @@ use crate::plan::unnest::exists::lookup::{
     fn_rte_ok, initplan_of, is_text_type, join_op_ok, lk_rte_ok, lookup_var_of, make_array_saop,
     op_strict, query_has_tablesample, subroot_of, try_rewrite_join,
 };
-use crate::plan::unnest::host::UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_JOINEXPR as TAG_JOINEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_PARAM as TAG_PARAM;
-use crate::plan::unnest::host::UNNEST_TAG_QUERY as TAG_QUERY;
-use crate::plan::unnest::host::UNNEST_TAG_RTR as TAG_RTR;
-use crate::plan::unnest::host::UNNEST_TAG_SUBLINK as TAG_SUBLINK;
-use crate::plan::unnest::host::UNNEST_TAG_SUBPLAN as TAG_SUBPLAN;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
 use crate::plan::unnest::host::{TAG_ALTSUBPLAN, TAG_RELABELTYPE, requests};
+use crate::plan::unnest::host::{
+    UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR, UNNEST_TAG_JOINEXPR as TAG_JOINEXPR,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_PARAM as TAG_PARAM, UNNEST_TAG_QUERY as TAG_QUERY,
+    UNNEST_TAG_RTR as TAG_RTR, UNNEST_TAG_SUBLINK as TAG_SUBLINK,
+    UNNEST_TAG_SUBPLAN as TAG_SUBPLAN, UNNEST_TAG_VAR as TAG_VAR,
+};
 use crate::plan::unnest::host::{
     bms_equal, bms_make_singleton, cb_finish, check_stack_and_interrupts, contain_volatile,
     get_commutator, lappend, list_concat, list_len, list_make1, list_make2, list_member_int,
@@ -156,34 +153,36 @@ unsafe extern "C" fn lookup_probe_qual_cb(
     st: *mut SiftStatus,
     err: *mut SiftErrBuf,
 ) -> *mut c_void {
-    let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
-        if n.is_null() {
-            return Ok(ptr::null_mut());
-        }
-        let ni = node_inspect(n.cast())?;
-        if ni.tag == TAG_VAR {
-            let v = pg_copy(n.cast())?;
-            let lookup = unsafe { *ctx.cast::<u32>() };
-            let mut mr = requests::EditNode::default();
-            mr.i32s[0] = 1;
-            if ni.i32s[2] == 0 && ni.i32s[0] as u32 == lookup {
-                mr.u32s[1] = 1 | 2;
-                mr.i32s[1] = 1;
-                mr.i32s[2] = 1;
-            } else {
-                mr.i32s[3] = 1;
+    unsafe {
+        let res = (|| -> Result<*mut sift_abi::PgNode, SiftError> {
+            if n.is_null() {
+                return Ok(ptr::null_mut());
             }
-            mr.arg0 = v;
-            mr.execute(36)?;
-            return Ok(v);
-        }
-        mutator_recurse(
-            n.cast(),
-            (lookup_probe_qual_cb as *mut u8).cast(),
-            ctx.cast(),
-        )
-    })();
-    unsafe { cb_finish((res).map(|p| p.cast()), n.cast(), st, err) }
+            let ni = node_inspect(n.cast())?;
+            if ni.tag == TAG_VAR {
+                let v = pg_copy(n.cast())?;
+                let lookup = *ctx.cast::<u32>();
+                let mut mr = requests::EditNode::default();
+                mr.i32s[0] = 1;
+                if ni.i32s[2] == 0 && ni.i32s[0] as u32 == lookup {
+                    mr.u32s[1] = 1 | 2;
+                    mr.i32s[1] = 1;
+                    mr.i32s[2] = 1;
+                } else {
+                    mr.i32s[3] = 1;
+                }
+                mr.arg0 = v;
+                mr.execute(36)?;
+                return Ok(v);
+            }
+            mutator_recurse(
+                n.cast(),
+                (lookup_probe_qual_cb as *mut u8).cast(),
+                ctx.cast(),
+            )
+        })();
+        cb_finish((res).map(|p| p.cast()), n.cast(), st, err)
+    }
 }
 fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let qn = node_inspect(q.cast())?;

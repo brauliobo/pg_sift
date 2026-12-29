@@ -1,8 +1,6 @@
 use crate::abi::consts::ARRAY_SUBLINK;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
 use crate::plan::host::client::{fd_get, fd_set, fd_set_batch};
+use crate::plan::host::client::{fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::new_node;
 use crate::plan::host::pg;
@@ -220,8 +218,10 @@ impl requests::EditNode {
 impl requests::CatalogCheck {
     pub(crate) fn execute(self, op: u32) -> Result<Self, SiftError> {
         let mut r = self;
-        let mut a = crate::plan::host::operations::ApUnnestPlan::default();
-        a.action = 12;
+        let mut a = crate::plan::host::operations::ApUnnestPlan {
+            action: 12,
+            ..Default::default()
+        };
         a.expression = match op {
             34 => 58,
             35 => 59,

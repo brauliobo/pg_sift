@@ -11,9 +11,6 @@ sift_pg_base::pg_backend_local! {
     static ROLLUP_MISS_TABLE: RefCell<RollupMissTable> = RefCell::new(RollupMissTable::new());
 }
 pub use sift_pg_base::guard::opt_cstr as cstr_opt;
-pub fn builtin_cache_lookup(fid: u32, epoch: u64) -> Result<BuiltinProcEntry, usize> {
-    BUILTIN_PROC_CACHE.with(|cell| cell.borrow().lookup(fid, epoch))
-}
 pub fn builtin_cache_store(slot_idx: usize, entry: BuiltinProcEntry) {
     BUILTIN_PROC_CACHE.with(|cell| {
         cell.borrow_mut().store(slot_idx, entry);
@@ -104,9 +101,6 @@ pub unsafe fn sift_rs_stats_index_advice(
 pub fn sift_rs_stats_misses_reset() {
     ROLLUP_MISS_TABLE.with(|cell| cell.borrow_mut().clear());
 }
-pub fn sift_rs_stats_misses_count() -> c_int {
-    ROLLUP_MISS_TABLE.with(|cell| cell.borrow().len() as i32)
-}
 pub unsafe fn sift_rs_stats_misses_sorted_order(order_out: *mut c_int, max_n: c_int) -> c_int {
     let cap = max_n.max(0) as usize;
     let dst = unsafe { opt_slice_mut(order_out, cap) };
@@ -185,4 +179,10 @@ pub unsafe fn sift_rs_stats_miss_get(
         }
         true
     })
+}
+pub fn builtin_cache_lookup(fid: u32, epoch: u64) -> Result<BuiltinProcEntry, usize> {
+    BUILTIN_PROC_CACHE.with(|cell| cell.borrow().lookup(fid, epoch))
+}
+pub fn sift_rs_stats_misses_count() -> c_int {
+    ROLLUP_MISS_TABLE.with(|cell| cell.borrow().len() as i32)
 }

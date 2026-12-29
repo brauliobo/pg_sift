@@ -1,6 +1,5 @@
 #![cfg(feature = "host-pg")]
-use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::bridge::ir::ptr_u;
+use crate::plan::bridge::ir::{pg_ptr, ptr_u};
 use crate::plan::bridge::pg_ast::pg_list_from;
 use crate::plan::bridge::pg_ast::{PgCteHost, pg_contain_volatile};
 use crate::plan::cte::engines::{
@@ -29,18 +28,9 @@ use sift_plan_ir::cte::props_driver::run_series_query_safe;
 use sift_plan_ir::cte::read_eval_driver::run_cte_union_all;
 use sift_plan_ir::pg_ast::PgPtr;
 impl CteJoinPinHost for PgCteHost {
-    fn alloc_origins(&mut self) -> Result<PgPtr, SiftError> {
-        join_origins_new()
-    }
-    fn query_id(&self, q: PgPtr) -> i64 {
-        client::fd_get(q.raw.cast(), FD_Q_QUERY_ID) as i64
-    }
     fn set_query_id(&mut self, q: PgPtr, qid: i64) -> Result<(), SiftError> {
         client::fd_set(q.raw.cast(), FD_Q_QUERY_ID, qid as u64);
         Ok(())
-    }
-    fn cte_union_all(&mut self, setops: PgPtr) -> Result<bool, SiftError> {
-        run_cte_union_all(self, setops)
     }
     fn body_raises_non_union(&mut self, q: PgPtr, ancestors: &[PgPtr]) -> Result<bool, SiftError> {
         let anc_list = pg_list_from(ancestors.iter().copied())?.raw;
@@ -251,9 +241,6 @@ impl CteJoinPinHost for PgCteHost {
         client::fd_set_ptr(rte.raw.cast(), FD_RTE_ALIAS, al);
         Ok(())
     }
-    fn stmt_rtable(&self, stmt: PgPtr) -> PgPtr {
-        super::leaf::child(stmt, FD_PSTMT_RTABLE)
-    }
     fn restore_rte_from_origin(
         &mut self,
         rte: PgPtr,
@@ -268,6 +255,18 @@ impl CteJoinPinHost for PgCteHost {
             client::fd_set_ptr(rte.raw.cast(), FD_RTE_ALIAS, cp);
         }
         Ok(())
+    }
+    fn query_id(&self, q: PgPtr) -> i64 {
+        client::fd_get(q.raw.cast(), FD_Q_QUERY_ID) as i64
+    }
+    fn stmt_rtable(&self, stmt: PgPtr) -> PgPtr {
+        super::leaf::child(stmt, FD_PSTMT_RTABLE)
+    }
+    fn alloc_origins(&mut self) -> Result<PgPtr, SiftError> {
+        join_origins_new()
+    }
+    fn cte_union_all(&mut self, setops: PgPtr) -> Result<bool, SiftError> {
+        run_cte_union_all(self, setops)
     }
 }
 pub fn scan_origin_id_rs(rte: *mut sift_abi::PgNode) -> i32 {

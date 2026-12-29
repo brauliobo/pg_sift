@@ -622,6 +622,15 @@ fn strip_pg17_disable_cost(cost: f64) -> f64 {
         cost
     }
 }
+pub(super) fn export_native_read_cost(
+    r: *mut sift_abi::PgNode,
+    l: *mut sift_abi::HostRelOptInfo,
+) -> Result<f64, SiftError> {
+    Ok(native_read_cost_rs(r.cast(), l)?)
+}
+pub(super) fn export_probe_run_cost(i: *mut sift_abi::PgNode) -> Result<f64, SiftError> {
+    Ok(probe_run_cost_rs(i)?)
+}
 pub(crate) fn export_dim_cost(
     r: *mut sift_abi::PgNode,
     c: *mut sift_abi::PgNode,

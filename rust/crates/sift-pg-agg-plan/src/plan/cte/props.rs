@@ -6,8 +6,6 @@ use crate::plan::consts::{F_DATE_PL_INTERVAL, F_INTERVAL_PL_DATE};
 use crate::plan::cte::engines::{
     resolve_values_rtes_rs, run_series_column_ref_rs, run_series_multi_ok_rs,
 };
-use crate::plan::cte::leaf::fd_ptr;
-use crate::plan::cte::leaf::fd_set_ptr;
 use crate::plan::cte::leaf::{
     F_DATE_MI_INTERVAL, F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_DATE_TRUNC_TEXT_TIMESTAMP,
     F_DATE_TRUNC_TEXT_TIMESTAMPTZ, F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL,
@@ -21,6 +19,7 @@ use crate::plan::cte::leaf::{
     fd_set, node_tags, p_bms_empty, p_bms_free, p_lappend, p_list_free, p_list_len, p_list_nth,
     p_list_slice,
 };
+use crate::plan::cte::leaf::{fd_ptr, fd_set_ptr};
 use crate::plan::cte::left::run_quals_ec_safe_seen_rs;
 use crate::plan::cte::tree::{
     WalkCtrl, fold_values_expr, make_int_const, mutate_expr, no_sql_func, remap_reader_expr,
@@ -221,48 +220,9 @@ impl CtePropsSeriesHost for PgCteHost {
     }
 }
 impl CtePropsHost for PgCteHost {
-    fn resolve_values_rtes(&mut self, q: PgPtr, outer: PgPtr) -> Result<PgPtr, SiftError> {
-        Ok(PgPtr::new(resolve_values_rtes_rs(
-            q.raw.cast(),
-            outer.raw.cast(),
-        )?))
-    }
-    fn rte_values_lists(&self, rte: PgPtr) -> PgPtr {
-        super::leaf::child(rte, FD_RTE_VALUES)
-    }
-    fn rtf_funcexpr(&self, rtf: PgPtr) -> PgPtr {
-        super::leaf::child(rtf, FD_RTF_EXPR)
-    }
-    fn subst_series_expr(
-        &mut self,
-        expr: PgPtr,
-        varno: u32,
-        keep_varno: u32,
-        fn_varno: u32,
-        fn_ptr: PgPtr,
-        fn_val: PgPtr,
-        row: PgPtr,
-    ) -> Result<Option<PgPtr>, SiftError> {
-        Ok(series_subst_mutator(
-            expr.raw.cast(),
-            varno,
-            keep_varno,
-            fn_varno,
-            fn_ptr.raw.cast(),
-            fn_val.raw,
-            row.raw.cast(),
-        )?
-        .map(|p| PgPtr::new(p.cast())))
-    }
     fn fold_spine_expr(&mut self, expr: PgPtr) -> Result<Option<PgPtr>, SiftError> {
         let (ok, res) = run_fold_consts(self, expr, 2, 0)?;
         Ok(ok.then_some(res))
-    }
-    fn fold_values_expr(&mut self, expr: PgPtr) -> Result<Option<PgPtr>, SiftError> {
-        Ok(fold_values_expr(expr.raw)?.map(|p| PgPtr::new(p.cast())))
-    }
-    fn contain_var_clause(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
-        Ok(expressions::has_vars(expr)? != 0)
     }
     fn unwrap_series_tracked_col(&self, tlist: PgPtr, att: i16) -> PgPtr {
         let te = expressions::target_by_resno(tlist, att as i64 as u64)
@@ -301,41 +261,6 @@ impl CtePropsHost for PgCteHost {
             }
         }
         PgPtr::new(ex)
-    }
-    fn series_column_ref(
-        &mut self,
-        rq: PgPtr,
-        r1: u32,
-        r2: u32,
-        values_lists: PgPtr,
-        tracked: PgPtr,
-    ) -> Result<bool, SiftError> {
-        run_series_column_ref_rs(
-            (rq.raw) as usize as u64,
-            r1,
-            r2,
-            (values_lists.raw) as usize as u64,
-            tracked.raw.cast(),
-        )
-    }
-    fn series_multi_ok(
-        &mut self,
-        rq: PgPtr,
-        values_lists: PgPtr,
-        r1: u32,
-        r2: u32,
-        rtf: PgPtr,
-        tracked: PgPtr,
-    ) -> Result<bool, SiftError> {
-        run_series_multi_ok_rs(
-            (rq.raw) as usize as u64,
-            (values_lists.raw) as usize as u64,
-            r1,
-            r2,
-            0,
-            (rtf.raw) as usize as u64,
-            tracked.raw.cast(),
-        )
     }
     fn series_safe_step(&mut self, expr: PgPtr) -> Result<SeriesSafeStep, SiftError> {
         let p = expr.raw.cast::<sift_abi::PgNode>();
@@ -399,9 +324,6 @@ impl CtePropsHost for PgCteHost {
             && !pg_contain_volatile(expr)?
             && checks::may_raise(PgPtr::new(p))? == 0)
     }
-    fn tle_expr(&self, te: PgPtr) -> PgPtr {
-        PgPtr::new(read::tle_expr(te.raw))
-    }
     fn exists_sublink_query(&self, c: PgPtr) -> PgPtr {
         if client::fd_get(c.raw.cast(), FD_SL_TYPE) == PG_SL_EXISTS
             && client::fd_ptr(c.raw.cast(), FD_SL_TESTEXPR).is_null()
@@ -434,10 +356,6 @@ impl CtePropsHost for PgCteHost {
             .raw
             .cast::<sift_abi::PgNode>();
         Ok(p_list_slice(lp).iter().copied().map(pg_ptr).collect())
-    }
-    fn qual_is_strict_or_nulltest(&mut self, qual: PgPtr) -> Result<bool, SiftError> {
-        Ok(client::node_tags(qual.raw.cast(), false).1 == NK_NULLTEST
-            || checks::nonstrict(qual)? == 0)
     }
     fn pull_vars(&mut self, expr: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         let lp = expressions::pull_vars(expr)?.raw.cast::<sift_abi::PgNode>();
@@ -652,5 +570,86 @@ impl CtePropsHost for PgCteHost {
         let raises = checks::body_raises(parents_tf, body, PgPtr::new(l1), safe_queries, 0)? != 0;
         p_list_free(l1.cast());
         Ok(!raises)
+    }
+    fn rte_values_lists(&self, rte: PgPtr) -> PgPtr {
+        super::leaf::child(rte, FD_RTE_VALUES)
+    }
+    fn rtf_funcexpr(&self, rtf: PgPtr) -> PgPtr {
+        super::leaf::child(rtf, FD_RTF_EXPR)
+    }
+    fn tle_expr(&self, te: PgPtr) -> PgPtr {
+        PgPtr::new(read::tle_expr(te.raw))
+    }
+    fn resolve_values_rtes(&mut self, q: PgPtr, outer: PgPtr) -> Result<PgPtr, SiftError> {
+        Ok(PgPtr::new(resolve_values_rtes_rs(
+            q.raw.cast(),
+            outer.raw.cast(),
+        )?))
+    }
+    fn subst_series_expr(
+        &mut self,
+        expr: PgPtr,
+        varno: u32,
+        keep_varno: u32,
+        fn_varno: u32,
+        fn_ptr: PgPtr,
+        fn_val: PgPtr,
+        row: PgPtr,
+    ) -> Result<Option<PgPtr>, SiftError> {
+        Ok(series_subst_mutator(
+            expr.raw.cast(),
+            varno,
+            keep_varno,
+            fn_varno,
+            fn_ptr.raw.cast(),
+            fn_val.raw,
+            row.raw.cast(),
+        )?
+        .map(|p| PgPtr::new(p.cast())))
+    }
+    fn fold_values_expr(&mut self, expr: PgPtr) -> Result<Option<PgPtr>, SiftError> {
+        Ok(fold_values_expr(expr.raw)?.map(|p| PgPtr::new(p.cast())))
+    }
+    fn contain_var_clause(&mut self, expr: PgPtr) -> Result<bool, SiftError> {
+        Ok(expressions::has_vars(expr)? != 0)
+    }
+    fn series_column_ref(
+        &mut self,
+        rq: PgPtr,
+        r1: u32,
+        r2: u32,
+        values_lists: PgPtr,
+        tracked: PgPtr,
+    ) -> Result<bool, SiftError> {
+        run_series_column_ref_rs(
+            (rq.raw) as usize as u64,
+            r1,
+            r2,
+            (values_lists.raw) as usize as u64,
+            tracked.raw.cast(),
+        )
+    }
+    fn series_multi_ok(
+        &mut self,
+        rq: PgPtr,
+        values_lists: PgPtr,
+        r1: u32,
+        r2: u32,
+        rtf: PgPtr,
+        tracked: PgPtr,
+    ) -> Result<bool, SiftError> {
+        run_series_multi_ok_rs(
+            (rq.raw) as usize as u64,
+            (values_lists.raw) as usize as u64,
+            r1,
+            r2,
+            0,
+            (rtf.raw) as usize as u64,
+            tracked.raw.cast(),
+        )
+    }
+    fn qual_is_strict_or_nulltest(&mut self, qual: PgPtr) -> Result<bool, SiftError> {
+        Ok(client::node_tags(qual.raw.cast(), false).1 == NK_NULLTEST
+            || checks::nonstrict(qual)? == 0)
     }
 }

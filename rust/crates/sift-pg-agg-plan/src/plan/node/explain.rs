@@ -4,9 +4,7 @@ use super::{
 };
 use crate::abi::consts::RTE_SUBQUERY;
 use crate::guard::opt_slice;
-use crate::hooks::pg_children_iter;
-use crate::hooks::pg_fields;
-use crate::hooks::sift_agg_spec_fold_set;
+use crate::hooks::{pg_children_iter, pg_fields, sift_agg_spec_fold_set};
 use crate::plan::consts::{
     RTE_FUNCTION_ID as RTE_FUNCTION, SIFT_AGG_JTYPE_VATT_ATTNO as SIFT_AGG_JTYPE_VATT,
 };

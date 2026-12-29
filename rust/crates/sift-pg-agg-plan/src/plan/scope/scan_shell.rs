@@ -33,9 +33,7 @@ pub const SJPAR_SHARED_READY: u32 = 0;
 pub const SJPAR_LOCAL_FALLBACK: u32 = 1;
 pub const SJPAR_ABORTED: u32 = 2;
 pub const SIFT_STAT_WORKERS: c_int = 1;
-pub use crate::abi::consts::F_INT2EQ;
-pub use crate::abi::consts::F_INT4EQ;
-pub use crate::abi::consts::F_INT8EQ;
+pub use crate::abi::consts::{F_INT2EQ, F_INT4EQ, F_INT8EQ};
 pub use crate::plan::consts::F_TEXTEQ;
 pub use crate::plan::consts::{
     ACCESS_SHARE_LOCK_LONG as ACCESS_SHARE_LOCK, ROW_EXCLUSIVE_LOCK_LONG as ROW_EXCLUSIVE_LOCK,
@@ -191,16 +189,10 @@ pub fn sift_jpar_guard_pop() {
         }
     });
 }
-pub fn sift_jpar_try_claim_build(dsm: *mut sift_abi::PgNode) -> bool {
-    !dsm.is_null() && join_dsm_claim_build(dsm) != 0
-}
 pub fn sift_jpar_mark_error(dsm: *mut sift_abi::PgNode) {
     if !dsm.is_null() {
         let _ = join_dsm_set_error(dsm, ptr::null());
     }
-}
-pub fn sift_jpar_has_error(dsm: *const sift_abi::PgNode) -> bool {
-    !dsm.is_null() && join_dsm_has_error(dsm) != 0
 }
 pub unsafe fn sift_jpar_buf_append(
     dsm: *mut sift_abi::PgNode,
@@ -699,3 +691,9 @@ pub unsafe extern "C" fn sift_star_take_row(
     }
 }
 pub use crate::plan::scope::keymap::*;
+pub fn sift_jpar_try_claim_build(dsm: *mut sift_abi::PgNode) -> bool {
+    !dsm.is_null() && join_dsm_claim_build(dsm) != 0
+}
+pub fn sift_jpar_has_error(dsm: *const sift_abi::PgNode) -> bool {
+    !dsm.is_null() && join_dsm_has_error(dsm) != 0
+}

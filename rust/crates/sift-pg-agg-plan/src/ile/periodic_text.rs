@@ -22,9 +22,8 @@ use crate::plan::consts::{
 };
 use crate::plan::host::client;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem;
-use core::ptr;
 use core::sync::atomic;
+use core::{mem, ptr};
 use sift_abi::PgList;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::{TEXTOID, TIMESTAMPOID, TIMESTAMPTZOID};
@@ -34,8 +33,7 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_misc;
 use sift_pg_agg_abi::core_periodic::{CSiftAggRange, CSiftAggRangeSet, PeriodicHostOps};
 use sift_pg_agg_abi::f1_abi_src::SiftAggInputC;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_bm25::eval_abi::CSiftPageMatch;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const F_TO_CHAR_TIMESTAMPTZ_TEXT: u32 = 1770;
@@ -451,97 +449,91 @@ pub unsafe fn sift_agg_search_key_first(
     rel: *mut c_void,
     postings: f64,
 ) -> Result<bool, sift_host::SiftError> {
-    {
-        if core_misc::sift_agg_force.load(atomic::Ordering::Relaxed) {
-            return Ok(false);
-        }
-        let rw = native::rel_info_raw(rel as *mut _)?;
-        let relid = rw[0] as u32;
-        let tuples = f64::from_bits(rw[4]);
-        let br = u64_ptr::<c_void>(rw[6]);
-        let mut own: *mut PgList = ptr::null_mut();
-        for i in 0..list_len(br.cast_const().cast())? {
-            let ri = list_nth(br.cast_const().cast(), i)?;
-            if !text_clause_impl(rel.cast(), ri)? {
-                own = list_append(own, ri)?;
-            }
-        }
-        let g = pg_globals()?;
-        if own.is_null() || (!g.enable_indexscan && !g.enable_bitmapscan) {
-            return Ok(false);
-        }
-        let cat = native::catalog_raw()?;
-        let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
-        let mut by_key = false;
-        'outer: for i in 0..list_len(ixs.cast_const().cast())? {
-            let ix = list_nth(ixs.cast_const().cast(), i)?;
-            let ixw = native::index_info_raw(ix as *mut _)?;
-            let key0 = ixw[3] as i64 as i16;
-            let opf0 = ixw[4] as u32;
-            let flags = ixw[5];
-            if (flags & 1) != 0
-                || (flags & 2) != 0
-                || key0 == 0
-                || ixw[0] == cat[0]
-                || ixw[0] == cat[1]
-            {
-                continue;
-            }
-            for j in 0..list_len(own.cast())? {
-                let ri = list_nth(own.cast(), j)?;
-                let cl = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
-                let mut col: *mut sift_abi::PgNode = ptr::null_mut();
-                let mut other: *mut sift_abi::PgNode = ptr::null_mut();
-                match node_tag(cl.cast_const().cast())? {
-                    TAG_NULLTEST => {
-                        col = u64_ptr(native_ast::null_arg(cl.cast()));
-                    }
-                    TAG_OPEXPR => {
-                        let oargs = pg_fields::op_args(cl.cast()).cast::<c_void>();
-                        let opno = pg_fields::operator(cl.cast()) as u32;
-                        if list_len(oargs.cast_const().cast())? == 2
-                            && native::family_contains_bool(u64::from(opno), u64::from(opf0))?
-                        {
-                            let a0 = list_nth(oargs.cast_const().cast(), 0)?;
-                            let a1 = list_nth(oargs.cast_const().cast(), 1)?;
-                            if node_tag(a0)? == TAG_VAR
-                                && (pg_fields::var_info(a0.cast()) & 0xffff) as u32 == relid
-                            {
-                                col = a0;
-                                other = a1;
-                            } else {
-                                col = a1;
-                                other = a0;
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-                if !col.is_null() && node_tag(col)? == TAG_VAR {
-                    let vv = pg_fields::var_info(col.cast());
-                    let vno = (vv & 0xffff) as u32;
-                    let vatt = ((vv >> 16) & 0xffff) as i16;
-                    if vno == relid && vatt == key0 {
-                        let ok_other = if other.is_null() {
-                            true
-                        } else {
-                            let vnos = native::varnos_ptr(root as *mut _, other as *mut _)?;
-                            !native::bitmap_bool(vnos, 1, u64::from(relid))?
-                        };
-                        if ok_other {
-                            by_key = true;
-                            break 'outer;
-                        }
-                    }
-                }
-            }
-        }
-        if !by_key {
-            return Ok(false);
-        }
-        let sel = native::selectivity_f64(root as *mut _, own as *mut _, u64::from(relid))?;
-        Ok(sift_rs_agg_search_key_first_cmp(tuples, sel, postings))
+    if core_misc::sift_agg_force.load(atomic::Ordering::Relaxed) {
+        return Ok(false);
     }
+    let rw = native::rel_info_raw(rel as *mut _)?;
+    let relid = rw[0] as u32;
+    let tuples = f64::from_bits(rw[4]);
+    let br = u64_ptr::<c_void>(rw[6]);
+    let mut own: *mut PgList = ptr::null_mut();
+    for i in 0..list_len(br.cast_const().cast())? {
+        let ri = list_nth(br.cast_const().cast(), i)?;
+        if !text_clause_impl(rel.cast(), ri)? {
+            own = list_append(own, ri)?;
+        }
+    }
+    let g = pg_globals()?;
+    if own.is_null() || (!g.enable_indexscan && !g.enable_bitmapscan) {
+        return Ok(false);
+    }
+    let cat = native::catalog_raw()?;
+    let ixs = u64_ptr::<c_void>(native::rel_paths_raw(rel as *mut _)?[0]);
+    let mut by_key = false;
+    'outer: for i in 0..list_len(ixs.cast_const().cast())? {
+        let ix = list_nth(ixs.cast_const().cast(), i)?;
+        let ixw = native::index_info_raw(ix as *mut _)?;
+        let key0 = ixw[3] as i64 as i16;
+        let opf0 = ixw[4] as u32;
+        let flags = ixw[5];
+        if (flags & 1) != 0 || (flags & 2) != 0 || key0 == 0 || ixw[0] == cat[0] || ixw[0] == cat[1]
+        {
+            continue;
+        }
+        for j in 0..list_len(own.cast())? {
+            let ri = list_nth(own.cast(), j)?;
+            let cl = u64_ptr::<c_void>(native::restriction_raw(ri as *mut _)?[0]);
+            let mut col: *mut sift_abi::PgNode = ptr::null_mut();
+            let mut other: *mut sift_abi::PgNode = ptr::null_mut();
+            match node_tag(cl.cast_const().cast())? {
+                TAG_NULLTEST => {
+                    col = u64_ptr(native_ast::null_arg(cl.cast()));
+                }
+                TAG_OPEXPR => {
+                    let oargs = pg_fields::op_args(cl.cast()).cast::<c_void>();
+                    let opno = pg_fields::operator(cl.cast()) as u32;
+                    if list_len(oargs.cast_const().cast())? == 2
+                        && native::family_contains_bool(u64::from(opno), u64::from(opf0))?
+                    {
+                        let a0 = list_nth(oargs.cast_const().cast(), 0)?;
+                        let a1 = list_nth(oargs.cast_const().cast(), 1)?;
+                        if node_tag(a0)? == TAG_VAR
+                            && (pg_fields::var_info(a0.cast()) & 0xffff) as u32 == relid
+                        {
+                            col = a0;
+                            other = a1;
+                        } else {
+                            col = a1;
+                            other = a0;
+                        }
+                    }
+                }
+                _ => {}
+            }
+            if !col.is_null() && node_tag(col)? == TAG_VAR {
+                let vv = pg_fields::var_info(col.cast());
+                let vno = (vv & 0xffff) as u32;
+                let vatt = ((vv >> 16) & 0xffff) as i16;
+                if vno == relid && vatt == key0 {
+                    let ok_other = if other.is_null() {
+                        true
+                    } else {
+                        let vnos = native::varnos_ptr(root as *mut _, other as *mut _)?;
+                        !native::bitmap_bool(vnos, 1, u64::from(relid))?
+                    };
+                    if ok_other {
+                        by_key = true;
+                        break 'outer;
+                    }
+                }
+            }
+        }
+    }
+    if !by_key {
+        return Ok(false);
+    }
+    let sel = native::selectivity_f64(root as *mut _, own as *mut _, u64::from(relid))?;
+    Ok(sift_rs_agg_search_key_first_cmp(tuples, sel, postings))
 }
 /* ---- BM25 text execution state ---- */
 struct RsAggText {
@@ -646,35 +638,37 @@ unsafe extern "C" fn text_rank_verify(
     want_doc: bool,
     doc: *mut *mut c_void,
 ) -> bool {
-    ile_pg_entry!(false, {
-        if !want_doc {
-            unsafe { *doc = ptr::null_mut() };
-            return Ok(true);
-        }
-        let t = unsafe { &*arg.cast::<RsAggText>() };
-        let old = mcxt_switch(t.tmp.cast())?;
-        let res = native::visibility_raw(
-            2,
-            t.vis,
-            t.heap.cast(),
-            t.index.cast(),
-            t.slot,
-            t.estate.cast(),
-            tid.cast(),
-            t.info,
-            0,
-            core::ptr::null_mut(),
-        );
-        let _ = mcxt_switch(old);
-        let w = res?;
-        if w[0] == 0 {
-            leaf::reset_context(t.tmp)?;
-            unsafe { *doc = ptr::null_mut() };
-            return Ok(false);
-        }
-        unsafe { *doc = u64_ptr(w[1]) };
-        Ok(true)
-    })
+    unsafe {
+        ile_pg_entry!(false, {
+            if !want_doc {
+                *doc = ptr::null_mut();
+                return Ok(true);
+            }
+            let t = &*arg.cast::<RsAggText>();
+            let old = mcxt_switch(t.tmp.cast())?;
+            let res = native::visibility_raw(
+                2,
+                t.vis,
+                t.heap.cast(),
+                t.index.cast(),
+                t.slot,
+                t.estate.cast(),
+                tid.cast(),
+                t.info,
+                0,
+                core::ptr::null_mut(),
+            );
+            let _ = mcxt_switch(old);
+            let w = res?;
+            if w[0] == 0 {
+                leaf::reset_context(t.tmp)?;
+                *doc = ptr::null_mut();
+                return Ok(false);
+            }
+            *doc = u64_ptr(w[1]);
+            Ok(true)
+        })
+    }
 }
 unsafe extern "C" fn text_union_next(arg: *mut c_void, key: *mut u64, score: *mut f32) -> bool {
     unsafe {

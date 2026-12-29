@@ -5,38 +5,6 @@ pub use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
 use sift_agg_vexpr::dim_cache_keyed::{
     ConnStamp, KEYED_INLINE_CAP, KeyedLocalCache, RelLoc, ScopeKey, ScopeSlot,
 };
-#[inline]
-fn rel_loc_from_c(v: CRelFileLocator) -> RelLoc {
-    RelLoc {
-        spc_oid: v.spc_oid,
-        db_oid: v.db_oid,
-        rel_number: v.rel_number,
-    }
-}
-#[inline]
-fn rel_loc_to_c(v: RelLoc) -> CRelFileLocator {
-    CRelFileLocator {
-        spc_oid: v.spc_oid,
-        db_oid: v.db_oid,
-        rel_number: v.rel_number,
-    }
-}
-#[inline]
-fn conn_stamp_from_c(v: CSiftConnStamp) -> ConnStamp {
-    ConnStamp {
-        lineage: v.lineage,
-        xmin: v.xmin,
-        reserved: v.reserved,
-    }
-}
-#[inline]
-fn conn_stamp_to_c(v: ConnStamp) -> CSiftConnStamp {
-    CSiftConnStamp {
-        lineage: v.lineage,
-        xmin: v.xmin,
-        reserved: v.reserved,
-    }
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CShmKeyedScopeKey {
@@ -166,5 +134,33 @@ pub struct CDkArgs {
 pub unsafe fn keyed_local_drop(p: *mut sift_abi::PgNode) {
     if !p.is_null() {
         drop(unsafe { Box::from_raw(p.cast::<KeyedLocalCache>()) });
+    }
+}
+fn rel_loc_from_c(v: CRelFileLocator) -> RelLoc {
+    RelLoc {
+        spc_oid: v.spc_oid,
+        db_oid: v.db_oid,
+        rel_number: v.rel_number,
+    }
+}
+fn rel_loc_to_c(v: RelLoc) -> CRelFileLocator {
+    CRelFileLocator {
+        spc_oid: v.spc_oid,
+        db_oid: v.db_oid,
+        rel_number: v.rel_number,
+    }
+}
+fn conn_stamp_from_c(v: CSiftConnStamp) -> ConnStamp {
+    ConnStamp {
+        lineage: v.lineage,
+        xmin: v.xmin,
+        reserved: v.reserved,
+    }
+}
+fn conn_stamp_to_c(v: ConnStamp) -> CSiftConnStamp {
+    CSiftConnStamp {
+        lineage: v.lineage,
+        xmin: v.xmin,
+        reserved: v.reserved,
     }
 }

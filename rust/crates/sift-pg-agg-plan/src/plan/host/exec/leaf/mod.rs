@@ -2,9 +2,8 @@ pub(crate) mod lazy;
 #[cfg(feature = "host-pg")]
 pub mod tail;
 use super::p2u;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, node_tags, struct_size};
+use crate::plan::host::client::{fd_ptr, fd_set_ptr};
 use crate::plan::host::fields::*;
 use crate::plan::host::{inspect, invoke, pg};
 use core::ffi::{c_int, c_void};

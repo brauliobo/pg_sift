@@ -249,7 +249,6 @@ SiftStatus sift_pg_plan_datum_get_timestamp(int64 *i_0, int64 *i_1, int64 i_2, i
 	); }
 SiftStatus sift_pg_plan_get_negator(uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = get_negator((Oid) (*u_0))); }
 SiftStatus sift_pg_plan_lookup_type_cache(uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = lookup_type_cache((Oid) (*u_0), TYPECACHE_BTREE_OPFAMILY)->btree_opf); }
-SiftStatus sift_pg_plan_lookup_type_cache_6_6(uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) (uintptr_t) lookup_type_cache((Oid) (*u_0), TYPECACHE_RANGE_INFO)); }
 SiftStatus sift_pg_plan_limit(uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uint64) sift_limit(star_join_parts, STAR_MAX_PARTS)); }
 SiftStatus sift_pg_plan_contain_volatile_functions(void *p_0, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		(*u_0) = (uint64) (uintptr_t) ((contain_volatile_functions(p_0) || contain_subplans(p_0) ||

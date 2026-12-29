@@ -1,9 +1,5 @@
 use super::*;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer};
 use crate::plan::host::inlines;
 use crate::plan::host::{inspect, invoke, operations, pg};
 use sift_abi::PgList;
@@ -74,11 +70,13 @@ impl ArmKeys {
             let features = inspect::features(ops);
             if (features.order & (1 << 10)) != 0 {
                 let ins = [rid, u64::from(tb)];
-                let mut la_a = crate::plan::host::operations::ApScopeExec::default();
-                la_a.action = 7;
-                la_a.mode = 12;
-                la_a.scope = ops.cast();
-                la_a.context = ins.as_ptr().cast_mut().cast();
+                let mut la_a = crate::plan::host::operations::ApScopeExec {
+                    action: 7,
+                    mode: 12,
+                    scope: ops.cast(),
+                    context: ins.as_ptr().cast_mut().cast(),
+                    ..Default::default()
+                };
                 operations::scope_exec(&mut la_a)?;
                 la_a.action as i64
             } else {

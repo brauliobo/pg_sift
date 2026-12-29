@@ -1,6 +1,5 @@
 use crate::c::{sift_host_alloc, sift_host_free};
-pub use crate::guard::opt_slice as c_slice;
-pub use crate::guard::opt_slice_mut as c_slice_mut;
+pub use crate::guard::{opt_slice as c_slice, opt_slice_mut as c_slice_mut};
 use core::mem::{align_of, size_of};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};

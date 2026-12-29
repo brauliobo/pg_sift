@@ -5,24 +5,18 @@ use crate::hooks::pg_fields;
 use crate::plan::cte::tree;
 use crate::plan::host::pg;
 use crate::plan::s1::ast;
-use crate::plan::s1::exec::executor;
-use crate::plan::s1::exec::star_leaves;
+use crate::plan::s1::exec::{executor, star_leaves};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use sift_abi::{PgList, PgNode};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
-use sift_cost::star::leaves::LeavesHost;
-use sift_cost::star::leaves::leaves_bit_set;
-use sift_cost::star::leaves::leaves_ios_target_var_ok;
-use sift_cost::star::leaves::leaves_ios_var_action;
-use sift_cost::star::leaves::leaves_next_row_drive;
-use sift_cost::star::leaves::leaves_pick_index_drive;
-use sift_cost::star::leaves::leaves_split_quals_drive;
-use sift_cost::star::leaves::leaves_table_col_ok;
+use sift_cost::star::leaves::{
+    LeavesHost, leaves_bit_set, leaves_ios_target_var_ok, leaves_ios_var_action,
+    leaves_next_row_drive, leaves_pick_index_drive, leaves_split_quals_drive, leaves_table_col_ok,
+};
 use sift_host::SiftError;
 
 use crate::guard::opt_slice;
@@ -30,8 +24,7 @@ use crate::plan::expr::lower::CSiftAggInput;
 use crate::plan::s1::host::s1_special_vars;
 use sift_pg_agg_abi::vector::CSiftVec;
 
-use crate::plan::consts::SIFT_AGG_MAX_COLS;
-use crate::plan::consts::TAG_VAR;
+use crate::plan::consts::{SIFT_AGG_MAX_COLS, TAG_VAR};
 
 #[repr(C)]
 #[derive(Copy, Clone)]

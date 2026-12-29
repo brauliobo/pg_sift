@@ -107,9 +107,6 @@ pub unsafe fn sift_rs_f6_agg_scan_cost(
         }
     }
 }
-pub fn sift_rs_f6_key_pg_ndv(stadistinct: f64, rows: f64) -> f64 {
-    key_pg_ndv(stadistinct, rows)
-}
 pub unsafe fn sift_rs_f6_two_shared_savings(own_costs: *const f64, n: u32) -> f64 {
     if own_costs.is_null() || n <= 1 {
         return 0.0;
@@ -191,15 +188,55 @@ pub unsafe fn sift_rs_f6_key_top_excess(
     };
     key_top_excess(&stat, keys, share)
 }
-pub fn sift_rs_f6_clause_share(sel: f64, corr: f64, granule_rows: f64) -> f64 {
-    clause_share_exact(sel, corr, granule_rows)
-}
 pub fn sift_rs_f6_tid_share(tid_mins: &[u64], tid_maxs: &[u64], n: u32, lo: u64, hi: u64) -> f64 {
     if tid_mins.is_empty() || tid_maxs.is_empty() || n == 0 {
         return -1.0;
     }
     let (mins, maxs) = (tid_mins, tid_maxs);
     tid_share_exact(mins, maxs, lo, hi)
+}
+pub unsafe fn sift_rs_f6_card_real_pred_bound(
+    c: f64,
+    op_code: u8,
+    swapped: bool,
+    adj_op_out: *mut u8,
+    bound_out: *mut i64,
+    swapped_out: *mut bool,
+) -> bool {
+    unsafe {
+        let Some((adj_op, bound, keep_flip)) = card_real_pred_bound(c, op_code, swapped) else {
+            return false;
+        };
+        if let Some(o) = adj_op_out.as_mut() {
+            *o = adj_op;
+        }
+        if let Some(b) = bound_out.as_mut() {
+            *b = bound;
+        }
+        if let Some(f) = swapped_out.as_mut() {
+            *f = keep_flip;
+        }
+        true
+    }
+}
+pub fn sift_rs_f6_card_mstats_pg_fresh(
+    rel_tuples: f64,
+    total_live_rows: u64,
+    d_est: &[f64],
+    pg_est: &[f64],
+    n: u32,
+) -> bool {
+    if d_est.is_empty() || pg_est.is_empty() || n == 0 {
+        return false;
+    }
+    let (d, p) = (d_est, pg_est);
+    card_mstats_pg_fresh(rel_tuples, total_live_rows, d, p)
+}
+pub fn sift_rs_f6_key_pg_ndv(stadistinct: f64, rows: f64) -> f64 {
+    key_pg_ndv(stadistinct, rows)
+}
+pub fn sift_rs_f6_clause_share(sel: f64, corr: f64, granule_rows: f64) -> f64 {
+    clause_share_exact(sel, corr, granule_rows)
 }
 pub fn sift_rs_f6_block_share(
     nblocks: f64,
@@ -254,30 +291,6 @@ pub fn sift_rs_f6_dim_size_exceeds_fact(
         rel_scannable,
     )
 }
-pub unsafe fn sift_rs_f6_card_real_pred_bound(
-    c: f64,
-    op_code: u8,
-    swapped: bool,
-    adj_op_out: *mut u8,
-    bound_out: *mut i64,
-    swapped_out: *mut bool,
-) -> bool {
-    unsafe {
-        let Some((adj_op, bound, keep_flip)) = card_real_pred_bound(c, op_code, swapped) else {
-            return false;
-        };
-        if let Some(o) = adj_op_out.as_mut() {
-            *o = adj_op;
-        }
-        if let Some(b) = bound_out.as_mut() {
-            *b = bound;
-        }
-        if let Some(f) = swapped_out.as_mut() {
-            *f = keep_flip;
-        }
-        true
-    }
-}
 pub fn sift_rs_f6_card_rel_should_apply(
     confidence: f64,
     exact_zero: bool,
@@ -305,17 +318,4 @@ pub fn sift_rs_f6_card_modulo_groups(
     divisor: i64,
 ) -> f64 {
     card_modulo_groups(values, rows, has_range, min_i64, divisor)
-}
-pub fn sift_rs_f6_card_mstats_pg_fresh(
-    rel_tuples: f64,
-    total_live_rows: u64,
-    d_est: &[f64],
-    pg_est: &[f64],
-    n: u32,
-) -> bool {
-    if d_est.is_empty() || pg_est.is_empty() || n == 0 {
-        return false;
-    }
-    let (d, p) = (d_est, pg_est);
-    card_mstats_pg_fresh(rel_tuples, total_live_rows, d, p)
 }

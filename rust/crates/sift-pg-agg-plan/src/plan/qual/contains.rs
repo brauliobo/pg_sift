@@ -1,7 +1,6 @@
 use super::jsonb::{C_COLLATION_OID, SIFT_AGG_JHELD_VATT, SIFT_AGG_JTEXT_VATT};
 use crate::guard::opt_slice;
-use crate::hooks::pg_fields;
-use crate::hooks::pg_node_list;
+use crate::hooks::{pg_fields, pg_node_list};
 use crate::plan::consts::{
     BOOL_IS_TRUE, F_JSONB_OBJECT_FIELD, IS_NULL_TEST, TAG_BOOLTEST, TAG_CONST, TAG_FUNCEXPR,
     TAG_NULLTEST, TAG_OPEXPR, TAG_VAR,
@@ -18,13 +17,11 @@ use crate::plan::qual::jsonb::{
 };
 use crate::plan::s1::ast;
 use crate::plan::s1::host::{PgMakeOpArgs, pg_make_const, pg_make_op};
-use core::ffi::c_int;
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
 use sift_abi::col::SIFT_COLK_SCALAR;
 use sift_abi::pg::{BOOLOID, INT8OID, JSONBOID, TEXTOID};
+use sift_abi::{PgList, PgNode};
 use sift_col_am::qual_contains::{
     classify_null_test_fold, classify_scalar_lower, format_leaf_path, plan_path_exists_arms,
 };

@@ -36,10 +36,6 @@ use sift_pg_base::host_result;
 use sift_simd::agg::hash1;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 #[inline]
-fn set_locked(set: &CAggSet) -> bool {
-    set.ht.lock_at != 0 && !set.frozen && set.ht.count >= set.ht.lock_at
-}
-#[inline]
 fn set_ht_bytes(set: &CAggSet) -> u64 {
     if !set.tlht.is_null() {
         unsafe { sift_tlht_bytes(set.tlht.cast::<CSiftTwoLevelHT>()) }
@@ -293,15 +289,6 @@ unsafe fn batch_rows_inner(
         (aggk().mask_to_sel16)(g.sel.as_mut_ptr(), hit.as_ptr(), bs.n_raw)
     }
 }
-fn wide_row_bytes_at(
-    g: *mut CSiftAggGroup,
-    set: *mut CAggSet,
-    keyvec: *const *mut CSiftVec,
-    argvec: *const *mut CSiftVec,
-    row: u16,
-) -> Result<u64, SiftError> {
-    unsafe { sift_rs_group_wide_row_bytes(g.cast(), set.cast(), keyvec.cast(), argvec.cast(), row) }
-}
 unsafe fn grouped_batch_inner(
     g: *mut CSiftAggGroup,
     set: *mut CAggSet,
@@ -491,24 +478,39 @@ pub fn pack_plan_set(spec: &CSiftAggSpec, set: &mut CAggSet) -> bool {
     }
 }
 pub unsafe fn presize_set_inner(g: *mut CSiftAggGroup, set: *mut CAggSet) -> Result<(), SiftError> {
-    let (grp, st) = unsafe { (&*g, &mut *set) };
-    let spec = unsafe { &*grp.spec };
-    let filtered = !spec.indexqual.is_null() || !spec.vqual.is_null() || !spec.jsonqual.is_null();
-    let max_presize = if filtered {
-        sift_agg_vexpr::group::SET_FILTERED_PRESIZE_MAX
-    } else {
-        sift_agg_vexpr::group::SET_PRESIZE_MAX
-    };
-    let room = unsafe { sift_rs_group_presize_room(g.cast(), set.cast(), max_presize) };
-    let target = presize_target(spec.groups_est, grp.nsets, filtered, room, st.nk);
-    if target > 0 {
-        let mut pa = CGrpArgs {
-            g,
-            set,
-            u32_a: target,
-            ..CGrpArgs::default()
+    unsafe {
+        let (grp, st) = (&*g, &mut *set);
+        let spec = &*grp.spec;
+        let filtered =
+            !spec.indexqual.is_null() || !spec.vqual.is_null() || !spec.jsonqual.is_null();
+        let max_presize = if filtered {
+            sift_agg_vexpr::group::SET_FILTERED_PRESIZE_MAX
+        } else {
+            sift_agg_vexpr::group::SET_PRESIZE_MAX
         };
-        host_ht_presize(&mut pa)?;
+        let room = sift_rs_group_presize_room(g.cast(), set.cast(), max_presize);
+        let target = presize_target(spec.groups_est, grp.nsets, filtered, room, st.nk);
+        if target > 0 {
+            let mut pa = CGrpArgs {
+                g,
+                set,
+                u32_a: target,
+                ..CGrpArgs::default()
+            };
+            host_ht_presize(&mut pa)?;
+        }
+        Ok(())
     }
-    Ok(())
+}
+fn set_locked(set: &CAggSet) -> bool {
+    set.ht.lock_at != 0 && !set.frozen && set.ht.count >= set.ht.lock_at
+}
+fn wide_row_bytes_at(
+    g: *mut CSiftAggGroup,
+    set: *mut CAggSet,
+    keyvec: *const *mut CSiftVec,
+    argvec: *const *mut CSiftVec,
+    row: u16,
+) -> Result<u64, SiftError> {
+    unsafe { sift_rs_group_wide_row_bytes(g.cast(), set.cast(), keyvec.cast(), argvec.cast(), row) }
 }

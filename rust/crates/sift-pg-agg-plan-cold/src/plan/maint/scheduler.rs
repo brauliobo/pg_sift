@@ -132,9 +132,6 @@ pub fn sift_rs_maint_count_sealed(segs: &[CSiftSegEntry]) -> c_int {
     let sl = segs;
     count_sealed_kinds(sl.iter().map(|s| s.kind))
 }
-pub fn sift_rs_maint_room_segments(dir_cap: c_int, test_room: c_int) -> c_int {
-    room_segments_threshold(dir_cap, test_room)
-}
 /* ---- Server scheduler configuration & launcher policy (`sched_pg.c`) ---- */
 pub fn sift_rs_sched_cfg_set(async_on: bool, max_workers: c_int, naptime_ms: c_int) {
     SERVER_CFG.with(|c| {
@@ -154,9 +151,6 @@ pub fn sift_rs_sched_cfg_set_worker(db: u32, session_launched: bool) {
         cfg.session_launched = session_launched;
     });
 }
-pub fn sift_maint_launcher_preloaded() -> bool {
-    SERVER_CFG.with(|c| c.borrow().launcher_registered)
-}
 pub extern "C" fn sift_maint_workers_disabled() -> bool {
     SERVER_CFG.with(|c| c.borrow().workers_disabled())
 }
@@ -172,25 +166,6 @@ pub fn sift_rs_sched_effective_cap(
     let cap =
         crate::hooks::sift_maint_effective_max(configured, max_worker_processes, other_bgworkers);
     MaintServerCfg::clamp_legacy_cap(cap, configured, legacy_workers)
-}
-pub fn sift_rs_sched_should_yield_early(
-    has_table: bool,
-    active_workers: u32,
-    table_max_workers: u32,
-    worker_slot: u32,
-    throttled: bool,
-    has_earlier: bool,
-) -> bool {
-    SERVER_CFG.with(|c| {
-        c.borrow().must_yield_before_pacer(
-            has_table,
-            active_workers,
-            table_max_workers,
-            worker_slot,
-            throttled,
-            has_earlier,
-        )
-    })
 }
 #[derive(Debug)]
 pub struct SiftRsSchedLauncherActionArgs {
@@ -259,4 +234,29 @@ pub fn sift_rs_sched_should_dispatch_enq(
         _ => MaintMode::Off,
     };
     MaintServerCfg::should_dispatch_after_enqueue(m, coalesced, session_bumped)
+}
+pub fn sift_rs_maint_room_segments(dir_cap: c_int, test_room: c_int) -> c_int {
+    room_segments_threshold(dir_cap, test_room)
+}
+pub fn sift_maint_launcher_preloaded() -> bool {
+    SERVER_CFG.with(|c| c.borrow().launcher_registered)
+}
+pub fn sift_rs_sched_should_yield_early(
+    has_table: bool,
+    active_workers: u32,
+    table_max_workers: u32,
+    worker_slot: u32,
+    throttled: bool,
+    has_earlier: bool,
+) -> bool {
+    SERVER_CFG.with(|c| {
+        c.borrow().must_yield_before_pacer(
+            has_table,
+            active_workers,
+            table_max_workers,
+            worker_slot,
+            throttled,
+            has_earlier,
+        )
+    })
 }

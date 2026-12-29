@@ -5,8 +5,7 @@ use crate::plan::abi::scope::CSiftScopeWeights;
 use crate::plan::abi::star::{SAGG_J_INNER_EQUI, SAGG_J_SEMI_EQUI};
 use crate::plan::host::join as join_host;
 use crate::plan::join::lookup_found::explain_lookup_reads;
-use crate::plan::join::pg::JoinScanStep;
-use crate::plan::join::pg::u64_p;
+use crate::plan::join::pg::{JoinScanStep, u64_p};
 use crate::plan::join::pg::{
     list_append, list_copy, list_len, list_make_ptrs, list_nth, mcxt_delete, mcxt_reset,
     pg_copy_object, pg_drop_owned_slot, pg_own_box, pg_var_info,
@@ -541,19 +540,6 @@ fn push_rescan(node: *mut sift_abi::PgNode) -> Result<(), SiftError> {
         Ok(())
     }
 }
-fn explain_text(es: *mut sift_abi::PgNode, k: &CStr, v: &CStr) -> Result<(), SiftError> {
-    join_host::explain(
-        es,
-        k.as_ptr().cast_mut().cast(),
-        0,
-        &[u64_p(v.as_ptr().cast_mut().cast::<c_void>())],
-    )?[0];
-    Ok(())
-}
-fn explain_int(es: *mut sift_abi::PgNode, k: &CStr, val: i64) -> Result<(), SiftError> {
-    join_host::explain(es, k.as_ptr().cast_mut().cast(), 2, &[0, val as u64])?[0];
-    Ok(())
-}
 fn push_explain(node: *mut sift_abi::PgNode, es: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     unsafe {
         let st_ptr = push_state_ptr(node)?;
@@ -615,4 +601,17 @@ pub fn push_cscan_exec(
         }
         _ => Ok(ptr::null_mut()),
     }
+}
+fn explain_text(es: *mut sift_abi::PgNode, k: &CStr, v: &CStr) -> Result<(), SiftError> {
+    join_host::explain(
+        es,
+        k.as_ptr().cast_mut().cast(),
+        0,
+        &[u64_p(v.as_ptr().cast_mut().cast::<c_void>())],
+    )?[0];
+    Ok(())
+}
+fn explain_int(es: *mut sift_abi::PgNode, k: &CStr, val: i64) -> Result<(), SiftError> {
+    join_host::explain(es, k.as_ptr().cast_mut().cast(), 2, &[0, val as u64])?[0];
+    Ok(())
 }

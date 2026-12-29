@@ -1,14 +1,11 @@
 #![cfg(feature = "host-pg")]
 use super::u2p;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{
     arr_rw, fd_addr, fd_batch, fd_get, fd_set, list_length, struct_size,
 };
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
-use crate::plan::host::inlines;
-use crate::plan::host::invoke;
+use crate::plan::host::{inlines, invoke};
 use crate::plan::host::{operations, pg};
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -162,14 +159,16 @@ fn gen_init_fn(
     coll: u64,
     as_p: *mut PgNode,
 ) -> Result<*mut PgNode, SiftError> {
-    let mut ra = crate::plan::host::operations::ApStarBuild::default();
-    ra.action = 7;
-    ra.final_fn = fnid;
-    ra.combine_fn = coll;
-    ra.kind = nargs;
-    ra.aggregate = expr.cast();
-    ra.context = fi.cast();
-    ra.input = as_p.cast();
+    let mut ra = crate::plan::host::operations::ApStarBuild {
+        action: 7,
+        final_fn: fnid,
+        combine_fn: coll,
+        kind: nargs,
+        aggregate: expr.cast(),
+        context: fi.cast(),
+        input: as_p.cast(),
+        ..Default::default()
+    };
     operations::pg_star_build(&mut ra)?;
     Ok(ra.aggregate.cast())
 }
@@ -180,13 +179,15 @@ fn gen_invoke(
     is_final: bool,
     sw_tmp: bool,
 ) -> Result<(u64, bool), SiftError> {
-    let mut ra = crate::plan::host::operations::ApStarBuild::default();
-    ra.action = 8;
-    ra.aggregate = gn.cast();
-    ra.context = ga.cast();
-    ra.input = fc.cast();
-    ra.final_fn = u64::from(is_final);
-    ra.combine_fn = u64::from(sw_tmp);
+    let mut ra = crate::plan::host::operations::ApStarBuild {
+        action: 8,
+        aggregate: gn.cast(),
+        context: ga.cast(),
+        input: fc.cast(),
+        final_fn: u64::from(is_final),
+        combine_fn: u64::from(sw_tmp),
+        ..Default::default()
+    };
     operations::pg_star_build(&mut ra)?;
     Ok((ra.action, ra.final_fn != 0))
 }
@@ -242,9 +243,11 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     fd_get(ref_p.cast_const().cast(), FD_AGGREF_INPUTCOLLID),
                 ]
             };
-            let mut cat = crate::plan::host::operations::ApStarBuild::default();
-            cat.action = 0;
-            cat.final_fn = fnoid;
+            let mut cat = crate::plan::host::operations::ApStarBuild {
+                action: 0,
+                final_fn: fnoid,
+                ..Default::default()
+            };
             operations::pg_star_build(&mut cat)?;
             let [tfn_id, ffn, cfn, sfn, dfn, ag_tty, fextra, owner] = [
                 cat.action,
@@ -473,11 +476,13 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                 let ptm = fd_ptr(gacx, FD_EXPRCONTEXT_ECXT_PER_TUPLE_MEMORY);
                 if !nl {
                     let old = pg::switch(ptm);
-                    let mut ea = crate::plan::host::operations::ApStarBuild::default();
-                    ea.action = 9;
-                    ea.final_fn = nv;
-                    ea.kind = tlen as i64;
-                    ea.aggregate = ptm.cast();
+                    let mut ea = crate::plan::host::operations::ApStarBuild {
+                        action: 9,
+                        final_fn: nv,
+                        kind: tlen as i64,
+                        aggregate: ptm.cast(),
+                        ..Default::default()
+                    };
                     operations::pg_star_build(&mut ea)?;
                     if ea.action == 0 {
                         nv = pg::copy_datum(nv, 0, tlen as i64)?;
@@ -485,10 +490,12 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                     let _ = pg::switch(old);
                 }
                 if (f & 2) == 0 {
-                    let mut ea = crate::plan::host::operations::ApStarBuild::default();
-                    ea.action = 9;
-                    ea.final_fn = ov;
-                    ea.kind = tlen as i64;
+                    let mut ea = crate::plan::host::operations::ApStarBuild {
+                        action: 9,
+                        final_fn: ov,
+                        kind: tlen as i64,
+                        ..Default::default()
+                    };
                     operations::pg_star_build(&mut ea)?;
                     if ea.final_fn != 0 {
                         invoke::void_u64(DeleteExpandedObject as *mut PgNode, ov)?;

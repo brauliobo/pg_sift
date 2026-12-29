@@ -1,13 +1,9 @@
 use super::*;
 use crate::hooks;
 use crate::plan::bridge::ast_helpers;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
-use crate::plan::host::client::list_ptr;
+use crate::plan::host::client::{
+    fd_get, fd_ptr, fd_set, fd_set_ptr, field_pointer, list_node, list_ptr,
+};
 use crate::plan::host::inlines::pack;
 use crate::plan::host::{invoke, pg};
 use crate::plan::pb;
@@ -100,23 +96,11 @@ pub fn truncate(
         fd_ptr(a0, FD_AGGPLAN_XSEED)
     })
 }
-pub fn list_replace(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    i1: i64,
-) -> Result<(), SiftError> {
-    crate::plan::host::client::list_replace(a0.cast(), i1, a1);
-    Ok(())
-}
 pub fn alloc_zero(a0: *mut sift_abi::PgNode, a1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     let sh = pg::alloc_zero(struct_size(SZ_SIFTAGGJOINSHAPE))?;
     fd_set_ptr(sh, FD_SIFTAGGJOINSHAPE_FACT, a0);
     fd_set(sh, FD_SIFTAGGJOINSHAPE_ND, a1);
     Ok(sh)
-}
-pub fn star_plan_alloc_zero() -> Result<*mut sift_abi::PgNode, SiftError> {
-    let gd = pg::alloc_zero(16 * struct_size(SZ_SIFTAGGGUARDDIM))?;
-    Ok(gd)
 }
 pub fn set_aggjoinshape_dim_fields(
     a0: *mut sift_abi::PgNode,
@@ -303,27 +287,6 @@ pub fn relopt_rows(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     refuse_single(&msg)?;
     Ok(())
 }
-pub fn dim_path(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-    a2: *mut sift_abi::PgNode,
-    a3: *mut sift_abi::PgNode,
-    a4: *mut sift_abi::PgNode,
-    a5: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe {
-        sift_agg_dim_path(
-            (a0).cast(),
-            (a1).cast_const().cast(),
-            (a2).cast(),
-            (a5 & 0xFFFF_FFFF) as u32,
-            (a5 >> 32) as i32,
-            (a3).cast_const().cast(),
-            (a4).cast_const().cast(),
-        )
-    }
-    .map(|p| p.cast::<sift_abi::PgNode>())?)
-}
 pub fn fact_paths(
     a0: *mut sift_abi::PgNode,
     a1: *mut sift_abi::PgNode,
@@ -364,10 +327,6 @@ pub fn placeholderinfo_ph_eval_at_fields(
         pv.cast()
     };
     Ok((out[0].cast(), out[1].cast()))
-}
-pub fn copy_target(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = pg::copy_target(field_pointer(a0, FD_PATH_PATHTARGET))?;
-    Ok(ap)
 }
 pub fn copy(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let cp = pg::ast_copy(a1)?;
@@ -522,3 +481,38 @@ const COMPILE_SNAPSHOT_FIELDS: [u16; 8] = [
     FD_SIFTAGGCOMPILESNAP_NJMEMBERS,
     FD_SIFTAGGCOMPILESNAP_JEXPR_LAST_ORDER,
 ];
+pub fn list_replace(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    i1: i64,
+) -> Result<(), SiftError> {
+    crate::plan::host::client::list_replace(a0.cast(), i1, a1);
+    Ok(())
+}
+pub fn star_plan_alloc_zero() -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::alloc_zero(16 * struct_size(SZ_SIFTAGGGUARDDIM))
+}
+pub fn dim_path(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+    a3: *mut sift_abi::PgNode,
+    a4: *mut sift_abi::PgNode,
+    a5: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(unsafe {
+        sift_agg_dim_path(
+            (a0).cast(),
+            (a1).cast_const().cast(),
+            (a2).cast(),
+            (a5 & 0xFFFF_FFFF) as u32,
+            (a5 >> 32) as i32,
+            (a3).cast_const().cast(),
+            (a4).cast_const().cast(),
+        )
+    }
+    .map(|p| p.cast::<sift_abi::PgNode>())?)
+}
+pub fn copy_target(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::copy_target(field_pointer(a0, FD_PATH_PATHTARGET))
+}

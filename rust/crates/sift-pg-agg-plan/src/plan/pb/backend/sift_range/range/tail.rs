@@ -1,9 +1,5 @@
 use super::*;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, field_pointer, list_node};
 use crate::plan::host::inlines::pack;
 use crate::plan::host::{invoke, pg};
 use core::ffi::c_void;
@@ -71,8 +67,7 @@ impl RangeClause {
             return Ok(());
         }
         let sel = |l: *mut sift_abi::PgNode| -> Result<f64, SiftError> {
-            let sa = pg::clauselist_selectivity(rt, l, relid as i64, 0, core::ptr::null_mut())?;
-            Ok(sa)
+            pg::clauselist_selectivity(rt, l, relid as i64, 0, core::ptr::null_mut())
         };
         let bs = if !rs.is_null() { sel(rs)? } else { 1.0 };
         if bs <= 0.0 {

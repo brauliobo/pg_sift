@@ -1,11 +1,6 @@
 #![cfg(feature = "host-pg")]
 use super::*;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
-use crate::plan::host::client::read;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, field_pointer, list_node, read};
 use crate::plan::host::inlines;
 use crate::plan::host::operations::ApScopeExec;
 use crate::plan::host::snapshot;

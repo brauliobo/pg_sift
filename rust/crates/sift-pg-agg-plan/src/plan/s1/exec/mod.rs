@@ -1,8 +1,5 @@
 use crate::hooks::{sift_agg_pct_cont_of, sift_agg_pct_disc_of};
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::list_node;
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer, list_node};
 use crate::plan::host::inlines::pack;
 use crate::plan::host::{invoke, operations, pg};
 use core::ptr;
@@ -70,29 +67,11 @@ pub fn fake_agg_state(a0: *mut PgNode) -> Result<u64, SiftError> {
     };
     Ok(value? as usize as u64)
 }
-pub fn fold_approx_row(
-    a0: *mut PgNode,
-    a1: *mut PgNode,
-    a2: u64,
-    a3: u64,
-) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_ptr_u16(
-        sift_approx_fold_vec_row as *mut PgNode,
-        a0,
-        a1,
-        a2 as usize as *mut PgNode,
-        a3,
-    )?;
-    Ok(())
-}
 pub fn sort_comparator(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Result<(u64, u64), SiftError> {
     let mut ap = crate::plan::host::operations::ApStarBuild::default();
     pack!(ap, p = [a0, a1], u[1] = [a2]);
     let r = op_e(operations::star_build, 4, ap)?;
     Ok((r.action, r.final_fn))
-}
-pub fn osa_takes(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(agg_osa_takes as *mut PgNode, a0, a1)
 }
 pub fn aggregate_transition_state(a0: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -107,18 +86,6 @@ pub fn aggregate_transition_state(a0: *mut PgNode) -> Result<(u64, u64, u64), Si
     };
     out[0] = value? as usize as u64;
     Ok((out[1], out[2], out[3]))
-}
-pub fn set_current_set(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError> {
-    fd_set(a0, FD_AGGGENAGG_NSID, (a1) as usize as u64);
-    Ok(())
-}
-pub fn mode_take(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(mode_take_count_res(
-        a0,
-        (a1 as usize as u64) as u32,
-        a2 as usize,
-        1,
-    )?))
 }
 pub fn aggregate_properties(a0: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -187,19 +154,6 @@ pub fn next_set_state(
     };
     out[0] = value? as usize as u64;
     Ok((out[0], out[1]))
-}
-pub fn mode_finish(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Result<(), SiftError> {
-    unsafe { agg_mode_finish(a0.cast(), a1.cast(), a2 as usize as *mut _, a3 as u32) }
-}
-pub fn osa_put(a1: *mut PgNode, a2: u64, a3: u64, a4: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(unsafe {
-        agg_osa_put(
-            a1.cast(),
-            a2 as u32,
-            a3 as usize as *mut _,
-            a4 as usize as *mut _,
-        )
-    }?))
 }
 pub fn osa_hold(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError> {
     invoke::void_ptr_ptr(agg_osa_hold as *mut PgNode, a0, a1)?;
@@ -321,13 +275,6 @@ fn final_step(
     );
     op_e(operations::star_build, 2, ap)
 }
-pub fn set_final_argument(
-    agg: *mut PgNode,
-    generic: *mut PgNode,
-    index: u64,
-) -> Result<u64, SiftError> {
-    Ok(final_step(agg, generic, index, index, 1)?.action)
-}
 pub fn call_final(
     agg: *mut PgNode,
     generic: *mut PgNode,
@@ -336,10 +283,6 @@ pub fn call_final(
 ) -> Result<(u64, u64), SiftError> {
     let result = final_step(agg, generic, target, count, 2)?;
     Ok((result.action, result.final_fn))
-}
-pub fn expanded(a0: *mut PgNode) -> Result<u64, SiftError> {
-    let ap = pg::expanded((a0) as usize as u64)?;
-    Ok(ap)
 }
 pub fn serialize_state(
     a0: *mut PgNode,
@@ -353,21 +296,6 @@ pub fn serialize_state(
     r.aggregate;
     r.action;
     Ok(())
-}
-pub fn take_ordered_state(
-    a0: *mut PgNode,
-    a1: *mut PgNode,
-    a2: u64,
-    a3: u64,
-) -> Result<u64, SiftError> {
-    Ok(unsafe {
-        agg_osa_take(
-            a0.cast(),
-            a1.cast(),
-            a2 as usize as *mut _,
-            a3 as usize as *const _,
-        )
-    }? as usize as u64)
 }
 pub fn deserialize_state(
     a0: *mut PgNode,
@@ -448,9 +376,11 @@ pub fn sort_properties(a0: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftErro
     let cut = if pc || pdisc || dist != 0 {
         0
     } else {
-        let mut ca = crate::plan::host::operations::ApStarBuild::default();
-        ca.aggregate = rf.cast();
-        ca.kind = 2;
+        let ca = crate::plan::host::operations::ApStarBuild {
+            aggregate: rf.cast(),
+            kind: 2,
+            ..Default::default()
+        };
         op_e(operations::star_build, 6, ca)?.action
     };
     Ok((
@@ -509,4 +439,72 @@ fn scan_state(a0: *mut PgNode, kind: i64) -> Result<[*mut PgNode; 4], SiftError>
     out[1..].copy_from_slice(&[r.state.cast(), r.input.cast(), r.context.cast()]);
     out[0] = (r.action as usize as *mut PgNode).cast();
     Ok(out)
+}
+pub fn fold_approx_row(
+    a0: *mut PgNode,
+    a1: *mut PgNode,
+    a2: u64,
+    a3: u64,
+) -> Result<(), SiftError> {
+    invoke::void_ptr_ptr_ptr_u16(
+        sift_approx_fold_vec_row as *mut PgNode,
+        a0,
+        a1,
+        a2 as usize as *mut PgNode,
+        a3,
+    )?;
+    Ok(())
+}
+pub fn osa_takes(a0: *mut PgNode, a1: *mut PgNode) -> Result<u64, SiftError> {
+    invoke::bool_ptr_ptr(agg_osa_takes as *mut PgNode, a0, a1)
+}
+pub fn set_current_set(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError> {
+    fd_set(a0, FD_AGGGENAGG_NSID, (a1) as usize as u64);
+    Ok(())
+}
+pub fn mode_take(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Result<u64, SiftError> {
+    Ok(u64::from(mode_take_count_res(
+        a0,
+        (a1 as usize as u64) as u32,
+        a2 as usize,
+        1,
+    )?))
+}
+pub fn mode_finish(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Result<(), SiftError> {
+    unsafe { agg_mode_finish(a0.cast(), a1.cast(), a2 as usize as *mut _, a3 as u32) }
+}
+pub fn osa_put(a1: *mut PgNode, a2: u64, a3: u64, a4: u64) -> Result<u64, SiftError> {
+    Ok(u64::from(unsafe {
+        agg_osa_put(
+            a1.cast(),
+            a2 as u32,
+            a3 as usize as *mut _,
+            a4 as usize as *mut _,
+        )
+    }?))
+}
+pub fn set_final_argument(
+    agg: *mut PgNode,
+    generic: *mut PgNode,
+    index: u64,
+) -> Result<u64, SiftError> {
+    Ok(final_step(agg, generic, index, index, 1)?.action)
+}
+pub fn expanded(a0: *mut PgNode) -> Result<u64, SiftError> {
+    pg::expanded((a0) as usize as u64)
+}
+pub fn take_ordered_state(
+    a0: *mut PgNode,
+    a1: *mut PgNode,
+    a2: u64,
+    a3: u64,
+) -> Result<u64, SiftError> {
+    Ok(unsafe {
+        agg_osa_take(
+            a0.cast(),
+            a1.cast(),
+            a2 as usize as *mut _,
+            a3 as usize as *const _,
+        )
+    }? as usize as u64)
 }

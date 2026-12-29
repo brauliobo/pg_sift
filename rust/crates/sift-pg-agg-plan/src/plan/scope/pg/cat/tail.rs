@@ -1,8 +1,5 @@
 use super::*;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::read;
+use crate::plan::host::client::{fd_set, fd_set_ptr, field_pointer, read};
 use crate::plan::host::inlines::host_op;
 use crate::plan::host::scope::summary;
 use crate::plan::host::{inspect, operations, pg};
@@ -89,10 +86,6 @@ pub fn lax_jsonpath_filter(a: u64, b: u64) -> Result<(u64, u64, u64, u64), SiftE
 pub fn schema_col(a: *mut sift_abi::PgNode, b: u64, value0: u64) -> Result<[u64; 4], SiftError> {
     let out = cat_ops::schema_col(a, b, value0 as i64)?;
     Ok(out)
-}
-pub fn text_cstring(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = pg::text_cstring(a)?;
-    Ok(ap)
 }
 pub fn case_count_predicate(
     a: *mut sift_abi::PgNode,
@@ -188,14 +181,6 @@ pub fn compare_values(
     )?;
     Ok(ap.action)
 }
-pub fn image_equal(value0: u64, value1: u64, value2: u64, value3: u64) -> Result<u64, SiftError> {
-    let ap = pg::image_equal(value0, value1, i64::from(value2 != 0), value3 as i64)?;
-    Ok(ap)
-}
-pub fn text_datum(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let ap = pg::text_datum(a)?;
-    Ok(ap)
-}
 pub fn estimate_groups(
     a: *mut sift_abi::PgNode,
     value0: u64,
@@ -214,17 +199,6 @@ pub fn check_constraints(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNo
     host_op!(ap, scope_catalog, u = [1], i = [0], p = [a])?;
     Ok(ap.object.cast())
 }
-pub fn has_subclass(a: u64) -> Result<u64, SiftError> {
-    Ok(pg::has_subclass(a)?)
-}
-pub fn attribute_name(a: u64, value0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = pg::attribute_name(a, value0 as i64, 0)?;
-    Ok(ap)
-}
-pub fn relation_name(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = pg::relation_name(a)?;
-    Ok(ap)
-}
 pub fn set_query_jointree_fields(
     a: *mut sift_abi::PgNode,
     value1: *mut sift_abi::PgNode,
@@ -232,9 +206,6 @@ pub fn set_query_jointree_fields(
     let jt = field_pointer(a, FD_QUERY_JOINTREE);
     fd_set_ptr(jt, FD_FROMEXPR_QUALS, value1);
     Ok(())
-}
-pub fn relation_indexes(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::relation_indexes(a)?)
 }
 pub fn lookup_index(a: u64) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -277,8 +248,10 @@ pub fn integer_key(a: u64, value0: u64) -> Result<u64, SiftError> {
 pub fn copy_interval(a: u64) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
 
-    let mut ca = crate::plan::host::operations::ApScopeCatalog::default();
-    ca.action = 12;
+    let ca = crate::plan::host::operations::ApScopeCatalog {
+        action: 12,
+        ..Default::default()
+    };
     let mut fake_c = [0u64; 8];
     pg::copy_interval(a, fake_c.as_mut_ptr().cast())?;
     let time = fake_c[0] as i64;
@@ -291,9 +264,6 @@ pub fn copy_interval(a: u64) -> Result<(u64, u64, u64), SiftError> {
     out[2] = time as u64;
     let _ = ca;
     Ok((out[0], out[1], out[2]))
-}
-pub fn function_info(a: u64) -> Result<u64, SiftError> {
-    Ok(pg::function_info(a)?.namespace)
 }
 pub fn type_cache(a: u64) -> Result<u64, SiftError> {
     unsafe {
@@ -439,9 +409,6 @@ pub fn report_candidate(
     )?;
     Ok(())
 }
-pub fn index_relation(a: u64) -> Result<u64, SiftError> {
-    Ok(pg::index_relation(a, 0)?)
-}
 pub fn group_plan_cost(
     a: *mut sift_abi::PgNode,
     value0: u64,
@@ -459,31 +426,6 @@ pub fn planner_parse(a: *mut sift_abi::PgNode, value1: u64) -> Result<(), SiftEr
         FD_QUERY_TARGETLIST,
         value1 as usize as *mut sift_abi::PgNode,
     );
-    Ok(())
-}
-pub fn set_pathtarget_exprs(value1: *mut sift_abi::PgNode, value2: u64) -> Result<(), SiftError> {
-    fd_set(value1, FD_PATHTARGET_EXPRS, value2);
-    Ok(())
-}
-pub fn set_reloptinfo_reltarget(
-    value1: *mut sift_abi::PgNode,
-    value2: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    fd_set_ptr(value1, FD_RELOPTINFO_RELTARGET, value2);
-    Ok(())
-}
-pub fn set_plannerinfo_upper_targets_upperrel_group_agg(
-    a: *mut sift_abi::PgNode,
-    value1: *mut sift_abi::PgNode,
-) -> Result<(), SiftError> {
-    fd_set_ptr(a, FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG, value1);
-    Ok(())
-}
-pub fn set_grouppathextradata_havingqual(
-    value1: *mut sift_abi::PgNode,
-    value2: u64,
-) -> Result<(), SiftError> {
-    fd_set(value1, FD_GROUPPATHEXTRADATA_HAVINGQUAL, value2);
     Ok(())
 }
 pub fn compile_scan_fact(
@@ -514,12 +456,6 @@ pub fn index_part_count(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let args = [0, 0, 0, 0, 0, 0, 0, 0, 0];
     let out = cat_ops::plan_cost_op(a, 5, &args)?;
     Ok(out[0])
-}
-pub fn distinct_key_of_row(
-    a: *mut sift_abi::PgNode,
-    value0: *mut sift_abi::PgNode,
-) -> Result<u64, SiftError> {
-    summary::distinct_key_of_row(a, value0)
 }
 pub fn open_relation_name(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
@@ -558,10 +494,6 @@ pub fn card_scope_rows(
     let out = cat_ops::card_scope_rows(a, &args)?;
     Ok(out[0])
 }
-pub fn set_aggplan_route_why(a: u64, value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    fd_set_ptr(u2p(a), FD_AGGPLAN_ROUTE_WHY, value0);
-    Ok(())
-}
 pub fn set_plan_spec_fields(
     a: *mut sift_abi::PgNode,
     value0: u64,
@@ -577,10 +509,6 @@ pub fn set_plan_spec_fields(
         value3.cast(),
     ]);
     cat_ops::set_aggplan_spec_fields(a, &args)?;
-    Ok(())
-}
-pub fn set_aggplan_spec_route(a: u64, value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    fd_set_ptr(u2p(a), FD_AGGPLAN_SPEC_ROUTE, value0);
     Ok(())
 }
 pub fn set_aggplan_spec_key_share_fields(
@@ -808,13 +736,6 @@ pub fn hash_value(value0: *mut sift_abi::PgNode, value2: u64) -> Result<u64, Sif
     )?;
     Ok(ap.action)
 }
-pub fn text_with_len(
-    a: *mut sift_abi::PgNode,
-    value0: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = pg::text_with_len(a, value0 as i64)?;
-    Ok(ap)
-}
 pub fn snapshot_is_mvcc(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApScopeCatalog::default();
@@ -835,9 +756,6 @@ pub fn snapshot_is_mvcc(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
 pub fn relation_blocks(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let out = cat_ops::relation_blocks(a)?;
     Ok(out[0])
-}
-pub fn index_predicate(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(pg::index_predicate(a)?)
 }
 pub fn dependent_objects(
     a: *mut sift_abi::PgNode,
@@ -892,15 +810,87 @@ pub fn lookup_class(a: u64) -> Result<u64, SiftError> {
     }
     Ok(out)
 }
+pub fn text_cstring(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::text_cstring(a)
+}
+pub fn image_equal(value0: u64, value1: u64, value2: u64, value3: u64) -> Result<u64, SiftError> {
+    pg::image_equal(value0, value1, i64::from(value2 != 0), value3 as i64)
+}
+pub fn has_subclass(a: u64) -> Result<u64, SiftError> {
+    pg::has_subclass(a)
+}
+pub fn attribute_name(a: u64, value0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::attribute_name(a, value0 as i64, 0)
+}
+pub fn relation_name(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::relation_name(a)
+}
+pub fn function_info(a: u64) -> Result<u64, SiftError> {
+    Ok(pg::function_info(a)?.namespace)
+}
+pub fn index_relation(a: u64) -> Result<u64, SiftError> {
+    pg::index_relation(a, 0)
+}
 pub fn text_to_cstring(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let ap = pg::text_cstring(a)?;
-    Ok(ap)
+    pg::text_cstring(a)
 }
 pub fn attribute_type_of(a: u64, value0: u64) -> Result<u64, SiftError> {
-    let ap = pg::attribute_type(a, value0 as i64)?;
-    Ok(ap)
+    pg::attribute_type(a, value0 as i64)
+}
+pub fn text_datum(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+    pg::text_datum(a)
+}
+pub fn relation_indexes(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::relation_indexes(a)
+}
+pub fn set_pathtarget_exprs(value1: *mut sift_abi::PgNode, value2: u64) -> Result<(), SiftError> {
+    fd_set(value1, FD_PATHTARGET_EXPRS, value2);
+    Ok(())
+}
+pub fn set_reloptinfo_reltarget(
+    value1: *mut sift_abi::PgNode,
+    value2: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    fd_set_ptr(value1, FD_RELOPTINFO_RELTARGET, value2);
+    Ok(())
+}
+pub fn set_plannerinfo_upper_targets_upperrel_group_agg(
+    a: *mut sift_abi::PgNode,
+    value1: *mut sift_abi::PgNode,
+) -> Result<(), SiftError> {
+    fd_set_ptr(a, FD_PLANNERINFO_UPPER_TARGETS_UPPERREL_GROUP_AGG, value1);
+    Ok(())
+}
+pub fn set_grouppathextradata_havingqual(
+    value1: *mut sift_abi::PgNode,
+    value2: u64,
+) -> Result<(), SiftError> {
+    fd_set(value1, FD_GROUPPATHEXTRADATA_HAVINGQUAL, value2);
+    Ok(())
+}
+pub fn distinct_key_of_row(
+    a: *mut sift_abi::PgNode,
+    value0: *mut sift_abi::PgNode,
+) -> Result<u64, SiftError> {
+    summary::distinct_key_of_row(a, value0)
+}
+pub fn set_aggplan_route_why(a: u64, value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    fd_set_ptr(u2p(a), FD_AGGPLAN_ROUTE_WHY, value0);
+    Ok(())
+}
+pub fn set_aggplan_spec_route(a: u64, value0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    fd_set_ptr(u2p(a), FD_AGGPLAN_SPEC_ROUTE, value0);
+    Ok(())
+}
+pub fn text_with_len(
+    a: *mut sift_abi::PgNode,
+    value0: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::text_with_len(a, value0 as i64)
+}
+pub fn index_predicate(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    pg::index_predicate(a)
 }
 pub fn cstring_to_text(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let ap = pg::text_datum(a)?;
-    Ok(ap)
+    pg::text_datum(a)
 }

@@ -4,11 +4,9 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::bridge::ir::ptr_u;
+use crate::plan::bridge::ir::{pg_ptr, ptr_u};
 use crate::plan::host::cte::expressions;
-use crate::plan::host::pg;
-use crate::plan::host::snapshot;
+use crate::plan::host::{pg, snapshot};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_void};
 use core::sync::atomic::{AtomicBool, Ordering};
@@ -20,13 +18,6 @@ use sift_host::SiftError;
 use sift_plan_ir::pg_ast::PgPtr;
 
 use crate::plan::host::client as ap_host;
-
-#[inline]
-pub fn child(node: PgPtr, field: u16) -> PgPtr {
-    PgPtr {
-        raw: ap_host::field_pointer(node.raw, field),
-    }
-}
 
 #[inline]
 pub fn fd_ptr<T>(p: *const T, id: u16) -> *mut sift_abi::PgNode {
@@ -47,27 +38,6 @@ pub fn fd_get<T>(p: *const T, id: u16) -> u64 {
 #[inline]
 pub fn fd_set<T>(p: *mut T, id: u16, v: u64) -> Result<(), SiftError> {
     ap_host::fd_set(p.cast(), id, v);
-    Ok(())
-}
-
-#[inline]
-pub fn fd_addr(p: *mut sift_abi::PgNode, id: u16) -> *mut sift_abi::PgNode {
-    ap_host::fd_addr(p, id)
-}
-
-#[inline]
-pub fn arr_get(base: *mut sift_abi::PgNode, elem_sz: u64, idx: u64, signed: bool) -> u64 {
-    ap_host::arr_rw(base, elem_sz, idx, false, u64::from(signed))
-}
-
-#[inline]
-pub fn arr_set(
-    base: *mut sift_abi::PgNode,
-    elem_sz: u64,
-    idx: u64,
-    val: u64,
-) -> Result<(), SiftError> {
-    ap_host::arr_rw(base, elem_sz, idx, true, val);
     Ok(())
 }
 
@@ -172,11 +142,6 @@ fn own_in_pg_mcxt<T>(val: T) -> Result<PgPtr, SiftError> {
 
 pub static ADAPTIVE_ROUTING_ACTIVE: AtomicBool = AtomicBool::new(false);
 
-#[inline]
-pub fn is_adaptive_routing_active() -> bool {
-    ADAPTIVE_ROUTING_ACTIVE.load(Ordering::Relaxed)
-}
-
 #[derive(Debug, Default)]
 pub struct FoldedEntry {
     pub folded: PgPtr,
@@ -188,10 +153,6 @@ pub struct FoldedEntry {
 #[derive(Debug, Default)]
 pub struct FoldedCache {
     pub entries: HashMap<PgPtr, FoldedEntry>,
-}
-
-pub fn folded_cache_new() -> Result<PgPtr, SiftError> {
-    own_in_pg_mcxt(FoldedCache::default())
 }
 
 pub fn with_folded_cache_mut<R>(
@@ -223,10 +184,6 @@ pub struct JoinOriginsRs {
     pub quiet_lookups: HashSet<i32>,
 }
 
-pub fn join_origins_new() -> Result<PgPtr, SiftError> {
-    own_in_pg_mcxt(JoinOriginsRs::default())
-}
-
 pub fn join_origins_ref(ptr: PgPtr) -> Option<&'static JoinOriginsRs> {
     // SAFETY: `ptr` was created by `join_origins_new` in the active PG memory context.
     unsafe { ptr.raw.cast::<JoinOriginsRs>().as_ref() }
@@ -242,14 +199,6 @@ pub struct DeferredFenceRs {
     pub fence_rtes: PgPtr,
     pub func_exprs: PgPtr,
     pub orig_locs: PgPtr,
-}
-
-pub fn deferred_fence_new(rtes: PgPtr, fes: PgPtr, locs: PgPtr) -> Result<PgPtr, SiftError> {
-    own_in_pg_mcxt(DeferredFenceRs {
-        fence_rtes: rtes,
-        func_exprs: fes,
-        orig_locs: locs,
-    })
 }
 
 pub fn deferred_fence_ref(ptr: PgPtr) -> Option<&'static DeferredFenceRs> {
@@ -624,8 +573,7 @@ pub const NK_ROWCMP: u8 = 40;
 pub const NK_SQLVAL: u8 = 41;
 
 // PG enum constants (verified against PG 17/18/19 headers)
-pub use sift_pg_agg_exec::abi::par::PG_CMD_SELECT;
-pub use sift_pg_agg_exec::abi::par::PG_RTE_RELATION;
+pub use sift_pg_agg_exec::abi::par::{PG_CMD_SELECT, PG_RTE_RELATION};
 pub const PG_RTE_SUBQUERY: u64 = 1;
 pub const PG_RTE_JOIN: u64 = 2;
 pub use sift_pg_agg_exec::abi::par::PG_RTE_FUNCTION;
@@ -673,11 +621,10 @@ pub const PG_RELKIND_RELATION: u64 = b'r' as u64;
 pub const PG_RELKIND_PARTITIONED: u64 = b'p' as u64;
 pub const PG_RELKIND_FOREIGN: u64 = b'f' as u64;
 
-pub use crate::plan::consts::QTW_EXAMINE_RTES_BEFORE_WORD as QTW_EXAMINE_RTES_BEFORE;
-pub use crate::plan::consts::QTW_IGNORE_CTE_SUBQUERIES;
-pub use crate::plan::consts::QTW_IGNORE_JOINALIASES;
-pub use crate::plan::consts::QTW_IGNORE_RANGE_TABLE;
-pub use crate::plan::consts::QTW_IGNORE_RT_SUBQUERIES;
+pub use crate::plan::consts::{
+    QTW_EXAMINE_RTES_BEFORE_WORD as QTW_EXAMINE_RTES_BEFORE, QTW_IGNORE_CTE_SUBQUERIES,
+    QTW_IGNORE_JOINALIASES, QTW_IGNORE_RANGE_TABLE, QTW_IGNORE_RT_SUBQUERIES,
+};
 
 pub const PG_GSET_EMPTY: u64 = 0;
 pub const PG_GSET_SIMPLE: u64 = 1;
@@ -687,20 +634,18 @@ pub const PG_HEAP_AM_OID: u64 = 2;
 pub const PG_BTREE_AM_OID: u64 = 403;
 
 // PG fmgroids constants (verified against PG utils/fmgroids.h)
-pub use crate::abi::consts::F_DATE_TIMESTAMP;
-pub use crate::abi::consts::F_DATE_TIMESTAMPTZ;
-pub use crate::abi::consts::F_TIMESTAMP_DATE;
-pub use crate::abi::consts::F_TIMESTAMPTZ_DATE;
+pub use crate::abi::consts::{
+    F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE,
+};
 pub const F_TIMESTAMP_TIMESTAMPTZ: u32 = 2027;
 pub const F_TIMESTAMPTZ_TIMESTAMP: u32 = 2028;
-pub use crate::abi::consts::F_DATE_TRUNC_TEXT_TIMESTAMP;
-pub use crate::abi::consts::F_DATE_TRUNC_TEXT_TIMESTAMPTZ;
+pub use crate::abi::consts::{F_DATE_TRUNC_TEXT_TIMESTAMP, F_DATE_TRUNC_TEXT_TIMESTAMPTZ};
 pub use crate::plan::consts::F_DATE_PL_INTERVAL;
 pub const F_DATE_MI_INTERVAL: u32 = 2072;
-pub use crate::plan::consts::F_INTERVAL_PL_DATE;
-pub use crate::plan::consts::F_INTERVAL_PL_TIMESTAMPTZ;
-pub use crate::plan::consts::F_TIMESTAMPTZ_MI_INTERVAL;
-pub use crate::plan::consts::F_TIMESTAMPTZ_PL_INTERVAL;
+pub use crate::plan::consts::{
+    F_INTERVAL_PL_DATE, F_INTERVAL_PL_TIMESTAMPTZ, F_TIMESTAMPTZ_MI_INTERVAL,
+    F_TIMESTAMPTZ_PL_INTERVAL,
+};
 pub const F_GENERATE_SERIES_INT4_INT4: u32 = 1067;
 pub const F_GENERATE_SERIES_INT4_INT4_INT4: u32 = 1066;
 pub const F_GENERATE_SERIES_INT8_INT8: u32 = 1069;
@@ -709,10 +654,7 @@ pub const F_GENERATE_SERIES_NUMERIC_NUMERIC: u32 = 3260;
 pub const F_GENERATE_SERIES_NUMERIC_NUMERIC_NUMERIC: u32 = 3259;
 pub const F_GENERATE_SERIES_TIMESTAMP_TIMESTAMP_INTERVAL: u32 = 938;
 pub const F_GENERATE_SERIES_TIMESTAMPTZ_TIMESTAMPTZ_INTERVAL: u32 = 939;
-pub use crate::plan::consts::F_INT2_JSONB;
-pub use crate::plan::consts::F_INT4_JSONB;
-pub use crate::plan::consts::F_INT8_JSONB;
-pub use crate::plan::consts::F_UNNEST_ANYARRAY;
+pub use crate::plan::consts::{F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB, F_UNNEST_ANYARRAY};
 
 // Sift agg virtual attribute / derive constants
 pub const PL_IXPR_VATT: i32 = 1 << 13;
@@ -725,45 +667,6 @@ pub const PL_SAGG_E_EACH: i32 = 7;
 pub const PL_MAX_TUPLE_ATTR: i16 = 1600;
 pub const PL_DEFAULT_COLLATION_OID: u32 = 100;
 pub const PL_FIRST_NORMAL_OID: u32 = 16384;
-
-#[inline]
-pub fn p_list_len(l: *mut sift_abi::PgNode) -> usize {
-    ap_host::list_length(l.cast()) as usize
-}
-
-#[inline]
-pub fn p_list_nth(l: *mut sift_abi::PgNode, i: usize) -> *mut PgNode {
-    ap_host::list_ptr(l.cast(), i as i64).cast::<PgNode>()
-}
-
-#[inline]
-pub fn p_list_nth_int(l: *mut sift_abi::PgNode, i: usize) -> i32 {
-    crate::plan::host::client::list_int(l.cast(), i as i64) as i32
-}
-
-#[inline]
-pub fn p_list_nth_oid(l: *mut sift_abi::PgNode, i: usize) -> u32 {
-    crate::plan::host::client::list_oid(l.cast(), i as i64) as u32
-}
-
-#[inline]
-pub fn p_lappend(l: u64, v: u64) -> Result<u64, SiftError> {
-    expressions::append(pg_ptr(l), pg_ptr(v)).map(ptr_u)
-}
-
-#[inline]
-pub fn p_list_append_unique_ptr(
-    l: *mut PgNode,
-    v: u64,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    (expressions::append_unique(PgPtr::new(l), pg_ptr(v)).map(|p: PgPtr| p.raw.cast::<c_void>()))
-        .map(|p| p.cast())
-}
-
-#[inline]
-pub fn p_list_member_ptr(l: *mut PgNode, v: *mut PgNode) -> bool {
-    ap_host::contains_ptr(PgPtr::new(l).raw.cast(), PgPtr::new(v).raw.cast()) != 0
-}
 
 #[inline]
 pub fn p_list_free(l: *mut sift_abi::PgNode) {
@@ -780,45 +683,93 @@ pub fn p_bms_free(b: *mut sift_abi::PgNode) {
 }
 
 #[inline]
-pub fn p_bms_member(b: *mut PgNode, x: i32) -> bool {
-    crate::plan::bridge::pg_ast::bms_member(PgPtr::new(b), x)
-}
-
-#[inline]
-pub fn p_bms_empty(b: *mut sift_abi::PgNode) -> bool {
-    b.is_null()
-}
-
-#[inline]
-pub fn p_bms_add(b: *mut PgNode, x: i32) -> Result<u64, SiftError> {
-    expressions::bitmap_add(PgPtr::new(b), x as u64).map(ptr_u)
-}
-
-pub fn p_bms_members(b: *mut PgNode) -> Vec<u32> {
-    crate::plan::bridge::pg_ast::bms_members(PgPtr::new(b))
-}
-
-#[inline]
 pub fn p_list_slice<'a>(l: *mut sift_abi::PgNode) -> &'a [u64] {
     ap_host::ptr_list_slice(l.cast())
 }
 
-pub fn p_list_vec(l: *mut sift_abi::PgNode) -> Vec<u64> {
-    ap_host::ptr_list_vec(l.cast())
+pub fn child(node: PgPtr, field: u16) -> PgPtr {
+    PgPtr {
+        raw: ap_host::field_pointer(node.raw, field),
+    }
 }
-
+pub fn is_adaptive_routing_active() -> bool {
+    ADAPTIVE_ROUTING_ACTIVE.load(Ordering::Relaxed)
+}
+pub fn folded_cache_new() -> Result<PgPtr, SiftError> {
+    own_in_pg_mcxt(FoldedCache::default())
+}
+pub fn join_origins_new() -> Result<PgPtr, SiftError> {
+    own_in_pg_mcxt(JoinOriginsRs::default())
+}
+pub fn deferred_fence_new(rtes: PgPtr, fes: PgPtr, locs: PgPtr) -> Result<PgPtr, SiftError> {
+    own_in_pg_mcxt(DeferredFenceRs {
+        fence_rtes: rtes,
+        func_exprs: fes,
+        orig_locs: locs,
+    })
+}
+pub fn p_lappend(l: u64, v: u64) -> Result<u64, SiftError> {
+    expressions::append(pg_ptr(l), pg_ptr(v)).map(ptr_u)
+}
 pub fn p_ptrs_to_list(ptrs: &[u64]) -> Result<u64, SiftError> {
     ptrs.iter().try_fold(0, |list, &elem| p_lappend(list, elem))
 }
-
 pub fn pg_is_18_plus() -> bool {
     snapshot::immutable_tags().pg_version >= 180_000
 }
-
+pub use ap_host::fd_addr;
+pub fn arr_get(base: *mut sift_abi::PgNode, elem_sz: u64, idx: u64, signed: bool) -> u64 {
+    ap_host::arr_rw(base, elem_sz, idx, false, u64::from(signed))
+}
+pub fn arr_set(
+    base: *mut sift_abi::PgNode,
+    elem_sz: u64,
+    idx: u64,
+    val: u64,
+) -> Result<(), SiftError> {
+    ap_host::arr_rw(base, elem_sz, idx, true, val);
+    Ok(())
+}
+pub fn p_list_len(l: *mut sift_abi::PgNode) -> usize {
+    ap_host::list_length(l.cast()) as usize
+}
+pub fn p_list_nth(l: *mut sift_abi::PgNode, i: usize) -> *mut PgNode {
+    ap_host::list_ptr(l.cast(), i as i64).cast::<PgNode>()
+}
+pub fn p_list_nth_int(l: *mut sift_abi::PgNode, i: usize) -> i32 {
+    crate::plan::host::client::list_int(l.cast(), i as i64) as i32
+}
+pub fn p_list_nth_oid(l: *mut sift_abi::PgNode, i: usize) -> u32 {
+    crate::plan::host::client::list_oid(l.cast(), i as i64) as u32
+}
+pub fn p_list_append_unique_ptr(
+    l: *mut PgNode,
+    v: u64,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    (expressions::append_unique(PgPtr::new(l), pg_ptr(v)).map(|p: PgPtr| p.raw.cast::<c_void>()))
+        .map(|p| p.cast())
+}
+pub fn p_list_member_ptr(l: *mut PgNode, v: *mut PgNode) -> bool {
+    ap_host::contains_ptr(PgPtr::new(l).raw.cast(), PgPtr::new(v).raw.cast()) != 0
+}
+pub fn p_bms_member(b: *mut PgNode, x: i32) -> bool {
+    crate::plan::bridge::pg_ast::bms_member(PgPtr::new(b), x)
+}
+pub fn p_bms_empty(b: *mut sift_abi::PgNode) -> bool {
+    b.is_null()
+}
+pub fn p_bms_add(b: *mut PgNode, x: i32) -> Result<u64, SiftError> {
+    expressions::bitmap_add(PgPtr::new(b), x as u64).map(ptr_u)
+}
+pub fn p_bms_members(b: *mut PgNode) -> Vec<u32> {
+    crate::plan::bridge::pg_ast::bms_members(PgPtr::new(b))
+}
+pub fn p_list_vec(l: *mut sift_abi::PgNode) -> Vec<u64> {
+    ap_host::ptr_list_vec(l.cast())
+}
 pub fn p_list_make2(a: *mut sift_abi::PgNode, b: u64) -> Result<u64, SiftError> {
     p_ptrs_to_list(&[(a) as usize as u64, b])
 }
-
 pub fn p_list_make3(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
@@ -830,7 +781,6 @@ pub fn p_list_make3(
         (c) as usize as u64,
     ])
 }
-
 pub fn p_list_make4(
     a: *mut sift_abi::PgNode,
     b: u64,
@@ -844,7 +794,6 @@ pub fn p_list_make4(
         (d) as usize as u64,
     ])
 }
-
 pub fn p_list_make5(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,

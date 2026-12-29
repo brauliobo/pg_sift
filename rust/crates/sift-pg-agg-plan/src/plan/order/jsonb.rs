@@ -18,11 +18,10 @@ use sift_agg_vexpr::jsonb_order::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
-use sift_pg_base::guard;
-use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::pg_try_call;
 use sift_pg_base::sys as pg;
+use sift_pg_base::{guard, host_result};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 use sift_planner::fusion_safety;
 unsafe extern "C" {
@@ -323,9 +322,6 @@ impl JsonOrderHost for OrderBridge {
         let xs = unsafe { (*(p as *const CAggPlan)).xseed };
         Ok(unsafe { (*xs).dim[d].mode as i32 })
     }
-    fn vatt_read(&mut self, p: PgPtr, attno: i32) -> Result<i32, Self::Err> {
-        read(|out, err| unsafe { sift_json_order_vatt(p as *const _, attno, out, err) })
-    }
     fn vatt_presence_leaf(&mut self, attno: i32) -> Result<i32, Self::Err> {
         if attno >= SIFT_AGG_JPRES_VATT && attno < SIFT_AGG_JPRES_VATT + SIFT_AGG_JVIRT_SPAN {
             Ok((attno - SIFT_AGG_JVIRT_VATT) % SIFT_AGG_JVIRT_SPAN)
@@ -343,16 +339,6 @@ impl JsonOrderHost for OrderBridge {
     fn member_conv_id(&mut self, p: PgPtr, read: i32) -> Result<i32, Self::Err> {
         let att = SIFT_AGG_JMEMBER_VATT + read - SIFT_AGG_JVIRT_SPAN;
         Ok(unsafe { sift_json_order_member(p as *const _, att) })
-    }
-    fn const_is_true_bool(&mut self, n: PgPtr) -> Result<bool, Self::Err> {
-        Ok(n != 0
-            && unsafe {
-                pg::pg_node_tag(n as *const _) == pg::pg_layout().t_const
-                    && pg::pg_const_value(n as *const _) != 0
-            })
-    }
-    fn expr_short_circuits(&mut self, n: PgPtr) -> Result<bool, Self::Err> {
-        self.walk_short_circuits(n)
     }
     fn expr_raising_vars(&mut self, p: PgPtr, n: PgPtr) -> Result<Vec<PgPtr>, Self::Err> {
         let mut all = Vec::new();
@@ -385,19 +371,6 @@ impl JsonOrderHost for OrderBridge {
         }
         Ok(out)
     }
-    fn case_info(&mut self, n: PgPtr) -> Result<(PgPtr, PgPtr, PgPtr), Self::Err> {
-        Ok((
-            native_ast::case_arg(n as *const _),
-            native_ast::case_arms(n as *const _),
-            native_ast::case_default(n as *const _),
-        ))
-    }
-    fn casewhen_info(&mut self, w: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err> {
-        Ok((
-            native_ast::when_expr(w as *const _),
-            native_ast::when_result(w as *const _),
-        ))
-    }
     fn coalesce_first(&mut self, n: PgPtr) -> Result<PgPtr, Self::Err> {
         Ok(unsafe {
             let args = pg::pg_coalesce_args(n as *const _);
@@ -412,9 +385,6 @@ impl JsonOrderHost for OrderBridge {
                 .map_or(0, |p| u64_p(p));
             (l, r)
         })
-    }
-    fn jsonexpr_formatted(&mut self, n: PgPtr) -> Result<PgPtr, Self::Err> {
-        Ok(unsafe { sift_json_order_formatted(n as *const _) })
     }
     fn expr_direct_children(
         &mut self,
@@ -435,15 +405,6 @@ impl JsonOrderHost for OrderBridge {
             Ok(sift_host::StackVec::from_slice(items))
         })
     }
-    fn contain_leaked_vars(&mut self, n: PgPtr) -> Result<bool, Self::Err> {
-        read(|out, err| unsafe { sift_json_order_leaked(n as *mut _, out, err) })
-    }
-    fn contain_subplans(&mut self, n: PgPtr) -> Result<bool, Self::Err> {
-        native_ast::subplans(n as *const _).map(|value| value != 0)
-    }
-    fn clause_cost(&mut self, p: PgPtr, ri: PgPtr) -> Result<f64, Self::Err> {
-        read(|out, err| unsafe { sift_json_order_cost(p as *const _, ri as *const _, out, err) })
-    }
     fn ri_info(
         &mut self,
         p: PgPtr,
@@ -462,6 +423,44 @@ impl JsonOrderHost for OrderBridge {
             ))
         }?;
         Ok(info)
+    }
+    fn vatt_read(&mut self, p: PgPtr, attno: i32) -> Result<i32, Self::Err> {
+        read(|out, err| unsafe { sift_json_order_vatt(p as *const _, attno, out, err) })
+    }
+    fn const_is_true_bool(&mut self, n: PgPtr) -> Result<bool, Self::Err> {
+        Ok(n != 0
+            && unsafe {
+                pg::pg_node_tag(n as *const _) == pg::pg_layout().t_const
+                    && pg::pg_const_value(n as *const _) != 0
+            })
+    }
+    fn expr_short_circuits(&mut self, n: PgPtr) -> Result<bool, Self::Err> {
+        self.walk_short_circuits(n)
+    }
+    fn case_info(&mut self, n: PgPtr) -> Result<(PgPtr, PgPtr, PgPtr), Self::Err> {
+        Ok((
+            native_ast::case_arg(n as *const _),
+            native_ast::case_arms(n as *const _),
+            native_ast::case_default(n as *const _),
+        ))
+    }
+    fn casewhen_info(&mut self, w: PgPtr) -> Result<(PgPtr, PgPtr), Self::Err> {
+        Ok((
+            native_ast::when_expr(w as *const _),
+            native_ast::when_result(w as *const _),
+        ))
+    }
+    fn jsonexpr_formatted(&mut self, n: PgPtr) -> Result<PgPtr, Self::Err> {
+        Ok(unsafe { sift_json_order_formatted(n as *const _) })
+    }
+    fn contain_leaked_vars(&mut self, n: PgPtr) -> Result<bool, Self::Err> {
+        read(|out, err| unsafe { sift_json_order_leaked(n as *mut _, out, err) })
+    }
+    fn contain_subplans(&mut self, n: PgPtr) -> Result<bool, Self::Err> {
+        native_ast::subplans(n as *const _).map(|value| value != 0)
+    }
+    fn clause_cost(&mut self, p: PgPtr, ri: PgPtr) -> Result<f64, Self::Err> {
+        read(|out, err| unsafe { sift_json_order_cost(p as *const _, ri as *const _, out, err) })
     }
     fn plan_json_vars(&mut self, p: PgPtr, clause: PgPtr) -> Result<PgPtr, Self::Err> {
         unsafe {

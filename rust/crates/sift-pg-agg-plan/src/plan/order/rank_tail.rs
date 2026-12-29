@@ -15,18 +15,6 @@ use sift_planner::sort_layout::{
     rank_encode_u64, rank_mask_byval, rank_should_demote,
 };
 #[inline]
-pub unsafe fn varlena_is_external(p: *const u8) -> bool {
-    unsafe { *p == 0x01 }
-}
-#[inline]
-pub unsafe fn varlena_is_extended(p: *const u8) -> bool {
-    unsafe { (*p & 0x03) != 0 }
-}
-#[inline]
-pub unsafe fn varlena_is_compressed(p: *const u8) -> bool {
-    unsafe { (*p & 0x03) == 0x02 }
-}
-#[inline]
 pub unsafe fn varlena_parts(p: *const u8) -> (*const u8, usize, usize) {
     unsafe {
         let b0 = *p;
@@ -539,4 +527,13 @@ pub unsafe fn rank_tie_sort(
         sift_apc_rank_cxt_delete(groupcxt);
         res
     }
+}
+pub unsafe fn varlena_is_external(p: *const u8) -> bool {
+    unsafe { *p == 0x01 }
+}
+pub unsafe fn varlena_is_extended(p: *const u8) -> bool {
+    unsafe { (*p & 0x03) != 0 }
+}
+pub unsafe fn varlena_is_compressed(p: *const u8) -> bool {
+    unsafe { (*p & 0x03) == 0x02 }
 }

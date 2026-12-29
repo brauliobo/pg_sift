@@ -29,10 +29,6 @@ pub use crate::plan::spill::ht::{
     shape_part_begin as sift_r3_shape_part_begin, spill_phase_visit as sift_r3_spill_phase_visit,
 };
 #[inline]
-pub(super) fn bf_create_temp() -> Result<*mut HostBufFile, SiftError> {
-    unsafe { pg_try_call(|| server::BufFileCreateTemp(false)) }
-}
-#[inline]
 pub(super) fn bf_write(f: *mut HostBufFile, ptr: *const u8, len: usize) -> Result<(), SiftError> {
     unsafe { pg_try_call(|| server::BufFileWrite(f, ptr, len)) }
 }
@@ -45,14 +41,6 @@ const fn spill_stage_cap(budget: u64, nparts: u32) -> u32 {
     spill_stage_cap_bytes(budget, nparts)
 }
 use self::spill_part_of as part_of;
-#[inline]
-pub fn rec_hash(rec: &[u8]) -> u64 {
-    spill_rec_hash(rec)
-}
-#[inline]
-pub fn rec_len(rec: &[u8]) -> u32 {
-    spill_rec_len(rec)
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SpillChunk {
@@ -304,31 +292,27 @@ pub unsafe fn gspill_new_inner(
 pub unsafe fn gspill_set_owned_inner(sp: *mut RsGroupSpill, slot: *mut sift_abi::HostSlot) {
     unsafe { (*sp).owned_slot = slot.cast() };
 }
-pub unsafe fn gspill_cxt_inner(sp: *const RsGroupSpill) -> *mut HostMemCtx {
-    unsafe { (*sp).cxt }
-}
-pub unsafe fn gspill_owned_inner(sp: *const RsGroupSpill) -> *mut sift_abi::PgNode {
-    unsafe { (*sp).owned_slot }
-}
 pub unsafe fn gspill_drop_mem_inner(p: *mut RsGroupSpill) {
     if !p.is_null() {
         drop(unsafe { Box::from_raw(p) });
     }
 }
 pub unsafe fn gspill_close_inner(sp: *mut RsGroupSpill) {
-    let s = unsafe { &mut *sp };
-    if let Some(run) = s.run.take()
-        && !run.sort.is_null()
-    {
-        unsafe { sift_r3_bsort_end(run.sort.cast()) };
-    }
-    for sub in &mut s.open {
-        if let Some(ss) = sub.as_mut() {
-            ss.close_files(&mut s.open_files);
+    unsafe {
+        let s = &mut *sp;
+        if let Some(run) = s.run.take()
+            && !run.sort.is_null()
+        {
+            sift_r3_bsort_end(run.sort.cast());
         }
-        *sub = None;
+        for sub in &mut s.open {
+            if let Some(ss) = sub.as_mut() {
+                ss.close_files(&mut s.open_files);
+            }
+            *sub = None;
+        }
+        s.top.close_files(&mut s.open_files);
     }
-    s.top.close_files(&mut s.open_files);
 }
 unsafe fn flush_ht_into_spill(
     s: &mut RsGroupSpill,
@@ -379,6 +363,21 @@ pub unsafe fn gspill_flush_inner(sp: *mut RsGroupSpill) -> Result<(), SiftError>
 }
 pub unsafe extern "C" fn sift_gspill_nparts(sp: *const sift_abi::handles::SiftGroupSpill) -> u32 {
     unsafe { (*sp.cast::<RsGroupSpill>()).top.nparts }
+}
+pub(super) fn bf_create_temp() -> Result<*mut HostBufFile, SiftError> {
+    unsafe { pg_try_call(|| server::BufFileCreateTemp(false)) }
+}
+pub fn rec_hash(rec: &[u8]) -> u64 {
+    spill_rec_hash(rec)
+}
+pub fn rec_len(rec: &[u8]) -> u32 {
+    spill_rec_len(rec)
+}
+pub unsafe fn gspill_cxt_inner(sp: *const RsGroupSpill) -> *mut HostMemCtx {
+    unsafe { (*sp).cxt }
+}
+pub unsafe fn gspill_owned_inner(sp: *const RsGroupSpill) -> *mut sift_abi::PgNode {
+    unsafe { (*sp).owned_slot }
 }
 pub unsafe fn sift_gspill_bytes(sp: *const sift_abi::handles::SiftGroupSpill) -> u64 {
     unsafe { (*sp.cast::<RsGroupSpill>()).bytes }

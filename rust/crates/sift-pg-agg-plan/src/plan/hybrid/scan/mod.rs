@@ -24,8 +24,7 @@ use crate::plan::hybrid::store::{
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::host::S1Io;
 use crate::plan::s1::hybrid::custom_scan;
-use core::ffi::c_int;
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::pg::{NUMERICOID, TEXTOID, UUIDOID, VARCHAROID, VARHDRSZ};
 use sift_host::SiftError;
@@ -34,8 +33,7 @@ use sift_planner::hybrid_scan::SIFT_OFFMASK_WORDS;
 const SIFT_COLD_BAD_FLAGS: u32 = (1 << 0) | (1 << 1);
 const GSEL_EMPTY: u32 = 0;
 const GSEL_SPARSE_SEL: u32 = 2;
-use crate::abi::consts::INT4ARRAYOID;
-use crate::abi::consts::INT8ARRAYOID;
+use crate::abi::consts::{INT4ARRAYOID, INT8ARRAYOID};
 use crate::plan::consts::SELF_ITEM_POINTER_ATTNO_INT as SELF_ITEM_POINTER_ATTNO;
 fn setup_columns(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<(), SiftError> {
     unsafe {

@@ -1,10 +1,6 @@
 use super::*;
 use crate::plan::consts::LIMIT_OPTION_COUNT;
-use crate::plan::host::client::fd_get;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::read;
+use crate::plan::host::client::{fd_get, fd_ptr, fd_set, fd_set_ptr, read};
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, pg};
 use core::ptr;
@@ -337,14 +333,6 @@ pub struct ElementPlan {
     pub map: *mut sift_abi::PgNode,
     pub stream: i32,
 }
-pub fn element_plan(plan: *mut sift_abi::PgNode) -> ElementPlan {
-    ElementPlan {
-        spec: fd_addr(plan, FD_AGGPLAN_SPEC),
-        relation: fd_ptr(plan, FD_AGGPLAN_ELEM_REL),
-        map: fd_ptr(plan, FD_AGGPLAN_ELEM_MAP),
-        stream: fd_get(plan, FD_AGGPLAN_ELEM_STREAM) as i32,
-    }
-}
 pub fn aggregate_ops(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> {
     let p = a;
     Ok(fd_batch(
@@ -381,9 +369,6 @@ pub fn aggregate_flags(a: *mut sift_abi::PgNode) -> Result<[u64; 4], SiftError> 
         (ps) as usize as u64,
         ddi,
     ])
-}
-pub fn attribute(a: *mut sift_abi::PgNode, b: u64) -> Result<[u64; 4], SiftError> {
-    Ok(super::super::ext::tupdesc_attr(a, b)?)
 }
 pub fn update_state(
     a: *mut sift_abi::PgNode,
@@ -574,3 +559,14 @@ const AGG_PLAN_FIELDS: [u16; 4] = [
     FD_AGGPLAN_OUT,
     FD_AGGPLAN_XSEED,
 ];
+pub fn element_plan(plan: *mut sift_abi::PgNode) -> ElementPlan {
+    ElementPlan {
+        spec: fd_addr(plan, FD_AGGPLAN_SPEC),
+        relation: fd_ptr(plan, FD_AGGPLAN_ELEM_REL),
+        map: fd_ptr(plan, FD_AGGPLAN_ELEM_MAP),
+        stream: fd_get(plan, FD_AGGPLAN_ELEM_STREAM) as i32,
+    }
+}
+pub fn attribute(a: *mut sift_abi::PgNode, b: u64) -> Result<[u64; 4], SiftError> {
+    Ok(super::super::ext::tupdesc_attr(a, b)?)
+}

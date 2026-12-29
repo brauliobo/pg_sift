@@ -1,5 +1,4 @@
-use crate::guard::opt_slice;
-use crate::guard::opt_slice_mut;
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::{sift_conn_keys_free, sift_conn_why_name};
 use crate::hooks::{sift_explain_begin, sift_explain_end, sift_explain_int};
 use crate::plan::abi::join::SIFT_STAR_MAX_DIMS;

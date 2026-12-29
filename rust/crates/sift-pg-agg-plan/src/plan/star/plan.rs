@@ -4,19 +4,15 @@
 
 use crate::hooks::pg_fields;
 use crate::plan::cte::tree;
-use crate::plan::s1::ast;
-use crate::plan::s1::star_plan;
+use crate::plan::s1::{ast, star_plan};
 use crate::plan::star::plan_core;
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use sift_abi::{PgList, PgNode};
 use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
-use sift_cost::star::plan::star_hoist_dim_ok;
-use sift_cost::star::plan::star_hoist_param_ok;
-use sift_cost::star::plan::star_hoist_pick_dim;
+use sift_cost::star::plan::{star_hoist_dim_ok, star_hoist_param_ok, star_hoist_pick_dim};
 use sift_host::SiftError;
 
 use crate::plan::s1::host::{S1Io, handle, s1_enter};

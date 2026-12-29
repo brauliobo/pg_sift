@@ -18,16 +18,13 @@ use crate::plan::bridge::pg::{
     list_to_vec,
 };
 use crate::plan::consts::AGG_REFUSE_NO_SOURCE;
-use crate::plan::host::client::field_pointer;
-use crate::plan::host::client::read;
+use crate::plan::host::client::{field_pointer, read};
 use crate::plan::host::fields::{
     FD_SIFTSCOPEOPS_TOPK_PATHS, FD_SIFTSCOPEOPS_UPPER_PATHS, FD_SIFTSTOREOPS_SCOPE,
 };
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::set;
+use crate::plan::host::rewrite::{catalog, set};
 use crate::plan::host::snapshot;
+use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::ir::extract_grain::distinct_paths_impl;
 use crate::plan::join::push::join_push_paths_impl;
 use crate::plan::node::misc::sift_agg_numeric_paths;

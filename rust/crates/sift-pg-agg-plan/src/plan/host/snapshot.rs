@@ -220,14 +220,6 @@ pub(crate) struct ApPathSettings {
 unsafe extern "C" {
     fn sift_ap_path_settings(out: *mut ApPathSettings);
 }
-#[inline]
-pub(crate) fn path_settings() -> ApPathSettings {
-    cached_plan_setting(
-        || PATH_SETTINGS_CACHE.with(Cell::get),
-        |v| PATH_SETTINGS_CACHE.with(|c| c.set(v)),
-        sift_ap_path_settings,
-    )
-}
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub(crate) struct ApStoreSettings {
@@ -273,14 +265,6 @@ pub(crate) struct ApScanSettings {
 unsafe extern "C" {
     fn sift_ap_scan_settings(out: *mut ApScanSettings);
 }
-#[inline]
-pub(crate) fn scan_settings() -> ApScanSettings {
-    cached_plan_setting(
-        || SCAN_SETTINGS_CACHE.with(Cell::get),
-        |v| SCAN_SETTINGS_CACHE.with(|c| c.set(v)),
-        sift_ap_scan_settings,
-    )
-}
 unsafe extern "C" {
     pub(crate) fn sift_ap_set_without_agg(value: bool);
 }
@@ -295,4 +279,18 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     pub(crate) fn sift_ap_count_legs();
+}
+pub(crate) fn path_settings() -> ApPathSettings {
+    cached_plan_setting(
+        || PATH_SETTINGS_CACHE.with(Cell::get),
+        |v| PATH_SETTINGS_CACHE.with(|c| c.set(v)),
+        sift_ap_path_settings,
+    )
+}
+pub(crate) fn scan_settings() -> ApScanSettings {
+    cached_plan_setting(
+        || SCAN_SETTINGS_CACHE.with(Cell::get),
+        |v| SCAN_SETTINGS_CACHE.with(|c| c.set(v)),
+        sift_ap_scan_settings,
+    )
 }

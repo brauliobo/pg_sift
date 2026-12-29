@@ -4,10 +4,8 @@ use crate::ile::safety_pred::lut_subplan_ok;
 use crate::pg::externs::hash_destroy;
 use crate::plan::cte::cols_api;
 use crate::plan::expr::lower::sift_agg_vexpr_quals;
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set};
+use crate::plan::host::client::{fd_ptr, fd_set_ptr, field_pointer};
 use crate::plan::host::fields::*;
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, operations, pg};
@@ -159,10 +157,12 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
     let (sub, k) = (a.action, a.hook);
     if sub == 0 && k == 1 {
         let fc = a.query;
-        let mut ra = crate::plan::host::operations::ApPlanHooks::default();
-        ra.action = 0;
-        ra.hook = 1;
-        ra.query = fc;
+        let mut ra = crate::plan::host::operations::ApPlanHooks {
+            action: 0,
+            hook: 1,
+            query: fc,
+            ..Default::default()
+        };
         operations::pg_plan_hooks(&mut ra)?;
         let (raw, sql) = (ra.query, ra.sql);
         let stmt = field_pointer(raw, FD_RAWSTMT_STMT);

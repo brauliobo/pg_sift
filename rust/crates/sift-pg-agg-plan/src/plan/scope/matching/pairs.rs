@@ -2,8 +2,7 @@ use super::*;
 use crate::guard;
 use crate::plan::host::scope::summary;
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::cat;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{cat, nodes};
 use core::ffi::c_void;
 pub fn paths_exclusive(legs: &[CSiftScopeLeg; 2]) -> Result<bool, SiftError> {
     let rel = cat::table_open(u64::from(legs[0].rel))?;
@@ -595,13 +594,12 @@ pub fn match_planned(
     }
 }
 pub fn match_pairs_table_oid(p: &CScopePlan) -> Result<u32, SiftError> {
-    let pl = p;
-    let rte = if !pl.pairs_query.is_null() {
-        list_nth(scope_pg::query_shape(pl.pairs_query.cast())?[1], 0)? as usize
+    let rte = if !p.pairs_query.is_null() {
+        list_nth(scope_pg::query_shape(p.pairs_query.cast())?[1], 0)? as usize
             as *mut sift_abi::PgNode
     } else {
-        let pid = scope_pg::relation_base(pl.pairs.cast())?.0 as u32;
-        rte_fetch(pl.root.cast(), pid)?
+        let pid = scope_pg::relation_base(p.pairs.cast())?.0 as u32;
+        rte_fetch(p.root.cast(), pid)?
     };
     Ok(scope_pg::range_relation(rte)?.0 as u32)
 }

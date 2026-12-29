@@ -1,7 +1,6 @@
 use crate::guard::opt_slice;
 use crate::plan::abi::scope::CSiftScopeWeights;
-use crate::plan::scope::pg::exec;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{guc_snapshot, scope_pg_call};
 use crate::plan::scope::scan::{scan_fold_scaled, scan_weigh_rows, weight_lookup_nonbyval};
 use core::ffi::c_void;

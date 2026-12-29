@@ -67,26 +67,28 @@ pub unsafe fn sift_rs_radix_take_chunk(
     pool_next: *mut u32,
     pool_end: *mut u32,
 ) -> u32 {
-    let (pn, pe) = unsafe { (&mut *pool_next, &mut *pool_end) };
-    if *pn >= max_chunks {
-        return SIFT_RADIX_NO_CHUNK;
-    }
-    if *pn == *pe {
-        let batch = if max_chunks >= SIFT_RADIX_BATCH_POOL * n_participants {
-            SIFT_RADIX_CHUNK_BATCH
+    unsafe {
+        let (pn, pe) = (&mut *pool_next, &mut *pool_end);
+        if *pn >= max_chunks {
+            return SIFT_RADIX_NO_CHUNK;
+        }
+        if *pn == *pe {
+            let batch = if max_chunks >= SIFT_RADIX_BATCH_POOL * n_participants {
+                SIFT_RADIX_CHUNK_BATCH
+            } else {
+                1
+            };
+            let got = (*next_free_chunk).fetch_add(batch, Ordering::SeqCst);
+            *pn = got;
+            *pe = got.saturating_add(batch);
+        }
+        if *pn < max_chunks {
+            let idx = *pn;
+            *pn += 1;
+            idx
         } else {
-            1
-        };
-        let got = unsafe { (*next_free_chunk).fetch_add(batch, Ordering::SeqCst) };
-        *pn = got;
-        *pe = got.saturating_add(batch);
-    }
-    if *pn < max_chunks {
-        let idx = *pn;
-        *pn += 1;
-        idx
-    } else {
-        SIFT_RADIX_NO_CHUNK
+            SIFT_RADIX_NO_CHUNK
+        }
     }
 }
 pub unsafe fn sift_rs_radix_reserve_fast(
@@ -188,8 +190,7 @@ pub unsafe fn sift_rs_dist_fill_value(
 }
 pub unsafe fn sift_rs_par_dist_lean_aggs(spec: *const sift_abi::PgNode) -> bool {
     unsafe {
-        use sift_abi::agg::SAGG_AVG_DISTINCT;
-        use sift_abi::agg::SAGG_SUM_DISTINCT;
+        use sift_abi::agg::{SAGG_AVG_DISTINCT, SAGG_SUM_DISTINCT};
         let base = spec.cast::<u8>();
         let (naggs, agg_ptr, nsets) = (
             *base.add(SPEC_OFF_NAGGS).cast::<i32>(),

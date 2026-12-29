@@ -1,8 +1,6 @@
 use super::first_path::sgc_meta;
-use crate::hooks::pg_children_iter;
-use crate::hooks::pg_fields;
-use crate::plan::consts::F_ARRAY_AGG_ANYNONARRAY;
-use crate::plan::consts::PG_CATALOG_NAMESPACE;
+use crate::hooks::{pg_children_iter, pg_fields};
+use crate::plan::consts::{F_ARRAY_AGG_ANYNONARRAY, PG_CATALOG_NAMESPACE};
 use crate::plan::join::pg::u64_p;
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
@@ -12,8 +10,7 @@ use crate::plan::node::{
 };
 use core::ffi::{CStr, c_char, c_void};
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use sift_abi::{PgList, PgNode};
 use sift_agg_vexpr::agg_root::order_row_bound;
 use sift_col_am::order_latest::{
     LatestHost, SIFT_CUT_DENSE, SIFT_CUT_NONE, SIFT_CUT_RANK, SIFT_CUT_ROWS,
@@ -143,24 +140,12 @@ fn make_var_or_te(
     Ok(a.arg3)
 }
 impl LatestHost for RsLatestHost {
-    fn q_is_select_with_jointree(&mut self, q: u64) -> Result<bool, SiftError> {
-        Ok((native_ast::query_flags(q as *const _) & 3) == 3)
-    }
-    fn q_fromlist(&mut self, q: u64) -> Result<u64, SiftError> {
-        Ok(native_ast::fromlist(q as *const _))
-    }
     fn q_quals_implicit(&mut self, q: u64) -> Result<u64, SiftError> {
         let raw = native_ast::quals(q as *const _) as usize as *mut PgNode;
         if raw.is_null() {
             return Ok(0);
         }
         native_ast::implicit(raw.cast_const())
-    }
-    fn list_len(&mut self, list: u64) -> Result<usize, SiftError> {
-        Ok(pg_fields::length(list as *const _) as usize)
-    }
-    fn list_nth(&mut self, list: u64, idx: usize) -> Result<u64, SiftError> {
-        Ok(native_ast::nth(list as *const _, idx as i64))
     }
     fn node_is_rtr(&mut self, node: u64) -> Result<Option<u32>, SiftError> {
         if pg_fields::tag(node as *const _) != LATEST_TAG_RTR {
@@ -192,15 +177,6 @@ impl LatestHost for RsLatestHost {
         let sub = pg_fields::subquery(rte.cast_const());
         Ok((!sub.is_null()).then_some(((rte) as usize as u64, (sub) as usize as u64)))
     }
-    fn sub_has_window_funcs(&mut self, sub: u64) -> Result<bool, SiftError> {
-        Ok(((native_ast::query_flags(sub as *const _) >> 2) & 1) != 0)
-    }
-    fn row_bound(&mut self, qual: u64, rti: u32) -> Result<Option<(i16, i64)>, SiftError> {
-        row_bound_res(qual as usize as *mut PgNode, rti)
-    }
-    fn sub_tlist(&mut self, sub: u64) -> Result<u64, SiftError> {
-        Ok(native_ast::targets(sub as *const _))
-    }
     fn te_info(&mut self, te: u64) -> Result<(u64, bool, u32), SiftError> {
         let expr = pg_fields::target_expr(te as *const _).cast::<c_void>();
         let fl = pg_fields::target_info(te as *const _);
@@ -224,9 +200,6 @@ impl LatestHost for RsLatestHost {
             F_DENSE_RANK => SIFT_CUT_DENSE,
             _ => SIFT_CUT_NONE,
         })
-    }
-    fn count_window_funcs(&mut self, tlist: u64) -> Result<i32, SiftError> {
-        count_wf_res(tlist)
     }
     fn sub_single_window_clause(
         &mut self,
@@ -290,9 +263,6 @@ impl LatestHost for RsLatestHost {
             && pg_fields::limit(sub as *const _).is_null()
             && !(native_ast::volatile(sub as *const _)? != 0))
     }
-    fn sgc_expr(&mut self, sgc: u64, tlist: u64) -> Result<u64, SiftError> {
-        native_ast::sort_expr(sgc as *const _, tlist as *const _)
-    }
     fn expr_type_mod_texteq(&mut self, expr: u64) -> Result<(u32, i32, bool), SiftError> {
         let t = native_ast::expr_type(expr as *const _)? as u32;
         let m = (native_ast::typmod(expr as *const _)? as i64) as i32;
@@ -304,9 +274,6 @@ impl LatestHost for RsLatestHost {
         let t = native_ast::expr_type(expr as *const _)?;
         let c = native_ast::collation(expr as *const _)?;
         native_ast::image_equal((t) as u32, (c) as u32).map(|value| value != 0)
-    }
-    fn expr_equal(&mut self, a: u64, b: u64) -> Result<bool, SiftError> {
-        native_ast::equal(a as *const _, b as *const _).map(|value| value != 0)
     }
     fn expr_col_shape(&mut self, expr: u64) -> Result<(bool, bool, bool, i32), SiftError> {
         let t = native_ast::expr_type(expr as *const _)?;
@@ -321,12 +288,6 @@ impl LatestHost for RsLatestHost {
             1
         };
         Ok((arr_ok, is_rt, is_re, fc))
-    }
-    fn has_sgref(&mut self, sgref: u32, clause_list: u64) -> Result<bool, SiftError> {
-        Ok(native_ast::has_sortref(u32::from(sgref), clause_list as *const _) != 0)
-    }
-    fn sgc_ref(&mut self, sgc: u64) -> Result<u32, SiftError> {
-        Ok(native_ast::sortref(sgc as *const _) as u32)
     }
     fn build_cut_query(
         &mut self,
@@ -727,6 +688,42 @@ impl LatestHost for RsLatestHost {
         }
         .run()?;
         Ok(u64_p(wa.arg2))
+    }
+    fn q_is_select_with_jointree(&mut self, q: u64) -> Result<bool, SiftError> {
+        Ok((native_ast::query_flags(q as *const _) & 3) == 3)
+    }
+    fn q_fromlist(&mut self, q: u64) -> Result<u64, SiftError> {
+        Ok(native_ast::fromlist(q as *const _))
+    }
+    fn list_len(&mut self, list: u64) -> Result<usize, SiftError> {
+        Ok(pg_fields::length(list as *const _) as usize)
+    }
+    fn list_nth(&mut self, list: u64, idx: usize) -> Result<u64, SiftError> {
+        Ok(native_ast::nth(list as *const _, idx as i64))
+    }
+    fn sub_has_window_funcs(&mut self, sub: u64) -> Result<bool, SiftError> {
+        Ok(((native_ast::query_flags(sub as *const _) >> 2) & 1) != 0)
+    }
+    fn row_bound(&mut self, qual: u64, rti: u32) -> Result<Option<(i16, i64)>, SiftError> {
+        row_bound_res(qual as usize as *mut PgNode, rti)
+    }
+    fn sub_tlist(&mut self, sub: u64) -> Result<u64, SiftError> {
+        Ok(native_ast::targets(sub as *const _))
+    }
+    fn count_window_funcs(&mut self, tlist: u64) -> Result<i32, SiftError> {
+        count_wf_res(tlist)
+    }
+    fn sgc_expr(&mut self, sgc: u64, tlist: u64) -> Result<u64, SiftError> {
+        native_ast::sort_expr(sgc as *const _, tlist as *const _)
+    }
+    fn expr_equal(&mut self, a: u64, b: u64) -> Result<bool, SiftError> {
+        native_ast::equal(a as *const _, b as *const _).map(|value| value != 0)
+    }
+    fn has_sgref(&mut self, sgref: u32, clause_list: u64) -> Result<bool, SiftError> {
+        Ok(native_ast::has_sortref(u32::from(sgref), clause_list as *const _) != 0)
+    }
+    fn sgc_ref(&mut self, sgc: u64) -> Result<u32, SiftError> {
+        Ok(native_ast::sortref(sgc as *const _) as u32)
     }
 }
 pub unsafe extern "C" fn sift_agg_window_cut(q: *mut c_void) -> bool {

@@ -8,13 +8,12 @@ use crate::plan::join::batch_pipe::{
     batch_put_value, pipe_batch_eval_filters, pipe_batch_free, pipe_batch_init,
     pipe_batch_slot_cols, sift_batch_unregister,
 };
-use crate::plan::join::pg::JoinScanStep;
-use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
     CSiftBatchFilter, cscan_end_owned, list_append, list_len, list_make_ptrs, list_nth,
     list_nth_int, mcxt_delete, mcxt_reset, p_u64, pg_cfi, pg_equal, pg_expr_type, pg_own_box,
     pump_pipe_batch,
 };
+use crate::plan::join::pg::{JoinScanStep, u64_p};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;

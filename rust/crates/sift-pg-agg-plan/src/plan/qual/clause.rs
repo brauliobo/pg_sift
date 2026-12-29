@@ -1,24 +1,20 @@
 use crate::abi::consts::{
     SIFT_CLAUSE_MAX_PREDS, SPK_F64, SPK_INT, SPK_STR, SPO_IN, SPO_IS_NULL, SPO_NE, SPO_NOT_NULL,
 };
-use crate::hooks::pg_fields;
-use crate::hooks::sift_in_set_build;
+use crate::hooks::{pg_fields, sift_in_set_build};
 use crate::hooks::{sift_like_needle_borrow, sift_like_parse};
 use crate::plan::consts::{SIFT_LIKE_OTHER, SPO_EQ};
 use crate::plan::expr::compile;
 use crate::plan::qual::predicate_map::{filter_num_map, filter_op_of, filter_pred_kind};
 use crate::plan::s1::ast;
 use crate::plan::s1::host::{S1Io, pg_make_i32_const, pg_make_null_const};
-use core::ffi::c_int;
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::ptr;
-use core::slice;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use core::{ptr, slice};
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT};
 use sift_abi::agg::{SPO_LIKE, SPO_NOT_IN};
 use sift_abi::pg::{BOOLOID, DATEOID, FLOAT4OID, INT2OID, INT4OID, NUMERICOID, TEXTOID};
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggSpec, SIFT_AGG_MAX_FCOLS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;

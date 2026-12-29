@@ -503,9 +503,6 @@ pub fn sift_rs_maint_pool_name(pid: i32, live_pool: u8, tier: u32) -> *const c_c
         HEAVY.as_ptr()
     }
 }
-pub fn sift_rs_maint_rebuild_reasons(mask: u16, buf: *mut c_char, buf_len: usize) -> usize {
-    write_opt_cstr(format_rebuild_reasons(mask), buf, buf_len)
-}
 fn mode_from_u32(v: u32) -> MaintMode {
     match v {
         1 => MaintMode::Local,
@@ -549,6 +546,9 @@ fn format_diag_blocker(
         max_worker_processes,
     });
     write_opt_cstr(msg, buf, buf_len)
+}
+pub fn sift_rs_maint_rebuild_reasons(mask: u16, buf: *mut c_char, buf_len: usize) -> usize {
+    write_opt_cstr(format_rebuild_reasons(mask), buf, buf_len)
 }
 pub fn sift_rs_maint_capacity_blocker(
     diag: &CMaintDiag,

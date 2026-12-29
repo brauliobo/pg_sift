@@ -248,7 +248,14 @@ nothrow_request!(ListFreeDeep { arg0: *mut sift_abi::PgNode } |a| { externs::lis
 direct_request!(ListMake1 { arg0: *mut sift_abi::PgNode, value0: u64 } |a| { a.value0 = u64_p(server::lappend(ptr::null_mut(), sift_pg_agg_exec::abi::pg_sys::makeString(sift_pg_agg_exec::abi::pg_sys::pstrdup(a.arg0.cast())).cast())); });
 pg_request!(ListMake5, sift_pg_plan_list_make5, out arg0: *mut sift_abi::PgNode, in number1: i64, in number2: i64, in number3: i64, in value0: u64);
 pg_request!(LookupTypeCache, sift_pg_plan_lookup_type_cache, out value0: u64);
-pg_request!(LookupTypeCache66, sift_pg_plan_lookup_type_cache_6_6, out value0: u64);
+direct_request!(
+    LookupTypeCache66 { value0: u64 } | a | {
+        a.value0 = u64_p(externs::lookup_type_cache(
+            a.value0 as u32,
+            crate::plan::abi::rewrite::TYPECACHE_RANGE_INFO,
+        ));
+    }
+);
 pg_request!(MakeNode, sift_pg_plan_make_node, in arg0: *mut sift_abi::PgNode, out arg1: *mut sift_abi::PgNode);
 pg_request!(MakeVar, sift_pg_plan_make_var, in number1: i64, out value0: u64, in value1: u64);
 pg_request!(MayUnion, sift_pg_plan_may_union, in arg0: *mut sift_abi::PgNode, in arg1: *mut sift_abi::PgNode, out value0: u64);

@@ -58,14 +58,6 @@ pub fn stop_dim_of(p: &CSiftAggPipe) -> usize {
     }
 }
 #[inline]
-pub fn agg_kind_reads_col(kind: u32) -> bool {
-    kind != SAGG_COUNT_STAR && kind != SAGG_GROUPING
-}
-#[inline]
-pub fn agg_is_gen(kind: u32) -> bool {
-    kind == SAGG_GEN_PG || kind == SAGG_OSA
-}
-#[inline]
 fn update_bs_count(bs: &mut CSiftBatchSel) -> u16 {
     let (active, all) = count_active(&bs.mask, bs.n_raw);
     bs.n_active = active;
@@ -112,11 +104,9 @@ impl PipeBridge {
             series_buf: [0u64; 16],
         }
     }
-    #[inline]
     fn p(&self) -> &CSiftAggPipe {
         unsafe { &*self.pipe }
     }
-    #[inline]
     fn p_mut(&mut self) -> &mut CSiftAggPipe {
         unsafe { &mut *self.pipe }
     }
@@ -218,15 +208,6 @@ impl PipeHost for PipeBridge {
                 }
             }
         }
-    }
-    fn batch_n_active(&self, b: usize) -> u16 {
-        unsafe { (*(*(b as *const CSiftAggPipeBatch)).bs).n_active }
-    }
-    fn batch_n_raw(&self, b: usize) -> u16 {
-        unsafe { (*(*(b as *const CSiftAggPipeBatch)).bs).n_raw }
-    }
-    fn batch_is_lvl0(&self, b: usize) -> bool {
-        b == self.p().lvl[0] as usize
     }
     fn init_lvl0_fact(&mut self, fact: usize, bs: usize) -> Result<usize, Self::Err> {
         unsafe {
@@ -657,5 +638,20 @@ impl PipeHost for PipeBridge {
         let mut a = CPipePgArgs::default();
         call_pg(self.pipe, crate::hooks::pipe_free_residuals, &mut a)
     }
+    fn batch_n_active(&self, b: usize) -> u16 {
+        unsafe { (*(*(b as *const CSiftAggPipeBatch)).bs).n_active }
+    }
+    fn batch_n_raw(&self, b: usize) -> u16 {
+        unsafe { (*(*(b as *const CSiftAggPipeBatch)).bs).n_raw }
+    }
+    fn batch_is_lvl0(&self, b: usize) -> bool {
+        b == self.p().lvl[0] as usize
+    }
 }
 pub use crate::plan::node::pipe::exports::*;
+pub fn agg_kind_reads_col(kind: u32) -> bool {
+    kind != SAGG_COUNT_STAR && kind != SAGG_GROUPING
+}
+pub fn agg_is_gen(kind: u32) -> bool {
+    kind == SAGG_GEN_PG || kind == SAGG_OSA
+}

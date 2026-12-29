@@ -8,8 +8,7 @@ use crate::plan::join::lookup_found::CSiftConnKeys;
 use crate::plan::scope::match_driver::sift_agg_scope_match_two_paths;
 use crate::plan::scope::matching::{key_clause, pred_implied, scope_quals};
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::cat;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, bms_is_member, bms_is_subset, copy_obj, cost_snapshot, expr_eq,
     expr_type_mod_coll, guc_snapshot, lappend, list_free, list_len, list_make1, list_nth,

@@ -19,8 +19,7 @@ use crate::plan::node::{pg_alloc_cx, pg_gucs, pg_realloc, rs_out, rs_void};
 use crate::plan::spill::ht::{
     gspill_free_res, gspill_iter_begin_res, gspill_iter_end_res, gspill_iter_next_res,
 };
-use core::ffi::c_int;
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
@@ -235,26 +234,6 @@ pub fn host_code_grow(a: &mut CGrpArgs) -> Result<(), SiftError> {
         Ok(())
     }
 }
-fn table_update(a: &CGrpArgs, step: c_int) -> ca::GroupUpdate {
-    ca::GroupUpdate {
-        oid0: 16,
-        index0: step,
-        oid1: a.u32_a,
-        arg0: a.g.cast(),
-        arg1: a.set.cast(),
-        arg2: a.ptr_a.cast(),
-        ..Default::default()
-    }
-}
-pub fn host_ht_reserve_batch(a: &mut CGrpArgs) -> Result<(), SiftError> {
-    table_update(a, 1).execute()
-}
-pub fn host_ht_upsert_batch(a: &mut CGrpArgs) -> Result<(), SiftError> {
-    table_update(a, 2).execute()
-}
-pub fn host_str_batch_upsert(a: &mut CGrpArgs) -> Result<(), SiftError> {
-    table_update(a, 3).execute()
-}
 pub fn host_wide_upsert(a: &mut CGrpArgs) -> Result<(), SiftError> {
     unsafe {
         let g_ptr = a.g;
@@ -278,9 +257,6 @@ pub fn host_wide_upsert(a: &mut CGrpArgs) -> Result<(), SiftError> {
         }
         Ok(())
     }
-}
-pub fn host_ht_presize(a: &mut CGrpArgs) -> Result<(), SiftError> {
-    table_update(a, 4).execute()
 }
 pub fn host_scan_sink(a: &mut CGrpArgs) -> Result<(), SiftError> {
     unsafe {
@@ -458,10 +434,6 @@ pub fn host_free_host(a: &mut CGrpArgs) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub fn host_hash_mem_limit(a: &mut CGrpArgs) -> Result<(), SiftError> {
-    a.u64_a = pg_gucs()?.value2;
-    Ok(())
-}
 pub fn host_new_tail(a: &mut CGrpArgs) -> Result<(), SiftError> {
     unsafe {
         let g_ptr = a.g;
@@ -549,6 +521,85 @@ pub fn host_gen_reset_tmp(a: &mut CGrpArgs) -> Result<(), SiftError> {
 }
 
 /* ---- 15 SiftAggGroup public C-ABI entrypoints ---- */
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_group_update(
+    g: *mut CSiftAggGroup,
+    bs: *const CSiftBatchSel,
+    keyvec: *const *const CSiftVec,
+    argvec: *const *const CSiftVec,
+) {
+    rs_void(|| unsafe { group_update_set_run(g, -1, bs, keyvec, argvec) });
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_group_new(
+    spec: *const CSiftAggSpec,
+    cx: *mut HostMemCtx,
+    desc: *mut sift_abi::PgTupleDesc,
+) -> *mut CSiftAggGroup {
+    let desc: *mut sift_abi::PgNode = desc.cast();
+    rs_out(|| unsafe { group_new_run(spec, cx, desc, 0, true) })
+}
+pub unsafe extern "C" fn sift_agg_group_new_within(
+    spec: *const CSiftAggSpec,
+    cx: *mut HostMemCtx,
+    desc: *mut sift_abi::PgTupleDesc,
+    budget: u64,
+) -> *mut CSiftAggGroup {
+    let desc: *mut sift_abi::PgNode = desc.cast();
+    rs_out(|| unsafe { group_new_run(spec, cx, desc, budget, false) })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_group_finish(g: *mut CSiftAggGroup) {
+    rs_void(|| unsafe { group_finish_run(g) });
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_group_next(
+    g: *mut CSiftAggGroup,
+    values: *mut usize,
+    isnull: *mut bool,
+) -> bool {
+    rs_out(|| unsafe { group_next_run(g, values, isnull) })
+}
+pub unsafe extern "C" fn group_tables_next(
+    g: *mut CSiftAggGroup,
+    values: *mut usize,
+    isnull: *mut bool,
+) -> bool {
+    rs_out(|| unsafe {
+        crate::plan::group::driver::lifecycle::tables_next_inner(g, values.cast::<u64>(), isnull)
+    })
+}
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sift_agg_group_free(g: *mut CSiftAggGroup) {
+    rs_void(|| unsafe { group_free_run(g) });
+}
+fn table_update(a: &CGrpArgs, step: c_int) -> ca::GroupUpdate {
+    ca::GroupUpdate {
+        oid0: 16,
+        index0: step,
+        oid1: a.u32_a,
+        arg0: a.g.cast(),
+        arg1: a.set.cast(),
+        arg2: a.ptr_a.cast(),
+        ..Default::default()
+    }
+}
+pub fn host_ht_reserve_batch(a: &mut CGrpArgs) -> Result<(), SiftError> {
+    table_update(a, 1).execute()
+}
+pub fn host_ht_upsert_batch(a: &mut CGrpArgs) -> Result<(), SiftError> {
+    table_update(a, 2).execute()
+}
+pub fn host_str_batch_upsert(a: &mut CGrpArgs) -> Result<(), SiftError> {
+    table_update(a, 3).execute()
+}
+pub fn host_ht_presize(a: &mut CGrpArgs) -> Result<(), SiftError> {
+    table_update(a, 4).execute()
+}
+pub fn host_hash_mem_limit(a: &mut CGrpArgs) -> Result<(), SiftError> {
+    a.u64_a = pg_gucs()?.value2;
+    Ok(())
+}
 pub unsafe fn fold_row(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
@@ -574,15 +625,6 @@ pub unsafe fn group_grouped_slots(
         )
     })
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_update(
-    g: *mut CSiftAggGroup,
-    bs: *const CSiftBatchSel,
-    keyvec: *const *const CSiftVec,
-    argvec: *const *const CSiftVec,
-) {
-    rs_void(|| unsafe { group_update_set_run(g, -1, bs, keyvec, argvec) });
-}
 pub unsafe fn group_merge_acc(
     g: *mut CSiftAggGroup,
     a: *const CSiftAggCall,
@@ -601,49 +643,6 @@ pub unsafe fn sift_agg_group_scan_sink(
 ) {
     rs_void(|| unsafe { group_scan_sink_run(g, put, arg) });
 }
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_new(
-    spec: *const CSiftAggSpec,
-    cx: *mut HostMemCtx,
-    desc: *mut sift_abi::PgTupleDesc,
-) -> *mut CSiftAggGroup {
-    let desc: *mut sift_abi::PgNode = desc.cast();
-    rs_out(|| unsafe { group_new_run(spec, cx, desc, 0, true) })
-}
-pub unsafe extern "C" fn sift_agg_group_new_within(
-    spec: *const CSiftAggSpec,
-    cx: *mut HostMemCtx,
-    desc: *mut sift_abi::PgTupleDesc,
-    budget: u64,
-) -> *mut CSiftAggGroup {
-    let desc: *mut sift_abi::PgNode = desc.cast();
-    rs_out(|| unsafe { group_new_run(spec, cx, desc, budget, false) })
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_finish(g: *mut CSiftAggGroup) {
-    rs_void(|| unsafe { group_finish_run(g) });
-}
 pub unsafe fn sift_agg_group_may_overflow(g: *const CSiftAggGroup) -> bool {
     rs_out(|| unsafe { group_may_overflow_run(g) })
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_next(
-    g: *mut CSiftAggGroup,
-    values: *mut usize,
-    isnull: *mut bool,
-) -> bool {
-    rs_out(|| unsafe { group_next_run(g, values, isnull) })
-}
-pub unsafe extern "C" fn group_tables_next(
-    g: *mut CSiftAggGroup,
-    values: *mut usize,
-    isnull: *mut bool,
-) -> bool {
-    rs_out(|| unsafe {
-        crate::plan::group::driver::lifecycle::tables_next_inner(g, values.cast::<u64>(), isnull)
-    })
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_group_free(g: *mut CSiftAggGroup) {
-    rs_void(|| unsafe { group_free_run(g) });
 }

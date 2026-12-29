@@ -18,9 +18,8 @@ use crate::ile::periodic_text::sift_agg_search_key_first;
 use crate::plan::group::node::{
     sift_agg_group_finish, sift_agg_group_free, sift_agg_group_new, sift_agg_group_next,
 };
-use crate::plan::host::client::fd_ptr;
-use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::{fd_get, fd_set, list_ptr, node_tags, read};
+use crate::plan::host::client::{fd_ptr, field_pointer};
 use crate::plan::host::externs::sift_ap_s1_cb;
 use crate::plan::host::fields::*;
 use crate::plan::host::inlines::pack;
@@ -256,12 +255,6 @@ pub fn rte_relid(
         ) != 0;
     Ok((u64::from(tbl) | (u64::from(nk) << 1), rid))
 }
-pub fn store_table_qual(
-    a0: *mut sift_abi::PgNode,
-    a1: *mut sift_abi::PgNode,
-) -> Result<*mut sift_abi::PgNode, SiftError> {
-    invoke::ptr_ptr_ptr(sift_store_table_qual as *mut sift_abi::PgNode, a0, a1)
-}
 pub fn planner_settings(f: &mut [f64; 4]) -> Result<(u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
     let g0 = snapshot::planner_settings();
@@ -410,20 +403,6 @@ pub fn compile_grouped_aggregate(
     out[0] = (r.action as usize as *mut sift_abi::PgNode).cast();
     Ok((out[0].cast(), out[1].cast(), out[2].cast()))
 }
-pub fn refuse() -> Result<(), SiftError> {
-    invoke::void_ptr_u32_ptr_f64_f64(
-        sift_agg_refuse as *mut sift_abi::PgNode,
-        c"search".as_ptr().cast_mut().cast(),
-        11,
-        c"a scan of a btree on the other conditions reads fewer rows than the scan walks postings"
-            .as_ptr()
-            .cast_mut()
-            .cast(),
-        0.0f64.to_bits(),
-        (-1.0f64).to_bits(),
-    )?;
-    Ok(())
-}
 pub fn plannerinfo_init_plans_fields(
     a0: *mut sift_abi::PgNode,
 ) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
@@ -437,15 +416,6 @@ pub fn plannerinfo_init_plans_fields(
     out[3] = ptr::null_mut();
     out[0] = ptr::null_mut();
     Ok((out[1].cast(), out[2].cast()))
-}
-pub fn contains_int(a0: *mut sift_abi::PgNode, a1: u64) -> Result<(u64, u64), SiftError> {
-    Ok((
-        crate::plan::host::client::contains_int(
-            field_pointer(a0, FD_SUBPLAN_SETPARAM).cast(),
-            a1 as i32 as i64,
-        ),
-        fd_get(a0, FD_SUBPLAN_PLAN_ID) as u32 as u64,
-    ))
 }
 pub fn const_value(a0: *mut sift_abi::PgNode, f: &mut [f64; 4]) -> Result<(u64, u64), SiftError> {
     f[0] = f64::from_bits(fd_get(a0, FD_PLAN_PLAN_ROWS));
@@ -488,10 +458,6 @@ pub fn planner_rte(
     out[0] = value?.cast();
     Ok((out[0].cast(), out[3].cast()))
 }
-pub fn path_total(a0: *mut sift_abi::PgNode, f: &mut [f64; 4]) -> Result<(), SiftError> {
-    f[0] = f64::from_bits(read::path_total(a0));
-    Ok(())
-}
 pub fn index_column_facts(
     a0: *mut sift_abi::PgNode,
     a1: u64,
@@ -507,18 +473,9 @@ pub fn integer_operator_strategy(a2: u64) -> Result<u64, SiftError> {
     pack!(ap, u[1] = [a2], i = [3, 3]);
     Ok(op_d(11, ap)?.action)
 }
-pub fn collate_is_c(a2: u64) -> Result<u64, SiftError> {
-    Ok(u64::from(crate::plan::host::inlines::sift_collate_is_c(
-        a2,
-    )?))
-}
-pub fn store_bool_qual(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    invoke::ptr_ptr(sift_store_bool_qual as *mut sift_abi::PgNode, a2)
-}
 pub fn operator_strategy(a0: *mut sift_abi::PgNode, a2: u64, a3: u64) -> Result<u64, SiftError> {
     let opf = crate::plan::host::client::arr_rw(a0, 4, a3, false, 0);
-    let ap = pg::operator_strategy(a2, opf)?;
-    Ok(ap)
+    pg::operator_strategy(a2, opf)
 }
 pub fn numeric_const_fits(
     a1: *mut sift_abi::PgNode,
@@ -611,6 +568,47 @@ pub fn aggregate_groups(
         unsafe { *exprs.cast::<*mut sift_abi::PgNode>() },
         rows,
     )
+}
+pub fn store_table_qual(
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    invoke::ptr_ptr_ptr(sift_store_table_qual as *mut sift_abi::PgNode, a0, a1)
+}
+pub fn refuse() -> Result<(), SiftError> {
+    invoke::void_ptr_u32_ptr_f64_f64(
+        sift_agg_refuse as *mut sift_abi::PgNode,
+        c"search".as_ptr().cast_mut().cast(),
+        11,
+        c"a scan of a btree on the other conditions reads fewer rows than the scan walks postings"
+            .as_ptr()
+            .cast_mut()
+            .cast(),
+        0.0f64.to_bits(),
+        (-1.0f64).to_bits(),
+    )?;
+    Ok(())
+}
+pub fn contains_int(a0: *mut sift_abi::PgNode, a1: u64) -> Result<(u64, u64), SiftError> {
+    Ok((
+        crate::plan::host::client::contains_int(
+            field_pointer(a0, FD_SUBPLAN_SETPARAM).cast(),
+            a1 as i32 as i64,
+        ),
+        fd_get(a0, FD_SUBPLAN_PLAN_ID) as u32 as u64,
+    ))
+}
+pub fn path_total(a0: *mut sift_abi::PgNode, f: &mut [f64; 4]) -> Result<(), SiftError> {
+    f[0] = f64::from_bits(read::path_total(a0));
+    Ok(())
+}
+pub fn collate_is_c(a2: u64) -> Result<u64, SiftError> {
+    Ok(u64::from(crate::plan::host::inlines::sift_collate_is_c(
+        a2,
+    )?))
+}
+pub fn store_bool_qual(a2: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
+    invoke::ptr_ptr(sift_store_bool_qual as *mut sift_abi::PgNode, a2)
 }
 pub fn search_key_first(
     root: *mut sift_abi::PgNode,

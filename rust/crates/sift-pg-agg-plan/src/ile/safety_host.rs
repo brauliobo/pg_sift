@@ -39,18 +39,10 @@ use crate::abi::consts::RTE_CTE;
 use crate::abi::consts::{
     BTORDER_PROC, F_JSONB_BUILD_ARRAY_ANY, F_JSONB_BUILD_OBJECT_ANY, PARAM_EXTERN, RELOPT_BASEREL,
 };
-use crate::ile::pg::TAG_CONST;
-use crate::ile::pg::TAG_FUNCEXPR;
-use crate::ile::pg::TAG_OPEXPR;
-use crate::ile::pg::TAG_SCALAR_ARRAY_OP;
-use crate::ile::pg::copy_object;
-use crate::ile::pg::cstr_ref;
-use crate::ile::pg::expr_type;
-use crate::ile::pg::list_append;
-use crate::ile::pg::list_len;
-use crate::ile::pg::list_nth;
-use crate::ile::pg::node_tag;
-use crate::ile::pg::u64_ptr;
+use crate::ile::pg::{
+    TAG_CONST, TAG_FUNCEXPR, TAG_OPEXPR, TAG_SCALAR_ARRAY_OP, copy_object, cstr_ref, expr_type,
+    list_append, list_len, list_nth, node_tag, u64_ptr,
+};
 
 const F_JSON_BUILD_ARRAY_ANY: u32 = 3198;
 const F_JSON_BUILD_OBJECT_ANY: u32 = 3200;
@@ -162,24 +154,12 @@ fn try_visit_select_query_children(
 
 impl TreeHost for RlsSafetyHost {
     #[inline]
-    fn tag(&self, node: u64) -> Result<u64, SiftError> {
-        IleSafetyHost.tag(node)
-    }
-    #[inline]
-    fn children(&self, node: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
-        IleSafetyHost.children(node)
-    }
-    #[inline]
     fn any_child(
         &self,
         node: u64,
         found: impl FnMut(u64) -> Result<bool, SiftError>,
     ) -> Result<bool, SiftError> {
         IleSafetyHost.any_child(node, found)
-    }
-    #[inline]
-    fn query_children(&self, query: u64, walk: QueryWalk) -> Result<Vec<u64>, SiftError> {
-        IleSafetyHost.query_children(query, walk)
     }
     #[inline]
     fn any_query_child(
@@ -189,34 +169,6 @@ impl TreeHost for RlsSafetyHost {
         found: impl FnMut(u64) -> Result<bool, SiftError>,
     ) -> Result<bool, SiftError> {
         IleSafetyHost.any_query_child(query, walk, found)
-    }
-    #[inline]
-    fn param_kind(&self, param: u64) -> Result<u32, SiftError> {
-        IleSafetyHost.param_kind(param)
-    }
-    #[inline]
-    fn levels_up(&self, node: u64) -> Result<u32, SiftError> {
-        IleSafetyHost.levels_up(node)
-    }
-    #[inline]
-    fn cte_ref(&self, rte: u64) -> Result<Option<CteRef>, SiftError> {
-        IleSafetyHost.cte_ref(rte)
-    }
-    #[inline]
-    fn parent_root(&self, root: u64) -> Result<u64, SiftError> {
-        IleSafetyHost.parent_root(root)
-    }
-    #[inline]
-    fn root_parse(&self, root: u64) -> Result<u64, SiftError> {
-        IleSafetyHost.root_parse(root)
-    }
-    #[inline]
-    fn has_row_security(&self, query: u64) -> Result<bool, SiftError> {
-        IleSafetyHost.has_row_security(query)
-    }
-    #[inline]
-    fn rte_security(&self, query: u64) -> Result<Vec<RteSecurity>, SiftError> {
-        IleSafetyHost.rte_security(query)
     }
     fn any_rte_security(
         &self,
@@ -246,10 +198,6 @@ impl TreeHost for RlsSafetyHost {
         Ok(false)
     }
     #[inline]
-    fn cte_queries(&self, query: u64) -> Result<Vec<u64>, SiftError> {
-        IleSafetyHost.cte_queries(query)
-    }
-    #[inline]
     fn any_cte_query(
         &self,
         query: u64,
@@ -257,17 +205,45 @@ impl TreeHost for RlsSafetyHost {
     ) -> Result<bool, SiftError> {
         IleSafetyHost.any_cte_query(query, found)
     }
-    #[inline]
+    fn tag(&self, node: u64) -> Result<u64, SiftError> {
+        IleSafetyHost.tag(node)
+    }
+    fn children(&self, node: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
+        IleSafetyHost.children(node)
+    }
+    fn query_children(&self, query: u64, walk: QueryWalk) -> Result<Vec<u64>, SiftError> {
+        IleSafetyHost.query_children(query, walk)
+    }
+    fn param_kind(&self, param: u64) -> Result<u32, SiftError> {
+        IleSafetyHost.param_kind(param)
+    }
+    fn levels_up(&self, node: u64) -> Result<u32, SiftError> {
+        IleSafetyHost.levels_up(node)
+    }
+    fn cte_ref(&self, rte: u64) -> Result<Option<CteRef>, SiftError> {
+        IleSafetyHost.cte_ref(rte)
+    }
+    fn parent_root(&self, root: u64) -> Result<u64, SiftError> {
+        IleSafetyHost.parent_root(root)
+    }
+    fn root_parse(&self, root: u64) -> Result<u64, SiftError> {
+        IleSafetyHost.root_parse(root)
+    }
+    fn has_row_security(&self, query: u64) -> Result<bool, SiftError> {
+        IleSafetyHost.has_row_security(query)
+    }
+    fn rte_security(&self, query: u64) -> Result<Vec<RteSecurity>, SiftError> {
+        IleSafetyHost.rte_security(query)
+    }
+    fn cte_queries(&self, query: u64) -> Result<Vec<u64>, SiftError> {
+        IleSafetyHost.cte_queries(query)
+    }
     fn has_sublinks(&self, query: u64) -> Result<bool, SiftError> {
         IleSafetyHost.has_sublinks(query)
     }
 }
 
 impl TreeHost for IleSafetyHost {
-    #[inline]
-    fn tag(&self, node: u64) -> Result<u64, SiftError> {
-        Ok(pg_fields::tag(node as *const _))
-    }
     fn children(&self, node: u64) -> Result<sift_host::StackVec<u64, 16>, SiftError> {
         use crate::plan::host::client::{ptr_list_slice, read};
         let tag = read::node_tag(node as usize as *const sift_abi::PgNode) as i32;
@@ -354,12 +330,6 @@ impl TreeHost for IleSafetyHost {
             Ok(false)
         })
     }
-    fn param_kind(&self, param: u64) -> Result<u32, SiftError> {
-        Ok((native_ast::param(param as *const _) & 0xff) as u32)
-    }
-    fn levels_up(&self, node: u64) -> Result<u32, SiftError> {
-        Ok(leaf::levels_up(node)? as u32)
-    }
     fn cte_ref(&self, rte: u64) -> Result<Option<CteRef>, SiftError> {
         use crate::plan::host::client::read;
         let p = rte as usize as *const sift_abi::PgNode;
@@ -367,22 +337,6 @@ impl TreeHost for IleSafetyHost {
             levels_up: read::rte_ctelevelsup(p) as u32,
             self_reference: read::rte_self_reference(p) != 0,
         }))
-    }
-    fn parent_root(&self, root: u64) -> Result<u64, SiftError> {
-        Ok(u64_p(host::client::read::planner_parent(
-            root as usize as *const sift_abi::PgNode,
-        )))
-    }
-    fn root_parse(&self, root: u64) -> Result<u64, SiftError> {
-        Ok(u64_p(host::client::read::planner_parse(
-            root as usize as *const sift_abi::PgNode,
-        )))
-    }
-    fn has_row_security(&self, query: u64) -> Result<bool, SiftError> {
-        Ok(
-            host::client::read::query_has_row_security(query as usize as *const sift_abi::PgNode)
-                != 0,
-        )
     }
     fn rte_security(&self, query: u64) -> Result<Vec<RteSecurity>, SiftError> {
         let rts = host::client::ptr_list_slice(pg_fields::rtable(query as *const _).cast_const());
@@ -449,6 +403,31 @@ impl TreeHost for IleSafetyHost {
         }
         Ok(false)
     }
+    fn tag(&self, node: u64) -> Result<u64, SiftError> {
+        Ok(pg_fields::tag(node as *const _))
+    }
+    fn param_kind(&self, param: u64) -> Result<u32, SiftError> {
+        Ok((native_ast::param(param as *const _) & 0xff) as u32)
+    }
+    fn levels_up(&self, node: u64) -> Result<u32, SiftError> {
+        Ok(leaf::levels_up(node)? as u32)
+    }
+    fn parent_root(&self, root: u64) -> Result<u64, SiftError> {
+        Ok(u64_p(host::client::read::planner_parent(
+            root as usize as *const sift_abi::PgNode,
+        )))
+    }
+    fn root_parse(&self, root: u64) -> Result<u64, SiftError> {
+        Ok(u64_p(host::client::read::planner_parse(
+            root as usize as *const sift_abi::PgNode,
+        )))
+    }
+    fn has_row_security(&self, query: u64) -> Result<bool, SiftError> {
+        Ok(
+            host::client::read::query_has_row_security(query as usize as *const sift_abi::PgNode)
+                != 0,
+        )
+    }
     fn has_sublinks(&self, query: u64) -> Result<bool, SiftError> {
         Ok(((native_ast::query_flags(query as *const _) >> 4) & 1) != 0)
     }
@@ -470,15 +449,6 @@ unsafe extern "C" fn inline_run_tramp(arg: *mut sift_abi::PgNode) {
 }
 
 impl RaiseHost for IleSafetyHost {
-    fn rte_raises_itself(&self, rte: u64) -> Result<bool, SiftError> {
-        rte_raises_itself_impl(u64_ptr(rte))
-    }
-    fn node_raises_itself(&self, node: u64) -> Result<bool, SiftError> {
-        node_raises_itself_impl(u64_ptr(node))
-    }
-    fn check_stack(&self) -> Result<(), SiftError> {
-        leaf::check_stack().map(drop)
-    }
     fn query_refused(&self, query: u64, check_permissions: bool) -> Result<bool, SiftError> {
         let qw = fields::query((query as usize as *const sift_abi::PgNode).cast());
         let fl = qw[7];
@@ -505,15 +475,6 @@ impl RaiseHost for IleSafetyHost {
         let l = native::query_children_ptr(query as *mut _)?;
         list_to_u64s(l.cast())
     }
-    fn inner_quals(&self, jointree: u64) -> Result<u64, SiftError> {
-        Ok(u64_p(inner_quals_impl(u64_ptr(jointree))?))
-    }
-    fn one_row(&self, query: u64) -> Result<bool, SiftError> {
-        query_one_row_impl(u64_ptr(query))
-    }
-    fn and_clause(&self, left: u64, right: u64) -> Result<u64, SiftError> {
-        native_ast::conjunction(left as *const _, right as *const _)
-    }
     fn subplan(&self, node: u64) -> Result<SubPlanInfo, SiftError> {
         let w = fields::subplan((node as usize as *const sift_abi::PgNode).cast());
         Ok(SubPlanInfo {
@@ -533,23 +494,10 @@ impl RaiseHost for IleSafetyHost {
             (plan_id as i32) - 1,
         )?))
     }
-    fn root_glob(&self, root: u64) -> Result<u64, SiftError> {
-        Ok(fields::planner((root as usize as *const sift_abi::PgNode).cast())[2])
-    }
-    fn sublink(&self, node: u64) -> Result<SubLinkInfo, SiftError> {
-        Ok(SubLinkInfo {
-            kind: native_ast::link_type(node as *const _) as u32,
-            subselect: native_ast::subselect(node as *const _),
-            testexpr: native_ast::link_test(node as *const _),
-        })
-    }
     fn first_column_type(&self, query: u64) -> Result<u32, SiftError> {
         let tl = pg_fields::targets(query as *const _);
         let ex = pg_fields::target_expr((list_nth(tl, 0)?) as *const _).cast::<sift_abi::PgNode>();
         expr_type(ex)
-    }
-    fn accumulates_arrays(&self, kind: u32, column_type: u32) -> Result<bool, SiftError> {
-        sublink_accumulates_arrays_impl(kind, column_type)
     }
     fn hashed_test_raises(&self, testexpr: u64, walk: &mut RaiseWalk) -> Result<bool, SiftError> {
         hashed_test_raises_with(u64_ptr(testexpr), |fid, args, ty, ic| {
@@ -568,12 +516,6 @@ impl RaiseHost for IleSafetyHost {
             return Ok(false);
         }
         Ok(!initplan_ok_impl(u64_ptr(inits), u64_ptr(param))?)
-    }
-    fn aggregate_raises(&self, aggref: u64) -> Result<bool, SiftError> {
-        aggref_raises_impl(u64_ptr(aggref))
-    }
-    fn window_func_raises(&self, window_func: u64) -> Result<bool, SiftError> {
-        winfunc_raises_impl(u64_ptr(window_func))
     }
     fn case_parts(&self, node: u64) -> Result<CaseParts, SiftError> {
         let wl = host::client::ptr_list_slice(native_ast::case_arms(node as *const _) as *const _);
@@ -693,15 +635,6 @@ impl RaiseHost for IleSafetyHost {
             walk.support_raises(self, call)
         })
     }
-    fn indexed_expr(&self, node: u64, walk: &RaiseWalk) -> Result<bool, SiftError> {
-        indexed_expr_impl(u64_ptr(node), &walk.queries, walk.flags.virtual_top)
-    }
-    fn foldable(&self, fid: u32, result: u32) -> Result<bool, SiftError> {
-        Ok(leaf::volatility(fid)? == 0
-            && !native::catalog_check_bool(5, u64::from(fid))?
-            && result != 2249
-            && native::catalog_check(6, u64::from(fid))? != 2249)
-    }
     fn quiet_text_search(&self, call: &Call, queries: &[u64]) -> Result<bool, SiftError> {
         let cur = queries.last().copied().unwrap_or(0) as usize as *mut sift_abi::PgNode;
         native::setting_bool(3, u64::from(call.fid), call.args as *mut _, cur)
@@ -729,15 +662,6 @@ impl RaiseHost for IleSafetyHost {
             walk.flags.ignore_bc_trunc,
         )?;
         Ok((v >= 0).then_some(v != 0))
-    }
-    fn builds_variadic_json(&self, fid: u32) -> Result<bool, SiftError> {
-        Ok(matches!(
-            fid,
-            F_JSON_BUILD_OBJECT_ANY
-                | F_JSONB_BUILD_OBJECT_ANY
-                | F_JSON_BUILD_ARRAY_ANY
-                | F_JSONB_BUILD_ARRAY_ANY
-        ))
     }
     fn builtin_raises(
         &self,
@@ -771,15 +695,9 @@ impl RaiseHost for IleSafetyHost {
             _ => Volatility::Volatile,
         })
     }
-    fn polymorphic(&self, typid: u32) -> Result<bool, SiftError> {
-        native::type_info_bool(7, u64::from(typid))
-    }
     fn simple_sql_function(&self, fid: u32, args: u64) -> Result<bool, SiftError> {
         let n = list_len(u64_ptr(args))?;
         native::populated_bool(2, u64::from(fid), n as u64)
-    }
-    fn parallel_mode(&self) -> Result<bool, SiftError> {
-        native::expression_bool(ptr::null_mut(), 5, 0)
     }
     fn inlined_in_subxact(&self, call: &Call, walk: &mut RaiseWalk) -> Result<bool, SiftError> {
         let saved = walk.clone();
@@ -830,9 +748,6 @@ impl RaiseHost for IleSafetyHost {
             && pg_fields::function(body.cast()) as u32 == call.fid)
             .then_some(u64_p(fe));
         Ok((u64_p(body), kept))
-    }
-    fn sql_body(&self, call_expr: u64) -> Result<Vec<u64>, SiftError> {
-        list_to_u64s((native::body_ptr(call_expr as *mut _)?).cast())
     }
     fn sql_body_returns(&self, last_query: u64, call_expr: u64) -> Result<bool, SiftError> {
         let tl = pg_fields::targets(last_query as *const _);
@@ -985,5 +900,69 @@ impl RaiseHost for IleSafetyHost {
             )));
         }
         Ok(body)
+    }
+    fn rte_raises_itself(&self, rte: u64) -> Result<bool, SiftError> {
+        rte_raises_itself_impl(u64_ptr(rte))
+    }
+    fn node_raises_itself(&self, node: u64) -> Result<bool, SiftError> {
+        node_raises_itself_impl(u64_ptr(node))
+    }
+    fn check_stack(&self) -> Result<(), SiftError> {
+        leaf::check_stack().map(drop)
+    }
+    fn inner_quals(&self, jointree: u64) -> Result<u64, SiftError> {
+        Ok(u64_p(inner_quals_impl(u64_ptr(jointree))?))
+    }
+    fn one_row(&self, query: u64) -> Result<bool, SiftError> {
+        query_one_row_impl(u64_ptr(query))
+    }
+    fn and_clause(&self, left: u64, right: u64) -> Result<u64, SiftError> {
+        native_ast::conjunction(left as *const _, right as *const _)
+    }
+    fn root_glob(&self, root: u64) -> Result<u64, SiftError> {
+        Ok(fields::planner((root as usize as *const sift_abi::PgNode).cast())[2])
+    }
+    fn sublink(&self, node: u64) -> Result<SubLinkInfo, SiftError> {
+        Ok(SubLinkInfo {
+            kind: native_ast::link_type(node as *const _) as u32,
+            subselect: native_ast::subselect(node as *const _),
+            testexpr: native_ast::link_test(node as *const _),
+        })
+    }
+    fn accumulates_arrays(&self, kind: u32, column_type: u32) -> Result<bool, SiftError> {
+        sublink_accumulates_arrays_impl(kind, column_type)
+    }
+    fn aggregate_raises(&self, aggref: u64) -> Result<bool, SiftError> {
+        aggref_raises_impl(u64_ptr(aggref))
+    }
+    fn window_func_raises(&self, window_func: u64) -> Result<bool, SiftError> {
+        winfunc_raises_impl(u64_ptr(window_func))
+    }
+    fn indexed_expr(&self, node: u64, walk: &RaiseWalk) -> Result<bool, SiftError> {
+        indexed_expr_impl(u64_ptr(node), &walk.queries, walk.flags.virtual_top)
+    }
+    fn foldable(&self, fid: u32, result: u32) -> Result<bool, SiftError> {
+        Ok(leaf::volatility(fid)? == 0
+            && !native::catalog_check_bool(5, u64::from(fid))?
+            && result != 2249
+            && native::catalog_check(6, u64::from(fid))? != 2249)
+    }
+    fn builds_variadic_json(&self, fid: u32) -> Result<bool, SiftError> {
+        Ok(matches!(
+            fid,
+            F_JSON_BUILD_OBJECT_ANY
+                | F_JSONB_BUILD_OBJECT_ANY
+                | F_JSON_BUILD_ARRAY_ANY
+                | F_JSONB_BUILD_ARRAY_ANY
+        ))
+    }
+    fn polymorphic(&self, typid: u32) -> Result<bool, SiftError> {
+        native::type_info_bool(7, u64::from(typid))
+    }
+    fn parallel_mode(&self) -> Result<bool, SiftError> {
+        native::expression_bool(ptr::null_mut(), 5, 0)
+    }
+    fn sql_body(&self, call_expr: u64) -> Result<Vec<u64>, SiftError> {
+        list_to_u64s((native::body_ptr(call_expr as *mut _)?).cast())
     }
 }

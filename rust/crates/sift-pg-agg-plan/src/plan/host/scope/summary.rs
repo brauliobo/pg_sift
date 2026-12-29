@@ -1,6 +1,5 @@
-use crate::hooks::sift_scope_fact_oid;
-use crate::hooks::sift_scope_pairs_multiset;
 use crate::hooks::{sift_agg_join_has_custom_path, sift_store_ops_require};
+use crate::hooks::{sift_scope_fact_oid, sift_scope_pairs_multiset};
 use crate::ile::host_spec;
 use crate::ile::util::sift_agg_force_price;
 use crate::plan::fuse::show::sift_agg_scope_const_keys;
@@ -33,6 +32,59 @@ use sift_host::SiftError;
 unsafe extern "C" {
     static sift_agg_scope_why_subselect: *const core::ffi::c_char;
 }
+pub fn spec_pairs_multiset(target: *mut sift_abi::PgNode, value0: u64) -> Result<u64, SiftError> {
+    let ss = invoke::ptr_ptr(sift_scope_specs as *mut sift_abi::PgNode, target)?;
+    let sp = arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, value0, false, 0) as usize
+        as *mut sift_abi::PgNode;
+    invoke::bool_ptr_ptr(
+        sift_scope_pairs_multiset as *mut sift_abi::PgNode,
+        target,
+        sp,
+    )
+}
+pub fn spec_count(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
+    let ss = invoke::ptr_ptr(sift_scope_specs as *mut sift_abi::PgNode, target)?;
+    Ok(if ss.is_null() {
+        0
+    } else {
+        fd_get(ss, FD_SIFTSCOPESPECS_N)
+    })
+}
+pub fn spec_key_name(target: *mut sift_abi::PgNode, value0: u64) -> Result<u64, SiftError> {
+    let ss = invoke::ptr_ptr(sift_scope_specs as *mut sift_abi::PgNode, target)?;
+    let sp = p_u64::<c_void>(arr_rw(
+        fd_addr(ss, FD_SIFTSCOPESPECS_S),
+        8,
+        value0,
+        false,
+        0,
+    ));
+    Ok(fd_get(sp.cast_const().cast(), FD_SIFTSCOPESPEC_KEY_NAME))
+}
+pub fn free_spec(target: *mut sift_abi::PgNode) -> Result<(), SiftError> {
+    if !target.is_null() {
+        let ext = fd_ptr(target, FD_SIFTAGGSPEC_EXT);
+        let rt = fd_ptr(target, FD_SIFTAGGSPEC_ROUTE);
+        if !ext.is_null() {
+            let _ = pg::free(ext)?;
+        }
+        if !rt.is_null() {
+            invoke::void_ptr(sift_agg_scope_route_free as *mut sift_abi::PgNode, rt)?;
+        }
+        let _ = pg::free(target)?;
+    }
+    Ok(())
+}
+pub fn why_subselect() -> Result<*mut sift_abi::PgNode, SiftError> {
+    Ok(unsafe { sift_agg_scope_why_subselect.cast_mut().cast() })
+}
+pub fn store_ops_require(target: u64, value0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
+    invoke::ptr_u32_bool(
+        sift_store_ops_require as *mut sift_abi::PgNode,
+        target,
+        u64::from(value0 != 0),
+    )
+}
 pub fn scope_compile_member_rollup(
     target: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
@@ -52,16 +104,6 @@ pub fn scope_legs(
         target,
         value0,
         value1,
-    )
-}
-pub fn spec_pairs_multiset(target: *mut sift_abi::PgNode, value0: u64) -> Result<u64, SiftError> {
-    let ss = invoke::ptr_ptr(sift_scope_specs as *mut sift_abi::PgNode, target)?;
-    let sp = arr_rw(fd_addr(ss, FD_SIFTSCOPESPECS_S), 8, value0, false, 0) as usize
-        as *mut sift_abi::PgNode;
-    invoke::bool_ptr_ptr(
-        sift_scope_pairs_multiset as *mut sift_abi::PgNode,
-        target,
-        sp,
     )
 }
 pub fn scope_open(target: *mut sift_abi::PgNode) -> Result<(), SiftError> {
@@ -101,23 +143,12 @@ pub fn dim_cost(
         value1,
     )
 }
-pub fn why_subselect() -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(unsafe { sift_agg_scope_why_subselect.cast_mut().cast() })
-}
 pub fn scope_union_key_col(
     target: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
     unsafe { sift_agg_scope_union_key_col((target).cast(), (value0).cast()) }
         .map(|v| i64::from(v) as u64)
-}
-pub fn spec_count(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    let ss = invoke::ptr_ptr(sift_scope_specs as *mut sift_abi::PgNode, target)?;
-    Ok(if ss.is_null() {
-        0
-    } else {
-        fd_get(ss, FD_SIFTSCOPESPECS_N)
-    })
 }
 pub fn const_array_len(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     invoke::int_ptr(sift_agg_const_array_len as *mut sift_abi::PgNode, target)
@@ -207,13 +238,6 @@ pub fn vn_rewrite_aggs_opts(
         1,
     )
 }
-pub fn store_ops_require(target: u64, value0: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    invoke::ptr_u32_bool(
-        sift_store_ops_require as *mut sift_abi::PgNode,
-        target,
-        u64::from(value0 != 0),
-    )
-}
 pub fn join_has_custom_path(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     invoke::bool_ptr(
         sift_agg_join_has_custom_path as *mut sift_abi::PgNode,
@@ -273,17 +297,6 @@ pub fn scope_index_advice(
     }?;
     Ok(())
 }
-pub fn spec_key_name(target: *mut sift_abi::PgNode, value0: u64) -> Result<u64, SiftError> {
-    let ss = invoke::ptr_ptr(sift_scope_specs as *mut sift_abi::PgNode, target)?;
-    let sp = p_u64::<c_void>(arr_rw(
-        fd_addr(ss, FD_SIFTSCOPESPECS_S),
-        8,
-        value0,
-        false,
-        0,
-    ));
-    Ok(fd_get(sp.cast_const().cast(), FD_SIFTSCOPESPEC_KEY_NAME))
-}
 pub fn spec_unpack(
     target: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
@@ -291,20 +304,6 @@ pub fn spec_unpack(
     Ok(host_spec::spec_unpack_impl(target.cast(), value0)?
         .cast::<c_void>()
         .cast())
-}
-pub fn free_spec(target: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    if !target.is_null() {
-        let ext = fd_ptr(target, FD_SIFTAGGSPEC_EXT);
-        let rt = fd_ptr(target, FD_SIFTAGGSPEC_ROUTE);
-        if !ext.is_null() {
-            let _ = pg::free(ext)?;
-        }
-        if !rt.is_null() {
-            invoke::void_ptr(sift_agg_scope_route_free as *mut sift_abi::PgNode, rt)?;
-        }
-        let _ = pg::free(target)?;
-    }
-    Ok(())
 }
 pub fn scope_read_indexes(
     target: *mut sift_abi::PgNode,

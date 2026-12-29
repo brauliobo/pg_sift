@@ -48,12 +48,6 @@ pub unsafe fn gspill_iter_set_owned_inner(
 ) {
     unsafe { (*it.cast::<RsGroupSpillIter>()).owned_slot = slot.cast() };
 }
-pub unsafe fn gspill_iter_cxt_inner(it: *const RsGroupSpillIter) -> *mut HostMemCtx {
-    unsafe { (*(*it.cast::<RsGroupSpillIter>()).sp).cxt }
-}
-pub unsafe fn gspill_iter_owned_inner(it: *const RsGroupSpillIter) -> *mut sift_abi::PgNode {
-    unsafe { (*it.cast::<RsGroupSpillIter>()).owned_slot }
-}
 pub unsafe fn gspill_iter_drop_mem_inner(p: *mut RsGroupSpillIter) {
     if !p.is_null() {
         drop(unsafe { Box::from_raw(p.cast::<RsGroupSpillIter>()) });
@@ -153,4 +147,10 @@ pub unsafe fn gspill_iter_close_inner(it: *mut RsGroupSpillIter) {
             iter.rec_c.p = ptr::null_mut();
         }
     }
+}
+pub unsafe fn gspill_iter_cxt_inner(it: *const RsGroupSpillIter) -> *mut HostMemCtx {
+    unsafe { (*(*it.cast::<RsGroupSpillIter>()).sp).cxt }
+}
+pub unsafe fn gspill_iter_owned_inner(it: *const RsGroupSpillIter) -> *mut sift_abi::PgNode {
+    unsafe { (*it.cast::<RsGroupSpillIter>()).owned_slot }
 }

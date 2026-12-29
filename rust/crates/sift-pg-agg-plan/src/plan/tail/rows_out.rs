@@ -4,24 +4,20 @@
 
 #![cfg(feature = "host-pg")]
 
-use crate::plan::cte::cols_api;
-use crate::plan::cte::tree;
-use crate::plan::host::fields;
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::cte::{cols_api, tree};
+use crate::plan::host::rewrite::{catalog, throwing};
+use crate::plan::host::{fields, invoke};
 use core::ffi::c_void;
-use core::mem;
-use core::ptr;
+use core::{mem, ptr};
 use sift_abi::PgList;
 
 use sift_abi::pg::INT8OID;
 use sift_cost::plan_tail::run_plan_tail_entry;
 use sift_host::SiftError;
 
-use crate::plan::tail::plan::rows_dim_wide_ref_slot_rs;
-use crate::plan::tail::plan::rows_upsert_col_key_rs;
-use crate::plan::tail::plan::rows_upsert_dim_key_rs;
+use crate::plan::tail::plan::{
+    rows_dim_wide_ref_slot_rs, rows_upsert_col_key_rs, rows_upsert_dim_key_rs,
+};
 use sift_pg_agg_abi::agg::CSiftAggRowOut;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 

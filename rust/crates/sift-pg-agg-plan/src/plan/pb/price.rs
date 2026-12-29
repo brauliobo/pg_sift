@@ -1,10 +1,8 @@
-use super::PB_TAG_BOOLEXPR as TAG_BOOLEXPR;
-use super::PB_TAG_SAOP as TAG_SAOP;
-use super::backend;
 use super::backend::query;
 use super::card_prune::{card_prune_rs, card_shape_prune_rs};
 use super::cost::card_group_estimate_rs;
 use super::rules::tid_bounds_rs;
+use super::{PB_TAG_BOOLEXPR as TAG_BOOLEXPR, PB_TAG_SAOP as TAG_SAOP, backend};
 use super::{bms_next_member, list_len, list_nth, node_tag, pg_lappend, pg_list_free};
 use crate::plan::consts::{
     AND_EXPR, F_EQSEL, FIRST_LOW_INVALID_HEAP_ATT, OR_EXPR, SELF_ITEM_POINTER_ATTNO, TAG_CONST,
@@ -198,8 +196,7 @@ pub fn sets_groups_rs(
         if use_card {
             card_group_estimate_rs(root.cast(), rel, ix, exprs, rows)
         } else {
-            let eg = pg::estimate_groups(root.cast(), exprs.cast(), rows)?;
-            Ok(eg)
+            pg::estimate_groups(root.cast(), exprs.cast(), rows)
         }
     };
     if nsets == 0 {
@@ -270,13 +267,6 @@ fn clauses_prune(
         )?;
     }
     Ok(share)
-}
-pub fn clause_prune_rs(
-    root: *mut sift_abi::HostPlannerInfo,
-    clauses: *const sift_abi::PgList,
-    lead_att: i16,
-) -> Result<f64, SiftError> {
-    clauses_prune(root, ptr::null(), clauses, lead_att, true)
 }
 fn tid_share(view: *const SiftCardStatsView, lo: u64, hi: u64) -> f64 {
     unsafe {
@@ -496,9 +486,6 @@ pub fn index_prune_rs(
     let lead = lead_heap_att_rs(ix)?;
     f_prune(root, rel, ix, view, granules, lead, clauses)
 }
-pub fn stats_parts(view: *const SiftCardStatsView) -> f64 {
-    unsafe { view.as_ref() }.map_or(1.0, |sv| (sv.nfiles as f64).max(1.0))
-}
 pub(super) fn parts_open_cost_rs(
     base: f64,
     rel: *const sift_abi::HostRelOptInfo,
@@ -528,4 +515,14 @@ pub(super) fn export_var_clustered(
 ) -> Result<f64, SiftError> {
     let c = var_correlation(r.cast(), v.cast(), ld, true)?;
     Ok(var_clustered(c, false))
+}
+pub fn clause_prune_rs(
+    root: *mut sift_abi::HostPlannerInfo,
+    clauses: *const sift_abi::PgList,
+    lead_att: i16,
+) -> Result<f64, SiftError> {
+    clauses_prune(root, ptr::null(), clauses, lead_att, true)
+}
+pub fn stats_parts(view: *const SiftCardStatsView) -> f64 {
+    unsafe { view.as_ref() }.map_or(1.0, |sv| (sv.nfiles as f64).max(1.0))
 }

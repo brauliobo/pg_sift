@@ -22,8 +22,9 @@ use sift_abi::handles::SiftGroupSpillIter;
 use sift_abi::{HostBufFile, HostMemCtx};
 use sift_host::SiftError;
 use sift_ht::distinct::genkey::GenKeyTable;
-use sift_pg_agg_abi::externs::sift_cpg_mcxt_current as sift_r3_mcxt_current;
-use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
+use sift_pg_agg_abi::externs::{
+    sift_cpg_mcxt_current as sift_r3_mcxt_current, sift_cpg_mcxt_switch as sift_r3_mcxt_switch,
+};
 use sift_pg_agg_abi::externs::{sift_r3_mcxt_delete, sift_r3_mcxt_reset};
 use sift_pg_agg_abi::vector::{
     CSiftAggSlot64, CSiftRadixShape, CSiftRecBuf, CSiftRecMerge, CSiftSaltedHT,
@@ -86,13 +87,6 @@ pub fn genkey_new_res(
         };
     }
     Ok(k.cast())
-}
-pub unsafe fn sift_genkey_new(
-    cx: *mut HostMemCtx,
-    typid: u32,
-    collid: u32,
-) -> *mut sift_abi::PgNode {
-    rs_out(|| genkey_new_res(cx, typid, collid))
 }
 pub(crate) fn genkey_value_hash_res(k_ptr: *mut RsGenKey, value: usize) -> Result<u32, SiftError> {
     let k = unsafe { &*k_ptr };
@@ -178,9 +172,6 @@ pub(crate) fn genkey_intern_res(k_ptr: *mut RsGenKey, value: usize) -> Result<u3
     };
     Ok(code)
 }
-pub unsafe fn sift_genkey_intern(k: *mut sift_abi::PgNode, value: usize) -> u32 {
-    rs_out(|| genkey_intern_res(k.cast(), value))
-}
 pub(crate) fn genkey_reset_res(k_ptr: *mut RsGenKey) {
     let k = unsafe { &*k_ptr };
     unsafe {
@@ -202,9 +193,6 @@ pub(crate) fn genkey_free_res(k_ptr: *mut RsGenKey) {
     }
     pg_free(finfos.cast());
     pg_free(k_ptr.cast());
-}
-pub unsafe fn sift_genkey_free(k: *mut sift_abi::PgNode) {
-    genkey_free_res(k.cast());
 }
 pub unsafe fn buffile_tell(f: *mut HostBufFile, fn_out: &mut i32, off_out: &mut i64) {
     let mut a = ca::Tell::default();
@@ -351,46 +339,54 @@ pub unsafe extern "C" fn sift_gspill_new(
     shape: *const CSiftRadixShape,
     buffer_budget: u64,
 ) -> *mut sift_abi::handles::SiftGroupSpill {
-    rs_out(|| {
-        let cur = unsafe { sift_r3_mcxt_current() };
-        let cxt = pg_mcxt_create(3, cur, c"group spill")?;
-        let sp = unsafe { gspill_new_inner(shape, cxt, buffer_budget) };
-        let slot = own_in_cx(cxt, sp.cast(), drop_gspill_cb)?;
-        unsafe { gspill_set_owned_inner(sp.cast(), slot.cast()) };
-        Ok(sp)
-    })
-    .cast()
+    unsafe {
+        rs_out(|| {
+            let cur = sift_r3_mcxt_current();
+            let cxt = pg_mcxt_create(3, cur, c"group spill")?;
+            let sp = gspill_new_inner(shape, cxt, buffer_budget);
+            let slot = own_in_cx(cxt, sp.cast(), drop_gspill_cb)?;
+            gspill_set_owned_inner(sp.cast(), slot.cast());
+            Ok(sp)
+        })
+        .cast()
+    }
 }
 pub unsafe extern "C" fn sift_gspill_put_ht(
     sp: *mut sift_abi::handles::SiftGroupSpill,
     ht: *const CSiftSaltedHT,
 ) {
-    rs_void(|| {
-        let old = unsafe { sift_r3_mcxt_switch(gspill_cxt_inner(sp.cast())) };
-        let res = unsafe { gspill_put_ht_inner(sp.cast(), ht) };
-        unsafe { sift_r3_mcxt_switch(old) };
-        res
-    });
+    unsafe {
+        rs_void(|| {
+            let old = sift_r3_mcxt_switch(gspill_cxt_inner(sp.cast()));
+            let res = gspill_put_ht_inner(sp.cast(), ht);
+            sift_r3_mcxt_switch(old);
+            res
+        });
+    }
 }
 pub unsafe fn sift_gspill_put_bucket_ht(
     sp: *mut sift_abi::handles::SiftGroupSpill,
     bucket: u32,
     ht: *const CSiftSaltedHT,
 ) {
-    rs_void(|| {
-        let old = unsafe { sift_r3_mcxt_switch(gspill_cxt_inner(sp.cast())) };
-        let res = unsafe { gspill_put_bucket_ht_inner(sp.cast(), bucket, ht) };
-        unsafe { sift_r3_mcxt_switch(old) };
-        res
-    });
+    unsafe {
+        rs_void(|| {
+            let old = sift_r3_mcxt_switch(gspill_cxt_inner(sp.cast()));
+            let res = gspill_put_bucket_ht_inner(sp.cast(), bucket, ht);
+            sift_r3_mcxt_switch(old);
+            res
+        });
+    }
 }
 pub unsafe fn sift_gspill_flush(sp: *mut sift_abi::handles::SiftGroupSpill) {
-    rs_void(|| {
-        let old = unsafe { sift_r3_mcxt_switch(gspill_cxt_inner(sp.cast())) };
-        let res = unsafe { gspill_flush_inner(sp.cast()) };
-        unsafe { sift_r3_mcxt_switch(old) };
-        res
-    });
+    unsafe {
+        rs_void(|| {
+            let old = sift_r3_mcxt_switch(gspill_cxt_inner(sp.cast()));
+            let res = gspill_flush_inner(sp.cast());
+            sift_r3_mcxt_switch(old);
+            res
+        });
+    }
 }
 pub fn gspill_iter_begin_res(
     sp: *mut sift_abi::handles::SiftAggSpec,
@@ -447,4 +443,17 @@ pub fn gspill_free_res(sp: *mut sift_abi::handles::SiftAggSpec) {
 }
 pub unsafe extern "C" fn sift_gspill_free(sp: *mut sift_abi::handles::SiftGroupSpill) {
     gspill_free_res(sp.cast());
+}
+pub unsafe fn sift_genkey_new(
+    cx: *mut HostMemCtx,
+    typid: u32,
+    collid: u32,
+) -> *mut sift_abi::PgNode {
+    rs_out(|| genkey_new_res(cx, typid, collid))
+}
+pub unsafe fn sift_genkey_intern(k: *mut sift_abi::PgNode, value: usize) -> u32 {
+    rs_out(|| genkey_intern_res(k.cast(), value))
+}
+pub unsafe fn sift_genkey_free(k: *mut sift_abi::PgNode) {
+    genkey_free_res(k.cast());
 }

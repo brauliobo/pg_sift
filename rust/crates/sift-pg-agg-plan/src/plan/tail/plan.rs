@@ -10,23 +10,6 @@ use sift_planner::plan_tail::{
     DimKeyId, plan_date_shift_keys, plan_dim_wide_ref_slot, relkind_notnull_eligible,
     upsert_bounded_slot, upsert_dim_key_slot, upsert_unbinned_col_key,
 };
-#[inline]
-fn col_same(a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
-    a.attno == b.attno
-        && a.typid == b.typid
-        && a.jleaf == b.jleaf
-        && a.jmember == b.jmember
-        && a.jtype == b.jtype
-        && a.jsonb_cast == b.jsonb_cast
-        && a.jint == b.jint
-        && a.src == b.src
-        && a.dim == b.dim
-        && a.slot == b.slot
-        && a.derive == b.derive
-}
-pub fn sift_rs_pt_notnull_relkind_ok(relkind: c_char, catt: i16) -> bool {
-    guard_or(false, || relkind_notnull_eligible(relkind as u8, catt))
-}
 pub unsafe fn sift_rs_pt_date_shift_place_keys(
     spec: *mut CSiftAggSpec,
     base_col: *const CSiftAggCol,
@@ -108,15 +91,6 @@ fn commit_spec_key_slot(
     }
     idx as i32
 }
-#[inline]
-fn dim_key_id(c: &CSiftAggCol) -> DimKeyId {
-    DimKeyId {
-        src: c.src,
-        dim: c.dim,
-        slot: c.slot,
-        attno: c.attno,
-    }
-}
 pub fn rows_upsert_dim_key_rs(sp: &mut CSiftAggSpec, c: &CSiftAggCol) -> c_int {
     if sp.key.is_null() || sp.nkeys < 0 || (sp.nkeys as usize) > SIFT_AGG_MAX_KEYS {
         return -1;
@@ -196,4 +170,28 @@ pub fn rows_dim_wide_ref_slot_rs(
     }
     *is_new_out = is_new;
     slot as i32
+}
+fn col_same(a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
+    a.attno == b.attno
+        && a.typid == b.typid
+        && a.jleaf == b.jleaf
+        && a.jmember == b.jmember
+        && a.jtype == b.jtype
+        && a.jsonb_cast == b.jsonb_cast
+        && a.jint == b.jint
+        && a.src == b.src
+        && a.dim == b.dim
+        && a.slot == b.slot
+        && a.derive == b.derive
+}
+pub fn sift_rs_pt_notnull_relkind_ok(relkind: c_char, catt: i16) -> bool {
+    guard_or(false, || relkind_notnull_eligible(relkind as u8, catt))
+}
+fn dim_key_id(c: &CSiftAggCol) -> DimKeyId {
+    DimKeyId {
+        src: c.src,
+        dim: c.dim,
+        slot: c.slot,
+        attno: c.attno,
+    }
 }

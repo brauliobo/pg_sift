@@ -574,7 +574,7 @@ unsafe fn dim_on_pred_cb(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(err, || {
             let c = &*arg.cast::<DimOnCtx>();
             let mut obs = batch_sel_zero(c.cnt as u16);
             ptr::copy_nonoverlapping(mask, obs.mask.as_mut_ptr(), c.cnt.div_ceil(64) as usize);
@@ -596,8 +596,7 @@ unsafe fn dim_on_pred_cb(
             *isnull_out = isnull;
             *vals_out = vals.cast();
             Ok(())
-        };
-        crate::guard::run_ffi(err, _f)
+        })
     }
 }
 pub unsafe fn dim_test_eval_inner(

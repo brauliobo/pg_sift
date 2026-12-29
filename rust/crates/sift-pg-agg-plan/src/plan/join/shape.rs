@@ -29,13 +29,6 @@ use crate::plan::consts::{
     SAGG_J_RIGHT_EQUI, SAGG_J_SEMI_EQUI,
 };
 #[inline]
-fn star_only_marks(mode: u32) -> bool {
-    matches!(
-        mode,
-        SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
-    )
-}
-#[inline]
 fn shape_nmain(sh: &CSiftAggJoinShape) -> usize {
     (if sh.semi || !sh.test_dims.is_null() {
         sh.nmain
@@ -43,14 +36,6 @@ fn shape_nmain(sh: &CSiftAggJoinShape) -> usize {
         sh.nd
     })
     .max(0) as usize
-}
-fn relset_from_bms(bms: u64) -> Result<RelSet, SiftError> {
-    Ok(RelSet::from_slice(&bms_members(
-        bms as usize as *mut PgNode,
-    )?))
-}
-fn bms_from_relset(set: &RelSet) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
-    bms_from_u32s(set.as_slice())
 }
 pub fn join_add_dim(
     sh: &mut CSiftAggJoinShape,
@@ -800,4 +785,18 @@ pub fn join_outer_covered_ok(sh: &CSiftAggJoinShape) -> Result<bool, SiftError> 
         !sh.test_dims.is_null(),
         any_td,
     ))
+}
+fn star_only_marks(mode: u32) -> bool {
+    matches!(
+        mode,
+        SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
+    )
+}
+fn relset_from_bms(bms: u64) -> Result<RelSet, SiftError> {
+    Ok(RelSet::from_slice(&bms_members(
+        bms as usize as *mut PgNode,
+    )?))
+}
+fn bms_from_relset(set: &RelSet) -> Result<*mut sift_abi::PgBitmapset, SiftError> {
+    bms_from_u32s(set.as_slice())
 }

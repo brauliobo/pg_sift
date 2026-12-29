@@ -22,11 +22,10 @@ use crate::plan::qual::jsonb_vars::{
 use crate::plan::s1::host::{S1Io, pg_make_const, s1_special_vars};
 use crate::plan::s1::qual::jsonb;
 use core::ffi::{CStr, c_char, c_int};
-use sift_abi::PgList;
-use sift_abi::PgNode;
 use sift_abi::col::{SIFT_COLD_DERIVED, SIFT_COLS_STR, SIFT_COLS_VAR};
 use sift_abi::ffi::CSiftColDef;
 use sift_abi::pg::{BOOLOID, FLOAT4OID, FLOAT8OID, INT8OID, JSONBOID, TEXTOID};
+use sift_abi::{PgList, PgNode};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
@@ -46,13 +45,10 @@ use crate::plan::consts::{
 };
 pub use crate::plan::consts::{F_JSONB_CONTAINED, F_JSONB_CONTAINS, F_JSONB_EQ};
 const F_BOOL_JSONB: u32 = 3556;
-use crate::abi::consts::SIFT_AGG_JB_VATT;
-use crate::abi::consts::SIFT_AGG_JF8_VATT;
 pub use crate::abi::consts::SIFT_AGG_JHELD_VATT;
-use crate::abi::consts::SIFT_AGG_JINT_VATT;
-use crate::abi::consts::SIFT_AGG_JMEMBER_VATT;
-use crate::abi::consts::SIFT_AGG_JPRES_VATT;
 pub use crate::abi::consts::SIFT_AGG_JTEXT_VATT;
+use crate::abi::consts::{SIFT_AGG_JB_VATT, SIFT_AGG_JF8_VATT};
+use crate::abi::consts::{SIFT_AGG_JINT_VATT, SIFT_AGG_JMEMBER_VATT, SIFT_AGG_JPRES_VATT};
 use crate::plan::consts::SIFT_AGG_PGX_INTS;
 pub use crate::plan::consts::{F_JSONB_PATH_EXISTS, F_JSONB_PATH_EXISTS_OPR};
 pub use crate::plan::consts::{SIFT_AGG_IXPR_VATT_INT as SIFT_AGG_IXPR_VATT, SIFT_AGG_JTYPE_VATT};
@@ -79,20 +75,9 @@ fn jq_fn_tag(fnoid: u32) -> u8 {
     }
 }
 #[inline]
-pub fn col_def_has_kinds(d: &CSiftColDef) -> bool {
-    d.store != SIFT_COLS_VAR
-        && !cstr_from_u64(d.path.cast_mut().cast::<sift_abi::PgNode>().cast()).is_empty()
-        && d.lane == 0
-        && (d.flags & SIFT_COLD_DERIVED) == 0
-}
-#[inline]
 pub fn col_def_is_present(d: &CSiftColDef) -> bool {
     let s = cstr_from_u64(d.path.cast_mut().cast::<sift_abi::PgNode>().cast());
     s.len() > 8 && s.ends_with("#present")
-}
-#[inline]
-pub fn rel_leaves_schema(rel: u64) -> Result<*const CSiftColSchema, SiftError> {
-    Ok(jsonb::features(rel)?.3 as usize as *const CSiftColSchema)
 }
 #[inline]
 fn col_input_attno(c: &CSiftAggCol) -> i32 {
@@ -248,9 +233,6 @@ fn expr_has_jsonb_iter(root: u64) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
-    expr_has_jsonb_rec(root, 0)
-}
 pub fn doc_of(rel: u64, e: u64) -> Result<Option<c_int>, SiftError> {
     let v = pg_fields::strip(e as *const _).cast::<PgNode>();
     if v.is_null() || pg_fields::tag(v.cast_const()) != TAG_VAR {
@@ -286,15 +268,6 @@ pub fn cstr_from_u64<'a>(p: *mut sift_abi::PgNode) -> &'a str {
     unsafe { CStr::from_ptr(p.cast::<c_char>()) }
         .to_str()
         .unwrap_or("")
-}
-pub fn cstring_text_datum(s: &[u8]) -> Result<u64, SiftError> {
-    Ok((jsonb::text_with_len(s.as_ptr().cast_mut().cast(), s.len() as u64)?) as usize as u64)
-}
-fn make_pg_string(s: &[u8]) -> Result<u64, SiftError> {
-    Ok((jsonb::duplicate_n(s.as_ptr().cast_mut().cast(), s.len() as u64)?) as usize as u64)
-}
-fn make_pg_int(v: i64) -> Result<u64, SiftError> {
-    Ok((jsonb::make_integer(v)?) as usize as u64)
 }
 struct S1JqHost<'a> {
     rel: u64,
@@ -538,4 +511,25 @@ pub fn jq_run(
         collid: 0,
     };
     Ok(Some((p, col)))
+}
+pub fn col_def_has_kinds(d: &CSiftColDef) -> bool {
+    d.store != SIFT_COLS_VAR
+        && !cstr_from_u64(d.path.cast_mut().cast::<sift_abi::PgNode>().cast()).is_empty()
+        && d.lane == 0
+        && (d.flags & SIFT_COLD_DERIVED) == 0
+}
+pub fn rel_leaves_schema(rel: u64) -> Result<*const CSiftColSchema, SiftError> {
+    Ok(jsonb::features(rel)?.3 as usize as *const CSiftColSchema)
+}
+pub(crate) fn expr_has_jsonb(root: u64) -> Result<bool, SiftError> {
+    expr_has_jsonb_rec(root, 0)
+}
+pub fn cstring_text_datum(s: &[u8]) -> Result<u64, SiftError> {
+    Ok((jsonb::text_with_len(s.as_ptr().cast_mut().cast(), s.len() as u64)?) as usize as u64)
+}
+fn make_pg_string(s: &[u8]) -> Result<u64, SiftError> {
+    Ok((jsonb::duplicate_n(s.as_ptr().cast_mut().cast(), s.len() as u64)?) as usize as u64)
+}
+fn make_pg_int(v: i64) -> Result<u64, SiftError> {
+    Ok((jsonb::make_integer(v)?) as usize as u64)
 }

@@ -1,10 +1,9 @@
 use crate::c::sift_host_free;
-use crate::plan::bridge::shells::gj_bits_get as sift_agg2_gj_bits_get;
-use crate::plan::bridge::shells::gj_bits_open as sift_agg2_gj_bits_open;
-use crate::plan::bridge::shells::spill_create as sift_agg2_spill_create;
-use crate::plan::bridge::shells::spill_drop as sift_agg2_spill_drop;
-use crate::plan::bridge::shells::spill_free as sift_agg2_spill_free;
-use crate::plan::bridge::shells::spill_rewind as sift_agg2_spill_rewind;
+use crate::plan::bridge::shells::{
+    gj_bits_get as sift_agg2_gj_bits_get, gj_bits_open as sift_agg2_gj_bits_open,
+    spill_create as sift_agg2_spill_create, spill_drop as sift_agg2_spill_drop,
+    spill_free as sift_agg2_spill_free, spill_rewind as sift_agg2_spill_rewind,
+};
 use crate::plan::join::grace::{
     CSiftGraceStats, CSiftJoinPair, GJ_ACT_EMIT, GJ_ACT_NONE, GJ_NO_PART, GjCursor, GjFrame, GjRow,
     GjScan, GjStep, GjTab, GraceJoin, GraceJoinHandle, SGJ_INNER, SGJ_RIGHT, SGJ_SEMI,
@@ -534,12 +533,6 @@ pub unsafe fn sift_rs_gjoin_next_step(
         Ok(GJ_ACT_NONE)
     }
 }
-pub unsafe fn sift_rs_gjoin_probe_step(
-    h: *mut GraceJoinHandle,
-    pair_out: *mut CSiftJoinPair,
-) -> Result<c_int, SiftError> {
-    unsafe { (*(*h).inner).probe_step(pair_out) }
-}
 pub unsafe fn sift_rs_gjoin_probe_confirm(
     h: *mut GraceJoinHandle,
     matched: bool,
@@ -554,9 +547,6 @@ pub unsafe fn sift_rs_gjoin_probe_confirm(
         }
         Ok(GJ_ACT_NONE)
     }
-}
-pub unsafe fn sift_rs_gjoin_stats(h: *const GraceJoinHandle) -> *const CSiftGraceStats {
-    unsafe { ptr::addr_of!((*h).inner.st) }
 }
 #[inline]
 fn emit_build_only(pair_out: &mut CSiftJoinPair, pay: *const u8, blen: u32) -> c_int {
@@ -590,4 +580,13 @@ unsafe fn next_frame_probe(
         }
         None => Ok(None),
     }
+}
+pub unsafe fn sift_rs_gjoin_probe_step(
+    h: *mut GraceJoinHandle,
+    pair_out: *mut CSiftJoinPair,
+) -> Result<c_int, SiftError> {
+    unsafe { (*(*h).inner).probe_step(pair_out) }
+}
+pub unsafe fn sift_rs_gjoin_stats(h: *const GraceJoinHandle) -> *const CSiftGraceStats {
+    unsafe { ptr::addr_of!((*h).inner.st) }
 }

@@ -15,17 +15,6 @@ pub struct SiftRsPartLeafPrice {
     pub rows: f64,
     pub tuples: f64,
 }
-fn leaf_price(l: &SiftRsPartLeafPrice) -> PartitionLeafPrice {
-    PartitionLeafPrice {
-        fixed: l.fixed,
-        open: l.open,
-        run: l.run,
-        emit: l.emit,
-        alone: l.alone,
-        rows: l.rows,
-        tuples: l.tuples,
-    }
-}
 #[derive(Debug)]
 pub struct SiftRsPricePartitionedScanArgs<'a0, 'a1> {
     pub leaves: &'a0 [SiftRsPartLeafPrice],
@@ -182,12 +171,6 @@ pub fn sift_rs_scope_dim_set_elem_ok(
         false
     }
 }
-fn slug_to_c_enum(slug: RefusalSlug) -> u32 {
-    RefusalSlug::ALL
-        .iter()
-        .position(|&s| s == slug)
-        .map_or(0, |i| (i + 1) as u32)
-}
 #[derive(Debug)]
 pub struct SiftRsRefusalArmWhyArgs {
     pub used: bool,
@@ -227,4 +210,21 @@ pub fn sift_rs_refusal_arm_why(
     } else {
         slug_to_c_enum(RefusalSlug::Cost)
     }
+}
+fn leaf_price(l: &SiftRsPartLeafPrice) -> PartitionLeafPrice {
+    PartitionLeafPrice {
+        fixed: l.fixed,
+        open: l.open,
+        run: l.run,
+        emit: l.emit,
+        alone: l.alone,
+        rows: l.rows,
+        tuples: l.tuples,
+    }
+}
+fn slug_to_c_enum(slug: RefusalSlug) -> u32 {
+    RefusalSlug::ALL
+        .iter()
+        .position(|&s| s == slug)
+        .map_or(0, |i| (i + 1) as u32)
 }

@@ -18,13 +18,12 @@ use crate::plan::consts::{
     SAGG_E_OBJECT_KEYS, SAGG_E_UNNEST,
 };
 use crate::plan::unnest::elements::{members_column_inner, members_seed_inner};
-use crate::plan::unnest::host::UNNEST_TAG_CASEEXPR as TAG_CASEEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO;
-use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
-use crate::plan::unnest::host::UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
-use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
 use crate::plan::unnest::host::{TAG_CASETESTEXPR, requests};
+use crate::plan::unnest::host::{
+    UNNEST_TAG_CASEEXPR as TAG_CASEEXPR, UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO,
+    UNNEST_TAG_CONST as TAG_CONST, UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR,
+    UNNEST_TAG_OPEXPR as TAG_OPEXPR, UNNEST_TAG_VAR as TAG_VAR,
+};
 use crate::plan::unnest::host::{
     expr_type, get_opcode, lappend, list_len, list_make1, list_nth, list_nth_cell_ptr_addr,
     make_string_cstr, node_inspect, pg_copy, text_datum_to_cstr,

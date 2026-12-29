@@ -10,8 +10,7 @@ use crate::plan::dim::cache::{
 use crate::plan::dim::registry::{expr_epoch, type_epoch};
 use crate::plan::node::{pg_gucs, pg_mcxt_create};
 use crate::plan::s1::ast;
-use crate::plan::s1::exec::star_lazy;
-use crate::plan::s1::exec::star_leaves;
+use crate::plan::s1::exec::{star_lazy, star_leaves};
 use crate::plan::star::lazy_probe;
 use core::ffi::c_void;
 use core::ptr;

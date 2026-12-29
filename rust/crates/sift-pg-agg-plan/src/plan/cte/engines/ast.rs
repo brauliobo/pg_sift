@@ -1,6 +1,5 @@
 use super::*;
-use crate::plan::bridge::ir::pg_ptr;
-use crate::plan::bridge::ir::ptr_u;
+use crate::plan::bridge::ir::{pg_ptr, ptr_u};
 use crate::plan::cte::leaf::fd_ptr;
 use crate::plan::host::client;
 use crate::plan::host::cte::expressions;
@@ -11,38 +10,6 @@ use sift_abi::PgNode;
 use sift_vec::cte_plan::pg;
 impl pg::CteRead for PgCteHost {
     type Error = SiftError;
-    fn node_info(&self, node: u64, strip: bool) -> Result<[u64; 4], Self::Error> {
-        rewrite_tag(node, u64::from(strip))
-    }
-    fn len(&self, list: u64) -> Result<i32, Self::Error> {
-        Ok(p_list_len(list as usize as *mut sift_abi::PgNode) as i32)
-    }
-    fn nth(&self, list: u64, index: i32) -> Result<u64, Self::Error> {
-        Ok((p_list_nth(list as usize as *mut sift_abi::PgNode, index as usize)) as usize as u64)
-    }
-    fn append(&self, list: u64, node: u64) -> Result<u64, Self::Error> {
-        p_lappend(list, node)
-    }
-    fn free_list(&self, list: u64) -> Result<(), Self::Error> {
-        p_list_free(list as usize as *mut sift_abi::PgNode);
-        Ok(())
-    }
-    fn bitmap_next(&self, set: u64, member: i32) -> Result<i32, Self::Error> {
-        Ok(expressions::bitmap_next(pg_ptr(set), member))
-    }
-    fn bitmap_has(&self, set: u64, member: i32) -> Result<bool, Self::Error> {
-        Ok(p_bms_member(set as usize as *mut PgNode, member))
-    }
-    fn bitmap_add(&self, set: u64, member: i32) -> Result<u64, Self::Error> {
-        p_bms_add(set as usize as *mut PgNode, member)
-    }
-    fn bitmap_overlap(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
-        Ok(expressions::bitmap_overlap(pg_ptr(a), pg_ptr(b))? != 0)
-    }
-    fn free_bitmap(&self, set: u64) -> Result<(), Self::Error> {
-        p_bms_free(set as usize as *mut sift_abi::PgNode);
-        Ok(())
-    }
     fn query_head(&self, q: u64) -> Result<[u64; 4], Self::Error> {
         let qp = q as usize as *mut c_void;
         Ok([
@@ -60,9 +27,6 @@ impl pg::CteRead for PgCteHost {
             u64_p(read::query_having_qual(qp)),
             u64_p(read::query_sort_clause(qp)),
         ])
-    }
-    fn rte_fields(&self, rte: u64) -> Result<[u64; 4], Self::Error> {
-        rewrite_rte(rte as usize as *mut sift_abi::PgNode)
     }
     fn cte_fields(&self, a: u64, b: u64) -> Result<[u64; 4], Self::Error> {
         let cq = fd_ptr(a as usize as *mut sift_abi::PgNode, FD_CTE_QUERY);
@@ -82,9 +46,6 @@ impl pg::CteRead for PgCteHost {
             u64_p(cname),
         ])
     }
-    fn range_ref(&self, a: u64) -> Result<i32, Self::Error> {
-        Ok(read::range_index(a as usize as *mut sift_abi::PgNode) as i32)
-    }
     fn from_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         let fp = a as usize as *const c_void;
         Ok([
@@ -93,6 +54,51 @@ impl pg::CteRead for PgCteHost {
             0,
             0,
         ])
+    }
+    fn null_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
+        let nt = read::null_test(a as usize as *mut sift_abi::PgNode);
+        Ok([
+            client::fd_get(a as usize as *mut sift_abi::PgNode, fields::FD_NULLTEST_ARG),
+            u64::from(nt == PG_NTEST_IS_NOT_NULL)
+                | (u64::from(nt == PG_NTEST_IS_NULL) << 1)
+                | (u64::from(read::null_row(a as usize as *mut sift_abi::PgNode) != 0) << 2),
+            0,
+            0,
+        ])
+    }
+    fn fold_constants(&self, node: u64, depth: i32) -> Result<[u64; 4], Self::Error> {
+        let (ok, result) = run_fold_consts(&mut PgCteHost, pg_ptr(node), 2, depth)?;
+        Ok([u64::from(ok), u64_p(result.raw), 0, 0])
+    }
+    fn node_info(&self, node: u64, strip: bool) -> Result<[u64; 4], Self::Error> {
+        rewrite_tag(node, u64::from(strip))
+    }
+    fn len(&self, list: u64) -> Result<i32, Self::Error> {
+        Ok(p_list_len(list as usize as *mut sift_abi::PgNode) as i32)
+    }
+    fn nth(&self, list: u64, index: i32) -> Result<u64, Self::Error> {
+        Ok((p_list_nth(list as usize as *mut sift_abi::PgNode, index as usize)) as usize as u64)
+    }
+    fn append(&self, list: u64, node: u64) -> Result<u64, Self::Error> {
+        p_lappend(list, node)
+    }
+    fn bitmap_next(&self, set: u64, member: i32) -> Result<i32, Self::Error> {
+        Ok(expressions::bitmap_next(pg_ptr(set), member))
+    }
+    fn bitmap_has(&self, set: u64, member: i32) -> Result<bool, Self::Error> {
+        Ok(p_bms_member(set as usize as *mut PgNode, member))
+    }
+    fn bitmap_add(&self, set: u64, member: i32) -> Result<u64, Self::Error> {
+        p_bms_add(set as usize as *mut PgNode, member)
+    }
+    fn bitmap_overlap(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
+        Ok(expressions::bitmap_overlap(pg_ptr(a), pg_ptr(b))? != 0)
+    }
+    fn rte_fields(&self, rte: u64) -> Result<[u64; 4], Self::Error> {
+        rewrite_rte(rte as usize as *mut sift_abi::PgNode)
+    }
+    fn range_ref(&self, a: u64) -> Result<i32, Self::Error> {
+        Ok(read::range_index(a as usize as *mut sift_abi::PgNode) as i32)
     }
     fn join_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         rewrite_join(a as usize as *mut sift_abi::PgNode)
@@ -137,17 +143,6 @@ impl pg::CteRead for PgCteHost {
     fn operator_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         rewrite_operator(a as usize as *mut sift_abi::PgNode)
     }
-    fn null_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
-        let nt = read::null_test(a as usize as *mut sift_abi::PgNode);
-        Ok([
-            client::fd_get(a as usize as *mut sift_abi::PgNode, fields::FD_NULLTEST_ARG),
-            u64::from(nt == PG_NTEST_IS_NOT_NULL)
-                | (u64::from(nt == PG_NTEST_IS_NULL) << 1)
-                | (u64::from(read::null_row(a as usize as *mut sift_abi::PgNode) != 0) << 2),
-            0,
-            0,
-        ])
-    }
     fn function_fields(&self, a: u64) -> Result<[u64; 4], Self::Error> {
         rewrite_function(a as usize as *mut sift_abi::PgNode)
     }
@@ -164,10 +159,6 @@ impl pg::CteRead for PgCteHost {
     }
     fn range_function(&self, a: u64) -> Result<u64, Self::Error> {
         Ok(fd_get(a as usize as *mut sift_abi::PgNode, FD_RTF_EXPR))
-    }
-    fn fold_constants(&self, node: u64, depth: i32) -> Result<[u64; 4], Self::Error> {
-        let (ok, result) = run_fold_consts(&mut PgCteHost, pg_ptr(node), 2, depth)?;
-        Ok([u64::from(ok), u64_p(result.raw), 0, 0])
     }
     fn equal(&self, a: u64, b: u64) -> Result<bool, Self::Error> {
         Ok(expressions::equal(pg_ptr(a), pg_ptr(b))? != 0)
@@ -231,5 +222,17 @@ impl pg::CteRead for PgCteHost {
     }
     fn cte_inlined(&self, a: u64) -> Result<bool, Self::Error> {
         run_cte_inlined(&mut PgCteHost, pg_ptr(a))
+    }
+    fn free_list(&self, list: u64) -> Result<(), Self::Error> {
+        {
+            p_list_free(list as usize as *mut sift_abi::PgNode);
+            Ok(())
+        }
+    }
+    fn free_bitmap(&self, set: u64) -> Result<(), Self::Error> {
+        {
+            p_bms_free(set as usize as *mut sift_abi::PgNode);
+            Ok(())
+        }
     }
 }

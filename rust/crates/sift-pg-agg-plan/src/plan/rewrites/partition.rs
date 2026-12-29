@@ -16,20 +16,16 @@ use crate::plan::bridge::pt::PlanRestHost;
 use crate::plan::bridge::rewrite::u2p;
 use crate::plan::fuse::api::{sift_agg_fuse_plan_ok, sift_agg_fuse_plan_paths};
 use crate::plan::host::client::read;
-use crate::plan::host::invoke;
-use crate::plan::host::rewrite as nodes;
-use crate::plan::host::rewrite::catalog;
-use crate::plan::host::rewrite::set;
-use crate::plan::host::rewrite::throwing;
+use crate::plan::host::rewrite::{catalog, set, throwing};
 use crate::plan::host::snapshot;
+use crate::plan::host::{invoke, rewrite as nodes};
 use crate::plan::ir::emit_cost::sift_agg_partition_rows_cost;
 use crate::plan::rewrites::partition_sig::build_source_sig_rs;
 use crate::plan::rewrites::plan::{add_group_path_impl, compile_on_impl, index_usable_impl};
 use crate::plan::tail::topn_cost::rows_add_impl;
 use crate::plan::tail::topn_rows::rows_compile_impl;
 use core::ffi::{c_int, c_void};
-use core::ptr;
-use core::slice;
+use core::{ptr, slice};
 use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_planner::plan_rewrites::dispatch_entry;
@@ -587,29 +583,6 @@ fn run_part_rw(entry: u32, pc: Option<&mut PartRunState>, args: &[u64]) -> Resul
     dispatch_entry(entry, &host, args, &mut out)?;
     Ok(out[0])
 }
-pub fn top_attno_of_impl(
-    root: *mut sift_abi::PgNode,
-    leaf: *mut sift_abi::PgNode,
-    top: u32,
-    attno: i16,
-) -> Result<i16, SiftError> {
-    Ok(run_part_rw(
-        16,
-        None,
-        &[
-            (root) as usize as u64,
-            (leaf) as usize as u64,
-            u64::from(top),
-            u64::from(attno as u16),
-        ],
-    )? as i16)
-}
-pub fn partitioned_rel_ok_impl(
-    root: *mut sift_abi::PgNode,
-    rel: *mut sift_abi::PgNode,
-) -> Result<bool, SiftError> {
-    Ok(run_part_rw(22, None, &[(root) as usize as u64, (rel) as usize as u64])? != 0)
-}
 fn run_part_plan(
     root: *mut sift_abi::PgNode,
     input_rel: *mut sift_abi::PgNode,
@@ -815,26 +788,6 @@ pub unsafe extern "C" fn sift_agg_table_attnos(
     })
     .cast()
 }
-pub unsafe fn sift_agg_live_leaves(
-    root: *mut sift_abi::HostPlannerInfo,
-    parent: *const sift_abi::PgNode,
-) -> *mut sift_abi::PgNode {
-    unsafe {
-        run_pg(0u64, || {
-            run_part_rw(
-                20,
-                None,
-                &[(root) as usize as u64, (parent.cast_mut()) as usize as u64],
-            )
-        }) as usize as *mut sift_abi::PgNode
-    }
-}
-pub unsafe fn sift_agg_partitioned_rel_ok(
-    root: *mut sift_abi::HostPlannerInfo,
-    rel: *mut sift_abi::PgNode,
-) -> bool {
-    unsafe { run_pg(false, || partitioned_rel_ok_impl(root.cast(), rel)) }
-}
 pub unsafe extern "C" fn sift_agg_join_fact_ok(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut sift_abi::PgNode,
@@ -905,6 +858,43 @@ fn fact_paths_run(
     )?;
     Ok(())
 }
+pub unsafe extern "C" fn sift_agg_fact_paths(
+    root: *mut sift_abi::HostPlannerInfo,
+    fact: *mut sift_abi::PgNode,
+    out: *mut sift_abi::PgNode,
+    compile: *mut sift_abi::PgNode,
+    add: *mut sift_abi::PgNode,
+    stmt: *const sift_abi::PgNode,
+) {
+    unsafe {
+        run_pg((), || {
+            fact_paths_run(root, fact, out, compile, add, stmt.cast_mut(), false)
+        });
+    }
+}
+pub fn top_attno_of_impl(
+    root: *mut sift_abi::PgNode,
+    leaf: *mut sift_abi::PgNode,
+    top: u32,
+    attno: i16,
+) -> Result<i16, SiftError> {
+    Ok(run_part_rw(
+        16,
+        None,
+        &[
+            (root) as usize as u64,
+            (leaf) as usize as u64,
+            u64::from(top),
+            u64::from(attno as u16),
+        ],
+    )? as i16)
+}
+pub fn partitioned_rel_ok_impl(
+    root: *mut sift_abi::PgNode,
+    rel: *mut sift_abi::PgNode,
+) -> Result<bool, SiftError> {
+    Ok(run_part_rw(22, None, &[(root) as usize as u64, (rel) as usize as u64])? != 0)
+}
 pub(crate) fn fact_paths_join_impl(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut sift_abi::PgNode,
@@ -921,17 +911,23 @@ pub(crate) fn fact_paths_join_impl(
         true,
     )
 }
-pub unsafe extern "C" fn sift_agg_fact_paths(
+pub unsafe fn sift_agg_live_leaves(
     root: *mut sift_abi::HostPlannerInfo,
-    fact: *mut sift_abi::PgNode,
-    out: *mut sift_abi::PgNode,
-    compile: *mut sift_abi::PgNode,
-    add: *mut sift_abi::PgNode,
-    stmt: *const sift_abi::PgNode,
-) {
+    parent: *const sift_abi::PgNode,
+) -> *mut sift_abi::PgNode {
     unsafe {
-        run_pg((), || {
-            fact_paths_run(root, fact, out, compile, add, stmt.cast_mut(), false)
-        });
+        run_pg(0u64, || {
+            run_part_rw(
+                20,
+                None,
+                &[(root) as usize as u64, (parent.cast_mut()) as usize as u64],
+            )
+        }) as usize as *mut sift_abi::PgNode
     }
+}
+pub unsafe fn sift_agg_partitioned_rel_ok(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::PgNode,
+) -> bool {
+    unsafe { run_pg(false, || partitioned_rel_ok_impl(root.cast(), rel)) }
 }

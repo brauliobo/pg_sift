@@ -5,8 +5,7 @@ use crate::plan::s1::ast;
 use crate::plan::s1::qual::jsonb;
 use core::ffi::c_void;
 use core::ptr;
-use sift_abi::PgList;
-use sift_abi::PgNode;
+use sift_abi::{PgList, PgNode};
 use sift_pg_core::sys::crt::host_cb as native_ast;
 #[inline]
 fn pg_nonempty_slice(items: &[u64]) -> Result<u64, SiftError> {
@@ -103,15 +102,6 @@ impl JqVarsHost for S1JqHost<'_> {
             return Ok(store != SIFT_COLS_STR);
         }
         Ok(false)
-    }
-    fn copy_node(&mut self, n: JqNodeId) -> Result<JqNodeId, SiftError> {
-        Ok(JqNodeId(native_ast::copy(n.0 as *const _)?))
-    }
-    fn null_test_folded(&mut self, n: JqNodeId) -> Result<JqNodeId, SiftError> {
-        Ok(JqNodeId(null_test_folded(
-            self.rel,
-            n.0 as usize as *mut PgNode,
-        )?))
     }
     fn negate_copy(&mut self, n: JqNodeId) -> Result<JqNodeId, SiftError> {
         let cp = native_ast::copy(n.0 as *const _)? as usize as *mut PgNode;
@@ -330,6 +320,15 @@ impl JqVarsHost for S1JqHost<'_> {
         vs.guarded = wg;
         Ok(JqNodeId(u64_p(res)))
     }
+    fn copy_node(&mut self, n: JqNodeId) -> Result<JqNodeId, SiftError> {
+        Ok(JqNodeId(native_ast::copy(n.0 as *const _)?))
+    }
+    fn null_test_folded(&mut self, n: JqNodeId) -> Result<JqNodeId, SiftError> {
+        Ok(JqNodeId(null_test_folded(
+            self.rel,
+            n.0 as usize as *mut PgNode,
+        )?))
+    }
 }
 pub fn vars_step(n: u64, vs: &mut VarsState) -> Result<u64, SiftError> {
     let fl = JqVarsFlags {
@@ -361,10 +360,6 @@ pub fn collect_vatt_tree(root: *mut PgNode, out: &mut Vec<i32>) -> Result<(), Si
     }
     Ok(())
 }
-pub fn contains_quals_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = contains_quals(r.subject, r.input)?;
-    Ok(())
-}
 pub fn json_payload_member_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
         let (payload, len, keys, cx) = (
@@ -393,19 +388,11 @@ pub fn json_payload_member_entry(r: &mut S1Io) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn rel_leaves_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = u64_p(rel_leaves_schema(r.subject)?.cast_mut().cast::<c_void>());
-    Ok(())
-}
 pub fn json_doc_att_entry(r: &mut S1Io) -> Result<(), SiftError> {
     if let Some(att) = doc_of(r.subject, r.input)? {
         r.out[0] = 1;
         r.out[1] = att as u32 as u64;
     }
-    Ok(())
-}
-pub fn expr_has_jsonb_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = u64::from(expr_has_jsonb(r.subject)?);
     Ok(())
 }
 pub fn json_member_entry(r: &mut S1Io) -> Result<(), SiftError> {
@@ -436,26 +423,12 @@ pub fn json_qual_entry(r: &mut S1Io) -> Result<(), SiftError> {
     }
     Ok(())
 }
-pub fn json_presence_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = jq_run(4, 0, r.subject, r.input)?.map_or(0, |(p, _)| p.vatt as i64 as u64);
-    Ok(())
-}
-pub fn values_exact_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    r.out[0] = u64::from(jsonb::features(r.subject)?.1 != 0);
-    Ok(())
-}
 fn bind_json_column(mode: u8, r: &mut S1Io) -> Result<(), SiftError> {
     if let Some((_, col)) = jq_run(mode, 0, r.subject, r.input)? {
         unsafe { *(r.context as usize as *mut CSiftAggCol) = col };
         r.out[0] = 1;
     }
     Ok(())
-}
-pub fn json_group_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    bind_json_column(5, r)
-}
-pub fn json_read_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    bind_json_column(6, r)
 }
 pub fn json_map_member_entry(r: &mut S1Io) -> Result<(), SiftError> {
     unsafe {
@@ -623,4 +596,30 @@ pub fn json_vars_mutate_entry(r: &mut S1Io) -> Result<(), SiftError> {
         r.out[0] = res?;
     }
     Ok(())
+}
+pub fn contains_quals_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = contains_quals(r.subject, r.input)?;
+    Ok(())
+}
+pub fn rel_leaves_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = u64_p(rel_leaves_schema(r.subject)?.cast_mut().cast::<c_void>());
+    Ok(())
+}
+pub fn expr_has_jsonb_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = u64::from(expr_has_jsonb(r.subject)?);
+    Ok(())
+}
+pub fn json_presence_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = jq_run(4, 0, r.subject, r.input)?.map_or(0, |(p, _)| p.vatt as i64 as u64);
+    Ok(())
+}
+pub fn values_exact_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    r.out[0] = u64::from(jsonb::features(r.subject)?.1 != 0);
+    Ok(())
+}
+pub fn json_group_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    bind_json_column(5, r)
+}
+pub fn json_read_entry(r: &mut S1Io) -> Result<(), SiftError> {
+    bind_json_column(6, r)
 }

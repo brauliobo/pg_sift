@@ -17,8 +17,7 @@ use crate::plan::scope::matching::pairs::plain_table;
 use crate::plan::scope::periods::cover::outer_join;
 use crate::plan::scope::periods::{eval_const_node, period_rel_rows};
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg::cat;
-use crate::plan::scope::pg::nodes;
+use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     bms_add, bms_copy, bms_count, bms_del, bms_free, bms_intersect, bms_is_empty, bms_is_member,
     bms_is_subset, bms_next, bms_overlap, bms_singleton, bms_singleton_member, collect_rtis,
@@ -42,26 +41,17 @@ use crate::plan::consts::OID_FLOAT8;
 const OID_TEXTARRAY: u32 = 1009;
 use crate::plan::consts::OID_VARCHAR;
 const OID_CSTRING: u32 = 2275;
-use crate::plan::consts::BOOL_BTREE_FAM_OID_WORD as BOOL_BTREE_FAM_OID;
-use crate::plan::consts::DEFAULT_COLLATION_OID_WORD as DEFAULT_COLLATION_OID;
-use crate::plan::consts::F_JSONB_EACH_OID as F_JSONB_EACH;
-use crate::plan::consts::F_JSONB_EACH_TEXT_OID as F_JSONB_EACH_TEXT;
-use crate::plan::consts::F_JSONB_EXTRACT_PATH_TEXT;
-use crate::plan::consts::F_JSONB_TO_RECORDSET_OID as F_JSONB_TO_RECORDSET;
-use crate::plan::consts::F_NUMERIC_JSONB;
-use crate::plan::consts::INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID;
-use crate::plan::consts::TEXT_BTREE_FAM_OID_WORD as TEXT_BTREE_FAM_OID;
+use crate::plan::consts::{
+    BOOL_BTREE_FAM_OID_WORD as BOOL_BTREE_FAM_OID,
+    DEFAULT_COLLATION_OID_WORD as DEFAULT_COLLATION_OID, F_JSONB_EACH_OID as F_JSONB_EACH,
+    F_JSONB_EACH_TEXT_OID as F_JSONB_EACH_TEXT, F_JSONB_EXTRACT_PATH_TEXT,
+    F_JSONB_TO_RECORDSET_OID as F_JSONB_TO_RECORDSET, F_NUMERIC_JSONB,
+    INTEGER_BTREE_FAM_OID_WORD as INTEGER_BTREE_FAM_OID,
+    TEXT_BTREE_FAM_OID_WORD as TEXT_BTREE_FAM_OID,
+};
 use crate::plan::consts::{
     F_FLOAT4_JSONB, F_FLOAT8_JSONB, F_INT2_JSONB, F_INT4_JSONB, F_INT8_JSONB,
 };
-#[inline]
-fn is_int_or_bool(t: u32) -> bool {
-    t == OID_BOOL || t == OID_INT2 || t == OID_INT4 || t == OID_INT8
-}
-#[inline]
-fn is_text_oid(t: u32) -> bool {
-    t == OID_TEXT || t == OID_VARCHAR
-}
 /* ---- Lookup engine (`agg_plan_scope_lookup.c`) ---- */
 fn map_val_var_bad(n: u64, map_relid: u32) -> Result<bool, SiftError> {
     if n == 0 {
@@ -829,15 +819,6 @@ pub fn lookup_est_groups(
         rows,
     )?))
 }
-fn make_lookup_key_var(l_id: u64, key: &CScopeLookupKey) -> Result<*mut PgNode, SiftError> {
-    Ok(cat::make_var(
-        l_id,
-        u64::from(key.r#type),
-        u64::MAX,
-        u64::from(key.coll),
-        key.pk_att as u64,
-    )?)
-}
 pub fn lookup_build_path(p: *mut CScopePlan, k: i32) -> Result<*mut PgNode, SiftError> {
     let pl = unsafe { &*p };
     let lr = unsafe { &*pl.lookup_rels.add(k as usize) };
@@ -885,3 +866,18 @@ pub fn lookup_build_path(p: *mut CScopePlan, k: i32) -> Result<*mut PgNode, Sift
     Ok(cat::project_path(pl.root.cast(), lrel.cast(), ch, pt)?)
 }
 pub use crate::plan::scope::lookup_map::map_each::*;
+fn is_int_or_bool(t: u32) -> bool {
+    t == OID_BOOL || t == OID_INT2 || t == OID_INT4 || t == OID_INT8
+}
+fn is_text_oid(t: u32) -> bool {
+    t == OID_TEXT || t == OID_VARCHAR
+}
+fn make_lookup_key_var(l_id: u64, key: &CScopeLookupKey) -> Result<*mut PgNode, SiftError> {
+    Ok(cat::make_var(
+        l_id,
+        u64::from(key.r#type),
+        u64::MAX,
+        u64::from(key.coll),
+        key.pk_att as u64,
+    )?)
+}
