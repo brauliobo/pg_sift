@@ -7,7 +7,7 @@ use crate::par::group::{SIFT_ARENA_ALIGN, SIFT_ERR_INVALID_PARAM};
 use crate::par::tseries::CSiftErr;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_pg_core::sys::runtime::shm_par::{
     sift_bound_init, sift_bound_key_i64, sift_bound_load, sift_bound_raise, sift_err_fill,
@@ -145,7 +145,12 @@ struct CSiftParRows {
 fn cmp_str_ref(a: &CSiftStrRef, b: &CSiftStrRef) -> i32 {
     let n = a.len.min(b.len) as usize;
     if n > 0 {
-        let (sa, sb) = unsafe { (slice::from_raw_parts(a.p, n), slice::from_raw_parts(b.p, n)) };
+        let (sa, sb) = unsafe {
+            (
+                crate::guard::opt_slice(a.p, n),
+                crate::guard::opt_slice(b.p, n),
+            )
+        };
         match sa.cmp(sb) {
             core::cmp::Ordering::Less => return -1,
             core::cmp::Ordering::Greater => return 1,

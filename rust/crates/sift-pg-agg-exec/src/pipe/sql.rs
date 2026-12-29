@@ -5,27 +5,19 @@ sift_pg_base::pg_backend_local! {
     static LOCAL_REFUSED: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
     static LOCAL_LIMIT: RefCell<Vec<i64>> = const { RefCell::new(Vec::new()) };
 }
-fn bump_local(
-    cell: &'static sift_pg_base::backend_cell::PgBackendStatic<RefCell<Vec<i64>>>,
-    idx: c_int,
-) {
+fn bump_local(cell: &RefCell<Vec<i64>>, idx: c_int) {
     if idx < 0 {
         return;
     }
     let u = idx as usize;
-    cell.with(|c| {
-        let mut v = c.borrow_mut();
-        if v.len() <= u {
-            v.resize(u + 1, 0);
-        }
-        v[u] += 1;
-    });
+    let mut v = cell.borrow_mut();
+    if v.len() <= u {
+        v.resize(u + 1, 0);
+    }
+    v[u] += 1;
 }
-fn read_local(
-    cell: &'static sift_pg_base::backend_cell::PgBackendStatic<RefCell<Vec<i64>>>,
-    idx: usize,
-) -> i64 {
-    cell.with(|c| c.borrow().get(idx).copied().unwrap_or(0))
+fn read_local(cell: &RefCell<Vec<i64>>, idx: usize) -> i64 {
+    cell.borrow().get(idx).copied().unwrap_or(0)
 }
 use crate::abi::agg::CAggAcc;
 use crate::abi::core_args::SiftCoreBArgs;
@@ -79,8 +71,8 @@ pub extern "C" fn sift_stats_share(s: c_int, n: i64) {
     let _ = stats_share(&mut a);
 }
 pub extern "C" fn sift_stats_refusal(why: c_int, lim: c_int) {
-    bump_local(&LOCAL_REFUSED, why);
-    bump_local(&LOCAL_LIMIT, lim);
+    LOCAL_REFUSED.with(|c| bump_local(c, why));
+    LOCAL_LIMIT.with(|c| bump_local(c, lim));
     let mut a = SiftCoreBArgs {
         i0: i64::from(why),
         i1: i64::from(lim),
@@ -142,7 +134,7 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                 }
                 for i in 1..n_refuse {
                     let val = if local {
-                        read_local(&LOCAL_REFUSED, i)
+                        LOCAL_REFUSED.with(|c| read_local(c, i))
                     } else {
                         let mut r = SiftCoreBArgs {
                             p0: tbl,
@@ -181,7 +173,7 @@ pub unsafe extern "C" fn sift_rs_sql_stats_rows(
                         ..SiftCoreBArgs::default()
                     };
                     let val = if local {
-                        read_local(&LOCAL_LIMIT, i)
+                        LOCAL_LIMIT.with(|c| read_local(c, i))
                     } else {
                         stats_read_limit(&mut r)?;
                         r.i1

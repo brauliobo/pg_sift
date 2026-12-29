@@ -473,7 +473,7 @@ unsafe fn col_scan_run_rs(ss: *mut u8, st: &mut ColScanStateRs) -> Result<(), Si
         let cover = b.list_nth_int(ints, 2)? != 0;
         let vexpr_clauses = b.list_nth(priv_p, 1)? as usize as *mut u8;
         let raw_bq = b.list_nth(priv_p, 2)? as usize as *mut u8;
-        let mut in_data: CSiftAggInput = core::mem::zeroed();
+        let mut in_data: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut bq_clauses = ptr::null_mut();
         let mut vexpr_ptr = ptr::null_mut();
         let mut heapoid = 0;

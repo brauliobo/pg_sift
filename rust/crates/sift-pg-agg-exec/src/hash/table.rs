@@ -9,8 +9,8 @@ use crate::common::ht_bytes;
 use crate::hash::dist::sift_dist_free;
 use core::ffi::c_void;
 use core::mem::size_of;
+use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
-use core::{ptr, slice};
 use sift_host::SiftError;
 use sift_ht::hash::{hash_bytes, hash_salt};
 #[unsafe(no_mangle)]
@@ -88,7 +88,7 @@ pub unsafe extern "C" fn sift_hash_bytes(p: *const c_void, len: u32) -> u64 {
     let slice_b = if len == 0 || p.is_null() {
         &[]
     } else {
-        unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) }
+        unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) }
     };
     hash_bytes(slice_b)
 }

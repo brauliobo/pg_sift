@@ -1,6 +1,5 @@
 use crate::c::{sift_host_colz_available, sift_host_stringinfo_append, sift_host_zstd_decompress};
 use core::ffi::{CStr, c_char};
-use core::slice;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::SIFT_CC_ALG_ZSTD;
 use sift_gpu::unwrap::{BlobUnwrapOutcome, unwrap_codec_blob};
@@ -63,7 +62,7 @@ pub unsafe extern "C" fn sift_gpu_blob_unwrap(
         let bytes = if blen == 0 || blob.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(blob, blen as usize)
+            crate::guard::opt_slice(blob, blen as usize)
         };
         let res = unwrap_codec_blob(bytes, |src, dst| {
             if !sift_host_colz_available(SIFT_CC_ALG_ZSTD) {

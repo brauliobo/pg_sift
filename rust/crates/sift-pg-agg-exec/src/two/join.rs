@@ -1,5 +1,4 @@
 use core::ffi::{c_char, c_int, c_void};
-use core::slice;
 use sift_agg_two::cohort::{
     build_pair_elem_map, format_two_io_memory, pair_elem_mask_equal, partition_arm_cohorts,
 };
@@ -24,7 +23,7 @@ pub unsafe fn sift_rs_two_fmt_io_mem(
     );
     let b = s.as_bytes();
     let n = b.len().min(buf_len - 1);
-    let dst = unsafe { slice::from_raw_parts_mut(buf, buf_len) };
+    let dst = unsafe { crate::guard::opt_slice_mut(buf, buf_len) };
     for (d, &ch) in dst.iter_mut().take(n).zip(b) {
         *d = ch as c_char;
     }

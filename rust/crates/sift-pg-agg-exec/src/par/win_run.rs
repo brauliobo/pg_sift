@@ -126,10 +126,10 @@ pub unsafe fn sift_par_win_spill_open(
                 n_ord,
                 n_funcs: nfuncs,
                 funcs: (*ws).func as *mut _,
-                topk: core::mem::zeroed(),
+                topk: sift_pg_base::zero::FromZeros::new_zeroed(),
                 has_frame: false,
                 _pad: [0; 7],
-                frame: core::mem::zeroed(),
+                frame: sift_pg_base::zero::FromZeros::new_zeroed(),
                 offset: 0,
                 limit: SIFT_WIN_NO_LIMIT,
             };
@@ -144,7 +144,7 @@ pub unsafe fn sift_par_win_spill_open(
                 (n_ord.max(1) as usize) * size_of::<[i64; VEC_LEN]>(),
             )?
             .cast();
-            let mut ps: CSiftWinPsSpec = core::mem::zeroed();
+            let mut ps: CSiftWinPsSpec = sift_pg_base::zero::FromZeros::new_zeroed();
             ps.n_ord = n_ord;
             ps.max_bytes = max_bytes;
             let ps_ord = mcxt_alloc(
@@ -270,7 +270,7 @@ unsafe extern "C" fn spill_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> b
                 all_valid: true,
                 dense: true,
                 r#type: SVEC_I64,
-                ..core::mem::zeroed()
+                ..sift_pg_base::zero::FromZeros::new_zeroed()
             };
             *(*out).part = &raw const (*s).part;
             for k in 0..((*s).win.n_ord as usize) {
@@ -280,7 +280,7 @@ unsafe extern "C" fn spill_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> b
                     all_valid: true,
                     dense: true,
                     r#type: SVEC_I64,
-                    ..core::mem::zeroed()
+                    ..sift_pg_base::zero::FromZeros::new_zeroed()
                 };
                 *(*out).ord.add(k) = (*s).ord.add(k);
             }
@@ -305,7 +305,7 @@ unsafe extern "C" fn spill_next_cb(p: *mut c_void, out: *mut CSiftWinBatch) -> b
                         len: m,
                         dense: true,
                         r#type: (*s).vtype[cu],
-                        ..core::mem::zeroed()
+                        ..sift_pg_base::zero::FromZeros::new_zeroed()
                     };
                     *(*out).arg.add(f) = &raw const (*s).vec[cu];
                 }

@@ -10,7 +10,6 @@
 
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_int};
-use core::slice;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 #[cfg(feature = "host-pg")]
 pub use sift_abi::format::SIFT_KEY_DESC;
@@ -541,7 +540,7 @@ fn sort_cost(
         let (parts, links, serve) = (
             opt_slice(parts_hdr.parts, nparts),
             opt_slice(parts_hdr.links, nlinks),
-            slice::from_raw_parts(c.serve, base.len()),
+            crate::guard::opt_slice(c.serve, base.len()),
         );
 
         let denom_cols = if spec.all_columns {
@@ -613,7 +612,7 @@ pub unsafe fn sift_agg_proj_choose(
         let base = if nbase == 0 || inp.base.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(inp.base, nbase)
+            crate::guard::opt_slice(inp.base, nbase)
         };
 
         let mut base_use = if inp.base_order.is_null() {
@@ -636,7 +635,7 @@ pub unsafe fn sift_agg_proj_choose(
         let cands = if ncand == 0 || inp.cand.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(inp.cand, ncand)
+            crate::guard::opt_slice(inp.cand, ncand)
         };
         for (k, c) in cands.iter().enumerate() {
             if c.spec.is_null() {
@@ -656,7 +655,7 @@ pub unsafe fn sift_agg_proj_choose(
         if ch.cand >= 0 {
             let c = &cands[ch.cand as usize];
             if !c.serve.is_null() {
-                let sv = slice::from_raw_parts(c.serve, nbase);
+                let sv = crate::guard::opt_slice(c.serve, nbase);
                 for item in sv {
                     if item.serve == SPS_BASE && usize::from(item.why) < SPW_COUNT {
                         ch.fallback[usize::from(item.why)] += 1;

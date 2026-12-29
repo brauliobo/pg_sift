@@ -9,7 +9,7 @@ use crate::shared::f2::prefetch::CSiftGpuOps;
 use crate::vexpr::compile::sift_vexpr_compile;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::SIFT_CELL_STR;
 use sift_abi::handles::{SiftGpuPlan, SiftGpuQuery, SiftGpuUnit, SiftGpuUnits};
@@ -32,7 +32,7 @@ pub unsafe fn sift_rs_gpu_dict_code_in(d: *const CSiftGpuDictView, s: *const u8,
 unsafe fn dict_code_in(dv: &DictView, s: *const u8, len: u32) -> i64 {
     unsafe {
         let needle = if len > 0 {
-            slice::from_raw_parts(s, len as usize)
+            crate::guard::opt_slice(s, len as usize)
         } else {
             &[]
         };
@@ -42,7 +42,7 @@ unsafe fn dict_code_in(dv: &DictView, s: *const u8, len: u32) -> i64 {
             let hay = {
                 let off0 = *dv.off.add(mid as usize) as usize;
                 let off1 = *dv.off.add(mid as usize + 1) as usize;
-                slice::from_raw_parts(dv.bytes.cast::<u8>().add(off0), off1 - off0)
+                crate::guard::opt_slice(dv.bytes.cast::<u8>().add(off0), off1 - off0)
             };
             match hay.cmp(needle) {
                 core::cmp::Ordering::Equal => return i64::from(mid),

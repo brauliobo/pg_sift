@@ -11,7 +11,7 @@ use crate::vexpr::types::{
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_MAX, SAGG_MIN, SAGG_SUM,
     SIFT_CELL_F8, SIFT_CELL_STR,
@@ -363,7 +363,7 @@ fn emit_in(b: &mut CSiftGpuEmit, q: &CSiftGpuQuery, inp: &CSiftGpuIn) -> u32 {
     if inp.n == 0 || u64::from(b.npool) + 2 * u64::from(inp.n) > POOL_WORDS as u64 {
         fail(b, c"an empty IN list, or one that does not fit the program");
     } else {
-        let mut s = unsafe { slice::from_raw_parts(inp.vals, inp.n as usize) }.to_vec();
+        let mut s = unsafe { crate::guard::opt_slice(inp.vals, inp.n as usize) }.to_vec();
         s.sort_unstable();
         s.dedup();
         let base = b.npool as usize;

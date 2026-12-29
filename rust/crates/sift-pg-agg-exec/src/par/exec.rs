@@ -26,8 +26,8 @@ use crate::topn::topk_run::{sift_agg_topk_run_dropped, sift_agg_topk_run_end};
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::mem::size_of;
+use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-use core::{ptr, slice};
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_core::sys::runtime::shm_morsel::sift_morsel_claim;
@@ -264,7 +264,7 @@ unsafe extern "C" fn put_record_cb(arg: *mut c_void, rec: *const u8, len: u32) {
                 let pl = (*r).plocal;
                 return c_try(|| f(pl, rec));
             }
-            let bytes = slice::from_raw_parts(rec, len as usize);
+            let bytes = crate::guard::opt_slice(rec, len as usize);
             radix_put_inner((*r).rl.cast(), h.hash64, bytes)?;
             (*r).ring_recs += 1;
             (*r).ring_bytes += u64::from(len);

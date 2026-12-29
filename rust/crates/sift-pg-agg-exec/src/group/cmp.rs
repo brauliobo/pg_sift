@@ -3,7 +3,7 @@ use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::consts::{CMP_MAX_WORDS, CMP_NO_ID, SIFT_ARENA_ALIGN};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_ht::hash::hash1;
 const CMP_ARRAY_ALIGN: usize = 8;
@@ -360,7 +360,7 @@ pub unsafe fn cmp_intern_h(c: *mut CSiftCompact, h: u64, p: *const c_char, len: 
         let probe_b = if len == 0 || p.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(p.cast::<u8>(), len as usize)
+            crate::guard::opt_slice(p.cast::<u8>(), len as usize)
         };
         let mut i = (h as u32) & mask;
         loop {
@@ -373,7 +373,7 @@ pub unsafe fn cmp_intern_h(c: *mut CSiftCompact, h: u64, p: *const c_char, len: 
                 let cur_b = if len == 0 {
                     &[]
                 } else {
-                    slice::from_raw_parts(
+                    crate::guard::opt_slice(
                         t.intern.arena.add(is.off as usize).cast::<u8>(),
                         len as usize,
                     )

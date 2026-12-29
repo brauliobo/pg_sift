@@ -301,7 +301,7 @@ pub unsafe fn sift_dist_cache_seen(
         let inp = if n == 0 {
             &[]
         } else {
-            core::slice::from_raw_parts(bytes.cast::<u8>(), n)
+            crate::guard::opt_slice(bytes.cast::<u8>(), n)
         };
         if e.len1 == len + 1 && e.hash == hash && e.tag == tag && e.bytes[..n] == *inp {
             return true;

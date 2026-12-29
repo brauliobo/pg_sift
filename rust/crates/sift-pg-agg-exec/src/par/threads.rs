@@ -2,7 +2,7 @@ use crate::common::opt_slice;
 use crate::group::rec::{CSiftAggAccIn, CSiftAggStrIn};
 pub use crate::par::derive::CSiftStrRef;
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_agg_exec::par::threads_pack::{
     UnpackedAcc, decode_dist_keys, par_add_leaf_slot, par_distinct_why_code, unpack_dist_accs,
     unpack_grp_accs, unpack_grp_keys, unpack_pin_fold_accs, unpack_pin_word_keys,
@@ -52,7 +52,7 @@ pub unsafe fn sift_rs_par_unpack_grp_emit(
             row_strs,
             agg_kinds,
             row_sums,
-            slice::from_raw_parts_mut(key_out, nku),
+            crate::guard::opt_slice_mut(key_out, nku),
             str_out,
             acc_out,
         )
@@ -93,7 +93,7 @@ pub unsafe fn sift_rs_par_decode_dkeys(
         (
             ktext,
             opt_slice(rk, kwu),
-            slice::from_raw_parts_mut(key_out, nku),
+            crate::guard::opt_slice_mut(key_out, nku),
             str_out,
         )
     };
@@ -164,8 +164,8 @@ pub unsafe fn sift_rs_par_add_leaf(
     let cap_u = cap.max(0) as usize;
     let (ls, cs, nl_ref) = unsafe {
         (
-            slice::from_raw_parts_mut(leaves, cap_u),
-            slice::from_raw_parts_mut(codes, cap_u),
+            crate::guard::opt_slice_mut(leaves, cap_u),
+            crate::guard::opt_slice_mut(codes, cap_u),
             &mut *nleaves,
         )
     };
@@ -191,8 +191,8 @@ pub unsafe fn sift_rs_par_pin_fold_accs(
     let (ak, ns, vs, rs, ao) = unsafe {
         (
             agg_kinds,
-            (!n_slots.is_null()).then(|| slice::from_raw_parts(n_slots, nau)),
-            (!v_slots.is_null()).then(|| slice::from_raw_parts(v_slots, nau)),
+            (!n_slots.is_null()).then(|| crate::guard::opt_slice(n_slots, nau)),
+            (!v_slots.is_null()).then(|| crate::guard::opt_slice(v_slots, nau)),
             row_sums,
             acc_out,
         )
@@ -226,7 +226,7 @@ pub unsafe fn sift_rs_par_pin_fold_word_keys(
         (
             opt_slice(row_keys, nku),
             row_strs,
-            slice::from_raw_parts_mut(key_out, nku),
+            crate::guard::opt_slice_mut(key_out, nku),
             str_out,
         )
     };

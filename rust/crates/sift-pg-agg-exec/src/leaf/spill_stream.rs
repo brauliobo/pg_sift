@@ -535,7 +535,7 @@ pub unsafe fn sift_r3_rw_update_set(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut bs: CSiftBatchSel = core::mem::zeroed();
+        let mut bs: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
         for w in 0..(n as usize / 64) {
             bs.mask[w] = u64::MAX;
         }

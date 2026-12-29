@@ -1,5 +1,5 @@
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_agg_exec::par::win_slots::{ParWinSlotRing, par_win_wanted};
 use sift_host::SiftError;
 /// C-ABI mirror of `SiftParWinItem` (`src/agg/par/ffi.h`).
@@ -68,7 +68,7 @@ pub unsafe fn sift_rs_par_win_ring_new(
     let ha = if nf == 0 || has_arg.is_null() {
         Vec::new()
     } else {
-        unsafe { slice::from_raw_parts(has_arg, nf).to_vec() }
+        unsafe { crate::guard::opt_slice(has_arg, nf).to_vec() }
     };
     let ring = ParWinSlotRing::new(ns, np, no, ha);
     let state = Box::new(RsParWinRing {
@@ -146,22 +146,22 @@ pub unsafe fn sift_rs_par_win_push_row(
             if no == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(ord_vals, no)
+                crate::guard::opt_slice(ord_vals, no)
             },
             if no == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(ord_nulls, no)
+                crate::guard::opt_slice(ord_nulls, no)
             },
             if nf == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(arg_vals, nf)
+                crate::guard::opt_slice(arg_vals, nf)
             },
             if nf == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(arg_nulls, nf)
+                crate::guard::opt_slice(arg_nulls, nf)
             },
         )
     };

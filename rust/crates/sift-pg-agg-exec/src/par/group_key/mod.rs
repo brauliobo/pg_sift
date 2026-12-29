@@ -125,7 +125,6 @@ unsafe fn sstr_upsert_local(c: &mut CSiftCompact, h32: u32, p: &[u8]) -> *mut u6
         crate::group::str_keys::sstr_upsert(c, h32, probe)
     }
 }
-#[inline]
 pub fn fsum_combine_words(d: &mut [u64; 4], s: &[u64; 4], is_avg: bool) {
     let d_n = d[0];
     let s_n = s[0];

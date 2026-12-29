@@ -361,7 +361,7 @@ unsafe fn radix_merge_parts(
                             let mut nulls = 0u64;
                             sift_rs_radix_test_wide_key(id, kb.as_mut_ptr(), &mut nulls);
                             let ok = klen == 24
-                                && core::slice::from_raw_parts(kbytes, 24) == kb
+                                && crate::guard::opt_slice(kbytes, 24) == kb
                                 && s.key[1] == nulls
                                 && s.hash64 == wide_hash(&kb, nulls);
                             (id, ok)
@@ -372,7 +372,7 @@ unsafe fn radix_merge_parts(
                             s.key[1] == id.wrapping_mul(7).wrapping_add(1) && s.hash64 == hash1(id);
                         (id, ok)
                     };
-                    let agg = core::slice::from_raw_parts(s.agg_raw.as_ptr().cast::<i64>(), 4);
+                    let agg = crate::guard::opt_slice(s.agg_raw.as_ptr().cast::<i64>(), 4);
                     let dist = if p.mode == MODE_DISTINCT && !e.dist.is_null() {
                         sift_dist_count(e.dist.cast())
                     } else {

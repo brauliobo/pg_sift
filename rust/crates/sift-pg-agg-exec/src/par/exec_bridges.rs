@@ -1,6 +1,5 @@
 use crate::common::opt_slice;
 use core::ffi::c_int;
-use core::slice;
 use sift_agg_exec::par::exec::{
     RadixOutRec, UnitZoneEntry, apply_int_qual_mask, par_scan_and_serial_ms, par_unnest_threads_ok,
     radix_test_gen_row, radix_test_verify, radix_test_wide_key, reduce_unit_zones,
@@ -53,7 +52,7 @@ pub unsafe fn sift_rs_radix_test_wide_key(id: u64, buf_out: *mut u8, nulls_out: 
     let (buf, nulls) = radix_test_wide_key(id);
     unsafe {
         if !buf_out.is_null() {
-            slice::from_raw_parts_mut(buf_out, 24).copy_from_slice(&buf);
+            crate::guard::opt_slice_mut(buf_out, 24).copy_from_slice(&buf);
         }
         *nulls_out = nulls;
     }
@@ -109,13 +108,13 @@ pub unsafe fn sift_rs_par_apply_int_qual(
         let words = (n as usize).div_ceil(64);
         let nu = n as usize;
         let (act, nul, vals, tags) = (
-            slice::from_raw_parts_mut(active, words),
-            slice::from_raw_parts(isnull, nu),
-            slice::from_raw_parts(ivals, nu),
+            crate::guard::opt_slice_mut(active, words),
+            crate::guard::opt_slice(isnull, nu),
+            crate::guard::opt_slice(ivals, nu),
             if tag.is_null() {
                 None
             } else {
-                Some(slice::from_raw_parts(tag, nu))
+                Some(crate::guard::opt_slice(tag, nu))
             },
         );
         match apply_int_qual_mask(n, act, nul, tags, vals, op, ival) {
@@ -157,8 +156,8 @@ pub unsafe fn sift_rs_par_sort_stream_units(
     }
     let (s, d) = unsafe {
         (
-            slice::from_raw_parts(src, total),
-            slice::from_raw_parts_mut(dst, total),
+            crate::guard::opt_slice(src, total),
+            crate::guard::opt_slice_mut(dst, total),
         )
     };
     sort_and_reindex_stream_units(s, d, stride, n, desc);
@@ -178,9 +177,9 @@ pub unsafe fn sift_rs_par_split_batch_half(
             return;
         }
         let (m, ha, hb) = (
-            slice::from_raw_parts(mask, words),
-            slice::from_raw_parts_mut(half_a, words),
-            slice::from_raw_parts_mut(half_b, words),
+            crate::guard::opt_slice(mask, words),
+            crate::guard::opt_slice_mut(half_a, words),
+            crate::guard::opt_slice_mut(half_b, words),
         );
         let (na, nb) = split_batch_mask_half(n_raw, n_active, m, ha, hb);
         sift_pg_base::guard::write_opt(na_out, na);

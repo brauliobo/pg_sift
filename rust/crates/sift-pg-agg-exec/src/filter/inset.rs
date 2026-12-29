@@ -1,7 +1,7 @@
 use crate::abi::vec::SVEC_I32;
 use crate::c::sift_host_alloc;
 use crate::shared::exec_abi_vec::CSiftVec;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_exec::inset::{
     INSET_PLAIN_LIMIT, inset_filter_bitmap, inset_populate, inset_sort_dedup, inset_table_dims,
@@ -32,7 +32,7 @@ pub unsafe fn sift_rs_agg_inset_index(
     unsafe {
         let set = &mut *s;
         let vals = if set.n > 0 && !set.vals.is_null() {
-            slice::from_raw_parts(set.vals, set.n as usize)
+            crate::guard::opt_slice(set.vals, set.n as usize)
         } else {
             &[]
         };
@@ -72,8 +72,8 @@ pub unsafe fn sift_rs_agg_inset_index(
         set.table = table;
         set.table_mask = cap - 1;
         let (bloom_s, table_s) = (
-            slice::from_raw_parts_mut(bloom, words as usize),
-            slice::from_raw_parts_mut(table, cap as usize),
+            crate::guard::opt_slice_mut(bloom, words as usize),
+            crate::guard::opt_slice_mut(table, cap as usize),
         );
         set.has_empty = inset_populate(vals, bloom_s, table_s);
         SiftStatus::Ok
@@ -94,17 +94,17 @@ pub unsafe extern "C" fn sift_agg_inset_filter(
     let (set, vals, bloom, table, valid, d32, d64, out_s) = unsafe {
         let (set, vec) = (&*s, &*col);
         let vals = if set.n > 0 && !set.vals.is_null() {
-            slice::from_raw_parts(set.vals, set.n as usize)
+            crate::guard::opt_slice(set.vals, set.n as usize)
         } else {
             &[]
         };
         let (bloom, table) = if !set.bloom.is_null() && !set.table.is_null() {
             (
-                Some(slice::from_raw_parts(
+                Some(crate::guard::opt_slice(
                     set.bloom,
                     (set.bloom_mask as usize) + 1,
                 )),
-                Some(slice::from_raw_parts(
+                Some(crate::guard::opt_slice(
                     set.table,
                     (set.table_mask as usize) + 1,
                 )),
@@ -112,19 +112,19 @@ pub unsafe extern "C" fn sift_agg_inset_filter(
         } else {
             (None, None)
         };
-        let valid = (!vec.valid.is_null()).then(|| slice::from_raw_parts(vec.valid, words));
+        let valid = (!vec.valid.is_null()).then(|| crate::guard::opt_slice(vec.valid, words));
         let (d32, d64) = if vec.r#type == SVEC_I32 {
             (
-                Some(slice::from_raw_parts(vec.data.cast::<i32>(), n_u)),
+                Some(crate::guard::opt_slice(vec.data.cast::<i32>(), n_u)),
                 None,
             )
         } else {
             (
                 None,
-                Some(slice::from_raw_parts(vec.data.cast::<i64>(), n_u)),
+                Some(crate::guard::opt_slice(vec.data.cast::<i64>(), n_u)),
             )
         };
-        let out_s = slice::from_raw_parts_mut(out, words);
+        let out_s = crate::guard::opt_slice_mut(out, words);
         (set, vals, bloom, table, valid, d32, d64, out_s)
     };
     inset_filter_bitmap(
@@ -145,7 +145,7 @@ pub unsafe fn sift_rs_agg_inset_sort_dedup(vals: *mut i64, len: i32) -> i32 {
     if len <= 1 || vals.is_null() {
         return len.max(0);
     }
-    let s = unsafe { slice::from_raw_parts_mut(vals, len as usize) };
+    let s = unsafe { crate::guard::opt_slice_mut(vals, len as usize) };
     inset_sort_dedup(s) as i32
 }
 pub fn sift_rs_agg_inset_types_ok(arr_elem: u32, vartype: u32) -> bool {

@@ -120,9 +120,9 @@ unsafe fn fit_threads(
 }
 pub unsafe fn sift_agg_par_wanted(sp: *const CSiftAggSpec) -> bool {
     unsafe {
-        let mut base: CParShape = core::mem::zeroed();
+        let mut base: CParShape = sift_pg_base::zero::FromZeros::new_zeroed();
         base.table = (*sp).is_table;
-        let mut sh: CParShape = core::mem::zeroed();
+        let mut sh: CParShape = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut sz = CParSizes::default();
         let mut st = 0usize;
         shape_of(
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn sift_agg_par_begin(
             let natts = fast_natts(opaque(idx)) as i32;
             let cx = c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift agg par scan".as_ptr()))?;
             let p = mcxt_alloc0(cx.cast(), size_of::<CSiftAggParScan>())?.cast::<CSiftAggParScan>();
-            let mut base: CParShape = core::mem::zeroed();
+            let mut base: CParShape = sift_pg_base::zero::FromZeros::new_zeroed();
             base.table = (*spec).is_table;
             base.leaf_cap = natts;
             base.leaf = mcxt_alloc(cx.cast(), (natts as usize) * size_of::<c_int>())?.cast();
@@ -427,7 +427,7 @@ pub unsafe extern "C" fn sift_agg_par_end(p: *mut CSiftAggParScan) {
                     (*p).pending = palloc(size_of::<u32>() * (items as usize))?.cast();
                     (*p).job_of = palloc(size_of::<u32>() * (items as usize))?.cast();
                     let create_fn = kind.create.unwrap_or_else(|| unreachable!());
-                    let mut err: CSiftErr = core::mem::zeroed();
+                    let mut err: CSiftErr = sift_pg_base::zero::FromZeros::new_zeroed();
                     (*p).op = c_try(|| {
                         create_fn(p, ar.cast(), sift_pin_win_rows((*p).win), &raw mut err)
                     })?
@@ -665,7 +665,8 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
         let p = &mut *arg.cast::<CSiftAggParScan>();
         let (sp, sh) = (&*p.spec, &p.sh);
         let mut key = [0i64; SIFT_AGG_MAX_KEYS];
-        let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] = core::mem::zeroed();
+        let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let mut nl = 0u64;
         if sh.nk == 1 && sh.gs.strs == 1 && !sh.gs.has_knulls {
             let mut m = 0usize;
@@ -680,7 +681,7 @@ unsafe extern "C" fn grp_emit(arg: *mut c_void, _w: c_int, row: *const CSiftParG
             for j in 0..(sp.naggs as usize) {
                 let a = &*sp.agg.add(j);
                 let dst = &mut *p.acc.add(j);
-                *dst = core::mem::zeroed();
+                *dst = sift_pg_base::zero::FromZeros::new_zeroed();
                 if a.kind == sift_abi::agg::SAGG_COUNT_STAR {
                     dst.n = (*row).count as i64;
                 } else if a.kind == sift_abi::agg::SAGG_COUNT {

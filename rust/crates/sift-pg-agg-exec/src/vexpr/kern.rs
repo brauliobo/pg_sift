@@ -1,4 +1,3 @@
-use core::slice;
 use sift_agg_vexpr::{
     FailTracker, VecOpCode, VexprErrKind, arith_f32, arith_f64, arith_i16, arith_i32, arith_i64,
 };
@@ -40,7 +39,7 @@ unsafe fn load_chk(chk: *const u64, n: u16) -> BitMask2048 {
         return mask;
     }
     let nw = usize::from(n).div_ceil(64).min(VEC_WORDS);
-    let src = unsafe { slice::from_raw_parts(chk, nw) };
+    let src = unsafe { crate::guard::opt_slice(chk, nw) };
     mask.words[..nw].copy_from_slice(src);
     mask
 }
@@ -86,7 +85,7 @@ unsafe fn run_bin<T, F>(
         let mut a_buf = [T::default(); VEC_LEN];
         let mut b_buf = [T::default(); VEC_LEN];
         let a_slice: &[T] = if alias_a {
-            a_buf[..len].copy_from_slice(slice::from_raw_parts(a, len));
+            a_buf[..len].copy_from_slice(crate::guard::opt_slice(a, len));
             &a_buf[..len]
         } else {
             crate::guard::opt_slice(a, len)
@@ -134,12 +133,12 @@ unsafe fn run_un<T, F>(
         let mut tracker = FailTracker::new();
         let mut a_buf = [T::default(); VEC_LEN];
         let a_slice: &[T] = if core::ptr::eq(d.cast_const(), a) {
-            a_buf[..len].copy_from_slice(slice::from_raw_parts(a, len));
+            a_buf[..len].copy_from_slice(crate::guard::opt_slice(a, len));
             &a_buf[..len]
         } else {
-            slice::from_raw_parts(a, len)
+            crate::guard::opt_slice(a, len)
         };
-        let out = slice::from_raw_parts_mut(d, len);
+        let out = crate::guard::opt_slice_mut(d, len);
         kernel(
             op,
             a_slice,

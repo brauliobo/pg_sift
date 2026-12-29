@@ -1,5 +1,4 @@
 use core::ffi::c_int;
-use core::slice;
 use sift_agg_exec::ChildId;
 use sift_agg_group::{AggCallSpec, GroupSpec};
 use sift_agg_two::{ArmExecMode, CohortArmMeta, partition_cohorts};
@@ -44,8 +43,8 @@ pub unsafe fn sift_rs_two_partition_cohorts(
     let n = narms as usize;
     let (src, dst) = unsafe {
         (
-            slice::from_raw_parts(arms, n),
-            slice::from_raw_parts_mut(out, n),
+            crate::guard::opt_slice(arms, n),
+            crate::guard::opt_slice_mut(out, n),
         )
     };
     let mut metas = Vec::with_capacity(n);

@@ -1,5 +1,4 @@
 use core::ffi::{c_int, c_void};
-use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use sift_abi::{SIFT_SIMD_AVX2, SIFT_SIMD_AVX512, SIFT_SIMD_NEON};
 use sift_pg_core::sys::runtime::cpu_api::{CSiftCpu, sift_cpu, sift_cpu_register};
@@ -71,7 +70,7 @@ pub unsafe extern "C" fn sift_aggk_hash_bytes(p: *const c_void, len: u32) -> u64
     let bytes = if len == 0 || p.is_null() {
         &[]
     } else {
-        unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) }
+        unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) }
     };
     agg_hash_bytes(bytes)
 }
@@ -79,7 +78,7 @@ pub unsafe extern "C" fn sift_aggk_hash_lenpfx(p: *const c_void, len: u32) -> u6
     let bytes = if len == 0 || p.is_null() {
         &[]
     } else {
-        unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) }
+        unsafe { crate::guard::opt_slice(p.cast::<u8>(), len as usize) }
     };
     agg_hash_lenpfx(bytes)
 }
@@ -108,7 +107,7 @@ pub unsafe fn sift_aggk_hash_str_batch(
                 inline[4..12].copy_from_slice(&s.u.to_le_bytes());
                 agg_hash_lenpfx(&inline[..slen])
             } else {
-                let bytes = slice::from_raw_parts(s.u as usize as *const u8, slen);
+                let bytes = crate::guard::opt_slice(s.u as usize as *const u8, slen);
                 agg_hash_lenpfx(bytes)
             };
             *h.add(k) = hash1(hv);

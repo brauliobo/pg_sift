@@ -288,7 +288,7 @@ unsafe fn serve_run(
         if grans_raw.is_null() {
             return SiftStatus::ErrOom;
         }
-        let mut job: CSiftVkJob = core::mem::zeroed();
+        let mut job: CSiftVkJob = sift_pg_base::zero::FromZeros::new_zeroed();
 
         sift_rs_gpu_wire_unpack(
             buf,
@@ -298,7 +298,7 @@ unsafe fn serve_run(
             &mut job,
         );
 
-        let mut res: CSiftVkResult = core::mem::zeroed();
+        let mut res: CSiftVkResult = sift_pg_base::zero::FromZeros::new_zeroed();
         let vk_st = sift_vk_run(
             w.seat.vk,
             (&raw const job).cast::<SiftVkJob>(),

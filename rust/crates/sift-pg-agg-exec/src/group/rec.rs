@@ -9,7 +9,7 @@ use crate::consts::{
 use crate::group::dist_tiered::sift_ht_ext_ptr;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_agg_exec::par::threads_pack::fsum_of_double as safe_fsum_of_double;
 /// C-ABI mirror of `SiftAggStrIn` (`src/agg/ext.h`, size 16).
 #[repr(C)]
@@ -205,7 +205,7 @@ pub unsafe fn sift_rs_group_bulk_alloc_slot(
         }
         let idx = b.n;
         let kbase = idx * b.nkeys;
-        let kslice = slice::from_raw_parts(key, b.nkeys);
+        let kslice = crate::guard::opt_slice(key, b.nkeys);
         b.key[kbase..kbase + b.nkeys].copy_from_slice(kslice);
         b.nulls[idx] = key_nulls;
         let abase = idx * b.naggs;

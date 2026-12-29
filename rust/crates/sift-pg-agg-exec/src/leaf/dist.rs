@@ -222,7 +222,7 @@ pub(crate) unsafe fn dist_group_state(
             if (*set).wide {
                 let len = plen - 8;
                 let hash = sift_ht::hash1(
-                    sift_ht::hash_bytes(core::slice::from_raw_parts(data, len as usize)) ^ nulls,
+                    sift_ht::hash_bytes(crate::guard::opt_slice(data, len as usize)) ^ nulls,
                 );
                 let key = InsertKey::Wide(data, len, ptr::null(), 0, nulls);
                 ht_probe_insert(&mut *ht, hash, key, false, &mut false, &mut slot)?;

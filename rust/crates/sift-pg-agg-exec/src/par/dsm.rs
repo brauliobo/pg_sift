@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_rs_agg_par_dsm_layout(
     h.total_bytes = line_align(at + lookup_bytes);
 }
 pub unsafe extern "C" fn sift_agg_par_dsm_size(sh_raw: *const c_void) -> usize {
-    let mut hdr: CSiftAggParDsmHdr = unsafe { core::mem::zeroed() };
+    let mut hdr: CSiftAggParDsmHdr = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe { sift_rs_agg_par_dsm_layout(sh_raw.cast(), core::ptr::from_mut(&mut hdr).cast()) };
     hdr.total_bytes + BLOCK_ALIGN
 }

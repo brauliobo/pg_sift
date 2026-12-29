@@ -806,7 +806,7 @@ pub unsafe fn sift_rs_cells_dist_update(
         if (*bs).n_active == 0 {
             return SiftStatus::Ok;
         }
-        let aggs = core::slice::from_raw_parts(aggs_ptr, naggs.max(0) as usize);
+        let aggs = crate::guard::opt_slice(aggs_ptr, naggs.max(0) as usize);
         let mut owned_argvec: *mut *mut CSiftVec = ptr::null_mut();
         let argvec = if !argvec_in.is_null() {
             argvec_in

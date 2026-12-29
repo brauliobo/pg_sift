@@ -111,7 +111,7 @@ unsafe extern "C" fn fold_chunk(arg: *mut c_void, b: *const u8, len: u32) -> boo
         }
         let mut off = 0u32;
         while off < len {
-            let mut r: CSiftParGroupRow = core::mem::zeroed();
+            let mut r: CSiftParGroupRow = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
             off += pgk_parse(sp, f.partial, b.add(off as usize), &mut r, h32.as_mut_ptr());
             if !pgk_add(c, &*sp, &r, h32.as_ptr()) {
@@ -130,7 +130,7 @@ unsafe extern "C" fn group_phase2(
 ) -> bool {
     unsafe {
         let g = &mut *vg.cast::<CSiftParGroup>();
-        let mut tab: CSiftCompact = core::mem::zeroed();
+        let mut tab: CSiftCompact = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut bound = 0u64;
         for v in 0..(g.nw as usize) {
             {
@@ -205,7 +205,7 @@ unsafe extern "C" fn drain_chunk(arg: *mut c_void, b: *const u8, len: u32) -> bo
         };
         let mut off = 0u32;
         while off < len {
-            let mut row: CSiftParGroupRow = core::mem::zeroed();
+            let mut row: CSiftParGroupRow = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut h32 = [0u32; SIFT_PAR_GROUP_MAX_KEYS];
             off += pgk_parse(
                 &g.sp,
@@ -261,7 +261,7 @@ unsafe extern "C" fn group_finish(vg: *mut c_void) {
         for i in 0..(n as usize) {
             let e = &*(*sorted.add(i)).cast::<SiftTopEnt>();
             let key = top_ent_key(&g.sp, e);
-            let mut row: CSiftParGroupRow = core::mem::zeroed();
+            let mut row: CSiftParGroupRow = sift_pg_base::zero::FromZeros::new_zeroed();
             row.count = e.count;
             ptr::copy_nonoverlapping(key.word, row.key.as_mut_ptr(), nk);
             ptr::copy_nonoverlapping(e.words.as_ptr().add(nk), row.sum.as_mut_ptr(), nsum);

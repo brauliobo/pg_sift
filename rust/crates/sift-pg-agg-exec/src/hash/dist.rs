@@ -1,7 +1,7 @@
 use crate::abi::vec::{CSiftDistSet, align_up, allocate, resize};
 use crate::c::sift_host_free;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_agg_group::keytab::{dist_cells_insert_u64, dist_cells_next_u64, dist_cells_next_wide};
 use sift_host::SiftError;
 use sift_ht::hash::hash1;
@@ -34,7 +34,7 @@ unsafe fn entry_bytes_at<'a>(hdr: *const DistEntryHdr) -> &'a [u8] {
             return &[];
         }
         let p = hdr.cast::<u8>().add(size_of::<DistEntryHdr>());
-        slice::from_raw_parts(p, len)
+        crate::guard::opt_slice(p, len)
     }
 }
 #[inline]
@@ -199,7 +199,7 @@ pub(crate) unsafe fn add(set: &mut CSiftDistSet, v: u64) -> Result<bool, SiftErr
     }
     unsafe {
         dist_reserve(set)?;
-        let cells = slice::from_raw_parts_mut(set.cells, set.cap as usize);
+        let cells = crate::guard::opt_slice_mut(set.cells, set.cap as usize);
         let inserted = dist_cells_insert_u64(cells, v);
         set.used += u32::from(inserted);
         Ok(inserted)

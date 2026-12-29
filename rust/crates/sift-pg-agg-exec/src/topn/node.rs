@@ -172,7 +172,7 @@ pub unsafe fn topn_release(st: &mut TopNState) -> Result<(), SiftError> {
             c_try(|| MemoryContextDelete(cx))?;
         }
         st.resources = ptr::null_mut();
-        st.src = core::mem::zeroed();
+        st.src = sift_pg_base::zero::FromZeros::new_zeroed();
         st.ran = false;
         st.npayload = 0;
         Ok(())
@@ -397,7 +397,7 @@ unsafe fn topn_sort_rows(
                 sift_bsort_set_bound(st.sort.cast(), bound);
             }
         }
-        let mut b: CSiftAggBatch = core::mem::zeroed();
+        let mut b: CSiftAggBatch = sift_pg_base::zero::FromZeros::new_zeroed();
         let next_fn = (*st.sort_src).next.unwrap_or_else(|| unreachable!());
         let ss = st.sort_src;
         let mut isf = [0u64; 4];
@@ -577,32 +577,16 @@ pub unsafe fn topn_rewind(st: &mut TopNState) -> Result<(), SiftError> {
         }
     }
 }
-pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Result<(), SiftError> {
+unsafe fn topn_open_with_quals(
+    st: &mut TopNState,
+    estate: *mut PgExecutorState,
+    source: *mut HostRel,
+    params: *mut u8,
+    order: *const crate::abi::win_topn::CSiftOrderOps,
+    inp: &mut CSiftAggInput,
+) -> Result<bool, SiftError> {
     unsafe {
-        fast_phase(16);
-        let mut csf = [0u64; 9];
-        fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
-        let ec: *mut u8 = u64_p(csf[3]);
-        let qcx: *mut HostMemCtx = u64_p(csf[5]);
-        let snap: *mut HostSnap = u64_p(csf[6]);
-        let params: *mut u8 = u64_p(csf[7]);
-        let instr = csf[8] != 0;
         let spec = st.spec;
-        let mut inp: CSiftAggInput = core::mem::zeroed();
-        let source = c_try(|| {
-            sift_agg_source_open((*spec).indexoid, (*spec).is_table, 1, (&raw mut inp).cast())
-        })?;
-        let order = if (*spec).is_table {
-            ptr::null()
-        } else {
-            sift_store_order_ops((*spec).indexoid, false)
-                .cast::<crate::abi::win_topn::CSiftOrderOps>()
-        };
-        st.skip = c_try(|| sift_agg_offset_value(st.offset.cast(), ec.cast()))?;
-        (*spec).skip = st.skip as u64;
-        c_try(|| sift_agg_source_enter(source, (*spec).is_table, snap))?;
-        st.cx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg topn".as_ptr()))?.cast();
-        crate::host::sift_agg_input_bind(&raw mut inp, estate);
         let mut quals_buf = vec![0u8; 41616];
         let compiled = c_try(|| {
             sift_agg_vexpr_quals(
@@ -610,7 +594,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Resu
                 st.quals,
                 (*spec).rti,
                 params.cast(),
-                &raw mut inp,
+                &raw mut *inp,
                 quals_buf.as_mut_ptr().cast(),
             )
         })?;
@@ -642,7 +626,7 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Resu
                     open_fn(
                         estate,
                         spec,
-                        &raw const inp,
+                        &raw const *inp,
                         qptr,
                         st.quals,
                         &raw mut st.src,
@@ -653,7 +637,38 @@ pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Resu
         };
         if !opened {
             c_try(|| sift_agg_source_close(source, (*spec).is_table, 0))?;
-            topn_sort_rows(st, estate, &raw const inp, qptr.cast())?;
+            topn_sort_rows(st, estate, &raw const *inp, qptr.cast())?;
+        }
+        Ok(opened)
+    }
+}
+pub unsafe fn topn_run(st: &mut TopNState, estate: *mut PgExecutorState) -> Result<(), SiftError> {
+    unsafe {
+        fast_phase(16);
+        let mut csf = [0u64; 9];
+        fast_scan(opaque(st.node), opaque(csf.as_mut_ptr()));
+        let ec: *mut u8 = u64_p(csf[3]);
+        let qcx: *mut HostMemCtx = u64_p(csf[5]);
+        let snap: *mut HostSnap = u64_p(csf[6]);
+        let params: *mut u8 = u64_p(csf[7]);
+        let instr = csf[8] != 0;
+        let spec = st.spec;
+        let mut inp: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
+        let source = c_try(|| {
+            sift_agg_source_open((*spec).indexoid, (*spec).is_table, 1, (&raw mut inp).cast())
+        })?;
+        let order = if (*spec).is_table {
+            ptr::null()
+        } else {
+            sift_store_order_ops((*spec).indexoid, false)
+                .cast::<crate::abi::win_topn::CSiftOrderOps>()
+        };
+        st.skip = c_try(|| sift_agg_offset_value(st.offset.cast(), ec.cast()))?;
+        (*spec).skip = st.skip as u64;
+        c_try(|| sift_agg_source_enter(source, (*spec).is_table, snap))?;
+        st.cx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg topn".as_ptr()))?.cast();
+        crate::host::sift_agg_input_bind(&raw mut inp, estate);
+        if !topn_open_with_quals(st, estate, source, params, order, &mut inp)? {
             return topn_rewind(st);
         }
         topn_device(st, snap, source.cast(), &raw mut inp)?;

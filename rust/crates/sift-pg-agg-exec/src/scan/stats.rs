@@ -405,7 +405,7 @@ pub unsafe fn sift_rs_explain_merge_budget(
                 ex.budget_mem_bytes = budget_total;
             }
             if !comp_peak.is_null() {
-                let src = core::slice::from_raw_parts(comp_peak, ex.mem_comp_peak.len());
+                let src = crate::guard::opt_slice(comp_peak, ex.mem_comp_peak.len());
                 ex.mem_comp_peak.copy_from_slice(src);
             }
         }

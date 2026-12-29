@@ -1,7 +1,6 @@
 use crate::common::opt_slice;
 use crate::gpu::wire::{CSiftVkCaps, CSiftVkResult, CSiftVkTimes};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::slice;
 use sift_abi::{PgExplainState, SiftErrBuf, SiftStatus};
 use sift_gpu::scan_exec::{
     GpuAccSlot, GpuChunkData, GpuConnCaps, GpuDriveOutcome, GpuJobMeta, GpuPlanView, GpuRangeRes,
@@ -296,7 +295,7 @@ unsafe fn stream_emit_trampoline(
         let bridge = &mut *arg.cast::<ChunkCbBridge<'_, '_>>();
         let chunk = if part == RES_PART_RETRY {
             let words =
-                slice::from_raw_parts(data.cast::<u64>(), (nrec as usize) * SIFT_VK_RETRY_WORDS);
+                crate::guard::opt_slice(data.cast::<u64>(), (nrec as usize) * SIFT_VK_RETRY_WORDS);
             GpuChunkData::Retry {
                 words,
                 ngran: nrec,
@@ -693,7 +692,7 @@ pub unsafe fn sift_rs_gpu_drive_topn(
                 let (n, mut dst_ptr) = (cands.len() as u32, core::ptr::null_mut());
                 if driver.run.used && n > 0 {
                     crate::try_status!((vtbl_ref.alloc_cands)(host_ctx, n, &mut dst_ptr, err));
-                    let dst = slice::from_raw_parts_mut(dst_ptr, n as usize);
+                    let dst = crate::guard::opt_slice_mut(dst_ptr, n as usize);
                     for (d, src) in dst.iter_mut().zip(cands) {
                         *d = cand_from_safe(src);
                     }

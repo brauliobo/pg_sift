@@ -1,5 +1,4 @@
 use core::ffi::{c_int, c_void};
-use core::slice;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::inset::{search_key_first, text_bridge_cost, text_union_pick_arms};
@@ -70,8 +69,8 @@ pub unsafe fn sift_rs_text_union_pick(
     }
     let (has_s, pms_s, dst, idx_s, n_out) = unsafe {
         (
-            slice::from_raw_parts(has, n),
-            slice::from_raw_parts(pms, n),
+            crate::guard::opt_slice(has, n),
+            crate::guard::opt_slice(pms, n),
             &mut *out_page,
             matched_indices,
             &mut *nmatched_out,

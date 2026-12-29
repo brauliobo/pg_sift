@@ -682,7 +682,7 @@ pub(super) unsafe fn compile_grouping(
             (*func_ptr).key = keys;
             let ai = sp.naggs as usize;
             let call = sp.agg.add(ai);
-            *call = core::mem::zeroed();
+            *call = sift_pg_base::zero::FromZeros::new_zeroed();
             (*call).kind = SAGG_GROUPING;
             (*call).arg.attno = sp.nfuncs;
             (*call).restype = INT4OID;
@@ -700,7 +700,7 @@ pub(super) unsafe fn dimension_widths(
         let cps = two_custom_ps(state)?;
         for d in 0..(st_p.ndims as usize) {
             let td = c_try(|| ExecGetResultType(list_nth_ptr(cps.cast(), d as c_int).cast()))?;
-            *st_p.dim_ncols.add(d) = *(td.cast::<c_int>());
+            *st_p.dim_ncols.add(d) = sift_pg_base::sys::pg_tupdesc_natts(td.cast());
         }
         Ok(())
     }
@@ -717,7 +717,7 @@ pub(super) unsafe fn init_slot(
         let mut att = 1i16;
         for d in 0..(st_p.ndims as usize) {
             let dt = c_try(|| ExecGetResultType(list_nth_ptr(cps.cast(), d as c_int).cast()))?;
-            let natts = *(dt.cast::<c_int>());
+            let natts = sift_pg_base::sys::pg_tupdesc_natts(dt.cast());
             for c in 0..natts {
                 c_try(|| TupleDescCopyEntry(td.cast(), att, dt.cast(), (c + 1) as i16))?;
                 att += 1;

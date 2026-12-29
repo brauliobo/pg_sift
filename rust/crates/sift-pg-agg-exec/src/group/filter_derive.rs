@@ -12,7 +12,7 @@ pub use crate::host::sift_agg_vec_col;
 use crate::host::{sift_agg_vec_fclause, sift_vn_prefix_of};
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::handles::SiftAggGroup;
 use sift_agg_group::filter::{CachedMaskMatch, bitmap_popcount, filter_mask_subset_consume};
 use sift_pg_base::zero::FromZeros;
@@ -205,7 +205,7 @@ pub unsafe fn group_filter_take(
         {
             let bits = sift_fmasks_bits((*g_raw.cast::<CSiftAggGroup>()).fmasks, fclause - 1);
             let words = usize::from((*bs).n_raw).div_ceil(64);
-            *n_out = bitmap_popcount(slice::from_raw_parts(bits, words));
+            *n_out = bitmap_popcount(crate::guard::opt_slice(bits, words));
             bits
         }
     }

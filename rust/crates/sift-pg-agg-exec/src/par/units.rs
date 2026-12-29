@@ -353,7 +353,7 @@ pub unsafe fn sift_agg_par_stream_units(pn: *mut CSiftAggParNode, budget: usize)
             w.refs = c_try(|| sift_spool_shared(ar, fs.cast(), c"refs".as_ptr()))?.cast();
             w.dead = c_try(|| sift_spool_shared(ar, fs.cast(), c"dead".as_ptr()))?.cast();
             w.cdview = c_try(|| sift_spool_shared(ar, fs.cast(), c"cdview".as_ptr()))?.cast();
-            let mut st: CSiftAggScanStats = core::mem::zeroed();
+            let mut st: CSiftAggScanStats = sift_pg_base::zero::FromZeros::new_zeroed();
             for k in 0..((*pn).nsources as usize) {
                 let src = (*pn).sources.add(k);
                 let ops = sift_agg_src_par(src);

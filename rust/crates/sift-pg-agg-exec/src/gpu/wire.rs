@@ -103,6 +103,7 @@ pub struct CSiftVkResult {
     pub bytes_lz4: u64,
     pub times: CSiftVkTimes,
 }
+sift_pg_base::from_zeros!(CSiftVkResult);
 /// C-ABI mirror of `SiftVkCaps` (`src/agg/vk/vk.h`).
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]

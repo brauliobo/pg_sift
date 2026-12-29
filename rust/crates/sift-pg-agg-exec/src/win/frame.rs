@@ -10,7 +10,7 @@ use crate::win::stream_abi::{
     CSiftWinBatch, CSiftWinFuncSpec, CSiftWinVal, CSiftWindowSpec, SWIN_NTH_VALUE,
 };
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::VARHDRSZ;
 use sift_abi::{HostBufFile, HostMemCtx};
 use sift_agg_exec::win::frame_math::needs_frame_buf as safe_needs_frame_buf;
@@ -123,7 +123,7 @@ pub unsafe fn with_win_func_flags<R>(
         let funcs = if sp.n_funcs <= 0 || sp.funcs.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(sp.funcs, sp.n_funcs as usize)
+            crate::guard::opt_slice(sp.funcs, sp.n_funcs as usize)
         };
         (sp, funcs)
     };

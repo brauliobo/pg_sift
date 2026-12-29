@@ -15,7 +15,7 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use crate::vexpr::agg_kern::sift_aggk_hash_str_batch;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_group::pack::{inline_pack_get, inline_pack_key, inline_pack_plan};
 use sift_host::SiftError;
@@ -451,7 +451,7 @@ pub(crate) unsafe fn wide_batch_build(
             }
             storage[i].write(WideKeyMeta::from_vec(kv));
         }
-        let metas = slice::from_raw_parts(storage.as_ptr().cast::<WideKeyMeta>(), nk_usize);
+        let metas = crate::guard::opt_slice(storage.as_ptr().cast::<WideKeyMeta>(), nk_usize);
         let pre_need = n_usize.saturating_mul(nk_usize).saturating_mul(8);
         batch_room(b, pre_need)?;
         let (off_ptr, len_ptr, nulls_ptr, hash_ptr) = (b.off, b.len, b.nulls, b.hash);
@@ -769,7 +769,7 @@ pub(crate) unsafe fn wide_dict_upsert(
                     at += 8;
                 }
             }
-            let gh = hash1(hash_bytes(slice::from_raw_parts(b.buf, at)) ^ nulls);
+            let gh = hash1(hash_bytes(crate::guard::opt_slice(b.buf, at)) ^ nulls);
             let mut found = false;
             let mut slot = ptr::null_mut();
             ht_probe_insert(

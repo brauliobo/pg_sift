@@ -14,7 +14,6 @@ use crate::sweep::state::SDB_OK;
 use crate::unnest::emit::sift_rs_un_derive_clear;
 use crate::unnest::tail::SVD_PG_EXPR;
 use core::ffi::{c_int, c_void};
-use core::slice;
 use sift_abi::agg::DERIVE_ARITH as SVD_ARITH;
 use sift_abi::agg::{SAGG_MAX, SAGG_MIN};
 use sift_abi::pg::{FLOAT8OID, TEXTOID};
@@ -290,7 +289,7 @@ pub unsafe fn sift_rs_un_late_pair_derive_on(
     unsafe {
         let d = &*di;
         let nd = d.nderive.clamp(0, SIFT_AGG_MAX_DERIVE as i32) as usize;
-        let on = slice::from_raw_parts_mut(on_out, nd);
+        let on = crate::guard::opt_slice_mut(on_out, nd);
         for idx in 0..nd {
             let mut ok = true;
             let nin = d.nin[idx].max(0) as usize;
@@ -311,7 +310,7 @@ pub unsafe fn sift_rs_un_late_pair_derive_on(
             on[idx] = ok;
         }
         if !outer_on.is_null() {
-            let oo = slice::from_raw_parts(outer_on, nd);
+            let oo = crate::guard::opt_slice(outer_on, nd);
             for idx in 0..nd {
                 on[idx] &= oo[idx];
             }

@@ -315,7 +315,7 @@ pub(crate) unsafe fn group_dist_put_slot_prefix(
             let (sref, sl) = (&*set, &*slot);
             let (p, len, nulls) = if sref.wide {
                 let wr = sl.key[0] as usize as *const u8;
-                let wlen = *wr.cast::<u32>();
+                let wlen = ptr::read_unaligned(wr.cast::<u32>());
                 (wr.add(4), wlen, sl.key[1])
             } else if sref.packed {
                 (

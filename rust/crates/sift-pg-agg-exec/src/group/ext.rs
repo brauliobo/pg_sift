@@ -7,7 +7,7 @@ use crate::group::gid_fold::{fsum_has_nan, gid_fsum_deposit};
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::spill::group_abi::SIFT_TSLOT_INLINE;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{
     SAGG_BOOL_AND, SAGG_COUNT_ROWS, SAGG_STDDEV_POP, SAGG_STRING_AGG, SAGG_VAR_POP, SAGG_VAR_SAMP,
 };
@@ -262,8 +262,8 @@ unsafe fn tslot_offer(
         if s.n > 0 {
             let (wp, wlen) = tslot_bytes(s);
             let (a, b) = (
-                slice::from_raw_parts(p, len),
-                slice::from_raw_parts(wp, wlen),
+                crate::guard::opt_slice(p, len),
+                crate::guard::opt_slice(wp, wlen),
             );
             let c = a.cmp(b);
             let skip = if is_min {

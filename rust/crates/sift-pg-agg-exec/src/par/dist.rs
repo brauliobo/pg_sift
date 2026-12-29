@@ -26,7 +26,7 @@ use crate::vexpr::dkey::sift_dkey_i64;
 use crate::vexpr::host::{sift_ht_upsert, sift_ht_upsert_wide};
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_agg_exec::par::radix_buf::{DistSlotBatch, ParDistBatcher};
 use sift_host::SiftError;
 use sift_vec::VEC_LEN;
@@ -524,7 +524,7 @@ pub unsafe fn sift_agg_par_dist_add(d: *mut CSiftAggParDist, rec: *const u8) {
     unsafe {
         pwt_pg_entry(|| {
             let rlen = u32::from_ne_bytes(*(rec.cast::<[u8; 4]>())) as usize;
-            let bytes = slice::from_raw_parts(rec, rlen);
+            let bytes = crate::guard::opt_slice(rec, rlen);
             (&mut *(*d).rs).add_rec(
                 bytes,
                 |sl, b| flush_slot_impl(d, sl as usize, b),

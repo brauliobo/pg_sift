@@ -77,7 +77,7 @@ pub unsafe fn sift_rs_sip_filter_batch(
         let m = crate::guard::opt_slice_mut(mask, SIFT_VEC_WORDS);
         m.fill(0);
         if !b.mask.is_null() {
-            let src = core::slice::from_raw_parts(b.mask, words);
+            let src = crate::guard::opt_slice(b.mask, words);
             m[..words].copy_from_slice(src);
         } else {
             for i in 0..usize::from(b.n) {

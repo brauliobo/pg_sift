@@ -5,7 +5,6 @@ use crate::c::CAbiHost;
 use crate::consts::{AGGGEN_INIT, AGGGEN_NULL};
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_char, c_int, c_void};
-use core::slice;
 use sift_abi::agg::{
     SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_BOOL, SAGG_C_F64, SAGG_C_I32,
     SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
@@ -82,13 +81,13 @@ fn key_has_bin(spec: &CSiftAggSpec, key_idx: c_int) -> bool {
 fn spec_reads_score(spec: &CSiftAggSpec) -> bool {
     unsafe {
         if spec.nkeys > 0 && !spec.key.is_null() {
-            let keys = slice::from_raw_parts(spec.key, spec.nkeys as usize);
+            let keys = crate::guard::opt_slice(spec.key, spec.nkeys as usize);
             if keys.iter().any(|k| k.attno == SIFT_AGG_SCORE_ATTNO) {
                 return true;
             }
         }
         if spec.naggs > 0 && !spec.agg.is_null() {
-            let aggs = slice::from_raw_parts(spec.agg, spec.naggs as usize);
+            let aggs = crate::guard::opt_slice(spec.agg, spec.naggs as usize);
             if aggs
                 .iter()
                 .any(|a| kind_reads_column(a.kind) && a.arg.attno == SIFT_AGG_SCORE_ATTNO)
@@ -138,7 +137,7 @@ pub unsafe extern "C" fn sift_agg_has_numeric_paths(spec: *const CSiftAggSpec) -
         if sp.naggs <= 0 || sp.agg.is_null() {
             return false;
         }
-        let aggs = slice::from_raw_parts(sp.agg, sp.naggs as usize);
+        let aggs = crate::guard::opt_slice(sp.agg, sp.naggs as usize);
         aggs.iter()
             .any(|a| a.arg.typid == NUMERICOID && a.arg.jleaf > 0)
     }
@@ -157,7 +156,7 @@ pub unsafe fn sift_agg_spec_path_avgs(spec: *const CSiftAggSpec) -> c_int {
         if sp.naggs <= 0 || sp.agg.is_null() {
             return 0;
         }
-        let aggs = slice::from_raw_parts(sp.agg, sp.naggs as usize);
+        let aggs = crate::guard::opt_slice(sp.agg, sp.naggs as usize);
         aggs.iter()
             .filter(|a| {
                 a.arg.jleaf > 0 && a.arg.typid == FLOAT8OID && agg_kind_base(a.kind) == SAGG_AVG
@@ -234,7 +233,7 @@ pub unsafe fn agg_preagg_star_ok_inner(spec: *const CSiftAggSpec) -> bool {
             return false;
         }
         if sp.naggs > 0 && !sp.agg.is_null() {
-            let aggs = slice::from_raw_parts(sp.agg, sp.naggs as usize);
+            let aggs = crate::guard::opt_slice(sp.agg, sp.naggs as usize);
             for a in aggs {
                 if a.kind == SAGG_COUNT_DISTINCT && !agg_cubeable(spec, a, false, false) {
                     return false;
@@ -332,7 +331,7 @@ unsafe fn spec_cube_aggs(
             return false;
         }
         if sp.naggs > 0 && !sp.agg.is_null() {
-            let aggs = slice::from_raw_parts(sp.agg, sp.naggs as usize);
+            let aggs = crate::guard::opt_slice(sp.agg, sp.naggs as usize);
             for a in aggs {
                 if !agg_cubeable(spec, a, sketches, paths) {
                     return false;
@@ -381,7 +380,6 @@ unsafe fn ensure_hll_acc(ga: *mut c_void, acc: *mut CAggAcc) -> *mut SiftHll {
         sift_host_approx_ensure_acc(ga.cast(), acc)
     }
 }
-#[inline]
 fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
     unsafe {
         match v.r#type {
@@ -410,7 +408,7 @@ fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
                 if len == 0 || d.bytes.is_null() {
                     hash_bytes(&CAbiHost, &[])
                 } else {
-                    let slice = slice::from_raw_parts(d.bytes.cast::<u8>().add(start), len);
+                    let slice = crate::guard::opt_slice(d.bytes.cast::<u8>().add(start), len);
                     hash_bytes(&CAbiHost, slice)
                 }
             }

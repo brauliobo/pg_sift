@@ -2,7 +2,6 @@ use crate::abi::vec::{CSiftBatchSel, CSiftStrView};
 use crate::common::{make_strview, set_err};
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_int, c_void};
-use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::unnest::emit::{
     ArithErr, ChunkStep, UNNEST_GATHER_NONE, UNNEST_VEC_DATUM, UNNEST_VEC_STRVIEW, UnnestPairBuf,
@@ -53,12 +52,12 @@ pub unsafe fn sift_rs_un_emit_arith_pairs(
             let v = &*vecs[c];
             all_v[c] = v.all_valid;
             if !v.all_valid && !v.valid.is_null() {
-                valid_s[c] = Some(slice::from_raw_parts(v.valid, words));
+                valid_s[c] = Some(crate::guard::opt_slice(v.valid, words));
             }
             if f64_s[c] {
-                f64_d[c] = Some(slice::from_raw_parts(v.data.cast::<f64>(), m_u));
+                f64_d[c] = Some(crate::guard::opt_slice(v.data.cast::<f64>(), m_u));
             } else {
-                i64_d[c] = Some(slice::from_raw_parts(v.data.cast::<i64>(), m_u));
+                i64_d[c] = Some(crate::guard::opt_slice(v.data.cast::<i64>(), m_u));
             }
         }
         (
@@ -128,18 +127,18 @@ pub unsafe fn sift_rs_un_slot_raising(
     let mut d_ins: [&[i32]; 64] = [&[]; 64];
     unsafe {
         if !read_ptrs.is_null() {
-            let rps = slice::from_raw_parts(read_ptrs, (nc + 1).min(read_err.len()));
+            let rps = crate::guard::opt_slice(read_ptrs, (nc + 1).min(read_err.len()));
             for (dst, &p) in read_err.iter_mut().zip(rps.iter()) {
                 *dst = !p.is_null();
             }
         }
         if nd > 0 && !nin.is_null() && !ins.is_null() {
-            let nins = slice::from_raw_parts(nin, nd);
-            let inps = slice::from_raw_parts(ins, nd);
+            let nins = crate::guard::opt_slice(nin, nd);
+            let inps = crate::guard::opt_slice(ins, nd);
             for k in 0..nd {
                 let len = nins[k].max(0) as usize;
                 if len > 0 && !inps[k].is_null() {
-                    d_ins[k] = slice::from_raw_parts(inps[k], len);
+                    d_ins[k] = crate::guard::opt_slice(inps[k], len);
                 }
             }
         }
@@ -192,7 +191,7 @@ pub unsafe fn sift_rs_un_derive_clear(
     let mut d_ins: [&[i32]; 64] = [&[]; 64];
     let on_s = unsafe {
         if !read_ptrs.is_null() {
-            let rps = slice::from_raw_parts(read_ptrs, (nc + 1).min(read_err.len()));
+            let rps = crate::guard::opt_slice(read_ptrs, (nc + 1).min(read_err.len()));
             for (dst, &p) in read_err.iter_mut().zip(rps.iter()) {
                 *dst = !p.is_null();
             }
@@ -252,12 +251,12 @@ pub unsafe fn sift_rs_un_prep_cells_sel(
             if words == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(keep, words)
+                crate::guard::opt_slice(keep, words)
             },
             if m_u == 0 {
                 &mut []
             } else {
-                slice::from_raw_parts_mut(eidx, m_u)
+                crate::guard::opt_slice_mut(eidx, m_u)
             },
             &mut *bs,
         )
@@ -305,10 +304,11 @@ pub unsafe fn sift_rs_un_emit_chunk(
         let (nel_u, cap_u) = (nel as usize, batch_cap as usize);
         let words = nel_u.div_ceil(64);
         let (keep_s, late_flags, pidx_s, eidx_s) = {
-            let keep_s = (!keep.is_null() && words > 0).then(|| slice::from_raw_parts(keep, words));
+            let keep_s =
+                (!keep.is_null() && words > 0).then(|| crate::guard::opt_slice(keep, words));
             let late_flags: Option<Vec<bool>> = if !late.is_null() && nel_u > 0 {
                 Some(
-                    slice::from_raw_parts(late, nel_u)
+                    crate::guard::opt_slice(late, nel_u)
                         .iter()
                         .map(|p| !p.is_null())
                         .collect(),
@@ -319,8 +319,8 @@ pub unsafe fn sift_rs_un_emit_chunk(
             (
                 keep_s,
                 late_flags,
-                slice::from_raw_parts_mut(pidx, cap_u),
-                slice::from_raw_parts_mut(eidx, cap_u),
+                crate::guard::opt_slice_mut(pidx, cap_u),
+                crate::guard::opt_slice_mut(eidx, cap_u),
             )
         };
         let mut err_st = SiftStatus::Ok;
@@ -403,7 +403,7 @@ unsafe fn flush_pair_buf_inner(
         for (c, vec) in vecs.iter_mut().enumerate().take(nel) {
             if buf.types[c] == UNNEST_VEC_STRVIEW {
                 let dst =
-                    slice::from_raw_parts_mut(buf.data[c].as_mut_ptr().cast::<CSiftStrView>(), m);
+                    crate::guard::opt_slice_mut(buf.data[c].as_mut_ptr().cast::<CSiftStrView>(), m);
                 for (r, slot) in dst.iter_mut().enumerate() {
                     if ((buf.valid[c][r >> 6] >> (r & 63)) & 1) != 0 {
                         *slot = make_strview(buf.str_bytes(c, r));
@@ -587,8 +587,8 @@ pub unsafe fn sift_rs_un_emit_chunk_batched(
         let words = nel_u.div_ceil(64);
         let (buf, keep_s, late_s) = (
             &mut *p.cast::<UnnestPairBuf>(),
-            (!keep.is_null() && words > 0).then(|| slice::from_raw_parts(keep, words)),
-            (!late.is_null() && nel_u > 0).then(|| slice::from_raw_parts(late, nel_u)),
+            (!keep.is_null() && words > 0).then(|| crate::guard::opt_slice(keep, words)),
+            (!late.is_null() && nel_u > 0).then(|| crate::guard::opt_slice(late, nel_u)),
         );
         for k in 0..nel_u {
             if late_s.is_some_and(|l| !l[k].is_null()) {

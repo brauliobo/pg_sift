@@ -3,7 +3,6 @@ use crate::win::datebin::CSiftWinxSpec;
 use crate::win::stream_abi::CSiftWinFrame;
 use crate::win::stream_step::{sift_window_free, sift_window_stats};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::slice;
 use sift_agg_exec::topn::tourn::TOURN_MAX_KEYS;
 use sift_agg_exec::win::plan::{
     WinZoneEntry, win_parse_frame_options, win_prefix_func_ok, win_tail_tie_first, winx_arg_oid_ok,
@@ -44,7 +43,7 @@ pub unsafe fn sift_win_tail_tie_first(zones: *const CSiftWinZone, n: u32) -> u32
     if zones.is_null() || n <= 1 {
         return 0;
     }
-    let raw = unsafe { slice::from_raw_parts(zones, n as usize) };
+    let raw = unsafe { crate::guard::opt_slice(zones, n as usize) };
     let entries: Vec<WinZoneEntry> = raw
         .iter()
         .map(|z| WinZoneEntry {
@@ -63,7 +62,7 @@ pub unsafe fn sift_agg_winx_order_free(s: *const CSiftWinxSpec) -> bool {
         if sp.nfuncs <= 0 || sp.func.is_null() {
             return true;
         }
-        let funcs = slice::from_raw_parts(sp.func, sp.nfuncs as usize);
+        let funcs = crate::guard::opt_slice(sp.func, sp.nfuncs as usize);
         let kinds: Vec<u32> = funcs.iter().map(|f| f.kind).collect();
         winx_order_free(sp.range_frame, &kinds)
     }

@@ -1,7 +1,6 @@
 use crate::consts::{DATEOID, FLOAT8OID, INT2OID, INT4OID};
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_int, c_void};
-use core::slice;
 use sift_agg_exec::win::carry::{WinCarryTable, win_carry_type_ok};
 /// C-ABI mirror of `SiftWinCarrySpec` (`src/agg/par/ffi.h`, size 32).
 #[repr(C)]
@@ -23,12 +22,12 @@ pub unsafe fn sift_rs_win_carry_create(spec: &CSiftWinCarrySpec) -> *mut c_void 
         let slots = if nvars == 0 {
             &[]
         } else {
-            slice::from_raw_parts(s.slot, nvars)
+            crate::guard::opt_slice(s.slot, nvars)
         };
         let tids = if nvars == 0 {
             &[]
         } else {
-            slice::from_raw_parts(s.typid, nvars)
+            crate::guard::opt_slice(s.typid, nvars)
         };
         (
             slots.iter().map(|&v| v as usize).collect(),
@@ -61,11 +60,11 @@ pub unsafe fn sift_rs_win_carry_put(p: *mut WinCarryTable, b: *const CSiftAggBat
             let batch = &*b;
             let n_rows = usize::from(batch.n);
             let words = n_rows.div_ceil(64);
-            let mask = (!batch.mask.is_null()).then(|| slice::from_raw_parts(batch.mask, words));
+            let mask = (!batch.mask.is_null()).then(|| crate::guard::opt_slice(batch.mask, words));
             let tags = if n_rows == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(batch.tag, n_rows)
+                crate::guard::opt_slice(batch.tag, n_rows)
             };
             (c, n_rows, mask, tags, batch.col)
         };
@@ -124,8 +123,8 @@ pub unsafe fn sift_rs_win_carry_take(
         let nvars = c.nvars();
         (
             c,
-            slice::from_raw_parts_mut(values, nvars),
-            slice::from_raw_parts_mut(isnull, nvars),
+            crate::guard::opt_slice_mut(values, nvars),
+            crate::guard::opt_slice_mut(isnull, nvars),
         )
     };
     c.take(tag, vals, nulls)

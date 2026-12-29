@@ -85,7 +85,7 @@ pub fn gen_compile_entry(r: &mut S1Io) -> Result<(), SiftError> {
             }
         }
         let out = &mut *out_ptr;
-        *out = core::mem::zeroed();
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         out.kind = if aggkind == AGGKIND_NORMAL {
             SAGG_GEN_PG
         } else {

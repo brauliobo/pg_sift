@@ -26,8 +26,8 @@ use crate::vexpr::host::{
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
+use core::ptr;
 use core::sync::atomic::Ordering;
-use core::{ptr, slice};
 use sift_agg_exec::par::radix_buf::{RadixSinkBuf, RadixStageBuf, unpack_framed_chunk};
 use sift_host::SiftError;
 use sift_pg_base::abi::externs::MemoryContextDelete;
@@ -600,7 +600,7 @@ pub unsafe extern "C" fn sift_radix_sink_put(s: *mut CSiftRadixSink, rec: *const
                 let (cb, a) = ((*s).consume, (*s).arg);
                 c_try(|| cb(a, rec, len))
             } else {
-                let bytes = slice::from_raw_parts(rec.cast::<u8>(), len as usize);
+                let bytes = crate::guard::opt_slice(rec.cast::<u8>(), len as usize);
                 let mqh = (*s).mqh;
                 (&mut *(*s).rs).put(bytes, |chunk| sink_send(mqh, chunk))
             }

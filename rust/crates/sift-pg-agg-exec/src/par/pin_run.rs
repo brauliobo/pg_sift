@@ -322,7 +322,7 @@ pub unsafe extern "C" fn sift_agg_pinrun_end(r: *mut CSiftAggPinRun) {
                             overflow: None,
                             arg: r.cast(),
                         };
-                        let mut err: CSiftErr = core::mem::zeroed();
+                        let mut err: CSiftErr = sift_pg_base::zero::FromZeros::new_zeroed();
                         (*r).grp = sift_par_group_create(
                             ar,
                             &raw const (*r).d.gs,
@@ -433,7 +433,8 @@ pub unsafe fn sift_agg_pin_fold_row(
     unsafe {
         pwt_pg_entry(|| {
             let naggs = (*spec).naggs as usize;
-            let mut acc: [CSiftAggAccIn; SIFT_PAR_WORD_AGGS] = core::mem::zeroed();
+            let mut acc: [CSiftAggAccIn; SIFT_PAR_WORD_AGGS] =
+                sift_pg_base::zero::FromZeros::new_zeroed();
             let mut kinds = [0u32; SIFT_PAR_WORD_AGGS];
             for j in 0..naggs {
                 kinds[j] = (*(*spec).agg.add(j)).kind;
@@ -465,7 +466,8 @@ pub unsafe fn sift_agg_pin_fold_words(
 ) {
     unsafe {
         let mut key = [0i64; SIFT_AGG_MAX_KEYS];
-        let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] = core::mem::zeroed();
+        let mut str_in: [CSiftAggStrIn; SIFT_AGG_MAX_KEYS] =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let nl = sift_rs_par_pin_fold_word_keys(
             (*sh).nk,
             (*sh).gs.strs,
@@ -529,7 +531,7 @@ pub unsafe fn par_quals_of(
             if !(*sp).is_table || (*sp).vqual_prune_n != nq {
                 return Ok(false);
             }
-            let mut tmp: CParQual = core::mem::zeroed();
+            let mut tmp: CParQual = sift_pg_base::zero::FromZeros::new_zeroed();
             for idx in 0..nq {
                 let cl = list_nth_ptr((*sp).vqual.cast(), idx);
                 let q = if !quals.is_null() {

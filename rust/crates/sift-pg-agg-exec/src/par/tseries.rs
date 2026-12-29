@@ -7,7 +7,7 @@ use crate::win::datebin::sift_datebin_batch;
 use crate::win::tseries::CSiftDateBin;
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_agg_exec::tseries_fast::{
     TSeriesPackErr, tseries_extract_sel, tseries_pack_key_nonnull, tseries_pack_null_aware,
     tseries_pack_sum_nonnull, tseries_valid_from_isnull, tseries_window_mask,
@@ -100,8 +100,8 @@ unsafe fn bin_column(
         }
         let (bs, valid, isnull_all) = (
             &mut *bs_p,
-            slice::from_raw_parts_mut(valid_p, VEC_WORDS),
-            slice::from_raw_parts(c.isnull, n),
+            crate::guard::opt_slice_mut(valid_p, VEC_WORDS),
+            crate::guard::opt_slice(c.isnull, n),
         );
         let mut at = 0usize;
         while at < n {
@@ -149,7 +149,7 @@ fn col_isnull_slice<'a>(c: &CSiftParCol, n: usize) -> &'a [bool] {
     if n == 0 || c.isnull.is_null() {
         &[]
     } else {
-        unsafe { slice::from_raw_parts(c.isnull, n) }
+        unsafe { crate::guard::opt_slice(c.isnull, n) }
     }
 }
 pub unsafe extern "C" fn sift_tseries_batch(
@@ -172,7 +172,7 @@ pub unsafe extern "C" fn sift_tseries_batch(
             if words == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(active, words)
+                crate::guard::opt_slice(active, words)
             },
         );
         let (nk, nsum, ncount) = (
@@ -241,9 +241,9 @@ pub unsafe extern "C" fn sift_tseries_batch(
                 for j in 0..nk {
                     let kc = &*col.add(shape.key[j].at as usize);
                     let src_p = if !bins[j].is_null() { bins[j] } else { kc.v };
-                    key_vals[j] = slice::from_raw_parts(src_p, n_usize);
+                    key_vals[j] = crate::guard::opt_slice(src_p, n_usize);
                     key_nulls[j] = col_isnull_slice(kc, n_usize);
-                    key_out[j] = slice::from_raw_parts_mut(key[j], nact_usize);
+                    key_out[j] = crate::guard::opt_slice_mut(key[j], nact_usize);
                 }
                 tseries_pack_null_aware(
                     act_s,
@@ -274,7 +274,7 @@ pub unsafe extern "C" fn sift_tseries_batch(
                 if sp.is_null() {
                     return arena_full(arena, err);
                 }
-                let sel_mut = slice::from_raw_parts_mut(sp, nact_usize);
+                let sel_mut = crate::guard::opt_slice_mut(sp, nact_usize);
                 tseries_extract_sel(act_s, sel_mut);
                 Some(&*sel_mut)
             } else {
@@ -282,8 +282,8 @@ pub unsafe extern "C" fn sift_tseries_batch(
             };
             for (m, &dst_sum) in sum.iter().enumerate().take(nsum) {
                 let (src, dst) = (
-                    slice::from_raw_parts((*col.add(shape.sum_at[m] as usize)).v, n_usize),
-                    slice::from_raw_parts_mut(dst_sum, nact_usize),
+                    crate::guard::opt_slice((*col.add(shape.sum_at[m] as usize)).v, n_usize),
+                    crate::guard::opt_slice_mut(dst_sum, nact_usize),
                 );
                 tseries_pack_sum_nonnull(src, sel_slice, dst);
             }
@@ -295,8 +295,8 @@ pub unsafe extern "C" fn sift_tseries_batch(
                         (*col.add(shape.key[j].at as usize)).v
                     };
                     (
-                        slice::from_raw_parts(src_p, n_usize),
-                        slice::from_raw_parts_mut(key[j], nact_usize),
+                        crate::guard::opt_slice(src_p, n_usize),
+                        crate::guard::opt_slice_mut(key[j], nact_usize),
                     )
                 };
                 if !tseries_pack_key_nonnull(src, sel_slice, dst) {

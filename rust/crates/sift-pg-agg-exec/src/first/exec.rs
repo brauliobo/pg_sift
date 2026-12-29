@@ -43,9 +43,10 @@ pub struct CSiftAggFirstKeys {
     pub sort_coll: [u32; SIFT_AGG_FIRST_MAX_COLS],
     pub sort_nulls_first: [bool; SIFT_AGG_FIRST_MAX_COLS],
 }
+sift_pg_base::from_zeros!(CSiftAggFirstKeys);
 impl Default for CSiftAggFirstKeys {
     fn default() -> Self {
-        unsafe { core::mem::zeroed() }
+        sift_pg_base::zero::FromZeros::new_zeroed()
     }
 }
 

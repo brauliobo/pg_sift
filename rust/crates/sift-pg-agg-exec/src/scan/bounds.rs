@@ -1,5 +1,4 @@
 use core::ffi::{CStr, c_char, c_int};
-use core::slice;
 use sift_agg_exec::bounds::{
     date_apply_strat, date_or_ts_safe, date_pli_window, extract_date_field, int_narrow_by,
     int_op_parse, int_op_range, int_type_range, interval_day_bounds, parse_iso_date,
@@ -76,7 +75,7 @@ pub unsafe fn sift_rs_parse_iso_date(p: *const u8, len: c_int, out: &mut i32) ->
         if len != 10 || p.is_null() {
             return false;
         }
-        let s = slice::from_raw_parts(p, 10);
+        let s = crate::guard::opt_slice(p, 10);
         let Some(day) = parse_iso_date(s) else {
             return false;
         };

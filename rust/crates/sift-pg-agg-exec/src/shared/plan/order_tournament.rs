@@ -67,10 +67,8 @@ impl SiftRsTournament {
                 self.tie_spill = f;
             }
             let mut eb = sift_abi::SiftErrBuf::default();
-            let bytes = core::slice::from_raw_parts(
-                (&raw const row).cast::<u8>(),
-                size_of::<SiftTopNWinRow>(),
-            );
+            let bytes =
+                crate::guard::opt_slice((&raw const row).cast::<u8>(), size_of::<SiftTopNWinRow>());
             let st = sift_host_buffile_write(self.tie_spill, bytes.as_ptr(), bytes.len(), &mut eb);
             if !st.is_ok() {
                 return Err(sift_host::SiftError::from_err_buf(st, &eb));

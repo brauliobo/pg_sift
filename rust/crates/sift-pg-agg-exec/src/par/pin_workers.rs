@@ -31,7 +31,7 @@ use crate::win::datebin::sift_datebin_batch;
 use crate::win::tseries::CSiftDateBin;
 use core::ffi::{c_int, c_void};
 use core::mem::{align_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::handles::{SiftParWords, SiftUnPairs};
 use sift_agg_exec::par::exec::extract_active_u16;
@@ -249,7 +249,7 @@ pub unsafe fn sift_rs_par_ts_shape(
             return false;
         }
         let sh = &mut *sh_out;
-        let leaves = slice::from_raw_parts_mut(leaves_out, SIFT_TS_LEAVES_MAX);
+        let leaves = crate::guard::opt_slice_mut(leaves_out, SIFT_TS_LEAVES_MAX);
         let nl = &mut *nleaves_out;
         let keys = opt_slice(s.key, s.nkeys as usize);
         sh.nk = s.nkeys;
@@ -377,8 +377,8 @@ pub unsafe fn sift_agg_pin_slot_cols(
             if rows.is_null() {
                 return false;
             }
-            let act_s = slice::from_raw_parts(act, (n as usize).div_ceil(64));
-            let rows_s = slice::from_raw_parts_mut(rows, nact as usize);
+            let act_s = crate::guard::opt_slice(act, (n as usize).div_ceil(64));
+            let rows_s = crate::guard::opt_slice_mut(rows, nact as usize);
             let _ = extract_active_u16(n, act_s, rows_s);
         }
         let nrows_arg = if rows.is_null() { 0 } else { nact as i32 };
@@ -475,8 +475,8 @@ pub unsafe fn sift_rs_par_ts_fill(
             let mut at = 0usize;
             while at < (nrows as usize) {
                 let cnt = VEC_LEN.min((nrows as usize) - at);
-                let act_w = slice::from_raw_parts(act.add(at / 64), cnt.div_ceil(64));
-                let nul_s = slice::from_raw_parts(c.isnull.add(at), cnt);
+                let act_w = crate::guard::opt_slice(act.add(at / 64), cnt.div_ceil(64));
+                let nul_s = crate::guard::opt_slice(c.isnull.add(at), cnt);
                 let bsr = &mut *bs;
                 bsr.n_raw = cnt as u16;
                 bsr.all_active = false;

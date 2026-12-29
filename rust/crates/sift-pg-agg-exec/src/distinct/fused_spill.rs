@@ -12,7 +12,7 @@ use crate::spill::set::{
     sift_rs_spill_total_records, spill_flush, spill_put, spill_rewind,
 };
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::hash::fmix64;
 use sift_pg_base::host_result;
@@ -202,7 +202,7 @@ pub(crate) unsafe fn fused_spill_put(
         }
         let fs = &mut *p.cast::<RsFusedSpill>();
         let gkey = if gkey_len > 0 {
-            slice::from_raw_parts(gkey_ptr, gkey_len as usize)
+            crate::guard::opt_slice(gkey_ptr, gkey_len as usize)
         } else {
             &[]
         };

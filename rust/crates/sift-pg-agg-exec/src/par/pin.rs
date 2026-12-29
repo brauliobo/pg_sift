@@ -96,7 +96,7 @@ pub unsafe extern "C" fn sift_par_star_new(
         pwt_pg_entry(|| {
             let st = mcxt_alloc0(cx, size_of::<CSiftParStar>())?.cast::<CSiftParStar>();
             (*st).nthreads = nthreads;
-            let nf = *pipe.byte_add(SIFT_AGG_PIPE_NFACT_OFF).cast::<c_int>();
+            let nf = (*pipe.cast::<crate::abi::spec::CSiftAggPipe>()).nfact;
             let nf_alloc = nf.max(1) as usize;
             for t in 0..(nthreads as usize) {
                 let w = mcxt_alloc0(cx, size_of::<StarW>())?.cast::<StarW>();
@@ -166,7 +166,7 @@ unsafe extern "C" fn star_fill_cb(
 ) -> bool {
     unsafe {
         let r = &*arg.cast::<StarRun>();
-        let mut col: [CSiftParCol; 32] = core::mem::zeroed();
+        let mut col: [CSiftParCol; 32] = sift_pg_base::zero::FromZeros::new_zeroed();
         let (mut act, mut na) = (ptr::null_mut(), 0u32);
         if !sift_agg_pin_slot_cols(
             sl,
@@ -356,7 +356,7 @@ fn tseries_key_value(raw: u64, out: &mut i64) -> bool {
 unsafe extern "C" fn ts_fold_cb(arg: *mut c_void, row: *const CSiftParGroupRow) {
     unsafe {
         let t = &*arg.cast::<TsRun>();
-        let nk = *t.sh.as_ptr().cast::<c_int>();
+        let nk = ptr::read_unaligned(t.sh.as_ptr().cast::<c_int>());
         let mut key = [0i64; SIFT_AGG_MAX_KEYS];
         let mut nl = 0u64;
         for i in 0..(nk as usize) {

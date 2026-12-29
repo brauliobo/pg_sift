@@ -2,7 +2,7 @@ use crate::abi::vec::{CSiftBatchSel, host_alloc_in};
 use crate::c::sift_host_free;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_vec::{PIVOT_MAX_FILTERS, VEC_LEN, VEC_WORDS, pivot_transpose64};
 /// Opaque C-ABI backing struct for `SiftFilterMasks` (`src/agg/filter/ffi.h`).
@@ -23,7 +23,7 @@ pub unsafe fn sift_batch_mask_copy(dst: *mut u64, bs: *const CSiftBatchSel) -> u
     if dst.is_null() || bs.is_null() {
         return 0;
     }
-    let (bs_ref, out) = unsafe { (&*bs, slice::from_raw_parts_mut(dst, VEC_WORDS)) };
+    let (bs_ref, out) = unsafe { (&*bs, crate::guard::opt_slice_mut(dst, VEC_WORDS)) };
     let n_raw = usize::from(bs_ref.n_raw).min(VEC_LEN);
     let words = n_raw.div_ceil(64);
     if words > 0 {
@@ -118,8 +118,8 @@ pub unsafe fn sift_fmasks_slice(m: *mut CSiftFilterMasks, bs: *const CSiftBatchS
         for f in 0..nf {
             let off = f * VEC_WORDS;
             let (src, dst) = (
-                slice::from_raw_parts(fm.base_bits.add(off), VEC_WORDS),
-                slice::from_raw_parts_mut(fm.bits.add(off), VEC_WORDS),
+                crate::guard::opt_slice(fm.base_bits.add(off), VEC_WORDS),
+                crate::guard::opt_slice_mut(fm.bits.add(off), VEC_WORDS),
             );
             for w in 0..words {
                 dst[w] = src[w] & fm.active[w];

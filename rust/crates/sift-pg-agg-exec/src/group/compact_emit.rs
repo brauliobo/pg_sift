@@ -6,7 +6,7 @@ use crate::group::cmp::{CSiftCompact, cmp_bytes, cmp_free_all};
 use crate::group::compact::{cmp_count, state_words};
 use crate::group::fast::{CSiftInlineKey16, sift_pack_get};
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_agg_group::keytab::{
     compact_inline_upsert_key, compact_next_occupied_slot, compact_strk_slot_key,
 };
@@ -21,7 +21,7 @@ pub unsafe fn sift_rs_compact_next_slot(c: &CSiftCompact, at: *mut u64) -> *cons
         let (cur, cap, sw, cw) = (*at as usize, c.cap as usize, c.sw as usize, c.cw as usize);
         let cshift = c.cshift as u32;
         if cur < cap && !c.tab.is_null() {
-            let tab = slice::from_raw_parts(c.tab, cap * sw);
+            let tab = crate::guard::opt_slice(c.tab, cap * sw);
             if let Some(found) = compact_next_occupied_slot(tab, cap, sw, cw, cshift, cur) {
                 *at = (found + 1) as u64;
                 return c.tab.add(found * sw);
@@ -87,7 +87,7 @@ pub unsafe fn sift_rs_compact_slot_key(
             return slot != c.null_group.as_ptr();
         }
         if c.strk >= 0 {
-            let sw = slice::from_raw_parts(slot, c.kw as usize);
+            let sw = crate::guard::opt_slice(slot, c.kw as usize);
             let (val, non_null) = compact_strk_slot_key(sw, i as usize, c.strk as usize);
             *x = val;
             return non_null;

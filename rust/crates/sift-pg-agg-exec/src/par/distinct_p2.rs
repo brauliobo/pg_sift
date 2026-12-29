@@ -10,7 +10,7 @@ use crate::par::keytab::{
 };
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_ht::hash::du64_pair_hash;
 use sift_pg_core::sys::runtime::shm_par::sift_radix_scan;
 const DIST_TILE: usize = 256;
@@ -78,12 +78,12 @@ unsafe fn dist_mm_offer_borrow(s: *mut u64, is_max: bool, p: *const u8, len: u32
             let a = if len == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(p, len as usize)
+                crate::guard::opt_slice(p, len as usize)
             };
             let b = if cur_len == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(cur_p, cur_len)
+                crate::guard::opt_slice(cur_p, cur_len)
             };
             if is_max { a > b } else { a < b }
         };
@@ -214,7 +214,7 @@ unsafe extern "C" fn flat_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
                 return false;
             }
             if !p.zero {
-                if slice::from_raw_parts(vals, m).contains(&0) {
+                if crate::guard::opt_slice(vals, m).contains(&0) {
                     p.zero = true;
                 }
             }

@@ -455,7 +455,7 @@ fn stream_start_rs(st: &mut StreamStateRs) -> Result<(), SiftError> {
     let oid = ast.list_nth_int(ints, 0)? as u32;
     let is_tbl = ast.list_nth_int(ints, 2)? != 0;
     let where_list = ast.list_nth(priv_u, PRIV_QUALS)? as usize as *mut u8;
-    let mut in_data: CSiftAggInput = unsafe { core::mem::zeroed() };
+    let mut in_data: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut op_a = SiftCoreBArgs {
         p0: st.node,
         p1: (&raw mut in_data).cast::<c_void>(),

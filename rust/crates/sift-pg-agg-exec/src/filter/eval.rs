@@ -7,7 +7,6 @@ use crate::shared::exec_abi_vec::CSiftVec;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
-use core::slice;
 use sift_abi::HostMemCtx;
 use sift_agg_exec::filter::{
     ScalarCol, cmp_i64, eval_dict32_lut_mask, eval_null_pred_mask, eval_scalar_cmp_mask,
@@ -107,7 +106,7 @@ fn str_cell<'a>(v: &CSiftVec, r: usize) -> &'a [u8] {
                 if len == 0 {
                     &[]
                 } else {
-                    slice::from_raw_parts(dict.bytes.add(off).cast::<u8>(), len)
+                    crate::guard::opt_slice(dict.bytes.add(off).cast::<u8>(), len)
                 }
             }
         } else {
@@ -162,8 +161,8 @@ fn value_cmp(kind: u32, x: &CSiftPredValue, y: &CSiftPredValue) -> i32 {
                     return 0;
                 }
                 let (xb, yb) = (
-                    slice::from_raw_parts(xs.bytes, xs.len as usize),
-                    slice::from_raw_parts(ys.bytes, ys.len as usize),
+                    crate::guard::opt_slice(xs.bytes, xs.len as usize),
+                    crate::guard::opt_slice(ys.bytes, ys.len as usize),
                 );
                 match xb.cmp(yb) {
                     Ordering::Less => -1,
@@ -215,7 +214,7 @@ pub unsafe extern "C" fn sift_in_set_build(set: *mut CSiftInSet, cx: *mut HostMe
         if n == 0 || s.values.is_null() {
             return;
         }
-        let vals = slice::from_raw_parts_mut(s.values, n);
+        let vals = crate::guard::opt_slice_mut(s.values, n);
         let kind = s.kind;
         if n <= 16 {
             if n > 1 {
@@ -237,7 +236,7 @@ pub unsafe extern "C" fn sift_in_set_build(set: *mut CSiftInSet, cx: *mut HostMe
         if lookup_p.is_null() {
             return;
         }
-        let lookup = slice::from_raw_parts_mut(lookup_p, cap as usize);
+        let lookup = crate::guard::opt_slice_mut(lookup_p, cap as usize);
         for (i, val) in vals.iter().enumerate() {
             let mut slot = value_hash(kind, val) & s.mask;
             while let Some(&entry) = lookup.get(slot as usize) {
@@ -263,10 +262,10 @@ fn in_set_has(s: &CSiftInSet, value: &CSiftPredValue) -> bool {
         if n == 0 || s.values.is_null() {
             return false;
         }
-        let vals = slice::from_raw_parts(s.values, n);
+        let vals = crate::guard::opt_slice(s.values, n);
         let kind = s.kind;
         if !s.lookup.is_null() {
-            let lookup = slice::from_raw_parts(s.lookup, (s.mask as usize) + 1);
+            let lookup = crate::guard::opt_slice(s.lookup, (s.mask as usize) + 1);
             let mut slot = value_hash(kind, value) & s.mask;
             while lookup[slot as usize] != 0 {
                 let cand = &vals[(lookup[slot as usize] - 1) as usize];
@@ -332,7 +331,7 @@ fn pred_holds(p: &CSiftPred, v: &CSiftVec, r: usize) -> bool {
         }
         let eq = bytes.len() == p.s.len as usize
             && (bytes.is_empty() || {
-                let pb = slice::from_raw_parts(p.s.bytes, p.s.len as usize);
+                let pb = crate::guard::opt_slice(p.s.bytes, p.s.len as usize);
                 bytes == pb
             });
         eq == (p.op == FILTER_SPO_EQ)
@@ -360,9 +359,9 @@ fn eval_dict32_fast(
         }
         let (dict, valid, codes) = {
             let dict = &*v.dict.cast::<CSiftGranuleDict>();
-            let valid =
-                (!v.all_valid && !v.valid.is_null()).then(|| slice::from_raw_parts(v.valid, words));
-            let codes = slice::from_raw_parts(v.data.cast::<u32>(), n_rows);
+            let valid = (!v.all_valid && !v.valid.is_null())
+                .then(|| crate::guard::opt_slice(v.valid, words));
+            let codes = crate::guard::opt_slice(v.data.cast::<u32>(), n_rows);
             (dict, valid, codes)
         };
         let dn = dict.n as usize;
@@ -378,15 +377,15 @@ fn eval_dict32_fast(
         let mut lut = [0u8; 4096];
         let mut matches = 0usize;
         let (dict_off, dict_bytes, target) = {
-            let off = slice::from_raw_parts(dict.off, dn + 1);
+            let off = crate::guard::opt_slice(dict.off, dn + 1);
             let total = off[dn] as usize;
             let bytes = if total == 0 || dict.bytes.is_null() {
                 &[]
             } else {
-                slice::from_raw_parts(dict.bytes.cast::<u8>(), total)
+                crate::guard::opt_slice(dict.bytes.cast::<u8>(), total)
             };
             let target = if !is_set && p.s.len > 0 {
-                slice::from_raw_parts(p.s.bytes, p.s.len as usize)
+                crate::guard::opt_slice(p.s.bytes, p.s.len as usize)
             } else {
                 &[]
             };
@@ -433,7 +432,7 @@ pub unsafe extern "C" fn sift_clause_eval(
             let cl = &*c;
             let n_rows = (n_raw as usize).min(VEC_LEN);
             let words = n_rows.div_ceil(64);
-            let act = (!active.is_null()).then(|| slice::from_raw_parts(active, words));
+            let act = (!active.is_null()).then(|| crate::guard::opt_slice(active, words));
             let mut res = [0u64; VEC_WORDS];
             init_active_mask(n_rows, act, &mut res);
             (cl, n_rows, words, res)
@@ -456,8 +455,8 @@ pub unsafe extern "C" fn sift_clause_eval(
                 let (v, valid, nan) = {
                     let v = &*(*vecs.add(p.vec as usize));
                     let valid = (!v.all_valid && !v.valid.is_null())
-                        .then(|| slice::from_raw_parts(v.valid, words));
-                    let nan = (!v.nan.is_null()).then(|| slice::from_raw_parts(v.nan, words));
+                        .then(|| crate::guard::opt_slice(v.valid, words));
+                    let nan = (!v.nan.is_null()).then(|| crate::guard::opt_slice(v.nan, words));
                     (v, valid, nan)
                 };
                 if p.op == SPO_IS_NULL || p.op == SPO_NOT_NULL {
@@ -538,7 +537,7 @@ pub unsafe extern "C" fn sift_clause_eval(
                 break;
             }
         }
-        slice::from_raw_parts_mut(out, VEC_WORDS).copy_from_slice(&res);
+        crate::guard::opt_slice_mut(out, VEC_WORDS).copy_from_slice(&res);
     }
 }
 #[unsafe(no_mangle)]
@@ -569,10 +568,10 @@ pub unsafe extern "C" fn sift_clause_pred_reach(
             }
         }
         if group_start == 0 {
-            let act = (!active.is_null()).then(|| slice::from_raw_parts(active, words));
+            let act = (!active.is_null()).then(|| crate::guard::opt_slice(active, words));
             let mut tmp = [0u64; VEC_WORDS];
             init_active_mask(n_rows, act, &mut tmp);
-            slice::from_raw_parts_mut(out, VEC_WORDS).copy_from_slice(&tmp);
+            crate::guard::opt_slice_mut(out, VEC_WORDS).copy_from_slice(&tmp);
         } else {
             let mut prefix = *cl;
             prefix.npred = group_start as i32;
@@ -588,7 +587,7 @@ pub unsafe extern "C" fn sift_clause_pred_reach(
             }
             let mut or_true = [0u64; VEC_WORDS];
             sift_clause_eval(&or_pre, vecs, n_raw, out, or_true.as_mut_ptr());
-            let dst = slice::from_raw_parts_mut(out, VEC_WORDS);
+            let dst = crate::guard::opt_slice_mut(out, VEC_WORDS);
             for (dw, &tw) in dst.iter_mut().zip(or_true.iter()).take(words) {
                 *dw &= !tw;
             }

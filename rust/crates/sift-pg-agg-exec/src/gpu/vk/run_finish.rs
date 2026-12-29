@@ -345,7 +345,7 @@ fn stash_cands(vk: &mut SiftVk, job: &SiftVkJob, keep: usize, src: &[GpuCandidat
         account_job_host(vk, (need as i64) - (prev as i64));
     }
     let dst = unsafe {
-        core::slice::from_raw_parts_mut(vk.topn_buf.as_mut_ptr().cast::<GpuCandidate>(), cap)
+        crate::guard::opt_slice_mut(vk.topn_buf.as_mut_ptr().cast::<GpuCandidate>(), cap)
     };
     dst[keep..keep + src.len()].copy_from_slice(src);
     true
@@ -366,11 +366,8 @@ fn run_topn(rc: &mut RunCtx<'_>) -> u32 {
                 return st;
             }
             let mut cands = if rc.res.ncand > 0 {
-                core::slice::from_raw_parts(
-                    rc.res.cand.cast::<GpuCandidate>(),
-                    rc.res.ncand as usize,
-                )
-                .to_vec()
+                crate::guard::opt_slice(rc.res.cand.cast::<GpuCandidate>(), rc.res.ncand as usize)
+                    .to_vec()
             } else {
                 Vec::new()
             };
@@ -394,7 +391,7 @@ fn run_topn(rc: &mut RunCtx<'_>) -> u32 {
             return st;
         }
         let second = if rc.res.ncand > 0 {
-            core::slice::from_raw_parts(rc.res.cand.cast::<GpuCandidate>(), rc.res.ncand as usize)
+            crate::guard::opt_slice(rc.res.cand.cast::<GpuCandidate>(), rc.res.ncand as usize)
         } else {
             &[]
         };
@@ -402,10 +399,8 @@ fn run_topn(rc: &mut RunCtx<'_>) -> u32 {
             return SIFT_VK_FAIL;
         }
         let total = kept + second.len();
-        let slice = core::slice::from_raw_parts_mut(
-            rc.vk.topn_buf.as_mut_ptr().cast::<GpuCandidate>(),
-            total,
-        );
+        let slice =
+            crate::guard::opt_slice_mut(rc.vk.topn_buf.as_mut_ptr().cast::<GpuCandidate>(), total);
         let nbest = keep_best(slice, k, desc, nulls_first);
         slice[..nbest].sort_unstable_by(|a, b| cand_cmp(a, b, desc, nulls_first));
         rc.res.ncand = nbest as u32;

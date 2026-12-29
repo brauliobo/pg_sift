@@ -1,6 +1,6 @@
 use crate::abi::vec::PG_MAX_ALLOC_SIZE;
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_ht::distinct::{DICTSEEN_MAX_BYTES, DICTSEEN_MAX_CODES, DictSeen, DictSrc};
 const DICTSEEN_MIN_CAP_PG: usize = 256 * 1024;
 const DICTSEEN_MAX_CAP_PG: usize = PG_MAX_ALLOC_SIZE / 4;
@@ -36,12 +36,12 @@ unsafe fn to_dict_src<'a>(src: *const CSiftDictSrc) -> Option<DictSrc<'a>> {
         if s.off.is_null() {
             return None;
         }
-        let offsets = slice::from_raw_parts(s.off, n + 1);
+        let offsets = crate::guard::opt_slice(s.off, n + 1);
         let total = offsets[n] as usize;
         let bytes = if total == 0 || s.bytes.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(s.bytes.cast::<u8>(), total)
+            crate::guard::opt_slice(s.bytes.cast::<u8>(), total)
         };
         Some(DictSrc {
             gen_id: s.gen_id,
@@ -107,7 +107,7 @@ pub unsafe fn sift_rs_dictseen_batch(
         let valid_s = if n_words == 0 || valid.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(valid, n_words))
+            Some(crate::guard::opt_slice(valid, n_words))
         };
         let mut tmp_data = core::mem::take(&mut st.pending_data);
         let mut tmp_lens = core::mem::take(&mut st.pending_lens);

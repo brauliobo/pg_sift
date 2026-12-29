@@ -7,7 +7,6 @@ use crate::consts::{
     SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 use core::ffi::c_int;
-use core::slice;
 use sift_agg_group::filter::{
     find_covering_fold_set, find_smallest_parent_set, map_set_key_positions,
 };
@@ -29,12 +28,12 @@ pub unsafe fn sift_agg_spec_fold_set(spec_raw: *const CSiftAggSpec) -> c_int {
         let aggs = if spec.naggs <= 0 || spec.agg.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(spec.agg, spec.naggs as usize)
+            crate::guard::opt_slice(spec.agg, spec.naggs as usize)
         };
         let masks = if spec.nsets <= 0 || spec.set_mask.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(spec.set_mask, spec.nsets as usize)
+            crate::guard::opt_slice(spec.set_mask, spec.nsets as usize)
         };
         (aggs, masks, spec.nsets, spec.topk)
     };

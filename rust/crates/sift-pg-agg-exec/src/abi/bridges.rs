@@ -3,7 +3,6 @@ use crate::guard::{opt_slice_mut, run_ffi};
 use crate::win::frame::with_win_func_flags;
 use crate::win::stream_abi::{CSiftWinFrame, CSiftWindowSpec};
 use core::ffi::{CStr, c_char, c_int};
-use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::unnest::plan::{WinOrdItem, par_distinct_direct_slots, sort_win_ord};
 use sift_agg_exec::win::frame_math::{
@@ -91,10 +90,10 @@ pub unsafe fn sift_rs_win_spill_cmp_fixed(
     let n = n_ord as usize;
     let (sa, sb, sf, sd) = unsafe {
         (
-            slice::from_raw_parts(a, alen as usize),
-            slice::from_raw_parts(b, blen as usize),
-            slice::from_raw_parts(is_float, n),
-            slice::from_raw_parts(desc, n),
+            crate::guard::opt_slice(a, alen as usize),
+            crate::guard::opt_slice(b, blen as usize),
+            crate::guard::opt_slice(is_float, n),
+            crate::guard::opt_slice(desc, n),
         )
     };
     spill_compare_fixed_rows(sa, ak0, sb, bk0, sf, sd)
@@ -195,7 +194,7 @@ pub unsafe fn sift_rs_two_remap_cov_masks(
             let ents = if entries.is_null() || nentries <= 0 {
                 &mut [][..]
             } else {
-                slice::from_raw_parts_mut(entries, nentries as usize)
+                crate::guard::opt_slice_mut(entries, nentries as usize)
             };
             let mut masks: Vec<u32> = ents.iter().map(|e| e.arm_mask).collect();
             let (all_mask, partial) = remap_coverage_masks(&mut masks, pos, nstream as usize);

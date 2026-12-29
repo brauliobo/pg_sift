@@ -1,5 +1,4 @@
 use core::ffi::c_int;
-use core::slice;
 use sift_gpu::{DeadRowMask, GpuCostInput, VkFinish, VkMode, gpu_cost_cpu_ms, gpu_cost_gpu_ms};
 const DV_MASK_WORDS: usize = 128;
 /// C-ABI mirror of `SiftGpuCostIn` in `src/agg/ext.h`.
@@ -82,7 +81,7 @@ pub unsafe fn sift_gpu_dead_count(mask: *const u64) -> u32 {
     if mask.is_null() {
         return 0;
     }
-    let words = unsafe { slice::from_raw_parts(mask, DV_MASK_WORDS) };
+    let words = unsafe { crate::guard::opt_slice(mask, DV_MASK_WORDS) };
     let mut dm = DeadRowMask::default();
     dm.words.copy_from_slice(words);
     let mut n = 0u32;

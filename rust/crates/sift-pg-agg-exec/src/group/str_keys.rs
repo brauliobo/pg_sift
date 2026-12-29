@@ -2,7 +2,7 @@ use crate::abi::vec::{CSiftGranuleDict, CSiftStrView, SVEC_DICT32};
 use crate::group::cmp::{CSiftCompact, sstr_put};
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_agg_group::keytab::{
     compact_str_find_off, compact_str_probe, compact_str_tag, hash_dict32_compact_batch,
 };
@@ -15,7 +15,7 @@ pub unsafe fn sstr_upsert(c: &mut CSiftCompact, h32: u32, bytes: &[u8]) -> *mut 
             let arena = if arena_used == 0 || c.intern.arena.is_null() {
                 &[]
             } else {
-                slice::from_raw_parts(c.intern.arena.cast::<u8>(), arena_used)
+                crate::guard::opt_slice(c.intern.arena.cast::<u8>(), arena_used)
             };
             compact_str_probe(
                 tab,
@@ -62,21 +62,21 @@ pub unsafe fn sstr_batch(c: *mut CSiftCompact, g_raw: *mut c_void, kv: &CSiftVec
         let valid = if vec.all_valid || vec.valid.is_null() || valid_words == 0 {
             None
         } else {
-            Some(slice::from_raw_parts(vec.valid, valid_words))
+            Some(crate::guard::opt_slice(vec.valid, valid_words))
         };
         if vec.r#type == SVEC_DICT32 {
             let (codes, dict_off, dict_bytes, code_ent) = {
                 let dict = &*vec.dict.cast::<CSiftGranuleDict>();
                 let dn = dict.n as usize;
-                let off = slice::from_raw_parts(dict.off, dn + 1);
+                let off = crate::guard::opt_slice(dict.off, dn + 1);
                 let total = off[dn] as usize;
                 let bytes = if total == 0 || dict.bytes.is_null() {
                     &[]
                 } else {
-                    slice::from_raw_parts(dict.bytes.cast::<u8>(), total)
+                    crate::guard::opt_slice(dict.bytes.cast::<u8>(), total)
                 };
-                let codes = slice::from_raw_parts(vec.data.cast::<u32>(), max_row);
-                let code_ent = slice::from_raw_parts_mut(t.code_ent, dn);
+                let codes = crate::guard::opt_slice(vec.data.cast::<u32>(), max_row);
+                let code_ent = crate::guard::opt_slice_mut(t.code_ent, dn);
                 (codes, off, bytes, code_ent)
             };
             hash_dict32_compact_batch(
@@ -99,7 +99,7 @@ pub unsafe fn sstr_batch(c: *mut CSiftCompact, g_raw: *mut c_void, kv: &CSiftVec
                     let ent = code_ent[code];
                     if (ent >> 32) != 0 {
                         let base = {
-                            let tab = slice::from_raw_parts(t.tab, (t.cap as usize) * 2);
+                            let tab = crate::guard::opt_slice(t.tab, (t.cap as usize) * 2);
                             compact_str_find_off(
                                 tab,
                                 t.mask,

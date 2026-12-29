@@ -1,6 +1,6 @@
 pub use crate::abi::vec::{CSiftAggSlot64, CSiftPackSpec, CSiftSaltedHT as CSiftSaltedHt};
 use crate::shared::exec_abi_vec::CSiftVec;
-use core::{ptr, slice};
+use core::ptr;
 use sift_agg_group::{LOCK_SET_MAX, LockSet};
 use sift_vec::VEC_LEN;
 /// C-ABI mirror of `SiftLockSet` in `src/agg/gen/gen.h`.
@@ -73,8 +73,8 @@ pub unsafe fn sift_lock_set_build(
         if ok && !table.ctrl.is_null() && !table.slots.is_null() {
             let cap = table.capacity as usize;
             let (ctrl, slots) = (
-                slice::from_raw_parts(table.ctrl, cap),
-                slice::from_raw_parts(table.slots, cap),
+                crate::guard::opt_slice(table.ctrl, cap),
+                crate::guard::opt_slice(table.slots, cap),
             );
             for i in 0..cap {
                 if (ctrl[i] & 0x80) == 0 {
@@ -116,12 +116,12 @@ pub unsafe fn sift_lock_set_rows(
         let n = usize::from(n_raw).min(VEC_LEN);
         let nw = n.div_ceil(64);
         let (vals, in_mask, out_mask) = (
-            slice::from_raw_parts(vec.data.cast::<i64>(), n),
-            slice::from_raw_parts(mask, nw),
-            slice::from_raw_parts_mut(out, nw),
+            crate::guard::opt_slice(vec.data.cast::<i64>(), n),
+            crate::guard::opt_slice(mask, nw),
+            crate::guard::opt_slice_mut(out, nw),
         );
         let valid_opt = if !vec.all_valid && !vec.valid.is_null() {
-            Some(slice::from_raw_parts(vec.valid, nw))
+            Some(crate::guard::opt_slice(vec.valid, nw))
         } else {
             None
         };
@@ -154,8 +154,8 @@ pub unsafe fn sift_lock_compact(sel: *mut u16, slots: *mut *mut CSiftAggSlot64, 
     let len = usize::from(n);
     let (sel_slice, slot_slice) = unsafe {
         (
-            slice::from_raw_parts_mut(sel, len),
-            slice::from_raw_parts_mut(slots, len),
+            crate::guard::opt_slice_mut(sel, len),
+            crate::guard::opt_slice_mut(slots, len),
         )
     };
     let mut m = 0usize;

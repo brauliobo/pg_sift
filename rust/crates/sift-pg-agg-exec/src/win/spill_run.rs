@@ -31,7 +31,7 @@ use crate::win::spill::{
 use crate::win::stream_abi::CWinI128;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::pg::{BYTEAOID, VARHDRSZ};
 use sift_agg_exec::win::regroup::{CELL_VALUE, VEC_STRVIEW};
@@ -531,8 +531,8 @@ unsafe fn step_peers(
                 let ra = pg_op(5, &[1, a])?;
                 let rb = pg_op(5, &[1, b])?;
                 Ok(ra[1] == rb[1]
-                    && slice::from_raw_parts(u64_p::<u8>(ra[0]), ra[1] as usize)
-                        == slice::from_raw_parts(u64_p::<u8>(rb[0]), rb[1] as usize))
+                    && crate::guard::opt_slice(u64_p::<u8>(ra[0]), ra[1] as usize)
+                        == crate::guard::opt_slice(u64_p::<u8>(rb[0]), rb[1] as usize))
             },
             || MemoryContextReset(sp.prev_cx),
             |k, kind, val| {

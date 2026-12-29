@@ -192,7 +192,7 @@ unsafe fn compact_plan(g: &CSiftAggGroup, set: &CAggSet, c: &mut CSiftCompact) -
     CMP_FIRST_CAP * slot_bytes <= avail && groups_est * slot_bytes * 12 / 5 <= avail
 }
 pub unsafe fn group_compact_eligible(g_raw: *const c_void, set_raw: *const c_void) -> bool {
-    let mut c: CSiftCompact = unsafe { core::mem::zeroed() };
+    let mut c: CSiftCompact = sift_pg_base::zero::FromZeros::new_zeroed();
     unsafe {
         compact_plan(
             &*g_raw.cast::<CSiftAggGroup>(),

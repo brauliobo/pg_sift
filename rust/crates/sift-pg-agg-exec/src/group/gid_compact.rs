@@ -56,8 +56,8 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
         ) as usize;
         let gid_by_row = gid_buf.as_ptr().cast::<u32>();
         let (uniq, all_cnt) = (
-            core::slice::from_raw_parts(uniq_buf.as_ptr().cast::<*mut c_void>(), ng),
-            core::slice::from_raw_parts(all_cnt_buf.as_ptr().cast::<i64>(), ng),
+            crate::guard::opt_slice(uniq_buf.as_ptr().cast::<*mut c_void>(), ng),
+            crate::guard::opt_slice(all_cnt_buf.as_ptr().cast::<i64>(), ng),
         );
         let cnt_ptr = cnt_buf.as_mut_ptr().cast::<i64>();
         let sel_v_ptr = sel_v_buf.as_mut_ptr().cast::<[u16; VEC_LEN + SEL_SLACK]>();

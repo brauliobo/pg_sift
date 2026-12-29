@@ -621,7 +621,7 @@ pub unsafe fn batch_build(
                     break;
                 }
                 let flat: &[u32] =
-                    core::slice::from_raw_parts(row.as_ptr().cast::<u32>(), nc as usize * 8);
+                    crate::guard::opt_slice(row.as_ptr().cast::<u32>(), nc as usize * 8);
                 ptr::copy_nonoverlapping(
                     flat.as_ptr(),
                     ctl_ptr.add(dt_w as usize + i as usize * nc as usize * 8),

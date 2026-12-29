@@ -1,7 +1,7 @@
 use crate::c::{sift_host_buffile_write, sift_host_free};
 use crate::common::{alloc_pg_bytes, realloc_pg_bytes};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::VARHDRSZ;
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_agg_exec::win::carry::{
@@ -56,10 +56,10 @@ fn dict_find(d: &CSiftWinDict, needle: &[u8], h: u64) -> Option<u32> {
         let (ht, hashes, lens, vals) = {
             let n = d.n as usize;
             (
-                slice::from_raw_parts(d.ht, d.ht_cap as usize),
-                slice::from_raw_parts(d.hashes, n),
-                slice::from_raw_parts(d.len, n),
-                slice::from_raw_parts(d.vals, n),
+                crate::guard::opt_slice(d.ht, d.ht_cap as usize),
+                crate::guard::opt_slice(d.hashes, n),
+                crate::guard::opt_slice(d.len, n),
+                crate::guard::opt_slice(d.vals, n),
             )
         };
         win_dict_probe(ht, hashes, lens, h, needle.len() as u32, |c| {
@@ -72,7 +72,7 @@ fn dict_find(d: &CSiftWinDict, needle: &[u8], h: u64) -> Option<u32> {
 pub unsafe fn sift_win_dict_extra_bytes(d: &CSiftWinDict, p: *const u8, len: u32) -> u64 {
     unsafe {
         let bytes = if len > 0 {
-            slice::from_raw_parts(p, len as usize)
+            crate::guard::opt_slice(p, len as usize)
         } else {
             &[]
         };
@@ -99,7 +99,7 @@ pub unsafe fn sift_rs_win_dict_intern_prep(
     unsafe {
         let (d, bytes) = {
             let bytes = if len > 0 {
-                slice::from_raw_parts(p, len as usize)
+                crate::guard::opt_slice(p, len as usize)
             } else {
                 &[]
             };
@@ -159,9 +159,9 @@ pub unsafe fn sift_rs_win_dict_intern_prep(
                     let hashes = if d.n == 0 {
                         &[]
                     } else {
-                        slice::from_raw_parts(d.hashes, d.n as usize)
+                        crate::guard::opt_slice(d.hashes, d.n as usize)
                     };
-                    win_dict_rehash(hashes, slice::from_raw_parts_mut(nht, nht_cap as usize));
+                    win_dict_rehash(hashes, crate::guard::opt_slice_mut(nht, nht_cap as usize));
                     if !d.ht.is_null() {
                         sift_host_free(d.ht);
                     }
@@ -212,13 +212,13 @@ pub unsafe fn sift_rs_win_dict_spill(
             let vals = if n == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(d.vals, n)
+                crate::guard::opt_slice(d.vals, n)
             };
             (
                 n,
                 vals,
                 locs_ptr,
-                slice::from_raw_parts_mut(locs_ptr, n),
+                crate::guard::opt_slice_mut(locs_ptr, n),
                 *var_off,
             )
         };

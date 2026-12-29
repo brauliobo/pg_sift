@@ -9,7 +9,7 @@ use crate::win::stream_abi::{
     SWIN_LAST_VALUE, SWIN_LEAD, SWIN_MAX, SWIN_MIN, SWIN_NTH_VALUE, SWIN_NTILE, SWIN_PERCENT_RANK,
     SWIN_RANK, SWIN_ROW_NUMBER, SWIN_SUM, sift_win_avg_integer, win_f8_add,
 };
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::float::f8_cmp;
 use sift_agg_exec::win::frame_math::{
@@ -53,7 +53,7 @@ fn frame_bounds(fb: &CSiftWinFrameBuf, fr: FrameDesc, r: u64, g: u64) -> (i64, i
     let peers_raw = if fb.npeers == 0 || fb.peers.is_null() {
         &[]
     } else {
-        unsafe { slice::from_raw_parts(fb.peers, fb.npeers as usize) }
+        unsafe { crate::guard::opt_slice(fb.peers, fb.npeers as usize) }
     };
     let mut stack_peers = [PeerRange::default(); 64];
     if peers_raw.len() <= stack_peers.len() {

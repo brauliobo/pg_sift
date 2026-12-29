@@ -1,5 +1,6 @@
 use crate::abi::vec::CSiftStrView;
 use crate::shared::exec_abi_vec::CSiftVec;
+use crate::shared::plan::expr_lower::CSiftAggInput;
 use crate::test::pg::{
     SiftTestPgArgs, TestResult, fc_arg, fc_bool, fc_i32, fc_i64, fc_oid, fc_string, form_tuple,
     init_srf, make_i64_array, make_text_array, pg_datum_fmt, pg_op, pg_palloc_aligned, pg_raise,
@@ -192,6 +193,7 @@ pub fn run_store_rows(
             f(relid, is_table, &mut schema);
         }
         let in_buf = pg_palloc_aligned(10_632, 8, true, err)?;
+        let inp = in_buf.cast::<CSiftAggInput>();
         let mut ia = SiftTestPgArgs {
             p0: in_buf,
             u0: u64::from(relid),
@@ -214,12 +216,12 @@ pub fn run_store_rows(
                     err,
                 ));
             }
-            let cp = in_buf.cast::<u8>().add(80 + i * 40);
-            ptr::write(cp.cast::<i32>(), att);
-            ptr::write(cp.add(4).cast::<u32>(), sa.typid);
-            ptr::write(cp.add(8).cast::<u32>(), sa.vec_type);
-            ptr::write(cp.add(12).cast::<i16>(), sa.scale);
-            ptr::write(cp.add(14).cast::<i16>(), sa.prec);
+            let col = &mut (*inp).col[i];
+            col.attno = att as i16;
+            col.typid = sa.typid;
+            col.r#type = sa.vec_type;
+            col.scale = sa.scale;
+            col.prec = sa.prec as u8;
             let mut fa = SiftTestPgArgs {
                 n0: 10,
                 n1: sa.typid as i32,
@@ -228,7 +230,7 @@ pub fn run_store_rows(
             pg_op(8, &mut fa, err)?;
             outfns.push(fa.u0 as u32);
         }
-        ptr::write(in_buf.byte_add(76).cast::<i32>(), want.len() as i32);
+        (*inp).ncols = want.len() as i32;
         let mut ba = SiftTestPgArgs {
             p0: in_buf,
             p1: estate,
@@ -243,11 +245,7 @@ pub fn run_store_rows(
             let key_att = if is_table {
                 qatt
             } else {
-                ptr::read(
-                    in_buf
-                        .byte_add(12 + ((qatt - 1) as usize) * 2)
-                        .cast::<i16>(),
-                ) as i32
+                i32::from((*inp).keys[(qatt - 1) as usize])
             };
             let qb = pg_palloc_aligned(41_616, 8, true, err)?;
             let mut qa = SiftTestPgArgs {
@@ -364,7 +362,7 @@ pub fn run_store_rows(
                     attnos.push(if is_table {
                         att as i16
                     } else {
-                        ptr::read(in_buf.byte_add(12 + ((att - 1) as usize) * 2).cast::<i16>())
+                        (*inp).keys[(att - 1) as usize]
                     });
                 }
                 let mut fvals = vec![0u64; want.len()];

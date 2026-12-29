@@ -4,7 +4,7 @@ use crate::guard::opt_slice;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_uint};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_vec::f8_cmp;
 use sift_vec::par_compute::decode_lead_int_range;
 #[inline]
@@ -41,8 +41,8 @@ pub unsafe fn sift_agg_in_seek_values(
         }
         let nvals = p.nvals as usize;
         let (src, dst) = (
-            slice::from_raw_parts(p.vals, nvals),
-            slice::from_raw_parts_mut(out, nvals),
+            crate::guard::opt_slice(p.vals, nvals),
+            crate::guard::opt_slice_mut(out, nvals),
         );
         dst.copy_from_slice(src);
         let kind = p.kind;
@@ -70,8 +70,8 @@ pub unsafe fn sift_agg_in_seek_preds(
     let len = n as usize;
     let (src, dst) = unsafe {
         (
-            slice::from_raw_parts(preds, len),
-            slice::from_raw_parts_mut(out, len),
+            crate::guard::opt_slice(preds, len),
+            crate::guard::opt_slice_mut(out, len),
         )
     };
     dst.copy_from_slice(src);
@@ -98,7 +98,7 @@ pub unsafe fn sift_agg_in_seek_pred_index(
         }
         let (leaf, ps) = (
             (*order).key[u.in_key_idx as usize].leaf,
-            slice::from_raw_parts(preds, n as usize),
+            crate::guard::opt_slice(preds, n as usize),
         );
         for (i, p) in ps.iter().enumerate() {
             if p.op == SPO_IN && p.leaf == leaf {
@@ -168,7 +168,7 @@ pub unsafe fn sift_proj_pred_pass(p: *const CSiftProjPred, row: *const CSiftCell
         if c.isnull || pr.nvals <= 0 || pr.vals.is_null() {
             return false;
         }
-        let vals = slice::from_raw_parts(pr.vals, pr.nvals as usize);
+        let vals = crate::guard::opt_slice(pr.vals, pr.nvals as usize);
         for k in vals {
             if op_holds(pr.op, compare_cell(pr, c, k)) {
                 return true;
@@ -207,7 +207,7 @@ pub unsafe fn sift_proj_preds_decidable(
         if p.is_null() || row.is_null() {
             return false;
         }
-        let ps = slice::from_raw_parts(p, n as usize);
+        let ps = crate::guard::opt_slice(p, n as usize);
         for pred in ps {
             let cell = &*row.offset(isize::from(pred.leaf));
             if cell.tag != 0 {
@@ -227,7 +227,7 @@ unsafe fn pred_past_end(
         if first.desc || first.nulls_first || n <= 0 || p.is_null() {
             return false;
         }
-        let ps = slice::from_raw_parts(p, n as usize);
+        let ps = crate::guard::opt_slice(p, n as usize);
         for (i, pred) in ps.iter().enumerate() {
             if pred.leaf != first.leaf
                 || pred.nvals != 1
@@ -351,7 +351,7 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
             *kp_out = ptr::null_mut();
             return 0;
         }
-        let preds = slice::from_raw_parts(p, n as usize);
+        let preds = crate::guard::opt_slice(p, n as usize);
         let mut nkp = 0usize;
         for pred in preds {
             let Some(col) = seek_key_col(spec_ref, &ks, pred) else {
@@ -368,8 +368,8 @@ pub unsafe extern "C" fn sift_agg_proj_seek_prepare(
             }
             if pred.nvals > 0 && !pred.vals.is_null() {
                 let (src_vals, dst_vals) = (
-                    slice::from_raw_parts(pred.vals, pred.nvals as usize),
-                    slice::from_raw_parts_mut(vals, pred.nvals as usize),
+                    crate::guard::opt_slice(pred.vals, pred.nvals as usize),
+                    crate::guard::opt_slice_mut(vals, pred.nvals as usize),
                 );
                 for (dst, src) in dst_vals.iter_mut().zip(src_vals.iter()) {
                     *dst = if pred.kind == SIFT_CELL_STR {

@@ -3,7 +3,6 @@ use crate::abi::win_topn::CSiftTopNWinRow;
 use crate::shared::exec_abi_vec::CSiftVec;
 use crate::topn::tourn::{sift_tourn_offer, sift_tourn_theta};
 use core::ffi::{c_int, c_void};
-use core::slice;
 use sift_abi::pg::FLOAT8OID;
 use sift_agg_exec::topn_scan::{TopnColData, TopnColView, VEC_I32, scan_table_batch};
 use sift_host::SiftError;
@@ -27,7 +26,7 @@ pub unsafe fn scan_batch(
         }
         let nwords = nu.div_ceil(64);
         let (mask_s, tag_s, kv_ptrs, ktyps) = (
-            (!mask.is_null()).then(|| slice::from_raw_parts(mask, nwords)),
+            (!mask.is_null()).then(|| crate::guard::opt_slice(mask, nwords)),
             tags,
             key_vecs,
             key_typids,
@@ -35,13 +34,13 @@ pub unsafe fn scan_batch(
         let mut cols: Vec<TopnColView<'_>> = Vec::with_capacity(nku);
         for k in 0..nku {
             let v = &*kv_ptrs[k];
-            let valid = (!v.valid.is_null()).then(|| slice::from_raw_parts(v.valid, nwords));
+            let valid = (!v.valid.is_null()).then(|| crate::guard::opt_slice(v.valid, nwords));
             let data = if ktyps[k] == FLOAT8OID {
-                TopnColData::F64(slice::from_raw_parts(v.data.cast::<f64>(), nu))
+                TopnColData::F64(crate::guard::opt_slice(v.data.cast::<f64>(), nu))
             } else if v.r#type == VEC_I32 {
-                TopnColData::I32(slice::from_raw_parts(v.data.cast::<i32>(), nu))
+                TopnColData::I32(crate::guard::opt_slice(v.data.cast::<i32>(), nu))
             } else {
-                TopnColData::I64(slice::from_raw_parts(v.data.cast::<i64>(), nu))
+                TopnColData::I64(crate::guard::opt_slice(v.data.cast::<i64>(), nu))
             };
             cols.push(TopnColView {
                 all_valid: v.all_valid,

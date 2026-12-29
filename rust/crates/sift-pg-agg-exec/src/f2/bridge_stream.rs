@@ -4,7 +4,7 @@ use crate::pg::externs::work_mem;
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::col::SIFT_COLTAG_UNSURE;
 use sift_abi::handles::F2Scan;
@@ -180,7 +180,7 @@ pub unsafe extern "C" fn sift_f2_stream_drain(s_raw: *mut F2Scan, put: SiftStrea
             let v = if st.n == 0 || st.key.is_null() {
                 Vec::new()
             } else {
-                slice::from_raw_parts(st.key, st.n as usize).to_vec()
+                crate::guard::opt_slice(st.key, st.n as usize).to_vec()
             };
             if !st.key.is_null() {
                 sift_host_free(st.key);
@@ -201,7 +201,7 @@ pub unsafe extern "C" fn sift_f2_stream_finish(s_raw: *mut F2Scan) {
     unsafe {
         let st = &mut *st_p;
         if st.n > 1 && !st.key.is_null() {
-            slice::from_raw_parts_mut(st.key, st.n as usize).sort_unstable();
+            crate::guard::opt_slice_mut(st.key, st.n as usize).sort_unstable();
         }
     }
 }

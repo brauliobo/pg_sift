@@ -228,7 +228,7 @@ pub(crate) unsafe fn spill_put(
             b.part = part;
             b.bytes[b.used..b.used + hn].copy_from_slice(&hdr[..hn]);
             if len_u > 0 {
-                let src = core::slice::from_raw_parts(bytes, len_u);
+                let src = crate::guard::opt_slice(bytes, len_u);
                 b.bytes[b.used + hn..b.used + hn + len_u].copy_from_slice(src);
             }
             b.used += hn + len_u;

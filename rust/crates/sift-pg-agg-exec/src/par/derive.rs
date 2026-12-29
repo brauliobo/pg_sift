@@ -5,7 +5,7 @@ pub use crate::consts::SVD_URL_HOST;
 use crate::vexpr::expr_str::{sift_vx_url_host, sift_vx_utf8_len};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_agg_exec::par::derive::{
@@ -110,7 +110,7 @@ pub unsafe extern "C" fn par_src_ints(
         };
         let n = ld.n as usize;
         if s.d.is_null() {
-            let src = slice::from_raw_parts(cv.i, n);
+            let src = crate::guard::opt_slice(cv.i, n);
             gather_active_i64(active, src, xor_mask, out_s);
             return true;
         }
@@ -149,11 +149,11 @@ unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null
             let cv = &*ld.cv.add(s.at as usize);
             let active = crate::guard::opt_slice(ld.active, words);
             let isnull_s = if null_aware && !cv.isnull.is_null() {
-                slice::from_raw_parts(cv.isnull, n)
+                crate::guard::opt_slice(cv.isnull, n)
             } else {
                 &[]
             };
-            let out_s = slice::from_raw_parts_mut(out, ld.nact as usize);
+            let out_s = crate::guard::opt_slice_mut(out, ld.nact as usize);
             (cv, active, isnull_s, out_s)
         };
         let nullref = CSiftStrRef {
@@ -243,14 +243,14 @@ pub unsafe fn par_fill_int_src(
             let active = crate::guard::opt_slice(ld.active, n.div_ceil(64));
             let isnull_s = crate::guard::opt_slice(cv.isnull, n);
             let out_s = crate::guard::opt_slice_mut(out, nact);
-            let kn_s = (!knulls.is_null()).then(|| slice::from_raw_parts_mut(knulls, nact));
+            let kn_s = (!knulls.is_null()).then(|| crate::guard::opt_slice_mut(knulls, nact));
             let nc_s =
-                (!nonnull_cnt.is_null()).then(|| slice::from_raw_parts_mut(nonnull_cnt, nact));
+                (!nonnull_cnt.is_null()).then(|| crate::guard::opt_slice_mut(nonnull_cnt, nact));
             (s, ld, cv, active, isnull_s, out_s, kn_s, nc_s)
         };
         let n = ld.n as usize;
         let (all_ok, had_null) = if s.d.is_null() {
-            let src = slice::from_raw_parts(cv.i, n);
+            let src = crate::guard::opt_slice(cv.i, n);
             (
                 true,
                 fill_active_int_plain(

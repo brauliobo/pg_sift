@@ -160,7 +160,7 @@ unsafe fn host_has_device(why: &mut *const c_char) -> bool {
                 .position(|&b| b == 0)
                 .unwrap_or(h.device.len());
             if !h.probed || &h.device[..cur_len] != dev_bytes {
-                let mut devs: [SiftVkDevInfo; 16] = core::mem::zeroed();
+                let mut devs: [SiftVkDevInfo; 16] = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut chosen: c_int = -1;
                 let n = sift_vk_list_devices(
                     devs.as_mut_ptr(),
@@ -213,7 +213,7 @@ pub unsafe fn gpu_conn_open(
         let mut conn = Box::new(SiftGpuConn {
             shm: ptr::null_mut(),
             vk: ptr::null_mut(),
-            caps: core::mem::zeroed(),
+            caps: sift_pg_base::zero::FromZeros::new_zeroed(),
             error: [0; 200],
             rcx: ptr::null_mut(),
         });

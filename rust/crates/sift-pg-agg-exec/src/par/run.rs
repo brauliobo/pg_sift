@@ -23,7 +23,7 @@ use crate::par::wordsink::{SAGG_SRC_ATTR, SIFT_PAR_GROUP_MAX_SUM};
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{
     SAGG_AVG_DISTINCT, SAGG_COUNT_DISTINCT, SAGG_STDDEV_POP, SAGG_SUM_DISTINCT, SAGG_VAR_SAMP,
 };
@@ -185,9 +185,9 @@ pub unsafe fn par_nonnull_flags(
         let fl = par_rows_array(sc, l.nact, 8, err).cast::<u64>();
         if !fl.is_null() {
             let nw = (l.n as usize).div_ceil(64);
-            let act = slice::from_raw_parts(l.active, nw);
-            let nul = slice::from_raw_parts((*cv).isnull.cast::<bool>(), l.n as usize);
-            let dst = slice::from_raw_parts_mut(fl, l.nact as usize);
+            let act = crate::guard::opt_slice(l.active, nw);
+            let nul = crate::guard::opt_slice((*cv).isnull.cast::<bool>(), l.n as usize);
+            let dst = crate::guard::opt_slice_mut(fl, l.nact as usize);
             pack_nonnull_flags(l.n, act, nul, dst);
         }
         fl
@@ -230,8 +230,8 @@ pub unsafe fn par_load(
             if rows.is_null() {
                 return false;
             }
-            let act_s = slice::from_raw_parts(l.active, (l.n as usize).div_ceil(64));
-            let rows_s = slice::from_raw_parts_mut(rows, l.nact as usize);
+            let act_s = crate::guard::opt_slice(l.active, (l.n as usize).div_ceil(64));
+            let rows_s = crate::guard::opt_slice_mut(rows, l.nact as usize);
             nrows = extract_active_u16(l.n, act_s, rows_s) as i32;
         }
         l.cv = arena_alloc(

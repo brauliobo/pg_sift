@@ -13,7 +13,7 @@ use crate::par::run::{CParShape, par_fill_count_arg, par_fill_sum_pair, par_load
 use crate::par::tseries::{CSiftErr, CSiftParGroupBatch};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_agg_exec::par::threads_pack::{
     pack_dist_i64_active, pack_fsum_active, pack_minmax_active, pack_rows_i64_key, pack_rows_tids,
@@ -197,7 +197,7 @@ pub unsafe fn sift_rs_par_grp_fill(
         }
         let aggs = opt_slice(spec.agg, spec.naggs.max(0) as usize);
         let nw = (ld.n as usize).div_ceil(64);
-        let act_s = slice::from_raw_parts(ld.active, nw);
+        let act_s = crate::guard::opt_slice(ld.active, nw);
         let mut m = 0usize;
         for a in aggs {
             if a.kind == SAGG_COUNT_STAR {
@@ -223,11 +223,11 @@ pub unsafe fn sift_rs_par_grp_fill(
                 pack_fsum_active(
                     ld.n,
                     act_s,
-                    slice::from_raw_parts(cv.isnull.cast::<bool>(), ld.n as usize),
-                    slice::from_raw_parts(cv.f, ld.n as usize),
-                    slice::from_raw_parts_mut(ws[0], nact as usize),
-                    slice::from_raw_parts_mut(ws[1], nact as usize),
-                    slice::from_raw_parts_mut(ws[2], nact as usize),
+                    crate::guard::opt_slice(cv.isnull.cast::<bool>(), ld.n as usize),
+                    crate::guard::opt_slice(cv.f, ld.n as usize),
+                    crate::guard::opt_slice_mut(ws[0], nact as usize),
+                    crate::guard::opt_slice_mut(ws[1], nact as usize),
+                    crate::guard::opt_slice_mut(ws[2], nact as usize),
                     crate::guard::opt_slice_mut(ws[3], nact as usize),
                 );
                 m += 4;
@@ -249,8 +249,8 @@ pub unsafe fn sift_rs_par_grp_fill(
                         return false;
                     }
                     pack_wide_sum_hi(
-                        slice::from_raw_parts(sm, nact as usize),
-                        slice::from_raw_parts_mut(hi, nact as usize),
+                        crate::guard::opt_slice(sm, nact as usize),
+                        crate::guard::opt_slice_mut(hi, nact as usize),
                     );
                     o.arg[m + 1] = hi;
                     o.arg[m + 2] = ct;
@@ -270,11 +270,11 @@ pub unsafe fn sift_rs_par_grp_fill(
                 pack_minmax_active(
                     ld.n,
                     act_s,
-                    slice::from_raw_parts(cv.isnull.cast::<bool>(), ld.n as usize),
-                    (!f8).then(|| slice::from_raw_parts(cv.i, ld.n as usize)),
-                    f8.then(|| slice::from_raw_parts(cv.f, ld.n as usize)),
-                    slice::from_raw_parts_mut(hs, nact as usize),
-                    slice::from_raw_parts_mut(vl, nact as usize),
+                    crate::guard::opt_slice(cv.isnull.cast::<bool>(), ld.n as usize),
+                    (!f8).then(|| crate::guard::opt_slice(cv.i, ld.n as usize)),
+                    f8.then(|| crate::guard::opt_slice(cv.f, ld.n as usize)),
+                    crate::guard::opt_slice_mut(hs, nact as usize),
+                    crate::guard::opt_slice_mut(vl, nact as usize),
                 );
                 o.arg[m] = hs;
                 o.arg[m + 1] = vl;
@@ -400,11 +400,11 @@ pub unsafe fn sift_rs_par_dist_fill(
                 let nw = (ld.n as usize).div_ceil(64);
                 pack_dist_i64_active(
                     ld.n,
-                    slice::from_raw_parts(ld.active, nw),
-                    slice::from_raw_parts(cv.isnull.cast::<bool>(), ld.n as usize),
-                    slice::from_raw_parts(cv.i, ld.n as usize),
-                    slice::from_raw_parts_mut(v, nact as usize),
-                    slice::from_raw_parts_mut(nl, nact as usize),
+                    crate::guard::opt_slice(ld.active, nw),
+                    crate::guard::opt_slice(cv.isnull.cast::<bool>(), ld.n as usize),
+                    crate::guard::opt_slice(cv.i, ld.n as usize),
+                    crate::guard::opt_slice_mut(v, nact as usize),
+                    crate::guard::opt_slice_mut(nl, nact as usize),
                 );
                 out.val = v;
                 out.vnull = nl;
@@ -458,12 +458,12 @@ pub unsafe fn sift_rs_par_rows_fill(
             }
         }
         let nw = (ld.n as usize).div_ceil(64);
-        let act_s = slice::from_raw_parts(ld.active, nw);
+        let act_s = crate::guard::opt_slice(ld.active, nw);
         pack_rows_tids(
             ld.n,
             act_s,
             sift_pin_slot_job(sl.cast()),
-            slice::from_raw_parts_mut(tid, nact as usize),
+            crate::guard::opt_slice_mut(tid, nact as usize),
         );
         for j in 0..nk {
             let cv = &*ld.cv.add(shape.rkey_at[j] as usize);

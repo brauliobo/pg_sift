@@ -73,7 +73,7 @@ pub unsafe extern "C" fn sift_vx_strview(p: *const u8, len: u32) -> CSiftStrView
             ..CSiftStrView::empty()
         };
     }
-    make_strview(unsafe { core::slice::from_raw_parts(p, len as usize) })
+    make_strview(unsafe { crate::guard::opt_slice(p, len as usize) })
 }
 pub unsafe fn sift_vx_out_init_sized(o: *mut CSiftVxOut, cx: *mut HostMemCtx, elem_bytes: usize) {
     if o.is_null() {

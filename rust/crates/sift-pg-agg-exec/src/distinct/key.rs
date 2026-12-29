@@ -8,7 +8,7 @@ use crate::abi::vec::{
 use crate::c::sift_host_free;
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::{
     BOOLOID, BPCHAROID, BYTEAOID, DATEOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID,
     NUMERICOID, OIDOID, TEXTOID, TIMEOID, TIMESTAMPOID, TIMESTAMPTZOID, UUIDOID, VARCHAROID,
@@ -117,7 +117,7 @@ pub(crate) unsafe fn bytes(
     unsafe {
         append(k, &hdr)?;
         if len > 0 && !p.is_null() {
-            append(k, slice::from_raw_parts(p.cast(), len as usize))?;
+            append(k, crate::guard::opt_slice(p.cast(), len as usize))?;
         }
     }
     Ok(())

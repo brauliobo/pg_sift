@@ -4,7 +4,7 @@ use crate::abi::vec::{
 };
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_pg_base::abi::consts::SIFT_GATHER_NONE;
 use sift_vec::VEC_WORDS;
 pub extern "C" fn sift_gather_width(t: u32) -> usize {
@@ -31,11 +31,11 @@ pub unsafe extern "C" fn sift_vec_gather(
         let s = &*src;
         let w = sift_gather_width(s.r#type);
         let n_usize = n as usize;
-        let valid_out = slice::from_raw_parts_mut(out_valid, VEC_WORDS);
+        let valid_out = crate::guard::opt_slice_mut(out_valid, VEC_WORDS);
         valid_out[n_usize.div_ceil(64)..].fill(0);
         if n_usize > 0 && !idx.is_null() && !out_data.is_null() {
             {
-                let indices = slice::from_raw_parts(idx, n_usize);
+                let indices = crate::guard::opt_slice(idx, n_usize);
                 match w {
                     1 => gather::<1>(s, indices, out_data.cast(), valid_out),
                     4 => gather::<4>(s, indices, out_data.cast(), valid_out),
@@ -102,10 +102,10 @@ pub unsafe fn sift_vec_gather_nan(
             return;
         }
         let n_usize = n as usize;
-        let nan_out = slice::from_raw_parts_mut(out_nan, VEC_WORDS);
+        let nan_out = crate::guard::opt_slice_mut(out_nan, VEC_WORDS);
         nan_out.fill(0);
         if n_usize > 0 && !idx.is_null() {
-            let indices = slice::from_raw_parts(idx, n_usize);
+            let indices = crate::guard::opt_slice(idx, n_usize);
             for (i, &src_r) in indices.iter().enumerate() {
                 if src_r != SIFT_GATHER_NONE {
                     let r = src_r as usize;

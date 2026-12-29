@@ -6,7 +6,6 @@ use crate::abi::spec::{
 use crate::common::agg_class_of_oid;
 use crate::shared::exec_vexpr_expr_str::CSiftAggCol;
 use core::ffi::c_int;
-use core::slice;
 use sift_agg_exec::unnest::plan::{
     CellsDimMeta, SAGG_J_RANGE_SMALL, SAGG_SRC_ELEM, cells_agg_ok, cells_attr_col_ok,
     cells_filter_dims_f2_ok, cells_filter_dims_ok, leaf_stored_type, two_fact_probe_ok,
@@ -56,7 +55,7 @@ pub unsafe fn sift_rs_un_raw_elem_cols(spec: *const CSiftAggSpec, init_mask: u64
         }
         let (sp, mut mask) = (&*spec, init_mask);
         if !sp.agg.is_null() && sp.naggs > 0 {
-            let aggs = slice::from_raw_parts(sp.agg, sp.naggs as usize);
+            let aggs = crate::guard::opt_slice(sp.agg, sp.naggs as usize);
             for a in aggs {
                 let c = &a.arg;
                 if c.src == SAGG_SRC_ELEM && c.slot >= 0 && (c.slot as usize) < SIFT_AGG_XELEM_COLS
@@ -66,7 +65,7 @@ pub unsafe fn sift_rs_un_raw_elem_cols(spec: *const CSiftAggSpec, init_mask: u64
             }
         }
         if !sp.key.is_null() && sp.nkeys > 0 {
-            let keys = slice::from_raw_parts(sp.key, sp.nkeys as usize);
+            let keys = crate::guard::opt_slice(sp.key, sp.nkeys as usize);
             for k in keys {
                 if k.derive == 0 && k.src == SAGG_SRC_ELEM && k.slot >= 0 && (k.slot as usize) < 64
                 {
@@ -143,8 +142,8 @@ pub unsafe fn sift_rs_un_filter_dims_f2(
             let nd = (ext.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);
             (
                 ext,
-                slice::from_raw_parts(ftype_base, nd * SIFT_STAR_MAX_KEYS),
-                slice::from_raw_parts(ktype_base, nd * SIFT_STAR_MAX_KEYS),
+                crate::guard::opt_slice(ftype_base, nd * SIFT_STAR_MAX_KEYS),
+                crate::guard::opt_slice(ktype_base, nd * SIFT_STAR_MAX_KEYS),
             )
         };
         let nd = (ext.ndims.max(0) as usize).min(SIFT_STAR_MAX_DIMS);

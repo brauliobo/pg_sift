@@ -4,7 +4,7 @@ use crate::par::tseries::CSiftParGroupBatch;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_ht::hash::hash1;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_core::sys::runtime::shm_par::{CRadixOut, sift_radix_reserve_flush};
@@ -36,7 +36,7 @@ pub unsafe fn pgk_batch_bytes(
             if !is_str(s, j) {
                 continue;
             }
-            let col = slice::from_raw_parts(batch.str_vals[j], batch.n as usize);
+            let col = crate::guard::opt_slice(batch.str_vals[j], batch.n as usize);
             for sr in col {
                 bytes += u64::from(pad8(sr.len));
                 if sr.len != SIFT_STR_NULL {
@@ -279,12 +279,12 @@ pub unsafe fn pgk_cmp(s: &CSiftParGroupSpec, a: CSiftParGroupKey, b: CSiftParGro
                     let xb = if x.len == 0 {
                         &[]
                     } else {
-                        slice::from_raw_parts(x.p, x.len as usize)
+                        crate::guard::opt_slice(x.p, x.len as usize)
                     };
                     let yb = if y.len == 0 {
                         &[]
                     } else {
-                        slice::from_raw_parts(y.p, y.len as usize)
+                        crate::guard::opt_slice(y.p, y.len as usize)
                     };
                     xb.cmp(yb)
                 }

@@ -523,7 +523,7 @@ pub unsafe fn sift_agg_dist_sweep(
             } else {
                 -1
             };
-            let mut lead = core::mem::zeroed::<CSiftAggSweepLead>();
+            let mut lead = <CSiftAggSweepLead as sift_pg_base::zero::FromZeros>::new_zeroed();
             let lim = get_hash_memory_limit() as f64;
             if j < 0
                 || f64::from((*spec).groups_est) * SWEEP_GROUP_BYTES > lim
@@ -595,7 +595,7 @@ pub unsafe extern "C" fn sift_agg_explain_dist_sweep(
             if (*stats).dist_stream_units == 0 || (fast_flags(opaque(es)) & 2) == 0 {
                 return Ok(());
             }
-            let mut ln = core::mem::zeroed::<CExplainLine>();
+            let mut ln = <CExplainLine as sift_pg_base::zero::FromZeros>::new_zeroed();
             c_try(|| {
                 sift_explain_begin(&raw mut ln, es, c"Ordered Distinct".as_ptr());
                 sift_explain_int(

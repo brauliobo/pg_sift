@@ -1,6 +1,5 @@
 use crate::two::plan_exports::{opt_slice, opt_slice_mut};
 use core::ffi::{CStr, c_char};
-use core::slice;
 use sift_agg_exec::unnest::exists::{
     cmp_op_from_strategies, elem_null_cast_raises, exists_subplan_flags_ok, find_subplan_param,
     find_test_info_idx, members_cast_type_ok, normalize_exists_fn, outer_cmp_types_ok,
@@ -30,7 +29,7 @@ pub unsafe fn sift_rs_un_path_expand_atom(
     if terms.len() > max_terms as usize {
         return -1;
     }
-    let dst = unsafe { slice::from_raw_parts_mut(terms_out, terms.len()) };
+    let dst = unsafe { crate::guard::opt_slice_mut(terms_out, terms.len()) };
     dst.copy_from_slice(&terms);
     terms.len() as i32
 }
@@ -107,7 +106,7 @@ pub unsafe fn sift_rs_un_path_validate_ints(
         let Some(dedup) = validate_int_pattern(src, member_type, max_parts as usize) else {
             return -1;
         };
-        let dst = slice::from_raw_parts_mut(out, dedup.len());
+        let dst = crate::guard::opt_slice_mut(out, dedup.len());
         dst.copy_from_slice(&dedup);
         dedup.len() as i32
     }
@@ -129,16 +128,16 @@ pub unsafe fn sift_rs_un_path_recheck_rows(
         let offs = offsets;
         let nelems = offs[nrows as usize] as usize;
         let vwords = nelems.div_ceil(64);
-        let h = slice::from_raw_parts_mut(held, nwords);
+        let h = crate::guard::opt_slice_mut(held, nwords);
         let vals = if nelems == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(values, nelems)
+            crate::guard::opt_slice(values, nelems)
         };
         let val_bits = if vwords == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(valid, vwords)
+            crate::guard::opt_slice(valid, vwords)
         };
         path_recheck_rows(h, nrows, vals, val_bits, offs, bound);
     }

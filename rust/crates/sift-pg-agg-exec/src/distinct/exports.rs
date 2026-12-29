@@ -8,7 +8,7 @@ use crate::par::distinct::CSiftDistCache;
 use crate::shared::plan::order_bsort::CSiftBlockSort;
 use crate::spill::set::{sift_rs_spill_drop, spill_get};
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 #[derive(Debug)]
 pub struct SpillReadBuf {
@@ -118,7 +118,7 @@ pub unsafe fn sift_rs_distinct_visit_values(
         d.value_slots.clear();
         if !slots.is_null() && nwords > 0 {
             d.value_slots
-                .extend_from_slice(slice::from_raw_parts(slots, nwords as usize));
+                .extend_from_slice(crate::guard::opt_slice(slots, nwords as usize));
         }
         d.has_value_visit = has_visit;
     }
@@ -131,7 +131,7 @@ pub(crate) unsafe fn distinct_add(
 ) -> Result<(), sift_host::SiftError> {
     let d = unsafe { &mut *p };
     let bytes = if len > 0 {
-        unsafe { slice::from_raw_parts(key, len as usize) }
+        unsafe { crate::guard::opt_slice(key, len as usize) }
     } else {
         &[]
     };

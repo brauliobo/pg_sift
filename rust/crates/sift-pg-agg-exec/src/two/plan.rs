@@ -289,7 +289,7 @@ unsafe fn compile_two_path(
     eb: &mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
-        let mut spec: CSiftAggSpec = core::mem::zeroed();
+        let mut spec: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         t.spec = &raw mut spec;
         let (group_exprs, aggregate_exprs) =
             super::ops::group_expressions(t.root.cast(), output_rel.cast(), having)

@@ -4,7 +4,7 @@ use crate::host::sift_unnest_any;
 use crate::scan::gather::{sift_gather_width, sift_vec_gather};
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::SVEC_F64;
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -112,9 +112,9 @@ pub unsafe fn sift_rs_un_elem_eval_chunks(
             if active.is_null() {
                 None
             } else {
-                Some(slice::from_raw_parts(active, total_words))
+                Some(crate::guard::opt_slice(active, total_words))
             },
-            slice::from_raw_parts_mut(keep, total_words),
+            crate::guard::opt_slice_mut(keep, total_words),
         );
         let mut at = lo - (lo % 64);
         while at < hi {
@@ -186,7 +186,7 @@ unsafe fn eval_cmp_rows(
                     out[base_w + w] = bits[w] & buf.gvalid[w];
                 }
             } else {
-                let e_valid = slice::from_raw_parts(ev.valid.add(base_w), words);
+                let e_valid = crate::guard::opt_slice(ev.valid.add(base_w), words);
                 for w in 0..words {
                     out[base_w + w] = bits[w] & buf.gvalid[w] & e_valid[w];
                 }
@@ -310,7 +310,7 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
             };
             let np_plus1 = (src_lay.n_parents as usize) + 1;
             let mut offsets = [0u32; VEC_LEN + 1];
-            let src_offs = slice::from_raw_parts(src_lay.offsets, np_plus1);
+            let src_offs = crate::guard::opt_slice(src_lay.offsets, np_plus1);
             let (base, lo, hi) = rebase_offsets(src_offs, &mut offsets[..np_plus1]);
             let lay = CSiftArrayLayout {
                 n_parents: src_lay.n_parents,
@@ -420,7 +420,7 @@ pub unsafe fn sift_rs_un_row_tests_eval_mask(
                     kn_out,
                 );
                 buf.prior
-                    .copy_from_slice(slice::from_raw_parts(yes_k, VEC_WORDS));
+                    .copy_from_slice(crate::guard::opt_slice(yes_k, VEC_WORDS));
             }
         }
         SiftStatus::Ok
@@ -489,7 +489,7 @@ pub unsafe fn sift_rs_un_row_test_one(
         let late_flags: Option<Vec<bool>> = if late_ptrs.is_null() || nel == 0 {
             None
         } else {
-            let s = slice::from_raw_parts(late_ptrs, nel as usize);
+            let s = crate::guard::opt_slice(late_ptrs, nel as usize);
             Some(s.iter().map(|p| !p.is_null()).collect())
         };
         for i in 0..nparts_k {
@@ -580,12 +580,12 @@ pub unsafe fn sift_rs_un_dim_filter_on(
             return SiftStatus::Ok;
         }
         let (bs_m, mat, next_s) = (
-            slice::from_raw_parts(bs_mask, words),
-            slice::from_raw_parts_mut(matches, cnt as usize),
+            crate::guard::opt_slice(bs_mask, words),
+            crate::guard::opt_slice_mut(matches, cnt as usize),
             if dense || next_chain.is_null() {
                 &[][..]
             } else {
-                slice::from_raw_parts(next_chain, dim_nrows as usize)
+                crate::guard::opt_slice(next_chain, dim_nrows as usize)
             },
         );
         let mut obs_mask = [0u64; VEC_WORDS];
@@ -601,8 +601,8 @@ pub unsafe fn sift_rs_un_dim_filter_on(
                 err,
             ));
             let (nul_s, val_s) = (
-                slice::from_raw_parts(isnull_ptr, cnt as usize),
-                slice::from_raw_parts(vals_ptr, cnt as usize),
+                crate::guard::opt_slice(isnull_ptr, cnt as usize),
+                crate::guard::opt_slice(vals_ptr, cnt as usize),
             );
             for r in 0..(cnt as usize) {
                 truthy[r] = val_s[r] != 0;
@@ -634,10 +634,10 @@ pub unsafe fn sift_rs_un_dim_apply_res(
     }
     let (k_s, b_s, n_s, v_s) = unsafe {
         (
-            slice::from_raw_parts_mut(keep, (at_word as usize) + words),
-            slice::from_raw_parts(bs_mask, words),
-            slice::from_raw_parts(isnull, cnt as usize),
-            slice::from_raw_parts(vals, cnt as usize),
+            crate::guard::opt_slice_mut(keep, (at_word as usize) + words),
+            crate::guard::opt_slice(bs_mask, words),
+            crate::guard::opt_slice(isnull, cnt as usize),
+            crate::guard::opt_slice(vals, cnt as usize),
         )
     };
     let mut truthy = [false; VEC_LEN];

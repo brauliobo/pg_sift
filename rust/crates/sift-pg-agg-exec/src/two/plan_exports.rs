@@ -1,5 +1,4 @@
 use core::ffi::{CStr, c_char};
-use core::slice;
 use sift_agg_two::exec_plan::{
     DisjointCell, build_preagg_arm_order, compute_dim_offsets, find_per_gran_pair, key_in_all_sets,
     pair_rollup_agg_ok, pair_rollup_meta_ok, select_preagg_arm_mode, solve_disjoint_arms,
@@ -32,19 +31,11 @@ pub struct CTwoArmRunDecision {
 }
 #[inline]
 pub unsafe fn opt_slice<'a, T>(ptr: *const T, len: i32) -> &'a [T] {
-    if ptr.is_null() || len <= 0 {
-        &[]
-    } else {
-        unsafe { slice::from_raw_parts(ptr, len as usize) }
-    }
+    unsafe { crate::guard::opt_slice(ptr, len.max(0) as usize) }
 }
 #[inline]
 pub unsafe fn opt_slice_mut<'a, T>(ptr: *mut T, len: i32) -> &'a mut [T] {
-    if ptr.is_null() || len <= 0 {
-        &mut []
-    } else {
-        unsafe { slice::from_raw_parts_mut(ptr, len as usize) }
-    }
+    unsafe { crate::guard::opt_slice_mut(ptr, len.max(0) as usize) }
 }
 pub fn sift_rs_two_build_set_mask(key_indices: &[i32], mask_out: &mut u32) -> bool {
     let Some(mask) = build_grouping_set_mask(key_indices) else {
@@ -240,8 +231,8 @@ pub unsafe fn sift_rs_two_solve_disjoint_arms(
         let nk = nkeys as usize;
         let total = na.saturating_mul(nk);
         let (raw_cells, tbe) = (
-            slice::from_raw_parts(cells, total),
-            slice::from_raw_parts(text_bytes_eq, nk),
+            crate::guard::opt_slice(cells, total),
+            crate::guard::opt_slice(text_bytes_eq, nk),
         );
         let mut rs_cells: Vec<DisjointCell<'_>> = Vec::with_capacity(total);
         let mut types: Vec<u32> = Vec::with_capacity(total);
@@ -256,7 +247,7 @@ pub unsafe fn sift_rs_two_solve_disjoint_arms(
                     let s = if c.text_ptr.is_null() || c.text_len == 0 {
                         &[][..]
                     } else {
-                        slice::from_raw_parts(c.text_ptr, c.text_len as usize)
+                        crate::guard::opt_slice(c.text_ptr, c.text_len as usize)
                     };
                     DisjointCell::TextConst(s)
                 }

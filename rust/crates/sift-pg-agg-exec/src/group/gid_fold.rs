@@ -119,8 +119,8 @@ pub unsafe fn gid_try_fast_f64_sum(
         let mut pzero_buf = [MaybeUninit::<u8>::uninit(); VEC_LEN];
         let mut bin = -1i32;
         let (fsum, pzero) = (
-            core::slice::from_raw_parts_mut(fsum_buf.as_mut_ptr().cast::<f64>(), ng),
-            core::slice::from_raw_parts_mut(pzero_buf.as_mut_ptr().cast::<u8>(), ng),
+            crate::guard::opt_slice_mut(fsum_buf.as_mut_ptr().cast::<f64>(), ng),
+            crate::guard::opt_slice_mut(pzero_buf.as_mut_ptr().cast::<u8>(), ng),
         );
         let ok = gid_sum_f64_try(v_data, gid_by_row, sel_use, nv, ng, fsum, pzero, &mut bin);
         if ok {

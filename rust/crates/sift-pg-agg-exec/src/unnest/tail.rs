@@ -14,7 +14,7 @@ use crate::shared::plan::consts::SSC_INT;
 use crate::unnest::leaf::CPgInterval;
 use crate::unnest::plan::{CSiftUnDeriveIns, CSiftUnEmit, sift_agg_elem_late};
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{SVEC_DICT32, SVEC_STRVIEW};
 use sift_agg_exec::agg_tail::{
     array_elem_type_ok, cells_f2_classify_key, exists_types_compatible, filter_dist_only_notnull,
@@ -533,11 +533,11 @@ pub unsafe fn sift_rs_topn_partition_payload(
         return 0;
     }
     unsafe {
-        let at = slice::from_raw_parts(attnos, na);
+        let at = crate::guard::opt_slice(attnos, na);
         let ka = key_att;
-        let kc = slice::from_raw_parts_mut(keycol_out, na);
-        let po = slice::from_raw_parts_mut(payload_out, na);
-        let pp = slice::from_raw_parts_mut(payload_pos_out, na);
+        let kc = crate::guard::opt_slice_mut(keycol_out, na);
+        let po = crate::guard::opt_slice_mut(payload_out, na);
+        let pp = crate::guard::opt_slice_mut(payload_pos_out, na);
         topn_partition_payload(at, ka, kc, po, pp) as i32
     }
 }

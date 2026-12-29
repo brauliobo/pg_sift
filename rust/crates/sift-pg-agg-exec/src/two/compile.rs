@@ -344,7 +344,7 @@ unsafe fn input_col(
         let (_, typid, _, collid) = pg_expr_type_info(e2.cast_const().cast(), eb)?;
         let native = crate::host::sift_agg_type_native(typid);
         let attno = input_of(t, e2, eb)?;
-        let mut col: CSiftAggCol = core::mem::zeroed();
+        let mut col: CSiftAggCol = sift_pg_base::zero::FromZeros::new_zeroed();
         col.attno = attno;
         col.typid = typid;
         col.scale = if native { 0 } else { SIFT_AGG_SCALE_DATUM };
@@ -507,7 +507,7 @@ unsafe fn compile_agg(
         if !local_aggregate {
             return Ok(false);
         }
-        let mut g: CSiftAggCall = core::mem::zeroed();
+        let mut g: CSiftAggCall = sift_pg_base::zero::FromZeros::new_zeroed();
         g.restype = result_type as u32;
         let nargs = argument_count as c_int;
         let mut is_gen = false;

@@ -35,7 +35,7 @@ pub fn write_cstr_ptr(dst: &mut [c_char], len: usize, msg: &str) {
     write_cstr(slice, msg);
 }
 pub fn cstr_to_str(buf: &[c_char]) -> &str {
-    let bytes: &[u8] = unsafe { core::slice::from_raw_parts(buf.as_ptr().cast::<u8>(), buf.len()) };
+    let bytes: &[u8] = unsafe { crate::guard::opt_slice(buf.as_ptr().cast::<u8>(), buf.len()) };
     let nul = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     core::str::from_utf8(&bytes[..nul]).unwrap_or("")
 }

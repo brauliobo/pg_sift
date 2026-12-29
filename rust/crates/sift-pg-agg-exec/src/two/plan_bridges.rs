@@ -6,7 +6,6 @@ use crate::abi::spec::{
 use crate::common::{agg_class_of_oid, opt_slice};
 use crate::unnest::plan::sift_agg_elem_int_bits;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::slice;
 use sift_agg_two::plan::{
     TwoGenKeyMeta, star_keeps_fact, two_arm_scope_cost, two_bin_op_of_name, two_common_key_mask,
     two_covers_all, two_explain_has_nonzero, two_ext_preserves_any_dim, two_gen_fits_generic_keys,
@@ -236,7 +235,7 @@ pub unsafe fn sift_rs_two_mapping_entity_dim(
     if keys.is_null() {
         return -1;
     }
-    let ks = unsafe { slice::from_raw_parts(keys, SIFT_STAR_MAX_KEYS) };
+    let ks = unsafe { crate::guard::opt_slice(keys, SIFT_STAR_MAX_KEYS) };
     let srcs: [u32; SIFT_STAR_MAX_KEYS] = core::array::from_fn(|i| ks[i].src);
     let kdims: [i32; SIFT_STAR_MAX_KEYS] = core::array::from_fn(|i| ks[i].dim);
     two_mapping_entity_dim(key_mask, &srcs, &kdims, SIFT_STAR_MAX_DIMS as i32, dims)

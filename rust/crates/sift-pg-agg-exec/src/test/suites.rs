@@ -460,7 +460,7 @@ pub fn run_stream_exec(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestR
 }
 pub fn run_apipe(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestResult<(u64, bool)> {
     unsafe {
-        let mut p: CAdaptivePipeline = core::mem::zeroed();
+        let mut p: CAdaptivePipeline = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_apipe_init(&mut p);
         sift_apipe_add(&mut p, 0, 0, 1, 0);
         sift_apipe_add(&mut p, 1, 1, 1, 0);
@@ -499,7 +499,7 @@ pub fn run_apipe_filter(
         let (bd, _) = read_i64_arr(fcinfo, 1, err)?;
         let barrier = fc_bool(fcinfo, 2, err)?;
         let na = ad.len();
-        let mut p: CAdaptivePipeline = core::mem::zeroed();
+        let mut p: CAdaptivePipeline = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_apipe_init(&mut p);
         sift_apipe_add(&mut p, 0, 0, 1, 0);
         sift_apipe_add(&mut p, 1, 1, 1, u8::from(barrier));
@@ -711,13 +711,13 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
         let batch = (fc_i32(fcinfo, 2, err)? as usize).min(SIFT_VEC_LEN).max(1);
         let fused = fc_bool(fcinfo, 3, err)?;
         let keyed = !k_isnull;
-        let mut spec: CSiftAggSpec = core::mem::zeroed();
+        let mut spec: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut key_col =
-            [core::mem::zeroed::<crate::shared::exec_vexpr_expr_str::CSiftAggCol>(); 1];
+            [<crate::shared::exec_vexpr_expr_str::CSiftAggCol as sift_pg_base::zero::FromZeros>::new_zeroed(); 1];
         key_col[0].attno = 1;
         key_col[0].typid = INT4OID;
         let naggs = if fused { 2 } else { 1 };
-        let mut aggs: [CSiftAggCall; 2] = core::mem::zeroed();
+        let mut aggs: [CSiftAggCall; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
         for a in aggs.iter_mut().take(naggs) {
             a.kind = SAGG_COUNT_DISTINCT;
             a.arg.attno = 2;
@@ -775,7 +775,7 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
         let mut at = 0usize;
         while at < vals.len() {
             let m = (vals.len() - at).min(batch);
-            let mut bs: CSiftBatchSel = core::mem::zeroed();
+            let mut bs: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
             bs.n_raw = m as u16;
             bs.n_active = m as u16;
             bs.all_active = true;

@@ -465,7 +465,7 @@ pub unsafe fn two_explain_arms(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let st = state_tail(st_ptr);
-        let mut ex: CSiftAggExplainStats = core::mem::zeroed();
+        let mut ex: CSiftAggExplainStats = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut star_passes = 0u32;
         two_add_group_stats(st.group, &mut ex, true);
         for i in 0..st.n_arm_groups.max(0) as usize {

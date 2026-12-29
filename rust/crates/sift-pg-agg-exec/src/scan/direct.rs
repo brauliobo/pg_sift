@@ -340,7 +340,7 @@ pub fn probe_path_averages(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
                     c_try(|| sift_mem_allocset_create(mcxt_cur(), c"sift avg bounds".as_ptr()))?;
                 let old = mcxt_switch(cx.cast());
                 let res = (|| -> Result<(), SiftError> {
-                    let mut stats: CSiftAggScanStats = core::mem::zeroed();
+                    let mut stats: CSiftAggScanStats = sift_pg_base::zero::FromZeros::new_zeroed();
                     let g = c_try(|| {
                         crate::host::sift_agg_group_new(a.p1.cast(), cx.cast(), ptr::null_mut())
                     })?;
@@ -706,7 +706,8 @@ pub fn open_scan_next(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
         {
             let src = &*a.p0.cast::<CSiftAggSource>();
-            let mut b: crate::win::carry::CSiftAggBatch = core::mem::zeroed();
+            let mut b: crate::win::carry::CSiftAggBatch =
+                sift_pg_base::zero::FromZeros::new_zeroed();
             let got = c_try(|| {
                 if let Some(f) = src.next {
                     f(a.p0.cast(), &raw mut b)

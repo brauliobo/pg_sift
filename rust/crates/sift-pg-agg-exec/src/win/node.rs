@@ -247,14 +247,14 @@ unsafe fn window_start(
         let ints = list_nth_ptr(st.priv_, 0);
         let is_table = list_nth_i32(ints.cast(), 6) != 0;
         let oid = list_nth_i32(ints.cast(), 0) as u32;
-        let mut inp: CSiftAggInput = core::mem::zeroed();
+        let mut inp: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
         let source = c_try(|| sift_agg_source_open(oid, is_table, 1, (&raw mut inp).cast()))?;
         c_try(|| sift_agg_source_enter(source, is_table, snap))?;
         st.cx = c_try(|| sift_mem_allocset_create(qcx, c"sift agg run".as_ptr()))?.cast();
         st.started = true;
         sift_agg_input_bind(&raw mut inp, estate);
         c_try(|| sift_agg_source_close(source, is_table, 0))?;
-        let mut quals: CSiftAggSplitQuals = core::mem::zeroed();
+        let mut quals: CSiftAggSplitQuals = sift_pg_base::zero::FromZeros::new_zeroed();
         let old = mcxt_switch(st.cx);
         let comp = (|| -> Result<bool, SiftError> {
             if !build_window_spec(st.priv_, &raw mut inp, params.cast(), st.spec)? {

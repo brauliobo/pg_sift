@@ -16,7 +16,7 @@ use crate::par::rows::CSiftParOps;
 use crate::par::tseries::CSiftErr;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_abi::handles::SiftParDistinct;
 use sift_ht::hash::{du64_mix, du64_pair_hash};
@@ -191,7 +191,7 @@ unsafe fn dist_cache_seen(
             if len == 0 {
                 return true;
             }
-            let src = slice::from_raw_parts(bytes, len);
+            let src = crate::guard::opt_slice(bytes, len);
             if &e.bytes[..len] == src {
                 return true;
             }
@@ -200,7 +200,7 @@ unsafe fn dist_cache_seen(
         e.tag = tag;
         e.len1 = (len as u32) + 1;
         if len > 0 {
-            let src = slice::from_raw_parts(bytes, len);
+            let src = crate::guard::opt_slice(bytes, len);
             e.bytes[..len].copy_from_slice(src);
         }
         false
@@ -217,8 +217,8 @@ pub unsafe fn dist_mm_offer(
         let s1 = *s.add(1);
         if s1 != 0 {
             let (cur, cand) = (
-                slice::from_raw_parts((*s as usize) as *const u8, (s1 - 1) as usize),
-                slice::from_raw_parts(p, len as usize),
+                crate::guard::opt_slice((*s as usize) as *const u8, (s1 - 1) as usize),
+                crate::guard::opt_slice(p, len as usize),
             );
             let c = cand.cmp(cur);
             let better = if is_max {

@@ -4,8 +4,8 @@ use crate::par::group_key::{
 };
 use crate::par::tseries::CSiftErr;
 use core::cell::Cell;
+use core::ptr;
 use core::sync::atomic::Ordering;
-use core::{ptr, slice};
 use sift_abi::agg::SIFT_STR_NULL;
 use sift_agg_exec::par::threads_pack::fsum_of_double;
 use sift_pg_base::zero::FromZeros;
@@ -314,17 +314,17 @@ pub unsafe fn fold_dict_batch(
             };
             if all_active && w.dict.slots[si].fexact.is_null() {
                 let no_knull = !has_knull
-                    || slice::from_raw_parts(dh.key_isnull, n_rows)
+                    || crate::guard::opt_slice(dh.key_isnull, n_rows)
                         .iter()
                         .all(|&b| b == 0);
                 let no_fnull = !has_fnull
-                    || slice::from_raw_parts(dh.f_isnull, n_rows)
+                    || crate::guard::opt_slice(dh.f_isnull, n_rows)
                         .iter()
                         .all(|&b| b == 0);
                 if no_knull && no_fnull {
                     let (dcodes, fvals) = (
-                        slice::from_raw_parts(dh.dcode, n_rows),
-                        slice::from_raw_parts(dh.fvals, n_rows),
+                        crate::guard::opt_slice(dh.dcode, n_rows),
+                        crate::guard::opt_slice(dh.fvals, n_rows),
                     );
                     let mut fallback_r: Option<usize> = None;
                     for r in 0..n_rows {

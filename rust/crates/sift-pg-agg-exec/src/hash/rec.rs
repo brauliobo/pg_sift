@@ -377,7 +377,7 @@ pub(crate) unsafe fn merge(m: *mut CSiftRecMerge, rec: *const u8) -> Result<(), 
         };
         if kind == REC_DISTINCT_BYTES {
             let key_len = if shape.wide_key { lo as usize } else { 0 };
-            let payload = core::slice::from_raw_parts(bytes.add(key_len), value as u32 as usize);
+            let payload = crate::guard::opt_slice(bytes.add(key_len), value as u32 as usize);
             dist::add_hashed(&mut **set, sift_ht::hash::hash_bytes(payload), payload)?;
         } else {
             dist::add(&mut **set, value)?;

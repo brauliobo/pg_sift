@@ -3,7 +3,6 @@ use crate::win::stream_abi::{
     CSiftWinFuncSpec, CSiftWinVal, RollingState, SIFT_WIN_FRAME_UNBOUNDED, SWIN_AVG, SWIN_COUNT,
     SWIN_COUNT_STAR, SWIN_FIRST_VALUE, SWIN_MAX, SWIN_MIN, SWIN_SUM, win_f8_add,
 };
-use core::slice;
 use sift_abi::float::f8_cmp;
 use sift_agg_exec::win::frame_math::{rolling_ring_bytes, rolling_ring_cap};
 #[inline]
@@ -93,7 +92,7 @@ pub unsafe fn rolling_eval(
         let (rb_val, rb_null, dq_idx) = (
             crate::guard::opt_slice(rs.rb_val, cap),
             crate::guard::opt_slice(rs.rb_null, cap),
-            (!rs.dq_idx.is_null()).then(|| slice::from_raw_parts_mut(rs.dq_idx, cap)),
+            (!rs.dq_idx.is_null()).then(|| crate::guard::opt_slice_mut(rs.dq_idx, cap)),
         );
         if fn_spec.kind == SWIN_FIRST_VALUE {
             let sl = (lo & mask) as usize;
