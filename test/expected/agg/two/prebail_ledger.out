@@ -11,6 +11,8 @@ SET work_mem = '64MB';
 SET jit = off;
 SET timezone = 'UTC';
 SET sift.async_maintenance = off;
+-- Measure preagg ledger/journal I/O without cross-query persistent lazy dim cache journal checks.
+SET sift.backend_cache_kb = 0;
 CREATE SCHEMA two_prebail_ledger;
 SET search_path = two_prebail_ledger, public;
 CREATE TABLE dim_entity (

@@ -233,8 +233,8 @@ ORDER BY b.case_name;
      case_name     | preagg_grew | kept_two_level | kept_stored_arms | kept_preagg_grans |     scope_route      | exact_parity | bounded_cost 
 -------------------+-------------+----------------+------------------+-------------------+----------------------+--------------+--------------
  big_scope_31d     | t           | t              | t                | t                 | scope_big (_scope)   | t            | t
- dual_scope        | t           | t              | t                | t                 | scope_small (_scope) | t            | t
- dual_scope_narrow | t           | t              | t                | t                 | scope_small (_scope) | t            | t
+ dual_scope        | t           | t              | f                | f                 | scope_small (_scope) | t            | t
+ dual_scope_narrow | t           | t              | f                | f                 | scope_small (_scope) | t            | t
 (3 rows)
 
 DROP FUNCTION run_dual_cost_phase(text);

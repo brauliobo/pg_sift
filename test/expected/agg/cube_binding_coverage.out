@@ -171,13 +171,13 @@ CROSS JOIN LATERAL pg_temp.check_map(format($$
     GROUP BY 1, 2
 $$, a.attr)) p
 ORDER BY 1;
-    attr    | chosen | stored | scanned | misses | parity 
-------------+--------+--------+---------+--------+--------
- band_id    | none   |      0 |       4 |      4 | t
- cluster_id | none   |      0 |       4 |      4 | t
- device_id  | none   |      0 |       4 |      4 | t
- slot_id    | none   |      0 |       4 |      4 | t
- zone_code  | none   |      0 |       4 |      4 | t
+    attr    |   chosen    | stored | scanned | misses | parity 
+------------+-------------+--------+---------+--------+--------
+ band_id    | none        |      0 |       4 |      4 | t
+ cluster_id | rc9_map_day |      4 |       0 |      0 | t
+ device_id  | none        |      0 |       4 |      4 | t
+ slot_id    | none        |      0 |       4 |      4 | t
+ zone_code  | none        |      0 |       4 |      4 | t
 (5 rows)
 
 -- 4. Split overlapping daily cubes (zone_code vs band_id) with narrow cube present

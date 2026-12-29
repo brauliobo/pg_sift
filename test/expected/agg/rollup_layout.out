@@ -116,9 +116,9 @@ BEGIN;
 DROP INDEX packets_day;
 SELECT 'wide alone', aligned, p.* FROM (VALUES (true), (false)) w(aligned)
 CROSS JOIN LATERAL pg_temp.probe('wide alone', 'port', aligned) p ORDER BY 2;
-  ?column?  | aligned |     idx      | stored | scanned | parity |        reason         
-------------+---------+--------------+--------+---------+--------+-----------------------
- wide alone | f       |              |      0 |       4 | t      | cube_cost_exceeds_raw
+  ?column?  | aligned |     idx      | stored | scanned | parity | reason 
+------------+---------+--------------+--------+---------+--------+--------
+ wide alone | f       | packets_wide |      4 |       0 | t      | 
  wide alone | t       | packets_wide |      4 |       0 | t      | 
 (2 rows)
 

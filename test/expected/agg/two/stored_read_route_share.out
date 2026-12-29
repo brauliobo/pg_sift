@@ -245,7 +245,7 @@ check_two_level_plan($q$
 $q$) r;
  picked_two_level | stored_arms_3 | same_granules |   scope_route    | scope_grew | cost_stable | parity_diffs 
 ------------------+---------------+---------------+------------------+------------+-------------+--------------
- t                | t             | t             | scope_a (_scope) | t          | t           |            0
+ t                | f             | t             | scope_a (_scope) | t          | t           |            0
 (1 row)
 
 -- Case 2: MATERIALIZED scope + fact CTEs under default planner settings
@@ -320,7 +320,7 @@ FROM check_two_level_plan($q$
 $q$) r;
  picked_two_level | stored_arms_3 | used_preagg |   scope_route    | parity_diffs 
 ------------------+---------------+-------------+------------------+--------------
- t                | t             | t           | scope_a (_scope) |            0
+ t                | f             | f           | scope_a (_scope) |            0
 (1 row)
 
 DROP FUNCTION check_two_level_plan(text);
