@@ -1,6 +1,5 @@
 use sift_f1_col::wide_num::{
-    WideZoneKeepsArgs, encode_nan_numeric, encode_w128_numeric, wide_cmp, wide_join,
-    wide_zone_keeps,
+    WideZone, encode_nan_numeric, encode_w128_numeric, wide_cmp, wide_join, wide_zone_keeps,
 };
 
 #[test]
@@ -34,56 +33,30 @@ fn encode_w128_and_nan_numeric_formats() {
 fn wide_zone_keeps_prunes_disjoint_ranges() {
     const EQ: i32 = 1;
     const GE: i32 = 6;
-    assert!(wide_zone_keeps(WideZoneKeepsArgs {
-        z0_min: 0,
-        z0_max: 0,
-        z0_nvals: 10,
-        z0_nnull: 0,
-        z0_flags: 0,
-        z1_min: -100,
-        z1_max: 100,
-        z1_flags: 0,
-        op: EQ,
-        val_hi: 0,
-        val_lo: 0
-    }));
-    assert!(!wide_zone_keeps(WideZoneKeepsArgs {
-        z0_min: 0,
-        z0_max: 0,
-        z0_nvals: 10,
-        z0_nnull: 0,
-        z0_flags: 0,
-        z1_min: -100,
-        z1_max: -10,
-        z1_flags: 0,
-        op: EQ,
-        val_hi: 0,
-        val_lo: 5
-    }));
-    assert!(!wide_zone_keeps(WideZoneKeepsArgs {
-        z0_min: 0,
-        z0_max: 0,
-        z0_nvals: 10,
-        z0_nnull: 0,
-        z0_flags: 0,
-        z1_min: -100,
-        z1_max: -10,
-        z1_flags: 0,
-        op: GE,
-        val_hi: 0,
-        val_lo: 5
-    }));
-    assert!(wide_zone_keeps(WideZoneKeepsArgs {
-        z0_min: 0,
-        z0_max: 0,
-        z0_nvals: 10,
-        z0_nnull: 0,
-        z0_flags: 8,
-        z1_min: -100,
-        z1_max: -10,
-        z1_flags: 0,
-        op: EQ,
-        val_hi: 0,
-        val_lo: 5
-    }));
+    let z0 = WideZone {
+        min: 0,
+        max: 0,
+        nvals: 10,
+        nnull: 0,
+        flags: 0,
+    };
+    let z0_ovf = WideZone { flags: 8, ..z0 };
+    let z1_wide = WideZone {
+        min: -100,
+        max: 100,
+        nvals: 10,
+        nnull: 0,
+        flags: 0,
+    };
+    let z1_neg = WideZone {
+        min: -100,
+        max: -10,
+        nvals: 10,
+        nnull: 0,
+        flags: 0,
+    };
+    assert!(wide_zone_keeps(z0, z1_wide, EQ, 0, 0));
+    assert!(!wide_zone_keeps(z0, z1_neg, EQ, 0, 5));
+    assert!(!wide_zone_keeps(z0, z1_neg, GE, 0, 5));
+    assert!(wide_zone_keeps(z0_ovf, z1_neg, EQ, 0, 5));
 }

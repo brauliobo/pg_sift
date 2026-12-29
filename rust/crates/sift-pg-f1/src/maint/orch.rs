@@ -186,29 +186,17 @@ pub(crate) unsafe fn sift_rs_maint_keycut_spans(
         };
     }
 }
-pub(crate) struct SiftRsMaintScopeChainedArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) scx: *mut HostMemCtx,
-    pub(crate) sel: &'a0 [SiftSegEntry],
-    pub(crate) n: c_int,
-    pub(crate) leaf: c_int,
-    pub(crate) bytes_out: &'a1 mut u64,
-    pub(crate) rows_out: &'a2 mut u64,
-    pub(crate) runs_out: &'a3 mut bool,
-    pub(crate) ok_out: &'a4 mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_scope_chained(
-    SiftRsMaintScopeChainedArgs {
-        index,
-        scx,
-        sel,
-        n,
-        leaf,
-        bytes_out,
-        rows_out,
-        runs_out,
-        ok_out,
-    }: SiftRsMaintScopeChainedArgs<'_, '_, '_, '_, '_>,
+    index: *mut HostRel,
+    scx: *mut HostMemCtx,
+    sel: &[SiftSegEntry],
+    n: c_int,
+    leaf: c_int,
+    bytes_out: &mut u64,
+    rows_out: &mut u64,
+    runs_out: &mut bool,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let nu = n.max(0) as usize;
@@ -261,7 +249,7 @@ pub(crate) unsafe fn sift_rs_maint_wbuf_read_due(
                 continue;
             }
             let (mut nr, mut np) = (0u64, 0u64);
-            (sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np))?;
+            (sift_rs_cwbuf_summary(index, core::ptr::from_ref(e).cast(), &mut nr, &mut np))?;
             if (nr as f64) >= least && paid >= MAINT_HALF * 18600.0 * (nr as f64) {
                 due = true;
                 break;
@@ -320,33 +308,22 @@ pub(crate) unsafe fn sift_rs_maint_clean_apart(
         Ok(())
     }
 }
-pub(crate) struct SiftRsMaintAdoptScanArgs<'a0> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) scx: *mut HostMemCtx,
-    pub(crate) segs: *const SiftSegEntry,
-    pub(crate) nsegs: c_int,
-    pub(crate) bound_cb: unsafe fn(
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn sift_rs_maint_adopt_scan(
+    index: *mut HostRel,
+    scx: *mut HostMemCtx,
+    segs: *const SiftSegEntry,
+    nsegs: c_int,
+    bound_cb: unsafe fn(
         seg: *mut SiftColSegmentC,
         hi: bool,
         b: *mut SiftBound,
         ok: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub(crate) idx_out: *mut c_int,
-    pub(crate) lo_out: *mut SiftBound,
-    pub(crate) np_out: &'a0 mut c_int,
-}
-pub(crate) unsafe fn sift_rs_maint_adopt_scan(
-    SiftRsMaintAdoptScanArgs {
-        index,
-        scx,
-        segs,
-        nsegs,
-        bound_cb,
-        idx_out,
-        lo_out,
-        np_out,
-    }: SiftRsMaintAdoptScanArgs<'_>,
+    idx_out: *mut c_int,
+    lo_out: *mut SiftBound,
+    np_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let nu = nsegs.max(0) as usize;
@@ -465,31 +442,18 @@ pub(crate) unsafe fn sift_rs_maint_merge_filter_snap(
         nimm
     }
 }
-pub(crate) struct SiftRsMaintMergeParPlanArgs<'a0, 'a1, 'a2> {
-    pub(crate) sel: &'a0 [SiftSegEntry],
-    pub(crate) cut: bool,
-    pub(crate) wk_in: c_int,
-    pub(crate) after_build: bool,
-    pub(crate) part_kb: u64,
-    pub(crate) par_bytes: u64,
-    pub(crate) dir_wide_max: u64,
-    pub(crate) cpoint_build_rows: u64,
-    pub(crate) wk_out: &'a1 mut c_int,
-    pub(crate) ns_out: &'a2 mut c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_maint_merge_par_plan(
-    SiftRsMaintMergeParPlanArgs {
-        sel,
-        cut,
-        wk_in,
-        after_build,
-        part_kb,
-        par_bytes,
-        dir_wide_max,
-        cpoint_build_rows,
-        wk_out,
-        ns_out,
-    }: SiftRsMaintMergeParPlanArgs<'_, '_, '_>,
+    sel: &[SiftSegEntry],
+    cut: bool,
+    wk_in: c_int,
+    after_build: bool,
+    part_kb: u64,
+    par_bytes: u64,
+    dir_wide_max: u64,
+    cpoint_build_rows: u64,
+    wk_out: &mut c_int,
+    ns_out: &mut c_int,
 ) -> bool {
     let (mut b, mut rw) = (0u64, 0u64);
     for e in sel {
@@ -523,27 +487,16 @@ pub(crate) fn sift_rs_maint_merge_par_plan(
     *ns_out = ns;
     true
 }
-pub(crate) struct SiftRsMaintRewriteDueTallyArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(crate) vr: &'a0 RewriteViewC,
-    pub(crate) part: bool,
-    pub(crate) key_cut: bool,
-    pub(crate) rows_out: &'a1 mut u64,
-    pub(crate) listed_out: &'a2 mut u64,
-    pub(crate) dirty_out: &'a3 mut u64,
-    pub(crate) over_listed_out: &'a4 mut u64,
-    pub(crate) stale_out: &'a5 mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_rewrite_due_tally(
-    SiftRsMaintRewriteDueTallyArgs {
-        vr,
-        part,
-        key_cut,
-        rows_out,
-        listed_out,
-        dirty_out,
-        over_listed_out,
-        stale_out,
-    }: SiftRsMaintRewriteDueTallyArgs<'_, '_, '_, '_, '_, '_>,
+    vr: &RewriteViewC,
+    part: bool,
+    key_cut: bool,
+    rows_out: &mut u64,
+    listed_out: &mut u64,
+    dirty_out: &mut u64,
+    over_listed_out: &mut u64,
+    stale_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut rows, mut listed, mut dirty, mut over_listed) = (0u64, 0u64, 0u64, 0u64);

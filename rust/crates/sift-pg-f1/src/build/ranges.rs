@@ -27,27 +27,16 @@ pub(crate) unsafe fn sift_rs_colb_range_of_key(gr: &ColRangesC, key: i64) -> c_i
         range_of_key(bounds, key) as i32
     }
 }
-pub(crate) struct SiftRsColbRangesCutArgs<'a0> {
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) g: *mut ColRangesC,
-    pub(crate) leaf: c_int,
-    pub(crate) def: *const c_void,
-    pub(crate) nr: c_int,
-    pub(crate) sample: *const i64,
-    pub(crate) nsample: u32,
-    pub(crate) out_ok: &'a0 mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_ranges_cut(
-    SiftRsColbRangesCutArgs {
-        cx,
-        g,
-        leaf,
-        def,
-        nr,
-        sample,
-        nsample,
-        out_ok,
-    }: SiftRsColbRangesCutArgs<'_>,
+    cx: *mut HostMemCtx,
+    g: *mut ColRangesC,
+    leaf: c_int,
+    def: *const c_void,
+    nr: c_int,
+    sample: *const i64,
+    nsample: u32,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nr_u = nr.max(1) as usize;
@@ -92,33 +81,19 @@ struct KeyRun {
     key: i64,
     count: u32,
 }
-pub(crate) struct SiftRsColbRangesIsolateArgs<'a0, 'a1, 'a2> {
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) g: &'a0 mut ColRangesC,
-    pub(crate) leaf: c_int,
-    pub(crate) def: *const c_void,
-    pub(crate) nr: c_int,
-    pub(crate) entries: u64,
-    pub(crate) ksample: &'a1 [i64],
-    pub(crate) nksample: u32,
-    pub(crate) heavy_rows: u64,
-    pub(crate) max_single: c_int,
-    pub(crate) out_nsingle: &'a2 mut c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_ranges_isolate(
-    SiftRsColbRangesIsolateArgs {
-        cx,
-        g,
-        leaf,
-        def,
-        nr,
-        entries,
-        ksample,
-        nksample,
-        heavy_rows,
-        max_single,
-        out_nsingle,
-    }: SiftRsColbRangesIsolateArgs<'_, '_, '_>,
+    cx: *mut HostMemCtx,
+    g: &mut ColRangesC,
+    leaf: c_int,
+    def: *const c_void,
+    nr: c_int,
+    entries: u64,
+    ksample: &[i64],
+    nksample: u32,
+    heavy_rows: u64,
+    max_single: c_int,
+    out_nsingle: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let samples = ksample;

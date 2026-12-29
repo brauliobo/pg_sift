@@ -103,16 +103,7 @@ pub(crate) fn extend_rel(
     }
     let mut first = INVALID_BLOCK_NUMBER;
     let buf = sift_pg_base::guard::host_out(INVALID_BUFFER, |output, eb| unsafe {
-        sift_f1c_extend_try(crate::store::fl::F1cExtendRsArgs {
-            index,
-            metabuf,
-            n,
-            ptype,
-            generation,
-            first_out: &mut first,
-            buf_out: output,
-            err: eb,
-        })
+        sift_f1c_extend_try(index, metabuf, n, ptype, generation, &mut first, output, eb)
     })?;
     Ok((first, buf))
 }

@@ -3,9 +3,9 @@ use crate::seg::TidAccC;
 use crate::seg::core::seg_read_impl;
 use crate::seg::dict::{cseg_dict_perm_read_impl, seg_dict_look_impl};
 use crate::seg::points::{
-    PointTidsImplArgs, SIFT_CPOINT_CHUNK_FIRST, SIFT_CPOINT_CHUNK_LAST, SIFT_CPOINT_CHUNK_MIN,
-    SIFT_CPOINT_CHUNK_ROWS, SIFT_CPOINT_MAX_ROWS, cpoint_tid_key, point_probe, point_tids_impl,
-    seg_tid_slot_read_impl, tid_payload,
+    SIFT_CPOINT_CHUNK_FIRST, SIFT_CPOINT_CHUNK_LAST, SIFT_CPOINT_CHUNK_MIN, SIFT_CPOINT_CHUNK_ROWS,
+    SIFT_CPOINT_MAX_ROWS, cpoint_tid_key, point_probe, point_tids_impl, seg_tid_slot_read_impl,
+    tid_payload,
 };
 use crate::seg::points_read::seg_points_read_impl;
 use crate::seg::{SiftColSegmentC, seg_corrupt};
@@ -129,17 +129,17 @@ fn stream_chunk(s: &mut SiftPointStreamC) -> Result<bool, SiftError> {
                     s.keys.add(s.kpos as usize)
                 };
                 let (mut tids, mut n) = (ptr::null_mut(), 0u32);
-                let found = point_tids_impl(PointTidsImplArgs {
-                    seg: s.seg,
-                    col: s.col,
-                    keys: kk,
-                    nkeys: k,
-                    keep: ptr::null(),
-                    limit: 0,
-                    seen: s.seen,
-                    tids_out: &mut tids,
-                    ntids_out: &mut n,
-                })?;
+                let found = point_tids_impl(
+                    s.seg,
+                    s.col,
+                    kk,
+                    k,
+                    ptr::null(),
+                    0,
+                    s.seen,
+                    &mut tids,
+                    &mut n,
+                )?;
                 if !found {
                     return Err(seg_corrupt(format!(
                         "sift_col: the directory of heap addresses of leaf {} gave no lookup",
@@ -406,28 +406,16 @@ pub unsafe fn sift_rs_cseg_point_stream_next(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCsegPointCheckTidsArgs<'a0, 'a1> {
-    pub seg: *mut SiftColSegmentC,
-    pub col: c_int,
-    pub key: *const i64,
-    pub nulls: *const u64,
-    pub tid: *const u64,
-    pub n: u32,
-    pub listed: &'a0 mut u64,
-    pub out: &'a1 mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cseg_point_check_tids(
-    SiftRsCsegPointCheckTidsArgs {
-        seg,
-        col,
-        key,
-        nulls,
-        tid,
-        n,
-        listed,
-        out,
-    }: SiftRsCsegPointCheckTidsArgs<'_, '_>,
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    key: *const i64,
+    nulls: *const u64,
+    tid: *const u64,
+    n: u32,
+    listed: &mut u64,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let pl_arr = seg_points_read_impl(seg)?;

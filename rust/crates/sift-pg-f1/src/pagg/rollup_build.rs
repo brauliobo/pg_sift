@@ -1,5 +1,5 @@
 use crate::core::{bit_test, f1_limit};
-use crate::pagg::build::{MeasureIntGroupsArgs, group_rows, measure_int_groups};
+use crate::pagg::build::{group_rows, measure_int_groups};
 use crate::pagg::types::{
     PAGG_MEASLEN, SIFT_PAGG_MAX_MEAS, SIFT_PAGG_MAX_RDIMS, SIFT_PAGG_ROLLUP_MIN,
     SIFT_PAGG_ROLLUP_TUPLES, SIFT_PAGG_ROWS_CELLS, SIFT_PAGG_ROWS_RATIO, SiftCPaggRollupC,
@@ -50,27 +50,16 @@ fn ru_distinct(c: &SiftCPaggColC, n: usize, limit: u32) -> u32 {
         nd
     }
 }
-pub(crate) struct BuildRollupVecArgs<'a0, 'a1, 'a2> {
-    pub(crate) s: &'a0 SiftColSchema,
-    pub(crate) ru: &'a1 SiftCPaggRollupC,
-    pub(crate) cols: &'a2 [SiftCPaggColC],
-    pub(crate) nrows: u32,
-    pub(crate) fixed: bool,
-    pub(crate) limited: bool,
-    pub(crate) measlen: bool,
-    pub(crate) room: usize,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_rollup_vec(
-    BuildRollupVecArgs {
-        s,
-        ru,
-        cols,
-        nrows,
-        fixed,
-        limited,
-        measlen,
-        room,
-    }: BuildRollupVecArgs<'_, '_, '_>,
+    s: &SiftColSchema,
+    ru: &SiftCPaggRollupC,
+    cols: &[SiftCPaggColC],
+    nrows: u32,
+    fixed: bool,
+    limited: bool,
+    measlen: bool,
+    room: usize,
 ) -> Option<Vec<u8>> {
     unsafe {
         let rows = ru.list < 0;
@@ -289,18 +278,9 @@ pub(crate) fn build_rollup_vec(
                             }
                             nn[g] += 1;
                         }
-                    } else if !measure_int_groups(MeasureIntGroupsArgs {
-                        mc,
-                        perm: &perm,
-                        gstart: &gstart,
-                        ng: nt,
-                        nrows: n,
-                        si: &mut si,
-                        nn: &mut nn,
-                        mn: &mut mn,
-                        mx: &mut mx,
-                        minmax: true,
-                    }) {
+                    } else if !measure_int_groups(
+                        mc, &perm, &gstart, nt, n, &mut si, &mut nn, &mut mn, &mut mx, true,
+                    ) {
                         nn.copy_from_slice(&cnt);
                     }
                     for &t in &ord {

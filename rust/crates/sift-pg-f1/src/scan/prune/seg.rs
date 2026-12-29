@@ -140,18 +140,9 @@ unsafe fn prune_points_once(
                     hi[i] = t.hi;
                 }
                 let c_ckeep = c.ckeep;
-                prune_groups(crate::scan::prune::PruneGroupsArgs {
-                    src,
-                    seg,
-                    c,
-                    preds,
-                    npreds,
-                    lo: &lo,
-                    hi: &hi,
-                    range: &range,
-                    keep: c_ckeep,
-                    gdone: &mut gdone,
-                })?;
+                prune_groups(
+                    src, seg, c, preds, npreds, &lo, &hi, &range, c_ckeep, &mut gdone,
+                )?;
             }
             Ok(())
         })();
@@ -159,27 +150,16 @@ unsafe fn prune_points_once(
         res
     }
 }
-struct PruneNewWordsArgs<'a0> {
+#[allow(clippy::too_many_arguments)]
+unsafe fn prune_new_words(
     src: *mut crate::abi::src::SiftColSourceC,
-    c: &'a0 mut ColCursorC,
+    c: &mut ColCursorC,
     preds: *const SiftColPredC,
     npreds: usize,
     zones: *const SiftColPruneC,
     nzones: usize,
     w0: u32,
     w1: u32,
-}
-unsafe fn prune_new_words(
-    PruneNewWordsArgs {
-        src,
-        c,
-        preds,
-        npreds,
-        zones,
-        nzones,
-        w0,
-        w1,
-    }: PruneNewWordsArgs<'_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let seg = c.seg;
@@ -210,29 +190,17 @@ unsafe fn prune_new_words(
         Ok(())
     }
 }
-pub(crate) struct ScanPruneSegmentImplArgs<'a0> {
-    pub(crate) src: *mut crate::abi::src::SiftColSourceC,
-    pub(crate) c: &'a0 mut ColCursorC,
-    pub(crate) preds: *const SiftColPredC,
-    pub(crate) npreds: c_int,
-    pub(crate) zones: *const SiftColPruneC,
-    pub(crate) nzones: c_int,
-    pub(crate) sb_lo: u32,
-    pub(crate) sb_hi: u32,
-    pub(crate) cached: bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scan_prune_segment_impl(
-    ScanPruneSegmentImplArgs {
-        src,
-        c,
-        preds,
-        npreds,
-        zones,
-        nzones,
-        sb_lo,
-        sb_hi,
-        cached,
-    }: ScanPruneSegmentImplArgs<'_>,
+    src: *mut crate::abi::src::SiftColSourceC,
+    c: &mut ColCursorC,
+    preds: *const SiftColPredC,
+    npreds: c_int,
+    zones: *const SiftColPruneC,
+    nzones: c_int,
+    sb_lo: u32,
+    sb_hi: u32,
+    cached: bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let seg = c.seg;
@@ -286,30 +254,12 @@ pub(crate) unsafe fn scan_prune_segment_impl(
                         listed |= cseg_point_count(seg, col) > 0;
                     }
                     if listed {
-                        prune_new_words(PruneNewWordsArgs {
-                            src,
-                            c,
-                            preds,
-                            npreds: np,
-                            zones,
-                            nzones: nz,
-                            w0: 0,
-                            w1: nsb.div_ceil(64),
-                        })?;
+                        prune_new_words(src, c, preds, np, zones, nz, 0, nsb.div_ceil(64))?;
                     }
                     prune_points_once(src, seg, c, preds, np)?;
                 }
             }
-            prune_new_words(PruneNewWordsArgs {
-                src,
-                c,
-                preds,
-                npreds: np,
-                zones,
-                nzones: nz,
-                w0: ulo / 64,
-                w1: uhi.div_ceil(64),
-            })?;
+            prune_new_words(src, c, preds, np, zones, nz, ulo / 64, uhi.div_ceil(64))?;
             c.keep = c.ckeep;
             c.setcut = c.csetcut;
             return Ok(());
@@ -345,43 +295,22 @@ pub(crate) unsafe fn scan_prune_segment_impl(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsScanPruneSegmentArgs<'a0> {
-    pub src: *mut crate::abi::src::SiftColSourceC,
-    pub c: &'a0 mut ColCursorC,
-    pub preds: *const SiftColPredC,
-    pub npreds: c_int,
-    pub zones: *const SiftColPruneC,
-    pub nzones: c_int,
-    pub sb_lo: u32,
-    pub sb_hi: u32,
-    pub cached: bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_scan_prune_segment(
-    SiftRsScanPruneSegmentArgs {
-        src,
-        c,
-        preds,
-        npreds,
-        zones,
-        nzones,
-        sb_lo,
-        sb_hi,
-        cached,
-    }: SiftRsScanPruneSegmentArgs<'_>,
+    src: *mut crate::abi::src::SiftColSourceC,
+    c: &mut ColCursorC,
+    preds: *const SiftColPredC,
+    npreds: c_int,
+    zones: *const SiftColPruneC,
+    nzones: c_int,
+    sb_lo: u32,
+    sb_hi: u32,
+    cached: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        scan_prune_segment_impl(ScanPruneSegmentImplArgs {
-            src,
-            c: &mut *c,
-            preds,
-            npreds,
-            zones,
-            nzones,
-            sb_lo,
-            sb_hi,
-            cached,
-        })
+        scan_prune_segment_impl(
+            src, &mut *c, preds, npreds, zones, nzones, sb_lo, sb_hi, cached,
+        )
     }
 }
 pub unsafe fn sift_rs_col_zone_rows(

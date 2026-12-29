@@ -317,27 +317,16 @@ fn chunk_flags(z: &SiftCZoneC, tags: bool, kmask: u32) -> u8 {
         | (if ovf && tags { SIFT_COLC_TAGS } else { 0 })
         | (if kmask != 0 { SIFT_COLC_KINDS } else { 0 })
 }
-struct ChunkEmitHeaderArgs<'a0, 'a1> {
-    out: &'a0 mut Vec<u8>,
+#[allow(clippy::too_many_arguments)]
+fn chunk_emit_header(
+    out: &mut Vec<u8>,
     enc: u8,
     bits: u8,
     flags: u8,
     n: u32,
     base: i64,
-    vals: &'a1 SiftCValsC,
+    vals: &SiftCValsC,
     kmask: u32,
-}
-fn chunk_emit_header(
-    ChunkEmitHeaderArgs {
-        out,
-        enc,
-        bits,
-        flags,
-        n,
-        base,
-        vals,
-        kmask,
-    }: ChunkEmitHeaderArgs<'_, '_>,
 ) {
     let mut head = [enc, bits, flags, 0, 0, 0, 0, 0];
     head[4..8].copy_from_slice(&n.to_le_bytes());
@@ -385,16 +374,7 @@ fn chunk_encode_vec(
         } else {
             z.min
         };
-        chunk_emit_header(ChunkEmitHeaderArgs {
-            out,
-            enc,
-            bits,
-            flags,
-            n,
-            base,
-            vals,
-            kmask,
-        });
+        chunk_emit_header(out, enc, bits, flags, n, base, vals, kmask);
         if enc == SIFT_COLENC_STRS {
             let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
             let (voff, vb) = if n == 0 || vals.voff.is_null() {
@@ -471,16 +451,16 @@ fn chunk_encode_istr_vec(
         }
         let mut z = istr_zone(v.nulls, v.ovf, v.n, &off, &bytes);
         z.flags |= zone_jnull(kmask);
-        chunk_emit_header(ChunkEmitHeaderArgs {
+        chunk_emit_header(
             out,
-            enc: SIFT_COLENC_ISTR,
-            bits: 0,
-            flags: chunk_flags(&z, tags, kmask),
-            n: v.n,
-            base: 0,
-            vals: v,
+            SIFT_COLENC_ISTR,
+            0,
+            chunk_flags(&z, tags, kmask),
+            v.n,
+            0,
+            v,
             kmask,
-        });
+        );
         let eff_pol = pol.unwrap_or_else(CcPolicy::auto);
         let mut pre = Vec::with_capacity(n);
         for i in 0..n {

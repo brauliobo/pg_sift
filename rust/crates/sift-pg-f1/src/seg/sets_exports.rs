@@ -91,17 +91,17 @@ pub(crate) unsafe fn sift_rs_cseg_hll(
             return Ok(());
         };
         let pv = &mut *(*seg).priv_ptr;
-        let blob = super::sets::read_sets_unit_blob(super::sets::ReadSetsUnitBlobArgs {
+        let blob = super::sets::read_sets_unit_blob(
             seg,
             col,
             u,
             sl,
-            dir_slot: pv.hlldir.add(col as usize),
-            buf: &mut pv.hllbuf,
-            cap: &mut pv.hllcap,
-            len_out: len,
-            label: "sketches",
-        })?;
+            pv.hlldir.add(col as usize),
+            &mut pv.hllbuf,
+            &mut pv.hllcap,
+            len,
+            "sketches",
+        )?;
         if !blob.is_null() && !sift_hll_check(blob, *len) {
             return Err(seg_corrupt(format!(
                 "The sketch of leaf {col} in unit {u} is malformed."

@@ -8,14 +8,11 @@ use crate::common::host_out;
 use crate::core::SiftColBatchC;
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::maint::inspect_orch::{
-    ExtRowC, SiftIndexStatsC, SiftRsMaintIndexInfoScanArgs, SiftRsMaintLeavesScanArgs,
-    sift_rs_maint_extents_emit, sift_rs_maint_index_info_scan, sift_rs_maint_leaves_emit,
-    sift_rs_maint_leaves_scan, sift_rs_maint_repair_scan, sift_rs_maint_segments_sql,
-    sift_rs_maint_stats_scan,
+    ExtRowC, SiftIndexStatsC, sift_rs_maint_extents_emit, sift_rs_maint_index_info_scan,
+    sift_rs_maint_leaves_emit, sift_rs_maint_leaves_scan, sift_rs_maint_repair_scan,
+    sift_rs_maint_segments_sql, sift_rs_maint_stats_scan,
 };
-use crate::maint::merge::orch::{
-    BeginColwWithFillArgs, begin_colw_with_fill, sift_rs_maint_set_unordered,
-};
+use crate::maint::merge::orch::{begin_colw_with_fill, sift_rs_maint_set_unordered};
 use crate::maint::ops::{
     sift_cpg_mnt_is_ov_cb, sift_cpg_mnt_leaves_unit_cb, sift_cpg_mnt_pagg_rewrite_cb,
     sift_cpg_mnt_repair_gate_cb,
@@ -24,7 +21,7 @@ use crate::maint::{
     maint_after_build, maint_merge_workers, sift_rs_maint_overlay_rows,
     sift_rs_maint_reindex_wanted, sift_rs_maint_unit_floor_applies,
 };
-use crate::order::{SiftRsColkWriteArgs, sift_rs_colk_write};
+use crate::order::sift_rs_colk_write;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::host_mcxt_delete;
 use crate::root::am::sift_col_format_minor;
@@ -254,19 +251,19 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         (0i64, 0i64, 0i64, 0i64, 0i64);
                     let mut nwbuf: c_int = 0;
                     let mcxt = sift_cpg_mcxt_current();
-                    sift_rs_maint_index_info_scan(SiftRsMaintIndexInfoScanArgs {
+                    sift_rs_maint_index_info_scan(
                         index,
                         mcxt,
-                        segs: opt_slice(segs, nsegs.max(0) as usize),
+                        opt_slice(segs, nsegs.max(0) as usize),
                         plain_segs,
-                        nplain_out: nplain_ptr,
-                        rows_out: &mut rows,
-                        bytes_out: &mut bytes,
-                        units_out: &mut units,
-                        pb_out: &mut pb,
-                        pu_out: &mut pu,
-                        nwbuf_out: &mut nwbuf,
-                    })?;
+                        nplain_ptr,
+                        &mut rows,
+                        &mut bytes,
+                        &mut units,
+                        &mut pb,
+                        &mut pu,
+                        &mut nwbuf,
+                    )?;
                     let mut fc = crate::maint::worker_dispatch::SqlInfoAux {
                         arg0: (plain),
                         flag0: true,
@@ -400,17 +397,17 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                     let mut paths: Vec<*const c_char> = vec![ptr::null(); ncols];
                     let mut types: Vec<*const c_char> = vec![ptr::null(); ncols];
                     let mcxt = sift_cpg_mcxt_current();
-                    sift_rs_maint_leaves_scan(SiftRsMaintLeavesScanArgs {
+                    sift_rs_maint_leaves_scan(
                         index,
                         mcxt,
                         sc,
-                        segs: opt_slice(dc.segments, nsegs.max(0) as usize),
-                        unit_tally_cb: sift_cpg_mnt_leaves_unit_cb,
-                        ch: ch.as_mut_ptr(),
-                        by: by.as_mut_ptr(),
-                        dn: dn.as_mut_ptr(),
-                        db: db.as_mut_ptr(),
-                    })?;
+                        opt_slice(dc.segments, nsegs.max(0) as usize),
+                        sift_cpg_mnt_leaves_unit_cb,
+                        ch.as_mut_ptr(),
+                        by.as_mut_ptr(),
+                        dn.as_mut_ptr(),
+                        db.as_mut_ptr(),
+                    )?;
                     let mut nc = crate::maint::worker_dispatch::SqlLeavesNames {
                         arg0: (index).cast(),
                         arg1: (sc).cast(),
@@ -579,16 +576,7 @@ fn promote_write_impl(
         if !sift_cwbuf_stream_kinds_exact(&*p.st) {
             fmt = fmt.min(SIFT_COL_FORMAT_TAGS);
         }
-        let w = begin_colw_with_fill(BeginColwWithFillArgs {
-            index,
-            wt: p.wt,
-            schema: p.schema,
-            policy: p.policy,
-            fmt,
-            cx: p.cx,
-            budget: p.budget,
-            fill: p.fill,
-        })?;
+        let w = begin_colw_with_fill(index, p.wt, p.schema, p.policy, fmt, p.cx, p.budget, p.fill)?;
         let (mut idx_rows, mut largest) = (nbr, 0u64);
         for e in imm {
             idx_rows += e.ndocs;
@@ -624,18 +612,7 @@ fn promote_write_impl(
             let mut bs = ptr::null_mut();
             sift_rs_cwbuf_stream_collect(&mut *p.st, p.cx, &mut bs)?;
             sift_pg_base::guard::result_out(0i32, |output| {
-                sift_rs_colk_write(SiftRsColkWriteArgs {
-                    w,
-                    in_batches: bs,
-                    nin: nb,
-                    schema: p.schema,
-                    leaf: c_ptr,
-                    nleaf: c_n,
-                    unit_rows: u_rows,
-                    cx: p.cx,
-                    unit_base: 0,
-                    out: output,
-                })
+                sift_rs_colk_write(w, bs, nb, p.schema, c_ptr, c_n, u_rows, p.cx, 0, output)
             })?;
         } else {
             loop {

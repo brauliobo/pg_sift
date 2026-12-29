@@ -574,27 +574,16 @@ pub(crate) fn live2_copy_into_edit(e: &LiveEdit, lo: u64, src: &[u8]) {
         at += n as u64;
     }
 }
-pub(crate) struct Live2WriteRunRsArgs<'a0, 'a1, 'a2> {
-    pub(crate) l: &'a0 CSiftLiveBridge,
-    pub(crate) lo: u64,
-    pub(crate) hi: u64,
-    pub(crate) src: &'a1 [u8],
-    pub(crate) first: u32,
-    pub(crate) last: u32,
-    pub(crate) tail: bool,
-    pub(crate) err: &'a2 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn live2_write_run_rs(
-    Live2WriteRunRsArgs {
-        l,
-        lo,
-        hi,
-        src,
-        first,
-        last,
-        tail,
-        err,
-    }: Live2WriteRunRsArgs<'_, '_, '_>,
+    l: &CSiftLiveBridge,
+    lo: u64,
+    hi: u64,
+    src: &[u8],
+    first: u32,
+    last: u32,
+    tail: bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let b0 = lo.max(payload_bytes(first));
     let end = hi.min(payload_bytes(last + 1));

@@ -23,28 +23,16 @@ pub unsafe fn sift_rs_col_gorder_str(
         SiftStatus::Ok
     }
 }
-#[derive(Debug)]
-pub struct SiftRsColGorderStrrankArgs<'a0, 'a1> {
-    pub src: *mut crate::abi::src::SiftColSourceC,
-    pub i: c_int,
-    pub col: c_int,
-    pub s: *const c_char,
-    pub len: u32,
-    pub after: bool,
-    pub out: &'a0 mut u32,
-    pub err: &'a1 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_gorder_strrank(
-    SiftRsColGorderStrrankArgs {
-        src,
-        i,
-        col,
-        s,
-        len,
-        after,
-        out,
-        err,
-    }: SiftRsColGorderStrrankArgs<'_, '_>,
+    src: *mut crate::abi::src::SiftColSourceC,
+    i: c_int,
+    col: c_int,
+    s: *const c_char,
+    len: u32,
+    after: bool,
+    out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (j, v) = gorder_src(src, i);
@@ -170,16 +158,16 @@ pub unsafe fn sift_rs_col_gorder_info(
             let slot = gorder_slot(src, j, col);
             if c.gends {
                 let (mut head, mut vtotal) = (0u32, 0u32);
-                return cseg_gorder_ends_try(CsegGorderEndsTryArgs {
-                    seg: c.seg,
+                return cseg_gorder_ends_try(
+                    c.seg,
                     slot,
                     entries,
                     values,
-                    head: &mut head,
-                    vtotal: &mut vtotal,
+                    &mut head,
+                    &mut vtotal,
                     out,
                     err,
-                });
+                );
             }
             return cseg_gorder_info_try(c.seg, slot, entries, values, out, err);
         }
@@ -190,28 +178,16 @@ pub unsafe fn sift_rs_col_gorder_info(
         SiftStatus::Ok
     }
 }
-#[derive(Debug)]
-pub struct SiftRsColGorderRangeArgs<'a0> {
-    pub src: *mut crate::abi::src::SiftColSourceC,
-    pub i: c_int,
-    pub col: c_int,
-    pub vs: *mut u32,
-    pub ve: *mut u32,
-    pub ns: *mut u32,
-    pub ne: *mut u32,
-    pub err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_gorder_range(
-    SiftRsColGorderRangeArgs {
-        src,
-        i,
-        col,
-        vs,
-        ve,
-        ns,
-        ne,
-        err,
-    }: SiftRsColGorderRangeArgs<'_>,
+    src: *mut crate::abi::src::SiftColSourceC,
+    i: c_int,
+    col: c_int,
+    vs: *mut u32,
+    ve: *mut u32,
+    ns: *mut u32,
+    ne: *mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (j, v) = gorder_src(src, i);
@@ -225,16 +201,16 @@ pub unsafe fn sift_rs_col_gorder_range(
                 return SiftStatus::Ok;
             }
             let gval = *((src as *const u8).add(CS_OFF_GPIN_VALS) as *const i64).add(v as usize);
-            return cseg_gorder_range_try(CsegGorderRangeTryArgs {
-                seg: c.seg,
-                slot: gorder_slot(src, j, col),
+            return cseg_gorder_range_try(
+                c.seg,
+                gorder_slot(src, j, col),
                 gval,
                 vs,
                 ve,
                 ns,
                 ne,
                 err,
-            });
+            );
         }
         let g = gorder_mem(src, j, v);
         *vs = 0;
@@ -261,20 +237,7 @@ pub unsafe fn sift_col_gorder_groups(
         true
     }
 }
-#[derive(Debug)]
-pub struct SiftRsColGorderGroupAtArgs<'a0> {
-    pub ve: *mut u32,
-    pub ns: *mut u32,
-    pub ne: *mut u32,
-    pub err: &'a0 mut SiftErrBuf,
-}
-impl<'a0> SiftRsColGorderGroupAtArgs<'a0> {
-    #[inline(always)]
-    pub fn new(ve: *mut u32, ns: *mut u32, ne: *mut u32, err: &'a0 mut SiftErrBuf) -> Self {
-        Self { ve, ns, ne, err }
-    }
-}
-
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_gorder_group_at(
     src: *mut crate::abi::src::SiftColSourceC,
     i: c_int,
@@ -282,14 +245,17 @@ pub unsafe fn sift_rs_col_gorder_group_at(
     gi: u32,
     group: *mut i64,
     vs: *mut u32,
-    SiftRsColGorderGroupAtArgs { ve, ns, ne, err }: SiftRsColGorderGroupAtArgs<'_>,
+    ve: *mut u32,
+    ns: *mut u32,
+    ne: *mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (j, _) = gorder_src(src, i);
         let seg = (*src_field::<*mut ColCursorC>(src, CS_OFF_SEG).add(j as usize)).seg;
-        cseg_gorder_group_at_try(CsegGorderGroupAtTryArgs {
+        cseg_gorder_group_at_try(
             seg,
-            slot: gorder_slot(src, j, col),
+            gorder_slot(src, j, col),
             gi,
             group,
             vs,
@@ -297,7 +263,7 @@ pub unsafe fn sift_rs_col_gorder_group_at(
             ns,
             ne,
             err,
-        })
+        )
     }
 }
 #[inline]
@@ -316,47 +282,23 @@ unsafe fn gorder_seg_slot(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsColGorderSeekArgs<'a0, 'a1> {
-    pub src: *mut crate::abi::src::SiftColSourceC,
-    pub i: c_int,
-    pub col: c_int,
-    pub vs: u32,
-    pub ve: u32,
-    pub key: i64,
-    pub after: bool,
-    pub keep: *mut c_void,
-    pub out: &'a0 mut u32,
-    pub err: &'a1 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_gorder_seek(
-    SiftRsColGorderSeekArgs {
-        src,
-        i,
-        col,
-        vs,
-        ve,
-        key,
-        after,
-        keep,
-        out,
-        err,
-    }: SiftRsColGorderSeekArgs<'_, '_>,
+    src: *mut crate::abi::src::SiftColSourceC,
+    i: c_int,
+    col: c_int,
+    vs: u32,
+    ve: u32,
+    key: i64,
+    after: bool,
+    keep: *mut c_void,
+    out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let g = match gorder_seg_slot(src, i, col) {
             Ok((seg, slot)) => {
-                return cseg_gorder_seek_try(CsegGorderSeekTryArgs {
-                    seg,
-                    slot,
-                    vs,
-                    ve,
-                    key,
-                    after,
-                    keep,
-                    out,
-                    err,
-                });
+                return cseg_gorder_seek_try(seg, slot, vs, ve, key, after, keep, out, err);
             }
             Err(g) => g,
         };
@@ -388,53 +330,27 @@ pub unsafe fn sift_rs_col_gorder_seek(
         SiftStatus::Ok
     }
 }
-#[derive(Debug)]
-pub struct SiftRsColGorderBeforeArgs<'a0, 'a1, 'a2, 'a3> {
-    pub src: *mut crate::abi::src::SiftColSourceC,
-    pub i: c_int,
-    pub col: c_int,
-    pub vs: u32,
-    pub ve: u32,
-    pub v: i64,
-    pub desc: bool,
-    pub clo: &'a0 mut u32,
-    pub chi: &'a1 mut u32,
-    pub memo: *mut c_void,
-    pub out: &'a2 mut bool,
-    pub err: &'a3 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_gorder_before(
-    SiftRsColGorderBeforeArgs {
-        src,
-        i,
-        col,
-        vs,
-        ve,
-        v,
-        desc,
-        clo,
-        chi,
-        memo,
-        out,
-        err,
-    }: SiftRsColGorderBeforeArgs<'_, '_, '_, '_>,
+    src: *mut crate::abi::src::SiftColSourceC,
+    i: c_int,
+    col: c_int,
+    vs: u32,
+    ve: u32,
+    v: i64,
+    desc: bool,
+    clo: &mut u32,
+    chi: &mut u32,
+    memo: *mut c_void,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let g = match gorder_seg_slot(src, i, col) {
             Ok((seg, slot)) => {
-                return cseg_gorder_before_try(CsegGorderBeforeTryArgs {
-                    seg,
-                    slot,
-                    vs,
-                    ve,
-                    v,
-                    desc,
-                    clo,
-                    chi,
-                    memo,
-                    out,
-                    err,
-                });
+                return cseg_gorder_before_try(
+                    seg, slot, vs, ve, v, desc, clo, chi, memo, out, err,
+                );
             }
             Err(g) => g,
         };
@@ -661,16 +577,16 @@ pub unsafe fn sift_rs_col_gorder_exact(
                     jitter();
                     let gxcx = gexact_cx_impl(src, err)?;
                     if !keyed {
-                        check_status(cseg_unit_dead_try(CsegUnitDeadTryArgs {
+                        check_status(cseg_unit_dead_try(
                             seg,
                             u,
-                            cx: gxcx,
-                            dead: &mut (*x).dead,
-                            ndead: &mut (*x).ndead,
-                            room: &mut room,
-                            out: &mut ok,
+                            gxcx,
+                            &mut (*x).dead,
+                            &mut (*x).ndead,
+                            &mut room,
+                            &mut ok,
                             err,
-                        }))?;
+                        ))?;
                     } else if !cseg_dead_fits(seg) {
                         ok = false;
                     } else {
@@ -685,16 +601,16 @@ pub unsafe fn sift_rs_col_gorder_exact(
                                     break;
                                 }
                                 if bit_test(dirty, k) {
-                                    check_status(cseg_unit_dead_try(CsegUnitDeadTryArgs {
+                                    check_status(cseg_unit_dead_try(
                                         seg,
-                                        u: k,
-                                        cx: gxcx,
-                                        dead: &mut (*x).dead,
-                                        ndead: &mut (*x).ndead,
-                                        room: &mut room,
-                                        out: &mut ok,
+                                        k,
+                                        gxcx,
+                                        &mut (*x).dead,
+                                        &mut (*x).ndead,
+                                        &mut room,
+                                        &mut ok,
                                         err,
-                                    }))?;
+                                    ))?;
                                 }
                             }
                             Ok(())
@@ -759,7 +675,8 @@ struct ValPair {
     tid: u64,
     at: u32,
 }
-struct UnitValuesArgs<'a0> {
+#[allow(clippy::too_many_arguments)]
+unsafe fn unit_values(
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
     u: u32,
     col: c_int,
@@ -767,19 +684,7 @@ struct UnitValuesArgs<'a0> {
     m: u32,
     val: *mut i64,
     st_arr: *mut u8,
-    err: &'a0 mut SiftErrBuf,
-}
-unsafe fn unit_values(
-    UnitValuesArgs {
-        seg,
-        u,
-        col,
-        keys,
-        m,
-        val,
-        st_arr,
-        err,
-    }: UnitValuesArgs<'_>,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if (*(*seg_schema(seg)).cols.add(col as usize)).store != SIFT_COLS_INT {
@@ -842,28 +747,16 @@ unsafe fn unit_values(
         body
     }
 }
-#[derive(Debug)]
-pub struct SiftRsColGorderValuesArgs<'a0> {
-    pub src: *mut crate::abi::src::SiftColSourceC,
-    pub col: c_int,
-    pub seg_arr: *const c_int,
-    pub tid: *const u64,
-    pub n: u32,
-    pub val: *mut i64,
-    pub st_arr: *mut u8,
-    pub err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_gorder_values(
-    SiftRsColGorderValuesArgs {
-        src,
-        col,
-        seg_arr,
-        tid,
-        n,
-        val,
-        st_arr,
-        err,
-    }: SiftRsColGorderValuesArgs<'_>,
+    src: *mut crate::abi::src::SiftColSourceC,
+    col: c_int,
+    seg_arr: *const c_int,
+    tid: *const u64,
+    n: u32,
+    val: *mut i64,
+    st_arr: *mut u8,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(st_arr, 0, n as usize);
@@ -915,16 +808,7 @@ pub unsafe fn sift_rs_col_gorder_values(
                     if !cseg_keyed(seg_entry(seg)) {
                         let u = crate::seg::core::sift_cseg_unit_of_sb(seg, sb);
                         if u < seg_nsb(&*seg)
-                            && unit_values(UnitValuesArgs {
-                                seg,
-                                u,
-                                col,
-                                keys,
-                                m: (b - a) as u32,
-                                val: uv,
-                                st_arr: us,
-                                err,
-                            })?
+                            && unit_values(seg, u, col, keys, (b - a) as u32, uv, us, err)?
                         {
                             for k in a..b {
                                 let at = (*pr.add(k)).at as usize;

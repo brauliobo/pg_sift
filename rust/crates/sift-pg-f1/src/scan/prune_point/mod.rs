@@ -9,23 +9,20 @@ use crate::common::{pg_alloc_aligned as pg_alloc, pg_free};
 use crate::core::ctest::{SiftCTestC, SiftColPredC};
 use crate::scan::source::seg_test_impl;
 use crate::scan::{
-    COL_TEST_LUT, COL_TEST_RANGE, COL_TEST_SET, ColCursorC, CsegDictPlacesTryArgs,
-    CsegGorderTidsGroupRangeTryArgs, CsegGorderTidsGroupTryArgs, CsegGorderTidsGroupsTryArgs,
-    CsegGorderTidsKeysTryArgs, CsegGorderTidsTryArgs, CsegPointRowsTryArgs, CsegPointTidsTryArgs,
-    PruneRangeC, SIFT_COL_CMP_PREFIX, SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_ROWS,
-    SIFT_COLO_POINT_TIDS, SIFT_CORDER_MAX_KEYS, SIFT_CORDER_MAX_ROWS, SIFT_CPOINT_CHUNK_MIN,
-    SIFT_CPOINT_DENSE_ROWS, SIFT_CPOINT_DENSE_SHARE, SIFT_CPOINT_MAX_KEYS, SIFT_CPOINT_MAX_RANGE,
-    SIFT_CPOINT_MIN_KEYS, SIFT_CPOINT_UNIT_KEYS, SIFT_CUNIT_UNKNOWN, bit_test, cseg_dict_codes_try,
-    cseg_dict_places_try, cseg_gorder_tids_group_range_try, cseg_gorder_tids_group_try,
-    cseg_gorder_tids_groups_try, cseg_gorder_tids_keys_try, cseg_gorder_tids_try, cseg_keyed,
-    cseg_point_count, cseg_point_is_tid, cseg_point_nkeys, cseg_point_rows_try,
-    cseg_point_stream_open_places_try, cseg_point_stream_open_try, cseg_point_tids_try,
-    cseg_unit_of_block, cseg_unit_sb,
+    COL_TEST_LUT, COL_TEST_RANGE, COL_TEST_SET, ColCursorC, PruneRangeC, SIFT_COL_CMP_PREFIX,
+    SIFT_COLO_POINT_LAZY, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINT_TIDS, SIFT_CORDER_MAX_KEYS,
+    SIFT_CORDER_MAX_ROWS, SIFT_CPOINT_CHUNK_MIN, SIFT_CPOINT_DENSE_ROWS, SIFT_CPOINT_DENSE_SHARE,
+    SIFT_CPOINT_MAX_KEYS, SIFT_CPOINT_MAX_RANGE, SIFT_CPOINT_MIN_KEYS, SIFT_CPOINT_UNIT_KEYS,
+    SIFT_CUNIT_UNKNOWN, bit_test, cseg_dict_codes_try, cseg_dict_places_try,
+    cseg_gorder_tids_group_range_try, cseg_gorder_tids_group_try, cseg_gorder_tids_groups_try,
+    cseg_gorder_tids_keys_try, cseg_gorder_tids_try, cseg_keyed, cseg_point_count,
+    cseg_point_is_tid, cseg_point_nkeys, cseg_point_rows_try, cseg_point_stream_open_places_try,
+    cseg_point_stream_open_try, cseg_point_tids_try, cseg_unit_of_block, cseg_unit_sb,
 };
 use crate::seg::SiftColSegmentC;
 use crate::wbuf::core_wbuf::corrupt_index;
 use crate::wbuf::{SiftSegEntryC, block_sb, key_block};
-use core::ffi::{CStr, c_int, c_void};
+use core::ffi::{CStr, c_int};
 use core::ptr;
 use sift_abi::col::SIFT_COLS_STR;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -275,9 +272,7 @@ unsafe fn prune_point_tids(
             }
         }
         if emit && (flags & SIFT_COLO_POINT_LAZY) != 0 && !c.others && keep_some(nsb, keep) {
-            let ps: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-                cseg_point_stream_open_try(seg, col, keys.as_ptr(), nkeys, output, err)
-            })?;
+            let ps = cseg_point_stream_open_try(seg, col, keys.as_ptr(), nkeys)?;
             if !ps.is_null() {
                 c.ps = ps;
                 point_lazy_adopt(c, i, keep)?;
@@ -296,20 +291,15 @@ unsafe fn prune_point_tids(
             let old = sift_r3_mcxt_switch(mcxt);
             let res = (|| -> Result<Option<(*mut u64, u32)>, SiftError> {
                 let (mut tids_out, mut n_out) = (ptr::null_mut(), 0u32);
-                let found = host_out(false, |output, err| {
-                    cseg_point_tids_try(CsegPointTidsTryArgs {
-                        seg,
-                        col,
-                        keys: keys.as_ptr(),
-                        nkeys,
-                        keep,
-                        tids: &mut tids_out,
-                        n: &mut n_out,
-                        out: output,
-                        err,
-                    })
-                })?;
-                if !found {
+                if !cseg_point_tids_try(
+                    seg,
+                    col,
+                    keys.as_ptr(),
+                    nkeys,
+                    keep,
+                    &mut tids_out,
+                    &mut n_out,
+                )? {
                     return Ok(None);
                 }
                 pg_free(c.pc_tids);
@@ -461,19 +451,17 @@ pub(super) unsafe fn prune_gorder_tids_with(
     c: &mut ColCursorC,
     i: c_int,
     keep: *mut u64,
-    primary: impl FnOnce(u32, &mut *mut u64, &mut u32, &mut bool, &mut SiftErrBuf) -> SiftStatus,
-    fallback: impl FnOnce(u32, &mut *mut u64, &mut u32, &mut bool, &mut SiftErrBuf) -> SiftStatus,
+    primary: impl FnOnce(u32, &mut *mut u64, &mut u32) -> Result<bool, SiftError>,
+    fallback: impl FnOnce(u32, &mut *mut u64, &mut u32) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let Some(limit) = gorder_tids_ok(src, c, false) else {
             return Ok(false);
         };
         let (mut tids, mut n) = (ptr::null_mut(), 0u32);
-        let mut ok = host_out(false, |output, err| {
-            primary(limit, &mut tids, &mut n, output, err)
-        })?;
+        let mut ok = primary(limit, &mut tids, &mut n)?;
         if !ok {
-            sift_pg_base::host_result!(fallback(limit, &mut tids, &mut n, &mut ok))?;
+            ok = fallback(limit, &mut tids, &mut n)?;
         }
         if !ok {
             return Ok(false);
@@ -497,32 +485,12 @@ pub(crate) unsafe fn scan_prune_range_tids_impl(
             c,
             i,
             keep,
-            |lim, t, n, ok, eb| {
-                cseg_gorder_tids_try(CsegGorderTidsTryArgs {
-                    seg,
-                    col,
-                    lo,
-                    hi,
-                    limit: lim,
-                    tids: t,
-                    n,
-                    out: ok,
-                    err: eb,
+            |lim, t, n| {
+                host_out(false, |ok, eb| {
+                    cseg_gorder_tids_try(seg, col, lo, hi, lim, t, n, ok, eb)
                 })
             },
-            |lim, t, n, ok, eb| {
-                cseg_gorder_tids_group_range_try(CsegGorderTidsGroupRangeTryArgs {
-                    seg,
-                    col,
-                    lo,
-                    hi,
-                    limit: lim,
-                    tids: t,
-                    n,
-                    out: ok,
-                    err: eb,
-                })
-            },
+            |lim, t, n| cseg_gorder_tids_group_range_try(seg, col, lo, hi, lim, t, n),
         )
     }
 }

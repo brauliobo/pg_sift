@@ -3,10 +3,7 @@ use crate::amscan::key_to_tid_d;
 use crate::common::check_host_st;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::gorder::GWalkWinnersOut;
-use crate::engine::gorder_exec::{
-    SiftRsF1GwalkExecArgs, SiftRsF1OrderScanRowsArgs, sift_rs_f1_gwalk_exec,
-    sift_rs_f1_order_scan_rows,
-};
+use crate::engine::gorder_exec::{sift_rs_f1_gwalk_exec, sift_rs_f1_order_scan_rows};
 use crate::engine::pg::gorder::{
     BT_EQUAL, GORD_SCAN_MIN, GORD_SCAN_MULT, SIFT_CORDER_MAX_ROWS, SIFT_TOURN_MAX_KEYS,
     SiftF1GOrdKeepC, SiftF1GWalkShapeC, SiftF1GWinnersC, SiftRowsKeepC, TAG_CONST, TAG_OPER_EXPR,
@@ -144,22 +141,22 @@ pub unsafe extern "C" fn sift_rs_f1_ord_scan_rows(
 ) {
     unsafe {
         pg_result(index, || {
-            sift_rs_f1_order_scan_rows(SiftRsF1OrderScanRowsArgs {
-                spec: spec.cast(),
-                rows: rows.cast(),
-                totals: totals.cast(),
-                star: star.cast(),
+            sift_rs_f1_order_scan_rows(
+                spec.cast(),
+                rows.cast(),
+                totals.cast(),
+                star.cast(),
                 heap,
                 index,
-                keys: keys.cast(),
+                keys.cast(),
                 nkeys,
-                quals: quals.cast(),
+                quals.cast(),
                 snap,
-                stats: stats.cast(),
+                stats.cast(),
                 next_chunk,
                 chunk_arg,
-                keep: keep.cast(),
-            })
+                keep.cast(),
+            )
         });
     }
 }
@@ -361,16 +358,16 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
             let (mut w_out, mut answered) = (GWalkWinnersOut::default(), false);
             let mut eb2 = SiftErrBuf::default();
             let st = crate::guard::run_ffi(&mut eb2, || {
-                sift_rs_f1_gwalk_exec(SiftRsF1GwalkExecArgs {
+                sift_rs_f1_gwalk_exec(
                     cx,
-                    sh: ptr::from_ref(&sh).cast(),
+                    ptr::from_ref(&sh).cast(),
                     heap,
                     index,
-                    snap: snap.cast(),
-                    keep: ptr::null_mut(),
-                    w_out: &mut w_out,
-                    out_ok: &mut answered,
-                })
+                    snap.cast(),
+                    ptr::null_mut(),
+                    &mut w_out,
+                    &mut answered,
+                )
             });
             if st != SiftStatus::Ok || !answered {
                 let _ = table_close(heap, NO_LOCK);

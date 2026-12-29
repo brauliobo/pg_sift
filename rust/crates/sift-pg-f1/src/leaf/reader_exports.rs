@@ -6,8 +6,7 @@ use crate::reader::meta::sift_rs_f1_idx_scope_stats;
 use crate::scan::ColUnitC;
 use crate::scan::filter::sift_rs_col_filter;
 use crate::scan::point_scope::{
-    SiftRsScopeGroupsArgs, SiftRsScopeMembersArgs, sift_rs_scope_columns, sift_rs_scope_groups,
-    sift_rs_scope_members,
+    sift_rs_scope_columns, sift_rs_scope_groups, sift_rs_scope_members,
 };
 use crate::scan::read::ops::sift_rs_col_read;
 use crate::scan::source::ops::{
@@ -68,17 +67,7 @@ pub unsafe extern "C" fn sift_scope_groups(
 ) -> *mut i64 {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |o| {
-            sift_rs_scope_groups(SiftRsScopeGroupsArgs {
-                heap: h.cast(),
-                index: i.cast(),
-                ord,
-                km,
-                snap: sn,
-                keys: k,
-                nkeys: nk,
-                n,
-                out: o,
-            })
+            sift_rs_scope_groups(h.cast(), i.cast(), ord, km, sn, k, nk, n, o)
         })
     }
 }
@@ -94,17 +83,7 @@ pub unsafe extern "C" fn sift_scope_members(
 ) -> *mut i64 {
     unsafe {
         pg_global::result_out(ptr::null_mut(), |o| {
-            sift_rs_scope_members(SiftRsScopeMembersArgs {
-                heap: h.cast(),
-                index: i.cast(),
-                key_name: kn,
-                km,
-                snap: sn,
-                keys: k,
-                nkeys: nk,
-                n,
-                out: o,
-            })
+            sift_rs_scope_members(h.cast(), i.cast(), kn, km, sn, k, nk, n, o)
         })
     }
 }

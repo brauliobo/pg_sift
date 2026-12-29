@@ -18,7 +18,7 @@ use crate::pagg::opt_parse::{
     sift_cpagg_spec_parse,
 };
 use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
-use crate::root::am::{StmtNoteImplArgs, batch_hook_impl, sift_col_format_minor, stmt_note_impl};
+use crate::root::am::{batch_hook_impl, sift_col_format_minor, stmt_note_impl};
 use crate::root::pg_callbacks::{
     ACCESS_SHARE_LOCK, ERRCODE_FEATURE_NOT_SUPPORTED, ERRCODE_INVALID_PARAM, cstr_of,
     dir_read_snap, list_len, list_nth_ptr, opt_str, pg_error, pg_option_err, rel_meta_info, xid_op,
@@ -574,29 +574,17 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
     }
     Ok(())
 }
-pub(crate) struct RcFoldPreAddRsArgs<'a0> {
-    pub(crate) spec_p: *const SiftCPaggSpecC,
-    pub(crate) census_p: &'a0 SiftCPaggCensusC,
-    pub(crate) nsb: u32,
-    pub(crate) is_scope: bool,
-    pub(crate) rg: u32,
-    pub(crate) gu: u32,
-    pub(crate) sg: u32,
-    pub(crate) su: u32,
-    pub(crate) pre_p: *mut SiftColPreStatsC,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rc_fold_pre_add_rs(
-    RcFoldPreAddRsArgs {
-        spec_p,
-        census_p,
-        nsb,
-        is_scope,
-        rg,
-        gu,
-        sg,
-        su,
-        pre_p,
-    }: RcFoldPreAddRsArgs<'_>,
+    spec_p: *const SiftCPaggSpecC,
+    census_p: &SiftCPaggCensusC,
+    nsb: u32,
+    is_scope: bool,
+    rg: u32,
+    gu: u32,
+    sg: u32,
+    su: u32,
+    pre_p: *mut SiftColPreStatsC,
 ) {
     let (sp, cen, pre) = unsafe {
         (
@@ -724,21 +712,21 @@ pub(crate) unsafe fn stmt_note_pg_rs(qd: *mut c_void, late: bool) -> Result<(), 
                 }
             }
         }
-        let res = stmt_note_impl(StmtNoteImplArgs {
-            estate: estate.cast(),
-            speculative: spec,
-            updating: upd,
-            writing: wrt,
-            ending: end,
-            rels_ptr: rels_p.cast(),
-            nrels: nrels,
-            roots_ptr: if roots.is_empty() {
+        let res = stmt_note_impl(
+            estate.cast(),
+            spec,
+            upd,
+            wrt,
+            end,
+            rels_p.cast(),
+            nrels,
+            if roots.is_empty() {
                 ptr::null()
             } else {
                 roots.as_ptr()
             },
-            nroots: roots.len() as c_int,
-        });
+            roots.len() as c_int,
+        );
         if !rels_p.is_null() {
             let mut r_pf = pg_leaf!(RootMemory; i32s_0: 3, p0: rels_p);
             let _ = r_pf.try_call();
@@ -760,31 +748,18 @@ pub(crate) fn load_in_copy_rs() -> Result<(bool, bool), SiftError> {
         Ok((true, !r_tr.b0))
     }
 }
-pub(crate) struct AminsertExecRsArgs {
-    pub(crate) index: *mut HostRel,
-    pub(crate) values: *mut usize,
-    pub(crate) isnull: *mut bool,
-    pub(crate) heap_tid: *mut CItemPointerData,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) batch_seen: bool,
-    pub(crate) batch_stmts: c_int,
-    pub(crate) batch_updates: c_int,
-    pub(crate) batch_blind: bool,
-    pub(crate) batch_blind_copy: bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn aminsert_exec_rs(
-    AminsertExecRsArgs {
-        index,
-        values,
-        isnull,
-        heap_tid,
-        heap,
-        batch_seen,
-        batch_stmts,
-        batch_updates,
-        batch_blind,
-        batch_blind_copy,
-    }: AminsertExecRsArgs,
+    index: *mut HostRel,
+    values: *mut usize,
+    isnull: *mut bool,
+    heap_tid: *mut CItemPointerData,
+    heap: *mut HostRel,
+    batch_seen: bool,
+    batch_stmts: c_int,
+    batch_updates: c_int,
+    batch_blind: bool,
+    batch_blind_copy: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
         let imeta = rel_meta_info(index)?;

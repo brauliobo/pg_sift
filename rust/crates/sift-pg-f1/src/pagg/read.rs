@@ -586,28 +586,16 @@ fn leaves_within(have: &[i16], spec: &[i16], exact: bool) -> bool {
     }
     have.iter().all(|h| spec.contains(h))
 }
-#[derive(Debug)]
-pub struct SiftCpaggCensusArgs {
-    pub s: *const SiftColSchema,
-    pub spec: *const SiftCPaggSpecC,
-    pub minmax: bool,
-    pub blob: *const u8,
-    pub len: u32,
-    pub eblob: *const u8,
-    pub elen: u32,
-    pub c: *mut SiftCPaggCensusC,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cpagg_census(
-    SiftCpaggCensusArgs {
-        s,
-        spec,
-        minmax,
-        blob,
-        len,
-        eblob,
-        elen,
-        c,
-    }: SiftCpaggCensusArgs,
+    s: *const SiftColSchema,
+    spec: *const SiftCPaggSpecC,
+    minmax: bool,
+    blob: *const u8,
+    len: u32,
+    eblob: *const u8,
+    elen: u32,
+    c: *mut SiftCPaggCensusC,
 ) {
     unsafe {
         if s.is_null() || spec.is_null() || c.is_null() {

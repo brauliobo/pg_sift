@@ -7,7 +7,7 @@ use crate::common::host_out;
 use crate::common::zero_si;
 use crate::core::unit_read::sift_cunit_parse;
 use crate::core::{SIFT_COLENC_ISTR, SIFT_PAGEMASK_WORDS, SiftCChunkC, SiftCUnitViewC};
-use crate::pagg::rollup_read::{SiftCpaggCheckArgs, sift_cpagg_check, sift_cpagg_leaves};
+use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_leaves};
 use crate::pagg::super_leaf::{sift_cpagg_super_cube, sift_cpagg_super_leaf};
 use crate::pagg::types::{
     SIFT_CAGG_SUMSQ_OVF, SiftCAggC, SiftCSuperLeafC, sift_cdsets_build, sift_cdsets_leaves,
@@ -279,32 +279,32 @@ unsafe fn verify_key_cube(
             }
         }
         if (!x.is_empty() || !e.is_empty())
-            && !sift_cpagg_check(SiftCpaggCheckArgs {
-                s: s.schema,
-                cols: cols.as_ptr(),
-                nrows: rows,
-                blob: x.as_ptr(),
-                len: x.len() as u32,
-                eblob: e.as_ptr(),
-                elen: e.len() as u32,
-                format: i32::from(s.entry.format),
-            })
+            && !sift_cpagg_check(
+                s.schema,
+                cols.as_ptr(),
+                rows,
+                x.as_ptr(),
+                x.len() as u32,
+                e.as_ptr(),
+                e.len() as u32,
+                i32::from(s.entry.format),
+            )
         {
             return Err(seg_corrupt(format!(
                 "The dims and the rollup of the rows of key group {k} differ from the rows of its units."
             )));
         }
         if !dc.is_empty()
-            && !sift_cpagg_check(SiftCpaggCheckArgs {
-                s: s.schema,
-                cols: cols.as_ptr(),
-                nrows: rows,
-                blob: dc.as_ptr(),
-                len: dc.len() as u32,
-                eblob: ptr::null(),
-                elen: 0,
-                format: i32::from(s.entry.format),
-            })
+            && !sift_cpagg_check(
+                s.schema,
+                cols.as_ptr(),
+                rows,
+                dc.as_ptr(),
+                dc.len() as u32,
+                ptr::null(),
+                0,
+                i32::from(s.entry.format),
+            )
         {
             return Err(seg_corrupt(format!(
                 "The cells of days of key group {k} differ from the rows of its units."

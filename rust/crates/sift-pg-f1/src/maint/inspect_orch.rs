@@ -61,7 +61,7 @@ pub(crate) unsafe fn sift_rs_maint_stats_scan(
                 out.dead_rows += (e.ndocs.saturating_sub(live)) as i64;
             } else if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
                 let (mut nr, mut np) = (0u64, 0u64);
-                (sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np))?;
+                (sift_rs_cwbuf_summary(index, core::ptr::from_ref(e).cast(), &mut nr, &mut np))?;
                 out.buffered_rows += nr as i64;
             }
         }
@@ -139,33 +139,19 @@ pub(crate) unsafe fn sift_rs_maint_repair_scan(
         Ok(())
     }
 }
-pub(crate) struct SiftRsMaintIndexInfoScanArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) mcxt: *mut HostMemCtx,
-    pub(crate) segs: &'a0 [SiftSegEntry],
-    pub(crate) plain_segs: *mut SiftSegEntry,
-    pub(crate) nplain_out: *mut c_int,
-    pub(crate) rows_out: &'a1 mut i64,
-    pub(crate) bytes_out: &'a2 mut i64,
-    pub(crate) units_out: &'a3 mut i64,
-    pub(crate) pb_out: &'a4 mut i64,
-    pub(crate) pu_out: &'a5 mut i64,
-    pub(crate) nwbuf_out: &'a6 mut c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_index_info_scan(
-    SiftRsMaintIndexInfoScanArgs {
-        index,
-        mcxt,
-        segs,
-        plain_segs,
-        nplain_out,
-        rows_out,
-        bytes_out,
-        units_out,
-        pb_out,
-        pu_out,
-        nwbuf_out,
-    }: SiftRsMaintIndexInfoScanArgs<'_, '_, '_, '_, '_, '_, '_>,
+    index: *mut HostRel,
+    mcxt: *mut HostMemCtx,
+    segs: &[SiftSegEntry],
+    plain_segs: *mut SiftSegEntry,
+    nplain_out: *mut c_int,
+    rows_out: &mut i64,
+    bytes_out: &mut i64,
+    units_out: &mut i64,
+    pb_out: &mut i64,
+    pu_out: &mut i64,
+    nwbuf_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut rows, mut bytes, mut units, mut pb, mut pu) = (0i64, 0i64, 0i64, 0i64, 0i64);
@@ -210,12 +196,13 @@ pub(crate) unsafe fn sift_rs_maint_index_info_scan(
         Ok(())
     }
 }
-pub(crate) struct SiftRsMaintLeavesScanArgs<'a0> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) mcxt: *mut HostMemCtx,
-    pub(crate) sc: *const SiftColSchema,
-    pub(crate) segs: &'a0 [SiftSegEntry],
-    pub(crate) unit_tally_cb: unsafe fn(
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn sift_rs_maint_leaves_scan(
+    index: *mut HostRel,
+    mcxt: *mut HostMemCtx,
+    sc: *const SiftColSchema,
+    segs: &[SiftSegEntry],
+    unit_tally_cb: unsafe fn(
         rec: *const u8,
         len: u32,
         sc: *const SiftColSchema,
@@ -223,23 +210,10 @@ pub(crate) struct SiftRsMaintLeavesScanArgs<'a0> {
         by: *mut i64,
         ok_out: *mut bool,
     ),
-    pub(crate) ch: *mut i64,
-    pub(crate) by: *mut i64,
-    pub(crate) dn: *mut i64,
-    pub(crate) db: *mut i64,
-}
-pub(crate) unsafe fn sift_rs_maint_leaves_scan(
-    SiftRsMaintLeavesScanArgs {
-        index,
-        mcxt,
-        sc,
-        segs,
-        unit_tally_cb,
-        ch,
-        by,
-        dn,
-        db,
-    }: SiftRsMaintLeavesScanArgs<'_>,
+    ch: *mut i64,
+    by: *mut i64,
+    dn: *mut i64,
+    db: *mut i64,
 ) -> Result<(), SiftError> {
     unsafe {
         let ncols = (*sc).ncols.max(0) as usize;
@@ -288,7 +262,7 @@ pub(crate) unsafe fn sift_rs_maint_buf_rows(
         for e in segs {
             if e.kind == SIFT_SEG_WBUF_OPEN || e.kind == SIFT_SEG_WBUF_SEALED {
                 let (mut nr, mut np) = (0u64, 0u64);
-                (sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np))?;
+                (sift_rs_cwbuf_summary(index, core::ptr::from_ref(e).cast(), &mut nr, &mut np))?;
                 buf += nr;
             }
         }
@@ -346,7 +320,7 @@ pub(crate) unsafe fn sift_rs_maint_segments_sql(
                 nl[10] = e.format < SIFT_COL_FORMAT_M1;
             } else {
                 let (mut nr, mut np) = (0u64, 0u64);
-                (sift_rs_cwbuf_summary(index, e as *const _ as *const _, &mut nr, &mut np))?;
+                (sift_rs_cwbuf_summary(index, core::ptr::from_ref(e).cast(), &mut nr, &mut np))?;
                 v[2] = nr as usize;
                 v[3] = (np * (BLCKSZ as u64)) as usize;
                 for k in [4, 5, 6, 7, 8, 9, 11] {

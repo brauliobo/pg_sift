@@ -94,27 +94,16 @@ fn get_varint64_n(buf: &[u8]) -> Option<(u64, &[u8])> {
     }
     None
 }
-pub(crate) struct SegPointListReadVecArgs<'a0, 'a1, 'a2> {
-    pub(crate) seg: *mut SiftColSegmentC,
-    pub(crate) col: c_int,
-    pub(crate) pl: &'a0 PointLeafC,
-    pub(crate) off: u32,
-    pub(crate) max: u64,
-    pub(crate) room: u32,
-    pub(crate) cnt_out: &'a1 mut u32,
-    pub(crate) nwords_out: Option<&'a2 mut u32>,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_point_list_read_vec(
-    SegPointListReadVecArgs {
-        seg,
-        col,
-        pl,
-        off,
-        max,
-        room,
-        cnt_out,
-        nwords_out,
-    }: SegPointListReadVecArgs<'_, '_, '_>,
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    pl: &PointLeafC,
+    off: u32,
+    max: u64,
+    room: u32,
+    cnt_out: &mut u32,
+    nwords_out: Option<&mut u32>,
 ) -> Result<Option<Vec<u64>>, SiftError> {
     unsafe {
         if off >= pl.words || pl.words - off < 2 {
@@ -387,16 +376,16 @@ pub(crate) fn seg_tid_slot_read_impl(a: &mut TidAccC, slot: u64) -> Result<(), S
             u32::MAX
         };
         let (mut cnt, mut nwords) = (0u32, 0u32);
-        let codes = seg_point_list_read_vec(SegPointListReadVecArgs {
-            seg: a.seg,
-            col: a.col,
+        let codes = seg_point_list_read_vec(
+            a.seg,
+            a.col,
             pl,
-            off: (pay >> 16) as u32,
-            max: (1u64 << 41) - 1,
+            (pay >> 16) as u32,
+            (1u64 << 41) - 1,
             room,
-            cnt_out: &mut cnt,
-            nwords_out: Some(&mut nwords),
-        })?;
+            &mut cnt,
+            Some(&mut nwords),
+        )?;
         a.words += nwords;
         let Some(codes) = codes else {
             a.over = true;
@@ -411,29 +400,17 @@ pub(crate) fn seg_tid_slot_read_impl(a: &mut TidAccC, slot: u64) -> Result<(), S
         Ok(())
     }
 }
-pub(crate) struct PointTidsImplArgs<'a0, 'a1> {
-    pub(crate) seg: *mut SiftColSegmentC,
-    pub(crate) col: c_int,
-    pub(crate) keys: *const i64,
-    pub(crate) nkeys: c_int,
-    pub(crate) keep: *const u64,
-    pub(crate) limit: u32,
-    pub(crate) seen: *mut u64,
-    pub(crate) tids_out: &'a0 mut *mut u64,
-    pub(crate) ntids_out: &'a1 mut u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn point_tids_impl(
-    PointTidsImplArgs {
-        seg,
-        col,
-        keys,
-        nkeys,
-        keep,
-        limit,
-        seen,
-        tids_out,
-        ntids_out,
-    }: PointTidsImplArgs<'_, '_>,
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    keys: *const i64,
+    nkeys: c_int,
+    keep: *const u64,
+    limit: u32,
+    seen: *mut u64,
+    tids_out: &mut *mut u64,
+    ntids_out: &mut u32,
 ) -> Result<bool, SiftError> {
     unsafe {
         let pl_arr = seg_points_read_impl(seg)?;
@@ -538,43 +515,21 @@ pub(crate) unsafe fn point_tids_impl(
     }
 }
 /* ---------- FFI entrypoints ---------- */
-#[derive(Debug)]
-pub struct SiftRsSegPointListReadArgs<'a0, 'a1, 'a2, 'a3> {
-    pub seg: *mut SiftColSegmentC,
-    pub col: c_int,
-    pub pl: &'a0 PointLeafC,
-    pub off: u32,
-    pub max: u64,
-    pub room: u32,
-    pub cnt: &'a1 mut u32,
-    pub nwords: &'a2 mut u32,
-    pub out: &'a3 mut *mut u64,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_seg_point_list_read(
-    SiftRsSegPointListReadArgs {
-        seg,
-        col,
-        pl,
-        off,
-        max,
-        room,
-        cnt,
-        nwords,
-        out,
-    }: SiftRsSegPointListReadArgs<'_, '_, '_, '_>,
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    pl: &PointLeafC,
+    off: u32,
+    max: u64,
+    room: u32,
+    cnt: &mut u32,
+    nwords: &mut u32,
+    out: &mut *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
         let (mut c, mut nw) = (0u32, 0u32);
-        let vec = seg_point_list_read_vec(SegPointListReadVecArgs {
-            seg,
-            col,
-            pl,
-            off,
-            max,
-            room,
-            cnt_out: &mut c,
-            nwords_out: Some(&mut nw),
-        })?;
+        let vec = seg_point_list_read_vec(seg, col, pl, off, max, room, &mut c, Some(&mut nw))?;
         {
             *cnt = c;
             *nwords = nw;
@@ -644,16 +599,16 @@ pub(crate) unsafe fn sift_rs_cseg_point_rows(
                 if (payload & SIFT_CPOINT_LIST as u32) != 0 && pl.zrows {
                     let mut cnt = 0u32;
                     let room = SIFT_CPOINT_MAX_ROWS.saturating_sub(r.len() as u32);
-                    let code = seg_point_list_read_vec(SegPointListReadVecArgs {
+                    let code = seg_point_list_read_vec(
                         seg,
                         col,
                         pl,
-                        off: payload & !SIFT_CPOINT_LIST as u32,
-                        max: u64::from(total - 1),
+                        payload & !SIFT_CPOINT_LIST as u32,
+                        u64::from(total - 1),
                         room,
-                        cnt_out: &mut cnt,
-                        nwords_out: None,
-                    })?;
+                        &mut cnt,
+                        None,
+                    )?;
                     let Some(code) = code else {
                         over = true;
                         return Ok(());
@@ -789,16 +744,16 @@ pub unsafe fn sift_rs_cseg_point_has(
             let off = payload & !SIFT_CPOINT_LIST as u32;
             if pl.zrows {
                 let mut cnt = 0u32;
-                let code = seg_point_list_read_vec(SegPointListReadVecArgs {
+                let code = seg_point_list_read_vec(
                     seg,
                     col,
                     pl,
                     off,
-                    max: SIFT_CPOINT_SEG_ROWS - 1,
-                    room: u32::MAX,
-                    cnt_out: &mut cnt,
-                    nwords_out: None,
-                })?
+                    SIFT_CPOINT_SEG_ROWS - 1,
+                    u32::MAX,
+                    &mut cnt,
+                    None,
+                )?
                 .unwrap_or_default();
                 found |= code.binary_search(&u64::from(row)).is_ok();
                 return Ok(());
@@ -848,40 +803,29 @@ pub unsafe fn sift_rs_cseg_point_is_tid(
         Ok(())
     }
 }
-pub(crate) struct SiftRsCsegPointTidsArgs<'a0, 'a1> {
-    pub(crate) seg: *mut SiftColSegmentC,
-    pub(crate) col: c_int,
-    pub(crate) keys: *const i64,
-    pub(crate) nkeys: c_int,
-    pub(crate) keep: *const u64,
-    pub(crate) tids: &'a0 mut *mut u64,
-    pub(crate) ntids: &'a1 mut u32,
-    pub(crate) out: *mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_cseg_point_tids(
-    SiftRsCsegPointTidsArgs {
-        seg,
-        col,
-        keys,
-        nkeys,
-        keep,
-        tids,
-        ntids,
-        out,
-    }: SiftRsCsegPointTidsArgs<'_, '_>,
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    keys: *const i64,
+    nkeys: c_int,
+    keep: *const u64,
+    tids: &mut *mut u64,
+    ntids: &mut u32,
+    out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let ok = point_tids_impl(PointTidsImplArgs {
+        let ok = point_tids_impl(
             seg,
             col,
             keys,
             nkeys,
             keep,
-            limit: SIFT_CPOINT_MAX_ROWS,
-            seen: ptr::null_mut(),
-            tids_out: tids,
-            ntids_out: ntids,
-        })?;
+            SIFT_CPOINT_MAX_ROWS,
+            ptr::null_mut(),
+            tids,
+            ntids,
+        )?;
         *out = ok;
         Ok(())
     }

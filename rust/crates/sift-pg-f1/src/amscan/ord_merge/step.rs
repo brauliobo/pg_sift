@@ -327,37 +327,22 @@ pub(crate) unsafe fn ordm_state_impl(
         Ok(ex)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsOrdmOpenFromArgs<'a0> {
-    pub prev: *mut SiftOrdMergeC,
-    pub src: *mut crate::abi::src::SiftColSourceC,
-    pub leaf: c_int,
-    pub rows: c_int,
-    pub desc: bool,
-    pub nulls_first: bool,
-    pub collid: u32,
-    pub b: *const SiftOrdBoundC,
-    pub cxt: *mut HostMemCtx,
-    pub out: *mut *mut SiftOrdMergeC,
-    pub err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ordm_open_from(
-    SiftRsOrdmOpenFromArgs {
-        prev,
-        src,
-        leaf,
-        rows,
-        desc,
-        nulls_first,
-        collid,
-        b,
-        cxt,
-        out,
-        err,
-    }: SiftRsOrdmOpenFromArgs<'_>,
+    prev: *mut SiftOrdMergeC,
+    src: *mut crate::abi::src::SiftColSourceC,
+    leaf: c_int,
+    rows: c_int,
+    desc: bool,
+    nulls_first: bool,
+    collid: u32,
+    b: *const SiftOrdBoundC,
+    cxt: *mut HostMemCtx,
+    out: *mut *mut SiftOrdMergeC,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        match ordm_open_from_impl(OrdmOpenFromImplArgs {
+        match ordm_open_from_impl(
             prev,
             src,
             leaf,
@@ -368,7 +353,7 @@ pub unsafe fn sift_rs_ordm_open_from(
             b,
             cxt,
             err,
-        }) {
+        ) {
             Ok(g) => {
                 *out = g;
                 SiftStatus::Ok
@@ -411,41 +396,18 @@ pub unsafe fn sift_rs_ordm_state(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsOrdmValuesArgs<'a0> {
-    pub g: *const SiftOrdMergeC,
-    pub leaf: c_int,
-    pub seg: *const c_int,
-    pub tid: *const u64,
-    pub n: u32,
-    pub val: *mut i64,
-    pub st_arr: *mut u8,
-    pub err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ordm_values(
-    SiftRsOrdmValuesArgs {
-        g,
-        leaf,
-        seg,
-        tid,
-        n,
-        val,
-        st_arr,
-        err,
-    }: SiftRsOrdmValuesArgs<'_>,
+    g: *const SiftOrdMergeC,
+    leaf: c_int,
+    seg: *const c_int,
+    tid: *const u64,
+    n: u32,
+    val: *mut i64,
+    st_arr: *mut u8,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        sift_rs_col_gorder_values(SiftRsColGorderValuesArgs {
-            src: (*g).src,
-            col: leaf,
-            seg_arr: seg,
-            tid,
-            n,
-            val,
-            st_arr,
-            err,
-        })
-    }
+    unsafe { sift_rs_col_gorder_values((*g).src, leaf, seg, tid, n, val, st_arr, err) }
 }
 pub unsafe fn sift_ordm_compact(g: *const SiftOrdMergeC) -> bool {
     unsafe {

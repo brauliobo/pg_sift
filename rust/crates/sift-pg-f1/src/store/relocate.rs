@@ -208,31 +208,18 @@ fn relocation_page_type(entry: &CSiftSegEntry, blk: u32, data: bool) -> u16 {
         SiftPageType::Live as u16
     }
 }
-pub(crate) struct SiftRsF1StoreRelocateArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) wt: *mut c_void,
-    pub(crate) entry_ptr: *const CSiftSegEntry,
-    pub(crate) old_ptr: *const CSiftExtent,
-    pub(crate) n: i32,
-    pub(crate) limit: u32,
-    pub(crate) budget: u64,
-    pub(crate) entry_new_out: *mut CSiftSegEntry,
-    pub(crate) relocate_page: *const c_void,
-    pub(crate) written_out: &'a0 mut u64,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_store_relocate(
-    SiftRsF1StoreRelocateArgs {
-        rel,
-        wt,
-        entry_ptr,
-        old_ptr,
-        n,
-        limit,
-        budget,
-        entry_new_out,
-        relocate_page,
-        written_out,
-    }: SiftRsF1StoreRelocateArgs<'_>,
+    rel: *mut HostRel,
+    wt: *mut c_void,
+    entry_ptr: *const CSiftSegEntry,
+    old_ptr: *const CSiftExtent,
+    n: i32,
+    limit: u32,
+    budget: u64,
+    entry_new_out: *mut CSiftSegEntry,
+    relocate_page: *const c_void,
+    written_out: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
         {
@@ -279,21 +266,19 @@ pub(crate) unsafe fn sift_rs_f1_store_relocate(
                     ))?;
                     sift_pg_base::guard::call_host(|__err| {
                         sift_f1s_remap_page_try(
-                            crate::store::space_relocation::F1sRemapPageRsArgs {
-                                raw_page: page.as_mut_ptr(),
-                                ptype,
-                                generation,
-                                data_ext: if data_ext.is_empty() {
-                                    ptr::null()
-                                } else {
-                                    data_ext.as_ptr()
-                                },
-                                ndata: data_ext.len() as i32,
-                                map: (&raw const plan.map).cast::<c_void>(),
-                                reloc_cb: relocate_page,
-                                call_cb,
-                                err: __err,
+                            page.as_mut_ptr(),
+                            ptype,
+                            generation,
+                            if data_ext.is_empty() {
+                                ptr::null()
+                            } else {
+                                data_ext.as_ptr()
                             },
+                            data_ext.len() as i32,
+                            (&raw const plan.map).cast::<c_void>(),
+                            relocate_page,
+                            call_cb,
+                            __err,
                         )
                     })?;
                     { sift_f1s_wt_put_page_try(wt, plan.fresh[i].start + j, page.as_ptr()) }?;
@@ -446,31 +431,18 @@ where
     }
     Ok((parts, ndata))
 }
-pub(crate) struct ShiftFinishArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) wt: *mut c_void,
-    pub(crate) entry: &'a0 CSiftSegEntry,
-    pub(crate) orig_extents: &'a1 [CSiftExtent],
-    pub(crate) hdrcopy: &'a2 mut [u8; SIFT_BLCKSZ],
-    pub(crate) parts: &'a3 mut [ShiftPart],
-    pub(crate) newhdr: u32,
-    pub(crate) entry_new_out: *mut CSiftSegEntry,
-    pub(crate) release_out: *mut *mut CSiftExtent,
-    pub(crate) nrelease_out: *mut i32,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn shift_finish(
-    ShiftFinishArgs {
-        rel,
-        wt,
-        entry,
-        orig_extents,
-        hdrcopy,
-        parts,
-        newhdr,
-        entry_new_out,
-        release_out,
-        nrelease_out,
-    }: ShiftFinishArgs<'_, '_, '_, '_>,
+    rel: *mut HostRel,
+    wt: *mut c_void,
+    entry: &CSiftSegEntry,
+    orig_extents: &[CSiftExtent],
+    hdrcopy: &mut [u8; SIFT_BLCKSZ],
+    parts: &mut [ShiftPart],
+    newhdr: u32,
+    entry_new_out: *mut CSiftSegEntry,
+    release_out: *mut *mut CSiftExtent,
+    nrelease_out: *mut i32,
 ) -> Result<u64, SiftError> {
     unsafe {
         let mut copy = [0u8; SIFT_BLCKSZ];
@@ -556,10 +528,6 @@ pub(crate) fn shift_finish(
         Ok((moved + 1) * (SIFT_BLCKSZ as u64))
     }
 }
-pub(crate) struct SiftRsF1StoreShiftArgs {
-    pub(crate) nrelease_out: *mut i32,
-    pub(crate) written_out: *mut u64,
-}
 pub(crate) unsafe fn sift_rs_f1_store_shift(
     rel: *mut HostRel,
     wt: *mut c_void,
@@ -567,10 +535,8 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
     budget: u64,
     entry_new_out: *mut CSiftSegEntry,
     release_out: *mut *mut CSiftExtent,
-    SiftRsF1StoreShiftArgs {
-        nrelease_out,
-        written_out,
-    }: SiftRsF1StoreShiftArgs,
+    nrelease_out: *mut i32,
+    written_out: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
         debug_assert!(is_space_exclusive());
@@ -666,18 +632,18 @@ pub(crate) unsafe fn sift_rs_f1_store_shift(
         })();
         set_space_limit(INVALID_BLOCK_NUMBER);
         res?;
-        let bytes = shift_finish(ShiftFinishArgs {
+        let bytes = shift_finish(
             rel,
             wt,
             entry,
-            orig_extents: &orig_ext,
-            hdrcopy: &mut hdrcopy,
-            parts: &mut parts,
+            &orig_ext,
+            &mut hdrcopy,
+            &mut parts,
             newhdr,
             entry_new_out,
             release_out,
             nrelease_out,
-        })?;
+        )?;
         *written_out = bytes;
         Ok(())
     }

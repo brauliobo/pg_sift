@@ -28,16 +28,7 @@ pub(crate) unsafe fn sift_rs_f1_open_reader(
         };
         if is_table {
             sift_pg_base::guard::call_host(|__err| {
-                rd_open_try(RdOpenTryArgs {
-                    rd,
-                    heap: rels.heap,
-                    index: ptr::null_mut(),
-                    snap,
-                    cx,
-                    view,
-                    out,
-                    err: __err,
-                })
+                rd_open_try(rd, rels.heap, ptr::null_mut(), snap, cx, view, out, __err)
             })?;
             return Ok(());
         }

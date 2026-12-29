@@ -83,29 +83,17 @@ pub(crate) unsafe fn sift_rs_f1_idx_dict_match(
     }?;
     Ok(())
 }
-pub(crate) struct SiftRsF1IdxFilterTextArgs {
-    pub(crate) impl_ptr: *mut SiftF1IdxC,
-    pub(crate) unit: *const SiftSrcUnitC,
-    pub(crate) leaf: c_int,
-    pub(crate) op: c_int,
-    pub(crate) c: *const SiftColValueC,
-    pub(crate) negate: bool,
-    pub(crate) bits: *mut u64,
-    pub(crate) left: *mut bool,
-    pub(crate) out: *mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
-    SiftRsF1IdxFilterTextArgs {
-        impl_ptr,
-        unit,
-        leaf,
-        op,
-        c,
-        negate,
-        bits,
-        left,
-        out,
-    }: SiftRsF1IdxFilterTextArgs,
+    impl_ptr: *mut SiftF1IdxC,
+    unit: *const SiftSrcUnitC,
+    leaf: c_int,
+    op: c_int,
+    c: *const SiftColValueC,
+    negate: bool,
+    bits: *mut u64,
+    left: *mut bool,
+    out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
@@ -114,16 +102,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_text(
             return Ok(());
         }
         let handled = host_out(false, |output, err| {
-            sift_rs_col_unit_filter_inline_text(SiftRsColUnitFilterInlineTextArgs {
-                unit: &r.unit,
-                col: leaf,
-                op,
-                c,
-                negate,
-                bits,
-                out: output,
-                err,
-            })
+            sift_rs_col_unit_filter_inline_text(&r.unit, leaf, op, c, negate, bits, output, err)
         })?;
         if !handled {
             *out = false;
@@ -146,16 +125,8 @@ pub(crate) unsafe fn sift_rs_f1_idx_filter_types(
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
         let l = &*(*r.lay).leaf.add(leaf as usize);
-        let k = srcsel_filter_types_impl(SrcselFilterTypesImplArgs {
-            a: &r.sel,
-            cs: r.cs,
-            cu: &r.unit,
-            col: leaf,
-            typid: l.typid,
-            astext: l.astext,
-            types,
-            bits,
-        })?;
+        let k =
+            srcsel_filter_types_impl(&r.sel, r.cs, &r.unit, leaf, l.typid, l.astext, types, bits)?;
         *known = k;
         *out = sift_srcsel_rows_left(bits, (*unit).nrow as u32);
         Ok(())
@@ -257,17 +228,17 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_hist(
         let r = &mut *(impl_ptr as *mut SiftF1IdxC);
         let hcx = unit_cx(r)?;
         let def = &*crate::scan::source::ops::sift_col_def(r.cs.cast(), dim % SIFT_SRC_CAL);
-        let ok = f1_unit_hist_impl(F1UnitHistImplArgs {
-            unit: &r.unit,
-            col: dim,
+        let ok = f1_unit_hist_impl(
+            &r.unit,
+            dim,
             def,
-            mcxt: hcx,
-            col_of_leaf: ptr::null(),
-            leaf_of_col: ptr::null(),
-            need: &*need,
-            hdict: &mut r.hdict,
-            h: &mut *h,
-        })?;
+            hcx,
+            ptr::null(),
+            ptr::null(),
+            &*need,
+            &mut r.hdict,
+            &mut *h,
+        )?;
         *out = ok;
         Ok(())
     }
@@ -283,16 +254,16 @@ pub(crate) unsafe fn sift_rs_f1_idx_unit_rollup(
     unsafe {
         let r = &mut *(impl_ptr as *mut SiftF1IdxC);
         let hcx = unit_cx(r)?;
-        let ok = f1_unit_rollup_impl(F1UnitRollupImplArgs {
-            unit: &r.unit,
+        let ok = f1_unit_rollup_impl(
+            &r.unit,
             list,
-            mcxt: hcx,
-            col_of_leaf: ptr::null(),
-            leaf_of_col: ptr::null(),
+            hcx,
+            ptr::null(),
+            ptr::null(),
             need,
-            rdict: r.rdict.as_mut_ptr(),
-            r: &mut *out_r,
-        })?;
+            r.rdict.as_mut_ptr(),
+            &mut *out_r,
+        )?;
         *out = ok;
         Ok(())
     }
@@ -400,27 +371,16 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_elem_count(
         Ok(())
     }
 }
-pub(crate) struct SiftRsF1IdxSegRangeCountArgs {
-    pub(crate) impl_ptr: *mut SiftF1IdxC,
-    pub(crate) _unit: *const SiftSrcUnitC,
-    pub(crate) leaf: c_int,
-    pub(crate) range: *const c_void,
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) rows: *mut u64,
-    pub(crate) read: *mut *mut c_void,
-    pub(crate) out: *mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_idx_seg_range_count(
-    SiftRsF1IdxSegRangeCountArgs {
-        impl_ptr,
-        _unit,
-        leaf,
-        range,
-        cx,
-        rows,
-        read,
-        out,
-    }: SiftRsF1IdxSegRangeCountArgs,
+    impl_ptr: *mut SiftF1IdxC,
+    _unit: *const SiftSrcUnitC,
+    leaf: c_int,
+    range: *const c_void,
+    cx: *mut HostMemCtx,
+    rows: *mut u64,
+    read: *mut *mut c_void,
+    out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let r = &*(impl_ptr as *const SiftF1IdxC);
@@ -429,16 +389,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_seg_range_count(
             return Ok(());
         }
         sift_pg_base::guard::call_host(|__err| {
-            sift_rs_col_unit_seg_range(SiftRsColUnitSegRangeArgs {
-                unit: &r.unit,
-                col: leaf,
-                r: range.cast(),
-                cx,
-                rows,
-                read_bms: read,
-                out,
-                err: __err,
-            })
+            sift_rs_col_unit_seg_range(&r.unit, leaf, range.cast(), cx, rows, read, out, __err)
         })?;
         Ok(())
     }

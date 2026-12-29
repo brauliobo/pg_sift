@@ -46,7 +46,6 @@ use sift_pg_base::pg_leaf;
 use sift_pg_base::zero::FromZeros;
 const F1_TEXTLIKE_OID: u32 = 850;
 pub(crate) use crate::engine::pg::cube_rd::{
-    SiftCpgF1rdSegCountArgs, SiftCpgF1rdUnitHistArgs, SiftCpgF1rdUnitRollupArgs,
     sift_cpg_f1_agg_merge_cells, sift_cpg_f1_agg_merge_dist, sift_cpg_f1_agg_sketch_acc,
     sift_cpg_f1_agg_takes_cells, sift_cpg_f1_leaf_typid_text, sift_cpg_f1_pre_stats_ratio,
     sift_cpg_f1_preagg_rollups, sift_cpg_f1_sink_offer, sift_cpg_f1_stats_add,

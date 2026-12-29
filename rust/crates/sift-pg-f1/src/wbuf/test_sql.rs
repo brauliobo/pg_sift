@@ -6,8 +6,7 @@ use crate::core::{SIFT_COL_DICT_MAX_ENTRY, SiftColBatchC};
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use crate::table::col::dict::SiftColValueC;
 use crate::wbuf::batches::{
-    SiftRsCwbufBatchesKeysArgs, SiftRsCwbufBatchesSharedArgs, sift_rs_cwbuf_batches,
-    sift_rs_cwbuf_batches_keys, sift_rs_cwbuf_batches_shared,
+    sift_rs_cwbuf_batches, sift_rs_cwbuf_batches_keys, sift_rs_cwbuf_batches_shared,
 };
 use crate::wbuf::core_wbuf::sift_rs_cwbuf_append;
 use crate::wbuf::lookup::{
@@ -517,17 +516,17 @@ pub unsafe fn sift_rs_test_wbuf_batches(
             let mut nb: c_int = 0;
             let mut bs = ptr::null_mut();
             if shared {
-                sift_rs_cwbuf_batches_shared(SiftRsCwbufBatchesSharedArgs {
+                sift_rs_cwbuf_batches_shared(
                     index,
-                    entry: &*e,
-                    schema: sc,
-                    dirver: ver,
+                    &*e,
+                    sc,
+                    ver,
                     mcxt,
-                    n: &mut nb,
-                    tok: ptr::null_mut(),
-                    stamp: ptr::null_mut(),
-                    out: &mut bs,
-                })?;
+                    &mut nb,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    &mut bs,
+                )?;
             } else {
                 sift_rs_cwbuf_batches(index, e, sc, mcxt, &mut nb, ptr::null_mut(), &mut bs)?;
             }
@@ -622,19 +621,19 @@ pub unsafe fn sift_rs_test_wbuf_keyed(
             }
             let mut nb: c_int = 0;
             let (mut partial, mut bs) = (false, ptr::null_mut());
-            (sift_rs_cwbuf_batches_keys(SiftRsCwbufBatchesKeysArgs {
+            (sift_rs_cwbuf_batches_keys(
                 index,
-                eref: &*e,
-                schema: sc,
-                dirver: snap_ver,
-                keys: if any_range { &keys } else { ptr::null() },
+                &*e,
+                sc,
+                snap_ver,
+                if any_range { &keys } else { ptr::null() },
                 mcxt,
-                n: &mut nb,
-                tok: ptr::null_mut(),
-                stamp: ptr::null_mut(),
-                partial: &mut partial,
-                out: &mut bs,
-            }))?;
+                &mut nb,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut partial,
+                &mut bs,
+            ))?;
             let mut row = SiftColRowC::default();
             for &b in sift_pg_base::guard::opt_slice(bs, nb.max(0) as usize) {
                 let nrows = (*b).nrows;

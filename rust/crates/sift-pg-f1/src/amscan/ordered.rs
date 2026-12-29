@@ -131,16 +131,14 @@ unsafe fn ord_spill(o: *mut ColOrd, err: &mut SiftErrBuf) -> Result<(), SiftStat
         ord_spill_visit();
         let mem_kb = ord_work_mem_kb().saturating_sub(ord_held(&*o) / 1024);
         check_status(ord_sort_begin_pg_try(
-            crate::amscan::pg::OrdSortBeginPgTryArgs {
-                cxt: (*o).cxt,
-                desc: (*o).desc,
-                pair: (*o).pair,
-                mem_kb,
-                sort_out: &mut (*o).sort,
-                sput_out: &mut (*o).sput,
-                sget_out: &mut (*o).sget,
-                err,
-            },
+            (*o).cxt,
+            (*o).desc,
+            (*o).pair,
+            mem_kb,
+            &mut (*o).sort,
+            &mut (*o).sput,
+            &mut (*o).sget,
+            err,
         ))?;
         for r in 0..(*o).npairs as usize {
             let p = *(*o).pairs.add(r);
@@ -307,24 +305,24 @@ unsafe fn ord_sort(
     unsafe {
         let (mut n, mut tids, mut vals, mut isnull) = (0u32, ptr::null(), ptr::null(), ptr::null());
         let (mut vals2, mut isnull2) = (ptr::null(), ptr::null());
-        while unordered_batch_impl(crate::amscan::core::UnorderedBatchImplArgs {
-            scan: scan,
-            n: &mut n,
-            tids: &mut tids,
-            vals: &mut vals,
-            nulls: &mut isnull,
-            vals2: if (*o).pair {
+        while unordered_batch_impl(
+            scan,
+            &mut n,
+            &mut tids,
+            &mut vals,
+            &mut isnull,
+            if (*o).pair {
                 &mut vals2
             } else {
                 ptr::null_mut()
             },
-            nulls2: if (*o).pair {
+            if (*o).pair {
                 &mut isnull2
             } else {
                 ptr::null_mut()
             },
-            err: err,
-        })? {
+            err,
+        )? {
             for r in 0..n {
                 let tid = tid_to_key_d(&*tids.add(r as usize));
                 if (*o).pair {
@@ -387,18 +385,18 @@ unsafe fn ord_next_group(o: *mut ColOrd, err: &mut SiftErrBuf) -> Result<bool, S
         b.pinleaf[0] = (*o).gleaf;
         b.pinval[0] = (*o).gcur;
         (*o).gsel ^= 1;
-        (*o).g = ordm_open_from_impl(crate::amscan::ord_merge::OrdmOpenFromImplArgs {
+        (*o).g = ordm_open_from_impl(
             prev,
-            src: (*o).src,
-            leaf: (*o).kleaf,
-            rows: ORD_ROWS,
-            desc: (*o).desc,
-            nulls_first: (*o).desc,
-            collid: 0,
-            b: &b,
-            cxt: (*o).gcxt[(*o).gsel],
+            (*o).src,
+            (*o).kleaf,
+            ORD_ROWS,
+            (*o).desc,
+            (*o).desc,
+            0,
+            &b,
+            (*o).gcxt[(*o).gsel],
             err,
-        })?;
+        )?;
         sift_r3_mcxt_reset((*o).gcxt[(*o).gsel ^ 1]);
         if (*o).g.is_null()
             || sift_ordm_group(&*(*o).g) != (*o).gleaf
@@ -450,16 +448,14 @@ unsafe fn ord_pair_open(
             ptr::null()
         };
         check_status(sift_rs_col_gorder_groups_open(
-            crate::scan::ggroups_gfree::SiftRsColGorderGroupsOpenArgs {
-                src: (*o).src,
-                gcol: (*o).gleaf,
-                kcol: (*o).kleaf,
-                only: onlyp,
-                desc: (*o).desc,
-                cxt: (*o).cxt,
-                out: &mut (*o).gcursor,
-                err,
-            },
+            (*o).src,
+            (*o).gleaf,
+            (*o).kleaf,
+            onlyp,
+            (*o).desc,
+            (*o).cxt,
+            &mut (*o).gcursor,
+            err,
         ))?;
         if !(*o).gcursor.is_null() {
             (*o).bygroup = true;
@@ -500,18 +496,18 @@ unsafe fn ord_open(
         (*o).pair = (*so).ordpair;
         let old = sift_r3_mcxt_switch((*o).cxt);
         let body = (|| -> Result<(), SiftStatus> {
-            check_status(ord_tuples_pg_try(crate::amscan::pg::OrdTuplesPgTryArgs {
+            check_status(ord_tuples_pg_try(
                 scan,
-                pair: (*o).pair,
-                out_type: &mut (*o).otype,
-                out_gtype: &mut (*o).gtype,
-                out_ktup: &mut (*o).ktup,
-                out_ntup: &mut (*o).ntup,
-                out_koff: &mut (*o).koff,
-                out_goff: &mut (*o).goff,
-                out_goffn: &mut (*o).goffn,
+                (*o).pair,
+                &mut (*o).otype,
+                &mut (*o).gtype,
+                &mut (*o).ktup,
+                &mut (*o).ntup,
+                &mut (*o).koff,
+                &mut (*o).goff,
+                &mut (*o).goffn,
                 err,
-            }))?;
+            ))?;
             check_status(sift_rs_col_open(
                 crate::scan::source::ops::SiftRsColOpenArgs {
                     heap: (*so).heap,
@@ -531,18 +527,18 @@ unsafe fn ord_open(
                 (*o).kleaf = *(*so).first.add(2);
                 return ord_pair_open(scan, &mut *(so), err);
             }
-            (*o).g = ordm_open_from_impl(crate::amscan::ord_merge::OrdmOpenFromImplArgs {
-                prev: ptr::null_mut(),
-                src: (*o).src,
-                leaf: *(*so).first.add(1),
-                rows: ORD_ROWS,
-                desc: (*o).desc,
-                nulls_first: (*o).desc,
-                collid: 0,
-                b: ptr::null(),
-                cxt: (*o).cxt,
+            (*o).g = ordm_open_from_impl(
+                ptr::null_mut(),
+                (*o).src,
+                *(*so).first.add(1),
+                ORD_ROWS,
+                (*o).desc,
+                (*o).desc,
+                0,
+                ptr::null(),
+                (*o).cxt,
                 err,
-            })?;
+            )?;
             if !(*o).g.is_null() && (sift_ordm_ends(&*(*o).g) || sift_ordm_compact((*o).g)) {
                 (*o).g = ptr::null_mut();
             }
@@ -637,21 +633,21 @@ unsafe fn ord_give(
         if (*o).marked {
             ord_remember(o, key, isnull, tid, err)?;
         }
-        ord_fill_pg(crate::amscan::pg::OrdFillPgArgs {
+        ord_fill_pg(
             scan,
-            ktup: (*o).ktup,
-            ntup: (*o).ntup,
-            otype: (*o).otype,
-            gtype: (*o).gtype,
-            koff: (*o).koff,
-            goff: (*o).goff,
-            goffn: (*o).goffn,
-            pair: (*o).pair,
-            g: (*o).gcur,
+            (*o).ktup,
+            (*o).ntup,
+            (*o).otype,
+            (*o).gtype,
+            (*o).koff,
+            (*o).goff,
+            (*o).goffn,
+            (*o).pair,
+            (*o).gcur,
             key,
             isnull,
             tid,
-        });
+        );
         Ok(())
     }
 }
@@ -680,21 +676,21 @@ pub(crate) unsafe fn ordered_next_impl(
                 ))?;
                 tmp
             };
-            ord_fill_pg(crate::amscan::pg::OrdFillPgArgs {
+            ord_fill_pg(
                 scan,
-                ktup: (*o).ktup,
-                ntup: (*o).ntup,
-                otype: (*o).otype,
-                gtype: (*o).gtype,
-                koff: (*o).koff,
-                goff: (*o).goff,
-                goffn: (*o).goffn,
-                pair: (*o).pair,
-                g: m.g,
-                key: m.key,
-                isnull: m.isnull,
-                tid: &m.tid,
-            });
+                (*o).ktup,
+                (*o).ntup,
+                (*o).otype,
+                (*o).gtype,
+                (*o).koff,
+                (*o).goff,
+                (*o).goffn,
+                (*o).pair,
+                m.g,
+                m.key,
+                m.isnull,
+                &m.tid,
+            );
             return Ok(true);
         }
         if o.is_null() {
@@ -710,16 +706,14 @@ pub(crate) unsafe fn ordered_next_impl(
             let mut tid = core::mem::zeroed::<CItemPointerData>();
             let mut has = false;
             check_status(ord_sort_next_pg_try(
-                crate::amscan::pg::OrdSortNextPgTryArgs {
-                    sort: (*o).sort,
-                    sget: (*o).sget,
-                    g: &mut g,
-                    k: &mut key,
-                    knull: &mut isnull,
-                    tid: &mut tid,
-                    out: &mut has,
-                    err,
-                },
+                (*o).sort,
+                (*o).sget,
+                &mut g,
+                &mut key,
+                &mut isnull,
+                &mut tid,
+                &mut has,
+                err,
             ))?;
             if !has {
                 return Ok(false);
@@ -812,19 +806,17 @@ pub(crate) unsafe fn ordered_next_impl(
             if st == SIFT_GORD_UNKNOWN || (want_itup && st == SIFT_GORD_CHECK) {
                 let (mut hkey, mut hnull, mut vis) = (0i64, false, false);
                 check_status(ord_heap_key_pg_try(
-                    crate::amscan::pg::OrdHeapKeyPgTryArgs {
-                        scan,
-                        so,
-                        pair: (*o).pair,
-                        otype: (*o).otype,
-                        gtype: (*o).gtype,
-                        gcur: (*o).gcur,
-                        t: &tid,
-                        key: &mut hkey,
-                        isnull: &mut hnull,
-                        out: &mut vis,
-                        err,
-                    },
+                    scan,
+                    so,
+                    (*o).pair,
+                    (*o).otype,
+                    (*o).gtype,
+                    (*o).gcur,
+                    &tid,
+                    &mut hkey,
+                    &mut hnull,
+                    &mut vis,
+                    err,
                 ))?;
                 if !vis || hnull != isnull || (!isnull && hkey != key) {
                     continue;

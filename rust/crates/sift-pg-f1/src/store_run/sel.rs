@@ -1,11 +1,11 @@
 use crate::abi::ws::{
-    ColFilterTypesTryArgs, SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COL_IDXPAD,
-    SIFT_COLL_CODE, SIFT_COLL_F64, SIFT_COLL_I32, SIFT_COLL_I64, SIFT_SRC_JT_ALL, SIFT_SRC_PAD,
-    SiftColLaneInfoC, SiftColSelC, SiftColUnitC, SiftColVecC, SiftSrcBufC, SiftSrcDictC,
-    SiftSrcLeafBufC, SiftSrcSelC, SiftSrcVecC, col_filter_types_try, col_nwords, col_vet_try,
-    dict_full_cb, sift_col_sel_count, sift_col_sel_idx, sift_rs_col_filter_tids,
-    sift_rs_col_group_offsets, sift_rs_col_point_narrow, sift_rs_col_read, sift_rs_col_read_idx,
-    sift_rs_col_read_lane, sift_rs_col_sel_all, sift_rs_col_sel_alloc, sift_rs_col_unit_allvisible,
+    SCL_SCALAR, SCV_CODE, SCV_F64, SCV_I32, SCV_I64, SIFT_COL_IDXPAD, SIFT_COLL_CODE,
+    SIFT_COLL_F64, SIFT_COLL_I32, SIFT_COLL_I64, SIFT_SRC_JT_ALL, SIFT_SRC_PAD, SiftColLaneInfoC,
+    SiftColSelC, SiftColUnitC, SiftColVecC, SiftSrcBufC, SiftSrcDictC, SiftSrcLeafBufC,
+    SiftSrcSelC, SiftSrcVecC, col_filter_types_try, col_nwords, col_vet_try, dict_full_cb,
+    sift_col_sel_count, sift_col_sel_idx, sift_rs_col_filter_tids, sift_rs_col_group_offsets,
+    sift_rs_col_point_narrow, sift_rs_col_read, sift_rs_col_read_idx, sift_rs_col_read_lane,
+    sift_rs_col_sel_all, sift_rs_col_sel_alloc, sift_rs_col_unit_allvisible,
     sift_rs_cwbuf_invalidate_plans,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
@@ -526,27 +526,16 @@ const fn stored_tag(typid: u32) -> u8 {
         SIFT_COLTAG_NUMBER
     }
 }
-pub(crate) struct SrcselFilterTypesImplArgs<'a0> {
-    pub(crate) a: &'a0 SiftSrcSelC,
-    pub(crate) cs: *mut crate::abi::src::SiftColSourceC,
-    pub(crate) cu: *const SiftColUnitC,
-    pub(crate) col: c_int,
-    pub(crate) typid: u32,
-    pub(crate) astext: bool,
-    pub(crate) types: u32,
-    pub(crate) bits: *mut u64,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn srcsel_filter_types_impl(
-    SrcselFilterTypesImplArgs {
-        a,
-        cs,
-        cu,
-        col,
-        typid,
-        astext,
-        types,
-        bits,
-    }: SrcselFilterTypesImplArgs<'_>,
+    a: &SiftSrcSelC,
+    cs: *mut crate::abi::src::SiftColSourceC,
+    cu: *const SiftColUnitC,
+    col: c_int,
+    typid: u32,
+    astext: bool,
+    types: u32,
+    bits: *mut u64,
 ) -> Result<bool, SiftError> {
     let mask = (types & SIFT_SRC_JT_ALL) << 1;
     let deftag = stored_tag(typid);
@@ -554,56 +543,26 @@ pub(crate) unsafe fn srcsel_filter_types_impl(
     unsafe {
         srcsel_stored(a, cs, cu, bits, |u, vs| {
             sift_pg_base::guard::call_host(|__err| {
-                col_filter_types_try(ColFilterTypesTryArgs {
-                    cu: u,
-                    col,
-                    tagmask: mask,
-                    deftag,
-                    astext,
-                    sel: vs,
-                    known: &mut known,
-                    err: __err,
-                })
+                col_filter_types_try(u, col, mask, deftag, astext, vs, &mut known, __err)
             })
         })?;
     }
     Ok(known)
 }
-pub(crate) struct SiftRsSrcselFilterTypesArgs<'a0> {
-    pub(crate) a: *mut SiftSrcSelC,
-    pub(crate) cs: *mut crate::abi::src::SiftColSourceC,
-    pub(crate) cu: *const SiftColUnitC,
-    pub(crate) col: c_int,
-    pub(crate) typid: u32,
-    pub(crate) astext: bool,
-    pub(crate) types: u32,
-    pub(crate) bits: *mut u64,
-    pub(crate) out: &'a0 mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_srcsel_filter_types(
-    SiftRsSrcselFilterTypesArgs {
-        a,
-        cs,
-        cu,
-        col,
-        typid,
-        astext,
-        types,
-        bits,
-        out,
-    }: SiftRsSrcselFilterTypesArgs<'_>,
+    a: *mut SiftSrcSelC,
+    cs: *mut crate::abi::src::SiftColSourceC,
+    cu: *const SiftColUnitC,
+    col: c_int,
+    typid: u32,
+    astext: bool,
+    types: u32,
+    bits: *mut u64,
+    out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let known = srcsel_filter_types_impl(SrcselFilterTypesImplArgs {
-            a: &*a,
-            cs,
-            cu,
-            col,
-            typid,
-            astext,
-            types,
-            bits,
-        })?;
+        let known = srcsel_filter_types_impl(&*a, cs, cu, col, typid, astext, types, bits)?;
         *out = known;
         Ok(())
     }

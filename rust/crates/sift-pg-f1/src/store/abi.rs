@@ -139,27 +139,16 @@ pub(crate) unsafe fn f1c_meta_set_fl_hwm_rs(
     }
     st
 }
-pub(crate) struct F1cLiveRewritePageRsArgs<'a0> {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) blk: u32,
-    pub(crate) generation: u64,
-    pub(crate) nbytes: u32,
-    pub(crate) head_slice: *const u8,
-    pub(crate) head_len: usize,
-    pub(crate) written_out: *mut bool,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1c_live_rewrite_page_rs(
-    F1cLiveRewritePageRsArgs {
-        index,
-        blk,
-        generation,
-        nbytes,
-        head_slice,
-        head_len,
-        written_out,
-        err,
-    }: F1cLiveRewritePageRsArgs<'_>,
+    index: *mut sift_abi::HostRel,
+    blk: u32,
+    generation: u64,
+    nbytes: u32,
+    head_slice: *const u8,
+    head_len: usize,
+    written_out: *mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let (buf, page) = sift_pg_base::try_status!(
         value,

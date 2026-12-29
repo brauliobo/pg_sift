@@ -19,14 +19,13 @@ use crate::dml::mvcc::{
 use crate::dml::scan::CF1ScanIo;
 use crate::dml::scan::CSiftTblRowVer as ScanRowVer;
 use crate::dml::scan::exec::{
-    F1BuildCtxRs, F1FetchCtxRs, FetchVisibleRsArgs, ensure_scan_gscan_rs, fetch_version_rs,
-    fetch_visible_rs, scan_store_rs, seg_map_rs,
+    F1BuildCtxRs, F1FetchCtxRs, ensure_scan_gscan_rs, fetch_version_rs, fetch_visible_rs,
+    scan_store_rs, seg_map_rs,
 };
 use crate::dml::scan::orch::{
     CF1ScanHostOp, sift_tbl_gscan_next, sift_tbl_gscan_prev, sift_tbl_gscan_seek_end,
 };
 use crate::dml::scan::reader::{
-    SiftRsF1AnalyzeGroupBlockArgs, SiftRsF1AnalyzePlanArgs, SiftRsF1BuildVerdictArgs,
     sift_rs_f1_analyze_group_block, sift_rs_f1_analyze_group_vblock, sift_rs_f1_analyze_plan,
     sift_rs_f1_analyze_thin_mask, sift_rs_f1_build_verdict, sift_rs_f1_fetch_chain_dead,
     sift_rs_f1_scan_find_vblock_seg, sift_rs_f1_scan_resolve_ordinal,
@@ -399,16 +398,16 @@ pub(crate) fn scan_io_impl(
             } else {
                 unsafe { rd_at(ctx, scan_off::BASE_RS_SNAPSHOT) }
             };
-            io.b0 = fetch_visible_rs(FetchVisibleRsArgs {
+            io.b0 = fetch_visible_rs(
                 rel,
                 st,
-                tid: key_tid(io.a),
+                key_tid(io.a),
                 snap,
-                slot: io.p0.cast(),
-                all_dead: ptr::null_mut(),
-                sync: false,
-                chain: true,
-            })?;
+                io.p0.cast(),
+                ptr::null_mut(),
+                false,
+                true,
+            )?;
         }
         27 => {
             let rel: *mut sift_abi::HostRel = unsafe { rd_at(ctx, scan_off::BASE_RS_RD) };
@@ -452,17 +451,17 @@ pub(crate) fn scan_io_impl(
             let next_vb: u64 = unsafe { rd_at(dir, dir_off::META_NEXT_VB) };
             let ndocs: u64 = unsafe { rd_at(dir, dir_off::META_NDOCS) };
             unsafe {
-                sift_rs_f1_analyze_plan(SiftRsF1AnalyzePlanArgs {
+                sift_rs_f1_analyze_plan(
                     segs,
                     nseg,
-                    next_vblock: next_vb,
+                    next_vb,
                     ndocs,
-                    stat_target: dst,
-                    ranges_out: opt_slice_mut(ranges, ((nseg.max(0) as usize) + 1) * 2),
-                    nranges_out: &mut nranges,
-                    total_v_out: &mut an_v,
-                    keep_out: &mut an_keep,
-                });
+                    dst,
+                    opt_slice_mut(ranges, ((nseg.max(0) as usize) + 1) * 2),
+                    &mut nranges,
+                    &mut an_v,
+                    &mut an_keep,
+                );
                 wr_at(ctx, scan_off::scan(scan_off::SCAN_AN_P), an_p);
                 wr_at(ctx, scan_off::scan(scan_off::SCAN_AN_M), an_m);
                 wr_at(ctx, scan_off::scan(scan_off::SCAN_AN_V), an_v);
@@ -487,16 +486,9 @@ pub(crate) fn scan_io_impl(
             let mut cur = io.a;
             let mut end = 0u64;
             let mut w = 0.0f64;
-            sift_rs_f1_analyze_group_block(SiftRsF1AnalyzeGroupBlockArgs {
-                an_p,
-                ndpages,
-                an_m,
-                an_v,
-                c: cur,
-                cur_out: &mut cur,
-                end_out: &mut end,
-                weight_out: &mut w,
-            });
+            sift_rs_f1_analyze_group_block(
+                an_p, ndpages, an_m, an_v, cur, &mut cur, &mut end, &mut w,
+            );
             io.a = cur;
             io.b = end;
             io.f0 = w;
@@ -679,17 +671,17 @@ pub(crate) fn scan_io_impl(
             };
             if have {
                 let v = host_out(0, |output, err| unsafe {
-                    sift_rs_f1_build_verdict(SiftRsF1BuildVerdictArgs {
-                        rel: bc.rel,
-                        st: bc.st,
-                        rv: (&raw const cur),
-                        oldest: bc.oldest,
-                        anyvisible: bc.anyvisible,
-                        mvcc: bc.mvcc,
-                        snap: bc.snap,
-                        verdict_out: output,
+                    sift_rs_f1_build_verdict(
+                        bc.rel,
+                        bc.st,
+                        (&raw const cur),
+                        bc.oldest,
+                        bc.anyvisible,
+                        bc.mvcc,
+                        bc.snap,
+                        output,
                         err,
-                    })
+                    )
                 })?;
                 if !io.b1 {
                     free_row_rs(&mut cur);

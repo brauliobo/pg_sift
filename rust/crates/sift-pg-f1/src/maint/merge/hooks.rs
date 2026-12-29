@@ -17,7 +17,7 @@ use crate::maint::merge::driver::{
     sift_rs_maint_mostly_dead_idx, sift_rs_maint_wbuf_share_due_idx,
 };
 use crate::maint::merge::exec::MergeRelInfoC;
-use crate::maint::merge::orch::{SiftRsMaintViewOpenSegsArgs, sift_rs_maint_view_open_segs};
+use crate::maint::merge::orch::sift_rs_maint_view_open_segs;
 use crate::maint::orch::sift_rs_maint_keycut_spans;
 use crate::maint::pick::SbSpansC;
 use crate::maint::pick_orch::RewriteViewC;
@@ -187,23 +187,23 @@ pub(crate) unsafe fn view_open_rs(
     }
     let st = unsafe {
         crate::guard::run_ffi(eb, || {
-            sift_rs_maint_view_open_segs(SiftRsMaintViewOpenSegsArgs {
+            sift_rs_maint_view_open_segs(
                 index,
                 cx,
-                segs: opt_slice(segs, nsegs.max(0) as usize),
+                opt_slice(segs, nsegs.max(0) as usize),
                 v,
                 units,
-                key_cut: kc,
+                kc,
                 cut_leaf,
-                conn: conn.cast(),
-                scope: scope.cast(),
-                spans_cb: vo_spans_cb,
-                conn_stale_cb: vo_conn_cb,
-                scope_stale_cb: vo_scope_cb,
-                entries: entries.cast(),
-                parts: part.cast(),
+                conn.cast(),
+                scope.cast(),
+                vo_spans_cb,
+                vo_conn_cb,
+                vo_scope_cb,
+                entries.cast(),
+                part.cast(),
                 nrec,
-            })
+            )
         })
     };
     if !conn.is_null() {

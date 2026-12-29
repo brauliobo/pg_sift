@@ -3,11 +3,10 @@ use crate::abi::ws::{
     BT_EQUAL_STRATEGY, COL_STRAT_JSONB_EXISTS, COL_STRAT_JSONB_TYPE, SCV_CODE, SCV_I32, SCV_I64,
     SIFT_F1_MAX_TYPE_TESTS, SIFT_SRC_JT_ALL, SIFT_SRC_JT_NONE, SIFT_STAR_MAX_DIMS,
     SIFT_STAR_MAX_KEYS, SK_ISNULL, SK_SEARCHARRAY, SSP_RANGE_LIST, SiftF1ScanC, SiftF1TypeTestC,
-    SiftStarPushC, ZoneFoldRunTryArgs, ZoneScanArmsTryArgs, collation_is_det_try,
-    deconstruct_text_array_try, f1_idx_reader_ptr, jsonb_key_leaf_try, list_nth, rd_layout_try,
-    shape_qual_try, star_attr_pushes_try, text_datum_cstring_try, text_datum_slice_try,
-    zone_bind_quals, zone_compile_quals_try, zone_fold_run_try, zone_scan_arms_try,
-    zone_scankey_quals_try, zone_table_quals,
+    SiftStarPushC, collation_is_det_try, deconstruct_text_array_try, f1_idx_reader_ptr,
+    jsonb_key_leaf_try, list_nth, rd_layout_try, shape_qual_try, star_attr_pushes_try,
+    text_datum_cstring_try, text_datum_slice_try, zone_bind_quals, zone_compile_quals_try,
+    zone_fold_run_try, zone_scan_arms_try, zone_scankey_quals_try, zone_table_quals,
 };
 use crate::common::pg_alloc_aligned as pg_alloc;
 use crate::common::{host_out, invariant_err};
@@ -194,7 +193,7 @@ pub(crate) unsafe fn f1_key_scan_impl(
             scan.ntypes += 1;
         }
         if nprune > 0 {
-            let vqual = { (*(spec as *const SiftAggSpecC)).vqual as *const u8 };
+            let vqual = (*(spec as *const SiftAggSpecC)).vqual as *const u8;
             for i in 0..nprune {
                 let q = list_nth(vqual.cast(), i);
                 let ok = host_out(false, |output, err| {
@@ -296,31 +295,18 @@ pub unsafe fn sift_rs_f1_star_prunes(
 ) -> Result<(), SiftError> {
     unsafe { f1_star_prunes_impl(index, star, &mut *scan) }
 }
-pub(crate) struct SiftRsF1ZoneScanTableArgs {
-    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
-    pub(crate) g: *mut c_void,
-    pub(crate) rel: *mut HostRel,
-    pub(crate) quals: *const sift_abi::PgList,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) nskip: c_int,
-    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
-    pub(crate) star: *mut c_void,
-    pub(crate) next_chunk: *const c_void,
-    pub(crate) chunk_arg: *mut c_void,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
-    SiftRsF1ZoneScanTableArgs {
-        spec,
-        g,
-        rel,
-        quals,
-        snap,
-        nskip,
-        stats,
-        star,
-        next_chunk,
-        chunk_arg,
-    }: SiftRsF1ZoneScanTableArgs,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    g: *mut c_void,
+    rel: *mut HostRel,
+    quals: *const sift_abi::PgList,
+    snap: *mut sift_abi::HostSnap,
+    nskip: c_int,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    star: *mut c_void,
+    next_chunk: *const c_void,
+    chunk_arg: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         if nskip != 0 {
@@ -333,54 +319,39 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_table(
         let mut estate = ptr::null_mut();
         zone_table_quals(quals.cast(), &mut clauses, &mut estate);
         sift_pg_base::guard::call_host(|__err| {
-            zone_fold_run_try(ZoneFoldRunTryArgs {
+            zone_fold_run_try(
                 spec,
                 g,
-                host: rel.cast(),
-                is_table: true,
-                quals_list: clauses,
+                rel.cast(),
+                true,
+                clauses,
                 estate,
                 stats,
                 star,
                 snap,
-                keys: ptr::null(),
+                ptr::null(),
                 next_chunk,
                 chunk_arg,
-                err: __err,
-            })
+                __err,
+            )
         })?;
         Ok(())
     }
 }
-pub(crate) struct SiftRsF1ZoneScanRunArgs {
-    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
-    pub(crate) g: *mut c_void,
-    pub(crate) index: *mut HostRel,
-    pub(crate) keys: *const c_void,
-    pub(crate) nkeys: c_int,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) nskip: c_int,
-    pub(crate) router: *const c_void,
-    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
-    pub(crate) star: *mut c_void,
-    pub(crate) next_chunk: *const c_void,
-    pub(crate) chunk_arg: *mut c_void,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
-    SiftRsF1ZoneScanRunArgs {
-        spec,
-        g,
-        index,
-        keys,
-        nkeys,
-        snap,
-        nskip,
-        router,
-        stats,
-        star,
-        next_chunk,
-        chunk_arg,
-    }: SiftRsF1ZoneScanRunArgs,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    g: *mut c_void,
+    index: *mut HostRel,
+    keys: *const c_void,
+    nkeys: c_int,
+    snap: *mut sift_abi::HostSnap,
+    nskip: c_int,
+    router: *const c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    star: *mut c_void,
+    next_chunk: *const c_void,
+    chunk_arg: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         if nskip != 0 || !router.is_null() {
@@ -393,21 +364,21 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_run(
         f1_star_prunes_impl(index, star, &mut scan)?;
         let quals = zone_scankey_quals_try(index, keys, nkeys)?;
         sift_pg_base::guard::call_host(|__err| {
-            zone_fold_run_try(ZoneFoldRunTryArgs {
+            zone_fold_run_try(
                 spec,
                 g,
-                host: index.cast(),
-                is_table: false,
-                quals_list: quals,
-                estate: ptr::null_mut(),
+                index.cast(),
+                false,
+                quals,
+                ptr::null_mut(),
                 stats,
                 star,
                 snap,
-                keys: &scan,
+                &scan,
                 next_chunk,
                 chunk_arg,
-                err: __err,
-            })
+                __err,
+            )
         })?;
         Ok(())
     }
@@ -427,15 +398,6 @@ pub(crate) unsafe fn sift_rs_f1_zone_scan_arms(
         } else {
             core::mem::zeroed()
         };
-        zone_scan_arms_try(ZoneScanArmsTryArgs {
-            cohort,
-            arms,
-            heap,
-            index,
-            keys,
-            nkeys,
-            snap,
-            scan: &scan,
-        })
+        zone_scan_arms_try(cohort, arms, heap, index, keys, nkeys, snap, &scan)
     }
 }

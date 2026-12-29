@@ -99,35 +99,17 @@ pub unsafe fn sift_rs_dv_settle_free(st: *mut DvSettleRs, err: &mut SiftErrBuf) 
     };
     unsafe { crate::guard::run_ffi(err, _f) }
 }
-pub struct SiftRsDvSettleRecLiveArgs<'a0> {
-    pub st_p: *mut c_void,
-    pub seg_gen: u64,
-    pub part: u32,
-    pub row_lo: u32,
-    pub span: u32,
-    pub or_bits_cb: unsafe fn(rec: *const c_void, mask: *mut u64),
-    pub rec: *const c_void,
-    pub seg_out: *mut *mut SiftColSegmentC,
-    pub live_out: &'a0 mut bool,
-}
-impl core::fmt::Debug for SiftRsDvSettleRecLiveArgs<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRsDvSettleRecLiveArgs")
-            .finish_non_exhaustive()
-    }
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_dv_settle_rec_live(
-    SiftRsDvSettleRecLiveArgs {
-        st_p,
-        seg_gen,
-        part,
-        row_lo,
-        span,
-        or_bits_cb,
-        rec,
-        seg_out,
-        live_out,
-    }: SiftRsDvSettleRecLiveArgs<'_>,
+    st_p: *mut c_void,
+    seg_gen: u64,
+    part: u32,
+    row_lo: u32,
+    span: u32,
+    or_bits_cb: unsafe fn(rec: *const c_void, mask: *mut u64),
+    rec: *const c_void,
+    seg_out: *mut *mut SiftColSegmentC,
+    live_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let st = &mut *st_p.cast::<DvSettleRs>();
@@ -181,39 +163,19 @@ impl DvSettleRs {
         Ok(seg)
     }
 }
-pub struct SiftRsDvSettleRecKeysArgs {
-    pub st_p: *mut c_void,
-    pub seg_gen: u64,
-    pub part: u32,
-    pub row_lo: u32,
-    pub span: u32,
-    pub count: u32,
-    pub only_live: bool,
-    pub rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32),
-    pub rec: *const c_void,
-    pub keys_out: *mut u64,
-    pub nkeys_out: *mut u32,
-}
-impl core::fmt::Debug for SiftRsDvSettleRecKeysArgs {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRsDvSettleRecKeysArgs")
-            .finish_non_exhaustive()
-    }
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_dv_settle_rec_keys(
-    SiftRsDvSettleRecKeysArgs {
-        st_p,
-        seg_gen,
-        part,
-        row_lo,
-        span,
-        count,
-        only_live,
-        rows_cb,
-        rec,
-        keys_out,
-        nkeys_out,
-    }: SiftRsDvSettleRecKeysArgs,
+    st_p: *mut c_void,
+    seg_gen: u64,
+    part: u32,
+    row_lo: u32,
+    span: u32,
+    count: u32,
+    only_live: bool,
+    rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32),
+    rec: *const c_void,
+    keys_out: *mut u64,
+    nkeys_out: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         let st = &mut *st_p.cast::<DvSettleRs>();
@@ -241,29 +203,17 @@ pub unsafe fn sift_rs_dv_settle_rec_keys(
         Ok(())
     }
 }
-pub(crate) struct SiftRsDvSettleFoldRecArgs<'a0> {
-    pub(crate) st_p: *mut c_void,
-    pub(crate) seg_gen: u64,
-    pub(crate) part: u32,
-    pub(crate) row_lo: u32,
-    pub(crate) span: u32,
-    pub(crate) count: u32,
-    pub(crate) rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32),
-    pub(crate) rec: *const c_void,
-    pub(crate) cleared_out: &'a0 mut u64,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_dv_settle_fold_rec(
-    SiftRsDvSettleFoldRecArgs {
-        st_p,
-        seg_gen,
-        part,
-        row_lo,
-        span,
-        count,
-        rows_cb,
-        rec,
-        cleared_out,
-    }: SiftRsDvSettleFoldRecArgs<'_>,
+    st_p: *mut c_void,
+    seg_gen: u64,
+    part: u32,
+    row_lo: u32,
+    span: u32,
+    count: u32,
+    rows_cb: unsafe fn(rec: *const c_void, rows: *mut u32),
+    rec: *const c_void,
+    cleared_out: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
         let st = &mut *st_p.cast::<DvSettleRs>();
@@ -278,30 +228,17 @@ pub(crate) unsafe fn sift_rs_dv_settle_fold_rec(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsNetSplitExtentsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub old_ext: &'a0 [CSiftExtent],
-    pub keep_pages: u32,
-    pub add_ext: *const CSiftExtent,
-    pub nadd: c_int,
-    pub list_out: *mut CSiftExtent,
-    pub nlist_out: &'a1 mut c_int,
-    pub rel_out: *mut CSiftExtent,
-    pub nrel_out: &'a2 mut c_int,
-    pub blocks_out: &'a3 mut u64,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_net_split_extents(
-    SiftRsNetSplitExtentsArgs {
-        old_ext,
-        keep_pages,
-        add_ext,
-        nadd,
-        list_out,
-        nlist_out,
-        rel_out,
-        nrel_out,
-        blocks_out,
-    }: SiftRsNetSplitExtentsArgs<'_, '_, '_, '_>,
+    old_ext: &[CSiftExtent],
+    keep_pages: u32,
+    add_ext: *const CSiftExtent,
+    nadd: c_int,
+    list_out: *mut CSiftExtent,
+    nlist_out: &mut c_int,
+    rel_out: *mut CSiftExtent,
+    nrel_out: &mut c_int,
+    blocks_out: &mut u64,
 ) -> bool {
     unsafe {
         let mut left = keep_pages;

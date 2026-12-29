@@ -10,13 +10,13 @@ use crate::dml::gscan_exec::{GscanState, gscan_want_rs};
 use crate::dml::leaf::{Q_F1_GUC_VAL, SIFT_TBL_MAX_OFF, key_tid};
 use crate::dml::mvcc::sift_tbl_visible;
 use crate::dml::scan::exec::{
-    F1BuildCtxRs, F1FetchCtxRs, FetchVisibleRsArgs, fetch_visible_rs, scan_store_rs,
-    sift_tbl_scan_begin, sift_tbl_scan_end,
+    F1BuildCtxRs, F1FetchCtxRs, fetch_visible_rs, scan_store_rs, sift_tbl_scan_begin,
+    sift_tbl_scan_end,
 };
-use crate::dml::scan::reader::{SiftRsF1BuildVerdictArgs, sift_rs_f1_build_verdict};
+use crate::dml::scan::reader::sift_rs_f1_build_verdict;
 use crate::dml::scan::{
-    CF1IndexDelItem, SiftRsF1ScanBitmapPageArgs, sift_rs_f1_scan_bitmap_emit,
-    sift_rs_f1_scan_bitmap_page, sift_rs_f1_scan_next_ver,
+    CF1IndexDelItem, sift_rs_f1_scan_bitmap_emit, sift_rs_f1_scan_bitmap_page,
+    sift_rs_f1_scan_next_ver,
 };
 use crate::guard::call_host;
 use crate::host::{sift_errctx_pop, sift_errctx_push};
@@ -47,16 +47,16 @@ pub unsafe extern "C" fn sift_tbl_tuple_fetch_row_version(
                 refresh_rs(rel, st.cast())?;
                 let tomb_ptr = ptr_at(st.cast(), rel_off::TOMB);
                 sift_tomb_sync(rel, tomb_ptr.cast());
-                fetch_visible_rs(FetchVisibleRsArgs {
+                fetch_visible_rs(
                     rel,
-                    st: st.cast(),
-                    tid: *tid,
+                    st.cast(),
+                    *tid,
                     snap,
                     slot,
-                    all_dead: ptr::null_mut(),
-                    sync: true,
-                    chain: false,
-                })
+                    ptr::null_mut(),
+                    true,
+                    false,
+                )
             })();
             sift_errctx_pop(errctx.as_mut_ptr().cast());
             res
@@ -146,16 +146,16 @@ pub unsafe extern "C" fn sift_tbl_scan_bitmap_next_tuple(
                 };
                 let pg = call_host(|eb| {
                     crate::guard::run_ffi(eb, || {
-                        sift_rs_f1_scan_bitmap_page(SiftRsF1ScanBitmapPageArgs {
-                            rs: rs.cast(),
-                            scan: scan.cast(),
-                            vblock: blk,
-                            offsets: rows,
-                            n: count,
-                            chain: true,
+                        sift_rs_f1_scan_bitmap_page(
+                            rs.cast(),
+                            scan.cast(),
+                            blk,
+                            rows,
+                            count,
+                            true,
                             bulk_rows,
-                            no_visible: no_vis,
-                        })
+                            no_vis,
+                        )
                     })
                 });
                 sift_errctx_pop(errctx.as_mut_ptr().cast());
@@ -341,17 +341,17 @@ pub unsafe extern "C" fn sift_tbl_index_build_range_scan(
                         store_tuple_free_rs(slot.cast(), lrv.tuple.cast())?;
                     } else {
                         sift_pg_base::guard::call_host(|__err| {
-                            sift_rs_f1_build_verdict(SiftRsF1BuildVerdictArgs {
-                                rel: table_rel.cast(),
+                            sift_rs_f1_build_verdict(
+                                table_rel.cast(),
                                 st,
-                                rv: (&raw const rv),
+                                (&raw const rv),
                                 oldest,
                                 anyvisible,
                                 mvcc,
-                                snap: snapshot,
-                                verdict_out: &mut v,
-                                err: __err,
-                            })
+                                snapshot,
+                                &mut v,
+                                __err,
+                            )
                         })?;
                         if v == 0 {
                             continue;

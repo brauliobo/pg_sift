@@ -4,8 +4,7 @@ use crate::common::host_out;
 use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_AGG_SCORE_ATTNO};
 use crate::engine::cube_abi::zero_vec;
 use crate::engine::misc_orch::{
-    SiftRsEngHybFoldMaskArgs, sift_rs_eng_hyb_fold_mask, sift_rs_eng_hyb_unpack_vec,
-    sift_rs_eng_isnull_to_valid,
+    sift_rs_eng_hyb_fold_mask, sift_rs_eng_hyb_unpack_vec, sift_rs_eng_isnull_to_valid,
 };
 use crate::engine::preagg_orch::SiftStrViewC;
 use crate::leaf::helpers::create_context;
@@ -307,27 +306,16 @@ struct HybFoldState {
     valid_bufs: Vec<[u64; SIFT_VEC_WORDS]>,
     vecs: Vec<SiftVecC>,
 }
-pub(crate) struct SiftRsF1HybFoldBeginArgs {
-    pub(crate) spec: *const sift_pg_agg_exec::abi::spec::CSiftAggSpec,
-    pub(crate) g: *mut sift_pg_agg_exec::group::abi::CSiftAggGroup,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) stats: *mut sift_pg_agg_exec::abi::spec::CSiftAggScanStats,
-    pub(crate) recheck: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
-    pub(crate) recheck_arg: *mut c_void,
-    pub(crate) out_state: *mut *mut sift_abi::handles::SiftAggScan,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_hyb_fold_begin(
-    SiftRsF1HybFoldBeginArgs {
-        spec,
-        g,
-        heap,
-        index,
-        stats,
-        recheck,
-        recheck_arg,
-        out_state,
-    }: SiftRsF1HybFoldBeginArgs,
+    spec: *const sift_pg_agg_exec::abi::spec::CSiftAggSpec,
+    g: *mut sift_pg_agg_exec::group::abi::CSiftAggGroup,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    stats: *mut sift_pg_agg_exec::abi::spec::CSiftAggScanStats,
+    recheck: Option<unsafe extern "C" fn(*mut c_void, u64) -> bool>,
+    recheck_arg: *mut c_void,
+    out_state: *mut *mut sift_abi::handles::SiftAggScan,
 ) -> Result<(), SiftError> {
     unsafe {
         let cx = create_context(ptr::null_mut(), c"sift f1 hybrid fold", false)?;
@@ -408,16 +396,16 @@ pub unsafe fn sift_rs_f1_hyb_fold_batch(
         while off < tot {
             let n = SIFT_VEC_LEN.min(tot - off);
             let mut mask = [0u64; SIFT_VEC_WORDS];
-            sift_rs_eng_hyb_fold_mask(SiftRsEngHybFoldMaskArgs {
-                off: off as i32,
-                n: n as i32,
+            sift_rs_eng_hyb_fold_mask(
+                off as i32,
+                n as i32,
                 live,
                 maybe,
                 tid,
-                recheck_cb: vf.recheck,
-                recheck_arg: vf.recheck_arg,
-                mask_out: mask.as_mut_ptr(),
-            });
+                vf.recheck,
+                vf.recheck_arg,
+                mask.as_mut_ptr(),
+            );
             for i in 0..vf.ncols {
                 vf.vecs[i].data = vf.data_bufs[i].as_mut_ptr().cast();
                 vf.vecs[i].valid = vf.valid_bufs[i].as_mut_ptr();
@@ -502,34 +490,19 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_end(
     }
 }
 /* ---- Scope key_members ---- */
-#[derive(Debug)]
-pub struct SiftRsF1ScopeKeyMembersArgs {
-    pub heap: *mut HostRel,
-    pub rel: *mut HostRel,
-    pub ord: c_int,
-    pub snap: *mut sift_abi::HostSnap,
-    pub key_type: u32,
-    pub keys: *const usize,
-    pub nkeys: c_int,
-    pub member_type: u32,
-    pub by_key: bool,
-    pub out: *mut SiftScopeMembersC,
-    pub router: *mut *const c_void,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_f1_scope_key_members(
-    SiftRsF1ScopeKeyMembersArgs {
-        heap,
-        rel,
-        ord,
-        snap,
-        key_type,
-        keys,
-        nkeys,
-        member_type,
-        by_key,
-        out,
-        router,
-    }: SiftRsF1ScopeKeyMembersArgs,
+    heap: *mut HostRel,
+    rel: *mut HostRel,
+    ord: c_int,
+    snap: *mut sift_abi::HostSnap,
+    key_type: u32,
+    keys: *const usize,
+    nkeys: c_int,
+    member_type: u32,
+    by_key: bool,
+    out: *mut SiftScopeMembersC,
+    router: *mut *const c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let nk = nkeys.max(0) as usize;
@@ -547,16 +520,7 @@ pub unsafe fn sift_rs_f1_scope_key_members(
                 ptr::null()
             };
             let cn = if by_key { 1 } else { nkeys };
-            (sift_cpg_scope_key_pairs(crate::engine::pg::hyb_scope::SiftCpgScopeKeyPairsArgs {
-                heap,
-                rel,
-                ord,
-                snap,
-                codes: cptr,
-                ncodes: cn,
-                pairs_out: &mut pairs,
-                n_out: &mut n,
-            }))?;
+            (sift_cpg_scope_key_pairs(heap, rel, ord, snap, cptr, cn, &mut pairs, &mut n))?;
             let (mut mem_ptr, mut nk_ptr) = (ptr::null_mut(), ptr::null_mut());
             (sift_cpg_scope_alloc_members(n, &mut mem_ptr, &mut nk_ptr))?;
             let mut out_n = 0u32;
@@ -590,27 +554,16 @@ pub(crate) unsafe fn sift_rs_f1_src_fill_heap(
 ) -> Result<(), SiftError> {
     unsafe { sift_cpg_src_fill_heap_rows(s.cast(), b.cast(), docs) }
 }
-pub(crate) struct SiftRsF1SrcVetArgs<'a0> {
-    pub(crate) s: *mut c_void,
-    pub(crate) n: c_int,
-    pub(crate) unit_nrow: c_int,
-    pub(crate) vet_from: c_int,
-    pub(crate) ords: *const u32,
-    pub(crate) b_mask: *const u64,
-    pub(crate) s_mask: *mut u64,
-    pub(crate) out_any: &'a0 mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_src_vet(
-    SiftRsF1SrcVetArgs {
-        s,
-        n,
-        unit_nrow,
-        vet_from,
-        ords,
-        b_mask,
-        s_mask,
-        out_any,
-    }: SiftRsF1SrcVetArgs<'_>,
+    s: *mut c_void,
+    n: c_int,
+    unit_nrow: c_int,
+    vet_from: c_int,
+    ords: *const u32,
+    b_mask: *const u64,
+    s_mask: *mut u64,
+    out_any: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         let nu = n.max(0) as usize;
@@ -651,29 +604,17 @@ pub(crate) unsafe fn sift_rs_f1_src_vet(
         Ok(())
     }
 }
-pub(crate) struct SiftRsF1SrcBridgeNarrowArgs {
-    pub(crate) s: *mut c_void,
-    pub(crate) n: c_int,
-    pub(crate) tag: *const u64,
-    pub(crate) score_col: c_int,
-    pub(crate) score_src: *const f32,
-    pub(crate) score_dst: *mut f64,
-    pub(crate) score_valid: *mut u64,
-    pub(crate) out_kept: *mut c_int,
-    pub(crate) eb: *mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_src_bridge_narrow(
-    SiftRsF1SrcBridgeNarrowArgs {
-        s,
-        n,
-        tag,
-        score_col,
-        score_src,
-        score_dst,
-        score_valid,
-        out_kept,
-        eb,
-    }: SiftRsF1SrcBridgeNarrowArgs,
+    s: *mut c_void,
+    n: c_int,
+    tag: *const u64,
+    score_col: c_int,
+    score_src: *const f32,
+    score_dst: *mut f64,
+    score_valid: *mut u64,
+    out_kept: *mut c_int,
+    eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

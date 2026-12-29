@@ -45,9 +45,9 @@ const _: () = assert!(offset_of!(SiftConnTagsC, map) == 56);
 const _: () = assert!(size_of::<SiftConnSpecC>() == 32);
 const _: () = assert!(size_of::<SiftConnSpecsC>() == 72);
 pub(crate) use crate::conn::pg::walk::{
-    SiftR3ConnJournalInfoArgs, sift_r3_conn_gen_of, sift_r3_conn_journal_info,
-    sift_r3_conn_keymap_hashes, sift_r3_conn_tags_fill_cb, sift_r3_conn_walk_begin,
-    sift_r3_conn_walk_end, sift_r3_conn_walk_next, sift_r3_conn_xid_aborted,
+    sift_r3_conn_gen_of, sift_r3_conn_journal_info, sift_r3_conn_keymap_hashes,
+    sift_r3_conn_tags_fill_cb, sift_r3_conn_walk_begin, sift_r3_conn_walk_end,
+    sift_r3_conn_walk_next, sift_r3_conn_xid_aborted,
 };
 #[inline]
 fn xid_is_normal(x: u32) -> bool {
@@ -91,18 +91,18 @@ unsafe fn read_conn_journal_info(
         log: ptr::null_mut(),
     };
     unsafe {
-        sift_r3_conn_journal_info(SiftR3ConnJournalInfoArgs {
+        sift_r3_conn_journal_info(
             heap,
             index,
             snap,
-            why_out: &mut info.why,
-            lineage_out: &mut info.lineage,
-            trim_out: &mut info.trim,
-            tagatt_out: &mut info.tagatt,
-            snap_xmin_out: &mut info.snap_xmin,
-            next_xid_out: &mut info.next_xid,
-            log_out: &mut info.log,
-        })
+            &mut info.why,
+            &mut info.lineage,
+            &mut info.trim,
+            &mut info.tagatt,
+            &mut info.snap_xmin,
+            &mut info.next_xid,
+            &mut info.log,
+        )
     }?;
     Ok(info)
 }
@@ -138,29 +138,17 @@ pub(crate) unsafe fn conn_vouch_impl(
     }
     Ok((SIFT_CONN_OK, log, tagatt))
 }
-pub(crate) struct ConnChangedImplArgs<'a0> {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) stamp: &'a0 SiftConnStampC,
-    pub(crate) snap: *mut HostSnap,
-    pub(crate) cap: u32,
-    pub(crate) adds: bool,
-    pub(crate) mode: c_int,
-    pub(crate) tags: *mut SiftConnTagsC,
-    pub(crate) out: *mut SiftConnKeysC,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn conn_changed_impl(
-    ConnChangedImplArgs {
-        heap,
-        index,
-        stamp,
-        snap,
-        cap,
-        adds,
-        mode,
-        tags,
-        out,
-    }: ConnChangedImplArgs<'_>,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    stamp: &SiftConnStampC,
+    snap: *mut HostSnap,
+    cap: u32,
+    adds: bool,
+    mode: c_int,
+    tags: *mut SiftConnTagsC,
+    out: *mut SiftConnKeysC,
 ) -> Result<c_int, SiftError> {
     unsafe {
         *out = SiftConnKeysC::default();
@@ -447,17 +435,7 @@ pub unsafe fn sift_rs_conn_changed(
     }: SiftRsConnChangedArgs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let why = conn_changed_impl(ConnChangedImplArgs {
-            heap,
-            index,
-            stamp: &*stamp,
-            snap,
-            cap,
-            adds,
-            mode,
-            tags,
-            out: keys_out,
-        })?;
+        let why = conn_changed_impl(heap, index, &*stamp, snap, cap, adds, mode, tags, keys_out)?;
         *out = why;
         Ok(())
     }

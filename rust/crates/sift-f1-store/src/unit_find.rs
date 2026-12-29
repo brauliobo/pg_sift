@@ -29,39 +29,25 @@ pub fn gallop_lower_bound<T: Ord>(arr: &[T], mut lo: usize, want: T) -> usize {
     lo
 }
 
-#[derive(Debug)]
-pub struct MatchPageHitsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub keys: &'a0 [u64],
-    pub k_range: (usize, usize),
-    pub blk: u32,
-    pub ko: &'a1 [u16],
-    pub r_range: (usize, usize),
-    pub rows: &'a2 mut [u32],
-    pub at: &'a3 mut [u64],
-    pub found: usize,
-}
-/// Matches sorted `keys[ks..ke]` on block `blk` against page offsets `ko[0..(r1 - r0)]`,
+/// Matches sorted `keys` on block `blk` against page offsets `ko`,
 /// appending matching `(row, key)` pairs into `rows`/`at` starting at `found` and returning the new count.
 pub fn match_page_hits(
-    MatchPageHitsArgs {
-        keys,
-        k_range,
-        blk,
-        ko,
-        r_range,
-        rows,
-        at,
-        mut found,
-    }: MatchPageHitsArgs<'_, '_, '_, '_>,
+    keys: &[u64],
+    blk: u32,
+    ko: &[u16],
+    r0: usize,
+    rows: &mut [u32],
+    at: &mut [u64],
+    mut found: usize,
 ) -> usize {
-    let (ks, ke) = k_range;
-    let (r0, r1) = r_range;
+    let r1 = r0 + ko.len();
+    let ke = keys.len();
     let mut r = r0;
-    let mut k = ks;
-    if (r1 - r0) * FIND_ROWS_BISECT < ke - ks {
+    let mut k = 0usize;
+    if ko.len() * FIND_ROWS_BISECT < ke {
         while r < r1 && k < ke {
             let want = (u64::from(blk) << 16) | u64::from(ko[r - r0]);
-            k = gallop_lower_bound(&keys[..ke], k, want);
+            k = gallop_lower_bound(keys, k, want);
             if k < ke && keys[k] == want {
                 rows[found] = r as u32;
                 at[found] = keys[k];

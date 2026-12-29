@@ -13,7 +13,7 @@ use crate::amscan::pg::status_from_res;
 use crate::amscan::pg_ord_hooks::{adjust_indexes_impl, set_rel_pathlist_impl};
 use crate::bm25::SiftSegEntry;
 use crate::build::choices::{sift_rs_scope_refuse, sift_rs_scope_report};
-use crate::build::choices_orch::{SiftRsColbScanReportFmtArgs, sift_rs_colb_scan_report_fmt};
+use crate::build::choices_orch::sift_rs_colb_scan_report_fmt;
 use crate::build::open_orch::BuildWriterEnvC;
 use crate::build::pg::btree::{btree_feed_next_cb, btree_old_pgclass_cb, btree_probe_next_cb};
 use crate::build::pg::choices_par::sift_colb_peak_note;
@@ -257,10 +257,10 @@ pub(crate) struct ColBuild {
     pub skey: *mut i64,
     pub scap: u32,
 }
-unsafe extern "C" fn colb_peak_cb() {
+unsafe fn colb_peak_cb() {
     unsafe { sift_colb_peak_note() };
 }
-unsafe extern "C" fn colb_room_cb(ctx: *mut c_void, n: c_int, eb: *mut SiftErrBuf) -> SiftStatus {
+unsafe fn colb_room_cb(ctx: *mut c_void, n: c_int, eb: *mut SiftErrBuf) -> SiftStatus {
     status_from_res(
         unsafe { colb_segs_room(&mut *ctx.cast::<ColBuild>(), n) },
         eb,
@@ -419,19 +419,19 @@ pub(crate) unsafe fn colb_scan_report(
         let mut nlz4 = 0;
         let mut nkept = 0;
         let mut detail = ptr::null_mut();
-        let ok = sift_rs_colb_scan_report_fmt(SiftRsColbScanReportFmtArgs {
-            mcxt: cur_mcxt(),
-            nleaves: natts,
-            nkinds: SIFT_SCAN_KINDS,
-            max_leaves: SIFT_COL_SCAN_LEAVES,
-            sums: sum_ptr,
-            leaf_name_cb: rs_scan_leaf_name,
-            terms_cb: rs_scan_terms,
-            ctx: index.cast(),
-            nlz4_out: &mut nlz4,
-            nkept_out: &mut nkept,
-            detail_out: &mut detail,
-        });
+        let ok = sift_rs_colb_scan_report_fmt(
+            cur_mcxt(),
+            natts,
+            SIFT_SCAN_KINDS,
+            SIFT_COL_SCAN_LEAVES,
+            sum_ptr,
+            rs_scan_leaf_name,
+            rs_scan_terms,
+            index.cast(),
+            &mut nlz4,
+            &mut nkept,
+            &mut detail,
+        );
         if !ok {
             return Ok(());
         }

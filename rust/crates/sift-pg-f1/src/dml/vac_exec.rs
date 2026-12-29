@@ -24,7 +24,7 @@ use crate::dml::seg_layout::{
     group_live_rows_rs, merge_rs, seg_is_unfrozen,
 };
 use crate::dml::seg_maint::dir_segs;
-use crate::dml::table::{SiftRsF1AutoDefragEvalArgs, sift_rs_f1_auto_defrag_eval};
+use crate::dml::table::sift_rs_f1_auto_defrag_eval;
 use crate::dml::vac::{
     CF1TombCtx, CF1VacSummary, CF1WbufSpan, sift_rs_f1_maint_get_flag, sift_rs_f1_maint_merge_done,
     sift_rs_f1_maint_pass_worked, sift_rs_f1_maint_set_flag, sift_rs_f1_maint_worker_idle,
@@ -718,21 +718,21 @@ pub(crate) fn auto_defrag_tick_rs(
     let mut wm_vblock: u64 = unsafe { rd_at(st, rel_off::DEFRAG_VBLOCK) };
     let dead_over = sift_rs_f1_vac_dead_over(next_vb, u64::from(SIFT_SB_PAGES), tombs, d_scans);
     let free_pct = f1_opt_int_rs(st_opts(st), SIFT_TBL_OPT_AUTO_DEFRAG_FREE_PCT);
-    let fire = sift_rs_f1_auto_defrag_eval(SiftRsF1AutoDefragEvalArgs {
-        wm_tombs: &mut wm_tombs,
-        wm_free: &mut wm_free,
-        wm_vblock: &mut wm_vblock,
-        next_vblock: next_vb,
+    let fire = sift_rs_f1_auto_defrag_eval(
+        &mut wm_tombs,
+        &mut wm_free,
+        &mut wm_vblock,
+        next_vb,
         entries,
         tombs,
         scans,
         nblocks,
         free_blocks,
         free_pct,
-        tomb_pressure: tomb_press,
+        tomb_press,
         dead_over,
         space_worth,
-    });
+    );
     unsafe {
         wr_at(st, rel_off::DEFRAG_TOMBS, wm_tombs);
         wr_at(st, rel_off::DEFRAG_FREE, wm_free);

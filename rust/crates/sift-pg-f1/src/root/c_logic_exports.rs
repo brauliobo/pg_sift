@@ -6,7 +6,7 @@ use crate::pagg::types::{SiftCHistDimC, SiftCRollupC};
 use core::ffi::c_int;
 use core::{ptr, slice};
 use sift_f1_col::f1_c_logic::{
-    HistSubtractGroupsArgs, MeasColsMut, MeasColsRef, RollupDimRef, RollupSubtractTuplesArgs,
+    HistView, HistViewMut, MeasColsMut, MeasColsRef, RollupDimRef, RollupView, RollupViewMut,
     hist_subtract_groups, merge_slice_room, par_participants, rollup_find_finish, rollup_find_pop,
     rollup_is_done, rollup_subtract_tuples,
 };
@@ -155,18 +155,21 @@ pub(crate) unsafe fn sift_rs_col_hist_subtract(
         );
         let mut h_views = meas_views_mut(&mut h_owned);
         let x_views = meas_views_ref(&x_owned);
-        let Some(bad) = hist_subtract_groups(HistSubtractGroupsArgs {
-            h_keys,
-            h_has_null: hr.has_null,
-            h_count,
-            h_meas_ids: &hr.meas[..h_nm],
-            h_meas: &mut h_views,
-            x_keys,
-            x_has_null: xr.has_null,
-            x_count,
-            x_meas_ids: &xr.meas[..x_nm],
-            x_meas: &x_views,
-        }) else {
+        let mut h_view = HistViewMut {
+            keys: h_keys,
+            has_null: hr.has_null,
+            count: h_count,
+            meas_ids: &hr.meas[..h_nm],
+            meas: &mut h_views,
+        };
+        let x_view = HistView {
+            keys: x_keys,
+            has_null: xr.has_null,
+            count: x_count,
+            meas_ids: &xr.meas[..x_nm],
+            meas: &x_views,
+        };
+        let Some(bad) = hist_subtract_groups(&mut h_view, &x_view) else {
             return false;
         };
         hr.minmax = false;
@@ -230,18 +233,21 @@ pub(crate) unsafe fn sift_rs_col_rollup_subtract(
         );
         let mut r_views = meas_views_mut(&mut r_owned);
         let x_views = meas_views_ref(&x_owned);
-        let Some(bad) = rollup_subtract_tuples(RollupSubtractTuplesArgs {
-            r_dim_ids: &rr.dim[..r_nd],
-            r_dims: &r_dims,
-            r_count,
-            r_meas_ids: &rr.meas[..r_nm],
-            r_meas: &mut r_views,
-            x_dim_ids: &xr.dim[..x_nd],
-            x_dims: &x_dims,
-            x_count,
-            x_meas_ids: &xr.meas[..x_nm],
-            x_meas: &x_views,
-        }) else {
+        let mut r_view = RollupViewMut {
+            dim_ids: &rr.dim[..r_nd],
+            dims: &r_dims,
+            count: r_count,
+            meas_ids: &rr.meas[..r_nm],
+            meas: &mut r_views,
+        };
+        let x_view = RollupView {
+            dim_ids: &xr.dim[..x_nd],
+            dims: &x_dims,
+            count: x_count,
+            meas_ids: &xr.meas[..x_nm],
+            meas: &x_views,
+        };
+        let Some(bad) = rollup_subtract_tuples(&mut r_view, &x_view) else {
             return false;
         };
         let targets = MeasTargets {
@@ -259,7 +265,6 @@ pub(crate) unsafe fn sift_rs_col_rollup_subtract(
         true
     }
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct RollupDoneC {
     pub index: u32,

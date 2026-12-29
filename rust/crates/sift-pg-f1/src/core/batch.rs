@@ -369,27 +369,16 @@ pub(crate) fn vals_put_inner(
         v.n += 1;
     }
 }
-pub(crate) struct ValsPutVarInnerArgs<'a0> {
-    pub(crate) mcxt: *mut HostMemCtx,
-    pub(crate) v: &'a0 mut SiftCValsC,
-    pub(crate) leaf: *const SiftColDef,
-    pub(crate) s: *const u8,
-    pub(crate) len: u32,
-    pub(crate) isnull: bool,
-    pub(crate) ovf: bool,
-    pub(crate) tag: u8,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn vals_put_var_inner(
-    ValsPutVarInnerArgs {
-        mcxt,
-        v,
-        leaf,
-        s,
-        mut len,
-        isnull,
-        ovf,
-        tag,
-    }: ValsPutVarInnerArgs<'_>,
+    mcxt: *mut HostMemCtx,
+    v: &mut SiftCValsC,
+    leaf: *const SiftColDef,
+    s: *const u8,
+    mut len: u32,
+    isnull: bool,
+    ovf: bool,
+    tag: u8,
 ) -> Result<(), SiftError> {
     unsafe {
         let start = if v.n == 0 {
@@ -664,16 +653,16 @@ pub(crate) fn put_value_inner(
         let mcxt = b.mcxt;
         if store == SIFT_COLS_VAR {
             let cv = &mut *b.col.add(id);
-            return vals_put_var_inner(ValsPutVarInnerArgs {
+            return vals_put_var_inner(
                 mcxt,
-                v: cv,
-                leaf: def_ptr,
-                s: v.as_str_ptr(),
-                len: v.len,
+                cv,
+                def_ptr,
+                v.as_str_ptr(),
+                v.len,
                 isnull,
-                ovf: v.overflow,
-                tag: v.tag,
-            });
+                v.overflow,
+                v.tag,
+            );
         }
         let key = if isnull {
             0i64

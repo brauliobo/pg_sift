@@ -6,9 +6,8 @@ use crate::bm25::SiftSegEntry;
 use crate::build::pg::ops::{pg_mem_assert_within, pg_mem_init_sub};
 use crate::common::check_host_st;
 use crate::conn::driver::{
-    SiftRsConnFindArgs, sift_rs_conn_auto, sift_rs_conn_enable, sift_rs_conn_fill_srf,
-    sift_rs_conn_find, sift_rs_conn_horizon, sift_rs_conn_inserted_rows, sift_rs_conn_leaves,
-    sift_rs_conn_lifecycle,
+    sift_rs_conn_auto, sift_rs_conn_enable, sift_rs_conn_fill_srf, sift_rs_conn_find,
+    sift_rs_conn_horizon, sift_rs_conn_inserted_rows, sift_rs_conn_leaves, sift_rs_conn_lifecycle,
 };
 use crate::conn::fill_found::sift_rs_conn_found_proof;
 use crate::conn::pg::io::{SIFT_TOMB_KEYS_KEY, SIFT_TOMB_KEYS_TAGATT_SHIFT, conn_rel_info};
@@ -52,31 +51,18 @@ pub(crate) struct ConnWalkHandle {
     mt: SiftMemTrackerC,
     i: u64,
 }
-pub(crate) struct SiftR3ConnJournalInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) why_out: &'a0 mut c_int,
-    pub(crate) lineage_out: &'a1 mut u64,
-    pub(crate) trim_out: &'a2 mut u32,
-    pub(crate) tagatt_out: &'a3 mut i16,
-    pub(crate) snap_xmin_out: &'a4 mut u32,
-    pub(crate) next_xid_out: &'a5 mut u32,
-    pub(crate) log_out: &'a6 mut *mut c_void,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_conn_journal_info(
-    SiftR3ConnJournalInfoArgs {
-        heap,
-        index,
-        snap,
-        why_out,
-        lineage_out,
-        trim_out,
-        tagatt_out,
-        snap_xmin_out,
-        next_xid_out,
-        log_out,
-    }: SiftR3ConnJournalInfoArgs<'_, '_, '_, '_, '_, '_, '_>,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+    why_out: &mut c_int,
+    lineage_out: &mut u64,
+    trim_out: &mut u32,
+    tagatt_out: &mut i16,
+    snap_xmin_out: &mut u32,
+    next_xid_out: &mut u32,
+    log_out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let im = rel_meta_info(index)?;
@@ -395,16 +381,16 @@ pub unsafe fn sift_conn_find(
 ) -> c_int {
     unsafe {
         pg_result_out(index, -1, |out| {
-            sift_rs_conn_find(SiftRsConnFindArgs {
+            sift_rs_conn_find(
                 heap,
                 index,
                 fk,
                 parent_relid,
                 parent_key,
-                found_out: found,
-                pidx_out: parent_index,
-                out_c: out,
-            })
+                found,
+                parent_index,
+                out,
+            )
         })
     }
 }

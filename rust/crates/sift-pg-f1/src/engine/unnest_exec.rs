@@ -9,10 +9,8 @@ use crate::engine::planner::ScanArm;
 use crate::engine::unnest::sift_rs_eng_unnest_need_met;
 use crate::engine::unnest_driver::{un_cnt_create_impl, un_cube_create_impl};
 use crate::engine::unnest_orch::{
-    SiftF1ElemSpecC, SiftRsEngUnnestApplyTestsArgs, SiftRsEngUnnestEmitTestedArgs,
-    SiftRsEngUnnestPrepMaskArgs, SiftRsEngUnnestUnionArmArgs, sift_rs_eng_unnest_apply_tests,
-    sift_rs_eng_unnest_emit_tested, sift_rs_eng_unnest_prep_mask, sift_rs_eng_unnest_union_arm,
-    sift_rs_eng_unnest_walk_bits,
+    SiftF1ElemSpecC, sift_rs_eng_unnest_apply_tests, sift_rs_eng_unnest_emit_tested,
+    sift_rs_eng_unnest_prep_mask, sift_rs_eng_unnest_union_arm, sift_rs_eng_unnest_walk_bits,
 };
 use crate::root::pg_callbacks::{mcxt_switch, palloc_cur};
 use core::ffi::{c_int, c_void};
@@ -107,29 +105,17 @@ unsafe extern "C" fn walk_heap_cb(cp: *mut c_void, row: u32) {
         }
     }
 }
-struct HeapFlagsImplArgs<'a0, 'a1, 'a2, 'a3> {
+#[allow(clippy::too_many_arguments)]
+fn heap_flags_impl(
     u: *mut UnRun,
     ntests: usize,
     nst: usize,
-    meta: &'a0 UnTestMetaC,
+    meta: &UnTestMetaC,
     row: u32,
     where_pass: bool,
-    yes: &'a1 mut [bool; SIFT_AGG_XTESTS],
-    known: &'a2 mut [bool; SIFT_AGG_XTESTS],
-    err_out: &'a3 mut *mut c_void,
-}
-fn heap_flags_impl(
-    HeapFlagsImplArgs {
-        u,
-        ntests,
-        nst,
-        meta,
-        row,
-        where_pass,
-        yes,
-        known,
-        err_out,
-    }: HeapFlagsImplArgs<'_, '_, '_, '_>,
+    yes: &mut [bool; SIFT_AGG_XTESTS],
+    known: &mut [bool; SIFT_AGG_XTESTS],
+    err_out: &mut *mut c_void,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut elems = [false; SIFT_AGG_XTESTS];
@@ -204,17 +190,17 @@ fn tests_from_heap_impl(
             let (mut err_ptr, mut groups) = (ptr::null_mut(), false);
             let (nt, ns) = (ntests as usize, nst as usize);
             if kept {
-                let _ = heap_flags_impl(HeapFlagsImplArgs {
+                let _ = heap_flags_impl(
                     u,
-                    ntests: nt,
-                    nst: ns,
-                    meta: &meta,
+                    nt,
+                    ns,
+                    &meta,
                     row,
-                    where_pass: true,
-                    yes: &mut yes,
-                    known: &mut known,
-                    err_out: &mut err_ptr,
-                })?;
+                    true,
+                    &mut yes,
+                    &mut known,
+                    &mut err_ptr,
+                )?;
             }
             for k in 0..nt {
                 if !kept || !err_ptr.is_null() {
@@ -224,17 +210,17 @@ fn tests_from_heap_impl(
                     sift_rs_eng_unnest_need_met(meta.needs[k], meta.nullables[k], yes[k], known[k]);
             }
             if kept && err_ptr.is_null() {
-                groups = heap_flags_impl(HeapFlagsImplArgs {
+                groups = heap_flags_impl(
                     u,
-                    ntests: nt,
-                    nst: ns,
-                    meta: &meta,
+                    nt,
+                    ns,
+                    &meta,
                     row,
-                    where_pass: false,
-                    yes: &mut yes,
-                    known: &mut known,
-                    err_out: &mut err_ptr,
-                })?;
+                    false,
+                    &mut yes,
+                    &mut known,
+                    &mut err_ptr,
+                )?;
             }
             if kept && !err_ptr.is_null() {
                 batch::emit_late(&mut *u, row, err_ptr, groups)?;
@@ -257,27 +243,16 @@ fn tests_from_heap_impl(
         res
     }
 }
-pub(crate) struct UnnestOpenImplArgs {
-    pub(crate) u: *mut UnRun,
-    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
-    pub(crate) g: *mut c_void,
-    pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
-    pub(crate) star: *mut c_void,
-    pub(crate) with_count: bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn unnest_open_impl(
-    UnnestOpenImplArgs {
-        u,
-        spec,
-        g,
-        heap,
-        index,
-        stats,
-        star,
-        with_count,
-    }: UnnestOpenImplArgs,
+    u: *mut UnRun,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    g: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    star: *mut c_void,
+    with_count: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
         let run = &mut *u;
@@ -315,34 +290,34 @@ fn unnest_batch_impl(
         let (mut bi, input) = (UnBatchInfoC::default(), &*b);
         let elements = eb.cast_mut().cast::<*const SiftF1ElemBatchC>();
         batch::prepare_batch(&mut *u, input, elements, &mut bi)?;
-        sift_rs_eng_unnest_prep_mask(SiftRsEngUnnestPrepMaskArgs {
-            n: bi.n,
-            src_mask: bi.b_mask,
-            dst_mask: bi.bs_mask,
-            poison_out: bi.poison,
-            has_eb: !eb.is_null(),
-            stream_poisons: bi.sp.as_ptr(),
-            nst: bi.nst,
-            raises: bi.raises,
-            bqcol: bi.bqcol,
-            nbq: bi.nbq,
-        });
+        sift_rs_eng_unnest_prep_mask(
+            bi.n,
+            bi.b_mask,
+            bi.bs_mask,
+            bi.poison,
+            !eb.is_null(),
+            bi.sp.as_ptr(),
+            bi.nst,
+            bi.raises,
+            bi.bqcol,
+            bi.nbq,
+        );
         if bi.ntests > 0 {
             let mut meta = UnTestMetaC::default();
             batch::evaluate_tests(&mut *u, input, elements, &mut meta)?;
-            sift_rs_eng_unnest_apply_tests(SiftRsEngUnnestApplyTestsArgs {
-                n: bi.n as u32,
-                ntests: bi.ntests,
-                needs: meta.needs.as_ptr(),
-                nullables: meta.nullables.as_ptr(),
-                flag_needed: meta.fneed.as_ptr(),
-                held: bi.held,
-                yes_arr: meta.yes_p.as_ptr(),
-                known_arr: meta.kn_p.as_ptr(),
-                mask: bi.bs_mask,
-                flag_data: meta.flag_data.as_ptr(),
-                flag_valid: meta.flag_valid.as_ptr(),
-            });
+            sift_rs_eng_unnest_apply_tests(
+                bi.n as u32,
+                bi.ntests,
+                meta.needs.as_ptr(),
+                meta.nullables.as_ptr(),
+                meta.fneed.as_ptr(),
+                bi.held,
+                meta.yes_p.as_ptr(),
+                meta.kn_p.as_ptr(),
+                bi.bs_mask,
+                meta.flag_data.as_ptr(),
+                meta.flag_valid.as_ptr(),
+            );
             batch::set_flags(&mut *u, &meta, bi.n)?;
         }
         batch::filter_batch(&mut *u, input, elements)?;
@@ -356,18 +331,18 @@ fn unnest_batch_impl(
             err: None,
         };
         if bi.row_tests {
-            sift_rs_eng_unnest_emit_tested(SiftRsEngUnnestEmitTestedArgs {
-                n: bi.n as u32,
-                batch_max: UNNEST_BATCH_ROWS,
-                gather_none: NO_GATHER,
-                mask: bi.bs_mask,
-                held: bi.held,
-                pidx: bi.pidx,
-                eidx: bi.eidx,
-                emit_cb: walk_emit_pairs_cb,
-                heap_cb: walk_heap_cb,
-                ctx: (&raw mut wctx).cast(),
-            });
+            sift_rs_eng_unnest_emit_tested(
+                bi.n as u32,
+                UNNEST_BATCH_ROWS,
+                NO_GATHER,
+                bi.bs_mask,
+                bi.held,
+                bi.pidx,
+                bi.eidx,
+                walk_emit_pairs_cb,
+                walk_heap_cb,
+                (&raw mut wctx).cast(),
+            );
         } else if !eb.is_null() {
             let mut fallback = [0u64; SIFT_VEC_WORDS];
             batch::emit_elements(&mut *u, &**elements, fallback.as_mut_ptr())?;
@@ -410,42 +385,21 @@ pub(super) unsafe fn unnest_read_impl(
     }
     unsafe { source::close_source(u, src.cast()) }
 }
-pub(crate) struct SiftRsF1UnnestRunArgs {
-    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
-    pub(crate) g: *mut c_void,
-    pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) keys: *mut c_void,
-    pub(crate) nkeys: c_int,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
-    pub(crate) star: *mut c_void,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_unnest_run(
-    SiftRsF1UnnestRunArgs {
-        spec,
-        g,
-        heap,
-        index,
-        keys,
-        nkeys,
-        snap,
-        stats,
-        star,
-    }: SiftRsF1UnnestRunArgs,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    g: *mut c_void,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    keys: *mut c_void,
+    nkeys: c_int,
+    snap: *mut sift_abi::HostSnap,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    star: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let run = source::allocate_runs(1)?;
-        let joins_none = unnest_open_impl(UnnestOpenImplArgs {
-            u: run,
-            spec,
-            g,
-            heap,
-            index,
-            stats,
-            star,
-            with_count: true,
-        })?;
+        let joins_none = unnest_open_impl(run, spec, g, heap, index, stats, star, true)?;
         if !joins_none {
             unnest_read_impl(run, heap, index, keys, nkeys, snap, ptr::null())?;
         }
@@ -470,16 +424,16 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
         let mut elems = false;
         for i in 0..n {
             let (arm, run) = (&*arms.add(i), runs.add(i));
-            unnest_open_impl(UnnestOpenImplArgs {
-                u: run,
-                spec: arm.spec.cast(),
-                g: arm.group.cast(),
+            unnest_open_impl(
+                run,
+                arm.spec.cast(),
+                arm.group.cast(),
                 heap,
                 index,
-                stats: arm.stats.cast(),
-                star: arm.star.cast(),
-                with_count: false,
-            })?;
+                arm.stats.cast(),
+                arm.star.cast(),
+                false,
+            )?;
             let (u, m, inp) = (&mut *run, &mut *maps.add(i), &mut *input);
             if i == 0 {
                 *inp = u.r#in;
@@ -487,20 +441,20 @@ pub(crate) unsafe fn sift_rs_f1_unnest_arms(
             }
             let is_alone = (*u.spec).tid_range
                 || u.nst > 1
-                || !sift_rs_eng_unnest_union_arm(SiftRsEngUnnestUnionArmArgs {
-                    in_cols: inp.col.as_mut_ptr(),
-                    in_ncols: &mut inp.ncols,
-                    max_cols: SIFT_AGG_MAX_COLS as c_int,
-                    arm_cols: u.r#in.col.as_mut_ptr(),
-                    arm_ncols: u.r#in.ncols,
-                    col_map: m.col.as_mut_ptr(),
-                    has_elems: u.has_elems,
-                    elems_io: &mut elems,
-                    es_io: elem,
-                    arm_es: &mut u.espec[0],
-                    child_map: m.child.as_mut_ptr(),
-                    path_eq: sift_cpg_un_arm_path_eq,
-                });
+                || !sift_rs_eng_unnest_union_arm(
+                    inp.col.as_mut_ptr(),
+                    &mut inp.ncols,
+                    SIFT_AGG_MAX_COLS as c_int,
+                    u.r#in.col.as_mut_ptr(),
+                    u.r#in.ncols,
+                    m.col.as_mut_ptr(),
+                    u.has_elems,
+                    &mut elems,
+                    elem,
+                    &mut u.espec[0],
+                    m.child.as_mut_ptr(),
+                    sift_cpg_un_arm_path_eq,
+                );
             *alone.add(i) = is_alone;
         }
         let shared = batch::open_shared(runs, alone, n, snap, input, elem, elems)?;

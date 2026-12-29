@@ -4,8 +4,8 @@ use crate::wbuf::arena::sift_rs_cwbuf_arena_gc;
 use crate::wbuf::core_wbuf::sift_rs_cwbuf_append;
 use crate::wbuf::lookup::sift_rs_cwbuf_summary;
 use crate::wbuf::pending::{
-    SiftRsCwbufPendArgs, sift_rs_cwbuf_flush, sift_rs_cwbuf_pend, sift_rs_cwbuf_pending,
-    sift_rs_cwbuf_rotate, sift_rs_cwbuf_seal, sift_rs_cwbuf_seal_vacuum,
+    sift_rs_cwbuf_flush, sift_rs_cwbuf_pend, sift_rs_cwbuf_pending, sift_rs_cwbuf_rotate,
+    sift_rs_cwbuf_seal, sift_rs_cwbuf_seal_vacuum,
 };
 use crate::wbuf::{SiftCWbufHintC, SiftSegEntryC};
 use core::ffi::{c_int, c_void};
@@ -55,16 +55,7 @@ pub unsafe extern "C" fn sift_cwbuf_pend(
 ) -> bool {
     unsafe {
         pg_result_out(index, false, |o| {
-            sift_rs_cwbuf_pend(SiftRsCwbufPendArgs {
-                index,
-                h,
-                schema,
-                row,
-                xmin,
-                is_ref,
-                crossed,
-                out: o,
-            })
+            sift_rs_cwbuf_pend(index, h, schema, row, xmin, is_ref, crossed, o)
         })
     }
 }

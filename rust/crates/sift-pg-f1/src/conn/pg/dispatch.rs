@@ -40,7 +40,6 @@ pub struct SiftConnProbeScanC {
     pub idx: *mut HostRel,
     pub ix: [u64; 10],
 }
-#[repr(C)]
 pub(crate) struct FillConnC {
     pub(crate) found: c_int,
     pub(crate) fk_leaf: c_int,
@@ -119,29 +118,17 @@ pub(crate) unsafe fn sift_r3_scope_snap_end(
 pub(crate) unsafe fn sift_r3_scope_snap_xmin(snap: *mut HostSnap) -> u32 {
     unsafe { pg::xmin(snap) as u32 }
 }
-pub(crate) struct SiftR3ScopeOpenAllArgs<'a0, 'a1> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) mcxt: *mut HostMemCtx,
-    pub(crate) snap: *mut HostSnap,
-    pub(crate) n_out: &'a0 mut c_int,
-    pub(crate) nsrc_out: *mut c_int,
-    pub(crate) srcs_out: *mut ScopeSrcC,
-    pub(crate) stamps_out: *mut SiftConnStampC,
-    pub(crate) fk_leaves_out: *mut c_int,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_scope_open_all(
-    SiftR3ScopeOpenAllArgs {
-        index,
-        mcxt,
-        snap,
-        n_out,
-        nsrc_out,
-        srcs_out,
-        stamps_out,
-        fk_leaves_out,
-        err,
-    }: SiftR3ScopeOpenAllArgs<'_, '_>,
+    index: *mut HostRel,
+    mcxt: *mut HostMemCtx,
+    snap: *mut HostSnap,
+    n_out: &mut c_int,
+    nsrc_out: *mut c_int,
+    srcs_out: *mut ScopeSrcC,
+    stamps_out: *mut SiftConnStampC,
+    fk_leaves_out: *mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *n_out = 0;
@@ -155,7 +142,7 @@ pub(crate) unsafe fn sift_r3_scope_open_all(
         let indrelid = c.4 as u32;
         let hc = crate::pg_value!(pg::raw::table_open(u64::from(indrelid), err));
         let heap = hc;
-        let snap_xmin = { pg::xmin(snap) as u32 };
+        let snap_xmin = pg::xmin(snap) as u32;
         let mut out_st = SiftStatus::Ok;
         *n_out = n as c_int;
         for i in 0..n {
@@ -260,18 +247,7 @@ pub(crate) unsafe fn sift_r3_scope_scan_pairs(
         if collect_km && !s.km.is_null() {
             crate::pg_value!(pg::raw::keymap_collect_begin(s.km, err));
         }
-        let st = conn_scan_pairs_rs(ConnScanPairsRsArgs {
-            rel: s.rel,
-            pred_index: s.btree,
-            key: s.a,
-            km1: s.kma,
-            key2: s.b,
-            km2: s.km,
-            snap,
-            f: cb,
-            arg,
-            err,
-        });
+        let st = conn_scan_pairs_rs(s.rel, s.btree, s.a, s.kma, s.b, s.km, snap, cb, arg, err);
         sift_pg_base::try_status!(st);
         if collect_km && !s.km.is_null() {
             return pg::raw::keymap_collect_end(s.km, err).0;
@@ -334,54 +310,34 @@ pub(crate) unsafe fn sift_r3_scope_probe_open_run(
         SiftStatus::Ok
     }
 }
-struct ProbeCollectCtx {
-    pub(crate) out_att: i16,
-    pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(crate) cb: unsafe extern "C" fn(*mut c_void, i64),
-    pub(crate) arg: *mut c_void,
+struct ProbeCollectCtx<'a> {
+    out_att: i16,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    keys: &'a mut Vec<i64>,
 }
 unsafe extern "C" fn probe_collect_cb(arg: *mut c_void, slot: *mut c_void) -> bool {
     unsafe {
-        let ctx = &*arg.cast::<ProbeCollectCtx>();
+        let ctx = &mut *arg.cast::<ProbeCollectCtx<'_>>();
         let (mut k, mut ok) = (0i64, false);
         pg_global::call(|eb| {
             conn_slot_code_rs(slot.cast(), ctx.out_att, ctx.km, &mut k, &mut ok, eb)
         });
         if ok {
-            (ctx.cb)(ctx.arg, k);
+            ctx.keys.push(k);
         }
         true
     }
 }
-pub(crate) struct SiftR3ScopeProbeKeyArgs<'a0> {
-    pub(crate) probe: *mut c_void,
-    pub(crate) run: *mut c_void,
-    pub(crate) out_att: i16,
-    pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(crate) val: i64,
-    pub(crate) cb: unsafe extern "C" fn(*mut c_void, i64),
-    pub(crate) arg: *mut c_void,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_r3_scope_probe_key(
-    SiftR3ScopeProbeKeyArgs {
-        probe,
-        run,
-        out_att,
-        km,
-        val,
-        cb,
-        arg,
-        err,
-    }: SiftR3ScopeProbeKeyArgs<'_>,
-) -> SiftStatus {
-    let mut ctx = ProbeCollectCtx {
-        out_att,
-        km,
-        cb,
-        arg,
-    };
-    unsafe {
+    probe: *mut c_void,
+    run: *mut c_void,
+    out_att: i16,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    val: i64,
+    keys: &mut Vec<i64>,
+) -> Result<(), sift_host::SiftError> {
+    let mut ctx = ProbeCollectCtx { out_att, km, keys };
+    sift_pg_base::guard::call_host(|err| unsafe {
         conn_probe_key_rs(
             probe.cast(),
             run.cast(),
@@ -390,7 +346,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_key(
             (&raw mut ctx).cast(),
             err,
         )
-    }
+    })
 }
 pub(crate) unsafe fn sift_r3_scope_probe_close_run(
     run: *mut c_void,
@@ -518,37 +474,21 @@ pub(crate) unsafe fn sift_r3_scope_sample_close(
 ) -> SiftStatus {
     unsafe { pg::raw::snapshot_slot_drop(slot.cast(), snap.cast(), err) }.0
 }
-pub(crate) struct SiftR3ScopeSampleRunArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) fill: *mut SiftScopeFillHeadC,
-    pub(crate) scope: c_int,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) snap: *mut HostSnap,
-    pub(crate) slot: *mut HostSlot,
-    pub(crate) start: u32,
-    pub(crate) nblocks: u32,
-    pub(crate) fk: &'a0 mut *mut i64,
-    pub(crate) nulls: &'a1 mut *mut u64,
-    pub(crate) cap: &'a2 mut u32,
-    pub(crate) nrows_out: *mut u32,
-    pub(crate) err: &'a3 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_scope_sample_run(
-    SiftR3ScopeSampleRunArgs {
-        fill,
-        scope,
-        heap,
-        index,
-        snap,
-        slot,
-        start,
-        nblocks,
-        fk,
-        nulls,
-        cap,
-        nrows_out,
-        err,
-    }: SiftR3ScopeSampleRunArgs<'_, '_, '_, '_>,
+    fill: *mut SiftScopeFillHeadC,
+    scope: c_int,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    snap: *mut HostSnap,
+    slot: *mut HostSlot,
+    start: u32,
+    nblocks: u32,
+    fk: &mut *mut i64,
+    nulls: &mut *mut u64,
+    cap: &mut u32,
+    nrows_out: *mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let ac = crate::pg_value!(pg::raw::scope_attribute(
@@ -633,29 +573,17 @@ pub(crate) unsafe fn sift_r3_scope_sample_run(
         out_st
     }
 }
-pub(crate) struct SiftR3ScopeSampleCheckRefuseArgs {
-    pub(crate) index: *mut HostRel,
-    pub(crate) scope: c_int,
-    pub(crate) ratio: f64,
-    pub(crate) se: f64,
-    pub(crate) sigmas: f64,
-    pub(crate) rows: f64,
-    pub(crate) n: c_int,
-    pub(crate) run_blocks: u32,
-    pub(crate) nblocks: u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_scope_sample_check_refuse(
-    SiftR3ScopeSampleCheckRefuseArgs {
-        index,
-        scope,
-        ratio,
-        se,
-        sigmas,
-        rows,
-        n,
-        run_blocks,
-        nblocks,
-    }: SiftR3ScopeSampleCheckRefuseArgs,
+    index: *mut HostRel,
+    scope: c_int,
+    ratio: f64,
+    se: f64,
+    sigmas: f64,
+    rows: f64,
+    n: c_int,
+    run_blocks: u32,
+    nblocks: u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         pg::scope_journal(

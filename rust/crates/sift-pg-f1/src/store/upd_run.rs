@@ -317,21 +317,21 @@ pub fn store_update_rs(
                     UnlockReleaseBuffer(mb);
                 };
                 let cst = crate::guard::run_ffi(err, || {
-                    sift_rs_f1_check_dir_result(SiftRsF1CheckDirResultArgs {
+                    sift_rs_f1_check_dir_result(
                         index,
-                        before_magic: b_magic,
-                        before_hwm: b_hwm,
-                        before_fl_head: b_fl,
-                        before_next_gen: b_ng,
-                        after_magic: a_magic,
-                        after_hwm: a_hwm,
-                        after_fl_head: a_fl,
-                        after_next_gen: a_ng,
-                        segs: edir_segs,
-                        nsegs: edir_nsegs,
-                        limit: SIFT_DIR_WIDE_MAX as i32,
+                        b_magic,
+                        b_hwm,
+                        b_fl,
+                        b_ng,
+                        a_magic,
+                        a_hwm,
+                        a_fl,
+                        a_ng,
+                        edir_segs,
+                        edir_nsegs,
+                        SIFT_DIR_WIDE_MAX as i32,
                         max_fmt,
-                    })
+                    )
                 });
                 if !cst.is_ok() {
                     abort_pub(
@@ -396,20 +396,20 @@ pub fn store_update_rs(
                         INVALID_BLOCK_NUMBER
                     };
                     let st = crate::guard::run_ffi(err, || {
-                        sift_rs_f1_dirchain_write(SiftRsF1DirchainWriteArgs {
+                        sift_rs_f1_dirchain_write(
                             index,
-                            metabuf: mb,
-                            version: ver,
-                            old: if echained { &echain } else { ptr::null() },
-                            oldsegs: eold,
-                            segs: opt_slice(edir_segs, edir_nsegs as usize),
-                            parts: opt_slice(dparts, ndparts as usize),
+                            mb,
+                            ver,
+                            if echained { &echain } else { ptr::null() },
+                            eold,
+                            opt_slice(edir_segs, edir_nsegs as usize),
+                            opt_slice(dparts, ndparts as usize),
                             below,
-                            below_mode: chg.chain_below_mode as i32,
-                            release: erel,
-                            nrelease: &mut enrel,
-                            root_out: &mut root,
-                        })
+                            chg.chain_below_mode as i32,
+                            erel,
+                            &mut enrel,
+                            &mut root,
+                        )
                     });
                     if !st.is_ok() {
                         abort_pub(
@@ -530,18 +530,18 @@ pub fn store_update_rs(
                 }
                 let is_bm25 = rel_info(index).is_bm25_am;
                 for &seg in opt_slice(edir_segs, edir_nsegs.max(0) as usize) {
-                    let m = sift_rs_f1_seg_minor(SiftRsF1SegMinorArgs {
-                        is_bm25_am: is_bm25,
-                        kind: seg.kind,
-                        format: seg.format,
-                        flags: seg.flags,
-                        bm25_max: SIFT_BM25_SEGFMT_MAX as u16,
-                        col_wbufkey: SIFT_COL_FORMAT_WBUFKEY,
-                        minor_wbufkey: SIFT_FORMAT_MINOR_WBUFKEY,
-                        seg_vers_flag: SIFT_SEG_VERS,
-                        minor_vers: SIFT_FORMAT_MINOR_VERS,
-                        minor_base: SIFT_FORMAT_MINOR_BASE,
-                    });
+                    let m = sift_rs_f1_seg_minor(
+                        is_bm25,
+                        seg.kind,
+                        seg.format,
+                        seg.flags,
+                        SIFT_BM25_SEGFMT_MAX as u16,
+                        SIFT_COL_FORMAT_WBUFKEY,
+                        SIFT_FORMAT_MINOR_WBUFKEY,
+                        SIFT_SEG_VERS,
+                        SIFT_FORMAT_MINOR_VERS,
+                        SIFT_FORMAT_MINOR_BASE,
+                    );
                     {
                         let mp_minor = meta_ptr(mp).add(SIFT_META_OFF_MINOR).cast::<u16>();
                         let cur_m = ptr::read_unaligned(mp_minor);

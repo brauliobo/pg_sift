@@ -173,27 +173,16 @@ fn advance_page(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
         Ok(true)
     }
 }
-pub(crate) struct WbufPageDeadListImplArgs {
-    pub(crate) index: *mut HostRel,
-    pub(crate) hs: usize,
-    pub(crate) page: *mut u8,
-    pub(crate) from: usize,
-    pub(crate) upto: usize,
-    pub(crate) pos: *mut u32,
-    pub(crate) key: *mut u64,
-    pub(crate) cap: u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn wbuf_page_dead_list_impl(
-    WbufPageDeadListImplArgs {
-        index,
-        hs,
-        page,
-        from,
-        upto,
-        pos,
-        key,
-        cap,
-    }: WbufPageDeadListImplArgs,
+    index: *mut HostRel,
+    hs: usize,
+    page: *mut u8,
+    from: usize,
+    upto: usize,
+    pos: *mut u32,
+    key: *mut u64,
+    cap: u32,
 ) -> Result<u32, SiftError> {
     unsafe {
         let mut c = PageCursorC {
@@ -268,7 +257,7 @@ fn join_pieces(r: &mut SiftCWbufReaderC) -> Result<bool, SiftError> {
                 return Ok(false);
             }
             r.cur.pos += sz;
-            let pay = { (h as *const SiftColRecHeadC).add(1) as *const u8 };
+            let pay = (h as *const SiftColRecHeadC).add(1) as *const u8;
             join_append(r, pay, h.len as usize)?;
         }
         Ok(true)

@@ -10,7 +10,7 @@ use crate::order::sift_colk_row_cmp;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
-use crate::seg::maint::{DecodeUnitImplArgs, decode_unit_impl};
+use crate::seg::maint::decode_unit_impl;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -92,16 +92,16 @@ unsafe fn probe_tid_order(
                 break;
             }
             sift_cbatch_reset(b, 0);
-            decode_unit_impl(DecodeUnitImplArgs {
+            decode_unit_impl(
                 seg,
                 u,
-                dst: b,
-                want: want.as_ptr(),
-                rows: ptr::null(),
-                m: 0,
-                freeze: ptr::null(),
-                arg: ptr::null_mut(),
-            })?;
+                b,
+                want.as_ptr(),
+                ptr::null(),
+                0,
+                ptr::null(),
+                ptr::null_mut(),
+            )?;
             let nr = (*b).nrows;
             for r in 0..nr {
                 let blk = ((*(*b).keys.add(r as usize)) >> 16) as u32;
@@ -138,16 +138,16 @@ unsafe fn probe_key_order(
                 break;
             }
             sift_cbatch_reset(b[cur], 0);
-            decode_unit_impl(DecodeUnitImplArgs {
+            decode_unit_impl(
                 seg,
                 u,
-                dst: b[cur],
-                want: want.as_ptr(),
-                rows: ptr::null(),
-                m: 0,
-                freeze: ptr::null(),
-                arg: ptr::null_mut(),
-            })?;
+                b[cur],
+                want.as_ptr(),
+                ptr::null(),
+                0,
+                ptr::null(),
+                ptr::null_mut(),
+            )?;
             let c = b[cur];
             let nr = (*c).nrows;
             if nr == 0 {

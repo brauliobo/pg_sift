@@ -447,16 +447,16 @@ pub(crate) unsafe fn sift_rs_f1_tomb_sync(
         while blk != INVALID_BLOCK_NUMBER {
             let from = if blk == last { lc } else { 0 };
             sift_pg_base::guard::call_host(|__err| {
-                sift_f1lt_read_tomb_page_try(crate::tomb::ops::F1ltReadTombPageRsArgs {
+                sift_f1lt_read_tomb_page_try(
                     rel,
-                    generation: seg.generation,
+                    seg.generation,
                     blk,
                     from,
-                    published: pub_mode && !maint,
-                    remaining: n - synced,
-                    read_out: &mut rd,
-                    err: __err,
-                })
+                    pub_mode && !maint,
+                    n - synced,
+                    &mut rd,
+                    __err,
+                )
             })?;
             vis = vis.saturating_add(1);
             if vis > 4096 {

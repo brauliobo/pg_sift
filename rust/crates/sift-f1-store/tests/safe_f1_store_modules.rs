@@ -1,9 +1,7 @@
 use sift_f1_store::chunk_codec::{
     bitmap_count_words, decode_for_i64, decode_for_sel_i64, istr_split_slice,
 };
-use sift_f1_store::unit_find::{
-    MatchPageHitsArgs, fill_addr_idx_first, gallop_lower_bound, match_page_hits,
-};
+use sift_f1_store::unit_find::{fill_addr_idx_first, gallop_lower_bound, match_page_hits};
 use sift_f1_store::ver_xstamp::{
     SIFT_XSTAMP_OPEN_MAX, cver_decode, cver_encode, xstamp_pack, xstamp_union, xwait_note,
 };
@@ -21,29 +19,11 @@ fn unit_find_gallop_page_hits_and_addr_idx() {
     let mut rows = [0u32; 8];
     let mut at = [0u64; 8];
     // Bisect branch: (r1 - r0) * 4 = 12 < 20
-    let n1 = match_page_hits(MatchPageHitsArgs {
-        keys: &keys,
-        k_range: (0, keys.len()),
-        blk,
-        ko: &ko,
-        r_range: (10, 13),
-        rows: &mut rows,
-        at: &mut at,
-        found: 0,
-    });
+    let n1 = match_page_hits(&keys, blk, &ko, 10, &mut rows, &mut at, 0);
     assert_eq!(n1, 3);
     assert_eq!(&rows[..3], &[10, 11, 12]);
     // Linear branch: (r1 - r0) * 4 = 12 >= 2
-    let n2 = match_page_hits(MatchPageHitsArgs {
-        keys: &keys,
-        k_range: (0, 2),
-        blk,
-        ko: &ko,
-        r_range: (10, 13),
-        rows: &mut rows,
-        at: &mut at,
-        found: 0,
-    });
+    let n2 = match_page_hits(&keys[..2], blk, &ko, 10, &mut rows, &mut at, 0);
     assert_eq!(n2, 1);
     assert_eq!(rows[0], 10);
 

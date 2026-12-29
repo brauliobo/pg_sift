@@ -68,6 +68,17 @@ pub(crate) unsafe fn seg_direct_status(
     }
     st
 }
+pub(crate) unsafe fn seg_direct_result<T>(
+    seg: *const sift_pg_col::host::types::SiftColSegmentC,
+    res: Result<T, sift_host::SiftError>,
+) -> Result<T, sift_host::SiftError> {
+    if let Err(ref e) = res
+        && e.status() == SiftStatus::ErrCorruptIndex
+    {
+        unsafe { sift_r3_seg_note_corrupt_rel(seg) };
+    }
+    res
+}
 pub(crate) use crate::seg::core::sift_cseg_unit_of_sb as sift_r3_cseg_unit_of_sb;
 #[inline]
 pub unsafe fn sift_r3_keystore_open_epoch(

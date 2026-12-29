@@ -3,7 +3,7 @@ use crate::conn::SIFT_TOMB_KEPT;
 use crate::root::am::{batch_hook_impl, stmt_cid_impl};
 use crate::root::pg_callbacks::{NO_LOCK, ROW_EXCLUSIVE_LOCK, rel_meta_info, test_flag, xid_op};
 use crate::root::tomblog::col_log_appender_impl;
-use crate::root::tombstone_vacuum::{SupProbeRsArgs, sup_prep_rs, sup_probe_rs};
+use crate::root::tombstone_vacuum::{sup_prep_rs, sup_probe_rs};
 use crate::track::{INVALID_OID, SIFT_TOMB_DELETE, SIFT_TOMB_UPDATE, SiftTombC, tid_to_key};
 use core::cell::UnsafeCell;
 use core::ffi::c_int;
@@ -250,18 +250,18 @@ pub(crate) unsafe fn supersede_impl(
                 return Ok(());
             }
         }
-        let (found, old_blk, old_off) = sup_probe_rs(SupProbeRsArgs {
+        let (found, old_blk, old_off) = sup_probe_rs(
             index,
             heap,
-            uoid: p.uoid,
-            is_heap_am: p.is_heap_am,
-            attno: p.attno,
-            hatt: p.hatt,
+            p.uoid,
+            p.is_heap_am,
+            p.attno,
+            p.hatt,
             values,
             new_blk,
             new_off,
             succ,
-        })?;
+        )?;
         if found {
             journal_hold(index, p.key_typid, values, p.attno)?;
         }

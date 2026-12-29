@@ -696,27 +696,16 @@ pub(crate) unsafe fn sift_rs_f1_scan_getnextslot(
     *found_out = found;
     Ok(())
 }
-pub(crate) struct SiftRsF1ScanBitmapPageArgs {
-    pub(crate) rs: *mut F1ScanEngine,
-    pub(crate) scan: *mut sift_abi::HostIndexScan,
-    pub(crate) vblock: u32,
-    pub(crate) offsets: *const u16,
-    pub(crate) n: c_int,
-    pub(crate) chain: bool,
-    pub(crate) bulk_rows: u32,
-    pub(crate) no_visible: bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_scan_bitmap_page(
-    SiftRsF1ScanBitmapPageArgs {
-        rs,
-        scan,
-        vblock,
-        offsets,
-        n,
-        chain,
-        bulk_rows,
-        no_visible,
-    }: SiftRsF1ScanBitmapPageArgs,
+    rs: *mut F1ScanEngine,
+    scan: *mut sift_abi::HostIndexScan,
+    vblock: u32,
+    offsets: *const u16,
+    n: c_int,
+    chain: bool,
+    bulk_rows: u32,
+    no_visible: bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let eng = &mut *rs.cast::<F1ScanEngine>();

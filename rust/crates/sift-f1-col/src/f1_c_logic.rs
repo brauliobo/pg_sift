@@ -143,66 +143,63 @@ fn subtract_meas_row(
     true
 }
 
+/// Mutable view of a preagg histogram for in-place subtraction.
 #[derive(Debug)]
-pub struct HistSubtractGroupsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
-    pub h_keys: &'a0 [i64],
-    pub h_has_null: bool,
-    pub h_count: &'a1 mut [u32],
-    pub h_meas_ids: &'a2 [i16],
-    pub h_meas: &'a3 mut [MeasColsMut<'a4>],
-    pub x_keys: &'a5 [i64],
-    pub x_has_null: bool,
-    pub x_count: &'a6 [u32],
-    pub x_meas_ids: &'a7 [i16],
-    pub x_meas: &'a8 [MeasColsRef<'a9>],
+pub struct HistViewMut<'a, 'b> {
+    pub keys: &'a [i64],
+    pub has_null: bool,
+    pub count: &'a mut [u32],
+    pub meas_ids: &'a [i16],
+    pub meas: &'a mut [MeasColsMut<'b>],
 }
+
+/// Borrowed view of an exception histogram for subtraction.
+#[derive(Debug)]
+pub struct HistView<'a, 'b> {
+    pub keys: &'a [i64],
+    pub has_null: bool,
+    pub count: &'a [u32],
+    pub meas_ids: &'a [i16],
+    pub meas: &'a [MeasColsRef<'b>],
+}
+
 /// Subtracts exception histogram `x` from `h` in place (`pagg.c:hist_subtract`).
 /// Returns `Some(bad_flags)` on success, or `None` if `x` has a group or measure absent from `h`.
 pub fn hist_subtract_groups(
-    HistSubtractGroupsArgs {
-        h_keys,
-        h_has_null,
-        h_count,
-        h_meas_ids,
-        h_meas,
-        x_keys,
-        x_has_null,
-        x_count,
-        x_meas_ids,
-        x_meas,
-    }: HistSubtractGroupsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    h: &mut HistViewMut<'_, '_>,
+    x: &HistView<'_, '_>,
 ) -> Option<Vec<bool>> {
-    let mut bad = vec![true; h_meas_ids.len()];
-    let mut slot = Vec::with_capacity(x_meas_ids.len());
-    for &xm in x_meas_ids {
-        let pos = h_meas_ids.iter().position(|&hm| hm == xm)?;
+    let mut bad = vec![true; h.meas_ids.len()];
+    let mut slot = Vec::with_capacity(x.meas_ids.len());
+    for &xm in x.meas_ids {
+        let pos = h.meas_ids.iter().position(|&hm| hm == xm)?;
         slot.push(pos);
         bad[pos] = false;
     }
-    let nk = h_count.len() - usize::from(h_has_null);
-    let xk = x_count.len() - usize::from(x_has_null);
+    let nk = h.count.len() - usize::from(h.has_null);
+    let xk = x.count.len() - usize::from(x.has_null);
     let mut g = 0usize;
-    for i in 0..x_count.len() {
+    for i in 0..x.count.len() {
         let at = if i < xk {
-            while g < nk && h_keys[g] < x_keys[i] {
+            while g < nk && h.keys[g] < x.keys[i] {
                 g += 1;
             }
-            if g >= nk || h_keys[g] != x_keys[i] {
+            if g >= nk || h.keys[g] != x.keys[i] {
                 return None;
             }
             g
-        } else if h_has_null {
-            h_count.len() - 1
+        } else if h.has_null {
+            h.count.len() - 1
         } else {
             return None;
         };
-        if x_count[i] > h_count[at] {
+        if x.count[i] > h.count[at] {
             return None;
         }
-        h_count[at] -= x_count[i];
+        h.count[at] -= x.count[i];
         for (m, &hm_idx) in slot.iter().enumerate() {
             if !bad[hm_idx]
-                && !subtract_meas_row(&mut h_meas[hm_idx], at, &x_meas[m], i, &mut bad[hm_idx])
+                && !subtract_meas_row(&mut h.meas[hm_idx], at, &x.meas[m], i, &mut bad[hm_idx])
             {
                 return None;
             }
@@ -244,83 +241,65 @@ fn compare_rollup_tuple(
     Ordering::Equal
 }
 
+/// Mutable view of a preagg rollup for in-place tuple subtraction.
 #[derive(Debug)]
-pub struct RollupSubtractTuplesArgs<
-    'a0,
-    'a1,
-    'a2,
-    'a3,
-    'a4,
-    'a5,
-    'a6,
-    'a7,
-    'a8,
-    'a9,
-    'a10,
-    'a11,
-    'a12,
-    'a13,
-> {
-    pub r_dim_ids: &'a0 [i16],
-    pub r_dims: &'a1 [RollupDimRef<'a2>],
-    pub r_count: &'a3 mut [u32],
-    pub r_meas_ids: &'a4 [i16],
-    pub r_meas: &'a5 mut [MeasColsMut<'a6>],
-    pub x_dim_ids: &'a7 [i16],
-    pub x_dims: &'a8 [RollupDimRef<'a9>],
-    pub x_count: &'a10 [u32],
-    pub x_meas_ids: &'a11 [i16],
-    pub x_meas: &'a12 [MeasColsRef<'a13>],
+pub struct RollupViewMut<'a, 'b> {
+    pub dim_ids: &'a [i16],
+    pub dims: &'a [RollupDimRef<'b>],
+    pub count: &'a mut [u32],
+    pub meas_ids: &'a [i16],
+    pub meas: &'a mut [MeasColsMut<'b>],
 }
+
+/// Borrowed view of an exception rollup for tuple subtraction.
+#[derive(Debug)]
+pub struct RollupView<'a, 'b> {
+    pub dim_ids: &'a [i16],
+    pub dims: &'a [RollupDimRef<'b>],
+    pub count: &'a [u32],
+    pub meas_ids: &'a [i16],
+    pub meas: &'a [MeasColsRef<'b>],
+}
+
 /// Subtracts exception rollup `x` from `r` in place (`pagg.c:rollup_subtract`).
 /// Returns `Some(bad_flags)` on success, or `None` on dimension/tuple mismatch.
 pub fn rollup_subtract_tuples(
-    RollupSubtractTuplesArgs {
-        r_dim_ids,
-        r_dims,
-        r_count,
-        r_meas_ids,
-        r_meas,
-        x_dim_ids,
-        x_dims,
-        x_count,
-        x_meas_ids,
-        x_meas,
-    }: RollupSubtractTuplesArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    r: &mut RollupViewMut<'_, '_>,
+    x: &RollupView<'_, '_>,
 ) -> Option<Vec<bool>> {
-    if r_dim_ids != x_dim_ids {
+    if r.dim_ids != x.dim_ids {
         return None;
     }
-    let mut bad = vec![false; r_meas_ids.len()];
-    let mut slot: Vec<Option<usize>> = Vec::with_capacity(r_meas_ids.len());
-    for (m, &rm) in r_meas_ids.iter().enumerate() {
-        let pos = x_meas_ids.iter().position(|&xm| xm == rm);
+    let mut bad = vec![false; r.meas_ids.len()];
+    let mut slot: Vec<Option<usize>> = Vec::with_capacity(r.meas_ids.len());
+    for (m, &rm) in r.meas_ids.iter().enumerate() {
+        let pos = x.meas_ids.iter().position(|&xm| xm == rm);
         bad[m] = pos.is_none();
         slot.push(pos);
     }
-    let ntuples = r_count.len();
-    for (i, &xc) in x_count.iter().enumerate() {
+    let ntuples = r.count.len();
+    for (i, &xc) in x.count.iter().enumerate() {
         let mut lo = 0usize;
         let mut hi = ntuples;
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            if compare_rollup_tuple(r_dims, mid, x_dims, i) == Ordering::Less {
+            if compare_rollup_tuple(r.dims, mid, x.dims, i) == Ordering::Less {
                 lo = mid + 1;
             } else {
                 hi = mid;
             }
         }
         if lo >= ntuples
-            || compare_rollup_tuple(r_dims, lo, x_dims, i) != Ordering::Equal
-            || xc > r_count[lo]
+            || compare_rollup_tuple(r.dims, lo, x.dims, i) != Ordering::Equal
+            || xc > r.count[lo]
         {
             return None;
         }
-        r_count[lo] -= xc;
+        r.count[lo] -= xc;
         for (m, &xm_opt) in slot.iter().enumerate() {
             if !bad[m]
                 && let Some(xm_idx) = xm_opt
-                && !subtract_meas_row(&mut r_meas[m], lo, &x_meas[xm_idx], i, &mut bad[m])
+                && !subtract_meas_row(&mut r.meas[m], lo, &x.meas[xm_idx], i, &mut bad[m])
             {
                 return None;
             }

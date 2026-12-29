@@ -1,5 +1,5 @@
 use crate::core::wide::SiftW128C;
-use crate::pagg::build::{BuildExceptsVecsArgs, build_cube_vecs, build_excepts_vecs};
+use crate::pagg::build::{build_cube_vecs, build_excepts_vecs};
 use crate::pagg::read::{decode_cube_owned, need_meas_idx, read_dir};
 use crate::pagg::types::{
     PAGG_MAX_TUPLES, PAGG_MEASLEN, Rd, SIFT_PAGG_CAL, SIFT_PAGG_CUBE_GROUPS,
@@ -731,32 +731,18 @@ unsafe fn open_check_ctx<'a>(
         Some((sr, cslice, cb, eb, spec))
     }
 }
-#[derive(Debug)]
-pub struct SiftCpaggCubeLikeArgs {
-    pub s: *const SiftColSchema,
-    pub cols: *const SiftCPaggColC,
-    pub nrows: u32,
-    pub blob: *const u8,
-    pub len: u32,
-    pub eblob: *const u8,
-    pub elen: u32,
-    pub format: c_int,
-    pub out: *mut sift_abi::handles::StringInfoData,
-    pub eout: *mut sift_abi::handles::StringInfoData,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cpagg_cube_like(
-    SiftCpaggCubeLikeArgs {
-        s,
-        cols,
-        nrows,
-        blob,
-        len,
-        eblob,
-        elen,
-        format,
-        out,
-        eout,
-    }: SiftCpaggCubeLikeArgs,
+    s: *const SiftColSchema,
+    cols: *const SiftCPaggColC,
+    nrows: u32,
+    blob: *const u8,
+    len: u32,
+    eblob: *const u8,
+    elen: u32,
+    format: c_int,
+    out: *mut sift_abi::handles::StringInfoData,
+    eout: *mut sift_abi::handles::StringInfoData,
 ) -> bool {
     unsafe {
         if s.is_null() || cols.is_null() || out.is_null() {
@@ -779,28 +765,16 @@ pub unsafe fn sift_cpagg_cube_like(
         true
     }
 }
-#[derive(Debug)]
-pub struct SiftCpaggCheckArgs {
-    pub s: *const SiftColSchema,
-    pub cols: *const SiftCPaggColC,
-    pub nrows: u32,
-    pub blob: *const u8,
-    pub len: u32,
-    pub eblob: *const u8,
-    pub elen: u32,
-    pub format: c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cpagg_check(
-    SiftCpaggCheckArgs {
-        s,
-        cols,
-        nrows,
-        blob,
-        len,
-        eblob,
-        elen,
-        format,
-    }: SiftCpaggCheckArgs,
+    s: *const SiftColSchema,
+    cols: *const SiftCPaggColC,
+    nrows: u32,
+    blob: *const u8,
+    len: u32,
+    eblob: *const u8,
+    elen: u32,
+    format: c_int,
 ) -> bool {
     let Some((sr, cslice, cb, eb, spec)) =
         (unsafe { open_check_ctx(s, cols, blob, len, eblob, elen, format) })
@@ -810,38 +784,21 @@ pub unsafe fn sift_cpagg_check(
     let (again, eagain) = build_cube_vecs(sr, &spec, cslice, nrows, 0, elen > 0);
     again.as_slice() == cb && eagain.as_slice() == eb
 }
-#[derive(Debug)]
-pub struct SiftCpaggCheckExceptsArgs {
-    pub s: *const SiftColSchema,
-    pub cols: *const SiftCPaggColC,
-    pub eoff: *const *const u32,
-    pub nrows: u32,
-    pub blob: *const u8,
-    pub len: u32,
-    pub eblob: *const u8,
-    pub elen: u32,
-    pub format: c_int,
-    pub xblob: *const u8,
-    pub xlen: u32,
-    pub xeblob: *const u8,
-    pub xelen: u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_cpagg_check_excepts(
-    SiftCpaggCheckExceptsArgs {
-        s,
-        cols,
-        eoff,
-        nrows,
-        blob,
-        len,
-        eblob,
-        elen,
-        format,
-        xblob,
-        xlen,
-        xeblob,
-        xelen,
-    }: SiftCpaggCheckExceptsArgs,
+    s: *const SiftColSchema,
+    cols: *const SiftCPaggColC,
+    eoff: *const *const u32,
+    nrows: u32,
+    blob: *const u8,
+    len: u32,
+    eblob: *const u8,
+    elen: u32,
+    format: c_int,
+    xblob: *const u8,
+    xlen: u32,
+    xeblob: *const u8,
+    xelen: u32,
 ) -> bool {
     unsafe {
         if xlen == 0 {
@@ -864,16 +821,7 @@ pub unsafe fn sift_cpagg_check_excepts(
         if rd.bad || leaf >= (sr.ncols as u64) {
             return false;
         }
-        match build_excepts_vecs(BuildExceptsVecsArgs {
-            s: sr,
-            spec: &spec,
-            cols: cslice,
-            eoff,
-            nrows,
-            leaf: leaf as i32,
-            cube: cb,
-            ecube: eb,
-        }) {
+        match build_excepts_vecs(sr, &spec, cslice, eoff, nrows, leaf as i32, cb, eb) {
             Some((xa, xea)) => xa.as_slice() == xb && xea.as_slice() == xeb,
             None => false,
         }

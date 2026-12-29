@@ -47,7 +47,6 @@ pub struct CostQualC {
     pub arr_len: f64,
     pub ri_ptr: *mut c_void,
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CostPlanInC {
     pub skip_stale: bool,
@@ -78,58 +77,31 @@ pub struct CostPlanInC {
     pub quals: *const CostQualC,
 }
 use crate::amscan::pg_cost_paths::{sift_cpg_amcost_extract, sift_cpg_amcost_range_sel};
-#[derive(Debug)]
-pub struct SiftRsColCostCombineArgs<'a0, 'a1> {
-    pub units: f64,
-    pub kept: f64,
-    pub nprobes: c_int,
-    pub tid: f64,
-    pub extra: f64,
-    pub idx_rows: f64,
-    pub rel_tuples: f64,
-    pub index_pages: f64,
-    pub num_sa_scans: f64,
-    pub redundant: f64,
-    pub loop_count: f64,
-    pub row_cost: f64,
-    pub scale: f64,
-    pub seq_page_cost: f64,
-    pub cpu_tuple_cost: f64,
-    pub cpu_index_tuple_cost: f64,
-    pub is_index_scan: bool,
-    pub is_index_only: bool,
-    pub nkeycolumns: c_int,
-    pub ios_var_cols: c_int,
-    pub rescan: f64,
-    pub startup_out: &'a0 mut f64,
-    pub total_out: &'a1 mut f64,
-}
+#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_col_cost_combine(
-    SiftRsColCostCombineArgs {
-        units,
-        kept,
-        nprobes,
-        tid,
-        extra,
-        idx_rows,
-        rel_tuples,
-        index_pages,
-        num_sa_scans,
-        redundant,
-        loop_count,
-        row_cost,
-        scale,
-        seq_page_cost,
-        cpu_tuple_cost,
-        cpu_index_tuple_cost,
-        is_index_scan,
-        is_index_only,
-        nkeycolumns,
-        ios_var_cols,
-        rescan,
-        startup_out,
-        total_out,
-    }: SiftRsColCostCombineArgs<'_, '_>,
+    units: f64,
+    kept: f64,
+    nprobes: c_int,
+    tid: f64,
+    extra: f64,
+    idx_rows: f64,
+    rel_tuples: f64,
+    index_pages: f64,
+    num_sa_scans: f64,
+    redundant: f64,
+    loop_count: f64,
+    row_cost: f64,
+    scale: f64,
+    seq_page_cost: f64,
+    cpu_tuple_cost: f64,
+    cpu_index_tuple_cost: f64,
+    is_index_scan: bool,
+    is_index_only: bool,
+    nkeycolumns: c_int,
+    ios_var_cols: c_int,
+    rescan: f64,
+    startup_out: &mut f64,
+    total_out: &mut f64,
 ) {
     let kept_units = kept * units;
     let repeat = loop_count.max(1.0);
@@ -428,28 +400,16 @@ fn compute_point_kept(
         Ok((kept, nprobes, tid, extra))
     }
 }
-#[derive(Debug)]
-pub struct SiftRsColAmcostestimateArgs {
-    pub root: *mut HostPlannerInfo,
-    pub path: *mut sift_abi::PgNode,
-    pub loop_count: f64,
-    pub startup: *mut f64,
-    pub total: *mut f64,
-    pub sel: *mut f64,
-    pub corr: *mut f64,
-    pub pages: *mut f64,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_amcostestimate(
-    SiftRsColAmcostestimateArgs {
-        root,
-        path,
-        loop_count,
-        startup,
-        total,
-        sel,
-        corr,
-        pages,
-    }: SiftRsColAmcostestimateArgs,
+    root: *mut HostPlannerInfo,
+    path: *mut sift_abi::PgNode,
+    loop_count: f64,
+    startup: *mut f64,
+    total: *mut f64,
+    sel: *mut f64,
+    corr: *mut f64,
+    pages: *mut f64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut inp = CostPlanInC {
@@ -563,31 +523,31 @@ pub unsafe fn sift_rs_col_amcostestimate(
         let skept = compute_sets_kept(inp.ls, quals);
         let kept = zkept.min(skept).min(pkept);
         let idx_rows = inp.num_index_tuples * (inp.num_sa_scans / redundant).max(1.0);
-        sift_rs_col_cost_combine(SiftRsColCostCombineArgs {
+        sift_rs_col_cost_combine(
             units,
             kept,
             nprobes,
             tid,
             extra,
             idx_rows,
-            rel_tuples: inp.rel_tuples,
-            index_pages: inp.index_pages,
-            num_sa_scans: inp.num_sa_scans,
+            inp.rel_tuples,
+            inp.index_pages,
+            inp.num_sa_scans,
             redundant,
             loop_count,
             row_cost,
-            scale: inp.scale,
-            seq_page_cost: inp.seq_page_cost,
-            cpu_tuple_cost: inp.cpu_tuple_cost,
-            cpu_index_tuple_cost: inp.cpu_index_tuple_cost,
-            is_index_scan: inp.is_index_scan,
-            is_index_only: inp.is_index_only,
-            nkeycolumns: inp.nkeycolumns,
-            ios_var_cols: inp.ios_var_cols,
-            rescan: inp.rescan,
-            startup_out: &mut *startup,
-            total_out: &mut *total,
-        });
+            inp.scale,
+            inp.seq_page_cost,
+            inp.cpu_tuple_cost,
+            inp.cpu_index_tuple_cost,
+            inp.is_index_scan,
+            inp.is_index_only,
+            inp.nkeycolumns,
+            inp.ios_var_cols,
+            inp.rescan,
+            &mut *startup,
+            &mut *total,
+        );
         *sel = inp.index_selectivity;
         *corr = if nprobes > 0 { tid } else { 0.0 };
         *pages = (kept * inp.index_pages).max(1.0);

@@ -383,17 +383,15 @@ pub unsafe fn sift_rs_cseg_verify_points(seg: *mut SiftColSegmentC) -> Result<()
                         } else if (payload & SIFT_CPOINT_LIST as u32) != 0 && p.zrows {
                             let (mut nw, mut list_ptr) = (0u32, ptr::null_mut());
                             sift_r3_seg_point_list_read(
-                                crate::seg::points::SiftRsSegPointListReadArgs {
-                                    seg,
-                                    col: c as i32,
-                                    pl: p,
-                                    off: payload & !SIFT_CPOINT_LIST as u32,
-                                    max: u64::from(total - 1),
-                                    room: u32::MAX,
-                                    cnt: &mut cnt,
-                                    nwords: &mut nw,
-                                    out: &mut list_ptr,
-                                },
+                                seg,
+                                c as i32,
+                                p,
+                                payload & !SIFT_CPOINT_LIST as u32,
+                                u64::from(total - 1),
+                                u32::MAX,
+                                &mut cnt,
+                                &mut nw,
+                                &mut list_ptr,
                             )?;
                             host_free(list_ptr);
                             words += u64::from(nw);

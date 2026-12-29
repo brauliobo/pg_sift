@@ -12,9 +12,7 @@ pub(crate) mod prelude {
         sift_dirchain_entries_release, sift_rs_f1_dirchain_entries, sift_rs_f1_dirchain_load,
         sift_rs_f1_dirchain_read,
     };
-    pub(crate) use crate::store::dirchain_write::{
-        SiftRsF1DirchainWriteArgs, sift_rs_f1_dirchain_write,
-    };
+    pub(crate) use crate::store::dirchain_write::sift_rs_f1_dirchain_write;
     pub(crate) use crate::store::eng::dirpart_arrange_rs;
     pub(crate) use crate::store::freelist::{CFreePageView, CFreePlan};
     pub(crate) use crate::store::freelist_ops::{apply_free, sift_rs_f1_prepare_free};
@@ -35,14 +33,14 @@ pub(crate) mod prelude {
     pub(crate) use crate::store::types::{
         CSiftChainRef, CSiftDirChain, CSiftDirPart, CSiftExtent, CSiftFreeExtent, CSiftSegEntry,
     };
+    pub(crate) use crate::store::upd::sift_rs_f1_check_dir_result;
     #[cfg(feature = "testing")]
     pub(crate) use crate::store::upd::sift_rs_f1_dir_test_chain_point;
     #[cfg(feature = "testing")]
     pub(crate) use crate::store::upd::sift_rs_f1_dir_test_leave;
     #[cfg(feature = "testing")]
     pub(crate) use crate::store::upd::sift_rs_f1_dir_test_point;
-    pub(crate) use crate::store::upd::{SiftRsF1CheckDirResultArgs, sift_rs_f1_check_dir_result};
-    pub(crate) use crate::store::upd::{SiftRsF1SegMinorArgs, sift_rs_f1_seg_minor};
+    pub(crate) use crate::store::upd::sift_rs_f1_seg_minor;
     pub(crate) use core::ffi::{c_int, c_void};
     pub(crate) use core::mem::size_of;
     pub(crate) use core::ptr;

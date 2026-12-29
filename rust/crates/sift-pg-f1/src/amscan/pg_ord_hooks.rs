@@ -12,7 +12,7 @@ use crate::abi::pg_req::F1A_TAG_RELABEL as TAG_RELABEL;
 use crate::abi::pg_req::F1A_TAG_SAO_EXPR as TAG_SAO_EXPR;
 use crate::abi::pg_req::F1A_TAG_VAR as TAG_VAR;
 use crate::abi::pg_req::{RootCatalog, RootFormat, RootOptions};
-use crate::amscan::cost_ranges::{SiftRsColAmcostestimateArgs, sift_rs_col_amcostestimate};
+use crate::amscan::cost_ranges::sift_rs_col_amcostestimate;
 use crate::amscan::ordered::sift_col_ordered_type;
 use crate::amscan::pg::status_from_res;
 use crate::amscan::pg_cost_paths::{
@@ -92,29 +92,17 @@ unsafe fn group_equality(
     }
     Ok(ptr::null_mut())
 }
-struct AddPairPathsArgs<'a0, 'a1, 'a2> {
+#[allow(clippy::too_many_arguments)]
+unsafe fn add_pair_paths(
     root: *mut HostPlannerInfo,
     rel: *mut HostRel,
-    rel_r: &'a0 pg::RelationInfo,
+    rel_r: &pg::RelationInfo,
     ii: *mut c_void,
-    ii_r: &'a1 pg::IndexInfo,
+    ii_r: &pg::IndexInfo,
     gvar: *mut c_void,
     gvtype: u32,
     used_in: *mut c_void,
-    added: &'a2 mut *mut c_void,
-}
-unsafe fn add_pair_paths(
-    AddPairPathsArgs {
-        root,
-        rel,
-        rel_r,
-        ii,
-        ii_r,
-        gvar,
-        gvtype,
-        used_in,
-        added,
-    }: AddPairPathsArgs<'_, '_, '_>,
+    added: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         if ii_r.9 < 2 {
@@ -259,17 +247,17 @@ pub(crate) unsafe fn add_ordered_paths_pg_try(
                     pg::bms_del_member(cp, k0 - FIRST_LOW_INVALID_ATTNO)?
                 };
                 if !pg::bms_is_empty(rem.cast()) {
-                    add_pair_paths(AddPairPathsArgs {
+                    add_pair_paths(
                         root,
                         rel,
-                        rel_r: &rrel,
+                        &rrel,
                         ii,
-                        ii_r: &rii,
-                        gvar: var.cast(),
-                        gvtype: vtype,
-                        used_in: used,
-                        added: &mut added,
-                    })?;
+                        &rii,
+                        var.cast(),
+                        vtype,
+                        used,
+                        &mut added,
+                    )?;
                     continue;
                 }
                 let opclass = pg::scan_default_btree_opclass(vtype)?;
@@ -663,16 +651,16 @@ pub unsafe extern "C" fn sift_col_amcostestimate(
         let mut ctx: CErrCtx = core::mem::zeroed();
         sift_errctx_push(&mut ctx, rii.7);
         pg_global::result(|| {
-            sift_rs_col_amcostestimate(SiftRsColAmcostestimateArgs {
+            sift_rs_col_amcostestimate(
                 root,
-                path: path.cast(),
+                path.cast(),
                 loop_count,
                 startup,
                 total,
                 sel,
                 corr,
                 pages,
-            })
+            )
         });
         sift_errctx_pop(&mut ctx);
     }

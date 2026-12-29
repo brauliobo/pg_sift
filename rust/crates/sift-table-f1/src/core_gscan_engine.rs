@@ -42,60 +42,55 @@ pub enum TombClaimAction {
     InvariantSelfDeleted,
 }
 
-#[derive(Debug)]
-pub struct EvalTombClaimArgs {
-    pub del_state: i32,
-    pub del_xid: u32,
-    pub del_cid: u32,
-    pub del_succ: u64,
+/// Observed tombstone deletion state for a row.
+#[derive(Copy, Clone, Debug)]
+pub struct TombDelState {
+    pub state: i32,
+    pub xid: u32,
+    pub cid: u32,
+    pub succ: u64,
+}
+
+/// Caller options for `eval_tomb_claim`.
+#[derive(Copy, Clone, Debug)]
+pub struct TombClaimOpts {
     pub lockxid: u32,
     pub cid: u32,
     pub wait: bool,
     pub wait_policy: i32,
     pub locking: bool,
 }
+
 /// Evaluates `tomb_claim` state after `sift_tbl_del_state` (`tbl_core_pg_ext.c`).
 #[must_use]
-pub const fn eval_tomb_claim(
-    EvalTombClaimArgs {
-        del_state,
-        del_xid,
-        del_cid,
-        del_succ,
-        lockxid,
-        cid,
-        wait,
-        wait_policy,
-        locking,
-    }: EvalTombClaimArgs,
-) -> TombClaimAction {
-    if del_state == SIFT_TBL_DEL_NONE && lockxid == 0 {
+pub const fn eval_tomb_claim(del: TombDelState, opts: TombClaimOpts) -> TombClaimAction {
+    if del.state == SIFT_TBL_DEL_NONE && opts.lockxid == 0 {
         return TombClaimAction::Acquired;
     }
-    if del_state == SIFT_TBL_DEL_SELF {
-        if del_cid >= cid || locking {
+    if del.state == SIFT_TBL_DEL_SELF {
+        if del.cid >= opts.cid || opts.locking {
             return TombClaimAction::ReturnTm(TM_SELF_MODIFIED);
         }
         return TombClaimAction::InvariantSelfDeleted;
     }
-    if del_state == SIFT_TBL_DEL_DELETED {
+    if del.state == SIFT_TBL_DEL_DELETED {
         return TombClaimAction::ReturnTm(TM_DELETED);
     }
-    if del_state == SIFT_TBL_DEL_UPDATED {
-        return TombClaimAction::Updated { succ: del_succ };
+    if del.state == SIFT_TBL_DEL_UPDATED {
+        return TombClaimAction::Updated { succ: del.succ };
     }
-    let wx = if del_state == SIFT_TBL_DEL_INPROGRESS {
-        del_xid
+    let wx = if del.state == SIFT_TBL_DEL_INPROGRESS {
+        del.xid
     } else {
-        lockxid
+        opts.lockxid
     };
-    if locking && wait_policy == LOCK_WAIT_SKIP {
+    if opts.locking && opts.wait_policy == LOCK_WAIT_SKIP {
         return TombClaimAction::ReturnTm(TM_WOULD_BLOCK);
     }
-    if locking && wait_policy == LOCK_WAIT_ERROR {
+    if opts.locking && opts.wait_policy == LOCK_WAIT_ERROR {
         return TombClaimAction::LockNotAvailable;
     }
-    if !wait {
+    if !opts.wait {
         return TombClaimAction::ReturnTm(TM_BEING_MODIFIED);
     }
     TombClaimAction::WaitXid(wx)

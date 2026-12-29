@@ -1,8 +1,7 @@
 use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SiftConnStampC, sift_r3_mcxt_current};
 use crate::common::host_out;
 use crate::conn::{
-    ConnChangedImplArgs, SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnKeysC, conn_changed_impl,
-    sift_conn_keys_free,
+    SIFT_CONN_OK, SIFT_CONN_STAMP_CLEAN, SiftConnKeysC, conn_changed_impl, sift_conn_keys_free,
 };
 use crate::seg::SiftColSegmentC;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl, sift_r3_dir_segs};
@@ -34,28 +33,16 @@ pub fn sift_conn_probe_cheaper_than(rows: u64, read_ns: f64) -> bool {
 pub fn sift_conn_probe_cheaper(rows: u64, parent_rows: f64) -> bool {
     sift_conn_probe_cheaper_than(rows, parent_rows * FILL_SCAN_NS_PER_PARENT_ROW)
 }
-#[derive(Debug)]
-pub struct SiftRsConnStaleOneArgs<'a0, 'a1> {
-    pub heap: *mut sift_abi::HostRel,
-    pub pindex: *mut c_void,
-    pub snap: *mut sift_abi::HostSnap,
-    pub now_lineage: u64,
-    pub horizon: u32,
-    pub rows: f64,
-    pub st: &'a0 SiftConnStampC,
-    pub stale_out: &'a1 mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_conn_stale_one(
-    SiftRsConnStaleOneArgs {
-        heap,
-        pindex,
-        snap,
-        now_lineage,
-        horizon,
-        rows,
-        st,
-        stale_out,
-    }: SiftRsConnStaleOneArgs<'_, '_>,
+    heap: *mut sift_abi::HostRel,
+    pindex: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    now_lineage: u64,
+    horizon: u32,
+    rows: f64,
+    st: &SiftConnStampC,
+    stale_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sr = *st;
@@ -65,17 +52,17 @@ pub unsafe fn sift_rs_conn_stale_one(
         }
         let pct = sift_col_connect_refresh_pct;
         let (limit, mut keys) = (rows * f64::from(pct) / 100.0, SiftConnKeysC::default());
-        let why = conn_changed_impl(ConnChangedImplArgs {
+        let why = conn_changed_impl(
             heap,
-            index: pindex.cast(),
-            stamp: &sr,
+            pindex.cast(),
+            &sr,
             snap,
-            cap: limit.max(1.0) as u32,
-            adds: false,
-            mode: 2,
-            tags: ptr::null_mut(),
-            out: &mut keys,
-        })?;
+            limit.max(1.0) as u32,
+            false,
+            2,
+            ptr::null_mut(),
+            &mut keys,
+        )?;
         if why != SIFT_CONN_OK {
             *stale_out = true;
             return Ok(());

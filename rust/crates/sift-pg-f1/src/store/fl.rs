@@ -263,28 +263,16 @@ pub unsafe fn f1c_take_free_rs(
         st
     }
 }
-#[derive(Debug)]
-pub struct F1cExtendRsArgs<'a0, 'a1> {
-    pub index: *mut sift_abi::HostRel,
-    pub metabuf: i32,
-    pub n: u32,
-    pub ptype: u16,
-    pub generation: u64,
-    pub first_out: &'a0 mut u32,
-    pub buf_out: *mut i32,
-    pub err: &'a1 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn f1c_extend_rs(
-    F1cExtendRsArgs {
-        index,
-        metabuf,
-        n,
-        ptype,
-        generation,
-        first_out,
-        buf_out,
-        err,
-    }: F1cExtendRsArgs<'_, '_>,
+    index: *mut sift_abi::HostRel,
+    metabuf: i32,
+    n: u32,
+    ptype: u16,
+    generation: u64,
+    first_out: &mut u32,
+    buf_out: *mut i32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let first = ptr::read_unaligned(

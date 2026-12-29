@@ -200,32 +200,18 @@ pub unsafe fn sift_rs_pick_sim_finish(
         };
     }
 }
-#[derive(Debug)]
-pub struct SiftRsBldPriceFilesArgs<'a0, 'a1, 'a2> {
-    pub entries: u64,
-    pub row_bytes: f64,
-    pub heap_blocks: f64,
-    pub seq_blocks: f64,
-    pub random_reads: f64,
-    pub degree: f64,
-    pub seq_us: f64,
-    pub out_spool_mb: &'a0 mut f64,
-    pub out_spool_us: &'a1 mut f64,
-    pub out_break_even_us: &'a2 mut f64,
-}
+#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_bld_price_files(
-    SiftRsBldPriceFilesArgs {
-        entries,
-        row_bytes,
-        heap_blocks,
-        seq_blocks,
-        random_reads,
-        degree,
-        seq_us,
-        out_spool_mb,
-        out_spool_us,
-        out_break_even_us,
-    }: SiftRsBldPriceFilesArgs<'_, '_, '_>,
+    entries: u64,
+    row_bytes: f64,
+    heap_blocks: f64,
+    seq_blocks: f64,
+    random_reads: f64,
+    degree: f64,
+    seq_us: f64,
+    out_spool_mb: &mut f64,
+    out_spool_us: &mut f64,
+    out_break_even_us: &mut f64,
 ) {
     let spool_mb = (entries as f64) * row_bytes / 1_048_576.0;
     let spool_us =

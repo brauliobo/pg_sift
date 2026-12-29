@@ -359,7 +359,7 @@ crate::col::maintenance_request!(RefreshSegment { number0: i64, arg0: *mut c_voi
         }
     }
     let st = unsafe {
-        crate::maint::merge::exec::sift_rs_maint_merge_segments(crate::maint::merge::exec::SiftRsMaintMergeSegmentsArgs { index: index.cast(), schema: cr.arg1.cast(), policy: cr.arg2, pagg: cr.arg3.cast(), in_segs: cr.arg4.cast(), n: 1, format: cr.number0 as i32, freeze: ptr::null(), freeze_arg: ptr::null_mut(), part_bytes: 0, window_parts: 1, slice: ptr::null(), out_n: ptr::null_mut(), eb })
+        crate::maint::merge::exec::sift_rs_maint_merge_segments(index.cast(), cr.arg1.cast(), cr.arg2, cr.arg3.cast(), cr.arg4.cast(), 1, cr.number0 as i32, ptr::null(), ptr::null_mut(), 0, 1, ptr::null(), ptr::null_mut(), eb)
     };
     #[cfg(feature = "testing")]
     crate::maint::sift_test_col_refresh_sleep_armed.store(0, core::sync::atomic::Ordering::Relaxed);

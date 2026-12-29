@@ -159,75 +159,41 @@ pub unsafe fn cseg_live_try(
         )
     }
 }
-#[derive(Debug)]
-pub struct CsegGorderGroupAtTryArgs<'a0> {
-    pub seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    pub slot: c_int,
-    pub gi: u32,
-    pub group: *mut i64,
-    pub vs: *mut u32,
-    pub ve: *mut u32,
-    pub ns: *mut u32,
-    pub ne: *mut u32,
-    pub err: &'a0 mut SiftErrBuf,
-}
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn cseg_gorder_group_at_try(
-    CsegGorderGroupAtTryArgs {
-        seg,
-        slot,
-        gi,
-        group,
-        vs,
-        ve,
-        ns,
-        ne,
-        err,
-    }: CsegGorderGroupAtTryArgs<'_>,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    slot: c_int,
+    gi: u32,
+    group: *mut i64,
+    vs: *mut u32,
+    ve: *mut u32,
+    ns: *mut u32,
+    ne: *mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
                 crate::seg::gorder::core_exports::sift_rs_cseg_gorder_group_at(
-                    crate::seg::gorder::core_exports::SiftRsCsegGorderGroupAtArgs {
-                        seg,
-                        col: slot,
-                        gi,
-                        group,
-                        vs,
-                        ve,
-                        ns,
-                        ne,
-                    },
+                    seg, slot, gi, group, vs, ve, ns, ne,
                 )
             }),
         )
     }
 }
-#[derive(Debug)]
-pub struct CsegGorderEndsTryArgs<'a0, 'a1, 'a2, 'a3> {
-    pub seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    pub slot: c_int,
-    pub entries: *mut u32,
-    pub values: *mut u32,
-    pub head: &'a0 mut u32,
-    pub vtotal: &'a1 mut u32,
-    pub out: &'a2 mut bool,
-    pub err: &'a3 mut SiftErrBuf,
-}
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn cseg_gorder_ends_try(
-    CsegGorderEndsTryArgs {
-        seg,
-        slot,
-        entries,
-        values,
-        head,
-        vtotal,
-        out,
-        err,
-    }: CsegGorderEndsTryArgs<'_, '_, '_, '_>,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    slot: c_int,
+    entries: *mut u32,
+    values: *mut u32,
+    head: &mut u32,
+    vtotal: &mut u32,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -240,29 +206,17 @@ pub unsafe fn cseg_gorder_ends_try(
         )
     }
 }
-#[derive(Debug)]
-pub struct CsegGorderRangeTryArgs<'a0> {
-    pub seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    pub slot: c_int,
-    pub gval: i64,
-    pub vs: *mut u32,
-    pub ve: *mut u32,
-    pub ns: *mut u32,
-    pub ne: *mut u32,
-    pub err: &'a0 mut SiftErrBuf,
-}
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn cseg_gorder_range_try(
-    CsegGorderRangeTryArgs {
-        seg,
-        slot,
-        gval,
-        vs,
-        ve,
-        ns,
-        ne,
-        err,
-    }: CsegGorderRangeTryArgs<'_>,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    slot: c_int,
+    gval: i64,
+    vs: *mut u32,
+    ve: *mut u32,
+    ns: *mut u32,
+    ne: *mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
@@ -275,99 +229,67 @@ pub unsafe fn cseg_gorder_range_try(
         )
     }
 }
-#[derive(Debug)]
-pub struct CsegGorderSeekTryArgs<'a0, 'a1> {
-    pub seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    pub slot: c_int,
-    pub vs: u32,
-    pub ve: u32,
-    pub key: i64,
-    pub after: bool,
-    pub keep: *mut c_void,
-    pub out: &'a0 mut u32,
-    pub err: &'a1 mut SiftErrBuf,
-}
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn cseg_gorder_seek_try(
-    CsegGorderSeekTryArgs {
-        seg,
-        slot,
-        vs,
-        ve,
-        key,
-        after,
-        keep,
-        out,
-        err,
-    }: CsegGorderSeekTryArgs<'_, '_>,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    slot: c_int,
+    vs: u32,
+    ve: u32,
+    key: i64,
+    after: bool,
+    keep: *mut c_void,
+    out: &mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
                 crate::seg::gorder::scan::sift_rs_cseg_gorder_seek(
-                    crate::seg::gorder::scan::SiftRsCsegGorderSeekArgs {
-                        seg,
-                        col: slot,
-                        vs,
-                        ve,
-                        key,
-                        after,
-                        keep: keep.cast(),
-                        out,
-                    },
+                    seg,
+                    slot,
+                    vs,
+                    ve,
+                    key,
+                    after,
+                    keep.cast(),
+                    out,
                 )
             }),
         )
     }
 }
-#[derive(Debug)]
-pub struct CsegGorderBeforeTryArgs<'a0, 'a1, 'a2, 'a3> {
-    pub seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    pub slot: c_int,
-    pub vs: u32,
-    pub ve: u32,
-    pub v: i64,
-    pub desc: bool,
-    pub clo: &'a0 mut u32,
-    pub chi: &'a1 mut u32,
-    pub memo: *mut c_void,
-    pub out: &'a2 mut bool,
-    pub err: &'a3 mut SiftErrBuf,
-}
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn cseg_gorder_before_try(
-    CsegGorderBeforeTryArgs {
-        seg,
-        slot,
-        vs,
-        ve,
-        v,
-        desc,
-        clo,
-        chi,
-        memo,
-        out,
-        err,
-    }: CsegGorderBeforeTryArgs<'_, '_, '_, '_>,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    slot: c_int,
+    vs: u32,
+    ve: u32,
+    v: i64,
+    desc: bool,
+    clo: &mut u32,
+    chi: &mut u32,
+    memo: *mut c_void,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(
             seg,
             crate::guard::run_ffi(err, || {
                 crate::seg::gorder::scan::sift_rs_cseg_gorder_before(
-                    crate::seg::gorder::scan::SiftRsCsegGorderBeforeArgs {
-                        seg,
-                        col: slot,
-                        vs,
-                        ve,
-                        v,
-                        desc,
-                        clo,
-                        chi,
-                        memo: memo.cast(),
-                        out,
-                    },
+                    seg,
+                    slot,
+                    vs,
+                    ve,
+                    v,
+                    desc,
+                    clo,
+                    chi,
+                    memo.cast(),
+                    out,
                 )
             }),
         )
@@ -481,29 +403,17 @@ pub unsafe fn cseg_dirty_units_try(
         )
     }
 }
-#[derive(Debug)]
-pub struct CsegUnitDeadTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub seg: *mut sift_pg_col::host::types::SiftColSegmentC,
-    pub u: u32,
-    pub cx: *mut HostMemCtx,
-    pub dead: &'a0 mut *mut u64,
-    pub ndead: &'a1 mut u32,
-    pub room: &'a2 mut u32,
-    pub out: &'a3 mut bool,
-    pub err: &'a4 mut SiftErrBuf,
-}
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn cseg_unit_dead_try(
-    CsegUnitDeadTryArgs {
-        seg,
-        u,
-        cx,
-        dead,
-        ndead,
-        room,
-        out,
-        err,
-    }: CsegUnitDeadTryArgs<'_, '_, '_, '_, '_>,
+    seg: *mut sift_pg_col::host::types::SiftColSegmentC,
+    u: u32,
+    cx: *mut HostMemCtx,
+    dead: &mut *mut u64,
+    ndead: &mut u32,
+    room: &mut u32,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         seg_direct_status(

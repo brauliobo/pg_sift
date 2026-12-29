@@ -70,7 +70,7 @@ unsafe fn sc_ord(sp: *const SiftScopeSpecsC, kn: *const c_char) -> c_int {
             if s.is_null() {
                 continue;
             }
-            let name_p = { *s.cast::<*const c_char>() };
+            let name_p = *s.cast::<*const c_char>();
             if !name_p.is_null() && CStr::from_ptr(name_p) == want {
                 return i as c_int;
             }
@@ -173,18 +173,16 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: &mut SiftErrBuf) -> SiftSta
             sift_pg_base::try_status!(cst);
         } else {
             crate::try_status!(conn_scan_pairs_rs(
-                crate::conn::pg::probe::ConnScanPairsRsArgs {
-                    rel: ps.rel,
-                    pred_index: ps.btree,
-                    key: ps.member,
-                    km1: ps.kma,
-                    key2: ps.skey,
-                    km2: ps.km,
-                    snap: ps.snap,
-                    f: sc_scan_pair_cb,
-                    arg: core::ptr::from_mut(ps).cast(),
-                    err
-                }
+                ps.rel,
+                ps.btree,
+                ps.member,
+                ps.kma,
+                ps.skey,
+                ps.km,
+                ps.snap,
+                sc_scan_pair_cb,
+                core::ptr::from_mut(ps).cast(),
+                err
             ));
         }
         let n = ps.out.len() as c_int;
@@ -198,16 +196,7 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: &mut SiftErrBuf) -> SiftSta
         SiftStatus::Ok
     }
 }
-struct ScHopArgs<'a0> {
-    mm: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    err: &'a0 mut SiftErrBuf,
-}
-impl<'a0> ScHopArgs<'a0> {
-    #[inline(always)]
-    fn new(mm: *mut sift_pg_base::abi::engine::CSiftKeyMap, err: &'a0 mut SiftErrBuf) -> Self {
-        Self { mm, err }
-    }
-}
+#[allow(clippy::too_many_arguments)]
 unsafe fn sc_hop(
     heap: *mut HostRel,
     idx: *mut HostRel,
@@ -215,7 +204,8 @@ unsafe fn sc_hop(
     hop: c_int,
     ps: &mut PairScanRs,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    ScHopArgs { mm, err }: ScHopArgs<'_>,
+    mm: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let c = crate::pg_value!(unsafe {
         pg::raw::scope_relation_index(i64::from(hop), heap, idx.cast(), spec.cast(), err)
@@ -258,7 +248,8 @@ unsafe fn sc_pair_vals_palloc(
         Ok(v)
     }
 }
-struct ScKeyPairsArgs<'a0> {
+#[allow(clippy::too_many_arguments)]
+unsafe fn sc_key_pairs(
     heap: *mut HostRel,
     idx: *mut HostRel,
     kn: *const c_char,
@@ -266,19 +257,7 @@ struct ScKeyPairsArgs<'a0> {
     snap: *mut sift_abi::HostSnap,
     keys: *const i64,
     nkeys: c_int,
-    err: &'a0 mut SiftErrBuf,
-}
-unsafe fn sc_key_pairs(
-    ScKeyPairsArgs {
-        heap,
-        idx,
-        kn,
-        km,
-        snap,
-        keys,
-        nkeys,
-        err,
-    }: ScKeyPairsArgs<'_>,
+    err: &mut SiftErrBuf,
 ) -> Result<Vec<CSiftScopePair>, SiftStatus> {
     unsafe {
         let (st, sc) = pg::raw::scope_specs(idx.cast(), err);
@@ -332,16 +311,7 @@ unsafe fn sc_key_pairs(
         let joined = *(spec.byte_add(SCOPE_SPEC_JOINED_OFF).cast::<*mut c_void>());
         if !joined.is_null() {
             let mut run_hop = |hop: i32, scan: &mut PairScanRs| {
-                sc_hop(
-                    heap,
-                    idx,
-                    spec.cast(),
-                    hop,
-                    scan,
-                    km,
-                    ScHopArgs::new(ps.kma, err),
-                )
-                .into_result()?;
+                sc_hop(heap, idx, spec.cast(), hop, scan, km, ps.kma, err).into_result()?;
                 let st = sc_pairs_of_keys(scan, err);
                 sift_cpg_table_close(scan.rel, NO_LOCK);
                 st.into_result()
@@ -415,31 +385,18 @@ pub(crate) unsafe fn scope_columns_try(
         SiftStatus::Ok
     }
 }
-pub(crate) struct ScopeGroupsTryArgs<'a0> {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) ord: c_int,
-    pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) keys: *const i64,
-    pub(crate) nkeys: u32,
-    pub(crate) n: *mut u32,
-    pub(crate) out: *mut *mut i64,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scope_groups_try(
-    ScopeGroupsTryArgs {
-        heap,
-        index,
-        ord,
-        km,
-        snap,
-        keys,
-        nkeys,
-        n,
-        out,
-        err,
-    }: ScopeGroupsTryArgs<'_>,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    ord: c_int,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut sift_abi::HostSnap,
+    keys: *const i64,
+    nkeys: u32,
+    n: *mut u32,
+    out: *mut *mut i64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let sc = crate::pg_value!(pg::raw::scope_specs(index.cast(), err));
@@ -458,7 +415,8 @@ pub(crate) unsafe fn scope_groups_try(
             1,
             &mut g,
             km,
-            ScHopArgs::new(ptr::null_mut(), err),
+            ptr::null_mut(),
+            err,
         ));
         let st = sc_pairs_of_keys(&mut g, err);
         sift_cpg_table_close(g.rel, NO_LOCK);
@@ -472,45 +430,23 @@ pub(crate) unsafe fn scope_groups_try(
         }
     }
 }
-pub(crate) struct ScopeMembersTryArgs<'a0> {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) key_name: *const c_char,
-    pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) keys: *const i64,
-    pub(crate) nkeys: c_int,
-    pub(crate) n: *mut u32,
-    pub(crate) out: *mut *mut i64,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scope_members_try(
-    ScopeMembersTryArgs {
-        heap,
-        index,
-        key_name,
-        km,
-        snap,
-        keys,
-        nkeys,
-        n,
-        out,
-        err,
-    }: ScopeMembersTryArgs<'_>,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    key_name: *const c_char,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut sift_abi::HostSnap,
+    keys: *const i64,
+    nkeys: c_int,
+    n: *mut u32,
+    out: *mut *mut i64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let pairs = sift_pg_base::try_status!(
             value,
-            sc_key_pairs(crate::leaf::scope_pairs::ScKeyPairsArgs {
-                heap,
-                idx: index,
-                kn: key_name,
-                km,
-                snap,
-                keys,
-                nkeys,
-                err
-            })
+            sc_key_pairs(heap, index, key_name, km, snap, keys, nkeys, err)
         );
         match sc_pair_vals_palloc(&pairs, false, &mut *(n), err) {
             Ok(p) => {
@@ -521,45 +457,23 @@ pub(crate) unsafe fn scope_members_try(
         }
     }
 }
-pub(crate) struct ScopeKeyPairsTryArgs<'a0, 'a1> {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) key_name: *const c_char,
-    pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) keys: *const i64,
-    pub(crate) nkeys: c_int,
-    pub(crate) n: &'a0 mut u32,
-    pub(crate) out: *mut *mut CSiftScopePair,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn scope_key_pairs_try(
-    ScopeKeyPairsTryArgs {
-        heap,
-        index,
-        key_name,
-        km,
-        snap,
-        keys,
-        nkeys,
-        n,
-        out,
-        err,
-    }: ScopeKeyPairsTryArgs<'_, '_>,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    key_name: *const c_char,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut sift_abi::HostSnap,
+    keys: *const i64,
+    nkeys: c_int,
+    n: &mut u32,
+    out: *mut *mut CSiftScopePair,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let pairs = sift_pg_base::try_status!(
             value,
-            sc_key_pairs(crate::leaf::scope_pairs::ScKeyPairsArgs {
-                heap,
-                idx: index,
-                kn: key_name,
-                km,
-                snap,
-                keys,
-                nkeys,
-                err
-            })
+            sc_key_pairs(heap, index, key_name, km, snap, keys, nkeys, err)
         );
         let (cnt, mut raw) = (pairs.len(), ptr::null_mut());
         if cnt > 0 {

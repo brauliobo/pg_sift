@@ -178,46 +178,34 @@ pub fn encode_image_numeric_digits(
     total as u32
 }
 
-#[derive(Debug)]
-pub struct WideZoneKeepsArgs {
-    pub z0_min: i64,
-    pub z0_max: i64,
-    pub z0_nvals: u32,
-    pub z0_nnull: u32,
-    pub z0_flags: u32,
-    pub z1_min: i64,
-    pub z1_max: i64,
-    pub z1_flags: u32,
-    pub op: i32,
-    pub val_hi: i64,
-    pub val_lo: i64,
+/// Per-lane zone bounds for 128-bit wide-integer pruning.
+#[derive(Copy, Clone, Debug)]
+pub struct WideZone {
+    pub min: i64,
+    pub max: i64,
+    pub nvals: u32,
+    pub nnull: u32,
+    pub flags: u32,
 }
+
 /// Wide-integer zone pruning check matching `src/col/f1/widescan.c:zone_keeps`.
 pub const fn wide_zone_keeps(
-    WideZoneKeepsArgs {
-        z0_min,
-        z0_max,
-        z0_nvals,
-        z0_nnull,
-        z0_flags,
-        z1_min,
-        z1_max,
-        z1_flags,
-        op,
-        val_hi,
-        val_lo,
-    }: WideZoneKeepsArgs,
+    z0: WideZone,
+    z1: WideZone,
+    op: i32,
+    val_hi: i64,
+    val_lo: i64,
 ) -> bool {
     const SIFT_COLZ_OVERFLOW: u32 = 8;
 
-    if ((z0_flags | z1_flags) & SIFT_COLZ_OVERFLOW) != 0 {
+    if ((z0.flags | z1.flags) & SIFT_COLZ_OVERFLOW) != 0 {
         return true;
     }
-    if z0_nnull == z0_nvals {
+    if z0.nnull == z0.nvals {
         return false;
     }
-    let hi_cmp = wide_cmp(z0_max, z1_max, val_hi, val_lo);
-    let lo_cmp = wide_cmp(z0_min, z1_min, val_hi, val_lo);
+    let hi_cmp = wide_cmp(z0.max, z1.max, val_hi, val_lo);
+    let lo_cmp = wide_cmp(z0.min, z1.min, val_hi, val_lo);
     match op as u32 {
         SIFT_COL_CMP_GE => hi_cmp >= 0,
         SIFT_COL_CMP_GT => hi_cmp > 0,
@@ -226,10 +214,10 @@ pub const fn wide_zone_keeps(
         SIFT_COL_CMP_EQ => {
             hi_cmp >= 0
                 && lo_cmp <= 0
-                && z0_min <= val_hi
-                && val_hi <= z0_max
-                && z1_min <= val_lo
-                && val_lo <= z1_max
+                && z0.min <= val_hi
+                && val_hi <= z0.max
+                && z1.min <= val_lo
+                && val_lo <= z1.max
         }
         _ => true,
     }

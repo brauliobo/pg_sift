@@ -249,7 +249,6 @@ pub struct SiftCWbufReaderC {
     pub evals: *mut SiftColValueC,
     pub evalcap: usize,
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct RawRecC {
     pub tid: CItemPointerData,
@@ -258,7 +257,6 @@ pub struct RawRecC {
     pub payload: *const u8,
     pub len: usize,
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct WbufLaneC {
     pub blk: u32,
@@ -295,7 +293,6 @@ pub fn wbuf_page_misses(h: &SiftColPageHeadC, k: &SiftCWbufKeysC) -> bool {
     (h.lane.flags & SIFT_WBUFPAGE_KEYS) == 0 || h.kmax < k.lo || h.kmin > k.hi
 }
 pub(crate) use crate::leaf::write_buffer_hooks::{
-    LaneBulkdeleteTryArgs, LaneSealTryArgs, PendWriteBatchTryArgs, WriteRowTryArgs,
     allocset_cache_try, arena_cv_broadcast, arena_cv_prepare, arena_cv_sleep_try,
     arena_gc_seal_try, arena_get_try, arena_register_exit, arena_seg_map_try, arena_seg_unmap,
     arena_slot_alive_try, arena_spin_acquire, arena_spin_release, cache_commit_try,

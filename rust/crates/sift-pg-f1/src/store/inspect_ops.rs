@@ -105,33 +105,19 @@ pub(crate) unsafe fn f1s_orphan_sweep_rs(
     }
     st
 }
-pub(crate) struct F1iVerifyRunRsArgs<'a0> {
-    pub(crate) ck: *mut c_void,
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) heapallindexed: bool,
-    pub(crate) ops_ptr: *const CSiftF1VerifyOps,
-    pub(crate) ctx: *mut c_void,
-    pub(crate) snap_p: *mut *mut c_void,
-    pub(crate) seg_p: *mut *const CSiftSegEntry,
-    pub(crate) cxt_out: *mut *mut c_void,
-    pub(crate) snap_out: *mut *mut sift_abi::HostSnap,
-    pub(crate) errctx: *mut c_void,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1i_verify_run_rs(
-    F1iVerifyRunRsArgs {
-        ck,
-        index,
-        heapallindexed,
-        ops_ptr,
-        ctx,
-        snap_p,
-        seg_p,
-        cxt_out,
-        snap_out,
-        errctx,
-        err,
-    }: F1iVerifyRunRsArgs<'_>,
+    ck: *mut c_void,
+    index: *mut sift_abi::HostRel,
+    heapallindexed: bool,
+    ops_ptr: *const CSiftF1VerifyOps,
+    ctx: *mut c_void,
+    snap_p: *mut *mut c_void,
+    seg_p: *mut *const CSiftSegEntry,
+    cxt_out: *mut *mut c_void,
+    snap_out: *mut *mut sift_abi::HostSnap,
+    errctx: *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let ops = unsafe { &*(ops_ptr) };
     let old_cx = current_mcxt();

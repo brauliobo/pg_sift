@@ -21,11 +21,6 @@ pub unsafe fn space_step_cb_dispatch(
         });
     }
 }
-pub(crate) struct WtPublishSwitchArgs<'a1> {
-    pub(crate) chain_below: u32,
-    pub(crate) chain_below_mode: u32,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
 pub(crate) fn wt_publish_switch(
     wt: *mut c_void,
     old_gen: u64,
@@ -33,11 +28,9 @@ pub(crate) fn wt_publish_switch(
     nadd: i32,
     release: *mut CSiftExtent,
     nrelease: i32,
-    WtPublishSwitchArgs {
-        chain_below,
-        chain_below_mode,
-        err,
-    }: WtPublishSwitchArgs<'_>,
+    chain_below: u32,
+    chain_below_mode: u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut sw = SiftMaintSwitch::one(&old_gen, fresh);
     let chg = CSiftDirChange {
@@ -65,18 +58,18 @@ pub(crate) unsafe fn space_move_rs(
         let ops = sift_mops_of(rel);
         let (mut fresh, mut written) = (CSiftSegEntry::default(), 0u64);
         crate::try_status!(crate::guard::run_ffi(err, || {
-            sift_rs_f1_store_relocate(SiftRsF1StoreRelocateArgs {
+            sift_rs_f1_store_relocate(
                 rel,
                 wt,
-                entry_ptr: mv.entry,
-                old_ptr: mv.release,
-                n: mv.nrelease,
-                limit: mv.limit,
-                budget: mv.budget,
-                entry_new_out: &mut fresh,
-                relocate_page: mv.relocate_page,
-                written_out: &mut written,
-            })
+                mv.entry,
+                mv.release,
+                mv.nrelease,
+                mv.limit,
+                mv.budget,
+                &mut fresh,
+                mv.relocate_page,
+                &mut written,
+            )
         }));
         mv.written = written;
         if written == 0 {
@@ -98,11 +91,9 @@ pub(crate) unsafe fn space_move_rs(
             0,
             mv.release,
             mv.nrelease,
-            WtPublishSwitchArgs {
-                chain_below: 0,
-                chain_below_mode: 0,
-                err
-            }
+            0,
+            0,
+            err
         ));
         if !ops.is_null() {
             let mut sa = pg_leaf!(StoreColumn; n0: 18, n1: 1, p0: ops.cast_mut(), p1: rel);
@@ -158,10 +149,8 @@ pub(crate) unsafe fn space_shift_rs(
                 sh.budget,
                 &mut fresh,
                 &mut sh.release,
-                SiftRsF1StoreShiftArgs {
-                    nrelease_out: &mut sh.nrelease,
-                    written_out: &mut sh.written,
-                },
+                &mut sh.nrelease,
+                &mut sh.written,
             )
         }));
         if sh.written == 0 {
@@ -175,11 +164,9 @@ pub(crate) unsafe fn space_shift_rs(
             1,
             sh.release,
             sh.nrelease,
-            WtPublishSwitchArgs {
-                chain_below: 0,
-                chain_below_mode: 0,
-                err
-            }
+            0,
+            0,
+            err
         ));
         log_space_step(rel, c"shifted", start, &*(sh.entry), &fresh)
     }
@@ -201,11 +188,9 @@ pub(crate) unsafe fn space_shrink_rs(
                 sh.keep,
                 sh.budget,
                 &mut fresh,
-                SiftRsF1StoreShrinkArgs {
-                    release_out: &mut sh.release,
-                    nrelease_out: &mut sh.nrelease,
-                    written_out: &mut sh.written,
-                },
+                &mut sh.release,
+                &mut sh.nrelease,
+                &mut sh.written,
             )
         }));
         if sh.written == 0 {
@@ -221,11 +206,9 @@ pub(crate) unsafe fn space_shrink_rs(
             1,
             sh.release,
             sh.nrelease,
-            WtPublishSwitchArgs {
-                chain_below: sh.keep,
-                chain_below_mode: SIFT_CHAIN_BELOW_FALLBACK,
-                err
-            }
+            sh.keep,
+            SIFT_CHAIN_BELOW_FALLBACK,
+            err
         ));
         tp.i0 = 6;
         tp.read();
@@ -267,34 +250,19 @@ pub(crate) fn run_step_pg_op(
         st
     }
 }
-#[derive(Debug)]
-pub struct F1sRunMoveStepRsArgs {
-    pub rel: *mut sift_abi::HostRel,
-    pub entry: *const CSiftSegEntry,
-    pub release: *mut CSiftExtent,
-    pub nrelease: i32,
-    pub limit: u32,
-    pub budget: u64,
-    pub relocate_page: *const c_void,
-    pub done_out: *mut bool,
-    pub written_out: *mut u64,
-    pub header_out: *mut u32,
-    pub err: *mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn f1s_run_move_step_rs(
-    F1sRunMoveStepRsArgs {
-        rel,
-        entry,
-        release,
-        nrelease,
-        limit,
-        budget,
-        relocate_page,
-        done_out,
-        written_out,
-        header_out,
-        err,
-    }: F1sRunMoveStepRsArgs,
+    rel: *mut sift_abi::HostRel,
+    entry: *const CSiftSegEntry,
+    release: *mut CSiftExtent,
+    nrelease: i32,
+    limit: u32,
+    budget: u64,
+    relocate_page: *const c_void,
+    done_out: *mut bool,
+    written_out: *mut u64,
+    header_out: *mut u32,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut m = CSpaceMove {
         entry,

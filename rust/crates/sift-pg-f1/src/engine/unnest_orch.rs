@@ -1,4 +1,4 @@
-use crate::engine::preagg_orch::{AggAccC, ExtremeAccArgs, SiftSrcRollupC, extreme_acc};
+use crate::engine::preagg_orch::{AggAccC, SiftSrcRollupC, extreme_acc};
 use crate::engine::unnest::sift_rs_eng_unnest_apply_need;
 use core::ffi::{c_int, c_void};
 use sift_abi::agg::{
@@ -11,32 +11,18 @@ pub use crate::abi::src::SiftAggInColC;
 pub use crate::abi::ws::SiftF1ElemSpecC;
 use crate::consts::SIFT_F1_MAX_ELEM_COLS;
 use crate::engine::pg::preagg_pred::sift_f1_sum_acc;
-#[derive(Debug)]
-pub struct SiftRsEngUnnestPrepMaskArgs {
-    pub n: c_int,
-    pub src_mask: *const u64,
-    pub dst_mask: *mut u64,
-    pub poison_out: *mut u64,
-    pub has_eb: bool,
-    pub stream_poisons: *const *const u64,
-    pub nst: c_int,
-    pub raises: *const *const u64,
-    pub bqcol: *const c_int,
-    pub nbq: c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_eng_unnest_prep_mask(
-    SiftRsEngUnnestPrepMaskArgs {
-        n,
-        src_mask,
-        dst_mask,
-        poison_out,
-        has_eb,
-        stream_poisons,
-        nst,
-        raises,
-        bqcol,
-        nbq,
-    }: SiftRsEngUnnestPrepMaskArgs,
+    n: c_int,
+    src_mask: *const u64,
+    dst_mask: *mut u64,
+    poison_out: *mut u64,
+    has_eb: bool,
+    stream_poisons: *const *const u64,
+    nst: c_int,
+    raises: *const *const u64,
+    bqcol: *const c_int,
+    nbq: c_int,
 ) {
     unsafe {
         let nu = n.max(0) as usize;
@@ -74,34 +60,19 @@ pub unsafe fn sift_rs_eng_unnest_prep_mask(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsEngUnnestApplyTestsArgs {
-    pub n: u32,
-    pub ntests: c_int,
-    pub needs: *const c_int,
-    pub nullables: *const bool,
-    pub flag_needed: *const bool,
-    pub held: *const u64,
-    pub yes_arr: *const *const u64,
-    pub known_arr: *const *const u64,
-    pub mask: *mut u64,
-    pub flag_data: *const *mut i64,
-    pub flag_valid: *const *mut u64,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_eng_unnest_apply_tests(
-    SiftRsEngUnnestApplyTestsArgs {
-        n,
-        ntests,
-        needs,
-        nullables,
-        flag_needed,
-        held,
-        yes_arr,
-        known_arr,
-        mask,
-        flag_data,
-        flag_valid,
-    }: SiftRsEngUnnestApplyTestsArgs,
+    n: u32,
+    ntests: c_int,
+    needs: *const c_int,
+    nullables: *const bool,
+    flag_needed: *const bool,
+    held: *const u64,
+    yes_arr: *const *const u64,
+    known_arr: *const *const u64,
+    mask: *mut u64,
+    flag_data: *const *mut i64,
+    flag_valid: *const *mut u64,
 ) {
     unsafe {
         let words = n.div_ceil(64);
@@ -152,37 +123,18 @@ pub unsafe fn sift_rs_eng_unnest_apply_tests(
         }
     }
 }
-pub struct SiftRsEngUnnestEmitTestedArgs {
-    pub n: u32,
-    pub batch_max: u32,
-    pub gather_none: u32,
-    pub mask: *const u64,
-    pub held: *const u64,
-    pub pidx: *mut u32,
-    pub eidx: *mut u32,
-    pub emit_cb: unsafe extern "C" fn(ctx: *mut c_void, m: u32),
-    pub heap_cb: unsafe extern "C" fn(ctx: *mut c_void, row: u32),
-    pub ctx: *mut c_void,
-}
-impl core::fmt::Debug for SiftRsEngUnnestEmitTestedArgs {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRsEngUnnestEmitTestedArgs")
-            .finish_non_exhaustive()
-    }
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_eng_unnest_emit_tested(
-    SiftRsEngUnnestEmitTestedArgs {
-        n,
-        batch_max,
-        gather_none,
-        mask,
-        held,
-        pidx,
-        eidx,
-        emit_cb,
-        heap_cb,
-        ctx,
-    }: SiftRsEngUnnestEmitTestedArgs,
+    n: u32,
+    batch_max: u32,
+    gather_none: u32,
+    mask: *const u64,
+    held: *const u64,
+    pidx: *mut u32,
+    eidx: *mut u32,
+    emit_cb: unsafe extern "C" fn(ctx: *mut c_void, m: u32),
+    heap_cb: unsafe extern "C" fn(ctx: *mut c_void, row: u32),
+    ctx: *mut c_void,
 ) {
     unsafe {
         let words = ((n + 63) / 64) as usize;
@@ -214,36 +166,20 @@ pub unsafe fn sift_rs_eng_unnest_emit_tested(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsEngUnCubeBindArgs<'a0> {
-    pub rr: &'a0 SiftSrcRollupC,
-    pub nel: c_int,
-    pub dims_mask: u64,
-    pub elem_leaf: *const c_int,
-    pub elem_vtype: *const c_int,
-    pub cdim_out: *mut c_int,
-    pub naggs: c_int,
-    pub agg_kind: *const c_int,
-    pub agg_src: *const c_int,
-    pub agg_slot: *const c_int,
-    pub agg_is_f64: *const bool,
-    pub meas_out: *mut c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_eng_un_cube_bind(
-    SiftRsEngUnCubeBindArgs {
-        rr,
-        nel,
-        dims_mask,
-        elem_leaf,
-        elem_vtype,
-        cdim_out,
-        naggs,
-        agg_kind,
-        agg_src,
-        agg_slot,
-        agg_is_f64,
-        meas_out,
-    }: SiftRsEngUnCubeBindArgs<'_>,
+    rr: &SiftSrcRollupC,
+    nel: c_int,
+    dims_mask: u64,
+    elem_leaf: *const c_int,
+    elem_vtype: *const c_int,
+    cdim_out: *mut c_int,
+    naggs: c_int,
+    agg_kind: *const c_int,
+    agg_src: *const c_int,
+    agg_slot: *const c_int,
+    agg_is_f64: *const bool,
+    meas_out: *mut c_int,
 ) -> bool {
     unsafe {
         let ndims = rr.ndims.max(0) as usize;
@@ -372,41 +308,20 @@ pub unsafe fn sift_rs_eng_unnest_walk_bits(
         }
     }
 }
-pub struct SiftRsEngUnnestUnionArmArgs<'a0> {
-    pub in_cols: *mut SiftAggInColC,
-    pub in_ncols: *mut c_int,
-    pub max_cols: c_int,
-    pub arm_cols: *const SiftAggInColC,
-    pub arm_ncols: c_int,
-    pub col_map: *mut c_int,
-    pub has_elems: bool,
-    pub elems_io: &'a0 mut bool,
-    pub es_io: *mut SiftF1ElemSpecC,
-    pub arm_es: *const SiftF1ElemSpecC,
-    pub child_map: *mut c_int,
-    pub path_eq: unsafe fn(*const c_void, *const c_void) -> bool,
-}
-impl core::fmt::Debug for SiftRsEngUnnestUnionArmArgs<'_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRsEngUnnestUnionArmArgs")
-            .finish_non_exhaustive()
-    }
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_eng_unnest_union_arm(
-    SiftRsEngUnnestUnionArmArgs {
-        in_cols,
-        in_ncols,
-        max_cols,
-        arm_cols,
-        arm_ncols,
-        col_map,
-        has_elems,
-        elems_io,
-        es_io,
-        arm_es,
-        child_map,
-        path_eq,
-    }: SiftRsEngUnnestUnionArmArgs<'_>,
+    in_cols: *mut SiftAggInColC,
+    in_ncols: *mut c_int,
+    max_cols: c_int,
+    arm_cols: *const SiftAggInColC,
+    arm_ncols: c_int,
+    col_map: *mut c_int,
+    has_elems: bool,
+    elems_io: &mut bool,
+    es_io: *mut SiftF1ElemSpecC,
+    arm_es: *const SiftF1ElemSpecC,
+    child_map: *mut c_int,
+    path_eq: unsafe fn(*const c_void, *const c_void) -> bool,
 ) -> bool {
     unsafe {
         let mut nc = *in_ncols;
@@ -508,49 +423,24 @@ pub unsafe fn sift_rs_eng_unnest_union_arm(
         true
     }
 }
-pub struct SiftRsEngUnCubeRunTuplesArgs {
-    pub r: *const SiftSrcRollupC,
-    pub nel: c_int,
-    pub dims_mask: u64,
-    pub cdim: *const c_int,
-    pub ev_data: *const *mut c_void,
-    pub ev_valid: *const *mut u64,
-    pub vec_len: u32,
-    pub vec_words: usize,
-    pub naggs: c_int,
-    pub agg_kind: *const c_int,
-    pub agg_is_f64: *const bool,
-    pub meas: *const c_int,
-    pub acc: *mut AggAccC,
-    pub strview_cb: unsafe fn(ctx: *mut c_void, e: c_int, row: u32, dict: *const c_void, code: u32),
-    pub emit_cb: unsafe extern "C" fn(ctx: *mut c_void, n: u32),
-    pub ctx: *mut c_void,
-}
-impl core::fmt::Debug for SiftRsEngUnCubeRunTuplesArgs {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRsEngUnCubeRunTuplesArgs")
-            .finish_non_exhaustive()
-    }
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_eng_un_cube_run_tuples(
-    SiftRsEngUnCubeRunTuplesArgs {
-        r,
-        nel,
-        dims_mask,
-        cdim,
-        ev_data,
-        ev_valid,
-        vec_len,
-        vec_words,
-        naggs,
-        agg_kind,
-        agg_is_f64,
-        meas,
-        acc,
-        strview_cb,
-        emit_cb,
-        ctx,
-    }: SiftRsEngUnCubeRunTuplesArgs,
+    r: *const SiftSrcRollupC,
+    nel: c_int,
+    dims_mask: u64,
+    cdim: *const c_int,
+    ev_data: *const *mut c_void,
+    ev_valid: *const *mut u64,
+    vec_len: u32,
+    vec_words: usize,
+    naggs: c_int,
+    agg_kind: *const c_int,
+    agg_is_f64: *const bool,
+    meas: *const c_int,
+    acc: *mut AggAccC,
+    strview_cb: unsafe fn(ctx: *mut c_void, e: c_int, row: u32, dict: *const c_void, code: u32),
+    emit_cb: unsafe extern "C" fn(ctx: *mut c_void, n: u32),
+    ctx: *mut c_void,
 ) {
     unsafe {
         let rr = &*r;
@@ -608,16 +498,7 @@ pub unsafe fn sift_rs_eng_un_cube_run_tuples(
                         let imax = if flt { 0 } else { *rr.max[mu].add(tu) };
                         let fmin = if flt { *rr.minf[mu].add(tu) } else { 0.0 };
                         let fmax = if flt { *rr.maxf[mu].add(tu) } else { 0.0 };
-                        extreme_acc(ExtremeAccArgs {
-                            is_float: flt,
-                            min: kind == SAGG_MIN,
-                            n: nn,
-                            imin,
-                            imax,
-                            fmin,
-                            fmax,
-                            out: &mut *out,
-                        });
+                        extreme_acc(flt, kind == SAGG_MIN, nn, imin, imax, fmin, fmax, &mut *out);
                     } else {
                         let isum = if flt {
                             0

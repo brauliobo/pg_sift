@@ -5,7 +5,6 @@ use crate::consts::{SIFT_SRC_MAX_MEAS, SIFT_SRC_MAX_RDIMS};
 const SIFT_SRC_MAX_ROLLUPS: usize = 8;
 use crate::consts::SIFT_SRC_CAL;
 /// C-ABI mirror of anonymous dim struct in `SiftSrcPreagg` (`src/col/f1/ffi.h`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcPreaggDimC {
     pub leaf: c_int,
@@ -16,7 +15,6 @@ pub struct SiftSrcPreaggDimC {
     pub cal: bool,
 }
 /// C-ABI mirror of anonymous rollup struct in `SiftSrcPreagg` (`src/col/f1/ffi.h`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct SiftSrcPreaggRollupC {
     pub list: c_int,

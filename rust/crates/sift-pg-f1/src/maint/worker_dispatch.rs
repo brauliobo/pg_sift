@@ -17,9 +17,8 @@ use crate::maint::inspect_orch::ExtRowC;
 use crate::maint::merge::driver::sift_rs_maint_rewrite_due_idx;
 use crate::maint::merge::step::sift_rs_maint_scope_merge_step;
 use crate::maint::scope_refill::{
-    SiftRsMaintScopeRunWriteWrapArgs, sift_rs_maint_scope_refill, sift_rs_maint_scope_run_add,
-    sift_rs_maint_scope_run_batch, sift_rs_maint_scope_run_begin, sift_rs_maint_scope_run_end,
-    sift_rs_maint_scope_run_write_wrap,
+    sift_rs_maint_scope_refill, sift_rs_maint_scope_run_add, sift_rs_maint_scope_run_batch,
+    sift_rs_maint_scope_run_begin, sift_rs_maint_scope_run_end, sift_rs_maint_scope_run_write_wrap,
 };
 use crate::maint::sql_worker::PromotePrepC;
 use crate::pagg::types::SiftCPaggSpecC;
@@ -210,16 +209,14 @@ pub(super) unsafe fn finish_write(
             }
             let mut nw = 0;
             crate::try_status!(sift_rs_maint_scope_run_write_wrap(
-                SiftRsMaintScopeRunWriteWrapArgs {
-                    run_p: run.cast(),
-                    wt: ps.wt,
-                    fill: ps.fill,
-                    idx_rows: index_rows,
-                    fmt,
-                    out: ps.neu.as_mut_ptr().add(1),
-                    n_out: &mut nw,
-                    eb
-                }
+                run.cast(),
+                ps.wt,
+                ps.fill,
+                index_rows,
+                fmt,
+                ps.neu.as_mut_ptr().add(1),
+                &mut nw,
+                eb
             ));
             ps.nneu += nw;
             crate::try_status!(sift_rs_maint_scope_run_end(run.cast(), eb));

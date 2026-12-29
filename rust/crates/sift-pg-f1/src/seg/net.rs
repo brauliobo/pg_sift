@@ -4,7 +4,7 @@ use crate::core::unit_read::sift_cunit_parse;
 use crate::core::wide::SiftW128C;
 use crate::core::{SIFT_COLENC_ISTR, SIFT_COLZ_JNULL, SiftCChunkC, SiftCUnitViewC, SiftCZoneC};
 use crate::pagg::build::sift_cpagg_leaf_in;
-use crate::pagg::rollup_read::{SiftCpaggCubeLikeArgs, sift_cpagg_cube_like};
+use crate::pagg::rollup_read::sift_cpagg_cube_like;
 use crate::pagg::types::{SiftCAggC, SiftCLeafAggC};
 use crate::seg::core::{cseg_live_impl, seg_read_impl};
 use crate::seg::{
@@ -472,18 +472,18 @@ pub(crate) unsafe fn net_unit(
             val_vecs.push(vals);
             null_vecs.push(nulls_vec);
         }
-        let built = sift_cpagg_cube_like(SiftCpaggCubeLikeArgs {
-            s: s.schema,
-            cols: pcol.as_ptr(),
-            nrows: nl,
-            blob: cb,
-            len: clen,
-            eblob: eb_ptr,
+        let built = sift_cpagg_cube_like(
+            s.schema,
+            pcol.as_ptr(),
+            nl,
+            cb,
+            clen,
+            eb_ptr,
             elen,
-            format: i32::from(s.entry.format),
-            out: cube.cast(),
-            eout: ecube.cast(),
-        });
+            i32::from(s.entry.format),
+            cube.cast(),
+            ecube.cast(),
+        );
         drop(val_vecs);
         drop(null_vecs);
         Ok(built)

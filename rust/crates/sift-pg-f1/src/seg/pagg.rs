@@ -159,33 +159,19 @@ pub(crate) unsafe fn seg_pagg_header_impl(
         Ok(h)
     }
 }
-pub(crate) struct SegUnitBlobPartArgs {
-    pub(crate) seg: *mut SiftColSegmentC,
-    pub(crate) n: u32,
-    pub(crate) u: u32,
-    pub(crate) dir_off: u64,
-    pub(crate) bytes: u64,
-    pub(crate) dir: *mut *mut u64,
-    pub(crate) buf: *mut *mut u8,
-    pub(crate) cap: *mut usize,
-    pub(crate) from: u64,
-    pub(crate) to: u64,
-    pub(crate) len_out: *mut u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_unit_blob_part(
-    SegUnitBlobPartArgs {
-        seg,
-        n,
-        u,
-        dir_off,
-        bytes,
-        dir,
-        buf,
-        cap,
-        from,
-        to,
-        len_out,
-    }: SegUnitBlobPartArgs,
+    seg: *mut SiftColSegmentC,
+    n: u32,
+    u: u32,
+    dir_off: u64,
+    bytes: u64,
+    dir: *mut *mut u64,
+    buf: *mut *mut u8,
+    cap: *mut usize,
+    from: u64,
+    to: u64,
+    len_out: *mut u32,
 ) -> Result<*const u8, SiftError> {
     unsafe {
         *len_out = 0;
@@ -241,19 +227,19 @@ pub(crate) unsafe fn cseg_cube_impl(
     unsafe {
         let h = &*seg_pagg_header_impl(seg)?;
         let (nsb, pv) = ((*seg).nsb, &mut *(*seg).priv_ptr);
-        seg_unit_blob_part(SegUnitBlobPartArgs {
+        seg_unit_blob_part(
             seg,
-            n: nsb,
+            nsb,
             u,
-            dir_off: h.cubedir_off,
-            bytes: h.cube_bytes,
-            dir: &mut pv.cubedir,
-            buf: &mut pv.cubebuf,
-            cap: &mut pv.cubecap,
-            from: 0,
-            to: u64::MAX,
+            h.cubedir_off,
+            h.cube_bytes,
+            &mut pv.cubedir,
+            &mut pv.cubebuf,
+            &mut pv.cubecap,
+            0,
+            u64::MAX,
             len_out,
-        })
+        )
     }
 }
 pub(crate) unsafe fn cseg_ecube_impl(
@@ -270,19 +256,19 @@ pub(crate) unsafe fn cseg_ecube_impl(
         let ncols = h.ncols as usize;
         let (off, bytes) = (h.lagg_off(ncols), h.lagg_off(ncols + 1));
         let (nsb, pv) = ((*seg).nsb, &mut *(*seg).priv_ptr);
-        seg_unit_blob_part(SegUnitBlobPartArgs {
+        seg_unit_blob_part(
             seg,
-            n: nsb,
+            nsb,
             u,
-            dir_off: off,
+            off,
             bytes,
-            dir: &mut pv.ecubedir,
-            buf: &mut pv.ecubebuf,
-            cap: &mut pv.ecubecap,
-            from: 0,
-            to: u64::MAX,
+            &mut pv.ecubedir,
+            &mut pv.ecubebuf,
+            &mut pv.ecubecap,
+            0,
+            u64::MAX,
             len_out,
-        })
+        )
     }
 }
 pub(crate) unsafe fn cseg_rollup_impl(
@@ -322,47 +308,21 @@ pub unsafe fn sift_rs_seg_pagg_header(
     *out = p;
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsSegUnitBlobArgs<'a0, 'a1, 'a2, 'a3> {
-    pub seg: *mut SiftColSegmentC,
-    pub n: u32,
-    pub u: u32,
-    pub dir_off: u64,
-    pub bytes: u64,
-    pub dir: *mut *mut u64,
-    pub buf: &'a0 mut *mut u8,
-    pub cap: &'a1 mut usize,
-    pub len: &'a2 mut u32,
-    pub out: &'a3 mut *const u8,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_seg_unit_blob(
-    SiftRsSegUnitBlobArgs {
-        seg,
-        n,
-        u,
-        dir_off,
-        bytes,
-        dir,
-        buf,
-        cap,
-        len,
-        out,
-    }: SiftRsSegUnitBlobArgs<'_, '_, '_, '_>,
+    seg: *mut SiftColSegmentC,
+    n: u32,
+    u: u32,
+    dir_off: u64,
+    bytes: u64,
+    dir: *mut *mut u64,
+    buf: &mut *mut u8,
+    cap: &mut usize,
+    len: &mut u32,
+    out: &mut *const u8,
 ) -> Result<(), SiftError> {
     unsafe {
-        let p = seg_unit_blob_part(SegUnitBlobPartArgs {
-            seg,
-            n,
-            u,
-            dir_off,
-            bytes,
-            dir,
-            buf,
-            cap,
-            from: 0,
-            to: u64::MAX,
-            len_out: len,
-        })?;
+        let p = seg_unit_blob_part(seg, n, u, dir_off, bytes, dir, buf, cap, 0, u64::MAX, len)?;
         *out = p;
         Ok(())
     }
@@ -494,19 +454,7 @@ unsafe fn read_xcube_blob(
         } else {
             (&mut pv.xcubedir, &mut pv.xcubebuf, &mut pv.xcubecap)
         };
-        let p = seg_unit_blob_part(SegUnitBlobPartArgs {
-            seg,
-            n: nsb,
-            u,
-            dir_off: off,
-            bytes,
-            dir,
-            buf,
-            cap,
-            from: 0,
-            to: u64::MAX,
-            len_out: len,
-        })?;
+        let p = seg_unit_blob_part(seg, nsb, u, off, bytes, dir, buf, cap, 0, u64::MAX, len)?;
         *out = p;
         Ok(())
     }

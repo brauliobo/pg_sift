@@ -5,10 +5,9 @@ use crate::amscan::pg::status_from_res;
 use crate::bm25::SiftSegEntry;
 use crate::build::choose::sift_rs_bld_new_layout_refusal;
 use crate::build::open_orch::sift_rs_colb_spill_leaf_of;
-use crate::build::orch::{SiftRsColbOldCheckSegsArgs, sift_rs_colb_old_check_segs};
+use crate::build::orch::sift_rs_colb_old_check_segs;
 use crate::build::pg::btree::{
-    BtPlan, BtPricing, ColbBtreeBestArgs, colb_btree_best, colb_btree_build_par,
-    colb_btree_candidates, colb_seq_us,
+    BtPlan, BtPricing, colb_btree_best, colb_btree_build_par, colb_btree_candidates, colb_seq_us,
 };
 use crate::build::pg::choices_par::col_final_name_impl;
 use crate::build::pg::ops::{
@@ -17,7 +16,7 @@ use crate::build::pg::ops::{
 };
 use crate::build::pg::spill::colb_spill_fits;
 use crate::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
-use crate::build::spill_orch::{SiftRsColbOldBuildBufsArgs, sift_rs_colb_old_build_bufs};
+use crate::build::spill_orch::sift_rs_colb_old_build_bufs;
 use crate::build::{COLB_BTREE, COLB_OLD};
 use crate::core::SiftColBatchC;
 use crate::host::sift_index_quarantined;
@@ -167,32 +166,32 @@ unsafe fn colb_old_open(
                 let mut why = ptr::null();
                 let next_xid = xid_op(3)?;
                 let env = unsafe { build_env_info() };
-                let same_leaves_cb: unsafe extern "C" fn(
+                let same_leaves_cb: unsafe fn(
                     *const SiftColSchema,
                     *const SiftColSchema,
                     *mut c_void,
-                ) -> bool = { rs_old_same_leaves };
+                ) -> bool = rs_old_same_leaves;
                 let _ = env;
                 unsafe {
-                    sift_rs_colb_old_check_segs(SiftRsColbOldCheckSegsArgs {
-                        view: view.cast(),
-                        sc: cr.schema,
+                    sift_rs_colb_old_check_segs(
+                        view.cast(),
+                        cr.schema,
                         seg_cx,
-                        segs: opt_slice(segs, nsegs.max(0) as usize),
-                        track: cr.track,
-                        key_cut: cr.key_cut,
-                        cut: cr.cut,
-                        ncut: cr.ncut,
+                        opt_slice(segs, nsegs.max(0) as usize),
+                        cr.track,
+                        cr.key_cut,
+                        cr.cut,
+                        cr.ncut,
                         next_xid,
                         same_leaves_cb,
-                        xstamp_ok_cb: rs_old_xstamp_ok,
-                        in_out: in_buf.as_mut_ptr(),
-                        nin_out: &mut nin,
-                        bufs_out: bf_buf.as_mut_ptr(),
-                        nbufs_out: &mut nbuf,
-                        rows_out: &mut o.rows,
-                        why_out: &mut why,
-                    })
+                        rs_old_xstamp_ok,
+                        in_buf.as_mut_ptr(),
+                        &mut nin,
+                        bf_buf.as_mut_ptr(),
+                        &mut nbuf,
+                        &mut o.rows,
+                        &mut why,
+                    )
                 }?;
                 in_buf.truncate(nin.max(0) as usize);
                 bf_buf.truncate(nbuf.max(0) as usize);
@@ -213,7 +212,7 @@ unsafe fn colb_old_open(
     o.blocks = unsafe { pg_rel_nblocks(view.cast())? };
     Ok(Some(o))
 }
-unsafe extern "C" fn rs_old_same_leaves(
+unsafe fn rs_old_same_leaves(
     a: *const SiftColSchema,
     b: *const SiftColSchema,
     vp: *mut c_void,
@@ -297,29 +296,29 @@ unsafe fn colb_old_build(
             sift_rs_colb_init_meta(index, false)?;
             if n_bufs > 0 {
                 wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
-                sift_rs_colb_old_build_bufs(SiftRsColbOldBuildBufsArgs {
+                sift_rs_colb_old_build_bufs(
                     index,
-                    view: o.view.cast(),
+                    o.view.cast(),
                     wt,
                     cx,
-                    sc: cr.schema,
-                    pol: cr.policy,
-                    pagg: cr.pagg,
-                    cut: cr.cut,
-                    ncut: cr.ncut,
-                    key_cut: cr.key_cut,
-                    track: cr.track,
-                    buffers: o.buffers.as_ptr(),
-                    nbuffers: n_bufs as c_int,
-                    in_segs: in_arr.as_mut_ptr(),
-                    nin_io: &mut nin,
-                    fill_begin_cb: rs_ob_fill_begin,
-                    fill_end_cb: rs_ob_fill_end,
-                    run_rows_cb: rs_colk_run_rows,
-                    set_xstamp_cb: rs_ob_set_xstamp,
-                    rel_out: &mut rel,
-                    nrel_out: &mut nrel,
-                })?;
+                    cr.schema,
+                    cr.policy,
+                    cr.pagg,
+                    cr.cut,
+                    cr.ncut,
+                    cr.key_cut,
+                    cr.track,
+                    o.buffers.as_ptr(),
+                    n_bufs as c_int,
+                    in_arr.as_mut_ptr(),
+                    &mut nin,
+                    rs_ob_fill_begin,
+                    rs_ob_fill_end,
+                    rs_colk_run_rows,
+                    rs_ob_set_xstamp,
+                    &mut rel,
+                    &mut nrel,
+                )?;
             }
             let rmf = pg::col_merge_from(
                 index.cast(),
@@ -450,7 +449,7 @@ crate::col::build_request!(ReusePlan {
         };
         let cands = unsafe { colb_btree_candidates(index.cast(), heap.cast(), info)? };
         if let Some(bt) = unsafe {
-            colb_btree_best(ColbBtreeBestArgs { heap: heap.cast(), index: index.cast(), info, cands: &cands, tuples: c.value1, participants: c.number0 as c_int, plan_cx: c.arg3.cast(), names: &mut nm, price: &mut price })?
+            colb_btree_best(heap.cast(), index.cast(), info, &cands, c.value1, c.number0 as c_int, c.arg3.cast(), &mut nm, &mut price)?
         } {
             let cnm = cstr_of(&nm);
             c.arg5 = unsafe { pstrdup(cnm.as_ptr())? }.cast();

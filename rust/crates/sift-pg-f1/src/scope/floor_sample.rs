@@ -26,11 +26,10 @@ unsafe extern "C" {
     static sift_test_scope_sample_blocks: c_int;
 }
 use crate::conn::pg::dispatch::{
-    SiftR3ScopeSampleCheckRefuseArgs, SiftR3ScopeSampleRunArgs, sift_r3_dir_read_full,
-    sift_r3_dir_segs_raw, sift_r3_meta_floor_get, sift_r3_meta_floor_put, sift_r3_pg_prng_range,
-    sift_r3_pg_prng_seed, sift_r3_scope_carry_info, sift_r3_scope_dir_update_put,
-    sift_r3_scope_precheck_info, sift_r3_scope_sample_check_refuse, sift_r3_scope_sample_close,
-    sift_r3_scope_sample_open, sift_r3_scope_sample_run,
+    sift_r3_dir_read_full, sift_r3_dir_segs_raw, sift_r3_meta_floor_get, sift_r3_meta_floor_put,
+    sift_r3_pg_prng_range, sift_r3_pg_prng_seed, sift_r3_scope_carry_info,
+    sift_r3_scope_dir_update_put, sift_r3_scope_precheck_info, sift_r3_scope_sample_check_refuse,
+    sift_r3_scope_sample_close, sift_r3_scope_sample_open, sift_r3_scope_sample_run,
 };
 fn has_entities(segs: &[SiftSegEntry]) -> bool {
     segs.iter()
@@ -305,21 +304,21 @@ pub unsafe fn sift_rs_scope_precheck(
                             u64::from(nblocks - SCOPE_SAMPLE_RUN_BLOCKS),
                         ) as u32;
                         let nrows = host_out(0u32, |output, err| {
-                            sift_r3_scope_sample_run(SiftR3ScopeSampleRunArgs {
+                            sift_r3_scope_sample_run(
                                 fill,
-                                scope: s as c_int,
+                                s as c_int,
                                 heap,
                                 index,
                                 snap,
-                                slot: slot.cast(),
+                                slot.cast(),
                                 start,
-                                nblocks: SCOPE_SAMPLE_RUN_BLOCKS,
-                                fk: &mut fk,
-                                nulls: &mut nulls,
-                                cap: &mut fkcap,
-                                nrows_out: output,
+                                SCOPE_SAMPLE_RUN_BLOCKS,
+                                &mut fk,
+                                &mut nulls,
+                                &mut fkcap,
+                                output,
                                 err,
-                            })
+                            )
                         })?;
                         crate::pg::error::check_interrupts()?;
                         if nrows == 0 {
@@ -353,17 +352,17 @@ pub unsafe fn sift_rs_scope_precheck(
                     }
                     let nf = n as f64;
                     let se = (resid / (nf * (nf - 1.0))).sqrt() / (rows_sum / nf);
-                    sift_r3_scope_sample_check_refuse(SiftR3ScopeSampleCheckRefuseArgs {
+                    sift_r3_scope_sample_check_refuse(
                         index,
-                        scope: s as c_int,
+                        s as c_int,
                         ratio,
                         se,
-                        sigmas: SCOPE_SAMPLE_SIGMAS,
-                        rows: rows_sum,
-                        n: n as c_int,
-                        run_blocks: SCOPE_SAMPLE_RUN_BLOCKS,
+                        SCOPE_SAMPLE_SIGMAS,
+                        rows_sum,
+                        n as c_int,
+                        SCOPE_SAMPLE_RUN_BLOCKS,
                         nblocks,
-                    })?;
+                    )?;
                 }
                 Ok(())
             })();

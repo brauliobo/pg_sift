@@ -96,7 +96,7 @@ pub(crate) unsafe fn shape_ways_rs(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if pg::is_orclause(q.cast_mut()) != 0 {
-            let args = { pg::args(q.cast_mut().cast()) as *const u8 };
+            let args = pg::args(q.cast_mut().cast()) as *const u8;
             let len = list_length(args.cast());
             for i in 0..len {
                 let arm = list_nth(args.cast(), i);
@@ -502,27 +502,16 @@ pub(crate) unsafe fn src_tid_narrow_try(
     let c = unsafe { pg::f1_src_tid_narrow(s.cast(), out.cast()) }?;
     Ok(c != 0)
 }
-pub(crate) struct SrcFetchRowTryArgs<'a0> {
-    pub(crate) s: *mut c_void,
-    pub(crate) tag: u64,
-    pub(crate) attnos: *const i16,
-    pub(crate) n: c_int,
-    pub(crate) values: *mut usize,
-    pub(crate) isnull: *mut bool,
-    pub(crate) ok: *mut bool,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn src_fetch_row_try(
-    SrcFetchRowTryArgs {
-        s,
-        tag,
-        attnos,
-        n,
-        values,
-        isnull,
-        ok,
-        err,
-    }: SrcFetchRowTryArgs<'_>,
+    s: *mut c_void,
+    tag: u64,
+    attnos: *const i16,
+    n: c_int,
+    values: *mut usize,
+    isnull: *mut bool,
+    ok: *mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::f1_src_fetch_row(

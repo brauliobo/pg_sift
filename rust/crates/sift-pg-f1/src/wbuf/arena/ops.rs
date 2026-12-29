@@ -68,28 +68,16 @@ pub(crate) unsafe fn wbuf_arena_put_impl(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsWbufArenaPutArgs<'a0, 'a1> {
-    pub index: *mut sift_abi::HostRel,
-    pub seg_gen: u64,
-    pub tid: &'a0 CItemPointerData,
-    pub xmin: u32,
-    pub vals: *const u8,
-    pub len: usize,
-    pub limit: usize,
-    pub out: &'a1 mut c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_wbuf_arena_put(
-    SiftRsWbufArenaPutArgs {
-        index,
-        seg_gen,
-        tid,
-        xmin,
-        vals,
-        len,
-        limit,
-        out,
-    }: SiftRsWbufArenaPutArgs<'_, '_>,
+    index: *mut sift_abi::HostRel,
+    seg_gen: u64,
+    tid: &CItemPointerData,
+    xmin: u32,
+    vals: *const u8,
+    len: usize,
+    limit: usize,
+    out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let r = wbuf_arena_put_impl(index, seg_gen, tid, xmin, vals, len, limit)?;

@@ -7,9 +7,9 @@ use crate::build::BtCostsC;
 #[cfg(feature = "testing")]
 use crate::build::choose::sift_rs_pick_sim_bytes;
 use crate::build::choose::{
-    PickSimResultC, SiftRsBldPriceFilesArgs, sift_rs_bld_clamp_us, sift_rs_bld_key_type_ordered,
-    sift_rs_bld_price_files, sift_rs_pick_sim_entries, sift_rs_pick_sim_entry,
-    sift_rs_pick_sim_finish, sift_rs_pick_sim_new,
+    PickSimResultC, sift_rs_bld_clamp_us, sift_rs_bld_key_type_ordered, sift_rs_bld_price_files,
+    sift_rs_pick_sim_entries, sift_rs_pick_sim_entry, sift_rs_pick_sim_finish,
+    sift_rs_pick_sim_new,
 };
 use crate::build::open_orch::{sift_rs_colb_key_leaf, sift_rs_colb_key_of};
 use crate::build::pg::ops::{
@@ -209,29 +209,17 @@ fn pg_datum_copy(val: usize, byval: bool, attlen: i32) -> Result<usize, SiftErro
     }?;
     Ok(r as usize)
 }
-pub(crate) struct ColbBtreeBestArgs<'a0, 'a1, 'a2> {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) info: *mut sift_abi::PgIndexInfo,
-    pub(crate) cands: &'a0 [u32],
-    pub(crate) tuples: u64,
-    pub(crate) participants: c_int,
-    pub(crate) plan_cx: *mut HostMemCtx,
-    pub(crate) names: &'a1 mut String,
-    pub(crate) price: &'a2 mut BtPricing,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn colb_btree_best(
-    ColbBtreeBestArgs {
-        heap,
-        index,
-        info,
-        cands,
-        tuples,
-        participants,
-        plan_cx,
-        names,
-        price,
-    }: ColbBtreeBestArgs<'_, '_, '_>,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    info: *mut sift_abi::PgIndexInfo,
+    cands: &[u32],
+    tuples: u64,
+    participants: c_int,
+    plan_cx: *mut HostMemCtx,
+    names: &mut String,
+    price: &mut BtPricing,
 ) -> Result<Option<Box<BtPlan>>, SiftError> {
     unsafe {
         let walk_cx = cur_mcxt();
@@ -429,18 +417,18 @@ pub(crate) unsafe fn colb_btree_best(
                 if !(price.old_us <= b.btree_us && price.old_us <= price.heap_floor_us) {
                     price.row_bytes = colb_spill_price(heap, index, info, b.entries)?;
                     price.files_priced = true;
-                    sift_rs_bld_price_files(SiftRsBldPriceFilesArgs {
-                        entries: b.entries,
-                        row_bytes: price.row_bytes,
-                        heap_blocks: f64::from(b.heap_blocks),
-                        seq_blocks: b.seq_blocks,
-                        random_reads: b.random_reads,
-                        degree: b.degree,
-                        seq_us: price.cost.seq_us,
-                        out_spool_mb: &mut b.spool_mb,
-                        out_spool_us: &mut b.spool_us,
-                        out_break_even_us: &mut b.break_even_us,
-                    });
+                    sift_rs_bld_price_files(
+                        b.entries,
+                        price.row_bytes,
+                        f64::from(b.heap_blocks),
+                        b.seq_blocks,
+                        b.random_reads,
+                        b.degree,
+                        price.cost.seq_us,
+                        &mut b.spool_mb,
+                        &mut b.spool_us,
+                        &mut b.break_even_us,
+                    );
                     #[cfg(feature = "testing")]
                     crate::build::sift_test_col_pick_spool_bytes
                         .store((b.spool_mb * 1_048_576.0) as i32, Ordering::Relaxed);

@@ -11,9 +11,9 @@ use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::{pg_rs_call, pg_rs_call_out};
 pub(crate) type SiftConnKeyFn = unsafe extern "C" fn(*mut c_void, i64, i64);
 use crate::conn::pg::probe::{
-    ConnScanPairsRsArgs, SiftConnProbeFn, conn_probe_begin_on_rs, conn_probe_close_rs,
-    conn_probe_codec_rs, conn_probe_key_rs, conn_probe_keys_rs, conn_probe_open_rs,
-    conn_probe_reads_rs, conn_scan_pairs_rs, conn_slot_word_rs,
+    SiftConnProbeFn, conn_probe_begin_on_rs, conn_probe_close_rs, conn_probe_codec_rs,
+    conn_probe_key_rs, conn_probe_keys_rs, conn_probe_open_rs, conn_probe_reads_rs,
+    conn_scan_pairs_rs, conn_slot_word_rs,
 };
 pub(crate) unsafe fn conn_fill_batch_rs(
     hook: *mut SiftColFillC,
@@ -59,16 +59,14 @@ pub(crate) unsafe fn conn_fill_batch_rs(
         crate::try_status!(unsafe { conn_probe_open_rs(fc.probe, &mut s, &mut *err) });
         let st = unsafe {
             crate::conn::keys_probe::sift_rs_conn_probe_batch_loop(
-                crate::conn::keys_probe::SiftRsConnProbeBatchLoopArgs {
-                    probe: fc.probe.cast(),
-                    scan: (&raw mut s).cast(),
-                    seen_ptr: (*fc.probe).seen.cast(),
-                    keys: kv.key,
-                    nulls: kv.nulls,
-                    nrows,
-                    one: fc.one,
-                    err,
-                },
+                fc.probe.cast(),
+                (&raw mut s).cast(),
+                (*fc.probe).seen.cast(),
+                kv.key,
+                kv.nulls,
+                nrows,
+                fc.one,
+                err,
             )
         };
         let mut eb2 = SiftErrBuf::default();
@@ -220,20 +218,18 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                         let st = unsafe {
                             crate::guard::run_ffi(err, || {
                                 crate::conn::driver::sift_rs_conn_fill_one(
-                                    crate::conn::driver::SiftRsConnFillOneArgs {
-                                        _index: index.cast(),
-                                        mcxt,
-                                        rows,
-                                        parent: parent.cast(),
-                                        pindex: pindex.cast(),
-                                        snap: snap.cast(),
-                                        key_att: key,
-                                        parent_rows,
-                                        no_horizon: no_hz,
-                                        stamp_out: &mut fc.stamp,
-                                        keys_out: &mut fc.keys,
-                                        probing_out: &mut want_probe,
-                                    },
+                                    index.cast(),
+                                    mcxt,
+                                    rows,
+                                    parent.cast(),
+                                    pindex.cast(),
+                                    snap.cast(),
+                                    key,
+                                    parent_rows,
+                                    no_hz,
+                                    &mut fc.stamp,
+                                    &mut fc.keys,
+                                    &mut want_probe,
                                 )
                             })
                         };
@@ -345,19 +341,17 @@ pub(crate) unsafe fn conn_stale_rs(
         let segr = &*seg;
         crate::guard::run_ffi(err, || {
             crate::conn::driver::sift_rs_conn_stale_check(
-                crate::conn::driver::SiftRsConnStaleCheckArgs {
-                    n: sr.n,
-                    heaps: sr.heap.as_ptr(),
-                    pindexes: sr.index.as_ptr(),
-                    snap: sr.snap,
-                    vouches: sr.vouches.as_ptr(),
-                    lineages: sr.lineage.as_ptr(),
-                    horizons: sr.horizon.as_ptr(),
-                    rows: sr.rows.as_ptr(),
-                    seg_nconn: segr.nconn,
-                    seg_conn: segr.conn.as_ptr(),
-                    stale_out: out,
-                },
+                sr.n,
+                sr.heap.as_ptr(),
+                sr.index.as_ptr(),
+                sr.snap,
+                sr.vouches.as_ptr(),
+                sr.lineage.as_ptr(),
+                sr.horizon.as_ptr(),
+                sr.rows.as_ptr(),
+                segr.nconn,
+                segr.conn.as_ptr(),
+                out,
             )
         })
     }
@@ -397,18 +391,7 @@ pub unsafe extern "C" fn sift_conn_scan_pairs(
 ) {
     unsafe {
         pg_rs_call(rel, |eb| {
-            conn_scan_pairs_rs(ConnScanPairsRsArgs {
-                rel,
-                pred_index,
-                key,
-                km1,
-                key2,
-                km2,
-                snap,
-                f,
-                arg,
-                err: eb,
-            })
+            conn_scan_pairs_rs(rel, pred_index, key, km1, key2, km2, snap, f, arg, eb)
         })
     };
 }
@@ -489,16 +472,14 @@ pub unsafe fn sift_conn_probe_batch(
             conn_probe_reads_rs(&mut *p, 0, 0);
             crate::try_status!(conn_probe_open_rs(p, &mut s, eb));
             let st = crate::conn::keys_probe::sift_rs_conn_probe_batch_loop(
-                crate::conn::keys_probe::SiftRsConnProbeBatchLoopArgs {
-                    probe: p.cast(),
-                    scan: (&raw mut s).cast(),
-                    seen_ptr: (*p).seen.cast(),
-                    keys,
-                    nulls,
-                    nrows,
-                    one,
-                    err: eb,
-                },
+                p.cast(),
+                (&raw mut s).cast(),
+                (*p).seen.cast(),
+                keys,
+                nulls,
+                nrows,
+                one,
+                eb,
             );
             let mut eb2 = SiftErrBuf::default();
             let _ = conn_probe_close_rs(&mut s, &mut eb2);

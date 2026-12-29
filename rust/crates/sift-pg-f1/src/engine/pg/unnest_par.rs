@@ -2,8 +2,7 @@ use crate::abi::pg_req::{ParallelJson, RootMemory};
 use crate::abi::ws::SiftF1RangeC;
 use crate::engine::pg::unnest::{UnRun, new_unrun_zeroed};
 use crate::engine::unnest_exec::{
-    SiftRsF1UnnestRunArgs, UnnestOpenImplArgs, sift_rs_f1_unnest_arms, sift_rs_f1_unnest_run,
-    unnest_open_impl, unnest_read_impl,
+    sift_rs_f1_unnest_arms, sift_rs_f1_unnest_run, unnest_open_impl, unnest_read_impl,
 };
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::root::pg_callbacks::{cur_mcxt, mcxt_delete, mcxt_reset, mcxt_switch};
@@ -37,17 +36,17 @@ pub unsafe extern "C" fn sift_f1_unnest_run(
 ) {
     unsafe {
         pg_global::result(|| {
-            sift_rs_f1_unnest_run(SiftRsF1UnnestRunArgs {
-                spec: spec.cast(),
-                g: g.cast(),
+            sift_rs_f1_unnest_run(
+                spec.cast(),
+                g.cast(),
                 heap,
                 index,
-                keys: keys.cast(),
+                keys.cast(),
                 nkeys,
                 snap,
-                stats: stats.cast(),
-                star: star.cast(),
-            })
+                stats.cast(),
+                star.cast(),
+            )
         });
     }
 }
@@ -102,16 +101,16 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_begin(
                     cx,
                     morsel_cx: rmc.p2.cast(),
                 });
-                unnest_open_impl(UnnestOpenImplArgs {
-                    u: &mut p.u,
-                    spec: spec.cast(),
-                    g: ptr::null_mut(),
+                unnest_open_impl(
+                    &mut p.u,
+                    spec.cast(),
+                    ptr::null_mut(),
                     heap,
                     index,
-                    stats: stats.cast(),
-                    star: star.cast(),
-                    with_count: false,
-                })?;
+                    stats.cast(),
+                    star.cast(),
+                    false,
+                )?;
                 p.u.star = ptr::null_mut();
                 Ok(Box::into_raw(p))
             })();

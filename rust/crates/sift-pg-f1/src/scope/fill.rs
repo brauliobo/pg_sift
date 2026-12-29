@@ -56,9 +56,8 @@ pub struct ScopeFillState {
 #[cfg(feature = "testing")]
 use crate::conn::pg::dispatch::sift_r3_scope_snap_xmin;
 use crate::conn::pg::dispatch::{
-    SiftR3ScopeOpenAllArgs, SiftR3ScopeProbeKeyArgs, sift_r3_scope_carry_info,
-    sift_r3_scope_close_rel, sift_r3_scope_cut_info, sift_r3_scope_fill_init_hook,
-    sift_r3_scope_fill_member_pg, sift_r3_scope_keymap_batch_codes,
+    sift_r3_scope_carry_info, sift_r3_scope_close_rel, sift_r3_scope_cut_info,
+    sift_r3_scope_fill_init_hook, sift_r3_scope_fill_member_pg, sift_r3_scope_keymap_batch_codes,
     sift_r3_scope_maint_work_mem_kb, sift_r3_scope_open_all, sift_r3_scope_parent_rows,
     sift_r3_scope_probe_begin, sift_r3_scope_probe_key, sift_r3_scope_register_drop,
     sift_r3_scope_scan_pairs, sift_r3_scope_snap_begin, sift_r3_scope_snap_end,
@@ -80,9 +79,6 @@ unsafe extern "C" fn count_pair_cb(arg: *mut c_void, _a: i64, _b: i64) {
 }
 unsafe extern "C" fn add_pair_cb(arg: *mut c_void, a: i64, b: i64) {
     unsafe { (*arg.cast::<Vec<SiftScopePairC>>()).push(SiftScopePairC { member: a, key: b }) };
-}
-unsafe extern "C" fn add_key_cb(arg: *mut c_void, key: i64) {
-    unsafe { (*arg.cast::<Vec<i64>>()).push(key) };
 }
 unsafe fn list_load(
     src: &ScopeSrcC,
@@ -308,20 +304,7 @@ pub(super) unsafe fn run_answer(
     }
     let start = p.pool.len();
     let mut keys: Vec<i64> = Vec::new();
-    unsafe {
-        sift_pg_base::guard::call_host(|__err| {
-            sift_r3_scope_probe_key(SiftR3ScopeProbeKeyArgs {
-                probe: p.probe,
-                run,
-                out_att: p.out_att,
-                km: p.km,
-                val,
-                cb: add_key_cb,
-                arg: (&mut keys as *mut Vec<i64>).cast(),
-                err: __err,
-            })
-        })
-    }?;
+    unsafe { sift_r3_scope_probe_key(p.probe, run, p.out_att, p.km, val, &mut keys) }?;
     keys.sort_unstable();
     keys.dedup();
     let cnt = keys.len();
@@ -377,17 +360,17 @@ pub unsafe fn sift_rs_scope_fill_begin(
         let mut fk_leaves = [0; SIFT_SCOPE_MAX];
         let res = (|| -> Result<*mut SiftScopeFillHeadC, SiftError> {
             sift_pg_base::guard::call_host(|__err| {
-                sift_r3_scope_open_all(SiftR3ScopeOpenAllArgs {
+                sift_r3_scope_open_all(
                     index,
                     mcxt,
                     snap,
-                    n_out: &mut n,
-                    nsrc_out: nsrc.as_mut_ptr(),
-                    srcs_out: srcs.as_mut_ptr(),
-                    stamps_out: stamps.as_mut_ptr(),
-                    fk_leaves_out: fk_leaves.as_mut_ptr(),
-                    err: __err,
-                })
+                    &mut n,
+                    nsrc.as_mut_ptr(),
+                    srcs.as_mut_ptr(),
+                    stamps.as_mut_ptr(),
+                    fk_leaves.as_mut_ptr(),
+                    __err,
+                )
             })?;
             if n == 0 {
                 if !is_par && !snap.is_null() {

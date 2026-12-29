@@ -86,7 +86,7 @@ pub unsafe fn col_pre_stats_impl(
             true,
             ptr::null_mut(),
             ptr::null_mut(),
-            pre_buf.as_mut_ptr().cast::<c_void>().cast(),
+            pre_buf.as_mut_ptr().cast(),
         );
         if !snap.is_null() {
             crate::execution_kernels::sift_dir_free(snap.cast());

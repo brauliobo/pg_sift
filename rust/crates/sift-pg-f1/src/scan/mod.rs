@@ -270,7 +270,6 @@ pub struct ColTestC {
     pub t: SiftCTestC,
 }
 /// C-ABI mirror of `PruneRange` (24 bytes).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct PruneRangeC {
     pub ulo: u32,

@@ -449,27 +449,16 @@ pub unsafe fn sift_rs_col_unit_seg_ktab(
         }
     }
 }
-pub(crate) struct SiftRsColUnitSegRangeArgs<'a0, 'a1> {
-    pub(crate) unit: &'a0 SiftColUnitC,
-    pub(crate) col: c_int,
-    pub(crate) r: *const SiftColRangeC,
-    pub(crate) cx: *mut sift_abi::HostMemCtx,
-    pub(crate) rows: *mut u64,
-    pub(crate) read_bms: *mut *mut c_void,
-    pub(crate) out: *mut bool,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_unit_seg_range(
-    SiftRsColUnitSegRangeArgs {
-        unit,
-        col,
-        r,
-        cx,
-        rows,
-        read_bms,
-        out,
-        err,
-    }: SiftRsColUnitSegRangeArgs<'_, '_>,
+    unit: &SiftColUnitC,
+    col: c_int,
+    r: *const SiftColRangeC,
+    cx: *mut sift_abi::HostMemCtx,
+    rows: *mut u64,
+    read_bms: *mut *mut c_void,
+    out: *mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *read_bms = ptr::null_mut();
@@ -582,17 +571,17 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
                 }
                 let mut cnt = 0u64;
                 let mut ok_each = false;
-                check_status(cseg_gorder_each_exact_try(CsegGorderEachExactTryArgs {
+                check_status(cseg_gorder_each_exact_try(
                     seg,
                     col,
-                    is_str: (*r).is_str,
+                    (*r).is_str,
                     lo,
                     hi,
                     exact,
-                    n_out: &mut cnt,
-                    ok_out: &mut ok_each,
+                    &mut cnt,
+                    &mut ok_each,
                     err,
-                }))?;
+                ))?;
                 if !ok_each {
                     return Ok(false);
                 }

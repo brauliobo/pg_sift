@@ -1,16 +1,14 @@
 use crate::abi::src::SiftVecC;
 use crate::abi::ws::SiftSrcUnitC;
-use crate::common::host_out;
 use crate::engine::cube_abi::*;
 use crate::engine::cube_orch::{CubeState, sift_rs_f1_cube_seg_leaf};
 use crate::engine::preagg_eval::{
-    SiftRsEngRollupMapDimsArgs, sift_rs_eng_presence_chunks, sift_rs_eng_rollup_collect_dims,
-    sift_rs_eng_rollup_map_dims, sift_rs_eng_zone_tests_net,
+    sift_rs_eng_presence_chunks, sift_rs_eng_rollup_collect_dims, sift_rs_eng_rollup_map_dims,
+    sift_rs_eng_zone_tests_net,
 };
 use crate::engine::preagg_orch::{
-    AggAccC, SiftF1PredC, SiftRsEngRollupPutArgs, SiftRsF1HistMergeDistArgs, SiftSrcHistC,
-    SiftSrcRollupC, SiftStrViewC, sift_rs_eng_rollup_put, sift_rs_f1_hist_merge_dist,
-    sift_rs_f1_pred_verdict, sift_rs_f1_rollup_kept,
+    AggAccC, SiftF1PredC, SiftSrcHistC, SiftSrcRollupC, SiftStrViewC, sift_rs_eng_rollup_put,
+    sift_rs_f1_hist_merge_dist, sift_rs_f1_pred_verdict, sift_rs_f1_rollup_kept,
 };
 use crate::execution_kernels::agg_abi::CSiftAggPipe;
 use crate::root::scan_sample_exports::{SiftRollupCoverDescC, sift_rs_eng_rollup_covers};
@@ -22,7 +20,6 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
-use sift_pg_base::host_result;
 #[derive(Copy, Clone)]
 pub(super) enum GroupRef {
     Direct(*mut c_void),
@@ -73,9 +70,7 @@ impl SegCountState {
             if self.next.is_null() {
                 return Ok(false);
             }
-            host_out(false, |output, err| unsafe {
-                sift_cpg_f1_sink_offer(self.next, rd, src.cast(), unit, output, err)
-            })
+            unsafe { sift_cpg_f1_sink_offer(self.next, rd, src.cast(), unit) }
         };
         if seg.is_null()
             || self.read.contains(&seg)
@@ -93,14 +88,7 @@ impl SegCountState {
                 n: rows as i64,
                 ..AggAccC::default()
             };
-            unsafe {
-                sift_pg_base::host_result!(sift_cpg_f1_agg_merge_cells(
-                    self.group.get(),
-                    ptr::null(),
-                    &acc,
-                    1
-                ))
-            }?;
+            unsafe { sift_cpg_f1_agg_merge_cells(self.group.get(), ptr::null(), &acc, 1) }?;
         }
         unsafe { sift_cpg_f1_stats_add(self.stats, 0, 1, 0, 0, 0, 0) };
         Ok(true)
@@ -171,18 +159,9 @@ impl RollupState {
         unit: *const SiftSrcUnitC,
         h: &mut SiftSrcHistC,
     ) -> Result<bool, SiftError> {
-        let ok = host_out(false, |output, err| unsafe {
-            sift_cpg_f1rd_unit_rollup(SiftCpgF1rdUnitRollupArgs {
-                rd,
-                src: src.cast(),
-                u: unit,
-                list: -1,
-                need: &self.need,
-                ru: &mut self.r,
-                out: output,
-                eb: err,
-            })
-        })?;
+        let ok = unsafe {
+            sift_cpg_f1rd_unit_rollup(rd, src.cast(), unit, -1, &self.need, &mut self.r)
+        }?;
         if !ok {
             return Ok(false);
         }
@@ -196,18 +175,18 @@ impl RollupState {
         }
         let pl: Vec<c_int> = self.preds.iter().map(|p| p.leaf).collect();
         let mapped = unsafe {
-            sift_rs_eng_rollup_map_dims(SiftRsEngRollupMapDimsArgs {
-                rdims: self.r.dim.as_ptr(),
-                rhas_dict: rhd.as_ptr(),
-                nrdims: self.r.ndims,
-                key_leaves: self.key.as_ptr(),
-                key_text: self.key_text.as_ptr(),
-                nkeys: self.nkeys as i32,
-                pred_leaves: pl.as_ptr(),
-                npred: pl.len() as i32,
-                kdim_out: self.kdim.as_mut_ptr(),
-                pdim_out: self.pdim.as_mut_ptr(),
-            })
+            sift_rs_eng_rollup_map_dims(
+                self.r.dim.as_ptr(),
+                rhd.as_ptr(),
+                self.r.ndims,
+                self.key.as_ptr(),
+                self.key_text.as_ptr(),
+                self.nkeys as i32,
+                pl.as_ptr(),
+                pl.len() as i32,
+                self.kdim.as_mut_ptr(),
+                self.pdim.as_mut_ptr(),
+            )
         };
         if !mapped {
             return Ok(false);
@@ -250,17 +229,17 @@ impl RollupState {
             self.kdata[1].as_mut_ptr().cast(),
         ];
         unsafe {
-            sift_rs_eng_rollup_put(SiftRsEngRollupPutArgs {
-                r: &self.r,
-                nkeys: self.nkeys as i32,
-                kdim: self.kdim.as_ptr(),
-                key_text: self.key_text.as_ptr(),
-                kdata: kptrs.as_ptr(),
-                kvalid: self.kvalid[0].as_mut_ptr(),
-                vec_words: SIFT_VEC_WORDS,
+            sift_rs_eng_rollup_put(
+                &self.r,
+                self.nkeys as i32,
+                self.kdim.as_ptr(),
+                self.key_text.as_ptr(),
+                kptrs.as_ptr(),
+                self.kvalid[0].as_mut_ptr(),
+                SIFT_VEC_WORDS,
                 t,
                 row,
-            });
+            );
         }
     }
     pub(super) fn keys(&mut self, n: u16) -> *const *mut SiftVecC {
@@ -295,7 +274,7 @@ unsafe fn hd_put_i64(cp: *mut c_void, pos: u32, val: i64) {
         *c.buf.cast::<i64>().add(pos as usize) = val;
     }
 }
-unsafe extern "C" fn hd_put_str(cp: *mut c_void, pos: u32, b: *const u8, len: u32) {
+unsafe fn hd_put_str(cp: *mut c_void, pos: u32, b: *const u8, len: u32) {
     unsafe {
         let c = &mut *cp.cast::<HistDistCtx>();
         *c.buf.cast::<SiftStrViewC>().add(pos as usize) = SiftStrViewC::make(b, len);
@@ -307,7 +286,7 @@ unsafe fn hd_flush(cp: *mut c_void, n: u16) {
         if c.err.is_some() {
             return;
         }
-        if let Err(e) = host_result!(sift_cpg_f1_agg_merge_dist(c.g, c.agg, &mut c.v, n)) {
+        if let Err(e) = sift_cpg_f1_agg_merge_dist(c.g, c.agg, &mut c.v, n) {
             c.err = Some(e);
         }
     }
@@ -318,7 +297,7 @@ pub(super) fn hist_merge_dist(
     h: *const SiftSrcHistC,
     text: bool,
     buf: *mut c_void,
-    keep: Option<unsafe extern "C" fn(*const c_void, *const SiftSrcHistC, u32) -> bool>,
+    keep: Option<unsafe fn(*const c_void, *const SiftSrcHistC, u32) -> bool>,
     arg: *const c_void,
 ) -> Result<(), SiftError> {
     let mut v = zero_vec();
@@ -338,17 +317,17 @@ pub(super) fn hist_merge_dist(
         err: None,
     };
     unsafe {
-        sift_rs_f1_hist_merge_dist(SiftRsF1HistMergeDistArgs {
+        sift_rs_f1_hist_merge_dist(
             h,
             text,
-            vec_len: SIFT_VEC_LEN as u32,
-            keep_cb: keep,
-            keep_arg: arg,
-            put_i64_cb: hd_put_i64,
-            put_str_cb: hd_put_str,
-            flush_cb: hd_flush,
-            ctx: (&raw mut ctx).cast(),
-        });
+            SIFT_VEC_LEN as u32,
+            keep,
+            arg,
+            hd_put_i64,
+            hd_put_str,
+            hd_flush,
+            (&raw mut ctx).cast(),
+        );
     }
     if let Some(e) = ctx.err {
         return Err(e);
@@ -368,7 +347,7 @@ unsafe fn pres_flush_cb(arg: *mut c_void, chunk: *const i64, n: u32) {
             return;
         }
         ptr::copy_nonoverlapping(chunk, c.v.data.cast::<i64>(), n as usize);
-        if let Err(e) = host_result!(sift_cpg_f1_agg_merge_dist(c.g, c.agg, &mut c.v, n as u16)) {
+        if let Err(e) = sift_cpg_f1_agg_merge_dist(c.g, c.agg, &mut c.v, n as u16) {
             c.err = Some(e);
         }
     }
@@ -422,18 +401,13 @@ pub(super) unsafe fn cube_zone_verdict_cb(arg: *mut c_void, i: c_int) -> c_int {
         }
         let pred = x.preds.add(i as usize);
         let mut z = zero_unit_agg();
-        let mut ok = false;
-        if let Err(e) = sift_pg_base::host_result!(sift_cpg_f1rd_unit_agg(
-            x.rd,
-            x.src.cast(),
-            x.unit,
-            (*pred).leaf,
-            &mut z,
-            &mut ok
-        )) {
-            x.err = Some(e);
-            return -1;
-        }
+        let ok = match sift_cpg_f1rd_unit_agg(x.rd, x.src.cast(), x.unit, (*pred).leaf, &mut z) {
+            Ok(ok) => ok,
+            Err(e) => {
+                x.err = Some(e);
+                return -1;
+            }
+        };
         if !ok || z.nvals != i64::from((*x.unit).nrow) {
             return -1;
         }
@@ -518,9 +492,7 @@ pub(crate) unsafe fn sift_rs_f1_ktab_offer(
         }
         if !k.answered.contains(&seg) {
             let mut h = zero_hist();
-            let sh_ok = host_out(false, |output, err| {
-                sift_cpg_f1rd_seg_hist(rd, src.cast(), unit, k.leaf, &mut h, output, err)
-            })?;
+            let sh_ok = sift_cpg_f1rd_seg_hist(rd, src.cast(), unit, k.leaf, &mut h)?;
             let ok = if sh_ok {
                 (&mut *k.cube).fold_seg_hist(&h)?
             } else {
@@ -593,21 +565,7 @@ pub(crate) unsafe fn sift_rs_f1_dc_offer(
         let d = &mut *arg.cast::<DictCountState>();
         let (leaf, op, vptr, vlen) = (d.leaf, d.op, d.val.as_ptr(), d.val.len() as u32);
         let done = d.seg.offer(rd, src, unit, || {
-            let (rows, ok) = host_out((0u64, false), |(rows, ok), heb| {
-                sift_cpg_f1rd_seg_count(SiftCpgF1rdSegCountArgs {
-                    rd,
-                    src: src.cast(),
-                    u: unit,
-                    leaf,
-                    op,
-                    vp: vptr,
-                    vl: vlen,
-                    rows,
-                    out: ok,
-                    eb: heb,
-                })
-            })?;
-            Ok(ok.then_some(rows))
+            sift_cpg_f1rd_seg_count(rd, src.cast(), unit, leaf, op, vptr, vlen)
         })?;
         *out_done = done;
         Ok(())
@@ -664,10 +622,7 @@ pub(crate) unsafe fn sift_rs_f1_zone_tests_keep_except(
         let mut keep = false;
         for p in preds {
             if p.kind == SF1P_NULL {
-                let k = host_out(false, |output, err| {
-                    sift_cpg_f1rd_unit_keeps_except(rd, src.cast(), unit, p.leaf, output, err)
-                })?;
-                if k {
+                if sift_cpg_f1rd_unit_keeps_except(rd, src.cast(), unit, p.leaf)? {
                     keep = true;
                     break;
                 }

@@ -323,7 +323,7 @@ pub(crate) unsafe fn walk_shape_init(
     let coll = if text { sh.collid } else { 0 };
     Ok(Some((lay, leaf, hatt, coll)))
 }
-unsafe extern "C" fn gw_prepare_quals(
+unsafe fn gw_prepare_quals(
     hp: *mut c_void,
     grouped: c_int,
     has_quals: *mut bool,
@@ -383,7 +383,7 @@ unsafe extern "C" fn gw_prepare_quals(
         eb,
     )
 }
-unsafe extern "C" fn gw_fetch_confirm(
+unsafe fn gw_fetch_confirm(
     hp: *mut c_void,
     entry: *const CItemPointerData,
     isnull: bool,
@@ -428,7 +428,7 @@ unsafe extern "C" fn gw_fetch_confirm(
         )
     }
 }
-unsafe extern "C" fn gw_fetch_exact(
+unsafe fn gw_fetch_exact(
     hp: *mut c_void,
     entry: *const CItemPointerData,
     fetched: *mut bool,
@@ -456,7 +456,7 @@ unsafe extern "C" fn gw_fetch_exact(
         )
     }
 }
-unsafe extern "C" fn gw_eval_qual(
+unsafe fn gw_eval_qual(
     hp: *mut c_void,
     sp: *mut sift_abi::HostSlot,
     pass: *mut bool,
@@ -470,7 +470,7 @@ unsafe extern "C" fn gw_eval_qual(
     }
     status_from_res(res, eb)
 }
-unsafe extern "C" fn gw_fill_unit(
+unsafe fn gw_fill_unit(
     hp: *mut c_void,
     lead_isnull: bool,
     lead_key: i64,
@@ -526,7 +526,7 @@ unsafe extern "C" fn gw_fill_unit(
         }
     }
 }
-unsafe extern "C" fn gw_extract_keys(
+unsafe fn gw_extract_keys(
     hp: *mut c_void,
     sp: *mut sift_abi::HostSlot,
     val: *mut usize,
@@ -567,7 +567,7 @@ unsafe extern "C" fn gw_extract_keys(
         eb,
     )
 }
-unsafe extern "C" fn gw_lead_datum(
+unsafe fn gw_lead_datum(
     hp: *mut c_void,
     isnull: bool,
     key: i64,

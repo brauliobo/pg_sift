@@ -22,18 +22,7 @@ pub unsafe fn sift_rs_cseg_decode_unit(
     freeze: *const c_void,
     arg: *mut c_void,
 ) -> Result<(), SiftError> {
-    unsafe {
-        decode_unit_impl(DecodeUnitImplArgs {
-            seg,
-            u,
-            dst,
-            want,
-            rows: ptr::null(),
-            m: 0,
-            freeze,
-            arg,
-        })
-    }
+    unsafe { decode_unit_impl(seg, u, dst, want, ptr::null(), 0, freeze, arg) }
 }
 unsafe fn mark_dead_and_check(
     seg: *mut SiftColSegmentC,
@@ -71,16 +60,16 @@ unsafe fn walk_live_key_units(
         let nsb = (*seg).nsb;
         for u in 0..nsb {
             let mut v = SiftCUnitViewC::default();
-            let nl = unit_live_rows(UnitLiveRowsArgs {
+            let nl = unit_live_rows(
                 seg,
                 u,
-                keys: kslice,
+                kslice,
                 idx,
-                rows: rows.as_mut_ptr(),
-                at: at.as_mut_ptr(),
-                live: live.as_mut_ptr(),
-                v: &mut v,
-            })?;
+                rows.as_mut_ptr(),
+                at.as_mut_ptr(),
+                live.as_mut_ptr(),
+                &mut v,
+            )?;
             if nl == 0 {
                 continue;
             }
@@ -115,16 +104,16 @@ pub(crate) unsafe fn sift_rs_cseg_stale_ovf(
                         continue;
                     }
                     if !decoded {
-                        decode_unit_impl(DecodeUnitImplArgs {
+                        decode_unit_impl(
                             seg,
                             u,
-                            dst: live,
-                            want: ptr::null(),
-                            rows: ptr::null(),
-                            m: 0,
-                            freeze: ptr::null(),
-                            arg: ptr::null_mut(),
-                        })?;
+                            live,
+                            ptr::null(),
+                            ptr::null(),
+                            0,
+                            ptr::null(),
+                            ptr::null_mut(),
+                        )?;
                         decoded = true;
                     }
                     let col = &*(*live).col.add(c);
@@ -170,16 +159,16 @@ pub(crate) unsafe fn sift_rs_cseg_reap_overflow(
                 if !flagged {
                     continue;
                 }
-                decode_unit_impl(DecodeUnitImplArgs {
+                decode_unit_impl(
                     seg,
                     u,
-                    dst: b,
-                    want: ptr::null(),
-                    rows: ptr::null(),
-                    m: 0,
-                    freeze: ptr::null(),
-                    arg: ptr::null_mut(),
-                })?;
+                    b,
+                    ptr::null(),
+                    ptr::null(),
+                    0,
+                    ptr::null(),
+                    ptr::null_mut(),
+                )?;
                 crate::leaf::segment_callbacks::mem_assert_within(&mut mt)?;
                 cseg_live_impl(seg, u, live.as_mut_ptr())?;
                 let br = &*b;

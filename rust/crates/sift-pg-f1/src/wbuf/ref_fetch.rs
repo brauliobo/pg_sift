@@ -48,7 +48,8 @@ fn ref_collect(r: &mut SiftCWbufReaderC, from: usize) -> Result<(), SiftError> {
                     };
                     r.refcap = grown;
                 }
-                let xmin = ptr::read_unaligned((h as *const _ as *const u8).add(12) as *const u32);
+                let xmin =
+                    ptr::read_unaligned(core::ptr::from_ref(h).cast::<u8>().add(12) as *const u32);
                 *r.ref_rows.add(r.nref as usize) = RefRowC {
                     pos: c.pos,
                     tid: h.tid,

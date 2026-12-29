@@ -25,28 +25,16 @@ unsafe extern "C" fn colw_drop_cb(ptr: *mut c_void) {
         drop(unsafe { Box::from_raw(ptr.cast::<ColSegWriter>()) });
     }
 }
-#[derive(Debug)]
-pub struct SiftRsColwBeginArgs {
-    pub wt: *mut c_void,
-    pub seg_gen: u64,
-    pub schema: *const SiftColSchema,
-    pub pol: *const SiftCcPolicyC,
-    pub format: c_int,
-    pub parent: *mut HostMemCtx,
-    pub budget: usize,
-    pub out: *mut *mut ColSegWriter,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_colw_begin(
-    SiftRsColwBeginArgs {
-        wt,
-        seg_gen,
-        schema,
-        pol,
-        format,
-        parent,
-        budget,
-        out,
-    }: SiftRsColwBeginArgs,
+    wt: *mut c_void,
+    seg_gen: u64,
+    schema: *const SiftColSchema,
+    pol: *const SiftCcPolicyC,
+    format: c_int,
+    parent: *mut HostMemCtx,
+    budget: usize,
+    out: *mut *mut ColSegWriter,
 ) -> Result<(), SiftError> {
     unsafe {
         if schema.is_null() || out.is_null() {

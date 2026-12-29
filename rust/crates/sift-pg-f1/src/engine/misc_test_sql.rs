@@ -30,8 +30,8 @@ pub struct TestF1OpsInfoC {
 #[cfg(feature = "testing")]
 use crate::engine::pg::test_sql::sift_cpg_test_f1_filter_add_page;
 use crate::engine::pg::test_sql::{
-    SiftCpgTestF1TopnExecArgs, sift_cpg_test_f1_match_extract_tids, sift_cpg_test_f1_match_scan,
-    sift_cpg_test_f1_ops_info, sift_cpg_test_f1_topn_exec, sift_cpg_test_f1_unnest_exec,
+    sift_cpg_test_f1_match_extract_tids, sift_cpg_test_f1_match_scan, sift_cpg_test_f1_ops_info,
+    sift_cpg_test_f1_topn_exec, sift_cpg_test_f1_unnest_exec,
 };
 /* ---- SIFT_TESTING SQL harnesses (sift_test_f1_{ops,topn,unnest,match}) ---- */
 #[cfg(feature = "testing")]
@@ -106,17 +106,9 @@ pub(crate) unsafe fn sift_rs_f1_ext_test_sql(
                     } else {
                         0
                     };
-                    sift_cpg_test_f1_topn_exec(SiftCpgTestF1TopnExecArgs {
-                        fcinfo,
-                        relid,
-                        is_table,
-                        att,
-                        desc,
-                        nulls_first: nf,
-                        k,
-                        has_gt,
-                        gt_val: gt,
-                    })?;
+                    sift_cpg_test_f1_topn_exec(
+                        fcinfo, relid, is_table, att, desc, nf, k, has_gt, gt,
+                    )?;
                 }
                 2 => {
                     let (group_att, left, recordset) = (

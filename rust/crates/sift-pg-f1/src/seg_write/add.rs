@@ -7,9 +7,7 @@ use crate::abi::bm::{
 use crate::core::spool::sift_eset_init;
 use crate::core::ver::sift_cver_encode;
 use crate::core::{SiftColBatchC, bit_test, f1_limit};
-use crate::pagg::build::{
-    SiftCpaggExceptsArgs, sift_cpagg_cube, sift_cpagg_excepts, sift_cpagg_leaf_in,
-};
+use crate::pagg::build::{sift_cpagg_cube, sift_cpagg_excepts, sift_cpagg_leaf_in};
 use crate::seg_write::groups::segw_kg_add;
 use crate::seg_write::points::segw_drop_spool;
 use crate::seg_write::{
@@ -422,20 +420,20 @@ fn add_excepts(
             }
         }
         if w.excepts {
-            let got = sift_cpagg_excepts(SiftCpaggExceptsArgs {
-                s: w.schema,
-                spec: &w.pagg,
-                cols: cols.as_ptr(),
-                eoff: eoff.as_ptr(),
-                nrows: b.nrows,
-                leaf: -1,
-                cube: w.cube.data.cast::<u8>().add(cubeat),
-                clen: ((w.cube.len as usize) - cubeat) as u32,
-                ecube: w.ecube.data.cast::<u8>().add(ecubeat),
-                elen: ((w.ecube.len as usize) - ecubeat) as u32,
-                xcube: (&raw mut w.xcube).cast(),
-                xecube: (&raw mut w.xecube).cast(),
-            });
+            let got = sift_cpagg_excepts(
+                w.schema,
+                &w.pagg,
+                cols.as_ptr(),
+                eoff.as_ptr(),
+                b.nrows,
+                -1,
+                w.cube.data.cast::<u8>().add(cubeat),
+                ((w.cube.len as usize) - cubeat) as u32,
+                w.ecube.data.cast::<u8>().add(ecubeat),
+                ((w.ecube.len as usize) - ecubeat) as u32,
+                (&raw mut w.xcube).cast(),
+                (&raw mut w.xecube).cast(),
+            );
             if got {
                 w.anyexc = true;
             }

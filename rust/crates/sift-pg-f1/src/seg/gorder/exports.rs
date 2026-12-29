@@ -108,32 +108,18 @@ pub unsafe fn sift_rs_cseg_gorder_grouped_by(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCsegGorderTidsGroupArgs<'a0, 'a1> {
-    pub seg: *mut SiftColSegmentC,
-    pub col: c_int,
-    pub gcol: c_int,
-    pub group: i64,
-    pub lo: i64,
-    pub hi: i64,
-    pub limit: u32,
-    pub tids: &'a0 mut *mut u64,
-    pub ntids: &'a1 mut u32,
-    pub out: *mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cseg_gorder_tids_group(
-    SiftRsCsegGorderTidsGroupArgs {
-        seg,
-        col,
-        gcol,
-        group,
-        lo,
-        hi,
-        limit,
-        tids,
-        ntids,
-        out,
-    }: SiftRsCsegGorderTidsGroupArgs<'_, '_>,
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    gcol: c_int,
+    group: i64,
+    lo: i64,
+    hi: i64,
+    limit: u32,
+    tids: &mut *mut u64,
+    ntids: &mut u32,
+    out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let slot = gorder_group_view(seg, col, gcol)?;
@@ -147,26 +133,8 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group(
         sift_r3_cseg_gorder_range(seg, slot, group, &mut vs, &mut ve, &mut ns, &mut ne)?;
         let (mut a, mut b) = (0u32, 0u32);
         if lo <= hi && vs < ve {
-            sift_r3_seg_gord_seek(crate::seg::gorder::scan::SiftRsSegGordSeekArgs {
-                seg: seg,
-                col: slot,
-                vs: vs,
-                ve: ve,
-                key: lo,
-                after: false,
-                memo: &mut *memo,
-                out: &mut a,
-            })?;
-            sift_r3_seg_gord_seek(crate::seg::gorder::scan::SiftRsSegGordSeekArgs {
-                seg: seg,
-                col: slot,
-                vs: a,
-                ve: ve,
-                key: hi,
-                after: true,
-                memo: &mut *memo,
-                out: &mut b,
-            })?;
+            sift_r3_seg_gord_seek(seg, slot, vs, ve, lo, false, &mut *memo, &mut a)?;
+            sift_r3_seg_gord_seek(seg, slot, a, ve, hi, true, &mut *memo, &mut b)?;
         }
         if b - a > limit {
             *out = false;
@@ -212,11 +180,6 @@ unsafe fn emit_sorted_tids(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCsegGorderTidsGroupsArgs {
-    pub ntids: *mut u32,
-    pub out: *mut bool,
-}
 pub unsafe fn sift_rs_cseg_gorder_tids_groups(
     seg: *mut SiftColSegmentC,
     gcol: c_int,
@@ -224,7 +187,8 @@ pub unsafe fn sift_rs_cseg_gorder_tids_groups(
     nset: u32,
     limit: u32,
     tids: *mut *mut u64,
-    SiftRsCsegGorderTidsGroupsArgs { ntids, out }: SiftRsCsegGorderTidsGroupsArgs,
+    ntids: *mut u32,
+    out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let slot = find_group_slot(seg, gcol)?;
@@ -257,28 +221,16 @@ pub unsafe fn sift_rs_cseg_gorder_tids_groups(
         })
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCsegGorderTidsGroupRangeArgs {
-    pub seg: *mut SiftColSegmentC,
-    pub gcol: c_int,
-    pub lo: i64,
-    pub hi: i64,
-    pub limit: u32,
-    pub tids: *mut *mut u64,
-    pub ntids: *mut u32,
-    pub out: *mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cseg_gorder_tids_group_range(
-    SiftRsCsegGorderTidsGroupRangeArgs {
-        seg,
-        gcol,
-        lo,
-        hi,
-        limit,
-        tids,
-        ntids,
-        out,
-    }: SiftRsCsegGorderTidsGroupRangeArgs,
+    seg: *mut SiftColSegmentC,
+    gcol: c_int,
+    lo: i64,
+    hi: i64,
+    limit: u32,
+    tids: *mut *mut u64,
+    ntids: *mut u32,
+    out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let slot = find_group_slot(seg, gcol)?;
@@ -328,28 +280,16 @@ pub unsafe fn sift_rs_cseg_gorder_tids_group_range(
         })
     }
 }
-#[derive(Debug)]
-pub struct SiftRsSegGordSeekFillArgs<'a0> {
-    pub seg: *mut SiftColSegmentC,
-    pub g: *mut GOrdLeafC,
-    pub col: c_int,
-    pub c: u32,
-    pub dr: &'a0 SiftCGOrdDirC,
-    pub p: u32,
-    pub w: u32,
-    pub buf: *mut SiftCGOrdBufC,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_seg_gord_seek_fill(
-    SiftRsSegGordSeekFillArgs {
-        seg,
-        g,
-        col,
-        c,
-        dr,
-        p,
-        w,
-        buf,
-    }: SiftRsSegGordSeekFillArgs<'_>,
+    seg: *mut SiftColSegmentC,
+    g: *mut GOrdLeafC,
+    col: c_int,
+    c: u32,
+    dr: &SiftCGOrdDirC,
+    p: u32,
+    w: u32,
+    buf: *mut SiftCGOrdBufC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (gr, br) = (&*g, &mut *buf);
@@ -405,34 +345,19 @@ pub unsafe fn sift_rs_seg_gord_seek_fill(
         seek_window(gr, col, c, &s, b0, b1, br)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsSegGordSeekSeekArgs<'a0, 'a1> {
-    pub seg: *mut SiftColSegmentC,
-    pub g: *mut GOrdLeafC,
-    pub col: c_int,
-    pub c: u32,
-    pub dr: &'a0 SiftCGOrdDirC,
-    pub from: u32,
-    pub to: u32,
-    pub key: i64,
-    pub after: bool,
-    pub memo: *mut SiftCGOrdBufC,
-    pub out: &'a1 mut u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_seg_gord_seek_seek(
-    SiftRsSegGordSeekSeekArgs {
-        seg,
-        g,
-        col,
-        c,
-        dr,
-        from,
-        to,
-        key,
-        after,
-        memo,
-        out,
-    }: SiftRsSegGordSeekSeekArgs<'_, '_>,
+    seg: *mut SiftColSegmentC,
+    g: *mut GOrdLeafC,
+    col: c_int,
+    c: u32,
+    dr: &SiftCGOrdDirC,
+    from: u32,
+    to: u32,
+    key: i64,
+    after: bool,
+    memo: *mut SiftCGOrdBufC,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (gr, mr) = (&*g, &mut *memo);
@@ -482,30 +407,17 @@ pub unsafe fn sift_rs_seg_gord_seek_seek(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsSegGordSeekBeforeArgs<'a0> {
-    pub seg: *mut SiftColSegmentC,
-    pub g: *mut GOrdLeafC,
-    pub col: c_int,
-    pub c: u32,
-    pub mv: u32,
-    pub v: i64,
-    pub desc: bool,
-    pub memo: *mut SiftCGOrdBufC,
-    pub out: &'a0 mut u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_seg_gord_seek_before(
-    SiftRsSegGordSeekBeforeArgs {
-        seg,
-        g,
-        col,
-        c,
-        mv,
-        v,
-        desc,
-        memo,
-        out,
-    }: SiftRsSegGordSeekBeforeArgs<'_>,
+    seg: *mut SiftColSegmentC,
+    g: *mut GOrdLeafC,
+    col: c_int,
+    c: u32,
+    mv: u32,
+    v: i64,
+    desc: bool,
+    memo: *mut SiftCGOrdBufC,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let d = seg_gord_dirent_impl(seg, g, col, c)?;
@@ -527,30 +439,17 @@ pub unsafe fn sift_rs_seg_gord_seek_before(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsSegGordPosHeadArgs<'a0, 'a1, 'a2> {
-    pub seg: *mut SiftColSegmentC,
-    pub g: &'a0 GOrdLeafC,
-    pub col: c_int,
-    pub c: u32,
-    pub d: &'a1 SiftCGOrdDirC,
-    pub w: u32,
-    pub key: *mut i64,
-    pub addr: *mut u64,
-    pub out: &'a2 mut u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_seg_gord_pos_head(
-    SiftRsSegGordPosHeadArgs {
-        seg,
-        g,
-        col,
-        c,
-        d,
-        w,
-        key,
-        addr,
-        out,
-    }: SiftRsSegGordPosHeadArgs<'_, '_, '_>,
+    seg: *mut SiftColSegmentC,
+    g: &GOrdLeafC,
+    col: c_int,
+    c: u32,
+    d: &SiftCGOrdDirC,
+    w: u32,
+    key: *mut i64,
+    addr: *mut u64,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut s: SiftCGOrdSeekC = FromZeros::new_zeroed();
@@ -561,30 +460,17 @@ pub unsafe fn sift_rs_seg_gord_pos_head(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsSegGordPlainAddrsArgs<'a0, 'a1> {
-    pub seg: *mut SiftColSegmentC,
-    pub g: *mut GOrdLeafC,
-    pub col: c_int,
-    pub c: u32,
-    pub dr: &'a0 SiftCGOrdDirC,
-    pub buf: *mut SiftCGOrdBufC,
-    pub from: u32,
-    pub to: u32,
-    pub out: &'a1 mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_seg_gord_plain_addrs(
-    SiftRsSegGordPlainAddrsArgs {
-        seg,
-        g,
-        col,
-        c,
-        dr,
-        buf,
-        from,
-        to,
-        out,
-    }: SiftRsSegGordPlainAddrsArgs<'_, '_>,
+    seg: *mut SiftColSegmentC,
+    g: *mut GOrdLeafC,
+    col: c_int,
+    c: u32,
+    dr: &SiftCGOrdDirC,
+    buf: *mut SiftCGOrdBufC,
+    from: u32,
+    to: u32,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (gr, br) = (&*g, &mut *buf);
@@ -639,16 +525,7 @@ unsafe fn group_at_tuple(
 ) -> Result<(i64, u32, u32, u32, u32), sift_host::SiftError> {
     let (mut gv, mut vs, mut ve, mut ns, mut ne) = (0i64, 0u32, 0u32, 0u32, 0u32);
     unsafe {
-        cseg_gorder_group_at_impl(crate::seg::gorder::core::CsegGorderGroupAtImplArgs {
-            seg,
-            col,
-            gi,
-            group: &mut gv,
-            vs: &mut vs,
-            ve: &mut ve,
-            ns: &mut ns,
-            ne: &mut ne,
-        })?;
+        cseg_gorder_group_at_impl(seg, col, gi, &mut gv, &mut vs, &mut ve, &mut ns, &mut ne)?;
     }
     Ok((gv, vs, ve, ns, ne))
 }

@@ -71,7 +71,8 @@ unsafe fn gkept_keep(k: *mut GOrdKept, err: &mut SiftErrBuf) -> Result<(), SiftS
         Ok(())
     }
 }
-struct GkeptNewArgs<'a0> {
+#[allow(clippy::too_many_arguments)]
+unsafe fn gkept_new(
     src: *const crate::abi::src::SiftColSourceC,
     cx: *mut HostMemCtx,
     g: *mut ColGOrdMemC,
@@ -79,19 +80,7 @@ struct GkeptNewArgs<'a0> {
     gleaf: c_int,
     gval: i64,
     collid: u32,
-    err: &'a0 mut SiftErrBuf,
-}
-unsafe fn gkept_new(
-    GkeptNewArgs {
-        src,
-        cx,
-        g,
-        leaf,
-        gleaf,
-        gval,
-        collid,
-        err,
-    }: GkeptNewArgs<'_>,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut GOrdKept, SiftStatus> {
     unsafe {
         let mut kp = ptr::null_mut();
@@ -110,7 +99,8 @@ unsafe fn gkept_new(
         Ok(k)
     }
 }
-struct GkeptStoreArgs<'a0> {
+#[allow(clippy::too_many_arguments)]
+unsafe fn gkept_store(
     src: *mut crate::abi::src::SiftColSourceC,
     cx: *mut HostMemCtx,
     leaf: c_int,
@@ -118,35 +108,14 @@ struct GkeptStoreArgs<'a0> {
     gval: i64,
     collid: u32,
     v: usize,
-    err: &'a0 mut SiftErrBuf,
-}
-unsafe fn gkept_store(
-    GkeptStoreArgs {
-        src,
-        cx,
-        leaf,
-        gleaf,
-        gval,
-        collid,
-        v,
-        err,
-    }: GkeptStoreArgs<'_>,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if !gkept_named(src) || mcxt_mem_allocated(cx) as usize > GKEPT_BYTES {
             return Ok(());
         }
         let g = *src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GMEM).add(v);
-        let k = gkept_new(GkeptNewArgs {
-            src,
-            cx,
-            g,
-            leaf,
-            gleaf,
-            gval,
-            collid,
-            err,
-        })?;
+        let k = gkept_new(src, cx, g, leaf, gleaf, gval, collid, err)?;
         let (nmem, cb, cn, nwtok, tok) = copy_wbuf_cov_and_tokens(src, cx, err)?;
         (*k).ntok = nwtok;
         (*k).tok = tok;
@@ -190,31 +159,18 @@ pub(crate) unsafe fn gkept_find_free_impl(
         ptr::null_mut()
     }
 }
-pub(crate) struct GkeptStoreFreeImplArgs<'a0> {
-    pub(crate) src: *mut crate::abi::src::SiftColSourceC,
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) g: *mut ColGOrdMemC,
-    pub(crate) leaf: c_int,
-    pub(crate) gleaf: c_int,
-    pub(crate) gval: i64,
-    pub(crate) tok: *const GFreeTokC,
-    pub(crate) n: c_int,
-    pub(crate) v: c_int,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn gkept_store_free_impl(
-    GkeptStoreFreeImplArgs {
-        src,
-        cx,
-        g,
-        leaf,
-        gleaf,
-        gval,
-        tok,
-        n,
-        v,
-        err,
-    }: GkeptStoreFreeImplArgs<'_>,
+    src: *mut crate::abi::src::SiftColSourceC,
+    cx: *mut HostMemCtx,
+    g: *mut ColGOrdMemC,
+    leaf: c_int,
+    gleaf: c_int,
+    gval: i64,
+    tok: *const GFreeTokC,
+    n: c_int,
+    v: c_int,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let gfmem = src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GFMEM);
@@ -224,16 +180,7 @@ pub(crate) unsafe fn gkept_store_free_impl(
             *gfmem.add(v as usize) = g;
             return Ok(());
         }
-        let k = gkept_new(GkeptNewArgs {
-            src,
-            cx,
-            g,
-            leaf,
-            gleaf,
-            gval,
-            collid: 0,
-            err,
-        })?;
+        let k = gkept_new(src, cx, g, leaf, gleaf, gval, 0, err)?;
         (*k).nfree = n;
         let mut fp = ptr::null_mut();
         check_status(alloc_in_try(
@@ -511,7 +458,8 @@ unsafe fn gpart_get(
         Ok(np)
     }
 }
-struct GordMemPartArgs<'a0> {
+#[allow(clippy::too_many_arguments)]
+unsafe fn gord_mem_part(
     src: *mut crate::abi::src::SiftColSourceC,
     p: *const GOrdPart,
     leaf: c_int,
@@ -519,19 +467,7 @@ struct GordMemPartArgs<'a0> {
     gval: i64,
     v: usize,
     mc: *mut HostMemCtx,
-    err: &'a0 mut SiftErrBuf,
-}
-unsafe fn gord_mem_part(
-    GordMemPartArgs {
-        src,
-        p,
-        leaf,
-        gleaf,
-        gval,
-        v,
-        mc,
-        err,
-    }: GordMemPartArgs<'_>,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let s = gpart_slot(p, gval);
@@ -549,36 +485,22 @@ unsafe fn gord_mem_part(
         if nn > 0 {
             ptr::copy_nonoverlapping((*p).pn.add(*(*p).ns.add(g) as usize), pn, nn as usize);
         }
-        let mem = {
-            let __a = GordMemMakeImplArgs::new(pn, nn, err);
-            gord_mem_make_impl(leaf, gleaf, gval, mc, pv, nv, __a)
-        }?;
+        let mem = gord_mem_make_impl(leaf, gleaf, gval, mc, pv, nv, pn, nn, err)?;
         *src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GMEM).add(v) = mem;
         let _ = pfree_try(pnp, err);
         Ok(())
     }
 }
-pub(crate) struct GordMemImplArgs<'a0> {
-    pub(crate) src: *mut crate::abi::src::SiftColSourceC,
-    pub(crate) leaf: c_int,
-    pub(crate) rows: u64,
-    pub(crate) gleaf: c_int,
-    pub(crate) gval: i64,
-    pub(crate) v: c_int,
-    pub(crate) collid: u32,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn gord_mem_impl(
-    GordMemImplArgs {
-        src,
-        leaf,
-        rows,
-        gleaf,
-        gval,
-        v,
-        collid,
-        err,
-    }: GordMemImplArgs<'_>,
+    src: *mut crate::abi::src::SiftColSourceC,
+    leaf: c_int,
+    rows: u64,
+    gleaf: c_int,
+    gval: i64,
+    v: c_int,
+    collid: u32,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let vi = v as usize;
@@ -620,16 +542,7 @@ pub(crate) unsafe fn gord_mem_impl(
         if collid == 0 && gleaf >= 0 {
             let part = gpart_get(src, leaf, gleaf, err)?;
             if !part.is_null() {
-                gord_mem_part(GordMemPartArgs {
-                    src,
-                    p: part,
-                    leaf,
-                    gleaf,
-                    gval,
-                    v: vi,
-                    mc: cx,
-                    err,
-                })?;
+                gord_mem_part(src, part, leaf, gleaf, gval, vi, cx, err)?;
                 (*(*gmem.add(vi))).own = cx;
                 return Ok(true);
             }
@@ -648,16 +561,7 @@ pub(crate) unsafe fn gord_mem_impl(
         if gleaf >= 0 && gkept_named(src) {
             gdirect_count(src, leaf, gleaf);
         }
-        gkept_store(GkeptStoreArgs {
-            src,
-            cx,
-            leaf,
-            gleaf,
-            gval,
-            collid,
-            v: vi,
-            err,
-        })?;
+        gkept_store(src, cx, leaf, gleaf, gval, collid, vi, err)?;
         Ok(true)
     }
 }

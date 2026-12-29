@@ -1,8 +1,8 @@
 use super::fold_hooks::{
-    SiftR3FoldDueProbeArgs, sift_r3_dv_fold_marks, sift_r3_fold_begin, sift_r3_fold_clear,
-    sift_r3_fold_committed, sift_r3_fold_due_marks, sift_r3_fold_due_probe, sift_r3_fold_due_set,
-    sift_r3_fold_end, sift_r3_fold_item_dead, sift_r3_fold_keys, sift_r3_fold_spill,
-    sift_r3_fold_unspill, sift_r3_fold_walked, sift_r3_marks_end, sift_r3_marks_next,
+    sift_r3_dv_fold_marks, sift_r3_fold_begin, sift_r3_fold_clear, sift_r3_fold_committed,
+    sift_r3_fold_due_marks, sift_r3_fold_due_probe, sift_r3_fold_due_set, sift_r3_fold_end,
+    sift_r3_fold_item_dead, sift_r3_fold_keys, sift_r3_fold_spill, sift_r3_fold_unspill,
+    sift_r3_fold_walked, sift_r3_marks_end, sift_r3_marks_next,
 };
 use crate::common::check_host_st;
 use core::ffi::c_void;
@@ -111,16 +111,16 @@ fn fold_due(index: *mut HostRel) -> Result<bool, SiftError> {
         let (mut state, mut foldable, mut foldable_dv, mut rows, mut paid) = (0, 0, 0, 0, 0);
         let mut log = null_mut();
         host(|eb| {
-            sift_r3_fold_due_probe(SiftR3FoldDueProbeArgs {
+            sift_r3_fold_due_probe(
                 index,
-                log_out: &mut log,
-                state: &mut state,
-                foldable: &mut foldable,
-                foldable_dv: &mut foldable_dv,
-                rows: &mut rows,
-                paid: &mut paid,
+                &mut log,
+                &mut state,
+                &mut foldable,
+                &mut foldable_dv,
+                &mut rows,
+                &mut paid,
                 eb,
-            })
+            )
         })?;
         if state != 2 {
             return Ok(state == 1);

@@ -202,32 +202,21 @@ fn rewrite_dv_inner(
             unsafe {
                 sift_pg_base::guard::call_host(|__err| {
                     sift_f1tw_rewrite_flush_page_try(
-                        crate::tomb::rewrite::F1twRewriteFlushPageRsArgs {
-                            rel,
-                            generation,
-                            has_lineage,
-                            dv2,
-                            ents: page_ents.as_ptr(),
-                            nent: page_ents.len() as u32,
-                            s_ptr: &mut st,
-                            err: __err,
-                        },
+                        rel,
+                        generation,
+                        has_lineage,
+                        dv2,
+                        page_ents.as_ptr(),
+                        page_ents.len() as u32,
+                        &mut st,
+                        __err,
                     )
                 })
             }?;
         }
         drop(_we);
         let fresh = host_out(CSiftSegEntry::default(), |output, err| unsafe {
-            sift_f1tw_rewrite_finish_hdr_try(crate::tomb::rewrite::F1twRewriteFinishHdrRsArgs {
-                rel,
-                t,
-                old: &old,
-                generation,
-                kept,
-                s_ptr: &mut st,
-                fresh_out: output,
-                err,
-            })
+            sift_f1tw_rewrite_finish_hdr_try(rel, t, &old, generation, kept, &mut st, output, err)
         })?;
         let mut nb2: c_int = 0;
         let bl: *mut u32 = host_out(ptr::null_mut(), |output, err| unsafe {
@@ -275,17 +264,7 @@ fn rewrite_dv_inner(
         }
         let total_kept = host_out(kept, |output, eb| unsafe {
             sift_f1tw_rewrite_drain_and_publish_try(
-                crate::tomb::rewrite::F1twRewriteDrainAndPublishRsArgs {
-                    rel,
-                    t,
-                    old: &old2,
-                    fresh: &fresh,
-                    built,
-                    nbuilt,
-                    kept_before: kept,
-                    kept_out: output,
-                    err: eb,
-                },
+                rel, t, &old2, &fresh, built, nbuilt, kept, output, eb,
             )
         })?;
         return Ok(total_kept);

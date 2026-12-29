@@ -7,8 +7,8 @@ use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::HybridScan;
 use crate::engine::cube_abi::with_f1_rel;
 use crate::engine::misc_driver::{
-    HybFoldSetupC, HybScanSetupC, SiftAggFoldColC, SiftHybridBatchC, SiftRsF1ScopeKeyMembersArgs,
-    SiftScopePairC, sift_rs_f1_hyb_fold_batch, sift_rs_f1_hyb_fold_begin, sift_rs_f1_hyb_fold_end,
+    HybFoldSetupC, HybScanSetupC, SiftAggFoldColC, SiftHybridBatchC, SiftScopePairC,
+    sift_rs_f1_hyb_fold_batch, sift_rs_f1_hyb_fold_begin, sift_rs_f1_hyb_fold_end,
     sift_rs_f1_hybrid_scan, sift_rs_f1_scope_key_members,
 };
 use crate::engine::pg::cal_key::SiftSrcFoldArgsC;
@@ -17,7 +17,7 @@ use crate::engine::{SAGG_C_F64, SAGG_C_NONE, SAGG_C_TEXT, SVEC_F64, SVEC_I64, SV
 use crate::host::{sift_agg_class, sift_scope_key_code, sift_scope_key_datum};
 use crate::leaf::pg;
 use crate::root::pg_callbacks::{palloc_cur, rel_meta_info};
-use crate::scan::point_scope::{SiftRsScopeKeyPairsArgs, sift_rs_scope_key_pairs};
+use crate::scan::point_scope::sift_rs_scope_key_pairs;
 use crate::store_run::{sift_f1_att_leaf, sift_rs_f1_att_typid};
 use core::ffi::{c_int, c_void};
 use core::mem::{MaybeUninit, size_of};
@@ -378,16 +378,7 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_fold_begin_entry(
 ) -> *mut sift_abi::handles::SiftAggScan {
     unsafe {
         pg_result_out(ptr::null_mut(), ptr::null_mut(), |out| {
-            sift_rs_f1_hyb_fold_begin(crate::engine::misc_driver::SiftRsF1HybFoldBeginArgs {
-                spec,
-                g,
-                heap,
-                index,
-                stats,
-                recheck,
-                recheck_arg,
-                out_state: out,
-            })
+            sift_rs_f1_hyb_fold_begin(spec, g, heap, index, stats, recheck, recheck_arg, out)
         })
     }
 }
@@ -418,43 +409,32 @@ pub(crate) fn sift_cpg_scope_key_code(typid: u32, d: usize) -> i64 {
 pub(crate) fn sift_cpg_scope_key_datum(typid: u32, code: i64) -> usize {
     unsafe { sift_scope_key_datum(typid, ptr::null_mut(), code) }
 }
-pub(crate) struct SiftCpgScopeKeyPairsArgs<'a0> {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) rel: *mut HostRel,
-    pub(crate) ord: c_int,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) codes: *const i64,
-    pub(crate) ncodes: c_int,
-    pub(crate) pairs_out: *mut *const SiftScopePairC,
-    pub(crate) n_out: &'a0 mut u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_scope_key_pairs(
-    SiftCpgScopeKeyPairsArgs {
-        heap,
-        rel,
-        ord,
-        snap,
-        codes,
-        ncodes,
-        pairs_out,
-        n_out,
-    }: SiftCpgScopeKeyPairsArgs<'_>,
+    heap: *mut HostRel,
+    rel: *mut HostRel,
+    ord: c_int,
+    snap: *mut sift_abi::HostSnap,
+    codes: *const i64,
+    ncodes: c_int,
+    pairs_out: *mut *const SiftScopePairC,
+    n_out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         let rsp = pg::scan_scope_specs(rel)?;
         let sp = &*rsp.cast::<SiftScopeSpecsHeadC>();
         let kname = (*sp.s[ord as usize]).key_name;
-        sift_rs_scope_key_pairs(SiftRsScopeKeyPairsArgs {
+        sift_rs_scope_key_pairs(
             heap,
-            index: rel,
-            key_name: kname,
-            km: ptr::null_mut(),
+            rel,
+            kname,
+            ptr::null_mut(),
             snap,
-            keys: codes,
-            nkeys: ncodes,
-            n: n_out,
-            out: pairs_out.cast(),
-        })
+            codes,
+            ncodes,
+            n_out,
+            pairs_out.cast(),
+        )
     }
 }
 pub(crate) unsafe fn sift_cpg_scope_alloc_members(
@@ -544,19 +524,19 @@ pub unsafe extern "C" fn sift_rs_f1_scp_key_members_entry(
 ) {
     unsafe {
         pg_result(rel, || {
-            sift_rs_f1_scope_key_members(SiftRsF1ScopeKeyMembersArgs {
+            sift_rs_f1_scope_key_members(
                 heap,
                 rel,
                 ord,
                 snap,
-                key_type: kt,
-                keys: ks,
-                nkeys: nk,
-                member_type: mt,
-                by_key: bk,
-                out: out.cast(),
-                router: rt.cast(),
-            })
+                kt,
+                ks,
+                nk,
+                mt,
+                bk,
+                out.cast(),
+                rt.cast(),
+            )
         });
     }
 }

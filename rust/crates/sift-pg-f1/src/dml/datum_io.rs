@@ -127,7 +127,7 @@ pub(crate) fn value_out_rs(
         let i = idx as usize;
         match store {
             SIFT_COLS_INT => {
-                let iv: i64 = { *rd_at::<*const i64>(vec, VEC_I_OFF).add(i) };
+                let iv: i64 = *rd_at::<*const i64>(vec, VEC_I_OFF).add(i);
                 if dtype == SIFT_COLT_NUMERIC {
                     return Ok(sift_flip7_types_key_numeric(c_int::from(scale), iv) as u64);
                 }
@@ -139,11 +139,11 @@ pub(crate) fn value_out_rs(
                 })
             }
             SIFT_COLS_F4 => {
-                let fv: f64 = { *rd_at::<*const f64>(vec, VEC_F_OFF).add(i) };
+                let fv: f64 = *rd_at::<*const f64>(vec, VEC_F_OFF).add(i);
                 Ok(u64::from(narrow(fv).to_bits()))
             }
             SIFT_COLS_F8 => {
-                let fv: f64 = { *rd_at::<*const f64>(vec, VEC_F_OFF).add(i) };
+                let fv: f64 = *rd_at::<*const f64>(vec, VEC_F_OFF).add(i);
                 Ok(fv.to_bits())
             }
             SIFT_COLS_STR => {

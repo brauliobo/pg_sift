@@ -1,6 +1,6 @@
 use crate::lane::live::prelude::*;
 use crate::lane::live::{
-    CSiftLive2Dead, CSiftLive2RegionRef, CSiftLiveBridge, Live2WriteRunRsArgs, LiveEdit, LiveEmit,
+    CSiftLive2Dead, CSiftLive2RegionRef, CSiftLiveBridge, LiveEdit, LiveEmit,
     SIFT_LIVE2_BOUND_ENTRY_SIZE, SIFT_MAX_FIELDS, eb_msg, live_clear_rs, live_copy_rs, live_start,
     live2_bounds_header_rs, live2_bounds_off, live2_bytes, live2_changed_pages_rs,
     live2_copy_into_edit, live2_dirty_start, live2_write_run_rs, payload_page, payload_pages,
@@ -438,16 +438,7 @@ pub unsafe fn sift_live2_set_dead(
                     more = true;
                 }
                 let tail = is_final && !more;
-                crate::try_status!(live2_write_run_rs(Live2WriteRunRsArgs {
-                    l: &l,
-                    lo,
-                    hi,
-                    src,
-                    first: p,
-                    last: q,
-                    tail,
-                    err: eb
-                }));
+                crate::try_status!(live2_write_run_rs(&l, lo, hi, src, p, q, tail, eb));
                 header_done = tail;
                 if header_done {
                     break;
@@ -645,16 +636,9 @@ pub unsafe fn sift_live2_set_bounds(
                     {
                         q += 1;
                     }
-                    crate::try_status!(live2_write_run_rs(Live2WriteRunRsArgs {
-                        l: &l,
-                        lo: ent_lo,
-                        hi: ent_hi,
-                        src: ent_slice,
-                        first: p,
-                        last: q,
-                        tail: false,
-                        err: eb
-                    }));
+                    crate::try_status!(live2_write_run_rs(
+                        &l, ent_lo, ent_hi, ent_slice, p, q, false, eb
+                    ));
                     p = q + 1;
                 }
             }

@@ -4,10 +4,7 @@ use crate::abi::consts::{
 };
 use crate::c::sift_host_limit_get;
 pub(super) use crate::consts::SIFT_TOMB_LOCK;
-use crate::dml::core_gscan::{
-    SiftRsF1ChainEndStepArgs, SiftRsF1TombClaimEvalArgs, sift_rs_f1_chain_end_step,
-    sift_rs_f1_tomb_claim_eval,
-};
+use crate::dml::core_gscan::{sift_rs_f1_chain_end_step, sift_rs_f1_tomb_claim_eval};
 use crate::dml::gcache::CSiftColVerSum as GcColVerSum;
 use crate::dml::gcache::{
     sift_rs_f1_gcache_vg_copy, sift_rs_f1_gcache_vg_get, sift_rs_f1_gcache_vg_put,
@@ -254,16 +251,9 @@ pub unsafe extern "C" fn sift_tbl_f1_chain_end(
                 core_op(9, &mut free_io)?;
                 let mut del = CSiftTblDel::default();
                 sift_tbl_del_state(st.cast(), key, &mut del);
-                if sift_rs_f1_chain_end_step(SiftRsF1ChainEndStepArgs {
-                    del_state: del.state,
-                    del_hot: del.hot,
-                    del_xid: del.xid,
-                    del_cid: del.cid,
-                    del_succ: del.succ,
-                    next_key_out: &mut key,
-                    xmax_out: xmax,
-                    cmax_out: cmax,
-                }) {
+                if sift_rs_f1_chain_end_step(
+                    del.state, del.hot, del.xid, del.cid, del.succ, &mut key, xmax, cmax,
+                ) {
                     continue;
                 }
                 return Ok(true);
@@ -488,31 +478,18 @@ pub unsafe fn sift_tbl_vers_page(vers: *mut F1TblVersRs, vblock: u32, vp: *mut C
     }
 }
 /* ---- F1 DML orchestration (insert, delete, update, lock, new_loc, trunc) ---- */
-pub(super) struct TombClaimRsArgs<'a0, 'a1> {
-    pub(super) rel: *mut HostRel,
-    pub(super) st: *mut sift_abi::HostTableState,
-    pub(super) tid: *const CItemPointerData,
-    pub(super) cid: u32,
-    pub(super) wait: bool,
-    pub(super) pol: c_int,
-    pub(super) locking: bool,
-    pub(super) tmfd: *mut c_void,
-    pub(super) del: &'a0 mut CSiftTblDel,
-    pub(super) rv: &'a1 mut CSiftTblRowVer,
-}
+#[allow(clippy::too_many_arguments)]
 pub(super) fn tomb_claim_rs(
-    TombClaimRsArgs {
-        rel,
-        st,
-        tid,
-        cid,
-        wait,
-        pol,
-        locking,
-        tmfd,
-        del,
-        rv,
-    }: TombClaimRsArgs<'_, '_>,
+    rel: *mut HostRel,
+    st: *mut sift_abi::HostTableState,
+    tid: *const CItemPointerData,
+    cid: u32,
+    wait: bool,
+    pol: c_int,
+    locking: bool,
+    tmfd: *mut c_void,
+    del: &mut CSiftTblDel,
+    rv: &mut CSiftTblRowVer,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let mut defrag_io = CF1CoreOp::relation(rel, st);
@@ -559,20 +536,20 @@ pub(super) fn tomb_claim_rs(
             };
             core_op(18, &mut tio)?;
             let (mut tm, mut succ, mut wx) = (0, 0u64, 0u32);
-            let act = sift_rs_f1_tomb_claim_eval(SiftRsF1TombClaimEvalArgs {
-                del_state: del.state,
-                del_xid: del.xid,
-                del_cid: del.cid,
-                del_succ: del.succ,
-                lockxid: del.lockxid,
+            let act = sift_rs_f1_tomb_claim_eval(
+                del.state,
+                del.xid,
+                del.cid,
+                del.succ,
+                del.lockxid,
                 cid,
                 wait,
-                wait_policy: pol,
+                pol,
                 locking,
-                tm_out: &mut tm,
-                succ_out: &mut succ,
-                wx_out: &mut wx,
-            });
+                &mut tm,
+                &mut succ,
+                &mut wx,
+            );
             if act == 0 {
                 return Ok(TM_OK);
             }
@@ -643,18 +620,18 @@ fn prepare_modify_claim(
     core_op(30, &mut pio)?;
     let mut del = CSiftTblDel::default();
     let mut rv = zero_row_ver();
-    let mut res = tomb_claim_rs(TombClaimRsArgs {
+    let mut res = tomb_claim_rs(
         rel,
-        st: st.cast(),
+        st.cast(),
         tid,
         cid,
         wait,
-        pol: LOCK_WAIT_BLOCK,
-        locking: false,
+        LOCK_WAIT_BLOCK,
+        false,
         tmfd,
-        del: &mut del,
-        rv: &mut rv,
-    })?;
+        &mut del,
+        &mut rv,
+    )?;
     if res == TM_OK && !cc.is_null() {
         if !unsafe { sift_tbl_visible(rel, st.cast(), cc, &rv) } {
             let mut uio = CF1CoreOp {

@@ -14,9 +14,7 @@ use crate::maint::merge::exec::{
     DIR_ENTRY_LIMIT, PG_ERROR, SIFT_COL_CUT_MAX, SIFT_SB_PAGES, SIFT_SCOPE_MAX, SIFT_SEG_ROOTS,
     SIFT_SEG_SCOPE, SIFT_SLICE_SLACK_PCT, SIFT_WRITE_SHARED, seg_set_xstamp,
 };
-use crate::maint::merge::orch::{
-    BeginColwWithFillArgs, begin_colw_with_fill, sift_rs_maint_out_full,
-};
+use crate::maint::merge::orch::{begin_colw_with_fill, sift_rs_maint_out_full};
 use crate::maint::orch::{
     sift_rs_mw_add, sift_rs_mw_discard, sift_rs_mw_peak, sift_rs_mw_rows, sift_rs_mw_take,
     sift_rs_mw_written,
@@ -121,16 +119,16 @@ pub(crate) fn out_begin(o: &mut MergeOutRs) -> Result<(), SiftError> {
         ..Default::default()
     };
     pc.execute()?;
-    let w = begin_colw_with_fill(BeginColwWithFillArgs {
-        index: o.index,
-        wt: o.wt,
-        schema: o.schema,
-        policy: o.policy,
-        fmt: o.format,
-        cx: o.pcx,
-        budget: o.budget,
-        fill: ptr::null_mut(),
-    })?;
+    let w = begin_colw_with_fill(
+        o.index,
+        o.wt,
+        o.schema,
+        o.policy,
+        o.format,
+        o.pcx,
+        o.budget,
+        ptr::null_mut(),
+    )?;
     unsafe { sift_colw_set_index_rows(w, o.index_rows) };
     let rem =
         o.live_rows.saturating_sub(o.rows_done) / ((o.parts - o.neu.len() as i32).max(1) as u64);

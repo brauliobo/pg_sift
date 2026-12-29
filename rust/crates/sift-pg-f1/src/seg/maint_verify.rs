@@ -11,10 +11,7 @@ use crate::core::{
     SIFT_COL_UNIT_MAX_ROWS, SIFT_COLENC_ISTR, SiftCChunkC, SiftCUnitViewC, SiftCZoneC,
 };
 use crate::pagg::build::sift_cpagg_leaf;
-use crate::pagg::rollup_read::{
-    SiftCpaggCheckArgs, SiftCpaggCheckExceptsArgs, sift_cpagg_check, sift_cpagg_check_excepts,
-    sift_cpagg_leaves,
-};
+use crate::pagg::rollup_read::{sift_cpagg_check, sift_cpagg_check_excepts, sift_cpagg_leaves};
 use crate::pagg::types::{SiftCAggC, SiftCLeafAggC};
 use crate::seg::core::{cseg_close_impl, cseg_unit_impl, sift_r3_live_ndead};
 use crate::seg::dict::cseg_dict_impl;
@@ -271,16 +268,16 @@ unsafe fn verify_unit(
         if !kt.is_null() {
             sift_ktab_add(kt, pcol.as_ptr(), r.nrows);
         }
-        if !sift_cpagg_check(SiftCpaggCheckArgs {
-            s: sc,
-            cols: pcol.as_ptr(),
-            nrows: r.nrows,
-            blob: cube,
-            len: clen,
-            eblob: ecube,
+        if !sift_cpagg_check(
+            sc,
+            pcol.as_ptr(),
+            r.nrows,
+            cube,
+            clen,
+            ecube,
             elen,
-            format: i32::from(fmt),
-        }) {
+            i32::from(fmt),
+        ) {
             return Err(seg_corrupt(format!(
                 "The cube or the element cubes of the unit of SB {} differ from its chunks.",
                 r.id
@@ -308,21 +305,21 @@ unsafe fn verify_unit(
                 }
                 *eoff_c = own[gu].as_ptr();
             }
-            let same = sift_cpagg_check_excepts(SiftCpaggCheckExceptsArgs {
-                s: sc,
-                cols: pcol.as_ptr(),
-                eoff: eoff.as_ptr(),
-                nrows: r.nrows,
-                blob: cube,
-                len: clen,
-                eblob: ecube,
+            let same = sift_cpagg_check_excepts(
+                sc,
+                pcol.as_ptr(),
+                eoff.as_ptr(),
+                r.nrows,
+                cube,
+                clen,
+                ecube,
                 elen,
-                format: i32::from(fmt),
-                xblob: xcube,
-                xlen: if xcube.is_null() { 0 } else { xlen },
-                xeblob: xecube,
-                xelen: if xecube.is_null() { 0 } else { xelen },
-            });
+                i32::from(fmt),
+                xcube,
+                if xcube.is_null() { 0 } else { xlen },
+                xecube,
+                if xecube.is_null() { 0 } else { xelen },
+            );
             if !same {
                 return Err(seg_corrupt(format!(
                     "The exceptions of the unit of SB {} differ from its chunks.",

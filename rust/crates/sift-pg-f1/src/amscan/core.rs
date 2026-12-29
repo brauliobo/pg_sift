@@ -205,27 +205,16 @@ unsafe fn col_fill_batch(
         Ok(true)
     }
 }
-pub(crate) struct UnorderedBatchImplArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) scan: *mut sift_abi::HostIndexScan,
-    pub(crate) n: &'a0 mut u32,
-    pub(crate) tids: &'a1 mut *const CItemPointerData,
-    pub(crate) vals: &'a2 mut *const i64,
-    pub(crate) nulls: &'a3 mut *const u64,
-    pub(crate) vals2: *mut *const i64,
-    pub(crate) nulls2: *mut *const u64,
-    pub(crate) err: &'a4 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn unordered_batch_impl(
-    UnorderedBatchImplArgs {
-        scan,
-        n,
-        tids,
-        vals,
-        nulls,
-        vals2,
-        nulls2,
-        err,
-    }: UnorderedBatchImplArgs<'_, '_, '_, '_, '_>,
+    scan: *mut sift_abi::HostIndexScan,
+    n: &mut u32,
+    tids: &mut *const CItemPointerData,
+    vals: &mut *const i64,
+    nulls: &mut *const u64,
+    vals2: *mut *const i64,
+    nulls2: *mut *const u64,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let so = scan_opaque(scan);

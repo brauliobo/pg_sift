@@ -72,27 +72,16 @@ pub fn sift_dirchain_memo_drop(index: *mut sift_abi::HostRel) {
         }
     });
 }
-pub(crate) struct MemoKeepArgs {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) root: u32,
-    pub(crate) version: u64,
-    pub(crate) segs: Vec<CSiftSegEntry>,
-    pub(crate) nall: u32,
-    pub(crate) inner: Vec<CSiftDirInner>,
-    pub(crate) leaf: Vec<CSiftChainRef>,
-    pub(crate) blocks: Vec<u32>,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn memo_keep(
-    MemoKeepArgs {
-        index,
-        root,
-        version,
-        segs,
-        nall,
-        inner,
-        leaf,
-        blocks,
-    }: MemoKeepArgs,
+    index: *mut sift_abi::HostRel,
+    root: u32,
+    version: u64,
+    segs: Vec<CSiftSegEntry>,
+    nall: u32,
+    inner: Vec<CSiftDirInner>,
+    leaf: Vec<CSiftChainRef>,
+    blocks: Vec<u32>,
 ) -> bool {
     let loc = rel_locator(index);
     sift_dirchain_memo_drop(index);

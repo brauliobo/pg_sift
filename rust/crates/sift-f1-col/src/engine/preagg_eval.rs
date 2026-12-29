@@ -110,13 +110,19 @@ pub(crate) fn any_verdict(set: &[i64], zmin: i64, zmax: i64, nnull: i64) -> i32 
     }
 }
 
-#[derive(Debug)]
-pub struct LeafPredVerdictArgs<'a0> {
+/// Leaf predicate descriptor for zone verdict evaluation.
+#[derive(Copy, Clone, Debug)]
+pub struct LeafPred<'a> {
     pub kind: i32,
     pub op: i32,
     pub val: i64,
-    pub set: &'a0 [i64],
+    pub set: &'a [i64],
     pub has_str: bool,
+}
+
+/// Zone summary statistics for leaf predicate pruning.
+#[derive(Copy, Clone, Debug)]
+pub struct ZoneStats {
     pub nvals: i64,
     pub nnull: i64,
     pub has_minmax: bool,
@@ -124,52 +130,39 @@ pub struct LeafPredVerdictArgs<'a0> {
     pub zmax: i64,
     pub overflow: bool,
 }
+
 /// Evaluates zone verdict for a non-composite predicate (`SF1P_NULL`, `NOTNULL`, `CAL`, `CMP`, `ANY`).
 #[must_use]
-pub fn leaf_pred_verdict(
-    LeafPredVerdictArgs {
-        kind,
-        op,
-        val,
-        set,
-        has_str,
-        nvals,
-        nnull,
-        has_minmax,
-        zmin,
-        zmax,
-        overflow,
-    }: LeafPredVerdictArgs<'_>,
-) -> i32 {
-    match kind {
+pub fn leaf_pred_verdict(pred: &LeafPred<'_>, zone: &ZoneStats) -> i32 {
+    match pred.kind {
         SF1P_CAL => SF1V_SOME,
         SF1P_NULL => {
-            if nnull == 0 {
+            if zone.nnull == 0 {
                 SF1V_NONE
-            } else if nnull == nvals && !overflow {
+            } else if zone.nnull == zone.nvals && !zone.overflow {
                 SF1V_ALL
             } else {
                 SF1V_SOME
             }
         }
         SF1P_NOTNULL => {
-            if nnull == 0 {
+            if zone.nnull == 0 {
                 SF1V_ALL
-            } else if nnull == nvals && !overflow {
+            } else if zone.nnull == zone.nvals && !zone.overflow {
                 SF1V_NONE
             } else {
                 SF1V_SOME
             }
         }
         _ => {
-            if nnull == nvals {
+            if zone.nnull == zone.nvals {
                 SF1V_NONE
-            } else if !has_minmax || has_str {
+            } else if !zone.has_minmax || pred.has_str {
                 SF1V_SOME
-            } else if kind == SF1P_CMP {
-                cmp_verdict(op, val, zmin, zmax, nnull)
+            } else if pred.kind == SF1P_CMP {
+                cmp_verdict(pred.op, pred.val, zone.zmin, zone.zmax, zone.nnull)
             } else {
-                any_verdict(set, zmin, zmax, nnull)
+                any_verdict(pred.set, zone.zmin, zone.zmax, zone.nnull)
             }
         }
     }

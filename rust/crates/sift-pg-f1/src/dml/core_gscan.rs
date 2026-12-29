@@ -6,54 +6,43 @@ use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_table_f1::core_gscan_engine::{
-    ChainEndAction, EvalTombClaimArgs, F1LoadRegistry, F1XidFinalMemo, TombClaimAction,
+    ChainEndAction, F1LoadRegistry, F1XidFinalMemo, TombClaimAction, TombClaimOpts, TombDelState,
     apply_freeze_groups, build_gscan_src_map, eval_chain_end_step, eval_tomb_claim,
     gscan_win_bounds, load_row_tid, reader_pick_min_sb_part,
 };
 sift_pg_base::pg_backend_local! {
     static F1_LOADS: RefCell<F1LoadRegistry> = RefCell::new(F1LoadRegistry::default());
 }
-pub(crate) struct SiftRsF1TombClaimEvalArgs<'a0, 'a1, 'a2> {
-    pub(crate) del_state: c_int,
-    pub(crate) del_xid: u32,
-    pub(crate) del_cid: u32,
-    pub(crate) del_succ: u64,
-    pub(crate) lockxid: u32,
-    pub(crate) cid: u32,
-    pub(crate) wait: bool,
-    pub(crate) wait_policy: c_int,
-    pub(crate) locking: bool,
-    pub(crate) tm_out: &'a0 mut c_int,
-    pub(crate) succ_out: &'a1 mut u64,
-    pub(crate) wx_out: &'a2 mut u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_f1_tomb_claim_eval(
-    SiftRsF1TombClaimEvalArgs {
-        del_state,
-        del_xid,
-        del_cid,
-        del_succ,
-        lockxid,
-        cid,
-        wait,
-        wait_policy,
-        locking,
-        tm_out,
-        succ_out,
-        wx_out,
-    }: SiftRsF1TombClaimEvalArgs<'_, '_, '_>,
+    del_state: c_int,
+    del_xid: u32,
+    del_cid: u32,
+    del_succ: u64,
+    lockxid: u32,
+    cid: u32,
+    wait: bool,
+    wait_policy: c_int,
+    locking: bool,
+    tm_out: &mut c_int,
+    succ_out: &mut u64,
+    wx_out: &mut u32,
 ) -> c_int {
-    match eval_tomb_claim(EvalTombClaimArgs {
-        del_state,
-        del_xid,
-        del_cid,
-        del_succ,
-        lockxid,
-        cid,
-        wait,
-        wait_policy,
-        locking,
-    }) {
+    match eval_tomb_claim(
+        TombDelState {
+            state: del_state,
+            xid: del_xid,
+            cid: del_cid,
+            succ: del_succ,
+        },
+        TombClaimOpts {
+            lockxid,
+            cid,
+            wait,
+            wait_policy,
+            locking,
+        },
+    ) {
         TombClaimAction::Acquired => 0,
         TombClaimAction::ReturnTm(tm) => {
             *tm_out = tm;
@@ -71,27 +60,16 @@ pub(crate) fn sift_rs_f1_tomb_claim_eval(
         TombClaimAction::InvariantSelfDeleted => 5,
     }
 }
-pub(crate) struct SiftRsF1ChainEndStepArgs<'a0> {
-    pub(crate) del_state: c_int,
-    pub(crate) del_hot: bool,
-    pub(crate) del_xid: u32,
-    pub(crate) del_cid: u32,
-    pub(crate) del_succ: u64,
-    pub(crate) next_key_out: &'a0 mut u64,
-    pub(crate) xmax_out: *mut u32,
-    pub(crate) cmax_out: *mut u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_chain_end_step(
-    SiftRsF1ChainEndStepArgs {
-        del_state,
-        del_hot,
-        del_xid,
-        del_cid,
-        del_succ,
-        next_key_out,
-        xmax_out,
-        cmax_out,
-    }: SiftRsF1ChainEndStepArgs<'_>,
+    del_state: c_int,
+    del_hot: bool,
+    del_xid: u32,
+    del_cid: u32,
+    del_succ: u64,
+    next_key_out: &mut u64,
+    xmax_out: *mut u32,
+    cmax_out: *mut u32,
 ) -> bool {
     unsafe {
         match eval_chain_end_step(del_state, del_hot, del_xid, del_cid, del_succ) {

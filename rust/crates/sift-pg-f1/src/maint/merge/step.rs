@@ -3,16 +3,14 @@ use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::sift_cpg_mcxt_switch;
 use crate::maint::merge::dispatch as merge;
 use crate::maint::merge::driver::{
-    MERGE_GOAL_REWRITE, MergeSwitchImplArgs, PickRewriteImplArgs, ROLL_PIECES, SIFT_DIR_WIDE_MAX,
-    SIFT_STEP_DONE, SIFT_STEP_IDLE, dir_free, dir_read, merge_switch_impl, par_bytes, pass_limit,
-    pick_merge_impl, pick_rewrite_impl, read_env, scope_merge_step_impl,
+    MERGE_GOAL_REWRITE, ROLL_PIECES, SIFT_DIR_WIDE_MAX, SIFT_STEP_DONE, SIFT_STEP_IDLE, dir_free,
+    dir_read, merge_switch_impl, par_bytes, pass_limit, pick_merge_impl, pick_rewrite_impl,
+    read_env, scope_merge_step_impl,
 };
 use crate::maint::merge::exec::{merge_segments_simple, roll_write_rs_cb};
-use crate::maint::merge::orch::{SiftRsMaintRollMergeArgs, sift_rs_maint_roll_merge};
+use crate::maint::merge::orch::sift_rs_maint_roll_merge;
 use crate::maint::ops::sift_rs_col_adopt_partitions;
-use crate::maint::orch::{
-    SiftRsMaintMergeParPlanArgs, sift_rs_maint_merge_filter_snap, sift_rs_maint_merge_par_plan,
-};
+use crate::maint::orch::{sift_rs_maint_merge_filter_snap, sift_rs_maint_merge_par_plan};
 use crate::maint::pick_orch::RollStepC;
 use crate::maint::scope_refill::scope_refill_rs;
 use crate::maint::{
@@ -52,17 +50,17 @@ pub unsafe fn sift_rs_maint_merge_next(
             let nimm = unsafe { sift_rs_maint_merge_filter_snap(segs, &mut nsegs, force) };
             unsafe { (*snap.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs = nsegs };
             let mut n = if goal == MERGE_GOAL_REWRITE {
-                pick_rewrite_impl(PickRewriteImplArgs {
+                pick_rewrite_impl(
                     index,
-                    snap: snap.cast(),
+                    snap.cast(),
                     segs,
                     nsegs,
-                    env: &env,
-                    sel: sel.as_mut_ptr(),
-                    cut: &mut cut,
-                    paced: &mut paced,
-                    rs: &mut rs,
-                })?
+                    &env,
+                    sel.as_mut_ptr(),
+                    &mut cut,
+                    &mut paced,
+                    &mut rs,
+                )?
             } else {
                 pick_merge_impl(
                     index,
@@ -134,35 +132,35 @@ pub unsafe fn sift_rs_maint_merge_next(
                         let (mut nout, mut nlow, mut nwin): (c_int, c_int, c_int) = (0, 0, 0);
                         let start = unsafe { crate::col::pg_prim::sift_cpg_now_ts() };
                         unsafe {
-                            sift_rs_maint_roll_merge(SiftRsMaintRollMergeArgs {
+                            sift_rs_maint_roll_merge(
                                 index,
-                                sel: sel.as_ptr(),
+                                sel.as_ptr(),
                                 n,
-                                rs: &rs,
-                                write_cb: roll_write_rs_cb,
-                                out: out.as_mut_ptr(),
-                                nout_out: &mut nout,
-                                nlow_out: &mut nlow,
-                                nwin_out: &mut nwin,
-                            })
+                                &rs,
+                                roll_write_rs_cb,
+                                out.as_mut_ptr(),
+                                &mut nout,
+                                &mut nlow,
+                                &mut nwin,
+                            )
                         }?;
                         let lo0 = if rs.win.has_lo {
                             &rs.win.lo as *const SiftBound
                         } else {
                             ptr::null()
                         };
-                        merge_switch_impl(MergeSwitchImplArgs {
+                        merge_switch_impl(
                             index,
-                            in_segs: sel.as_ptr(),
+                            sel.as_ptr(),
                             n,
-                            out_segs: out.as_ptr(),
+                            out.as_ptr(),
                             nout,
                             start,
-                            pf: nlow,
-                            pn: nwin,
+                            nlow,
+                            nwin,
                             lo0,
-                            known: ptr::null(),
-                        })?;
+                            ptr::null(),
+                        )?;
                     } else {
                         let mut did_par = false;
                         let after_b = maint_after_build.load(Ordering::Relaxed);
@@ -181,18 +179,18 @@ pub unsafe fn sift_rs_maint_merge_next(
                             let (mut wk2, mut ns): (c_int, c_int) = (0, 0);
                             let pkb = MAINT_PART_KB.load(Ordering::Relaxed) as u64;
                             if unsafe {
-                                sift_rs_maint_merge_par_plan(SiftRsMaintMergeParPlanArgs {
-                                    sel: opt_slice(sel.as_ptr(), n.max(0) as usize),
+                                sift_rs_maint_merge_par_plan(
+                                    opt_slice(sel.as_ptr(), n.max(0) as usize),
                                     cut,
-                                    wk_in: wk,
-                                    after_build: after_b,
-                                    part_kb: pkb,
-                                    par_bytes: par_bytes(),
-                                    dir_wide_max: SIFT_DIR_WIDE_MAX as u64,
-                                    cpoint_build_rows: SIFT_CPOINT_BUILD_ROWS,
-                                    wk_out: &mut wk2,
-                                    ns_out: &mut ns,
-                                })
+                                    wk,
+                                    after_b,
+                                    pkb,
+                                    par_bytes(),
+                                    SIFT_DIR_WIDE_MAX as u64,
+                                    SIFT_CPOINT_BUILD_ROWS,
+                                    &mut wk2,
+                                    &mut ns,
+                                )
                             } {
                                 let pc = merge::parallel_merge(
                                     index,

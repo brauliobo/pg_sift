@@ -20,13 +20,12 @@ use crate::leaf::helpers::{CpgDirRead, cpg_dir_read, cpg_out};
 use crate::leaf::maintenance_callbacks::seg_set_xstamp_entry;
 use crate::leaf::pg;
 use crate::leaf::segment_callbacks::{
-    SiftR3WtWriteSeghdrArgs, sift_r3_dir_segs, sift_r3_dir_segs_raw_ptr, sift_r3_sw_begin,
-    sift_r3_sw_finish, sift_r3_wt_write_seghdr,
+    sift_r3_dir_segs, sift_r3_dir_segs_raw_ptr, sift_r3_sw_begin, sift_r3_sw_finish,
+    sift_r3_wt_write_seghdr,
 };
 use crate::maint::SIFT_COL_UNIT_FLOOR;
 use crate::maint::dv_net_orch::{
-    SiftRsNetSplitExtentsArgs, sift_rs_dv_settle_free, sift_rs_dv_settle_new,
-    sift_rs_net_split_extents,
+    sift_rs_dv_settle_free, sift_rs_dv_settle_new, sift_rs_net_split_extents,
 };
 use crate::maint::inspect_orch::ExtRowC;
 use crate::pagg::types::SiftCPaggSpecC;
@@ -428,17 +427,17 @@ pub(crate) unsafe fn col_net_write_rs(
             eb,
         ));
         let (mut nlist, mut nrel, mut blocks) = (0, 0, 0u64);
-        let ok = sift_rs_net_split_extents(SiftRsNetSplitExtentsArgs {
-            old_ext: opt_slice(old_exts.cast(), (old_next as u32) as usize),
+        let ok = sift_rs_net_split_extents(
+            opt_slice(old_exts.cast(), (old_next as u32) as usize),
             keep_pages,
-            add_ext: add.cast(),
+            add.cast(),
             nadd,
-            list_out: list_p.cast(),
-            nlist_out: &mut nlist,
-            rel_out: rel_p.cast(),
-            nrel_out: &mut nrel,
-            blocks_out: &mut blocks,
-        });
+            list_p.cast(),
+            &mut nlist,
+            rel_p.cast(),
+            &mut nrel,
+            &mut blocks,
+        );
         if !ok {
             *nextents = nlist;
             *out_blocks = 0;
@@ -448,16 +447,16 @@ pub(crate) unsafe fn col_net_write_rs(
         let mir = core::ptr::with_exposed_provenance(mc.0 as usize);
         let mlen = mc.1 as u32;
         let mut hdr_blk = 0u32;
-        crate::try_status!(sift_r3_wt_write_seghdr(SiftR3WtWriteSeghdrArgs {
+        crate::try_status!(sift_r3_wt_write_seghdr(
             wt,
-            hdr: old_hdr,
-            ext: list_p.cast(),
-            n: nlist as u32,
-            extra: mir,
-            extralen: mlen,
-            blk_out: &mut hdr_blk,
-            err: eb
-        }));
+            old_hdr,
+            list_p.cast(),
+            nlist as u32,
+            mir,
+            mlen,
+            &mut hdr_blk,
+            eb
+        ));
         let mut fresh = *entry;
         fresh.header_blk = hdr_blk;
         fresh.flags |= SIFT_SEG_NET;

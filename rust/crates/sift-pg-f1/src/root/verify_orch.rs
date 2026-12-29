@@ -167,7 +167,8 @@ fn check_wide(
         Ok(())
     }
 }
-struct CollectBatchArgs<'a0, 'a1> {
+#[allow(clippy::too_many_arguments)]
+fn collect_batch(
     cv: *mut c_void,
     index: *mut HostRel,
     sc: *const SiftColSchema,
@@ -177,23 +178,8 @@ struct CollectBatchArgs<'a0, 'a1> {
     b: *const SiftColBatchC,
     scope: bool,
     hashes: bool,
-    nscope_out: &'a0 mut u64,
-    cbs: &'a1 VfyHostCbs,
-}
-fn collect_batch(
-    CollectBatchArgs {
-        cv,
-        index,
-        sc,
-        nscope,
-        scope_leaf,
-        scope_cols,
-        b,
-        scope,
-        hashes,
-        nscope_out,
-        cbs,
-    }: CollectBatchArgs<'_, '_>,
+    nscope_out: &mut u64,
+    cbs: &VfyHostCbs,
 ) -> Result<(), SiftError> {
     unsafe {
         let (ncols, nrows) = ((*sc).ncols as usize, (*b).nrows);
@@ -281,43 +267,24 @@ pub(crate) unsafe fn vfy_step_part_bounds_impl(
         Ok(())
     }
 }
-pub(crate) struct VfyStepSegmentImplArgs<'a0, 'a1, 'a2> {
-    pub(crate) cv: *mut c_void,
-    pub(crate) index: *mut HostRel,
-    pub(crate) sc: *const SiftColSchema,
-    pub(crate) nscope: c_int,
-    pub(crate) scope_leaf: *const c_int,
-    pub(crate) scope_cols: *const *const bool,
-    pub(crate) segcx: *mut HostMemCtx,
-    pub(crate) batch: *mut SiftColBatchC,
-    pub(crate) e: *const SiftSegEntry,
-    pub(crate) seg_at: c_int,
-    pub(crate) parts: *const SiftDirPartC,
-    pub(crate) nparts: c_int,
-    pub(crate) hashes: bool,
-    pub(crate) ndocs_io: &'a0 mut u64,
-    pub(crate) nscope_io: &'a1 mut u64,
-    pub(crate) cbs: &'a2 VfyHostCbs,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn vfy_step_segment_impl(
-    VfyStepSegmentImplArgs {
-        cv,
-        index,
-        sc,
-        nscope,
-        scope_leaf,
-        scope_cols,
-        segcx,
-        batch,
-        e,
-        seg_at,
-        parts,
-        nparts,
-        hashes,
-        ndocs_io,
-        nscope_io,
-        cbs,
-    }: VfyStepSegmentImplArgs<'_, '_, '_>,
+    cv: *mut c_void,
+    index: *mut HostRel,
+    sc: *const SiftColSchema,
+    nscope: c_int,
+    scope_leaf: *const c_int,
+    scope_cols: *const *const bool,
+    segcx: *mut HostMemCtx,
+    batch: *mut SiftColBatchC,
+    e: *const SiftSegEntry,
+    seg_at: c_int,
+    parts: *const SiftDirPartC,
+    nparts: c_int,
+    hashes: bool,
+    ndocs_io: &mut u64,
+    nscope_io: &mut u64,
+    cbs: &VfyHostCbs,
 ) -> Result<(), SiftError> {
     unsafe {
         let (ent, cb) = (&*e, &*cbs);
@@ -387,19 +354,19 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                     let nsb = (*seg).nsb;
                     for u in 0..nsb {
                         decode_unit_full(seg, u, batch)?;
-                        collect_batch(CollectBatchArgs {
+                        collect_batch(
                             cv,
                             index,
                             sc,
-                            nscope: nscope.max(0) as usize,
+                            nscope.max(0) as usize,
                             scope_leaf,
                             scope_cols,
-                            b: batch,
-                            scope: is_sc,
+                            batch,
+                            is_sc,
                             hashes,
-                            nscope_out: &mut nscope_cnt,
-                            cbs: cb,
-                        })?;
+                            &mut nscope_cnt,
+                            cb,
+                        )?;
                     }
                     Ok(())
                 })();
@@ -420,19 +387,19 @@ pub(crate) unsafe fn vfy_step_segment_impl(
                     &mut bs,
                 ))?;
                 for &bj in opt_slice(bs, n.max(0) as usize) {
-                    collect_batch(CollectBatchArgs {
+                    collect_batch(
                         cv,
                         index,
                         sc,
-                        nscope: nscope.max(0) as usize,
+                        nscope.max(0) as usize,
                         scope_leaf,
                         scope_cols,
-                        b: bj,
-                        scope: false,
+                        bj,
+                        false,
                         hashes,
-                        nscope_out: &mut nscope_cnt,
-                        cbs: cb,
-                    })?;
+                        &mut nscope_cnt,
+                        cb,
+                    )?;
                 }
             }
             *nscope_io = nscope_cnt;
@@ -528,7 +495,7 @@ pub(crate) unsafe fn vfy_collect_all_keys_impl(
                 let mut bs = ptr::null_mut();
                 sift_rs_cwbuf_batches(
                     index,
-                    e as *const _ as *const _,
+                    core::ptr::from_ref(e).cast(),
                     sc,
                     segcx,
                     &mut n,

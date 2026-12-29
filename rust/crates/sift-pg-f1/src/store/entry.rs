@@ -4,7 +4,7 @@ use crate::store::freelist_ops::{
     sift_rs_f1_alloc_blocks, sift_rs_f1_alloc_blocks_below, sift_rs_f1_alloc_page,
     sift_rs_f1_recycle,
 };
-use crate::store::inspect::{SiftRsF1VerifyRunArgs, sift_rs_f1_verify_run};
+use crate::store::inspect::sift_rs_f1_verify_run;
 use crate::store::space_ops::{
     sift_rs_f1_buffer_above_shrink, sift_rs_f1_cut_released, sift_rs_f1_maint_shrink,
     sift_rs_f1_orphan_sweep, sift_rs_f1_report_fallback, sift_rs_f1_shrink_target,
@@ -223,19 +223,19 @@ pub unsafe extern "C" fn sift_f1_verify_run(
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
-            sift_rs_f1_verify_run(SiftRsF1VerifyRunArgs {
-                ck: ck.cast(),
+            sift_rs_f1_verify_run(
+                ck.cast(),
                 index,
                 heapallindexed,
-                ops: ops.cast(),
+                ops.cast(),
                 ctx,
-                snap_p: snap_p.cast(),
+                snap_p.cast(),
                 seg_p,
-                cxt_out: cxt_out.cast(),
+                cxt_out.cast(),
                 snap_out,
-                errctx: errctx.cast(),
-                err: eb,
-            })
+                errctx.cast(),
+                eb,
+            )
         })
     };
 }

@@ -55,7 +55,7 @@ fn test_ops_of(relid: u32, is_table: bool) -> Result<*const c_void, SiftError> {
         r.try_call()?;
         let ops = r.p1;
         let ok = !ops.is_null() && {
-            let nm = { *ops.cast::<*const core::ffi::c_char>() };
+            let nm = *ops.cast::<*const core::ffi::c_char>();
             !nm.is_null() && CStr::from_ptr(nm).to_bytes() == b"f1"
         };
         if !ok {
@@ -145,29 +145,17 @@ pub(crate) fn sift_cpg_test_f1_ops_info(
     }
     Ok(())
 }
-pub(crate) struct SiftCpgTestF1TopnExecArgs {
-    pub(crate) fcinfo: *mut sift_abi::HostCallInfo,
-    pub(crate) relid: u32,
-    pub(crate) is_table: bool,
-    pub(crate) att: c_int,
-    pub(crate) desc: bool,
-    pub(crate) nulls_first: bool,
-    pub(crate) k: c_int,
-    pub(crate) has_gt: bool,
-    pub(crate) gt_val: i64,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_cpg_test_f1_topn_exec(
-    SiftCpgTestF1TopnExecArgs {
-        fcinfo,
-        relid,
-        is_table,
-        att,
-        desc,
-        nulls_first,
-        k,
-        has_gt,
-        gt_val,
-    }: SiftCpgTestF1TopnExecArgs,
+    fcinfo: *mut sift_abi::HostCallInfo,
+    relid: u32,
+    is_table: bool,
+    att: c_int,
+    desc: bool,
+    nulls_first: bool,
+    k: c_int,
+    has_gt: bool,
+    gt_val: i64,
 ) -> Result<(), SiftError> {
     unsafe {
         let ops = test_ops_of(relid, is_table)?;

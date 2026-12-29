@@ -1,6 +1,6 @@
 use crate::common::{corrupt_index_err, pg_alloc_u8 as pg_alloc, pg_free};
 use crate::consts::{SIFT_BLCKSZ, SIFT_PAGE_DATA_OFFSET, SIFT_PAGE_SPECIAL_SIZE};
-use crate::store::dirchain_memo::{MemoKeepArgs, memo_find_clone, memo_find_ptrs, memo_keep};
+use crate::store::dirchain_memo::{memo_find_clone, memo_find_ptrs, memo_keep};
 use crate::store::shims::{
     sift_f1c_buf_copy_page, sift_f1c_read_locked_try, sift_f1c_recovery_in_progress,
     sift_f1c_ref_span_try, sift_f1c_unlock_release_buf,
@@ -149,7 +149,8 @@ fn root_used(nrefs: u32) -> u32 {
 fn leaf_used(n: u32) -> u32 {
     8 + n * (size_of::<CSiftSegEntry>() as u32)
 }
-struct CheckRefsArgs {
+#[allow(clippy::too_many_arguments)]
+fn check_refs(
     index: *mut HostRel,
     nrefs: u32,
     nsegs: u32,
@@ -158,18 +159,6 @@ struct CheckRefsArgs {
     level: u32,
     blk: u32,
     empty_ok: bool,
-}
-fn check_refs(
-    CheckRefsArgs {
-        index,
-        nrefs,
-        nsegs,
-        rlevel,
-        used,
-        level,
-        blk,
-        empty_ok,
-    }: CheckRefsArgs,
 ) -> Result<(), SiftError> {
     if rlevel != level
         || (nrefs == 0 && !empty_ok)
@@ -236,16 +225,16 @@ fn chain_read_rs(
                 ),
             ));
         }
-        check_refs(CheckRefsArgs {
+        check_refs(
             index,
-            nrefs: ntop,
+            ntop,
             nsegs,
-            rlevel: level,
-            used: page_used(&page),
             level,
-            blk: root,
-            empty_ok: level == 1,
-        })?;
+            page_used(&page),
+            level,
+            root,
+            level == 1,
+        )?;
         let top = read_refs_from_page(&page, ntop);
         let mut blocks = vec![root];
         let mut inner_list = Vec::with_capacity(if level > 1 { ntop as usize } else { 0 });
@@ -312,16 +301,16 @@ fn chain_read_rs(
                 let ir_nrefs = u32_at(idata, 0);
                 let ir_nsegs = u32_at(idata, 4);
                 let ir_level = u32_at(idata, 8);
-                check_refs(CheckRefsArgs {
+                check_refs(
                     index,
-                    nrefs: ir_nrefs,
-                    nsegs: ir_nsegs,
-                    rlevel: ir_level,
-                    used: page_used(&page),
-                    level: 1,
-                    blk: inner.blk,
-                    empty_ok: false,
-                })?;
+                    ir_nrefs,
+                    ir_nsegs,
+                    ir_level,
+                    page_used(&page),
+                    1,
+                    inner.blk,
+                    false,
+                )?;
                 let ir_refs = read_refs_from_page(&page, ir_nrefs);
                 if ir_nsegs != u32::from(inner.n) || ir_refs[0].lo != inner.lo {
                     return Err(corrupt_index_err(
@@ -511,29 +500,17 @@ fn chain_read_rs(
         })
     }
 }
-struct FillCChainOutputsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+#[allow(clippy::too_many_arguments)]
+fn fill_c_chain_outputs(
     root: u32,
     room: i32,
-    segs_slice: &'a0 [CSiftSegEntry],
+    segs_slice: &[CSiftSegEntry],
     nall: u32,
-    inner_slice: &'a1 [CSiftDirInner],
-    leaf_slice: &'a2 [CSiftChainRef],
-    blocks_slice: &'a3 [u32],
+    inner_slice: &[CSiftDirInner],
+    leaf_slice: &[CSiftChainRef],
+    blocks_slice: &[u32],
     segs_out: *mut *mut CSiftSegEntry,
-    chain_out: &'a4 mut CSiftDirChain,
-}
-fn fill_c_chain_outputs(
-    FillCChainOutputsArgs {
-        root,
-        room,
-        segs_slice,
-        nall,
-        inner_slice,
-        leaf_slice,
-        blocks_slice,
-        segs_out,
-        chain_out,
-    }: FillCChainOutputsArgs<'_, '_, '_, '_, '_>,
+    chain_out: &mut CSiftDirChain,
 ) -> Result<i32, SiftError> {
     fn alloc_copy_t<T: Copy>(src: &[T], cap: usize) -> Result<*mut T, SiftError> {
         unsafe {
@@ -593,16 +570,16 @@ pub(crate) unsafe fn sift_rs_f1_dirchain_entries(
             return Ok(());
         }
         let r = chain_read_rs(index, root, version, ptr::null())?;
-        let kept = memo_keep(MemoKeepArgs {
+        let kept = memo_keep(
             index,
             root,
             version,
-            segs: r.segs.clone(),
-            nall: r.nall,
-            inner: r.inner,
-            leaf: r.leaf,
-            blocks: r.blocks.clone(),
-        });
+            r.segs.clone(),
+            r.nall,
+            r.inner,
+            r.leaf,
+            r.blocks.clone(),
+        );
         if kept && let Some((segs, nsegs, blocks, nblocks)) = memo_find_ptrs(index, root, version) {
             *out = CSiftDirEntries {
                 segs,
@@ -654,29 +631,29 @@ pub(crate) fn sift_rs_f1_dirchain_load(
         s
     } else {
         let r = chain_read_rs(index, root, version, ptr::null())?;
-        let _ = memo_keep(MemoKeepArgs {
+        let _ = memo_keep(
             index,
             root,
             version,
-            segs: r.segs.clone(),
-            nall: r.nall,
-            inner: r.inner.clone(),
-            leaf: r.leaf.clone(),
-            blocks: r.blocks.clone(),
-        });
+            r.segs.clone(),
+            r.nall,
+            r.inner.clone(),
+            r.leaf.clone(),
+            r.blocks.clone(),
+        );
         (r.segs, r.nall, r.inner, r.leaf, r.blocks)
     };
-    let n = fill_c_chain_outputs(FillCChainOutputsArgs {
+    let n = fill_c_chain_outputs(
         root,
-        room: 0,
-        segs_slice: &segs,
+        0,
+        &segs,
         nall,
-        inner_slice: &inner,
-        leaf_slice: &leaf,
-        blocks_slice: &blocks,
+        &inner,
+        &leaf,
+        &blocks,
         segs_out,
-        chain_out: &mut *(chain_out),
-    })?;
+        &mut *(chain_out),
+    )?;
     *n_out = n;
     Ok(())
 }
@@ -705,17 +682,17 @@ pub unsafe fn sift_rs_f1_dirchain_read(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let r = chain_read_rs(index, root, version, keys)?;
-        let n = fill_c_chain_outputs(FillCChainOutputsArgs {
+        let n = fill_c_chain_outputs(
             root,
             room,
-            segs_slice: &r.segs,
-            nall: r.nall,
-            inner_slice: &r.inner,
-            leaf_slice: &r.leaf,
-            blocks_slice: &r.blocks,
+            &r.segs,
+            r.nall,
+            &r.inner,
+            &r.leaf,
+            &r.blocks,
             segs_out,
-            chain_out: &mut *(chain_out),
-        })?;
+            &mut *(chain_out),
+        )?;
         *n_out = n;
         Ok(())
     }

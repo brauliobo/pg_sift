@@ -469,29 +469,17 @@ unsafe fn col_source_alloc_rs(
     st.into_result()?;
     Ok(c as usize as *mut SiftColSourceC)
 }
-pub(crate) struct OpenTablePgTryArgs<'a0> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) schema: *const SiftColSchema,
-    pub(crate) dir: *mut c_void,
-    pub(crate) layouts: *const *const SiftColSchema,
-    pub(crate) vis: *const SiftColVisibilityC,
-    pub(crate) heap_sbs: u32,
-    pub(crate) mcxt: *mut HostMemCtx,
-    pub(crate) out: *mut *mut c_void,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn open_table_pg_try(
-    OpenTablePgTryArgs {
-        rel,
-        schema,
-        dir,
-        layouts,
-        vis,
-        heap_sbs,
-        mcxt,
-        out,
-        err,
-    }: OpenTablePgTryArgs<'_>,
+    rel: *mut HostRel,
+    schema: *const SiftColSchema,
+    dir: *mut c_void,
+    layouts: *const *const SiftColSchema,
+    vis: *const SiftColVisibilityC,
+    heap_sbs: u32,
+    mcxt: *mut HostMemCtx,
+    out: *mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let src_ptr = match col_source_alloc_rs(
@@ -574,29 +562,17 @@ pub(crate) unsafe fn open_table_pg_try(
         SiftStatus::Ok
     }
 }
-pub(crate) struct OpenPgTryArgs<'a0> {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) snapshot: *mut sift_abi::HostSnap,
-    pub(crate) mcxt: *mut HostMemCtx,
-    pub(crate) flags: u32,
-    pub(crate) view: *const c_void,
-    pub(crate) keys: *const SiftKeyRangeC,
-    pub(crate) out: *mut *mut crate::abi::src::SiftColSourceC,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn open_pg_try(
-    OpenPgTryArgs {
-        heap,
-        index,
-        snapshot,
-        mcxt,
-        flags,
-        view,
-        mut keys,
-        out,
-        err,
-    }: OpenPgTryArgs<'_>,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    snapshot: *mut sift_abi::HostSnap,
+    mcxt: *mut HostMemCtx,
+    flags: u32,
+    view: *const c_void,
+    mut keys: *const SiftKeyRangeC,
+    out: *mut *mut crate::abi::src::SiftColSourceC,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let schema = crate::pg_value!(pg::raw::buffer_schema(index, err)).cast();

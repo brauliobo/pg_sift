@@ -15,12 +15,12 @@ use crate::wbuf::read::{
     cwbuf_next_impl, sift_cwbuf_close, wbuf_get_value_impl, wbuf_open_impl, wbuf_read_lane_impl,
 };
 use crate::wbuf::{
-    LaneBulkdeleteTryArgs, PageCursorC, SIFT_COLR_CONT, SIFT_COLR_DELETED, SIFT_COLR_REF,
-    SIFT_COLR_XMIN, SIFT_LANES, SIFT_WBUFPAGE_KEYS, SIFT_WBUFPAGE_KEYUNK, SIFT_WBUFPAGE_LEAF_MASK,
-    SIFT_WBUFPAGE_LEAF_SHIFT, SIFT_WBUFPAGE_SPANS, SiftColPageHeadC, SiftColRecHeadC,
-    SiftLanePageHeadC, SiftSegEntryC, WbufKeyC, WbufLaneC, allocset_cache_try, cache_commit_try,
-    cache_register_lookup, lane_bulkdelete_try, lane_extents_try, lane_npages_try, lane_verify_try,
-    page_data, page_data_mut, recsize, rel_locator, tid_cmp, tid_valid, wbuf_hs,
+    PageCursorC, SIFT_COLR_CONT, SIFT_COLR_DELETED, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES,
+    SIFT_WBUFPAGE_KEYS, SIFT_WBUFPAGE_KEYUNK, SIFT_WBUFPAGE_LEAF_MASK, SIFT_WBUFPAGE_LEAF_SHIFT,
+    SIFT_WBUFPAGE_SPANS, SiftColPageHeadC, SiftColRecHeadC, SiftLanePageHeadC, SiftSegEntryC,
+    WbufKeyC, WbufLaneC, allocset_cache_try, cache_commit_try, cache_register_lookup,
+    lane_bulkdelete_try, lane_extents_try, lane_npages_try, lane_verify_try, page_data,
+    page_data_mut, recsize, rel_locator, tid_cmp, tid_valid, wbuf_hs,
 };
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -336,28 +336,16 @@ unsafe fn leaf_fill(
         res
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCwbufLookupArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub index: *mut HostRel,
-    pub entry: &'a0 SiftSegEntryC,
-    pub schema: *const SiftColSchema,
-    pub pred: &'a1 SiftColPredC,
-    pub mcxt: *mut HostMemCtx,
-    pub n: &'a2 mut u32,
-    pub rows: &'a3 mut u64,
-    pub out: &'a4 mut *mut CItemPointerData,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_lookup(
-    SiftRsCwbufLookupArgs {
-        index,
-        entry,
-        schema,
-        pred,
-        mcxt,
-        n,
-        rows,
-        out,
-    }: SiftRsCwbufLookupArgs<'_, '_, '_, '_, '_>,
+    index: *mut HostRel,
+    entry: &SiftSegEntryC,
+    schema: *const SiftColSchema,
+    pred: &SiftColPredC,
+    mcxt: *mut HostMemCtx,
+    n: &mut u32,
+    rows: &mut u64,
+    out: &mut *mut CItemPointerData,
 ) -> Result<(), SiftError> {
     unsafe {
         let (eref, pref, sref) = (entry, pred, &*schema);
@@ -475,17 +463,7 @@ pub unsafe fn sift_rs_cwbuf_bulkdelete(
             wbuf_flush_for_read_impl(index)?;
             let hs = wbuf_hs(u16::from((*entry).format));
             sift_pg_base::guard::call_host(|__err| {
-                lane_bulkdelete_try(LaneBulkdeleteTryArgs {
-                    index,
-                    entry,
-                    hs,
-                    recsize0: recsize(0),
-                    cb,
-                    cbstate,
-                    stats,
-                    out,
-                    err: __err,
-                })
+                lane_bulkdelete_try(index, entry, hs, recsize(0), cb, cbstate, stats, out, __err)
             })?;
             Ok(())
         };

@@ -362,29 +362,17 @@ pub(crate) unsafe fn sift_rs_col_filter_lane(
         }
     }
 }
-pub(crate) struct SiftRsColFilterTypesArgs<'a0, 'a1, 'a2> {
-    pub(crate) unit: *const SiftColUnitC,
-    pub(crate) col: c_int,
-    pub(crate) tagmask: u32,
-    pub(crate) deftag: u8,
-    pub(crate) mixed: bool,
-    pub(crate) sel: *mut SiftColSelC,
-    pub(crate) known: &'a0 mut bool,
-    pub(crate) out: &'a1 mut bool,
-    pub(crate) err: &'a2 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_filter_types(
-    SiftRsColFilterTypesArgs {
-        unit,
-        col,
-        tagmask,
-        deftag,
-        mixed,
-        sel,
-        known,
-        out,
-        err,
-    }: SiftRsColFilterTypesArgs<'_, '_, '_>,
+    unit: *const SiftColUnitC,
+    col: c_int,
+    tagmask: u32,
+    deftag: u8,
+    mixed: bool,
+    sel: *mut SiftColSelC,
+    known: &mut bool,
+    out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;

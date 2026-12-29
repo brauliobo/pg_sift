@@ -1,5 +1,5 @@
 use crate::core::batch::{
-    ValsPutVarInnerArgs, batch_check_keys_inner, batch_group_end_inner, batch_reserve_rows_inner,
+    batch_check_keys_inner, batch_group_end_inner, batch_reserve_rows_inner,
     batch_resize_rows_inner, batch_row_begin_inner, bitmap_set_inner, leaf_fits_inner, leaf_is_str,
     str_record_inner, vals_put_inner, vals_put_var_inner, vals_reserve_inner, vals_resize_inner,
 };
@@ -120,16 +120,7 @@ fn unit_emit(
                 }
             } else {
                 let (def_ptr, cv) = ((*dst.schema).cols.add(col), &mut *dst.col.add(col));
-                vals_put_var_inner(ValsPutVarInnerArgs {
-                    mcxt,
-                    v: cv,
-                    leaf: def_ptr,
-                    s: sptr,
-                    len: key as u32,
-                    isnull,
-                    ovf,
-                    tag,
-                })?;
+                vals_put_var_inner(mcxt, cv, def_ptr, sptr, key as u32, isnull, ovf, tag)?;
             }
             return Ok(());
         }

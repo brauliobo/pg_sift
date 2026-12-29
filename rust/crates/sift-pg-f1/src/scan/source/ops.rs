@@ -7,44 +7,19 @@ pub unsafe fn sift_rs_col_check_access(
 ) -> SiftStatus {
     unsafe { check_access_try(heap, flags, err) }
 }
-#[derive(Debug)]
-pub struct SiftRsColOpenTableArgs<'a0> {
-    pub rel: *mut sift_abi::HostRel,
-    pub schema: *const SiftColSchema,
-    pub dir: *mut c_void,
-    pub layouts: *const *const SiftColSchema,
-    pub vis: *const SiftColVisibilityC,
-    pub heap_sbs: u32,
-    pub mcxt: *mut HostMemCtx,
-    pub out: *mut *mut c_void,
-    pub err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_open_table(
-    SiftRsColOpenTableArgs {
-        rel,
-        schema,
-        dir,
-        layouts,
-        vis,
-        heap_sbs,
-        mcxt,
-        out,
-        err,
-    }: SiftRsColOpenTableArgs<'_>,
+    rel: *mut sift_abi::HostRel,
+    schema: *const SiftColSchema,
+    dir: *mut c_void,
+    layouts: *const *const SiftColSchema,
+    vis: *const SiftColVisibilityC,
+    heap_sbs: u32,
+    mcxt: *mut HostMemCtx,
+    out: *mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        open_table_pg_try(OpenTablePgTryArgs {
-            rel,
-            schema,
-            dir,
-            layouts,
-            vis,
-            heap_sbs,
-            mcxt,
-            out,
-            err,
-        })
-    }
+    unsafe { open_table_pg_try(rel, schema, dir, layouts, vis, heap_sbs, mcxt, out, err) }
 }
 #[derive(Debug)]
 pub struct SiftRsColOpenArgs {
@@ -72,7 +47,7 @@ pub unsafe fn sift_rs_col_open(
     }: SiftRsColOpenArgs,
 ) -> SiftStatus {
     unsafe {
-        open_pg_try(OpenPgTryArgs {
+        open_pg_try(
             heap,
             index,
             snapshot,
@@ -80,9 +55,9 @@ pub unsafe fn sift_rs_col_open(
             flags,
             view,
             keys,
-            out: out.cast(),
-            err: &mut *err,
-        })
+            out.cast(),
+            &mut *err,
+        )
     }
 }
 pub unsafe extern "C" fn sift_rs_col_close(
@@ -317,17 +292,9 @@ pub unsafe fn sift_rs_col_begin_zones(
             for i in 0..nseg as usize {
                 let c = segs.add(i);
                 check_status(crate::guard::run_ffi(err, || {
-                    sift_rs_scan_prune_segment(SiftRsScanPruneSegmentArgs {
-                        src,
-                        c: &mut *c,
-                        preds,
-                        npreds,
-                        zones,
-                        nzones,
-                        sb_lo,
-                        sb_hi,
-                        cached,
-                    })
+                    sift_rs_scan_prune_segment(
+                        src, &mut *c, preds, npreds, zones, nzones, sb_lo, sb_hi, cached,
+                    )
                 }))?;
                 (*c).src = src;
                 if !ahead_kept.is_null() {

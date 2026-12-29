@@ -14,9 +14,8 @@ use crate::root::scan_sample_exports::{
     sift_rs_eng_filter_json_types, sift_rs_eng_scatter_json_tag,
 };
 use crate::store_run::member::{
-    SiftF1PutF8IntArgs, SiftRsF1MemberDocArgs, sift_f1_datum_int, sift_f1_member_poison,
-    sift_f1_num_match, sift_f1_num_match_payload, sift_f1_put_f8_int, sift_rs_f1_member_doc,
-    sift_rs_f1_member_raise,
+    sift_f1_datum_int, sift_f1_member_poison, sift_f1_num_match, sift_f1_num_match_payload,
+    sift_f1_put_f8_int, sift_rs_f1_member_doc, sift_rs_f1_member_raise,
 };
 use crate::store_run::{sift_f1_att_expr, sift_f1_att_heap_column};
 use core::ffi::{c_int, c_void};
@@ -455,17 +454,17 @@ pub unsafe extern "C" fn sift_f1_src_put_f8_int(s_p: *mut SiftF1SrcC, i: c_int, 
         let (idx, nu) = (i as usize, n as usize);
         *s.data[idx].cast::<i64>().add(nu) = 0;
         if s.r#in.col[idx].jsonb_cast {
-            sift_f1_put_f8_int(SiftF1PutF8IntArgs {
-                typid: s.r#in.col[idx].typid,
+            sift_f1_put_f8_int(
+                s.r#in.col[idx].typid,
                 f,
-                n: n as u32,
-                data: s.data[idx].cast(),
-                valid: s.valid[idx],
-                unheld: s.unheld[idx],
-                has_unheld: &mut s.has_unheld[idx],
-                raises: s.raises[idx],
-                has_raises: &mut s.has_raises,
-            });
+                n as u32,
+                s.data[idx].cast(),
+                s.valid[idx],
+                s.unheld[idx],
+                &mut s.has_unheld[idx],
+                s.raises[idx],
+                &mut s.has_raises,
+            );
         } else {
             *s.unheld[idx].add(nu >> 6) |= 1u64 << (nu & 63);
             s.has_unheld[idx] = true;
@@ -597,16 +596,16 @@ pub(crate) unsafe fn sift_cpg_src_fill_heap_rows(
                 }
                 let mut ok_doc = false;
                 if !isnull {
-                    sift_rs_f1_member_doc(SiftRsF1MemberDocArgs {
-                        m: s.col_mem[i],
+                    sift_rs_f1_member_doc(
+                        s.col_mem[i],
                         doc,
-                        cx: s.batch_cx,
-                        data: s.data[i].cast(),
-                        n: r as u32,
-                        raises: s.raises[i],
-                        has_raises: &mut s.has_raises,
-                        out: &mut ok_doc,
-                    })?;
+                        s.batch_cx,
+                        s.data[i].cast(),
+                        r as u32,
+                        s.raises[i],
+                        &mut s.has_raises,
+                        &mut ok_doc,
+                    )?;
                 }
                 if ok_doc {
                     *s.valid[i].add(r >> 6) |= 1u64 << (r & 63);

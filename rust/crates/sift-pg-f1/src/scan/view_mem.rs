@@ -13,10 +13,10 @@ use crate::guard::call_host;
 use crate::scan::source::scan_add_mem_impl;
 use crate::scan::unit::col_hf_deleted_impl;
 use crate::scan::{
-    COLO_TABLE, SIFT_COLO_NOWBUF, TombDeletedOffsetsTryArgs, dir_bytes, dir_copy_try, dir_read_try,
-    dvec_open_try, sift_cpg_rel_nblocks, tomb_deleted_offsets_try,
+    COLO_TABLE, SIFT_COLO_NOWBUF, dir_bytes, dir_copy_try, dir_read_try, dvec_open_try,
+    sift_cpg_rel_nblocks, tomb_deleted_offsets_try,
 };
-use crate::wbuf::batches::{SiftRsCwbufBatchesKeysArgs, sift_rs_cwbuf_batches_keys};
+use crate::wbuf::batches::sift_rs_cwbuf_batches_keys;
 use crate::wbuf::core_wbuf::sift_cwbuf_key_leaf;
 use crate::wbuf::pending::cwbuf_flush_impl;
 use crate::wbuf::{
@@ -185,19 +185,19 @@ pub(crate) unsafe fn scan_load_wbuf_keys_impl(
             } else {
                 ptr::null_mut()
             };
-            sift_rs_cwbuf_batches_keys(SiftRsCwbufBatchesKeysArgs {
+            sift_rs_cwbuf_batches_keys(
                 index,
-                eref: &*seg,
+                &*seg,
                 schema,
                 dirver,
                 keys,
                 mcxt,
-                n: &mut n,
-                tok: tok_ptr,
-                stamp: &mut stamp,
-                partial: &mut seg_partial,
-                out: &mut bs,
-            })?;
+                &mut n,
+                tok_ptr,
+                &mut stamp,
+                &mut seg_partial,
+                &mut bs,
+            )?;
             partial |= seg_partial;
             let roots = (seg.flags & SIFT_SEG_ROOTS) != 0;
             for j in 0..(n.max(0) as usize) {
@@ -463,16 +463,7 @@ pub(crate) unsafe fn col_hf_block_gone_impl(
             ptr::addr_of_mut!((*sp).hfmemo).cast(),
         );
         let ok = sift_pg_base::guard::result_out(false, |output| {
-            tomb_deleted_offsets_try(TombDeletedOffsetsTryArgs {
-                index,
-                log: hflog,
-                snap,
-                blk,
-                max: 4096,
-                gone,
-                memo,
-                out: output,
-            })
+            tomb_deleted_offsets_try(index, hflog, snap, blk, 4096, gone, memo, output)
         })?;
         if !b.is_null() {
             {

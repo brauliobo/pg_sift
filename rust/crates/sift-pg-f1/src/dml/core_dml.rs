@@ -5,8 +5,8 @@ use crate::dml::c_prims::{
 };
 use crate::dml::common::REL_TGT_BLK;
 use crate::dml::core::{
-    AppendRsArgs, append_rs, fetch_lazy_rs, fetch_row_impl, fetch_tuple_rs, free_row_rs,
-    rec_flag_rs, refresh_rs, st_opts, store_tuple_free_rs,
+    append_rs, fetch_lazy_rs, fetch_row_impl, fetch_tuple_rs, free_row_rs, rec_flag_rs, refresh_rs,
+    st_opts, store_tuple_free_rs,
 };
 use crate::dml::core_orch::{CF1CoreOp, sift_f1_tbl_cache_exit_cb, sift_f1_tbl_cache_xact_cb};
 use crate::dml::gcache::sift_rs_f1_gcache_drop;
@@ -318,16 +318,16 @@ pub(crate) fn core_op_impl(op: c_int, io: &mut CF1CoreOp) -> Result<(), SiftErro
                 succ: 0,
             };
             let mut new_tid = CItemPointerData::default();
-            let app_res = append_rs(AppendRsArgs {
-                rel: io.p0.cast(),
-                st: io.p1.cast(),
-                mtup: mt,
-                xmin: xid,
-                cmin: io.u32_0,
-                token: 0,
-                tid_out: &mut new_tid,
-                update: (&raw mut upd).cast(),
-            });
+            let app_res = append_rs(
+                io.p0.cast(),
+                io.p1.cast(),
+                mt,
+                xid,
+                io.u32_0,
+                0,
+                &mut new_tid,
+                (&raw mut upd).cast(),
+            );
             if app_res.is_err() {
                 if fm {
                     unsafe { heap_free_minimal_tuple(mt.cast()) };

@@ -202,27 +202,16 @@ pub(crate) fn f1_idx_reader_ptr() -> *const c_void {
 pub(crate) fn f1_tbl_reader_ptr() -> *const c_void {
     unsafe { (pg::a_f1_tbl_reader_ptr() as *const u8).cast() }
 }
-pub(crate) struct RdOpenTryArgs<'a0> {
-    pub(crate) rd: *const c_void,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) view: *const c_void,
-    pub(crate) out: *mut *mut c_void,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rd_open_try(
-    RdOpenTryArgs {
-        rd,
-        heap,
-        index,
-        snap,
-        cx,
-        view,
-        out,
-        err,
-    }: RdOpenTryArgs<'_>,
+    rd: *const c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
+    cx: *mut HostMemCtx,
+    view: *const c_void,
+    out: *mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::reader_open(
@@ -420,37 +409,21 @@ pub(crate) unsafe fn zone_compile_quals_try(
 pub(crate) unsafe fn zone_bind_quals(q: *mut c_void, econtext: *mut sift_abi::PgExprContext) {
     unsafe { pg::ecxt_estate(q.cast(), econtext) };
 }
-pub(crate) struct ZoneFoldRunTryArgs<'a0> {
-    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
-    pub(crate) g: *mut c_void,
-    pub(crate) host: *mut c_void,
-    pub(crate) is_table: bool,
-    pub(crate) quals_list: *mut c_void,
-    pub(crate) estate: *mut sift_abi::PgExecutorState,
-    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
-    pub(crate) star: *mut c_void,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) keys: *const SiftF1ScanC,
-    pub(crate) next_chunk: *const c_void,
-    pub(crate) chunk_arg: *mut c_void,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn zone_fold_run_try(
-    ZoneFoldRunTryArgs {
-        spec,
-        g,
-        host,
-        is_table,
-        quals_list,
-        estate,
-        stats,
-        star,
-        snap,
-        keys,
-        next_chunk,
-        chunk_arg,
-        err,
-    }: ZoneFoldRunTryArgs<'_>,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    g: *mut c_void,
+    host: *mut c_void,
+    is_table: bool,
+    quals_list: *mut c_void,
+    estate: *mut sift_abi::PgExecutorState,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    star: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    keys: *const SiftF1ScanC,
+    next_chunk: *const c_void,
+    chunk_arg: *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut args: [*mut c_void; 11] = [
         spec.cast_mut().cast(),
@@ -485,27 +458,16 @@ pub(crate) unsafe fn zone_table_quals(
     *clauses_out = c.1.cast();
     *estate_out = c.2.cast();
 }
-pub(crate) struct ZoneScanArmsTryArgs {
-    pub(crate) cohort: *mut c_void,
-    pub(crate) arms: *const c_void,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) keys: *const c_void,
-    pub(crate) nkeys: c_int,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) scan: *const SiftF1ScanC,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn zone_scan_arms_try(
-    ZoneScanArmsTryArgs {
-        cohort,
-        arms,
-        heap,
-        index,
-        keys,
-        nkeys,
-        snap,
-        scan,
-    }: ZoneScanArmsTryArgs,
+    cohort: *mut c_void,
+    arms: *const c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    keys: *const c_void,
+    nkeys: c_int,
+    snap: *mut sift_abi::HostSnap,
+    scan: *const SiftF1ScanC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         pg::parallel_scan(

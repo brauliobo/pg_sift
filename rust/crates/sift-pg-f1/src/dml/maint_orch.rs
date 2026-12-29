@@ -1,7 +1,7 @@
 use super::core_orch::{
     CF1CoreOp, SIFT_TBL_ACT_INSERT, SIFT_TBL_REC_DEAD, SIFT_TBL_REC_SPEC, SIFT_TOMB_LOCK, TM_OK,
-    TM_UPDATED, TUPLE_LOCK_FLAG_FIND_LAST_VERSION, TombClaimRsArgs, core_op, tbl_rel_impl,
-    tomb_claim_rs, zero_row_ver,
+    TM_UPDATED, TUPLE_LOCK_FLAG_FIND_LAST_VERSION, core_op, tbl_rel_impl, tomb_claim_rs,
+    zero_row_ver,
 };
 use crate::dml::core_gscan::sift_rs_f1_load_reg_find;
 use crate::dml::mvcc::CSiftTblDel;
@@ -167,18 +167,18 @@ pub unsafe extern "C" fn sift_tbl_f1_tuple_lock_rs(
             loop {
                 let mut del = CSiftTblDel::default();
                 let mut rv = zero_row_ver();
-                let res = tomb_claim_rs(TombClaimRsArgs {
+                let res = tomb_claim_rs(
                     rel,
-                    st: st.cast(),
+                    st.cast(),
                     tid,
                     cid,
-                    wait: true,
-                    pol: wp,
-                    locking: true,
-                    tmfd: tmfd.cast(),
-                    del: &mut del,
-                    rv: &mut rv,
-                })?;
+                    true,
+                    wp,
+                    true,
+                    tmfd.cast(),
+                    &mut del,
+                    &mut rv,
+                )?;
                 if res == TM_UPDATED && (fl & TUPLE_LOCK_FLAG_FIND_LAST_VERSION) != 0 {
                     let mut cio = sift_pg_base::req!(CF1CoreOp; p0: tmfd.cast(), p1: tid.cast());
                     core_op(26, &mut cio)?;

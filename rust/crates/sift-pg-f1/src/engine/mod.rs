@@ -126,28 +126,16 @@ pub(crate) fn sift_rs_eng_strat_range(strat: c_int, v: i64, lo: &mut i64, hi: &m
     *hi = rhi;
     true
 }
-#[derive(Debug)]
-pub struct SiftRsEngWalkBudgetCalcArgs<'a0> {
-    pub rows: f64,
-    pub relpages: f64,
-    pub vis: f64,
-    pub corr: f64,
-    pub cur_rows: u64,
-    pub skip_rows: u64,
-    pub uquals: bool,
-    pub out_budget: &'a0 mut u64,
-}
+#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_eng_walk_budget_calc(
-    SiftRsEngWalkBudgetCalcArgs {
-        rows,
-        relpages,
-        vis,
-        corr,
-        cur_rows,
-        skip_rows,
-        uquals,
-        out_budget,
-    }: SiftRsEngWalkBudgetCalcArgs<'_>,
+    rows: f64,
+    relpages: f64,
+    vis: f64,
+    corr: f64,
+    cur_rows: u64,
+    skip_rows: u64,
+    uquals: bool,
+    out_budget: &mut u64,
 ) -> bool {
     let denom = 1.0 - corr * corr * (1.0 - GORD_NEXT_FETCH);
     let fetches = (rows / GORD_UNIT_FETCH

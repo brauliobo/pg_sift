@@ -8,7 +8,7 @@ use crate::core::chunk_dec::sift_rs_cchunk_decode;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_chunk, sift_rs_cunit_keys};
 use crate::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::leaf::helpers::create_context;
-use crate::pagg::read::{SiftCpaggCensusArgs, sift_cpagg_census, sift_cpagg_decode};
+use crate::pagg::read::{sift_cpagg_census, sift_cpagg_decode};
 use crate::pagg::rollup_read::sift_cpagg_rollup_decode;
 use crate::pagg::types::{
     SiftCHistC, SiftCPaggCensusC, SiftCPaggSpecC, SiftCRollupC, sift_cpagg_cal_key_ok,
@@ -73,16 +73,7 @@ fn census_odd_units(
 ) -> i64 {
     let mut c = SiftCPaggCensusC::default();
     unsafe {
-        sift_cpagg_census(SiftCpaggCensusArgs {
-            s: sc,
-            spec,
-            minmax: (*spec).minmax,
-            blob,
-            len,
-            eblob,
-            elen,
-            c: &raw mut c,
-        });
+        sift_cpagg_census(sc, spec, (*spec).minmax, blob, len, eblob, elen, &raw mut c);
         i64::from(c.odd)
     }
 }

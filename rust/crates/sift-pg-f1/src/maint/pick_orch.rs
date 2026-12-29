@@ -35,7 +35,6 @@ use crate::consts::ROLL_PIECES;
 use crate::dml::scan::reader::SIFT_COL_UNIT_MAX_ROWS;
 static PASS_ALL: AtomicBool = AtomicBool::new(false);
 /// C-ABI mirror of `OverlayEv` (`src/col/f1/maint/int.h`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct OverlayEvC {
     pub n: c_int,
@@ -70,7 +69,6 @@ pub struct RewriteViewC {
     pub lo: *mut SiftBound,
 }
 /// C-ABI mirror of `SiftColWindow` (`src/col/f1/ffi.h`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftColWindowFullC {
     pub has_lo: bool,
@@ -506,39 +504,22 @@ pub(crate) unsafe fn sift_rs_maint_all_part(
         found == nu
     }
 }
-pub(crate) struct SiftRsMaintPickRewriteViewArgs<'a0, 'a1, 'a2> {
-    pub(crate) index_oid: u32,
-    pub(crate) work_mem_kb: c_int,
-    pub(crate) max_wal_size_mb: c_int,
-    pub(crate) keyed: bool,
-    pub(crate) cut_leaf: c_int,
-    pub(crate) dir_units: u64,
-    pub(crate) pass_limit: u64,
-    pub(crate) par_bytes: u64,
-    pub(crate) v: *const RewriteViewC,
-    pub(crate) sel: *mut SiftSegEntry,
-    pub(crate) cut_out: &'a0 mut bool,
-    pub(crate) paced_out: &'a1 mut bool,
-    pub(crate) rs: *mut RollStepC,
-    pub(crate) nsel_out: &'a2 mut c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_pick_rewrite_view(
-    SiftRsMaintPickRewriteViewArgs {
-        index_oid,
-        work_mem_kb,
-        max_wal_size_mb,
-        keyed,
-        cut_leaf,
-        dir_units,
-        pass_limit,
-        par_bytes,
-        v,
-        sel,
-        cut_out,
-        paced_out,
-        rs,
-        nsel_out,
-    }: SiftRsMaintPickRewriteViewArgs<'_, '_, '_>,
+    index_oid: u32,
+    work_mem_kb: c_int,
+    max_wal_size_mb: c_int,
+    keyed: bool,
+    cut_leaf: c_int,
+    dir_units: u64,
+    pass_limit: u64,
+    par_bytes: u64,
+    v: *const RewriteViewC,
+    sel: *mut SiftSegEntry,
+    cut_out: &mut bool,
+    paced_out: &mut bool,
+    rs: *mut RollStepC,
+    nsel_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let vr = &*v;

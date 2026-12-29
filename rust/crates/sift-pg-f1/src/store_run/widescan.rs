@@ -23,7 +23,7 @@ use sift_abi::col::{
     SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_INTERVAL, SIFT_COLT_MONEY, SIFT_COLT_NUMERIC,
 };
 use sift_col_api::format::SIFT_COL_MAX_LANES;
-use sift_f1_col::wide_num::{WideZoneKeepsArgs, wide_zone_keeps};
+use sift_f1_col::wide_num::{WideZone, wide_zone_keeps};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::host_result;
@@ -354,7 +354,7 @@ unsafe fn colw_prune_impl(
             let mut test = SiftCTestC::default();
             let col = (*schema).cols.add(pred.col as usize);
             host_result!(ctest_make_try(col, ptr::null_mut(), pred, &mut test))?;
-            host_result!(cseg_prune_try(seg, pred.col, &test, bits, 0, nsb))
+            cseg_prune_try(seg, pred.col, &test, bits, 0, nsb)
         };
         if (p.op as u32) == SIFT_COL_CMP_ISNULL || (p.op as u32) == SIFT_COL_CMP_NOTNULL {
             return prune(p, keep);
@@ -362,7 +362,7 @@ unsafe fn colw_prune_impl(
         if (p.op as u32) == SIFT_COL_CMP_SHAPE {
             let mut alt = [ptr::null::<SiftColPredC>(); 2];
             let mut npred: [c_int; 2] = [0; 2];
-            let wt = { (*p.vals).v as *const SiftColWTestC };
+            let wt = (*p.vals).v as *const SiftColWTestC;
             let nalt: c_int = host_out(0, |nalt, eb| {
                 colw_alts_try(wt, alt.as_mut_ptr(), npred.as_mut_ptr(), nalt, eb)
             })?;
@@ -403,21 +403,17 @@ unsafe fn colw_prune_impl(
             let mut z1 = SiftCZoneC::default();
             host_result!(cseg_zone_try(seg, p.col, u, &mut z0))?;
             host_result!(cseg_zone_try(seg, p.col + 1, u, &mut z1))?;
+            let wide_zone = |z: &SiftCZoneC| WideZone {
+                min: z.min,
+                max: z.max,
+                nvals: z.nvals,
+                nnull: z.nnull,
+                flags: z.flags,
+            };
+            let (wz0, wz1) = (wide_zone(&z0), wide_zone(&z1));
             let mut any = false;
             for v in opt_slice(p.vals, nvals as usize) {
-                if wide_zone_keeps(WideZoneKeepsArgs {
-                    z0_min: z0.min,
-                    z0_max: z0.max,
-                    z0_nvals: z0.nvals,
-                    z0_nnull: z0.nnull,
-                    z0_flags: z0.flags,
-                    z1_min: z1.min,
-                    z1_max: z1.max,
-                    z1_flags: z1.flags,
-                    op: cmp_op,
-                    val_hi: v.v as i64,
-                    val_lo: v.lo,
-                }) {
+                if wide_zone_keeps(wz0, wz1, cmp_op, v.v as i64, v.lo) {
                     any = true;
                     break;
                 }

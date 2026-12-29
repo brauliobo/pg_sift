@@ -144,7 +144,7 @@ unsafe fn key_text_impl(
         Ok(ro.u64s_1 as usize)
     }
 }
-unsafe extern "C" fn pagg_key_text_cb(
+unsafe fn pagg_key_text_cb(
     index: *mut HostRel,
     def: *const SiftColDef,
     key: i64,

@@ -26,10 +26,8 @@ use crate::keycols::report::sift_rs_col_pagg_rewrite;
 use crate::leaf::helpers::create_context;
 #[cfg(feature = "testing")]
 use crate::maint::maint_after_build;
-use crate::maint::merge::driver::{MergeSwitchImplArgs, merge_switch_impl};
-use crate::maint::merge::orch::{
-    SiftRsMaintMergeOpenInputsArgs, sift_rs_maint_merge_open_inputs, sift_rs_maint_set_unordered,
-};
+use crate::maint::merge::driver::merge_switch_impl;
+use crate::maint::merge::orch::{sift_rs_maint_merge_open_inputs, sift_rs_maint_set_unordered};
 use crate::maint::merge::out::{
     MergeOutRs, TidInRs, TidMergeRs, out_begin, out_finish, out_next_rs,
 };
@@ -39,7 +37,7 @@ use crate::maint::{
     sift_rs_maint_rows_sparse, sift_rs_maint_segs_roots, sift_rs_maint_unit_floor_applies,
 };
 use crate::order::SiftColWindowC;
-use crate::order::merge::{ColkMergeRsArgs, colk_merge_rs};
+use crate::order::merge::colk_merge_rs;
 use crate::order::streams::sift_rs_colk_streams;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::host_mcxt_delete;
@@ -182,35 +180,20 @@ fn maint_floor_rows_rs(info: &MergeRelInfoC) -> u32 {
 pub(crate) fn merge_writer_budget(np: c_int) -> usize {
     unsafe { sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, np, 1) * 2 / 5 }
 }
-pub(crate) struct MergeSegmentsRsArgs {
-    pub(crate) index: *mut HostRel,
-    pub(crate) schema_in: *const SiftColSchema,
-    pub(crate) policy_in: *const c_void,
-    pub(crate) pagg_in: *const SiftCPaggSpecC,
-    pub(crate) in_segs: *const SiftSegEntry,
-    pub(crate) n: c_int,
-    pub(crate) format_in: c_int,
-    pub(crate) freeze: *const c_void,
-    pub(crate) freeze_arg: *mut c_void,
-    pub(crate) part_bytes: u64,
-    pub(crate) window_parts: c_int,
-    pub(crate) slice: *const MergeSliceC,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn merge_segments_rs(
-    MergeSegmentsRsArgs {
-        index,
-        schema_in,
-        policy_in,
-        pagg_in,
-        in_segs,
-        n,
-        format_in,
-        freeze,
-        freeze_arg,
-        part_bytes,
-        window_parts,
-        slice,
-    }: MergeSegmentsRsArgs,
+    index: *mut HostRel,
+    schema_in: *const SiftColSchema,
+    policy_in: *const c_void,
+    pagg_in: *const SiftCPaggSpecC,
+    in_segs: *const SiftSegEntry,
+    n: c_int,
+    format_in: c_int,
+    freeze: *const c_void,
+    freeze_arg: *mut c_void,
+    part_bytes: u64,
+    window_parts: c_int,
+    slice: *const MergeSliceC,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let caller = sift_cpg_mcxt_current();
@@ -360,30 +343,30 @@ pub(crate) fn merge_segments_rs(
             sift_cpg_dir_free(dir_snap.cast());
             let mut seg = vec![ptr::null_mut::<SiftColSegmentC>(); n.max(1) as usize];
             let (mut exact, mut lb, mut lu, mut lr) = (true, 0u64, 0u64, 0u64);
-            sift_rs_maint_merge_open_inputs(SiftRsMaintMergeOpenInputsArgs {
+            sift_rs_maint_merge_open_inputs(
                 index,
-                from: if slice.is_null() {
+                if slice.is_null() {
                     ptr::null_mut()
                 } else {
                     (*slice).from.cast()
                 },
-                nfrom: if slice.is_null() { 0 } else { (*slice).nfrom },
+                if slice.is_null() { 0 } else { (*slice).nfrom },
                 icx,
                 cx,
                 mb,
                 schema,
-                in_ents: in_segs,
+                in_segs,
                 n,
                 nscope,
-                seg_out: seg.as_mut_ptr(),
-                same_leaves_cb: sift_cpg_mrg_same_leaves_cb,
-                stamp_older_cb: sift_scope_stamp_older,
-                carry: o.carry.as_mut_ptr(),
-                exact_out: &mut exact,
-                lb_out: &mut lb,
-                lu_out: &mut lu,
-                lr_out: &mut lr,
-            })?;
+                seg.as_mut_ptr(),
+                sift_cpg_mrg_same_leaves_cb,
+                sift_scope_stamp_older,
+                o.carry.as_mut_ptr(),
+                &mut exact,
+                &mut lb,
+                &mut lu,
+                &mut lr,
+            )?;
             let mut mtc = crate::maint::merge::hooks::AllocateTrackers {
                 arg0: (cx).cast(),
                 arg1: (icx).cast(),
@@ -538,29 +521,29 @@ pub(crate) fn merge_segments_rs(
                         };
                         (pr.i, pr.nslices, ub, pr.win)
                     };
-                    let _ = colk_merge_rs(ColkMergeRsArgs {
-                        w: o.w,
-                        ent: in_segs,
-                        seg: seg.as_ptr(),
+                    let _ = colk_merge_rs(
+                        o.w,
+                        in_segs,
+                        seg.as_ptr(),
                         n,
                         freeze,
                         freeze_arg,
                         schema,
-                        leaf: cut.as_ptr(),
-                        nleaf: ncut,
-                        unit_rows: urows,
-                        memory_kb: mkb,
-                        cx: o.cx,
-                        cutfn: Some(out_next_rs),
-                        cutarg: (&raw mut o).cast(),
-                        slice: sl_i,
-                        nslices: sl_n,
-                        unit_base: ubase,
-                        stream: stream.as_ptr(),
-                        win: win_p,
-                        sorted: ptr::null_mut(),
-                        inputs: mt_i.cast(),
-                    })?;
+                        cut.as_ptr(),
+                        ncut,
+                        urows,
+                        mkb,
+                        o.cx,
+                        Some(out_next_rs),
+                        (&raw mut o).cast(),
+                        sl_i,
+                        sl_n,
+                        ubase,
+                        stream.as_ptr(),
+                        win_p,
+                        ptr::null_mut(),
+                        mt_i.cast(),
+                    )?;
                 }
                 for i in 0..(n.max(0) as usize) {
                     cur[i] = (*seg[i]).nsb;
@@ -657,18 +640,18 @@ pub(crate) fn merge_segments_rs(
             } else {
                 ptr::null()
             };
-            merge_switch_impl(MergeSwitchImplArgs {
+            merge_switch_impl(
                 index,
                 in_segs,
                 n,
-                out_segs: o.neu.as_ptr(),
-                nout: nneu,
+                o.neu.as_ptr(),
+                nneu,
                 start,
-                pf: 0,
+                0,
                 pn,
-                lo0: ptr::null(),
+                ptr::null(),
                 known,
-            })?;
+            )?;
             let mut ac = crate::maint::merge::hooks::CheckMemory {
                 arg0: (mt_w),
                 arg1: (ptr::null_mut()),
@@ -682,56 +665,39 @@ pub(crate) fn merge_segments_rs(
         work.and_then(|v| dr.map(|()| v))
     }
 }
-pub(crate) struct SiftRsMaintMergeSegmentsArgs {
-    pub(crate) index: *mut HostRel,
-    pub(crate) schema: *const SiftColSchema,
-    pub(crate) policy: *const c_void,
-    pub(crate) pagg: *const SiftCPaggSpecC,
-    pub(crate) in_segs: *const SiftSegEntry,
-    pub(crate) n: c_int,
-    pub(crate) format: c_int,
-    pub(crate) freeze: *const c_void,
-    pub(crate) freeze_arg: *mut c_void,
-    pub(crate) part_bytes: u64,
-    pub(crate) window_parts: c_int,
-    pub(crate) slice: *const MergeSliceC,
-    pub(crate) out_n: *mut c_int,
-    pub(crate) eb: *mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_maint_merge_segments(
-    SiftRsMaintMergeSegmentsArgs {
-        index,
-        schema,
-        policy,
-        pagg,
-        in_segs,
-        n,
-        format,
-        freeze,
-        freeze_arg,
-        part_bytes,
-        window_parts,
-        slice,
-        out_n,
-        eb,
-    }: SiftRsMaintMergeSegmentsArgs,
+    index: *mut HostRel,
+    schema: *const SiftColSchema,
+    policy: *const c_void,
+    pagg: *const SiftCPaggSpecC,
+    in_segs: *const SiftSegEntry,
+    n: c_int,
+    format: c_int,
+    freeze: *const c_void,
+    freeze_arg: *mut c_void,
+    part_bytes: u64,
+    window_parts: c_int,
+    slice: *const MergeSliceC,
+    out_n: *mut c_int,
+    eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {
-            let r = merge_segments_rs(MergeSegmentsRsArgs {
+            let r = merge_segments_rs(
                 index,
-                schema_in: schema,
-                policy_in: policy,
-                pagg_in: pagg,
+                schema,
+                policy,
+                pagg,
                 in_segs,
                 n,
-                format_in: format,
+                format,
                 freeze,
                 freeze_arg,
                 part_bytes,
                 window_parts,
                 slice,
-            })?;
+            )?;
             sift_pg_base::guard::write_opt(out_n, r);
             Ok(())
         };
@@ -766,20 +732,20 @@ pub(crate) unsafe extern "C" fn roll_write_rs_cb(
                 bytes,
             };
             let fmt = sift_col_format_minor.load(Ordering::Relaxed);
-            let _ = merge_segments_rs(MergeSegmentsRsArgs {
-                index: idx.cast(),
-                schema_in: ptr::null(),
-                policy_in: ptr::null(),
-                pagg_in: ptr::null(),
+            let _ = merge_segments_rs(
+                idx.cast(),
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
                 in_segs,
                 n,
-                format_in: fmt,
-                freeze: ptr::null(),
-                freeze_arg: ptr::null_mut(),
-                part_bytes: 0,
-                window_parts: parts,
-                slice: &sl,
-            })?;
+                fmt,
+                ptr::null(),
+                ptr::null_mut(),
+                0,
+                parts,
+                &sl,
+            )?;
             Ok(())
         };
         run_ffi(eb, _f)
@@ -792,18 +758,18 @@ pub(crate) fn merge_segments_simple(
     part_bytes: u64,
 ) -> Result<c_int, SiftError> {
     let fmt = sift_col_format_minor.load(Ordering::Relaxed);
-    merge_segments_rs(MergeSegmentsRsArgs {
+    merge_segments_rs(
         index,
-        schema_in: ptr::null(),
-        policy_in: ptr::null(),
-        pagg_in: ptr::null(),
+        ptr::null(),
+        ptr::null(),
+        ptr::null(),
         in_segs,
         n,
-        format_in: fmt,
-        freeze: ptr::null(),
-        freeze_arg: ptr::null_mut(),
+        fmt,
+        ptr::null(),
+        ptr::null_mut(),
         part_bytes,
-        window_parts: 1,
-        slice: ptr::null(),
-    })
+        1,
+        ptr::null(),
+    )
 }

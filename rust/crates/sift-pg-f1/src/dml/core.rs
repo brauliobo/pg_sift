@@ -735,27 +735,16 @@ pub(super) fn extend_wbuf_rs(
     unsafe { UnlockReleaseBuffer(next_buf) };
     Ok((blk, lk.vblock))
 }
-pub(crate) struct AppendRsArgs<'a0> {
-    pub(crate) rel: *mut sift_abi::HostRel,
-    pub(crate) st: *mut sift_abi::HostTableState,
-    pub(crate) mtup: *mut c_void,
-    pub(crate) xmin: u32,
-    pub(crate) cmin: u32,
-    pub(crate) token: u32,
-    pub(crate) tid_out: &'a0 mut CItemPointerData,
-    pub(crate) update: *mut c_void,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn append_rs(
-    AppendRsArgs {
-        rel,
-        st,
-        mtup,
-        xmin,
-        cmin,
-        token,
-        tid_out,
-        update,
-    }: AppendRsArgs<'_>,
+    rel: *mut sift_abi::HostRel,
+    st: *mut sift_abi::HostTableState,
+    mtup: *mut c_void,
+    xmin: u32,
+    cmin: u32,
+    token: u32,
+    tid_out: &mut CItemPointerData,
+    update: *mut c_void,
 ) -> Result<(), SiftError> {
     let t_len = tbl_q(crate::table::f2::leaf::Q_WAL_NEWLEN, mtup, ptr::null(), 0) as u32;
     let mut rec = CSiftTblRec {

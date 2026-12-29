@@ -302,16 +302,16 @@ pub unsafe fn sift_rs_f1_live_repair(
                     (core::ptr::null(), 0)
                 };
                 let written = host_out(false, |output, err| {
-                    sift_f1c_live_rewrite_page_try(crate::store::abi::F1cLiveRewritePageRsArgs {
-                        index: lv.index,
-                        blk: lv.first + i,
-                        generation: lv.seg_gen,
+                    sift_f1c_live_rewrite_page_try(
+                        lv.index,
+                        lv.first + i,
+                        lv.seg_gen,
                         nbytes,
-                        head_slice: h_ptr,
-                        head_len: h_len,
-                        written_out: output,
+                        h_ptr,
+                        h_len,
+                        output,
                         err,
-                    })
+                    )
                 })?;
                 if written {
                     w.audit.pages_written += 1;

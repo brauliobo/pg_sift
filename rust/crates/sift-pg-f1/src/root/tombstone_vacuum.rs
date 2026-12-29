@@ -373,7 +373,8 @@ unsafe fn find_replaced_rs(
         }
     }
 }
-struct TombReplacedRsArgs {
+#[allow(clippy::too_many_arguments)]
+unsafe fn tomb_replaced_rs(
     index: *mut sift_abi::HostRel,
     slot: *mut sift_abi::HostSlot,
     hatt: i16,
@@ -383,19 +384,6 @@ struct TombReplacedRsArgs {
     eblk: u32,
     eoff: u16,
     succ: u64,
-}
-unsafe fn tomb_replaced_rs(
-    TombReplacedRsArgs {
-        index,
-        slot,
-        hatt,
-        coll,
-        eq_finfo,
-        key,
-        eblk,
-        eoff,
-        succ,
-    }: TombReplacedRsArgs,
 ) -> Result<bool, SiftError> {
     let r_ga =
         unsafe { pg_leaf!(RootPage; i32s_0: 10, p0: slot, i32s_2: i32::from(hatt)).try_run()? };
@@ -420,31 +408,18 @@ unsafe fn tomb_replaced_rs(
     tomb_hold_impl(index, &ent)?;
     Ok(true)
 }
-pub(crate) struct SupProbeRsArgs {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) uoid: u32,
-    pub(crate) is_heap_am: bool,
-    pub(crate) attno: c_int,
-    pub(crate) hatt: i16,
-    pub(crate) values: *const usize,
-    pub(crate) new_blk: u32,
-    pub(crate) new_off: u16,
-    pub(crate) succ: u64,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sup_probe_rs(
-    SupProbeRsArgs {
-        index,
-        heap,
-        uoid,
-        is_heap_am,
-        attno,
-        hatt,
-        values,
-        new_blk,
-        new_off,
-        succ,
-    }: SupProbeRsArgs,
+    index: *mut sift_abi::HostRel,
+    heap: *mut sift_abi::HostRel,
+    uoid: u32,
+    is_heap_am: bool,
+    attno: c_int,
+    hatt: i16,
+    values: *const usize,
+    new_blk: u32,
+    new_off: u16,
+    succ: u64,
 ) -> Result<(bool, u32, u16), SiftError> {
     unsafe {
         let key = (*values.add((attno - 1) as usize)) as u64;
@@ -501,9 +476,9 @@ pub(crate) unsafe fn sup_probe_rs(
                             r_fh.b0
                         };
                         if hit
-                            && tomb_replaced_rs(TombReplacedRsArgs {
+                            && tomb_replaced_rs(
                                 index,
-                                slot: slot.cast(),
+                                slot.cast(),
                                 hatt,
                                 coll,
                                 eq_finfo,
@@ -511,7 +486,7 @@ pub(crate) unsafe fn sup_probe_rs(
                                 eblk,
                                 eoff,
                                 succ,
-                            })?
+                            )?
                         {
                             found = true;
                             old_blk = eblk;
@@ -568,9 +543,9 @@ pub(crate) unsafe fn sup_probe_rs(
                             }
                             let r_ft = pg_leaf!(RootPage; i32s_0: 9, p0: fetch, p1: snap, p2: slot, u32s_0: eblk, u32s_1: u32::from(eoff)).try_run()?;
                             if r_ft.b0
-                                && tomb_replaced_rs(TombReplacedRsArgs {
+                                && tomb_replaced_rs(
                                     index,
-                                    slot: slot.cast(),
+                                    slot.cast(),
                                     hatt,
                                     coll,
                                     eq_finfo,
@@ -578,7 +553,7 @@ pub(crate) unsafe fn sup_probe_rs(
                                     eblk,
                                     eoff,
                                     succ,
-                                })?
+                                )?
                             {
                                 found = true;
                                 old_blk = eblk;

@@ -13,7 +13,7 @@ use crate::build::pg::ops::{
     pg_mem_assert_within, pg_mem_budget, pg_mem_init_sub, pg_progress_update, pg_rel_nblocks,
     pg_test_phase_wait, pg_wt_begin, pg_wt_finish,
 };
-use crate::build::pg::run::{ColbBeginArgs, colb_begin, colb_end, colb_free, colb_scan_sb};
+use crate::build::pg::run::{colb_begin, colb_end, colb_free, colb_scan_sb};
 use crate::build::ranges::{sift_rs_colb_init_meta, sift_rs_colb_publish};
 use crate::build::run::{sift_rs_colb_budget, sift_rs_colb_segs_bound};
 use crate::common::check_host_st;
@@ -149,16 +149,16 @@ unsafe fn participate(
         let (next_p, scan_p, gate_p) = (rs.p1, rs.p2, rs.p3);
         let (part_nsegs, part_segs) = colp_part(parts, segcap, slot);
         let wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
-        let mut b = colb_begin(ColbBeginArgs {
+        let mut b = colb_begin(
             index,
             wt,
             budget,
-            segs: part_segs,
+            part_segs,
             segcap,
-            shared: true,
-            nslots: nlaunched + 1,
-            scopes: !is_conc,
-        })?;
+            true,
+            nlaunched + 1,
+            !is_conc,
+        )?;
         let run_res = (|| -> Result<f64, SiftError> {
             colb_scan_watch(scan_p);
             let (mut reltuples, mut sb) = (0.0f64, slot as u32);
@@ -506,16 +506,7 @@ pub(crate) unsafe fn bt_participate(
         let (next_p, scan_p, gate_p) = (rs.p1, rs.p2, rs.p3);
         let (part_nsegs, part_segs) = colp_part(parts, segcap, slot);
         let wt = pg_wt_begin(index, SIFT_WRITE_SHARED)?;
-        let mut b = colb_begin(ColbBeginArgs {
-            index,
-            wt,
-            budget,
-            segs: part_segs,
-            segcap,
-            shared: true,
-            nslots,
-            scopes: false,
-        })?;
+        let mut b = colb_begin(index, wt, budget, part_segs, segcap, true, nslots, false)?;
         let mut mt = SiftMemTrackerC::default();
         pg_mem_init_sub(&mut mt, c"col_build", b.cxt, pg_mem_budget(nslots))?;
         let run_res = (|| -> Result<f64, SiftError> {

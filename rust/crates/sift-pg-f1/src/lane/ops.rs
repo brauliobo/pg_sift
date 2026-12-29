@@ -34,8 +34,8 @@ pub(crate) mod prelude {
 }
 use self::prelude::*;
 pub(crate) use crate::lane::write::{
-    LaneGrowRsArgs, f1lt_lane_blocks_rs, f1lt_lane_refresh_rs, f1lt_lane_verify_cb_rs,
-    f1lt_seal_open_rs, lane_grow_rs, lane_lock_tail_rs,
+    f1lt_lane_blocks_rs, f1lt_lane_refresh_rs, f1lt_lane_verify_cb_rs, f1lt_seal_open_rs,
+    lane_grow_rs, lane_lock_tail_rs,
 };
 use crate::store::host::StoreCallback;
 use sift_pg_base::pg_leaf;
@@ -183,31 +183,18 @@ pub(crate) fn f1lt_read_next_blk_rs(
         SiftStatus::Ok
     }
 }
-pub(crate) struct F1ltLaneIterCopyRsArgs<'a0> {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) e: *const CSiftSegEntry,
-    pub(crate) blk: u32,
-    pub(crate) hdrsize: usize,
-    pub(crate) dst: *mut u8,
-    pub(crate) skip: Option<unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool>,
-    pub(crate) skip_arg: *mut c_void,
-    pub(crate) skipped_out: *mut bool,
-    pub(crate) next_out: *mut u32,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
-    F1ltLaneIterCopyRsArgs {
-        index,
-        e,
-        blk,
-        hdrsize,
-        dst,
-        skip,
-        skip_arg,
-        skipped_out,
-        next_out,
-        err,
-    }: F1ltLaneIterCopyRsArgs<'_>,
+    index: *mut sift_abi::HostRel,
+    e: *const CSiftSegEntry,
+    blk: u32,
+    hdrsize: usize,
+    dst: *mut u8,
+    skip: Option<unsafe extern "C" fn(*mut c_void, *mut c_void) -> bool>,
+    skip_arg: *mut c_void,
+    skipped_out: *mut bool,
+    next_out: *mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let seg = *e;
@@ -263,38 +250,26 @@ pub(crate) unsafe fn f1lt_lane_iter_copy_rs(
         SiftStatus::Ok
     }
 }
-pub(crate) struct F1ltLaneBulkdeletePageRsArgs<'a0, 'a1, 'a2> {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) blk: u32,
-    pub(crate) scratch: *mut u8,
-    pub(crate) collect:
-        unsafe extern "C" fn(*mut c_void, *mut c_void, *mut usize, *mut CItemPointerData) -> c_int,
-    pub(crate) flag: unsafe extern "C" fn(*mut c_void, usize),
-    pub(crate) arg: *mut c_void,
-    pub(crate) cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
-    pub(crate) cbstate: *mut c_void,
-    pub(crate) offs: *mut usize,
-    pub(crate) tids: *mut CItemPointerData,
-    pub(crate) live_added: &'a0 mut i64,
-    pub(crate) removed_out: &'a1 mut i64,
-    pub(crate) err: &'a2 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn f1lt_lane_bulkdelete_page_rs(
-    F1ltLaneBulkdeletePageRsArgs {
-        index,
-        blk,
-        scratch,
-        collect,
-        flag,
-        arg,
-        cb,
-        cbstate,
-        offs,
-        tids,
-        live_added,
-        removed_out,
-        err,
-    }: F1ltLaneBulkdeletePageRsArgs<'_, '_, '_>,
+    index: *mut sift_abi::HostRel,
+    blk: u32,
+    scratch: *mut u8,
+    collect: unsafe extern "C" fn(
+        *mut c_void,
+        *mut c_void,
+        *mut usize,
+        *mut CItemPointerData,
+    ) -> c_int,
+    flag: unsafe extern "C" fn(*mut c_void, usize),
+    arg: *mut c_void,
+    cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
+    cbstate: *mut c_void,
+    offs: *mut usize,
+    tids: *mut CItemPointerData,
+    live_added: &mut i64,
+    removed_out: &mut i64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut a = pg_leaf!(StoreCallback; n0: 2, p0: collect as *mut u8, p1: arg, p2: scratch, p3: offs, p4: tids);

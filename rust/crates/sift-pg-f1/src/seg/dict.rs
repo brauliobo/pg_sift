@@ -462,17 +462,7 @@ unsafe fn look_at(
                 } else {
                     lr.perm_at + perm_len
                 };
-                validate_dict_hash_and_sig(ValidateDictHashAndSigArgs {
-                    l,
-                    lr,
-                    hashed,
-                    hash_at,
-                    off,
-                    len,
-                    end,
-                    col,
-                    look_kind: 0,
-                })?;
+                validate_dict_hash_and_sig(l, lr, hashed, hash_at, off, len, end, col, 0)?;
                 lr.searchable = true;
                 if bisect && lr.n >= BISECT_MIN && head_cached() {
                     let bc: *mut SiftCBisectC = sift_cseg_bisect(seg.cast(), col).cast();
@@ -506,7 +496,7 @@ unsafe fn look_at(
                 )));
             } else {
                 let hash_at = (lr.blk_at + lr.blk_len).div_ceil(4) * 4;
-                validate_dict_hash_and_sig(ValidateDictHashAndSigArgs {
+                validate_dict_hash_and_sig(
                     l,
                     lr,
                     hashed,
@@ -515,8 +505,8 @@ unsafe fn look_at(
                     len,
                     end,
                     col,
-                    look_kind: if hashed { 1 } else { 2 },
-                })?;
+                    if hashed { 1 } else { 2 },
+                )?;
             }
         }
         if !lr.blocked {
@@ -527,29 +517,17 @@ unsafe fn look_at(
         Ok(l)
     }
 }
-struct ValidateDictHashAndSigArgs<'a0> {
+#[allow(clippy::too_many_arguments)]
+fn validate_dict_hash_and_sig(
     l: *mut DictLookC,
-    lr: &'a0 mut DictLookC,
+    lr: &mut DictLookC,
     hashed: bool,
     hash_at: u64,
     off: u64,
     len: u64,
-    end: u64,
+    mut end: u64,
     col: c_int,
     look_kind: c_int,
-}
-fn validate_dict_hash_and_sig(
-    ValidateDictHashAndSigArgs {
-        l,
-        lr,
-        hashed,
-        hash_at,
-        off,
-        len,
-        mut end,
-        col,
-        look_kind,
-    }: ValidateDictHashAndSigArgs<'_>,
 ) -> Result<(), SiftError> {
     if hashed {
         lr.hash_at = hash_at;

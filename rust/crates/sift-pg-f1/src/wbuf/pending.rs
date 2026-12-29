@@ -2,17 +2,16 @@ use crate::common::host_out;
 use crate::core::batch::SiftColRowC;
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::core_wbuf::{
-    WbufWriteRowImplArgs, encode_row_vec, sift_cwbuf_key_leaf, wbuf_flag_overflow_impl,
-    wbuf_limit_pages, wbuf_new_format, wbuf_payload_key, wbuf_ref_to_arena_impl, wbuf_refresh_impl,
+    encode_row_vec, sift_cwbuf_key_leaf, wbuf_flag_overflow_impl, wbuf_limit_pages,
+    wbuf_new_format, wbuf_payload_key, wbuf_ref_to_arena_impl, wbuf_refresh_impl,
     wbuf_write_row_impl,
 };
 use crate::wbuf::{
-    LaneSealTryArgs, PendWriteBatchTryArgs, SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_REF, SIFT_COLR_XMIN,
-    SIFT_LANES, SiftCWbufHintC, SiftLaneIterC, SiftLanePageHeadC, SiftSegEntryC, WbufKeyC,
-    lane_flag_sealed_try, lane_rotate_try, lane_seal_try, page_data, pend_check_slots_try,
-    pend_page_room, pend_write_batch_try, recsize, rel_locator, rel_schema_and_hint, rel_set_hint,
-    rel_tablespace, relid_by_filenumber_try, reloid_exists_try, seal_limit_try, wbuf_hs,
-    wbuf_rec_flags, wbuf_room,
+    SIFT_COL_FORMAT_WBUFKEY, SIFT_COLR_REF, SIFT_COLR_XMIN, SIFT_LANES, SiftCWbufHintC,
+    SiftLaneIterC, SiftLanePageHeadC, SiftSegEntryC, WbufKeyC, lane_flag_sealed_try,
+    lane_rotate_try, lane_seal_try, page_data, pend_check_slots_try, pend_page_room,
+    pend_write_batch_try, recsize, rel_locator, rel_schema_and_hint, rel_set_hint, rel_tablespace,
+    relid_by_filenumber_try, reloid_exists_try, seal_limit_try, wbuf_hs, wbuf_rec_flags, wbuf_room,
 };
 use core::cell::RefCell;
 use core::ffi::c_int;
@@ -266,18 +265,18 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
                     ptr::null()
                 };
                 let mut tail = 0u32;
-                crossed |= wbuf_write_row_impl(WbufWriteRowImplArgs {
+                crossed |= wbuf_write_row_impl(
                     index,
-                    h: &h,
+                    &h,
                     lane,
-                    cur_buf: tailbuf,
-                    tid: &first.tid,
-                    flags: first.flags,
-                    payload: rows.as_ptr().add(first.off),
-                    len: first.len,
-                    key: key_ptr,
-                    tail_out: &mut tail,
-                })?;
+                    tailbuf,
+                    &first.tid,
+                    first.flags,
+                    rows.as_ptr().add(first.off),
+                    first.len,
+                    key_ptr,
+                    &mut tail,
+                )?;
                 h.tail[lane as usize] = tail;
                 cur += PEND_HEAD + first.stored;
             } else {
@@ -323,18 +322,18 @@ unsafe fn pend_flush_slot(index: *mut HostRel, slot_idx: usize) -> Result<bool, 
                     room -= recsize(r.len);
                     end += PEND_HEAD + r.stored;
                 }
-                let tail = pend_write_batch_try(PendWriteBatchTryArgs {
+                let tail = pend_write_batch_try(
                     index,
-                    buf: tailbuf,
-                    hs: wbuf_hs(h.format),
-                    tids: batch_tids.as_ptr(),
-                    flags: batch_flags.as_ptr(),
-                    payloads: batch_pays.as_ptr(),
-                    lens: batch_lens.as_ptr(),
-                    keys: batch_keys.as_ptr(),
+                    tailbuf,
+                    wbuf_hs(h.format),
+                    batch_tids.as_ptr(),
+                    batch_flags.as_ptr(),
+                    batch_pays.as_ptr(),
+                    batch_lens.as_ptr(),
+                    batch_keys.as_ptr(),
                     has_keys,
-                    n: batch_tids.len() as i32,
-                })?;
+                    batch_tids.len() as i32,
+                )?;
                 h.tail[lane as usize] = tail;
                 cur = end;
             }
@@ -365,28 +364,16 @@ pub unsafe fn sift_rs_cwbuf_flush(index: *mut HostRel, out: *mut bool) -> Result
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCwbufPendArgs {
-    pub index: *mut HostRel,
-    pub h: *mut SiftCWbufHintC,
-    pub schema: *const SiftColSchema,
-    pub row: *const SiftColRowC,
-    pub xmin: u32,
-    pub is_ref: bool,
-    pub crossed: *mut bool,
-    pub out: *mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cwbuf_pend(
-    SiftRsCwbufPendArgs {
-        index,
-        h,
-        schema,
-        row,
-        xmin,
-        is_ref,
-        crossed,
-        out,
-    }: SiftRsCwbufPendArgs,
+    index: *mut HostRel,
+    h: *mut SiftCWbufHintC,
+    schema: *const SiftColSchema,
+    row: *const SiftColRowC,
+    xmin: u32,
+    is_ref: bool,
+    crossed: *mut bool,
+    out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         *crossed = false;
@@ -550,16 +537,16 @@ pub unsafe fn sift_rs_cwbuf_seal(
             seal_limit_try(index, limit_pages, output, eb)
         })?;
         sift_pg_base::guard::call_host(|__err| {
-            lane_seal_try(LaneSealTryArgs {
+            lane_seal_try(
                 index,
                 force,
-                hs: wbuf_hs(format),
+                wbuf_hs(format),
                 format,
                 limit,
-                quarter: false,
+                false,
                 out,
-                err: __err,
-            })
+                __err,
+            )
         })?;
         Ok(())
     }
@@ -581,29 +568,29 @@ pub unsafe fn sift_rs_cwbuf_seal_vacuum(
         wbuf_flush_for_read_impl(index)?;
         let lim = (wbuf_limit_pages(index) / 4).max((2 * SIFT_LANES) as u32);
         let mut seg_gen: u64 = host_out(0, |output, err| {
-            lane_seal_try(LaneSealTryArgs {
+            lane_seal_try(
                 index,
-                force: false,
-                hs: wbuf_hs(format),
+                false,
+                wbuf_hs(format),
                 format,
-                limit: lim,
-                quarter: false,
-                out: output,
+                lim,
+                false,
+                output,
                 err,
-            })
+            )
         })?;
         if seg_gen == 0 {
             sift_pg_base::guard::call_host(|__err| {
-                lane_seal_try(LaneSealTryArgs {
+                lane_seal_try(
                     index,
-                    force: true,
-                    hs: wbuf_hs(format),
+                    true,
+                    wbuf_hs(format),
                     format,
-                    limit: 0,
-                    quarter: true,
-                    out: &mut seg_gen,
-                    err: __err,
-                })
+                    0,
+                    true,
+                    &mut seg_gen,
+                    __err,
+                )
             })?;
         }
         *out = seg_gen;

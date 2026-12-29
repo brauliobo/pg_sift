@@ -17,7 +17,7 @@ use crate::pg::mcxt::host_mcxt_reset;
 use crate::seg::SiftColSegmentC;
 use crate::seg::core_exports::cseg_live_rows;
 use crate::seg::dict::cseg_dict_release_impl;
-use crate::seg::maint::{DecodeUnitImplArgs, decode_unit_impl};
+use crate::seg::maint::decode_unit_impl;
 use crate::seg_write::ColSegWriter as SiftColSegWriterC;
 use crate::table::col::api::SiftColSchema;
 use core::cmp::Ordering;
@@ -133,16 +133,16 @@ impl MergeSrc {
                             inp.next_unit += 1;
                             let nr = (*(*inp.seg).sbdir.add(u as usize)).nrows;
                             sift_cbatch_reserve(b, nr);
-                            decode_unit_impl(DecodeUnitImplArgs {
-                                seg: inp.seg,
+                            decode_unit_impl(
+                                inp.seg,
                                 u,
-                                dst: b,
-                                want: ptr::null(),
-                                rows: ptr::null(),
-                                m: 0,
-                                freeze: self.freeze,
-                                arg: self.freeze_arg,
-                            })?;
+                                b,
+                                ptr::null(),
+                                ptr::null(),
+                                0,
+                                self.freeze,
+                                self.freeze_arg,
+                            )?;
                         }
                     } else {
                         let one = sift_cbatch_create(self.cx, self.ctx.schema);
@@ -154,16 +154,16 @@ impl MergeSrc {
                         while inp.next_unit < nsb {
                             let u = inp.next_unit;
                             inp.next_unit += 1;
-                            decode_unit_impl(DecodeUnitImplArgs {
-                                seg: inp.seg,
+                            decode_unit_impl(
+                                inp.seg,
                                 u,
-                                dst: one,
-                                want: ptr::null(),
-                                rows: ptr::null(),
-                                m: 0,
-                                freeze: self.freeze,
-                                arg: self.freeze_arg,
-                            })?;
+                                one,
+                                ptr::null(),
+                                ptr::null(),
+                                0,
+                                self.freeze,
+                                self.freeze_arg,
+                            )?;
                             let nr = (*one).nrows;
                             for r in 0..nr {
                                 sift_r3_ord_batch_add_from(b, one, r)?;
@@ -277,16 +277,16 @@ impl MergeSrc {
                     self.inputs_vec[idx].next_unit += 1;
                     let old = sift_r3_mcxt_switch(self.scratch);
                     let res = (|| -> Result<(), SiftError> {
-                        decode_unit_impl(DecodeUnitImplArgs {
-                            seg: self.inputs_vec[idx].seg,
+                        decode_unit_impl(
+                            self.inputs_vec[idx].seg,
                             u,
-                            dst: one,
-                            want: ptr::null(),
-                            rows: ptr::null(),
-                            m: 0,
-                            freeze: self.freeze,
-                            arg: self.freeze_arg,
-                        })?;
+                            one,
+                            ptr::null(),
+                            ptr::null(),
+                            0,
+                            self.freeze,
+                            self.freeze_arg,
+                        )?;
                         let nr = (*one).nrows;
                         let bounded = self.inputs_vec[idx].bounded;
                         for r in 0..nr {
@@ -538,53 +538,29 @@ impl MergeSrc {
         }
     }
 }
-pub(crate) struct ColkMergeRsArgs {
-    pub(crate) w: *mut SiftColSegWriterC,
-    pub(crate) ent: *const SiftSegEntry,
-    pub(crate) seg: *const *mut SiftColSegmentC,
-    pub(crate) n: c_int,
-    pub(crate) freeze: *const c_void,
-    pub(crate) freeze_arg: *mut c_void,
-    pub(crate) schema: *const SiftColSchema,
-    pub(crate) leaf: *const c_int,
-    pub(crate) nleaf: c_int,
-    pub(crate) unit_rows: u32,
-    pub(crate) memory_kb: u64,
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) cutfn: Option<crate::order::ColCutFnRs>,
-    pub(crate) cutarg: *mut c_void,
-    pub(crate) slice: c_int,
-    pub(crate) nslices: c_int,
-    pub(crate) unit_base: u32,
-    pub(crate) stream: *const bool,
-    pub(crate) win: *const SiftColWindowC,
-    pub(crate) sorted: *mut c_void,
-    pub(crate) inputs: *mut SiftMemTrackerC,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn colk_merge_rs(
-    ColkMergeRsArgs {
-        w,
-        ent,
-        seg,
-        n,
-        freeze,
-        freeze_arg,
-        schema,
-        leaf,
-        nleaf,
-        unit_rows,
-        memory_kb,
-        cx,
-        cutfn,
-        cutarg,
-        slice,
-        nslices,
-        unit_base,
-        stream,
-        win,
-        sorted,
-        inputs,
-    }: ColkMergeRsArgs,
+    w: *mut SiftColSegWriterC,
+    ent: *const SiftSegEntry,
+    seg: *const *mut SiftColSegmentC,
+    n: c_int,
+    freeze: *const c_void,
+    freeze_arg: *mut c_void,
+    schema: *const SiftColSchema,
+    leaf: *const c_int,
+    nleaf: c_int,
+    unit_rows: u32,
+    memory_kb: u64,
+    cx: *mut HostMemCtx,
+    cutfn: Option<crate::order::ColCutFnRs>,
+    cutarg: *mut c_void,
+    slice: c_int,
+    nslices: c_int,
+    unit_base: u32,
+    stream: *const bool,
+    win: *const SiftColWindowC,
+    sorted: *mut c_void,
+    inputs: *mut SiftMemTrackerC,
 ) -> Result<c_int, SiftError> {
     unsafe {
         let ctx = OrderCtxC {
@@ -721,80 +697,36 @@ pub(crate) unsafe fn colk_merge_rs(
         res
     }
 }
-pub(crate) struct SiftRsColkMergeArgs<'a0> {
-    pub(crate) w: *mut SiftColSegWriterC,
-    pub(crate) ent: *const SiftSegEntry,
-    pub(crate) seg: *const *mut SiftColSegmentC,
-    pub(crate) n: c_int,
-    pub(crate) freeze: *const c_void,
-    pub(crate) freeze_arg: *mut c_void,
-    pub(crate) schema: *const SiftColSchema,
-    pub(crate) leaf: *const c_int,
-    pub(crate) nleaf: c_int,
-    pub(crate) unit_rows: u32,
-    pub(crate) memory_kb: u64,
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) _cutfn: *const c_void,
-    pub(crate) cutarg: *mut c_void,
-    pub(crate) slice: c_int,
-    pub(crate) nslices: c_int,
-    pub(crate) unit_base: u32,
-    pub(crate) stream: *const bool,
-    pub(crate) win: *const SiftColWindowC,
-    pub(crate) sorted: *mut c_void,
-    pub(crate) inputs: *mut SiftMemTrackerC,
-    pub(crate) out: &'a0 mut c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colk_merge(
-    SiftRsColkMergeArgs {
-        w,
-        ent,
-        seg,
-        n,
-        freeze,
-        freeze_arg,
-        schema,
-        leaf,
-        nleaf,
-        unit_rows,
-        memory_kb,
-        cx,
-        _cutfn,
-        cutarg,
-        slice,
-        nslices,
-        unit_base,
-        stream,
-        win,
-        sorted,
-        inputs,
-        out,
-    }: SiftRsColkMergeArgs<'_>,
+    w: *mut SiftColSegWriterC,
+    ent: *const SiftSegEntry,
+    seg: *const *mut SiftColSegmentC,
+    n: c_int,
+    freeze: *const c_void,
+    freeze_arg: *mut c_void,
+    schema: *const SiftColSchema,
+    leaf: *const c_int,
+    nleaf: c_int,
+    unit_rows: u32,
+    memory_kb: u64,
+    cx: *mut HostMemCtx,
+    _cutfn: *const c_void,
+    cutarg: *mut c_void,
+    slice: c_int,
+    nslices: c_int,
+    unit_base: u32,
+    stream: *const bool,
+    win: *const SiftColWindowC,
+    sorted: *mut c_void,
+    inputs: *mut SiftMemTrackerC,
+    out: &mut c_int,
 ) -> Result<(), SiftError> {
     let units = unsafe {
-        colk_merge_rs(ColkMergeRsArgs {
-            w,
-            ent,
-            seg,
-            n,
-            freeze,
-            freeze_arg,
-            schema,
-            leaf,
-            nleaf,
-            unit_rows,
-            memory_kb,
-            cx,
-            cutfn: None,
-            cutarg,
-            slice,
-            nslices,
-            unit_base,
-            stream,
-            win,
-            sorted,
-            inputs,
-        })?
+        colk_merge_rs(
+            w, ent, seg, n, freeze, freeze_arg, schema, leaf, nleaf, unit_rows, memory_kb, cx,
+            None, cutarg, slice, nslices, unit_base, stream, win, sorted, inputs,
+        )?
     };
     *out = units;
     Ok(())

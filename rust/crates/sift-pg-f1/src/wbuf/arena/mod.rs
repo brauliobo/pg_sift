@@ -29,7 +29,6 @@ pub const ARENA_SLOT_PAGES: usize = ARENA_DIR_PAGES + ARENA_DATA_PAGES;
 pub const ARENA_HEADROOM: usize = 256 << 10;
 const ARENA_GROW_RETRY_MS: i64 = 1000;
 /// Exact C-ABI mirror of `ArenaSlot` (64 bytes, align 8).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ArenaSlotC {
     pub used: bool,

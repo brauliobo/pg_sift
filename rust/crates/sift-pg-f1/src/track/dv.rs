@@ -32,10 +32,10 @@ pub struct DvCutInitC {
     pub cut_def_ptr: *const c_void,
 }
 use super::transaction_hooks::{
-    SiftR3DvDirReadArgs, SiftR3DvEncodeIntoArgs, SiftR3DvSlotCutValArgs, sift_r3_dv_addr_idx_make,
-    sift_r3_dv_append_many, sift_r3_dv_dir_free, sift_r3_dv_dir_read, sift_r3_dv_encode_into,
-    sift_r3_dv_init, sift_r3_dv_lock_tomb, sift_r3_dv_mem_begin, sift_r3_dv_mem_check,
-    sift_r3_dv_slot_cut_val, sift_r3_dv_stamp_format, sift_r3_dv_test_phase_wait,
+    sift_r3_dv_addr_idx_make, sift_r3_dv_append_many, sift_r3_dv_dir_free, sift_r3_dv_dir_read,
+    sift_r3_dv_encode_into, sift_r3_dv_init, sift_r3_dv_lock_tomb, sift_r3_dv_mem_begin,
+    sift_r3_dv_mem_check, sift_r3_dv_slot_cut_val, sift_r3_dv_stamp_format,
+    sift_r3_dv_test_phase_wait,
 };
 #[derive(Debug)]
 pub struct SiftColDeadRs {
@@ -99,19 +99,19 @@ unsafe extern "C" fn found_unit_cb(
             return;
         }
         let mut eb = SiftErrBuf::default();
-        let st = sift_r3_dv_encode_into(SiftR3DvEncodeIntoArgs {
-            slots_ptr: &mut f.slots,
-            nslots: &mut f.nslots,
-            capslots: &mut f.capslots,
-            mcxt: f.mcxt,
-            seg_gen: f.seg_gen,
-            unit: u,
-            xid: f.xid,
-            cid: f.cid,
+        let st = sift_r3_dv_encode_into(
+            &mut f.slots,
+            &mut f.nslots,
+            &mut f.capslots,
+            f.mcxt,
+            f.seg_gen,
+            u,
+            f.xid,
+            f.cid,
             rows,
             nrows,
-            _eb: &mut eb,
-        });
+            &mut eb,
+        );
         if let Err(e) = check_host_st(st, &eb) {
             f.err = Some(e);
             return;
@@ -139,19 +139,19 @@ impl SiftColDeadRs {
         let mut partial = false;
         let mut segs = ptr::null_mut();
         let nsegs: c_int = host_out(0, |output, err| unsafe {
-            sift_r3_dv_dir_read(SiftR3DvDirReadArgs {
-                index: self.index,
-                cut_leaf: self.cut_leaf,
-                has_val: self.cut_value,
-                has_null: self.cut_null,
-                lo: self.cut_lo,
-                hi: self.cut_hi,
-                out_snap: &mut snap,
-                out_partial: &mut partial,
-                out_segs: &mut segs,
-                out_nsegs: output,
-                eb: err,
-            })
+            sift_r3_dv_dir_read(
+                self.index,
+                self.cut_leaf,
+                self.cut_value,
+                self.cut_null,
+                self.cut_lo,
+                self.cut_hi,
+                &mut snap,
+                &mut partial,
+                &mut segs,
+                output,
+                err,
+            )
         })?;
         Ok((snap, partial, segs, nsegs.max(0) as usize))
     }
@@ -399,16 +399,16 @@ pub unsafe fn sift_rs_col_dead_note_row(
         }
         let mut isnull = false;
         let val: i64 = host_out(0, |output, err| {
-            sift_r3_dv_slot_cut_val(SiftR3DvSlotCutValArgs {
-                slot: old.cast(),
+            sift_r3_dv_slot_cut_val(
+                old.cast(),
                 upto,
-                cut_att: st.cut_att,
-                cut_def: st.cut_def_ptr,
-                cut_name: st.cut_name,
-                out_isnull: &mut isnull,
-                out_val: output,
-                eb: err,
-            })
+                st.cut_att,
+                st.cut_def_ptr,
+                st.cut_name,
+                &mut isnull,
+                output,
+                err,
+            )
         })?;
         if isnull {
             st.cut_null = true;

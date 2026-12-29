@@ -138,7 +138,8 @@ unsafe fn journal_record(
         Ok(true)
     }
 }
-struct JournalRowArgs {
+#[allow(clippy::too_many_arguments)]
+unsafe fn journal_row(
     index: *mut HostRel,
     heap: *mut HostRel,
     kind: u16,
@@ -146,19 +147,7 @@ struct JournalRowArgs {
     isnull: bool,
     tagkey: usize,
     tagnull: bool,
-    flags: u16,
-}
-unsafe fn journal_row(
-    JournalRowArgs {
-        index,
-        heap,
-        kind,
-        key,
-        isnull,
-        tagkey,
-        tagnull,
-        mut flags,
-    }: JournalRowArgs,
+    mut flags: u16,
 ) -> Result<(), SiftError> {
     unsafe {
         let im = rel_meta_info(index)?;
@@ -595,16 +584,16 @@ pub unsafe extern "C" fn sift_conn_ended_row(
                 tag = rt.u64s_0 as usize;
                 tagnull = rt.b0;
             }
-            journal_row(JournalRowArgs {
+            journal_row(
                 index,
                 heap,
-                kind: SIFT_TOMB_KEYCHG as u16,
+                SIFT_TOMB_KEYCHG as u16,
                 key,
                 isnull,
-                tagkey: tag,
+                tag,
                 tagnull,
-                flags: if hot { SIFT_TOMB_KEY_WITNESS } else { 0 },
-            })
+                if hot { SIFT_TOMB_KEY_WITNESS } else { 0 },
+            )
         });
     }
 }
@@ -629,16 +618,16 @@ pub unsafe extern "C" fn sift_conn_added_row(
                     }
                 }
             }
-            journal_row(JournalRowArgs {
+            journal_row(
                 index,
                 heap,
-                kind: SIFT_TOMB_KEYADD as u16,
-                key: *values,
-                isnull: *isnull,
-                tagkey: tag,
+                SIFT_TOMB_KEYADD as u16,
+                *values,
+                *isnull,
+                tag,
                 tagnull,
-                flags: 0,
-            })
+                0,
+            )
         });
     }
 }

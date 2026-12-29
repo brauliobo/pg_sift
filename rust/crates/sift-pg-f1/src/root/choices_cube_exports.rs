@@ -55,33 +55,19 @@ pub(crate) unsafe fn sift_rs_ch_filter_point_tid(
         write_cstr(&shown, out, cap)
     }
 }
-pub(crate) struct SiftRsChFormatNoticeArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) name: *const c_char,
-    pub(crate) kind_bits: &'a0 [c_int],
-    pub(crate) choices: &'a1 [*const c_char],
-    pub(crate) values: &'a2 [*const c_char],
-    pub(crate) n: c_int,
-    pub(crate) head_buf: *mut c_char,
-    pub(crate) head_cap: usize,
-    pub(crate) head_need_out: &'a3 mut usize,
-    pub(crate) detail_buf: *mut c_char,
-    pub(crate) detail_cap: usize,
-    pub(crate) detail_need_out: &'a4 mut usize,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_ch_format_notice(
-    SiftRsChFormatNoticeArgs {
-        name,
-        kind_bits,
-        choices,
-        values,
-        n,
-        head_buf,
-        head_cap,
-        head_need_out,
-        detail_buf,
-        detail_cap,
-        detail_need_out,
-    }: SiftRsChFormatNoticeArgs<'_, '_, '_, '_, '_>,
+    name: *const c_char,
+    kind_bits: &[c_int],
+    choices: &[*const c_char],
+    values: &[*const c_char],
+    n: c_int,
+    head_buf: *mut c_char,
+    head_cap: usize,
+    head_need_out: &mut usize,
+    detail_buf: *mut c_char,
+    detail_cap: usize,
+    detail_need_out: &mut usize,
 ) -> bool {
     unsafe {
         let nu = n.max(0) as usize;
@@ -106,53 +92,29 @@ pub(crate) unsafe fn sift_rs_ch_format_notice(
         true
     }
 }
-pub(crate) struct SiftRsColFormatCapsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
-    pub(crate) units: u32,
-    pub(crate) sets_units: u32,
-    pub(crate) pres_units: u32,
-    pub(crate) rows_units: u32,
-    pub(crate) fixed: bool,
-    pub(crate) keyauto: bool,
-    pub(crate) ndims: c_int,
-    pub(crate) dim_labels: &'a0 [*const c_char],
-    pub(crate) with_dim: &'a1 [u32],
-    pub(crate) ncols: c_int,
-    pub(crate) col_labels: &'a2 [*const c_char],
-    pub(crate) col_pres: &'a3 [bool],
-    pub(crate) bloom: &'a4 [u32],
-    pub(crate) no_set: &'a5 [u32],
-    pub(crate) no_pres: &'a6 [u32],
-    pub(crate) nrolls: c_int,
-    pub(crate) roll_labels: &'a7 [*const c_char],
-    pub(crate) roll_is_rows: &'a8 [bool],
-    pub(crate) with_roll: &'a9 [u32],
-    pub(crate) out_buf: *mut c_char,
-    pub(crate) out_cap: usize,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_format_caps(
-    SiftRsColFormatCapsArgs {
-        units,
-        sets_units,
-        pres_units,
-        rows_units,
-        fixed,
-        keyauto,
-        ndims,
-        dim_labels,
-        with_dim,
-        ncols,
-        col_labels,
-        col_pres,
-        bloom,
-        no_set,
-        no_pres,
-        nrolls,
-        roll_labels,
-        roll_is_rows,
-        with_roll,
-        out_buf,
-        out_cap,
-    }: SiftRsColFormatCapsArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    units: u32,
+    sets_units: u32,
+    pres_units: u32,
+    rows_units: u32,
+    fixed: bool,
+    keyauto: bool,
+    ndims: c_int,
+    dim_labels: &[*const c_char],
+    with_dim: &[u32],
+    ncols: c_int,
+    col_labels: &[*const c_char],
+    col_pres: &[bool],
+    bloom: &[u32],
+    no_set: &[u32],
+    no_pres: &[u32],
+    nrolls: c_int,
+    roll_labels: &[*const c_char],
+    roll_is_rows: &[bool],
+    with_roll: &[u32],
+    out_buf: *mut c_char,
+    out_cap: usize,
 ) -> usize {
     unsafe {
         let _nd = ndims.max(0) as usize;

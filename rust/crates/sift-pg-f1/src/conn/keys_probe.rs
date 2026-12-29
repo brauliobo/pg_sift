@@ -237,28 +237,16 @@ pub unsafe fn sift_rs_probe_seen_new(
         crate::guard::run_ffi(err, _f)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsConnProbeBatchLoopArgs {
-    pub probe: *mut c_void,
-    pub scan: *mut sift_abi::HostIndexScan,
-    pub seen_ptr: *mut c_void,
-    pub keys: *const i64,
-    pub nulls: *const u64,
-    pub nrows: u32,
-    pub one: *mut bool,
-    pub err: *mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_conn_probe_batch_loop(
-    SiftRsConnProbeBatchLoopArgs {
-        probe,
-        scan,
-        seen_ptr,
-        keys,
-        nulls,
-        nrows,
-        one,
-        err,
-    }: SiftRsConnProbeBatchLoopArgs,
+    probe: *mut c_void,
+    scan: *mut sift_abi::HostIndexScan,
+    seen_ptr: *mut c_void,
+    keys: *const i64,
+    nulls: *const u64,
+    nrows: u32,
+    one: *mut bool,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let _f = || {

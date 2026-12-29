@@ -112,7 +112,7 @@ unsafe fn un_heap_elems(
         let elems = rd.4.cast::<u64>();
         let nulls = rd.5.cast::<bool>();
         let et0 = st.etype[0];
-        let el_type = { (*st.el).r#type };
+        let el_type = (*st.el).r#type;
         let old = mcxt_switch(u.bcx);
         let alloc_res = (|| -> Result<(*mut u8, *mut u64), SiftError> {
             let data = palloc_cur(nel.max(1) * sift_gather_width(et0) + 64, true)?;

@@ -4,9 +4,8 @@ use crate::abi::bm::{
 };
 use crate::build::choices::sift_rs_bld_minor_lib;
 use crate::build::choices_orch::{
-    SiftMsgRowC, SiftRsChDeriveOrderArraysArgs, SiftRsChDeriveOrderLayoutArgs,
-    sift_rs_ch_derive_key_overflow, sift_rs_ch_derive_order_arrays, sift_rs_ch_derive_order_layout,
-    sift_rs_ch_find_msg_row, sift_rs_ch_help_run,
+    SiftMsgRowC, sift_rs_ch_derive_key_overflow, sift_rs_ch_derive_order_arrays,
+    sift_rs_ch_derive_order_layout, sift_rs_ch_find_msg_row, sift_rs_ch_help_run,
 };
 use crate::build::pg::choices_par;
 use crate::build::pg::choices_par::{
@@ -17,8 +16,8 @@ use crate::build::{SIFT_CHOICE_ALL, SIFT_CHOICE_AUTO, SIFT_CHOICE_CAP};
 use crate::host::sift_agg_refusal_row;
 use crate::root::am::SIFT_COL_FORMAT_MINOR;
 use crate::root::choices_cube_exports::{
-    SiftRsChFormatNoticeArgs, sift_rs_ch_after_auto_off, sift_rs_ch_filter_point_tid,
-    sift_rs_ch_format_notice, sift_rs_ch_kind_bit, sift_rs_ch_split_paths,
+    sift_rs_ch_after_auto_off, sift_rs_ch_filter_point_tid, sift_rs_ch_format_notice,
+    sift_rs_ch_kind_bit, sift_rs_ch_split_paths,
 };
 use crate::seg::SiftColLeafStatsC;
 use crate::table::col::api::SiftColDef;
@@ -275,23 +274,23 @@ fn derive_all(
                 let ls = d.stats()?;
                 let (mut val, mut cost) = (ptr::null_mut(), ptr::null_mut());
                 let mut minor: c_int = 0;
-                if sift_rs_ch_derive_order_arrays(SiftRsChDeriveOrderArraysArgs {
-                    mcxt: d.mcxt,
+                if sift_rs_ch_derive_order_arrays(
+                    d.mcxt,
                     index,
                     heap,
-                    defs: d.defs_cols,
-                    ncols: d.defs_ncols,
+                    d.defs_cols,
+                    d.defs_ncols,
                     ls,
                     al,
                     ga,
-                    gl_raw: gl,
-                    leaf_name_cb: sift_cpg_ch_leaf_name,
-                    chunks_cb: sift_cpg_ch_chunks,
-                    group_reason_cb: sift_cpg_ch_grp_reason,
-                    out_val: &mut val,
-                    out_cost: &mut cost,
-                    out_minor: &mut minor,
-                }) {
+                    gl,
+                    sift_cpg_ch_leaf_name,
+                    sift_cpg_ch_chunks,
+                    sift_cpg_ch_grp_reason,
+                    &mut val,
+                    &mut cost,
+                    &mut minor,
+                ) {
                     let id = if al {
                         c"order-array-auto"
                     } else {
@@ -307,19 +306,19 @@ fn derive_all(
                 if !oa_opt.is_empty() {
                     let (mut lval, mut lcost) = (ptr::null_mut(), ptr::null_mut());
                     let mut lminor: c_int = 0;
-                    if sift_rs_ch_derive_order_layout(SiftRsChDeriveOrderLayoutArgs {
-                        mcxt: d.mcxt,
+                    if sift_rs_ch_derive_order_layout(
+                        d.mcxt,
                         index,
-                        defs: d.defs_cols,
-                        ncols: d.defs_ncols,
+                        d.defs_cols,
+                        d.defs_ncols,
                         ls,
-                        explicit_opt: explicit_layout,
-                        leaf_name_cb: sift_cpg_ch_leaf_name,
-                        chunks_cb: sift_cpg_ch_chunks,
-                        out_val: &mut lval,
-                        out_cost: &mut lcost,
-                        out_minor: &mut lminor,
-                    }) {
+                        explicit_layout,
+                        sift_cpg_ch_leaf_name,
+                        sift_cpg_ch_chunks,
+                        &mut lval,
+                        &mut lcost,
+                        &mut lminor,
+                    ) {
                         if lminor > 0 {
                             d.need_minor(lminor, c"order-layout")?;
                         }
@@ -471,34 +470,34 @@ pub(crate) fn choices_say_impl(
             vals.push(f.value.as_ptr());
         }
         let (mut hneed, mut dneed) = (0usize, 0usize);
-        if sift_rs_ch_format_notice(SiftRsChFormatNoticeArgs {
+        if sift_rs_ch_format_notice(
             name,
-            kind_bits: opt_slice(kbits.as_ptr(), (found.len() as i32).max(0) as usize),
-            choices: opt_slice(chs.as_ptr(), (found.len() as i32).max(0) as usize),
-            values: opt_slice(vals.as_ptr(), (found.len() as i32).max(0) as usize),
-            n: found.len() as i32,
-            head_buf: ptr::null_mut(),
-            head_cap: 0,
-            head_need_out: &mut hneed,
-            detail_buf: ptr::null_mut(),
-            detail_cap: 0,
-            detail_need_out: &mut dneed,
-        }) {
+            opt_slice(kbits.as_ptr(), (found.len() as i32).max(0) as usize),
+            opt_slice(chs.as_ptr(), (found.len() as i32).max(0) as usize),
+            opt_slice(vals.as_ptr(), (found.len() as i32).max(0) as usize),
+            found.len() as i32,
+            ptr::null_mut(),
+            0,
+            &mut hneed,
+            ptr::null_mut(),
+            0,
+            &mut dneed,
+        ) {
             let mut head = vec![0u8; hneed.max(1)];
             let mut detail = vec![0u8; dneed.max(1)];
-            sift_rs_ch_format_notice(SiftRsChFormatNoticeArgs {
+            sift_rs_ch_format_notice(
                 name,
-                kind_bits: opt_slice(kbits.as_ptr(), (found.len() as i32).max(0) as usize),
-                choices: opt_slice(chs.as_ptr(), (found.len() as i32).max(0) as usize),
-                values: opt_slice(vals.as_ptr(), (found.len() as i32).max(0) as usize),
-                n: found.len() as i32,
-                head_buf: head.as_mut_ptr().cast(),
-                head_cap: head.len(),
-                head_need_out: &mut hneed,
-                detail_buf: detail.as_mut_ptr().cast(),
-                detail_cap: detail.len(),
-                detail_need_out: &mut dneed,
-            });
+                opt_slice(kbits.as_ptr(), (found.len() as i32).max(0) as usize),
+                opt_slice(chs.as_ptr(), (found.len() as i32).max(0) as usize),
+                opt_slice(vals.as_ptr(), (found.len() as i32).max(0) as usize),
+                found.len() as i32,
+                head.as_mut_ptr().cast(),
+                head.len(),
+                &mut hneed,
+                detail.as_mut_ptr().cast(),
+                detail.len(),
+                &mut dneed,
+            );
             let mut say = choices_par::FinalLayout {
                 arg0: index.cast(),
                 arg1: name.cast(),

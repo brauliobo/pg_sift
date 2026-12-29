@@ -2,7 +2,7 @@ use crate::build::btree_reuse;
 use crate::build::choose::{
     sift_rs_bld_choose_source, sift_rs_bld_heap_floor_us, sift_rs_bld_old_us,
 };
-use crate::build::orch::{SiftRsColbFormatChooseDetailArgs, sift_rs_colb_format_choose_detail};
+use crate::build::orch::sift_rs_colb_format_choose_detail;
 use crate::build::pg::entry;
 use crate::build::run::sift_rs_colb_budget;
 use crate::build::{
@@ -152,22 +152,22 @@ fn choose_plan(
         #[cfg(feature = "testing")]
         sift_test_col_build_spill_said.store(i32::from(sp_leaves > 0), Ordering::Relaxed);
         let det_s = unsafe {
-            sift_rs_colb_format_choose_detail(SiftRsColbFormatChooseDetailArgs {
-                mcxt: plan_cx,
+            sift_rs_colb_format_choose_detail(
+                plan_cx,
                 os,
-                has_old: !plan.old.is_null(),
+                !plan.old.is_null(),
                 old_rows,
                 old_blocks,
                 old_us,
                 old_refusal,
-                has_bt: !btree.is_null(),
+                !btree.is_null(),
                 bt_name,
                 bt_reads,
                 bt_rand_reads,
                 bt_rand_us,
                 bt_measured,
                 bt_us,
-                participants: plan.participants,
+                plan.participants,
                 bt_be_us,
                 ranges,
                 heap_priced,
@@ -176,7 +176,7 @@ fn choose_plan(
                 heap_us,
                 btrees,
                 sp_leaves,
-            })
+            )
         };
         let mut say = sift_pg_base::req!(btree_reuse::FinalName; arg0: index.cast(), arg1: det_s.cast(), arg2: bt_name.cast_mut().cast(), number0: i64::from(plan.source), flag0: no_room);
         say.metric0 = heap_mb;

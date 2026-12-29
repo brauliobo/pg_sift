@@ -298,7 +298,7 @@ fn cal_test_at(t: &SiftF1CalTestC, v: i64, isnull: bool) -> Result<bool, SiftErr
         Ok(rb.b0)
     }
 }
-unsafe extern "C" fn ph_cal_passes(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> bool {
+unsafe fn ph_cal_passes(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> bool {
     let mut out = false;
     unsafe {
         pg_global::result(|| {
@@ -316,7 +316,7 @@ unsafe extern "C" fn ph_cal_passes(cal: *mut c_void, h: *const SiftSrcHistC, r: 
     }
     out
 }
-unsafe extern "C" fn ph_cal_cell(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> c_int {
+unsafe fn ph_cal_cell(cal: *mut c_void, h: *const SiftSrcHistC, r: u32) -> c_int {
     let mut out = SF1V_SOME;
     unsafe {
         pg_global::result(|| {
@@ -334,23 +334,17 @@ unsafe extern "C" fn ph_cal_cell(cal: *mut c_void, h: *const SiftSrcHistC, r: u3
     }
     out
 }
-unsafe extern "C" fn ph_cal_next(grain: c_int, day: i64) -> i64 {
+unsafe fn ph_cal_next(grain: c_int, day: i64) -> i64 {
     sift_cpagg_cal_cell(grain, day)
 }
-unsafe extern "C" fn ph_text_bytes(tp: *const c_void, p: *mut *const u8, len: *mut u32) {
+unsafe fn ph_text_bytes(tp: *const c_void, p: *mut *const u8, len: *mut u32) {
     unsafe {
         let r = (pg::scan_datum_get_text_pp(tp as usize as u64)).unwrap_or_default();
         *p = r.0.cast();
         *len = r.1;
     }
 }
-unsafe extern "C" fn ph_varstr_cmp(
-    a: *const u8,
-    al: c_int,
-    b: *const u8,
-    bl: c_int,
-    coll: u32,
-) -> c_int {
+unsafe fn ph_varstr_cmp(a: *const u8, al: c_int, b: *const u8, bl: c_int, coll: u32) -> c_int {
     let mut r = pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 6, p0: a.cast_mut(), p1: b.cast_mut(), i32s_2: al, i32s_3: bl, u32s_0: coll);
     let _ = unsafe { r.try_call() };
     r.i32s_2

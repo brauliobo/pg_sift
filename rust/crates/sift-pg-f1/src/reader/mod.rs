@@ -1,10 +1,9 @@
 use crate::abi::ws::{
     SIFT_COLO_NOACL, SIFT_COLO_POINT_ROWS, SIFT_COLO_POINTS, SIFT_SRC_CAL, SIFT_SRC_PAD,
     SIFT_SRCZONE_MAX, SiftAggGranCountsC, SiftCHeadEntC, SiftColVecC, SiftColZoneC, SiftF1IdxC,
-    SiftRsColBeginZonesArgs, SiftRsColOpenArgs, SiftRsColUnitFilterInlineTextArgs,
-    SiftRsColUnitSegRangeArgs, SiftSrcBufC, SiftSrcDictC, SiftSrcHistC, SiftSrcLeafBufC,
-    SiftSrcPresenceC, SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC, SiftSrcUnitC,
-    SiftSrcVecC, SiftSrcWideC, SiftSrcZoneC, allocset_create, col_maint_tick_try,
+    SiftRsColBeginZonesArgs, SiftRsColOpenArgs, SiftSrcBufC, SiftSrcDictC, SiftSrcHistC,
+    SiftSrcLeafBufC, SiftSrcPresenceC, SiftSrcRollupC, SiftSrcRollupNeedC, SiftSrcUnitAggC,
+    SiftSrcUnitC, SiftSrcVecC, SiftSrcWideC, SiftSrcZoneC, allocset_create, col_maint_tick_try,
     col_scan_note_try, col_unit_bridge_may_try, col_unit_split_try, col_view_export_try,
     def_value_lanes, sift_col_heap_sbs, sift_col_super, sift_col_unit_lazy_dict,
     sift_col_unit_stored, sift_col_view_size, sift_r3_mcxt_reset, sift_r3_mcxt_switch,
@@ -23,14 +22,13 @@ use crate::core::src_zone::{SiftColPruneC, SiftSrcPruneC};
 use crate::core::store_card::SiftSrcLayoutC;
 use crate::reader::meta::f1_idx_layout_impl;
 use crate::reader::unit::{
-    F1UnitHistImplArgs, F1UnitRollupImplArgs, f1_seg_hist_impl, f1_unit_agg_impl,
-    f1_unit_head_impl, f1_unit_hist_impl, f1_unit_presence_impl, f1_unit_rollup_impl,
-    f1_unit_rows_impl,
+    f1_seg_hist_impl, f1_unit_agg_impl, f1_unit_head_impl, f1_unit_hist_impl,
+    f1_unit_presence_impl, f1_unit_rollup_impl, f1_unit_rows_impl,
 };
 use crate::store_run::sel::{
-    SrcselFilterTypesImplArgs, sift_srcsel_init, sift_srcsel_rows_left, srcsel_fill_impl,
-    srcsel_filter_types_impl, srcsel_leaf_buf_impl, srcsel_live_impl, srcsel_read_impl,
-    srcsel_read_lane_impl, srcsel_unit_impl, srcsel_vet_impl, srcsel_vet_needed_impl,
+    sift_srcsel_init, sift_srcsel_rows_left, srcsel_fill_impl, srcsel_filter_types_impl,
+    srcsel_leaf_buf_impl, srcsel_live_impl, srcsel_read_impl, srcsel_read_lane_impl,
+    srcsel_unit_impl, srcsel_vet_impl, srcsel_vet_needed_impl,
 };
 use crate::store_run::wide::srcwide_build_impl;
 use crate::table::col::dict::SiftColValueC;

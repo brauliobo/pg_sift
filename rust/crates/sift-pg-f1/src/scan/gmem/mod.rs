@@ -122,29 +122,17 @@ pub(crate) unsafe fn gord_mem_rows_impl(src: *const crate::abi::src::SiftColSour
         n
     }
 }
-struct GordCollectArgs<'a0, 'a1> {
+#[allow(clippy::too_many_arguments)]
+unsafe fn gord_collect(
     src: *mut crate::abi::src::SiftColSourceC,
     leaf: c_int,
     gleaf: c_int,
     gval: i64,
     cov: *const u32,
     pv: *mut GOrdPairC,
-    nv: &'a0 mut u32,
+    nv: &mut u32,
     pn: *mut GOrdPairC,
-    nn: &'a1 mut u32,
-}
-unsafe fn gord_collect(
-    GordCollectArgs {
-        src,
-        leaf,
-        gleaf,
-        gval,
-        cov,
-        pv,
-        nv,
-        pn,
-        nn,
-    }: GordCollectArgs<'_, '_>,
+    nn: &mut u32,
 ) -> bool {
     unsafe {
         *nv = 0;
@@ -190,18 +178,7 @@ unsafe fn gord_collect(
         true
     }
 }
-pub(crate) struct GordMemMakeImplArgs<'a0> {
-    pub(crate) pn: *mut GOrdPairC,
-    pub(crate) nn: u32,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
-impl<'a0> GordMemMakeImplArgs<'a0> {
-    #[inline(always)]
-    pub(crate) fn new(pn: *mut GOrdPairC, nn: u32, err: &'a0 mut SiftErrBuf) -> Self {
-        Self { pn, nn, err }
-    }
-}
-
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn gord_mem_make_impl(
     leaf: c_int,
     gleaf: c_int,
@@ -209,7 +186,9 @@ pub(crate) unsafe fn gord_mem_make_impl(
     mc: *mut HostMemCtx,
     pv: *mut GOrdPairC,
     nv: u32,
-    GordMemMakeImplArgs { pn, nn, err }: GordMemMakeImplArgs<'_>,
+    pn: *mut GOrdPairC,
+    nn: u32,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut ColGOrdMemC, SiftStatus> {
     unsafe {
         if nn > 1 {
@@ -290,25 +269,22 @@ unsafe fn gord_mem_num(
         let (pv, pn) = alloc_pair_scratch(n, n, err)?;
         let (pvp, pnp) = (pv.cast(), pn.cast());
         let (mut nv, mut nn) = (0u32, 0u32);
-        if !gord_collect(GordCollectArgs {
+        if !gord_collect(
             src,
             leaf,
             gleaf,
             gval,
-            cov: ptr::null(),
+            ptr::null(),
             pv,
-            nv: &mut nv,
+            &mut nv,
             pn,
-            nn: &mut nn,
-        }) {
+            &mut nn,
+        ) {
             let _ = pfree_try(pvp, err);
             let _ = pfree_try(pnp, err);
             return Ok(false);
         }
-        let g = {
-            let __a = GordMemMakeImplArgs::new(pn, nn, err);
-            gord_mem_make_impl(leaf, gleaf, gval, mc, pv, nv, __a)
-        }?;
+        let g = gord_mem_make_impl(leaf, gleaf, gval, mc, pv, nv, pn, nn, err)?;
         *src_field_mut::<*mut ColGOrdMemC>(src, CS_OFF_GMEM).add(v) = g;
         let _ = pfree_try(pnp, err);
         Ok(true)
@@ -523,17 +499,7 @@ unsafe fn gkept_extend_in(
         }
         let (pv, pn) = alloc_pair_scratch(fresh as usize, fresh as usize, err)?;
         let (mut nv, mut nn) = (0u32, 0u32);
-        if !gord_collect(GordCollectArgs {
-            src,
-            leaf: k.leaf,
-            gleaf: k.gleaf,
-            gval: k.gval,
-            cov,
-            pv,
-            nv: &mut nv,
-            pn,
-            nn: &mut nn,
-        }) {
+        if !gord_collect(src, k.leaf, k.gleaf, k.gval, cov, pv, &mut nv, pn, &mut nn) {
             return Ok(false);
         }
         let nb = (*g).nb as usize;

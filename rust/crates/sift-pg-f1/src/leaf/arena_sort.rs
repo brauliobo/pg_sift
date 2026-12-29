@@ -175,29 +175,17 @@ unsafe extern "C" fn verify_page_rs_cb(arg: *mut c_void, page: *mut u8, blk: u32
         });
     }
 }
-pub(crate) struct LaneBulkdeleteTryArgs<'a0> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) entry: *const SiftSegEntryC,
-    pub(crate) hs: usize,
-    pub(crate) recsize0: usize,
-    pub(crate) cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
-    pub(crate) cbstate: *mut c_void,
-    pub(crate) stats: *mut sift_abi::handles::SiftAggScanStats,
-    pub(crate) out: *mut i64,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn lane_bulkdelete_try(
-    LaneBulkdeleteTryArgs {
-        index,
-        entry,
-        hs,
-        recsize0,
-        cb,
-        cbstate,
-        stats,
-        out,
-        err,
-    }: LaneBulkdeleteTryArgs<'_>,
+    index: *mut HostRel,
+    entry: *const SiftSegEntryC,
+    hs: usize,
+    recsize0: usize,
+    cb: unsafe extern "C" fn(*mut CItemPointerData, *mut c_void) -> bool,
+    cbstate: *mut c_void,
+    stats: *mut sift_abi::handles::SiftAggScanStats,
+    out: *mut i64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut page = ptr::null_mut();
@@ -214,21 +202,21 @@ pub(crate) unsafe fn lane_bulkdelete_try(
             schema: ptr::null(),
         };
         let mut live = 0;
-        let st = sift_rs_f1_lane_bulkdelete(crate::tomb::journal::SiftRsF1LaneBulkdeleteArgs {
+        let st = sift_rs_f1_lane_bulkdelete(
             index,
-            entry: entry.cast(),
-            hdrsize: hs,
-            minrec: recsize0,
-            scratch: page.cast(),
-            collect: collect_rows_rs_cb,
-            flag: flag_row_rs_cb,
-            arg: (&raw mut w).cast(),
+            entry.cast(),
+            hs,
+            recsize0,
+            page.cast(),
+            collect_rows_rs_cb,
+            flag_row_rs_cb,
+            (&raw mut w).cast(),
             cb,
             cbstate,
-            live_out: &mut live,
-            removed_out: out,
+            &mut live,
+            out,
             err,
-        });
+        );
         sift_cpg_pfree(page);
         if st == SiftStatus::Ok {
             crate::store::shims::sift_f1lt_stats_add(stats, live, *out);
@@ -355,27 +343,16 @@ pub(crate) unsafe fn seal_limit_try(
         res
     }
 }
-pub(crate) struct LaneSealTryArgs<'a0> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) force: bool,
-    pub(crate) hs: usize,
-    pub(crate) format: u16,
-    pub(crate) limit: u32,
-    pub(crate) quarter: bool,
-    pub(crate) out: *mut u64,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn lane_seal_try(
-    LaneSealTryArgs {
-        index,
-        force,
-        hs,
-        format,
-        limit,
-        quarter,
-        out,
-        err,
-    }: LaneSealTryArgs<'_>,
+    index: *mut HostRel,
+    force: bool,
+    hs: usize,
+    format: u16,
+    limit: u32,
+    quarter: bool,
+    out: *mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (st, c) = pg::raw::lane_seal(

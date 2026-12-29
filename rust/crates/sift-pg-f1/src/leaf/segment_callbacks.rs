@@ -355,27 +355,16 @@ pub(crate) unsafe fn sift_r3_live_write(
     }
     st
 }
-pub(crate) struct SiftR3WtWriteSeghdrArgs<'a0> {
-    pub(crate) wt: *mut c_void,
-    pub(crate) hdr: *const SiftSegHeaderDataC,
-    pub(crate) ext: *const SiftExtent,
-    pub(crate) n: u32,
-    pub(crate) extra: *const c_void,
-    pub(crate) extralen: u32,
-    pub(crate) blk_out: *mut u32,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_wt_write_seghdr(
-    SiftR3WtWriteSeghdrArgs {
-        wt,
-        hdr,
-        ext,
-        n,
-        extra,
-        extralen,
-        blk_out,
-        err,
-    }: SiftR3WtWriteSeghdrArgs<'_>,
+    wt: *mut c_void,
+    hdr: *const SiftSegHeaderDataC,
+    ext: *const SiftExtent,
+    n: u32,
+    extra: *const c_void,
+    extralen: u32,
+    blk_out: *mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let call = pg::raw::wt_write_seghdr(

@@ -26,44 +26,22 @@ pub unsafe fn col_vet_try(
     let mut dummy = false;
     unsafe { crate::scan::filter::sift_rs_col_vet(cu, sel, &mut dummy, err) }
 }
-#[derive(Debug)]
-pub struct ColFilterTypesTryArgs<'a0, 'a1> {
-    pub cu: *const SiftColUnitC,
-    pub col: c_int,
-    pub tagmask: u32,
-    pub deftag: u8,
-    pub astext: bool,
-    pub sel: *mut SiftColSelC,
-    pub known: &'a0 mut bool,
-    pub err: &'a1 mut SiftErrBuf,
-}
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn col_filter_types_try(
-    ColFilterTypesTryArgs {
-        cu,
-        col,
-        tagmask,
-        deftag,
-        astext,
-        sel,
-        known,
-        err,
-    }: ColFilterTypesTryArgs<'_, '_>,
+    cu: *const SiftColUnitC,
+    col: c_int,
+    tagmask: u32,
+    deftag: u8,
+    astext: bool,
+    sel: *mut SiftColSelC,
+    known: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut dummy = false;
     unsafe {
         crate::scan::filter::sift_rs_col_filter_types(
-            crate::scan::filter::SiftRsColFilterTypesArgs {
-                unit: cu,
-                col,
-                tagmask,
-                deftag,
-                mixed: astext,
-                sel,
-                known,
-                out: &mut dummy,
-                err,
-            },
+            cu, col, tagmask, deftag, astext, sel, known, &mut dummy, err,
         )
     }
 }
@@ -79,22 +57,21 @@ pub unsafe fn cseg_prune_try(
     keep: *mut u64,
     from: u32,
     to: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let st = crate::guard::run_ffi(err, || {
-            crate::seg::prune::sift_rs_cseg_prune(crate::seg::prune::SiftRsCsegPruneArgs {
+        crate::seg::hooks::seg_direct_result(
+            seg,
+            crate::seg::prune::sift_rs_cseg_prune(
                 seg,
                 col,
-                tr: t,
+                t,
                 keep,
-                ulo: from,
-                uhi: to,
-                setcut: core::ptr::null_mut(),
-                sets: true,
-            })
-        });
-        crate::seg::hooks::seg_direct_status(seg, st)
+                from,
+                to,
+                core::ptr::null_mut(),
+                true,
+            ),
+        )
     }
 }
 #[inline]
@@ -119,15 +96,15 @@ pub unsafe fn cseg_run_try(
     u: u32,
     r: *mut SiftCRunC,
     at: &mut u64,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
+    let mut out = false;
     unsafe {
-        let st = crate::guard::run_ffi(err, || {
-            crate::seg::sets_exports::sift_rs_cseg_run(seg, col, u, r, at, out)
-        });
-        crate::seg::hooks::seg_direct_status(seg, st)
+        crate::seg::hooks::seg_direct_result(
+            seg,
+            crate::seg::sets_exports::sift_rs_cseg_run(seg, col, u, r, at, &mut out),
+        )?;
     }
+    Ok(out)
 }
 #[inline]
 pub unsafe fn cseg_run_heads_try(
@@ -135,24 +112,23 @@ pub unsafe fn cseg_run_heads_try(
     at: u64,
     r: &SiftCRunC,
     e: *mut SiftCHeadEntC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let st = crate::guard::run_ffi(err, || {
-            crate::seg::sets_exports::sift_rs_cseg_run_heads(seg, at, r, e)
-        });
-        crate::seg::hooks::seg_direct_status(seg, st)
+        crate::seg::hooks::seg_direct_result(
+            seg,
+            crate::seg::sets_exports::sift_rs_cseg_run_heads(seg, at, r, e),
+        )
     }
 }
 pub(crate) use crate::scan::read::ops::{
-    SiftRsColUnitFilterInlineTextArgs, sift_rs_col_lane_n, sift_rs_col_row_tids,
-    sift_rs_col_unit_dict_match, sift_rs_col_unit_filter_inline_text,
+    sift_rs_col_lane_n, sift_rs_col_row_tids, sift_rs_col_unit_dict_match,
+    sift_rs_col_unit_filter_inline_text,
 };
 pub(crate) use crate::scan::source::ops::{
     SiftRsColBeginZonesArgs, SiftRsColOpenArgs, sift_rs_col_begin_zones, sift_rs_col_close,
     sift_rs_col_next, sift_rs_col_open,
 };
 pub(crate) use crate::scan::unit::seg::{
-    SiftRsColUnitSegRangeArgs, sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems,
-    sift_rs_col_unit_seg_ktab, sift_rs_col_unit_seg_range,
+    sift_rs_col_unit_seg_count, sift_rs_col_unit_seg_elems, sift_rs_col_unit_seg_ktab,
+    sift_rs_col_unit_seg_range,
 };

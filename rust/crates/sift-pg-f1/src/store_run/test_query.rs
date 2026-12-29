@@ -9,8 +9,8 @@ use crate::pagg::unit::sift_rs_col_unit_hist;
 use crate::pg::mcxt::host_mcxt_reset;
 use crate::scan::SiftColGroupPredC;
 use crate::scan::filter::{
-    SiftRsColFilterTypesArgs, sift_rs_col_filter_group, sift_rs_col_filter_points,
-    sift_rs_col_filter_types, sift_rs_col_ovf_bits, sift_rs_col_vet,
+    sift_rs_col_filter_group, sift_rs_col_filter_points, sift_rs_col_filter_types,
+    sift_rs_col_ovf_bits, sift_rs_col_vet,
 };
 use crate::scan::point_scope::{sift_col_point_tids, sift_rs_col_point_next};
 use crate::scan::read::ops::sift_rs_col_tids;
@@ -449,17 +449,17 @@ pub unsafe fn sift_rs_test_col_types(
             let (mut known, mut dummy) = (false, false);
             (sift_pg_base::host_result!(sift_rs_col_sel_all(&unit, &mut sel)))?;
             (sift_pg_base::guard::call_host(|__err| {
-                sift_rs_col_filter_types(SiftRsColFilterTypesArgs {
-                    unit: &unit,
-                    col: leaf,
+                sift_rs_col_filter_types(
+                    &unit,
+                    leaf,
                     tagmask,
-                    deftag: deftag as u8,
+                    deftag as u8,
                     mixed,
-                    sel: &mut sel,
-                    known: &mut known,
-                    out: &mut dummy,
-                    err: __err,
-                })
+                    &mut sel,
+                    &mut known,
+                    &mut dummy,
+                    __err,
+                )
             }))?;
             (sift_pg_base::host_result!(sift_rs_col_ovf_bits(
                 &unit,

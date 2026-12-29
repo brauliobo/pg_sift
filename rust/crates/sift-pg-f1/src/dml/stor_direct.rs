@@ -12,20 +12,18 @@ use crate::keycols::sift_rs_col_key_attr;
 use crate::pg::mcxt::mcxt_current;
 use crate::reader::meta::{sift_rs_src_def_leaf, sift_src_leaf_stats};
 use crate::reader::unit::{
-    SiftRsF1UnitHistArgs, SiftRsF1UnitRollupArgs, sift_rs_f1_unit_head, sift_rs_f1_unit_hist,
-    sift_rs_f1_unit_rollup, sift_rs_f1_unit_rows,
+    sift_rs_f1_unit_head, sift_rs_f1_unit_hist, sift_rs_f1_unit_rollup, sift_rs_f1_unit_rows,
 };
 use crate::root::cluster::sift_rs_col_zone_point;
 use crate::scan::read::ops::{
-    SiftRsColUnitFilterInlineTextArgs, sift_rs_col_lane_n, sift_rs_col_leaf_windowed,
-    sift_rs_col_read, sift_rs_col_read_rows, sift_rs_col_row_tids, sift_rs_col_tids,
-    sift_rs_col_unit_dict_match, sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_index,
-    sift_rs_col_unit_index_find,
+    sift_rs_col_lane_n, sift_rs_col_leaf_windowed, sift_rs_col_read, sift_rs_col_read_rows,
+    sift_rs_col_row_tids, sift_rs_col_tids, sift_rs_col_unit_dict_match,
+    sift_rs_col_unit_filter_inline_text, sift_rs_col_unit_index, sift_rs_col_unit_index_find,
 };
 use crate::scan::source::ops::{
-    SiftRsColBeginZonesArgs, SiftRsColOpenTableArgs, sift_col_drop_batches,
-    sift_rs_col_add_batches, sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_next,
-    sift_rs_col_open_table, sift_rs_col_sel_all,
+    SiftRsColBeginZonesArgs, sift_col_drop_batches, sift_rs_col_add_batches,
+    sift_rs_col_begin_zones, sift_rs_col_close, sift_rs_col_next, sift_rs_col_open_table,
+    sift_rs_col_sel_all,
 };
 use crate::seg::core::{cseg_close_impl, cseg_live_impl, cseg_open_impl};
 use crate::seg::core_exports::{sift_rs_cseg_page_rows, sift_rs_cseg_unit_keys};
@@ -34,15 +32,14 @@ use crate::seg::maint_verify::sift_rs_cseg_verify;
 use crate::seg::pagg::{cseg_cube_impl, sift_rs_cseg_preagg_bytes};
 use crate::seg::vers_live::{sift_rs_cseg_ver_range, sift_rs_cseg_ver_sum, sift_rs_cseg_ver_unit};
 use crate::seg::zone_prune::{cseg_kinds_exact_impl, sift_rs_cseg_leaf_stats};
-use crate::seg_write::begin::{SiftRsColwBeginArgs, sift_rs_colw_begin};
+use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::{sift_rs_colw_add, sift_rs_colw_set_preagg};
 use crate::store::types::CSiftSegEntry;
 use crate::store_run::sel::{
-    SiftRsSrcselFilterTypesArgs, sift_rs_srcsel_fill, sift_rs_srcsel_filter_types,
-    sift_rs_srcsel_leaf_buf, sift_rs_srcsel_live, sift_rs_srcsel_ords, sift_rs_srcsel_read,
-    sift_rs_srcsel_read_lane, sift_rs_srcsel_unit, sift_rs_srcsel_vet, sift_rs_srcsel_vet_needed,
-    sift_srcsel_init,
+    sift_rs_srcsel_fill, sift_rs_srcsel_filter_types, sift_rs_srcsel_leaf_buf, sift_rs_srcsel_live,
+    sift_rs_srcsel_ords, sift_rs_srcsel_read, sift_rs_srcsel_read_lane, sift_rs_srcsel_unit,
+    sift_rs_srcsel_vet, sift_rs_srcsel_vet_needed, sift_srcsel_init,
 };
 use crate::table::common::pg_alloc_in;
 use crate::track::track::sift_rs_col_track_rechain;
@@ -97,16 +94,16 @@ pub fn colw_begin(
     unsafe {
         let mut out = ptr::null_mut();
         {
-            sift_rs_colw_begin(SiftRsColwBeginArgs {
+            sift_rs_colw_begin(
                 wt,
                 seg_gen,
-                schema: schema.cast(),
-                pol: pol.cast(),
-                format: format as c_int,
+                schema.cast(),
+                pol.cast(),
+                format as c_int,
                 parent,
-                budget: budget as usize,
-                out: &mut out,
-            })
+                budget as usize,
+                &mut out,
+            )
         }?;
         Ok(out as usize as u64)
     }
@@ -173,17 +170,17 @@ pub fn col_open_table(
 ) -> Result<u64, SiftError> {
     unsafe {
         let out = host_out(ptr::null_mut(), |output, err| {
-            sift_rs_col_open_table(SiftRsColOpenTableArgs {
+            sift_rs_col_open_table(
                 rel,
-                schema: schema.cast(),
+                schema.cast(),
                 dir,
-                layouts: layouts.cast(),
-                vis: vis.cast(),
-                heap_sbs: heap_sbs as u32,
+                layouts.cast(),
+                vis.cast(),
+                heap_sbs as u32,
                 mcxt,
-                out: output,
+                output,
                 err,
-            })
+            )
         })?;
         Ok(out as usize as u64)
     }
@@ -319,16 +316,16 @@ pub fn col_unit_filter_inline_text(
 ) -> Result<u64, SiftError> {
     unsafe {
         let out = host_out(false, |output, err| {
-            sift_rs_col_unit_filter_inline_text(SiftRsColUnitFilterInlineTextArgs {
-                unit: unit.cast(),
-                col: col as c_int,
-                op: op as c_int,
-                c: c.cast(),
-                negate: negate != 0,
-                bits: bits.cast(),
-                out: output,
+            sift_rs_col_unit_filter_inline_text(
+                unit.cast(),
+                col as c_int,
+                op as c_int,
+                c.cast(),
+                negate != 0,
+                bits.cast(),
+                output,
                 err,
-            })
+            )
         })?;
         Ok(u64::from(out))
     }
@@ -403,43 +400,31 @@ pub fn srcsel_vet(
 ) -> Result<(), SiftError> {
     unsafe { sift_rs_srcsel_vet(a.cast(), src, cu.cast(), bits.cast()) }
 }
-#[derive(Debug)]
-pub struct SrcselFilterTypesArgs {
-    pub col: i64,
-    pub a: *mut c_void,
-    pub cs: *mut crate::abi::src::SiftColSourceC,
-    pub cu: *mut c_void,
-    pub bits: *mut c_void,
-    pub typid: u64,
-    pub astext: u64,
-    pub types: u64,
-}
+#[allow(clippy::too_many_arguments)]
 pub fn srcsel_filter_types(
-    SrcselFilterTypesArgs {
-        col,
-        a,
-        cs,
-        cu,
-        bits,
-        typid,
-        astext,
-        types,
-    }: SrcselFilterTypesArgs,
+    col: i64,
+    a: *mut c_void,
+    cs: *mut crate::abi::src::SiftColSourceC,
+    cu: *mut c_void,
+    bits: *mut c_void,
+    typid: u64,
+    astext: u64,
+    types: u64,
 ) -> Result<u64, SiftError> {
     unsafe {
         let mut out = false;
         {
-            sift_rs_srcsel_filter_types(SiftRsSrcselFilterTypesArgs {
-                a: a.cast(),
+            sift_rs_srcsel_filter_types(
+                a.cast(),
                 cs,
-                cu: cu.cast(),
-                col: col as c_int,
-                typid: typid as u32,
-                astext: astext != 0,
-                types: types as u32,
-                bits: bits.cast(),
-                out: &mut out,
-            })
+                cu.cast(),
+                col as c_int,
+                typid as u32,
+                astext != 0,
+                types as u32,
+                bits.cast(),
+                &mut out,
+            )
         }?;
         Ok(u64::from(out))
     }
@@ -484,18 +469,18 @@ pub(crate) fn unit_hist(
     hist: *mut c_void,
 ) -> Result<bool, SiftError> {
     sift_pg_base::guard::result_out(false, |result| unsafe {
-        sift_rs_f1_unit_hist(SiftRsF1UnitHistArgs {
-            unit: (&raw const part.unit).cast(),
-            col: dim,
-            def: def.cast(),
-            mcxt: cx,
-            col_of_leaf: part.col.as_ptr(),
-            leaf_of_col: part.leaf_of_col.as_ptr(),
-            need: need.cast(),
-            hdict: dict.cast(),
-            h: hist.cast(),
-            out: result,
-        })
+        sift_rs_f1_unit_hist(
+            (&raw const part.unit).cast(),
+            dim,
+            def.cast(),
+            cx,
+            part.col.as_ptr(),
+            part.leaf_of_col.as_ptr(),
+            need.cast(),
+            dict.cast(),
+            hist.cast(),
+            result,
+        )
     })
 }
 pub(crate) fn unit_rollup(
@@ -514,11 +499,9 @@ pub(crate) fn unit_rollup(
             part.col.as_ptr(),
             part.leaf_of_col.as_ptr(),
             need.cast(),
-            SiftRsF1UnitRollupArgs {
-                rdict: dict.cast(),
-                r: rollup.cast(),
-                out: result,
-            },
+            dict.cast(),
+            rollup.cast(),
+            result,
         )
     })
 }

@@ -454,27 +454,16 @@ fn kg_extra(
         );
     }
 }
-struct KgPushArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    g: &'a0 mut KeyGroups,
+#[allow(clippy::too_many_arguments)]
+fn kg_push(
+    g: &mut KeyGroups,
     first: u32,
     n: u32,
-    merged: &'a1 StringInfoDataC,
-    extra: &'a2 StringInfoDataC,
-    sets: &'a3 StringInfoDataC,
+    merged: &StringInfoDataC,
+    extra: &StringInfoDataC,
+    sets: &StringInfoDataC,
     setmask: u32,
-    rollup: &'a4 StringInfoDataC,
-}
-fn kg_push(
-    KgPushArgs {
-        g,
-        first,
-        n,
-        merged,
-        extra,
-        sets,
-        setmask,
-        rollup,
-    }: KgPushArgs<'_, '_, '_, '_, '_>,
+    rollup: &StringInfoDataC,
 ) {
     unsafe {
         if g.ng == g.cap {
@@ -538,31 +527,15 @@ pub(crate) fn segw_kg_close(w: &mut ColSegWriter) -> Result<(), SiftError> {
                     kg_extra(w, &g, &merged, &mut extra, &mut rollup);
                     let setmask = kg_sets(w, &g, &mut sets)?;
                     let (g_first, g_nunits) = (g.first, g.nunits);
-                    kg_push(KgPushArgs {
-                        g: &mut g,
-                        first: g_first,
-                        n: g_nunits,
-                        merged: &merged,
-                        extra: &extra,
-                        sets: &sets,
-                        setmask,
-                        rollup: &rollup,
-                    });
+                    kg_push(
+                        &mut g, g_first, g_nunits, &merged, &extra, &sets, setmask, &rollup,
+                    );
                     let (fan, mut at) = (u32::from(w.pagg.super_fan), 0u32);
                     while g_nunits > fan && at + SIFT_SUPER_MIN_FAN <= g_nunits {
                         let n = fan.min(g_nunits - at);
                         si_reset((&raw mut merged).cast());
                         kg_merged(w, g_first + at, n, &mut merged);
-                        kg_push(KgPushArgs {
-                            g: &mut g,
-                            first: g_first + at,
-                            n,
-                            merged: &merged,
-                            extra: &none,
-                            sets: &none,
-                            setmask: 0,
-                            rollup: &none,
-                        });
+                        kg_push(&mut g, g_first + at, n, &merged, &none, &none, 0, &none);
                         at += fan;
                     }
                     Ok(())

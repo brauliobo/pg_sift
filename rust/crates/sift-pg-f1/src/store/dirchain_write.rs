@@ -526,35 +526,20 @@ fn put_top(
     o.put_interiors(&mut inner, pos, nref)?;
     o.put_refs(&inner, 0, inner.len(), 2)
 }
-pub(crate) struct SiftRsF1DirchainWriteArgs<'a0, 'a1> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) metabuf: i32,
-    pub(crate) version: u64,
-    pub(crate) old: *const CSiftDirChain,
-    pub(crate) oldsegs: *const CSiftSegEntry,
-    pub(crate) segs: &'a0 [CSiftSegEntry],
-    pub(crate) parts: &'a1 [CSiftDirPart],
-    pub(crate) below: u32,
-    pub(crate) below_mode: i32,
-    pub(crate) release: *mut CSiftExtent,
-    pub(crate) nrelease: *mut i32,
-    pub(crate) root_out: *mut u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_dirchain_write(
-    SiftRsF1DirchainWriteArgs {
-        index,
-        metabuf,
-        version,
-        old,
-        oldsegs,
-        segs,
-        parts,
-        below,
-        below_mode,
-        release,
-        nrelease,
-        root_out,
-    }: SiftRsF1DirchainWriteArgs<'_, '_>,
+    index: *mut HostRel,
+    metabuf: i32,
+    version: u64,
+    old: *const CSiftDirChain,
+    oldsegs: *const CSiftSegEntry,
+    segs: &[CSiftSegEntry],
+    parts: &[CSiftDirPart],
+    below: u32,
+    below_mode: i32,
+    release: *mut CSiftExtent,
+    nrelease: *mut i32,
+    root_out: *mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         let (seg_slice, part_slice) = (segs, parts);

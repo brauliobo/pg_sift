@@ -218,31 +218,18 @@ pub(crate) fn copy_directory(snapshot: Ptr) -> Result<CopyDirectoryResult, SiftE
     })?;
     Ok(result)
 }
-pub(crate) struct CommitInputsArgs {
-    pub(crate) index: *mut HostRel,
-    pub(crate) inputs: Ptr,
-    pub(crate) input_count: i64,
-    pub(crate) outputs: Ptr,
-    pub(crate) output_count: i64,
-    pub(crate) start: i64,
-    pub(crate) docs: i64,
-    pub(crate) first: i64,
-    pub(crate) parts: i64,
-    pub(crate) low: Ptr,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn commit_inputs(
-    CommitInputsArgs {
-        index,
-        inputs,
-        input_count,
-        outputs,
-        output_count,
-        start,
-        docs,
-        first,
-        parts,
-        low,
-    }: CommitInputsArgs,
+    index: *mut HostRel,
+    inputs: Ptr,
+    input_count: i64,
+    outputs: Ptr,
+    output_count: i64,
+    start: i64,
+    docs: i64,
+    first: i64,
+    parts: i64,
+    low: Ptr,
 ) -> Result<(), SiftError> {
     call_host(|eb| unsafe {
         pg::raw::maint_inputs(

@@ -163,16 +163,7 @@ unsafe fn hist_except(
             if len == 0 {
                 return Ok(false);
             }
-            let found = decode_dim_or_corrupt(DecodeDimOrCorruptArgs {
-                seg,
-                u,
-                blob,
-                len,
-                mcxt,
-                dim,
-                need,
-                out: &raw mut x,
-            })?;
+            let found = decode_dim_or_corrupt(seg, u, blob, len, mcxt, dim, need, &raw mut x)?;
             return Ok(found > 0 && sift_rs_col_hist_subtract(h, &raw const x));
         }
         let mut r: SiftCRollupC = FromZeros::new_zeroed();
@@ -225,16 +216,7 @@ unsafe fn seg_hist(
             return Ok(false);
         }
         if list < 0 {
-            return Ok(decode_dim_or_corrupt(DecodeDimOrCorruptArgs {
-                seg,
-                u,
-                blob,
-                len,
-                mcxt,
-                dim,
-                need,
-                out,
-            })? > 0);
+            return Ok(decode_dim_or_corrupt(seg, u, blob, len, mcxt, dim, need, out)? > 0);
         }
         let mut r: SiftCRollupC = FromZeros::new_zeroed();
         if !sift_cpagg_rollup_decode((*seg).schema, blob, len, mcxt, &raw mut r) {
@@ -249,7 +231,8 @@ unsafe fn seg_hist(
         ))
     }
 }
-struct DecodeDimOrCorruptArgs {
+#[allow(clippy::too_many_arguments)]
+unsafe fn decode_dim_or_corrupt(
     seg: *mut SiftColSegmentC,
     u: u32,
     blob: *const u8,
@@ -258,18 +241,6 @@ struct DecodeDimOrCorruptArgs {
     dim: c_int,
     need: *const SiftCRollupNeedC,
     out: *mut SiftCHistDimC,
-}
-unsafe fn decode_dim_or_corrupt(
-    DecodeDimOrCorruptArgs {
-        seg,
-        u,
-        blob,
-        len,
-        mcxt,
-        dim,
-        need,
-        out,
-    }: DecodeDimOrCorruptArgs,
 ) -> Result<c_int, SiftError> {
     let found = unsafe {
         sift_cpagg_decode_dim(
@@ -311,17 +282,7 @@ unsafe fn super_hist(
             if blob.is_null() {
                 return Ok(false);
             }
-            if decode_dim_or_corrupt(DecodeDimOrCorruptArgs {
-                seg,
-                u: k,
-                blob,
-                len,
-                mcxt,
-                dim,
-                need,
-                out,
-            })? > 0
-            {
+            if decode_dim_or_corrupt(seg, k, blob, len, mcxt, dim, need, out)? > 0 {
                 return Ok(true);
             }
         }

@@ -4,8 +4,8 @@ use crate::abi::ws::{SiftAggBatchC, SiftF1ScanC, SiftF1TypeTestC, SiftSrcVecC};
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
 use crate::engine::cube_abi::with_f1_rel;
 use crate::engine::misc_orch::{
-    SiftRsEngFilterKeyLoopArgs, sift_rs_eng_filter_key_loop, sift_rs_eng_lut_to_pass,
-    sift_rs_eng_text_pass_rows, sift_rs_eng_tid_narrow_loop,
+    sift_rs_eng_filter_key_loop, sift_rs_eng_lut_to_pass, sift_rs_eng_text_pass_rows,
+    sift_rs_eng_tid_narrow_loop,
 };
 pub(crate) use crate::engine::pg::src_docs::sift_cpg_src_fill_heap_rows;
 use crate::engine::pg::src_docs::{
@@ -151,17 +151,17 @@ unsafe fn src_filter_key_impl(
                 key: rk as usize,
                 bits,
             };
-            Ok(sift_rs_eng_filter_key_loop(SiftRsEngFilterKeyLoopArgs {
-                nrow: s.unit.nrow as u32,
-                given: given.as_ptr(),
+            Ok(sift_rs_eng_filter_key_loop(
+                s.unit.nrow as u32,
+                given.as_ptr(),
                 bits,
-                ovf: v.ovf,
+                v.ovf,
                 known,
-                rootless: t.rootless,
-                vec_len: SIFT_VEC_LEN,
-                flush_cb: filter_key_flush_cb,
-                ctx: ptr::from_mut(&mut fctx).cast(),
-            }))
+                t.rootless,
+                SIFT_VEC_LEN,
+                filter_key_flush_cb,
+                ptr::from_mut(&mut fctx).cast(),
+            ))
         })();
         mcxt_switch(old);
         res

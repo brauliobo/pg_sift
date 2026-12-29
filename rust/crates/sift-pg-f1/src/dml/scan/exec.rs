@@ -628,27 +628,16 @@ pub(crate) fn fetch_version_rs(
     store_tuple_free_rs(slot, rv.tuple.cast())?;
     Ok((true, false))
 }
-pub(crate) struct FetchVisibleRsArgs {
-    pub(crate) rel: *mut sift_abi::HostRel,
-    pub(crate) st: *mut sift_abi::HostTableState,
-    pub(crate) tid: CItemPointerData,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) slot: *mut sift_abi::HostSlot,
-    pub(crate) all_dead: *mut bool,
-    pub(crate) sync: bool,
-    pub(crate) chain: bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn fetch_visible_rs(
-    FetchVisibleRsArgs {
-        rel,
-        st,
-        tid,
-        snap,
-        slot,
-        all_dead,
-        sync,
-        chain,
-    }: FetchVisibleRsArgs,
+    rel: *mut sift_abi::HostRel,
+    st: *mut sift_abi::HostTableState,
+    tid: CItemPointerData,
+    snap: *mut sift_abi::HostSnap,
+    slot: *mut sift_abi::HostSlot,
+    all_dead: *mut bool,
+    sync: bool,
+    chain: bool,
 ) -> Result<bool, SiftError> {
     let mut fctx = F1FetchCtxRs {
         rel,
@@ -697,16 +686,7 @@ pub unsafe extern "C" fn sift_tbl_index_fetch_tuple(
                     sift_tomb_sync(rel, tomb_ptr.cast());
                 }
                 f.fresh = false;
-                fetch_visible_rs(FetchVisibleRsArgs {
-                    rel,
-                    st,
-                    tid: *tid,
-                    snap,
-                    slot,
-                    all_dead,
-                    sync: !fresh,
-                    chain: true,
-                })
+                fetch_visible_rs(rel, st, *tid, snap, slot, all_dead, !fresh, true)
             })();
             sift_errctx_pop(errctx.as_mut_ptr().cast());
             res

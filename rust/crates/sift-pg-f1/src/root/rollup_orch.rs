@@ -8,7 +8,7 @@ use crate::leaf::helpers::create_context;
 use crate::pagg::opt::{sift_cpagg_cal_missing, sift_cpagg_dim_ok};
 use crate::pagg::types::{SiftCPaggCensusC, SiftCPaggSpecC};
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
-use crate::root::choices_cube_exports::{SiftRsColFormatCapsArgs, sift_rs_col_format_caps};
+use crate::root::choices_cube_exports::sift_rs_col_format_caps;
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::prune::{sift_rs_cseg_pre_census, sift_rs_cseg_pre_stale};
 use crate::seg::sets_exports::sift_rs_cseg_set;
@@ -26,29 +26,17 @@ pub type ChoiceFn = unsafe extern "C" fn(ctx: *mut c_void, id: *const c_char, va
 pub type LeafLabelFn =
     unsafe fn(index: *mut sift_abi::HostRel, d: *const SiftColDef) -> *const c_char;
 pub type IsDoneFn = unsafe fn(index: *mut sift_abi::HostRel, seg_gen: u64, hash: u32) -> bool;
-pub(crate) struct SiftRsColRollupStaleSegsArgs<'a0> {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) spec: *const SiftCPaggSpecC,
-    pub(crate) segs: *const SiftSegEntry,
-    pub(crate) nsegs: c_int,
-    pub(crate) format_minor: c_int,
-    pub(crate) opt_hash: u32,
-    pub(crate) is_done_fn: IsDoneFn,
-    pub(crate) gens_out: *mut u64,
-    pub(crate) n_out: &'a0 mut c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
-    SiftRsColRollupStaleSegsArgs {
-        index,
-        spec,
-        segs,
-        nsegs,
-        format_minor,
-        opt_hash,
-        is_done_fn,
-        gens_out,
-        n_out,
-    }: SiftRsColRollupStaleSegsArgs<'_>,
+    index: *mut sift_abi::HostRel,
+    spec: *const SiftCPaggSpecC,
+    segs: *const SiftSegEntry,
+    nsegs: c_int,
+    format_minor: c_int,
+    opt_hash: u32,
+    is_done_fn: IsDoneFn,
+    gens_out: *mut u64,
+    n_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let cur = sift_cpg_mcxt_current();
@@ -99,29 +87,17 @@ pub(crate) unsafe fn sift_rs_col_rollup_stale_segs(
         Ok(())
     }
 }
-pub(crate) struct SiftRsColCapsRunArgs {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) sc: *const SiftColSchema,
-    pub(crate) spec: *const SiftCPaggSpecC,
-    pub(crate) segs: *const SiftSegEntry,
-    pub(crate) nsegs: c_int,
-    pub(crate) format_minor: c_int,
-    pub(crate) label_fn: LeafLabelFn,
-    pub(crate) add_fn: ChoiceFn,
-    pub(crate) ctx: *mut c_void,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_col_caps_run(
-    SiftRsColCapsRunArgs {
-        index,
-        sc,
-        spec,
-        segs,
-        nsegs,
-        format_minor,
-        label_fn,
-        add_fn,
-        ctx,
-    }: SiftRsColCapsRunArgs,
+    index: *mut sift_abi::HostRel,
+    sc: *const SiftColSchema,
+    spec: *const SiftCPaggSpecC,
+    segs: *const SiftSegEntry,
+    nsegs: c_int,
+    format_minor: c_int,
+    label_fn: LeafLabelFn,
+    add_fn: ChoiceFn,
+    ctx: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         let (sp, ncols) = (&*spec, (*sc).ncols as usize);
@@ -272,29 +248,29 @@ pub(crate) unsafe fn sift_rs_col_caps_run(
                 }
             }
             let call_fmt = |dst: *mut c_char, cap: usize| {
-                sift_rs_col_format_caps(SiftRsColFormatCapsArgs {
+                sift_rs_col_format_caps(
                     units,
                     sets_units,
                     pres_units,
                     rows_units,
-                    fixed: sp.fixed,
-                    keyauto: sp.keyauto,
-                    ndims: sp.ndims,
-                    dim_labels: opt_slice(dim_lbls.as_ptr(), sp.ndims.max(0) as usize),
-                    with_dim: opt_slice(with_dim.as_ptr(), sp.ndims.max(0) as usize),
-                    ncols: ncols as i32,
-                    col_labels: opt_slice(col_lbls.as_ptr(), (ncols as i32).max(0) as usize),
-                    col_pres: opt_slice(sp.pres.as_ptr(), (ncols as i32).max(0) as usize),
-                    bloom: opt_slice(bloom.as_ptr(), (ncols as i32).max(0) as usize),
-                    no_set: opt_slice(no_set.as_ptr(), (ncols as i32).max(0) as usize),
-                    no_pres: opt_slice(no_pres.as_ptr(), (ncols as i32).max(0) as usize),
-                    nrolls: sp.nrollups,
-                    roll_labels: opt_slice(roll_lbls.as_ptr(), sp.nrollups.max(0) as usize),
-                    roll_is_rows: opt_slice(roll_is_rows.as_ptr(), sp.nrollups.max(0) as usize),
-                    with_roll: opt_slice(with_roll.as_ptr(), sp.nrollups.max(0) as usize),
-                    out_buf: dst,
-                    out_cap: cap,
-                })
+                    sp.fixed,
+                    sp.keyauto,
+                    sp.ndims,
+                    opt_slice(dim_lbls.as_ptr(), sp.ndims.max(0) as usize),
+                    opt_slice(with_dim.as_ptr(), sp.ndims.max(0) as usize),
+                    ncols as i32,
+                    opt_slice(col_lbls.as_ptr(), (ncols as i32).max(0) as usize),
+                    opt_slice(sp.pres.as_ptr(), (ncols as i32).max(0) as usize),
+                    opt_slice(bloom.as_ptr(), (ncols as i32).max(0) as usize),
+                    opt_slice(no_set.as_ptr(), (ncols as i32).max(0) as usize),
+                    opt_slice(no_pres.as_ptr(), (ncols as i32).max(0) as usize),
+                    sp.nrollups,
+                    opt_slice(roll_lbls.as_ptr(), sp.nrollups.max(0) as usize),
+                    opt_slice(roll_is_rows.as_ptr(), sp.nrollups.max(0) as usize),
+                    opt_slice(with_roll.as_ptr(), sp.nrollups.max(0) as usize),
+                    dst,
+                    cap,
+                )
             };
             let need = call_fmt(ptr::null_mut(), 0);
             let mut flat = vec![0u8; need.max(1)];

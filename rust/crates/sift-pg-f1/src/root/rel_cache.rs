@@ -11,8 +11,8 @@ use crate::root::pg_callbacks::{
     snap_version,
 };
 use crate::root::relation_access::{
-    RcFoldPreAddRsArgs, rc_create_entry_cx_rs, rc_fold_finish_leaf_rs, rc_fold_init_leaf_rs,
-    rc_fold_pre_add_rs, relops_pagg_hash_rs,
+    rc_create_entry_cx_rs, rc_fold_finish_leaf_rs, rc_fold_init_leaf_rs, rc_fold_pre_add_rs,
+    relops_pagg_hash_rs,
 };
 use crate::seg::core::{cseg_close_impl, cseg_open_impl};
 use crate::seg::pagg_super_exports::{sift_rs_cseg_super_rollups, sift_rs_cseg_super_sets_count};
@@ -275,17 +275,9 @@ pub(super) fn fold_segments(
                         }
                         let nsb = unsafe { (*seg).nsb };
                         unsafe {
-                            rc_fold_pre_add_rs(RcFoldPreAddRsArgs {
-                                spec_p: &*spec,
-                                census_p: &census,
-                                nsb,
-                                is_scope,
-                                rg,
-                                gu,
-                                sg,
-                                su,
-                                pre_p: pre_out,
-                            });
+                            rc_fold_pre_add_rs(
+                                &*spec, &census, nsb, is_scope, rg, gu, sg, su, pre_out,
+                            );
                         }
                     } else {
                         for c in 0..ncols {

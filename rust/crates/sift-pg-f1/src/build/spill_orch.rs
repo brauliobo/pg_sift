@@ -1,13 +1,11 @@
 use crate::bm25::SiftSegEntry;
 use crate::build::ColRangesC;
 use crate::build::open_orch::{
-    BuildWriterEnvC, ColOpenRs, SiftRsColbOpenPlanArgs, open_take_inner, sift_rs_colb_open_forced,
-    sift_rs_colb_open_plan, sift_rs_colb_range_of_row,
+    BuildWriterEnvC, ColOpenRs, open_take_inner, sift_rs_colb_open_forced, sift_rs_colb_open_plan,
+    sift_rs_colb_range_of_row,
 };
 use crate::build::orch::{sift_rs_colb_spill_batch, sift_rs_colb_spill_row_bytes};
-use crate::build::ranges::{
-    SiftRsColbRangesCutArgs, sift_rs_bld_count_text, sift_rs_colb_ranges_cut,
-};
+use crate::build::ranges::{sift_rs_bld_count_text, sift_rs_colb_ranges_cut};
 use crate::build::run::sift_rs_colb_budget;
 use crate::col::pg_prim::{
     sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_mem_alloc_rec,
@@ -28,7 +26,7 @@ use crate::core::batch_copy::{
 };
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::leaf::helpers::create_context;
-use crate::order::{SiftRsColkWriteArgs, sift_rs_colk_write};
+use crate::order::sift_rs_colk_write;
 use crate::pagg::types::SiftCPaggSpecC;
 use crate::pg::mcxt::{host_mcxt_delete, host_mcxt_reset};
 use crate::root::am::sift_col_format_minor;
@@ -37,7 +35,7 @@ use crate::root::chunk_spool::{
     sift_rs_chunkplan_rows,
 };
 use crate::root::rowfile::sift_rs_rowfile_create;
-use crate::seg_write::begin::{SiftRsColwBeginArgs, sift_rs_colw_begin};
+use crate::seg_write::begin::sift_rs_colw_begin;
 use crate::seg_write::finish::sift_rs_colw_finish;
 use crate::seg_write::types::sift_colw_set_index_rows;
 use crate::seg_write::{
@@ -119,29 +117,17 @@ pub unsafe fn sift_rs_colb_scope_say_rollup(
         Ok(())
     }
 }
-pub(crate) struct SiftRsColbFlushPageArgs<'a0> {
-    pub(crate) rows: *mut SiftColRowC,
-    pub(crate) nrows: c_int,
-    pub(crate) sb_shift: u32,
-    pub(crate) open_io: *mut *mut ColOpenRs,
-    pub(crate) open_env: &'a0 BuildWriterEnvC,
-    pub(crate) batch_io: *mut *mut SiftColBatchC,
-    pub(crate) flush_batch_cb: unsafe fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
-    pub(crate) flush_ctx: *mut c_void,
-    pub(crate) pagecxt: *mut HostMemCtx,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_flush_page(
-    SiftRsColbFlushPageArgs {
-        rows,
-        nrows,
-        sb_shift,
-        open_io,
-        open_env,
-        batch_io,
-        flush_batch_cb,
-        flush_ctx,
-        pagecxt,
-    }: SiftRsColbFlushPageArgs<'_>,
+    rows: *mut SiftColRowC,
+    nrows: c_int,
+    sb_shift: u32,
+    open_io: *mut *mut ColOpenRs,
+    open_env: &BuildWriterEnvC,
+    batch_io: *mut *mut SiftColBatchC,
+    flush_batch_cb: unsafe fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
+    flush_ctx: *mut c_void,
+    pagecxt: *mut HostMemCtx,
 ) -> Result<(), SiftError> {
     unsafe {
         if nrows <= 0 {
@@ -261,65 +247,35 @@ pub unsafe fn sift_rs_colb_scope_report_msg(
     emit_notice(&msg)?;
     Ok(())
 }
-pub struct SiftRsColbOldBuildBufsArgs<'a0, 'a1, 'a2> {
-    pub index: *mut HostRel,
-    pub view: *mut c_void,
-    pub wt: *mut c_void,
-    pub cx: *mut HostMemCtx,
-    pub sc: *const SiftColSchema,
-    pub pol: *const c_void,
-    pub pagg: *const SiftCPaggSpecC,
-    pub cut: *const c_int,
-    pub ncut: c_int,
-    pub key_cut: bool,
-    pub track: bool,
-    pub buffers: *const SiftSegEntry,
-    pub nbuffers: c_int,
-    pub in_segs: *mut SiftSegEntry,
-    pub nin_io: &'a0 mut c_int,
-    pub fill_begin_cb: unsafe fn(
+#[allow(clippy::too_many_arguments)]
+pub unsafe fn sift_rs_colb_old_build_bufs(
+    index: *mut HostRel,
+    view: *mut c_void,
+    wt: *mut c_void,
+    cx: *mut HostMemCtx,
+    sc: *const SiftColSchema,
+    pol: *const c_void,
+    pagg: *const SiftCPaggSpecC,
+    cut: *const c_int,
+    ncut: c_int,
+    key_cut: bool,
+    track: bool,
+    buffers: *const SiftSegEntry,
+    nbuffers: c_int,
+    in_segs: *mut SiftSegEntry,
+    nin_io: &mut c_int,
+    fill_begin_cb: unsafe fn(
         *mut c_void,
         *mut HostMemCtx,
         u64,
         *mut *mut c_void,
         *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub fill_end_cb: unsafe fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
-    pub run_rows_cb: unsafe fn(*mut HostRel, *const *mut SiftColBatchC, c_int) -> u32,
-    pub set_xstamp_cb: unsafe fn(*mut SiftSegEntry, *const c_void),
-    pub rel_out: &'a1 mut *mut SiftExtent,
-    pub nrel_out: &'a2 mut c_int,
-}
-impl core::fmt::Debug for SiftRsColbOldBuildBufsArgs<'_, '_, '_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRsColbOldBuildBufsArgs")
-            .finish_non_exhaustive()
-    }
-}
-pub unsafe fn sift_rs_colb_old_build_bufs(
-    SiftRsColbOldBuildBufsArgs {
-        index,
-        view,
-        wt,
-        cx,
-        sc,
-        pol,
-        pagg,
-        cut,
-        ncut,
-        key_cut,
-        track,
-        buffers,
-        nbuffers,
-        in_segs,
-        nin_io,
-        fill_begin_cb,
-        fill_end_cb,
-        run_rows_cb,
-        set_xstamp_cb,
-        rel_out,
-        nrel_out,
-    }: SiftRsColbOldBuildBufsArgs<'_, '_, '_>,
+    fill_end_cb: unsafe fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus,
+    run_rows_cb: unsafe fn(*mut HostRel, *const *mut SiftColBatchC, c_int) -> u32,
+    set_xstamp_cb: unsafe fn(*mut SiftSegEntry, *const c_void),
+    rel_out: &mut *mut SiftExtent,
+    nrel_out: &mut c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut rel: Vec<SiftExtent> = Vec::new();
@@ -345,16 +301,7 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                         sift_cpg_store_new_gen(index, output, err)
                     })?;
                     let mut w = ptr::null_mut();
-                    sift_rs_colw_begin(SiftRsColwBeginArgs {
-                        wt,
-                        seg_gen,
-                        schema: sc,
-                        pol: pol.cast(),
-                        format: fmt,
-                        parent: run,
-                        budget: b1,
-                        out: &mut w,
-                    })?;
+                    sift_rs_colw_begin(wt, seg_gen, sc, pol.cast(), fmt, run, b1, &mut w)?;
                     let fl = host_out(ptr::null_mut(), |output, err| {
                         fill_begin_cb(index.cast(), run, br, output, err)
                     })?;
@@ -367,18 +314,18 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
                         let aim = run_rows_cb(index, bs, nb);
                         sift_rs_colw_set_keyed(w, aim, cut, ncut)?;
                         sift_pg_base::guard::result_out(0i32, |output| {
-                            sift_rs_colk_write(SiftRsColkWriteArgs {
+                            sift_rs_colk_write(
                                 w,
-                                in_batches: bs,
-                                nin: nb,
-                                schema: sc,
-                                leaf: cut,
-                                nleaf: ncut,
-                                unit_rows: sift_colk_unit_rows(aim),
-                                cx: run,
-                                unit_base: 0,
-                                out: output,
-                            })
+                                bs,
+                                nb,
+                                sc,
+                                cut,
+                                ncut,
+                                sift_colk_unit_rows(aim),
+                                run,
+                                0,
+                                output,
+                            )
                         })?;
                     } else {
                         for &bj in opt_slice(bs, nb as usize) {
@@ -423,69 +370,37 @@ pub unsafe fn sift_rs_colb_old_build_bufs(
         Ok(())
     }
 }
-pub(crate) struct SiftRsColbSpillStartRunArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) final_name: *const c_char,
-    pub(crate) cxt: *mut HostMemCtx,
-    pub(crate) heldcxt: *mut HostMemCtx,
-    pub(crate) sc: *const SiftColSchema,
-    pub(crate) leaf: c_int,
-    pub(crate) scope_leaf: c_int,
-    pub(crate) budget: usize,
-    pub(crate) run_cap: usize,
-    pub(crate) entries: u64,
-    pub(crate) ksample: *const i64,
-    pub(crate) nksample: u32,
-    pub(crate) held: *const *mut SiftColBatchC,
-    pub(crate) nheld: c_int,
-    pub(crate) held_rows: u64,
-    pub(crate) open_ok: bool,
-    pub(crate) fits_cb: unsafe fn(f64, *mut f64, *mut f64) -> bool,
-    pub(crate) run_rows_cb: unsafe fn(*mut HostRel, *const *mut SiftColBatchC, c_int) -> u32,
-    pub(crate) g_out: &'a0 mut ColRangesC,
-    pub(crate) open_out: *mut *mut ColOpenRs,
-    pub(crate) scx_out: &'a1 mut *mut HostMemCtx,
-    pub(crate) plan_out: &'a2 mut *mut c_void,
-    pub(crate) chunks_out: &'a3 mut *mut *mut c_void,
-    pub(crate) files_out: &'a4 mut *mut *mut c_void,
-    pub(crate) rows_out: &'a5 mut *mut u64,
-    pub(crate) scratch_out: *mut StringInfoDataC,
-    pub(crate) spill_aim_io: &'a6 mut u32,
-    pub(crate) spill_run_rows_out: &'a7 mut u64,
-    pub(crate) started_out: &'a8 mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_colb_spill_start_run(
-    SiftRsColbSpillStartRunArgs {
-        index,
-        final_name,
-        cxt,
-        heldcxt,
-        sc,
-        leaf,
-        scope_leaf,
-        budget,
-        run_cap,
-        entries,
-        ksample,
-        nksample,
-        held,
-        nheld,
-        held_rows,
-        open_ok,
-        fits_cb,
-        run_rows_cb,
-        g_out,
-        open_out,
-        scx_out,
-        plan_out,
-        chunks_out,
-        files_out,
-        rows_out,
-        scratch_out,
-        spill_aim_io,
-        spill_run_rows_out,
-        started_out,
-    }: SiftRsColbSpillStartRunArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    index: *mut HostRel,
+    final_name: *const c_char,
+    cxt: *mut HostMemCtx,
+    heldcxt: *mut HostMemCtx,
+    sc: *const SiftColSchema,
+    leaf: c_int,
+    scope_leaf: c_int,
+    budget: usize,
+    run_cap: usize,
+    entries: u64,
+    ksample: *const i64,
+    nksample: u32,
+    held: *const *mut SiftColBatchC,
+    nheld: c_int,
+    held_rows: u64,
+    open_ok: bool,
+    fits_cb: unsafe fn(f64, *mut f64, *mut f64) -> bool,
+    run_rows_cb: unsafe fn(*mut HostRel, *const *mut SiftColBatchC, c_int) -> u32,
+    g_out: &mut ColRangesC,
+    open_out: *mut *mut ColOpenRs,
+    scx_out: &mut *mut HostMemCtx,
+    plan_out: &mut *mut c_void,
+    chunks_out: &mut *mut *mut c_void,
+    files_out: &mut *mut *mut c_void,
+    rows_out: &mut *mut u64,
+    scratch_out: *mut StringInfoDataC,
+    spill_aim_io: &mut u32,
+    spill_run_rows_out: &mut u64,
+    started_out: &mut bool,
 ) -> Result<(), SiftError> {
     *started_out = false;
     let fname = unsafe { CStr::from_ptr(final_name) }.to_str().unwrap_or("");
@@ -557,20 +472,10 @@ pub(crate) unsafe fn sift_rs_colb_spill_start_run(
             let nr_open = (((budget / 4) as f64) / raw_u).max(1.0) as i32;
             let mut op = ptr::null_mut();
             unsafe {
-                sift_rs_colb_open_plan(SiftRsColbOpenPlanArgs {
-                    cxt,
-                    sc,
-                    budget,
-                    entries,
-                    ksample,
-                    nksample,
-                    leaf,
-                    unit_rows: urows,
-                    raw_unit: raw_u,
-                    packed_unit: pk_u,
-                    nranges: nr_open,
-                    out: &mut op,
-                })
+                sift_rs_colb_open_plan(
+                    cxt, sc, budget, entries, ksample, nksample, leaf, urows, raw_u, pk_u, nr_open,
+                    &mut op,
+                )
             }?;
             if !op.is_null() {
                 if !forced {
@@ -615,16 +520,16 @@ allow / 1_048_576.0
     let mut ok_cut = false;
     let def_ptr = unsafe { (*sc).cols.add(leaf as usize) }.cast();
     unsafe {
-        sift_rs_colb_ranges_cut(SiftRsColbRangesCutArgs {
-            cx: cxt,
-            g: g_out,
+        sift_rs_colb_ranges_cut(
+            cxt,
+            g_out,
             leaf,
-            def: def_ptr,
+            def_ptr,
             nr,
-            sample: ksample,
-            nsample: nksample,
-            out_ok: &mut ok_cut,
-        })
+            ksample,
+            nksample,
+            &mut ok_cut,
+        )
     }?;
     if !ok_cut {
         return Ok(());

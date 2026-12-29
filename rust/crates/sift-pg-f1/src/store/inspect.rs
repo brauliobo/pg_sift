@@ -79,49 +79,35 @@ pub fn sift_rs_f1_inspect_status_bytes(
     *meta_out = meta;
     *used_out = used;
 }
-pub(crate) struct SiftRsF1VerifyRunArgs<'a0> {
-    pub(crate) ck: *mut c_void,
-    pub(crate) index: *mut HostRel,
-    pub(crate) heapallindexed: bool,
-    pub(crate) ops: *const c_void,
-    pub(crate) ctx: *mut c_void,
-    pub(crate) snap_p: *mut *mut c_void,
-    pub(crate) seg_p: *mut *const CSiftSegEntry,
-    pub(crate) cxt_out: *mut *mut c_void,
-    pub(crate) snap_out: *mut *mut sift_abi::HostSnap,
-    pub(crate) errctx: *mut c_void,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_f1_verify_run(
-    SiftRsF1VerifyRunArgs {
-        ck,
-        index,
-        heapallindexed,
-        ops,
-        ctx,
-        snap_p,
-        seg_p,
-        cxt_out,
-        snap_out,
-        errctx,
-        err,
-    }: SiftRsF1VerifyRunArgs<'_>,
+    ck: *mut c_void,
+    index: *mut HostRel,
+    heapallindexed: bool,
+    ops: *const c_void,
+    ctx: *mut c_void,
+    snap_p: *mut *mut c_void,
+    seg_p: *mut *const CSiftSegEntry,
+    cxt_out: *mut *mut c_void,
+    snap_out: *mut *mut sift_abi::HostSnap,
+    errctx: *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_host_try(err, |eb| {
-            sift_f1i_verify_run_try(crate::store::inspect_ops::F1iVerifyRunRsArgs {
+            sift_f1i_verify_run_try(
                 ck,
                 index,
                 heapallindexed,
-                ops_ptr: ops.cast(),
+                ops.cast(),
                 ctx,
                 snap_p,
                 seg_p,
                 cxt_out,
                 snap_out,
                 errctx,
-                err: eb,
-            })
+                eb,
+            )
         })
     }
 }

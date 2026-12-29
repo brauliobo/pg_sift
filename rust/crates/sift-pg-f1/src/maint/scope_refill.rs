@@ -201,52 +201,40 @@ pub unsafe fn sift_rs_maint_scope_run_add(
         run_ffi(eb, _f)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsMaintScopeRunWriteWrapArgs<'a0, 'a1> {
-    pub run_p: *mut ScopeRunRs,
-    pub wt: *mut c_void,
-    pub fill: *mut c_void,
-    pub idx_rows: u64,
-    pub fmt: c_int,
-    pub out: *mut SiftSegEntry,
-    pub n_out: &'a0 mut c_int,
-    pub eb: &'a1 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_maint_scope_run_write_wrap(
-    SiftRsMaintScopeRunWriteWrapArgs {
-        run_p,
-        wt,
-        fill,
-        idx_rows,
-        fmt,
-        out,
-        n_out,
-        eb,
-    }: SiftRsMaintScopeRunWriteWrapArgs<'_, '_>,
+    run_p: *mut ScopeRunRs,
+    wt: *mut c_void,
+    fill: *mut c_void,
+    idx_rows: u64,
+    fmt: c_int,
+    out: *mut SiftSegEntry,
+    n_out: &mut c_int,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
         let r = unsafe { &mut *run_p.cast::<ScopeRunRs>() };
         let bud = unsafe { sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 2) };
         unsafe {
-            sift_rs_maint_scope_run_write(crate::maint::merge::orch::SiftRsMaintScopeRunWriteArgs {
-                index: r.index,
-                r: r.info.r,
-                schema: r.info.schema,
-                policy: r.info.policy,
-                pagg_base: r.info.pagg,
-                scope_cols: r.info.scope_cols.as_ptr(),
-                nscope: r.info.nscope,
-                rep: r.rep.as_mut_ptr(),
-                cx: r.cx,
+            sift_rs_maint_scope_run_write(
+                r.index,
+                r.info.r,
+                r.info.schema,
+                r.info.policy,
+                r.info.pagg,
+                r.info.scope_cols.as_ptr(),
+                r.info.nscope,
+                r.rep.as_mut_ptr(),
+                r.cx,
                 wt,
                 fill,
                 idx_rows,
                 fmt,
-                aim: r.info.aim_rows,
-                budget: bud,
+                r.info.aim_rows,
+                bud,
                 out,
                 n_out,
-            })
+            )
         }
     };
     unsafe { run_ffi(eb, _f) }
@@ -297,16 +285,16 @@ fn sout_next_rs(
             if let Some(last) = o.out.last() {
                 sift_cpg_wt_expect(o.wt, last.bytes);
             }
-            let nw = begin_colw_with_fill(crate::maint::merge::orch::BeginColwWithFillArgs {
-                index: o.index,
-                wt: o.wt,
-                schema: o.info.schema,
-                policy: o.info.policy,
-                fmt: o.format,
-                cx: o.pcx,
-                budget: o.budget,
-                fill: o.fill,
-            })?;
+            let nw = begin_colw_with_fill(
+                o.index,
+                o.wt,
+                o.info.schema,
+                o.info.policy,
+                o.format,
+                o.pcx,
+                o.budget,
+                o.fill,
+            )?;
             sift_colw_set_index_rows(nw, o.index_rows);
             (sift_rs_colw_set_preagg(nw, &o.pagg))?;
             sift_rs_colw_set_keyed(nw, o.info.aim_rows, o.cut.as_ptr(), o.ncut)?;
@@ -398,28 +386,26 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                             sampled_p: *mut u64|
              -> Result<(), SiftError> {
                 sift_rs_maint_scope_refill_pass(
-                    crate::maint::merge::orch::SiftRsMaintScopeRefillPassArgs {
-                        index,
-                        cx,
-                        ucx,
-                        slice_cx,
-                        schema: info.schema,
-                        ents: ents.as_ptr(),
-                        nents: ents.len() as c_int,
-                        nscope: info.nscope,
-                        sf,
-                        fk_leaves: fk_l.as_ptr(),
-                        scope_leaf: info.scope_leaf.as_ptr(),
-                        scope_cols: info.scope_cols.as_ptr(),
-                        sorters: sorters.as_ptr(),
-                        is_sample,
-                        budget: mb,
-                        members_cb: sr_members_tramp,
-                        peak_cb: Some(sift_colb_peak_note),
-                        sample_next_cb: sr_sample_next,
-                        counts_io: counts.as_mut_ptr(),
-                        sampled_out: sampled_p,
-                    },
+                    index,
+                    cx,
+                    ucx,
+                    slice_cx,
+                    info.schema,
+                    ents.as_ptr(),
+                    ents.len() as c_int,
+                    info.nscope,
+                    sf,
+                    fk_l.as_ptr(),
+                    info.scope_leaf.as_ptr(),
+                    info.scope_cols.as_ptr(),
+                    sorters.as_ptr(),
+                    is_sample,
+                    mb,
+                    sr_members_tramp,
+                    Some(sift_colb_peak_note),
+                    sr_sample_next,
+                    counts.as_mut_ptr(),
+                    sampled_p,
                 )
             };
             if sift_colsort_may_range(rows, skb / (ns as c_int)) {
@@ -494,29 +480,29 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                     out: Vec::new(),
                 };
                 let urows = sift_colk_unit_rows(info.aim_rows);
-                let _ = colk_merge_rs(crate::order::merge::ColkMergeRsArgs {
-                    w: ptr::null_mut(),
-                    ent: ptr::null(),
-                    seg: ptr::null(),
-                    n: 0,
-                    freeze: ptr::null(),
-                    freeze_arg: ptr::null_mut(),
-                    schema: info.schema,
-                    leaf: o.cut.as_ptr(),
-                    nleaf: o.ncut,
-                    unit_rows: urows,
-                    memory_kb: (mb / 1024) as u64,
-                    cx: mcx,
-                    cutfn: Some(sout_next_rs),
-                    cutarg: (&raw mut o).cast(),
-                    slice: 0,
-                    nslices: 1,
-                    unit_base: 0,
-                    stream: ptr::null(),
-                    win: ptr::null(),
-                    sorted: sorters[s],
-                    inputs: ptr::null_mut(),
-                })?;
+                let _ = colk_merge_rs(
+                    ptr::null_mut(),
+                    ptr::null(),
+                    ptr::null(),
+                    0,
+                    ptr::null(),
+                    ptr::null_mut(),
+                    info.schema,
+                    o.cut.as_ptr(),
+                    o.ncut,
+                    urows,
+                    (mb / 1024) as u64,
+                    mcx,
+                    Some(sout_next_rs),
+                    (&raw mut o).cast(),
+                    0,
+                    1,
+                    0,
+                    ptr::null(),
+                    ptr::null(),
+                    sorters[s],
+                    ptr::null_mut(),
+                )?;
                 if !o.w.is_null() {
                     sout_finish(&mut o)?;
                 }

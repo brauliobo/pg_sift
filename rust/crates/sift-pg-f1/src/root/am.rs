@@ -4,9 +4,7 @@ use crate::abi::consts::{
 };
 use crate::abi::pg_req::{RootCallbacks, RootFormat, RootOpen, RootQuery, RootWriteBuffer};
 use crate::root::pg_callbacks::{NO_LOCK, ROW_EXCLUSIVE_LOCK, list_free, list_member_oid, xid_op};
-use crate::root::relation_access::{
-    AminsertExecRsArgs, aminsert_exec_rs, load_in_copy_rs, stmt_note_pg_rs,
-};
+use crate::root::relation_access::{aminsert_exec_rs, load_in_copy_rs, stmt_note_pg_rs};
 use crate::root::supersede::{tombs_discard_impl, tombs_end_impl, tombs_flush_impl};
 use crate::track::INVALID_OID;
 use core::cell::UnsafeCell;
@@ -159,29 +157,17 @@ pub(super) fn stmt_is_open_impl(estate: *mut sift_abi::PgExecutorState) -> bool 
     let b = unsafe { &*BATCH.0.get() };
     b.open.iter().any(|e| e.estate == estate)
 }
-pub(super) struct StmtNoteImplArgs {
-    pub(super) estate: *mut sift_abi::PgExecutorState,
-    pub(super) speculative: bool,
-    pub(super) updating: bool,
-    pub(super) writing: bool,
-    pub(super) ending: bool,
-    pub(super) rels_ptr: *const u32,
-    pub(super) nrels: c_int,
-    pub(super) roots_ptr: *const u32,
-    pub(super) nroots: c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn stmt_note_impl(
-    StmtNoteImplArgs {
-        estate,
-        speculative,
-        updating,
-        writing,
-        ending,
-        rels_ptr,
-        nrels,
-        roots_ptr,
-        nroots,
-    }: StmtNoteImplArgs,
+    estate: *mut sift_abi::PgExecutorState,
+    speculative: bool,
+    updating: bool,
+    writing: bool,
+    ending: bool,
+    rels_ptr: *const u32,
+    nrels: c_int,
+    roots_ptr: *const u32,
+    nroots: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
         if !(speculative || updating || writing || ending) {
@@ -286,18 +272,18 @@ unsafe fn aminsert_impl(
         b.blind_wrote |= b.blind;
     }
     let did = unsafe {
-        aminsert_exec_rs(AminsertExecRsArgs {
+        aminsert_exec_rs(
             index,
             values,
             isnull,
-            heap_tid: heap_tid.cast(),
+            heap_tid.cast(),
             heap,
-            batch_seen: seen,
-            batch_stmts: stmts,
-            batch_updates: updates,
-            batch_blind: blind,
-            batch_blind_copy: blind_copy,
-        })?
+            seen,
+            stmts,
+            updates,
+            blind,
+            blind_copy,
+        )?
     };
     let b = unsafe { &mut *BATCH.0.get() };
     if did {

@@ -13,16 +13,7 @@ pub(crate) unsafe fn sift_rs_col_read_idx(
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
         let arena = src_field((*cu).src, CS_OFF_ARENA);
-        match read_idx_impl(crate::scan::read::ReadIdxImplArgs {
-            cu,
-            col,
-            idx,
-            m,
-            arena,
-            codes_only: false,
-            vec,
-            err,
-        }) {
+        match read_idx_impl(cu, col, idx, m, arena, false, vec, err) {
             Ok(()) => SiftStatus::Ok,
             Err(s) => s,
         }
@@ -96,28 +87,16 @@ pub unsafe fn sift_rs_col_unit_dict_match(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsColUnitFilterInlineTextArgs<'a0> {
-    pub unit: *const SiftColUnitC,
-    pub col: c_int,
-    pub op: c_int,
-    pub c: *const SiftColValueC,
-    pub negate: bool,
-    pub bits: *mut u64,
-    pub out: *mut bool,
-    pub err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_col_unit_filter_inline_text(
-    SiftRsColUnitFilterInlineTextArgs {
-        unit,
-        col,
-        op,
-        c,
-        negate,
-        bits,
-        out,
-        err,
-    }: SiftRsColUnitFilterInlineTextArgs<'_>,
+    unit: *const SiftColUnitC,
+    col: c_int,
+    op: c_int,
+    c: *const SiftColValueC,
+    negate: bool,
+    bits: *mut u64,
+    out: *mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
@@ -277,16 +256,7 @@ pub unsafe fn sift_rs_col_read_rows(
         let res = if store == SIFT_COLS_STR && cseg_dict_inplace((*cu).seg, col) {
             read_strs_inplace(cu, col, idx, m, cx, vec, err)
         } else {
-            read_idx_impl(crate::scan::read::ReadIdxImplArgs {
-                cu,
-                col,
-                idx,
-                m,
-                arena: cx,
-                codes_only: false,
-                vec,
-                err,
-            })
+            read_idx_impl(cu, col, idx, m, cx, false, vec, err)
         };
         let _ = pfree_try(idx_p, err);
         match res {

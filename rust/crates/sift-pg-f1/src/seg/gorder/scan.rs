@@ -6,7 +6,6 @@ use crate::seg::gorder::core::{
     gord_fill_impl, gord_leaf, seg_gord_probe_ok_impl,
 };
 use crate::seg::gorder::exports::{
-    SiftRsSegGordPlainAddrsArgs, SiftRsSegGordSeekBeforeArgs, SiftRsSegGordSeekSeekArgs,
     sift_rs_cseg_gorder_strrank, sift_rs_seg_gord_plain_addrs, sift_rs_seg_gord_seek_before,
     sift_rs_seg_gord_seek_seek,
 };
@@ -113,7 +112,8 @@ fn compact_bounds(buf: &SiftCGOrdBufC, from: u32, to: u32, key: i64, after: bool
     }
     (i0, lo)
 }
-struct CompactSeekArgs<'a0> {
+#[allow(clippy::too_many_arguments)]
+unsafe fn compact_seek(
     seg: *mut SiftColSegmentC,
     g: *mut GOrdLeafC,
     col: c_int,
@@ -122,20 +122,7 @@ struct CompactSeekArgs<'a0> {
     to: u32,
     key: i64,
     after: bool,
-    memo: &'a0 mut SiftCGOrdBufC,
-}
-unsafe fn compact_seek(
-    CompactSeekArgs {
-        seg,
-        g,
-        col,
-        c,
-        from,
-        to,
-        key,
-        after,
-        memo,
-    }: CompactSeekArgs<'_>,
+    memo: &mut SiftCGOrdBufC,
 ) -> Result<u32, SiftError> {
     unsafe {
         let gr = &*g;
@@ -201,33 +188,23 @@ pub(crate) unsafe fn seg_gord_seek_impl(
         let from = vs.max(lo * crows);
         let to_lim = ve.min((lo + 1) * crows);
         if (d.pad & SIFT_CGORD_COMPACT) != 0 {
-            return compact_seek(CompactSeekArgs {
-                seg,
-                g,
-                col,
-                c: lo,
-                from,
-                to: to_lim,
-                key,
-                after,
-                memo,
-            });
+            return compact_seek(seg, g, col, lo, from, to_lim, key, after, memo);
         }
         if (d.pad & (SIFT_CGORD_SEEK | SIFT_CGORD_POS)) != 0 {
             let mut out_pos = 0u32;
-            sift_rs_seg_gord_seek_seek(SiftRsSegGordSeekSeekArgs {
+            sift_rs_seg_gord_seek_seek(
                 seg,
                 g,
                 col,
-                c: lo,
-                dr: &d,
+                lo,
+                &d,
                 from,
-                to: to_lim,
+                to_lim,
                 key,
                 after,
                 memo,
-                out: &mut out_pos,
-            })?;
+                &mut out_pos,
+            )?;
             return Ok(out_pos);
         }
         let m = gord_keys(seg, g, col, lo, memo)?;
@@ -241,29 +218,17 @@ pub(crate) unsafe fn seg_gord_seek_impl(
         Ok(to)
     }
 }
-struct GorderSpanArgs<'a0, 'a1, 'a2> {
+#[allow(clippy::too_many_arguments)]
+unsafe fn gorder_span(
     seg: *mut SiftColSegmentC,
     col: c_int,
     is_str: bool,
     group: bool,
     lo: i64,
     hi: i64,
-    a: &'a0 mut u32,
-    b: &'a1 mut u32,
-    memo: &'a2 mut SiftCGOrdBufC,
-}
-unsafe fn gorder_span(
-    GorderSpanArgs {
-        seg,
-        col,
-        is_str,
-        group,
-        lo,
-        hi,
-        a,
-        b,
-        memo,
-    }: GorderSpanArgs<'_, '_, '_>,
+    a: &mut u32,
+    b: &mut u32,
+    memo: &mut SiftCGOrdBufC,
 ) -> Result<bool, SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
@@ -314,17 +279,17 @@ pub(crate) unsafe fn seg_gord_addrs_impl(
             let from = a.max(c * crows);
             let to = b.min((c + 1) * crows);
             let mut plain_ok = false;
-            sift_rs_seg_gord_plain_addrs(SiftRsSegGordPlainAddrsArgs {
+            sift_rs_seg_gord_plain_addrs(
                 seg,
                 g,
                 col,
                 c,
-                dr: &d,
-                buf: memo,
-                from: from - c * crows,
-                to: to - c * crows,
-                out: &mut plain_ok,
-            })?;
+                &d,
+                memo,
+                from - c * crows,
+                to - c * crows,
+                &mut plain_ok,
+            )?;
             if !plain_ok {
                 let _ = gord_chunk_memo(seg, col, c, memo)?;
             }
@@ -358,28 +323,16 @@ unsafe fn gord_chunk_keys(
     }
 }
 /* ---------- FFI entrypoints ---------- */
-#[derive(Debug)]
-pub struct SiftRsSegGordSeekArgs<'a0, 'a1> {
-    pub seg: *mut SiftColSegmentC,
-    pub col: c_int,
-    pub vs: u32,
-    pub ve: u32,
-    pub key: i64,
-    pub after: bool,
-    pub memo: &'a0 mut SiftCGOrdBufC,
-    pub out: &'a1 mut u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_seg_gord_seek(
-    SiftRsSegGordSeekArgs {
-        seg,
-        col,
-        vs,
-        ve,
-        key,
-        after,
-        memo,
-        out,
-    }: SiftRsSegGordSeekArgs<'_, '_>,
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    vs: u32,
+    ve: u32,
+    key: i64,
+    after: bool,
+    memo: &mut SiftCGOrdBufC,
+    out: &mut u32,
 ) -> Result<(), SiftError> {
     unsafe {
         let p = seg_gord_seek_impl(seg, col, vs, ve, key, after, &mut *memo)?;
@@ -387,28 +340,16 @@ pub unsafe fn sift_rs_seg_gord_seek(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCsegGorderSeekArgs<'a0> {
-    pub seg: *mut SiftColSegmentC,
-    pub col: c_int,
-    pub vs: u32,
-    pub ve: u32,
-    pub key: i64,
-    pub after: bool,
-    pub keep: *mut SiftCGOrdBufC,
-    pub out: &'a0 mut u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cseg_gorder_seek(
-    SiftRsCsegGorderSeekArgs {
-        seg,
-        col,
-        vs,
-        ve,
-        key,
-        after,
-        keep,
-        out,
-    }: SiftRsCsegGorderSeekArgs<'_>,
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    vs: u32,
+    ve: u32,
+    key: i64,
+    after: bool,
+    keep: *mut SiftCGOrdBufC,
+    out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = if !keep.is_null() {
@@ -422,36 +363,20 @@ pub unsafe fn sift_rs_cseg_gorder_seek(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCsegGorderStrkeysArgs<'a0, 'a1, 'a2> {
-    pub seg: *mut SiftColSegmentC,
-    pub col: c_int,
-    pub collid: u32,
-    pub lo: *const c_char,
-    pub lolen: u32,
-    pub lo_excl: bool,
-    pub hi: *const c_char,
-    pub hilen: u32,
-    pub hi_excl: bool,
-    pub klo: &'a0 mut i64,
-    pub khi: &'a1 mut i64,
-    pub out: &'a2 mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cseg_gorder_strkeys(
-    SiftRsCsegGorderStrkeysArgs {
-        seg,
-        col,
-        collid,
-        lo,
-        lolen,
-        lo_excl,
-        hi,
-        hilen,
-        hi_excl,
-        klo,
-        khi,
-        out,
-    }: SiftRsCsegGorderStrkeysArgs<'_, '_, '_>,
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    collid: u32,
+    lo: *const c_char,
+    lolen: u32,
+    lo_excl: bool,
+    hi: *const c_char,
+    hilen: u32,
+    hi_excl: bool,
+    klo: &mut i64,
+    khi: &mut i64,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
@@ -494,17 +419,7 @@ pub unsafe fn sift_rs_cseg_gorder_count(
         let mut memo: Box<SiftCGOrdBufC> = Box::new(FromZeros::new_zeroed());
         memo.at = u32::MAX;
         let (mut a, mut b) = (0u32, 0u32);
-        let ok = gorder_span(GorderSpanArgs {
-            seg,
-            col,
-            is_str,
-            group,
-            lo,
-            hi,
-            a: &mut a,
-            b: &mut b,
-            memo: &mut memo,
-        })?;
+        let ok = gorder_span(seg, col, is_str, group, lo, hi, &mut a, &mut b, &mut memo)?;
         *out = if ok { b - a } else { u32::MAX };
         Ok(())
     }
@@ -520,46 +435,24 @@ pub unsafe fn sift_rs_seg_gord_addrs(
 ) -> Result<(), SiftError> {
     unsafe { seg_gord_addrs_impl(seg, col, a, b, &mut *memo, t, n) }
 }
-#[derive(Debug)]
-pub struct SiftRsCsegGorderTidsArgs {
-    pub seg: *mut SiftColSegmentC,
-    pub col: c_int,
-    pub is_str: bool,
-    pub lo: i64,
-    pub hi: i64,
-    pub limit: u32,
-    pub tids: *mut *mut u64,
-    pub ntids: *mut u32,
-    pub out: *mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cseg_gorder_tids(
-    SiftRsCsegGorderTidsArgs {
-        seg,
-        col,
-        is_str,
-        lo,
-        hi,
-        limit,
-        tids,
-        ntids,
-        out,
-    }: SiftRsCsegGorderTidsArgs,
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    is_str: bool,
+    lo: i64,
+    hi: i64,
+    limit: u32,
+    tids: *mut *mut u64,
+    ntids: *mut u32,
+    out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut memo: Box<SiftCGOrdBufC> = Box::new(FromZeros::new_zeroed());
         memo.at = u32::MAX;
         let (mut a, mut b) = (0u32, 0u32);
-        if !gorder_span(GorderSpanArgs {
-            seg,
-            col,
-            is_str,
-            group: false,
-            lo,
-            hi,
-            a: &mut a,
-            b: &mut b,
-            memo: &mut memo,
-        })? || b - a > limit
+        if !gorder_span(seg, col, is_str, false, lo, hi, &mut a, &mut b, &mut memo)?
+            || b - a > limit
         {
             *out = false;
             return Ok(());
@@ -578,28 +471,16 @@ pub unsafe fn sift_rs_cseg_gorder_tids(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCsegGorderTidsKeysArgs {
-    pub seg: *mut SiftColSegmentC,
-    pub col: c_int,
-    pub keys: *const i64,
-    pub nkeys: u32,
-    pub limit: u32,
-    pub tids: *mut *mut u64,
-    pub ntids: *mut u32,
-    pub out: *mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cseg_gorder_tids_keys(
-    SiftRsCsegGorderTidsKeysArgs {
-        seg,
-        col,
-        keys,
-        nkeys,
-        limit,
-        tids,
-        ntids,
-        out,
-    }: SiftRsCsegGorderTidsKeysArgs,
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    keys: *const i64,
+    nkeys: u32,
+    limit: u32,
+    tids: *mut *mut u64,
+    ntids: *mut u32,
+    out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut memo: Box<SiftCGOrdBufC> = Box::new(FromZeros::new_zeroed());
@@ -608,17 +489,8 @@ pub unsafe fn sift_rs_cseg_gorder_tids_keys(
         for &key in sift_pg_base::guard::opt_slice(keys, nkeys as usize) {
             let mut a = 0u32;
             let mut b = 0u32;
-            if !gorder_span(GorderSpanArgs {
-                seg,
-                col,
-                is_str: false,
-                group: false,
-                lo: key,
-                hi: key,
-                a: &mut a,
-                b: &mut b,
-                memo: &mut memo,
-            })? || b - a > limit - (acc.len() as u32)
+            if !gorder_span(seg, col, false, false, key, key, &mut a, &mut b, &mut memo)?
+                || b - a > limit - (acc.len() as u32)
             {
                 *out = false;
                 return Ok(());
@@ -636,48 +508,25 @@ pub unsafe fn sift_rs_cseg_gorder_tids_keys(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCsegGorderEachArgs<'a0> {
-    pub seg: *mut SiftColSegmentC,
-    pub col: c_int,
-    pub is_str: bool,
-    pub group: bool,
-    pub lo: i64,
-    pub hi: i64,
-    pub limit: u32,
-    pub fn_ptr: *const c_void,
-    pub arg: *mut c_void,
-    pub out: &'a0 mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cseg_gorder_each(
-    SiftRsCsegGorderEachArgs {
-        seg,
-        col,
-        is_str,
-        group,
-        lo,
-        hi,
-        limit,
-        fn_ptr,
-        arg,
-        out,
-    }: SiftRsCsegGorderEachArgs<'_>,
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    is_str: bool,
+    group: bool,
+    lo: i64,
+    hi: i64,
+    limit: u32,
+    fn_ptr: *const c_void,
+    arg: *mut c_void,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut memo: Box<SiftCGOrdBufC> = Box::new(FromZeros::new_zeroed());
         memo.at = u32::MAX;
         let (mut a, mut b) = (0u32, 0u32);
-        if !gorder_span(GorderSpanArgs {
-            seg,
-            col,
-            is_str,
-            group,
-            lo,
-            hi,
-            a: &mut a,
-            b: &mut b,
-            memo: &mut memo,
-        })? || b - a > limit
+        if !gorder_span(seg, col, is_str, group, lo, hi, &mut a, &mut b, &mut memo)?
+            || b - a > limit
         {
             *out = false;
             return Ok(());
@@ -698,32 +547,18 @@ pub unsafe fn sift_rs_cseg_gorder_each(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsCsegGorderBeforeArgs<'a0, 'a1, 'a2> {
-    pub seg: *mut SiftColSegmentC,
-    pub col: c_int,
-    pub vs: u32,
-    pub ve: u32,
-    pub v: i64,
-    pub desc: bool,
-    pub clo: &'a0 mut u32,
-    pub chi: &'a1 mut u32,
-    pub memo: *mut SiftCGOrdBufC,
-    pub out: &'a2 mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_cseg_gorder_before(
-    SiftRsCsegGorderBeforeArgs {
-        seg,
-        col,
-        vs,
-        ve,
-        v,
-        desc,
-        clo,
-        chi,
-        memo,
-        out,
-    }: SiftRsCsegGorderBeforeArgs<'_, '_, '_>,
+    seg: *mut SiftColSegmentC,
+    col: c_int,
+    vs: u32,
+    ve: u32,
+    v: i64,
+    desc: bool,
+    clo: &mut u32,
+    chi: &mut u32,
+    memo: *mut SiftCGOrdBufC,
+    out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let g = gord_leaf(seg, col)?;
@@ -787,17 +622,7 @@ pub unsafe fn sift_rs_cseg_gorder_before(
         let (pc, pp) = if (d.pad & SIFT_CGORD_SEEK) != 0 {
             let mv = cgord_chunk_rows(&gr.hdr, cs).min(gr.hdr.values - base);
             let mut sp = 0u32;
-            sift_rs_seg_gord_seek_before(SiftRsSegGordSeekBeforeArgs {
-                seg,
-                g,
-                col,
-                c: cs,
-                mv,
-                v,
-                desc,
-                memo: mr,
-                out: &mut sp,
-            })?;
+            sift_rs_seg_gord_seek_before(seg, g, col, cs, mv, v, desc, mr, &mut sp)?;
             let p = base + sp;
             (p, p)
         } else {

@@ -209,7 +209,7 @@ pub(crate) unsafe fn filter_run_window_try(
         {
             return Ok(());
         }
-        let schema = { *cs_ptr::<*const SiftColSchema>(cur.src, CS_OFF_SCHEMA) };
+        let schema = *cs_ptr::<*const SiftColSchema>(cur.src, CS_OFF_SCHEMA);
         if (*(*schema).cols.add(col as usize)).store != SIFT_COLS_INT {
             return Ok(());
         }
@@ -441,7 +441,7 @@ pub(crate) unsafe fn load_stored_pg_try(
             if sift_test_ahead_cold {
                 *plan_cold = true;
             }
-            let chunk_units = { *cs_ptr::<*const u32>(src, CS_OFF_CHUNK_UNITS) };
+            let chunk_units = *cs_ptr::<*const u32>(src, CS_OFF_CHUNK_UNITS);
             let units_loaded = cs_ptr::<u32>(src, CS_OFF_UNITS_LOADED);
             let ncols = (*(*seg).schema).ncols.max(0) as usize;
             if *plan_cold && !chunk_units.is_null() && *units_loaded > 0 {

@@ -1,7 +1,6 @@
 use crate::amscan::ord_merge::{
-    SiftRsOrdmOpenFromArgs, SiftRsOrdmValuesArgs, sift_ordm_group, sift_ordm_short, sift_ordm_src,
-    sift_ordm_str, sift_rs_ordm_next, sift_rs_ordm_open_from, sift_rs_ordm_state,
-    sift_rs_ordm_values,
+    sift_ordm_group, sift_ordm_short, sift_ordm_src, sift_ordm_str, sift_rs_ordm_next,
+    sift_rs_ordm_open_from, sift_rs_ordm_state, sift_rs_ordm_values,
 };
 use crate::amscan::ord_merge_cut_group::{
     sift_ordm_pending, sift_ordm_pending_done, sift_rs_ordm_pend_str, sift_rs_ordm_skip,
@@ -9,7 +8,7 @@ use crate::amscan::ord_merge_cut_group::{
 use crate::amscan::{SiftOrdBoundC, SiftOrdMergeC};
 use crate::common::host_out;
 use crate::consts::SIFT_GORD_EXACT;
-use crate::engine::{SiftRsEngWalkBudgetCalcArgs, sift_rs_eng_walk_budget_calc};
+use crate::engine::sift_rs_eng_walk_budget_calc;
 use crate::scan::SiftColZoneTestC;
 use crate::scan::prune::sift_rs_col_zone_rows;
 use crate::table::host_helpers::host_alloc;
@@ -23,7 +22,6 @@ use sift_pg_base::host_result;
 const GORD_SKIP_MIN: u64 = 2048;
 const GORD_VALUES_MIN: usize = 64;
 use sift_pg_agg_exec::consts::SIFT_AGG_MAX_KEYS;
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct GWalkRunSpec {
     pub cx: *mut HostMemCtx,
@@ -49,7 +47,6 @@ pub struct GWalkRunSpec {
     pub vis: f64,
     pub corr: f64,
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct GWalkWinnersOut {
     pub n: u32,
@@ -61,10 +58,9 @@ pub struct GWalkWinnersOut {
     pub examined: u64,
     pub fetched: u64,
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct GWalkHostCbs {
-    pub prepare_quals: unsafe extern "C" fn(
+    pub prepare_quals: unsafe fn(
         host: *mut c_void,
         grouped: c_int,
         has_quals_out: *mut bool,
@@ -72,7 +68,7 @@ pub struct GWalkHostCbs {
         nucol_out: *mut c_int,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub fetch_confirm: unsafe extern "C" fn(
+    pub fetch_confirm: unsafe fn(
         host: *mut c_void,
         tid: *const CItemPointerData,
         isnull: bool,
@@ -84,20 +80,20 @@ pub struct GWalkHostCbs {
         ok_out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub fetch_exact_slot: unsafe extern "C" fn(
+    pub fetch_exact_slot: unsafe fn(
         host: *mut c_void,
         tid: *const CItemPointerData,
         fetched_out: *mut bool,
         slot_out: *mut *mut sift_abi::HostSlot,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub eval_cur_slot_qual: unsafe extern "C" fn(
+    pub eval_cur_slot_qual: unsafe fn(
         host: *mut c_void,
         slot: *mut sift_abi::HostSlot,
         pass_out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub fill_unit_slot: unsafe extern "C" fn(
+    pub fill_unit_slot: unsafe fn(
         host: *mut c_void,
         lead_isnull: bool,
         lead_key: i64,
@@ -109,14 +105,14 @@ pub struct GWalkHostCbs {
         kk: u32,
         slot_out: *mut *mut sift_abi::HostSlot,
     ),
-    pub extract_keys: unsafe extern "C" fn(
+    pub extract_keys: unsafe fn(
         host: *mut c_void,
         slot: *mut sift_abi::HostSlot,
         val_out: *mut usize,
         nul_out: *mut bool,
         err: *mut SiftErrBuf,
     ) -> SiftStatus,
-    pub lead_datum: unsafe extern "C" fn(
+    pub lead_datum: unsafe fn(
         host: *mut c_void,
         isnull: bool,
         key: i64,
@@ -297,19 +293,19 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
     unsafe {
         let (sp, cb) = (&*spec, cbs);
         let m: *mut SiftOrdMergeC = host_out(ptr::null_mut(), |output, err| {
-            sift_rs_ordm_open_from(SiftRsOrdmOpenFromArgs {
-                prev: ptr::null_mut(),
-                src: sp.colsource,
-                leaf: sp.leaf,
-                rows: sp.rows as i32,
-                desc: sp.desc,
-                nulls_first: sp.nulls_first,
-                collid: sp.collid,
-                b: sp.bound,
-                cxt: sp.cx,
-                out: output,
+            sift_rs_ordm_open_from(
+                ptr::null_mut(),
+                sp.colsource,
+                sp.leaf,
+                sp.rows as i32,
+                sp.desc,
+                sp.nulls_first,
+                sp.collid,
+                sp.bound,
+                sp.cx,
+                output,
                 err,
-            })
+            )
         })?;
         if m.is_null() {
             *out_ok = false;
@@ -342,16 +338,16 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                 &mut zrows,
             )?;
             let mut fb = 0u64;
-            let ok_b = sift_rs_eng_walk_budget_calc(SiftRsEngWalkBudgetCalcArgs {
-                rows: zrows as f64,
-                relpages: sp.relpages,
-                vis: sp.vis,
-                corr: sp.corr,
-                cur_rows: u64::from(sp.rows),
-                skip_rows: sp.skip,
+            let ok_b = sift_rs_eng_walk_budget_calc(
+                zrows as f64,
+                sp.relpages,
+                sp.vis,
+                sp.corr,
+                u64::from(sp.rows),
+                sp.skip,
                 uquals,
-                out_budget: &mut fb,
-            });
+                &mut fb,
+            );
             if !ok_b {
                 (*out_w).examined = cur.examined;
                 (*out_w).fetched = cur.fetched;
@@ -407,16 +403,16 @@ pub(crate) unsafe fn sift_rs_f1_gwalk_run(
                         .enumerate()
                     {
                         sift_pg_base::guard::call_host(|__err| {
-                            sift_rs_ordm_values(SiftRsOrdmValuesArgs {
-                                g: cur.m,
-                                leaf: leaf_c,
-                                seg: src_v.as_ptr(),
-                                tid: tid_v.as_ptr(),
-                                n: exact_cnt as u32,
-                                val: uv.as_mut_ptr().add(c * exact_cnt),
-                                st_arr: ust.as_mut_ptr().add(c * exact_cnt),
-                                err: __err,
-                            })
+                            sift_rs_ordm_values(
+                                cur.m,
+                                leaf_c,
+                                src_v.as_ptr(),
+                                tid_v.as_ptr(),
+                                exact_cnt as u32,
+                                uv.as_mut_ptr().add(c * exact_cnt),
+                                ust.as_mut_ptr().add(c * exact_cnt),
+                                __err,
+                            )
                         })?;
                     }
                 }

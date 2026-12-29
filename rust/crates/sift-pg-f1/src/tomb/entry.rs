@@ -1,7 +1,6 @@
 use crate::lane::lane::{
-    SiftRsF1LaneRefreshArgs, SiftRsF1LaneSealOpenArgs, sift_rs_f1_blocks_to_extents,
-    sift_rs_f1_lane_blocks, sift_rs_f1_lane_flag_chains, sift_rs_f1_lane_refresh,
-    sift_rs_f1_lane_seal_open, sift_rs_f1_lane_verify,
+    sift_rs_f1_blocks_to_extents, sift_rs_f1_lane_blocks, sift_rs_f1_lane_flag_chains,
+    sift_rs_f1_lane_refresh, sift_rs_f1_lane_seal_open, sift_rs_f1_lane_verify,
 };
 use crate::store::shims::sift_f1lt_stats_add;
 use crate::store::types::{CSiftExtent, CSiftSegEntry};
@@ -14,8 +13,7 @@ use crate::tomb::iter::{
     sift_rs_f1_tomb_walk_next_rec,
 };
 use crate::tomb::journal::{
-    CSiftLaneIter, SiftRsF1LaneBulkdeleteArgs, sift_rs_f1_lane_bulkdelete,
-    sift_rs_f1_lane_iter_init, sift_rs_f1_lane_iter_next,
+    CSiftLaneIter, sift_rs_f1_lane_bulkdelete, sift_rs_f1_lane_iter_init, sift_rs_f1_lane_iter_next,
 };
 use crate::tomb::runtime::{
     sift_rs_f1_tomb_any, sift_rs_f1_tomb_find, sift_rs_f1_tomb_hot_offsets,
@@ -23,8 +21,8 @@ use crate::tomb::runtime::{
 };
 use crate::tomb::tomb::CSiftTomb;
 use crate::tomb::verdict::{
-    SiftRsF1TombDeletedOffsetsArgs, sift_rs_f1_tomb_deleted_offsets, sift_rs_f1_tomb_deletes,
-    sift_rs_f1_tomb_verdict, sift_rs_f1_xid_state,
+    sift_rs_f1_tomb_deleted_offsets, sift_rs_f1_tomb_deletes, sift_rs_f1_tomb_verdict,
+    sift_rs_f1_xid_state,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -74,7 +72,7 @@ pub unsafe extern "C" fn sift_lane_bulkdelete(
     let (mut live, mut removed) = (0i64, 0i64);
     unsafe {
         pg_rs_call(index, |eb| {
-            sift_rs_f1_lane_bulkdelete(SiftRsF1LaneBulkdeleteArgs {
+            sift_rs_f1_lane_bulkdelete(
                 index,
                 entry,
                 hdrsize,
@@ -85,10 +83,10 @@ pub unsafe extern "C" fn sift_lane_bulkdelete(
                 arg,
                 cb,
                 cbstate,
-                live_out: &mut live,
-                removed_out: &mut removed,
-                err: eb,
-            })
+                &mut live,
+                &mut removed,
+                eb,
+            )
         });
         sift_f1lt_stats_add(stats.cast(), live, removed);
     }
@@ -122,19 +120,19 @@ pub unsafe extern "C" fn sift_lane_seal(
 ) -> u64 {
     unsafe {
         pg_rs_call_out(index, 0u64, |g, eb| {
-            sift_rs_f1_lane_seal_open(SiftRsF1LaneSealOpenArgs {
+            sift_rs_f1_lane_seal_open(
                 index,
-                rotate: false,
+                false,
                 force,
                 hdrsize,
                 format,
                 flags,
                 limit,
                 has_records,
-                sealed_out: ptr::null_mut(),
-                gen_out: g,
-                err: eb,
-            })
+                ptr::null_mut(),
+                g,
+                eb,
+            )
         })
     }
 }
@@ -163,9 +161,9 @@ pub unsafe fn sift_lane_seal_ex(
 ) -> u64 {
     unsafe {
         pg_rs_call_out(index, 0u64, |g, eb| {
-            sift_rs_f1_lane_seal_open(SiftRsF1LaneSealOpenArgs {
+            sift_rs_f1_lane_seal_open(
                 index,
-                rotate: false,
+                false,
                 force,
                 hdrsize,
                 format,
@@ -173,9 +171,9 @@ pub unsafe fn sift_lane_seal_ex(
                 limit,
                 has_records,
                 sealed_out,
-                gen_out: g,
-                err: eb,
-            })
+                g,
+                eb,
+            )
         })
     }
 }
@@ -187,19 +185,19 @@ pub unsafe extern "C" fn sift_lane_rotate(
 ) -> u64 {
     unsafe {
         pg_rs_call_out(index, 0u64, |g, eb| {
-            sift_rs_f1_lane_seal_open(SiftRsF1LaneSealOpenArgs {
+            sift_rs_f1_lane_seal_open(
                 index,
-                rotate: true,
-                force: true,
+                true,
+                true,
                 hdrsize,
                 format,
                 flags,
-                limit: 0,
-                has_records: ptr::null(),
-                sealed_out: ptr::null_mut(),
-                gen_out: g,
-                err: eb,
-            })
+                0,
+                ptr::null(),
+                ptr::null_mut(),
+                g,
+                eb,
+            )
         })
     }
 }
@@ -212,19 +210,19 @@ pub unsafe fn sift_lane_rotate_ex(
 ) -> u64 {
     unsafe {
         pg_rs_call_out(index, 0u64, |g, eb| {
-            sift_rs_f1_lane_seal_open(SiftRsF1LaneSealOpenArgs {
+            sift_rs_f1_lane_seal_open(
                 index,
-                rotate: true,
-                force: true,
+                true,
+                true,
                 hdrsize,
                 format,
                 flags,
-                limit: 0,
-                has_records: ptr::null(),
+                0,
+                ptr::null(),
                 sealed_out,
-                gen_out: g,
-                err: eb,
-            })
+                g,
+                eb,
+            )
         })
     }
 }
@@ -259,7 +257,7 @@ pub unsafe fn sift_lane_refresh(
 ) {
     unsafe {
         pg_rs_call(index, |eb| {
-            sift_rs_f1_lane_refresh(SiftRsF1LaneRefreshArgs {
+            sift_rs_f1_lane_refresh(
                 index,
                 hash,
                 what,
@@ -271,8 +269,8 @@ pub unsafe fn sift_lane_refresh(
                 hdr_blk_out,
                 seg_format_out,
                 tail_out,
-                err: eb,
-            })
+                eb,
+            )
         })
     };
 }
@@ -388,16 +386,7 @@ pub unsafe fn sift_tomb_deleted_offsets(
 ) -> bool {
     unsafe {
         sift_pg_base::pg::frame::pg_result_out(rel, false, |out| {
-            sift_rs_f1_tomb_deleted_offsets(SiftRsF1TombDeletedOffsetsArgs {
-                rel,
-                t,
-                snap,
-                block,
-                budget,
-                mask,
-                memo,
-                out,
-            })
+            sift_rs_f1_tomb_deleted_offsets(rel, t, snap, block, budget, mask, memo, out)
         })
     }
 }
