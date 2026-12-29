@@ -293,7 +293,7 @@ pub unsafe fn f2rel_spec(f: *const CF2Rel) -> *const CPartSpec {
 }
 #[inline]
 pub unsafe fn f2rel_time_unit0(f: *const CF2Rel) -> i32 {
-    unsafe { *f.byte_add(104).cast::<i32>() }
+    unsafe { f.byte_add(104).cast::<i32>().read_unaligned() }
 }
 #[inline]
 pub unsafe fn col_in_set_promo(col: *mut CColIn, promo: *const CColPromo) {

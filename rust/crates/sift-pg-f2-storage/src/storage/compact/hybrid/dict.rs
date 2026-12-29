@@ -328,11 +328,7 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                     }
                     let mut pd = ptr::null();
                     let st = sift_f2d_part_dict_load_str_try(
-                        rel,
-                        hin.part,
-                        c as c_int,
-                        &mut pd,
-                        &mut eb,
+                        rel, hin.part, c as c_int, &mut pd, &mut eb,
                     );
                     sift_pg_base::pg::error::check_status(st, &eb)?;
                     if !pd.is_null() {

@@ -689,7 +689,7 @@ pub fn open_part_granule_rs(
 pub fn granule_chunk_refs(v: &CGranuleView, max_chunks: usize) -> Vec<CChunkRef> {
     unsafe {
         let nc = ((*v.hdr).nchunks as usize).min(max_chunks);
-        slice::from_raw_parts(
+        sift_pg_base::guard::opt_slice(
             v.hdr
                 .byte_add(core::mem::size_of::<CGranuleHeader>())
                 .cast::<CChunkRef>(),

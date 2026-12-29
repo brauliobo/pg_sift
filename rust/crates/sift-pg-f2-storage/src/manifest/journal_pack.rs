@@ -108,18 +108,22 @@ pub unsafe extern "C" fn sift_rs_pack_assign_bins(
     let mut slot_cnt = vec![0usize; count];
     let (mut nbins, payload_cap) = (0usize, SIFT_PAGE_PAYLOAD as u32);
     let hdr_size = SiftPackedPageData::WIRE_SIZE as u32;
-    for (i, &len_u16) in len_slice.iter().enumerate() {
+    for (bin_slot, &len_u16) in bin_slice.iter_mut().zip(len_slice.iter()) {
         let len = u32::from(len_u16);
-        let b = if room[1] < len {
+        let b = if room.get(1).copied().unwrap_or(0) < len {
             let idx = nbins;
             nbins += 1;
-            used[idx] = hdr_size;
-            slot_cnt[idx] = 0;
+            if let Some(u) = used.get_mut(idx) {
+                *u = hdr_size;
+            }
+            if let Some(sc) = slot_cnt.get_mut(idx) {
+                *sc = 0;
+            }
             idx
         } else {
             let mut v = 1usize;
             while v < leaves {
-                v = if room[v << 1] >= len {
+                v = if room.get(v << 1).copied().unwrap_or(0) >= len {
                     v << 1
                 } else {
                     (v << 1) | 1
@@ -127,19 +131,34 @@ pub unsafe extern "C" fn sift_rs_pack_assign_bins(
             }
             v - leaves
         };
-        used[b] = maxalign(used[b]) + len;
-        slot_cnt[b] += 1;
-        bin_slice[i] = b as i32;
-        let aligned = maxalign(used[b]);
-        let rem = if slot_cnt[b] < SIFT_PACKED_MAX_SLOTS && aligned < payload_cap {
+        let aligned = if let Some(u) = used.get_mut(b) {
+            *u = maxalign(*u) + len;
+            maxalign(*u)
+        } else {
+            payload_cap
+        };
+        let cur_slots = if let Some(sc) = slot_cnt.get_mut(b) {
+            *sc += 1;
+            *sc
+        } else {
+            SIFT_PACKED_MAX_SLOTS
+        };
+        *bin_slot = b as i32;
+        let rem = if cur_slots < SIFT_PACKED_MAX_SLOTS && aligned < payload_cap {
             payload_cap - aligned
         } else {
             0
         };
         let mut v = leaves + b;
-        room[v] = rem;
+        if let Some(rv) = room.get_mut(v) {
+            *rv = rem;
+        }
         while v > 1 {
-            room[v >> 1] = room[v].max(room[v ^ 1]);
+            let cur = room.get(v).copied().unwrap_or(0);
+            let sib = room.get(v ^ 1).copied().unwrap_or(0);
+            if let Some(parent) = room.get_mut(v >> 1) {
+                *parent = cur.max(sib);
+            }
             v >>= 1;
         }
     }

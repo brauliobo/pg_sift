@@ -494,8 +494,7 @@ pub(crate) fn reclaim_maintenance_inner(rel: *mut sift_abi::HostRel) -> Result<(
             if is_idle {
                 (true, false, 0, 0, 0, 0)
             } else {
-                let page_arr: &[u8; BLCKSZ] =
-                    &*root_buf.page.cast_const().cast::<[u8; BLCKSZ]>();
+                let page_arr: &[u8; BLCKSZ] = &*root_buf.page.cast_const().cast::<[u8; BLCKSZ]>();
                 let needs = sift_f2_fsm::slab_ops::root_needs_struct_or_recycle(page_arr)?;
                 let (m, v2) = (*fsm_meta_mut(root_buf.page), *fsm_v2_mut(root_buf.page));
                 (

@@ -495,7 +495,12 @@ pub fn sql_f2_vis_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             Ok(visible)
         }
     })();
-    let heap_pages = unsafe { *vis_ptr.byte_add(heap_pages_off).cast::<u64>() };
+    let heap_pages = unsafe {
+        vis_ptr
+            .byte_add(heap_pages_off)
+            .cast::<u64>()
+            .read_unaligned()
+    };
     unsafe { sift_vis_end(vis_ptr.cast()) };
     let visible = res?;
     let v = [d_i64(visible as i64), d_i64(heap_pages as i64)];

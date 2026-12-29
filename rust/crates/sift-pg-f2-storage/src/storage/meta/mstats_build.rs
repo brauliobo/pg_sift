@@ -288,9 +288,14 @@ pub unsafe extern "C" fn sift_mstats_finish(
         let mut off = core::mem::size_of::<SiftMStatsHdr>()
             + nc * core::mem::size_of::<SiftMStatsCol>()
             + nj * core::mem::size_of::<SiftMStatsJoint>();
-        for c in 0..nc {
-            let a = &br.col[c];
-            let mc = &mut cols[c];
+        for (((a, mc), mcv_slot), hist_slot) in br
+            .col
+            .iter()
+            .zip(cols.iter_mut())
+            .zip(col_mcvs.iter_mut())
+            .zip(col_hists.iter_mut())
+            .take(nc)
+        {
             let ndv = if a.exact {
                 u64::from(a.exact_ndv)
             } else {
@@ -313,7 +318,7 @@ pub unsafe extern "C" fn sift_mstats_finish(
             }
             if a.n_ss > 0 && a.nonnull > 0 {
                 let mut tmp = Vec::with_capacity(a.n_ss);
-                for slot in &a.ss[..a.n_ss] {
+                for slot in a.ss.iter().take(a.n_ss) {
                     let guar = slot.count.saturating_sub(slot.err);
                     if slot.err > 0 && (guar <= 1 || guar * 2 < slot.count) {
                         continue;
@@ -326,7 +331,10 @@ pub unsafe extern "C" fn sift_mstats_finish(
                 if !tmp.is_empty() {
                     sort_mcvs_desc(&mut tmp);
                     let mut keep = tmp.len().min(SIFT_MSTATS_MCV_MAX);
-                    while keep > 0 && a.n_ss > SIFT_MSTATS_MCV_MAX && tmp[keep - 1].count <= 1 {
+                    while keep > 0
+                        && a.n_ss > SIFT_MSTATS_MCV_MAX
+                        && tmp.get(keep - 1).is_some_and(|m| m.count <= 1)
+                    {
                         keep -= 1;
                     }
                     if keep > 0 {
@@ -334,12 +342,12 @@ pub unsafe extern "C" fn sift_mstats_finish(
                         mc.n_mcv = keep as u8;
                         mc.mcv_off = off as u32;
                         tmp.truncate(keep);
-                        col_mcvs[c] = tmp;
+                        *mcv_slot = tmp;
                         off += keep * core::mem::size_of::<SiftMStatsMcv>();
                     }
                 }
             }
-            if a.is_int && a.hist.count() > 0 && rest_fences(a, &col_mcvs[c], &mut col_hists[c]) {
+            if a.is_int && a.hist.count() > 0 && rest_fences(a, mcv_slot, hist_slot) {
                 mc.flags |= SIFT_MCOL_HAS_HIST | SIFT_MCOL_HIST_REST;
                 mc.n_hist = SIFT_MSTATS_HIST_BINS as u8;
                 mc.hist_off = off as u32;
@@ -347,17 +355,17 @@ pub unsafe extern "C" fn sift_mstats_finish(
             }
             col_ndvs.push(a.ndv);
         }
-        for (j, slot) in joints.iter_mut().enumerate().take(nj) {
-            let jndv = sift_mstats_ndv_estimate(&br.joints[j].ndv);
+        for (slot, bj) in joints.iter_mut().zip(br.joints.iter()).take(nj) {
+            let jndv = sift_mstats_ndv_estimate(&bj.ndv);
             *slot = SiftMStatsJoint {
-                col_a: br.joints[j].col_a,
-                col_b: br.joints[j].col_b,
+                col_a: bj.col_a,
+                col_b: bj.col_b,
                 est_ndv: jndv.min(u64::from(u32::MAX)) as u32,
                 ndv_off: off as u32,
                 pad: 0,
             };
             off += SIFT_MSTATS_NDV_REGS;
-            joint_ndvs.push(br.joints[j].ndv);
+            joint_ndvs.push(bj.ndv);
         }
         let out = assemble_mstats(
             br.ncols,

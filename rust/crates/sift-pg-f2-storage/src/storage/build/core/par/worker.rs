@@ -119,7 +119,7 @@ pub unsafe fn sift_r3_f2_build_par(
             let lay = compute_layout(staged, leader, (*ldr).snapshot, nworkers)?;
             let drv = b.derived_ptr().cast::<u8>();
             let drv_snap = *drv.add(8).cast::<*mut c_void>();
-            let probe_bytes = *drv.add(72).cast::<usize>();
+            let probe_bytes = drv.add(72).cast::<usize>().read_unaligned();
             let mut setup_ok = false;
             sift_r3_par_setup_try(
                 ldr,

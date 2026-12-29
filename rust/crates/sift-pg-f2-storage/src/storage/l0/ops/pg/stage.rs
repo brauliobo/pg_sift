@@ -182,10 +182,10 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
                 dst.parent = clone_opt_slice(sp.parent, nc)?;
                 {
                     *st.add(STG_CX).cast::<*mut c_void>() = cx.cast();
-                    *st.add(STG_RELID).cast::<u32>() = ri.block;
+                    st.add(STG_RELID).cast::<u32>().write_unaligned(ri.block);
                     *st.add(STG_LOCATOR).cast::<CRelFileLocator>() = loc;
                     *st.add(STG_ROW_SOURCE).cast::<c_int>() = row_src;
-                    *st.add(STG_TID_MIN).cast::<u64>() = u64::MAX;
+                    st.add(STG_TID_MIN).cast::<u64>().write_unaligned(u64::MAX);
                     if !route_stats.is_null() {
                         *route_stats.add(6) += 1; // sift_route_stats.stages
                     }
@@ -222,9 +222,9 @@ pub unsafe fn sift_r3_stg_bulk_when_loading_try(
     unsafe {
         let st = st_ptr.cast::<u8>();
         let (bulk_rows, mem_bytes, total_rows) = (
-            *st.add(STG_BULK_ROWS).cast::<u32>(),
-            *st.add(STG_MEM_BYTES).cast::<u64>(),
-            *st.add(STG_TOTAL_ROWS).cast::<u64>(),
+            st.add(STG_BULK_ROWS).cast::<u32>().read_unaligned(),
+            st.add(STG_MEM_BYTES).cast::<u64>().read_unaligned(),
+            st.add(STG_TOTAL_ROWS).cast::<u64>().read_unaligned(),
         );
         let wm = sift_r3_stg_work_mem_bytes();
         if bulk_rows == 0 && mem_bytes >= wm && total_rows > 0 {

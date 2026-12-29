@@ -619,14 +619,16 @@ bool sift_f2c_par_finish_workers(ParallelContext *pcxt, MemoryContext cx)
 	}
 	return space;
 }
-void sift_f2c_par_write_wide(SharedFileSet *fs, uint32 share, const SiftExtent *ext, int n)
+SiftStatus sift_f2c_par_write_wide(SharedFileSet *fs, uint32 share, const SiftExtent *ext, int n, SiftErrBuf *err)
 {
-	char name[MAXPGPATH];
-	BufFile *f;
-	snprintf(name, MAXPGPATH, "sift_compact_wide.%u", share);
-	f = BufFileCreateFileSet(&fs->fs, name);
-	BufFileWrite(f, (void *) ext, (Size) n * sizeof(SiftExtent));
-	BufFileClose(f);
+	SIFT_LEAF_TRY({
+		char name[MAXPGPATH];
+		BufFile *f;
+		snprintf(name, MAXPGPATH, "sift_compact_wide.%u", share);
+		f = BufFileCreateFileSet(&fs->fs, name);
+		BufFileWrite(f, (void *) ext, (Size) n * sizeof(SiftExtent));
+		BufFileClose(f);
+	});
 }
 void sift_f2v_par_queue_init(MaintQueue *q, bool is_index, Oid relid, int slice_kb) {
 	static int tranche = 0;
@@ -638,11 +640,13 @@ void sift_f2v_par_queue_init(MaintQueue *q, bool is_index, Oid relid, int slice_
 	LWLockInitialize(&q->commit_lock, tranche);
 	pg_atomic_init_u32(&q->next, 0);
 }
-void sift_f2v_par_drain_begin(Relation rel, LOCKMODE mode, MaintQueue *q, LWLock **prev)
+SiftStatus sift_f2v_par_drain_begin(Relation rel, LOCKMODE mode, MaintQueue *q, LWLock **prev, SiftErrBuf *err)
 {
-	LockRelation(rel, mode);
-	*prev = sift_maint_par_commit_lock_ptr;
-	sift_maint_par_commit_lock_ptr = &q->commit_lock;
+	SIFT_LEAF_TRY({
+		LockRelation(rel, mode);
+		*prev = sift_maint_par_commit_lock_ptr;
+		sift_maint_par_commit_lock_ptr = &q->commit_lock;
+	});
 }
 void sift_f2v_par_drain_end(Relation rel, LOCKMODE mode, LWLock *prev) {
 	sift_maint_par_commit_lock_ptr = prev;

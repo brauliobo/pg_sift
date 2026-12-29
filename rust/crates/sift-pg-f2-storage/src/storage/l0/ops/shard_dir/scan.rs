@@ -62,7 +62,7 @@ pub(crate) fn l0_scan_impl(
                     if !scan_slab_chain(io, d.slab_tail[s], v, ptr::null())? || visit_stop(v)? {
                         return Ok(());
                     }
-                    let pd_tail = *dp.add(104 + s * 4).cast::<u32>();
+                    let pd_tail = dp.add(104 + s * 4).cast::<u32>().read_unaligned();
                     scan_pd_chain(io, pd_tail, v)?;
                 }
             }
@@ -281,7 +281,10 @@ pub unsafe fn sift_r3_l0_dir_promote(
                     if href { SIFT_L0_DIR_HEAPREF } else { 0 },
                 );
                 d.slab_tail[0] = cold_tail;
-                *(&raw mut d).byte_add(56).cast::<u16>() = cpages;
+                (&raw mut d)
+                    .byte_add(56)
+                    .cast::<u16>()
+                    .write_unaligned(cpages);
                 d.slab_rows[0] = crows as u64;
             }
             if smn != 0 && (min_xid == 0 || smn < min_xid) {
@@ -337,7 +340,7 @@ pub unsafe fn sift_r3_l0_flush_seal(
         let fr = &mut *f;
         fr.active_dir = INVALID_BLOCK_NUMBER;
         let old = dir_read_impl(fr.io, fr.old_dir)?;
-        let old_flags = *(&raw const old).byte_add(6).cast::<u16>();
+        let old_flags = (&raw const old).byte_add(6).cast::<u16>().read_unaligned();
         let mut active = INVALID_BLOCK_NUMBER;
         sift_r3_l0_dir_create(
             fr.io,
@@ -374,7 +377,7 @@ pub unsafe fn sift_r3_l0_flush_seal(
         let mut targets: Vec<(u32, bool)> = Vec::with_capacity(17);
         for s in 0..old2.nshards as usize {
             targets.push((old2.slab_tail[s], false));
-            let pd_t = *op.add(104 + s * 4).cast::<u32>();
+            let pd_t = op.add(104 + s * 4).cast::<u32>().read_unaligned();
             if pd_t != INVALID_BLOCK_NUMBER {
                 targets.push((pd_t, true));
             }
@@ -394,9 +397,15 @@ pub unsafe fn sift_r3_l0_flush_seal(
                     sift_r3_l0h_io_rec_page_try(fr.io, blk, ptype, false, pg, eb)
                 })?;
                 if is_pd {
-                    *sift_r3_pf_page_data(pg).byte_add(4).cast::<u16>() |= SIFT_PEND_DEL_SEALED;
+                    {
+                        let p = sift_r3_pf_page_data(pg).byte_add(4).cast::<u16>();
+                        p.write_unaligned(p.read_unaligned() | SIFT_PEND_DEL_SEALED);
+                    }
                 } else {
-                    let sflags = *sift_r3_pf_page_data(pg).byte_add(4).cast::<u16>();
+                    let sflags = sift_r3_pf_page_data(pg)
+                        .byte_add(4)
+                        .cast::<u16>()
+                        .read_unaligned();
                     if (sflags & SIFT_L0_SLAB_HEAPREF) != 0 {
                         sift_l0_href_seal(pg);
                     } else {

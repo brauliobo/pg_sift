@@ -214,8 +214,8 @@ pub unsafe fn sift_rs_promo_strs(
             b = b.add(xoff_off);
             let rem_bytes = (end as usize) - (b as usize);
             let (xrank, xoff) = (
-                slice::from_raw_parts(xrank_ptr, nxu),
-                slice::from_raw_parts(xoff_ptr, nxu + 1),
+                sift_pg_base::guard::opt_slice(xrank_ptr, nxu),
+                sift_pg_base::guard::opt_slice(xoff_ptr, nxu + 1),
             );
             for i in 0..nxu {
                 if c_int::from(xrank[i]) >= cr.nnonnull
@@ -291,7 +291,8 @@ pub unsafe fn sift_rs_promo_strs(
                     let flen = if pm.kind == SIFT_PROMO_PREFIX_INT {
                         sift_prefix_format(&px, v, slot_ptr.cast::<c_char>())
                     } else {
-                        let slot = slice::from_raw_parts_mut(slot_ptr, SIFT_PROMO_ARENA_ROW);
+                        let slot =
+                            sift_pg_base::guard::opt_slice_mut(slot_ptr, SIFT_PROMO_ARENA_ROW);
                         format_value(pm, v, slot)? as u32
                     };
                     *p.add(dst) = slot_ptr.cast::<c_char>();

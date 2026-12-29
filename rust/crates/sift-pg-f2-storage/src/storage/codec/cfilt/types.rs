@@ -435,7 +435,7 @@ pub(crate) unsafe fn prepare_out_and_live<'a>(
     unsafe {
         cfstat_add(0, 1);
         let nw = words_of(n);
-        let out_slice = slice::from_raw_parts_mut(out, nw);
+        let out_slice = sift_pg_base::guard::opt_slice_mut(out, nw);
         out_slice.fill(0);
         let live_slice = if live.is_null() {
             None

@@ -120,7 +120,11 @@ pub(crate) unsafe fn same_part_spec(
 #[inline]
 pub unsafe fn sift_r3_stg_bulk_budget() -> u64 {
     let wm = unsafe { sift_r3_stg_work_mem_bytes() };
-    wm.max(crate::host::sift_mem_budget_bytes(2, 1, 4) as u64)
+    wm.max(crate::host::sift_mem_budget_bytes(
+        sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(),
+        1,
+        4,
+    ) as u64)
 }
 #[inline]
 pub unsafe fn sift_r3_stg_rowbuf_drop_sub_try(

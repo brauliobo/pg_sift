@@ -285,20 +285,23 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
         let gb = CGbufPtr(gb_p.cast());
         let part = gb.pin().part();
         let gs = sift_r3_del_part_section(part.cast(), SEC_GRANULES);
-        let ncols = (*part.byte_add(30).cast::<u16>()) as u32;
+        let ncols = (part.byte_add(30).cast::<u16>().read_unaligned()) as u32;
         let nchunks = ncols + 1;
         let hdrlen = 16u32 + nchunks * (core::mem::size_of::<CChunkRef>() as u32);
         let gd = gb.gdesc();
-        let (data_off, data_len) = (*gd.cast::<u64>(), *gd.byte_add(8).cast::<u32>());
+        let (data_off, data_len) = (
+            gd.cast::<u64>().read_unaligned(),
+            gd.byte_add(8).cast::<u32>().read_unaligned(),
+        );
         let gs_off = if gs.is_null() {
             0
         } else {
-            *gs.byte_add(8).cast::<u64>()
+            gs.byte_add(8).cast::<u64>().read_unaligned()
         };
         let gs_len = if gs.is_null() {
             0
         } else {
-            *gs.byte_add(16).cast::<u64>()
+            gs.byte_add(16).cast::<u64>().read_unaligned()
         };
         if gs.is_null() || data_off + data_len as u64 > gs_len || hdrlen > data_len {
             let gid = gb.granule_id();

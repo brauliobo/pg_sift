@@ -190,7 +190,7 @@ pub(super) fn encode_and_open_one(
     let st = unsafe { sift_rs_granule_encode(&mut out, &gin, &mut desc, &mut eb) };
     check_st(st, &eb)?;
     let raw = unsafe {
-        let v = slice::from_raw_parts(out.data.cast::<u8>(), out.len as usize).to_vec();
+        let v = sift_pg_base::guard::opt_slice(out.data.cast::<u8>(), out.len as usize).to_vec();
         if !out.data.is_null() {
             pg_free(out.data);
         }
@@ -248,13 +248,13 @@ fn vec_row_ok(
                 let d1 = ptr::read_unaligned(d.add(8).cast::<u64>());
                 d0 == hi && d1 == lo
             }
-            SVEC_NUM128 | SVEC_INTERVAL => slice::from_raw_parts(d, 16) == &gs[row][..16],
+            SVEC_NUM128 | SVEC_INTERVAL => sift_pg_base::guard::opt_slice(d, 16) == &gs[row][..16],
             SVEC_STRVIEW => {
                 let w = &*d.cast::<CStrViewRaw>();
                 let bytes = if w.len <= 12 {
-                    slice::from_raw_parts(d.add(4), w.len as usize)
+                    sift_pg_base::guard::opt_slice(d.add(4), w.len as usize)
                 } else {
-                    slice::from_raw_parts(w.tail_or_ptr as *const u8, w.len as usize)
+                    sift_pg_base::guard::opt_slice(w.tail_or_ptr as *const u8, w.len as usize)
                 };
                 bytes == gs[row].as_slice()
             }

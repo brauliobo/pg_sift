@@ -163,12 +163,12 @@ pub(crate) unsafe fn sift_r3_pf_page_data(page: *mut c_char) -> *mut c_char {
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_page_get_used(page: *const c_char) -> u32 {
-    let raw = unsafe { core::slice::from_raw_parts(page.cast::<u8>(), BLCKSZ) };
+    let raw = unsafe { opt_slice(page.cast::<u8>(), BLCKSZ) };
     u16::from_le_bytes([raw[12], raw[13]]).saturating_sub(SIFT_PAGE_DATA_OFFSET as u16) as u32
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_pf_page_set_used(page: *mut c_char, used: u32) {
-    let raw = unsafe { core::slice::from_raw_parts_mut(page.cast::<u8>(), BLCKSZ) };
+    let raw = unsafe { opt_slice_mut(page.cast::<u8>(), BLCKSZ) };
     let lower = (SIFT_PAGE_DATA_OFFSET as u32 + used) as u16;
     raw[12..14].copy_from_slice(&lower.to_le_bytes());
 }

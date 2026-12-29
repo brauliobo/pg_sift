@@ -149,8 +149,12 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                         || col_d.kind == (SIFT_CELL_STR as i32))
                 {
                     pairs.push((c, d));
-                    in_pair[c] = true;
-                    in_pair[d] = true;
+                    if let Some(p) = in_pair.get_mut(c) {
+                        *p = true;
+                    }
+                    if let Some(p) = in_pair.get_mut(d) {
+                        *p = true;
+                    }
                     break;
                 }
             }
@@ -166,21 +170,24 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
             {
                 continue;
             }
-            let keep_h = in_pair[c];
+            let keep_h = in_pair.get(c).copied().unwrap_or(false);
             let mut hbuf = if keep_h { vec![0u64; nr] } else { Vec::new() };
             if kind == (SIFT_CELL_INT as i32) {
-                let ivals = slice::from_raw_parts(col_ref.i, nr);
+                let ivals = sift_pg_base::guard::opt_slice(col_ref.i, nr);
                 fold_col_runs(
                     col_ref,
                     nr,
                     keep_h,
                     &mut hbuf,
-                    |r| ivals[r],
+                    |r| ivals.get(r).copied().unwrap_or(0),
                     |v| crate::f2::storage::meta::mstats::mix64(v as u64),
                     |v, h, len| builder.add_int_hashed(c, v, h, len),
                 );
             } else if !col_ref.dcode.is_null() && !col_ref.pdict.is_null() {
-                let (dcodes, pd) = (slice::from_raw_parts(col_ref.dcode, nr), &*col_ref.pdict);
+                let (dcodes, pd) = (
+                    sift_pg_base::guard::opt_slice(col_ref.dcode, nr),
+                    &*col_ref.pdict,
+                );
                 let dn = pd.n as usize;
                 let mut dhash = vec![0u64; dn];
                 let mut dseen = vec![false; dn];
@@ -189,22 +196,20 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                     nr,
                     keep_h,
                     &mut hbuf,
-                    |r| dcodes[r],
+                    |r| dcodes.get(r).copied().unwrap_or(0),
                     |code| {
                         let cu = code as usize;
-                        if cu < dn && dseen[cu] {
-                            return dhash[cu];
+                        if dseen.get(cu).copied().unwrap_or(false) {
+                            return dhash.get(cu).copied().unwrap_or(0);
                         }
                         let (p, len) = (*pd.p.add(cu), *pd.len.add(cu) as usize);
-                        let bytes = if len == 0 || p.is_null() {
-                            &[][..]
-                        } else {
-                            slice::from_raw_parts(p.cast::<u8>(), len)
-                        };
+                        let bytes = sift_pg_base::guard::opt_slice(p.cast::<u8>(), len);
                         let hv = hash_bytes_inline(bytes);
-                        if cu < dn {
-                            dhash[cu] = hv;
-                            dseen[cu] = true;
+                        if let Some(dh) = dhash.get_mut(cu) {
+                            *dh = hv;
+                        }
+                        if let Some(ds) = dseen.get_mut(cu) {
+                            *ds = true;
                         }
                         hv
                     },
@@ -224,17 +229,9 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                         (*col_ref.s.add(r)).cast::<u8>(),
                         *col_ref.slen.add(r) as usize,
                     );
-                    let cur_s = if slen == 0 || p.is_null() {
-                        &[][..]
-                    } else {
-                        slice::from_raw_parts(p, slen)
-                    };
+                    let cur_s = sift_pg_base::guard::opt_slice(p, slen);
                     if has_run && slen == run_slen {
-                        let prev_s = if run_slen == 0 || run_p.is_null() {
-                            &[][..]
-                        } else {
-                            slice::from_raw_parts(run_p, run_slen)
-                        };
+                        let prev_s = sift_pg_base::guard::opt_slice(run_p, run_slen);
                         if cur_s == prev_s {
                             if keep_h && let Some(slot) = hbuf.get_mut(r) {
                                 *slot = run_h;
@@ -260,8 +257,8 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                     builder.add_str_hashed(c, run_h, run_len);
                 }
             }
-            if keep_h {
-                cached_hashes[c] = hbuf;
+            if keep_h && let Some(slot) = cached_hashes.get_mut(c) {
+                *slot = hbuf;
             }
         }
         for (a, b) in pairs {
@@ -269,17 +266,18 @@ pub unsafe extern "C" fn sift_f2_mstats_granule(
                 continue;
             };
             let (ca_r, cb_r) = (&*cols_p.add(a), &*cols_p.add(b));
-            let ha_arr = &cached_hashes[a];
-            let hb_arr = &cached_hashes[b];
+            let (Some(ha_arr), Some(hb_arr)) = (cached_hashes.get(a), cached_hashes.get(b)) else {
+                continue;
+            };
             for r in 0..nr {
                 if col_is_null(ca_r, r) || col_is_null(cb_r, r) {
                     continue;
                 }
-                let (ha, hb) = if swapped {
-                    (hb_arr[r], ha_arr[r])
-                } else {
-                    (ha_arr[r], hb_arr[r])
-                };
+                let (ha_v, hb_v) = (
+                    ha_arr.get(r).copied().unwrap_or(0),
+                    hb_arr.get(r).copied().unwrap_or(0),
+                );
+                let (ha, hb) = if swapped { (hb_v, ha_v) } else { (ha_v, hb_v) };
                 builder.add_joint_slot_hash(slot, ha, hb);
             }
         }

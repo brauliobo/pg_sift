@@ -93,8 +93,8 @@ unsafe fn slab_init_page(pg: *mut c_char, gen_num: u64, pid: u32, next: u32) {
 unsafe fn slab_place_batch(pg: *mut c_char, rec: *const c_char, pages: c_int, nrows: u32) {
     unsafe {
         let b_nrows = u32::from(l0_batch_rows(rec));
-        let b_bytes = *rec.byte_add(4).cast::<u32>();
-        let b_xmin = *rec.byte_add(8).cast::<u32>();
+        let b_bytes = rec.byte_add(4).cast::<u32>().read_unaligned();
+        let b_xmin = rec.byte_add(8).cast::<u32>().read_unaligned();
         let mut mp: u32 = 0;
         let mut fr: u32 = 0;
 
@@ -127,7 +127,7 @@ unsafe fn lock_slab_buf(
             pid,
             SIFT_PT_L0_SLAB,
         )?;
-        let magic = *pg.byte_add(24).cast::<u32>();
+        let magic = pg.byte_add(24).cast::<u32>().read_unaligned();
         let used = sift_r3_pf_page_get_used(pg);
         if magic != SIFT_L0_SLAB_MAGIC
             || !{ sift_l0_slab_sum_ok(pg.cast(), false) }
@@ -252,7 +252,7 @@ unsafe fn slab_place_or_add(
 ) -> Result<(), SiftError> {
     unsafe {
         let b_nrows = u32::from(l0_batch_rows(rec));
-        let b_bytes = *rec.byte_add(4).cast::<u32>();
+        let b_bytes = rec.byte_add(4).cast::<u32>().read_unaligned();
         let mut buf: c_int = 0;
         let mut pg_ptr: *mut c_char = ptr::null_mut();
         if c.tail != INVALID_BLOCK_NUMBER {
@@ -546,7 +546,7 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                                     let _ = slab_pdel_place(rel, &e, &tv, dels, ndel, 0, x)?;
                                 }
                                 let b_nrows = u32::from(l0_batch_rows(rec0));
-                                let b_bytes = *rec0.byte_add(4).cast::<u32>();
+                                let b_bytes = rec0.byte_add(4).cast::<u32>().read_unaligned();
                                 if tv.l0_head == INVALID_BLOCK_NUMBER {
                                     let (nb, _) = crate::f2::storage::build::bl::bl_blk_open(
                                         rel, sp.blk, 0, false, 0, 0,

@@ -16,8 +16,8 @@ use crate::f2::storage::test_sql::requests;
 use crate::host::{sift_rs_r3_cache_discard_all, sift_rs_r3_part_lock_acquire};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
+use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use core::{ptr, slice};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
@@ -379,7 +379,7 @@ pub fn sql_tail_snapshot(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         if e.part_id == part && partentry_disk_tail_blk(e) != INVALID_BLOCK_NUMBER {
             let mut buf = Vec::with_capacity(size_of::<CSiftPartitionEntry>() + size_of::<u64>());
             let eb = unsafe {
-                slice::from_raw_parts(
+                sift_pg_base::guard::opt_slice(
                     (&raw const *e).cast::<u8>(),
                     size_of::<CSiftPartitionEntry>(),
                 )

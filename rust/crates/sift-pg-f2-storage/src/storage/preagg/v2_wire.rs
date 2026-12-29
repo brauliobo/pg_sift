@@ -435,8 +435,8 @@ pub(crate) fn check_cubes_impl(
         let (part_ncols, part_ng) = {
             let p = part.cast::<u8>();
             (
-                p.add(OFF_PART_HDR_NCOLS).cast::<u16>().read(),
-                p.add(OFF_PART_HDR_NGRANULES).cast::<u32>().read(),
+                p.add(OFF_PART_HDR_NCOLS).cast::<u16>().read_unaligned(),
+                p.add(OFF_PART_HDR_NGRANULES).cast::<u32>().read_unaligned(),
             )
         };
         let has_rollup =
@@ -532,7 +532,11 @@ pub(crate) fn check_sketches_impl(
     cd: &SiftPreaggCubeDesc,
     sketches: &[SiftPreaggSketchSpec],
 ) -> Result<(), SiftError> {
-    let part_ncols = unsafe { part.byte_add(OFF_PART_HDR_NCOLS).cast::<u16>().read() };
+    let part_ncols = unsafe {
+        part.byte_add(OFF_PART_HDR_NCOLS)
+            .cast::<u16>()
+            .read_unaligned()
+    };
     for &s in sketches.iter().take(usize::from(cd.nsketches)) {
         if !sketch_spec_ok(s, part_ncols) {
             return Err(corrupt("a sketch column of a cube"));

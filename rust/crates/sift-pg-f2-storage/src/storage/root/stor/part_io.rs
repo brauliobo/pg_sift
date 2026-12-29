@@ -513,7 +513,7 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
             };
             if st == SiftStatus::Ok {
                 let mut back: Vec<CExtent> =
-                    { core::slice::from_raw_parts(ext, n.max(0) as usize) }.to_vec();
+                    { sift_pg_base::guard::opt_slice(ext, n.max(0) as usize) }.to_vec();
                 let pg_sl = if pages.is_null() {
                     &[]
                 } else {

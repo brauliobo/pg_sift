@@ -161,7 +161,7 @@ fn remote_load(
         stage = CTierReadStage::default();
         rc = cache_read_staged(via, r, hdr_sz, img_len, r.image, &mut stage, tier_err)?;
         if rc == SIFT_TIER_OK {
-            let img_s = slice::from_raw_parts(r.image, img_len as usize);
+            let img_s = opt_slice(r.image, img_len as usize);
             if crc32c_extend(0, img_s) != r.hdr.image_crc32c {
                 let ks = cstr_str(r.key.as_ptr());
                 rc = write_tier_err(

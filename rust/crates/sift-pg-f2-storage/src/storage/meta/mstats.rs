@@ -458,7 +458,7 @@ pub unsafe fn sift_mstats_merge_hists(
         if total <= 0.0 || lo > hi {
             return false;
         }
-        let out = slice::from_raw_parts_mut(out_fences, SIFT_MSTATS_HIST_BINS + 1);
+        let out = sift_pg_base::guard::opt_slice_mut(out_fences, SIFT_MSTATS_HIST_BINS + 1);
         out[0] = lo;
         out[SIFT_MSTATS_HIST_BINS] = hi;
         for b in 1..SIFT_MSTATS_HIST_BINS {

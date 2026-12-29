@@ -6,7 +6,7 @@ use crate::f2::storage::root::tail::prims::{
 };
 use crate::guard::run_ffi;
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::handles::{SiftArena, SiftErr, SiftPinSlot, SiftStrMemo};
 use sift_abi::{HostRel, SiftErrBuf};
@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_pin_slot_filter_a(
         let s = &*sl.cast::<CPinSlot>();
         let n = s.nrows as usize;
         let words = n.div_ceil(64);
-        let act = slice::from_raw_parts_mut(active, SIFT_PIN_ACTIVE_WORDS);
+        let act = sift_pg_base::guard::opt_slice_mut(active, SIFT_PIN_ACTIVE_WORDS);
         act.fill(0);
         for w in act.iter_mut().take(n / 64) {
             *w = u64::MAX;

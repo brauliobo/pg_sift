@@ -504,7 +504,7 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
             estart: est_p,
         } = RowBufPtrs::from_raw(one);
         let nel_p = (*one.cast::<CSiftRowBuf>()).nelem.cast_const();
-        let kinds = slice::from_raw_parts(kinds_p, ncols).to_vec();
+        let kinds = sift_pg_base::guard::opt_slice(kinds_p, ncols).to_vec();
         let parent = if !par_p.is_null() {
             Some(slice::from_raw_parts(par_p, ncols).to_vec())
         } else {

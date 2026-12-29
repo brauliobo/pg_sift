@@ -493,7 +493,7 @@ pub unsafe fn sift_rs_fsst_chunk_range(
             let mut start = vec![0u32; cnt];
             let mut off = vec![0u32; cnt + 1];
             let mut outoff = vec![0u32; cnt + 1];
-            let len_slice = slice::from_raw_parts_mut(len, cnt);
+            let len_slice = sift_pg_base::guard::opt_slice_mut(len, cnt);
             selected_offsets(fr, cr.nnonnull as u32, &idx, &mut start, len_slice)?;
             off[0] = 0;
             for k in 0..cnt {

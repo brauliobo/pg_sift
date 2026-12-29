@@ -77,7 +77,7 @@ pub unsafe fn sift_rs_ios_next_range(
         };
         let (exts, ps) = (
             slice::from_raw_parts(extents, nextents as usize),
-            slice::from_raw_parts(pagestart, nextents as usize),
+            sift_pg_base::guard::opt_slice(pagestart, nextents as usize),
         );
         let mut cur = *ec as usize;
         if *cl >= end_lpage || cur >= exts.len() {

@@ -796,7 +796,8 @@ pub unsafe fn sift_tier_obj_digest(obj: *mut SiftTierObjC, crc: *mut u32, sha: *
             let hbuf = encode_hdr(&o.hdr);
             hasher.update(&hbuf);
             c = crc32c_extend(c, &hbuf);
-            let img = slice::from_raw_parts(part.image.cast::<u8>(), part.image_len as usize);
+            let img =
+                sift_pg_base::guard::opt_slice(part.image.cast::<u8>(), part.image_len as usize);
             hasher.update(img);
             c = crc32c_extend(c, img);
         }
@@ -820,7 +821,7 @@ pub unsafe fn sift_tier_obj_digest(obj: *mut SiftTierObjC, crc: *mut u32, sha: *
         } else {
             finalize_base_tail(o, part.nranges);
         }
-        let tail_slice = slice::from_raw_parts(o.tail, o.tail_len as usize);
+        let tail_slice = sift_pg_base::guard::opt_slice(o.tail, o.tail_len as usize);
         hasher.update(tail_slice);
         c = crc32c_extend(c, tail_slice);
         let digest = hasher.finalize();

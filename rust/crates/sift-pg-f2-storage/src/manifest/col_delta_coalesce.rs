@@ -226,7 +226,7 @@ pub unsafe fn sift_col_delta_stage_coalesce(st: *mut CSiftColDeltaStage) -> i32 
                 folded += 1;
             }
         }
-        let items = core::slice::from_raw_parts_mut(stage.items, total);
+        let items = sift_pg_base::guard::opt_slice_mut(stage.items, total);
         stage.n = sift_pg_base::guard::retain_prefix(items, |item| !item.rec.is_null()) as i32;
         folded
     }

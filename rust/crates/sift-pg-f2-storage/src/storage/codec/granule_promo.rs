@@ -212,8 +212,8 @@ unsafe fn promo_row_slices<'a>(
 ) {
     unsafe {
         (
-            slice::from_raw_parts(s, nrows),
-            slice::from_raw_parts(slen, nrows),
+            sift_pg_base::guard::opt_slice(s, nrows),
+            sift_pg_base::guard::opt_slice(slen, nrows),
             (!isnull.is_null()).then(|| slice::from_raw_parts(isnull, nrows)),
             (!tag.is_null()).then(|| slice::from_raw_parts(tag, nrows)),
         )

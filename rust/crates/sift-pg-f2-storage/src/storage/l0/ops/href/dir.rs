@@ -4,7 +4,7 @@ pub(super) unsafe extern "C" fn dir_refs_cb(ctx: *mut c_void, refs: *const CL0He
     let (r, sl) = unsafe {
         (
             &mut *ctx.cast::<DirReadCtx>(),
-            core::slice::from_raw_parts(refs, n as usize),
+            sift_pg_base::guard::opt_slice(refs, n as usize),
         )
     };
     r.refs.extend_from_slice(sl);

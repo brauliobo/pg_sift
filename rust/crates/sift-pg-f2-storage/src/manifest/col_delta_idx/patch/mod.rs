@@ -92,11 +92,11 @@ unsafe fn dict_to_strings(
             try_alloc(cx, n.max(1) * size_of::<*const u8>(), true, false)?.cast();
         let slen: *mut u32 = try_alloc(cx, n.max(1) * size_of::<u32>(), true, false)?.cast();
         let dict = &*v.dict;
-        let isnull = slice::from_raw_parts(v.isnull, n);
-        let dcode = slice::from_raw_parts(v.dcode, n);
-        let offs = slice::from_raw_parts(dict.off, (dict.n as usize) + 1);
-        let dst_s = slice::from_raw_parts_mut(s, n);
-        let dst_slen = slice::from_raw_parts_mut(slen, n);
+        let isnull = sift_pg_base::guard::opt_slice(v.isnull, n);
+        let dcode = sift_pg_base::guard::opt_slice(v.dcode, n);
+        let offs = sift_pg_base::guard::opt_slice(dict.off, (dict.n as usize) + 1);
+        let dst_s = sift_pg_base::guard::opt_slice_mut(s, n);
+        let dst_slen = sift_pg_base::guard::opt_slice_mut(slen, n);
         for r in 0..n {
             if !isnull[r] {
                 let code = dcode[r] as usize;

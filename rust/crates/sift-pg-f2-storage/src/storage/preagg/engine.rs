@@ -79,7 +79,9 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
         if !is_byte_dir(p.wire_layout) {
             let (ncells, cell_work) = (
                 *r.dir.add((g + 1) as usize) - *r.dir.add(g as usize),
-                spec.byte_add(OFF_RSPEC_CELL_WORK).cast::<f64>().read(),
+                spec.byte_add(OFF_RSPEC_CELL_WORK)
+                    .cast::<f64>()
+                    .read_unaligned(),
             );
             let work = (ncells as f64) * cell_work;
             if ncells >= 64 && work >= max_work {
@@ -102,7 +104,10 @@ pub unsafe fn sift_rs_preagg_gran_exceeds_budget(
             return Ok(());
         }
         if p.wire_layout == SIFT_PAG_WIRE_SOA {
-            let _bound_mask = spec.byte_add(OFF_RSPEC_BOUND_MASK).cast::<u16>().read();
+            let _bound_mask = spec
+                .byte_add(OFF_RSPEC_BOUND_MASK)
+                .cast::<u16>()
+                .read_unaligned();
             let mut peek = [0u8; 256];
             let (hdr_ptr, hdr_len) = if !r.span.is_null() && from >= r.from && to <= r.to {
                 let base = r.span.cast::<u8>().add(24).add((from - r.from) as usize);

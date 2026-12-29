@@ -33,7 +33,7 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 #[inline]
 unsafe fn sift_l0_href_room(pg: *const c_char) -> u32 {
-    let page_rows = u32::from(unsafe { *pg.byte_add(24 + 16).cast::<u16>() });
+    let page_rows = u32::from(unsafe { pg.byte_add(24 + 16).cast::<u16>().read_unaligned() });
     (SIFT_L0_HEAPREF_CAP as u32).saturating_sub(page_rows)
 }
 use crate::f2::storage::abi::consts::{
@@ -252,9 +252,9 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
 
             br.flush_result()?;
             let sl = br.rows.cast::<u8>().add(24);
-            let flags = *sl.add(4).cast::<u16>();
-            let cp = u32::from(*sl.add(18).cast::<u16>());
-            let cr = *sl.add(20).cast::<u32>();
+            let flags = sl.add(4).cast::<u16>().read_unaligned();
+            let cp = u32::from(sl.add(18).cast::<u16>().read_unaligned());
+            let cr = sl.add(20).cast::<u32>().read_unaligned();
 
             bl_unlock_rel_buf(br.detail);
             let full = cr >= hard_rows || cp >= hard_pages;
@@ -267,8 +267,8 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
 
                 br.flush_result()?;
                 let sl2 = br.rows.cast::<u8>().add(24);
-                let cp2 = u32::from(*sl2.add(18).cast::<u16>());
-                let cr2 = *sl2.add(20).cast::<u32>();
+                let cp2 = u32::from(sl2.add(18).cast::<u16>().read_unaligned());
+                let cr2 = sl2.add(20).cast::<u32>().read_unaligned();
                 if cr2 >= hard_rows || cp2 >= hard_pages {
                     let mut x = [0u8; 80];
                     let mut xr = StageRows {
@@ -801,9 +801,9 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 if !pd_pg.is_null() {
                     let pd = pd_pg.cast::<u8>().add(24);
                     let (pflags, pnext, pmax) = (
-                        *pd.add(4).cast::<u16>(),
-                        *pd.add(12).cast::<u32>(),
-                        *pd.add(24).cast::<u64>(),
+                        pd.add(4).cast::<u16>().read_unaligned(),
+                        pd.add(12).cast::<u32>().read_unaligned(),
+                        pd.add(24).cast::<u64>().read_unaligned(),
                     );
                     let mut wr = StageRows::new(1, 9, rel.cast());
 

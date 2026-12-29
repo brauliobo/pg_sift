@@ -25,7 +25,7 @@ use crate::f2::storage::l0::del::delete::{
 use crate::f2::storage::l0::gbuf::CByteRange;
 use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::host_result;
@@ -104,8 +104,10 @@ pub unsafe fn sift_r3_part_dicts_verify(
                         let o0 = (*d.off.add(s_i - 1)) as usize;
                         let o1 = (*d.off.add(s_i)) as usize;
                         let o2 = (*d.off.add(s_i + 1)) as usize;
-                        let a = slice::from_raw_parts(d.bytes.add(o0).cast::<u8>(), o1 - o0);
-                        let b = slice::from_raw_parts(d.bytes.add(o1).cast::<u8>(), o2 - o1);
+                        let a =
+                            sift_pg_base::guard::opt_slice(d.bytes.add(o0).cast::<u8>(), o1 - o0);
+                        let b =
+                            sift_pg_base::guard::opt_slice(d.bytes.add(o1).cast::<u8>(), o2 - o1);
                         if a >= b {
                             return Err(corrupt_err(format!(
                                 "The strings of the dictionary of column {} of the part do not ascend at string {s_i}.",

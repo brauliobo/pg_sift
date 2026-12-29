@@ -390,7 +390,7 @@ unsafe fn init_shared(
         /* Copy derived.stamps (48B at derived+16) and derived.probe (ptr@64, bytes@72) */
         let drv = b.derived_ptr().cast::<u8>();
         ptr::copy_nonoverlapping(drv.add(16), sh.derived_stamps.as_mut_ptr(), 48);
-        let probe_bytes = *drv.add(72).cast::<usize>();
+        let probe_bytes = drv.add(72).cast::<usize>().read_unaligned();
         if probe_bytes > 0 {
             let probe = *drv.add(64).cast::<*const u8>();
             sh.derived_probe_offset = lay.shared_size;

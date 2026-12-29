@@ -661,7 +661,7 @@ pub(crate) unsafe fn sift_f2r_pg_meta_version_now_try(
                 .add(sift_f2_wire::page::SIFT_PAGE_DATA_OFFSET)
                 .cast::<SiftColMetaPageData>())
             .manifest_version;
-            LockBuffer(buf, 0);
+            LockBuffer(buf, sift_pg_base::pg::BufferLock::UNLOCK.as_raw());
             Some(v)
         } else {
             None

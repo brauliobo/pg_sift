@@ -257,8 +257,9 @@ pub(crate) fn build_granule_cells_impl(
             *b.staged_at[k].add(g as usize),
             *b.staged_at[k].add((g + 1) as usize),
         );
-        let comp = slice::from_raw_parts(b.staged[k].data.add(a0 as usize), (a1 - a0) as usize);
-        let dst = slice::from_raw_parts_mut(scratch.data, bytes as usize);
+        let comp =
+            sift_pg_base::guard::opt_slice(b.staged[k].data.add(a0 as usize), (a1 - a0) as usize);
+        let dst = sift_pg_base::guard::opt_slice_mut(scratch.data, bytes as usize);
         colz_decompress_into(b.stage_alg, comp, dst)?;
         scratch.len = bytes;
         Ok(scratch.data)

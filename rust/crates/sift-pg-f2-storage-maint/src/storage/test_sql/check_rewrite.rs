@@ -83,7 +83,7 @@ fn rewrite_dicts_unsorted(
             {
                 let o0 = *doff.add(k) as usize;
                 let o1 = *doff.add(k + 1) as usize;
-                bytes.extend_from_slice(slice::from_raw_parts(dbytes.add(o0), o1 - o0));
+                bytes.extend_from_slice(sift_pg_base::guard::opt_slice(dbytes.add(o0), o1 - o0));
             }
             off[i + 1] = bytes.len() as u32;
         }
@@ -111,7 +111,7 @@ fn rewrite_dicts_unsorted(
             &eb,
         )?;
         let blob = {
-            let v = slice::from_raw_parts(blob_ptr, blob_len).to_vec();
+            let v = sift_pg_base::guard::opt_slice(blob_ptr, blob_len).to_vec();
             if !blob_ptr.is_null() {
                 sift_rs_cc_buf_free(blob_ptr, blob_len, blob_cap);
             }
@@ -151,7 +151,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
             (
                 (*part).hdr,
                 (*part).is_packed,
-                slice::from_raw_parts((*part).secdir, (*part).hdr.nsec as usize).to_vec(),
+                sift_pg_base::guard::opt_slice((*part).secdir, (*part).hdr.nsec as usize).to_vec(),
             )
         };
         if is_packed {
@@ -171,7 +171,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
         for sd in &secdir {
             let mut data = match part_read_sec_rs(rel, part, sd.tag)? {
                 Some((ptr, len)) => {
-                    let v = { slice::from_raw_parts(ptr, len as usize) }.to_vec();
+                    let v = { sift_pg_base::guard::opt_slice(ptr, len as usize) }.to_vec();
                     pg_free(ptr);
                     v
                 }
@@ -314,7 +314,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                     cref.enc = (cref.enc & !SIFT_ENC_MASK) | SIFT_CENC_STR_BLOCK;
                     ptr::write_unaligned(rec.byte_add(coff).cast::<CChunkRef>(), cref);
                     let hlen = size_of::<CGranuleHeader>() + nc * size_of::<CChunkRef>();
-                    let c = crc32c(slice::from_raw_parts(rec.cast::<u8>(), hlen));
+                    let c = crc32c(sift_pg_base::guard::opt_slice(rec.cast::<u8>(), hlen));
                     pg_free(rec);
                     c
                 };

@@ -13,16 +13,16 @@ use crate::host::SiftPreaggSoaGran;
 use crate::host::{record_decode_blocks, record_soa_decode_phase, sift_preagg_read_stats};
 use core::cell::RefCell;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_preagg::soa::pack::SIFT_SOA_SLICE_ROW;
 use sift_f2_preagg::soa::prune::{PreaggReadSpec, SoaDecodeStats, SoaSkipPlan};
 use sift_f2_preagg::soa_read::{
     PreaggSoaGran, soa_decode_planned_blocks_into, soa_decode_planned_blocks_into_soa,
     soa_gran_unpack_projected_into, soa_gran_unpack_projected_into_soa,
 };
-use sift_pg_base::backend_cell::PgBackendCell;
 use sift_f2_preagg::wire::cube::compact_gran_unpack_into;
 use sift_host::SiftError;
+use sift_pg_base::backend_cell::PgBackendCell;
 
 const _: () = assert!(core::mem::align_of::<SiftPreaggMeasure>() <= 8);
 pub(super) fn span_unref(span: *mut CPreaggSpan) {
@@ -99,7 +99,7 @@ fn cell_dest<'a>(
     } else {
         pg_alloc_cur(bytes, false)?
     };
-    Ok(unsafe { slice::from_raw_parts_mut(dst, bytes) })
+    Ok(unsafe { sift_pg_base::guard::opt_slice_mut(dst, bytes) })
 }
 fn unpack_soa_only(
     cd: &SiftPreaggCubeDesc,
@@ -112,16 +112,9 @@ fn unpack_soa_only(
 ) -> Result<bool, SiftError> {
     let r_spec = unsafe { read_spec_to_rust(c_spec) };
     let slice_kind = raw.first().copied().unwrap_or(0);
-    decode_and_materialize_soa(
-        cd,
-        slice_kind,
-        c_spec,
-        r,
-        read_cx,
-        borrow,
-        out,
-        |soa| soa_gran_unpack_projected_into_soa(cd, raw, Some(&r_spec), soa).ok(),
-    )
+    decode_and_materialize_soa(cd, slice_kind, c_spec, r, read_cx, borrow, out, |soa| {
+        soa_gran_unpack_projected_into_soa(cd, raw, Some(&r_spec), soa).ok()
+    })
 }
 
 fn unpack_byte_cells(
@@ -351,7 +344,7 @@ fn materialize_soa_gran(
                 let n = soa.meas[m].len();
                 let at = slab_reserve::<SiftPreaggMeasure>(&mut off, n);
                 let dst = base.add(at).cast::<SiftPreaggMeasure>();
-                let out_slice = slice::from_raw_parts_mut(dst, n);
+                let out_slice = sift_pg_base::guard::opt_slice_mut(dst, n);
                 for (slot, &pm) in out_slice.iter_mut().zip(&soa.meas[m]) {
                     *slot = SiftPreaggMeasure::from(pm);
                 }

@@ -150,9 +150,15 @@ fn slab_heapref(rel: *mut HostRel) -> Result<(), SiftError> {
             let pin = BufPin::read(rel, 0, h, BUF_LOCK_EXCL)?;
             unsafe {
                 if sift_l0_page_is_dir(pin.page.cast::<c_char>()) {
-                    *pin.data.add(46).cast::<u16>() |= F2T_L0_DIR_HEAPREF;
+                    {
+                        let _p = pin.data.add(46).cast::<u16>();
+                        _p.write_unaligned(_p.read_unaligned() | (F2T_L0_DIR_HEAPREF));
+                    }
                 } else {
-                    *pin.data.add(4).cast::<u16>() |= F2T_L0_SLAB_HEAPREF;
+                    {
+                        let _p = pin.data.add(4).cast::<u16>();
+                        _p.write_unaligned(_p.read_unaligned() | (F2T_L0_SLAB_HEAPREF));
+                    }
                 }
             }
             return pin.finish(true, false, None, false);
@@ -302,7 +308,7 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
             (*part).pack_slot as usize,
             (*part).hdr.secdir_off as usize,
         );
-        let sec_idx = slice::from_raw_parts(secdir, nsec)
+        let sec_idx = sift_pg_base::guard::opt_slice(secdir, nsec)
             .iter()
             .position(|s| s.tag == SEC_DELVEC)
             .ok_or_else(|| err_msg("missing SEC_DELVEC"))?;

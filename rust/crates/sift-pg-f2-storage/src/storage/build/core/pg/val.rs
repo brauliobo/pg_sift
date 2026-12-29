@@ -499,8 +499,12 @@ pub unsafe fn sift_r3_val_log_done(
         ));
         let bi = |p: *const u8, idx: usize| *p.cast::<i64>().add(idx);
         let wal_bytes_off = 16usize; // pgWalUsage.wal_bytes (after wal_records u64, wal_fpi u64)
-        let cur_w = *cur_wal.as_ptr().add(wal_bytes_off).cast::<u64>();
-        let bef_w = *wal_before.add(wal_bytes_off).cast::<u64>();
+        let cur_w = cur_wal
+            .as_ptr()
+            .add(wal_bytes_off)
+            .cast::<u64>()
+            .read_unaligned();
+        let bef_w = wal_before.add(wal_bytes_off).cast::<u64>().read_unaligned();
         log_s(format!(
             "sift validation usage: hits={} reads={} dirty={} written={} wal={} plan_temp={}",
             bi(cur_buf.as_ptr(), 0) - bi(buf_before, 0),

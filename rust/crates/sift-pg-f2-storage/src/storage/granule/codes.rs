@@ -115,7 +115,7 @@ pub(crate) unsafe fn sift_rs_cc_blob_u32(
                 let mut deb = SiftErrBuf::default();
                 let dst = sift_f2d_gran_cc_decode_u32_try(cc.cast(), out, &mut deb);
                 sift_pg_base::pg::error::check_status(dst, &deb)?;
-                let decoded = slice::from_raw_parts(out, nvals as usize);
+                let decoded = opt_slice(out, nvals as usize);
                 if decoded.iter().copied().max().unwrap_or(0) >= max_val {
                     return Err(corrupt_err(
                         "sift: a dictionary code is past its dictionary",
@@ -283,7 +283,7 @@ pub unsafe fn sift_rs_granule_str_codes_runs(
                         "sift: a dictionary code is past its dictionary",
                     ));
                 }
-                let rslice = slice::from_raw_parts(runs, nruns as usize);
+                let rslice = opt_slice(runs, nruns as usize);
                 let mut tmp = [0i64; 1024 + 16];
                 let mut cur_word: c_int = 0;
                 let mut cur_rank: c_int = 0;
@@ -410,7 +410,7 @@ pub unsafe fn sift_rs_granule_point_strs(
         let mut k = Vec::with_capacity(nr);
         let res = (|| -> Result<(), sift_host::SiftError> {
             let (mut word, mut rank) = (0, 0);
-            for (j, &raw_row) in slice::from_raw_parts(rows, nr).iter().enumerate() {
+            for (j, &raw_row) in opt_slice(rows, nr).iter().enumerate() {
                 let row = c_int::from(raw_row);
                 let isnull = !chunk_row_valid(cr, row);
                 *out.add(j) = CStrCell {

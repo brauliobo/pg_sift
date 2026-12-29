@@ -622,7 +622,7 @@ pub unsafe fn sift_rs_promo_literal(
         if !promo_valid(pm) {
             return false;
         }
-        let bytes = slice::from_raw_parts(s.cast::<u8>(), l);
+        let bytes = sift_pg_base::guard::opt_slice(s.cast::<u8>(), l);
         let Some(val) = promo_value(pm, bytes) else {
             return false;
         };

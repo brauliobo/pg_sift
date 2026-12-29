@@ -371,7 +371,15 @@ pub unsafe fn sift_r3_l0_part_lock_acquire_try(
 ) -> SiftStatus {
     let k = if kind == 0 { 20986 } else { 20987 }; // SIFT_PART_CHANGE=0x51FA, SIFT_PART_FLUSH=0x51FB
     unsafe {
-        crate::host::sift_rs_r3_part_lock_acquire(rel, part_id as u32, k, 7, nowait, got_out, err)
+        crate::host::sift_rs_r3_part_lock_acquire(
+            rel,
+            part_id as u32,
+            k,
+            sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw(),
+            nowait,
+            got_out,
+            err,
+        )
     }
 }
 pub unsafe fn sift_r3_l0_slab_flush_at_prep_try(

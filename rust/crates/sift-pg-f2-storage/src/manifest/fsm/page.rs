@@ -76,7 +76,7 @@ pub unsafe fn sift_rs_fsm_compact_queue(
     let (buf, elig) = unsafe {
         (
             page_mut(page, "sift_rs_fsm_compact_queue")?,
-            slice::from_raw_parts_mut(eligible, eligible_len),
+            sift_pg_base::guard::opt_slice_mut(eligible, eligible_len),
         )
     };
     let more = compact_queue_page_buf(buf, elig)?;

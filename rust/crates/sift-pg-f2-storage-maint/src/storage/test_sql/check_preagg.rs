@@ -181,7 +181,7 @@ where
             let csize = pag_cell_size(&cds[k]);
             for i in first_vecs[k][0]..first_vecs[k][1] {
                 let off = (i as usize) * csize;
-                let cell = slice::from_raw_parts_mut(cells[k].data.add(off), csize);
+                let cell = sift_pg_base::guard::opt_slice_mut(cells[k].data.add(off), csize);
                 if let Some(msg) = f(&h, &cds[k], cell, sec) {
                     what = Some(msg);
                     break 'outer;
@@ -467,11 +467,11 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
         hdr.dist_off = if ldist_vec.is_empty() { 0 } else { at as u64 };
         let mut out = Vec::with_capacity(at + ldist_vec.len());
         {
-            out.extend_from_slice(slice::from_raw_parts(
+            out.extend_from_slice(sift_pg_base::guard::opt_slice(
                 (&raw const hdr).cast::<u8>(),
                 size_of::<CSiftPreaggSecHdr>(),
             ));
-            out.extend_from_slice(slice::from_raw_parts(
+            out.extend_from_slice(sift_pg_base::guard::opt_slice(
                 v2cd.as_ptr().cast::<u8>(),
                 ncubes * size_of::<CPreaggCubeDescV2>(),
             ));
@@ -503,7 +503,7 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
                 };
                 gh2.keys.copy_from_slice(&gh.keys[..F2T_PREAGG_V2_MAX_DIMS]);
                 {
-                    out.extend_from_slice(slice::from_raw_parts(
+                    out.extend_from_slice(sift_pg_base::guard::opt_slice(
                         (&raw const gh2).cast::<u8>(),
                         size_of::<CPreaggGroupHdrV2>(),
                     ));
@@ -589,7 +589,7 @@ pub(super) fn preagg_wire_op(
                 for sd in secdir {
                     let raw = match part_read_sec_rs(rel, part, sd.tag)? {
                         Some((ptr, len)) => {
-                            let v = { slice::from_raw_parts(ptr, len as usize) }.to_vec();
+                            let v = { sift_pg_base::guard::opt_slice(ptr, len as usize) }.to_vec();
                             pg_free(ptr);
                             v
                         }

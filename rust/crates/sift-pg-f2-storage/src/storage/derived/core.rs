@@ -288,7 +288,7 @@ pub unsafe fn sift_proj_spec_uses(
             include: sr.include[..ninc].to_vec(),
         };
         let bits = proj_spec_uses(&r_spec, &r_cols);
-        let dst = slice::from_raw_parts_mut(used, ncols);
+        let dst = sift_pg_base::guard::opt_slice_mut(used, ncols);
         dst.copy_from_slice(&bits);
     }
 }

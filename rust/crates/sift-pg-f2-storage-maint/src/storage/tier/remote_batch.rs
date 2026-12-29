@@ -14,7 +14,7 @@ use crate::f2::storage::tier::upload::{
     CByteRange, CTierReadReq, CTierReadStage, CTierRemote, cstr_str, stream_base,
 };
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::wire::SIFT_TIER_MAX_RUN_BYTES;
 use sift_host::SiftError;
@@ -135,7 +135,7 @@ pub(crate) unsafe fn sift_rs_tier_remote_read_ranges(
         if nreqs <= 0 {
             return Ok(());
         }
-        let (v, rem, all_reqs) = (&*via, &mut *r, slice::from_raw_parts(reqs, nreqs as usize));
+        let (v, rem, all_reqs) = (&*via, &mut *r, opt_slice(reqs, nreqs as usize));
         let dst_u8 = dst.cast::<u8>();
         if all_reqs.len() == 1 {
             let q = all_reqs[0];

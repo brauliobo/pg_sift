@@ -449,7 +449,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
                     (&raw const vr.meta_after).cast::<u8>(),
                     size_of::<CSiftColMeta>(),
                 );
-                let b2 = core::slice::from_raw_parts(
+                let b2 = sift_pg_base::guard::opt_slice(
                     (&raw const vr.meta_before).cast::<u8>(),
                     size_of::<CSiftColMeta>(),
                 );

@@ -17,7 +17,7 @@ use self::prims::{
 use crate::f2::manifest::journal_pack::sift_rs_journal_read_header;
 use core::cell::RefCell;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::journal::SiftKeyJrnlHeader;
 use sift_f2_wire::key_journal::held::{Held, resolve_changes};
@@ -100,7 +100,7 @@ impl Pages for PgJournal<'_> {
         Ok(())
     }
     fn page(&self) -> &[u8] {
-        unsafe { slice::from_raw_parts(self.page, SIFT_PAGE_PAYLOAD) }
+        unsafe { sift_pg_base::guard::opt_slice(self.page, SIFT_PAGE_PAYLOAD) }
     }
     fn release(&mut self) {
         if self.buf != 0 {

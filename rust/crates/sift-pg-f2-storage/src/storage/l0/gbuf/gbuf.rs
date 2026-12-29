@@ -270,7 +270,7 @@ pub unsafe fn sift_r3_pin_tidx(
                     eb.as_mut_ptr(),
                 );
                 let _ = sift_r3_mcxt_switch(old);
-                let ng = *pin.part().byte_add(48).cast::<u32>() as u64;
+                let ng = pin.part().byte_add(48).cast::<u32>().read_unaligned() as u64;
                 (st, eb, sec, len, ng)
             };
             if st != SiftStatus::Ok {

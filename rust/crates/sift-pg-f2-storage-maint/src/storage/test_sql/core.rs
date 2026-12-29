@@ -352,7 +352,7 @@ pub fn sql_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
             if let Some((ptr, len)) = got {
                 let eq = len == sd.len
                     && len as usize == want.len()
-                    && slice::from_raw_parts(ptr, len as usize) == want;
+                    && sift_pg_base::guard::opt_slice(ptr, len as usize) == want;
                 good += i32::from(eq);
                 pg_free(ptr);
             }

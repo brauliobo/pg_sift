@@ -472,7 +472,11 @@ pub unsafe fn sift_f2s3_jrnl_snap_info_try(
     unsafe {
         sift_pg_base::pg::pg_try_call(|| CJrnlSnapInfo {
             xmin: sift_pg_base::sys::pg_snap_xmin(snap.cast()),
-            is_mvcc: snap.byte_add(layout.snap_type).cast::<i32>().read() == layout.snapshot_mvcc,
+            is_mvcc: snap
+                .byte_add(layout.snap_type)
+                .cast::<i32>()
+                .read_unaligned()
+                == layout.snapshot_mvcc,
             baseline_in_snap: baseline_xid >= 3
                 && (sift_pg_base::pg::externs::TransactionIdIsCurrentTransactionId(baseline_xid)
                     || sift_pg_base::pg::externs::XidInMVCCSnapshot(baseline_xid, snap)),

@@ -239,7 +239,7 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
                     sift_f2d_mcxt_delete(dcx);
                     return Err(e);
                 }
-                let eslice = slice::from_raw_parts_mut(entries, filled);
+                let eslice = sift_pg_base::guard::opt_slice_mut(entries, filled);
                 eslice.sort_unstable();
                 (*dir_ptr).n = filled as u64;
                 (*dir_ptr).entry = entries;

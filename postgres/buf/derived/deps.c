@@ -613,20 +613,25 @@ uint64 * sift_pdl_request_keys(void) { return &sift_derived_request_keys; }
 #endif
 #define sift_rs_tier_sql_clear_policy ((bool (*)(Oid relid)) sift_vtbl_f2_storage_host_pg[348])
 #define sift_rs_tier_sql_status ((void (*)(ReturnSetInfo *rsi)) sift_vtbl_f2_storage_host_pg[349])
-void sift_f2c_par_read_wide(SharedFileSet *fs, uint32 share, uint32 n, SiftExtent *dst)
+SiftStatus sift_f2c_par_read_wide(SharedFileSet *fs, uint32 share, uint32 n, SiftExtent *dst, SiftErrBuf *err)
 {
-	char name[MAXPGPATH];
-	BufFile *f;
-	snprintf(name, MAXPGPATH, "sift_compact_wide.%u", share);
-	f = BufFileOpenFileSet(&fs->fs, name, O_RDONLY, false);
-	BufFileReadExact(f, dst, (Size) n * sizeof(SiftExtent));
-	BufFileClose(f);
+	SIFT_LEAF_TRY({
+		char name[MAXPGPATH];
+		BufFile *f;
+		snprintf(name, MAXPGPATH, "sift_compact_wide.%u", share);
+		f = BufFileOpenFileSet(&fs->fs, name, O_RDONLY, false);
+		BufFileReadExact(f, dst, (Size) n * sizeof(SiftExtent));
+		BufFileClose(f);
+	});
 }
-void sift_f2c_par_dsm_fail(const char *tag) {
+SiftStatus sift_f2c_par_dsm_fail(const char *tag, SiftErrBuf *err) {
+	SIFT_LEAF_TRY({
 #ifdef SIFT_TESTING
-	if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, tag) != NULL)
-		ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: parallel compaction injected failure (%s)", tag))); /* check-errors: allow */
+		if (sift_test_dsm_fail != NULL && strstr(sift_test_dsm_fail, tag) != NULL)
+			ereport(ERROR, (errcode(ERRCODE_DISK_FULL), errmsg("sift test: parallel compaction injected failure (%s)", tag))); /* check-errors: allow */
 #endif
+		(void) tag;
+	});
 }
 void sift_f2v_par_leader_ptrs(SiftParLeader *ldr, void **sh, void **pt) {
 	*sh = ldr->shared;
@@ -653,7 +658,9 @@ void sift_f2c_hyb_copy_preagg_plan(SiftPreaggPlan *pa, const SiftPreaggPart *pp0
 	}
 }
 Oid sift_f2c_preagg_am(void) { return sift_catalog()->preagg_am; }
-Relation sift_f2c_preagg_heap(Relation rel) { return rel->rd_index ? table_open(sift_rel_must_exist(rel->rd_index->indrelid), AccessShareLock) : rel; }
+SiftStatus sift_f2c_preagg_heap(Relation rel, Relation *out, SiftErrBuf *err) {
+	SIFT_LEAF_TRY(*out = rel->rd_index ? table_open(sift_rel_must_exist(rel->rd_index->indrelid), AccessShareLock) : rel);
+}
 Oid sift_f2c_index_am(Oid oid) { return sift_relid_relam(oid); }
 bool sift_f2c_needs_dicts(Relation idx)
 {

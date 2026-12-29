@@ -319,8 +319,10 @@ unsafe fn lookup_raw_remap_inner(
             let hp = sp.add(OFF_DLPART_HDR);
             (
                 hp.cast::<u8>(),
-                hp.add(OFF_DLHDR_N_OUT).cast::<u16>().read(),
-                hp.add(OFF_DLHDR_LK_KEY_ATTNUM + 2).cast::<i16>().read(),
+                hp.add(OFF_DLHDR_N_OUT).cast::<u16>().read_unaligned(),
+                hp.add(OFF_DLHDR_LK_KEY_ATTNUM + 2)
+                    .cast::<i16>()
+                    .read_unaligned(),
                 sp.add(OFF_DLPART_SOURCE).cast::<*mut c_void>().read(),
                 sp.add(OFF_DLPART_PREAGG)
                     .cast::<*const CPreaggPart>()
@@ -501,7 +503,7 @@ unsafe fn lookup_raw_remap_inner(
                         let (dn, doff, dbytes) = {
                             let dp = rcp.add(OFF_RAWPART_DICT + i * SIZEOF_PARTDICT);
                             (
-                                dp.add(OFF_PARTDICT_N).cast::<u32>().read(),
+                                dp.add(OFF_PARTDICT_N).cast::<u32>().read_unaligned(),
                                 dp.add(OFF_PARTDICT_OFF).cast::<*const u32>().read(),
                                 dp.add(OFF_PARTDICT_BYTES).cast::<*const c_char>().read(),
                             )
@@ -551,7 +553,8 @@ unsafe fn lookup_raw_remap_inner(
                     if !attr_ptr.is_null() {
                         {
                             let ap = attr_ptr.cast::<u8>();
-                            lkey.attribute_len = ap.add(OFF_DSTR_LEN).cast::<u32>().read();
+                            lkey.attribute_len =
+                                ap.add(OFF_DSTR_LEN).cast::<u32>().read_unaligned();
                             lkey.attribute = ap.add(OFF_DSTR_DATA).cast::<c_char>();
                         }
                     }
@@ -574,8 +577,8 @@ unsafe fn lookup_raw_remap_inner(
                         if !entry_out[i].is_null() {
                             {
                                 let ep = entry_out[i].cast::<u8>();
-                                out_len[i] = ep.add(OFF_DSTR_LEN).cast::<u32>().read();
-                                out_hash[i] = ep.add(OFF_DSTR_HASH).cast::<u32>().read();
+                                out_len[i] = ep.add(OFF_DSTR_LEN).cast::<u32>().read_unaligned();
+                                out_hash[i] = ep.add(OFF_DSTR_HASH).cast::<u32>().read_unaligned();
                                 out_p[i] = ep.add(OFF_DSTR_DATA).cast::<c_char>();
                             }
                         }

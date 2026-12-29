@@ -248,17 +248,17 @@ pub(super) unsafe extern "C" fn rs_add_flush_stamp(ctx: *mut c_void, _blk: u32, 
         let st = &mut *ctx.cast::<DirFlushStamp>();
         let p = pg.cast::<u8>();
         let lsn_hi = u64::from(*p.cast::<u32>());
-        let lsn_lo = u64::from(*p.add(4).cast::<u32>());
-        let pd_lower = u64::from(*p.add(12).cast::<u16>());
+        let lsn_lo = u64::from(p.add(4).cast::<u32>().read_unaligned());
+        let pd_lower = u64::from(p.add(12).cast::<u16>().read_unaligned());
         let ptype = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_opaque_type(pg);
         st.lsn = st.lsn.wrapping_add((lsn_hi << 32) | lsn_lo);
         st.used = st.used.wrapping_add(pd_lower);
         st.pages += 1;
         if ptype == SIFT_PT_L0_SLAB && !{ sift_l0_page_is_dir(pg) } {
-            let pr = *p.add(24 + 16).cast::<u16>();
+            let pr = p.add(24 + 16).cast::<u16>().read_unaligned();
             st.rows += u64::from(pr);
         } else if ptype == SIFT_PT_PEND_DEL {
-            let nr = *p.add(24 + 6).cast::<u16>();
+            let nr = p.add(24 + 6).cast::<u16>().read_unaligned();
             st.dels += u64::from(nr);
         }
     }
@@ -443,7 +443,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                             eb,
                         )
                     })?;
-                    let flags = *pg.byte_add(24 + 4).cast::<u16>();
+                    let flags = pg.byte_add(24 + 4).cast::<u16>().read_unaligned();
 
                     crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdunlock(&h.io, anchor);
 
@@ -765,7 +765,7 @@ pub unsafe fn sift_r3_l0_hot_write_batches_try(
                 }
                 while *applied < nrecs {
                     let rec = *recs.add(*applied as usize);
-                    let rec_bytes = *rec.byte_add(4).cast::<u32>();
+                    let rec_bytes = rec.byte_add(4).cast::<u32>().read_unaligned();
                     let req = L0GcReq {
                         locator: *loc,
                         _pad0: 0,

@@ -280,7 +280,7 @@ pub(crate) unsafe fn release_quiet(
 ) {
     unsafe {
         hold_interrupts();
-        let slice = core::slice::from_raw_parts(ext, n as usize);
+        let slice = opt_slice(ext, n as usize);
         if release_inner(rel, slice, safexid).is_err() {
             sift_fsm_note_orphans(sift_f2_pg_rel_locator(rel));
         }

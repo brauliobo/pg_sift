@@ -130,7 +130,7 @@ pub unsafe fn sift_r3_dv_read_masks(
         let res = (|| -> Result<(), SiftError> {
             let rows = scope_alloc((ngranules.max(1) as usize) * 2, false)?.cast::<u16>();
             for i in 0..ngranules as usize {
-                let nr = *dir.byte_add(i * 64 + 12).cast::<u16>();
+                let nr = dir.byte_add(i * 64 + 12).cast::<u16>().read_unaligned();
                 *rows.add(i) = nr;
             }
             let mut hc = CXidHorizonCacheBuf([0; 528]);

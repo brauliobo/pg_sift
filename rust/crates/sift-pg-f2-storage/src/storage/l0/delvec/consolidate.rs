@@ -34,15 +34,15 @@ pub(crate) unsafe fn dv_drop_desc(d: *mut CPartDesc) {
         (*d).dv_nblocks = 0;
         (*d).dv_gen = 0;
         (*d).dv_max_xid = 0;
-        *base.add(64).cast::<u64>() = 0; // ndead
+        base.add(64).cast::<u64>().write_unaligned(0); // ndead
         (*d).flags &= !(SIFT_PART_FLAG_DV_SETTLED as u16);
         let sf = base.add(228).cast::<u16>();
         *sf &= !(SIFT_PART_DESC_HAS_DELTA_TAIL
             | SIFT_PART_DESC_DV_TAIL_KNOWN
             | SIFT_PART_DESC_DV_META);
-        *base.add(232).cast::<u64>() = 0; // dv_nrows
-        *base.add(240).cast::<i64>() = 0; // dv_time_min
-        *base.add(248).cast::<i64>() = 0; // dv_time_max
+        base.add(232).cast::<u64>().write_unaligned(0); // dv_nrows
+        base.add(240).cast::<i64>().write_unaligned(0); // dv_time_min
+        base.add(248).cast::<i64>().write_unaligned(0); // dv_time_max
     }
 }
 struct PinReleaseGuard(*mut c_void);
@@ -139,36 +139,45 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
         let (ndirty, ndead, flags, ext_flags, hdr_blk, ngranules, tmin0, tmax0) = {
             let h = &*h_ptr;
             let base = d.cast::<u8>();
-            *base.add(232).cast::<u64>() = h.ndead_total;
-            *base.add(228).cast::<u16>() &= !SIFT_PART_DESC_DV_META;
-            *base.add(240).cast::<i64>() = 0;
-            *base.add(248).cast::<i64>() = 0;
+            base.add(232).cast::<u64>().write_unaligned(h.ndead_total);
+            {
+                let _p = base.add(228).cast::<u16>();
+                _p.write_unaligned(_p.read_unaligned() & (!SIFT_PART_DESC_DV_META));
+            }
+            base.add(240).cast::<i64>().write_unaligned(0);
+            base.add(248).cast::<i64>().write_unaligned(0);
             (
                 h.ndirty_granules,
                 h.ndead_total,
                 (*d).flags,
                 ((*d).level >> 8) as u8,
                 (*d).header_blk,
-                *base.add(224).cast::<u32>(),
-                *base.add(160).cast::<i64>(),
-                *base.add(176).cast::<i64>(),
+                base.add(224).cast::<u32>().read_unaligned(),
+                base.add(160).cast::<i64>().read_unaligned(),
+                base.add(176).cast::<i64>().read_unaligned(),
             )
         };
         if ndirty == 0 || ndead == 0 {
             {
                 let base = d.cast::<u8>();
-                *base.add(240).cast::<i64>() = i64::MAX;
-                *base.add(248).cast::<i64>() = i64::MIN;
-                *base.add(228).cast::<u16>() |= SIFT_PART_DESC_DV_META;
+                base.add(240).cast::<i64>().write_unaligned(i64::MAX);
+                base.add(248).cast::<i64>().write_unaligned(i64::MIN);
+                {
+                    let _p = base.add(228).cast::<u16>();
+                    _p.write_unaligned(_p.read_unaligned() | (SIFT_PART_DESC_DV_META));
+                }
             }
             return Ok(());
         }
         if (flags & (SIFT_PART_FLAG_HAS_TIME0 as u16)) != 0 && tmin0 <= tmax0 {
             {
                 let base = d.cast::<u8>();
-                *base.add(240).cast::<i64>() = tmin0;
-                *base.add(248).cast::<i64>() = tmax0;
-                *base.add(228).cast::<u16>() |= SIFT_PART_DESC_DV_META;
+                base.add(240).cast::<i64>().write_unaligned(tmin0);
+                base.add(248).cast::<i64>().write_unaligned(tmax0);
+                {
+                    let _p = base.add(228).cast::<u16>();
+                    _p.write_unaligned(_p.read_unaligned() | (SIFT_PART_DESC_DV_META));
+                }
             }
             if hdr_blk != INVALID_BLOCK_NUMBER
                 && (ext_flags & SIFT_PART_EXT_REMOTE) == 0
@@ -219,8 +228,8 @@ pub(crate) unsafe fn sift_r3_dv_set_meta_try(
                     );
                     {
                         let base = d.cast::<u8>();
-                        *base.add(240).cast::<i64>() = lo;
-                        *base.add(248).cast::<i64>() = hi;
+                        base.add(240).cast::<i64>().write_unaligned(lo);
+                        base.add(248).cast::<i64>().write_unaligned(hi);
                     }
                 }
             }

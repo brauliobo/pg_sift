@@ -237,12 +237,19 @@ unsafe fn run_share(
                 .fetch_or(1u32 << (result as u32), Ordering::AcqRel);
         }
         if wide.n > 0 {
-            sift_f2c_par_write_wide(
+            if let Err(e) = sift_pg_base::host_result!(sift_f2c_par_write_wide(
                 (*sh).fileset.as_mut_ptr().cast(),
                 s,
                 wide.ext.cast(),
                 wide.n,
-            );
+            )) {
+                pg_free(wide.ext);
+                pg_free(sub);
+                let mut eb = sift_abi::SiftErrBuf::zero();
+                let st = sift_pg_base::guard::write_error(&mut eb, &e);
+                drop(e);
+                crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb);
+            }
             pg_free(wide.ext);
         }
         (*slot).nwide = wide.n as u32;
@@ -445,12 +452,14 @@ pub unsafe fn sift_compact_par_write(
                 pg_try_void(move || sift_par_end(ldr.cast()))?;
                 return Ok(SIFT_COMPACT_PAR_OFF);
             }
-            let run_res = pg_try_void(move || {
-                sift_f2c_par_wait_attach((*ldr).pcxt.cast());
-                sift_compact_par_run_shares(rel, sh.cast(), (*ldr).parts);
-                sift_f2c_par_dsm_fail(c"compact_par_share".as_ptr());
-                sift_par_wait(ldr.cast());
-            });
+            let run_res = (|| -> Result<(), SiftError> {
+                pg_try_void(move || {
+                    sift_f2c_par_wait_attach((*ldr).pcxt.cast());
+                    sift_compact_par_run_shares(rel, sh.cast(), (*ldr).parts);
+                })?;
+                sift_pg_base::host_result!(sift_f2c_par_dsm_fail(c"compact_par_share".as_ptr()))?;
+                pg_try_void(move || sift_par_wait(ldr.cast()))
+            })();
             if let Err(err) = run_res {
                 (*sh).abort.store(1, Ordering::Release);
                 let _ = pg_try_void(move || sift_par_terminate(ldr.cast()));
@@ -493,7 +502,7 @@ pub unsafe fn sift_compact_par_write(
                         pg_alloc(ptr::null_mut(), (nw as usize) * size_of::<CExtent>(), false)
                             .cast::<CExtent>();
                     let fs_ptr = (*sh).fileset.as_mut_ptr().cast::<u8>();
-                    pg_try_void(move || sift_f2c_par_read_wide(fs_ptr.cast(), s, nw, buf))?;
+                    sift_pg_base::host_result!(sift_f2c_par_read_wide(fs_ptr.cast(), s, nw, buf))?;
                     let mut v = SiftExtVec {
                         ext: buf.cast(),
                         n: nw as i32,
@@ -505,7 +514,7 @@ pub unsafe fn sift_compact_par_write(
             }
             pg_try_void(move || sift_par_end(ldr.cast()))?;
             let join_res = (|| -> Result<(), SiftError> {
-                pg_try_void(move || sift_f2c_par_dsm_fail(c"compact_par_join".as_ptr()))?;
+                sift_pg_base::host_result!(sift_f2c_par_dsm_fail(c"compact_par_join".as_ptr()))?;
                 if stopped == 0 && *nout > SIFT_L2_TARGET_PARTS {
                     join_share_outputs(rel, part_id, *out, nout, cut, bounds_hold, horizon, res)?;
                 }

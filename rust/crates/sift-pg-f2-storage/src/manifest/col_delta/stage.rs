@@ -45,7 +45,7 @@ unsafe fn grow_open_hash_table<T: Copy>(
             false,
         )?
         .cast();
-        let dst = slice::from_raw_parts_mut(p, new_cap as usize);
+        let dst = sift_pg_base::guard::opt_slice_mut(p, new_cap as usize);
         if !old_ptr.is_null() {
             for &entry in slice::from_raw_parts(old_ptr, old_cap as usize) {
                 insert(dst, entry);
@@ -84,7 +84,7 @@ fn stage_book_inner(
         if (st.part_bytes_n + 1) * 2 > st.part_bytes_cap {
             part_bytes_grow(st)?;
         }
-        let tab = slice::from_raw_parts_mut(
+        let tab = sift_pg_base::guard::opt_slice_mut(
             st.part_bytes_tab.cast::<CSiftCdPartBytes>(),
             st.part_bytes_cap as usize,
         );
@@ -333,7 +333,7 @@ pub unsafe fn sift_col_delta_stage_normalize_top(st: *mut CSiftColDeltaStage, to
             if stage.n <= 0 {
                 return;
             }
-            slice::from_raw_parts(stage.items, stage.n as usize)
+            sift_pg_base::guard::opt_slice(stage.items, stage.n as usize)
         };
         for it in items {
             if it.rec.is_null() {

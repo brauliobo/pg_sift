@@ -361,7 +361,7 @@ pub unsafe fn sift_rs_point_dir_build(
             version: SIFT_POINT_VERSION,
             ncols: kept.len() as u16,
         };
-        let hdr_bytes = slice::from_raw_parts(
+        let hdr_bytes = sift_pg_base::guard::opt_slice(
             ptr::from_ref(&hdr).cast::<u8>(),
             core::mem::size_of::<CPointHdr>(),
         );
@@ -369,7 +369,7 @@ pub unsafe fn sift_rs_point_dir_build(
         let cols_bytes = kept.len() * core::mem::size_of::<CPointCol>();
         let _eb = SiftErrBuf::default();
         sift_f2d_strinfo_append_zeros_try(out, cols_bytes as i32)?;
-        let gs = slice::from_raw_parts(gstart, (ng as usize) + 1);
+        let gs = sift_pg_base::guard::opt_slice(gstart, (ng as usize) + 1);
         let mut cols = [CPointCol::default(); SIFT_POINT_MAX_COLS];
         for (idx, (k, &n)) in kept.iter().zip(nnz.iter()).enumerate() {
             let c0 = col_in_at(rr, k.leaf[0]);

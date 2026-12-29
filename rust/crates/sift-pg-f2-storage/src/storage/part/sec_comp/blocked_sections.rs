@@ -214,10 +214,8 @@ pub(crate) unsafe fn try_with_part_sec_slice<T>(
             let entry = &*decoded.add(idx);
             if !entry.data.is_null() {
                 check_sec_bounds(sr.tag, off, len, entry.len)?;
-                let raw = slice::from_raw_parts(
-                    entry.data.add(off as usize).cast::<u8>(),
-                    len as usize,
-                );
+                let raw =
+                    slice::from_raw_parts(entry.data.add(off as usize).cast::<u8>(), len as usize);
                 return Ok(Some(f(raw)?));
             }
             if (sr.flags & SIFT_SEC_FLAG_BLOCKED) != 0 && !entry.blk_dir.is_null() {
@@ -235,7 +233,8 @@ pub(crate) unsafe fn try_with_part_sec_slice<T>(
                     dr.cache_tick = dr.cache_tick.wrapping_add(1);
                     dr.cached_age[slot] = dr.cache_tick;
                     STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
-                    let raw = slice::from_raw_parts(dr.cached_data[slot].add(in_blk), len_u);
+                    let raw =
+                        sift_pg_base::guard::opt_slice(dr.cached_data[slot].add(in_blk), len_u);
                     return Ok(Some(f(raw)?));
                 }
                 let budget = blk_cache::current_budget();
@@ -329,7 +328,7 @@ pub unsafe fn sift_rs_part_blocked_decompress_all(
                 STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
             } else if let Some(ref mut key) = cache_key {
                 key.blk_idx = b;
-                let dst_slice = slice::from_raw_parts_mut(at, raw_len);
+                let dst_slice = sift_pg_base::guard::opt_slice_mut(at, raw_len);
                 if blk_cache::get_slice(key, 0, dst_slice, budget) {
                     STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
                 } else {

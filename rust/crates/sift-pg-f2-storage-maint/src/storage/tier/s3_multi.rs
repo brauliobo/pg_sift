@@ -5,7 +5,7 @@ use crate::f2::storage::tier::s3::{CCurlReq, CS3Be, http_fail, s3_request};
 use crate::f2::storage::tier::s3_api::sift_r3_s3_part_min;
 use crate::f2::storage::tier::upload::cstr_str;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_tier::crypto::{EMPTY_SHA256_HEX, SHA256_LEN, Sha256, crc32c_extend, sha256_hex};
 use sift_f2_tier::s3::{parse_complete_etag_xml, parse_upload_id_xml};
 use sift_f2_tier::sigv4::uri_encode;
@@ -213,7 +213,7 @@ pub(crate) unsafe fn sift_rs_s3_multipart(
             }
             let sha = hasher.finalize();
             crc_out.write(crc);
-            slice::from_raw_parts_mut(sha_out, SHA256_LEN).copy_from_slice(&sha);
+            sift_pg_base::guard::opt_slice_mut(sha_out, SHA256_LEN).copy_from_slice(&sha);
             if cur_rc == SIFT_TIER_OK {
                 cur_rc = multipart_complete(b, ks, &query, &mut parts_xml, info_ref, tier_err)?;
             }

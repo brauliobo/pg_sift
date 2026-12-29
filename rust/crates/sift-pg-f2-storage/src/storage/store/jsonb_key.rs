@@ -13,7 +13,7 @@ use sift_f2_part::store::scan::jpath_hash_words;
 use sift_host::SiftError;
 pub(crate) fn jpath_key_bytes(key: &JpathKey) -> &[u8] {
     unsafe {
-        core::slice::from_raw_parts(core::ptr::from_ref(key).cast::<u8>(), size_of::<JpathKey>())
+        sift_pg_base::guard::opt_slice(core::ptr::from_ref(key).cast::<u8>(), size_of::<JpathKey>())
     }
 }
 fn jpath_shm_get(rel: *mut sift_abi::HostRel) -> Result<*mut JpathShm, SiftError> {

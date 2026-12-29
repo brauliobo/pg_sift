@@ -161,10 +161,9 @@ pub unsafe extern "C" fn sift_part_agg_totals_add_granule(
         let nrows = cnt as usize;
         for k in 0..(br.ncols as usize) {
             let tc = &mut *br.cols.add(k);
-            if usize::from(tc.leaf) >= cslice.len() {
+            let Some(col) = cslice.get(usize::from(tc.leaf)) else {
                 continue;
-            }
-            let col = &cslice[usize::from(tc.leaf)];
+            };
             f2d_phase_visit(3);
             let has_exc = if col.tag.is_null() {
                 false
@@ -193,7 +192,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_add_granule(
             let mut gmin = i64::MAX;
             let mut gmax = i64::MIN;
             for (r, &v) in vals.iter().enumerate() {
-                if nulls.is_some_and(|ns| ns[r]) {
+                if nulls.is_some_and(|ns| ns.get(r).copied().unwrap_or(false)) {
                     continue;
                 }
                 total += i128::from(v);

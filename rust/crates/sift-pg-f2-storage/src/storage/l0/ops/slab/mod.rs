@@ -168,7 +168,7 @@ pub(crate) fn visit_page_batches(
             if on_batch(bptr.cast::<u8>())? {
                 return Ok(true);
             }
-            let bbytes = *bptr.byte_add(4).cast::<u32>();
+            let bbytes = bptr.byte_add(4).cast::<u32>().read_unaligned();
             off = off.saturating_add(bbytes);
         }
         Ok(false)
@@ -323,7 +323,10 @@ pub unsafe fn sift_r3_l0_page_batch_at(
             )));
         }
         let b = data.cast::<u8>().add(off as usize);
-        let (bytes, flags) = (*b.add(4).cast::<u32>(), *b.add(2).cast::<u16>());
+        let (bytes, flags) = (
+            b.add(4).cast::<u32>().read_unaligned(),
+            b.add(2).cast::<u16>().read_unaligned(),
+        );
         let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 {
             SIFT_L0_COMPACT_HDR as u32
         } else {

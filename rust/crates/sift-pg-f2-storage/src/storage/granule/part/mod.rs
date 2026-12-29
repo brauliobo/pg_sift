@@ -91,19 +91,19 @@ const _: () = assert!(core::mem::size_of::<CChunkFrameHdr>() == 8);
 const _: () = assert!(core::mem::size_of::<CVersV2Hdr>() == 16);
 #[inline]
 pub fn part_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { *p.byte_add(12).cast::<u32>() }
+    unsafe { p.byte_add(12).cast::<u32>().read_unaligned() }
 }
 #[inline]
 pub(crate) fn part_ncols(p: *const sift_pg_col::host::types::CSiftPart) -> u16 {
-    unsafe { *p.byte_add(30).cast::<u16>() }
+    unsafe { p.byte_add(30).cast::<u16>().read_unaligned() }
 }
 #[inline]
 pub(crate) fn part_ngranules(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { *p.byte_add(48).cast::<u32>() }
+    unsafe { p.byte_add(48).cast::<u32>().read_unaligned() }
 }
 #[inline]
 pub(crate) fn part_fmt21_flags(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { *p.byte_add(100).cast::<u32>() }
+    unsafe { p.byte_add(100).cast::<u32>().read_unaligned() }
 }
 #[inline]
 pub(crate) fn part_pin(p: *const sift_pg_col::host::types::CSiftPart) -> *mut c_void {
@@ -137,31 +137,31 @@ pub(crate) fn gd_data_off(gd: *const CGranuleDesc) -> u64 {
 }
 #[inline]
 pub(crate) fn gd_data_len(gd: *const CGranuleDesc) -> u32 {
-    unsafe { *gd.byte_add(8).cast::<u32>() }
+    unsafe { gd.byte_add(8).cast::<u32>().read_unaligned() }
 }
 #[inline]
 pub fn gd_nrows(gd: *const CGranuleDesc) -> u16 {
-    unsafe { *gd.byte_add(12).cast::<u16>() }
+    unsafe { gd.byte_add(12).cast::<u16>().read_unaligned() }
 }
 #[inline]
 pub(crate) fn gd_flags(gd: *const CGranuleDesc) -> u16 {
-    unsafe { *gd.byte_add(14).cast::<u16>() }
+    unsafe { gd.byte_add(14).cast::<u16>().read_unaligned() }
 }
 #[inline]
 pub(crate) fn gd_single_cmin(gd: *const CGranuleDesc) -> u32 {
-    unsafe { *gd.byte_add(20).cast::<u32>() }
+    unsafe { gd.byte_add(20).cast::<u32>().read_unaligned() }
 }
 #[inline]
 pub(crate) fn gd_min_xid(gd: *const CGranuleDesc) -> u64 {
-    unsafe { *gd.byte_add(24).cast::<u64>() }
+    unsafe { gd.byte_add(24).cast::<u64>().read_unaligned() }
 }
 #[inline]
 pub(crate) fn sec_off(s: *const c_void) -> u64 {
-    unsafe { *s.byte_add(8).cast::<u64>() }
+    unsafe { s.byte_add(8).cast::<u64>().read_unaligned() }
 }
 #[inline]
 pub fn sec_len(s: *const c_void) -> u64 {
-    unsafe { *s.byte_add(16).cast::<u64>() }
+    unsafe { s.byte_add(16).cast::<u64>().read_unaligned() }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_gp_cc_strs_bytes_try(

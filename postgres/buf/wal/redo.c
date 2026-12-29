@@ -45,7 +45,7 @@ uint32		sift_cf2_rt_blk_holdoff(Buffer buf);
 void	   *sift_cf2_rt_wide_lru_op(uint32 op, const void *key, void *entry, uint32 *bytes_io, void **data_io);
 void		sift_cf2_rt_proc_info(int *max_slots, int *my_slot);
 void		sift_cf2_rt_xlog_crit(uint32 op, Relation rel, Buffer buf, const void *d0, uint32 l0, const void *d1, uint32 l1, uint8 rmid, uint8 info, uint32 flags);
-void		sift_cf2_rt_xlog_desc_append(StringInfo buf, const char *s);
+SiftStatus	sift_cf2_rt_xlog_desc_append(StringInfo buf, const char *s, SiftErrBuf *err);
 uint32 sift_crc32c(const void *d, Size n) { return sift_rs_f2_crc32c((const uint8_t *) d, n); }
 void sift_col_delta_page_summary(const char *p, SiftColDeltaBatch *s) { SIFT_RS_CALL(NULL, sift_rs_col_delta_page_summary(p, s, &_sift_eb)); }
 void sift_col_delta_part_map_free(SiftColDeltaPartMap *m) { SIFT_RS_CALL(NULL, sift_rs_col_delta_part_map_free(m, &_sift_eb)); }
@@ -281,7 +281,7 @@ void sift_cf2_redo_dirty(XLogReaderState *r, uint32 mode, Buffer buffer)
 	MarkBufferDirty(buffer);
 }
 bool sift_cf2_redo_is(XLogReaderState *r, uint32 mode) { return (XLogRecGetInfo(r) & ~XLR_INFO_MASK) == mode; }
-void sift_cf2_rt_xlog_desc_append(StringInfo buf, const char *s) { appendStringInfoString(buf, s); }
+SiftStatus sift_cf2_rt_xlog_desc_append(StringInfo buf, const char *s, SiftErrBuf *err) { SIFT_LEAF_TRY(appendStringInfoString(buf, s)); }
 static void vm_redo(XLogReaderState *r)
 {
 	uint8		info = XLogRecGetInfo(r) & ~XLR_INFO_MASK;

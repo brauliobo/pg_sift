@@ -265,9 +265,11 @@ unsafe fn read_planned_soa_blocks(
             }
             let r_idx = scratch.ranges.len() - 1;
             let rel_off = (g_start - scratch.ranges[r_idx].0) as usize;
-            scratch
-                .locs
-                .push(BlockBufLoc::InCompact(r_idx, rel_off, kb.block_len as usize));
+            scratch.locs.push(BlockBufLoc::InCompact(
+                r_idx,
+                rel_off,
+                kb.block_len as usize,
+            ));
         } else {
             let r_idx = scratch.ranges.len();
             scratch.ranges.push((g_start, g_end, 0));
@@ -289,22 +291,14 @@ unsafe fn read_planned_soa_blocks(
                 .copy_from_slice(&hdr_slice[r_start as usize..have_len as usize]);
             let rem = r_end - have_len;
             if rem > 0 {
-                preagg_read_bytes(
-                    rel,
-                    pp,
-                    from + have_len,
-                    rem,
-                    unsafe { compact.as_mut_ptr().add(buf_off + copy_len) },
-                )?;
+                preagg_read_bytes(rel, pp, from + have_len, rem, unsafe {
+                    compact.as_mut_ptr().add(buf_off + copy_len)
+                })?;
             }
         } else {
-            preagg_read_bytes(
-                rel,
-                pp,
-                from + r_start,
-                r_end - r_start,
-                unsafe { compact.as_mut_ptr().add(buf_off) },
-            )?;
+            preagg_read_bytes(rel, pp, from + r_start, r_end - r_start, unsafe {
+                compact.as_mut_ptr().add(buf_off)
+            })?;
         }
     }
     let ranges = &scratch.ranges;
@@ -379,38 +373,45 @@ pub(super) fn gran_read_stored(
         if let Some(sw) = rspec.map(|s| s.slice_wlen).filter(|p| !p.is_null()) {
             sw.write(wlen);
         }
-        if try_with_part_sec_slice(rel, pp.part, pp.sec_tag, pp.sec_base + from, wlen, |raw_slice| {
-            if let Some(s) = rspec.filter(|s| {
-                layout == SIFT_PAG_WIRE_SOA && (s.max_stored_work > 0.0 || s.bound_mask != 0)
-            }) {
-                let r_spec = read_spec_to_rust(s);
-                let plan = soa_plan_blocks(cd, raw_slice, wlen, &r_spec)
-                    .map_err(|_| corrupt("the cells of a granule"))?;
-                if finish_plan_verdict(s, &plan, borrow, out) {
-                    return Ok(());
+        if try_with_part_sec_slice(
+            rel,
+            pp.part,
+            pp.sec_tag,
+            pp.sec_base + from,
+            wlen,
+            |raw_slice| {
+                if let Some(s) = rspec.filter(|s| {
+                    layout == SIFT_PAG_WIRE_SOA && (s.max_stored_work > 0.0 || s.bound_mask != 0)
+                }) {
+                    let r_spec = read_spec_to_rust(s);
+                    let plan = soa_plan_blocks(cd, raw_slice, wlen, &r_spec)
+                        .map_err(|_| corrupt("the cells of a granule"))?;
+                    if finish_plan_verdict(s, &plan, borrow, out) {
+                        return Ok(());
+                    }
+                    if !plan.kept_blocks.is_empty() {
+                        return unpack_planned_from_full_slice(
+                            pp, cd, r, raw_slice, &plan, &r_spec, s, borrow, out,
+                        );
+                    }
                 }
-                if !plan.kept_blocks.is_empty() {
-                    return unpack_planned_from_full_slice(
-                        pp, cd, r, raw_slice, &plan, &r_spec, s, borrow, out,
-                    );
+                if !unpack_cells_into(
+                    pp,
+                    cd,
+                    r,
+                    layout,
+                    byte_dir,
+                    borrow,
+                    raw_slice,
+                    mlen as usize,
+                    spec,
+                    out,
+                )? {
+                    return Err(corrupt("the cells of a granule"));
                 }
-            }
-            if !unpack_cells_into(
-                pp,
-                cd,
-                r,
-                layout,
-                byte_dir,
-                borrow,
-                raw_slice,
-                mlen as usize,
-                spec,
-                out,
-            )? {
-                return Err(corrupt("the cells of a granule"));
-            }
-            Ok(())
-        })?
+                Ok(())
+            },
+        )?
         .is_some()
         {
             return Ok(());
@@ -454,8 +455,7 @@ pub(super) fn gran_read_stored(
                             + u64::from(kb.block_len)
                             <= hdr_len as u64
                     });
-                    let has_pruned =
-                        plan.kept_blocks.len() < plan.verdict.blocks_total as usize;
+                    let has_pruned = plan.kept_blocks.len() < plan.verdict.blocks_total as usize;
                     let is_seq_small = wlen <= PREAGG_SPAN_BYTES && r.to > 0 && from == r.to;
                     if wlen > PREAGG_SPAN_BYTES || all_in_hdr || has_pruned || !is_seq_small {
                         let hdr_slice = if dbuf_len == 0 {
@@ -573,7 +573,7 @@ pub(super) fn gran_read_stored(
             r.from = from;
             r.to = end;
         }
-        let raw_slice = slice::from_raw_parts(
+        let raw_slice = sift_pg_base::guard::opt_slice(
             r.span
                 .cast::<u8>()
                 .add(size_of::<CPreaggSpan>() + (from - r.from) as usize),

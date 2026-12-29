@@ -472,7 +472,7 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
             sift_f2d_l0_decode_granule_batch_try(rel, rb, spec, b, want, want_cols)?;
             return Ok(());
         }
-        let data = slice::from_raw_parts(
+        let data = sift_pg_base::guard::opt_slice(
             b.add(SIFT_L0_COMPACT_HDR),
             (bytes as usize) - SIFT_L0_COMPACT_HDR,
         );
@@ -624,7 +624,7 @@ pub unsafe fn sift_rs_l0_batch_tids(
             sift_f2d_l0_granule_batch_tids_try(rel, b, tids)?;
             return Ok(());
         }
-        let data = slice::from_raw_parts(
+        let data = sift_pg_base::guard::opt_slice(
             b.add(SIFT_L0_COMPACT_HDR),
             (bytes as usize) - SIFT_L0_COMPACT_HDR,
         );

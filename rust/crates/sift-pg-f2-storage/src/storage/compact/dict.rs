@@ -309,7 +309,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
                     }
                     sizes[c] += col_sz;
                     held += sizes[c];
-                    let off_vec = slice::from_raw_parts(dr.off, dn + 1).to_vec();
+                    let off_vec = sift_pg_base::guard::opt_slice(dr.off, dn + 1).to_vec();
                     let bytes_vec = if total_bytes == 0 {
                         Vec::new()
                     } else {

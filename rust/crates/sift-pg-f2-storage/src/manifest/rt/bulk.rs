@@ -234,7 +234,7 @@ pub unsafe extern "C" fn sift_bulk_run_start_fresh(
         return ptr::null_mut();
     }
     pg_call_res(rel, || {
-        let sl = unsafe { core::slice::from_raw_parts(ext, next as usize) };
+        let sl = unsafe { opt_slice(ext, next as usize) };
         bulk_run_start_fresh_inner(rel, sl)
     })
 }
@@ -350,7 +350,7 @@ pub unsafe fn bulk_run_begin_inner(
         if next <= 0 || !sift_bulk_run_eligible(rel) {
             return Ok(ptr::null_mut());
         }
-        let mut sorted = (core::slice::from_raw_parts(ext, next as usize)).to_vec();
+        let mut sorted = (opt_slice(ext, next as usize)).to_vec();
         let mut max_end = 0u32;
         (sift_rs_bulk_run_sort_extents(
             sorted.as_mut_ptr(),

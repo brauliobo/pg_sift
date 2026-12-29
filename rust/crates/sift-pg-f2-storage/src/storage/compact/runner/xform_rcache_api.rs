@@ -142,7 +142,7 @@ pub(crate) fn read_meta_dir_try(
     let mp = meta_buf.as_mut_ptr();
     unsafe {
         pg_try_void(move || sift_f2v_meta_read(rel, mp))?;
-        let mver = *mp.add(56).cast::<u64>();
+        let mver = mp.add(56).cast::<u64>().read_unaligned();
         let (mut nscopes, mut dir_blk, mut dir_gen) = (0u32, 0u32, 0u64);
         sift_xform_pg_meta_dir_fields(mp.cast(), &mut nscopes, &mut dir_blk, &mut dir_gen);
         Ok((mver, nscopes, dir_blk, dir_gen))

@@ -188,7 +188,17 @@ pub unsafe fn sift_transform_preagg_caps(
 ) {
     unsafe {
         let preagg_am = crate::storage::compact::runner::f2cv_op::sift_f2c_preagg_am();
-        let heap = crate::storage::compact::runner::f2cv_op::sift_f2c_preagg_heap(rel);
+        let heap = match sift_pg_base::guard::host_out(ptr::null_mut(), |out, err| {
+            crate::storage::compact::runner::f2cv_op::sift_f2c_preagg_heap(rel, out, err)
+        }) {
+            Ok(h) => h,
+            Err(e) => {
+                let mut eb = sift_abi::SiftErrBuf::zero();
+                let st = sift_pg_base::guard::write_error(&mut eb, &e);
+                drop(e);
+                crate::f2::storage::abi::sift_pg_raise_status(ptr::null_mut(), st, &eb);
+            }
+        };
         let baseoid = crate::storage::compact::runner::f2cv_op::sift_f2v_rel_id(rel);
         let is_index = heap != rel.cast();
         let mut count = 0;
@@ -204,7 +214,11 @@ pub unsafe fn sift_transform_preagg_caps(
                 continue;
             }
             let mut busy = false;
-            let idx = sift_try_index_open_nowait(oid, 1, &mut busy);
+            let idx = sift_try_index_open_nowait(
+                oid,
+                sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw(),
+                &mut busy,
+            );
             if idx.is_null() {
                 if busy {
                     found = true;

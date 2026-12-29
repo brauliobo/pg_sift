@@ -131,7 +131,7 @@ unsafe fn part_codec_entry_matches(
             (*eb).len,
             bb.cast(),
         );
-        let eq = core::slice::from_raw_parts(ba, len) == core::slice::from_raw_parts(bb, len);
+        let eq = sift_pg_base::guard::opt_slice(ba, len) == sift_pg_base::guard::opt_slice(bb, len);
         pg_free(ba);
         pg_free(bb);
         eq

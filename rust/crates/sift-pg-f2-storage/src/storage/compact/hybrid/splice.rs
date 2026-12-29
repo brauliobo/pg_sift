@@ -134,7 +134,8 @@ pub(crate) unsafe fn sift_rs_hyb_encode_col_dcodes(
         let d = &*dict;
         let nd = d.n as usize;
         let ok = if nd > 0 && n >= nd && nd <= 65_536 {
-            type DcodeMap<'a> = std::collections::HashMap<&'a [u8], u32, sift_abi::hash::FxBuildHasher>;
+            type DcodeMap<'a> =
+                std::collections::HashMap<&'a [u8], u32, sift_abi::hash::FxBuildHasher>;
             let (dps, dls) = (opt_slice(d.p, nd), opt_slice(d.len, nd));
             let mut map = DcodeMap::with_capacity_and_hasher(nd, Default::default());
             for i in 0..nd {

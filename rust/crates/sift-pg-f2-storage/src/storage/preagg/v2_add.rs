@@ -544,7 +544,7 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
                     if !fits {
                         break;
                     }
-                    let cs = slice::from_raw_parts_mut(cells_ptr, (n as usize) * csize);
+                    let cs = sift_pg_base::guard::opt_slice_mut(cells_ptr, (n as usize) * csize);
                     sort_cells_by_key(cs, n as usize, csize);
                     if g < bld.sealed {
                         stage_run_impl(bld.stage_alg, &mut staged, cs)?;

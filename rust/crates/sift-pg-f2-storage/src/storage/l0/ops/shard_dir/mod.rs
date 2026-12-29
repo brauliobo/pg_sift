@@ -171,21 +171,24 @@ pub use crate::f2::storage::l0::ops::pg::l0::{
 #[inline]
 fn page_init_payload(pg: *mut c_char) {
     unsafe {
-        let special = *pg.byte_add(16).cast::<u16>() as usize;
+        let special = pg.byte_add(16).cast::<u16>().read_unaligned() as usize;
         ptr::write_bytes(
             pg.cast::<u8>().add(SIFT_L0_PAGE_DATA_OFFSET),
             0,
             special - SIFT_L0_PAGE_DATA_OFFSET,
         );
-        *pg.byte_add(12).cast::<u16>() = SIFT_L0_PAGE_DATA_OFFSET as u16;
+        pg.byte_add(12)
+            .cast::<u16>()
+            .write_unaligned(SIFT_L0_PAGE_DATA_OFFSET as u16);
     }
 }
 fn slab_format(pg: *mut c_char, prev: u32, chain_pages: u16, chain_rows: u32) {
     unsafe {
         page_init_payload(pg);
         let sl = sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
-        *pg.byte_add(12).cast::<u16>() =
-            (SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize) as u16;
+        pg.byte_add(12)
+            .cast::<u16>()
+            .write_unaligned((SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize) as u16);
         (*sl).magic = SIFT_L0_SLAB_MAGIC;
         (*sl).flags = SIFT_L0_SLAB_REV | SIFT_L0_SLAB_NOCRC_OPEN;
         (*sl).link_blk = prev;
@@ -208,7 +211,12 @@ fn dir_format(pg: *mut c_char, d: &CL0ShardDirData, floor: u64) {
         let sl = sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
         (*sl).flags = SIFT_L0_SLAB_SHARD_DIR;
         (*sl).min_xid = floor;
-        *pg.byte_add(12).cast::<u16>() += core::mem::size_of::<CL0ShardDirData>() as u16;
+        {
+            let _p = pg.byte_add(12).cast::<u16>();
+            _p.write_unaligned(
+                _p.read_unaligned() + (core::mem::size_of::<CL0ShardDirData>() as u16),
+            );
+        }
         ptr::copy_nonoverlapping(
             core::ptr::from_ref(d).cast::<u8>(),
             sl.add(1).cast::<u8>(),
@@ -224,12 +232,16 @@ fn dir_fresh(nshards: u32, dgen: u64, draining: u32, dir_flags: u16) -> CL0Shard
     };
     let dp = (&raw mut d).cast::<u8>();
     unsafe {
-        *dp.add(6).cast::<u16>() = dir_flags | SIFT_L0_DIR_PD_PAGES;
+        dp.add(6)
+            .cast::<u16>()
+            .write_unaligned(dir_flags | SIFT_L0_DIR_PD_PAGES);
         d.dir_gen = dgen;
         d.draining_slab_blk = draining;
         for s in 0..8usize {
             d.slab_tail[s] = INVALID_BLOCK_NUMBER;
-            *dp.add(104 + s * 4).cast::<u32>() = INVALID_BLOCK_NUMBER; // pd_tail[s]
+            dp.add(104 + s * 4)
+                .cast::<u32>()
+                .write_unaligned(INVALID_BLOCK_NUMBER); // pd_tail[s]
         }
     }
     d
@@ -264,7 +276,7 @@ fn alloc_shards(
         let dp = core::ptr::from_mut(d).cast::<u8>();
         for s in from..nshards {
             sift_r3_l0h_io_alloc_try(io, &mut d.slab_tail[s])?;
-            *dp.add(56 + s * 2).cast::<u16>() = 1; // slab_pages[s]
+            dp.add(56 + s * 2).cast::<u16>().write_unaligned(1); // slab_pages[s]
         }
         let mut i = from;
         while i < nshards {
@@ -315,10 +327,10 @@ fn shm_install(shm: &CL0ShardShm, dir_blk: u32, d: &CL0ShardDirData) {
         let dp = core::ptr::from_ref(d).cast::<u8>();
         for s in 0..8usize {
             shm.tail[s].store(d.slab_tail[s], Ordering::Relaxed);
-            let pd_t = *dp.add(104 + s * 4).cast::<u32>();
+            let pd_t = dp.add(104 + s * 4).cast::<u32>().read_unaligned();
             shm.pd_tail[s].store(pd_t, Ordering::Relaxed);
         }
-        let dflags = *dp.add(6).cast::<u16>();
+        let dflags = dp.add(6).cast::<u16>().read_unaligned();
         shm.nshards.store(d.nshards as u32, Ordering::Relaxed);
         shm.heapref.store(
             u32::from((dflags & SIFT_L0_DIR_HEAPREF) != 0),
@@ -392,7 +404,7 @@ fn visit_stop(v: &CL0ScanVisitor) -> Result<bool, SiftError> {
 }
 fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError> {
     unsafe {
-        let lower = (*pg.byte_add(12).cast::<u16>()) as usize;
+        let lower = (pg.byte_add(12).cast::<u16>().read_unaligned()) as usize;
         let first = SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize;
         if lower < first || lower > 8192 {
             return Err(corrupt_err("sift: L0 slab page pd_lower out of range"));
@@ -404,8 +416,8 @@ fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError
                 return Err(corrupt_err("sift: truncated L0 batch header"));
             }
             let rec = pg.cast::<u8>().add(off);
-            let bytes = (*rec.add(4).cast::<u32>()) as usize;
-            let flags = *rec.add(2).cast::<u16>();
+            let bytes = (rec.add(4).cast::<u32>().read_unaligned()) as usize;
+            let flags = rec.add(2).cast::<u16>().read_unaligned();
             let hdr = if (flags & SIFT_L0_BATCH_ROW_COMPACT) != 0 {
                 SIFT_L0_COMPACT_HDR
             } else {
@@ -501,7 +513,11 @@ fn scan_pd_chain(io: *const CL0PageIO, tail: u32, v: &CL0ScanVisitor) -> Result<
             })?;
             let (pd, nrecs, prev) = {
                 let pd = sift_r3_pf_page_data(pg.cast_mut()).cast::<u8>();
-                (*pd.add(6).cast::<u16>(), *pd.add(12).cast::<u32>(), pd)
+                (
+                    pd.add(6).cast::<u16>().read_unaligned(),
+                    pd.add(12).cast::<u32>().read_unaligned(),
+                    pd,
+                )
             };
             let (nrecs, prev, pd) = (pd, nrecs, prev);
             if nrecs > SIFT_PEND_DEL_CAP as u16 {

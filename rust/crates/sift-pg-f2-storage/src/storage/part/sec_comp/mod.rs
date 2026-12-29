@@ -357,7 +357,7 @@ unsafe fn decode_one_block(
         let bd = &*dir.descs.add(blk as usize);
         if bd.alg == u16::from(SIFT_CC_ALG_NONE) {
             read_sec_raw(rel, part, sec, bd.off, u64::from(bd.comp_len), dst)?;
-            let got = crc32c(slice::from_raw_parts(dst, bd.comp_len as usize));
+            let got = crc32c(sift_pg_base::guard::opt_slice(dst, bd.comp_len as usize));
             if got != bd.crc32c {
                 return Err(corrupt_err(format!(
                     "Section 0x{:04x} block {blk} checksum mismatch.",

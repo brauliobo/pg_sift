@@ -359,10 +359,7 @@ pub(crate) unsafe fn sift_proj_cursor_at_granule_end(c: *const ProjCursor) -> bo
     let Some(cur) = (unsafe { c.as_ref() }) else {
         return true;
     };
-    cur.one.is_null()
-        || cur.state.one_n <= 0
-        || cur.state.r < 0
-        || cur.state.r >= cur.state.one_n
+    cur.one.is_null() || cur.state.one_n <= 0 || cur.state.r < 0 || cur.state.r >= cur.state.one_n
 }
 pub(crate) unsafe fn sift_proj_cursor_release_buf(c: *mut ProjCursor) {
     let Some(cur) = (unsafe { c.as_mut() }) else {

@@ -180,12 +180,26 @@ pub use crate::f2::storage::codec::p1::sift_r3_p1_mem_release_os as sift_r3_l0_m
 #[inline]
 pub unsafe fn sift_r3_l0_part_lock_release(rel: *mut HostRel, part_id: u64, kind: c_int) {
     let plk = if kind == 0 { 20986 } else { 20987 };
-    unsafe { crate::host::sift_part_lock_release(rel, part_id as u32, plk, 7) };
+    unsafe {
+        crate::host::sift_part_lock_release(
+            rel,
+            part_id as u32,
+            plk,
+            sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw(),
+        )
+    };
 }
 #[inline]
 pub unsafe fn sift_r3_l0_part_lock_held(rel: *mut HostRel, part_id: u64, kind: c_int) -> bool {
     let plk = if kind == 0 { 20986 } else { 20987 };
-    unsafe { crate::host::sift_part_lock_mode_held(rel, part_id as u32, plk, 7) }
+    unsafe {
+        crate::host::sift_part_lock_mode_held(
+            rel,
+            part_id as u32,
+            plk,
+            sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw(),
+        )
+    }
 }
 #[inline]
 pub unsafe fn sift_r3_l0_manifest_find_key_try(

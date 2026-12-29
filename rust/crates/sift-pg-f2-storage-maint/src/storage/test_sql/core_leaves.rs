@@ -260,7 +260,10 @@ fn leaves_of_granule(
                             datum_text(&fmt_f64_17g(fv[k]))?
                         } else {
                             let sb = unsafe {
-                                slice::from_raw_parts(sv[k].p.cast::<u8>(), sv[k].len as usize)
+                                sift_pg_base::guard::opt_slice(
+                                    sv[k].p.cast::<u8>(),
+                                    sv[k].len as usize,
+                                )
                             };
                             datum_text(&String::from_utf8_lossy(sb))?
                         };
@@ -390,7 +393,7 @@ pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
         fc.call()?;
         let f = &*fc.store.cast::<CSiftF2Rel>();
         let ncols = f.ncols as usize;
-        let parents = slice::from_raw_parts(f.parent, ncols);
+        let parents = sift_pg_base::guard::opt_slice(f.parent, ncols);
         let mut granules = 0u64;
         let mut lists = 0u64;
         let mut blocks = 0u64;

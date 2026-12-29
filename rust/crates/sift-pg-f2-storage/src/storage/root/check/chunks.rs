@@ -20,7 +20,7 @@ use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple, sift_ke
 use crate::f2::storage::meta::key_marks::SiftKeyMarksC;
 use crate::f2::storage::part::marks::CKeySpec;
 use crate::guard::opt_slice;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_ZONE_PROMO};
@@ -64,13 +64,13 @@ unsafe fn granule_tid_end(rec: *const core::ffi::c_char) -> u32 {
 fn key_marks_lo(km: &SiftKeyMarksC, g: u32) -> &[u8] {
     let kb = km.key_bytes as usize;
     let stride = kb * if km.has_hi { 2 } else { 1 };
-    unsafe { slice::from_raw_parts(km.base.add((g as usize) * stride), kb) }
+    unsafe { opt_slice(km.base.add((g as usize) * stride), kb) }
 }
 #[inline]
 fn key_marks_hi(km: &SiftKeyMarksC, g: u32) -> &[u8] {
     let kb = km.key_bytes as usize;
     let stride = kb * 2;
-    unsafe { slice::from_raw_parts(km.base.add((g as usize) * stride + kb), kb) }
+    unsafe { opt_slice(km.base.add((g as usize) * stride + kb), kb) }
 }
 unsafe fn check_fsst(
     cc: &ChunkCheckState,

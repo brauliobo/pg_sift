@@ -165,7 +165,7 @@ pub unsafe fn sift_rs_preagg_v2_copy_granule(
                 bld.plan.ncols,
             );
             let nc = bld.plan.ncubes.max(0) as usize;
-            let sec_s = slice::from_raw_parts(sec.cast::<u8>(), sp.sec_len as usize);
+            let sec_s = sift_pg_base::guard::opt_slice(sec.cast::<u8>(), sp.sec_len as usize);
             let mut complete = true;
             for k in 0..nc {
                 let cd = &sp.cube[k];
@@ -334,7 +334,10 @@ pub unsafe fn sift_rs_preagg_v2_join(
         let parts = slice::from_raw_parts(src, nu);
         let mut ng = 0u32;
         for &p in parts {
-            let png = p.byte_add(OFF_PART_HDR_NGRANULES).cast::<u32>().read();
+            let png = p
+                .byte_add(OFF_PART_HDR_NGRANULES)
+                .cast::<u32>()
+                .read_unaligned();
             ng = ng.saturating_add(png);
         }
         let mut h0 = SiftPreaggSecHdr::default();
@@ -395,7 +398,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
                     flags |= hdr.flags;
                     for k in 0..usize::from(h0.ncubes) {
                         let gdo = cd[k].gran_dir_off as usize;
-                        let pf = slice::from_raw_parts(
+                        let pf = sift_pg_base::guard::opt_slice(
                             sec_s.as_ptr().add(gdo).cast::<u32>(),
                             (hdr.ngranules as usize) + 1,
                         );

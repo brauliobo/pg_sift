@@ -39,27 +39,27 @@ struct LaneState {
 }
 #[inline]
 unsafe fn slot_slab_bytes(slot: *const u8) -> u32 {
-    unsafe { *slot.add(24).cast::<u32>() }
+    unsafe { slot.add(24).cast::<u32>().read_unaligned() }
 }
 #[inline]
 unsafe fn slot_ndels(slot: *const u8) -> u16 {
-    unsafe { *slot.add(28).cast::<u16>() }
+    unsafe { slot.add(28).cast::<u16>().read_unaligned() }
 }
 #[inline]
 unsafe fn slot_shard_id(slot: *const u8) -> u16 {
-    unsafe { *slot.add(30).cast::<u16>() }
+    unsafe { slot.add(30).cast::<u16>().read_unaligned() }
 }
 #[inline]
 unsafe fn slot_expect_slab_blk(slot: *const u8) -> u32 {
-    unsafe { *slot.add(56).cast::<u32>() }
+    unsafe { slot.add(56).cast::<u32>().read_unaligned() }
 }
 #[inline]
 unsafe fn slot_procno(slot: *const u8) -> i32 {
-    unsafe { *slot.add(8).cast::<i32>() }
+    unsafe { slot.add(8).cast::<i32>().read_unaligned() }
 }
 #[inline]
 unsafe fn slot_set_result(slot: *mut u8, res: u32) {
-    unsafe { *slot.add(12).cast::<u32>() = res };
+    unsafe { slot.add(12).cast::<u32>().write_unaligned(res) };
 }
 #[inline]
 unsafe fn slot_publish_applied(slot: *mut u8) {
@@ -102,8 +102,10 @@ unsafe fn place_pages(
                 if ln.href {
                     sift_l0_href_add(slab.as_mut_ptr().cast(), pay.cast(), nrefs);
                 } else {
-                    let (rec_slice, xmin) =
-                        (opt_slice(pay, bytes as usize), *pay.add(8).cast::<u32>());
+                    let (rec_slice, xmin) = (
+                        opt_slice(pay, bytes as usize),
+                        pay.add(8).cast::<u32>().read_unaligned(),
+                    );
                     let fxid = sift_l0_href_fxid(xmin);
                     shard_slab_add_batch_raw(slab, rec_slice, fxid);
                 }
@@ -414,7 +416,10 @@ pub(crate) unsafe fn shard_apply_impl(
                 let np = rec_pg(nb, SIFT_PT_PEND_DEL, true)?;
                 if old_blk != INVALID_BLOCK_NUMBER {
                     let op = rec_pg(old_blk, SIFT_PT_PEND_DEL, false)?;
-                    *sift_r3_pf_page_data(op).byte_add(4).cast::<u16>() |= SIFT_PEND_DEL_SEALED;
+                    {
+                        let p = sift_r3_pf_page_data(op).byte_add(4).cast::<u16>();
+                        p.write_unaligned(p.read_unaligned() | SIFT_PEND_DEL_SEALED);
+                    }
                 }
                 let dp = rec_pg(shm.dir_blk.load(Ordering::Relaxed), SIFT_PT_L0_SLAB, false)?;
                 {

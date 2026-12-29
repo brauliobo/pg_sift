@@ -13,14 +13,14 @@ use sift_f2_wire::key_marks::enc::{
 unsafe fn km_lo(km: &SiftKeyMarksC, g: u32) -> &[u8] {
     let kb = usize::from(km.key_bytes);
     let stride = kb * if km.has_hi { 2 } else { 1 };
-    unsafe { slice::from_raw_parts(km.base.add((g as usize) * stride), kb) }
+    unsafe { sift_pg_base::guard::opt_slice(km.base.add((g as usize) * stride), kb) }
 }
 unsafe fn km_hi(km: &SiftKeyMarksC, g: u32) -> Option<&[u8]> {
     if !km.has_hi {
         return None;
     }
     let kb = usize::from(km.key_bytes);
-    Some(unsafe { slice::from_raw_parts(km.base.add((g as usize) * kb * 2 + kb), kb) })
+    Some(unsafe { sift_pg_base::guard::opt_slice(km.base.add((g as usize) * kb * 2 + kb), kb) })
 }
 fn below_range(km: &SiftKeyMarksC, g: u32, r: &SiftMarkRangeC) -> bool {
     unsafe {
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn sift_key_plan_row_bound(
         }
         let mut kept = 0usize;
         let count = pl.n.max(0) as usize;
-        let ranges = slice::from_raw_parts_mut(plan_ranges_mut(pl), count);
+        let ranges = sift_pg_base::guard::opt_slice_mut(plan_ranges_mut(pl), count);
         for i in 0..count {
             let mut r = ranges[i];
             range_tighten(sp, &mut r, lo_opt, hi_opt);

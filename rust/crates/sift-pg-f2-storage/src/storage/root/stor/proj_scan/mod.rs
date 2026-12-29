@@ -202,7 +202,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
             if (u32::from((*src).flags) & SIFT_PART_FLAG_DV_SETTLED) == 0 {
                 {
                     (*src).dv_blk = INVALID_BLOCK_NUMBER;
-                    *src.byte_add(64).cast::<u64>() = 0;
+                    src.byte_add(64).cast::<u64>().write_unaligned(0);
                 }
             }
             let pred =
@@ -382,7 +382,7 @@ pub unsafe fn sift_r3_pa_write_finish_try(
         (|| -> Result<(), SiftError> {
             let src = &*source_ptr.cast::<CPartDesc>();
             let part = &*part_ptr.cast::<CPartDesc>();
-            let src_ndead = { *source_ptr.byte_add(64).cast::<u64>() } as u32;
+            let src_ndead = { source_ptr.byte_add(64).cast::<u64>().read_unaligned() } as u32;
             let mut rec = core::mem::zeroed::<SiftDerivedRecord>();
             rec.link.src_dv_gen = if src.dv_blk != INVALID_BLOCK_NUMBER {
                 src.dv_gen
@@ -817,7 +817,10 @@ pub unsafe fn sift_r3_proj_load_whole_try(
 ) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
-            let (io, spec) = (&mut *io_ptr.cast::<ProjIo>(), &*spec_ptr.cast::<CPartSpec>());
+            let (io, spec) = (
+                &mut *io_ptr.cast::<ProjIo>(),
+                &*spec_ptr.cast::<CPartSpec>(),
+            );
             let mut r0: c_int = 0;
             let mut r1: c_int = c_int::from(gn);
             if keyed {

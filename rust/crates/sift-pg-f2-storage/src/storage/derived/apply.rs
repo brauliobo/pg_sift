@@ -124,7 +124,7 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
         let sp = *s.cast::<SiftPartDesc>();
         if disp == SIFT_DPART_UNSETTLED_CARRY {
             if !old.is_null() {
-                let oflags = old.add(OFF_REC_FLAGS).cast::<u32>().read();
+                let oflags = old.add(OFF_REC_FLAGS).cast::<u32>().read_unaligned();
                 if (oflags & SIFT_DERIVED_GLOBAL_MEMBER) != 0 {
                     build
                         .byte_add(OFF_BUILD_GLOBAL_INVALIDATED)
@@ -151,8 +151,10 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                     break;
                 }
                 let kp = kept.as_mut_ptr();
-                kp.add(OFF_REC_SRC_DV_GEN).cast::<u64>().write(sp.dv_gen);
-                kp.add(OFF_REC_SRC_NDEAD).cast::<u32>().write(0);
+                kp.add(OFF_REC_SRC_DV_GEN)
+                    .cast::<u64>()
+                    .write_unaligned(sp.dv_gen);
+                kp.add(OFF_REC_SRC_NDEAD).cast::<u32>().write_unaligned(0);
                 let fp = kp.add(OFF_REC_FLAGS).cast::<u32>();
                 fp.write(SIFT_DERIVED_UNSETTLED_DV | (fp.read() & !SIFT_DERIVED_GLOBAL_MEMBER));
                 sift_r3_derived_append_carried_try(build, kept.as_ptr())?;
@@ -209,7 +211,10 @@ pub unsafe fn sift_rs_derived_apply_carried_disp(
                 previous.byte_add(OFF_LEDGER_N).cast::<c_int>().read(),
             );
             if has_merge && prev_n > 0 {
-                let budget = build.byte_add(OFF_BUILD_BUDGET).cast::<u64>().read();
+                let budget = build
+                    .byte_add(OFF_BUILD_BUDGET)
+                    .cast::<u64>()
+                    .read_unaligned();
                 sift_r3_derived_spool_write_try(pending, budget / 16, s.cast(), SIZEOF_SPART)?;
             }
         }

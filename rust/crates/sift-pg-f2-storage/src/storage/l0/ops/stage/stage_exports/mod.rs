@@ -15,7 +15,7 @@ pub unsafe extern "C" fn sift_stage_epoch() -> u64 {
 }
 pub unsafe extern "C" fn sift_part_spec_stamp(spec: *mut sift_abi::handles::SiftAggSpec) {
     let g = SPEC_LAST_GEN.fetch_add(1, Ordering::Relaxed) + 1;
-    unsafe { *spec.byte_add(168).cast::<u64>() = g };
+    unsafe { spec.byte_add(168).cast::<u64>().write_unaligned(g) };
 }
 pub unsafe fn sift_stage_part_changed(st: *mut sift_abi::HostTransactionStage, p: *mut CStagePart) {
     unsafe {
@@ -235,15 +235,19 @@ pub unsafe fn sift_r3_stage_get(
     unsafe {
         sift_pg_base::guard::run_ffi(err, || {
             let st = stage_of(rel);
-            let sgen = *spec.byte_add(168).cast::<u64>();
+            let sgen = spec.byte_add(168).cast::<u64>().read_unaligned();
             if !st.is_null() {
-                let cur_gen = *st_spec(st).byte_add(168).cast::<u64>();
+                let cur_gen = st_spec(st).byte_add(168).cast::<u64>().read_unaligned();
                 if sgen != 0 && cur_gen == sgen {
                     *out = st;
                     return Ok(());
                 }
                 if same_part_spec(st_spec(st), spec.cast()) {
-                    *st_spec(st).cast_mut().byte_add(168).cast::<u64>() = sgen;
+                    st_spec(st)
+                        .cast_mut()
+                        .byte_add(168)
+                        .cast::<u64>()
+                        .write_unaligned(sgen);
                     *out = st;
                     return Ok(());
                 }

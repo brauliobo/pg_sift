@@ -246,10 +246,10 @@ pub(crate) unsafe fn part_zones_time_bounds(
             for g in 0..ng as usize {
                 let idx = (tc as usize - 1) * cstride + g * gstride;
                 let zp = base.add(idx * 24);
-                let zflags = *zp.add(20).cast::<u32>();
+                let zflags = zp.add(20).cast::<u32>().read_unaligned();
                 if (zflags & SIFT_ZONE_NONE) == 0 {
                     let zmin = *zp.cast::<i64>();
-                    let zmax = *zp.add(8).cast::<i64>();
+                    let zmax = zp.add(8).cast::<i64>().read_unaligned();
                     *tmin.add(s) = (*tmin.add(s)).min(zmin);
                     *tmax.add(s) = (*tmax.add(s)).max(zmax);
                 }

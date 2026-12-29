@@ -9,7 +9,7 @@ use crate::f2::storage::preagg::v2_wire::{
     CPreaggGran, CPreaggPart, CPreaggRead, check_granule_dir_impl, preagg_read_bytes,
 };
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_host::SiftError;
 const PREAGG_SPAN_BYTES: u64 = 2 * 8192;
 const SIFT_SEC_BLOCK_SIZE: u64 = 65536;
@@ -35,7 +35,7 @@ pub(crate) fn ensure_granule_dir_impl(
             bytes as u64,
             dir_ptr.cast(),
         )?;
-        let dir_s = slice::from_raw_parts(dir_ptr, n);
+        let dir_s = sift_pg_base::guard::opt_slice(dir_ptr, n);
         check_granule_dir_impl(cd, pp.wire_layout, dir_s, pp.hdr.ngranules, pp.sec_len)?;
         r.dir = dir_ptr;
         Ok(())

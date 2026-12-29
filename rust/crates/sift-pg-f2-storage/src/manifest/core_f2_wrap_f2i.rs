@@ -171,7 +171,7 @@ pub(crate) unsafe fn sift_f2i_pg_pend_read_live_try(
             }
         };
         for i in 0..n {
-            *raw.add(i) = *recs.add(i * 16).cast::<u64>();
+            *raw.add(i) = recs.add(i * 16).cast::<u64>().read_unaligned();
         }
         pfree(recs.cast());
         *out_tids = raw;
@@ -309,7 +309,7 @@ unsafe fn part_dirty_granules_rs(
                 };
                 grows.reserve(ng as usize);
                 for g in 0..ng as usize {
-                    grows.push(*dir.add(g * 64 + 12).cast::<u16>());
+                    grows.push(dir.add(g * 64 + 12).cast::<u16>().read_unaligned());
                 }
             }
             let grows_ptr = if grows.is_empty() {
@@ -505,7 +505,10 @@ pub(crate) unsafe fn sift_f2i_pg_maintain_unlock(rel: *mut HostRel, col: bool) {
     unsafe {
         let rf = cf2_rel_flags(rel);
         let heapoid = if col { rf.n2 } else { rf.n1 };
-        UnlockRelationOid(heapoid, 4);
+        UnlockRelationOid(
+            heapoid,
+            sift_pg_base::pg::LockMode::SHARE_UPDATE_EXCLUSIVE.as_raw(),
+        );
         sift_f2_maint_lock_release(rel);
     }
 }

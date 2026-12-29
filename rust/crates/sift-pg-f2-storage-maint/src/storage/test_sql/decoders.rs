@@ -68,7 +68,7 @@ struct CL0SlabPageHead {
     _words: [u64; 5],
 }
 fn push_pod<T: Copy>(buf: &mut Vec<u8>, v: &T) {
-    let s = unsafe { slice::from_raw_parts((&raw const *v).cast::<u8>(), size_of::<T>()) };
+    let s = unsafe { sift_pg_base::guard::opt_slice((&raw const *v).cast::<u8>(), size_of::<T>()) };
     buf.extend_from_slice(s);
 }
 fn make_sec(tag: u16, data: &[u8]) -> CSecInput {

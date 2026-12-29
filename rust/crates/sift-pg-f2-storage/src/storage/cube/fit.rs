@@ -369,7 +369,7 @@ pub unsafe extern "C" fn sift_tstride_read(
         if a == b {
             return true;
         }
-        let out_slice = slice::from_raw_parts_mut(out, SIFT_GRANULE_STRIDES);
+        let out_slice = sift_pg_base::guard::opt_slice_mut(out, SIFT_GRANULE_STRIDES);
         let start = (data_off as usize) + (a as usize);
         let end = (data_off as usize) + (b as usize);
         let Some(got) = decode_tstride_block(&bytes[start..end], out_slice) else {

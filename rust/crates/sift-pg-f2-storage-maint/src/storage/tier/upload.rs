@@ -428,8 +428,8 @@ pub unsafe fn sift_rs_tier_upload_opts(
                 let p = part.cast::<u8>();
                 (
                     p.cast::<u64>().read(),
-                    p.add(8).cast::<u32>().read(),
-                    p.add(24).cast::<u32>().read(),
+                    p.add(8).cast::<u32>().read_unaligned(),
+                    p.add(24).cast::<u32>().read_unaligned(),
                 )
             };
             let mut tail = [0u8; 24];

@@ -70,7 +70,7 @@ pub(crate) unsafe fn get_varint64_n(p: *const u8, end: *const u8) -> Option<(*co
         if p >= end {
             return None;
         }
-        let slice = core::slice::from_raw_parts(p, end.offset_from(p) as usize);
+        let slice = sift_pg_base::guard::opt_slice(p, end.offset_from(p) as usize);
         let (n, val) = decode_varint_u64(slice)?;
         Some((p.add(n), val))
     }
@@ -81,7 +81,7 @@ pub(crate) unsafe fn get_varint32_n(p: *const u8, end: *const u8) -> Option<(*co
         if p >= end {
             return None;
         }
-        let slice = core::slice::from_raw_parts(p, end.offset_from(p) as usize);
+        let slice = sift_pg_base::guard::opt_slice(p, end.offset_from(p) as usize);
         let (n, val) = decode_varint_u32(slice)?;
         Some((p.add(n), val))
     }

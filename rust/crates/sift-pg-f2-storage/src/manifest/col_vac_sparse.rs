@@ -62,7 +62,7 @@ unsafe fn sift_r3_vac_vm_info(vm: *const c_void, out_all_dirty: &mut bool, out_n
     (*out_all_dirty, *out_nheap) = (ds.all_dirty, ds.nheap_blocks);
 }
 fn sift_r3_vac_maint_budget(div: c_int) -> usize {
-    crate::host::sift_mem_budget_bytes(2, div, 1)
+    crate::host::sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), div, 1)
 }
 unsafe fn sift_r3_vac_vm_dirty_collect_try(
     vm: *const c_void,

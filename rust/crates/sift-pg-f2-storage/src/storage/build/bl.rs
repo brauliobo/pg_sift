@@ -276,7 +276,7 @@ pub unsafe fn l0_write_batch_to_page(
             }
             let flags = data.add(4).cast::<u16>();
             if (*flags & SIFT_L0_SLAB_REV) != 0 {
-                *data.add(20).cast::<u32>() = chain_rows;
+                data.add(20).cast::<u32>().write_unaligned(chain_rows);
             }
             if seal {
                 *flags |= SIFT_L0_SLAB_SEALED;

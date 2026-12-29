@@ -267,7 +267,12 @@ unsafe fn dv_tail_stamp(
     d: &CPartDesc,
     stamp: &mut CChainStamp,
 ) -> Result<bool, SiftError> {
-    let sf = unsafe { *(d as *const CPartDesc).byte_add(228).cast::<u16>() };
+    let sf = unsafe {
+        (d as *const CPartDesc)
+            .byte_add(228)
+            .cast::<u16>()
+            .read_unaligned()
+    };
     if d.dv_blk == INVALID_BLOCK_NUMBER
         || (d.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0
         || (sf & (SIFT_PART_DESC_DV_TAIL_KNOWN | SIFT_PART_DESC_HAS_DELTA_TAIL))

@@ -223,12 +223,25 @@ pub(crate) unsafe fn part_change_lock_res(
 ) -> Result<(), SiftError> {
     let mut ok = false;
     call_host(|eb| unsafe {
-        crate::host::sift_rs_r3_part_lock_acquire(rel, part_id as u32, 20986, 7, false, &mut ok, eb)
+        crate::host::sift_rs_r3_part_lock_acquire(
+            rel,
+            part_id as u32,
+            20986,
+            sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw(),
+            false,
+            &mut ok,
+            eb,
+        )
     })
 }
 pub(crate) unsafe fn part_change_unlock(rel: *mut HostRel, part_id: u64) {
     unsafe {
-        crate::host::sift_part_lock_release(rel, part_id as u32, 20986, 7);
+        crate::host::sift_part_lock_release(
+            rel,
+            part_id as u32,
+            20986,
+            sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw(),
+        );
     }
 }
 pub(crate) fn maint_step_can_write_est(budget: u64, bytes: u64, force_one: bool) -> bool {

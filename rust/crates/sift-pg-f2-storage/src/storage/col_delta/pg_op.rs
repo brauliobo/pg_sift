@@ -57,13 +57,9 @@ pub unsafe fn sift_cd_pg_rel_info(
     rel_hash: *mut u32,
     in_recovery: *mut bool,
 ) {
-    let layout = sift_pg_base::sys::pg_layout();
     unsafe {
         if !loc.is_null() {
-            let base = rel.cast::<u8>();
-            (*loc).spc_oid = base.byte_add(layout.relation_spc).cast::<u32>().read();
-            (*loc).db_oid = base.byte_add(layout.relation_db).cast::<u32>().read();
-            (*loc).rel_number = base.byte_add(layout.relation_number).cast::<u32>().read();
+            let _ = crate::f2::storage::store::types::sift_store_locator(rel, loc.cast());
         }
         if !is_index.is_null() {
             *is_index = sift_pg_base::sys::pg_pg_class_relkind(

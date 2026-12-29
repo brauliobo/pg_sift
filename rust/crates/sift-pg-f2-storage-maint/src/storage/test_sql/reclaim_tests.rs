@@ -294,7 +294,7 @@ pub fn sql_f2_dv(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErro
             let p = part_open_rs(rel.raw(), d.header_blk, d.part_gen, entry.part_id as u32)?;
             let rows = dir_rows_vec(rel.raw(), p)?;
             let dv = dv_read_stream_rs(rel.raw(), &d, &rows)?;
-            let grans = slice::from_raw_parts((*dv).gran, (*dv).ndirty as usize);
+            let grans = sift_pg_base::guard::opt_slice((*dv).gran, (*dv).ndirty as usize);
             for g in grans {
                 let unsettled = if !g.xmax.is_null() && g.ndead > 0 {
                     let xs = slice::from_raw_parts(g.xmax, g.ndead as usize);

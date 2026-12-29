@@ -559,7 +559,7 @@ pub fn sql_s55_point_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
             (nu as u64) * 1000,
             &mut out,
         )?);
-        let blob = slice::from_raw_parts(out.data.cast::<u8>(), out.len as usize);
+        let blob = sift_pg_base::guard::opt_slice(out.data.cast::<u8>(), out.len as usize);
         let hdr = ptr::read_unaligned(blob.as_ptr().cast::<PointHdr>());
         failures += i32::from(!(hdr.magic == F2T_POINT_MAGIC && hdr.version == F2T_POINT_VERSION));
         let mut composite = 0i32;

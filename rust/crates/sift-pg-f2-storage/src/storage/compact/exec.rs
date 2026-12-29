@@ -107,7 +107,7 @@ pub(crate) unsafe fn sift_rs_par_collect_slot_outputs(
         let mut all: Vec<CSiftPartDesc> = Vec::new();
         for s in 0..(nshares as usize) {
             let slot_p = slots_base.add(s * slot_stride);
-            let cnt = (*slot_p.add(nout_off).cast::<u32>()) as usize;
+            let cnt = (slot_p.add(nout_off).cast::<u32>().read_unaligned()) as usize;
             if cnt > 0 {
                 let parts = opt_slice(slot_p.add(out_off).cast::<CSiftPartDesc>(), cnt);
                 all.extend_from_slice(parts);

@@ -69,7 +69,7 @@ pub struct CSkipQuery {
     dict: *const CDictPredCache,
 }
 fn find_entry(r: &CSkipReader, col: i32, kind: SkipKind) -> c_int {
-    let descs = unsafe { slice::from_raw_parts(r.desc, r.h.nentries as usize) };
+    let descs = unsafe { sift_pg_base::guard::opt_slice(r.desc, r.h.nentries as usize) };
     for (i, d) in descs.iter().enumerate() {
         if i32::from(d.col) == col && d.kind == (kind as u8) {
             return i as i32;
@@ -122,7 +122,7 @@ fn verdict_of(any: bool, all: bool, no_nulls: bool) -> c_int {
     }
 }
 fn int_holds(p: &CColPred, v: i64) -> bool {
-    let vals = unsafe { slice::from_raw_parts(p.vals, p.nvals.max(0) as usize) };
+    let vals = unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals.max(0) as usize) };
     match p.op as u32 {
         SIFT_COL_CMP_EQ => v == (vals[0].v_bits as i64),
         SIFT_COL_CMP_NE => v != (vals[0].v_bits as i64),
@@ -176,7 +176,7 @@ fn bitset_hold(q: &CSkipQuery, base: i64) -> u64 {
             }
         }
         _ => {
-            let ivals = unsafe { slice::from_raw_parts(q.ivals, q.nivals as usize) };
+            let ivals = unsafe { sift_pg_base::guard::opt_slice(q.ivals, q.nivals as usize) };
             let mut lo = ivals.partition_point(|&v| v < base);
             let mut hit = 0u64;
             while lo < ivals.len() {
@@ -253,7 +253,7 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                     }
                     return verdict_of(any, all, no_nulls);
                 }
-                let qh = slice::from_raw_parts(q.hashes, q.nhashes as usize);
+                let qh = sift_pg_base::guard::opt_slice(q.hashes, q.nhashes as usize);
                 if qh.len() > nd {
                     for i in 0..nd {
                         let o = 8 + i * 8;
@@ -328,7 +328,7 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                     return SIFT_SKIP_MAY_MATCH;
                 };
                 if d.kind == 4 {
-                    let qh = slice::from_raw_parts(q.hashes, q.nhashes as usize);
+                    let qh = sift_pg_base::guard::opt_slice(q.hashes, q.nhashes as usize);
                     if view.probe_any(qh) {
                         SIFT_SKIP_MAY_MATCH
                     } else {

@@ -8,8 +8,7 @@ use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_swi
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
 use crate::f2::storage::l0::del::bulk::{
-    sift_rs_del_combine_recs, sift_rs_del_locate_part_with_cs,
-    sift_rs_del_unresolved_waiting_alloc,
+    sift_rs_del_combine_recs, sift_rs_del_locate_part_with_cs, sift_rs_del_unresolved_waiting_alloc,
 };
 use crate::f2::storage::l0::del::delete::CandSet;
 use crate::f2::storage::l0::del::pend::{

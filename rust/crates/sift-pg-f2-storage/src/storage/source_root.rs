@@ -167,10 +167,10 @@ pub unsafe extern "C" fn sift_test_partition_reuse(
     reused: *mut bool,
 ) {
     unsafe {
-        let old_ids = core::slice::from_raw_parts(old_ids, n);
-        let new_ids = core::slice::from_raw_parts(new_ids, n);
-        let gens = core::slice::from_raw_parts(gens, n);
-        let table = core::slice::from_raw_parts_mut(table, part_id_table_len(n));
+        let old_ids = opt_slice(old_ids, n);
+        let new_ids = opt_slice(new_ids, n);
+        let gens = opt_slice(gens, n);
+        let table = sift_pg_base::guard::opt_slice_mut(table, part_id_table_len(n));
         build_part_id_table(old_ids, table);
         match_reused_partlists(
             old_ids,
@@ -178,8 +178,8 @@ pub unsafe extern "C" fn sift_test_partition_reuse(
             Some((table, table.len() as u32 - 1)),
             new_ids,
             gens,
-            core::slice::from_raw_parts_mut(matched, n),
-            core::slice::from_raw_parts_mut(reused, n),
+            sift_pg_base::guard::opt_slice_mut(matched, n),
+            sift_pg_base::guard::opt_slice_mut(reused, n),
         );
     }
 }

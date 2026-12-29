@@ -63,8 +63,14 @@ pub unsafe fn sift_r3_f2_stage_cursor_cmp_tail(
 ) -> c_int {
     unsafe {
         let (ra, rb) = (a.row as usize, b.row as usize);
-        let ka = slice::from_raw_parts(a.keys.add(ra).cast::<u8>().add(16), SIFT_BOUND_BYTES - 16);
-        let kb = slice::from_raw_parts(b.keys.add(rb).cast::<u8>().add(16), SIFT_BOUND_BYTES - 16);
+        let ka = sift_pg_base::guard::opt_slice(
+            a.keys.add(ra).cast::<u8>().add(16),
+            SIFT_BOUND_BYTES - 16,
+        );
+        let kb = sift_pg_base::guard::opt_slice(
+            b.keys.add(rb).cast::<u8>().add(16),
+            SIFT_BOUND_BYTES - 16,
+        );
         let c = match ka.cmp(kb) {
             core::cmp::Ordering::Less => -1,
             core::cmp::Ordering::Greater => 1,

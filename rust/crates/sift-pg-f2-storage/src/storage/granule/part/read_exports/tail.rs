@@ -70,7 +70,7 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
             {
                 let vp = (&raw mut v).cast::<u8>();
                 *vp.cast::<*const c_char>() = rec;
-                *vp.add(8).cast::<u32>() = data_len;
+                vp.add(8).cast::<u32>().write_unaligned(data_len);
                 *vp.add(16).cast::<*const c_void>() = rec.cast();
             }
             let mut cnt = 0u16;

@@ -223,7 +223,7 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                         0,
                         ptr::null(),
                     )?;
-                    let bbytes = *bptr.byte_add(4).cast::<u32>();
+                    let bbytes = bptr.byte_add(4).cast::<u32>().read_unaligned();
                     off = off.saturating_add(bbytes);
                 }
                 if matched {

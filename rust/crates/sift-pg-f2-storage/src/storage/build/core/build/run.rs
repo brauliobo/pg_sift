@@ -40,7 +40,10 @@ pub(super) unsafe fn write_part_rb(
         }?;
         *b_written(b).add(nw) = desc;
         *b.parts_written() += 1;
-        let nbytes = *(&desc as *const CPartDesc).byte_add(72).cast::<u64>();
+        let nbytes = (&desc as *const CPartDesc)
+            .byte_add(72)
+            .cast::<u64>()
+            .read_unaligned();
         *b_tiny(b) |= nbytes <= SIFT_PACKED_SLOT_MAX_BYTES;
         *b_nwritten(b) = (nw + 1) as c_int;
         if nw + 1 == SIFT_PARTLIST_CAP {
@@ -331,7 +334,8 @@ pub(super) unsafe fn build_ranges(
             if target < 2 {
                 return Ok(());
             }
-            let keys_slice = core::slice::from_raw_parts_mut(sample.split_keys, sample.n as usize);
+            let keys_slice =
+                sift_pg_base::guard::opt_slice_mut(sample.split_keys, sample.n as usize);
             keys_slice.sort_unstable();
             let mut bounds: Vec<[u8; SIFT_BOUND_BYTES]> = Vec::with_capacity(target as usize);
             for i in 1..target {

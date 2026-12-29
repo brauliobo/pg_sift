@@ -271,7 +271,7 @@ pub unsafe fn sift_rs_skip_probe_kind(
                 }
                 sp.bytes.add((from - sp.from) as usize).cast_const()
             };
-            let pay = slice::from_raw_parts(pay_ptr, len as usize);
+            let pay = sift_pg_base::guard::opt_slice(pay_ptr, len as usize);
             let v = judge(qr, &d, pay, no_nulls);
             if v == SIFT_SKIP_PRUNE {
                 if !kind_out.is_null() {

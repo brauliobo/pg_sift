@@ -728,7 +728,7 @@ pub unsafe fn sift_r3_part_stream_finish(
             ptr::copy_nonoverlapping((*w.kmax()).as_ptr(), d_bytes.add(120), SIFT_BOUND_BYTES);
             ptr::copy_nonoverlapping((*w.tmin()).as_ptr().cast::<u8>(), d_bytes.add(160), 16);
             ptr::copy_nonoverlapping((*w.tmax()).as_ptr().cast::<u8>(), d_bytes.add(176), 16);
-            let nbytes = *d_bytes.add(72).cast::<u64>();
+            let nbytes = d_bytes.add(72).cast::<u64>().read_unaligned();
             crate::f2::storage::build::core::build::exports::sift_r3_f2_build_note_tiny(
                 (*w.bs()).cast(),
                 nbytes <= SIFT_PACKED_SLOT_MAX_BYTES,

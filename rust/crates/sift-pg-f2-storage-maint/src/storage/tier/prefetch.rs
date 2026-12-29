@@ -338,7 +338,7 @@ impl RustTierPrefetch {
                 return;
             }
             let nranges = remote_nranges(self.remote);
-            let ranges = slice::from_raw_parts(remote_ranges(self.remote), nranges as usize);
+            let ranges = opt_slice(remote_ranges(self.remote), nranges as usize);
             for (j, g) in ranges
                 .iter()
                 .enumerate()
@@ -451,7 +451,9 @@ pub unsafe extern "C" fn sift_tier_pf_open(
             let base = r.cast::<u8>();
             (
                 base.add(OFF_REMOTE_PF).cast::<*mut c_void>().read(),
-                base.add(OFF_REMOTE_INDEX_LEVELS).cast::<u16>().read(),
+                base.add(OFF_REMOTE_INDEX_LEVELS)
+                    .cast::<u16>()
+                    .read_unaligned(),
                 base.add(OFF_REMOTE_RANGES).cast::<*const c_void>().read(),
             )
         };
@@ -681,7 +683,10 @@ pub(crate) unsafe fn sift_rs_tier_pf_table_step(
         if gs.is_null() {
             return Ok(());
         }
-        let ng = part.byte_add(OFF_PART_HDR_NGRANULES).cast::<u32>().read();
+        let ng = part
+            .byte_add(OFF_PART_HDR_NGRANULES)
+            .cast::<u32>()
+            .read_unaligned();
         if g >= ng {
             return Ok(());
         }

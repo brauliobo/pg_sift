@@ -223,7 +223,10 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                 let l0 = if !tails.is_null() {
                     tv_l0_head(tails.add(i * SIZEOF_PART_TAIL_VIEW))
                 } else {
-                    *parts.add(i * SIZEOF_PARTITION_ENTRY + 104).cast::<u32>()
+                    parts
+                        .add(i * SIZEOF_PARTITION_ENTRY + 104)
+                        .cast::<u32>()
+                        .read_unaligned()
                 };
                 if l0 != INVALID_BLOCK_NUMBER || { (*plists.add(i)).nparts > 0 } {
                     empty = false;

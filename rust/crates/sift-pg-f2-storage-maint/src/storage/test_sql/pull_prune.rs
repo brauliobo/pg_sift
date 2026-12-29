@@ -15,7 +15,7 @@ use crate::host::{
 };
 use core::ffi::c_int;
 use core::mem::zeroed;
-use core::{ptr, slice};
+use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
 use sift_planner::unnest_exec::CSiftUnnestCursor;
@@ -207,7 +207,7 @@ impl PullTest {
         epreds: &[String],
         hint: bool,
     ) -> Result<(), SiftError> {
-        let cols = unsafe { slice::from_raw_parts(schema.cols, schema.ncols as usize) };
+        let cols = unsafe { sift_pg_base::guard::opt_slice(schema.cols, schema.ncols as usize) };
         let mut nv = 0usize;
         for txt in preds {
             let (att, op, val) = parse_pred(txt)?;
@@ -570,7 +570,7 @@ fn dict_str(d: &CSiftGranuleDict, code: u32) -> String {
     unsafe {
         let o0 = *d.off.add(code as usize) as usize;
         let o1 = *d.off.add(code as usize + 1) as usize;
-        let s = slice::from_raw_parts(d.bytes.cast::<u8>().add(o0), o1 - o0);
+        let s = sift_pg_base::guard::opt_slice(d.bytes.cast::<u8>().add(o0), o1 - o0);
         String::from_utf8_lossy(s).into_owned()
     }
 }
@@ -585,7 +585,7 @@ fn view_str(es: &CSiftF2ElemStream, c: usize, e: u32) -> Option<String> {
         } else {
             v.tail_or_ptr as *const u8
         };
-        slice::from_raw_parts(ptr, v.len as usize)
+        sift_pg_base::guard::opt_slice(ptr, v.len as usize)
     };
     Some(String::from_utf8_lossy(bytes).into_owned())
 }

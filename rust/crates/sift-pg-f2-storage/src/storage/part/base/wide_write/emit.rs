@@ -24,7 +24,11 @@ pub(crate) fn wide_write_impl(
         let gdir = gdir_sec.data.cast::<CGranuleDesc>();
         let nstreams = pin.ncols as u32 + 1;
         let ng = pin.ngranules;
-        let budget = crate::c::sift_host_mem_budget_bytes(2, 1, 8);
+        let budget = crate::c::sift_host_mem_budget_bytes(
+            sift_pg_base::abi::consts::SIFT_BUDGET_MAINT_MEM as u8,
+            1,
+            8,
+        );
         let mut spool = WideSpool {
             file: ptr::null_mut(),
             mem: Vec::new(),

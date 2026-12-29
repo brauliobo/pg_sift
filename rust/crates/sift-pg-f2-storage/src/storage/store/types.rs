@@ -440,9 +440,10 @@ pub(crate) unsafe fn sift_store_locator(
     let layout = sift_pg_base::sys::pg_layout();
     let base = rel.cast::<u8>();
     unsafe {
-        (*loc).spc_oid = base.byte_add(layout.relation_spc).cast::<u32>().read();
-        (*loc).db_oid = base.byte_add(layout.relation_db).cast::<u32>().read();
-        (*loc).rel_number = base.byte_add(layout.relation_number).cast::<u32>().read();
+        let rd = |off| base.byte_add(off).cast::<u32>().read_unaligned();
+        (*loc).spc_oid = rd(layout.relation_spc);
+        (*loc).db_oid = rd(layout.relation_db);
+        (*loc).rel_number = rd(layout.relation_number);
         sift_pg_base::sys::pg_relation_id(rel.cast())
     }
 }
@@ -514,7 +515,12 @@ pub(crate) unsafe fn sift_store_strings(
 #[inline]
 pub(crate) unsafe fn sift_store_mvcc(snap: *mut sift_abi::HostSnap) -> bool {
     let layout = sift_pg_base::sys::pg_layout();
-    unsafe { snap.byte_add(layout.snap_type).cast::<i32>().read() == layout.snapshot_mvcc }
+    unsafe {
+        snap.byte_add(layout.snap_type)
+            .cast::<i32>()
+            .read_unaligned()
+            == layout.snapshot_mvcc
+    }
 }
 pub(crate) unsafe fn sift_store_snapshot_bounds(
     xmin: *mut u64,
@@ -528,8 +534,11 @@ pub(crate) unsafe fn sift_store_snapshot_bounds(
         }
         let layout = sift_pg_base::sys::pg_layout();
         {
-            let xcnt = sn.byte_add(layout.snap_xcnt).cast::<u32>().read();
-            let subxcnt = sn.byte_add(layout.snap_subxcnt).cast::<i32>().read();
+            let xcnt = sn.byte_add(layout.snap_xcnt).cast::<u32>().read_unaligned();
+            let subxcnt = sn
+                .byte_add(layout.snap_subxcnt)
+                .cast::<i32>()
+                .read_unaligned();
             if xcnt != 0 || subxcnt != 0 || !sift_store_mvcc(sn) {
                 return false;
             }

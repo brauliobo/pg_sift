@@ -192,9 +192,10 @@ unsafe extern "C" fn sfbs_blk_cache_inval_cb(hashvalue: u32) {
         HOT_BLK_GEN.with(|g| g.set(g.get().wrapping_add(1)));
     }
     SFBS_BLK_CACHE.with(|c| {
-        c.borrow_mut().invalidate_rel(hashvalue, |rel_hash, hv| unsafe {
-            sift_f2_inval_hits(rel_hash, hv)
-        });
+        c.borrow_mut()
+            .invalidate_rel(hashvalue, |rel_hash, hv| unsafe {
+                sift_f2_inval_hits(rel_hash, hv)
+            });
     });
 }
 
@@ -252,12 +253,7 @@ pub(super) unsafe fn key_prefix(
 }
 
 #[inline]
-pub(super) fn get_slice(
-    key: &SfbsBlockKey,
-    in_blk: usize,
-    dst: &mut [u8],
-    budget: usize,
-) -> bool {
+pub(super) fn get_slice(key: &SfbsBlockKey, in_blk: usize, dst: &mut [u8], budget: usize) -> bool {
     let guard = HotBlockGuard::take();
     if let Some(ref hot) = guard.slot
         && hot.key == *key
@@ -407,7 +403,12 @@ pub(super) unsafe fn with_cached_block<T>(
     });
     if let Some(tick) = lru_hit {
         let out = f(&data[..blk_raw])?;
-        if had_slot || unsafe { ensure_registered(); sift_cache_room(blk_raw) } {
+        if had_slot
+            || unsafe {
+                ensure_registered();
+                sift_cache_room(blk_raw)
+            }
+        {
             guard.slot = Some(HotSfbsBlock {
                 key,
                 rel_hash: unsafe { sift_f2_rel_hash(rel) },

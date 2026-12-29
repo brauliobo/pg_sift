@@ -163,20 +163,29 @@ unsafe fn resowner_op(obj: *mut c_void, is_gbuf: bool, kind: i32) {
 /* ---- Direct C-ABI ResourceOwner & SubXact callbacks/exports ---- */
 pub unsafe extern "C" fn sift_r3_pin_hold_gone_cb(pin: *mut sift_abi::handles::SiftF2PartPin) {
     unsafe {
-        *pin.byte_add(PIN_EXT_HOLDS).cast::<i32>() -= 1;
+        {
+            let _p = pin.byte_add(PIN_EXT_HOLDS).cast::<i32>();
+            _p.write_unaligned(_p.read_unaligned() - (1));
+        }
         sift_f2_pin_release(pin.cast());
     }
 }
 pub unsafe extern "C" fn sift_r3_gbuf_hold_gone_cb(gb: *mut c_void) {
     unsafe {
-        *gb.byte_add(GB_EXT_HOLDS).cast::<i32>() -= 1;
+        {
+            let _p = gb.byte_add(GB_EXT_HOLDS).cast::<i32>();
+            _p.write_unaligned(_p.read_unaligned() - (1));
+        }
         sift_f2_gbuf_unref(gb);
     }
 }
 pub unsafe extern "C" fn sift_f2_pin_hold(pin: *mut SiftF2PartPin) -> *mut SiftF2PartPin {
     unsafe {
         resowner_op(pin.cast(), false, 2);
-        *pin.byte_add(PIN_EXT_HOLDS).cast::<i32>() += 1;
+        {
+            let _p = pin.byte_add(PIN_EXT_HOLDS).cast::<i32>();
+            _p.write_unaligned(_p.read_unaligned() + (1));
+        }
         resowner_op(pin.cast(), false, 0);
     }
     pin
@@ -184,13 +193,19 @@ pub unsafe extern "C" fn sift_f2_pin_hold(pin: *mut SiftF2PartPin) -> *mut SiftF
 pub unsafe fn sift_f2_pin_hold_ref(pin: *mut sift_abi::handles::SiftF2PartPin) -> *mut c_void {
     unsafe {
         resowner_op(pin.cast(), false, 2);
-        *pin.byte_add(PIN_REF).cast::<u32>() += 1;
+        {
+            let _p = pin.byte_add(PIN_REF).cast::<u32>();
+            _p.write_unaligned(_p.read_unaligned() + (1));
+        }
         sift_f2_pin_hold(pin).cast()
     }
 }
 pub unsafe fn sift_f2_pin_disown(pin: *mut c_void) {
     unsafe {
-        *pin.byte_add(PIN_EXT_HOLDS).cast::<i32>() -= 1;
+        {
+            let _p = pin.byte_add(PIN_EXT_HOLDS).cast::<i32>();
+            _p.write_unaligned(_p.read_unaligned() - (1));
+        }
         resowner_op(pin, false, 1);
     }
 }
@@ -203,7 +218,10 @@ pub unsafe extern "C" fn sift_f2_pin_unhold(pin: *mut SiftF2PartPin) {
 pub unsafe extern "C" fn sift_f2_gbuf_hold(gb: *mut SiftF2GranuleBuf) -> *mut SiftF2GranuleBuf {
     unsafe {
         resowner_op(gb.cast(), true, 2);
-        *gb.byte_add(GB_EXT_HOLDS).cast::<i32>() += 1;
+        {
+            let _p = gb.byte_add(GB_EXT_HOLDS).cast::<i32>();
+            _p.write_unaligned(_p.read_unaligned() + (1));
+        }
         resowner_op(gb.cast(), true, 0);
     }
     gb
@@ -217,7 +235,10 @@ pub unsafe extern "C" fn sift_f2_gbuf_hold_ref(gb: *mut SiftF2GranuleBuf) -> *mu
 }
 pub unsafe extern "C" fn sift_f2_gbuf_unhold(gb: *mut SiftF2GranuleBuf) {
     unsafe {
-        *gb.byte_add(GB_EXT_HOLDS).cast::<i32>() -= 1;
+        {
+            let _p = gb.byte_add(GB_EXT_HOLDS).cast::<i32>();
+            _p.write_unaligned(_p.read_unaligned() - (1));
+        }
         resowner_op(gb.cast(), true, 1);
         sift_f2_gbuf_unref(gb.cast());
     }
@@ -254,7 +275,7 @@ unsafe fn subxact_filter_entry(
             *sub = par_sub;
             return true;
         }
-        if { *p.add(ext_off).cast::<i32>() } != 0 {
+        if { p.add(ext_off).cast::<i32>().read_unaligned() } != 0 {
             return true;
         }
         *p.add(on_off).cast::<bool>() = false;
@@ -344,7 +365,9 @@ pub unsafe fn sift_f2_gbuf_track_xact(gb: *mut c_void) {
     unsafe {
         ensure_xact_hooks();
         let p = gb.cast::<u8>();
-        *p.add(GB_SUBID).cast::<u32>() = stor_globals().block;
+        p.add(GB_SUBID)
+            .cast::<u32>()
+            .write_unaligned(stor_globals().block);
         if !*p.add(GB_ON_XACT).cast::<bool>() {
             *p.add(GB_ON_XACT).cast::<bool>() = true;
             XACT_GBUFS.with(|v| v.borrow_mut().push(p));
@@ -364,7 +387,9 @@ pub unsafe fn sift_f2_pin_track_xact(pin: *mut c_void) {
     unsafe {
         ensure_xact_hooks();
         let p = pin.cast::<u8>();
-        *p.add(PIN_SUBID).cast::<u32>() = stor_globals().block;
+        p.add(PIN_SUBID)
+            .cast::<u32>()
+            .write_unaligned(stor_globals().block);
         if !*p.add(PIN_ON_XACT).cast::<bool>() {
             *p.add(PIN_ON_XACT).cast::<bool>() = true;
             XACT_PINS.with(|v| v.borrow_mut().push(p));
@@ -401,7 +426,10 @@ pub(crate) unsafe fn sift_r3_gbuf_gone_cb(arg: *mut c_void) {
         let pin = *gb.add(GB_PIN).cast::<*mut u8>();
         if !pin.is_null() {
             pin_slot_detach(gb.add(GB_PIN_SLOT).cast());
-            *pin.add(PIN_EXT_HOLDS).cast::<i32>() -= 1;
+            {
+                let _p = pin.add(PIN_EXT_HOLDS).cast::<i32>();
+                _p.write_unaligned(_p.read_unaligned() - (1));
+            }
             sift_f2_pin_release(pin.cast());
         }
     }
@@ -449,8 +477,8 @@ pub unsafe fn sift_r3_gb_pin_build_try(
                             pin.add(PIN_GONE).cast(),
                         )?;
                         sift_f2d_rel_locator(rel, pin.cast());
-                        *pin.add(16).cast::<u64>() = (*d).part_gen;
-                        *pin.add(24).cast::<u32>() = part_id;
+                        pin.add(16).cast::<u64>().write_unaligned((*d).part_gen);
+                        pin.add(24).cast::<u32>().write_unaligned(part_id);
                         *pin.add(PIN_CX).cast::<*mut c_void>() = cx.cast();
                     }
                     let mut vr = ColumnProjection {
@@ -494,10 +522,12 @@ pub unsafe fn sift_r3_gb_pin_build_try(
                         tmax = tmax.max(gd.tid_max);
                     }
                     {
-                        *pin.add(PIN_TID_MIN).cast::<u64>() = tmin;
-                        *pin.add(PIN_TID_MAX).cast::<u64>() = tmax;
+                        pin.add(PIN_TID_MIN).cast::<u64>().write_unaligned(tmin);
+                        pin.add(PIN_TID_MAX).cast::<u64>().write_unaligned(tmax);
                         *pin.add(PIN_DESC).cast::<CPartDesc>() = *d;
-                        *pin.add(PIN_DV_BLK).cast::<u32>() = INVALID_BLOCK_NUMBER;
+                        pin.add(PIN_DV_BLK)
+                            .cast::<u32>()
+                            .write_unaligned(INVALID_BLOCK_NUMBER);
                     }
                     Ok(pin.cast())
                 })();
@@ -581,11 +611,13 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
                 let part_id = { *(e.cast::<u64>()) } as u32;
                 {
                     sift_f2d_rel_locator(rel, pin.cast());
-                    *pin.add(24).cast::<u32>() = part_id;
-                    *pin.add(PIN_REF).cast::<u32>() = 1;
-                    *pin.add(PIN_EXT_HOLDS).cast::<i32>() = 1;
+                    pin.add(24).cast::<u32>().write_unaligned(part_id);
+                    pin.add(PIN_REF).cast::<u32>().write_unaligned(1);
+                    pin.add(PIN_EXT_HOLDS).cast::<i32>().write_unaligned(1);
                     *pin.add(PIN_UNCACHED).cast::<bool>() = true;
-                    *pin.add(PIN_LRU_TICK).cast::<u64>() = sift_cache_tick();
+                    pin.add(PIN_LRU_TICK)
+                        .cast::<u64>()
+                        .write_unaligned(sift_cache_tick());
                     *pin.add(PIN_CX).cast::<*mut c_void>() = pin_cx.cast();
                     dlist_init_h(pin.add(PIN_HOLDS).cast());
                     stor_mcxt_reg_cb(
@@ -595,14 +627,18 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
                         pin.add(PIN_GONE).cast(),
                     )?;
                     let desc = pin.add(PIN_DESC);
-                    *desc.add(12).cast::<u32>() = l0_head;
+                    desc.add(12).cast::<u32>().write_unaligned(l0_head);
                     *desc.add(9) = SIFT_PART_EXT_SLAB;
-                    *desc.add(16).cast::<u32>() = INVALID_BLOCK_NUMBER;
-                    *pin.add(PIN_DV_BLK).cast::<u32>() = INVALID_BLOCK_NUMBER;
+                    desc.add(16)
+                        .cast::<u32>()
+                        .write_unaligned(INVALID_BLOCK_NUMBER);
+                    pin.add(PIN_DV_BLK)
+                        .cast::<u32>()
+                        .write_unaligned(INVALID_BLOCK_NUMBER);
                     *pin.add(PIN_DV_CURRENT).cast::<bool>() = true;
-                    *pin.add(PIN_TID_MIN).cast::<u64>() = tid;
-                    *pin.add(PIN_TID_MAX).cast::<u64>() = tid;
-                    *gb.add(GB_REF).cast::<u32>() = 1;
+                    pin.add(PIN_TID_MIN).cast::<u64>().write_unaligned(tid);
+                    pin.add(PIN_TID_MAX).cast::<u64>().write_unaligned(tid);
+                    gb.add(GB_REF).cast::<u32>().write_unaligned(1);
                     *gb.add(GB_CX).cast::<*mut c_void>() = cx.cast();
                     pin_slot_attach(pin, gb.add(GB_PIN_SLOT).cast(), gb.add(GB_PIN).cast());
                     stor_mcxt_reg_cb(
@@ -611,9 +647,9 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
                         gb.cast(),
                         ptr::null_mut(),
                     )?;
-                    *gb.add(GB_GID).cast::<u32>() = 0;
-                    *gb.add(GB_NROWS).cast::<u16>() = 1;
-                    *gb.add(GB_NCOLS).cast::<u16>() = ncols;
+                    gb.add(GB_GID).cast::<u32>().write_unaligned(0);
+                    gb.add(GB_NROWS).cast::<u16>().write_unaligned(1);
+                    gb.add(GB_NCOLS).cast::<u16>().write_unaligned(ncols);
                 }
                 Ok((gb.cast(), old.cast()))
             })();
@@ -689,20 +725,26 @@ unsafe fn gbuf_make_inner(
             let pin = pin_ptr.cast::<u8>();
             let glob = stor_globals();
             {
-                *gb.add(GB_REF).cast::<u32>() = 1;
+                gb.add(GB_REF).cast::<u32>().write_unaligned(1);
                 *gb.add(GB_CX).cast::<*mut c_void>() = cx.cast();
                 *gb.add(GB_STORE).cast::<*mut c_void>() =
                     if lazy { ptr::null_mut() } else { store.cast() };
                 pin_slot_attach(pin, gb.add(GB_PIN_SLOT).cast(), gb.add(GB_PIN).cast());
-                *pin.add(PIN_REF).cast::<u32>() += 1;
-                *pin.add(PIN_EXT_HOLDS).cast::<i32>() += 1;
+                {
+                    let _p = pin.add(PIN_REF).cast::<u32>();
+                    _p.write_unaligned(_p.read_unaligned() + (1));
+                }
+                {
+                    let _p = pin.add(PIN_EXT_HOLDS).cast::<i32>();
+                    _p.write_unaligned(_p.read_unaligned() + (1));
+                }
                 stor_mcxt_reg_cb(
                     cx,
                     (sift_r3_gbuf_gone_cb as *mut u8).cast(),
                     gb.cast(),
                     ptr::null_mut(),
                 )?;
-                *gb.add(GB_GID).cast::<u32>() = g;
+                gb.add(GB_GID).cast::<u32>().write_unaligned(g);
             }
             let part = {
                 *pin.add(PIN_PART)
@@ -738,15 +780,19 @@ unsafe fn gbuf_make_inner(
             let all_frozen = (gdesc.flags & SIFT_GDESC_ALL_FROZEN) != 0;
             let single_xact = (gdesc.flags & SIFT_GDESC_SINGLE_XACT) != 0;
             {
-                *gb.add(GB_NROWS).cast::<u16>() = gdesc.nrows;
-                *gb.add(GB_NCOLS).cast::<u16>() = ncols;
+                gb.add(GB_NROWS).cast::<u16>().write_unaligned(gdesc.nrows);
+                gb.add(GB_NCOLS).cast::<u16>().write_unaligned(ncols);
                 *gb.add(GB_ALL_FROZEN).cast::<bool>() = all_frozen;
                 *gb.add(GB_SINGLE_XACT).cast::<bool>() = single_xact;
             }
             if single_xact {
                 {
-                    *gb.add(GB_SXMIN).cast::<u32>() = gdesc.min_xid as u32;
-                    *gb.add(GB_SCMIN).cast::<u32>() = gdesc.single_cmin;
+                    gb.add(GB_SXMIN)
+                        .cast::<u32>()
+                        .write_unaligned(gdesc.min_xid as u32);
+                    gb.add(GB_SCMIN)
+                        .cast::<u32>()
+                        .write_unaligned(gdesc.single_cmin);
                 }
             } else if !all_frozen {
                 let mut vers = ptr::null_mut();

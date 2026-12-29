@@ -183,7 +183,10 @@ pub unsafe fn sift_r3_gpu_release_pin(slot_ptr: *mut c_void) {
         let pin = (*slot).pin;
         if !pin.is_null() {
             pin_slot_detach(slot);
-            *pin.add(112).cast::<i32>() -= 1;
+            {
+                let _p = pin.add(112).cast::<i32>();
+                _p.write_unaligned(_p.read_unaligned() - (1));
+            }
             sift_f2_pin_release(pin.cast());
         }
     }
@@ -572,7 +575,7 @@ pub unsafe fn sift_r3_gpu_plan_desc_at(
                 .parts
                 .add(j as usize)
         };
-        let nrows = *d.byte_add(56).cast::<u64>();
+        let nrows = d.byte_add(56).cast::<u64>().read_unaligned();
         let skip = nrows == 0
             || (has_in_vals && !has_cd && !{ sift_f2_part_overlaps(d.cast(), (&raw const kp.ks)) });
         {
@@ -625,8 +628,8 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             let tv = plan_tails(w.view).add(idx * SIZEOF_PART_TAIL_VIEW);
             let part_id = *e.cast::<u64>();
             if w.has_vm {
-                let tid_min = *d.byte_add(176).cast::<u64>();
-                let tid_max = *d.byte_add(184).cast::<u64>();
+                let tid_min = d.byte_add(176).cast::<u64>().read_unaligned();
+                let tid_max = d.byte_add(184).cast::<u64>().read_unaligned();
                 let mut clean = false;
                 if w.vm.mvcc && tid_max != 0 {
                     let mut pr = ColumnProjection {
@@ -737,7 +740,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     }
                     let pdu = pd.cast::<u8>();
                     o.dict[c] = CSiftGpuDictView {
-                        n: *pdu.add(4).cast::<u32>(),
+                        n: pdu.add(4).cast::<u32>().read_unaligned(),
                         off: *pdu.add(8).cast::<*const u32>(),
                         bytes: *pdu.add(16).cast::<*const c_char>(),
                     };
@@ -810,7 +813,10 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     .cast::<CGbufPinSlot>();
                 {
                     pin_slot_attach(pin.cast(), pslot, ptr::null_mut());
-                    *pin.byte_add(112).cast::<i32>() += 1;
+                    {
+                        let _p = pin.byte_add(112).cast::<i32>();
+                        _p.write_unaligned(_p.read_unaligned() + (1));
+                    }
                     sift_f2_pin_disown(pin.cast());
                 }
                 o.pin = pin.cast();

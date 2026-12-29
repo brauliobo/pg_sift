@@ -191,9 +191,13 @@ pub unsafe extern "C" fn sift_vm_apply_set(
         if n > 0 {
             if init {
                 ptr::write_bytes(page, 0, SIFT_RS_BLCKSZ);
-                page.add(12).cast::<u16>().write(24);
-                page.add(14).cast::<u16>().write(SIFT_RS_BLCKSZ as u16);
-                page.add(16).cast::<u16>().write(SIFT_RS_BLCKSZ as u16);
+                page.add(12).cast::<u16>().write_unaligned(24);
+                page.add(14)
+                    .cast::<u16>()
+                    .write_unaligned(SIFT_RS_BLCKSZ as u16);
+                page.add(16)
+                    .cast::<u16>()
+                    .write_unaligned(SIFT_RS_BLCKSZ as u16);
                 page.add(18)
                     .cast::<u16>()
                     .write(((SIFT_RS_BLCKSZ as u16) & 0xFF00) | 4);
@@ -233,7 +237,7 @@ pub unsafe extern "C" fn sift_vm_apply_set(
                 xflags,
             );
         }
-        LockBuffer(vmbuf, 0);
+        LockBuffer(vmbuf, sift_pg_base::pg::BufferLock::UNLOCK.as_raw());
         Ok(n > 0)
     })
 }
@@ -269,7 +273,7 @@ pub unsafe extern "C" fn sift_vm_apply_clear(rel: *mut HostRel, vmbuf: i32, vblo
                 4 | (lower << 16),
             );
         }
-        LockBuffer(vmbuf, 0);
+        LockBuffer(vmbuf, sift_pg_base::pg::BufferLock::UNLOCK.as_raw());
         bits != 0
     }
 }
@@ -295,7 +299,7 @@ pub unsafe extern "C" fn sift_vm_apply_clear_words(
                 8,
             );
         }
-        LockBuffer(vmbuf, 0);
+        LockBuffer(vmbuf, sift_pg_base::pg::BufferLock::UNLOCK.as_raw());
     }
 }
 unsafe fn redo_part_tail(r: *mut c_void) -> Result<(), SiftError> {
@@ -513,7 +517,10 @@ pub unsafe extern "C" fn sift_rs_cf2_vm_desc(
             }
             let mut tmp = [0; 256];
             let _ = sift_rs_part_tail_desc(data.cast(), len as usize, tmp.as_mut_ptr(), tmp.len());
-            sift_cf2_rt_xlog_desc_append(out_buf.cast(), tmp.as_ptr());
+            let _ = sift_pg_base::host_result!(sift_cf2_rt_xlog_desc_append(
+                out_buf.cast(),
+                tmp.as_ptr()
+            ));
             return;
         }
         let s = if redo_is(r.cast(), SIFT_XLOG_MF_INIT) {
@@ -569,7 +576,10 @@ pub unsafe extern "C" fn sift_rs_cf2_vm_desc(
                 rec.flags
             )
         };
-        sift_cf2_rt_xlog_desc_append(out_buf.cast(), s.as_ptr().cast());
+        let _ = sift_pg_base::host_result!(sift_cf2_rt_xlog_desc_append(
+            out_buf.cast(),
+            s.as_ptr().cast()
+        ));
     }
 }
 /* ---- SIFT_TESTING SQL dispatch ---- */
@@ -638,9 +648,15 @@ pub unsafe extern "C" fn sift_rs_cf2_test_sql(
             _ => SiftStatus::Ok,
         };
         if is_idx {
-            index_close(rel.cast(), 1);
+            index_close(
+                rel.cast(),
+                sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw(),
+            );
         } else {
-            relation_close(rel.cast(), 1);
+            relation_close(
+                rel.cast(),
+                sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw(),
+            );
         }
         res
     }

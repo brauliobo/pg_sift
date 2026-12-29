@@ -217,10 +217,7 @@ pub(crate) fn dict_pred_prepare_impl(
                             if slen < pfx.len() {
                                 break;
                             }
-                            let head = slice::from_raw_parts(
-                                bytes.add(o0 as usize).cast::<u8>(),
-                                pfx.len(),
-                            );
+                            let head = opt_slice(bytes.add(o0 as usize).cast::<u8>(), pfx.len());
                             if head != pfx {
                                 break;
                             }

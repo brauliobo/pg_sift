@@ -72,14 +72,19 @@ unsafe extern "C" {
         share: u32,
         ext: *const CExtent,
         n: c_int,
-    );
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
     pub fn sift_f2c_par_read_wide(
         fs: *mut sift_abi::PgSharedFileSet,
         share: u32,
         n: u32,
         dst: *mut CExtent,
-    );
-    pub fn sift_f2c_par_dsm_fail(tag: *const c_char);
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
+    pub fn sift_f2c_par_dsm_fail(
+        tag: *const c_char,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
     pub fn sift_f2v_par_leader_ptrs(
         ldr: *mut sift_abi::HostParallelLeader,
         sh: *mut *mut c_void,
@@ -91,7 +96,8 @@ unsafe extern "C" {
         mode: c_int,
         q: *mut MaintQueue,
         prev: *mut *mut LWLock,
-    );
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
     pub fn sift_f2v_par_drain_end(rel: *mut HostRel, mode: c_int, prev: *mut LWLock);
     pub fn sift_f2c_derived_part_preagg_off(part: *const SiftDerivedListPart) -> u64;
     pub fn sift_f2c_derived_view_nout(view: *const SiftDerivedListBuildView) -> u16;
@@ -103,7 +109,11 @@ unsafe extern "C" {
     );
     pub fn sift_f2c_hyb_derived_preagg(part: *const SiftDerivedListPart) -> *mut c_void;
     pub fn sift_f2c_preagg_am() -> u32;
-    pub fn sift_f2c_preagg_heap(rel: *mut HostRel) -> *mut sift_abi::HostRel;
+    pub fn sift_f2c_preagg_heap(
+        rel: *mut HostRel,
+        out: *mut *mut sift_abi::HostRel,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
     pub fn sift_f2c_index_am(oid: u32) -> u32;
     pub fn sift_f2c_needs_dicts(idx: *mut sift_abi::HostRel) -> bool;
     pub fn sift_f2v_report_vacuum(rel: *mut HostRel, live: u64, dead: u64);

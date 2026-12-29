@@ -80,10 +80,10 @@ pub unsafe fn sift_r3_dvd_deserialize_packed(
         let mut rows = 0u64;
         for (g, grow_slot) in grows.iter_mut().enumerate().take(ng) {
             if !packed && !bare {
-                *grow_slot = *dir.byte_add(g * 64 + 12).cast::<u16>();
+                *grow_slot = dir.byte_add(g * 64 + 12).cast::<u16>().read_unaligned();
             }
             let dir_nr = if !dir.is_null() {
-                *dir.byte_add(g * 64 + 12).cast::<u16>()
+                dir.byte_add(g * 64 + 12).cast::<u16>().read_unaligned()
             } else {
                 *grow_slot
             };

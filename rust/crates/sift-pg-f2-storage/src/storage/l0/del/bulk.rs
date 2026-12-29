@@ -142,7 +142,7 @@ pub(crate) unsafe fn sift_rs_del_locate_part_with_cs(
         sift_pg_base::host_result!(sift_r3_part_open_desc(rel, d, part_id as u32, &mut part))?;
         let mut dir = ptr::null_mut();
         sift_pg_base::host_result!(sift_r3_part_granule_dir(rel, part, &mut dir))?;
-        let ng = *part.byte_add(48).cast::<u32>();
+        let ng = part.byte_add(48).cast::<u32>().read_unaligned();
         let grows = scope_alloc((ng.max(1) as usize) * 2, false)?.cast::<u16>();
         let dir_bytes = raw_slice(dir.cast::<u8>(), (ng as usize) * 64);
         let dst = raw_slice_mut(grows, ng as usize);

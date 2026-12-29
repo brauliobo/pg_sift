@@ -674,8 +674,8 @@ pub unsafe fn sift_part_granule_head_ok(
     let (magic, nrows, nchunks) = unsafe {
         (
             *rec.cast::<u32>(),
-            *rec.add(4).cast::<u16>(),
-            *rec.add(6).cast::<u16>(),
+            rec.add(4).cast::<u16>().read_unaligned(),
+            rec.add(6).cast::<u16>().read_unaligned(),
         )
     };
     magic == SIFT_GRANULE_MAGIC && nchunks == part_ncols(part) + 1 && nrows == gd_nrows(gd)

@@ -137,7 +137,7 @@ pub(crate) unsafe fn sift_rs_alp_f8_sel(
 ) -> Result<(), SiftError> {
     unsafe {
         with_alp_decode(body, body_len, nnonnull, m, out, |alp, dst| {
-            let idxs = slice::from_raw_parts(idx, m as usize);
+            let idxs = sift_pg_base::guard::opt_slice(idx, m as usize);
             alp.decode_sel(idxs, dst)
         })
     }

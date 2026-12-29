@@ -474,7 +474,7 @@ pub unsafe fn sift_f2_locate_checked(
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_tid_index_new(ends: *const u64, n: u32) -> *mut c_void {
-    let ends = unsafe { core::slice::from_raw_parts(ends, n as usize) };
+    let ends = unsafe { sift_pg_base::guard::opt_slice(ends, n as usize) };
     let slots: Vec<TidSlotC> = ends
         .iter()
         .enumerate()

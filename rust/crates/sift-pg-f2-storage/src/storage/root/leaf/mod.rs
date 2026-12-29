@@ -247,9 +247,9 @@ sift_pg_base::pg_plain_fns! {
     pub(super) f2r_rel_locator(rel: *mut HostRel, out: *mut RootRelLocator) -> () => {
         let l = sift_pg_base::sys::pg_layout();
         let b = rel.cast::<u8>();
-        (*out).spc_oid = b.byte_add(l.relation_spc).cast::<u32>().read();
-        (*out).db_oid = b.byte_add(l.relation_db).cast::<u32>().read();
-        (*out).rel_number = b.byte_add(l.relation_number).cast::<u32>().read();
+        (*out).spc_oid = b.byte_add(l.relation_spc).cast::<u32>().read_unaligned();
+        (*out).db_oid = b.byte_add(l.relation_db).cast::<u32>().read_unaligned();
+        (*out).rel_number = b.byte_add(l.relation_number).cast::<u32>().read_unaligned();
         (*out).temporary = sift_pg_base::sys::pg_pg_class_persistence(sift_pg_base::sys::pg_relation_class(rel.cast())) == b't';
     };
 }

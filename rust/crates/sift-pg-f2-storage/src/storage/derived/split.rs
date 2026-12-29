@@ -347,10 +347,10 @@ fn split_lineage_clean_rec(
         let (src_idx, src_gran, gflags, nsources, sources_ptr, bloom_ptr) = {
             let lp = lin.as_ptr();
             (
-                gr.add(OFF_LGRAN_SRC_IDX).cast::<u32>().read(),
-                gr.add(OFF_LGRAN_SRC_GRANULE).cast::<u32>().read(),
-                gr.add(OFF_LGRAN_FLAGS).cast::<u32>().read(),
-                lp.add(OFF_LIN_NSOURCES).cast::<u32>().read(),
+                gr.add(OFF_LGRAN_SRC_IDX).cast::<u32>().read_unaligned(),
+                gr.add(OFF_LGRAN_SRC_GRANULE).cast::<u32>().read_unaligned(),
+                gr.add(OFF_LGRAN_FLAGS).cast::<u32>().read_unaligned(),
+                lp.add(OFF_LIN_NSOURCES).cast::<u32>().read_unaligned(),
                 lp.add(OFF_LIN_SOURCES).cast::<*const u8>().read(),
                 lp.add(OFF_LIN_GRAN_ATT_BLOOM).cast::<*const u64>().read(),
             )
@@ -375,9 +375,9 @@ fn split_lineage_clean_rec(
         let (src_gen, src_dv_gen, src_ndead) = {
             let sp = sources_ptr.add((src_idx as usize) * SIZEOF_LSRC);
             (
-                sp.add(OFF_LSRC_SRC_GEN).cast::<u64>().read(),
-                sp.add(OFF_LSRC_DV_GEN).cast::<u64>().read(),
-                sp.add(OFF_LSRC_NDEAD).cast::<u32>().read(),
+                sp.add(OFF_LSRC_SRC_GEN).cast::<u64>().read_unaligned(),
+                sp.add(OFF_LSRC_DV_GEN).cast::<u64>().read_unaligned(),
+                sp.add(OFF_LSRC_NDEAD).cast::<u32>().read_unaligned(),
             )
         };
         let rec = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
@@ -387,10 +387,10 @@ fn split_lineage_clean_rec(
             return Ok(ptr::null());
         }
         let (dgen, rflags, r_dv_gen, r_ndead) = (
-            rec.add(OFF_REC_DERIVED_GEN).cast::<u64>().read(),
-            rec.add(OFF_REC_FLAGS).cast::<u32>().read(),
-            rec.add(OFF_REC_SRC_DV_GEN).cast::<u64>().read(),
-            rec.add(OFF_REC_SRC_NDEAD).cast::<u32>().read(),
+            rec.add(OFF_REC_DERIVED_GEN).cast::<u64>().read_unaligned(),
+            rec.add(OFF_REC_FLAGS).cast::<u32>().read_unaligned(),
+            rec.add(OFF_REC_SRC_DV_GEN).cast::<u64>().read_unaligned(),
+            rec.add(OFF_REC_SRC_NDEAD).cast::<u32>().read_unaligned(),
         );
         if dgen == 0 || (rflags & bad_flags) != 0 {
             return Ok(ptr::null());
@@ -438,7 +438,7 @@ fn split_lineage_part(
             (
                 prev_n,
                 *p.cast::<SiftPartDesc>(),
-                p.add(OFF_SPART_PART_ID).cast::<u32>().read(),
+                p.add(OFF_SPART_PART_ID).cast::<u32>().read_unaligned(),
                 p.add(OFF_SPART_PATCHED).cast::<bool>().read(),
                 p.add(OFF_PP_DIRTY_BITS).cast::<*const u64>().read(),
             )
@@ -464,7 +464,7 @@ fn split_lineage_part(
             let lp = lin.as_ptr();
             (
                 lp.add(OFF_LIN_GRANS).cast::<*const u8>().read(),
-                lp.add(OFF_LIN_NGRANULES).cast::<u32>().read(),
+                lp.add(OFF_LIN_NGRANULES).cast::<u32>().read_unaligned(),
             )
         };
         if grans_ptr.is_null() || lin_ng < desc.ngranules {
@@ -491,13 +491,18 @@ fn split_lineage_part(
             if !rec.is_null() {
                 let range = sift_r3_derived_payload_range(rec);
                 let max_sub = (range.logical_start + range.len - g).min(desc.ngranules - g);
-                let gr_src = gr.add(OFF_LGRAN_SRC_IDX).cast::<u32>().read();
+                let gr_src = gr.add(OFF_LGRAN_SRC_IDX).cast::<u32>().read_unaligned();
                 while span < max_sub {
                     if split_lineage_dv_dirty(dirty_bits, cur_dv, g + span) {
                         break;
                     }
                     let gr_next = grans_ptr.add(((g + span) as usize) * SIZEOF_LGRAN);
-                    if gr_next.add(OFF_LGRAN_SRC_IDX).cast::<u32>().read() != gr_src {
+                    if gr_next
+                        .add(OFF_LGRAN_SRC_IDX)
+                        .cast::<u32>()
+                        .read_unaligned()
+                        != gr_src
+                    {
                         break;
                     }
                     if split_lineage_clean_rec(&lin, gr_next, g + span, previous, att_bloom)? != rec
@@ -509,9 +514,11 @@ fn split_lineage_part(
                 let mut kept = [0u8; SIZEOF_DERIVED_REC];
                 ptr::copy_nonoverlapping(rec, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
                 let kp = kept.as_mut_ptr();
-                kp.add(OFF_REC_SRC_GEN).cast::<u64>().write(desc.part_gen);
-                kp.add(OFF_REC_SRC_DV_GEN).cast::<u64>().write(0);
-                kp.add(OFF_REC_SRC_NDEAD).cast::<u32>().write(0);
+                kp.add(OFF_REC_SRC_GEN)
+                    .cast::<u64>()
+                    .write_unaligned(desc.part_gen);
+                kp.add(OFF_REC_SRC_DV_GEN).cast::<u64>().write_unaligned(0);
+                kp.add(OFF_REC_SRC_NDEAD).cast::<u32>().write_unaligned(0);
                 let fp = kp.add(OFF_REC_FLAGS).cast::<u32>();
                 fp.write(
                     fp.read()
@@ -587,7 +594,7 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
             let p = pp.cast::<u8>();
             (
                 *p.cast::<SiftPartDesc>(),
-                p.add(OFF_SPART_PART_ID).cast::<u32>().read(),
+                p.add(OFF_SPART_PART_ID).cast::<u32>().read_unaligned(),
                 p.add(OFF_PP_DIRTY_BITS).cast::<*const u64>().read(),
                 &mut *out,
             )
@@ -690,8 +697,8 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                         .cast::<CDerivedPayloadRange>()
                         .read(),
                     rp,
-                    rp.add(OFF_REC_FLAGS).cast::<u32>().read(),
-                    rp.add(OFF_REC_SRC_DV_GEN).cast::<u64>().read(),
+                    rp.add(OFF_REC_FLAGS).cast::<u32>().read_unaligned(),
+                    rp.add(OFF_REC_SRC_DV_GEN).cast::<u64>().read_unaligned(),
                 )
             };
             let end = pr.logical_start + pr.len;
@@ -725,7 +732,10 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                         0
                     }
                     | SIFT_DERIVED_BATCH_DV;
-                kept.as_mut_ptr().add(OFF_REC_FLAGS).cast::<u32>().write(nf);
+                kept.as_mut_ptr()
+                    .add(OFF_REC_FLAGS)
+                    .cast::<u32>()
+                    .write_unaligned(nf);
                 if seg_start == pr.logical_start
                     || sift_r3_derived_range_slice(kept.as_mut_ptr(), seg_start, seg_len, true)
                 {
@@ -789,7 +799,10 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                                         0
                                     }
                                     | SIFT_DERIVED_BATCH_DV;
-                                kept.as_mut_ptr().add(OFF_REC_FLAGS).cast::<u32>().write(nf);
+                                kept.as_mut_ptr()
+                                    .add(OFF_REC_FLAGS)
+                                    .cast::<u32>()
+                                    .write_unaligned(nf);
                                 let _ = sift_r3_derived_range_slice(
                                     kept.as_mut_ptr(),
                                     g,
@@ -876,7 +889,7 @@ pub unsafe fn sift_rs_derived_split_add_part(
             (
                 p.add(OFF_PP_HAS_OLD).cast::<bool>().read(),
                 p.cast::<SiftPartDesc>().read().part_gen,
-                p.add(OFF_PP_NGRANULES).cast::<u32>().read(),
+                p.add(OFF_PP_NGRANULES).cast::<u32>().read_unaligned(),
                 &mut *out,
             )
         };
@@ -886,7 +899,10 @@ pub unsafe fn sift_rs_derived_split_add_part(
                 sift_r3_derived_rec_try(previous, part_gen, output, eb)
             })?;
             if !old_rec.is_null() {
-                let dgen = old_rec.add(OFF_REC_DERIVED_GEN).cast::<u64>().read();
+                let dgen = old_rec
+                    .add(OFF_REC_DERIVED_GEN)
+                    .cast::<u64>()
+                    .read_unaligned();
                 if dgen != 0 {
                     prior_idx = out_ref.npriors;
                     push_prior(out_ref, old_rec)?;

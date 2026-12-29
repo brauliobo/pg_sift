@@ -367,7 +367,7 @@ unsafe extern "C" fn publish_batch_cb(
     unsafe {
         let c = &mut *ctx.cast::<CombineCtx<'_>>();
         let rel = c.rel;
-        let delta_ptrs = core::slice::from_raw_parts(deltas, n as usize);
+        let delta_ptrs = opt_slice(deltas, n as usize);
         let mut keys = Vec::with_capacity(n as usize);
         for &dp in delta_ptrs {
             let d = &*dp;
@@ -450,7 +450,7 @@ unsafe extern "C" fn publish_batch_cb(
                                 &mut ext,
                             )
                         }?;
-                        let sl = core::slice::from_raw_parts(ext, d.nrelease as usize);
+                        let sl = opt_slice(ext, d.nrelease as usize);
                         ch.release.extend_from_slice(sl);
                         free_opt(ext);
                     }

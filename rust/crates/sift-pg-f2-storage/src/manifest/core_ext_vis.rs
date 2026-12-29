@@ -83,7 +83,7 @@ pub(crate) unsafe fn sift_rs_extlist_decode_page(
         let remaining = (n - cur_got).max(0) as usize;
         let (next_blk, exts) = decode_extlist_page(blk, buf, part_gen, remaining)?;
         {
-            let dst = core::slice::from_raw_parts_mut(out_ext.add(cur_got as usize), exts.len());
+            let dst = sift_pg_base::guard::opt_slice_mut(out_ext.add(cur_got as usize), exts.len());
             for (d, (start, nblocks)) in dst.iter_mut().zip(exts.iter().copied()) {
                 *d = CSiftExtent { start, nblocks };
             }

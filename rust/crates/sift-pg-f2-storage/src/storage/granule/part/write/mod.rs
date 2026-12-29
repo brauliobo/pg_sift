@@ -442,8 +442,8 @@ pub(crate) fn granule_summarize_impl(
             let nv = slice_len(gcols, c, cnt);
             let cref_ptr = rec.cast::<u8>().add(16 + (c + 1) * 16);
             let (enc, cref_len) = (
-                *cref_ptr.add(8).cast::<u16>(),
-                *cref_ptr.add(4).cast::<u32>(),
+                cref_ptr.add(8).cast::<u16>().read_unaligned(),
+                cref_ptr.add(4).cast::<u32>().read_unaligned(),
             );
             zone_of_values(z, col, nv);
             let promo = col_promo(col);

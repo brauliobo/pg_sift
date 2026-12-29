@@ -271,8 +271,11 @@ pub unsafe fn sift_fsm_reclaim_online_slabs(c: *mut c_void, limit: u32) -> u32 {
                 return empty_got;
             }
             if nplan == empty_cap && limit > empty_cap {
-                empty_got = empty_got
-                    .wrapping_add(sift_fsm_recycle_slabs_batch(c, limit - empty_cap, false));
+                empty_got = empty_got.wrapping_add(sift_fsm_recycle_slabs_batch(
+                    c,
+                    limit - empty_cap,
+                    false,
+                ));
             }
             return empty_got.wrapping_add(sift_fsm_trim_slab_suffixes(c, limit));
         }
@@ -283,8 +286,12 @@ pub unsafe fn sift_fsm_reclaim_online_slabs(c: *mut c_void, limit: u32) -> u32 {
             }
         }
         let mut sparse_parked = false;
-        let sparse_moved =
-            sift_fsm_rehome_sparse_lists_inner(c, 8, Some(plan.sparse_floor), Some(&mut sparse_parked));
+        let sparse_moved = sift_fsm_rehome_sparse_lists_inner(
+            c,
+            8,
+            Some(plan.sparse_floor),
+            Some(&mut sparse_parked),
+        );
         if sparse_moved > 0 {
             return sift_fsm_recycle_and_trim_slabs(c.cast(), limit);
         }

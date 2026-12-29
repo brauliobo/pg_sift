@@ -453,7 +453,8 @@ fn order_ranges(plan: &mut SiftKeyPlanC) {
     if plan.n <= 0 {
         return;
     }
-    let ranges = unsafe { slice::from_raw_parts_mut(plan_ranges_mut(plan), plan.n as usize) };
+    let ranges =
+        unsafe { sift_pg_base::guard::opt_slice_mut(plan_ranges_mut(plan), plan.n as usize) };
     sift_host::sort::sort_by(&mut ranges[..], &mut |a, b| mark_range_cmp(a, b));
     let mut n = 0usize;
     for i in 0..ranges.len() {
@@ -482,7 +483,9 @@ fn has_range(k: &ColCon) -> bool {
     !k.lo.is_null() || !k.hi.is_null() || k.not_null || !k.pfx.is_null()
 }
 fn range_depth(spec: &SiftKeySpec, con: &[ColCon], first: usize) -> usize {
-    let wm_bytes = unsafe { sift_host_mem_budget_bytes(1, 1, 1) };
+    let wm_bytes = unsafe {
+        sift_host_mem_budget_bytes(sift_pg_base::abi::consts::SIFT_BUDGET_HASH_MEM as u8, 1, 1)
+    };
     let budget = PG_MAX_ALLOC_SIZE.min(wm_bytes) / (2 * core::mem::size_of::<SiftMarkRangeC>());
     let (mut count, mut col) = (1usize, first);
     while col < usize::from(spec.ncols) {

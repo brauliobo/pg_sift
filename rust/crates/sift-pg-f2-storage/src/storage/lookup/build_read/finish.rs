@@ -302,8 +302,14 @@ pub unsafe extern "C" fn sift_derived_list_finish(
                     } else {
                         Some(CStr::from_ptr(meta.where_str).to_bytes())
                     };
-                    let d0 = opt_slice(dwire[0], dlen[0] as usize);
-                    let d1 = opt_slice(dwire[1], dlen[1] as usize);
+                    let d0 = opt_slice(
+                        dwire.first().copied().unwrap_or(ptr::null_mut()),
+                        dlen.first().copied().unwrap_or(0) as usize,
+                    );
+                    let d1 = opt_slice(
+                        dwire.get(1).copied().unwrap_or(ptr::null_mut()),
+                        dlen.get(1).copied().unwrap_or(0) as usize,
+                    );
                     let dicts_sl: &[&[u8]] = if (*b).h.n_out >= 2 { &[d0, d1] } else { &[d0] };
                     let dep_sl = if emit_dep {
                         Some(opt_slice((*b).dependent, dep_bytes(ng) as usize))

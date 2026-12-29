@@ -672,7 +672,7 @@ pub(crate) fn commit_many_inner(
         if n <= 0 {
             return Ok(0);
         }
-        let es = core::slice::from_raw_parts(edits, n as usize);
+        let es = sift_pg_base::guard::opt_slice(edits, n as usize);
         let mut all_rel = Vec::new();
         for e in es {
             if e.nrelease > 0 && !e.release.is_null() {

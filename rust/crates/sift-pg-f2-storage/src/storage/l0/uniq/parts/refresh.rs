@@ -125,7 +125,7 @@ pub(super) fn shallow_snapshot(
         *plan_partlists_mut(out) = partlists;
         *out.cast::<u8>().add(584) = 0; // fingerprinted = false
         *out.byte_add(112).cast::<*mut c_void>() = ptr::null_mut(); // part_id_ht
-        *out.byte_add(120).cast::<u32>() = 0; // part_id_mask
+        out.byte_add(120).cast::<u32>().write_unaligned(0); // part_id_mask
         *out.byte_add(124).cast::<c_int>() = 0; // nscopes
         *out.byte_add(128).cast::<*mut c_void>() = ptr::null_mut(); // scopes
         *out.byte_add(160).cast::<*mut c_void>() = ptr::null_mut(); // card_view
@@ -139,7 +139,7 @@ pub(super) fn narrowed(
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut CPlanPartList, SiftError> {
     unsafe {
-        let cov = core::slice::from_raw_parts(f.covered, f.ncovered as usize);
+        let cov = sift_pg_base::guard::opt_slice(f.covered, f.ncovered as usize);
         let mut pick: Vec<usize> = Vec::new();
         for (i, c) in cov.iter().enumerate() {
             if uniq_bloom_has(c.bloom, c.nblocks, tag) {

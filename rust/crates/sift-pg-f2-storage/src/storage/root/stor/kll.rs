@@ -676,10 +676,12 @@ unsafe fn kll_parts_sketch(
                     let map = mr.columns.cast::<u8>();
                     let mut patched = false;
                     if !map.is_null() {
-                        let npatches = unsafe { *map.add(64).cast::<u32>() } as usize;
+                        let npatches =
+                            unsafe { map.add(64).cast::<u32>().read_unaligned() } as usize;
                         let pool = unsafe { *map.add(56).cast::<*const u8>() };
                         for pi in 0..npatches {
-                            let attnum = unsafe { *pool.add(pi * 16 + 2).cast::<i16>() };
+                            let attnum =
+                                unsafe { pool.add(pi * 16 + 2).cast::<i16>().read_unaligned() };
                             if i32::from(attnum) == leaf + 1 {
                                 patched = true;
                                 break;

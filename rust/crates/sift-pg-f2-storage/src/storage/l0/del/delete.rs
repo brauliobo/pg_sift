@@ -143,15 +143,15 @@ pub(crate) unsafe fn sift_r3_del_bulk_range_try(
 }
 #[inline]
 fn part_gen_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    unsafe { *part.byte_add(16).cast::<u64>() }
+    unsafe { part.byte_add(16).cast::<u64>().read_unaligned() }
 }
 #[inline]
 fn part_nrows_of(part: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    unsafe { *part.byte_add(32).cast::<u64>() }
+    unsafe { part.byte_add(32).cast::<u64>().read_unaligned() }
 }
 #[inline]
 fn part_ngranules_of(part: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { *part.byte_add(48).cast::<u32>() }
+    unsafe { part.byte_add(48).cast::<u32>().read_unaligned() }
 }
 #[inline]
 fn row_dead(dead_rows: *const CDvImage, g: u32, row: u16) -> bool {
@@ -374,7 +374,7 @@ fn locate_via_tid_hash(
         if se.is_null() {
             return Ok(false);
         }
-        let se_len = *se.byte_add(16).cast::<u64>();
+        let se_len = se.byte_add(16).cast::<u64>().read_unaligned();
         let hsz = core::mem::size_of::<CTidHashHdr>() as u64;
         if se_len < hsz {
             return Ok(false);
@@ -681,9 +681,7 @@ pub unsafe fn sift_r3_del_locate(
 ) -> Result<(), SiftError> {
     unsafe {
         let cs = CandSet::build(recs, n);
-        sift_r3_del_locate_with_cs(
-            rel, part, dir, &cs, 0, 0, done, marks_out, base, rm, out_n,
-        )
+        sift_r3_del_locate_with_cs(rel, part, dir, &cs, 0, 0, done, marks_out, base, rm, out_n)
     }
 }
 

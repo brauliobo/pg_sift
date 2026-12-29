@@ -206,10 +206,10 @@ pub unsafe extern "C" fn sift_epoch_of_row(
             return 0;
         };
         let s = cr.slot as usize;
-        if s >= sr.time_cols.len() {
+        let Some(&tc) = sr.time_cols.get(s) else {
             return 0;
-        }
-        let c = i32::from(sr.time_cols[s]) - 1;
+        };
+        let c = i32::from(tc) - 1;
         if c < 0 || r < 0 || rbr.isnull.is_null() || rbr.i.is_null() {
             return 0;
         }
@@ -410,7 +410,7 @@ unsafe fn ht_rebuild(
         table.fill(-1);
         let mask = (ncap - 1) as u32;
         for i in 0..n {
-            let k = ptr::read(base.add(i * stride).cast::<i64>());
+            let k = ptr::read_unaligned(base.add(i * stride).cast::<i64>());
             let mut pos = (hash_i64(k) & mask) as usize;
             while table[pos] >= 0 {
                 pos = (pos + 1) & (ncap - 1);
@@ -461,7 +461,7 @@ unsafe fn ht_lookup(
     unsafe {
         if ht.is_null() {
             for i in 0..n {
-                let k = ptr::read(base.add(i * stride).cast::<i64>());
+                let k = ptr::read_unaligned(base.add(i * stride).cast::<i64>());
                 if k == key {
                     return i as i32;
                 }
@@ -473,7 +473,7 @@ unsafe fn ht_lookup(
         let table = slice::from_raw_parts(ht, ht_cap as usize);
         while table[pos] >= 0 {
             let idx = table[pos] as usize;
-            let k = ptr::read(base.add(idx * stride).cast::<i64>());
+            let k = ptr::read_unaligned(base.add(idx * stride).cast::<i64>());
             if k == key {
                 return idx as i32;
             }

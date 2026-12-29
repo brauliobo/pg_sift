@@ -136,7 +136,14 @@ pub unsafe fn sift_r3_del_page_get_used(page: *const u8) -> u32 {
 pub use crate::f2::storage::build::hooks::sift_f2d_page_seal_used as sift_r3_del_page_set_used_seal;
 #[inline]
 pub unsafe fn sift_r3_del_part_lock_held(rel: *mut HostRel, part_id: u64) -> bool {
-    unsafe { crate::host::sift_part_lock_mode_held(rel, part_id as u32, 20986, 7) }
+    unsafe {
+        crate::host::sift_part_lock_mode_held(
+            rel,
+            part_id as u32,
+            20986,
+            sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw(),
+        )
+    }
 }
 pub unsafe extern "C" fn sift_pd_apply(
     page: *mut u8,

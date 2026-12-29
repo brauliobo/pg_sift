@@ -292,8 +292,8 @@ pub unsafe fn sift_rs_cc_decode_strs_into(
         } else {
             decode_strs(raw, n, &CAbiHost)?
         };
-        (slice::from_raw_parts_mut(off, n as usize + 1)).copy_from_slice(&dec_off);
-        let dst_bytes = slice::from_raw_parts_mut(bytes.cast::<u8>(), total as usize + 1);
+        (sift_pg_base::guard::opt_slice_mut(off, n as usize + 1)).copy_from_slice(&dec_off);
+        let dst_bytes = sift_pg_base::guard::opt_slice_mut(bytes.cast::<u8>(), total as usize + 1);
         dst_bytes[..total as usize].copy_from_slice(&dec_bytes);
         dst_bytes[total as usize] = 0;
         Ok(())

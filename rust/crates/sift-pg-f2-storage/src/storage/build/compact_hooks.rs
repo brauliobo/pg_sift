@@ -289,7 +289,7 @@ unsafe fn range_part_marks<'a>(
 unsafe fn km_lo(km: &SiftKeyMarksC, g: u32) -> &[u8] {
     let kb = usize::from(km.key_bytes);
     let stride = kb * if km.has_hi { 2 } else { 1 };
-    unsafe { core::slice::from_raw_parts(km.base.add((g as usize) * stride), kb) }
+    unsafe { opt_slice(km.base.add((g as usize) * stride), kb) }
 }
 #[inline]
 unsafe fn km_hi(km: &SiftKeyMarksC, g: u32) -> Option<&[u8]> {
@@ -298,7 +298,7 @@ unsafe fn km_hi(km: &SiftKeyMarksC, g: u32) -> Option<&[u8]> {
     }
     let kb = usize::from(km.key_bytes);
     let stride = kb * 2;
-    Some(unsafe { core::slice::from_raw_parts(km.base.add((g as usize) * stride + kb), kb) })
+    Some(unsafe { opt_slice(km.base.add((g as usize) * stride + kb), kb) })
 }
 pub unsafe fn sift_f2d_compact_ranges_overlap_try(
     ranges: *mut CompactRanges,

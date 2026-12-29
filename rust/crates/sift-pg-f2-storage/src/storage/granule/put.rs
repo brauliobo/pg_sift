@@ -243,7 +243,7 @@ pub unsafe fn sift_rs_granule_assemble_buf(
         let crc = {
             let hp = (*out).data.add(start as usize);
             ptr::write_unaligned(hp.cast::<CGranuleHeader>(), h);
-            crc32c(slice::from_raw_parts(hp, hdrlen as usize))
+            crc32c(sift_pg_base::guard::opt_slice(hp, hdrlen as usize))
         };
         let (mut total_len, end_len) = (0u32, (*out).len);
         sift_rs_granule_chunk_off(end_len - start, 0, &mut total_len)?;
@@ -350,7 +350,7 @@ pub unsafe fn sift_rs_granule_encode(
                 let crc = {
                     let hp = (*out).data.cast::<u8>().add(start);
                     ptr::write_unaligned(hp.cast::<CGranuleHeader>(), h);
-                    crc32c(slice::from_raw_parts(hp, hdrlen))
+                    crc32c(sift_pg_base::guard::opt_slice(hp, hdrlen))
                 };
                 let end_len = (*out).len as usize;
                 *desc_out = fill_desc(ir, start as u64, (end_len - start) as u32, crc, nulls);

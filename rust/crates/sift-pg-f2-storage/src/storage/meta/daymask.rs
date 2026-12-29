@@ -172,10 +172,15 @@ pub unsafe extern "C" fn sift_daymask_add_granule(
         let Ok(blob) = single.finish() else {
             return;
         };
-        let Ok(mut entry) = SiftDaymaskGran::decode(&blob[SiftDaymaskHdr::WIRE_SIZE..]) else {
+        let Some(gran_tail) = blob.get(SiftDaymaskHdr::WIRE_SIZE..) else {
             return;
         };
-        let payload_slice = &blob[SiftDaymaskHdr::WIRE_SIZE + SiftDaymaskGran::WIRE_SIZE..];
+        let Ok(mut entry) = SiftDaymaskGran::decode(gran_tail) else {
+            return;
+        };
+        let payload_slice = blob
+            .get(SiftDaymaskHdr::WIRE_SIZE + SiftDaymaskGran::WIRE_SIZE..)
+            .unwrap_or(&[]);
         if !payload_slice.is_empty() {
             if reserve_payload(br, payload_slice.len() as u64) {
                 let off = br.plen;

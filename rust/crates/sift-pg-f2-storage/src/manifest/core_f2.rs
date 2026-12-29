@@ -114,7 +114,11 @@ unsafe extern "C" {
     pub fn sift_cf2_redo_conflict(mode: u32, locator: *const c_void);
     pub fn sift_cf2_redo_dirty(r: *mut sift_abi::handles::XLogReaderState, mode: u32, buffer: i32);
     pub fn sift_cf2_redo_is(r: *mut sift_abi::handles::XLogReaderState, mode: u32) -> bool;
-    pub fn sift_cf2_rt_xlog_desc_append(buf: *mut u8, s: *const c_char);
+    pub fn sift_cf2_rt_xlog_desc_append(
+        buf: *mut u8,
+        s: *const c_char,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
     pub fn sift_blk_share_now(buf: i32) -> bool;
     pub fn sift_f2_maintenance_busy(rel: *mut HostRel) -> bool;
     pub fn sift_vm_rmgr_active() -> bool;
@@ -235,7 +239,13 @@ pub(crate) fn is_parallel_worker() -> bool {
 }
 #[inline]
 pub(crate) unsafe fn sift_f2_maint_lock_release(rel: *mut HostRel) {
-    unsafe { UnlockPage(rel, 0xFFFF_F800, 7) };
+    unsafe {
+        UnlockPage(
+            rel,
+            0xFFFF_F800,
+            sift_pg_base::pg::LockMode::EXCLUSIVE.as_raw(),
+        )
+    };
 }
 #[inline]
 pub(crate) unsafe fn sift_build_heap_total(heap: *mut HostRel) -> bool {

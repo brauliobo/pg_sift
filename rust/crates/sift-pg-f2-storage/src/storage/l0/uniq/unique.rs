@@ -108,7 +108,10 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
     unsafe {
         let u = &mut *u_ptr;
         let cp = cur.cast::<u8>();
-        let (row, ndels) = (*cp.add(196).cast::<u32>(), *cp.add(240).cast::<u32>());
+        let (row, ndels) = (
+            cp.add(196).cast::<u32>().read_unaligned(),
+            cp.add(240).cast::<u32>().read_unaligned(),
+        );
         let del_at_ptr = cp.add(244).cast::<u32>();
         let del_at = *del_at_ptr;
         if del_at < ndels {
