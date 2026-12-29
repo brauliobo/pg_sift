@@ -105,7 +105,7 @@ pub unsafe fn two_fold_unmatched(
             if sp.is_null() {
                 break;
             }
-            if let Err(s) = { two_fold_pair(st_ptr, fold, none.cast(), sp.cast(), eb) } {
+            if let Err(s) = two_fold_pair(st_ptr, fold, none.cast(), sp.cast(), eb) {
                 res = Err(s);
                 break;
             }
@@ -732,7 +732,7 @@ pub unsafe fn two_partition_cohorts_inner(
 ) -> Result<c_int, SiftStatus> {
     unsafe {
         let mut elig = vec![false; narms.max(1) as usize];
-        for &a in { sift_pg_base::guard::opt_slice(order, nord.max(0) as usize) } {
+        for &a in sift_pg_base::guard::opt_slice(order, nord.max(0) as usize) {
             if !{ pg_bms_is_member(a, eligible) } {
                 continue;
             }
@@ -750,8 +750,8 @@ pub unsafe fn two_partition_cohorts_inner(
             ists: ists.cast_const(),
             eb,
         };
-        Ok({
-            sift_rs_two_partition_arm_cohorts(SiftRsTwoPartitionArmCohortsArgs {
+        Ok(sift_rs_two_partition_arm_cohorts(
+            SiftRsTwoPartitionArmCohortsArgs {
                 order: opt_slice(order, nord.max(0) as usize),
                 nord,
                 narms,
@@ -763,8 +763,8 @@ pub unsafe fn two_partition_cohorts_inner(
                 cohort_sz: opt_slice_mut(cohort_sz, narms.max(0) as usize),
                 cb_ctx: (&raw mut ctx).cast(),
                 compat_fn: arms_compat_cb,
-            })
-        })
+            },
+        ))
     }
 }
 #[derive(Debug)]

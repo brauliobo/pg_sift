@@ -58,7 +58,7 @@ pub unsafe fn vars_side(
             }
             sides.push(s);
         }
-        Ok({ sift_rs_two_resolve_vars_side(&sides) })
+        Ok(sift_rs_two_resolve_vars_side(&sides))
     }
 }
 pub unsafe fn two_side(
@@ -103,7 +103,7 @@ unsafe fn in_step_rels(
             };
             sides.push(s);
         }
-        Ok({ sift_rs_two_vars_in_step_rels(&sides, dim_idx) })
+        Ok(sift_rs_two_vars_in_step_rels(&sides, dim_idx))
     }
 }
 unsafe fn dim_pair(
@@ -309,7 +309,7 @@ unsafe fn dim_join(
                 d.match_quals = ({ pg_lappend(d.match_quals.cast(), e.cast(), eb) }?).cast();
             }
         }
-        Ok({ !(*t.dim.add(dim_idx as usize)).cell_keys.is_null() })
+        Ok(!(*t.dim.add(dim_idx as usize)).cell_keys.is_null())
     }
 }
 unsafe fn try_join_path(
@@ -594,7 +594,7 @@ pub unsafe fn two_outer_parallel_safe(
         if !inputs_safe {
             return Ok(false);
         }
-        for dm in { sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) } {
+        for dm in sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) {
             let nops = list_len(dm.ops);
             for k in 0..nops {
                 let op = list_nth_oid(dm.ops, k);

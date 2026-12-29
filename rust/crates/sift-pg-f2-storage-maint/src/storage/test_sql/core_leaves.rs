@@ -363,17 +363,15 @@ pub fn sql_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sift
                     let rows = dir_rows_vec(rel.raw(), p)?;
                     let mut slen = 0u32;
                     check_st(
-                        {
-                            sift_pg_base::guard::run_ffi(&mut eb, || {
-                                sift_r3_dv_read_stream(
-                                    rel.raw(),
-                                    (&raw const *pd).cast::<CPartDesc>(),
-                                    rows.as_ptr(),
-                                    &mut slen,
-                                    &mut dv,
-                                )
-                            })
-                        },
+                        sift_pg_base::guard::run_ffi(&mut eb, || {
+                            sift_r3_dv_read_stream(
+                                rel.raw(),
+                                (&raw const *pd).cast::<CPartDesc>(),
+                                rows.as_ptr(),
+                                &mut slen,
+                                &mut dv,
+                            )
+                        }),
                         &eb,
                     )?;
                 }

@@ -426,13 +426,11 @@ pub fn plannerinfo_init_plans_fields(
 ) -> Result<(*mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut out = [ptr::null_mut::<sift_abi::PgNode>(); 4];
     out[1] = fd_ptr(a0, FD_PLANNERINFO_INIT_PLANS).cast();
-    out[2] = {
-        fd_ptr(
-            field_pointer(a0, FD_PLANNERINFO_GLOB),
-            FD_PLANNERGLOBAL_SUBPLANS,
-        )
-        .cast()
-    };
+    out[2] = fd_ptr(
+        field_pointer(a0, FD_PLANNERINFO_GLOB),
+        FD_PLANNERGLOBAL_SUBPLANS,
+    )
+    .cast();
     out[3] = ptr::null_mut();
     out[0] = ptr::null_mut();
     Ok((out[1].cast(), out[2].cast()))
@@ -467,13 +465,11 @@ pub fn planner_rte(
 
     let value: Result<*mut sift_abi::PgNode, SiftError> = {
         out[1] = fd_ptr(a0, FD_PLANNERINFO_INIT_PLANS).cast();
-        out[2] = {
-            fd_ptr(
-                field_pointer(a0, FD_PLANNERINFO_GLOB),
-                FD_PLANNERGLOBAL_SUBPLANS,
-            )
-            .cast()
-        };
+        out[2] = fd_ptr(
+            field_pointer(a0, FD_PLANNERINFO_GLOB),
+            FD_PLANNERGLOBAL_SUBPLANS,
+        )
+        .cast();
         out[3] = if !a1.is_null() {
             let ra = pg::planner_rte(a0.cast(), read::relopt_relid(a1))?;
             ra.cast()

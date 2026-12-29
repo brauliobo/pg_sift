@@ -152,7 +152,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_load_miss(
                 let record = read_sample(global).or_else(|| {
                     (0..l2.n).find_map(|i| {
                         let mut item: SiftDerivedRecord = { zeroed() };
-                        read_sample({ ledger_record(&raw mut l2, &raw mut item, i, err) })
+                        read_sample(ledger_record(&raw mut l2, &raw mut item, i, err))
                     })
                 });
                 if let Some(record) = record {
@@ -330,7 +330,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
                 );
                 st = cf.call(err);
                 if st == SiftStatus::Ok {
-                    match { accum_part_family_meta(index, cf.arg0.cast(), fm_out, err) } {
+                    match accum_part_family_meta(index, cf.arg0.cast(), fm_out, err) {
                         Ok(v) => has = v,
                         Err(e) => st = e,
                     }
@@ -339,7 +339,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
                 let mut sample: SiftDerivedRecord = { zeroed() };
                 st = read_directory_sample(index, meta, &raw mut ledger, &raw mut sample, err);
                 if st == SiftStatus::Ok {
-                    match { accum_part_family_meta(index, &raw const sample, fm_out, err) } {
+                    match accum_part_family_meta(index, &raw const sample, fm_out, err) {
                         Ok(v) => has = v,
                         Err(e) => st = e,
                     }
@@ -365,7 +365,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
             if st == SiftStatus::Ok {
                 if is_global {
                     let record = { global_record(&raw mut fl, err) };
-                    match { accum_part_family_meta(index, record.cast(), fm_out, err) } {
+                    match accum_part_family_meta(index, record.cast(), fm_out, err) {
                         Ok(v) => has = v,
                         Err(e) => st = e,
                     }
@@ -387,7 +387,7 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
                             continue;
                         }
                         probed += 1;
-                        match { accum_part_family_meta(index, rec, fm_out, err) } {
+                        match accum_part_family_meta(index, rec, fm_out, err) {
                             Ok(true) => {
                                 has = true;
                                 sampled += 1;

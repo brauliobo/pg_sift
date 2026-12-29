@@ -410,7 +410,7 @@ unsafe fn lookup_raw_remap_inner(
                 break;
             }
             if !cube_has_lookup_out_dim(&out_cd, base_ncols, n_out) {
-                let Some(spa) = ({ src_preagg.as_ref() }) else {
+                let Some(spa) = src_preagg.as_ref() else {
                     ok = false;
                     break;
                 };
@@ -478,8 +478,7 @@ unsafe fn lookup_raw_remap_inner(
                 bypass_dim: -1,
                 out_to_raw: [-1; SIFT_PREAGG_MAX_DIMS],
             };
-            let Some(rk) =
-                ({ match_raw_cube(&out_cd, src_hdr_ptr.cast(), base_ncols, rpa, &mut m) })
+            let Some(rk) = match_raw_cube(&out_cd, src_hdr_ptr.cast(), base_ncols, rpa, &mut m)
             else {
                 ok = false;
                 break;

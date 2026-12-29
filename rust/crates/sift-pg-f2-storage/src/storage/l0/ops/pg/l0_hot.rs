@@ -265,9 +265,9 @@ pub(super) unsafe extern "C" fn rs_add_flush_stamp(ctx: *mut c_void, _blk: u32, 
     unsafe {
         let st = { &mut *ctx.cast::<DirFlushStamp>() };
         let p = pg.cast::<u8>();
-        let lsn_hi = u64::from({ *p.cast::<u32>() });
-        let lsn_lo = u64::from({ *p.add(4).cast::<u32>() });
-        let pd_lower = u64::from({ *p.add(12).cast::<u16>() });
+        let lsn_hi = u64::from(*p.cast::<u32>());
+        let lsn_lo = u64::from(*p.add(4).cast::<u32>());
+        let pd_lower = u64::from(*p.add(12).cast::<u16>());
         let ptype = { crate::f2::storage::part::base::format_abi::sift_r3_pf_page_opaque_type(pg) };
         st.lsn = st.lsn.wrapping_add((lsn_hi << 32) | lsn_lo);
         st.used = st.used.wrapping_add(pd_lower);
@@ -643,7 +643,7 @@ pub unsafe fn sift_r3_l0_hot_peek_head_try(
             let tv = { &mut *tv_buf.cast::<CSiftPartTailView>() };
             part_tail_read_inner(
                 rel,
-                { &*entry.cast::<sift_f2_manifest::SiftPartitionEntry>() },
+                &*entry.cast::<sift_f2_manifest::SiftPartitionEntry>(),
                 tv,
             )?;
             {
@@ -703,7 +703,7 @@ where
                 io: &raw const h.io,
                 shm: shm.cast(),
                 committed,
-                leader_procno: { crate::f2::storage::root::stor::stor_sift_globals().xid as i32 },
+                leader_procno: crate::f2::storage::root::stor::stor_sift_globals().xid as i32,
                 flush_now_pages: if sift_r3_sf_maint_here_available() {
                     SIFT_L0_SLAB_ADAPT_MAX_PAGES
                 } else {

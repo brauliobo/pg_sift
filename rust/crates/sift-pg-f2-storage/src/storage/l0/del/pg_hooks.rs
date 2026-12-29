@@ -80,11 +80,9 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
         }
         let hdr_bytes = npages * size_of::<CXlPdAppend>();
         if len < hdr_bytes {
-            return {
-                pd_xlog_damage(&format!(
-                    "sift pend_del append batch short ({len} < {hdr_bytes})"
-                ))
-            };
+            return pd_xlog_damage(&format!(
+                "sift pend_del append batch short ({len} < {hdr_bytes})"
+            ));
         }
         let mut total_held: usize = 0;
         for i in 0..npages {
@@ -101,11 +99,9 @@ unsafe fn pd_xlog_redo_inner(r_ptr: *mut c_void) -> Result<(), SiftError> {
             hdr_bytes
         };
         if len != expect_len {
-            return {
-                pd_xlog_damage(&format!(
-                    "sift pend_del append record length {len} mismatches held {total_held}"
-                ))
-            };
+            return pd_xlog_damage(&format!(
+                "sift pend_del append record length {len} mismatches held {total_held}"
+            ));
         }
         let mut enc = { data.add(hdr_bytes).cast::<CPendDelRec>() };
         for i in 0..npages {
@@ -195,7 +191,7 @@ pub unsafe fn sift_r3_del_manifest_find_key_try(
         let key = if key_lo.is_null() {
             None
         } else {
-            Some({ &*key_lo.cast::<[u8; 40]>() })
+            Some(&*key_lo.cast::<[u8; 40]>())
         };
         let (v, st) = { res_to_status(find_key_ver_inner(rel, key, false), err) };
         if let Some((_ver, ent)) = v {
@@ -437,7 +433,7 @@ pub(crate) unsafe fn sift_r3_del_mem_begin_try(
                 };
                 return Err(e);
             }
-            Ok((m.cast(), { (*m).root_cx }))
+            Ok((m.cast(), (*m).root_cx))
         })();
         let (v, st) = { res_to_status(res, err) };
         if let Some((m, cx)) = v {

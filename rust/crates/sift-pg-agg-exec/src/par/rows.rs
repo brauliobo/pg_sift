@@ -432,7 +432,7 @@ unsafe extern "C" fn rows_finish(vr: *mut c_void) {
     unsafe {
         let r = { &mut *vr.cast::<CSiftParRows>() };
         let Some((sorted, n)) =
-            ({ crate::par::group_p2::merge_worker_topk(r.nw, &mut r.merge, |t| r.tk.add(t)) })
+            crate::par::group_p2::merge_worker_topk(r.nw, &mut r.merge, |t| r.tk.add(t))
         else {
             return;
         };

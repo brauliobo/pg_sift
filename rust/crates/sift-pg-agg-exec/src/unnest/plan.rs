@@ -520,7 +520,7 @@ pub unsafe fn sift_rs_un_cells_f2_input_ok(
     if rc.is_null() {
         return false;
     }
-    let (c, dims_opt) = unsafe { (&*rc, { Some(&mut *dims_io) }) };
+    let (c, dims_opt) = unsafe { (&*rc, Some(&mut *dims_io)) };
     cells_f2_input_ok(CellsF2InputOkArgs {
         src: c.src,
         derive: c.derive,

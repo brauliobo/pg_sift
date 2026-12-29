@@ -213,31 +213,25 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
             );
         }
         if layout.expr_limit >= 0 {
-            st.limit = {
-                sift_pg_f2_storage::storage::leaf::pg_init_expr_at(
-                    exprs.cast(),
-                    layout.expr_limit,
-                    ps.cast(),
-                )
-            };
+            st.limit = sift_pg_f2_storage::storage::leaf::pg_init_expr_at(
+                exprs.cast(),
+                layout.expr_limit,
+                ps.cast(),
+            );
         }
         if layout.expr_offset >= 0 {
-            st.offset = {
-                sift_pg_f2_storage::storage::leaf::pg_init_expr_at(
-                    exprs.cast(),
-                    layout.expr_offset,
-                    ps.cast(),
-                )
-            };
+            st.offset = sift_pg_f2_storage::storage::leaf::pg_init_expr_at(
+                exprs.cast(),
+                layout.expr_offset,
+                ps.cast(),
+            );
         }
         if layout.expr_member_cover >= 0 {
             let e = { pg_list_nth(exprs.cast(), layout.expr_member_cover) };
-            st.member_cover = {
-                leaf::custom_scan::ExecInitExpr::new(e.cast(), ps.cast())
-                    .query()
-                    .arg0
-                    .cast()
-            };
+            st.member_cover = leaf::custom_scan::ExecInitExpr::new(e.cast(), ps.cast())
+                .query()
+                .arg0
+                .cast();
             let et = { leaf::primitives::ExprType::new(3, e.cast()).query() };
             st.member_cover_type = et.oid0;
         }

@@ -854,16 +854,14 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(nodes::window_function(a))
     }
     fn set_agg_args(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
-        Ok({
-            if c == 1 {
-                set::agg_numbers(
-                    a as usize as *mut sift_abi::PgNode,
-                    (-1i64) as u64,
-                    (-1i64) as u64,
-                );
-            } else {
-                set::agg_args(a as usize as *mut sift_abi::PgNode, make_arg_list(b)?);
-            }
+        Ok(if c == 1 {
+            set::agg_numbers(
+                a as usize as *mut sift_abi::PgNode,
+                (-1i64) as u64,
+                (-1i64) as u64,
+            );
+        } else {
+            set::agg_args(a as usize as *mut sift_abi::PgNode, make_arg_list(b)?);
         })
     }
     fn set_agg_filter(&self, a: u64, b: u64, _c: u64) -> Result<(), Self::Error> {
@@ -893,12 +891,10 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(set::placeholder(a as usize as *mut sift_abi::PgNode, 0, 0))
     }
     fn set_q_flags(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
-        Ok({
-            if b == 2 {
-                set::has_aggs(a as usize as *mut sift_abi::PgNode, c);
-            } else if b == 4 {
-                set::has_sublinks(a as usize as *mut sift_abi::PgNode, c);
-            }
+        Ok(if b == 2 {
+            set::has_aggs(a as usize as *mut sift_abi::PgNode, c);
+        } else if b == 4 {
+            set::has_sublinks(a as usize as *mut sift_abi::PgNode, c);
         })
     }
     fn set_q_fromlist(&self, a: u64, b: u64) -> Result<(), Self::Error> {
@@ -938,19 +934,17 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         ))
     }
     fn set_sl_fields(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {
-        Ok({
-            if (b >> 32) == 1 {
-                set::sublink_type(a, if (b & 0xFF) == 2 { 2 } else { 0 });
-                let sub = read::sublink_select(a as usize as *mut sift_abi::PgNode);
-                set::sublink_body(a, sub.cast(), c);
-            } else if b <= 5 {
-                if b == 0 || b == 2 {
-                    set::sublink_type(a, b);
-                }
-                set::sublink_location(a, c);
-            } else {
-                set::sublink_body(a, b as usize as *mut sift_abi::PgNode, c);
+        Ok(if (b >> 32) == 1 {
+            set::sublink_type(a, if (b & 0xFF) == 2 { 2 } else { 0 });
+            let sub = read::sublink_select(a as usize as *mut sift_abi::PgNode);
+            set::sublink_body(a, sub.cast(), c);
+        } else if b <= 5 {
+            if b == 0 || b == 2 {
+                set::sublink_type(a, b);
             }
+            set::sublink_location(a, c);
+        } else {
+            set::sublink_body(a, b as usize as *mut sift_abi::PgNode, c);
         })
     }
     fn set_tle_expr(&self, a: u64, b: u64, c: u64) -> Result<(), Self::Error> {

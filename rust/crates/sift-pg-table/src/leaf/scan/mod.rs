@@ -392,7 +392,7 @@ pub unsafe fn sc_validate_window_try(
         while i > vp.begin {
             i -= 1;
             let p = vp.parts[i];
-            if !part_tid_excludes({ &*p.desc }, s.mintid, s.maxtid) {
+            if !part_tid_excludes(&*p.desc, s.mintid, s.maxtid) {
                 keep -= 1;
                 vp.parts[keep] = p;
             }

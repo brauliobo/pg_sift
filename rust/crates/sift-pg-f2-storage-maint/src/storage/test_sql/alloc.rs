@@ -135,7 +135,7 @@ pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                 nblocks: 1,
             },
         ];
-        let mut guard: Box<CSiftUncommittedGuard> = Box::new({ zeroed() });
+        let mut guard: Box<CSiftUncommittedGuard> = Box::new(zeroed());
         {
             sift_uncommitted_guard_init(&mut *guard, rel.raw())
         };
@@ -183,7 +183,7 @@ pub fn sql_f2_release_uncommitted(
 ) -> Result<SqlRet, SiftError> {
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-        let mut guard: Box<CSiftUncommittedGuard> = Box::new({ zeroed() });
+        let mut guard: Box<CSiftUncommittedGuard> = Box::new(zeroed());
         {
             sift_uncommitted_guard_init(&mut *guard, rel.raw())
         };
@@ -469,7 +469,7 @@ pub fn sql_f2_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             let mut kn = vec![false; nr];
             let mut mn = vec![false; nr];
             let mut dn = vec![false; nr];
-            let mut s: Vec<CStrCell> = vec![{ zeroed() }; nr];
+            let mut s: Vec<CStrCell> = vec![zeroed(); nr];
             {
                 sift_rs_granule_tids_head(&v, nr as c_int, tids2.as_mut_ptr())?;
                 sift_rs_granule_ints(&v, 0, k.as_mut_ptr(), kn.as_mut_ptr())?;

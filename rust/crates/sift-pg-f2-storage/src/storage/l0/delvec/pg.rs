@@ -417,7 +417,7 @@ unsafe fn dv_folds_flush(
                 let mut descs: Vec<*mut CPartDesc> =
                     updated.iter_mut().map(|u| u as *mut CPartDesc).collect();
                 let mut ug = DvUncommittedGuard {
-                    g: { core::mem::zeroed() },
+                    g: core::mem::zeroed(),
                     committed: false,
                     armed: true,
                 };
@@ -585,9 +585,8 @@ pub unsafe fn sift_r3_dv_consolidate_try(
             let Some(parts) = read_parts_vec(rel, &entry, None, None, None, None)? else {
                 return Ok(0);
             };
-            let mem_t = sift_pg_base::guard::host_out(
-                { core::mem::zeroed::<CMemTracker>() },
-                |output, eb| {
+            let mem_t =
+                sift_pg_base::guard::host_out(core::mem::zeroed::<CMemTracker>(), |output, eb| {
                     sift_rs_r3_mem_init(
                         output,
                         c"f2_dv_consolidate".as_ptr(),
@@ -598,8 +597,7 @@ pub unsafe fn sift_r3_dv_consolidate_try(
                         1,
                         eb,
                     )
-                },
-            )?;
+                })?;
             let mut mem = DvMemGuard(mem_t);
             let scratch =
                 { alloc_small_cx(mem.0.root_cx.cast(), c"sift deletion vector fold".as_ptr())? };

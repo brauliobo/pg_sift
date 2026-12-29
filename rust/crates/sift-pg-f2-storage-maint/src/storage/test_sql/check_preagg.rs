@@ -138,13 +138,11 @@ where
             if ns != 0 {
                 let soff = cds[k].cells_off as usize - ns * size_of::<CSiftPreaggSketchSpec>();
                 for i in 0..ns {
-                    sketches[k][i] = {
-                        ptr::read_unaligned(
-                            sec.as_ptr()
-                                .add(soff + i * size_of::<CSiftPreaggSketchSpec>())
-                                .cast::<CSiftPreaggSketchSpec>(),
-                        )
-                    };
+                    sketches[k][i] = ptr::read_unaligned(
+                        sec.as_ptr()
+                            .add(soff + i * size_of::<CSiftPreaggSketchSpec>())
+                            .cast::<CSiftPreaggSketchSpec>(),
+                    );
                 }
             }
             first_vecs[k] = vec![0u32; ngran + 1];
@@ -336,7 +334,7 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
         let (old_ver, new_ver) = (hdr.version, hdr.version - 3);
         let (ncubes, ngran) = (hdr.ncubes as usize, hdr.ngranules as usize);
         let cds = read_cube_descs(sec, hdr.cubes_off, ncubes);
-        let mut v2cd: Vec<CPreaggCubeDescV2> = vec![{ zeroed() }; ncubes];
+        let mut v2cd: Vec<CPreaggCubeDescV2> = vec![zeroed(); ncubes];
         let mut cells: Vec<CPartBuf> = vec![
             CPartBuf {
                 data: ptr::null_mut(),
@@ -561,8 +559,7 @@ pub(super) fn preagg_wire_op(
                 return Err(err_msg("derived preagg index has no SEC_PREAGG part"));
             }
             let mut next = ledger;
-            let mut next_recs: Vec<SiftDerivedRecord> =
-                vec![{ zeroed() }; (ledger.n.max(1)) as usize];
+            let mut next_recs: Vec<SiftDerivedRecord> = vec![zeroed(); (ledger.n.max(1)) as usize];
             next.records = next_recs.as_mut_ptr();
             next.header.total_derived_bytes = 0;
             next.total_slack_bytes = 0;
@@ -628,14 +625,12 @@ pub(super) fn preagg_wire_op(
                     }
                     rec.link.derived_gen = npd.part_gen;
                     check_st(
-                        {
-                            sift_rs_uncommitted_guard_track_part(
-                                &mut guard,
-                                (&raw const npd).cast::<u8>(),
-                                pid,
-                                &mut eb,
-                            )
-                        },
+                        sift_rs_uncommitted_guard_track_part(
+                            &mut guard,
+                            (&raw const npd).cast::<u8>(),
+                            pid,
+                            &mut eb,
+                        ),
                         &eb,
                     )?;
                     rewritten += 1;

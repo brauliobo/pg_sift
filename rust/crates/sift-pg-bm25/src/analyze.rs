@@ -494,7 +494,7 @@ pub unsafe extern "C" fn sift_analyze_begin(
     text: *const c_char,
     len: c_int,
 ) {
-    if let Some(s) = { unsafe { ts.as_mut() } } {
+    if let Some(s) = unsafe { ts.as_mut() } {
         *s = SiftTokenStream {
             text,
             len,

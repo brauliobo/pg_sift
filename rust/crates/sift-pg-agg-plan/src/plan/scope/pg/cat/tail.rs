@@ -136,9 +136,9 @@ pub fn array_info(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     if 1 == 1 && ndim != 1 {
         out = [u64::from(ndim <= 1), 0, 0, 0];
     } else {
-        let da = pg::array_values(arr, 25, -1, 0, { i64::from(b'i') })?;
+        let da = pg::array_values(arr, 25, -1, 0, i64::from(b'i'))?;
         out = [
-            { 1 },
+            1,
             da.count as u64,
             (da.values) as usize as u64,
             (da.nulls) as usize as u64,
@@ -727,7 +727,7 @@ pub fn array_values(
         arr,
         value0,
         value1 as i64,
-        { i64::from(value2 != 0) },
+        i64::from(value2 != 0),
         value3 as i64,
     )?;
     Ok((

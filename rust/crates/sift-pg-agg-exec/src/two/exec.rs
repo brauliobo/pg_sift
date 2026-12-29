@@ -236,8 +236,7 @@ unsafe fn two_reset(st_ptr: *mut PgCustomScanState) {
             };
             st.sorted = ptr::null_mut();
         }
-        for &g in { sift_pg_base::guard::opt_slice(st.arm_groups, st.n_arm_groups.max(0) as usize) }
-        {
+        for &g in sift_pg_base::guard::opt_slice(st.arm_groups, st.n_arm_groups.max(0) as usize) {
             if !g.is_null() {
                 let _ = {
                     super::ops::free_group(g)

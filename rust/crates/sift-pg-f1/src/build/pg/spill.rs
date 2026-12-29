@@ -665,19 +665,17 @@ pub(crate) unsafe fn colb_spill_sample(
                 * u64::from(SIFT_SB_PAGES)) as u32;
             if st < nb {
                 let mut rs: f64 = Default::default();
-                if let Err(e) = {
-                    pg::sample_scan(
-                        heap,
-                        b.index.cast(),
-                        info,
-                        ptr::from_mut(&mut sm).cast(),
-                        st,
-                        SIFT_SB_PAGES.min(nb - st),
-                    )
-                    .map(|value| {
-                        rs = value;
-                    })
-                } {
+                if let Err(e) = pg::sample_scan(
+                    heap,
+                    b.index.cast(),
+                    info,
+                    ptr::from_mut(&mut sm).cast(),
+                    st,
+                    SIFT_SB_PAGES.min(nb - st),
+                )
+                .map(|value| {
+                    rs = value;
+                }) {
                     mcxt_delete(sm.cx);
                     return Err(e);
                 }

@@ -36,7 +36,7 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
                 index,
                 meta: (&raw const meta).cast(),
                 read_cb,
-                out: { core::mem::zeroed::<CDerivedStatusReadOut>() },
+                out: core::mem::zeroed::<CDerivedStatusReadOut>(),
             };
             let is_scope = rel_am(index.cast()) == sift_pdl_scope_am();
             let rel_blocks = i64::from(rel_nblocks(index.cast()));
@@ -79,25 +79,21 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
                 state_str = c"failing".as_ptr();
                 sift_pdl_pg_free_error_data(e)?;
             } else {
-                let hw = i64::from({
-                    crate::host::sift_fsm_effective_high_water(
-                        index,
-                        meta.high_water,
-                        rel_blocks as u32,
-                    )
-                });
-                due_str = {
-                    due_cb(
-                        ctx.out.state,
-                        ctx.out.lagging,
-                        is_scope,
-                        st.reusable_blocks as i64,
-                        hw,
-                        rel_blocks,
-                        tb,
-                        &raw const ctx.out.dirty,
-                    )
-                };
+                let hw = i64::from(crate::host::sift_fsm_effective_high_water(
+                    index,
+                    meta.high_water,
+                    rel_blocks as u32,
+                ));
+                due_str = due_cb(
+                    ctx.out.state,
+                    ctx.out.lagging,
+                    is_scope,
+                    st.reusable_blocks as i64,
+                    hw,
+                    rel_blocks,
+                    tb,
+                    &raw const ctx.out.dirty,
+                );
                 derived_lag = ctx.out.derived_lag;
                 state_str = sift_derived_state_label(ctx.out.state, meta.failures_consec, busy);
             }

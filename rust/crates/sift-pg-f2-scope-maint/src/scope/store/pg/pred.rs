@@ -272,20 +272,19 @@ unsafe fn pred_match(
                 }
                 vws.add(lf as usize)
             };
-            let _da = match {
-                crate::check_status(storage::sift_f2s_pg_pred_match(
-                    i64::from(att),
-                    i64::from(lf),
-                    i64::from(ph),
-                    i64::from(row),
-                    p.cast(),
-                    pr.slot.cast(),
-                    v.cast_mut().cast(),
-                    cv_ptr.cast_mut().cast(),
-                    err,
-                ))
-                .map(|()| ())
-            } {
+            let _da = match crate::check_status(storage::sift_f2s_pg_pred_match(
+                i64::from(att),
+                i64::from(lf),
+                i64::from(ph),
+                i64::from(row),
+                p.cast(),
+                pr.slot.cast(),
+                v.cast_mut().cast(),
+                cv_ptr.cast_mut().cast(),
+                err,
+            ))
+            .map(|()| ())
+            {
                 Ok(a) => a,
                 Err(st_d) => return st_d,
             };

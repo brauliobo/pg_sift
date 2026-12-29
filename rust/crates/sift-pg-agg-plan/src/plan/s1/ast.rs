@@ -483,7 +483,7 @@ pub fn ast_initplan_ok(a0: u64, a1: *mut sift_abi::PgNode) -> Result<u64, SiftEr
 }
 pub fn subplan_paramids(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let pids = field_pointer(a0, FD_SUBPLAN_PARAMIDS);
-    Ok({ list_length(pids.cast()) })
+    Ok(list_length(pids.cast()))
 }
 pub fn ast_list_int(a0: *mut sift_abi::PgNode, i1: i64) -> Result<u64, SiftError> {
     let pids = field_pointer(a0, FD_SUBPLAN_PARAMIDS);
@@ -816,7 +816,7 @@ pub fn subplan_init_is_simple(
 }
 pub fn subplan_param_count(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let pids = field_pointer(a0, FD_SUBPLAN_PARAMIDS);
-    Ok({ list_length(pids.cast()) })
+    Ok(list_length(pids.cast()))
 }
 pub fn subplan_param(a0: *mut sift_abi::PgNode, i1: i64) -> Result<u64, SiftError> {
     let pids = field_pointer(a0, FD_SUBPLAN_PARAMIDS);

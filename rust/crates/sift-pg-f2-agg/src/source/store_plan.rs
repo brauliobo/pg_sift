@@ -335,7 +335,7 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
             return;
         }
         let Some((nstaged, staged)) =
-            ({ crate::leaf::pg_req::staged_deletions(rel.cast(), snap.cast(), err) })
+            crate::leaf::pg_req::staged_deletions(rel.cast(), snap.cast(), err)
         else {
             return;
         };

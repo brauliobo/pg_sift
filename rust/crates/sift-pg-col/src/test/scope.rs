@@ -385,9 +385,9 @@ fn run_tomb_ops(
                     [tc_b2, tc_i1],
                     testing::sift_cm_test_tomb_page,
                     rel.cast(),
-                    u64::from({ (*e).header_blk }),
-                    { sift_cpg_arg_bool(fcinfo, 1) },
-                    { sift_cpg_arg_bool(fcinfo, 2) }
+                    u64::from((*e).header_blk),
+                    sift_cpg_arg_bool(fcinfo, 1),
+                    sift_cpg_arg_bool(fcinfo, 2)
                 )
             }?;
             crate::test::misc::res_row(fcinfo, &[usize::from(tc_b2), tc_i1 as usize], &[false; 2])
@@ -783,8 +783,8 @@ pub(crate) fn sift_cm_scope_probe(
         let r = pg_leaf!(
             testing::sift_cm_test_probe_journals,
             idx,
-            i64::from({ sift_cpg_arg_i32(fcinfo, 1) }),
-            i64::from({ sift_cpg_arg_i32(fcinfo, 2) }),
+            i64::from(sift_cpg_arg_i32(fcinfo, 1)),
+            i64::from(sift_cpg_arg_i32(fcinfo, 2)),
             &mut sc_i3,
             &mut sc_b0
         );
@@ -866,7 +866,7 @@ pub(crate) fn sift_cm_scope_buffer(
         let r = unsafe {
             pg_leaf!(
                 testing::sift_cm_test_wait,
-                i64::from({ sift_cpg_arg_i32(fcinfo, 1) })
+                i64::from(sift_cpg_arg_i32(fcinfo, 1))
             )
         };
         unsafe {

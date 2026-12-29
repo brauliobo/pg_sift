@@ -465,9 +465,7 @@ fn fmt_col_val(vec: &SiftColVecC, k: usize, out: &mut Vec<u8>) -> Result<(), Sif
         } else if vec.store == i32::from(SIFT_COLS_INT) {
             out.extend_from_slice((*vec.i.add(k)).to_string().as_bytes());
         } else if vec.store == i32::from(SIFT_COLS_F4) || vec.store == i32::from(SIFT_COLS_F8) {
-            let c_res = (pg_leaf!([c_res], testing::sift_cm_test_float_output, {
-                *vec.f.add(k)
-            }))?;
+            let c_res = (pg_leaf!([c_res], testing::sift_cm_test_float_output, *vec.f.add(k)))?;
             out.extend_from_slice(CStr::from_ptr(c_res.cast()).to_bytes());
         } else {
             let code = (*vec.codes.add(k)) as usize;

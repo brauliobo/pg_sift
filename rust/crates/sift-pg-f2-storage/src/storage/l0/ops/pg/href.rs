@@ -126,7 +126,7 @@ unsafe fn open_cur_state(
             let natts = { stor_rel_info(index, ptr::null_mut()).count };
             for col in 0..ncols {
                 if *want_cols.add(col) {
-                    let a = i32::from({ (*(*schema).cols.add(col)).attno });
+                    let a = i32::from((*(*schema).cols.add(col)).attno);
                     if a >= 1 && a <= natts {
                         want_att[(a - 1) as usize] = true;
                     }
@@ -162,7 +162,7 @@ unsafe fn open_cur_state(
             isnull: or.entry.cast(),
             f,
             rowcxt: rowcxt.cast(),
-            cells: vec![{ core::mem::zeroed() }; ncols.max(1)],
+            cells: vec![core::mem::zeroed(); ncols.max(1)],
             elem: vec![ptr::null_mut(); ncols.max(1)],
             rb: rb.cast(),
         })
@@ -301,11 +301,9 @@ unsafe extern "C" fn rs_cur_fetch_cb(
         fr.rows = (&raw const tid).cast_mut().cast();
         let res = { fr.flush_result() };
         if let Err(e) = res {
-            return {
-                crate::f2::storage::common::pg_rs_call_out(st.index, false, |_, eb| {
-                    unit_to_status(Err(e.clone()), eb)
-                })
-            };
+            return crate::f2::storage::common::pg_rs_call_out(st.index, false, |_, eb| {
+                unit_to_status(Err(e.clone()), eb)
+            });
         }
         if fr.count != 0 {
             {
@@ -331,7 +329,7 @@ unsafe extern "C" fn rs_cur_hit_cb(
 ) {
     unsafe {
         let (st, tid) = { (&mut *ctx.cast::<RsCurState>(), (*href).ctid) };
-        if let Err(e) = { rs_cur_project(st, &tid, xmin, cmin, 0, ptr::null()) } {
+        if let Err(e) = rs_cur_project(st, &tid, xmin, cmin, 0, ptr::null()) {
             {
                 crate::f2::storage::common::pg_rs_call(st.index, |eb| {
                     unit_to_status(Err(e.clone()), eb)
@@ -375,8 +373,8 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                 sr.mode == SNAPSHOT_MVCC
             };
             let mut vc = RsVisCtx {
-                xc: { core::mem::zeroed() },
-                hc: { core::mem::zeroed() },
+                xc: core::mem::zeroed(),
+                hc: core::mem::zeroed(),
                 snapshot: mvcc,
                 px,
             };

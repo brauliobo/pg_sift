@@ -97,7 +97,8 @@ pub unsafe extern "C" fn sift_agg_scope_add_dim_filter(
 ) -> bool {
     unsafe {
         let mut ok = false;
-        sift_pg_base::ffi_catch_or!((), {
+        sift_pg_base::ffi_catch_or!(
+            (),
             if let Some(plan) = p.as_mut() {
                 pg_regrow_array(
                     &mut plan.spec.dim_filters,
@@ -114,7 +115,7 @@ pub unsafe extern "C" fn sift_agg_scope_add_dim_filter(
                 }
                 ok = true;
             }
-        });
+        );
         ok
     }
 }

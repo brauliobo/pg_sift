@@ -615,22 +615,20 @@ unsafe fn extend_chain_inner(
             unlock_release_buf(buf)
         };
         if rev {
-            *head = {
-                write_chain_pages_inner(WriteChainPagesInnerArgs {
-                    rel,
-                    part_id,
-                    entry,
-                    tv,
-                    key_lo,
-                    head: *head,
-                    pages,
-                    count_pages: true,
-                    flags: waiting,
-                    recs,
-                    n,
-                    commit: true,
-                })?
-            };
+            *head = write_chain_pages_inner(WriteChainPagesInnerArgs {
+                rel,
+                part_id,
+                entry,
+                tv,
+                key_lo,
+                head: *head,
+                pages,
+                count_pages: true,
+                flags: waiting,
+                recs,
+                n,
+                commit: true,
+            })?;
             return Ok(n);
         }
         let page = { meta_new_inner(rel, ptr::null_mut())? };

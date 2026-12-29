@@ -347,12 +347,10 @@ pub(crate) fn nonstrict(node: PgPtr) -> Result<u64, SiftError> {
 }
 
 pub(crate) fn type_support(node: u64) -> Result<u64, SiftError> {
-    Ok({
-        u64::from(datum::type_native(node as u32)?)
-            | (u64::from(type_generic(node as u32)?) << 1)
-            | (u64::from(sift_dkey_datum_type(node as u32)) << 2)
-            | (u64::from(genkey_supported(node as u32)?) << 3)
-    })
+    Ok(u64::from(datum::type_native(node as u32)?)
+        | (u64::from(type_generic(node as u32)?) << 1)
+        | (u64::from(sift_dkey_datum_type(node as u32)) << 2)
+        | (u64::from(genkey_supported(node as u32)?) << 3))
 }
 
 pub(crate) fn external_param(

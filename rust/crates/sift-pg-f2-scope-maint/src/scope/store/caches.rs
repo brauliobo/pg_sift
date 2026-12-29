@@ -166,16 +166,18 @@ fn try_with_memo<R>(f: impl FnOnce(&mut MemoState) -> R) -> Option<R> {
     })
 }
 unsafe extern "C" fn memo_oldest_cb(_ctx: *mut c_void) -> u64 {
-    crate::ffi_catch_or!(u64::MAX, {
+    crate::ffi_catch_or!(
+        u64::MAX,
         try_with_memo(|st| unsafe { sift_pin_cache_oldest((&raw mut *st.cache).cast()) })
             .unwrap_or(u64::MAX)
-    })
+    )
 }
 unsafe extern "C" fn memo_evict_one_cb(_ctx: *mut c_void) -> bool {
-    crate::ffi_catch_or!(false, {
+    crate::ffi_catch_or!(
+        false,
         try_with_memo(|st| unsafe { sift_pin_cache_evict_one((&raw mut *st.cache).cast()) })
             .unwrap_or(false)
-    })
+    )
 }
 unsafe extern "C" fn memo_evict_all_cb(_ctx: *mut c_void) {
     crate::ffi_catch_or!((), {
@@ -185,10 +187,11 @@ unsafe extern "C" fn memo_evict_all_cb(_ctx: *mut c_void) {
     });
 }
 unsafe extern "C" fn memo_bytes_cb(_ctx: *mut c_void) -> usize {
-    crate::ffi_catch_or!(0, {
+    crate::ffi_catch_or!(
+        0,
         try_with_memo(|st| unsafe { sift_pin_cache_bytes((&raw mut *st.cache).cast()) })
             .unwrap_or(0)
-    })
+    )
 }
 unsafe extern "C" fn memo_invalidate_cb(_hash: u32) {
     crate::ffi_catch_or!((), {

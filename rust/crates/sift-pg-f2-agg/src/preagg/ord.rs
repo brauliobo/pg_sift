@@ -167,7 +167,7 @@ unsafe fn f2_table_datum_err(
             if { (*def).r#type } == SIFT_COLT_NUMERIC {
                 let old = { f2_mcxt_switch(cx.cast()) };
                 let mut req = expr::F2AsKeyNumeric {
-                    scale: i32::from({ (*def).scale }),
+                    scale: i32::from((*def).scale),
                     key: iv,
                     ..Default::default()
                 };
@@ -202,7 +202,7 @@ unsafe fn f2_table_datum_err(
             let mut req = expr::F2AsBareDatum {
                 type_id: typid,
                 view: ({ *c.s.add(ru) }.cast_mut()).cast(),
-                row: { *c.slen.add(ru) },
+                row: *c.slen.add(ru),
                 context: (cx).cast(),
                 ..Default::default()
             };

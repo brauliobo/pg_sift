@@ -83,14 +83,12 @@ unsafe fn add_arm(
         }?;
         let arm_no = t.narms + 1;
         if !usable_value {
-            return {
-                refused(
-                    t,
-                    AGG_REFUSE_TWO_ARMS,
-                    &format!("arm {arm_no} is not a sub-select the outer statement reads alone"),
-                    eb,
-                )
-            };
+            return refused(
+                t,
+                AGG_REFUSE_TWO_ARMS,
+                &format!("arm {arm_no} is not a sub-select the outer statement reads alone"),
+                eb,
+            );
         }
         let shape = sift_agg_two::plan_cost::check_arm_query_shape(
             sift_agg_two::plan_cost::CheckArmQueryShapeArgs {
@@ -107,47 +105,39 @@ unsafe fn add_arm(
             },
         );
         if shape == 1 {
-            return {
-                refused(
-                    t,
-                    AGG_REFUSE_TWO_ARMS,
-                    &format!(
-                        "arm {arm_no} is not an aggregate (it has DISTINCT, windows, grouping sets or no GROUP BY)"
-                    ),
-                    eb,
-                )
-            };
+            return refused(
+                t,
+                AGG_REFUSE_TWO_ARMS,
+                &format!(
+                    "arm {arm_no} is not an aggregate (it has DISTINCT, windows, grouping sets or no GROUP BY)"
+                ),
+                eb,
+            );
         }
         if shape == 2 {
-            return {
-                refused(
-                    t,
-                    AGG_REFUSE_TWO_ARMS,
-                    &format!("arm {arm_no} has an OFFSET 0 optimization fence"),
-                    eb,
-                )
-            };
+            return refused(
+                t,
+                AGG_REFUSE_TWO_ARMS,
+                &format!("arm {arm_no} has an OFFSET 0 optimization fence"),
+                eb,
+            );
         }
         if shape == 3 {
-            return {
-                refused(
-                    t,
-                    AGG_REFUSE_TWO_ARMS,
-                    &format!("arm {arm_no} has LIMIT without ORDER BY"),
-                    eb,
-                )
-            };
+            return refused(
+                t,
+                AGG_REFUSE_TWO_ARMS,
+                &format!("arm {arm_no} has LIMIT without ORDER BY"),
+                eb,
+            );
         }
         let sub = subroot;
         if path.is_null() {
-            return {
-                refused(
-                    t,
-                    AGG_REFUSE_TWO_ARMS,
-                    &format!("arm {arm_no} has no usable aggregate path"),
-                    eb,
-                )
-            };
+            return refused(
+                t,
+                AGG_REFUSE_TWO_ARMS,
+                &format!("arm {arm_no} has no usable aggregate path"),
+                eb,
+            );
         }
         if is_sift {
             t.candidate = true;
@@ -167,16 +157,12 @@ unsafe fn add_arm(
             }?;
             let target_expr = tle_target_expr;
             if target_expr.is_null() {
-                return {
-                    refused(
-                        t,
-                        AGG_REFUSE_TWO_ARMS,
-                        &format!(
-                            "arm {arm_no} is not a sub-select the outer statement reads alone"
-                        ),
-                        eb,
-                    )
-                };
+                return refused(
+                    t,
+                    AGG_REFUSE_TWO_ARMS,
+                    &format!("arm {arm_no} is not a sub-select the outer statement reads alone"),
+                    eb,
+                );
             }
             cols = {
                 let target_expr = tle_target_expr;
@@ -229,14 +215,12 @@ unsafe fn collect_arms(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if pg_bms_is_member(parent_rti as c_int, *visited) {
-            return {
-                refused(
-                    t,
-                    AGG_REFUSE_TWO_ARMS,
-                    "the UNION ALL arms contain a cycle",
-                    eb,
-                )
-            };
+            return refused(
+                t,
+                AGG_REFUSE_TWO_ARMS,
+                "the UNION ALL arms contain a cycle",
+                eb,
+            );
         }
         *visited = { pg_bms_add_member(*visited, parent_rti as c_int, eb) }?;
         let mut arl = core::ptr::null_mut();
@@ -273,16 +257,12 @@ unsafe fn collect_arms(
             found = true;
             if !valid_child {
                 let arm_no = t.narms + 1;
-                return {
-                    refused(
-                        t,
-                        AGG_REFUSE_TWO_ARMS,
-                        &format!(
-                            "arm {arm_no} is not a sub-select the outer statement reads alone"
-                        ),
-                        eb,
-                    )
-                };
+                return refused(
+                    t,
+                    AGG_REFUSE_TWO_ARMS,
+                    &format!("arm {arm_no} is not a sub-select the outer statement reads alone"),
+                    eb,
+                );
             }
             let child_rti = child_index as u32;
             if inherited {
@@ -443,14 +423,12 @@ pub unsafe fn compile_keys(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
             };
             if !ok {
                 let knum = nkeys + 1;
-                return {
-                    refused(
-                        t,
-                        AGG_REFUSE_KEY,
-                        &format!("the outer key {knum} is not one the node groups by"),
-                        eb,
-                    )
-                };
+                return refused(
+                    t,
+                    AGG_REFUSE_KEY,
+                    &format!("the outer key {knum} is not one the node groups by"),
+                    eb,
+                );
             }
             {
                 (*t.spec).nkeys += 1
@@ -524,14 +502,12 @@ pub unsafe fn compile_sets(t: &mut CTwoPlan, eb: *mut SiftErrBuf) -> Result<bool
             }
             let mut mask = 0u32;
             if !{ sift_rs_two_build_set_mask(&idxs, &mut mask) } {
-                return {
-                    refused(
-                        t,
-                        AGG_REFUSE_KEY,
-                        "a grouping set of the outer statement is not over its keys",
-                        eb,
-                    )
-                };
+                return refused(
+                    t,
+                    AGG_REFUSE_KEY,
+                    "a grouping set of the outer statement is not over its keys",
+                    eb,
+                );
             }
             {
                 let at = (*t.spec).nsets as usize;
@@ -759,16 +735,12 @@ pub unsafe fn compile_aggs(
             };
             if !ok {
                 let num = idx + 1;
-                return {
-                    refused(
-                        t,
-                        AGG_REFUSE_AGGREGATE,
-                        &format!(
-                            "the outer aggregate {num} is not one the node folds the cells into"
-                        ),
-                        eb,
-                    )
-                };
+                return refused(
+                    t,
+                    AGG_REFUSE_AGGREGATE,
+                    &format!("the outer aggregate {num} is not one the node folds the cells into"),
+                    eb,
+                );
             }
             {
                 super::ops::add_target(&mut t.scan_tlist, n.cast())

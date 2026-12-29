@@ -208,7 +208,7 @@ fn write_stream_impl(
     unsafe {
         let nsec = secs.len();
         let npages = payload_pages(stream_bytes);
-        let mut crc = vec![{ sift_r3_pf_crc_init() }; nsec.max(1)];
+        let mut crc = vec![sift_r3_pf_crc_init(); nsec.max(1)];
         let holdoff = sift_r3_pf_holdoff_count();
         let cx = sift_r3_mcxt_current();
         let mut bw = ptr::null_mut();

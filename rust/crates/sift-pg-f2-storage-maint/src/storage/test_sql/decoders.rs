@@ -222,7 +222,7 @@ fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftEr
         let mut row_ptr = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
         check_st(
-            { sift_rs_row_pack_row(blk.cast(), 0, &mut row_ptr, &mut eb) },
+            sift_rs_row_pack_row(blk.cast(), 0, &mut row_ptr, &mut eb),
             &eb,
         )?;
         let mut cell = [0u64; 5];

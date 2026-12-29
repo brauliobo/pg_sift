@@ -209,7 +209,7 @@ pub fn copy_transition_value(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Resul
     pack!(
         ap,
         p = [a0, a1, a2 as usize as *mut PgNode].map(|p| p.cast::<c_void>()),
-        u[1] = [{ a2 }, { 0 }, 0],
+        u[1] = [a2, 0, 0],
         i = [0, 0]
     );
     Ok(op_e(operations::star_build, 1, ap)?.action)
@@ -250,7 +250,7 @@ pub fn set_transition_argument(
     pack!(
         ap,
         p = [a0, a1, a2 as usize as *mut PgNode].map(|p| p.cast::<c_void>()),
-        u[1] = [{ a2 }, { a3 }, a4],
+        u[1] = [a2, a3, a4],
         i = [1, 0]
     );
     op_e(operations::star_build, 1, ap)?;
@@ -266,7 +266,7 @@ pub fn call_transition(
     pack!(
         ap,
         p = [a0, a1, a2 as usize as *mut PgNode].map(|p| p.cast::<c_void>()),
-        u[1] = [{ a2 }, { 0 }, 0],
+        u[1] = [a2, 0, 0],
         i = [2, a5 as i64]
     );
     op_e(operations::star_build, 1, ap)?;
@@ -284,7 +284,7 @@ pub fn call_combine(
     pack!(
         ap,
         p = [a0, a1, a2 as usize as *mut PgNode].map(|p| p.cast::<c_void>()),
-        u[1] = [{ a3 }, { a4 }, a4],
+        u[1] = [a3, a4, a4],
         i = [3, a5 as i64]
     );
     op_e(operations::star_build, 1, ap)?;
@@ -300,7 +300,7 @@ pub fn begin_final_call(
     pack!(
         ap,
         p = [a0, a1, a2 as usize as *mut PgNode].map(|p| p.cast::<c_void>()),
-        u[1] = [{ 0 }],
+        u[1] = [0],
         i = [0]
     );
     let r = op_e(operations::star_build, 2, ap)?;

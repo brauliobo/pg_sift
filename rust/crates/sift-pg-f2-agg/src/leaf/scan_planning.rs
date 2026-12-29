@@ -295,10 +295,9 @@ pub unsafe fn sift_f2as_pg_store_pf_granule_wanted(
         if !mask.is_null() && { scan_mask_empty_rs(mask, c_int::from(gd.nrows)) } {
             return false;
         }
-        if {
-            (*o).tid_range
-                && sift_f2_tid_range_excludes((*o).tid_lo, (*o).tid_hi, hcd, gd.tid_min, gd.tid_max)
-        } {
+        if (*o).tid_range
+            && sift_f2_tid_range_excludes((*o).tid_lo, (*o).tid_hi, hcd, gd.tid_min, gd.tid_max)
+        {
             return false;
         }
         let bridge = { (*o).bridge };

@@ -25,7 +25,7 @@ pub(crate) unsafe fn sift_pg_ps_pack_ints(
     unsafe {
         let mut ints: *mut c_void = ptr::null_mut();
         for i in 0..n as usize {
-            let mut ap = leaf::primitives::LappendInt::new({ *vals.add(i) }, ints.cast());
+            let mut ap = leaf::primitives::LappendInt::new(*vals.add(i), ints.cast());
             if { ap.call(err) } != SiftStatus::Ok {
                 return ptr::null_mut();
             }
@@ -101,9 +101,9 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
             oid2: { pg_list_nth_int(a_list.cast(), 3) } as u32,
             oid3: { pg_list_nth_int(a_list.cast(), 5) } as u32,
             arg0: sk.cast(),
-            index0: { pg_list_nth_int(a_list.cast(), 4) },
-            index1: { pg_list_nth_int(a_list.cast(), 0) },
-            index2: { pg_list_nth_int(a_list.cast(), 1) },
+            index0: pg_list_nth_int(a_list.cast(), 4),
+            index1: pg_list_nth_int(a_list.cast(), 0),
+            index2: pg_list_nth_int(a_list.cast(), 1),
             value0: v,
         };
         {
@@ -322,9 +322,10 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
                 need = pv.arg0.cast();
                 let nri = { sift_pg_f2_storage::storage::leaf::pg_list_len(sh.arg3.cast()) };
                 for i in 0..nri {
-                    let mut rc = leaf::custom_scan::ContainVolatileFunctions::new({
-                        pg_list_nth(sh.arg3.cast(), i)
-                    });
+                    let mut rc = leaf::custom_scan::ContainVolatileFunctions::new(pg_list_nth(
+                        sh.arg3.cast(),
+                        i,
+                    ));
                     if { rc.call(err) } != SiftStatus::Ok {
                         return false;
                     }
@@ -470,9 +471,8 @@ pub(crate) unsafe fn sift_pg_ps_plan_op(
                 true
             }
             _ => {
-                let mut a = leaf::primitives::GetAtttype::new(7, { *a0.cast::<u32>() }, {
-                    *c0.cast::<c_int>()
-                });
+                let mut a =
+                    leaf::primitives::GetAtttype::new(7, *a0.cast::<u32>(), *c0.cast::<c_int>());
                 if { a.call(err) } != SiftStatus::Ok {
                     return false;
                 }

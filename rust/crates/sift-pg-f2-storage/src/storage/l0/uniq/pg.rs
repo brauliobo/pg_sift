@@ -297,7 +297,7 @@ unsafe fn slab_key_fp_cb(arg: *mut c_void, slot: *mut c_void) -> u64 {
         match res {
             Ok(fp) => fp,
             Err(e) => {
-                if let Some(eb) = { s.err.as_mut() } {
+                if let Some(eb) = s.err.as_mut() {
                     e.write_to_buf(eb);
                 }
                 s.status = e.status();
@@ -326,7 +326,7 @@ pub(super) unsafe fn eq_keys(
                 part_id: if nl { INVALID_OID } else { k.eq_fn_oid[i] },
                 ..Default::default()
             };
-            r.value = if nl { 0 } else { ({ *values.add(i) }) as u64 };
+            r.value = if nl { 0 } else { (*values.add(i)) as u64 };
             r.index = keys_buf.cast();
             {
                 r.publish_result()?
@@ -724,7 +724,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
             let pin = pr.key;
             let mut cxr = UniqueIndex {
                 mode: 4,
-                index: { sift_r3_mcxt_current().cast() },
+                index: sift_r3_mcxt_current().cast(),
                 heap: c"sift unique part keys".as_ptr().cast_mut().cast(),
                 ..Default::default()
             };
@@ -754,7 +754,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
                     if !room {
                         break;
                     }
-                    let nrows = u32::from({ (*gdir.add(g as usize)).nrows });
+                    let nrows = u32::from((*gdir.add(g as usize)).nrows);
                     let mut tr = sift_pg_base::req!(UniqueIndex; kind: 10, index: index.cast(), heap: part.cast(), key: gdir.cast_mut().cast(), oid: g);
                     {
                         tr.publish_result()?
@@ -762,7 +762,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
                     let addr = tr.key.cast::<u64>();
                     let mut tids = vec![CItemPointerData::default(); nrows.max(1) as usize];
                     for i in 0..nrows as usize {
-                        tid_set(&mut tids[i], { *addr.add(i) });
+                        tid_set(&mut tids[i], *addr.add(i));
                     }
                     {
                         sift_pg_base::guard::call_host(|__err| {
@@ -821,7 +821,7 @@ pub unsafe fn sift_r3_uniq_read_part_sec_try(
             let mut sr = UniqueIndex {
                 kind: 11,
                 index: index.cast(),
-                heap: ({ pp.part() }).cast(),
+                heap: (pp.part()).cast(),
                 ..Default::default()
             };
             let sres = { sr.publish_result() };

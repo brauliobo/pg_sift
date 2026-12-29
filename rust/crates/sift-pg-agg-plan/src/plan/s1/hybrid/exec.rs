@@ -177,7 +177,7 @@ pub fn index_quals(a0: *mut sift_abi::PgNode, a2: u64) -> Result<*mut sift_abi::
     pack!(
         ap,
         p = [a0, p_u64::<c_void>(a2).cast()],
-        u[1] = [2, 2, { a2 }],
+        u[1] = [2, 2, a2],
         i = [9]
     );
     let r = op_e(operations::star_exec, 4, ap)?;
@@ -305,7 +305,7 @@ pub fn table_quals(a0: *mut sift_abi::PgNode, a2: u64) -> Result<(), SiftError> 
     pack!(
         ap,
         p = [a0, p_u64::<c_void>(a2).cast()],
-        u[1] = [2, 1, { a2 }],
+        u[1] = [2, 1, a2],
         i = [9]
     );
     op_e(operations::star_exec, 4, ap)?;
@@ -336,7 +336,7 @@ pub fn scan_quals(
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     out[0] = {
-        pack!(ap, p = [a0, a2], u[1] = [2, 0, { a3 }], i = [9]);
+        pack!(ap, p = [a0, a2], u[1] = [2, 0, a3], i = [9]);
         let r = op_e(operations::star_exec, 4, ap)?;
         out[1] = (r.state) as usize as u64;
         r.action
@@ -438,7 +438,7 @@ pub fn index_scan_keys(
         pack!(
             ap,
             p = [a0, a3, a3, ptr::null_mut(), ptr::null_mut()],
-            u[1] = [0, { a2 }, a4],
+            u[1] = [0, a2, a4],
             i = [8]
         );
         let r = op_e(operations::star_exec, 4, ap)?;
@@ -460,7 +460,7 @@ pub fn array_query_step(
         pack!(
             ap,
             p = [a0, a2, a3, a4, a5],
-            u[1] = [1, { (a4) as usize as u64 }, (a4) as usize as u64],
+            u[1] = [1, (a4) as usize as u64, (a4) as usize as u64],
             i = [8]
         );
         let r = op_e(operations::star_exec, 4, ap)?;
@@ -479,12 +479,7 @@ pub fn array_query_finish(
     let mut out = [0u64; 4];
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     out[0] = {
-        pack!(
-            ap,
-            p = [a0, a2, a3, a5, a5],
-            u[1] = [2, { a4 }, a4],
-            i = [8]
-        );
+        pack!(ap, p = [a0, a2, a3, a5, a5], u[1] = [2, a4, a4], i = [8]);
         let r = op_e(operations::star_exec, 4, ap)?;
         out[1..3].copy_from_slice(&[r.value, r.flags]);
         r.action

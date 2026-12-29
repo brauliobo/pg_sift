@@ -65,28 +65,22 @@ pub(crate) unsafe fn sift_pg_w4_v3_remap_run(
             }
         }));
         let d = &*diff;
-        crate::try_status!({
-            storage::sift_f2s_pg_u64set_init(
-                retired_set.as_mut_ptr().cast(),
-                u64::from(d.nretired.max(4)),
-                err,
-            )
-        });
-        crate::try_status!({
-            storage::sift_f2s_pg_u64set_init(
-                added_set.as_mut_ptr().cast(),
-                u64::from(d.nadded.max(4)),
-                err,
-            )
-        });
+        crate::try_status!(storage::sift_f2s_pg_u64set_init(
+            retired_set.as_mut_ptr().cast(),
+            u64::from(d.nretired.max(4)),
+            err,
+        ));
+        crate::try_status!(storage::sift_f2s_pg_u64set_init(
+            added_set.as_mut_ptr().cast(),
+            u64::from(d.nadded.max(4)),
+            err,
+        ));
         for i in 0..d.nretired as usize {
-            crate::try_status!({
-                storage::sift_f2s_pg_u64set_add(
-                    retired_set.as_mut_ptr().cast(),
-                    *d.retired.add(i),
-                    err,
-                )
-            });
+            crate::try_status!(storage::sift_f2s_pg_u64set_add(
+                retired_set.as_mut_ptr().cast(),
+                *d.retired.add(i),
+                err,
+            ));
         }
         for i in 0..d.nadded as usize {
             crate::try_status!(storage::sift_f2s_pg_u64set_add(

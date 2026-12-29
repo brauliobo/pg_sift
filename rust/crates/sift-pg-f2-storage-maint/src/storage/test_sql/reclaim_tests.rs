@@ -52,7 +52,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         let mut stage_ptr = ptr::null_mut();
         let mut eb = SiftErrBuf::default();
         check_st(
-            { sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), &mut stage_ptr, &mut eb) },
+            sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), &mut stage_ptr, &mut eb),
             &eb,
         )?;
         {
@@ -68,7 +68,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         while i >= 0 {
             let k = base + i64::from(i) * step;
             let (mv, _mn, dv, _dn, sv, _sn) = gen_row(0, k);
-            let mut cells: [CCell; 4] = { zeroed() };
+            let mut cells: [CCell; 4] = zeroed();
             cells[0].i = k;
             cells[1].s = sv.as_ptr().cast();
             cells[1].slen = sv.len() as u32;
@@ -81,18 +81,16 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
                 ..CStageBy::default()
             };
             check_st(
-                {
-                    sift_r3_stage_add(SiftR3StageAddArgs {
-                        rel: rel.raw(),
-                        st: stage_ptr,
-                        key: key.as_ptr(),
-                        tid: make_tid(tid_base, i),
-                        by,
-                        cells: cells.as_ptr().cast(),
-                        elem: ptr::null(),
-                        err: &mut eb,
-                    })
-                },
+                sift_r3_stage_add(SiftR3StageAddArgs {
+                    rel: rel.raw(),
+                    st: stage_ptr,
+                    key: key.as_ptr(),
+                    tid: make_tid(tid_base, i),
+                    by,
+                    cells: cells.as_ptr().cast(),
+                    elem: ptr::null(),
+                    err: &mut eb,
+                }),
                 &eb,
             )?;
             i -= 1;
@@ -136,24 +134,22 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let mut eb = SiftErrBuf::default();
         let mut found_slab = false;
         check_st(
-            {
-                sift_r3_l0_slab_read_full(
-                    rel.raw(),
-                    e.part_id,
-                    l0_head,
-                    rb.cast(),
-                    (&raw const spec),
-                    snap,
-                    SiftR3L0SlabReadFullArgs {
-                        tid: 0,
-                        want_cols: ptr::null(),
-                        pages: &mut pages,
-                        npages: &mut np,
-                        out: &mut found_slab,
-                        err: &mut eb,
-                    },
-                )
-            },
+            sift_r3_l0_slab_read_full(
+                rel.raw(),
+                e.part_id,
+                l0_head,
+                rb.cast(),
+                (&raw const spec),
+                snap,
+                SiftR3L0SlabReadFullArgs {
+                    tid: 0,
+                    want_cols: ptr::null(),
+                    pages: &mut pages,
+                    npages: &mut np,
+                    out: &mut found_slab,
+                    err: &mut eb,
+                },
+            ),
             &eb,
         )?;
         let nrows = { (*rb).n };
@@ -281,14 +277,12 @@ pub fn sql_f2_dv_append(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             }?;
             if !append.is_null() {
                 check_st(
-                    {
-                        sift_r3_dv_write_delta(
-                            rel.raw(),
-                            (&raw const d).cast::<CPartDesc>(),
-                            append,
-                            &mut eb,
-                        )
-                    },
+                    sift_r3_dv_write_delta(
+                        rel.raw(),
+                        (&raw const d).cast::<CPartDesc>(),
+                        append,
+                        &mut eb,
+                    ),
                     &eb,
                 )?;
             }
@@ -468,7 +462,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         low.v_bits = i64::MIN as u64;
         let mut last: CColValue = { zeroed() };
         last.v_bits = last_val as u64;
-        let mut preds: [CColPred; 33] = { zeroed() };
+        let mut preds: [CColPred; 33] = zeroed();
         for (k, p) in preds.iter_mut().enumerate() {
             p.op = F2T_COL_CMP_GE;
             p.nvals = 1;

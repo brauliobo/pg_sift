@@ -103,20 +103,16 @@ pub(crate) unsafe fn ctree_verify_part(
         let part_gen = { (*part.cast::<PartHdrPrefix>()).part_gen };
         let mut m: SiftScopeMetaC = { core::mem::zeroed() };
         let mut opened = false;
-        crate::try_status!({
-            sift_pg_base::guard::run_ffi(err, || {
-                sift_rs_f2b_scope_open_part(rel, part, (&raw mut m).cast(), 0, &mut opened)
-            })
-        });
+        crate::try_status!(sift_pg_base::guard::run_ffi(err, || {
+            sift_rs_f2b_scope_open_part(rel, part, (&raw mut m).cast(), 0, &mut opened)
+        }));
         if !opened {
-            return {
-                sift_pg_seg_corrupt(
-                    rel,
-                    part_gen,
-                    c"The scope summary does not open.".as_ptr(),
-                    err,
-                )
-            };
+            return sift_pg_seg_corrupt(
+                rel,
+                part_gen,
+                c"The scope summary does not open.".as_ptr(),
+                err,
+            );
         }
         let r = { &mut *m.chunk_reader.cast::<CScopeChunkReader>() };
         r.verify = true;
@@ -201,14 +197,12 @@ pub(crate) unsafe fn ctree_verify_part(
         }
         if !ok_dset || !ok_grp {
             let _ = { sift_rs_f2a_scope_meta_close(&mut m, err) };
-            return {
-                sift_pg_seg_corrupt(
-                    rel,
-                    part_gen,
-                    c"Invalid scope optional stream directory.".as_ptr(),
-                    err,
-                )
-            };
+            return sift_pg_seg_corrupt(
+                rel,
+                part_gen,
+                c"Invalid scope optional stream directory.".as_ptr(),
+                err,
+            );
         }
         sift_rs_f2a_scope_meta_close(&mut m, err)
     }
@@ -261,20 +255,21 @@ pub(crate) unsafe fn syn_collect(
         let Some(root) = root_rec else {
             return SiftStatus::Ok;
         };
-        let scratch = match {
-            crate::f2::scope::store::common::mcxt_create_child(
-                c"sift scope plan synopsis",
-                true,
-                err,
-            )
-        } {
+        let scratch = match crate::f2::scope::store::common::mcxt_create_child(
+            c"sift scope plan synopsis",
+            true,
+            err,
+        ) {
             Ok(c) => c,
             Err(st) => return st,
         };
         let old_cx = { sift_pg_mcxt_switch(scratch) };
-        let mut meta = match {
-            super::dj_rt::open_desc_lazy(index, root.part.header_blk, root.part.part_gen, err)
-        } {
+        let mut meta = match super::dj_rt::open_desc_lazy(
+            index,
+            root.part.header_blk,
+            root.part.part_gen,
+            err,
+        ) {
             Ok(m) => m,
             Err(st) => {
                 let _ = { sift_pg_mcxt_switch(old_cx) };
@@ -420,18 +415,16 @@ pub(crate) unsafe fn syn_apply(
 ) -> SiftStatus {
     unsafe {
         if !has_syn {
-            return {
-                sift_pg_col_meta_tail_apply(SiftPgColMetaTailApplyArgs {
-                    page,
-                    compat_bit: SIFT_F25_SCOPE_SYNOPSIS,
-                    mask: SIFT_META_TAIL_SYNOPSIS_MASK,
-                    data: ptr::null_mut(),
-                    len: 0,
-                    crc_off: 0,
-                    crc_from: 0,
-                    err,
-                })
-            };
+            return sift_pg_col_meta_tail_apply(SiftPgColMetaTailApplyArgs {
+                page,
+                compat_bit: SIFT_F25_SCOPE_SYNOPSIS,
+                mask: SIFT_META_TAIL_SYNOPSIS_MASK,
+                data: ptr::null_mut(),
+                len: 0,
+                crc_off: 0,
+                crc_from: 0,
+                err,
+            });
         }
         let (m, mut out) = { (&*sift_pg_page_col_meta(page.cast_const().cast()), *syn) };
         out.hdr.derived_link_gen = m.derived_link_gen;
@@ -585,14 +578,14 @@ pub(crate) unsafe fn syn_fill_layout_apply(
         }
         if syn.hdr.nrings > 0 && time_leaf >= 0 && time_leaf < ncols {
             let attno = i32::from(cols[time_leaf as usize].attno);
-            crate::try_status!({ sift_pg_bms_add_member((*rings).cast(), attno, rings, err) });
+            crate::try_status!(sift_pg_bms_add_member((*rings).cast(), attno, rings, err));
         }
         let lim = usize::from(syn.hdr.nrings).min(usize::from(SIFT_SCOPE_TOPK_RINGS_CAP));
         for q in 1..lim {
             let lf = i32::from(syn.hdr.ring_leaf[q - 1]);
             if lf >= 0 && lf < ncols {
                 let attno = i32::from(cols[lf as usize].attno);
-                crate::try_status!({ sift_pg_bms_add_member((*rings).cast(), attno, rings, err) });
+                crate::try_status!(sift_pg_bms_add_member((*rings).cast(), attno, rings, err));
             }
         }
         {

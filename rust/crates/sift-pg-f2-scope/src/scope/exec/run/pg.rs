@@ -178,14 +178,12 @@ pub unsafe fn list_int_pair(l: *const c_void, idx: i32) -> (i32, i32) {
     unsafe {
         let pair = { list_nth(l.cast(), idx) };
         if { node_view(pair.cast(), false).kind } != 8 {
-            return {
-                (
-                    pg_list_nth_int(pair.cast(), 0),
-                    pg_list_nth_int(pair.cast(), 1),
-                )
-            };
+            return (
+                pg_list_nth_int(pair.cast(), 0),
+                pg_list_nth_int(pair.cast(), 1),
+            );
         }
-        let integer = |i| primitive::IntVal::new({ list_nth(pair.cast(), i).cast() });
+        let integer = |i| primitive::IntVal::new(list_nth(pair.cast(), i).cast());
         let first = { integer(0).query().index0 };
         let (status, second) = { integer(1).with_status(ptr::null_mut()) };
         (first, if status.is_ok() { second.index0 } else { 0 })

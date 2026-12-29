@@ -26,7 +26,7 @@ pub unsafe fn sift_rs_fst_builder_drop(b: *mut RsFstBuilder) {
     }
 }
 pub unsafe fn sift_rs_fst_builder_set_hash(b: *mut RsFstBuilder, fn_ptr: SiftFstHashFn) {
-    if let Some(builder) = { unsafe { b.as_mut() } } {
+    if let Some(builder) = unsafe { b.as_mut() } {
         builder.hash_fn = fn_ptr;
     }
 }

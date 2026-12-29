@@ -277,10 +277,8 @@ pub(crate) unsafe fn u_pg_json_exc(
         let payload = pay.cast_mut().cast();
         match mode {
             1 => {
-                return {
-                    scan::AggJsonExceptionRaise::new(typid, len, jcast, payload, cx.cast())
-                        .call(err)
-                };
+                return scan::AggJsonExceptionRaise::new(typid, len, jcast, payload, cx.cast())
+                    .call(err);
             }
             2 => {
                 let (status, conversion) = { scan::JsonFloatInt::new(typid, fin).with_status(err) };
@@ -433,7 +431,7 @@ pub(crate) unsafe fn u_pg_doc_payload(
         let mut found = false;
         let mut st = SiftStatus::Ok;
         if !jb.is_null() {
-            let vsz = ({ *jb.cast::<u32>() }) >> 2;
+            let vsz = (*jb.cast::<u32>()) >> 2;
             let mut pm = leaf::custom_scan::AggJsonPayloadMember::new(
                 vsz,
                 jb.cast(),

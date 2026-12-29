@@ -253,7 +253,7 @@ pub(crate) fn attr_array_set_impl(
         if ns[i] {
             saw_null = true;
         } else {
-            vals.push({ bm25a_attr_datum(elemtype, es[i]) });
+            vals.push(bm25a_attr_datum(elemtype, es[i]));
         }
     }
     unsafe {

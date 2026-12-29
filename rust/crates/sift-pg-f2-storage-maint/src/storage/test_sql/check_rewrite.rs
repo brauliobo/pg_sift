@@ -94,22 +94,20 @@ fn rewrite_dicts_unsorted(
         let mut used_dict = false;
         let mut eb = SiftErrBuf::zero();
         check_st(
-            {
-                sift_pg_base::guard::run_ffi(&mut eb, || {
-                    sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
-                        off: off.as_ptr(),
-                        bytes: bytes.as_ptr().cast(),
-                        n: dn as u32,
-                        pol: &pol,
-                        scan: ptr::null_mut(),
-                        cdict: ptr::null(),
-                        used_dict_out: &mut used_dict,
-                        out_ptr: &mut blob_ptr,
-                        out_len: &mut blob_len,
-                        out_cap: &mut blob_cap,
-                    })
+            sift_pg_base::guard::run_ffi(&mut eb, || {
+                sift_rs_cc_encode_strs(SiftRsCcEncodeStrsArgs {
+                    off: off.as_ptr(),
+                    bytes: bytes.as_ptr().cast(),
+                    n: dn as u32,
+                    pol: &pol,
+                    scan: ptr::null_mut(),
+                    cdict: ptr::null(),
+                    used_dict_out: &mut used_dict,
+                    out_ptr: &mut blob_ptr,
+                    out_len: &mut blob_len,
+                    out_cap: &mut blob_cap,
                 })
-            },
+            }),
             &eb,
         )?;
         let blob = {

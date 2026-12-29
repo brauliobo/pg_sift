@@ -380,7 +380,7 @@ pub(crate) unsafe fn pa_call_gran_sink_impl(
         let offer = CSiftF2GranOffer {
             rel,
             part: pin_ref.part,
-            desc: { (*state).part.cast::<CSiftPartDescHead>() },
+            desc: (*state).part.cast::<CSiftPartDescHead>(),
             schema,
             g,
             gd: pin_ref.gdir.add(g as usize),

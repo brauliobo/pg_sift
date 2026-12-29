@@ -532,7 +532,7 @@ pub unsafe extern "C" fn sift_rs_derived_sched_visit_parts(
                     return true;
                 }
                 let mut src = SiftDerivedSourcePart {
-                    part: { *(d as *const _ as *const SiftPartDesc) },
+                    part: *(d as *const _ as *const SiftPartDesc),
                     part_id,
                     patched: false,
                     reuse: false,

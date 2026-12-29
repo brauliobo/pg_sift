@@ -65,8 +65,8 @@ pub struct SiftGpuConn {
 unsafe fn register_worker(shm: *mut CSiftGpuShm, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     unsafe {
         let mut extra = WorkerExtra {
-            cache_mb: { sift_gpu_cache_mb as u32 },
-            software: { sift_gpu_mode == SIFT_GPU_ON },
+            cache_mb: sift_gpu_cache_mb as u32,
+            software: sift_gpu_mode == SIFT_GPU_ON,
             device: [0; 64],
         };
         {
@@ -167,7 +167,7 @@ unsafe fn host_has_device(why: &mut *const c_char) -> bool {
                 .position(|&b| b == 0)
                 .unwrap_or(h.device.len());
             if !h.probed || &h.device[..cur_len] != dev_bytes {
-                let mut devs: [SiftVkDevInfo; 16] = { core::mem::zeroed() };
+                let mut devs: [SiftVkDevInfo; 16] = core::mem::zeroed();
                 let mut chosen: c_int = -1;
                 let n = {
                     sift_vk_list_devices(
@@ -224,7 +224,7 @@ pub unsafe fn gpu_conn_open(
         let mut conn = Box::new(SiftGpuConn {
             shm: ptr::null_mut(),
             vk: ptr::null_mut(),
-            caps: { core::mem::zeroed() },
+            caps: core::mem::zeroed(),
             error: [0; 200],
             rcx: ptr::null_mut(),
         });
@@ -394,7 +394,7 @@ unsafe fn remote_run_impl(
             ptr::write_bytes(res, 0, 1)
         };
         let Some((s, stage)) =
-            ({ claim_and_fill_slot(shm, SIFT_GPU_REQ_RUN, &mut gen_id, &mut slot_idx, err) })?
+            (claim_and_fill_slot(shm, SIFT_GPU_REQ_RUN, &mut gen_id, &mut slot_idx, err))?
         else {
             {
                 write_cstr(
@@ -563,7 +563,7 @@ unsafe fn resident_remote(
         let mut gen_id = 0u32;
         let mut slot_idx = -1;
         let Some((s, stage)) =
-            ({ claim_and_fill_slot(shm, SIFT_GPU_REQ_RESIDENT, &mut gen_id, &mut slot_idx, err) })?
+            (claim_and_fill_slot(shm, SIFT_GPU_REQ_RESIDENT, &mut gen_id, &mut slot_idx, err))?
         else {
             return Ok(());
         };

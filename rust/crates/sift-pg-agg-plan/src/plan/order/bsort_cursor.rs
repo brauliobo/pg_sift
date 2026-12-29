@@ -72,7 +72,7 @@ unsafe fn next_row_dir(
                 let e = *s.entries.add(s.rpos.idx as usize);
                 s.rpos.idx += 1;
                 return Ok(Some((
-                    { s.arena.add(e.off as usize) as *const u8 },
+                    s.arena.add(e.off as usize) as *const u8,
                     e.len_flags & BSORT_LEN_MASK,
                 )));
             }
@@ -89,7 +89,7 @@ unsafe fn next_row_dir(
             }
             let e = *s.entries.add((s.rpos.idx - 1) as usize);
             return Ok(Some((
-                { s.arena.add(e.off as usize) as *const u8 },
+                s.arena.add(e.off as usize) as *const u8,
                 e.len_flags & BSORT_LEN_MASK,
             )));
         }

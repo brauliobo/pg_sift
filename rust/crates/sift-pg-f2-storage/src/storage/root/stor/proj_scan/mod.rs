@@ -224,7 +224,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
             {
                 *src = *part_ptr.cast::<CPartDesc>()
             };
-            if (u32::from({ (*src).flags }) & SIFT_PART_FLAG_DV_SETTLED) == 0 {
+            if (u32::from((*src).flags) & SIFT_PART_FLAG_DV_SETTLED) == 0 {
                 {
                     (*src).dv_blk = INVALID_BLOCK_NUMBER;
                     *src.byte_add(64).cast::<u64>() = 0;
@@ -289,16 +289,16 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                 };
                 let leaf_attno = s0.parent.cast::<i16>();
                 for c in 0..s0.mode as usize {
-                    let mut att = i32::from({ *leaf_attno.add(c) });
+                    let mut att = i32::from(*leaf_attno.add(c));
                     if !indkey.is_null() && att > 0 {
-                        att = i32::from({ *indkey.add((att - 1) as usize) });
+                        att = i32::from(*indkey.add((att - 1) as usize));
                     }
                     if att > 0 {
                         let mut br = StorageMetadata {
                             kind: 5,
                             mode: 7,
                             result_code: att - FIRST_LOW_INVALID_HEAP_ATT,
-                            relation: ({ (*pred).attrs }).cast(),
+                            relation: ((*pred).attrs).cast(),
                             ..Default::default()
                         };
                         {
@@ -723,13 +723,13 @@ unsafe fn proj_add_window(
             sift_r3_mcxt_switch(tmp)
         };
         let nc = spec.ncols as usize;
-        let mut ers = vec![{ core::mem::zeroed::<CExcReader>() }; nc];
+        let mut ers = vec![core::mem::zeroed::<CExcReader>(); nc];
         let res = (|| -> Result<(), SiftError> {
             let m = hi - lo;
             let rows: Vec<u16> = (lo..hi).map(|x| x as u16).collect();
             let mut tids = vec![0u64; hi];
             { sift_rs_granule_tids_head(v, hi as c_int, tids.as_mut_ptr()) }?;
-            let nrows_g = usize::from({ (*v.hdr).nrows });
+            let nrows_g = usize::from((*v.hdr).nrows);
             let mut ci: Vec<Vec<i64>> = vec![Vec::new(); nc];
             let mut cf: Vec<Vec<f64>> = vec![Vec::new(); nc];
             let mut cs: Vec<Vec<CStrCell>> = vec![Vec::new(); nc];
@@ -743,7 +743,7 @@ unsafe fn proj_add_window(
                 ct[k] = vec![0u8; nrows_g];
                 let mut ntags: c_int = 0;
                 { sift_rs_granule_tags(v, k as c_int, ct[k].as_mut_ptr(), &mut ntags) }?;
-                let kind = ({ *spec.kinds.add(k) }) as u32;
+                let kind = (*spec.kinds.add(k)) as u32;
                 let (col, rp, mp, np) = (k as c_int, rows.as_ptr(), m as u16, cn[k].as_mut_ptr());
                 if kind == SIFT_CELL_INT {
                     ci[k].resize(m, 0);
@@ -761,7 +761,7 @@ unsafe fn proj_add_window(
                     { sift_rs_granule_point_strs(v, col, rp, mp, cs[k].as_mut_ptr()) }?;
                 }
             }
-            let mut cells = vec![{ core::mem::zeroed::<CCell>() }; nc];
+            let mut cells = vec![core::mem::zeroed::<CCell>(); nc];
             let mut key = [0u8; 40];
             for j in 0..m {
                 for k in 0..nc {
@@ -769,7 +769,7 @@ unsafe fn proj_add_window(
                         cells[k] = core::mem::zeroed();
                         cells[k].isnull = true;
                     } else {
-                        let kind = ({ *spec.kinds.add(k) }) as u32;
+                        let kind = (*spec.kinds.add(k)) as u32;
                         let mut c = { core::mem::zeroed::<CCell>() };
                         c.tag = ct[k][usize::from(rows[j])];
                         c.isnull = if kind == SIFT_CELL_STR {
@@ -864,7 +864,7 @@ pub unsafe fn sift_r3_proj_load_whole_try(
             let mut r0: c_int = 0;
             let mut r1: c_int = c_int::from(gn);
             if keyed {
-                let col = c_int::from({ *spec.sort_cols });
+                let col = c_int::from(*spec.sort_cols);
                 let mut len: c_int = 0;
                 { sift_rs_granule_chunk_len(&io.view, col, &mut len) }?;
                 let sz = len.max(1) as usize;

@@ -424,7 +424,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(
             }
             let att_idx = (bit + FIRST_LOW_INVALID_HEAP_ATTNO) as usize;
             let lf = { *base_leaf.add(att_idx) } as usize;
-            pbl |= sift_cd_att_bit({ *leaf_attno.add(lf) });
+            pbl |= sift_cd_att_bit(*leaf_attno.add(lf));
         }
         let mut abl = pbl;
         sift_proj_spec_uses(
@@ -434,7 +434,7 @@ pub(crate) unsafe fn f2_proj_am_source_err(
         );
         for i in 0..cols_n.max(0) as usize {
             if *used.add(i) {
-                abl |= sift_cd_att_bit({ *leaf_attno.add(i) });
+                abl |= sift_cd_att_bit(*leaf_attno.add(i));
             }
         }
         let mut kbl = pbl;
@@ -520,7 +520,7 @@ unsafe fn f2as_cov_proj_base(
             let mut at = ptr::null_mut();
             let keys = ir.keys.cast::<i16>();
             for k in 0..ir.columns.max(0) as usize {
-                let kv = i32::from({ *keys.add(k) });
+                let kv = i32::from(*keys.add(k));
                 if kv > 0 {
                     at = sift_r3_pg_bms_add(ptr::null_mut(), at, kv, err);
                 }
@@ -665,9 +665,10 @@ pub unsafe fn sift_r3_pg_proj_index_advice(
             let mut ql =
                 sift_pg_base::req!(expr::F2AsCatalogName; kind: 4, input: (base.cast_mut()).cast());
             let _ = { sift_f2as_catalog_name(&mut ql, err) };
-            format!(", base = {}", {
+            format!(
+                ", base = {}",
                 CStr::from_ptr(ql.result.cast::<c_char>()).to_string_lossy()
-            })
+            )
         } else {
             String::new()
         };

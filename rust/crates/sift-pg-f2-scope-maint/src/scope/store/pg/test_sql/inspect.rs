@@ -170,20 +170,18 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut HostCallInfo) -> usize {
         let bytes = sift_pg_mcxt_allocated(cx);
         let mut moved = false;
         for _ in 0..16 {
-            moved |= {
-                crate::scope::store::storage_api::sift_f2_scope_move_chunk(
-                    index,
-                    0,
-                    u32::MAX,
-                    0,
-                    crate::scope::store::INVALID_BLOCK_NUMBER,
-                    0,
-                    ptr::null(),
-                    0,
-                    ptr::null(),
-                    0,
-                )
-            };
+            moved |= crate::scope::store::storage_api::sift_f2_scope_move_chunk(
+                index,
+                0,
+                u32::MAX,
+                0,
+                crate::scope::store::INVALID_BLOCK_NUMBER,
+                0,
+                ptr::null(),
+                0,
+                ptr::null(),
+                0,
+            );
         }
         let released = { sift_pg_mcxt_allocated(cx) } == bytes;
         {
@@ -239,11 +237,11 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
             member: 1,
             time: 2,
             _pad0: 0,
-            dims: { arg_cstr(fcinfo, 3) },
-            measures: { arg_cstr(fcinfo, 4) },
-            topk: { arg_int32(fcinfo, 5) },
+            dims: arg_cstr(fcinfo, 3),
+            measures: arg_cstr(fcinfo, 4),
+            topk: arg_int32(fcinfo, 5),
             _pad1: 0,
-            ring_cols: { arg_cstr(fcinfo, 6) },
+            ring_cols: arg_cstr(fcinfo, 6),
             predicate: pa_p1.cast(),
             spec: ptr::null_mut(),
         };

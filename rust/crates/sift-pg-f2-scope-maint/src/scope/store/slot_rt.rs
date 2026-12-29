@@ -432,7 +432,7 @@ pub(crate) unsafe fn sift_f2s_project(
                     #[cfg(feature = "testing")]
                     super::pg_leaf::span(&format!(
                         "read {} {} {g} {} {} {}",
-                        { sift_pg_base::pg::externs::MyProcPid },
+                        core::ptr::read(&raw const sift_pg_base::pg::externs::MyProcPid),
                         s.part_gen,
                         r.chunk_idx,
                         r.off,

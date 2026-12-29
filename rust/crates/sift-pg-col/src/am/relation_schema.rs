@@ -256,7 +256,7 @@ pub(super) unsafe fn build_rel_with_inner(
     }
     let schema = unsafe { sift_rs_cschema_create(mcxt, defs, n, err) };
     if schema.is_null() {
-        return Err(SiftStatus::from_u32({ (*err).status }));
+        return Err(SiftStatus::from_u32((*err).status));
     }
     r.schema = schema;
     let names: *mut *mut c_char = unsafe { alloc_arr(mcxt.cast(), n as usize, false, err) }?;

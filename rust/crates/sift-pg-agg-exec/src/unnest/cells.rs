@@ -28,7 +28,7 @@ pub unsafe fn sift_agg_cells_agg_ok(
         let (has_ext, elem_fn) = if sp.ext.is_null() {
             (false, 0)
         } else {
-            (true, { (*sp.ext).elem.r#fn })
+            (true, (*sp.ext).elem.r#fn)
         };
         let cls = agg_class_of_oid(call.arg.typid);
         cells_agg_ok(CellsAggOkArgs {

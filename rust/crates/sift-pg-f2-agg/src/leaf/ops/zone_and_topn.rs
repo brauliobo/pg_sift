@@ -98,8 +98,8 @@ pub(crate) unsafe fn sift_pg_zones_eval_op(
                     oid1: o0,
                     oid2: o1,
                     index1: i0,
-                    index2: i32::from({ *out1.cast::<i16>() }),
-                    index3: { *out2.cast::<c_int>() },
+                    index2: i32::from(*out1.cast::<i16>()),
+                    index3: *out2.cast::<c_int>(),
                     value0: d0,
                     arg0: a0.cast_mut().cast(),
                     arg1: b0.cast_mut().cast(),
@@ -346,7 +346,7 @@ pub(crate) unsafe fn sift_pg_card_op(
                 let out: *mut bool = d0.cast();
                 for i in 0..n as usize {
                     let mut ov =
-                        leaf::preaggregate::Chunks::new(i32::from({ *cols.add(i) }), hdr.cast());
+                        leaf::preaggregate::Chunks::new(i32::from(*cols.add(i)), hdr.cast());
                     {
                         ov.call(err)
                     };
@@ -591,7 +591,7 @@ pub(crate) unsafe fn sift_pg_src_store_op(
                 };
                 for i in 0..n as usize {
                     let mut ga = leaf::custom_scan::SlotGetattr::new(
-                        i32::from({ *atts.add(i) }),
+                        i32::from(*atts.add(i)),
                         sink_arg.cast(),
                     );
                     if { ga.call(err) } != SiftStatus::Ok {

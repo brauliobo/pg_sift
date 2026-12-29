@@ -209,7 +209,7 @@ pub unsafe fn two_disjoint_arms(
         }
         let mut has_spine_left = false;
         let mut allow_null_disjoint = true;
-        for dm in { sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) } {
+        for dm in sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) {
             if dm.kind == TWO_DIM_SPINE_LEFT {
                 has_spine_left = true;
                 allow_null_disjoint &= { spine_join_keys_in_common(t, dm, common_mask, eb) }?;
@@ -456,8 +456,8 @@ pub unsafe fn two_find_per_gran_pair(
             k1_idx[k] = right_index as c_int;
             k1_null[k] = k1_kinds[k] == STWO_KEY_CONST && right_null;
         }
-        Ok({
-            sift_rs_two_find_per_gran_pair(SiftRsTwoFindPerGranPairArgs {
+        Ok(sift_rs_two_find_per_gran_pair(
+            SiftRsTwoFindPerGranPairArgs {
                 x0,
                 x1,
                 common_mask,
@@ -470,8 +470,8 @@ pub unsafe fn two_find_per_gran_pair(
                 a0_out,
                 a1_out,
                 sub_ecol_out,
-            })
-        })
+            },
+        ))
     }
 }
 pub unsafe fn two_arm_read_inner(

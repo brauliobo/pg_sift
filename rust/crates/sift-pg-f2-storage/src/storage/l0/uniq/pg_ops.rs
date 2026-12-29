@@ -311,18 +311,16 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
             if c.found == 0 {
                 let meta = { sift_f2_manifest_meta(u.row.index) };
                 if meta.manifest_version != warm.version || meta.scope_dir_gen != warm.scope_gen {
-                    *warm = {
-                        warm_probe(WarmProbeArgs {
-                            k: &mut u.k,
-                            row: &u.row,
-                            heap,
-                            rk,
-                            values,
-                            isnull,
-                            allow_cover: false,
-                            cx: u.probe_cx,
-                        })?
-                    };
+                    *warm = warm_probe(WarmProbeArgs {
+                        k: &mut u.k,
+                        row: &u.row,
+                        heap,
+                        rk,
+                        values,
+                        isnull,
+                        allow_cover: false,
+                        cx: u.probe_cx,
+                    })?;
                 }
                 let plan = { published_plan(&mut u.k, &u.row, heap, rk, warm, u.probe_cx)? };
                 let np = plan_npartitions(plan);
@@ -332,7 +330,7 @@ pub unsafe fn sift_r3_uniq_find_conflict_try(
                 let mut empty = true;
                 for i in 0..np as usize {
                     let l0 = if !tails.is_null() {
-                        tv_l0_head({ tails.add(i * SIZEOF_PART_TAIL_VIEW) })
+                        tv_l0_head(tails.add(i * SIZEOF_PART_TAIL_VIEW))
                     } else {
                         *parts.add(i * SIZEOF_PARTITION_ENTRY + 104).cast::<u32>()
                     };
@@ -563,7 +561,7 @@ pub unsafe fn sift_r3_uniq_order_violation_try(
             for k in 0..n {
                 let mi = { index_meta(index, k as i32) };
                 let col = usize::from(f.key_cols[k]);
-                let len = u32::from_ne_bytes({ *(p.cast::<[u8; 4]>()) });
+                let len = u32::from_ne_bytes(*(p.cast::<[u8; 4]>()));
                 p = p.add(4);
                 isnull[k] = len == u32::MAX;
                 if isnull[k] {
@@ -571,7 +569,7 @@ pub unsafe fn sift_r3_uniq_order_violation_try(
                 }
                 let mut cell = { core::mem::zeroed::<CColValue>() };
                 if { *f.kinds.add(col) } == SIFT_CELL_INT as i32 {
-                    cell.v_bits = u64::from_ne_bytes({ *(p.cast::<[u8; 8]>()) });
+                    cell.v_bits = u64::from_ne_bytes(*(p.cast::<[u8; 8]>()));
                 } else {
                     cell.v_bits = p as usize as u64;
                     cell.len = len;
@@ -581,7 +579,7 @@ pub unsafe fn sift_r3_uniq_order_violation_try(
                     mode: mi.detail,
                     result_code: mi.ordinal,
                     oid: mi.oid,
-                    index: ({ schema.cols.add(col) }).cast(),
+                    index: (schema.cols.add(col)).cast(),
                     heap: ((&raw const cell).cast_mut()).cast(),
                     ..Default::default()
                 };
@@ -633,7 +631,7 @@ pub unsafe fn sift_r3_uniq_build_begin_try(
             }
             let mut ar = UniqueIndex {
                 mode: 5,
-                index: ({ sift_r3_mcxt_current() }).cast(),
+                index: (sift_r3_mcxt_current()).cast(),
                 value: size_of::<UniqueBuild>() as u64,
                 ..Default::default()
             };
@@ -648,11 +646,11 @@ pub unsafe fn sift_r3_uniq_build_begin_try(
             }
             let kb = (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, npart, 2) / 1024) as i32;
             let mut tr = UniqueIndex {
-                mode: { (*u).key.n },
+                mode: (*u).key.n,
                 result_code: kb,
                 index: index.cast(),
-                heap: ({ (*u).key.lt.as_mut_ptr() }).cast(),
-                key: ({ (*u).key.collation.as_mut_ptr() }).cast(),
+                heap: ((*u).key.lt.as_mut_ptr()).cast(),
+                key: ((*u).key.collation.as_mut_ptr()).cast(),
                 ..Default::default()
             };
             tr.values = sort;

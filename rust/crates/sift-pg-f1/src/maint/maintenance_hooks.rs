@@ -576,7 +576,7 @@ pub(crate) unsafe fn sift_cpg_mnt_leaves_unit_cb(
             };
             unsafe {
                 *ch.add(c_idx * 5 + slot) += 1;
-                *by.add(c_idx) += i64::from({ *v.chunk_len.add(c_idx) });
+                *by.add(c_idx) += i64::from(*v.chunk_len.add(c_idx));
             }
         }
     }

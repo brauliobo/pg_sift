@@ -259,7 +259,7 @@ pub unsafe fn sift_rs_fsm_tail_shrink(
             }
             note_shrink_rel(rel, SHRINK_ON_STANDBY as u16, false)?;
             *out = CSiftTailShrinkResult {
-                _pad: { FromZeros::new_zeroed() },
+                _pad: FromZeros::new_zeroed(),
                 pages_freed: 0,
                 lock_skipped: false,
                 standby_skipped: true,

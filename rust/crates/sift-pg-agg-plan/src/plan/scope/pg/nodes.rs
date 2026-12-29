@@ -30,7 +30,7 @@ pub fn rel_security_ok(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError>
     host_op!(
         ap,
         scope_catalog,
-        u = [6, { u64_p(a) }, 37],
+        u = [6, u64_p(a), 37],
         i = [6],
         p = [pa, pb]
     )?;
@@ -48,7 +48,7 @@ fn scope_cat_u6(a: u64, sub: u64) -> Result<u64, SiftError> {
     host_op!(
         ap,
         scope_catalog,
-        u = [6, { a }, { sub }],
+        u = [6, a, sub],
         i = [6],
         p = [pa.cast(), core::ptr::null_mut::<PgNode>()]
     )?;
@@ -61,7 +61,7 @@ fn unnest_plan_u10(a: u64, sub: i64) -> Result<u64, SiftError> {
         ap,
         unnest_plan,
         u = [10],
-        i = [{ sub }],
+        i = [sub],
         p = [pa.cast::<PgNode>()]
     )?;
     Ok(ap.action)
@@ -107,7 +107,7 @@ pub fn planned_query_may_raise(a: *mut PgNode) -> Result<u64, SiftError> {
     host_op!(
         ap,
         scope_catalog,
-        u = [6, { u64_p(a) }, 41],
+        u = [6, u64_p(a), 41],
         i = [6],
         p = [pa, pb]
     )?;
@@ -135,7 +135,7 @@ pub fn rel_has_placeholder(a: *mut PgNode, b: u64) -> Result<u64, SiftError> {
     host_op!(
         ap,
         scope_catalog,
-        u = [6, { b }, 54],
+        u = [6, b, 54],
         i = [6],
         p = [pa, pb.cast()]
     )?;
@@ -206,7 +206,7 @@ pub fn lookup_subplan_ok(a: u64, b: u64) -> Result<u64, SiftError> {
     host_op!(
         ap,
         scope_catalog,
-        u = [6, { a }, 46],
+        u = [6, a, 46],
         i = [6],
         p = [pa.cast::<PgNode>(), pb.cast::<PgNode>()]
     )?;

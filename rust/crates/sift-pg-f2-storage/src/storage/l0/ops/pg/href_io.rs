@@ -147,7 +147,7 @@ unsafe extern "C" fn rs_href_alloc_pooled(ctx: *mut c_void, blks: *mut u32, n: c
         let gen0 = r2.value;
         for i in 0..n as usize {
             h.fresh[h.nfresh as usize] = CMetaNew {
-                blk: { *blks.add(i) },
+                blk: *blks.add(i),
                 _pad: 0,
                 gen_id: gen0 + (i as u64),
             };
@@ -162,7 +162,7 @@ unsafe extern "C" fn rs_href_release(ctx: *mut c_void, blocks: *const u32, n: c_
         let mut exts = Vec::with_capacity(n.max(0) as usize);
         for i in 0..n.max(0) as usize {
             exts.push(sift_abi::ffi::CSiftExtent {
-                start: { *blocks.add(i) },
+                start: *blocks.add(i),
                 nblocks: 1,
             });
         }

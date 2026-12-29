@@ -469,8 +469,8 @@ pub(crate) unsafe fn pull_granule_answered(p: *const c_void, g: u32, err: *mut S
         return_on_error!(err, false);
         let offer = CSiftF2GranOffer {
             rel: index.cast(),
-            part: { pull_field::<*const c_void>(p, OFF_PART).cast() },
-            desc: { pull_field::<*const CSiftPartDescHead>(p, OFF_PD) },
+            part: pull_field::<*const c_void>(p, OFF_PART).cast(),
+            desc: pull_field::<*const CSiftPartDescHead>(p, OFF_PD),
             schema,
             g,
             gd: dir.add(g as usize),

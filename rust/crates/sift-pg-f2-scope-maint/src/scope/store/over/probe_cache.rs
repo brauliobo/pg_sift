@@ -163,16 +163,18 @@ fn try_with_gone<R>(f: impl FnOnce(&mut GoneProbeCacheState) -> R) -> Option<R> 
     })
 }
 unsafe extern "C" fn gone_oldest_cb(_ctx: *mut c_void) -> u64 {
-    crate::ffi_catch_or!(u64::MAX, {
+    crate::ffi_catch_or!(
+        u64::MAX,
         try_with_gone(|st| unsafe { sift_pin_cache_oldest((&raw mut *st.pool).cast()) })
             .unwrap_or(u64::MAX)
-    })
+    )
 }
 unsafe extern "C" fn gone_evict_one_cb(_ctx: *mut c_void) -> bool {
-    crate::ffi_catch_or!(false, {
+    crate::ffi_catch_or!(
+        false,
         try_with_gone(|st| unsafe { sift_pin_cache_evict_one((&raw mut *st.pool).cast()) })
             .unwrap_or(false)
-    })
+    )
 }
 unsafe extern "C" fn gone_evict_all_cb(_ctx: *mut c_void) {
     crate::ffi_catch_or!((), {
@@ -182,9 +184,11 @@ unsafe extern "C" fn gone_evict_all_cb(_ctx: *mut c_void) {
     });
 }
 unsafe extern "C" fn gone_bytes_cb(_ctx: *mut c_void) -> usize {
-    crate::ffi_catch_or!(0, {
-        try_with_gone(|st| unsafe { sift_pin_cache_bytes((&raw mut *st.pool).cast()) }).unwrap_or(0)
-    })
+    crate::ffi_catch_or!(
+        0,
+        try_with_gone(|st| unsafe { sift_pin_cache_bytes((&raw mut *st.pool).cast()) })
+            .unwrap_or(0)
+    )
 }
 fn gone_ensure_registered() {
     let counts = with_gone(|st| {
@@ -487,17 +491,19 @@ sift_pg_base::pg_backend_local! {
     });
 }
 unsafe extern "C" fn probe_oldest_cb(_ctx: *mut c_void) -> u64 {
-    crate::ffi_catch_or!(u64::MAX, {
+    crate::ffi_catch_or!(
+        u64::MAX,
         PROBE.with(|c| {
             let Ok(st) = c.try_borrow() else {
                 return u64::MAX;
             };
             st.map.values().map(|e| e.used).min().unwrap_or(u64::MAX)
         })
-    })
+    )
 }
 unsafe extern "C" fn probe_evict_one_cb(_ctx: *mut c_void) -> bool {
-    crate::ffi_catch_or!(false, {
+    crate::ffi_catch_or!(
+        false,
         PROBE.with(|c| {
             let Ok(mut st) = c.try_borrow_mut() else {
                 return false;
@@ -510,7 +516,7 @@ unsafe extern "C" fn probe_evict_one_cb(_ctx: *mut c_void) -> bool {
                 false
             }
         })
-    })
+    )
 }
 unsafe extern "C" fn probe_evict_all_cb(_ctx: *mut c_void) {
     crate::ffi_catch_or!((), {

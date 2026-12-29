@@ -63,10 +63,10 @@ unsafe fn preagg_arm_plan(
             return Ok(false);
         };
         let state = { crate::abi::state::agg_state_tail(custom_scan.cast()) };
-        let Some(spec) = ({ state.spec.as_ref() }) else {
+        let Some(spec) = state.spec.as_ref() else {
             return Ok(false);
         };
-        let Some(ext) = ({ spec.ext.as_ref() }) else {
+        let Some(ext) = spec.ext.as_ref() else {
             return Ok(false);
         };
         if !sift_agg_two::exec_plan::preagg_arm_state_ok(
@@ -462,13 +462,11 @@ pub unsafe fn two_run_preagg(
                         && (!{ pg_bms_is_member(pair_a0, eligible) }
                             || !{ pg_bms_is_member(pair_a1, eligible) })
                     {
-                        eligible = {
-                            pg_bms_del_member(
-                                pg_bms_del_member(eligible, pair_a0, eb)?,
-                                pair_a1,
-                                eb,
-                            )?
-                        };
+                        eligible = pg_bms_del_member(
+                            pg_bms_del_member(eligible, pair_a0, eb)?,
+                            pair_a1,
+                            eb,
+                        )?;
                         has_pair = false;
                     }
                 }

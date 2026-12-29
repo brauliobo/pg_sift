@@ -64,7 +64,7 @@ unsafe fn f2as_dyn_typeof_num(
         }
         let mut jr = expr::F2AsJsonMember {
             text_output: false,
-            expression: ({ sift_r3_pg_list_nth(fr.arguments.cast(), 0) }).cast(),
+            expression: (sift_r3_pg_list_nth(fr.arguments.cast(), 0)).cast(),
             ..Default::default()
         };
         if { sift_f2as_json_member(&mut jr, err) } != SiftStatus::Ok || !jr.valid {
@@ -101,7 +101,7 @@ unsafe fn f2as_dyn_host_att(
         if host_rf.kind as core::ffi::c_char == RELKIND_INDEX as core::ffi::c_char {
             let indkeys = host_rf.keys.cast::<i16>();
             for i in 0..natts.max(0) as usize {
-                if i32::from({ *indkeys.add(i) }) == vr.attribute {
+                if i32::from(*indkeys.add(i)) == vr.attribute {
                     let (_, ar) = { f2_attr_info(td.cast(), i as c_int, err) };
                     return if !ar.dropped && ar.type_id == JSONBOID {
                         (i + 1) as i16
@@ -183,7 +183,7 @@ unsafe fn f2as_dyn_member_var(
             return false;
         }
         let mut sv = expr::F2AsStringValue {
-            node: ({ sift_r3_pg_list_nth(mr.path.cast(), 0) }).cast(),
+            node: (sift_r3_pg_list_nth(mr.path.cast(), 0)).cast(),
             ..Default::default()
         };
         let _ = { sift_f2as_string_value(&mut sv, err) };
@@ -247,18 +247,16 @@ unsafe fn f2as_dyn_extract_int(
         if e.is_null() {
             return false;
         }
-        if {
-            f2as_dyn_member_var(F2asDynMemberVarArgs {
-                spec,
-                td: host_rf.descriptor.cast(),
-                n: e.cast(),
-                want_str: false,
-                aout,
-                kout,
-                lout,
-                err,
-            })
-        } {
+        if f2as_dyn_member_var(F2asDynMemberVarArgs {
+            spec,
+            td: host_rf.descriptor.cast(),
+            n: e.cast(),
+            want_str: false,
+            aout,
+            kout,
+            lout,
+            err,
+        }) {
             return gk.is_null() || {
                 CStr::from_ptr(gk).to_bytes() == CStr::from_ptr(*kout).to_bytes()
             };
@@ -284,7 +282,7 @@ unsafe fn f2as_dyn_extract_int(
             }
             let mut jr = expr::F2AsJsonMember {
                 text_output: false,
-                expression: ({ sift_r3_pg_list_nth(er.arguments.cast(), 0) }).cast(),
+                expression: (sift_r3_pg_list_nth(er.arguments.cast(), 0)).cast(),
                 ..Default::default()
             };
             if { sift_f2as_json_member(&mut jr, err) } != SiftStatus::Ok || !jr.valid {
@@ -323,18 +321,16 @@ unsafe fn dyn_member_side(
     err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        if {
-            f2as_dyn_member_var(F2asDynMemberVarArgs {
-                spec,
-                td,
-                n: node.cast(),
-                want_str: true,
-                aout: attno,
-                kout: key,
-                lout: ptr::null_mut(),
-                err,
-            })
-        } {
+        if f2as_dyn_member_var(F2asDynMemberVarArgs {
+            spec,
+            td,
+            n: node.cast(),
+            want_str: true,
+            aout: attno,
+            kout: key,
+            lout: ptr::null_mut(),
+            err,
+        }) {
             return true;
         }
         let mut jr =
@@ -428,17 +424,15 @@ pub unsafe fn sift_f2as_pg_agg_dyn_preds(
                     };
                     if !m {
                         cnode = lhs;
-                        m = {
-                            dyn_member_side(
-                                spec,
-                                td.cast(),
-                                &hrf,
-                                rhs.cast(),
-                                &mut attno,
-                                &mut key,
-                                err,
-                            )
-                        };
+                        m = dyn_member_side(
+                            spec,
+                            td.cast(),
+                            &hrf,
+                            rhs.cast(),
+                            &mut attno,
+                            &mut key,
+                            err,
+                        );
                     }
                     if m {
                         let expr_type = { f2_type_oid(1, 0, cnode, err) };

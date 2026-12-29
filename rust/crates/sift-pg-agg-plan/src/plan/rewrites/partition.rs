@@ -319,7 +319,7 @@ fn pt_ext_dispatch(
                     && (sf[3] == 0
                         || invoke::bool_ptr(
                             sift_agg_spec_renames as *mut sift_abi::PgNode,
-                            ({ &raw const (*p).spec }).cast_mut().cast(),
+                            (&raw const (*p).spec).cast_mut().cast(),
                         )? != 0);
                 let ap = &mut *p;
                 ap.spec.date_range_raises = false;

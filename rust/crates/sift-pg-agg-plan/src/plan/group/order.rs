@@ -65,7 +65,7 @@ unsafe fn sort_begin(o: &mut SiftAggOrder, eb: &mut SiftErrBuf) -> SiftStatus {
         let mut has_expr = [false; SIFT_AGG_MAX_TOPK_ITEMS];
         let mut ord_pos = [0i32; SIFT_AGG_MAX_TOPK_ITEMS];
         for i in 0..nord {
-            let ex = match { expr_of(spec, i) } {
+            let ex = match expr_of(spec, i) {
                 Ok(p) => p,
                 Err(st) => return st,
             };
@@ -111,37 +111,33 @@ unsafe fn sort_groups(
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        st_try!({ sort_begin(o, eb) });
+        st_try!(sort_begin(o, eb));
         let mut context = core::ptr::null_mut();
-        st_try!({
-            sift_apc_rank_cxt_new(
-                o.cx.cast(),
-                c"sift agg group order row".as_ptr(),
-                &mut context,
-                eb,
-            )
-        });
+        st_try!(sift_apc_rank_cxt_new(
+            o.cx.cast(),
+            c"sift agg group order row".as_ptr(),
+            &mut context,
+            eb,
+        ));
         let row_cx = context;
         let nord = { (*o.spec).nord };
         let mut st;
         loop {
             let mut step_result: bool = Default::default();
-            st = {
-                vx::sift_vx_step(
-                    row_cx,
-                    slot.cast(),
-                    o.in_slot.cast(),
-                    o.econtext.cast(),
-                    o.expr.as_ptr().cast_mut().cast(),
-                    arg.cast(),
-                    i64::from(o.natts),
-                    i64::from(nord),
-                    is_band,
-                    next.map_or(0, |f| f as usize as u64),
-                    &raw mut step_result,
-                    eb,
-                )
-            };
+            st = vx::sift_vx_step(
+                row_cx,
+                slot.cast(),
+                o.in_slot.cast(),
+                o.econtext.cast(),
+                o.expr.as_ptr().cast_mut().cast(),
+                arg.cast(),
+                i64::from(o.natts),
+                i64::from(nord),
+                is_band,
+                next.map_or(0, |f| f as usize as u64),
+                &raw mut step_result,
+                eb,
+            );
             if st != SiftStatus::Ok || !step_result {
                 break;
             }
@@ -411,14 +407,12 @@ unsafe fn explain_groups_inner(
         let mut explain_analyze: bool = Default::default();
         let mut explain_text_format: bool = Default::default();
         let mut explain_verbose: bool = Default::default();
-        st_try!({
-            vx::sift_vx_explain(
-                es,
-                &raw mut explain_analyze,
-                &raw mut explain_text_format,
-                &raw mut explain_verbose,
-            )
-        });
+        st_try!(vx::sift_vx_explain(
+            es,
+            &raw mut explain_analyze,
+            &raw mut explain_text_format,
+            &raw mut explain_verbose,
+        ));
         if !explain_analyze {
             return SiftStatus::Ok;
         }
@@ -444,7 +438,7 @@ unsafe fn explain_groups_inner(
                     (c"Sort Bytes Read", st.read),
                 ];
                 for (lbl, val) in pairs {
-                    st_try!({ explain_uint(es, lbl.as_ptr(), ptr::null(), val, eb) });
+                    st_try!(explain_uint(es, lbl.as_ptr(), ptr::null(), val, eb));
                 }
             }
             {

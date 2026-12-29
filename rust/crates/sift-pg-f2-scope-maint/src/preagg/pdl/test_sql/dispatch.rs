@@ -737,8 +737,8 @@ pub(super) fn dispatch_sql(fcinfo: *mut sift_abi::HostCallInfo, id: i32) -> Resu
                     0
                 }
                 "has" => i64::from(unsafe { crate::host::sift_qset_has(loc.as_ptr().cast()) }),
-                "count" => i64::from({ crate::host::sift_qset_count() }),
-                _ => ({ crate::host::sift_qset_generation() }) as i64,
+                "count" => i64::from(crate::host::sift_qset_count()),
+                _ => (crate::host::sift_qset_generation()) as i64,
             };
             sift_pdl_pg_index_close(rel, PDL_NO_LOCK)?;
             Ok(r as u64)

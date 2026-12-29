@@ -514,7 +514,7 @@ pub unsafe fn sift_r3_pf_part_alloc_try(
                 let mut tr = PartitionTier {
                     kind: 5,
                     relation: rel.cast(),
-                    partition: ({ ext.add(next as usize) }).cast(),
+                    partition: (ext.add(next as usize)).cast(),
                     oid: want,
                     ..Default::default()
                 };
@@ -818,7 +818,7 @@ pub unsafe fn sift_r3_pf_tier_host_open_try(
         let mut r = PartitionTier {
             kind: 3,
             relation: rel.cast(),
-            value: { (*d).part_gen },
+            value: (*d).part_gen,
             ..Default::default()
         };
         let st = { r.tier(err) };

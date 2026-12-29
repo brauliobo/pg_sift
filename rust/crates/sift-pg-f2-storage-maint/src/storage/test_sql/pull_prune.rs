@@ -684,7 +684,7 @@ pub fn sql_f2_pull(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
                 let batch = { &*nc.batch.cast::<CSiftF2ExtBatch>() };
                 t.run_batch(&mode, batch)?;
             }
-            Ok({ *sift_f2_pull_stats(pull).cast::<CF2tPullStats>() })
+            Ok(*sift_f2_pull_stats(pull).cast::<CF2tPullStats>())
         })();
         let mut ec = sift_pg_base::req!(requests::EndPull; pull: (pull).cast());
         let _ = ec.call();

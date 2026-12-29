@@ -318,7 +318,7 @@ unsafe fn batch_room(
         if g.sp.strs == 0 {
             return true;
         }
-        ({ cmp_intern_reserve(&mut w.local, b.n * g.sp.strs.count_ones(), strbytes) })
+        (cmp_intern_reserve(&mut w.local, b.n * g.sp.strs.count_ones(), strbytes))
             || fail_mem(
                 err,
                 c"parallel aggregation: the arena of a thread has no room for a batch",
@@ -437,7 +437,7 @@ pub unsafe extern "C" fn group_phase1(
         let ok = if let Some(ref dh) = dict_hint {
             fold_dict_batch(g, t as usize, dh, err)
         } else {
-            ({ batch_room(g, t as usize, &b, err) })
+            (batch_room(g, t as usize, &b, err))
                 && ({ fold_batch(g, t as usize, &b) } || {
                     {
                         sift_err_fill(
@@ -585,18 +585,16 @@ pub unsafe fn deliver_table(wk: &GroupWalk) -> bool {
     unsafe {
         let g = { &mut *wk.g };
         if g.sp.topk != 0 {
-            return {
-                table_each(wk, |wki, r| {
-                    let gi = &mut *wki.g;
-                    let wi = &mut *gi.w.add(wki.t);
-                    let cand = SiftTopEnt {
-                        candidate: r,
-                        count: r.count,
-                        words: [],
-                    };
-                    sift_par_topk_offer((&raw mut wi.tk).cast(), ptr::from_ref(&cand).cast())
-                })
-            };
+            return table_each(wk, |wki, r| {
+                let gi = &mut *wki.g;
+                let wi = &mut *gi.w.add(wki.t);
+                let cand = SiftTopEnt {
+                    candidate: r,
+                    count: r.count,
+                    words: [],
+                };
+                sift_par_topk_offer((&raw mut wi.tk).cast(), ptr::from_ref(&cand).cast())
+            });
         }
         let fin_ptr = ptr::from_mut(&mut (*g.w.add(wk.t)).fin);
         radix_whole(fin_ptr, wk, |wki, r| {
@@ -645,7 +643,7 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
         {
             *nparts = 0
         };
-        match { seal_dict_fast(g, err) } {
+        match seal_dict_fast(g, err) {
             Ok(true) => return true,
             Ok(false) => {}
             Err(()) => return false,
@@ -661,7 +659,7 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
         let mark = { (*work).used };
         let mut groups = 0u64;
         for t in 0..(g.nw as usize) {
-            groups = groups.max({ (*g.w.add(t)).local.count });
+            groups = groups.max((*g.w.add(t)).local.count);
         }
         let mut m: CSiftCompact = { core::mem::zeroed() };
         let mut ok = { tab_open(g, &mut m, work, groups) };
@@ -672,7 +670,7 @@ pub unsafe extern "C" fn group_seal(vg: *mut c_void, nparts: *mut u32, err: *mut
             let wk = GroupWalk {
                 g: ptr::from_mut(g),
                 t: 0,
-                from: { &mut (*g.w.add(t)).local },
+                from: &mut (*g.w.add(t)).local,
                 to: &mut m,
             };
             ok = table_each(&wk, |wki, r| {

@@ -560,7 +560,7 @@ pub(super) unsafe fn fuse_run_op(
                 (arg0 & 32) != 0,
                 (arg0 & 64) != 0,
             );
-            if let Some(o) = { bool_out.as_mut() } {
+            if let Some(o) = bool_out.as_mut() {
                 *o = ans;
             }
             return Ok(());
@@ -574,52 +574,52 @@ pub(super) unsafe fn fuse_run_op(
         match mode {
             0 => {
                 let (raises, skip_kids) = fuse_run_spec_may_raise(&mut host, arg0 as u8, b0)?;
-                if let Some(o) = { bool_out.as_mut() } {
+                if let Some(o) = bool_out.as_mut() {
                     *o = raises;
                 }
-                if let Some(o) = { bool2_out.as_mut() } {
+                if let Some(o) = bool2_out.as_mut() {
                     *o = skip_kids;
                 }
             }
             1 => {
                 let raises = fuse_run_probe_spec_may_raise(&mut host, b0)?;
-                if let Some(o) = { bool_out.as_mut() } {
+                if let Some(o) = bool_out.as_mut() {
                     *o = raises;
                 }
             }
             2 => {
                 let flags = fuse_run_plan_paths(&mut host)?;
-                if let Some(o) = { u8_out.as_mut() } {
+                if let Some(o) = u8_out.as_mut() {
                     *o = flags;
                 }
             }
             3 => {
                 let (ok, mask) = fuse_run_arm_ok(&mut host, arg1)?;
-                if let Some(o) = { bool_out.as_mut() } {
+                if let Some(o) = bool_out.as_mut() {
                     *o = ok;
                 }
-                if let Some(o) = { u8_out.as_mut() } {
+                if let Some(o) = u8_out.as_mut() {
                     *o = mask;
                 }
             }
             4 => {
                 let ok = fuse_run_const_params(&mut host, b0, b1)?;
-                if let Some(o) = { bool_out.as_mut() } {
+                if let Some(o) = bool_out.as_mut() {
                     *o = ok;
                 }
             }
             6 => {
                 let (ok, dr) = host.plan_ok(host.root)?;
-                if let Some(o) = { bool_out.as_mut() } {
+                if let Some(o) = bool_out.as_mut() {
                     *o = ok;
                 }
-                if let Some(o) = { bool2_out.as_mut() } {
+                if let Some(o) = bool2_out.as_mut() {
                     *o = dr;
                 }
             }
             7 => {
                 let raises = host.group_order_raises()?;
-                if let Some(o) = { bool_out.as_mut() } {
+                if let Some(o) = bool_out.as_mut() {
                     *o = raises;
                 }
             }

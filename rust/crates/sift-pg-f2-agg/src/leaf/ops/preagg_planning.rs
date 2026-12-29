@@ -151,7 +151,7 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
                         a0.cast(),
                         b0.cast(),
                         p.cast(),
-                        ({ sift_pg_f2_storage::storage::leaf::pg_mcxt_current() }).cast(),
+                        (sift_pg_f2_storage::storage::leaf::pg_mcxt_current()).cast(),
                     );
                     if { sv.call(err) } != SiftStatus::Ok {
                         return false;
@@ -254,11 +254,8 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
                 status == SiftStatus::Ok
             }
             49 => {
-                let mut a = leaf::preaggregate::DerivedPlanBaseOid::new(
-                    5,
-                    { *b0.cast::<u32>() },
-                    a0.cast(),
-                );
+                let mut a =
+                    leaf::preaggregate::DerivedPlanBaseOid::new(5, *b0.cast::<u32>(), a0.cast());
                 if { a.call(err) } != SiftStatus::Ok {
                     return false;
                 }
@@ -553,10 +550,8 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
                 }
             }
             2 => {
-                let mut a = leaf::preaggregate::ListAppendUniqueOid::new(
-                    { *a0.cast::<u32>() },
-                    root.cast(),
-                );
+                let mut a =
+                    leaf::preaggregate::ListAppendUniqueOid::new(*a0.cast::<u32>(), root.cast());
                 {
                     a.call(err)
                 };
@@ -579,7 +574,7 @@ pub(crate) unsafe fn sift_pg_pp_plan_op(
             }
             5 => {
                 let mut a = leaf::preaggregate::AggTablePrune::new(
-                    { *a0.cast::<u32>() },
+                    *a0.cast::<u32>(),
                     root.cast(),
                     rel.cast(),
                 );

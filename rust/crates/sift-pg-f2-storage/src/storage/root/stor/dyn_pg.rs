@@ -43,11 +43,11 @@ unsafe fn varlena_size_any(p: *const u8) -> usize {
         let b0 = *p;
         if (b0 & 1) != 0 {
             if b0 == 1 {
-                return 1 + usize::from({ *p.add(1) });
+                return 1 + usize::from(*p.add(1));
             }
             return usize::from(b0 >> 1);
         }
-        let h = u32::from_ne_bytes({ *(p.cast::<[u8; 4]>()) });
+        let h = u32::from_ne_bytes(*(p.cast::<[u8; 4]>()));
         ((h >> 2) & 0x3FFF_FFFF) as usize
     }
 }
@@ -123,7 +123,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
             let td_natts = stor_rel_att(rel, -1).mode;
             let store_natts = s0.result_code;
             let store_ncols = s0.mode;
-            let pin_ncols = i32::from({ (*pin).ncols });
+            let pin_ncols = i32::from((*pin).ncols);
             let kinds = s0.kinds.cast::<i32>();
             if is_index {
                 let ncols = store_ncols.min(pin_ncols);
@@ -218,7 +218,7 @@ pub unsafe fn sift_r3_dyn_probe_rel_try(
                 }
                 let mut jsonb_col = *att_first.add(jsonb_att as usize);
                 let mut schema_sec: Option<&CSecInput> = None;
-                for s in { sift_pg_base::guard::opt_slice(secs, nsec as usize) } {
+                for s in sift_pg_base::guard::opt_slice(secs, nsec as usize) {
                     if s.tag == SEC_SCHEMA {
                         schema_sec = Some(s);
                         break;

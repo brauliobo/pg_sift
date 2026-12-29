@@ -103,7 +103,7 @@ unsafe fn covered_rows(
             raw.push(CGpuRawGranule {
                 gen_id,
                 granule,
-                mask: { *retry.add(i as usize) },
+                mask: *retry.add(i as usize),
             });
         }
         let filter = { pg_alloc_cx(cx, size_of::<CSiftScanRowMask>(), false, eb) }?
@@ -165,11 +165,11 @@ unsafe fn agg_gpu_agg_inner(
             (&*spec, &mut *gpu)
         };
         let mut keys_plain = true;
-        for k in { sift_pg_base::guard::opt_slice(sp.key, sp.nkeys.max(0) as usize) } {
+        for k in sift_pg_base::guard::opt_slice(sp.key, sp.nkeys.max(0) as usize) {
             keys_plain &= k.derive == 0 && k.jleaf == 0;
         }
         let mut aggs_plain = true;
-        for a in { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
+        for a in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) {
             aggs_plain &= a.nxcols == 0 && a.arg.derive == 0 && a.arg.jleaf == 0;
         }
         if !sift_rs_gpu_device_shape(
@@ -264,7 +264,7 @@ unsafe fn agg_gpu_agg_inner(
                 return Ok(ptr::null_mut());
             }
         }
-        for a in { sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) } {
+        for a in sift_pg_base::guard::opt_slice(sp.agg, sp.naggs.max(0) as usize) {
             if a.kind != 0 && a.kind != 10 {
                 if { g.slot_of_attno(c_int::from(a.arg.attno)) } < 0 {
                     return Ok(ptr::null_mut());
@@ -288,9 +288,8 @@ unsafe fn agg_gpu_agg_inner(
             ost.into_result()?;
             let key_is_text = agg < 0
                 && it.pos >= 0
-                && sift_agg_vexpr::vexpr_plan::agg_class_of({
-                    (*sp.key.add(it.pos as usize)).typid
-                }) == SAGG_C_TEXT;
+                && sift_agg_vexpr::vexpr_plan::agg_class_of((*sp.key.add(it.pos as usize)).typid)
+                    == SAGG_C_TEXT;
             *item = CGpuTopkItem {
                 pos: it.pos,
                 agg_kind: if agg >= 0 && agg < sp.naggs {

@@ -408,10 +408,10 @@ pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
     unsafe {
         let res = (|| -> Result<(), SiftError> {
             let mut c = SlabChain {
-                tail: { *tail_io },
-                pages: { *pages_io },
-                rows: { *rows_io },
-                sealed: { *sealed_io },
+                tail: *tail_io,
+                pages: *pages_io,
+                rows: *rows_io,
+                sealed: *sealed_io,
                 reverse,
                 live: false,
             };
@@ -444,7 +444,7 @@ pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
                             committed,
                         })?
                     };
-                    ab += u64::from({ *lens.add(i) });
+                    ab += u64::from(*lens.add(i));
                 }
                 if ab > 0 {
                     let mut pr = StageRows::new(1, 4, rel.cast());

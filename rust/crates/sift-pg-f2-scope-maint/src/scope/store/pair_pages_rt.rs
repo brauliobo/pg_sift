@@ -475,7 +475,7 @@ pub(crate) unsafe fn sift_f2b_hook_pair_fold_run(pm_ptr: *const SiftScopePairMap
                 + size_of::<SiftScopePairMapC>() as u64;
             super::pg_leaf::debug1_str(&format!(
                 "scope pair fold: pid={} lookups={} ordinals={} requests={} reads={} max_pages={} bytes={bytes}",
-                { sift_pg_base::pg::externs::MyProcPid },
+                core::ptr::read(&raw const sift_pg_base::pg::externs::MyProcPid),
                 p.probe.lookups - p.sp,
                 p.nords - p.so,
                 p.reqs - p.srq,
@@ -791,7 +791,7 @@ pub(crate) unsafe fn sift_f2b_hook_build_pairs_run(
         #[cfg(feature = "testing")]
         super::pg_leaf::debug1_str(&format!(
             "scope pair build: pid={} probe={} stats={_rt:.0} members={} keys={} rows={} btree={leads} temp_read={} temp_written={}",
-            { sift_pg_base::pg::externs::MyProcPid },
+            core::ptr::read(&raw const sift_pg_base::pg::externs::MyProcPid),
             u8::from(!(*pm).probe.is_null()),
             (*pm).nmembers,
             (*pm).nkeys,

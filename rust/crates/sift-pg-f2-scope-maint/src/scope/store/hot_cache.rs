@@ -421,12 +421,14 @@ fn hot_victim(st: &mut HotState) -> (*mut SiftPinCache, *mut SiftCacheSlot, u64)
     }
 }
 unsafe extern "C" fn hot_oldest_cb(_ctx: *mut c_void) -> u64 {
-    crate::ffi_catch_or!(u64::MAX, {
+    crate::ffi_catch_or!(
+        u64::MAX,
         try_with_hot(|st| hot_victim(st).2).unwrap_or(u64::MAX)
-    })
+    )
 }
 unsafe extern "C" fn hot_evict_one_cb(_ctx: *mut c_void) -> bool {
-    crate::ffi_catch_or!(false, {
+    crate::ffi_catch_or!(
+        false,
         try_with_hot(|st| {
             let (pool, slot, _) = hot_victim(st);
             if !slot.is_null() {
@@ -441,7 +443,7 @@ unsafe extern "C" fn hot_evict_one_cb(_ctx: *mut c_void) -> bool {
             }
         })
         .unwrap_or(false)
-    })
+    )
 }
 unsafe extern "C" fn hot_evict_all_cb(_ctx: *mut c_void) {
     crate::ffi_catch_or!((), {
@@ -458,7 +460,8 @@ unsafe extern "C" fn hot_evict_all_cb(_ctx: *mut c_void) {
 }
 unsafe extern "C" fn hot_bytes_cb(_ctx: *mut c_void) -> usize {
     unsafe {
-        crate::ffi_catch_or!(0, {
+        crate::ffi_catch_or!(
+            0,
             try_with_hot(|st| {
                 let mut bytes = 0usize;
                 for s in st.sub_slots.iter() {
@@ -470,7 +473,7 @@ unsafe extern "C" fn hot_bytes_cb(_ctx: *mut c_void) -> usize {
                 bytes
             })
             .unwrap_or(0)
-        })
+        )
     }
 }
 unsafe extern "C" fn head_inval_hit(s: *const SiftCacheSlot, arg: *const c_void) -> bool {

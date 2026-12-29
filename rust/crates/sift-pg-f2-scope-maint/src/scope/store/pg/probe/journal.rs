@@ -425,13 +425,11 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                 }
             };
             if bm {
-                ret_st = {
-                    crate::scope::store::pg::storage::sift_f2s_pg_ixscan_rescan(
-                        scan.as_mut_ptr().cast(),
-                        sk.as_mut_ptr().cast(),
-                        err,
-                    )
-                };
+                ret_st = crate::scope::store::pg::storage::sift_f2s_pg_ixscan_rescan(
+                    scan.as_mut_ptr().cast(),
+                    sk.as_mut_ptr().cast(),
+                    err,
+                );
                 while ret_st == SiftStatus::Ok {
                     let row = match crate::scope::store::pg::probe::ixscan::ixscan_next_checked(
                         scan.as_mut_ptr().cast(),
@@ -470,13 +468,11 @@ pub(crate) unsafe fn sift_pg_ed_one_hop_scan(
                                 break;
                             }
                         };
-                    ret_st = {
-                        crate::scope::store::pg::storage::sift_f2s_pg_ixscan_rescan(
-                            scan.as_mut_ptr().cast(),
-                            sk.as_mut_ptr().cast(),
-                            err,
-                        )
-                    };
+                    ret_st = crate::scope::store::pg::storage::sift_f2s_pg_ixscan_rescan(
+                        scan.as_mut_ptr().cast(),
+                        sk.as_mut_ptr().cast(),
+                        err,
+                    );
                     if ret_st == SiftStatus::Ok {
                         match ixscan_next_row(scan.as_mut_ptr().cast(), &mut *err) {
                             Ok(Some(_)) => nw.push(SiftScopeMemberKeyC { member: m, key: fk }),

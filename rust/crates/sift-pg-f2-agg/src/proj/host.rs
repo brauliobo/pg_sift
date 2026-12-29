@@ -61,7 +61,7 @@ unsafe fn f2as_excl_part_vis(
     unsafe {
         let c = { sift_vis_part_class((&raw const *d).cast(), false, xmin) };
         let mut vin = CSiftProjVisIn {
-            inserts_settled: { sift_vis_part_inserts_settled((&raw const *d).cast(), xmin) },
+            inserts_settled: sift_vis_part_inserts_settled((&raw const *d).cast(), xmin),
             has_dv: d.dv_blk != INVALID_BLOCK_NUMBER,
             dv_settled: c == SIFT_VIS_PART_SETTLED_DV,
             heap_host: !h.heap.is_null(),

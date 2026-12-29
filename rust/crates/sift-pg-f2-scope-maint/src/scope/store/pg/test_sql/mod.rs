@@ -802,14 +802,12 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
                     build: ptr::null_mut(),
                     publication_cost: 0,
                 };
-                op = {
-                    crate::scope::store::storage_api::sift_scope_storage_open(
-                        (&raw const stg).cast(),
-                        ord,
-                        (&raw mut meta).cast(),
-                        0,
-                    )
-                };
+                op = crate::scope::store::storage_api::sift_scope_storage_open(
+                    (&raw const stg).cast(),
+                    ord,
+                    (&raw mut meta).cast(),
+                    0,
+                );
                 reads::sift_f2s_pg_relation_close_w4_rel_close_nolock(base, 1);
             }
             reads::sift_f2s_pg_table_close(heap, 1);

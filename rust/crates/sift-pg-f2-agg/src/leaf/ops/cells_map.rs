@@ -361,7 +361,7 @@ pub(crate) unsafe fn sift_f2e_pg_bind_map_aggs(
             let p = if al < 0 {
                 -1
             } else {
-                i32::from({ (*cols.add(al as usize)).parent })
+                i32::from((*cols.add(al as usize)).parent)
             };
             let aj = {
                 sift_pg_base::req!(leaf::preaggregate::AggClass; index0: 3, index1: j as c_int, arg0: (ptr::null_mut()), arg1: pb_p, arg2: spec_p.cast_mut().cast())
@@ -453,7 +453,7 @@ pub(crate) unsafe fn sift_f2e_pg_map_match_cell<G>(
                     spec_p.cast_mut().cast(),
                     cd.cast_mut().cast(),
                     grp.cast_mut().cast(),
-                    ({ out.add(j as usize) }).cast(),
+                    (out.add(j as usize)).cast(),
                 );
                 if { ma.call(err) } != SiftStatus::Ok {
                     return false;

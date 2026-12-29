@@ -294,9 +294,9 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
         };
         let mut bloom: u64 = 0;
         for i in 0..(*p).layout.nlay as usize {
-            let mut att = i32::from({ *leaf_attno.add((*p).layout.lay[i].leaf as usize) });
+            let mut att = i32::from(*leaf_attno.add((*p).layout.lay[i].leaf as usize));
             if !indkey.is_null() && att > 0 {
-                att = i32::from({ *indkey.add((att - 1) as usize) });
+                att = i32::from(*indkey.add((att - 1) as usize));
             }
             if att > 0 {
                 let mut br = sift_pg_base::req!(StoreLayout; kind: 8, mode: 10);
@@ -375,7 +375,7 @@ pub unsafe extern "C" fn sift_rs_proj_reuse_part_cb(
         let part = &source.part;
         let settled = (u32::from(part.flags) & SIFT_PART_FLAG_DV_SETTLED) != 0;
         let sparse = if !old_ptr.is_null() && settled {
-            let base = u64::from({ (*old_ptr).link.src_ndead });
+            let base = u64::from((*old_ptr).link.src_ndead);
             part.ndead >= base && {
                 let added = part.ndead - base;
                 added <= SIFT_PROJ_SORT_DV_OVERLAY_MAX
@@ -428,7 +428,7 @@ pub unsafe fn sift_proj_host_fill_col(
         let s1 = { stor_store_info(store, 1) };
         let td_natts = { stor_rel_att(rel, -1).mode };
         let lu = l as usize;
-        let attno = i32::from({ *s0.parent.cast::<i16>().add(lu) });
+        let attno = i32::from(*s0.parent.cast::<i16>().add(lu));
         let own = attno >= 1 && attno <= td_natts;
         let ai = { stor_rel_att(rel, if own { attno - 1 } else { 0 }) };
         let key_leaf = s1.host.cast::<bool>();

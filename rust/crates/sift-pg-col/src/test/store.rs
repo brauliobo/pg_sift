@@ -516,9 +516,10 @@ pub fn dispatch_extra_test(
         142 => {
             let mut loc = [0u64; SIFT_CFSTAT_COUNT];
             unsafe {
-                granules::sift_cm_filter_counts(loc.as_mut_ptr().cast(), {
-                    sift_cpg_arg_bool(fcinfo, 0)
-                })
+                granules::sift_cm_filter_counts(
+                    loc.as_mut_ptr().cast(),
+                    sift_cpg_arg_bool(fcinfo, 0),
+                )
             };
             let mut vals = [0usize; SIFT_CFSTAT_COUNT];
             for i in 0..SIFT_CFSTAT_COUNT {

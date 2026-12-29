@@ -591,7 +591,7 @@ pub unsafe extern "C" fn sift_tgv_gpu_worker_main() {
         let my_procno = procno as c_int;
         w.basecx = context.cast::<HostMemCtx>();
         let mut eb = SiftErrBuf::zero();
-        let Ok(shm) = ({ attach_shm(&mut eb) }) else {
+        let Ok(shm) = attach_shm(&mut eb) else {
             let _ = { crate::shared::externs::sift_gpu_pg_exit(1) };
             return;
         };

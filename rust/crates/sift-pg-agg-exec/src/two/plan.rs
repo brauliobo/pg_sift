@@ -179,7 +179,7 @@ unsafe fn build_two_path(
             }
         }
         let mut dim_entries = Vec::with_capacity(t.ndims.max(0) as usize);
-        for dm in { sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) } {
+        for dm in sift_pg_base::guard::opt_slice(t.dim, t.ndims.max(0) as usize) {
             let mut dimension_parallel_safe = false;
             let mut costs_cost0 = 0.0;
             let mut costs_cost1 = 0.0;

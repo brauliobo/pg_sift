@@ -567,7 +567,7 @@ pub(crate) unsafe fn f2_amcanreturn_err(
         if sift_index_known_out(index) {
             return false;
         }
-        let Some(r_rel) = ({ private_relation(index, err) }) else {
+        let Some(r_rel) = private_relation(index, err) else {
             return false;
         };
         let first: *const c_int = (*r_rel.cast::<CSiftColRelPrefix>()).first;
