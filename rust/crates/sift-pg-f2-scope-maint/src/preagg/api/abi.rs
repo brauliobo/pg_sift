@@ -543,11 +543,14 @@ pub(crate) unsafe fn part_repack_payloads(
                 nseen += 1;
             }
         }
-        let (mut total, mut live, mut total_bytes) = (0u64, 0u64, 0u64);
+        let (mut total, mut live, mut tiny_count, mut tiny_bytes) = (0u64, 0u64, 0usize, 0u64);
         for i in 0..nseen {
             total += seen_total[i];
             live += seen_live[i].min(seen_total[i]);
-            total_bytes = total_bytes.saturating_add(seen_bytes[i]);
+            if seen_total[i] == 1 {
+                tiny_count += 1;
+                tiny_bytes = tiny_bytes.saturating_add(seen_bytes[i]);
+            }
             if seen_live[i] < seen_total[i] && out.n < 64 {
                 out.pids[out.n] = seen_pid[i];
                 out.n += 1;
@@ -557,7 +560,7 @@ pub(crate) unsafe fn part_repack_payloads(
             out.n = 0;
             return false;
         }
-        if sift_f2_preagg::merge_plan::is_small_payload_fragmented(nseen, total_bytes) {
+        if sift_f2_preagg::merge_plan::is_small_payload_fragmented(tiny_count, tiny_bytes) {
             out.all = true;
             return true;
         }

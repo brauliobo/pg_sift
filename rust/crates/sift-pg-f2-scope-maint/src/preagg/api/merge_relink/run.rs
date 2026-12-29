@@ -5,7 +5,8 @@ use crate::f2::preagg::part::pg_memctx_switch as MemoryContextSwitchTo;
 use crate::f2::preagg::pdl::preagg::sift_host_preagg_check_interrupts;
 use crate::host::compact_sift_mem_allocset_create as sift_mem_allocset_create;
 use sift_f2_preagg::merge_plan::{
-    COALESCE_MIN_GROUP_RUNS, COALESCE_RUN_MAX_BYTES, CarriedRunCandidate, carried_run_est_bytes,
+    COALESCE_MIN_GROUP_RUNS, COALESCE_RUN_MAX_BYTES, CarriedRunCandidate,
+    SMALL_PAYLOAD_REPACK_MIN_COUNT, carried_run_est_bytes, is_small_payload_fragmented,
     plan_carried_run_coalesce,
 };
 use sift_pg_base::zero::FromZeros;
@@ -633,32 +634,48 @@ unsafe fn relink_granules(
         let run_slice = sift_pg_base::guard::opt_slice(runs, nruns as usize);
         let coalesce_groups = if (*spec).ncond_streams == 0
             && (*spec).lookup.decl.is_null()
-            && run_slice.len() >= COALESCE_MIN_GROUP_RUNS
+            && run_slice.len() >= SMALL_PAYLOAD_REPACK_MIN_COUNT
         {
+            let mut tiny_count = 0usize;
+            let mut tiny_bytes = 0u64;
             let candidates: Vec<CarriedRunCandidate> = run_slice
                 .iter()
-                .map(|r| CarriedRunCandidate {
-                    eligible: !r.dirty
-                        && !r.needs_rewrite
-                        && r.rec.link.derived_gen != 0
-                        && (r.rec.link.flags
-                            & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_HAS_WHERE_EXC))
-                            == 0,
-                    base_dict_ref: (r.rec.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0,
-                    span: r.span,
-                    est_bytes: carried_run_est_bytes(
+                .map(|r| {
+                    let est_bytes = carried_run_est_bytes(
                         r.rec.part.nbytes,
                         r.rec.part.ngranules,
                         r.span,
-                    ),
+                    );
+                    let eligible = !r.dirty
+                        && !r.needs_rewrite
+                        && r.rec.link.derived_gen != 0
+                        && r.rec.part.ngranules == 1
+                        && r.span == 1
+                        && (r.rec.link.flags
+                            & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_HAS_WHERE_EXC))
+                            == 0;
+                    if eligible && est_bytes < COALESCE_RUN_MAX_BYTES {
+                        tiny_count += 1;
+                        tiny_bytes = tiny_bytes.saturating_add(est_bytes);
+                    }
+                    CarriedRunCandidate {
+                        eligible,
+                        base_dict_ref: (r.rec.link.flags & SIFT_DERIVED_BASE_DICT_REF) != 0,
+                        span: r.span,
+                        est_bytes,
+                    }
                 })
                 .collect();
-            plan_carried_run_coalesce(
-                &candidates,
-                preagg_batch_target((*build).budget),
-                COALESCE_MIN_GROUP_RUNS,
-                COALESCE_RUN_MAX_BYTES,
-            )
+            if is_small_payload_fragmented(tiny_count, tiny_bytes) {
+                plan_carried_run_coalesce(
+                    &candidates,
+                    preagg_batch_target((*build).budget),
+                    COALESCE_MIN_GROUP_RUNS,
+                    COALESCE_RUN_MAX_BYTES,
+                )
+            } else {
+                Vec::new()
+            }
         } else {
             Vec::new()
         };

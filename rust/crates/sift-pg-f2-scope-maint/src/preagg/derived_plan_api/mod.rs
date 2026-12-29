@@ -369,15 +369,18 @@ pub(crate) unsafe fn derived_part_needs_repack(
         if nrecs == 0 {
             return false;
         }
-        let mut total_bytes = 0u64;
+        let (mut tiny_count, mut tiny_bytes) = (0usize, 0u64);
         for &(pid, total, live, nbytes) in seen.iter().take(nseen) {
             let _ = pid;
-            total_bytes = total_bytes.saturating_add(nbytes);
+            if total == 1 {
+                tiny_count += 1;
+                tiny_bytes = tiny_bytes.saturating_add(nbytes);
+            }
             if total > live && (total - live) * 100 >= total * SIFT_PREAGG_DEAD_PCT {
                 return true;
             }
         }
-        sift_f2_preagg::merge_plan::is_small_payload_fragmented(nseen, total_bytes)
+        sift_f2_preagg::merge_plan::is_small_payload_fragmented(tiny_count, tiny_bytes)
     }
 }
 pub(crate) unsafe fn sift_derived_dirty_plan_build(
