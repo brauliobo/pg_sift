@@ -16,6 +16,7 @@ use sift_pg_table::common::SyncCacheKind;
 
 const HOT_BLK_BYTES_MAX: usize = SIFT_SEC_BLOCK_SIZE as usize;
 const HOT_BLK_MIN_BUDGET: usize = 2 * HOT_BLK_BYTES_MAX;
+const WHOLE_SEC_BLK_IDX: u32 = u32::MAX;
 
 struct HotSfbsBlock {
     key: SfbsBlockKey,
@@ -220,6 +221,35 @@ pub(super) fn get_slice(
     })
 }
 
+unsafe fn store_decoded_hot(
+    rel: *mut HostRel,
+    key: SfbsBlockKey,
+    data: Vec<u8>,
+    eff_budget: usize,
+    had_slot: bool,
+    guard: &mut HotBlockGuard,
+) {
+    let rel_hash = unsafe { sift_f2_rel_hash(rel) };
+    ensure_registered();
+    let can_cache_lru = unsafe { sift_cache_room(data.len()) };
+    let tick = sift_cache_tick();
+    if can_cache_lru {
+        let boxed = data.clone().into_boxed_slice();
+        SFBS_BLK_CACHE.with(|c| {
+            c.borrow_mut()
+                .insert_tick(key, rel_hash, boxed, eff_budget, tick);
+        });
+    }
+    if had_slot || can_cache_lru {
+        guard.slot = Some(HotSfbsBlock {
+            key,
+            rel_hash,
+            tick,
+            data,
+        });
+    }
+}
+
 /// Zero-copy access to a single decoded `SFBS` block via the backend-local hot
 /// MRU slot (backed by `SFBS_BLK_CACHE`). Returns `Ok(None)` when the budget is
 /// too tight for the hot slot so the caller can use its standard path.
@@ -277,26 +307,65 @@ pub(super) unsafe fn with_cached_block<T>(
     }
     decode(&mut data[..blk_raw])?;
     let out = f(&data[..blk_raw])?;
-    let rel_hash = unsafe { sift_f2_rel_hash(rel) };
-    ensure_registered();
-    let can_cache_lru = unsafe { sift_cache_room(blk_raw) };
-    let tick = sift_cache_tick();
-    if can_cache_lru {
-        let boxed = data[..blk_raw].to_vec().into_boxed_slice();
-        SFBS_BLK_CACHE.with(|c| {
-            c.borrow_mut()
-                .insert_tick(key, rel_hash, boxed, eff_budget, tick);
-        });
-    }
-    if had_slot || can_cache_lru {
-        guard.slot = Some(HotSfbsBlock {
-            key,
-            rel_hash,
-            tick,
-            data,
-        });
-    }
+    unsafe { store_decoded_hot(rel, key, data, eff_budget, had_slot, &mut guard) };
     Ok(Some((out, false)))
+}
+
+/// Zero-copy access to a decoded non-blocked compressed section (`<= 64 KiB`)
+/// via `HOT_BLK` + `SFBS_BLK_CACHE` keyed with `blk_idx = u32::MAX`.
+pub(super) unsafe fn with_cached_section<T>(
+    rel: *mut HostRel,
+    mut key: SfbsBlockKey,
+    budget: usize,
+    decode: impl FnOnce(&mut Vec<u8>) -> Result<bool, SiftError>,
+    f: impl FnOnce(&[u8]) -> Result<T, SiftError>,
+) -> Result<Option<T>, SiftError> {
+    if budget < HOT_BLK_MIN_BUDGET {
+        return Ok(None);
+    }
+    key.blk_idx = WHOLE_SEC_BLK_IDX;
+    let eff_budget = budget - HOT_BLK_BYTES_MAX;
+    let mut guard = HotBlockGuard::take();
+    if let Some(ref hot) = guard.slot
+        && hot.key == key
+    {
+        return Ok(Some(f(&hot.data)?));
+    }
+    let had_slot = guard.slot.is_some();
+    let mut data = guard.slot.take().map_or_else(Vec::new, |h| h.data);
+    let lru_hit = SFBS_BLK_CACHE.with(|c| {
+        let mut cache = c.borrow_mut();
+        if cache.get_into_vec(&key, &mut data, eff_budget) {
+            let tick = sift_cache_tick();
+            cache.set_head_tick(tick);
+            Some(tick)
+        } else {
+            None
+        }
+    });
+    if let Some(tick) = lru_hit {
+        let out = f(&data)?;
+        if had_slot
+            || unsafe {
+                ensure_registered();
+                sift_cache_room(data.len())
+            }
+        {
+            guard.slot = Some(HotSfbsBlock {
+                key,
+                rel_hash: unsafe { sift_f2_rel_hash(rel) },
+                tick,
+                data,
+            });
+        }
+        return Ok(Some(out));
+    }
+    if !decode(&mut data)? || data.is_empty() || data.len() > HOT_BLK_BYTES_MAX {
+        return Ok(None);
+    }
+    let out = f(&data)?;
+    unsafe { store_decoded_hot(rel, key, data, eff_budget, had_slot, &mut guard) };
+    Ok(Some(out))
 }
 
 #[inline]

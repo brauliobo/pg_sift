@@ -20,6 +20,9 @@ fn key(rel_number: u32, part_gen: u64, blk_idx: u32) -> SfbsBlockKey {
 fn sfbs_cache_budget_caps_and_disables_cleanly() {
     assert_eq!(sfbs_blk_cache_budget(0), 0);
     assert_eq!(sfbs_blk_cache_budget(256 * 1024), 128 * 1024);
+    assert_eq!(sfbs_blk_cache_budget(4 * 1024 * 1024), 2 * 1024 * 1024);
+    assert_eq!(sfbs_blk_cache_budget(8 * 1024 * 1024), 4 * 1024 * 1024);
+    assert_eq!(sfbs_blk_cache_budget(32 * 1024 * 1024), 20 * 1024 * 1024);
     assert_eq!(
         sfbs_blk_cache_budget(64 * 1024 * 1024),
         SIFT_SFBS_BLK_CACHE_MAX_BYTES
@@ -135,4 +138,120 @@ fn sfbs_cache_tracks_oldest_tick_and_evict_one() {
     assert!(cache.evict_one());
     assert!(cache.is_empty());
     assert_eq!(cache.oldest_tick(), u64::MAX);
+}
+
+#[test]
+fn sfbs_cache_scan_resistant_repeated_320_over_256() {
+    let mut cache = SfbsBlockCache::new();
+    let blk_sz = 64usize;
+    let cap_blks = 256u32;
+    let scan_blks = 320u32;
+    let budget = (cap_blks as usize) * blk_sz;
+    let mut out = [0u8; 8];
+
+    let mut pass_hits = [0u32; 4];
+    for (pass, hits) in pass_hits.iter_mut().enumerate() {
+        for b in 0..scan_blks {
+            let k = key(1, 1, b);
+            if cache.get_slice(&k, 0, &mut out, budget) {
+                assert_eq!(out, [(b & 0xFF) as u8; 8]);
+                *hits += 1;
+            } else {
+                cache.insert(k, 101, vec![(b & 0xFF) as u8; blk_sz].into_boxed_slice(), budget);
+            }
+        }
+        assert!(cache.total_bytes() <= budget);
+        if pass > 0 {
+            assert!(
+                *hits >= 240,
+                "pass {pass} hit rate too low: {hits}/{scan_blks} (< 75%)"
+            );
+        }
+    }
+    // Pass 1 is cold (0 hits); passes 2..4 must sustain >= 75% (actually ~79.7%).
+    assert_eq!(pass_hits[0], 0);
+}
+
+#[test]
+fn sfbs_cache_protects_hot_set_from_sequential_scan() {
+    let mut cache = SfbsBlockCache::new();
+    let blk_sz = 64usize;
+    let budget = 256 * blk_sz;
+    let mut out = [0u8; 4];
+
+    // Insert and touch 64 hot blocks so they are promoted to the protected queue.
+    for b in 0..64u32 {
+        let k = key(1, 1, b);
+        cache.insert(k, 101, vec![(b as u8).wrapping_add(1); blk_sz].into_boxed_slice(), budget);
+        assert!(cache.get_slice(&k, 0, &mut out, budget));
+    }
+
+    // Stream 320 cold blocks (> cache capacity) sequentially.
+    for b in 1000..1320u32 {
+        let k = key(2, 1, b);
+        assert!(!cache.get_slice(&k, 0, &mut out, budget));
+        cache.insert(k, 202, vec![0xEE; blk_sz].into_boxed_slice(), budget);
+    }
+
+    // Every hot block must survive the sequential scan.
+    for b in 0..64u32 {
+        let k = key(1, 1, b);
+        assert!(
+            cache.get_slice(&k, 0, &mut out, budget),
+            "hot block {b} was evicted by sequential scan"
+        );
+        assert_eq!(out, [(b as u8).wrapping_add(1); 4]);
+    }
+}
+
+#[test]
+fn sfbs_cache_adapts_to_permanent_working_set_shift() {
+    let mut cache = SfbsBlockCache::new();
+    let blk_sz = 64usize;
+    let budget = 256 * blk_sz;
+    let mut out = [0u8; 4];
+
+    // Warm working set A (256 blocks) and promote it.
+    for _ in 0..2 {
+        for b in 0..256u32 {
+            let k = key(1, 1, b);
+            if !cache.get_slice(&k, 0, &mut out, budget) {
+                cache.insert(k, 101, vec![0xAA; blk_sz].into_boxed_slice(), budget);
+            }
+        }
+    }
+
+    // Permanently shift to working set B (200 blocks); within a few passes B
+    // must displace stale A entries and reach 100% hit rate.
+    let mut last_hits = 0u32;
+    for _ in 0..6 {
+        let mut hits = 0u32;
+        for b in 1000..1200u32 {
+            let k = key(2, 1, b);
+            if cache.get_slice(&k, 0, &mut out, budget) {
+                assert_eq!(out, [0xBB; 4]);
+                hits += 1;
+            } else {
+                cache.insert(k, 202, vec![0xBB; blk_sz].into_boxed_slice(), budget);
+            }
+        }
+        last_hits = hits;
+    }
+    assert_eq!(last_hits, 200);
+}
+
+#[test]
+fn sfbs_cache_get_into_vec_whole_section_sentinel() {
+    let mut cache = SfbsBlockCache::new();
+    let budget = 4 * 64;
+    let k = key(3, 5, u32::MAX);
+    let payload: Vec<u8> = (0..53u8).collect();
+    cache.insert(k, 303, payload.clone().into_boxed_slice(), budget);
+
+    let mut dst = vec![0xFF; 8];
+    assert!(cache.get_into_vec(&k, &mut dst, budget));
+    assert_eq!(dst, payload);
+
+    cache.invalidate_rel(303, |rh, hv| hv == 0 || rh == hv);
+    assert!(!cache.get_into_vec(&k, &mut dst, budget));
 }

@@ -529,6 +529,50 @@ fn preagg_section_compat(sec: &CCrcSecInput) -> u64 {
         }
     }
 }
+pub(super) unsafe fn decode_small_compressed_section(
+    rel: *mut HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    sr: &CSecDirEntry,
+    dst: &mut Vec<u8>,
+) -> Result<bool, sift_host::SiftError> {
+    let ch_sz = core::mem::size_of::<SiftSecCompression>();
+    // Any valid compressed section with raw_len <= 64 KiB has sr.len < raw_len <= 64 KiB.
+    if sr.len <= ch_sz as u64 || sr.len >= u64::from(SIFT_SEC_BLOCK_SIZE) {
+        return Ok(false);
+    }
+    let stored_len = sr.len as usize;
+    let mut scratch = BlockScratchGuard::take(stored_len);
+    let comp = scratch.slice_mut(stored_len);
+    unsafe { read_sec_raw(rel, part, sr, 0, sr.len, comp.as_mut_ptr())? };
+    if (sr.flags & SIFT_SEC_FLAG_NO_CRC) == 0 && crc32c(comp) != sr.crc32c {
+        return Err(corrupt_err(format!(
+            "Section 0x{:04x} of the part does not match its checksum.",
+            sr.tag
+        )));
+    }
+    let hdr = unsafe { ptr::read_unaligned(comp.as_ptr().cast::<SiftSecCompression>()) };
+    check_comp_hdr(sr, &hdr)?;
+    if hdr.raw_len == 0 || hdr.raw_len > u64::from(SIFT_SEC_BLOCK_SIZE) {
+        return Ok(false);
+    }
+    let raw_len = hdr.raw_len as usize;
+    dst.resize(raw_len, 0);
+    if !unsafe {
+        sift_f2d_colz_decompress(
+            c_int::from(hdr.alg),
+            comp.as_ptr().add(ch_sz),
+            stored_len - ch_sz,
+            dst.as_mut_ptr(),
+            raw_len,
+        )
+    } {
+        return Err(corrupt_err(format!(
+            "Section 0x{:04x} could not be decompressed.",
+            sr.tag
+        )));
+    }
+    Ok(true)
+}
 pub unsafe fn sift_part_blocked_dir_raw_len(dir: *const CSecBlockDir) -> u64 {
     if dir.is_null() {
         0

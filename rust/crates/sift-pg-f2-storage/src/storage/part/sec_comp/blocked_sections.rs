@@ -263,6 +263,26 @@ pub(crate) unsafe fn try_with_part_sec_slice<T>(
                 return Ok(Some(f(raw)?));
             }
         }
+        if (sr.flags & SIFT_SEC_FLAG_COMPRESSED) != 0 && (sr.flags & SIFT_SEC_FLAG_BLOCKED) == 0 {
+            let budget = blk_cache::current_budget();
+            if let Some(key) = blk_cache::key_prefix(rel, part, sr) {
+                let off_u = off as usize;
+                let len_u = len as usize;
+                if let Some(out) = blk_cache::with_cached_section(
+                    rel,
+                    key,
+                    budget,
+                    |dst| decode_small_compressed_section(rel, part, sr, dst),
+                    |sec_bytes| {
+                        check_sec_bounds(sr.tag, off, len, sec_bytes.len() as u64)?;
+                        f(&sec_bytes[off_u..off_u + len_u])
+                    },
+                )? {
+                    return Ok(Some(out));
+                }
+            }
+            return Ok(None);
+        }
         if (sr.flags & (SIFT_SEC_FLAG_BLOCKED | SIFT_SEC_FLAG_COMPRESSED)) == 0
             && (sr.flags & SIFT_SEC_FLAG_INLINE) != 0
         {
