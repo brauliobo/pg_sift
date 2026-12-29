@@ -129,7 +129,7 @@ ORDER BY relation::text;
 
 SELECT 'patched_read',
        bool_and(idx = CASE WHEN aligned THEN 'ticks_month' ELSE 'ticks_day' END) AS idx_ok,
-       bool_and(stored = 4 AND scanned = 2 AND misses = 2 AND parity) AS partial_fallback
+       bool_and(stored = 6 AND scanned = 0 AND misses = 0 AND parity) AS live_overlay
 FROM (VALUES (2021), (2022), (2023)) yrs(y)
 CROSS JOIN (VALUES (false), (true)) b(aligned)
 CROSS JOIN LATERAL pg_temp.probe(y, aligned);

@@ -1,0 +1,259 @@
+Parsed test spec with 4 sessions
+
+starting permutation: rr_begin rr_check dml_begin_mix dml_self_check rr_check rc_check dml_sp_rollback dml_self_check rr_check rc_check dml_rollback rr_check rc_check rr_end rc_par_check
+step rr_begin: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) > 0 AS pinned FROM facts;
+pinned
+------
+t     
+(1 row)
+
+step rr_check: SELECT w2_check_all('rr');
+w2_check_all
+------------
+rr:ok       
+(1 row)
+
+step dml_begin_mix: 
+	BEGIN;
+	-- Disjoint non-agg column update (exercises SEC_AGG_TOTALS bloom + col_delta remap)
+	UPDATE facts SET label = 'lbl_upd' WHERE id IN (5, 29, 101, 205);
+	-- Chained UPDATE -> UPDATE -> DELETE on same rows (col_delta TID remap chain)
+	UPDATE facts SET value_num = value_num + 11 WHERE id IN (7, 14);
+	UPDATE facts SET counter_a = counter_a + 2 WHERE id = 7;
+	DELETE FROM facts WHERE id = 14;
+	-- Predicate enter & leave + measure update + deleted_at toggle
+	UPDATE facts SET status = CASE WHEN status = 'on' THEN 'off' ELSE 'on' END,
+	                 value_num = value_num + 17,
+	                 counter_a = counter_a + 3
+	WHERE id IN (10, 15, 20, 25, 42, 77);
+	UPDATE facts SET deleted_at = CASE WHEN deleted_at IS NULL THEN TIMESTAMPTZ '2025-02-05 00:00:00+00' ELSE NULL END
+	WHERE id IN (29, 30, 58, 59);
+	-- Deletes including wiping a member in window
+	DELETE FROM facts WHERE id IN (12, 36, 60, 84) OR (foreign_id = 5 AND event_date BETWEEN DATE '2025-02-01' AND DATE '2025-03-15');
+	-- New inserts across existing & newly added scope members
+	INSERT INTO facts VALUES
+		(9001, 6, 2, DATE '2025-02-14', 'on', 'k1', 9, 88, 'lbl_new',
+		 jsonb_build_object('m0', 5.5, 'm1', 8.5),
+		 jsonb_build_object('entries', jsonb_build_array(
+			jsonb_build_object('cat', 'c0', 'score', 8.0),
+			jsonb_build_object('cat', 'c9', 'score', 2.5)
+		 )), NULL),
+		(9002, 25, 1, DATE '2025-02-18', 'on', 'k2', 4, 72, 'lbl_new',
+		 jsonb_build_object('m0', 3.0, 'm1', 9.0),
+		 jsonb_build_object('entries', jsonb_build_array(
+			jsonb_build_object('cat', 'c1', 'score', 6.0)
+		 )), NULL);
+	-- Pair table edits (add new member 25 to set 1, soft-delete member 2 from set 1)
+	INSERT INTO key_sets VALUES (1, 25, NULL);
+	UPDATE key_sets SET deleted_at = TIMESTAMPTZ '2025-03-01 00:00:00+00' WHERE set_id = 1 AND foreign_id = 2;
+	-- Lookup table edit
+	UPDATE dim_a SET label = 'grp_mut' WHERE foreign_id IN (1, 6, 25);
+	-- sift_table AM live-delta updates + deletes + inserts
+	UPDATE orders_tbl SET label = 'ol_upd' WHERE id IN (10, 20, 30);
+	UPDATE orders_tbl SET value_num = value_num + 25 WHERE id IN (15, 25, 35);
+	DELETE FROM orders_tbl WHERE id IN (40, 50, 60);
+	INSERT INTO orders_tbl VALUES (9001, 2, 77, 'ol_new'), (9002, 3, 88, 'ol_new');
+
+step dml_self_check: SELECT w2_check_all('dml');
+w2_check_all
+------------
+dml:ok      
+(1 row)
+
+step rr_check: SELECT w2_check_all('rr');
+w2_check_all
+------------
+rr:ok       
+(1 row)
+
+step rc_check: SELECT w2_check_all('rc');
+w2_check_all
+------------
+rc:ok       
+(1 row)
+
+step dml_sp_rollback: 
+	SAVEPOINT sp1;
+	UPDATE facts SET value_num = value_num + 500, label = 'lbl_sp' WHERE id IN (5, 7, 10, 33, 9001);
+	DELETE FROM facts WHERE id IN (11, 22, 9002);
+	INSERT INTO key_sets VALUES (1, 26, NULL);
+	UPDATE dim_a SET label = 'grp_sp' WHERE foreign_id = 3;
+	UPDATE orders_tbl SET value_num = value_num + 999 WHERE id IN (10, 15, 9001);
+	DELETE FROM orders_tbl WHERE id IN (70, 9002);
+	ROLLBACK TO SAVEPOINT sp1;
+	RELEASE SAVEPOINT sp1;
+
+step dml_self_check: SELECT w2_check_all('dml');
+w2_check_all
+------------
+dml:ok      
+(1 row)
+
+step rr_check: SELECT w2_check_all('rr');
+w2_check_all
+------------
+rr:ok       
+(1 row)
+
+step rc_check: SELECT w2_check_all('rc');
+w2_check_all
+------------
+rc:ok       
+(1 row)
+
+step dml_rollback: ROLLBACK;
+step rr_check: SELECT w2_check_all('rr');
+w2_check_all
+------------
+rr:ok       
+(1 row)
+
+step rc_check: SELECT w2_check_all('rc');
+w2_check_all
+------------
+rc:ok       
+(1 row)
+
+step rr_end: COMMIT;
+step rc_par_check: 
+	SET LOCAL max_parallel_workers_per_gather = 2;
+	SET LOCAL parallel_tuple_cost = 0;
+	SET LOCAL parallel_setup_cost = 0;
+	SET LOCAL min_parallel_table_scan_size = 0;
+	SELECT w2_check_all('rc_par');
+
+w2_check_all
+------------
+rc_par:ok   
+(1 row)
+
+
+starting permutation: rr_begin rr_check dml_begin_mix rr_check rc_check dml_sp_rollback dml_commit rr_check rc_check maint_all vac_all rr_check rc_check rr_end rc_par_check
+step rr_begin: BEGIN ISOLATION LEVEL REPEATABLE READ; SELECT count(*) > 0 AS pinned FROM facts;
+pinned
+------
+t     
+(1 row)
+
+step rr_check: SELECT w2_check_all('rr');
+w2_check_all
+------------
+rr:ok       
+(1 row)
+
+step dml_begin_mix: 
+	BEGIN;
+	-- Disjoint non-agg column update (exercises SEC_AGG_TOTALS bloom + col_delta remap)
+	UPDATE facts SET label = 'lbl_upd' WHERE id IN (5, 29, 101, 205);
+	-- Chained UPDATE -> UPDATE -> DELETE on same rows (col_delta TID remap chain)
+	UPDATE facts SET value_num = value_num + 11 WHERE id IN (7, 14);
+	UPDATE facts SET counter_a = counter_a + 2 WHERE id = 7;
+	DELETE FROM facts WHERE id = 14;
+	-- Predicate enter & leave + measure update + deleted_at toggle
+	UPDATE facts SET status = CASE WHEN status = 'on' THEN 'off' ELSE 'on' END,
+	                 value_num = value_num + 17,
+	                 counter_a = counter_a + 3
+	WHERE id IN (10, 15, 20, 25, 42, 77);
+	UPDATE facts SET deleted_at = CASE WHEN deleted_at IS NULL THEN TIMESTAMPTZ '2025-02-05 00:00:00+00' ELSE NULL END
+	WHERE id IN (29, 30, 58, 59);
+	-- Deletes including wiping a member in window
+	DELETE FROM facts WHERE id IN (12, 36, 60, 84) OR (foreign_id = 5 AND event_date BETWEEN DATE '2025-02-01' AND DATE '2025-03-15');
+	-- New inserts across existing & newly added scope members
+	INSERT INTO facts VALUES
+		(9001, 6, 2, DATE '2025-02-14', 'on', 'k1', 9, 88, 'lbl_new',
+		 jsonb_build_object('m0', 5.5, 'm1', 8.5),
+		 jsonb_build_object('entries', jsonb_build_array(
+			jsonb_build_object('cat', 'c0', 'score', 8.0),
+			jsonb_build_object('cat', 'c9', 'score', 2.5)
+		 )), NULL),
+		(9002, 25, 1, DATE '2025-02-18', 'on', 'k2', 4, 72, 'lbl_new',
+		 jsonb_build_object('m0', 3.0, 'm1', 9.0),
+		 jsonb_build_object('entries', jsonb_build_array(
+			jsonb_build_object('cat', 'c1', 'score', 6.0)
+		 )), NULL);
+	-- Pair table edits (add new member 25 to set 1, soft-delete member 2 from set 1)
+	INSERT INTO key_sets VALUES (1, 25, NULL);
+	UPDATE key_sets SET deleted_at = TIMESTAMPTZ '2025-03-01 00:00:00+00' WHERE set_id = 1 AND foreign_id = 2;
+	-- Lookup table edit
+	UPDATE dim_a SET label = 'grp_mut' WHERE foreign_id IN (1, 6, 25);
+	-- sift_table AM live-delta updates + deletes + inserts
+	UPDATE orders_tbl SET label = 'ol_upd' WHERE id IN (10, 20, 30);
+	UPDATE orders_tbl SET value_num = value_num + 25 WHERE id IN (15, 25, 35);
+	DELETE FROM orders_tbl WHERE id IN (40, 50, 60);
+	INSERT INTO orders_tbl VALUES (9001, 2, 77, 'ol_new'), (9002, 3, 88, 'ol_new');
+
+step rr_check: SELECT w2_check_all('rr');
+w2_check_all
+------------
+rr:ok       
+(1 row)
+
+step rc_check: SELECT w2_check_all('rc');
+w2_check_all
+------------
+rc:ok       
+(1 row)
+
+step dml_sp_rollback: 
+	SAVEPOINT sp1;
+	UPDATE facts SET value_num = value_num + 500, label = 'lbl_sp' WHERE id IN (5, 7, 10, 33, 9001);
+	DELETE FROM facts WHERE id IN (11, 22, 9002);
+	INSERT INTO key_sets VALUES (1, 26, NULL);
+	UPDATE dim_a SET label = 'grp_sp' WHERE foreign_id = 3;
+	UPDATE orders_tbl SET value_num = value_num + 999 WHERE id IN (10, 15, 9001);
+	DELETE FROM orders_tbl WHERE id IN (70, 9002);
+	ROLLBACK TO SAVEPOINT sp1;
+	RELEASE SAVEPOINT sp1;
+
+step dml_commit: COMMIT;
+step rr_check: SELECT w2_check_all('rr');
+w2_check_all
+------------
+rr:ok       
+(1 row)
+
+step rc_check: SELECT w2_check_all('rc');
+w2_check_all
+------------
+rc:ok       
+(1 row)
+
+step maint_all: 
+	DO $$
+	BEGIN
+		PERFORM sift.maintain('facts_col');
+		PERFORM sift.maintain('facts_pa_scalar');
+		PERFORM sift.maintain('facts_pa_part');
+		PERFORM sift.maintain('facts_pa_map');
+		PERFORM sift.maintain('facts_pa_two');
+		PERFORM sift.maintain('facts_scope');
+		PERFORM sift.maintain('orders_tbl');
+		PERFORM sift.maintain('orders_tbl_pa');
+	END $$;
+
+step vac_all: VACUUM facts, orders_tbl;
+step rr_check: SELECT w2_check_all('rr');
+w2_check_all
+------------
+rr:ok       
+(1 row)
+
+step rc_check: SELECT w2_check_all('rc');
+w2_check_all
+------------
+rc:ok       
+(1 row)
+
+step rr_end: COMMIT;
+step rc_par_check: 
+	SET LOCAL max_parallel_workers_per_gather = 2;
+	SET LOCAL parallel_tuple_cost = 0;
+	SET LOCAL parallel_setup_cost = 0;
+	SET LOCAL min_parallel_table_scan_size = 0;
+	SELECT w2_check_all('rc_par');
+
+w2_check_all
+------------
+rc_par:ok   
+(1 row)
+

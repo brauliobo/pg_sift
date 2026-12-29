@@ -189,7 +189,9 @@ unsafe extern "C" fn sfbs_blk_cache_inval_cb(hashvalue: u32) {
             HOT_BLK.with(|h| h.set(Some(hot)));
         }
     } else {
-        HOT_BLK_GEN.with(|g| g.set(g.get().wrapping_add(1)));
+        // HOT_BLK may be checked out by a live HotBlockGuard; clear accounting
+        // alongside the epoch bump so Drop does not leave HOT_BLK_BYTES/TICK stale.
+        hot_clear();
     }
     SFBS_BLK_CACHE.with(|c| {
         c.borrow_mut()
