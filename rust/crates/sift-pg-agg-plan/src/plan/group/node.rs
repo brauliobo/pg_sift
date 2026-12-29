@@ -370,36 +370,6 @@ pub fn host_raise_overflow(a: &mut CGrpArgs) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub fn host_bulk_next(a: &mut CGrpArgs) -> Result<(), SiftError> {
-    let g_ptr = a.g;
-    let ca = sift_pg_base::req!(ca::GroupUpdate; oid0: 9, flag0: true, arg0: g_ptr.cast(), arg2: a.ptr_a.cast(), arg3: a.ptr_b.cast()).run()?;
-    a.flag_b = ca.flag1;
-    Ok(())
-}
-pub fn host_tables_next_step(a: &mut CGrpArgs) -> Result<(), SiftError> {
-    unsafe {
-        let (g_ptr, set_ptr) = (a.g, a.set);
-        if a.u32_a == 0 {
-            let ca = sift_pg_base::req!(ca::GroupUpdate; oid0: 9, arg0: g_ptr.cast(), arg1: set_ptr.cast(), arg2: a.ptr_a.cast(), arg3: a.ptr_b.cast()).run()?;
-            a.ptr_c = ca.arg4.cast();
-        } else if a.u32_a == 2 {
-            sift_pg_base::req!(ca::GroupUpdate; oid0: 10, arg0: g_ptr.cast(), arg1: set_ptr.cast(), arg2: a.ptr_a.cast(), arg3: a.ptr_b.cast(), arg4: a.ptr_c.cast(), arg5: a.ptr_d.cast()).execute()?;
-        } else {
-            let (spec, mask) = (&*(*g_ptr).spec, (*set_ptr).mask);
-            let nkeys = spec.nkeys.max(0) as usize;
-            let naggs = spec.naggs.max(0) as usize;
-            let acc = a.ptr_c.cast::<CAggAcc>();
-            let vals = a.ptr_a.cast::<usize>();
-            let nulls = a.ptr_b.cast::<bool>();
-            for j in 0..naggs {
-                let ca = sift_pg_base::req!(ca::GroupUpdate; oid0: 10, flag1: true, arg0: g_ptr.cast(), arg2: spec.agg.add(j).cast(), arg3: acc.add(j).cast(), oid1: mask).run()?;
-                *vals.add(nkeys + j) = ca.value0 as usize;
-                *nulls.add(nkeys + j) = ca.flag0;
-            }
-        }
-        Ok(())
-    }
-}
 pub fn host_free_host(a: &mut CGrpArgs) -> Result<(), SiftError> {
     unsafe {
         let g_ptr = a.g;
