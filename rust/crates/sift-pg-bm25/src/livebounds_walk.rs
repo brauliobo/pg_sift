@@ -2,9 +2,9 @@ use super::SiftTermInfo;
 use crate::guard::opt_slice;
 use core::ffi::c_int;
 use sift_bm25::walk_verify::{
-    CDfClassStats, CLive2BoundEntry, CPartStats, WalkAccountTermArgs, account_df_class, df_class,
-    doc_rank, sb_dirty_blocks, verify_live2_bounds, verify_live2_page, walk_account_term,
-    walk_check_dl_row, walk_check_tids, walk_term_prefix,
+    CDfClassStats, CLive2BoundEntry, CPartStats, account_df_class, df_class, doc_rank,
+    sb_dirty_blocks, verify_live2_bounds, verify_live2_page, walk_account_term, walk_check_dl_row,
+    walk_check_tids, walk_term_prefix,
 };
 pub type SiftLive2BoundEntry = CLive2BoundEntry;
 pub type SiftPartStats = CPartStats;
@@ -47,24 +47,24 @@ pub fn sift_rs_walk_account_term(
     }: SiftRsWalkAccountTermArgs<'_, '_>,
 ) {
     let (ps_ref, inf) = (&mut *ps, info);
-    walk_account_term(WalkAccountTermArgs {
-        ps: ps_ref,
+    walk_account_term(
+        ps_ref,
         packed,
         fmt64,
-        shared: shared as usize,
-        len: len as usize,
-        flags: inf.flags,
-        df: inf.df,
-        nnib: inf.nnib,
-        post_len: inf.post_len,
-        codec_len: inf.codec_len,
-        pos_len: inf.pos_len,
-        inline_k0: inf.inline_keys[0],
-        inline_k1: inf.inline_keys[1],
+        shared as usize,
+        len as usize,
+        inf.flags,
+        inf.df,
+        inf.nnib,
+        inf.post_len,
+        inf.codec_len,
+        inf.pos_len,
+        inf.inline_keys[0],
+        inf.inline_keys[1],
         ng,
         nrows,
         fmt11_bytes,
-    });
+    );
 }
 pub fn sift_rs_walk_account_df_class(cls: &mut SiftDfClassStats, n: u32, info: &SiftTermInfo) {
     let (c_ref, inf) = (&mut *cls, info);

@@ -318,29 +318,17 @@ pub(super) fn build_scan_tlist(
     }
     Ok(tl)
 }
-pub(super) struct JoinAggPathsArgs {
-    pub(super) root: *mut HostPlannerInfo,
-    pub(super) join: *mut c_void,
-    pub(super) outer: *mut HostRelOptInfo,
-    pub(super) inner: *mut HostRelOptInfo,
-    pub(super) extra: *mut c_void,
-    pub(super) rels: *mut c_void,
-    pub(super) kind: i64,
-    pub(super) scored: bool,
-    pub(super) aggregate: bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(super) fn join_agg_paths(
-    JoinAggPathsArgs {
-        root,
-        join,
-        outer,
-        inner,
-        extra,
-        rels,
-        kind,
-        scored,
-        aggregate,
-    }: JoinAggPathsArgs,
+    root: *mut HostPlannerInfo,
+    join: *mut c_void,
+    outer: *mut HostRelOptInfo,
+    inner: *mut HostRelOptInfo,
+    extra: *mut c_void,
+    rels: *mut c_void,
+    kind: i64,
+    scored: bool,
+    aggregate: bool,
 ) -> Result<(), SiftError> {
     let (rt, jr, ore, ire, jt, ex, op_rels, b0, b1) = (
         root,

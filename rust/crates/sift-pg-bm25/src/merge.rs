@@ -7,8 +7,7 @@ use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_bm25::merge_policy::{
-    MergePlanSeg, PickMergePlanArgs, merge_irreducible_count, merge_reducible_counts,
-    merge_same_tier, pick_merge_plan,
+    MergePlanSeg, merge_irreducible_count, merge_reducible_counts, merge_same_tier, pick_merge_plan,
 };
 /// C-ABI mirror of `SiftMergeQueue` in `src/bm25/merge/merge.h`.
 #[repr(C)]
@@ -193,17 +192,17 @@ pub unsafe fn sift_rs_merge_pick_plan(
                 }
             })
             .collect();
-        let (first, picked) = pick_merge_plan(PickMergePlanArgs {
-            ordered: &ordered,
-            eligible: qr.eligible.max(0) as usize,
-            total_count: qr.count,
-            tier_base: pol.tier_base,
-            fanin: pol.fanin,
-            max_merge_bytes: pol.max_merge_bytes,
-            cap: qr.cap,
-            subtier_ratio: pol.subtier_ratio,
+        let (first, picked) = pick_merge_plan(
+            &ordered,
+            qr.eligible.max(0) as usize,
+            qr.count,
+            pol.tier_base,
+            pol.fanin,
+            pol.max_merge_bytes,
+            qr.cap,
+            pol.subtier_ratio,
             force,
-        });
+        );
         qr.first = first as i32;
         if picked > 0 && !sel.is_null() {
             let dst = slice::from_raw_parts_mut(sel, picked as usize);

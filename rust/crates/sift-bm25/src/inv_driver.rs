@@ -6,13 +6,12 @@ use sift_host::SiftError;
 
 use crate::doc_sort::accum_doc_field_dl;
 use crate::inv_buf::{
-    EncodeSpillDocsChunkArgs, EncodeSpillTermChunkArgs, INV_BLCKSZ, INV_BLOB_POSTING_BYTES,
-    INV_CHUNK, INV_DICT_ENTRY_BYTES, INV_ERR_INVARIANT_ORDER, INV_ERR_INVARIANT_POS,
-    INV_ERR_POOL_EXHAUSTED, INV_ERR_TERM_ADDR_OVERFLOW, INV_POOL_BLOCK, InvAdmitParams,
-    InvExecState, InvPlanState, InvTerm, InvTermCursor, InvTermInput, IsFullArgs,
-    ReadTermChunkArgs, SortTerm, add_doc_exec, admit_doc, doc_bytes, encode_spill_docs_chunk,
-    encode_spill_term_chunk, encode_spill_term_header, is_full, maxdf_full, plan_add_doc,
-    read_term_chunk, rehash_slots, resolve_terms, sort_terms, spill_space, write_fits,
+    INV_BLCKSZ, INV_BLOB_POSTING_BYTES, INV_CHUNK, INV_DICT_ENTRY_BYTES, INV_ERR_INVARIANT_ORDER,
+    INV_ERR_INVARIANT_POS, INV_ERR_POOL_EXHAUSTED, INV_ERR_TERM_ADDR_OVERFLOW, INV_POOL_BLOCK,
+    InvAdmitParams, InvExecState, InvPlanState, InvTerm, InvTermCursor, InvTermInput, SortTerm,
+    add_doc_exec, admit_doc, doc_bytes, encode_spill_docs_chunk, encode_spill_term_chunk,
+    encode_spill_term_header, is_full, maxdf_full, plan_add_doc, read_term_chunk, rehash_slots,
+    resolve_terms, sort_terms, spill_space, write_fits,
 };
 use crate::{SIFT_MAX_DL, SIFT_MAX_FIELDS, SIFT_MAX_TF};
 
@@ -278,24 +277,24 @@ impl InvDriver {
     }
 
     pub fn is_full(&self, pool_max: u32, run_docs_limit: u32, dict_max: u64) -> bool {
-        is_full(IsFullArgs {
-            build_limit: self.build_limit,
-            fill: self.fill,
-            ndocs: self.ndocs,
-            maxdocs: self.maxdocs,
-            dbytes: self.dbytes(),
-            nterms: self.nterms,
-            maxterms: self.maxterms,
-            mask: self.mask,
-            tlen: self.tlen,
-            tcap: self.tcap,
-            nblocks: self.used_blocks,
-            pool_room: self.pool_room,
+        is_full(
+            self.build_limit,
+            self.fill,
+            self.ndocs,
+            self.maxdocs,
+            self.dbytes(),
+            self.nterms,
+            self.maxterms,
+            self.mask,
+            self.tlen,
+            self.tcap,
+            self.used_blocks,
+            self.pool_room,
             pool_max,
             run_docs_limit,
-            term_full: self.term_full,
+            self.term_full,
             dict_max,
-        })
+        )
     }
 
     pub fn fits(&self, nterms: i32, textlen: usize, pool_max: u32) -> bool {
@@ -574,19 +573,19 @@ impl InvDriver {
             host.segw_begin_term(tslice, t.haspos)?;
             let mut cur = InvTermCursor::new(t);
             while cur.left > 0 {
-                let n = read_term_chunk(ReadTermChunkArgs {
-                    blocks: &blk_refs,
-                    docs: &self.docs[..ndocs],
-                    fdl: &self.fdl,
+                let n = read_term_chunk(
+                    &blk_refs,
+                    &self.docs[..ndocs],
+                    &self.fdl,
                     nf,
-                    first_byte: tslice[0],
-                    cursor: &mut cur,
-                    keys_out: &mut keys,
-                    tf_out: &mut tf,
-                    dl_out: &mut dl,
-                    pos_out: &mut pbuf,
-                    plen_out: &mut plen,
-                });
+                    tslice[0],
+                    &mut cur,
+                    &mut keys,
+                    &mut tf,
+                    &mut dl,
+                    &mut pbuf,
+                    &mut plen,
+                );
                 host.segw_put_postings(
                     &keys[..n],
                     &tf[..n],
@@ -624,20 +623,20 @@ impl InvDriver {
         let mut prev = 0u64;
         let mut pos = 0usize;
         loop {
-            let n = encode_spill_docs_chunk(EncodeSpillDocsChunkArgs {
-                docs: &self.docs[..ndocs],
-                start_doc: pos,
-                max_docs: INV_CHUNK,
-                prev_key: &mut prev,
-                positions: self.positions,
+            let n = encode_spill_docs_chunk(
+                &self.docs[..ndocs],
+                pos,
+                INV_CHUNK,
+                &mut prev,
+                self.positions,
                 nf,
-                attr_layout: self.attr_layout,
-                fdl: &self.fdl,
-                attrs: &self.attrs,
-                nulls: &self.nulls,
-                sum_fdl: &mut meta.sum_fdl,
-                out: &mut sbuf,
-            });
+                self.attr_layout,
+                &self.fdl,
+                &self.attrs,
+                &self.nulls,
+                &mut meta.sum_fdl,
+                &mut sbuf,
+            );
             host.run_put(&sbuf)?;
             pos += n;
             if ndocs == 0 || pos >= ndocs {
@@ -660,17 +659,17 @@ impl InvDriver {
             let mut cur = InvTermCursor::new(t);
             let mut posbytes = 0u64;
             while cur.left > 0 {
-                let (_, pb) = encode_spill_term_chunk(EncodeSpillTermChunkArgs {
-                    blocks: &blk_refs,
-                    docs: &self.docs[..ndocs],
-                    fdl: &self.fdl,
+                let (_, pb) = encode_spill_term_chunk(
+                    &blk_refs,
+                    &self.docs[..ndocs],
+                    &self.fdl,
                     nf,
-                    first_byte: tslice[0],
-                    cursor: &mut cur,
-                    prev_key: &mut prev,
-                    max_postings: INV_CHUNK,
-                    out: &mut sbuf,
-                });
+                    tslice[0],
+                    &mut cur,
+                    &mut prev,
+                    INV_CHUNK,
+                    &mut sbuf,
+                );
                 host.run_put(&sbuf)?;
                 posbytes += pb;
             }

@@ -10,8 +10,8 @@ use crate::posting::stream_driver::{
 };
 use crate::posting::tf::CTfPos;
 use crate::posting::tf::post_fmt11_bytes;
+use crate::posting::tf::stream_tf_after_l1;
 use crate::posting::tf::stream_tf_after_nib;
-use crate::posting::tf::{StreamTfAfterL1Args, stream_tf_after_l1};
 use crate::posting::{
     SIFT_BMW128_SHIFT, SIFT_GS_ALL_TF1, SIFT_GS_TF_CKPT, SIFT_LIST_RESTART_STEP, SiftBmw128,
 };
@@ -298,19 +298,17 @@ impl PostStreamState {
         }
         self.tf_buf[..l1_need].fill(0);
         host.read_bytes(self.l1 + u64::from(l1_from / 8), &mut self.tf_buf[..lbytes])?;
-        let Some((skip_nib, blk_nn, nbytes, nib_read_off)) =
-            stream_tf_after_l1(StreamTfAfterL1Args {
-                l1: &self.tf_buf[..lbytes],
-                l1_bit_off: l1_from & 7,
-                skip_r,
-                blk_cnt,
-                start_nib,
-                ne,
-                start_esc,
-                ee,
-                exact_group,
-            })
-        else {
+        let Some((skip_nib, blk_nn, nbytes, nib_read_off)) = stream_tf_after_l1(
+            &self.tf_buf[..lbytes],
+            l1_from & 7,
+            skip_r,
+            blk_cnt,
+            start_nib,
+            ne,
+            start_esc,
+            ee,
+            exact_group,
+        ) else {
             return Err(corrupt_blob(self.post_off));
         };
         let ebytes = blk_nn as usize;

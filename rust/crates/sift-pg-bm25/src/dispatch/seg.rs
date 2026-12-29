@@ -73,28 +73,17 @@ pub(crate) unsafe fn seg_corrupt_msg(
             .0
     }
 }
-pub(crate) struct SegCorruptHdrArgs<'a0> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) seg_gen: u64,
-    pub(crate) h_gen: u64,
-    pub(crate) ndocs: u64,
-    pub(crate) sb_lo: u32,
-    pub(crate) sb_hi: u32,
-    pub(crate) avgdl_ref: f32,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_corrupt_hdr(
-    SegCorruptHdrArgs {
-        index,
-        seg_gen,
-        h_gen,
-        ndocs,
-        sb_lo,
-        sb_hi,
-        avgdl_ref,
-        err,
-    }: SegCorruptHdrArgs<'_>,
+    index: *mut HostRel,
+    seg_gen: u64,
+    h_gen: u64,
+    ndocs: u64,
+    sb_lo: u32,
+    sb_hi: u32,
+    avgdl_ref: f32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         pg_leaf!(crate::dispatch::Bm25Corrupt; i0: 1, p0: index, u0: seg_gen, u1: h_gen, u2: ndocs, u3: u64::from(sb_lo), u4: u64::from(sb_hi), f0: f64::from(avgdl_ref))
@@ -334,28 +323,17 @@ pub(crate) unsafe fn seg_call_progress(
 ) -> SiftStatus {
     unsafe { host_try_void(err, || cb(arg, ndocs)) }
 }
-pub(crate) struct SegCallAttrFetchArgs<'a0> {
-    pub(crate) cb: unsafe extern "C" fn(*mut c_void, u32, *const u16, c_int, *mut i64, *mut u8),
-    pub(crate) arg: *mut c_void,
-    pub(crate) blk: u32,
-    pub(crate) offs: *const u16,
-    pub(crate) n: c_int,
-    pub(crate) vals: *mut i64,
-    pub(crate) st: *mut u8,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn seg_call_attr_fetch(
-    SegCallAttrFetchArgs {
-        cb,
-        arg,
-        blk,
-        offs,
-        n,
-        vals,
-        st,
-        err,
-    }: SegCallAttrFetchArgs<'_>,
+    cb: unsafe extern "C" fn(*mut c_void, u32, *const u16, c_int, *mut i64, *mut u8),
+    arg: *mut c_void,
+    blk: u32,
+    offs: *const u16,
+    n: c_int,
+    vals: *mut i64,
+    st: *mut u8,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_void(err, || cb(arg, blk, offs, n, vals, st)) }
 }
@@ -410,8 +388,10 @@ pub(crate) unsafe fn seg_sink_term(
 ) -> SiftStatus {
     unsafe { host_try_void(err, || cb(arg, term, len, info)) }
 }
-pub(crate) struct SegSinkPostingsArgs<'a0> {
-    pub(crate) cb: unsafe extern "C" fn(
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn seg_sink_postings(
+    cb: unsafe extern "C" fn(
         *mut c_void,
         *const u64,
         *const u8,
@@ -420,28 +400,14 @@ pub(crate) struct SegSinkPostingsArgs<'a0> {
         *const u32,
         c_int,
     ),
-    pub(crate) arg: *mut c_void,
-    pub(crate) keys: *const u64,
-    pub(crate) tf: *const u8,
-    pub(crate) dl: *const u16,
-    pub(crate) pos: *const u8,
-    pub(crate) plen: *const u32,
-    pub(crate) n: c_int,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
-#[inline]
-pub(crate) unsafe fn seg_sink_postings(
-    SegSinkPostingsArgs {
-        cb,
-        arg,
-        keys,
-        tf,
-        dl,
-        pos,
-        plen,
-        n,
-        err,
-    }: SegSinkPostingsArgs<'_>,
+    arg: *mut c_void,
+    keys: *const u64,
+    tf: *const u8,
+    dl: *const u16,
+    pos: *const u8,
+    plen: *const u32,
+    n: c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_void(err, || cb(arg, keys, tf, dl, pos, plen, n)) }
 }

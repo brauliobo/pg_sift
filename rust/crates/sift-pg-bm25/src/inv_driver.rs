@@ -1,63 +1,16 @@
 use crate::SiftTermFreq;
 use crate::guard::opt_slice;
-use crate::{cb_call_term, cb_call_unit, cb_missing, cb_status_ok};
-use core::ffi::{c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use core::ffi::c_int;
 use sift_bm25::SIFT_MAX_FIELDS;
 use sift_bm25::inv_buf::InvTermInput;
 use sift_bm25::inv_driver::{InvDriver, InvHost};
 use sift_host::SiftError;
+
 #[derive(Debug)]
-pub struct RsInvBuf(InvDriver);
-#[derive(Copy, Clone, Debug)]
-pub struct SiftInvHostOps {
-    pub check_reserve:
-        Option<unsafe fn(*mut c_void, usize, usize, usize, *mut SiftErrBuf) -> SiftStatus>,
-    pub check_interrupts: Option<unsafe extern "C" fn(*mut SiftErrBuf) -> SiftStatus>,
-    pub segw_add_docs: Option<
-        unsafe fn(
-            *mut c_void,
-            *const u64,
-            *const u16,
-            *const u16,
-            *const i64,
-            *const u8,
-            c_int,
-            *mut SiftErrBuf,
-        ) -> SiftStatus,
-    >,
-    pub segw_begin_term: Option<
-        unsafe extern "C" fn(
-            *mut c_void,
-            *const c_char,
-            c_int,
-            bool,
-            *mut SiftErrBuf,
-        ) -> SiftStatus,
-    >,
-    pub segw_put_postings: Option<
-        unsafe fn(
-            *mut c_void,
-            *const u64,
-            *const u8,
-            *const u16,
-            *const u8,
-            *const u32,
-            c_int,
-            bool,
-            *mut SiftErrBuf,
-        ) -> SiftStatus,
-    >,
-    pub segw_end_term: Option<unsafe extern "C" fn(*mut c_void, *mut SiftErrBuf) -> SiftStatus>,
-    pub run_sample: Option<
-        unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut SiftErrBuf) -> SiftStatus,
-    >,
-    pub run_put: Option<unsafe fn(*mut c_void, *const u8, c_int, *mut SiftErrBuf) -> SiftStatus>,
-}
-#[repr(C)]
+pub struct RsInvBuf(pub(crate) InvDriver);
+
 #[derive(Copy, Clone, Debug, Default)]
-pub struct SiftSpillMetaC {
+pub struct SiftSpillMeta {
     pub ndocs: u32,
     pub sum_dl: u64,
     pub sum_fdl: [u64; SIFT_MAX_FIELDS],
@@ -65,125 +18,9 @@ pub struct SiftSpillMetaC {
     pub maxblob: u64,
     pub dict_bytes: u64,
 }
-struct InvHostAdapter {
-    ctx: *mut c_void,
-    ops: SiftInvHostOps,
-}
-impl InvHost for InvHostAdapter {
-    fn check_reserve(
-        &mut self,
-        build_limit: usize,
-        extra_bytes: usize,
-        rs_live: usize,
-    ) -> Result<(), SiftError> {
-        if let Some(cb) = self.ops.check_reserve {
-            let mut eb = SiftErrBuf::default();
-            let st = unsafe { cb(self.ctx, build_limit, extra_bytes, rs_live, &mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(SiftError::from_err_buf(st, &eb));
-            }
-        }
-        Ok(())
-    }
-    fn check_interrupts(&mut self) -> Result<(), SiftError> {
-        if let Some(cb) = self.ops.check_interrupts {
-            let mut eb = SiftErrBuf::default();
-            let st = unsafe { cb(&mut eb) };
-            if st != SiftStatus::Ok {
-                return Err(SiftError::from_err_buf(st, &eb));
-            }
-        }
-        Ok(())
-    }
-    fn segw_add_docs(
-        &mut self,
-        keys: &[u64],
-        dl: &[u16],
-        fdl: Option<&[u16]>,
-        attrs: Option<&[i64]>,
-        nulls: Option<&[u8]>,
-    ) -> Result<(), SiftError> {
-        let cb = self
-            .ops
-            .segw_add_docs
-            .ok_or_else(|| SiftError::invariant("missing segw_add_docs"))?;
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe {
-            cb(
-                self.ctx,
-                keys.as_ptr(),
-                dl.as_ptr(),
-                fdl.map_or(ptr::null(), |s| s.as_ptr()),
-                attrs.map_or(ptr::null(), |s| s.as_ptr()),
-                nulls.map_or(ptr::null(), |s| s.as_ptr()),
-                keys.len() as i32,
-                &mut eb,
-            )
-        };
-        if st != SiftStatus::Ok {
-            return Err(SiftError::from_err_buf(st, &eb));
-        }
-        Ok(())
-    }
-    fn segw_begin_term(&mut self, term: &[u8], haspos: bool) -> Result<(), SiftError> {
-        super::cb_call_term_arg(
-            self.ops.segw_begin_term,
-            self.ctx,
-            term,
-            haspos,
-            "segw_begin_term",
-        )
-    }
-    fn segw_put_postings(
-        &mut self,
-        keys: &[u64],
-        tf: &[u8],
-        dl: &[u16],
-        pos: &[u8],
-        plen: &[u32],
-        haspos: bool,
-    ) -> Result<(), SiftError> {
-        let cb = self
-            .ops
-            .segw_put_postings
-            .ok_or_else(|| cb_missing("segw_put_postings"))?;
-        let mut eb = SiftErrBuf::default();
-        cb_status_ok(
-            unsafe {
-                cb(
-                    self.ctx,
-                    keys.as_ptr(),
-                    tf.as_ptr(),
-                    dl.as_ptr(),
-                    pos.as_ptr(),
-                    plen.as_ptr(),
-                    keys.len() as i32,
-                    haspos,
-                    &mut eb,
-                )
-            },
-            &eb,
-        )
-    }
-    fn segw_end_term(&mut self) -> Result<(), SiftError> {
-        cb_call_unit(self.ops.segw_end_term, self.ctx, "segw_end_term")
-    }
-    fn run_sample(&mut self, term: &[u8]) -> Result<(), SiftError> {
-        cb_call_term(self.ops.run_sample, self.ctx, term, "run_sample")
-    }
-    fn run_put(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        let cb = self
-            .ops
-            .run_put
-            .ok_or_else(|| crate::bitmap_abi::cb_missing("run_put"))?;
-        let mut eb = SiftErrBuf::default();
-        crate::bitmap_abi::cb_status_ok(
-            unsafe { cb(self.ctx, data.as_ptr(), data.len() as i32, &mut eb) },
-            &eb,
-        )
-    }
-}
+
 fn build_inputs<'a>(terms: &'a [SiftTermFreq]) -> Vec<InvTermInput<'a>> {
+    // SAFETY: each `SiftTermFreq` carries valid `term`/`len` and optional `pos`/`poslen` buffers.
     unsafe {
         let mut out = Vec::with_capacity(terms.len());
         for t in terms {
@@ -204,6 +41,7 @@ fn build_inputs<'a>(terms: &'a [SiftTermFreq]) -> Vec<InvTermInput<'a>> {
         out
     }
 }
+
 pub fn sift_rs_ib_new(
     budget: usize,
     positions: bool,
@@ -219,24 +57,30 @@ pub fn sift_rs_ib_new(
         pool_max,
     ))))
 }
+
 pub unsafe fn sift_rs_ib_drop(b: *mut RsInvBuf) {
     if !b.is_null() {
+        // SAFETY: `b` was allocated via `Box::into_raw` in `sift_rs_ib_new`.
         drop(unsafe { Box::from_raw(b) });
     }
 }
+
 pub fn sift_rs_ib_f21(b: &mut RsInvBuf, f21: bool, seg_postings: u64, blob_max: u64) {
     b.0.set_f21(f21, seg_postings, blob_max);
 }
-pub unsafe fn sift_rs_ib_fields(
-    b: *mut RsInvBuf,
-    nfields: c_int,
-) -> Result<(), sift_host::SiftError> {
+
+pub unsafe fn sift_rs_ib_fields(b: *mut RsInvBuf, nfields: c_int) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid `b`.
     unsafe { (*b).0.set_fields(nfields) }
 }
-pub unsafe fn sift_rs_ib_attrs(b: *mut RsInvBuf, layout: u16) -> Result<(), sift_host::SiftError> {
+
+pub unsafe fn sift_rs_ib_attrs(b: *mut RsInvBuf, layout: u16) -> Result<(), SiftError> {
+    // SAFETY: caller provides valid `b`.
     unsafe { (*b).0.set_attrs(layout) }
 }
+
 pub unsafe fn sift_rs_ib_lifecycle(b: *mut RsInvBuf, which: c_int, bytes: usize, fill: usize) {
+    // SAFETY: caller provides valid `b`.
     let d = unsafe { &mut (*b).0 };
     match which {
         0 => d.park(),
@@ -245,22 +89,27 @@ pub unsafe fn sift_rs_ib_lifecycle(b: *mut RsInvBuf, which: c_int, bytes: usize,
         _ => {}
     }
 }
+
 pub unsafe fn sift_rs_ib_full(
     b: *const RsInvBuf,
     pool_max: u32,
     run_docs_limit: u32,
     dict_max: u64,
 ) -> bool {
+    // SAFETY: caller provides valid `b`.
     unsafe { (*b).0.is_full(pool_max, run_docs_limit, dict_max) }
 }
+
 pub unsafe fn sift_rs_ib_fits(
     b: *const RsInvBuf,
     nterms: c_int,
     textlen: usize,
     pool_max: u32,
 ) -> bool {
+    // SAFETY: caller provides valid `b`.
     unsafe { (*b).0.fits(nterms, textlen, pool_max) }
 }
+
 pub fn sift_rs_ib_stat(b: &RsInvBuf, which: c_int) -> usize {
     let d = &b.0;
     match which {
@@ -276,12 +125,16 @@ pub fn sift_rs_ib_stat(b: &RsInvBuf, which: c_int) -> usize {
         _ => 0,
     }
 }
+
 pub fn sift_rs_ib_after(b: &RsInvBuf, key: u64) -> bool {
     b.0.after(key)
 }
+
 pub unsafe fn sift_rs_ib_write_fits(b: *const RsInvBuf, available: usize) -> bool {
+    // SAFETY: caller provides valid `b`.
     unsafe { (*b).0.write_fits(available) }
 }
+
 pub unsafe fn sift_rs_ib_admit(
     b: *const RsInvBuf,
     terms: &mut [SiftTermFreq],
@@ -291,112 +144,80 @@ pub unsafe fn sift_rs_ib_admit(
     available: usize,
 ) -> bool {
     let _nu = nterms.max(0) as usize;
-    let (d, tslice) = unsafe { (&(*b).0, terms) };
+    // SAFETY: caller provides valid `b`.
+    let d = unsafe { &(*b).0 };
     let (ok, refs) = {
-        let mut inputs = build_inputs(tslice);
+        let mut inputs = build_inputs(terms);
         let ok = d.admit(&mut inputs, pool_max, small_overhead, available);
         let refs: Vec<u32> = inputs.iter().map(|inp| inp.r#ref).collect();
         (ok, refs)
     };
-    for (t, r) in tslice.iter_mut().zip(refs) {
+    for (t, r) in terms.iter_mut().zip(refs) {
         t.r#ref = r;
     }
     ok
 }
-#[derive(Debug)]
-pub struct SiftRsIbAddArgs<'a0, 'a1, 'a2> {
-    pub b: *mut RsInvBuf,
-    pub ctx: *mut c_void,
-    pub ops: &'a0 SiftInvHostOps,
-    pub key: u64,
-    pub terms: &'a1 mut [SiftTermFreq],
-    pub nterms: c_int,
-    pub dl: u32,
-    pub attrs: *const i64,
-    pub nulls: u8,
-    pub resolve_first: bool,
-    pub pool_max: u32,
-    pub run_docs_limit: u32,
-    pub dict_max: u64,
-    pub full_out: &'a2 mut bool,
-}
+
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_ib_add(
-    SiftRsIbAddArgs {
-        b,
-        ctx,
-        ops,
-        key,
-        terms,
-        nterms,
-        dl,
-        attrs,
-        nulls,
-        resolve_first,
-        pool_max,
-        run_docs_limit,
-        dict_max,
-        full_out,
-    }: SiftRsIbAddArgs<'_, '_, '_>,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let _nu = nterms.max(0) as usize;
-        let (d, ops_v, tslice) = (&mut (*b).0, *ops, terms);
-        let na = d.nattrs();
-        let attr_s = opt_slice(attrs, na);
-        let (full, refs) = {
-            let mut inputs = build_inputs(tslice);
-            if resolve_first {
-                d.resolve_only(&mut inputs);
-            }
-            let mut host = InvHostAdapter { ctx, ops: ops_v };
-            let full = d.add_attrs(
-                &mut host,
-                key,
-                &mut inputs,
-                dl,
-                attr_s,
-                nulls,
-                pool_max,
-                run_docs_limit,
-                dict_max,
-            )?;
-            let refs: Vec<u32> = inputs.iter().map(|inp| inp.r#ref).collect();
-            (full, refs)
-        };
-        for (t, r) in tslice.iter_mut().zip(refs) {
-            t.r#ref = r;
+    b: &mut RsInvBuf,
+    host: &mut impl InvHost,
+    key: u64,
+    terms: &mut [SiftTermFreq],
+    nterms: c_int,
+    dl: u32,
+    attrs: *const i64,
+    nulls: u8,
+    resolve_first: bool,
+    pool_max: u32,
+    run_docs_limit: u32,
+    dict_max: u64,
+) -> Result<bool, SiftError> {
+    let _nu = nterms.max(0) as usize;
+    let d = &mut b.0;
+    let na = d.nattrs();
+    // SAFETY: `attrs` has `na` elements when non-null.
+    let attr_s = unsafe { opt_slice(attrs, na) };
+    let (full, refs) = {
+        let mut inputs = build_inputs(terms);
+        if resolve_first {
+            d.resolve_only(&mut inputs);
         }
-        *full_out = full;
-        Ok(())
+        let full = d.add_attrs(
+            host,
+            key,
+            &mut inputs,
+            dl,
+            attr_s,
+            nulls,
+            pool_max,
+            run_docs_limit,
+            dict_max,
+        )?;
+        let refs: Vec<u32> = inputs.iter().map(|inp| inp.r#ref).collect();
+        (full, refs)
+    };
+    for (t, r) in terms.iter_mut().zip(refs) {
+        t.r#ref = r;
     }
+    Ok(full)
 }
-pub unsafe fn sift_rs_ib_write(
-    b: *mut RsInvBuf,
-    ctx: *mut c_void,
-    ops: &SiftInvHostOps,
-) -> Result<(), sift_host::SiftError> {
-    let (d, ops_v) = unsafe { (&mut (*b).0, *ops) };
-    let mut host = InvHostAdapter { ctx, ops: ops_v };
-    d.write_segment(&mut host)
+
+pub fn sift_rs_ib_write(b: &mut RsInvBuf, host: &mut impl InvHost) -> Result<(), SiftError> {
+    b.0.write_segment(host)
 }
-pub unsafe fn sift_rs_ib_spill(
-    b: *mut RsInvBuf,
-    ctx: *mut c_void,
-    ops: &SiftInvHostOps,
-    meta_out: *mut SiftSpillMetaC,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (d, ops_v) = (&mut (*b).0, *ops);
-        let mut host = InvHostAdapter { ctx, ops: ops_v };
-        let m = d.spill_run(&mut host)?;
-        *meta_out = SiftSpillMetaC {
-            ndocs: m.ndocs,
-            sum_dl: m.sum_dl,
-            sum_fdl: m.sum_fdl,
-            maxdf: m.maxdf,
-            maxblob: m.maxblob,
-            dict_bytes: m.dict_bytes,
-        };
-        Ok(())
-    }
+
+pub fn sift_rs_ib_spill(
+    b: &mut RsInvBuf,
+    host: &mut impl InvHost,
+) -> Result<SiftSpillMeta, SiftError> {
+    let m = b.0.spill_run(host)?;
+    Ok(SiftSpillMeta {
+        ndocs: m.ndocs,
+        sum_dl: m.sum_dl,
+        sum_fdl: m.sum_fdl,
+        maxdf: m.maxdf,
+        maxblob: m.maxblob,
+        dict_bytes: m.dict_bytes,
+    })
 }

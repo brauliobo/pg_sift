@@ -259,17 +259,17 @@ pub(crate) fn set_join_pathlist(
     } else {
         join_scores(root, joinrel, scored)?.is_null()
     };
-    planner_costs::join_agg_paths(planner_costs::JoinAggPathsArgs {
+    planner_costs::join_agg_paths(
         root,
-        join: joinrel.cast(),
-        outer: outerrel,
-        inner: innerrel,
+        joinrel.cast(),
+        outerrel,
+        innerrel,
         extra,
-        rels: js.op_rels,
-        kind: i64::from(jointype),
-        scored: no_scores,
-        aggregate: js.aggregate,
-    })?;
+        js.op_rels,
+        i64::from(jointype),
+        no_scores,
+        js.aggregate,
+    )?;
     let all_baserels = root_info(root).baserels;
     let jrelids = host::rel_info(joinrel).relids;
     if !scored.is_null() && !bms_is_subset(all_baserels, jrelids)? {

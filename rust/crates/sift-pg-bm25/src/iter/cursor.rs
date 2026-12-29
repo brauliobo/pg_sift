@@ -1,7 +1,7 @@
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CIterCurs, CSegCurs, CSiftPlan, EN_ALL, EN_AND, EN_LEAF, EN_NOT,
-    EN_NOTHING, EN_OR, EvalPhraseCursorArgs, eval_andnot_cursor, eval_cs_append, eval_op_cursor,
-    eval_phrase_cursor, eval_post_open_blob_or_seg,
+    EN_NOTHING, EN_OR, eval_andnot_cursor, eval_cs_append, eval_op_cursor, eval_phrase_cursor,
+    eval_post_open_blob_or_seg,
 };
 use crate::host::{pg_alloc, pg_check_stack};
 use crate::status::status_ok;
@@ -28,15 +28,7 @@ unsafe fn leaf_cursor_rs(
         let terms = *l.terms.add(s);
         let seg = *p.seg.add(s);
         for (i, t) in sift_pg_base::guard::opt_slice(terms, nt).iter().enumerate() {
-            let mut pci = ptr::null_mut();
-            status_ok(eval_post_open_blob_or_seg(
-                seg,
-                &raw const t.info,
-                t.blob,
-                cx,
-                &raw mut pci,
-                err,
-            ))?;
+            let pci = eval_post_open_blob_or_seg(seg, &raw const t.info, t.blob, cx);
             *pc.add(i) = pci;
             *kid.add(i) = crate::posting_api::sift_post_cursor(pci.cast()).cast();
             if !cs.is_null() && !narrowed {
@@ -87,8 +79,9 @@ unsafe fn all_cursor_rs(
         Ok(c)
     }
 }
-struct MakePhraseCursorRsArgs<'a0> {
-    p: &'a0 mut CSiftPlan,
+#[allow(clippy::too_many_arguments)]
+unsafe fn make_phrase_cursor_rs(
+    p: &mut CSiftPlan,
     s: c_int,
     ph: c_int,
     kid: *mut c_void,
@@ -96,31 +89,9 @@ struct MakePhraseCursorRsArgs<'a0> {
     ic: *const CIterCurs,
     cx: *mut HostMemCtx,
     err: *mut SiftErrBuf,
-}
-unsafe fn make_phrase_cursor_rs(
-    MakePhraseCursorRsArgs {
-        p,
-        s,
-        ph,
-        kid,
-        cs,
-        ic,
-        cx,
-        err,
-    }: MakePhraseCursorRsArgs<'_>,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
-        let mut c = ptr::null_mut();
-        status_ok(eval_phrase_cursor(EvalPhraseCursorArgs {
-            p,
-            s,
-            ph,
-            kid,
-            ic,
-            cx,
-            out: &raw mut c,
-            _err: err,
-        }))?;
+        let c = eval_phrase_cursor(p, s, ph, kid, ic, cx);
         if !cs.is_null() && !c.is_null() && c != kid {
             status_ok(eval_cs_append(&raw mut (*cs).ops, c, cx, err))?;
         }
@@ -164,16 +135,7 @@ pub(crate) unsafe fn seg_cursor_rs(
             if node.phrase < 0 {
                 return Ok(lc);
             }
-            return make_phrase_cursor_rs(MakePhraseCursorRsArgs {
-                p,
-                s: s as i32,
-                ph: node.phrase,
-                kid: lc,
-                cs,
-                ic,
-                cx,
-                err,
-            });
+            return make_phrase_cursor_rs(p, s as i32, node.phrase, lc, cs, ic, cx, err);
         }
         let nch = node.nchild.max(0) as usize;
         let pos = crate::host::host_alloc_typed::<*mut c_void>(cx, nch + 1, false, false, err)?;
@@ -217,16 +179,7 @@ pub(crate) unsafe fn seg_cursor_rs(
             err,
         ))?;
         if node.phrase >= 0 {
-            c = make_phrase_cursor_rs(MakePhraseCursorRsArgs {
-                p,
-                s: s as i32,
-                ph: node.phrase,
-                kid: c,
-                cs,
-                ic,
-                cx,
-                err,
-            })?;
+            c = make_phrase_cursor_rs(p, s as i32, node.phrase, c, cs, ic, cx, err)?;
         }
         if nneg > 0 {
             let mut neg_or = ptr::null_mut();

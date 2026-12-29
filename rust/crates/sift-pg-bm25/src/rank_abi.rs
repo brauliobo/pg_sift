@@ -7,7 +7,6 @@ use super::seg_abi::{
 };
 pub(crate) use crate::bm25_kern::SIFT_KERN_SLOTS;
 pub(crate) use crate::posting::SIFT_POST_WINDOW;
-use crate::status::status_ok;
 use core::ffi::{c_int, c_void};
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -373,15 +372,13 @@ pub(crate) use crate::rank_direct::*;
 pub(crate) unsafe fn rank_group_bound(
     t: &RkTerm,
     i: c_int,
-    err: *mut SiftErrBuf,
+    _err: *mut SiftErrBuf,
 ) -> Result<*const CSiftGroupBounds, SiftStatus> {
     unsafe {
         if !t.gb.is_null() {
             return Ok(t.gb.add(i as usize));
         }
-        let mut b = core::ptr::null();
-        status_ok(rank_post_window_bound(t.pc, i as u32, &raw mut b, err))?;
-        Ok(b)
+        Ok(rank_post_window_bound(t.pc, i as u32))
     }
 }
 #[inline]

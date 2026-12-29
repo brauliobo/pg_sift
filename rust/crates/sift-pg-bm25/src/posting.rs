@@ -278,31 +278,18 @@ pub(crate) unsafe fn sift_rs_tf_check_bounds(
     };
     sift_bm25::posting::tf::tf_check_bounds(l1_s, nib_s, nnib, elen, pos, n)
 }
-pub(crate) struct SiftRsTfGroupedBlockSeekArgs<'a0, 'a1> {
-    pub(crate) base: u32,
-    pub(crate) n: u32,
-    pub(crate) blk_rank: u32,
-    pub(crate) gs: *const SiftGroupScore,
-    pub(crate) gidx: u32,
-    pub(crate) tf_ckpts: &'a0 [SiftTfCkpt],
-    pub(crate) l1: *const u8,
-    pub(crate) nib: *const u8,
-    pub(crate) nnib: u32,
-    pub(crate) pos_out: &'a1 mut sift_bm25::posting::tf::CTfPos,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
-    SiftRsTfGroupedBlockSeekArgs {
-        base,
-        n,
-        blk_rank,
-        gs,
-        gidx,
-        tf_ckpts,
-        l1,
-        nib,
-        nnib,
-        pos_out,
-    }: SiftRsTfGroupedBlockSeekArgs<'_, '_>,
+    base: u32,
+    n: u32,
+    blk_rank: u32,
+    gs: *const SiftGroupScore,
+    gidx: u32,
+    tf_ckpts: &[SiftTfCkpt],
+    l1: *const u8,
+    nib: *const u8,
+    nnib: u32,
+    pos_out: &mut sift_bm25::posting::tf::CTfPos,
 ) -> bool {
     let l1_bytes = ((base as usize) + (blk_rank as usize)).div_ceil(8);
     let (gs_ref, cks, l1_s, nib_s) = unsafe {
@@ -314,17 +301,7 @@ pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
         )
     };
     match sift_bm25::posting::tf::grouped_block_tf_seek(
-        sift_bm25::posting::tf::GroupedBlockTfSeekArgs {
-            base,
-            n,
-            blk_rank,
-            gs: gs_ref,
-            gidx,
-            ckpts: cks,
-            l1: l1_s,
-            nib: nib_s,
-            nnib,
-        },
+        base, n, blk_rank, gs_ref, gidx, cks, l1_s, nib_s, nnib,
     ) {
         Ok(p) => {
             *pos_out = p;
@@ -333,27 +310,16 @@ pub(crate) unsafe fn sift_rs_tf_grouped_block_seek(
         Err(_) => false,
     }
 }
-pub(crate) struct SiftRsListRestartSeekArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) list_restarts: &'a0 [u8],
-    pub(crate) nlist_restart: u32,
-    pub(crate) tkey: u64,
-    pub(crate) cur_i: u32,
-    pub(crate) codec_len: u64,
-    pub(crate) codec_off_out: &'a1 mut u64,
-    pub(crate) prev_key_out: &'a2 mut u64,
-    pub(crate) rr_out: &'a3 mut u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn sift_rs_list_restart_seek(
-    SiftRsListRestartSeekArgs {
-        list_restarts,
-        nlist_restart,
-        tkey,
-        cur_i,
-        codec_len,
-        codec_off_out,
-        prev_key_out,
-        rr_out,
-    }: SiftRsListRestartSeekArgs<'_, '_, '_, '_>,
+    list_restarts: &[u8],
+    nlist_restart: u32,
+    tkey: u64,
+    cur_i: u32,
+    codec_len: u64,
+    codec_off_out: &mut u64,
+    prev_key_out: &mut u64,
+    rr_out: &mut u32,
 ) -> c_int {
     let raw = list_restarts;
     let restarts = decode_list_restarts(raw, nlist_restart as usize);
@@ -386,37 +352,21 @@ pub(crate) unsafe fn sift_rs_post_expand_bounds(
         sift_bm25::posting::tf::expand_bounds(ks, scs, rs, bs);
     }
 }
-pub(crate) struct SiftRsPostCheckMemArgs<'a0, 'a1, 'a2> {
-    pub(crate) info: *const SiftTermInfo,
-    pub(crate) blob: *const u8,
-    pub(crate) bloblen: usize,
-    pub(crate) ng: u32,
-    pub(crate) gs: *const SiftGroupScore,
-    pub(crate) blkrows: *const u8,
-    pub(crate) tf_ckpts: &'a0 [SiftTfCkpt],
-    pub(crate) windir: &'a1 [SiftWinDirEnt],
-    pub(crate) list_restarts: &'a2 [u8],
-    pub(crate) nlist_restart: u32,
-    pub(crate) l1: *const u8,
-    pub(crate) nib: *const u8,
-    pub(crate) esc: *const u8,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_rs_post_check_mem(
-    SiftRsPostCheckMemArgs {
-        info,
-        blob,
-        bloblen,
-        ng,
-        gs,
-        blkrows,
-        tf_ckpts,
-        windir,
-        list_restarts,
-        nlist_restart,
-        l1,
-        nib,
-        esc,
-    }: SiftRsPostCheckMemArgs<'_, '_, '_>,
+    info: *const SiftTermInfo,
+    blob: *const u8,
+    bloblen: usize,
+    ng: u32,
+    gs: *const SiftGroupScore,
+    blkrows: *const u8,
+    tf_ckpts: &[SiftTfCkpt],
+    windir: &[SiftWinDirEnt],
+    list_restarts: &[u8],
+    nlist_restart: u32,
+    l1: *const u8,
+    nib: *const u8,
+    esc: *const u8,
 ) -> bool {
     unsafe {
         let inf = &*info;
@@ -444,24 +394,24 @@ pub(crate) unsafe fn sift_rs_post_check_mem(
         let restarts = decode_list_restarts(lr_raw, nlist_restart as usize);
         let [l1_start, nib_start, esc_start] = [l1, nib, esc]
             .map(|p| (!p.is_null() && !blob.is_null()).then(|| p.addr().wrapping_sub(blob.addr())));
-        sift_bm25::posting::tf::post_check_mem(sift_bm25::posting::tf::PostCheckMemArgs {
-            df: inf.df,
-            flags: inf.flags,
-            nnib: inf.nnib,
-            codec_len: inf.codec_len,
-            inline_keys: &inf.inline_keys,
-            inline_tf: &inf.inline_tf,
-            blob: blob_opt,
+        sift_bm25::posting::tf::post_check_mem(
+            inf.df,
+            inf.flags,
+            inf.nnib,
+            inf.codec_len,
+            &inf.inline_keys,
+            &inf.inline_tf,
+            blob_opt,
             ng,
-            gs: gs_opt,
-            blkrows: br,
-            tf_ckpts: cks,
-            windir: wd,
-            list_restarts: &restarts,
-            l1_off: l1_start,
-            nib_off: nib_start,
-            esc_off: esc_start,
-        })
+            gs_opt,
+            br,
+            cks,
+            wd,
+            &restarts,
+            l1_start,
+            nib_start,
+            esc_start,
+        )
     }
 }
 pub unsafe fn sift_rs_post_fill_uniform_bounds(

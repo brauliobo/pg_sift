@@ -16,8 +16,8 @@ mod doccache;
 mod stream;
 use cursor::term_close;
 pub use cursor::{
-    SiftRsR3SegCursorPostingArgs, sift_rs_r3_seg_cursor, sift_rs_r3_seg_cursor_doc,
-    sift_rs_r3_seg_cursor_posting, sift_rs_r3_seg_cursor_term, sift_rs_r3_seg_live_stats,
+    sift_rs_r3_seg_cursor, sift_rs_r3_seg_cursor_doc, sift_rs_r3_seg_cursor_posting,
+    sift_rs_r3_seg_cursor_term, sift_rs_r3_seg_live_stats,
 };
 pub use doccache::{sift_rs_r3_doccache_init, sift_rs_r3_sbdocs_get, sift_rs_r3_sbdocs_raw};
 pub use stream::{sift_rs_r3_seg_readers, sift_rs_r3_seg_stream};

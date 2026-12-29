@@ -135,32 +135,18 @@ impl SampleStreamHost for RunSamplesAdapter<'_> {
         check_interrupts(&mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))
     }
 }
-#[derive(Debug)]
-pub struct SiftRsR3RunsCutsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub ios: *mut CRunIO,
-    pub nruns: c_int,
-    pub min_bytes: u64,
-    pub target: c_int,
-    pub offsets_spool: *mut c_void,
-    pub cuts_out: *mut CSiftTermCut,
-    pub ncuts_out: &'a0 mut c_int,
-    pub samples_out: &'a1 mut u64,
-    pub comparisons_out: &'a2 mut u64,
-    pub live_out: &'a3 mut c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_runs_cuts(
-    SiftRsR3RunsCutsArgs {
-        ios,
-        nruns,
-        min_bytes,
-        target,
-        offsets_spool,
-        cuts_out,
-        ncuts_out,
-        samples_out,
-        comparisons_out,
-        live_out,
-    }: SiftRsR3RunsCutsArgs<'_, '_, '_, '_>,
+    ios: *mut CRunIO,
+    nruns: c_int,
+    min_bytes: u64,
+    target: c_int,
+    offsets_spool: *mut c_void,
+    cuts_out: *mut CSiftTermCut,
+    ncuts_out: &mut c_int,
+    samples_out: &mut u64,
+    comparisons_out: &mut u64,
+    live_out: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = nruns.max(0) as usize;
@@ -263,28 +249,16 @@ pub fn sift_rs_r3_dump_term(
     encode_dump_term(t, df, haspos, &mut buf);
     put_encoded_to_io(io, &buf)
 }
-#[derive(Debug)]
-pub struct SiftRsR3DumpPostingsArgs<'a0, 'a1, 'a2> {
-    pub io: *mut CRunIO,
-    pub prev_io: *mut u64,
-    pub keys: &'a0 [u64],
-    pub tf: &'a1 [u8],
-    pub dl: &'a2 [u16],
-    pub pos: *const u8,
-    pub poslen: *const u32,
-    pub n: c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_dump_postings(
-    SiftRsR3DumpPostingsArgs {
-        io,
-        prev_io,
-        keys,
-        tf,
-        dl,
-        pos,
-        poslen,
-        n,
-    }: SiftRsR3DumpPostingsArgs<'_, '_, '_>,
+    io: *mut CRunIO,
+    prev_io: *mut u64,
+    keys: &[u64],
+    tf: &[u8],
+    dl: &[u16],
+    pos: *const u8,
+    poslen: *const u32,
+    n: c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let count = n.max(0) as usize;

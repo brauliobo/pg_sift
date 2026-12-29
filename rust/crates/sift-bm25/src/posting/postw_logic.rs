@@ -111,38 +111,22 @@ const fn grouped_pays_ratio(gbytes: u64, lbytes: u64) -> bool {
     gbytes.saturating_mul(10) <= lbytes.saturating_mul(11)
 }
 
-#[derive(Debug)]
-pub struct AddPrepArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub prev_key: u64,
-    pub n_before: u32,
-    pub keys: &'a0 [u64],
-    pub tf: &'a1 [u8],
-    pub dl: &'a2 [u16],
-    pub field_length_unknown: bool,
-    pub staged: bool,
-    pub k1: f32,
-    pub b: f32,
-    pub avgdl: f32,
-    pub bound_out: &'a3 mut [u8],
-    pub open_start_io: &'a4 mut u32,
-}
 /// Validates ascending keys and non-zero `tf`, computes 8-bit bounds, and tracks `open_start`.
 /// Returns `0` on success, `1` on key-order violation, `2` on zero `tf`.
+#[allow(clippy::too_many_arguments)]
 pub fn add_prep(
-    AddPrepArgs {
-        prev_key,
-        n_before,
-        keys,
-        tf,
-        dl,
-        field_length_unknown,
-        staged,
-        k1,
-        b,
-        avgdl,
-        bound_out,
-        open_start_io,
-    }: AddPrepArgs<'_, '_, '_, '_, '_>,
+    prev_key: u64,
+    n_before: u32,
+    keys: &[u64],
+    tf: &[u8],
+    dl: &[u16],
+    field_length_unknown: bool,
+    staged: bool,
+    k1: f32,
+    b: f32,
+    avgdl: f32,
+    bound_out: &mut [u8],
+    open_start_io: &mut u32,
 ) -> i32 {
     let mut last_key = prev_key;
     for i in 0..keys.len() {
@@ -200,37 +184,22 @@ pub fn bmw_add_batch(
     }
 }
 
-pub(crate) struct GroupScoreArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
-    pub(crate) keys: &'a0 [u64],
-    pub(crate) tf: &'a1 [u8],
-    pub(crate) bound: &'a2 [u8],
-    pub(crate) i: usize,
-    pub(crate) fmt11: bool,
-    pub(crate) gidx: u32,
-    pub(crate) nib_io: &'a3 mut u32,
-    pub(crate) esc_io: &'a4 mut u32,
-    pub(crate) gs_out: &'a5 mut CGroupScore,
-    pub(crate) row_out: &'a6 mut [u8; SIFT_BLKS_PER_SB],
-    pub(crate) ckpt_out: &'a7 mut CTfCkpt,
-    pub(crate) has_ckpt_out: &'a8 mut bool,
-}
 /// Computes one superblock group's score, optional 16-byte block-bound row, and optional
 /// Format 11 TF checkpoint starting at index `i`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn group_score(
-    GroupScoreArgs {
-        keys,
-        tf,
-        bound,
-        i,
-        fmt11,
-        gidx,
-        nib_io,
-        esc_io,
-        gs_out,
-        row_out,
-        ckpt_out,
-        has_ckpt_out,
-    }: GroupScoreArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    keys: &[u64],
+    tf: &[u8],
+    bound: &[u8],
+    i: usize,
+    fmt11: bool,
+    gidx: u32,
+    nib_io: &mut u32,
+    esc_io: &mut u32,
+    gs_out: &mut CGroupScore,
+    row_out: &mut [u8; SIFT_BLKS_PER_SB],
+    ckpt_out: &mut CTfCkpt,
+    has_ckpt_out: &mut bool,
 ) -> (usize, bool) {
     let mut blk = [0u8; SIFT_BLKS_PER_SB];
     let mut blk_mask = 0u16;
@@ -338,28 +307,17 @@ pub(crate) fn count_groups(keys: &[u64], tf: &[u8], fmt11: bool) -> (u32, u32, u
     (ng, nrows, ntf)
 }
 
-pub(crate) struct FillGroupsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub(crate) keys: &'a0 [u64],
-    pub(crate) tf: &'a1 [u8],
-    pub(crate) bound: &'a2 [u8],
-    pub(crate) fmt11: bool,
-    pub(crate) gs_out: &'a3 mut [CGroupScore],
-    pub(crate) rows_out: &'a4 mut [u8],
-    pub(crate) windir_out: Option<&'a5 mut [CWinDirEnt]>,
-    pub(crate) ckpts_out: Option<&'a6 mut [CTfCkpt]>,
-}
 /// Fills group scores, block-bound rows, optional Format 11 window directory, and TF checkpoints.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn fill_groups(
-    FillGroupsArgs {
-        keys,
-        tf,
-        bound,
-        fmt11,
-        gs_out,
-        rows_out,
-        mut windir_out,
-        mut ckpts_out,
-    }: FillGroupsArgs<'_, '_, '_, '_, '_, '_, '_>,
+    keys: &[u64],
+    tf: &[u8],
+    bound: &[u8],
+    fmt11: bool,
+    gs_out: &mut [CGroupScore],
+    rows_out: &mut [u8],
+    mut windir_out: Option<&mut [CWinDirEnt]>,
+    mut ckpts_out: Option<&mut [CTfCkpt]>,
 ) {
     let mut nib = 0u32;
     let mut esc = 0u32;
@@ -381,20 +339,20 @@ pub(crate) fn fill_groups(
         let mut row = [0u8; SIFT_BLKS_PER_SB];
         let mut ckpt = CTfCkpt::default();
         let mut has_ckpt = false;
-        let (j, has_row) = group_score(GroupScoreArgs {
+        let (j, has_row) = group_score(
             keys,
             tf,
             bound,
             i,
             fmt11,
-            gidx: g as u32,
-            nib_io: &mut nib,
-            esc_io: &mut esc,
-            gs_out: &mut gs_out[g],
-            row_out: &mut row,
-            ckpt_out: &mut ckpt,
-            has_ckpt_out: &mut has_ckpt,
-        });
+            g as u32,
+            &mut nib,
+            &mut esc,
+            &mut gs_out[g],
+            &mut row,
+            &mut ckpt,
+            &mut has_ckpt,
+        );
         if has_row {
             let off = nrows * SIFT_BLKS_PER_SB;
             rows_out[off..off + SIFT_BLKS_PER_SB].copy_from_slice(&row);
@@ -521,36 +479,21 @@ pub(crate) fn grouped_pays(
     (grouped_pays_ratio(gbytes, lbytes), ng, nrows, ntf)
 }
 
-#[derive(Debug)]
-pub struct PlanEncodeArgs<'a0, 'a1> {
-    pub keys: &'a0 [u64],
-    pub tf: &'a1 [u8],
-    pub nnib: u32,
-    pub nesc: u32,
-    pub grouped_min: u32,
-    pub ctype: ContainerType,
-    pub fmt64: bool,
-    pub fmt11: bool,
-    pub haspos: bool,
-    pub posblk: bool,
-    pub poslen: u64,
-}
 /// Computes the exact layout plan for in-memory `postw_encode`.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn plan_encode(
-    PlanEncodeArgs {
-        keys,
-        tf,
-        nnib,
-        nesc,
-        grouped_min,
-        ctype,
-        fmt64,
-        fmt11,
-        haspos,
-        posblk,
-        poslen,
-    }: PlanEncodeArgs<'_, '_>,
+    keys: &[u64],
+    tf: &[u8],
+    nnib: u32,
+    nesc: u32,
+    grouped_min: u32,
+    ctype: ContainerType,
+    fmt64: bool,
+    fmt11: bool,
+    haspos: bool,
+    posblk: bool,
+    poslen: u64,
 ) -> PostwEncodePlan {
     let n = keys.len() as u32;
     let mut flags = if nnib == 0 { SIFT_TERM_ALL_TF1 } else { 0 };
@@ -655,44 +598,25 @@ pub fn plan_encode(
     }
 }
 
-#[derive(Debug)]
-pub struct EncodeBlobIntoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
-    pub plan: &'a0 PostwEncodePlan,
-    pub keys: &'a1 [u64],
-    pub tf: &'a2 [u8],
-    pub bound: &'a3 [u8],
-    pub nnib: u32,
-    pub ctype: ContainerType,
-    pub fmt64: bool,
-    pub fmt11: bool,
-    pub bmw: &'a4 [CBmw128],
-    pub bmw_cur: CBmw128,
-    pub bmw_in: u32,
-    pub haspos: bool,
-    pub ckpt: &'a5 [u64],
-    pub pos: &'a6 [u8],
-    pub out: &'a7 mut [u8],
-}
 /// Encodes the complete in-memory posting blob into zeroed `out[..plan.total]`.
 /// Returns `true` iff encoded codec length matches `plan.clen`.
+#[allow(clippy::too_many_arguments)]
 pub fn encode_blob_into(
-    EncodeBlobIntoArgs {
-        plan,
-        keys,
-        tf,
-        bound,
-        nnib,
-        ctype,
-        fmt64,
-        fmt11,
-        bmw,
-        bmw_cur,
-        bmw_in,
-        haspos,
-        ckpt,
-        pos,
-        out,
-    }: EncodeBlobIntoArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
+    plan: &PostwEncodePlan,
+    keys: &[u64],
+    tf: &[u8],
+    bound: &[u8],
+    nnib: u32,
+    ctype: ContainerType,
+    fmt64: bool,
+    fmt11: bool,
+    bmw: &[CBmw128],
+    bmw_cur: CBmw128,
+    bmw_in: u32,
+    haspos: bool,
+    ckpt: &[u64],
+    pos: &[u8],
+    out: &mut [u8],
 ) -> bool {
     let n = keys.len();
     let aligned = align4(plan.clen) as usize;
@@ -736,20 +660,20 @@ pub fn encode_blob_into(
             let mut rows_vec = vec![0u8; nrows * SIFT_BLKS_PER_SB];
             let mut wd_vec = vec![CWinDirEnt::default(); nwin];
             let mut ck_vec = vec![CTfCkpt::default(); ntf];
-            fill_groups(FillGroupsArgs {
+            fill_groups(
                 keys,
                 tf,
                 bound,
                 fmt11,
-                gs_out: &mut gs_vec,
-                rows_out: &mut rows_vec,
-                windir_out: if fmt11 { Some(&mut wd_vec) } else { None },
-                ckpts_out: if fmt11 && ntf > 0 {
+                &mut gs_vec,
+                &mut rows_vec,
+                if fmt11 { Some(&mut wd_vec) } else { None },
+                if fmt11 && ntf > 0 {
                     Some(&mut ck_vec)
                 } else {
                     None
                 },
-            });
+            );
             if fmt11 {
                 out[p..p + 4].copy_from_slice(&plan.nrows.to_le_bytes());
                 out[p + 4..p + 8].copy_from_slice(&plan.ntf_ckpts.to_le_bytes());

@@ -18,15 +18,14 @@ use sift_bm25::inv_buf::InvTermInput;
 use sift_bm25::inv_driver::{InvDriver, InvHost};
 use sift_bm25::jsonb_walk::{JsonbWalkHost, walk_jsonb_slices};
 use sift_bm25::planner_cost::{
-    ComputeCountPathCostsArgs, ComputeKeyedPathCostsArgs, MODE_COUNT, MODE_RANKED,
-    ScanCostDocsMathArgs, ScanPathCostIn, ScanWorkersAdmitArgs, bounds_tie,
-    compute_count_path_costs, compute_keyed_path_costs, compute_push_window,
-    compute_scan_path_costs, generic_query_sel, scan_cost_docs_math, scan_workers_admit,
+    MODE_COUNT, MODE_RANKED, ScanPathCostIn, bounds_tie, compute_count_path_costs,
+    compute_keyed_path_costs, compute_push_window, compute_scan_path_costs, generic_query_sel,
+    scan_cost_docs_math, scan_workers_admit,
 };
 use sift_bm25::posting::postw_driver::{EmittedTermMeta, PostwDriver, PostwHost, SpoolSlot};
 use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
-use sift_bm25::wbuf_pack::{PackSortedDocPayloadArgs, pack_sorted_doc_payload};
-use sift_bm25::wbuf_read::{WbufPackPieceIntoArgs, WbufPackTerm, wbuf_pack_piece_into};
+use sift_bm25::wbuf_pack::pack_sorted_doc_payload;
+use sift_bm25::wbuf_read::{WbufPackTerm, wbuf_pack_piece_into};
 use sift_host::SiftError;
 
 /* ---- 1. Bitmap combinator cursor tests ---- */

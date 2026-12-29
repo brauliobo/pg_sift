@@ -8,11 +8,11 @@ use crate::host::{check_interrupts, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_res
 use crate::seg_abi::{
     CItemPointerData, CSiftDocChunk, CSiftLive, CSiftLive2Dead, CSiftLive2HeaderData,
     CSiftLive2RegionData, CSiftScoreRef, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
-    SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS, SegDocFieldDlArgs, live2_dirty_start,
-    seg_bump_dead_windows, seg_call_bulkdelete_cb, seg_cur_peek_gid, seg_cur_seek, seg_dict_scan,
-    seg_doc_field_dl, seg_live_copy, seg_live_ndead, seg_live_of, seg_live2_header,
-    seg_live2_set_dead, seg_maint_budget, seg_post_open, seg_refresh_bounds, seg_sr_release,
-    seg_sr_unlock, sift_block_sb, sift_key_block,
+    SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS, live2_dirty_start, seg_bump_dead_windows,
+    seg_call_bulkdelete_cb, seg_cur_peek_gid, seg_cur_seek, seg_dict_scan, seg_doc_field_dl,
+    seg_live_copy, seg_live_ndead, seg_live_of, seg_live2_header, seg_live2_set_dead,
+    seg_maint_budget, seg_post_open, seg_refresh_bounds, seg_sr_release, seg_sr_unlock,
+    sift_block_sb, sift_key_block,
 };
 use crate::segment::{
     docmap_rs, docref_rs, load_sb_rs, seg_corrupt, seg_docs_next_rs, seg_docs_rs, seg_page_rs,
@@ -69,23 +69,13 @@ unsafe extern "C" fn dead_term_cb(
         }
         let mut n = 0u32;
         if !ds.groups.is_empty() {
-            let mut pc = ptr::null_mut();
-            let st = seg_post_open(seg, info, ds.termcx, false, &raw mut pc, ds.err);
-            if st != SiftStatus::Ok {
-                ds.status = st;
-                return false;
-            }
+            let pc = seg_post_open(seg, info, ds.termcx, false);
             let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
             let (sb_lo, sb_hi) = ((*seg.hdr).sb_lo, (*seg.hdr).sb_hi);
             let mut i = 0usize;
             while i < ds.groups.len() {
                 let dsb = ds.groups[i].sb;
-                let mut pg = 0u32;
-                let st = seg_cur_peek_gid(cur, dsb, &raw mut pg, ds.err);
-                if st != SiftStatus::Ok {
-                    ds.status = st;
-                    return false;
-                }
+                let pg = seg_cur_peek_gid(cur, dsb);
                 if pg == u32::MAX {
                     break;
                 }
@@ -98,12 +88,7 @@ unsafe extern "C" fn dead_term_cb(
                     return false;
                 }
                 if pg == dsb {
-                    let mut g = ptr::null();
-                    let st = seg_cur_seek(cur, pg, &raw mut g, ds.err);
-                    if st != SiftStatus::Ok {
-                        ds.status = st;
-                        return false;
-                    }
+                    let g = seg_cur_seek(cur, pg);
                     seg_sr_unlock(&raw mut seg.sr);
                     n += crate::chunk::sift_grp_and_count(g, (&raw const ds.groups[i].rows)) as u32;
                     i += 1;
@@ -138,16 +123,10 @@ fn dead_window_rs(ds: &mut DeadScanCtx, last: bool) -> Result<(), SiftStatus> {
     ds.next_counts.clear();
     unsafe {
         let seg = &mut *ds.seg;
-        let st = seg_dict_scan(
-            seg.dict,
-            dead_term_cb,
-            core::ptr::from_mut(ds).cast(),
-            ds.err,
-        );
+        seg_dict_scan(seg.dict, dead_term_cb, core::ptr::from_mut(ds).cast());
         if ds.status != SiftStatus::Ok {
             return Err(ds.status);
         }
-        st.into_result()?;
         if ds.slot != ds.nslots {
             return Err(seg_corrupt(
                 seg,
@@ -343,19 +322,15 @@ pub unsafe fn sift_rs_r3_seg_delete_key(
                 err
             ));
             for f in 0..(nfields as usize) {
-                let mut fdl_v = 0u16;
-                crate::try_status!(seg_doc_field_dl(SegDocFieldDlArgs {
-                    seg: s,
-                    dc: &raw const dc,
-                    page: page as i32,
+                dead.fdl[f] = u64::from(seg_doc_field_dl(
+                    s,
+                    &raw const dc,
+                    page as i32,
                     off,
-                    legacy: ptr::null(),
-                    nf: 0,
-                    field: f as i32,
-                    out: &raw mut fdl_v,
-                    _err: err
-                }));
-                dead.fdl[f] = u64::from(fdl_v);
+                    ptr::null(),
+                    0,
+                    f as i32,
+                ));
             }
             if let Err(st) = delete_bits2(s, dc.sb, &raw const bit, 1, &mut dead, err) {
                 return st;
@@ -444,7 +419,7 @@ pub unsafe fn sift_rs_r3_seg_refresh_dead(
         if s.fmt < SIFT_SEGFMT_LIVEROWS {
             return SiftStatus::Ok;
         }
-        crate::try_status!(seg_refresh_bounds(s, rf, &mut *err));
+        seg_refresh_bounds(s, rf);
         let l = seg_live_of(s);
         let mut h = CSiftLive2HeaderData::default();
         let st = seg_live2_header(&raw const l, &raw mut h, err);
@@ -550,19 +525,15 @@ pub unsafe fn sift_rs_r3_seg_bulkdelete(
                                     );
                                     sums.dl += u64::from(*dl.add(o));
                                     for f in 0..(nfields as usize) {
-                                        let mut fv = 0u16;
-                                        status_ok(seg_doc_field_dl(SegDocFieldDlArgs {
-                                            seg: s,
-                                            dc: &raw const dc,
-                                            page: p as i32,
-                                            off: o as i32,
-                                            legacy: ptr::null(),
-                                            nf: 0,
-                                            field: f as i32,
-                                            out: &raw mut fv,
-                                            _err: &mut *err,
-                                        }))?;
-                                        sums.fdl[f] += u64::from(fv);
+                                        sums.fdl[f] += u64::from(seg_doc_field_dl(
+                                            s,
+                                            &raw const dc,
+                                            p as i32,
+                                            o as i32,
+                                            ptr::null(),
+                                            0,
+                                            f as i32,
+                                        ));
                                     }
                                 } else {
                                     kept += 1;

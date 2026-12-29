@@ -3,13 +3,12 @@ use crate::consts::LIMIT_FACET_CHUNK_SBS;
 use crate::guard::opt_slice;
 use crate::index_access::facet::FacetRlsState;
 use crate::index_access::facet_exec::{
-    FacetF2ChunkRunRsArgs, facet_f2_chunk_run_rs, facet_f2_tidbridge_add_rs,
-    facet_f2_tidbridge_probe_rs,
+    facet_f2_chunk_run_rs, facet_f2_tidbridge_add_rs, facet_f2_tidbridge_probe_rs,
 };
 pub(crate) use crate::index_access::facet_reduce::{FacetBufferState, FacetReduceState};
 use crate::index_access::host::build::{
-    Bm25aFacetF2FindStoreTryArgs, Bm25aHybridBatch, bm25a_facet_f2_fetch_tag_try,
-    bm25a_facet_f2_find_store_try, bm25a_facet_stat_inc,
+    Bm25aHybridBatch, bm25a_facet_f2_fetch_tag_try, bm25a_facet_f2_find_store_try,
+    bm25a_facet_stat_inc,
 };
 use crate::index_access::host::system::{
     bm25a_analyze_doc_try, bm25a_format_version, bm25a_index_close, bm25a_limit, bm25a_mcxt_delete,
@@ -184,27 +183,16 @@ impl F2FacetState {
         Ok(())
     }
 }
-pub(crate) struct TryF2FacetsArgs<'a0> {
-    pub(crate) rsinfo: *mut c_void,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) findex: *mut c_void,
-    pub(crate) query: &'a0 [u8],
-    pub(crate) lim: i64,
-    pub(crate) nulls: bool,
-    pub(crate) mcxt: *mut sift_abi::HostMemCtx,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn try_f2_facets(
-    TryF2FacetsArgs {
-        rsinfo,
-        heap,
-        index,
-        findex,
-        query,
-        lim,
-        nulls,
-        mcxt,
-    }: TryF2FacetsArgs<'_>,
+    rsinfo: *mut c_void,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    findex: *mut c_void,
+    query: &[u8],
+    lim: i64,
+    nulls: bool,
+    mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<bool, SiftError> {
     unsafe {
         if bm25a_format_version() < c_int::from(SIFT_F2_FMT_2_1) {
@@ -222,19 +210,9 @@ pub(crate) fn try_f2_facets(
                 ptr::null_mut(),
             ),
             |(ok, attno, leaf, col_idx, ops, tquals, fan), eb| {
-                bm25a_facet_f2_find_store_try(Bm25aFacetF2FindStoreTryArgs {
-                    heap,
-                    findex,
-                    mcxt,
-                    ok_out: ok,
-                    attno_out: attno,
-                    leaf_out: leaf,
-                    col_idx_out: col_idx,
-                    ops_out: ops,
-                    tquals_out: tquals,
-                    fan_out: fan,
-                    err: eb,
-                })
+                bm25a_facet_f2_find_store_try(
+                    heap, findex, mcxt, ok, attno, leaf, col_idx, ops, tquals, fan, eb,
+                )
             },
         )?;
         if !ok {
@@ -345,28 +323,28 @@ pub(crate) fn try_f2_facets(
                         rls: &mut rls,
                     };
                     let ntids = sift_pg_base::guard::host_out(0u64, |output, eb| {
-                        facet_f2_chunk_run_rs(FacetF2ChunkRunRsArgs {
+                        facet_f2_chunk_run_rs(
                             heap,
                             index,
                             col_idx,
                             ops,
                             tquals,
                             chunkcx,
-                            query: query.as_ptr(),
-                            qlen: query.len() as i32,
+                            query.as_ptr(),
+                            query.len() as i32,
                             lo_sb,
                             leaf,
-                            page_cb: f2_page_cb,
-                            page_arg: (&raw mut pctx).cast::<c_void>(),
-                            rls_flush_cb: f2_rls_flush_cb,
-                            rls_flush_arg: (&raw mut pctx).cast::<c_void>(),
-                            sink_cb: f2_sink_cb,
-                            sink_arg: st_ptr.cast::<c_void>(),
-                            br_slot: &mut (*st_ptr).br,
-                            rc_slot: &mut (*st_ptr).rc,
-                            ntids_out: output,
-                            err: eb,
-                        })
+                            f2_page_cb,
+                            (&raw mut pctx).cast::<c_void>(),
+                            f2_rls_flush_cb,
+                            (&raw mut pctx).cast::<c_void>(),
+                            f2_sink_cb,
+                            st_ptr.cast::<c_void>(),
+                            &mut (*st_ptr).br,
+                            &mut (*st_ptr).rc,
+                            output,
+                            eb,
+                        )
                     })?;
                     if let Some(e) = (&mut *st_ptr).err.take() {
                         return Err(e);

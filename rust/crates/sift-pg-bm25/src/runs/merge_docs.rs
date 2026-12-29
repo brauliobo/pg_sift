@@ -22,16 +22,14 @@ pub(super) unsafe fn batch_flush_rs(
                 ptr::null()
             };
             status_ok(crate::postw_api::postw_add_status(
-                crate::postw_api::PostwAddStatusArgs {
-                    w: bt.pw.cast(),
-                    keys: bt.keys.as_ptr(),
-                    tf: bt.tf.as_ptr(),
-                    dl: bt.dl.as_ptr(),
-                    n: bt.n,
-                    pos,
-                    poslen: bt.plen.as_ptr(),
-                    eb: err,
-                },
+                bt.pw.cast(),
+                bt.keys.as_ptr(),
+                bt.tf.as_ptr(),
+                bt.dl.as_ptr(),
+                bt.n,
+                pos,
+                bt.plen.as_ptr(),
+                err,
             ))?;
             if bt.poslen >= bt.pos_limit / 4 {
                 pg_mem_sample();
@@ -84,16 +82,16 @@ pub(super) unsafe fn batch_put_rs(
         if bt.haspos && bt.poslen + ulen > bt.pos_limit {
             batch_flush_rs(bt, err)?;
             if ulen > bt.pos_limit {
-                let st = crate::postw_api::postw_add_status(crate::postw_api::PostwAddStatusArgs {
-                    w: bt.pw.cast(),
-                    keys: &raw const key,
-                    tf: &raw const tf,
-                    dl: &raw const dl,
-                    n: 1,
-                    pos: rec,
-                    poslen: &raw const len,
-                    eb: err,
-                });
+                let st = crate::postw_api::postw_add_status(
+                    bt.pw.cast(),
+                    &raw const key,
+                    &raw const tf,
+                    &raw const dl,
+                    1,
+                    rec,
+                    &raw const len,
+                    err,
+                );
                 return if st == SiftStatus::Ok {
                     Ok(())
                 } else {
@@ -154,47 +152,32 @@ pub unsafe fn sift_rs_r3_batch_put(
         }
     }
 }
-struct OutDocsRsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    mo: &'a0 mut CMergeOut,
-    keys: &'a1 [u64],
-    dl: &'a2 [u16],
-    fdl: &'a3 [u16],
+#[allow(clippy::too_many_arguments)]
+unsafe fn out_docs_rs(
+    mo: &mut CMergeOut,
+    keys: &[u64],
+    dl: &[u16],
+    fdl: &[u16],
     nf: usize,
     attrs: *const i64,
-    nulls: &'a4 [u8],
+    nulls: &[u8],
     layout: u16,
     n: usize,
-    err: &'a5 mut SiftErrBuf,
-}
-unsafe fn out_docs_rs(
-    OutDocsRsArgs {
-        mo,
-        keys,
-        dl,
-        fdl,
-        nf,
-        attrs,
-        nulls,
-        layout,
-        n,
-        err,
-    }: OutDocsRsArgs<'_, '_, '_, '_, '_, '_>,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         if !mo.sw.is_null() {
             let fdl_ptr = if nf > 0 { fdl.as_ptr() } else { ptr::null() };
             let attr_ptr = if layout != 0 { attrs } else { ptr::null() };
             let st = crate::writer::sift_rs_r3_segw_add_docs_attrs(
-                crate::writer::SiftRsR3SegwAddDocsAttrsArgs {
-                    w: mo.sw.cast(),
-                    keys: keys.as_ptr(),
-                    dl: dl.as_ptr(),
-                    fdl: fdl_ptr,
-                    values: attr_ptr,
-                    nulls: nulls.as_ptr(),
-                    n: n as i32,
-                    err,
-                },
+                mo.sw.cast(),
+                keys.as_ptr(),
+                dl.as_ptr(),
+                fdl_ptr,
+                attr_ptr,
+                nulls.as_ptr(),
+                n as i32,
+                err,
             );
             return if st == SiftStatus::Ok {
                 Ok(())
@@ -321,18 +304,18 @@ pub(super) unsafe fn runs_merge_docs_rs(
                 });
             }
             if n == BATCH {
-                out_docs_rs(OutDocsRsArgs {
+                out_docs_rs(
                     mo,
-                    keys: &keys,
-                    dl: &dl,
-                    fdl: &fdl,
+                    &keys,
+                    &dl,
+                    &fdl,
                     nf,
-                    attrs: attrs_vec.as_ptr(),
-                    nulls: &nulls,
+                    attrs_vec.as_ptr(),
+                    &nulls,
                     layout,
                     n,
                     err,
-                })?;
+                )?;
                 done += n as u64;
                 report_merge_docs_rs(mo, done, err)?;
                 n = 0;
@@ -340,18 +323,18 @@ pub(super) unsafe fn runs_merge_docs_rs(
             }
         }
         if n > 0 {
-            out_docs_rs(OutDocsRsArgs {
+            out_docs_rs(
                 mo,
-                keys: &keys,
-                dl: &dl,
-                fdl: &fdl,
+                &keys,
+                &dl,
+                &fdl,
                 nf,
-                attrs: attrs_vec.as_ptr(),
-                nulls: &nulls,
+                attrs_vec.as_ptr(),
+                &nulls,
                 layout,
                 n,
                 err,
-            })?;
+            )?;
             report_merge_docs_rs(mo, done + n as u64, err)?;
         }
     }

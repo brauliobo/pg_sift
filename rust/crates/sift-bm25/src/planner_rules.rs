@@ -77,35 +77,21 @@ pub fn attr_semi_worthwhile(tuples: f64, pages: u32, max_set: i64, blcksz: u32) 
     tuples > 0.0 && tuples <= (max_set as f64) && blcksz > 0 && pages <= (2 * 1024 * 1024) / blcksz
 }
 
-#[derive(Debug)]
-pub struct AttrSemiSjSafeArgs {
-    pub jointype: i32,
-    pub rel_in_min_lh: bool,
-    pub rel_in_syn_lh: bool,
-    pub rel_in_min_rh: bool,
-    pub rel_in_syn_rh: bool,
-    pub dim_in_min_lh: bool,
-    pub dim_in_syn_lh: bool,
-    pub dim_in_min_rh: bool,
-    pub dim_in_syn_rh: bool,
-    pub min_rh_is_dim_singleton: bool,
-}
 /// Checks whether one `SpecialJoinInfo` allows semi-join IN-set pushdown between `relid` and `dim_relid`.
 #[inline]
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub const fn attr_semi_sj_safe(
-    AttrSemiSjSafeArgs {
-        jointype,
-        rel_in_min_lh,
-        rel_in_syn_lh,
-        rel_in_min_rh,
-        rel_in_syn_rh,
-        dim_in_min_lh,
-        dim_in_syn_lh,
-        dim_in_min_rh,
-        dim_in_syn_rh,
-        min_rh_is_dim_singleton,
-    }: AttrSemiSjSafeArgs,
+    jointype: i32,
+    rel_in_min_lh: bool,
+    rel_in_syn_lh: bool,
+    rel_in_min_rh: bool,
+    rel_in_syn_rh: bool,
+    dim_in_min_lh: bool,
+    dim_in_syn_lh: bool,
+    dim_in_min_rh: bool,
+    dim_in_syn_rh: bool,
+    min_rh_is_dim_singleton: bool,
 ) -> bool {
     match jointype {
         PG_JOIN_SEMI => {
@@ -251,31 +237,19 @@ pub fn cscan_limit_hint(vals: &[Option<i64>], max_hint: i64) -> i64 {
     k
 }
 
-#[derive(Debug)]
-pub struct CscanStartPlanArgs {
-    pub mode: i32,
-    pub nkeys: i32,
-    pub has_quals: bool,
-    pub late_rows: i64,
-    pub secure: bool,
-    pub parallel: bool,
-    pub k: i64,
-    pub limit_hint_max: i64,
-}
 /// Computes `late` flag and `kheld` initial rows for `cscan.c:start_scan`.
 #[inline]
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn cscan_start_plan(
-    CscanStartPlanArgs {
-        mode,
-        nkeys,
-        has_quals,
-        late_rows,
-        secure,
-        parallel,
-        k,
-        limit_hint_max,
-    }: CscanStartPlanArgs,
+    mode: i32,
+    nkeys: i32,
+    has_quals: bool,
+    late_rows: i64,
+    secure: bool,
+    parallel: bool,
+    k: i64,
+    limit_hint_max: i64,
 ) -> (bool, i64) {
     let late = mode == SIFT_MODE_RANKED
         && nkeys == 0
@@ -314,43 +288,24 @@ pub struct CScanTotals {
     pub filter_lossy: i64,
 }
 
-#[derive(Debug)]
-pub struct CscanAccumTotalsArgs<'a0> {
-    pub tot: &'a0 mut CScanTotals,
-    pub has_plan: bool,
-    pub searches: i64,
-    pub sb_scanned: i64,
-    pub blocks_scored: i64,
-    pub blocks_skipped: i64,
-    pub candidates: i64,
-    pub verified: i64,
-    pub vis_open: bool,
-    pub heap_checks: i64,
-    pub heap_pages: i64,
-    pub has_filter: bool,
-    pub filter_sbs: i64,
-    pub filter_exact: i64,
-    pub filter_lossy: i64,
-}
 /// Adds one scan's counters into `tot`.
+#[allow(clippy::too_many_arguments)]
 pub fn cscan_accum_totals(
-    CscanAccumTotalsArgs {
-        tot,
-        has_plan,
-        searches,
-        sb_scanned,
-        blocks_scored,
-        blocks_skipped,
-        candidates,
-        verified,
-        vis_open,
-        heap_checks,
-        heap_pages,
-        has_filter,
-        filter_sbs,
-        filter_exact,
-        filter_lossy,
-    }: CscanAccumTotalsArgs<'_>,
+    tot: &mut CScanTotals,
+    has_plan: bool,
+    searches: i64,
+    sb_scanned: i64,
+    blocks_scored: i64,
+    blocks_skipped: i64,
+    candidates: i64,
+    verified: i64,
+    vis_open: bool,
+    heap_checks: i64,
+    heap_pages: i64,
+    has_filter: bool,
+    filter_sbs: i64,
+    filter_exact: i64,
+    filter_lossy: i64,
 ) {
     if has_filter {
         tot.filter_sbs += filter_sbs;

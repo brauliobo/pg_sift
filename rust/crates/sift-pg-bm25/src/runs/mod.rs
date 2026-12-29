@@ -14,8 +14,8 @@ pub(super) use crate::consts::{
     MAX_MERGE_FANIN, SIFT_ATTR_MAXCOLS, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES,
 };
 pub use cuts_shrink::{
-    SiftRsR3DumpPostingsArgs, SiftRsR3RunsCutsArgs, sift_rs_r3_dump_docs, sift_rs_r3_dump_postings,
-    sift_rs_r3_dump_term, sift_rs_r3_runs_cuts, sift_rs_r3_runs_seek_range, sift_rs_r3_runs_shrink,
+    sift_rs_r3_dump_docs, sift_rs_r3_dump_postings, sift_rs_r3_dump_term, sift_rs_r3_runs_cuts,
+    sift_rs_r3_runs_seek_range, sift_rs_r3_runs_shrink,
 };
 pub(crate) use io::{batch_pos_limit, io_put_rs};
 #[cfg(feature = "host-pg")]
@@ -163,40 +163,29 @@ pub(super) use crate::dispatch::eval::{
     runs_test_sample_bytes, runs_visit_finish,
 };
 pub(super) use crate::dispatch::io::runs_spool_export;
-pub(super) struct RunsPostwAddSourceArgs<'a0> {
-    pub(super) pw: *mut c_void,
-    pub(super) key: u64,
-    pub(super) tf: u8,
-    pub(super) dl: u16,
-    pub(super) head: *const u8,
-    pub(super) head_len: usize,
-    pub(super) rd: *mut CRunReader,
-    pub(super) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn runs_postw_add_source(
-    RunsPostwAddSourceArgs {
-        pw,
-        key,
-        tf,
-        dl,
-        head,
-        head_len,
-        rd,
-        err,
-    }: RunsPostwAddSourceArgs<'_>,
+    pw: *mut c_void,
+    key: u64,
+    tf: u8,
+    dl: u16,
+    head: *const u8,
+    head_len: usize,
+    rd: *mut CRunReader,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        crate::postw_api::postw_add_source_status(crate::postw_api::PostwAddSourceStatusArgs {
-            w: pw.cast(),
+        crate::postw_api::postw_add_source_status(
+            pw.cast(),
             key,
             tf,
             dl,
-            prefix: head,
-            len: head_len,
-            read: Some(api::runs_post_read),
-            arg: rd.cast(),
-            eb: err,
-        })
+            head,
+            head_len,
+            Some(api::runs_post_read),
+            rd.cast(),
+            err,
+        )
     }
 }
 pub(super) unsafe fn runs_segw_begin_term(

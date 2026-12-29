@@ -158,66 +158,44 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-pub(crate) struct Bm25aRangesExecWriteTryArgs<'a0> {
-    pub(crate) shared: *mut c_void,
-    pub(crate) pcxt: *mut c_void,
-    pub(crate) index: *mut HostRel,
-    pub(crate) wt: *mut HostWriteTarget,
-    pub(crate) runs: *mut *mut c_void,
-    pub(crate) nruns: c_int,
-    pub(crate) spool: bool,
-    pub(crate) has_attrs: bool,
-    pub(crate) ncuts: c_int,
-    pub(crate) writers: c_int,
-    pub(crate) seg_gen: u64,
-    pub(crate) sref: *const CSiftScoreRef,
-    pub(crate) _plan_opaque: *mut c_void,
-    pub(crate) progress_cb: unsafe extern "C" fn(*mut c_void, u64),
-    pub(crate) progress_arg: *mut c_void,
-    pub(crate) entry_out: *mut SiftSegEntry,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_ranges_exec_write_try(
-    Bm25aRangesExecWriteTryArgs {
-        shared,
-        pcxt,
-        index,
-        wt,
-        runs,
-        nruns,
-        spool,
-        has_attrs,
-        ncuts,
-        writers,
-        seg_gen,
-        sref,
-        _plan_opaque,
-        progress_cb,
-        progress_arg,
-        entry_out,
-        err,
-    }: Bm25aRangesExecWriteTryArgs<'_>,
+    shared: *mut c_void,
+    pcxt: *mut c_void,
+    index: *mut HostRel,
+    wt: *mut HostWriteTarget,
+    runs: *mut *mut c_void,
+    nruns: c_int,
+    spool: bool,
+    has_attrs: bool,
+    ncuts: c_int,
+    writers: c_int,
+    seg_gen: u64,
+    sref: *const CSiftScoreRef,
+    _plan_opaque: *mut c_void,
+    progress_cb: unsafe extern "C" fn(*mut c_void, u64),
+    progress_arg: *mut c_void,
+    entry_out: *mut SiftSegEntry,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         crate::index_access::ranges_exec::ranges_exec_write_rs(
-            crate::index_access::ranges_exec::RangesExecWriteRsArgs {
-                sh: shared,
-                pcxt,
-                idx: index,
-                wt,
-                runs,
-                nruns,
-                spool,
-                has_attrs,
-                ncuts,
-                writers,
-                seg_gen,
-                sref,
-                pcb: progress_cb,
-                parg: progress_arg,
-                entry: entry_out,
-                err,
-            },
+            shared,
+            pcxt,
+            index,
+            wt,
+            runs,
+            nruns,
+            spool,
+            has_attrs,
+            ncuts,
+            writers,
+            seg_gen,
+            sref,
+            progress_cb,
+            progress_arg,
+            entry_out,
+            err,
         )
     }
 }
@@ -241,27 +219,16 @@ pub(crate) unsafe fn bm25a_build_index_info_concurrent(info: *mut sift_abi::PgIn
 pub(crate) fn bm25a_build_progress_mem(scan_bytes: usize, budget: usize, spills: u64) {
     crate::bm25::sift_progress_build_mem(scan_bytes as u64, budget as u64, spills);
 }
-pub(crate) struct Bm25aBuildInvCreateTryArgs {
-    pub(crate) budget: usize,
-    pub(crate) scan_budget: usize,
-    pub(crate) fill: usize,
-    pub(crate) cxt: *mut HostMemCtx,
-    pub(crate) positions: bool,
-    pub(crate) f21: bool,
-    pub(crate) attr_layout: u16,
-    pub(crate) nfields: c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_inv_create_try(
-    Bm25aBuildInvCreateTryArgs {
-        budget,
-        scan_budget,
-        fill,
-        cxt,
-        positions,
-        f21,
-        attr_layout,
-        nfields,
-    }: Bm25aBuildInvCreateTryArgs,
+    budget: usize,
+    scan_budget: usize,
+    fill: usize,
+    cxt: *mut HostMemCtx,
+    positions: bool,
+    f21: bool,
+    attr_layout: u16,
+    nfields: c_int,
 ) -> Result<*mut crate::inv_api::CSiftInvBuf, SiftError> {
     unsafe {
         guarded_call(|| {
@@ -292,27 +259,16 @@ pub(crate) unsafe fn bm25a_build_inv_admit_try(
 ) -> Result<bool, SiftError> {
     unsafe { guarded_call(|| crate::inv_api::sift_inv_admit(inv, terms.cast_mut(), n, avail)) }
 }
-pub(crate) struct Bm25aBuildInvAddAttrsTryArgs {
-    pub(crate) inv: *mut crate::inv_api::CSiftInvBuf,
-    pub(crate) blk: u32,
-    pub(crate) off: u16,
-    pub(crate) terms: *const SiftTermFreq,
-    pub(crate) n: c_int,
-    pub(crate) dl: u32,
-    pub(crate) attrs: *const i64,
-    pub(crate) nulls: u8,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_inv_add_attrs_try(
-    Bm25aBuildInvAddAttrsTryArgs {
-        inv,
-        blk,
-        off,
-        terms,
-        n,
-        dl,
-        attrs,
-        nulls,
-    }: Bm25aBuildInvAddAttrsTryArgs,
+    inv: *mut crate::inv_api::CSiftInvBuf,
+    blk: u32,
+    off: u16,
+    terms: *const SiftTermFreq,
+    n: c_int,
+    dl: u32,
+    attrs: *const i64,
+    nulls: u8,
 ) -> Result<bool, SiftError> {
     let tid: [u16; 3] = [(blk >> 16) as u16, (blk & 0xFFFF) as u16, off];
     guarded_call(|| unsafe {
@@ -361,42 +317,30 @@ pub(crate) unsafe fn bm25a_build_inv_write_tracked_try(
         crate::inv_api::sift_inv_write_tracked(inv, wt, seg_gen, sref, entry_out, Some(cb), cb_arg)
     })
 }
-pub(crate) struct Bm25aBuildRunsWriteTrackedTryArgs {
-    pub(crate) runs: *mut *mut c_void,
-    pub(crate) n: c_int,
-    pub(crate) budget: usize,
-    pub(crate) wt: *mut HostWriteTarget,
-    pub(crate) seg_gen: u64,
-    pub(crate) sref: *const CSiftScoreRef,
-    pub(crate) entry_out: *mut SiftSegEntry,
-    pub(crate) cb: unsafe extern "C" fn(*mut c_void, u64),
-    pub(crate) cb_arg: *mut c_void,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_runs_write_tracked_try(
-    Bm25aBuildRunsWriteTrackedTryArgs {
-        runs,
-        n,
-        budget,
-        wt,
-        seg_gen,
-        sref,
-        entry_out,
-        cb,
-        cb_arg,
-    }: Bm25aBuildRunsWriteTrackedTryArgs,
+    runs: *mut *mut c_void,
+    n: c_int,
+    budget: usize,
+    wt: *mut HostWriteTarget,
+    seg_gen: u64,
+    sref: *const CSiftScoreRef,
+    entry_out: *mut SiftSegEntry,
+    cb: unsafe extern "C" fn(*mut c_void, u64),
+    cb_arg: *mut c_void,
 ) -> Result<(), SiftError> {
     guarded_call(|| unsafe {
-        crate::runs::entry::sift_runs_write_tracked(crate::runs::entry::SiftRunsWriteTrackedArgs {
-            runs: runs.cast(),
-            nruns: n,
+        crate::runs::entry::sift_runs_write_tracked(
+            runs.cast(),
+            n,
             budget,
             wt,
             seg_gen,
-            ref_p: sref,
-            entry: entry_out,
-            progress: Some(cb),
-            arg: cb_arg,
-        })
+            sref,
+            entry_out,
+            Some(cb),
+            cb_arg,
+        )
     })
 }
 pub(crate) unsafe fn bm25a_build_analyzer_set_budget(an: *mut c_void, budget: usize) {
@@ -406,29 +350,17 @@ pub(crate) unsafe fn bm25a_build_key_space(index: *mut HostRel) -> usize {
     let a = sift_pg_base::req!(requests::KeySpace; index: index.cast());
     unsafe { a.invoke_infallible().bytes as usize }
 }
-pub(crate) struct Bm25aBuildDocSizesTryArgs<'a0, 'a1> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) keys: *const c_void,
-    pub(crate) values: *const u64,
-    pub(crate) isnull: *const bool,
-    pub(crate) raw_sizes: *mut usize,
-    pub(crate) toast_sizes: *mut usize,
-    pub(crate) ext_comp: *mut bool,
-    pub(crate) nvalid_out: &'a0 mut c_int,
-    pub(crate) convert_out: &'a1 mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_doc_sizes_try(
-    Bm25aBuildDocSizesTryArgs {
-        index,
-        keys,
-        values,
-        isnull,
-        raw_sizes,
-        toast_sizes,
-        ext_comp,
-        nvalid_out,
-        convert_out,
-    }: Bm25aBuildDocSizesTryArgs<'_, '_>,
+    index: *mut HostRel,
+    keys: *const c_void,
+    values: *const u64,
+    isnull: *const bool,
+    raw_sizes: *mut usize,
+    toast_sizes: *mut usize,
+    ext_comp: *mut bool,
+    nvalid_out: &mut c_int,
+    convert_out: &mut bool,
 ) -> Result<(), SiftError> {
     let request = sift_pg_base::req!(requests::DocumentSizes; index: index.cast(), keys: keys.cast_mut().cast(), values: values.cast_mut().cast(), nulls: isnull.cast_mut().cast(), sizes: raw_sizes.cast(), columns: toast_sizes.cast(), output: ext_comp.cast());
     let a = unsafe { request.invoke() }?;
@@ -538,29 +470,17 @@ pub(crate) unsafe fn bm25a_build_par_add_counts(shared: *mut c_void, reltuples: 
         sift_pg_base::req!(requests::AddCounts; tuples: reltuples, indexed, shared: shared.cast());
     unsafe { a.invoke_infallible() };
 }
-pub(crate) struct Bm25aBuildWorkerBeginTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub(crate) seg: *mut c_void,
-    pub(crate) toc: *mut c_void,
-    pub(crate) out_w: &'a0 mut *mut c_void,
-    pub(crate) out_shared: &'a1 mut *mut c_void,
-    pub(crate) out_part: &'a2 mut *mut c_void,
-    pub(crate) out_heap: &'a3 mut *mut HostRel,
-    pub(crate) out_index: &'a4 mut *mut HostRel,
-    pub(crate) out_info: &'a5 mut *mut c_void,
-    pub(crate) worker_num_out: &'a6 mut c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_worker_begin_try(
-    Bm25aBuildWorkerBeginTryArgs {
-        seg,
-        toc,
-        out_w,
-        out_shared,
-        out_part,
-        out_heap,
-        out_index,
-        out_info,
-        worker_num_out,
-    }: Bm25aBuildWorkerBeginTryArgs<'_, '_, '_, '_, '_, '_, '_>,
+    seg: *mut c_void,
+    toc: *mut c_void,
+    out_w: &mut *mut c_void,
+    out_shared: &mut *mut c_void,
+    out_part: &mut *mut c_void,
+    out_heap: &mut *mut HostRel,
+    out_index: &mut *mut HostRel,
+    out_info: &mut *mut c_void,
+    worker_num_out: &mut c_int,
 ) -> Result<(), SiftError> {
     let request = sift_pg_base::req!(requests::BeginWorker; segment: seg.cast(), toc: toc.cast());
     let a = unsafe { request.invoke() }?;

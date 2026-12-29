@@ -249,27 +249,16 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
         })
     }
 }
-pub(crate) struct BuildUniqueSpoolWriteRsArgs<'a0> {
-    pub(crate) shared: *mut c_void,
-    pub(crate) cxt: *mut sift_abi::HostMemCtx,
-    pub(crate) worker: c_int,
-    pub(crate) part: c_int,
-    pub(crate) spool_slot: &'a0 mut *mut c_void,
-    pub(crate) key: u64,
-    pub(crate) blk: u32,
-    pub(crate) off: u16,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn build_unique_spool_write_rs(
-    BuildUniqueSpoolWriteRsArgs {
-        shared,
-        cxt,
-        worker,
-        part,
-        spool_slot,
-        key,
-        blk,
-        off,
-    }: BuildUniqueSpoolWriteRsArgs<'_>,
+    shared: *mut c_void,
+    cxt: *mut sift_abi::HostMemCtx,
+    worker: c_int,
+    part: c_int,
+    spool_slot: &mut *mut c_void,
+    key: u64,
+    blk: u32,
+    off: u16,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -369,53 +358,29 @@ pub(crate) unsafe fn build_unique_part_read_rs(
         })
     }
 }
-pub(crate) struct ExtractDocRunIoRsArgs<'a0, 'a1> {
-    pub(crate) op: c_int,
-    pub(crate) cxt: *mut sift_abi::HostMemCtx,
-    pub(crate) home: *mut ApiRunHome,
-    pub(crate) budget: usize,
-    pub(crate) fields: c_int,
-    pub(crate) positions: bool,
-    pub(crate) attr_layout: u16,
-    pub(crate) key: u64,
-    pub(crate) dl: u32,
-    pub(crate) fdl: *const u16,
-    pub(crate) attrs: *const i64,
-    pub(crate) nulls: u8,
-    pub(crate) term_hdr: *const u8,
-    pub(crate) hdr_len: usize,
-    pub(crate) term_name: *const u8,
-    pub(crate) term_len: c_int,
-    pub(crate) pos_file: *mut sift_abi::HostBufFile,
-    pub(crate) pos_bytes: u64,
-    pub(crate) pos_hdr: usize,
-    pub(crate) io_slot: &'a0 mut *mut c_void,
-    pub(crate) run_slot: &'a1 mut *mut c_void,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn extract_doc_run_io_rs(
-    ExtractDocRunIoRsArgs {
-        op,
-        cxt,
-        home,
-        budget,
-        fields,
-        positions,
-        attr_layout,
-        key,
-        dl,
-        fdl,
-        attrs,
-        nulls,
-        term_hdr,
-        hdr_len,
-        term_name,
-        term_len,
-        pos_file,
-        pos_bytes,
-        pos_hdr,
-        io_slot,
-        run_slot,
-    }: ExtractDocRunIoRsArgs<'_, '_>,
+    op: c_int,
+    cxt: *mut sift_abi::HostMemCtx,
+    home: *mut ApiRunHome,
+    budget: usize,
+    fields: c_int,
+    positions: bool,
+    attr_layout: u16,
+    key: u64,
+    dl: u32,
+    fdl: *const u16,
+    attrs: *const i64,
+    nulls: u8,
+    term_hdr: *const u8,
+    hdr_len: usize,
+    term_name: *const u8,
+    term_len: c_int,
+    pos_file: *mut sift_abi::HostBufFile,
+    pos_bytes: u64,
+    pos_hdr: usize,
+    io_slot: &mut *mut c_void,
+    run_slot: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {

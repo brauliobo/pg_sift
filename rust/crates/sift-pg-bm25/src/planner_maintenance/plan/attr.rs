@@ -17,12 +17,11 @@ use core::ptr;
 use sift_bm25::planner_math::saop_descents as rs_saop_descents;
 use sift_bm25::planner_math::saop_saving_cost as rs_saop_saving;
 use sift_bm25::planner_math::{
-    FilterEstimateFinishArgs, PushdownSpan, attr_commute_op, attr_op_from_btree_strat,
-    btree_descent_cost, filter_estimate_finish, span_correlate, span_intersect, span_union,
+    PushdownSpan, attr_commute_op, attr_op_from_btree_strat, btree_descent_cost,
+    filter_estimate_finish, span_correlate, span_intersect, span_union,
 };
 use sift_bm25::planner_rules::{
-    AttrSemiSjSafeArgs, attr_is_int_type, attr_saop_op, attr_semi_sj_safe, attr_semi_worthwhile,
-    attr_type_compat,
+    attr_is_int_type, attr_saop_op, attr_semi_sj_safe, attr_semi_worthwhile, attr_type_compat,
 };
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::RELKIND_RELATION;
@@ -286,29 +285,17 @@ pub(crate) fn scan_attr_tests(
     let all = !tested.is_null() && list_len(tested) == nres;
     Ok((tests, params, sel, all))
 }
-struct AddSemiArgs<'a0, 'a1, 'a2> {
+#[allow(clippy::too_many_arguments)]
+fn add_semi(
     root: *mut sift_abi::HostPlannerInfo,
     relid: u32,
     ii: *mut sift_abi::HostIndexOptInfo,
     docs_side: *mut sift_abi::PgNode,
     key_side: *mut sift_abi::PgNode,
     opno: u32,
-    semi: &'a0 mut *mut sift_abi::PgList,
-    rels: &'a1 mut *mut sift_abi::PgBitmapset,
-    sel: &'a2 mut f64,
-}
-fn add_semi(
-    AddSemiArgs {
-        root,
-        relid,
-        ii,
-        docs_side,
-        key_side,
-        opno,
-        semi,
-        rels,
-        sel,
-    }: AddSemiArgs<'_, '_, '_>,
+    semi: &mut *mut sift_abi::PgList,
+    rels: &mut *mut sift_abi::PgBitmapset,
+    sel: &mut f64,
 ) -> Result<bool, SiftError> {
     let (col, ty) = scan_include_col(ii, docs_side)?;
     if col < 0 || key_side.is_null() || cmp_op(opno, ty)? != SIFT_AT_EQ {
@@ -393,18 +380,18 @@ fn semi_pair_safe(
         let sj = host::join_info(list_nth(join_info, i));
         let dim_only = bms_is_singleton(sj.min_right)?
             && bms_singleton_member(sj.min_right)? as u32 == dim_relid;
-        let ok = attr_semi_sj_safe(AttrSemiSjSafeArgs {
-            jointype: sj.kind as i32,
-            rel_in_min_lh: bms_is_member(relid as i32, sj.min_left)?,
-            rel_in_syn_lh: bms_is_member(relid as i32, sj.left)?,
-            rel_in_min_rh: bms_is_member(relid as i32, sj.min_right)?,
-            rel_in_syn_rh: bms_is_member(relid as i32, sj.right)?,
-            dim_in_min_lh: bms_is_member(dim_relid as i32, sj.min_left)?,
-            dim_in_syn_lh: bms_is_member(dim_relid as i32, sj.left)?,
-            dim_in_min_rh: bms_is_member(dim_relid as i32, sj.min_right)?,
-            dim_in_syn_rh: bms_is_member(dim_relid as i32, sj.right)?,
-            min_rh_is_dim_singleton: dim_only,
-        });
+        let ok = attr_semi_sj_safe(
+            sj.kind as i32,
+            bms_is_member(relid as i32, sj.min_left)?,
+            bms_is_member(relid as i32, sj.left)?,
+            bms_is_member(relid as i32, sj.min_right)?,
+            bms_is_member(relid as i32, sj.right)?,
+            bms_is_member(dim_relid as i32, sj.min_left)?,
+            bms_is_member(dim_relid as i32, sj.left)?,
+            bms_is_member(dim_relid as i32, sj.min_right)?,
+            bms_is_member(dim_relid as i32, sj.right)?,
+            dim_only,
+        );
         if !ok {
             return Ok(false);
         }
@@ -457,17 +444,9 @@ pub(crate) fn scan_semi_tests(
             i64::from(BTEQUAL_STRAT),
         )? as u32;
         if opno != 0 {
-            add_semi(AddSemiArgs {
-                root,
-                relid,
-                ii,
-                docs_side: mine,
-                key_side: other,
-                opno,
-                semi: &mut semi,
-                rels: &mut rels,
-                sel: &mut sel,
-            })?;
+            add_semi(
+                root, relid, ii, mine, other, opno, &mut semi, &mut rels, &mut sel,
+            )?;
         }
     }
     let nj = list_len(ri.joins);
@@ -517,17 +496,9 @@ pub(crate) fn scan_semi_tests(
                 i64::from(BTEQUAL_STRAT),
             )? as u32;
             if opno != 0 && opno == eq_opno {
-                add_semi(AddSemiArgs {
-                    root,
-                    relid,
-                    ii,
-                    docs_side: mine,
-                    key_side: other,
-                    opno,
-                    semi: &mut semi,
-                    rels: &mut rels,
-                    sel: &mut sel,
-                })?;
+                add_semi(
+                    root, relid, ii, mine, other, opno, &mut semi, &mut rels, &mut sel,
+                )?;
             }
         }
     }
@@ -758,18 +729,18 @@ pub(crate) fn filter_estimate(
     };
     let g = planner_globals();
     let span = path_span(root, rel, bitmapqual)?;
-    let (sel, cost, start, sp) = filter_estimate_finish(FilterEstimateFinishArgs {
+    let (sel, cost, start, sp) = filter_estimate_finish(
         tuples,
         rel_tuples,
         rel_pages,
         pages,
         index_cost,
-        correlation: corr,
+        corr,
         maxentries,
-        filter_entry_cost: 2.0 * g.cpu_tuple_cost,
+        2.0 * g.cpu_tuple_cost,
         span,
         bitmap_sel,
-    });
+    );
     Ok(FilterEst {
         cost,
         sel,

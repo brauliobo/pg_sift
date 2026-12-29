@@ -246,30 +246,17 @@ pub unsafe fn sift_rs_deadkeys_apply_bounds(
         })
     }
 }
-#[derive(Debug)]
-pub struct SiftRsDeadkeysNoteBoundArgs {
-    pub rel: *const CRelFileLocator,
-    pub seg_gen: u64,
-    pub term_off: u64,
-    pub sb: u32,
-    pub b: c_int,
-    pub bound: u8,
-    pub limit_bytes: usize,
-    pub tick: u64,
-    pub stress: bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub fn sift_rs_deadkeys_note_bound(
-    SiftRsDeadkeysNoteBoundArgs {
-        rel,
-        seg_gen,
-        term_off,
-        sb,
-        b,
-        bound,
-        limit_bytes,
-        tick,
-        stress,
-    }: SiftRsDeadkeysNoteBoundArgs,
+    rel: *const CRelFileLocator,
+    seg_gen: u64,
+    term_off: u64,
+    sb: u32,
+    b: c_int,
+    bound: u8,
+    limit_bytes: usize,
+    tick: u64,
+    stress: bool,
 ) {
     if limit_bytes == 0 || !(0..SIFT_BLKS_PER_SB as i32).contains(&b) || bound == 255 {
         return;
@@ -308,27 +295,16 @@ pub unsafe fn sift_deadkeys_drop_file(loc: *const CRelFileLocator) {
     });
     cache.total_bytes = cache.total_bytes.saturating_sub(freed);
 }
-pub(crate) struct SiftBm25RowMaxBoundArgs<'a0> {
-    pub(crate) bm: &'a0 SiftBm25,
-    pub(crate) all_row: *const u64,
-    pub(crate) live_row: *const u64,
-    pub(crate) tf: *const u8,
-    pub(crate) drow: *const u16,
-    pub(crate) max_q: u8,
-    pub(crate) cur_bound: u8,
-    pub(crate) rankp: *mut u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_bm25_row_max_bound(
-    SiftBm25RowMaxBoundArgs {
-        bm,
-        all_row,
-        live_row,
-        tf,
-        drow,
-        mut max_q,
-        cur_bound,
-        rankp,
-    }: SiftBm25RowMaxBoundArgs<'_>,
+    bm: &SiftBm25,
+    all_row: *const u64,
+    live_row: *const u64,
+    tf: *const u8,
+    drow: *const u16,
+    mut max_q: u8,
+    cur_bound: u8,
+    rankp: *mut u32,
 ) -> u8 {
     unsafe {
         let mut rank = *rankp;

@@ -11,7 +11,6 @@ use super::rank_bounds::{
     unit_make_rs,
 };
 use super::seg_abi::{CSiftSegment, SIFT_BLKS_PER_SB};
-use crate::status::status_ok;
 use core::ffi::c_int;
 use core::sync::atomic::Ordering as AtomOrd;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -23,19 +22,11 @@ unsafe fn gb_lower(
     t: &RkTerm,
     pos: c_int,
     target: u32,
-    err: *mut SiftErrBuf,
+    _err: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     unsafe {
         if t.gb.is_null() {
-            let mut out = 0u32;
-            status_ok(rank_post_window_seek(
-                t.pc,
-                pos as u32,
-                target,
-                &raw mut out,
-                err,
-            ))?;
-            return Ok(out as i32);
+            return Ok(rank_post_window_seek(t.pc, pos as u32, target) as i32);
         }
         let n = t.ngb;
         if pos >= n || (*t.gb.add(pos as usize)).gid >= target {

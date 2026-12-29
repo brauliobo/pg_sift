@@ -1,8 +1,8 @@
 use super::wbuf::{
-    AppendRecsArgs, BLCKSZ, PagePutPieceArgs, SELF_PROMOTE_MIN_DOCS, SELF_PROMOTE_SEALED,
-    SIFT_PAGE_PAYLOAD, SIFT_WBUF_FORMAT_WIDE, STAGE_BYTES, STAGE_HDR, STAGE_SLOTS, STAGES,
-    StageFill, StagePageBuf, WbufPageHeader, WbufStageSlot, append_recs, compute_wide_bloom,
-    get_hint, limit_pages, lock_open_tail, page_put_piece, wbuf_append, with_term_sizes,
+    BLCKSZ, SELF_PROMOTE_MIN_DOCS, SELF_PROMOTE_SEALED, SIFT_PAGE_PAYLOAD, SIFT_WBUF_FORMAT_WIDE,
+    STAGE_BYTES, STAGE_HDR, STAGE_SLOTS, STAGES, StageFill, StagePageBuf, WbufPageHeader,
+    WbufStageSlot, append_recs, compute_wide_bloom, get_hint, limit_pages, lock_open_tail,
+    page_put_piece, wbuf_append, with_term_sizes,
 };
 use super::wbuf_open::wbuf_open_add;
 use super::wread::hdr_size;
@@ -52,16 +52,16 @@ fn flush_stage_slot(
     if take_bytes > 0 {
         let rem = total - take_bytes;
         let ed = host::edit_page(u64::from(hint.format), i64::from(buf))?;
-        append_recs(AppendRecsArgs {
-            page_ptr: ed.page,
-            pdata: ed.data.cast(),
-            used: ed.used as usize,
-            format: hint.format,
-            recs: &rslice[..take_bytes],
-            ndocs: take_docs,
-            sum_dl: take_dl,
-            bloom: &sh_bloom,
-        })?;
+        append_recs(
+            ed.page,
+            ed.data.cast(),
+            ed.used as usize,
+            hint.format,
+            &rslice[..take_bytes],
+            take_docs,
+            take_dl,
+            &sh_bloom,
+        )?;
         write_buffer::end_edit(index, ed.edit)?;
         wbuf_open_add(&loc, hint.seg_gen, u64::from(take_docs), u64::from(take_dl))?;
         if rem > 0 {
@@ -102,18 +102,18 @@ fn flush_stage_slot(
             }
         }
         let lim = limit_pages(index)?;
-        let lr = write_buffer::link_lane(write_buffer::LinkLaneArgs {
+        let lr = write_buffer::link_lane(
             index,
-            arg: (&raw mut f).cast(),
-            generation: hint.seg_gen,
-            header: u64::from(hint.hdr),
-            size: hdr_size(hint.format) as u64,
-            block: u64::from(lim),
-            lane: i64::from(lane),
-            buffer: i64::from(buf),
-            staged: true,
+            (&raw mut f).cast(),
+            hint.seg_gen,
+            u64::from(hint.hdr),
+            hdr_size(hint.format) as u64,
+            u64::from(lim),
+            i64::from(lane),
+            i64::from(buf),
+            true,
             crossed,
-        })?;
+        )?;
         buf = lr.buffer as i32;
         crossed = lr.crossed;
         wbuf_open_add(&loc, hint.seg_gen, u64::from(f.ndocs), u64::from(f.sum_dl))?;
@@ -201,33 +201,19 @@ pub(crate) fn stage_subxact(is_abort: bool, is_commit: bool, mine: u32, parent: 
         }
     });
 }
-struct StageAppendArgs<'a0, 'a1, 'a2> {
+#[allow(clippy::too_many_arguments)]
+fn stage_append(
     index: *mut sift_abi::HostRel,
     relid: u32,
     loc: CRelFileLocator,
     subid: u32,
     tid: [u16; 3],
-    terms: &'a0 [SiftTermFreq],
+    terms: &[SiftTermFreq],
     dl: u32,
-    fdl: &'a1 [u16],
+    fdl: &[u16],
     use_pos: bool,
     stmt_docs: u32,
-    deferred_seals: &'a2 mut u8,
-}
-fn stage_append(
-    StageAppendArgs {
-        index,
-        relid,
-        loc,
-        subid,
-        tid,
-        terms,
-        dl,
-        fdl,
-        use_pos,
-        stmt_docs,
-        deferred_seals,
-    }: StageAppendArgs<'_, '_, '_>,
+    deferred_seals: &mut u8,
 ) -> Result<bool, SiftError> {
     write_buffer::touch()?;
     let mut slot = {
@@ -322,21 +308,21 @@ fn stage_append(
             let fit = wbuf_fit_piece(room, sizes, fdl.len(), store_pos);
             if fit.count == terms.len() as i32 {
                 unsafe {
-                    page_put_piece(PagePutPieceArgs {
-                        page_ptr: slot.1.page.0.as_mut_ptr().cast(),
+                    page_put_piece(
+                        slot.1.page.0.as_mut_ptr().cast(),
                         pdata,
                         used,
-                        format: 0,
+                        0,
                         tid,
                         dl,
                         fdl,
-                        cont: false,
+                        false,
                         terms,
-                        termbytes: fit.term_bytes,
+                        fit.term_bytes,
                         store_pos,
-                        posbytes: fit.pos_bytes,
-                        has_empty: fit.has_empty,
-                    })?;
+                        fit.pos_bytes,
+                        fit.has_empty,
+                    )?;
                 }
                 placed = true;
                 return Ok(());
@@ -405,7 +391,7 @@ pub(crate) fn aminsert(
     let crossed = if keyed || !stage_ok {
         wbuf_append(index, tid, terms, dl, fdl)?
     } else {
-        stage_append(StageAppendArgs {
+        stage_append(
             index,
             relid,
             loc,
@@ -416,8 +402,8 @@ pub(crate) fn aminsert(
             fdl,
             use_pos,
             stmt_docs,
-            deferred_seals: &mut deferred_seals,
-        })?
+            &mut deferred_seals,
+        )?
     };
     let mut defer = deferred_seals;
     write_buffer::finish_insert(index, prep.analyzer, prep.key, check_unique, keyed)?;

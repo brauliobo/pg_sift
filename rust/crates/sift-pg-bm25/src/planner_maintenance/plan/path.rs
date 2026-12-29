@@ -9,8 +9,7 @@ use crate::planner_maintenance::plan_match::{KeyedOrder, is_partition, rel_secur
 use crate::planner_maintenance::{hook_dispatch, host, planner, planner_costs};
 use core::ptr;
 use sift_bm25::planner_cost::{
-    ComputeCountPathCostsArgs, ComputeKeyedPathCostsArgs, ScanCostDocsMathArgs, ScanPathCostIn,
-    ScanWorkersAdmitArgs, bounds_tie, compute_count_path_costs, compute_keyed_path_costs,
+    ScanPathCostIn, bounds_tie, compute_count_path_costs, compute_keyed_path_costs,
     compute_push_window, compute_scan_path_costs, generic_query_sel as rs_generic_query_sel,
     scan_cost_docs_math, scan_workers_admit,
 };
@@ -198,17 +197,17 @@ fn scan_cost_docs(
     sc: &mut ScanCost,
 ) -> Result<(), SiftError> {
     let r = planner_costs::fetch_pages_cost(root, rel.cast(), cand.index, docs)?;
-    let (d, p, t) = scan_cost_docs_math(ScanCostDocsMathArgs {
-        docs_in: docs,
-        rel_rows: r.rows,
-        rel_tuples: r.tuples,
-        rel_pages: r.pages as f64,
-        fetched_pages: r.fetched,
-        random_cost: r.random_cost,
-        seq_cost: f64::from_bits(r.seq_cost),
-        fetch_cost: f64::from_bits(r.fetch_cost),
-        qual_cost: sc.qual,
-    });
+    let (d, p, t) = scan_cost_docs_math(
+        docs,
+        r.rows,
+        r.tuples,
+        r.pages as f64,
+        r.fetched,
+        r.random_cost,
+        f64::from_bits(r.seq_cost),
+        f64::from_bits(r.fetch_cost),
+        sc.qual,
+    );
     sc.docs = d;
     sc.page = p;
     sc.tuple = t;
@@ -270,27 +269,16 @@ pub(crate) fn any_list_too_long(
     let lim = host::any_rows() as f64;
     Ok(rows > (f64::from(g.work_mem) / 4096.0).max(1.0) * lim)
 }
-struct MakePathArgs<'a0, 'a1> {
+#[allow(clippy::too_many_arguments)]
+fn make_path(
     heapoid: u32,
     parent: *mut sift_abi::HostRelOptInfo,
-    cand: &'a0 ScanCand,
+    cand: &ScanCand,
     mode: i32,
     k: i64,
     flags: u32,
     is_count: bool,
-    ko: Option<&'a1 KeyedOrder>,
-}
-fn make_path(
-    MakePathArgs {
-        heapoid,
-        parent,
-        cand,
-        mode,
-        k,
-        flags,
-        is_count,
-        ko,
-    }: MakePathArgs<'_, '_>,
+    ko: Option<&KeyedOrder>,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let idx = crate::planner_maintenance::plan::ast::idx_info(cand.index);
     let mut priv_l = ptr::null_mut();
@@ -359,21 +347,21 @@ fn scan_workers(
         return Ok(0);
     }
     let computed = hook_dispatch::parallel_workers(rel, cand.index)? as i32;
-    Ok(scan_workers_admit(ScanWorkersAdmitArgs {
-        rel_pages: ri.pages as f64,
-        rel_tuples: ri.tuples,
-        rel_allvisfrac: ri.visible,
-        rel_parallel_workers: ri.workers as i32,
-        computed_workers: computed,
-        idx_known: sc.idx.known,
-        idx_cost: sc.idx.cost,
-        idx_dict_cost: sc.idx.dict_cost,
-        docs: sc.docs,
-        tuple_cost: sc.tuple,
-        parallel_setup_cost: g.parallel_setup_cost,
+    Ok(scan_workers_admit(
+        ri.pages as f64,
+        ri.tuples,
+        ri.visible,
+        ri.workers as i32,
+        computed,
+        sc.idx.known,
+        sc.idx.cost,
+        sc.idx.dict_cost,
+        sc.docs,
+        sc.tuple,
+        g.parallel_setup_cost,
         mode,
         k,
-    }))
+    ))
 }
 pub(crate) fn scan_est(
     root: *mut sift_abi::HostPlannerInfo,
@@ -463,16 +451,7 @@ fn scan_path(
         plain.late_k = 0;
     }
     let heapoid = host::relation_oid(root, rel) as u32;
-    let cp = make_path(MakePathArgs {
-        heapoid,
-        parent: rel.cast(),
-        cand: &plain,
-        mode,
-        k,
-        flags: 4,
-        is_count: false,
-        ko: None,
-    })?;
+    let cp = make_path(heapoid, rel.cast(), &plain, mode, k, 4, false, None)?;
     let cin = path_cost_in(rel, cand, est, mode, k, push, nworkers)?;
     let (rows, startup, total) = compute_scan_path_costs(&cin);
     let g = planner_globals();
@@ -586,31 +565,31 @@ pub(crate) fn keyed_path(
     let g = planner_globals();
     let ri = host::rel_stats(rel);
     let tfrac = root_info(root).fraction;
-    let Some((startup, total)) = compute_keyed_path_costs(ComputeKeyedPathCostsArgs {
-        tuple_fraction: tfrac,
+    let Some((startup, total)) = compute_keyed_path_costs(
+        tfrac,
         k,
-        nkeys: list_len(ko.exprs) as i32,
-        rel_pages: ri.pages as f64,
-        idx_cost: est.sc.idx.cost,
-        docs: est.sc.docs,
-        tuple_cost: est.sc.tuple,
-        work_mem_kb: f64::from(g.work_mem),
-        cpu_operator_cost: g.cpu_operator_cost,
-        cpu_tuple_cost: g.cpu_tuple_cost,
-    }) else {
+        list_len(ko.exprs) as i32,
+        ri.pages as f64,
+        est.sc.idx.cost,
+        est.sc.docs,
+        est.sc.tuple,
+        f64::from(g.work_mem),
+        g.cpu_operator_cost,
+        g.cpu_tuple_cost,
+    ) else {
         return Ok(ptr::null_mut());
     };
     let heapoid = host::relation_oid(root, rel) as u32;
-    let cp = make_path(MakePathArgs {
+    let cp = make_path(
         heapoid,
-        parent: rel.cast(),
+        rel.cast(),
         cand,
-        mode: SIFT_MODE_RANKED,
+        SIFT_MODE_RANKED,
         k,
-        flags: 4,
-        is_count: false,
-        ko: Some(ko),
-    })?;
+        4,
+        false,
+        Some(ko),
+    )?;
     host::set_path_cost(
         cp,
         ko.pathkeys,
@@ -709,16 +688,16 @@ pub(crate) fn count_path(
             glist = list_append(glist, make_oid_const(cand.group_type[i])?)?;
         }
     }
-    let cp = make_path(MakePathArgs {
+    let cp = make_path(
         heapoid,
-        parent: output_rel.cast(),
+        output_rel.cast(),
         cand,
-        mode: SIFT_MODE_COUNT,
-        k: 0,
-        flags: 0,
-        is_count: true,
-        ko: None,
-    })?;
+        SIFT_MODE_COUNT,
+        0,
+        0,
+        true,
+        None,
+    )?;
     let actual_res = planner::actual_clauses(cand.residual)?;
     let mut priv_l = node_inspect(cp).detail;
     priv_l = list_append(priv_l.cast(), actual_res.cast())?.cast();
@@ -727,25 +706,25 @@ pub(crate) fn count_path(
     let out_ri = host::rel_stats(output_rel);
     let div = planner::divisor(i64::from(nworkers))?;
     let is_sift_tbl = planner::sift_table(u64::from(heapoid))?;
-    let (startup, total) = compute_count_path_costs(ComputeCountPathCostsArgs {
+    let (startup, total) = compute_count_path_costs(
         nworkers,
-        divisor: div,
-        idx_known: sc.idx.known,
-        idx_cost: sc.idx.cost,
-        idx_dict_cost: sc.idx.dict_cost,
-        docs: sc.docs,
-        page_cost: sc.page,
-        input_pages: in_ri.pages as f64,
-        input_allvisfrac: in_ri.visible,
-        is_sift_table: is_sift_tbl,
-        table_vet_ops: SIFT_TABLE_VET_OPS,
-        has_attr: !cand.attr.is_null(),
-        attr_sel: cand.attr_sel,
-        ngroup_cols: cand.ngroup_cols as i32,
+        div,
+        sc.idx.known,
+        sc.idx.cost,
+        sc.idx.dict_cost,
+        sc.docs,
+        sc.page,
+        in_ri.pages as f64,
+        in_ri.visible,
+        is_sift_tbl,
+        SIFT_TABLE_VET_OPS,
+        !cand.attr.is_null(),
+        cand.attr_sel,
+        cand.ngroup_cols as i32,
         groups,
-        cpu_operator_cost: g.cpu_operator_cost,
-        cpu_tuple_cost: g.cpu_tuple_cost,
-    });
+        g.cpu_operator_cost,
+        g.cpu_tuple_cost,
+    );
     host::set_private_cost(
         cp,
         priv_l.cast(),

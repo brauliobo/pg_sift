@@ -428,6 +428,7 @@ pub(crate) const fn sift_key_to_tid(k: u64) -> CItemPointerData {
 
 pub(crate) use crate::eval_direct::*;
 
+pub(crate) use crate::dispatch::eval::eval_call_group_verify;
 pub(crate) use crate::dispatch::eval::eval_call_next_range;
 pub(crate) use crate::dispatch::eval::eval_call_page_fn;
 pub(crate) use crate::dispatch::eval::eval_call_page_step;
@@ -452,11 +453,10 @@ pub(crate) use crate::dispatch::eval::eval_sr_prefetch_multi;
 pub(crate) use crate::dispatch::eval::eval_vis_filter_page;
 pub(crate) use crate::dispatch::eval::eval_vis_sb_mask;
 pub(crate) use crate::dispatch::eval::eval_wbuf_bloom_has;
+pub(crate) use crate::dispatch::eval::eval_wbuf_finish;
 pub(crate) use crate::dispatch::eval::eval_wbuf_has_field_totals;
 pub(crate) use crate::dispatch::eval::eval_wbuf_next;
 pub(crate) use crate::dispatch::eval::eval_wbuf_open;
-pub(crate) use crate::dispatch::eval::{EvalCallGroupVerifyArgs, eval_call_group_verify};
-pub(crate) use crate::dispatch::eval::{EvalWbufFinishArgs, eval_wbuf_finish};
 pub(crate) use crate::dispatch::stats::eval_prefix_stat;
 pub(crate) use crate::dispatch::stats::eval_tail_stat;
 

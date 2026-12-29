@@ -302,13 +302,8 @@ unsafe fn rank_search_once(r: &mut Ranker, err: *mut SiftErrBuf) -> Result<(), S
                         score: h.score,
                     })
                     .collect();
-                status_ok(rank_par_publish(
-                    r.par,
-                    mine.as_ptr(),
-                    mine.len() as i64,
-                    err,
-                ))?;
-                status_ok(rank_par_finish(r.par, &raw mut emitter, err))?;
+                rank_par_publish(r.par, mine.as_ptr(), mine.len() as i64);
+                emitter = rank_par_finish(r.par);
             }
             if !emitter {
                 rank_spill_end_rs(r);

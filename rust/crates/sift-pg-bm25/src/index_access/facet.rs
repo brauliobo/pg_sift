@@ -6,15 +6,12 @@ use crate::index_access::facet_access::{
     facet_rls_spi_rs, facet_sort_kb_rs, facet_srf_init_rs,
 };
 use crate::index_access::facet_exec::{
-    FacetEvalChunkRsArgs, FacetStateBindRsArgs, facet_dict_terms_rs, facet_eval_chunk_rs,
-    facet_fseg_close_all_rs, facet_fseg_dict_begin_rs, facet_fseg_dict_next_rs,
-    facet_fseg_open_all_rs, facet_fseg_page_live_rs, facet_fseg_post_close_rs,
-    facet_fseg_post_open_rs, facet_fseg_probe_end_rs, facet_fseg_probe_sb_rs,
-    facet_fseg_term_info_rs, facet_state_bind_rs, facet_state_open_rs,
+    facet_dict_terms_rs, facet_eval_chunk_rs, facet_fseg_close_all_rs, facet_fseg_dict_begin_rs,
+    facet_fseg_dict_next_rs, facet_fseg_open_all_rs, facet_fseg_page_live_rs,
+    facet_fseg_post_close_rs, facet_fseg_post_open_rs, facet_fseg_probe_end_rs,
+    facet_fseg_probe_sb_rs, facet_fseg_term_info_rs, facet_state_bind_rs, facet_state_open_rs,
 };
-use crate::index_access::facet_f2::{
-    FacetBufferState, FacetReduceState, TryF2FacetsArgs, try_f2_facets,
-};
+use crate::index_access::facet_f2::{FacetBufferState, FacetReduceState, try_f2_facets};
 use crate::index_access::host::build::{
     bm25a_facet_fseg_post_seek_try, bm25a_facet_open_check_try, bm25a_facet_rls_open_try,
     bm25a_facet_rls_version_try, bm25a_facet_stat_inc, bm25a_facet_state_close,
@@ -528,17 +525,17 @@ impl FacetSession {
                 err: None,
             };
             let mut total = sift_pg_base::guard::host_out(0i64, |total, eb| unsafe {
-                facet_eval_chunk_rs(FacetEvalChunkRsArgs {
-                    heap: self.heap,
-                    index: self.index,
-                    plan: plan.cast(),
+                facet_eval_chunk_rs(
+                    self.heap,
+                    self.index,
+                    plan.cast(),
                     collectcx,
                     lo_sb,
-                    page_cb: page_trampoline,
-                    page_arg: (&raw mut pctx).cast(),
-                    total_out: total,
-                    err: eb,
-                })
+                    page_trampoline,
+                    (&raw mut pctx).cast(),
+                    total,
+                    eb,
+                )
             })?;
             if let Some(e) = pctx.err.take() {
                 return Err(e);
@@ -561,16 +558,16 @@ impl FacetSession {
         with_mcxt(self.mcxt, || {
             let (mut st, mut plan, mut snap) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
             unsafe {
-                facet_state_bind_rs(FacetStateBindRsArgs {
-                    index: self.index,
-                    heap: self.heap,
-                    mcxt: self.mcxt,
-                    query: query.as_ptr(),
-                    qlen: query.len() as c_int,
-                    st_out: &mut st,
-                    plan_out: &mut plan,
-                    snap_out: &mut snap,
-                })
+                facet_state_bind_rs(
+                    self.index,
+                    self.heap,
+                    self.mcxt,
+                    query.as_ptr(),
+                    query.len() as c_int,
+                    &mut st,
+                    &mut plan,
+                    &mut snap,
+                )
             }?;
             bm25a_facet_stat_inc(STAT_BINDS, 1);
             let wm = bm25a_work_mem_kb();
@@ -704,16 +701,16 @@ fn facet_counts_impl(fcinfo: *mut sift_abi::HostCallInfo) -> Result<(), SiftErro
             if lim == 0 {
                 return Ok(());
             }
-            if try_f2_facets(TryF2FacetsArgs {
-                rsinfo: args.rsinfo,
+            if try_f2_facets(
+                args.rsinfo,
                 heap,
                 index,
                 findex,
-                query: &query_bytes,
+                &query_bytes,
                 lim,
                 nulls,
                 mcxt,
-            })? {
+            )? {
                 return Ok(());
             }
             let chunk_sbs = bm25a_limit(LIMIT_FACET_CHUNK_SBS, u64::from(u32::MAX)) as u32;

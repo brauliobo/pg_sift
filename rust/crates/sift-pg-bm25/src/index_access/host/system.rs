@@ -581,27 +581,16 @@ pub(crate) fn bm25a_ts_dict_count_try(cfg: u32, tok_type: c_int) -> Result<c_int
     let a = unsafe { request.invoke() }?;
     Ok(a.count as c_int)
 }
-pub(crate) struct Bm25aTsDictLexizeTryArgs {
-    pub(crate) cfg: u32,
-    pub(crate) tok_type: c_int,
-    pub(crate) dict_idx: c_int,
-    pub(crate) w: *const u8,
-    pub(crate) len: c_int,
-    pub(crate) out_buf: *mut u8,
-    pub(crate) out_cap: c_int,
-    pub(crate) res_out: *mut Bm25aLexRes,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_ts_dict_lexize_try(
-    Bm25aTsDictLexizeTryArgs {
-        cfg,
-        tok_type,
-        dict_idx,
-        w,
-        len,
-        out_buf,
-        out_cap,
-        res_out,
-    }: Bm25aTsDictLexizeTryArgs,
+    cfg: u32,
+    tok_type: c_int,
+    dict_idx: c_int,
+    w: *const u8,
+    len: c_int,
+    out_buf: *mut u8,
+    out_cap: c_int,
+    res_out: *mut Bm25aLexRes,
 ) -> Result<(), SiftError> {
     unsafe {
         requests::Lexize {

@@ -1,7 +1,7 @@
 use super::pages::{CountCtx, GroupVerifyFn, visible_offsets};
 use crate::eval_abi::{
-    CSiftFilterSB, CSiftGroupCounts, CSiftPageMatch, CSiftPlan, EvalCallGroupVerifyArgs,
-    eval_call_group_verify, eval_doc_pass, sift_key_to_tid,
+    CSiftFilterSB, CSiftGroupCounts, CSiftPageMatch, CSiftPlan, eval_call_group_verify,
+    eval_doc_pass, sift_key_to_tid,
 };
 use crate::host::{
     check_interrupts, pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset,
@@ -149,29 +149,17 @@ fn attr_get_val(ab: &CSiftAttrBlock, pg: usize, slot: c_int) -> (u8, i64) {
         }
     }
 }
-struct AttrGroupCountBitsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    attr_blk: &'a0 [CSiftAttrBlock; SIFT_ATTR_MAXCOLS],
-    gcols: &'a1 [c_int],
-    pg: usize,
-    src: &'a2 [u64; SIFT_OFFMASK_WORDS],
-    src2: Option<&'a3 [u64; SIFT_OFFMASK_WORDS]>,
-    out_mask: &'a4 mut [u64; SIFT_OFFMASK_WORDS],
-    clear_matched: bool,
-    gc: &'a5 mut CSiftGroupCounts,
-    err: &'a6 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 unsafe fn attr_group_count_bits(
-    AttrGroupCountBitsArgs {
-        attr_blk,
-        gcols,
-        pg,
-        src,
-        src2,
-        out_mask,
-        clear_matched,
-        gc,
-        err,
-    }: AttrGroupCountBitsArgs<'_, '_, '_, '_, '_, '_, '_>,
+    attr_blk: &[CSiftAttrBlock; SIFT_ATTR_MAXCOLS],
+    gcols: &[c_int],
+    pg: usize,
+    src: &[u64; SIFT_OFFMASK_WORDS],
+    src2: Option<&[u64; SIFT_OFFMASK_WORDS]>,
+    out_mask: &mut [u64; SIFT_OFFMASK_WORDS],
+    clear_matched: bool,
+    gc: &mut CSiftGroupCounts,
+    err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
     let mut added = 0i64;
     let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
@@ -213,29 +201,17 @@ unsafe fn attr_group_count_bits(
     }
     Ok(added)
 }
-struct CountGroupGroupedArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    cc: &'a0 mut CountCtx,
+#[allow(clippy::too_many_arguments)]
+unsafe fn count_group_grouped(
+    cc: &mut CountCtx,
     seg: *mut CSiftSegment,
-    g: &'a1 SiftGrp,
+    g: &SiftGrp,
     fs: *const CSiftFilterSB,
-    gcols: &'a2 [c_int],
+    gcols: &[c_int],
     verify: GroupVerifyFn,
     arg: *mut c_void,
-    gc: &'a3 mut CSiftGroupCounts,
-    err: &'a4 mut SiftErrBuf,
-}
-unsafe fn count_group_grouped(
-    CountGroupGroupedArgs {
-        cc,
-        seg,
-        g,
-        fs,
-        gcols,
-        verify,
-        arg,
-        gc,
-        err,
-    }: CountGroupGroupedArgs<'_, '_, '_, '_, '_>,
+    gc: &mut CSiftGroupCounts,
+    err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
     unsafe {
         let plan = &*cc.plan;
@@ -347,17 +323,17 @@ unsafe fn count_group_grouped(
                             any_known |= known[k];
                         }
                         if any_known != 0 && visible_offsets(cc, blk, &mut known, err)? > 0 {
-                            total += attr_group_count_bits(AttrGroupCountBitsArgs {
-                                attr_blk: &attr_blk,
+                            total += attr_group_count_bits(
+                                &attr_blk,
                                 gcols,
                                 pg,
-                                src: &known,
-                                src2: None,
-                                out_mask: &mut unknown,
-                                clear_matched: false,
+                                &known,
+                                None,
+                                &mut unknown,
+                                false,
                                 gc,
                                 err,
-                            })?;
+                            )?;
                         }
                         for k in 0..SIFT_OFFMASK_WORDS {
                             let mut bits = mask[k] & unknown[k];
@@ -366,16 +342,16 @@ unsafe fn count_group_grouped(
                                     blk,
                                     (k * 64 + bits.trailing_zeros() as usize + 1) as u16,
                                 );
-                                verify_and_count_group_tid(VerifyAndCountGroupTidArgs {
-                                    plan: &mut *(cc.plan),
+                                verify_and_count_group_tid(
+                                    &mut *(cc.plan),
                                     verify,
                                     arg,
-                                    tid: &mut tid,
-                                    ngcols: gcols.len(),
+                                    &mut tid,
+                                    gcols.len(),
                                     gc,
-                                    total: &mut total,
+                                    &mut total,
                                     err,
-                                })?;
+                                )?;
                                 bits &= bits - 1;
                             }
                         }
@@ -404,43 +380,32 @@ pub(crate) unsafe fn load_seg_attr_col(
         Ok(())
     }
 }
-struct VerifyAndCountGroupTidArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    plan: &'a0 mut CSiftPlan,
+#[allow(clippy::too_many_arguments)]
+unsafe fn verify_and_count_group_tid(
+    plan: &mut CSiftPlan,
     verify: GroupVerifyFn,
     arg: *mut c_void,
-    tid: &'a1 mut CItemPointerData,
+    tid: &mut CItemPointerData,
     ngcols: usize,
-    gc: &'a2 mut CSiftGroupCounts,
-    total: &'a3 mut i64,
-    err: &'a4 mut SiftErrBuf,
-}
-unsafe fn verify_and_count_group_tid(
-    VerifyAndCountGroupTidArgs {
-        plan,
-        verify,
-        arg,
-        tid,
-        ngcols,
-        gc,
-        total,
-        err,
-    }: VerifyAndCountGroupTidArgs<'_, '_, '_, '_, '_>,
+    gc: &mut CSiftGroupCounts,
+    total: &mut i64,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     let mut keys = [0i64; SIFT_ATTR_MAXCOLS];
     let (mut nm, mut ok) = (0u8, false);
     unsafe {
         plan.stats.candidates += 1;
-        status_ok(eval_call_group_verify(EvalCallGroupVerifyArgs {
-            cb: verify,
+        status_ok(eval_call_group_verify(
+            verify,
             arg,
             tid,
-            need_doc: false,
-            doc: ptr::null_mut(),
-            keys: keys.as_mut_ptr(),
-            nullmask: &raw mut nm,
-            out: &raw mut ok,
+            false,
+            ptr::null_mut(),
+            keys.as_mut_ptr(),
+            &raw mut nm,
+            &raw mut ok,
             err,
-        }))?;
+        ))?;
         if ok {
             group_counts_add(gc, &keys[..ngcols], nm, err)?;
             *total += 1;
@@ -448,30 +413,17 @@ unsafe fn verify_and_count_group_tid(
     }
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsR3EvalCountGroupedArgs<'a0, 'a1, 'a2> {
-    pub plan: *mut CSiftPlan,
-    pub vis: *mut c_void,
-    pub gcols_ptr: &'a0 [c_int],
-    pub ngcols: c_int,
-    pub verify: GroupVerifyFn,
-    pub arg: *mut c_void,
-    pub gc: *mut CSiftGroupCounts,
-    pub out_n: &'a1 mut i64,
-    pub err: &'a2 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_eval_count_grouped(
-    SiftRsR3EvalCountGroupedArgs {
-        plan,
-        vis,
-        gcols_ptr,
-        ngcols,
-        verify,
-        arg,
-        gc,
-        out_n,
-        err,
-    }: SiftRsR3EvalCountGroupedArgs<'_, '_, '_>,
+    plan: *mut CSiftPlan,
+    vis: *mut c_void,
+    gcols_ptr: &[c_int],
+    ngcols: c_int,
+    verify: GroupVerifyFn,
+    arg: *mut c_void,
+    gc: *mut CSiftGroupCounts,
+    out_n: &mut i64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         ptr::write_bytes(gc, 0, 1);
@@ -496,17 +448,17 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                     for s in 0..((*plan).nsegs as usize) {
                         let g = *(*it).grp.add(s);
                         if !g.is_null() && (*g).gid == sb {
-                            total += count_group_grouped(CountGroupGroupedArgs {
-                                cc: &mut cc,
-                                seg: *(*plan).seg.add(s),
-                                g: &*g,
-                                fs: iter_filter_sb(it),
+                            total += count_group_grouped(
+                                &mut cc,
+                                *(*plan).seg.add(s),
+                                &*g,
+                                iter_filter_sb(it),
                                 gcols,
                                 verify,
                                 arg,
-                                gc: gc_ref,
+                                gc_ref,
                                 err,
-                            })?;
+                            )?;
                         }
                     }
                     while (*it).mpos < (*plan).nmhit {
@@ -516,16 +468,16 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                         }
                         (*it).mpos += 1;
                         let mut tid = sift_key_to_tid(key);
-                        verify_and_count_group_tid(VerifyAndCountGroupTidArgs {
-                            plan: &mut *(plan),
+                        verify_and_count_group_tid(
+                            &mut *(plan),
                             verify,
                             arg,
-                            tid: &mut tid,
-                            ngcols: gcols.len(),
-                            gc: gc_ref,
-                            total: &mut total,
+                            &mut tid,
+                            gcols.len(),
+                            gc_ref,
+                            &mut total,
                             err,
-                        })?;
+                        )?;
                     }
                     (*it).next_sb = sb + 1;
                     (*plan).stats.sb_scanned += 1;
@@ -595,22 +547,20 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                         let (mut nm, mut ok) = (0u8, false);
                         (*plan).stats.candidates += 1;
                         let old = pg_mcxt_switch(cc.tmpcx);
-                        let st = eval_call_group_verify(EvalCallGroupVerifyArgs {
-                            cb: verify,
+                        let st = eval_call_group_verify(
+                            verify,
                             arg,
-                            tid: &raw mut tid,
-                            need_doc: doc_needed,
-                            doc: &raw mut doc,
-                            keys: keys.as_mut_ptr(),
-                            nullmask: &raw mut nm,
-                            out: &raw mut ok,
+                            &raw mut tid,
+                            doc_needed,
+                            &raw mut doc,
+                            keys.as_mut_ptr(),
+                            &raw mut nm,
+                            &raw mut ok,
                             err,
-                        });
-                        let st = if st == SiftStatus::Ok && ok && doc_needed {
-                            eval_doc_pass(plan, doc.cast(), &raw mut ok, err)
-                        } else {
-                            st
-                        };
+                        );
+                        if st == SiftStatus::Ok && ok && doc_needed {
+                            ok = eval_doc_pass(plan, doc.cast());
+                        }
                         pg_mcxt_switch(old);
                         pg_mcxt_reset(cc.tmpcx);
                         st.into_result()?;
@@ -657,17 +607,17 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                                 ))?;
                             }
                             let sure_copy = sure;
-                            total += attr_group_count_bits(AttrGroupCountBitsArgs {
-                                attr_blk: &attr_blk,
+                            total += attr_group_count_bits(
+                                &attr_blk,
                                 gcols,
                                 pg,
-                                src: &sure_copy,
-                                src2: Some(&live),
-                                out_mask: &mut sure,
-                                clear_matched: true,
-                                gc: gc_ref,
+                                &sure_copy,
+                                Some(&live),
+                                &mut sure,
+                                true,
+                                gc_ref,
                                 err,
-                            })?;
+                            )?;
                         }
                         seg_sr_release(&raw mut (*seg).sr);
                     }
@@ -678,16 +628,16 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
                                 pm.blk,
                                 (k * 64 + bits.trailing_zeros() as usize + 1) as u16,
                             );
-                            verify_and_count_group_tid(VerifyAndCountGroupTidArgs {
-                                plan: &mut *(plan),
+                            verify_and_count_group_tid(
+                                &mut *(plan),
                                 verify,
                                 arg,
-                                tid: &mut tid,
-                                ngcols: gcols.len(),
-                                gc: gc_ref,
-                                total: &mut total,
+                                &mut tid,
+                                gcols.len(),
+                                gc_ref,
+                                &mut total,
                                 err,
-                            })?;
+                            )?;
                             bits &= bits - 1;
                         }
                     }

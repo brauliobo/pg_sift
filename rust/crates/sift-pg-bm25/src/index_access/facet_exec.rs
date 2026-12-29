@@ -79,29 +79,17 @@ fn fct_op9(sub: i64, fill: impl FnOnce(&mut requests::FacetRecheck)) -> requests
     check_st(st, &eb);
     a
 }
-pub(crate) struct FacetEvalChunkRsArgs<'a0, 'a1> {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) plan: *mut CSiftPlan,
-    pub(crate) collectcx: *mut sift_abi::HostMemCtx,
-    pub(crate) lo_sb: u32,
-    pub(crate) page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
-    pub(crate) page_arg: *mut c_void,
-    pub(crate) total_out: &'a0 mut i64,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_eval_chunk_rs(
-    FacetEvalChunkRsArgs {
-        heap,
-        index,
-        plan,
-        collectcx,
-        lo_sb,
-        page_cb,
-        page_arg,
-        total_out,
-        err,
-    }: FacetEvalChunkRsArgs<'_, '_>,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    plan: *mut CSiftPlan,
+    collectcx: *mut sift_abi::HostMemCtx,
+    lo_sb: u32,
+    page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
+    page_arg: *mut c_void,
+    total_out: &mut i64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -172,51 +160,28 @@ pub(crate) unsafe fn facet_wbuf_scan_rs(
         })
     }
 }
-pub(crate) struct FacetF2ChunkRunRsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) col_idx: *mut c_void,
-    pub(crate) ops: *const c_void,
-    pub(crate) tquals: *mut c_void,
-    pub(crate) chunkcx: *mut sift_abi::HostMemCtx,
-    pub(crate) query: *const u8,
-    pub(crate) qlen: c_int,
-    pub(crate) lo_sb: u32,
-    pub(crate) leaf: c_int,
-    pub(crate) page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
-    pub(crate) page_arg: *mut c_void,
-    pub(crate) rls_flush_cb: unsafe fn(*mut c_void) -> SiftStatus,
-    pub(crate) rls_flush_arg: *mut c_void,
-    pub(crate) sink_cb: unsafe extern "C" fn(*mut c_void, *const Bm25aHybridBatch),
-    pub(crate) sink_arg: *mut c_void,
-    pub(crate) br_slot: &'a0 mut *mut c_void,
-    pub(crate) rc_slot: &'a1 mut *mut c_void,
-    pub(crate) ntids_out: &'a2 mut u64,
-    pub(crate) err: &'a3 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_f2_chunk_run_rs(
-    FacetF2ChunkRunRsArgs {
-        heap,
-        index,
-        col_idx,
-        ops,
-        tquals,
-        chunkcx,
-        query,
-        qlen,
-        lo_sb,
-        leaf,
-        page_cb,
-        page_arg,
-        rls_flush_cb,
-        rls_flush_arg,
-        sink_cb,
-        sink_arg,
-        br_slot,
-        rc_slot,
-        ntids_out,
-        err,
-    }: FacetF2ChunkRunRsArgs<'_, '_, '_, '_>,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    col_idx: *mut c_void,
+    ops: *const c_void,
+    tquals: *mut c_void,
+    chunkcx: *mut sift_abi::HostMemCtx,
+    query: *const u8,
+    qlen: c_int,
+    lo_sb: u32,
+    leaf: c_int,
+    page_cb: unsafe extern "C" fn(*mut c_void, u32, *const u64) -> bool,
+    page_arg: *mut c_void,
+    rls_flush_cb: unsafe fn(*mut c_void) -> SiftStatus,
+    rls_flush_arg: *mut c_void,
+    sink_cb: unsafe extern "C" fn(*mut c_void, *const Bm25aHybridBatch),
+    sink_arg: *mut c_void,
+    br_slot: &mut *mut c_void,
+    rc_slot: &mut *mut c_void,
+    ntids_out: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -268,27 +233,16 @@ pub(crate) unsafe fn facet_f2_chunk_run_rs(
         })
     }
 }
-pub(crate) struct FacetStateBindRsArgs<'a0, 'a1, 'a2> {
-    pub(crate) index: *mut HostRel,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) mcxt: *mut sift_abi::HostMemCtx,
-    pub(crate) query: *const u8,
-    pub(crate) qlen: c_int,
-    pub(crate) st_out: &'a0 mut *mut c_void,
-    pub(crate) plan_out: &'a1 mut *mut c_void,
-    pub(crate) snap_out: &'a2 mut *mut sift_abi::HostSnap,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_state_bind_rs(
-    FacetStateBindRsArgs {
-        index,
-        heap,
-        mcxt,
-        query,
-        qlen,
-        st_out,
-        plan_out,
-        snap_out,
-    }: FacetStateBindRsArgs<'_, '_, '_>,
+    index: *mut HostRel,
+    heap: *mut HostRel,
+    mcxt: *mut sift_abi::HostMemCtx,
+    query: *const u8,
+    qlen: c_int,
+    st_out: &mut *mut c_void,
+    plan_out: &mut *mut c_void,
+    snap_out: &mut *mut sift_abi::HostSnap,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -516,31 +470,18 @@ pub(crate) unsafe fn facet_fseg_post_close_rs(
         pg_mcxt_reset(tmpcx);
     }
 }
-pub(crate) struct FacetReduceSpoolOpRsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) op: c_int,
-    pub(crate) kb: c_int,
-    pub(crate) term: *const u8,
-    pub(crate) term_len: c_int,
-    pub(crate) count: i64,
-    pub(crate) state_slot: &'a0 mut *mut c_void,
-    pub(crate) out_buf: *mut u8,
-    pub(crate) out_len: &'a1 mut c_int,
-    pub(crate) out_count: &'a2 mut i64,
-    pub(crate) err: &'a3 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_reduce_spool_op_rs(
-    FacetReduceSpoolOpRsArgs {
-        op,
-        kb,
-        term,
-        term_len,
-        count,
-        state_slot,
-        out_buf,
-        out_len,
-        out_count,
-        err,
-    }: FacetReduceSpoolOpRsArgs<'_, '_, '_, '_>,
+    op: c_int,
+    kb: c_int,
+    term: *const u8,
+    term_len: c_int,
+    count: i64,
+    state_slot: &mut *mut c_void,
+    out_buf: *mut u8,
+    out_len: &mut c_int,
+    out_count: &mut i64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if op == 6 {

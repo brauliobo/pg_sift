@@ -255,15 +255,9 @@ pub(crate) unsafe fn eval_matcher_check(
     matcher: *mut c_void,
     term: *const u8,
     len: c_int,
-    err: *mut SiftErrBuf,
+    _err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
-    let mut matched = false;
-    let st = unsafe { eval_matcher_match(matcher, term, len, &raw mut matched, err) };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok(matched)
-    }
+    Ok(unsafe { eval_matcher_match(matcher, term, len) })
 }
 pub(super) unsafe fn relax(
     p: &mut CSiftPlan,
@@ -534,27 +528,16 @@ unsafe extern "C" fn expand_visit_cb(
         true
     }
 }
-pub(crate) struct ExpandBoundedRsArgs<'a0, 'a1, 'a2> {
-    pub(crate) p: &'a0 mut CSiftPlan,
-    pub(crate) l: &'a1 mut CEvalLeaf,
-    pub(crate) s: usize,
-    pub(crate) live_only: bool,
-    pub(crate) limit: c_int,
-    pub(crate) min_bound: c_int,
-    pub(crate) left_out: Option<&'a2 mut u8>,
-    pub(crate) err: *mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn expand_bounded_rs(
-    ExpandBoundedRsArgs {
-        p,
-        l,
-        s,
-        live_only,
-        limit,
-        min_bound,
-        left_out,
-        err,
-    }: ExpandBoundedRsArgs<'_, '_, '_>,
+    p: &mut CSiftPlan,
+    l: &mut CEvalLeaf,
+    s: usize,
+    live_only: bool,
+    limit: c_int,
+    min_bound: c_int,
+    left_out: Option<&mut u8>,
+    err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let seg = *p.seg.add(s);
@@ -592,15 +575,10 @@ pub(crate) unsafe fn expand_bounded_rs(
                 expand_add(&mut e, (*l.node).text.cast(), (*l.node).textlen, &info)?;
             }
         } else {
-            let st =
-                eval_dict_scan_matcher((*seg).dict, l.m, expand_visit_cb, (&raw mut e).cast(), err);
+            eval_dict_scan_matcher((*seg).dict, l.m, expand_visit_cb, (&raw mut e).cast());
             if e.status != SiftStatus::Ok {
                 seg_sr_release(&raw mut (*seg).sr);
                 return Err(e.status);
-            }
-            if st != SiftStatus::Ok {
-                seg_sr_release(&raw mut (*seg).sr);
-                return Err(st);
             }
         }
         seg_sr_release(&raw mut (*seg).sr);

@@ -442,16 +442,16 @@ pub(crate) fn sql_test_bridge_search(fcinfo: *mut sift_abi::HostCallInfo) -> Res
             unsafe { host_status!(sift_rs_r3_state_query, st, q_ptr, q_len, &raw mut qy) }?;
             let mut pl = ptr::null_mut();
             sift_pg_base::guard::call_host(|eb| unsafe {
-                sift_rs_r3_plan_bind(crate::eval::SiftRsR3PlanBindArgs {
-                    st: st,
-                    queries: &raw mut qy,
-                    nqueries: 1,
-                    flags: SIFT_BIND_SCORE,
-                    shared: ptr::null(),
-                    bridge: ptr::null(),
-                    out: &raw mut pl,
-                    err: eb,
-                })
+                sift_rs_r3_plan_bind(
+                    st,
+                    &raw mut qy,
+                    1,
+                    SIFT_BIND_SCORE,
+                    ptr::null(),
+                    ptr::null(),
+                    &raw mut pl,
+                    eb,
+                )
             })?;
             unsafe { sift_plan_set_tidbridge(pl, br.cast()) };
             let mut rk = ptr::null_mut();

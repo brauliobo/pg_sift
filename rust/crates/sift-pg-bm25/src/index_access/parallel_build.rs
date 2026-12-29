@@ -8,9 +8,9 @@ use crate::index_access::build::runs::{
 };
 use crate::index_access::build::{BuildCtx, build_begin, build_scan};
 use crate::index_access::host::build::{
-    Bm25aBuildWorkerBeginTryArgs, Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_merge_limits,
-    bm25a_build_par_add_counts, bm25a_build_shared_info, bm25a_build_shrink_runs_try,
-    bm25a_build_worker_begin_try, bm25a_build_worker_end_try,
+    Bm25aRunMeta, Bm25aSharedInfo, bm25a_build_merge_limits, bm25a_build_par_add_counts,
+    bm25a_build_shared_info, bm25a_build_shrink_runs_try, bm25a_build_worker_begin_try,
+    bm25a_build_worker_end_try,
 };
 use crate::index_access::host::system::{
     Bm25aIndexInfo, bm25a_index_info, bm25a_mcxt_delete, bm25a_mem_sample, bm25a_testing_knob,
@@ -166,17 +166,17 @@ pub(crate) fn build_worker_impl(seg: *mut c_void, toc: *mut c_void) -> Result<()
             ptr::null_mut(),
         );
         let mut worker_num = 0;
-        bm25a_build_worker_begin_try(Bm25aBuildWorkerBeginTryArgs {
+        bm25a_build_worker_begin_try(
             seg,
             toc,
-            out_w: &mut w,
-            out_shared: &mut shared,
-            out_part: &mut part,
-            out_heap: &mut heap,
-            out_index: &mut index,
-            out_info: &mut info,
-            worker_num_out: &mut worker_num,
-        })?;
+            &mut w,
+            &mut shared,
+            &mut part,
+            &mut heap,
+            &mut index,
+            &mut info,
+            &mut worker_num,
+        )?;
         let mut sinfo = Bm25aSharedInfo::default();
         let mut idx_info = Bm25aIndexInfo::default();
         bm25a_build_shared_info(shared, ptr::null(), &mut sinfo);

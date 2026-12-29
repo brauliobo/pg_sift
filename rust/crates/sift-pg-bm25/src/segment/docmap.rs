@@ -7,8 +7,8 @@ use crate::seg_abi::{
     SIFT_DIRTY_WINDOW, SIFT_DL_CODE_SHIFT, SIFT_DOCDIR_RANKS, SIFT_DOCDIR_WINDOW,
     SIFT_FIELDDL_MAGIC, SIFT_MAX_FIELDS, SIFT_MAX_OFFSET, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES,
     SIFT_SEC_DOCMAP, SIFT_SEG_DIRTY, SIFT_SEGFMT_ATTR, SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDDL,
-    SIFT_SEGFMT_LIVEROWS, SIFT_SIMD_ALIGN, SegChunkInspectArgs, dl_row_bytes, live2_dirty_start,
-    pc64, seg_chunk_inspect, seg_corrupt_msg, seg_docdir_get, seg_docdir_ready, seg_live_copy,
+    SIFT_SEGFMT_LIVEROWS, SIFT_SIMD_ALIGN, dl_row_bytes, live2_dirty_start, pc64,
+    seg_chunk_inspect, seg_corrupt_msg, seg_docdir_get, seg_docdir_ready, seg_live_copy,
     seg_live_dirty, seg_live_of, seg_live2_dirty, seg_note_docdir_read, seg_sr_release,
 };
 use crate::status::status_ok;
@@ -428,20 +428,9 @@ pub(crate) unsafe fn load_sb_rs(
                 err,
             ));
         }
-        let (mut count, mut bad) = (0u32, ptr::null());
         let mut pm = [0u64; 4];
-        let (mut got_np, mut width) = (0, 0);
-        status_ok(seg_chunk_inspect(SegChunkInspectArgs {
-            chunk: dm.rec.add(8),
-            chunk_len: h1,
-            out_count: &raw mut count,
-            out_bad: &raw mut bad,
-            pm_out: pm.as_mut_ptr(),
-            om_out: dm.om,
-            out_np: &raw mut got_np,
-            out_width: &raw mut width,
-            _err: err,
-        }))?;
+        let (count, bad, got_np, width) =
+            seg_chunk_inspect(dm.rec.add(8), h1, pm.as_mut_ptr(), dm.om);
         if count != h0 {
             return Err(seg_corrupt(
                 seg,

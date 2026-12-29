@@ -548,21 +548,21 @@ pub(crate) fn merge_ranges(
     let old = unsafe { pg_mcxt_switch(cxt) };
     let res = (|| -> Result<(), SiftError> {
         let avgdl = (sum_dl as f64 / ndocs as f64) as f32;
-        maintenance::run_ranges(maintenance::RunRangesArgs {
+        maintenance::run_ranges(
             index,
-            writer: wt,
+            wt,
             shared,
-            segments: segs.as_ptr().cast_mut().cast(),
-            score: rf.cast_mut().cast(),
-            output: cxt,
-            context: neu.cast(),
-            generation: seg_gen,
-            count: segs.len() as i64,
-            workers: i64::from(ncuts),
-            cuts: i64::from(nworkers),
-            avgdl: f64::from(avgdl),
-            fields: needs_field_stats,
-        })?;
+            segs.as_ptr().cast_mut().cast(),
+            rf.cast_mut().cast(),
+            cxt,
+            neu.cast(),
+            seg_gen,
+            segs.len() as i64,
+            i64::from(ncuts),
+            i64::from(nworkers),
+            f64::from(avgdl),
+            needs_field_stats,
+        )?;
         Ok(())
     })();
     unsafe { pg_mcxt_switch(old) };

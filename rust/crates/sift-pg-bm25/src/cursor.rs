@@ -134,7 +134,8 @@ pub(crate) fn gr_poff(c: &SiftCur, i: u32) -> u64 {
         }
     }
 }
-struct PackedDecodeArgs<'a0> {
+#[allow(clippy::too_many_arguments)]
+unsafe fn packed_decode(
     c: *mut SiftCur,
     gid: u32,
     w: u32,
@@ -142,19 +143,7 @@ struct PackedDecodeArgs<'a0> {
     len: u32,
     base: u32,
     n: u32,
-    err_out: &'a0 mut *const c_char,
-}
-unsafe fn packed_decode(
-    PackedDecodeArgs {
-        c,
-        gid,
-        w,
-        p,
-        len,
-        base,
-        n,
-        err_out,
-    }: PackedDecodeArgs<'_>,
+    err_out: &mut *const c_char,
 ) -> *const SiftGrp {
     unsafe {
         let ob = if len != 0 { u32::from(*p) } else { 0 };
@@ -277,16 +266,7 @@ pub unsafe fn sift_rs_gr_decode(
         let packed = (key & 0xff) >= PACKED_TYPE;
         let w = if packed { packed_w_of(key) } else { key & 0x7f };
         if packed {
-            return packed_decode(PackedDecodeArgs {
-                c,
-                gid: key >> 8,
-                w,
-                p,
-                len,
-                base,
-                n,
-                err_out,
-            });
+            return packed_decode(c, key >> 8, w, p, len, base, n, err_out);
         }
         if (key & 0x80) == 0 {
             if len < 32 {

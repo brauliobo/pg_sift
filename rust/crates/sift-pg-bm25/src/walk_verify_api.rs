@@ -17,7 +17,7 @@ use crate::walk_api::{
     CSiftLiveHeaderData, Walk, dl_row_of, pg_live2_bounds_header, pg_live2_dead_all, seg_live_copy,
     seg_live2_dirty, seg_live2_header, typealign8, walk_corrupt, walk_corrupt_fmt,
 };
-use crate::walk_post::{SiftRsWalkVerifyLiveLegacyArgs, sift_rs_walk_verify_live_legacy};
+use crate::walk_post::sift_rs_walk_verify_live_legacy;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -44,18 +44,18 @@ pub(super) fn verify_live(w: &mut Walk) {
             ),
             &eb,
         );
-        if sift_rs_walk_verify_live_legacy(SiftRsWalkVerifyLiveLegacyArgs {
+        if sift_rs_walk_verify_live_legacy(
             nsb,
-            live_npages: h.live_npages,
-            ndocs: h.ndocs,
-            lh_nsb: lh.nsb,
-            lh_ndead: lh.ndead,
-            dirty_bytes: &[],
-            live_bytes: ptr::null(),
-            live_len: 0,
-            dirty_flag: false,
-            live_out: ptr::null_mut(),
-        }) == 1
+            h.live_npages,
+            h.ndocs,
+            lh.nsb,
+            lh.ndead,
+            &[],
+            ptr::null(),
+            0,
+            false,
+            ptr::null_mut(),
+        ) == 1
         {
             walk_corrupt_fmt(
                 seg,
@@ -85,18 +85,18 @@ pub(super) fn verify_live(w: &mut Walk) {
         );
         let mut live = 0u64;
         let dirty_flag = ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
-        let rc = sift_rs_walk_verify_live_legacy(SiftRsWalkVerifyLiveLegacyArgs {
+        let rc = sift_rs_walk_verify_live_legacy(
             nsb,
-            live_npages: h.live_npages,
-            ndocs: h.ndocs,
-            lh_nsb: lh.nsb,
-            lh_ndead: lh.ndead,
-            dirty_bytes: opt_slice(d_raw.cast(), dlen),
-            live_bytes: l_raw.cast(),
-            live_len: llen,
+            h.live_npages,
+            h.ndocs,
+            lh.nsb,
+            lh.ndead,
+            opt_slice(d_raw.cast(), dlen),
+            l_raw.cast(),
+            llen,
             dirty_flag,
-            live_out: &mut live,
-        });
+            &mut live,
+        );
         pg_pfree(d_raw);
         pg_pfree(l_raw);
         if rc == 2 {

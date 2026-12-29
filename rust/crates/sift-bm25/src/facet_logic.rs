@@ -56,40 +56,24 @@ pub fn grp_has_key(
     ((off_rows[row][off / 64] >> (off % 64)) & 1) != 0
 }
 
-#[derive(Debug)]
-pub struct AddPagePlanArgs {
-    pub sb: u32,
-    pub nqsb: i64,
-    pub last_sb: u32,
-    pub qsbcap: i64,
-    pub nrows: i64,
-    pub rowcap: i64,
-    pub viewbytes: usize,
-    pub chunk_sbs: u32,
-    pub work_mem_kb: usize,
-    pub qsb_sizeof: usize,
-    pub grp_sizeof: usize,
-    pub row_sizeof: usize,
-}
 /// Evaluates `add_page` admission & growth plan (`facet.c:add_page`).
 /// Returns `0` to cut chunk (`new_sb` says whether to roll back last SB),
 /// or `1` to accept (with updated `next_qsbcap`, `next_rowcap`).
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn add_page_plan(
-    AddPagePlanArgs {
-        sb,
-        nqsb,
-        last_sb,
-        qsbcap,
-        nrows,
-        rowcap,
-        viewbytes,
-        chunk_sbs,
-        work_mem_kb,
-        qsb_sizeof,
-        grp_sizeof,
-        row_sizeof,
-    }: AddPagePlanArgs,
+    sb: u32,
+    nqsb: i64,
+    last_sb: u32,
+    qsbcap: i64,
+    nrows: i64,
+    rowcap: i64,
+    viewbytes: usize,
+    chunk_sbs: u32,
+    work_mem_kb: usize,
+    qsb_sizeof: usize,
+    grp_sizeof: usize,
+    row_sizeof: usize,
 ) -> (bool, bool, i64, i64) {
     let new_sb = nqsb == 0 || last_sb != sb;
     let next_qsbcap = if new_sb && nqsb == qsbcap {
@@ -114,33 +98,20 @@ pub fn add_page_plan(
     (!cut, new_sb, next_qsbcap, next_rowcap)
 }
 
-#[derive(Debug)]
-pub struct PrepareTrimKeepArgs {
-    pub n_dirty: usize,
-    pub nqsb: i64,
-    pub qsbcap: i64,
-    pub rowcap: i64,
-    pub work_mem_kb: usize,
-    pub qsb_sizeof: usize,
-    pub grp_sizeof: usize,
-    pub row_sizeof: usize,
-    pub ptr_size: usize,
-}
 /// Computes how many `QSb` entries fit within `work_mem` when dirty segment views are opened
 /// (`prepare_fsegs` in `facet.c`). Returns `0` when no trim is needed.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn prepare_trim_keep(
-    PrepareTrimKeepArgs {
-        n_dirty,
-        nqsb,
-        qsbcap,
-        rowcap,
-        work_mem_kb,
-        qsb_sizeof,
-        grp_sizeof,
-        row_sizeof,
-        ptr_size,
-    }: PrepareTrimKeepArgs,
+    n_dirty: usize,
+    nqsb: i64,
+    qsbcap: i64,
+    rowcap: i64,
+    work_mem_kb: usize,
+    qsb_sizeof: usize,
+    grp_sizeof: usize,
+    row_sizeof: usize,
+    ptr_size: usize,
 ) -> i64 {
     if n_dirty == 0 || nqsb <= 1 {
         return 0;

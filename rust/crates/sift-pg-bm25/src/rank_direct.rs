@@ -1,9 +1,8 @@
 use crate::SiftCur;
 use crate::bitmap_api::{sift_cur_peek_gid, sift_cur_peek_pages, sift_seek_eq};
 use crate::caches_api::{
-    DeadkeysLiveBlockStatusArgs, DeadkeysTightenBoundStatusArgs, deadkeys_live_block_status,
-    deadkeys_tighten_bound_status, sift_deadkeys_apply_bounds, sift_deadkeys_clear,
-    sift_deadkeys_has_bounds,
+    deadkeys_live_block_status, deadkeys_tighten_bound_status, sift_deadkeys_apply_bounds,
+    sift_deadkeys_clear, sift_deadkeys_has_bounds,
 };
 use crate::consts::SIFT_KERN_PAD;
 use crate::dispatch::io::pg_block_tf_check_on;
@@ -28,35 +27,16 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_core::bm25::simd::SiftGrp;
 #[inline]
-pub(crate) unsafe fn rank_post_bounds(
-    pc: *mut c_void,
-    n: *mut c_int,
-    out: *mut *const CSiftGroupBounds,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *out = sift_post_bounds(pc.cast(), n).cast() };
-    SiftStatus::Ok
+pub(crate) unsafe fn rank_post_bounds(pc: *mut c_void, n: *mut c_int) -> *const CSiftGroupBounds {
+    unsafe { sift_post_bounds(pc.cast(), n).cast() }
 }
 #[inline]
-pub(crate) unsafe fn rank_post_window_bound(
-    pc: *mut c_void,
-    i: u32,
-    out: *mut *const CSiftGroupBounds,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *out = sift_post_window_bound(pc.cast(), i).cast() };
-    SiftStatus::Ok
+pub(crate) unsafe fn rank_post_window_bound(pc: *mut c_void, i: u32) -> *const CSiftGroupBounds {
+    unsafe { sift_post_window_bound(pc.cast(), i).cast() }
 }
 #[inline]
-pub(crate) unsafe fn rank_post_window_seek(
-    pc: *mut c_void,
-    start: u32,
-    gid: u32,
-    out: *mut u32,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *out = sift_post_window_seek(pc.cast(), start, gid) };
-    SiftStatus::Ok
+pub(crate) unsafe fn rank_post_window_seek(pc: *mut c_void, start: u32, gid: u32) -> u32 {
+    unsafe { sift_post_window_seek(pc.cast(), start, gid) }
 }
 #[inline]
 pub(crate) unsafe fn rank_post_block_tf(
@@ -98,11 +78,8 @@ pub(crate) unsafe fn rank_post_block_tf(
 pub(crate) unsafe fn rank_post_clone(
     pc: *mut c_void,
     mcxt: *mut sift_abi::HostMemCtx,
-    out: *mut *mut c_void,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *out = sift_post_clone(pc.cast(), mcxt).cast() };
-    SiftStatus::Ok
+) -> *mut c_void {
+    unsafe { sift_post_clone(pc.cast(), mcxt).cast() }
 }
 #[inline]
 pub(crate) unsafe fn rank_cur_set_or_kids(orc: *mut SiftCur, kids: *const *mut c_void, k: c_int) {
@@ -142,9 +119,7 @@ pub(crate) unsafe fn rank_seek_eq_cand(
     c: *mut SiftCur,
     gid: u32,
     cmask: *const u64,
-    out: *mut *const SiftGrp,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> *const SiftGrp {
     unsafe {
         let cur = c;
         let mut ok = true;
@@ -160,13 +135,12 @@ pub(crate) unsafe fn rank_seek_eq_cand(
                 }
             }
         }
-        *out = if ok {
+        if ok {
             sift_seek_eq(cur, gid)
         } else {
             ptr::null()
-        };
+        }
     }
-    SiftStatus::Ok
 }
 #[inline]
 pub(crate) unsafe fn rank_has_live_bounds(seg: *mut CSiftSegment) -> bool {
@@ -197,55 +171,37 @@ pub(crate) unsafe fn rank_deadkeys_clear(
 ) -> bool {
     unsafe { sift_deadkeys_clear(seg, sb, b, (*res).as_mut_ptr()) }
 }
-pub(crate) struct RankDeadkeysTightenArgs<'a0> {
-    pub(crate) seg: *mut CSiftSegment,
-    pub(crate) dc: *const CSiftDocChunk,
-    pub(crate) b: c_int,
-    pub(crate) post_off: u64,
-    pub(crate) k1: f32,
-    pub(crate) bf: f32,
-    pub(crate) field: c_int,
-    pub(crate) cur_bound: u8,
-    pub(crate) tm: &'a0 BlockMask,
-    pub(crate) tmc: *mut BlockMask,
-    pub(crate) tf: *const u8,
-    pub(crate) zero: *const u16,
-    pub(crate) need_tf: *mut bool,
-    pub(crate) out_bound: *mut u8,
-    pub(crate) err: *mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rank_deadkeys_tighten(
-    RankDeadkeysTightenArgs {
-        seg,
-        dc,
-        b,
-        post_off,
-        k1,
-        bf,
-        field,
-        cur_bound,
-        tm,
-        tmc,
-        tf,
-        zero,
-        need_tf,
-        out_bound,
-        err,
-    }: RankDeadkeysTightenArgs<'_>,
+    seg: *mut CSiftSegment,
+    dc: *const CSiftDocChunk,
+    b: c_int,
+    post_off: u64,
+    k1: f32,
+    bf: f32,
+    field: c_int,
+    cur_bound: u8,
+    tm: &BlockMask,
+    tmc: *mut BlockMask,
+    tf: *const u8,
+    zero: *const u16,
+    need_tf: *mut bool,
+    out_bound: *mut u8,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let (mut live_pages, mut changed) = (0u32, false);
     unsafe {
         sift_pg_base::guard::write_opt(need_tf, false);
-        let st1 = deadkeys_live_block_status(DeadkeysLiveBlockStatusArgs {
+        let st1 = deadkeys_live_block_status(
             seg,
             dc,
             b,
-            tm: (*tm).as_ptr(),
-            tmc: (*tmc).as_mut_ptr(),
-            live_pages: &mut live_pages,
-            changed_out: &mut changed,
-            eb: err,
-        });
+            (*tm).as_ptr(),
+            (*tmc).as_mut_ptr(),
+            &mut live_pages,
+            &mut changed,
+            err,
+        );
         if st1 != SiftStatus::Ok || !changed {
             return st1;
         }
@@ -254,41 +210,41 @@ pub(crate) unsafe fn rank_deadkeys_tighten(
                 *need_tf = true;
                 return SiftStatus::Ok;
             }
-            return deadkeys_tighten_bound_status(DeadkeysTightenBoundStatusArgs {
+            return deadkeys_tighten_bound_status(
                 seg,
                 dc,
                 b,
-                term_off: post_off,
+                post_off,
                 k1,
-                bm_b: bf,
-                field: field as u8,
+                bf,
+                field as u8,
                 cur_bound,
-                tm: (*tm).as_ptr(),
-                tmc: (*tmc).as_mut_ptr(),
-                live_pages: 0,
-                tf: ptr::null(),
+                (*tm).as_ptr(),
+                (*tmc).as_mut_ptr(),
+                0,
+                ptr::null(),
                 zero,
                 out_bound,
-                eb: err,
-            });
+                err,
+            );
         }
-        deadkeys_tighten_bound_status(DeadkeysTightenBoundStatusArgs {
+        deadkeys_tighten_bound_status(
             seg,
             dc,
             b,
-            term_off: post_off,
+            post_off,
             k1,
-            bm_b: bf,
-            field: field as u8,
+            bf,
+            field as u8,
             cur_bound,
-            tm: (*tm).as_ptr(),
-            tmc: (*tmc).as_mut_ptr(),
+            (*tm).as_ptr(),
+            (*tmc).as_mut_ptr(),
             live_pages,
-            tf: if live_pages != 0 { tf } else { ptr::null() },
+            if live_pages != 0 { tf } else { ptr::null() },
             zero,
             out_bound,
-            eb: err,
-        })
+            err,
+        )
     }
 }
 #[inline]
@@ -296,11 +252,8 @@ pub(crate) unsafe fn rank_doc_pass_score(
     plan: *mut CSiftPlan,
     doc: *mut c_void,
     score: *mut f32,
-    out: *mut bool,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *out = doc_pass(plan, doc.cast(), score) };
-    SiftStatus::Ok
+) -> bool {
+    unsafe { doc_pass(plan, doc.cast(), score) }
 }
 /* ---- Direct Rust parallel coordination calls ---- */
 #[inline]
@@ -308,36 +261,16 @@ pub(crate) unsafe fn rank_par_nplanned(par: *const CSiftPar) -> c_int {
     unsafe { crate::dispatch::par::par_nplanned((*par).sh.cast()) }
 }
 #[inline]
-pub(crate) unsafe fn rank_par_units_grow(
-    par: *mut c_void,
-    cur_n: i64,
-    new_cap: i64,
-    out: *mut *mut CUnit,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        *out = sift_par_units_grow(par.cast(), cur_n, new_cap, core::mem::size_of::<CUnit>()).cast()
-    };
-    SiftStatus::Ok
+pub(crate) unsafe fn rank_par_units_grow(par: *mut c_void, cur_n: i64, new_cap: i64) -> *mut CUnit {
+    unsafe { sift_par_units_grow(par.cast(), cur_n, new_cap, core::mem::size_of::<CUnit>()).cast() }
 }
 #[inline]
-pub(crate) unsafe fn rank_par_publish(
-    par: *mut c_void,
-    hits: *const CSiftParHit,
-    nhits: i64,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn rank_par_publish(par: *mut c_void, hits: *const CSiftParHit, nhits: i64) {
     unsafe { sift_par_publish(par.cast(), hits, nhits) };
-    SiftStatus::Ok
 }
 #[inline]
-pub(crate) unsafe fn rank_par_finish(
-    par: *mut c_void,
-    out_emitter: *mut bool,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { *out_emitter = sift_par_finish(par.cast()) };
-    SiftStatus::Ok
+pub(crate) unsafe fn rank_par_finish(par: *mut c_void) -> bool {
+    unsafe { sift_par_finish(par.cast()) }
 }
 #[inline]
 pub(crate) unsafe fn rank_par_stream_finish(

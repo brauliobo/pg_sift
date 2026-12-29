@@ -22,15 +22,15 @@ use crate::index_access::host::system::{
     bm25a_table_close,
 };
 use crate::index_access::index_support::extract_key_outfn_rs;
-use crate::index_access::ranges_exec::{ExtractDocRunIoRsArgs, extract_doc_run_io_rs};
+use crate::index_access::ranges_exec::extract_doc_run_io_rs;
 use crate::index_access::{check_interrupts, pack_tid, pg_ereport};
 use crate::toast_decode::decode_toast_stream;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_bm25::build_plan::{TsvectorHost, decode_tsvector};
 use sift_bm25::doc_sort::{
-    DocOccurrence, EncodeDocTermPrefixArgs, accum_doc_field_dl, coalesce_occurrence, decode_event,
-    encode_doc_term_prefix, encode_event, fill_step_varints,
+    DocOccurrence, accum_doc_field_dl, coalesce_occurrence, decode_event, encode_doc_term_prefix,
+    encode_event, fill_step_varints,
 };
 use sift_bm25::jsonb_walk::{JsonbWalkHost, walk_jsonb_slices};
 use sift_bm25::{SIFT_FIELD_BASE, SIFT_FIELD_SEP, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES};
@@ -756,29 +756,29 @@ pub(crate) fn build_document_run(
                                   pbytes: u64,
                                   phdr: usize|
              -> Result<(), SiftError> {
-                extract_doc_run_io_rs(ExtractDocRunIoRsArgs {
+                extract_doc_run_io_rs(
                     op,
-                    cxt: bs.cxt,
-                    home: bs.home.cast(),
-                    budget: bs.budget,
-                    fields: fields as c_int,
-                    positions: bs.positions,
-                    attr_layout: bs.attr_layout,
+                    bs.cxt,
+                    bs.home.cast(),
+                    bs.budget,
+                    fields as c_int,
+                    bs.positions,
+                    bs.attr_layout,
                     key,
-                    dl: term_dl,
-                    fdl: fdl.as_ptr(),
-                    attrs: doc.attrs.as_ptr(),
-                    nulls: doc.nulls,
-                    term_hdr: hdr_ptr,
+                    term_dl,
+                    fdl.as_ptr(),
+                    doc.attrs.as_ptr(),
+                    doc.nulls,
+                    hdr_ptr,
                     hdr_len,
-                    term_name: tname,
-                    term_len: tlen,
-                    pos_file: pfile,
-                    pos_bytes: pbytes,
-                    pos_hdr: phdr,
-                    io_slot: &mut io_handle,
-                    run_slot: &mut run_handle,
-                })
+                    tname,
+                    tlen,
+                    pfile,
+                    pbytes,
+                    phdr,
+                    &mut io_handle,
+                    &mut run_handle,
+                )
             };
             doc_run_io(0, dl, ptr::null(), 0, ptr::null(), 0, ptr::null_mut(), 0, 0)?;
             let mut nterms = 0u64;
@@ -803,16 +803,16 @@ pub(crate) fn build_document_run(
                 } else {
                     dl
                 };
-                let (hlen, pos_hdr) = encode_doc_term_prefix(EncodeDocTermPrefixArgs {
-                    term: &term.name[..term.len],
-                    count: term.count,
-                    first_pos: term.first,
-                    positioned: term.positioned,
+                let (hlen, pos_hdr) = encode_doc_term_prefix(
+                    &term.name[..term.len],
+                    term.count,
+                    term.first,
+                    term.positioned,
                     key,
-                    dl: field_dl,
+                    field_dl,
                     max_tf,
-                    out: &mut hdr,
-                });
+                    &mut hdr,
+                );
                 doc_run_io(
                     2,
                     field_dl,

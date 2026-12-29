@@ -131,7 +131,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Resul
                 } else {
                     lt.info.post_off
                 };
-                status_ok(rank_post_bounds(t.pc, &raw mut t.ngb, &raw mut t.gb, err))?;
+                t.gb = rank_post_bounds(t.pc, &raw mut t.ngb);
                 if t.gb.is_null() {
                     r.windowed = true;
                     rank_note_stream();
@@ -161,14 +161,7 @@ unsafe fn rank_open_seg(r: &mut Ranker, s: usize, err: &mut SiftErrBuf) -> Resul
                         t.win_max = wmax;
                     }
                 }
-                status_ok(eval_leaf_ub_weight(
-                    p,
-                    l,
-                    s as i32,
-                    t.w,
-                    &raw mut t.ubw,
-                    err,
-                ))?;
+                t.ubw = eval_leaf_ub_weight(p, l, s as i32, t.w);
                 t.tub = t.ubw * f32::from(top);
                 if t.tub > rs.lmax[i] {
                     rs.lmax[i] = t.tub;
@@ -450,7 +443,7 @@ pub unsafe fn sift_rs_r3_rank_begin(
             posok: false,
         });
         if p.nphr > 0 {
-            crate::try_status!(eval_posctx_create(plan, &raw mut r.phrpos, err));
+            r.phrpos = eval_posctx_create(plan);
         }
         if p.complement {
             crate::try_status!(sift_rs_r3_plan_widen(plan, f32::NEG_INFINITY, err));

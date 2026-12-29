@@ -52,32 +52,19 @@ pub fn generic_query_sel(
     sel
 }
 
-#[derive(Debug)]
-pub struct ScanCostDocsMathArgs {
-    pub docs_in: f64,
-    pub rel_rows: f64,
-    pub rel_tuples: f64,
-    pub rel_pages: f64,
-    pub fetched_pages: f64,
-    pub random_cost: f64,
-    pub seq_cost: f64,
-    pub fetch_cost: f64,
-    pub qual_cost: f64,
-}
 /// Computes `(clamped_docs, page_cost, tuple_cost)` from fetched-page estimate.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn scan_cost_docs_math(
-    ScanCostDocsMathArgs {
-        docs_in,
-        rel_rows,
-        rel_tuples,
-        rel_pages,
-        fetched_pages,
-        random_cost,
-        seq_cost,
-        fetch_cost,
-        qual_cost,
-    }: ScanCostDocsMathArgs,
+    docs_in: f64,
+    rel_rows: f64,
+    rel_tuples: f64,
+    rel_pages: f64,
+    fetched_pages: f64,
+    random_cost: f64,
+    seq_cost: f64,
+    fetch_cost: f64,
+    qual_cost: f64,
 ) -> (f64, f64, f64) {
     let pages = rel_pages.max(1.0);
     let mut docs = docs_in.max(rel_rows).min(rel_tuples.max(1.0));
@@ -140,40 +127,23 @@ pub(crate) fn blocks_scored(rel_pages: f64, blocks: f64, matches: f64) -> f64 {
     blocks * (ties + (1.0 - ties) * SCORED_BLOCK_SHARE)
 }
 
-#[derive(Debug)]
-pub struct ScanWorkersAdmitArgs {
-    pub rel_pages: f64,
-    pub rel_tuples: f64,
-    pub rel_allvisfrac: f64,
-    pub rel_parallel_workers: i32,
-    pub computed_workers: i32,
-    pub idx_known: bool,
-    pub idx_cost: f64,
-    pub idx_dict_cost: f64,
-    pub docs: f64,
-    pub tuple_cost: f64,
-    pub parallel_setup_cost: f64,
-    pub mode: i32,
-    pub k: i64,
-}
 /// Evaluates `parallel_pays` and caps `computed_workers` for a scan candidate.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn scan_workers_admit(
-    ScanWorkersAdmitArgs {
-        rel_pages,
-        rel_tuples,
-        rel_allvisfrac,
-        rel_parallel_workers,
-        computed_workers,
-        idx_known,
-        idx_cost,
-        idx_dict_cost,
-        docs,
-        tuple_cost,
-        parallel_setup_cost,
-        mode,
-        k,
-    }: ScanWorkersAdmitArgs,
+    rel_pages: f64,
+    rel_tuples: f64,
+    rel_allvisfrac: f64,
+    rel_parallel_workers: i32,
+    computed_workers: i32,
+    idx_known: bool,
+    idx_cost: f64,
+    idx_dict_cost: f64,
+    docs: f64,
+    tuple_cost: f64,
+    parallel_setup_cost: f64,
+    mode: i32,
+    k: i64,
 ) -> i32 {
     let sbs = ((rel_pages as i64) + (SIFT_SB_PAGES as i64) - 1) >> SIFT_SB_SHIFT;
     let mut nworkers = computed_workers;
@@ -380,35 +350,21 @@ where
     }
 }
 
-#[derive(Debug)]
-pub struct ComputeKeyedPathCostsArgs {
-    pub tuple_fraction: f64,
-    pub k: i64,
-    pub nkeys: i32,
-    pub rel_pages: f64,
-    pub idx_cost: f64,
-    pub docs: f64,
-    pub tuple_cost: f64,
-    pub work_mem_kb: f64,
-    pub cpu_operator_cost: f64,
-    pub cpu_tuple_cost: f64,
-}
 /// Computes `keyed_path` fit check and `(startup_cost, total_cost)`.
 /// Returns `None` when the held rows do not fit `work_mem`.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn compute_keyed_path_costs(
-    ComputeKeyedPathCostsArgs {
-        tuple_fraction,
-        k,
-        nkeys,
-        rel_pages,
-        idx_cost,
-        docs,
-        tuple_cost,
-        work_mem_kb,
-        cpu_operator_cost,
-        cpu_tuple_cost,
-    }: ComputeKeyedPathCostsArgs,
+    tuple_fraction: f64,
+    k: i64,
+    nkeys: i32,
+    rel_pages: f64,
+    idx_cost: f64,
+    docs: f64,
+    tuple_cost: f64,
+    work_mem_kb: f64,
+    cpu_operator_cost: f64,
+    cpu_tuple_cost: f64,
 ) -> Option<(f64, f64)> {
     let held = (if k > 0 {
         k as f64
@@ -439,48 +395,27 @@ pub fn compute_keyed_path_costs(
     Some((pass + rank_cost(held), rounds * pass + rank_cost(docs)))
 }
 
-#[derive(Debug)]
-pub struct ComputeCountPathCostsArgs {
-    pub nworkers: i32,
-    pub divisor: f64,
-    pub idx_known: bool,
-    pub idx_cost: f64,
-    pub idx_dict_cost: f64,
-    pub docs: f64,
-    pub page_cost: f64,
-    pub input_pages: f64,
-    pub input_allvisfrac: f64,
-    pub is_sift_table: bool,
-    pub table_vet_ops: f64,
-    pub has_attr: bool,
-    pub attr_sel: f64,
-    pub ngroup_cols: i32,
-    pub groups: f64,
-    pub cpu_operator_cost: f64,
-    pub cpu_tuple_cost: f64,
-}
 /// Computes `(startup_cost, total_cost)` for `count_path`.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn compute_count_path_costs(
-    ComputeCountPathCostsArgs {
-        nworkers,
-        divisor,
-        idx_known,
-        idx_cost,
-        idx_dict_cost,
-        docs,
-        page_cost,
-        input_pages,
-        input_allvisfrac,
-        is_sift_table,
-        table_vet_ops,
-        has_attr,
-        attr_sel,
-        ngroup_cols,
-        groups,
-        cpu_operator_cost,
-        cpu_tuple_cost,
-    }: ComputeCountPathCostsArgs,
+    nworkers: i32,
+    divisor: f64,
+    idx_known: bool,
+    idx_cost: f64,
+    idx_dict_cost: f64,
+    docs: f64,
+    page_cost: f64,
+    input_pages: f64,
+    input_allvisfrac: f64,
+    is_sift_table: bool,
+    table_vet_ops: f64,
+    has_attr: bool,
+    attr_sel: f64,
+    ngroup_cols: i32,
+    groups: f64,
+    cpu_operator_cost: f64,
+    cpu_tuple_cost: f64,
 ) -> (f64, f64) {
     let dict = if nworkers > 0 && idx_known {
         idx_dict_cost

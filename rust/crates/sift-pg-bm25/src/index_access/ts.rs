@@ -2,9 +2,9 @@ use crate::analyze::sift_analyze_stemmer;
 use crate::consts::{ERR_INVALID_PARAM, SIFT_STEM_TS};
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::index_access::host::system::{
-    Bm25aLexRes, Bm25aTsDictLexizeTryArgs, bm25a_palloc_try, bm25a_ts_cache_room,
-    bm25a_ts_cache_tick, bm25a_ts_config_lenmap_try, bm25a_ts_dict_count_try,
-    bm25a_ts_dict_lexize_try, bm25a_ts_regconfig_oid_try, bm25a_ts_register_hooks,
+    Bm25aLexRes, bm25a_palloc_try, bm25a_ts_cache_room, bm25a_ts_cache_tick,
+    bm25a_ts_config_lenmap_try, bm25a_ts_dict_count_try, bm25a_ts_dict_lexize_try,
+    bm25a_ts_regconfig_oid_try, bm25a_ts_register_hooks,
 };
 use crate::index_access::{pg_call, pg_ereport};
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -177,16 +177,16 @@ fn lexize_pg(cfg: u32, tok_type: c_int, input: &[u8]) -> Result<(c_int, Vec<u8>)
     for d in 0..ndicts {
         let mut res = Bm25aLexRes::default();
         unsafe {
-            bm25a_ts_dict_lexize_try(Bm25aTsDictLexizeTryArgs {
+            bm25a_ts_dict_lexize_try(
                 cfg,
                 tok_type,
-                dict_idx: d,
-                w: cur.as_ptr(),
-                len: cur.len() as i32,
-                out_buf: buf.as_mut_ptr(),
-                out_cap: buf.len() as i32,
-                res_out: &mut res,
-            })
+                d,
+                cur.as_ptr(),
+                cur.len() as i32,
+                buf.as_mut_ptr(),
+                buf.len() as i32,
+                &mut res,
+            )
         }?;
         match res.status {
             0 => continue,

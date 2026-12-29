@@ -1,7 +1,7 @@
 use super::SiftCur;
 use super::pos_api::{post_positions_rs, raise_r3_if_err};
 use super::pos_driver::{sift_rs_phrase_filter_group, sift_rs_phrase_match_eval};
-use super::pos_phrase::{SiftRsPosctxRankArgs, sift_rs_posctx_rank};
+use super::pos_phrase::sift_rs_posctx_rank;
 use crate::analyze::RsAnalyzer;
 use crate::bm25_kern::SiftBm25;
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
@@ -45,11 +45,6 @@ struct PhraseCur {
     kidp: [*mut SiftCur; 1],
     ic: *const CIterCurs,
     ph: c_int,
-}
-#[repr(C)]
-struct PhrasePredCtx {
-    ctx: *mut CPosCtx,
-    ph: *const CPhraseCheck,
 }
 use crate::dispatch::pos_text_slice;
 use crate::posting_api::{CSiftPostingCursor, sift_post_cursor};
@@ -98,39 +93,6 @@ pub(crate) unsafe fn posctx_create(p: *mut CSiftPlan) -> *mut CPosCtx {
         }
     }
 }
-unsafe fn pm_get_pos_rs(
-    arg: *mut c_void,
-    leaf: c_int,
-    v_out: *mut *const u32,
-    n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let c = arg.cast::<CPosCtx>();
-    let idx = leaf as usize;
-    unsafe {
-        if *(*c).stamp.add(idx) != (*c).doc {
-            let g = *(*c).g.add(idx);
-            let rank = sift_rs_posctx_rank(SiftRsPosctxRankArgs {
-                pages: (*g).pages.as_ptr(),
-                off_bytes: (*g).off,
-                w: (*g).w,
-                base: (*g).base,
-                page: (*c).page,
-                off: (*c).off,
-                wpage_io: (*c).wpage.add(idx),
-                widx_io: (*c).widx.add(idx),
-                wrank_io: (*c).wrank.add(idx),
-            });
-            let st = post_positions_rs(*(*c).pc.add(idx), rank, (*c).pb.add(idx), &mut *err);
-            crate::try_status!(st);
-            *(*c).stamp.add(idx) = (*c).doc;
-        }
-        let pb = (*c).pb.add(idx);
-        *v_out = (*pb).v;
-        *n_out = (*pb).n;
-    }
-    SiftStatus::Ok
-}
 unsafe fn phrase_match_rs(
     c: *mut CPosCtx,
     ph: &CPhraseCheck,
@@ -140,17 +102,35 @@ unsafe fn phrase_match_rs(
     if let Err(st) = check_interrupts(err) {
         return st;
     }
+    // SAFETY: `c` and `ph` are valid for the duration of the phrase match.
     unsafe {
         crate::guard::run_ffi(err, || {
-            sift_rs_phrase_match_eval(
-                c.cast(),
-                ph.nterms,
-                ph.order,
-                ph.leaf,
-                ph.offs,
-                Some(pm_get_pos_rs),
-                ok_out,
-            )
+            *ok_out = sift_rs_phrase_match_eval(ph.nterms, ph.order, ph.leaf, ph.offs, |leaf| {
+                let idx = leaf as usize;
+                if *(*c).stamp.add(idx) != (*c).doc {
+                    let g = *(*c).g.add(idx);
+                    let rank = sift_rs_posctx_rank(
+                        (*g).pages.as_ptr(),
+                        (*g).off,
+                        (*g).w,
+                        (*g).base,
+                        (*c).page,
+                        (*c).off,
+                        (*c).wpage.add(idx),
+                        (*c).widx.add(idx),
+                        (*c).wrank.add(idx),
+                    );
+                    let mut peb = SiftErrBuf::default();
+                    let st = post_positions_rs(*(*c).pc.add(idx), rank, (*c).pb.add(idx), &mut peb);
+                    if st != SiftStatus::Ok {
+                        return Err(sift_host::SiftError::from_err_buf(st, &peb));
+                    }
+                    *(*c).stamp.add(idx) = (*c).doc;
+                }
+                let pb = (*c).pb.add(idx);
+                Ok(((*pb).v, (*pb).n as usize))
+            })?;
+            Ok(())
         })
     }
 }
@@ -175,25 +155,6 @@ pub(crate) unsafe fn phrases_hold(c: *mut CPosCtx, s: c_int, page: c_int, off: c
         }
     }
     true
-}
-unsafe extern "C" fn phrase_pred_rs(
-    arg: *mut c_void,
-    page: c_int,
-    off: c_int,
-    ok: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let pc = arg.cast::<PhrasePredCtx>();
-    unsafe {
-        let ctx = (*pc).ctx;
-        (*ctx).doc = (*ctx).doc.wrapping_add(1);
-        (*ctx).page = page;
-        (*ctx).off = off;
-        let mut matched = false;
-        let st = phrase_match_rs(ctx, &*((*pc).ph), &mut matched, &mut *err);
-        *ok = matched;
-        st
-    }
 }
 fn raise_phrase_invariant(gid: u32) -> ! {
     struct BufFmt<'a> {
@@ -241,16 +202,25 @@ unsafe fn phrase_group(pc: *mut PhraseCur, g: *const SiftGrp) -> bool {
             }
             posctx_group(ctx, leaf, tc, &raw const (*cur).g);
         }
-        let mut pctx = PhrasePredCtx { ctx, ph };
         crate::guard::run_ffi(&mut eb, || {
-            sift_rs_phrase_filter_group(
+            matched = sift_rs_phrase_filter_group(
                 g,
                 (*pc).c.buf,
-                Some(phrase_pred_rs),
-                (&raw mut pctx).cast(),
+                |page, off| {
+                    (*ctx).doc = (*ctx).doc.wrapping_add(1);
+                    (*ctx).page = page;
+                    (*ctx).off = off;
+                    let mut ok = false;
+                    let mut peb = SiftErrBuf::default();
+                    let st = phrase_match_rs(ctx, &*ph, &mut ok, &mut peb);
+                    if st != SiftStatus::Ok {
+                        return Err(sift_host::SiftError::from_err_buf(st, &peb));
+                    }
+                    Ok(ok)
+                },
                 &raw mut (*pc).c.g,
-                &mut matched,
-            )
+            )?;
+            Ok(())
         })
     };
     raise_r3_if_err(st, &eb);

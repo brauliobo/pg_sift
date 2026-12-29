@@ -549,31 +549,18 @@ pub(crate) unsafe fn call_quiet_check_rs(
         })
     }
 }
-pub(crate) struct BuildParEnterSetupRsArgs<'a0, 'a1, 'a2> {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) info: *mut sift_abi::PgIndexInfo,
-    pub(crate) nworkers: c_int,
-    pub(crate) scan_budget: usize,
-    pub(crate) f21: bool,
-    pub(crate) lay: *const SiftBuildParLayoutC,
-    pub(crate) out_ldr: &'a0 mut *mut sift_abi::HostParallelLeader,
-    pub(crate) out_shared: &'a1 mut *mut c_void,
-    pub(crate) out_pcxt: &'a2 mut *mut c_void,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn build_par_enter_setup_rs(
-    BuildParEnterSetupRsArgs {
-        heap,
-        index,
-        info,
-        nworkers,
-        scan_budget,
-        f21,
-        lay,
-        out_ldr,
-        out_shared,
-        out_pcxt,
-    }: BuildParEnterSetupRsArgs<'_, '_, '_>,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    info: *mut sift_abi::PgIndexInfo,
+    nworkers: c_int,
+    scan_budget: usize,
+    f21: bool,
+    lay: *const SiftBuildParLayoutC,
+    out_ldr: &mut *mut sift_abi::HostParallelLeader,
+    out_shared: &mut *mut c_void,
+    out_pcxt: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {

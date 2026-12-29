@@ -1,7 +1,5 @@
 use super::doccache::{doccache_init_rs, sbdocs_get_rs};
-use super::stream::{
-    StreamSliceAddArgs, stream_group_tf, stream_live_count, stream_slice_add, work_new_rs,
-};
+use super::stream::{stream_group_tf, stream_live_count, stream_slice_add, work_new_rs};
 use super::{
     CSiftSegCursor, CSiftSegReaders, STREAM_SLICES, doccache_release, sift_seg_cursor_close,
 };
@@ -13,9 +11,9 @@ use crate::host::{
 use crate::liveness::{seg_live_totals_rs, seg_page_live_rs};
 use crate::seg_abi::{
     CSiftSegment, SIFT_FIELD_BASE, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_FIELDDL,
-    SIFT_SEGFMT_LIVEROWS, SIFT_TERM_POS, SegDocFieldsArgs, seg_cur_next, seg_dict_iter_new,
-    seg_dict_iter_next, seg_doc_fields, seg_index_nfields, seg_legacy_field_dl, seg_post_open,
-    seg_post_pos_reader, seg_post_pos_record, sift_field_term,
+    SIFT_SEGFMT_LIVEROWS, SIFT_TERM_POS, seg_cur_next, seg_dict_iter_new, seg_dict_iter_next,
+    seg_doc_fields, seg_index_nfields, seg_legacy_field_dl, seg_post_open, seg_post_pos_reader,
+    seg_post_pos_record, sift_field_term,
 };
 use crate::segment::{seg_docs_next_rs, seg_page_rs, sift_seg_release_sb};
 use crate::status::status_ok;
@@ -59,14 +57,7 @@ pub(super) unsafe fn term_open(
             nw
         };
         c.s.w = w;
-        status_ok(seg_post_open(
-            c.s.seg,
-            &raw const c.found,
-            (*w).tcxt,
-            true,
-            &raw mut c.pc,
-            err,
-        ))?;
+        c.pc = seg_post_open(c.s.seg, &raw const c.found, (*w).tcxt, true);
         c.pr = ptr::null_mut();
         c.s.n = 0;
         c.ri = 0;
@@ -100,7 +91,7 @@ pub unsafe fn sift_rs_r3_seg_cursor(
             c.pool = pool;
             c.s.seg = seg;
             c.s.dirty = ((*seg).entry.flags & SIFT_SEG_DIRTY) != 0;
-            status_ok(seg_index_nfields(seg, &raw mut c.s.nf, err))?;
+            c.s.nf = seg_index_nfields(seg);
             let shared = if !pool.is_null() {
                 &raw mut (*pool).docs
             } else {
@@ -147,13 +138,7 @@ pub unsafe fn sift_rs_r3_seg_cursor_doc(
         let c = &mut *c;
         let seg = &mut *c.s.seg;
         if c.s.nf > 0 && c.s.legacy.is_null() && seg.fmt < SIFT_SEGFMT_FIELDDL {
-            crate::try_status!(seg_legacy_field_dl(
-                seg,
-                c.s.nf,
-                c.cxt,
-                &raw mut c.s.legacy,
-                err
-            ));
+            c.s.legacy = seg_legacy_field_dl(seg, c.s.nf, c.cxt);
         }
         while c.m == 0 {
             c.wd += 1;
@@ -225,16 +210,15 @@ pub unsafe fn sift_rs_r3_seg_cursor_doc(
         }
         *dl = *c.row.add(o);
         if c.s.nf > 0 {
-            crate::try_status!(seg_doc_fields(SegDocFieldsArgs {
+            seg_doc_fields(
                 seg,
-                dc: &raw const c.ch,
-                page: c.page,
-                off: o as i32,
-                legacy: c.s.legacy,
-                nf: c.s.nf,
-                out: c.fdl.as_mut_ptr(),
-                _err: err
-            }));
+                &raw const c.ch,
+                c.page,
+                o as i32,
+                c.s.legacy,
+                c.s.nf,
+                c.fdl.as_mut_ptr(),
+            );
             *fdl = c.fdl.as_ptr();
         } else {
             *fdl = ptr::null();
@@ -297,40 +281,22 @@ pub unsafe fn sift_rs_r3_seg_cursor_term(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsR3SegCursorPostingArgs<'a0> {
-    pub c: *mut CSiftSegCursor,
-    pub key: *mut u64,
-    pub tf: *mut u8,
-    pub dl: *mut u16,
-    pub rec: *mut *const u8,
-    pub len: *mut u32,
-    pub out_ok: *mut bool,
-    pub err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_seg_cursor_posting(
-    SiftRsR3SegCursorPostingArgs {
-        c,
-        key,
-        tf,
-        dl,
-        rec,
-        len,
-        out_ok,
-        err,
-    }: SiftRsR3SegCursorPostingArgs<'_>,
+    c: *mut CSiftSegCursor,
+    key: *mut u64,
+    tf: *mut u8,
+    dl: *mut u16,
+    rec: *mut *const u8,
+    len: *mut u32,
+    out_ok: *mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let c = &mut *c;
         if c.s.w.is_null() {
             if c.s.field >= 0 && c.s.legacy.is_null() && (*c.s.seg).fmt < SIFT_SEGFMT_FIELDDL {
-                crate::try_status!(seg_legacy_field_dl(
-                    c.s.seg,
-                    c.s.nf,
-                    c.cxt,
-                    &raw mut c.s.legacy,
-                    err
-                ));
+                c.s.legacy = seg_legacy_field_dl(c.s.seg, c.s.nf, c.cxt);
             }
             if let Err(st) = term_open(c, err) {
                 return st;
@@ -347,10 +313,7 @@ pub unsafe fn sift_rs_r3_seg_cursor_posting(
                     return st;
                 }
                 let cur = crate::posting_api::sift_post_cursor(c.pc.cast()).cast();
-                let mut g = ptr::null();
-                let st = seg_cur_next(cur, &raw mut g, err);
-                crate::try_status!(st);
-                c.g = g;
+                c.g = seg_cur_next(cur);
                 if c.g.is_null() {
                     term_close(c);
                     *out_ok = false;
@@ -368,16 +331,16 @@ pub unsafe fn sift_rs_r3_seg_cursor_posting(
             };
             let w_idx = c.w as usize;
             c.w += 1;
-            let added = match stream_slice_add(StreamSliceAddArgs {
-                s: &mut c.s,
-                g: &*c.g,
-                e: docs,
+            let added = match stream_slice_add(
+                &mut c.s,
+                &*c.g,
+                docs,
                 w_idx,
-                rank: c.rank,
-                group_rank: c.group_rank,
-                pr: ptr::null_mut(),
+                c.rank,
+                c.group_rank,
+                ptr::null_mut(),
                 err,
-            }) {
+            ) {
                 Ok(k) => k,
                 Err(st) => return st,
             };
@@ -389,14 +352,9 @@ pub unsafe fn sift_rs_r3_seg_cursor_posting(
         *dl = *sw.dl.add(ri);
         if (c.found.flags & SIFT_TERM_POS) != 0 {
             if c.pr.is_null() {
-                crate::try_status!(seg_post_pos_reader(
-                    c.pc.cast(),
-                    sw.tcxt,
-                    &raw mut c.pr,
-                    err
-                ));
+                c.pr = seg_post_pos_reader(c.pc.cast(), sw.tcxt);
             }
-            crate::try_status!(seg_post_pos_record(c.pr, *sw.plen.add(ri), len, rec, err));
+            *rec = seg_post_pos_record(c.pr, *sw.plen.add(ri), len);
         } else {
             *rec = ptr::null();
             *len = 0;

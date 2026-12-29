@@ -11,11 +11,27 @@ use crate::status::status_ok;
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 #[inline]
+pub(crate) fn status_to_err(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), sift_host::SiftError> {
+    if st == SiftStatus::Ok {
+        Ok(())
+    } else {
+        Err(sift_host::SiftError::from_err_buf(st, eb))
+    }
+}
+#[inline]
 pub(crate) fn check_interrupts(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
     unsafe {
         if crate::c::sift_host_interrupt_pending() {
             status_ok(pg_check_interrupts(err))?;
         }
+    }
+    Ok(())
+}
+#[inline]
+pub(crate) fn check_interrupts_err() -> Result<(), sift_host::SiftError> {
+    let mut eb = SiftErrBuf::default();
+    if let Err(st) = check_interrupts(&mut eb) {
+        return Err(sift_host::SiftError::from_err_buf(st, &eb));
     }
     Ok(())
 }

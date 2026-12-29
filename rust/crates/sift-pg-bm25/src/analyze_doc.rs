@@ -251,30 +251,17 @@ pub struct SiftSourceTerm {
     pub pos: u32,
     pub positioned: bool,
 }
-#[derive(Debug)]
-pub struct SiftRsAnalyzeEmitWordArgs<'a0> {
-    pub a: *mut RsAnalyzer,
-    pub word: *const c_char,
-    pub wlen: c_int,
-    pub section: c_int,
-    pub pos: u32,
-    pub max_term_bytes: c_int,
-    pub out_terms: *mut SiftSourceTerm,
-    pub out_cap: c_int,
-    pub out_count: &'a0 mut c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_analyze_emit_word(
-    SiftRsAnalyzeEmitWordArgs {
-        a,
-        word,
-        wlen,
-        section,
-        pos,
-        max_term_bytes,
-        out_terms,
-        out_cap,
-        out_count,
-    }: SiftRsAnalyzeEmitWordArgs<'_>,
+    a: *mut RsAnalyzer,
+    word: *const c_char,
+    wlen: c_int,
+    section: c_int,
+    pos: u32,
+    max_term_bytes: c_int,
+    out_terms: *mut SiftSourceTerm,
+    out_cap: c_int,
+    out_count: &mut c_int,
 ) {
     unsafe {
         let Some(an) = a.as_mut() else {

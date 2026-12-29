@@ -303,37 +303,21 @@ pub(super) fn segment_cuts(
     })?;
     Ok(result)
 }
-pub(super) struct RunRangesArgs {
-    pub(super) index: *mut HostRel,
-    pub(super) writer: *mut HostWriteTarget,
-    pub(super) shared: *mut c_void,
-    pub(super) segments: *mut c_void,
-    pub(super) score: *mut CSiftScoreRef,
-    pub(super) output: *mut HostMemCtx,
-    pub(super) context: *mut sift_abi::HostMemCtx,
-    pub(super) generation: u64,
-    pub(super) count: i64,
-    pub(super) workers: i64,
-    pub(super) cuts: i64,
-    pub(super) avgdl: f64,
-    pub(super) fields: bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run_ranges(
-    RunRangesArgs {
-        index,
-        writer,
-        shared,
-        segments,
-        score,
-        output,
-        context,
-        generation,
-        count,
-        workers,
-        cuts,
-        avgdl,
-        fields,
-    }: RunRangesArgs,
+    index: *mut HostRel,
+    writer: *mut HostWriteTarget,
+    shared: *mut c_void,
+    segments: *mut c_void,
+    score: *mut CSiftScoreRef,
+    output: *mut HostMemCtx,
+    context: *mut sift_abi::HostMemCtx,
+    generation: u64,
+    count: i64,
+    workers: i64,
+    cuts: i64,
+    avgdl: f64,
+    fields: bool,
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         let segs = segments.cast::<*mut CSiftSegment>();
@@ -396,31 +380,18 @@ pg_function!(begin_sort() -> *mut sift_abi::handles::Tuplesortstate =>
 pg_function!(perform_sort(sort: *mut sift_abi::handles::Tuplesortstate) -> () => tuplesort_performsort(sort));
 pg_function!(open_docs(index: *mut HostRel, positions: bool, heap: bool) -> *mut c_void =>
     sift_doctext_open(index, positions, heap));
-pub(super) struct FinishPromotionArgs {
-    pub(super) index: *mut HostRel,
-    pub(super) writer: *mut HostWriteTarget,
-    pub(super) sort: *mut sift_abi::handles::Tuplesortstate,
-    pub(super) docs: *mut c_void,
-    pub(super) tracker: *mut HostMemTracker,
-    pub(super) pages: *mut c_void,
-    pub(super) sealed: *mut SiftSegEntry,
-    pub(super) count: i64,
-    pub(super) start: i64,
-    pub(super) positions: bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(super) fn finish_promotion(
-    FinishPromotionArgs {
-        index,
-        writer,
-        sort,
-        docs,
-        tracker,
-        pages,
-        sealed,
-        count,
-        start,
-        positions,
-    }: FinishPromotionArgs,
+    index: *mut HostRel,
+    writer: *mut HostWriteTarget,
+    sort: *mut sift_abi::handles::Tuplesortstate,
+    docs: *mut c_void,
+    tracker: *mut HostMemTracker,
+    pages: *mut c_void,
+    sealed: *mut SiftSegEntry,
+    count: i64,
+    start: i64,
+    positions: bool,
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         let sealed = &*sealed.cast::<SiftSegEntry>();
@@ -598,33 +569,19 @@ pub(super) fn reset_queue(queue: *mut SiftMergeQueue) -> Result<(), SiftError> {
         ptr::write_bytes(q, 0, 1);
     })
 }
-pub(super) struct PickMergeArgs {
-    pub(super) index: *mut HostRel,
-    pub(super) snap: *const CSiftDirSnapshot,
-    pub(super) queue: *mut c_void,
-    pub(super) output: *mut c_void,
-    pub(super) base: u64,
-    pub(super) max_bytes: u64,
-    pub(super) fanin: i64,
-    pub(super) dead_pct: i64,
-    pub(super) force: bool,
-    pub(super) dead: bool,
-    pub(super) ratio: bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(super) fn pick_merge(
-    PickMergeArgs {
-        index,
-        snap,
-        queue,
-        output,
-        base,
-        max_bytes,
-        fanin,
-        dead_pct,
-        force,
-        dead,
-        ratio,
-    }: PickMergeArgs,
+    index: *mut HostRel,
+    snap: *const CSiftDirSnapshot,
+    queue: *mut c_void,
+    output: *mut c_void,
+    base: u64,
+    max_bytes: u64,
+    fanin: i64,
+    dead_pct: i64,
+    force: bool,
+    dead: bool,
+    ratio: bool,
 ) -> Result<i64, SiftError> {
     pg_try(|| unsafe {
         let pol = SiftMergePolicy {
@@ -643,27 +600,16 @@ pub(super) fn pick_merge(
         })
     })
 }
-pub(super) struct HealArgs {
-    pub(super) index: *mut HostRel,
-    pub(super) writer: *mut HostWriteTarget,
-    pub(super) entries: *mut SiftSegEntry,
-    pub(super) docs: *mut c_void,
-    pub(super) score: *mut HostMemCtx,
-    pub(super) output: *mut c_void,
-    pub(super) context: *mut sift_abi::HostMemCtx,
-    pub(super) count: i64,
-}
+#[allow(clippy::too_many_arguments)]
 pub(super) fn heal(
-    HealArgs {
-        index,
-        writer,
-        entries,
-        docs,
-        score,
-        output,
-        context,
-        count,
-    }: HealArgs,
+    index: *mut HostRel,
+    writer: *mut HostWriteTarget,
+    entries: *mut SiftSegEntry,
+    docs: *mut c_void,
+    score: *mut HostMemCtx,
+    output: *mut c_void,
+    context: *mut sift_abi::HostMemCtx,
+    count: i64,
 ) -> Result<bool, SiftError> {
     let mut output_value: bool = Default::default();
     pg_try(|| unsafe {
@@ -711,27 +657,16 @@ pub(super) fn heal(
     })?;
     Ok(output_value)
 }
-pub(super) struct FinishMergeArgs {
-    pub(super) index: *mut HostRel,
-    pub(super) writer: *mut HostWriteTarget,
-    pub(super) tracker: *mut HostMemTracker,
-    pub(super) inputs: *mut CSiftMaintInputs,
-    pub(super) output: *mut c_void,
-    pub(super) bytes: u64,
-    pub(super) count: i64,
-    pub(super) start: i64,
-}
+#[allow(clippy::too_many_arguments)]
 pub(super) fn finish_merge(
-    FinishMergeArgs {
-        index,
-        writer,
-        tracker,
-        inputs,
-        output,
-        bytes,
-        count,
-        start,
-    }: FinishMergeArgs,
+    index: *mut HostRel,
+    writer: *mut HostWriteTarget,
+    tracker: *mut HostMemTracker,
+    inputs: *mut CSiftMaintInputs,
+    output: *mut c_void,
+    bytes: u64,
+    count: i64,
+    start: i64,
 ) -> Result<(), SiftError> {
     pg_try(|| unsafe {
         let mi = &*inputs;

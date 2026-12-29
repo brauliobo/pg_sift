@@ -4,7 +4,7 @@ use super::sb::{postw_open, start_terms};
 use crate::host::{pg_spool_close, pg_spool_read, pg_spool_rewind, pg_spool_write, set_err};
 use crate::seg_abi::{
     CSiftScoreRef, SIFT_FIELD_BASE, SIFT_MAX_FIELDS, SIFT_MAX_TERM_BYTES, SIFT_SEC_POSTINGS,
-    SIFT_SEG_POSITIONS, SIFT_SEGFMT_FIELDLIVE, SIFT_TERM_INLINE, SIFT_TERM_POS, SegLive2WriteArgs,
+    SIFT_SEG_POSITIONS, SIFT_SEGFMT_FIELDLIVE, SIFT_TERM_INLINE, SIFT_TERM_POS,
     seg_call_attr_close, seg_call_read_term, seg_dictw_adopt_fst, seg_live_write, seg_live2_write,
     seg_postw_emit_term, seg_sw_finish, seg_sw_tell, seg_sw_write, seg_sw_write_spool,
     seg_wt_write_seghdr, sift_field_term,
@@ -123,35 +123,17 @@ pub unsafe fn sift_rs_r3_segw_end_term(
     }
     SiftStatus::Ok
 }
-pub struct SiftRsR3SegwBeginRangeArgs<'a0, 'a1> {
-    pub post: *mut sift_pg_base::abi::engine::CStreamWriter,
-    pub ent: *mut c_void,
-    pub emit: Option<unsafe extern "C" fn(*mut c_void, *const u8, c_int, *const SiftTermInfo)>,
-    pub emit_arg: *mut c_void,
-    pub rf: *const CSiftScoreRef,
-    pub mcxt: *mut sift_abi::HostMemCtx,
-    pub f21: bool,
-    pub out_w: &'a0 mut *mut CSiftSegmentWriter,
-    pub err: &'a1 mut SiftErrBuf,
-}
-impl core::fmt::Debug for SiftRsR3SegwBeginRangeArgs<'_, '_> {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRsR3SegwBeginRangeArgs")
-            .finish_non_exhaustive()
-    }
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_segw_begin_range(
-    SiftRsR3SegwBeginRangeArgs {
-        post,
-        ent,
-        emit,
-        emit_arg,
-        rf,
-        mcxt,
-        f21,
-        out_w,
-        err,
-    }: SiftRsR3SegwBeginRangeArgs<'_, '_>,
+    post: *mut sift_pg_base::abi::engine::CStreamWriter,
+    ent: *mut c_void,
+    emit: Option<unsafe extern "C" fn(*mut c_void, *const u8, c_int, *const SiftTermInfo)>,
+    emit_arg: *mut c_void,
+    rf: *const CSiftScoreRef,
+    mcxt: *mut sift_abi::HostMemCtx,
+    f21: bool,
+    out_w: &mut *mut CSiftSegmentWriter,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let raw =
@@ -236,9 +218,10 @@ pub unsafe fn sift_rs_r3_segw_adopt_fst(
     w: *mut CSiftSegmentWriter,
     sp: *mut sift_abi::handles::SiftAggSpec,
     estimate: u64,
-    err: &mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { seg_dictw_adopt_fst((*w).dw, sp, estimate, err) }
+    unsafe { seg_dictw_adopt_fst((*w).dw, sp, estimate) };
+    SiftStatus::Ok
 }
 pub unsafe fn sift_rs_r3_segw_range_entry(
     ent: *mut c_void,
@@ -376,18 +359,18 @@ pub unsafe fn sift_rs_r3_segw_finish(
         let nsb = w.hdr.sb_hi - w.hdr.sb_lo + 1;
         if !w.liverows.is_null() {
             let fields = w.fmt >= SIFT_SEGFMT_FIELDLIVE && w.nf > 0;
-            crate::try_status!(seg_live2_write(SegLive2WriteArgs {
-                wt: w.wt,
-                seg_gen: w.seg_gen,
+            crate::try_status!(seg_live2_write(
+                w.wt,
+                w.seg_gen,
                 nsb,
                 nslots,
-                reg: w.reg.cast(),
-                rows: w.liverows.cast(),
+                w.reg.cast(),
+                w.liverows.cast(),
                 fields,
-                first: &raw mut w.hdr.live_first,
-                npages: &raw mut w.hdr.live_npages,
+                &raw mut w.hdr.live_first,
+                &raw mut w.hdr.live_npages,
                 err
-            }));
+            ));
             w.liverows = ptr::null_mut();
         } else {
             crate::try_status!(seg_live_write(

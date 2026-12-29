@@ -8,8 +8,8 @@ use crate::kernels::{
     SiftHit, SiftLazyHit, SiftTopK, sift_kern_topk_init, sift_kern_topk_push, sift_kern_topk_theta,
 };
 use crate::rank::{
-    RankSeekUnitPagesRsArgs, ScoreBlockRsArgs, block_live_rs, block_terms_rs,
-    rank_seek_unit_pages_rs, score_block_rs, seg_rewind_rs, term_locate_bound,
+    block_live_rs, block_terms_rs, rank_seek_unit_pages_rs, score_block_rs, seg_rewind_rs,
+    term_locate_bound,
 };
 use crate::rank_abi::{
     CUnit, RankSeg, Ranker, SIFT_KERN_SLOTS, SIFT_RM_BATCH_BMW, rank_budget_check,
@@ -257,15 +257,12 @@ unsafe fn rank_candidate(
             return Ok(());
         }
         if seg >= 0 && r.posok {
-            let mut ok_ph = false;
-            status_ok(eval_phrases_hold(
+            let ok_ph = eval_phrases_hold(
                 r.phrpos,
                 seg,
                 ((sift_key_block(key) as usize) & (SIFT_SB_PAGES - 1)) as i32,
                 ((key & 0xFFFF) as i32) - 1,
-                &raw mut ok_ph,
-                err,
-            ))?;
+            );
             if !ok_ph {
                 return Ok(());
             }
@@ -301,7 +298,10 @@ unsafe fn rank_candidate(
             &mut tid,
             heap,
             err,
-            |doc, ok_ref| rank_doc_pass_score(r.plan, doc, &raw mut score, ok_ref, err),
+            |doc, ok_ref| {
+                *ok_ref = rank_doc_pass_score(r.plan, doc, &raw mut score);
+                SiftStatus::Ok
+            },
         );
         r.verify_seg = -1;
         let ok = verify_res?;
@@ -376,7 +376,7 @@ unsafe fn term_seek_rs(
             t.gc = t.pc;
         } else {
             if t.sc.is_null() {
-                status_ok(rank_post_clone(t.pc, p.mcxt, &raw mut t.sc, err))?;
+                t.sc = rank_post_clone(t.pc, p.mcxt);
             }
             if t.sce != epoch {
                 crate::posting_tf_api::sift_post_rewind(t.sc.cast());
@@ -384,13 +384,10 @@ unsafe fn term_seek_rs(
             }
             t.gc = t.sc;
         }
-        let mut g = ptr::null();
-        status_ok(seg_cur_seek(
+        let g = seg_cur_seek(
             crate::posting_api::sift_post_cursor(t.gc.cast()).cast(),
             gid,
-            &raw mut g,
-            err,
-        ))?;
+        );
         t.g = g;
     }
     Ok(())
@@ -499,18 +496,9 @@ pub(super) unsafe fn rank_unit_stg(
             rank_cur_reset_ops(r.seg[s].cs.ops.cast());
             let mut g = ptr::null();
             let mut pages = [0u64; 4];
-            let mut have = rank_seek_unit_pages_rs(RankSeekUnitPagesRsArgs {
-                r,
-                s,
-                gid: u.gid,
-                blk_mask,
-                theta: theta0,
-                fs,
-                bsb,
-                gp: &mut g,
-                pages: &mut pages,
-                err,
-            })?;
+            let mut have = rank_seek_unit_pages_rs(
+                r, s, u.gid, blk_mask, theta0, fs, bsb, &mut g, &mut pages, err,
+            )?;
             (*r.plan).stats.sb_scanned += 1;
             if have {
                 have = unit_mask_pages(&mut *r.plan, u, blk_mask, theta0, &mut pages);
@@ -545,14 +533,7 @@ pub(super) unsafe fn rank_unit_stg(
                 for i in 0..r.seg[s].phrase_score.len() {
                     let ps = r.seg[s].phrase_score[i];
                     r.seg[s].phrase_group[i] = if !ps.is_null() {
-                        let mut pg_out = ptr::null();
-                        status_ok(crate::eval_abi::eval_cur_seek_eq(
-                            ps,
-                            u.gid,
-                            &raw mut pg_out,
-                            err,
-                        ))?;
-                        pg_out
+                        crate::eval_abi::eval_cur_seek_eq(ps, u.gid)
                     } else {
                         ptr::null()
                     };
@@ -613,18 +594,7 @@ pub(super) unsafe fn rank_unit_stg(
                     continue;
                 }
                 (*r.plan).stats.blocks_scored += 1;
-                let nsel = score_block_rs(ScoreBlockRsArgs {
-                    r,
-                    s,
-                    g,
-                    fs,
-                    bsb,
-                    dc: &dc,
-                    b,
-                    theta,
-                    live,
-                    err,
-                })?;
+                let nsel = score_block_rs(r, s, g, fs, bsb, &dc, b, theta, live, err)?;
                 seg_sr_release(&raw mut (*seg).sr);
                 for j in 0..(nsel as usize) {
                     let slot = usize::from(r.wk.slot[j]);

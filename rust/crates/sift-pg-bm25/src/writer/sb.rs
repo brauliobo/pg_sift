@@ -12,8 +12,8 @@ use crate::seg_abi::{
     SIFT_ATTR_HAS_FIELDDL, SIFT_ATTR_MAXCOLS, SIFT_ATTR_ZONES, SIFT_MAX_OFFSET,
     SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEGFMT_ATTR,
     SIFT_SEGFMT_F21, SIFT_SEGFMT_FIELDLIVE, SIFT_SEGFMT_PACKED, SIFT_SEGFMT_POSBLK,
-    SegDictwBeginArgs, seg_chunk_encode, seg_dictw_begin, seg_postw_open, seg_sw_tell,
-    seg_sw_write, seg_sw_write_spool,
+    seg_chunk_encode, seg_dictw_begin, seg_postw_open, seg_sw_tell, seg_sw_write,
+    seg_sw_write_spool,
 };
 use crate::status::status_ok;
 use core::mem::size_of;
@@ -46,23 +46,9 @@ pub(super) unsafe fn flush_sb(
         }
         let mut pm = [0u64; 4];
         pm[..SIFT_PAGEMASK_WORDS].copy_from_slice(&w.pagemask);
-        let mut clen = 0u32;
-        status_ok(seg_chunk_encode(
-            pm.as_ptr(),
-            om_vec.as_ptr(),
-            ptr::null_mut(),
-            &raw mut clen,
-            err,
-        ))?;
+        let clen = seg_chunk_encode(pm.as_ptr(), om_vec.as_ptr(), ptr::null_mut());
         let mut chunk = vec![0u8; clen as usize];
-        let mut clen2 = 0u32;
-        status_ok(seg_chunk_encode(
-            pm.as_ptr(),
-            om_vec.as_ptr(),
-            chunk.as_mut_ptr(),
-            &raw mut clen2,
-            err,
-        ))?;
+        let _clen2 = seg_chunk_encode(pm.as_ptr(), om_vec.as_ptr(), chunk.as_mut_ptr());
         if w.attr.ncols > 0 {
             flush_attr(w, err)?;
         }
@@ -171,21 +157,10 @@ pub(super) unsafe fn reserve_slots(
 }
 pub(super) unsafe fn postw_open(
     w: &mut CSiftSegmentWriter,
-    err: &mut SiftErrBuf,
+    _err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let mut pw = ptr::null_mut();
-    status_ok(unsafe {
-        seg_postw_open(
-            w.sw,
-            &raw const w.rf,
-            w.mcxt,
-            w.spool_bytes,
-            w.fmt,
-            &raw mut pw,
-            err,
-        )
-    })?;
-    w.pw = pw;
+    // SAFETY: `w` holds valid writer handles.
+    w.pw = unsafe { seg_postw_open(w.sw, &raw const w.rf, w.mcxt, w.spool_bytes, w.fmt) };
     Ok(())
 }
 unsafe fn write_trailer(
@@ -347,17 +322,17 @@ pub(super) unsafe fn start_terms(
             }
             postw_open(w, err)?;
             let mut dw = ptr::null_mut();
-            status_ok(seg_dictw_begin(SegDictwBeginArgs {
-                sw: w.sw,
-                packed: w.fmt >= SIFT_SEGFMT_PACKED,
-                posblk: w.fmt >= SIFT_SEGFMT_POSBLK,
-                f21: w.fmt >= SIFT_SEGFMT_F21,
-                pool: &raw mut w.pool,
-                arena: w.arena,
-                external_fst: w.external_fst,
-                out_dw: &raw mut dw,
+            status_ok(seg_dictw_begin(
+                w.sw,
+                w.fmt >= SIFT_SEGFMT_PACKED,
+                w.fmt >= SIFT_SEGFMT_POSBLK,
+                w.fmt >= SIFT_SEGFMT_F21,
+                &raw mut w.pool,
+                w.arena,
+                w.external_fst,
+                &raw mut dw,
                 err,
-            }))?;
+            ))?;
             w.dw = dw;
             Ok(())
         })();

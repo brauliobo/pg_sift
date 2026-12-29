@@ -59,15 +59,39 @@ const _: () = assert!(
         && hdr_size(SIFT_WBUF_FORMAT_FIELDS) == 1136
         && hdr_size(SIFT_WBUF_FORMAT_POS) == 1136
 );
+/// On-disk wbuf page header variants (1.4 base 48B, 1.6 wide 1072B, 1.8+ field-DL 1136B).
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub(crate) enum WbufHeaderKind {
+    Base,
+    Wide,
+    Field,
+}
+
+impl WbufHeaderKind {
+    #[inline]
+    pub(crate) const fn from_format(format: u16) -> Self {
+        if format >= SIFT_WBUF_FORMAT_FIELDS {
+            Self::Field
+        } else if format >= SIFT_WBUF_FORMAT_WIDE {
+            Self::Wide
+        } else {
+            Self::Base
+        }
+    }
+
+    #[inline]
+    pub(crate) const fn size(self) -> usize {
+        match self {
+            Self::Base => HDR_BASE,
+            Self::Wide => HDR_WIDE,
+            Self::Field => HDR_FIELD,
+        }
+    }
+}
+
 #[inline]
 pub(crate) const fn hdr_size(format: u16) -> usize {
-    if format >= SIFT_WBUF_FORMAT_FIELDS {
-        HDR_FIELD
-    } else if format >= SIFT_WBUF_FORMAT_WIDE {
-        HDR_WIDE
-    } else {
-        HDR_BASE
-    }
+    WbufHeaderKind::from_format(format).size()
 }
 pub(crate) type SiftWbufPageFilter = unsafe extern "C" fn(*mut c_void, *const u64, c_int) -> bool;
 pub(crate) struct WbufPageState {

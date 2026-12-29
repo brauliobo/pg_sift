@@ -22,33 +22,19 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-pub(crate) struct Bm25aCscanBeginLeafTryArgs<'a0, 'a1> {
-    pub(crate) node: *mut sift_abi::PgNode,
-    pub(crate) estate: *mut sift_abi::PgExecutorState,
-    pub(crate) eflags: c_int,
-    pub(crate) info_out: *mut Bm25aCScanPlanInfo,
-    pub(crate) pg_handles_out: *mut *mut crate::index_access::scan_exec::CScanHead,
-    pub(crate) cols_out: *mut Bm25aColDesc,
-    pub(crate) cols_cap: c_int,
-    pub(crate) limit_vals_out: *mut i64,
-    pub(crate) limit_nulls_out: *mut bool,
-    pub(crate) limit_n_out: &'a0 mut c_int,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_cscan_begin_leaf_try(
-    Bm25aCscanBeginLeafTryArgs {
-        node,
-        estate,
-        eflags,
-        info_out,
-        pg_handles_out,
-        cols_out,
-        cols_cap,
-        limit_vals_out,
-        limit_nulls_out,
-        limit_n_out,
-        err,
-    }: Bm25aCscanBeginLeafTryArgs<'_, '_>,
+    node: *mut sift_abi::PgNode,
+    estate: *mut sift_abi::PgExecutorState,
+    eflags: c_int,
+    info_out: *mut Bm25aCScanPlanInfo,
+    pg_handles_out: *mut *mut crate::index_access::scan_exec::CScanHead,
+    cols_out: *mut Bm25aColDesc,
+    cols_cap: c_int,
+    limit_vals_out: *mut i64,
+    limit_nulls_out: *mut bool,
+    limit_n_out: &mut c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = sift_pg_base::req!(requests::InitScan; node: node.cast(), estate: estate.cast(), scan: info_out.cast(), context: cols_out.cast(), index: limit_vals_out.cast(), heap: limit_nulls_out.cast());
     a.flags = i64::from(eflags);
@@ -146,27 +132,16 @@ pub(crate) unsafe fn bm25a_fb_plan_leaf_try(
     }
     st
 }
-pub(crate) struct Bm25aFbPublishLeafTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(crate) root: *mut HostPlannerInfo,
-    pub(crate) rel: *mut HostRelOptInfo,
-    pub(crate) seq_total_out: &'a0 mut f64,
-    pub(crate) rel_tuples_out: &'a1 mut f64,
-    pub(crate) rel_rows_out: &'a2 mut f64,
-    pub(crate) cpu_op_out: &'a3 mut f64,
-    pub(crate) cpu_tuple_out: &'a4 mut f64,
-    pub(crate) err: &'a5 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_fb_publish_leaf_try(
-    Bm25aFbPublishLeafTryArgs {
-        root,
-        rel,
-        seq_total_out,
-        rel_tuples_out,
-        rel_rows_out,
-        cpu_op_out,
-        cpu_tuple_out,
-        err,
-    }: Bm25aFbPublishLeafTryArgs<'_, '_, '_, '_, '_, '_>,
+    root: *mut HostPlannerInfo,
+    rel: *mut HostRelOptInfo,
+    seq_total_out: &mut f64,
+    rel_tuples_out: &mut f64,
+    rel_rows_out: &mut f64,
+    cpu_op_out: &mut f64,
+    cpu_tuple_out: &mut f64,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         requests::CostScan::run(

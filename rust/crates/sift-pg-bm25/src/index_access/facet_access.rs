@@ -30,29 +30,17 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::SPI_OK_SELECT;
 const TIDARRAYOID: u32 = 1010;
 const SPI_OK_CONNECT: c_int = 1;
-struct FacetSortNextRsArgs<'a0, 'a1, 'a2> {
+#[allow(clippy::too_many_arguments)]
+unsafe fn facet_sort_next_rs(
     sort: *mut sift_abi::handles::Tuplesortstate,
     got: *mut HostSlot,
     out_cap: c_int,
     out_buf: *mut u8,
     with_count: bool,
-    ok_out: &'a0 mut bool,
-    out_len: &'a1 mut c_int,
+    ok_out: &mut bool,
+    out_len: &mut c_int,
     out_count: *mut i64,
-    eb: &'a2 mut SiftErrBuf,
-}
-unsafe fn facet_sort_next_rs(
-    FacetSortNextRsArgs {
-        sort,
-        got,
-        out_cap,
-        out_buf,
-        with_count,
-        ok_out,
-        out_len,
-        out_count,
-        eb,
-    }: FacetSortNextRsArgs<'_, '_, '_>,
+    eb: &mut SiftErrBuf,
 ) {
     unsafe {
         let ok = tuplesort_gettupleslot(sort, true, false, got, ptr::null_mut());
@@ -349,11 +337,6 @@ struct RsFctBufSort {
     put: *mut HostSlot,
     got: *mut HostSlot,
 }
-pub(crate) struct FacetBufTsortOpRsArgs<'a0, 'a1> {
-    pub(crate) out_cap: c_int,
-    pub(crate) out_len: &'a0 mut c_int,
-    pub(crate) ok_out: &'a1 mut bool,
-}
 pub(crate) unsafe fn facet_buf_tsort_op_rs(
     op: c_int,
     kb: c_int,
@@ -361,11 +344,9 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
     rec_len: c_int,
     state_slot: &mut *mut c_void,
     out_buf: *mut u8,
-    FacetBufTsortOpRsArgs {
-        out_cap,
-        out_len,
-        ok_out,
-    }: FacetBufTsortOpRsArgs<'_, '_>,
+    out_cap: c_int,
+    out_len: &mut c_int,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -411,17 +392,17 @@ pub(crate) unsafe fn facet_buf_tsort_op_rs(
                 }
             } else if op == 3 {
                 let bs = (*state_slot).cast::<RsFctBufSort>();
-                facet_sort_next_rs(FacetSortNextRsArgs {
-                    sort: (*bs).sort,
-                    got: (*bs).got,
+                facet_sort_next_rs(
+                    (*bs).sort,
+                    (*bs).got,
                     out_cap,
                     out_buf,
-                    with_count: false,
-                    ok_out: &mut *(ok_out),
-                    out_len: &mut *(out_len),
-                    out_count: ptr::null_mut(),
-                    eb: &mut eb,
-                });
+                    false,
+                    &mut *(ok_out),
+                    &mut *(out_len),
+                    ptr::null_mut(),
+                    &mut eb,
+                );
             } else if op == 4 && !(*state_slot).is_null() {
                 let bs = (*state_slot).cast::<RsFctBufSort>();
                 if !(*bs).got.is_null() {
@@ -446,41 +427,23 @@ struct RsFctRedSort {
     put: *mut HostSlot,
     got: *mut HostSlot,
 }
-pub(crate) struct FacetReduceOpRsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) op: c_int,
-    pub(crate) rsinfo: *mut c_void,
-    pub(crate) partial: bool,
-    pub(crate) kb: c_int,
-    pub(crate) lim: i64,
-    pub(crate) term: *const u8,
-    pub(crate) term_len: c_int,
-    pub(crate) count: i64,
-    pub(crate) state_slot: &'a0 mut *mut c_void,
-    pub(crate) out_buf: *mut u8,
-    pub(crate) out_cap: c_int,
-    pub(crate) out_len: &'a1 mut c_int,
-    pub(crate) out_count: &'a2 mut i64,
-    pub(crate) ok_out: &'a3 mut bool,
-    pub(crate) err: &'a4 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn facet_reduce_op_rs(
-    FacetReduceOpRsArgs {
-        op,
-        rsinfo,
-        partial,
-        kb,
-        lim,
-        term,
-        term_len,
-        count,
-        state_slot,
-        out_buf,
-        out_cap,
-        out_len,
-        out_count,
-        ok_out,
-        err,
-    }: FacetReduceOpRsArgs<'_, '_, '_, '_, '_>,
+    op: c_int,
+    rsinfo: *mut c_void,
+    partial: bool,
+    kb: c_int,
+    lim: i64,
+    term: *const u8,
+    term_len: c_int,
+    count: i64,
+    state_slot: &mut *mut c_void,
+    out_buf: *mut u8,
+    out_cap: c_int,
+    out_len: &mut c_int,
+    out_count: &mut i64,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -548,17 +511,17 @@ pub(crate) unsafe fn facet_reduce_op_rs(
                 }
             } else if op == 3 {
                 let rd = (*state_slot).cast::<RsFctRedSort>();
-                facet_sort_next_rs(FacetSortNextRsArgs {
-                    sort: (*rd).sort,
-                    got: (*rd).got,
+                facet_sort_next_rs(
+                    (*rd).sort,
+                    (*rd).got,
                     out_cap,
                     out_buf,
-                    with_count: true,
-                    ok_out: &mut *(ok_out),
-                    out_len: &mut *(out_len),
+                    true,
+                    &mut *(ok_out),
+                    &mut *(out_len),
                     out_count,
-                    eb: &mut eb,
-                });
+                    &mut eb,
+                );
             } else if op == 4 || op == 5 {
                 let rd = (*state_slot).cast::<RsFctRedSort>();
                 if op == 5 {

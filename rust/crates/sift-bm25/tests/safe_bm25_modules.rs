@@ -3,8 +3,7 @@ use sift_bm25::bitmap::{
     chunk_decode_array_into, chunk_encode_with_scan, decode_keylist_cstr, encode_blob, sift_tid,
 };
 use sift_bm25::dict::block::{
-    ValidateDictGeometryArgs, dict_prefix_successor_into, dict_root_range,
-    dict_wildcard_prefix_into, validate_dict_geometry,
+    dict_prefix_successor_into, dict_root_range, dict_wildcard_prefix_into, validate_dict_geometry,
 };
 use sift_bm25::estimate_cache::{EstimateCache, EstimateVal};
 use sift_bm25::planner_math::{
@@ -63,32 +62,10 @@ fn bitmap_ffi_wrap_and_keylist_roundtrip() {
 #[test]
 fn dict_block_helpers_geometry_root_successor_wildcard() {
     assert_eq!(
-        validate_dict_geometry(ValidateDictGeometryArgs {
-            dict_off: 100,
-            dict_len: 500,
-            idx_off: 600,
-            idx_len: 16 * 3,
-            root_off: 648,
-            nroot: 1,
-            nterms: 80,
-            fmt64: false
-        })
-        .unwrap(),
+        validate_dict_geometry(100, 500, 600, 16 * 3, 648, 1, 80, false).unwrap(),
         3
     );
-    assert!(
-        validate_dict_geometry(ValidateDictGeometryArgs {
-            dict_off: 100,
-            dict_len: 500,
-            idx_off: 601,
-            idx_len: 16 * 3,
-            root_off: 649,
-            nroot: 1,
-            nterms: 80,
-            fmt64: false
-        })
-        .is_err()
-    );
+    assert!(validate_dict_geometry(100, 500, 601, 16 * 3, 649, 1, 80, false).is_err());
 
     let roots = [10u64, 20, 20, 20, 50];
     assert_eq!(dict_root_range(&roots, 20), (0, 4));
@@ -219,8 +196,8 @@ fn wbuf_field_header_c_rc18_1136_layout_roundtrip() {
     use sift_bm25::wbuf_asm::{WbufPageHost, WbufReaderDriver};
     use sift_bm25::wbuf_read::{
         SIFT_WBUF_HDR_BASE, SIFT_WBUF_HDR_FIELD, SIFT_WBUF_HDR_WIDE, SIFT_WBUF_WIDE_WORDS,
-        WbufPackPieceIntoArgs, WbufPackTerm, wbuf_build_wide_bloom, wbuf_collect_page_docs,
-        wbuf_pack_piece_into, wbuf_verify_page,
+        WbufPackTerm, wbuf_build_wide_bloom, wbuf_collect_page_docs, wbuf_pack_piece_into,
+        wbuf_verify_page,
     };
     use sift_host::SiftError;
 
@@ -257,19 +234,19 @@ fn wbuf_field_header_c_rc18_1136_layout_roundtrip() {
     };
     let mut page = vec![0u8; 2048];
     let mut bloom = [0u64; 4];
-    let rec_len = wbuf_pack_piece_into(WbufPackPieceIntoArgs {
-        dst: &mut page[SIFT_WBUF_HDR_FIELD..],
-        tid_words: tid,
-        dl: 5,
-        fdl: &fdl,
-        cont: false,
-        terms: &[term],
-        term_bytes: term.term.len(),
-        store_pos: false,
-        pos_bytes: 0,
-        has_empty: false,
-        bloom: &mut bloom,
-    });
+    let rec_len = wbuf_pack_piece_into(
+        &mut page[SIFT_WBUF_HDR_FIELD..],
+        tid,
+        5,
+        &fdl,
+        false,
+        &[term],
+        term.term.len(),
+        false,
+        0,
+        false,
+        &mut bloom,
+    );
     let used = SIFT_WBUF_HDR_FIELD + rec_len;
 
     // Populate C `SiftWbufFieldHeaderData` at exact C offsets:

@@ -8,7 +8,7 @@ use crate::seg_abi::{
     SIFT_AT_ISNULL, SIFT_AT_LE, SIFT_AT_LT, SIFT_AT_NE, SIFT_AT_NOT_IN, SIFT_AT_NOTNULL,
     SIFT_ATTR_MAXWIDTH, SIFT_ATTR_NOROWS, SIFT_ATTR_NOUNK, SIFT_ATTR_RAW, SIFT_AV_NULL,
     SIFT_AV_UNKNOWN, SIFT_BLK_PAGES, SIFT_KERN_PAD, SIFT_SB_PAGES, SIFT_SEGCACHE_ATTRDIR,
-    SIFT_SEGFMT_ATTR, SegcacheGetArgs, attr_row_bytes, segcache_get, segcache_has, segcache_ready,
+    SIFT_SEGFMT_ATTR, attr_row_bytes, segcache_get, segcache_has, segcache_ready,
 };
 use crate::status::status_ok;
 use core::ffi::c_int;
@@ -51,16 +51,16 @@ unsafe fn attr_dir_ref(
             return Ok((&raw const dm.atmp).cast());
         }
         let (mut dir, mut handle, mut hit) = (ptr::null_mut(), ptr::null_mut(), false);
-        status_ok(segcache_get(SegcacheGetArgs {
+        status_ok(segcache_get(
             seg,
-            kind: SIFT_SEGCACHE_ATTRDIR,
-            id: off,
-            size: bytes,
-            obj: &raw mut dir,
-            handle: &raw mut handle,
-            out_hit: &raw mut hit,
+            SIFT_SEGCACHE_ATTRDIR,
+            off,
+            bytes,
+            &raw mut dir,
+            &raw mut handle,
+            &raw mut hit,
             err,
-        }))?;
+        ))?;
         if !hit {
             seg_read_rs(seg, off, bytes, dir.cast(), err)?;
             if !handle.is_null() {

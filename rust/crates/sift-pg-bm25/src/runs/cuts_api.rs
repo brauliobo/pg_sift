@@ -9,13 +9,12 @@ use crate::runs::entry::CSiftRunPlan;
 #[cfg(feature = "testing")]
 use crate::runs::entry::pg_mcxt_allocated;
 use crate::runs::entry::{
-    RunsOpenAndBeginArgs, pg_spool_delete, pg_spool_shared_named, run_open_read_status,
-    runs_open_and_begin, runs_run_release, runs_spool_export,
+    pg_spool_delete, pg_spool_shared_named, run_open_read_status, runs_open_and_begin,
+    runs_run_release, runs_spool_export,
 };
 use crate::runs::{
-    CMergeOut, CRunIO, CSiftRun, CSiftTermCut, SiftRsR3RunsCutsArgs, sift_rs_r3_runs_cuts,
-    sift_rs_r3_runs_merge_docs, sift_rs_r3_runs_merge_terms, sift_rs_r3_runs_open_readers,
-    sift_rs_r3_runs_seek_range,
+    CMergeOut, CRunIO, CSiftRun, CSiftTermCut, sift_rs_r3_runs_cuts, sift_rs_r3_runs_merge_docs,
+    sift_rs_r3_runs_merge_terms, sift_rs_r3_runs_open_readers, sift_rs_r3_runs_seek_range,
 };
 use crate::seg_abi::CSiftScoreRef;
 use crate::writer::CSiftSegmentWriter;
@@ -124,18 +123,18 @@ pub unsafe fn sift_runs_cuts(
                 }
                 crate::try_status!(pg_spool_rewind(pool, &mut eb));
                 crate::try_status!(crate::guard::run_ffi(&mut eb, || {
-                    sift_rs_r3_runs_cuts(SiftRsR3RunsCutsArgs {
+                    sift_rs_r3_runs_cuts(
                         ios,
                         nruns,
                         min_bytes,
                         target,
-                        offsets_spool: offsets,
-                        cuts_out: (*plan).cuts,
-                        ncuts_out: &mut ncuts,
-                        samples_out: &mut samples,
-                        comparisons_out: &mut comparisons,
-                        live_out: &mut live,
-                    })
+                        offsets,
+                        (*plan).cuts,
+                        &mut ncuts,
+                        &mut samples,
+                        &mut comparisons,
+                        &mut live,
+                    )
                 }));
                 #[cfg(feature = "testing")]
                 let merge_peak = {
@@ -195,51 +194,24 @@ pub unsafe fn sift_runs_cuts(
         ncuts
     }
 }
-pub struct SiftRunsWriteDocsArgs {
-    pub runs: *mut *mut CSiftRun,
-    pub nruns: c_int,
-    pub budget: usize,
-    pub wt: *mut sift_abi::HostWriteTarget,
-    pub seg_gen: u64,
-    pub ref_p: *const CSiftScoreRef,
-    pub mcxt: *mut sift_abi::HostMemCtx,
-    pub progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
-    pub arg: *mut c_void,
-}
-impl core::fmt::Debug for SiftRunsWriteDocsArgs {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        f.debug_struct("SiftRunsWriteDocsArgs")
-            .finish_non_exhaustive()
-    }
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_runs_write_docs(
-    SiftRunsWriteDocsArgs {
-        runs,
-        nruns,
-        budget,
-        wt,
-        seg_gen,
-        ref_p,
-        mcxt,
-        progress,
-        arg,
-    }: SiftRunsWriteDocsArgs,
+    runs: *mut *mut CSiftRun,
+    nruns: c_int,
+    budget: usize,
+    wt: *mut sift_abi::HostWriteTarget,
+    seg_gen: u64,
+    ref_p: *const CSiftScoreRef,
+    mcxt: *mut sift_abi::HostMemCtx,
+    progress: Option<unsafe extern "C" fn(*mut c_void, u64)>,
+    arg: *mut c_void,
 ) -> *mut CSiftSegmentWriter {
     unsafe {
         let mut eb = SiftErrBuf::default();
         let (st, sw) = host_in_temp_mcxt(c"sift run docs", false, |_cxt, _e| {
-            let (st1, rd, _positions, mut mo) = runs_open_and_begin(RunsOpenAndBeginArgs {
-                runs,
-                nruns,
-                budget,
-                wt,
-                seg_gen,
-                ref_p,
-                mcxt,
-                progress,
-                arg,
-                eb: &mut eb,
-            });
+            let (st1, rd, _positions, mut mo) = runs_open_and_begin(
+                runs, nruns, budget, wt, seg_gen, ref_p, mcxt, progress, arg, &mut eb,
+            );
             if st1 != SiftStatus::Ok {
                 return (st1, ptr::null_mut());
             }

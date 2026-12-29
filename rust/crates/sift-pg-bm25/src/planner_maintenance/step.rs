@@ -22,8 +22,8 @@ use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_bm25::wbuf_pack::{
-    PackSortedDocPayloadArgs, SmallestSeg, merge_hard_cap, pack_sorted_doc_payload,
-    pick_merge_byte_cap, pick_smallest_tier_segs, vacuum_round,
+    SmallestSeg, merge_hard_cap, pack_sorted_doc_payload, pick_merge_byte_cap,
+    pick_smallest_tier_segs, vacuum_round,
 };
 use sift_host::SiftError;
 const MERGE_MAX_BYTES: u64 = 16u64 << 30;
@@ -98,18 +98,7 @@ fn pack_doc_into(d: &CSiftWbufDoc, seq: u32, with_terms: bool, out: &mut Vec<u8>
             .map(|pl| pl.iter().map(|&p| usize::from(p)).sum())
             .unwrap_or(0);
         let (tb, pb) = (opt_slice(d.terms, tbytes), opt_slice(d.pos, pbytes));
-        pack_sorted_doc_payload(PackSortedDocPayloadArgs {
-            key,
-            seq,
-            dl: d.dl,
-            hashes: hs,
-            tfs: ts,
-            lens: ls,
-            terms_bytes: tb,
-            poslens: pl_opt,
-            pos_bytes: pb,
-            dst: out,
-        });
+        pack_sorted_doc_payload(key, seq, d.dl, hs, ts, ls, tb, pl_opt, pb, out);
     }
 }
 fn sort_docs(
@@ -172,18 +161,18 @@ pub(crate) fn promote_one_cb(
             let (s, _) = sort_docs(index, sealed, dt.is_null())?;
             (s, dt, false)
         };
-        maintenance::finish_promotion(maintenance::FinishPromotionArgs {
+        maintenance::finish_promotion(
             index,
-            writer: wt,
+            wt,
             sort,
-            docs: dt,
-            tracker: mt,
+            dt,
+            mt,
             pages,
-            sealed: core::ptr::from_ref(sealed).cast_mut().cast(),
-            count: npages,
+            core::ptr::from_ref(sealed).cast_mut().cast(),
+            npages,
             start,
-            positions: wbuf_pos,
-        })?;
+            wbuf_pos,
+        )?;
         Ok(())
     })();
     unsafe {
@@ -353,19 +342,19 @@ fn pick_merge(
         sel.seg
             .resize(segs_slice.len().max(1), SiftSegEntry::default());
         let dead_only = counted && (vacuum || excess <= 0);
-        let picked = maintenance::pick_merge(maintenance::PickMergeArgs {
+        let picked = maintenance::pick_merge(
             index,
             snap,
-            queue: sel.queue,
-            output: sel.seg.as_mut_ptr().cast(),
-            base: wb_limit * 1024,
-            max_bytes: hard,
-            fanin: i64::from(fanin),
-            dead_pct: i64::from(dead_pct),
+            sel.queue,
+            sel.seg.as_mut_ptr().cast(),
+            wb_limit * 1024,
+            hard,
+            i64::from(fanin),
+            i64::from(dead_pct),
             force,
-            dead: dead_only,
-            ratio: counted,
-        })?;
+            dead_only,
+            counted,
+        )?;
         n = picked.max(0) as usize;
         sel.seg.truncate(n);
     }
@@ -423,31 +412,31 @@ pub(crate) fn merge_segments_cb(
         let written = if dt.is_null() {
             merge_ranges(index, wt, ins, &raw const rf, &raw mut neu)? > 0
         } else {
-            maintenance::heal(maintenance::HealArgs {
+            maintenance::heal(
                 index,
-                writer: wt,
-                entries: ins.as_ptr().cast_mut().cast(),
-                docs: dt,
-                score: cx,
-                output: (&raw const rf).cast_mut().cast(),
-                context: (&raw mut neu).cast(),
-                count: ins.len() as i64,
-            })?
+                wt,
+                ins.as_ptr().cast_mut().cast(),
+                dt,
+                cx,
+                (&raw const rf).cast_mut().cast(),
+                (&raw mut neu).cast(),
+                ins.len() as i64,
+            )?
         };
-        maintenance::finish_merge(maintenance::FinishMergeArgs {
-            index: index,
-            writer: wt,
-            tracker: mt,
-            inputs: mi.cast(),
-            output: if written {
+        maintenance::finish_merge(
+            index,
+            wt,
+            mt,
+            mi.cast(),
+            if written {
                 (&raw const neu).cast_mut().cast()
             } else {
                 ptr::null_mut()
             },
-            bytes: if written { neu.ndocs } else { 0 },
-            count: ins.len() as i64,
-            start: start,
-        })?;
+            if written { neu.ndocs } else { 0 },
+            ins.len() as i64,
+            start,
+        )?;
         #[cfg(feature = "testing")]
         crate::dispatch::stats::update_merge_work(|m| {
             m.publications += 1;

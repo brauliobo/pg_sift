@@ -240,15 +240,7 @@ unsafe fn iter_merge(
                         while bits != 0 {
                             let low = bits & bits.wrapping_neg();
                             let o = k * 64 + bits.trailing_zeros() as usize;
-                            let mut ok = false;
-                            status_ok(eval_phrases_hold(
-                                it.pos,
-                                s as i32,
-                                page as i32,
-                                o as i32,
-                                &raw mut ok,
-                                err,
-                            ))?;
+                            let ok = eval_phrases_hold(it.pos, s as i32, page as i32, o as i32);
                             if !ok {
                                 *mw &= !low;
                             }
@@ -375,9 +367,7 @@ pub(crate) unsafe fn iter_find_sb_rs(
                 let g = if r.is_null() {
                     ptr::null()
                 } else {
-                    let mut gp = ptr::null();
-                    status_ok(seg_cur_seek(r, it.next_sb, &raw mut gp, err))?;
-                    gp
+                    seg_cur_seek(r, it.next_sb)
                 };
                 *it.grp.add(s) = g;
                 if !g.is_null() && (*g).gid < sb {
@@ -472,7 +462,7 @@ pub(crate) unsafe fn iter_begin_rs(
         it.page = SIFT_SB_PAGES as i32;
         it.sb_end = u32::MAX;
         if p.nphr > 0 {
-            status_ok(eval_posctx_create(plan, &raw mut it.pos, err))?;
+            it.pos = eval_posctx_create(plan);
             it.curs = crate::host::host_alloc_typed::<CIterCurs>(cx, ns, true, false, err)?;
         }
         if p.heap {
@@ -562,9 +552,7 @@ pub(crate) unsafe fn iter_next_rs(
                 {
                     if !g.is_null() && (*g).gid == sb {
                         let sg = if !it.sure.is_null() && !(*it.sure.add(s)).is_null() {
-                            let mut sgp = ptr::null();
-                            status_ok(eval_cur_seek_eq(*it.sure.add(s), sb, &raw mut sgp, err))?;
-                            sgp
+                            eval_cur_seek_eq(*it.sure.add(s), sb)
                         } else {
                             ptr::null()
                         };

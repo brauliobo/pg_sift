@@ -10,7 +10,6 @@ use crate::seg_abi::{
     seg_post_open, seg_sr_release, sift_block_sb, sift_key_block,
 };
 use crate::segment::{docmap_rs, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs};
-use crate::status::status_ok;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -288,18 +287,12 @@ pub unsafe fn sift_rs_r3_seg_term_live(
             &raw mut cx,
             err,
         ));
-        let mut pc = ptr::null_mut();
-        let st = seg_post_open(s, info, cx, false, &raw mut pc, err);
-        if st != SiftStatus::Ok {
-            pg_mcxt_delete(cx);
-            return st;
-        }
+        let pc = seg_post_open(s, info, cx, false);
         let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
         let mut live = false;
         let res = (|| -> Result<(), SiftStatus> {
             while !live {
-                let mut g_ptr = ptr::null();
-                status_ok(seg_cur_next(cur, &raw mut g_ptr, err))?;
+                let g_ptr = seg_cur_next(cur);
                 if g_ptr.is_null() {
                     break;
                 }

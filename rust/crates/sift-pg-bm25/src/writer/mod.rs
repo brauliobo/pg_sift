@@ -11,15 +11,14 @@ mod docs;
 mod sb;
 mod terms;
 pub use docs::{
-    SiftRsR3SegwAddDocsAttrsArgs, SiftRsR3SegwBeginArgs, sift_rs_r3_segw_add_docs_attrs,
-    sift_rs_r3_segw_attrs, sift_rs_r3_segw_begin, sift_rs_r3_segw_captured_attrs,
-    sift_rs_r3_segw_fields, sift_rs_r3_segw_finish_docs,
+    sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_attrs, sift_rs_r3_segw_begin,
+    sift_rs_r3_segw_captured_attrs, sift_rs_r3_segw_fields, sift_rs_r3_segw_finish_docs,
 };
 use sb::score_ref_of;
 pub use terms::{
-    SiftRsR3SegwBeginRangeArgs, sift_rs_r3_segw_adopt_fst, sift_rs_r3_segw_adopt_range,
-    sift_rs_r3_segw_begin_range, sift_rs_r3_segw_begin_term, sift_rs_r3_segw_end_term,
-    sift_rs_r3_segw_finish, sift_rs_r3_segw_range_entry, sift_rs_r3_segw_receive_term,
+    sift_rs_r3_segw_adopt_fst, sift_rs_r3_segw_adopt_range, sift_rs_r3_segw_begin_range,
+    sift_rs_r3_segw_begin_term, sift_rs_r3_segw_end_term, sift_rs_r3_segw_finish,
+    sift_rs_r3_segw_range_entry, sift_rs_r3_segw_receive_term,
 };
 pub(super) const OFFMASK_BYTES: usize = SIFT_SB_PAGES * SIFT_OFFMASK_WORDS * size_of::<u64>();
 #[repr(C)]

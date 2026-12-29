@@ -1,11 +1,9 @@
 use crate::consts::SIFT_BIND_CAPPED;
 use crate::count::{
-    SiftRsR3EvalCountGroupedArgs, SiftRsR3EvalCountRangesArgs, SiftRsR3EvalPagesArgs,
     sift_rs_r3_eval_count_grouped, sift_rs_r3_eval_count_ranges, sift_rs_r3_eval_pages,
 };
 use crate::eval::{
-    SiftRsR3PlanBindArgs, sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir, sift_rs_r3_state_query,
-    sift_state_close,
+    sift_rs_r3_plan_bind, sift_rs_r3_state_open_dir, sift_rs_r3_state_query, sift_state_close,
 };
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CSharedBind, CSiftIndexState, CSiftMatchIter, CSiftPageMatch, CSiftPlan,
@@ -85,20 +83,20 @@ pub unsafe extern "C" fn sift_eval_pages(
     let mut n = 0i64;
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_eval_pages(SiftRsR3EvalPagesArgs {
+            sift_rs_r3_eval_pages(
                 plan,
                 vis,
                 verify,
                 arg,
-                page_fn: fn_cb,
-                step_fn: None,
+                fn_cb,
+                None,
                 fnarg,
-                next: None,
-                next_arg: ptr::null_mut(),
-                range_copy: false,
-                out_n: &mut n,
-                err: eb,
-            })
+                None,
+                ptr::null_mut(),
+                false,
+                &mut n,
+                eb,
+            )
         })
     };
     n
@@ -123,20 +121,9 @@ pub unsafe fn sift_eval_pages_ranges(
     let mut n = 0i64;
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_eval_pages(SiftRsR3EvalPagesArgs {
-                plan,
-                vis,
-                verify,
-                arg,
-                page_fn: None,
-                step_fn: fn_cb,
-                fnarg,
-                next,
-                next_arg,
-                range_copy: true,
-                out_n: &mut n,
-                err: eb,
-            })
+            sift_rs_r3_eval_pages(
+                plan, vis, verify, arg, None, fn_cb, fnarg, next, next_arg, true, &mut n, eb,
+            )
         })
     };
     n
@@ -159,16 +146,7 @@ pub unsafe extern "C" fn sift_eval_count_ranges(
     let mut n = 0i64;
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_eval_count_ranges(SiftRsR3EvalCountRangesArgs {
-                plan,
-                vis,
-                verify,
-                arg,
-                next,
-                next_arg,
-                out_n: &mut n,
-                err: eb,
-            })
+            sift_rs_r3_eval_count_ranges(plan, vis, verify, arg, next, next_arg, &mut n, eb)
         })
     };
     n
@@ -207,17 +185,17 @@ pub unsafe fn sift_eval_count_grouped(
     let mut n = 0i64;
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_eval_count_grouped(SiftRsR3EvalCountGroupedArgs {
+            sift_rs_r3_eval_count_grouped(
                 plan,
                 vis,
-                gcols_ptr: opt_slice(gcols, ngcols.max(0) as usize),
+                opt_slice(gcols, ngcols.max(0) as usize),
                 ngcols,
                 verify,
                 arg,
-                gc: gc.cast(),
-                out_n: &mut n,
-                err: eb,
-            })
+                gc.cast(),
+                &mut n,
+                eb,
+            )
         })
     };
     n
@@ -270,16 +248,16 @@ pub unsafe extern "C" fn sift_plan_bind(
     let mut p = ptr::null_mut();
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_plan_bind(SiftRsR3PlanBindArgs {
-                st: st_in,
+            sift_rs_r3_plan_bind(
+                st_in,
                 queries,
                 nqueries,
                 flags,
-                shared: ptr::null(),
-                bridge: ptr::null(),
-                out: &mut p,
-                err: eb,
-            })
+                ptr::null(),
+                ptr::null(),
+                &mut p,
+                eb,
+            )
         })
     };
     p
@@ -294,16 +272,16 @@ pub unsafe extern "C" fn sift_plan_bind_bridge(
     let mut p = ptr::null_mut();
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_plan_bind(SiftRsR3PlanBindArgs {
-                st: st_in,
+            sift_rs_r3_plan_bind(
+                st_in,
                 queries,
                 nqueries,
                 flags,
-                shared: ptr::null(),
+                ptr::null(),
                 bridge,
-                out: &mut p,
-                err: eb,
-            })
+                &mut p,
+                eb,
+            )
         })
     };
     p
@@ -318,16 +296,16 @@ pub unsafe extern "C" fn sift_plan_bind_shared(
     let mut p = ptr::null_mut();
     unsafe {
         checked_call(|eb| {
-            sift_rs_r3_plan_bind(SiftRsR3PlanBindArgs {
-                st: st_in,
+            sift_rs_r3_plan_bind(
+                st_in,
                 queries,
                 nqueries,
                 flags,
-                shared: shared.cast(),
-                bridge: ptr::null(),
-                out: &mut p,
-                err: eb,
-            })
+                shared.cast(),
+                ptr::null(),
+                &mut p,
+                eb,
+            )
         })
     };
     p

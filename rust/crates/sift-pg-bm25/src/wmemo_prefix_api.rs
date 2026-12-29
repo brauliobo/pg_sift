@@ -9,18 +9,18 @@ use crate::dict_api::CSiftTermMatcher;
 use crate::eval_abi::{CEvalLeaf, CSiftPlan};
 use crate::host::{pg_alloc, pg_mcxt_current, pg_pfree, rs_register_drop};
 use crate::liveness::sift_rs_r3_seg_live_totals;
-use crate::prefix::{SiftRsR3PrefixUnionBuildArgs, sift_rs_r3_prefix_union_build};
+use crate::prefix::sift_rs_r3_prefix_union_build;
 use crate::prefix_cache::{
-    PrefixProbe, SiftRsPrefixCachePutArgs, sift_rs_prefix_bytes, sift_rs_prefix_cache_has,
-    sift_rs_prefix_cache_pin, sift_rs_prefix_cache_put, sift_rs_prefix_cache_unpin,
-    sift_rs_prefix_evict_all, sift_rs_prefix_evict_one, sift_rs_prefix_oldest,
+    PrefixProbe, sift_rs_prefix_bytes, sift_rs_prefix_cache_has, sift_rs_prefix_cache_pin,
+    sift_rs_prefix_cache_put, sift_rs_prefix_cache_unpin, sift_rs_prefix_evict_all,
+    sift_rs_prefix_evict_one, sift_rs_prefix_oldest,
 };
 use crate::query_api::check_r3;
 use crate::seg_abi::{CSiftScoreRef, CSiftSegment};
 use crate::wmemo::{
-    SiftRsWmemoStoreArgs, SiftWideMemo, sift_rs_wmemo_bytes, sift_rs_wmemo_check,
-    sift_rs_wmemo_evict_all, sift_rs_wmemo_evict_one, sift_rs_wmemo_find, sift_rs_wmemo_hint,
-    sift_rs_wmemo_oldest, sift_rs_wmemo_store,
+    SiftWideMemo, sift_rs_wmemo_bytes, sift_rs_wmemo_check, sift_rs_wmemo_evict_all,
+    sift_rs_wmemo_evict_one, sift_rs_wmemo_find, sift_rs_wmemo_hint, sift_rs_wmemo_oldest,
+    sift_rs_wmemo_store,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -182,17 +182,17 @@ pub(crate) unsafe fn sift_wide_memo_store(
                 sift_rs_wmemo_evict_all,
                 sift_rs_wmemo_bytes,
             );
-            sift_rs_wmemo_store(SiftRsWmemoStoreArgs {
+            sift_rs_wmemo_store(
                 name,
                 len,
                 df_blend,
                 all_mb,
-                nsegs: (*p).nsegs as usize,
+                (*p).nsegs as usize,
                 nterms,
-                limit_bytes: pg_cache_limit_bytes(),
-                tick: pg_cache_tick(),
-                stress: pg_cache_stress(),
-            });
+                pg_cache_limit_bytes(),
+                pg_cache_tick(),
+                pg_cache_stress(),
+            );
             pg_cache_unlock();
         });
     }
@@ -275,27 +275,16 @@ unsafe extern "C" fn prefix_unpin_void(id_ptr: *mut c_void) {
         sift_rs_prefix_cache_unpin(id, pg_cache_tick());
     }
 }
-pub(crate) struct SiftPrefixCacheHasArgs {
-    pub(crate) seg: *const CSiftSegment,
-    pub(crate) key: *const c_char,
-    pub(crate) keylen: c_int,
-    pub(crate) scoring: bool,
-    pub(crate) min_bound: c_int,
-    pub(crate) sb_lo: u32,
-    pub(crate) sb_hi: u32,
-    pub(crate) lim: c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_prefix_cache_has(
-    SiftPrefixCacheHasArgs {
-        seg,
-        key,
-        keylen,
-        scoring,
-        min_bound,
-        mut sb_lo,
-        mut sb_hi,
-        lim,
-    }: SiftPrefixCacheHasArgs,
+    seg: *const CSiftSegment,
+    key: *const c_char,
+    keylen: c_int,
+    scoring: bool,
+    min_bound: c_int,
+    mut sb_lo: u32,
+    mut sb_hi: u32,
+    lim: c_int,
 ) -> bool {
     unsafe {
         if key.is_null()
@@ -315,8 +304,8 @@ pub(crate) unsafe fn sift_prefix_cache_has(
         let mut eb = SiftErrBuf::default();
         let st = seg_live_ndocs_status(&mut *seg.cast_mut(), &mut live_ndocs, &mut eb);
         check_r3(st, &eb);
-        let probe = make_prefix_probe(MakePrefixProbeArgs {
-            seg: &*(seg),
+        let probe = make_prefix_probe(
+            &*(seg),
             live_ndocs,
             sb_lo,
             sb_hi,
@@ -324,12 +313,13 @@ pub(crate) unsafe fn sift_prefix_cache_has(
             min_bound,
             key,
             keylen,
-        });
+        );
         sift_rs_prefix_cache_has(&probe, lim)
     }
 }
-struct MakePrefixProbeArgs<'a0> {
-    seg: &'a0 CSiftSegment,
+#[allow(clippy::too_many_arguments)]
+unsafe fn make_prefix_probe(
+    seg: &CSiftSegment,
     live_ndocs: u64,
     sb_lo: u32,
     sb_hi: u32,
@@ -337,18 +327,6 @@ struct MakePrefixProbeArgs<'a0> {
     min_bound: c_int,
     key: *const c_char,
     keylen: c_int,
-}
-unsafe fn make_prefix_probe(
-    MakePrefixProbeArgs {
-        seg,
-        live_ndocs,
-        sb_lo,
-        sb_hi,
-        scoring,
-        min_bound,
-        key,
-        keylen,
-    }: MakePrefixProbeArgs<'_>,
 ) -> PrefixProbe {
     unsafe {
         let h = seg.hdr;
@@ -376,41 +354,23 @@ unsafe fn seg_live_ndocs_status(
     let mut sum_dl = 0u64;
     unsafe { sift_rs_r3_seg_live_totals(&mut *seg, out_ndocs, &mut sum_dl, eb) }
 }
-pub(crate) struct PrefixUnionStatusArgs {
-    pub(crate) seg: *mut CSiftSegment,
-    pub(crate) m: *mut CSiftTermMatcher,
-    pub(crate) key: *const c_char,
-    pub(crate) keylen: c_int,
-    pub(crate) ref_p: *const CSiftScoreRef,
-    pub(crate) scoring: bool,
-    pub(crate) min_bound: c_int,
-    pub(crate) sb_lo: u32,
-    pub(crate) sb_hi: u32,
-    pub(crate) mcxt: *mut sift_abi::HostMemCtx,
-    pub(crate) info: *mut SiftTermInfo,
-    pub(crate) left_out: *mut u8,
-    pub(crate) pinned: *mut bool,
-    pub(crate) out_blob: *mut *const u8,
-    pub(crate) eb: *mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn prefix_union_status(
-    PrefixUnionStatusArgs {
-        seg,
-        m,
-        key,
-        keylen,
-        ref_p,
-        scoring,
-        min_bound,
-        mut sb_lo,
-        mut sb_hi,
-        mcxt,
-        info,
-        left_out,
-        pinned,
-        out_blob,
-        eb,
-    }: PrefixUnionStatusArgs,
+    seg: *mut CSiftSegment,
+    m: *mut CSiftTermMatcher,
+    key: *const c_char,
+    keylen: c_int,
+    ref_p: *const CSiftScoreRef,
+    scoring: bool,
+    min_bound: c_int,
+    mut sb_lo: u32,
+    mut sb_hi: u32,
+    mcxt: *mut sift_abi::HostMemCtx,
+    info: *mut SiftTermInfo,
+    left_out: *mut u8,
+    pinned: *mut bool,
+    out_blob: *mut *const u8,
+    eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let h = (*seg).hdr;
@@ -430,8 +390,8 @@ pub(crate) unsafe fn prefix_union_status(
             let mut live_ndocs = 0u64;
             crate::try_status!(seg_live_ndocs_status(&mut *seg, &mut live_ndocs, eb));
             let mut cached_blob = ptr::null();
-            let probe = make_prefix_probe(MakePrefixProbeArgs {
-                seg: &*(seg),
+            let probe = make_prefix_probe(
+                &*(seg),
                 live_ndocs,
                 sb_lo,
                 sb_hi,
@@ -439,7 +399,7 @@ pub(crate) unsafe fn prefix_union_status(
                 min_bound,
                 key,
                 keylen,
-            });
+            );
             let id = sift_rs_prefix_cache_pin(&probe, info, left_out, &mut cached_blob);
             if id != 0 {
                 rs_register_drop(
@@ -454,21 +414,19 @@ pub(crate) unsafe fn prefix_union_status(
         }
         let (mut left, mut nterms, mut blob) = (0u8, 0u64, ptr::null());
         crate::try_status!(sift_rs_r3_prefix_union_build(
-            SiftRsR3PrefixUnionBuildArgs {
-                seg,
-                m: m.cast(),
-                rf: ref_p,
-                scoring,
-                min_bound,
-                sb_lo,
-                sb_hi,
-                mcxt,
-                info,
-                left_out: &mut left,
-                nterms_out: &mut nterms,
-                out_blob: &mut blob,
-                err: eb
-            }
+            seg,
+            m.cast(),
+            ref_p,
+            scoring,
+            min_bound,
+            sb_lo,
+            sb_hi,
+            mcxt,
+            info,
+            &mut left,
+            &mut nterms,
+            &mut blob,
+            eb
         ));
         if cached {
             let mut live_ndocs = 0u64;
@@ -483,10 +441,10 @@ pub(crate) unsafe fn prefix_union_status(
                 sift_rs_prefix_evict_all,
                 sift_rs_prefix_bytes,
             );
-            sift_rs_prefix_cache_put(SiftRsPrefixCachePutArgs {
-                rel: pg_rel_locator((*seg).index),
-                seg_gen: (*seg).entry.seg_gen,
-                header_blk: (*seg).entry.header_blk,
+            sift_rs_prefix_cache_put(
+                pg_rel_locator((*seg).index),
+                (*seg).entry.seg_gen,
+                (*seg).entry.header_blk,
                 live_ndocs,
                 sb_lo,
                 sb_hi,
@@ -496,12 +454,12 @@ pub(crate) unsafe fn prefix_union_status(
                 keylen,
                 info,
                 blob,
-                left_out: left,
+                left,
                 nterms,
-                limit_bytes: pg_cache_limit_bytes(),
-                tick: pg_cache_tick(),
-                stress: pg_cache_stress(),
-            });
+                pg_cache_limit_bytes(),
+                pg_cache_tick(),
+                pg_cache_stress(),
+            );
             pg_cache_unlock();
         }
         sift_pg_base::guard::write_opt(left_out, left);

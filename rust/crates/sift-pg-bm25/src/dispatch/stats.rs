@@ -174,7 +174,7 @@ pub(crate) fn pg_post_stats_pop() {
     });
 }
 #[inline]
-pub(crate) unsafe extern "C" fn pos_on_ckpt_bytes(n: u64) {
+pub(crate) fn pos_on_ckpt_bytes(n: u64) {
     #[cfg(feature = "testing")]
     STATS.with(|s| s.borrow_mut().cur.pos_ckpt_bytes += n);
     #[cfg(not(feature = "testing"))]

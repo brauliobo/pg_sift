@@ -194,7 +194,7 @@ pub(super) unsafe fn term_block_tf(
             if t.tf.len() < need {
                 t.tf.resize(need.max(t.tf.len() * 2), 0);
             }
-            status_ok(seg_post_group_tf(t.gc, t.tf.as_mut_ptr(), err))?;
+            seg_post_group_tf(t.gc, t.tf.as_mut_ptr());
             t.tf_whole = true;
         }
         if t.tf_whole {
@@ -377,27 +377,16 @@ fn add_rows(
 fn mask_any(m: &BlockMask) -> bool {
     m.iter().any(|r| r.iter().any(|&w| w != 0))
 }
-pub(super) struct LeafAccumArgs<'a0, 'a1, 'a2> {
-    pub(super) p: &'a0 CSiftPlan,
-    pub(super) rs: &'a1 mut RankSeg,
-    pub(super) leaf: usize,
-    pub(super) b: usize,
-    pub(super) cand_in: *const BlockMask,
-    pub(super) dst: *mut f32,
-    pub(super) wk: &'a2 mut RankWork,
-    pub(super) err: *mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn leaf_accum(
-    LeafAccumArgs {
-        p,
-        rs,
-        leaf,
-        b,
-        cand_in,
-        dst,
-        wk,
-        err,
-    }: LeafAccumArgs<'_, '_, '_>,
+    p: &CSiftPlan,
+    rs: &mut RankSeg,
+    leaf: usize,
+    b: usize,
+    cand_in: *const BlockMask,
+    dst: *mut f32,
+    wk: &mut RankWork,
+    err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let l = &*p.leaves.add(leaf);

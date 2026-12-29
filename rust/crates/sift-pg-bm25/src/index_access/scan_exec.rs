@@ -118,42 +118,25 @@ fn csc_op20(sub: i64, fill: impl FnOnce(&mut requests::ScanAction)) -> requests:
     check_st(st, &eb);
     a
 }
-pub(crate) struct CscanStartOpRsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(crate) op: c_int,
-    pub(crate) pg_handles: *mut CScanHead,
-    pub(crate) mode: c_int,
-    pub(crate) k: i64,
-    pub(crate) ties: bool,
-    pub(crate) nkeys: c_int,
-    pub(crate) need_max: bool,
-    pub(crate) verify_cb:
-        Option<unsafe extern "C" fn(*mut c_void, *const c_void, bool, *mut *mut c_void) -> bool>,
-    pub(crate) verify_arg: *mut c_void,
-    pub(crate) empty_io: &'a0 mut bool,
-    pub(crate) need_heap_out: &'a1 mut bool,
-    pub(crate) max_score_out: &'a2 mut f32,
-    pub(crate) plan_docs_out: &'a3 mut f64,
-    pub(crate) stats_out: &'a4 mut Bm25aScanStats,
-    pub(crate) err: &'a5 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_start_op_rs(
-    CscanStartOpRsArgs {
-        op,
-        pg_handles,
-        mode,
-        k,
-        ties,
-        nkeys,
-        need_max,
-        verify_cb,
-        verify_arg,
-        empty_io,
-        need_heap_out,
-        max_score_out,
-        plan_docs_out,
-        stats_out,
-        err,
-    }: CscanStartOpRsArgs<'_, '_, '_, '_, '_, '_>,
+    op: c_int,
+    pg_handles: *mut CScanHead,
+    mode: c_int,
+    k: i64,
+    ties: bool,
+    nkeys: c_int,
+    need_max: bool,
+    verify_cb: Option<
+        unsafe extern "C" fn(*mut c_void, *const c_void, bool, *mut *mut c_void) -> bool,
+    >,
+    verify_arg: *mut c_void,
+    empty_io: &mut bool,
+    need_heap_out: &mut bool,
+    max_score_out: &mut f32,
+    plan_docs_out: &mut f64,
+    stats_out: &mut Bm25aScanStats,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {
@@ -497,29 +480,17 @@ pub(crate) unsafe fn cscan_vis_filter_page_rs(
         SiftStatus::Ok
     }
 }
-pub(crate) struct CscanRankNextRsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) pg_handles: *mut CScanHead,
-    pub(crate) late: bool,
-    pub(crate) nread: i64,
-    pub(crate) nkept: i64,
-    pub(crate) want: i64,
-    pub(crate) blk_out: &'a0 mut u32,
-    pub(crate) off_out: &'a1 mut u16,
-    pub(crate) score_out: &'a2 mut f32,
-    pub(crate) ok_out: &'a3 mut bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_rank_next_rs(
-    CscanRankNextRsArgs {
-        pg_handles,
-        late,
-        nread,
-        nkept,
-        want,
-        blk_out,
-        off_out,
-        score_out,
-        ok_out,
-    }: CscanRankNextRsArgs<'_, '_, '_, '_>,
+    pg_handles: *mut CScanHead,
+    late: bool,
+    nread: i64,
+    nkept: i64,
+    want: i64,
+    blk_out: &mut u32,
+    off_out: &mut u16,
+    score_out: &mut f32,
+    ok_out: &mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -610,37 +581,21 @@ pub(crate) unsafe fn cscan_epq_eval_doc_rs(
         })
     }
 }
-pub(crate) struct CscanKeyedOpRsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) op: c_int,
-    pub(crate) pg_handles: *mut CScanHead,
-    pub(crate) round_cx: *mut HostMemCtx,
-    pub(crate) pa: *mut c_void,
-    pub(crate) pb: *mut c_void,
-    pub(crate) tid_io: *mut u64,
-    pub(crate) score_io: *mut f32,
-    pub(crate) mask: *const u64,
-    pub(crate) held: usize,
-    pub(crate) out_ptr: &'a0 mut *mut c_void,
-    pub(crate) out_int: &'a1 mut c_int,
-    pub(crate) out_bool: &'a2 mut bool,
-    pub(crate) err: &'a3 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_keyed_op_rs(
-    CscanKeyedOpRsArgs {
-        op,
-        pg_handles,
-        round_cx,
-        pa,
-        pb,
-        tid_io,
-        score_io,
-        mask,
-        held,
-        out_ptr,
-        out_int,
-        out_bool,
-        err,
-    }: CscanKeyedOpRsArgs<'_, '_, '_, '_>,
+    op: c_int,
+    pg_handles: *mut CScanHead,
+    round_cx: *mut HostMemCtx,
+    pa: *mut c_void,
+    pb: *mut c_void,
+    tid_io: *mut u64,
+    score_io: *mut f32,
+    mask: *const u64,
+    held: usize,
+    out_ptr: &mut *mut c_void,
+    out_int: &mut c_int,
+    out_bool: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         if matches!(op, 0 | 1 | 14 | 15) {

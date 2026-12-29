@@ -92,43 +92,24 @@ pub(crate) unsafe fn cscan_end_rs(pg_handles: *mut CScanHead, node: *mut sift_ab
         })
     };
 }
-pub(crate) struct CscanExplainRsArgs<'a0> {
-    pub(crate) node: *mut sift_abi::PgNode,
-    pub(crate) pg_handles: *mut CScanHead,
-    pub(crate) ancestors: *mut c_void,
-    pub(crate) es: *mut sift_abi::PgExplainState,
-    pub(crate) mode: c_int,
-    pub(crate) k: i64,
-    pub(crate) ties: bool,
-    pub(crate) nattr_disp: c_int,
-    pub(crate) gated: bool,
-    pub(crate) gate: f64,
-    pub(crate) gate_to: f64,
-    pub(crate) secure: bool,
-    pub(crate) nsearches: i64,
-    pub(crate) nkeys: c_int,
-    pub(crate) kpasses: i64,
-    pub(crate) tot: &'a0 sift_bm25::planner_rules::CScanTotals,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_explain_rs(
-    CscanExplainRsArgs {
-        node,
-        pg_handles,
-        ancestors,
-        es,
-        mode,
-        k,
-        ties,
-        nattr_disp,
-        gated,
-        gate,
-        gate_to,
-        secure,
-        nsearches,
-        nkeys,
-        kpasses,
-        tot,
-    }: CscanExplainRsArgs<'_>,
+    node: *mut sift_abi::PgNode,
+    pg_handles: *mut CScanHead,
+    ancestors: *mut c_void,
+    es: *mut sift_abi::PgExplainState,
+    mode: c_int,
+    k: i64,
+    ties: bool,
+    nattr_disp: c_int,
+    gated: bool,
+    gate: f64,
+    gate_to: f64,
+    secure: bool,
+    nsearches: i64,
+    nkeys: c_int,
+    kpasses: i64,
+    tot: &sift_bm25::planner_rules::CScanTotals,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -481,29 +462,17 @@ pub(crate) unsafe fn fb_bind_clause_rs(
         })
     }
 }
-pub(crate) struct FbScanOpRsArgs<'a0, 'a1, 'a2> {
-    pub(crate) op: c_int,
-    pub(crate) pg_handles: *mut CScanHead,
-    pub(crate) idx: c_int,
-    pub(crate) keep: bool,
-    pub(crate) score: f32,
-    pub(crate) max_score: f32,
-    pub(crate) ok_out: &'a0 mut bool,
-    pub(crate) ptr_out: &'a1 mut *mut c_void,
-    pub(crate) err: &'a2 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn fb_scan_op_rs(
-    FbScanOpRsArgs {
-        op,
-        pg_handles,
-        idx,
-        keep,
-        score,
-        max_score,
-        ok_out,
-        ptr_out,
-        err,
-    }: FbScanOpRsArgs<'_, '_, '_>,
+    op: c_int,
+    pg_handles: *mut CScanHead,
+    idx: c_int,
+    keep: bool,
+    score: f32,
+    max_score: f32,
+    ok_out: &mut bool,
+    ptr_out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if matches!(op, 0 | 1 | 2 | 4 | 6 | 9) {
         let mut a = sift_pg_base::req!(requests::FallbackScan; scan: pg_handles.cast());
@@ -561,29 +530,17 @@ pub(crate) unsafe fn fb_scan_op_rs(
         })
     }
 }
-pub(crate) struct FbPlanBuildRsArgs<'a0> {
-    pub(crate) root: *mut sift_abi::HostPlannerInfo,
-    pub(crate) rel: *mut sift_abi::HostRelOptInfo,
-    pub(crate) best: *mut c_void,
-    pub(crate) tlist: *mut PgList,
-    pub(crate) clauses: *mut PgList,
-    pub(crate) order: *const c_int,
-    pub(crate) bucket: *const u8,
-    pub(crate) n: c_int,
-    pub(crate) out_plan: &'a0 mut *mut c_void,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn fb_plan_build_rs(
-    FbPlanBuildRsArgs {
-        root,
-        rel,
-        best,
-        tlist,
-        clauses,
-        order,
-        bucket,
-        n,
-        out_plan,
-    }: FbPlanBuildRsArgs<'_>,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+    best: *mut c_void,
+    tlist: *mut PgList,
+    clauses: *mut PgList,
+    order: *const c_int,
+    bucket: *const u8,
+    n: c_int,
+    out_plan: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -720,27 +677,16 @@ pub(crate) unsafe fn cscan_unordered_fetch_rs(
         })
     }
 }
-pub(crate) struct CscanRankCheckHitRsArgs<'a0, 'a1> {
-    pub(crate) pg_handles: *mut CScanHead,
-    pub(crate) blk: u32,
-    pub(crate) off: u16,
-    pub(crate) score: f32,
-    pub(crate) max_score: f32,
-    pub(crate) late: bool,
-    pub(crate) kept_out: &'a0 mut bool,
-    pub(crate) slot_out: &'a1 mut *mut HostSlot,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_rank_check_hit_rs(
-    CscanRankCheckHitRsArgs {
-        pg_handles,
-        blk,
-        off,
-        score,
-        max_score,
-        late,
-        kept_out,
-        slot_out,
-    }: CscanRankCheckHitRsArgs<'_, '_>,
+    pg_handles: *mut CScanHead,
+    blk: u32,
+    off: u16,
+    score: f32,
+    max_score: f32,
+    late: bool,
+    kept_out: &mut bool,
+    slot_out: &mut *mut HostSlot,
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
@@ -760,35 +706,20 @@ pub(crate) unsafe fn cscan_rank_check_hit_rs(
         })
     }
 }
-pub(crate) struct CscanVerifyLeafRsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) pg_handles: *mut CScanHead,
-    pub(crate) blk_io: &'a0 mut u32,
-    pub(crate) off_io: &'a1 mut u16,
-    pub(crate) wd: bool,
-    pub(crate) late: bool,
-    pub(crate) isc: bool,
-    pub(crate) vm_sb_io: &'a2 mut u32,
-    pub(crate) allvis: *mut u64,
-    pub(crate) _kept_only: bool,
-    pub(crate) ok_out: &'a3 mut bool,
-    pub(crate) doc_out: *mut *mut c_void,
-    pub(crate) err: &'a4 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn cscan_verify_leaf_rs(
-    CscanVerifyLeafRsArgs {
-        pg_handles,
-        blk_io,
-        off_io,
-        wd,
-        late,
-        isc,
-        vm_sb_io,
-        allvis,
-        _kept_only,
-        ok_out,
-        doc_out,
-        err,
-    }: CscanVerifyLeafRsArgs<'_, '_, '_, '_, '_>,
+    pg_handles: *mut CScanHead,
+    blk_io: &mut u32,
+    off_io: &mut u16,
+    wd: bool,
+    late: bool,
+    isc: bool,
+    vm_sb_io: &mut u32,
+    allvis: *mut u64,
+    _kept_only: bool,
+    ok_out: &mut bool,
+    doc_out: *mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         guarded_status(err, || {

@@ -4,7 +4,7 @@ use crate::index_access::host::build::{
     bm25a_cscan_fill_slot_try, bm25a_cscan_keyed_row_bytes, bm25a_cscan_rank_next_k,
 };
 use crate::index_access::host::system::{bm25a_budget_check_try, bm25a_work_mem_kb};
-use crate::index_access::scan_exec::{CscanKeyedOpRsArgs, cscan_keyed_op_rs};
+use crate::index_access::scan_exec::cscan_keyed_op_rs;
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -64,21 +64,21 @@ fn keyed_op(
     let (_op_ptr, oi, ob) = sift_pg_base::guard::host_out(
         (ptr::null_mut(), 0, false),
         |(op_ptr, oi, ob), eb| unsafe {
-            cscan_keyed_op_rs(CscanKeyedOpRsArgs {
+            cscan_keyed_op_rs(
                 op,
                 pg_handles,
-                round_cx: ptr::null_mut(),
+                ptr::null_mut(),
                 pa,
                 pb,
-                tid_io: tid,
-                score_io: score,
-                mask: ptr::null(),
-                held: 0,
-                out_ptr: op_ptr,
-                out_int: oi,
-                out_bool: ob,
-                err: eb,
-            })
+                tid,
+                score,
+                ptr::null(),
+                0,
+                op_ptr,
+                oi,
+                ob,
+                eb,
+            )
         },
     )?;
     Ok((oi, ob))
@@ -121,21 +121,21 @@ impl PgKeyedHost<'_> {
         let (out_ptr, out_int, out_bool) = sift_pg_base::guard::host_out(
             (ptr::null_mut(), 0, false),
             |(out_ptr, out_int, out_bool), eb| unsafe {
-                cscan_keyed_op_rs(CscanKeyedOpRsArgs {
+                cscan_keyed_op_rs(
                     op,
-                    pg_handles: self.ss.pg_handles,
-                    round_cx: self.round_cx,
-                    pa: a,
-                    pb: b,
-                    tid_io: tid,
-                    score_io: score,
+                    self.ss.pg_handles,
+                    self.round_cx,
+                    a,
+                    b,
+                    tid,
+                    score,
                     mask,
                     held,
                     out_ptr,
                     out_int,
                     out_bool,
-                    err: eb,
-                })
+                    eb,
+                )
             },
         )?;
         Ok((out_ptr, out_int, out_bool))
@@ -320,21 +320,21 @@ pub(crate) fn keyed_search(ss: &mut CScanState) -> Result<(), SiftError> {
     let (_tid, _sc, round_cx, _oi, _ob) = sift_pg_base::guard::host_out(
         (0u64, 0.0f32, ptr::null_mut(), 0, false),
         |(tid, sc, round_cx, oi, ob), eb| unsafe {
-            cscan_keyed_op_rs(CscanKeyedOpRsArgs {
-                op: KeyedScanOp::InitRound as i32,
-                pg_handles: ss.pg_handles,
-                round_cx: ptr::null_mut(),
-                pa: ptr::null_mut(),
-                pb: ptr::null_mut(),
-                tid_io: tid,
-                score_io: sc,
-                mask: ptr::null(),
-                held: ss.keyed.kheld.max(0) as usize,
-                out_ptr: round_cx,
-                out_int: oi,
-                out_bool: ob,
-                err: eb,
-            })
+            cscan_keyed_op_rs(
+                KeyedScanOp::InitRound as i32,
+                ss.pg_handles,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                tid,
+                sc,
+                ptr::null(),
+                ss.keyed.kheld.max(0) as usize,
+                round_cx,
+                oi,
+                ob,
+                eb,
+            )
         },
     )?;
     let kheld = ss.keyed.kheld.max(0) as usize;

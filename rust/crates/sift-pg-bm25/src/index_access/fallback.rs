@@ -3,15 +3,13 @@ use crate::entry::score_fallback::{
 };
 use crate::guard::call_host;
 use crate::index_access::host::build::{
-    Bm25aFbPublishLeafTryArgs, bm25a_cscan_epq_fetch_try, bm25a_cscan_exec_leaf_try,
-    bm25a_cscan_rescan_leaf, bm25a_fb_plan_leaf_try, bm25a_fb_publish_finish_try,
-    bm25a_fb_publish_leaf_try,
+    bm25a_cscan_epq_fetch_try, bm25a_cscan_exec_leaf_try, bm25a_cscan_rescan_leaf,
+    bm25a_fb_plan_leaf_try, bm25a_fb_publish_finish_try, bm25a_fb_publish_leaf_try,
 };
 use crate::index_access::host::system::{bm25a_is_utf8, bm25a_limit};
 use crate::index_access::scan_init::fb_begin_rs;
 use crate::index_access::scan_recheck::{
-    FbPlanBuildRsArgs, FbScanOpRsArgs, cscan_epq_finish_rs, fb_bind_clause_rs, fb_plan_build_rs,
-    fb_scan_op_rs,
+    cscan_epq_finish_rs, fb_bind_clause_rs, fb_plan_build_rs, fb_scan_op_rs,
 };
 use crate::index_access::{check_interrupts, pg_call, status_from_err};
 use crate::query_match::RsDoc;
@@ -56,17 +54,17 @@ impl FbScanState {
     ) -> Result<(bool, *mut c_void), SiftError> {
         let (ok, p) =
             sift_pg_base::guard::host_out((false, ptr::null_mut()), |(ok, p), eb| unsafe {
-                fb_scan_op_rs(FbScanOpRsArgs {
+                fb_scan_op_rs(
                     op,
-                    pg_handles: self.pg_handles,
+                    self.pg_handles,
                     idx,
                     keep,
                     score,
-                    max_score: self.max_score,
-                    ok_out: ok,
-                    ptr_out: p,
-                    err: eb,
-                })
+                    self.max_score,
+                    ok,
+                    p,
+                    eb,
+                )
             })?;
         Ok((ok, p))
     }
@@ -358,17 +356,17 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_plan(
         let bucket: Vec<u8> = classified.iter().map(|&(_, b)| b as u8).collect();
         let mut plan = ptr::null_mut();
         unsafe {
-            fb_plan_build_rs(FbPlanBuildRsArgs {
+            fb_plan_build_rs(
                 root,
                 rel,
-                best: best.cast(),
-                tlist: tlist.cast(),
-                clauses: clauses.cast(),
-                order: order.as_ptr(),
-                bucket: bucket.as_ptr(),
-                n: nu as c_int,
-                out_plan: &mut plan,
-            })
+                best.cast(),
+                tlist.cast(),
+                clauses.cast(),
+                order.as_ptr(),
+                bucket.as_ptr(),
+                nu as c_int,
+                &mut plan,
+            )
         }?;
         unsafe { *plan_out = plan.cast() };
         Ok(())
@@ -387,16 +385,9 @@ pub unsafe fn sift_fallback_publish(root: *mut HostPlannerInfo, rel: *mut HostRe
                 sift_pg_base::guard::host_out(
                     (0.0, 0.0, 0.0, 0.0, 0.0),
                     |(seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple), eb| {
-                        bm25a_fb_publish_leaf_try(Bm25aFbPublishLeafTryArgs {
-                            root,
-                            rel,
-                            seq_total_out: seq_total,
-                            rel_tuples_out: rel_tuples,
-                            rel_rows_out: rel_rows,
-                            cpu_op_out: cpu_op,
-                            cpu_tuple_out: cpu_tuple,
-                            err: eb,
-                        })
+                        bm25a_fb_publish_leaf_try(
+                            root, rel, seq_total, rel_tuples, rel_rows, cpu_op, cpu_tuple, eb,
+                        )
                     },
                 )?;
             let (startup, total) =

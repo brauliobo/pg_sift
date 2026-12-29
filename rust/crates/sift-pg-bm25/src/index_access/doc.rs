@@ -144,7 +144,8 @@ pub(crate) fn keys_unique_impl(
         Ok(Some(h))
     }
 }
-struct AnalyzeAndEmitArgs {
+#[allow(clippy::too_many_arguments)]
+fn analyze_and_emit(
     an: *mut c_void,
     tp: *const u8,
     tl: c_int,
@@ -153,18 +154,6 @@ struct AnalyzeAndEmitArgs {
     nterms_out: *mut c_int,
     dl_out: *mut u32,
     len_out: *mut c_int,
-}
-fn analyze_and_emit(
-    AnalyzeAndEmitArgs {
-        an,
-        tp,
-        tl,
-        ukey,
-        terms_out,
-        nterms_out,
-        dl_out,
-        len_out,
-    }: AnalyzeAndEmitArgs,
 ) -> Result<(), SiftError> {
     let (mut terms, mut dl, mut nterms) = (ptr::null_mut(), 0u32, 0);
     unsafe { bm25a_analyze_doc_try(an, tp, tl, &mut terms, &mut dl, &mut nterms) }?;
@@ -179,27 +168,16 @@ fn analyze_and_emit(
     }
     Ok(())
 }
-pub(crate) struct RowTermsImplArgs<'a0, 'a1, 'a2> {
-    pub(crate) an: *mut c_void,
-    pub(crate) keys: *mut c_void,
-    pub(crate) values: *const u64,
-    pub(crate) isnull: *const bool,
-    pub(crate) terms_out: *mut *mut SiftTermFreq,
-    pub(crate) nterms_out: &'a0 mut c_int,
-    pub(crate) dl_out: &'a1 mut u32,
-    pub(crate) len_out: &'a2 mut c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn row_terms_impl(
-    RowTermsImplArgs {
-        an,
-        keys,
-        values,
-        isnull,
-        terms_out,
-        nterms_out,
-        dl_out,
-        len_out,
-    }: RowTermsImplArgs<'_, '_, '_>,
+    an: *mut c_void,
+    keys: *mut c_void,
+    values: *const u64,
+    isnull: *const bool,
+    terms_out: *mut *mut SiftTermFreq,
+    nterms_out: &mut c_int,
+    dl_out: &mut u32,
+    len_out: &mut c_int,
 ) -> Result<bool, SiftError> {
     let cur_cx = unsafe { bm25a_mcxt_current() };
     let t = keys_doc_impl(keys, values, isnull, cur_cx)?;
@@ -210,16 +188,7 @@ pub(crate) fn row_terms_impl(
     let mut tl = 0;
     unsafe { bm25a_text_slice(t, &mut tp, &mut tl) };
     let ukey = keys_unique_impl(keys, values, isnull)?;
-    analyze_and_emit(AnalyzeAndEmitArgs {
-        an,
-        tp,
-        tl,
-        ukey,
-        terms_out,
-        nterms_out,
-        dl_out,
-        len_out,
-    })?;
+    analyze_and_emit(an, tp, tl, ukey, terms_out, nterms_out, dl_out, len_out)?;
     Ok(true)
 }
 /* ---- INCLUDE attributes ---- */
@@ -569,16 +538,16 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
         check_interrupts()?;
         if bytes >= limit {
             let _added = sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
-                bm25a_doctext_window_store_try(Bm25aDoctextWindowStoreTryArgs {
+                bm25a_doctext_window_store_try(
                     dt,
-                    idx: doc_idx,
-                    unread: true,
-                    text_ptr: ptr::null_mut(),
-                    ukey: 0,
-                    has_ukey: false,
-                    bytes_out: output,
-                    err: eb,
-                })
+                    doc_idx,
+                    true,
+                    ptr::null_mut(),
+                    0,
+                    false,
+                    output,
+                    eb,
+                )
             })?;
             continue;
         }
@@ -586,16 +555,16 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
         doctext_snapshot(dt, &mut st)?;
         if !doctext_fetch(dt, &mut st, blk, off)? {
             let _added = sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
-                bm25a_doctext_window_store_try(Bm25aDoctextWindowStoreTryArgs {
+                bm25a_doctext_window_store_try(
                     dt,
-                    idx: doc_idx,
-                    unread: false,
-                    text_ptr: ptr::null_mut(),
-                    ukey: 0,
-                    has_ukey: false,
-                    bytes_out: output,
-                    err: eb,
-                })
+                    doc_idx,
+                    false,
+                    ptr::null_mut(),
+                    0,
+                    false,
+                    output,
+                    eb,
+                )
             })?;
             continue;
         }
@@ -616,16 +585,16 @@ fn doctext_prime_impl(dt: *mut c_void, c: *mut c_void) -> Result<(), SiftError> 
             Ok((t, u))
         })?;
         let added = sift_pg_base::guard::host_out(0usize, |output, eb| unsafe {
-            bm25a_doctext_window_store_try(Bm25aDoctextWindowStoreTryArgs {
+            bm25a_doctext_window_store_try(
                 dt,
-                idx: doc_idx,
-                unread: false,
-                text_ptr: t,
-                ukey: ukey_opt.unwrap_or(0),
-                has_ukey: ukey_opt.is_some(),
-                bytes_out: output,
-                err: eb,
-            })
+                doc_idx,
+                false,
+                t,
+                ukey_opt.unwrap_or(0),
+                ukey_opt.is_some(),
+                output,
+                eb,
+            )
         })?;
         bytes += added;
     }
@@ -673,16 +642,16 @@ fn doctext_terms_impl(
             }
             let (mut tp, mut tl) = (ptr::null(), 0);
             unsafe { bm25a_text_slice(t, &mut tp, &mut tl) };
-            analyze_and_emit(AnalyzeAndEmitArgs {
+            analyze_and_emit(
                 an,
                 tp,
                 tl,
-                ukey: has_ukey.then_some(ukey),
+                has_ukey.then_some(ukey),
                 terms_out,
                 nterms_out,
                 dl_out,
                 len_out,
-            })?;
+            )?;
             return Ok(true);
         }
     }
@@ -704,16 +673,16 @@ fn doctext_terms_impl(
         )
     }?;
     with_mcxt(pt_cx, || {
-        row_terms_impl(RowTermsImplArgs {
+        row_terms_impl(
             an,
             keys,
-            values: values.as_ptr(),
-            isnull: isnull.as_ptr(),
+            values.as_ptr(),
+            isnull.as_ptr(),
             terms_out,
             nterms_out,
             dl_out,
             len_out,
-        })
+        )
     })
 }
 #[inline]

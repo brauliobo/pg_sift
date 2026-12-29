@@ -11,11 +11,10 @@ use crate::host::{
 use crate::liveness::{seg_live_count_rs, seg_page_live_rs};
 use crate::seg_abi::{
     CSBDocs, CSiftDocChunk, CSiftSegSink, CSiftSegment, SIFT_BLK_PAGES, SIFT_FIELD_BASE,
-    SIFT_KERN_PAD, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_FIELDDL, SIFT_TERM_POS,
-    SegDocFieldDlArgs, SegDocFieldsArgs, SegSinkPostingsArgs, seg_cur_next, seg_dict_scan,
-    seg_doc_field_dl, seg_doc_fields, seg_index_nfields, seg_legacy_field_dl, seg_post_group_tf,
-    seg_post_open, seg_post_pos_next, seg_post_pos_reader, seg_sink_docs, seg_sink_postings,
-    seg_sink_term, sift_field_term, sift_key_block,
+    SIFT_KERN_PAD, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_FIELDDL, SIFT_TERM_POS, seg_cur_next,
+    seg_dict_scan, seg_doc_field_dl, seg_doc_fields, seg_index_nfields, seg_legacy_field_dl,
+    seg_post_group_tf, seg_post_open, seg_post_pos_next, seg_post_pos_reader, seg_sink_docs,
+    seg_sink_postings, seg_sink_term, sift_field_term, sift_key_block,
 };
 use crate::segment::{
     seg_block_field_dl_rs, seg_docs_next_rs, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs,
@@ -88,27 +87,16 @@ unsafe fn regrow_in<T>(
     *ptr_ref = nb.cast();
     Ok(())
 }
-pub(super) struct StreamSliceAddArgs<'a0, 'a1, 'a2> {
-    pub(super) s: &'a0 mut CStream,
-    pub(super) g: &'a1 SiftGrp,
-    pub(super) e: &'a2 CSBDocs,
-    pub(super) w_idx: usize,
-    pub(super) rank: u32,
-    pub(super) group_rank: u32,
-    pub(super) pr: *mut c_void,
-    pub(super) err: *mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(super) unsafe fn stream_slice_add(
-    StreamSliceAddArgs {
-        s,
-        g,
-        e,
-        w_idx,
-        rank,
-        group_rank,
-        pr,
-        err,
-    }: StreamSliceAddArgs<'_, '_, '_>,
+    s: &mut CStream,
+    g: &SiftGrp,
+    e: &CSBDocs,
+    w_idx: usize,
+    rank: u32,
+    group_rank: u32,
+    pr: *mut c_void,
+    err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         let mut mask = [0u64; 4];
@@ -165,15 +153,12 @@ pub(super) unsafe fn stream_slice_add(
         for j in 0..k {
             let tid = *sw.tids.add(j as usize);
             let mut dl = sbdocs_dl_rs(&s.dc, e, tid, &mut *err)?;
-            let (mut rlen, mut rec) = (0u32, ptr::null());
-            if !pr.is_null() {
-                status_ok(seg_post_pos_next(
-                    pr,
-                    &raw mut rlen,
-                    &raw mut rec,
-                    &mut *err,
-                ))?;
-            }
+            let mut rlen = 0u32;
+            let rec = if !pr.is_null() {
+                seg_post_pos_next(pr, &raw mut rlen)
+            } else {
+                ptr::null()
+            };
             if dl == 0 {
                 continue;
             }
@@ -197,17 +182,15 @@ pub(super) unsafe fn stream_slice_add(
                 let page = (sift_key_block(tid) as usize) & (SIFT_SB_PAGES - 1);
                 let off = (tid & 0xFFFF) as usize - 1;
                 if !s.legacy.is_null() {
-                    status_ok(seg_doc_field_dl(SegDocFieldDlArgs {
-                        seg: s.seg,
-                        dc: &raw const dc,
-                        page: page as i32,
-                        off: off as i32,
-                        legacy: s.legacy,
-                        nf: s.nf,
-                        field: s.field,
-                        out: &raw mut dl,
-                        _err: &mut *err,
-                    }))?;
+                    dl = seg_doc_field_dl(
+                        s.seg,
+                        &raw const dc,
+                        page as i32,
+                        off as i32,
+                        s.legacy,
+                        s.nf,
+                        s.field,
+                    );
                 } else {
                     if page as i32 != field_page {
                         let mut rows = [ptr::null::<u16>(); SIFT_BLK_PAGES];
@@ -245,17 +228,17 @@ unsafe fn stream_flush_rs(
         unsafe {
             if let Some(cb) = (*s.sink).postings {
                 let sw = &*s.w;
-                status_ok(seg_sink_postings(SegSinkPostingsArgs {
+                status_ok(seg_sink_postings(
                     cb,
-                    arg: s.arg,
-                    keys: sw.keys,
-                    tf: sw.tf,
-                    dl: sw.dl,
-                    pos: if haspos { sw.pos } else { ptr::null() },
-                    plen: if haspos { sw.plen } else { ptr::null() },
-                    n: s.n as i32,
-                    err: &mut *err,
-                }))?;
+                    s.arg,
+                    sw.keys,
+                    sw.tf,
+                    sw.dl,
+                    if haspos { sw.pos } else { ptr::null() },
+                    if haspos { sw.plen } else { ptr::null() },
+                    s.n as i32,
+                    &mut *err,
+                ))?;
             }
         }
     }
@@ -284,18 +267,14 @@ pub(super) unsafe fn stream_group_tf(
                 &mut *err,
             )?;
         }
-        status_ok(seg_post_group_tf(pc, sw.gtf, err))?;
+        seg_post_group_tf(pc, sw.gtf);
     }
     Ok(())
 }
 #[inline]
-unsafe fn cur_next_grp(
-    cur: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> Result<Option<*const SiftGrp>, SiftStatus> {
-    let mut g = ptr::null();
-    status_ok(unsafe { seg_cur_next(cur, &raw mut g, err) })?;
-    Ok((!g.is_null()).then_some(g))
+unsafe fn cur_next_grp(cur: *mut c_void) -> Option<*const SiftGrp> {
+    let g = unsafe { seg_cur_next(cur) };
+    (!g.is_null()).then_some(g)
 }
 pub(super) unsafe fn stream_live_count(
     s: &mut CStream,
@@ -305,7 +284,7 @@ pub(super) unsafe fn stream_live_count(
     let mut live = 0u64;
     unsafe {
         let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
-        while let Some(g) = cur_next_grp(cur, err)? {
+        while let Some(g) = cur_next_grp(cur) {
             let gr = &*g;
             live += if seg_sb_dirty_rs(&mut *s.seg, gr.gid, err)? {
                 seg_live_count_rs(&mut *s.seg, gr, gr.pages.as_ptr(), &mut *err)?
@@ -336,27 +315,15 @@ pub(super) unsafe extern "C" fn stream_term_cb(
         let s = &mut *env.s;
         let err = env.err;
         let res = (|| -> Result<(), SiftStatus> {
-            let mut pc = ptr::null_mut();
-            status_ok(seg_post_open(
-                s.seg,
-                info,
-                (*s.w).tcxt,
-                true,
-                &raw mut pc,
-                err,
-            ))?;
+            let pc = seg_post_open(s.seg, info, (*s.w).tcxt, true);
             let mut live = *info;
             let haspos = (live.flags & SIFT_TERM_POS) != 0;
             let buffered = s.dirty && !haspos && live.df <= STREAM_POSTINGS;
-            let mut pr = ptr::null_mut();
-            if haspos {
-                status_ok(seg_post_pos_reader(
-                    pc.cast(),
-                    (*s.w).tcxt,
-                    &raw mut pr,
-                    err,
-                ))?;
-            }
+            let pr = if haspos {
+                seg_post_pos_reader(pc.cast(), (*s.w).tcxt)
+            } else {
+                ptr::null_mut()
+            };
             s.field = if (*s.sink).field_posting_dl && sift_field_term(*term, s.nf.max(0) as usize)
             {
                 c_int::from(*term - SIFT_FIELD_BASE)
@@ -375,22 +342,13 @@ pub(super) unsafe extern "C" fn stream_term_cb(
             s.streaming = !buffered;
             if buffered || live.df > 0 {
                 let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
-                while let Some(g_ptr) = cur_next_grp(cur, err)? {
+                while let Some(g_ptr) = cur_next_grp(cur) {
                     let g = &*g_ptr;
                     let docs = &*sbdocs_get_rs(&mut s.dc, g.gid, err)?;
                     stream_group_tf(s, pc, g, err)?;
                     let mut rank = 0u32;
                     for w_idx in 0..STREAM_SLICES {
-                        rank += stream_slice_add(StreamSliceAddArgs {
-                            s,
-                            g,
-                            e: docs,
-                            w_idx,
-                            rank,
-                            group_rank: 0,
-                            pr,
-                            err,
-                        })?;
+                        rank += stream_slice_add(s, g, docs, w_idx, rank, 0, pr, err)?;
                         if !buffered {
                             stream_flush_rs(s, haspos, err)?;
                         }
@@ -496,9 +454,9 @@ pub unsafe fn sift_rs_r3_seg_stream(
                 ptr::null_mut(),
                 err,
             )?;
-            status_ok(seg_index_nfields(seg, &raw mut s.nf, err))?;
+            s.nf = seg_index_nfields(seg);
             if s.nf > 0 && (*seg).fmt < SIFT_SEGFMT_FIELDDL {
-                status_ok(seg_legacy_field_dl(seg, s.nf, cxt, &raw mut s.legacy, err))?;
+                s.legacy = seg_legacy_field_dl(seg, s.nf, cxt);
             }
             s.w = work_new_rs(cxt, err)?;
             /* Stream live docs */
@@ -533,16 +491,15 @@ pub unsafe fn sift_rs_r3_seg_stream(
                                 << 16)
                                 | ((o + 1) as u64);
                             if s.nf > 0 {
-                                status_ok(seg_doc_fields(SegDocFieldsArgs {
-                                    seg: &mut *seg,
-                                    dc: &raw const ch,
-                                    page: p as i32,
-                                    off: o as i32,
-                                    legacy: s.legacy,
-                                    nf: s.nf,
-                                    out: fdl_vec.as_mut_ptr().add(n * (s.nf as usize)),
-                                    _err: err,
-                                }))?;
+                                seg_doc_fields(
+                                    &mut *seg,
+                                    &raw const ch,
+                                    p as i32,
+                                    o as i32,
+                                    s.legacy,
+                                    s.nf,
+                                    fdl_vec.as_mut_ptr().add(n * (s.nf as usize)),
+                                );
                             }
                             dl[n] = *row.add(o);
                             n += 1;
@@ -566,11 +523,10 @@ pub unsafe fn sift_rs_r3_seg_stream(
                     err,
                     status: SiftStatus::Ok,
                 };
-                let st = seg_dict_scan((*seg).dict, stream_term_cb, (&raw mut env).cast(), err);
+                seg_dict_scan((*seg).dict, stream_term_cb, (&raw mut env).cast());
                 if env.status != SiftStatus::Ok {
                     return Err(env.status);
                 }
-                st.into_result()?;
             }
             Ok(())
         })();

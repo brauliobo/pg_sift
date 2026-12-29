@@ -61,109 +61,51 @@ pub(crate) unsafe fn bm25a_facet_fseg_post_seek_try(
         })
     }
 }
-pub(crate) struct Bm25aFacetReduceOpTryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) op: c_int,
-    pub(crate) rsinfo: *mut c_void,
-    pub(crate) partial: bool,
-    pub(crate) kb: c_int,
-    pub(crate) lim: i64,
-    pub(crate) term: *const u8,
-    pub(crate) term_len: c_int,
-    pub(crate) count: i64,
-    pub(crate) state_slot: &'a0 mut *mut c_void,
-    pub(crate) out_buf: *mut u8,
-    pub(crate) out_cap: c_int,
-    pub(crate) out_len: &'a1 mut c_int,
-    pub(crate) out_count: &'a2 mut i64,
-    pub(crate) ok_out: &'a3 mut bool,
-    pub(crate) err: &'a4 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_facet_reduce_op_try(
-    Bm25aFacetReduceOpTryArgs {
-        op,
-        rsinfo,
-        partial,
-        kb,
-        lim,
-        term,
-        term_len,
-        count,
-        state_slot,
-        out_buf,
-        out_cap,
-        out_len,
-        out_count,
-        ok_out,
-        err,
-    }: Bm25aFacetReduceOpTryArgs<'_, '_, '_, '_, '_>,
+    op: c_int,
+    rsinfo: *mut c_void,
+    partial: bool,
+    kb: c_int,
+    lim: i64,
+    term: *const u8,
+    term_len: c_int,
+    count: i64,
+    state_slot: &mut *mut c_void,
+    out_buf: *mut u8,
+    out_cap: c_int,
+    out_len: &mut c_int,
+    out_count: &mut i64,
+    ok_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if op >= 6 {
         return unsafe {
             crate::index_access::facet_exec::facet_reduce_spool_op_rs(
-                crate::index_access::facet_exec::FacetReduceSpoolOpRsArgs {
-                    op,
-                    kb,
-                    term,
-                    term_len,
-                    count,
-                    state_slot,
-                    out_buf,
-                    out_len,
-                    out_count,
-                    err,
-                },
+                op, kb, term, term_len, count, state_slot, out_buf, out_len, out_count, err,
             )
         };
     }
     unsafe {
         crate::index_access::facet_access::facet_reduce_op_rs(
-            crate::index_access::facet_access::FacetReduceOpRsArgs {
-                op,
-                rsinfo,
-                partial,
-                kb,
-                lim,
-                term,
-                term_len,
-                count,
-                state_slot,
-                out_buf,
-                out_cap,
-                out_len,
-                out_count,
-                ok_out,
-                err,
-            },
+            op, rsinfo, partial, kb, lim, term, term_len, count, state_slot, out_buf, out_cap,
+            out_len, out_count, ok_out, err,
         )
     }
 }
-pub(crate) struct Bm25aFacetF2FindStoreTryArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) findex: *mut c_void,
-    pub(crate) mcxt: *mut HostMemCtx,
-    pub(crate) ok_out: &'a0 mut bool,
-    pub(crate) attno_out: &'a1 mut i16,
-    pub(crate) leaf_out: &'a2 mut c_int,
-    pub(crate) col_idx_out: &'a3 mut *mut c_void,
-    pub(crate) ops_out: &'a4 mut *const c_void,
-    pub(crate) tquals_out: &'a5 mut *mut c_void,
-    pub(crate) fan_out: &'a6 mut *mut c_void,
-    pub(crate) err: &'a7 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_facet_f2_find_store_try(
-    Bm25aFacetF2FindStoreTryArgs {
-        heap,
-        findex,
-        mcxt,
-        ok_out,
-        attno_out,
-        leaf_out,
-        col_idx_out,
-        ops_out,
-        tquals_out,
-        fan_out,
-        err,
-    }: Bm25aFacetF2FindStoreTryArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
+    heap: *mut HostRel,
+    findex: *mut c_void,
+    mcxt: *mut HostMemCtx,
+    ok_out: &mut bool,
+    attno_out: &mut i16,
+    leaf_out: &mut c_int,
+    col_idx_out: &mut *mut c_void,
+    ops_out: &mut *const c_void,
+    tquals_out: &mut *mut c_void,
+    fan_out: &mut *mut c_void,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         requests::FindStore::run(

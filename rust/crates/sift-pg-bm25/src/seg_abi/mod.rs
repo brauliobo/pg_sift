@@ -21,6 +21,29 @@ pub(crate) const SIFT_SEGFMT_FIELDLIVE: u8 = 9;
 pub(crate) const SIFT_SEGFMT_F21: u8 = 10;
 pub use sift_pg_base::abi::consts_shared::{SIFT_NSECTIONS, SIFT_SEGFMT_FMT11};
 pub const SIFT_BM25_SEGFMT_MAX: u8 = SIFT_SEGFMT_FMT11;
+
+/// Capability view over on-disk BM25 segment format versions (`1.4` / `1.6` / `1.8` / `1.11` / future).
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub(crate) struct SegFormat(pub(crate) u8);
+
+impl SegFormat {
+    #[inline]
+    pub(crate) const fn has_packed(self) -> bool {
+        self.0 >= SIFT_SEGFMT_PACKED
+    }
+    #[inline]
+    pub(crate) const fn has_posblk(self) -> bool {
+        self.0 >= SIFT_SEGFMT_POSBLK
+    }
+    #[inline]
+    pub(crate) const fn has_f21(self) -> bool {
+        self.0 >= SIFT_SEGFMT_F21
+    }
+    #[inline]
+    pub(crate) const fn has_fmt11(self) -> bool {
+        self.0 >= SIFT_SEGFMT_FMT11
+    }
+}
 pub(crate) const SIFT_WRITE_SEGFMT: u8 = if cfg!(feature = "host-embed") {
     SIFT_SEGFMT_RANKBITS
 } else {

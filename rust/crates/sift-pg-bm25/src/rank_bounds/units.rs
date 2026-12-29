@@ -11,7 +11,6 @@ use crate::rank_abi::{
 use crate::seg_abi::{
     SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS, SIFT_TERM_INLINE, seg_sr_release,
 };
-use crate::status::status_ok;
 use core::cmp::Ordering;
 use core::ffi::c_int;
 use core::ptr;
@@ -203,9 +202,7 @@ pub(crate) unsafe fn term_bound_find_rs(
             }
             l
         } else {
-            let mut out = 0u32;
-            status_ok(rank_post_window_seek(t.pc, 0, gid, &raw mut out, err))?;
-            out as i32
+            rank_post_window_seek(t.pc, 0, gid) as i32
         };
         if lo >= t.ngb {
             return Ok(ptr::null());
@@ -371,17 +368,9 @@ unsafe fn leaf_bounds_list(
         let terms = *l.terms.add(rs.s);
         let ub_accum = (*sift_kern.load(AtomOrd::Acquire)).ub_accum;
         if nt == 1 {
-            let (mut n, mut g) = (0, ptr::null());
-            status_ok(rank_post_bounds(*pcs, &raw mut n, &raw mut g, err))?;
-            let mut wt = 0.0f32;
-            status_ok(eval_leaf_ub_weight(
-                p,
-                l,
-                rs.s as i32,
-                (*terms).w,
-                &raw mut wt,
-                err,
-            ))?;
+            let mut n = 0;
+            let g = rank_post_bounds(*pcs, &raw mut n);
+            let wt = eval_leaf_ub_weight(p, l, rs.s as i32, (*terms).w);
             let post_off = if ((*terms).info.flags & SIFT_TERM_INLINE) != 0 {
                 u64::MAX
             } else {
@@ -407,21 +396,9 @@ unsafe fn leaf_bounds_list(
         let mut heap: BinaryHeap<MinGid> = BinaryHeap::with_capacity(nt);
         for i in 0..nt {
             let mut n = 0;
-            status_ok(rank_post_bounds(
-                *pcs.add(i),
-                &raw mut n,
-                &raw mut gbs[i],
-                err,
-            ))?;
+            gbs[i] = rank_post_bounds(*pcs.add(i), &raw mut n);
             cnts[i] = n.max(0) as usize;
-            status_ok(eval_leaf_ub_weight(
-                p,
-                l,
-                rs.s as i32,
-                (*terms.add(i)).w,
-                &raw mut ws[i],
-                err,
-            ))?;
+            ws[i] = eval_leaf_ub_weight(p, l, rs.s as i32, (*terms.add(i)).w);
             if cnts[i] > 0 {
                 heap.push(MinGid {
                     gid: (*gbs[i]).gid,
@@ -575,8 +552,7 @@ pub(crate) unsafe fn rank_materialize_units_rs(
         if !r.par.is_null() {
             let n = collected.len() as i64;
             if n > 0 {
-                let mut ptr_out = ptr::null_mut();
-                status_ok(rank_par_units_grow(r.par, 0, n, &raw mut ptr_out, err))?;
+                let ptr_out = rank_par_units_grow(r.par, 0, n);
                 sift_pg_base::guard::write_slice(ptr_out, collected.as_ref());
                 r.unit_ptr = ptr_out;
             } else {

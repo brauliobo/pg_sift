@@ -1,6 +1,4 @@
-use super::relax::{
-    ExpandBoundedRsArgs, Place, complement_branch, en_make, expand_bounded_rs, relax, state_segment,
-};
+use super::relax::{Place, complement_branch, en_make, expand_bounded_rs, relax, state_segment};
 use crate::eval_abi::{
     CEvalLeaf, CEvalNode, CLeafTerm, CSharedBind, CSiftIndexState, CSiftPlan, CSiftPlanStats,
     CSiftQuery, CSiftTidBridge, EN_AND, EN_LEAF, EN_NOTHING, EN_OR, SIFT_BIND_CAPPED,
@@ -152,16 +150,14 @@ unsafe fn resolve_leaf(
                         let (sb_lo, sb_hi) = tail_conj_sb_span_rs(p, &*l_ptr, s, err)?;
                         if sb_lo <= sb_hi
                             && !crate::wmemo_prefix_api::sift_prefix_cache_has(
-                                crate::wmemo_prefix_api::SiftPrefixCacheHasArgs {
-                                    seg: *p.seg.add(s),
-                                    key: key.as_ptr().cast(),
-                                    keylen,
-                                    scoring: p.scoring && (*l_ptr).scoring,
-                                    min_bound: 0,
-                                    sb_lo,
-                                    sb_hi,
-                                    lim,
-                                },
+                                *p.seg.add(s),
+                                key.as_ptr().cast(),
+                                keylen,
+                                p.scoring && (*l_ptr).scoring,
+                                0,
+                                sb_lo,
+                                sb_hi,
+                                lim,
                             )
                         {
                             all_cached = false;
@@ -180,29 +176,10 @@ unsafe fn resolve_leaf(
                 break;
             }
             check_interrupts(err)?;
-            let first_over = expand_bounded_rs(ExpandBoundedRsArgs {
-                p,
-                l: &mut *l_ptr,
-                s,
-                live_only: false,
-                limit: lim,
-                min_bound: 0,
-                left_out: None,
-                err,
-            })?;
+            let first_over = expand_bounded_rs(p, &mut *l_ptr, s, false, lim, 0, None, err)?;
             if first_over && !(*l_ptr).m.is_null() && !p.capped {
                 let dirty = ((*(*p.seg.add(s))).entry.flags & SIFT_SEG_DIRTY) != 0;
-                over = !dirty
-                    || expand_bounded_rs(ExpandBoundedRsArgs {
-                        p,
-                        l: &mut *l_ptr,
-                        s,
-                        live_only: true,
-                        limit: lim,
-                        min_bound: 0,
-                        left_out: None,
-                        err,
-                    })?;
+                over = !dirty || expand_bounded_rs(p, &mut *l_ptr, s, true, lim, 0, None, err)?;
             }
         }
         if !(*l_ptr).m.is_null()
@@ -213,16 +190,7 @@ unsafe fn resolve_leaf(
             let mut any_dirty = false;
             for s in 0..ns {
                 if ((*(*p.seg.add(s))).entry.flags & SIFT_SEG_DIRTY) != 0 {
-                    expand_bounded_rs(ExpandBoundedRsArgs {
-                        p,
-                        l: &mut *l_ptr,
-                        s,
-                        live_only: true,
-                        limit: lim,
-                        min_bound: 0,
-                        left_out: None,
-                        err,
-                    })?;
+                    expand_bounded_rs(p, &mut *l_ptr, s, true, lim, 0, None, err)?;
                     any_dirty = true;
                 }
             }
@@ -374,32 +342,21 @@ pub unsafe fn sift_rs_r3_state_query(
     q: *const c_char,
     len: c_int,
     out: *mut *mut CSiftQuery,
-    err: *mut SiftErrBuf,
+    _err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { eval_state_query(st, q, len, out, &mut *err) }
+    unsafe { *out = eval_state_query(st, q, len) };
+    SiftStatus::Ok
 }
-#[derive(Debug)]
-pub struct SiftRsR3PlanBindArgs {
-    pub st: *mut CSiftIndexState,
-    pub queries: *mut *mut CSiftQuery,
-    pub nqueries: c_int,
-    pub flags: c_int,
-    pub shared: *const CSharedBind,
-    pub bridge: *const CSiftTidBridge,
-    pub out: *mut *mut CSiftPlan,
-    pub err: *mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_plan_bind(
-    SiftRsR3PlanBindArgs {
-        st,
-        queries,
-        nqueries,
-        flags,
-        shared,
-        bridge,
-        out,
-        err,
-    }: SiftRsR3PlanBindArgs,
+    st: *mut CSiftIndexState,
+    queries: *mut *mut CSiftQuery,
+    nqueries: c_int,
+    flags: c_int,
+    shared: *const CSharedBind,
+    bridge: *const CSiftTidBridge,
+    out: *mut *mut CSiftPlan,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let max_leaves = eval_limit_query_leaves();

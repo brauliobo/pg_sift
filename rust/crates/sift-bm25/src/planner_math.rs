@@ -154,34 +154,20 @@ pub fn saop_saving_cost(
     (indextotalcost - total).max(0.0)
 }
 
-#[derive(Debug)]
-pub struct FilterEstimateFinishArgs {
-    pub tuples: f64,
-    pub rel_tuples: f64,
-    pub rel_pages: f64,
-    pub pages: f64,
-    pub index_cost: f64,
-    pub correlation: f64,
-    pub maxentries: f64,
-    pub filter_entry_cost: f64,
-    pub span: PushdownSpan,
-    pub bitmap_sel: f64,
-}
 /// Computes final `(sel, cost, start, span)` for `sift_filter_estimate` (`pushdown.c`).
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn filter_estimate_finish(
-    FilterEstimateFinishArgs {
-        tuples,
-        rel_tuples,
-        rel_pages,
-        mut pages,
-        index_cost,
-        correlation,
-        maxentries,
-        filter_entry_cost,
-        span,
-        bitmap_sel,
-    }: FilterEstimateFinishArgs,
+    tuples: f64,
+    rel_tuples: f64,
+    rel_pages: f64,
+    mut pages: f64,
+    index_cost: f64,
+    correlation: f64,
+    maxentries: f64,
+    filter_entry_cost: f64,
+    span: PushdownSpan,
+    bitmap_sel: f64,
 ) -> (f64, f64, f64, f64) {
     let minpages = ((tuples / rel_tuples.max(1.0) * rel_pages).ceil()).min(pages);
     pages = minpages + (1.0 - correlation * correlation) * (pages - minpages);

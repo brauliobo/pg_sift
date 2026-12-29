@@ -1,4 +1,3 @@
-pub(crate) use super::live::{PgSegcacheGetSrArgs, SegLive2WriteArgs, SegcacheGetArgs};
 use crate::dispatch::{host_try_out, host_try_void};
 use crate::runs::CSiftSpoolRef;
 use crate::seg_abi::CSiftSpoolPool;
@@ -224,8 +223,10 @@ pub(crate) unsafe extern "C" fn cur_group_peek_try(
         })
     }
 }
-pub(crate) struct PgWalkVisitTryArgs<'a0> {
-    pub(crate) cb: Option<
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn pg_walk_visit_try(
+    cb: Option<
         unsafe extern "C" fn(
             *mut c_void,
             *const c_char,
@@ -237,30 +238,15 @@ pub(crate) struct PgWalkVisitTryArgs<'a0> {
             c_int,
         ),
     >,
-    pub(crate) arg: *mut c_void,
-    pub(crate) term: *const c_char,
-    pub(crate) len: c_int,
-    pub(crate) info: *const SiftTermInfo,
-    pub(crate) keys: *const u64,
-    pub(crate) tf: *const u8,
-    pub(crate) dl: *const u16,
-    pub(crate) n: c_int,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
-#[inline]
-pub(crate) unsafe fn pg_walk_visit_try(
-    PgWalkVisitTryArgs {
-        cb,
-        arg,
-        term,
-        len,
-        info,
-        keys,
-        tf,
-        dl,
-        n,
-        err,
-    }: PgWalkVisitTryArgs<'_>,
+    arg: *mut c_void,
+    term: *const c_char,
+    len: c_int,
+    info: *const SiftTermInfo,
+    keys: *const u64,
+    tf: *const u8,
+    dl: *const u16,
+    n: c_int,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let Some(f) = cb else {
         return SiftStatus::Ok;

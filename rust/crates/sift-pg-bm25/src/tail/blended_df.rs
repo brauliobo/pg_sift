@@ -1,8 +1,8 @@
 use crate::SiftTermInfo;
 use crate::eval_abi::{
-    CEvalLeaf, CLeafTerm, CSiftPlan, CTopTerm, CTopTerms, CWbufTermEnt,
-    EvalDictIterNextSkippingArgs, WIDE_MAX_MAX, eval_dict_iter_next_skipping, eval_matcher_match,
-    eval_max_expansions, eval_mtab_count, eval_mtab_dump,
+    CEvalLeaf, CLeafTerm, CSiftPlan, CTopTerm, CTopTerms, CWbufTermEnt, WIDE_MAX_MAX,
+    eval_dict_iter_next_skipping, eval_matcher_match, eval_max_expansions, eval_mtab_count,
+    eval_mtab_dump,
 };
 use crate::host::{check_interrupts, pg_alloc, pg_pfree};
 use crate::liveness::{seg_term_stats_rs, sift_rs_r3_seg_term_live};
@@ -185,23 +185,21 @@ unsafe fn stream_next(
             let (mut tptr, mut tlen) = (ptr::null(), 0);
             let mut info = <SiftTermInfo as FromZeros>::new_zeroed();
             let mut ok = false;
-            status_ok(eval_dict_iter_next_skipping(EvalDictIterNextSkippingArgs {
-                it: ts.it,
+            status_ok(eval_dict_iter_next_skipping(
+                ts.it,
                 hi,
                 hilen,
-                matcher: skipper,
-                term: &raw mut tptr,
-                len: &raw mut tlen,
-                info: &raw mut info,
-                out_ok: &raw mut ok,
+                skipper,
+                &raw mut tptr,
+                &raw mut tlen,
+                &raw mut info,
+                &raw mut ok,
                 err,
-            }))?;
+            ))?;
             if !ok {
                 return Ok(());
             }
-            let mut matched = false;
-            status_ok(eval_matcher_match(l.m, tptr, tlen, &raw mut matched, err))?;
-            if !matched {
+            if !eval_matcher_match(l.m, tptr, tlen) {
                 continue;
             }
             if dirty {

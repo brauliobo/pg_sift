@@ -245,19 +245,10 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftStatu
             }
             return Ok(());
         }
-        let mut pc = ptr::null_mut();
-        status_ok(seg_post_open(
-            u.seg,
-            info,
-            u.tcxt,
-            false,
-            &raw mut pc,
-            u.err,
-        ))?;
+        let pc = seg_post_open(u.seg, info, u.tcxt, false);
         seg_sr_unlock(&raw mut (*u.seg).sr);
         let cur = crate::posting_api::sift_post_cursor(pc.cast()).cast();
-        let mut g_ptr = ptr::null();
-        status_ok(seg_cur_seek(cur, u.from, &raw mut g_ptr, u.err))?;
+        let mut g_ptr = seg_cur_seek(cur, u.from);
         while !g_ptr.is_null() && (*g_ptr).gid <= u.to {
             let g = &*g_ptr;
             let n = u64::from(crate::chunk::sift_grp_count(g) as u32);
@@ -272,7 +263,7 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftStatu
             }
             let k = crate::chunk::sift_grp_tids(g, ptr::null(), u.tids.as_mut_ptr()) as usize;
             if u.scoring {
-                status_ok(seg_post_group_tf(pc, u.tf.as_mut_ptr(), u.err))?;
+                seg_post_group_tf(pc, u.tf.as_mut_ptr());
             }
             if u.spilled {
                 u.check_key(g.gid, 1)?;
@@ -299,7 +290,7 @@ fn union_postings(u: &mut UnionCtx, info: &SiftTermInfo) -> Result<(), SiftStatu
                     u.add_posting(g.gid, key, tf)?;
                 }
             }
-            status_ok(seg_cur_next(cur, &raw mut g_ptr, u.err))?;
+            g_ptr = seg_cur_next(cur);
         }
         pg_mcxt_reset(u.tcxt);
     }
@@ -461,13 +452,7 @@ fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftStatus> {
             u.dl[..n].fill(0);
         }
         if u.w.is_null() {
-            status_ok(eval_postw_mem_begin(
-                u.rf,
-                u.cx,
-                u.field - 1,
-                &raw mut u.w,
-                u.err,
-            ))?;
+            u.w = eval_postw_mem_begin(u.rf, u.cx, u.field - 1);
         }
         status_ok(eval_postw_mem_add(
             u.w,
@@ -625,38 +610,21 @@ fn union_emit_parts(u: &mut UnionCtx, mut parts: Vec<SpillPart>) -> Result<(), S
         res
     }
 }
-#[derive(Debug)]
-pub struct SiftRsR3PrefixUnionBuildArgs<'a0, 'a1> {
-    pub seg: *mut CSiftSegment,
-    pub m: *mut c_void,
-    pub rf: *const CSiftScoreRef,
-    pub scoring: bool,
-    pub min_bound: c_int,
-    pub sb_lo: u32,
-    pub sb_hi: u32,
-    pub mcxt: *mut sift_abi::HostMemCtx,
-    pub info: *mut SiftTermInfo,
-    pub left_out: *mut u8,
-    pub nterms_out: &'a0 mut u64,
-    pub out_blob: &'a1 mut *const u8,
-    pub err: *mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_r3_prefix_union_build(
-    SiftRsR3PrefixUnionBuildArgs {
-        seg,
-        m,
-        rf,
-        scoring,
-        min_bound,
-        sb_lo,
-        sb_hi,
-        mcxt,
-        info,
-        left_out,
-        nterms_out,
-        out_blob,
-        err,
-    }: SiftRsR3PrefixUnionBuildArgs<'_, '_>,
+    seg: *mut CSiftSegment,
+    m: *mut c_void,
+    rf: *const CSiftScoreRef,
+    scoring: bool,
+    min_bound: c_int,
+    sb_lo: u32,
+    sb_hi: u32,
+    mcxt: *mut sift_abi::HostMemCtx,
+    info: *mut SiftTermInfo,
+    left_out: *mut u8,
+    nterms_out: &mut u64,
+    out_blob: &mut *const u8,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut cx = ptr::null_mut();
@@ -729,13 +697,11 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
         let res = (|| -> Result<*const u8, SiftStatus> {
             eval_prefix_stat(STAT_PASSES, 1);
             eval_prefix_stat(STAT_DICT_SCANS, 1);
-            let st =
-                eval_dict_scan_matcher((*seg).dict, m, union_term_cb, (&raw mut u).cast(), err);
+            eval_dict_scan_matcher((*seg).dict, m, union_term_cb, (&raw mut u).cast());
             seg_sr_release(&raw mut (*seg).sr);
             if u.status != SiftStatus::Ok {
                 return Err(u.status);
             }
-            st.into_result()?;
             if !u.direct() && !u.spilled {
                 eval_prefix_stat(STAT_PEAK, u.total);
             }

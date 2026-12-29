@@ -106,16 +106,16 @@ unsafe fn merge_posting_rs(
             }
         } else {
             batch_flush_rs(bt, err)?;
-            status_ok(runs_postw_add_source(RunsPostwAddSourceArgs {
-                pw: bt.pw,
-                key: r.pkey,
-                tf: r.ptf,
-                dl: r.pdl,
-                head: buf.as_ptr(),
-                head_len: n,
-                rd: r,
+            status_ok(runs_postw_add_source(
+                bt.pw,
+                r.pkey,
+                r.ptf,
+                r.pdl,
+                buf.as_ptr(),
+                n,
+                r,
                 err,
-            }))?;
+            ))?;
         }
     }
     Ok(())

@@ -8,8 +8,7 @@ use crate::index_access::build::progress::{
 };
 use crate::index_access::doc::keys_unique_impl;
 use crate::index_access::host::system::{
-    Bm25aDirMeta, Bm25aIndexInfo, Bm25aProbeRowOut, Bm25aScanKey, Bm25aUniqueFetchRowValuesTryArgs,
-    Bm25aUniqueProbeRowTryArgs, Bm25aUniqueProberOpenTryArgs, bm25a_am_scan_get_key,
+    Bm25aDirMeta, Bm25aIndexInfo, Bm25aProbeRowOut, Bm25aScanKey, bm25a_am_scan_get_key,
     bm25a_analyzer_cfg_from_index_try, bm25a_doc_keys_init_try, bm25a_index_info,
     bm25a_mcxt_current, bm25a_mcxt_delete, bm25a_mcxt_mem_allocated, bm25a_mcxt_reset,
     bm25a_mcxt_set_parent, bm25a_mem_sample, bm25a_palloc_try, bm25a_pfree, bm25a_phase_visit,
@@ -189,17 +188,17 @@ impl Prober {
                 ptr::null_mut(),
             ),
             |(info, estate, slot, fetch, pred), eb| unsafe {
-                bm25a_unique_prober_open_try(Bm25aUniqueProberOpenTryArgs {
+                bm25a_unique_prober_open_try(
                     heap,
                     index,
-                    has_segcx: !segcx.is_null(),
-                    info_out: info,
-                    estate_out: estate,
-                    slot_out: slot,
-                    fetch_out: fetch,
-                    pred_out: pred,
-                    err: eb,
-                })
+                    !segcx.is_null(),
+                    info,
+                    estate,
+                    slot,
+                    fetch,
+                    pred,
+                    eb,
+                )
             },
         )?;
         Ok(Self {
@@ -233,20 +232,20 @@ impl Prober {
         isnull: *const bool,
     ) -> Result<Bm25aProbeRowOut, SiftError> {
         sift_pg_base::guard::host_out(Bm25aProbeRowOut::default(), |output, eb| unsafe {
-            bm25a_unique_probe_row_try(Bm25aUniqueProbeRowTryArgs {
-                index: self.index,
-                info: self.info,
-                estate: self.estate,
-                slot: self.slot,
-                fetch: self.fetch,
-                pred: self.predicate,
+            bm25a_unique_probe_row_try(
+                self.index,
+                self.info,
+                self.estate,
+                self.slot,
+                self.fetch,
+                self.predicate,
                 blk,
                 off,
                 values,
                 isnull,
-                out: output,
-                err: eb,
-            })
+                output,
+                eb,
+            )
         })
     }
 }
@@ -453,8 +452,9 @@ impl UniqueHost for LockedProbeHost<'_> {
         }
     }
 }
-struct UniqueCheckImplArgs<'a0> {
-    p: &'a0 mut Prober,
+#[allow(clippy::too_many_arguments)]
+fn unique_check_impl(
+    p: &mut Prober,
     values: *const u64,
     isnull: *const bool,
     self_blk: u32,
@@ -462,18 +462,6 @@ struct UniqueCheckImplArgs<'a0> {
     check: c_int,
     key: u64,
     layout: u32,
-}
-fn unique_check_impl(
-    UniqueCheckImplArgs {
-        p,
-        values,
-        isnull,
-        self_blk,
-        self_off,
-        check,
-        key,
-        layout,
-    }: UniqueCheckImplArgs<'_>,
 ) -> Result<bool, SiftError> {
     unsafe {
         let (lock_blk, lock_off) = key_lock_tid(key);
@@ -641,18 +629,18 @@ impl UniqueBuilder {
                 check_interrupts()?;
                 if !same.is_empty() && k == cur_key {
                     let fetched = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-                        bm25a_unique_fetch_row_values_try(Bm25aUniqueFetchRowValuesTryArgs {
-                            info: row.info,
-                            estate: row.estate,
-                            slot: row.slot,
-                            fetch: row.fetch,
+                        bm25a_unique_fetch_row_values_try(
+                            row.info,
+                            row.estate,
+                            row.slot,
+                            row.fetch,
                             blk,
                             off,
-                            values: values.as_mut_ptr(),
-                            isnull: isnull.as_mut_ptr(),
-                            found_out: output,
-                            err: eb,
-                        })
+                            values.as_mut_ptr(),
+                            isnull.as_mut_ptr(),
+                            output,
+                            eb,
+                        )
                     })?;
                     if fetched {
                         for &twin in &same {
@@ -722,16 +710,7 @@ pub unsafe fn sift_bm25_unique_check(
         let tp = tid.cast::<u16>();
         let blk = (u32::from(unsafe { *tp }) << 16) | u32::from(unsafe { *tp.add(1) });
         let off = unsafe { *tp.add(2) };
-        unique_check_impl(UniqueCheckImplArgs {
-            p,
-            values,
-            isnull,
-            self_blk: blk,
-            self_off: off,
-            check,
-            key,
-            layout,
-        })
+        unique_check_impl(p, values, isnull, blk, off, check, key, layout)
     })
 }
 pub unsafe fn sift_bm25_unique_release(index: *mut sift_abi::HostRel, key: u64) {

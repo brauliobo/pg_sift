@@ -301,16 +301,14 @@ pub(super) unsafe fn post_next_rs(
         if !rd.sc.is_null() {
             let (mut rec, mut ok) = (ptr::null(), false);
             status_ok(crate::livestream::sift_rs_r3_seg_cursor_posting(
-                crate::livestream::SiftRsR3SegCursorPostingArgs {
-                    c: rd.sc.cast(),
-                    key: &raw mut rd.pkey,
-                    tf: &raw mut rd.ptf,
-                    dl: &raw mut rd.pdl,
-                    rec: &raw mut rec,
-                    len: &raw mut rd.prlen,
-                    out_ok: &raw mut ok,
-                    err,
-                },
+                rd.sc.cast(),
+                &raw mut rd.pkey,
+                &raw mut rd.ptf,
+                &raw mut rd.pdl,
+                &raw mut rec,
+                &raw mut rd.prlen,
+                &raw mut ok,
+                err,
             ))?;
             if !ok {
                 return Ok(false);

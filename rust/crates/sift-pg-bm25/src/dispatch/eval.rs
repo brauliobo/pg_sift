@@ -371,8 +371,10 @@ pub(crate) unsafe fn eval_call_verify(
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || cb(arg, tid, need_doc, doc)) }
 }
-pub(crate) struct EvalCallGroupVerifyArgs<'a0> {
-    pub(crate) cb: unsafe extern "C" fn(
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn eval_call_group_verify(
+    cb: unsafe extern "C" fn(
         *mut c_void,
         *mut CItemPointerData,
         bool,
@@ -380,28 +382,14 @@ pub(crate) struct EvalCallGroupVerifyArgs<'a0> {
         *mut i64,
         *mut u8,
     ) -> bool,
-    pub(crate) arg: *mut c_void,
-    pub(crate) tid: *mut CItemPointerData,
-    pub(crate) need_doc: bool,
-    pub(crate) doc: *mut *mut sift_abi::handles::Varlena,
-    pub(crate) keys: *mut i64,
-    pub(crate) nullmask: *mut u8,
-    pub(crate) out: *mut bool,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
-#[inline]
-pub(crate) unsafe fn eval_call_group_verify(
-    EvalCallGroupVerifyArgs {
-        cb,
-        arg,
-        tid,
-        need_doc,
-        doc,
-        keys,
-        nullmask,
-        out,
-        err,
-    }: EvalCallGroupVerifyArgs<'_>,
+    arg: *mut c_void,
+    tid: *mut CItemPointerData,
+    need_doc: bool,
+    doc: *mut *mut sift_abi::handles::Varlena,
+    keys: *mut i64,
+    nullmask: *mut u8,
+    out: *mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_out(out, err, || cb(arg, tid, need_doc, doc, keys, nullmask)) }
 }
@@ -502,28 +490,17 @@ pub(crate) unsafe fn eval_wbuf_next(
         }
     }
 }
-pub(crate) struct EvalWbufFinishArgs {
-    pub(crate) r: *mut c_void,
-    pub(crate) note_walked: bool,
-    pub(crate) fields: bool,
-    pub(crate) fdocs: *mut u64,
-    pub(crate) fsum: *mut u64,
-    pub(crate) ndocs: *mut u64,
-    pub(crate) sum_dl: *mut u64,
-    pub(crate) err: *mut SiftErrBuf,
-}
 #[inline]
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn eval_wbuf_finish(
-    EvalWbufFinishArgs {
-        r,
-        note_walked,
-        fields,
-        fdocs,
-        fsum,
-        ndocs,
-        sum_dl,
-        err,
-    }: EvalWbufFinishArgs,
+    r: *mut c_void,
+    note_walked: bool,
+    fields: bool,
+    fdocs: *mut u64,
+    fsum: *mut u64,
+    ndocs: *mut u64,
+    sum_dl: *mut u64,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         #[cfg(feature = "host-pg")]

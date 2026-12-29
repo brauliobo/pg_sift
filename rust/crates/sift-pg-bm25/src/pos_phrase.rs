@@ -25,30 +25,17 @@ pub unsafe fn sift_rs_pos_next(
         p.add(consumed)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsPosctxRankArgs {
-    pub pages: *const u64,
-    pub off_bytes: *const u8,
-    pub w: u32,
-    pub base: u32,
-    pub page: c_int,
-    pub off: c_int,
-    pub wpage_io: *mut c_int,
-    pub widx_io: *mut u32,
-    pub wrank_io: *mut u32,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_posctx_rank(
-    SiftRsPosctxRankArgs {
-        pages,
-        off_bytes,
-        w,
-        base,
-        page,
-        off,
-        wpage_io,
-        widx_io,
-        wrank_io,
-    }: SiftRsPosctxRankArgs,
+    pages: *const u64,
+    off_bytes: *const u8,
+    w: u32,
+    base: u32,
+    page: c_int,
+    off: c_int,
+    wpage_io: *mut c_int,
+    widx_io: *mut u32,
+    wrank_io: *mut u32,
 ) -> u32 {
     unsafe {
         if page < *wpage_io {
@@ -81,30 +68,17 @@ pub unsafe fn sift_rs_posctx_rank(
         base + *wrank_io + full_bytes + rem_bits
     }
 }
-#[derive(Debug)]
-pub struct SiftRsPosblkStreamPlanArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub fs: &'a0 [u32],
-    pub cs: &'a1 [u32],
-    pub ngaps: u32,
-    pub sum: u64,
-    pub raw_len: usize,
-    pub header_out: *mut u8,
-    pub width_out: &'a2 mut u32,
-    pub multi_out: &'a3 mut u32,
-    pub kr_out: &'a4 mut c_int,
-}
+#[allow(clippy::too_many_arguments)]
 pub unsafe fn sift_rs_posblk_stream_plan(
-    SiftRsPosblkStreamPlanArgs {
-        fs,
-        cs,
-        ngaps,
-        sum,
-        raw_len,
-        header_out,
-        width_out,
-        multi_out,
-        kr_out,
-    }: SiftRsPosblkStreamPlanArgs<'_, '_, '_, '_, '_>,
+    fs: &[u32],
+    cs: &[u32],
+    ngaps: u32,
+    sum: u64,
+    raw_len: usize,
+    header_out: *mut u8,
+    width_out: &mut u32,
+    multi_out: &mut u32,
+    kr_out: &mut c_int,
 ) -> bool {
     unsafe {
         let Some(plan) = posblk_stream_plan(fs, cs, ngaps, sum, raw_len) else {

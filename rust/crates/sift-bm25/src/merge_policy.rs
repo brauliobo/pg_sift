@@ -86,33 +86,20 @@ fn same_subtier(hi: MergePlanSeg, lo: MergePlanSeg, fanin: i32) -> bool {
     merge_tier(hi.bytes, lo.bytes, fanin) == 0 && merge_tier(hi.ndocs, lo.ndocs, fanin) == 0
 }
 
-#[derive(Debug)]
-pub struct PickMergePlanArgs<'a0> {
-    pub ordered: &'a0 [MergePlanSeg],
-    pub eligible: usize,
-    pub total_count: i32,
-    pub tier_base: u64,
-    pub fanin: i32,
-    pub max_merge_bytes: u64,
-    pub cap: u64,
-    pub subtier_ratio: bool,
-    pub force: bool,
-}
 /// Selects non-dead merge inputs from sorted `ordered` segments, returning `(first_idx, picked)`
 /// where `picked == -1` instructs the caller to fall back to `pick_dead`.
 #[must_use]
+#[allow(clippy::too_many_arguments)]
 pub fn pick_merge_plan(
-    PickMergePlanArgs {
-        ordered,
-        eligible,
-        total_count,
-        tier_base,
-        fanin,
-        max_merge_bytes,
-        cap,
-        subtier_ratio,
-        force,
-    }: PickMergePlanArgs<'_>,
+    ordered: &[MergePlanSeg],
+    eligible: usize,
+    total_count: i32,
+    tier_base: u64,
+    fanin: i32,
+    max_merge_bytes: u64,
+    cap: u64,
+    subtier_ratio: bool,
+    force: bool,
 ) -> (usize, i32) {
     let n = ordered.len();
     let fanin_u = fanin.max(1) as usize;

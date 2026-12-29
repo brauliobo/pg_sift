@@ -11,15 +11,14 @@ use crate::livestream::{
 };
 use crate::query_api::{check_r3, copy_c_field};
 use crate::runs::entry::{
-    RunsSegwBeginArgs, merge_reader_bytes, merge_writer_bytes, run_new, run_open_write,
-    runs_run_note_term, runs_segw_begin, sift_merge_term_bytes,
+    merge_reader_bytes, merge_writer_bytes, run_new, run_open_write, runs_run_note_term,
+    runs_segw_begin, sift_merge_term_bytes,
 };
 use crate::runs::io::io_varint_rs;
 use crate::runs::{
     CMergeOut, CRunIO, CRunReader, CSiftRun, CSiftTermCut, IO_BUF, MAX_MERGE_FANIN,
-    SiftRsR3DumpPostingsArgs, sift_rs_r3_dump_docs, sift_rs_r3_dump_postings, sift_rs_r3_dump_term,
-    sift_rs_r3_io_flush, sift_rs_r3_runs_merge_docs, sift_rs_r3_runs_merge_terms,
-    sift_rs_r3_runs_reader_next_term,
+    sift_rs_r3_dump_docs, sift_rs_r3_dump_postings, sift_rs_r3_dump_term, sift_rs_r3_io_flush,
+    sift_rs_r3_runs_merge_docs, sift_rs_r3_runs_merge_terms, sift_rs_r3_runs_reader_next_term,
 };
 use crate::seg_abi::{
     CSiftScoreRef, CSiftSegSink, CSiftSegment, SIFT_SB_PAGES, SIFT_SEC_POSTINGS,
@@ -289,17 +288,17 @@ pub unsafe fn sift_segs_write_docs(
                 &mut eb,
             );
             let mut mo = CMergeOut::default();
-            let sw = runs_segw_begin(RunsSegwBeginArgs {
+            let sw = runs_segw_begin(
                 wt,
                 seg_gen,
                 ref_p,
                 mcxt,
                 positions,
-                nfields: (*rd).nf,
-                attr_layout: 0,
+                (*rd).nf,
+                0,
                 budget,
-                arena: ptr::null_mut(),
-            });
+                ptr::null_mut(),
+            );
             mo.sw = sw.cast();
             let st = sift_rs_r3_runs_merge_docs(&mut mo, rd, nsegs, &mut eb);
             pg_mem_sample();
@@ -429,16 +428,16 @@ unsafe extern "C" fn dump_postings_cb(
     let ds = arg.cast::<DumpState>();
     unsafe {
         crate::query_api::checked_result(|| {
-            sift_rs_r3_dump_postings(SiftRsR3DumpPostingsArgs {
-                io: &raw mut (*ds).io,
-                prev_io: &raw mut (*ds).prev,
-                keys: opt_slice(keys, n.max(0) as usize),
-                tf: opt_slice(tf, n.max(0) as usize),
-                dl: opt_slice(dl, n.max(0) as usize),
+            sift_rs_r3_dump_postings(
+                &raw mut (*ds).io,
+                &raw mut (*ds).prev,
+                opt_slice(keys, n.max(0) as usize),
+                opt_slice(tf, n.max(0) as usize),
+                opt_slice(dl, n.max(0) as usize),
                 pos,
                 poslen,
                 n,
-            })
+            )
         })
     };
 }

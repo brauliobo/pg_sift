@@ -210,17 +210,16 @@ pub(crate) unsafe fn extract_analyze_source_rs(
 ) -> Result<(), SiftError> {
     let mut buf = [0u8; 8192];
     guarded_call(|| unsafe {
-        *dl_out =
-            crate::analyze_api::sift_analyze_source(crate::analyze_api::SiftAnalyzeSourceArgs {
-                a: an.cast(),
-                len,
-                read: Some(read_cb),
-                arg: read_arg,
-                buf: buf.as_mut_ptr(),
-                cap: 8192,
-                emit: Some(emit_cb),
-                out: emit_arg,
-            })
+        *dl_out = crate::analyze_api::sift_analyze_source(
+            an.cast(),
+            len,
+            Some(read_cb),
+            read_arg,
+            buf.as_mut_ptr(),
+            8192,
+            Some(emit_cb),
+            emit_arg,
+        )
     })
 }
 pub(crate) unsafe fn build_progress_start_rs(
@@ -315,27 +314,16 @@ pub(crate) unsafe fn build_progress_merge_rs(
         })
     }
 }
-pub(crate) struct BuildProgressWriteRsArgs<'a0> {
-    pub(crate) scanned: bool,
-    pub(crate) is_worker: bool,
-    pub(crate) write_docs: u64,
-    pub(crate) written: u64,
-    pub(crate) write_blocks: u64,
-    pub(crate) step_docs: u64,
-    pub(crate) is_init: bool,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn build_progress_write_rs(
-    BuildProgressWriteRsArgs {
-        scanned,
-        is_worker,
-        write_docs,
-        written,
-        write_blocks,
-        step_docs,
-        is_init,
-        err,
-    }: BuildProgressWriteRsArgs<'_>,
+    scanned: bool,
+    is_worker: bool,
+    write_docs: u64,
+    written: u64,
+    write_blocks: u64,
+    step_docs: u64,
+    is_init: bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     if !scanned || is_worker {
         return SiftStatus::Ok;

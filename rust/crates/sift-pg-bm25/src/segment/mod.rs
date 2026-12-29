@@ -2,9 +2,9 @@ use super::host::{pg_alloc_aligned, pg_mcxt_switch, pg_pfree};
 use super::seg_abi::{
     CSiftSegment, SIFT_ATTR_MAXCOLS, SIFT_BM25_SEGFMT_MAX, SIFT_MAX_FIELDS, SIFT_SEC_DICT,
     SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_DIRTY, SIFT_SEGFMT_F21, SIFT_SEGFMT_FMT11,
-    SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_RANKBITS, SIFT_SIMD_ALIGN, SegCorruptHdrArgs,
-    SegDictOpenArgs, seg_bad_format_err, seg_corrupt_hdr, seg_corrupt_msg, seg_dict_open,
-    seg_read_header, seg_sr_init, seg_sr_read, seg_sr_release,
+    SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_RANKBITS, SIFT_SIMD_ALIGN, seg_bad_format_err,
+    seg_corrupt_hdr, seg_corrupt_msg, seg_dict_open, seg_read_header, seg_sr_init, seg_sr_read,
+    seg_sr_release,
 };
 use crate::SiftSegEntry;
 use crate::status::status_ok;
@@ -179,16 +179,16 @@ pub unsafe fn sift_rs_r3_seg_open(
                 || !avg_ok
                 || h.live_npages == 0
             {
-                return Err(seg_corrupt_hdr(SegCorruptHdrArgs {
-                    index: seg.index,
-                    seg_gen: seg.entry.seg_gen,
-                    h_gen: h.seg_gen,
-                    ndocs: h.ndocs,
-                    sb_lo: h.sb_lo,
-                    sb_hi: h.sb_hi,
-                    avgdl_ref: h.avgdl_ref,
-                    err: &mut *err,
-                }));
+                return Err(seg_corrupt_hdr(
+                    seg.index,
+                    seg.entry.seg_gen,
+                    h.seg_gen,
+                    h.ndocs,
+                    h.sb_lo,
+                    h.sb_hi,
+                    h.avgdl_ref,
+                    &mut *err,
+                ));
             }
             let ext_ptr = (&raw const (*seg.hdr).nextents).add(1).cast();
             status_ok(seg_sr_init(
@@ -211,16 +211,16 @@ pub unsafe fn sift_rs_r3_seg_open(
             {
                 return Err(seg_corrupt(seg, c"Sections do not tile the stream.", err));
             }
-            status_ok(seg_dict_open(SegDictOpenArgs {
-                sr: &raw mut seg.sr,
-                hdr: seg.hdr,
-                f21: seg.fmt >= SIFT_SEGFMT_F21,
-                fmt11: seg.fmt >= SIFT_SEGFMT_FMT11,
-                track_slots: seg.fmt >= SIFT_SEGFMT_LIVEROWS && (ent.flags & SIFT_SEG_DIRTY) != 0,
+            status_ok(seg_dict_open(
+                &raw mut seg.sr,
+                seg.hdr,
+                seg.fmt >= SIFT_SEGFMT_F21,
+                seg.fmt >= SIFT_SEGFMT_FMT11,
+                seg.fmt >= SIFT_SEGFMT_LIVEROWS && (ent.flags & SIFT_SEG_DIRTY) != 0,
                 mcxt,
-                out: &raw mut seg.dict,
-                err: &mut *err,
-            }))?;
+                &raw mut seg.dict,
+                &mut *err,
+            ))?;
             seg_sr_release(&raw mut seg.sr);
             Ok(raw)
         })();

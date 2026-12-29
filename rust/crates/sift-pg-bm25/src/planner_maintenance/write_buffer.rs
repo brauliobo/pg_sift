@@ -179,31 +179,18 @@ pub(super) struct LinkLane {
     pub crossed: bool,
     pub buffer: i64,
 }
-pub(super) struct LinkLaneArgs {
-    pub(super) index: *mut HostRel,
-    pub(super) arg: *mut c_void,
-    pub(super) generation: u64,
-    pub(super) header: u64,
-    pub(super) size: u64,
-    pub(super) block: u64,
-    pub(super) lane: i64,
-    pub(super) buffer: i64,
-    pub(super) staged: bool,
-    pub(super) crossed: bool,
-}
+#[allow(clippy::too_many_arguments)]
 pub(super) fn link_lane(
-    LinkLaneArgs {
-        index,
-        arg,
-        generation,
-        header,
-        size,
-        block,
-        lane,
-        buffer,
-        staged,
-        mut crossed,
-    }: LinkLaneArgs,
+    index: *mut HostRel,
+    arg: *mut c_void,
+    generation: u64,
+    header: u64,
+    size: u64,
+    block: u64,
+    lane: i64,
+    buffer: i64,
+    staged: bool,
+    mut crossed: bool,
 ) -> Result<LinkLane, SiftError> {
     pg_try(|| unsafe {
         LinkLane {

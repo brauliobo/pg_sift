@@ -4,13 +4,13 @@ use crate::host::{check_interrupts, pg_mcxt_delete};
 use crate::kernels::sift_kern;
 use crate::liveness::seg_page_mask_live_rs;
 use crate::rank::terms::{
-    LeafAccumArgs, STAT_BMW_KID_SKIPS, STAT_BRIDGE_DOCMAP_SKIPS, kids_mask, kids_skip, leaf_accum,
-    term_block_tf, term_has, term_locate_bound, term_mask, zero_rows,
+    STAT_BMW_KID_SKIPS, STAT_BRIDGE_DOCMAP_SKIPS, kids_mask, kids_skip, leaf_accum, term_block_tf,
+    term_has, term_locate_bound, term_mask, zero_rows,
 };
 use crate::rank_abi::{
-    BlockMask, RankDeadkeysTightenArgs, RankSeg, RankWork, Ranker, SIFT_ATTR_TABLE,
-    rank_bridge_block_mask, rank_bridge_intersect_pages, rank_deadkeys_clear,
-    rank_deadkeys_tighten, rank_hitspill_end, rank_seek_eq_cand, rank_stat_inc, sum_margin,
+    BlockMask, RankSeg, RankWork, Ranker, SIFT_ATTR_TABLE, rank_bridge_block_mask,
+    rank_bridge_intersect_pages, rank_deadkeys_clear, rank_deadkeys_tighten, rank_hitspill_end,
+    rank_seek_eq_cand, rank_stat_inc, sum_margin,
 };
 use crate::seg_abi::{
     CSiftAttrBlock, CSiftAttrTest, CSiftDocChunk, SIFT_AT_EQ, SIFT_AT_GE, SIFT_AT_GT, SIFT_AT_IN,
@@ -159,23 +159,23 @@ unsafe fn tighten_dirty_block(
                                     out_b: &mut u8,
                                     wk: &mut RankWork|
                  -> Result<(), SiftStatus> {
-                    let st = rank_deadkeys_tighten(RankDeadkeysTightenArgs {
+                    let st = rank_deadkeys_tighten(
                         seg,
                         dc,
-                        b: b as i32,
+                        b as i32,
                         post_off,
-                        k1: p.bm.k1,
-                        bf: p.bm.b,
-                        field: c_int::from(l.field),
-                        cur_bound: eff_b,
-                        tm: &wk.tm,
-                        tmc: &raw mut wk.tmc,
-                        tf: tf_ptr,
-                        zero: wk.zero.as_ptr(),
-                        need_tf: need_out,
-                        out_bound: out_b,
+                        p.bm.k1,
+                        p.bm.b,
+                        c_int::from(l.field),
+                        eff_b,
+                        &wk.tm,
+                        &raw mut wk.tmc,
+                        tf_ptr,
+                        wk.zero.as_ptr(),
+                        need_out,
+                        out_b,
                         err,
-                    });
+                    );
                     if st != SiftStatus::Ok {
                         Err(st)
                     } else {
@@ -226,27 +226,16 @@ fn build_leaf_order_rest(r: &mut Ranker, nl: usize) -> usize {
     }
     n
 }
-struct ScoreMaskAndSelectArgs<'a0, 'a1, 'a2> {
-    p: &'a0 CSiftPlan,
-    rs: &'a1 mut RankSeg,
+#[allow(clippy::too_many_arguments)]
+unsafe fn score_mask_and_select(
+    p: &CSiftPlan,
+    rs: &mut RankSeg,
     nl: usize,
     b: usize,
     theta: f32,
     use_cand: bool,
-    wk: &'a2 mut RankWork,
+    wk: &mut RankWork,
     err: *mut SiftErrBuf,
-}
-unsafe fn score_mask_and_select(
-    ScoreMaskAndSelectArgs {
-        p,
-        rs,
-        nl,
-        b,
-        theta,
-        use_cand,
-        wk,
-        err,
-    }: ScoreMaskAndSelectArgs<'_, '_, '_>,
 ) -> Result<c_int, SiftStatus> {
     unsafe {
         let kern = &*sift_kern.load(AtomOrd::Acquire);
@@ -262,16 +251,7 @@ unsafe fn score_mask_and_select(
                     check_interrupts(err)?;
                 }
                 let sc_p = wk.scores.as_mut_ptr();
-                leaf_accum(LeafAccumArgs {
-                    p,
-                    rs,
-                    leaf: i,
-                    b,
-                    cand_in: mask_ptr,
-                    dst: sc_p,
-                    wk,
-                    err,
-                })?;
+                leaf_accum(p, rs, i, b, mask_ptr, sc_p, wk, err)?;
             }
         }
         Ok((kern.select_gt)(
@@ -284,31 +264,18 @@ unsafe fn score_mask_and_select(
         ))
     }
 }
-pub(crate) struct ScoreBlockRsArgs<'a0, 'a1> {
-    pub(crate) r: &'a0 mut Ranker,
-    pub(crate) s: usize,
-    pub(crate) g: *const SiftGrp,
-    pub(crate) fs: *const CSiftFilterSB,
-    pub(crate) bsb: *const CSiftTidBridgeSB,
-    pub(crate) dc: &'a1 CSiftDocChunk,
-    pub(crate) b: usize,
-    pub(crate) theta: f32,
-    pub(crate) live: u32,
-    pub(crate) err: *mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn score_block_rs(
-    ScoreBlockRsArgs {
-        r,
-        s,
-        g,
-        fs,
-        bsb,
-        dc,
-        b,
-        theta,
-        live,
-        err,
-    }: ScoreBlockRsArgs<'_, '_>,
+    r: &mut Ranker,
+    s: usize,
+    g: *const SiftGrp,
+    fs: *const CSiftFilterSB,
+    bsb: *const CSiftTidBridgeSB,
+    dc: &CSiftDocChunk,
+    b: usize,
+    theta: f32,
+    live: u32,
+    err: *mut SiftErrBuf,
 ) -> Result<c_int, SiftStatus> {
     unsafe {
         check_interrupts(err)?;
@@ -512,16 +479,7 @@ pub(crate) unsafe fn score_block_rs(
                 }
                 let res_ptr = &raw const wk.res;
                 let part_ptr = wk.part.as_mut_ptr();
-                leaf_accum(LeafAccumArgs {
-                    p,
-                    rs,
-                    leaf: r.ord[k] as usize,
-                    b,
-                    cand_in: res_ptr,
-                    dst: part_ptr,
-                    wk,
-                    err,
-                })?;
+                leaf_accum(p, rs, r.ord[k] as usize, b, res_ptr, part_ptr, wk, err)?;
                 let thr = (f64::from(theta) - r.rest[k] - f64::from(margin)) as f32;
                 if (kern.prune_gt)(
                     wk.res[0].as_mut_ptr(),
@@ -539,16 +497,7 @@ pub(crate) unsafe fn score_block_rs(
             } else {
                 let res_ptr = &raw const wk.res;
                 let part_ptr = wk.part.as_mut_ptr();
-                leaf_accum(LeafAccumArgs {
-                    p,
-                    rs,
-                    leaf: r.ord[n - 1] as usize,
-                    b,
-                    cand_in: res_ptr,
-                    dst: part_ptr,
-                    wk,
-                    err,
-                })?;
+                leaf_accum(p, rs, r.ord[n - 1] as usize, b, res_ptr, part_ptr, wk, err)?;
                 let is_canon = (1..n).all(|k| r.ord[k] >= r.ord[k - 1]);
                 if is_canon {
                     (kern.select_gt)(
@@ -577,30 +526,12 @@ pub(crate) unsafe fn score_block_rs(
                             let sl = usize::from(wk.slot[j]);
                             *cand_flat.add(sl / 64) |= 1u64 << (sl % 64);
                         }
-                        score_mask_and_select(ScoreMaskAndSelectArgs {
-                            p,
-                            rs,
-                            nl,
-                            b,
-                            theta,
-                            use_cand: true,
-                            wk,
-                            err,
-                        })?
+                        score_mask_and_select(p, rs, nl, b, theta, true, wk, err)?
                     }
                 }
             }
         } else {
-            score_mask_and_select(ScoreMaskAndSelectArgs {
-                p,
-                rs,
-                nl,
-                b,
-                theta,
-                use_cand: false,
-                wk,
-                err,
-            })?
+            score_mask_and_select(p, rs, nl, b, theta, false, wk, err)?
         };
         if dc.dirty || dead_hit {
             tighten_dirty_block(p, rs, dc, b, wk, err)?;
@@ -608,31 +539,18 @@ pub(crate) unsafe fn score_block_rs(
         Ok(nsel)
     }
 }
-pub(crate) struct RankSeekUnitPagesRsArgs<'a0, 'a1, 'a2> {
-    pub(crate) r: &'a0 mut Ranker,
-    pub(crate) s: usize,
-    pub(crate) gid: u32,
-    pub(crate) blk_mask: u32,
-    pub(crate) theta: f32,
-    pub(crate) fs: *const CSiftFilterSB,
-    pub(crate) bsb: *const CSiftTidBridgeSB,
-    pub(crate) gp: &'a1 mut *const SiftGrp,
-    pub(crate) pages: &'a2 mut [u64; 4],
-    pub(crate) err: *mut SiftErrBuf,
-}
+#[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn rank_seek_unit_pages_rs(
-    RankSeekUnitPagesRsArgs {
-        r,
-        s,
-        gid,
-        blk_mask,
-        theta,
-        fs,
-        bsb,
-        gp,
-        pages,
-        err,
-    }: RankSeekUnitPagesRsArgs<'_, '_, '_>,
+    r: &mut Ranker,
+    s: usize,
+    gid: u32,
+    blk_mask: u32,
+    theta: f32,
+    fs: *const CSiftFilterSB,
+    bsb: *const CSiftTidBridgeSB,
+    gp: &mut *const SiftGrp,
+    pages: &mut [u64; 4],
+    err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let p = &*r.plan;
@@ -716,14 +634,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
                     rank_stat_inc(STAT_BMW_KID_SKIPS, 1);
                     continue;
                 }
-                let mut ug_i = ptr::null();
-                status_ok(rank_seek_eq_cand(
-                    (*kid_ptr.add(i)).cast(),
-                    gid,
-                    cmask,
-                    &raw mut ug_i,
-                    err,
-                ))?;
+                let ug_i = rank_seek_eq_cand((*kid_ptr.add(i)).cast(), gid, cmask);
                 rs.ug[i] = ug_i;
                 if !ug_i.is_null() {
                     for (w, pw) in pages.iter_mut().enumerate() {
@@ -733,14 +644,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
             }
             have = (pages[0] | pages[1] | pages[2] | pages[3]) != 0;
         } else {
-            let mut g = ptr::null();
-            status_ok(rank_seek_eq_cand(
-                rs.root.cast(),
-                gid,
-                cmask,
-                &raw mut g,
-                err,
-            ))?;
+            let g = rank_seek_eq_cand(rs.root.cast(), gid, cmask);
             *gp = g;
             have = !g.is_null();
             if have {
