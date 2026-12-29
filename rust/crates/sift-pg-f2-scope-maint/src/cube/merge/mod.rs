@@ -53,7 +53,7 @@ const LAYOUT_FLAGS: u32 = SIFT_SMETA_TOPK_WIDE
     | SIFT_SMETA_LIST_CUBE;
 const MERGE_SEC_WIN_BYTES: u64 = 16 * 1024;
 const MERGE_SEC_WIN_SLACK: u64 = 2 * 1024;
-use crate::f2::cube::common::{SIFT_ENT_MONTH_MAP_MIN_ROWS, SIFT_ENT_MONTH_MIN_ROWS};
+use crate::f2::cube::common::em_min_rows;
 #[inline]
 pub(crate) unsafe fn scope_root_at(
     m: *const SiftScopeMetaC,

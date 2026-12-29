@@ -207,12 +207,6 @@ pub unsafe fn sift_rs_part_blocked_decompress_all(
                     STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
                 } else {
                     decode_one_block(rel, part, sr, dr, b, at)?;
-                    blk_cache::insert_block(
-                        rel,
-                        *key,
-                        dst_slice.to_vec().into_boxed_slice(),
-                        budget,
-                    );
                 }
             } else {
                 decode_one_block(rel, part, sr, dr, b, at)?;

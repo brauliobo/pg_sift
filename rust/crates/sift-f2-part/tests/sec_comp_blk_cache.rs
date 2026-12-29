@@ -111,3 +111,28 @@ fn sfbs_cache_invalidates_by_rel_hash_and_part_gen() {
     assert!(cache.is_empty());
     assert_eq!(cache.total_bytes(), 0);
 }
+
+#[test]
+fn sfbs_cache_tracks_oldest_tick_and_evict_one() {
+    let mut cache = SfbsBlockCache::new();
+    let budget = 4 * 64;
+    assert_eq!(cache.oldest_tick(), u64::MAX);
+    assert!(!cache.evict_one());
+
+    cache.insert_tick(key(1, 1, 0), 101, vec![0xAA; 64].into_boxed_slice(), budget, 10);
+    cache.insert_tick(key(1, 1, 1), 101, vec![0xBB; 64].into_boxed_slice(), budget, 20);
+    assert_eq!(cache.oldest_tick(), 10);
+
+    // Reading blk 0 moves it to MRU and updating head tick leaves blk 1 as oldest.
+    let mut out = [0u8; 4];
+    assert!(cache.get_slice(&key(1, 1, 0), 0, &mut out, budget));
+    cache.set_head_tick(30);
+    assert_eq!(cache.oldest_tick(), 20);
+
+    assert!(cache.evict_one());
+    assert_eq!(cache.len(), 1);
+    assert_eq!(cache.oldest_tick(), 30);
+    assert!(cache.evict_one());
+    assert!(cache.is_empty());
+    assert_eq!(cache.oldest_tick(), u64::MAX);
+}

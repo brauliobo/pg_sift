@@ -18,7 +18,7 @@ use crate::f2::cube::build_l1::{
     sift_rs_f2a_sbld_encode_l1_node, sift_rs_f2a_sbld_fold_l1_to_l2, sift_sbld_release_open_l1,
 };
 use crate::f2::cube::build_time::sift_rs_f2a_sbld_time_cut;
-use crate::f2::cube::common::SIFT_ENT_MONTH_MAP_MIN_ROWS;
+use crate::f2::cube::common::em_min_rows;
 use crate::f2::cube::cube::{
     scube_init_group_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge_cube,
     sift_scube_free, sift_smonth_init,
@@ -212,8 +212,8 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
             if !sp.map_meas.is_null() && *sp.map_meas.cast::<u16>() > 0 {
                 (*em).map_sparse = true;
                 if sp.nrows > 0 {
-                    (*em).max_entries =
-                        (sp.nrows / SIFT_ENT_MONTH_MAP_MIN_ROWS).min(u64::from(u32::MAX)) as u32;
+                    let min_rows = em_min_rows(true, (*em).shape.ndims);
+                    (*em).max_entries = (sp.nrows / min_rows).min(u64::from(u32::MAX)) as u32;
                 }
             }
             if !sp.em_dropped.is_null() {

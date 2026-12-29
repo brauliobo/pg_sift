@@ -20,6 +20,7 @@ pub mod prune;
 pub mod rdep;
 pub mod rel_view;
 pub mod sec_comp;
+pub mod sec_comp_cache;
 pub mod store;
 pub mod tid;
 pub mod tid_locate;

@@ -178,11 +178,11 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
             {
                 sift_rowbuf_free(rows.cast())
             };
+            sift_mem_release_os(budget as usize);
             let nr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_r3_rowbuf_new_named(spec, c"sift f2 rowbuf".as_ptr(), output, eb)
             })?;
             *new_rows_out = nr.cast();
-            sift_mem_release_os(budget as usize);
             Ok(())
         })()
     }

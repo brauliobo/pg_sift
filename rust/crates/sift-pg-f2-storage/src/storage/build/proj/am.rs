@@ -34,7 +34,7 @@ unsafe fn sift_r3_pa_rowbuf_new_try(
     }
 }
 unsafe fn sift_r3_pa_rowbuf_sort_try(
-    rb: *mut c_void,
+    rb: *mut CRowBuf,
     layout: *const c_void,
 ) -> Result<(), SiftError> {
     unsafe { crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(rb.cast(), layout.cast()) };
@@ -68,7 +68,7 @@ unsafe fn sift_r3_pa_rowbuf_row(
     }
 }
 unsafe fn sift_r3_pa_rowbuf_add_try(
-    rb: *mut c_void,
+    rb: *mut CRowBuf,
     tid: u64,
     xmin: u32,
     key: *const u8,
@@ -254,7 +254,7 @@ fn spill_run_impl(
     unsafe {
         let mut sp = ptr::null_mut();
         sift_r3_pa_spool_new_try(0, &mut sp)?;
-        sift_r3_pa_rowbuf_sort_try(*rows, layout)?;
+        sift_r3_pa_rowbuf_sort_try((*rows).cast(), layout)?;
         let mut n = 0;
         let mut _mem = 0u64;
         sift_r3_pa_rowbuf_info((*rows).cast(), &mut n, &mut _mem);
@@ -288,8 +288,8 @@ fn spill_run_impl(
         });
         sift_r3_proj_rowbuf_free(*rows);
         *rows = ptr::null_mut();
-        host_result!(sift_r3_pa_rowbuf_new_try(layout, rows))?;
         sift_r3_pa_mem_release(budget);
+        host_result!(sift_r3_pa_rowbuf_new_try(layout, rows))?;
         Ok(())
     }
 }
@@ -376,13 +376,13 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 let mut cur_n = 0;
                 let mut cur_mem = 0u64;
                 sift_r3_pa_rowbuf_info(rows.cast(), &mut cur_n, &mut cur_mem);
-                let run_mem = (runs.len() as u64).saturating_mul(65536);
+                let run_mem = (runs.len() as u64).saturating_mul(16384);
                 let scan_budget = budget.saturating_sub(run_mem).max(budget / 2);
                 if cur_n > 0 && cur_mem >= scan_budget {
                     spill_run_impl(&mut rows, layout, &kinds, budget, &mut runs)?;
                 }
                 sift_r3_pa_rowbuf_add_try(
-                    rows,
+                    rows.cast(),
                     tid,
                     FROZEN_TRANSACTION_ID,
                     key.as_ptr(),
@@ -411,7 +411,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     }
                 }
                 heap_m.build();
-                let run_mem = (runs.len() as u64).saturating_mul(65536);
+                let run_mem = (runs.len() as u64).saturating_mul(16384);
                 let merge_budget = budget.saturating_sub(run_mem).max(budget / 4);
                 while let Some(idx) = heap_m.peek_min() {
                     let mut cur_n = 0;
@@ -430,7 +430,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     }
                     let run = &mut runs[idx];
                     sift_r3_pa_rowbuf_add_try(
-                        rows,
+                        rows.cast(),
                         run.tid,
                         FROZEN_TRANSACTION_ID,
                         run.key.as_ptr(),
@@ -458,6 +458,11 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                     &mut part_gen,
                     budget,
                 )?;
+            }
+            if !rows.is_null() {
+                sift_r3_proj_rowbuf_free(rows);
+                rows = ptr::null_mut();
+                sift_r3_pa_mem_release(budget);
             }
             sift_r3_pa_write_finish_try(
                 build,
