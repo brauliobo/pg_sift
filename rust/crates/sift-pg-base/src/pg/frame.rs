@@ -37,8 +37,9 @@ unsafe fn pg_rs_call_raw(
 #[inline(never)]
 unsafe fn pg_result_raise_err(frame_ptr: *mut CSiftFfiFrame, e: sift_host::SiftError) -> ! {
     let mut eb = SiftErrBuf::zero();
-    // SAFETY: `eb` is initialized and writable; `sift_pg_raise_status` diverges.
+    // SAFETY: `eb` is initialized and writable; drop `e` before `sift_pg_raise_status` diverges.
     let st = unsafe { crate::guard::write_error(&raw mut eb, &e) };
+    drop(e);
     unsafe { sift_pg_raise_status(frame_ptr.cast(), st, &raw const eb) };
 }
 
