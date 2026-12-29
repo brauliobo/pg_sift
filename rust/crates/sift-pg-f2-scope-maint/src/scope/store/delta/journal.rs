@@ -16,10 +16,12 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
+use sift_abi::pg::PG_MAX_ALLOC_SIZE;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_journal::{
     SIFT_SCOPE_DELTA_MAGIC, SIFT_SCOPE_DELTA_VER, SIFT_SCOPE_DJ_KNOWN_FLAGS, SIFT_SCOPE_DJ_LZ4,
-    SIFT_SCOPE_DJ_OUT_OF_LINE, SIFT_SCOPE_DJ_ZSTD, dj_needs_out_of_line, dj_write_exceeds_budget,
+    SIFT_SCOPE_DJ_MAX_RAW_BYTES, SIFT_SCOPE_DJ_OUT_OF_LINE, SIFT_SCOPE_DJ_ZSTD,
+    dj_needs_out_of_line, dj_write_exceeds_budget,
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
@@ -58,6 +60,9 @@ fn decode_dj_payload_palloc(
     hdr: &CScopeDeltaJournalHdr,
 ) -> Result<*mut u8, SiftError> {
     unsafe {
+        if hdr.raw_len == 0 || u64::from(hdr.raw_len) > PG_MAX_ALLOC_SIZE as u64 {
+            return Ok(ptr::null_mut());
+        }
         let raw_len = hdr.raw_len as usize;
         let raw_ptr = host_palloc(raw_len, false)?.cast::<u8>();
         let hdr_sz = size_of::<CScopeDeltaJournalHdr>() as u64;
@@ -220,7 +225,7 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
     wrote_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        if raw.is_null() || raw_len == 0 {
+        if raw.is_null() || raw_len == 0 || u64::from(raw_len) > SIFT_SCOPE_DJ_MAX_RAW_BYTES {
             *wrote_out = false;
             return Ok(());
         }

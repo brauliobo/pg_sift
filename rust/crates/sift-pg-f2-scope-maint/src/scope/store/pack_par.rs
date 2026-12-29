@@ -611,3 +611,189 @@ pub(crate) fn sift_rs_f2b_pack_subs_to(
 pub(crate) fn sift_scope_pack_par_ready(nitems: u32) -> bool {
     sift_f2b_hook_pack_threads(nitems) >= 2
 }
+
+#[derive(Copy, Clone, Default)]
+pub(crate) struct PackedOptSub {
+    pub(crate) crc: u32,
+    pub(crate) clen: u32,
+    pub(crate) compressed: bool,
+}
+
+#[derive(Copy, Clone)]
+pub(crate) struct OptPackItem {
+    pub(crate) ent_idx: usize,
+    pub(crate) raw_off: usize,
+    pub(crate) raw_len: u32,
+}
+
+pub(crate) struct OptPackBatch {
+    raw: Vec<u8>,
+    slots: Vec<u8>,
+    subs: Vec<PackedOptSub>,
+    items: Vec<OptPackItem>,
+    cap: usize,
+    max_slots: usize,
+    nthreads: i32,
+}
+
+impl OptPackBatch {
+    pub(crate) fn new(total_ents: u32, max_block_bytes: usize) -> Self {
+        let cap = unsafe { sift_host_colz_bound(SIFT_CC_ALG_ZSTD, max_block_bytes) }
+            .max(max_block_bytes);
+        let budget = sift_f2b_hook_pack_budget().min(SIFT_SCOPE_PACK_WINDOW_MAX);
+        let meta = size_of::<PackedOptSub>() + size_of::<OptPackItem>();
+        let wsubs = sift_f2_scope_store::chunk_wire::opt_pack_window_slots(
+            total_ents.max(1),
+            budget,
+            max_block_bytes,
+            cap,
+            meta,
+        );
+        let nthreads = sift_f2b_hook_pack_threads(wsubs);
+        Self {
+            raw: Vec::new(),
+            slots: Vec::new(),
+            subs: Vec::new(),
+            items: Vec::with_capacity(wsubs as usize),
+            cap,
+            max_slots: wsubs as usize,
+            nthreads,
+        }
+    }
+
+    #[inline]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    #[inline]
+    pub(crate) fn is_full(&self) -> bool {
+        self.items.len() >= self.max_slots
+    }
+
+    pub(crate) fn push_read(
+        &mut self,
+        raw_obj: *const CSiftScopeSection,
+        abs_off: u64,
+        ent_idx: usize,
+        raw_len: u32,
+    ) -> Result<(), SiftError> {
+        let raw_off = self.raw.len();
+        self.raw.resize(raw_off + raw_len as usize, 0);
+        par_raw_read(
+            raw_obj,
+            abs_off,
+            &mut self.raw[raw_off..raw_off + raw_len as usize],
+        )?;
+        self.items.push(OptPackItem {
+            ent_idx,
+            raw_off,
+            raw_len,
+        });
+        Ok(())
+    }
+
+    pub(crate) fn flush<S, E>(
+        &mut self,
+        level: i32,
+        skip_compress: S,
+        mut emit: E,
+    ) -> Result<(), SiftError>
+    where
+        S: Fn(usize, u32, u32) -> bool + Sync,
+        E: FnMut(usize, &[u8], Option<&[u8]>, PackedOptSub) -> Result<(), SiftError>,
+    {
+        if self.items.is_empty() {
+            return Ok(());
+        }
+        let n = self.items.len();
+        let slots_len = n * self.cap;
+        if self.slots.len() < slots_len {
+            self.slots.resize(slots_len, 0);
+        }
+        if self.subs.len() < n {
+            self.subs.resize(n, PackedOptSub::default());
+        }
+        let raw_ptr = self.raw.as_ptr();
+        let items_ptr = self.items.as_ptr();
+        let slots_ptr = self.slots.as_mut_ptr();
+        let subs_ptr = self.subs.as_mut_ptr();
+        let cap = self.cap;
+        let queue = PackQueue::new();
+        let workers = self.nthreads.min(n as i32);
+        unsafe {
+            queue.run(n as u32, workers, |_thread, k| {
+                let ku = k as usize;
+                let item = *items_ptr.add(ku);
+                let rlen = item.raw_len as usize;
+                let rptr = raw_ptr.add(item.raw_off);
+                let crc = crc32c(opt_slice(rptr, rlen));
+                if skip_compress(item.ent_idx, item.raw_len, crc) {
+                    *subs_ptr.add(ku) = PackedOptSub {
+                        crc,
+                        clen: 0,
+                        compressed: false,
+                    };
+                    return;
+                }
+                let mut clen = 0usize;
+                let mut eb = SiftErrBuf::default();
+                let zst = sift_host_zstd_compress(
+                    rptr,
+                    rlen,
+                    level,
+                    slots_ptr.add(ku * cap),
+                    cap,
+                    &mut clen,
+                    &mut eb,
+                );
+                let out_clen = if zst == SiftStatus::Ok && clen > 0 && clen < rlen {
+                    clen as u32
+                } else {
+                    0
+                };
+                *subs_ptr.add(ku) = PackedOptSub {
+                    crc,
+                    clen: out_clen,
+                    compressed: true,
+                };
+            })?;
+        }
+        for k in 0..n {
+            let item = self.items[k];
+            let sub = self.subs[k];
+            let raw_sl = &self.raw[item.raw_off..item.raw_off + item.raw_len as usize];
+            let comp_sl = (sub.compressed && sub.clen > 0)
+                .then(|| &self.slots[k * cap..k * cap + sub.clen as usize]);
+            emit(item.ent_idx, raw_sl, comp_sl, sub)?;
+        }
+        self.items.clear();
+        self.raw.clear();
+        Ok(())
+    }
+}
+
+pub(crate) fn compress_opt_block_zstd<'a>(
+    raw: &[u8],
+    level: i32,
+    buf: &'a mut Vec<u8>,
+) -> Option<&'a [u8]> {
+    let bound = unsafe { sift_host_colz_bound(SIFT_CC_ALG_ZSTD, raw.len()) }.max(raw.len());
+    if buf.len() < bound {
+        buf.resize(bound, 0);
+    }
+    let mut clen = 0usize;
+    let mut eb = SiftErrBuf::default();
+    let zst = unsafe {
+        sift_host_zstd_compress(
+            raw.as_ptr(),
+            raw.len(),
+            level,
+            buf.as_mut_ptr(),
+            bound,
+            &mut clen,
+            &mut eb,
+        )
+    };
+    (zst == SiftStatus::Ok && clen > 0 && clen < raw.len()).then_some(&buf[..clen])
+}

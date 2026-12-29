@@ -47,6 +47,7 @@ pub mod pcontrib_order;
 pub mod pool;
 pub mod read_mask;
 pub mod run_merge;
+pub mod sec_hdr_cache;
 pub mod shape;
 pub mod wire;
 mod wire_cur;

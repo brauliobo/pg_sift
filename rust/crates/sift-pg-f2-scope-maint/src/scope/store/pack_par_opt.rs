@@ -1,6 +1,6 @@
 use super::pack_par::{
-    PackQueue, PackWindow, PackedSub, SIFT_CC_ALG_ZSTD, emit_sub, pack_slots, par_raw_read,
-    run_pack_window, sift_f2b_hook_pack_threads,
+    OptPackBatch, PackQueue, PackWindow, PackedSub, SIFT_CC_ALG_ZSTD, compress_opt_block_zstd,
+    emit_sub, pack_slots, par_raw_read, run_pack_window, sift_f2b_hook_pack_threads,
 };
 use super::{
     CScopePlaneSpan, CSiftScopeSection, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, SIFT_SCOPE_EXTENT_BIT,
@@ -10,10 +10,7 @@ use crate::c::{sift_host_alloc, sift_host_colz_bound, sift_host_realloc};
 use crate::f2::consts::{
     SIFT_OPT_DIR_MAGIC, SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_VER, SIFT_OPT_STREAM_VER_V2,
 };
-use crate::scope::store::chunk::part_pack::{
-    CScopeOptSubEntry, sift_rs_f2b_opt_compress_sub, sift_rs_f2b_opt_prepare_sub,
-    sift_rs_f2b_opt_read_old_ents,
-};
+use crate::scope::store::chunk::part_pack::{CScopeOptSubEntry, sift_rs_f2b_opt_read_old_ents};
 use crate::scope::store::chunk::planes_io::{
     le_u16, le_u32, le_u64, sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused,
     sift_f2b_hook_write_meta,
@@ -526,82 +523,130 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
         );
         let marker = SIFT_SCOPE_OPT_VAR_BIT;
         super::write_scope_data(out, (&raw const marker).cast(), 4)?;
-        let mut raw_buf = ptr::null_mut();
-        let mut raw_cap = 0usize;
         let mut comp_buf: *mut u8 = ptr::null_mut();
         let mut comp_cap = 0usize;
-        for (i, ent) in ents.iter_mut().enumerate() {
+        let mut fallback_comp: Vec<u8> = Vec::new();
+        let mut batch = OptPackBatch::new(ents.len() as u32, max_sub as usize);
+        let flush_batch = |batch: &mut OptPackBatch,
+                           ents: &mut [CScopeOptSubEntry],
+                           comp_buf: &mut *mut u8,
+                           comp_cap: &mut usize,
+                           fallback_comp: &mut Vec<u8>|
+         -> Result<(), SiftError> {
+            batch.flush(
+                level,
+                |idx, rlen, crc| {
+                    old_ents
+                        .get(idx)
+                        .is_some_and(|oe| oe.raw_len == rlen && oe.crc == crc)
+                },
+                |idx, raw_sl, comp_sl, sub| {
+                    let ent = &mut ents[idx];
+                    ent.crc = sub.crc;
+                    ent.blob_off = super::scope_write_meta(out).0 - base_off;
+                    let mut reused = false;
+                    if let Some(&oe) = old_ents.get(idx)
+                        && oe.raw_len == ent.raw_len
+                        && oe.crc == sub.crc
+                    {
+                        if opt_try_cow_reuse(out, base_off, ent, oe, old_blob_off, old_blob_len)? {
+                            return Ok(());
+                        }
+                        sift_rs_f2b_opt_copy_old_sub(
+                            old_ctree,
+                            out,
+                            ent,
+                            &raw const oe,
+                            old_blob_off,
+                            old_blob_len,
+                            comp_buf,
+                            comp_cap,
+                            &mut reused,
+                        )?;
+                    }
+                    if !reused {
+                        let comp = if sub.compressed {
+                            comp_sl
+                        } else {
+                            compress_opt_block_zstd(raw_sl, level, fallback_comp)
+                        };
+                        if let Some(c) = comp
+                            && !c.is_empty()
+                            && c.len() < raw_sl.len()
+                        {
+                            super::scope_write_bytes(out, c)?;
+                            ent.comp_len = c.len() as u32;
+                        } else {
+                            super::scope_write_bytes(out, raw_sl)?;
+                            ent.comp_len = (raw_sl.len() as u32) | SIFT_SCOPE_OPT_RAW_BIT;
+                        }
+                    }
+                    crate::scope::store::chunk::opt_pack::mark_opt_sub_range(
+                        out,
+                        base_off,
+                        ent.blob_off,
+                    )
+                },
+            )
+        };
+        for i in 0..ents.len() {
             crate::pg::check_interrupts()?;
-            let rlen = ent.raw_len;
+            let rlen = ents[i].raw_len;
+            let raw_off = ents[i].raw_off;
             if has_mark_reused
                 && let Some(&oe) = old_ents.get(i)
                 && oe.raw_len == rlen
             {
                 let same = crate::cube::pool::sift_scpool_find_source(
                     raw_obj.cast(),
-                    start + ent.raw_off,
+                    start + raw_off,
                     u64::from(rlen),
                     old_ctree.cast(),
                 ) == Some(old_raw_off + oe.raw_off);
-                if same && opt_try_cow_reuse(out, base_off, ent, oe, old_blob_off, old_blob_len)? {
-                    continue;
+                if same {
+                    if !batch.is_empty() {
+                        flush_batch(
+                            &mut batch,
+                            &mut ents,
+                            &mut comp_buf,
+                            &mut comp_cap,
+                            &mut fallback_comp,
+                        )?;
+                    }
+                    if opt_try_cow_reuse(
+                        out,
+                        base_off,
+                        &mut ents[i],
+                        oe,
+                        old_blob_off,
+                        old_blob_len,
+                    )? {
+                        continue;
+                    }
                 }
             }
-            let mut crc = 0u32;
-            sift_rs_f2b_opt_prepare_sub(
-                out,
-                base_off,
-                ent,
-                raw_obj,
-                start + ent.raw_off,
-                &mut raw_buf,
-                &mut raw_cap,
-                &mut crc,
+            batch.push_read(raw_obj, start + raw_off, i, rlen)?;
+            if batch.is_full() {
+                flush_batch(
+                    &mut batch,
+                    &mut ents,
+                    &mut comp_buf,
+                    &mut comp_cap,
+                    &mut fallback_comp,
+                )?;
+            }
+        }
+        if !batch.is_empty() {
+            flush_batch(
+                &mut batch,
+                &mut ents,
+                &mut comp_buf,
+                &mut comp_cap,
+                &mut fallback_comp,
             )?;
-            let mut reused = false;
-            if let Some(&oe) = old_ents.get(i)
-                && oe.raw_len == rlen
-                && oe.crc == crc
-            {
-                if opt_try_cow_reuse(out, base_off, ent, oe, old_blob_off, old_blob_len)? {
-                    continue;
-                }
-                sift_rs_f2b_opt_copy_old_sub(
-                    old_ctree,
-                    out,
-                    ent,
-                    &raw const oe,
-                    old_blob_off,
-                    old_blob_len,
-                    &mut comp_buf,
-                    &mut comp_cap,
-                    &mut reused,
-                )?;
-            }
-            if !reused {
-                sift_rs_f2b_opt_compress_sub(
-                    out,
-                    ent,
-                    raw_buf,
-                    rlen,
-                    level,
-                    &mut comp_buf,
-                    &mut comp_cap,
-                )?;
-            }
-            let mut cur_len = 0u64;
-            sift_f2b_hook_write_meta(
-                out,
-                &mut cur_len,
-                &mut has_mark,
-                &mut has_mark_reused,
-                &mut _rr,
-            );
-            crate::scope::store::chunk::opt_pack::mark_opt_sub_range(out, base_off, ent.blob_off)?;
         }
         let cnt = ents.len() as u32;
         crate::scope::store::chunk::opt_pack::finish_opt_entries(out, &ents, cnt)?;
-        host_pfree(raw_buf);
         host_pfree(comp_buf);
         let mut final_len = 0u64;
         sift_f2b_hook_write_meta(

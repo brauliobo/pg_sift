@@ -95,11 +95,12 @@ pub fn sift_rs_f2a_emit_stream_key_begin(
     s.key_l1_count = 0;
     Ok(())
 }
-pub unsafe fn sift_rs_f2a_emit_stream_stitch_l1_desc(
+unsafe fn stitch_l1_desc_with_dayindex(
     st: *mut SiftEmitStreamState,
     d: *const SiftScopeL1NodeC,
     hi: u32,
     need_off64: bool,
+    dayindex_entry: sift_f2_cube::l1_dayindex::L1DayIndexEntry,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let s = &mut *st;
@@ -117,8 +118,26 @@ pub unsafe fn sift_rs_f2a_emit_stream_stitch_l1_desc(
             }
             sift_rs_f2a_scpool_append(&mut s.l1_hi_pool, ptr::from_ref(&hi).cast(), 4)?;
         }
+        if !s.shard_mode {
+            s.l1_dayindex.push(dayindex_entry);
+        }
         s.nnodes += 1;
         Ok(())
+    }
+}
+pub unsafe fn sift_rs_f2a_emit_stream_stitch_l1_desc(
+    st: *mut SiftEmitStreamState,
+    d: *const SiftScopeL1NodeC,
+    hi: u32,
+    need_off64: bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let dr = &*d;
+        let entry = sift_f2_cube::l1_dayindex::l1_dayindex_conservative_entry(
+            dr.day_len > 0,
+            dr.excl_len > 0,
+        );
+        stitch_l1_desc_with_dayindex(st, d, hi, need_off64, entry)
     }
 }
 pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
@@ -144,7 +163,16 @@ pub unsafe fn sift_rs_f2a_emit_stream_l1_node(
             &mut hi,
             &mut s.l1_off64,
         )?;
-        sift_rs_f2a_emit_stream_stitch_l1_desc(st, &d, hi, s.l1_off64)?;
+        let entry = if !s.shard_mode {
+            let mut cache = (s.l1_dayindex_src_meta, s.l1_dayindex_src_sec);
+            let e = compute_l1_dayindex_entry(&*nr, Some(&mut cache));
+            s.l1_dayindex_src_meta = cache.0;
+            s.l1_dayindex_src_sec = cache.1;
+            e
+        } else {
+            sift_f2_cube::l1_dayindex::L1DayIndexEntry::empty()
+        };
+        stitch_l1_desc_with_dayindex(st, &d, hi, s.l1_off64, entry)?;
         s.key_l1_count += 1;
         if (s.key_l1_count & 15) == 0 || s.key_l1_count == 1 {
             s.sample_peak();

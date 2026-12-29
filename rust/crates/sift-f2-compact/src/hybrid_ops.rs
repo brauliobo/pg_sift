@@ -771,3 +771,66 @@ pub fn compute_emit_dir_layout(grans: &[EmitGranSummary], in_ngranules: &[u32]) 
         all_concat: source == in_ngranules.len() as i32,
     }
 }
+
+/// Disposition for a remapped pass granule during hybrid compaction.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum HybridRemapStore {
+    /// Keep the remapped record buffer in memory (`og.rec`).
+    CacheInMem,
+    /// Spill the remapped record sequentially to a temporary `BufFile` and free `tmp_rec`.
+    SpillToFile,
+}
+
+/// Decide whether to cache a remapped pass granule in memory or spill it to a
+/// temporary file (75% memory-budget threshold: `mem_used < (budget * 3) / 4`).
+#[inline]
+pub const fn hybrid_remap_store_policy(
+    has_mem_tracker: bool,
+    mem_used: usize,
+    budget: usize,
+) -> HybridRemapStore {
+    if has_mem_tracker && mem_used < (budget.saturating_mul(3)) / 4 {
+        HybridRemapStore::CacheInMem
+    } else {
+        HybridRemapStore::SpillToFile
+    }
+}
+
+/// PG `BufFile` physical segment size is 1 GiB (`MAX_PHYSICAL_FILESIZE = 1 << 30`).
+pub const HYBRID_BUFFILE_SEG_SHIFT: u32 = 30;
+pub const HYBRID_BUFFILE_SEG_MASK: u64 = (1u64 << HYBRID_BUFFILE_SEG_SHIFT) - 1;
+
+/// Sequential spill offset tracker for remapped pass granules.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct HybridSpillCursor {
+    pub next_off: u64,
+    pub granules_spilled: u32,
+}
+
+impl HybridSpillCursor {
+    #[inline]
+    pub const fn new() -> Self {
+        Self {
+            next_off: 0,
+            granules_spilled: 0,
+        }
+    }
+
+    /// Reserve `data_len` sequential bytes and return the starting offset.
+    #[inline]
+    pub fn alloc(&mut self, data_len: u32) -> u64 {
+        let off = self.next_off;
+        self.next_off = self.next_off.saturating_add(u64::from(data_len));
+        self.granules_spilled = self.granules_spilled.saturating_add(1);
+        off
+    }
+
+    /// Split a sequential byte offset into PostgreSQL `BufFileSeek` `(fileno, offset)`.
+    #[inline]
+    pub const fn seek_pos(off: u64) -> (i32, i64) {
+        (
+            (off >> HYBRID_BUFFILE_SEG_SHIFT) as i32,
+            (off & HYBRID_BUFFILE_SEG_MASK) as i64,
+        )
+    }
+}

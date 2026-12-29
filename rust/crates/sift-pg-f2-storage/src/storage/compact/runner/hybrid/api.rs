@@ -54,6 +54,7 @@ use crate::storage::compact::runner::pg_try::{
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_f2_compact::hybrid_ops::{HybridRemapStore, hybrid_remap_store_policy};
 use sift_host::SiftError;
 use sift_pg_base::abi::engine::CMemTracker;
 use sift_pg_base::guard::opt_slice;
@@ -258,6 +259,17 @@ unsafe fn decode_rewrites(
         Ok(true)
     }
 }
+unsafe fn close_hybrid_spill(hx: *mut CSiftHybridCtx) {
+    unsafe {
+        let f = (*hx).spill_file;
+        if !f.is_null() {
+            (*hx).spill_file = ptr::null_mut();
+            (*hx).spill_pos = 0;
+            sift_pg_base::c::sift_host_buffile_close(f);
+        }
+    }
+}
+
 unsafe fn grow_out_grans(
     out: *mut CSiftHybridOutGran,
     cap: &mut u32,
@@ -392,14 +404,20 @@ unsafe fn interleave_side(
                 ptr::copy_nonoverlapping(tix_src, (&raw mut og.tix).cast::<u8>(), 24);
                 og.key_lo[..kb].copy_from_slice(&it.lo[..kb]);
                 og.key_hi[..kb].copy_from_slice(&it.hi[..kb]);
-                let cache_rec = !h.mem.is_null() && {
-                    let budget = (*h.mem.cast::<CMemTracker>()).budget;
-                    sift_mem_used(h.mem.cast()) < (budget * 3) / 4
-                };
-                let (rec_out, res_out) = if cache_rec {
-                    (&raw mut og.rec, res)
+                let (has_mem, mem_used, budget) = if !h.mem.is_null() {
+                    (
+                        true,
+                        sift_mem_used(h.mem.cast()),
+                        (*h.mem.cast::<CMemTracker>()).budget,
+                    )
                 } else {
-                    (ptr::null_mut(), ptr::null_mut())
+                    (false, 0, 0)
+                };
+                let store = hybrid_remap_store_policy(has_mem, mem_used, budget);
+                let mut tmp_rec: *mut c_char = ptr::null_mut();
+                let rec_out = match store {
+                    HybridRemapStore::CacheInMem => &raw mut og.rec,
+                    HybridRemapStore::SpillToFile => &raw mut tmp_rec,
                 };
                 og.remapped = sift_hybrid_remap_pass_granule(
                     hx,
@@ -408,8 +426,27 @@ unsafe fn interleave_side(
                     &mut og.gd,
                     &mut og.tid_end,
                     rec_out,
-                    res_out,
+                    res,
                 );
+                if og.remapped && store == HybridRemapStore::SpillToFile && !tmp_rec.is_null() {
+                    if (*hx).spill_file.is_null() {
+                        (*hx).spill_file = sift_pg_base::pg::server::BufFileCreateTemp(false);
+                        (*hx).spill_pos = 0;
+                    }
+                    let off = (*hx).spill_pos;
+                    let data_len = og.gd.data_len as usize;
+                    if data_len > 0 {
+                        sift_pg_base::pg::server::BufFileWrite(
+                            (*hx).spill_file,
+                            tmp_rec.cast(),
+                            data_len,
+                        );
+                    }
+                    (*hx).spill_pos = off + u64::from(og.gd.data_len);
+                    og.spilled = true;
+                    og.spill_off = off;
+                    pg_free(tmp_rec);
+                }
                 if !og.remapped {
                     og.tid_end = *inp.tid_end.add(it.g as usize);
                 }
@@ -676,9 +713,11 @@ pub unsafe fn sift_compact_hybrid_write(
                             );
                         })?;
                     }
+                    close_hybrid_spill(hx_ptr);
                 }
                 Ok(())
             })();
+            close_hybrid_spill(hx_ptr);
             if let Err(err) = emit_res {
                 sift_f2d_mcxt_switch(old);
                 sift_f2c_interrupts_hold(true);

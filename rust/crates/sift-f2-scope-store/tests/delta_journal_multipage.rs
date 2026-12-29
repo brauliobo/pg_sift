@@ -4,10 +4,12 @@
 //! - 15% auto-compaction threshold and `> 64 MiB` rejection
 
 use sift_f2_scope_store::delta_journal::{
-    SIFT_SCOPE_DELTA_MAGIC, SIFT_SCOPE_DELTA_VER, SIFT_SCOPE_DJ_HDR_LEN, SIFT_SCOPE_DJ_INLINE_CAP,
-    SIFT_SCOPE_DJ_LZ4, SIFT_SCOPE_DJ_MAX_BYTES, SIFT_SCOPE_DJ_OUT_OF_LINE, SIFT_SCOPE_DJ_ZSTD,
-    ScopeDeltaJournalHeader, dj_effective_base_nbytes, dj_max_journal_bytes, dj_needs_out_of_line,
-    dj_should_compact, dj_write_exceeds_budget,
+    BoundedDeltaBuf, SIFT_SCOPE_DELTA_MAGIC, SIFT_SCOPE_DELTA_VER, SIFT_SCOPE_DJ_HDR_LEN,
+    SIFT_SCOPE_DJ_INLINE_CAP, SIFT_SCOPE_DJ_LZ4, SIFT_SCOPE_DJ_MAX_BYTES,
+    SIFT_SCOPE_DJ_MAX_RAW_BYTES, SIFT_SCOPE_DJ_OUT_OF_LINE, SIFT_SCOPE_DJ_ZSTD,
+    SIFT_SCOPE_POOL_MAX_INLINE, ScopeDeltaJournalHeader, dj_effective_base_nbytes,
+    dj_max_journal_bytes, dj_max_raw_bytes, dj_needs_out_of_line, dj_should_compact,
+    dj_write_exceeds_budget, scpool_clamp_inline_limit,
 };
 use sift_f2_wire::page::crc32c;
 
@@ -186,4 +188,86 @@ fn sdj1_rejects_unknown_flags_and_corrupt_header() {
     // Mismatched section length must fail decode.
     let valid_wire = hdr.encode();
     assert!(ScopeDeltaJournalHeader::decode(&valid_wire, sec_len + 1).is_none());
+}
+
+#[test]
+fn bounded_delta_buf_caps_and_flags_overflow() {
+    const CAP: u64 = 64 * 1024;
+    let mut buf = BoundedDeltaBuf::new(CAP);
+    assert!(!buf.exceeded());
+    assert!(buf.as_slice().is_empty());
+
+    // Feed 16 KiB chunks up to exact cap (4 * 16 KiB == 64 KiB).
+    let chunk = vec![0xA5u8; 16 * 1024];
+    for i in 1..=4 {
+        assert!(buf.append(&chunk));
+        assert!(!buf.exceeded());
+        assert_eq!(buf.as_slice().len(), i * 16 * 1024);
+    }
+
+    // Next byte pushes past cap: must set exceeded, never grow past cap, never panic.
+    assert!(!buf.append(&[0x01]));
+    assert!(buf.exceeded());
+    assert!(buf.as_slice().len() as u64 <= CAP);
+    assert_eq!(buf.as_slice().len() as u64, CAP);
+
+    // Subsequent chunks remain rejected once exceeded.
+    assert!(!buf.append(&chunk));
+    assert!(buf.exceeded());
+    assert_eq!(buf.as_slice().len() as u64, CAP);
+
+    // Partial chunk overflow leaves previously accepted bytes capped at <= cap.
+    let mut buf2 = BoundedDeltaBuf::new(CAP);
+    let big_chunk = vec![0x3Cu8; 40 * 1024];
+    assert!(buf2.append(&big_chunk));
+    assert!(!buf2.exceeded());
+    assert!(!buf2.append(&big_chunk));
+    assert!(buf2.exceeded());
+    assert_eq!(buf2.as_slice().len(), 40 * 1024);
+    assert!(buf2.as_slice().len() as u64 <= CAP);
+}
+
+#[test]
+fn dj_max_raw_bytes_bounds_small_and_huge_scopes() {
+    const PG_1GIB: u64 = 1024 * 1024 * 1024;
+    assert_eq!(SIFT_SCOPE_DJ_MAX_RAW_BYTES, 256 * 1024 * 1024);
+    assert!(SIFT_SCOPE_DJ_MAX_RAW_BYTES < PG_1GIB);
+
+    let floor = (SIFT_SCOPE_DJ_INLINE_CAP as u64) * 8;
+    assert_eq!(dj_max_raw_bytes(0), floor);
+    assert_eq!(dj_max_raw_bytes(10 * 1024), floor);
+
+    let small = dj_max_raw_bytes(100 * 1024);
+    assert_eq!(small, (dj_max_journal_bytes(100 * 1024) as u64) * 8);
+    assert!(small >= floor);
+    assert!(small <= SIFT_SCOPE_DJ_MAX_RAW_BYTES);
+    assert!(small < PG_1GIB);
+
+    let medium = dj_max_raw_bytes(100 * 1024 * 1024);
+    assert_eq!(medium, (dj_max_journal_bytes(100 * 1024 * 1024) as u64) * 8);
+    assert!(medium <= SIFT_SCOPE_DJ_MAX_RAW_BYTES);
+
+    const BASE_9GIB: u64 = 9 * 1024 * 1024 * 1024;
+    let huge = dj_max_raw_bytes(BASE_9GIB);
+    assert_eq!(huge, SIFT_SCOPE_DJ_MAX_RAW_BYTES);
+    assert!(huge < PG_1GIB);
+    assert_eq!(dj_max_raw_bytes(u64::MAX), SIFT_SCOPE_DJ_MAX_RAW_BYTES);
+}
+
+#[test]
+fn scpool_clamp_inline_limit_caps_at_max_inline() {
+    const FOUR_GIB: u64 = 4 * 1024 * 1024 * 1024;
+    const PG_MAX_ALLOC: u64 = 0x3fff_ffff;
+    assert_eq!(SIFT_SCOPE_POOL_MAX_INLINE, (PG_MAX_ALLOC / 2) - 1);
+
+    assert_eq!(scpool_clamp_inline_limit(FOUR_GIB), SIFT_SCOPE_POOL_MAX_INLINE);
+    assert!(scpool_clamp_inline_limit(FOUR_GIB) <= SIFT_SCOPE_POOL_MAX_INLINE);
+    assert_eq!(scpool_clamp_inline_limit(u64::MAX), SIFT_SCOPE_POOL_MAX_INLINE);
+
+    assert_eq!(scpool_clamp_inline_limit(0), 0);
+    assert_eq!(scpool_clamp_inline_limit(64 * 1024 * 1024), 64 * 1024 * 1024);
+    assert_eq!(
+        scpool_clamp_inline_limit(SIFT_SCOPE_POOL_MAX_INLINE),
+        SIFT_SCOPE_POOL_MAX_INLINE
+    );
 }

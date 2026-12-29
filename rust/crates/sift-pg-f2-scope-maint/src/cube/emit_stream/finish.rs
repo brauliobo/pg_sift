@@ -232,6 +232,7 @@ pub unsafe fn sift_rs_f2a_emit_stream_finish(
             },
             s.keydir.len() as u32,
             s.opt,
+            &s.l1_dayindex,
         )
     }?;
     unsafe { stream_close(st, false) };

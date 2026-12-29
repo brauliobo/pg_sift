@@ -24,11 +24,18 @@ use crate::f2::cube::ent_month_part::em_key_cmp;
 use crate::f2::cube::extrema::{mm_and, mm_any, mm_eq, mm_or, mm_set, mm_test};
 use crate::f2::cube::{palloc, pfree, set_err};
 use crate::host::sift_host_current_mcxt;
+use core::cell::RefCell;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_cube::sec_hdr_cache::{SecHdrCache, SecHdrKey};
+
+sift_pg_base::pg_backend_local! {
+    static EM_HDR_CACHE: RefCell<SecHdrCache<SiftScopeEntityMonthHeaderC>> =
+        const { RefCell::new(SecHdrCache::new()) };
+}
 pub mod cursor;
 pub(crate) mod merge_sec;
 pub use cursor::{
@@ -258,6 +265,26 @@ pub unsafe fn sift_rs_f2a_em_open_sec_hdr(
     if sr.len < hsz {
         return Ok(());
     }
+    let cache_key = if sr.p.is_null() && sr.off > 0 {
+        let key = SecHdrKey::new(
+            sr.p.addr(),
+            sr.arg.addr(),
+            sr.off,
+            sr.len,
+            0,
+            sr.read.addr() as u64,
+        );
+        if let Some(hit) =
+            EM_HDR_CACHE.with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.get(key)))
+        {
+            *hr = hit;
+            *ok_out = true;
+            return Ok(());
+        }
+        Some(key)
+    } else {
+        None
+    };
     let body_end = sr.len - hsz;
     unsafe { sift_f2a_bytes_read(sec, body_end, hsz, hdr.cast()) }?;
     let ent_bytes = u64::from(hr.nentries) * (size_of::<SiftScopeEntityMonthEntryC>() as u64);
@@ -270,9 +297,15 @@ pub unsafe fn sift_rs_f2a_em_open_sec_hdr(
         && ent_bytes <= body_end - hr.entries_off
         && u64::from(hr.npart_ids) * (size_of::<u64>() as u64)
             <= body_end - hr.entries_off - ent_bytes;
-    {
-        *ok_out = ok
-    };
+    if ok && let Some(key) = cache_key {
+        let val = *hr;
+        EM_HDR_CACHE.with(|c| {
+            if let Ok(mut g) = c.try_borrow_mut() {
+                g.insert(key, val);
+            }
+        });
+    }
+    *ok_out = ok;
     Ok(())
 }
 pub unsafe fn sift_rs_f2a_em_has_parts(

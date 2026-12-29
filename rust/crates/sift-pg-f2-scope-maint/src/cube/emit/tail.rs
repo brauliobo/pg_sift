@@ -38,6 +38,7 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
     keydir: *const i64,
     nkeydir: u32,
     opt: *mut SiftOptWritersC,
+    l1_dayindex: &[sift_f2_cube::l1_dayindex::L1DayIndexEntry],
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (emr, hr) = (&*em, &mut *hdr);
@@ -241,6 +242,16 @@ pub(crate) unsafe fn sift_rs_f2a_emit_tail_sections(
         }
         if emr.list_cube.len > 0 {
             emit_stream_sec(out, dir, nsec, SEC_SCOPE_LIST_CUBE, &emr.list_cube)?;
+        }
+        if !l1_dayindex.is_empty() && l1_dayindex.len() == (nnodes as usize) {
+            let encoded = sift_f2_cube::l1_dayindex::encode_l1_dayindex(l1_dayindex, 0);
+            emit_sec_with(
+                out,
+                dir,
+                nsec,
+                crate::f2::consts::SEC_SCOPE_L1_DAYINDEX,
+                || sift_f2a_scope_write(out, encoded.as_ptr().cast(), encoded.len() as u64),
+            )?;
         }
         if !opt.is_null() {
             let is_v2 = (*opt).v2;

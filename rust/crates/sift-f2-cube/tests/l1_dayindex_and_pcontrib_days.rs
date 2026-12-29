@@ -1,9 +1,11 @@
 use sift_f2_cube::l1_dayindex::{
-    L1_DAYINDEX_ENTRY_LEN, L1_DAYINDEX_HDR_LEN, L1_DAYINDEX_MAGIC, L1_DAYINDEX_VER,
-    L1DayIndexEntry, SIFT_PCONTRIB_FLAG_DAY_MASK, decode_l1_dayindex_entry,
-    decode_l1_dayindex_entry_raw, decode_l1_dayindex_hdr, decode_pcontrib_day_mask,
-    encode_l1_dayindex, encode_pcontrib_day_mask, l1_dayindex_byte_len, l1_excl_may_overlap,
-    l1_live_daymask_may_overlap, pcontrib_day_mask_from_days, pcontrib_day_mask_may_overlap,
+    L1_DAYINDEX_EMPTY_EXCL_MAX, L1_DAYINDEX_EMPTY_EXCL_MIN, L1_DAYINDEX_ENTRY_LEN,
+    L1_DAYINDEX_HDR_LEN, L1_DAYINDEX_MAGIC, L1_DAYINDEX_VER, L1DayIndexEntry,
+    SIFT_PCONTRIB_FLAG_DAY_MASK, decode_l1_dayindex_entry, decode_l1_dayindex_entry_raw,
+    decode_l1_dayindex_hdr, decode_pcontrib_day_mask, encode_l1_dayindex, encode_pcontrib_day_mask,
+    l1_dayindex_byte_len, l1_dayindex_conservative_entry, l1_dayindex_entry_from_days,
+    l1_excl_may_overlap, l1_live_daymask_may_overlap, pcontrib_day_mask_from_days,
+    pcontrib_day_mask_may_overlap,
 };
 
 struct XorShift64(u64);
@@ -267,4 +269,171 @@ fn pcontrib_day_mask_roundtrip_and_pruning_soundness() {
     assert!(!pcontrib_day_mask_may_overlap(
         200, 300, wide_mask, 301, 310
     ));
+}
+
+#[test]
+fn l1_dayindex_entry_from_days_variants_and_verbatim_fallback() {
+    // 1. Empty excl table -> (i32::MAX, i32::MIN), exact live mask.
+    let e_empty_excl = l1_dayindex_entry_from_days(1000, &[1000, 1004, 1010], &[]);
+    assert_eq!(e_empty_excl.excl_day_min, L1_DAYINDEX_EMPTY_EXCL_MIN);
+    assert_eq!(e_empty_excl.excl_day_max, L1_DAYINDEX_EMPTY_EXCL_MAX);
+    assert_eq!(
+        e_empty_excl.day_bits,
+        (1u64 << 0) | (1u64 << 4) | (1u64 << 10)
+    );
+    assert!(!l1_excl_may_overlap(&e_empty_excl, i32::MIN, i32::MAX));
+
+    // 2. Multi-day excl (unsorted input) -> exact min/max bounds.
+    let e_multi_excl = l1_dayindex_entry_from_days(500, &[500, 520], &[518, 505, 512]);
+    assert_eq!(e_multi_excl.excl_day_min, 505);
+    assert_eq!(e_multi_excl.excl_day_max, 518);
+    assert!(!l1_excl_may_overlap(&e_multi_excl, 500, 504));
+    assert!(l1_excl_may_overlap(&e_multi_excl, 504, 505));
+    assert!(l1_excl_may_overlap(&e_multi_excl, 518, 525));
+    assert!(!l1_excl_may_overlap(&e_multi_excl, 519, 530));
+
+    // 3. Live sparse gaps within 64 days -> exact gap pruning.
+    let e_sparse = l1_dayindex_entry_from_days(200, &[200, 201, 250, 263], &[250]);
+    assert_eq!(
+        e_sparse.day_bits,
+        (1u64 << 0) | (1u64 << 1) | (1u64 << 50) | (1u64 << 63)
+    );
+    assert!(!l1_live_daymask_may_overlap(200, &e_sparse, 202, 249));
+    assert!(l1_live_daymask_may_overlap(200, &e_sparse, 249, 250));
+    assert!(l1_live_daymask_may_overlap(200, &e_sparse, 263, 270));
+    assert!(!l1_live_daymask_may_overlap(200, &e_sparse, 264, 300));
+
+    // 4. >64-day live span saturates to u64::MAX without false negatives.
+    let e_wide = l1_dayindex_entry_from_days(200, &[200, 264], &[210, 264]);
+    assert_eq!(e_wide.day_bits, u64::MAX);
+    assert_eq!(e_wide.excl_day_min, 210);
+    assert_eq!(e_wide.excl_day_max, 264);
+    assert!(l1_live_daymask_may_overlap(200, &e_wide, 230, 235));
+    assert!(l1_live_daymask_may_overlap(200, &e_wide, 264, 264));
+
+    // 5. Verbatim-carry conservative fallback: (i32::MIN, i32::MAX, u64::MAX).
+    let cons_both = L1DayIndexEntry::conservative();
+    assert_eq!(cons_both.excl_day_min, i32::MIN);
+    assert_eq!(cons_both.excl_day_max, i32::MAX);
+    assert_eq!(cons_both.day_bits, u64::MAX);
+    assert!(l1_excl_may_overlap(&cons_both, -500, -400));
+    assert!(l1_excl_may_overlap(&cons_both, 9999, 10000));
+    assert!(l1_live_daymask_may_overlap(100, &cons_both, 100, 100));
+    assert!(l1_live_daymask_may_overlap(100, &cons_both, 5000, 5001));
+
+    // Partial conservative: empty excl still prunes, empty live still prunes.
+    let cons_live_only = l1_dayindex_conservative_entry(true, false);
+    assert!(!l1_excl_may_overlap(&cons_live_only, 0, 10000));
+    assert!(l1_live_daymask_may_overlap(100, &cons_live_only, 100, 150));
+
+    let cons_excl_only = l1_dayindex_conservative_entry(false, true);
+    assert!(l1_excl_may_overlap(&cons_excl_only, 0, 10000));
+    assert!(!l1_live_daymask_may_overlap(100, &cons_excl_only, 100, 150));
+
+    assert_eq!(
+        l1_dayindex_conservative_entry(false, false),
+        L1DayIndexEntry::empty()
+    );
+}
+
+#[test]
+fn l1_dayindex_end_to_end_v3_scan_pruning_and_absent_compat() {
+    struct SynthL1Node {
+        min_day: i32,
+        live_days: Vec<i32>,
+        excl_days: Vec<i32>,
+        verbatim_unknown: bool,
+    }
+
+    let nodes = [
+        SynthL1Node {
+            min_day: 100,
+            live_days: vec![100, 105, 110],
+            excl_days: vec![],
+            verbatim_unknown: false,
+        },
+        SynthL1Node {
+            min_day: 200,
+            live_days: vec![200, 202, 240],
+            excl_days: vec![202, 205],
+            verbatim_unknown: false,
+        },
+        SynthL1Node {
+            min_day: 300,
+            live_days: vec![300, 380],
+            excl_days: vec![350],
+            verbatim_unknown: false,
+        },
+        SynthL1Node {
+            min_day: 400,
+            live_days: vec![400, 410],
+            excl_days: vec![405],
+            verbatim_unknown: true,
+        },
+    ];
+
+    let entries: Vec<L1DayIndexEntry> = nodes
+        .iter()
+        .map(|n| {
+            if n.verbatim_unknown {
+                L1DayIndexEntry::conservative()
+            } else {
+                l1_dayindex_entry_from_days(n.min_day, &n.live_days, &n.excl_days)
+            }
+        })
+        .collect();
+
+    let sec_bytes = encode_l1_dayindex(&entries, 0);
+    let hdr = decode_l1_dayindex_hdr(&sec_bytes).expect("valid SDI1 header");
+    assert_eq!(hdr.nnodes, nodes.len() as u32);
+
+    // Simulates `v3_days_scan_with_root` indexing `node_idx = l1_first + i` with optional section.
+    let scan_window = |dayindex: Option<&[u8]>, excl_mode: bool, lo: i32, hi: i32| -> (Vec<i32>, usize) {
+        let mut out_days = Vec::new();
+        let mut skipped = 0usize;
+        for (idx, n) in nodes.iter().enumerate() {
+            if let Some(blob) = dayindex {
+                let entry = decode_l1_dayindex_entry(blob, idx as u32).expect("valid entry");
+                let keep = if excl_mode {
+                    l1_excl_may_overlap(&entry, lo, hi)
+                } else {
+                    l1_live_daymask_may_overlap(n.min_day, &entry, lo, hi)
+                };
+                if !keep {
+                    skipped += 1;
+                    continue;
+                }
+            }
+            let src = if excl_mode { &n.excl_days } else { &n.live_days };
+            for &d in src {
+                if d >= lo && d <= hi {
+                    out_days.push(d);
+                }
+            }
+        }
+        (out_days, skipped)
+    };
+
+    for (excl_mode, lo, hi, min_expected_skips) in [
+        // Live sparse gap inside node 1 [200..240]: all non-verbatim nodes skipped!
+        (false, 210, 235, 2),
+        // Excl window hitting only node 1 [202..205]: node 0 (empty) and node 2 (350) skipped!
+        (true, 200, 210, 2),
+        // Excl window hitting node 3 (verbatim conservative) only: nodes 0, 1, 2 skipped!
+        (true, 405, 405, 3),
+        // Live window hitting wide node 2 (380): nodes 0 and 1 skipped!
+        (false, 375, 385, 2),
+    ] {
+        let (with_idx, skipped) = scan_window(Some(&sec_bytes), excl_mode, lo, hi);
+        let (without_idx, skipped_absent) = scan_window(None, excl_mode, lo, hi);
+        assert_eq!(skipped_absent, 0);
+        assert_eq!(
+            with_idx, without_idx,
+            "pruned scan must match unpruned scan exactly for excl={excl_mode} [{lo},{hi}]"
+        );
+        assert!(
+            skipped >= min_expected_skips,
+            "expected >= {min_expected_skips} skips, got {skipped} for excl={excl_mode} [{lo},{hi}]"
+        );
+    }
 }

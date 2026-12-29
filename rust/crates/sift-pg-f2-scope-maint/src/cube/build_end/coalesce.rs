@@ -11,6 +11,7 @@ unsafe fn coalesce_end_run(
     start: u32,
     cur: &mut EndNode,
     next: &mut EndNode,
+    l2_fold: Option<(*mut crate::cube::abi::RustScopeBuild, *mut KeyAccC)>,
     d: &mut SiftScopeL1NodeC,
     blk: &mut StringInfoDataC,
     next_j_out: &mut u32,
@@ -180,6 +181,11 @@ unsafe fn coalesce_end_run(
                     (ea, em, ed),
                     Some(top2_min),
                 );
+                if status.is_ok()
+                    && let Some((b, k)) = l2_fold
+                {
+                    status = fold_coalesced_to_l2(b, sp, k, &c_months, &c_days, c_excl);
+                }
             }
         }
         {
@@ -280,6 +286,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
     final_blk: *const StringInfoDataC,
     pool_limit: u64,
     remap: *mut SiftScopeSortC,
+    l2_fold: Option<(*mut crate::cube::abi::RustScopeBuild, *mut KeyAccC)>,
     out_nnodes: &mut u32,
     out_final: &mut u32,
     out_member_total: &mut u64,
@@ -379,6 +386,7 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                     j,
                     &mut cur,
                     &mut next,
+                    l2_fold,
                     &mut item.node,
                     &mut blk,
                     &mut next_j,
@@ -412,6 +420,35 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
                     pfree(blk.data);
                 }
             } else {
+                if let Some((b, k)) = l2_fold {
+                    let mut block = crate::f2::cube::empty_section();
+                    if j == ev_n {
+                        let fb = &*final_blk;
+                        block = SiftScopeSectionC {
+                            p: fb.data.cast_const(),
+                            len: fb.len as u64,
+                            off: 0,
+                            read: ptr::null(),
+                            arg: ptr::null_mut(),
+                        };
+                    } else {
+                        status = end_node_section(l1_sec, &nj, &mut block);
+                    }
+                    if status.is_ok() {
+                        status = decode_end_block(
+                            sp,
+                            &nj.d,
+                            &block,
+                            ptr::null_mut(),
+                            &mut (*k).l2_months,
+                            &mut (*k).l2_days,
+                            &mut (*k).excl,
+                        );
+                    }
+                    if status.is_ok() {
+                        status = sift_rs_f2a_sbld_time_cut(b, k, false);
+                    }
+                }
                 item.node = nj.d;
                 item.block_off = if j == ev_n { 0 } else { nj.block_off };
                 item.block_len = nj.block_len;
@@ -499,6 +536,9 @@ pub(super) unsafe fn emit_key_nodes_coalesced_stream(
             }
         }
         if status.is_ok() {
+            if let Some((_, k)) = l2_fold {
+                (*k).l2_from_l1 = false;
+            }
             *out_nnodes = nout;
             *out_final = final_g;
             *out_member_total = mtotal;

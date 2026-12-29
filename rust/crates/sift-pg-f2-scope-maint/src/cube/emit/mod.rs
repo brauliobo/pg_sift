@@ -49,7 +49,7 @@ pub mod sections;
 pub(crate) mod tail;
 pub(crate) use object_out::sift_rs_f2a_emit_l2_root;
 pub(crate) use sections::{
-    sift_emit_end_section, sift_emit_parts, sift_emit_relocate_l1_node,
+    compute_l1_dayindex_entry, sift_emit_end_section, sift_emit_parts, sift_emit_relocate_l1_node,
     sift_rs_f2a_emit_begin_section, sift_rs_f2a_emit_block, sift_rs_f2a_emit_l0_section,
     sift_rs_f2a_emit_l1_node, sift_rs_f2a_scope_stream_range,
 };

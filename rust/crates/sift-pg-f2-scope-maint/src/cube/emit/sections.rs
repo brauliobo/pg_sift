@@ -467,3 +467,277 @@ pub(crate) unsafe fn sift_rs_f2a_emit_l1_node(
         Ok(())
     }
 }
+
+fn decode_sparse_day_id(c: &mut crate::f2::cube::wire::WireCurC, first: bool, prev: i64) -> Option<i32> {
+    let next = if first {
+        crate::f2::cube::wire::wire_unzig(c.get_var())
+    } else {
+        let delta = c.get_var();
+        prev.checked_add(1)?.checked_add(i64::try_from(delta).ok()?)?
+    };
+    if c.bad {
+        return None;
+    }
+    i32::try_from(next).ok()
+}
+
+unsafe fn scan_l1_live_day_mask(bytes: *const c_char, len: u32, node_min_day: i32) -> u64 {
+    use crate::f2::cube::abi::SiftScopeShapeC;
+    use crate::f2::cube::dayblock_sparse::{
+        lz4_wrap_read_ex_inner, sparse_read_day_inner, sparse_read_header_inner,
+    };
+    use crate::f2::cube::wire::{WireCurC, wire_unzig};
+    use sift_f2_cube::l1_dayindex::L1_DAYINDEX_SPAN_BITS;
+
+    if len == 0 {
+        return 0;
+    }
+    let (mut raw, mut rlen, mut owned, mut is_sparse) = (ptr::null_mut(), 0u32, false, false);
+    let ok = unsafe {
+        lz4_wrap_read_ex_inner(
+            bytes,
+            len,
+            &mut raw,
+            &mut rlen,
+            &mut owned,
+            &mut is_sparse,
+        )
+    }
+    .unwrap_or(false);
+    if !ok {
+        return u64::MAX;
+    }
+    let mask = unsafe {
+        let mut c = WireCurC::from_raw(raw, rlen as usize);
+        let mut acc = 0u64;
+        if is_sparse {
+            let (mut sh, mut vf) = (SiftScopeShapeC::default(), 0u8);
+            if !sparse_read_header_inner(&mut c, &mut sh, &mut vf) {
+                acc = u64::MAX;
+            } else {
+                let n = c.get_var();
+                let mut prev_day = 0i64;
+                let mut err = SiftErrBuf::default();
+                for i in 0..n {
+                    let Some(day32) = decode_sparse_day_id(&mut c, i == 0, prev_day) else {
+                        acc = u64::MAX;
+                        break;
+                    };
+                    prev_day = i64::from(day32);
+                    let delta = prev_day - i64::from(node_min_day);
+                    if !(0..i64::from(L1_DAYINDEX_SPAN_BITS)).contains(&delta) {
+                        acc = u64::MAX;
+                        break;
+                    }
+                    acc |= 1u64 << (delta as u32);
+                    if !sparse_read_day_inner(
+                        &mut c,
+                        &sh,
+                        vf,
+                        day32,
+                        false,
+                        ptr::null_mut(),
+                        &mut err,
+                    )
+                    .unwrap_or(false)
+                    {
+                        acc = u64::MAX;
+                        break;
+                    }
+                }
+            }
+        } else {
+            let n = c.get_var();
+            for _ in 0..n {
+                if c.bad {
+                    acc = u64::MAX;
+                    break;
+                }
+                let day_id = wire_unzig(c.get_var());
+                let clen = c.get_var();
+                if c.bad || clen > c.avail() as u64 {
+                    acc = u64::MAX;
+                    break;
+                }
+                let delta = day_id - i64::from(node_min_day);
+                if !(0..i64::from(L1_DAYINDEX_SPAN_BITS)).contains(&delta) {
+                    acc = u64::MAX;
+                    break;
+                }
+                acc |= 1u64 << (delta as u32);
+                c.p = c.p.add(clen as usize);
+            }
+        }
+        acc
+    };
+    if owned {
+        unsafe { pfree(raw) };
+    }
+    mask
+}
+
+unsafe fn scan_l1_excl_day_bounds(bytes: *const c_char, len: u32) -> (i32, i32) {
+    use crate::f2::cube::dayblock_sparse::lz4_wrap_read_ex_inner;
+    use crate::f2::cube::wire::{WireCurC, wire_unzig};
+    use sift_f2_cube::l1_dayindex::{L1_DAYINDEX_EMPTY_EXCL_MAX, L1_DAYINDEX_EMPTY_EXCL_MIN};
+
+    if len == 0 {
+        return (L1_DAYINDEX_EMPTY_EXCL_MIN, L1_DAYINDEX_EMPTY_EXCL_MAX);
+    }
+    let (mut raw, mut rlen, mut owned) = (ptr::null_mut(), 0u32, false);
+    let ok = unsafe {
+        lz4_wrap_read_ex_inner(bytes, len, &mut raw, &mut rlen, &mut owned, ptr::null_mut())
+    }
+    .unwrap_or(false);
+    if !ok {
+        return (i32::MIN, i32::MAX);
+    }
+    let bounds = unsafe {
+        let mut c = WireCurC::from_raw(raw, rlen as usize);
+        let alen = c.get_var();
+        if c.bad || alen > c.avail() as u64 {
+            (i32::MIN, i32::MAX)
+        } else {
+            c.p = c.p.add(alen as usize);
+            let nm = c.get_var();
+            let mut failed = c.bad;
+            for _ in 0..nm {
+                if failed {
+                    break;
+                }
+                let _mid = c.get_var();
+                let clen = c.get_var();
+                if c.bad || clen > c.avail() as u64 {
+                    failed = true;
+                    break;
+                }
+                c.p = c.p.add(clen as usize);
+            }
+            if failed {
+                (i32::MIN, i32::MAX)
+            } else {
+                let nd = c.get_var();
+                let mut min_d = L1_DAYINDEX_EMPTY_EXCL_MIN;
+                let mut max_d = L1_DAYINDEX_EMPTY_EXCL_MAX;
+                for _ in 0..nd {
+                    if c.bad {
+                        failed = true;
+                        break;
+                    }
+                    let day_id = wire_unzig(c.get_var());
+                    let clen = c.get_var();
+                    if c.bad
+                        || clen > c.avail() as u64
+                        || day_id < i64::from(i32::MIN)
+                        || day_id > i64::from(i32::MAX)
+                    {
+                        failed = true;
+                        break;
+                    }
+                    let d32 = day_id as i32;
+                    if d32 < min_d {
+                        min_d = d32;
+                    }
+                    if d32 > max_d {
+                        max_d = d32;
+                    }
+                    c.p = c.p.add(clen as usize);
+                }
+                if failed {
+                    (i32::MIN, i32::MAX)
+                } else {
+                    (min_d, max_d)
+                }
+            }
+        }
+    };
+    if owned {
+        unsafe { pfree(raw) };
+    }
+    bounds
+}
+
+pub(crate) unsafe fn compute_l1_dayindex_entry(
+    nr: &SiftKeyNodeRecC,
+    src_cache: Option<&mut (*const SiftScopeMetaC, Option<SiftScopeSectionC>)>,
+) -> sift_f2_cube::l1_dayindex::L1DayIndexEntry {
+    use crate::f2::cube::dayblock::sift_scope_day_of;
+    use crate::f2::cube::join::block_fits;
+    use sift_f2_cube::l1_dayindex::{
+        L1_DAYINDEX_EMPTY_EXCL_MAX, L1_DAYINDEX_EMPTY_EXCL_MIN, L1_DAYINDEX_ENTRY_LEN,
+        L1_DAYINDEX_HDR_LEN, L1DayIndexEntry, decode_l1_dayindex_entry_raw,
+        l1_dayindex_conservative_entry,
+    };
+
+    let d = &nr.node;
+    let has_live = d.day_len > 0;
+    let has_excl = d.excl_len > 0;
+    if !has_live && !has_excl {
+        return L1DayIndexEntry::empty();
+    }
+    if !nr.block.is_null() {
+        let old_base = if (d.flags & SIFT_L1_REL_OFF) != 0 {
+            0
+        } else {
+            d.ref_off
+        };
+        let day_bits = if !has_live {
+            0
+        } else if d.row_count == 0
+            || d.time_min > d.time_max
+            || !block_fits(old_base, nr.block_len, d.day_off, d.day_len)
+        {
+            u64::MAX
+        } else {
+            let day_ptr = unsafe { nr.block.add((d.day_off - old_base) as usize) };
+            unsafe { scan_l1_live_day_mask(day_ptr, d.day_len, sift_scope_day_of(d.time_min)) }
+        };
+        let (excl_day_min, excl_day_max) = if !has_excl {
+            (L1_DAYINDEX_EMPTY_EXCL_MIN, L1_DAYINDEX_EMPTY_EXCL_MAX)
+        } else if !block_fits(old_base, nr.block_len, d.excl_off, d.excl_len) {
+            (i32::MIN, i32::MAX)
+        } else {
+            let excl_ptr = unsafe { nr.block.add((d.excl_off - old_base) as usize) };
+            unsafe { scan_l1_excl_day_bounds(excl_ptr, d.excl_len) }
+        };
+        return L1DayIndexEntry {
+            excl_day_min,
+            excl_day_max,
+            day_bits,
+        };
+    }
+    if !nr.from.is_null() {
+        let from_meta = nr.from.cast::<SiftScopeMetaC>();
+        let sec = if let Some(cache) = src_cache {
+            if cache.0 == from_meta {
+                cache.1
+            } else {
+                let opened = unsafe { crate::f2::cube::native_v3_read::open_l1_dayindex(&*from_meta) }
+                    .ok()
+                    .flatten();
+                *cache = (from_meta, opened);
+                opened
+            }
+        } else {
+            unsafe { crate::f2::cube::native_v3_read::open_l1_dayindex(&*from_meta) }
+                .ok()
+                .flatten()
+        };
+        if let Some(di_sec) = sec
+            && d.node_id < unsafe { (*from_meta).hdr.nl1_nodes }
+        {
+            let off = (L1_DAYINDEX_HDR_LEN as u64)
+                + u64::from(d.node_id) * (L1_DAYINDEX_ENTRY_LEN as u64);
+            let mut raw = [0u8; L1_DAYINDEX_ENTRY_LEN];
+            if unsafe {
+                crate::f2::cube::read_bytes(&di_sec, off, raw.len() as u64, raw.as_mut_ptr().cast())
+            }
+            .is_ok()
+                && let Ok(entry) = decode_l1_dayindex_entry_raw(&raw)
+            {
+                return entry;
+            }
+        }
+    }
+    l1_dayindex_conservative_entry(has_live, has_excl)
+}

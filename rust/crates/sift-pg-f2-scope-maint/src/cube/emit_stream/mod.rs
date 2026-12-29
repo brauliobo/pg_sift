@@ -24,9 +24,9 @@ use crate::f2::cube::dayblock_emit::{
     sift_rs_f2a_emit_dayblocks_key, sift_rs_f2a_emit_excl_key, sift_rs_f2a_emit_years_key,
 };
 use crate::f2::cube::emit::{
-    scope_monthmap_offset, sift_emit_end_section, sift_rs_f2a_emit_begin_section,
-    sift_rs_f2a_emit_l0_section, sift_rs_f2a_emit_l1_node, sift_rs_f2a_emit_l2_root,
-    sift_rs_f2a_emit_tail_sections, sift_rs_f2a_scope_stream_range,
+    compute_l1_dayindex_entry, scope_monthmap_offset, sift_emit_end_section,
+    sift_rs_f2a_emit_begin_section, sift_rs_f2a_emit_l0_section, sift_rs_f2a_emit_l1_node,
+    sift_rs_f2a_emit_l2_root, sift_rs_f2a_emit_tail_sections, sift_rs_f2a_scope_stream_range,
 };
 use crate::f2::cube::heap::sift_rs_f2a_topk_write;
 use crate::f2::cube::opt_stream::{
@@ -118,6 +118,9 @@ pub struct SiftEmitStreamState {
     has_l1_desc_pool: bool,
     l1_hi_pool: SiftScopePoolC,
     has_l1_hi_pool: bool,
+    l1_dayindex: Vec<sift_f2_cube::l1_dayindex::L1DayIndexEntry>,
+    l1_dayindex_src_meta: *const crate::f2::cube::abi::SiftScopeMetaC,
+    l1_dayindex_src_sec: Option<SiftScopeSectionC>,
     nnodes: u32,
     topk_pool: SiftScopePoolC,
     has_topk_pool: bool,

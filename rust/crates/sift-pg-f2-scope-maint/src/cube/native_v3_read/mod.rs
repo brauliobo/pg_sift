@@ -548,7 +548,7 @@ unsafe fn v3_days_scan(
         )
     }
 }
-unsafe fn open_l1_dayindex(
+pub(crate) unsafe fn open_l1_dayindex(
     m: &crate::cube::abi::SiftScopeMetaC,
 ) -> Result<Option<crate::cube::abi::SiftScopeSectionC>, sift_host::SiftError> {
     // SAFETY: `m` is an open scope metadata handle.

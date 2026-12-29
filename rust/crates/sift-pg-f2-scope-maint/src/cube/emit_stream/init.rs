@@ -37,6 +37,8 @@ unsafe fn emit_stream_alloc_init(
             let p = uninit.as_mut_ptr();
             ptr::write(&raw mut (*p).keydir, Vec::new());
             ptr::write(&raw mut (*p).topk_dir, Vec::new());
+            ptr::write(&raw mut (*p).l1_dayindex, Vec::new());
+            ptr::write(&raw mut (*p).l1_dayindex_src_sec, None);
             let mut b = Box::from_raw(Box::into_raw(uninit).cast::<SiftEmitStreamState>());
             b.mcxt = mcxt;
             b.shard_mode = shard_mode;

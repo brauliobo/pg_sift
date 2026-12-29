@@ -256,7 +256,8 @@ pub struct CSiftHybridOutGran {
     pub km_broken: bool,
     pub src_part: u16,
     pub src_g: u32,
-    pub _pad0: u32,
+    pub spilled: bool,
+    pub _pad0: [u8; 3],
     pub col_diff_bloom: u64,
     pub out_col_digests: *mut c_void,
     pub epoch_id: i64,
@@ -285,6 +286,7 @@ pub struct CSiftHybridOutGran {
     pub rew_skip_len: u64,
     pub derived_sec: *const c_void,
     pub derived_len: u64,
+    pub spill_off: u64,
 }
 sift_pg_base::from_zeros!(CSiftHybridOutGran);
 /// C-ABI mirror of `SiftHybClassItem` (`src/col/f2/journal.h`, 120 bytes).
@@ -348,6 +350,8 @@ pub struct CSiftHybridCtx {
     pub _pad5: u32,
     pub draft: *mut c_void,
     pub corr_buf: *mut c_void,
+    pub spill_file: *mut sift_abi::HostBufFile,
+    pub spill_pos: u64,
 }
 sift_pg_base::from_zeros!(CSiftHybridCtx);
 /// C-ABI mirror of `SiftTransformEvent` (`src/col/f2/journal.h`, 80 bytes).
@@ -445,9 +449,9 @@ const _: () = assert!(core::mem::size_of::<CStageSliceCursor>() == 280);
 const _: () = assert!(core::mem::size_of::<CSiftEpochSinkSlot>() == 104);
 const _: () = assert!(core::mem::size_of::<CSiftEpochSink>() == 48);
 const _: () = assert!(core::mem::size_of::<CSiftCompactIn>() == 416);
-const _: () = assert!(core::mem::size_of::<CSiftHybridOutGran>() == 344);
+const _: () = assert!(core::mem::size_of::<CSiftHybridOutGran>() == 352);
 const _: () = assert!(core::mem::size_of::<CSiftHybClassItem>() == 120);
-const _: () = assert!(core::mem::size_of::<CSiftHybridCtx>() == 13_776);
+const _: () = assert!(core::mem::size_of::<CSiftHybridCtx>() == 13_792);
 const _: () = assert!(core::mem::size_of::<CSiftTransformEvent>() == 80);
 const _: () = assert!(core::mem::size_of::<CSiftTransformState>() == 48);
 const _: () = assert!(core::mem::size_of::<CSiftTransformEventView>() == 184);

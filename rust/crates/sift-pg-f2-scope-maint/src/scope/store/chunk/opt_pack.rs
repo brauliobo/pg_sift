@@ -1,4 +1,4 @@
-use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_zstd_compress};
+use crate::c::{sift_host_colz_available, sift_host_colz_bound};
 use crate::host::sift_colz_compress;
 use crate::scope::store::chunk::part_pack::{
     CScopeOptSubEntry, sift_f2b_hook_ctree_route_opt_info, sift_f2b_hook_write_mark,
@@ -8,11 +8,11 @@ use crate::scope::store::chunk::part_plan::CSiftScopeSecEntry;
 use crate::scope::store::chunk::planes_io::{
     sift_f2b_hook_ctree_has_cow, sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused,
 };
+use crate::scope::store::pack_par::{OptPackBatch, compress_opt_block_zstd};
 use crate::scope::store::{CSiftScopeSection, SEC_SCOPE_COW_CHUNK, SIFT_SCOPE_SECTIONS_CAP};
 use core::ffi::c_void;
 use core::{ptr, slice};
-use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::format::SIFT_CC_ALG_LZ4;
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_OPT_DIR_BLK, SIFT_SCOPE_OPT_RAW_BIT, SIFT_SCOPE_OPT_VAR_BIT,
 };
@@ -233,78 +233,84 @@ pub(crate) unsafe fn sift_rs_f2b_pack_route_subs(
             }
         }
         crate::scope::store::scope_write_bytes(out, &SIFT_SCOPE_OPT_VAR_BIT.to_le_bytes())?;
-        let mut raw_buf: Vec<u8> = Vec::new();
-        let mut comp_buf: Vec<u8> = Vec::new();
-        let mut eb = SiftErrBuf::default();
-        for ent in &mut ents {
+        let mut fallback_comp: Vec<u8> = Vec::new();
+        let mut batch = OptPackBatch::new(ents.len() as u32, SIFT_SCOPE_CHUNK_BYTES);
+        let flush_batch = |batch: &mut OptPackBatch,
+                           ents: &mut [CScopeOptSubEntry],
+                           fallback_comp: &mut Vec<u8>|
+         -> Result<(), SiftError> {
+            batch.flush(
+                level,
+                |_idx, rlen, crc| {
+                    !old_by_crc.is_empty() && old_by_crc.contains_key(&(rlen, crc))
+                },
+                |idx, raw_sl, comp_sl, sub| {
+                    let ent = &mut ents[idx];
+                    ent.crc = sub.crc;
+                    ent.blob_off = crate::scope::store::scope_write_meta(out).0 - base_off;
+                    let mut reused = false;
+                    if !old_by_crc.is_empty()
+                        && let Some(&first_idx) = old_by_crc.get(&(ent.raw_len, sub.crc))
+                    {
+                        let mut cur = first_idx;
+                        while cur != u32::MAX {
+                            let oe = &old_ents_vec[cur as usize];
+                            if try_mark_opt_reused(out, old_blob_off, old_blob_len, oe, ent)? {
+                                reused = true;
+                                break;
+                            }
+                            cur = old_crc_next[cur as usize];
+                        }
+                    }
+                    if !reused {
+                        let comp = if sub.compressed {
+                            comp_sl
+                        } else {
+                            compress_opt_block_zstd(raw_sl, level, fallback_comp)
+                        };
+                        write_opt_block_payload(out, raw_sl, comp, ent)?;
+                        mark_opt_sub_range(out, base_off, ent.blob_off)?;
+                    }
+                    Ok(())
+                },
+            )
+        };
+        for i in 0..ents.len() {
             crate::pg::check_interrupts()?;
-            let rlen = ent.raw_len;
+            let rlen = ents[i].raw_len;
+            let raw_off = ents[i].raw_off;
             let mut reused = false;
             if !old_by_raw.is_empty()
                 && let Some(src_off) = crate::cube::pool::sift_scpool_find_source(
                     raw_obj.cast(),
-                    route_start + ent.raw_off,
+                    route_start + raw_off,
                     u64::from(rlen),
                     old_ctree,
                 )
                 && src_off >= old_route_start
                 && let Some(&idx) = old_by_raw.get(&(src_off - old_route_start, rlen))
             {
+                if !batch.is_empty() {
+                    flush_batch(&mut batch, &mut ents, &mut fallback_comp)?;
+                }
                 let oe = &old_ents_vec[idx];
                 let cur_len = crate::scope::store::scope_write_meta(out).0;
-                if try_mark_opt_reused(out, old_blob_off, old_blob_len, oe, ent)? {
-                    ent.crc = oe.crc;
-                    ent.blob_off = cur_len - base_off;
+                if try_mark_opt_reused(out, old_blob_off, old_blob_len, oe, &mut ents[i])? {
+                    ents[i].crc = oe.crc;
+                    ents[i].blob_off = cur_len - base_off;
                     reused = true;
                 }
             }
             if reused {
                 continue;
             }
-            if raw_buf.len() < rlen as usize {
-                raw_buf.resize(rlen as usize, 0);
+            batch.push_read(raw_obj, route_start + raw_off, i, rlen)?;
+            if batch.is_full() {
+                flush_batch(&mut batch, &mut ents, &mut fallback_comp)?;
             }
-            crate::scope::store::section_read_bytes(
-                raw_obj,
-                route_start + ent.raw_off,
-                &mut raw_buf[..rlen as usize],
-            )?;
-            let crc = crc32c(&raw_buf[..rlen as usize]);
-            ent.crc = crc;
-            ent.blob_off = crate::scope::store::scope_write_meta(out).0 - base_off;
-            if !old_by_crc.is_empty()
-                && let Some(&first_idx) = old_by_crc.get(&(rlen, crc))
-            {
-                let mut cur = first_idx;
-                while cur != u32::MAX {
-                    let oe = &old_ents_vec[cur as usize];
-                    if try_mark_opt_reused(out, old_blob_off, old_blob_len, oe, ent)? {
-                        reused = true;
-                        break;
-                    }
-                    cur = old_crc_next[cur as usize];
-                }
-            }
-            if !reused {
-                let bound =
-                    sift_host_colz_bound(SIFT_CC_ALG_ZSTD, rlen as usize).max(rlen as usize);
-                if comp_buf.len() < bound {
-                    comp_buf.resize(bound, 0);
-                }
-                let mut clen = 0usize;
-                let zst = sift_host_zstd_compress(
-                    raw_buf.as_ptr(),
-                    rlen as usize,
-                    level,
-                    comp_buf.as_mut_ptr(),
-                    bound,
-                    &mut clen,
-                    &mut eb,
-                );
-                let comp = (zst == SiftStatus::Ok).then_some(&comp_buf[..clen]);
-                write_opt_block_payload(out, &raw_buf[..rlen as usize], comp, ent)?;
-                mark_opt_sub_range(out, base_off, ent.blob_off)?;
-            }
+        }
+        if !batch.is_empty() {
+            flush_batch(&mut batch, &mut ents, &mut fallback_comp)?;
         }
         finish_opt_entries(out, &ents, ents.len() as u32)?;
         let final_len = crate::scope::store::scope_write_meta(out).0;

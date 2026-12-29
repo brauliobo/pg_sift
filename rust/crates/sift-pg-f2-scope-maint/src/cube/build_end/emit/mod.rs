@@ -273,7 +273,9 @@ unsafe fn build_end_emit(
                 let mut slot = StringInfoDataC::default();
                 let key_res = (|| -> Result<(), sift_host::SiftError> {
                     settle_key(&sp, k)?;
-                    if (*k).l2_from_l1 {
+                    let raw_n = ev_n + u32::from((*k).nrefs > 0);
+                    let fuse_l2_coal = (*k).l2_from_l1 && evictions > 0 && raw_n > 1;
+                    if (*k).l2_from_l1 && !fuse_l2_coal {
                         sift_rs_f2a_sbld_l2_from_nodes(b, k, &l1_sec, &ev_nodes, ev_n)?;
                     }
                     if (*k).spill_file >= 0 {
@@ -295,10 +297,6 @@ unsafe fn build_end_emit(
                     }
                     let mut pc_folded = false;
                     sift_rs_f2a_sbld_pcontrib_fold_key(b, k, &raw mut out_pcw, ki, &mut pc_folded)?;
-                    let part_local =
-                        pc_folded && !sp.partial && !sp.legacy_f2 && (*v.end_time_order).n == 0;
-                    sift_rs_f2a_sbld_time_cut(b, k, true)?;
-                    let raw_n = ev_n + u32::from(has_final);
                     sift_rs_f2a_emit_stream_key_begin(&mut *st)?;
                     if evictions > 0 && raw_n > 1 {
                         let mut mtotal = 0u64;
@@ -317,6 +315,7 @@ unsafe fn build_end_emit(
                             if has_final { &final_blk } else { ptr::null() },
                             pool_limit,
                             remap,
+                            if fuse_l2_coal { Some((b, k)) } else { None },
                             &mut rec.nnodes,
                             &mut final_g,
                             &mut mtotal,
@@ -357,6 +356,9 @@ unsafe fn build_end_emit(
                         pfree(final_blk.data);
                         final_blk.data = ptr::null_mut();
                     }
+                    let part_local =
+                        pc_folded && !sp.partial && !sp.legacy_f2 && (*v.end_time_order).n == 0;
+                    sift_rs_f2a_sbld_time_cut(b, k, true)?;
                     let kr = &mut *k;
                     rec.root.scope_key = kr.scope_key;
                     rec.root.key_epoch = sp.meta_epoch;

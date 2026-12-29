@@ -2,14 +2,15 @@ use crate::c::{
     sift_host_buffile_create_temp, sift_host_buffile_read_exact, sift_host_buffile_write,
 };
 use crate::f2::cube::abi::{
-    PG_MAX_ALLOC_SIZE, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_BLK, SIFT_SCOPE_SPILL_SLOTS,
-    SiftScopePoolBudgetC, SiftScopePoolC, SiftScopePoolRefC, SiftScopeSectionC, SiftScopeSortC,
-    SiftScopeSpillC, StringInfoDataC, sift_f2a_buffile_close_slot,
-    sift_f2a_buffile_close_unwind_slot, sift_f2a_bytes_read, sift_f2a_bytes_view,
-    sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_switch, sift_f2a_phase_visit_pool,
-    sift_f2a_pool_dir_transition_log, sift_f2a_scpool_read_fn, sift_f2a_sec_call_read,
-    sift_f2a_spill_append, sift_f2a_spill_copy_block, sift_f2a_spill_free, sift_f2a_spill_init_blk,
-    sift_f2a_spill_read, sift_f2a_spill_seal, sift_f2a_spill_seek, sift_f2a_temp_file_limit,
+    PG_MAX_ALLOC_SIZE, SIFT_MEM_POOL_MAX_INLINE, SIFT_SCOPE_POOL_BLK, SIFT_SCOPE_SPILL_BLK,
+    SIFT_SCOPE_SPILL_SLOTS, SiftScopePoolBudgetC, SiftScopePoolC, SiftScopePoolRefC,
+    SiftScopeSectionC, SiftScopeSortC, SiftScopeSpillC, StringInfoDataC,
+    sift_f2a_buffile_close_slot, sift_f2a_buffile_close_unwind_slot, sift_f2a_bytes_read,
+    sift_f2a_bytes_view, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_switch,
+    sift_f2a_phase_visit_pool, sift_f2a_pool_dir_transition_log, sift_f2a_scpool_read_fn,
+    sift_f2a_sec_call_read, sift_f2a_spill_append, sift_f2a_spill_copy_block, sift_f2a_spill_free,
+    sift_f2a_spill_init_blk, sift_f2a_spill_read, sift_f2a_spill_seal, sift_f2a_spill_seek,
+    sift_f2a_temp_file_limit,
 };
 use crate::f2::cube::wire::si_append;
 use crate::f2::cube::{palloc, palloc_in, pfree, regrow_in, repalloc_or_alloc, set_err_hint};
@@ -17,6 +18,8 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_f2_scope_store::delta_journal::{SIFT_SCOPE_POOL_MAX_INLINE, scpool_clamp_inline_limit};
+const _: () = assert!(SIFT_SCOPE_POOL_MAX_INLINE == SIFT_MEM_POOL_MAX_INLINE);
 pub mod sort;
 use sift_abi::pg::BLCKSZ;
 pub(crate) use sort::{
@@ -144,7 +147,7 @@ pub unsafe fn sift_rs_f2a_scpool_init_blk(
             &mut *p
         };
         pr.mcxt = mcxt;
-        pr.limit = limit;
+        pr.limit = scpool_clamp_inline_limit(limit);
         sift_f2a_spill_init_blk(&mut pr.spill, mcxt, c"scope pool".as_ptr(), blk, nslots);
         let data = palloc(1024, false).cast::<c_char>();
         sift_pg_base::guard::write_opt(data, 0);
@@ -224,7 +227,8 @@ pub unsafe fn sift_rs_f2a_scpool_append(
         }
         let pr = &mut *p;
         if pr.spill.file.is_null() {
-            let over_own = len > pr.limit || pr.owned_len > pr.limit - len;
+            let eff_limit = scpool_clamp_inline_limit(pr.limit);
+            let over_own = len > eff_limit || pr.owned_len > eff_limit - len;
             let mut want_cap = if over_own {
                 0
             } else {
@@ -261,7 +265,7 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                         let cur = pool_budget_live(shared);
                         (cur + want_cap.saturating_sub(pr.shared_held), shared.limit)
                     } else {
-                        (pr.owned_len + len, pr.limit)
+                        (pr.owned_len + len, eff_limit)
                     };
                     let name = if pr.spill.name.is_null() {
                         "scope pool"
@@ -303,7 +307,7 @@ pub unsafe fn sift_rs_f2a_scpool_append(
                 let inline = core::mem::take(&mut pr.bytes);
                 if keep_prefix {
                     pr.spill.prefix = inline.data;
-                    pr.spill.prefix_cap = pr.limit.min(inline.maxlen as u64);
+                    pr.spill.prefix_cap = eff_limit.min(inline.maxlen as u64);
                     pr.spill.owns_prefix = true;
                 }
                 let mut st_w = SiftStatus::Ok;

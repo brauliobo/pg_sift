@@ -31,13 +31,15 @@ use crate::f2::cube::build_time::{
 };
 use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
 use crate::f2::cube::cube::{
-    scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge_cube, sift_scube_free,
-    sift_scube_sort, sift_smonth_free, sift_smonth_init, sift_smonth_sort,
+    scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge,
+    sift_rs_f2a_smonth_merge_cube, sift_scube_free, sift_scube_sort, sift_smonth_free,
+    sift_smonth_init, sift_smonth_sort,
 };
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_bytes;
 use crate::f2::cube::dayblock::{
-    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold, sift_rs_f2a_syear_from_months,
-    sift_sday_free, sift_sday_init, sift_sday_sort, sift_syear_free,
+    sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold, sift_rs_f2a_sday_merge,
+    sift_rs_f2a_syear_from_months, sift_sday_free, sift_sday_init, sift_sday_sort,
+    sift_syear_free,
 };
 use crate::f2::cube::emit::{scope_l0_entry_bytes, sift_emit_parts, sift_rs_f2a_l2_block_ex};
 use crate::f2::cube::emit_stream::{
@@ -440,6 +442,43 @@ unsafe fn decode_end_block(
         }
         SiftStatus::Ok
     })
+}
+unsafe fn fold_coalesced_to_l2(
+    b: *mut crate::cube::abi::RustScopeBuild,
+    sp: &SiftBuildSpecSnapC,
+    k: *mut KeyAccC,
+    c_months: &SiftScopeMonthTableC,
+    c_days: &SiftScopeDayTableC,
+    c_excl: *const KeyExclAccC,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        let l1_sh = sbld_l1_shape(sp);
+        let kr = &mut *k;
+        if c_months.n > 0 {
+            sift_rs_f2a_smonth_merge(&mut kr.l2_months, l1_sh, c_months, ptr::null())?;
+        }
+        if c_days.n > 0 {
+            sift_rs_f2a_sday_merge(&mut kr.l2_days, l1_sh, c_days, ptr::null())?;
+        }
+        if (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0 && !c_excl.is_null() {
+            let ce = &*c_excl;
+            if ce.months.n > 0 || ce.days.n > 0 {
+                if kr.excl.is_null() {
+                    let e = palloc(size_of::<KeyExclAccC>(), true).cast::<KeyExclAccC>();
+                    scube_init_inner(&mut (*e).all, l1_sh)?;
+                    kr.excl = e;
+                }
+                let ke = &mut *kr.excl;
+                if ce.months.n > 0 {
+                    sift_rs_f2a_smonth_merge(&mut ke.months, l1_sh, &ce.months, ptr::null())?;
+                }
+                if ce.days.n > 0 {
+                    sift_rs_f2a_sday_merge(&mut ke.days, l1_sh, &ce.days, ptr::null())?;
+                }
+            }
+        }
+        sift_rs_f2a_sbld_time_cut(b, k, false)
+    }
 }
 pub unsafe fn sift_rs_f2a_sbld_l2_from_nodes(
     b: *mut crate::cube::abi::RustScopeBuild,

@@ -677,6 +677,7 @@ pub(crate) unsafe fn sift_rs_f2a_refresh_try_patch(
                 } else {
                     ptr::null_mut()
                 },
+                &[],
             );
         }
         emr.part_contrib = zero_sec;

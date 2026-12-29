@@ -197,6 +197,32 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
                     if !og.rec.is_null() {
                         fr.rec = og.rec;
                         fr.own_rec = false;
+                    } else if og.spilled && !hx.spill_file.is_null() {
+                        let data_len = og.gd.data_len as usize;
+                        let mut eb = sift_abi::SiftErrBuf::default();
+                        let buf = sift_f2d_alloc_huge(
+                            ptr::null_mut(),
+                            data_len.max(1),
+                            false,
+                            &mut eb,
+                        )
+                        .cast::<c_char>();
+                        if data_len > 0 {
+                            let (fileno, foff) =
+                                sift_f2_compact::hybrid_ops::HybridSpillCursor::seek_pos(
+                                    og.spill_off,
+                                );
+                            pg_result(hx.rel, || {
+                                sift_pg_base::c::buffile_seek(hx.spill_file, fileno, foff, 0)?;
+                                sift_pg_base::c::buffile_read_exact(
+                                    hx.spill_file,
+                                    buf.cast(),
+                                    data_len,
+                                )
+                            });
+                        }
+                        fr.rec = buf;
+                        fr.own_rec = true;
                     } else if og.remapped {
                         let mut gd: CGranuleDesc = FromZeros::new_zeroed();
                         let _ = sift_hybrid_remap_pass_granule(

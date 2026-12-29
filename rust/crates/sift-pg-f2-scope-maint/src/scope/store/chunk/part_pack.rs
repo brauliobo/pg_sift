@@ -1,4 +1,4 @@
-use crate::c::{sift_host_colz_available, sift_host_colz_bound, sift_host_zstd_compress};
+use crate::c::{sift_host_colz_available, sift_host_colz_bound};
 use crate::f2::consts::L1_NODE_SIZE;
 use crate::f2::consts::{L2_ROOT_SIZE, SIFT_L1_HAS_BLOOM};
 use crate::host::sift_colz_compress;
@@ -7,7 +7,7 @@ use crate::scope::store::chunk::part::sift_rs_f2b_chunk_key_bound;
 use crate::scope::store::chunk::part_plan::{
     CScopeKeyLayout, CScopeStreamSeg, sift_f2b_hook_preserve_check,
 };
-use crate::scope::store::chunk::planes_io::{le_u32, le_u64, sift_f2b_hook_write_meta};
+use crate::scope::store::chunk::planes_io::{le_u32, le_u64};
 use crate::scope::store::impact_members::CScopeKeyRangeChunk;
 use crate::scope::store::{
     CScopePlaneSpan, CSiftScopeSection, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, SIFT_SCOPE_EXTENT_BIT,
@@ -16,13 +16,10 @@ use crate::scope::store::{
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::format::SIFT_CC_ALG_LZ4;
 use sift_f2_scope_store::chunk_wire::{
-    SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SCOPE_OPT_RAW_BIT,
-    SIFT_SCOPE_OPT_VAR_BIT,
+    SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SCOPE_OPT_VAR_BIT,
 };
-use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -265,37 +262,6 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
         false
     }
 }
-pub(crate) unsafe fn sift_rs_f2b_opt_prepare_sub(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    base_off: u64,
-    ent: *mut CScopeOptSubEntry,
-    raw_obj: *const CSiftScopeSection,
-    raw_off: u64,
-    raw_buf: &mut *mut u8,
-    raw_cap: &mut usize,
-    crc_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let (e, cap_ref, buf_ref) = (&mut *ent, &mut *raw_cap, &mut *raw_buf);
-        let rlen = e.raw_len as usize;
-        crate::scope::store::host_grow_buf(ptr::null_mut(), buf_ref, cap_ref, rlen)?;
-        crate::scope::store::read_section_into(
-            raw_obj,
-            raw_off,
-            rlen as u64,
-            (*buf_ref).cast::<c_void>().cast(),
-        )?;
-        let raw_slice = sift_pg_base::guard::opt_slice(*buf_ref, rlen);
-        let crc = crc32c(raw_slice);
-        let mut out_len = 0u64;
-        let (mut hm, mut hmr, mut rr) = (false, false, false);
-        sift_f2b_hook_write_meta(out, &mut out_len, &mut hm, &mut hmr, &mut rr);
-        e.crc = crc;
-        e.blob_off = out_len - base_off;
-        *crc_out = crc;
-        Ok(())
-    }
-}
 pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
     old_ctree: *mut c_void,
     old_blob_off: u64,
@@ -340,34 +306,6 @@ pub(crate) unsafe fn sift_rs_f2b_opt_read_old_ents(
         )?;
         *old_cnt_out = oc;
         *ents_out = ents;
-        Ok(())
-    }
-}
-pub(crate) unsafe fn sift_rs_f2b_opt_compress_sub(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    ent: *mut CScopeOptSubEntry,
-    raw_buf: *const u8,
-    rlen: u32,
-    level: i32,
-    comp_buf: &mut *mut u8,
-    comp_cap: &mut usize,
-) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        let rlen_u = rlen as usize;
-        let bound = sift_host_colz_bound(SIFT_CC_ALG_ZSTD, rlen_u).max(rlen_u);
-        let (e, cap_ref, buf_ref) = (&mut *ent, &mut *comp_cap, &mut *comp_buf);
-        let mut eb = SiftErrBuf::default();
-        crate::scope::store::host_grow_buf(ptr::null_mut(), buf_ref, cap_ref, bound)?;
-        let mut clen = 0usize;
-        let zst =
-            sift_host_zstd_compress(raw_buf, rlen_u, level, *buf_ref, bound, &mut clen, &mut eb);
-        if zst == SiftStatus::Ok && clen > 0 && clen < rlen_u {
-            crate::scope::store::write_scope_data(out, (*buf_ref).cast(), clen as u64)?;
-            e.comp_len = clen as u32;
-        } else {
-            crate::scope::store::write_scope_data(out, raw_buf.cast(), u64::from(rlen))?;
-            e.comp_len = rlen | SIFT_SCOPE_OPT_RAW_BIT;
-        }
         Ok(())
     }
 }

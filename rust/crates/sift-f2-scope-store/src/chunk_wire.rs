@@ -141,3 +141,54 @@ pub fn decode_em_span(
     }
     Ok(out)
 }
+
+/// Ordered execution step for parallel opt-sub packing (`pack_opt_subs` / `pack_route_subs`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum OptPackStep {
+    /// Emit a single source-CoW-reused entry in place without reading or compressing.
+    Reuse(usize),
+    /// Read, CRC32C, and compress contiguous non-reused entries `[start..end)` in parallel,
+    /// then emit them serially in exact ascending index order.
+    Batch { start: usize, end: usize },
+}
+
+/// Compute the maximum number of opt sub-blocks that fit in one parallel pack window
+/// bounded by `budget` bytes.
+#[inline]
+pub fn opt_pack_window_slots(
+    count: u32,
+    budget: usize,
+    block_bytes: usize,
+    comp_cap: usize,
+    meta_bytes: usize,
+) -> u32 {
+    if count == 0 {
+        return 0;
+    }
+    let slot = block_bytes
+        .saturating_add(comp_cap)
+        .saturating_add(meta_bytes)
+        .max(1);
+    (count as usize).min((budget / slot).max(1)) as u32
+}
+
+/// Partition `reused.len()` opt sub-blocks into ordered `Reuse` / bounded `Batch` steps
+/// so that emitting each step in order yields byte-for-byte identical output to serial packing.
+pub fn partition_opt_pack_windows(reused: &[bool], max_slots: usize) -> Vec<OptPackStep> {
+    let cap = max_slots.max(1);
+    let mut steps = Vec::new();
+    let mut i = 0usize;
+    while i < reused.len() {
+        if reused[i] {
+            steps.push(OptPackStep::Reuse(i));
+            i += 1;
+            continue;
+        }
+        let start = i;
+        while i < reused.len() && !reused[i] && (i - start) < cap {
+            i += 1;
+        }
+        steps.push(OptPackStep::Batch { start, end: i });
+    }
+    steps
+}

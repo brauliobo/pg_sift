@@ -257,6 +257,8 @@ pub unsafe fn sift_rs_f2a_emit_object(
         }
         let mut descs = vec![SiftScopeL1NodeC::default(); total_nodes.max(1)];
         let mut l1_hi = vec![0u32; total_nodes.max(1)];
+        let mut l1_dayindex = Vec::with_capacity(total_nodes);
+        let mut di_cache: (*const SiftScopeMetaC, Option<SiftScopeSectionC>) = (ptr::null(), None);
         crate::try_status!(crate::status_of(
             err,
             sift_rs_f2a_emit_l0_section(out, dir.as_mut_ptr(), &mut nsec, em, &mut l0_off64)
@@ -273,6 +275,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
             r.root.l1_count = r.nnodes;
             for j in 0..r.nnodes {
                 let idx = nnodes as usize;
+                let node_rec = r.nodes.add(j as usize);
                 crate::try_status!(crate::status_of(
                     err,
                     sift_rs_f2a_emit_l1_node(
@@ -280,12 +283,13 @@ pub unsafe fn sift_rs_f2a_emit_object(
                         s,
                         nnodes,
                         i,
-                        r.nodes.add(j as usize),
+                        node_rec,
                         &mut descs[idx],
                         &mut l1_hi[idx],
                         &mut l1_off64
                     )
                 ));
+                l1_dayindex.push(compute_l1_dayindex_entry(&*node_rec, Some(&mut di_cache)));
                 nnodes += 1;
             }
         }
@@ -496,6 +500,7 @@ pub unsafe fn sift_rs_f2a_emit_object(
                 },
                 nkeydir,
                 ptr::null_mut(),
+                &l1_dayindex,
             ),
         )
     })

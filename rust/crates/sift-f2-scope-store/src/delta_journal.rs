@@ -21,8 +21,25 @@ pub const SIFT_SCOPE_DJ_INLINE_CAP: usize = SIFT_PAGE_PAYLOAD - 104 - 24 - 64;
 /// Maximum out-of-line multi-page delta journal section size (64 MiB).
 pub const SIFT_SCOPE_DJ_MAX_BYTES: usize = 64 * 1024 * 1024;
 
+/// Maximum uncompressed raw delta journal payload size (256 MiB, well below PG's 1 GiB `MaxAllocSize`).
+pub const SIFT_SCOPE_DJ_MAX_RAW_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Maximum inline buffer limit for a `SiftScopePoolC` (`PG_MAX_ALLOC_SIZE / 2 - 1`),
+/// keeping `StringInfoDataC` growth below PostgreSQL's 1 GiB `MaxAllocSize`.
+pub const SIFT_SCOPE_POOL_MAX_INLINE: u64 = (sift_abi::pg::PG_MAX_ALLOC_SIZE as u64 / 2) - 1;
+
 /// Wire size of `ScopeDeltaJournalHdr` in bytes.
 pub const SIFT_SCOPE_DJ_HDR_LEN: usize = 64;
+
+/// Clamps a scope pool inline byte limit to `SIFT_SCOPE_POOL_MAX_INLINE`.
+#[inline]
+pub const fn scpool_clamp_inline_limit(limit: u64) -> u64 {
+    if limit > SIFT_SCOPE_POOL_MAX_INLINE {
+        SIFT_SCOPE_POOL_MAX_INLINE
+    } else {
+        limit
+    }
+}
 
 /// Maximum journal section size permitted for a base scope of `base_nbytes`:
 /// `15%` of `base_nbytes`, capped at `SIFT_SCOPE_DJ_MAX_BYTES` (64 MiB) and
@@ -37,6 +54,68 @@ pub const fn dj_max_journal_bytes(base_nbytes: u64) -> usize {
         inline_cap as usize
     } else {
         capped as usize
+    }
+}
+
+/// Maximum uncompressed raw delta journal byte budget for a base scope of `base_nbytes`:
+/// `8x` the compressed journal budget, capped at `SIFT_SCOPE_DJ_MAX_RAW_BYTES` (256 MiB)
+/// and floored at `SIFT_SCOPE_DJ_INLINE_CAP * 8`.
+#[inline]
+pub const fn dj_max_raw_bytes(base_nbytes: u64) -> u64 {
+    let scaled = (dj_max_journal_bytes(base_nbytes) as u64).saturating_mul(8);
+    let floor = (SIFT_SCOPE_DJ_INLINE_CAP as u64) * 8;
+    let capped = if scaled > SIFT_SCOPE_DJ_MAX_RAW_BYTES {
+        SIFT_SCOPE_DJ_MAX_RAW_BYTES
+    } else {
+        scaled
+    };
+    if capped < floor { floor } else { capped }
+}
+
+/// Bounded in-memory accumulator for uncompressed delta journal output.
+/// Once a write would exceed `cap`, marks `exceeded` and rejects further writes
+/// without allocating past `cap`.
+#[derive(Debug, Default)]
+pub struct BoundedDeltaBuf {
+    buf: Vec<u8>,
+    cap: u64,
+    exceeded: bool,
+}
+
+impl BoundedDeltaBuf {
+    #[inline]
+    pub fn new(cap: u64) -> Self {
+        Self {
+            buf: Vec::new(),
+            cap,
+            exceeded: false,
+        }
+    }
+
+    #[inline]
+    pub fn append(&mut self, bytes: &[u8]) -> bool {
+        if self.exceeded {
+            return false;
+        }
+        if bytes.is_empty() {
+            return true;
+        }
+        if (self.buf.len() as u64).saturating_add(bytes.len() as u64) > self.cap {
+            self.exceeded = true;
+            return false;
+        }
+        self.buf.extend_from_slice(bytes);
+        true
+    }
+
+    #[inline]
+    pub const fn exceeded(&self) -> bool {
+        self.exceeded
+    }
+
+    #[inline]
+    pub fn as_slice(&self) -> &[u8] {
+        &self.buf
     }
 }
 

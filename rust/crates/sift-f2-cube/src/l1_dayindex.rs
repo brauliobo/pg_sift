@@ -38,23 +38,57 @@ impl L1DayIndexEntry {
         }
     }
 
+    #[inline]
+    pub const fn conservative() -> Self {
+        l1_dayindex_conservative_entry(true, true)
+    }
+
     pub fn from_days(node_min_day: i32, live_days: &[i32], excl_days: &[i32]) -> Self {
-        let mut excl_day_min = L1_DAYINDEX_EMPTY_EXCL_MIN;
-        let mut excl_day_max = L1_DAYINDEX_EMPTY_EXCL_MAX;
-        for &d in excl_days {
-            if d < excl_day_min {
-                excl_day_min = d;
-            }
-            if d > excl_day_max {
-                excl_day_max = d;
-            }
+        l1_dayindex_entry_from_days(node_min_day, live_days, excl_days)
+    }
+}
+
+/// Conservative fallback entry for verbatim-carried or undecoded L1 nodes.
+/// Empty live/excl tables still keep exact empty bounds; non-empty tables never false-prune.
+#[inline]
+pub const fn l1_dayindex_conservative_entry(has_live: bool, has_excl: bool) -> L1DayIndexEntry {
+    L1DayIndexEntry {
+        excl_day_min: if has_excl {
+            i32::MIN
+        } else {
+            L1_DAYINDEX_EMPTY_EXCL_MIN
+        },
+        excl_day_max: if has_excl {
+            i32::MAX
+        } else {
+            L1_DAYINDEX_EMPTY_EXCL_MAX
+        },
+        day_bits: if has_live { u64::MAX } else { 0 },
+    }
+}
+
+/// Builds a 16-byte `L1DayIndexEntry` from an L1 node's minimum day, live day list,
+/// and exclusive day list.
+pub fn l1_dayindex_entry_from_days(
+    node_min_day: i32,
+    live_days: &[i32],
+    excl_days: &[i32],
+) -> L1DayIndexEntry {
+    let mut excl_day_min = L1_DAYINDEX_EMPTY_EXCL_MIN;
+    let mut excl_day_max = L1_DAYINDEX_EMPTY_EXCL_MAX;
+    for &d in excl_days {
+        if d < excl_day_min {
+            excl_day_min = d;
         }
-        let day_bits = pcontrib_day_mask_from_days(node_min_day, live_days.iter().copied());
-        Self {
-            excl_day_min,
-            excl_day_max,
-            day_bits,
+        if d > excl_day_max {
+            excl_day_max = d;
         }
+    }
+    let day_bits = pcontrib_day_mask_from_days(node_min_day, live_days.iter().copied());
+    L1DayIndexEntry {
+        excl_day_min,
+        excl_day_max,
+        day_bits,
     }
 }
 

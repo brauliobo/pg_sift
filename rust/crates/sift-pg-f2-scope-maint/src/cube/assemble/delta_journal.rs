@@ -1,6 +1,27 @@
 use super::*;
-use sift_f2_scope_store::delta_journal::dj_should_compact;
+use crate::f2::cube::abi::SiftScopeWriteC;
+use crate::f2::cube::emit_stream::sift_emit_stream_abort;
+use crate::f2::cube::wire::si_append;
+use sift_f2_scope_store::delta_journal::{BoundedDeltaBuf, dj_max_raw_bytes, dj_should_compact};
 use sift_pg_base::zero::FromZeros;
+unsafe extern "C" fn dj_write_cb(arg: *mut u8, src: *const u8, len: u64) {
+    if arg.is_null() || src.is_null() || len == 0 {
+        return;
+    }
+    let buf = unsafe { &mut *arg.cast::<BoundedDeltaBuf>() };
+    let slice = unsafe { sift_pg_base::guard::opt_slice(src, len as usize) };
+    let _ = buf.append(slice);
+}
+#[inline]
+unsafe fn reset_delta_out(out: *mut StringInfoDataC) {
+    unsafe {
+        (*out).len = 0;
+        (*out).cursor = 0;
+        if !(*out).data.is_null() {
+            *(*out).data = 0;
+        }
+    }
+}
 pub(super) unsafe fn refresh_try_delta_journal(
     job: *mut crate::cube::abi::RustRefreshJob,
     snap: &SiftRefreshJobSnapC,
@@ -62,11 +83,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
                 }
             }
         }
-        (*sinfo.delta_out).len = 0;
-        (*sinfo.delta_out).cursor = 0;
-        if !(*sinfo.delta_out).data.is_null() {
-            *(*sinfo.delta_out).data = 0;
-        }
+        reset_delta_out(sinfo.delta_out);
         let zero_sec = crate::f2::cube::empty_section();
         let mut delta_em = *em;
         delta_em.l0 = zero_sec;
@@ -100,10 +117,19 @@ pub(super) unsafe fn refresh_try_delta_journal(
         }
         sift_rs_f2a_pcontrib_cursor_init(&raw mut old_pcur, old)?;
         sift_rs_f2a_pcontrib_cursor_init(&raw mut fresh_pcur, fresh)?;
+        let base_nbytes = if oldr.len > 0 {
+            oldr.len
+        } else {
+            u64::from(oldr.delta_base_nbytes)
+        };
+        let mut dj_state = BoundedDeltaBuf::new(dj_max_raw_bytes(base_nbytes));
+        let mut dj_wr = SiftScopeWriteC::default();
+        dj_wr.append = (dj_write_cb as *const u8).cast();
+        dj_wr.arg = ptr::from_mut(&mut dj_state).cast();
         let mut dst = ptr::null_mut();
         sift_rs_f2a_emit_stream_begin(
-            sinfo.delta_out,
             ptr::null_mut(),
+            &raw mut dj_wr,
             &delta_em,
             pool_inline,
             cur_cx,
@@ -113,7 +139,7 @@ pub(super) unsafe fn refresh_try_delta_journal(
         sift_f2a_allocset_create(cur_cx, c"scope delta journal key".as_ptr(), &mut key_cx)?;
         let (mut ovi, mut ip, mut fresh_ik, mut out_keys) = (0u32, 0u32, 0u32, 0u32);
         let mut res: Result<(), sift_host::SiftError> = Ok(());
-        while res.is_ok() && (ovi < ov_nkeys || ip < snap.nplans) {
+        while res.is_ok() && !dj_state.exceeded() && (ovi < ov_nkeys || ip < snap.nplans) {
             let mut ovbuf = SiftScopeL2RootC::default();
             let (_, step) = match peek_merge_step(ov, ovi, ov_nkeys, &mut ovbuf, ip, snap, key_cx) {
                 Ok(v) => v,
@@ -192,28 +218,35 @@ pub(super) unsafe fn refresh_try_delta_journal(
             sift_f2a_mcxt_reset(key_cx);
         }
         sift_f2a_mcxt_delete(key_cx);
-        let fin_res = res.and_then(|()| {
-            sift_rs_f2a_pcw_finish(
-                delta_pcw,
-                sinfo.shape,
-                sinfo.time_leaf >= 0,
-                (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
-                true,
-                &mut delta_em.part_contrib,
-            )?;
-            sift_rs_f2a_emit_stream_finish(dst, &mut delta_em)
-        });
+        if res.is_err() || dj_state.exceeded() {
+            sift_emit_stream_abort(dst);
+            let _ = sift_rs_f2a_pcw_close(delta_pcw);
+            reset_delta_out(sinfo.delta_out);
+            return res;
+        }
+        let pcw_res = sift_rs_f2a_pcw_finish(
+            delta_pcw,
+            sinfo.shape,
+            sinfo.time_leaf >= 0,
+            (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
+            true,
+            &mut delta_em.part_contrib,
+        );
+        if let Err(e) = pcw_res {
+            sift_emit_stream_abort(dst);
+            let _ = sift_rs_f2a_pcw_close(delta_pcw);
+            reset_delta_out(sinfo.delta_out);
+            return Err(e);
+        }
+        let fin_res = sift_rs_f2a_emit_stream_finish(dst, &mut delta_em);
         let _ = sift_rs_f2a_pcw_close(delta_pcw);
         fin_res?;
-        let dlen = (*sinfo.delta_out).len;
-        if out_keys == 0 || dlen == 0 {
-            (*sinfo.delta_out).len = 0;
-            (*sinfo.delta_out).cursor = 0;
-            if !(*sinfo.delta_out).data.is_null() {
-                *(*sinfo.delta_out).data = 0;
-            }
+        let raw_buf = dj_state.as_slice();
+        if dj_state.exceeded() || out_keys == 0 || raw_buf.is_empty() {
+            reset_delta_out(sinfo.delta_out);
             return Ok(());
         }
+        si_append(sinfo.delta_out.cast(), raw_buf)?;
         *used_out = true;
         Ok(())
     }
