@@ -46,9 +46,9 @@ pub(crate) unsafe fn sift_two_put_int(v: *mut CSiftVec, n: u32, x: i64) {
         let vr = &mut *v;
         let nu = n as usize;
         match vr.r#type {
-            TWO_SVEC_I32 => *vr.data.cast::<i32>().add(nu) = x as i32,
+            TWO_SVEC_I32 => ptr::write_unaligned(vr.data.cast::<i32>().add(nu), x as i32),
             TWO_SVEC_BOOL => *vr.data.cast::<u8>().add(nu) = u8::from(x != 0),
-            _ => *vr.data.cast::<i64>().add(nu) = x,
+            _ => ptr::write_unaligned(vr.data.cast::<i64>().add(nu), x),
         }
         *vr.valid.add(nu >> 6) |= 1u64 << (n & 63);
     }
@@ -116,7 +116,7 @@ pub(crate) unsafe fn sift_two_put_payload(
                 return;
             };
             if vr.r#type == TWO_SVEC_F64 {
-                *vr.data.cast::<f64>().add(nu) = f64::from_bits(val);
+                ptr::write_unaligned(vr.data.cast::<f64>().add(nu), f64::from_bits(val));
                 *vr.valid.add(nu >> 6) |= 1u64 << (n & 63);
             } else if vr.r#type == TWO_SVEC_DATUM {
                 if (*dim).shape.pcls[pay as usize] == SSC_STR {
@@ -126,7 +126,7 @@ pub(crate) unsafe fn sift_two_put_payload(
                         return;
                     }
                 }
-                *vr.data.cast::<usize>().add(nu) = val as usize;
+                ptr::write_unaligned(vr.data.cast::<usize>().add(nu), val as usize);
                 *vr.valid.add(nu >> 6) |= 1u64 << (n & 63);
             } else {
                 sift_two_put_int(v, n, val as i64);

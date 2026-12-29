@@ -52,8 +52,12 @@ unsafe fn hash_inputs(ins: &[*const CSiftVec], r: usize) -> u64 {
         }
         let val = match v.r#type {
             SVEC_BOOL => u64::from(unsafe { *v.data.cast::<u8>().add(r) }),
-            SVEC_I32 | SVEC_DICT32 => u64::from(unsafe { *v.data.cast::<u32>().add(r) }),
-            SVEC_I64 | SVEC_F64 => unsafe { *v.data.cast::<u64>().add(r) },
+            SVEC_I32 | SVEC_DICT32 => {
+                u64::from(unsafe { core::ptr::read_unaligned(v.data.cast::<u32>().add(r)) })
+            }
+            SVEC_I64 | SVEC_F64 => unsafe {
+                core::ptr::read_unaligned(v.data.cast::<u64>().add(r))
+            },
             SVEC_STRVIEW => {
                 let sv = unsafe { &*v.data.cast::<CSiftStrView>().add(r) };
                 let bytes = unsafe { sv.as_bytes() };
@@ -84,10 +88,12 @@ unsafe fn inputs_equal(ins: &[*const CSiftVec], a: usize, b: usize) -> bool {
         let eq = match v.r#type {
             SVEC_BOOL => unsafe { *v.data.cast::<u8>().add(a) == *v.data.cast::<u8>().add(b) },
             SVEC_I32 | SVEC_DICT32 => unsafe {
-                *v.data.cast::<u32>().add(a) == *v.data.cast::<u32>().add(b)
+                core::ptr::read_unaligned(v.data.cast::<u32>().add(a))
+                    == core::ptr::read_unaligned(v.data.cast::<u32>().add(b))
             },
             SVEC_I64 | SVEC_F64 => unsafe {
-                *v.data.cast::<u64>().add(a) == *v.data.cast::<u64>().add(b)
+                core::ptr::read_unaligned(v.data.cast::<u64>().add(a))
+                    == core::ptr::read_unaligned(v.data.cast::<u64>().add(b))
             },
             SVEC_STRVIEW => unsafe {
                 let sa = &*v.data.cast::<CSiftStrView>().add(a);

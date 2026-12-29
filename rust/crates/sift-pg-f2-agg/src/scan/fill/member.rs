@@ -678,17 +678,17 @@ pub(super) unsafe fn put_cell(
                     return false;
                 }
             }
-            *c.vec.data.cast::<i64>().add(i) = nval;
+            core::ptr::write_unaligned(c.vec.data.cast::<i64>().add(i), nval);
             set_valid(c, i);
             return true;
         }
         let direct = match m.kind {
             CellKind::Jsonb if c.typid == JSONBOID => {
-                *c.vec.data.cast::<usize>().add(i) = m.pay as usize;
+                core::ptr::write_unaligned(c.vec.data.cast::<usize>().add(i), m.pay as usize);
                 true
             }
             CellKind::Float if c.cls == SAGG_C_F64 => {
-                *c.vec.data.cast::<f64>().add(i) = m.f;
+                core::ptr::write_unaligned(c.vec.data.cast::<f64>().add(i), m.f);
                 true
             }
             CellKind::Text => {
@@ -696,7 +696,7 @@ pub(super) unsafe fn put_cell(
                 true
             }
             CellKind::Int => {
-                *c.vec.data.cast::<i64>().add(i) = m.i;
+                core::ptr::write_unaligned(c.vec.data.cast::<i64>().add(i), m.i);
                 true
             }
             _ => false,
@@ -734,9 +734,9 @@ pub(super) unsafe fn put_cell(
         if c.typid == TEXTOID {
             *c.vec.data.cast::<CSiftStrView>().add(i) = sv;
         } else if c.cls == SAGG_C_F64 {
-            *c.vec.data.cast::<f64>().add(i) = fv;
+            core::ptr::write_unaligned(c.vec.data.cast::<f64>().add(i), fv);
         } else {
-            *c.vec.data.cast::<i64>().add(i) = iv;
+            core::ptr::write_unaligned(c.vec.data.cast::<i64>().add(i), iv);
         }
         set_valid(c, i);
         true

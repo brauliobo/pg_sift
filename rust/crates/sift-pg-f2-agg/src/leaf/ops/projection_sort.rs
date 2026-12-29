@@ -143,7 +143,7 @@ pub(crate) unsafe fn sift_pg_ps_shape(
             tuples: a.cost1,
             allvisfrac: a.cost2,
             cpu_op_cost: a.cost3,
-            cpu_tup_cost: *(a.value0 as usize as *const f64),
+            cpu_tup_cost: ptr::read_unaligned(a.value0 as usize as *const f64),
             pages: a.oid1,
             proj_max_cols: a.oid2,
             tablespace: a.oid3,

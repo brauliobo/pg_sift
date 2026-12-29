@@ -289,6 +289,10 @@ pub(crate) unsafe fn stored_granule_why_inner(
             set_why(SIFT_PREAGG_FB_OPEN_FAILED);
             return ptr::null();
         }
+        if or.desc.is_null() {
+            set_why(SIFT_PREAGG_FB_PART_NOT_STORED);
+            return ptr::null();
+        }
         let desc = &*or.desc.cast::<SiftPartDesc>();
         let rec = if sr.granularity != SIFT_PREAGG_GRANULE
             && sr.ledger.header.link_mode != SIFT_DERIVED_GRANULE_LINKS
@@ -577,8 +581,11 @@ pub(crate) unsafe fn live_parts_inner(
                     ));
             return_on_error!(err, ptr::null_mut());
             let meets_pend = !sr.live && sift_proj_part_meets_pend(d.cast(), px.cast());
+            let tail_ref =
+                sift_pg_base::guard::opt_slice((*pl).tails, (*pl).npartitions.max(0) as usize)
+                    .get(seg);
             let has_pdel_and_cd =
-                !is_table && !px.is_null() && (*(*pl).tails.add(seg)).has_col_delta;
+                !is_table && !px.is_null() && tail_ref.is_some_and(|t| t.has_col_delta);
             if !live_part_eligible(
                 dr.level,
                 dr.nrows as u32,
@@ -607,8 +614,8 @@ pub(crate) unsafe fn live_parts_inner(
                 desc: d.cast(),
                 record: r,
                 entry: (*pl).partitions.add(seg).cast(),
-                tail: if sr.live && !(*pl).tails.is_null() {
-                    (*pl).tails.add(seg)
+                tail: if sr.live {
+                    tail_ref.map_or(ptr::null(), core::ptr::from_ref)
                 } else {
                     ptr::null()
                 },

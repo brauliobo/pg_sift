@@ -64,7 +64,7 @@ pub(crate) unsafe fn gran_set_contains(
     s: *const TwoGranSetBox,
     o: *const CSiftF2GranOffer,
 ) -> bool {
-    if s.is_null() || o.is_null() {
+    if s.is_null() || o.is_null() || unsafe { (*o).desc.is_null() } {
         return false;
     }
     unsafe {
@@ -77,7 +77,7 @@ pub(crate) unsafe fn gran_set_contains(
     }
 }
 pub(crate) unsafe fn two_preagg_gran_set_add(s: *mut TwoGranSetBox, o: *const CSiftF2GranOffer) {
-    if s.is_null() || o.is_null() {
+    if s.is_null() || o.is_null() || unsafe { (*o).desc.is_null() } {
         return;
     }
     unsafe {

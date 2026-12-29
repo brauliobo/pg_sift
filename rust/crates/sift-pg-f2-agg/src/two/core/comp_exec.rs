@@ -34,7 +34,6 @@ use sift_pg_agg_plan::plan::star::probe::sift_star_probe_i64;
 use sift_pg_agg_plan::plan::star::push::sift_star_push;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_scope::scope::unnest::core::sift_f2_unnest_bin_mask;
-use sift_pg_f2_storage::storage::abi::structs::CSiftPartDesc;
 use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
 use sift_pg_f2_storage::storage::preagg::v2_wire::CPreaggGran;
@@ -373,11 +372,7 @@ pub(crate) unsafe fn two_preagg_verify_ext_gran(
         }
         if ctx.pb.comp_cube >= 0 {
             let read_rel = crate::two::fill::derived::two_preagg_read_rel(&ctx.pb, offer);
-            let read_gen = if !ctx.pb.record.is_null() {
-                (*ctx.pb.record).link.derived_gen
-            } else {
-                (*offer.desc.cast::<CSiftPartDesc>()).part_gen
-            };
+            let read_gen = crate::two::core::abi_ops::offer_read_gen(ctx.pb.record, offer);
             let read_slot = stored_slot(ctx.pb.record, offer.g);
             if !ctx.shared.is_null() {
                 let sc = two_preagg_shared_comp_get(

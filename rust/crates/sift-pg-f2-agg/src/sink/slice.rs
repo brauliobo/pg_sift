@@ -329,13 +329,16 @@ pub(crate) unsafe fn pull_put_cell_impl(
                 *data.cast::<u8>().add(idx) = u8::from(iv != 0);
             }
             SVEC_I32 => {
-                *data.cast::<i32>().add(idx) = iv as i32;
+                core::ptr::write_unaligned(data.cast::<i32>().add(idx), iv as i32);
             }
             SVEC_I64 | SVEC_NUM64 => {
-                *data.cast::<i64>().add(idx) = iv;
+                core::ptr::write_unaligned(data.cast::<i64>().add(idx), iv);
             }
             SVEC_F64 => {
-                *data.cast::<f64>().add(idx) = if cell.isnull { 0.0 } else { cell.f };
+                core::ptr::write_unaligned(
+                    data.cast::<f64>().add(idx),
+                    if cell.isnull { 0.0 } else { cell.f },
+                );
             }
             SVEC_STRVIEW => {
                 let sv = if cell.isnull {

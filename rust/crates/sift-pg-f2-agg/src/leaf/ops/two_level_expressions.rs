@@ -651,7 +651,7 @@ pub(crate) unsafe fn sift_f2pg_two_slot_op(
                 unsafe { dc.call(err) };
                 dc.value0 as usize
             };
-            unsafe { *sl.arg0.cast::<usize>().add(idx) = v };
+            unsafe { ptr::write_unaligned(sl.arg0.cast::<usize>().add(idx), v) };
         }
         2 | 3 => {
             let sl = lcall!(err, ignore => leaf::custom_scan::TtsValues::new(21, slot.cast()));
@@ -665,7 +665,7 @@ pub(crate) unsafe fn sift_f2pg_two_slot_op(
                 unsafe { ct.call(err) };
                 ct.value0 as usize
             };
-            unsafe { *sl.arg0.cast::<usize>().add(idx) = v };
+            unsafe { ptr::write_unaligned(sl.arg0.cast::<usize>().add(idx), v) };
         }
         4 => {
             let _ =

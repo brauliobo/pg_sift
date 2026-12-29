@@ -198,7 +198,11 @@ unsafe fn two_preagg_try_cube(
             if !dry_run {
                 two_preagg_pair_note_gran(ctx, o);
                 let delta = if offer.gd.is_null() {
-                    u64::from((*offer.desc.cast::<CSiftPartDesc>()).ngranules)
+                    offer
+                        .desc
+                        .cast::<CSiftPartDesc>()
+                        .as_ref()
+                        .map_or(1, |d| u64::from(d.ngranules))
                 } else {
                     1
                 };
@@ -208,11 +212,7 @@ unsafe fn two_preagg_try_cube(
         }
         let sync = two_preagg_batch_is_sync(ctx);
         let read_rel = two_preagg_read_rel(&ctx.pb, offer);
-        let read_gen = if !ctx.pb.record.is_null() {
-            (*ctx.pb.record).link.derived_gen
-        } else {
-            (*offer.desc.cast::<CSiftPartDesc>()).part_gen
-        };
+        let read_gen = crate::two::core::abi_ops::offer_read_gen(ctx.pb.record, offer);
         let read_slot = stored_slot(ctx.pb.record, offer.g);
         let subtract = !ctx.pb.stored.is_null()
             && (*ctx.pb.stored).live
@@ -574,7 +574,9 @@ pub(crate) unsafe fn two_preagg_try_granule_rs(
             return false;
         }
         let offer = &*o;
-        let desc = &*offer.desc.cast::<CSiftPartDesc>();
+        let Some(desc) = offer.desc.cast::<CSiftPartDesc>().as_ref() else {
+            return false;
+        };
         if ctx.stored.is_null()
             && (desc.ext_flags & SIFT_PART_EXT_PREAGG) == 0
             && sift_part_section(offer.part, TWO_SEC_DERIVED_LIST).is_null()

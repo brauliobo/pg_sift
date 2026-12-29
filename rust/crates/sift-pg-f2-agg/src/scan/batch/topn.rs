@@ -187,9 +187,18 @@ pub(super) unsafe fn pending(
     err: *mut SiftErrBuf,
 ) -> *const sift_abi::HostPendingIndex {
     unsafe {
-        let plan = &*(*s.c).plan;
-        let part_id = (*plan.partitions.add(pi)).part_id;
-        let pd_head = (*plan.tails.add(pi)).pd_head;
+        let Some(plan) = (*s.c).plan.as_ref() else {
+            return ptr::null();
+        };
+        let nparts = plan.npartitions.max(0) as usize;
+        let Some(part_entry) = sift_pg_base::guard::opt_slice(plan.partitions, nparts).get(pi)
+        else {
+            return ptr::null();
+        };
+        let part_id = part_entry.part_id;
+        let pd_head = sift_pg_base::guard::opt_slice(plan.tails, nparts)
+            .get(pi)
+            .map_or(sift_abi::pg::INVALID_BLOCK_NUMBER, |t| t.pd_head);
         let mut px = ptr::null();
         sift_r3_rs_f2agg_pending(s.c.cast(), part_id, pd_head, &mut px, &mut *err);
         px

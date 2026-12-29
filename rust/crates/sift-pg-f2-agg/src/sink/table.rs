@@ -313,8 +313,10 @@ unsafe fn table_granule(
                             *ccv.tag.add(e)
                         };
                         if pc.kind {
-                            *gr.child_data[cu].cast::<i64>().add(e) =
-                                elem_kind_val(isnull, tg, SIFT_COLTAG_JNULL);
+                            ptr::write_unaligned(
+                                gr.child_data[cu].cast::<i64>().add(e),
+                                elem_kind_val(isnull, tg, SIFT_COLTAG_JNULL),
+                            );
                         } else if !isnull {
                             let cell = view_cell(ccv, e);
                             pull_put_cell_impl(

@@ -248,8 +248,8 @@ pub(crate) unsafe fn write_key_val(v: *mut CSiftVec, n: u32, val: &CTwoKeyValue)
         let vr = &mut *v;
         match vec_cell_size(vr.r#type) {
             16 => ptr::write_unaligned(vr.data.cast::<CTwoKeyValue>().add(nu), *val),
-            8 => *vr.data.cast::<u64>().add(nu) = val.words[0],
-            4 => *vr.data.cast::<u32>().add(nu) = val.words[0] as u32,
+            8 => ptr::write_unaligned(vr.data.cast::<u64>().add(nu), val.words[0]),
+            4 => ptr::write_unaligned(vr.data.cast::<u32>().add(nu), val.words[0] as u32),
             1 => *vr.data.cast::<u8>().add(nu) = val.words[0] as u8,
             w => ptr::copy_nonoverlapping(
                 ptr::from_ref(val).cast::<u8>(),
@@ -545,7 +545,7 @@ impl PeriodRowCache {
                 if v.r#type == TWO_SVEC_STRVIEW {
                     ptr::write_unaligned(v.data.cast::<CTwoKeyValue>().add(nu), self.vals[i]);
                 } else {
-                    *v.data.cast::<u64>().add(nu) = self.vals[i].words[0];
+                    ptr::write_unaligned(v.data.cast::<u64>().add(nu), self.vals[i].words[0]);
                 }
                 *ctx.rvalid[i].add(nu >> 6) |= bit;
             }

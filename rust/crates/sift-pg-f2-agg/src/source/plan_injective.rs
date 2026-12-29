@@ -429,13 +429,17 @@ pub(crate) unsafe fn sift_r3_rs_agg_preagg_map_injective(
                                 row_cells.push(InjKeyCell::Bytes(bytes.to_vec()));
                             } else {
                                 let val = if v.r#type == SVEC_F64 {
-                                    distinct_f64_bits(*v.data.cast::<f64>().add(r))
+                                    distinct_f64_bits(core::ptr::read_unaligned(
+                                        v.data.cast::<f64>().add(r),
+                                    ))
                                 } else if v.r#type == SVEC_I32 {
-                                    i64::from(*v.data.cast::<i32>().add(r)) as u64
+                                    i64::from(core::ptr::read_unaligned(
+                                        v.data.cast::<i32>().add(r),
+                                    )) as u64
                                 } else if v.r#type == SVEC_BOOL {
                                     u64::from(*v.data.cast::<u8>().add(r))
                                 } else {
-                                    *v.data.cast::<u64>().add(r)
+                                    core::ptr::read_unaligned(v.data.cast::<u64>().add(r))
                                 };
                                 row_cells.push(InjKeyCell::Scalar(val));
                             }

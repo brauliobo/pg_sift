@@ -219,13 +219,16 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
                 status == SiftStatus::Ok
             }
             49 => {
-                let mut a =
-                    leaf::preaggregate::DerivedPlanBaseOid::new(5, *b0.cast::<u32>(), a0.cast());
+                let mut a = leaf::preaggregate::DerivedPlanBaseOid::new(
+                    5,
+                    ptr::read_unaligned(b0.cast::<u32>()),
+                    a0.cast(),
+                );
                 if a.call(err) != SiftStatus::Ok {
                     return false;
                 }
 
-                *b0.cast::<u32>() = a.oid0;
+                ptr::write_unaligned(b0.cast::<u32>(), a.oid0);
                 true
             }
             55 => {
@@ -407,7 +410,7 @@ pub(crate) unsafe fn sift_pg_pp_call_c(
                     33 => *b0.cast::<*const c_void>() = result,
                     35 => *a0.cast::<*mut c_void>() = result,
                     36 => *(u0 as usize as *mut c_int) = count,
-                    50 => *b0.cast::<u32>() = granularity,
+                    50 => ptr::write_unaligned(b0.cast::<u32>(), granularity),
                     _ => {}
                 }
                 match op {

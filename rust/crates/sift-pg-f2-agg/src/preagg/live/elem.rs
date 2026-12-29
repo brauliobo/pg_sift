@@ -115,7 +115,10 @@ unsafe fn scan_elem_patches(
             if pr.attnum == SIFT_CD_ATT_TID_REMAP {
                 continue;
             }
-            let (w, bit) = ((pr.row_ordinal >> 6) as usize, 1u64 << (pr.row_ordinal & 63));
+            let (w, bit) = (
+                (pr.row_ordinal >> 6) as usize,
+                1u64 << (pr.row_ordinal & 63),
+            );
             if (pr.flags & SIFT_CDCOL_GROUP_REPLACE) != 0 {
                 let mut mg = false;
                 sift_r3_rs_preagg_elem_patch_matches_group(o, cd, p.cast(), &mut mg, &mut *err);
@@ -173,8 +176,7 @@ unsafe fn elem_cd_check(
             sr.inputs.cast()
         };
         let mut ok = true;
-        let has_batch_cd =
-            !record.is_null() && ((*record).link.flags & SIFT_DERIVED_BATCH_CD) != 0;
+        let has_batch_cd = !record.is_null() && ((*record).link.flags & SIFT_DERIVED_BATCH_CD) != 0;
         if !cd_matches_offer_inner(
             stored,
             record,

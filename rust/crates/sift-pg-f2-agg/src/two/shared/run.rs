@@ -98,7 +98,10 @@ pub(super) unsafe fn probe_one(
 ) {
     unsafe {
         let offer = &*o;
-        let desc = &*offer.desc.cast::<CSiftPartDesc>();
+        let Some(desc) = offer.desc.cast::<CSiftPartDesc>().as_ref() else {
+            ctx.bound = false;
+            return;
+        };
         if ctx.stored.is_null()
             && (desc.ext_flags & SIFT_PART_EXT_PREAGG) == 0
             && sift_part_section(offer.part, TWO_SEC_DERIVED_LIST).is_null()
@@ -120,7 +123,7 @@ pub unsafe extern "C" fn sift_rs_two_solo_probe_cb(
     unsafe {
         let _ = {
             let _f = || {
-                if !arg.is_null() && !o.is_null() {
+                if !arg.is_null() && !o.is_null() && !(*o).desc.is_null() {
                     let desc = &*(*o).desc.cast::<CSiftPartDesc>();
                     let no_emb = desc.level > 0 || !sift_f2pg_two_rel_has_emb_preagg((*o).rel);
                     probe_one(&mut *arg.cast::<CTwoPreaggCtx>(), o, no_emb, &mut *err);

@@ -248,7 +248,10 @@ pub(crate) unsafe fn sift_pg_pp_rel_op(
                 let _cl = lcall!(err, ignore => leaf::primitives::RelationClose::new(b.cast()));
                 if st == SiftStatus::Ok {
                     *s0.cast_mut().cast::<*mut c_void>() = adv.arg0.cast();
-                    *s1.cast_mut().cast::<u32>() = if rm.flag1 { rm.oid2 } else { oid };
+                    ptr::write_unaligned(
+                        s1.cast_mut().cast::<u32>(),
+                        if rm.flag1 { rm.oid2 } else { oid },
+                    );
                 }
                 ptr::null_mut()
             }
@@ -351,18 +354,31 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
 ) -> bool {
     unsafe {
         match op {
-            0 => {
-                let a = lcall!(
-                    err,
-                    leaf::primitives::GetCommutator {
-                        oid0: 8,
-                        oid1: a0,
-                        ..Default::default()
-                    },
-                    false
-                );
-
-                *out0.cast::<u32>() = a.oid0;
+            0 | 4 => {
+                let oid = if op == 0 {
+                    lcall!(
+                        err,
+                        leaf::primitives::GetCommutator {
+                            oid0: 8,
+                            oid1: a0,
+                            ..Default::default()
+                        },
+                        false
+                    )
+                    .oid0
+                } else {
+                    lcall!(
+                        err,
+                        leaf::primitives::GetElementType {
+                            oid0: 1,
+                            oid1: a0,
+                            ..Default::default()
+                        },
+                        false
+                    )
+                    .oid0
+                };
+                ptr::write_unaligned(out0.cast::<u32>(), oid);
                 true
             }
             1 | 3 => {
@@ -392,20 +408,6 @@ pub(crate) unsafe fn sift_pg_pp_expr_leaf(
             }
             2 => {
                 sift_r3_pred_key_value_try(a0, -1, val as usize, out0.cast(), err) == SiftStatus::Ok
-            }
-            4 => {
-                let a = lcall!(
-                    err,
-                    leaf::primitives::GetElementType {
-                        oid0: 1,
-                        oid1: a0,
-                        ..Default::default()
-                    },
-                    false
-                );
-
-                *out0.cast::<u32>() = a.oid0;
-                true
             }
             5 => {
                 if lim > 0 {

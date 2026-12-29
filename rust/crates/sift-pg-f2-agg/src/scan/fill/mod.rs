@@ -164,7 +164,7 @@ unsafe fn fill_exceptions_impl(
                 ) != 0;
                 return_on_error!(err, ptr::null_mut());
                 if ok {
-                    *cr.vec.data.cast::<i64>().add(i) = iv;
+                    ptr::write_unaligned(cr.vec.data.cast::<i64>().add(i), iv);
                     cr.valid[i >> 6] |= 1u64 << (i & 63);
                 }
             }
@@ -203,9 +203,9 @@ unsafe fn fill_exceptions_impl(
             if cr.cls == SAGG_C_TEXT {
                 *cr.vec.data.cast::<CSiftStrView>().add(i) = sv;
             } else if cr.cls == SAGG_C_F64 {
-                *cr.vec.data.cast::<f64>().add(i) = fv;
+                ptr::write_unaligned(cr.vec.data.cast::<f64>().add(i), fv);
             } else {
-                *cr.vec.data.cast::<i64>().add(i) = iv;
+                ptr::write_unaligned(cr.vec.data.cast::<i64>().add(i), iv);
             }
             cr.valid[i >> 6] |= 1u64 << (i & 63);
         }

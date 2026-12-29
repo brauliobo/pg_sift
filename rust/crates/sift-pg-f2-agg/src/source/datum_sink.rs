@@ -103,7 +103,7 @@ unsafe fn fill_native_key(
                     c.nan[w] |= 1u64 << b;
                 }
             } else if num {
-                *v.data.cast::<i64>().add(i) = *head.i.add(r);
+                ptr::write_unaligned(v.data.cast::<i64>().add(i), *head.i.add(r));
             } else {
                 let sp = (*head.s.add(r)).cast::<u8>();
                 let mut hi_b = [0u8; 8];

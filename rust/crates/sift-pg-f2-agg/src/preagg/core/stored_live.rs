@@ -201,19 +201,26 @@ pub(crate) unsafe fn prior_cd_for_offer_stored(
             0,
             err,
         );
-        if has_err(err) || plan.is_null() || (*plan).tails.is_null() {
+        if has_err(err)
+            || plan.is_null()
+            || (*plan).tails.is_null()
+            || (*plan).partlists.is_null()
+            || (*plan).partitions.is_null()
+            || or.desc.is_null()
+        {
             return ptr::null_mut();
         }
         let desc = &*or.desc.cast::<SiftPartDesc>();
         let pl = &*plan;
-        for k in 0..(pl.npartitions.max(0) as usize) {
-            let tail = pl.tails.add(k);
-            if !(*tail).has_col_delta {
+        let nparts = pl.npartitions.max(0) as usize;
+        let tails = opt_slice(pl.tails, nparts);
+        let partlists = opt_slice(pl.partlists, nparts);
+        for (k, (tail, plist)) in tails.iter().zip(partlists.iter()).enumerate() {
+            if !tail.has_col_delta {
                 continue;
             }
-            let plist = &*pl.partlists.add(k);
-            for j in 0..(plist.nparts.max(0) as usize) {
-                if (*plist.parts.add(j)).part_gen == desc.part_gen {
+            for lp in opt_slice(plist.parts, plist.nparts.max(0) as usize) {
+                if lp.part_gen == desc.part_gen {
                     let mut out: *mut sift_abi::handles::SiftColDeltaPartMap = ptr::null_mut();
                     let dg = [
                         applied[0],
@@ -231,7 +238,7 @@ pub(crate) unsafe fn prior_cd_for_offer_stored(
                         or.rel.cast(),
                         stored.cast_mut().cast(),
                         dg.as_ptr().cast_mut().cast(),
-                        (tail.cast_mut().cast::<c_void>()) as usize as u64,
+                        (core::ptr::from_ref(tail).cast_mut().cast::<c_void>()) as usize as u64,
                         u1,
                         err,
                     );
@@ -273,7 +280,7 @@ unsafe fn adjust_part(
             return ptr::null();
         }
         let mut o = *filter;
-        let part_id = *p.entry.cast::<u32>();
+        let part_id = ptr::read_unaligned(p.entry.cast::<u32>());
         let mut pin: *mut c_void = ptr::null_mut();
         let mut part: *const c_void = ptr::null();
         let mut gdir: *const sift_abi::ffi::CSiftGranuleDesc = ptr::null();
@@ -585,7 +592,11 @@ pub(super) unsafe fn prepare_live(
             }
             if reason.is_null() {
                 (*cost).parts = u64::from(
-                    (*cost).granules != 0 && (*pa).last_corrected_gen != (*or.desc).part_gen,
+                    (*cost).granules != 0
+                        && or
+                            .desc
+                            .as_ref()
+                            .is_some_and(|d| (*pa).last_corrected_gen != d.part_gen),
                 );
             }
         }
@@ -711,7 +722,7 @@ pub(super) unsafe fn fold_derived(
             },
             !par.pb_alt.pp.is_null(),
             ang,
-            (*(*offer).desc).part_gen,
+            (*offer).desc.as_ref().map_or(0, |d| d.part_gen),
             (*record).link.derived_gen,
             want_tag,
         );
@@ -848,7 +859,9 @@ pub(super) unsafe fn fold_derived(
             let st = &mut *par.stats;
             merge_delta_stats(&mut st.coverage, &cost);
             if cost.parts != 0 && parts.is_null() {
-                par.last_corrected_gen = (*(*offer).desc).part_gen;
+                if let Some(d) = (*offer).desc.as_ref() {
+                    par.last_corrected_gen = d.part_gen;
+                }
             }
             stored_scan_inner(&mut par.stored, err);
             if !has_err(err) {

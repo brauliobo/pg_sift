@@ -223,8 +223,10 @@ impl RsTwoFoldHost<'_> {
                 {
                     continue;
                 }
-                *self.ctx.kv_buf[i].data.cast::<i32>().add(n as usize) =
-                    grp.keys[d as usize] as i32;
+                ptr::write_unaligned(
+                    self.ctx.kv_buf[i].data.cast::<i32>().add(n as usize),
+                    grp.keys[d as usize] as i32,
+                );
                 *self.ctx.kv_buf[i].valid.add((n as usize) >> 6) |= 1u64 << (n & 63);
             }
             if self.ctx.has_period_row {

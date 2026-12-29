@@ -61,9 +61,9 @@ fn star_pay_bits(d: &CSiftStarDim, pay: usize, i: usize) -> u64 {
             };
             match width {
                 1 => i64::from(*d.dpay[pay].cast::<i8>().add(i)) as u64,
-                2 => i64::from(*d.dpay[pay].cast::<i16>().add(i)) as u64,
-                4 => i64::from(*d.dpay[pay].cast::<i32>().add(i)) as u64,
-                _ => *d.dpay[pay].cast::<u64>().add(i),
+                2 => i64::from(core::ptr::read_unaligned(d.dpay[pay].cast::<i16>().add(i))) as u64,
+                4 => i64::from(core::ptr::read_unaligned(d.dpay[pay].cast::<i32>().add(i))) as u64,
+                _ => core::ptr::read_unaligned(d.dpay[pay].cast::<u64>().add(i)),
             }
         } else {
             *d.col[d.shape.nkeys as usize + pay].add(i)
@@ -482,11 +482,13 @@ fn inj_check_cell(
                 let sv = &*v.data.cast::<CSiftStrView>().add(r);
                 KeyPart::Bytes(sv.as_bytes())
             } else if v.r#type == SVEC_I32 {
-                KeyPart::Word(i64::from(*v.data.cast::<i32>().add(r)) as u64)
+                KeyPart::Word(
+                    i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r))) as u64,
+                )
             } else if v.r#type == SVEC_BOOL {
                 KeyPart::Word(u64::from(*v.data.cast::<u8>().add(r) != 0))
             } else {
-                KeyPart::Word(*v.data.cast::<u64>().add(r))
+                KeyPart::Word(core::ptr::read_unaligned(v.data.cast::<u64>().add(r)))
             }
         };
     }

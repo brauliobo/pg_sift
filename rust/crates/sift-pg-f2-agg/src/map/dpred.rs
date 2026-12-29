@@ -72,12 +72,14 @@ unsafe fn f2as_gather_pay(
                     make_strview(ptr::null(), 0)
                 };
             } else {
-                *v.data.cast::<u64>().add(n as usize) =
+                core::ptr::write_unaligned(
+                    v.data.cast::<u64>().add(n as usize),
                     if valid && v.r#type == SVEC_DATUM && dim.shape.pcls[p] == SSC_STR {
                         dim.arena.add(bits as usize) as u64
                     } else {
                         bits
-                    };
+                    },
+                );
             }
             if valid {
                 *(*valid_base.add(p)).add((n >> 6) as usize) |= 1u64 << (n & 63);
@@ -524,7 +526,9 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
             }
             let mut att = d.attno;
             if !base_fields.keys.is_null() {
-                att = *base_fields.keys.cast::<i16>().add((att - 1) as usize);
+                att = core::ptr::read_unaligned(
+                    base_fields.keys.cast::<i16>().add((att - 1) as usize),
+                );
             }
             if att <= 0 {
                 continue;
@@ -622,8 +626,8 @@ pub unsafe fn sift_r3_pg_preagg_stored_implied_preds(
                                 && typ == BOOLOID
                                 && (op as u32 == SIFT_COL_CMP_EQ || op as u32 == SIFT_COL_CMP_NE)
                             {
-                                let wt =
-                                    ((*vals.cast::<i64>()) != 0) == (op as u32 == SIFT_COL_CMP_EQ);
+                                let wt = (core::ptr::read_unaligned(vals.cast::<i64>()) != 0)
+                                    == (op as u32 == SIFT_COL_CMP_EQ);
                                 let clause = if wt {
                                     var
                                 } else {

@@ -612,7 +612,7 @@ pub(crate) unsafe fn pg_snapshot_is_mvcc(snap: *const sift_abi::HostSnap) -> boo
     if snap.is_null() {
         return false;
     }
-    unsafe { *snap.cast::<u32>() == PG_SNAPSHOT_MVCC }
+    unsafe { core::ptr::read_unaligned(snap.cast::<u32>()) == PG_SNAPSHOT_MVCC }
 }
 #[inline]
 pub(crate) unsafe fn cube_stat_at(

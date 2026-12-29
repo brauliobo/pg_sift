@@ -159,9 +159,9 @@ unsafe fn read_rescan_begin_view(s: *const c_void, f_raw: *const c_void) -> Resc
 fn col_at(c: &RcCol, r: usize) -> i64 {
     unsafe {
         if c.wide {
-            *c.v.cast::<i64>().add(r)
+            core::ptr::read_unaligned(c.v.cast::<i64>().add(r))
         } else {
-            i64::from(*c.v.cast::<i32>().add(r))
+            i64::from(core::ptr::read_unaligned(c.v.cast::<i32>().add(r)))
         }
     }
 }
@@ -169,10 +169,12 @@ fn col_at(c: &RcCol, r: usize) -> i64 {
 fn tid_at(gr: &RcGranule, r: usize) -> u64 {
     unsafe {
         if gr.tid_wide {
-            *gr.tid.cast::<u64>().add(r)
+            core::ptr::read_unaligned(gr.tid.cast::<u64>().add(r))
         } else {
             gr.tid_base
-                .wrapping_add(u64::from(*gr.tid.cast::<u32>().add(r)))
+                .wrapping_add(u64::from(core::ptr::read_unaligned(
+                    gr.tid.cast::<u32>().add(r),
+                )))
         }
     }
 }

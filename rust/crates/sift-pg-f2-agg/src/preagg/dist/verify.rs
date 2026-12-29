@@ -358,7 +358,7 @@ pub(crate) unsafe fn elem_cell_passes_inner(
         }
         let (cdr, gr, pbr, ebr) = (&*cd, &*grp, &*pbind, &*eb);
         if is_per_fact {
-            let fc = *grp.byte_add(cdr.fact_offset()).cast::<u64>();
+            let fc = core::ptr::read_unaligned(grp.byte_add(cdr.fact_offset()).cast::<u64>());
             if fc == 0 {
                 return false;
             }
@@ -559,9 +559,9 @@ pub unsafe fn sift_agg_preagg_month_vec_put(
         }
         let idx = n as usize;
         if i32_lane {
-            *data.cast::<i32>().add(idx) = val as i32;
+            core::ptr::write_unaligned(data.cast::<i32>().add(idx), val as i32);
         } else {
-            *data.cast::<i64>().add(idx) = val;
+            core::ptr::write_unaligned(data.cast::<i64>().add(idx), val);
         }
         *valid.add(idx >> 6) |= 1u64 << (idx & 63);
     }

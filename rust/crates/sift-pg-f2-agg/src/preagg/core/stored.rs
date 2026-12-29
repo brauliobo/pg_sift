@@ -181,9 +181,10 @@ unsafe fn tracked_part_visible(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        if par.vet.is_null() || (*par.vet).heard_xmin == 0 {
+        let Some(vet) = par.vet.as_ref().filter(|v| v.heard_xmin != 0) else {
             return false;
-        }
+        };
+        let vet_snap = vet.snap;
         sift_host_pg_mcxt_reset(par.gcx, err);
         return_on_error!(err, false);
         let old = pg_mcxt_switch(par.gcx);
@@ -198,12 +199,7 @@ unsafe fn tracked_part_visible(
         let mut vis = false;
         if !has_err(err) && !part.is_null() {
             crate::guard::run_ffi(err, || {
-                sift_rs_part_inserts_visible(
-                    par.base.cast(),
-                    part.cast_const(),
-                    (*par.vet).snap,
-                    &mut vis,
-                )
+                sift_rs_part_inserts_visible(par.base.cast(), part.cast_const(), vet_snap, &mut vis)
             });
         }
         pg_mcxt_switch(old);
@@ -430,9 +426,12 @@ unsafe fn row_try_combine_month_day(
         if has_err(err) || day_rec.is_null() || (*day_rec).link.derived_gen == 0 {
             return false;
         }
+        let Some(desc) = or.desc.cast::<SiftPartDesc>().as_ref() else {
+            return false;
+        };
         let mut fold_month_now = true;
         let month_rec = if par.month_stored.granularity != SIFT_PREAGG_GRANULE {
-            if par.month_part_gen == (*or.desc).part_gen {
+            if par.month_part_gen == desc.part_gen {
                 if !par.month_part_ok {
                     return false;
                 }
@@ -441,7 +440,7 @@ unsafe fn row_try_combine_month_day(
             } else {
                 let mr = stored_part_inner(&mut par.month_stored, or.desc.cast(), err);
                 if has_err(err) || mr.is_null() || (*mr).link.derived_gen == 0 {
-                    par.month_part_gen = (*or.desc).part_gen;
+                    par.month_part_gen = desc.part_gen;
                     par.month_part_ok = false;
                     return false;
                 }
@@ -484,7 +483,7 @@ unsafe fn row_try_combine_month_day(
                 derived_payload_slot(&*month_rec, or.g)
             };
             let grans = if is_part {
-                u64::from((*or.desc.cast::<SiftPartDesc>()).ngranules)
+                u64::from(desc.ngranules)
             } else {
                 1
             };
@@ -514,7 +513,7 @@ unsafe fn row_try_combine_month_day(
             par.pb.bound = false;
             par.pb_alt.bound = false;
             if is_part {
-                par.month_part_gen = (*or.desc).part_gen;
+                par.month_part_gen = desc.part_gen;
                 par.month_part_ok = ok;
             }
         }
@@ -563,7 +562,9 @@ pub(crate) unsafe fn try_stored_inner(
             };
         }
         let is_gran = par.stored.granularity == SIFT_PREAGG_GRANULE;
-        let desc = &*or.desc.cast::<SiftPartDesc>();
+        let Some(desc) = or.desc.cast::<SiftPartDesc>().as_ref() else {
+            return false;
+        };
         let dv_unsettled = !is_gran
             && desc.dv_blk != INVALID_BLOCK_NUMBER
             && ((u32::from(desc.flags) & SIFT_PART_FLAG_DV_SETTLED) == 0
@@ -573,7 +574,7 @@ pub(crate) unsafe fn try_stored_inner(
         let gran_vis = preagg_granule_visible_inner(pa, o, err);
         return_on_error!(err, false);
         let mut live_ins_vis = false;
-        if !gran_vis && par.stored.live && !par.vet.is_null() && (*par.vet).heard_xmin != 0 {
+        if !gran_vis && par.stored.live && par.vet.as_ref().is_some_and(|v| v.heard_xmin != 0) {
             crate::guard::run_ffi(err, || {
                 sift_rs_part_inserts_visible(or.rel, or.part, or.snap, &mut live_ins_vis)
             });
@@ -762,7 +763,9 @@ pub(crate) unsafe fn preagg_cover_inner(
         return_on_error!(err, ptr::null());
         if n > 1 {
             let sl = opt_slice_mut(units, n as usize);
-            sift_host::sort::sort_by_key(&mut sl[..], |u| (*u.desc).part_gen);
+            sift_host::sort::sort_by_key(&mut sl[..], |u| {
+                u.desc.as_ref().map_or(0, |d| d.part_gen)
+            });
         }
         let skipped = pg_alloc_cur((n.max(1) as usize) * size_of::<u64>(), false).cast::<u64>();
         let global_done = router.is_null()
@@ -773,7 +776,10 @@ pub(crate) unsafe fn preagg_cover_inner(
             *nskip = 0;
             for i in 0..(n.max(0) as usize) {
                 let mut unit = *units.add(i);
-                let part_gen = (*unit.desc).part_gen;
+                let Some(udesc) = unit.desc.as_ref() else {
+                    continue;
+                };
+                let part_gen = udesc.part_gen;
                 if !router.is_null() && !sift_scope_router_wants_part(router.cast(), part_gen) {
                     continue;
                 }
@@ -791,7 +797,7 @@ pub(crate) unsafe fn preagg_cover_inner(
                     }
                 }
                 filter.desc = unit.desc.cast();
-                let ng = u64::from((*unit.desc).ngranules);
+                let ng = u64::from(udesc.ngranules);
                 if fold_derived(pa, unit.record, &filter, 0, &unit, 1, ng, err) {
                     let k = *nskip as usize;
                     *skipped.add(k) = part_gen;

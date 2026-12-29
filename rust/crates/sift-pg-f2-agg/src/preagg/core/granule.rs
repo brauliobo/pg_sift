@@ -237,6 +237,9 @@ pub(crate) unsafe fn preagg_bind_part_inner(
     unsafe {
         let par = &mut *pa;
         let (or, sr) = (&*o, &*par.spec);
+        let Some(desc) = or.desc.as_ref() else {
+            return false;
+        };
         if if !record.is_null() {
             par.stored_quals_unusable
         } else {
@@ -249,7 +252,7 @@ pub(crate) unsafe fn preagg_bind_part_inner(
         let old = pg_mcxt_switch(par.pcx);
         let pb = &mut par.pb;
         *pb = sift_pg_base::zero::FromZeros::new_zeroed();
-        pb.r#gen = (*or.desc).part_gen;
+        pb.r#gen = desc.part_gen;
         pb.bound = true;
         pb.derived = !record.is_null();
         let allow_residual = record.is_null() || par.stored.granularity == SIFT_PREAGG_GRANULE;
@@ -764,8 +767,11 @@ pub unsafe extern "C" fn sift_agg_preagg_try_granule(
                 return false;
             }
             let or = &*o;
-            let (part_gen, level) = ((*or.desc).part_gen, (*or.desc).level);
-            let ext_flags = (*or.desc).ext_flags;
+            let Some(desc) = or.desc.as_ref() else {
+                return false;
+            };
+            let (part_gen, level) = (desc.part_gen, desc.level);
+            let ext_flags = desc.ext_flags;
             if (ext_flags & SIFT_PART_EXT_PREAGG) == 0 {
                 let slug = if level == 0 {
                     SLUG_L0_PART

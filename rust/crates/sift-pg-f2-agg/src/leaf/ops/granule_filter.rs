@@ -61,7 +61,7 @@ pub unsafe fn sift_rs_map_month_day_pair(
         }
         let ix = unsafe { pg_list_nth(indexes.cast(), i) };
         let mut ix_a = leaf::primitives::IndexOpen::default();
-        let ix_oid = unsafe { *ix.cast::<u32>().add(1) };
+        let ix_oid = unsafe { core::ptr::read_unaligned(ix.cast::<u32>().add(1)) };
         ix_a.oid1 = ix_oid;
         ix_a.index0 = 1; // AccessShareLock
         let st = unsafe { ix_a.call(err) };

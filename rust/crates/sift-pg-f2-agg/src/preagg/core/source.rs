@@ -237,6 +237,11 @@ pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
             let cd_bloom = pg_alloc_cur(alloc_n * size_of::<u64>(), true).cast::<u64>();
             let mut cands = Vec::with_capacity(n);
             let plan = *plan_p;
+            let tails = if plan.is_null() {
+                &[][..]
+            } else {
+                sift_pg_base::guard::opt_slice((*plan).tails, (*plan).npartitions.max(0) as usize)
+            };
             for (i, p) in sift_pg_base::guard::opt_slice(parts.part, n)
                 .iter()
                 .enumerate()
@@ -248,7 +253,7 @@ pub unsafe extern "C" fn sift_agg_preagg_visible_parts(
                     pdel.cast(),
                 );
                 let seg_has_pdel_and_cd =
-                    !pdel.is_null() && (*(*plan).tails.add(seg)).has_col_delta;
+                    !pdel.is_null() && tails.get(seg).is_some_and(|t| t.has_col_delta);
                 cands.push(VisiblePartCand {
                     part_gen: p.part_gen,
                     level: p.level,

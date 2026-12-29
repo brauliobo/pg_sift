@@ -195,9 +195,7 @@ pub unsafe extern "C" fn sift_f2_agg_batch_visible(
         if (*s).vet.heap.is_null() {
             return true;
         }
-        if !b.is_null()
-            && ((*b).batch_flags & super::abi::SIFT_BATCH_HAS_COL_DELTA) != 0
-        {
+        if !b.is_null() && ((*b).batch_flags & super::abi::SIFT_BATCH_HAS_COL_DELTA) != 0 {
             return false;
         }
         (*s).all_visible || (!(*b).part.is_null() && (*b).part == (*s).visible_part)
@@ -292,8 +290,8 @@ unsafe extern "C" fn zone_offer_cb(
                 let v = &mut (*col).vec;
                 v.data = buf.cast();
                 let z = &*zone.add(i);
-                *buf.cast::<i64>() = z.min;
-                *buf.cast::<i64>().add(1) = z.max;
+                ptr::write_unaligned(buf.cast::<i64>(), z.min);
+                ptr::write_unaligned(buf.cast::<i64>().add(1), z.max);
                 v.r#type = SVEC_I64;
                 v.valid = ptr::null_mut();
                 v.nan = ptr::null();

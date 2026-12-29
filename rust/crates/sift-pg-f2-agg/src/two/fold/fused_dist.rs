@@ -157,9 +157,15 @@ impl FusedDistGroup {
         }
         unsafe {
             if self.vtype == TWO_SVEC_I64 {
-                *self.vec.data.cast::<i64>().add(n as usize) = self.cur_val;
+                core::ptr::write_unaligned(
+                    self.vec.data.cast::<i64>().add(n as usize),
+                    self.cur_val,
+                );
             } else if self.vtype == TWO_SVEC_I32 {
-                *self.vec.data.cast::<i32>().add(n as usize) = self.cur_val as i32;
+                core::ptr::write_unaligned(
+                    self.vec.data.cast::<i32>().add(n as usize),
+                    self.cur_val as i32,
+                );
             } else {
                 sift_agg_preagg_dict_str_vec(&raw mut self.vec, self.dict, self.cur_val, n);
             }

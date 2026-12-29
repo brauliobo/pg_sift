@@ -222,7 +222,7 @@ pub unsafe extern "C" fn sift_rs_two_shared_probe_cb(
     unsafe {
         let _ = {
             let _f = || {
-                if arg.is_null() || o.is_null() {
+                if arg.is_null() || o.is_null() || (*o).desc.is_null() {
                     return Ok(());
                 }
                 {

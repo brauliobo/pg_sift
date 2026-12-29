@@ -17,7 +17,7 @@ use sift_pg_f2_storage::storage::compact::hybrid::ops::CSiftZone;
 use sift_pg_f2_storage::storage::preagg::v2_wire::{CPreaggPart, CPreaggSpan};
 #[inline]
 pub unsafe fn pag_fact_count(cd: &CSiftPreaggCubeDesc, grp: *const CSiftPreaggGroupHdr) -> u64 {
-    unsafe { *grp.byte_add(cd.fact_offset()).cast::<u64>() }
+    unsafe { core::ptr::read_unaligned(grp.byte_add(cd.fact_offset()).cast::<u64>()) }
 }
 #[inline]
 pub unsafe fn pag_fact_meas(
@@ -238,12 +238,29 @@ pub fn record_unit(
     0
 }
 #[inline]
+pub(crate) unsafe fn offer_read_gen(
+    record: *const SiftDerivedRecord,
+    offer: &CSiftF2GranOffer,
+) -> u64 {
+    unsafe {
+        if let Some(rec) = record.as_ref() {
+            rec.link.derived_gen
+        } else {
+            offer
+                .desc
+                .cast::<CSiftPartDesc>()
+                .as_ref()
+                .map_or(0, |d| d.part_gen)
+        }
+    }
+}
+#[inline]
 pub fn offer_reads_partials(
     stored: *const CSiftPreaggStored,
     record: *const SiftDerivedRecord,
     o: &CSiftF2GranOffer,
 ) -> bool {
-    if o.gd.is_null() || stored.is_null() || record.is_null() {
+    if o.gd.is_null() || o.desc.is_null() || stored.is_null() || record.is_null() {
         return false;
     }
     let (st, rec, d) = unsafe { (&*stored, &*record, &*o.desc.cast::<CSiftPartDesc>()) };
@@ -489,9 +506,9 @@ pub unsafe fn star_pay_bits(dim: &CSiftStarDim, pay: usize, i: u32) -> u64 {
             let p = dim.dpay[pay];
             match w {
                 1 => i64::from(*p.cast::<i8>().add(iu)) as u64,
-                2 => i64::from(*p.cast::<i16>().add(iu)) as u64,
-                4 => i64::from(*p.cast::<i32>().add(iu)) as u64,
-                _ => *p.cast::<u64>().add(iu),
+                2 => i64::from(core::ptr::read_unaligned(p.cast::<i16>().add(iu))) as u64,
+                4 => i64::from(core::ptr::read_unaligned(p.cast::<i32>().add(iu))) as u64,
+                _ => core::ptr::read_unaligned(p.cast::<u64>().add(iu)),
             }
         } else {
             let idx = (dim.shape.nkeys as usize) + pay;
@@ -723,7 +740,8 @@ unsafe fn two_cd_filter_rs(
             return;
         }
         let (cdr, u) = (&*cd, &*ctx.u);
-        let reads_sketches = (*ptr::from_ref(reads).cast::<crate::preagg::live::CLiveReads>()).sketches;
+        let reads_sketches =
+            (*ptr::from_ref(reads).cast::<crate::preagg::live::CLiveReads>()).sketches;
         if st.inputs.is_null()
             || st.binding.store.is_null()
             || st.has_lookup

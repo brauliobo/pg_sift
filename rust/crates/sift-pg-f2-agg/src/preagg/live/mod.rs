@@ -338,13 +338,14 @@ pub(crate) unsafe fn extend_key_dict(
         if new_blen > (u32::MAX as usize) {
             return None;
         }
-        let new_off = crate::common::host_alloc_in(alloc_cx, (old_n + 2) * size_of::<u32>(), 4, false)
-            .cast::<u32>();
+        let new_off =
+            crate::common::host_alloc_in(alloc_cx, (old_n + 2) * size_of::<u32>(), 4, false)
+                .cast::<u32>();
         if new_off.is_null() {
             return None;
         }
-        let new_bytes = crate::common::host_alloc_in(alloc_cx, new_blen.max(1), 1, false)
-            .cast::<u8>();
+        let new_bytes =
+            crate::common::host_alloc_in(alloc_cx, new_blen.max(1), 1, false).cast::<u8>();
         if new_bytes.is_null() {
             return None;
         }

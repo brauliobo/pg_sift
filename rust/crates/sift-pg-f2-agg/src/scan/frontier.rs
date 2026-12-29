@@ -600,15 +600,36 @@ pub(crate) unsafe fn sift_r3_rs_walk_units_frontier(
                 if !cand.known {
                     let mut best_val = 0i64;
                     let ok = (|| -> bool {
-                        let pl = wv
+                        let Some(pl) = wv
                             .plan_hydrated
-                            .cast::<sift_pg_table::types::CPlanSnapshot>();
-                        let tv_arr = (*pl).tails;
-                        let e_arr = (*pl).partitions;
-                        let l_arr = (*pl).partlists.cast::<CSiftPlanPartList>();
-                        let e = e_arr.add(cand.pi as usize);
-                        let tv = tv_arr.add(cand.pi as usize);
-                        let d = (*l_arr.add(cand.pi as usize)).parts.add(cand.pj as usize);
+                            .cast::<sift_pg_table::types::CPlanSnapshot>()
+                            .as_ref()
+                        else {
+                            return false;
+                        };
+                        let nparts = pl.npartitions.max(0) as usize;
+                        let (Some(e_ref), Some(tv_ref), Some(plist)) = (
+                            sift_pg_base::guard::opt_slice(pl.partitions, nparts)
+                                .get(cand.pi as usize),
+                            sift_pg_base::guard::opt_slice(pl.tails, nparts).get(cand.pi as usize),
+                            sift_pg_base::guard::opt_slice(
+                                pl.partlists.cast::<CSiftPlanPartList>(),
+                                nparts,
+                            )
+                            .get(cand.pi as usize),
+                        ) else {
+                            return false;
+                        };
+                        let Some(d_ref) = sift_pg_base::guard::opt_slice(
+                            plist.parts,
+                            plist.nparts.max(0) as usize,
+                        )
+                        .get(cand.pj as usize) else {
+                            return false;
+                        };
+                        let e = core::ptr::from_ref(e_ref);
+                        let tv = core::ptr::from_ref(tv_ref);
+                        let d = core::ptr::from_ref(d_ref).cast_mut();
                         if (*tv).has_col_delta {
                             if wv.bleaf < 0 || snap.is_null() {
                                 return false;

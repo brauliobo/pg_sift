@@ -429,10 +429,10 @@ unsafe fn range_gather(
                 false
             }
         } else if let Some(val) = star_gather_bits_one(dim.cast(), pay, dr) {
-            *v.data.cast::<u64>().add(pos) = val;
+            core::ptr::write_unaligned(v.data.cast::<u64>().add(pos), val);
             true
         } else {
-            *v.data.cast::<u64>().add(pos) = 0;
+            core::ptr::write_unaligned(v.data.cast::<u64>().add(pos), 0);
             false
         }
     }

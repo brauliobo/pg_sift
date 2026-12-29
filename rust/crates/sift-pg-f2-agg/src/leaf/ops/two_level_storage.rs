@@ -53,7 +53,7 @@ pub(crate) unsafe fn sift_f2pg_two_list_copy(
         let take = n.min(max_n);
         for i in 0..take {
             if is_oid {
-                *out.cast::<u32>().add(i as usize) = pg_list_nth_oid(list, i);
+                ptr::write_unaligned(out.cast::<u32>().add(i as usize), pg_list_nth_oid(list, i));
             } else {
                 *out.cast::<*mut c_void>().add(i as usize) = pg_list_nth(list, i);
             }

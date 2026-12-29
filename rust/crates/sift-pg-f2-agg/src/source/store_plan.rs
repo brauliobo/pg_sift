@@ -350,7 +350,11 @@ pub unsafe fn sift_r3_pg_store_par_plan(s: *mut c_void, out: *mut c_void, err: &
             };
         }
         let possible: bool = (*scan).possible;
-        if possible {
+        if possible
+            && !(*view).partitions.is_null()
+            && !(*view).partlists.is_null()
+            && !(*view).tails.is_null()
+        {
             let npart: c_int = (*view).npartitions;
             let parts_arr: *const CSiftPartitionEntry = (*view).partitions;
             let plists = (*view).partlists;

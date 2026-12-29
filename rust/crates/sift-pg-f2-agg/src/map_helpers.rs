@@ -138,7 +138,7 @@ pub(crate) unsafe fn map_bin_value_rs(
                 3 => cut[1],
                 _ => f64::INFINITY,
             };
-            *v.data.cast::<f64>().add(n as usize) = val;
+            core::ptr::write_unaligned(v.data.cast::<f64>().add(n as usize), val);
         } else {
             let c0 = cut[0] as i64;
             let c1 = cut[1] as i64;
@@ -149,7 +149,7 @@ pub(crate) unsafe fn map_bin_value_rs(
                 3 => c1,
                 _ => c1.wrapping_add(1),
             };
-            *v.data.cast::<i64>().add(n as usize) = val;
+            core::ptr::write_unaligned(v.data.cast::<i64>().add(n as usize), val);
         }
         *v.valid.add((n as usize) >> 6) |= 1u64 << ((n as usize) & 63);
     }

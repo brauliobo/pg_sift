@@ -350,9 +350,9 @@ unsafe fn push_direct_vals(
             for &val in vals {
                 let idx = *n as usize;
                 if vtype == SVEC_I64 {
-                    *mr.dv.data.cast::<i64>().add(idx) = val;
+                    ptr::write_unaligned(mr.dv.data.cast::<i64>().add(idx), val);
                 } else if vtype == SVEC_I32 {
-                    *mr.dv.data.cast::<i32>().add(idx) = val as i32;
+                    ptr::write_unaligned(mr.dv.data.cast::<i32>().add(idx), val as i32);
                 } else {
                     crate::preagg::elem::dicts::sift_agg_preagg_dict_str_vec(
                         ptr::addr_of_mut!(mr.dv),

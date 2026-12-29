@@ -406,15 +406,23 @@ pub(crate) unsafe fn ord_part_cursors_impl(
         (*ordered).last = -1i32;
         let s = (*ordered).s;
         let state = s.cast::<ScanState>();
-        let plan = (*ordered).plan;
+        let Some(plan) = (*ordered).plan.as_ref() else {
+            return;
+        };
         let iu = idx as usize;
-        let (e, list) = (
-            (*plan).partitions.add(iu),
-            &*(*plan).partlists.cast::<CSiftPlanPartList>().add(iu),
-        );
+        let nparts = plan.npartitions.max(0) as usize;
+        let (Some(e_ref), Some(list), Some(tv_ref)) = (
+            sift_pg_base::guard::opt_slice(plan.partitions, nparts).get(iu),
+            sift_pg_base::guard::opt_slice(plan.partlists.cast::<CSiftPlanPartList>(), nparts)
+                .get(iu),
+            sift_pg_base::guard::opt_slice(plan.tails, nparts).get(iu),
+        ) else {
+            return;
+        };
+        let e = core::ptr::from_ref(e_ref);
         let (tv, mver, keys) = (
-            (*plan).tails.add(iu),
-            (*plan).manifest_version,
+            core::ptr::from_ref(tv_ref),
+            plan.manifest_version,
             (&raw mut (*state).keys).cast::<c_void>(),
         );
         if !sift_f2_entry_overlaps(e.cast(), keys.cast()) {

@@ -541,7 +541,8 @@ unsafe fn bind_granule_rs(
         }
         if !mr.emb_checked {
             let mut emb_incompat = false;
-            let no_emb = (*or.desc).level > 0 || !sift_pg_map_rel_has_embedded_preagg(or.rel);
+            let no_emb = or.desc.as_ref().is_some_and(|d| d.level > 0)
+                || !sift_pg_map_rel_has_embedded_preagg(or.rel);
             if map_bind_payload_rs(
                 m,
                 o,
@@ -594,7 +595,10 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
                 if grp.is_null() || !sift_agg_group_takes_cells(grp.cast()) {
                     return Ok(());
                 }
-                let part_gen = (*or.desc).part_gen;
+                let Some(desc) = or.desc.as_ref() else {
+                    return Ok(());
+                };
+                let part_gen = desc.part_gen;
                 if mr.permanent_no_cube
                     || (mr.bound && mr.part_gen == part_gen && mr.part_no_cube && !or.gd.is_null())
                 {
@@ -616,7 +620,7 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
                         break;
                     }
                 }
-                let ext_flags = (*or.desc).ext_flags;
+                let ext_flags = desc.ext_flags;
                 let gflags = if !or.gd.is_null() { (*or.gd).flags } else { 0 };
                 if mr.stored.is_null()
                     && !has_lazy
@@ -637,7 +641,7 @@ pub unsafe extern "C" fn sift_rs_map_preagg_try_granule(
                             cov.reason[n] = 0;
                         }
                     }
-                    let slug = if (*or.desc).level == 0 {
+                    let slug = if desc.level == 0 {
                         SLUG_L0_PART
                     } else {
                         SLUG_NO_PREAGG
