@@ -200,10 +200,14 @@ pub fn decompose_range_periods(w_dlo: i32, w_dhi: i32, has_l2_year: bool) -> Vec
             cur = mo_d1 + 1;
         } else {
             let sub_hi = w_dhi.min(mo_d1);
-            steps.push(RangePeriodStep::DayBlock {
-                lo_day: cur,
-                hi_day: sub_hi,
-            });
+            if let Some(RangePeriodStep::DayBlock { hi_day, .. }) = steps.last_mut() {
+                *hi_day = sub_hi;
+            } else {
+                steps.push(RangePeriodStep::DayBlock {
+                    lo_day: cur,
+                    hi_day: sub_hi,
+                });
+            }
             cur = sub_hi + 1;
         }
     }

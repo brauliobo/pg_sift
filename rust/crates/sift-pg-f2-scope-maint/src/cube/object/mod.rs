@@ -28,8 +28,8 @@ use crate::f2::cube::abi::{
     sift_f2a_mcxt_delete, sift_f2a_mcxt_switch, sift_f2a_member_hash, sift_f2a_mpost_check,
     sift_f2a_pck2_check, sift_f2a_scope_key_cube_mask, sift_f2a_scope_key_year_cube_mask,
     sift_f2a_scope_node_cube_needs, sift_f2a_scope_slice_cube_needs, sift_f2a_topk_read_blocks_fn,
-    sift_f2a_v3_key_cube_needs, sift_f2a_v3_key_dayrange_cube, sift_f2a_v3_key_days_cubes,
-    sift_f2a_v3_key_is_part_local, sift_f2a_v3_key_year_cube,
+    sift_f2a_v3_key_cube_needs, sift_f2a_v3_key_days_cubes, sift_f2a_v3_key_is_part_local,
+    sift_f2a_v3_key_year_cube,
 };
 use crate::f2::cube::cube::{scope_month_of, sift_smonth_free, sift_smonth_init};
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_ext, sift_rs_f2a_scube_read_needs};
@@ -64,9 +64,10 @@ pub use meta::{
     sift_rs_f2a_scope_meta_open_range, sift_rs_f2a_scope_root_ordinal,
 };
 pub use query::{
-    sift_rs_f2a_scope_key_dayrange_cube_stored, sift_rs_f2a_scope_key_days_cubes_stored,
-    sift_rs_f2a_scope_key_year_cube, sift_rs_f2a_scope_key_year_cube_mask_stored,
-    sift_rs_f2a_scope_node_cube, sift_rs_f2a_scope_slice_cube,
+    sift_rs_f2a_scope_key_dayrange_cube_mask_stored, sift_rs_f2a_scope_key_dayrange_cube_stored,
+    sift_rs_f2a_scope_key_days_cubes_stored, sift_rs_f2a_scope_key_year_cube,
+    sift_rs_f2a_scope_key_year_cube_mask_stored, sift_rs_f2a_scope_node_cube,
+    sift_rs_f2a_scope_slice_cube,
 };
 use sift_abi::format::SIFT_CC_ALG_LZ4;
 const SIFT_PAIR_CKPT_V2_HDR_SIZE: u64 = 48;

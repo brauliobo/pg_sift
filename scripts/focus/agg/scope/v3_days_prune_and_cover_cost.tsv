@@ -1,0 +1,1 @@
+agg/scope/v3_days_prune_and_cover_cost	rust/crates/sift-f2-scope-store/src/delta_plan.rs:decompose_range_periods rust/crates/sift-pg-agg-plan/src/plan/scope/plan_path/emit.rs:out_price_delta_for rust/crates/sift-pg-f2-scope-maint/src/cube/native_v3_read/mod.rs:v3_days_scan rust/crates/sift-vec/src/scope_plan/path_engine.rs:out_price_delta

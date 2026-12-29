@@ -1,16 +1,17 @@
 use super::*;
 use sift_pg_base::zero::FromZeros;
-pub(crate) unsafe fn sparse_merge_day_inner(
+pub(crate) unsafe fn sparse_merge_day_mask_inner(
     c: &mut WireCurC,
     sh: &SiftScopeShapeC,
     vf: u8,
     day_id: i32,
+    meas_mask: SiftMeasMaskC,
     dst: *mut SiftScopeDayTableC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
-        let ok = sparse_read_day_inner(c, sh, vf, day_id, true, &raw mut cube, err)?;
+        let ok = sparse_read_day_mask_inner(c, sh, vf, day_id, true, meas_mask, &raw mut cube, err)?;
         if !ok {
             return Ok(false);
         }
@@ -21,10 +22,33 @@ pub(crate) unsafe fn sparse_merge_day_inner(
             c.bad = true;
             return Ok(false);
         }
-        let st = crate::status_of(err, sday_merge_cube_inner(dst, cube.shape, day_id, &cube));
+        let st = crate::status_of(
+            err,
+            sday_merge_cube_mask_inner(dst, cube.shape, day_id, &cube, meas_mask),
+        );
         sift_scube_free(&mut cube);
         st.into_result()?;
         Ok(true)
+    }
+}
+pub(crate) unsafe fn sparse_merge_day_inner(
+    c: &mut WireCurC,
+    sh: &SiftScopeShapeC,
+    vf: u8,
+    day_id: i32,
+    dst: *mut SiftScopeDayTableC,
+    err: *mut SiftErrBuf,
+) -> Result<bool, SiftStatus> {
+    unsafe {
+        sparse_merge_day_mask_inner(
+            c,
+            sh,
+            vf,
+            day_id,
+            crate::f2::cube::extrema::mm_all(),
+            dst,
+            err,
+        )
     }
 }
 pub unsafe fn sift_rs_f2a_dayblock_pack_key(

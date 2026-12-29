@@ -8,7 +8,7 @@ use crate::f2::cube::cube::{
 use crate::f2::cube::cubewire::scube_read_slice;
 use crate::f2::cube::dayblock::{
     SIFT_AGG_USECS_PER_DAY, SIFT_DAYBLOCK_KEY_PACK, SIFT_DAYBLOCK_KEY_PACK_MAX_RAW,
-    SIFT_DAYBLOCK_KNOWN, SIFT_DAYBLOCK_LZ4, dayblock_raw_inner, sday_merge_cube_inner,
+    SIFT_DAYBLOCK_KNOWN, SIFT_DAYBLOCK_LZ4, dayblock_raw_inner, sday_merge_cube_mask_inner,
     sday_write_cube_vec, sift_scope_day_end, sift_scope_day_of, sift_scope_day_start,
     sift_scope_month_start, sift_test_scope_force_dense,
 };
@@ -272,12 +272,13 @@ pub(crate) fn sparse_read_header_inner(
     *vf_out = vf;
     true
 }
-pub(crate) unsafe fn sparse_read_day_inner(
+pub(crate) unsafe fn sparse_read_day_mask_inner(
     c: &mut WireCurC,
     sh: &SiftScopeShapeC,
     vf: u8,
     day_id: i32,
     want: bool,
+    meas_mask: SiftMeasMaskC,
     cube_out: *mut SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
@@ -358,24 +359,25 @@ pub(crate) unsafe fn sparse_read_day_inner(
                 break;
             }
             if code == 1 {
-                if want {
+                if want && mm_test(meas_mask, m as u32) {
                     (*(*cube_out).leaf.add(m)).nnull = 1;
                 }
                 continue;
             }
             if code == 2 {
-                if want {
+                if want && mm_test(meas_mask, m as u32) {
                     (*(*cube_out).leaf.add(m)).zflags |= SIFT_SLA_SKIP;
                 }
                 continue;
             }
+            let want_m = want && mm_test(meas_mask, m as u32);
             if mm_test(sh.float_meas, m as u32) {
                 let mut b = [0u8; 8];
                 c.get_bytes(&mut b);
                 if c.bad {
                     break;
                 }
-                if want {
+                if want_m {
                     let bits = i64::from_ne_bytes(b);
                     let l = &mut *(*cube_out).leaf.add(m);
                     l.min = bits;
@@ -390,7 +392,7 @@ pub(crate) unsafe fn sparse_read_day_inner(
                 if c.bad {
                     break;
                 }
-                if want {
+                if want_m {
                     let l = &mut *(*cube_out).leaf.add(m);
                     l.min = v;
                     l.max = v;
@@ -405,7 +407,7 @@ pub(crate) unsafe fn sparse_read_day_inner(
                     c.bad = true;
                     break;
                 }
-                if want && bi < 5 {
+                if want_m && bi < 5 {
                     (*(*cube_out).leaf.add(m)).bin_n[bi as usize] = 1;
                 }
             }
@@ -416,8 +418,31 @@ pub(crate) unsafe fn sparse_read_day_inner(
         Ok(!c.bad)
     }
 }
+pub(crate) unsafe fn sparse_read_day_inner(
+    c: &mut WireCurC,
+    sh: &SiftScopeShapeC,
+    vf: u8,
+    day_id: i32,
+    want: bool,
+    cube_out: *mut SiftScopeCubeAccC,
+    err: *mut SiftErrBuf,
+) -> Result<bool, SiftStatus> {
+    unsafe {
+        sparse_read_day_mask_inner(
+            c,
+            sh,
+            vf,
+            day_id,
+            want,
+            crate::f2::cube::extrema::mm_all(),
+            cube_out,
+            err,
+        )
+    }
+}
 pub(crate) mod key_lz4;
 pub use key_lz4::*;
 pub(crate) use key_lz4::{
     lz4_wrap_read_ex_inner, lz4_wrap_write_alg_vec, sparse_key_walk_inner, sparse_merge_day_inner,
+    sparse_merge_day_mask_inner,
 };

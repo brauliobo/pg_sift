@@ -76,7 +76,6 @@ pub(crate) use crate::f2::cube::build_run::codec::{
     sift_rs_f2a_key_tables_fold as sift_f2a_key_tables_fold,
     sift_rs_f2a_key_tables_put as sift_f2a_key_tables_put,
 };
-pub(crate) use crate::f2::cube::dirty::repair::sift_rs_f2a_scope_fold_node_days as sift_f2a_fold_node_days;
 pub(crate) use crate::f2::cube::join_coal::{
     sift_rs_f2a_l1_encode_full as sift_f2a_l1_encode_full,
     sift_rs_f2a_l1_encode_full_ex as sift_f2a_l1_encode_full_ex,

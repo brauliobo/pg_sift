@@ -43,10 +43,11 @@ unsafe fn sday_read_cube(
         Ok(false)
     }
 }
-unsafe fn wire_day_merge(
+unsafe fn wire_day_merge_mask(
     c: &mut WireCurC,
     dst: *mut SiftScopeDayTableC,
     day: i32,
+    meas_mask: SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| unsafe {
         let clen = c.get_var();
@@ -61,16 +62,29 @@ unsafe fn wire_day_merge(
             c.bad = true;
             return SiftStatus::Ok;
         }
-        let st = crate::status_of(err, sday_merge_cube_inner(dst, cube.shape, day, &cube));
+        let st = crate::status_of(
+            err,
+            sday_merge_cube_mask_inner(dst, cube.shape, day, &cube, meas_mask),
+        );
         sift_scube_free(&mut cube);
         crate::try_status!(st);
         c.p = c.p.add(clen as usize);
         SiftStatus::Ok
     })
 }
-unsafe fn wire_days_merge(
+unsafe fn wire_day_merge(
     c: &mut WireCurC,
     dst: *mut SiftScopeDayTableC,
+    day: i32,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { wire_day_merge_mask(c, dst, day, mm_all()) }
+}
+unsafe fn wire_days_merge_range(
+    c: &mut WireCurC,
+    dst: *mut SiftScopeDayTableC,
+    lo_day: i32,
+    hi_day: i32,
+    meas_mask: SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| {
         let n = c.get_var();
@@ -79,7 +93,18 @@ unsafe fn wire_days_merge(
                 break;
             }
             let day = wire_unzig(c.get_var()) as i32;
-            crate::try_status!(unsafe { crate::status_of(err, wire_day_merge(c, dst, day)) });
+            if day < lo_day || day > hi_day {
+                let clen = c.get_var();
+                if c.bad || clen > c.avail() as u64 {
+                    c.bad = true;
+                    break;
+                }
+                c.p = unsafe { c.p.add(clen as usize) };
+            } else {
+                crate::try_status!(unsafe {
+                    crate::status_of(err, wire_day_merge_mask(c, dst, day, meas_mask))
+                });
+            }
         }
         SiftStatus::Ok
     })
@@ -316,9 +341,12 @@ unsafe fn write_dense_days_vec(
         SiftStatus::Ok
     })
 }
-pub unsafe fn sift_rs_f2a_l1_days_read(
+pub unsafe fn sift_rs_f2a_l1_days_read_range(
     bytes: *const c_char,
     len: u32,
+    lo_day: i32,
+    hi_day: i32,
+    meas_mask: SiftMeasMaskC,
     dst: *mut SiftScopeDayTableC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -347,6 +375,7 @@ pub unsafe fn sift_rs_f2a_l1_days_read(
         }
         let mut c = WireCurC::from_raw(raw, rlen as usize);
         let mut status = SiftStatus::Ok;
+        let mut stopped_early = false;
         if is_sparse {
             let (mut sh, mut vf) = (SiftScopeShapeC::default(), 0u8);
             if sparse_read_header_inner(&mut c, &mut sh, &mut vf) {
@@ -373,7 +402,32 @@ pub unsafe fn sift_rs_f2a_l1_days_read(
                         c.bad = true;
                         break;
                     }
-                    match sparse_merge_day_inner(&mut c, &sh, vf, day_id as i32, dst, err) {
+                    if day_id > i64::from(hi_day) {
+                        stopped_early = true;
+                        break;
+                    }
+                    let res = if day_id < i64::from(lo_day) {
+                        sparse_read_day_inner(
+                            &mut c,
+                            &sh,
+                            vf,
+                            day_id as i32,
+                            false,
+                            ptr::null_mut(),
+                            err,
+                        )
+                    } else {
+                        sparse_merge_day_mask_inner(
+                            &mut c,
+                            &sh,
+                            vf,
+                            day_id as i32,
+                            meas_mask,
+                            dst,
+                            err,
+                        )
+                    };
+                    match res {
                         Ok(true) => {}
                         Ok(false) => break,
                         Err(st) => {
@@ -384,15 +438,28 @@ pub unsafe fn sift_rs_f2a_l1_days_read(
                 }
             }
         } else {
-            status = crate::status_of(err, wire_days_merge(&mut c, dst));
+            status = crate::status_of(
+                err,
+                wire_days_merge_range(&mut c, dst, lo_day, hi_day, meas_mask),
+            );
         }
         if owned {
             pfree(raw);
         }
         crate::try_status!(status);
-        *ok_out = !c.bad && c.p == c.end;
+        *ok_out = !c.bad && (stopped_early || c.p == c.end);
         SiftStatus::Ok
     })
+}
+pub unsafe fn sift_rs_f2a_l1_days_read(
+    bytes: *const c_char,
+    len: u32,
+    dst: *mut SiftScopeDayTableC,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        sift_rs_f2a_l1_days_read_range(bytes, len, i32::MIN, i32::MAX, mm_all(), dst, ok_out)
+    }
 }
 pub unsafe fn sift_rs_f2a_l1_excl_write(
     all: *const SiftScopeCubeAccC,
@@ -440,9 +507,12 @@ pub unsafe fn sift_rs_f2a_l1_excl_write(
         si_append(out, &wrapped, err)
     })
 }
-pub(crate) unsafe fn l1_excl_fold_inner(
+pub(crate) unsafe fn l1_excl_fold_days_range_inner(
     bytes: *const c_char,
     len: u32,
+    lo_day: i32,
+    hi_day: i32,
+    meas_mask: SiftMeasMaskC,
     all: *mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
@@ -542,7 +612,10 @@ pub(crate) unsafe fn l1_excl_fold_inner(
             c.p = c.p.add(clen as usize);
         }
         if status.is_ok() {
-            status = crate::status_of(err, wire_days_merge(&mut c, days));
+            status = crate::status_of(
+                err,
+                wire_days_merge_range(&mut c, days, lo_day, hi_day, meas_mask),
+            );
         }
         if owned {
             pfree(raw);
@@ -560,6 +633,28 @@ pub(crate) unsafe fn l1_excl_fold_inner(
             return Ok(false);
         }
         Ok(true)
+    }
+}
+pub(crate) unsafe fn l1_excl_fold_inner(
+    bytes: *const c_char,
+    len: u32,
+    all: *mut SiftScopeCubeAccC,
+    months: *mut SiftScopeMonthTableC,
+    days: *mut SiftScopeDayTableC,
+    err: *mut SiftErrBuf,
+) -> Result<bool, SiftStatus> {
+    unsafe {
+        l1_excl_fold_days_range_inner(
+            bytes,
+            len,
+            i32::MIN,
+            i32::MAX,
+            mm_all(),
+            all,
+            months,
+            days,
+            err,
+        )
     }
 }
 pub unsafe fn sift_rs_f2a_l1_excl_fold(

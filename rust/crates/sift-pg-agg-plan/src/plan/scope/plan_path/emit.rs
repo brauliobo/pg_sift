@@ -104,6 +104,7 @@ pub fn out_price_delta_for(p: &CScopePlan, rows: f64) -> Result<(f64, f64), Sift
             key_path_cost: key_cost,
             member_cover_cost: mc_cost,
             has_cover_probe: p.member_cover_path.is_null() && p.spec.has_cover_probe,
+            has_cover_scope_ix: p.spec.cover_scope_ix != 0,
             probe_members: pairs_rows,
             seq_page_cost: seq_pg,
             cpu_index_tuple_cost: cpu_ix,

@@ -406,11 +406,12 @@ pub unsafe fn sift_rs_f2a_scope_dayblocks_range_read(
         SiftStatus::Ok
     })
 }
-pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
+pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
     m: *const SiftScopeMetaC,
     key_ord: u32,
     lo_day: i32,
     hi_day: i32,
+    need: SiftScopeNeedMaskC,
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -422,15 +423,17 @@ pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
             key_ord,
             err,
             |ov, dord| {
-                let r = sift_rs_f2a_scope_key_dayrange_cube_stored(
-                    ov, dord, lo_day, hi_day, out, ok_out,
+                let r = sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
+                    ov, dord, lo_day, hi_day, need, out, ok_out,
                 );
                 crate::status_of(err, r)
             },
             || {
                 crate::status_of(
                     err,
-                    sift_f2a_v3_key_dayrange_cube(m, key_ord, lo_day, hi_day, out, ok_out),
+                    crate::f2::cube::abi::sift_f2a_v3_key_dayrange_cube_mask(
+                        m, key_ord, lo_day, hi_day, need, out, ok_out,
+                    ),
                 )
             },
         ) {
@@ -468,6 +471,26 @@ pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
         *ok_out = ok && any;
         SiftStatus::Ok
     })
+}
+pub unsafe fn sift_rs_f2a_scope_key_dayrange_cube_stored(
+    m: *const SiftScopeMetaC,
+    key_ord: u32,
+    lo_day: i32,
+    hi_day: i32,
+    out: *mut SiftScopeCubeAccC,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
+            m,
+            key_ord,
+            lo_day,
+            hi_day,
+            need_all(),
+            out,
+            ok_out,
+        )
+    }
 }
 pub unsafe fn sift_rs_f2a_scope_key_days_cubes_stored(
     m: *const SiftScopeMetaC,

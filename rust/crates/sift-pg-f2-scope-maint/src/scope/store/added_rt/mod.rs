@@ -15,12 +15,12 @@ use crate::f2::cube::dayblock::sift_scube_flatten_leaves;
 use crate::f2::cube::delta::{sift_rs_f2a_scope_months_live, sift_rs_f2a_scope_object_cube_live};
 use crate::f2::cube::ent_month_day::sift_rs_f2a_scope_entity_month_day_presence;
 use crate::f2::cube::object::{
-    sift_rs_f2a_scope_key_cube_mask_stored, sift_rs_f2a_scope_key_dayrange_cube_stored,
+    sift_rs_f2a_scope_key_cube_mask_stored, sift_rs_f2a_scope_key_dayrange_cube_mask_stored,
     sift_rs_f2a_scope_key_year_cube_mask_stored, sift_rs_f2a_scope_l2_find_ord,
     sift_rs_f2a_scope_root_ordinal,
 };
 use crate::f2::cube::object_excl::{
-    sift_rs_f2a_scope_excl_cube_mask_stored, sift_rs_f2a_scope_excl_dayrange_cube_stored,
+    sift_rs_f2a_scope_excl_cube_mask_stored, sift_rs_f2a_scope_excl_dayrange_cube_mask_stored,
     sift_rs_f2a_scope_excl_year_cube_mask_stored,
 };
 use crate::f2::cube::overlay::{
@@ -482,12 +482,16 @@ pub(crate) unsafe fn sift_f2b_hook_delta_read_period_cube(
         } else {
             let s1 = crate::status_of(
                 err,
-                sift_rs_f2a_scope_key_dayrange_cube_stored(m, ord, a, b, out_ptr, &mut hv),
+                sift_rs_f2a_scope_key_dayrange_cube_mask_stored(
+                    m, ord, a, b, need_c, out_ptr, &mut hv,
+                ),
             );
             if s1 == SiftStatus::Ok && ue && hex {
                 crate::status_of(
                     err,
-                    sift_rs_f2a_scope_excl_dayrange_cube_stored(m_v, ord, a, b, &mut ex, &mut ge),
+                    sift_rs_f2a_scope_excl_dayrange_cube_mask_stored(
+                        m_v, ord, a, b, need_c, &mut ex, &mut ge,
+                    ),
                 )
             } else {
                 s1

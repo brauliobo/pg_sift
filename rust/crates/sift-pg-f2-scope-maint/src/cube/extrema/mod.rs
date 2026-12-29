@@ -113,6 +113,12 @@ pub(crate) fn i128_to_a8(v: i128) -> SiftCI128A8 {
     }
 }
 #[inline]
+pub(crate) const fn mm_all() -> SiftMeasMaskC {
+    SiftMeasMaskC {
+        w: [u64::MAX, u64::MAX],
+    }
+}
+#[inline]
 pub(crate) fn mm_test(m: SiftMeasMaskC, bit: u32) -> bool {
     m.to_wire().test(bit)
 }

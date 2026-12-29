@@ -6,6 +6,7 @@ pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
     excl_mode: bool,
     lo_day: i32,
     hi_day: i32,
+    meas_mask: SiftMeasMaskC,
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -16,6 +17,7 @@ pub unsafe fn sift_rs_f2a_v3_dayrange_cube(
             excl_mode,
             lo_day,
             hi_day,
+            meas_mask,
             out,
             ptr::null_mut(),
             ptr::null_mut(),
@@ -46,6 +48,7 @@ pub unsafe fn sift_rs_f2a_v3_days_cubes(
             excl_mode,
             lo_day,
             hi_day,
+            crate::f2::cube::extrema::mm_all(),
             ptr::null_mut(),
             day,
             has,

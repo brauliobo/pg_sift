@@ -1,10 +1,10 @@
 use crate::f2::cube::abi::{
     SIFT_PCONTRIB_FLAG_BOUNDS, SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_NO_MONTH, ScopeKeyPartEntryC,
-    ScopeKeyPartRouteHdrC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeL1NodeC,
+    ScopeKeyPartRouteHdrC, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeL1NodeC,
     SiftScopeL2RootC, SiftScopeLeafAggC, SiftScopeMonthTableC, SiftScopePartContribBlobHdrC,
     SiftScopePartContribBoundsC, SiftScopePartContribEntryC, SiftScopePartContribHdrC,
-    SiftScopeShapeC, sift_f2a_bytes_view, sift_f2a_fold_node_days, sift_f2a_scope_node_at,
-    sift_f2a_scope_root_at, sift_f2a_section_len,
+    SiftScopeShapeC, sift_f2a_bytes_view, sift_f2a_scope_node_at, sift_f2a_scope_root_at,
+    sift_f2a_section_len,
 };
 use crate::f2::cube::cube::{
     scube_init_inner, scube_merge_inner, sift_scube_free, sift_smonth_free, sift_smonth_init,
@@ -12,8 +12,9 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::cubewire::{scube_read_slice, sift_rs_f2a_scube_read_needs};
 use crate::f2::cube::dayblock::{
-    l1_excl_fold_inner, sift_scope_year_of, sift_sday_free, sift_sday_init,
+    l1_excl_fold_inner, sift_scope_day_of, sift_scope_year_of, sift_sday_free, sift_sday_init,
 };
+use crate::f2::cube::dirty::repair::sift_rs_f2a_scope_fold_node_days_range;
 use crate::f2::cube::native_v3::{
     query_v3_info, v3_route_key_range_inner, v3_route_read_hdr_inner,
 };
@@ -440,6 +441,7 @@ unsafe fn v3_days_scan(
     excl_mode: bool,
     lo_day: i32,
     hi_day: i32,
+    meas_mask: SiftMeasMaskC,
     single_out: *mut SiftScopeCubeAccC,
     day_arr: *mut SiftScopeCubeAccC,
     has_arr: *mut bool,
@@ -455,6 +457,15 @@ unsafe fn v3_days_scan(
             err,
             sift_f2a_scope_root_at(m, key_ord, &mut r),
         ))?;
+        let has_time = (*m).hdr.time_leaf >= 0;
+        if !excl_mode
+            && has_time
+            && r.row_count > 0
+            && r.time_min <= r.time_max
+            && (sift_scope_day_of(r.time_max) < lo_day || sift_scope_day_of(r.time_min) > hi_day)
+        {
+            return Ok(!day_arr.is_null());
+        }
         let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
         sift_sday_init(&raw mut days);
         let days = &mut days;
@@ -465,10 +476,24 @@ unsafe fn v3_days_scan(
                 sift_sday_free(days);
                 return Err(st);
             }
+            if (excl_mode && node.excl_len == 0) || (!excl_mode && node.day_len == 0) {
+                continue;
+            }
+            if !excl_mode
+                && has_time
+                && node.row_count > 0
+                && node.time_min <= node.time_max
+                && (sift_scope_day_of(node.time_max) < lo_day
+                    || sift_scope_day_of(node.time_min) > hi_day)
+            {
+                continue;
+            }
             let mut ok = false;
             let st = crate::status_of(
                 err,
-                sift_f2a_fold_node_days(m, &node, excl_mode, days, &mut ok),
+                sift_rs_f2a_scope_fold_node_days_range(
+                    m, &node, excl_mode, lo_day, hi_day, meas_mask, days, &mut ok,
+                ),
             );
             if !st.is_ok() {
                 sift_sday_free(days);

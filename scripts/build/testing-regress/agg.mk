@@ -500,6 +500,7 @@ TESTING_REGRESS += agg/scope/union_semi_probe_reverse_idx
 TESTING_REGRESS += agg/scope/union_semi_probe_rows_dim
 TESTING_REGRESS += agg/scope/union_semi_probe_ttsops
 TESTING_REGRESS += agg/scope/unread
+TESTING_REGRESS += agg/scope/v3_days_prune_and_cover_cost
 TESTING_REGRESS += agg/scope/virtual_leaf
 TESTING_REGRESS += agg/scope/walk_kept
 TESTING_REGRESS += agg/scope/wide_weight_part

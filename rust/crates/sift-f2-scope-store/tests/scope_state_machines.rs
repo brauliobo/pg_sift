@@ -33,6 +33,24 @@ fn delta_plan_calendar_key_runs_and_dv_prefix() {
     assert_eq!(without_year.len(), 12);
     assert!(matches!(without_year[0], RangePeriodStep::Month(_)));
 
+    // Cross-month rolling window coalesces into a single DayBlock step.
+    let cross_lo = bounds.w_dlo + 14;
+    let cross_hi = bounds.w_dlo + 45;
+    assert_eq!(
+        decompose_range_periods(cross_lo, cross_hi, true),
+        vec![RangePeriodStep::DayBlock {
+            lo_day: cross_lo,
+            hi_day: cross_hi,
+        }]
+    );
+    // Partial + full month + partial keeps the full month read between two DayBlocks.
+    let mid_hi = bounds.w_dlo + 75;
+    let three = decompose_range_periods(cross_lo, mid_hi, true);
+    assert_eq!(three.len(), 3);
+    assert!(matches!(three[0], RangePeriodStep::DayBlock { .. }));
+    assert!(matches!(three[1], RangePeriodStep::Month(_)));
+    assert!(matches!(three[2], RangePeriodStep::DayBlock { .. }));
+
     let partial = RangeDayBounds::from_timestamps(y0 + 123, y0 + 86_400_000_000 * 3 + 456);
     assert!(!partial.is_whole_days());
     assert!(

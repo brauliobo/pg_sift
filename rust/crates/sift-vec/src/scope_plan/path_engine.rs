@@ -180,6 +180,7 @@ pub struct OutPriceDeltaArgs {
     pub key_path_cost: f64,
     pub member_cover_cost: f64,
     pub has_cover_probe: bool,
+    pub has_cover_scope_ix: bool,
     pub probe_members: f64,
     pub seq_page_cost: f64,
     pub cpu_index_tuple_cost: f64,
@@ -195,6 +196,7 @@ pub fn out_price_delta(
         key_path_cost,
         member_cover_cost,
         has_cover_probe,
+        has_cover_scope_ix,
         probe_members,
         seq_page_cost,
         cpu_index_tuple_cost,
@@ -203,8 +205,14 @@ pub fn out_price_delta(
 ) -> (f64, f64) {
     let mut extra = dim_cost_sum + lookup_cost + key_path_cost + member_cover_cost;
     if has_cover_probe {
-        extra += probe_members
-            * (0.5 * seq_page_cost + 3.0 * (cpu_index_tuple_cost + cpu_operator_cost));
+        if has_cover_scope_ix {
+            // Registered covering scope uses an O(1) via-key btree probe or cached sorted-subset
+            // merge over pair_ckpt_v2 rather than per-member page reads.
+            extra += 4.0 * seq_page_cost + probe_members * cpu_operator_cost;
+        } else {
+            extra += probe_members
+                * (0.5 * seq_page_cost + 3.0 * (cpu_index_tuple_cost + cpu_operator_cost));
+        }
     }
     (extra, cpu_tuple_cost * rows + extra)
 }

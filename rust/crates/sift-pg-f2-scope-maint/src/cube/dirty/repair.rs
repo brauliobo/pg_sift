@@ -414,10 +414,13 @@ pub(crate) unsafe fn sift_rs_f2a_scope_repair_l2_from_l1(
         SiftStatus::Ok
     })
 }
-pub unsafe fn sift_rs_f2a_scope_fold_node_days(
+pub(crate) unsafe fn sift_rs_f2a_scope_fold_node_days_range(
     m: *const SiftScopeMetaC,
     nd: *const SiftScopeL1NodeC,
     excl: bool,
+    lo_day: i32,
+    hi_day: i32,
+    meas_mask: crate::f2::cube::abi::SiftMeasMaskC,
     days: *mut SiftScopeDayTableC,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
@@ -440,23 +443,54 @@ pub unsafe fn sift_rs_f2a_scope_fold_node_days(
                 Err(st) => return st,
             };
         let st = if excl {
+            match crate::f2::cube::dayblock::l1_excl_fold_days_range_inner(
+                bytes,
+                len,
+                lo_day,
+                hi_day,
+                meas_mask,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                days,
+                err,
+            ) {
+                Ok(ok) => {
+                    *ok_out = ok;
+                    SiftStatus::Ok
+                }
+                Err(st) => st,
+            }
+        } else {
             crate::status_of(
                 err,
-                sift_rs_f2a_l1_excl_fold(
-                    bytes,
-                    len,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    days,
-                    ok_out,
+                crate::f2::cube::dayblock::sift_rs_f2a_l1_days_read_range(
+                    bytes, len, lo_day, hi_day, meas_mask, days, ok_out,
                 ),
             )
-        } else {
-            crate::status_of(err, sift_rs_f2a_l1_days_read(bytes, len, days, ok_out))
         };
         pfree(owned);
         st
     })
+}
+pub unsafe fn sift_rs_f2a_scope_fold_node_days(
+    m: *const SiftScopeMetaC,
+    nd: *const SiftScopeL1NodeC,
+    excl: bool,
+    days: *mut SiftScopeDayTableC,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    unsafe {
+        sift_rs_f2a_scope_fold_node_days_range(
+            m,
+            nd,
+            excl,
+            i32::MIN,
+            i32::MAX,
+            crate::f2::cube::extrema::mm_all(),
+            days,
+            ok_out,
+        )
+    }
 }
 use crate::check_status;
 use crate::cube::part_contrib_codec::ColdTables;

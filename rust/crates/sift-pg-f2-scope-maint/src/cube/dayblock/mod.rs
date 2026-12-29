@@ -1,6 +1,6 @@
 use crate::f2::cube::abi::{
     PG_MAX_ALLOC_SIZE, SIFT_MEAS_ASIDE, SIFT_SCOPE_MEAS_CAP, SIFT_SLA_BINS, SIFT_SLA_FLOAT,
-    SIFT_SLA_SKIP, SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeDayEntryC,
+    SIFT_SLA_SKIP, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeDayEntryC,
     SiftScopeDayTableC, SiftScopeDictMapC, SiftScopeLeafAggC, SiftScopeMonthTableC, SiftScopeRowsC,
     SiftScopeShapeC, SiftScopeYearEntryC, SiftScopeYearTableC, sift_f2a_write_len,
 };
@@ -13,11 +13,11 @@ use crate::f2::cube::cube::{
 use crate::f2::cube::cubewire::{scube_read_slice, scube_write_ex_vec};
 use crate::f2::cube::dayblock_sparse::{
     lz4_wrap_read_ex_inner, lz4_wrap_write_alg_vec, sparse_analyze_inner, sparse_key_walk_inner,
-    sparse_merge_day_inner, sparse_read_day_inner, sparse_read_header_inner, sparse_write_day_vec,
-    sparse_write_header_vec,
+    sparse_merge_day_inner, sparse_merge_day_mask_inner, sparse_read_day_inner,
+    sparse_read_header_inner, sparse_write_day_vec, sparse_write_header_vec,
 };
 use crate::f2::cube::extrema::{
-    leaf_add_val, leaf_merge, mm_eq, mm_test, time_add_one, time_merge,
+    leaf_add_val, leaf_merge, mm_all, mm_eq, mm_test, time_add_one, time_merge,
 };
 use crate::f2::cube::wire::{
     SIFT_EXT_TOP2_MIN_ROWS, WireCurC, lz4_decompress_exact, lz4_try_compress, put_var, require_lz4,
@@ -296,6 +296,7 @@ unsafe fn sday_merge_leaves(
     src_tmax_c: u64,
     mut src_leaf: *const SiftScopeLeafAggC,
     src_nmeas: u32,
+    meas_mask: SiftMeasMaskC,
 ) {
     unsafe {
         let nm = usize::from(t.shape.nmeas);
@@ -313,6 +314,9 @@ unsafe fn sday_merge_leaves(
             src_leaf = wide.as_ptr();
         }
         for m in 0..nm {
+            if !mm_test(meas_mask, m as u32) {
+                continue;
+            }
             let (dl, sl) = (&mut *leaf.add(m), &*src_leaf.add(m));
             leaf_merge(&t.shape, m as u32, dl, de.row_count, sl, src_rows);
         }
@@ -352,11 +356,12 @@ unsafe fn sday_merge_leaves(
         de.row_count += src_rows;
     }
 }
-pub(crate) unsafe fn sday_merge_cube_inner(
+pub(crate) unsafe fn sday_merge_cube_mask_inner(
     t: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     day_id: i32,
     src: &SiftScopeCubeAccC,
+    meas_mask: SiftMeasMaskC,
 ) -> Result<(), sift_host::SiftError> {
     crate::call_host_ptr(|err| {
         let pick_sh = if src.shape.nmeas > shape.nmeas {
@@ -381,10 +386,19 @@ pub(crate) unsafe fn sday_merge_cube_inner(
                 src.time_max_cnt,
                 src.leaf,
                 u32::from(src.shape.nmeas),
+                meas_mask,
             );
         }
         SiftStatus::Ok
     })
+}
+pub(crate) unsafe fn sday_merge_cube_inner(
+    t: *mut SiftScopeDayTableC,
+    shape: SiftScopeShapeC,
+    day_id: i32,
+    src: &SiftScopeCubeAccC,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sday_merge_cube_mask_inner(t, shape, day_id, src, mm_all()) }
 }
 pub unsafe fn sift_rs_f2a_sday_merge_cube(
     t: *mut SiftScopeDayTableC,
@@ -428,6 +442,7 @@ pub unsafe fn sift_rs_f2a_sday_merge(
                 u64::from(se.time_max_cnt),
                 sl,
                 u32::from(sr.shape.nmeas),
+                mm_all(),
             );
         }
         SiftStatus::Ok
@@ -443,5 +458,5 @@ pub use pack::*;
 pub(crate) use pack::{
     dayblock_pack_month_vec, dayblock_put_inner, dayblock_raw_inner, sday_write_cube_vec,
 };
-pub(crate) use unpack::l1_excl_fold_inner;
+pub(crate) use unpack::{l1_excl_fold_days_range_inner, l1_excl_fold_inner};
 pub use unpack::*;
