@@ -104,7 +104,10 @@ BEGIN
   -- Update a single row on an unrelated map key (doc.m.a), introducing a col_delta.
   UPDATE w4_facts SET doc = jsonb_set(doc, '{m,a}', '9.0'::jsonb) WHERE id = 1;
 
-  -- First plan after update (warms any one-time metadata refresh), then second warm plan.
+  -- Inside this DO transaction, the first EXPLAIN flushes the staged col_delta during
+  -- ExecutorStart; the next EXPLAIN warms one-time post-flush metadata, and the
+  -- following warm plan must stay flat at clean_single.
+  PERFORM w4_plan_hits(q_single);
   upd_single_1 := w4_plan_hits(q_single);
   upd_single_2 := w4_plan_hits(q_single);
   upd_two_1 := w4_plan_hits(q_two);

@@ -376,7 +376,27 @@ impl PathCoverage for SealedHost<'_> {
         jpath_shm_lookup(self.rel, &self.key)
     }
     fn keep_local(&mut self, covered: bool) -> Result<(), SiftError> {
-        JPATH_LOCAL.with(|c| c.borrow_mut().store(jpath_key_bytes(&self.key), covered));
+        let hyd_key = if !self.had_tails && !unsafe { (*self.plan).tails }.is_null() {
+            jpath_make_key(
+                self.rel,
+                self.is_table,
+                self.store,
+                unsafe { &*self.plan },
+                self.leaves,
+                false,
+                self.limit,
+                self.strict_leaf,
+            )?
+        } else {
+            None
+        };
+        JPATH_LOCAL.with(|c| {
+            let mut cache = c.borrow_mut();
+            cache.store(jpath_key_bytes(&self.key), covered);
+            if let Some(ref hk) = hyd_key {
+                cache.store(jpath_key_bytes(hk), covered);
+            }
+        });
         Ok(())
     }
     fn keep_shared(&mut self, covered: bool) -> Result<(), SiftError> {

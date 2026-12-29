@@ -309,7 +309,7 @@ pub(super) fn plan_dim_alt_rs(
     if !plain.is_null() && !union_collapsed && plain_dim {
         let mut plain_check = CteTrial::default();
         trial_refresh(&mut plain_check, plain.cast())?;
-        if plain_check.has_agg {
+        if plain_check.has_agg && (plain_check.has_scope || !mark_dimensions) {
             let _ = pg_mcxt_switch(caller)?;
             trial_discard(&mut trial, None, 0, stmt_total_cost(plain.cast()))?;
             return Ok(plain);

@@ -109,6 +109,19 @@ BEGIN
     RETURN format('%s: PROVIDER got=%s', tag, provider);
   END IF;
   IF exp_kept IS NOT NULL THEN
+    IF NOT two_level AND provider = 'Sift Scope Summary' THEN
+      IF coalesce(node ->> 'Scope Index', '') NOT LIKE 'srm_by_group %'
+         OR coalesce((node ->> 'Stored Summaries Read')::int, 0) <> 1
+         OR NOT EXISTS (
+           SELECT 1 FROM jsonb_array_elements(coalesce(node -> 'Plans', '[]'::jsonb)) p
+           WHERE coalesce(p ->> 'Scope Route', '') LIKE 'srm_by_group %'
+         ) THEN
+        RETURN format('%s: BAD_SUMMARY idx=%s sum=%s', tag,
+                      coalesce(node ->> 'Scope Index', '<null>'),
+                      coalesce(node ->> 'Stored Summaries Read', '<null>'));
+      END IF;
+      RETURN 'ok summary=1';
+    END IF;
     IF route IS NULL OR route NOT LIKE 'srm_by_group %' THEN
       RETURN format('%s: NO_ROUTE route=%s raw=%s stored=%s', tag, coalesce(route, '<null>'), raw, stored);
     END IF;

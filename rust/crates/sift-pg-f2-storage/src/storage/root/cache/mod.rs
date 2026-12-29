@@ -395,6 +395,12 @@ pub unsafe extern "C" fn sift_plan_cache_evict_all() {
         unsafe { leaf::f2r_cache_delete_context(cx.cast()) };
     }
 }
+pub(crate) fn invalidate_meta_memo(locator: CRelFileLocator) {
+    let key = LocKey::of(locator);
+    CACHE.with(|c| {
+        c.borrow_mut().meta_memo.remove(&key);
+    });
+}
 pub unsafe extern "C" fn sift_plan_cache_forget(locator: *const CRelFileLocator) {
     if locator.is_null() {
         return;

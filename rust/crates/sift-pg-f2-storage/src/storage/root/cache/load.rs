@@ -13,7 +13,19 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
+use sift_pg_base::abi::consts_shared::SIFT_PARTENTRY_HAS_COL_DELTA;
 use sift_pg_base::zero::FromZeros;
+#[inline]
+fn partlist_unchanged(old_e: &CSiftPartitionEntry, new_e: &CSiftPartitionEntry) -> bool {
+    old_e.nparts == new_e.nparts
+        && old_e.total_rows == new_e.total_rows
+        && old_e.total_dead == new_e.total_dead
+        && old_e.total_bytes == new_e.total_bytes
+        && old_e.l0_count == new_e.l0_count
+        && old_e.l1_count_low == new_e.l1_count_low
+        && (old_e.flags & !SIFT_PARTENTRY_HAS_COL_DELTA)
+            == (new_e.flags & !SIFT_PARTENTRY_HAS_COL_DELTA)
+}
 unsafe fn load_snap(
     s: *mut CSiftPlanSnapshot,
     prev: *const CSiftPlanSnapshot,
@@ -104,6 +116,37 @@ unsafe fn load_snap(
                     &mut matches[..nn],
                     &mut reused[..sn],
                 );
+                if !src_ref.partitions.is_null() {
+                    let old_ents = opt_slice(src_ref.partitions, sn);
+                    let ht_opt = (ht_len > 0).then(|| {
+                        (
+                            opt_slice(src_ref.part_id_ht, ht_len as usize),
+                            src_ref.part_id_mask,
+                        )
+                    });
+                    for (i, m) in matches.iter_mut().enumerate().take(nn) {
+                        if *m >= 0 {
+                            continue;
+                        }
+                        let k_opt = if let Some((ht, mask)) = ht_opt {
+                            sift_f2_agg::f2_root::cache_plan::lookup_part_id(
+                                &old_pids,
+                                ht,
+                                mask,
+                                new_pids[i],
+                            )
+                        } else {
+                            old_pids.iter().position(|&pid| pid == new_pids[i])
+                        };
+                        if let Some(k) = k_opt
+                            && !reused[k]
+                            && partlist_unchanged(&old_ents[k], &mr_ents[i])
+                        {
+                            *m = k as i32;
+                            reused[k] = true;
+                        }
+                    }
+                }
                 let do_copy = !prev.is_null();
                 for (i, &m) in matches.iter().enumerate().take(nn) {
                     if m >= 0 {

@@ -346,6 +346,9 @@ pub unsafe extern "C" fn sift_col_meta_plan_cache_invalidate(locator: *const CRe
             cache.slots[idx].epoch = 0;
         }
     });
+    if !locator.is_null() {
+        crate::f2::storage::root::cache::invalidate_meta_memo(unsafe { *locator });
+    }
 }
 pub unsafe fn sift_col_meta_plan_cache_peek(
     locator: *const CRelFileLocator,
