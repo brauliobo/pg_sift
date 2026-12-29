@@ -12,6 +12,8 @@ SET max_parallel_workers_per_gather = 0;
 SET max_parallel_maintenance_workers = 0;
 SET jit = off;
 SET timezone = 'UTC';
+-- Exercise granule map_preagg directly even though facts_10c1_col's scope summary can now answer these queries.
+SET sift.agg_scope = off;
 
 CREATE TABLE entities (
     id bigint PRIMARY KEY,
@@ -327,7 +329,6 @@ GROUP BY 1, 2, 3
 $q$, 0);
 
 -- 4. Exercise map cubes directly at a non-UTC month boundary.
-SET sift.agg_scope = off;
 SET timezone = 'America/Sao_Paulo';
 SELECT * FROM pg_temp.r10c1_check('Trap4_non_utc_tz_boundary', $q$
 WITH periods(period, rng, iv) AS (
@@ -347,7 +348,6 @@ WHERE f.deleted_at IS NULL
 GROUP BY 1, 2, 3
 $q$, 3);
 SET timezone = 'UTC';
-RESET sift.agg_scope;
 
 -- 5. Constant-interval shifted month without periods join (SVD_PG_EXPR derive path)
 SELECT * FROM pg_temp.r10c1_check('Trap5_const_interval_shift', $q$

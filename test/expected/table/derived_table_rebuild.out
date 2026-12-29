@@ -105,7 +105,7 @@ SELECT * FROM sift.maintain('preagg_day');
 SELECT * FROM sift.maintain('scope_a');
  busy | dead_rows | promoted | merged | blocks_before | blocks_after | status 
 ------+-----------+----------+--------+---------------+--------------+--------
- f    |         0 |        0 |      0 |            10 |           10 | done
+ f    |         0 |        0 |      0 |            10 |           12 | done
 (1 row)
 
 SELECT * FROM sift.maintain('proj_a');
