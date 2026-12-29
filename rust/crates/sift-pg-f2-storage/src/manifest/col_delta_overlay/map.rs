@@ -198,25 +198,27 @@ struct OldCells {
 }
 impl OldCells {
     unsafe fn begin(m: *const CSiftColDeltaPartMap, nlayers: usize) -> Self {
-        let mut o = Self {
-            m,
-            nlayers,
-            g: 0,
-            it: CSiftColDeltaPatchIter {
-                n: 0,
-                at: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
-                end: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
-            },
-            p: ptr::null(),
-        };
-        if m.is_null() || nlayers == 0 || unsafe { (*m).ndirty_granules } == 0 {
-            return o;
-        }
         unsafe {
-            iter_init(&mut o.it, (*m).grans, nlayers, 0, true);
-            o.next();
+            let mut o = Self {
+                m,
+                nlayers,
+                g: 0,
+                it: CSiftColDeltaPatchIter {
+                    n: 0,
+                    at: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
+                    end: [ptr::null(); SIFT_COL_DELTA_MAP_LAYERS],
+                },
+                p: ptr::null(),
+            };
+            if m.is_null() || nlayers == 0 || { (*m).ndirty_granules } == 0 {
+                return o;
+            }
+            {
+                iter_init(&mut o.it, (*m).grans, nlayers, 0, true);
+                o.next();
+            }
+            o
         }
-        o
     }
     unsafe fn next(&mut self) {
         unsafe {

@@ -54,9 +54,8 @@ const SIFT_CDCOL_FLAGS_KNOWN: u8 = SIFT_CDCOL_IS_NULL
     | SIFT_CDCOL_HAS_TAG
     | SIFT_CDCOL_KEY_ABSENT
     | SIFT_CDCOL_GROUP_REPLACE;
-use crate::abi::consts::SIFT_CD_OK;
-use crate::abi::consts::SIFT_CDLA_KNOWN;
 pub(super) use crate::abi::consts::SIFT_CDLA_TID_ONLY;
+use crate::abi::consts::{SIFT_CD_OK, SIFT_CDLA_KNOWN};
 use crate::abi::consts::{SIFT_CDLA_DIRTY_SCOPE, SIFT_CDLA_DIRTY_TIME0, SIFT_CDLA_DIRTY_TIME1};
 use crate::f2::manifest::common::SIFT_CD_ATT_TID_REMAP;
 pub(super) use crate::f2::manifest::common::SIFT_CDLA_INDEXED_DIR;

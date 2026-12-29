@@ -238,38 +238,40 @@ pub(crate) unsafe fn sift_rs_vac_fold_high_cd(
     progress_inout: *mut bool,
     step_out: &mut c_int,
 ) -> Result<(), SiftError> {
-    if written_inout.is_null() || progress_inout.is_null() {
-        return Err(invalid_err("null fold_high_cd arg"));
-    }
-    let (mut written, mut progress) = unsafe { (*written_inout, *progress_inout) };
-    let step = run_fold_high_cd(
-        ngens.max(0) as usize,
-        budget,
-        worker_paced,
-        &mut written,
-        &mut progress,
-        || Ok(call_run(host_ctx, 2, sift_pg_base::req!(CW14VacOp; i0: 1))?.b0),
-        |i, prog| {
-            let r = call_run(
-                host_ctx,
-                10,
-                sift_pg_base::req!(CW14VacOp; i0: i as i32, b1: *prog),
-            )?;
-            *prog = r.b1;
-            Ok((r.b0, r.u0))
-        },
-        || {
-            let r = call_run(host_ctx, 11, CW14VacOp::default())?;
-            Ok((r.u0, r.b0))
-        },
-        || Ok(call_run(host_ctx, 12, CW14VacOp::default())?.b0),
-    )?;
     unsafe {
-        *written_inout = written;
-        *progress_inout = progress;
-        *step_out = step;
+        if written_inout.is_null() || progress_inout.is_null() {
+            return Err(invalid_err("null fold_high_cd arg"));
+        }
+        let (mut written, mut progress) = (*written_inout, *progress_inout);
+        let step = run_fold_high_cd(
+            ngens.max(0) as usize,
+            budget,
+            worker_paced,
+            &mut written,
+            &mut progress,
+            || Ok(call_run(host_ctx, 2, sift_pg_base::req!(CW14VacOp; i0: 1))?.b0),
+            |i, prog| {
+                let r = call_run(
+                    host_ctx,
+                    10,
+                    sift_pg_base::req!(CW14VacOp; i0: i as i32, b1: *prog),
+                )?;
+                *prog = r.b1;
+                Ok((r.b0, r.u0))
+            },
+            || {
+                let r = call_run(host_ctx, 11, CW14VacOp::default())?;
+                Ok((r.u0, r.b0))
+            },
+            || Ok(call_run(host_ctx, 12, CW14VacOp::default())?.b0),
+        )?;
+        {
+            *written_inout = written;
+            *progress_inout = progress;
+            *step_out = step;
+        }
+        Ok(())
     }
-    Ok(())
 }
 pub(crate) fn sift_rs_vac_hand_off(
     host_ctx: *mut c_void,

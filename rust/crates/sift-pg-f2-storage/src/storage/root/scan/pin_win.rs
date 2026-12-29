@@ -91,12 +91,14 @@ pub(super) use crate::storage::root::scan::prims::{
     sift_f2s3_pin_win_take_table_try,
 };
 unsafe extern "C" fn pin_win_drop_cb(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
-    }
-    let w = unsafe { Box::from_raw(arg.cast::<PinWin>()) };
-    for p in &w.parts {
-        unsafe { sift_f2s3_pin_win_release_part(p.c_part.cast()) };
+    unsafe {
+        if arg.is_null() {
+            return;
+        }
+        let w = Box::from_raw(arg.cast::<PinWin>());
+        for p in &w.parts {
+            sift_f2s3_pin_win_release_part(p.c_part.cast());
+        }
     }
 }
 pub unsafe extern "C" fn sift_pin_win_new(
@@ -348,60 +350,62 @@ pub unsafe extern "C" fn sift_pin_win_take(
     px: *const sift_abi::handles::SiftPendDelIndex,
     _snap: *mut sift_abi::HostSnap,
 ) -> bool {
-    let wr = unsafe { &mut *w };
-    if wr.head > 0 {
-        wr.head -= 1;
-        return false;
-    }
-    wr.refused += 1;
     unsafe {
-        pg_rs_call_out(rel, false, |out, eb| {
-            run_ffi(eb, || {
-                let mut ok = false;
-                let mut preds = ptr::null();
-                let mut npreds: c_int = 0;
-                let mut tids_unneeded = false;
-                let mut ceb = SiftErrBuf::default();
-                let st = sift_f2s3_pin_win_take_check_try(
-                    s.cast(),
-                    pin,
-                    pp.cast(),
-                    g,
-                    decided,
-                    px.cast(),
-                    wr.part_ok,
-                    wr.part_arg,
-                    &mut ok,
-                    &mut preds,
-                    &mut npreds,
-                    &mut tids_unneeded,
-                    &mut ceb,
-                );
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
-                if !ok {
-                    return Ok(());
-                }
-                if !list_granule(
-                    wr,
-                    rel,
-                    schema.cast(),
-                    pin,
-                    pp.cast(),
-                    preds.cast(),
-                    npreds,
-                    tids_unneeded,
-                    ptr::null(),
-                    g,
-                    decided,
-                )? {
-                    return Ok(());
-                }
-                wr.scan = s.cast();
-                wr.refused -= 1;
-                *out = true;
-                Ok(())
+        let wr = &mut *w;
+        if wr.head > 0 {
+            wr.head -= 1;
+            return false;
+        }
+        wr.refused += 1;
+        {
+            pg_rs_call_out(rel, false, |out, eb| {
+                run_ffi(eb, || {
+                    let mut ok = false;
+                    let mut preds = ptr::null();
+                    let mut npreds: c_int = 0;
+                    let mut tids_unneeded = false;
+                    let mut ceb = SiftErrBuf::default();
+                    let st = sift_f2s3_pin_win_take_check_try(
+                        s.cast(),
+                        pin,
+                        pp.cast(),
+                        g,
+                        decided,
+                        px.cast(),
+                        wr.part_ok,
+                        wr.part_arg,
+                        &mut ok,
+                        &mut preds,
+                        &mut npreds,
+                        &mut tids_unneeded,
+                        &mut ceb,
+                    );
+                    sift_pg_base::pg::error::check_status(st, &ceb)?;
+                    if !ok {
+                        return Ok(());
+                    }
+                    if !list_granule(
+                        wr,
+                        rel,
+                        schema.cast(),
+                        pin,
+                        pp.cast(),
+                        preds.cast(),
+                        npreds,
+                        tids_unneeded,
+                        ptr::null(),
+                        g,
+                        decided,
+                    )? {
+                        return Ok(());
+                    }
+                    wr.scan = s.cast();
+                    wr.refused -= 1;
+                    *out = true;
+                    Ok(())
+                })
             })
-        })
+        }
     }
 }
 pub unsafe extern "C" fn sift_pin_win_table_preds(
@@ -410,10 +414,10 @@ pub unsafe extern "C" fn sift_pin_win_table_preds(
     preds: *const c_void,
     npreds: c_int,
 ) {
-    let wr = unsafe { &mut *w };
-    wr.tpreds = preds;
-    wr.ntpreds = npreds;
     unsafe {
+        let wr = &mut *w;
+        wr.tpreds = preds;
+        wr.ntpreds = npreds;
         pg_rs_call(wr.rel, |eb| {
             sift_f2s3_pin_win_table_preds_try(
                 wr.cx,

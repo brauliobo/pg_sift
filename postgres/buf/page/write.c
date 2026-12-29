@@ -208,7 +208,6 @@ void sift_f2s3_hp_end(SiftVmDirtySet *vm_ptr, Tuplesortstate *ordered, uint64 vm
 	sift_mem_release_os(freed_extra);
 }
 SiftStatus sift_f2s3_hp_tuplesort_put_try(Tuplesortstate *ordered, int64 val, SiftErrBuf *err) { SIFT_LEAF_TRY(tuplesort_putdatum(ordered, Int64GetDatum(val), false)); }
-SiftStatus sift_f2s3_hp_tuplesort_reset_try(Tuplesortstate *ordered, SiftErrBuf *err) { SIFT_LEAF_TRY(tuplesort_reset(ordered)); }
 SiftStatus sift_f2s3_hp_tuplesort_next_try(Tuplesortstate *ordered, bool *has_out, int64 *val_out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Datum value;
 		bool isnull;

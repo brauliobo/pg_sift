@@ -23,13 +23,12 @@ use crate::f2::storage::root::tail::prims::{
     sift_f2s3_chk_mcxt_switch, sift_f2s3_tail_mcxt_bytes, sift_f2s3_tail_mcxt_current,
 };
 use crate::f2::storage::source_root::sift_f2rs_par_part_flags;
-use crate::guard::run_ffi;
 use crate::host::sift_f2_entry_meets_keys;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
 use sift_host::SiftError;
 pub use sift_pg_base::abi::agg_types::CSiftParPartHdr;
@@ -304,44 +303,41 @@ pub(super) unsafe fn par_stream_parts_rs(
     visit: *const c_void,
     state: *mut c_void,
     peak_out: *mut usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        run_ffi(err, || {
-            let peak = stream_parts_inner(
-                rel,
-                snap,
-                bytes,
-                min_bytes,
-                emit,
-                arg,
-                !match_fn.is_null(),
-                |e| {
-                    sift_pg_base::guard::host_out(false, |output, eb| {
-                        f2e_stream_match(
-                            match_fn.cast_mut(),
-                            ptr::from_ref(e).cast_mut().cast(),
-                            state,
-                            output,
-                            eb,
-                        )
-                    })
-                },
-                |stream, e, tv, ver, d| {
-                    host_result!(f2e_stream_visit(
-                        visit.cast_mut(),
-                        state,
-                        ptr::from_mut(stream).cast(),
+        let peak = stream_parts_inner(
+            rel,
+            snap,
+            bytes,
+            min_bytes,
+            emit,
+            arg,
+            !match_fn.is_null(),
+            |e| {
+                sift_pg_base::guard::host_out(false, |output, eb| {
+                    f2e_stream_match(
+                        match_fn.cast_mut(),
                         ptr::from_ref(e).cast_mut().cast(),
-                        ptr::from_ref(tv).cast_mut().cast(),
-                        ver,
-                        d.map_or(ptr::null_mut(), |x| ptr::from_ref(x).cast_mut().cast())
-                    ))
-                },
-            )?;
-            *peak_out = peak;
-            Ok(())
-        })
+                        state,
+                        output,
+                        eb,
+                    )
+                })
+            },
+            |stream, e, tv, ver, d| {
+                host_result!(f2e_stream_visit(
+                    visit.cast_mut(),
+                    state,
+                    ptr::from_mut(stream).cast(),
+                    ptr::from_ref(e).cast_mut().cast(),
+                    ptr::from_ref(tv).cast_mut().cast(),
+                    ver,
+                    d.map_or(ptr::null_mut(), |x| ptr::from_ref(x).cast_mut().cast())
+                ))
+            },
+        )?;
+        *peak_out = peak;
+        Ok(())
     }
 }
 fn par_est_work(d: &SiftPartDesc, ng: u32) -> u64 {
@@ -443,29 +439,31 @@ impl ParPlanAcc {
         mut first: u32,
         end: u32,
     ) -> Result<(), SiftError> {
-        while first < end {
-            if !self.router.is_null()
-                && !unsafe { sift_scope_router_wants(self.router.cast(), r.desc.part_gen, first) }
-            {
-                first += 1;
-                continue;
-            }
-            let mut next = end;
-            if !self.router.is_null() {
-                next = first + 1;
-                while next < end
-                    && unsafe { sift_scope_router_wants(self.router.cast(), r.desc.part_gen, next) }
+        unsafe {
+            while first < end {
+                if !self.router.is_null()
+                    && !{ sift_scope_router_wants(self.router.cast(), r.desc.part_gen, first) }
                 {
-                    next += 1;
+                    first += 1;
+                    continue;
                 }
+                let mut next = end;
+                if !self.router.is_null() {
+                    next = first + 1;
+                    while next < end && {
+                        sift_scope_router_wants(self.router.cast(), r.desc.part_gen, next)
+                    } {
+                        next += 1;
+                    }
+                }
+                r.g_base = first;
+                r.hdr.ngranules = next - first;
+                r.hdr.est_work = par_est_work(&r.desc, r.hdr.ngranules);
+                self.add(r)?;
+                first = next;
             }
-            r.g_base = first;
-            r.hdr.ngranules = next - first;
-            r.hdr.est_work = par_est_work(&r.desc, r.hdr.ngranules);
-            unsafe { self.add(r)? };
-            first = next;
+            Ok(())
         }
-        Ok(())
     }
     unsafe fn plan_unit(
         &mut self,

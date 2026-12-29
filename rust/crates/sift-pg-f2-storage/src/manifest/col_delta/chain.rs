@@ -74,11 +74,13 @@ pub unsafe fn sift_rs_col_delta_batch_split(
     }
 }
 pub unsafe extern "C" fn sift_col_delta_batch_free(b: *mut CSiftColDeltaBatch) {
-    let batch = unsafe { &mut *b };
-    if !batch.bytes.is_null() {
-        unsafe { sift_r3_pfree(batch.bytes) };
+    unsafe {
+        let batch = &mut *b;
+        if !batch.bytes.is_null() {
+            sift_r3_pfree(batch.bytes);
+        }
+        *batch = empty_batch();
     }
-    *batch = empty_batch();
 }
 pub unsafe fn sift_col_delta_page_init(
     page: *mut u8,
@@ -509,24 +511,22 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
     }
 }
 pub unsafe extern "C" fn sift_col_delta_chain_free(c: *mut CSiftColDeltaChain) {
-    let ch = unsafe { &mut *c };
-    if !ch.arena.is_null() {
-        unsafe { sift_r3_pfree(ch.arena) };
+    unsafe {
+        let ch = &mut *c;
+        for p in [ch.arena.cast::<u8>(), ch.blks.cast(), ch.dir_blks.cast()] {
+            if !p.is_null() {
+                sift_r3_pfree(p);
+            }
+        }
+        *ch = CSiftColDeltaChain {
+            npages: 0,
+            arena: ptr::null_mut(),
+            blks: ptr::null_mut(),
+            ndir: 0,
+            dir_blks: ptr::null_mut(),
+            nchain: 0,
+        };
     }
-    if !ch.blks.is_null() {
-        unsafe { sift_r3_pfree(ch.blks) };
-    }
-    if !ch.dir_blks.is_null() {
-        unsafe { sift_r3_pfree(ch.dir_blks) };
-    }
-    *ch = CSiftColDeltaChain {
-        npages: 0,
-        arena: ptr::null_mut(),
-        blks: ptr::null_mut(),
-        ndir: 0,
-        dir_blks: ptr::null_mut(),
-        nchain: 0,
-    };
 }
 pub unsafe fn sift_rs_col_delta_judge(
     loc: *const c_void,

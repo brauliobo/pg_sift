@@ -51,8 +51,7 @@ use sift_f2_manifest::wire::{
 };
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET, SiftPageType};
 use sift_host::{Host, SiftError};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::host_result;
 /* ---- PackOwners host adapters ---- */
 struct RsOwnerRewriteHost<'a> {
@@ -365,127 +364,127 @@ unsafe extern "C" fn publish_batch_cb(
     deltas: *const *const CSiftManifestEntryDelta,
     n: u32,
 ) -> u64 {
-    let c = unsafe { &mut *ctx.cast::<CombineCtx<'_>>() };
-    let rel = c.rel;
-    let delta_ptrs = unsafe { core::slice::from_raw_parts(deltas, n as usize) };
-    let mut keys = Vec::with_capacity(n as usize);
-    for &dp in delta_ptrs {
-        let d = unsafe { &*dp };
-        let mut k = [0u8; 40];
-        k.copy_from_slice(&d.entry[8..48]);
-        keys.push(k);
-    }
-    let mut created = MfCreated::new();
-    let mut batch_committed = false;
-    let mut version = 0u64;
-    let res = retry_publish_loop(
-        rel,
-        c"sift manifest batch",
-        c.tries,
-        &mut created,
-        &mut version,
-        |_, created, publish, version| {
-            let mut t = read_tree_paths_inner(rel, &keys)?;
-            let mut leaves: Vec<i32> = Vec::with_capacity(n as usize);
-            for &dp in delta_ptrs {
-                let d = unsafe { &*dp };
-                let ent: SiftPartitionEntry =
-                    unsafe { ptr::read_unaligned(d.entry.as_ptr().cast()) };
-                leaves.push(find_leaf(&t, ent.key_lo.as_ptr()) as i32);
-            }
-            let nleaves = unsafe {
-                sift_rs_mf_dedup_leaves(opt_slice_mut(leaves.as_mut_ptr(), n as usize), n)
-            } as usize;
-            leaves.truncate(nleaves);
-            let mut ch = MfChange {
-                committed: &raw mut batch_committed,
-                span: nleaves,
-                ..MfChange::default()
-            };
-            let mut offsets = Vec::with_capacity(nleaves + 1);
-            for &lf in &leaves {
-                offsets.push(ch.ents.len() as i32);
-                let Some(Some(ents)) = t.state.leaf_entries.get(lf as usize) else {
-                    return Err(SiftError::invariant(format!("missing leaf {lf}")));
+    unsafe {
+        let c = &mut *ctx.cast::<CombineCtx<'_>>();
+        let rel = c.rel;
+        let delta_ptrs = core::slice::from_raw_parts(deltas, n as usize);
+        let mut keys = Vec::with_capacity(n as usize);
+        for &dp in delta_ptrs {
+            let d = &*dp;
+            let mut k = [0u8; 40];
+            k.copy_from_slice(&d.entry[8..48]);
+            keys.push(k);
+        }
+        let mut created = MfCreated::new();
+        let mut batch_committed = false;
+        let mut version = 0u64;
+        let res = retry_publish_loop(
+            rel,
+            c"sift manifest batch",
+            c.tries,
+            &mut created,
+            &mut version,
+            |_, created, publish, version| {
+                let mut t = read_tree_paths_inner(rel, &keys)?;
+                let mut leaves: Vec<i32> = Vec::with_capacity(n as usize);
+                for &dp in delta_ptrs {
+                    let d = &*dp;
+                    let ent: SiftPartitionEntry = ptr::read_unaligned(d.entry.as_ptr().cast());
+                    leaves.push(find_leaf(&t, ent.key_lo.as_ptr()) as i32);
+                }
+                let nleaves =
+                    { sift_rs_mf_dedup_leaves(opt_slice_mut(leaves.as_mut_ptr(), n as usize), n) }
+                        as usize;
+                leaves.truncate(nleaves);
+                let mut ch = MfChange {
+                    committed: &raw mut batch_committed,
+                    span: nleaves,
+                    ..MfChange::default()
                 };
-                ch.ents.extend_from_slice(ents);
-            }
-            offsets.push(ch.ents.len() as i32);
-            ch.leaves = Some(leaves);
-            ch.offsets = Some(offsets);
-            for &dp in delta_ptrs {
-                let d = unsafe { &*dp };
-                let after: SiftPartitionEntry =
-                    unsafe { ptr::read_unaligned(d.entry.as_ptr().cast()) };
-                let idx = find_entry_idx(&ch, after.part_id, &after.key_lo)?;
-                let before = ch.ents[idx];
-                ch.ents[idx] = after;
-                let (dr, dd, db, dl0, tb) = apply_combined_entry_delta(&before, &after);
-                ch.d_rows += dr;
-                ch.d_dead += dd;
-                ch.d_bytes += db;
-                ch.d_l0 += dl0;
-                if tb {
-                    ch.note_tail_bump(after.part_id);
+                let mut offsets = Vec::with_capacity(nleaves + 1);
+                for &lf in &leaves {
+                    offsets.push(ch.ents.len() as i32);
+                    let Some(Some(ents)) = t.state.leaf_entries.get(lf as usize) else {
+                        return Err(SiftError::invariant(format!("missing leaf {lf}")));
+                    };
+                    ch.ents.extend_from_slice(ents);
                 }
-                ch.new_min_xid = older_active(ch.new_min_xid, d.min_xid);
-                ch.note_key_sig(d.key_sig);
-                ch.note_list(d.key_least_gen);
-                if (d.nrelease as usize) <= SIFT_MC_MAX_RELEASE {
-                    for j in 0..d.nrelease as usize {
-                        ch.release.push(CSiftExtent {
-                            start: d.release[j].start,
-                            nblocks: d.release[j].nblocks,
-                        });
+                offsets.push(ch.ents.len() as i32);
+                ch.leaves = Some(leaves);
+                ch.offsets = Some(offsets);
+                for &dp in delta_ptrs {
+                    let d = &*dp;
+                    let after: SiftPartitionEntry = ptr::read_unaligned(d.entry.as_ptr().cast());
+                    let idx = find_entry_idx(&ch, after.part_id, &after.key_lo)?;
+                    let before = ch.ents[idx];
+                    ch.ents[idx] = after;
+                    let (dr, dd, db, dl0, tb) = apply_combined_entry_delta(&before, &after);
+                    ch.d_rows += dr;
+                    ch.d_dead += dd;
+                    ch.d_bytes += db;
+                    ch.d_l0 += dl0;
+                    if tb {
+                        ch.note_tail_bump(after.part_id);
                     }
-                } else {
-                    let mut ext = ptr::null_mut();
-                    unsafe {
-                        sift_rs_extlist_read(
-                            rel,
-                            d.release_blk,
-                            0,
-                            d.part_id as u32,
-                            d.nrelease as c_int,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            &mut ext,
-                        )
-                    }?;
-                    let sl = unsafe { core::slice::from_raw_parts(ext, d.nrelease as usize) };
-                    ch.release.extend_from_slice(sl);
-                    unsafe { free_opt(ext) };
+                    ch.new_min_xid = older_active(ch.new_min_xid, d.min_xid);
+                    ch.note_key_sig(d.key_sig);
+                    ch.note_list(d.key_least_gen);
+                    if (d.nrelease as usize) <= SIFT_MC_MAX_RELEASE {
+                        for j in 0..d.nrelease as usize {
+                            ch.release.push(CSiftExtent {
+                                start: d.release[j].start,
+                                nblocks: d.release[j].nblocks,
+                            });
+                        }
+                    } else {
+                        let mut ext = ptr::null_mut();
+                        {
+                            sift_rs_extlist_read(
+                                rel,
+                                d.release_blk,
+                                0,
+                                d.part_id as u32,
+                                d.nrelease as c_int,
+                                ptr::null_mut(),
+                                ptr::null_mut(),
+                                &mut ext,
+                            )
+                        }?;
+                        let sl = core::slice::from_raw_parts(ext, d.nrelease as usize);
+                        ch.release.extend_from_slice(sl);
+                        free_opt(ext);
+                    }
+                }
+                crate::manifest::mf::rt_write::mf_publish_inner(
+                    rel, &mut t, &mut ch, created, version, publish,
+                )
+            },
+        );
+        if let Err(e) = res {
+            if batch_committed {
+                if !c.committed.is_null() {
+                    ptr::write_volatile(c.committed, true);
+                }
+                c.caller_created.blks.clear();
+                *c.combined_committed = true;
+                if n > 1 {
+                    sift_fsm_note_orphans(sift_f2_pg_rel_locator(rel));
+                    return version;
                 }
             }
-            crate::manifest::mf::rt_write::mf_publish_inner(
-                rel, &mut t, &mut ch, created, version, publish,
-            )
-        },
-    );
-    if let Err(e) = res {
-        if batch_committed {
+            created.free_created(rel, true);
+            if !batch_committed {
+                sift_fsm_note_orphans(sift_f2_pg_rel_locator(rel));
+            }
+            pg_call_res(rel, || Err(e))
+        } else {
             if !c.committed.is_null() {
-                unsafe { ptr::write_volatile(c.committed, true) };
+                ptr::write_volatile(c.committed, true);
             }
             c.caller_created.blks.clear();
             *c.combined_committed = true;
-            if n > 1 {
-                unsafe { sift_fsm_note_orphans(sift_f2_pg_rel_locator(rel)) };
-                return version;
-            }
+            version
         }
-        created.free_created(rel, true);
-        if !batch_committed {
-            unsafe { sift_fsm_note_orphans(sift_f2_pg_rel_locator(rel)) };
-        }
-        pg_call_res(rel, || Err(e))
-    } else {
-        if !c.committed.is_null() {
-            unsafe { ptr::write_volatile(c.committed, true) };
-        }
-        c.caller_created.blks.clear();
-        *c.combined_committed = true;
-        version
     }
 }
 
@@ -818,37 +817,37 @@ pub unsafe extern "C" fn sift_manifest_batch_publish(
     pg_call_res(rel.cast(), || batch_publish_inner(b.cast(), committed))
 }
 pub unsafe extern "C" fn sift_manifest_batch_end(b: *mut sift_abi::handles::SiftManifestBatch) {
-    sift_mf_pg_phase_visit(11);
-    let mut rel = ptr::null_mut();
-    let mut owned = ptr::null_mut();
-    let mut pending = INVALID_BLOCK_NUMBER;
-    let mut committed = ptr::null_mut();
-    let mut n = 0usize;
-    let created = unsafe {
-        sift_rs_mf_batch_state(
+    unsafe {
+        sift_mf_pg_phase_visit(11);
+        let mut rel = ptr::null_mut();
+        let mut owned = ptr::null_mut();
+        let mut pending = INVALID_BLOCK_NUMBER;
+        let mut committed = ptr::null_mut();
+        let mut n = 0usize;
+        let created = sift_rs_mf_batch_state(
             b.cast(),
             &mut rel,
             &mut pending,
             &mut committed,
             &mut owned,
             &mut n,
-        )
-    };
-    unsafe {
-        if committed.is_null() || !ptr::read_volatile(committed) {
-            if pending != INVALID_BLOCK_NUMBER {
-                let mut one = 1i32;
-                sift_fsm_release_unpublished_blocks_quiet(rel, &pending, &mut one);
-            }
-            for &blk in opt_slice(created, n) {
-                let mut one = 1i32;
-                sift_fsm_release_unpublished_blocks_quiet(rel, &blk, &mut one);
+        );
+        {
+            if committed.is_null() || !ptr::read_volatile(committed) {
+                if pending != INVALID_BLOCK_NUMBER {
+                    let mut one = 1i32;
+                    sift_fsm_release_unpublished_blocks_quiet(rel, &pending, &mut one);
+                }
+                for &blk in opt_slice(created, n) {
+                    let mut one = 1i32;
+                    sift_fsm_release_unpublished_blocks_quiet(rel, &blk, &mut one);
+                }
             }
         }
-    }
-    if !owned.is_null() {
-        unsafe { sift_mf_pg_rs_owned_drop(owned) };
-    } else {
-        unsafe { sift_rs_mf_batch_free(b.cast()) };
+        if !owned.is_null() {
+            sift_mf_pg_rs_owned_drop(owned);
+        } else {
+            sift_rs_mf_batch_free(b.cast());
+        }
     }
 }

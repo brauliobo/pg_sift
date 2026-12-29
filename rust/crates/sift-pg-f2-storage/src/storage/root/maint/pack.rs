@@ -130,11 +130,7 @@ unsafe fn survey(rel: *mut HostRel) -> Result<Vec<PackCand>, SiftError> {
     unsafe {
         let mut ents = ptr::null_mut();
         let mut nents: c_int = 0;
-        let mut eb = SiftErrBuf::default();
-        check_eb(
-            sift_f2s3_pack_read_packable_try(rel, &mut ents, &mut nents, &mut eb),
-            &eb,
-        )?;
+        sift_f2s3_pack_read_packable_try(rel, &mut ents, &mut nents)?;
         let mut cands = Vec::with_capacity(64);
         let res = super::walk_entry_parts(rel, ents, nents, c"sift pack survey", |e, d| {
             survey_part(rel, e, d, &mut cands)
@@ -204,17 +200,14 @@ unsafe fn pack_bins(rel: *mut HostRel, c: &[PackCand]) -> Result<c_int, SiftErro
             groups[g].n = raw[g].n as i32;
         }
         let mut swapped: c_int = 0;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_pack_commit_batch_try(
+        sift_f2s3_pack_commit_batch_try(
             rel,
             c.as_ptr(),
             n as i32,
             groups.as_ptr(),
             ng as i32,
             &mut swapped,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        )?;
         Ok(swapped)
     }
 }
@@ -323,115 +316,105 @@ pub(crate) unsafe fn rehome_packed_try(
     rel: *mut HostRel,
     from: u32,
     t: *const CTail,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        run_ffi(eb, || {
-            let mut compat = 0u64;
-            let mut ceb = SiftErrBuf::default();
-            sift_f2s3_pack_meta_compat_try(rel, &mut compat)?;
-            if (compat & SIFT_COMPAT_PACK_OWNERS) == 0 {
-                return Ok(());
-            }
-            let tr = &*t;
-            let caller = sift_f2s3_tail_mcxt_current();
-            let mut scratch = ptr::null_mut();
-            check_eb(
-                sift_f2s3_chk_mcxt_create_try(
-                    c"sift packed rehome bin".as_ptr(),
-                    &mut scratch,
-                    &mut ceb,
-                ),
-                &ceb,
-            )?;
-            let res = (|| -> Result<(), SiftError> {
-                let mut cands = Vec::with_capacity(64);
-                let nl = usize::try_from(tr.nlists).unwrap_or(0);
-                for lst in sift_pg_base::guard::opt_slice(tr.lists, nl) {
-                    let np = usize::try_from(lst.nparts).unwrap_or(0);
-                    for d in sift_pg_base::guard::opt_slice(lst.parts, np) {
-                        if (u32::from(d.flags) & SIFT_PART_FLAG_PACKED_SLOT) == 0
-                            || d.header_blk < from
-                        {
-                            continue;
-                        }
-                        let prev = sift_f2s3_chk_mcxt_switch(scratch);
-                        let r = survey_part(rel, &lst.entry, d, &mut cands);
-                        sample_tail_peak(tr);
-                        sift_f2s3_chk_mcxt_switch(prev);
-                        pg_mcxt_reset(scratch);
-                        r?;
+        let mut compat = 0u64;
+        let mut ceb = SiftErrBuf::default();
+        sift_f2s3_pack_meta_compat_try(rel, &mut compat)?;
+        if (compat & SIFT_COMPAT_PACK_OWNERS) == 0 {
+            return Ok(());
+        }
+        let tr = &*t;
+        let caller = sift_f2s3_tail_mcxt_current();
+        let mut scratch = ptr::null_mut();
+        check_eb(
+            sift_f2s3_chk_mcxt_create_try(
+                c"sift packed rehome bin".as_ptr(),
+                &mut scratch,
+                &mut ceb,
+            ),
+            &ceb,
+        )?;
+        let res = (|| -> Result<(), SiftError> {
+            let mut cands = Vec::with_capacity(64);
+            let nl = usize::try_from(tr.nlists).unwrap_or(0);
+            for lst in sift_pg_base::guard::opt_slice(tr.lists, nl) {
+                let np = usize::try_from(lst.nparts).unwrap_or(0);
+                for d in sift_pg_base::guard::opt_slice(lst.parts, np) {
+                    if (u32::from(d.flags) & SIFT_PART_FLAG_PACKED_SLOT) == 0 || d.header_blk < from
+                    {
+                        continue;
                     }
-                }
-                let bins = assign_bins(&mut cands);
-                let mut at = 0usize;
-                for bin in &bins {
                     let prev = sift_f2s3_chk_mcxt_switch(scratch);
-                    let r = pack_bins(rel, &cands[at..at + bin.n]);
-                    let swapped = match r {
-                        Ok(s) => s,
-                        Err(e) => {
-                            sift_f2s3_chk_mcxt_switch(prev);
-                            return Err(e);
-                        }
-                    };
-                    if swapped > 0 {
-                        let mut u = 0u64;
-                        let st = sift_f2s3_tail_fsm_action_try(
-                            rel,
-                            3,
-                            0,
-                            0,
-                            &mut u,
-                            ptr::null_mut(),
-                            &mut ceb,
-                        );
-                        if st != SiftStatus::Ok {
-                            sift_f2s3_chk_mcxt_switch(prev);
-                            return Err(err_from_buf(st, &ceb));
-                        }
-                    }
+                    let r = survey_part(rel, &lst.entry, d, &mut cands);
                     sample_tail_peak(tr);
                     sift_f2s3_chk_mcxt_switch(prev);
                     pg_mcxt_reset(scratch);
-                    at += bin.n;
+                    r?;
                 }
-                if !bins.is_empty() && !tr.resume.is_null() && (*tr.resume).directory_done && nl > 0
-                {
-                    let mut meta_used = 0u64;
+            }
+            let bins = assign_bins(&mut cands);
+            let mut at = 0usize;
+            for bin in &bins {
+                let prev = sift_f2s3_chk_mcxt_switch(scratch);
+                let r = pack_bins(rel, &cands[at..at + bin.n]);
+                let swapped = match r {
+                    Ok(s) => s,
+                    Err(e) => {
+                        sift_f2s3_chk_mcxt_switch(prev);
+                        return Err(e);
+                    }
+                };
+                if swapped > 0 {
+                    let mut u = 0u64;
                     let st = sift_f2s3_tail_fsm_action_try(
                         rel,
-                        7,
-                        u64::from(from),
+                        3,
                         0,
-                        &mut meta_used,
+                        0,
+                        &mut u,
                         ptr::null_mut(),
                         &mut ceb,
                     );
-                    sift_pg_base::pg::error::check_status(st, &ceb)?;
-                    if meta_used != 0 {
-                        let e = &(*tr.lists.add(nl - 1)).entry;
-                        let mut mr = FromZeros::new_zeroed();
-                        let mut path_hi = 0u32;
-                        sift_f2s3_tail_mf_leaf_from_try(
-                            rel,
-                            e.key_lo.as_ptr(),
-                            &mut mr,
-                            &mut path_hi,
-                        )?;
-                        if !mr.entries.is_null() {
-                            sift_host_free(mr.entries);
-                        }
-                        if path_hi >= from {
-                            sift_f2s3_pack_rehome_tail_commit_try(rel, e)?;
-                        }
+                    if st != SiftStatus::Ok {
+                        sift_f2s3_chk_mcxt_switch(prev);
+                        return Err(err_from_buf(st, &ceb));
                     }
                 }
-                Ok(())
-            })();
-            sift_f2s3_chk_mcxt_switch(caller);
-            pg_mcxt_delete(scratch);
-            res
-        })
+                sample_tail_peak(tr);
+                sift_f2s3_chk_mcxt_switch(prev);
+                pg_mcxt_reset(scratch);
+                at += bin.n;
+            }
+            if !bins.is_empty() && !tr.resume.is_null() && (*tr.resume).directory_done && nl > 0 {
+                let mut meta_used = 0u64;
+                let st = sift_f2s3_tail_fsm_action_try(
+                    rel,
+                    7,
+                    u64::from(from),
+                    0,
+                    &mut meta_used,
+                    ptr::null_mut(),
+                    &mut ceb,
+                );
+                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                if meta_used != 0 {
+                    let e = &(*tr.lists.add(nl - 1)).entry;
+                    let mut mr = FromZeros::new_zeroed();
+                    let mut path_hi = 0u32;
+                    sift_f2s3_tail_mf_leaf_from_try(rel, e.key_lo.as_ptr(), &mut mr, &mut path_hi)?;
+                    if !mr.entries.is_null() {
+                        sift_host_free(mr.entries);
+                    }
+                    if path_hi >= from {
+                        sift_f2s3_pack_rehome_tail_commit_try(rel, e)?;
+                    }
+                }
+            }
+            Ok(())
+        })();
+        sift_f2s3_chk_mcxt_switch(caller);
+        pg_mcxt_delete(scratch);
+        res
     }
 }

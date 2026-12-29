@@ -171,8 +171,8 @@ pub fn read_col_delta_inner(
     unsafe {
         sift_owner_stats.list_pages += 1;
         sift_owner_stats.descriptors += u64::from(nparts);
-    }
-    unsafe { sift_rs_mf_partlist_anchor(img.as_ptr(), &mut a) }?;
+        sift_rs_mf_partlist_anchor(img.as_ptr(), &mut a)
+    }?;
     unsafe {
         sift_mf_anchor_put(
             loc,
@@ -494,82 +494,84 @@ pub(crate) unsafe fn part_tail_commit_heads_inner(
     tv: *const CSiftPartTailView,
     edit: &crate::manifest::mf::io::CSiftManifestEdit,
 ) -> Result<(), SiftError> {
-    let (ent, view, e) = unsafe { (&*entry, &*tv, edit) };
-    let other = e.ndrop != 0
-        || e.nadd != 0
-        || e.nupdate != 0
-        || e.relist
-        || e.nrelease != 0
-        || e.nstruct_release != 0
-        || !e.update_scopes.is_null()
-        || e.relist_scopes
-        || e.nset_tier != 0
-        || e.ndrop_tier != 0;
-    let l0 = if e.set_l0_slab {
-        e.new_l0_slab_blk
-    } else {
-        view.l0_head
-    };
-    let pd = if e.set_pend_del {
-        e.new_pend_del_blk
-    } else {
-        view.pd_head
-    };
-    let cd = if e.set_col_delta {
-        e.new_col_delta
-    } else {
-        view.col_delta
-    };
-    let mut meta = SiftColMetaPageData::default();
-    if crate::manifest::mf::io::is_tail_backed(ent)
-        && view.tail_blk != INVALID_BLOCK_NUMBER
-        && !other
-    {
-        unsafe {
-            host_result!(crate::manifest::pg_io::sift_f2_pg_col_meta_read_try(
-                rel, &mut meta
-            ))
-        }?;
-    }
-    if sift_f2_manifest::tree_tail::can_commit_heads_in_place(
-        crate::manifest::mf::io::is_tail_backed(ent),
-        view.tail_blk,
-        view.tail_ver,
-        ent.flags,
-        meta.common.format_minor,
-        meta.common.compat_flags,
-        e.set_l0_bounds,
-        other,
-        l0,
-        pd,
-        e.set_col_delta,
-        &cd,
-    ) {
-        crate::manifest::mf::rt_tail::update_in_place_inner(
-            rel,
-            ent.part_id,
-            view.tail_blk,
-            e.set_l0_slab,
-            e.new_l0_slab_blk,
-            e.new_l0_pages,
-            e.new_l0_rows,
-            e.set_pend_del,
-            e.new_pend_del_blk,
-            e.new_pend_del_pages,
-            e.new_pend_del_recs,
-            e.set_col_delta,
-            e.set_col_delta.then_some(e.new_col_delta),
-            e.set_l0_bounds,
-            Some(e.new_l0_bounds),
-        )?;
-        if !e.committed.is_null() {
-            unsafe { ptr::write_volatile(e.committed, true) };
+    unsafe {
+        let (ent, view, e) = (&*entry, &*tv, edit);
+        let other = e.ndrop != 0
+            || e.nadd != 0
+            || e.nupdate != 0
+            || e.relist
+            || e.nrelease != 0
+            || e.nstruct_release != 0
+            || !e.update_scopes.is_null()
+            || e.relist_scopes
+            || e.nset_tier != 0
+            || e.ndrop_tier != 0;
+        let l0 = if e.set_l0_slab {
+            e.new_l0_slab_blk
+        } else {
+            view.l0_head
+        };
+        let pd = if e.set_pend_del {
+            e.new_pend_del_blk
+        } else {
+            view.pd_head
+        };
+        let cd = if e.set_col_delta {
+            e.new_col_delta
+        } else {
+            view.col_delta
+        };
+        let mut meta = SiftColMetaPageData::default();
+        if crate::manifest::mf::io::is_tail_backed(ent)
+            && view.tail_blk != INVALID_BLOCK_NUMBER
+            && !other
+        {
+            {
+                host_result!(crate::manifest::pg_io::sift_f2_pg_col_meta_read_try(
+                    rel, &mut meta
+                ))
+            }?;
         }
-        crate::manifest::mf::io::sift_mf_pg_test_postwal_fault()?;
-        return Ok(());
+        if sift_f2_manifest::tree_tail::can_commit_heads_in_place(
+            crate::manifest::mf::io::is_tail_backed(ent),
+            view.tail_blk,
+            view.tail_ver,
+            ent.flags,
+            meta.common.format_minor,
+            meta.common.compat_flags,
+            e.set_l0_bounds,
+            other,
+            l0,
+            pd,
+            e.set_col_delta,
+            &cd,
+        ) {
+            crate::manifest::mf::rt_tail::update_in_place_inner(
+                rel,
+                ent.part_id,
+                view.tail_blk,
+                e.set_l0_slab,
+                e.new_l0_slab_blk,
+                e.new_l0_pages,
+                e.new_l0_rows,
+                e.set_pend_del,
+                e.new_pend_del_blk,
+                e.new_pend_del_pages,
+                e.new_pend_del_recs,
+                e.set_col_delta,
+                e.set_col_delta.then_some(e.new_col_delta),
+                e.set_l0_bounds,
+                Some(e.new_l0_bounds),
+            )?;
+            if !e.committed.is_null() {
+                ptr::write_volatile(e.committed, true);
+            }
+            crate::manifest::mf::io::sift_mf_pg_test_postwal_fault()?;
+            return Ok(());
+        }
+        let _ = crate::manifest::mf::rt_write::manifest_commit_inner(rel, e)?;
+        Ok(())
     }
-    let _ = crate::manifest::mf::rt_write::manifest_commit_inner(rel, e)?;
-    Ok(())
 }
 pub unsafe fn sift_part_tail_commit_heads(
     rel: *mut sift_abi::HostRel,

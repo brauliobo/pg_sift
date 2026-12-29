@@ -49,18 +49,18 @@ pub(super) struct ProjBuildSpec {
 }
 /* ---- Direct C-ABI exports for `sift_proj` AM & `f2_storage_leaf_pg.c` ---- */
 pub unsafe fn sift_derived_proj_orderable(typid: u32, collid: u32) -> bool {
-    let mut res: c_int = 0;
-    let _ = unsafe {
-        sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
+    unsafe {
+        let mut res: c_int = 0;
+        let _ = sift_pg_base::guard::run_ffi(ptr::null_mut(), || {
             sift_rs_proj_oid_orderable(typid, &mut res)
-        })
-    };
-    if res < 0 {
-        let mut r = sift_pg_base::req!(ColumnProjection; kind: 6, oid: typid, block: collid);
-        let mut eb = SiftErrBuf::default();
-        return unsafe { r.project(&mut eb) } == SiftStatus::Ok && r.result_code != 0;
+        });
+        if res < 0 {
+            let mut r = sift_pg_base::req!(ColumnProjection; kind: 6, oid: typid, block: collid);
+            let mut eb = SiftErrBuf::default();
+            return r.project(&mut eb) == SiftStatus::Ok && r.result_code != 0;
+        }
+        res != 0
     }
-    res != 0
 }
 unsafe fn derived_proj_spec_inner(
     index: *mut HostRel,
@@ -74,20 +74,14 @@ unsafe fn derived_proj_spec_inner(
         let nkeys = ri.detail;
         let td_natts = stor_rel_att(index, -1).mode;
         let (base, cols, spec) = (&*base_ptr, &*cols_ptr, &mut *spec_ptr);
-        {
-            ptr::write_bytes(spec, 0, 1)
-        };
+        ptr::write_bytes(spec, 0, 1);
         spec.nkeys = nkeys;
         spec.all_columns = ri.status != 0;
         let mut expr_r = ColumnProjection::new(6, 1, index.cast());
-        {
-            expr_r.project_result()?
-        };
+        expr_r.project_result()?;
         let has_exprs = expr_r.result_code != 0;
         let mut pred_r = ColumnProjection::new(6, 2, index.cast());
-        {
-            pred_r.project_result()?
-        };
+        pred_r.project_result()?;
         let pred_ok = pred_r.result_code != 0;
         let max_order = sift_host_limit_get(c"key_order_cols".as_ptr(), SIFT_KEY_ORDER_MAX as i64);
         let max_cols = sift_host_limit_get(c"proj_cols".as_ptr(), SIFT_PROJ_MAX_COLS as i64);
@@ -174,9 +168,7 @@ unsafe fn derived_proj_spec_inner(
                     result_code: bit,
                     ..StorageMetadata::new(5, 6, base.required.cast())
                 };
-                {
-                    br.inspect()
-                };
+                br.inspect();
                 bit = br.mode;
                 if bit < 0 {
                     break;
@@ -300,15 +292,11 @@ pub unsafe extern "C" fn sift_rs_proj_prepare(
             if att > 0 {
                 let mut br = sift_pg_base::req!(StoreLayout; kind: 8, mode: 10);
                 br.result_code = att;
-                {
-                    br.inspect()
-                };
+                br.inspect();
                 bloom |= br.value;
             }
         }
-        {
-            (*p).att_bloom = bloom
-        };
+        (*p).att_bloom = bloom;
         p.cast()
     }
 }
@@ -326,8 +314,8 @@ pub unsafe extern "C" fn sift_rs_proj_build_part_cb(
     source: *const SiftDerivedSourcePart,
     build: *mut sift_abi::handles::SiftDerivedBuild,
 ) {
-    let (p, s) = unsafe { (&*spec.cast::<ProjBuildSpec>(), &*source) };
     unsafe {
+        let (p, s) = (&*spec.cast::<ProjBuildSpec>(), &*source);
         pg_result(index, || {
             sift_rs_proj_write_part(
                 heap,
@@ -402,14 +390,16 @@ pub unsafe extern "C" fn sift_rs_proj_hash_options_cb(
     index: *mut HostRel,
     spec_si: *mut sift_abi::handles::StringInfoData,
 ) {
-    let inc = unsafe { stor_rel_info(index, ptr::null_mut()).status };
-    let s = format!(" {inc}");
-    let mut r = StorageAccess {
-        result_code: 1,
-        context: spec_si.cast(),
-        ..StorageAccess::new(8, s.len() as i32, (s.as_ptr().cast_mut()).cast())
-    };
-    let _ = unsafe { r.open_result() };
+    unsafe {
+        let inc = stor_rel_info(index, ptr::null_mut()).status;
+        let s = format!(" {inc}");
+        let mut r = StorageAccess {
+            result_code: 1,
+            context: spec_si.cast(),
+            ..StorageAccess::new(8, s.len() as i32, (s.as_ptr().cast_mut()).cast())
+        };
+        let _ = r.open_result();
+    }
 }
 pub unsafe fn sift_proj_host_store_ncols(
     store: *const sift_pg_table::types::CSiftF2Store,
@@ -447,9 +437,7 @@ pub unsafe fn sift_proj_host_fill_col(
         };
         let name_ptr = match scope_alloc(name_bytes.len(), false) {
             Ok(p) => {
-                {
-                    sift_pg_base::guard::write_slice(p.cast::<u8>(), name_bytes.as_ref())
-                };
+                sift_pg_base::guard::write_slice(p.cast::<u8>(), name_bytes.as_ref());
                 p.cast::<c_char>()
             }
             Err(_) => ptr::null(),
@@ -636,14 +624,10 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
                 *ok_out = true;
             } else {
                 if !recs.is_null() {
-                    {
-                        sift_host_free(recs)
-                    };
+                    sift_host_free(recs);
                 }
                 if !gens.is_null() {
-                    {
-                        sift_host_free(gens)
-                    };
+                    sift_host_free(gens);
                 }
             }
             Ok(())
@@ -662,21 +646,15 @@ pub unsafe fn sift_r3_pa_merge_emit_try(
         if ncarried == 0 {
             let mut rec = core::mem::zeroed::<SiftDerivedRecord>();
             rec.link.src_gen = (*src_ptr.cast::<SiftDerivedSourcePart>()).part.part_gen;
-            {
-                sift_derived_append_carried(build, &rec)
-            };
+            sift_derived_append_carried(build, &rec);
         } else {
             let recs = recs_ptr.cast::<SiftDerivedRecord>();
             for i in 0..ncarried as usize {
                 let idx = { *order.add(i) } as usize;
-                {
-                    sift_derived_append_carried(build, recs.add(idx))
-                };
+                sift_derived_append_carried(build, recs.add(idx));
             }
         }
-        {
-            sift_derived_progress_carried(build.cast(), nrows)
-        };
+        sift_derived_progress_carried(build.cast(), nrows);
         Ok(())
     }
 }

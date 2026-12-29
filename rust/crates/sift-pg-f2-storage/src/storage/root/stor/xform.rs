@@ -259,9 +259,7 @@ pub(crate) unsafe fn sift_f2d_l0_gc_submit_try(
         r.value = total as u64;
         { r.open_result() }?;
         let out_hdr = &*buf.as_ptr().cast::<CL0GcSlotHdr>();
-        {
-            *res_out = out_hdr.result
-        };
+        *res_out = out_hdr.result;
         Ok(())
     }
 }
@@ -289,26 +287,30 @@ pub unsafe fn sift_f2d_l0_pd_prev_try(
     blk: u32,
     prev_out: *mut u32,
 ) -> Result<(), SiftError> {
-    let mut r = StorageAccess {
-        oid: blk,
-        ..StorageAccess::new(10, 1, io.cast_mut().cast())
-    };
-    unsafe { r.open_result() }?;
-    unsafe { *prev_out = r.block };
-    Ok(())
+    unsafe {
+        let mut r = StorageAccess {
+            oid: blk,
+            ..StorageAccess::new(10, 1, io.cast_mut().cast())
+        };
+        { r.open_result() }?;
+        *prev_out = r.block;
+        Ok(())
+    }
 }
 pub unsafe fn sift_f2d_l0_slab_chain_rows_try(
     io: *const c_void,
     blk: u32,
     rows_out: *mut u64,
 ) -> Result<(), SiftError> {
-    let mut r = StorageAccess {
-        oid: blk,
-        ..StorageAccess::new(10, 2, io.cast_mut().cast())
-    };
-    unsafe { r.open_result() }?;
-    unsafe { *rows_out = r.value };
-    Ok(())
+    unsafe {
+        let mut r = StorageAccess {
+            oid: blk,
+            ..StorageAccess::new(10, 2, io.cast_mut().cast())
+        };
+        { r.open_result() }?;
+        *rows_out = r.value;
+        Ok(())
+    }
 }
 #[repr(C)]
 pub(crate) struct UniqFilterPgCtx {
@@ -373,13 +375,9 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
             let pgc = { stor_mcxt_alloc_zero(cx, size_of::<UniqFilterPgCtx>())? }
                 .cast::<UniqFilterPgCtx>();
             let fm = stor_mcxt_alloc_zero(cx, (nkeys as usize) * 128)?;
-            {
-                (*pgc).fmgr_buf = fm
-            };
+            (*pgc).fmgr_buf = fm;
             let info = &mut *out_info;
-            {
-                ptr::write_bytes(info, 0, 1)
-            };
+            ptr::write_bytes(info, 0, 1);
             info.nkey_cols = nkeys;
             info.nulls_not_distinct = ri.width != 0;
             let colls = ri.snapshot.cast::<u32>();
@@ -404,9 +402,7 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
                 fr.oid = typid;
                 fr.relation = fm.cast();
                 fr.index = cx.cast();
-                {
-                    fr.project_result()?
-                };
+                fr.project_result()?;
                 if fr.result_code == 0 {
                     ok = false;
                     break;
@@ -447,22 +443,24 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_hash_try(
     hash_out: &mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let pgc = unsafe { &*pg_ctx };
-    let idx = k as usize;
-    let mut r = ColumnProjection {
-        result_code: i32::from(pgc.typlen[idx]),
-        count: i32::from(pgc.typbyval[idx]),
-        detail: k,
-        oid: pgc.typid[idx],
-        block: pgc.collation[idx],
-        index: (pgc.def[idx].cast_mut()).cast(),
-        predicate: vals.cast_mut().cast(),
-        context: scratch.cast(),
-        ..ColumnProjection::new(6, 7, pgc.fmgr_buf.cast())
-    };
-    let st = unsafe { r.project(err) };
-    if st == SiftStatus::Ok {
-        *hash_out = r.value;
+    unsafe {
+        let pgc = &*pg_ctx;
+        let idx = k as usize;
+        let mut r = ColumnProjection {
+            result_code: i32::from(pgc.typlen[idx]),
+            count: i32::from(pgc.typbyval[idx]),
+            detail: k,
+            oid: pgc.typid[idx],
+            block: pgc.collation[idx],
+            index: (pgc.def[idx].cast_mut()).cast(),
+            predicate: vals.cast_mut().cast(),
+            context: scratch.cast(),
+            ..ColumnProjection::new(6, 7, pgc.fmgr_buf.cast())
+        };
+        let st = r.project(err);
+        if st == SiftStatus::Ok {
+            *hash_out = r.value;
+        }
+        st
     }
-    st
 }

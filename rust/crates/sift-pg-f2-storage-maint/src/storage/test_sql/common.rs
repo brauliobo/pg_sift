@@ -242,18 +242,14 @@ pub fn find_parts_rs(
         let mr = { mf_read_range(rel, lo.as_ptr(), ptr::null()) }?;
         if mr.n == 0 || mr.entries.is_null() {
             if !mr.entries.is_null() {
-                {
-                    pg_free(mr.entries)
-                };
+                pg_free(mr.entries);
             }
             return Err(err_msg(format!(
                 "partition {part_id} is not in the manifest"
             )));
         }
         let entry = *mr.entries;
-        {
-            pg_free(mr.entries)
-        };
+        pg_free(mr.entries);
         if entry.part_id != part_id as u64 {
             return Err(err_msg(format!(
                 "partition {part_id} is not in the manifest"
@@ -275,9 +271,7 @@ pub fn read_parts_vec(
             Vec::new()
         };
         if !ptr.is_null() {
-            {
-                pg_free(ptr)
-            };
+            pg_free(ptr);
         }
         Ok(out)
     }
@@ -293,9 +287,7 @@ pub fn read_all_partitions(
             Vec::new()
         };
         if !mr.entries.is_null() {
-            {
-                pg_free(mr.entries)
-            };
+            pg_free(mr.entries);
         }
         Ok((mr.version, entries))
     }
@@ -494,9 +486,7 @@ pub fn part_blocks_rs(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError>
             Vec::new()
         };
         if !ptr_out.is_null() {
-            {
-                pg_free(ptr_out)
-            };
+            pg_free(ptr_out);
         }
         Ok(out)
     }
@@ -690,9 +680,7 @@ pub fn open_part_granule_rs(
             })
         };
         if st != sift_abi::SiftStatus::Ok {
-            {
-                pg_free(rec)
-            };
+            pg_free(rec);
             check_st(st, &eb)?;
         }
         Ok((rec, gd, v))

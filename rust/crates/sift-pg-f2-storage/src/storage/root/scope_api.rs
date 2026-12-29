@@ -45,16 +45,18 @@ unsafe fn finish_cc_buf(
     eb: &SiftErrBuf,
     granule: bool,
 ) -> bool {
-    if st != SiftStatus::Ok {
-        unsafe { sift_rs_cc_buf_free(ptr, len, cap) };
-        if granule {
-            check_granule_st(st, eb);
-        } else {
-            check_pg_st(st, eb);
+    unsafe {
+        if st != SiftStatus::Ok {
+            sift_rs_cc_buf_free(ptr, len, cap);
+            if granule {
+                check_granule_st(st, eb);
+            } else {
+                check_pg_st(st, eb);
+            }
         }
+        append_and_free(append, out.cast(), ptr, len, cap, wrote);
+        wrote
     }
-    unsafe { append_and_free(append, out.cast(), ptr, len, cap, wrote) };
-    wrote
 }
 pub unsafe extern "C" fn sift_chunk_put_tids(
     s: *mut sift_abi::handles::StringInfoData,
@@ -409,8 +411,8 @@ pub unsafe extern "C" fn sift_prefix_put_head(
     s: *mut sift_abi::handles::StringInfoData,
     cx: *const CSiftPromoPrefix,
 ) {
-    let h: [u8; 8] = unsafe { [(*cx).plen, (*cx).min_digits, 0, 0, 0, 0, 0, 0] };
     unsafe {
+        let h: [u8; 8] = [(*cx).plen, (*cx).min_digits, 0, 0, 0, 0, 0, 0];
         append_bytes(s.cast(), h.as_ptr(), 8, false);
         append_bytes(
             s.cast(),

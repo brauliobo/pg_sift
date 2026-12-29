@@ -590,10 +590,12 @@ pub(crate) unsafe fn sift_rs_s3_get(
     tier_err: *mut SiftTierErrC,
     rc_out: *mut c_int,
 ) -> Result<(), SiftError> {
-    let b = unsafe { &mut *be.cast::<CS3Be>() };
-    let rc = s3_get_impl(b, cstr_str(key), off, len, dst, tier_err)?;
-    unsafe { rc_out.write(rc) };
-    Ok(())
+    unsafe {
+        let b = &mut *be.cast::<CS3Be>();
+        let rc = s3_get_impl(b, cstr_str(key), off, len, dst, tier_err)?;
+        rc_out.write(rc);
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_rs_s3_get_batch(
     be: *mut CTierBackend,

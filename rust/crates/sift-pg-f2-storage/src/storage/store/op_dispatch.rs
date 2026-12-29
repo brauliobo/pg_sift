@@ -63,9 +63,7 @@ pub(super) unsafe fn pin_slot_detach(s: *mut CSiftF2PinSlot) {
 use sift_abi::pg::BOOLOID as PG_BOOLOID;
 const PG_INT8OID: u32 = 20;
 const PG_INT2OID: u32 = 21;
-use sift_abi::pg::INT4OID as PG_INT4OID;
-use sift_abi::pg::TEXTOID as PG_TEXTOID;
-use sift_abi::pg::VARCHAROID as PG_VARCHAROID;
+use sift_abi::pg::{INT4OID as PG_INT4OID, TEXTOID as PG_TEXTOID, VARCHAROID as PG_VARCHAROID};
 const PG_DATEOID: u32 = 1082;
 const PG_TIMESTAMPOID: u32 = 1114;
 const PG_TIMESTAMPTZOID: u32 = 1184;
@@ -90,8 +88,9 @@ struct CSiftF2HostOpsFull {
     _rest: [*const c_void; 11],
     key_leaf: Option<unsafe extern "C" fn(*const c_void, c_int, *const c_char, c_int) -> c_int>,
 }
-use self::abi_mcxt_delete as sift_host_pg_mcxt_delete;
-use self::abi_mcxt_reset as sift_host_pg_mcxt_reset;
+use self::{
+    abi_mcxt_delete as sift_host_pg_mcxt_delete, abi_mcxt_reset as sift_host_pg_mcxt_reset,
+};
 use crate::f2::manifest::core_f2_dsm_rt::sift_standby_recycled_attach;
 pub use crate::f2::storage::abi::sift_f2st_phase_visit;
 use crate::f2::storage::abi::{

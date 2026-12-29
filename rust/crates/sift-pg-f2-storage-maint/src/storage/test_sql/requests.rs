@@ -54,7 +54,7 @@ request!(TextArgument, sift_f2t_text_argument, fcinfo: *mut u8, data: *mut u8, i
 request!(ArrayArgument, sift_f2t_array_argument, fcinfo: *mut u8, elements: *mut u8, index: i64, text_array: i64, count: u64, has_nulls: bool);
 local_request!(TextDatum, bytes: *mut u8, length_or_datum: u64 => |c| c.length_or_datum = sift_pg_base::pg::server::cstring_to_text_with_len(c.bytes.cast(), c.length_or_datum as core::ffi::c_int).addr() as u64);
 request!(ByteaDatum, sift_f2t_bytea_datum, bytes: *mut u8, length_or_datum: u64);
-request!(IntegerArray, sift_f2t_integer_array, values: *mut u64, count: i64, datum: u64);
+local_request!(IntegerArray, values: *mut u64, count: i64, datum: u64 => |c| c.datum = sift_pg_base::pg::externs::construct_array_builtin(c.values.cast(), c.count as core::ffi::c_int, sift_abi::pg::INT8OID).addr() as u64);
 request!(RecordDatum, sift_f2t_record_datum, fcinfo: *mut u8, values: *mut u64, nulls: *mut bool, datum: u64);
 request!(BeginSet, sift_f2t_begin_set, fcinfo: *mut u8, result: *mut u8);
 request!(AppendRow, sift_f2t_append_row, result: *mut u8, values: *mut u64, nulls: *mut bool);
@@ -63,7 +63,11 @@ request!(PayloadText, sift_f2t_payload_text, bytes: *mut u8, length_or_datum: u6
 request!(Subtransaction, sift_f2t_subtransaction, relation: *mut HostRel, kind: i64, mode: i64, result: u64, check: bool);
 request!(Usage, sift_f2t_usage, hits: i64, reads: i64, dirtied: i64, written: i64, temp_reads: i64, temp_writes: i64, wal_bytes: u64);
 request!(Transaction, sift_f2t_transaction, snapshot: *mut HostSnap, context: *mut HostMemCtx, flags: i64, xid: u64, top_xid: u64, next_xid: u64, database: u64, sub_xid: u64);
-request!(MemoryContext, sift_f2t_memory_context, context: *mut HostMemCtx, name: *mut core::ffi::c_char, action: i64);
+local_request!(MemoryContext, context: *mut HostMemCtx, name: *mut core::ffi::c_char, action: i64 => |c| c.context = match c.action {
+    0 => sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(c.context.cast()),
+    1 => crate::host::sift_mem_allocset_create(c.context, c.name),
+    _ => sift_pg_base::pg::mcxt_switch(c.context),
+});
 request!(CString, sift_f2t_c_string, text: *mut u8, datum: u64);
 request!(OpenRelation, sift_f2t_open_relation, relation: *mut HostRel, lock: i64, kind: i64, oid: u64);
 local_request!(CloseRelation, relation: *mut HostRel, lock: i64, kind: i64 => |c| match c.kind {

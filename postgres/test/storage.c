@@ -162,10 +162,6 @@ SiftStatus sift_f2t_bytea_datum(F2tByteaDatum *c, SiftErrBuf *err)
 		c->length_or_datum = (uint64) PointerGetDatum(raw);
 	);
 }
-SiftStatus sift_f2t_integer_array(F2tIntegerArray *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(c->datum = (uint64) PointerGetDatum(construct_array_builtin((Datum *) c->values, (int) c->count, INT8OID)));
-}
 SiftStatus sift_f2t_record_datum(F2tRecordDatum *c, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(
@@ -233,14 +229,6 @@ SiftStatus sift_f2t_transaction(F2tTransaction *c, SiftErrBuf *err)
 		c->context = CurrentMemoryContext;
 		c->database = (uint64) MyDatabaseId;
 		c->sub_xid = (uint64) GetCurrentSubTransactionId();
-	);
-}
-SiftStatus sift_f2t_memory_context(F2tMemoryContext *c, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		c->context = c->action == 0 ? GetMemoryChunkContext(c->context) :
-			(c->action == 1 ? sift_mem_allocset_create((MemoryContext) c->context, (const char *) c->name) :
-			 MemoryContextSwitchTo((MemoryContext) c->context));
 	);
 }
 SiftStatus sift_f2t_c_string(F2tCString *c, SiftErrBuf *err)

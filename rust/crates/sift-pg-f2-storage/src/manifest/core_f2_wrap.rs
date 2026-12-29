@@ -93,16 +93,18 @@ pub unsafe fn sift_f2_pg_col_meta_read_try(
     out_meta: *mut SiftColMetaPageData,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel)
-        })
-    } {
-        Ok(m) => {
-            unsafe { *out_meta = m };
-            SiftStatus::Ok
+    unsafe {
+        match {
+            sift_pg_base::pg::pg_try_call(|| {
+                crate::f2::storage::root::rel::meta_ops::sift_col_meta_read(rel)
+            })
+        } {
+            Ok(m) => {
+                *out_meta = m;
+                SiftStatus::Ok
+            }
+            Err(e) => write_err_buf(err, &e),
         }
-        Err(e) => write_err_buf(err, &e),
     }
 }
 #[inline]

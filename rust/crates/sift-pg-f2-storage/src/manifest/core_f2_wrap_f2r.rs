@@ -1,16 +1,9 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
-use super::pg_io::CSiftXlog;
-use super::pg_io::SiftF2BlockEmitFn;
+use super::pg_io::{CSiftXlog, SiftF2BlockEmitFn};
 use super::{CSiftExtent, core_f2_dsm_rt};
 use crate::f2::manifest::common::SIFT_BLK_SCOPE;
 use crate::host::{sift_mem_maint_kb, sift_progress_page, sift_progress_requests};
-use crate::manifest::core_f2::Cf2AlignedBlocks;
 use crate::manifest::core_f2::*;
-use crate::manifest::core_f2::{
-    Cf2Blocks, Cf2BulkFinish, Cf2BulkStart, Cf2BulkWrite, Cf2DeltaExtents, Cf2DiskFull, Cf2Extend,
-    Cf2Ledger, Cf2LogPages, Cf2Prepare, Cf2Smgr, Cf2StoreContext, Cf2StoreExtents, Cf2StoreOpen,
-    Cf2StreamBegin, Cf2StreamNext, Cf2TestPoint, Cf2VacuumDelay,
-};
 use crate::manifest::core_f2_wrap::*;
 use crate::manifest::rt::bulk::{
     SiftBlkAllocFn, SiftChainFillFn, SiftChainPageFn, SiftPagesFillFn,
@@ -100,15 +93,15 @@ pub(crate) unsafe fn sift_f2r_pg_walk_dv_try(
     out_ext: &mut *mut CSiftExtent,
     out_n: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let mut ext = ptr::null_mut();
-    let res = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
+    unsafe {
+        let mut ext = ptr::null_mut();
+        let res = sift_pg_base::pg::pg_try_call(|| {
             crate::f2::storage::l0::delvec::api::sift_dv_extents(rel, d.cast(), &mut ext)
-        })
-    };
-    match res {
-        Ok(n) => unsafe { write_extents(Ok(()), out_ext, out_n, ext.cast(), n) },
-        Err(e) => unsafe { write_extents(Err(e), out_ext, out_n, ptr::null_mut(), 0) },
+        });
+        match res {
+            Ok(n) => write_extents(Ok(()), out_ext, out_n, ext.cast(), n),
+            Err(e) => write_extents(Err(e), out_ext, out_n, ptr::null_mut(), 0),
+        }
     }
 }
 
@@ -363,17 +356,14 @@ pub(crate) unsafe fn sift_f2r_pg_smgr_extend_gap_and_run_try(
 pub(crate) unsafe fn sift_f2r_pg_smgr_bulk_start_try(
     rel: *mut HostRel,
 ) -> Result<*mut c_void, sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2BulkStart; p0: rel);
-    unsafe { a.try_call() }?;
-    Ok(a.p1)
+    const MAIN_FORKNUM: c_int = 0;
+    unsafe { sift_pg_base::pg::pg_try_call(|| smgr_bulk_start_rel(rel, MAIN_FORKNUM).cast()) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_smgr_bulk_get_buf_try(
     state: *mut c_void,
 ) -> Result<*mut u8, sift_host::SiftError> {
-    let mut a = pg_leaf!(Cf2BulkStart; p0: state, n0: 1);
-    unsafe { a.try_call() }?;
-    Ok(a.p1.cast())
+    unsafe { sift_pg_base::pg::pg_try_call(|| smgr_bulk_get_buf(state.cast())) }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_smgr_bulk_write_try(
@@ -393,11 +383,8 @@ pub(crate) unsafe fn sift_f2r_pg_smgr_bulk_finish_try(
     state: *mut c_void,
     quiet: bool,
 ) -> Result<(), sift_host::SiftError> {
-    let mut a = Cf2BulkFinish {
-        p0: state.cast(),
-        b0: quiet,
-    };
-    unsafe { a.try_call() }
+    let res = unsafe { sift_pg_base::pg::pg_try_call(|| smgr_bulk_finish(state.cast())) };
+    if quiet { Ok(()) } else { res }
 }
 #[inline]
 pub(crate) unsafe fn sift_f2r_pg_ext_prepare_try(
@@ -586,10 +573,12 @@ pub(crate) unsafe fn sift_f2r_pg_blk_pin_try(
     out_buf: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
     sift_progress_requests(1);
-    let mut a = Cf2StreamNext::default();
-    a.p1 = rel.cast();
-    a.n0 = blk;
-    a.b1 = true;
+    let mut a = Cf2StreamNext {
+        p1: rel.cast(),
+        n0: blk,
+        b1: true,
+        ..Default::default()
+    };
     let st = unsafe { a.try_call() };
     if st.is_ok() {
         sift_progress_page();

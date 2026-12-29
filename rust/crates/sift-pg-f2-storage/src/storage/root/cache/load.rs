@@ -396,74 +396,75 @@ pub(super) unsafe fn build_snap(
     mcxt: *mut sift_abi::HostMemCtx,
     env: &F2CacheEnv,
 ) -> Result<*const CSiftPlanSnapshot, SiftError> {
-    let cold = s.is_null();
-    let mut st = CPlanViewState::default();
-    if cold {
-        let old = unsafe { sift_f2s3_chk_mcxt_switch(mcxt) };
-        let mut cx = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let cst = unsafe {
-            sift_f2s3_chk_mcxt_create_try(c"sift cache plan snapshot".as_ptr(), &mut cx, &mut eb)
-        };
-        unsafe { sift_f2s3_chk_mcxt_switch(old) };
-        sift_pg_base::pg::error::check_status(cst, &eb)?;
-        s = unsafe { alloc_in(cx, size_of::<CSiftPlanSnapshot>(), true)? }.cast();
-        let sr = unsafe { &mut *s };
-        sr.locator = env.locator;
-        sr.cx = cx.cast();
-        sr.lifecycle_id = unsafe { sift_rs_plan_cache_register(cx) };
-        let rst =
-            unsafe { sift_host_mcxt_register_cb(cx, snap_card_release_cb, s.cast(), &mut eb) };
-        sift_pg_base::pg::error::check_status(rst, &eb)?;
-    } else {
-        let id = unsafe { ensure_lifecycle(s) };
-        if !sift_rs_plan_cache_is_retired(id) {
-            CACHE.with(|c| c.borrow_mut().unlink(s));
-        }
-        if unsafe { sift_rs_plan_cache_unlink_for_refresh(id, &mut st) } {
-            unsafe { sync_lifecycle(&mut *s, &st) };
-        }
-        unsafe {
+    unsafe {
+        let cold = s.is_null();
+        let mut st = CPlanViewState::default();
+        if cold {
+            let old = sift_f2s3_chk_mcxt_switch(mcxt);
+            let mut cx = ptr::null_mut();
+            let mut eb = SiftErrBuf::default();
+            let cst = sift_f2s3_chk_mcxt_create_try(
+                c"sift cache plan snapshot".as_ptr(),
+                &mut cx,
+                &mut eb,
+            );
+            sift_f2s3_chk_mcxt_switch(old);
+            sift_pg_base::pg::error::check_status(cst, &eb)?;
+            s = { alloc_in(cx, size_of::<CSiftPlanSnapshot>(), true)? }.cast();
+            let sr = &mut *s;
+            sr.locator = env.locator;
+            sr.cx = cx.cast();
+            sr.lifecycle_id = sift_rs_plan_cache_register(cx);
+            let rst = sift_host_mcxt_register_cb(cx, snap_card_release_cb, s.cast(), &mut eb);
+            sift_pg_base::pg::error::check_status(rst, &eb)?;
+        } else {
+            let id = ensure_lifecycle(s);
+            if !sift_rs_plan_cache_is_retired(id) {
+                CACHE.with(|c| c.borrow_mut().unlink(s));
+            }
+            if sift_rs_plan_cache_unlink_for_refresh(id, &mut st) {
+                sync_lifecycle(&mut *s, &st);
+            }
             leaf::f2r_cache_adopt_in((*s).cx, mcxt);
             leaf::f2r_count_refreshes();
         }
-    }
-    if unsafe { !load_snap(s, prev, rel, meta, env.is_unique)? } {
-        if unsafe { sift_rs_plan_cache_mark_private(ensure_lifecycle(s), false, &mut st) } {
-            unsafe { sync_lifecycle(&mut *s, &st) };
+        if !load_snap(s, prev, rel, meta, env.is_unique)? {
+            if sift_rs_plan_cache_mark_private(ensure_lifecycle(s), false, &mut st) {
+                sync_lifecycle(&mut *s, &st);
+            }
+            if cold {
+                leaf::f2r_count_private_builds();
+            }
+            return Ok(s);
+        }
+        let cache_cx = CACHE.with(|c| c.borrow().cache_cx);
+        leaf::f2r_cache_adopt_in((*s).cx, cache_cx);
+        let key = LocKey::of((*s).locator);
+        CACHE.with(|c| {
+            let mut st_c = c.borrow_mut();
+            st_c.by_loc.insert(key, s);
+            st_c.touch(s);
+        });
+        if sift_rs_plan_cache_mark_live(ensure_lifecycle(s), &mut st) {
+            sync_lifecycle(&mut *s, &st);
         }
         if cold {
-            unsafe { leaf::f2r_count_private_builds() };
+            leaf::f2r_count_builds();
         }
-        return Ok(s);
-    }
-    let cache_cx = CACHE.with(|c| c.borrow().cache_cx);
-    unsafe { leaf::f2r_cache_adopt_in((*s).cx, cache_cx) };
-    let key = LocKey::of(unsafe { (*s).locator });
-    CACHE.with(|c| {
-        let mut st_c = c.borrow_mut();
-        st_c.by_loc.insert(key, s);
-        st_c.touch(s);
-    });
-    if unsafe { sift_rs_plan_cache_mark_live(ensure_lifecycle(s), &mut st) } {
-        unsafe { sync_lifecycle(&mut *s, &st) };
-    }
-    if cold {
-        unsafe { leaf::f2r_count_builds() };
-    }
-    if unsafe { sift_rs_plan_cache_pin(ensure_lifecycle(s), &mut st) } {
-        unsafe { sync_lifecycle(&mut *s, &st) };
-    }
-    let committed = unsafe { leaf::f2r_cache_commit() };
-    if !committed {
-        CACHE.with(|c| c.borrow_mut().unlink(s));
-        if unsafe { sift_rs_plan_cache_mark_private(ensure_lifecycle(s), true, &mut st) } {
-            unsafe { sync_lifecycle(&mut *s, &st) };
+        if sift_rs_plan_cache_pin(ensure_lifecycle(s), &mut st) {
+            sync_lifecycle(&mut *s, &st);
         }
-        unsafe { leaf::f2r_cache_adopt_in((*s).cx, mcxt) };
-        return Ok(s);
+        let committed = leaf::f2r_cache_commit();
+        if !committed {
+            CACHE.with(|c| c.borrow_mut().unlink(s));
+            if sift_rs_plan_cache_mark_private(ensure_lifecycle(s), true, &mut st) {
+                sync_lifecycle(&mut *s, &st);
+            }
+            leaf::f2r_cache_adopt_in((*s).cx, mcxt);
+            return Ok(s);
+        }
+        let _ = unpin_step(s);
+        pin_snap(s, mcxt)
     }
-    let _ = unsafe { unpin_step(s) };
-    unsafe { pin_snap(s, mcxt) }
 }
 /* ---- Direct C-ABI entrypoints ---- */

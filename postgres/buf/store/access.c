@@ -115,47 +115,6 @@ static void emit_part_row(Relation rel, uint64 part_id, const SiftPartDesc *d, v
 SIFT_PG_LEAF(sift_cf2_pg_resize, (void **arg_p1, bool arg_b0, void *arg_p0, uint64 arg_u0, SiftErrBuf *err)) {
 	(*arg_p1) = arg_b0 ? repalloc_huge(arg_p0, (Size) arg_u0) : repalloc(arg_p0, (Size) arg_u0);
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_generation, (void **arg_p2, void *arg_p0, void *arg_p1, SiftErrBuf *err)) {
-	(*arg_p2) = GenerationContextCreate(arg_p0, arg_p1, SIFT_MEM_INIT_BLOCK, SIFT_MEM_GEN_BLOCK, SIFT_MEM_GEN_BLOCK);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_delta_write, (void *arg_p0, uint32 arg_n0, uint32 *arg_n1, uint32 arg_n2, void *arg_p1, bool *arg_b0, uint64 *arg_u0, int64 arg_i0, uint32 arg_n3, void *arg_p2, SiftErrBuf *err)) {
-	const SiftColDeltaWriter *wr = arg_p0;
-	if (arg_n0 == 0)
-		(*arg_n1) = wr->dir_data_head(wr->ctx, arg_n2);
-	else if (arg_n0 == 1)
-		wr->commit_anchor(wr->ctx, arg_p1);
-	else if (arg_n0 == 2)
-		(*arg_b0) = wr->append_head(wr->ctx, (*arg_n1), arg_n2, arg_p1, (FullTransactionId) {.value = (*arg_u0)});
-	else if (arg_n0 == 3)
-		(*arg_u0) = wr->reserve_gens(wr->ctx, (*arg_n1));
-	else if (arg_n0 == 4)
-		(*arg_n1) = wr->dir_promote(wr->ctx, arg_n2, (int) arg_i0);
-	else if (arg_n0 == 5)
-		(*arg_n1) = wr->new_page(wr->ctx, arg_p1, arg_n2, (uint16) arg_n3, (*arg_u0));
-	else if (arg_n0 == 6)
-		(*arg_n1) = wr->dir_add(wr->ctx, arg_n2, arg_p1, arg_p2, (int) arg_i0);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_delta_read, (void **arg_p4, uint32 arg_n0, void *arg_p0, uint32 arg_n1, void *arg_p1, void *arg_p2, void *arg_p3, SiftErrBuf *err)) {
-	(*arg_p4) = arg_n0 == 0 ? (void *) ((const SiftColDeltaPageReader *) arg_p0)->read(((const SiftColDeltaPageReader *) arg_p0)->ctx, arg_n1, arg_p1) : (void *) sift_cddir_chain_read(arg_p0, arg_p1, arg_p2, arg_p3);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_delta_apply, (void *arg_p0, void *arg_p1, bool *arg_b0, bool *arg_b1, bool *arg_b2, void *arg_p2, uint64 arg_u0, uint32 arg_n0, bool *arg_b3, SiftErrBuf *err)) {
-	const SiftColDeltaOps *o = arg_p0;
-	const SiftColDeltaLast *last = arg_p1;
-	if (o->is_current(o->ctx, last->xid))
-		(*arg_b0) = true;
-	else if (o->in_progress(o->ctx, last->xid))
-		(*arg_b1) = true;
-	else if (o->visible(o->ctx, last->xid, last->cid))
-		(*arg_b2) = true;
-	else if (sift_epq_ack_matches(arg_p2, arg_u0, arg_n0, last))
-		(*arg_b3) = true;
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_observe, (void *arg_p0, int64 arg_i0, SiftErrBuf *err)) {
-	const SiftColDeltaMapObserver *obs = arg_p0;
-	if (obs->pages_read != NULL)
-		*obs->pages_read += (int) arg_i0;
-	obs->before_release(obs->arg);
-} SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_meta_page, (void **arg_p1, int64 *arg_i1, void *arg_p0, int64 arg_i0, SiftErrBuf *err)) {
 	(*arg_p1) = BufferGetPage((Buffer) ((*arg_i1) = sift_col_meta_lock(arg_p0, (int) arg_i0)));
 } SIFT_PG_END
@@ -224,9 +183,6 @@ SIFT_PG_LEAF(sift_cf2_pg_invalidate_blocks, (void *arg_p0, uint32 *arg_n0, bool 
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_publish, (void **arg_p1, void *arg_p0, bool arg_b0, SiftErrBuf *err)) {
 	*(SiftManifestPublish *) (*arg_p1) = sift_manifest_publish_lock(arg_p0, arg_b0 ? LW_EXCLUSIVE : LW_SHARED);
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_transaction, (uint64 *arg_u0, SiftErrBuf *err)) {
-	(*arg_u0) = U64FromFullTransactionId(GetTopFullTransactionId());
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_lease, (uint64 *arg_u0, void *arg_p0, uint32 arg_n0, void *arg_p1, SiftErrBuf *err)) {
 	uint64		got = 0;
@@ -358,30 +314,10 @@ SIFT_PG_LEAF(sift_cf2_pg_smgr, (void *arg_p0, uint32 arg_n3, uint32 *arg_n2, uin
 		(*arg_n2) = smgrnblocks(smgr, MAIN_FORKNUM);
 	}
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_bulk_start, (void **arg_p1, uint32 arg_n0, void *arg_p0, SiftErrBuf *err)) {
-	(*arg_p1) = arg_n0 == 0 ? (void *) smgr_bulk_start_rel(arg_p0, MAIN_FORKNUM) : (void *) smgr_bulk_get_buf(arg_p0);
-} SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_bulk_write, (void *arg_p0, uint32 arg_n0, void *arg_p1, SiftErrBuf *err)) {
 	smgr_bulk_write(arg_p0, arg_n0, arg_p1, true); /* STOR[STOR-WAL-01] */
 	sift_progress_build_pages(1);
-} SIFT_PG_END SiftStatus sift_cf2_pg_bulk_finish(bool arg_b0, void *arg_p0, SiftErrBuf *err) {
-	if (arg_b0) {
-		SIFT_PG_TRY_QUIET();
-		{
-			smgr_bulk_finish(arg_p0);
-		}
-		SIFT_PG_CATCH_QUIET();
-		{
-			FlushErrorState();
-		}
-		SIFT_PG_END_TRY_QUIET();
-		return SIFT_STATUS_OK;
-	}
-	SiftStatus st;
-	SIFT_HOST_TRY(err, st) { smgr_bulk_finish(arg_p0); }
-	SIFT_HOST_CATCH();
-	return st;
-}
+} SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_prepare, (void *arg_p0, SiftErrBuf *err)) {
 	sift_extension_prepare(arg_p0);
 } SIFT_PG_END
@@ -501,11 +437,6 @@ SIFT_PG_LEAF(sift_cf2_pg_read_granule, (void *arg_p0, void *arg_p1, void *arg_p2
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_qualified_name, (void **arg_p1, void *arg_p0, SiftErrBuf *err)) {
 	(*arg_p1) = quote_qualified_identifier(get_namespace_name(RelationGetNamespace((Relation) arg_p0)), RelationGetRelationName((Relation) arg_p0));
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_cf2_pg_options, (bool *arg_b0, void *arg_p0, bool *arg_b1, bool *arg_b2, SiftErrBuf *err)) {
-	(*arg_b0) = sift_col_options_key_order_auto(arg_p0);
-	(*arg_b1) = sift_col_paths_redecide(arg_p0);
-	(*arg_b2) = sift_f2_scoped(arg_p0);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_cf2_pg_scope_count, (uint32 *arg_n0, void *arg_p0, SiftErrBuf *err)) {
 	(*arg_n0) = (uint32) sift_col_rel(arg_p0)->nscope;

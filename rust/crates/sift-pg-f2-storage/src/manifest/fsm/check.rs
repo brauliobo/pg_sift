@@ -90,32 +90,34 @@ pub unsafe fn sift_rs_fsm_check(
     is_index: bool,
     out: *mut CSiftFsmStats,
 ) -> Result<(), SiftError> {
-    if out.is_null() {
-        return Err(SiftError::invalid(
-            "sift_rs_fsm_check: out pointer must not be null",
-        ));
+    unsafe {
+        if out.is_null() {
+            return Err(SiftError::invalid(
+                "sift_rs_fsm_check: out pointer must not be null",
+            ));
+        }
+        let eng = fsm_engine_for(rel, "sift_rs_fsm_check")?;
+        let buf0 = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
+        let root_buf = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
+        let meta = FsmMetaBlock0::decode(buf0.bytes())?;
+        let root = FsmRootPage::decode(root_buf.bytes())?;
+        let mut st = eng.check_with(&meta, &root)?;
+        if !is_index {
+            st.meta_idle = sift_f2_fsm::slab_reclaim::slabs_idle(
+                &root,
+                BlockNo::new(meta.high_water),
+                false,
+                false,
+            )
+            .into_iter()
+            .map(|idle| u64::from(idle.nblocks))
+            .sum();
+        }
+        drop(root_buf);
+        drop(buf0);
+        *out = CSiftFsmStats::from(st);
+        Ok(())
     }
-    let eng = fsm_engine_for(rel, "sift_rs_fsm_check")?;
-    let buf0 = PgBuf::lock_meta(rel, BUFFER_LOCK_SHARE)?;
-    let root_buf = read_root_inner(rel, BUFFER_LOCK_SHARE)?;
-    let meta = FsmMetaBlock0::decode(unsafe { buf0.bytes() })?;
-    let root = FsmRootPage::decode(unsafe { root_buf.bytes() })?;
-    let mut st = eng.check_with(&meta, &root)?;
-    if !is_index {
-        st.meta_idle = sift_f2_fsm::slab_reclaim::slabs_idle(
-            &root,
-            BlockNo::new(meta.high_water),
-            false,
-            false,
-        )
-        .into_iter()
-        .map(|idle| u64::from(idle.nblocks))
-        .sum();
-    }
-    drop(root_buf);
-    drop(buf0);
-    unsafe { *out = CSiftFsmStats::from(st) };
-    Ok(())
 }
 pub unsafe fn sift_rs_fsm_stats_fast(
     rel: *mut HostRel,

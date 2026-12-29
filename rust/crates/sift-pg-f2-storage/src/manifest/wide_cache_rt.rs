@@ -82,23 +82,25 @@ unsafe fn load_slice(
     loader: *const c_void,
     loader_arg: *mut c_void,
 ) -> Result<u32, SiftError> {
-    type BlockLoadFn = unsafe extern "C" fn(*mut c_void, *mut u8, u32) -> u32;
-    let got = unsafe {
-        let f: BlockLoadFn = *(&raw const loader).cast();
-        sift_pg_base::pg::pg_try_call(|| f(loader_arg, raw, SIFT_WIDE_BLOCK_SIZE as u32))?
-    };
-    wide_stat_add(5, 1);
-    if got == 0 {
-        return Ok(0);
+    unsafe {
+        type BlockLoadFn = unsafe extern "C" fn(*mut c_void, *mut u8, u32) -> u32;
+        let got = {
+            let f: BlockLoadFn = *(&raw const loader).cast();
+            sift_pg_base::pg::pg_try_call(|| f(loader_arg, raw, SIFT_WIDE_BLOCK_SIZE as u32))?
+        };
+        wide_stat_add(5, 1);
+        if got == 0 {
+            return Ok(0);
+        }
+        if u64::from(slice_off) + u64::from(slice_len) > u64::from(got) {
+            return Err(SiftError::invariant(format!(
+                "sift: wide stream {} block {} returned {got} bytes, need [{slice_off}, +{slice_len})",
+                key.stream_id, key.block_idx
+            )));
+        }
+        ptr::copy_nonoverlapping(raw.add(slice_off as usize), dst, slice_len as usize);
+        Ok(got)
     }
-    if u64::from(slice_off) + u64::from(slice_len) > u64::from(got) {
-        return Err(SiftError::invariant(format!(
-            "sift: wide stream {} block {} returned {got} bytes, need [{slice_off}, +{slice_len})",
-            key.stream_id, key.block_idx
-        )));
-    }
-    unsafe { ptr::copy_nonoverlapping(raw.add(slice_off as usize), dst, slice_len as usize) };
-    Ok(got)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ios_wide_read_block(

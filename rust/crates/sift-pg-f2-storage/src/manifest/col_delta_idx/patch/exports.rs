@@ -1,6 +1,5 @@
 use super::*;
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::guard::opt_slice_mut;
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 pub(super) unsafe fn walk_group_collect_leaves(
     patch: &CSiftColDeltaPatch,
     parent: *const i16,

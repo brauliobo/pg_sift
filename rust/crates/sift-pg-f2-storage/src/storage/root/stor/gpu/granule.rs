@@ -28,9 +28,7 @@ pub unsafe fn sift_r3_gpu_load_granule_view(
     }: SiftR3GpuLoadGranuleViewArgs,
 ) -> SiftStatus {
     unsafe {
-        {
-            *nrows_ok_out = false
-        };
+        *nrows_ok_out = false;
         let mut lg = core::mem::zeroed::<CLazyGranule>();
         let mut gd = core::mem::zeroed::<crate::f2::storage::abi::base::CGranuleDesc>();
         let st =
@@ -71,9 +69,7 @@ pub unsafe fn sift_r3_gpu_load_granule_view(
             if st != SiftStatus::Ok {
                 return st;
             }
-            {
-                *nrows_ok_out = true
-            };
+            *nrows_ok_out = true;
         }
         SiftStatus::Ok
     }

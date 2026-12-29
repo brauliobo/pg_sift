@@ -244,36 +244,40 @@ pub(super) unsafe fn sift_f2s3_rel_val_info(
     kind: i32,
     out: *mut CSiftCell,
 ) {
-    use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
-    use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};
-    let vr = unsafe { &*v };
-    let mut cell = CSiftCell::default();
-    cell.isnull = vr.isnull;
-    cell.tag = if !vr.isnull {
-        vr.tag
-    } else if vr.overflow {
-        if vr.tag == SIFT_COLTAG_UNKNOWN {
-            SIFT_COLTAG_UNSURE
+    unsafe {
+        use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
+        use sift_abi::col::{SIFT_COLTAG_JNULL, SIFT_COLTAG_UNKNOWN, SIFT_COLTAG_UNSURE};
+        let vr = &*v;
+        let mut cell = CSiftCell {
+            isnull: vr.isnull,
+            tag: if !vr.isnull {
+                vr.tag
+            } else if vr.overflow {
+                if vr.tag == SIFT_COLTAG_UNKNOWN {
+                    SIFT_COLTAG_UNSURE
+                } else {
+                    vr.tag
+                }
+            } else if vr.tag == SIFT_COLTAG_JNULL {
+                SIFT_COLTAG_JNULL
+            } else {
+                0
+            },
+            ..Default::default()
+        };
+        if vr.isnull {
+            cell.xp = vr.xp;
+            cell.xplen = vr.xplen;
+        } else if kind == SIFT_CELL_INT as i32 {
+            cell.i = vr.v as i64;
+        } else if kind == SIFT_CELL_F8 as i32 {
+            cell.f = f64::from_bits(vr.v);
         } else {
-            vr.tag
+            cell.s = vr.v as usize as *const c_char;
+            cell.slen = vr.len;
         }
-    } else if vr.tag == SIFT_COLTAG_JNULL {
-        SIFT_COLTAG_JNULL
-    } else {
-        0
-    };
-    if vr.isnull {
-        cell.xp = vr.xp;
-        cell.xplen = vr.xplen;
-    } else if kind == SIFT_CELL_INT as i32 {
-        cell.i = vr.v as i64;
-    } else if kind == SIFT_CELL_F8 as i32 {
-        cell.f = f64::from_bits(vr.v);
-    } else {
-        cell.s = vr.v as usize as *const c_char;
-        cell.slen = vr.len;
+        *out = cell;
     }
-    unsafe { *out = cell };
 }
 pub(super) use leaf::f2r_scope_order as sift_f2s3_rel_scope_key_order_try;
 pub(super) unsafe fn sift_f2s3_rel_build_prep_try(

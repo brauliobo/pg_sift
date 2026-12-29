@@ -183,9 +183,7 @@ pub fn sql_part_dyn_inspect(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                             })
                         };
                         if !out_ptr.is_null() {
-                            {
-                                sift_rs_cc_buf_free(out_ptr, out_len, out_cap)
-                            };
+                            sift_rs_cc_buf_free(out_ptr, out_len, out_cap);
                         }
                         check_st(rst, &reb)?;
                         if !found {

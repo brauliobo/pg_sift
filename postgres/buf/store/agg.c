@@ -125,13 +125,6 @@ static const Node * leaf_a_strip_relabel(const Node *n)
 	return n;
 }
 MemoryContext sift_f2agg_context_parent(MemoryContext cx) { return cx ? cx->parent : CurrentMemoryContext; }
-void * sift_f2agg_context_alloc(MemoryContext cx, Size size, Size align, bool zero, SiftErrBuf *err)
-{
-	MemoryContext context = cx ? cx : CurrentMemoryContext;
-	F2AGG_TRY_RET(err, void *, NULL,
-				 align ? MemoryContextAllocAligned(context, size, align, zero ? MCXT_ALLOC_ZERO : 0) :
-				 zero ? MemoryContextAllocZero(context, size) : MemoryContextAlloc(context, size));
-}
 void * sift_f2agg_context_huge(MemoryContext cx, Size size, SiftErrBuf *err)
 {
 	F2AGG_TRY_RET(err, void *, NULL, MemoryContextAllocHuge(cx ? cx : CurrentMemoryContext, size));
@@ -140,15 +133,6 @@ void * sift_f2agg_resize(void *ptr, Size size, SiftErrBuf *err)
 {
 	F2AGG_TRY_RET(err, void *, NULL, repalloc(ptr, size));
 }
-void * sift_f2agg_resize_zero(void *ptr, Size old, Size size, SiftErrBuf *err)
-{
-	F2AGG_TRY_RET(err, void *, NULL, repalloc0(ptr, old, size));
-}
-void sift_f2agg_free(void *ptr) {
-	if (ptr)
-		pfree(ptr);
-}
-void sift_f2agg_register_reset(MemoryContext cx, MemoryContextCallback *callback) { MemoryContextRegisterResetCallback(cx ? cx : CurrentMemoryContext, callback); }
 #include "postgres/ffi.h"
 #include "postgres/callbacks/buf.h"
 static inline bool sift_f2_rel_has_embedded_preagg(Relation rel) { return rel != NULL && rel->rd_rel->relkind == RELKIND_INDEX && sift_f2_rel(rel)->spec.preagg; }
@@ -305,7 +289,6 @@ SiftStatus sift_pg_f2agg_pull_varattnos(void **p_0, void *p_1, uint32 w_1, SiftE
 SiftStatus sift_pg_f2agg_pstrdup(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = pstrdup((const char *) (*p_0)))); }
 SiftStatus sift_pg_f2agg_make_string(void **p_0, bool b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = makeString(b_0 ? pstrdup((const char *) (*p_0)) : (char *) (*p_0)))); }
 SiftStatus sift_pg_f2agg_make_bool_const(void **p_0, bool b_0, bool b_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = makeBoolConst(b_0, b_1))); }
-SiftStatus sift_pg_f2agg_make_null_const(void **p_0, uint32 w_1, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = makeNullConst((Oid) w_1, -1, InvalidOid))); }
 SiftStatus sift_pg_f2agg_try_index_open_nowait(void **p_0, uint32 w_1, int32 s_0, bool *b_0, SiftErrBuf *err) { SIFT_LEAF_TRY((void) ((*p_0) = sift_try_index_open_nowait((Oid) w_1, (LOCKMODE) s_0, b_0))); }
 SiftStatus sift_pg_f2agg_relation_get_descr(void **p_0, void **p_1, void **p_2, void **p_3, uint64 *u_0, uint32 *w_0,
 								 uint32 *w_1, uint32 *w_2, uint32 *w_3, uint32 *w_4, uint32 *w_5, int32 *s_0,
@@ -404,10 +387,6 @@ SiftStatus sift_pg_f2agg_tuple_desc_attr(void **p_0, uint32 *w_0, int32 *s_0, in
 	*p_0 = NULL;
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_pg_f2agg_relation_get_index_list(void **p_0, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		Relation	r = (Relation) (*p_0);
-		(void) ((*p_0) = RelationGetIndexList(r));
-	); }
 SiftStatus sift_pg_f2agg_f2_store_open(void **p_0, void **p_1, void **p_2, void **p_3, void **p_4, void **p_5, void **p_6, uint32 *w_0, int32 *s_0, int32 *s_1, bool *b_0, bool *b_1, bool *b_2, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Relation	r = (Relation) (*p_0);
 		if ((*b_0)) {

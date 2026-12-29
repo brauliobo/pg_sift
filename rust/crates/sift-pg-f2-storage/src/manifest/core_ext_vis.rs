@@ -231,14 +231,16 @@ pub unsafe fn sift_rs_vis_f2_desc(
     g: *mut CSiftVisF2Guard,
     d: *const c_void,
 ) -> Result<(), SiftError> {
-    let guard = unsafe { &mut *g };
-    if d.is_null() {
-        guard.part_gen = 0;
-        guard.moved = true;
-        return Ok(());
+    unsafe {
+        let guard = &mut *g;
+        if d.is_null() {
+            guard.part_gen = 0;
+            guard.moved = true;
+            return Ok(());
+        }
+        { sift_r3_vis_f2_desc_try(guard.index, guard.scan_ver, d.cast(), g) }?;
+        Ok(())
     }
-    unsafe { sift_r3_vis_f2_desc_try(guard.index, guard.scan_ver, d.cast(), g) }?;
-    Ok(())
 }
 fn vis_f2_current_inner(g: &mut CSiftVisF2Guard) -> Result<bool, SiftError> {
     unsafe {

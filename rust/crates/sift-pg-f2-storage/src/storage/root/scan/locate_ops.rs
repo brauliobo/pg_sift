@@ -63,13 +63,7 @@ unsafe fn try_tid_dir_grans(
         let mut gptr = ptr::null_mut();
         let mut ng: c_int = 0;
         let mut ok = false;
-        let mut eb = SiftErrBuf::default();
-        crate::f2::storage::common::check_eb(
-            sift_f2s3_loc_tid_dir_grans_try(
-                rel, pin, tid, build, &mut gptr, &mut ng, &mut ok, &mut eb,
-            ),
-            &eb,
-        )?;
+        sift_f2s3_loc_tid_dir_grans_try(rel, pin, tid, build, &mut gptr, &mut ng, &mut ok)?;
         if !ok {
             return Ok(None);
         }
@@ -200,8 +194,7 @@ unsafe fn visit_desc(
             let hashed = point && !sift_part_section(part_p, SEC_TID_HASH).is_null();
             let candidate = if in_part && point && !packed && ng <= GRAN_INDEX_MIN_GRANULES {
                 let mut tidx = ptr::null();
-                let st = sift_f2s3_loc_tidx_try(rel, pin, &mut tidx, &mut eb);
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                sift_f2s3_loc_tidx_try(rel, pin, &mut tidx)?;
                 point_granule(opt_slice(tidx, ng as usize), lo)
             } else {
                 -2
@@ -803,11 +796,11 @@ unsafe fn locate_published_in_pins(
         arg,
         loc,
     }: SiftF2LocatePublishedIfArgs,
-    ceb: &mut SiftErrBuf,
+    _ceb: &mut SiftErrBuf,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut found = false;
-        let st = crate::storage::root::scan::loc::loc_point_rs(
+        crate::storage::root::scan::loc::loc_point_rs(
             pins.cast(),
             rel,
             store,
@@ -824,9 +817,7 @@ unsafe fn locate_published_in_pins(
             loc,
             ptr::null_mut(),
             &mut found,
-            ceb,
-        );
-        crate::f2::storage::common::check_eb(st, ceb)?;
+        )?;
         Ok(found)
     }
 }
@@ -843,25 +834,26 @@ pub unsafe fn sift_f2_locate_read_in(
 ) -> bool {
     unsafe {
         pg_rs_call_out(rel, false, |out, eb| {
-            crate::storage::root::scan::loc::loc_point_rs(
-                pins.cast(),
-                rel,
-                store,
-                tid,
-                true,
-                false,
-                ptr::null(),
-                live,
-                ptr::null(),
-                remap,
-                ptr::null(),
-                ptr::null_mut(),
-                arg,
-                loc,
-                ptr::null_mut(),
-                out,
-                eb,
-            )
+            crate::guard::run_ffi(eb, || {
+                crate::storage::root::scan::loc::loc_point_rs(
+                    pins.cast(),
+                    rel,
+                    store,
+                    tid,
+                    true,
+                    false,
+                    ptr::null(),
+                    live,
+                    ptr::null(),
+                    remap,
+                    ptr::null(),
+                    ptr::null_mut(),
+                    arg,
+                    loc,
+                    ptr::null_mut(),
+                    out,
+                )
+            })
         })
     }
 }

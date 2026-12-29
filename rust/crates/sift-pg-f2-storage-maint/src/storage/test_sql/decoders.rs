@@ -339,9 +339,7 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                 };
                 let (_buf, v) = view_of(&payload, cref, 2);
                 { sift_r3_chunk_open(&v, 1, &mut ck) }?;
-                {
-                    sift_chunk_close(&mut ck)
-                };
+                sift_chunk_close(&mut ck);
                 Ok(())
             }
             1 => {
@@ -371,9 +369,7 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                         )
                     })
                 };
-                {
-                    sift_chunk_close(&mut ck)
-                };
+                sift_chunk_close(&mut ck);
                 check_st(st, &eb)
             }
             2 => {
@@ -387,9 +383,7 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
                 };
                 let (_buf, v) = view_of(&payload, cref, 60000);
                 { sift_r3_chunk_open(&v, 1, &mut ck) }?;
-                {
-                    sift_chunk_close(&mut ck)
-                };
+                sift_chunk_close(&mut ck);
                 Ok(())
             }
             _ => Err(err_msg("no such case")),
@@ -594,16 +588,12 @@ pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
             let mut cc = sift_pg_base::req!(requests::ReadDelta; relation: (rel.raw()).cast(), entry: ((&raw const entries[0]).cast_mut()).cast(), anchor: (&raw mut anchor).cast());
             cc.call()?;
             let pin = BufPin::read(rel.raw(), 0, anchor.delta_head_blkno, BUF_LOCK_EXCL)?;
-            {
-                *pin.data.add(64) ^= 0x55
-            };
+            *pin.data.add(64) ^= 0x55;
             pin.finish(true, false, None, false)?;
         } else if mode == 1 {
             let (_, pd) = find_first_part(rel.raw(), true)?;
             let pin = BufPin::read(rel.raw(), 0, pd.dv_blk, BUF_LOCK_EXCL)?;
-            {
-                *pin.data.add(64) ^= 0x55
-            };
+            *pin.data.add(64) ^= 0x55;
             pin.finish(true, false, None, false)?;
         } else {
             let (_, entries) = read_all_partitions(rel.raw())?;

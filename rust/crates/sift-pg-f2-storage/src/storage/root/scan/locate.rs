@@ -207,71 +207,73 @@ unsafe fn build_tid_index(
     rel: *mut HostRel,
     v: &CSiftPlanSnapshot,
 ) -> Result<Box<TidIndex>, SiftError> {
-    unsafe { sift_f2s3_loc_visit_build() };
-    let np = usize::try_from(v.npartitions).unwrap_or(0);
-    let mut partitions = Vec::with_capacity(np);
-    let mut raw = Vec::new();
-    let mut eb = SiftErrBuf::default();
-    for i in 0..np {
-        let st = unsafe { sift_f2_pg_check_interrupts_try(&mut eb) };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        let e = unsafe { &*v.partitions.add(i) };
-        partitions.push((e.part_id, e.manifest_gen));
-        let pl = unsafe { &*v.partlists.add(i) };
-        let nparts = usize::try_from(pl.nparts).unwrap_or(0);
-        // SAFETY: `pl.parts` covers the input range.
-        for (j, d) in unsafe { sift_pg_base::guard::opt_slice(pl.parts, nparts) }
-            .iter()
-            .enumerate()
-        {
-            raw.push(TidSlotC {
-                tid_min: d.tid_min,
-                tid_max: d.tid_max,
-                partition: i as i32,
-                part: j as i32,
-            });
+    unsafe {
+        sift_f2s3_loc_visit_build();
+        let np = usize::try_from(v.npartitions).unwrap_or(0);
+        let mut partitions = Vec::with_capacity(np);
+        let mut raw = Vec::new();
+        let mut eb = SiftErrBuf::default();
+        for i in 0..np {
+            let st = sift_f2_pg_check_interrupts_try(&mut eb);
+            sift_pg_base::pg::error::check_status(st, &eb)?;
+            let e = &*v.partitions.add(i);
+            partitions.push((e.part_id, e.manifest_gen));
+            let pl = &*v.partlists.add(i);
+            let nparts = usize::try_from(pl.nparts).unwrap_or(0);
+            // SAFETY: `pl.parts` covers the input range.
+            for (j, d) in { sift_pg_base::guard::opt_slice(pl.parts, nparts) }
+                .iter()
+                .enumerate()
+            {
+                raw.push(TidSlotC {
+                    tid_min: d.tid_min,
+                    tid_max: d.tid_max,
+                    partition: i as i32,
+                    part: j as i32,
+                });
+            }
         }
+        let mut slots = vec![
+            TidSlotC {
+                tid_min: 0,
+                tid_max: 0,
+                partition: 0,
+                part: 0,
+            };
+            raw.len()
+        ];
+        let mut loose = slots.clone();
+        let (ns, nl) = build_tid_index_slots(&raw, &mut slots, &mut loose);
+        slots.truncate(ns);
+        loose.truncate(nl);
+        let leaves = (ns.max(1) as u32).next_power_of_two();
+        let mut tree_max = vec![0u64; (leaves as usize) * 2];
+        fill_tid_slots_tree(&slots, leaves, &mut tree_max);
+        let mut relid = 0u32;
+        let mut relhash = 0u32;
+        let mut is_idx = false;
+        sift_f2s3_loc_rel_meta(rel, &mut relid, &mut relhash, &mut is_idx);
+        let bytes = size_of::<TidIndex>()
+            + partitions.len() * 16
+            + (slots.len() + loose.len()) * size_of::<TidSlotC>()
+            + tree_max.len() * 8;
+        Ok(Box::new(TidIndex {
+            locator: v.locator,
+            relid,
+            relhash,
+            manifest_version: v.manifest_version,
+            partitions,
+            slots,
+            loose,
+            tree_leaves: leaves,
+            tree_max,
+            slabs: Vec::new(),
+            last_slot: None,
+            tick: sift_cache_tick(),
+            visits: 0,
+            bytes,
+        }))
     }
-    let mut slots = vec![
-        TidSlotC {
-            tid_min: 0,
-            tid_max: 0,
-            partition: 0,
-            part: 0,
-        };
-        raw.len()
-    ];
-    let mut loose = slots.clone();
-    let (ns, nl) = build_tid_index_slots(&raw, &mut slots, &mut loose);
-    slots.truncate(ns);
-    loose.truncate(nl);
-    let leaves = (ns.max(1) as u32).next_power_of_two();
-    let mut tree_max = vec![0u64; (leaves as usize) * 2];
-    fill_tid_slots_tree(&slots, leaves, &mut tree_max);
-    let mut relid = 0u32;
-    let mut relhash = 0u32;
-    let mut is_idx = false;
-    unsafe { sift_f2s3_loc_rel_meta(rel, &mut relid, &mut relhash, &mut is_idx) };
-    let bytes = size_of::<TidIndex>()
-        + partitions.len() * 16
-        + (slots.len() + loose.len()) * size_of::<TidSlotC>()
-        + tree_max.len() * 8;
-    Ok(Box::new(TidIndex {
-        locator: v.locator,
-        relid,
-        relhash,
-        manifest_version: v.manifest_version,
-        partitions,
-        slots,
-        loose,
-        tree_leaves: leaves,
-        tree_max,
-        slabs: Vec::new(),
-        last_slot: None,
-        tick: sift_cache_tick(),
-        visits: 0,
-        bytes,
-    }))
 }
 unsafe extern "C" fn tid_visit_done_cb(arg: *mut c_void) {
     if arg.is_null() {
@@ -288,73 +290,74 @@ pub(super) unsafe fn acquire_tid_index(
     v: &CSiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<(*mut TidIndex, Option<Box<TidIndex>>), SiftError> {
-    if TIDS.with(|c| !c.borrow().registered) {
-        unsafe { sift_f2s3_loc_register_cache() };
-        TIDS.with(|c| c.borrow_mut().registered = true);
-    }
-    if v.slabs_in_memory || sift_cache_limit_bytes() == 0 {
-        let mut owned = unsafe { build_tid_index(rel, v)? };
-        let ptr = &raw mut *owned;
-        return Ok((ptr, Some(owned)));
-    }
-    let key = LocateLocKey::of(v.locator);
-    let existing = TIDS.with(|c| c.borrow().by_loc.get(&key).copied());
-    if let Some(p) = existing {
-        let ix = unsafe { &mut *p };
-        if ix.manifest_version != v.manifest_version && ix.visits == 0 && ix.matches(v) {
-            ix.manifest_version = v.manifest_version;
-            ix.slabs.clear();
+    unsafe {
+        if TIDS.with(|c| !c.borrow().registered) {
+            sift_f2s3_loc_register_cache();
+            TIDS.with(|c| c.borrow_mut().registered = true);
         }
-        if ix.manifest_version == v.manifest_version {
-            ix.tick = sift_cache_tick();
-            ix.visits += 1;
-            TIDS.with(|c| c.borrow_mut().touch(p));
-            let mut eb = SiftErrBuf::default();
-            let st =
-                unsafe { sift_host_mcxt_register_cb(mcxt, tid_visit_done_cb, p.cast(), &mut eb) };
-            if st != SiftStatus::Ok {
-                ix.visits -= 1;
-                return Err(err_from_buf(st, &eb));
-            }
-            return Ok((p, None));
-        }
-        if ix.visits > 0 {
-            let mut owned = unsafe { build_tid_index(rel, v)? };
+        if v.slabs_in_memory || sift_cache_limit_bytes() == 0 {
+            let mut owned = build_tid_index(rel, v)?;
             let ptr = &raw mut *owned;
             return Ok((ptr, Some(owned)));
         }
-        TIDS.with(|c| c.borrow_mut().drop_entry(p));
-    }
-    let mut built = unsafe { build_tid_index(rel, v)? };
-    if built.bytes > sift_cache_limit_bytes() {
-        let ptr = &raw mut *built;
-        return Ok((ptr, Some(built)));
-    }
-    let max_entries = unsafe { sift_f2s3_loc_tid_limit() }.max(1);
-    while TIDS.with(|c| c.borrow().by_loc.len()) >= max_entries {
-        if unsafe { !sift_f2s3_loc_evict_one_rs(ptr::null_mut()) } {
-            break;
+        let key = LocateLocKey::of(v.locator);
+        let existing = TIDS.with(|c| c.borrow().by_loc.get(&key).copied());
+        if let Some(p) = existing {
+            let ix = &mut *p;
+            if ix.manifest_version != v.manifest_version && ix.visits == 0 && ix.matches(v) {
+                ix.manifest_version = v.manifest_version;
+                ix.slabs.clear();
+            }
+            if ix.manifest_version == v.manifest_version {
+                ix.tick = sift_cache_tick();
+                ix.visits += 1;
+                TIDS.with(|c| c.borrow_mut().touch(p));
+                let mut eb = SiftErrBuf::default();
+                let st = sift_host_mcxt_register_cb(mcxt, tid_visit_done_cb, p.cast(), &mut eb);
+                if st != SiftStatus::Ok {
+                    ix.visits -= 1;
+                    return Err(err_from_buf(st, &eb));
+                }
+                return Ok((p, None));
+            }
+            if ix.visits > 0 {
+                let mut owned = build_tid_index(rel, v)?;
+                let ptr = &raw mut *owned;
+                return Ok((ptr, Some(owned)));
+            }
+            TIDS.with(|c| c.borrow_mut().drop_entry(p));
         }
+        let mut built = build_tid_index(rel, v)?;
+        if built.bytes > sift_cache_limit_bytes() {
+            let ptr = &raw mut *built;
+            return Ok((ptr, Some(built)));
+        }
+        let max_entries = { sift_f2s3_loc_tid_limit() }.max(1);
+        while TIDS.with(|c| c.borrow().by_loc.len()) >= max_entries {
+            if !sift_f2s3_loc_evict_one_rs(ptr::null_mut()) {
+                break;
+            }
+        }
+        built.visits = 1;
+        let cx = sift_cache_create_context(c"sift cache f2 tid index".as_ptr());
+        let p = { stor_mcxt_alloc_zero(cx, size_of::<TidIndex>()) }
+            .inspect_err(|_| crate::host::sift_cache_delete_context(cx))?
+            .cast::<TidIndex>();
+        p.write(*built);
+        TIDS.with(|c| {
+            let mut st = c.borrow_mut();
+            st.by_loc.insert(key, p);
+            st.touch(p);
+        });
+        let mut eb = SiftErrBuf::default();
+        let st = sift_host_mcxt_register_cb(mcxt, tid_visit_done_cb, p.cast(), &mut eb);
+        if st != SiftStatus::Ok {
+            (*p).visits -= 1;
+            return Err(err_from_buf(st, &eb));
+        }
+        let _ = TID_INDEX_MAX;
+        Ok((p, None))
     }
-    built.visits = 1;
-    let cx = unsafe { sift_cache_create_context(c"sift cache f2 tid index".as_ptr()) };
-    let p = unsafe { stor_mcxt_alloc_zero(cx, size_of::<TidIndex>()) }
-        .inspect_err(|_| unsafe { crate::host::sift_cache_delete_context(cx) })?
-        .cast::<TidIndex>();
-    unsafe { p.write(*built) };
-    TIDS.with(|c| {
-        let mut st = c.borrow_mut();
-        st.by_loc.insert(key, p);
-        st.touch(p);
-    });
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_host_mcxt_register_cb(mcxt, tid_visit_done_cb, p.cast(), &mut eb) };
-    if st != SiftStatus::Ok {
-        unsafe { (*p).visits -= 1 };
-        return Err(err_from_buf(st, &eb));
-    }
-    let _ = TID_INDEX_MAX;
-    Ok((p, None))
 }
 pub use super::locate_ops::*;
 use crate::f2::storage::common::{pg_mcxt_delete, pg_rs_call_out};
@@ -383,21 +386,21 @@ pub unsafe fn locate_checked_packed_res(
         version,
     }: LocateCheckedPackedResArgs,
 ) -> Result<bool, SiftError> {
-    let mut pins = ptr::null_mut();
-    let mut ceb = SiftErrBuf::default();
-    crate::f2::storage::common::check_eb(
-        unsafe { sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins, &mut ceb) },
-        &ceb,
-    )?;
-    let res = (|| -> Result<bool, SiftError> {
-        let mut staged = false;
+    unsafe {
+        let mut pins = ptr::null_mut();
+        let mut ceb = SiftErrBuf::default();
         crate::f2::storage::common::check_eb(
-            unsafe { sift_f2s3_loc_stage_flush_if_try(rel, tid, &mut staged, &mut ceb) },
+            sift_f2s3_chk_mcxt_create_try(c"sift f2 visit".as_ptr(), &mut pins, &mut ceb),
             &ceb,
         )?;
-        let pk = if staged { ptr::null_mut() } else { packed };
-        let mut found = false;
-        let st = unsafe {
+        let res = (|| -> Result<bool, SiftError> {
+            let mut staged = false;
+            crate::f2::storage::common::check_eb(
+                sift_f2s3_loc_stage_flush_if_try(rel, tid, &mut staged, &mut ceb),
+                &ceb,
+            )?;
+            let pk = if staged { ptr::null_mut() } else { packed };
+            let mut found = false;
             sift_f2s3_loc_point_try(
                 pins.cast(),
                 rel,
@@ -415,14 +418,12 @@ pub unsafe fn locate_checked_packed_res(
                 loc,
                 version,
                 &mut found,
-                &mut ceb,
-            )
-        };
-        crate::f2::storage::common::check_eb(st, &ceb)?;
-        Ok(found)
-    })();
-    unsafe { pg_mcxt_delete(pins) };
-    res
+            )?;
+            Ok(found)
+        })();
+        pg_mcxt_delete(pins);
+        res
+    }
 }
 
 pub unsafe fn sift_f2_locate_checked_packed(

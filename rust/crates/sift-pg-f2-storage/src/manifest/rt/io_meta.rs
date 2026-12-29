@@ -263,10 +263,12 @@ pub unsafe extern "C" fn sift_ios_next(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ios_end(ios: *mut CSiftExtentReadStream) {
-    let s = unsafe { &mut *ios };
-    unsafe { sift_f2r_pg_ios_close_stream(s.stream.cast(), s.bas.cast()) };
-    s.stream = ptr::null_mut();
-    s.bas = ptr::null_mut();
+    unsafe {
+        let s = &mut *ios;
+        sift_f2r_pg_ios_close_stream(s.stream.cast(), s.bas.cast());
+        s.stream = ptr::null_mut();
+        s.bas = ptr::null_mut();
+    }
 }
 pub unsafe extern "C" fn sift_ios_exec_slices(
     rel: *mut sift_abi::HostRel,

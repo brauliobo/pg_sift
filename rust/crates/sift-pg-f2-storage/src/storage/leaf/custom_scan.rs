@@ -214,14 +214,14 @@ pub unsafe fn f2s_pg_entity_op(
     b_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let sc = sc.cast();
-    let mut legs = [0u64; 16];
-    let mut result = sc;
-    let mut count = 4;
-    let mut matched = span.all;
-    let mut need = p0;
-    let st = unsafe {
-        match op {
+    unsafe {
+        let sc = sc.cast();
+        let mut legs = [0u64; 16];
+        let mut result = sc;
+        let mut count = 4;
+        let mut matched = span.all;
+        let mut need = p0;
+        let st = match op {
             0 => sift_pg_f2exec_members_cubes(
                 sc,
                 p0,
@@ -298,10 +298,8 @@ pub unsafe fn f2s_pg_entity_op(
                 err,
             ),
             _ => sift_pg_f2exec_f2_scope_open_storage(&mut result, p0, p1.cast(), a0, a1, err),
-        }
-    };
-    if st.is_ok() {
-        unsafe {
+        };
+        if st.is_ok() {
             match op {
                 1 | 2 | 3 | 8 | 15 => *b_out = matched,
                 4 | 16 => *u_out = count,
@@ -317,8 +315,8 @@ pub unsafe fn f2s_pg_entity_op(
                 _ => {}
             }
         }
+        st
     }
-    st
 }
 pub use explain::sift_pg_f2exec_derived_list_close as derived_list_close;
 pub use explain::sift_pg_f2exec_derived_list_load_deps as derived_list_load_deps;

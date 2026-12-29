@@ -218,99 +218,90 @@ unsafe fn try_settled_manifest_impl(
     budget: u64,
     out: &mut CSiftManifestRead,
 ) -> Result<bool, SiftError> {
-    let mut mr: CSiftManifestRead = unsafe { zeroed() };
-    let mut eb = SiftErrBuf::default();
-    let st =
-        unsafe { sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    let validating = WRITE_ST.with(|c| c.borrow().cic_scope_validating);
-    let mut defer_slabs = false;
-    let nu = usize::try_from(mr.n).unwrap_or(0);
-    if validating {
-        let mut part_rows = 0u64;
-        let mut slab_rows = 0u64;
+    unsafe {
+        let mut mr: CSiftManifestRead = zeroed();
+        let mut eb = SiftErrBuf::default();
+        let st = sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb);
+        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let validating = WRITE_ST.with(|c| c.borrow().cic_scope_validating);
+        let mut defer_slabs = false;
+        let nu = usize::try_from(mr.n).unwrap_or(0);
+        if validating {
+            let mut part_rows = 0u64;
+            let mut slab_rows = 0u64;
+            for i in 0..nu {
+                let e = &*mr.entries.add(i);
+                part_rows += e.total_rows;
+                let mut l0 = INVALID_BLOCK_NUMBER;
+                let mut pd = INVALID_BLOCK_NUMBER;
+                let mut srows = 0u64;
+                let st = sift_f2s3_wr_part_heads_try(
+                    rel, e, &mut l0, &mut pd, &mut srows, true, &mut eb,
+                );
+                if st != SiftStatus::Ok {
+                    sift_host_free(mr.entries);
+                    return Err(err_from_buf(st, &eb));
+                }
+                slab_rows += srows;
+            }
+            let overlay = sift_f2s3_wr_overlay_rows(part_rows);
+            if cic_should_defer_slabs(slab_rows, overlay) {
+                defer_slabs = true;
+                WRITE_ST.with(|c| c.borrow_mut().cic_scope_deferred_slabs = true);
+            }
+        }
+        let mut changed = false;
         for i in 0..nu {
-            let e = unsafe { &*mr.entries.add(i) };
-            part_rows += e.total_rows;
+            if sift_f2s3_wr_step_spent(budget) {
+                break;
+            }
+            let e = &*mr.entries.add(i);
             let mut l0 = INVALID_BLOCK_NUMBER;
             let mut pd = INVALID_BLOCK_NUMBER;
-            let mut srows = 0u64;
-            let st = unsafe {
-                sift_f2s3_wr_part_heads_try(rel, e, &mut l0, &mut pd, &mut srows, true, &mut eb)
-            };
+            let mut dummy = 0u64;
+            let st =
+                sift_f2s3_wr_part_heads_try(rel, e, &mut l0, &mut pd, &mut dummy, false, &mut eb);
             if st != SiftStatus::Ok {
-                unsafe { sift_host_free(mr.entries) };
+                sift_host_free(mr.entries);
                 return Err(err_from_buf(st, &eb));
             }
-            slab_rows += srows;
-        }
-        let overlay = unsafe { sift_f2s3_wr_overlay_rows(part_rows) };
-        if cic_should_defer_slabs(slab_rows, overlay) {
-            defer_slabs = true;
-            WRITE_ST.with(|c| c.borrow_mut().cic_scope_deferred_slabs = true);
-        }
-    }
-    let mut changed = false;
-    for i in 0..nu {
-        if sift_f2s3_wr_step_spent(budget) {
-            break;
-        }
-        let e = unsafe { &*mr.entries.add(i) };
-        let mut l0 = INVALID_BLOCK_NUMBER;
-        let mut pd = INVALID_BLOCK_NUMBER;
-        let mut dummy = 0u64;
-        let st = unsafe {
-            sift_f2s3_wr_part_heads_try(rel, e, &mut l0, &mut pd, &mut dummy, false, &mut eb)
-        };
-        if st != SiftStatus::Ok {
-            unsafe { sift_host_free(mr.entries) };
-            return Err(err_from_buf(st, &eb));
-        }
-        if !defer_slabs && l0 != INVALID_BLOCK_NUMBER {
+            for (blk, kind) in [(l0, 0), (pd, 1)] {
+                if !defer_slabs && blk != INVALID_BLOCK_NUMBER {
+                    let mut ch = false;
+                    let st = sift_f2s3_wr_settle_entry_try(rel, spec, e, kind, &mut ch, &mut eb);
+                    if st != SiftStatus::Ok {
+                        sift_host_free(mr.entries);
+                        return Err(err_from_buf(st, &eb));
+                    }
+                    changed |= ch;
+                }
+                if sift_f2s3_wr_step_spent(budget) {
+                    break;
+                }
+            }
+            if sift_f2s3_wr_step_spent(budget) {
+                break;
+            }
             let mut ch = false;
-            let st = unsafe { sift_f2s3_wr_settle_entry_try(rel, spec, e, 0, &mut ch, &mut eb) };
+            let st = sift_f2s3_wr_settle_entry_try(rel, spec, e, 2, &mut ch, &mut eb);
             if st != SiftStatus::Ok {
-                unsafe { sift_host_free(mr.entries) };
+                sift_host_free(mr.entries);
                 return Err(err_from_buf(st, &eb));
             }
             changed |= ch;
         }
         if sift_f2s3_wr_step_spent(budget) {
-            break;
+            sift_host_free(mr.entries);
+            return Ok(false);
         }
-        if !defer_slabs && pd != INVALID_BLOCK_NUMBER {
-            let mut ch = false;
-            let st = unsafe { sift_f2s3_wr_settle_entry_try(rel, spec, e, 1, &mut ch, &mut eb) };
-            if st != SiftStatus::Ok {
-                unsafe { sift_host_free(mr.entries) };
-                return Err(err_from_buf(st, &eb));
-            }
-            changed |= ch;
+        if changed {
+            sift_host_free(mr.entries);
+            let st = sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb);
+            sift_pg_base::pg::error::check_status(st, &eb)?;
         }
-        if sift_f2s3_wr_step_spent(budget) {
-            break;
-        }
-        let mut ch = false;
-        let st = unsafe { sift_f2s3_wr_settle_entry_try(rel, spec, e, 2, &mut ch, &mut eb) };
-        if st != SiftStatus::Ok {
-            unsafe { sift_host_free(mr.entries) };
-            return Err(err_from_buf(st, &eb));
-        }
-        changed |= ch;
+        *out = mr;
+        Ok(true)
     }
-    if sift_f2s3_wr_step_spent(budget) {
-        unsafe { sift_host_free(mr.entries) };
-        return Ok(false);
-    }
-    if changed {
-        unsafe { sift_host_free(mr.entries) };
-        let st = unsafe {
-            sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb)
-        };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-    }
-    *out = mr;
-    Ok(true)
 }
 pub unsafe fn sift_f2_try_settled_manifest(
     rel: *mut HostRel,
@@ -331,11 +322,13 @@ pub unsafe fn sift_f2_settled_manifest(
     rel: *mut HostRel,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> CSiftManifestRead {
-    let mut mr: CSiftManifestRead = unsafe { zeroed() };
     unsafe {
-        let _ = sift_f2_try_settled_manifest(rel, spec, u64::MAX, &mut mr);
+        let mut mr: CSiftManifestRead = zeroed();
+        {
+            let _ = sift_f2_try_settled_manifest(rel, spec, u64::MAX, &mut mr);
+        }
+        mr
     }
-    mr
 }
 pub(crate) unsafe fn track_probe_heap_try(
     rel: *mut HostRel,

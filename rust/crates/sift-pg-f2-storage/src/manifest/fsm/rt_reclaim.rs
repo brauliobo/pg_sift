@@ -68,23 +68,23 @@ pub(crate) unsafe fn repack_op_rs(
     a0: u64,
     a1: u64,
 ) -> Result<u64, SiftError> {
-    let c = ctx;
-    match op {
-        0 => Ok(u64::from(unsafe { sift_fsm_high_water(c) })),
-        1 => {
-            let mut out = 0u64;
-            unsafe {
-                sift_f2_pg_bridge_fence_try(rel, a0 as u32, (a0 >> 32) as u32, a1, &mut out)
-            }?;
-            Ok(out)
-        }
-        2 => {
-            unsafe { sift_f2_pg_wal_conflict_try(rel, a0) }?;
-            Ok(0)
-        }
-        _ => {
-            unsafe { sift_fsm_recycle_tail_slabs(c) };
-            Ok(0)
+    unsafe {
+        let c = ctx;
+        match op {
+            0 => Ok(u64::from(sift_fsm_high_water(c))),
+            1 => {
+                let mut out = 0u64;
+                { sift_f2_pg_bridge_fence_try(rel, a0 as u32, (a0 >> 32) as u32, a1, &mut out) }?;
+                Ok(out)
+            }
+            2 => {
+                { sift_f2_pg_wal_conflict_try(rel, a0) }?;
+                Ok(0)
+            }
+            _ => {
+                sift_fsm_recycle_tail_slabs(c);
+                Ok(0)
+            }
         }
     }
 }
@@ -102,29 +102,31 @@ pub(crate) unsafe fn repack_commit_rs(
     put_chain: *const u32,
     nput_chain: u32,
 ) -> Result<(), SiftError> {
-    let c = unsafe { &mut *ctx };
-    let rel = c.rel;
-    if ntake_chain > 0 {
-        unsafe { slab_mark_inner(rel, take_chain, ntake_chain as c_int, false)? };
+    unsafe {
+        let c = &mut *ctx;
+        let rel = c.rel;
+        if ntake_chain > 0 {
+            slab_mark_inner(rel, take_chain, ntake_chain as c_int, false)?;
+        }
+        if nnew > 0 {
+            { sift_f2_pg_newlog_write_try(rel, new_blks, new_imgs, nnew as c_int) }?;
+        }
+        let mut x = PgXlog::start(rel, c.buf0)?;
+        if set_hw {
+            let _ = x.register_borrowed(c.buf0, 0)?;
+        }
+        let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
+        let wroot = x.register_owned(root_buf, 0)?;
+        ptr::copy_nonoverlapping(new_root.add(8), wroot.add(8), BLCKSZ - 8);
+        if set_hw {
+            set_high_water_inner(c, &mut x.raw, cut)?;
+        }
+        x.finish()?;
+        if nput_chain > 0 {
+            slab_mark_inner(rel, put_chain, nput_chain as c_int, true)?;
+        }
+        Ok(())
     }
-    if nnew > 0 {
-        unsafe { sift_f2_pg_newlog_write_try(rel, new_blks, new_imgs, nnew as c_int) }?;
-    }
-    let mut x = PgXlog::start(rel, c.buf0)?;
-    if set_hw {
-        let _ = x.register_borrowed(c.buf0, 0)?;
-    }
-    let root_buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
-    let wroot = x.register_owned(root_buf, 0)?;
-    unsafe { ptr::copy_nonoverlapping(new_root.add(8), wroot.add(8), BLCKSZ - 8) };
-    if set_hw {
-        set_high_water_inner(c, &mut x.raw, cut)?;
-    }
-    x.finish()?;
-    if nput_chain > 0 {
-        unsafe { slab_mark_inner(rel, put_chain, nput_chain as c_int, true)? };
-    }
-    Ok(())
 }
 pub(crate) fn ctx_horizon_inner(c: &mut CFsmCtx) -> Result<(), SiftError> {
     unsafe {

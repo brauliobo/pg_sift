@@ -1,4 +1,4 @@
-use crate::f2::storage::common::{check_eb, pg_rs_call_out};
+use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::source_root::sift_f2rs_par_part_flags;
 use crate::guard::run_ffi;
 use crate::storage::root::scan::prims::{
@@ -10,9 +10,9 @@ use crate::storage::root::scan::prims::{
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::handles::{SiftParPartRef, SiftParPlan, SiftPendDelIndex, SiftPlanStream};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SIFT_PARTDIR_MAX_LEVEL;
 use sift_f2_wire::page::BLCKSZ;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -50,11 +50,9 @@ pub unsafe fn sift_f2_stream_parts_matching(
     unsafe {
         pg_rs_call_out(rel, 0usize, |out, eb| {
             run_ffi(eb, || {
-                let mut ceb = SiftErrBuf::default();
-                let st = sift_f2s3_par_stream_parts_try(
-                    rel, snap, bytes, min_bytes, emit, arg, match_fn, visit, state, out, &mut ceb,
-                );
-                check_eb(st, &ceb)
+                sift_f2s3_par_stream_parts_try(
+                    rel, snap, bytes, min_bytes, emit, arg, match_fn, visit, state, out,
+                )
             })
         })
     }

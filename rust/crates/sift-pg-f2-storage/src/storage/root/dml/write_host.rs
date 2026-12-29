@@ -69,17 +69,19 @@ impl WrDeadBuf {
         &mut self,
         probe: Option<&mut HeapVisibilityProbe>,
     ) -> Result<(), SiftError> {
-        if let Some(pr) = probe {
-            for tid in self.probe_tids.drain(..) {
-                unsafe { pr.add(tid, self.part_slot)? };
+        unsafe {
+            if let Some(pr) = probe {
+                for tid in self.probe_tids.drain(..) {
+                    pr.add(tid, self.part_slot)?;
+                }
+            } else {
+                self.probe_tids.clear();
             }
-        } else {
-            self.probe_tids.clear();
+            if self.recs.len() >= self.max {
+                self.flush()?;
+            }
+            Ok(())
         }
-        if self.recs.len() >= self.max {
-            unsafe { self.flush()? };
-        }
-        Ok(())
     }
     unsafe fn flush(&mut self) -> Result<(), SiftError> {
         unsafe {

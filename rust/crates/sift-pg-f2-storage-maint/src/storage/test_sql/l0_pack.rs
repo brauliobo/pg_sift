@@ -395,9 +395,7 @@ fn drain_parts(
                 if next > 0 {
                     let mut rc2 = sift_pg_base::req!(requests::RetireBatch; batch: (batch).cast(), extents: (ext).cast(), count: i64::from(next));
                     rc2.call()?;
-                    {
-                        pg_free(ext)
-                    };
+                    pg_free(ext);
                 }
             }
             let mut cc = sift_pg_base::req!(requests::CloseSource; cursor: (cur).cast());

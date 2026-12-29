@@ -106,9 +106,7 @@ pub fn sql_f2_range(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
             0
         };
         if !mr.entries.is_null() {
-            {
-                pg_free(mr.entries)
-            };
+            pg_free(mr.entries);
         }
         let v = [d_i32(mr.n), d_i32(mr.pages), d_i64(first_id)];
         Ok(SqlRet::Datum(datum_record(fcinfo, &v, &[false; 3])?))

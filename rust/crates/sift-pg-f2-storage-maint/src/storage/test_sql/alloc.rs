@@ -136,9 +136,7 @@ pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
             },
         ];
         let mut guard: Box<CSiftUncommittedGuard> = Box::new(zeroed());
-        {
-            sift_uncommitted_guard_init(&mut *guard, rel.raw())
-        };
+        sift_uncommitted_guard_init(&mut *guard, rel.raw());
         let mut eb = SiftErrBuf::default();
         let track_st = {
             sift_pg_base::guard::run_ffi(&mut eb, || {
@@ -150,9 +148,7 @@ pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
             })
         };
         if track_st != sift_abi::SiftStatus::Ok {
-            {
-                sift_uncommitted_guard_disarm(&mut *guard)
-            };
+            sift_uncommitted_guard_disarm(&mut *guard);
             check_st(track_st, &eb)?;
         }
         let mut rc = sift_pg_base::req!(requests::ReleaseUnpublished; relation: (rel.raw()).cast(), guard: (&raw mut *guard).cast(), mode: 2);
@@ -171,9 +167,7 @@ pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
         } else {
             Ok(())
         };
-        {
-            sift_uncommitted_guard_disarm(&mut *guard)
-        };
+        sift_uncommitted_guard_disarm(&mut *guard);
         res?;
         Ok(SqlRet::Void)
     }
@@ -184,9 +178,7 @@ pub fn sql_f2_release_uncommitted(
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
         let mut guard: Box<CSiftUncommittedGuard> = Box::new(zeroed());
-        {
-            sift_uncommitted_guard_init(&mut *guard, rel.raw())
-        };
+        sift_uncommitted_guard_init(&mut *guard, rel.raw());
         let mut eb = SiftErrBuf::default();
         let mut blk = INVALID_BLOCK_NUMBER;
         let st = (0..arg_i32(fcinfo, 1)?).fold(sift_abi::SiftStatus::Ok, |st, _| match st {
@@ -195,9 +187,7 @@ pub fn sql_f2_release_uncommitted(
             }),
             failed => failed,
         });
-        {
-            sift_uncommitted_guard_abort_quiet(&mut *guard)
-        };
+        sift_uncommitted_guard_abort_quiet(&mut *guard);
         check_st(st, &eb)?;
         Ok(SqlRet::Void)
     }

@@ -7,8 +7,8 @@ use crate::f2::manifest::common::{
 use crate::guard::write_err_buf;
 use crate::manifest::core_f2::*;
 use crate::manifest::core_f2::{
-    Cf2Gate, Cf2Lease, Cf2Publish, Cf2TailView, Cf2TestPoint, Cf2Transaction, PeekLimit, PeekPhase,
-    PeekPhaseLog, PeekRuntime,
+    Cf2Gate, Cf2Lease, Cf2Publish, Cf2TailView, Cf2TestPoint, PeekLimit, PeekPhase, PeekPhaseLog,
+    PeekRuntime,
 };
 use crate::manifest::core_f2_wrap::*;
 use crate::manifest::mf::io::{CSiftManifestPublish, CSiftPlanTailStats};
@@ -99,14 +99,16 @@ pub(crate) fn sift_mf_pg_usage(out_pages: &mut u64, out_wal: &mut u64) {
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_bump_appends(rel: *mut HostRel, parts: *const u64, n: c_int) {
-    let loc = unsafe { sift_f2_pg_rel_locator(rel) };
     unsafe {
-        for i in 0..n.max(0) as usize {
-            let pid = (*parts.add(i)) as u32;
-            core::sync::atomic::AtomicU64::from_ptr(sift_part_append_counter(loc, pid))
-                .fetch_add(1, core::sync::atomic::Ordering::SeqCst);
-            core::sync::atomic::AtomicU64::from_ptr(sift_part_cd_append_counter(loc, pid))
-                .fetch_add(1, core::sync::atomic::Ordering::SeqCst);
+        let loc = sift_f2_pg_rel_locator(rel);
+        {
+            for i in 0..n.max(0) as usize {
+                let pid = (*parts.add(i)) as u32;
+                core::sync::atomic::AtomicU64::from_ptr(sift_part_append_counter(loc, pid))
+                    .fetch_add(1, core::sync::atomic::Ordering::SeqCst);
+                core::sync::atomic::AtomicU64::from_ptr(sift_part_cd_append_counter(loc, pid))
+                    .fetch_add(1, core::sync::atomic::Ordering::SeqCst);
+            }
         }
     }
 }
@@ -350,17 +352,17 @@ pub(crate) unsafe fn sift_mf_pg_col_meta_read_inline_try(
     out_inl: *mut *mut SiftPartitionEntry,
     out_ninl: *mut c_int,
 ) -> Result<(), SiftError> {
-    let m = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
+    unsafe {
+        let m = sift_pg_base::pg::pg_try_call(|| {
             crate::f2::storage::root::rel::meta_ops::sift_col_meta_read_inline(
                 rel,
                 out_inl.cast(),
                 out_ninl,
             )
-        })?
-    };
-    unsafe { *out_meta = m };
-    Ok(())
+        })?;
+        *out_meta = m;
+        Ok(())
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_col_meta_copy_inline_try(
@@ -436,9 +438,7 @@ pub(crate) unsafe fn sift_mf_pg_waits_own_xid(rel: *mut HostRel, nrel: c_int) ->
 }
 #[inline]
 pub(crate) fn sift_mf_pg_get_top_xid_try(out_xid: &mut u64) -> Result<(), SiftError> {
-    let mut a = Cf2Transaction::default();
-    unsafe { a.try_call() }?;
-    *out_xid = a.u0;
+    *out_xid = unsafe { sift_pg_base::pg::pg_try_call(|| GetTopFullTransactionId())? };
     Ok(())
 }
 #[inline]

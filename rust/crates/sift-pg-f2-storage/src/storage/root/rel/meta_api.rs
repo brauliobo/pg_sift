@@ -71,45 +71,47 @@ pub unsafe extern "C" fn sift_col_meta_shm(
     rel: *mut HostRel,
     m: *const SiftColMetaPageData,
 ) -> CShmIndexMeta {
-    let mut c = leaf::RootRelLocator::default();
-    unsafe { leaf::f2r_rel_locator(rel, &mut c) };
-    let mr = unsafe { &*m };
-    let l0_plus_one = if (mr.state_flags & SIFT_META_FLAG_L0_COUNT) != 0 {
-        mr.total_l0 + 1
-    } else if mr.manifest_version == 1 {
-        1
-    } else {
-        0
-    };
-    CShmIndexMeta {
-        locator: CRelFileLocator {
-            spc_oid: c.spc_oid,
-            db_oid: c.db_oid,
-            rel_number: c.rel_number,
-        },
-        state_flags: if c.temporary {
-            SIFT_SHM_SLOT_PRIVATE
+    unsafe {
+        let mut c = leaf::RootRelLocator::default();
+        leaf::f2r_rel_locator(rel, &mut c);
+        let mr = &*m;
+        let l0_plus_one = if (mr.state_flags & SIFT_META_FLAG_L0_COUNT) != 0 {
+            mr.total_l0 + 1
+        } else if mr.manifest_version == 1 {
+            1
         } else {
             0
-        },
-        manifest_version: mr.manifest_version,
-        scope_dir_gen: mr.scope_dir_gen,
-        partdir_root_blk: mr.partdir_root_blk,
-        scope_dir_blk: mr.scope_dir_blk,
-        partdir_level: mr.partdir_level as u16,
-        nscopes: mr.nscopes as u16,
-        npartitions: mr.npartitions,
-        total_rows: mr.total_rows,
-        total_dead: mr.total_dead,
-        total_bytes: mr.total_bytes,
-        oldest_active_xid: mr.oldest_active_xid as u32,
-        meta_flags: mr.state_flags,
-        compat_flags: mr.common.compat_flags,
-        ro_compat_flags: mr.common.ro_compat_flags,
-        vm_all_visible_vblocks: mr.vm_all_visible_vblocks,
-        vm_all_frozen_vblocks: mr.vm_all_frozen_vblocks,
-        l0_count_plus_one: l0_plus_one,
-        vm_total_vblocks: mr.vm_total_vblocks,
+        };
+        CShmIndexMeta {
+            locator: CRelFileLocator {
+                spc_oid: c.spc_oid,
+                db_oid: c.db_oid,
+                rel_number: c.rel_number,
+            },
+            state_flags: if c.temporary {
+                SIFT_SHM_SLOT_PRIVATE
+            } else {
+                0
+            },
+            manifest_version: mr.manifest_version,
+            scope_dir_gen: mr.scope_dir_gen,
+            partdir_root_blk: mr.partdir_root_blk,
+            scope_dir_blk: mr.scope_dir_blk,
+            partdir_level: mr.partdir_level as u16,
+            nscopes: mr.nscopes as u16,
+            npartitions: mr.npartitions,
+            total_rows: mr.total_rows,
+            total_dead: mr.total_dead,
+            total_bytes: mr.total_bytes,
+            oldest_active_xid: mr.oldest_active_xid as u32,
+            meta_flags: mr.state_flags,
+            compat_flags: mr.common.compat_flags,
+            ro_compat_flags: mr.common.ro_compat_flags,
+            vm_all_visible_vblocks: mr.vm_all_visible_vblocks,
+            vm_all_frozen_vblocks: mr.vm_all_frozen_vblocks,
+            l0_count_plus_one: l0_plus_one,
+            vm_total_vblocks: mr.vm_total_vblocks,
+        }
     }
 }
 pub unsafe extern "C" fn sift_col_meta_recheck_version(rel: *mut sift_abi::HostRel) -> u64 {

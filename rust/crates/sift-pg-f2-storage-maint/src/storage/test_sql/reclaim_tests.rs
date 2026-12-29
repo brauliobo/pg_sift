@@ -55,9 +55,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
             sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), &mut stage_ptr, &mut eb),
             &eb,
         )?;
-        {
-            *stage_ptr.byte_add(600).cast::<c_int>() = 0
-        };
+        *stage_ptr.byte_add(600).cast::<c_int>() = 0;
         let sub_xid = pg_xact_ctx(0)?.sub_xid;
         let n = arg_i32(fcinfo, 1)?;
         let base = arg_i64(fcinfo, 2)?;
@@ -115,9 +113,7 @@ pub fn sql_f2_slab(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let mr = { mf_read_range(rel.raw(), lo.as_ptr(), ptr::null()) }?;
         let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| *mr.entries);
         if !mr.entries.is_null() {
-            {
-                pg_free(mr.entries)
-            };
+            pg_free(mr.entries);
         }
         let Some(e) = entry.filter(|e| e.part_id == part_id) else {
             return SqlRet::text("none");
@@ -208,9 +204,7 @@ pub fn sql_f2_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         let mr = { mf_read_range(rel.raw(), lo.as_ptr(), ptr::null()) }?;
         let entry = (mr.n > 0 && !mr.entries.is_null()).then(|| *mr.entries);
         if !mr.entries.is_null() {
-            {
-                pg_free(mr.entries)
-            };
+            pg_free(mr.entries);
         }
         let mut nrecs: c_int = 0;
         let mut npages: c_int = 0;
@@ -433,9 +427,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         cq.preds = &cpred;
         cq.npreds = 1;
         let mut est: SiftCardEst = zeroed();
-        {
-            sift_rs_card_estimate(card, &cq, &mut est)
-        };
+        sift_rs_card_estimate(card, &cq, &mut est);
         if est.exact_zero
             || (col0_flags & (CSTAT_HAS_RANGE | CSTAT_HAS_HIST))
                 != (CSTAT_HAS_RANGE | CSTAT_HAS_HIST)
@@ -449,9 +441,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         cpred2.has_hi = true;
         cpred2.hi = last_val / 2;
         cq.preds = &cpred2;
-        {
-            sift_rs_card_estimate(card, &cq, &mut est)
-        };
+        sift_rs_card_estimate(card, &cq, &mut est);
         if est.selectivity < 0.35 || est.selectivity > 0.65 {
             return Err(err_msg(format!(
                 "the sampled range selectivity is {}",

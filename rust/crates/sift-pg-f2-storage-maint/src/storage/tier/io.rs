@@ -346,18 +346,18 @@ unsafe fn resolve_file_obj<'a>(
     key: *const c_char,
     err: *mut SiftTierErrC,
 ) -> Result<(String, &'a str), c_int> {
-    let dir = file_be_dir(be);
-    let key_s = unsafe { opt_cstr(key) }.unwrap_or("");
-    let Some(path_s) = join_object_path(&dir, key_s) else {
-        return Err(unsafe {
-            write_tier_err(
+    unsafe {
+        let dir = file_be_dir(be);
+        let key_s = { opt_cstr(key) }.unwrap_or("");
+        let Some(path_s) = join_object_path(&dir, key_s) else {
+            return Err(write_tier_err(
                 err,
                 SIFT_TIER_E_ARG,
                 &format!("{key_s} is not an object name"),
-            )
-        });
-    };
-    Ok((path_s, key_s))
+            ));
+        };
+        Ok((path_s, key_s))
+    }
 }
 pub(crate) unsafe extern "C" fn sift_r3_file_head(
     be: *mut CTierBackend,
@@ -436,23 +436,25 @@ pub(crate) unsafe extern "C" fn sift_r3_file_del(
     key: *const c_char,
     err: *mut SiftTierErrC,
 ) -> c_int {
-    let (path_s, key_s) = match unsafe { resolve_file_obj(be, key, err) } {
-        Ok(v) => v,
-        Err(rc) => return rc,
-    };
-    if let Err(e) = fs::remove_file(&path_s)
-        && e.kind() != std::io::ErrorKind::NotFound
-    {
-        return unsafe {
-            write_tier_err(
-                err,
-                SIFT_TIER_E_IO,
-                &format!("deleting object {key_s}: {e}"),
-            )
+    unsafe {
+        let (path_s, key_s) = match { resolve_file_obj(be, key, err) } {
+            Ok(v) => v,
+            Err(rc) => return rc,
         };
+        if let Err(e) = fs::remove_file(&path_s)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            return {
+                write_tier_err(
+                    err,
+                    SIFT_TIER_E_IO,
+                    &format!("deleting object {key_s}: {e}"),
+                )
+            };
+        }
+        sync_parent_dir(Path::new(&path_s));
+        SIFT_TIER_OK
     }
-    sync_parent_dir(Path::new(&path_s));
-    SIFT_TIER_OK
 }
 pub(crate) unsafe fn sift_rs_tier_file_list(
     be: *mut CTierBackend,

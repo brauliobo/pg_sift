@@ -85,15 +85,11 @@ unsafe fn rowbuf_new_in_cx(
 ) -> Result<*mut CRowBuf, SiftError> {
     unsafe {
         let old = sift_r3_mcxt_current();
-        {
-            sift_r3_mcxt_switch(gcx)
-        };
+        sift_r3_mcxt_switch(gcx);
         let mut rb = ptr::null_mut();
         let r =
             call_host(|eb| sift_r3_rowbuf_new_named(spec, c"sift f2 rowbuf".as_ptr(), &mut rb, eb));
-        {
-            sift_r3_mcxt_switch(old)
-        };
+        sift_r3_mcxt_switch(old);
         r?;
         Ok(rb)
     }
@@ -120,18 +116,12 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
             };
             let old = sift_r3_mcxt_current();
             let write_cx = stor_mcxt_create(old, c"sift projection write".as_ptr(), 0)?;
-            {
-                sift_r3_mcxt_switch(write_cx)
-            };
+            sift_r3_mcxt_switch(write_cx);
             let inner = (|| -> Result<(), SiftError> {
                 if (*writer_slot).is_null() {
-                    {
-                        sift_r3_mcxt_switch(old)
-                    };
+                    sift_r3_mcxt_switch(old);
                     let pgen = new_gen_inner(index, 1)?;
-                    {
-                        *part_gen_slot = pgen
-                    };
+                    *part_gen_slot = pgen;
                     let mut w = ptr::null_mut();
                     {
                         sift_r3_part_rows_writer_open(
@@ -148,9 +138,7 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
                         sift_r3_mcxt_switch(write_cx);
                     }
                 }
-                {
-                    sift_rowbuf_sort(rows.cast(), spec.cast())
-                };
+                sift_rowbuf_sort(rows.cast(), spec.cast());
                 let mut moved = false;
                 {
                     sift_r3_rowbuf_cluster_ex(
@@ -175,9 +163,7 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
                 stor_mcxt_delete(write_cx);
             }
             inner?;
-            {
-                sift_rowbuf_free(rows.cast())
-            };
+            sift_rowbuf_free(rows.cast());
             sift_mem_release_os(budget as usize);
             let nr = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_r3_rowbuf_new_named(spec, c"sift f2 rowbuf".as_ptr(), output, eb)
@@ -211,9 +197,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
             let s1 = stor_store_info(base.store.cast(), 1);
             let base_spec = s1.kinds.cast::<CPartSpec>();
             let src = scope_alloc(size_of::<CPartDesc>(), false)?.cast::<CPartDesc>();
-            {
-                *src = *part_ptr.cast::<CPartDesc>()
-            };
+            *src = *part_ptr.cast::<CPartDesc>();
             if (u32::from((*src).flags) & SIFT_PART_FLAG_DV_SETTLED) == 0 {
                 {
                     (*src).dv_blk = INVALID_BLOCK_NUMBER;
@@ -227,9 +211,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                 predicate: pred.cast(),
                 ..ColumnProjection::new(6, 3, heap.cast())
             };
-            {
-                pr.project_result()?
-            };
+            pr.project_result()?;
             let mut remap: *mut c_void = ptr::null_mut();
             if s0.detail != 0 {
                 let opart = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
@@ -240,9 +222,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                     data: opart.cast(),
                     ..PartitionTier::new(2, 0, base.rel.cast())
                 };
-                {
-                    rmr.partition_result()?
-                };
+                rmr.partition_result()?;
                 remap = core::ptr::with_exposed_provenance_mut(rmr.value as usize);
             }
             let mut cur = ptr::null_mut();
@@ -258,9 +238,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
             }?;
             let mut want: *mut bool = ptr::null_mut();
             if !remap.is_null() {
-                {
-                    sift_proj_cursor_remap(cur, remap)
-                };
+                sift_proj_cursor_remap(cur, remap);
             } else {
                 let b_ncols = { (*base_spec).ncols } as usize;
                 want = scope_alloc(b_ncols.max(1), true)?.cast::<bool>();
@@ -291,13 +269,9 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                             relation: ((*pred).attrs).cast(),
                             ..Default::default()
                         };
-                        {
-                            br.inspect()
-                        };
+                        br.inspect();
                         if br.mode != 0 {
-                            {
-                                *want.add(c) = true
-                            };
+                            *want.add(c) = true;
                         }
                     }
                 }
@@ -312,9 +286,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
                         )
                     })
                 };
-                {
-                    sift_proj_cursor_columns(cur, want)
-                };
+                sift_proj_cursor_columns(cur, want);
             }
             let bpref = &*build_ptr.cast::<SiftDerivedBuildPrefix>();
             *source_out = src.cast();
@@ -353,9 +325,7 @@ pub unsafe fn sift_r3_pa_eval_row_try(
             pr.relation = pred.cast();
             pr.index = base.cast_mut().cast();
             pr.predicate = rb_ptr.cast_mut();
-            {
-                pr.project_result()?
-            };
+            pr.project_result()?;
             let pass = pr.result_code != 0;
             *pass_out = pass;
             if !pass {
@@ -429,13 +399,11 @@ pub unsafe fn sift_r3_pa_write_finish_try(
                 rec.link.derived_gen = part_gen;
                 let mut pd = core::mem::zeroed::<CPartDesc>();
                 { sift_r3_part_rows_writer_finish(part_writer.cast(), &mut pd) }?;
-                {
-                    ptr::copy_nonoverlapping(
-                        (&raw const pd).cast::<u8>(),
-                        (&raw mut rec.part).cast::<u8>(),
-                        312,
-                    )
-                };
+                ptr::copy_nonoverlapping(
+                    (&raw const pd).cast::<u8>(),
+                    (&raw mut rec.part).cast::<u8>(),
+                    312,
+                );
                 let guard = {
                     build_ptr
                         .byte_add(size_of::<SiftDerivedBuildPrefix>())
@@ -452,13 +420,9 @@ pub unsafe fn sift_r3_pa_write_finish_try(
             } else {
                 rec.link.src_gen = part.part_gen;
             }
-            {
-                sift_derived_append(build_ptr, &rec)
-            };
+            sift_derived_append(build_ptr, &rec);
             let mut er = ColumnProjection::new(6, 5, pred.cast());
-            {
-                er.project_result()?
-            };
+            er.project_result()?;
             {
                 sift_host_free(pred);
                 sift_host_free(source_ptr.cast_mut());
@@ -535,9 +499,7 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
             let cur = sift_r3_mcxt_current();
             if read_in.is_null() {
                 let cx = stor_mcxt_create(cur, c"sift proj part".as_ptr(), 0)?;
-                {
-                    sift_r3_mcxt_switch(cx)
-                };
+                sift_r3_mcxt_switch(cx);
                 let r = (|| -> Result<(), SiftError> {
                     let rd = proj_read_open_inner(rel, d.cast(), part_id)?;
                     let gcx = stor_mcxt_create(cx, c"sift proj granule".as_ptr(), 0)?;
@@ -548,9 +510,7 @@ pub unsafe fn sift_r3_proj_cursor_init_pg_try(
                     *owned_out = cx;
                     Ok(())
                 })();
-                {
-                    sift_r3_mcxt_switch(cur)
-                };
+                sift_r3_mcxt_switch(cur);
                 r?;
             } else {
                 let gcx = stor_mcxt_create(cur, c"sift proj granule".as_ptr(), 0)?;
@@ -590,13 +550,9 @@ pub unsafe fn sift_r3_proj_seek_try(
             let cap = sift_key_span_capacity(plan.cast(), ng);
             if read.marks.base.is_null() {
                 let mut cr = StorageAccess::new(2, 4, read_ptr.cast());
-                {
-                    cr.access_result()?
-                };
+                cr.access_result()?;
                 let old = sift_r3_mcxt_current();
-                {
-                    sift_r3_mcxt_switch(cr.result.cast())
-                };
+                sift_r3_mcxt_switch(cr.result.cast());
                 let mut len: u64 = 0;
                 let mut blob = ptr::null_mut();
                 let sres = call_host(|eb| {
@@ -609,9 +565,7 @@ pub unsafe fn sift_r3_proj_seek_try(
                         eb,
                     )
                 });
-                {
-                    sift_r3_mcxt_switch(old)
-                };
+                sift_r3_mcxt_switch(old);
                 sres?;
                 let merr = sift_key_marks_open(blob.cast(), len, ks.cast(), ng, &mut read.marks);
                 if !merr.is_null() {
@@ -643,13 +597,9 @@ pub unsafe fn sift_r3_proj_open_granule_try(
             let read = &*read_ptr.cast::<SiftProjRead>();
             let io = &mut *io_ptr.cast::<ProjIo>();
             let gd = &*read.dir.add(g as usize);
-            {
-                reset_mcxt(gcx)
-            };
+            reset_mcxt(gcx);
             let old = sift_r3_mcxt_current();
-            {
-                sift_r3_mcxt_switch(gcx)
-            };
+            sift_r3_mcxt_switch(gcx);
             let r = (|| -> Result<(), SiftError> {
                 let mut eb = SiftErrBuf::default();
                 let rec = sift_f2d_alloc_huge(gcx, gd.data_len as usize, false, &mut eb);
@@ -672,9 +622,7 @@ pub unsafe fn sift_r3_proj_open_granule_try(
                 }?;
                 Ok(())
             })();
-            {
-                sift_r3_mcxt_switch(old)
-            };
+            sift_r3_mcxt_switch(old);
             r?;
             let dvg: *const crate::f2::storage::l0::delvec::CDvGran = if read.dv.is_null() {
                 ptr::null()
@@ -700,9 +648,7 @@ unsafe fn proj_add_window(
     unsafe {
         let old = sift_r3_mcxt_current();
         let tmp = stor_mcxt_create(old, c"sift proj window".as_ptr(), 0)?;
-        {
-            sift_r3_mcxt_switch(tmp)
-        };
+        sift_r3_mcxt_switch(tmp);
         let nc = spec.ncols as usize;
         let mut ers = vec![core::mem::zeroed::<CExcReader>(); nc];
         let res = (|| -> Result<(), SiftError> {
@@ -790,9 +736,7 @@ unsafe fn proj_add_window(
                         eb,
                     )
                 })?;
-                {
-                    sift_r3_mcxt_switch(old)
-                };
+                sift_r3_mcxt_switch(old);
                 {
                     sift_r3_rowbuf_add(
                         rb,
@@ -805,16 +749,12 @@ unsafe fn proj_add_window(
                         ptr::null(),
                     )
                 }?;
-                {
-                    sift_r3_mcxt_switch(tmp)
-                };
+                sift_r3_mcxt_switch(tmp);
             }
             Ok(())
         })();
         for er in &mut ers {
-            {
-                sift_exc_reader_close(er)
-            };
+            sift_exc_reader_close(er);
         }
         {
             sift_r3_mcxt_switch(old);
@@ -910,9 +850,7 @@ pub unsafe fn sift_r3_proj_load_window_try(
             let (io, spec) = (&*io_ptr.cast::<ProjIo>(), &*spec_ptr.cast::<CPartSpec>());
             let rb = rowbuf_new_in_cx(gcx, spec)?;
             if use_point {
-                {
-                    proj_add_window(&io.view, spec, want, rb, usize::from(lo), usize::from(hi))?
-                };
+                proj_add_window(&io.view, spec, want, rb, usize::from(lo), usize::from(hi))?;
             } else {
                 {
                     sift_r3_rowbuf_add_granule_ex(

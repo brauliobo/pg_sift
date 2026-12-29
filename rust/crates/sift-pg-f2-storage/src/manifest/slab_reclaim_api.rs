@@ -41,27 +41,31 @@ pub static sift_fsm_recycle_counters: CAtomicFsmRecycleCounters = CAtomicFsmRecy
     dir_scans: AtomicU64::new(0),
 };
 unsafe fn ctx_info(c: *mut CFsmCtx) -> (*mut c_void, *const CRsRelLocator, u32, bool) {
-    let ctx = unsafe { &*c.cast::<CFsmCtx>() };
-    let loc = unsafe { sift_f2_pg_rel_locator(ctx.rel).cast::<CRsRelLocator>() };
-    let hw = unsafe { sift_fsm_high_water(c.cast::<CFsmCtx>()) };
-    (ctx.rel.cast(), loc, hw, ctx.keep_empty)
+    unsafe {
+        let ctx = &*c.cast::<CFsmCtx>();
+        let loc = sift_f2_pg_rel_locator(ctx.rel).cast::<CRsRelLocator>();
+        let hw = sift_fsm_high_water(c.cast::<CFsmCtx>());
+        (ctx.rel.cast(), loc, hw, ctx.keep_empty)
+    }
 }
 unsafe fn relocate_empty_chain_host(c: *mut c_void) -> bool {
-    let (rel, _, hw, _) = unsafe { ctx_info(c.cast()) };
-    let mut plan = CRsHostMovePlan {
-        owner_blk: u32::MAX,
-        prev_blk: 0,
-        target_start: 0,
-    };
     unsafe {
-        pg_result(rel.cast(), || {
-            sift_rs_fsm_plan_host_move(rel.cast(), hw, &mut plan)
-        });
+        let (rel, _, hw, _) = ctx_info(c.cast());
+        let mut plan = CRsHostMovePlan {
+            owner_blk: u32::MAX,
+            prev_blk: 0,
+            target_start: 0,
+        };
+        {
+            pg_result(rel.cast(), || {
+                sift_rs_fsm_plan_host_move(rel.cast(), hw, &mut plan)
+            });
+        }
+        if plan.owner_blk == u32::MAX {
+            return false;
+        }
+        pg_call_res(rel.cast(), || exec_host_move_rs(c.cast(), &plan))
     }
-    if plan.owner_blk == u32::MAX {
-        return false;
-    }
-    pg_call_res(rel.cast(), || unsafe { exec_host_move_rs(c.cast(), &plan) })
 }
 #[inline]
 fn note_dir_scan(scanned: bool) {
@@ -81,16 +85,18 @@ where
         *mut sift_abi::SiftErrBuf,
     ) -> sift_abi::SiftStatus,
 {
-    let mut nplan = 0u32;
-    let mut scanned = false;
-    let (rel, _, hw, _) = unsafe { ctx_info(c.cast()) };
     unsafe {
-        pg_rs_call(rel.cast(), |eb| {
-            f(rel.cast(), hw, &mut nplan, &mut scanned, eb)
-        });
+        let mut nplan = 0u32;
+        let mut scanned = false;
+        let (rel, _, hw, _) = ctx_info(c.cast());
+        {
+            pg_rs_call(rel.cast(), |eb| {
+                f(rel.cast(), hw, &mut nplan, &mut scanned, eb)
+            });
+        }
+        note_dir_scan(scanned);
+        (nplan, scanned)
     }
-    note_dir_scan(scanned);
-    (nplan, scanned)
 }
 unsafe fn exec_empty_plan(
     c: *mut c_void,

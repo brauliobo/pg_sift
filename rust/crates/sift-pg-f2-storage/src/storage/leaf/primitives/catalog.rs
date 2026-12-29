@@ -28,7 +28,6 @@ sift_pg_base::pg_status! {
     pub fn sift_pg_f2agg_pstrdup(p_0: *mut *mut core::ffi::c_char);
     pub(super) fn sift_pg_f2agg_make_string(p_0: *mut *mut core::ffi::c_char, b_0: bool);
     pub(super) fn sift_pg_f2agg_make_bool_const(p_0: *mut *mut PgNode, b_0: bool, b_1: bool);
-    pub(super) fn sift_pg_f2agg_make_null_const(p_0: *mut *mut Const, w_1: u32);
     pub fn sift_pg_f2agg_try_index_open_nowait(p_0: *mut *mut c_void, w_1: u32, s_0: i32, b_0: *mut bool);
     #[link_name = "sift_pg_table_close"]
     pub fn sift_pg_f2agg_table_close(p_0: *mut HostRel, s_0: i32);
@@ -44,8 +43,11 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_pg_f2agg_oid_is_valid_21_6(p_0: *mut core::ffi::c_char, p_1: *mut core::ffi::c_char, w_0: *mut u32);
     pub(super) fn sift_pg_f2agg_pgstat_count_index_scan(p_0: *mut HostRel);
     pub(super) fn sift_pg_f2agg_tuple_desc_attr(p_0: *mut *mut sift_abi::PgTupleDesc, w_0: *mut u32, s_0: *mut i32, s_1: *mut i32, b_0: *mut bool, b_1: *mut bool, b_2: *mut bool);
-    pub(super) fn sift_pg_f2agg_relation_get_index_list(p_0: *mut *mut HostRel);
     pub(super) fn sift_pg_f2agg_f2_store_open(p_0: *mut *mut HostRel, p_1: *mut *mut SiftColSchema, p_2: *mut *mut i32, p_3: *mut *mut c_void, p_4: *mut *mut bool, p_5: *mut *mut u16, p_6: *mut *mut SiftColRel, w_0: *mut u32, s_0: *mut i32, s_1: *mut i32, b_0: *mut bool, b_1: *mut bool, b_2: *mut bool);
+}
+
+unsafe extern "C" {
+    fn makeNullConst(consttype: u32, consttypmod: i32, constcollid: u32) -> *mut Const;
 }
 
 #[inline]
@@ -81,6 +83,8 @@ sift_pg_base::pg_try_status_fns! {
     pub(super) sift_pg_f2agg_try_index_open(p_0: *mut *mut HostRel, w_1: u32, s_0: i32) => *p_0 = server::try_index_open(w_1, s_0);
     pub sift_pg_f2agg_get_rel_name(p_0: *mut *mut c_void, w_1: u32) => *p_0 = externs::get_rel_name(w_1).cast();
     pub(super) sift_pg_f2agg_get_atttype(w_0: *mut u32, w_1: u32, s_0: i32) => *w_0 = externs::get_atttype(w_1, s_0 as i16);
+    pub(super) sift_pg_f2agg_make_null_const(p_0: *mut *mut Const, w_1: u32) => *p_0 = makeNullConst(w_1, -1, 0);
+    pub(super) sift_pg_f2agg_relation_get_index_list(p_0: *mut *mut HostRel) => *p_0 = externs::RelationGetIndexList(*p_0).cast();
 }
 
 sift_pg_base::pg_plain_fns! {

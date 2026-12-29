@@ -42,13 +42,6 @@ typedef struct F2tByteaDatum
 	uint64 length_or_datum;
 } F2tByteaDatum;
 extern SiftStatus sift_f2t_bytea_datum(F2tByteaDatum *c, SiftErrBuf *err);
-typedef struct F2tIntegerArray
-{
-	void *values;
-	int64 count;
-	uint64 datum;
-} F2tIntegerArray;
-extern SiftStatus sift_f2t_integer_array(F2tIntegerArray *c, SiftErrBuf *err);
 typedef struct F2tRecordDatum
 {
 	void *fcinfo;
@@ -115,13 +108,6 @@ typedef struct F2tTransaction
 	uint64 sub_xid;
 } F2tTransaction;
 extern SiftStatus sift_f2t_transaction(F2tTransaction *c, SiftErrBuf *err);
-typedef struct F2tMemoryContext
-{
-	void *context;
-	void *name;
-	int64 action;
-} F2tMemoryContext;
-extern SiftStatus sift_f2t_memory_context(F2tMemoryContext *c, SiftErrBuf *err);
 typedef struct F2tCString
 {
 	void *text;

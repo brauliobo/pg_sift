@@ -11,11 +11,10 @@ use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::common::{check_eb, pg_mcxt_delete, pg_mcxt_reset, pg_rs_call_out};
 use crate::f2::storage::root::pg_prims::sift_f2_pg_check_interrupts_try;
 use crate::guard::run_ffi;
-use crate::host::sift_horizon_vacuum_reading;
-use crate::host::sift_maint_standby_streams;
-use crate::host::sift_mem_budget_bytes;
-use crate::host::sift_progress_step;
-use crate::host::sift_worker_paced;
+use crate::host::{
+    sift_horizon_vacuum_reading, sift_maint_standby_streams, sift_mem_budget_bytes,
+    sift_progress_step, sift_worker_paced,
+};
 
 use super::collect::{sample_tail, tail_collect, tail_rehome_manifest, tail_relist};
 use super::move_ops::tail_move_pieces;
@@ -323,8 +322,7 @@ impl Host for RehomeHost {
             pg_mcxt_delete(move_cx);
 
             hres?;
-            let st = sift_f2s3_tail_rehome_packed_try(self.rel, cut, &self.tail, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            sift_f2s3_tail_rehome_packed_try(self.rel, cut, &self.tail)?;
             Ok(())
         }
     }
@@ -418,15 +416,19 @@ impl Host for RehomeHost {
 }
 
 pub(super) unsafe fn run_rehome_impl(rel: *mut HostRel) -> Result<(bool, bool), SiftError> {
-    // SAFETY: testing phase counter (`rehome_run_visits`).
-    unsafe { sift_f2s3_tail_visit(7) };
-    let pass = unsafe { sift_f2s3_tail_mcxt_current() };
-    let mut host = unsafe { RehomeHost::new(rel, pass) };
-    // SAFETY: `sift_rehome_stats` is backend-local global.
-    let stats: &mut Stats = unsafe { &mut *sift_f2s3_tail_stats_ptr() };
-    let mut skipped = false;
-    let done = rehome::run(&mut host, stats, &mut skipped)?;
-    Ok((done, skipped))
+    unsafe {
+        // SAFETY: testing phase counter (`rehome_run_visits`).
+        {
+            sift_f2s3_tail_visit(7)
+        };
+        let pass = sift_f2s3_tail_mcxt_current();
+        let mut host = RehomeHost::new(rel, pass);
+        // SAFETY: `sift_rehome_stats` is backend-local global.
+        let stats: &mut Stats = &mut *sift_f2s3_tail_stats_ptr();
+        let mut skipped = false;
+        let done = rehome::run(&mut host, stats, &mut skipped)?;
+        Ok((done, skipped))
+    }
 }
 
 /// # Safety

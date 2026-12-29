@@ -483,10 +483,8 @@ pub unsafe fn sift_r3_gb_pin_build_try(
                         };
                         cmr.target = cx.cast();
                         cmr.partition_result()?;
-                        {
-                            *pin.add(PIN_COL_MAP).cast::<*mut c_void>() =
-                                core::ptr::with_exposed_provenance_mut(cmr.value as usize)
-                        };
+                        *pin.add(PIN_COL_MAP).cast::<*mut c_void>() =
+                            core::ptr::with_exposed_provenance_mut(cmr.value as usize);
                     }
                     let ng = part_ngranules(part.cast());
                     let mut tmin = u64::MAX;
@@ -529,22 +527,24 @@ pub unsafe fn sift_r3_gb_rel_key_info(
     relid_out: &mut u32,
     shash_out: &mut u32,
 ) {
-    let mut loc = CRelFileLocator {
-        spc_oid: 0,
-        db_oid: 0,
-        rel_number: 0,
-    };
-    let ri = unsafe { stor_rel_info(rel, (&raw mut loc).cast()) };
-    let shash = if store.is_null() {
-        0
-    } else {
-        unsafe { stor_store_info(store, 0).oid }
-    };
-    *spc_out = loc.spc_oid;
-    *db_out = loc.db_oid;
-    *relnum_out = loc.rel_number;
-    *relid_out = ri.block;
-    *shash_out = shash;
+    unsafe {
+        let mut loc = CRelFileLocator {
+            spc_oid: 0,
+            db_oid: 0,
+            rel_number: 0,
+        };
+        let ri = stor_rel_info(rel, (&raw mut loc).cast());
+        let shash = if store.is_null() {
+            0
+        } else {
+            stor_store_info(store, 0).oid
+        };
+        *spc_out = loc.spc_oid;
+        *db_out = loc.db_oid;
+        *relnum_out = loc.rel_number;
+        *relid_out = ri.block;
+        *shash_out = shash;
+    }
 }
 pub unsafe fn sift_r3_gb_stats_pin(hit: bool) {
     let mut r = StoreLayout {

@@ -101,14 +101,16 @@ fn col_op_of(cmp: c_int) -> c_int {
     }
 }
 pub unsafe fn sift_r3_gpu_init_stringinfo(si: *mut c_void) {
-    let mut r = StorageAccess {
-        kind: 8,
-        ..Default::default()
-    };
-    r.context = si.cast();
-    let mut eb = SiftErrBuf::zero();
-    if unsafe { r.open(&mut eb) } != SiftStatus::Ok {
-        unsafe { ptr::write_bytes(si.cast::<u8>(), 0, 24) };
+    unsafe {
+        let mut r = StorageAccess {
+            kind: 8,
+            ..Default::default()
+        };
+        r.context = si.cast();
+        let mut eb = SiftErrBuf::zero();
+        if { r.open(&mut eb) } != SiftStatus::Ok {
+            ptr::write_bytes(si.cast::<u8>(), 0, 24);
+        }
     }
 }
 pub unsafe fn sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut CR3GpuQueryView) {
@@ -682,10 +684,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                 };
                 cr.buffer_result()?;
                 if cr.mode != 0 {
-                    {
-                        *why_out =
-                            c"the part has column deltas on a column the query reads".as_ptr()
-                    };
+                    *why_out = c"the part has column deltas on a column the query reads".as_ptr();
                     ok = false;
                 }
             }
@@ -713,10 +712,8 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                         *phys_arr.add(l as usize)
                     } < 0
                     {
-                        {
-                            *why_out = c"the part was written before a column was added or changed"
-                                .as_ptr()
-                        };
+                        *why_out =
+                            c"the part was written before a column was added or changed".as_ptr();
                         ok = false;
                         break;
                     }
@@ -734,10 +731,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                         )
                     })?;
                     if pd.is_null() {
-                        {
-                            *why_out =
-                                c"a text column of the part has no dictionary of codes".as_ptr()
-                        };
+                        *why_out = c"a text column of the part has no dictionary of codes".as_ptr();
                         ok = false;
                         break;
                     }

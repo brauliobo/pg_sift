@@ -129,41 +129,43 @@ pub unsafe fn sift_rs_bw_walk_partdir(
     out_ok: *mut bool,
     out_why: *mut *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    let (Some(e_dst), Some(n_dst), Some(ok_dst), Some(why_dst)) = (
-        unsafe { out_entries.as_mut() },
-        unsafe { out_n.as_mut() },
-        unsafe { out_ok.as_mut() },
-        unsafe { out_why.as_mut() },
-    ) else {
-        return Err(SiftError::invalid("sift_rs_bw_walk_partdir: null output"));
-    };
-    match walk_partdir_all(root_blk, root_level, nblocks, |blk| read_raw_page(rel, blk))? {
-        Ok(mut walked) => {
-            for b in walked.dir_blks {
-                unsafe { bw_emit_blk_inner(emit_ctx, dir_kind, 0, b, 1) };
+    unsafe {
+        let (Some(e_dst), Some(n_dst), Some(ok_dst), Some(why_dst)) = (
+            out_entries.as_mut(),
+            out_n.as_mut(),
+            out_ok.as_mut(),
+            out_why.as_mut(),
+        ) else {
+            return Err(SiftError::invalid("sift_rs_bw_walk_partdir: null output"));
+        };
+        match walk_partdir_all(root_blk, root_level, nblocks, |blk| read_raw_page(rel, blk))? {
+            Ok(mut walked) => {
+                for b in walked.dir_blks {
+                    bw_emit_blk_inner(emit_ctx, dir_kind, 0, b, 1);
+                }
+                walked.entries.shrink_to_fit();
+                let len = walked.entries.len();
+                let p = if len == 0 {
+                    ptr::null_mut()
+                } else {
+                    let raw = walked.entries.as_mut_ptr();
+                    core::mem::forget(walked.entries);
+                    raw
+                };
+                *e_dst = p;
+                *n_dst = len as i32;
+                *ok_dst = true;
+                *why_dst = ptr::null();
             }
-            walked.entries.shrink_to_fit();
-            let len = walked.entries.len();
-            let p = if len == 0 {
-                ptr::null_mut()
-            } else {
-                let raw = walked.entries.as_mut_ptr();
-                core::mem::forget(walked.entries);
-                raw
-            };
-            *e_dst = p;
-            *n_dst = len as i32;
-            *ok_dst = true;
-            *why_dst = ptr::null();
+            Err(why) => {
+                *e_dst = ptr::null_mut();
+                *n_dst = 0;
+                *ok_dst = false;
+                *why_dst = cstr_of_walk_why(why);
+            }
         }
-        Err(why) => {
-            *e_dst = ptr::null_mut();
-            *n_dst = 0;
-            *ok_dst = false;
-            *why_dst = cstr_of_walk_why(why);
-        }
+        Ok(())
     }
-    Ok(())
 }
 pub unsafe fn sift_rs_bw_free_entries(ptr: *mut SiftPartitionEntry, n: i32) {
     if !ptr.is_null() && n > 0 {

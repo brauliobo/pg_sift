@@ -14,8 +14,10 @@ use sift_abi::handles::{SiftDynPart, SiftDynZone, SiftGranuleView};
 use sift_host::SiftError;
 #[inline]
 unsafe fn sift_dyn_part_stats(p: *const SiftDynPart) -> CSiftDynStats {
-    let s = unsafe { crate::f2::storage::root::api::sift_dyn_part_stats(p.cast()) };
-    unsafe { ptr::read((&raw const s)) }
+    unsafe {
+        let s = crate::f2::storage::root::api::sift_dyn_part_stats(p.cast());
+        ptr::read((&raw const s))
+    }
 }
 #[inline]
 unsafe fn sift_dyn_subcol_zone(p: *const SiftDynPart, subcol: c_int, g: u32) -> *const SiftDynZone {
@@ -24,8 +26,7 @@ unsafe fn sift_dyn_subcol_zone(p: *const SiftDynPart, subcol: c_int, g: u32) -> 
 use crate::f2::storage::build::scan::op_dispatch::{
     sift_dict_pred_prepare, sift_fsst_pred_prepare, sift_part_dict_load,
 };
-use crate::host::sift_cfilt_compile;
-use crate::host::sift_granule_filter_compressed_live_ex;
+use crate::host::{sift_cfilt_compile, sift_granule_filter_compressed_live_ex};
 #[inline]
 unsafe fn sift_granule_exc_payload(
     v: *const SiftGranuleView,
@@ -35,8 +36,7 @@ unsafe fn sift_granule_exc_payload(
 ) -> *const c_char {
     unsafe { crate::host::sift_granule_exc_payload(v.cast(), col, i, len) }
 }
-use crate::host::sift_granule_str_codes;
-use crate::host::sift_granule_tags;
+use crate::host::{sift_granule_str_codes, sift_granule_tags};
 pub(super) fn active_filters(
     filter: *mut SiftLazyFilter,
     active: *mut u64,

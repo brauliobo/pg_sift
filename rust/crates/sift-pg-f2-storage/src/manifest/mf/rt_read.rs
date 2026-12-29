@@ -178,8 +178,8 @@ pub fn read_dir_buf(
     )?;
     #[cfg(feature = "testing")]
     unsafe {
-        sift_test_manifest_dir_visits += 1
-    };
+        sift_test_manifest_dir_visits += 1;
+    }
     unsafe { sift_rs_mf_validate_dir_page(img.as_ptr(), blk, level) }?;
     Ok(img)
 }
@@ -516,8 +516,8 @@ pub unsafe extern "C" fn sift_manifest_find_entry_ver(
     out: *mut SiftPartitionEntry,
     ver_out: *mut u64,
 ) -> bool {
-    let ver = unsafe { sift_manifest_find_key_ver(rel, key_lo, out) };
     unsafe {
+        let ver = sift_manifest_find_key_ver(rel, key_lo, out);
         sift_pg_base::guard::write_opt(ver_out, ver);
         (*out).part_id == part_id
     }

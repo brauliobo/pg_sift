@@ -44,8 +44,7 @@ use sift_abi::{HostMemCtx, HostRel};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_manifest::wire::{SiftColDeltaAnchor, SiftPartDesc, SiftPartitionEntry};
 use sift_pg_base::abi::engine::CSiftVis;
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 pub unsafe extern "C" fn sift_col_delta_batch_add(
     b: *mut CSiftColDeltaBatch,
     next: u64,

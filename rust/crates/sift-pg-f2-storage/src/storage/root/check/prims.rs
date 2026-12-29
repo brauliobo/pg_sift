@@ -303,8 +303,8 @@ pub(crate) unsafe fn sift_f2s3_chk_blocks_fsm_prep_try(
         sift_fsm_names_all_extents, sift_fsm_sweep_due, sweep_orphans_inner,
     };
     unsafe {
-        let mut xid_unass = false;
-        let ro = sift_chk_read_only(&mut xid_unass);
+        let xid_unass = sift_pg_base::pg::externs::sift_xid_unassignable();
+        let ro = XactReadOnly;
         let mut leaks = false;
         if !ro {
             meta_pool_drain_inner(rel)?;
@@ -328,7 +328,9 @@ sift_pg_base::pg_extern! {
     pub(crate) fn sift_f2s3_chk_par_env(rel: *mut HostRel, max_workers: *mut c_int, can_par: *mut bool, limit_out: *mut u32);
     pub(crate) fn sift_f2s3_chk_heap_close(heap: *mut HostRel, snap: *mut sift_abi::HostSnap, moves: *mut SiftCdiValidation);
     pub(crate) fn sift_f2s3_chk_blocks_notice(rel: *mut HostRel, what: *const c_char, why: *const c_char);
-    fn sift_chk_read_only(xid_unassignable: *mut bool) -> bool;
+}
+unsafe extern "C" {
+    static XactReadOnly: bool;
 }
 #[inline]
 pub(crate) unsafe fn sift_f2s3_chk_blocks_unlock(rel: *mut HostRel, held: bool) {
@@ -339,8 +341,21 @@ pub(crate) unsafe fn sift_f2s3_chk_blocks_unlock(rel: *mut HostRel, held: bool) 
         }
     }
 }
+pub unsafe extern "C" fn sift_f2s3_chk_mcxt_create_try(
+    name: *const c_char,
+    out: *mut *mut sift_abi::HostMemCtx,
+    err: *mut SiftErrBuf,
+) -> SiftStatus {
+    unsafe {
+        crate::guard::run_ffi(err, || {
+            sift_pg_base::pg::pg_try_call(|| {
+                *out =
+                    crate::host::sift_mem_allocset_create(sift_pg_base::pg::mcxt_current(), name);
+            })
+        })
+    }
+}
 sift_pg_base::pg_status! {
-    pub fn sift_f2s3_chk_mcxt_create_try(name: *const c_char, out: *mut *mut sift_abi::HostMemCtx);
     pub(crate) fn sift_f2s3_chk_store_info_try(rel: *mut HostRel, spec_out: *mut *const CSiftPartSpec, read_wide_out: *mut Option<ReadWideBlob>);
     pub(crate) fn sift_f2s3_chk_visit_wide_try(rel: *mut HostRel, read_wide_fn: ReadWideBlob, v: *const CGranuleView, col: c_int, nrows: c_int);
     pub(crate) fn sift_f2s3_chk_par_run_try(rel: *mut HostRel, units: *const c_void, nunits: u32, unit_sz: usize, nworkers: c_int, counts_out: *mut ChkKeyCounts, ran_out: *mut bool);

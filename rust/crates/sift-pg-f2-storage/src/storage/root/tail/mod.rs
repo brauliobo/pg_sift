@@ -433,10 +433,12 @@ pub unsafe extern "C" fn sift_tail_pick(
     min_gap: u32,
     out: *mut Pick,
 ) -> bool {
-    let sl = unsafe { opt_slice(span, usize::try_from(n).unwrap_or(0)) };
-    let (pick, found) = tail_plan::pick(sl, hw, free_blocks, min_gap);
-    unsafe { *out = pick };
-    found
+    unsafe {
+        let sl = opt_slice(span, usize::try_from(n).unwrap_or(0));
+        let (pick, found) = tail_plan::pick(sl, hw, free_blocks, min_gap);
+        *out = pick;
+        found
+    }
 }
 pub unsafe extern "C" fn sift_tail_pick_cut(
     span: *const Span,

@@ -223,15 +223,11 @@ pub unsafe fn sift_f2d_dyn_deserialize_in_try(
     unsafe {
         *out_ptr = ptr::null_mut();
         let old = sift_r3_mcxt_current();
-        {
-            sift_r3_mcxt_switch(cx.cast())
-        };
+        sift_r3_mcxt_switch(cx.cast());
         let mut r = PartitionTier::new(12, 1, buf.cast_mut().cast());
         r.value = len;
         let result = r.read_result();
-        {
-            sift_r3_mcxt_switch(old)
-        };
+        sift_r3_mcxt_switch(old);
         result?;
         *out_ptr = r.partition;
         Ok(())
@@ -345,8 +341,10 @@ pub unsafe fn sift_f2d_meta_read_tail_inline_uncached_try(
             db_oid: 0,
             rel_number: 0,
         };
-        unsafe { sift_f2d_rel_locator(rel, &mut loc) };
-        unsafe { sift_col_meta_plan_put_page((&raw const loc), pg) };
+        unsafe {
+            sift_f2d_rel_locator(rel, &mut loc);
+            sift_col_meta_plan_put_page((&raw const loc), pg)
+        };
         if !tail_len_out.is_null() {
             unsafe { *tail_len_out = tlen };
         }
@@ -460,13 +458,11 @@ unsafe fn diff_shred(
                 let cell = &mut *cells.add(c);
                 if !cell.s.is_null() && !cell.isnull && cell.xp.is_null() {
                     let copy = stor_mcxt_alloc_zero(rowcxt, (cell.slen as usize).max(1))?;
-                    {
-                        ptr::copy_nonoverlapping(
-                            cell.s.cast::<u8>(),
-                            copy.cast::<u8>(),
-                            cell.slen as usize,
-                        )
-                    };
+                    ptr::copy_nonoverlapping(
+                        cell.s.cast::<u8>(),
+                        copy.cast::<u8>(),
+                        cell.slen as usize,
+                    );
                     cell.s = copy.cast();
                 }
             }
@@ -474,13 +470,11 @@ unsafe fn diff_shred(
                 let cell = &mut *(*elem.add(c)).add(j);
                 if !cell.s.is_null() && !cell.isnull && cell.xp.is_null() {
                     let copy = stor_mcxt_alloc_zero(rowcxt, (cell.slen as usize).max(1))?;
-                    {
-                        ptr::copy_nonoverlapping(
-                            cell.s.cast::<u8>(),
-                            copy.cast::<u8>(),
-                            cell.slen as usize,
-                        )
-                    };
+                    ptr::copy_nonoverlapping(
+                        cell.s.cast::<u8>(),
+                        copy.cast::<u8>(),
+                        cell.slen as usize,
+                    );
                     cell.s = copy.cast();
                 }
             }
@@ -496,9 +490,7 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
 ) -> Result<(), SiftError> {
     unsafe {
         let env = &*env_ptr;
-        {
-            ptr::write_bytes(res, 0, 1)
-        };
+        ptr::write_bytes(res, 0, 1);
         let mut ov = [0usize; INDEX_MAX_KEYS];
         let mut nv = [0usize; INDEX_MAX_KEYS];
         let mut on = [false; INDEX_MAX_KEYS];
@@ -518,9 +510,7 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
         let old_in = extract(oldt, &mut ov, &mut on)?;
         let new_in = extract(newt, &mut nv, &mut nn)?;
         let pred = sift_f2_pred_move(old_in, new_in);
-        {
-            (*res).pred = pred
-        };
+        (*res).pred = pred;
         if pred == SIFT_PRED_BOTH {
             let natts = stor_rel_info(env.index, ptr::null_mut()).count;
             let mut atts = [CSiftF2AttDesc {
@@ -537,14 +527,10 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                 att_is_jsonb[a] = ai.oid == JSONBOID;
             }
             let changed = sift_f2_att_diff(&atts[..natts as usize], &ov, &on, &nv, &nn);
-            {
-                (*res).nchanged_atts = changed.count_ones() as c_int
-            };
+            (*res).nchanged_atts = changed.count_ones() as c_int;
             if changed != 0 {
                 let mut rcr = StorageAccess::new(11, 0, env.index.cast());
-                {
-                    rcr.open_result()?
-                };
+                rcr.open_result()?;
                 let rowcxt = rcr.result;
                 let f = &*env.f;
                 let nc_n = f.ncols as usize;
@@ -609,17 +595,13 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
                         &mut *res,
                     )
                 };
-                {
-                    reset_mcxt(rowcxt.cast())
-                };
+                reset_mcxt(rowcxt.cast());
                 fin_res?;
             }
         }
         if !env.direct {
             let mut rr = StorageAccess::new(3, 0, env.estate.cast());
-            {
-                rr.open_result()?
-            };
+            rr.open_result()?;
         }
         Ok(())
     }

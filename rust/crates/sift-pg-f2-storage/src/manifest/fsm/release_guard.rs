@@ -267,22 +267,24 @@ pub unsafe fn sift_rs_uncommitted_guard_track_blocks(
     blks: *const u32,
     n: c_int,
 ) -> Result<(), sift_host::SiftError> {
-    let blk_slice = unsafe {
-        if g.is_null() || blks.is_null() || n <= 0 || !(*g).armed {
-            return Ok(());
+    unsafe {
+        let blk_slice = {
+            if g.is_null() || blks.is_null() || n <= 0 || !(*g).armed {
+                return Ok(());
+            }
+            core::slice::from_raw_parts(blks, n as usize)
+        };
+        for &blk in blk_slice {
+            if blk != INVALID_BLOCK_NUMBER {
+                let e = CSiftExtent {
+                    start: blk,
+                    nblocks: 1,
+                };
+                sift_rs_uncommitted_guard_track_extents(g, &e, 1)?;
+            }
         }
-        core::slice::from_raw_parts(blks, n as usize)
-    };
-    for &blk in blk_slice {
-        if blk != INVALID_BLOCK_NUMBER {
-            let e = CSiftExtent {
-                start: blk,
-                nblocks: 1,
-            };
-            unsafe { sift_rs_uncommitted_guard_track_extents(g, &e, 1)? };
-        }
+        Ok(())
     }
-    Ok(())
 }
 pub unsafe extern "C" fn sift_rs_uncommitted_guard_track_part(
     g: *mut CSiftUncommittedGuard,

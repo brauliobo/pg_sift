@@ -214,7 +214,6 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s3_hp_tuplesort_put_try(ordered: *mut Tuplesortstate, val: i64);
     #[link_name = "sift_pg_tuplesort_perform"]
     pub(super) fn sift_f2s3_hp_tuplesort_sort_try(ordered: *mut Tuplesortstate);
-    pub(super) fn sift_f2s3_hp_tuplesort_reset_try(ordered: *mut Tuplesortstate);
     pub(super) fn sift_f2s3_hp_tuplesort_next_try(ordered: *mut Tuplesortstate, has_out: *mut bool, val_out: *mut i64);
     pub(super) fn sift_f2s3_hp_vm_check_try(heap: *mut HostRel, blk: u32, vm_buf_inout: *mut c_int, visible_out: *mut bool);
     pub(super) fn sift_f2s3_hp_ended_try(heap: *mut HostRel, tid: u64, xmin_out: *mut u32, cmin_out: *mut u32, del_out: *mut PendDelRecC, ended_out: *mut bool);
@@ -223,4 +222,10 @@ sift_pg_base::pg_status! {
     pub(super) fn sift_f2s3_hp_apply_batch_try(apply: DeadBatchFn, arg: *mut c_void, hits: *const ProbeDeadHitC, nhits: c_int);
     pub(super) fn sift_f2s3_wr_aminsert_try(index: *mut HostRel, values: *mut u64, isnull: *mut bool, heap_tid: *mut sift_abi::ffi::CItemPointerData, heap: *mut HostRel, check_unique: c_int, index_unchanged: bool, index_info: *mut sift_abi::PgIndexInfo, ret_out: *mut bool);
     pub(super) fn sift_f2s3_wr_amvacuumcleanup_try(info: *mut IndexVacuumInfo, stats: *mut IndexBulkDeleteResult, res_out: *mut *mut IndexBulkDeleteResult);
+}
+unsafe extern "C" {
+    fn tuplesort_reset(state: *mut Tuplesortstate);
+}
+sift_pg_base::pg_try_status_fns! {
+    pub(super) sift_f2s3_hp_tuplesort_reset_try(ordered: *mut Tuplesortstate) => tuplesort_reset(ordered);
 }

@@ -114,46 +114,50 @@ unsafe fn setup_target(
     heap: *mut HostRel,
     t: &mut TrackTargetRs,
 ) -> Result<(), sift_host::SiftError> {
-    let mut c = leaf::RootTrackTarget::default();
     unsafe {
-        crate::guard::call_host(|eb| {
-            leaf::f2r_track_target(
-                cx,
-                idx.cast(),
-                heap,
-                t.index_att.as_mut_ptr(),
-                t.heap_att.as_mut_ptr(),
-                &mut c,
+        let mut c = leaf::RootTrackTarget::default();
+        {
+            crate::guard::call_host(|eb| {
+                leaf::f2r_track_target(
+                    cx,
+                    idx.cast(),
+                    heap,
+                    t.index_att.as_mut_ptr(),
+                    t.heap_att.as_mut_ptr(),
+                    &mut c,
+                    eb,
+                )
+            })
+        }?;
+        t.index = c.index_oid;
+        let spec = c.spec;
+        let st = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(
+                idx,
+                spec.cast(),
+                output,
                 eb,
             )
-        })
-    }?;
-    t.index = c.index_oid;
-    let spec = c.spec;
-    let st = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        crate::f2::storage::l0::ops::stage::stage_exports::sift_r3_stage_get(
-            idx,
-            spec.cast(),
-            output,
-            eb,
-        )
-    })?;
-    t.stage = st;
-    t.cells = c.cells;
-    t.direct = c.direct;
-    t.plain = c.plain;
-    t.journal_att = c.journal_att;
-    if !t.plain {
-        let mut e = leaf::RootPrepareTrack::default();
-        unsafe {
-            crate::guard::call_host(|eb| leaf::f2r_prepare_track(cx, idx.cast(), heap, &mut e, eb))
-        }?;
-        t.info = e.info;
-        t.estate = e.estate;
-        t.slot = e.slot;
-        t.pred = e.pred.cast();
+        })?;
+        t.stage = st;
+        t.cells = c.cells;
+        t.direct = c.direct;
+        t.plain = c.plain;
+        t.journal_att = c.journal_att;
+        if !t.plain {
+            let mut e = leaf::RootPrepareTrack::default();
+            {
+                crate::guard::call_host(|eb| {
+                    leaf::f2r_prepare_track(cx, idx.cast(), heap, &mut e, eb)
+                })
+            }?;
+            t.info = e.info;
+            t.estate = e.estate;
+            t.slot = e.slot;
+            t.pred = e.pred.cast();
+        }
+        Ok(())
     }
-    Ok(())
 }
 unsafe fn extract_leaf_call(
     t: &TrackTargetRs,

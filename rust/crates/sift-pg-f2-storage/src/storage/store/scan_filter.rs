@@ -187,20 +187,20 @@ unsafe extern "C" fn store_gf_eval(
     active: *mut u64,
     nactive: *mut u32,
 ) -> bool {
-    let gf = unsafe { &*(ctx.cast::<StoreGranFilter>()) };
-    let r = unsafe { &mut *(*gf.p).r };
-    let mut mask = [0u64; SIFT_DV_MASK_WORDS + 2];
-    let mut recheck = [0u64; SIFT_DV_MASK_WORDS + 2];
-    let Ok((op_status, op_recheck_needed)) = crate::storage::store::filter::filter_compressed(
-        unsafe { (&raw const (*gf.gb).view).cast_mut().cast() },
-        unsafe { r.cf.add(slot as usize).cast() },
-        active.cast(),
-        mask.as_mut_ptr().cast(),
-        recheck.as_mut_ptr().cast(),
-    ) else {
-        return false;
-    };
     unsafe {
+        let gf = &*(ctx.cast::<StoreGranFilter>());
+        let r = &mut *(*gf.p).r;
+        let mut mask = [0u64; SIFT_DV_MASK_WORDS + 2];
+        let mut recheck = [0u64; SIFT_DV_MASK_WORDS + 2];
+        let Ok((op_status, op_recheck_needed)) = crate::storage::store::filter::filter_compressed(
+            (&raw const (*gf.gb).view).cast_mut().cast(),
+            r.cf.add(slot as usize).cast(),
+            active.cast(),
+            mask.as_mut_ptr().cast(),
+            recheck.as_mut_ptr().cast(),
+        ) else {
+            return false;
+        };
         sift_f2_cfilt_apply_res(
             op_status as u32,
             mask.as_mut_ptr(),

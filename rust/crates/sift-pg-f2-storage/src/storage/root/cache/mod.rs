@@ -130,12 +130,14 @@ use self::prims::{
 };
 #[inline]
 pub(crate) unsafe fn ensure_lifecycle(s: *mut CSiftPlanSnapshot) -> u64 {
-    let sr = unsafe { &mut *s };
-    if sr.lifecycle_id == 0 {
-        let cx = if !sr.cx.is_null() { sr.cx } else { s.cast() };
-        sr.lifecycle_id = unsafe { sift_rs_plan_cache_register(cx.cast()) };
+    unsafe {
+        let sr = &mut *s;
+        if sr.lifecycle_id == 0 {
+            let cx = if !sr.cx.is_null() { sr.cx } else { s.cast() };
+            sr.lifecycle_id = sift_rs_plan_cache_register(cx.cast());
+        }
+        sr.lifecycle_id
     }
-    sr.lifecycle_id
 }
 #[inline]
 fn sync_lifecycle(sr: &mut CSiftPlanSnapshot, st: &CPlanViewState) {
@@ -176,13 +178,13 @@ fn empty_actions() -> [CPlanCtxAction; SIFT_PLAN_ACT_BATCH] {
     }; SIFT_PLAN_ACT_BATCH]
 }
 unsafe fn lifecycle_step(s: *mut CSiftPlanSnapshot, id: u64, retire: bool) -> bool {
-    let mut acts = empty_actions();
-    let mut st = CPlanViewState::default();
-    let mut deleted = false;
-    let mut flag = false;
-    let mut more = false;
-    let n = unsafe {
-        if retire {
+    unsafe {
+        let mut acts = empty_actions();
+        let mut st = CPlanViewState::default();
+        let mut deleted = false;
+        let mut flag = false;
+        let mut more = false;
+        let n = if retire {
             sift_rs_plan_cache_retire(
                 id,
                 &mut deleted,
@@ -202,53 +204,64 @@ unsafe fn lifecycle_step(s: *mut CSiftPlanSnapshot, id: u64, retire: bool) -> bo
                 SIFT_PLAN_ACT_BATCH,
                 &mut more,
             )
+        };
+        if deleted {
+            (*s).lifecycle_id = 0;
+        } else {
+            sync_lifecycle(&mut *s, &st);
         }
-    };
-    if deleted {
-        unsafe { (*s).lifecycle_id = 0 };
-    } else {
-        unsafe { sync_lifecycle(&mut *s, &st) };
+        apply_plan_actions(&acts[..n], more);
+        flag
     }
-    apply_plan_actions(&acts[..n], more);
-    flag
 }
 unsafe fn unpin_step(s: *mut CSiftPlanSnapshot) -> bool {
-    let id = unsafe { ensure_lifecycle(s) };
-    unsafe { lifecycle_step(s, id, false) }
+    unsafe {
+        let id = ensure_lifecycle(s);
+        lifecycle_step(s, id, false)
+    }
 }
 unsafe extern "C" fn snap_card_release_cb(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
+    unsafe {
+        if arg.is_null() {
+            return;
+        }
+        let s = arg.cast::<CSiftPlanSnapshot>();
+        let id = (*s).lifecycle_id;
+        if id == 0 {
+            return;
+        }
+        (*s).lifecycle_id = 0;
+        let mut acts = empty_actions();
+        let mut more = false;
+        let n = sift_rs_plan_cache_on_context_deleted(
+            id,
+            acts.as_mut_ptr(),
+            SIFT_PLAN_ACT_BATCH,
+            &mut more,
+        );
+        apply_plan_actions(&acts[..n], more);
     }
-    let s = arg.cast::<CSiftPlanSnapshot>();
-    let id = unsafe { (*s).lifecycle_id };
-    if id == 0 {
-        return;
-    }
-    unsafe { (*s).lifecycle_id = 0 };
-    let mut acts = empty_actions();
-    let mut more = false;
-    let n = unsafe {
-        sift_rs_plan_cache_on_context_deleted(id, acts.as_mut_ptr(), SIFT_PLAN_ACT_BATCH, &mut more)
-    };
-    apply_plan_actions(&acts[..n], more);
 }
 unsafe extern "C" fn unpin_cb(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
-    }
-    let s = arg.cast::<CSiftPlanSnapshot>();
-    if unsafe { unpin_step(s) } {
-        unsafe { (*s).used = sift_cache_tick() };
+    unsafe {
+        if arg.is_null() {
+            return;
+        }
+        let s = arg.cast::<CSiftPlanSnapshot>();
+        if unpin_step(s) {
+            (*s).used = sift_cache_tick();
+        }
     }
 }
 pub(crate) unsafe fn retire_snap(s: *mut CSiftPlanSnapshot) -> bool {
-    let id = unsafe { ensure_lifecycle(s) };
-    if sift_rs_plan_cache_is_retired(id) {
-        return sift_rs_plan_cache_is_pinned(id);
+    unsafe {
+        let id = ensure_lifecycle(s);
+        if sift_rs_plan_cache_is_retired(id) {
+            return sift_rs_plan_cache_is_pinned(id);
+        }
+        CACHE.with(|c| c.borrow_mut().unlink(s));
+        lifecycle_step(s, id, true)
     }
-    CACHE.with(|c| c.borrow_mut().unlink(s));
-    unsafe { lifecycle_step(s, id, true) }
 }
 pub(crate) fn find_victim(force: bool, stress: bool) -> *mut CSiftPlanSnapshot {
     CACHE.with(|cell| {
@@ -328,17 +341,19 @@ pub(crate) unsafe fn pin_snap(
     s: *mut CSiftPlanSnapshot,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> Result<*const CSiftPlanSnapshot, SiftError> {
-    let id = unsafe { ensure_lifecycle(s) };
-    let mut st = CPlanViewState::default();
-    if unsafe { sift_rs_plan_cache_pin(id, &mut st) } {
-        unsafe { sync_lifecycle(&mut *s, &st) };
+    unsafe {
+        let id = ensure_lifecycle(s);
+        let mut st = CPlanViewState::default();
+        if sift_rs_plan_cache_pin(id, &mut st) {
+            sync_lifecycle(&mut *s, &st);
+        }
+        (*s).used = sift_cache_tick();
+        CACHE.with(|c| c.borrow_mut().touch(s));
+        let mut eb = SiftErrBuf::default();
+        let rst = sift_host_mcxt_register_cb(mcxt, unpin_cb, s.cast(), &mut eb);
+        sift_pg_base::pg::error::check_status(rst, &eb)?;
+        Ok(s)
     }
-    unsafe { (*s).used = sift_cache_tick() };
-    CACHE.with(|c| c.borrow_mut().touch(s));
-    let mut eb = SiftErrBuf::default();
-    let rst = unsafe { sift_host_mcxt_register_cb(mcxt, unpin_cb, s.cast(), &mut eb) };
-    sift_pg_base::pg::error::check_status(rst, &eb)?;
-    Ok(s)
 }
 pub(crate) unsafe fn alloc_in(
     cx: *mut sift_abi::HostMemCtx,
@@ -372,27 +387,29 @@ pub unsafe fn sift_plan_card_replace(
     }
 }
 pub unsafe extern "C" fn sift_plan_cache_evict_all() {
-    loop {
-        let s = find_victim(true, false);
-        if s.is_null() {
-            break;
+    unsafe {
+        loop {
+            let s = find_victim(true, false);
+            if s.is_null() {
+                break;
+            }
+            retire_snap(s);
         }
-        unsafe { retire_snap(s) };
-    }
-    let drop_dir = CACHE.with(|c| {
-        let mut st = c.borrow_mut();
-        if st.by_loc.is_empty() && !st.dir_cx.is_null() {
-            st.by_loc.shrink_to_fit();
-            st.lru.shrink_to_fit();
-            let cx = st.dir_cx;
-            st.dir_cx = ptr::null_mut();
-            Some(cx)
-        } else {
-            None
+        let drop_dir = CACHE.with(|c| {
+            let mut st = c.borrow_mut();
+            if st.by_loc.is_empty() && !st.dir_cx.is_null() {
+                st.by_loc.shrink_to_fit();
+                st.lru.shrink_to_fit();
+                let cx = st.dir_cx;
+                st.dir_cx = ptr::null_mut();
+                Some(cx)
+            } else {
+                None
+            }
+        });
+        if let Some(cx) = drop_dir {
+            leaf::f2r_cache_delete_context(cx.cast());
         }
-    });
-    if let Some(cx) = drop_dir {
-        unsafe { leaf::f2r_cache_delete_context(cx.cast()) };
     }
 }
 pub(crate) fn invalidate_meta_memo(locator: CRelFileLocator) {
@@ -402,13 +419,15 @@ pub(crate) fn invalidate_meta_memo(locator: CRelFileLocator) {
     });
 }
 pub unsafe extern "C" fn sift_plan_cache_forget(locator: *const CRelFileLocator) {
-    if locator.is_null() {
-        return;
-    }
-    let key = LocKey::of(unsafe { *locator });
-    let hit = CACHE.with(|c| c.borrow().by_loc.get(&key).copied());
-    if let Some(s) = hit {
-        unsafe { retire_snap(s) };
+    unsafe {
+        if locator.is_null() {
+            return;
+        }
+        let key = LocKey::of(*locator);
+        let hit = CACHE.with(|c| c.borrow().by_loc.get(&key).copied());
+        if let Some(s) = hit {
+            retire_snap(s);
+        }
     }
 }
 pub unsafe extern "C" fn sift_f2_manifest_meta(rel: *mut HostRel) -> CShmIndexMeta {
@@ -505,117 +524,127 @@ pub unsafe fn sift_plan_cache_directory(rel: *mut HostRel) -> CSiftManifestRead 
     }
 }
 pub unsafe fn sift_plan_cache_l0_count(rel: *mut HostRel, npartitions: &mut u32) -> u64 {
-    let mut meta = unsafe { sift_f2_manifest_meta(rel) };
-    if meta.l0_count_plus_one == 0 {
-        let mr = unsafe { sift_plan_cache_directory(rel) };
-        let n = usize::try_from(mr.n).unwrap_or(0);
-        let mut cnt = 1u64;
-        for e in unsafe { opt_slice(mr.entries, n) } {
-            cnt += u64::from(e.l0_count);
+    unsafe {
+        let mut meta = sift_f2_manifest_meta(rel);
+        if meta.l0_count_plus_one == 0 {
+            let mr = sift_plan_cache_directory(rel);
+            let n = usize::try_from(mr.n).unwrap_or(0);
+            let mut cnt = 1u64;
+            for e in { opt_slice(mr.entries, n) } {
+                cnt += u64::from(e.l0_count);
+            }
+            if !mr.entries.is_null() {
+                pg_free(mr.entries);
+            }
+            meta.l0_count_plus_one = cnt;
+            meta.npartitions = n as u32;
         }
-        if !mr.entries.is_null() {
-            unsafe { pg_free(mr.entries) };
-        }
-        meta.l0_count_plus_one = cnt;
-        meta.npartitions = n as u32;
+        *npartitions = meta.npartitions;
+        meta.l0_count_plus_one - 1
     }
-    *npartitions = meta.npartitions;
-    meta.l0_count_plus_one - 1
 }
 pub unsafe extern "C" fn sift_plan_cache_open_cached(rel: *mut HostRel) -> bool {
-    let meta = unsafe { sift_f2_manifest_meta_plan(rel) };
-    unsafe { sift_plan_cache_matches(rel, &meta) }
+    unsafe {
+        let meta = sift_f2_manifest_meta_plan(rel);
+        sift_plan_cache_matches(rel, &meta)
+    }
 }
 pub unsafe extern "C" fn sift_plan_cache_matches(
     rel: *mut HostRel,
     meta: *const CShmIndexMeta,
 ) -> bool {
-    let mut env: F2CacheEnv = FromZeros::new_zeroed();
-    unsafe { sift_f2s3_cache_env(rel, &mut env) };
-    let key = LocKey::of(env.locator);
-    let m = unsafe { &*meta };
-    CACHE.with(|c| {
-        c.borrow().by_loc.get(&key).copied().is_some_and(|s| {
-            let sr = unsafe { &*s };
-            sr.manifest_version == m.manifest_version && sr.scope_dir_gen == m.scope_dir_gen
+    unsafe {
+        let mut env: F2CacheEnv = FromZeros::new_zeroed();
+        sift_f2s3_cache_env(rel, &mut env);
+        let key = LocKey::of(env.locator);
+        let m = &*meta;
+        CACHE.with(|c| {
+            c.borrow().by_loc.get(&key).copied().is_some_and(|s| {
+                let sr = &*s;
+                sr.manifest_version == m.manifest_version && sr.scope_dir_gen == m.scope_dir_gen
+            })
         })
-    })
+    }
 }
 pub unsafe extern "C" fn sift_plan_cache_peek_route(
     rel: *mut HostRel,
     key_bytes: *const u8,
     route: *mut CManifestRoute,
 ) -> bool {
-    let mut env: F2CacheEnv = FromZeros::new_zeroed();
-    unsafe { sift_f2s3_cache_env(rel, &mut env) };
-    let key = LocKey::of(env.locator);
-    let Some(s) = CACHE.with(|c| c.borrow().by_loc.get(&key).copied()) else {
-        return false;
-    };
-    let sr = unsafe { &*s };
-    if sr.npartitions <= 0 || (key_bytes.is_null() && sr.npartitions > 1) {
-        return false;
-    }
-    let idx = if key_bytes.is_null() {
-        0
-    } else {
-        unsafe { sift_rs_mf_leaf_search(sr.partitions.cast(), sr.npartitions, key_bytes) }
-    };
     unsafe {
-        (*route).entry = *sr.partitions.add(idx as usize);
-        (*route).version = sr.manifest_version;
+        let mut env: F2CacheEnv = FromZeros::new_zeroed();
+        sift_f2s3_cache_env(rel, &mut env);
+        let key = LocKey::of(env.locator);
+        let Some(s) = CACHE.with(|c| c.borrow().by_loc.get(&key).copied()) else {
+            return false;
+        };
+        let sr = &*s;
+        if sr.npartitions <= 0 || (key_bytes.is_null() && sr.npartitions > 1) {
+            return false;
+        }
+        let idx = if key_bytes.is_null() {
+            0
+        } else {
+            sift_rs_mf_leaf_search(sr.partitions.cast(), sr.npartitions, key_bytes)
+        };
+        {
+            (*route).entry = *sr.partitions.add(idx as usize);
+            (*route).version = sr.manifest_version;
+        }
+        true
     }
-    true
 }
 pub unsafe fn sift_plan_cache_nparts(
     rel: *mut HostRel,
     version: u64,
     out: &mut CPlanPartStats,
 ) -> bool {
-    let mut env: F2CacheEnv = FromZeros::new_zeroed();
-    unsafe { sift_f2s3_cache_env(rel, &mut env) };
-    let key = LocKey::of(env.locator);
-    let Some(s) = CACHE.with(|c| c.borrow().by_loc.get(&key).copied()) else {
-        return false;
-    };
-    let sr = unsafe { &*s };
-    if sr.manifest_version != version {
-        return false;
+    unsafe {
+        let mut env: F2CacheEnv = FromZeros::new_zeroed();
+        sift_f2s3_cache_env(rel, &mut env);
+        let key = LocKey::of(env.locator);
+        let Some(s) = CACHE.with(|c| c.borrow().by_loc.get(&key).copied()) else {
+            return false;
+        };
+        let sr = &*s;
+        if sr.manifest_version != version {
+            return false;
+        }
+        let n = usize::try_from(sr.npartitions).unwrap_or(0);
+        let ents = opt_slice(sr.partitions, n);
+        let inp: Vec<F2RsPlanPartStatInC> = ents
+            .iter()
+            .map(|e| {
+                let l1 = if (e.flags & SIFT_PARTENTRY_L1_COUNT_BIT) != 0 {
+                    u64::from(e.flags >> SIFT_PARTENTRY_L1_SHIFT)
+                } else {
+                    0
+                };
+                let has_tail = if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
+                    partentry_disk_tail_blk(e) != INVALID_BLOCK_NUMBER
+                } else {
+                    e.l0_slab_blk != INVALID_BLOCK_NUMBER
+                };
+                F2RsPlanPartStatInC {
+                    nparts: e.nparts,
+                    uncomp_raw: u64::from(e.l0_count) + l1,
+                    has_tail,
+                }
+            })
+            .collect();
+        let mut res = F2RsPlanPartStatsOutC {
+            nparts: 0,
+            uncompacted: 0,
+            tails: 0,
+        };
+        sift_f2rs_aggregate_plan_part_stats(&inp, &mut res);
+        *out = CPlanPartStats {
+            nparts: res.nparts,
+            uncompacted: res.uncompacted,
+            tails: res.tails,
+        };
+        true
     }
-    let n = usize::try_from(sr.npartitions).unwrap_or(0);
-    let ents = unsafe { opt_slice(sr.partitions, n) };
-    let inp: Vec<F2RsPlanPartStatInC> = ents
-        .iter()
-        .map(|e| {
-            let l1 = if (e.flags & SIFT_PARTENTRY_L1_COUNT_BIT) != 0 {
-                u64::from(e.flags >> SIFT_PARTENTRY_L1_SHIFT)
-            } else {
-                0
-            };
-            let has_tail = if (e.flags & SIFT_PARTENTRY_TAIL_BACKED) != 0 {
-                partentry_disk_tail_blk(e) != INVALID_BLOCK_NUMBER
-            } else {
-                e.l0_slab_blk != INVALID_BLOCK_NUMBER
-            };
-            F2RsPlanPartStatInC {
-                nparts: e.nparts,
-                uncomp_raw: u64::from(e.l0_count) + l1,
-                has_tail,
-            }
-        })
-        .collect();
-    let mut res = F2RsPlanPartStatsOutC {
-        nparts: 0,
-        uncompacted: 0,
-        tails: 0,
-    };
-    sift_f2rs_aggregate_plan_part_stats(&inp, &mut res);
-    *out = CPlanPartStats {
-        nparts: res.nparts,
-        uncompacted: res.uncompacted,
-        tails: res.tails,
-    };
-    true
 }
 pub unsafe extern "C" fn sift_plan_cache_get_meta(
     rel: *mut HostRel,
@@ -658,53 +687,59 @@ pub unsafe extern "C" fn sift_plan_cache_get(
     rel: *mut HostRel,
     mcxt: *mut sift_abi::HostMemCtx,
 ) -> *const CSiftPlanSnapshot {
-    let meta = unsafe { sift_f2_manifest_meta(rel) };
-    unsafe { sift_plan_cache_get_meta(rel, &meta, mcxt) }
+    unsafe {
+        let meta = sift_f2_manifest_meta(rel);
+        sift_plan_cache_get_meta(rel, &meta, mcxt)
+    }
 }
 pub unsafe extern "C" fn sift_plan_cache_get_plan(rel: *mut HostRel) -> *const CSiftPlanSnapshot {
-    let mut env: F2CacheEnv = FromZeros::new_zeroed();
-    unsafe { sift_f2s3_cache_env(rel, &mut env) };
-    if env.memo_cx.is_null() {
-        let cur = unsafe { sift_f2s3_tail_mcxt_current() };
-        return unsafe { sift_plan_cache_get(rel, cur) };
+    unsafe {
+        let mut env: F2CacheEnv = FromZeros::new_zeroed();
+        sift_f2s3_cache_env(rel, &mut env);
+        if env.memo_cx.is_null() {
+            let cur = sift_f2s3_tail_mcxt_current();
+            return sift_plan_cache_get(rel, cur);
+        }
+        let hit = sift_f2rs_plan_snap_memo_get(
+            env.plan_id,
+            env.locator.spc_oid,
+            env.locator.db_oid,
+            env.locator.rel_number,
+            env.inval,
+            env.cid,
+        )
+        .cast::<CSiftPlanSnapshot>();
+        if !hit.is_null() && { !(*hit).retired } {
+            return hit;
+        }
+        let meta = sift_f2_manifest_meta_plan(rel);
+        let snap = sift_plan_cache_get_meta(rel, &meta, env.memo_cx);
+        sift_f2rs_plan_snap_memo_put(
+            env.plan_id,
+            env.locator.spc_oid,
+            env.locator.db_oid,
+            env.locator.rel_number,
+            env.inval,
+            env.cid,
+            snap.cast(),
+        );
+        snap
     }
-    let hit = sift_f2rs_plan_snap_memo_get(
-        env.plan_id,
-        env.locator.spc_oid,
-        env.locator.db_oid,
-        env.locator.rel_number,
-        env.inval,
-        env.cid,
-    )
-    .cast::<CSiftPlanSnapshot>();
-    if !hit.is_null() && unsafe { !(*hit).retired } {
-        return hit;
-    }
-    let meta = unsafe { sift_f2_manifest_meta_plan(rel) };
-    let snap = unsafe { sift_plan_cache_get_meta(rel, &meta, env.memo_cx) };
-    sift_f2rs_plan_snap_memo_put(
-        env.plan_id,
-        env.locator.spc_oid,
-        env.locator.db_oid,
-        env.locator.rel_number,
-        env.inval,
-        env.cid,
-        snap.cast(),
-    );
-    snap
 }
 pub unsafe fn sift_plan_snapshot_account(s: *mut CSiftPlanSnapshot) {
-    let id = unsafe { ensure_lifecycle(s) };
-    let cx = unsafe { (*s).cx };
-    let sz = unsafe { sift_f2s3_tail_mcxt_bytes(cx.cast(), true) };
     unsafe {
-        (*s).size = sz;
-        leaf::f2r_cache_resync_context(cx);
-    }
-    if !sift_rs_plan_cache_is_retired(id) {
-        let ok = unsafe { leaf::f2r_cache_commit() };
-        if !ok && unsafe { retire_snap(s) } {
-            unsafe { leaf::f2r_cache_retire_context(cx) };
+        let id = ensure_lifecycle(s);
+        let cx = (*s).cx;
+        let sz = sift_f2s3_tail_mcxt_bytes(cx.cast(), true);
+        {
+            (*s).size = sz;
+            leaf::f2r_cache_resync_context(cx);
+        }
+        if !sift_rs_plan_cache_is_retired(id) {
+            let ok = leaf::f2r_cache_commit();
+            if !ok && { retire_snap(s) } {
+                leaf::f2r_cache_retire_context(cx);
+            }
         }
     }
 }

@@ -128,12 +128,14 @@ pub const fn age_horizon_from(next_xid: u32) -> u32 {
     if xid_is_normal(h) { h } else { u32::MAX }
 }
 pub unsafe fn rel_or_att_name(rel: *mut HostRel, att: i16) -> Result<String, SiftError> {
-    let mut buf = [0u8; 128];
-    unsafe { sift_jrnl_attname(rel, att, buf.as_mut_ptr().cast(), buf.len()) };
-    // SAFETY: NUL-terminated by `strlcpy`.
-    Ok(unsafe { CStr::from_ptr(buf.as_ptr().cast::<c_char>()) }
-        .to_string_lossy()
-        .into_owned())
+    unsafe {
+        let mut buf = [0u8; 128];
+        sift_jrnl_attname(rel, att, buf.as_mut_ptr().cast(), buf.len());
+        // SAFETY: NUL-terminated by `strlcpy`.
+        Ok({ CStr::from_ptr(buf.as_ptr().cast::<c_char>()) }
+            .to_string_lossy()
+            .into_owned())
+    }
 }
 pub(crate) use crate::f2::storage::root::journal::host::jrnl_test_add_rs as sift_f2s3_jrnl_test_add;
 fn jrnl_slot_valid(page: &[u8; sift_f2_wire::page::BLCKSZ], used: usize) -> bool {
@@ -340,9 +342,9 @@ pub unsafe fn sift_f2s3_jrnl_write_hdr_try(
     h: *const SiftKeyJrnlHeader,
     is_v2: bool,
 ) -> Result<(), SiftError> {
-    let blk = unsafe { jrnl_meta_blk(index)? };
-    let (buf, _pay) = unsafe { sift_f2s3_jrnl_lock_page_try(index, blk, true)? };
     unsafe {
+        let blk = jrnl_meta_blk(index)?;
+        let (buf, _pay) = sift_f2s3_jrnl_lock_page_try(index, blk, true)?;
         jrnl_write_page_inner(
             index,
             buf,
@@ -358,11 +360,11 @@ unsafe fn jrnl_edit_hdr_try(
     index: *mut HostRel,
     edit: impl FnOnce(&mut SiftKeyJrnlHeader) -> bool,
 ) -> Result<(), SiftError> {
-    let blk = unsafe { jrnl_meta_blk(index)? };
-    let (buf, pay) = unsafe { sift_f2s3_jrnl_lock_page_try(index, blk, true)? };
-    let mut hdr = unsafe { *pay.cast::<SiftKeyJrnlHeader>() };
-    if edit(&mut hdr) {
-        unsafe {
+    unsafe {
+        let blk = jrnl_meta_blk(index)?;
+        let (buf, pay) = sift_f2s3_jrnl_lock_page_try(index, blk, true)?;
+        let mut hdr = *pay.cast::<SiftKeyJrnlHeader>();
+        if edit(&mut hdr) {
             jrnl_write_page_inner(
                 index,
                 buf,
@@ -372,10 +374,10 @@ unsafe fn jrnl_edit_hdr_try(
                 true,
                 false,
             )
+        } else {
+            sift_f2s3_jrnl_unlock_buf(buf);
+            Ok(())
         }
-    } else {
-        unsafe { sift_f2s3_jrnl_unlock_buf(buf) };
-        Ok(())
     }
 }
 pub unsafe fn sift_f2s3_jrnl_raise_trim_try(

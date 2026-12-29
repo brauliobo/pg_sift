@@ -87,14 +87,16 @@ pub(crate) unsafe fn append_and_free(
     cap: usize,
     write: bool,
 ) {
-    let mut eb = SiftErrBuf::default();
-    let st = if write && len > 0 {
-        unsafe { append(dst.cast(), ptr, len, &mut eb) }
-    } else {
-        SiftStatus::Ok
-    };
-    unsafe { sift_rs_cc_buf_free(ptr, len, cap) };
-    check_pg_st(st, &eb);
+    unsafe {
+        let mut eb = SiftErrBuf::default();
+        let st = if write && len > 0 {
+            append(dst.cast(), ptr, len, &mut eb)
+        } else {
+            SiftStatus::Ok
+        };
+        sift_rs_cc_buf_free(ptr, len, cap);
+        check_pg_st(st, &eb);
+    }
 }
 pub(crate) unsafe fn append_bytes(dst: *mut u8, ptr: *const u8, len: usize, pad8: bool) {
     if len == 0 && !pad8 {
@@ -120,11 +122,11 @@ pub unsafe fn sift_cf_cc_filter_live(
     live: *const u64,
     dense: *mut u64,
 ) -> bool {
-    let mut tag = 0u8;
-    let mut handled = false;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    unsafe {
+        let mut tag = 0u8;
+        let mut handled = false;
+        let mut eb = SiftErrBuf::default();
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_cf_cc_filter_live(
                 sift_cc_rs_handle(cc).cast(),
                 t,
@@ -133,13 +135,13 @@ pub unsafe fn sift_cf_cc_filter_live(
                 &mut tag,
                 &mut handled,
             )
-        })
-    };
-    if st != SiftStatus::Ok {
-        unsafe { f2e_granule_raise(st, &eb) };
+        });
+        if st != SiftStatus::Ok {
+            f2e_granule_raise(st, &eb);
+        }
+        f2e_filter_note(tag, handled);
+        handled
     }
-    unsafe { f2e_filter_note(tag, handled) };
-    handled
 }
 pub unsafe extern "C" fn sift_cf_cc_filter(
     cc: *const sift_abi::handles::SiftCc,
@@ -290,27 +292,29 @@ pub unsafe extern "C" fn sift_dyn_builder_add_jsonb(
     b: *mut sift_abi::handles::SiftDynBuilder,
     jb: *mut sift_abi::handles::Jsonb,
 ) {
-    let mut data_out = ptr::null_mut();
-    let mut length_out = 0;
-    unsafe { f2e_json_bytes(jb, &mut data_out, &mut length_out) };
-    let mut eb = SiftErrBuf::zero();
-    let st_i = unsafe { sift_host_check_interrupts(&mut eb) };
-    check_pg_st(st_i, &eb);
-    let st = unsafe {
-        crate::guard::run_ffi(&mut eb, || {
+    unsafe {
+        let mut data_out = ptr::null_mut();
+        let mut length_out = 0;
+        f2e_json_bytes(jb, &mut data_out, &mut length_out);
+        let mut eb = SiftErrBuf::zero();
+        let st_i = sift_host_check_interrupts(&mut eb);
+        check_pg_st(st_i, &eb);
+        let st = crate::guard::run_ffi(&mut eb, || {
             sift_rs_dyn_builder_add_jsonb_bytes(handle_rs(b.cast()), data_out.cast(), length_out)
-        })
-    };
-    check_pg_st(st, &eb);
+        });
+        check_pg_st(st, &eb);
+    }
 }
 pub unsafe extern "C" fn sift_dyn_builder_finish(
     b: *mut sift_abi::handles::SiftDynBuilder,
 ) -> *mut c_void {
-    if b.is_null() {
-        return ptr::null_mut();
+    unsafe {
+        if b.is_null() {
+            return ptr::null_mut();
+        }
+        let rs = sift_rs_dyn_builder_finish(handle_rs(b.cast()));
+        wrap_mcxt_handle(rs, dyn_part_mcxt_cb).cast()
     }
-    let rs = unsafe { sift_rs_dyn_builder_finish(handle_rs(b.cast())) };
-    unsafe { wrap_mcxt_handle(rs, dyn_part_mcxt_cb).cast() }
 }
 pub unsafe extern "C" fn sift_dyn_part_free(p: *mut sift_abi::handles::SiftDynPart) {
     if !p.is_null() {
@@ -359,36 +363,36 @@ unsafe fn dyn_serialize_common(
     zones_only: bool,
     len_out: *mut u64,
 ) -> *mut c_void {
-    let mut ptr = ptr::null_mut();
-    let mut len = 0usize;
-    let mut cap = 0usize;
     unsafe {
+        let mut ptr = ptr::null_mut();
+        let mut len = 0usize;
+        let mut cap = 0usize;
         sift_rs_dyn_serialize(
             handle_rs(p.cast()),
             zones_only,
             &mut ptr,
             &mut len,
             &mut cap,
-        )
-    };
-    let out = match pg_alloc_cur(len.max(1), false) {
-        Ok(o) => o,
-        Err(e) => {
-            unsafe { sift_rs_cc_buf_free(ptr, len, cap) };
-            let mut eb = SiftErrBuf::default();
-            let st = unsafe { crate::guard::run_ffi(&mut eb, || Err(e)) };
-            check_pg_st(st, &eb);
-            unreachable!()
+        );
+        let out = match pg_alloc_cur(len.max(1), false) {
+            Ok(o) => o,
+            Err(e) => {
+                sift_rs_cc_buf_free(ptr, len, cap);
+                let mut eb = SiftErrBuf::default();
+                let st = crate::guard::run_ffi(&mut eb, || Err(e));
+                check_pg_st(st, &eb);
+                unreachable!()
+            }
+        };
+        if len > 0 {
+            ptr::copy_nonoverlapping(ptr, out, len);
         }
-    };
-    if len > 0 {
-        unsafe { ptr::copy_nonoverlapping(ptr, out, len) };
+        {
+            sift_rs_cc_buf_free(ptr, len, cap);
+            sift_pg_base::guard::write_opt(len_out, len as u64);
+        }
+        out.cast()
     }
-    unsafe {
-        sift_rs_cc_buf_free(ptr, len, cap);
-        sift_pg_base::guard::write_opt(len_out, len as u64);
-    }
-    out.cast()
 }
 pub unsafe extern "C" fn sift_dyn_serialize(
     p: *const sift_abi::handles::SiftDynPart,
@@ -403,8 +407,10 @@ pub unsafe extern "C" fn sift_dyn_serialize_zones(
     unsafe { dyn_serialize_common(p.cast(), true, len_out) }
 }
 pub unsafe extern "C" fn sift_dyn_deserialize(buf: *const u8, len: u64) -> *mut c_void {
-    let rs = unsafe { sift_rs_dyn_deserialize(buf.cast(), len) };
-    unsafe { wrap_mcxt_handle(rs, dyn_part_mcxt_cb).cast() }
+    unsafe {
+        let rs = sift_rs_dyn_deserialize(buf.cast(), len);
+        wrap_mcxt_handle(rs, dyn_part_mcxt_cb).cast()
+    }
 }
 pub unsafe extern "C" fn sift_alp_put(
     s: *mut sift_abi::handles::StringInfoData,
@@ -414,11 +420,11 @@ pub unsafe extern "C" fn sift_alp_put(
     nn: c_int,
     npatch: u32,
 ) {
-    let si = unsafe { &*blob.cast::<PgStringInfoData>() };
-    let mut ptr = ptr::null_mut();
-    let mut len = 0usize;
-    let mut cap = 0usize;
     unsafe {
+        let si = &*blob.cast::<PgStringInfoData>();
+        let mut ptr = ptr::null_mut();
+        let mut len = 0usize;
+        let mut cap = 0usize;
         sift_rs_alp_put_bytes(
             si.data.cast(),
             si.len.max(0) as usize,

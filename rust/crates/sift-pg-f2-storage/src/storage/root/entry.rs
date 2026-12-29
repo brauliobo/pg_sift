@@ -405,29 +405,31 @@ unsafe fn collect_unsorted_pending_dead(
     pd_head: u32,
     snap: *const sift_abi::HostSnap,
 ) -> Result<Option<Vec<u64>>, sift_host::SiftError> {
-    if pd_head == INVALID_BLOCK_NUMBER {
-        return Ok(None);
-    }
-    let mut nrecs: c_int = 0;
-    let recs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| unsafe {
-        sift_f2d_pend_del_read_live_try(rel, part_id, pd_head, &mut nrecs, output, eb)
-    })?;
-    let mut xc = [0u64; 67];
-    let xc_ptr = xc.as_mut_ptr().cast();
-    unsafe { sift_f2d_xid_cache_init(xc_ptr, snap) };
-    let mut dead = Vec::with_capacity(nrecs.max(0) as usize);
-    if nrecs > 0 && !recs.is_null() {
-        let rslice = unsafe { slice::from_raw_parts(recs, nrecs as usize) };
-        for r in rslice {
-            if (r.tid & SIFT_PD_TID_SUCC) == 0
-                && unsafe { sift_vis_deleted_cached(xc_ptr.cast(), r.xmax, r.cmax) }
-            {
-                dead.push(r.tid & SIFT_PD_TID_MASK);
+    unsafe {
+        if pd_head == INVALID_BLOCK_NUMBER {
+            return Ok(None);
+        }
+        let mut nrecs: c_int = 0;
+        let recs = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
+            sift_f2d_pend_del_read_live_try(rel, part_id, pd_head, &mut nrecs, output, eb)
+        })?;
+        let mut xc = [0u64; 67];
+        let xc_ptr = xc.as_mut_ptr().cast();
+        sift_f2d_xid_cache_init(xc_ptr, snap);
+        let mut dead = Vec::with_capacity(nrecs.max(0) as usize);
+        if nrecs > 0 && !recs.is_null() {
+            let rslice = slice::from_raw_parts(recs, nrecs as usize);
+            for r in rslice {
+                if (r.tid & SIFT_PD_TID_SUCC) == 0 && {
+                    sift_vis_deleted_cached(xc_ptr.cast(), r.xmax, r.cmax)
+                } {
+                    dead.push(r.tid & SIFT_PD_TID_MASK);
+                }
             }
         }
+        pg_free(recs.cast::<u8>());
+        Ok(Some(dead))
     }
-    unsafe { pg_free(recs.cast::<u8>()) };
-    Ok(Some(dead))
 }
 pub unsafe fn sift_f2_pending_dead_head(
     p_0: *mut HostRel,

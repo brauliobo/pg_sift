@@ -178,17 +178,14 @@ unsafe fn granule_bytes_fast(
         let mut encs = vec![0u16; nc.max(1)];
         let mut lens = vec![0u64; nc.max(1)];
         let mut has_cs = false;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2s3_insp_col_stats_try(
+        sift_f2s3_insp_col_stats_try(
             rel,
             part,
             &mut has_cs,
             encs.as_mut_ptr(),
             lens.as_mut_ptr(),
             ncols,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        )?;
         if has_cs {
             for col in 0..nc {
                 c.add_column(col, encs[col], lens[col]);
@@ -263,16 +260,14 @@ unsafe fn stream_bytes(
                     } else {
                         c.leaf.as_mut_ptr()
                     };
-                    let st = sift_f2s3_insp_gran_exact_try(
+                    sift_f2s3_insp_gran_exact_try(
                         rel,
                         part,
                         leaf_ptr,
                         c.leaf.len() as i32,
                         c.bytes.as_mut_ptr(),
                         &mut cov,
-                        &mut eb,
-                    );
-                    sift_pg_base::pg::error::check_status(st, &eb)?;
+                    )?;
                     got = cov;
                 } else {
                     got = granule_bytes_fast(rel, part, ncols, s.len, c)?;
@@ -450,14 +445,12 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
             };
             if c.exact {
                 let mut data_pages = 0u64;
-                let st = sift_f2s3_insp_pages_exact_try(
+                sift_f2s3_insp_pages_exact_try(
                     rel,
                     fm.nblocks,
                     c.bytes.as_mut_ptr(),
                     &mut data_pages,
-                    &mut eb,
-                );
-                sift_pg_base::pg::error::check_status(st, &eb)?;
+                )?;
                 c.bytes[Category::FsmFree as usize] +=
                     data_pages.saturating_sub(live_pages) * (BLCKSZ as u64);
             } else {
@@ -490,25 +483,20 @@ fn size_census(info: &CInspRelInfo, c: &mut Census) -> Result<(u64, u64), SiftEr
 fn with_insp_rel<T: Default>(
     relid: u32,
     for_granules: bool,
-    f: impl FnOnce(&CInspRelInfo, &mut SiftErrBuf) -> Result<T, SiftError>,
+    f: impl FnOnce(&CInspRelInfo) -> Result<T, SiftError>,
 ) -> T {
     unsafe {
         pg_global::call_out(T::default(), |out, eb| {
             run_ffi(eb, || {
                 let mut handle = [0u8; 128];
                 let mut info: CInspRelInfo = FromZeros::new_zeroed();
-                let mut ceb = SiftErrBuf::default();
-                check_eb(
-                    sift_f2s3_insp_open_try(
-                        relid,
-                        for_granules,
-                        handle.as_mut_ptr().cast(),
-                        &mut info,
-                        &mut ceb,
-                    ),
-                    &ceb,
+                sift_f2s3_insp_open_try(
+                    relid,
+                    for_granules,
+                    handle.as_mut_ptr().cast(),
+                    &mut info,
                 )?;
-                let res = f(&info, &mut ceb);
+                let res = f(&info);
                 sift_f2s3_insp_close(handle.as_mut_ptr().cast());
                 *out = res?;
                 Ok(())
@@ -522,13 +510,10 @@ pub unsafe extern "C" fn sift_f2s3_inspect_breakdown_rs(
     exact: bool,
 ) -> usize {
     unsafe {
-        with_insp_rel(relid, false, |info, ceb| {
+        with_insp_rel(relid, false, |info| {
             let mut c = Census::new(0, exact);
             let (total, rows) = size_census(info, &mut c)?;
-            check_eb(
-                sift_f2s3_insp_emit_breakdown_try(fcinfo, c.bytes.as_ptr(), total, rows, ceb),
-                ceb,
-            )?;
+            sift_f2s3_insp_emit_breakdown_try(fcinfo, c.bytes.as_ptr(), total, rows)?;
             Ok(0usize)
         })
     }
@@ -539,7 +524,7 @@ pub unsafe extern "C" fn sift_f2s3_inspect_sections_rs(
     exact: bool,
 ) -> usize {
     unsafe {
-        with_insp_rel(relid, false, |info, ceb| {
+        with_insp_rel(relid, false, |info| {
             let nleaf = if info.is_col {
                 usize::try_from(info.ncols).unwrap_or(0)
             } else {
@@ -552,16 +537,12 @@ pub unsafe extern "C" fn sift_f2s3_inspect_sections_rs(
             } else {
                 c.leaf.as_ptr()
             };
-            check_eb(
-                sift_f2s3_insp_emit_sections_try(
-                    fcinfo,
-                    info.rel,
-                    leaf_ptr,
-                    nleaf as i32,
-                    c.bytes.as_ptr(),
-                    ceb,
-                ),
-                ceb,
+            sift_f2s3_insp_emit_sections_try(
+                fcinfo,
+                info.rel,
+                leaf_ptr,
+                nleaf as i32,
+                c.bytes.as_ptr(),
             )?;
             Ok(0usize)
         })
@@ -573,19 +554,9 @@ pub unsafe extern "C" fn sift_f2s3_inspect_shrink_detail_rs(
     isnull_out: *mut bool,
 ) -> usize {
     unsafe {
-        with_insp_rel(relid, false, |info, ceb| {
+        with_insp_rel(relid, false, |info| {
             let mut d = 0usize;
-            check_eb(
-                sift_f2s3_insp_shrink_detail_try(
-                    fcinfo,
-                    info.rel,
-                    info.is_empty,
-                    &mut d,
-                    isnull_out,
-                    ceb,
-                ),
-                ceb,
-            )?;
+            sift_f2s3_insp_shrink_detail_try(fcinfo, info.rel, info.is_empty, &mut d, isnull_out)?;
             Ok(d)
         })
     }
@@ -595,17 +566,13 @@ pub unsafe extern "C" fn sift_f2s3_inspect_granules_rs(
     relid: u32,
 ) -> usize {
     unsafe {
-        with_insp_rel(relid, true, |info, ceb| {
-            check_eb(
-                sift_f2s3_insp_granules_run_try(
-                    fcinfo,
-                    info.rel,
-                    info.is_proj,
-                    info.is_derived,
-                    info.major,
-                    ceb,
-                ),
-                ceb,
+        with_insp_rel(relid, true, |info| {
+            sift_f2s3_insp_granules_run_try(
+                fcinfo,
+                info.rel,
+                info.is_proj,
+                info.is_derived,
+                info.major,
             )?;
             Ok(0usize)
         })

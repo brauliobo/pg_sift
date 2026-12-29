@@ -223,200 +223,202 @@ pub unsafe fn sift_rs_fsm_coalesce_window(
     target: c_int,
     out_merged: &mut bool,
 ) -> Result<(), SiftError> {
-    let c = unsafe { &mut *ctx };
-    let rel = c.rel;
-    let t = target as usize;
-    let mut root_img = [0u8; BLCKSZ];
-    let mut page_img = [0u8; BLCKSZ];
-    let (windows, byclass, pagelist, newpages, mut heads, first, merge) = loop {
-        root_snapshot_copy(rel, &mut root_img)?;
-        let m_off = SIFT_PAGE_DATA_OFFSET;
-        let win_first = root_img[m_off + 6] as usize;
-        let win_target = root_img[m_off + 7] as usize;
-        let mut heads = [INVALID_BLOCK_NUMBER; SIFT_FSM_NCLASSES];
-        for (k, head) in heads.iter_mut().enumerate() {
-            *head = read_u32_le(&root_img, m_off + 16 + k * 4);
-        }
-        let meta_free_count = read_u32_le(&root_img, m_off + 108);
-        let v2_off = SIFT_PAGE_DATA_OFFSET + sift_f2_fsm::wire::SIFT_FSM_ROOT_V2_OFF;
-        let mut win_prev = [INVALID_BLOCK_NUMBER; SIFT_FSM_WINDOW_CLASSES];
-        for (i, wp) in win_prev.iter_mut().enumerate() {
-            *wp = read_u32_le(&root_img, v2_off + 12 + i * 4);
-        }
-        let resume = win_target == t;
-        let first = if resume {
-            win_first
-        } else {
-            t.saturating_sub(SIFT_FSM_WINDOW_CLASSES)
-        };
-        let mut windows = [FsmWindow::default(); SIFT_FSM_NCLASSES];
-        let mut pagelist: Vec<u32> = Vec::new();
-        let mut data: Vec<SiftFsmExtent> = Vec::new();
-        let page_cap = SIFT_FSM_WINDOW_CLASSES * SIFT_FSM_WINDOW_MAX_PAGES + SIFT_FSM_NCLASSES;
-        for k in 0..t {
-            let active = k >= first && k - first < SIFT_FSM_WINDOW_CLASSES;
-            let cursor = if resume && active {
-                win_prev[k - first]
-            } else {
-                INVALID_BLOCK_NUMBER
-            };
-            let limit = if active && cursor != 0 {
-                SIFT_FSM_WINDOW_MAX_PAGES
-            } else {
-                1
-            };
-            let w = &mut windows[k];
-            w.finished = cursor == 0;
-            w.prev = if w.finished {
-                INVALID_BLOCK_NUMBER
-            } else {
-                cursor
-            };
-            let mut prev = w.prev;
-            w.before_last = prev;
-            w.replacement_before_last = prev;
-            let mut blk = heads[k];
-            if w.prev != INVALID_BLOCK_NUMBER {
-                read_list_page_copy(rel, w.prev, k as c_int, &mut page_img)?;
-                blk = read_u32_le(&page_img, SIFT_PAGE_DATA_OFFSET + 16);
+    unsafe {
+        let c = &mut *ctx;
+        let rel = c.rel;
+        let t = target as usize;
+        let mut root_img = [0u8; BLCKSZ];
+        let mut page_img = [0u8; BLCKSZ];
+        let (windows, byclass, pagelist, newpages, mut heads, first, merge) = loop {
+            root_snapshot_copy(rel, &mut root_img)?;
+            let m_off = SIFT_PAGE_DATA_OFFSET;
+            let win_first = root_img[m_off + 6] as usize;
+            let win_target = root_img[m_off + 7] as usize;
+            let mut heads = [INVALID_BLOCK_NUMBER; SIFT_FSM_NCLASSES];
+            for (k, head) in heads.iter_mut().enumerate() {
+                *head = read_u32_le(&root_img, m_off + 16 + k * 4);
             }
-            for _ in 0..limit {
-                if blk == INVALID_BLOCK_NUMBER {
-                    break;
-                }
-                read_list_page_copy(rel, blk, k as c_int, &mut page_img)?;
-                if pagelist.len() >= page_cap {
-                    return Err(internal_err("a coalescing pass exceeded its page budget"));
-                }
-                pagelist.push(blk);
+            let meta_free_count = read_u32_le(&root_img, m_off + 108);
+            let v2_off = SIFT_PAGE_DATA_OFFSET + sift_f2_fsm::wire::SIFT_FSM_ROOT_V2_OFF;
+            let mut win_prev = [INVALID_BLOCK_NUMBER; SIFT_FSM_WINDOW_CLASSES];
+            for (i, wp) in win_prev.iter_mut().enumerate() {
+                *wp = read_u32_le(&root_img, v2_off + 12 + i * 4);
+            }
+            let resume = win_target == t;
+            let first = if resume {
+                win_first
+            } else {
+                t.saturating_sub(SIFT_FSM_WINDOW_CLASSES)
+            };
+            let mut windows = [FsmWindow::default(); SIFT_FSM_NCLASSES];
+            let mut pagelist: Vec<u32> = Vec::new();
+            let mut data: Vec<SiftFsmExtent> = Vec::new();
+            let page_cap = SIFT_FSM_WINDOW_CLASSES * SIFT_FSM_WINDOW_MAX_PAGES + SIFT_FSM_NCLASSES;
+            for k in 0..t {
+                let active = k >= first && k - first < SIFT_FSM_WINDOW_CLASSES;
+                let cursor = if resume && active {
+                    win_prev[k - first]
+                } else {
+                    INVALID_BLOCK_NUMBER
+                };
+                let limit = if active && cursor != 0 {
+                    SIFT_FSM_WINDOW_MAX_PAGES
+                } else {
+                    1
+                };
+                let w = &mut windows[k];
+                w.finished = cursor == 0;
+                w.prev = if w.finished {
+                    INVALID_BLOCK_NUMBER
+                } else {
+                    cursor
+                };
+                let mut prev = w.prev;
                 w.before_last = prev;
-                prev = blk;
-                let nentries = read_u32_le(&page_img, SIFT_PAGE_DATA_OFFSET + 12);
-                w.nentries += nentries;
-                for j in 0..nentries as usize {
-                    let eoff = SIFT_PAGE_DATA_OFFSET
-                        + SIFT_FSM_PAGE_HDR_SIZE
-                        + j * size_of::<SiftFsmExtent>();
-                    data.push(SiftFsmExtent {
-                        start: read_u32_le(&page_img, eoff),
-                        nblocks: read_u32_le(&page_img, eoff + 4),
-                        fence: 0,
-                    });
+                w.replacement_before_last = prev;
+                let mut blk = heads[k];
+                if w.prev != INVALID_BLOCK_NUMBER {
+                    read_list_page_copy(rel, w.prev, k as c_int, &mut page_img)?;
+                    blk = read_u32_le(&page_img, SIFT_PAGE_DATA_OFFSET + 16);
                 }
-                blk = read_u32_le(&page_img, SIFT_PAGE_DATA_OFFSET + 16);
+                for _ in 0..limit {
+                    if blk == INVALID_BLOCK_NUMBER {
+                        break;
+                    }
+                    read_list_page_copy(rel, blk, k as c_int, &mut page_img)?;
+                    if pagelist.len() >= page_cap {
+                        return Err(internal_err("a coalescing pass exceeded its page budget"));
+                    }
+                    pagelist.push(blk);
+                    w.before_last = prev;
+                    prev = blk;
+                    let nentries = read_u32_le(&page_img, SIFT_PAGE_DATA_OFFSET + 12);
+                    w.nentries += nentries;
+                    for j in 0..nentries as usize {
+                        let eoff = SIFT_PAGE_DATA_OFFSET
+                            + SIFT_FSM_PAGE_HDR_SIZE
+                            + j * size_of::<SiftFsmExtent>();
+                        data.push(SiftFsmExtent {
+                            start: read_u32_le(&page_img, eoff),
+                            nblocks: read_u32_le(&page_img, eoff + 4),
+                            fence: 0,
+                        });
+                    }
+                    blk = read_u32_le(&page_img, SIFT_PAGE_DATA_OFFSET + 16);
+                }
+                w.replacement = blk;
+                w.next = blk;
             }
-            w.replacement = blk;
-            w.next = blk;
-        }
-        let entries = data.len();
-        sift_f2_pg_phase_visit(if data.is_empty() { 20 } else { 21 });
-        let byclass = coalesce_into_classes(&data)?;
-        let mut merged_cnt = 0usize;
-        let mut nnew = 0usize;
-        for cls in &byclass {
-            merged_cnt += cls.len();
-            nnew += pages_for(cls.len());
-        }
-        let merge = merged_cnt < entries;
-        if !merge || nnew <= meta_free_count as usize {
-            let mut newpages = vec![INVALID_BLOCK_NUMBER; nnew];
-            if merge && nnew > 0 {
-                unsafe { dir_take_n(rel, root_img.as_mut_ptr(), &mut newpages)? };
+            let entries = data.len();
+            sift_f2_pg_phase_visit(if data.is_empty() { 20 } else { 21 });
+            let byclass = coalesce_into_classes(&data)?;
+            let mut merged_cnt = 0usize;
+            let mut nnew = 0usize;
+            for cls in &byclass {
+                merged_cnt += cls.len();
+                nnew += pages_for(cls.len());
             }
-            break (windows, byclass, pagelist, newpages, heads, first, merge);
-        }
-        claim_slab_inner(c)?;
-    };
-    let mut windows = windows;
-    let mut new_imgs: Vec<u8> = if merge && !newpages.is_empty() {
-        vec![0u8; newpages.len() * BLCKSZ]
-    } else {
-        Vec::new()
-    };
-    if merge {
-        let mut at = 0usize;
-        for k in 0..SIFT_FSM_NCLASSES {
-            let ext = &byclass[k];
-            let mut next = if k < t { windows[k].next } else { heads[k] };
-            let np = pages_for(ext.len());
-            let mut i = np;
-            while i > 0 {
-                i -= 1;
-                let start_idx = i * SIFT_FSM_PAGE_CAP;
-                let cnt = SIFT_FSM_PAGE_CAP.min(ext.len() - start_idx);
-                let blk = newpages[at];
-                if k < t && i + 1 == np - 1 {
-                    windows[k].replacement_before_last = blk;
+            let merge = merged_cnt < entries;
+            if !merge || nnew <= meta_free_count as usize {
+                let mut newpages = vec![INVALID_BLOCK_NUMBER; nnew];
+                if merge && nnew > 0 {
+                    dir_take_n(rel, root_img.as_mut_ptr(), &mut newpages)?;
                 }
-                let mut rev = Vec::with_capacity(cnt);
-                for j in 0..cnt {
-                    rev.push(ext[start_idx + cnt - 1 - j]);
-                }
-                unsafe {
-                    format_list_page(
-                        new_imgs.as_mut_ptr().add(at * BLCKSZ),
-                        k as c_int,
-                        next,
-                        &rev,
-                    );
-                }
-                next = blk;
-                at += 1;
+                break (windows, byclass, pagelist, newpages, heads, first, merge);
             }
-            if k < t {
-                windows[k].replacement = next;
+            claim_slab_inner(c)?;
+        };
+        let mut windows = windows;
+        let mut new_imgs: Vec<u8> = if merge && !newpages.is_empty() {
+            vec![0u8; newpages.len() * BLCKSZ]
+        } else {
+            Vec::new()
+        };
+        if merge {
+            let mut at = 0usize;
+            for k in 0..SIFT_FSM_NCLASSES {
+                let ext = &byclass[k];
+                let mut next = if k < t { windows[k].next } else { heads[k] };
+                let np = pages_for(ext.len());
+                let mut i = np;
+                while i > 0 {
+                    i -= 1;
+                    let start_idx = i * SIFT_FSM_PAGE_CAP;
+                    let cnt = SIFT_FSM_PAGE_CAP.min(ext.len() - start_idx);
+                    let blk = newpages[at];
+                    if k < t && i + 1 == np - 1 {
+                        windows[k].replacement_before_last = blk;
+                    }
+                    let mut rev = Vec::with_capacity(cnt);
+                    for j in 0..cnt {
+                        rev.push(ext[start_idx + cnt - 1 - j]);
+                    }
+                    {
+                        format_list_page(
+                            new_imgs.as_mut_ptr().add(at * BLCKSZ),
+                            k as c_int,
+                            next,
+                            &rev,
+                        );
+                    }
+                    next = blk;
+                    at += 1;
+                }
+                if k < t {
+                    windows[k].replacement = next;
+                } else {
+                    heads[k] = next;
+                }
+            }
+        }
+        let mut next_prev = [0u32; SIFT_FSM_WINDOW_CLASSES];
+        let mut finished = true;
+        let mut next_first = first;
+        for (i, np) in next_prev.iter_mut().enumerate() {
+            let k = first + i;
+            *np = if k >= t || windows[k].finished || windows[k].next == INVALID_BLOCK_NUMBER {
+                0
+            } else if merge {
+                windows[k].replacement_before_last
             } else {
-                heads[k] = next;
-            }
+                windows[k].before_last
+            };
+            finished &= *np == 0;
         }
+        if finished {
+            next_first = if first == 0 {
+                t.saturating_sub(SIFT_FSM_WINDOW_CLASSES)
+            } else {
+                first.saturating_sub(SIFT_FSM_WINDOW_CLASSES)
+            };
+            next_prev = [INVALID_BLOCK_NUMBER; SIFT_FSM_WINDOW_CLASSES];
+        }
+        let mut swaps = [CR3WindowSwap::default(); SIFT_FSM_NCLASSES];
+        let mut added_counts = [0u32; SIFT_FSM_NCLASSES];
+        for k in 0..SIFT_FSM_NCLASSES {
+            swaps[k] = CR3WindowSwap {
+                prev: windows[k].prev,
+                replacement: windows[k].replacement,
+                nentries: windows[k].nentries,
+            };
+            added_counts[k] = byclass[k].len() as u32;
+        }
+        {
+            coalesce_commit(
+                c,
+                merge,
+                target,
+                next_first as c_int,
+                &next_prev,
+                &swaps,
+                &heads,
+                &added_counts,
+                &newpages,
+                &new_imgs,
+                &pagelist,
+            )?;
+        }
+        *out_merged = merge;
+        Ok(())
     }
-    let mut next_prev = [0u32; SIFT_FSM_WINDOW_CLASSES];
-    let mut finished = true;
-    let mut next_first = first;
-    for (i, np) in next_prev.iter_mut().enumerate() {
-        let k = first + i;
-        *np = if k >= t || windows[k].finished || windows[k].next == INVALID_BLOCK_NUMBER {
-            0
-        } else if merge {
-            windows[k].replacement_before_last
-        } else {
-            windows[k].before_last
-        };
-        finished &= *np == 0;
-    }
-    if finished {
-        next_first = if first == 0 {
-            t.saturating_sub(SIFT_FSM_WINDOW_CLASSES)
-        } else {
-            first.saturating_sub(SIFT_FSM_WINDOW_CLASSES)
-        };
-        next_prev = [INVALID_BLOCK_NUMBER; SIFT_FSM_WINDOW_CLASSES];
-    }
-    let mut swaps = [CR3WindowSwap::default(); SIFT_FSM_NCLASSES];
-    let mut added_counts = [0u32; SIFT_FSM_NCLASSES];
-    for k in 0..SIFT_FSM_NCLASSES {
-        swaps[k] = CR3WindowSwap {
-            prev: windows[k].prev,
-            replacement: windows[k].replacement,
-            nentries: windows[k].nentries,
-        };
-        added_counts[k] = byclass[k].len() as u32;
-    }
-    {
-        coalesce_commit(
-            c,
-            merge,
-            target,
-            next_first as c_int,
-            &next_prev,
-            &swaps,
-            &heads,
-            &added_counts,
-            &newpages,
-            &new_imgs,
-            &pagelist,
-        )?;
-    }
-    *out_merged = merge;
-    Ok(())
 }

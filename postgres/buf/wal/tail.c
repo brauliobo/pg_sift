@@ -237,7 +237,6 @@ void sift_f2s3_chk_test_bump(int tag, int delta) {
 		*counters[tag - 1] += delta;
 #endif
 }
-SiftStatus sift_f2s3_chk_mcxt_create_try(const char *name, MemoryContext *out, SiftErrBuf *err) { SIFT_LEAF_TRY(*out = sift_mem_allocset_create(CurrentMemoryContext, name)); }
 SiftStatus sift_f2s3_chk_store_info_try(Relation rel, const SiftPartSpec **spec_out, ReadWideBlob *read_wide_out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		const SiftF2Store *store = sift_f2_store_open(rel);
 		if (spec_out)
@@ -351,10 +350,6 @@ void sift_f2s3_chk_blocks_notice(Relation rel, const char *what, const char *why
 			(errmsg("sift relation \"%s\": %s were not checked, as %s", RelationGetRelationName(rel),
 					what, why),
 			 errhint("Run sift.check on the primary in a read-write transaction to check them.")));
-}
-bool sift_chk_read_only(bool *xid_unassignable) {
-	*xid_unassignable = sift_xid_unassignable();
-	return XactReadOnly;
 }
 typedef struct TailRelSnap {
 	uint32		   high_water;

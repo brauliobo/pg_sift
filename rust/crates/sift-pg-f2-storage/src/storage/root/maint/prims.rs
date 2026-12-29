@@ -7,6 +7,7 @@ use sift_abi::ffi::CByteRange;
 use sift_abi::handles::SiftApiRel;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid_locate::GranuleDescC;
+use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 
 pub(super) unsafe fn sift_f2s3_maint_gran_meta_try(
@@ -73,23 +74,18 @@ pub(super) unsafe fn sift_f2s3_maint_seg_corrupt_try(
     part_gen: u64,
     bad_g: u32,
     outside_sec: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let msg = if outside_sec {
         format!("segment {part_gen}: Granule {bad_g} of the part is outside its section.")
     } else {
         format!("segment {part_gen}: Granule {bad_g} of the part does not start with its header.")
     };
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            Err(sift_host::SiftError::new(
-                sift_host::SiftErrorKind::CorruptIndex {
-                    msg,
-                    detail: String::new(),
-                },
-            ))
-        })
-    }
+    Err(sift_host::SiftError::new(
+        sift_host::SiftErrorKind::CorruptIndex {
+            msg,
+            detail: String::new(),
+        },
+    ))
 }
 pub(super) unsafe fn sift_f2s3_maint_check_open_try(
     indexoid: u32,
@@ -145,24 +141,19 @@ pub(super) unsafe fn sift_f2s3_pack_read_packable_try(
     rel: *mut HostRel,
     ents_out: &mut *mut CSiftPartitionEntry,
     n_out: &mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            let mr = crate::f2::manifest::mf::rt_read::read_range_guarded(
-                rel,
-                core::ptr::null(),
-                core::ptr::null(),
-                true,
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-                core::ptr::null_mut(),
-            )?;
-            *ents_out = mr.entries;
-            *n_out = mr.n;
-            Ok(())
-        })
-    }
+) -> Result<(), SiftError> {
+    let mr = crate::f2::manifest::mf::rt_read::read_range_guarded(
+        rel,
+        core::ptr::null(),
+        core::ptr::null(),
+        true,
+        core::ptr::null_mut(),
+        core::ptr::null_mut(),
+        core::ptr::null_mut(),
+    )?;
+    *ents_out = mr.entries;
+    *n_out = mr.n;
+    Ok(())
 }
 pub(super) unsafe fn sift_f2s3_pack_item_len_try(
     rel: *mut HostRel,
@@ -223,32 +214,29 @@ pub(super) unsafe fn sift_f2s3_insp_open_try(
     for_granules: bool,
     handle_buf: *mut c_void,
     info_out: &mut CInspRelInfo,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        crate::guard::run_ffi(err, || {
-            sift_pg_base::host_result!(f2e_inspect_open(handle_buf, info_out, relid))?;
-            let info = &*info_out;
-            if !for_granules && info.major != 2 && !(info.is_derived && info.is_empty) {
-                let name = crate::f2::storage::root::journal::prims::rel_or_att_name(info.rel, 0)?;
-                sift_f2s3_insp_close(handle_buf.cast());
-                return Err(crate::f2::storage::root::host::pg_sqlstate_err(
-                    *b"42809",
-                    format!("index \"{name}\" is not a sift index of format major 2"),
-                    "",
-                ));
-            }
-            if for_granules && info.is_bm25 {
-                let name = crate::f2::storage::root::journal::prims::rel_or_att_name(info.rel, 0)?;
-                sift_f2s3_insp_close(handle_buf.cast());
-                return Err(crate::f2::storage::root::host::pg_sqlstate_err(
-                    *b"42809",
-                    format!("\"{name}\" is a sift index, which has no granules"),
-                    "Use sift.segments.",
-                ));
-            }
-            Ok(())
-        })
+        sift_pg_base::host_result!(f2e_inspect_open(handle_buf, info_out, relid))?;
+        let info = &*info_out;
+        if !for_granules && info.major != 2 && !(info.is_derived && info.is_empty) {
+            let name = crate::f2::storage::root::journal::prims::rel_or_att_name(info.rel, 0)?;
+            sift_f2s3_insp_close(handle_buf.cast());
+            return Err(crate::f2::storage::root::host::pg_sqlstate_err(
+                *b"42809",
+                format!("index \"{name}\" is not a sift index of format major 2"),
+                "",
+            ));
+        }
+        if for_granules && info.is_bm25 {
+            let name = crate::f2::storage::root::journal::prims::rel_or_att_name(info.rel, 0)?;
+            sift_f2s3_insp_close(handle_buf.cast());
+            return Err(crate::f2::storage::root::host::pg_sqlstate_err(
+                *b"42809",
+                format!("\"{name}\" is a sift index, which has no granules"),
+                "Use sift.segments.",
+            ));
+        }
+        Ok(())
     }
 }
 pub(super) unsafe fn sift_f2s3_insp_begin_census_try(

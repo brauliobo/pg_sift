@@ -118,14 +118,10 @@ pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
             };
             let st = r.partition_result();
             if st.is_ok() && ev.n > 0 {
-                {
-                    sift_ext_append(rel_ext.cast(), nrel, ev.ext.cast(), ev.n)
-                };
+                sift_ext_append(rel_ext.cast(), nrel, ev.ext.cast(), ev.n);
             }
             if !ev.ext.is_null() {
-                {
-                    sift_host_free(ev.ext)
-                };
+                sift_host_free(ev.ext);
             }
             st
         })()
@@ -156,9 +152,7 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
             let mut icx = ptr::null_mut();
             let part = sift_compact_open_input(rel, found, part_id as u32, &mut icx);
             let mut gr = sift_pg_base::req!(WriteDeletes; kind: 12, relation: rel.cast(), snapshot: part.cast());
-            {
-                gr.delete_result()?
-            };
+            gr.delete_result()?;
             let dir = gr.snapshot.cast::<CGranuleDesc>();
             let ng = part_ngranules(part);
             let dst = &mut *dst_in.cast::<CSiftCompactIn>();
@@ -167,28 +161,20 @@ pub unsafe fn sift_f2d_compact_read_one_input_try(
             dst.g_hi = ng;
             let grows = scope_alloc((ng.max(1) as usize) * size_of::<u16>(), false)?.cast::<u16>();
             for g in 0..ng as usize {
-                {
-                    *grows.add(g) = (*dir.add(g)).nrows
-                };
+                *grows.add(g) = (*dir.add(g)).nrows;
             }
             dst.grows = grows;
-            {
-                sift_host_free(dir)
-            };
+            sift_host_free(dir);
             if si.detail != 0 {
                 let mut rmr = PartitionTier {
                     partition: store.cast(),
                     data: part.cast(),
                     ..PartitionTier::new(2, 0, rel.cast())
                 };
-                {
-                    rmr.partition_result()?
-                };
+                rmr.partition_result()?;
                 dst.remap = (rmr.value as *mut u8).cast();
             }
-            {
-                stor_mcxt_delete(icx)
-            };
+            stor_mcxt_delete(icx);
             let dead = sift_compact_bits_of(rel, found, ng, grows, hc);
             {
                 ptr::copy_nonoverlapping(
@@ -308,13 +294,15 @@ pub unsafe fn sift_f2d_compact_merge_neighbours_try(
                     && entries[i].key_hi == entries[j].key_lo
                     && can_join_e(&entries[i], &entries[j]);
                 if join {
-                    let mut mr = PartitionTier::default();
-                    mr.kind = 7;
-                    mr.relation = rel.cast();
-                    mr.value = pid_a;
-                    mr.size = pid_b;
-                    mr.partition = entries[i].key_lo.as_ptr().cast_mut().cast();
-                    mr.data = entries[j].key_lo.as_ptr().cast_mut().cast();
+                    let mut mr = PartitionTier {
+                        kind: 7,
+                        relation: rel.cast(),
+                        value: pid_a,
+                        size: pid_b,
+                        partition: entries[i].key_lo.as_ptr().cast_mut().cast(),
+                        data: entries[j].key_lo.as_ptr().cast_mut().cast(),
+                        ..Default::default()
+                    };
                     unsafe { mr.partition_result()? };
                 }
                 Ok(join)
@@ -357,13 +345,15 @@ pub unsafe fn sift_f2d_store_delta_attnum(
     store: *const sift_pg_table::types::CSiftF2Store,
     c: c_int,
 ) -> i16 {
-    let si = unsafe { stor_store_info(store, 0) };
-    if c < si.mode {
-        let mut r = sift_pg_base::req!(StoreLayout; kind: 8, mode: 8, result_code: c, store: store.cast_mut().cast());
-        unsafe { r.inspect() };
-        r.value as i64 as i16
-    } else {
-        (c + 1) as i16
+    unsafe {
+        let si = stor_store_info(store, 0);
+        if c < si.mode {
+            let mut r = sift_pg_base::req!(StoreLayout; kind: 8, mode: 8, result_code: c, store: store.cast_mut().cast());
+            r.inspect();
+            r.value as i64 as i16
+        } else {
+            (c + 1) as i16
+        }
     }
 }
 pub unsafe fn sift_f2d_fold_folds_granule(fold: *mut c_void, src_gen: u64, granule: u32) -> bool {
@@ -377,9 +367,11 @@ pub unsafe fn sift_f2d_fold_folds_granule(fold: *mut c_void, src_gen: u64, granu
 }
 /* ---- Prune / Stage validate / Tier / Anchor LRU (f2_storage_pg_prune.c) ---- */
 pub unsafe fn sift_f2d_col_rel_schema(index: *mut HostRel) -> *const CSiftColSchema {
-    let mut r = UniqueIndex::default();
-    r.kind = 4;
-    r.index = index.cast();
+    let mut r = UniqueIndex {
+        kind: 4,
+        index: index.cast(),
+        ..Default::default()
+    };
     let mut eb = SiftErrBuf::zero();
     if unsafe { r.probe(&mut eb) } == SiftStatus::Ok {
         r.heap.cast()
@@ -488,9 +480,7 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
     ran_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        {
-            *ran_out = false
-        };
+        *ran_out = false;
         let res = (|| -> Result<bool, SiftError> {
             let st = &mut *st_p;
             if st.key_spec.ncols == 0 {
@@ -499,9 +489,7 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
             let bs = CBuildPtr(bs_p.cast());
             let cx = stor_mcxt_create(st.cx, c"sift f2 unique validation".as_ptr(), 0)?;
             let old = sift_r3_mcxt_current();
-            {
-                sift_r3_mcxt_switch(cx)
-            };
+            sift_r3_mcxt_switch(cx);
             let mut part: u32 = 0;
             let loop_res = (|| -> Result<(), SiftError> {
                 loop {
@@ -525,16 +513,12 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
                     {
                         crate::f2::storage::build::core::stage_merge::sift_r3_f2_stage_merge_partition(st_p.cast(), bs_p, p as c_int, unique.cast())
                     }?;
-                    {
-                        reset_mcxt(cx)
-                    };
+                    reset_mcxt(cx);
                 }
                 for f in &mut st.reduce.files {
                     if !f.is_null() {
                         let mut cr = PartitionTier::new(14, 4, core::ptr::from_mut(f).cast());
-                        {
-                            cr.read_result()?
-                        };
+                        cr.read_result()?;
                     }
                 }
                 Ok(())
@@ -548,9 +532,7 @@ pub unsafe fn sift_f2d_stage_check_unique_try(
         })();
         let (v, st) = res_to_status(res, err);
         if let Some(ran) = v {
-            {
-                *ran_out = ran
-            };
+            *ran_out = ran;
         }
         st
     })
@@ -603,13 +585,15 @@ pub unsafe fn sift_f2d_tier_host_open_try(
     image_len_out: *mut u32,
     remote_out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut r = PartitionTier::new(3, 0, rel.cast());
-    r.value = part_gen;
-    unsafe { r.tier_result() }?;
     unsafe {
-        (*image_out, *image_len_out, *remote_out.cast()) = (r.partition.cast(), r.oid, r.data);
+        let mut r = PartitionTier::new(3, 0, rel.cast());
+        r.value = part_gen;
+        { r.tier_result() }?;
+        {
+            (*image_out, *image_len_out, *remote_out.cast()) = (r.partition.cast(), r.oid, r.data);
+        }
+        Ok(())
     }
-    Ok(())
 }
 pub unsafe fn sift_f2d_tier_host_prime_try(
     rel: *mut HostRel,
@@ -678,9 +662,7 @@ pub unsafe fn sift_f2d_tier_host_prime_try(
                         partition: (batch.as_ptr().cast_mut()).cast(),
                         ..PartitionTier::new(5, count as i32, rel.cast())
                     };
-                    {
-                        pr.tier_result()?
-                    };
+                    pr.tier_result()?;
                 }
             }
             Ok(())
@@ -692,13 +674,15 @@ pub unsafe fn sift_f2d_tier_host_pf_open_try(
     remote: *mut c_void,
     pf_out: *mut *mut c_void,
 ) -> Result<(), SiftError> {
-    let mut r = PartitionTier {
-        partition: remote.cast(),
-        ..PartitionTier::new(4, 0, rel.cast())
-    };
-    unsafe { r.tier_result() }?;
-    unsafe { *pf_out = r.data.cast() };
-    Ok(())
+    unsafe {
+        let mut r = PartitionTier {
+            partition: remote.cast(),
+            ..PartitionTier::new(4, 0, rel.cast())
+        };
+        { r.tier_result() }?;
+        *pf_out = r.data.cast();
+        Ok(())
+    }
 }
 pub unsafe fn sift_f2d_tier_host_read_try(
     rel: *mut HostRel,
@@ -768,9 +752,7 @@ pub unsafe fn sift_f2d_tier_release_one_try(
                 let mut nb: c_int = 0;
                 let mut blocks = ptr::null_mut();
                 { sift_r3_part_blocks(part, &mut nb, &mut blocks) }?;
-                {
-                    sift_ext_append(ext_vec.cast(), ext_n, blocks.cast(), nb)
-                };
+                sift_ext_append(ext_vec.cast(), ext_n, blocks.cast(), nb);
             }
             if dropped {
                 { sift_r3_dv_extents_push(rel, desc.cast(), ext_vec, ext_n) }?;
@@ -848,9 +830,7 @@ pub unsafe fn sift_f2d_anchor_lru_put(
         };
         let lru = anchors_lru();
         let m = { sift_cache_lru_enter(lru, (&raw const key).cast()) }.cast::<AnchorMemo>();
-        {
-            (*m).anchor = *val
-        };
+        (*m).anchor = *val;
         if !{ sift_cache_commit() } {
             crate::f2::manifest::mf::rt_parts::sift_manifest_anchor_forget();
         }

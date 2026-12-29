@@ -1,6 +1,6 @@
 use crate::c::sift_host_free;
 use crate::f2::storage::abi::structs::{CSiftManifestRead, CSiftPart};
-use crate::f2::storage::common::{check_eb, err_from_buf, pg_rs_call};
+use crate::f2::storage::common::{check_eb, pg_rs_call};
 use crate::f2::storage::granule::part::SIFT_GRANULE_MAGIC;
 use crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_range_try;
 use crate::f2::storage::root::tail::prims::sift_f2s3_tail_part_open_desc_try;
@@ -36,7 +36,6 @@ unsafe fn read_granule_hdr_buf(
     unsafe {
         let (mut ng, mut ncols, mut part_gen, mut has_sec) = (0u32, 0u32, 0u64, false);
         let (mut sec_off, mut sec_len, mut gdir) = (0u64, 0u64, ptr::null_mut());
-        let mut eb = SiftErrBuf::default();
         sift_f2s3_maint_gran_meta_try(
             index,
             part,
@@ -62,9 +61,8 @@ unsafe fn read_granule_hdr_buf(
             }
             Err(bad_g) => {
                 sift_host_free(gdir);
-                let st =
-                    sift_f2s3_maint_seg_corrupt_try(index.cast(), part_gen, bad_g, true, &mut eb);
-                return Err(err_from_buf(st, &eb));
+                sift_f2s3_maint_seg_corrupt_try(index.cast(), part_gen, bad_g, true)?;
+                unreachable!()
             }
         };
         let cranges: Vec<CByteRange> = ranges
@@ -99,7 +97,6 @@ pub unsafe fn sift_f2_part_chunk_refs(
                 else {
                     return Ok(());
                 };
-                let mut ceb = SiftErrBuf::default();
                 for g in 0..ng {
                     let base = (g as usize) * (hdrlen as usize);
                     let magic =
@@ -107,14 +104,7 @@ pub unsafe fn sift_f2_part_chunk_refs(
                     let nc =
                         u16::from_ne_bytes(buf[base + 6..base + 8].try_into().unwrap_or([0; 2]));
                     if magic != SIFT_GRANULE_MAGIC || u32::from(nc) != nchunks {
-                        let st = sift_f2s3_maint_seg_corrupt_try(
-                            index.cast(),
-                            part_gen,
-                            g,
-                            false,
-                            &mut ceb,
-                        );
-                        return Err(err_from_buf(st, &ceb));
+                        sift_f2s3_maint_seg_corrupt_try(index.cast(), part_gen, g, false)?;
                     }
                     let chunks_off = base + (SIFT_GRANULE_HEADER_BASE as usize);
                     for c in 0..(usize::from(nc).saturating_sub(1)) {
@@ -180,16 +170,12 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
                 &ceb,
             )?;
             let mut has_cs = false;
-            check_eb(
-                sift_f2s3_maint_leaves_part_stats_try(
-                    index,
-                    part,
-                    lc.as_mut_ptr(),
-                    ncols,
-                    &mut has_cs,
-                    &mut ceb,
-                ),
-                &ceb,
+            sift_f2s3_maint_leaves_part_stats_try(
+                index,
+                part,
+                lc.as_mut_ptr(),
+                ncols,
+                &mut has_cs,
             )?;
             if !has_cs {
                 if let Some((buf, ng, nchunks, hdrlen, part_gen)) =
@@ -202,14 +188,7 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
                         hdrlen as usize,
                         &mut lc[..nc],
                     ) {
-                        let st = sift_f2s3_maint_seg_corrupt_try(
-                            index.cast(),
-                            part_gen,
-                            bad_g,
-                            false,
-                            &mut ceb,
-                        );
-                        return Err(err_from_buf(st, &ceb));
+                        sift_f2s3_maint_seg_corrupt_try(index.cast(), part_gen, bad_g, false)?;
                     }
                 }
             }
@@ -217,8 +196,7 @@ unsafe fn run_f2_leaves(fcinfo: *mut sift_abi::HostCallInfo) -> Result<usize, Si
         });
         sift_host_free(ents);
         walk_res?;
-        let st = sift_f2s3_maint_leaves_emit_close_try(fcinfo, index, lc.as_ptr(), ncols, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        sift_f2s3_maint_leaves_emit_close_try(fcinfo, index, lc.as_ptr(), ncols)?;
         Ok(0)
     }
 }
@@ -233,15 +211,12 @@ pub unsafe fn sift_col_v2_sql(fn_id: c_int, fcinfo: *mut sift_abi::HostCallInfo)
                     *out = run_f2_leaves(fcinfo)?;
                     return Ok(());
                 }
-                let mut ceb = SiftErrBuf::default();
                 if fn_id == SIFT_SQL_VERIFY {
-                    let st = sift_f2s3_maint_verify_try(fcinfo, &mut ceb);
-                    sift_pg_base::pg::error::check_status(st, &ceb)?;
+                    sift_f2s3_maint_verify_try(fcinfo)?;
                     *out = 0;
                     return Ok(());
                 }
-                let st = sift_f2s3_maint_sql_dispatch_try(fn_id, fcinfo, out, &mut ceb);
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                sift_f2s3_maint_sql_dispatch_try(fn_id, fcinfo, out)?;
                 Ok(())
             })
         })

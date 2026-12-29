@@ -181,8 +181,8 @@ pub(crate) fn walk_list_inner(
             head,
             size_class,
             nblocks,
-            out.cast::<c_void>().cast(),
-            pages.cast::<c_void>().cast(),
+            out.cast(),
+            pages.cast(),
             &mut tail,
         )
     }?;

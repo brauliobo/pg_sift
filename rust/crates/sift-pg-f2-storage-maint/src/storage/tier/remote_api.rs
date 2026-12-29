@@ -22,8 +22,7 @@ use core::ffi::{c_char, c_int, c_long, c_void};
 use core::ptr;
 use sift_abi::ffi::CByteRange;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::frame::global as pg_global;
-use sift_pg_base::pg::frame::pg_result;
+use sift_pg_base::pg::frame::{global as pg_global, pg_result};
 #[repr(C)]
 struct CTierOpsClosePrefix {
     _head: [*const c_void; 5],

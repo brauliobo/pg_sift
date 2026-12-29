@@ -87,12 +87,8 @@ unsafe fn read_page_cached_into(
             value: part_part_gen(part),
             ..PartitionTier::new(8, 0, rel.cast())
         };
-        {
-            r.partition_result()?
-        };
-        {
-            rp_store(part, block, buf.as_ptr())
-        };
+        r.partition_result()?;
+        rp_store(part, block, buf.as_ptr());
         Ok(buf.as_ptr())
     }
 }
@@ -258,25 +254,27 @@ pub unsafe fn sift_r3_wide_read_block_try(
     loader: unsafe extern "C" fn(*mut c_void, *mut c_char, u32) -> u32,
     ctx: *mut c_void,
 ) -> Result<(), SiftError> {
-    let ri = unsafe { stor_rel_info(rel, ptr::null_mut()) };
-    let hblk = part_header_blk(part);
-    let pgen = part_part_gen(part);
-    let cacheable = ri.mode != TEMP_RELATION_KIND && hblk != INVALID_BLOCK_NUMBER && pgen != 0;
-    let mut r = PartitionTier {
-        result_code: i32::from(cache_put),
-        oid: hblk,
-        block: part_part_id(part),
-        part_id: stream_id,
-        xid: bidx,
-        flags: boff,
-        length: take,
-        value: pgen,
-        partition: dst.cast(),
-        data: (loader as *const ()).cast_mut().cast(),
-        source: ctx.cast(),
-        ..PartitionTier::new(11, i32::from(cacheable), rel.cast())
-    };
-    unsafe { r.partition_result() }
+    unsafe {
+        let ri = stor_rel_info(rel, ptr::null_mut());
+        let hblk = part_header_blk(part);
+        let pgen = part_part_gen(part);
+        let cacheable = ri.mode != TEMP_RELATION_KIND && hblk != INVALID_BLOCK_NUMBER && pgen != 0;
+        let mut r = PartitionTier {
+            result_code: i32::from(cache_put),
+            oid: hblk,
+            block: part_part_id(part),
+            part_id: stream_id,
+            xid: bidx,
+            flags: boff,
+            length: take,
+            value: pgen,
+            partition: dst.cast(),
+            data: (loader as *const ()).cast_mut().cast(),
+            source: ctx.cast(),
+            ..PartitionTier::new(11, i32::from(cacheable), rel.cast())
+        };
+        r.partition_result()
+    }
 }
 pub unsafe fn sift_r3_cf_cc_note(tag: u8, handled: bool) {
     let mut r = sift_pg_base::req!(StoreLayout; kind: 8, result_code: i32::from(handled), oid: u32::from(tag));
@@ -364,14 +362,16 @@ pub unsafe fn sift_r3_pf_admission_accept_try(
     bytes: u64,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    let mut r = PartitionTier {
-        partition: adm.cast_mut().cast(),
-        value: bytes,
-        ..PartitionTier::new(2, 0, rel.cast())
-    };
-    unsafe { r.read_result()? };
-    unsafe { *out = r.mode != 0 };
-    Ok(())
+    unsafe {
+        let mut r = PartitionTier {
+            partition: adm.cast_mut().cast(),
+            value: bytes,
+            ..PartitionTier::new(2, 0, rel.cast())
+        };
+        r.read_result()?;
+        *out = r.mode != 0;
+        Ok(())
+    }
 }
 pub unsafe fn sift_r3_pf_manifest_new_gen_try(
     rel: *mut HostRel,
@@ -486,17 +486,11 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
             db_oid: 0,
             rel_number: 0,
         };
-        {
-            sift_f2d_rel_locator(rel, &mut loc)
-        };
+        sift_f2d_rel_locator(rel, &mut loc);
         if extlist == INVALID_BLOCK_NUMBER {
-            {
-                sift_fsm_release_quiet(rel, ext, n, 0)
-            };
+            sift_fsm_release_quiet(rel, ext, n, 0);
             if hdr_blk != INVALID_BLOCK_NUMBER {
-                {
-                    sift_fsm_release_blocks_quiet(rel, &hdr_blk, 1)
-                };
+                sift_fsm_release_blocks_quiet(rel, &hdr_blk, 1);
             }
         } else {
             let mut pages = ptr::null_mut();
@@ -533,30 +527,20 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
                     });
                 }
                 if !back.is_empty() {
-                    {
-                        sift_fsm_release_quiet(rel, back.as_ptr(), back.len() as c_int, 0)
-                    };
+                    sift_fsm_release_quiet(rel, back.as_ptr(), back.len() as c_int, 0);
                 }
                 if !pages.is_null() {
-                    {
-                        sift_host_free(pages)
-                    };
+                    sift_host_free(pages);
                 }
                 if !exts_unused.is_null() {
-                    {
-                        sift_host_free(exts_unused)
-                    };
+                    sift_host_free(exts_unused);
                 }
             } else {
-                {
-                    sift_fsm_note_orphans((&raw const loc))
-                };
+                sift_fsm_note_orphans((&raw const loc));
             }
         }
         if note_orphans {
-            {
-                sift_fsm_note_orphans((&raw const loc))
-            };
+            sift_fsm_note_orphans((&raw const loc));
         }
     }
 }
@@ -618,17 +602,17 @@ pub unsafe fn sift_r3_pf_bulk_finish_try(
     unsafe { r.read_result() }
 }
 pub unsafe fn sift_r3_pf_bulk_abort(bw: *mut c_void, run: *mut c_void, holdoff: u32) {
-    if !bw.is_null() {
-        let mut r =
-            sift_pg_base::req!(StoreLayout; kind: 8, mode: 3, oid: holdoff, store: bw.cast());
-        unsafe {
+    unsafe {
+        if !bw.is_null() {
+            let mut r =
+                sift_pg_base::req!(StoreLayout; kind: 8, mode: 3, oid: holdoff, store: bw.cast());
             r.inspect();
             sift_host_free(bw);
         }
-    }
-    if !run.is_null() {
-        let mut r = sift_pg_base::req!(StoreLayout; kind: 8, mode: 4, store: run.cast());
-        unsafe { r.inspect() };
+        if !run.is_null() {
+            let mut r = sift_pg_base::req!(StoreLayout; kind: 8, mode: 4, store: run.cast());
+            r.inspect();
+        }
     }
 }
 pub unsafe fn sift_r3_pf_page_expect_try(

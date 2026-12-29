@@ -194,12 +194,10 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                                 && (gh.dim_null_mask & (1 << d)) == 0
                             {
                                 gh.keys[d] = 1_000_000;
-                                {
-                                    ptr::write_unaligned(
-                                        cell.as_mut_ptr().cast::<SiftPreaggGroupHdr>(),
-                                        gh,
-                                    )
-                                };
+                                ptr::write_unaligned(
+                                    cell.as_mut_ptr().cast::<SiftPreaggGroupHdr>(),
+                                    gh,
+                                );
                                 return Some("code 1000000".to_owned());
                             }
                         }
@@ -240,12 +238,10 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                                 _ => None,
                             };
                             if let Some(m) = msg {
-                                {
-                                    ptr::write_unaligned(
-                                        cell.as_mut_ptr().add(doff).cast::<SiftPreaggDistRef>(),
-                                        r,
-                                    )
-                                };
+                                ptr::write_unaligned(
+                                    cell.as_mut_ptr().add(doff).cast::<SiftPreaggDistRef>(),
+                                    r,
+                                );
                                 return Some(m.to_owned());
                             }
                         }
@@ -276,12 +272,10 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                                 && s[h.dist_off as usize + r.off as usize + r.len as usize - 1] == 0
                             {
                                 r.len -= 1;
-                                {
-                                    ptr::write_unaligned(
-                                        cell.as_mut_ptr().add(doff).cast::<SiftPreaggDistRef>(),
-                                        r,
-                                    )
-                                };
+                                ptr::write_unaligned(
+                                    cell.as_mut_ptr().add(doff).cast::<SiftPreaggDistRef>(),
+                                    r,
+                                );
                                 return Some("a bitmap without its trailing zero byte".to_owned());
                             }
                         }
@@ -300,12 +294,7 @@ fn rewrite_part(rel: *mut HostRel, mode: i32, col: i32) -> Result<String, SiftEr
                             cref.enc & SIFT_ENC_MASK
                         );
                         cref.enc = (cref.enc & !SIFT_ENC_MASK) | SIFT_CENC_STR_BLOCK;
-                        {
-                            ptr::write_unaligned(
-                                data.as_mut_ptr().add(coff).cast::<CChunkRef>(),
-                                cref,
-                            )
-                        };
+                        ptr::write_unaligned(data.as_mut_ptr().add(coff).cast::<CChunkRef>(), cref);
                         msg
                     }
                     8 => {

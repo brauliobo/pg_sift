@@ -10,9 +10,7 @@ use crate::host::{
     sift_progress_begin, sift_progress_build_phase, sift_progress_build_rows, sift_progress_end,
     sift_progress_phase, sift_progress_phase_total, sift_progress_step,
 };
-use crate::manifest::core_f2::{
-    Cf2Options, Cf2QualifiedName, Cf2ReadGranule, Cf2ScopeCount, PeekReport,
-};
+use crate::manifest::core_f2::{Cf2QualifiedName, Cf2ReadGranule, Cf2ScopeCount, PeekReport};
 use crate::manifest::core_f2::{
     GetCurrentTimestamp, MemoryContextDelete, cf2_env_flags, cf2_rel_flags, is_parallel_worker,
     pgstat_progress_end_command, pgstat_progress_parallel_incr_param,
@@ -90,12 +88,19 @@ fn pg_ereport(lvl: u32, msg: *const c_char, detail: *const c_char, hint: *const 
 /* ---- Progress, Census & UX exports ---- */
 pub unsafe extern "C" fn sift_f2_choices(index: *mut HostRel) -> SiftF2Choices {
     pg_call_res(index, || {
-        let mut a = pg_leaf!(Cf2Options; p0: index);
-        unsafe { a.try_call() }?;
+        let (key_order, paths, scope) = unsafe {
+            sift_pg_base::pg::pg_try_call(|| {
+                (
+                    sift_pg_col::am::tramps::sift_col_options_key_order_auto(index),
+                    sift_pg_col::am::tramps::sift_col_paths_redecide(index),
+                    crate::host::sift_f2_scoped(index),
+                )
+            })?
+        };
         Ok(SiftF2Choices {
-            key_order: a.b0,
-            paths: a.b1,
-            scope: a.b2,
+            key_order,
+            paths,
+            scope,
         })
     })
 }
@@ -192,70 +197,74 @@ pub unsafe extern "C" fn sift_f2_progress_scopes_done(heap: *mut HostRel, index:
     }
 }
 unsafe fn f2_census(rel: *mut HostRel, deep: bool) -> Result<SiftF2Census, SiftError> {
-    let mut c = SiftF2Census::default();
-    let (old, cx) = unsafe {
-        sift_pg_base::pg::pg_try_call(|| {
-            let cx = crate::host::sift_mem_allocset_create(
-                sift_pg_base::pg::externs::CurrentMemoryContext,
-                c"sift f2 census".as_ptr(),
-            );
-            let old = sift_pg_base::pg::mcxt_switch(cx);
-            (old, cx)
-        })?
-    };
-    let res = (|| -> Result<(), SiftError> {
-        let read_guard = crate::manifest::mf::rt_read::StructReadGuard::begin(rel)?;
-        let (mr, _meta) =
-            crate::manifest::mf::rt_read::read_range_inner(read_guard.as_ref(), None, None, false)?;
-        for ent in unsafe { sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) } {
-            let parts = crate::manifest::mf::rt_parts::read_parts_vec(
-                rel,
-                unsafe { &*(ent as *const _ as *const sift_f2_manifest::SiftPartitionEntry) },
+    unsafe {
+        let mut c = SiftF2Census::default();
+        let (old, cx) = {
+            sift_pg_base::pg::pg_try_call(|| {
+                let cx = crate::host::sift_mem_allocset_create(
+                    sift_pg_base::pg::externs::CurrentMemoryContext,
+                    c"sift f2 census".as_ptr(),
+                );
+                let old = sift_pg_base::pg::mcxt_switch(cx);
+                (old, cx)
+            })?
+        };
+        let res = (|| -> Result<(), SiftError> {
+            let read_guard = crate::manifest::mf::rt_read::StructReadGuard::begin(rel)?;
+            let (mr, _meta) = crate::manifest::mf::rt_read::read_range_inner(
+                read_guard.as_ref(),
                 None,
                 None,
-                None,
-                None,
-            )?
-            .unwrap_or_default();
-            if deep {
-                for (p, pd) in parts.iter().enumerate() {
-                    let part = unsafe {
-                        sift_pg_base::pg::pg_try_call(|| {
+                false,
+            )?;
+            for ent in sift_pg_base::guard::opt_slice(mr.entries, mr.n.max(0) as usize) {
+                let parts = crate::manifest::mf::rt_parts::read_parts_vec(
+                    rel,
+                    &*(ent as *const _ as *const sift_f2_manifest::SiftPartitionEntry),
+                    None,
+                    None,
+                    None,
+                    None,
+                )?
+                .unwrap_or_default();
+                if deep {
+                    for (p, pd) in parts.iter().enumerate() {
+                        let part = sift_pg_base::pg::pg_try_call(|| {
                             crate::f2::storage::part::base::api::sift_part_open_desc(
                                 rel,
                                 (pd as *const sift_f2_manifest::wire::SiftPartDesc).cast(),
                                 ent.part_id as u32,
                             )
-                        })?
-                    };
-                    let ng = unsafe { (*part).hdr.ngranules };
-                    c.granules += u64::from(ng);
-                    if c.parts + (p as u64) < CENSUS_SAMPLE_PARTS && ng > 0 {
-                        let mut slots = [0u64; 5];
-                        let mut ta = Cf2ReadGranule {
-                            p2: slots.as_mut_ptr().cast(),
-                            p1: part,
-                            p0: rel.cast(),
-                        };
-                        unsafe { ta.try_call() }?;
-                        c.codecs.constant += slots[0];
-                        c.codecs.delta += slots[1];
-                        c.codecs.packed += slots[2];
-                        c.codecs.inlined += slots[3];
-                        c.codecs.coded += slots[4];
+                        })?;
+                        let ng = (*part).hdr.ngranules;
+                        c.granules += u64::from(ng);
+                        if c.parts + (p as u64) < CENSUS_SAMPLE_PARTS && ng > 0 {
+                            let mut slots = [0u64; 5];
+                            let mut ta = Cf2ReadGranule {
+                                p2: slots.as_mut_ptr().cast(),
+                                p1: part,
+                                p0: rel.cast(),
+                            };
+                            { ta.try_call() }?;
+                            c.codecs.constant += slots[0];
+                            c.codecs.delta += slots[1];
+                            c.codecs.packed += slots[2];
+                            c.codecs.inlined += slots[3];
+                            c.codecs.coded += slots[4];
+                        }
                     }
                 }
+                c.parts += parts.len() as u64;
             }
-            c.parts += parts.len() as u64;
+            Ok(())
+        })();
+        {
+            sift_pg_base::pg::mcxt::mcxt_switch(old.cast());
+            MemoryContextDelete(cx.cast());
         }
-        Ok(())
-    })();
-    unsafe {
-        sift_pg_base::pg::mcxt::mcxt_switch(old.cast());
-        MemoryContextDelete(cx.cast());
+        res?;
+        Ok(c)
     }
-    res?;
-    Ok(c)
 }
 pub unsafe extern "C" fn sift_f2_say_build(
     heap: *mut HostRel,
@@ -293,14 +302,16 @@ pub unsafe extern "C" fn sift_f2_say_build(
         let mut line = [0; SIFT_UX_LINE];
         let mut chosen = [0; QUANTITY_BUFFER_BYTES];
         let extra_p = sift_f2_ux_build_extra(extra.as_mut_ptr(), extra.len(), &census);
-        let mut op = SiftUxOp::default();
-        op.am = c"sift_col".as_ptr();
-        op.name = irf.p2.cast();
-        op.extra = extra_p;
-        op.elapsed_us = us;
-        op.rows = rows;
-        op.bytes = u64::from(rel_nblocks(index)?) * (SIFT_RS_BLCKSZ as u64);
-        op.heap_bytes = u64::from(rel_nblocks(heap)?) * (SIFT_RS_BLCKSZ as u64);
+        let op = SiftUxOp {
+            am: c"sift_col".as_ptr(),
+            name: irf.p2.cast(),
+            extra: extra_p,
+            elapsed_us: us,
+            rows,
+            bytes: u64::from(rel_nblocks(index)?) * (SIFT_RS_BLCKSZ as u64),
+            heap_bytes: u64::from(rel_nblocks(heap)?) * (SIFT_RS_BLCKSZ as u64),
+            ..Default::default()
+        };
         let _ = sift_ux_build_line(line.as_mut_ptr(), line.len(), (&raw const op));
         if server {
             pg_ereport(2, line.as_ptr(), ptr::null(), ptr::null());

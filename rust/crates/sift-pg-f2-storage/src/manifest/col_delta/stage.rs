@@ -155,23 +155,25 @@ pub unsafe extern "C" fn sift_col_delta_stage_holds_in(
     lo: u64,
     hi: u64,
 ) -> bool {
-    let st = unsafe { &*stage.cast::<CSiftColDeltaStage>() };
-    if st.flushing || st.tids_n == 0 || lo > hi {
-        return false;
-    }
-    let tids = unsafe { slice::from_raw_parts(st.tids, st.tids_cap as usize) };
-    if hi - lo >= u64::from(st.tids_n) {
-        return tids.iter().any(|&v| v != 0 && v > lo && v - 1 <= hi);
-    }
-    let mut tid = lo;
-    loop {
-        if tids[tid_slot_idx(tids, tid)] != 0 {
-            return true;
-        }
-        if tid == hi {
+    unsafe {
+        let st = &*stage.cast::<CSiftColDeltaStage>();
+        if st.flushing || st.tids_n == 0 || lo > hi {
             return false;
         }
-        tid += 1;
+        let tids = slice::from_raw_parts(st.tids, st.tids_cap as usize);
+        if hi - lo >= u64::from(st.tids_n) {
+            return tids.iter().any(|&v| v != 0 && v > lo && v - 1 <= hi);
+        }
+        let mut tid = lo;
+        loop {
+            if tids[tid_slot_idx(tids, tid)] != 0 {
+                return true;
+            }
+            if tid == hi {
+                return false;
+            }
+            tid += 1;
+        }
     }
 }
 unsafe fn stage_add_inner(
@@ -453,18 +455,20 @@ pub unsafe fn sift_rs_col_delta_stage_compact(
     }
 }
 pub unsafe fn sift_col_delta_stage_free(st: *mut CSiftColDeltaStage) {
-    let stage = unsafe { &mut *st };
-    if !stage.records.is_null() {
-        unsafe { sift_r3_mcxt_delete(stage.records) };
+    unsafe {
+        let stage = &mut *st;
+        if !stage.records.is_null() {
+            sift_r3_mcxt_delete(stage.records);
+        }
+        if !stage.items.is_null() {
+            sift_r3_pfree(stage.items);
+        }
+        if !stage.part_bytes_tab.is_null() {
+            sift_r3_pfree(stage.part_bytes_tab);
+        }
+        if !stage.tids.is_null() {
+            sift_r3_pfree(stage.tids);
+        }
+        ptr::write_bytes(st, 0, 1);
     }
-    if !stage.items.is_null() {
-        unsafe { sift_r3_pfree(stage.items) };
-    }
-    if !stage.part_bytes_tab.is_null() {
-        unsafe { sift_r3_pfree(stage.part_bytes_tab) };
-    }
-    if !stage.tids.is_null() {
-        unsafe { sift_r3_pfree(stage.tids) };
-    }
-    unsafe { ptr::write_bytes(st, 0, 1) };
 }
