@@ -333,10 +333,7 @@ pub(crate) fn shrink_chain(rel: *mut HostRel, chain: &[u32], keep: u32) -> Resul
     if above == 0 {
         return Ok(0);
     }
-    let mut done = false;
-    let deferred = host_out(false, |output, err| unsafe {
-        sift_f1s_run_chain_step_try(rel, keep, &mut done, output, err)
-    })?;
+    let (done, deferred) = unsafe { sift_f1s_run_chain_step_try(rel, keep)? };
     Ok(if done && !deferred {
         above * (SIFT_BLCKSZ as u64)
     } else {
@@ -436,10 +433,7 @@ fn space_relocate(
                         }
                     }
                 }
-                let mut done = false;
-                let written = host_out(0u64, |output, err| {
-                    sift_f1s_run_shift_step_try(rel, e, budget, &mut done, output, err)
-                })?;
+                let (done, written) = sift_f1s_run_shift_step_try(rel, e, budget)?;
                 if !done || written == 0 {
                     break;
                 }
@@ -458,9 +452,7 @@ fn space_relocate(
                 drop(dir2);
                 let Some(e) = e_opt else { continue };
                 let (_ext_v, raw_ext, nrel) = seg_extents(rel, &e)?;
-                let (mut done, mut written, mut new_hdr) = (false, 0u64, 0u32);
-                let mut eb3 = SiftErrBuf::default();
-                let st3 = sift_f1s_run_move_step_try(
+                let res = sift_f1s_run_move_step_try(
                     rel,
                     &e,
                     raw_ext,
@@ -468,18 +460,14 @@ fn space_relocate(
                     limit,
                     budget,
                     relocate_page,
-                    &mut done,
-                    &mut written,
-                    &mut new_hdr,
-                    &mut eb3,
                 );
                 crate::common::pg_free(raw_ext);
-                sift_pg_base::pg::error::check_status(st3, &eb3)?;
+                let (done, written, new_hdr) = res?;
                 if !done || written == 0 {
                     return Ok(());
                 }
                 if e.kind == SiftSegKind::WbufOpen as u8 && (e.flags & SIFT_TBL_SEG_TOMB) == 0 {
-                    host_result!(sift_f1s_test_space_error_try(e.header_blk, new_hdr))?;
+                    sift_f1s_test_space_error_try(e.header_blk, new_hdr)?;
                 }
                 sift_f1s_space_test_point(2);
                 budget = budget.saturating_sub(written);

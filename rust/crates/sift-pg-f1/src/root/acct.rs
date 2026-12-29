@@ -1,7 +1,7 @@
 use crate::abi::bm::{
     BLCKSZ, SIFT_SEC_DICT, SIFT_SEC_DICTIDX, SIFT_SEC_DOCMAP, SIFT_SEC_POSTINGS, SIFT_SEG_IMMUTABLE,
 };
-use crate::abi::pg_req::{RootArgument, RootFormat, RootOpen, RootPredicate, RootStats};
+use crate::abi::pg_req::{RootArgument, RootFormat, RootStats};
 use crate::bm25::SiftSegEntry;
 use crate::common::corrupt_err;
 use crate::core::SiftCUnitViewC;
@@ -231,17 +231,13 @@ unsafe fn run_sections_sql(
             pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b1: has_gen_arg).try_run()?;
         let relid = r_arg.u32s_0;
         let only_gen = if has_gen_arg { r_arg.i64s_0 } else { 0 };
-        let mut r_op =
-            pg_leaf!(RootOpen; i32s_0: 1, u32s_0: relid, i32s_2: ACCESS_SHARE_LOCK, b0: true);
-        r_op.try_call()?;
-        let rel = r_op.p0;
+        let rel = super::pg_callbacks::relation_open(relid, ACCESS_SHARE_LOCK, true)?;
         let res = (|| -> Result<(), SiftError> {
             let meta = rel_meta_info(rel.cast())?;
             let ok = if meta.relkind == b'i' as c_char {
                 meta.is_col_index
             } else if meta.relkind == b'r' as c_char {
-                let r_tb = pg_leaf!(RootPredicate; i32s_0: 11, p0: rel).try_run()?;
-                r_tb.b0
+                crate::pg::pg_try_call(|| crate::pg::externs::sift_tbl_is_table(rel))?
             } else {
                 false
             };
@@ -255,9 +251,9 @@ unsafe fn run_sections_sql(
                 );
             }
             if meta.relkind == b'i' as c_char {
-                let _r_rq = pg_leaf!(RootOpen; i32s_0: 8, p0: rel, b0: true).try_run()?;
+                crate::pg::pg_try_call(|| crate::bm25::bm25::sift_inspect_require_ready(rel))?;
             }
-            let _r_ci = pg_leaf!(RootOpen; i32s_0: 8, u32s_0: meta.oid, b1: true).try_run()?;
+            crate::pg::pg_try_call(|| crate::bm25::bm25::sift_check_inspect(meta.oid))?;
             let r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true).try_run()?;
             let rsi = r_srf.p1;
             let r_nb = pg_leaf!(RootFormat; i32s_0: 14, p0: rel).try_run()?;
@@ -267,10 +263,7 @@ unsafe fn run_sections_sql(
             }
             Ok(())
         })();
-        let mut r_cl = pg_leaf!(RootOpen; i32s_0: 5, p0: rel, i32s_2: ACCESS_SHARE_LOCK);
-        {
-            let _ = r_cl.try_call();
-        };
+        let _ = super::pg_callbacks::relation_close(rel, ACCESS_SHARE_LOCK);
         res
     }
 }

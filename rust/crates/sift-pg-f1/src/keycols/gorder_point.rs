@@ -1,5 +1,4 @@
 use crate::abi::bm::SIFT_COL_FORMAT_PRESENCE;
-use crate::common::host_out;
 use crate::host::{sift_cdict_cache_budget, sift_cdict_parsed_bytes};
 use crate::keycols::{
     auto_list_body, cstr_to_str, get_opt_string, is_entity_impl, point_key_impl, scope_key_impl,
@@ -11,9 +10,7 @@ use crate::seg::dict::cdict_perm_bits;
 use crate::table::col::gorder::meta::{
     sift_cgord_leaf_numeric, sift_cgord_leaf_ok, sift_cgord_leaf_text, sift_cgord_leaf_time,
 };
-use core::ptr;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 pub const GORD_AUTO_ROWS: f64 = 100_000.0;
 pub const GORD_AUTO_DISTINCT: f64 = 1000.0;
 pub const GORD_AUTO_CORR: f64 = 0.99;
@@ -176,14 +173,12 @@ pub(crate) unsafe fn auto_gorder_impl(
             return Ok(());
         }
         let (_, gauto) = auto_list_body(&gopt);
-        host_result!(sift_r3_kc_analyze_if_unknown(heap, index))?;
-        let rows = crate::common::host_out(0.0f64, |out, eb| sift_r3_kc_heap_rows(heap, out, eb))?;
+        sift_r3_kc_analyze_if_unknown(heap, index)?;
+        let rows = sift_r3_kc_heap_rows(heap)?;
         if rows < GORD_AUTO_ROWS {
             return Ok(());
         }
-        let est_idx = crate::common::host_out(0.0f64, |out, eb| {
-            sift_r3_kc_est_index_bytes(heap, index, out, eb)
-        })?;
+        let est_idx = sift_r3_kc_est_index_bytes(heap, index)?;
         let index_bytes = est_idx + GORD_ROW_OVERHEAD;
         let rel = crate::leaf::pg::keycols_info(index)?;
         let ncols = (*rel.schema).ncols as usize;
@@ -335,10 +330,7 @@ pub(crate) unsafe fn auto_gorder_impl(
                     continue;
                 }
                 let name = cstr_to_str(sift_r3_kc_leaf_name(index, d.attno));
-                let mut bt_oid = 0u32;
-                host_out(ptr::null(), |output, err| {
-                    sift_r3_kc_group_btree(heap, index, hatt, &mut bt_oid, output, err)
-                })?;
+                let (bt_oid, _) = sift_r3_kc_group_btree(heap, index, hatt)?;
                 let asked = group_named(&gopt, name) || bt_oid != 0;
                 if !asked && !is_entity_impl(heap, hatt, name)? {
                     continue;

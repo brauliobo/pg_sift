@@ -1,7 +1,6 @@
 use crate::abi::bm::SIFT_COL_FORMAT_PRESENCE;
 use crate::abi::pg_req::{
-    RootCallbacks, RootCatalog, RootDescriptor, RootFormat, RootOpen, RootOptions, RootPredicate,
-    RootWriteBuffer,
+    RootCallbacks, RootCatalog, RootDescriptor, RootFormat, RootOptions, RootWriteBuffer,
 };
 use crate::root::am::{sift_col_format_minor, stmt_cid_impl};
 use crate::root::pg_callbacks::{
@@ -143,8 +142,10 @@ fn repack_copy_impl(heap: *mut sift_abi::HostRel) -> Result<bool, SiftError> {
             && let Some(oid) = parse_u32_decimal(rest)
             && oid != meta.oid
         {
-            let r = pg_leaf!(RootPredicate; i32s_0: 1, u32s_0: oid, u32s_1: meta.nsp).try_run()?;
-            return Ok(r.b0);
+            return crate::pg::pg_try_call(|| {
+                crate::pg::externs::get_rel_relkind(oid) == b'r' as c_char
+                    && crate::pg::externs::get_rel_namespace(oid) == meta.nsp
+            });
         }
         Ok(false)
     }
@@ -379,8 +380,7 @@ pub unsafe fn sift_col_row_key_check(index: *mut sift_abi::HostRel) {
                 let repack = repack_copy_impl(heap.cast())?;
                 rk_check_column_rs(heap.cast(), index, rk_vec.as_ptr().cast(), false, repack)
             })();
-            let mut r_cl = pg_leaf!(RootOpen; i32s_0: 7, p0: heap, i32s_2: NO_LOCK);
-            let _ = r_cl.try_call();
+            let _ = super::pg_callbacks::table_close(heap.cast(), NO_LOCK);
             res
         });
     }

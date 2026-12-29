@@ -5,8 +5,6 @@ pub mod pg_sample;
 pub mod point_auto;
 pub mod report;
 use crate::abi::bm::{SIFT_COL_FORMAT_PRESENCE, sift_r3_mcxt_current};
-use crate::common::check_host_st;
-use crate::common::host_out;
 use crate::keycols::gorder_point::{
     GORD_AUTO_CORR, GORD_KEYORDER_ENTITIES, POINT_AUTO_UNIQUE, SCOPE_KEY_DEPTH, SCOPE_KEY_DISTINCT,
     SCOPE_KEY_RATIO, arrays_open, auto_gorder_impl, auto_point_impl,
@@ -20,7 +18,6 @@ use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 pub(crate) const SIFT_COL_AUTO_ADD_PCT: u64 = 40;
 pub(crate) const SIFT_COL_AUTO_KEEP_PCT: u64 = 50;
 pub(crate) const SIFT_SHRED_MAX_SPEC_BYTES: usize = 64 * 1024;
@@ -131,7 +128,7 @@ pub(crate) unsafe fn point_key_impl(
         let Some((nd, corr, _width)) = kc_col_stats(heap, hatt)? else {
             return Ok(None);
         };
-        let rows = crate::common::host_out(0.0f64, |out, eb| sift_r3_kc_heap_rows(heap, out, eb))?;
+        let rows = sift_r3_kc_heap_rows(heap)?;
         if nd < POINT_AUTO_UNIQUE * rows {
             return Ok(None);
         }
@@ -176,13 +173,7 @@ pub(super) unsafe fn kc_col_stats(
     heap: *mut HostRel,
     hatt: i16,
 ) -> Result<Option<(f64, f64, i32)>, SiftError> {
-    let (nd, corr, width, ok) = host_out(
-        (0.0f64, 0.0f64, 0i32, false),
-        |(nd, corr, width, ok), eb| unsafe {
-            sift_r3_kc_col_stats(heap, hatt, nd, corr, width, ok, eb)
-        },
-    )?;
-    Ok(ok.then_some((nd, corr, width)))
+    unsafe { sift_r3_kc_col_stats(heap, hatt) }
 }
 pub(crate) unsafe fn key_attr_impl(
     heap: *mut HostRel,
@@ -229,7 +220,7 @@ pub(crate) unsafe fn scope_key_impl(
             return Ok(None);
         }
         if build && arrays_open(index)? {
-            host_result!(sift_r3_kc_analyze_if_unknown(heap, index))?;
+            sift_r3_kc_analyze_if_unknown(heap, index)?;
         }
         let rel = crate::leaf::pg::keycols_info(index)?;
         let ncols = (*rel.schema).ncols as usize;
@@ -245,7 +236,7 @@ pub(crate) unsafe fn scope_key_impl(
             return Ok(None);
         };
         let hatt = sift_r3_kc_heap_attno(index, ld);
-        let rows = crate::common::host_out(0.0f64, |out, eb| sift_r3_kc_heap_rows(heap, out, eb))?;
+        let rows = sift_r3_kc_heap_rows(heap)?;
         if hatt == 0
             || ld.parent >= 0
             || ld.lane != 0
@@ -320,10 +311,7 @@ unsafe fn unique_needs_list(
         if rel.key_cut {
             return Ok(true);
         }
-        let follows = host_out(true, |output, err| {
-            sift_r3_kc_unique_corr(heap, hatt, output, err)
-        })?;
-        Ok(!follows)
+        Ok(!sift_r3_kc_unique_corr(heap, hatt)?)
     }
 }
 pub(crate) unsafe fn set_chosen(index: *mut HostRel, list: &str) -> Result<(), SiftError> {
@@ -448,15 +436,10 @@ pub unsafe fn sift_rs_col_auto_redecide(index: *mut HostRel, err: *mut SiftErrBu
             {
                 return Ok(());
             }
-            let mut eb = SiftErrBuf::default();
-            let locked = sift_r3_kc_try_lock_heap(index)?;
-            if !locked {
+            if !sift_r3_kc_try_lock_heap(index)? {
                 return Ok(());
             }
-            let mut heap = ptr::null_mut();
-            let pushed = host_out(false, |output, err| {
-                sift_r3_kc_open_heap(index, true, &mut heap, output, &mut *err)
-            })?;
+            let (heap, pushed) = sift_r3_kc_open_heap(index, true)?;
             let res = (|| -> Result<(), SiftError> {
                 let arr = get_opt_string(
                     crate::col::am::tramps::sift_col_options_order_array_columns(index),
@@ -490,9 +473,9 @@ pub unsafe fn sift_rs_col_auto_redecide(index: *mut HostRel, err: *mut SiftErrBu
                 }
                 Ok(())
             })();
-            let close_st = sift_r3_kc_close_heap(heap, pushed, &mut eb);
+            let close_res = sift_r3_kc_close_heap(heap, pushed);
             res?;
-            check_host_st(close_st, &eb)
+            close_res
         };
         crate::guard::run_ffi(err, _f)
     }

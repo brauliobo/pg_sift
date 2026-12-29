@@ -1,4 +1,4 @@
-use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootMemory, RootPage};
+use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootPage};
 use crate::abi::src::SiftAggInputC;
 use crate::core::ctest::SiftColPredC;
 use crate::core::store_card::SiftSrcLayoutC;
@@ -92,8 +92,8 @@ pub(crate) unsafe fn open_core(
         u.nel = x.elem.ncols;
         u.ntests = x.ntests;
         u.nst = 1 + x.nstreams;
-        let rbcx = pg_leaf!(RootMemory; i32s_0: 0, p0:  cur_mcxt() , p1: c"sift f1 unnest heap rows".as_ptr().cast_mut(), b1: true).try_run()?;
-        u.bcx = rbcx.p2.cast();
+        u.bcx =
+            crate::root::pg_callbacks::mcxt_create_mem(cur_mcxt(), c"sift f1 unnest heap rows")?;
         u.pidx = palloc_cur(SIFT_VEC_LEN * size_of::<u32>(), false)?.cast();
         u.eidx = palloc_cur(SIFT_VEC_LEN * size_of::<u32>(), false)?.cast();
         (u.heap_slot, u.estate) = open_heap_slot(heap)?;

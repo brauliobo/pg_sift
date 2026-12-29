@@ -87,8 +87,10 @@ pub(crate) unsafe fn sift_r3_kc_cube_sample(
 ) -> SiftStatus {
     unsafe {
         let mut nblocks = 0u32;
-        let st = sift_r3_kc_heap_nblocks(heap, &mut nblocks, err);
-        sift_pg_base::try_status!(st);
+        crate::try_status!(crate::guard::run_ffi(err, || {
+            nblocks = sift_r3_kc_heap_nblocks(heap)?;
+            Ok(())
+        }));
         let nst = CUBE_STRETCHES.min(nblocks.div_ceil(CUBE_STRETCH_BLOCKS) as usize);
         *nst_out = nst as i32;
         if nst == 0 || n <= 0 {
@@ -172,7 +174,10 @@ pub(crate) unsafe fn sift_r3_kc_rows_sample(
 ) -> SiftStatus {
     unsafe {
         let mut nblocks = 0u32;
-        let st = sift_r3_kc_heap_nblocks(heap, &mut nblocks, err);
+        let st = crate::guard::run_ffi(err, || {
+            nblocks = sift_r3_kc_heap_nblocks(heap)?;
+            Ok(())
+        });
         if st != SiftStatus::Ok || m <= 0 || nst <= 0 {
             return st;
         }
@@ -330,8 +335,10 @@ pub(crate) unsafe fn sift_r3_kc_arr_sample(
         let (_, q0) = crate::leaf::helpers::index_attribute(index, 0);
         let indnkeyatts = q0.7 as i32;
         let mut nblocks = 0u32;
-        let st = sift_r3_kc_heap_nblocks(heap, &mut nblocks, err);
-        sift_pg_base::try_status!(st);
+        crate::try_status!(crate::guard::run_ffi(err, || {
+            nblocks = sift_r3_kc_heap_nblocks(heap)?;
+            Ok(())
+        }));
         let nst = CUBE_STRETCHES.min(nblocks.div_ceil(CUBE_STRETCH_BLOCKS) as usize);
         let mut arrs = Vec::<Vec<u64>>::new();
         let mut els = Vec::<Vec<u64>>::new();
@@ -469,8 +476,14 @@ pub unsafe extern "C" fn keycols_col_stats(
     width: *mut i32,
 ) -> bool {
     unsafe {
-        pg_global::call_out(false, |ok, eb| {
-            sift_r3_kc_col_stats(heap, hatt, ndistinct, corr, width, ok, eb)
+        pg_global::result_out(false, |ok| {
+            if let Some((nd, c, w)) = sift_r3_kc_col_stats(heap, hatt)? {
+                *ndistinct = nd;
+                *corr = c;
+                *width = w;
+                *ok = true;
+            }
+            Ok(())
         })
     }
 }

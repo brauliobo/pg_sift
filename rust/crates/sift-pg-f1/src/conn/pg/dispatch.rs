@@ -248,7 +248,9 @@ pub(crate) unsafe fn sift_r3_scope_scan_pairs(
         if collect_km && !s.km.is_null() {
             crate::pg_value!(pg::raw::keymap_collect_begin(s.km, err));
         }
-        let st = conn_scan_pairs_rs(s.rel, s.btree, s.a, s.kma, s.b, s.km, snap, cb, arg, err);
+        let st = crate::guard::run_ffi(err, || {
+            conn_scan_pairs_rs(s.rel, s.btree, s.a, s.kma, s.b, s.km, snap, cb, arg)
+        });
         sift_pg_base::try_status!(st);
         if collect_km && !s.km.is_null() {
             return pg::raw::keymap_collect_end(s.km, err).0;
@@ -266,25 +268,19 @@ pub(crate) unsafe fn sift_r3_scope_probe_begin(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let (s, mut p) = (&*src, ptr::null_mut());
-        crate::try_status!(conn_probe_begin_on_rs(
-            cx,
-            s.rel.cast(),
-            s.btree,
-            by,
-            snap,
-            &mut p,
-            err
-        ));
-        conn_probe_reads_rs(&mut *p, out_att, 0);
-        if by == s.b && !s.km.is_null() {
-            crate::try_status!(conn_probe_codec_rs(p, s.km, err));
-        }
-        if by == s.a && !s.kma.is_null() {
-            crate::try_status!(conn_probe_codec_rs(p, s.kma, err));
-        }
-        *probe_out = p.cast();
-        SiftStatus::Ok
+        crate::guard::run_ffi(err, || {
+            let s = &*src;
+            let p = conn_probe_begin_on_rs(cx, s.rel.cast(), s.btree, by, snap)?;
+            conn_probe_reads_rs(&mut *p, out_att, 0);
+            if by == s.b && !s.km.is_null() {
+                conn_probe_codec_rs(p, s.km);
+            }
+            if by == s.a && !s.kma.is_null() {
+                conn_probe_codec_rs(p, s.kma);
+            }
+            *probe_out = p.cast();
+            Ok(())
+        })
     }
 }
 pub(crate) unsafe fn sift_r3_scope_probe_open_run(
@@ -303,7 +299,10 @@ pub(crate) unsafe fn sift_r3_scope_probe_open_run(
             err,
         ));
         let s = raw.cast::<SiftConnProbeScanC>();
-        crate::try_status!(conn_probe_open_rs(probe.cast(), s, err));
+        crate::try_status!(crate::guard::run_ffi(err, || conn_probe_open_rs(
+            probe.cast(),
+            s
+        )));
         if !km.is_null() {
             crate::pg_value!(pg::raw::keymap_hold(km, err));
         }
@@ -319,11 +318,12 @@ struct ProbeCollectCtx<'a> {
 unsafe extern "C" fn probe_collect_cb(arg: *mut c_void, slot: *mut c_void) -> bool {
     unsafe {
         let ctx = &mut *arg.cast::<ProbeCollectCtx<'_>>();
-        let (mut k, mut ok) = (0i64, false);
-        pg_global::call(|eb| {
-            conn_slot_code_rs(slot.cast(), ctx.out_att, ctx.km, &mut k, &mut ok, eb)
+        let mut got = None;
+        pg_global::result(|| {
+            got = conn_slot_code_rs(slot.cast(), ctx.out_att, ctx.km)?;
+            Ok(())
         });
-        if ok {
+        if let Some(k) = got {
             ctx.keys.push(k);
         }
         true
@@ -338,16 +338,15 @@ pub(crate) unsafe fn sift_r3_scope_probe_key(
     keys: &mut Vec<i64>,
 ) -> Result<(), sift_host::SiftError> {
     let mut ctx = ProbeCollectCtx { out_att, km, keys };
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         conn_probe_key_rs(
             probe.cast(),
             run.cast(),
             val,
             probe_collect_cb,
             (&raw mut ctx).cast(),
-            err,
         )
-    })
+    }
 }
 pub(crate) unsafe fn sift_r3_scope_probe_close_run(
     run: *mut c_void,
@@ -358,7 +357,7 @@ pub(crate) unsafe fn sift_r3_scope_probe_close_run(
         if !km.is_null() {
             crate::pg_value!(pg::raw::keymap_release(km, err));
         }
-        let st = conn_probe_close_rs(run.cast(), err);
+        let st = crate::guard::run_ffi(err, || conn_probe_close_rs(run.cast()));
         if st == SiftStatus::Ok {
             crate::table::host_helpers::host_free(run);
         }

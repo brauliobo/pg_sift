@@ -1,5 +1,5 @@
 use crate::abi::bm::{SIFT_COLK_SCALAR, SIFT_SEG_IMMUTABLE};
-use crate::abi::pg_req::{RootArgument, RootCatalog, RootDescriptor, RootOpen, RootOptions};
+use crate::abi::pg_req::{RootArgument, RootCatalog, RootDescriptor, RootOptions};
 use crate::bm25::SiftSegEntry;
 use crate::common::invalid_err;
 use crate::core::{SIFT_COLZ_OVERFLOW, SiftCZoneC};
@@ -178,8 +178,7 @@ pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut sift_abi::HostCallI
             let r_arg =
                 pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b0: true, b2: true).try_run()?;
             let (idxoid, width_pct) = (r_arg.u32s_0, r_arg.f64s_0);
-            let r_op = pg_leaf!(RootOpen; i32s_0: 0, u32s_0: idxoid).try_run()?;
-            let index = r_op.p0;
+            let index = super::pg_callbacks::col_open_inspect(idxoid)?;
             let res = (|| -> Result<(), SiftError> {
                 if !(0.0..=1.0).contains(&(width_pct / 100.0)) {
                     return Err(invalid_err("width_pct must be between 0 and 100"));
@@ -187,8 +186,7 @@ pub unsafe extern "C" fn sift_col_f1_clustering(fcinfo: *mut sift_abi::HostCallI
                 let r_srf = pg_leaf!(RootArgument; i32s_0: 0, p0: fcinfo, b5: true).try_run()?;
                 col_f1_clustering_impl(index.cast(), r_srf.p1.cast(), cur_mcxt(), width_pct)
             })();
-            let mut r_cl = pg_leaf!(RootOpen; i32s_0: 6, p0: index, i32s_2: ACCESS_SHARE_LOCK);
-            let _ = r_cl.try_call();
+            let _ = super::pg_callbacks::index_close(index, ACCESS_SHARE_LOCK);
             res
         });
     }

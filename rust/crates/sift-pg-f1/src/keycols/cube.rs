@@ -115,9 +115,8 @@ pub(crate) unsafe fn auto_array_specs_impl(
             &mut arrlen,
             &mut has_scope,
         );
-        let rows = crate::common::host_out(0.0f64, |out, eb| sift_r3_kc_heap_rows(heap, out, eb))?;
-        let nblocks =
-            crate::common::host_out(0u32, |out, eb| sift_r3_kc_heap_nblocks(heap, out, eb))?;
+        let rows = sift_r3_kc_heap_rows(heap)?;
+        let nblocks = sift_r3_kc_heap_nblocks(heap)?;
         let nst = CUBE_STRETCHES.min(nblocks.div_ceil(CUBE_STRETCH_BLOCKS) as usize);
         if arrlen != SIFT_COL_ARRLEN_ON || rows < ARR_AUTO_ROWS || nst == 0 {
             return Ok(String::new());
@@ -129,9 +128,7 @@ pub(crate) unsafe fn auto_array_specs_impl(
         if n == 0 {
             return Ok(String::new());
         }
-        let base = crate::common::host_out(0.0f64, |out, eb| {
-            sift_r3_kc_est_index_bytes(heap, index, out, eb)
-        })?;
+        let base = sift_r3_kc_est_index_bytes(heap, index)?;
         let base_denom = base.max(1.0);
         let mut spec = String::new();
         for c in &cands[..(n as usize)] {
@@ -219,10 +216,7 @@ pub unsafe fn sift_rs_col_auto_arrlen(index: *mut sift_abi::HostRel) -> Result<(
         if super::kc_opt_flags(index).arrlen != SIFT_COL_ARRLEN_AUTO {
             return Ok(());
         }
-        let has = host_out(false, |output, err| {
-            sift_r3_kc_arrlen_has_array(index, output, err)
-        })?;
-        if has {
+        if sift_r3_kc_arrlen_has_array(index)? {
             set_opt(index, c"array_lengths", Some("on"))?;
         }
         Ok(())
@@ -365,17 +359,13 @@ pub unsafe fn sift_rs_col_auto_paths(
             return Ok(());
         }
         let mut buf = vec![0u8; SIFT_SHRED_MAX_SPEC_BYTES + 1];
-        let blen = host_out(0usize, |output, err| {
-            sift_r3_kc_auto_paths_jsonb(
-                heap,
-                index,
-                sample,
-                buf.as_mut_ptr().cast(),
-                SIFT_SHRED_MAX_SPEC_BYTES,
-                output,
-                err,
-            )
-        })?;
+        let blen = sift_r3_kc_auto_paths_jsonb(
+            heap,
+            index,
+            sample,
+            buf.as_mut_ptr().cast(),
+            SIFT_SHRED_MAX_SPEC_BYTES,
+        )?;
         let mut spec = String::from_utf8_lossy(&buf[..blen]).into_owned();
         if opt.is_empty() || opt.len() == 4 {
             let arrs = auto_array_specs_impl(heap, index, sample)?;

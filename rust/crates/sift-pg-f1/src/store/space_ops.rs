@@ -1,4 +1,3 @@
-use crate::common::host_out;
 use crate::consts::SIFT_BLCKSZ;
 use crate::pg::externs::sift_xid_unassignable;
 use crate::store::shrink_layout::{
@@ -194,10 +193,7 @@ pub(crate) unsafe fn sift_rs_f1_maint_shrink(
                 let Some(e) = segs_vec.iter().find(|x| x.generation == g) else {
                     break;
                 };
-                let mut done = false;
-                let written = host_out(0u64, |output, err| {
-                    sift_f1s_run_shrink_step_try(rel, e, keep, budget, &mut done, output, err)
-                })?;
+                let (done, written) = sift_f1s_run_shrink_step_try(rel, e, keep, budget)?;
                 if !done {
                     break;
                 }

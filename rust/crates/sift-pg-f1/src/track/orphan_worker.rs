@@ -5,11 +5,13 @@ use crate::col::pg_prim::{
     sift_cpg_table_close, sift_cpg_table_open,
 };
 use crate::col::track::swap::{sift_rs_col_track_function, sift_rs_col_track_legacy_trigger_index};
+use crate::common::host_out;
 use crate::leaf::pg;
 use crate::track::{INVALID_OID, TrackTriggerC, oid_is_valid, xid_is_normal};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_r3_drop_worker_take_work(
@@ -40,54 +42,40 @@ pub(crate) unsafe fn sift_r3_drop_worker_take_work(
         orphan_spin(shm, false);
     }
 }
-pub(crate) unsafe fn sift_r3_drop_worker_wait_xids(
-    xids: *const u32,
-    nxids: c_int,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_drop_worker_wait_xids(xids: &[u32]) -> Result<(), SiftError> {
     unsafe {
-        crate::try_status!(pg::raw::set_current_statement_start_timestamp(eb).0);
-        for &x in sift_pg_base::guard::opt_slice(xids, nxids.max(0) as usize) {
+        pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
+        for &x in xids {
             if xid_is_normal(x) {
-                crate::try_status!(pg::raw::xact_lock_table_wait(u64::from(x), eb).0);
+                pg::run(|eb| pg::raw::xact_lock_table_wait(u64::from(x), eb))?;
             }
         }
-        let st = pg::raw::commit_transaction_command(eb).0;
+        let res = pg::run(|eb| pg::raw::commit_transaction_command(eb));
         let wcx = pg::worker_cleanup().cast::<HostMemCtx>();
         crate::col::pg_prim::sift_cpg_mcxt_switch(wcx);
-        st
+        res
     }
 }
 pub(crate) unsafe fn sift_r3_drop_worker_list_orphans_tx(
     funcoid: u32,
-    out_arr: &mut *mut TrackTriggerC,
-    out_n: *mut c_int,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(*mut TrackTriggerC, c_int), SiftError> {
     unsafe {
-        crate::try_status!(pg::raw::set_current_statement_start_timestamp(eb).0);
+        pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
         let wcx = pg::worker_cleanup().cast::<HostMemCtx>();
-        let c = crate::pg_value!(pg::raw::host_oid_scan_begin(
-            u64::from(funcoid),
-            0,
-            true,
-            wcx.cast(),
-            eb
-        ));
-        let st = pg::raw::commit_transaction_command(eb).0;
+        let c = pg::run(|eb| {
+            pg::raw::host_oid_scan_begin(u64::from(funcoid), 0, true, wcx.cast(), eb)
+        })?;
+        let res = pg::run(|eb| pg::raw::commit_transaction_command(eb));
         crate::col::pg_prim::sift_cpg_mcxt_switch(wcx);
-        if st == SiftStatus::Ok {
-            *out_arr = c.1.cast();
-            *out_n = c.0 as i32;
-        }
-        st
+        res?;
+        Ok((c.1.cast(), c.0 as c_int))
     }
 }
 pub(crate) fn sift_r3_drop_worker_drop_one(
     trig_oid: u32,
     relid: u32,
     funcoid: u32,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     let c = unsafe {
         pg::drop_worker_drop_one_inner(u64::from(trig_oid), u64::from(relid), u64::from(funcoid))
     }?;
@@ -98,12 +86,9 @@ pub(crate) unsafe fn sift_r3_drop_worker_check_done(
     seen_seq: u64,
     all: bool,
     expired: bool,
-    out_done: &mut bool,
-    out_rerun: *mut bool,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(bool, bool), SiftError> {
     unsafe {
-        crate::try_status!(pg::raw::reset_latch(eb).0);
+        pg::run(|eb| pg::raw::reset_latch(eb))?;
         let shm = orphan_shm_ptr();
         let slot = slot_p.cast::<OrphanDbSlotC>();
         orphan_spin(shm, true);
@@ -118,65 +103,55 @@ pub(crate) unsafe fn sift_r3_drop_worker_check_done(
             done = true;
         }
         orphan_spin(shm, false);
-        *out_rerun = rerun;
-        *out_done = done;
-        SiftStatus::Ok
+        Ok((done, rerun))
     }
 }
-pub(crate) fn sift_r3_drop_worker_nap(nap_ms: c_int) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_r3_drop_worker_nap(nap_ms: c_int) -> Result<(), SiftError> {
     unsafe { pg::worker_nap(i64::from(nap_ms)) }
 }
-pub(crate) fn sift_r3_drop_worker_leave(eb: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::lock_release(eb).0 }
+pub(crate) fn sift_r3_drop_worker_leave() -> Result<(), SiftError> {
+    unsafe { pg::run(|eb| pg::raw::lock_release(eb)).map(|_| ()) }
 }
-pub(crate) unsafe fn sift_r3_drop_convert_impl(
-    out_n: *mut c_int,
-    eb: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_drop_convert_impl() -> Result<c_int, SiftError> {
     unsafe {
-        crate::try_status!(
-            pg::raw::require_writable(c"sift.col_track_convert()".as_ptr().cast_mut().cast(), eb).0
-        );
-        let su = crate::pg_value!(pg::raw::superuser(eb));
-        if su == 0 {
-            return ereport_b2(
+        pg::run(|eb| {
+            pg::raw::require_writable(c"sift.col_track_convert()".as_ptr().cast_mut().cast(), eb)
+        })?;
+        if pg::run(|eb| pg::raw::superuser(eb))? == 0 {
+            ereport_b2(
                 PG_ERROR,
                 ERRCODE_INSUFFICIENT_PRIVILEGE,
                 "must be superuser to convert the triggers of track_changes",
                 None,
                 None,
-                eb,
-            );
+            )?;
+            return Ok(0);
         }
-        let mut funcoid = INVALID_OID;
-        crate::try_status!(sift_rs_col_track_function(false, &mut funcoid, eb));
-        let lc = crate::pg_value!(pg::raw::host_oid_scan_begin(
-            u64::from(funcoid),
-            0,
-            false,
-            core::ptr::null_mut(),
-            eb
-        ));
+        let funcoid = host_out(INVALID_OID, |o, eb| {
+            sift_rs_col_track_function(false, o, eb)
+        })?;
+        let lc = pg::run(|eb| {
+            pg::raw::host_oid_scan_begin(u64::from(funcoid), 0, false, ptr::null_mut(), eb)
+        })?;
         let arr = lc.1.cast::<TrackTriggerC>();
-        let (cnt, mut n) = (lc.0 as usize, 0);
-        for &t in sift_pg_base::guard::opt_slice(arr, cnt) {
-            crate::try_status!(
+        let mut n = 0;
+        for &t in sift_pg_base::guard::opt_slice(arr, lc.0 as usize) {
+            pg::run(|eb| {
                 pg::raw::lock_relation_oid(
                     u64::from(t.relid),
                     i64::from(SHARE_UPDATE_EXCLUSIVE_LOCK),
                     eb,
                 )
-                .0
-            );
-            let mut idx = INVALID_OID;
-            crate::try_status!(sift_rs_col_track_legacy_trigger_index(t.oid, &mut idx, eb));
+            })?;
+            let idx = host_out(INVALID_OID, |o, eb| {
+                sift_rs_col_track_legacy_trigger_index(t.oid, o, eb)
+            })?;
             if oid_is_valid(idx) {
-                crate::try_status!(pg::raw::undepend(u64::from(t.oid), u64::from(idx), eb).0);
+                pg::run(|eb| pg::raw::undepend(u64::from(t.oid), u64::from(idx), eb))?;
                 n += 1;
             }
         }
-        *out_n = n;
-        SiftStatus::Ok
+        Ok(n)
     }
 }
 pub unsafe extern "C" fn sift_col_dead_begin(

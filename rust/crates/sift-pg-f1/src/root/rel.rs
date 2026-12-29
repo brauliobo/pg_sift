@@ -1,5 +1,5 @@
 use crate::abi::bm::{SIFT_COL_CUT_MAX, SIFT_COL_MAX_COLS, SIFT_SEG_IMMUTABLE, SIFT_SUPER_MIN_FAN};
-use crate::abi::pg_req::{RootColumn, RootDescriptor, RootFormat, RootPredicate, RootStats};
+use crate::abi::pg_req::{RootColumn, RootDescriptor, RootFormat, RootStats};
 use crate::bm25::SiftSegEntry;
 use crate::consts::SIFT_COL_META_FLAG;
 use crate::pagg::types::SiftCPaggSpecC;
@@ -304,12 +304,19 @@ unsafe fn f1_rekey_layout_impl(
             }
             if e.kind == SIFT_SEG_IMMUTABLE {
                 let seg = unsafe { cseg_open_impl(index, e as *const SiftSegEntry, cur_mcxt)? };
-                let mut r_sl = pg_leaf!(RootPredicate; i32s_0: 5, p0: unsafe { (*seg).schema }.cast_mut(), p1: schema.cast_mut(), p2: index);
-                let sl_res = unsafe { r_sl.try_call() };
+                let sl_res = unsafe {
+                    crate::pg::pg_try_call(|| {
+                        let desc = sift_pg_base::sys::pg_relation_desc(index.cast());
+                        sift_pg_table::col_am::rel::sift_cschema_same_leaves(
+                            (*seg).schema.cast(),
+                            schema.cast(),
+                            desc.cast(),
+                        )
+                    })
+                };
                 let close_r = unsafe { cseg_close_impl(seg) };
-                sl_res?;
+                same = sl_res?;
                 close_r?;
-                same = r_sl.b0;
             }
         }
         Ok(same)

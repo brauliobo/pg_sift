@@ -1,11 +1,13 @@
 use super::transaction_hooks::*;
 use crate::col::pg_prim::sift_cpg_now_ts;
 use crate::col::track::swap::{sift_rs_col_track_function, sift_rs_col_track_trigger_index};
+use crate::common::host_out;
 use crate::leaf::pg;
 use crate::track::{INVALID_OID, TrackTriggerC, oid_is_valid, xid_is_valid};
 use core::ffi::{c_int, c_void};
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
 pub(super) fn orphan_shm_ptr() -> *mut OrphanShmC {
     unsafe { pg::orphan_shm_get() as *mut OrphanShmC }
 }
@@ -62,58 +64,47 @@ pub(super) unsafe fn orphan_slot_find_locked(shm: *mut OrphanShmC, db: u32) -> *
         ptr::null_mut()
     }
 }
-pub(crate) unsafe fn still_orphan_rs(
-    trigger: u32,
-    funcoid: u32,
-    out: &mut bool,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn still_orphan_rs(trigger: u32, funcoid: u32) -> Result<bool, SiftError> {
     unsafe {
-        let c = crate::pg_value!(pg::raw::host_oid_scan_begin(
-            u64::from(funcoid),
-            0,
-            false,
-            core::ptr::null_mut(),
-            eb
-        ));
+        let c = pg::run(|eb| {
+            pg::raw::host_oid_scan_begin(u64::from(funcoid), 0, false, ptr::null_mut(), eb)
+        })?;
         let arr = c.1.cast::<TrackTriggerC>();
-        let (n, mut res) = (c.0 as usize, false);
-        for i in 0..n {
+        for i in 0..(c.0 as usize) {
             if (*arr.add(i)).oid == trigger {
-                let mut idx = INVALID_OID;
-                crate::try_status!(sift_rs_col_track_trigger_index(trigger, &mut idx, eb));
-                res = !oid_is_valid(idx);
-                break;
+                let idx = host_out(INVALID_OID, |o, eb| {
+                    sift_rs_col_track_trigger_index(trigger, o, eb)
+                })?;
+                return Ok(!oid_is_valid(idx));
             }
         }
-        *out = res;
-        SiftStatus::Ok
+        Ok(false)
     }
 }
-pub(crate) unsafe fn sift_r3_drop_delete_trigger(trigger: u32, eb: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::object_address_set(u64::from(trigger), eb) }.0
+pub(crate) unsafe fn sift_r3_drop_delete_trigger(trigger: u32) -> Result<(), SiftError> {
+    unsafe { pg::run(|eb| pg::raw::object_address_set(u64::from(trigger), eb)) }
 }
 pub(crate) unsafe fn sift_r3_drop_on_dropping(
     indexoid: u32,
     heapoid: u32,
     concurrent: bool,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        crate::try_status!(crate::wbuf::arena::sift_rs_cwbuf_arena_forget(indexoid, eb));
-        pg::raw::phase_visit(concurrent, u64::from(heapoid), eb).0
+        host_result!(crate::wbuf::arena::sift_rs_cwbuf_arena_forget(indexoid))?;
+        pg::run(|eb| pg::raw::phase_visit(concurrent, u64::from(heapoid), eb))
     }
 }
-pub(crate) unsafe fn sift_r3_drop_ask_orphans(xid: u32, eb: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn sift_r3_drop_ask_orphans(xid: u32) -> Result<(), SiftError> {
     unsafe {
         let env = pg::worker_env();
         let mydb = env.0 as u32;
         if !env.3 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let shm = orphan_shm_ptr();
         if shm.is_null() {
-            return pg::raw::worker_register(u64::from(xid), eb).0;
+            pg::run(|eb| pg::raw::worker_register(u64::from(xid), eb))?;
+            return Ok(());
         }
         let valid_xid = xid_is_valid(xid);
         let now = sift_cpg_now_ts();
@@ -158,13 +149,13 @@ pub(crate) unsafe fn sift_r3_drop_ask_orphans(xid: u32, eb: &mut SiftErrBuf) -> 
         }
         orphan_spin(shm, false);
         if bail {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if wake_procno > 0 {
-            crate::pg_value!(pg::raw::shm_wake(i64::from(wake_procno - 1), eb));
+            pg::run(|eb| pg::raw::shm_wake(i64::from(wake_procno - 1), eb))?;
         }
         if need_spawn {
-            let rc = crate::pg_value!(pg::raw::worker_register(u64::from(xid), eb));
+            let rc = pg::run(|eb| pg::raw::worker_register(u64::from(xid), eb))?;
             if rc == 0 && !slot.is_null() {
                 orphan_spin(shm, true);
                 let sr = &mut *slot;
@@ -174,131 +165,86 @@ pub(crate) unsafe fn sift_r3_drop_ask_orphans(xid: u32, eb: &mut SiftErrBuf) -> 
                 orphan_spin(shm, false);
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 #[inline]
-pub(crate) unsafe fn sift_r3_drop_track_func(
-    missing_ok: bool,
-    out_oid: &mut u32,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_col_track_function(missing_ok, out_oid, eb) }
+pub(crate) unsafe fn sift_r3_drop_track_func(missing_ok: bool) -> Result<u32, SiftError> {
+    host_out(INVALID_OID, |o, eb| unsafe {
+        sift_rs_col_track_function(missing_ok, o, eb)
+    })
 }
 pub(crate) unsafe fn sift_r3_drop_list_orphans(
     funcoid: u32,
     heapoid_filter: u32,
-    out_arr: &mut *mut TrackTriggerC,
-    out_n: *mut c_int,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let (st, c) = pg::raw::host_oid_scan_begin(
-            u64::from(funcoid),
-            u64::from(heapoid_filter),
-            true,
-            core::ptr::null_mut(),
-            eb,
-        );
-        if st == SiftStatus::Ok {
-            *out_arr = c.1.cast();
-            *out_n = c.0 as i32;
-        }
-        st
-    }
-}
-unsafe fn drop_cond_lock_rel(
-    relid: u32,
-    out_flag: &mut bool,
-    eb: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
-    let (st, lc) = unsafe {
-        pg::raw::conditional_lock_relation_oid(
-            u64::from(relid),
-            i64::from(ACCESS_EXCLUSIVE_LOCK),
-            eb,
-        )
+) -> Result<(*mut TrackTriggerC, c_int), SiftError> {
+    let c = unsafe {
+        pg::run(|eb| {
+            pg::raw::host_oid_scan_begin(
+                u64::from(funcoid),
+                u64::from(heapoid_filter),
+                true,
+                ptr::null_mut(),
+                eb,
+            )
+        })?
     };
-    st.into_result()?;
-    if lc == 0 {
-        *out_flag = false;
-        return Ok(false);
-    }
-    Ok(true)
+    Ok((c.1.cast(), c.0 as c_int))
+}
+unsafe fn drop_cond_lock_rel(relid: u32) -> Result<bool, SiftError> {
+    let lc = unsafe {
+        pg::run(|eb| {
+            pg::raw::conditional_lock_relation_oid(
+                u64::from(relid),
+                i64::from(ACCESS_EXCLUSIVE_LOCK),
+                eb,
+            )
+        })?
+    };
+    Ok(lc != 0)
 }
 pub(crate) unsafe fn sift_r3_drop_clean_heap_orphans(
     heapoid: u32,
     funcoid: u32,
-    oids: *const u32,
-    n: c_int,
-    out_clean: *mut bool,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+    oids: &[u32],
+) -> Result<bool, SiftError> {
     unsafe {
-        if !crate::keycols::sift_catalog_write_ok() {
-            *out_clean = false;
-            return SiftStatus::Ok;
+        if !crate::keycols::sift_catalog_write_ok() || !drop_cond_lock_rel(heapoid)? {
+            return Ok(false);
         }
-        match drop_cond_lock_rel(heapoid, &mut *(out_clean), eb) {
-            Ok(true) => {}
-            Ok(false) => return SiftStatus::Ok,
-            Err(st) => return st,
-        }
-        let sc = crate::pg_value!(pg::raw::active_snapshot_set(true, eb));
-        let pushed = sc != 0;
-        let mut out_st = SiftStatus::Ok;
-        for &trig in sift_pg_base::guard::opt_slice(oids, n.max(0) as usize) {
-            let mut still = false;
-            let st = still_orphan_rs(trig, funcoid, &mut still, eb);
-            if st != SiftStatus::Ok {
-                out_st = st;
-                break;
-            }
-            if still {
-                let st = sift_r3_drop_delete_trigger(trig, eb);
-                if st != SiftStatus::Ok {
-                    out_st = st;
-                    break;
+        let pushed = pg::run(|eb| pg::raw::active_snapshot_set(true, eb))? != 0;
+        let res = (|| -> Result<(), SiftError> {
+            for &trig in oids {
+                if still_orphan_rs(trig, funcoid)? {
+                    sift_r3_drop_delete_trigger(trig)?;
                 }
             }
-        }
-        if out_st == SiftStatus::Ok {
-            out_st = pg::raw::command_counter_increment(eb).0;
-        }
+            pg::run(|eb| pg::raw::command_counter_increment(eb))
+        })();
         if pushed {
-            let mut eb2 = SiftErrBuf::default();
-            let _ = pg::raw::pop_active_snapshot(&mut eb2).0;
+            let _ = pg::run(|eb| pg::raw::pop_active_snapshot(eb));
         }
-        if out_st == SiftStatus::Ok {
-            *out_clean = true;
-        }
-        out_st
+        res?;
+        Ok(true)
     }
 }
 pub(crate) unsafe fn sift_r3_drop_cond_lock_delete(
     relid: u32,
     trig_oid: u32,
     funcoid: u32,
-    out_locked: *mut bool,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     unsafe {
-        match drop_cond_lock_rel(relid, &mut *(out_locked), eb) {
-            Ok(true) => {}
-            Ok(false) => return SiftStatus::Ok,
-            Err(st) => return st,
+        if !drop_cond_lock_rel(relid)? {
+            return Ok(false);
         }
-        *out_locked = true;
-        let mut still = false;
-        let st = still_orphan_rs(trig_oid, funcoid, &mut still, eb);
-        if st != SiftStatus::Ok || !still {
-            return st;
+        if still_orphan_rs(trig_oid, funcoid)? {
+            sift_r3_drop_delete_trigger(trig_oid)?;
         }
-        sift_r3_drop_delete_trigger(trig_oid, eb)
+        Ok(true)
     }
 }
-pub(crate) unsafe fn sift_r3_drop_cci(eb: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { pg::raw::command_counter_increment(eb).0 }
+pub(crate) unsafe fn sift_r3_drop_cci() -> Result<(), SiftError> {
+    unsafe { pg::run(|eb| pg::raw::command_counter_increment(eb)) }
 }
 pub(crate) fn sift_r3_drop_top_xid() -> Result<u32, sift_host::SiftError> {
     let c = unsafe { pg::get_top_transaction_id() }?;
@@ -331,38 +277,21 @@ pub(crate) fn sift_r3_drop_test_gate_and_mutant() -> Result<bool, sift_host::Sif
     let c = unsafe { pg::orphan_gate() }?;
     Ok(c != 0)
 }
-pub(crate) unsafe fn sift_r3_drop_init_callbacks(
-    out_in_xact: &mut bool,
-    out_stmt_ts: *mut i64,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let (st, c) = pg::raw::xact_callback(eb);
-        if st == SiftStatus::Ok {
-            *out_in_xact = c.0 != 0;
-            *out_stmt_ts = c.1;
-        }
-        st
-    }
+pub(crate) unsafe fn sift_r3_drop_init_callbacks() -> Result<(bool, i64), SiftError> {
+    let c = unsafe { pg::run(|eb| pg::raw::xact_callback(eb))? };
+    Ok((c.0 != 0, c.1))
 }
 pub(crate) unsafe fn sift_r3_drop_worker_enter(
     xid: u32,
-    out_run: &mut bool,
-    out_funcoid: &mut u32,
-    out_slot: *mut *mut c_void,
-    eb: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<Option<(u32, *mut c_void)>, SiftError> {
     unsafe {
         let cur_cx = crate::col::pg_prim::sift_cpg_mcxt_current();
         pg::worker_context(cur_cx);
-        *out_run = false;
-        *out_funcoid = INVALID_OID;
-        *out_slot = ptr::null_mut();
         let env = pg::worker_env();
         let (mydb, mypid, myprocno) = (env.0 as u32, env.1 as i32, env.2 as i32);
         let shm = orphan_shm_ptr();
-        crate::pg_value!(pg::raw::set_current_statement_start_timestamp(eb));
-        let lc = crate::pg_value!(pg::raw::set_locktag_advisory(!xid_is_valid(xid), eb));
+        pg::run(|eb| pg::raw::set_current_statement_start_timestamp(eb))?;
+        let lc = pg::run(|eb| pg::raw::set_locktag_advisory(!xid_is_valid(xid), eb))?;
         if lc == 0 {
             let mut wait_claim = false;
             if !shm.is_null() {
@@ -372,11 +301,12 @@ pub(crate) unsafe fn sift_r3_drop_worker_enter(
                 orphan_spin(shm, false);
             }
             if !wait_claim {
-                return pg::raw::commit_transaction_command(eb).0;
+                pg::run(|eb| pg::raw::commit_transaction_command(eb))?;
+                return Ok(None);
             }
-            crate::pg_value!(pg::raw::set_locktag_advisory(false, eb));
+            pg::run(|eb| pg::raw::set_locktag_advisory(false, eb))?;
         }
-        crate::pg_value!(pg::raw::shm_register_before_exit(eb));
+        pg::run(|eb| pg::raw::shm_register_before_exit(eb))?;
         let mut slot: *mut OrphanDbSlotC = ptr::null_mut();
         if !shm.is_null() {
             let now = sift_cpg_now_ts();
@@ -391,18 +321,14 @@ pub(crate) unsafe fn sift_r3_drop_worker_enter(
             }
             orphan_spin(shm, false);
         }
-        let mut funcoid = INVALID_OID;
-        crate::try_status!(sift_rs_col_track_function(true, &mut funcoid, eb));
-        crate::pg_value!(pg::raw::commit_transaction_command(eb));
+        let funcoid = sift_r3_drop_track_func(true)?;
+        pg::run(|eb| pg::raw::commit_transaction_command(eb))?;
         crate::col::pg_prim::sift_cpg_mcxt_switch(cur_cx);
         if !oid_is_valid(funcoid) {
             pg::worker_cleanup();
-            pg::raw::lock_release(eb);
-            return SiftStatus::Ok;
+            let _ = pg::run(|eb| pg::raw::lock_release(eb));
+            return Ok(None);
         }
-        *out_run = true;
-        *out_funcoid = funcoid;
-        *out_slot = slot.cast();
-        SiftStatus::Ok
+        Ok(Some((funcoid, slot.cast())))
     }
 }

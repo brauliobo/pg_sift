@@ -1,4 +1,3 @@
-use crate::bm25::SiftSegEntry;
 use crate::col::pg_prim::sift_cpg_mcxt_switch;
 use crate::maint::dv_net_orch::{
     sift_rs_dv_rekey_plan, sift_rs_dv_settle_fold_rec, sift_rs_dv_settle_rec_keys,
@@ -14,7 +13,7 @@ use crate::pg::mcxt::host_mcxt_delete;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_col_am::range::SiftBound;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -45,52 +44,35 @@ fn dv_rekey_impl(
             Vec::new()
         };
         sift_host::sort::sort_unstable_by_key(&mut bu[..], |m| (m.seg_gen, m.unit));
-        let mut bc = crate::maint::maintenance_dispatch::DvRekeyBegin {
-            arg0: (index).cast(),
-            ..Default::default()
-        };
-        bc.execute()?;
-        if !bc.flag0 {
+        let Some((state, settle_rs)) = crate::maint::maintenance_dispatch::dv_rekey_begin(index)?
+        else {
             return Ok(());
-        }
-        let (state, settle_rs) = (bc.arg1, bc.arg2);
+        };
         let mut keys_buf: Vec<u64> = Vec::new();
         let loop_res = (|| -> Result<(), SiftError> {
-            loop {
-                let mut nc = crate::maint::maintenance_dispatch::DvWalkNext {
-                    arg0: (state),
-                    flag0: false,
-                    ..Default::default()
-                };
-                nc.execute()?;
-                if !nc.flag0 {
-                    break;
-                }
-                let (rec_ptr, seg_gen, part) = (nc.arg1, nc.value0, nc.value1 as u32);
-                let (row_lo, span) = (nc.value2 as u32, nc.value3 as u32);
-                let count = nc.value4 as u32;
+            while let Some(r) = crate::maint::maintenance_dispatch::dv_walk_next(state, false)? {
                 let (mut g2, mut u2) = (0u64, 0u32);
                 let plan = sift_rs_dv_rekey_plan(
-                    opt_slice(ng.as_ptr(), (ng.len() as i32).max(0) as usize),
+                    &ng,
                     bu.as_ptr(),
                     bu.len() as i32,
-                    seg_gen,
-                    part,
+                    r.generation,
+                    r.part,
                     &mut g2,
                     &mut u2,
                 );
-                if plan == 0 || nc.flag1 {
+                if plan == 0 || r.aborted {
                     continue;
                 }
                 let mut live = false;
                 sift_rs_dv_settle_rec_live(
                     settle_rs,
-                    seg_gen,
-                    part,
-                    row_lo,
-                    span,
+                    r.generation,
+                    r.part,
+                    r.row_lo,
+                    r.span,
                     sift_cpg_mnt_dv_or_bits_cb,
-                    rec_ptr,
+                    r.rec,
                     ptr::null_mut(),
                     &mut live,
                 )?;
@@ -98,52 +80,36 @@ fn dv_rekey_impl(
                     continue;
                 }
                 if plan == 2 {
-                    let mut ec = crate::maint::maintenance_dispatch::DvRekeyEmit {
-                        arg0: (state),
-                        value0: g2,
-                        value1: u64::from(u2),
-                        flag0: true,
-                        ..Default::default()
-                    };
-                    ec.execute()?;
+                    crate::maint::maintenance_dispatch::dv_rekey_emit_move(state, g2, u2)?;
                 } else {
-                    let need = (count as usize).max(1);
+                    let need = (r.count as usize).max(1);
                     if keys_buf.len() < need {
                         keys_buf.resize(need, 0);
                     }
                     let nm = sift_pg_base::guard::result_out(0u32, |output| {
                         sift_rs_dv_settle_rec_keys(
                             settle_rs,
-                            seg_gen,
-                            part,
-                            row_lo,
-                            span,
-                            count,
+                            r.generation,
+                            r.part,
+                            r.row_lo,
+                            r.span,
+                            r.count,
                             true,
                             sift_cpg_mnt_dv_rows_cb,
-                            rec_ptr,
+                            r.rec,
                             keys_buf.as_mut_ptr(),
                             output,
                         )
                     })?;
-                    let mut ec = crate::maint::maintenance_dispatch::DvRekeyEmit {
-                        arg0: (state),
-                        arg1: (keys_buf.as_ptr().cast_mut()).cast(),
-                        value0: u64::from(nm),
-                        flag0: false,
-                        ..Default::default()
-                    };
-                    ec.execute()?;
+                    crate::maint::maintenance_dispatch::dv_rekey_emit_keys(
+                        state,
+                        &keys_buf[..(nm as usize)],
+                    )?;
                 }
             }
             Ok(())
         })();
-        let mut end_c = crate::maint::maintenance_dispatch::EndWalk {
-            arg0: (state),
-            fold: false,
-            ..Default::default()
-        };
-        let end_res = end_c.execute();
+        let end_res = crate::maint::maintenance_dispatch::end_dv_walk(state, 0, false);
         loop_res?;
         end_res
     }
@@ -154,37 +120,24 @@ pub(crate) fn dv_fold_exec_impl(
     hz: u32,
     newest: u32,
 ) -> Result<u64, SiftError> {
-    let mut bc = crate::maint::maintenance_dispatch::DvFoldBegin {
-        arg0: (index).cast(),
-        arg1: (log),
-        value0: u64::from(hz),
-        value1: u64::from(newest),
-        ..Default::default()
-    };
-    bc.execute()?;
-    let (state, settle_rs, mut cl) = (bc.arg2, bc.arg3, 0u64);
+    let (state, settle_rs) =
+        unsafe { crate::maint::maintenance_dispatch::dv_fold_begin(index, log, hz, newest)? };
+    let mut cl = 0u64;
     let loop_res = (|| -> Result<(), SiftError> {
-        loop {
-            let mut nc = crate::maint::maintenance_dispatch::DvWalkNext {
-                arg0: (state),
-                flag0: true,
-                ..Default::default()
-            };
-            nc.execute()?;
-            if !nc.flag0 {
-                break;
-            }
+        while let Some(r) =
+            unsafe { crate::maint::maintenance_dispatch::dv_walk_next(state, true)? }
+        {
             let mut cl_one = 0u64;
             unsafe {
                 sift_rs_dv_settle_fold_rec(
                     settle_rs,
-                    nc.value0,
-                    nc.value1 as u32,
-                    nc.value2 as u32,
-                    nc.value3 as u32,
-                    nc.value4 as u32,
+                    r.generation,
+                    r.part,
+                    r.row_lo,
+                    r.span,
+                    r.count,
                     sift_cpg_mnt_dv_rows_cb,
-                    nc.arg1,
+                    r.rec,
                     &mut cl_one,
                 )
             }?;
@@ -192,13 +145,7 @@ pub(crate) fn dv_fold_exec_impl(
         }
         Ok(())
     })();
-    let mut ec = crate::maint::maintenance_dispatch::EndWalk {
-        arg0: (state),
-        value0: cl,
-        fold: true,
-        ..Default::default()
-    };
-    let end_res = ec.execute();
+    let end_res = unsafe { crate::maint::maintenance_dispatch::end_dv_walk(state, cl, true) };
     loop_res?;
     end_res?;
     Ok(cl)
@@ -208,55 +155,47 @@ pub unsafe fn sift_rs_col_adopt_partitions(
     out_ok: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut c = crate::maint::maintenance_dispatch::AdoptPrep {
-            arg0: (index).cast(),
-            value0: u64::from(ADOPT_TRIED_INDEX.load(Ordering::Relaxed)),
-            value1: ADOPT_TRIED_VER.load(Ordering::Relaxed),
-            ..Default::default()
-        };
-        c.execute()?;
+        let c = crate::maint::maintenance_dispatch::adopt_prep(
+            index,
+            ADOPT_TRIED_INDEX.load(Ordering::Relaxed),
+            ADOPT_TRIED_VER.load(Ordering::Relaxed),
+        )?;
         let mut adopted = false;
-        let cx = c.arg4.cast::<HostMemCtx>();
-        let old_cx = c.arg5.cast::<HostMemCtx>();
-        let scx = c.arg1.cast::<HostMemCtx>();
         let res = (|| -> Result<(), SiftError> {
-            if c.flag0 {
-                let nsegs = c.number0 as i32;
-                let mut idx: Vec<c_int> = vec![0; (nsegs.max(1)) as usize];
-                let mut los = vec![SiftBound::default(); (nsegs.max(1)) as usize];
+            if c.ready {
+                let mut idx: Vec<c_int> = vec![0; c.nsegs.max(1) as usize];
+                let mut los = vec![SiftBound::default(); c.nsegs.max(1) as usize];
                 let mut np: c_int = 0;
-                (sift_rs_maint_adopt_scan(
+                sift_rs_maint_adopt_scan(
                     index,
-                    scx,
-                    c.arg0.cast::<SiftSegEntry>(),
-                    nsegs,
+                    c.scx,
+                    c.segs,
+                    c.nsegs,
                     sift_cpg_mnt_seg_bound_cb,
                     idx.as_mut_ptr(),
                     los.as_mut_ptr(),
                     &mut np,
-                ))?;
-                ADOPT_TRIED_INDEX.store(c.value0 as u32, Ordering::Relaxed);
-                ADOPT_TRIED_VER.store(c.value1, Ordering::Relaxed);
+                )?;
+                ADOPT_TRIED_INDEX.store(c.oid, Ordering::Relaxed);
+                ADOPT_TRIED_VER.store(c.ver, Ordering::Relaxed);
                 if np >= 2 {
-                    let mut cc = crate::maint::maintenance_dispatch::AdoptCommit {
-                        arg0: (index).cast(),
-                        arg1: (c.arg2),
-                        arg2: (idx.as_mut_ptr()).cast(),
-                        arg3: (los.as_mut_ptr()).cast(),
-                        number0: i64::from(np),
-                        ..Default::default()
-                    };
-                    cc.execute()?;
+                    crate::maint::maintenance_dispatch::adopt_commit(
+                        index,
+                        c.snap,
+                        &idx,
+                        &los,
+                        np as usize,
+                    )?;
                     adopted = true;
                 }
             }
             Ok(())
         })();
-        if !scx.is_null() {
-            let _ = host_mcxt_delete(scx);
+        if !c.scx.is_null() {
+            let _ = host_mcxt_delete(c.scx);
         }
-        sift_cpg_mcxt_switch(old_cx);
-        let _ = host_mcxt_delete(cx);
+        sift_cpg_mcxt_switch(c.old_cx);
+        let _ = host_mcxt_delete(c.cx);
         res?;
         *out_ok = adopted;
         Ok(())
@@ -335,28 +274,20 @@ pub unsafe fn sift_rs_maint_relocated(
 }
 pub unsafe fn sift_rs_maint_net_refresh(index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
-        let mut bc = crate::maint::maintenance_dispatch::NetBegin {
-            arg0: (index).cast(),
-            ..Default::default()
-        };
-        bc.execute()?;
-        if !bc.flag0 {
+        let Some((scx, segs, nsegs, snap)) =
+            crate::maint::maintenance_dispatch::net_refresh_begin(index)?
+        else {
             return Ok(());
-        }
-        let scx = bc.arg0.cast::<HostMemCtx>();
-        let snap = bc.arg2;
+        };
         let res = sift_rs_maint_net_refresh_scan(
             index,
             scx,
-            opt_slice(
-                bc.arg1.cast::<SiftSegEntry>(),
-                (bc.number0 as i32).max(0) as usize,
-            ),
-            bc.number0 as i32,
+            opt_slice(segs, nsegs.max(0) as usize),
+            nsegs,
             sift_cpg_mnt_net_write_cb,
         );
         let _ = host_mcxt_delete(scx);
-        crate::col::pg_prim::sift_cpg_dir_free(snap.cast());
+        crate::col::pg_prim::sift_cpg_dir_free(snap);
         res
     }
 }
@@ -364,34 +295,14 @@ pub unsafe fn sift_rs_maint_reap_overflow(
     index: *mut HostRel,
     heap: *mut HostRel,
 ) -> Result<(), SiftError> {
-    let mut bc = crate::maint::maintenance_dispatch::ReapBegin {
-        arg0: (index).cast(),
-        arg1: (heap).cast(),
-        ..Default::default()
-    };
-    bc.execute()?;
-    if !bc.flag0 {
+    let Some((scx, segs, ord, n, dead_cb, state)) =
+        (unsafe { crate::maint::maintenance_dispatch::reap_overflow_begin(index, heap)? })
+    else {
         return Ok(());
-    }
-    let state = bc.arg4;
-    let res = unsafe {
-        sift_rs_maint_reap_overflow_scan(
-            index,
-            bc.arg0.cast::<HostMemCtx>(),
-            bc.arg1.cast::<SiftSegEntry>(),
-            bc.arg2.cast::<c_int>(),
-            bc.number0 as i32,
-            bc.arg3,
-            state,
-        )
     };
-    let mut ec = crate::maint::maintenance_dispatch::ReapEnd {
-        arg0: (state),
-        ..Default::default()
-    };
-    let end_res = ec.execute();
-    res?;
-    end_res
+    let res = unsafe { sift_rs_maint_reap_overflow_scan(index, scx, segs, ord, n, dead_cb, state) };
+    unsafe { crate::maint::maintenance_dispatch::reap_overflow_end(state) };
+    res
 }
 pub unsafe fn sift_rs_maint_promote_next(
     index: *mut HostRel,
@@ -405,14 +316,9 @@ pub unsafe fn sift_rs_scope_stamp_concurrent(
     index: *mut HostRel,
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
-    {
-        let _f = || {
-            let mut c = crate::maint::worker_dispatch::ScopeStampConc {
-                arg0: (index).cast(),
-                ..Default::default()
-            };
-            c.execute()
-        };
-        unsafe { sift_pg_base::guard::run_ffi(eb, _f) }
+    unsafe {
+        sift_pg_base::guard::run_ffi(eb, || {
+            crate::maint::worker_dispatch::scope_stamp_conc(index)
+        })
     }
 }

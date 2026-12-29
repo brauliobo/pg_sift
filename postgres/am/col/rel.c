@@ -24,7 +24,6 @@
 #include "core/maint/ffi.h"
 #include "core/sift.h"
 #include "postgres/callbacks/am.h"
-static inline bool sift_col_def_shape_start(const SiftColDef *defs, int i) { return defs[i].lane == 1 && sift_col_def_shape(&defs[i - 1]) != 0; }
 #ifdef SIFT_TESTING
 extern Datum sift_rs_test_col_sections(PG_FUNCTION_ARGS);
 PG_FUNCTION_INFO_V1(sift_test_col_sections);
@@ -153,22 +152,6 @@ static const SiftF1VerifyOps f1a3_verify_ops = {
 	.after_store = f1a3_vfy_after, .step_segment = f1a3_vfy_seg, .step_totals = f1a3_vfy_tot,
 	.step_extra = f1a3_vfy_extra, .step_heap = f1a3_vfy_heap, .cleanup = f1a3_vfy_clean, .seg_test_gate = 18
 };
-SIFT_PG_LEAF(sift_root_pg_predicate, (int32 arg_i320, bool *arg_b0, uint32 arg_u320, uint32 arg_u321, void *arg_p0, void *arg_p1, void *arg_p2, int32 arg_i322, SiftErrBuf *err)) {
-	int32 k = arg_i320;
-	(*arg_b0) = k == 0 ? SearchSysCacheExists1(RELOID, ObjectIdGetDatum(arg_u320))
-				: k == 1
-					? (get_rel_relkind(arg_u320) == RELKIND_RELATION && get_rel_namespace(arg_u320) == arg_u321)
-				: k == 2  ? sift_col_list_has(arg_p0, arg_p1)
-				: k == 3  ? sift_col_paths_redecide(arg_p0)
-				: k == 4  ? sift_scope_stamp_key(arg_p0)
-				: k == 5  ? sift_cschema_same_leaves(arg_p0, arg_p1, RelationGetDescr((Relation) arg_p2))
-				: k == 6  ? sift_col_def_shape_start(arg_p0, arg_i322)
-				: k == 7  ? sift_col_def_has_kinds(arg_p0)
-				: k == 8  ? list_member_oid(arg_p0, arg_u320)
-				: k == 9  ? sift_cseg_keyed(arg_p1)
-				: k == 10 ? sift_seg_is_wbuf(arg_p1)
-						  : sift_tbl_is_table(arg_p0);
-} SIFT_PG_END
 SIFT_PG_LEAF(sift_root_pg_relation,
 			 (void *arg_p0, uint32 *arg_u320, uint32 *arg_u321, uint32 *arg_u322, uint32 *arg_u323,
 			  uint32 *arg_u324, uint32 *arg_u325, int32 *arg_i321, int32 *arg_i322, int32 *arg_i323, void **arg_p1,
@@ -421,21 +404,6 @@ SIFT_PG_LEAF(sift_root_pg_stats, (int32 arg_i320, int64 *arg_i640, void *arg_p0,
 		(*arg_u640) = sum;
 	}
 } SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_open, (int32 arg_i320, void **arg_p0, uint32 arg_u320, bool arg_b0, int32 arg_i322, bool arg_b1, SiftErrBuf *err)) {
-	int32 k = arg_i320;
-	if (k <= 4)
-		(*arg_p0) = k == 0	 ? (void *) sift_col_open_inspect(arg_u320, NULL)
-					: k == 1 ? (void *) relation_open(arg_b0 ? sift_rel_must_exist(arg_u320) : arg_u320, arg_i322)
-					: k == 2 ? (void *) table_open(arg_u320, arg_i322)
-					: k == 3 ? (void *) index_open(arg_u320, arg_i322)
-							 : (void *) try_relation_open(arg_u320, arg_i322);
-	else if (k <= 7)
-		(k == 5 ? relation_close : k == 6 ? index_close : table_close)((*arg_p0), arg_i322);
-	else if (k == 8)
-		(arg_b0 ? sift_inspect_require_ready((*arg_p0)) : arg_b1 ? sift_check_inspect(arg_u320) : sift_check_maintain(arg_u320));
-	else
-		(arg_b0 ? LockPage : UnlockPage)((*arg_p0), SIFT_MAINT_LOCK_BLKNO, ShareLock);
-} SIFT_PG_END
 SIFT_PG_LEAF(sift_root_pg_callbacks, (int32 arg_i320, void *arg_p0, uint64 arg_u640, uint32 arg_u320, SiftErrBuf *err)) {
 	int32 k = arg_i320;
 	if (k <= 3) {
@@ -457,25 +425,6 @@ SIFT_PG_LEAF(sift_root_pg_callbacks, (int32 arg_i320, void *arg_p0, uint64 arg_u
 		p->cb = (MemoryContextCallback) {k == 4 ? f1a3_stmt_done_cb : f1a3_tl_unpin_cb, k == 4 ? (void *) (p + 1) : (void *) p, NULL};
 		MemoryContextRegisterResetCallback(cx, &p->cb);
 	}
-} SIFT_PG_END
-SIFT_PG_LEAF(sift_root_pg_memory, (int32 arg_i320, void **arg_p2, bool arg_b1, void *arg_p0, void *arg_p1, bool arg_b0, uint64 arg_u640, int64 *arg_i640, SiftErrBuf *err)) {
-	int32 k = arg_i320;
-	if (k <= 3)
-		(*arg_p2) = k == 0	 ? (arg_b1 ? (void *) sift_mem_allocset_create(arg_p0, arg_p1)
-									   : (void *) AllocSetContextCreateInternal(
-											 arg_p0 ? arg_p0 : CurrentMemoryContext, arg_p1,
-											 arg_b0 ? ALLOCSET_SMALL_MINSIZE : ALLOCSET_DEFAULT_MINSIZE,
-											 arg_b0 ? ALLOCSET_SMALL_INITSIZE : ALLOCSET_DEFAULT_INITSIZE,
-											 arg_b0 ? ALLOCSET_SMALL_MAXSIZE : ALLOCSET_DEFAULT_MAXSIZE))
-					: k == 1 ? (void *) sift_cache_create_context_in(CurrentMemoryContext, arg_p1)
-					: k == 2 ? (void *) (arg_b0 ? CurrentMemoryContext : MemoryContextSwitchTo(arg_p0))
-					: arg_b0 ? (void *) pstrdup(arg_p0)
-					: arg_b1 ? repalloc(arg_p0, (Size) arg_u640)
-							 : (pfree(arg_p0), NULL);
-	else if (k == 4)
-		(*arg_i640) = (int64) MemoryContextMemAllocated(arg_p0, arg_b0);
-	else
-		(arg_b0 ? MemoryContextDelete : MemoryContextReset)(arg_p0);
 } SIFT_PG_END
 SIFT_PG_LEAF(sift_root_pg_argument,
 			 (int32 arg_i320, void *arg_p0, bool *arg_b0, uint32 *arg_u320, bool arg_b1, int64 *arg_i640,

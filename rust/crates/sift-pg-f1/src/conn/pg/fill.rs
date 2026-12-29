@@ -56,7 +56,9 @@ pub(crate) unsafe fn conn_fill_batch_rs(
             ix: [0; 10],
         };
         unsafe { conn_probe_reads_rs(&mut *fc.probe, 0, 0) };
-        crate::try_status!(unsafe { conn_probe_open_rs(fc.probe, &mut s, &mut *err) });
+        crate::try_status!(unsafe {
+            crate::guard::run_ffi(err, || conn_probe_open_rs(fc.probe, &mut s))
+        });
         let st = unsafe {
             crate::conn::keys_probe::sift_rs_conn_probe_batch_loop(
                 fc.probe.cast(),
@@ -69,8 +71,7 @@ pub(crate) unsafe fn conn_fill_batch_rs(
                 err,
             )
         };
-        let mut eb2 = SiftErrBuf::default();
-        let _ = unsafe { conn_probe_close_rs(&mut s, &mut eb2) };
+        let _ = unsafe { conn_probe_close_rs(&mut s) };
         sift_pg_base::try_status!(st);
     }
     for row in 0..nrows {
@@ -240,15 +241,16 @@ pub(crate) unsafe fn conn_fill_begin_rs(
                                 Err(st) => out_st = st,
                                 Ok(u0) => {
                                     let st = unsafe {
-                                        conn_probe_begin_on_rs(
-                                            mcxt,
-                                            parent.cast(),
-                                            u0,
-                                            key,
-                                            snap.cast(),
-                                            &mut fc.probe,
-                                            &mut *err,
-                                        )
+                                        crate::guard::run_ffi(err, || {
+                                            fc.probe = conn_probe_begin_on_rs(
+                                                mcxt,
+                                                parent.cast(),
+                                                u0,
+                                                key,
+                                                snap.cast(),
+                                            )?;
+                                            Ok(())
+                                        })
                                     };
                                     if st != SiftStatus::Ok {
                                         out_st = st;
@@ -372,8 +374,12 @@ pub unsafe extern "C" fn sift_conn_slot_word(
     w: *mut i64,
 ) -> bool {
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), false, |ok, eb| {
-            conn_slot_word_rs(slot, att, w, ok, eb)
+        sift_pg_base::pg::frame::pg_result_out(ptr::null_mut(), false, |ok| {
+            if let Some(v) = conn_slot_word_rs(slot, att)? {
+                *w = v;
+                *ok = true;
+            }
+            Ok(())
         })
     }
 }
@@ -390,10 +396,10 @@ pub unsafe extern "C" fn sift_conn_scan_pairs(
     arg: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(rel, |eb| {
-            conn_scan_pairs_rs(rel, pred_index, key, km1, key2, km2, snap, f, arg, eb)
-        })
-    };
+        sift_pg_base::pg::frame::pg_result(rel, || {
+            conn_scan_pairs_rs(rel, pred_index, key, km1, key2, km2, snap, f, arg)
+        });
+    }
 }
 pub unsafe fn sift_conn_probe_begin(
     cx: *mut HostMemCtx,
@@ -401,18 +407,13 @@ pub unsafe fn sift_conn_probe_begin(
     key: i16,
     snap: *mut HostSnap,
 ) -> *mut SiftConnProbeC {
-    let mut out = ptr::null_mut();
     unsafe {
-        pg_rs_call(parent.cast(), |eb| {
-            let uc = crate::pg_value!(pg::raw::col_row_key_unique(
-                parent.cast(),
-                i64::from(key),
-                eb
-            ));
-            conn_probe_begin_on_rs(cx, parent.cast(), uc as u32, key, snap, &mut out, eb)
-        });
+        sift_pg_base::pg::frame::pg_result_out(parent, ptr::null_mut(), |out| {
+            let uc = pg::run(|eb| pg::raw::col_row_key_unique(parent.cast(), i64::from(key), eb))?;
+            *out = conn_probe_begin_on_rs(cx, parent.cast(), uc as u32, key, snap)?;
+            Ok(())
+        })
     }
-    out
 }
 pub unsafe extern "C" fn sift_conn_probe_begin_on(
     cx: *mut HostMemCtx,
@@ -422,8 +423,9 @@ pub unsafe extern "C" fn sift_conn_probe_begin_on(
     snap: *mut HostSnap,
 ) -> *mut SiftConnProbeC {
     unsafe {
-        pg_rs_call_out(parent.cast(), ptr::null_mut(), |out, eb| {
-            conn_probe_begin_on_rs(cx, parent.cast(), btree, key, snap, out, eb)
+        sift_pg_base::pg::frame::pg_result_out(parent, ptr::null_mut(), |out| {
+            *out = conn_probe_begin_on_rs(cx, parent.cast(), btree, key, snap)?;
+            Ok(())
         })
     }
 }
@@ -434,10 +436,10 @@ pub unsafe extern "C" fn sift_conn_probe_codec(
     p: *mut SiftConnProbeC,
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
 ) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| conn_probe_codec_rs(p, km, eb)) };
+    unsafe { conn_probe_codec_rs(p, km) };
 }
 pub unsafe extern "C" fn sift_conn_probe_open(p: *mut SiftConnProbeC, s: *mut SiftConnProbeScanC) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| conn_probe_open_rs(p, s, eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || conn_probe_open_rs(p, s)) };
 }
 pub unsafe extern "C" fn sift_conn_probe_key(
     p: *mut SiftConnProbeC,
@@ -447,13 +449,13 @@ pub unsafe extern "C" fn sift_conn_probe_key(
     arg: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
-            conn_probe_key_rs(p, s, key, each, arg, eb)
-        })
-    };
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
+            conn_probe_key_rs(p, s, key, each, arg)
+        });
+    }
 }
 pub unsafe extern "C" fn sift_conn_probe_close(s: *mut SiftConnProbeScanC) {
-    unsafe { pg_rs_call(ptr::null_mut(), |eb| conn_probe_close_rs(s, eb)) };
+    unsafe { sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || conn_probe_close_rs(s)) };
 }
 pub unsafe fn sift_conn_probe_batch(
     p: *mut SiftConnProbeC,
@@ -470,7 +472,7 @@ pub unsafe fn sift_conn_probe_batch(
                 ix: [0; 10],
             };
             conn_probe_reads_rs(&mut *p, 0, 0);
-            crate::try_status!(conn_probe_open_rs(p, &mut s, eb));
+            crate::try_status!(crate::guard::run_ffi(eb, || conn_probe_open_rs(p, &mut s)));
             let st = crate::conn::keys_probe::sift_rs_conn_probe_batch_loop(
                 p.cast(),
                 (&raw mut s).cast(),
@@ -481,8 +483,7 @@ pub unsafe fn sift_conn_probe_batch(
                 one,
                 eb,
             );
-            let mut eb2 = SiftErrBuf::default();
-            let _ = conn_probe_close_rs(&mut s, &mut eb2);
+            let _ = conn_probe_close_rs(&mut s);
             st
         });
     }
@@ -550,7 +551,7 @@ pub unsafe extern "C" fn sift_conn_probe_keys(
     arg: *mut c_void,
 ) {
     unsafe {
-        pg_rs_call(ptr::null_mut(), |eb| {
+        sift_pg_base::pg::frame::pg_result(ptr::null_mut(), || {
             conn_probe_keys_rs(
                 &*p,
                 s,
@@ -558,10 +559,9 @@ pub unsafe extern "C" fn sift_conn_probe_keys(
                 n,
                 each,
                 arg,
-                &mut *eb,
             )
-        })
-    };
+        });
+    }
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_21_pg_fill: sift_pg_base::FnTable<5> = sift_pg_base::FnTable([

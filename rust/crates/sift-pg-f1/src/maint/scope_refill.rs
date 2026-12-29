@@ -348,14 +348,8 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                 return Ok(false);
             }
             let start = sift_cpg_now_ts();
-            let mut fc = crate::maint::merge::hooks::BeginScope {
-                arg0: (index).cast(),
-                arg1: (cx).cast(),
-                value0: rows,
-                ..Default::default()
-            };
-            fc.execute()?;
-            let (fill, sf) = (fc.arg2, fc.arg3);
+            let (fill, sf) =
+                crate::maint::merge::hooks::maint_scope_fill_begin_rs(index, cx, rows)?;
             let slice_cx = create_context(cx, c"sift_col scope run slice", false)?;
             let mb = sift_cpg_mem_budget(SIFT_BUDGET_MAINT_MEM, 1, 1);
             let skb = (mb / 2 / 1024) as c_int;
@@ -364,14 +358,11 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
             let mut fk_l: [c_int; SIFT_SCOPE_MAX] = [0; SIFT_SCOPE_MAX];
             for s in 0..ns {
                 let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
-                let mut cc = crate::maint::merge::hooks::CloseScope {
-                    arg0: (info.r.cast_mut()),
-                    arg1: (cut.as_mut_ptr()).cast(),
-                    number0: s as i64,
-                    ..Default::default()
-                };
-                cc.execute()?;
-                let ncut = cc.number1 as c_int;
+                let ncut = crate::scope::fill::sift_scope_cut(
+                    info.r.cast_mut(),
+                    s as i32,
+                    cut.as_mut_ptr(),
+                );
                 sift_rs_colsort_begin(
                     info.schema,
                     cut.as_ptr(),
@@ -449,14 +440,11 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                 pagg.lean = true;
                 sift_cpagg_spec_keep(&mut pagg, info.schema, info.scope_cols[s]);
                 let mut cut: [c_int; SIFT_COL_CUT_MAX] = [0; SIFT_COL_CUT_MAX];
-                let mut cc = crate::maint::merge::hooks::CloseScope {
-                    arg0: (info.r.cast_mut()),
-                    arg1: (cut.as_mut_ptr()).cast(),
-                    number0: s as i64,
-                    ..Default::default()
-                };
-                cc.execute()?;
-                let ncut = cc.number1 as c_int;
+                let ncut = crate::scope::fill::sift_scope_cut(
+                    info.r.cast_mut(),
+                    s as i32,
+                    cut.as_mut_ptr(),
+                );
                 sift_rs_colsort_done(sorters[s].cast())?;
                 sift_colb_peak_note();
                 let mut o = ScopeOutRs {
@@ -517,31 +505,28 @@ pub(crate) fn scope_refill_rs(index: *mut HostRel, report: bool) -> Result<bool,
                         .filter(|e| e.pad == s as u32)
                         .map(|e| e.bytes)
                         .sum();
-                    let mut rc = crate::maint::merge::hooks::ReportScope {
-                        arg0: (index).cast(),
-                        arg1: (info.r.cast_mut()),
-                        number0: s as i64,
-                        value0: rows,
-                        value1: cnt,
-                        value2: eb_sum,
-                        value3: ab,
-                        ..Default::default()
-                    };
-                    rc.execute()?;
+                    crate::maint::merge::hooks::report_scope(
+                        index,
+                        info.r.cast_mut(),
+                        s as c_int,
+                        rows,
+                        cnt,
+                        eb_sum,
+                        ab,
+                    )?;
                 }
             }
-            let mut uc = crate::maint::merge::hooks::UpdateScope::default();
-            [uc.arg0, uc.arg1, uc.arg2, uc.arg3, uc.arg4, uc.arg5] = [
-                index.cast(),
+            crate::maint::merge::hooks::update_scope(
+                index,
                 sf,
                 fill,
-                scopes.as_mut_ptr().cast(),
-                out_all.as_mut_ptr().cast(),
-                egen.as_mut_ptr().cast(),
-            ];
-            [uc.number0, uc.number1, uc.number2] =
-                [scopes.len() as i64, out_all.len() as i64, egen.len() as i64];
-            uc.execute()?;
+                scopes.as_mut_ptr(),
+                scopes.len() as c_int,
+                out_all.as_ptr(),
+                out_all.len() as c_int,
+                egen.as_ptr(),
+                egen.len() as c_int,
+            )?;
             let mut all_snap = ptr::null_mut();
             let mut all_segs = ptr::null_mut();
             let all_n: c_int = host_out(0, |output, eb| {

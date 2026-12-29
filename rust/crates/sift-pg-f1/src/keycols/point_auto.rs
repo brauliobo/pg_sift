@@ -1,6 +1,5 @@
 use super::gorder_point::*;
 use crate::abi::bm::{SIFT_COL_FORMAT_PRESENCE, sift_r3_mcxt_current};
-use crate::common::host_out;
 use crate::keycols::{
     append_name, auto_list_body, cstr_to_str, get_opt_string, is_entity_impl, list_has_str,
     point_key_impl, set_opt, sift_col_format_minor, sift_r3_kc_heap_attno, sift_r3_kc_heap_rows,
@@ -8,7 +7,6 @@ use crate::keycols::{
 };
 use crate::table::host_helpers::host_alloc;
 use core::ffi::c_char;
-use core::ptr;
 use sift_abi::HostRel;
 use sift_host::SiftError;
 pub unsafe fn auto_point_impl(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
@@ -30,10 +28,8 @@ pub unsafe fn auto_point_impl(heap: *mut HostRel, index: *mut HostRel) -> Result
         if !opt.is_empty() && !autolist {
             return Ok(());
         }
-        let rows = crate::common::host_out(0.0f64, |out, eb| sift_r3_kc_heap_rows(heap, out, eb))?;
-        let mut base = host_out(0.0f64, |output, eb| {
-            sift_r3_kc_point_base_bytes(heap, index, output, eb)
-        })?;
+        let rows = sift_r3_kc_heap_rows(heap)?;
+        let mut base = sift_r3_kc_point_base_bytes(heap, index)?;
         let (mut list, ncols) = (String::new(), (*rel.schema).ncols as usize);
         if rows > 0.0 {
             for c in 0..ncols {
@@ -57,10 +53,7 @@ pub unsafe fn auto_point_impl(heap: *mut HostRel, index: *mut HostRel) -> Result
                     (POINT_AUTO_FIXED + POINT_AUTO_ROW * rows) / POINT_AUTO_LOOKUP
                 };
                 let hatt = sift_r3_kc_heap_attno(index, d);
-                let mut attlen = 0i16;
-                let rbits = host_out(0.0f64, |output, eb| {
-                    sift_r3_kc_int_range_bits(heap, hatt, &mut attlen, output, eb)
-                })?;
+                let (attlen, rbits) = sift_r3_kc_int_range_bits(heap, hatt)?;
                 let dir_bytes = point_dir_bytes(rows, rbits);
                 let g_val = 100.0 * dir_bytes / base;
                 let b_val = s_val.max(1.0).log2() / 1.05f64.log2();
@@ -120,10 +113,7 @@ pub unsafe fn sift_rs_col_group_reason(
                 if hatt == 0 || cstr_to_str(sift_r3_kc_leaf_name(index, d.attno)) != target {
                     continue;
                 }
-                let mut bt_oid = 0u32;
-                let bt_name: *const c_char = host_out(ptr::null(), |output, err| {
-                    sift_r3_kc_group_btree(heap, index, hatt, &mut bt_oid, output, err)
-                })?;
+                let (bt_oid, bt_name) = sift_r3_kc_group_btree(heap, index, hatt)?;
                 if bt_oid != 0 {
                     result = format!("b-tree {}", cstr_to_str(bt_name));
                 } else if is_entity_impl(heap, hatt, target)? {
@@ -164,9 +154,7 @@ pub unsafe fn sift_rs_col_build_gap(
             *out = 0;
             return Ok(());
         }
-        let mut row = host_out(0.0f64, |output, eb| {
-            sift_r3_kc_point_base_bytes(heap, index, output, eb)
-        })?;
+        let mut row = sift_r3_kc_point_base_bytes(heap, index)?;
         let pt = get_opt_string(crate::col::am::tramps::sift_col_options_point_tid_columns(
             index,
         ));

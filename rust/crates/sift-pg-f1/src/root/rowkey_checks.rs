@@ -1,6 +1,5 @@
 use crate::abi::pg_req::{
-    RootArgument, RootCache, RootDescriptor, RootFormat, RootOpen, RootOptions, RootPage,
-    RootPredicate, RootWriteBuffer,
+    RootArgument, RootCache, RootDescriptor, RootFormat, RootOptions, RootPage, RootWriteBuffer,
 };
 use crate::abi::ws::SK_SEARCHARRAY;
 use crate::conn::SIFT_TOMB_KEY_WITNESS;
@@ -110,9 +109,7 @@ pub(crate) unsafe fn rk_add_point_tid_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         let tid = opt_str(index, 1);
-        let r_has =
-            pg_leaf!(RootPredicate; i32s_0: 2, p0: tid.cast_mut(), p1: rk.cast_mut()).try_run()?;
-        if r_has.b0 {
+        if crate::keycols::sift_col_list_has(tid, rk) {
             return Ok(());
         }
         let tid_s = CStr::from_ptr(tid).to_str().unwrap_or("");
@@ -456,10 +453,7 @@ pub(crate) unsafe fn dead_keys_write_rs(arg: *mut DeadKeysReq) -> Result<(), Sif
     if !snap.is_null() {
         release(pg_leaf!(RootPage; i32s_0: 3, p0: snap, b1: true));
     }
-    let mut r_cl = pg_leaf!(RootOpen; i32s_0: 6, p0: uidx, i32s_2: NO_LOCK);
-    unsafe {
-        let _ = r_cl.try_call();
-    };
+    let _ = unsafe { super::pg_callbacks::index_close(uidx.cast(), NO_LOCK) };
     loop_res
 }
 unsafe fn add_dead_key(log: *mut c_void, dead: *mut c_void, kk: u64) -> Result<(), SiftError> {
@@ -472,10 +466,7 @@ unsafe fn add_dead_key(log: *mut c_void, dead: *mut c_void, kk: u64) -> Result<(
     }
 }
 pub(super) fn open_unique_index(uoid: u32) -> Result<(*mut c_void, u32, u32, u32), SiftError> {
-    let r_op = unsafe {
-        pg_leaf!(RootOpen; i32s_0: 3, u32s_0: uoid, i32s_2: ACCESS_SHARE_LOCK).try_run()?
-    };
-    let uidx = r_op.p0;
+    let uidx = unsafe { super::pg_callbacks::index_open(uoid, ACCESS_SHARE_LOCK)? };
     let umeta = unsafe { rel_meta_info(uidx.cast())? };
     let intype = umeta.opcintype0;
     let (opf0, coll0) = unsafe { (*umeta.opfamily, *umeta.indcollation) };

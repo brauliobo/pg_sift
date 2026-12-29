@@ -91,23 +91,18 @@ impl DeriveState {
     }
     fn stats(&mut self) -> Result<*const SiftColLeafStatsC, SiftError> {
         if self.ls.is_null() {
-            let mut c = choices_par::Invalidate {
-                arg0: self.index.cast(),
-                ..Default::default()
-            };
-            unsafe { c.execute() }?;
-            self.ls = c.arg1.cast();
+            self.ls = unsafe { choices_par::invalidate_and_stats(self.index)? };
         }
         Ok(self.ls)
     }
-    fn opt_str(&self, which: i64) -> Result<*const c_char, SiftError> {
-        let mut c = choices_par::LayoutWidth {
-            arg0: self.index.cast(),
-            number0: which,
-            ..Default::default()
+    fn opt_str(&self, which: i32) -> *const c_char {
+        let w = match which {
+            0 => 2,
+            1 => 10,
+            2 => 6,
+            _ => 8,
         };
-        unsafe { c.execute() }?;
-        Ok(c.arg1.cast())
+        unsafe { crate::root::pg_callbacks::opt_str(self.index, w) }
     }
 }
 fn after_auto(opt: *const c_char) -> Option<*const c_char> {
@@ -127,35 +122,27 @@ fn derive_all(
     kinds: c_int,
 ) -> Result<(Vec<FoundItem>, c_int, *const c_char), SiftError> {
     unsafe {
-        let mut init = choices_par::ReadOptions {
-            arg0: index.cast(),
-            ..Default::default()
-        };
-        init.execute()?;
+        let (mcxt, rows_ptr, nrows, defs_cols, defs_ncols) = choices_par::read_choices_init(index)?;
         let mut d = DeriveState {
             index,
             kinds,
-            mcxt: init.arg1.cast(),
-            rows_ptr: init.arg2.cast(),
-            nrows: init.number0 as i32,
-            defs_cols: init.arg3.cast(),
-            defs_ncols: init.number1 as i32,
+            mcxt,
+            rows_ptr,
+            nrows,
+            defs_cols,
+            defs_ncols,
             ls: ptr::null(),
             minor: 0,
             minor_choice: ptr::null(),
             out: Vec::new(),
         };
-        let ko = d.opt_str(0)?;
+        let ko = d.opt_str(0);
         if let Some(aa) = after_auto(ko) {
             let aas = cstr_opt(aa);
-            let mut sc = choices_par::ScopeKind {
-                arg0: heap.cast(),
-                arg1: index.cast(),
-                ..Default::default()
-            };
             let scs = if !heap.is_null() {
-                sc.execute()?;
-                cstr_opt(sc.arg2.cast())
+                let mut out = ptr::null();
+                crate::keycols::sift_rs_col_scope_key(heap, index, false, &mut out)?;
+                cstr_opt(out)
             } else {
                 ""
             };
@@ -177,19 +164,8 @@ fn derive_all(
                 d.add(c"key-order", to_cstring(kos), None)?;
             }
         }
-        let mut al_c = choices_par::LayoutOptions {
-            arg0: index.cast(),
-            ..Default::default()
-        };
-        al_c.execute()?;
-        d.add_nonempty(c"array-lengths", al_c.arg1.cast())?;
-        let mut pa_c = choices_par::KeyOptions {
-            arg0: index.cast(),
-            ..Default::default()
-        };
-        pa_c.execute()?;
-        if pa_c.flag0 {
-            let paths = pa_c.arg1.cast::<c_char>();
+        d.add_nonempty(c"array-lengths", choices_par::array_lengths_names(index)?)?;
+        if let Some(paths) = choices_par::auto_paths_opt(index)? {
             let (mut js_need, mut ar_need) = (0usize, 0usize);
             sift_rs_ch_split_paths(
                 paths,
@@ -214,33 +190,22 @@ fn derive_all(
             d.add_nonempty(c"jsonb-paths", js.as_ptr().cast())?;
             d.add_nonempty(c"array-elements", ar.as_ptr().cast())?;
         }
-        for (which, id) in [
-            (1i64, c"key-lists"),
-            (2i64, c"cube-ranking"),
-            (3i64, c"rows-rollup"),
-        ] {
-            let opt = d.opt_str(which)?;
-            if let Some(a) = after_auto(opt) {
+        for (which, id) in [(1, c"key-lists"), (2, c"cube-ranking"), (3, c"rows-rollup")] {
+            if let Some(a) = after_auto(d.opt_str(which)) {
                 d.add(id, to_cstring(cstr_opt(a)), None)?;
             }
         }
-        let mut pt_c = choices_par::FilterOptions {
-            arg0: index.cast(),
-            ..Default::default()
-        };
-        pt_c.execute()?;
-        let pt_opt = cstr_opt(pt_c.arg1.cast());
+        let (pt_p, list, rk, pt_auto, pt_kc) = choices_par::point_tid_options(index);
+        let pt_opt = cstr_opt(pt_p);
         if !pt_opt.is_empty() && pt_opt != "off" {
-            let list = pt_c.arg2.cast::<c_char>();
-            let rk = pt_c.arg3.cast::<c_char>();
             let need = sift_rs_ch_filter_point_tid(list, rk, ptr::null_mut(), 0);
             let mut buf = vec![0u8; need.max(1)];
             sift_rs_ch_filter_point_tid(list, rk, buf.as_mut_ptr().cast(), buf.len());
             let shown = cstr_opt(buf.as_ptr().cast());
             if !shown.is_empty() {
-                if pt_c.flag0 {
+                if pt_auto {
                     d.add(c"point-directory-auto", to_cstring(shown), None)?;
-                } else if pt_c.flag1 {
+                } else if pt_kc {
                     d.add(c"point-tid-key-cut", to_cstring(shown), None)?;
                 } else {
                     let ls = d.stats()?;
@@ -257,90 +222,73 @@ fn derive_all(
                 }
             }
         }
-        let mut oa_c = choices_par::GroupOptions {
-            arg0: index.cast(),
-            ..Default::default()
-        };
-        oa_c.execute()?;
-        let oa_opt = cstr_opt(oa_c.arg1.cast());
-        let (al, ga, gl, explicit_layout) = (
-            oa_c.flag0,
-            oa_c.flag1,
-            oa_c.arg2.cast::<c_char>(),
-            oa_c.flag2,
-        );
-        if !oa_opt.is_empty() || al {
-            if oa_opt != "off" {
-                let ls = d.stats()?;
-                let (mut val, mut cost) = (ptr::null_mut(), ptr::null_mut());
-                let mut minor: c_int = 0;
-                if sift_rs_ch_derive_order_arrays(
+        let (oa_p, gl, al, ga, explicit_layout) = choices_par::order_array_options(index)?;
+        let oa_opt = cstr_opt(oa_p);
+        if (!oa_opt.is_empty() || al) && oa_opt != "off" {
+            let ls = d.stats()?;
+            let (mut val, mut cost) = (ptr::null_mut(), ptr::null_mut());
+            let mut minor: c_int = 0;
+            if sift_rs_ch_derive_order_arrays(
+                d.mcxt,
+                index,
+                heap,
+                d.defs_cols,
+                d.defs_ncols,
+                ls,
+                al,
+                ga,
+                gl,
+                sift_cpg_ch_leaf_name,
+                sift_cpg_ch_chunks,
+                sift_cpg_ch_grp_reason,
+                &mut val,
+                &mut cost,
+                &mut minor,
+            ) {
+                let id = if al {
+                    c"order-array-auto"
+                } else {
+                    c"order-array-listed"
+                };
+                d.need_minor(minor, id)?;
+                d.add(
+                    id,
+                    to_cstring(cstr_opt(val)),
+                    (!cost.is_null()).then(|| to_cstring(cstr_opt(cost))),
+                )?;
+            }
+            if !oa_opt.is_empty() {
+                let (mut lval, mut lcost) = (ptr::null_mut(), ptr::null_mut());
+                let mut lminor: c_int = 0;
+                if sift_rs_ch_derive_order_layout(
                     d.mcxt,
                     index,
-                    heap,
                     d.defs_cols,
                     d.defs_ncols,
                     ls,
-                    al,
-                    ga,
-                    gl,
+                    explicit_layout,
                     sift_cpg_ch_leaf_name,
                     sift_cpg_ch_chunks,
-                    sift_cpg_ch_grp_reason,
-                    &mut val,
-                    &mut cost,
-                    &mut minor,
+                    &mut lval,
+                    &mut lcost,
+                    &mut lminor,
                 ) {
-                    let id = if al {
-                        c"order-array-auto"
-                    } else {
-                        c"order-array-listed"
-                    };
-                    d.need_minor(minor, id)?;
-                    d.add(
-                        id,
-                        to_cstring(cstr_opt(val)),
-                        (!cost.is_null()).then(|| to_cstring(cstr_opt(cost))),
-                    )?;
-                }
-                if !oa_opt.is_empty() {
-                    let (mut lval, mut lcost) = (ptr::null_mut(), ptr::null_mut());
-                    let mut lminor: c_int = 0;
-                    if sift_rs_ch_derive_order_layout(
-                        d.mcxt,
-                        index,
-                        d.defs_cols,
-                        d.defs_ncols,
-                        ls,
-                        explicit_layout,
-                        sift_cpg_ch_leaf_name,
-                        sift_cpg_ch_chunks,
-                        &mut lval,
-                        &mut lcost,
-                        &mut lminor,
-                    ) {
-                        if lminor > 0 {
-                            d.need_minor(lminor, c"order-layout")?;
-                        }
-                        d.add(
-                            c"order-layout",
-                            to_cstring(cstr_opt(lval)),
-                            (!lcost.is_null()).then(|| to_cstring(cstr_opt(lcost))),
-                        )?;
+                    if lminor > 0 {
+                        d.need_minor(lminor, c"order-layout")?;
                     }
+                    d.add(
+                        c"order-layout",
+                        to_cstring(cstr_opt(lval)),
+                        (!lcost.is_null()).then(|| to_cstring(cstr_opt(lcost))),
+                    )?;
                 }
             }
         }
-        let mut tr_c = choices_par::RowKey {
-            arg0: heap.cast(),
-            arg1: index.cast(),
-            ..Default::default()
-        };
-        tr_c.execute()?;
-        let rk_s = cstr_opt(tr_c.arg2.cast());
-        if tr_c.flag0 {
+        let (rk_p, rk_on, rk_ctid, rk_inc, rk_why) = choices_par::row_key_choice(heap, index)?;
+        let rk_s = cstr_opt(rk_p);
+        if rk_on {
             d.add(
-                if tr_c.flag1 {
+                if rk_ctid {
                     c"sift-col-index-installed-row-triggers"
                 } else {
                     c"sift-col-index-installed-two-statement-triggers"
@@ -348,37 +296,25 @@ fn derive_all(
                 to_cstring(rk_s),
                 None,
             )?;
-            if tr_c.flag2 {
+            if rk_inc {
                 d.add(c"track-changes-concurrent", to_cstring(rk_s), None)?;
             }
-        } else if !tr_c.arg3.is_null() {
+        } else if !rk_why.is_null() {
             d.add(
                 c"sift-col-index-does-not-track-changes",
-                to_cstring(cstr_opt(tr_c.arg3.cast())),
+                to_cstring(cstr_opt(rk_why)),
                 None,
             )?;
         }
         if !heap.is_null() {
-            let mut kc_c = choices_par::KeyCut {
-                arg0: index.cast(),
-                ..Default::default()
-            };
-            kc_c.execute()?;
-            if !kc_c.arg1.is_null() {
-                d.add(
-                    c"key-cut-advised",
-                    to_cstring(cstr_opt(kc_c.arg1.cast())),
-                    None,
-                )?;
+            let note = crate::root::cluster::col_key_cut_note_impl(index)?;
+            if !note.is_null() {
+                d.add(c"key-cut-advised", to_cstring(cstr_opt(note)), None)?;
             }
         }
-        let mut has_wk = false;
-        for def in opt_slice(d.defs_cols, d.defs_ncols.max(0) as usize) {
-            if def.parent >= 0 && cstr_opt(def.path).ends_with("#key") {
-                has_wk = true;
-                break;
-            }
-        }
+        let has_wk = opt_slice(d.defs_cols, d.defs_ncols.max(0) as usize)
+            .iter()
+            .any(|def| def.parent >= 0 && cstr_opt(def.path).ends_with("#key"));
         if has_wk {
             let ls = d.stats()?;
             let mut val = ptr::null_mut();
@@ -387,15 +323,13 @@ fn derive_all(
             }
         }
         if !heap.is_null() {
-            let mut fk_c = sift_pg_base::pg_leaf!(choices_par::HeapOptions; arg0: heap.cast(), arg1: index.cast());
-            fk_c.execute()?;
-            d.add_nonempty(c"foreign-key-not-indexed", fk_c.arg2.cast())?;
-            let mut hu_c = sift_pg_base::pg_leaf!(choices_par::IndexOptions; arg0: heap.cast(), arg1: index.cast());
-            hu_c.execute()?;
-            let nh = hu_c.number0.max(0) as usize;
-            let names = crate::guard::opt_slice(hu_c.arg2.cast::<*const c_char>(), nh);
+            d.add_nonempty(
+                c"foreign-key-not-indexed",
+                choices_par::unindexed_fk_names(heap, index)?,
+            )?;
+            let names = choices_par::indexed_att_names(heap, index)?;
             let mut cols = String::new();
-            for &nm_p in names {
+            for nm_p in names {
                 if !nm_p.is_null() && sift_rs_col_volatile_name(nm_p) {
                     if !cols.is_empty() {
                         cols.push_str(", ");
@@ -408,23 +342,17 @@ fn derive_all(
             }
         }
         if (d.kinds & SIFT_CHOICE_CAP) != 0 {
-            let mut cap_c = choices_par::ParallelInfo {
-                arg0: index.cast(),
-                arg1: ((caps_add_cb as *const ()).cast_mut()).cast(),
-                arg2: (ptr::from_mut(&mut d)).cast(),
-                ..Default::default()
-            };
-            cap_c.execute()?;
+            choices_par::run_col_caps(
+                index,
+                (caps_add_cb as *const ()).cast_mut().cast(),
+                ptr::from_mut(&mut d).cast(),
+            )?;
         }
-        let mut sm_c = choices_par::ScopeSpecs {
-            arg0: index.cast(),
-            ..Default::default()
-        };
-        sm_c.execute()?;
-        if sm_c.flag0 {
-            let m = if sm_c.flag1 {
+        let (has_scope, coded, two) = choices_par::scope_minor_flags(index)?;
+        if has_scope {
+            let m = if coded {
                 i32::from(SIFT_COL_FORMAT_SCOPEKEY)
-            } else if sm_c.flag2 {
+            } else if two {
                 i32::from(SIFT_COL_FORMAT_TWOHOP)
             } else {
                 i32::from(SIFT_COL_FORMAT_SCOPE)
@@ -443,24 +371,12 @@ pub(crate) fn choices_say_impl(
     unsafe {
         let (found, minor, minor_choice) = derive_all(heap, index, kinds)?;
         if build {
-            let mut sl = choices_par::ExplainLayout {
-                arg0: heap.cast(),
-                arg1: index.cast(),
-                ..Default::default()
-            };
-            sl.execute()?;
+            choices_par::say_same_layout(heap, index)?;
         }
         if found.is_empty() {
             return Ok(());
         }
-        let mut nm_c = choices_par::ScopeLayout {
-            arg0: index.cast(),
-            ..Default::default()
-        };
-        nm_c.execute()?;
-        let name = nm_c.arg1.cast::<c_char>();
-        let has_scope = nm_c.flag0;
-        let cur_minor = nm_c.number0 as i32;
+        let (name, has_scope, cur_minor) = choices_par::scope_layout_info(index)?;
         let mut kbits = Vec::with_capacity(found.len());
         let mut chs = Vec::with_capacity(found.len());
         let mut vals = Vec::with_capacity(found.len());
@@ -472,9 +388,9 @@ pub(crate) fn choices_say_impl(
         let (mut hneed, mut dneed) = (0usize, 0usize);
         if sift_rs_ch_format_notice(
             name,
-            opt_slice(kbits.as_ptr(), (found.len() as i32).max(0) as usize),
-            opt_slice(chs.as_ptr(), (found.len() as i32).max(0) as usize),
-            opt_slice(vals.as_ptr(), (found.len() as i32).max(0) as usize),
+            opt_slice(kbits.as_ptr(), found.len()),
+            opt_slice(chs.as_ptr(), found.len()),
+            opt_slice(vals.as_ptr(), found.len()),
             found.len() as i32,
             ptr::null_mut(),
             0,
@@ -487,9 +403,9 @@ pub(crate) fn choices_say_impl(
             let mut detail = vec![0u8; dneed.max(1)];
             sift_rs_ch_format_notice(
                 name,
-                opt_slice(kbits.as_ptr(), (found.len() as i32).max(0) as usize),
-                opt_slice(chs.as_ptr(), (found.len() as i32).max(0) as usize),
-                opt_slice(vals.as_ptr(), (found.len() as i32).max(0) as usize),
+                opt_slice(kbits.as_ptr(), found.len()),
+                opt_slice(chs.as_ptr(), found.len()),
+                opt_slice(vals.as_ptr(), found.len()),
                 found.len() as i32,
                 head.as_mut_ptr().cast(),
                 head.len(),
@@ -498,78 +414,58 @@ pub(crate) fn choices_say_impl(
                 detail.len(),
                 &mut dneed,
             );
-            let mut say = choices_par::FinalLayout {
-                arg0: index.cast(),
-                arg1: name.cast(),
-                arg2: head.as_mut_ptr().cast(),
-                arg3: detail.as_mut_ptr().cast(),
-                arg4: minor_choice.cast_mut().cast(),
-                ..Default::default()
-            };
-            say.arg5 = if minor > 0 {
-                sift_rs_bld_minor_lib(minor).cast_mut().cast()
+            let lib = if minor > 0 {
+                sift_rs_bld_minor_lib(minor)
             } else {
-                ptr::null_mut()
+                ptr::null()
             };
-            say.number0 = i64::from(minor);
-            say.number1 = i64::from(cur_minor);
-            say.number2 = i64::from(SIFT_COL_FORMAT_MINOR);
-            say.number3 = i64::from(SIFT_COL_FORMAT_SCOPE);
-            say.flag0 = build && has_scope;
-            say.flag1 = (kinds & SIFT_CHOICE_AUTO) != 0;
-            say.execute()?;
+            choices_par::say_final_layout(
+                index,
+                name,
+                head.as_ptr().cast(),
+                detail.as_ptr().cast(),
+                minor_choice,
+                lib,
+                minor,
+                cur_minor,
+                SIFT_COL_FORMAT_MINOR,
+                i32::from(SIFT_COL_FORMAT_SCOPE),
+                build && has_scope,
+                (kinds & SIFT_CHOICE_AUTO) != 0,
+            )?;
         }
         Ok(())
     }
 }
 pub(crate) fn index_choices_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
-    let mut op = choices_par::OpenChoices {
-        arg0: fcinfo.cast(),
-        ..Default::default()
-    };
-    unsafe { op.execute() }?;
-    let (index, heap, qname) = (op.arg1, op.arg2, op.arg3);
+    let (index, heap, qname) = unsafe { choices_par::open_choices_srf(fcinfo)? };
     let res = (|| -> Result<(), SiftError> {
-        let (found, _, _) = derive_all(heap.cast(), index.cast(), SIFT_CHOICE_ALL)?;
+        let (found, _, _) = derive_all(heap, index, SIFT_CHOICE_ALL)?;
         for f in &found {
-            let mut put = choices_par::WriteChoice {
-                arg0: fcinfo.cast(),
-                arg1: f.row.cast_mut().cast(),
-                arg2: (f.value.as_ptr().cast_mut()).cast(),
-                arg3: (f
-                    .cost
-                    .as_ref()
-                    .map_or(ptr::null_mut(), |s| s.as_ptr().cast_mut()))
-                .cast(),
-                arg4: qname,
-                ..Default::default()
-            };
-            unsafe { put.execute() }?;
+            unsafe {
+                choices_par::write_choice_row(
+                    fcinfo,
+                    &*f.row,
+                    f.value.as_ptr(),
+                    f.cost.as_ref().map_or(ptr::null(), |s| s.as_ptr()),
+                    qname,
+                )?;
+            }
         }
         Ok(())
     })();
-    let mut cl = choices_par::CloseChoices {
-        arg0: heap,
-        arg1: index,
-        ..Default::default()
+    let cl_res = unsafe {
+        let r1 =
+            crate::root::pg_callbacks::table_close(heap, crate::abi::consts::ACCESS_SHARE_LOCK);
+        let r2 =
+            crate::root::pg_callbacks::index_close(index, crate::abi::consts::ACCESS_SHARE_LOCK);
+        r1.and(r2)
     };
-    let cl_res = unsafe { cl.execute() };
     res?;
     cl_res
 }
 pub(crate) fn help_impl(fcinfo: *mut HostCallInfo) -> Result<(), SiftError> {
-    let mut h = choices_par::ExplainOptions {
-        arg0: fcinfo.cast(),
-        ..Default::default()
-    };
-    unsafe { h.execute() }?;
-    let (rsi, rows_ptr, nrows, all, slug) = (
-        h.arg1,
-        h.arg2.cast::<SiftMsgRowC>(),
-        h.number0 as i32,
-        h.flag0,
-        h.arg3.cast::<c_char>(),
-    );
+    let (rsi, rows_ptr, nrows, all, slug) = unsafe { choices_par::explain_options_srf(fcinfo)? };
     unsafe {
         sift_rs_ch_help_run(
             rsi.cast(),

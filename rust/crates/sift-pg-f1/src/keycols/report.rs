@@ -75,10 +75,7 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
             })();
             let _ = sift_r3_mcxt_delete(cx, ptr::null_mut());
             scan_res?;
-            let mut heap = ptr::null_mut();
-            host_out(false, |output, err| {
-                sift_r3_kc_open_heap(index, false, &mut heap, output, err)
-            })?;
+            let (heap, _) = sift_r3_kc_open_heap(index, false)?;
             let mut list = String::new();
             let (mut added, ncols) = (false, (*rel.schema).ncols as usize);
             let pick_res = (|| -> Result<(), SiftError> {
@@ -96,7 +93,7 @@ pub unsafe fn sift_rs_col_auto_keys_merge(
                 }
                 Ok(())
             })();
-            let _ = sift_r3_kc_close_heap(heap, false, ptr::null_mut());
+            let _ = sift_r3_kc_close_heap(heap, false);
             pick_res?;
             if added {
                 set_chosen(index, &list)?;

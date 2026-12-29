@@ -1,5 +1,5 @@
 use crate::abi::bm::{SIFT_SCOPE_JOURNALS, SiftConnStampC};
-use crate::abi::pg_req::{RootCache, RootDescriptor, RootOpen, RootOptions, RootPage};
+use crate::abi::pg_req::{RootCache, RootDescriptor, RootOptions, RootPage};
 use crate::conn::{SIFT_TOMB_KEYADD, SIFT_TOMB_KEYCHG};
 use crate::root::am::stmt_cid_impl;
 use crate::root::pg_callbacks::{
@@ -86,12 +86,13 @@ unsafe fn journal_horizon_rs(
         let mut ok_all = true;
         for i in 0..nu {
             let uoid = list_nth_oid(users.cast(), i);
-            let mut r_op = pg_leaf!(RootOpen; i32s_0: 3, u32s_0: uoid, i32s_2: ACCESS_SHARE_LOCK);
-            if let Err(e) = r_op.try_call() {
-                list_free(users.cast());
-                return Err(e);
-            }
-            let u = r_op.p0;
+            let u = match super::pg_callbacks::index_open(uoid, ACCESS_SHARE_LOCK) {
+                Ok(u) => u,
+                Err(e) => {
+                    list_free(users.cast());
+                    return Err(e);
+                }
+            };
             let mut ok = true;
             let u_res = (|| -> Result<(), SiftError> {
                 let r_sp = pg_leaf!(RootCache; i32s_0: 6, p0: u, i32s_2: 0).try_run()?;
@@ -137,10 +138,7 @@ unsafe fn journal_horizon_rs(
                 }
                 Ok(())
             })();
-            let mut r_cl = pg_leaf!(RootOpen; i32s_0: 6, p0: u, i32s_2: ACCESS_SHARE_LOCK);
-            {
-                let _ = r_cl.try_call();
-            };
+            let _ = super::pg_callbacks::index_close(u, ACCESS_SHARE_LOCK);
             if let Err(e) = u_res {
                 list_free(users.cast());
                 return Err(e);
@@ -504,10 +502,7 @@ pub(crate) unsafe fn sup_probe_rs(
                 {
                     let _ = r_ds.try_call();
                 };
-                let mut r_cl = pg_leaf!(RootOpen; i32s_0: 6, p0: uidx, i32s_2: NO_LOCK);
-                {
-                    let _ = r_cl.try_call();
-                };
+                let _ = super::pg_callbacks::index_close(uidx.cast(), NO_LOCK);
                 scan_res?;
             } else {
                 let mut r_bs =

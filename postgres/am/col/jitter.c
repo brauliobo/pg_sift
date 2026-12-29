@@ -211,7 +211,6 @@ SiftStatus sift_pg_f1_col_lanes_interval(int64 l0, int64 l1, int64 l2, void *ptr
 	memcpy(ptr, p, sizeof(Interval));
 	pfree(p));
 }
-SiftStatus sift_pg_f1_ctest_make(void *def, void *dict, void *ptr, void *ptr2, SiftErrBuf *err) { CF_TRY(err, sift_ctest_make(def, dict, ptr, ptr2)); }
 SiftStatus sift_pg_f1_colw_alts(void *ptr, void *alt, void *npred, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) (int64) sift_colw_alts(ptr, alt, npred)); }
 SiftStatus sift_pg_f1_datum_get_numeric(uint64 value, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, Numeric		n = DatumGetNumeric((Datum) value);
@@ -232,20 +231,11 @@ SiftStatus sift_pg_f1_col_index_defs(void *ptr, uint64 *out_value, int64 *out_nu
 	CF_TRY(err, SiftColIndexMeta m = *sift_col_index_defs(ptr);
 	*out_value = m.heapoid, *out_num = m.natts, *out_num2 = m.ncols, *out_ptr2 = (void *) m.cols, *out_ptr3 = RelationGetDescr((Relation) ptr));
 }
-SiftStatus sift_pg_f1_col_att_expr(void *ptr, int64 attno, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_col_att_expr(ptr, (int) attno)); }
 SiftStatus sift_pg_f1_col_index_meta(void *ptr, void *memo, void *stats_out, int64 *out_num, void **out_ptr2, SiftErrBuf *err) {
 	CF_TRY(err, SiftColIndexMeta *m = sift_col_index_meta(ptr, memo);
 	*out_num = m->ncols, *out_ptr2 = (void *) m->cols;
 	memcpy(stats_out, &m->stats, sizeof(SiftColIndexStats)));
 }
-SiftStatus sift_pg_f1_col_maint_tick(uint64 indexoid, int64 dirty_rows, SiftErrBuf *err) { CF_TRY(err, sift_col_maint_tick((Oid) indexoid, dirty_rows)); }
-SiftStatus sift_pg_f1_srczone_preds(void *zones, void *mcxt, void *prune, int64 nprune, void *preds, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err,
-		   *out_result = (uint64) (int64) sift_srczone_preds(zones, mcxt, NULL, NULL, prune, (int) nprune, preds));
-}
-SiftStatus sift_pg_f1_col_unit_split(void *cs, void *unit, SiftErrBuf *err) { CF_TRY(err, sift_col_unit_split(cs, unit)); }
-void sift_pg_f1_col_unit_bridge_may(void *unit, void *bridge, uint64 *out_result) { *out_result = sift_col_unit_bridge_may(unit, bridge); }
-SiftStatus sift_pg_f1_col_unit_net_rows(void *unit, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) (int64) sift_col_unit_net_rows(unit)); }
 SiftStatus sift_pg_f1_get_rel_relkind(uint64 value, bool is_table, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, Oid			relid = (Oid) value;
 	char		rk = get_rel_relkind(relid);
@@ -257,51 +247,10 @@ SiftStatus sift_pg_f1_f1_rel_close(bool flag, void *ptr, uint64 relid, bool is_t
 	*out_result = (flag) ? (sift_f1_rel_close(*out_ptr), 0) : (*(SiftF1Rel *) *out_ptr = sift_f1_rel_open((Oid) relid, is_table), 0));
 }
 SiftStatus sift_pg_f1_table_relation_size(void *heap, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) table_relation_size(heap, MAIN_FORKNUM)); }
-SiftStatus sift_pg_f1_f1_found_leaf(void *rel, void *lay, int64 attno, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_f1_found_leaf(rel, lay, (int) attno)); }
 SiftStatus sift_pg_f1_offer(void *cube, void *rd, void *src, void *unit, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = ((const SiftF1UnitSink *) cube)->offer(((const SiftF1UnitSink *) cube)->arg, rd, src, unit)); }
-SiftStatus sift_pg_f1_f1_src_bridge_unit(void *ptr, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, SiftF1Src  *s = ptr;
-	*out_result = sift_f1_src_bridge_unit(s));
-}
-SiftStatus sift_pg_f1_f1_src_filter_key(void *ptr, void *ptr2, void *bits, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, SiftF1Src  *s = ptr;
-	*out_result = sift_f1_src_filter_key(s, ptr2, bits));
-}
-SiftStatus sift_pg_f1_f1_src_filter_types(void *ptr, void *ptr2, uint64 types, void *bits, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, SiftF1Src  *s = ptr;
-	*out_result = sift_f1_src_filter_types(s, ptr2, (uint32) types, bits));
-}
-SiftStatus sift_pg_f1_f1_src_text_pass(void *ptr, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, SiftF1Src  *s = ptr;
-	*out_result = sift_f1_src_text_pass(s));
-}
-SiftStatus sift_pg_f1_f1_src_read_types(void *ptr, int64 num, SiftErrBuf *err) {
-	CF_TRY(err, SiftF1Src  *s = ptr;
-	sift_f1_src_read_types(s, (int) num));
-}
-SiftStatus sift_pg_f1_f1_src_read_presence(void *ptr, int64 num, SiftErrBuf *err) {
-	CF_TRY(err, SiftF1Src  *s = ptr;
-	sift_f1_src_read_presence(s, (int) num));
-}
-SiftStatus sift_pg_f1_f1_src_put_num_match(void *ptr, int64 num, uint64 value, int64 num2, SiftErrBuf *err) {
-	CF_TRY(err, SiftF1Src  *s = ptr;
-	sift_f1_src_put_num_match(s, (int) num, (uint32) value, (int) num2));
-}
-SiftStatus sift_pg_f1_f1_src_put_f8_int(void *ptr, int64 num, int64 num2, double value, SiftErrBuf *err) {
-	CF_TRY(err, SiftF1Src  *s = ptr;
-	sift_f1_src_put_f8_int(s, (int) num, (int) num2, value));
-}
-SiftStatus sift_pg_f1_f1_src_fill_docs(void *ptr, void *ptr2, SiftErrBuf *err) {
-	CF_TRY(err, SiftF1Src  *s = ptr;
-	sift_f1_src_fill_docs(s, ptr2));
-}
 SiftStatus sift_pg_f1_agg_vexpr_cover(void *ptr, void *ptr2, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, SiftF1Src  *s = ptr;
 	*out_result = (sift_agg_vexpr_cover(s->quals, &s->in, ptr2), (uint64) (int64) sift_agg_vexpr_filter(s->vctx, s->quals, ptr2, s->mask)));
-}
-SiftStatus sift_pg_f1_f1_src_tid_narrow(void *ptr, void *ptr2, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, SiftF1Src  *s = ptr;
-	*out_result = sift_f1_src_tid_narrow(s, ptr2));
 }
 SiftStatus sift_pg_f1_f1_src_fetch_row(void *ptr, uint64 tag, int64 num, void *values, void *attnos, void *isnull, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, SiftF1Src  *s = ptr;
@@ -328,10 +277,6 @@ SiftStatus sift_pg_f1_source_close(void *ptr, SiftErrBuf *err) {
 	ExecDropSingleTupleTableSlot(s->fslot), sift_f1_rel_close(&s->rels);
 	sift_cache_delete_context(s->cx));
 }
-SiftStatus sift_pg_f1_f1_src_bridge_begin(void *ptr, void *bridge, SiftErrBuf *err) {
-	CF_TRY(err, SiftF1Src  *s = ptr;
-	sift_f1_src_bridge_begin(s, bridge));
-}
 SiftStatus sift_pg_f1_agg_vexpr_dup(void *ptr, void *ptr2, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, SiftF1Src  *s = ptr;
 	*out_result = (ptr2) ? (s->quals = sift_agg_vexpr_dup(s->cx, ptr2), 0) : 0);
@@ -357,66 +302,6 @@ SiftStatus sift_pg_f1_col_nan_numeric(bool is_nan, int64 scale, int64 num, uint6
 SiftStatus sift_pg_f1_srcfold_range(bool flag, void *quals, int64 set, int64 idx, void *bound, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, *out_result = (uint64) (int64) (flag ? sift_srcfold_range(quals, (int) set, (int) idx, bound)
 													 : sift_srcfold_bounds(quals, bound)));
-}
-SiftStatus sift_pg_f1_reader_open(void *ptr, void *heap, void *ptr2, void *snap, void *cx, void *view, void **out_result, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	*out_result = (void *) rd->open(heap, ptr2, snap, cx, view));
-}
-SiftStatus sift_pg_f1_reader_view_export(void *ptr, void *src, void *buf, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	rd->view_export(src, buf));
-}
-SiftStatus sift_pg_f1_reader_close(void *ptr, void *src, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	rd->close(src));
-}
-SiftStatus sift_pg_f1_reader_nsb(void *ptr, void *src, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	*out_result = rd->nsb(src));
-}
-SiftStatus sift_pg_f1_reader_begin(void *ptr, void *src, uint64 sb_lo, uint64 sb_hi, void *prune, int64 nprune, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	rd->begin(src, (uint32) sb_lo, (uint32) sb_hi, prune, (int) nprune));
-}
-SiftStatus sift_pg_f1_reader_next(void *ptr, void *src, void *unit, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	*out_result = rd->next(src, unit));
-}
-SiftStatus sift_pg_f1_reader_zone(void *ptr, void *src, void *unit, int64 leaf, void *ptr2, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	rd->zone(src, unit, (int) leaf, ptr2));
-}
-SiftStatus sift_pg_f1_reader_layout(void *ptr, void *rel, void **out_result, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	*out_result = (void *) rd->layout(rel));
-}
-SiftStatus sift_pg_f1_reader_stats(void *ptr, void *rel, void *st_out, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	rd->stats(rel, st_out));
-}
-SiftStatus sift_pg_f1_reader_pruned(void *ptr, void *src, void *ptr2, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	rd->pruned(src, ptr2));
-}
-SiftStatus sift_pg_f1_reader_split(void *ptr, void *src, void *unit, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	rd->split(src, unit));
-}
-SiftStatus sift_pg_f1_reader_vet_needed(void *ptr, void *src, void *unit, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	*out_result = rd->vet_needed(src, unit));
-}
-SiftStatus sift_pg_f1_reader_read(void *ptr, void *src, void *unit, int64 leaf, void *vec, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	rd->read(src, unit, (int) leaf, vec));
-}
-SiftStatus sift_pg_f1_reader_tids(void *ptr, void *src, void *unit, void *ords, int64 num, void *ptr2, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	rd->tids(src, unit, ords, (int) num, ptr2));
-}
-SiftStatus sift_pg_f1_reader_filter_types(void *ptr, void *src, void *unit, int64 leaf, uint64 types, void *bits, void *known, SiftErrBuf *err) {
-	CF_TRY(err, const SiftF1ReaderOps *rd = ptr;
-	rd->filter_types(src, unit, (int) leaf, (uint32) types, bits, known));
 }
 SiftStatus sift_pg_f1_datum_get_jsonb_p(uint64 doc, void *path, void *cx, void *pay, void *plen, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, Jsonb	   *jb = DatumGetJsonbP((Datum) doc);
@@ -499,7 +384,6 @@ SiftStatus sift_pg_f1_parallel_context(void *args, bool flag, SiftErrBuf *err) {
 	sift_srcfold_finish(f);
 	MemoryContextDelete(cx));
 }
-SiftStatus sift_pg_f1_parallel_quals(void *ptr, void *keys, int64 nkeys, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_srcfold_scankey_quals(ptr, keys, (int) nkeys)); }
 SiftStatus sift_pg_f1_parallel_scan(void *ptr, void *ptr2, void *cohort, void *ptr3, void *ptr4, void *heap, uint64 keys, int64 nkeys, SiftErrBuf *err) {
 	CF_TRY(err, MemoryContext cx = sift_mem_allocset_create(CurrentMemoryContext, "sift f1 zone arms");
 	F1Open		o = {.cx = cx, .snap = ptr, .scan = ptr2};
@@ -555,7 +439,6 @@ SiftStatus sift_pg_f1_col_or_consts(void *ptr, uint64 *out_result, uint64 *out_v
 	const Var  *v = sift_col_or_consts(ptr, &opno, &vals, &nvals);
 	*out_result = (*out_value = opno, *out_ptr2 = vals, *out_num = nvals, *out_num2 = v ? v->varattno : 0, *out_value2 = v ? v->vartype : InvalidOid, (uint64) (uintptr_t) v));
 }
-SiftStatus sift_pg_f1_f1_att_leaf(void *lay, int64 col, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_f1_att_leaf(lay, (int) col)); }
 SiftStatus sift_pg_f1_col_shape_strategy(void *def, uint64 opno, void *ptr, int64 col, uint64 *out_result, SiftErrBuf *err) {
 	CF_TRY(err, *out_result = (uint64) (int64) sift_col_shape_op(
 					def, get_op_opfamily_strategy((Oid) opno, ((Relation) ptr)->rd_opfamily[(int) col])));
@@ -600,11 +483,8 @@ SiftStatus sift_pg_f1_rollup_transaction(uint64 value, void *ptr, uint64 *out_re
 	SIFT_HOST_CATCH();
 	return status;
 }
-SiftStatus sift_pg_f1_col_choices_say(void *ptr, SiftErrBuf *err) { CF_TRY(err, sift_col_choices_say(NULL, ptr, SIFT_CHOICE_CAP, false)); }
-SiftStatus sift_pg_f1_col_pagg_hash(void *ptr, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = sift_col_pagg_hash(ptr)); }
 SiftStatus sift_pg_f1_cstring_to_text(void *ptr, uint64 *out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (uint64) PointerGetDatum(cstring_to_text(ptr))); }
 SiftStatus sift_pg_f1_check_maintain(uint64 relid, SiftErrBuf *err) { CF_TRY(err, sift_check_maintain((Oid) relid)); }
-SiftStatus sift_pg_f1_col_log(void *src, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_col_log(src)); }
 SiftStatus sift_pg_f1_sb_mask(void *vis, uint64 sb, void *mask, SiftErrBuf *err) {
 	CF_TRY(err, const SiftColVisibility *v = vis;
 	v->sb_mask(v->arg, (uint32) sb, mask));
@@ -629,12 +509,6 @@ SiftStatus sift_pg_f1_bitmap_insert(void *cx, void *ptr, int64 num, void **out_r
 	*out_result = (void *) r);
 }
 SiftStatus sift_pg_f1_ccodes_below(void *codes, uint64 value, uint64 limit, SiftErrBuf *err) { CF_TRY(err, sift_ccodes_below(codes, (uint32) value, (uint32) limit)); }
-SiftStatus sift_pg_f1_cdict_match(void *ptr, int64 op, void *c_val, void *lut, SiftErrBuf *err) { CF_TRY(err, sift_cdict_match(ptr, (SiftColOp) op, c_val, 1, lut)); }
-SiftStatus sift_pg_f1_cgord_str_order(void *ptr, uint64 alen, void *ptr2, uint64 blen, uint64 collid, uint64 *out_result, SiftErrBuf *err) {
-	CF_TRY(err, *out_result = (uint64) (int64) sift_cgord_str_order(ptr, (uint32) alen, ptr2, (uint32) blen,
-																	(uint32) collid));
-}
-SiftStatus sift_pg_f1_cseg_decode_unit_leaves(void *seg, uint64 value, void *want, void *ptr, SiftErrBuf *err) { CF_TRY(err, sift_cseg_decode_unit_leaves(seg, (uint32) value, want, ptr)); }
 SiftStatus sift_pg_f1_cache_create_context_in(void *parent, void *name, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_cache_create_context_in(parent, name)); }
 SiftStatus sift_pg_f1_pg_class_aclcheck(void *ptr, uint64 flags, SiftErrBuf *err) {
 	CF_TRY(err, Relation	heap = ptr;

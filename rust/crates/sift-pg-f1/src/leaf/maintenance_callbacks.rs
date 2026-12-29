@@ -119,11 +119,10 @@ pub unsafe extern "C" fn sift_rs_b2_cb_u64(
                 });
                 u64::from(o)
             }
-            _ => {
-                let mut o = false;
-                pg_global::call(|eb| still_orphan_rs(i0 as u32, u0 as u32, &mut o, eb));
-                u64::from(o)
-            }
+            _ => u64::from(pg_global::result_out(false, |o| {
+                *o = still_orphan_rs(i0 as u32, u0 as u32)?;
+                Ok(())
+            })),
         }
     }
 }

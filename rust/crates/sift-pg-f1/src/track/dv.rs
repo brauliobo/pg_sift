@@ -1,4 +1,4 @@
-use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE, SiftMemTrackerC};
+use crate::abi::bm::{SIFT_SEG_IMMUTABLE, SIFT_SEG_SCOPE};
 use crate::bm25::SiftSegEntry;
 use crate::common::{check_host_st, host_out};
 use crate::seg::SiftColSegmentC;
@@ -13,7 +13,6 @@ use core::sync::atomic::Ordering;
 use sift_abi::{HostF1Log, HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 use sift_pg_col::settings::SIFT_COL_DEAD_SEGMENTS;
 const DV_ROW_INSTR: u64 = 31;
 const DV_GAIN_INSTR: u64 = 6200;
@@ -98,8 +97,7 @@ unsafe extern "C" fn found_unit_cb(
         if dv_slots >= nrows {
             return;
         }
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_dv_encode_into(
+        sift_r3_dv_encode_into(
             &mut f.slots,
             &mut f.nslots,
             &mut f.capslots,
@@ -110,12 +108,7 @@ unsafe extern "C" fn found_unit_cb(
             f.cid,
             rows,
             nrows,
-            &mut eb,
         );
-        if let Err(e) = check_host_st(st, &eb) {
-            f.err = Some(e);
-            return;
-        }
         let at_slice = core::slice::from_raw_parts(at, nrows as usize);
         let mut k = 0usize;
         for &key in at_slice {
@@ -135,10 +128,7 @@ impl SiftColDeadRs {
         }
     }
     fn dir_read(&self) -> Result<(*mut c_void, bool, *mut TrackSegInfoC, usize), SiftError> {
-        let mut snap = ptr::null_mut();
-        let mut partial = false;
-        let mut segs = ptr::null_mut();
-        let nsegs: c_int = host_out(0, |output, err| unsafe {
+        unsafe {
             sift_r3_dv_dir_read(
                 self.index,
                 self.cut_leaf,
@@ -146,14 +136,8 @@ impl SiftColDeadRs {
                 self.cut_null,
                 self.cut_lo,
                 self.cut_hi,
-                &mut snap,
-                &mut partial,
-                &mut segs,
-                output,
-                err,
             )
-        })?;
-        Ok((snap, partial, segs, nsegs.max(0) as usize))
+        }
     }
     fn append_marks(&self, keys: &[u64]) -> Result<(), SiftError> {
         if keys.is_empty() {
@@ -212,7 +196,7 @@ impl SiftColDeadRs {
         let mut snap_out: *mut sift_abi::HostSnap = ptr::null_mut();
         let mut segs_out: *mut TrackSegInfoC = ptr::null_mut();
         let res: Result<Option<Vec<u64>>, SiftError> = (|| {
-            unsafe { host_result!(sift_r3_dv_lock_tomb(self.index, true)) }?;
+            unsafe { sift_r3_dv_lock_tomb(self.index, true)? };
             locked = true;
             let (snap, _partial, segs, nsegs) = self.dir_read()?;
             snap_out = snap.cast();
@@ -273,18 +257,12 @@ impl SiftColDeadRs {
                     }
                 }
             }
-            unsafe { host_result!(sift_r3_dv_test_phase_wait()) }?;
+            unsafe { sift_r3_dv_test_phase_wait()? };
             if found.nslots > 0 {
                 unsafe {
-                    sift_pg_base::host_result!(sift_r3_dv_stamp_format(
-                        self.index,
-                        self.log,
-                        SIFT_COL_FORMAT_TOMBDV
-                    ))
-                }?;
-                unsafe {
-                    sift_r3_dv_append_many(self.index, self.log, found.slots, found.nslots as i32)
-                }?;
+                    sift_r3_dv_stamp_format(self.index, self.log, SIFT_COL_FORMAT_TOMBDV)?;
+                    sift_r3_dv_append_many(self.index, self.log, found.slots, found.nslots as i32)?;
+                }
                 let mut rest = Vec::with_capacity(keys.len());
                 for (i, &k) in keys.iter().enumerate() {
                     if ((found.resolved[i / 64] >> (i % 64)) & 1) == 0 {
@@ -296,8 +274,7 @@ impl SiftColDeadRs {
             Ok(None)
         })();
         if locked {
-            let mut eb_u = SiftErrBuf::default();
-            let _ = unsafe { sift_r3_dv_lock_tomb(self.index, false, &mut eb_u) };
+            let _ = unsafe { sift_r3_dv_lock_tomb(self.index, false) };
         }
         if !snap_out.is_null() || !segs_out.is_null() {
             unsafe { sift_r3_dv_dir_free(snap_out.cast(), segs_out) };
@@ -309,9 +286,7 @@ impl SiftColDeadRs {
     }
     fn flush(&mut self) -> Result<(), SiftError> {
         unsafe {
-            let mut mt = host_out(SiftMemTrackerC::default(), |output, heb| {
-                sift_r3_dv_mem_begin(output, self.cxt, heb)
-            })?;
+            let mut mt = sift_r3_dv_mem_begin(self.cxt)?;
             if self.n == 0 {
                 return Ok(());
             }
@@ -330,13 +305,11 @@ impl SiftColDeadRs {
             {
                 self.append_marks(&rest)?;
                 self.n = 0;
-                host_result!(sift_r3_dv_mem_check(&mut mt))?;
-                return Ok(());
+                return sift_r3_dv_mem_check(&mut mt);
             }
             self.append_marks(self.keys_slice())?;
             self.n = 0;
-            host_result!(sift_r3_dv_mem_check(&mut mt))?;
-            Ok(())
+            sift_r3_dv_mem_check(&mut mt)
         }
     }
 }
@@ -347,9 +320,7 @@ pub unsafe fn sift_rs_col_dead_begin(
     out: &mut *mut SiftColDeadRs,
 ) -> Result<(), SiftError> {
     unsafe {
-        let init = host_out(DvCutInitC::default(), |output, err| {
-            sift_r3_dv_init(index, old_rel, output, err)
-        })?;
+        let init = sift_r3_dv_init(index, old_rel)?;
         let cxt = host_out(ptr::null_mut(), |output, heb| {
             let cur = sift_pg_agg_exec::sift_host_current_mcxt();
             crate::abi::bm::sift_r3_mcxt_create(
@@ -397,22 +368,9 @@ pub unsafe fn sift_rs_col_dead_note_row(
         if st.cut_leaf < 0 {
             return Ok(());
         }
-        let mut isnull = false;
-        let val: i64 = host_out(0, |output, err| {
-            sift_r3_dv_slot_cut_val(
-                old.cast(),
-                upto,
-                st.cut_att,
-                st.cut_def_ptr,
-                st.cut_name,
-                &mut isnull,
-                output,
-                err,
-            )
-        })?;
-        if isnull {
-            st.cut_null = true;
-        } else {
+        if let Some(val) =
+            sift_r3_dv_slot_cut_val(old.cast(), upto, st.cut_att, st.cut_def_ptr, st.cut_name)?
+        {
             if st.cut_value {
                 st.cut_lo = st.cut_lo.min(val);
                 st.cut_hi = st.cut_hi.max(val);
@@ -421,6 +379,8 @@ pub unsafe fn sift_rs_col_dead_note_row(
                 st.cut_hi = val;
                 st.cut_value = true;
             }
+        } else {
+            st.cut_null = true;
         }
         st.cut_rows += 1;
         if st.cut_rows == DV_ROUTE_PROBE {
@@ -440,9 +400,7 @@ pub unsafe fn sift_rs_col_dead_add(d: *mut SiftColDeadRs, key: u64) -> Result<()
             st.flush()?;
         }
         if st.n == st.cap {
-            let mut mt = host_out(SiftMemTrackerC::default(), |output, heb| {
-                sift_r3_dv_mem_begin(output, st.cxt, heb)
-            })?;
+            let mut mt = sift_r3_dv_mem_begin(st.cxt)?;
             let new_cap = (st.cap * 2).max(1024).min(st.flush_at);
             let bytes = new_cap * size_of::<u64>();
             st.keys = if st.keys.is_null() {
@@ -451,7 +409,7 @@ pub unsafe fn sift_rs_col_dead_add(d: *mut SiftColDeadRs, key: u64) -> Result<()
                 host_realloc(st.keys.cast(), bytes).cast::<u64>()
             };
             st.cap = new_cap;
-            host_result!(sift_r3_dv_mem_check(&mut mt))?;
+            sift_r3_dv_mem_check(&mut mt)?;
         }
         *st.keys.add(st.n) = key;
         st.n += 1;

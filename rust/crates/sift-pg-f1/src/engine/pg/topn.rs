@@ -1,4 +1,4 @@
-use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootMemory, RootPage};
+use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootPage};
 use crate::amscan::key_to_tid_d;
 use crate::common::check_host_st;
 use crate::core::store_card::{SiftSrcLayoutC, SiftSrcStatsC};
@@ -350,8 +350,7 @@ pub unsafe extern "C" fn sift_rs_f1_ord_topn_open(
                 pg_leaf!(ParallelPlanner; i32s_0: 0, i32s_1: 2, i32s_2: 5, p0: estate).try_run()?;
             let qcx: *mut HostMemCtx = res_es.p1.cast();
             let snap = res_es.p2;
-            let rmc = pg_leaf!(RootMemory; i32s_0: 0, p0: qcx, p1: c"sift f1 topn".as_ptr().cast_mut(), b1: true).try_run()?;
-            let cx: *mut HostMemCtx = rmc.p2.cast();
+            let cx = crate::root::pg_callbacks::mcxt_create_mem(qcx, c"sift f1 topn")?;
             let index = index_open(spec.indexoid, ACCESS_SHARE_LOCK)?;
             let im = rel_meta_info(index)?;
             let heap = table_open(im.indrelid, ACCESS_SHARE_LOCK)?;

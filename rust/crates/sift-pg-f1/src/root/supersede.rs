@@ -1,4 +1,4 @@
-use crate::abi::pg_req::{RootOpen, RootPage, RootWriteBuffer};
+use crate::abi::pg_req::{RootPage, RootWriteBuffer};
 use crate::conn::SIFT_TOMB_KEPT;
 use crate::root::am::{batch_hook_impl, stmt_cid_impl};
 use crate::root::pg_callbacks::{NO_LOCK, ROW_EXCLUSIVE_LOCK, rel_meta_info, test_flag, xid_op};
@@ -98,9 +98,7 @@ fn flush_slot(slot: &mut HeldSlot) -> Result<(), SiftError> {
         }
         let (idx_oid, rn) = (slot.index, slot.relnumber);
         let drained = core::mem::take(&mut slot.ents);
-        let r_op =
-            pg_leaf!(RootOpen; i32s_0: 4, u32s_0: idx_oid, i32s_2: ROW_EXCLUSIVE_LOCK).try_run()?;
-        let idx = r_op.p0;
+        let idx = super::pg_callbacks::try_relation_open(idx_oid, ROW_EXCLUSIVE_LOCK)?;
         if idx.is_null() {
             return Ok(());
         }
@@ -113,10 +111,7 @@ fn flush_slot(slot: &mut HeldSlot) -> Result<(), SiftError> {
             }
             Ok(())
         })();
-        let mut r_cl = pg_leaf!(RootOpen; i32s_0: 5, p0: idx, i32s_2: NO_LOCK);
-        {
-            let _ = r_cl.try_call();
-        };
+        let _ = super::pg_callbacks::relation_close(idx, NO_LOCK);
         res
     }
 }

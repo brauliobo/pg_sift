@@ -3,8 +3,8 @@ use crate::abi::bm::{
 };
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::abi::pg_req::{
-    RootColumn, RootDescriptor, RootFormat, RootLimit, RootMemory, RootOpen, RootOptions,
-    RootPredicate, RootQuery, RootStats, RootWriteBuffer,
+    RootColumn, RootDescriptor, RootFormat, RootLimit, RootOptions, RootQuery, RootStats,
+    RootWriteBuffer,
 };
 use crate::abi::src::SiftColIndexStatsC;
 use crate::bm25::SiftSegEntry;
@@ -313,9 +313,12 @@ pub(crate) unsafe fn relops_parse_key_cut_rs(
                 if crun {
                     true
                 } else {
-                    let r_sh =
-                        pg_leaf!(RootPredicate; i32s_0: 6, p0: cols, i32s_2: id).try_run()?;
-                    r_sh.b0
+                    let prev = &*cols.add((id - 1) as usize);
+                    (*cols.add(id as usize)).lane == 1
+                        && prev.lane == 0
+                        && prev.col_type == sift_abi::col::SIFT_COLT_VARLENA
+                        && (prev.flags & sift_abi::col::SIFT_COLD_SHAPE) != 0
+                        && ((prev.flags & sift_abi::col::SIFT_COLD_NET) != 0 || prev.lanes == 3)
                 }
             } else {
                 false
@@ -325,10 +328,7 @@ pub(crate) unsafe fn relops_parse_key_cut_rs(
                 let msg = cstr_of(&format!(
                     "\"{ts}\" is not an integer, date, timestamp, numeric or float column of the index (at most {max_cut})"
                 ));
-                let mut r_pf = pg_leaf!(RootMemory; i32s_0: 3, p0: tok);
-                {
-                    let _ = r_pf.try_call();
-                };
+                super::pg_callbacks::pfree(tok);
                 return pg_option_err(c"key_cut".as_ptr(), kc_opt, msg.as_ptr());
             }
             {
@@ -336,10 +336,7 @@ pub(crate) unsafe fn relops_parse_key_cut_rs(
                 *cut.add(cur as usize) = id;
                 *ncut = cur + 1;
             }
-            let mut r_pf = pg_leaf!(RootMemory; i32s_0: 3, p0: tok);
-            {
-                let _ = r_pf.try_call();
-            };
+            super::pg_callbacks::pfree(tok);
             if *p == b',' as c_char {
                 p = p.add(1);
             }
@@ -348,8 +345,9 @@ pub(crate) unsafe fn relops_parse_key_cut_rs(
     }
 }
 pub(crate) unsafe fn relops_alter_check_rs(index: *mut HostRel) -> Result<(), SiftError> {
-    let r_re = unsafe { pg_leaf!(RootPredicate; i32s_0: 3, p0: index).try_run()? };
-    if r_re.b0 {
+    if unsafe {
+        crate::pg::pg_try_call(|| sift_pg_col::am::tramps::sift_col_paths_redecide(index))?
+    } {
         let (snap, segs, nsegs, _, _, _, _, _, _) =
             unsafe { dir_read_snap(index, 0, false, false)? };
         let res = (|| -> Result<(), SiftError> {
@@ -391,8 +389,7 @@ pub(crate) unsafe fn relops_check_build_features_rs(
                 ),
             );
         }
-        let r_sk = pg_leaf!(RootPredicate; i32s_0: 4, p0: index).try_run()?;
-        if r_sk.b0 {
+        if crate::pg::pg_try_call(|| sift_pg_col::scope::tramps::sift_scope_stamp_key(index))? {
             return pg_error(
                 ERRCODE_FEATURE_NOT_SUPPORTED,
                 "a sift_col index of format major 1 has no scope keyed by a date or a timestamp",
@@ -477,10 +474,7 @@ pub(crate) unsafe fn rc_create_entry_cx_rs(
         let r_rel = pg_leaf!(RootOptions; i32s_0: 2, p0: index).try_run()?;
         let schema: *const SiftColSchema = r_rel.p3.cast();
         let defs = (*schema).cols;
-        let mut r_cx =
-            pg_leaf!(RootMemory; i32s_0: 1, p1: c"sift cache leaf statistics".as_ptr().cast_mut());
-        r_cx.try_call()?;
-        let cx: *mut HostMemCtx = r_cx.p2.cast();
+        let cx = super::pg_callbacks::mcxt_create_cache(c"sift cache leaf statistics")?;
         let nc = ncols.max(0) as usize;
         let st0: *mut SiftColLeafStatsC =
             (alloc_huge_in(cx, nc.max(1) * size_of::<SiftColLeafStatsC>(), true)?).cast();
@@ -530,8 +524,12 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
     }
     let mut has_kinds = [false; SIFT_COL_MAX_COLS];
     for c in 0..nc {
-        let r_hk = unsafe { pg_leaf!(RootPredicate; i32s_0: 7, p0:  sc.cols.add(c) ).try_run()? };
-        has_kinds[c] = r_hk.b0;
+        let def = unsafe { &*sc.cols.add(c) };
+        has_kinds[c] = def.store != sift_abi::col::SIFT_COLS_VAR
+            && !def.path.is_null()
+            && unsafe { *def.path } != 0
+            && def.lane == 0
+            && (def.flags & sift_abi::col::SIFT_COLD_DERIVED) == 0;
         unsafe {
             (*st.add(c)).rootless = if has_kinds[c] && total > 0.0 {
                 rootless / total
@@ -557,18 +555,10 @@ pub(crate) unsafe fn rc_fold_finish_leaf_rs(
     for c in 0..(zs.ncols.max(0) as usize) {
         let lo = unsafe { *zs.lo.add(c) };
         if !lo.is_null() {
-            let mut r_l =
-                pg_leaf!(RootMemory; i32s_0: 3, p0: lo, u64s_0: keep_bytes as u64, b1: true);
             unsafe {
-                r_l.try_call()?;
-                *zs.lo.add(c) = r_l.p2.cast();
-            }
-            let hi = unsafe { *zs.hi.add(c) };
-            let mut r_h =
-                pg_leaf!(RootMemory; i32s_0: 3, p0: hi, u64s_0: keep_bytes as u64, b1: true);
-            unsafe {
-                r_h.try_call()?;
-                *zs.hi.add(c) = r_h.p2.cast();
+                *zs.lo.add(c) = super::pg_callbacks::repalloc(lo.cast(), keep_bytes)?.cast();
+                let hi = *zs.hi.add(c);
+                *zs.hi.add(c) = super::pg_callbacks::repalloc(hi.cast(), keep_bytes)?.cast();
             }
         }
     }
@@ -633,18 +623,17 @@ pub(crate) unsafe fn rc_index_meta_read_rs(
             stats.nrows += e.ndocs;
             stats.bytes += e.bytes;
             stats.nsegments += 1;
-            let mut r_ky =
-                pg_leaf!(RootPredicate; i32s_0: 9, p1: (e as *const SiftSegEntry).cast_mut());
-            unsafe { r_ky.try_call()? };
-            if r_ky.b0 {
+            if (e.flags & crate::abi::bm::SIFT_SEG_KEYED) != 0
+                || e.format == crate::abi::bm::SIFT_COL_FORMAT_KEYED
+            {
                 stats.keyed_frac += e.ndocs as f64;
             }
         } else if e.kind != F1_SEG_TOMB {
             stats.nwbuf += 1;
-            let mut r_wb =
-                pg_leaf!(RootPredicate; i32s_0: 10, p1: (e as *const SiftSegEntry).cast_mut());
-            unsafe { r_wb.try_call()? };
-            if r_wb.b0 && e.reserved != 0 {
+            if (e.kind == crate::wbuf::SIFT_SEG_WBUF_OPEN
+                || e.kind == crate::wbuf::SIFT_SEG_WBUF_SEALED)
+                && e.reserved != 0
+            {
                 let r_sm = unsafe {
                     pg_leaf!(RootColumn; i32s_0: 8, p0: index, p1: (e as *const SiftSegEntry).cast_mut()).try_run()?
                 };
@@ -658,18 +647,12 @@ pub(crate) unsafe fn rc_index_meta_read_rs(
     stats.nunits = unsafe { sift_cseg_dir_units(snap.cast()) } as u32;
     stats.wbuf_ovf = unsafe { sift_cwbuf_overflow(snap) };
     stats.wbuf_jnull = unsafe { sift_cwbuf_jnull(snap) };
-    let r_op = unsafe {
-        pg_leaf!(RootOpen; i32s_0: 2, u32s_0: heapoid, i32s_2: ACCESS_SHARE_LOCK).try_run()?
-    };
-    let heap = r_op.p0;
+    let heap = unsafe { super::pg_callbacks::table_open(heapoid, ACCESS_SHARE_LOCK)? };
     let vres = {
         let mut r_v = pg_leaf!(RootColumn; i32s_0: 7, p0: heap, p2: r_m.p2);
         unsafe { r_v.try_call() }
     };
-    let mut r_cl = pg_leaf!(RootOpen; i32s_0: 7, p0: heap, i32s_2: ACCESS_SHARE_LOCK);
-    unsafe {
-        let _ = r_cl.try_call();
-    };
+    let _ = unsafe { super::pg_callbacks::table_close(heap, ACCESS_SHARE_LOCK) };
     vres?;
     Ok((meta_p, snap))
 }
@@ -727,10 +710,7 @@ pub(crate) unsafe fn stmt_note_pg_rs(qd: *mut c_void, late: bool) -> Result<(), 
             },
             roots.len() as c_int,
         );
-        if !rels_p.is_null() {
-            let mut r_pf = pg_leaf!(RootMemory; i32s_0: 3, p0: rels_p);
-            let _ = r_pf.try_call();
-        }
+        super::pg_callbacks::pfree(rels_p);
         res
     }
 }

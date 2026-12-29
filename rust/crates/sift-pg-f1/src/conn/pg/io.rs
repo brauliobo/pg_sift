@@ -270,7 +270,7 @@ pub(crate) unsafe fn check_key(heap: *mut HostRel, index: *mut HostRel) -> Resul
         Ok(())
     }
 }
-pub(super) unsafe fn conn_specs_impl(
+pub(crate) unsafe fn conn_specs_impl(
     child_index: *mut sift_abi::HostRel,
 ) -> Result<*mut SiftConnSpecsC, SiftError> {
     let text = unsafe { opt_connect(child_index.cast())? };

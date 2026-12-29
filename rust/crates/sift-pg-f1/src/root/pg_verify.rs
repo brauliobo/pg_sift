@@ -1,8 +1,7 @@
 use crate::abi::bm::{SIFT_COL_MAX_COLS, SIFT_SCOPE_MAX};
 use crate::abi::consts::SIFT_SEG_SCOPE;
 use crate::abi::pg_req::{
-    RootArgument, RootDirectory, RootMemory, RootOpen, RootOptions, RootOwner, RootStats,
-    RootVerify,
+    RootArgument, RootDirectory, RootOptions, RootOwner, RootStats, RootVerify,
 };
 use crate::bm25::SiftSegEntry;
 use crate::core::SiftColBatchC;
@@ -344,8 +343,8 @@ pub(super) unsafe fn vfy_after_store(sh: *mut c_void) -> Result<(), SiftError> {
     unsafe {
         let info = read_shell(sh)?;
         let cv = &mut *info.cv;
-        let r_scx = pg_leaf!(RootMemory; i32s_0: 0, p0: info.cxt, p1: c"sift_col verify segment".as_ptr().cast_mut(), b1: true).try_run()?;
-        cv.segcx = r_scx.p2.cast();
+        cv.segcx =
+            crate::root::pg_callbacks::mcxt_create_mem(info.cxt, c"sift_col verify segment")?;
         let (segs, nsegs, _, _, _, _, _) = snap_details(info.snap)?;
         let slice = crate::guard::opt_slice(segs, nsegs.max(0) as usize);
         cv.scoped = slice.iter().any(|e| (e.flags & SIFT_SEG_SCOPE) != 0);
@@ -415,7 +414,11 @@ pub(super) unsafe fn vfy_step_duplicates(sh: *mut c_void) -> Result<(), SiftErro
         }
         keys_end(cv);
         keys_begin(cv)?;
-        let _r_lk = pg_leaf!(RootOpen; i32s_0: 9, p0: cv.index, b0: true).try_run()?;
+        crate::table::f2::pg::lock_page(
+            cv.index,
+            crate::abi::consts::SIFT_MAINT_LOCK_BLKNO,
+            crate::abi::consts::SHARE_LOCK,
+        )?;
         let res = (|| -> Result<(), SiftError> {
             let (view, segs, nsegs, _, _, _, _, _, _) = dir_read_snap(cv.index, 0, false, false)?;
             let col_res = vfy_collect_all_keys_impl(
@@ -430,10 +433,11 @@ pub(super) unsafe fn vfy_step_duplicates(sh: *mut c_void) -> Result<(), SiftErro
             crate::execution_kernels::sift_dir_free(view.cast());
             col_res
         })();
-        let mut r_unlk = pg_leaf!(RootOpen; i32s_0: 9, p0: cv.index, b0: false);
-        {
-            let _ = r_unlk.try_call();
-        };
+        let _ = crate::table::f2::pg::unlock_page(
+            cv.index,
+            crate::abi::consts::SIFT_MAINT_LOCK_BLKNO,
+            crate::abi::consts::SHARE_LOCK,
+        );
         res?;
         if let Some(dup) = dup_key(cv)? {
             let blk = ((dup as u64) >> 16) as u32;
@@ -572,10 +576,7 @@ pub(super) unsafe fn vfy_step_heap(sh: *mut c_void) -> Result<(), SiftError> {
         let info = read_shell(sh)?;
         let cv = &mut *info.cv;
         let rel = super::pg_callbacks::rel_meta_info(cv.index)?;
-        let mut r_op =
-            pg_leaf!(RootOpen; i32s_0: 2, u32s_0: rel.indrelid, i32s_2: ACCESS_SHARE_LOCK);
-        r_op.try_call()?;
-        let heap = r_op.p0;
+        let heap = super::pg_callbacks::table_open(rel.indrelid, ACCESS_SHARE_LOCK)?;
         let res = (|| -> Result<(), SiftError> {
             let tmp = mcxt_create(info.cxt, c"sift_col verify tuple", false)?;
             sort_rows(cv)?;
@@ -596,8 +597,7 @@ pub(super) unsafe fn vfy_step_heap(sh: *mut c_void) -> Result<(), SiftError> {
             let mut r_sc = pg_leaf!(RootVerify; i32s_0: 3, p0: heap, p1: cv.index, p2: info.snapshot, p3: (&raw mut hc));
             r_sc.try_call()
         })();
-        let mut r_cl = pg_leaf!(RootOpen; i32s_0: 7, p0: heap, i32s_2: ACCESS_SHARE_LOCK);
-        let _ = r_cl.try_call();
+        let _ = super::pg_callbacks::table_close(heap, ACCESS_SHARE_LOCK);
         res
     }
 }
@@ -654,14 +654,12 @@ unsafe fn verify_open_and_run(
     heapallindexed: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let r_op = pg_leaf!(RootOpen; i32s_0: 0, u32s_0: indexoid).try_run()?;
-        let index = r_op.p0;
+        let index = super::pg_callbacks::col_open_inspect(indexoid)?;
         let res = (|| -> Result<(), SiftError> {
-            let _r_m = pg_leaf!(RootOpen; i32s_0: 8, u32s_0: indexoid).try_run()?;
+            crate::pg::pg_try_call(|| crate::bm25::bm25::sift_check_maintain(indexoid))?;
             run_col_f1_verify(ck, index.cast(), heapallindexed)
         })();
-        let mut r_cl = pg_leaf!(RootOpen; i32s_0: 6, p0: index, i32s_2: ACCESS_SHARE_LOCK);
-        let _ = r_cl.try_call();
+        let _ = super::pg_callbacks::index_close(index, ACCESS_SHARE_LOCK);
         res
     }
 }

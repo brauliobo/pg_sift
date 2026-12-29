@@ -98,12 +98,7 @@ unsafe extern "C" fn sc_scan_pair_cb(arg: *mut c_void, m: i64, k: i64) {
 unsafe extern "C" fn sc_probe_key_cb(arg: *mut c_void, slot: *mut c_void) -> bool {
     unsafe {
         let ps = &mut *arg.cast::<PairScanRs>();
-        let (mut m, mut ok) = (0i64, false);
-        let mut eb = SiftErrBuf::default();
-        if conn_slot_code_rs(slot.cast(), ps.member, ps.kma, &mut m, &mut ok, &mut eb)
-            == SiftStatus::Ok
-            && ok
-        {
+        if let Ok(Some(m)) = conn_slot_code_rs(slot.cast(), ps.member, ps.kma) {
             ps.out.push(CSiftScopePair {
                 member: m,
                 key: ps.cur,
@@ -124,67 +119,60 @@ unsafe fn sc_pairs_of_keys(ps: &mut PairScanRs, err: &mut SiftErrBuf) -> SiftSta
         } else {
             false
         };
-        if use_probe {
-            let cur_cx = sift_cpg_mcxt_current();
-            let mut p = ptr::null_mut();
-            crate::try_status!(conn_probe_begin_on_rs(
-                cur_cx,
-                ps.rel.cast(),
-                ps.btree,
-                ps.skey,
-                ps.snap,
-                &mut p,
-                err,
-            ));
-            if !ps.km.is_null() {
-                conn_probe_codec_rs(p, ps.km, err);
-            }
-            conn_probe_reads_rs(&mut *p, ps.member, ps.skey);
-            let mut scan = SiftConnProbeScanC::default();
-            let st = conn_probe_open_rs(p, &mut scan, err);
-            sift_pg_base::try_status!(st);
-            if !ps.km.is_null() {
-                let (st, _) = pg::raw::reader_keymap_release(false, ps.km, err);
-                if st != SiftStatus::Ok {
-                    let _ = conn_probe_close_rs(&mut scan, err);
-                    return st;
+        crate::try_status!(crate::guard::run_ffi(err, || {
+            if use_probe {
+                let p = conn_probe_begin_on_rs(
+                    sift_cpg_mcxt_current(),
+                    ps.rel.cast(),
+                    ps.btree,
+                    ps.skey,
+                    ps.snap,
+                )?;
+                if !ps.km.is_null() {
+                    conn_probe_codec_rs(p, ps.km);
                 }
-            }
-            let mut res = SiftStatus::Ok;
-            for i in 0..ps.keys.len() {
-                ps.cur = ps.keys[i];
-                res = conn_probe_key_rs(
-                    p,
-                    &mut scan,
-                    ps.cur,
-                    sc_probe_key_cb,
+                conn_probe_reads_rs(&mut *p, ps.member, ps.skey);
+                let mut scan = SiftConnProbeScanC::default();
+                conn_probe_open_rs(p, &mut scan)?;
+                if !ps.km.is_null() {
+                    if let Err(e) = pg::run(|eb| pg::raw::reader_keymap_release(false, ps.km, eb)) {
+                        let _ = conn_probe_close_rs(&mut scan);
+                        return Err(e);
+                    }
+                }
+                let mut res = Ok(());
+                for i in 0..ps.keys.len() {
+                    ps.cur = ps.keys[i];
+                    res = conn_probe_key_rs(
+                        p,
+                        &mut scan,
+                        ps.cur,
+                        sc_probe_key_cb,
+                        core::ptr::from_mut(ps).cast(),
+                    );
+                    if res.is_err() {
+                        break;
+                    }
+                }
+                if !ps.km.is_null() {
+                    let _ = pg::run(|eb| pg::raw::reader_keymap_release(true, ps.km, eb));
+                }
+                let cres = conn_probe_close_rs(&mut scan);
+                res.and(cres)
+            } else {
+                conn_scan_pairs_rs(
+                    ps.rel,
+                    ps.btree,
+                    ps.member,
+                    ps.kma,
+                    ps.skey,
+                    ps.km,
+                    ps.snap,
+                    sc_scan_pair_cb,
                     core::ptr::from_mut(ps).cast(),
-                    err,
-                );
-                if res != SiftStatus::Ok {
-                    break;
-                }
+                )
             }
-            if !ps.km.is_null() {
-                pg::raw::reader_keymap_release(true, ps.km, err);
-            }
-            let cst = conn_probe_close_rs(&mut scan, err);
-            sift_pg_base::try_status!(res);
-            sift_pg_base::try_status!(cst);
-        } else {
-            crate::try_status!(conn_scan_pairs_rs(
-                ps.rel,
-                ps.btree,
-                ps.member,
-                ps.kma,
-                ps.skey,
-                ps.km,
-                ps.snap,
-                sc_scan_pair_cb,
-                core::ptr::from_mut(ps).cast(),
-                err
-            ));
-        }
+        }));
         let n = ps.out.len() as c_int;
         if n > 0 {
             let new_n = sift_scope_pairs_distinct(

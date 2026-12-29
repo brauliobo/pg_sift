@@ -1,5 +1,4 @@
 use crate::common::check_host_st;
-use crate::common::host_out;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
@@ -262,9 +261,7 @@ pub unsafe fn sift_rs_conn_probe_batch_loop(
                 let ans = if let Some(&cached) = seen.get(&key) {
                     cached
                 } else {
-                    let found = host_out(false, |output, err| {
-                        sift_r3_conn_probe_seen_one(probe, scan, key, output, &mut *err)
-                    })?;
+                    let found = sift_r3_conn_probe_seen_one(probe, scan, key)?;
                     if seen.len() >= PROBE_SEEN_MAX {
                         seen.clear();
                     }

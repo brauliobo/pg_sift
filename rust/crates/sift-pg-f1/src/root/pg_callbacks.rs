@@ -5,8 +5,7 @@ pub use crate::abi::pg_req::{
 };
 pub(crate) use crate::abi::pg_req::{ERRCODE_OBJ_NOT_IN_PREREQ, ERRCODE_UNDEFINED_COLUMN};
 use crate::abi::pg_req::{
-    RootCommand, RootDirectory, RootFormat, RootLimit, RootMemory, RootOpen, RootOptions, RootPage,
-    RootPredicate, RootRelation,
+    RootCommand, RootDirectory, RootFormat, RootLimit, RootOptions, RootPage, RootRelation,
 };
 use crate::bm25::SiftSegEntry;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -108,11 +107,7 @@ pub unsafe fn rel_meta_info(rel: *mut HostRel) -> Result<RelMetaInfo, SiftError>
     })
 }
 pub(crate) fn rel_exists(oid: u32) -> bool {
-    let mut r = pg_leaf!(RootPredicate; i32s_0: 0, u32s_0: oid);
-    unsafe {
-        let _ = r.try_call();
-    };
-    r.b0
+    unsafe { crate::leaf::pg::search_sys_cache_exists1(u64::from(oid)).unwrap_or(0) != 0 }
 }
 pub(crate) unsafe fn opt_str(rel: *mut HostRel, which: i32) -> *const c_char {
     let mut r = pg_leaf!(RootOptions; i32s_0: 1, p0: rel, i32s_2: which);
@@ -192,51 +187,66 @@ pub(crate) unsafe fn f1_log_string_overflow_rs(
     let _ = pg_notice(&msg, None, Some(hint));
 }
 pub unsafe fn cur_mcxt() -> *mut HostMemCtx {
-    let mut r = pg_leaf!(RootMemory; i32s_0: 2, b0: true);
-    unsafe {
-        let _ = r.try_call();
-    };
-    r.p2.cast()
+    unsafe { crate::pg::mcxt_current() }
 }
 pub unsafe fn mcxt_switch(cx: *mut HostMemCtx) -> *mut HostMemCtx {
-    let mut r = pg_leaf!(RootMemory; i32s_0: 2, p0: cx, b0: false);
-    unsafe {
-        let _ = r.try_call();
-    };
-    r.p2.cast()
+    unsafe { crate::pg::mcxt_switch(cx) }
 }
 pub(crate) unsafe fn mcxt_create(
     parent: *mut HostMemCtx,
     name: &'static CStr,
     small: bool,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    let mut r =
-        pg_leaf!(RootMemory; i32s_0: 0, p0: parent, p1: name.as_ptr().cast_mut(), b0: small);
-    unsafe { r.try_call()? };
-    Ok(r.p2.cast())
+    unsafe {
+        crate::pg::pg_try_call(|| {
+            let p = if parent.is_null() {
+                crate::pg::mcxt_current()
+            } else {
+                parent
+            };
+            let (init, max) = if small {
+                (1024, 8192)
+            } else {
+                (8192, 8 * 1024 * 1024)
+            };
+            crate::pg::server::AllocSetContextCreateInternal(p, name.as_ptr(), 0, init, max)
+        })
+    }
+}
+pub(crate) unsafe fn mcxt_create_mem(
+    parent: *mut HostMemCtx,
+    name: &'static CStr,
+) -> Result<*mut HostMemCtx, SiftError> {
+    unsafe {
+        crate::pg::pg_try_call(|| {
+            crate::bm25::bm25::sift_mem_allocset_create(parent, name.as_ptr())
+        })
+    }
+}
+pub(crate) unsafe fn mcxt_create_cache(name: &'static CStr) -> Result<*mut HostMemCtx, SiftError> {
+    unsafe {
+        crate::pg::pg_try_call(|| {
+            crate::bm25::bm25::sift_cache_create_context_in(
+                crate::pg::mcxt_current(),
+                name.as_ptr(),
+            )
+        })
+    }
 }
 pub unsafe fn mcxt_delete(cx: *mut HostMemCtx) {
     if !cx.is_null() {
-        let mut r = pg_leaf!(RootMemory; i32s_0: 5, p0: cx, b0: true);
-        unsafe {
-            let _ = r.try_call();
+        let _ = unsafe {
+            crate::pg::pg_try_call(|| sift_pg_base::abi::externs::MemoryContextDelete(cx))
         };
     }
 }
 pub unsafe fn mcxt_reset(cx: *mut HostMemCtx) {
     if !cx.is_null() {
-        let mut r = pg_leaf!(RootMemory; i32s_0: 5, p0: cx, b0: false);
-        unsafe {
-            let _ = r.try_call();
-        };
+        let _ = unsafe { crate::pg::pg_try_call(|| crate::pg::externs::MemoryContextReset(cx)) };
     }
 }
 pub(crate) unsafe fn mcxt_allocated(cx: *mut HostMemCtx, recurse: bool) -> i64 {
-    let mut r = pg_leaf!(RootMemory; i32s_0: 4, p0: cx, b0: recurse);
-    unsafe {
-        let _ = r.try_call();
-    };
-    r.i64s_0
+    unsafe { crate::pg::externs::MemoryContextMemAllocated(cx, recurse) as i64 }
 }
 pub(crate) fn xid_op(which: i32) -> Result<u32, SiftError> {
     let mut r = pg_leaf!(RootCommand; i32s_0: which);
@@ -272,11 +282,7 @@ pub unsafe fn list_nth_ptr(lst: *mut PgList, idx: i32) -> *mut c_void {
     r.p1
 }
 pub(crate) unsafe fn list_member_oid(lst: *mut PgList, oid: u32) -> bool {
-    let mut r = pg_leaf!(RootPredicate; i32s_0: 8, p0: lst, u32s_0: oid);
-    unsafe {
-        let _ = r.try_call();
-    };
-    r.b0
+    unsafe { crate::pg::externs::list_member_oid(lst.cast(), oid) }
 }
 pub(crate) unsafe fn list_free(lst: *mut PgList) {
     if !lst.is_null() {
@@ -294,26 +300,43 @@ pub(crate) fn test_flag(which: i32) -> bool {
     r.b0
 }
 pub unsafe fn table_open(oid: u32, lock: i32) -> Result<*mut HostRel, SiftError> {
-    let mut r = pg_leaf!(RootOpen; i32s_0: 2, u32s_0: oid, i32s_2: lock);
-    unsafe { r.try_call()? };
-    Ok(r.p0.cast())
+    unsafe { crate::pg::pg_try_call(|| crate::pg::server::table_open(oid, lock)) }
 }
 pub unsafe fn table_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootOpen; i32s_0: 7, p0: rel, i32s_2: lock);
-    unsafe { r.try_call() }
+    unsafe { crate::pg::pg_try_call(|| crate::pg::externs::table_close(rel, lock)) }
 }
 pub unsafe fn index_open(oid: u32, lock: i32) -> Result<*mut HostRel, SiftError> {
-    let mut r = pg_leaf!(RootOpen; i32s_0: 3, u32s_0: oid, i32s_2: lock);
-    unsafe { r.try_call()? };
-    Ok(r.p0.cast())
+    unsafe { crate::pg::pg_try_call(|| crate::pg::server::index_open(oid, lock)) }
 }
 pub unsafe fn index_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootOpen; i32s_0: 6, p0: rel, i32s_2: lock);
-    unsafe { r.try_call() }
+    unsafe { crate::pg::pg_try_call(|| crate::pg::externs::index_close(rel, lock)) }
 }
 pub unsafe fn relation_close(rel: *mut HostRel, lock: i32) -> Result<(), SiftError> {
-    let mut r = pg_leaf!(RootOpen; i32s_0: 5, p0: rel, i32s_2: lock);
-    unsafe { r.try_call() }
+    unsafe { crate::pg::pg_try_call(|| crate::pg::externs::relation_close(rel, lock)) }
+}
+pub(crate) unsafe fn relation_open(
+    oid: u32,
+    lock: i32,
+    must_exist: bool,
+) -> Result<*mut HostRel, SiftError> {
+    let oid = if must_exist {
+        crate::common::host_out(0u32, |o, eb| unsafe {
+            sift_pg_col::pg_prim::sift_cpg_rel_must_exist(oid, o, eb)
+        })?
+    } else {
+        oid
+    };
+    unsafe { crate::pg::pg_try_call(|| crate::pg::server::relation_open(oid, lock)) }
+}
+pub(crate) unsafe fn try_relation_open(oid: u32, lock: i32) -> Result<*mut HostRel, SiftError> {
+    unsafe { crate::pg::pg_try_call(|| crate::pg::externs::try_relation_open(oid, lock)) }
+}
+pub(crate) unsafe fn col_open_inspect(oid: u32) -> Result<*mut HostRel, SiftError> {
+    unsafe {
+        crate::pg::pg_try_call(|| {
+            crate::maint::maintenance_exports::sift_col_open_inspect(oid, ptr::null_mut())
+        })
+    }
 }
 pub unsafe fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
     let mut eb = SiftErrBuf::default();
@@ -327,21 +350,17 @@ pub unsafe fn palloc_cur(bytes: usize, zero: bool) -> Result<*mut u8, SiftError>
     Ok(p.cast())
 }
 pub(crate) unsafe fn repalloc(p: *mut c_void, bytes: usize) -> Result<*mut u8, SiftError> {
-    let mut r = pg_leaf!(RootMemory; i32s_0: 3, p0: p, u64s_0: bytes.max(1) as u64, b1: true);
-    unsafe { r.try_call()? };
-    Ok(r.p2.cast())
+    unsafe {
+        crate::pg::pg_try_call(|| sift_pg_agg_exec::abi::pg_sys::repalloc(p.cast(), bytes.max(1)))
+    }
 }
 pub unsafe fn pfree<T>(p: *mut T) {
     if !p.is_null() {
-        let mut r = pg_leaf!(RootMemory; i32s_0: 3, p0: p);
-        unsafe {
-            let _ = r.try_call();
-        };
+        unsafe { crate::pg::externs::pfree(p.cast()) };
     }
 }
 pub(crate) unsafe fn pstrdup(s: *const c_char) -> Result<*mut c_char, SiftError> {
-    let r = unsafe { pg_leaf!(RootMemory; i32s_0: 3, p0: s.cast_mut(), b0: true).try_run()? };
-    Ok(r.p2.cast())
+    unsafe { crate::pg::pg_try_call(|| sift_pg_agg_exec::abi::pg_sys::pstrdup(s)) }
 }
 pub unsafe extern "C" fn sift_rs_f1a3_cb(
     id: u32,

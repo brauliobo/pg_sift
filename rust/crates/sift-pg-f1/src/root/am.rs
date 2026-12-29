@@ -2,7 +2,7 @@ use crate::abi::consts::{
     XACT_EVENT_ABORT, XACT_EVENT_COMMIT, XACT_EVENT_PRE_COMMIT, XACT_EVENT_PRE_PREPARE,
     XACT_EVENT_PREPARE,
 };
-use crate::abi::pg_req::{RootCallbacks, RootFormat, RootOpen, RootQuery, RootWriteBuffer};
+use crate::abi::pg_req::{RootCallbacks, RootFormat, RootQuery, RootWriteBuffer};
 use crate::root::pg_callbacks::{NO_LOCK, ROW_EXCLUSIVE_LOCK, list_free, list_member_oid, xid_op};
 use crate::root::relation_access::{aminsert_exec_rs, load_in_copy_rs, stmt_note_pg_rs};
 use crate::root::supersede::{tombs_discard_impl, tombs_end_impl, tombs_flush_impl};
@@ -85,17 +85,12 @@ pub(crate) fn flush_held_impl() -> Result<(), SiftError> {
                 break;
             }
             let oid = r_p.u32s_0;
-            let r_op =
-                pg_leaf!(RootOpen; i32s_0: 1, u32s_0: oid, i32s_2: ROW_EXCLUSIVE_LOCK).try_run()?;
-            let idx = r_op.p0;
+            let idx = super::pg_callbacks::relation_open(oid, ROW_EXCLUSIVE_LOCK, false)?;
             let qres = {
                 let mut r_q = pg_leaf!(RootWriteBuffer; i32s_0: 1, p0: idx, p1: idx, i32s_2: 0);
                 r_q.try_call().map(|()| r_q.b0)
             };
-            let mut r_cl = pg_leaf!(RootOpen; i32s_0: 5, p0: idx, i32s_2: NO_LOCK);
-            {
-                let _ = r_cl.try_call();
-            };
+            let _ = super::pg_callbacks::relation_close(idx, NO_LOCK);
             if !qres? {
                 crate::wbuf::pending::sift_cwbuf_discard(oid);
             }

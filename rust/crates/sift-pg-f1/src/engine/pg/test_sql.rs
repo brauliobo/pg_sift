@@ -2,7 +2,7 @@
 use crate::abi::pg_req::ERRCODE_INTERNAL_ERROR;
 use crate::abi::pg_req::{
     ERRCODE_WRONG_OBJECT_TYPE, ParallelJson, ParallelPlanner, ParallelWorker, RootArgument,
-    RootDescriptor, RootOpen, RootPage,
+    RootDescriptor, RootPage,
 };
 use crate::abi::src::{SiftAggInColC, SiftAggInputC, SiftVecC};
 use crate::abi::ws::{SiftAggBatchC, SiftF1ScanC};
@@ -78,11 +78,7 @@ fn test_ops_of(relid: u32, is_table: bool) -> Result<*const c_void, SiftError> {
     }
 }
 fn open_relation(relid: u32) -> Result<*mut c_void, SiftError> {
-    let r = unsafe {
-        pg_leaf!(RootOpen; i32s_0: 1, u32s_0: relid, i32s_2: ACCESS_SHARE_LOCK, b0: true)
-            .try_run()?
-    };
-    Ok(r.p0.cast())
+    Ok(unsafe { crate::root::pg_callbacks::relation_open(relid, ACCESS_SHARE_LOCK, true)? }.cast())
 }
 fn open_rel_must_exist(
     relid: u32,

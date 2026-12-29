@@ -8,7 +8,7 @@ use crate::common::host_out;
 use crate::core::SiftColBatchC;
 use crate::core::order_bound::sift_colk_unit_rows;
 use crate::maint::inspect_orch::{
-    ExtRowC, SiftIndexStatsC, sift_rs_maint_extents_emit, sift_rs_maint_index_info_scan,
+    SiftIndexStatsC, sift_rs_maint_extents_emit, sift_rs_maint_index_info_scan,
     sift_rs_maint_leaves_emit, sift_rs_maint_leaves_scan, sift_rs_maint_repair_scan,
     sift_rs_maint_segments_sql, sift_rs_maint_stats_scan,
 };
@@ -95,22 +95,11 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
         match which {
             0 => {
                 let index = open_inspect(relid, ptr::null())?;
-                let mut sc = crate::maint::worker_dispatch::SqlStatusAux {
-                    arg0: (index).cast(),
-                    flag0: true,
-                    ..Default::default()
-                };
-                let res = sc.execute();
+                let res = crate::maint::worker_dispatch::sql_status_aux(index, true);
                 worker::close_inspection(index);
-                res?;
-                let why = sc.arg0.cast::<c_char>();
+                let why = res?.why;
                 if why.is_null() {
-                    let mut nc = crate::maint::worker_dispatch::SqlMaintain {
-                        arg0: (fcinfo).cast(),
-                        number1: 1,
-                        ..Default::default()
-                    };
-                    nc.execute()?;
+                    crate::leaf::pg::isnull(fcinfo);
                     Ok(0)
                 } else {
                     cstr_datum(why)
@@ -118,64 +107,56 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
             }
             1 => {
                 let index = open_inspect(relid, ptr::null())?;
-                let mut sc = crate::maint::worker_dispatch::SqlStatusAux {
-                    arg0: (index).cast(),
-                    flag0: false,
-                    ..Default::default()
-                };
                 let res = (|| -> Result<usize, SiftError> {
-                    sc.execute()?;
-                    let (why, idx_ref) = (sc.arg0.cast::<c_char>(), sc.arg1.cast::<c_char>());
-                    let [last_vac, ch, th, maint_req_at] =
-                        [sc.number0, sc.number1, sc.number2, sc.number3];
-                    let [has_ch, async_on, recovery, is_temp] =
-                        [sc.flag0, sc.flag1, sc.flag2, sc.flag3];
-                    let heap_oid = sc.value0 as u32;
+                    let s = crate::maint::worker_dispatch::sql_status_aux(index, false)?;
                     let mut bl: Vec<usize> = Vec::with_capacity(4);
-                    if !async_on {
+                    if !s.async_on {
                         bl.push(str_datum("sift.async_maintenance is off")?);
                     }
-                    if recovery {
+                    if s.recovery {
                         bl.push(str_datum("standby")?);
                     }
-                    if is_temp {
+                    if s.is_temp {
                         bl.push(str_datum("temporary table")?);
                     }
-                    if !why.is_null() && sift_rs_maint_reindex_wanted(why) {
-                        let ws = CStr::from_ptr(why).to_string_lossy();
-                        let rs = if idx_ref.is_null() {
+                    if !s.why.is_null() && sift_rs_maint_reindex_wanted(s.why) {
+                        let ws = CStr::from_ptr(s.why).to_string_lossy();
+                        let rs = if s.idx_ref.is_null() {
                             String::new()
                         } else {
-                            CStr::from_ptr(idx_ref).to_string_lossy().into_owned()
+                            CStr::from_ptr(s.idx_ref).to_string_lossy().into_owned()
                         };
-                        let msg = format!(
+                        bl.push(str_datum(&format!(
                             "REINDEX recommended ({ws}): the server does not rewrite an index by itself, REINDEX INDEX CONCURRENTLY {rs} does"
-                        );
-                        bl.push(str_datum(&msg)?);
+                        ))?);
                     }
-                    let mut ac = crate::maint::worker_dispatch::SqlMaintain {
-                        arg0: (bl.as_ptr().cast_mut()).cast(),
-                        number0: bl.len() as i64,
-                        number1: 2,
-                        ..Default::default()
-                    };
-                    ac.execute()?;
+                    let arr = crate::leaf::pg::run(|eb| {
+                        crate::leaf::pg::raw::construct_array(
+                            bl.as_ptr().cast_mut().cast(),
+                            bl.len() as i64,
+                            eb,
+                        )
+                    })?;
                     let vals: [usize; 7] = [
-                        heap_oid as usize,
-                        last_vac as usize,
-                        ch as usize,
-                        th as usize,
-                        if why.is_null() { 0 } else { cstr_datum(why)? },
-                        maint_req_at as usize,
-                        ac.value0 as usize,
+                        s.heap_oid as usize,
+                        s.last_vac as usize,
+                        s.ch as usize,
+                        s.th as usize,
+                        if s.why.is_null() {
+                            0
+                        } else {
+                            cstr_datum(s.why)?
+                        },
+                        s.maint_req_at as usize,
+                        arr as usize,
                     ];
                     let nulls: [bool; 7] = [
                         false,
-                        !has_ch || last_vac == 0,
-                        !has_ch,
-                        !has_ch,
-                        why.is_null(),
-                        maint_req_at == 0,
+                        !s.has_ch || s.last_vac == 0,
+                        !s.has_ch,
+                        !s.has_ch,
+                        s.why.is_null(),
+                        s.maint_req_at == 0,
                         false,
                     ];
                     form_row(fcinfo, &vals, &nulls)
@@ -183,25 +164,13 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                 worker::close_inspection(index);
                 res
             }
-            2 => {
-                let mut mc = crate::maint::worker_dispatch::SqlMaintain {
-                    value0: u64::from(relid),
-                    number0: 0,
-                    ..Default::default()
-                };
-                mc.execute()?;
-                Ok(usize::from(mc.flag0))
-            }
+            2 => Ok(usize::from(
+                crate::maint::worker_dispatch::sql_maintain_run(relid)?,
+            )),
             3 => {
                 let dry = sift_cpg_arg_bool(fcinfo, 1);
                 let mut rsi = ptr::null_mut();
-                let mut lc = crate::maint::worker_dispatch::SqlRepairLock {
-                    value0: u64::from(relid),
-                    flag0: true,
-                    ..Default::default()
-                };
-                lc.execute()?;
-                let index = lc.arg0.cast::<HostRel>();
+                let index = crate::maint::worker_dispatch::sql_repair_lock(relid)?;
                 let res = (|| -> Result<(), SiftError> {
                     host_result!(sift_cpg_srf_init(fcinfo, &mut rsi))?;
                     let dc = dir_read(index, false)?;
@@ -215,12 +184,7 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         rsi.cast(),
                     )
                 })();
-                let mut uc = crate::maint::worker_dispatch::SqlRepairLock {
-                    arg0: (index).cast(),
-                    flag0: false,
-                    ..Default::default()
-                };
-                let _ = uc.execute();
+                let _ = crate::maint::worker_dispatch::sql_repair_unlock(index);
                 res?;
                 Ok(0)
             }
@@ -228,25 +192,9 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                 let index = open_inspect(relid, c"index_info".as_ptr())?;
                 let res = (|| -> Result<usize, SiftError> {
                     let dc = dir_read(index, true)?;
-                    let (segs, nsegs, nblocks) = (dc.segments, dc.nsegs, dc.nblocks);
-                    let high_water = dc.high_water;
-                    let mut ic = crate::maint::worker_dispatch::SqlInfoAux {
-                        arg0: (index).cast(),
-                        number0: i64::from(nsegs),
-                        flag0: false,
-                        ..Default::default()
-                    };
-                    ic.execute()?;
-                    let [plain, plain_segs_p, nplain_p, simd_p] =
-                        [ic.arg0, ic.arg1, ic.arg2, ic.arg3];
-                    let [fs_blocks, fs_reusable, fs_records, ncols] =
-                        [ic.number0, ic.number1, ic.number2, ic.number3];
-                    let [rec, busy] = [ic.flag0, ic.flag1];
-                    let (plain_segs, nplain_ptr, simd_name) = (
-                        plain_segs_p.cast::<SiftSegEntry>(),
-                        nplain_p.cast::<c_int>(),
-                        simd_p.cast::<c_char>(),
-                    );
+                    let (segs, nsegs, nblocks, high_water) =
+                        (dc.segments, dc.nsegs, dc.nblocks, dc.high_water);
+                    let ic = crate::maint::worker_dispatch::sql_info_aux_begin(index, nsegs)?;
                     let (mut rows, mut bytes, mut units, mut pb, mut pu) =
                         (0i64, 0i64, 0i64, 0i64, 0i64);
                     let mut nwbuf: c_int = 0;
@@ -255,8 +203,8 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         index,
                         mcxt,
                         opt_slice(segs, nsegs.max(0) as usize),
-                        plain_segs,
-                        nplain_ptr,
+                        ic.plain_segs,
+                        ic.nplain_ptr,
                         &mut rows,
                         &mut bytes,
                         &mut units,
@@ -264,33 +212,27 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         &mut pu,
                         &mut nwbuf,
                     )?;
-                    let mut fc = crate::maint::worker_dispatch::SqlInfoAux {
-                        arg0: (plain),
-                        flag0: true,
-                        ..Default::default()
-                    };
-                    fc.execute()?;
-                    units += fc.number0;
+                    units += crate::maint::worker_dispatch::sql_info_aux_end(ic.plain);
                     let vals: [usize; 16] = [
                         nblocks as usize,
                         high_water as usize,
-                        fs_blocks as usize,
-                        fs_reusable as usize,
-                        fs_records as usize,
+                        ic.fs_blocks as usize,
+                        ic.fs_reusable as usize,
+                        ic.fs_records as usize,
                         nsegs as usize,
                         SIFT_DIR_POLICY_MAX as usize,
                         rows as usize,
                         bytes as usize,
                         units as usize,
                         nwbuf as usize,
-                        ncols as usize,
-                        usize::from(!rec && busy),
-                        cstr_datum(simd_name)?,
+                        ic.ncols as usize,
+                        usize::from(!ic.rec && ic.busy),
+                        cstr_datum(ic.simd_name)?,
                         pb as usize,
                         pu as usize,
                     ];
                     let mut nulls = [false; 16];
-                    nulls[12] = rec;
+                    nulls[12] = ic.rec;
                     form_row(fcinfo, &vals, &nulls)
                 })();
                 worker::close_inspection(index);
@@ -300,16 +242,8 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                 let index = open_inspect(relid, ptr::null())?;
                 let res = (|| -> Result<(), SiftError> {
                     let rsi = init_srf(fcinfo)?;
-                    let mut ec = crate::maint::worker_dispatch::SqlExtents {
-                        arg0: (index).cast(),
-                        ..Default::default()
-                    };
-                    ec.execute()?;
-                    sift_rs_maint_extents_emit(
-                        rsi.cast(),
-                        ec.arg1.cast::<ExtRowC>(),
-                        ec.number0 as c_int,
-                    )
+                    let (rows, n) = crate::maint::worker_dispatch::sql_extents(index)?;
+                    sift_rs_maint_extents_emit(rsi.cast(), rows, n)
                 })();
                 worker::close_inspection(index);
                 res?;
@@ -319,33 +253,27 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                 let index = open_inspect(relid, ptr::null())?;
                 let res = (|| -> Result<usize, SiftError> {
                     let dc = dir_read(index, false)?;
-                    let mut sc = crate::maint::worker_dispatch::SqlSpace {
-                        arg0: (index).cast(),
-                        ..Default::default()
-                    };
-                    sc.execute()?;
-                    let tail_what = sc.arg1.cast::<c_char>();
-                    let (tail_gen, tail_end, to_blk) = (sc.value0, sc.value1, sc.value2);
+                    let (t, to_blk, shrink_rem) = crate::maint::worker_dispatch::sql_space(index)?;
                     let vals: [usize; 12] = [
                         dc.nblocks as usize,
                         dc.high_water as usize,
-                        sc.number0 as usize,
-                        sc.number1 as usize,
-                        sc.number2 as usize,
-                        sc.number3 as usize,
-                        sc.number4 as usize,
-                        if tail_what.is_null() {
+                        t.used as usize,
+                        t.reusable as usize,
+                        t.pending as usize,
+                        t.extents as usize,
+                        t.largest as usize,
+                        if t.tail_what.is_null() {
                             str_datum("none")?
                         } else {
-                            cstr_datum(tail_what)?
+                            cstr_datum(t.tail_what)?
                         },
-                        tail_gen as usize,
-                        tail_end as usize,
+                        t.tail_gen as usize,
+                        t.tail_end as usize,
                         to_blk as usize,
-                        sc.number5 as usize,
+                        shrink_rem as usize,
                     ];
                     let mut nulls = [false; 12];
-                    nulls[8] = tail_gen == 0;
+                    nulls[8] = t.tail_gen == 0;
                     form_row(fcinfo, &vals, &nulls)
                 })();
                 worker::close_inspection(index);
@@ -408,14 +336,9 @@ pub(crate) fn maint_sql_impl(which: c_int, fcinfo: *mut HostCallInfo) -> Result<
                         dn.as_mut_ptr(),
                         db.as_mut_ptr(),
                     )?;
-                    let mut nc = crate::maint::worker_dispatch::SqlLeavesNames {
-                        arg0: (index).cast(),
-                        arg1: (sc).cast(),
-                        arg2: (paths.as_mut_ptr()).cast(),
-                        arg3: (types.as_mut_ptr()).cast(),
-                        ..Default::default()
-                    };
-                    nc.execute()?;
+                    crate::maint::worker_dispatch::sql_leaves_names(
+                        index, sc, &mut paths, &mut types,
+                    )?;
                     sift_rs_maint_leaves_emit(
                         rsi.cast(),
                         sc,
@@ -469,15 +392,7 @@ pub(crate) fn roots_verify_impl(index: *mut HostRel, heap: *mut HostRel) -> Resu
         if gens.is_empty() {
             return Ok(());
         }
-        let mut rc = crate::maint::maintenance_dispatch::RootsCheckCommit {
-            arg0: (index).cast(),
-            arg1: (heap).cast(),
-            arg2: (gens.as_mut_ptr()).cast(),
-            number0: gens.len() as i64,
-            value0: nd,
-            ..Default::default()
-        };
-        rc.execute()
+        crate::maint::maintenance_dispatch::roots_check_commit(index, heap, &mut gens, nd)
     }
 }
 #[repr(C)]
@@ -649,25 +564,19 @@ pub(crate) fn worker_main_impl(main_arg: usize, kind: c_int) -> Result<(), SiftE
     unsafe { host_result!(worker::run_worker(main_arg, kind)) }
 }
 pub(crate) fn worker_step_impl(indexoid: u32, last: bool) -> Result<c_int, SiftError> {
-    let mut c = crate::maint::worker_dispatch::WorkerStepTx {
-        value0: u64::from(indexoid),
-        flag0: last,
-        flag1: WORKER_WORKED.load(Ordering::Relaxed),
-        ..Default::default()
+    let r = unsafe {
+        crate::maint::worker_dispatch::worker_step_tx(
+            indexoid,
+            last,
+            WORKER_WORKED.load(Ordering::Relaxed),
+        )?
     };
-    c.execute()?;
-    let r = c.number0 as c_int;
     if r == SIFT_STEP_DONE {
         WORKER_WORKED.store(true, Ordering::Relaxed);
     } else if r == SIFT_STEP_FAILED {
-        for cut in 0..2 {
-            let mut sc = crate::maint::worker_dispatch::WorkerFailSweep {
-                value0: u64::from(indexoid),
-                number0: cut,
-                ..Default::default()
-            };
-            sc.execute()?;
-            if cut == 0 && sc.number1 <= 0 {
+        for cut in [false, true] {
+            let freed = unsafe { crate::maint::worker_dispatch::worker_fail_sweep(indexoid, cut)? };
+            if !cut && freed <= 0 {
                 break;
             }
         }

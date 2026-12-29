@@ -1,6 +1,6 @@
 use crate::abi::bm::SiftMemTrackerC;
 use crate::abi::engine::CErrCtx;
-use crate::abi::pg_req::{ParallelBuild, RootPredicate};
+use crate::abi::pg_req::ParallelBuild;
 use crate::amscan::pg::status_from_res;
 use crate::bm25::SiftSegEntry;
 use crate::build::pg::ops::{pg_mem_assert_within, pg_mem_init_sub};
@@ -293,11 +293,9 @@ pub(crate) unsafe fn sift_r3_conn_wbuf_rows(
     rows_out: &mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut rwb = pg_leaf!(RootPredicate; i32s_0: 10, p1: e.cast_mut());
-        {
-            let _ = rwb.try_call();
-        };
-        let (is_wb, mut rows) = (rwb.b0, 0u64);
+        let is_wb = (*e).kind == crate::wbuf::SIFT_SEG_WBUF_OPEN
+            || (*e).kind == crate::wbuf::SIFT_SEG_WBUF_SEALED;
+        let mut rows = 0u64;
         if is_wb {
             let mut pages = 0u64;
             (sift_rs_cwbuf_summary(index, e.cast(), &mut rows, &mut pages))?;

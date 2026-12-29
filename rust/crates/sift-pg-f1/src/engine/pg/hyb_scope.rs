@@ -1,4 +1,4 @@
-use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootDescriptor, RootFormat, RootMemory};
+use crate::abi::pg_req::{ParallelJson, ParallelPlanner, RootDescriptor, RootFormat};
 use crate::abi::src::{SiftAggInColC, SiftAggInputC, SiftVecC};
 use crate::abi::ws::{SIFT_AGG_SCORE_ATTNO, SiftAggBatchC, SiftF1RelC};
 use crate::amscan::pg::status_from_res;
@@ -545,11 +545,9 @@ pub(super) unsafe fn create_fold(
     name: &'static core::ffi::CStr,
     a: &mut SiftSrcFoldArgsC,
 ) -> Result<*mut c_void, SiftError> {
-    let rfcx = unsafe {
-        pg_leaf!(RootMemory; i32s_0: 0, p0: cx, p1: name.as_ptr().cast_mut(), b1: true).try_run()?
-    };
+    let rfcx = unsafe { crate::root::pg_callbacks::mcxt_create_mem(cx, name)? };
     let mut rfn =
-        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 0, p0: ptr::from_mut(a), p1: rfcx.p2);
+        pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 3, i32s_2: 0, p0: ptr::from_mut(a), p1: rfcx);
     unsafe { rfn.try_call()? };
     Ok(rfn.p2)
 }

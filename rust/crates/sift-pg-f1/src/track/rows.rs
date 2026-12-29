@@ -1,13 +1,11 @@
 use crate::abi::consts::ROW_EXCLUSIVE_LOCK;
-use crate::common::check_host_st;
-use crate::common::host_out;
 use crate::track::{
     INVALID_OID, TrackTriggerEventC, oid_is_valid, sift_r3_trk_index_close,
     sift_r3_trk_index_get_relation, sift_r3_trk_index_open, sift_r3_trk_table_close,
 };
 use core::cell::UnsafeCell;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 struct RowMemoState {
     trigger: u32,
@@ -37,14 +35,6 @@ use super::transaction_hooks::{
     sift_r3_rows_trigger_index, sift_r3_rows_trigger_protocol_err,
 };
 use crate::root::am::sift_col_ends_rows;
-fn lookup_trigger_index(tg_oid: u32) -> Result<(u32, [u32; 2], bool), SiftError> {
-    let mut idx = INVALID_OID;
-    let (mut h0, mut h1) = (0u32, 0u32);
-    let live = host_out(false, |output, err| unsafe {
-        sift_r3_rows_trigger_index(tg_oid, &mut idx, &mut h0, &mut h1, output, err)
-    })?;
-    Ok((idx, [h0, h1], live))
-}
 pub unsafe extern "C" fn sift_rs_col_rows_memo_inval(is_indexrelid: bool, hashvalue: u32) {
     let m = unsafe { &mut *ROW_MEMO.0.get() };
     let slot = usize::from(is_indexrelid);
@@ -59,11 +49,11 @@ fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
         }
         let m = &mut *ROW_MEMO.0.get();
         if !m.hooked {
-            sift_pg_base::host_result!(sift_r3_rows_register_hooks())?;
+            sift_r3_rows_register_hooks()?;
             m.hooked = true;
         }
         if m.trigger != ev.tg_oid {
-            let (idx, hash, live) = lookup_trigger_index(ev.tg_oid)?;
+            let (idx, hash, live) = sift_r3_rows_trigger_index(ev.tg_oid)?;
             m.index = idx;
             m.index_hash = hash;
             m.live = live;
@@ -75,10 +65,7 @@ fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
         if !m.live {
             return Ok(());
         }
-        let idx_oid = m.index;
-        let index: *mut HostRel = host_out(ptr::null_mut(), |output, err| {
-            sift_r3_trk_index_open(idx_oid, ROW_EXCLUSIVE_LOCK, output, err)
-        })?;
+        let index = sift_r3_trk_index_open(m.index, ROW_EXCLUSIVE_LOCK)?;
         let body_res: Result<(), SiftError> = (|| {
             if sift_r3_rows_quarantine_skips(index) {
                 return Ok(());
@@ -93,8 +80,7 @@ fn track_row_impl(ev: &TrackTriggerEventC) -> Result<(), SiftError> {
                 ev.trig_off,
             )
         })();
-        let mut eb_c = SiftErrBuf::default();
-        let _ = sift_r3_trk_index_close(index, 0, &mut eb_c);
+        sift_r3_trk_index_close(index, 0);
         body_res
     }
 }
@@ -103,31 +89,26 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || {
+        crate::guard::run_ffi(eb, || {
             let ev = &*ev;
             if ev.called_as_trigger && ev.fired_after && ev.fired_for_row && !ev.fired_by_insert {
                 return track_row_impl(ev);
             }
             if !ev.called_as_trigger || !ev.fired_after || ev.fired_for_row || !ev.has_oldtable {
-                let mut heb = SiftErrBuf::default();
-                let st = sift_r3_rows_trigger_protocol_err(&mut heb);
-                return check_host_st(st, &heb);
+                return sift_r3_rows_trigger_protocol_err();
             }
-            let (indexoid, _, _) = lookup_trigger_index(ev.tg_oid)?;
+            let (indexoid, _, _) = sift_r3_rows_trigger_index(ev.tg_oid)?;
             if !oid_is_valid(indexoid) {
                 sift_r3_rows_orphan_fired()?;
             }
-            let is_live = sift_r3_rows_index_live(indexoid)?;
-            if !is_live {
+            if !sift_r3_rows_index_live(indexoid)? {
                 return Ok(());
             }
             let heapoid = sift_r3_trk_index_get_relation(indexoid)?;
             if heapoid != ev.tg_relid && !sift_col_ends_rows(heapoid) {
                 return Ok(());
             }
-            let index: *mut HostRel = host_out(ptr::null_mut(), |output, err| {
-                sift_r3_trk_index_open(indexoid, ROW_EXCLUSIVE_LOCK, output, err)
-            })?;
+            let index = sift_r3_trk_index_open(indexoid, ROW_EXCLUSIVE_LOCK)?;
             let (mut heap, mut opened_heap) = (ptr::null_mut(), false);
             let body_res: Result<(), SiftError> = (|| {
                 if sift_r3_rows_quarantine_skips(index) || sift_r3_rows_test_no_track() {
@@ -136,11 +117,7 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
                 if heapoid == ev.tg_relid {
                     heap = ev.tg_relation.cast();
                 } else {
-                    sift_pg_base::host_result!(sift_r3_rows_table_open(
-                        heapoid,
-                        ROW_EXCLUSIVE_LOCK,
-                        &mut heap
-                    ))?;
+                    heap = sift_r3_rows_table_open(heapoid, ROW_EXCLUSIVE_LOCK)?;
                     opened_heap = true;
                 }
                 let mut superseded = sift_r3_rows_stmt_superseded(
@@ -162,13 +139,10 @@ pub unsafe extern "C" fn sift_rs_col_f1_track_old_rows(
                 )
             })();
             if opened_heap {
-                let mut heb_c = SiftErrBuf::default();
-                let _ = sift_r3_trk_table_close(heap, 0, &mut heb_c);
+                sift_r3_trk_table_close(heap, 0);
             }
-            let mut heb_ic = SiftErrBuf::default();
-            let _ = sift_r3_trk_index_close(index, 0, &mut heb_ic);
+            sift_r3_trk_index_close(index, 0);
             body_res
-        };
-        crate::guard::run_ffi(eb, _f)
+        })
     }
 }

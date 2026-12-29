@@ -1,5 +1,5 @@
 use crate::col::pg_prim::{sift_cpg_mcxt_current, sift_cpg_mcxt_switch};
-use crate::engine::gorder::{GWalkHostCbs, GWalkRunSpec, GWalkWinnersOut, sift_rs_f1_gwalk_run};
+use crate::engine::gorder::{GWalkRunSpec, GWalkWinnersOut, sift_rs_f1_gwalk_run};
 use crate::engine::pg::gorder_op;
 use crate::leaf::helpers::create_context;
 use crate::pg::mcxt::host_mcxt_delete;
@@ -20,36 +20,19 @@ pub unsafe fn sift_rs_f1_gwalk_exec(
     let old = unsafe { sift_cpg_mcxt_switch(cx) };
     let res = (|| -> Result<bool, SiftError> {
         let mut spec = GWalkRunSpec::default();
-        let mut c = gorder_op::BeginWalk {
-            arg0: sh.cast_mut(),
-            arg1: heap.cast(),
-            arg2: index.cast(),
-            arg3: snap,
-            arg4: keep,
-            arg5: (&raw mut spec).cast(),
-            ..Default::default()
-        };
-        unsafe { c.execute() }?;
-        if !c.flag0 {
+        let Some((host, cbs, reader)) =
+            (unsafe { gorder_op::begin_walk(sh, heap, index, snap, keep, &mut spec)? })
+        else {
             return Ok(false);
-        }
-        let host = c.arg0;
-        let cbs = c.arg1.cast::<GWalkHostCbs>();
-        let reader = c.arg2;
-        let mut answered = false;
-        let run_r = unsafe { sift_rs_f1_gwalk_run(&spec, host, &*cbs, w_out, &mut answered) };
-        let mut ec = gorder_op::EndWalk {
-            arg0: host,
-            arg1: reader,
-            flag0: keep.is_null(),
         };
-        let end_r = unsafe { ec.execute() };
-        run_r.and(end_r)?;
+        let mut answered = false;
+        let run_r = unsafe { sift_rs_f1_gwalk_run(&spec, host, cbs, w_out, &mut answered) };
+        unsafe { gorder_op::end_walk(host, reader, keep.is_null()) };
+        run_r?;
         Ok(answered)
     })();
     unsafe { sift_cpg_mcxt_switch(old) };
-    let ok = res?;
-    *out_ok = ok;
+    *out_ok = res?;
     Ok(())
 }
 #[allow(clippy::too_many_arguments)]
@@ -71,68 +54,29 @@ pub unsafe fn sift_rs_f1_order_scan_rows(
 ) -> Result<(), SiftError> {
     let mut answered = false;
     let caller = unsafe { sift_cpg_mcxt_current() };
-    let mut try_gord = gorder_op::OrderKeys {
-        arg0: spec.cast_mut().cast(),
-        arg1: index.cast(),
-        arg2: keys,
-        number0: i64::from(nkeys),
-        flag0: totals.is_null() && star.is_null() && next_chunk.is_null(),
-        ..Default::default()
-    };
-    unsafe { try_gord.execute() }?;
-    if try_gord.flag1 {
+    let simple = totals.is_null() && star.is_null() && next_chunk.is_null();
+    if unsafe { gorder_op::can_use_gorder(spec, index, keys, nkeys, simple) } {
         let cx = unsafe { create_context(caller, c"sift f1 gorder", false) }?;
         let mut w = GWalkWinnersOut::default();
         let r = (|| -> Result<(), SiftError> {
-            let mut pc = gorder_op::PrepareRows {
-                arg0: cx.cast(),
-                arg1: spec.cast_mut().cast(),
-                arg2: index.cast(),
-                arg3: keys,
-                arg4: keep,
-                number0: i64::from(nkeys),
-                ..Default::default()
-            };
-            unsafe { pc.execute() }?;
-            let (sh_p, keep_p) = (pc.arg0, pc.arg1);
+            let (sh_p, keep_p) =
+                unsafe { gorder_op::prepare_rows(cx, spec, index, keys, keep, nkeys)? };
             unsafe {
-                sift_rs_f1_gwalk_exec(cx, sh_p, heap, index, snap, keep_p, &mut w, &mut answered)
-            }?;
-            let mut ec = gorder_op::ReleaseRows {
-                arg0: rows,
-                arg1: stats.cast(),
-                arg2: (&raw mut w).cast(),
-                arg3: spec.cast_mut().cast(),
-                flag0: answered,
-                ..Default::default()
-            };
-            unsafe { ec.execute() }
+                sift_rs_f1_gwalk_exec(cx, sh_p, heap, index, snap, keep_p, &mut w, &mut answered)?;
+                gorder_op::release_rows(rows, stats, &w, spec, answered)
+            }
         })();
         let dr = unsafe { host_mcxt_delete(cx) };
         r.and(dr)?;
     }
     if !answered {
         let cx = unsafe { create_context(caller, c"sift f1 rows", false) }?;
-        let r = (|| -> Result<(), SiftError> {
-            let mut fc = gorder_op::FinishOrder {
-                arg0: cx.cast(),
-                arg1: spec.cast_mut().cast(),
-                arg2: rows,
-                arg3: totals,
-                arg4: star,
-                arg5: heap.cast(),
-                value0: index as usize as u64,
-                value1: keys as usize as u64,
-                value2: quals as usize as u64,
-                value3: snap as usize as u64,
-                value4: stats as usize as u64,
-                value5: next_chunk as usize as u64,
-                number0: i64::from(nkeys),
-                number1: chunk_arg as usize as i64,
-                ..Default::default()
-            };
-            unsafe { fc.execute() }
-        })();
+        let r = unsafe {
+            gorder_op::finish_order(
+                cx, spec, rows, totals, star, heap, index, keys, nkeys, quals, snap, stats,
+                next_chunk, chunk_arg,
+            )
+        };
         let dr = unsafe { host_mcxt_delete(cx) };
         r.and(dr)?;
     }
