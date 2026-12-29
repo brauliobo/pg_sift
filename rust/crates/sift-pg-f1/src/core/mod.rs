@@ -209,13 +209,13 @@ pub(crate) fn reset_cvals_bitmaps(
 ) {
     unsafe {
         if !v.nulls.is_null() {
-            core::ptr::write_bytes(v.nulls, 0, words_of(count));
+            sift_pg_base::zero::zero_slice(v.nulls, words_of(count));
         }
         if !v.ovf.is_null() {
-            core::ptr::write_bytes(v.ovf, 0, words_of(count));
+            sift_pg_base::zero::zero_slice(v.ovf, words_of(count));
         }
         if !v.otag.is_null() {
-            core::ptr::write_bytes(v.otag, 0, count as usize);
+            sift_pg_base::zero::zero_slice(v.otag, count as usize);
         }
         v.n = 0;
         v.str_bytes = 0;

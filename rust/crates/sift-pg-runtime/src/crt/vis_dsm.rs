@@ -442,7 +442,7 @@ pub(crate) fn dsm_host_dyn_table() -> *mut DsmDynBytes {
     let dyn_p = match ptr_res {
         Ok(p) if !p.is_null() => {
             if !found {
-                unsafe { ptr::write_bytes(p.cast::<u8>(), 0, sz) };
+                unsafe { sift_pg_base::zero::zero_slice(p.cast::<u8>(), sz) };
             }
             p.cast::<DsmDynBytes>()
         }

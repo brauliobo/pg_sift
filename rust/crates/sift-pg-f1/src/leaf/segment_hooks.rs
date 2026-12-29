@@ -392,7 +392,7 @@ pub(crate) unsafe fn sift_r3_live_dirty_scan(
     unsafe {
         let (mut buf, mut any) = (0i32, false);
         if !bits_out.is_null() {
-            ptr::write_bytes(bits_out, 0, (n as usize).div_ceil(64));
+            sift_pg_base::zero::zero_slice(bits_out, (n as usize).div_ceil(64));
         }
         let (sbdir, sb_lo, live) = {
             let s = &*seg;

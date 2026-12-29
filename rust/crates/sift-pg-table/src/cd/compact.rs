@@ -423,7 +423,7 @@ pub unsafe fn sift_col_delta_compact_plan_free(plan: *mut CSiftColDeltaCompactPl
             p.fate = ptr::null_mut();
         }
         cdc_fate_free(plan);
-        ptr::write_bytes(plan, 0, 1);
+        *plan = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 pub unsafe fn sift_col_delta_carry_begin(

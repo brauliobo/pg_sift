@@ -40,7 +40,7 @@ unsafe extern "C" fn part_stripes_init(ptr: *mut c_void, _arg: *mut c_void) {
 unsafe extern "C" fn part_appends_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
         let base = (((ptr as usize) + 127) & !127) as *mut u8;
-        ptr::write_bytes(base, 0, SIFT_PART_APPEND_SLOTS * 128);
+        sift_pg_base::zero::zero_slice(base, SIFT_PART_APPEND_SLOTS * 128);
     }
 }
 unsafe extern "C" fn mc_same_group(
@@ -117,9 +117,8 @@ pub(crate) unsafe fn fsm_reuse_redo(a_p0: *mut u8, err: &mut SiftErrBuf) -> Sift
         if ra_ret == 0 {
             return SiftStatus::Ok;
         }
-        let mut rec = core::mem::MaybeUninit::new(<CSiftXlStructReuse as FromZeros>::new_zeroed());
-        ptr::copy_nonoverlapping(ra_p1.cast::<u8>(), rec.as_mut_ptr().cast::<u8>(), len);
-        let rec = rec.assume_init();
+        let mut rec = <CSiftXlStructReuse as FromZeros>::new_zeroed();
+        ptr::copy_nonoverlapping(ra_p1.cast::<u8>(), (&raw mut rec).cast::<u8>(), len);
         let count = (len - header) / 4;
         for &blk in &rec.blocks[..count] {
             st_try!(pg::sift_crt_pg_replay_reuse(

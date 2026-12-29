@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_ctest_make_strs(p: *const SiftColPredC, t: *mut Si
         if p.is_null() || t.is_null() {
             return;
         }
-        ptr::write_bytes(t, 0, 1);
+        sift_pg_base::zero::zero_slice(t, 1);
         let (pr, tr) = (&*p, &mut *t);
         if (pr.op as u32) == SIFT_COL_CMP_ISNULL || (pr.op as u32) == SIFT_COL_CMP_NOTNULL {
             tr.kind = if (pr.op as u32) == SIFT_COL_CMP_ISNULL {
@@ -298,7 +298,7 @@ pub unsafe extern "C" fn sift_ctest_make(
         if def.is_null() || p.is_null() || t.is_null() {
             return;
         }
-        ptr::write_bytes(t, 0, 1);
+        sift_pg_base::zero::zero_slice(t, 1);
         let (dr, pr, tr) = (&*def, &*p, &mut *t);
         if (pr.op as u32) == SIFT_COL_CMP_ISNULL || (pr.op as u32) == SIFT_COL_CMP_NOTNULL {
             tr.kind = if (pr.op as u32) == SIFT_COL_CMP_ISNULL {
@@ -356,7 +356,7 @@ pub unsafe extern "C" fn sift_ctest_make(
                     tr.fold_valid = true;
                 } else if tr.kind == COL_TEST_SET || tr.kind == COL_TEST_NOT_SET {
                     let negate = tr.kind == COL_TEST_NOT_SET;
-                    ptr::write_bytes(t, 0, 1);
+                    sift_pg_base::zero::zero_slice(t, 1);
                     let luts = crate::guard::opt_slice_mut(lut, col_nwords(dn));
                     if negate {
                         let full = (dn / 64) as usize;

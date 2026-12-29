@@ -20,7 +20,7 @@ use crate::root::pg_callbacks::{palloc_cur, rel_meta_info};
 use crate::scan::point_scope::sift_rs_scope_key_pairs;
 use crate::store_run::{sift_f1_att_leaf, sift_rs_f1_att_typid};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -116,7 +116,7 @@ pub(crate) unsafe fn sift_cpg_hyb_setup(
                 if slot < 0 {
                     slot = inp.ncols;
                     let nc = inp.ncols as usize;
-                    inp.col[nc] = unsafe { MaybeUninit::zeroed().assume_init() };
+                    inp.col[nc] = sift_pg_base::zero::FromZeros::new_zeroed();
                     inp.col[nc].attno = att as i16;
                     inp.col[nc].typid = typid;
                     inp.col[nc].r#type = hyb_vtype(cls);
@@ -187,7 +187,7 @@ pub(crate) unsafe fn sift_cpg_hyb_next(
     has_next: *mut bool,
     eb: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut b: SiftAggBatchC = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut b: SiftAggBatchC = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut r = pg_leaf!(ParallelJson; i32s_0: 0, i32s_1: 1, i32s_2: 5, p0: src, p1: ptr::from_mut(&mut b), b0: true);
     let res = unsafe { r.try_call() };
     if res.is_ok() {
@@ -355,7 +355,7 @@ pub unsafe extern "C" fn sift_rs_f1_hyb_survey_entry(s_p: *const HybridScan) -> 
             let host = if is_t { s.heap } else { s.index };
             let hm = rel_meta_info(host)?;
             let st = with_f1_rel(hm.oid, is_t, |rel| {
-                let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
+                let mut st: SiftSrcStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
                 let _rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: rel.rel, p3: ptr::from_mut(&mut st), b0: is_t).try_run()?;
                 Ok(st)
             })?;

@@ -855,7 +855,7 @@ pub(crate) fn append_rs(
                         .add(SIFT_PAGE_DATA_OFFSET + pused as usize)
                 };
                 unsafe {
-                    ptr::write_bytes(at, 0, need);
+                    sift_pg_base::zero::zero_slice(at, need);
                     ptr::write(at.cast::<CSiftTblRec>(), rec);
                     if rec.inline_len > 0 {
                         ptr::copy_nonoverlapping(

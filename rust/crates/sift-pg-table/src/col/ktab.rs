@@ -178,7 +178,11 @@ unsafe fn grow_leaf(cx: *mut HostMemCtx, l: &mut KtLeaf) {
         } else {
             let p = host_realloc(l.grp.cast(), bytes).cast::<KtGroup>();
             if !p.is_null() {
-                ptr::write_bytes(p.add(l.cap as usize), 0, (new_cap - l.cap) as usize);
+                sift_pg_base::guard::opt_slice_mut(
+                    p.add(l.cap as usize).cast::<u8>(),
+                    (new_cap - l.cap) as usize * core::mem::size_of::<KtGroup>(),
+                )
+                .fill(0);
             }
             p
         };
@@ -202,7 +206,7 @@ unsafe fn grow_leaf(cx: *mut HostMemCtx, l: &mut KtLeaf) {
             l.hg = ptr::null_mut();
             return;
         }
-        ptr::write_bytes(hg, 0xFF, l.hsize as usize);
+        sift_pg_base::guard::opt_slice_mut(hg, l.hsize as usize).fill(u32::MAX);
         l.hg = hg;
         let mask = l.hsize - 1;
         for g in 0..l.ng {
@@ -517,7 +521,7 @@ pub unsafe fn sift_ktab_decode(
                 return 0;
             }
         }
-        ptr::write_bytes(out, 0, 1);
+        *out = <SiftCHistDimC as sift_pg_base::zero::FromZeros>::new_zeroed();
         let dim = &mut *out;
         dim.leaf = h.leaf as i32;
         dim.ngroups = h.ng;

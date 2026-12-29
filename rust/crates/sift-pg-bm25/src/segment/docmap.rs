@@ -401,7 +401,7 @@ pub(crate) unsafe fn load_sb_rs(
             window_grow(seg.mcxt, &mut dm.rec, &mut dm.reccap, cap, 1, 16, err)?;
         }
         seg_read_rs(seg, r.off, len as usize, dm.rec.cast(), err)?;
-        ptr::write_bytes(dm.rec.add(len as usize), 0, 16);
+        sift_pg_base::guard::opt_slice_mut(dm.rec.add(len as usize), 16).fill(0);
         let h = dm.rec.cast::<u32>();
         let h0_raw = *h;
         let h1 = *h.add(1);

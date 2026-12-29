@@ -304,9 +304,8 @@ fn scan_open_state_rs(rel: *mut sift_abi::HostRel, s: *mut c_void) -> Result<(),
         (nw, np, 0, 0)
     };
     unsafe {
-        ptr::write_bytes(
+        sift_pg_base::zero::zero_slice(
             ptr_at(s.cast(), scan_off::scan(scan_off::SCAN_CURSOR)).cast::<u8>(),
-            0,
             48,
         );
         wr_at::<*mut c_void>(s, scan_off::scan(scan_off::SCAN_CUR), ptr::null_mut());
@@ -371,7 +370,7 @@ pub unsafe extern "C" fn sift_tbl_scan_begin(
             auto_defrag_tick_rs(rel, st.cast())?;
             let rs = sift_rs_f1_scan_new();
             let s = pg_alloc_in(ptr::null_mut(), scan_off::scan_size(), true)?;
-            ptr::write_bytes(s.cast::<u8>(), 0, scan_off::scan_size());
+            sift_pg_base::zero::zero_slice(s.cast::<u8>(), scan_off::scan_size());
             let desc = crate::table::f2::leaf_fast::relation_desc(rel.cast());
             wr_at(s, scan_off::BASE_RS_RD, rel);
             wr_at(
@@ -551,7 +550,7 @@ pub unsafe extern "C" fn sift_rs_f1_index_fetch_begin(
             let tomb_ptr = ptr_at(st.cast(), rel_off::TOMB);
             sift_tomb_sync(rel, tomb_ptr.cast());
             let f = pg_alloc_in(ptr::null_mut(), size_of::<F1FetchRs>(), true)?.cast::<F1FetchRs>();
-            ptr::write_bytes(f.cast::<u8>(), 0, size_of::<F1FetchRs>());
+            sift_pg_base::zero::zero_slice(f.cast::<u8>(), size_of::<F1FetchRs>());
             let cur_cx = tbl_q(
                 crate::dml::leaf::Q_F1_VAC_FIELDS,
                 ptr::null(),
@@ -788,7 +787,7 @@ pub(crate) fn filter_page_vers_rs(
         unsafe {
             let state = sift_tbl_vers_sb(rel, s.snapshot, s.vers.cast(), vblock / SIFT_SB_PAGES);
             if state == SIFT_TBL_VER_NONE {
-                ptr::write_bytes(offmask, 0, SIFT_OFFMASK_WORDS);
+                sift_pg_base::zero::zero_slice(offmask, SIFT_OFFMASK_WORDS);
                 return Ok(0);
             }
             if state == SIFT_TBL_VER_ROWS {

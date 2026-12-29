@@ -52,7 +52,7 @@ use crate::writer::{
 };
 use crate::{SiftSegEntry, SiftTermInfo};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_bm25::SIFT_MAX_TERM_BYTES;
@@ -521,7 +521,7 @@ pub(crate) unsafe fn ranges_stitch_plan_fits_rs(sh: *const c_void) -> bool {
         let BuildStorage {
             seg_ptr, budget, ..
         } = build_storage(sh.cast_mut());
-        let mut plan = MaybeUninit::<CSegReadPlan>::zeroed().assume_init();
+        let mut plan = <CSegReadPlan as sift_pg_base::zero::FromZeros>::new_zeroed();
         let cand = budget.saturating_sub(2 * SIFT_MEM_MIN_MAINT_BYTES);
         let segs = seg_ptr.cast::<SiftSegEntry>();
         for i in 0..(rinfo.nsegs as usize) {
@@ -665,7 +665,7 @@ pub(crate) unsafe fn ranges_prepare_write_rs(
                 let min_bytes = if knob > 0 { knob as u64 } else { RANGE_BYTES };
                 let target = (MAX_RANGES as c_int)
                     .min(RANGES_PER_PARTICIPANT * if spool { npart } else { writers });
-                let mut pl = MaybeUninit::<CSiftRunPlan>::zeroed().assume_init();
+                let mut pl = <CSiftRunPlan as sift_pg_base::zero::FromZeros>::new_zeroed();
                 pl.cuts = cut_ptr.cast::<CSiftTermCut>();
                 let mut nm = [0u8; 48];
                 let nc = sift_runs_cuts(

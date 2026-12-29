@@ -230,10 +230,10 @@ fn kg_reset(g: &mut KeyGroups) {
     for i in 0..g.nleaf {
         unsafe {
             if *g.anynull.add(i) {
-                ptr::write_bytes(*g.nulls.add(i), 0, words);
+                sift_pg_base::zero::zero_slice(*g.nulls.add(i), words);
             }
             if *g.anyovf.add(i) {
-                ptr::write_bytes(*g.ovf.add(i), 0, words);
+                sift_pg_base::zero::zero_slice(*g.ovf.add(i), words);
             }
             *g.anynull.add(i) = false;
             *g.anyovf.add(i) = false;
@@ -601,7 +601,7 @@ pub(crate) fn segw_kg_add(
             let vdst = (*g.vals.add(i)).add(rows_off);
             if c.key.is_null() || c.n != nrows {
                 *rptr = false;
-                ptr::write_bytes(vdst, 0, nrows as usize);
+                sift_pg_base::zero::zero_slice(vdst, nrows as usize);
             } else {
                 ptr::copy_nonoverlapping(c.key, vdst, nrows as usize);
             }

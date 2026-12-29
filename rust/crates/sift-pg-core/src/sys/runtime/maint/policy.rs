@@ -32,12 +32,13 @@ pub struct CStandbyHorizon {
     pub head: AtomicU32,
     pub slot: [CHorizonSample; HORIZON_RING_SLOTS],
 }
+sift_pg_base::from_zeros!(CStandbyHorizon);
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_horizon_ring_init(r: *mut CStandbyHorizon) {
     if r.is_null() {
         return;
     }
-    unsafe { ptr::write_bytes(r, 0, 1) };
+    unsafe { *r = sift_pg_base::zero::FromZeros::new_zeroed() };
 }
 pub unsafe fn sift_horizon_ring_record(r: *mut CStandbyHorizon, now: i64, raw: u64) -> bool {
     if r.is_null() {

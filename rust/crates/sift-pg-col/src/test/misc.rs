@@ -568,8 +568,7 @@ pub(super) fn run_col_read_or_counters(
                         c_int::from(d.lanes)
                     }
                 };
-                let mut lanes =
-                    [core::mem::MaybeUninit::new(<SiftColVecC as FromZeros>::new_zeroed()); 4];
+                let mut lanes = [<SiftColVecC as FromZeros>::new_zeroed(); 4];
                 if vlanes > 1 {
                     sift_rs_col_read_lanes(uref, leaf, sref, lanes.as_mut_ptr().cast())?;
                 }
@@ -578,8 +577,8 @@ pub(super) fn run_col_read_or_counters(
                     let mut isnull = [false, false];
                     let r_null = vref.offsets.is_null() && col_is_null(vref, r);
                     if vlanes > 1 && !r_null {
-                        let l0 = lanes[0].assume_init_ref();
-                        let l1 = lanes[1].assume_init_ref();
+                        let l0 = &lanes[0];
+                        let l1 = &lanes[1];
                         let mut c_i1 = 0i64;
                         let c_i2: i64;
                         let mut c_i3 = 0i64;
@@ -597,7 +596,7 @@ pub(super) fn run_col_read_or_counters(
                             c_i1 = *l0.i.add(r);
                             c_i2 = *l1.i.add(r);
                             if vlanes > 2 {
-                                c_i3 = *lanes[2].assume_init_ref().i.add(r);
+                                c_i3 = *lanes[2].i.add(r);
                             }
                         }
                         host_result!(testing::sift_cm_test_value_output(

@@ -166,7 +166,7 @@ pub unsafe fn cdict_reset(d: *mut SiftCDictC) {
             *dr.off = 0;
         }
         if !dr.slots.is_null() && dr.nslots > 0 {
-            ptr::write_bytes(dr.slots, 0, dr.nslots as usize);
+            sift_pg_base::guard::opt_slice_mut(dr.slots, dr.nslots as usize).fill(0);
         }
     }
 }

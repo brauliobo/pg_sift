@@ -509,7 +509,7 @@ fn write_child_leaf(
                 if let Some(t) = tags_opt {
                     sift_pg_base::guard::write_slice(dst, t.as_ref());
                 } else if total > 0 {
-                    ptr::write_bytes(dst, 0, total);
+                    sift_pg_base::guard::opt_slice_mut(dst, total).fill(0);
                 }
             }
         }

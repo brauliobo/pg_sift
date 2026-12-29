@@ -117,7 +117,7 @@ unsafe fn attr_load(
             )?;
         }
         seg_read_rs(seg, a.off, a.len as usize, dm.arec[col].cast(), err)?;
-        ptr::write_bytes(dm.arec[col].add(a.len as usize), 0, SIFT_KERN_PAD);
+        sift_pg_base::guard::opt_slice_mut(dm.arec[col].add(a.len as usize), SIFT_KERN_PAD).fill(0);
         let h = ptr::read_unaligned(dm.arec[col].cast::<CSiftAttrColHdr>());
         dm.ahdr[col] = h;
         if (h.flags & SIFT_ATTR_NOROWS) == 0 {

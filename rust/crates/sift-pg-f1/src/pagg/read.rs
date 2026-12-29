@@ -81,7 +81,7 @@ fn decode_dim_into(
     hd: *mut SiftCHistDimC,
 ) -> bool {
     unsafe {
-        ptr::write_bytes(hd, 0, 1);
+        sift_pg_base::zero::zero_slice(hd, 1);
         let hr = &mut *hd;
         hr.leaf = leaf;
         let mut r = Rd::new(body);
@@ -374,7 +374,7 @@ pub unsafe fn sift_cpagg_decode(
         if s.is_null() || h.is_null() {
             return false;
         }
-        ptr::write_bytes(h, 0, 1);
+        sift_pg_base::zero::zero_slice(h, 1);
         if blob.is_empty() || len == 0 {
             return false;
         }

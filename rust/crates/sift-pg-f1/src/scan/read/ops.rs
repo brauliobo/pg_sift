@@ -309,7 +309,7 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
             } else {
                 (*ensure_group(cu, i32::from(def.parent), err)?).nelems
             };
-            ptr::write_bytes(info, 0, 1);
+            sift_pg_base::zero::zero_slice(info, 1);
             (*info).n = n;
             let fits = if def.kind == SIFT_COLK_GROUP {
                 lane == SIFT_COLL_I32
@@ -358,9 +358,9 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
                     SIFT_COLL_I32 | SIFT_COLL_CODE => 4usize,
                     _ => 8usize,
                 };
-                ptr::write_bytes(dst as *mut u8, 0, n as usize * elem_sz);
+                sift_pg_base::zero::zero_slice(dst as *mut u8, n as usize * elem_sz);
                 if !isnull.is_null() {
-                    ptr::write_bytes(isnull, 1, n as usize);
+                    sift_pg_base::zero::fill_bytes(isnull, 1, n as usize);
                 }
                 (*info).nulls = !isnull.is_null();
             } else {

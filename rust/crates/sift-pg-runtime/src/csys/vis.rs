@@ -175,7 +175,7 @@ pub unsafe fn sift_rs_vis_begin(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        ptr::write_bytes(v, 0, 1);
+        sift_pg_base::zero::zero_slice(v, 1);
         let mut use_vm = false;
         let mut mcxt = ptr::null_mut();
         let mut fetch = ptr::null_mut();

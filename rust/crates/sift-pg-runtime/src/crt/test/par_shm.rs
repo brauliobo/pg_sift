@@ -577,12 +577,12 @@ fn run_morsel_par(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
     fill_zipf_part_sizes(sizes_mut, granules, seed);
     let total: u32 = sizes_mut.iter().copied().sum();
     unsafe {
-        ptr::write_bytes(s.cast::<u8>(), 0, size_of::<MorselShared>());
+        sift_pg_base::zero::zero_slice(s.cast::<u8>(), size_of::<MorselShared>());
         (*s).parts = parts;
         (*s).total = total;
         (*s).participants = (workers + 1) as u32;
         (*s).weighted = false;
-        ptr::write_bytes(visits_ptr(s, v_off).cast::<u8>(), 0, total as usize * 4);
+        sift_pg_base::zero::zero_slice(visits_ptr(s, v_off).cast::<u8>(), total as usize * 4);
     }
     unsafe {
         pg_leaf!(TestParallel; n3: (workers + 1) as u32, n2: parts, n1: 1, n0: 6, p1: sizes_ptr, p0: s.cast::<u8>().add(queue_off(parts))).call_checked(err)?
@@ -629,13 +629,13 @@ fn run_morsel_weighted(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
         let sz = SIFT_PAR_SHM_ALIGN + v_off + total as usize * 4;
         let (pcxt, s) = morsel_open(workers, sz, err)?;
         let sizes_ptr = s.byte_add(size_of::<MorselShared>()).cast::<u32>();
-        ptr::write_bytes(s.cast::<u8>(), 0, size_of::<MorselShared>());
+        sift_pg_base::zero::zero_slice(s.cast::<u8>(), size_of::<MorselShared>());
         (*s).parts = parts;
         (*s).total = total;
         (*s).participants = (workers + 1) as u32;
         (*s).weighted = true;
         sift_pg_base::guard::write_slice(sizes_ptr, sizes.as_ref());
-        ptr::write_bytes(visits_ptr(s, v_off).cast::<u8>(), 0, total as usize * 4);
+        sift_pg_base::zero::zero_slice(visits_ptr(s, v_off).cast::<u8>(), total as usize * 4);
         let q = s.cast::<u8>().add(queue_off(parts));
         let mut ia = pg_leaf!(TestParallel; n3: (workers + 1) as u32, n2: parts, n1: 2, n0: 6, p2: weights.as_ptr().cast_mut(), p1: sizes.as_ptr().cast_mut(), p0: q);
         crate::crt::test::checked(ia.call(err))?;
@@ -741,7 +741,7 @@ fn run_par_barrier(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<u64> {
         let mut a = pg_leaf!(TestParallel; n0: 0, p0: c"sift_test_par_barrier_worker".as_ptr().cast_mut(), i0: 2, u0: size_of::<BarrierShared>() as u64);
         crate::crt::test::checked(a.call(err))?;
         let (pcxt, t) = (a.p1, a.p2.cast::<BarrierShared>());
-        ptr::write_bytes(t.cast::<u8>(), 0, size_of::<BarrierShared>());
+        sift_pg_base::zero::zero_slice(t.cast::<u8>(), size_of::<BarrierShared>());
         (*t).scenario = sc as i32;
         let mut ba = pg_leaf!(TestParallel; n1: 4, n0: 7, p0:  ptr::addr_of_mut!((*t).b) );
         crate::crt::test::checked(ba.call(err))?;

@@ -144,7 +144,7 @@ fn leaf_add(lf: &mut WbufLeafC, h: u64, tid: CItemPointerData) -> Result<(), Sif
                 pg_alloc(lf.cx, bytes, 8, true)?.cast()
             } else {
                 let p = pg_realloc(lf.bucket.cast(), bytes)?.cast::<u32>();
-                ptr::write_bytes(p, 0, grown as usize);
+                sift_pg_base::zero::zero_slice(p, grown as usize);
                 p
             };
             lf.nbuckets = grown;

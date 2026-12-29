@@ -412,7 +412,7 @@ fn slot_find(
         rebuilder: -1,
     };
     a.pages[fi][0] = pg;
-    unsafe { ptr::write_bytes(page_ptr(pg), 0, ARENA_PAGE) };
+    unsafe { sift_pg_base::zero::zero_slice(page_ptr(pg), ARENA_PAGE) };
     Some(fi)
 }
 unsafe fn slot_enter(
@@ -499,7 +499,7 @@ fn dir_grow(a: &mut ArenaC, si: usize) -> bool {
         let mut old = [0u32; ARENA_DIR_PAGES];
         old[..ndir].copy_from_slice(&a.pages[si][..ndir]);
         for &pg in &now[..n] {
-            ptr::write_bytes(page_ptr(pg), 0, ARENA_PAGE);
+            sift_pg_base::zero::zero_slice(page_ptr(pg), ARENA_PAGE);
         }
         let mask = (next_ndir * ARENA_DIR_PER_PAGE - 1) as u32;
         for h in 0..(ndir * ARENA_DIR_PER_PAGE) {

@@ -419,6 +419,7 @@ pub(crate) struct PromotePrepC {
     pub fmt: c_int,
     pub ctx_state: *mut c_void,
 }
+sift_pg_base::from_zeros!(PromotePrepC);
 pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError> {
     unsafe {
         let dc = dir_read(index, true)?;
@@ -438,20 +439,19 @@ pub(crate) fn promote_next_impl(index: *mut HostRel) -> Result<c_int, SiftError>
                 sealed_idx = Some(i);
             }
         }
-        let mut prep = core::mem::MaybeUninit::<PromotePrepC>::zeroed();
+        let mut p = <PromotePrepC as sift_pg_base::zero::FromZeros>::new_zeroed();
         let prep_res = host_result!(worker::prepare_promotion(
             index,
             snap.cast(),
             &xpend,
             sealed_idx,
-            prep.as_mut_ptr()
+            &mut p
         ));
         if prep_res.is_err() || sealed_idx.is_none() {
             sift_cpg_dir_free(snap);
             prep_res?;
             return Ok(SIFT_STEP_IDLE);
         }
-        let p = prep.assume_init();
         let mut rows = 0u64;
         let mut fmt = p.fmt;
         let mut idx_rows = 0u64;

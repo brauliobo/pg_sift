@@ -231,7 +231,7 @@ pub(crate) unsafe fn dv_unit_cb_rs(
             let n = (*seg.sbdir.add(u as usize)).nrows;
             let nw = n.div_ceil(64) as usize;
             let bits = o.scratch;
-            ptr::write_bytes(bits, 0, nw);
+            sift_pg_base::zero::zero_slice(bits, nw);
             let mut ch = [0u8; 64];
             let lq = pg::dvecs(log, ch.as_mut_ptr().cast());
             let log_gen = lq.2;

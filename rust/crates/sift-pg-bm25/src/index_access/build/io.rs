@@ -17,7 +17,7 @@ use crate::runs::{
     sift_rs_r3_io_init_write, sift_rs_r3_run_finish, sift_rs_r3_run_sample,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -45,6 +45,7 @@ struct CBuildRun {
     dict: u64,
     sum_fdl: [u64; SIFT_MAX_FIELDS],
 }
+sift_pg_base::from_zeros!(CBuildRun);
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(crate) struct CBuildPart {
@@ -201,7 +202,7 @@ pub(crate) unsafe fn build_par_adopt_runs_rs(
                     &eb,
                 );
                 for _ in 0..pt.nruns {
-                    let mut m = MaybeUninit::<CBuildRun>::zeroed().assume_init();
+                    let mut m = <CBuildRun as sift_pg_base::zero::FromZeros>::new_zeroed();
                     check_st(
                         pg_spool_read(mf, (&raw mut m).cast(), size_of::<CBuildRun>(), &mut eb),
                         &eb,

@@ -252,7 +252,7 @@ unsafe fn live_sb_bits(
                 err,
             )?;
             status_ok(seg_live_copy(&raw const l, first, len, dm.live_bits, err))?;
-            ptr::write_bytes(dm.live_bits.add(len), 0, pad);
+            sift_pg_base::guard::opt_slice_mut(dm.live_bits.add(len), pad).fill(0);
             dm.live_sb = dc.sb;
             dm.live_ok = true;
         }
@@ -289,7 +289,7 @@ pub(crate) unsafe fn seg_page_mask_live_rs(
             nw as i32,
         );
         if nw < SIFT_OFFMASK_WORDS {
-            ptr::write_bytes(mask.add(nw), 0, SIFT_OFFMASK_WORDS - nw);
+            sift_pg_base::guard::opt_slice_mut(mask.add(nw), SIFT_OFFMASK_WORDS - nw).fill(0);
         }
         Ok(left)
     }

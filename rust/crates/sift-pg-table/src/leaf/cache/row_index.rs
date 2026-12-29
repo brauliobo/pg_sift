@@ -108,7 +108,10 @@ impl PgRowIndex {
         }
         self.newest =
             unsafe { cx_alloc_huge(cx, cap * size_of::<i32>(), align_of::<i32>())? }.cast();
-        unsafe { ptr::write_bytes(self.newest.cast::<u8>(), 0xff, cap * size_of::<i32>()) };
+        unsafe {
+            sift_pg_base::guard::opt_slice_mut(self.newest.cast::<u8>(), cap * size_of::<i32>())
+                .fill(0xff)
+        };
         self.mask = (cap - 1) as u32;
         for i in 0..n {
             let key = unsafe { (*headers.add(i)).tid() & SIFT_PD_TID_MASK };
@@ -130,7 +133,10 @@ impl PgRowIndex {
         }
         self.newest =
             unsafe { cx_alloc_huge(cx, cap * size_of::<i32>(), align_of::<i32>())? }.cast();
-        unsafe { ptr::write_bytes(self.newest.cast::<u8>(), 0xff, cap * size_of::<i32>()) };
+        unsafe {
+            sift_pg_base::guard::opt_slice_mut(self.newest.cast::<u8>(), cap * size_of::<i32>())
+                .fill(0xff)
+        };
         self.mask = (cap - 1) as u32;
         Ok(())
     }

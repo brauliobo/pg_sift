@@ -182,7 +182,10 @@ pub unsafe fn sift_rowlock_txn_cx() -> *mut sift_abi::HostMemCtx {
     cx.cast()
 }
 pub unsafe fn sift_rowlock_table_init(t_raw: *mut CSiftRowLockTable, tranche: c_int) {
-    unsafe { ptr::write_bytes(t_raw.cast::<u8>(), 0, size_of::<CSiftRowLockTable>()) };
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut(t_raw.cast::<u8>(), size_of::<CSiftRowLockTable>())
+            .fill(0)
+    };
     let t = unsafe { &mut *t_raw };
     for i in 0..SIFT_ROWLOCK_PARTITIONS {
         unsafe {
@@ -205,7 +208,9 @@ unsafe extern "C" fn esc_shm_init_cb(raw: *mut c_void, _arg: *mut c_void) {
     let s_raw = aligned as *mut CSiftRowLockShmLayout;
     let rtr = unsafe { sift_f2_pg_tranche(-1, c"sift_rowlock".as_ptr()) };
     let etr = unsafe { sift_f2_pg_tranche(-1, c"sift_lock_esc".as_ptr()) };
-    unsafe { ptr::write_bytes(s_raw.cast::<u8>(), 0, esc_table_bytes() - 128) };
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut(s_raw.cast::<u8>(), esc_table_bytes() - 128).fill(0)
+    };
     let s = unsafe { &mut *s_raw };
     s.esc_buckets = unsafe { sift_esc_buckets(ptr::null()) };
     unsafe { sift_rowlock_table_init(ptr::from_mut(&mut s.rows).cast(), rtr) };
@@ -368,7 +373,9 @@ pub unsafe fn staged_stub(slot: *mut sift_abi::HostSlot, tid: u64) {
     );
     let natts = info.a as usize;
     if natts > 0 && !info.cp0.is_null() {
-        unsafe { ptr::write_bytes(info.cp0.cast_mut().cast::<bool>(), 1, natts) };
+        unsafe {
+            sift_pg_base::guard::opt_slice_mut(info.cp0.cast_mut().cast::<u8>(), natts).fill(1)
+        };
     }
     let _ = d_op(
         2,

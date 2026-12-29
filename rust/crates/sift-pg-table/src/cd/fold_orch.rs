@@ -473,7 +473,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_folds_gran(
     unsafe {
         let f = &mut *fold;
         let gm = fo_gran_map(f, pg, gid, false);
-        let mut it = core::mem::MaybeUninit::<CSiftColDeltaPatchIter>::zeroed().assume_init();
+        let mut it = <CSiftColDeltaPatchIter as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_col_delta_patches_all(&mut it, gm.cast());
         !patch_next(&mut it).is_null()
     }
@@ -558,7 +558,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_apply(
             if gm.is_null() {
                 return;
             }
-            let mut it = core::mem::MaybeUninit::<CSiftColDeltaPatchIter>::zeroed().assume_init();
+            let mut it = <CSiftColDeltaPatchIter as sift_pg_base::zero::FromZeros>::new_zeroed();
             sift_col_delta_patches_all(&mut it, gm.cast());
             sift_pg_cd_fo_apply_gran(crate::leaf::cd_fold::CdFoApplyGranReq {
                 rel: f.rel,

@@ -12,9 +12,31 @@ use core::mem::MaybeUninit;
 pub unsafe trait FromZeros: Sized {
     #[inline(always)]
     fn new_zeroed() -> Self {
+        let slot = MaybeUninit::<Self>::zeroed();
         // SAFETY: implementors guarantee that all-zero bytes are a valid value.
-        unsafe { MaybeUninit::zeroed().assume_init() }
+        unsafe { core::ptr::read(slot.as_ptr()) }
     }
+}
+
+/// Zero-initializes `count` elements of `T` starting at `dst` (no-op if null or zero).
+///
+/// # Safety
+/// When `!dst.is_null() && count > 0`, `dst` must be writable for `count * size_of::<T>()` bytes.
+#[inline]
+pub unsafe fn zero_slice<T>(dst: *mut T, count: usize) {
+    // SAFETY: caller upholds `fill_bytes` contract.
+    unsafe { fill_bytes(dst, 0, count) };
+}
+
+/// Fills `count` elements of `T` starting at `dst` with `byte` (no-op if null or zero).
+///
+/// # Safety
+/// When `!dst.is_null() && count > 0`, `dst` must be writable for `count * size_of::<T>()` bytes.
+#[inline]
+pub unsafe fn fill_bytes<T>(dst: *mut T, byte: u8, count: usize) {
+    let bytes = count * core::mem::size_of::<T>();
+    // SAFETY: caller guarantees `dst` is writable for `bytes` bytes.
+    unsafe { crate::guard::opt_slice_mut(dst.cast::<u8>(), bytes).fill(byte) };
 }
 
 /// Declares C-ABI records whose all-zero byte pattern is a valid value.

@@ -293,21 +293,28 @@ unsafe fn hash_rows<T>(
     hash: impl Fn(u64, &T) -> u64,
 ) {
     unsafe {
-        let (hashes, rows) = (
-            opt_slice_mut(h.cast::<MaybeUninit<u64>>(), n.into()),
-            opt_slice(sel, n.into()),
-        );
-        let update = |dst: &mut MaybeUninit<u64>, value: &T| {
-            let previous = if mix { dst.assume_init() } else { 0 };
-            dst.write(hash(previous, value));
-        };
-        if rows.is_empty() {
-            for (dst, value) in hashes.iter_mut().zip(opt_slice(v, n.into())) {
-                update(dst, value);
+        let rows = opt_slice(sel, n.into());
+        if mix {
+            let hashes = opt_slice_mut(h, n.into());
+            if rows.is_empty() {
+                for (dst, value) in hashes.iter_mut().zip(opt_slice(v, n.into())) {
+                    *dst = hash(*dst, value);
+                }
+            } else {
+                for (dst, &row) in hashes.iter_mut().zip(rows) {
+                    *dst = hash(*dst, &*v.add(usize::from(row)));
+                }
             }
         } else {
-            for (dst, &row) in hashes.iter_mut().zip(rows) {
-                update(dst, &*v.add(usize::from(row)));
+            let hashes = opt_slice_mut(h.cast::<MaybeUninit<u64>>(), n.into());
+            if rows.is_empty() {
+                for (dst, value) in hashes.iter_mut().zip(opt_slice(v, n.into())) {
+                    dst.write(hash(0, value));
+                }
+            } else {
+                for (dst, &row) in hashes.iter_mut().zip(rows) {
+                    dst.write(hash(0, &*v.add(usize::from(row))));
+                }
             }
         }
     }

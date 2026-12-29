@@ -61,7 +61,8 @@ pub(crate) unsafe fn json_column(
             (b.n as usize) * w,
         );
         if src.all_valid {
-            ptr::write_bytes(jvalid.cast::<u8>(), 0xff, words * size_of::<u64>());
+            sift_pg_base::guard::opt_slice_mut(jvalid.cast::<u8>(), words * size_of::<u64>())
+                .fill(0xff);
         } else {
             ptr::copy_nonoverlapping(src.valid, jvalid, words);
         }
@@ -477,7 +478,7 @@ pub(crate) unsafe fn member_column(
 ) -> Result<(), SiftError> {
     unsafe {
         let leaf = &*b.col.add(i);
-        ptr::write_bytes(*u.jvalid.add(i), 0, VEC_WORDS);
+        sift_pg_base::guard::opt_slice_mut(*u.jvalid.add(i), VEC_WORDS).fill(0);
         let words = (b.n as usize).div_ceil(64);
         let es0 = &*b.elem.cast::<CSiftF2ElemStream>();
         for w in 0..words {

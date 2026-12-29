@@ -529,9 +529,8 @@ pub(super) fn run_meta_note(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<(
             let fl_p = m.add(20).cast::<u32>();
             match mode.as_str() {
                 "old" => {
-                    ptr::write_bytes(
+                    sift_pg_base::zero::zero_slice(
                         m.add(SIFT_META_BASE_SIZE),
-                        0,
                         SIFT_META_SIZE - SIFT_META_BASE_SIZE,
                     );
                     page_set_used(page, SIFT_META_BASE_SIZE as u32);
@@ -543,11 +542,11 @@ pub(super) fn run_meta_note(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<(
                     ptr::write_unaligned(m.add(56).cast::<i64>(), GetCurrentTimestamp());
                 }
                 "junk" => {
-                    ptr::write_bytes(
+                    sift_pg_base::guard::opt_slice_mut(
                         m.add(SIFT_META_BASE_SIZE),
-                        0xFF,
                         SIFT_META_SIZE - SIFT_META_BASE_SIZE,
-                    );
+                    )
+                    .fill(0xFF);
                     let f = ptr::read_unaligned(fl_p);
                     ptr::write_unaligned(fl_p, (f & !SIFT_META_FAILURES_MASK) | 1);
                     page_set_used(page, SIFT_META_SIZE as u32);
@@ -562,7 +561,7 @@ pub(super) fn run_meta_note(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<(
                     ptr::write_unaligned(m.add(56).cast::<i64>(), past);
                     ptr::write_unaligned(m.add(64).cast::<i64>(), past);
                     ptr::write_unaligned(m.add(72).cast::<u32>(), ERRCODE_DISK_FULL);
-                    ptr::write_bytes(m.add(76), 0, 256);
+                    sift_pg_base::zero::zero_slice(m.add(76), 256);
                     let msg = b"injected failure\0";
                     sift_pg_base::guard::write_slice(m.add(76), msg.as_ref());
                     page_set_used(page, SIFT_META_SIZE as u32);

@@ -263,7 +263,7 @@ sift_pg_base::pg_backend_local! {
 unsafe extern "C" fn fc_shm_host_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
         let s = &mut *ptr.cast::<CFcShmHost>();
-        ptr::write_bytes(s, 0, 1);
+        sift_pg_base::zero::zero_slice(s, 1);
         s.magic = 0x5346_4644;
         s.cache_gen.store(1, core::sync::atomic::Ordering::Relaxed);
         let tr = FC_TRANCHE_ID.load(core::sync::atomic::Ordering::Relaxed);
@@ -276,7 +276,7 @@ unsafe extern "C" fn fc_shm_host_init(ptr: *mut c_void, _arg: *mut c_void) {
 unsafe extern "C" fn tier_quota_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
         let q = &mut *ptr.cast::<CTierQuotaHost>();
-        ptr::write_bytes(q, 0, 1);
+        sift_pg_base::zero::zero_slice(q, 1);
         pg::sift_crt_pg_spin_init((&raw mut q.lock).cast());
     }
 }

@@ -248,7 +248,7 @@ pub unsafe fn cdfo_gc_run_rs(
                 page: trail_page_cb,
                 skip: 0,
             },
-            plan: core::mem::MaybeUninit::zeroed().assume_init(),
+            plan: <CSiftColDeltaCompactPlan as sift_pg_base::zero::FromZeros>::new_zeroed(),
             parts: ptr::null_mut(),
             live: ptr::null_mut(),
             np: 0,
@@ -381,7 +381,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_prepare(
         f.pre_live = sift_col_delta_sorted_gens(parts, f.pre_nlive);
         sift_pg_base::guard::free_opt(parts);
         sift_pg_cd_fo_hz_reinit(f.hc.cast());
-        let mut plan = core::mem::MaybeUninit::<CSiftColDeltaCompactPlan>::zeroed().assume_init();
+        let mut plan = <CSiftColDeltaCompactPlan as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_col_delta_compact_stream(
             &src,
             &f.gens,

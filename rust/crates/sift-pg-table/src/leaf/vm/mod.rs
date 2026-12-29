@@ -298,7 +298,7 @@ struct F2VmOrphanShm {
 }
 unsafe extern "C" fn vm_recycle_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
-        ptr::write_bytes(ptr.cast::<u8>(), 0, size_of::<F2VmRecycleShm>());
+        sift_pg_base::guard::opt_slice_mut(ptr.cast::<u8>(), size_of::<F2VmRecycleShm>()).fill(0);
         let s = &mut *ptr.cast::<F2VmRecycleShm>();
         s.tranche = sift_f2_pg_tranche(-1, c"SiftVblkRecycle".as_ptr());
         sift_shm_dhash_ctrl_init(
@@ -311,7 +311,7 @@ unsafe extern "C" fn vm_recycle_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
 }
 unsafe extern "C" fn vm_orphan_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
-        ptr::write_bytes(ptr.cast::<u8>(), 0, size_of::<F2VmOrphanShm>());
+        sift_pg_base::guard::opt_slice_mut(ptr.cast::<u8>(), size_of::<F2VmOrphanShm>()).fill(0);
         let s = &mut *ptr.cast::<F2VmOrphanShm>();
         s.tranche = sift_f2_pg_tranche(-1, c"SiftVmOrphans".as_ptr());
         sift_shm_dhash_ctrl_init(s.counts.as_mut_ptr().cast(), s.tranche, 8, 16);

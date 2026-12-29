@@ -52,7 +52,7 @@ use crate::segment::sift_seg_close;
 use crate::writer::sift_segw_score_ref;
 use crate::{SiftAnalyzerConfig, SiftTermFreq};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostMemTracker, HostRel, HostWriteTarget, PgErrorData, SiftErrBuf};
 use sift_host::SiftError;
@@ -566,7 +566,11 @@ pub(super) fn reset_queue(queue: *mut SiftMergeQueue) -> Result<(), SiftError> {
         if !q.order.is_null() {
             pfree(q.order.cast());
         }
-        ptr::write_bytes(q, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(
+            (q as *mut SiftMergeQueue).cast::<u8>(),
+            size_of::<SiftMergeQueue>(),
+        )
+        .fill(0);
     })
 }
 #[allow(clippy::too_many_arguments)]
@@ -627,7 +631,7 @@ pub(super) fn heal(
             let en = inp.add(i);
             let seg = sift_seg_open_once(index, en, score);
             if ((*en).flags & SIFT_SEG_POSITIONS) == 0 {
-                let mut sink = MaybeUninit::<CSiftSegSink>::zeroed().assume_init();
+                let mut sink = <CSiftSegSink as sift_pg_base::zero::FromZeros>::new_zeroed();
                 sink.docs = Some(heal_docs_cb);
                 sift_seg_stream(seg, half, &sink, (&raw mut h).cast());
                 if !sift_inv_empty(h.inv) {

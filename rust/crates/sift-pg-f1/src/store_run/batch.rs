@@ -381,7 +381,7 @@ unsafe fn put_col(sp: *mut SiftF1SrcC, i: usize, r: u32, n: usize) -> Result<(),
             SVEC_STRVIEW => {
                 let sv = (dp as *mut SiftStrViewC).add(n);
                 if !valid {
-                    ptr::write_bytes(sv, 0, 1);
+                    sift_pg_base::zero::zero_slice(sv, 1);
                 } else if !v.dict.is_null() {
                     let code = ptr::read_unaligned(v.data.cast::<u32>().add(r as usize));
                     crate::store_run::elem::f1_strview_impl(
@@ -433,8 +433,8 @@ fn batch_start(sp: &mut SiftF1SrcC) {
         sift_r3_mcxt_reset(batch_cx);
         sp.has_raises = false;
         for i in 0..ncols {
-            ptr::write_bytes(sp.valid[i], 0, SIFT_VEC_WORDS);
-            ptr::write_bytes(sp.nan[i], 0, SIFT_VEC_WORDS);
+            sift_pg_base::zero::zero_slice(sp.valid[i], SIFT_VEC_WORDS);
+            sift_pg_base::zero::zero_slice(sp.nan[i], SIFT_VEC_WORDS);
             sp.has_nan[i] = false;
             sp.has_unheld[i] = false;
             let mp = sp.col_mem[i];
@@ -443,16 +443,16 @@ fn batch_start(sp: &mut SiftF1SrcC) {
             }
             let up = sp.unheld[i];
             if !up.is_null() {
-                ptr::write_bytes(up, 0, SIFT_VEC_WORDS);
+                sift_pg_base::zero::zero_slice(up, SIFT_VEC_WORDS);
             }
             let rp = sp.raises[i];
             if !rp.is_null() {
-                ptr::write_bytes(rp, 0, SIFT_VEC_WORDS);
+                sift_pg_base::zero::zero_slice(rp, SIFT_VEC_WORDS);
             }
         }
         for m in 0..nmasks {
-            ptr::write_bytes(sp.mbits[m], 0, SIFT_VEC_WORDS);
-            ptr::write_bytes(sp.mvalid[m], 0, SIFT_VEC_WORDS);
+            sift_pg_base::zero::zero_slice(sp.mbits[m], SIFT_VEC_WORDS);
+            sift_pg_base::zero::zero_slice(sp.mvalid[m], SIFT_VEC_WORDS);
         }
     }
 }
@@ -522,7 +522,7 @@ unsafe fn batch_fill(sp: *mut SiftF1SrcC) -> Result<usize, SiftError> {
                                 *(*sp).valid[i].add(dst_n >> 6) |= 1u64 << (dst_n & 63);
                                 *sv = strview_inline(bytes);
                             } else {
-                                ptr::write_bytes(sv, 0, 1);
+                                sift_pg_base::zero::zero_slice(sv, 1);
                             }
                         }
                     } else if jk == SIFT_F1_JSON_PRESENT {

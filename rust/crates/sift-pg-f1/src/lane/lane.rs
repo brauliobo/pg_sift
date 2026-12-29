@@ -37,7 +37,7 @@ const _: () = assert!(size_of::<CSiftWbufHeaderData>() == 104);
 pub unsafe extern "C" fn sift_lane_init_page(page: *mut u8, hdrsize: usize) {
     unsafe {
         let data = page.add(SIFT_PAGE_DATA_OFFSET);
-        ptr::write_bytes(data, 0, hdrsize);
+        sift_pg_base::zero::zero_slice(data, hdrsize);
         ptr::write_unaligned(data.cast::<u32>(), INVALID_BLOCK_NUMBER);
         sift_f1lt_set_page_used(page, hdrsize as u32);
     }

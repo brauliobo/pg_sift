@@ -42,7 +42,7 @@ fn wide_reset(w: &mut SiftSrcWideC, n: u32) -> Result<(), SiftError> {
             w.nslot = nslot;
             w.slot = pg_alloc(w.cxt, (nslot as usize) * size_of::<u32>(), 8, false)?.cast();
         }
-        ptr::write_bytes(w.slot, 0, w.nslot as usize);
+        sift_pg_base::zero::zero_slice(w.slot, w.nslot as usize);
         w.nd = 0;
         w.blen = 0;
         if w.off.is_null() {
@@ -101,7 +101,7 @@ unsafe fn add_entry(
         }
         let pad = (0usize.wrapping_sub(len)) & 7;
         if pad > 0 {
-            ptr::write_bytes(dst.add(len), 0, pad);
+            sift_pg_base::zero::zero_slice(dst.add(len), pad);
         }
         w.blen += align8(len);
         let idx = w.nd as usize;

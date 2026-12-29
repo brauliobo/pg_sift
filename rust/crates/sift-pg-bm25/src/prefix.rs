@@ -633,7 +633,7 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
             pg_mcxt_delete(cx);
             return st;
         }
-        ptr::write_bytes(info, 0, 1);
+        *info = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut lo: *const u8 = ptr::null();
         let mut hi: *const u8 = ptr::null();
         let (mut lolen, mut hilen) = (0, 0);

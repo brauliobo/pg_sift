@@ -554,7 +554,7 @@ unsafe fn unit_allvisible_keyed_impl(
                 && (flags & COLO_TABLE) == 0
                 && !segments_current_impl(src, err)?
             {
-                ptr::write_bytes((*cu).avk as *mut u8, 0, bytes);
+                sift_pg_base::zero::zero_slice((*cu).avk as *mut u8, bytes);
             }
             (*cu).av_ready = true;
         }

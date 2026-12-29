@@ -57,7 +57,7 @@ pub(crate) unsafe fn unnest_open_run_inner(
     star: *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        ptr::write_bytes(u as *mut CUnRun, 0, 1);
+        *u = sift_pg_base::zero::FromZeros::new_zeroed();
         u.host = if !index.is_null() {
             index.cast()
         } else {

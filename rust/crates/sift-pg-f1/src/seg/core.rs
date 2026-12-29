@@ -543,7 +543,7 @@ pub(crate) unsafe fn cseg_unit_impl(
         let off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off;
         let buf = (*pv).unitbuf;
         seg_read_impl(seg, off, r.len as usize, buf)?;
-        ptr::write_bytes(buf.add(r.len as usize), 0, SIFT_COL_PAD);
+        sift_pg_base::zero::zero_slice(buf.add(r.len as usize), SIFT_COL_PAD);
         *len_out = r.len;
         Ok(buf)
     }
@@ -559,7 +559,7 @@ pub(crate) unsafe fn cseg_unit_fill_impl(
         let (pv, r) = (&*s.priv_ptr, &*s.sbdir.add(u as usize));
         let stream_off = seg_sec_ref(s, SIFT_SEC_POSTINGS).off + r.off + u64::from(off);
         seg_read_impl(seg, stream_off, len as usize, pv.unitbuf.add(off as usize))?;
-        ptr::write_bytes(pv.unitbuf.add(r.len as usize), 0, SIFT_COL_PAD);
+        sift_pg_base::zero::zero_slice(pv.unitbuf.add(r.len as usize), SIFT_COL_PAD);
         Ok(())
     }
 }
@@ -590,7 +590,7 @@ pub(crate) unsafe fn cseg_unit_head_impl(
             avail = need;
         }
         if avail == r.len {
-            ptr::write_bytes(buf.add(r.len as usize), 0, SIFT_COL_PAD);
+            sift_pg_base::zero::zero_slice(buf.add(r.len as usize), SIFT_COL_PAD);
         }
         *len_out = r.len;
         *avail_out = avail;

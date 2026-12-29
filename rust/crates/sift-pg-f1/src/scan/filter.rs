@@ -94,7 +94,7 @@ unsafe fn chunk_filter_impl(
             };
             if !has {
                 if t.kind != COL_TEST_IS_NULL {
-                    ptr::write_bytes((*sel).bits, 0, (*sel).nwords as usize);
+                    sift_pg_base::zero::zero_slice((*sel).bits, (*sel).nwords as usize);
                 }
             } else {
                 if c.n != (*sel).n {
@@ -475,7 +475,7 @@ pub(crate) unsafe fn sift_rs_col_ovf_bits(
 ) -> SiftStatus {
     unsafe {
         let cu = (*unit).priv_ptr as *mut ColUnitC;
-        ptr::write_bytes(bits, 0, col_nwords((*unit).nrows));
+        sift_pg_base::zero::zero_slice(bits, col_nwords((*unit).nrows));
         let mut c = <SiftCChunkC as FromZeros>::new_zeroed();
         match unit_chunk_impl(cu, col, &mut c, err) {
             Ok(false) => {

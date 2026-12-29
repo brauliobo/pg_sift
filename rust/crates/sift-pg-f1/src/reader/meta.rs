@@ -471,7 +471,7 @@ pub(crate) unsafe fn f1_idx_stats_impl(
 ) -> Result<(), SiftError> {
     unsafe {
         let (memo, ncols, cols, stats) = fetch_col_index_meta(index)?;
-        ptr::write_bytes(st, 0, 1);
+        sift_pg_base::zero::zero_slice(st, 1);
         let st_ref = &mut *st;
         st_ref.nrows = stats.nrows as f64;
         st_ref.nunits = f64::from(stats.nunits);
@@ -521,7 +521,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_scope_stats(
             *out = false;
             return Ok(());
         }
-        ptr::write_bytes(st, 0, 1);
+        sift_pg_base::zero::zero_slice(st, 1);
         let clean_frac = stats.clean_frac;
         let st_ref = &mut *st;
         st_ref.scope = true;

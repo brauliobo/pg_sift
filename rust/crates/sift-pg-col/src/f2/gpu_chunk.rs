@@ -45,6 +45,7 @@ pub struct CSiftVkChunk {
 }
 const _: () = assert!(core::mem::size_of::<SiftVkKey>() == 40);
 const _: () = assert!(core::mem::size_of::<CSiftVkChunk>() == 88);
+sift_pg_base::from_zeros!(CSiftVkChunk);
 use crate::host::f2_store::sift_r3_gpu_init_stringinfo;
 use sift_abi::ffi::CStringInfoData;
 #[inline]

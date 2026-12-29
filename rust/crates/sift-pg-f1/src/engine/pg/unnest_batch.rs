@@ -64,7 +64,7 @@ fn un_heap_load(u: &mut UnRun, tag: u64) -> Result<bool, SiftError> {
         let vals = rsl.p1.cast::<usize>();
         let nulls = rsl.p2.cast::<bool>();
         let natts = rsl.i32s_2 as usize;
-        ptr::write_bytes(nulls, 1, natts);
+        sift_pg_base::zero::fill_bytes(nulls, 1, natts);
         for i in 0..n {
             let idx = (u.heap_atts[i] - 1) as usize;
             *vals.add(idx) = u.hval[i];

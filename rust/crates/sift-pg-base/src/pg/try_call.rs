@@ -5,7 +5,6 @@
 //! `sift_pg_sys` struct field reads/writes.
 
 use core::ffi::c_void as RawTryArg;
-use core::mem::MaybeUninit;
 
 use sift_abi::SiftErrBuf;
 use sift_host::SiftError;
@@ -23,19 +22,19 @@ use sift_host::SiftError;
 pub unsafe fn pg_try_call<T, F: FnOnce() -> T>(f: F) -> Result<T, SiftError> {
     struct PgTryCallState<T, F> {
         func: Option<F>,
-        out: MaybeUninit<T>,
+        out: Option<T>,
     }
     unsafe extern "C" fn tramp<T, F: FnOnce() -> T>(arg: *mut RawTryArg) {
         // SAFETY: `arg` addresses the caller's live stack `PgTryCallState<T, F>` for the
         // duration of `sift_host_try_thunk`.
         let state = unsafe { &mut *arg.cast::<PgTryCallState<T, F>>() };
         if let Some(func) = state.func.take() {
-            state.out.write(func());
+            state.out = Some(func());
         }
     }
     let mut state = PgTryCallState {
         func: Some(f),
-        out: MaybeUninit::uninit(),
+        out: None,
     };
     crate::guard::call_host(|eb| {
         // SAFETY: `tramp` consumes `state.func` at most once and writes `state.out`
@@ -48,9 +47,9 @@ pub unsafe fn pg_try_call<T, F: FnOnce() -> T>(f: F) -> Result<T, SiftError> {
             )
         }
     })?;
-    // SAFETY: `call_host` returned `Ok(())`, which only happens when `tramp` ran to
-    // completion and initialized `state.out`.
-    Ok(unsafe { state.out.assume_init() })
+    state
+        .out
+        .ok_or_else(|| SiftError::invariant("pg_try_call completed without output"))
 }
 
 /// Executes `f` inside a single PostgreSQL `PG_TRY()` / `PG_CATCH()` frame,
@@ -82,14 +81,14 @@ pub unsafe fn pg_try_eb_or<T, F: FnOnce() -> T>(
     default: T,
     f: F,
 ) -> (sift_abi::SiftStatus, T) {
-    let mut out = MaybeUninit::<T>::uninit();
+    let mut out: Option<T> = None;
     let st = unsafe {
         pg_try_eb(err, || {
-            out.write(f());
+            out = Some(f());
         })
     };
     if st == sift_abi::SiftStatus::Ok {
-        (st, unsafe { out.assume_init() })
+        (st, out.unwrap_or(default))
     } else {
         (st, default)
     }

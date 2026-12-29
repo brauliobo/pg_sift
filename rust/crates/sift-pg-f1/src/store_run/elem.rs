@@ -109,7 +109,7 @@ pub unsafe fn sift_f1_elem_spec(
         if (g.kind != SCL_ARRAY && g.kind != SCL_OBJECT) || g.parent >= 0 {
             return false;
         }
-        ptr::write_bytes(out, 0, 1);
+        sift_pg_base::zero::zero_slice(out, 1);
         let o = &mut *out;
         o.group_leaf = group_leaf;
         o.nchild = nchild;
@@ -156,7 +156,7 @@ pub unsafe fn sift_f1_image_spec(
         {
             return false;
         }
-        ptr::write_bytes(out, 0, 1);
+        sift_pg_base::zero::zero_slice(out, 1);
         let o = &mut *out;
         o.image = kind;
         o.group_leaf = leaf;

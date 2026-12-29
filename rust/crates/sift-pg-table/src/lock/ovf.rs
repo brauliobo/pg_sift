@@ -371,7 +371,11 @@ pub unsafe fn sift_rowlock_add(
                     let rdp = take_spare();
                     let r = dsa_addr::<COvfRoot>(area, rdp);
                     (*c).n = idx + 1;
-                    ptr::write_bytes(r.cast::<u8>(), 0, offset_of!(COvfRoot, hash_pages));
+                    sift_pg_base::guard::opt_slice_mut(
+                        r.cast::<u8>(),
+                        offset_of!(COvfRoot, hash_pages),
+                    )
+                    .fill(0);
                     (*r).magic = OVF_ROOT_MAGIC;
                     (*r).nchunks = 1;
                     (*r).nentries = (*c).n;

@@ -303,7 +303,7 @@ pub unsafe fn sift_rs_col_swap_origin_evidence(
     ok_out: *mut bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let ric = ric_origin_oid(index);
         let origin = if ric != INVALID_OID {
             ric

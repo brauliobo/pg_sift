@@ -53,9 +53,13 @@ pub(crate) fn pg_call<T>(rel: *mut HostRel, f: impl FnOnce() -> Result<T, SiftEr
 }
 #[inline]
 pub(crate) fn guarded_call<T, F: FnMut() -> T>(f: F) -> Result<T, SiftError> {
-    let mut out = core::mem::MaybeUninit::<T>::uninit();
-    call_host(|eb| unsafe { crate::dispatch::host_try_out(out.as_mut_ptr(), eb, f) })?;
-    Ok(unsafe { out.assume_init() })
+    let mut out: Option<T> = None;
+    call_host(|eb| {
+        let (st, val) = unsafe { crate::dispatch::host_try_val(eb, f) };
+        out = val;
+        st
+    })?;
+    out.ok_or_else(|| SiftError::invariant("guarded_call completed without output"))
 }
 #[inline]
 pub(crate) unsafe fn guarded_status(err: *mut SiftErrBuf, f: impl FnMut()) -> SiftStatus {

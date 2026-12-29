@@ -238,7 +238,7 @@ pub(crate) unsafe fn scan_prune_segment_impl(
         if cached {
             if cache_miss {
                 c.ckeep = pg_alloc(sigcx, nw * size_of::<u64>(), 8, false)?.cast();
-                ptr::write_bytes(c.ckeep, 0xFF, nw);
+                sift_pg_base::zero::fill_bytes(c.ckeep, 0xFF, nw);
                 if (nsb % 64) != 0 {
                     *c.ckeep.add((nsb / 64) as usize) = (1u64 << (nsb % 64)) - 1;
                 }
@@ -266,7 +266,7 @@ pub(crate) unsafe fn scan_prune_segment_impl(
         }
         let setcut = pg_alloc(ptr::null_mut(), nw * size_of::<u64>(), 8, true)? as *mut u64;
         let keep = pg_alloc(ptr::null_mut(), nw * size_of::<u64>(), 8, true)? as *mut u64;
-        ptr::write_bytes(keep, 0xFF, nw);
+        sift_pg_base::zero::fill_bytes(keep, 0xFF, nw);
         if (nsb % 64) != 0 {
             *keep.add((nsb / 64) as usize) = (1u64 << (nsb % 64)) - 1;
         }

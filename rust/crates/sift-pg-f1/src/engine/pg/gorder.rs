@@ -490,7 +490,7 @@ unsafe fn gw_fill_unit(
         let nulls = rs.p2.cast::<bool>();
         let natts = rs.i32s_2 as usize;
         {
-            ptr::write_bytes(nulls, 1, natts);
+            sift_pg_base::zero::fill_bytes(nulls, 1, natts);
             *nulls.add((p.heap_att - 1) as usize) = lead_isnull;
             *vals.add((p.heap_att - 1) as usize) = if lead_isnull {
                 0

@@ -345,7 +345,7 @@ pub(crate) unsafe fn hf_open_pg_try(
     let src = unsafe { &mut *src_p };
     src.hflog = ptr::null_mut();
     src.hf = 0;
-    unsafe { ptr::write_bytes(&raw mut src.hfmemo, 0, 1) };
+    unsafe { sift_pg_base::zero::zero_slice(&raw mut src.hfmemo, 1) };
     let tq = unsafe { pg::isolation_flags() };
     let is_ser = tq.0 != 0;
     let skip = tq.1;

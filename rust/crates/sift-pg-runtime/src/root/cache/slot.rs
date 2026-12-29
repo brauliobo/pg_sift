@@ -86,7 +86,7 @@ pub unsafe fn sift_pin_cache_drop(c: *mut SiftPinCache, s: *mut SiftCacheSlot) {
         if !slot.cx.is_null() {
             crate::crt::cachebudget_ops::sift_cache_delete_context(slot.cx);
         }
-        ptr::write_bytes(s.cast::<u8>(), 0, cache.stride);
+        sift_pg_base::zero::zero_slice(s.cast::<u8>(), cache.stride);
     }
 }
 pub unsafe fn sift_pin_cache_victim(c: *mut SiftPinCache) -> *mut SiftCacheSlot {

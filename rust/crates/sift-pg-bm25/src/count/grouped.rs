@@ -418,7 +418,11 @@ pub unsafe fn sift_rs_r3_eval_count_grouped(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        ptr::write_bytes(gc, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(
+            gc.cast::<u8>(),
+            core::mem::size_of::<CSiftGroupCounts>(),
+        )
+        .fill(0);
         let gc_ref = &mut *gc;
         gc_ref.nkeys = ngcols;
         let gcols = gcols_ptr;

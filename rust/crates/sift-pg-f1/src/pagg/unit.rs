@@ -483,7 +483,7 @@ unsafe fn attach_seg_dict_view(
             let id = ((*seg).entry.seg_gen << 8) | (dim as u64);
             sift_cdict_view(cdict, id, dict);
         } else if zero_if_non_str {
-            ptr::write_bytes(dict, 0, 1);
+            sift_pg_base::zero::zero_slice(dict, 1);
         }
         Ok(())
     }

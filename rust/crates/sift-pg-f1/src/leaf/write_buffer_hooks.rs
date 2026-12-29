@@ -90,7 +90,7 @@ pub(crate) unsafe fn wbuf_set_ref_cb_rs(dir: *mut c_void, arg: *mut c_void) {
 }
 pub(crate) unsafe fn wbuf_arena_init_cb_rs(ptr_in: *mut ArenaC, slots_max: c_int) {
     unsafe {
-        ptr::write_bytes(ptr_in.cast::<u8>(), 0, size_of::<ArenaC>());
+        sift_pg_base::zero::zero_slice(ptr_in.cast::<u8>(), size_of::<ArenaC>());
         let a = &mut *ptr_in;
         a.slots_max = slots_max;
         a.freehead = -1;

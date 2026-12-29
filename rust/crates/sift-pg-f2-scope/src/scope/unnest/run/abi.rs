@@ -364,7 +364,7 @@ pub struct CUnRun {
     pub cov_cache_entry: *const CSiftTwoGranCov,
     pub _pad_tail: [u8; 48],
 }
-sift_pg_base::from_zeros!(CUnRun);
+sift_pg_base::from_zeros!(CUnRun, CUnElemMat, CUNodeInfo);
 const _: () = {
     assert!(size_of::<CUnCol>() == 104);
     assert!(size_of::<CUnMap>() == 12);

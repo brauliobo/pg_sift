@@ -292,7 +292,7 @@ pub unsafe fn sift_rs_r3_io_init_write(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        ptr::write_bytes(io, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(io.cast::<u8>(), core::mem::size_of::<CRunIO>()).fill(0);
         let io_ref = &mut *io;
         let run_ref = &mut *run;
         if !run_ref.fileset.is_null() {

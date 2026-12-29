@@ -60,7 +60,7 @@ impl RowBuf for ContextBuf {
                 self.cap = cap;
             }
             if len > self.len {
-                ptr::write_bytes(self.ptr.add(self.len), 0, len - self.len);
+                sift_pg_base::zero::zero_slice(self.ptr.add(self.len), len - self.len);
             }
             self.len = len;
             Ok(())

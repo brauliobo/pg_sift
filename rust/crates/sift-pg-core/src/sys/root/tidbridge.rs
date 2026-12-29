@@ -94,7 +94,7 @@ unsafe fn map_put(mcxt: *mut HostMemCtx, m: &mut SiftTidBridgeMap, key: u32, val
             if new_key.is_null() || new_val.is_null() {
                 return;
             }
-            ptr::write_bytes(new_val, 0xff, slots);
+            sift_pg_base::guard::opt_slice_mut(new_val, slots).fill(u32::MAX);
             m.key = new_key;
             m.val = new_val;
             m.mask = (slots - 1) as u32;
@@ -117,7 +117,7 @@ unsafe fn map_put(mcxt: *mut HostMemCtx, m: &mut SiftTidBridgeMap, key: u32, val
 fn map_clear(m: &mut SiftTidBridgeMap) {
     if !m.key.is_null() {
         let slots = (m.mask as usize) + 1;
-        unsafe { ptr::write_bytes(m.val, 0xff, slots) };
+        unsafe { sift_pg_base::guard::opt_slice_mut(m.val, slots).fill(u32::MAX) };
     }
     m.n = 0;
 }

@@ -120,7 +120,7 @@ pub unsafe extern "C" fn sift_cbatch_reset(b: *mut SiftColBatchC, sb: u32) {
         br.unsorted = false;
         br.hasver = false;
         if br.ndead > 0 && !br.dead.is_null() {
-            ptr::write_bytes(br.dead, 0, (br.deadrows / 64) as usize);
+            sift_pg_base::zero::zero_slice(br.dead, (br.deadrows / 64) as usize);
         }
         br.ndead = 0;
         let ncols = (*br.schema).ncols.max(0) as usize;
@@ -299,7 +299,7 @@ pub(crate) fn vals_resize_inner(mcxt: *mut HostMemCtx, v: &mut SiftCValsC, cap: 
             let new_w = words_of(cap);
             v.nulls = host_realloc(v.nulls.cast(), new_w * size_of::<u64>()).cast::<u64>();
             if new_w > old_w {
-                ptr::write_bytes(v.nulls.add(old_w), 0, new_w - old_w);
+                sift_pg_base::zero::zero_slice(v.nulls.add(old_w), new_w - old_w);
             }
         }
         if !v.ovf.is_null() {
@@ -307,13 +307,16 @@ pub(crate) fn vals_resize_inner(mcxt: *mut HostMemCtx, v: &mut SiftCValsC, cap: 
             let new_w = words_of(cap);
             v.ovf = host_realloc(v.ovf.cast(), new_w * size_of::<u64>()).cast::<u64>();
             if new_w > old_w {
-                ptr::write_bytes(v.ovf.add(old_w), 0, new_w - old_w);
+                sift_pg_base::zero::zero_slice(v.ovf.add(old_w), new_w - old_w);
             }
         }
         if !v.otag.is_null() {
             v.otag = host_realloc(v.otag.cast(), c).cast::<u8>();
             if cap > old_cap {
-                ptr::write_bytes(v.otag.add(old_cap as usize), 0, (cap - old_cap) as usize);
+                sift_pg_base::zero::zero_slice(
+                    v.otag.add(old_cap as usize),
+                    (cap - old_cap) as usize,
+                );
             }
         }
         if !v.voff.is_null() {
@@ -523,8 +526,8 @@ pub unsafe fn sift_cbatch_set_ver(b: *mut SiftColBatchC, r: u32, xmin: u32, cmin
                 br.xmin = host_alloc(br.mcxt, rc * size_of::<u32>(), 4, true).cast::<u32>();
                 br.cmin = host_alloc(br.mcxt, rc * size_of::<u32>(), 4, true).cast::<u32>();
             } else {
-                ptr::write_bytes(br.xmin, 0, rc);
-                ptr::write_bytes(br.cmin, 0, rc);
+                sift_pg_base::zero::zero_slice(br.xmin, rc);
+                sift_pg_base::zero::zero_slice(br.cmin, rc);
             }
             br.hasver = true;
         }

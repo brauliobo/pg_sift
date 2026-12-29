@@ -22,7 +22,7 @@ use crate::scan::SIFT_GORD_PIN_MAX;
 use crate::store_run::sift_f1_att_leaf;
 use crate::store_run::zone::{sift_rs_f1_key_scan, sift_rs_f1_star_prunes};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
@@ -186,10 +186,10 @@ pub(crate) unsafe fn begin_walk(
         heap_att,
         typid: unsafe { (*sh.key.add(sh.lead as usize)).typid },
         collid,
-        bound: unsafe { MaybeUninit::zeroed().assume_init() },
+        bound: sift_pg_base::zero::FromZeros::new_zeroed(),
         bounded: Vec::new(),
         pinned: Vec::new(),
-        zone: unsafe { MaybeUninit::zeroed().assume_init() },
+        zone: sift_pg_base::zero::FromZeros::new_zeroed(),
         nzone: 0,
         att: [0; SIFT_AGG_MAX_KEYS],
         byval: [false; SIFT_AGG_MAX_KEYS],
@@ -234,7 +234,7 @@ pub(crate) unsafe fn begin_walk(
         };
         if qleaf >= 0 && (p.nzone as usize) < GORD_ZONE_TESTS {
             let idx = p.nzone as usize;
-            p.zone[idx] = unsafe { MaybeUninit::zeroed().assume_init() };
+            p.zone[idx] = sift_pg_base::zero::FromZeros::new_zeroed();
             p.zone[idx].col = qleaf;
             p.zone[idx].lo = i64::MIN;
             p.zone[idx].hi = i64::MAX;
@@ -493,7 +493,7 @@ pub(crate) unsafe fn finish_order(
     let next_chunk = next_chunk_p as usize;
     let is_table = index.is_null();
     let host = if is_table { heap } else { index };
-    let mut scan: SiftF1ScanC = unsafe { MaybeUninit::zeroed().assume_init() };
+    let mut scan: SiftF1ScanC = sift_pg_base::zero::FromZeros::new_zeroed();
     if !is_table {
         unsafe { sift_rs_f1_key_scan(index, keys, nkeys, spec_p.cast(), &mut scan) }?;
         unsafe { sift_rs_f1_star_prunes(index, star, &mut scan) }?;

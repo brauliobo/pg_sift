@@ -189,7 +189,7 @@ pub(crate) unsafe fn sift_rs_cseg_pre_census(
         let minmax =
             sp.minmax && sp.ndims > 0 && setting >= i32::from(SIFT_COL_FORMAT_MINMAX) && exact;
         let n = if sample > 0 { sample.min(s.nsb) } else { s.nsb };
-        ptr::write_bytes(c, 0, 1);
+        sift_pg_base::zero::zero_slice(c, 1);
         for k in 0..n {
             let u = (u64::from(k) * u64::from(s.nsb) / u64::from(n)) as u32;
             let (mut len, mut elen, mut ecube) = (0u32, 0u32, ptr::null());

@@ -372,7 +372,7 @@ unsafe fn postw_mem_alloc(mcxt: *mut HostMemCtx, len: usize) -> *mut u8 {
         );
         pw_check(st, &eb);
         let blob = raw.cast::<u8>();
-        ptr::write_bytes(blob.add(len), 0, SIFT_KERN_PAD);
+        sift_pg_base::guard::opt_slice_mut(blob.add(len), SIFT_KERN_PAD).fill(0);
         blob
     }
 }

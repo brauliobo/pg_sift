@@ -426,7 +426,7 @@ fn clear_job_err_locked(v: &CMaintFullView, db: u32, rel: u32, kind: u32) {
         let errs = sift_pg_base::guard::opt_slice_mut(v.job_errs, SIFT_MAINT_JOB_ERRS);
         for je in errs.iter_mut() {
             if je.sqlstate != 0 && je.db == db && je.rel == rel && je.kind == kind as u8 {
-                core::ptr::write_bytes(je as *mut CMaintJobErr, 0, 1);
+                sift_pg_base::zero::zero_slice(je as *mut CMaintJobErr, 1);
             }
         }
     }
@@ -464,7 +464,7 @@ pub unsafe fn sift_maint_note_job_err(
                     ((*v.job_errs_next).fetch_add(1, Ordering::Relaxed) as usize)
                         & (SIFT_MAINT_JOB_ERRS - 1)
                 });
-                core::ptr::write_bytes(&mut errs[slot] as *mut CMaintJobErr, 0, 1);
+                sift_pg_base::zero::zero_slice(&mut errs[slot] as *mut CMaintJobErr, 1);
                 errs[slot].db = db;
                 errs[slot].rel = rel;
                 errs[slot].kind = kind as u8;

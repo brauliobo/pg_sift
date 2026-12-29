@@ -255,7 +255,7 @@ unsafe fn colp_merge_impl(
         pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 6, i32s_2: 0, p0: next_p, u32s_0: 0)
             .try_run()?;
         ptr::copy_nonoverlapping(in_segs, in_dst, n as usize);
-        ptr::write_bytes(out.cast::<u8>(), 0, out_sz);
+        sift_pg_base::zero::zero_slice(out.cast::<u8>(), out_sz);
         let rln =
             pg_leaf!(ParallelWorker; i32s_0: 0, i32s_1: 2, p0: ldr, p1: index, i32s_2: nworkers)
                 .try_run()?;

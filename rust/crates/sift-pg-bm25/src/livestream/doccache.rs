@@ -155,7 +155,7 @@ unsafe fn sbdocs_build(
         e.dl = e_ptr.add(1).cast();
         e.dead = e.dl.add(dllen);
         ptr::copy_nonoverlapping(dm.row0, e.dl, dllen);
-        ptr::write_bytes(e.dead, 0, deadlen);
+        sift_pg_base::guard::opt_slice_mut(e.dead, deadlen).fill(0);
         if !ch.dirty || !sbdocs_mark_dead(seg, dm, sb, e, err)? {
             e.dead = ptr::null_mut();
         }
@@ -266,7 +266,11 @@ pub(super) unsafe fn docset_init_rs(
             set.buckets =
                 crate::host::host_alloc_typed::<*mut CSBDocs>(mcxt, n, false, false, err)?;
         }
-        ptr::write_bytes(set.buckets, 0, n);
+        sift_pg_base::guard::opt_slice_mut(
+            set.buckets.cast::<u8>(),
+            n * core::mem::size_of::<*mut CSBDocs>(),
+        )
+        .fill(0);
     }
     Ok(())
 }
@@ -279,7 +283,11 @@ pub(super) unsafe fn doccache_init_rs(
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        ptr::write_bytes(dc, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(
+            (dc as *mut CDocCache).cast::<u8>(),
+            core::mem::size_of::<CDocCache>(),
+        )
+        .fill(0);
         dc.seg = seg;
         dc.mcxt = if !shared.is_null() {
             (*shared).entries

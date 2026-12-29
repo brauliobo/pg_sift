@@ -121,7 +121,7 @@ pub unsafe extern "C" fn sift_cbatch_value(
         if b.is_null() || v.is_null() || col < 0 {
             return;
         }
-        ptr::write_bytes(v, 0, 1);
+        sift_pg_base::zero::zero_slice(v, 1);
         let br = &*b;
         let vals = &*br.col.add(col as usize);
         let (key, vr) = (*vals.key.add(slot as usize), &mut *v);
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_cbatch_row_free(row: *mut SiftColRowC) {
         }
         host_free(rr.elem);
         host_free(rr.val);
-        ptr::write_bytes(row, 0, 1);
+        sift_pg_base::zero::zero_slice(row, 1);
     }
 }
 fn copy_slot_inner(

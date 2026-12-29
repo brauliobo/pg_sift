@@ -281,7 +281,7 @@ fn ecur_order(c: &mut SiftEntCurC) -> bool {
 }
 fn ecur_open_runs(c: *mut SiftEntCurC, cxt: *mut HostMemCtx, run: *const SiftEntRunC, nrun: u32) {
     unsafe {
-        ptr::write_bytes(c, 0, 1);
+        sift_pg_base::zero::zero_slice(c, 1);
         let cr = &mut *c;
         cr.run = run;
         cr.nrun = nrun;
@@ -373,7 +373,7 @@ fn ecur_close(c: *mut SiftEntCurC) {
         if !blk.is_null() {
             host_free(blk);
         }
-        ptr::write_bytes(c, 0, 1);
+        sift_pg_base::zero::zero_slice(c, 1);
     }
 }
 fn eset_merge_runs(s: &mut SiftEntSetC, run: *const SiftEntRunC, k: u32) -> SiftEntRunC {
@@ -442,7 +442,7 @@ pub unsafe fn sift_eset_init(
         if s.is_null() {
             return;
         }
-        ptr::write_bytes(s, 0, 1);
+        sift_pg_base::zero::zero_slice(s, 1);
         let lim = f1_limit(c"eset_rows", SIFT_ESET_ROWS as i64).max(1) as u32;
         let sr = &mut *s;
         sr.cxt = cxt;
@@ -616,7 +616,7 @@ pub unsafe fn sift_eset_free(s: *mut SiftEntSetC) {
             host_free(sr.buf);
         }
         let (cxt, presort) = (sr.cxt, sr.presort);
-        ptr::write_bytes(s, 0, 1);
+        sift_pg_base::zero::zero_slice(s, 1);
         sr.cxt = cxt;
         sr.presort = presort;
     }
@@ -630,7 +630,7 @@ pub unsafe fn sift_esrc_open(
         if r.is_null() || vals.is_null() {
             return;
         }
-        ptr::write_bytes(r, 0, 1);
+        sift_pg_base::zero::zero_slice(r, 1);
         let (rr, vr) = (&mut *r, &*vals);
         rr.vals = vals;
         rr.nulls = nulls;

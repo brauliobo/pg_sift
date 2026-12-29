@@ -151,9 +151,8 @@ pub unsafe extern "C" fn sift_cache_lru_enter(
             dlist_delete(ptr::addr_of_mut!((*node_of(c, entry.cast())).lru));
         }
         if c.entrysize > c.keysize {
-            ptr::write_bytes(
+            sift_pg_base::zero::zero_slice(
                 entry.cast::<u8>().add(c.keysize),
-                0,
                 c.entrysize - c.keysize,
             );
         }

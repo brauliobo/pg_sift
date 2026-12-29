@@ -692,8 +692,8 @@ pub(crate) fn path_stats_rs(
     let schema = unsafe { (*l).schema };
     let nc = unsafe { rd_at::<c_int>(schema, col_off::SCHEMA_NCOLS).max(0) as usize };
     unsafe {
-        ptr::write_bytes(wovf, 0, nc);
-        ptr::write_bytes(wjnull, 0, nc);
+        sift_pg_base::zero::zero_slice(wovf, nc);
+        sift_pg_base::zero::zero_slice(wjnull, nc);
     }
     if unsafe { (*l).shred.is_null() } {
         for i in 0..nc {

@@ -552,7 +552,7 @@ unsafe fn cur_zero_head(
 ) {
     unsafe {
         let head_len = core::mem::offset_of!(SiftCur, u);
-        ptr::write_bytes(c.cast::<u8>(), 0, head_len);
+        sift_pg_base::guard::opt_slice_mut(c.cast::<u8>(), head_len).fill(0);
         (*c).seek = seek_fn;
         (*c).buf = buf;
         (*c).ub1 = 255;

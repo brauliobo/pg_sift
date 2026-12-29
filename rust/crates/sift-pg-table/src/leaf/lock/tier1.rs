@@ -91,7 +91,13 @@ pub fn fi_coarse_conflicts(want: CEscModes, held_mode: u32) -> bool {
 }
 /* ---- Lock-row helpers ---- */
 pub unsafe fn lrow_tmfd_zero(tmfd: *mut CTmFailureData) {
-    unsafe { ptr::write_bytes(tmfd, 0, 1) };
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut(
+            tmfd.cast::<u8>(),
+            core::mem::size_of::<CTmFailureData>(),
+        )
+        .fill(0)
+    };
 }
 pub(crate) unsafe fn lrow_tmfd_set_upd_del(tmfd: *mut CTmFailureData, tid: u64, xmax: u32) {
     let t = unsafe { &mut *tmfd };

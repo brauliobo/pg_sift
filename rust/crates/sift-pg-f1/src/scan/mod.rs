@@ -63,7 +63,7 @@ pub unsafe fn set_ones(bits: *mut u64, n: u32) {
     let full = (n / 64) as usize;
     unsafe {
         if full > 0 {
-            core::ptr::write_bytes(bits, 0xFF, full);
+            sift_pg_base::zero::fill_bytes(bits, 0xFF, full);
         }
         let rem = n % 64;
         if rem != 0 {

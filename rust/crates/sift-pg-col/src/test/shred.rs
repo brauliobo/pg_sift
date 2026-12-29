@@ -306,7 +306,7 @@ pub unsafe fn sift_rs_test_shred_recheck(
             let mut rc = ptr::null_mut();
             sift_rs_shred_recheck_create(cur, spec, &mut rc)?;
             let ncols = (*spec).ncols as usize;
-            ptr::write_bytes((*rc).col, mode_byte, ncols);
+            sift_pg_base::guard::opt_slice_mut((*rc).col.cast::<u8>(), ncols).fill(mode_byte);
             let rsi = crate::pg_prim::init_srf(fcinfo)?;
             sift_shred_recheck_begin(rc);
             sift_rs_shred_begin(sh)?;

@@ -257,7 +257,7 @@ pub unsafe extern "C" fn wbuf_put_piece(
         }
         let pad = size - size_of::<SiftColRecHeadC>() - len;
         if pad > 0 {
-            ptr::write_bytes(dst.add(len), 0, pad);
+            sift_pg_base::zero::zero_slice(dst.add(len), pad);
         }
         if (flags & SIFT_COLR_CONT) == 0 {
             (*(data as *mut SiftLanePageHeadC)).nrecs += 1;

@@ -246,7 +246,7 @@ fn count_rows(w: &mut ColSegWriter, b: &SiftColBatchC) {
                 } else {
                     host_realloc(a.rows.cast(), (cap as usize) * size_of::<u32>()).cast()
                 };
-                ptr::write_bytes(a.rows.add(a.cap as usize), 0, (cap - a.cap) as usize);
+                sift_pg_base::zero::zero_slice(a.rows.add(a.cap as usize), (cap - a.cap) as usize);
                 a.cap = cap;
             }
             let dmap = *w.dictmap.add(c);
@@ -315,7 +315,7 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
                 host_realloc(w.pmask.cast(), cap * SIFT_PAGEMASK_WORDS * size_of::<u64>()).cast();
             w.sbdir = host_realloc(w.sbdir.cast(), cap * size_of::<SiftColSBRefC>()).cast();
             w.vunit = host_realloc(w.vunit.cast(), cap * size_of::<VersUnitC>()).cast();
-            ptr::write_bytes(w.vunit.add(old_cap), 0, cap - old_cap);
+            sift_pg_base::zero::zero_slice(w.vunit.add(old_cap), cap - old_cap);
         }
         let dict_max = f1_limit(c"dict_bytes", SIFT_COL_DICT_MAX_BYTES).max(0) as usize;
         for (c, &dptr) in sift_pg_base::guard::opt_slice(w.dict, ncols)
@@ -348,7 +348,7 @@ fn colw_add_inner(w: &mut ColSegWriter, b: &SiftColBatchC) -> Result<(), SiftErr
         let pm_dst = w.pmask.add((w.nsb as usize) * SIFT_PAGEMASK_WORDS);
         let head_src = w.buf.data.cast::<u8>().add(start + 4 * size_of::<u32>());
         if b.keyed {
-            ptr::write_bytes(pm_dst, 0, SIFT_PAGEMASK_WORDS);
+            sift_pg_base::zero::zero_slice(pm_dst, SIFT_PAGEMASK_WORDS);
             ptr::copy_nonoverlapping(head_src, pm_dst.cast::<u8>(), 2 * size_of::<u32>());
         } else {
             ptr::copy_nonoverlapping(

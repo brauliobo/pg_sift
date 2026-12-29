@@ -22,7 +22,7 @@ use crate::root::pg_callbacks::{list_len, list_nth_ptr, palloc_cur, rel_meta_inf
 use crate::root::scan_sample_exports::sift_rs_eng_pred_cmp_op_name;
 use crate::store_run::{sift_f1_att_leaf, sift_f1_reader_of};
 use core::ffi::{c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::ffi::CSiftI128;
 use sift_abi::pg::{
@@ -125,7 +125,7 @@ unsafe fn leaf_pred_of(
     clause: *mut sift_abi::PgNode,
     p: &mut SiftF1PredC,
 ) -> Result<bool, SiftError> {
-    *p = unsafe { MaybeUninit::zeroed().assume_init() };
+    *p = sift_pg_base::zero::FromZeros::new_zeroed();
     let ni = unsafe { pg::inspect_node(clause.cast()) }.unwrap_or_default();
     let tag = ni.0;
     if tag == TAG_NULL_TEST {
@@ -279,7 +279,7 @@ unsafe fn cal_pred_of(
                 cells,
             };
         }
-        *p = MaybeUninit::zeroed().assume_init();
+        *p = sift_pg_base::zero::FromZeros::new_zeroed();
         p.kind = F1P_CAL;
         p.leaf = (*l).id;
         p.cal = ct.cast();
@@ -332,7 +332,7 @@ pub(crate) unsafe fn sift_f1_line_acc(
 ) -> bool {
     unsafe {
         let o = &mut *out;
-        *o = MaybeUninit::zeroed().assume_init();
+        *o = AggAccC::default();
         o.n = n;
         if n == 0 {
             return true;
@@ -463,7 +463,7 @@ unsafe fn compound_pred(
     unsafe {
         let n = list_len(args) as usize;
         let kids = (palloc_cur(n.max(1) * size_of::<SiftF1PredC>(), true)?).cast::<SiftF1PredC>();
-        *p = MaybeUninit::zeroed().assume_init();
+        *p = sift_pg_base::zero::FromZeros::new_zeroed();
         p.kind = kind;
         p.kid = kids;
         for i in 0..n {

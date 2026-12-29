@@ -215,7 +215,7 @@ pub unsafe fn sift_cpagg_rollup_decode_need(
         if s.is_null() || r.is_null() {
             return false;
         }
-        ptr::write_bytes(r, 0, 1);
+        sift_pg_base::zero::zero_slice(r, 1);
         let rr = &mut *r;
         rr.list = -1;
         if blob.is_empty() || len == 0 {
@@ -469,7 +469,7 @@ pub unsafe fn sift_cpagg_rollup_dim(
         let Some(j) = (0..(rr.ndims as usize)).find(|&i| i32::from(rr.dim[i]) == leaf) else {
             return false;
         };
-        ptr::write_bytes(out, 0, 1);
+        sift_pg_base::zero::zero_slice(out, 1);
         let o = &mut *out;
         o.leaf = leaf;
         o.nmeas = rr.nmeas;

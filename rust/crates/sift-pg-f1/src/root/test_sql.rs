@@ -18,7 +18,6 @@ use crate::seg::zone_prune::sift_rs_cseg_zone;
 use crate::table::col::dict::SiftColValueC;
 use crate::track::SiftTombC;
 use core::ffi::{c_char, c_int};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::format::{SIFT_BOUND_COMPS, SIFT_OFFMASK_WORDS, SIFT_SEG_IMMUTABLE};
 use sift_abi::pg::FROZEN_XID;
@@ -362,30 +361,27 @@ pub unsafe fn sift_rs_test_part_bounds(
         let nparts = np.max(0) as usize;
         for k in 0..nparts {
             let pk = &*parts.add(k);
-            let mut lo = MaybeUninit::<SiftBound>::zeroed();
-            let mut next = MaybeUninit::<SiftBound>::zeroed();
+            let mut lo = <SiftBound as sift_pg_base::zero::FromZeros>::new_zeroed();
+            let mut next = <SiftBound as sift_pg_base::zero::FromZeros>::new_zeroed();
             let has_next = k + 1 < nparts;
-            let lo_ok = sift_bound_unpack(pk.lo.as_ptr(), lo.as_mut_ptr());
-            let next_ok = !has_next || {
-                sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), next.as_mut_ptr())
-            };
+            let lo_ok = sift_bound_unpack(pk.lo.as_ptr(), &mut lo);
+            let next_ok =
+                !has_next || { sift_bound_unpack((*parts.add(k + 1)).lo.as_ptr(), &mut next) };
             if !lo_ok || !next_ok {
                 return Err(SiftError::invariant(
                     "sift test: the bound of a partition is no bound",
                 ));
             }
-            let lo_v = lo.assume_init();
             let (mut from_lo, mut below_next) = (true, true);
             for e in pk.first..(pk.first + pk.n) {
                 with_open_seg(index, segs.add(e as usize), mcxt, |seg| {
                     let mut ok2 = false;
-                    let ok1 = host_out(false, |ok1, eb| {
-                        rows_within(seg, &lo_v, ptr::null(), ok1, eb)
-                    })?;
+                    let ok1 =
+                        host_out(false, |ok1, eb| rows_within(seg, &lo, ptr::null(), ok1, eb))?;
                     (host_result!(rows_within(
                         seg,
                         ptr::null(),
-                        if has_next { next.as_ptr() } else { ptr::null() },
+                        if has_next { &next } else { ptr::null() },
                         &mut ok2
                     )))?;
                     from_lo &= ok1;
@@ -396,7 +392,7 @@ pub unsafe fn sift_rs_test_part_bounds(
             let mut text = String::new();
             for c in 0..(SIFT_BOUND_COMPS as u32) {
                 let mut key = 0i64;
-                let kind = sift_bound_comp(&lo_v, c, &mut key);
+                let kind = sift_bound_comp(&lo, c, &mut key);
                 if kind == SiftComp::None {
                     break;
                 }
@@ -415,7 +411,7 @@ pub unsafe fn sift_rs_test_part_bounds(
                 [
                     pk.first as usize,
                     pk.n as usize,
-                    usize::from(lo_v.len == 0),
+                    usize::from(lo.len == 0),
                     usize::from(from_lo),
                     usize::from(below_next),
                     td,

@@ -244,11 +244,11 @@ pub unsafe fn ovf_hash_rebuild(area: *mut sift_abi::PgDsaArea, r: &mut COvfRoot,
     r.hash_full = 0;
     unsafe {
         for p in 0..new_pages {
-            ptr::write_bytes(
-                dsa_addr::<COvfHashPage>(area, r.hash_pages[p as usize]),
-                0,
-                1,
-            );
+            sift_pg_base::guard::opt_slice_mut(
+                dsa_addr::<COvfHashPage>(area, r.hash_pages[p as usize]).cast::<u8>(),
+                core::mem::size_of::<COvfHashPage>(),
+            )
+            .fill(0);
         }
         for cid in 0..r.nchunks {
             let c = root_chunk(area, r, cid);
@@ -365,7 +365,8 @@ pub fn in_table_ptr(v: &CStripeView, e: *const RowLockEntry) -> bool {
 #[inline]
 pub unsafe fn reset_tagged(e: *mut RowLockEntry, tag: *mut u8, k: &RowLockKey) {
     unsafe {
-        ptr::write_bytes(e, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(e.cast::<u8>(), core::mem::size_of::<RowLockEntry>())
+            .fill(0);
         (*e).key = *k;
         *tag = rowlock_tag(k);
     }

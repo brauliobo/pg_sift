@@ -460,7 +460,7 @@ unsafe fn post_open_mode(
                 pg_post_stat(4, (len + SIFT_KERN_PAD) as u64);
                 let rst = post_read_status(sr, (*info).post_off, len, blob, &mut eb);
                 check_r3(rst, &eb);
-                ptr::write_bytes(blob.add(len), 0, SIFT_KERN_PAD);
+                sift_pg_base::guard::opt_slice_mut(blob.add(len), SIFT_KERN_PAD).fill(0);
             }
         }
         let c = post_attach(info, mcxt, blob, sr, mode == PostOpenMode::Verified);

@@ -617,7 +617,7 @@ pub(crate) unsafe fn cseg_prune_sets_impl(
             if memo.is_null() {
                 let slot = or.mnext as usize;
                 memo = or.memo.add(slot * nsb);
-                ptr::write_bytes(memo, 0, nsb);
+                sift_pg_base::zero::zero_slice(memo, nsb);
                 or.mlo[slot] = t.lo;
                 or.mhi[slot] = t.hi;
                 or.mnext = ((slot + 1) % SET_MEMO_N) as i32;

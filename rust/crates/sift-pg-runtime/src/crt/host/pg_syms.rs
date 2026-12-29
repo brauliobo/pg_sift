@@ -340,7 +340,7 @@ pub unsafe fn sift_db_has_extension() -> bool {
 pub(crate) unsafe fn sift_page_init_data(page: *mut u8, ptype: u16, gen_id: u64) {
     unsafe {
         let b = page.cast::<u8>();
-        core::ptr::write_bytes(b, 0, 8192);
+        sift_pg_base::zero::zero_slice(b, 8192);
         b.add(12).cast::<u16>().write_unaligned(24);
         b.add(14).cast::<u16>().write_unaligned(8176);
         b.add(16).cast::<u16>().write_unaligned(8176);

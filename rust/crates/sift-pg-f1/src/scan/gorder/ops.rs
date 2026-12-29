@@ -692,7 +692,7 @@ unsafe fn unit_values(
                 &v, col, &mut c, &mut has, err,
             ))?;
             if !has {
-                ptr::write_bytes(st_arr, 2, m as usize);
+                sift_pg_base::zero::fill_bytes(st_arr, 2, m as usize);
             } else {
                 if c.n != v.nrows {
                     return Ok(false);
@@ -729,7 +729,7 @@ pub unsafe fn sift_rs_col_gorder_values(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        ptr::write_bytes(st_arr, 0, n as usize);
+        sift_pg_base::zero::zero_slice(st_arr, n as usize);
         let n1 = (n as usize).max(1);
         let mut pr_p = ptr::null_mut();
         let mut uv_p = ptr::null_mut();

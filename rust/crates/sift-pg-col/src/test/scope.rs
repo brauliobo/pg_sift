@@ -477,43 +477,35 @@ fn run_tomb_ops(
                     sift_rs_col_begin_zones(src.cast(), ptr::null(), 0, ptr::null(), 0, 0, u32::MAX)
                 }?;
                 let (mut unit, mut uv) = (
-                    core::mem::MaybeUninit::new(<SiftColUnitC as FromZeros>::new_zeroed()),
-                    core::mem::MaybeUninit::new(<SiftCUnitViewC as FromZeros>::new_zeroed()),
+                    <SiftColUnitC as FromZeros>::new_zeroed(),
+                    <SiftCUnitViewC as FromZeros>::new_zeroed(),
                 );
                 while {
                     let mut more = false;
-                    unsafe {
-                        host_result!(sift_rs_col_next(src.cast(), unit.as_mut_ptr(), &mut more))
-                    }?;
+                    unsafe { host_result!(sift_rs_col_next(src.cast(), &mut unit, &mut more)) }?;
                     more
                 } {
-                    let uref = unsafe { unit.assume_init_ref() };
                     let (mut seg, mut u) = (ptr::null_mut::<SiftColSegmentC>(), 0u32);
-                    if !unsafe { sift_col_unit_stored(uref, &mut seg, &mut u) } {
+                    if !unsafe { sift_col_unit_stored(&unit, &mut seg, &mut u) } {
                         continue;
                     }
                     let mut ok = false;
-                    unsafe {
-                        host_result!(sift_rs_cseg_unit_view(seg, u, uv.as_mut_ptr(), &mut ok))
-                    }?;
+                    unsafe { host_result!(sift_rs_cseg_unit_view(seg, u, &mut uv, &mut ok)) }?;
                     if !ok {
                         continue;
                     }
                     unsafe {
-                        host_result!(testing::sift_cm_test_keyed_load(uv.as_mut_ptr().cast()))
+                        host_result!(testing::sift_cm_test_keyed_load((&raw mut uv).cast()))
                     }?;
-                    let (v_keyed, v_nrows, v_npages) = {
-                        let vref = unsafe { uv.assume_init_ref() };
-                        (vref.keyed, vref.nrows, vref.npages)
-                    };
+                    let (v_keyed, v_nrows, v_npages) = (uv.keyed, uv.nrows, uv.npages);
                     let (mut pa, mut po, mut tm) = (0u32, 0u32, 0u32);
                     for p in 0..v_npages {
                         let mut offmask = [0u64; SIFT_OFFMASK_WORDS];
                         let pc_res = unsafe {
                             host_out(Default::default(), |pc_res, eb| {
                                 testing::sift_cm_test_unit_page(
-                                    uv.as_mut_ptr().cast(),
-                                    u64::from(uref.sb),
+                                    (&raw mut uv).cast(),
+                                    u64::from(unit.sb),
                                     i64::from(p),
                                     offmask.as_mut_ptr().cast(),
                                     pc_res,
@@ -549,7 +541,7 @@ fn run_tomb_ops(
                     }
                     let d = [
                         unsafe { (*seg).entry.seg_gen } as usize,
-                        uref.sb as usize,
+                        unit.sb as usize,
                         usize::from(v_keyed),
                         v_nrows as usize,
                         v_npages as usize,

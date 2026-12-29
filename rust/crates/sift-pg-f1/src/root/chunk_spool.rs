@@ -435,7 +435,7 @@ impl ChunkSpoolIo for SpoolIo<'_> {
                 p.scratch.data.cast(),
                 len as usize
             ))?;
-            ptr::write_bytes(p.scratch.data.add(len as usize), 0, SIFT_COL_PAD);
+            sift_pg_base::zero::zero_slice(p.scratch.data.add(len as usize), SIFT_COL_PAD);
             let mut view = SiftCUnitViewC::default();
             if !sift_cunit_parse(p.scratch.data.cast(), len, p.sc, &raw mut view) {
                 return Err(SiftError::invariant(

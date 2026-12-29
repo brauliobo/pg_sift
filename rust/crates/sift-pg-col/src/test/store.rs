@@ -27,7 +27,6 @@ use crate::test::shred::{
     DynJsonbBatch, DynJsonbProbe, sift_rs_test_dyn_jsonb_roundtrip, sift_rs_test_shred_count_vals,
 };
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::guard::host_out;
@@ -675,13 +674,13 @@ pub(super) fn next_stored_unit(
 ) -> Result<Option<(*mut c_void, u32)>, SiftError> {
     let ts = unsafe { &*scan };
     loop {
-        let mut unit = MaybeUninit::<SiftColUnitC>::zeroed();
-        if !next_unit(ts, unsafe { unit.assume_init_mut() })? {
+        let mut unit = <SiftColUnitC as sift_pg_base::zero::FromZeros>::new_zeroed();
+        if !next_unit(ts, &mut unit)? {
             return Ok(None);
         }
         let mut segment = ptr::null_mut();
         let mut number = 0;
-        if unsafe { sift_col_unit_stored(unit.as_ptr(), &mut segment, &mut number) } {
+        if unsafe { sift_col_unit_stored(&unit, &mut segment, &mut number) } {
             return Ok(Some((segment.cast(), number)));
         }
     }

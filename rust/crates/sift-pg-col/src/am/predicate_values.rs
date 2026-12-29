@@ -29,7 +29,7 @@ pub unsafe fn sift_r3_pred_key_value_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        ptr::write_bytes(out_v, 0, 1);
+        *out_v = sift_pg_base::zero::FromZeros::new_zeroed();
         let v = &mut *out_v;
         match argtype {
             INT2OID => v.v.i = d as i16 as i64,
@@ -67,7 +67,11 @@ pub unsafe fn sift_r3_pred_key_value_try(
                         err,
                     ));
                     ptr::copy_nonoverlapping(s.cast::<u8>(), buf.cast::<u8>(), len as usize);
-                    ptr::write_bytes(buf.cast::<u8>().add(len as usize), b' ', pad as usize);
+                    sift_pg_base::guard::opt_slice_mut(
+                        buf.cast::<u8>().add(len as usize),
+                        pad as usize,
+                    )
+                    .fill(b' ');
                     s = buf.cast();
                     len += pad;
                 }

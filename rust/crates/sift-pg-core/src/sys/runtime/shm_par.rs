@@ -46,7 +46,7 @@ pub(crate) unsafe fn arena_alloc_raw(arena: &mut CShmArena, n: usize, align: usi
 pub(crate) unsafe fn arena_alloc0_raw(a: *mut CShmArena, n: usize, align: usize) -> *mut u8 {
     let p = unsafe { arena_alloc_raw(&mut *a, n, align) };
     if !p.is_null() && n > 0 {
-        unsafe { ptr::write_bytes(p, 0, n) };
+        unsafe { sift_pg_base::guard::opt_slice_mut(p, n).fill(0) };
     }
     p
 }
@@ -125,7 +125,7 @@ pub unsafe extern "C" fn sift_err_fill(
         return;
     }
     unsafe {
-        ptr::write_bytes(err, 0, 1);
+        *err = sift_pg_base::zero::FromZeros::new_zeroed();
         (*err).code = code;
         (*err).arg0 = arg0;
         (*err).arg1 = arg1;
@@ -475,6 +475,7 @@ pub struct CRadixOut {
     pub fill: [u8; RADIX_PARTS],
     pub line: [CRadixLine; RADIX_PARTS],
 }
+sift_pg_base::from_zeros!(CRadixOut);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct CRadixMark {
@@ -552,7 +553,7 @@ pub unsafe extern "C" fn sift_radix_init(o: *mut CRadixOut, a: *mut CShmArena) {
         return;
     }
     unsafe {
-        ptr::write_bytes(o, 0, 1);
+        *o = sift_pg_base::zero::FromZeros::new_zeroed();
         (*o).arena = a;
         let scaled = (*a).cap / (RADIX_PARTS * 8);
         let clamped = scaled

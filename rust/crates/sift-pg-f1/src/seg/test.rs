@@ -65,7 +65,7 @@ unsafe fn test_sets_like_span(
         let sh: SetsHeaderC = crate::seg::sets::seg_read_struct(seg, base_off)?;
         let map: *mut u8 = host_alloc(ptr::null_mut(), sec_len as usize, 1, true).cast();
         let hdr_len = size_of::<SetsHeaderC>() + (sh.nleaves as usize) * size_of::<SetsLeafC>();
-        ptr::write_bytes(map, 2, hdr_len);
+        sift_pg_base::zero::fill_bytes(map, 2, hdr_len);
         let dir_bytes = ((s.nsb as usize) + 1) * size_of::<u64>();
         for c in 0..ncols {
             let ci = c as i32;
@@ -77,8 +77,8 @@ unsafe fn test_sets_like_span(
                 continue;
             };
             let dir = (meta.dir_off - rel_off) as usize;
-            ptr::write_bytes(map.add(dir), 2, dir_bytes);
-            ptr::write_bytes(map.add(dir + dir_bytes), 1, meta.bytes as usize);
+            sift_pg_base::zero::fill_bytes(map.add(dir), 2, dir_bytes);
+            sift_pg_base::zero::fill_bytes(map.add(dir + dir_bytes), 1, meta.bytes as usize);
             for u in 0..s.nsb {
                 match kind {
                     TestSpanKind::Runs => {
@@ -92,7 +92,7 @@ unsafe fn test_sets_like_span(
                         };
                         let mut at = 0u64;
                         if crate::seg::sets::cseg_run_impl(seg, ci, u, &mut r, &mut at)? {
-                            ptr::write_bytes(
+                            sift_pg_base::zero::fill_bytes(
                                 map.add((at - base_off) as usize),
                                 2,
                                 SIFT_CRUN_HDR as usize,
@@ -107,7 +107,7 @@ unsafe fn test_sets_like_span(
                                 seg,
                                 base_off + (dir as u64) + u64::from(u) * 8,
                             )?;
-                            ptr::write_bytes(
+                            sift_pg_base::zero::fill_bytes(
                                 map.add(dir + dir_bytes + (o as usize)),
                                 2,
                                 SIFT_CSET_HDR,
@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
             return Ok(());
         }
         let map: *mut u8 = host_alloc(ptr::null_mut(), sec_len as usize, 1, false).cast();
-        ptr::write_bytes(map, 1, sec_len as usize);
+        sift_pg_base::zero::fill_bytes(map, 1, sec_len as usize);
         let cur = sift_r3_mcxt_current();
         let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| {
             sift_r3_mcxt_create(cur, c"key table damage map".as_ptr(), true, cx, eb)
@@ -180,7 +180,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_ktab_span(
                         "The key table at {at} of the section is malformed."
                     )));
                 }
-                ptr::write_bytes(map.add(at), 2, 16);
+                sift_pg_base::zero::fill_bytes(map.add(at), 2, 16);
                 at += n as usize;
             }
             Ok(())
@@ -226,13 +226,13 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
         } else {
             16
         };
-        ptr::write_bytes(map.add(hat as usize), 2, 16);
-        ptr::write_bytes(
+        sift_pg_base::zero::fill_bytes(map.add(hat as usize), 2, 16);
+        sift_pg_base::zero::fill_bytes(
             map.add(rec_off as usize),
             2,
             (hdr[2] as usize) * (SIFT_CPOINT_RECLEN as usize),
         );
-        ptr::write_bytes(map.add((sec_len as usize) - 16), 2, 16);
+        sift_pg_base::zero::fill_bytes(map.add((sec_len as usize) - 16), 2, 16);
         let ncols = (*s.schema).ncols as usize;
         for p in sift_pg_base::guard::opt_slice(pl, ncols) {
             if p.nslots > 0 {
@@ -241,7 +241,7 @@ pub(crate) unsafe fn sift_rs_cseg_test_point_span(
                 } else {
                     (p.nslots as usize) * 8 + (p.words as usize) * 4
                 };
-                ptr::write_bytes(map.add((p.at - base_off) as usize), 1, bytes);
+                sift_pg_base::zero::fill_bytes(map.add((p.at - base_off) as usize), 1, bytes);
             }
         }
         *off = base_off;

@@ -157,7 +157,7 @@ pub(crate) unsafe fn sift_maint_slot_free(m: *mut sift_abi::HostMaintTable, i: i
     unsafe {
         let v = fetch_full_view(m);
         hash_remove(&v, i);
-        core::ptr::write_bytes(v.slot.add(iu), 0, 1);
+        sift_pg_base::zero::zero_slice(v.slot.add(iu), 1);
         *v.cursor.add(iu) = CMaintCursor::default();
         *v.unsettled_horizon.add(iu) = 0;
         *v.tally.add(iu) = CMaintTally::default();

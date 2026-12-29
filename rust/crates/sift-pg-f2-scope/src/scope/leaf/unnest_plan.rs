@@ -13,7 +13,7 @@ use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::leaf::node_view;
 pub(crate) unsafe fn u_pg_node_unpack(n: *const c_void, strip_relabel: bool, o: &mut CUNodeInfo) {
-    unsafe { ptr::write_bytes(o, 0, 1) };
+    *o = sift_pg_base::zero::FromZeros::new_zeroed();
     let a = unsafe { node_view(n.cast_mut().cast(), strip_relabel) };
     let ov = &mut *o;
     ov.kind = a.kind;

@@ -189,8 +189,8 @@ pub unsafe fn sift_rs_cseg_ver_unit(
                 return Ok(());
             }
         }
-        ptr::write_bytes(xmin, 0, n as usize);
-        ptr::write_bytes(cmin, 0, n as usize);
+        sift_pg_base::zero::zero_slice(xmin, n as usize);
+        sift_pg_base::zero::zero_slice(cmin, n as usize);
         Ok(())
     }
 }

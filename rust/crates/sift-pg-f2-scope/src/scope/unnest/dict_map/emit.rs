@@ -166,7 +166,7 @@ fn gather_elem0_sv(u: &mut CUnRun, dm: &UnDictMapState, m: u32) {
             (*u.em.out_data.add(slot0)).cast::<CSiftStrView>(),
             *u.em.out_valid.add(slot0),
         );
-        ptr::write_bytes(valid, 0, VEC_WORDS);
+        sift_pg_base::guard::opt_slice_mut(valid, VEC_WORDS).fill(0);
         let mut all_valid = true;
         for i in 0..(m as usize) {
             let code = dm.codes_out[i];

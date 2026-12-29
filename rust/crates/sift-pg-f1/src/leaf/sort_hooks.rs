@@ -175,7 +175,7 @@ pub(crate) unsafe fn sift_r3_sort_row_scope_patch(
                 continue;
             }
             if id as i32 == scope_leaf {
-                ptr::write_bytes(vals.add(id), 0, 1);
+                sift_pg_base::zero::zero_slice(vals.add(id), 1);
                 (*vals.add(id)).tag = SIFT_COLTAG_UNKNOWN;
                 (*vals.add(id)).v = key as usize;
             } else if !kept.is_null()
@@ -183,7 +183,7 @@ pub(crate) unsafe fn sift_r3_sort_row_scope_patch(
                 && col.kind != SIFT_COLK_GROUP
                 && col.store != SIFT_COLS_VAR
             {
-                ptr::write_bytes(vals.add(id), 0, 1);
+                sift_pg_base::zero::zero_slice(vals.add(id), 1);
                 (*vals.add(id)).tag = SIFT_COLTAG_UNKNOWN;
                 (*vals.add(id)).isnull = true;
             }

@@ -488,7 +488,7 @@ pub(crate) unsafe fn ordm_open_from_impl(
         crate::leaf::pg::memory_context_register_reset_callback(g.cast(), cxt.cast());
         for i in 0..n {
             let c = crate::common::alloc_in_typed::<OrdMergeCurC>(cxt, 1, &mut *err)?;
-            ptr::write_bytes(c as *mut u8, 0, offset_of!(OrdMergeCurC, str_buf));
+            sift_pg_base::zero::zero_slice(c as *mut u8, offset_of!(OrdMergeCurC, str_buf));
             (*c).src = i;
             (*c).skey = -1;
             let mut has = false;

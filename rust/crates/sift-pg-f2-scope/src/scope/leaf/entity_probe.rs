@@ -529,8 +529,8 @@ pub(crate) unsafe fn slot_step(
             unsafe { sl.call(err) };
             let n = sl.index0 as usize;
             unsafe {
-                ptr::write_bytes(sl.arg1.cast::<bool>(), 1, n);
-                ptr::write_bytes(sl.arg0.cast::<Datum>(), 0, n);
+                sift_pg_base::guard::opt_slice_mut(sl.arg1.cast::<u8>(), n).fill(1);
+                sift_pg_base::guard::opt_slice_mut(sl.arg0.cast::<Datum>(), n).fill(0);
             }
             SiftStatus::Ok
         } else if i1 != 0 {

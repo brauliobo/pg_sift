@@ -29,7 +29,7 @@ use crate::crt::host::{memory_transactions, pg};
 use core::cell::Cell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::sync::atomic::AtomicU64;
-use core::{mem, ptr};
+use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_pg_base::guard;
 static WORKER_SLOTS_FALLBACK: CWorkerSlotsLocal = CWorkerSlotsLocal {
@@ -42,10 +42,10 @@ sift_pg_base::pg_backend_local! {
     static HOR_CBS_DONE: Cell<bool> = const { Cell::new(false) };
 }
 unsafe extern "C" fn worker_slots_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe { ptr::write_bytes(ptr.cast::<u8>(), 0, SIFT_MAINT_MAX_WORKERS * 8) };
+    unsafe { sift_pg_base::zero::zero_slice(ptr.cast::<u8>(), SIFT_MAINT_MAX_WORKERS * 8) };
 }
 unsafe extern "C" fn worker_refused_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe { ptr::write_bytes(ptr.cast::<u8>(), 0, SIFT_NJOBS * 8) };
+    unsafe { sift_pg_base::zero::zero_slice(ptr.cast::<u8>(), SIFT_NJOBS * 8) };
 }
 #[inline]
 unsafe fn mcxt_alloc_or_zero(cx: *mut sift_abi::HostMemCtx) -> usize {
@@ -147,9 +147,10 @@ pub(crate) unsafe fn census_sample(p0: *const u8, i0: i64) -> u64 {
             db: *const c_char,
         }
         let out = &mut *p0.cast_mut().cast::<CSample>();
-        let mut ru = mem::MaybeUninit::<crate::crt::host::pg_syms::CRusage>::zeroed();
-        out.hwm = if getrusage(0, ru.as_mut_ptr()) == 0 {
-            ru.assume_init().ru_maxrss
+        let mut ru =
+            <crate::crt::host::pg_syms::CRusage as sift_pg_base::zero::FromZeros>::new_zeroed();
+        out.hwm = if getrusage(0, &mut ru) == 0 {
+            ru.ru_maxrss
         } else {
             0
         };

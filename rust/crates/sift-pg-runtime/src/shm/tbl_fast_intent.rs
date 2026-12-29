@@ -37,11 +37,11 @@ unsafe fn store_loc_relaxed(p: *mut RelFileLocator, loc: RelFileLocator) {
     }
 }
 unsafe fn layout_view(s: *mut CSiftRowLockShmLayout) -> CFastLayoutView {
-    let mut v = core::mem::MaybeUninit::<CFastLayoutView>::zeroed();
+    let mut v = <CFastLayoutView as sift_pg_base::zero::FromZeros>::new_zeroed();
     unsafe {
-        sift_fi_host_view(s, v.as_mut_ptr());
-        v.assume_init()
+        sift_fi_host_view(s, &mut v);
     }
+    v
 }
 #[inline]
 unsafe fn stripe_of(loc: *const RelFileLocator, part_id: u64) -> usize {

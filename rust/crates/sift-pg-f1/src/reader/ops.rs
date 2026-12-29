@@ -25,7 +25,7 @@ pub(crate) unsafe fn sift_rs_f1_idx_read(
             let (m, codes) = (w.n as usize, buf.data as *mut u32);
             ptr::copy_nonoverlapping(w.codes, codes, m);
             ptr::copy_nonoverlapping(w.isnull, buf.isnull, m);
-            ptr::write_bytes(codes.add(m), 0, SIFT_SRC_PAD);
+            sift_pg_base::zero::zero_slice(codes.add(m), SIFT_SRC_PAD);
             *vec = SiftSrcVecC {
                 data: codes.cast(),
                 isnull: if w.has_null { buf.isnull } else { ptr::null() },

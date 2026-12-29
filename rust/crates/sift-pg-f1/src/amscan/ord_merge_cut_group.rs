@@ -453,7 +453,7 @@ unsafe fn text_skip(
         let ord = ord_p as *mut c_int;
         let body = (|| -> Result<bool, SiftStatus> {
             if !resume {
-                ptr::write_bytes(clo, 0, ncur);
+                sift_pg_base::zero::zero_slice(clo, ncur);
             }
             let mut total = 0u32;
             for i in 0..ncur {

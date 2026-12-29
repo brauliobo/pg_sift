@@ -47,7 +47,7 @@ pub(super) unsafe fn orphan_slot_locked(
             free_slot = idle_slot;
         }
         if !free_slot.is_null() {
-            ptr::write_bytes(free_slot, 0, 1);
+            sift_pg_base::zero::zero_slice(free_slot, 1);
             (*free_slot).db = db;
         }
         free_slot

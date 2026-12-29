@@ -164,7 +164,7 @@ fn rdr_wide_read_rs(
     };
     drop(wd);
     unsafe {
-        ptr::write_bytes(b_data.add(n), 0, SIFT_SRC_PAD);
+        sift_pg_base::zero::zero_slice(b_data.add(n), SIFT_SRC_PAD);
         t.wseq += 1;
         let dp = t.dict[leaf].as_mut_ptr().cast::<SiftSrcDictC>();
         dp.write(SiftSrcDictC {
@@ -242,9 +242,9 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                     let b_data: *mut u8 = rd_at(b_ptr, src_off::LBUF_DATA);
                     let b_isn: *mut u8 = rd_at(b_ptr, src_off::LBUF_ISNULL);
                     let b_ovf: *mut u64 = rd_at(b_ptr, src_off::LBUF_OVF);
-                    ptr::write_bytes(b_data, 0, (n + SIFT_SRC_PAD) * esz);
-                    ptr::write_bytes(b_isn, 1, n);
-                    ptr::write_bytes(b_ovf, 0xFF, nw);
+                    sift_pg_base::zero::zero_slice(b_data, (n + SIFT_SRC_PAD) * esz);
+                    sift_pg_base::zero::fill_bytes(b_isn, 1, n);
+                    sift_pg_base::zero::fill_bytes(b_ovf, 0xFF, nw);
                     if (n & 63) != 0 && nw > 0 {
                         *b_ovf.add(nw - 1) = (1u64 << (n & 63)) - 1;
                     }
@@ -254,7 +254,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                         let ad = t.adict[lf_i].as_mut_ptr().cast::<u8>();
                         if rd_at::<*const c_void>(ad, src_off::DICT_ID).is_null() {
                             let off = pg_alloc_in(t.cxt, 2 * size_of::<u32>(), true)?.cast::<u32>();
-                            ptr::write_bytes(off, 0, 2);
+                            sift_pg_base::zero::zero_slice(off, 2);
                             let bytes = pg_alloc_in(t.cxt, 1, false)?.cast::<u8>();
                             wr_at(ad, src_off::DICT_ID, ad);
                             wr_at::<u32>(ad, src_off::DICT_N, 0);
@@ -276,11 +276,11 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                 crate::dml::stor_direct::srcsel_leaf_buf(t.cxt, b_ptr, n as u64)?;
                 let b_data: *mut u8 = rd_at(b_ptr, src_off::LBUF_DATA);
                 let b_isn: *mut u8 = rd_at(b_ptr, src_off::LBUF_ISNULL);
-                ptr::write_bytes(b_data, 0, (n + SIFT_SRC_PAD) * esz);
+                sift_pg_base::zero::zero_slice(b_data, (n + SIFT_SRC_PAD) * esz);
                 let vec = vec.cast::<SiftSrcVecC>();
                 vec.write(sift_pg_base::req!(SiftSrcVecC; data: b_data.cast(), n: n as i64));
                 if isn {
-                    ptr::write_bytes(b_isn, 1, n);
+                    sift_pg_base::zero::fill_bytes(b_isn, 1, n);
                     (*vec).isnull = b_isn;
                 } else {
                     let abs_v: i64 = rd_at(t.absent[lf_i].as_ptr(), src_off::CONST_V);
@@ -304,7 +304,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                     let ad = t.adict[lf_i].as_mut_ptr().cast::<u8>();
                     if rd_at::<*const c_void>(ad, src_off::DICT_ID).is_null() {
                         let off = pg_alloc_in(t.cxt, 2 * size_of::<u32>(), true)?.cast::<u32>();
-                        ptr::write_bytes(off, 0, 2);
+                        sift_pg_base::zero::zero_slice(off, 2);
                         let (len, src_p) = if isn {
                             (0usize, ptr::null())
                         } else {
@@ -353,7 +353,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_read(
                     *b_isn.add(i) = isnull;
                     *b_data.add(i) = i64::from(!isnull);
                 }
-                ptr::write_bytes(b_data.add(vn), 0, SIFT_SRC_PAD);
+                sift_pg_base::zero::zero_slice(b_data.add(vn), SIFT_SRC_PAD);
                 vec.cast::<SiftSrcVecC>().write(SiftSrcVecC {
                     data: b_data.cast(),
                     isnull: if v_nulls.is_null() {
@@ -676,7 +676,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_stats(
             let tab = crate::table::f2::pg::tuple_stats(rel, relid as u32)?;
             let dead = f64::from_bits(tab.dead.to_bits());
             let nrows = f64::from_bits(tab.tuples.to_bits()).max(0.0);
-            ptr::write_bytes(out_st.cast::<u8>(), 0, src_off::STATS_SIZE);
+            sift_pg_base::zero::zero_slice(out_st.cast::<u8>(), src_off::STATS_SIZE);
             wr_at::<f64>(out_st, src_off::STATS_NROWS, nrows);
             wr_at::<f64>(out_st, src_off::STATS_NUNITS, nunits);
             wr_at::<f64>(out_st, src_off::STATS_ALLVIS, 1.0);

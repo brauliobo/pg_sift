@@ -8,7 +8,6 @@ use crate::table::col::api::{SiftColDef, SiftColSchema, def_needs_wide};
 use crate::table::col::runs::resolve_leaf_list_c;
 use crate::table::host_helpers::cstr_bytes;
 use core::ffi::{CStr, c_char, c_int};
-use core::ptr;
 use sift_abi::col::{
     SIFT_COLK_GROUP, SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR,
     SIFT_COLT_INT2, SIFT_COLT_INT4, SIFT_COLT_INT8, SIFT_COLT_NUMERIC,
@@ -188,7 +187,7 @@ pub unsafe fn sift_cpagg_spec_default(s: *const SiftColSchema, spec: *mut SiftCP
         if s.is_null() || spec.is_null() {
             return;
         }
-        ptr::write_bytes(spec, 0, 1);
+        sift_pg_base::zero::zero_slice(spec, 1);
         let (sr, sp) = (&*s, &mut *spec);
         let max_dims = max_dims_limit();
         let max_rollups = max_rollups_limit();

@@ -63,7 +63,7 @@ pub unsafe extern "C" fn sift_live_bits(
 ) {
     unsafe {
         if n == 0 {
-            ptr::write_bytes(out, 0, nwords as usize);
+            sift_pg_base::zero::zero_slice(out, nwords as usize);
             return;
         }
         let l = *l_ptr;

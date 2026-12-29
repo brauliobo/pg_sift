@@ -115,7 +115,7 @@ unsafe extern "C" fn gscan_vis_sb(arg: *mut c_void, sb: u32, pm: *mut u64) {
             u64::from(sb + 1) * SB_KEYS - 1,
         ) && sift_tbl_vers_sb(v.rel, v.ss.snapshot, v.ss.vers.cast(), sb)
             == SIFT_TBL_VER_ALL;
-        ptr::write_bytes(pm, if pl { 0xFF } else { 0 }, SIFT_PAGEMASK_WORDS);
+        sift_pg_base::zero::fill_bytes(pm, if pl { 0xFF } else { 0 }, SIFT_PAGEMASK_WORDS);
     }
 }
 unsafe extern "C" fn gscan_vis_pg(arg: *mut c_void, blk: u32, om: *mut u64) -> c_int {

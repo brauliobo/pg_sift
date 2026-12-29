@@ -170,7 +170,7 @@ unsafe fn colw_ovf_rows_impl(
     out: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        ptr::write_bytes(out, 0, sel.nwords as usize);
+        sift_pg_base::zero::zero_slice(out, sel.nwords as usize);
         let mut z = SiftColZoneC::default();
         host_result!(sift_rs_col_zone(unit, col, &mut z))?;
         if !z.has_ovf {
@@ -221,7 +221,7 @@ unsafe fn colw_apply(
         };
         let p: *const SiftColPredC = match t.verdict {
             SIFT_COLW_NONE => {
-                ptr::write_bytes((*sel).bits, 0, nw);
+                sift_pg_base::zero::zero_slice((*sel).bits, nw);
                 (*sel).count = 0;
                 return Ok(false);
             }
@@ -246,7 +246,7 @@ unsafe fn colw_apply(
             sift_rs_col_filter(unit, p, 1, sel, output, err)
         })?;
         if !ok {
-            ptr::write_bytes((*sel).bits, 0, nw);
+            sift_pg_base::zero::zero_slice((*sel).bits, nw);
         }
         for (w, &nan_w) in nan.iter().enumerate().take(nw) {
             let cur = *(*sel).bits.add(w);
@@ -286,7 +286,7 @@ unsafe fn colw_filter_impl(
             }
             SIFT_COL_CMP_IN => {
                 let acc = sel_copy_impl(&*(unit), &*sel)?;
-                ptr::write_bytes((*acc).bits, 0, (*acc).nwords as usize);
+                sift_pg_base::zero::zero_slice((*acc).bits, (*acc).nwords as usize);
                 for v in opt_slice(p.vals, p.nvals as usize) {
                     let one = pair_cmp(unit, col, SIFT_COL_CMP_EQ as i32, v.v as i64, v.lo, &*sel)?;
                     bits_or((*acc).bits, (*one).bits, (*acc).nwords as usize);
@@ -650,7 +650,7 @@ pub unsafe fn sift_rs_colw_test(
 ) -> Result<(), SiftError> {
     unsafe {
         let def_ref = &*def;
-        ptr::write_bytes(t, 0, 1);
+        sift_pg_base::zero::zero_slice(t, 1);
         let t_ref = &mut *t;
         t_ref.pred.col = c_int::from(def_ref.id);
         if op >= SIFT_COLW_SHAPE_FIRST && nvals > 0 && *isnull {

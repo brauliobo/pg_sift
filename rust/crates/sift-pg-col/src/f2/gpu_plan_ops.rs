@@ -178,7 +178,7 @@ pub unsafe fn sift_rs_gpu_f2_load(
                     {
                         let ch = &mut *plan.chunk.add(idx);
                         let key = ch.key;
-                        ptr::write_bytes(ch, 0, 1);
+                        *ch = sift_pg_base::zero::FromZeros::new_zeroed();
                         ch.key = key;
                     }
                     let is_res = !resident.is_null() && *resident.add(idx) != 0;
@@ -191,7 +191,7 @@ pub unsafe fn sift_rs_gpu_f2_load(
                 let mut data = 0u64;
                 if n > 0 {
                     let expected_nrows = (*plan.gran.add(g as usize)).nrows;
-                    let mut view = core::mem::MaybeUninit::<CGranuleView>::zeroed();
+                    let mut v = <CGranuleView as sift_pg_base::zero::FromZeros>::new_zeroed();
                     let mut nrows_ok = false;
                     sift_r3_gpu_load_granule_view(
                         pv.rel,
@@ -201,7 +201,7 @@ pub unsafe fn sift_rs_gpu_f2_load(
                         chunks.as_ptr(),
                         n as c_int,
                         pv.load_cx,
-                        view.as_mut_ptr(),
+                        &mut v,
                         &mut nrows_ok,
                     )?;
                     if !nrows_ok {
@@ -211,7 +211,6 @@ pub unsafe fn sift_rs_gpu_f2_load(
                         ok = false;
                         break;
                     }
-                    let v = view.assume_init();
                     for &c in col.iter().take(n) {
                         let idx = (g as usize) * ncols + c;
                         let filled = {

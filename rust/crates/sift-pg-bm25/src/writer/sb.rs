@@ -94,14 +94,18 @@ pub(super) unsafe fn flush_sb(
                 &mut buf,
             );
             status_ok(seg_sw_write(w.sw, row_bytes.cast(), rlen, err))?;
-            ptr::write_bytes(w.offmask.add(p * SIFT_OFFMASK_WORDS), 0, SIFT_OFFMASK_WORDS);
+            sift_pg_base::guard::opt_slice_mut(
+                w.offmask.add(p * SIFT_OFFMASK_WORDS),
+                SIFT_OFFMASK_WORDS,
+            )
+            .fill(0);
             w.maxoff[p] = 0;
         }
         w.pagemask.fill(0);
-        ptr::write_bytes(w.dl, 0, w.nslots as usize);
+        sift_pg_base::guard::opt_slice_mut(w.dl, w.nslots as usize).fill(0);
         let cap = w.slotcap as usize;
         for f in 0..(w.nf as usize) {
-            ptr::write_bytes(w.fdl.add(f * cap), 0, w.nslots as usize);
+            sift_pg_base::guard::opt_slice_mut(w.fdl.add(f * cap), w.nslots as usize).fill(0);
         }
         w.nslots = 0;
         w.sb_ndocs = 0;
@@ -129,7 +133,11 @@ pub(super) unsafe fn reserve_slots(
             err,
         ))?;
         w.dl = ndl.cast();
-        ptr::write_bytes(w.dl.add(w.slotcap as usize), 0, (cap - w.slotcap) as usize);
+        sift_pg_base::guard::opt_slice_mut(
+            w.dl.add(w.slotcap as usize),
+            (cap - w.slotcap) as usize,
+        )
+        .fill(0);
         if w.nf > 0 {
             let mut nfdl = ptr::null_mut();
             status_ok(pg_alloc(

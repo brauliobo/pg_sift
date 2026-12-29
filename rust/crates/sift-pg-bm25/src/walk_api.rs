@@ -560,7 +560,7 @@ pub unsafe extern "C" fn sift_seg_walk(
 ) {
     let mut eb = SiftErrBuf::default();
     unsafe {
-        ptr::write_bytes(st_out, 0, 1);
+        *st_out = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut ref_s = *ref_p;
         ref_s.avgdl = (*(*seg).hdr).avgdl_ref;
         let mut stops = false;

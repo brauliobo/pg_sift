@@ -522,8 +522,8 @@ unsafe fn am_fast_init(scan: *mut sift_abi::HostIndexScan) -> Result<(), SiftErr
                 off = aligned;
                 (*so).foff[j] = off as u16;
                 let fill = (j + 1) as u8;
-                ptr::write_bytes(tmp.as_mut_ptr().add(off), fill, attlen as usize);
-                ptr::write_bytes(
+                sift_pg_base::zero::fill_bytes(tmp.as_mut_ptr().add(off), fill, attlen as usize);
+                sift_pg_base::zero::fill_bytes(
                     ptr::addr_of_mut!(chk[(attno - 1) as usize]).cast::<u8>(),
                     fill,
                     size_of::<usize>(),
@@ -570,7 +570,7 @@ pub(crate) unsafe fn fill_batch_itup_pg_try(
                 let total = (*so).n as usize * (*so).natts as usize;
                 (*so).vals = palloc_cur(total * size_of::<usize>(), true)?.cast::<usize>();
                 (*so).nulls = palloc_cur(total * size_of::<bool>(), false)?.cast::<bool>();
-                ptr::write_bytes((*so).nulls, 1, total);
+                sift_pg_base::zero::fill_bytes((*so).nulls, 1, total);
                 let mut eb = SiftErrBuf::default();
                 for a in 1..=(*so).natts {
                     if !am_can_return_bool(idx.cast(), a)?

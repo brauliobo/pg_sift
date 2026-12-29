@@ -159,7 +159,7 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
             MemoryContextReset(u.mat_cx);
             sift_agg_budget_release(u.budget, UN_AMEM_DECODE, u.mat_reserved);
             u.mat_reserved = 0;
-            ptr::write_bytes(u.mat.as_mut_ptr(), 0, UN_XSTREAMS);
+            u.mat = sift_pg_base::zero::FromZeros::new_zeroed();
             u.mat_gen = es.gcx_gen;
         }
         let (su, cu) = (s as usize, c as usize);
@@ -185,7 +185,7 @@ pub(crate) unsafe fn unnest_materialize_dict_inner(
                     MemoryContextReset(u.mat_cx);
                     sift_agg_budget_release(u.budget, UN_AMEM_DECODE, u.mat_reserved);
                     u.mat_reserved = 0;
-                    ptr::write_bytes(u.mat.as_mut_ptr(), 0, UN_XSTREAMS);
+                    u.mat = sift_pg_base::zero::FromZeros::new_zeroed();
                 }
                 sift_agg_budget_reserve_force(u.budget, UN_AMEM_DECODE, need);
             }

@@ -442,7 +442,7 @@ pub unsafe extern "C" fn sift_maint_complete(
             let errs = sift_pg_base::guard::opt_slice_mut(v.job_errs, SIFT_MAINT_JOB_ERRS);
             for je in errs.iter_mut() {
                 if je.sqlstate != 0 && je.db == s.db && je.rel == s.rel && je.kind == s.kind {
-                    core::ptr::write_bytes(je as *mut CMaintJobErr, 0, 1);
+                    sift_pg_base::zero::zero_slice(je as *mut CMaintJobErr, 1);
                 }
             }
         }

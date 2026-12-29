@@ -376,7 +376,7 @@ pub(crate) unsafe fn prefix_union_status(
         sb_lo = sb_lo.max((*h).sb_lo);
         sb_hi = sb_hi.min((*h).sb_hi);
         if sb_lo > sb_hi {
-            ptr::write_bytes(info, 0, 1);
+            *info = sift_pg_base::zero::FromZeros::new_zeroed();
             (*info).slot = -1;
             sift_pg_base::guard::write_opt(left_out, 0);
             *out_blob = ptr::null();

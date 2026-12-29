@@ -99,7 +99,7 @@ fn unit_parse_inner(
                 ]);
             }
             if head[0] == COLK_MAGIC {
-                ptr::write_bytes(v, 0, 1);
+                sift_pg_base::zero::zero_slice(v, 1);
                 let vr = &mut *v;
                 vr.rec = rec;
                 vr.len = len;
@@ -146,7 +146,7 @@ fn unit_parse_inner(
         if (avail as usize) < UNIT_HEAD {
             return false;
         }
-        ptr::write_bytes(v, 0, 1);
+        sift_pg_base::zero::zero_slice(v, 1);
         let vr = &mut *v;
         let magic = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]);
         let nrows = u32::from_le_bytes([raw[4], raw[5], raw[6], raw[7]]);

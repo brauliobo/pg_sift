@@ -130,7 +130,7 @@ unsafe fn point_lazy_adopt(c: &mut ColCursorC, i: c_int, keep: *mut u64) -> Resu
         c.pkept = pg_alloc(ptr::null_mut(), nw * size_of::<u64>(), 8, false)?.cast();
         ptr::copy_nonoverlapping(keep, c.pkept, nw);
         c.ppend = pg_alloc(ptr::null_mut(), nw * size_of::<u64>(), 8, true)?.cast();
-        ptr::write_bytes(keep, 0, nw);
+        sift_pg_base::zero::zero_slice(keep, nw);
         c.ptids = true;
         c.ppred = i;
         Ok(())

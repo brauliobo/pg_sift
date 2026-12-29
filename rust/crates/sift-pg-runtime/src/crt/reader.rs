@@ -57,7 +57,7 @@ pub unsafe fn sift_rs_r3_sr_init(
             Ok((p0, p1, p2)) => (p0.cast(), p1, p2.cast::<u32>()),
             Err(st) => return st,
         };
-        core::ptr::write_bytes(sr_ptr, 0, 1);
+        sift_pg_base::zero::zero_slice(sr_ptr, 1);
         let sr = &mut *sr_ptr;
         sr.index = index;
         sr.mcxt = mcxt;

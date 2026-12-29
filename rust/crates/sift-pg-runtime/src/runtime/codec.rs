@@ -54,7 +54,7 @@ fn errbuf_hint_cstr(eb: &SiftErrBuf) -> &CStr {
 #[inline]
 pub(crate) unsafe fn fill_worker_err(dst: *mut CShmErr, st: SiftStatus, eb: &SiftErrBuf) {
     unsafe {
-        ptr::write_bytes(dst, 0, 1);
+        sift_pg_base::zero::zero_slice(dst, 1);
         let (code, use_hint) = match st {
             SiftStatus::ErrUnsupported => (SIFT_ERR_UNSUPPORTED, true),
             SiftStatus::ErrLimit => (SIFT_ERR_LIMIT, true),
@@ -263,7 +263,7 @@ pub(crate) unsafe fn cc_call_a(
 ) -> bool {
     unsafe {
         let mark = {
-            ptr::write_bytes(err, 0, 1);
+            sift_pg_base::zero::zero_slice(err, 1);
             (*a).used
         };
         let mut eb = SiftErrBuf::default();

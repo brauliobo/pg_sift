@@ -20,7 +20,6 @@ use crate::seg_abi::{
 use crate::segment::{sift_rs_r3_seg_open, sift_seg_close};
 use crate::walk_api::CSiftSegStats;
 use core::ffi::{CStr, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::format::SIFT_SEG_IMMUTABLE;
 use sift_host::SiftError;
@@ -352,7 +351,7 @@ pub(crate) fn sql_sift_segment_postings(
                 }
                 let old = pg_mcxt_switch(cxt.cast());
                 let seg = open_seg_rs(index.cast(), e, cxt.cast(), false);
-                let mut st = MaybeUninit::<CSiftSegStats>::zeroed().assume_init();
+                let mut st = <CSiftSegStats as sift_pg_base::zero::FromZeros>::new_zeroed();
                 let wr = seg.and_then(|s| {
                     let r = seg_walk_op(s, &score_ref, false, &mut st, None, ptr::null_mut());
                     sift_seg_close(s);

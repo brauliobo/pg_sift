@@ -364,7 +364,7 @@ pub(crate) unsafe fn sift_rs_f1_schema(
                 pg_alloc_typed::<c_int>(nleaves.max(1), false)?,
                 pg_alloc_typed::<u8>(nleaves.max(1), true)?,
             );
-            ptr::write_bytes(first, 0xFF, natts + 1);
+            sift_pg_base::zero::fill_bytes(first, 0xFF, natts + 1);
             (*sc).ncols = lay.nleaves;
             (*sc).cols = cols;
             for (i, l) in opt_slice(lay.leaf, nleaves).iter().enumerate() {

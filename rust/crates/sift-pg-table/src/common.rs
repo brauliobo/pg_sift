@@ -512,7 +512,7 @@ pub unsafe fn init_page_recs<'a>(
         let page_bytes = opt_slice(pg.cast::<u8>(), sift_abi::SIFT_RS_BLCKSZ);
         let used = sift_table_f2::col_delta::watch_page_used(page_bytes) as usize;
         let base = pg.cast::<u8>();
-        let mut recs: CSiftColDeltaRecs = core::mem::MaybeUninit::zeroed().assume_init();
+        let mut recs = <CSiftColDeltaRecs as sift_pg_base::zero::FromZeros>::new_zeroed();
         let first = base.add(DATA_OFF + 64);
         let end = base.add(DATA_OFF + used);
         if hdrs_only {

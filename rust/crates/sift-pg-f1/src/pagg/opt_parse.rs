@@ -447,7 +447,7 @@ fn parse_option(
         }
         if is_word(raw, "off") {
             if let Some(sp) = spec.as_deref_mut() {
-                ptr::write_bytes(sp as *mut SiftCPaggSpecC, 0, 1);
+                sift_pg_base::zero::zero_slice(sp as *mut SiftCPaggSpecC, 1);
                 sp.off = true;
             }
             return Ok(());

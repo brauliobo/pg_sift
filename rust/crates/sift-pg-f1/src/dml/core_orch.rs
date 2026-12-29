@@ -412,7 +412,7 @@ pub unsafe fn sift_tbl_vers_sb(
 }
 pub unsafe fn sift_tbl_vers_page(vers: *mut F1TblVersRs, vblock: u32, vp: *mut CSiftTblVerPage) {
     unsafe {
-        ptr::write_bytes(vp, 0, 1);
+        sift_pg_base::zero::zero_slice(vp, 1);
         if vers.is_null() {
             return;
         }

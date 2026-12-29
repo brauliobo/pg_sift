@@ -204,8 +204,8 @@ pub unsafe fn sift_colrow_unpack(
         let bm = crate::guard::opt_slice(cur, nb);
         cur = cur.add(nb);
         rr.ncols = sr.ncols;
-        ptr::write_bytes(rr.val, 0, ncols);
-        ptr::write_bytes(rr.elem, 0, ncols);
+        sift_pg_base::zero::zero_slice(rr.val, ncols);
+        sift_pg_base::zero::zero_slice(rr.elem, ncols);
         let mut top = 0usize;
         for (c, d) in cols.iter().enumerate() {
             if d.parent < 0 {

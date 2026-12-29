@@ -318,7 +318,7 @@ unsafe fn build_kvecs(
                 ),
                 SVEC_STRVIEW => {
                     let mut codes_seen = [-1i64; 64];
-                    let mut views = [core::mem::MaybeUninit::<CSiftStrView>::uninit(); 64];
+                    let mut views = [CSiftStrView::empty(); 64];
                     fill_kvec_col(
                         gp,
                         gidx_ptr,
@@ -333,7 +333,7 @@ unsafe fn build_kvecs(
                             if w < 0 {
                                 Ok(p.lit_sv[(-w - 1) as usize])
                             } else if codes_seen[slot] == w {
-                                Ok(views[slot].assume_init())
+                                Ok(views[slot])
                             } else {
                                 let d = sift_agg_genkeys_datum(codes.cast(), c_int::from(src), w);
                                 let mut ptr = ptr::null();
@@ -343,7 +343,7 @@ unsafe fn build_kvecs(
                                 st.into_result()?;
                                 let view = make_str_view(ptr.cast::<u8>(), len);
                                 codes_seen[slot] = w;
-                                views[slot].write(view);
+                                views[slot] = view;
                                 Ok(view)
                             }
                         },

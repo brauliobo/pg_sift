@@ -221,9 +221,7 @@ unsafe fn cb_check_shape_wide(
             let v = &*rr.val.add(col as usize);
             let lanes = d.lanes as usize;
             if !v.isnull {
-                let mut lane =
-                    [core::mem::MaybeUninit::new(<SiftColValueC as FromZeros>::new_zeroed());
-                        SIFT_COL_MAX_LANES];
+                let mut lane = [<SiftColValueC as FromZeros>::new_zeroed(); SIFT_COL_MAX_LANES];
                 let mut r = RootVerify {
                     i32s_0: 4,
                     p0: def.cast_mut().cast(),
@@ -234,7 +232,7 @@ unsafe fn cb_check_shape_wide(
                 };
                 r.try_call()?;
                 for j in 1..lanes {
-                    let (rv, lj) = (&*rr.val.add(col as usize + j), lane[j].assume_init());
+                    let (rv, lj) = (&*rr.val.add(col as usize + j), lane[j]);
                     if rv.isnull != lj.isnull
                         || rv.overflow != lj.overflow
                         || (!lj.isnull && (rv.v as i64) != (lj.v as i64))

@@ -20,7 +20,6 @@ use crate::root::pg_callbacks::{
 };
 use crate::store_run::sift_f1_att_leaf;
 use core::ffi::{c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -63,7 +62,7 @@ unsafe fn gwalk_rows_impl(
         let Some((lay, leaf, _, _)) = walk_shape_init(sh, index)? else {
             return Ok(-1.0);
         };
-        let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
+        let mut st: SiftSrcStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
         let _rs =
         pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: index, p3: ptr::from_mut(&mut st), b0: false).try_run()?
     ;

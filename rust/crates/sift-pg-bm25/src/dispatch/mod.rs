@@ -46,20 +46,16 @@ pub(crate) unsafe fn host_try_val<T, F: FnMut() -> T>(
     unsafe {
         struct TryValCtx<F, T> {
             f: F,
-            out: core::mem::MaybeUninit<T>,
+            out: Option<T>,
         }
         unsafe extern "C" fn tramp<F: FnMut() -> T, T>(p: *mut c_void) {
             let c = unsafe { &mut *(p.cast::<TryValCtx<F, T>>()) };
-            let v = (c.f)();
-            c.out.write(v);
+            c.out = Some((c.f)());
         }
-        let mut ctx = TryValCtx {
-            f,
-            out: core::mem::MaybeUninit::uninit(),
-        };
+        let mut ctx = TryValCtx { f, out: None };
         let st = pg_try(tramp::<F, T>, (&raw mut ctx).cast(), err);
         if st == SiftStatus::Ok {
-            (st, Some(ctx.out.assume_init()))
+            (st, ctx.out)
         } else {
             (st, None)
         }
@@ -67,15 +63,13 @@ pub(crate) unsafe fn host_try_val<T, F: FnMut() -> T>(
 }
 #[inline]
 pub(crate) unsafe fn host_try<T, F: FnMut() -> T>(f: F) -> Result<T, sift_host::SiftError> {
-    let mut out = core::mem::MaybeUninit::uninit();
+    let mut out: Option<T> = None;
     sift_pg_base::guard::call_host(|eb| {
         let (st, val) = unsafe { host_try_val(eb, f) };
-        if let Some(v) = val {
-            out.write(v);
-        }
+        out = val;
         st
     })?;
-    Ok(unsafe { out.assume_init() })
+    out.ok_or_else(|| sift_host::SiftError::invariant("host_try completed without output"))
 }
 #[inline]
 pub(crate) unsafe fn host_try_void(err: *mut SiftErrBuf, mut f: impl FnMut()) -> SiftStatus {

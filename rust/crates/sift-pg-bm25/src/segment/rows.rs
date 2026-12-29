@@ -188,7 +188,7 @@ pub(crate) unsafe fn seg_page_rs(
         let dm = &mut *indexed_rs(seg, dc, err)?;
         if ((dm.pagemask[page / 64] >> (page % 64)) & 1) == 0 {
             if !present.is_null() {
-                ptr::write_bytes(present, 0, SIFT_OFFMASK_WORDS);
+                sift_pg_base::guard::opt_slice_mut(present, SIFT_OFFMASK_WORDS).fill(0);
             }
             sift_pg_base::guard::write_opt(dl, ptr::null());
             return Ok(false);
@@ -296,7 +296,7 @@ unsafe fn field_rows_rs(
                 err,
             ));
         }
-        ptr::write_bytes(dm.fxdl[f], 0, need);
+        sift_pg_base::guard::opt_slice_mut(dm.fxdl[f], need).fill(0);
         if fref.len > 0 {
             let fneed = (fref.len as usize) + 32;
             if fneed > dm.freccap {
@@ -304,7 +304,7 @@ unsafe fn field_rows_rs(
                 window_grow(seg.mcxt, &mut dm.frec, &mut dm.freccap, cap, 1, 0, err)?;
             }
             seg_read_rs(seg, fref.off, fref.len as usize, dm.frec.cast(), err)?;
-            ptr::write_bytes(dm.frec.add(fref.len as usize), 0, 32);
+            sift_pg_base::guard::opt_slice_mut(dm.frec.add(fref.len as usize), 32).fill(0);
             let mut row = dm.frec.cast_const();
             for p in 0..SIFT_SB_PAGES {
                 if ix.rows[p].is_null() {

@@ -139,7 +139,7 @@ pub unsafe extern "C" fn sift_rs_b3_cb_void(
             7 => crate::leaf::write_buffer_hooks::wbuf_set_ref_cb_rs(p0, p1),
             9 => crate::leaf::write_buffer_hooks::wbuf_arena_init_cb_rs(p0.cast(), a as i32),
             10 => {
-                ptr::write_bytes(p0.cast::<u8>(), 0, size_of::<RollupSharedC>());
+                sift_pg_base::zero::zero_slice(p0.cast::<u8>(), size_of::<RollupSharedC>());
             }
             _ => {}
         }

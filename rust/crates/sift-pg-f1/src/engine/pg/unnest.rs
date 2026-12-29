@@ -417,7 +417,7 @@ pub(crate) unsafe fn sift_cpg_un_cube_emit(
     n: u32,
 ) -> Result<(), SiftError> {
     let u = unsafe { &mut *u_p };
-    unsafe { ptr::write_bytes(keep, 0, SIFT_VEC_WORDS + 1) };
+    unsafe { sift_pg_base::zero::zero_slice(keep, SIFT_VEC_WORDS + 1) };
     if !u.eev.is_null() {
         let _re = unsafe {
             pg_leaf!(ParallelJson; i32s_0: 1, i32s_1: 2, i32s_2: 6, p0: u.eev, p1: ev, u32s_0: n, p3: keep, b1: true).try_run()?

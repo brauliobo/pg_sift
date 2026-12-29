@@ -568,7 +568,7 @@ pub unsafe fn def_build_col_remap_try(
                     if p.is_null() {
                         return Err(crate::guard::err_from_buf(SiftStatus::ErrOom, &eb));
                     }
-                    ptr::write_bytes(p.cast::<u8>(), 0xFF, cur_n * 2);
+                    sift_pg_base::guard::opt_slice_mut(p.cast::<u8>(), cur_n * 2).fill(0xFF);
                     num64 = p.cast();
                 }
                 *num64.add(c) = i16::from(*m.old_scale.add(c));

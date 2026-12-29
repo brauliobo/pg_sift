@@ -154,7 +154,7 @@ pub unsafe fn sift_flip7_names_scope_text(
         let mut col_vecs: Vec<Vec<*const c_char>> = Vec::with_capacity(n);
         let mut items: Vec<CScopeItem> = Vec::with_capacity(n);
         for i in 0..n {
-            let mut sv = core::mem::MaybeUninit::<SiftRsScopeSpecView>::zeroed().assume_init();
+            let mut sv = <SiftRsScopeSpecView as sift_pg_base::zero::FromZeros>::new_zeroed();
             if !sift_rs_scope_parsed_get(parsed, i as c_int, &mut sv) {
                 continue;
             }
@@ -213,7 +213,7 @@ pub unsafe fn sift_flip7_names_pairs_text(
             }
             return ptr::null_mut();
         }
-        let mut sv = core::mem::MaybeUninit::<SiftRsScopeSpecView>::zeroed().assume_init();
+        let mut sv = <SiftRsScopeSpecView as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_rs_scope_parsed_get(parsed, 0, &mut sv);
         let r = conv_scope_rel(sv.rel);
         let j = conv_scope_rel(sv.joined);

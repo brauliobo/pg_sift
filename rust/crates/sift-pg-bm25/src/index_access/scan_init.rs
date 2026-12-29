@@ -201,7 +201,7 @@ fn keyed_page_rs(h: &CScanHead, kc: &mut RsKeyedPage, key: u64) -> c_int {
                             ((ab.nslots[pg] as usize) * (ab.width as usize) + 7) / 8
                         };
                         ptr::copy_nonoverlapping(ab.row[pg], row, bs);
-                        ptr::write_bytes(row.add(bs), 0, 8);
+                        sift_pg_base::guard::opt_slice_mut(row.add(bs), 8).fill(0);
                         ab.row[pg] = row;
                     }
                 }

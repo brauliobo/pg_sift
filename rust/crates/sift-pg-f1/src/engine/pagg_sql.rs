@@ -20,7 +20,6 @@ use crate::seg::dict_exports::sift_rs_cseg_dict;
 use crate::seg::pagg::sift_rs_cseg_agg;
 use crate::table::col::api::{SiftColDef, SiftColSchema};
 use core::ffi::{c_char, c_int};
-use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::col::{SIFT_COLK_SCALAR, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_STR};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
@@ -155,7 +154,7 @@ pub unsafe fn sift_rs_col_unit_hists_sql(
             let Some((seg, u)) = unit_stored_seg(&unit) else {
                 continue;
             };
-            let mut hd: SiftCHistDimC = MaybeUninit::zeroed().assume_init();
+            let mut hd: SiftCHistDimC = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut ok = false;
             sift_rs_pagg_seg_hist(seg, u, dim, mcxt, &mut hd, &mut ok)?;
             if !ok {

@@ -152,7 +152,7 @@ fn telemetry_counters_init(t: &PacerTelemetry) {
 pub unsafe extern "C" fn sift_rs_maint_pacer_tel_init_cb(raw: *mut c_void) {
     unsafe {
         let aligned = ((raw as usize + 63) & !63) as *mut PacerTelemetry;
-        ptr::write_bytes(aligned, 0, 1);
+        sift_pg_base::zero::zero_slice(aligned, 1);
         telemetry_counters_init(&*aligned);
     }
 }

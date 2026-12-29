@@ -112,12 +112,13 @@ fn ddl_define_from(rel: *mut HostRel, st_p: *mut CSiftF2Store, prid: u32) -> Res
             st.path_def = alloc_cx(cx.cast(), cap * size_of::<CSiftColDef>(), true)?.cast();
             st.path_first =
                 alloc_cx(cx.cast(), (natts as usize + 1) * size_of::<c_int>(), false)?.cast();
-            ptr::write_bytes(st.parent.cast::<u8>(), 0xFF, cap * size_of::<i16>());
-            ptr::write_bytes(
+            sift_pg_base::guard::opt_slice_mut(st.parent.cast::<u8>(), cap * size_of::<i16>())
+                .fill(0xFF);
+            sift_pg_base::guard::opt_slice_mut(
                 st.path_first.cast::<u8>(),
-                0xFF,
                 (natts as usize + 1) * size_of::<c_int>(),
-            );
+            )
+            .fill(0xFF);
         }
         *st.att_first = -1;
         let mut pk = crate::am::ops_upgrade::CR3MetaPeek::default();

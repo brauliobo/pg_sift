@@ -177,11 +177,11 @@ pub(crate) unsafe fn par_init_raw(sh: *mut ParPlanHead, nworkers: c_int, nsb: u3
             bind: 0,
             bind_len: 0,
         };
-        ptr::write_bytes(
+        sift_pg_base::guard::opt_slice_mut(
             sh.cast::<u8>().add(lay.slot_off),
-            0,
             (nslots as usize) * lay.slot_size,
-        );
+        )
+        .fill(0);
     }
 }
 pub(crate) unsafe fn par_reinit_free(sh: *mut ParPlanHead, area: *mut c_void) {

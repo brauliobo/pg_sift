@@ -68,6 +68,7 @@ pub struct CSiftSwapOrigin {
     pub per_event_shape: bool,
     pub first_trigger: u32,
 }
+sift_pg_base::from_zeros!(CSiftSwapOrigin);
 const _: () = assert!(core::mem::size_of::<CHearTrig>() == 88);
 const _: () = assert!(core::mem::size_of::<CHear>() == 16);
 const _: () = assert!(core::mem::size_of::<CHearWant>() == 8);

@@ -261,7 +261,7 @@ pub unsafe fn sift_col_att_leaves(att: *const c_void, defs: *mut SiftColDef, arr
         }
         let (mut typid, mut typmod) = (0u32, -1i32);
         let attname = sift_flip7_types_att_info(att, &mut typid, &mut typmod);
-        ptr::write_bytes(defs, 0, SIFT_COL_MAX_LANES);
+        sift_pg_base::zero::zero_slice(defs, SIFT_COL_MAX_LANES);
         let slice = sift_pg_base::guard::opt_slice_mut(defs, SIFT_COL_MAX_LANES);
         slice[0].col_type = sift_col_type_of_oid(typid);
         slice[0].store = SIFT_COLS_INT;

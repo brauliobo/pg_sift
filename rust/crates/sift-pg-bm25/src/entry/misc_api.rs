@@ -17,7 +17,7 @@ use crate::query_api::{
 };
 use crate::{SiftAnalyzerConfig, SiftQNode, SiftQuery};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicBool, Ordering};
 use sift_abi::ffi::CRelFileLocator;
@@ -341,7 +341,7 @@ pub(crate) unsafe fn sift_am_column_query(
     len: c_int,
 ) -> *mut SiftQuery {
     unsafe {
-        let mut cfg = MaybeUninit::<SiftAnalyzerConfig>::zeroed().assume_init();
+        let mut cfg = <SiftAnalyzerConfig as sift_pg_base::zero::FromZeros>::new_zeroed();
         sift_analyzer_config_from_index((*st).index, &mut cfg);
         sift_analyzer_config_set_synthetic(&mut cfg, c_int::from(cfg.prefix_len), c"".as_ptr());
         let parsed = sift_query_parse(q, len);

@@ -47,7 +47,7 @@ fn xid_fxid_at(next: u64, xid: u32) -> u64 {
 }
 pub unsafe extern "C" fn sift_xid_cache_init(c: *mut CXidCache, snap: *mut sift_abi::HostSnap) {
     unsafe {
-        core::ptr::write_bytes(c, 0, 1);
+        sift_pg_base::zero::zero_slice(c, 1);
         (*c).snap = snap;
         (*c).is_mvcc = !snap.is_null() && sift_r3_host_snap_is_mvcc(snap);
         (*c).has_own_xid = sift_r3_host_has_own_xid();
@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_xid_horizon_init(
     horizon: CFullTransactionId,
 ) {
     unsafe {
-        core::ptr::write_bytes(c, 0, 1);
+        sift_pg_base::zero::zero_slice(c, 1);
         (*c).next = CFullTransactionId {
             value: sift_r3_host_read_next_fxid(),
         };

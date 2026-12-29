@@ -236,7 +236,7 @@ unsafe fn read_one_source(
                 st.dim_ext.cur_kr_vals = ptr::null_mut();
                 st.dim_ext.cur_kr_nulls = ptr::null_mut();
             } else {
-                ptr::write_bytes(&raw mut st.dim_ext, 0, 1);
+                st.dim_ext = sift_pg_base::zero::FromZeros::new_zeroed();
                 st.dim_ext.w_cur = st.w_cur;
                 st.dim_ext.lookup = st.lookup;
                 if sp.has_dim_usage || sp.nlookups > 0 {

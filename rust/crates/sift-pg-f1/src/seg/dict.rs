@@ -285,7 +285,7 @@ pub(crate) unsafe fn cseg_dict_perm_read_impl(
 fn seg_look_alloc(seg: &mut SiftColSegmentC) -> *mut DictLookC {
     unsafe {
         let l: *mut DictLookC = host_alloc(seg.mcxt, size_of::<DictLookC>(), 128, false).cast();
-        ptr::write_bytes(l.cast::<u8>(), 0, offset_of!(DictLookC, blkoff));
+        sift_pg_base::zero::zero_slice(l.cast::<u8>(), offset_of!(DictLookC, blkoff));
         l
     }
 }

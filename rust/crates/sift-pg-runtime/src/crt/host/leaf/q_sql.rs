@@ -120,7 +120,7 @@ pub(crate) unsafe fn qual_col_info(p0: *const u8, p1: *const u8, i0: i64) -> u64
         let col = pg::sift_crt_pg_schema_column(p0.cast(), i0 as i16) as usize
             as *const sift_abi::ffi::CSiftColDef;
         let out = &mut *p1.cast_mut().cast::<store_qual::CTableColInfo>();
-        ptr::write_bytes(out, 0, 1);
+        sift_pg_base::zero::zero_slice(out, 1);
         if !col.is_null() {
             let d = &*col;
             out.holds = true;

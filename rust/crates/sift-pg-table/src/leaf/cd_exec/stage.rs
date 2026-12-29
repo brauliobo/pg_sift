@@ -15,24 +15,31 @@ unsafe extern "C" fn cdi_op_inprog(_c: *mut c_void, x: u32) -> bool {
 unsafe extern "C" fn cdi_op_abort(_c: *mut c_void, x: u32) -> bool {
     (unsafe { sift_f2_pg_xid_flags(x) } & 7) == 0
 }
+pub(crate) fn col_delta_ops_make(
+    c: *mut c_void,
+    v: unsafe extern "C" fn(*mut c_void, u32, u32) -> bool,
+) -> CSiftColDeltaOps {
+    CSiftColDeltaOps {
+        ctx: c,
+        visible: v,
+        is_current: cdi_op_cur,
+        in_progress: cdi_op_inprog,
+        is_aborted: cdi_op_abort,
+    }
+}
+pub(crate) fn col_delta_ops_init(v: *mut c_void) -> CSiftColDeltaOps {
+    col_delta_ops_make(v, cdi_op_vis)
+}
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_col_delta_ops_make(
     o: *mut CSiftColDeltaOps,
     c: *mut c_void,
     v: unsafe extern "C" fn(*mut c_void, u32, u32) -> bool,
 ) {
-    unsafe {
-        *o = CSiftColDeltaOps {
-            ctx: c,
-            visible: v,
-            is_current: cdi_op_cur,
-            in_progress: cdi_op_inprog,
-            is_aborted: cdi_op_abort,
-        };
-    }
+    unsafe { *o = col_delta_ops_make(c, v) };
 }
 pub unsafe fn sift_col_delta_ops_init(o: *mut CSiftColDeltaOps, v: *mut c_void) {
-    unsafe { sift_col_delta_ops_make(o, v, cdi_op_vis) };
+    unsafe { *o = col_delta_ops_init(v) };
 }
 fn cdi_retry_recycled(r: *mut c_void, b: u32, s: u64, v: u64) -> Result<(), SiftError> {
     if unsafe { sift_standby_recycled(r.cast(), b, s, v) } {
@@ -393,15 +400,7 @@ pub unsafe fn cdi_load_map_pruned_try(
                 last: 0,
                 unsettled: false,
             };
-            let mut ops_uninit = core::mem::MaybeUninit::<CSiftColDeltaOps>::uninit();
-            let ops = {
-                sift_col_delta_ops_make(
-                    ops_uninit.as_mut_ptr(),
-                    ptr::from_mut(&mut so).cast(),
-                    cdi_settled_vis_cb,
-                );
-                ops_uninit.assume_init()
-            };
+            let ops = col_delta_ops_make(ptr::from_mut(&mut so).cast(), cdi_settled_vis_cb);
             let mut why = ptr::null();
             m = sift_col_delta_build_part_map(
                 ptr::from_mut(&mut ch),

@@ -111,7 +111,7 @@ impl<T> ShmSlot<T> {
 }
 unsafe extern "C" fn zero_aligned_init<T>(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
-        ptr::write_bytes(type_align(128, ptr.cast()).cast::<T>(), 0, 1);
+        sift_pg_base::zero::zero_slice(type_align(128, ptr.cast()).cast::<T>(), 1);
     }
 }
 sift_pg_base::pg_backend_local! {
@@ -140,7 +140,7 @@ unsafe extern "C" fn epochs_init(ptr: *mut c_void, _arg: *mut c_void) {
             let r = readers
                 .add(i * mem::size_of::<CBackendReaders>())
                 .cast::<CBackendReaders>();
-            ptr::write_bytes(r, 0, 1);
+            sift_pg_base::zero::zero_slice(r, 1);
             pg::sift_crt_pg_spin_init((&raw mut (*r).lock).cast());
         }
     }
@@ -159,7 +159,7 @@ unsafe extern "C" fn lease_table_init(ptr: *mut c_void, _arg: *mut c_void) {
         let nslots = PENDING_LEASE_NSLOTS.load(Ordering::Relaxed) as usize;
         let base = type_align(l.cache_line, ptr.cast()).cast::<u8>();
         let bytes = l.lease_tbl_sz + nslots.saturating_sub(SIFT_LEASE_SLOTS) * l.lease_slot_sz;
-        ptr::write_bytes(base, 0, bytes);
+        sift_pg_base::zero::zero_slice(base, bytes);
         let tranche = sift_pg_tranche_new(c"sift_shm_lease".as_ptr());
         base.cast::<c_int>().write_unaligned(tranche);
         base.add(4).cast::<u32>().write_unaligned(nslots as u32);
@@ -197,7 +197,7 @@ struct DhashCtrlHead {
 unsafe fn init_dhash_ctrl(ctrl: *mut u8, tranche: c_int, key_sz: u32, val_sz: u32) {
     unsafe {
         let l = shm_layouts();
-        ptr::write_bytes(ctrl.cast::<u8>(), 0, l.dhash_ctrl_sz);
+        sift_pg_base::zero::zero_slice(ctrl.cast::<u8>(), l.dhash_ctrl_sz);
         let mut o = [ptr::null_mut::<c_void>(); 6];
         pg::sift_crt_pg_dhash_fields(ctrl.cast_const().cast(), o.as_mut_ptr().cast());
         let head = ctrl.cast::<DhashCtrlHead>();
@@ -217,7 +217,7 @@ unsafe fn init_retired_pools(pools: *mut u8, tranche: c_int) {
     unsafe {
         let l = shm_layouts();
         let base = pools.cast::<u8>();
-        ptr::write_bytes(base, 0, l.retired_sz);
+        sift_pg_base::zero::zero_slice(base, l.retired_sz);
         for s in 0..SIFT_RETIRED_SHARDS {
             LWLockInitialize(base.add(s * l.retired_shard_sz).cast(), tranche);
         }
@@ -232,7 +232,7 @@ unsafe fn init_retired_pools(pools: *mut u8, tranche: c_int) {
 unsafe extern "C" fn dyn_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
         let c = type_align(128, ptr.cast()).cast::<CTidDynCtrl>();
-        ptr::write_bytes(c, 0, 1);
+        sift_pg_base::zero::zero_slice(c, 1);
         (*c).tranche = sift_pg_tranche_new(c"sift_shm_tid_dyn".as_ptr());
         LWLockInitialize((&raw mut (*c).dsa.lock).cast(), (*c).tranche);
         for s in 0..SIFT_TID_DYN_SHARDS {
@@ -545,7 +545,7 @@ pub(crate) unsafe fn shm_comb_qview(p0: *const u8, p1: *const u8) -> u64 {
 }
 pub(crate) unsafe fn shm_comb_qinit(p0: *const u8, i0: i64) -> u64 {
     unsafe {
-        ptr::write_bytes(p0.cast_mut().cast::<u8>(), 0, 128);
+        sift_pg_base::zero::zero_slice(p0.cast_mut().cast::<u8>(), 128);
         let mut o = [ptr::null_mut::<c_void>(); 6];
         pg::sift_crt_pg_queue_fields(p0.cast(), o.as_mut_ptr().cast());
         LWLockInitialize(o[0].cast(), i0 as c_int);

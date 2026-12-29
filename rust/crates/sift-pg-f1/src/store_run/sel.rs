@@ -97,7 +97,7 @@ fn overflow_error(heapoid: u32) -> SiftError {
 }
 pub unsafe fn sift_srcsel_init(a: *mut SiftSrcSelC, mcxt: *mut HostMemCtx, heapoid: u32) {
     unsafe {
-        ptr::write_bytes(a, 0, 1);
+        sift_pg_base::zero::zero_slice(a, 1);
         (*a).mcxt = mcxt;
         (*a).heapoid = heapoid;
     }
@@ -368,7 +368,7 @@ pub(crate) unsafe fn srcsel_fill_impl(
             _ => {}
         }
         let esz = sift_src_vtype_size[l.vtype as usize];
-        ptr::write_bytes((buf.data as *mut u8).add(n * esz), 0, SIFT_SRC_PAD * esz);
+        sift_pg_base::zero::zero_slice((buf.data as *mut u8).add(n * esz), SIFT_SRC_PAD * esz);
         vec.data = buf.data;
         vec.dict = if l.vtype == SCV_CODE {
             dict
@@ -482,7 +482,7 @@ pub(crate) unsafe fn srcsel_read_lane_impl(
         }
         let n = info.n as usize;
         let esz = sift_src_vtype_size[l.vtype as usize];
-        ptr::write_bytes((buf.data as *mut u8).add(n * esz), 0, SIFT_SRC_PAD * esz);
+        sift_pg_base::zero::zero_slice((buf.data as *mut u8).add(n * esz), SIFT_SRC_PAD * esz);
         vec.data = buf.data;
         vec.n = n as i64;
         vec.isnull = if info.nulls { buf.isnull } else { ptr::null() };

@@ -67,11 +67,11 @@ impl GroupBuilder {
                 self.last = pg;
                 self.pages[(pg >> 6) as usize] |= 1u64 << (pg & 63);
                 if self.w > 8 {
-                    ptr::write_bytes(
+                    sift_pg_base::guard::opt_slice_mut(
                         self.off.add(((self.r - 1) * self.w) as usize),
-                        0,
                         self.w as usize,
-                    );
+                    )
+                    .fill(0);
                 }
             }
             if self.w <= 8 {
@@ -185,7 +185,7 @@ unsafe fn packed_decode(
                     }
                     sift_stn(row, w, cur);
                 } else {
-                    ptr::write_bytes(row, 0, w as usize);
+                    sift_pg_base::guard::opt_slice_mut(row, w as usize).fill(0);
                     while k <= e && k < n {
                         let o =
                             ((ld64u(offs.add((bit >> 3) as usize)) >> (bit & 7)) & omask) as u32;

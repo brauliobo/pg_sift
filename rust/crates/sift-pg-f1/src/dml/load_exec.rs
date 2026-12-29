@@ -414,7 +414,7 @@ fn load_put_row_rs(
             },
         );
         let th = dst.add(size_of::<CLoadRec>());
-        ptr::write_bytes(th, 0, len - size_of::<CLoadRec>());
+        sift_pg_base::zero::zero_slice(th, len - size_of::<CLoadRec>());
         crate::table::f2::pg::fill_tuple(
             ld.desc.cast(),
             vals_p.cast_mut().cast(),

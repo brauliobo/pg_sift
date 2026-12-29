@@ -77,7 +77,7 @@ impl RunWriter {
     fn flush(&mut self, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
         let used = self.used as usize;
         unsafe {
-            core::ptr::write_bytes(self.blk.add(used), 0, BLCKSZ - used);
+            sift_pg_base::zero::zero_slice(self.blk.add(used), BLCKSZ - used);
             sift_r3_host_srun_buffile_write(self.file, self.blk, BLCKSZ, err)?;
         }
         self.used = 0;

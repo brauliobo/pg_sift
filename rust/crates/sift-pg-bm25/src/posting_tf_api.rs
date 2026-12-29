@@ -421,7 +421,7 @@ unsafe fn post_tf_fast(
             return true;
         }
         if sift_post_group_all_tf1(c) {
-            ptr::write_bytes(tf, 1, cnt as usize);
+            sift_pg_base::guard::opt_slice_mut(tf, cnt as usize).fill(1);
             return true;
         }
         if u64::from(g.base) + u64::from(n) > u64::from((*c).info.df) {

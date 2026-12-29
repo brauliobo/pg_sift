@@ -123,6 +123,7 @@ pub struct CSiftScopeDimExt {
     pub w_cur: *const ScopeMonthWindowC,
     pub lookup: *mut c_void,
 }
+sift_pg_base::from_zeros!(CSiftScopeDimExt);
 pub use sift_pg_agg_exec::unnest::leaf::CPgInterval;
 pub use sift_pg_agg_plan::plan::scope::dim_compose::dimension_groups::CScopeTopkDim;
 #[repr(C)]

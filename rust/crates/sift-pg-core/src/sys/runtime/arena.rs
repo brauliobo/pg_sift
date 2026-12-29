@@ -116,7 +116,7 @@ pub unsafe fn arena_bump_zero(a: *mut CShmArena, n: usize, align: usize) -> *mut
 pub unsafe fn fill_arena_full(err: *mut CShmErr, arena: &CShmArena, n: usize) {
     unsafe {
         let rem = arena.cap.saturating_sub(arena.used);
-        ptr::write_bytes(err, 0, 1);
+        *err = sift_pg_base::zero::FromZeros::new_zeroed();
         (*err).code = SIFT_ERR_ARENA_FULL;
         (*err).arg0 = n.min(u32::MAX as usize) as u32;
         (*err).arg1 = rem.min(u32::MAX as usize) as u32;

@@ -157,7 +157,7 @@ fn explore(p: &mut CAdaptivePipeline) {
 }
 pub unsafe extern "C" fn sift_apipe_init(p: *mut CAdaptivePipeline) {
     unsafe {
-        core::ptr::write_bytes(p, 0, 1);
+        *p = sift_pg_base::zero::FromZeros::new_zeroed();
         (*p).gran_survival = 1.0;
         (*p).next_explore_at = SIFT_APIPE_EXPLORE_GRAN;
     }

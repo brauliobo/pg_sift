@@ -533,7 +533,7 @@ fn pay_ht_grow(sh: &mut CSiftShred) -> Result<(), SiftError> {
     let new_ht = regrow(sh, sh.doc.pay_ht.cast(), bytes)?.cast::<u32>();
     // SAFETY: `new_ht` has `cap` writable `u32` slots.
     unsafe {
-        ptr::write_bytes(new_ht, 0, cap as usize);
+        sift_pg_base::guard::opt_slice_mut(new_ht, cap as usize).fill(0);
         sh.doc.pay_ht = new_ht;
         sh.doc.pay_ht_cap = cap;
         for i in 0..sh.doc.npay {

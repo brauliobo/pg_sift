@@ -107,7 +107,7 @@ unsafe fn en_leaf(
             crate::host::host_grow_typed(p.mcxt, &mut p.leaves, &mut p.maxleaves, 8, false, err)?;
         }
         let slot = p.leaves.add(p.nleaves as usize);
-        ptr::write_bytes(slot, 0, 1);
+        sift_pg_base::zero::zero_slice(slot, 1);
         (*slot).node = node;
         (*slot).field = field;
         (*slot).scoring = at.positive;
@@ -430,7 +430,7 @@ unsafe fn expand_add(
         }
         let slot = e.terms.add(e.n as usize);
         e.n += 1;
-        ptr::write_bytes(slot, 0, 1);
+        sift_pg_base::zero::zero_slice(slot, 1);
         (*slot).len = len;
         (*slot).info = *info;
         let mut tbuf = ptr::null_mut();

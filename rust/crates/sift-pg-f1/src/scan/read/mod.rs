@@ -342,7 +342,7 @@ unsafe fn read_idx_impl(
     unsafe {
         let schema: *const SiftColSchema = (*(*cu).src).schema;
         let parent = i32::from((*(*schema).cols.add(col as usize)).parent);
-        ptr::write_bytes(vec, 0, 1);
+        sift_pg_base::zero::zero_slice(vec, 1);
         if parent < 0 {
             return read_positions(cu, col, idx, m, (*cu).v.nrows, arena, codes_only, vec, err);
         }
@@ -393,7 +393,7 @@ unsafe fn read_sel_impl(
         };
         if !idx.is_null() && parent >= 0 {
             let g = ensure_group(cu, parent, err)?;
-            ptr::write_bytes(vec, 0, 1);
+            sift_pg_base::zero::zero_slice(vec, 1);
             if (*g).selgen != (*cu).selc.gen_id {
                 group_expand(
                     (*(*cu).src).arena,

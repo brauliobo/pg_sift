@@ -608,13 +608,14 @@ pub unsafe fn cd_chain_out_drop(o_p: *mut u8) {
     }
 }
 pub unsafe fn cd_entry_zero(out: *mut u8) {
-    unsafe { ptr::write_bytes(out.cast::<u8>(), 0, size_of::<CSiftPartitionEntry>()) };
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), size_of::<CSiftPartitionEntry>())
+            .fill(0)
+    };
 }
 pub unsafe fn cd_latest_of_into(r: *mut u8, l: *const u8, t: u64, out: &mut CSiftColDeltaLast) {
-    let mut o_uninit = core::mem::MaybeUninit::<CSiftColDeltaOps>::uninit();
     unsafe {
-        sift_col_delta_ops_init(o_uninit.as_mut_ptr(), ptr::null_mut());
-        let o = o_uninit.assume_init();
+        let o = col_delta_ops_init(ptr::null_mut());
         *out = sift_col_delta_writers_of(r.cast(), l.cast(), t, &o).newest;
     }
 }
@@ -634,12 +635,10 @@ pub unsafe fn cd_modify_verdict_into(
             return;
         }
         let mut v: CSiftTblVis = FromZeros::new_zeroed();
-        let mut o_uninit = core::mem::MaybeUninit::<CSiftColDeltaOps>::uninit();
         let mut rloc = CRelFileLocator::default();
         {
             sift_rs_tbl_f2_vis_begin(ptr::from_mut(&mut v).cast(), r.cast(), s.cast());
-            sift_col_delta_ops_init(o_uninit.as_mut_ptr(), ptr::from_mut(&mut v).cast());
-            let o = o_uninit.assume_init();
+            let o = col_delta_ops_init(ptr::from_mut(&mut v).cast());
             sift_f2_pg_rel_info(
                 r.cast(),
                 &mut rloc,

@@ -6,7 +6,6 @@ use crate::pagg::types::{
 };
 use crate::table::col::api::SiftColSchema;
 use crate::table::host_helpers::si_append;
-use core::ptr;
 use sift_abi::varint::put_varint;
 pub unsafe fn sift_cpagg_super_leaf(
     u: &[SiftCAggC],
@@ -18,7 +17,7 @@ pub unsafe fn sift_cpagg_super_leaf(
         if out.is_null() {
             return false;
         }
-        ptr::write_bytes(out, 0, 1);
+        sift_pg_base::zero::zero_slice(out, 1);
         let units = u;
         let (mut sum, mut sumsq, mut nvals, mut nnull) = (0i128, 0i128, 0u64, 0u64);
         let (mut mn, mut mx, mut any, mut cst) = (0i64, 0i64, false, true);

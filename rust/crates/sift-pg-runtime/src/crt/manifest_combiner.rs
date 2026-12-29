@@ -96,7 +96,7 @@ pub(crate) unsafe fn sift_rs_r3_mc_init(
     queue_stride: usize,
 ) {
     unsafe {
-        core::ptr::write_bytes(mc.cast::<u8>(), 0, mc_total_bytes);
+        sift_pg_base::zero::zero_slice(mc.cast::<u8>(), mc_total_bytes);
         sift_comb_pool_init(mc.cast());
         let qbase = mc.cast::<u8>().add(queues_offset);
         for i in 0..SIFT_MC_QUEUES {

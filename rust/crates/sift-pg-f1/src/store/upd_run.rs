@@ -133,9 +133,8 @@ pub fn store_update_rs(
         }
         let mb_used = buf_page_info(mb).used as usize;
         if mb_used < SIFT_META_SIZE {
-            ptr::write_bytes(
+            sift_pg_base::zero::zero_slice(
                 meta_ptr(mp).add(SIFT_META_BASE_SIZE),
-                0,
                 SIFT_META_SIZE - SIFT_META_BASE_SIZE,
             );
         }

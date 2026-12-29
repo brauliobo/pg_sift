@@ -145,7 +145,7 @@ pub unsafe fn sift_rs_col_rescan(
         (*src).galeaf1 = 0;
         (*src).gpin_n = 0;
         (*src).gper = 0;
-        ptr::write_bytes(&raw mut (*src).cnt, 0, 1);
+        sift_pg_base::zero::zero_slice(&raw mut (*src).cnt, 1);
         (*src).cnt.segments = (*src).nseg as u64;
         vis_reset_pages(&mut *src);
         *out = true;
@@ -372,7 +372,7 @@ pub unsafe extern "C" fn sift_rs_col_next(
             if brank == u32::MAX {
                 return Ok(false);
             }
-            ptr::write_bytes(cu, 0, 1);
+            sift_pg_base::zero::zero_slice(cu, 1);
             (*cu).src = src;
             if mem {
                 let mn = *order.add(if back {

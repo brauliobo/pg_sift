@@ -542,6 +542,7 @@ pub struct SiftAggBatchC {
     pub tag: *const u64,
     pub pad_40: u64,
 }
+sift_pg_base::from_zeros!(SiftAggBatchC);
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct SiftF1SrcElemsC {

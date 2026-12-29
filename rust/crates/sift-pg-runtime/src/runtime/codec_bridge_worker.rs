@@ -26,7 +26,7 @@ pub unsafe extern "C" fn sift_cc_open_rows_a(
     cc: *mut *mut sift_abi::handles::SiftCc,
 ) -> bool {
     unsafe {
-        ptr::write_bytes(err, 0, 1);
+        sift_pg_base::zero::zero_slice(err, 1);
         let raw = arena_bump_zero(a, core::mem::size_of::<CSiftCc>(), SIFT_ARENA_ALIGN);
         if raw.is_null() {
             fill_arena_full(err, &*a, core::mem::size_of::<CSiftCc>());
@@ -198,7 +198,7 @@ pub unsafe extern "C" fn sift_cc_decode_strs_dict_a(
     ddict: *const sift_abi::handles::ZstdDDict,
 ) -> bool {
     unsafe {
-        ptr::write_bytes(err, 0, 1);
+        sift_pg_base::zero::zero_slice(err, 1);
         let mut eb = SiftErrBuf::default();
         let mut total = 0u32;
         let st = crate::guard::run_ffi(&mut eb, || sift_rs_cc_strs_bytes(blob, len, n, &mut total));
@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_cc_decode_bits_a(
     words: *mut u64,
 ) -> bool {
     unsafe {
-        ptr::write_bytes(err, 0, 1);
+        sift_pg_base::zero::zero_slice(err, 1);
         let mark = (*a).used;
         let mut eb = SiftErrBuf::default();
         let st = sift_rs_cc_decode_bits(blob, len, nbits, words, &mut eb);

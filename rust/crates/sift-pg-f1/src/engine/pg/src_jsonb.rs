@@ -25,7 +25,7 @@ use crate::root::scan_sample_exports::sift_rs_eng_init_batch_mask;
 use crate::shred::sift_like_dict;
 use crate::store_run::member::sift_rs_f1_member_value_leaf;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftFilter;
 use sift_host::SiftError;
@@ -140,7 +140,7 @@ unsafe fn src_filter_key_impl(
             let known = rft.b1;
             let mut v = SiftSrcVecC::default();
             if !known {
-                ptr::write_bytes(bits, 0, nw);
+                sift_pg_base::zero::zero_slice(bits, nw);
             } else if !t.rootless {
                 let _rrd = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 1, i32s_2: 17, p0: s.rd.cast_mut(), p1: s.src, p2: ptr::addr_of_mut!(s.unit), i32s_3: l.id, p3: ptr::from_mut(&mut v)).try_run()?;
             }
@@ -217,7 +217,7 @@ pub unsafe extern "C" fn sift_f1_src_bind_tests(s_p: *mut SiftF1SrcC, scan_p: *c
             s.ntypes = scan.ntypes;
             for t in 0..nt {
                 if s.types[t].key {
-                    let mut st: SiftSrcStatsC = MaybeUninit::zeroed().assume_init();
+                    let mut st: SiftSrcStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
                     let _rst = pg_leaf!(ParallelPlanner; i32s_0: 1, i32s_1: 0, i32s_2: 2, p0: s.rels.rel, p3: ptr::from_mut(&mut st), b0: s.r#in.is_table).try_run()?;
                     s.types[t].rootless = st.rootless[s.types[t].leaf as usize] > 0.0;
                 }

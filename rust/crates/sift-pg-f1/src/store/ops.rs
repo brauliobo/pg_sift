@@ -413,7 +413,7 @@ pub fn dir_read_rs(
             return SiftStatus::ErrOom;
         }
         {
-            ptr::write_bytes(raw, 0, size_of::<CSiftDirSnapshot>());
+            sift_pg_base::zero::zero_slice(raw, size_of::<CSiftDirSnapshot>());
             let snap = &mut *(raw.cast::<CSiftDirSnapshot>());
             if with_meta {
                 copy_meta_into(snap, m_info.page, m_info.used);
@@ -510,9 +510,8 @@ pub fn meta_update_rs(
             return st;
         }
         if buf_page_info(mb).used < SIFT_META_SIZE as u32 {
-            ptr::write_bytes(
+            sift_pg_base::zero::zero_slice(
                 meta_ptr(mp).add(SIFT_META_BASE_SIZE),
-                0,
                 SIFT_META_SIZE - SIFT_META_BASE_SIZE,
             );
         }

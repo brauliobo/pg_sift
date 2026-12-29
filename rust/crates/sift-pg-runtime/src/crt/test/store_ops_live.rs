@@ -173,7 +173,7 @@ pub(super) fn run_test_write(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<
         unsafe {
             sift_page_edit_begin(ed.as_mut_ptr().cast(), buf, SIFT_EDIT_HEAD);
             let pg = ptr::read_unaligned(ed.as_ptr().add(8).cast::<*mut u8>());
-            ptr::write_bytes(pg.add(off as usize), 0xFF, len as usize);
+            sift_pg_base::guard::opt_slice_mut(pg.add(off as usize), len as usize).fill(0xFF);
             sift_page_edit_end(idx.cast(), ed.as_mut_ptr().cast(), 1);
         }
         Ok(())
@@ -185,7 +185,9 @@ pub(super) fn run_test_write(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<
             st = xlog_register(&mut xs, buf, 0, &mut wp, err);
         }
         if st.is_ok() {
-            unsafe { ptr::write_bytes(wp.add(off as usize), 0xFF, len as usize) };
+            unsafe {
+                sift_pg_base::guard::opt_slice_mut(wp.add(off as usize), len as usize).fill(0xFF)
+            };
             st = xlog_finish(&mut xs, err);
         }
         if st.is_ok() { Ok(()) } else { Err(st) }

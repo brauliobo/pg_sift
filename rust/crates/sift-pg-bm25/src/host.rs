@@ -23,15 +23,15 @@ pub(crate) fn status_to_err(st: SiftStatus, eb: &SiftErrBuf) -> Result<(), sift_
 pub(crate) fn call_res<T>(
     f: impl FnOnce(&mut SiftErrBuf) -> Result<T, SiftStatus>,
 ) -> Result<T, sift_host::SiftError> {
-    let mut out = core::mem::MaybeUninit::uninit();
+    let mut out: Option<T> = None;
     call_host(|eb| match f(eb) {
         Ok(v) => {
-            out.write(v);
+            out = Some(v);
             SiftStatus::Ok
         }
         Err(st) => st,
     })?;
-    Ok(unsafe { out.assume_init() })
+    out.ok_or_else(|| sift_host::SiftError::invariant("call_res completed without output"))
 }
 #[inline]
 pub(crate) fn check_interrupts(err: *mut SiftErrBuf) -> Result<(), SiftStatus> {

@@ -307,7 +307,7 @@ pub(crate) unsafe fn par_wrk_begin(
         let w = &mut *a_p0.cast::<CSiftParWorker>();
         pg::sift_crt_pg_worker_activity(a_p1.cast(), err).into_result()?;
         let toc = a_p1;
-        ptr::write_bytes(w, 0, 1);
+        sift_pg_base::zero::zero_slice(w, 1);
         w.toc = toc.cast();
         let lk = |key: u64, noerr: bool| -> Result<*mut u8, SiftStatus> {
             ret_val(|r| pg::sift_crt_pg_toc_lookup(toc.cast(), key, u64::from(noerr), r, err))

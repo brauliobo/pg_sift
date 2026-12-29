@@ -541,7 +541,7 @@ pub(crate) fn ring_start_rs(
             let rg: *mut CLoadRing = unsafe { rd_at(ldr, 24) };
             let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
             unsafe {
-                ptr::write_bytes((&raw mut (*rg).common).cast::<u8>(), 0, 44);
+                sift_pg_base::zero::zero_slice((&raw mut (*rg).common).cast::<u8>(), 44);
                 wr_at((&raw mut (*rg).common), 0, relid);
             }
             let cv = unsafe { (&raw mut (*rg).cv).cast::<u8>() };
@@ -643,7 +643,7 @@ pub(crate) fn par_run_groups_rs(
                 let sh: *mut CLoadShared = rd_at(ldr, 24);
                 let relid = tbl_q(Q_REL_OID, rel.cast(), ptr::null(), 0) as u32;
                 (*sh).run = *r;
-                ptr::write_bytes((&raw mut (*sh).run.common).cast::<u8>(), 0, 44);
+                sift_pg_base::zero::zero_slice((&raw mut (*sh).run.common).cast::<u8>(), 44);
                 wr_at((&raw mut (*sh).run.common), 0, relid);
                 ptr::copy_nonoverlapping(rows.as_ptr(), sh.add(1).cast::<u8>(), rowsz);
                 (*sh).ngroups = ng;

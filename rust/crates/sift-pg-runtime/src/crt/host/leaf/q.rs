@@ -33,7 +33,7 @@ sift_pg_base::pg_backend_local! {
 }
 unsafe extern "C" fn progress_dsm_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
-        ptr::write_bytes(ptr.cast::<u8>(), 0, PROGRESS_TOTAL);
+        sift_pg_base::zero::zero_slice(ptr.cast::<u8>(), PROGRESS_TOTAL);
         let now = crate::crt::host::sift_r3_host_now_us();
         ptr.cast::<i64>().write_unaligned(now);
         pg::sift_crt_pg_spin_init(ptr.cast::<u8>().add(8).cast());
