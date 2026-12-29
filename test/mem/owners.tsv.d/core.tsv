@@ -216,7 +216,6 @@ postgres/exec/sql/spi.c	allocate	sift_sql_pg_hash_init
 postgres/exec/sql/spi.c	allocate loop	sift_sql_pg_cost sift_sql_pg_open
 postgres/exec/sql/spi.c	loop	shard_sum
 postgres/exec/agg/fast.c	loop	sift_agg_node_list
-postgres/exec/agg/unnest.c	allocate*2	two_preagg_scratch_vec
 postgres/rt/text_host.c		BM25_RUNTIME_LEAF
 postgres/rt/text_host.c	allocate	rs_register_drop_handle sift_bm25_alloc_aligned
 postgres/rt/text_host.c	allocate*2	sift_bm25_repalloc

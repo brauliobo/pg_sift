@@ -77,38 +77,6 @@ unsafe extern "C" {
     #[cfg(feature = "testing")]
     static sift_test_headered_strings: bool;
 }
-pub mod pg_off {
-    use sift_pg_base::sys::{SiftPgLayout, pg_layout};
-    macro_rules! fields {
-        ($($name:ident => $field:ident),+ $(,)?) => {
-            $(pub const $name: usize = core::mem::offset_of!(SiftPgLayout, $field);)+
-            pub fn get(field: usize) -> usize {
-                let layout = pg_layout();
-                match field {
-                    $($name => layout.$field,)+
-                    _ => unreachable!(),
-                }
-            }
-        };
-    }
-    fields! {
-        ATT_BYVAL => att_byval,
-        ATT_TYPMOD => att_typmod,
-        CLASS_RELKIND => class_relkind,
-        ISCAN_HEAPTID => iscan_heaptid,
-        ISCAN_HITUP => iscan_hitup,
-        ISCAN_HITUPDESC => iscan_hitupdesc,
-        ISCAN_ITUP => iscan_itup,
-        ISCAN_ITUPDESC => iscan_itupdesc,
-        ISCAN_RECHECK => iscan_recheck,
-        SC_AMOID => amoid,
-        SC_INDEXRELID => indexrelid,
-        SC_NAMESPACEOID => namespaceoid,
-        SC_OPEROID => operoid,
-        SC_PROCOID => procoid,
-        SC_RELOID => reloid,
-    }
-}
 #[inline]
 fn new_table_compat() -> u64 {
     #[cfg(feature = "testing")]

@@ -14,6 +14,7 @@ Hard ratchet gates (default mode exits 1 on any violation):
        and ratcheted ceiling on unguarded exports with unchecked slice indexing.
   (e) Zero indexed `bag[]` slot accesses (`.p[0]`, `.u[0]`, `.i[0]`, `.b[0]`, `.w[0]`, `.s[0]`) in `rust/crates/*/src/**`.
   (f) `*mut c_void` / `*const c_void` ratchet baseline (`scripts/check/rust-cvoid.baseline`): per-crate count may never grow.
+  (g) Zero untyped PG FFI integer literals (`pg_off::`, raw int `SearchSysCache*`/`LockBuffer`/`sift_mem_budget*`/`construct_array_builtin`).
 
 Audit report (`--audit`, exits 0 after printing full counts + top files):
   Prints full (a)-(d) and (e1)-(e3) breakdown with top files.
@@ -39,12 +40,19 @@ FFI_CRATES = ("sift-ffi", "sift-pg-runtime", "sift-pg-agg-exec", "sift-pg-agg-pl
 
 # Permanent anti-regression ratchet ceilings (never raise; only lower as sites are fixed).
 RATCHET_CEILINGS = {
-    "from_raw_parts_unguarded": 649,
-    "c_hooks_direct_err": 31,
-    "c_hooks_pg_throw": 34,
+    "from_raw_parts_unguarded": 0,
+    "c_hooks_direct_err": 16,
+    "c_hooks_pg_throw": 5,
     "unguarded_exports_panic_ops": 0,
-    "unguarded_exports_indexing": 38,
+    "unguarded_exports_indexing": 0,
 }
+UNTYPED_PG_FFI_INT_RE = re.compile(
+    r"\bpg_off::\w+"
+    r"|\bSearchSysCache\d*\s*\(\s*\d+"
+    r"|\bLockBuffer\s*\([^,)\n]+,\s*\d+\s*\)"
+    r"|\bsift_mem_budget(?:_bytes)?\s*\(\s*\d+"
+    r"|\bconstruct_array_builtin\s*\([^,)\n]+,[^,)\n]+,\s*\d+\s*\)"
+)
 TRANSMUTE_RE = re.compile(
     r"\b(?:(?:core|std)::mem::transmute(?:_copy)?|mem::transmute(?:_copy)?|transmute(?:_copy)?\s*(?:::<|\())"
 )
@@ -191,6 +199,7 @@ def scan_rust_safety(root):
         "rust_static_mut": [],
         "bag_slot": [],
         "c_void_ratchet": [],
+        "untyped_pg_ffi_int": [],
     }
     cvoid_counts = Counter()
     audit = {
@@ -260,6 +269,10 @@ def scan_rust_safety(root):
         # (e) indexed bag[] slot access (permanently banned = 0)
         for m in BAG_SLOT_RE.finditer(clean):
             gates["bag_slot"].append({"file": rel, "line": line_of(m.start()), "detail": f"banned indexed bag slot `{m.group(0)}`: use a named typed field"})
+
+        # (g) untyped PG FFI integer literals / pg_off:: (permanently banned = 0)
+        for m in UNTYPED_PG_FFI_INT_RE.finditer(clean):
+            gates["untyped_pg_ffi_int"].append({"file": rel, "line": line_of(m.start()), "detail": f"banned untyped PG FFI int `{m.group(0).strip()}`: use sift_pg_base::pg::{{SysCacheId,LockMode,BufferLock,BudgetKind}} or pg_layout()"})
 
         # (f) *c_void pointer count per crate (ratcheted against scripts/check/rust-cvoid.baseline)
         cvoid_counts[crate] += len(CVOID_PTR_RE.findall(clean))
@@ -507,6 +520,7 @@ def run_selftest():
             "pub unsafe fn read_at(base: *const u8, off: usize) -> u32 { *(base.add(off) as *const u32) }\n"
             "pub unsafe fn leak_ref(p: *mut u32) -> Option<&'static mut u32> { Some(&mut *p) }\n"
             "pub fn bad_bag(a: &Req, p: *mut c_void, q: *const core::ffi::c_void) { let _ = (a.p[0], p, q); }\n"
+            "pub unsafe fn bad_pg_int(b: i32) { LockBuffer(b, 0); }\n"
             '#[unsafe(no_mangle)] pub unsafe extern "C" fn bad_exp(p: *const u8, n: usize) -> u8 {\n'
             "    let s = core::slice::from_raw_parts(p, n);\n"
             "    s.first().copied().unwrap()\n}\n",
@@ -520,6 +534,7 @@ def run_selftest():
         assert len(gates["rust_static_mut"]) == 1, f"missed static mut: {gates}"
         assert len(gates["bag_slot"]) == 1, f"missed bag_slot: {gates}"
         assert len(gates["c_void_ratchet"]) == 1, f"missed c_void_ratchet: {gates}"
+        assert len(gates["untyped_pg_ffi_int"]) == 1, f"missed untyped_pg_ffi_int: {gates}"
         assert len(audit["from_raw_parts_unguarded"]) == 1, f"missed unguarded from_raw_parts: {audit}"
         assert len(audit["c_hooks_direct_err"]) == 1 and audit["c_hooks_direct_err"][0]["symbol"] == "bad_err_hook", f"missed C direct err: {audit}"
         assert len(audit["c_hooks_pg_throw"]) == 1 and audit["c_hooks_pg_throw"][0]["symbol"] == "bad_alloc_hook", f"missed C pg throw: {audit}"
