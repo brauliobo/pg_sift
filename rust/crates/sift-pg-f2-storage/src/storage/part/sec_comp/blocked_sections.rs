@@ -155,10 +155,11 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
                 if blk_cache::get_slice(key, in_blk, out_slice, budget) {
                     STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
                 } else {
-                    let mut raw = vec![0u8; blk_raw];
-                    decode_one_block(rel, part, sr, dr, blk, raw.as_mut_ptr())?;
+                    let mut raw_uninit = Box::<[u8]>::new_uninit_slice(blk_raw);
+                    decode_one_block(rel, part, sr, dr, blk, raw_uninit.as_mut_ptr().cast())?;
+                    let raw = raw_uninit.assume_init();
                     out_slice.copy_from_slice(&raw[in_blk..in_blk + take]);
-                    blk_cache::insert_block(rel, *key, raw.into_boxed_slice(), budget);
+                    blk_cache::insert_block(rel, *key, raw, budget);
                 }
             } else {
                 let data = cache_get(rel, part, sr, dr, blk)?;
@@ -169,6 +170,112 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
             len -= take as u64;
         }
         Ok(())
+    }
+}
+
+#[inline]
+fn check_sec_bounds(tag: u16, off: u64, len: u64, limit: u64) -> Result<(), sift_host::SiftError> {
+    if range_within(off, len, limit) {
+        Ok(())
+    } else {
+        Err(corrupt_err(format!(
+            "A read of {len} bytes at {off} is past the {limit} bytes of section 0x{tag:04x}."
+        )))
+    }
+}
+
+/// Zero-copy fast path for reading a contiguous slice `[off, off + len)` from a
+/// part section when it is already in memory (decoded section, inline section,
+/// or a single 64 KiB `SFBS` block). Returns `Ok(None)` if the slice spans
+/// multiple blocks, is uncompressed on disk, or the blocked directory is not
+/// yet opened.
+pub(crate) unsafe fn try_with_part_sec_slice<T>(
+    rel: *mut sift_abi::HostRel,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    sec_tag: u16,
+    off: u64,
+    len: u64,
+    f: impl FnOnce(&[u8]) -> Result<T, sift_host::SiftError>,
+) -> Result<Option<T>, sift_host::SiftError> {
+    use crate::f2::storage::abi::base::sift_f2d_part_section;
+    use crate::f2::storage::part::base::{part_decoded_slot, part_inline_payload, part_secdir};
+    if part.is_null() || len == 0 {
+        return Ok(None);
+    }
+    unsafe {
+        let sec = sift_f2d_part_section(part, sec_tag);
+        if sec.is_null() {
+            return Ok(None);
+        }
+        let sr = &*sec;
+        let decoded = *part_decoded_slot(part);
+        if !decoded.is_null() {
+            let idx = sec.offset_from(part_secdir(part)) as usize;
+            let entry = &*decoded.add(idx);
+            if !entry.data.is_null() {
+                check_sec_bounds(sr.tag, off, len, entry.len)?;
+                let raw = slice::from_raw_parts(
+                    entry.data.add(off as usize).cast::<u8>(),
+                    len as usize,
+                );
+                return Ok(Some(f(raw)?));
+            }
+            if (sr.flags & SIFT_SEC_FLAG_BLOCKED) != 0 && !entry.blk_dir.is_null() {
+                let dr = &mut *entry.blk_dir.cast::<CSecBlockDir>();
+                check_sec_bounds(sr.tag, off, len, dr.hdr.raw_len)?;
+                let blk_sz = u64::from(dr.hdr.block_size);
+                let blk = (off / blk_sz) as u32;
+                let in_blk = (off % blk_sz) as usize;
+                let blk_raw = (*dr.descs.add(blk as usize)).raw_len as usize;
+                let len_u = len as usize;
+                if in_blk.saturating_add(len_u) > blk_raw {
+                    return Ok(None);
+                }
+                if let Some(slot) = cache_find(dr, blk) {
+                    dr.cache_tick = dr.cache_tick.wrapping_add(1);
+                    dr.cached_age[slot] = dr.cache_tick;
+                    STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+                    let raw = slice::from_raw_parts(dr.cached_data[slot].add(in_blk), len_u);
+                    return Ok(Some(f(raw)?));
+                }
+                let budget = blk_cache::current_budget();
+                if budget >= dr.hdr.block_size as usize
+                    && let Some(mut key) = blk_cache::key_prefix(rel, part, sr)
+                {
+                    key.blk_idx = blk;
+                    if let Some((out, was_hit)) = blk_cache::with_cached_block(
+                        rel,
+                        key,
+                        blk_raw,
+                        budget,
+                        |dst| decode_one_block(rel, part, sr, dr, blk, dst.as_mut_ptr()),
+                        |blk_bytes| f(&blk_bytes[in_blk..in_blk + len_u]),
+                    )? {
+                        if was_hit {
+                            STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
+                        }
+                        return Ok(Some(out));
+                    }
+                    return Ok(None);
+                }
+                let data = cache_get(rel, part, sr, dr, blk)?;
+                let raw = slice::from_raw_parts(data.add(in_blk), len_u);
+                return Ok(Some(f(raw)?));
+            }
+        }
+        if (sr.flags & (SIFT_SEC_FLAG_BLOCKED | SIFT_SEC_FLAG_COMPRESSED)) == 0
+            && (sr.flags & SIFT_SEC_FLAG_INLINE) != 0
+        {
+            check_sec_bounds(sr.tag, off, len, sr.len)?;
+            let raw = slice::from_raw_parts(
+                part_inline_payload(part)
+                    .add((sr.off + off) as usize)
+                    .cast::<u8>(),
+                len as usize,
+            );
+            return Ok(Some(f(raw)?));
+        }
+        Ok(None)
     }
 }
 pub unsafe fn sift_rs_part_blocked_decompress_all(

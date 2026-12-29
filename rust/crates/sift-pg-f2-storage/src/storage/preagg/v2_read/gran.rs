@@ -11,6 +11,7 @@ use crate::f2::storage::abi::base::{
     PG_MAX_ALLOC_SIZE, SIFT_SEC_FLAG_BLOCKED, sift_f2d_part_section,
 };
 use crate::f2::storage::common::{pg_alloc_cur, pg_alloc_in};
+use crate::f2::storage::part::sec_comp::try_with_part_sec_slice;
 use crate::f2::storage::preagg::rollup::sift_preagg_rollup_fill;
 use crate::f2::storage::preagg::types::{
     SiftPreaggCubeDesc, SiftPreaggGroupHdr, SiftPreaggReadSpec, read_spec_to_rust,
@@ -22,6 +23,7 @@ use crate::f2::storage::preagg::v2_wire::{
 use crate::host::f2c_phase_visit;
 #[cfg(feature = "testing")]
 use crate::host::sift_preagg_read_stats;
+use core::cell::Cell;
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::{ptr, slice};
@@ -30,10 +32,72 @@ use sift_f2_preagg::wire::{DimKind, SIFT_PREAGG_MAX_DIMS};
 use sift_host::SiftError;
 
 const SELECTIVE_COALESCE_GAP: u64 = 8192;
+const GRAN_SCRATCH_SHRINK_CAP: usize = 256 * 1024;
+const INLINE_BLOCK_SLICES: usize = 32;
 
 enum BlockBufLoc {
     InHdr(usize, usize),
     InCompact(usize, usize, usize),
+}
+
+#[derive(Default)]
+struct GranReadScratch {
+    dbuf: Vec<u8>,
+    compact: Vec<u8>,
+    raw: Vec<u8>,
+    ranges: Vec<(u64, u64, usize)>,
+    locs: Vec<BlockBufLoc>,
+}
+
+sift_pg_base::pg_backend_local! {
+    static GRAN_READ_SCRATCH: Cell<GranReadScratch> = const {
+        Cell::new(GranReadScratch {
+            dbuf: Vec::new(),
+            compact: Vec::new(),
+            raw: Vec::new(),
+            ranges: Vec::new(),
+            locs: Vec::new(),
+        })
+    };
+}
+
+struct GranScratchGuard(GranReadScratch);
+
+impl GranScratchGuard {
+    #[inline]
+    fn take() -> Self {
+        Self(GRAN_READ_SCRATCH.with(Cell::take))
+    }
+}
+
+impl Drop for GranScratchGuard {
+    fn drop(&mut self) {
+        let mut s = core::mem::take(&mut self.0);
+        if s.dbuf.capacity() > GRAN_SCRATCH_SHRINK_CAP {
+            s.dbuf = Vec::new();
+        }
+        if s.compact.capacity() > GRAN_SCRATCH_SHRINK_CAP {
+            s.compact = Vec::new();
+        }
+        if s.raw.capacity() > GRAN_SCRATCH_SHRINK_CAP {
+            s.raw = Vec::new();
+        }
+        if s.ranges.capacity() > 1024 {
+            s.ranges = Vec::new();
+        }
+        if s.locs.capacity() > 1024 {
+            s.locs = Vec::new();
+        }
+        GRAN_READ_SCRATCH.with(|slot| slot.set(s));
+    }
+}
+
+#[inline]
+fn ensure_scratch_len(buf: &mut Vec<u8>, len: usize) -> &mut [u8] {
+    if buf.len() < len {
+        buf.resize(len, 0);
+    }
+    &mut buf[..len]
 }
 
 struct ReadPlannedSoaArgs<'a> {
@@ -50,6 +114,118 @@ struct ReadPlannedSoaArgs<'a> {
     out: &'a mut CPreaggGran,
 }
 
+fn finish_plan_verdict(
+    s: &SiftPreaggReadSpec,
+    plan: &SoaSkipPlan,
+    borrow: bool,
+    out: &mut CPreaggGran,
+) -> bool {
+    unsafe {
+        if plan.verdict.budget_exceeded {
+            if !s.budget_work.is_null() {
+                *s.budget_work = plan.verdict.budget_work;
+            }
+            if !s.budget_all_blocks.is_null() {
+                *s.budget_all_blocks = plan.verdict.budget_all_blocks;
+            }
+        }
+        if plan.verdict.pruned_all || plan.verdict.budget_exceeded {
+            out.pruned_all = plan.verdict.pruned_all;
+            out.borrowed = borrow;
+            if plan.verdict.budget_exceeded && !s.budget_exceeded.is_null() {
+                s.budget_exceeded.write(true);
+            }
+            return true;
+        }
+        false
+    }
+}
+
+fn dispatch_planned_blocks<'a>(
+    pp: &CPreaggPart,
+    cd: &SiftPreaggCubeDesc,
+    r: &mut super::super::v2_wire::CPreaggRead,
+    borrow: bool,
+    plan: &SoaSkipPlan,
+    r_spec: &sift_f2_preagg::soa::prune::PreaggReadSpec,
+    c_spec: &SiftPreaggReadSpec,
+    out: &mut CPreaggGran,
+    n: usize,
+    mut slice_at: impl FnMut(usize) -> Result<&'a [u8], SiftError>,
+) -> Result<(), SiftError> {
+    let ok = if n <= INLINE_BLOCK_SLICES {
+        let mut stack_slices: [&[u8]; INLINE_BLOCK_SLICES] = [&[]; INLINE_BLOCK_SLICES];
+        for (i, slot) in stack_slices[..n].iter_mut().enumerate() {
+            *slot = slice_at(i)?;
+        }
+        unpack_planned_soa_into(UnpackPlannedSoaArgs {
+            pp,
+            cd,
+            r,
+            borrow,
+            plan,
+            blocks: &stack_slices[..n],
+            r_spec,
+            c_spec,
+            out,
+        })?
+    } else {
+        let mut blk_slices: Vec<&[u8]> = Vec::with_capacity(n);
+        for i in 0..n {
+            blk_slices.push(slice_at(i)?);
+        }
+        unpack_planned_soa_into(UnpackPlannedSoaArgs {
+            pp,
+            cd,
+            r,
+            borrow,
+            plan,
+            blocks: &blk_slices,
+            r_spec,
+            c_spec,
+            out,
+        })?
+    };
+    if !ok {
+        return Err(corrupt("the cells of a granule"));
+    }
+    Ok(())
+}
+
+fn unpack_planned_from_full_slice(
+    pp: &CPreaggPart,
+    cd: &SiftPreaggCubeDesc,
+    r: &mut super::super::v2_wire::CPreaggRead,
+    raw_slice: &[u8],
+    plan: &SoaSkipPlan,
+    r_spec: &sift_f2_preagg::soa::prune::PreaggReadSpec,
+    c_spec: &SiftPreaggReadSpec,
+    borrow: bool,
+    out: &mut CPreaggGran,
+) -> Result<(), SiftError> {
+    let payload_off = plan.payload_off as usize;
+    dispatch_planned_blocks(
+        pp,
+        cd,
+        r,
+        borrow,
+        plan,
+        r_spec,
+        c_spec,
+        out,
+        plan.kept_blocks.len(),
+        |i| {
+            let kb = &plan.kept_blocks[i];
+            let s = payload_off + kb.block_off as usize;
+            let e = s + kb.block_len as usize;
+            if e > raw_slice.len() {
+                return Err(corrupt("the cells of a granule"));
+            }
+            Ok(&raw_slice[s..e])
+        },
+    )
+}
+
 unsafe fn read_planned_soa_blocks(
     ReadPlannedSoaArgs {
         rel,
@@ -64,41 +240,49 @@ unsafe fn read_planned_soa_blocks(
         borrow,
         out,
     }: ReadPlannedSoaArgs<'_>,
+    scratch: &mut GranReadScratch,
 ) -> Result<(), SiftError> {
     let payload_off = u64::from(plan.payload_off);
     let have_len = hdr_slice.len() as u64;
-    let mut ranges: Vec<(u64, u64, usize)> = Vec::new();
-    let mut locs: Vec<BlockBufLoc> = Vec::with_capacity(plan.kept_blocks.len());
+    scratch.ranges.clear();
+    scratch.locs.clear();
+    scratch.locs.reserve(plan.kept_blocks.len());
     for kb in &plan.kept_blocks {
         let g_start = payload_off + u64::from(kb.block_off);
         let g_end = g_start + u64::from(kb.block_len);
         if g_end <= have_len {
-            locs.push(BlockBufLoc::InHdr(g_start as usize, g_end as usize));
+            scratch
+                .locs
+                .push(BlockBufLoc::InHdr(g_start as usize, g_end as usize));
             continue;
         }
-        if let Some(last) = ranges.last_mut()
+        if let Some(last) = scratch.ranges.last_mut()
             && g_start >= last.0
             && g_start <= last.1.saturating_add(SELECTIVE_COALESCE_GAP)
         {
             if g_end > last.1 {
                 last.1 = g_end;
             }
-            let r_idx = ranges.len() - 1;
-            let rel_off = (g_start - ranges[r_idx].0) as usize;
-            locs.push(BlockBufLoc::InCompact(r_idx, rel_off, kb.block_len as usize));
+            let r_idx = scratch.ranges.len() - 1;
+            let rel_off = (g_start - scratch.ranges[r_idx].0) as usize;
+            scratch
+                .locs
+                .push(BlockBufLoc::InCompact(r_idx, rel_off, kb.block_len as usize));
         } else {
-            let r_idx = ranges.len();
-            ranges.push((g_start, g_end, 0));
-            locs.push(BlockBufLoc::InCompact(r_idx, 0, kb.block_len as usize));
+            let r_idx = scratch.ranges.len();
+            scratch.ranges.push((g_start, g_end, 0));
+            scratch
+                .locs
+                .push(BlockBufLoc::InCompact(r_idx, 0, kb.block_len as usize));
         }
     }
     let mut total_buf = 0usize;
-    for r_ent in &mut ranges {
+    for r_ent in &mut scratch.ranges {
         r_ent.2 = total_buf;
         total_buf += (r_ent.1 - r_ent.0) as usize;
     }
-    let mut compact = vec![0u8; total_buf];
-    for &(r_start, r_end, buf_off) in &ranges {
+    let compact = ensure_scratch_len(&mut scratch.compact, total_buf);
+    for &(r_start, r_end, buf_off) in &scratch.ranges {
         if r_start < have_len {
             let copy_len = (have_len - r_start) as usize;
             compact[buf_off..buf_off + copy_len]
@@ -123,30 +307,28 @@ unsafe fn read_planned_soa_blocks(
             )?;
         }
     }
-    let mut blk_slices: Vec<&[u8]> = Vec::with_capacity(locs.len());
-    for loc in &locs {
-        match *loc {
-            BlockBufLoc::InHdr(s, e) => blk_slices.push(&hdr_slice[s..e]),
-            BlockBufLoc::InCompact(r_idx, rel_off, len) => {
-                let base = ranges[r_idx].2 + rel_off;
-                blk_slices.push(&compact[base..base + len]);
-            }
-        }
-    }
-    if !unpack_planned_soa_into(UnpackPlannedSoaArgs {
+    let ranges = &scratch.ranges;
+    let locs = &scratch.locs;
+    dispatch_planned_blocks(
         pp,
         cd,
         r,
         borrow,
         plan,
-        blocks: &blk_slices,
         r_spec,
         c_spec,
         out,
-    })? {
-        return Err(corrupt("the cells of a granule"));
-    }
-    Ok(())
+        locs.len(),
+        |i| {
+            Ok(match locs[i] {
+                BlockBufLoc::InHdr(s, e) => &hdr_slice[s..e],
+                BlockBufLoc::InCompact(r_idx, rel_off, len) => {
+                    let base = ranges[r_idx].2 + rel_off;
+                    &compact[base..base + len]
+                }
+            })
+        },
+    )
 }
 pub(super) fn gran_read_stored(
     rel: *mut sift_abi::HostRel,
@@ -197,19 +379,56 @@ pub(super) fn gran_read_stored(
         if let Some(sw) = rspec.map(|s| s.slice_wlen).filter(|p| !p.is_null()) {
             sw.write(wlen);
         }
+        if try_with_part_sec_slice(rel, pp.part, pp.sec_tag, pp.sec_base + from, wlen, |raw_slice| {
+            if let Some(s) = rspec.filter(|s| {
+                layout == SIFT_PAG_WIRE_SOA && (s.max_stored_work > 0.0 || s.bound_mask != 0)
+            }) {
+                let r_spec = read_spec_to_rust(s);
+                let plan = soa_plan_blocks(cd, raw_slice, wlen, &r_spec)
+                    .map_err(|_| corrupt("the cells of a granule"))?;
+                if finish_plan_verdict(s, &plan, borrow, out) {
+                    return Ok(());
+                }
+                if !plan.kept_blocks.is_empty() {
+                    return unpack_planned_from_full_slice(
+                        pp, cd, r, raw_slice, &plan, &r_spec, s, borrow, out,
+                    );
+                }
+            }
+            if !unpack_cells_into(
+                pp,
+                cd,
+                r,
+                layout,
+                byte_dir,
+                borrow,
+                raw_slice,
+                mlen as usize,
+                spec,
+                out,
+            )? {
+                return Err(corrupt("the cells of a granule"));
+            }
+            Ok(())
+        })?
+        .is_some()
+        {
+            return Ok(());
+        }
         if let Some(s) = rspec.filter(|_| layout == SIFT_PAG_WIRE_SOA) {
             let (max_work, bmask) = (s.max_stored_work, s.bound_mask);
             if (max_work > 0.0 || bmask != 0) && (r.span.is_null() || from < r.from || to > r.to) {
+                let mut scratch = GranScratchGuard::take();
                 let mut peek = [0u8; 2048];
                 let plen = (wlen as usize).min(peek.len());
                 preagg_read_bytes(rel, pp, from, plen as u64, peek.as_mut_ptr())?;
                 let r_spec = read_spec_to_rust(s);
                 let mut plan = soa_plan_blocks(cd, &peek[..plen], wlen, &r_spec)
                     .map_err(|_| corrupt("the cells of a granule"))?;
-                let mut dbuf: Vec<u8> = Vec::new();
+                let mut dbuf_len = 0usize;
                 if plan.verdict.need_bytes > 0 {
                     let need = plan.verdict.need_bytes as usize;
-                    dbuf.resize(need, 0);
+                    let dbuf = ensure_scratch_len(&mut scratch.0.dbuf, need);
                     dbuf[..plen].copy_from_slice(&peek[..plen]);
                     if need > plen {
                         preagg_read_bytes(
@@ -220,54 +439,47 @@ pub(super) fn gran_read_stored(
                             dbuf.as_mut_ptr().add(plen),
                         )?;
                     }
-                    plan = soa_plan_blocks(cd, &dbuf, wlen, &r_spec)
+                    dbuf_len = need;
+                    plan = soa_plan_blocks(cd, dbuf, wlen, &r_spec)
                         .map_err(|_| corrupt("the cells of a granule"))?;
                 }
-                if plan.verdict.budget_exceeded {
-                    if !s.budget_work.is_null() {
-                        *s.budget_work = plan.verdict.budget_work;
-                    }
-                    if !s.budget_all_blocks.is_null() {
-                        *s.budget_all_blocks = plan.verdict.budget_all_blocks;
-                    }
-                }
-                if plan.verdict.pruned_all || plan.verdict.budget_exceeded {
-                    out.pruned_all = plan.verdict.pruned_all;
-                    out.borrowed = borrow;
-                    if plan.verdict.budget_exceeded && !s.budget_exceeded.is_null() {
-                        s.budget_exceeded.write(true);
-                    }
+                if finish_plan_verdict(s, &plan, borrow, out) {
                     return Ok(());
                 }
                 if !plan.kept_blocks.is_empty() {
-                    let hdr_slice = if dbuf.is_empty() {
-                        &peek[..plen]
-                    } else {
-                        &dbuf[..]
-                    };
+                    let hdr_len = if dbuf_len == 0 { plen } else { dbuf_len };
                     let all_in_hdr = plan.kept_blocks.iter().all(|kb| {
                         u64::from(plan.payload_off)
                             + u64::from(kb.block_off)
                             + u64::from(kb.block_len)
-                            <= hdr_slice.len() as u64
+                            <= hdr_len as u64
                     });
                     let has_pruned =
                         plan.kept_blocks.len() < plan.verdict.blocks_total as usize;
                     let is_seq_small = wlen <= PREAGG_SPAN_BYTES && r.to > 0 && from == r.to;
                     if wlen > PREAGG_SPAN_BYTES || all_in_hdr || has_pruned || !is_seq_small {
-                        read_planned_soa_blocks(ReadPlannedSoaArgs {
-                            rel,
-                            pp,
-                            cd,
-                            r,
-                            from,
-                            hdr_slice,
-                            plan: &plan,
-                            r_spec: &r_spec,
-                            c_spec: s,
-                            borrow,
-                            out,
-                        })?;
+                        let hdr_slice = if dbuf_len == 0 {
+                            &peek[..plen]
+                        } else {
+                            // `read_planned_soa_blocks` does not touch `scratch.0.dbuf`.
+                            slice::from_raw_parts(scratch.0.dbuf.as_ptr(), dbuf_len)
+                        };
+                        read_planned_soa_blocks(
+                            ReadPlannedSoaArgs {
+                                rel,
+                                pp,
+                                cd,
+                                r,
+                                from,
+                                hdr_slice,
+                                plan: &plan,
+                                r_spec: &r_spec,
+                                c_spec: s,
+                                borrow,
+                                out,
+                            },
+                            &mut scratch.0,
+                        )?;
                         return Ok(());
                     }
                 }
@@ -291,7 +503,8 @@ pub(super) fn gran_read_stored(
             }
         }
         if wlen > PREAGG_SPAN_BYTES {
-            let mut raw = vec![0u8; wlen as usize];
+            let mut scratch = GranScratchGuard::take();
+            let raw = ensure_scratch_len(&mut scratch.0.raw, wlen as usize);
             preagg_read_bytes(rel, pp, from, wlen, raw.as_mut_ptr())?;
             if !unpack_cells_into(
                 pp,
@@ -300,7 +513,7 @@ pub(super) fn gran_read_stored(
                 layout,
                 byte_dir,
                 borrow,
-                &raw,
+                raw,
                 mlen as usize,
                 spec,
                 out,
