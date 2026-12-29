@@ -1,5 +1,4 @@
 use crate::crt::dispatch::{sift_subxact_callback, sift_xact_callback};
-use crate::crt::host::CastPtrExt;
 use crate::crt::host::cb_sql::{
     PREV_GUARD_START, PREV_OA_HOOK, cache_assign_cb, cache_reclaim_cb, cache_xact_cb, entry_finish,
     entry_start, forget_del_files, forget_sub_files, guard_exec_start, index_retire_begin,
@@ -23,9 +22,10 @@ use crate::crt::host::pg_syms::{
 };
 #[cfg(feature = "testing")]
 use crate::crt::host::pg_syms::{ProcessUtility_hook, on_proc_exit};
+use crate::crt::host::{CastPtrExt, ret_val, try_status};
 use crate::crt::{progress, progress_ops};
 use crate::f1::ks::rel::sift_keystore_init;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::{mem, ptr};
 use sift_abi::{HostParallelLeader, SiftErrBuf, SiftStatus};
 const SIFT_PAR_KEY_SHARED: u64 = 1;
@@ -67,18 +67,15 @@ pub(crate) unsafe fn wrk_reg_bgw(
             slot: a_i1 as c_int,
             claim: a_u1,
         };
-        let mut wa_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_register_worker(
+        pg::sift_crt_pg_register_worker(
             a_p0.cast(),
             a_p1.cast(),
             (&raw const ex).cast_mut().cast(),
             a_u0,
             mem::size_of::<CExtra>() as u64,
-            &mut wa_ret,
-            err
-        ));
-        *out_ret = wa_ret;
-        SiftStatus::Ok
+            out_ret,
+            err,
+        )
     }
 }
 pub(crate) unsafe fn wrk_subject_db(out_ret: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
@@ -86,41 +83,31 @@ pub(crate) unsafe fn wrk_subject_db(out_ret: &mut u64, err: &mut SiftErrBuf) -> 
         let db =
             crate::crt::host::pg_syms::get_database_name(crate::crt::host::pg_syms::MyDatabaseId);
         if db.is_null() {
-            let mut pa_ret: u64 = 0;
-            let pa_p0: *mut u8 = c"db".as_ptr().cast_mut().cast();
-            st_try!(pg::sift_crt_pg_strdup(pa_p0.cast(), &mut pa_ret, err));
-            *out_ret = pa_ret;
+            pg::sift_crt_pg_strdup(c"db".as_ptr().cast_mut(), out_ret, err)
         } else {
-            *out_ret = (db.cast::<c_void>()) as usize as u64;
+            *out_ret = db as usize as u64;
+            SiftStatus::Ok
         }
-        SiftStatus::Ok
     }
 }
 pub(crate) unsafe fn par_enter(a_u0: u64, out_ret: &mut u64, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
-        let concurrent = a_u0 != 0;
-        let mut pa_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_alloc_zero(
-            ptr::null_mut(),
-            mem::size_of::<CR3ParLeader>() as u64,
-            &mut pa_ret,
-            err
-        ));
+    try_status(|| unsafe {
+        let pa_ret: u64 = ret_val(|r| {
+            pg::sift_crt_pg_alloc_zero(
+                ptr::null_mut(),
+                mem::size_of::<CR3ParLeader>() as u64,
+                r,
+                err,
+            )
+        })?;
         let rl = &mut *pa_ret.cast_ptr::<CR3ParLeader>();
-        let mut sa_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_push_snapshot(&mut sa_ret, err));
-        rl.pushed_active = sa_ret != 0;
-        let mut sn_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_worker_snapshot(
-            u64::from(concurrent),
-            &mut sn_ret,
-            err
-        ));
-        rl.pub_ldr.snapshot = sn_ret as usize as *mut sift_abi::HostSnap;
-        st_try!(pg::sift_crt_pg_enter_parallel(&mut 0, err));
-        *out_ret = ((&raw mut rl.pub_ldr).cast::<c_void>()) as usize as u64;
-        SiftStatus::Ok
-    }
+        rl.pushed_active = ret_val(|r| pg::sift_crt_pg_push_snapshot(r, err))?;
+        rl.pub_ldr.snapshot =
+            ret_val(|r| pg::sift_crt_pg_worker_snapshot(u64::from(a_u0 != 0), r, err))?;
+        pg::sift_crt_pg_enter_parallel(&mut 0, err).into_result()?;
+        *out_ret = (&raw mut rl.pub_ldr) as usize as u64;
+        Ok(())
+    })
 }
 
 pub(crate) unsafe fn par_setup(
@@ -133,144 +120,94 @@ pub(crate) unsafe fn par_setup(
     out_ret: &'_ mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
+    try_status(|| unsafe {
         let ldr = &mut *a_p0.cast::<CSiftParLeader>();
-        let worker = a_p1;
-        let snapshot = a_p2;
-        let shared_sz = a_u0 as usize;
-        let parts_sz = a_u1 as usize;
-        let nworkers = a_i0 as c_int;
-        let mut ca_u0: u64 = 0;
-        let mut ca_u1: u64 = 0;
-        let mut ca_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_parallel_create(
-            worker.cast(),
-            i64::from(nworkers),
-            &mut ca_u0,
-            &mut ca_u1,
-            &mut ca_ret,
-            err
-        ));
-        ldr.pcxt = (ca_ret as usize as *mut u8).cast();
-        let wal_bytes = ca_u0 as usize;
-        let buffer_bytes = ca_u1 as usize;
-        let mut snap_sz = 0usize;
-        if !snapshot.is_null() {
-            let mut es_ret: u64 = 0;
-            st_try!(pg::sift_crt_pg_snapshot_space(
-                snapshot.cast(),
-                &mut es_ret,
-                err
-            ));
-            snap_sz = es_ret as usize;
-        }
+        let (worker, snapshot) = (a_p1, a_p2);
+        let (shared_sz, parts_sz, nworkers) = (a_u0 as usize, a_u1 as usize, a_i0 as c_int);
+        let (mut wal_bytes, mut buffer_bytes) = (0u64, 0u64);
+        ldr.pcxt = ret_val(|r| {
+            pg::sift_crt_pg_parallel_create(
+                worker.cast(),
+                i64::from(nworkers),
+                &mut wal_bytes,
+                &mut buffer_bytes,
+                r,
+                err,
+            )
+        })?;
+        let (wal_bytes, buffer_bytes) = (wal_bytes as usize, buffer_bytes as usize);
+        let snap_sz: usize = if snapshot.is_null() {
+            0
+        } else {
+            ret_val(|r| pg::sift_crt_pg_snapshot_space(snapshot.cast(), r, err))?
+        };
         let prog = progress_ops::sift_progress_plan(nworkers);
         let mut szs = [0usize; 6];
         let mut nchunks = 0usize;
-        let mut nkeys = 0u64;
+        let mut push_sz = |sz: usize| {
+            szs[nchunks] = sz;
+            nchunks += 1;
+        };
         if prog.slot >= 0 {
-            szs[nchunks] = mem::size_of::<progress::CProgressHandle>();
-            nchunks += 1;
-            nkeys += 1;
+            push_sz(mem::size_of::<progress::CProgressHandle>());
         }
-        szs[nchunks] = shared_sz;
-        nchunks += 1;
-        nkeys += 1;
-        szs[nchunks] = parts_sz;
-        nchunks += 1;
-        nkeys += 1;
+        push_sz(shared_sz);
+        push_sz(parts_sz);
         if snap_sz > 0 {
-            szs[nchunks] = snap_sz;
-            nchunks += 1;
-            nkeys += 1;
+            push_sz(snap_sz);
         }
-        szs[nchunks] = wal_bytes;
-        nchunks += 1;
-        nkeys += 1;
-        szs[nchunks] = buffer_bytes;
-        nchunks += 1;
-        nkeys += 1;
-        let mut da_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_parallel_init(
-            ldr.pcxt.cast(),
-            szs.as_mut_ptr().cast(),
-            nkeys,
-            nchunks as i64,
-            &mut da_ret,
-            err
-        ));
-        if da_ret == 0 {
+        push_sz(wal_bytes);
+        push_sz(buffer_bytes);
+        let ok: u64 = ret_val(|r| {
+            pg::sift_crt_pg_parallel_init(
+                ldr.pcxt.cast(),
+                szs.as_mut_ptr().cast(),
+                nchunks as u64,
+                nchunks as i64,
+                r,
+                err,
+            )
+        })?;
+        if ok == 0 {
             crate::crt::progress_ops::sift_progress_launched(0);
             let _ = crate::crt::host::leaf::op_par::par_end(a_p0, &mut *err);
             *out_ret = 0;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let alloc_ins = |key: u64, bytes: usize| -> Result<*mut u8, SiftStatus> {
-            let mut ia_ret: u64 = 0;
-            let st =
-                pg::sift_crt_pg_toc_insert(ldr.pcxt.cast(), key, bytes as u64, &mut ia_ret, err);
-            if st != SiftStatus::Ok {
-                Err(st)
-            } else {
-                Ok(ia_ret as usize as *mut u8)
-            }
+            ret_val(|r| pg::sift_crt_pg_toc_insert(ldr.pcxt.cast(), key, bytes as u64, r, err))
         };
         if prog.slot >= 0 {
-            let kp = match alloc_ins(
+            *alloc_ins(
                 SIFT_PAR_KEY_PROGRESS,
                 mem::size_of::<progress::CProgressHandle>(),
-            ) {
-                Ok(p) => p,
-                Err(st) => return st,
-            };
-            *kp.cast::<progress::CProgressHandle>() = prog;
+            )?
+            .cast::<progress::CProgressHandle>() = prog;
         }
-        ldr.shared = match alloc_ins(SIFT_PAR_KEY_SHARED, shared_sz) {
-            Ok(p) => p.cast(),
-            Err(st) => return st,
-        };
-        ldr.parts = match alloc_ins(SIFT_PAR_KEY_PARTS, parts_sz) {
-            Ok(p) => p.cast(),
-            Err(st) => return st,
-        };
+        ldr.shared = alloc_ins(SIFT_PAR_KEY_SHARED, shared_sz)?.cast();
+        ldr.parts = alloc_ins(SIFT_PAR_KEY_PARTS, parts_sz)?.cast();
         if snap_sz > 0 {
-            let sp = sift_pg_base::try_status!(value, alloc_ins(SIFT_PAR_KEY_SNAPSHOT, snap_sz));
-            st_try!(pg::sift_crt_pg_serialize_snapshot(
-                snapshot.cast(),
-                sp.cast(),
-                &mut 0,
-                err
-            ));
+            let sp = alloc_ins(SIFT_PAR_KEY_SNAPSHOT, snap_sz)?;
+            pg::sift_crt_pg_serialize_snapshot(snapshot.cast(), sp.cast(), &mut 0, err)
+                .into_result()?;
         }
-        ldr.walusage = match alloc_ins(SIFT_PAR_KEY_WALUSAGE, wal_bytes) {
-            Ok(p) => p.cast(),
-            Err(st) => return st,
-        };
-        ldr.bufferusage = match alloc_ins(SIFT_PAR_KEY_BUFFERUSAGE, buffer_bytes) {
-            Ok(p) => p.cast(),
-            Err(st) => return st,
-        };
+        ldr.walusage = alloc_ins(SIFT_PAR_KEY_WALUSAGE, wal_bytes)?.cast();
+        ldr.bufferusage = alloc_ins(SIFT_PAR_KEY_BUFFERUSAGE, buffer_bytes)?.cast();
         *out_ret = 1;
-        SiftStatus::Ok
-    }
+        Ok(())
+    })
 }
 pub(crate) unsafe fn par_launch_wrk(
     a_p0: *mut HostParallelLeader,
     out_ret: &mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
+    try_status(|| unsafe {
         let ldr = &mut *a_p0.cast::<CSiftParLeader>();
         let common = &mut *ldr.shared.cast::<CParCommonHead>();
         ldr.paced =
             crate::crt::host::pg_syms::sift_f2_pace_capture(common.pace.as_mut_ptr().cast());
-        let mut la_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_parallel_launch(
-            ldr.pcxt.cast(),
-            &mut la_ret,
-            err
-        ));
-        let n = la_ret as c_int;
+        let n: c_int = ret_val(|r| pg::sift_crt_pg_parallel_launch(ldr.pcxt.cast(), r, err))?;
         progress_ops::sift_progress_launched(n);
         #[cfg(feature = "testing")]
         {
@@ -279,8 +216,8 @@ pub(crate) unsafe fn par_launch_wrk(
         ldr.aux_workers = n;
         sift_maint_aux_workers(n);
         *out_ret = n as u64;
-        SiftStatus::Ok
-    }
+        Ok(())
+    })
 }
 pub(crate) unsafe fn par_launch_core(
     a_p0: *mut HostParallelLeader,
@@ -289,54 +226,52 @@ pub(crate) unsafe fn par_launch_core(
     out_ret: &mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        st_try!(op_par::par_launch_wrk(a_p0, out_ret, err));
+    try_status(|| unsafe {
+        op_par::par_launch_wrk(a_p0, out_ret, err).into_result()?;
         if *out_ret == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let ldr = &*a_p0.cast::<CSiftParLeader>();
-        st_try!(pg::sift_crt_pg_parallel_attach(
-            ldr.pcxt.cast(),
-            what,
-            index.cast(),
-            err
-        ));
+        pg::sift_crt_pg_parallel_attach(ldr.pcxt.cast(), what, index.cast(), err).into_result()?;
         *out_ret = 1;
-        SiftStatus::Ok
-    }
+        Ok(())
+    })
 }
 pub(crate) unsafe fn par_wait(a_p0: *mut HostParallelLeader, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe {
+    try_status(|| unsafe {
         let ldr = &mut *a_p0.cast::<CSiftParLeader>();
         if !ldr.pcxt.is_null() {
-            st_try!(pg::sift_crt_pg_wait_workers(ldr.pcxt.cast(), err));
+            pg::sift_crt_pg_wait_workers(ldr.pcxt.cast(), err).into_result()?;
             sift_maint_aux_workers(-ldr.aux_workers);
             ldr.aux_workers = 0;
             progress_ops::sift_progress_pause();
             let nw = *ldr.pcxt.cast::<u8>().add(28).cast::<c_int>() as usize;
             let mut worker_wal = 0u64;
             for i in 0..nw {
-                let mut ac_ret: u64 = 0;
-                let st = pg::sift_crt_pg_instr_accum(
-                    ldr.bufferusage.cast(),
-                    ldr.walusage.cast(),
-                    i as i64,
-                    &mut ac_ret,
-                    err,
-                );
-                if st != SiftStatus::Ok {
-                    progress_ops::sift_progress_resume();
-                    return st;
-                }
-                worker_wal = worker_wal.wrapping_add(ac_ret);
+                let ac: u64 = match ret_val(|r| {
+                    pg::sift_crt_pg_instr_accum(
+                        ldr.bufferusage.cast(),
+                        ldr.walusage.cast(),
+                        i as i64,
+                        r,
+                        err,
+                    )
+                }) {
+                    Ok(v) => v,
+                    Err(st) => {
+                        progress_ops::sift_progress_resume();
+                        return Err(st);
+                    }
+                };
+                worker_wal = worker_wal.wrapping_add(ac);
             }
             if ldr.paced && worker_wal > 0 {
                 crate::crt::host::pg_syms::sift_f2_pace_advance_wal(worker_wal);
             }
             progress_ops::sift_progress_resume();
         }
-        SiftStatus::Ok
-    }
+        Ok(())
+    })
 }
 pub(crate) unsafe fn par_end(a_p0: *mut HostParallelLeader, err: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
@@ -368,31 +303,18 @@ pub(crate) unsafe fn par_wrk_begin(
     a_p1: *mut u8,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
+    try_status(|| unsafe {
         let w = &mut *a_p0.cast::<CSiftParWorker>();
-        st_try!(pg::sift_crt_pg_worker_activity(a_p1.cast(), err));
+        pg::sift_crt_pg_worker_activity(a_p1.cast(), err).into_result()?;
         let toc = a_p1;
         ptr::write_bytes(w, 0, 1);
         w.toc = toc.cast();
         let lk = |key: u64, noerr: bool| -> Result<*mut u8, SiftStatus> {
-            let mut la_ret: u64 = 0;
-            let st =
-                pg::sift_crt_pg_toc_lookup(toc.cast(), key, u64::from(noerr), &mut la_ret, err);
-            if st != SiftStatus::Ok {
-                Err(st)
-            } else {
-                Ok(la_ret as usize as *mut u8)
-            }
+            ret_val(|r| pg::sift_crt_pg_toc_lookup(toc.cast(), key, u64::from(noerr), r, err))
         };
-        let snap_raw = sift_pg_base::try_status!(value, lk(SIFT_PAR_KEY_SNAPSHOT, true));
-        w.shared = match lk(SIFT_PAR_KEY_SHARED, false) {
-            Ok(p) => p.cast(),
-            Err(st) => return st,
-        };
-        w.parts = match lk(SIFT_PAR_KEY_PARTS, false) {
-            Ok(p) => p.cast(),
-            Err(st) => return st,
-        };
+        let snap_raw = lk(SIFT_PAR_KEY_SNAPSHOT, true)?;
+        w.shared = lk(SIFT_PAR_KEY_SHARED, false)?.cast();
+        w.parts = lk(SIFT_PAR_KEY_PARTS, false)?.cast();
         let c = &*w.shared.cast::<CParCommonHead>();
         w.heaplock = if c.heaplock != 0 {
             c.heaplock
@@ -410,10 +332,7 @@ pub(crate) unsafe fn par_wrk_begin(
         };
         if c.heaprelid == 0 {
             w.heap = ptr::null_mut();
-            w.index = match crate::crt::host::open_relation(c.indexrelid, ACCESS_SHARE_LOCK, err) {
-                Ok(p) => p.cast(),
-                Err(st) => return st,
-            };
+            w.index = crate::crt::host::open_relation(c.indexrelid, ACCESS_SHARE_LOCK, err)?.cast();
             w.indexlock = ACCESS_SHARE_LOCK;
             w.info = ptr::null_mut();
         } else if c.indexrelid == 0 {
@@ -422,55 +341,31 @@ pub(crate) unsafe fn par_wrk_begin(
             } else {
                 ROW_EXCLUSIVE_LOCK
             };
-            w.heap = match crate::crt::host::open_table(c.heaprelid, w.heaplock, err) {
-                Ok(p) => p.cast(),
-                Err(st) => return st,
-            };
+            w.heap = crate::crt::host::open_table(c.heaprelid, w.heaplock, err)?.cast();
             w.index = ptr::null_mut();
             w.info = ptr::null_mut();
         } else {
-            w.heap = match crate::crt::host::open_table(c.heaprelid, w.heaplock, err) {
-                Ok(p) => p.cast(),
-                Err(st) => return st,
-            };
+            w.heap = crate::crt::host::open_table(c.heaprelid, w.heaplock, err)?.cast();
             if c.heaprelid == c.indexrelid {
                 w.index = w.heap;
                 w.indexlock = 0;
                 w.info = ptr::null_mut();
             } else {
-                w.index = match crate::crt::host::leaf::op::open_index_lock(
-                    c.indexrelid,
-                    w.indexlock,
-                    err,
-                ) {
-                    Ok(p) => p.cast(),
-                    Err(st) => return st,
-                };
-                let mut bi_ret: u64 = 0;
-                st_try!(pg::sift_crt_pg_build_info(
-                    w.index.cast(),
-                    u64::from(c.isconcurrent),
-                    &mut bi_ret,
-                    err
-                ));
-                w.info = (bi_ret as usize as *mut u8).cast();
+                w.index =
+                    crate::crt::host::leaf::op::open_index_lock(c.indexrelid, w.indexlock, err)?
+                        .cast();
+                w.info = ret_val(|r| {
+                    pg::sift_crt_pg_build_info(w.index.cast(), u64::from(c.isconcurrent), r, err)
+                })?;
             }
         }
         w.restored = !snap_raw.is_null();
-        if !snap_raw.is_null() {
-            let mut rs_ret: u64 = 0;
-            st_try!(pg::sift_crt_pg_register_snapshot(
-                snap_raw.cast(),
-                &mut rs_ret,
-                err
-            ));
-            w.snapshot = rs_ret as usize as *mut sift_abi::HostSnap;
+        w.snapshot = if !snap_raw.is_null() {
+            ret_val(|r| pg::sift_crt_pg_register_snapshot(snap_raw.cast(), r, err))?
         } else {
-            let mut sn_ret: u64 = 0;
-            st_try!(pg::sift_crt_pg_worker_snapshot(0, &mut sn_ret, err));
-            w.snapshot = sn_ret as usize as *mut sift_abi::HostSnap;
-        }
-        st_try!(pg::sift_crt_pg_instr_start(err));
+            ret_val(|r| pg::sift_crt_pg_worker_snapshot(0, r, err))?
+        };
+        pg::sift_crt_pg_instr_start(err).into_result()?;
         crate::crt::host::pg_syms::sift_f2_pace_attach_parallel(c.pace.as_ptr().cast());
         if let Ok(kp) = lk(SIFT_PAR_KEY_PROGRESS, true)
             && !kp.is_null()
@@ -481,8 +376,8 @@ pub(crate) unsafe fn par_wrk_begin(
                 crate::crt::host::pg_syms::ParallelWorkerNumber + 1,
             );
         }
-        SiftStatus::Ok
-    }
+        Ok(())
+    })
 }
 pub(crate) unsafe fn par_wrk_end(a_p0: *mut u8, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe {

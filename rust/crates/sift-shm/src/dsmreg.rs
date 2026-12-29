@@ -63,11 +63,7 @@ const _: () = {
 /// Returns the NUL-terminated prefix slice of a fixed C string buffer.
 #[inline]
 pub fn cbuf_bytes(buf: &[u8]) -> &[u8] {
-    let mut len = 0usize;
-    while len < buf.len() && buf[len] != 0 {
-        len += 1;
-    }
-    &buf[..len]
+    &buf[..buf.iter().position(|&b| b == 0).unwrap_or(buf.len())]
 }
 
 /// Copies `src` into fixed C string buffer `dst`, always NUL-terminating.
@@ -99,18 +95,12 @@ impl DsmDir {
     /// Finds an active entry matching `(name, build)` and optional `size`
     /// (`size == 0` matches any size), scanning at most `limit` slots.
     pub fn find_index(&self, name: &[u8], build: &[u8], size: u64, limit: usize) -> Option<usize> {
-        let n = limit.min(DSM_DIR_ENTRIES);
-        for i in 0..n {
-            let e = &self.ent[i];
-            if e.handle != DSM_HANDLE_INVALID
+        self.ent[..limit.min(DSM_DIR_ENTRIES)].iter().position(|e| {
+            e.handle != DSM_HANDLE_INVALID
                 && (size == 0 || e.size == size)
                 && cbuf_bytes(&e.name) == name
                 && cbuf_bytes(&e.build) == build
-            {
-                return Some(i);
-            }
-        }
-        None
+        })
     }
 
     /// Picks a free slot or an idle (`users == 0`) slot within `limit`.

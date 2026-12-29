@@ -17,10 +17,6 @@ const fn lock_key(part_id: u64) -> u64 {
     }
 }
 #[inline]
-fn loc_eq(a: RelFileLocator, b: RelFileLocator) -> bool {
-    a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
-}
-#[inline]
 unsafe fn load_loc_relaxed(p: *const RelFileLocator) -> RelFileLocator {
     unsafe {
         let a = p.cast::<AtomicU32>();
@@ -276,7 +272,7 @@ pub unsafe fn sift_fast_intent_conflict(
                             let (sloc, sxid, spart, smode) = slot_read(&p.slot[fw * 64 + sbit]);
                             if smode != 0
                                 && lock_key(spart) == target_lk
-                                && loc_eq(sloc, target_loc)
+                                && sloc == target_loc
                                 && !sift_fi_host_xid_is_current(sxid)
                                 && sift_fi_host_intent_conflicts(want, smode - 1)
                                 && sift_fi_host_xid_in_progress(sxid)
@@ -309,7 +305,7 @@ unsafe fn holder_in_the_way(
         for i in 0..n {
             let e = &*v.esc_entries[si].add(i);
             if e.part_id == part_id
-                && loc_eq(e.locator, target_loc)
+                && e.locator == target_loc
                 && sift_fi_host_coarse_conflicts(want, u32::from(e.mode))
             {
                 hits.push(e.top_xid);
@@ -398,7 +394,7 @@ pub unsafe fn sift_esc_dir_drop(
             while i < (*count as usize) {
                 let e = &*entries.add(i);
                 let hit = match target {
-                    Some(l) => loc_eq(e.locator, l),
+                    Some(l) => e.locator == l,
                     None => e.locator.db_oid == db,
                 };
                 if hit {

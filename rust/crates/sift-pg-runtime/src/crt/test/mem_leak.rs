@@ -45,8 +45,8 @@ fn mcxt_info(
     recursive: bool,
     err: *mut SiftErrBuf,
 ) -> CtResult<(*mut c_void, *mut c_void, String, bool, u64, *mut c_void)> {
-    let mut a = pg_leaf!(TestMemory; n0: 1, p0: cx, b1: recursive, b0: false);
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    let a =
+        unsafe { pg_leaf!(TestMemory; n0: 1, p0: cx, b1: recursive, b0: false).call_checked(err)? };
     let name = if a.p3.is_null() {
         String::new()
     } else {
@@ -374,8 +374,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(0))
         }
         50 => {
-            let mut a = pg_leaf!(TestMemory; n0: 3, b0: fc_bool(fc.cast(), 0, err)?);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe {
+                pg_leaf!(TestMemory; n0: 3, b0: fc_bool(fc.cast(), 0, err)?).call_checked(err)?
+            };
             if !a.b1 {
                 return Ok(None);
             }
@@ -386,13 +387,11 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             .map(Some)
         }
         51 => {
-            let mut a = pg_leaf!(TestMemory; n0: 4);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            unsafe { pg_leaf!(TestMemory; n0: 4).call_checked(err)? };
             Ok(Some(0))
         }
         52 | 53 => {
-            let mut a = pg_leaf!(TestMemory; n0: 5, b0: id == 53);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe { pg_leaf!(TestMemory; n0: 5, b0: id == 53).call_checked(err)? };
             Ok(Some(a.i0 as u64))
         }
         54 => {
@@ -400,8 +399,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let n = fc_i32(fc.cast(), 1, err)?;
             for _ in 0..n {
                 let mut ctx = [0u8; 256];
-                let mut a = pg_leaf!(TestRoot; n2: relid, n1: 1, n0: 7, p0: ctx.as_mut_ptr());
-                crate::crt::test::checked(unsafe { a.call(err) })?;
+                let mut a = unsafe {
+                    pg_leaf!(TestRoot; n2: relid, n1: 1, n0: 7, p0: ctx.as_mut_ptr())
+                        .call_checked(err)?
+                };
                 a.n1 = 3;
                 crate::crt::test::checked(unsafe { a.call(err) })?;
                 a.n1 = 2;
@@ -550,8 +551,9 @@ fn run_mem_admission(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<()> {
             let _ = raise_ereport(PG_ELEVEL_LOG, 0, &msg, None, None, err);
         }
     }
-    let mut wa = pg_leaf!(TestMaintenance; n1: 1, n0: 7, i0: SIFT_TEST_PHASE_MEM_SLOTS);
-    crate::crt::test::checked(unsafe { wa.call(err) })?;
+    unsafe {
+        pg_leaf!(TestMaintenance; n1: 1, n0: 7, i0: SIFT_TEST_PHASE_MEM_SLOTS).call_checked(err)?
+    };
     for c in 0..3 {
         for i in 0..2 {
             unsafe { sift_mem_end(slots[c][i].as_mut_ptr().cast()) };

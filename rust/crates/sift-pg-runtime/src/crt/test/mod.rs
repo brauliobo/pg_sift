@@ -45,8 +45,7 @@ pub(crate) fn fc_arg(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<(u64, bool, u32)> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 0);
-    test::checked(unsafe { a.call(err) })?;
+    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 0).call_checked(err)? };
     Ok((a.u0, a.b0, a.n2))
 }
 pub(crate) fn fc_i32(
@@ -82,8 +81,7 @@ pub(crate) fn fc_fxid(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 5);
-    test::checked(unsafe { a.call(err) })?;
+    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 5).call_checked(err)? };
     Ok(a.u0)
 }
 pub(crate) fn fc_text(
@@ -91,8 +89,7 @@ pub(crate) fn fc_text(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<String> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 1);
-    test::checked(unsafe { a.call(err) })?;
+    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 1).call_checked(err)? };
     let s = unsafe { CStr::from_ptr(a.p1.cast::<c_char>()) }
         .to_string_lossy()
         .into_owned();
@@ -103,8 +100,7 @@ pub(crate) fn fc_array_raw(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<(*const u8, usize)> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 2);
-    test::checked(unsafe { a.call(err) })?;
+    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 2).call_checked(err)? };
     Ok((a.p1.cast(), a.i0.max(0) as usize))
 }
 pub(crate) fn fc_jsonb(
@@ -112,8 +108,7 @@ pub(crate) fn fc_jsonb(
     idx: u32,
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 4);
-    test::checked(unsafe { a.call(err) })?;
+    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 4).call_checked(err)? };
     Ok(a.p1)
 }
 pub(crate) fn text_datum(s: &str, err: *mut SiftErrBuf) -> CtResult<u64> {
@@ -179,8 +174,9 @@ pub(crate) fn make_array(
     typalign: u8,
     err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut a = pg_leaf!(TestArgument; n2: elem_oid, n1: 0, n0: 12, p1: elems.as_ptr().cast_mut(), i2: i64::from(typalign), i1: typlen, i0: elems.len() as i64);
-    test::checked(unsafe { a.call(err) })?;
+    let a = unsafe {
+        pg_leaf!(TestArgument; n2: elem_oid, n1: 0, n0: 12, p1: elems.as_ptr().cast_mut(), i2: i64::from(typalign), i1: typlen, i0: elems.len() as i64).call_checked(err)?
+    };
     Ok(a.u0)
 }
 pub(crate) fn make_i64_array(elems: &[i64], err: *mut SiftErrBuf) -> CtResult<u64> {
@@ -195,8 +191,7 @@ pub(crate) fn srf_per_query_mcxt(
     fcinfo: *mut sift_abi::HostCallInfo,
     err: *mut SiftErrBuf,
 ) -> CtResult<*mut c_void> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n0: 13);
-    test::checked(unsafe { a.call(err) })?;
+    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n0: 13).call_checked(err)? };
     Ok(a.p1)
 }
 fn deconstruct_arr<T>(
@@ -208,8 +203,9 @@ fn deconstruct_arr<T>(
     conv: fn(u64) -> T,
     err: &mut SiftErrBuf,
 ) -> CtResult<Vec<Option<T>>> {
-    let mut a = pg_leaf!(TestArgument; p0: fcinfo, n2: elem_oid, n1: idx, n0: 3, i1: i64::from(align), i0: len);
-    test::checked(unsafe { a.call(err) })?;
+    let a = unsafe {
+        pg_leaf!(TestArgument; p0: fcinfo, n2: elem_oid, n1: idx, n0: 3, i1: i64::from(align), i0: len).call_checked(err)?
+    };
     let n = a.i2.max(0) as usize;
     let mut out = Vec::with_capacity(n);
     unsafe {

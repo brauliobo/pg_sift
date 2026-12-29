@@ -76,10 +76,6 @@ pub fn sift_tid_dyn_test_disable(disable: bool) {
     DYN_TEST_DISABLED.with(|c| c.set(disable));
 }
 #[inline]
-fn loc_eq(a: RelFileLocator, b: RelFileLocator) -> bool {
-    a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
-}
-#[inline]
 const fn slot_is_idle(owner: u32) -> bool {
     owner != SIFT_TID_LEASE_CLAIMING && (owner & SIFT_TID_LEASE_IDLE) != 0
 }
@@ -152,7 +148,7 @@ unsafe fn slot_observe(l: *mut CShmTidLease, loc: RelFileLocator, floor: &mut u6
             return SlotObs::Done;
         }
         fence(Ordering::Acquire);
-        let mine = loc_eq(load_loc_relaxed(&(*l).locator), loc);
+        let mine = load_loc_relaxed(&(*l).locator) == loc;
         let lo = (*l).lo.load(Ordering::Relaxed);
         fence(Ordering::Acquire);
         if owner == SIFT_TID_LEASE_CLAIMING || (*l).seq.load(Ordering::Relaxed) != seq {
@@ -568,7 +564,7 @@ unsafe fn unleased_probe(
         let mut p = unleased_slot(loc);
         for _ in 0..SIFT_UNLEASED_CAP {
             let e = &*entries.add(p);
-            if e.count == 0 || loc_eq(e.locator, target) {
+            if e.count == 0 || e.locator == target {
                 *pos = p;
                 return e.count != 0;
             }

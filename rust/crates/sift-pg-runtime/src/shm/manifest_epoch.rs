@@ -126,14 +126,10 @@ pub struct CBackendReaderView {
     pub wide_epoch: *mut u64,
     pub slots: *mut CStructReader,
 }
-#[inline]
-fn loc_eq(a: RelFileLocator, b: RelFileLocator) -> bool {
-    a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
-}
 unsafe fn reader_index(slots: *const CStructReader, count: u32, loc: RelFileLocator) -> u32 {
     let s = unsafe { sift_pg_base::guard::opt_slice(slots, (count as usize).min(STRUCT_READERS)) };
     for (i, r) in s.iter().enumerate() {
-        if loc_eq(r.locator, loc) {
+        if r.locator == loc {
             return i as u32;
         }
     }

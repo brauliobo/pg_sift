@@ -83,30 +83,50 @@ struct CTidDynCtrl {
 }
 static PENDING_LEASE_NSLOTS: AtomicU32 = AtomicU32::new(SIFT_LEASE_SLOTS as u32);
 static EPOCH_LISTENER_ID: AtomicI32 = AtomicI32::new(-1);
+struct ShmSlot<T> {
+    ptr: Cell<*mut T>,
+    tried: Cell<bool>,
+}
+impl<T> ShmSlot<T> {
+    const fn new() -> Self {
+        Self {
+            ptr: Cell::new(ptr::null_mut()),
+            tried: Cell::new(false),
+        }
+    }
+    #[inline]
+    fn get(&self) -> *mut T {
+        self.ptr.get()
+    }
+    #[inline]
+    fn get_or_init(&self, init: impl FnOnce() -> *mut T) -> *mut T {
+        if !self.tried.replace(true) {
+            let p = init();
+            if !p.is_null() {
+                self.ptr.set(p);
+            }
+        }
+        self.ptr.get()
+    }
+}
+unsafe extern "C" fn zero_aligned_init<T>(ptr: *mut c_void, _arg: *mut c_void) {
+    unsafe {
+        ptr::write_bytes(type_align(128, ptr.cast()).cast::<T>(), 0, 1);
+    }
+}
 sift_pg_base::pg_backend_local! {
-    static TID_TABLE: Cell<*mut CTidTable> = const { Cell::new(ptr::null_mut()) };
-    static TID_TRIED: Cell<bool> = const { Cell::new(false) };
-    static EPOCHS_TBL: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
-    static EPOCHS_ATTACHED: Cell<bool> = const { Cell::new(false) };
-    static LEASE_TBL: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
-    static LEASE_TRIED: Cell<bool> = const { Cell::new(false) };
-    static DYN_CTRL: Cell<*mut CTidDynCtrl> = const { Cell::new(ptr::null_mut()) };
-    static DYN_TRIED: Cell<bool> = const { Cell::new(false) };
+    static TID_TABLE: ShmSlot<CTidTable> = const { ShmSlot::new() };
+    static EPOCHS_TBL: ShmSlot<u8> = const { ShmSlot::new() };
+    static LEASE_TBL: ShmSlot<u8> = const { ShmSlot::new() };
+    static DYN_CTRL: ShmSlot<CTidDynCtrl> = const { ShmSlot::new() };
     static DYN_AREA: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
     static DYN_CX: Cell<*mut u8> = const { Cell::new(ptr::null_mut()) };
     static DYN_EXIT_REG: Cell<bool> = const { Cell::new(false) };
-    static ADMIT_LEDGER: Cell<*mut CAdmitLedger> = const { Cell::new(ptr::null_mut()) };
-    static ADMIT_TRIED: Cell<bool> = const { Cell::new(false) };
+    static ADMIT_LEDGER: ShmSlot<CAdmitLedger> = const { ShmSlot::new() };
     static PAR_EXIT_REG: Cell<bool> = const { Cell::new(false) };
     static COMB_EXIT_REG: Cell<bool> = const { Cell::new(false) };
     static LEASE_FILL_REG: Cell<bool> = const { Cell::new(false) };
     static BUDGET_XACT_REG: Cell<bool> = const { Cell::new(false) };
-}
-unsafe extern "C" fn tid_table_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe {
-        let t = type_align(128, ptr.cast()).cast::<CTidTable>();
-        ptr::write_bytes(t, 0, 1);
-    }
 }
 unsafe extern "C" fn epochs_init(ptr: *mut c_void, _arg: *mut c_void) {
     unsafe {
@@ -213,34 +233,27 @@ unsafe extern "C" fn dyn_init(ptr: *mut c_void, _arg: *mut c_void) {
         }
     }
 }
-unsafe extern "C" fn admit_ledger_init(ptr: *mut c_void, _arg: *mut c_void) {
-    unsafe {
-        let l = type_align(128, ptr.cast()).cast::<CAdmitLedger>();
-        ptr::write_bytes(l, 0, 1);
-    }
-}
 fn dyn_ctrl_get() -> *mut CTidDynCtrl {
-    unsafe {
-        if !DYN_TRIED.with(Cell::get) {
-            DYN_TRIED.with(|c| c.set(true));
+    DYN_CTRL.with(|s| {
+        s.get_or_init(|| unsafe {
             let raw = sift_dsm_try(
                 c"sift_shm_tid_dyn_1".as_ptr(),
                 mem::size_of::<CTidDynCtrl>() + 128,
                 dyn_init,
             );
-            if !raw.is_null() {
-                let c = type_align(128, raw.cast()).cast::<CTidDynCtrl>();
-                DYN_CTRL.with(|cell| cell.set(c));
-                sift_pg_tranche_register((*c).tranche, c"sift_shm_tid_dyn".as_ptr());
+            if raw.is_null() {
+                return ptr::null_mut();
             }
-        }
-        DYN_CTRL.with(Cell::get)
-    }
+            let c = type_align(128, raw.cast()).cast::<CTidDynCtrl>();
+            sift_pg_tranche_register((*c).tranche, c"sift_shm_tid_dyn".as_ptr());
+            c
+        })
+    })
 }
 pub(crate) fn tid_dyn_on_exit() {
     let area = DYN_AREA.with(Cell::get);
     let cx = DYN_CX.with(Cell::get);
-    let c = DYN_CTRL.with(Cell::get);
+    let c = DYN_CTRL.with(ShmSlot::get);
     if area.is_null() || c.is_null() {
         return;
     }
@@ -318,56 +331,64 @@ unsafe extern "C" fn dyn_exit_cb(_code: c_int, _arg: usize) {
     tid_dyn_on_exit();
 }
 pub(crate) fn shm_tid_reg() -> *mut u8 {
-    unsafe {
-        if !TID_TRIED.with(|c| c.replace(true)) {
-            let sz = mem::size_of::<CTidTable>() + 128;
-            let raw = sift_dsm_try(c"sift_shm_tid_lease_1".as_ptr(), sz, tid_table_init);
-            if !raw.is_null() {
-                TID_TABLE.with(|c| c.set(type_align(128, raw.cast()).cast()));
-            }
-        }
-        TID_TABLE.with(Cell::get).cast()
-    }
+    TID_TABLE
+        .with(|s| {
+            s.get_or_init(|| unsafe {
+                let raw = sift_dsm_try(
+                    c"sift_shm_tid_lease_1".as_ptr(),
+                    mem::size_of::<CTidTable>() + 128,
+                    zero_aligned_init::<CTidTable>,
+                );
+                if raw.is_null() {
+                    ptr::null_mut()
+                } else {
+                    type_align(128, raw.cast()).cast()
+                }
+            })
+        })
+        .cast()
 }
 pub(crate) fn shm_ledger_get() -> *mut u8 {
-    unsafe {
-        if !ADMIT_TRIED.with(Cell::get) {
-            ADMIT_TRIED.with(|c| c.set(true));
-            let raw = sift_dsm_try_warm(
-                c"sift_shm_admit_1".as_ptr(),
-                mem::size_of::<CAdmitLedger>() + 128,
-                admit_ledger_init,
-                false,
-            );
-            if !raw.is_null() {
-                ADMIT_LEDGER.with(|c| c.set(type_align(128, raw.cast()).cast()));
-            }
-        }
-        ADMIT_LEDGER.with(Cell::get).cast()
-    }
+    ADMIT_LEDGER
+        .with(|s| {
+            s.get_or_init(|| unsafe {
+                let raw = sift_dsm_try_warm(
+                    c"sift_shm_admit_1".as_ptr(),
+                    mem::size_of::<CAdmitLedger>() + 128,
+                    zero_aligned_init::<CAdmitLedger>,
+                    false,
+                );
+                if raw.is_null() {
+                    ptr::null_mut()
+                } else {
+                    type_align(128, raw.cast()).cast()
+                }
+            })
+        })
+        .cast()
 }
 pub(crate) fn shm_epoch_attach() -> u64 {
-    unsafe {
-        if !EPOCHS_ATTACHED.with(Cell::get) {
-            EPOCHS_ATTACHED.with(|c| c.set(true));
+    let tbl = EPOCHS_TBL.with(|s| {
+        s.get_or_init(|| unsafe {
             let max_be = pg::sift_crt_pg_max_backends() as usize;
             let bytes =
                 mem::size_of::<CStructEpochs>() + max_be * mem::size_of::<CBackendReaders>() + 128;
             let raw = sift_dsm_try(c"sift_struct_epoch_2".as_ptr(), bytes, epochs_init);
-            if !raw.is_null() {
-                EPOCHS_TBL.with(|c| c.set(type_align(128, raw.cast())));
-                shm_budget::sift_shm_register_before_exit(epoch_exit_cb, 0);
-                let id = sift_xact_callback(Some(epoch_xact_cb), ptr::null_mut());
-                EPOCH_LISTENER_ID.store(id, Ordering::Relaxed);
+            if raw.is_null() {
+                return ptr::null_mut();
             }
-        }
-        u64::from(!EPOCHS_TBL.with(Cell::get).is_null())
-    }
+            shm_budget::sift_shm_register_before_exit(epoch_exit_cb, 0);
+            let id = sift_xact_callback(Some(epoch_xact_cb), ptr::null_mut());
+            EPOCH_LISTENER_ID.store(id, Ordering::Relaxed);
+            type_align(128, raw.cast())
+        })
+    });
+    u64::from(!tbl.is_null())
 }
 pub(crate) unsafe fn shm_epoch_info(p0: *const u8) -> u64 {
     unsafe {
         let out = &mut *p0.cast_mut().cast::<crate::crt::host::shm::CEpochInfo>();
-        let tbl = EPOCHS_TBL.with(Cell::get);
+        let tbl = EPOCHS_TBL.with(ShmSlot::get);
         let max_be = pg::sift_crt_pg_max_backends() as i32;
         out.tbl = tbl.cast();
         out.mine_idx = if !tbl.is_null() && MyProcNumber >= 0 && MyProcNumber < max_be {
@@ -642,9 +663,8 @@ pub(crate) unsafe fn shm_ret_ovf_attach(p0: *const u8, i0: i64) -> *mut u8 {
     }
 }
 pub(crate) fn shm_lease_reg() -> *mut u8 {
-    unsafe {
-        if LEASE_TBL.with(Cell::get).is_null() && !LEASE_TRIED.with(Cell::get) {
-            LEASE_TRIED.with(|c| c.set(true));
+    LEASE_TBL.with(|s| {
+        s.get_or_init(|| unsafe {
             let max_be = pg::sift_crt_pg_max_backends() as i32;
             let nslots = sift_lease_slot_count(max_be);
             PENDING_LEASE_NSLOTS.store(nslots, Ordering::Relaxed);
@@ -653,15 +673,15 @@ pub(crate) fn shm_lease_reg() -> *mut u8 {
                 + (nslots as usize).saturating_sub(SIFT_LEASE_SLOTS) * l.lease_slot_sz
                 + l.cache_line;
             let raw = sift_dsm_try(c"sift_shm_lease_3".as_ptr(), bytes, lease_table_init);
-            if !raw.is_null() {
-                let base = type_align(l.cache_line, raw.cast());
-                LEASE_TBL.with(|c| c.set(base));
-                let tranche = *base.cast::<c_int>();
-                sift_pg_tranche_register(tranche, c"sift_shm_lease".as_ptr());
+            if raw.is_null() {
+                return ptr::null_mut();
             }
-        }
-        LEASE_TBL.with(Cell::get)
-    }
+            let base = type_align(l.cache_line, raw.cast());
+            let tranche = *base.cast::<c_int>();
+            sift_pg_tranche_register(tranche, c"sift_shm_lease".as_ptr());
+            base
+        })
+    })
 }
 pub(crate) unsafe fn shm_lease_nslots(p0: *const u8) -> u64 {
     unsafe { u64::from(*p0.cast::<u8>().add(4).cast::<u32>()) }

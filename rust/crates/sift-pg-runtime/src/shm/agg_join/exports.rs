@@ -32,12 +32,7 @@ pub const fn date_ts_pair(a: u32, b: u32) -> bool {
     (a == OID_DATE && b == OID_TIMESTAMP) || (a == OID_TIMESTAMP && b == OID_DATE)
 }
 pub fn join_key_types_agree(f: u32, d: u32, coll: u32) -> Result<bool, SiftError> {
-    common::key_types_agree(
-        &HOST,
-        u64::from(f) as u32,
-        u64::from(d) as u32,
-        u64::from(coll) as u32,
-    )
+    common::key_types_agree(&HOST, f, d, coll)
 }
 pub fn join_ec_equates(ec: u64) -> Result<bool, SiftError> {
     common::ec_equates(&HOST, ec)
@@ -49,12 +44,8 @@ pub fn join_key_op(ri: u64) -> Result<(u64, bool), SiftError> {
     common::join_key_op(&HOST, ri, true)
 }
 pub fn join_dim_rel_readable(root: u64, rel: u64) -> Result<bool, SiftError> {
-    let ov = {
-        let mut l = false;
-        let ok = common::dim_rel_readable_lim(&HOST, root, rel, &mut l)?;
-        [u64::from(ok), u64::from(l)]
-    };
-    Ok(ov[0] != 0)
+    let mut l = false;
+    common::dim_rel_readable_lim(&HOST, root, rel, &mut l)
 }
 pub fn join_dim_rel_ok(root: u64, rel: u64, nd: i32) -> Result<bool, SiftError> {
     common::dim_rel_ok(&HOST, root, rel, nd)
@@ -66,7 +57,7 @@ pub fn join_dim_rel_passes(
     mode: u32,
     on_pairs: bool,
 ) -> Result<bool, SiftError> {
-    common::dim_rel_passes(&HOST, root, rel, nd, u64::from(mode) as u32, on_pairs)
+    common::dim_rel_passes(&HOST, root, rel, nd, mode, on_pairs)
 }
 pub fn join_charge_and_lift(
     fact: u64,
@@ -87,26 +78,26 @@ pub fn join_charge_and_lift(
     )
 }
 pub fn join_key_prune_one(p: u64, fvar: u64, dim_rel: u64, dvar: u64) -> Result<(), SiftError> {
-    let p0 = join_host::structs::tail::aggregate_plan((p as usize as *mut u8).cast())?;
-    let p1 = join_host::structs::tail::element_plan((p as usize as *mut u8).cast());
-    let p2 = join_host::structs::tail::aggregate_ops((p as usize as *mut u8).cast())?;
-    let p3 = join_host::structs::tail::aggregate_flags((p as usize as *mut u8).cast())?;
+    let p0 = join_host::structs::tail::aggregate_plan(p_u64(p))?;
+    let p1 = join_host::structs::tail::element_plan(p_u64(p));
+    let p2 = join_host::structs::tail::aggregate_ops(p_u64(p))?;
+    let p3 = join_host::structs::tail::aggregate_flags(p_u64(p))?;
     let res = join_host::complex::tail::base_lead_att(
-        (p0[0] as usize as *mut u8).cast(),
-        (p0[1] as usize as *mut u8).cast(),
-        (fvar as usize as *mut u8).cast(),
-        (dim_rel as usize as *mut u8).cast(),
+        p_u64(p0[0]),
+        p_u64(p0[1]),
+        p_u64(fvar),
+        p_u64(dim_rel),
         p2[2],
         p3[0] & 1,
-        (p2[3] as usize as *mut u8).cast(),
-        (dvar as usize as *mut u8).cast(),
+        p_u64(p2[3]),
+        p_u64(dvar),
     )?;
     let share = f64::from_bits(res.0);
     let keys = f64::from_bits(res.1);
     let cur_share = unsafe { (&*p1.spec.cast::<agg_abi::CSiftAggSpec>()).key_share };
     if share < cur_share {
         join_host::ext::tail::set_plan_key_share(
-            (p as usize as *mut u8).cast(),
+            p_u64(p),
             share.to_bits(),
             keys as i32 as i64 as u64,
         )?;
@@ -138,19 +129,19 @@ pub fn join_add_result(
 ) -> Result<(), SiftError> {
     if topk > 0 {
         join_host::ext::tail::plan_rows_scan_price(
-            (p as usize as *mut u8).cast(),
+            p_u64(p),
             u64::from(topk),
             input_rows.to_bits(),
-            (children as usize as *mut u8).cast(),
+            p_u64(children),
             startup.to_bits(),
             total.to_bits(),
         )?;
     } else {
         join_host::ext::tail::add_join_path(
-            (p as usize as *mut u8).cast(),
-            (group_exprs as usize as *mut u8).cast(),
-            (extra as usize as *mut u8).cast(),
-            (children as usize as *mut u8).cast(),
+            p_u64(p),
+            p_u64(group_exprs),
+            p_u64(extra),
+            p_u64(children),
             startup.to_bits(),
             total.to_bits(),
             input_rows.to_bits(),
@@ -159,23 +150,13 @@ pub fn join_add_result(
     Ok(())
 }
 pub fn child_resno(tlist: u64, v: u64) -> Result<i32, SiftError> {
-    let (varno, varattno, _, _, _, _, _) = pg_var_info((v as usize as *mut u8).cast())?;
-    Ok(sift_col_api::agg_join::rels::child_resno(
-        &HOST,
-        tlist,
-        u64::from(varno) as u32,
-        i32::from(varattno),
-    )? as u64 as i32)
+    let (varno, varattno, _, _, _, _, _) = pg_var_info(p_u64(v))?;
+    sift_col_api::agg_join::rels::child_resno(&HOST, tlist, varno, i32::from(varattno))
 }
 pub fn target_has(target: u64, v: u64) -> Result<bool, SiftError> {
-    let exprs = join_host::pathtarget_exprs((target as usize as *mut u8).cast())?;
-    let (varno, varattno, _, _, _, _, _) = pg_var_info((v as usize as *mut u8).cast())?;
-    sift_col_api::agg_join::rels::target_has(
-        &HOST,
-        exprs,
-        u64::from(varno) as u32,
-        i32::from(varattno),
-    )
+    let exprs = join_host::pathtarget_exprs(p_u64(target))?;
+    let (varno, varattno, _, _, _, _, _) = pg_var_info(p_u64(v))?;
+    sift_col_api::agg_join::rels::target_has(&HOST, exprs, varno, i32::from(varattno))
 }
 pub fn batch_path_rows(path: u64) -> Result<f64, SiftError> {
     Ok(f64::from_bits(
@@ -240,11 +221,11 @@ pub fn join_placeholder_in_quals(root: u64, base: u64) -> Result<bool, SiftError
     sift_col_api::agg_join::pairs::join_placeholder_in_quals(&HOST, root, base)
 }
 pub fn join_seed_resid(p: u64, sh: u64) -> Result<bool, SiftError> {
-    let root = join_host::structs::tail::aggregate_plan((p as usize as *mut u8).cast())?[0];
+    let root = join_host::structs::tail::aggregate_plan(p_u64(p))?[0];
     sift_col_api::agg_join::pairs::seed_resid(&HOST, p, root, sh)
 }
 pub fn join_seed_dims(p: u64, sh: u64, extra: u64, allow_tests: bool) -> Result<bool, SiftError> {
-    let root = join_host::structs::tail::aggregate_plan((p as usize as *mut u8).cast())?[0];
+    let root = join_host::structs::tail::aggregate_plan(p_u64(p))?[0];
     seed::seed_dims(&HOST, p, root, sh, extra, allow_tests)
 }
 pub fn join_prep_test_dim(
@@ -271,11 +252,11 @@ pub fn join_cut_rels(root: u64, out_rel: u64) -> Result<u64, SiftError> {
     HOST.bms_build(&set)
 }
 pub fn join_raise_order_ok(p: u64, sh: u64, cut: u64) -> Result<bool, SiftError> {
-    let p0 = join_host::structs::tail::aggregate_plan((p as usize as *mut u8).cast())?;
+    let p0 = join_host::structs::tail::aggregate_plan(p_u64(p))?;
     raise_order::raise_order_ok(&HOST, p, p0[0], p0[2], sh, cut)
 }
 pub fn join_rows_quiet(p: u64, sh: u64) -> Result<bool, SiftError> {
-    let root = join_host::structs::tail::aggregate_plan((p as usize as *mut u8).cast())?[0];
+    let root = join_host::structs::tail::aggregate_plan(p_u64(p))?[0];
     raise_order::rows_quiet(&HOST, p, root, sh)
 }
 fn par_paths(o: *mut u8) -> Result<u64, SiftError> {
@@ -324,7 +305,7 @@ pub(crate) fn join_empty_reads_dims(
     elem_rels: u64,
 ) -> Result<(u32, u64), SiftError> {
     let own = empty_reads::own_paths(&HOST, u64_pm(root), o)?;
-    let par = par_paths(o as usize as *mut u8)?;
+    let par = par_paths(p_u64(o))?;
     empty_reads_call(root, own, par, fact, elem_rels, false, false, true)
 }
 pub(crate) fn join_empty_reads_paths_dims(
@@ -349,7 +330,7 @@ pub(crate) fn join_probe_empty_reads(
     key_raises: bool,
 ) -> Result<u32, SiftError> {
     let own = empty_reads::own_paths(&HOST, u64_pm(root), o)?;
-    let par = par_paths(o as usize as *mut u8)?;
+    let par = par_paths(p_u64(o))?;
     Ok(empty_reads_call(root, own, par, fact, elem_rels, true, key_raises, false)?.0)
 }
 pub(crate) fn join_first_quals(root: *mut u8, fact: *mut u8) -> Result<u64, SiftError> {
@@ -361,7 +342,7 @@ pub(crate) fn join_first_quals(root: *mut u8, fact: *mut u8) -> Result<u64, Sift
         let ri = list_nth(ord.cast(), i)?.cast::<c_void>();
         quals = list_append(quals, join_host::structs::restriction(ri.cast(), 0)?[0])?;
     }
-    join_host::fix_ops((quals as usize as *mut u8).cast())?;
+    join_host::fix_ops(p_u64(quals))?;
     Ok(quals)
 }
 pub extern "C" fn sift_agg_key_types_agree(f: u32, d: u32, c: u32) -> bool {

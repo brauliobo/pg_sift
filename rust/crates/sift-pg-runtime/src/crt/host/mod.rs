@@ -213,8 +213,13 @@ impl LeafResult for u64 {
         word
     }
 }
+impl LeafResult for usize {
+    fn from_word(word: u64) -> Self {
+        word as usize
+    }
+}
 #[inline]
-pub(super) fn ret_val<T: LeafResult>(
+pub(crate) fn ret_val<T: LeafResult>(
     call: impl FnOnce(&mut u64) -> SiftStatus,
 ) -> Result<T, SiftStatus> {
     let mut value = 0;
@@ -238,6 +243,10 @@ pub(crate) fn status_from_result(r: Result<(), SiftStatus>) -> SiftStatus {
         Ok(()) => SiftStatus::Ok,
         Err(st) => st,
     }
+}
+#[inline]
+pub(crate) fn try_status(f: impl FnOnce() -> Result<(), SiftStatus>) -> SiftStatus {
+    status_from_result(f())
 }
 #[inline]
 pub(crate) unsafe fn write_out_result<T>(out: *mut T, r: Result<T, SiftStatus>) -> SiftStatus {

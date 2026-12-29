@@ -112,8 +112,7 @@ sift_pg_base::pg_backend_local! {
     static HELD_WORKERS: RefCell<Vec<i32>> = const { RefCell::new(Vec::new()) };
 }
 fn my_db_id(err: *mut SiftErrBuf) -> CtResult<u32> {
-    let mut a = pg_leaf!(TestMaintenance; n0: 6);
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    let a = unsafe { pg_leaf!(TestMaintenance; n0: 6).call_checked(err)? };
     Ok(a.n1)
 }
 #[inline]
@@ -198,30 +197,29 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(0))
         }
         24 => {
-            let mut a = pg_leaf!(TestMaintenance; n0: 1, i1: fc_i64(fc.cast(), 1, err)?, i0: i64::from(fc_i32(fc.cast(), 0, err)?));
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe {
+                pg_leaf!(TestMaintenance; n0: 1, i1: fc_i64(fc.cast(), 1, err)?, i0: i64::from(fc_i32(fc.cast(), 0, err)?)).call_checked(err)?
+            };
             Ok(Some(u64::from(a.b0)))
         }
         25 => {
             let usecs = fc_i64(fc.cast(), 0, err)?;
             let scans = fc_i64(fc.cast(), 1, err)?;
             for _ in 0..scans {
-                let mut a = pg_leaf!(TestMaintenance; n0: 2, i0: usecs);
-                crate::crt::test::checked(unsafe { a.call(err) })?;
+                unsafe { pg_leaf!(TestMaintenance; n0: 2, i0: usecs).call_checked(err)? };
             }
-            let mut sa = pg_leaf!(TestMaintenance; n0: 3);
-            crate::crt::test::checked(unsafe { sa.call(err) })?;
+            let sa = unsafe { pg_leaf!(TestMaintenance; n0: 3).call_checked(err)? };
             text_datum(&format!("{} {}", sa.u0, sa.u1), err).map(Some)
         }
         26 => {
-            let mut a = pg_leaf!(TestMaintenance; n0: 5);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            unsafe { pg_leaf!(TestMaintenance; n0: 5).call_checked(err)? };
             Ok(Some(0))
         }
         27 => {
             let mut s = CSiftPacerSnapshot::default();
-            let mut a = pg_leaf!(TestMaintenance; n0: 4, p0: ptr::from_mut(&mut s));
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            unsafe {
+                pg_leaf!(TestMaintenance; n0: 4, p0: ptr::from_mut(&mut s)).call_checked(err)?
+            };
             let mn = MODE_NAMES.get(s.mode as usize).copied().unwrap_or("FULL");
             text_datum(
                 &format!("{mn} active={} delay={}", s.active_oltp, s.delay_ms),
@@ -230,13 +228,11 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             .map(Some)
         }
         28 => {
-            let mut a = pg_leaf!(TestMaintenance; n0: 6);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe { pg_leaf!(TestMaintenance; n0: 6).call_checked(err)? };
             Ok(Some(a.i0 as u64))
         }
         29 => {
-            let mut a = pg_leaf!(TestMaintenance; n0: 6);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe { pg_leaf!(TestMaintenance; n0: 6).call_checked(err)? };
             Ok(Some(a.i1 as u64))
         }
         30 => {
@@ -256,8 +252,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 kind == SIFT_MK_DERIVED_REFRESH as i32,
                 0,
             );
-            let mut a = pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req));
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe {
+                pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req))
+                    .call_checked(err)?
+            };
             let nm = unsafe { CStr::from_ptr(sift_maint_enq_name(a.i0 as u32)) }.to_string_lossy();
             text_datum(&nm, err).map(Some)
         }
@@ -290,8 +288,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 fc_bool(fc.cast(), 5, err)?,
                 not_before,
             );
-            let mut a = pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req));
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe {
+                pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req))
+                    .call_checked(err)?
+            };
             let nm = unsafe { CStr::from_ptr(sift_maint_enq_name(a.i0 as u32)) }.to_string_lossy();
             text_datum(&nm, err).map(Some)
         }
@@ -321,15 +321,16 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 false,
                 0,
             );
-            let mut a = pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req));
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe {
+                pg_leaf!(TestMaintenance; n1: 5, n0: 8, p1: ptr::from_mut(&mut req))
+                    .call_checked(err)?
+            };
             let nm = unsafe { CStr::from_ptr(sift_maint_enq_name(a.i0 as u32)) }.to_string_lossy();
             text_datum(&nm, err).map(Some)
         }
         33 => {
             let reset = fc_bool(fc.cast(), 0, err)?;
-            let mut a = pg_leaf!(TestMaintenance; n1: 0, n0: 8);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe { pg_leaf!(TestMaintenance; n1: 0, n0: 8).call_checked(err)? };
             let mut v = [0u64; 3];
             if !a.p0.is_null() {
                 unsafe {
@@ -353,8 +354,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         34 => {
             let mut st_buf = [0u8; 120];
-            let mut a = pg_leaf!(TestMaintenance; n1: 6, n0: 8, p1: st_buf.as_mut_ptr());
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            unsafe {
+                pg_leaf!(TestMaintenance; n1: 6, n0: 8, p1: st_buf.as_mut_ptr())
+                    .call_checked(err)?
+            };
             let r_u64 =
                 |off: usize| u64::from_ne_bytes(st_buf[off..off + 8].try_into().unwrap_or([0; 8]));
             let r_i32 =
@@ -374,8 +377,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let reset = fc_bool(fc.cast(), 1, err)?;
             let job = fc_text(fc.cast(), 2, err)?;
             let cjob = std::ffi::CString::new(job.as_str()).unwrap_or_default();
-            let mut ka = pg_leaf!(TestMaintenance; n1: 7, n0: 8, p1: cjob.as_ptr().cast_mut());
-            crate::crt::test::checked(unsafe { ka.call(err) })?;
+            let ka = unsafe {
+                pg_leaf!(TestMaintenance; n1: 7, n0: 8, p1: cjob.as_ptr().cast_mut())
+                    .call_checked(err)?
+            };
             if ka.p0.is_null() {
                 return Err(ct_err("the maintenance queue is unavailable", err));
             }
@@ -384,9 +389,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 return Err(ct_err(&format!("unknown maintenance job \"{job}\""), err));
             }
             let mut w = sift_pg_base::req!(CSiftMaintTestWatch; db, rel, kind);
-            let mut wa =
-                pg_leaf!(TestMaintenance; n1: 8, n0: 8, b0: reset, p1: ptr::from_mut(&mut w));
-            crate::crt::test::checked(unsafe { wa.call(err) })?;
+            unsafe {
+                pg_leaf!(TestMaintenance; n1: 8, n0: 8, b0: reset, p1: ptr::from_mut(&mut w))
+                    .call_checked(err)?
+            };
             if w.db != db || w.rel != rel || w.kind != kind {
                 return Err(ct_err(
                     "the maintenance queue is not watching this index and job",
@@ -400,8 +406,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let rel = fc_oid(fc.cast(), 0, err)?;
             let job = fc_text(fc.cast(), 1, err)?;
             let cjob = std::ffi::CString::new(job.as_str()).unwrap_or_default();
-            let mut ka = pg_leaf!(TestMaintenance; n1: 7, n0: 8, p1: cjob.as_ptr().cast_mut());
-            crate::crt::test::checked(unsafe { ka.call(err) })?;
+            let ka = unsafe {
+                pg_leaf!(TestMaintenance; n1: 7, n0: 8, p1: cjob.as_ptr().cast_mut())
+                    .call_checked(err)?
+            };
             if ka.p0.is_null() {
                 return Err(ct_err("the maintenance queue is unavailable", err));
             }
@@ -410,9 +418,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 return Err(ct_err(&format!("unknown maintenance job \"{job}\""), err));
             }
             let mut w = CSiftMaintTestWatch::default();
-            let mut wa =
-                pg_leaf!(TestMaintenance; n1: 8, n0: 8, b0: false, p1: ptr::from_mut(&mut w));
-            crate::crt::test::checked(unsafe { wa.call(err) })?;
+            unsafe {
+                pg_leaf!(TestMaintenance; n1: 8, n0: 8, b0: false, p1: ptr::from_mut(&mut w))
+                    .call_checked(err)?
+            };
             if w.db != db || w.rel != rel || w.kind != kind {
                 return Err(ct_err(
                     "the maintenance queue is not watching this index and job",
@@ -435,8 +444,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let bytes = (fc_i32(fc.cast(), 3, err)? as u64) << 20;
             let indiv = fc_bool(fc.cast(), 4, err)?;
             let twice = fc_bool(fc.cast(), 5, err)?;
-            let mut a = pg_leaf!(TestMaintenance; n1: 4, n0: 9);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let mut a = unsafe { pg_leaf!(TestMaintenance; n1: 4, n0: 9).call_checked(err)? };
             let wal_orig = a.u0;
             a.n1 = 5;
             a.b0 = false;
@@ -471,8 +479,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             cl[16..20].copy_from_slice(&fc_i32(fc.cast(), 1, err)?.to_ne_bytes());
             cl[20..24].copy_from_slice(&SIFT_TIER_P1.to_ne_bytes());
             let seed = fc_i32(fc.cast(), 2, err)? as u64;
-            let mut a = pg_leaf!(TestMaintenance; n1: 4, n0: 9);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let mut a = unsafe { pg_leaf!(TestMaintenance; n1: 4, n0: 9).call_checked(err)? };
             let wal_at = a.u0;
             a.n1 = 5;
             a.b0 = false;
@@ -502,8 +509,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let wr = (fc_i32(fc.cast(), 1, err)? as u64) << 10;
             let lim = fc_i32(fc.cast(), 2, err)?;
             let lock_rel = fc_oid(fc.cast(), 3, err)?;
-            let mut a = pg_leaf!(TestMaintenance; n1: 4, n0: 9);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let mut a = unsafe { pg_leaf!(TestMaintenance; n1: 4, n0: 9).call_checked(err)? };
             let wal_at = a.u0;
             let mut lock_wal = false;
             if lock_rel != 0 {
@@ -529,9 +535,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         40 => {
             let mut w = CSiftMaintTestWatch::default();
-            let mut a =
-                pg_leaf!(TestMaintenance; n1: 8, n0: 8, b0: false, p1: ptr::from_mut(&mut w));
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe {
+                pg_leaf!(TestMaintenance; n1: 8, n0: 8, b0: false, p1: ptr::from_mut(&mut w))
+                    .call_checked(err)?
+            };
             let mut v = [0u64; 3];
             if !a.p0.is_null() {
                 v[0] = a.u0;
@@ -549,28 +556,31 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             res_row(fc.cast(), &v, &[false; 3], err).map(Some)
         }
         41 => {
-            let mut a =
-                pg_leaf!(TestMaintenance; n1: 12, n0: 9, i0: i64::from(fc_i32(fc.cast(), 0, err)?));
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe {
+                pg_leaf!(TestMaintenance; n1: 12, n0: 9, i0: i64::from(fc_i32(fc.cast(), 0, err)?))
+                    .call_checked(err)?
+            };
             Ok(Some(a.i0 as u64))
         }
         42 => {
             let n = fc_i32(fc.cast(), 0, err)?.max(0) as usize;
-            let mut check = pg_leaf!(TestMaintenance; n1: 0, n0: 8);
-            crate::crt::test::checked(unsafe { check.call(err) })?;
+            let check = unsafe { pg_leaf!(TestMaintenance; n1: 0, n0: 8).call_checked(err)? };
             if check.p0.is_null() {
                 return Err(ct_err("the table of the queue is not there", err));
             }
             let prev: Vec<i32> = HELD_WORKERS.with(|h| h.borrow_mut().drain(..).collect());
             for w in prev.into_iter().rev() {
-                let mut a = pg_leaf!(TestMaintenance; n1: 12, n0: 8, i0: i64::from(w));
-                crate::crt::test::checked(unsafe { a.call(err) })?;
+                unsafe {
+                    pg_leaf!(TestMaintenance; n1: 12, n0: 8, i0: i64::from(w)).call_checked(err)?
+                };
             }
             let mut cur = Vec::new();
             while cur.len() < n && cur.len() < SIFT_MAINT_MAX_WORKERS {
                 let mut tk = [0i32; 2];
-                let mut a = pg_leaf!(TestMaintenance; n1: 11, n0: 8, p1: tk.as_mut_ptr());
-                crate::crt::test::checked(unsafe { a.call(err) })?;
+                unsafe {
+                    pg_leaf!(TestMaintenance; n1: 11, n0: 8, p1: tk.as_mut_ptr())
+                        .call_checked(err)?
+                };
                 if tk[0] < 0 {
                     break;
                 }
@@ -581,13 +591,11 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(cnt))
         }
         43 => {
-            let mut a = pg_leaf!(TestMaintenance; n1: 12, n0: 9, i0: 0);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe { pg_leaf!(TestMaintenance; n1: 12, n0: 9, i0: 0).call_checked(err)? };
             res_row(fc.cast(), &[a.i1 as u64, a.i2 as u64], &[false; 2], err).map(Some)
         }
         44 => {
-            let mut a = pg_leaf!(TestMaintenance; n1: 10, n0: 8);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe { pg_leaf!(TestMaintenance; n1: 10, n0: 8).call_checked(err)? };
             if a.p0.is_null() {
                 return Err(ct_err("the table of the queue is not there", err));
             }
@@ -607,8 +615,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 0,
             );
             let mut cl = [0u8; 192];
-            let mut a = pg_leaf!(TestMaintenance; n1: 1, n0: 8, p1: ptr::from_mut(&mut req));
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let mut a = unsafe {
+                pg_leaf!(TestMaintenance; n1: 1, n0: 8, p1: ptr::from_mut(&mut req))
+                    .call_checked(err)?
+            };
             if a.p0.is_null() || a.i0 != 0 {
                 return Err(ct_err(
                     "the test could not claim its maintenance request",
@@ -641,8 +651,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         46 => {
             let b = fc_text(fc.cast(), 0, err)?;
             let cb = std::ffi::CString::new(b).unwrap_or_default();
-            let mut a = pg_leaf!(TestMaintenance; n1: 0, n0: 9, p0: cb.as_ptr().cast_mut());
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe {
+                pg_leaf!(TestMaintenance; n1: 0, n0: 9, p0: cb.as_ptr().cast_mut())
+                    .call_checked(err)?
+            };
             if !a.b0 {
                 return Err(ct_err("the test build ID is too long", err));
             }
@@ -653,8 +665,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let mut chunk = 1u64 << 20;
             while chunk != 0 {
                 loop {
-                    let mut a = pg_leaf!(TestMaintenance; n1: 1, n0: 9, u0: chunk);
-                    crate::crt::test::checked(unsafe { a.call(err) })?;
+                    let a = unsafe {
+                        pg_leaf!(TestMaintenance; n1: 1, n0: 9, u0: chunk).call_checked(err)?
+                    };
                     if a.p0.is_null() {
                         break;
                     }
@@ -665,8 +678,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(bytes))
         }
         48 => {
-            let mut a = pg_leaf!(TestMaintenance; n1: 2, n0: 9, b0: fc_bool(fc.cast(), 0, err)?);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe {
+                pg_leaf!(TestMaintenance; n1: 2, n0: 9, b0: fc_bool(fc.cast(), 0, err)?)
+                    .call_checked(err)?
+            };
             if !a.b1 {
                 return Err(ct_err(
                     "the test could not start a PostgreSQL background worker",

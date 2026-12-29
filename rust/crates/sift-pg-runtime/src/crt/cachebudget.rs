@@ -77,29 +77,12 @@ pub(crate) struct CacheState {
     pub unseen_commits: u32,
     pub track_header: usize,
 }
-fn zero_container() -> CContainerSlot {
-    CContainerSlot {
-        cx: core::ptr::null_mut(),
-        reset_cx: core::ptr::null_mut(),
-        parent_cx: core::ptr::null_mut(),
-        last_head: core::ptr::null_mut(),
-        last_self: 0,
-        cb: CMemContextCallback {
-            func: None,
-            arg: core::ptr::null_mut(),
-            next: core::ptr::null_mut(),
-        },
-        pending_reset: false,
-        is_overflow: false,
-        detached: false,
-        scan_children: false,
-        present: false,
-    }
-}
+sift_pg_base::from_zeros!(CContainerSlot);
 impl CacheState {
     fn new() -> Self {
+        use sift_pg_base::zero::FromZeros;
         let inline_vec: Vec<CContainerSlot> = (0..CACHE_MAX_CONTAINERS)
-            .map(|_| zero_container())
+            .map(|_| CContainerSlot::new_zeroed())
             .collect();
         let inline_containers: Box<[CContainerSlot; CACHE_MAX_CONTAINERS]> = inline_vec
             .into_boxed_slice()
@@ -290,7 +273,7 @@ pub(crate) fn free_container(c: *mut CContainerSlot) {
         if (*c).is_overflow {
             free_tracking_slot(c.cast());
         } else {
-            *c = zero_container();
+            *c = <CContainerSlot as sift_pg_base::zero::FromZeros>::new_zeroed();
         }
     }
 }

@@ -66,7 +66,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
     unsafe {
         let mut out = [0u64; 4];
         match op {
-            1 => return join_host::complex::window((a as usize as *mut u8).cast(), c as u64),
+            1 => return join_host::complex::window(p_u64(a), c as u64),
             3 => out[0] = sift_pg_sys::pg_list_len(a as *const _) as u64,
             4 => {
                 out[0] = u64_p(
@@ -78,15 +78,10 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 out[0] = sift_pg_sys::pg_list_nth_cell(a as *const _, c as usize)
                     .map_or(0, |cell| sift_pg_sys::pg_cell_int(cell) as u64)
             }
-            6 => {
-                out[0] = join_host::equal(
-                    (a as usize as *mut u8).cast(),
-                    (b as usize as *mut u8).cast(),
-                )?
-            }
-            7 => out[0] = join_host::node_kind((a as usize as *mut u8).cast())?[0],
+            6 => out[0] = join_host::equal(p_u64(a), p_u64(b))?,
+            7 => out[0] = join_host::node_kind(p_u64(a))?[0],
             8 => {
-                let v = join_host::structs::variable((a as usize as *mut u8).cast())?;
+                let v = join_host::structs::variable(p_u64(a))?;
                 if b == 1 {
                     out[0] = v[3];
                 } else {
@@ -94,52 +89,40 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                     out[1] = v[1];
                 }
             }
-            9 => return join_host::structs::operator((a as usize as *mut u8).cast()),
-            10 => out[0] = join_host::structs::expression_type((a as usize as *mut u8).cast())?[0],
-            11 => {
-                out[0] = join_host::variables(
-                    (a as usize as *mut u8).cast(),
-                    (b as usize as *mut u8).cast(),
-                    0,
-                )?[0]
-            }
-            12 => out[0] = join_host::ext::is_plain_var((a as usize as *mut u8).cast())?[0],
+            9 => return join_host::structs::operator(p_u64(a)),
+            10 => out[0] = join_host::structs::expression_type(p_u64(a))?[0],
+            11 => out[0] = join_host::variables(p_u64(a), p_u64(b), 0)?[0],
+            12 => out[0] = join_host::ext::is_plain_var(p_u64(a))?[0],
             13 => out[0] = join_host::ext::strip_relabel_const(a)?[0],
             14 => out[0] = join_host::volatile(a)?,
             15 => out[0] = join_host::has_vars(a)?,
             16 => out[0] = join_host::subplans(a)?,
-            17 => return join_host::complex::tail::path_info((a as usize as *mut u8).cast()),
+            17 => return join_host::complex::tail::path_info(p_u64(a)),
             18 => {
-                let tag = (join_host::complex::tail::path_info((a as usize as *mut u8).cast())?[0]
-                    & 0xff) as u32;
+                let tag = (join_host::complex::tail::path_info(p_u64(a))?[0] & 0xff) as u32;
                 if matches!(tag, 2..=4) {
-                    let jp = join_host::structs::tail::join_path((a as usize as *mut u8).cast())?;
+                    let jp = join_host::structs::tail::join_path(p_u64(a))?;
                     out[0] = jp[2];
                     out[1] = jp[3];
                 } else {
-                    return join_host::complex::tail::path_children((a as usize as *mut u8).cast());
+                    return join_host::complex::tail::path_children(p_u64(a));
                 }
             }
             19 => {
-                let jp = join_host::structs::tail::join_path((a as usize as *mut u8).cast())?;
+                let jp = join_host::structs::tail::join_path(p_u64(a))?;
                 out[0] = jp[0];
                 out[1] = jp[1];
             }
             20 => {
-                let p = join_host::complex::tail::path_info((a as usize as *mut u8).cast())?;
-                out[0] = join_host::structs::relation_size((p[2] as usize as *mut u8).cast())?[3];
+                let p = join_host::complex::tail::path_info(p_u64(a))?;
+                out[0] = join_host::structs::relation_size(p_u64(p[2]))?[3];
             }
-            21 => out[0] = join_host::subpath((a as usize as *mut u8).cast(), 0)?[0],
+            21 => out[0] = join_host::subpath(p_u64(a), 0)?[0],
             22 => out[0] = u64::from(pairs::has_custom_path(&HOST, a, b != 0)?),
-            23 => {
-                out[0] = u64_p(
-                    join_host::structs::planner_relation((a as usize as *mut u8).cast(), c as u64)?
-                        [0],
-                )
-            }
+            23 => out[0] = u64_p(join_host::structs::planner_relation(p_u64(a), c as u64)?[0]),
             24 => {
-                let r0 = join_host::structs::planner((a as usize as *mut u8).cast())?;
-                let r1 = join_host::structs::planner_relids((a as usize as *mut u8).cast())?;
+                let r0 = join_host::structs::planner(p_u64(a))?;
+                let r1 = join_host::structs::planner_relids(p_u64(a))?;
                 out[0] = if b == 1 {
                     r0[3] & 1
                 } else if b == 2 {
@@ -149,26 +132,11 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 };
                 out[1] = r0[2];
             }
-            25 => return join_host::structs::restriction((a as usize as *mut u8).cast(), 0),
-            26 => {
-                out[0] = join_host::ext::planned_qual_may_raise((a as usize as *mut u8).cast(), b)?
-            }
-            27 => {
-                out[0] = join_host::ext::planned_expr_may_raise(
-                    (a as usize as *mut u8).cast(),
-                    (b as usize as *mut u8).cast(),
-                )?
-            }
-            28 => {
-                out[0] =
-                    join_host::ext::planned_rinfos_may_raise(a, (b as usize as *mut u8).cast())?
-            }
-            29 => {
-                out[0] = join_host::ext::tail::join_dim_quals_raise(
-                    (a as usize as *mut u8).cast(),
-                    (b as usize as *mut u8).cast(),
-                )?
-            }
+            25 => return join_host::structs::restriction(p_u64(a), 0),
+            26 => out[0] = join_host::ext::planned_qual_may_raise(p_u64(a), b)?,
+            27 => out[0] = join_host::ext::planned_expr_may_raise(p_u64(a), p_u64(b))?,
+            28 => out[0] = join_host::ext::planned_rinfos_may_raise(a, p_u64(b))?,
+            29 => out[0] = join_host::ext::tail::join_dim_quals_raise(p_u64(a), p_u64(b))?,
             30 => {
                 let sh = &*pc_u64::<CSiftAggJoinShape>(a);
                 if b == 0 {
@@ -242,50 +210,46 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 }
             }
             33 => {
-                out[0] = sift_pg_agg_plan::plan::join::plan::join_role(
-                    (a as usize as *mut u8).cast(),
-                    (b as usize as *mut u8).cast(),
-                )? as i64 as u64;
+                out[0] = sift_pg_agg_plan::plan::join::plan::join_role(p_u64(a), p_u64(b))? as i64
+                    as u64;
             }
             34 => {
                 out[0] = if a != 0 {
                     join_host::ext::planned_expr_may_raise_after(
-                        (a as usize as *mut u8).cast(),
-                        (b as usize as *mut u8).cast(),
+                        p_u64(a),
+                        p_u64(b),
                         ptr::null_mut(),
                     )?
                 } else {
-                    join_host::ext::node_may_raise((b as usize as *mut u8).cast())?
+                    join_host::ext::node_may_raise(p_u64(b))?
                 };
             }
             36 => {
                 if b == 0 {
-                    return join_host::structs::relation((a as usize as *mut u8).cast());
+                    return join_host::structs::relation(p_u64(a));
                 } else if b == 1 {
-                    let r0 = join_host::structs::relation((a as usize as *mut u8).cast())?;
-                    let r1 = join_host::structs::relation_size((a as usize as *mut u8).cast())?;
+                    let r0 = join_host::structs::relation(p_u64(a))?;
+                    let r1 = join_host::structs::relation_size(p_u64(a))?;
                     out[0] = r1[0];
                     out[1] = r1[2];
                     out[2] = r0[0] & 0xff;
                     out[3] = r0[3];
                 } else if b == 2 {
-                    let r0 = join_host::structs::relation((a as usize as *mut u8).cast())?;
-                    let r3 = join_host::structs::relation_subquery((a as usize as *mut u8).cast())?;
+                    let r0 = join_host::structs::relation(p_u64(a))?;
+                    let r3 = join_host::structs::relation_subquery(p_u64(a))?;
                     out[0] = r3[1];
                     out[1] = r0[0] & 0xffff;
                 } else {
-                    out[0] = join_host::structs::relation_size((a as usize as *mut u8).cast())?[3];
+                    out[0] = join_host::structs::relation_size(p_u64(a))?[3];
                 }
             }
             37 => out[0] = join_host::structs::parameter(a, ptr::null_mut())?[0] & 0xffff_ffff,
-            38 => out[0] = u64_p(join_host::boolean_argument((a as usize as *mut u8).cast())?),
+            38 => out[0] = u64_p(join_host::boolean_argument(p_u64(a))?),
             40 => {
                 out[0] = if b == 1 {
-                    join_host::relabeltype_arg((a as usize as *mut u8).cast())?
+                    join_host::relabeltype_arg(p_u64(a))?
                 } else {
-                    u64_p(join_host::complex::walk_expr_children(
-                        (a as usize as *mut u8).cast(),
-                    )?)
+                    u64_p(join_host::complex::walk_expr_children(p_u64(a))?)
                 };
             }
             41 => out[0] = join_host::ext::aggregate_class(a, 0)?[0],
@@ -299,10 +263,7 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
             45 => out[0] = empty_reads::own_paths(&HOST, a, b)?,
             46 => out[0] = dim_guard::guard_paths(&HOST, a, b)?,
             47 => out[0] = u64::from(dim_guard::dim_provably_non_empty(&HOST, a, b, c != 0)?),
-            49 => {
-                out[0] =
-                    exports::join_empty_reads_dims(a as usize as *mut u8, b, c as u32, 0)?.0 as u64
-            }
+            49 => out[0] = exports::join_empty_reads_dims(p_u64(a), b, c as u32, 0)?.0 as u64,
             50 => out[0] = u64_p(join_host::ext::tail::join_fact_probe_quals(a, b)?),
             51 => {
                 let pq = join_host::ext::tail::join_fact_probe_quals(a, b)?;
@@ -313,17 +274,9 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                     pq,
                 )?;
             }
-            53 => {
-                out[0] = join_host::compare_paths(
-                    (a as usize as *mut u8).cast(),
-                    (b as usize as *mut u8).cast(),
-                    0,
-                    &[],
-                )?[0]
-            }
+            53 => out[0] = join_host::compare_paths(p_u64(a), p_u64(b), 0, &[])?[0],
             54 => {
-                let tag = (join_host::complex::tail::path_info((a as usize as *mut u8).cast())?[0]
-                    & 0xff) as u32;
+                let tag = (join_host::complex::tail::path_info(p_u64(a))?[0] & 0xff) as u32;
                 let k: u8 = if tag == 3 {
                     1
                 } else if tag == 4 {
@@ -331,11 +284,11 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 } else {
                     0
                 };
-                let jp = join_host::structs::tail::join_path((a as usize as *mut u8).cast())?;
+                let jp = join_host::structs::tail::join_path(p_u64(a))?;
                 let jt = (jp[0] & 0xffff_ffff) as i32;
                 let inner_unique = (jp[0] >> 32) != 0;
                 let (mso, mhi) = if k == 2 {
-                    let mp = join_host::structs::tail::merge_path((a as usize as *mut u8).cast())?;
+                    let mp = join_host::structs::tail::merge_path(p_u64(a))?;
                     (mp[1] != 0, mp[2] != 0)
                 } else {
                     (false, false)
@@ -347,13 +300,8 @@ pub(crate) fn handle_pg(op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Sif
                 let s = join_host::operator_strategy(a, opf)? as i64 as i32;
                 out[0] = (if c != 0 && s != 0 { bt_commute(s) } else { s }) as i64 as u64;
             }
-            56 => {
-                out[0] = join_host::ext::pgexpr_plan_ok(
-                    (a as usize as *mut u8).cast(),
-                    (b as usize as *mut u8).cast(),
-                )?
-            }
-            57 => out[0] = join_host::structs::relation_paths((a as usize as *mut u8).cast())?[3],
+            56 => out[0] = join_host::ext::pgexpr_plan_ok(p_u64(a), p_u64(b))?,
+            57 => out[0] = join_host::structs::relation_paths(p_u64(a))?[3],
             58 => return join_host::structs::tail::path_params(a),
             _ => {}
         }
@@ -396,12 +344,7 @@ pub(crate) fn handle_shared_ext(
         101 => match ctx {
             JoinExtCtx::ForClauseC { fn_ptr, arg } => {
                 out[0] = u64_p(
-                    join_host::ext::tail::callback(
-                        (fn_ptr as usize as *mut u8).cast(),
-                        a.cast(),
-                        0,
-                        &[(arg as usize as *mut u8).cast()],
-                    )?[0],
+                    join_host::ext::tail::callback(p_u64(fn_ptr), a.cast(), 0, &[p_u64(arg)])?[0],
                 );
             }
             JoinExtCtx::ForClauseRs { fn_ptr, arg } => {
@@ -462,13 +405,9 @@ pub(crate) fn handle_shared_ext(
                     if !te.is_null() {
                         let ti = join_host::structs::target(te)?;
                         if ti[2] == 0 {
-                            let next =
-                                join_host::ext::is_plain_var((ti[0] as usize as *mut u8).cast())?
-                                    [0];
+                            let next = join_host::ext::is_plain_var(p_u64(ti[0]))?[0];
                             if next != 0
-                                && (join_host::structs::variable((next as usize as *mut u8).cast())?
-                                    [1] as u32)
-                                    == vartype
+                                && (join_host::structs::variable(p_u64(next))?[1] as u32) == vartype
                             {
                                 out[0] = 2;
                                 out[1] = u64_p(sub);
@@ -499,14 +438,13 @@ pub(crate) fn handle_shared_ext(
         }
         106 => out[0] = join_host::ext::budgets(c as u64)?[2],
         108 => {
-            let relid = (join_host::structs::relation((in_u64[0] as usize as *mut u8).cast())?[0]
-                >> 32) as usize;
+            let relid = (join_host::structs::relation(p_u64(in_u64[0]))?[0] >> 32) as usize;
             let charged = unsafe { &mut *p_u64::<f64>(in_u64[3]).add(relid) };
             push::charge_probes(
-                (in_u64[0] as usize as *mut u8).cast(),
+                p_u64(in_u64[0]),
                 f64::from_bits(in_u64[2]),
                 charged,
-                (in_u64[1] as usize as *mut u8).cast(),
+                p_u64(in_u64[1]),
             )?;
         }
         120 => {
@@ -520,7 +458,7 @@ pub(crate) fn handle_shared_ext(
             let top = join_host::structs::relation_partitions(parent.cast(), 0)?[1];
             out[0] = u64_p(join_host::adjust_appendrel(
                 a.cast(),
-                (in_u64[0] as usize as *mut u8).cast(),
+                p_u64(in_u64[0]),
                 parent.cast(),
                 top,
             )?);

@@ -29,6 +29,14 @@ macro_rules! pg_leaf {
             self
         }
         #[inline]
+        pub unsafe fn call_checked(
+            mut self,
+            err: *mut sift_abi::SiftErrBuf,
+        ) -> Result<Self, sift_abi::SiftStatus> {
+            unsafe { self.call(err) }.into_result()?;
+            Ok(self)
+        }
+        #[inline]
         pub unsafe fn with_status(mut self, err: *mut sift_abi::SiftErrBuf) -> (sift_abi::SiftStatus, Self) {
             (unsafe { self.call(err) }, self)
         }

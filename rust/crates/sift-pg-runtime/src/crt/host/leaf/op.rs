@@ -2,8 +2,8 @@ use crate::crt::host::pg;
 use crate::crt::host::pg_syms::{
     ACCESS_SHARE_LOCK, RELATION_RELATION_ID, index_close, sift_catalog, table_close,
 };
-use crate::crt::host::set_pg_err;
-use core::ffi::{c_int, c_void};
+use crate::crt::host::{ret_val, set_pg_err, try_status};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -12,14 +12,12 @@ pub(crate) unsafe fn rescan_one_body(
     is_derived: *mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut oa_ret: u64 = 0;
-    let oa_u0: u64 = u64::from(relid);
-    let oa_i1: i64 = i64::from(ACCESS_SHARE_LOCK);
-    unsafe {
-        st_try!(pg::sift_crt_pg_try_relation(oa_u0, oa_i1, &mut oa_ret, err));
-        let rel = core::ptr::with_exposed_provenance_mut::<c_void>(oa_ret as usize);
+    try_status(|| unsafe {
+        let rel: *mut u8 = ret_val(|r| {
+            pg::sift_crt_pg_try_relation(u64::from(relid), i64::from(ACCESS_SHARE_LOCK), r, err)
+        })?;
         if rel.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_needs_mark(rel.cast()) {
             use crate::shm::maint::types::{
@@ -33,7 +31,7 @@ pub(crate) unsafe fn rescan_one_body(
                 ..Default::default()
             });
             crate::crt::host::pg_syms::relation_close(rel.cast(), ACCESS_SHARE_LOCK);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if crate::crt::host::pg_syms::sift_am_oid_is_derived(
             crate::crt::host::leaf::q_sql::sql_rel_am(rel.cast_const().cast()) as u32,
@@ -45,7 +43,7 @@ pub(crate) unsafe fn rescan_one_body(
                 let _ = pg::sift_crt_pg_derived_request(rel.cast(), err);
             }
             crate::crt::host::pg_syms::relation_close(rel.cast(), ACCESS_SHARE_LOCK);
-            return st;
+            return st.into_result();
         }
         let mut peek = crate::crt::meta_peek::CMetaPeek::default();
         let st = match crate::crt::host::leaf::op::meta_peek_blk0(
@@ -63,8 +61,8 @@ pub(crate) unsafe fn rescan_one_body(
             err_st => err_st,
         };
         crate::crt::host::pg_syms::relation_close(rel.cast(), ACCESS_SHARE_LOCK);
-        st
-    }
+        st.into_result()
+    })
 }
 unsafe fn verify_read_checked_page(
     rel: *mut sift_abi::HostRel,
@@ -90,61 +88,34 @@ pub(crate) unsafe fn scan_pg_class(
     err: *mut SiftErrBuf,
     mut on_row: impl FnMut(&[u8; 144]) -> Result<(), SiftStatus>,
 ) -> SiftStatus {
-    unsafe {
-        let pg_class =
-            match crate::crt::host::open_table(RELATION_RELATION_ID, ACCESS_SHARE_LOCK, err) {
-                Ok(r) => r,
-                Err(st) => return st,
-            };
-        let mut ba_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_scan_begin(
-            pg_class.cast(),
-            &mut ba_ret,
-            err
-        ));
-        let scan = core::ptr::with_exposed_provenance_mut::<c_void>(ba_ret as usize);
+    try_status(|| unsafe {
+        let pg_class = crate::crt::host::open_table(RELATION_RELATION_ID, ACCESS_SHARE_LOCK, err)?;
+        let scan: *mut u8 = ret_val(|r| pg::sift_crt_pg_scan_begin(pg_class.cast(), r, err))?;
         let mut row_buf = [0u8; 144];
-        loop {
-            let mut na_ret: u64 = 0;
-            let st = pg::sift_crt_pg_scan_next(
-                scan.cast(),
-                row_buf.as_mut_ptr().cast(),
-                &mut na_ret,
-                err,
-            );
-            if st != SiftStatus::Ok {
-                let _ = pg::sift_crt_pg_scan_end(scan.cast(), err);
-                table_close(pg_class.cast(), ACCESS_SHARE_LOCK);
-                return st;
+        let res = (|| -> Result<(), SiftStatus> {
+            loop {
+                let has: u64 = ret_val(|r| {
+                    pg::sift_crt_pg_scan_next(scan.cast(), row_buf.as_mut_ptr().cast(), r, err)
+                })?;
+                if has == 0 {
+                    break;
+                }
+                on_row(&row_buf)?;
             }
-            if na_ret == 0 {
-                break;
-            }
-            if let Err(st2) = on_row(&row_buf) {
-                let _ = pg::sift_crt_pg_scan_end(scan.cast(), err);
-                table_close(pg_class.cast(), ACCESS_SHARE_LOCK);
-                return st2;
-            }
-        }
-        st_try!(pg::sift_crt_pg_scan_end(scan.cast(), err));
+            Ok(())
+        })();
+        let end_st = pg::sift_crt_pg_scan_end(scan.cast(), err);
         table_close(pg_class.cast(), ACCESS_SHARE_LOCK);
-        SiftStatus::Ok
-    }
+        res?;
+        end_st.into_result()
+    })
 }
 pub(crate) unsafe fn open_index_lock(
     indexoid: u32,
     lock: c_int,
     err: *mut SiftErrBuf,
 ) -> Result<*mut u8, SiftStatus> {
-    let mut oa_ret: u64 = 0;
-    let oa_u0: u64 = u64::from(indexoid);
-    let oa_i1: i64 = i64::from(lock);
-    let st = unsafe { pg::sift_crt_pg_open_index(oa_u0, oa_i1, &mut oa_ret, err) };
-    if st == SiftStatus::Ok {
-        Ok(core::ptr::with_exposed_provenance_mut(oa_ret as usize))
-    } else {
-        Err(st)
-    }
+    ret_val(|r| unsafe { pg::sift_crt_pg_open_index(u64::from(indexoid), i64::from(lock), r, err) })
 }
 pub(crate) unsafe fn palloc(a_u0: u64, out_ret: &mut u64, err: *mut SiftErrBuf) -> SiftStatus {
     unsafe { pg::sift_crt_pg_alloc(ptr::null_mut(), a_u0, out_ret, err) }
@@ -342,20 +313,18 @@ pub(crate) unsafe fn meta_peek_blk0(
     a_p1: *mut crate::crt::meta_peek::CMetaPeek,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        let rel = a_p0;
-        let out_peek = a_p1;
-        let mut nblks_a_ret: u64 = 0;
-        st_try!(pg::sift_crt_pg_nblocks(rel.cast(), &mut nblks_a_ret, err));
-        if nblks_a_ret == 0 {
+    try_status(|| unsafe {
+        let (rel, out_peek) = (a_p0, a_p1);
+        let nblks: u64 = ret_val(|r| pg::sift_crt_pg_nblocks(rel.cast(), r, err))?;
+        if nblks == 0 {
             *out_peek = sift_pg_base::req!(crate::crt::meta_peek::CMetaPeek; status: crate::crt::meta_peek::SIFT_FMT_EMPTY);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let held =
             sift_pg_f2_storage::manifest::legacy_fsm::mf_rt_read::sift_struct_read_meta(rel.cast());
         let mut page_buf = [0u8; SIFT_PAGE_PAYLOAD];
         let (mut is_new, mut valid, mut kind, mut used) = (false, false, 0, 0);
-        st_try!(pg::sift_crt_pg_peek_meta(
+        pg::sift_crt_pg_peek_meta(
             rel.cast(),
             held,
             page_buf.as_mut_ptr(),
@@ -363,8 +332,9 @@ pub(crate) unsafe fn meta_peek_blk0(
             &mut valid,
             &mut kind,
             &mut used,
-            err
-        ));
+            err,
+        )
+        .into_result()?;
         let peek = crate::crt::meta_peek::sift_rs_r3_meta_peek_page(
             is_new,
             valid,
@@ -382,25 +352,25 @@ pub(crate) unsafe fn meta_peek_blk0(
                 rel_number: o[3],
             };
             let plan_peek: sift_pg_f2_storage::storage::meta::plan::CMetaPeek =
-                ptr::read((&raw const peek));
+                ptr::read(&raw const peek);
             sift_pg_f2_storage::storage::meta::plan::sift_col_meta_plan_cache_put_peek(
-                (&raw const loc),
+                &raw const loc,
                 plan_peek,
             );
         }
-        SiftStatus::Ok
-    }
+        Ok(())
+    })
 }
 pub(crate) unsafe fn rescan_begin_scan(
     out_p0: &mut *mut u8,
     out_u0: &mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe {
-        st_try!(pg::sift_crt_pg_start_tx(err));
+    try_status(|| unsafe {
+        pg::sift_crt_pg_start_tx(err).into_result()?;
         let cat = &*sift_catalog();
         let mut oids = std::vec::Vec::<u32>::new();
-        st_try!(scan_pg_class(err, |row_buf| {
+        scan_pg_class(err, |row_buf| {
             let oid = row_buf.as_ptr().cast::<u32>().read_unaligned();
             let relam = row_buf.as_ptr().add(84).cast::<u32>().read_unaligned();
             let rk = *row_buf
@@ -415,13 +385,11 @@ pub(crate) unsafe fn rescan_begin_scan(
                 oids.push(oid);
             }
             Ok(())
-        }));
+        })
+        .into_result()?;
         let n = oids.len();
-        *out_p0 = match crate::crt::host::palloc_copy_bytes(oids.as_ptr().cast(), n * 4, err) {
-            Ok(p) => p,
-            Err(st) => return st,
-        };
+        *out_p0 = crate::crt::host::palloc_copy_bytes(oids.as_ptr().cast(), n * 4, err)?;
         *out_u0 = n as u64;
-        SiftStatus::Ok
-    }
+        Ok(())
+    })
 }

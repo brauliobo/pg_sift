@@ -218,46 +218,29 @@ maint_c_safe! {
 }
 maint_c_void! {
     am_oid_is_derived => sift_pg_maint_am_oid_is_derived(rel: *mut HostRel, i1: i64, i2: i64);
-    api_check_desc_raw => sift_pg_maint_api_check_desc(fc: *mut u8, cols: *const u8, n1: i64, n2: i64);
-    bulkdelete_tomb_raw => sift_pg_maint_bulkdelete_tomb(bd: *mut u8, snap: *mut u8, idx: i64);
+    api_check_desc => sift_pg_maint_api_check_desc(fc: *mut u8, cols: *const u8, n1: i64, n2: i64);
+    bulkdelete_tomb => sift_pg_maint_bulkdelete_tomb(bd: *mut u8, snap: *mut u8, idx: i64);
     pub(super) claim => sift_pg_maint_claim(rel: *mut HostRel, generation: u64);
     pub(super) log_maint_raw => sift_pg_maint_log_maint(rel: *mut HostRel, what: *const c_char, start: i64, docs: i64, fmt: u64, all: u64, n: u64);
-    maint_rescan_database_raw => sift_pg_maint_maint_rescan_database(m: *mut u8);
-    maint_step_failed_raw => sift_pg_maint_maint_step_failed(p0: *mut u8, p1: *mut u8, which: i64);
-    maint_wake_here_raw => sift_pg_maint_maint_wake_here(m: *mut u8, which: i64, u1: u64, u2: u64, u3: u64, u4: u64);
-    prev_utility_raw => sift_pg_maint_prev_utility(uargs: *mut u8);
+    maint_rescan_database => sift_pg_maint_maint_rescan_database(m: *mut u8);
+    maint_step_failed => sift_pg_maint_maint_step_failed(p0: *mut u8, p1: *mut u8, which: i64);
+    maint_wake_here => sift_pg_maint_maint_wake_here(m: *mut u8, which: i64, u1: u64, u2: u64, u3: u64, u4: u64);
+    prev_utility => sift_pg_maint_prev_utility(uargs: *mut u8);
     process_config_file_raw => sift_pg_maint_process_config_file(update_vac: u64);
     rs_maint_vaccleanup_body_cb_raw => sift_pg_maint_rs_maint_vaccleanup_body_cb(p0: *mut u8, p1: *mut u8, which: i64, elevel: i64, oid: u64);
     shm_exit_after_connect_raw => sift_pg_maint_shm_exit_after_connect(db: u64);
     damage_or_log => sift_pg_maint_sift_damage_other_data(p0: *const c_char, p1: *const c_char, i1: i64, i2: i64, u0: u64, u1: u64, u2: u64, u3: u64, u4: u64);
-    sift_test_gate_raw => sift_pg_maint_sift_test_gate(ops: *const u8, rel: *mut HostRel);
-    switched_raw => sift_pg_maint_switched(ops: *const u8, rel: *mut HostRel);
-    switching_raw => sift_pg_maint_switching(ops: *const u8, rel: *mut HostRel, old: *const u64, nold: i64);
+    sift_test_gate => sift_pg_maint_sift_test_gate(ops: *const u8, rel: *mut HostRel);
+    switched => sift_pg_maint_switched(ops: *const u8, rel: *mut HostRel);
+    switching => sift_pg_maint_switching(ops: *const u8, rel: *mut HostRel, old: *const u64, nold: i64);
     test_phase_wait_raw => sift_pg_maint_test_phase_wait(scope: u64);
-    tuplestore_putvalues_raw => sift_pg_maint_tuplestore_putvalues(fc: *mut u8, vals: *mut u64, nulls: *mut bool);
+    tuplestore_putvalues => sift_pg_maint_tuplestore_putvalues(fc: *mut u8, vals: *mut u64, nulls: *mut bool);
     vac_update_relstats_raw => sift_pg_maint_vac_update_relstats(heap: *mut HostRel, idx: *mut HostRel, update: u64);
-    vacuum_done_raw => sift_pg_maint_vacuum_done(ops: *const u8, rel: *mut HostRel);
+    vacuum_done => sift_pg_maint_vacuum_done(ops: *const u8, rel: *mut HostRel);
     vacuum_log_raw => sift_pg_maint_vacuum_log(ops: *const u8, info: *mut u8, rel: *mut HostRel, skipped: u64);
-    vacuum_seal_raw => sift_pg_maint_vacuum_seal(ops: *const u8, rel: *mut HostRel);
+    vacuum_seal => sift_pg_maint_vacuum_seal(ops: *const u8, rel: *mut HostRel);
 }
 
-#[inline]
-pub(super) unsafe fn api_check_desc(
-    fc: *mut u8,
-    cols: *const u8,
-    n1: i64,
-    n2: i64,
-) -> Result<(), SiftError> {
-    unsafe { api_check_desc_raw(fc, cols, n1, n2) }
-}
-#[inline]
-pub(super) unsafe fn bulkdelete_tomb(
-    bd: *mut u8,
-    snap: *mut u8,
-    idx: i64,
-) -> Result<(), SiftError> {
-    unsafe { bulkdelete_tomb_raw(bd, snap, idx) }
-}
 #[inline]
 pub(super) unsafe fn log_maint(
     rel: *mut HostRel,
@@ -269,33 +252,6 @@ pub(super) unsafe fn log_maint(
     n: u64,
 ) -> Result<(), SiftError> {
     unsafe { log_maint_raw(rel, what, start, docs, u64::from(fmt), u64::from(all), n) }
-}
-#[inline]
-pub(super) unsafe fn maint_rescan_database(m: *mut u8) -> Result<(), SiftError> {
-    unsafe { maint_rescan_database_raw(m) }
-}
-#[inline]
-pub(super) unsafe fn maint_step_failed(
-    p0: *mut u8,
-    p1: *mut u8,
-    which: i64,
-) -> Result<(), SiftError> {
-    unsafe { maint_step_failed_raw(p0, p1, which) }
-}
-#[inline]
-pub(super) unsafe fn maint_wake_here(
-    m: *mut u8,
-    which: i64,
-    u1: u64,
-    u2: u64,
-    u3: u64,
-    u4: u64,
-) -> Result<(), SiftError> {
-    unsafe { maint_wake_here_raw(m, which, u1, u2, u3, u4) }
-}
-#[inline]
-pub(super) unsafe fn prev_utility(uargs: *mut u8) -> Result<(), SiftError> {
-    unsafe { prev_utility_raw(uargs) }
 }
 #[inline]
 pub(super) fn process_config_file(update_vac: bool) -> Result<(), SiftError> {
@@ -316,33 +272,8 @@ pub(super) fn shm_exit_after_connect(db: u32) -> Result<(), SiftError> {
     unsafe { shm_exit_after_connect_raw(u64::from(db)) }
 }
 #[inline]
-pub(super) unsafe fn sift_test_gate(ops: *const u8, rel: *mut HostRel) -> Result<(), SiftError> {
-    unsafe { sift_test_gate_raw(ops, rel) }
-}
-#[inline]
-pub(super) unsafe fn switched(ops: *const u8, rel: *mut HostRel) -> Result<(), SiftError> {
-    unsafe { switched_raw(ops, rel) }
-}
-#[inline]
-pub(super) unsafe fn switching(
-    ops: *const u8,
-    rel: *mut HostRel,
-    old: *const u64,
-    nold: i64,
-) -> Result<(), SiftError> {
-    unsafe { switching_raw(ops, rel, old, nold) }
-}
-#[inline]
 pub(super) fn test_phase_wait(scope: bool) -> Result<(), SiftError> {
     unsafe { test_phase_wait_raw(u64::from(scope)) }
-}
-#[inline]
-pub(super) unsafe fn tuplestore_putvalues(
-    fc: *mut u8,
-    vals: *mut u64,
-    nulls: *mut bool,
-) -> Result<(), SiftError> {
-    unsafe { tuplestore_putvalues_raw(fc, vals, nulls) }
 }
 #[inline]
 pub(super) unsafe fn vac_update_relstats(
@@ -353,10 +284,6 @@ pub(super) unsafe fn vac_update_relstats(
     unsafe { vac_update_relstats_raw(heap, idx, u64::from(update)) }
 }
 #[inline]
-pub(super) unsafe fn vacuum_done(ops: *const u8, rel: *mut HostRel) -> Result<(), SiftError> {
-    unsafe { vacuum_done_raw(ops, rel) }
-}
-#[inline]
 pub(super) unsafe fn vacuum_log(
     ops: *const u8,
     info: *mut u8,
@@ -364,10 +291,6 @@ pub(super) unsafe fn vacuum_log(
     skipped: bool,
 ) -> Result<(), SiftError> {
     unsafe { vacuum_log_raw(ops, info, rel, u64::from(skipped)) }
-}
-#[inline]
-pub(super) unsafe fn vacuum_seal(ops: *const u8, rel: *mut HostRel) -> Result<(), SiftError> {
-    unsafe { vacuum_seal_raw(ops, rel) }
 }
 #[inline]
 pub(super) fn xact_callback(which: i32) -> Result<(), SiftError> {

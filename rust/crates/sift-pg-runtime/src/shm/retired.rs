@@ -48,10 +48,6 @@ struct CRetiredOvfPutCtx {
     discarded_self: bool,
 }
 #[inline]
-fn loc_eq(a: RelFileLocator, b: RelFileLocator) -> bool {
-    a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
-}
-#[inline]
 fn retired_hash64(loc: &RelFileLocator) -> u64 {
     let k = (u64::from(loc.db_oid) << 32) | u64::from(loc.spc_oid);
     fmix64(fold64(k, u64::from(loc.rel_number)))
@@ -134,7 +130,7 @@ pub(crate) unsafe fn sift_retired_pool_put(
                 }
                 continue;
             }
-            if loc_eq((*s).locator, l) {
+            if (*s).locator == l {
                 same = s;
                 break;
             }
@@ -270,7 +266,7 @@ unsafe fn take_inline_retired(
         let mut n = -1i32;
         for p in 0..SIFT_RETIRED_PROBES {
             let s = retired_slot_at(v.slots, h, p);
-            if (*s).n >= 0 && loc_eq((*s).locator, l) {
+            if (*s).n >= 0 && (*s).locator == l {
                 n = (*s).n;
                 if let Some(dst) = pages_out
                     && n > 0

@@ -379,8 +379,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             res_row(fc.cast(), &vals, &[false; 3], err).map(Some)
         }
         21 => {
-            let mut oa = pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK);
-            crate::crt::test::checked(unsafe { oa.call(err) })?;
+            let oa = unsafe {
+                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK).call_checked(err)?
+            };
             let rel = oa.p0;
             let dh = tomb_pjdir_head(rel.cast(), err)?;
             let mut nblks = 0u32;
@@ -447,8 +448,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             .map(Some)
         }
         22 => {
-            let mut oa = pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_EXCLUSIVE_LOCK);
-            crate::crt::test::checked(unsafe { oa.call(err) })?;
+            let oa = unsafe {
+                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_EXCLUSIVE_LOCK).call_checked(err)?
+            };
             let rel = oa.p0;
             let dh = tomb_pjdir_head(rel.cast(), err)?;
             let mut fl = false;

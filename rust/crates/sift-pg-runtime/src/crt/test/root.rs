@@ -167,15 +167,13 @@ fn filter_block_has(f: *const c_void, key: u64) -> bool {
 pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<Option<u64>> {
     match id {
         77 => {
-            let mut a = pg_leaf!(TestRoot; n0: 0);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe { pg_leaf!(TestRoot; n0: 0).call_checked(err)? };
             Ok(Some(u64::from(a.n1)))
         }
         78 => {
             let n = fc_i32(fc.cast(), 0, err)?;
             for _ in 0..n {
-                let mut a = pg_leaf!(TestRoot; n1: 4, n0: 1);
-                crate::crt::test::checked(unsafe { a.call(err) })?;
+                unsafe { pg_leaf!(TestRoot; n1: 4, n0: 1).call_checked(err)? };
             }
             Ok(Some(n as u64))
         }
@@ -185,11 +183,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(u64::from(on)))
         }
         80 => {
-            let mut qa = pg_leaf!(TestRoot; n0: 0);
-            crate::crt::test::checked(unsafe { qa.call(err) })?;
+            let mut qa = unsafe { pg_leaf!(TestRoot; n0: 0).call_checked(err)? };
             let limit = qa.u3;
-            let mut ca = pg_leaf!(TestRoot; n1: 0, n0: 1);
-            crate::crt::test::checked(unsafe { ca.call(err) })?;
+            let mut ca = unsafe { pg_leaf!(TestRoot; n1: 0, n0: 1).call_checked(err)? };
             if !ca.b0 {
                 return Ok(Some(0));
             }
@@ -222,8 +218,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             Ok(Some(u64::from(c2 && exact && qa.u2 == used)))
         }
         81 => {
-            let mut a = pg_leaf!(TestRoot; n0: 0);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe { pg_leaf!(TestRoot; n0: 0).call_checked(err)? };
             make_i64_array(&[a.u0 as i64, a.u1 as i64, a.u2 as i64], err).map(Some)
         }
         82 => {
@@ -231,8 +226,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             let (lossy, nlossy) = fc_array_raw(fc.cast(), 1, err)?;
             let maxbytes = fc_i64(fc.cast(), 2, err)?;
             let (probes, nprobe) = fc_array_raw(fc.cast(), 3, err)?;
-            let mut a = pg_leaf!(TestRoot; n0: 2, p1: lossy.cast_mut(), p0: tids.cast_mut(), i2: maxbytes, i1: nlossy as i64, i0: ntid as i64);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe {
+                pg_leaf!(TestRoot; n0: 2, p1: lossy.cast_mut(), p0: tids.cast_mut(), i2: maxbytes, i1: nlossy as i64, i0: ntid as i64).call_checked(err)?
+            };
             let f = a.p2;
             let mut has = Vec::with_capacity(nprobe);
             let mut mismatches = 0i64;
@@ -264,11 +260,11 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             .map(Some)
         }
         83 => {
-            let mut oa = pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK);
-            crate::crt::test::checked(unsafe { oa.call(err) })?;
+            let oa = unsafe {
+                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK).call_checked(err)?
+            };
             let rel = oa.p0;
-            let mut ma = pg_leaf!(TestRoot; n0: 3, p0: rel);
-            crate::crt::test::checked(unsafe { ma.call(err) })?;
+            let ma = unsafe { pg_leaf!(TestRoot; n0: 3, p0: rel).call_checked(err)? };
             close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK, err)?;
             Ok(Some(ma.i0 as u64))
         }
@@ -339,8 +335,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                     ));
                 }
             };
-            let mut a = pg_leaf!(TestRoot; b0: fc_bool(fc.cast(), 1, err)?, n3: fc_oid(fc.cast(), 3, err)?, n2: fc_oid(fc.cast(), 2, err)?, n1: k, n0: 6);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            unsafe {
+                pg_leaf!(TestRoot; b0: fc_bool(fc.cast(), 1, err)?, n3: fc_oid(fc.cast(), 3, err)?, n2: fc_oid(fc.cast(), 2, err)?, n1: k, n0: 6).call_checked(err)?
+            };
             Ok(Some(0))
         }
         92 => {
@@ -393,11 +390,14 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             }
         }
         95 => {
-            let mut oa = pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK);
-            crate::crt::test::checked(unsafe { oa.call(err) })?;
+            let oa = unsafe {
+                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK).call_checked(err)?
+            };
             let rel = oa.p0;
-            let mut wa = pg_leaf!(TestRoot; n1: 0, n0: 7, p0: rel, u0: fc_fxid(fc.cast(), 1, err)?);
-            crate::crt::test::checked(unsafe { wa.call(err) })?;
+            let wa = unsafe {
+                pg_leaf!(TestRoot; n1: 0, n0: 7, p0: rel, u0: fc_fxid(fc.cast(), 1, err)?)
+                    .call_checked(err)?
+            };
             close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK, err)?;
             Ok(Some(u64::from(wa.b0)))
         }

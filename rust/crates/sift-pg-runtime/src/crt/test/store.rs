@@ -139,12 +139,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             };
             let oid = fc_oid(fc.cast(), 0, err)?;
             let idx = open_store(oid, mode, err)?;
-            let mut ea = pg_leaf!(TestRelation; n0: 2, p0: idx);
-            crate::crt::test::checked(unsafe { ea.call(err) })?;
+            let ea = unsafe { pg_leaf!(TestRelation; n0: 2, p0: idx).call_checked(err)? };
             if ea.b0 {
                 close_rel(idx.cast(), mode, err)?;
-                let mut ca = pg_leaf!(TestRelation; n1: oid, n0: 18);
-                crate::crt::test::checked(unsafe { ca.call(err) })?;
+                unsafe { pg_leaf!(TestRelation; n1: oid, n0: 18).call_checked(err)? };
                 return Ok(Some(0));
             }
             if !standby {
@@ -235,8 +233,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             }
             let mut nb = 0u32;
             let _ = rel_nblocks(idx.cast(), &mut nb, err);
-            let mut sa = pg_leaf!(TestRelation; n0: 3, p0: idx);
-            crate::crt::test::checked(unsafe { sa.call(err) })?;
+            let sa = unsafe { pg_leaf!(TestRelation; n0: 3, p0: idx).call_checked(err)? };
             let s = unsafe { &*snap };
             let flh = s.meta_u32(48);
             let rows: [(&str, i64); 11] = [
@@ -290,8 +287,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         }
         106 => Ok(Some(SIFT_META_SIZE as u64)),
         107 => {
-            let mut a = pg_leaf!(TestRelation; n0: 27);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe { pg_leaf!(TestRelation; n0: 27).call_checked(err)? };
             Ok(Some(a.i0 as u64))
         }
         108 => {
@@ -425,12 +421,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 UnlockReleaseBuffer(buf);
             }
             if blk == SIFT_METAPAGE_BLKNO {
-                let mut ia = pg_leaf!(TestRelation; n0: 21, p0: idx);
-                crate::crt::test::checked(unsafe { ia.call(err) })?;
+                unsafe { pg_leaf!(TestRelation; n0: 21, p0: idx).call_checked(err)? };
             }
             close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
-            let mut da = pg_leaf!(TestRelation; n0: 22);
-            crate::crt::test::checked(unsafe { da.call(err) })?;
+            unsafe { pg_leaf!(TestRelation; n0: 22).call_checked(err)? };
             Ok(Some(0))
         }
         111 => {
@@ -441,8 +435,10 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 return Err(ct_err("invalid SQLSTATE", err));
             }
             let mut ectx = [0u8; 256];
-            let mut ea = pg_leaf!(TestRoot; n2: oid, n1: 1, n0: 7, p0: ectx.as_mut_ptr());
-            crate::crt::test::checked(unsafe { ea.call(err) })?;
+            let mut ea = unsafe {
+                pg_leaf!(TestRoot; n2: oid, n1: 1, n0: 7, p0: ectx.as_mut_ptr())
+                    .call_checked(err)?
+            };
             let code = make_sqlstate([sb[0], sb[1], sb[2], sb[3], sb[4]]);
             let st = raise_ereport(
                 PG_ELEVEL_ERROR,
@@ -460,8 +456,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         113 => {
             let first = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
             let other = open_index(fc_oid(fc.cast(), 1, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-            let mut a = pg_leaf!(TestRoot; n1: 7, n0: 7, p0: other);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let mut a = unsafe { pg_leaf!(TestRoot; n1: 7, n0: 7, p0: other).call_checked(err)? };
             a.n1 = 5;
             a.p0 = first;
             crate::crt::test::checked(unsafe { a.call(err) })?;
@@ -478,8 +473,9 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         114 => run_live_clear(fc, false, err).map(Some),
         115 => run_live_clear(fc, true, err).map(Some),
         116 => {
-            let mut a = pg_leaf!(TestRelation; n0: 23, i0: fc_i64(fc.cast(), 0, err)?);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let a = unsafe {
+                pg_leaf!(TestRelation; n0: 23, i0: fc_i64(fc.cast(), 0, err)?).call_checked(err)?
+            };
             Ok(Some(u64::from(a.b0)))
         }
         117 => run_test_write(fc, err).map(|()| Some(0)),
@@ -495,8 +491,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
         122 => {
             let n = fc_i32(fc.cast(), 0, err)?;
             for _ in 0..n {
-                let mut a = pg_leaf!(TestRoot; n1: 9, n0: 7);
-                crate::crt::test::checked(unsafe { a.call(err) })?;
+                unsafe { pg_leaf!(TestRoot; n1: 9, n0: 7).call_checked(err)? };
             }
             Ok(Some(0))
         }
@@ -581,8 +576,7 @@ pub(super) fn run_meta_note(fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<(
     }
     unsafe { UnlockReleaseBuffer(buf) };
     if st.is_ok() && mode == "expired" {
-        let mut ra = pg_leaf!(TestRelation; n0: 20, p0: idx);
-        crate::crt::test::checked(unsafe { ra.call(err) })?;
+        unsafe { pg_leaf!(TestRelation; n0: 20, p0: idx).call_checked(err)? };
     }
     close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
     if st.is_ok() { Ok(()) } else { Err(st) }
@@ -593,9 +587,10 @@ pub(super) fn run_raise_extending(fc: *mut c_void, err: *mut SiftErrBuf) -> CtRe
     let kind = fc_text(fc.cast(), 1, err)?;
     let ext_first = fc_bool(fc.cast(), 2, err)?;
     let mut ectx = [0u8; 256];
-    let mut a =
-        pg_leaf!(TestRoot; n2: fc_oid(fc.cast(), 0, err)?, n1: 1, n0: 7, p0: ectx.as_mut_ptr());
-    crate::crt::test::checked(unsafe { a.call(err) })?;
+    let mut a = unsafe {
+        pg_leaf!(TestRoot; n2: fc_oid(fc.cast(), 0, err)?, n1: 1, n0: 7, p0: ectx.as_mut_ptr())
+            .call_checked(err)?
+    };
     a.n1 = 4;
     crate::crt::test::checked(unsafe { a.call(err) })?;
     a.n1 = 5;

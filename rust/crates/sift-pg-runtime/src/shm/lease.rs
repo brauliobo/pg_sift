@@ -70,10 +70,6 @@ const fn seq_claim(seq: u64) -> u16 {
     (seq >> 1) as u16
 }
 #[inline]
-fn loc_eq(a: RelFileLocator, b: RelFileLocator) -> bool {
-    a.spc_oid == b.spc_oid && a.db_oid == b.db_oid && a.rel_number == b.rel_number
-}
-#[inline]
 unsafe fn load_loc_relaxed(p: *const RelFileLocator) -> RelFileLocator {
     unsafe {
         let a = p.cast::<AtomicU32>();
@@ -127,8 +123,8 @@ unsafe fn slot_find(t: *mut c_void, loc: *const RelFileLocator, seq: &mut u64) -
                 continue;
             }
             fence(Ordering::Acquire);
-            let mine = (*sv.live).load(Ordering::Relaxed) != 0
-                && loc_eq(load_loc_relaxed(sv.locator), target);
+            let mine =
+                (*sv.live).load(Ordering::Relaxed) != 0 && load_loc_relaxed(sv.locator) == target;
             fence(Ordering::Acquire);
             if mine && (*sv.seq).load(Ordering::Relaxed) == q {
                 *seq = q;
