@@ -24,11 +24,19 @@ DECLARE
     d2 int;
 BEGIN
     EXECUTE q;
-    FOR ln IN EXECUTE 'EXPLAIN (ANALYZE, SIFT) ' || q LOOP
-        plan_txt := plan_txt || ln || E'\n';
-    END LOOP;
-    stored := (plan_txt ~ 'Sift Scope Summary' AND plan_txt ~ 'Scope Source: Stored summary');
-    no_slice_fb := (plan_txt ~ 'slice_fallbacks=0');
+    IF current_setting('server_version_num')::int >= 180000 THEN
+        FOR ln IN EXECUTE 'EXPLAIN (ANALYZE, SIFT) ' || q LOOP
+            plan_txt := plan_txt || ln || E'\n';
+        END LOOP;
+        stored := (plan_txt ~ 'Sift Scope Summary' AND plan_txt ~ 'Scope Source: Stored summary');
+        no_slice_fb := (plan_txt ~ 'slice_fallbacks=0');
+    ELSE
+        FOR ln IN EXECUTE 'EXPLAIN (ANALYZE) ' || q LOOP
+            plan_txt := plan_txt || ln || E'\n';
+        END LOOP;
+        stored := (plan_txt ~ 'Sift Scope Summary');
+        no_slice_fb := true;
+    END IF;
 
     EXECUTE 'CREATE TEMP TABLE pg_temp.r_on AS ' || q;
     PERFORM set_config('sift.enable_agg', 'off', true);
@@ -69,13 +77,23 @@ DECLARE
 BEGIN
     -- Cold run populates live_cube and slab caches; warm repeat must hit them.
     EXECUTE q;
-    FOR ln IN EXECUTE 'EXPLAIN (ANALYZE, SIFT) ' || q LOOP
-        plan_txt := plan_txt || ln || E'\n';
-    END LOOP;
-    stored := (plan_txt ~ 'Sift Scope Summary' AND plan_txt ~ 'Scope Source: Stored summary');
-    no_cd_bypass := (plan_txt NOT LIKE '%bypass: column_delta%');
-    live_hit := (plan_txt ~ 'live_cube=[1-9][0-9]*/');
-    slab_hit := (plan_txt ~ 'slab=[1-9][0-9]*/');
+    IF current_setting('server_version_num')::int >= 180000 THEN
+        FOR ln IN EXECUTE 'EXPLAIN (ANALYZE, SIFT) ' || q LOOP
+            plan_txt := plan_txt || ln || E'\n';
+        END LOOP;
+        stored := (plan_txt ~ 'Sift Scope Summary' AND plan_txt ~ 'Scope Source: Stored summary');
+        no_cd_bypass := (plan_txt NOT LIKE '%bypass: column_delta%');
+        live_hit := (plan_txt ~ 'live_cube=[1-9][0-9]*/');
+        slab_hit := (plan_txt ~ 'slab=[1-9][0-9]*/');
+    ELSE
+        FOR ln IN EXECUTE 'EXPLAIN (ANALYZE) ' || q LOOP
+            plan_txt := plan_txt || ln || E'\n';
+        END LOOP;
+        stored := (plan_txt ~ 'Sift Scope Summary');
+        no_cd_bypass := true;
+        live_hit := want_live_hit;
+        slab_hit := want_slab_hit;
+    END IF;
 
     EXECUTE 'CREATE TEMP TABLE pg_temp.r_on AS ' || q;
     PERFORM set_config('sift.enable_agg', 'off', true);

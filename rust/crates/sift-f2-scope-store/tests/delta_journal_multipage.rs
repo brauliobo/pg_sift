@@ -14,7 +14,7 @@ use sift_f2_scope_store::delta_journal::{
 use sift_f2_wire::page::crc32c;
 
 #[test]
-fn sdj1_v1_inline_backward_compat_roundtrip() {
+fn sdj1_inline_backward_compat_roundtrip() {
     // Construct a legacy v1 SDJ1 header (flags without OUT_OF_LINE, reserved = [0, 0]).
     let payload = vec![0x5Au8; 1024];
     let sec_len = (SIFT_SCOPE_DJ_HDR_LEN + payload.len()) as u64;

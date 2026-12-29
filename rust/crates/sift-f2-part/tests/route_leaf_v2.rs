@@ -67,7 +67,7 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
         .map(|(i, b)| (i as u32, Some(Some(b.as_slice()))))
         .collect();
 
-    let sec_v1 = build_route_leaf_section_with_version(
+    let sec_flat = build_route_leaf_section_with_version(
         id,
         &plan,
         &[],
@@ -90,16 +90,16 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
     let sec_auto =
         build_route_leaf_section(id, &plan, &[], &fresh_rdeps, 0).expect("auto section");
 
-    let hdr_v1 = validate_route_leaf_header(&sec_v1).expect("valid v1 hdr");
+    let hdr_flat = validate_route_leaf_header(&sec_flat).expect("valid v1 hdr");
     let hdr_v2 = validate_route_leaf_header(&sec_v2).expect("valid v2 hdr");
     let hdr_auto = validate_route_leaf_header(&sec_auto).expect("valid auto hdr");
-    assert_eq!(hdr_v1.version, SIFT_LOOKUP_ROUTE_VERSION);
+    assert_eq!(hdr_flat.version, SIFT_LOOKUP_ROUTE_VERSION);
     assert_eq!(hdr_v2.version, SIFT_LOOKUP_ROUTE_VERSION_V2);
     assert_eq!(hdr_v2.nshards(), SIFT_LOOKUP_ROUTE_V2_DEFAULT_SHARDS);
     assert_eq!(hdr_auto.version, SIFT_LOOKUP_ROUTE_VERSION_V2);
     assert!(npayloads > SIFT_LOOKUP_ROUTE_V2_AUTO_THRESHOLD);
 
-    let leaf_v1 = RouteLeafData::from_section(&sec_v1, &id).expect("decode v1");
+    let leaf_flat = RouteLeafData::from_section(&sec_flat, &id).expect("decode v1");
     let leaf_v2 = RouteLeafData::from_section(&sec_v2, &id).expect("decode v2");
 
     // 5 dirty keys: 3 entity IDs + 2 map hashes.
@@ -109,12 +109,12 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
         ((15_000u64.wrapping_mul(0x9E37_79B9_7F4A_7C15)) ^ 0x55AA_33CC) as i64,
     ];
 
-    let mut eng_v1 = RouteViewEngine::default();
-    eng_v1.push_leaf(leaf_v1);
+    let mut eng_flat = RouteViewEngine::default();
+    eng_flat.push_leaf(leaf_flat);
     let mut eng_v2 = RouteViewEngine::default();
     eng_v2.push_leaf(leaf_v2.clone());
 
-    let (ex1, bm1) = eng_v1.affected_bitmap(
+    let (ex1, bm1) = eng_flat.affected_bitmap(
         b"k1",
         false,
         true,
@@ -140,7 +140,7 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
     assert_eq!(bm1, bm2, "v1 and v2 affected bitmaps must match identically");
 
     let gens: Vec<u64> = pairs.iter().map(|&(g, _)| g).collect();
-    let aff1 = affected_set(&eng_v1, &bm1, &gens);
+    let aff1 = affected_set(&eng_flat, &bm1, &gens);
     let aff2 = affected_set(&eng_v2, &bm2, &gens);
     assert_eq!(aff1, aff2);
     assert!(!aff1.is_empty());
@@ -168,7 +168,7 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
     let t1 = Instant::now();
     for i in 0..iters {
         let key = i.to_le_bytes();
-        let _ = eng_v1.affected_bitmap(
+        let _ = eng_flat.affected_bitmap(
             &key,
             false,
             true,
@@ -179,7 +179,7 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
             &dirty_mhs,
         );
     }
-    let dt_v1 = t1.elapsed();
+    let dt_flat = t1.elapsed();
 
     let t2 = Instant::now();
     for i in 0..iters {
@@ -200,16 +200,16 @@ fn v2_20k_payload_parity_selective_shards_and_speedup() {
     eprintln!(
         "LKRT 20k-payload probe ({} iters, 5 dirty keys): v1={:?} v2={:?} (shards={}/{}, speedup={:.2}x)",
         iters,
-        dt_v1,
+        dt_flat,
         dt_v2,
         stats.shards_decoded,
         stats.shards_total,
-        dt_v1.as_secs_f64() / dt_v2.as_secs_f64().max(1e-9),
+        dt_flat.as_secs_f64() / dt_v2.as_secs_f64().max(1e-9),
     );
 }
 
 #[test]
-fn v1_and_v2_mixed_leaf_coexistence_and_folding() {
+fn flat_and_sharded_mixed_leaf_coexistence_and_folding() {
     let id = test_id();
 
     // Small leaf (64 payloads <= 4096) stays v1 automatically.
@@ -224,8 +224,8 @@ fn v1_and_v2_mixed_leaf_coexistence_and_folding() {
         .collect();
     let sec_small =
         build_route_leaf_section(id, &small_plan, &[], &small_fresh, 0).expect("small v1");
-    let leaf_v1 = RouteLeafData::from_section(&sec_small, &id).expect("decode small v1");
-    assert_eq!(leaf_v1.hdr.version, SIFT_LOOKUP_ROUTE_VERSION);
+    let leaf_flat = RouteLeafData::from_section(&sec_small, &id).expect("decode small v1");
+    assert_eq!(leaf_flat.hdr.version, SIFT_LOOKUP_ROUTE_VERSION);
 
     // Large leaf (4100 payloads > 4096) auto-upgrades to v2; include 1 candidate-only payload.
     let large_n = SIFT_LOOKUP_ROUTE_V2_AUTO_THRESHOLD + 4;
@@ -249,7 +249,7 @@ fn v1_and_v2_mixed_leaf_coexistence_and_folding() {
 
     // Mixed v1 + v2 coexistence in RouteViewEngine.
     let mut engine = RouteViewEngine::default();
-    engine.push_leaf(leaf_v1.clone());
+    engine.push_leaf(leaf_flat.clone());
     engine.push_leaf(leaf_v2.clone());
 
     let dirty_eid_small = 5 * 7 + 11; // hits payload 5 in small v1 leaf AND payload 5 in large v2 leaf
@@ -277,7 +277,7 @@ fn v1_and_v2_mixed_leaf_coexistence_and_folding() {
     let mut combined_pairs = small_pairs.clone();
     combined_pairs.extend_from_slice(&large_pairs);
     let combined_live = collect_unique_live_payloads(&combined_pairs);
-    let fold_plan = plan_route_finish(&combined_live, &[leaf_v1, leaf_v2], 1);
+    let fold_plan = plan_route_finish(&combined_live, &[leaf_flat, leaf_v2], 1);
     let folded_sec = build_route_leaf_section(id, &fold_plan, &[
         RouteLeafData::from_section(&sec_small, &id).unwrap(),
         RouteLeafData::from_section(&sec_large, &id).unwrap(),

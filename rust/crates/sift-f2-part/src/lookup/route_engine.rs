@@ -652,7 +652,7 @@ pub fn plan_route_finish(
 }
 
 /// Serializes an `LKRT` v1 leaf section from `payload_gens` and an optional monolithic `RDEP` blob.
-pub fn encode_v1_leaf(
+pub fn encode_flat_leaf(
     id: RouteHdrIdentity,
     payload_gens: &[u64],
     rdep_buf: Option<&[u8]>,
@@ -855,7 +855,7 @@ pub fn build_route_leaf_section_with_version(
             return None;
         }
         let rdep_buf = rb.finish(n).ok().flatten();
-        return Some(encode_v1_leaf(id, &plan.new_leaf_gens, rdep_buf.as_deref()));
+        return Some(encode_flat_leaf(id, &plan.new_leaf_gens, rdep_buf.as_deref()));
     }
     if version != SIFT_LOOKUP_ROUTE_VERSION_V2 || !route_v2_valid_nshards(nshards) {
         return None;

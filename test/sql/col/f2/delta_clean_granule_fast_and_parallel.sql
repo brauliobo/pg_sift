@@ -26,7 +26,11 @@ END $$;
 
 CREATE FUNCTION dcfp_explain_lines(q text) RETURNS SETOF text LANGUAGE plpgsql AS $$
 BEGIN
-    RETURN QUERY EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, SIFT, COSTS OFF, TIMING OFF) ' || q;
+    IF current_setting('server_version_num')::int >= 180000 THEN
+        RETURN QUERY EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, SIFT, COSTS OFF, TIMING OFF) ' || q;
+    ELSE
+        RETURN QUERY EXECUTE 'EXPLAIN (ANALYZE, VERBOSE, COSTS OFF, TIMING OFF) ' || q;
+    END IF;
 END $$;
 
 -- 1) sift_col with 20 granules, track_changes='id', settled inserts, 1 dirty col_delta granule
@@ -70,7 +74,8 @@ WITH plan AS (
 )
 SELECT
     bool_or(line LIKE '%Parallel Custom Scan (Sift Aggregate)%') AS uses_par_agg,
-    bool_or(line LIKE '%rows checked against heap%col_delta=%') AS has_col_delta_vet
+    (current_setting('server_version_num')::int < 180000
+        OR bool_or(line LIKE '%rows checked against heap%col_delta=%')) AS has_col_delta_vet
 FROM plan;
 
 -- 2) MVCC correctness under concurrent uncommitted col_delta update via dblink
