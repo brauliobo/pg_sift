@@ -31,7 +31,7 @@ postgres/am/col/granule.c	allocate	sift_cm_dc_pin_register sift_cm_jsonb_shred_e
 postgres/am/col/granule.c	allocate loop	sift_r3_recheck_init_fmgr
 postgres/am/table/upgrade.c	callback	sift_tbl_f2_relation_copy_for_cluster
 postgres/am/col/rel.c		sift_root_pg_limit
-postgres/am/col/rel.c	allocate	sift_root_pg_callbacks sift_root_pg_memory sift_root_pg_verify
+postgres/am/col/rel.c	allocate	sift_root_pg_callbacks sift_root_pg_verify
 postgres/am/col/rel.c	allocate*2	sift_root_pg_cache
 postgres/am/col/rel.c	allocate*2 loop*3	sift_col_make_row
 postgres/am/col/rel.c	loop	sift_root_pg_stats
@@ -68,7 +68,7 @@ postgres/am/table/keystore.c	sql	sift_col_value_store_drop_unused sift_values_ha
 postgres/am/table/keystore.c	write	sift_ks_drop_file_write_try sift_table_pg_xlog_register
 postgres/am/col/names.c	allocate	sift_cm_th_list_to_ptr_array
 postgres/am/col/names.c	allocate loop	sift_cm_names_spi_oids
-postgres/am/col/names.c	loop	sift_cm_names_parse_options sift_r3_th_oid_list_make
+postgres/am/col/names.c	loop	sift_cm_names_parse_options
 postgres/am/col/names.c	read	sift_cm_root_tuples
 postgres/am/col/ixscan.c	loop	sift_cm_foreign_key sift_r3_ixscan_fetch_heap sift_r3_ixscan_index_row
 postgres/am/table/catalog.c	allocate loop	sift_root_pg_query
@@ -105,7 +105,6 @@ postgres/buf/store/access.c	allocate*2	sift_cf2_pg_resize
 postgres/buf/store/access.c	loop	emit_part_row sift_cf2_pg_read_granule sift_cf2_pg_smgr
 postgres/buf/store/access.c	loop write	sift_cf2_pg_invalidate_blocks
 postgres/buf/store/access.c	loop*2	sift_cf2_pg_status
-postgres/buf/store/access.c	read write	sift_cf2_pg_file
 postgres/buf/store/access.c	read*2	sift_cf2_pg_stream_next
 postgres/buf/store/access.c	write	sift_cf2_pg_wal_register
 postgres/buf/derived/pack.c		sift_f2s3_pack_visit

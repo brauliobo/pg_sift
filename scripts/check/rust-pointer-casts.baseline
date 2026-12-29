@@ -250,7 +250,6 @@ rust/crates/sift-pg-f1/src/dml/aux_promote.rs	1
 rust/crates/sift-pg-f1/src/dml/datum_io.rs	3
 rust/crates/sift-pg-f1/src/dml/maint_orch.rs	2
 rust/crates/sift-pg-f1/src/dml/stor_direct.rs	4
-rust/crates/sift-pg-f1/src/engine/gorder_exec.rs	6
 rust/crates/sift-pg-f1/src/engine/pg/cal_key.rs	1
 rust/crates/sift-pg-f1/src/engine/pg/src_docs.rs	1
 rust/crates/sift-pg-f1/src/engine/pg/unnest_batch.rs	1
