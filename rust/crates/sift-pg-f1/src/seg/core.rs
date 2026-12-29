@@ -29,7 +29,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 pub const SIFT_COL_UNIT_HEAD: u64 = 2048;
 pub use crate::consts::SIFT_CUNIT_UNKNOWN;
 use crate::consts::{SEG_CUT_MAGIC, SEG_STAMPS_JOURNALS_MAGIC, SEG_STAMPS_MAGIC};
@@ -70,7 +69,7 @@ pub(crate) unsafe fn seg_read_stream_impl(
     len: usize,
     dst: *mut u8,
 ) -> Result<(), SiftError> {
-    unsafe { host_result!(sift_r3_sr_get_copy(seg, off, len, dst)) }?;
+    unsafe { sift_r3_sr_get_copy(seg, off, len, dst) }?;
     #[cfg(feature = "testing")]
     unsafe {
         let corrupt_at = sift_test_seg_flip_at;
@@ -350,10 +349,7 @@ pub(crate) unsafe fn cseg_open_impl(
             sr.entry = er;
             sr.mcxt = mcxt;
             sr.priv_ptr = pv;
-            let mut used = 0u32;
-            let hdr: *mut SiftSegHeaderDataC = host_out(ptr::null_mut(), |output, err| {
-                sift_r3_seg_read_header_used(index, entry, &mut used, output, err)
-            })?;
+            let (hdr, used) = sift_r3_seg_read_header_used(index, entry)?;
             sr.hdr = hdr;
             let h = &*hdr;
             if h.seg_gen != er.seg_gen
@@ -373,7 +369,7 @@ pub(crate) unsafe fn cseg_open_impl(
                     h.seg_gen, h.ndocs, h.sb_lo, h.sb_hi, h.dictroot_n
                 )));
             }
-            host_result!(sift_r3_sr_init(seg))?;
+            sift_r3_sr_init(seg)?;
             let size = payload_bytes(sr.sr.npages);
             let secs = &h.sections;
             if secs[SIFT_SEC_POSTINGS].off != 0
@@ -637,9 +633,7 @@ pub(crate) unsafe fn unit_stored_dirty(
             )));
         }
         let idx = (*s.sbdir.add(u as usize)).id - sb_lo;
-        let b = host_out(0u8, |output, err| {
-            sift_r3_live_byte_kept(seg, idx / 8, output, err)
-        })?;
+        let b = sift_r3_live_byte_kept(seg, idx / 8)?;
         Ok(((b >> (idx % 8)) & 1) != 0)
     }
 }

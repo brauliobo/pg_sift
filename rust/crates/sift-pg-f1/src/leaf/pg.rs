@@ -77,7 +77,7 @@ macro_rules! leaves {
         pub(crate) mod raw {
         use super::*;
         pub(crate) use super::super::pg_direct::raw_direct::*;
-        pub(crate) use super::super::pg_direct::raw_direct::{index_get_relation, relation_close};
+        pub(crate) use super::super::pg_direct::raw_direct::index_get_relation;
         $(
         $(#[$attr])*
         #[inline]
@@ -258,16 +258,16 @@ leaves! {
     result live_ndead = sift_pg_f1_live_ndead(ptr: *mut SiftColSegment) -> (out_result: u64);
     result live_check = sift_pg_f1_live_check(ptr: *mut SiftColSegment) -> ();
     result release_buffer = sift_pg_f1_release_buffer(ptr: *mut SiftColSegment) -> ();
-    status unlock_release_buffer = sift_pg_f1_unlock_release_buffer(buf: i64) -> ();
+    result unlock_release_buffer = sift_pg_f1_unlock_release_buffer(buf: i64) -> ();
     result live_bits = sift_pg_f1_live_bits(ptr: *mut SiftColSegment, rank_base: u64, nrows: u64, bits: *mut u64, nw: u64) -> ();
-    status seg_mark_dirty = sift_pg_f1_seg_mark_dirty(ptr: *mut SiftColSegment) -> ();
+    result seg_mark_dirty = sift_pg_f1_seg_mark_dirty(ptr: *mut SiftColSegment) -> ();
     result make_string_info = sift_pg_f1_make_string_info() -> (out_result: *mut CStringInfoData);
     result unit_cache_create = sift_pg_f1_unit_cache_create() -> (out_result: *mut HostMemCtx);
     result dead_cache_create = sift_pg_f1_dead_cache_create() -> (out_result: *mut HostMemCtx);
-    status dead_entry_create = sift_pg_f1_dead_entry_create(parent: *mut HostMemCtx, value: u64) -> (out_result: u64, out_ptr: *mut c_void);
+    result dead_entry_create = sift_pg_f1_dead_entry_create(parent: *mut HostMemCtx, value: u64) -> (out_result: u64, out_ptr: *mut c_void);
     result cseg_dict_cached = sift_pg_f1_cseg_dict_cached(seg: *mut SiftColSegment, col: i64) -> (out_result: *mut SiftCDict);
-    status relation_get = sift_pg_f1_relation_get(hrel: u64, hatt: i64) -> (out_result: u64, out_ptr: *mut HostRel, out_flag: bool, out_num: i64, out_flag2: bool, out_value: u64);
-    status read_buffer = sift_pg_f1_read_buffer(ptr: *mut HostRel, value: u64, blk: u64, att: i64, wide: bool, two: bool) -> (out_result: u64, out_num: i64);
+    result relation_get = sift_pg_f1_relation_get(hrel: u64, hatt: i64) -> (out_result: u64, out_ptr: *mut HostRel, out_flag: bool, out_num: i64, out_flag2: bool, out_value: u64);
+    result read_buffer = sift_pg_f1_read_buffer(ptr: *mut HostRel, value: u64, blk: u64, att: i64, wide: bool, two: bool) -> (out_result: u64, out_num: i64);
     result segment_error = sift_pg_f1_segment_error(ptr: *mut HostRel, fmt: i64) -> ();
     result dir_copy = sift_pg_f1_dir_copy(dir: *mut SiftDirSnapshot) -> (out_result: *mut SiftDirSnapshot);
     result call_tid_cb = sift_pg_f1_call_tid_cb(fn_ptr: *mut c_void, arg: *mut c_void, tid: u64) -> ();
@@ -543,8 +543,8 @@ leaves! {
     status scope_specs = sift_pg_f1_scope_specs(ptr: *mut HostRel) -> (out_result: *mut SiftScopeSpecs);
     status register_snapshot = sift_pg_f1_register_snapshot(snapshot: *mut HostSnap) -> (out_result: *mut HostSnap);
     status quarantine_net = sift_pg_f1_quarantine_net(ptr: *mut HostRel, meta_flags: u64) -> ();
-    status cache_create_context = sift_pg_f1_cache_create_context(name: *mut c_char) -> (out_result: *mut HostMemCtx);
-    status reader_search_sys_cache_exists1 = sift_pg_f1_reader_search_sys_cache_exists1(db: u64) -> (out_result: u64);
+    result cache_create_context = sift_pg_f1_cache_create_context(name: *mut c_char) -> (out_result: *mut HostMemCtx);
+    result reader_search_sys_cache_exists1 = sift_pg_f1_reader_search_sys_cache_exists1(db: u64) -> (out_result: u64);
     status invariant = sift_pg_f1_invariant(msg: *const c_char) -> ();
     status corrupt = sift_pg_f1_corrupt(msg: *const c_char) -> ();
     status damage_data = sift_pg_f1_damage_data(msg: *const c_char, index: *mut HostRel) -> ();
@@ -556,32 +556,32 @@ leaves! {
     status lane_lock_tail = sift_pg_f1_lane_lock_tail(ptr: *mut HostRel, seg_gen: u64, tails: *mut u32) -> (out_result: u64, out_num: i64);
     result page_edit_begin = sift_pg_f1_page_edit_begin(cur_buf: i64, hs: u64, flag: bool, ptr: *mut c_void, ptr2: *mut u16, payloads: *mut c_char, ptr3: *mut u64, ptr4: *mut WbufKey, num: i64, has_keys: bool, ptr5: *mut HostRel) -> (out_value: u64);
     status lane_grow = sift_pg_f1_lane_grow(ptr: *mut HostRel, hr: u64, value: u64, lane: i64, cur_buf: i64, hs: u64, limit: u64, place: bool, pa: *mut c_void) -> (out_result: u64, out_flag: bool);
-    status lane_seal = sift_pg_f1_lane_seal(ptr: *mut HostRel, force: bool, hs: u64, format: u64, limit: u64, quarter: bool) -> (out_result: u64);
-    status lane_rotate = sift_pg_f1_lane_rotate(ptr: *mut HostRel, hs: u64, format: u64) -> (out_result: u64);
+    result lane_seal = sift_pg_f1_lane_seal(ptr: *mut HostRel, force: bool, hs: u64, format: u64, limit: u64, quarter: bool) -> (out_result: u64);
+    result lane_rotate = sift_pg_f1_lane_rotate(ptr: *mut HostRel, hs: u64, format: u64) -> (out_result: u64);
     result lane_read_locked = sift_pg_f1_lane_read_locked(ptr: *mut HostRel, blk: u64, seg_gen: u64, page_copy: *mut c_void) -> (out_value: u64);
     status fetch_begin = sift_pg_f1_fetch_begin(ptr: *mut HostRel, env: *mut B3RefFetchEnv) -> (out_result: u64);
     status fetch_tuple = sift_pg_f1_fetch_tuple(env: *mut B3RefFetchEnv, ptr: *mut sift_abi::ffi::CItemPointerData, value: u64, row: *mut SiftColRow) -> (out_result: u64);
     status fetch_reset = sift_pg_f1_fetch_reset(env: *mut B3RefFetchEnv) -> ();
     status fetch_end = sift_pg_f1_fetch_end(env: *mut B3RefFetchEnv) -> ();
-    status tuplesort_begin_datum = sift_pg_f1_tuplesort_begin_datum(budget_kb: i64) -> (out_result: *mut Tuplesortstate);
+    result tuplesort_begin_datum = sift_pg_f1_tuplesort_begin_datum(budget_kb: i64) -> (out_result: *mut Tuplesortstate);
     result sort_datum_put = sift_pg_f1_sort_datum_put(len: u64, rec: *mut c_void, ts: *mut Tuplesortstate) -> ();
     result tuplesort_performsort = sift_pg_tuplesort_perform(ts: *mut Tuplesortstate) -> ();
-    status tuplesort_getdatum = sift_pg_f1_tuplesort_getdatum(ts: *mut Tuplesortstate) -> (out_result: u64, out_ptr: *mut u8, out_value: u64);
+    result tuplesort_getdatum = sift_pg_f1_tuplesort_getdatum(ts: *mut Tuplesortstate) -> (out_result: u64, out_ptr: *mut u8, out_value: u64);
     result tuplesort_rescan = sift_pg_f1_tuplesort_rescan(ts: *mut Tuplesortstate) -> ();
-    status tuplesort_end = sift_pg_tuplesort_end(ts: *mut Tuplesortstate) -> ();
-    status cbatch_create = sift_pg_f1_cbatch_create(cx: *mut HostMemCtx, schema: *mut SiftColSchema) -> (out_result: *mut SiftColBatch);
+    result tuplesort_end = sift_pg_tuplesort_end(ts: *mut Tuplesortstate) -> ();
+    result cbatch_create = sift_pg_f1_cbatch_create(cx: *mut HostMemCtx, schema: *mut SiftColSchema) -> (out_result: *mut SiftColBatch);
     result cbatch_reset = sift_pg_f1_cbatch_reset(ptr: *mut SiftColBatch, sb: u64) -> ();
-    status cbatch_add = sift_pg_f1_cbatch_add(ptr: *mut SiftColBatch, row: *mut SiftColRow) -> ();
+    result cbatch_add = sift_pg_f1_cbatch_add(ptr: *mut SiftColBatch, row: *mut SiftColRow) -> ();
     result cbatch_mark_dead = sift_pg_f1_cbatch_mark_dead(ptr: *mut SiftColBatch, keys: *mut u64, num: i64) -> ();
-    status cache_commit = sift_pg_f1_cache_commit() -> (out_result: u64);
+    result cache_commit = sift_pg_f1_cache_commit() -> (out_result: u64);
     result generation_context_create = sift_pg_f1_generation_context_create() -> (out_result: *mut HostMemCtx);
     status test_gate = sift_pg_f1_test_gate() -> ();
     result check_pending_slots = sift_pg_f1_check_pending_slots(idx: *mut c_void, records: *mut c_void, length: u64) -> ();
     result relid_by_number = sift_pg_f1_relid_by_number(spc: u64, relnum: u64) -> (out_result: u64);
     result arena_open = sift_pg_f1_arena_open(size_of: u64) -> (out_result: *mut c_void);
     result arena_segment = sift_pg_f1_arena_segment(idx: i64, value: u64) -> (out_result: u64);
-    status arena_sleep = sift_pg_f1_arena_sleep(ptr: *mut B3ArenaHead) -> ();
-    status arena_relation = sift_pg_f1_arena_relation(indexoid: u64, relnum: u64) -> (out_result: u64);
+    result arena_sleep = sift_pg_f1_arena_sleep(ptr: *mut B3ArenaHead) -> ();
+    result arena_relation = sift_pg_f1_arena_relation(indexoid: u64, relnum: u64) -> (out_result: u64);
     result arena_try_open = sift_pg_f1_arena_try_open(indexoid: u64) -> ();
     status arena_failure = sift_pg_f1_arena_failure() -> ();
     result col_am_oid = sift_pg_f1_col_am_oid() -> (out_value: u64, out_value2: f64, out_value3: f64, out_value4: f64, out_value5: f64, out_flag: bool, out_flag2: bool, out_value6: u32);

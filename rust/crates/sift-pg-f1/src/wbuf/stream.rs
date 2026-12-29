@@ -1,6 +1,5 @@
 use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
 use crate::c::sift_host_mem_budget_bytes;
-use crate::common::host_out;
 use crate::common::{pg_alloc_aligned as pg_alloc, pg_free};
 use crate::core::SiftColBatchC;
 use crate::core::batch::SiftColRowC;
@@ -21,9 +20,8 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::ffi::CItemPointerData;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 const REC_SEQ: usize = size_of::<u64>();
 const REC_TID: usize = REC_SEQ + size_of::<u32>();
 const REC_XMIN: usize = REC_TID + size_of::<CItemPointerData>();
@@ -72,13 +70,9 @@ fn note_inserter(s: &mut SiftCWbufStreamC, xmin: u32, st: u8) {
 fn sort_next(s: &mut SiftCWbufStreamC) -> Result<Option<(*mut u8, usize)>, SiftError> {
     unsafe {
         loop {
-            let (mut p, mut len) = (ptr::null_mut(), 0usize);
-            let got = host_out(false, |output, err| {
-                tuplesort_get_try(s.ts, &mut p, &mut len, output, err)
-            })?;
-            if !got {
+            let Some((p, len)) = tuplesort_get_try(s.ts)? else {
                 return Ok(None);
-            }
+            };
             let key = rec_key(p);
             if s.have_prev && key == s.prev {
                 pg_free(p);
@@ -117,7 +111,6 @@ unsafe fn stream_next_impl(
             return Ok(false);
         };
         let sb = rec_sb(first_p);
-        let mut eb = SiftErrBuf::default();
         cbatch_reset_try(b, sb)?;
         while let Some((rec_p, rec_len)) = cur {
             if rec_sb(rec_p) != sb {
@@ -134,9 +127,9 @@ unsafe fn stream_next_impl(
             };
             let mut row = SiftColRowC::default();
             wbuf_decode_row_impl(&mut *s.r, &raw, &mut row)?;
-            let st = cbatch_add_try(b, &row, &mut eb);
+            let res = cbatch_add_try(b, &row);
             pg_free(rec_p);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
+            res?;
             cur = sort_next(s)?;
         }
         Ok(true)
@@ -186,7 +179,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
                     sift_host_mem_budget_bytes(sift_alloc::BudgetClass::MaintMem as u8, 1, 2);
                 s.r = wbuf_open_impl(index, &*entry, schema, cx)?;
                 let work_kb = (budget / 2048).max(64) as i32;
-                host_result!(tuplesort_begin_try(work_kb, &mut s.ts))?;
+                s.ts = tuplesort_begin_try(work_kb)?;
                 s.xwait.top = INVALID_XID;
                 let mut lanes = [WbufLaneC {
                     blk: INVALID_BLOCK_NUMBER,
@@ -241,9 +234,7 @@ pub unsafe fn sift_rs_cwbuf_stream_open(
                 stream_rewind_impl(s)?;
                 s.kinds_exact = true;
                 if u16::from((*s.r).entry.format) < SIFT_COL_FORMAT_KINDS && s.rows > 0 {
-                    let b: *mut SiftColBatchC = host_out(ptr::null_mut(), |output, err| {
-                        cbatch_create_try(s.cx, (*s.r).schema, output, err)
-                    })?;
+                    let b = cbatch_create_try(s.cx, (*s.r).schema)?;
                     while stream_next_impl(s, b)? {
                         s.kinds_exact &= crate::core::batch_copy::sift_cbatch_kinds_exact(b);
                     }
@@ -269,9 +260,7 @@ pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
         let arr = pg_alloc(mcxt, nb.max(1) * size_of::<*mut SiftColBatchC>(), 8, false)?
             as *mut *mut SiftColBatchC;
         for i in 0..nb {
-            let b: *mut SiftColBatchC = host_out(ptr::null_mut(), |output, err| {
-                cbatch_create_try(mcxt, (*sref.r).schema, output, err)
-            })?;
+            let b = cbatch_create_try(mcxt, (*sref.r).schema)?;
             *arr.add(i) = b;
             if !stream_next_impl(sref, b)? {
                 let seg_gen = (*sref.r).entry.r#gen;
@@ -289,10 +278,8 @@ pub(crate) unsafe fn sift_rs_cwbuf_stream_collect(
 pub unsafe fn sift_rs_cwbuf_stream_close(s: *mut SiftCWbufStreamC) -> Result<(), SiftError> {
     unsafe {
         let (ts, cx) = ((*s).ts, (*s).cx);
-        let mut eb = SiftErrBuf::default();
-        let st = tuplesort_end_try(ts, &mut eb);
+        let res = tuplesort_end_try(ts);
         sift_r3_mcxt_delete(cx);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        Ok(())
+        res
     }
 }

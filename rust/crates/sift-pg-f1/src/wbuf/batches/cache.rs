@@ -1,5 +1,4 @@
 use super::*;
-use crate::common::host_out;
 use sift_abi::ffi::CRelFileLocator;
 pub(crate) unsafe fn sift_rs_cwbuf_batches(
     index: *mut sift_abi::HostRel,
@@ -89,9 +88,7 @@ pub(crate) fn ensure_wbuf_cache_cxt(
     name: &'static core::ffi::CStr,
     register: unsafe fn(),
 ) -> Result<*mut HostMemCtx, SiftError> {
-    let cxt: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| unsafe {
-        cache_create_context_try(name.as_ptr(), output, err)
-    })?;
+    let cxt = unsafe { cache_create_context_try(name.as_ptr()) }?;
     unsafe { register() };
     Ok(cxt)
 }
@@ -108,14 +105,10 @@ unsafe fn set_new(
                 ensure_wbuf_cache_cxt(c"sift cache write buffer batches", cache_register_sets)?;
             BCACHE.with(|c| c.borrow_mut().sets_cxt = cxt);
         }
-        let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
-            allocset_cache_try(
-                ptr::null_mut(),
-                c"sift cache write buffer batch set".as_ptr(),
-                output,
-                err,
-            )
-        })?;
+        let cx = allocset_cache_try(
+            ptr::null_mut(),
+            c"sift cache write buffer batch set".as_ptr(),
+        )?;
         let s = pg_alloc(cx, size_of::<BatchSetC>(), 8, true)? as *mut BatchSetC;
         let mut loc = CRelFileLocator::default();
         rel_locator(index.cast(), &mut loc);
@@ -434,13 +427,14 @@ unsafe fn cwbuf_batches_shared_impl(
             }
             BCACHE.with(|cell| cell.borrow_mut().sets[slot] = s);
             sr.kept = true;
-            let mut keep = true;
-            let st = cache_commit_try(&mut keep, &mut eb);
-            if !st.is_ok() {
-                BCACHE.with(|cell| cell.borrow_mut().sets[slot] = ptr::null_mut());
-                sr.kept = false;
-                return Err(err_from_buf(st, &eb));
-            }
+            let keep = match cache_commit_try() {
+                Ok(k) => k,
+                Err(e) => {
+                    BCACHE.with(|cell| cell.borrow_mut().sets[slot] = ptr::null_mut());
+                    sr.kept = false;
+                    return Err(e);
+                }
+            };
             if !keep {
                 BCACHE.with(|cell| cell.borrow_mut().sets[slot] = ptr::null_mut());
                 sr.kept = false;

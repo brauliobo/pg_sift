@@ -324,7 +324,6 @@ pub(crate) unsafe fn wbuf_arena_rebuild_enter_impl(
             )
         };
         let mut waited = false;
-        let mut eb = SiftErrBuf::default();
         arena_cv_prepare(a.cast());
         let res = loop {
             let si_res = slot_enter(a, indexoid, loc, seg_gen, true);
@@ -364,10 +363,9 @@ pub(crate) unsafe fn wbuf_arena_rebuild_enter_impl(
                 };
             }
             waited = true;
-            let st = arena_cv_sleep_try(a.cast(), &mut eb);
-            if !st.is_ok() {
+            if let Err(e) = arena_cv_sleep_try(a.cast()) {
                 crate::leaf::write_buffer_hooks::ConditionVariableCancelSleep();
-                return Err(err_from_buf(st, &eb));
+                return Err(e);
             }
         };
         crate::leaf::write_buffer_hooks::ConditionVariableCancelSleep();
@@ -428,7 +426,6 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
         let mut other_slot: c_int = -1;
         let mut other_tick = u64::MAX;
         let (mut other_epoch, mut freed) = (0u64, false);
-        let mut eb = SiftErrBuf::default();
         for i in 0..ARENA_SLOTS {
             let c = {
                 arena_spin_acquire(a.cast());
@@ -439,13 +436,11 @@ pub unsafe fn sift_rs_cwbuf_arena_gc() -> Result<(), sift_host::SiftError> {
             if !c.used {
                 continue;
             }
-            let mut alive = false;
-            let st = if c.db == mydb {
-                arena_slot_alive_try(c.indexoid, c.rel, c.seg_gen, &mut alive, &mut eb)
+            let alive = if c.db == mydb {
+                arena_slot_alive_try(c.indexoid, c.rel, c.seg_gen)?
             } else {
-                db_exists_try(c.db, &mut alive, &mut eb)
+                db_exists_try(c.db)?
             };
-            sift_pg_base::pg::error::check_status(st, &eb)?;
             if !alive {
                 arena_spin_acquire(a.cast());
                 if (*a).slot[i].used && (*a).slot[i].epoch == c.epoch {

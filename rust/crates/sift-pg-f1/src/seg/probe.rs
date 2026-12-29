@@ -1,5 +1,4 @@
 use crate::abi::bm::{SIFT_COL_FORMAT_KEYED, SIFT_SEG_DIRTY, SIFT_SEG_KEYED};
-use crate::common::host_out;
 use crate::seg::dead::{cseg_dead_fits_impl, cseg_unit_dead_impl};
 use crate::seg::{GOrdLeafC, SIFT_SB_SHIFT, SiftColSegmentC, seg_corrupt, sift_r3_cseg_unit_of_sb};
 use crate::table::col::api::{SIFT_COLT_DATE, SIFT_COLT_INT2, SIFT_COLT_INT4};
@@ -56,12 +55,7 @@ pub(crate) unsafe fn probe_ok_impl(
         if d.attno < 1 || !sift_cgord_leaf_ok(s.schema, d) {
             return Ok(false);
         }
-        let (mut hatt, mut hrel) = (0i16, 0u32);
-        let ok = host_out(false, |output, err| {
-            sift_r3_probe_check_heap(
-                s.index, d.attno, d.col_type, &mut hatt, &mut hrel, output, err,
-            )
-        })?;
+        let (hatt, hrel, ok) = sift_r3_probe_check_heap(s.index, d.attno, d.col_type)?;
         if hatt > 0 {
             (*g).hatt = hatt;
             (*g).hrel = hrel;
@@ -108,10 +102,7 @@ pub(crate) unsafe fn probe_open_impl(
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
         let (gr, s) = (&mut *g, &*seg);
-        let mut rel = ptr::null_mut();
-        let nblocks = host_out(0u32, |output, err| {
-            sift_r3_probe_open_rel(gr.hrel, &mut rel, output, err)
-        })?;
+        let (rel, nblocks) = sift_r3_probe_open_rel(gr.hrel)?;
         if rel.is_null() {
             return Ok(ptr::null_mut());
         }
@@ -172,9 +163,7 @@ pub(crate) unsafe fn probe_key_impl(
             }
         }
         let off = (addr & 0xFFFF) as u16;
-        host_out(false, |output, err| {
-            sift_r3_probe_read_key(pr.rel, blk, off, pr.att, pr.wide, pr.two, key, output, err)
-        })
+        sift_r3_probe_read_key(pr.rel, blk, off, pr.att, pr.wide, pr.two, key)
     }
 }
 pub(crate) unsafe fn sift_rs_probe_ok(

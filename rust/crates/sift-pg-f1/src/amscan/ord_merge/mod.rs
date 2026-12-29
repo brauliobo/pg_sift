@@ -70,11 +70,8 @@ pub(crate) unsafe fn ordm_buf_get_impl(err: &mut SiftErrBuf) -> Result<*mut c_vo
         } else {
             let mut cx = GBUF_CX.load(Ordering::Relaxed);
             if cx.is_null() {
-                check_status(cache_create_context_try(
-                    c"sift cache cursors".as_ptr(),
-                    &mut cx,
-                    err,
-                ))?;
+                cx = cache_create_context_try(c"sift cache cursors".as_ptr())
+                    .map_err(|e| crate::scan::err_to_status(e, err))?;
                 GBUF_CX.store(cx, Ordering::Relaxed);
             }
             let mut bp = ptr::null_mut();

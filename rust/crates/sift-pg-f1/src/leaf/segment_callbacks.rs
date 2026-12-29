@@ -66,15 +66,6 @@ pub(crate) unsafe fn seg_rs_call<F: FnOnce(&mut SiftErrBuf) -> SiftStatus>(
         seg_gen_rs_call(rel, seg_gen, f);
     }
 }
-#[inline]
-pub(crate) unsafe fn seg_rs_call_out<T, F: FnOnce(&mut T, &mut SiftErrBuf) -> SiftStatus>(
-    seg: *const SiftColSegmentC,
-    mut out: T,
-    f: F,
-) -> T {
-    unsafe { seg_rs_call(seg, |eb| f(&mut out, eb)) };
-    out
-}
 pub unsafe extern "C" fn sift_rs_b1_cb_void(
     id: u32,
     a: *mut c_void,

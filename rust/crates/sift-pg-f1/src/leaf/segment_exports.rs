@@ -1,6 +1,6 @@
 use crate::bm25::SiftSegEntry;
 use crate::core::SiftColBatchC;
-use crate::leaf::segment_callbacks::{seg_gen_rs_call, seg_rs_call, seg_rs_call_out};
+use crate::leaf::segment_callbacks::{seg_gen_rs_call, seg_result_out, seg_rs_call};
 use crate::seg::{SegPrivC, SiftColSegmentC};
 use crate::table::col::gorder::StringInfoDataC;
 use core::ffi::{c_int, c_void};
@@ -143,19 +143,15 @@ pub unsafe extern "C" fn sift_col_dir_read_families(
 }
 pub unsafe extern "C" fn sift_cseg_dirty(seg: *mut SiftColSegmentC, u: u32) -> bool {
     unsafe {
-        seg_rs_call_out(seg, false, |o, eb| {
-            crate::guard::run_ffi(eb, || {
-                crate::seg::core_exports::sift_rs_unit_dirty(seg, u, o)
-            })
+        seg_result_out(seg, false, |o| {
+            crate::seg::core_exports::sift_rs_unit_dirty(seg, u, o)
         })
     }
 }
 pub unsafe fn sift_cseg_live_rows(seg: *mut SiftColSegmentC) -> u64 {
     unsafe {
-        seg_rs_call_out(seg, 0u64, |o, eb| {
-            crate::guard::run_ffi(eb, || {
-                crate::seg::core_exports::sift_rs_cseg_live_rows(seg, o)
-            })
+        seg_result_out(seg, 0u64, |o| {
+            crate::seg::core_exports::sift_rs_cseg_live_rows(seg, o)
         })
     }
 }

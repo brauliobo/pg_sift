@@ -1,6 +1,5 @@
 use crate::abi::bm::{SIFT_SEC_POSTINGS, SIFT_SEG_DIRTY, SIFT_SEG_IMMUTABLE};
 use crate::bm25::SiftSegEntry;
-use crate::common::host_out;
 use crate::core::unit_read::{sift_cunit_parse, sift_rs_cunit_keys, sift_rs_cunit_page_offmask};
 use crate::core::{SIFT_SB_PAGES, SiftCUnitViewC};
 use crate::host::sift_cdict_retire;
@@ -139,9 +138,7 @@ pub(crate) unsafe fn sift_rs_cseg_unit_plan(
             ranges.push(h);
         }
         sift_host::sort::sort_unstable_by_key(&mut ranges[..], |r| r.off);
-        let reads = host_out(0u64, |output, err| {
-            sift_r3_sr_read_ranges(seg, ranges.as_ptr(), ranges.len() as c_int, output, err)
-        })?;
+        let reads = sift_r3_sr_read_ranges(seg, ranges.as_ptr(), ranges.len() as c_int)?;
         *out = reads;
         Ok(())
     }
@@ -212,9 +209,7 @@ pub unsafe fn sift_rs_col_dir_read(
     unsafe {
         {
             let _f = || {
-                let snap: *mut c_void = host_out(ptr::null_mut(), |output, err| {
-                    sift_r3_dir_read(index, kind, keys, output, &mut *err)
-                })?;
+                let snap = sift_r3_dir_read(index, kind, keys)?;
                 if kind != 2 {
                     sift_cdict_retire(index.cast(), snap.cast());
                 }
@@ -232,12 +227,9 @@ pub unsafe fn sift_rs_col_dir_read_families(
     scope: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut scp = ptr::null_mut();
-        let ent = host_out(ptr::null_mut(), |ent, eb| {
-            sift_r3_dir_read(index, 1, ptr::null(), ent, eb)
-        })?;
+        let ent = sift_r3_dir_read(index, 1, ptr::null())?;
         sift_cdict_retire(index.cast(), ent.cast());
-        host_result!(sift_r3_dir_copy(ent.cast(), &mut scp))?;
+        let scp = sift_r3_dir_copy(ent.cast())?;
         sift_col_dir_family(ent.cast(), false);
         sift_col_dir_family(scp.cast(), true);
         *entity = ent;
@@ -284,9 +276,7 @@ pub unsafe fn sift_rs_cseg_dirty_any(
                         )));
                     }
                 }
-                let any = host_out(false, |output, err| {
-                    sift_r3_live_dirty_scan(seg, first, n, ptr::null_mut(), output, &mut *err)
-                })?;
+                let any = sift_r3_live_dirty_scan(seg, first, n, ptr::null_mut())?;
                 *out = any;
                 Ok(())
             };
@@ -310,8 +300,8 @@ pub unsafe fn sift_rs_cseg_dirty_units(
                 )));
             }
         }
-        let mut any = false;
-        host_result!(sift_r3_live_dirty_scan(seg, 0, s.nsb, bits, &mut any))
+        let _ = sift_r3_live_dirty_scan(seg, 0, s.nsb, bits)?;
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_cseg_live_rows(

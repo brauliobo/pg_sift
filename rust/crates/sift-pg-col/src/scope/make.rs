@@ -36,10 +36,7 @@ sift_pg_base::pg_backend_local! {
     };
 }
 fn journal_managed_inner(index: u32) -> Result<bool, SiftError> {
-    let c_pair: bool = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::host_b2::journal_managed_precheck(u64::from(index), output, eb)
-    })?;
-    if !c_pair {
+    if !unsafe { super::host_b2::journal_managed_precheck(u64::from(index)) }? {
         return Ok(false);
     }
     let gen_val = super::journal::catmemo_begin(2)?;
@@ -83,9 +80,7 @@ fn journal_cand_rank(
     if unsafe { crate::ks::sift_ks_binary_upgrade() } {
         return Ok(if journal_managed_inner(ioid)? { 2 } else { 0 });
     }
-    let c_att: i64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::host_b2::journal_cand_rank(u64::from(ioid), open_idx, output, eb)
-    })?;
+    let c_att = unsafe { super::host_b2::journal_cand_rank(u64::from(ioid), open_idx) }?;
     Ok(sift_scope_plan::scan_routing::journal_rank_score(
         c_att as i16,
         scope_key,
@@ -97,11 +92,7 @@ fn journal_index_inner(
     scope_key: i16,
     pair_btree: u32,
 ) -> Result<u32, SiftError> {
-    let mut lc_oids = core::ptr::null_mut();
-    let lc_count: u64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::host_b2::journal_rel_index_list(rel.cast(), &mut lc_oids, output, eb)
-    })?;
-    let oids_ptr = lc_oids.cast::<u32>();
+    let (oids_ptr, lc_count) = unsafe { super::host_b2::journal_rel_index_list(rel) }?;
     let n = lc_count as usize;
     let oids: Vec<u32> = if n > 0 && !oids_ptr.is_null() {
         unsafe { core::slice::from_raw_parts(oids_ptr, n) }.to_vec()
@@ -119,20 +110,15 @@ fn journal_index_inner(
         if ioid == pair_btree {
             continue;
         }
-        let cc = sift_pg_base::guard::host_out(
-            super::host_b2::JournalCandCheck::default(),
-            |output, eb| unsafe {
-                super::host_b2::journal_cand_check(
-                    u64::from(ioid),
-                    u64::from(pair_btree),
-                    (i64::from(member), i64::from(scope_key)),
-                    sift_rs_f2b_pending_journal_has(ioid),
-                    (have_pair_pred, pair_pred),
-                    output,
-                    eb,
-                )
-            },
-        )?;
+        let cc = unsafe {
+            super::host_b2::journal_cand_check(
+                u64::from(ioid),
+                u64::from(pair_btree),
+                (i64::from(member), i64::from(scope_key)),
+                sift_rs_f2b_pending_journal_has(ioid),
+                (have_pair_pred, pair_pred),
+            )
+        }?;
         have_pair_pred = cc.loaded;
         pair_pred = cc.predicate;
         let idx_rel = cc.index;
@@ -200,12 +186,12 @@ pub unsafe fn sift_rs_scope_journal_make(
     make: c_int,
 ) -> Result<u32, SiftError> {
     unsafe {
-        host_result!(super::host_b2::journal_make_lock_check(
+        super::host_b2::journal_make_lock_check(
             spec.cast_mut().cast(),
             rel.cast(),
             i64::from(member),
-            i64::from(key)
-        ))
+            i64::from(key),
+        )
     }?;
     let (a, b) = if hop == 2 {
         (key, member)
@@ -221,18 +207,15 @@ pub unsafe fn sift_rs_scope_journal_make(
     if existing != 0 {
         return Ok(existing);
     }
-    let bc_journal: u32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
+    unsafe {
         super::host_b2::journal_make_build_and_finish(
             spec.cast_mut().cast(),
             rel.cast(),
             i64::from(member),
             i64::from(key),
             make == SIFT_JOURNAL_EMPTY,
-            output,
-            eb,
         )
-    })?;
-    Ok(bc_journal)
+    }
 }
 pub unsafe fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
     let mut sc_journals: *mut u32 = Default::default();
@@ -250,7 +233,7 @@ pub unsafe fn sift_rs_scope_journal_drop_unused() -> Result<(), SiftError> {
         unsafe { sift_cpg_pfree(ptr.cast()) };
     }
     for index in made {
-        unsafe { host_result!(super::host_b2::journal_drop_one(u64::from(index))) }?;
+        unsafe { super::host_b2::journal_drop_one(u64::from(index)) }?;
     }
     Ok(())
 }
@@ -304,5 +287,5 @@ pub unsafe fn sift_rs_scope_journals_validate() -> Result<(), SiftError> {
     }
 }
 pub unsafe fn sift_rs_scope_journal_alter(index: *mut HostRel) -> Result<(), SiftError> {
-    unsafe { host_result!(super::host_b2::journal_alter_check(index.cast())) }
+    unsafe { super::host_b2::journal_alter_check(index.cast()) }
 }

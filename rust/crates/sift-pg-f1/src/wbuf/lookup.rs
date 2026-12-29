@@ -1,7 +1,6 @@
 use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
 use crate::c::sift_host_hash_bytes_ext;
-use crate::common::host_out;
-use crate::common::{err_from_buf, invariant_err};
+use crate::common::invariant_err;
 use crate::common::{pg_alloc_aligned as pg_alloc, pg_realloc};
 use crate::core::batch::SiftColRowC;
 use crate::core::ctest::SiftColPredC;
@@ -30,7 +29,6 @@ use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 const WBUF_CACHE_LEAVES: usize = 16;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -235,14 +233,7 @@ unsafe fn leaf_get(
             ));
         };
         let parent = LOOKUP_CACHE.with(|cell| cell.borrow().cxt);
-        let cx: *mut HostMemCtx = host_out(ptr::null_mut(), |output, err| {
-            allocset_cache_try(
-                parent,
-                c"sift cache write buffer leaf".as_ptr(),
-                output,
-                err,
-            )
-        })?;
+        let cx = allocset_cache_try(parent, c"sift cache write buffer leaf".as_ptr())?;
         let lf = pg_alloc(cx, size_of::<WbufLeafC>(), 8, true)? as *mut WbufLeafC;
         {
             let lfr = &mut *lf;
@@ -391,13 +382,13 @@ pub unsafe fn sift_rs_cwbuf_lookup(
         match res {
             Ok(dst) => {
                 (*lf).pinned = false;
-                let mut keep = true;
-                let mut eb = SiftErrBuf::default();
-                let st = cache_commit_try(&mut keep, &mut eb);
-                if !st.is_ok() {
-                    leaf_free(lf);
-                    return Err(err_from_buf(st, &eb));
-                }
+                let keep = match cache_commit_try() {
+                    Ok(k) => k,
+                    Err(e) => {
+                        leaf_free(lf);
+                        return Err(e);
+                    }
+                };
                 if !keep {
                     leaf_free(lf);
                 }
@@ -462,9 +453,7 @@ pub unsafe fn sift_rs_cwbuf_bulkdelete(
         let _f = || {
             wbuf_flush_for_read_impl(index)?;
             let hs = wbuf_hs(u16::from((*entry).format));
-            sift_pg_base::guard::call_host(|__err| {
-                lane_bulkdelete_try(index, entry, hs, recsize(0), cb, cbstate, stats, out, __err)
-            })?;
+            lane_bulkdelete_try(index, entry, hs, recsize(0), cb, cbstate, stats, out)?;
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
@@ -478,7 +467,7 @@ pub unsafe fn sift_rs_cwbuf_pages(
 ) -> Result<(), SiftError> {
     unsafe {
         wbuf_flush_for_read_impl(index)?;
-        host_result!(lane_extents_try(index, entry, n, out))?;
+        lane_extents_try(index, entry, n, out)?;
         Ok(())
     }
 }
@@ -491,7 +480,7 @@ pub unsafe fn sift_rs_cwbuf_summary(
     unsafe {
         wbuf_flush_for_read_impl(index)?;
         let nr = wbuf_count_rows_impl(index, &*entry, false)?;
-        let np: u64 = host_out(0, |output, err| lane_npages_try(index, entry, output, err))?;
+        let np = lane_npages_try(index, entry)?;
         *nrows = nr;
         *npages = 1 + np;
         Ok(())
@@ -582,7 +571,7 @@ pub unsafe fn sift_rs_cwbuf_verify(
     unsafe {
         wbuf_flush_for_read_impl(index)?;
         let hs = wbuf_hs(u16::from((*entry).format));
-        host_result!(lane_verify_try(index, entry, hs, schema))?;
+        lane_verify_try(index, entry, hs, schema)?;
         let r = wbuf_open_impl(index, &*entry, schema, ptr::null_mut())?;
         let mut live = 0u64;
         let res = (|| -> Result<(), SiftError> {

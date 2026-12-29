@@ -556,7 +556,6 @@ SiftStatus sift_table_pg_create_storage(const RelFileLocator *relfilelocator, ch
 		*out_oldest = GetOldestMultiXactId();
 		*out_xmin = RecentXmin;
 	); }
-SiftStatus sift_table_pg_truncate(Relation in_relation, SiftErrBuf *err) { SIFT_LEAF_TRY(RelationTruncate(in_relation, 0)); }
 SiftStatus sift_table_pg_copy_storage(Relation in_relation, const RelFileLocator *relfilelocator, SiftErrBuf *err)
 {
 	SIFT_LEAF_TRY(

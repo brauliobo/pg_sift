@@ -68,8 +68,6 @@
 #include "core/sift.h"
 #include "postgres/callbacks/am.h"
 SiftStatus sift_table_pg_store_virtual(TupleTableSlot *in_slot, SiftErrBuf *err) { SIFT_LEAF_TRY(ExecStoreVirtualTuple(in_slot)); }
-SiftStatus sift_table_pg_copy_tuple(HeapTuple in_tuple, HeapTuple *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = heap_copytuple(in_tuple)); }
-SiftStatus sift_table_pg_expand_tuple(MinimalTuple minimaltuple, HeapTuple *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = heap_tuple_from_minimal_tuple(minimaltuple)); }
 SiftStatus sift_table_pg_missing_attr(TupleDesc in_descriptor, int in_number, Datum *out_datum, bool *out_is_null, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		TupleDesc d = in_descriptor;
 		Form_pg_attribute att = TupleDescAttr(d, in_number - 1);
@@ -80,7 +78,6 @@ SiftStatus sift_table_pg_missing_attr(TupleDesc in_descriptor, int in_number, Da
 		*out_is_null = isn;
 		*out_datum = v;
 	); }
-SiftStatus sift_table_pg_detoast(Datum in_datum, Datum *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = PointerGetDatum(detoast_attr((struct varlena *)DatumGetPointer(in_datum)))); }
 SiftStatus sift_table_pg_datum_bytes(TupleDesc in_descriptor, Datum in_datum, int in_number, char **out_data, Size *out_length, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Datum d = in_datum;
 		Form_pg_attribute att = TupleDescAttr(in_descriptor, in_number - 1);
@@ -92,7 +89,6 @@ SiftStatus sift_table_pg_datum_bytes(TupleDesc in_descriptor, Datum in_datum, in
 		}
 		*out_data = DatumGetPointer(d);
 	); }
-SiftStatus sift_table_pg_data_size(TupleDesc in_descriptor, Datum *in_values, bool *in_nulls, Size *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = heap_compute_data_size(in_descriptor, in_values, in_nulls)); }
 SiftStatus sift_table_pg_fill_tuple(TupleDesc in_descriptor, Datum *in_values, bool *in_nulls, HeapTupleHeader heaptupleheader, uint8 in_flags, Size in_size, bool in_bool, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		HeapTupleHeader th = heaptupleheader;
 		TupleDesc d = in_descriptor;
@@ -102,8 +98,6 @@ SiftStatus sift_table_pg_fill_tuple(TupleDesc in_descriptor, Datum *in_values, b
 		                in_bool != 0 ? th->t_bits : NULL);
 	); }
 SiftStatus sift_table_pg_base_type(Oid in_oid, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = getBaseType(in_oid)); }
-SiftStatus sift_table_pg_is_domain(Oid in_oid, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = get_typtype(in_oid) == TYPTYPE_DOMAIN); }
-SiftStatus sift_table_pg_invalidate_relation(Relation in_relation, SiftErrBuf *err) { SIFT_LEAF_TRY(CacheInvalidateRelcache(in_relation)); }
 SiftStatus sift_table_pg_paths_scan(Relation in_relation, Snapshot in_snapshot, Oid in_oid, SysScanDesc *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		ScanKeyData key;
 		ScanKeyInit(&key, 1, BTEqualStrategyNumber, F_OIDEQ, ObjectIdGetDatum(in_oid));
@@ -190,7 +184,6 @@ static bool sift_srcwide_type(Oid typid) {
 		type_is_range(typid) || type_is_multirange(typid);
 }
 SiftStatus sift_table_pg_wide_type(Oid in_oid, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_srcwide_type(in_oid)); }
-SiftStatus sift_table_pg_numeric_key(Datum in_datum, int in_number, int64 *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_col_numeric_key(in_number, in_datum, SIFT_COL_ROUND_NEAREST)); }
 SiftStatus sift_table_pg_packed_data(Datum in_datum, char **out_data, Size *out_length, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		struct varlena *tx = PG_DETOAST_DATUM_PACKED(in_datum);
 		*out_length = VARSIZE_ANY_EXHDR(tx);
@@ -289,7 +282,6 @@ SiftStatus sift_table_pg_tomb_prepare(Relation in_relation, SiftTombLog *tomblog
 	SIFT_LEAF_TRY(*tombappend = sift_tomb_prepare_update(in_relation, tomblog, sifttomb));
 }
 SiftStatus sift_table_pg_tomb_release(Relation in_relation, const SiftTombAppend *sifttombappend, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_tomb_release_update(in_relation, sifttombappend)); }
-SiftStatus sift_table_pg_maint_lock(Relation in_relation, bool in_bool, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_maint_lock(in_relation, in_bool != 0)); }
 void sift_table_pg_maint_unlock(Relation in_relation) { sift_maint_unlock(in_relation); }
 SiftStatus sift_table_pg_maint_replace(Relation in_relation, SiftWriteTarget *writetarget, const uint64 *in_uint64,
                             const SiftSegEntry *siftsegentry, SiftExtent *extent, const char *in_str,
@@ -406,16 +398,8 @@ SiftStatus sift_table_pg_try_lock_relation(Oid in_oid, LOCKMODE in_mode, bool *o
 {
 	SIFT_LEAF_TRY(*out_value = ConditionalLockRelationOid(in_oid, in_mode));
 }
-SiftStatus sift_table_pg_check_conflict(Relation in_relation, ItemPointer in_tid, BlockNumber in_block, SiftErrBuf *err) { SIFT_LEAF_TRY(CheckForSerializableConflictIn(in_relation, in_tid, in_block)); }
-SiftStatus sift_table_pg_oldest_xid(Relation in_relation, TransactionId *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = GetOldestNonRemovableTransactionId(in_relation)); }
-SiftStatus sift_table_pg_start_transaction(SiftErrBuf *err) { SIFT_LEAF_TRY(StartTransactionCommand()); }
-SiftStatus sift_table_pg_set_config(const char *in_str, const char *in_str2, SiftErrBuf *err) { SIFT_LEAF_TRY(SetConfigOption(in_str, in_str2, PGC_SUSET, PGC_S_OVERRIDE)); }
-SiftStatus sift_table_pg_count_insert(Relation in_relation, PgStat_Counter pgstat_counter, SiftErrBuf *err) { SIFT_LEAF_TRY(pgstat_count_heap_insert(in_relation, pgstat_counter)); }
-SiftStatus sift_table_pg_count_delete(Relation in_relation, SiftErrBuf *err) { SIFT_LEAF_TRY(pgstat_count_heap_delete(in_relation)); }
-SiftStatus sift_table_pg_count_update(Relation in_relation, bool in_bool, bool in_bool2, SiftErrBuf *err) { SIFT_LEAF_TRY(pgstat_count_heap_update(in_relation, in_bool != 0, in_bool2 != 0)); }
 SiftStatus sift_table_pg_transaction_snapshot(Snapshot *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = GetTransactionSnapshot()); }
 SiftStatus sift_table_pg_register_snapshot(Snapshot in_snapshot, Snapshot *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = RegisterSnapshot(in_snapshot)); }
-SiftStatus sift_table_pg_cv_sleep(ConditionVariable *in_condition, uint32 in_number, SiftErrBuf *err) { SIFT_LEAF_TRY(ConditionVariableSleep(in_condition, in_number)); }
 SiftStatus sift_table_pg_alloc_context(MemoryContext in_parent, bool in_bool, MemoryContext *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		MemoryContext parent = in_parent ? in_parent : CurrentMemoryContext;
 		*out_value = (in_bool != 0 ? AllocSetContextCreate(parent, "sift_table f1", ALLOCSET_DEFAULT_SIZES)
@@ -452,10 +436,6 @@ SiftStatus sift_table_pg_snapshot_conflict(Relation in_relation, uint64 in_amoun
 		(void)sift_wal_snapshot_conflict(in_relation, InvalidBlockNumber, h);
 	); }
 SiftStatus sift_table_pg_cache_context(MemoryContext *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_cache_create_context("sift cache table")); }
-SiftStatus sift_table_pg_check_write(const char *in_str, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		PreventCommandIfReadOnly(in_str);
-		PreventCommandDuringRecovery(in_str);
-	); }
 SiftStatus sift_table_pg_check_acl(Oid in_oid, AclMode in_mask, AclResult *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = pg_class_aclcheck(in_oid, GetUserId(), in_mask)); }
 SiftStatus sift_table_pg_missing_relation(Oid in_oid, SiftErrBuf *err) { SIFT_LEAF_TRY(sift_rel_missing(in_oid)); }
 SiftStatus sift_table_pg_report_message(const char *in_str, const char *in_str2, const char *in_str2b, int in_number, SiftErrBuf *err) { SIFT_LEAF_TRY(

@@ -20,7 +20,6 @@ use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 const PEND_SLOTS: usize = 8;
 const PEND_HEAD: usize = size_of::<CItemPointerData>() + size_of::<u32>();
@@ -533,21 +532,8 @@ pub unsafe fn sift_rs_cwbuf_seal(
         let format = wbuf_new_format(index);
         wbuf_flush_for_read_impl(index)?;
         let limit_pages = wbuf_limit_pages(index);
-        let limit = host_out(limit_pages, |output, eb| {
-            seal_limit_try(index, limit_pages, output, eb)
-        })?;
-        sift_pg_base::guard::call_host(|__err| {
-            lane_seal_try(
-                index,
-                force,
-                wbuf_hs(format),
-                format,
-                limit,
-                false,
-                out,
-                __err,
-            )
-        })?;
+        let limit = seal_limit_try(index, limit_pages)?;
+        *out = lane_seal_try(index, force, wbuf_hs(format), format, limit, false)?;
         Ok(())
     }
 }
@@ -555,7 +541,7 @@ pub unsafe fn sift_rs_cwbuf_rotate(index: *mut HostRel, out: *mut u64) -> Result
     unsafe {
         let format = wbuf_new_format(index);
         wbuf_flush_for_read_impl(index)?;
-        host_result!(lane_rotate_try(index, wbuf_hs(format), format, out))?;
+        *out = lane_rotate_try(index, wbuf_hs(format), format)?;
         Ok(())
     }
 }
@@ -567,31 +553,9 @@ pub unsafe fn sift_rs_cwbuf_seal_vacuum(
         let format = wbuf_new_format(index);
         wbuf_flush_for_read_impl(index)?;
         let lim = (wbuf_limit_pages(index) / 4).max((2 * SIFT_LANES) as u32);
-        let mut seg_gen: u64 = host_out(0, |output, err| {
-            lane_seal_try(
-                index,
-                false,
-                wbuf_hs(format),
-                format,
-                lim,
-                false,
-                output,
-                err,
-            )
-        })?;
+        let mut seg_gen = lane_seal_try(index, false, wbuf_hs(format), format, lim, false)?;
         if seg_gen == 0 {
-            sift_pg_base::guard::call_host(|__err| {
-                lane_seal_try(
-                    index,
-                    true,
-                    wbuf_hs(format),
-                    format,
-                    0,
-                    true,
-                    &mut seg_gen,
-                    __err,
-                )
-            })?;
+            seg_gen = lane_seal_try(index, true, wbuf_hs(format), format, 0, true)?;
         }
         *out = seg_gen;
         Ok(())
@@ -602,5 +566,5 @@ pub unsafe fn sift_rs_cwbuf_flag_sealed(
     entry: *const SiftSegEntryC,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::guard::run_host_try(err, |eb| lane_flag_sealed_try(index, entry, eb)) }
+    unsafe { crate::guard::run_ffi(err, || lane_flag_sealed_try(index, entry)) }
 }

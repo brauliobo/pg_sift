@@ -594,40 +594,13 @@ SiftStatus sift_table_pg_has_subclass(Oid in_oid, bool *out_value, SiftErrBuf *e
 SiftStatus sift_table_pg_is_sift_table(Oid in_oid, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_relid_is_sift_table(in_oid)); }
 SiftStatus sift_table_pg_table_am(Oid in_oid, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_relid_relam(in_oid)); }
 SiftStatus sift_table_pg_namespace_oid(const char *in_str, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = get_namespace_oid(in_str, true)); }
-SiftStatus sift_table_pg_relname_oid(const char *in_str, Oid in_oid, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = get_relname_relid(in_str, in_oid)); }
-SiftStatus sift_table_pg_table_am_oid(const char *in_str, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = get_table_am_oid(in_str, true)); }
-SiftStatus sift_table_pg_index_am_oid(const char *in_str, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = get_index_am_oid(in_str, true)); }
 SiftStatus sift_table_pg_relation_exists(Oid in_oid, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = SearchSysCacheExists1(RELOID, ObjectIdGetDatum(in_oid))); }
 SiftStatus sift_table_pg_col_am(Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_catalog()->col_am); }
 SiftStatus sift_table_pg_scope_am(Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_catalog()->scope_am); }
-SiftStatus sift_table_pg_owner_check(Oid in_oid, Oid in_oid2, Oid in_oid2b, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = object_ownercheck(in_oid2, in_oid, in_oid2b ? in_oid2b : GetUserId())); }
-SiftStatus sift_table_pg_index_list(Relation in_relation, List **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = RelationGetIndexList(in_relation)); }
 SiftStatus sift_table_pg_require_relation(Oid in_oid, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_rel_must_exist(in_oid)); }
 SiftStatus sift_table_pg_meta_status(Relation in_relation, int *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_meta_peek_format(in_relation).status); }
-SiftStatus sift_table_pg_acl_mask(Oid in_oid, uint64 in_mask, uint64 *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = pg_class_aclmask(in_oid, GetUserId(), (AclMode) in_mask, ACLMASK_ANY)); }
-SiftStatus sift_table_pg_format_vtable(Relation in_relation, const SiftTableFormatOps **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_tbl_ops(in_relation)); }
-SiftStatus sift_table_pg_lock_relation(Oid in_oid, LOCKMODE in_mode, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(LockRelationOid(in_oid, in_mode));
-}
 SiftStatus sift_table_pg_inheritors(Oid in_oid, LOCKMODE in_mode, List **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = find_all_inheritors(in_oid, in_mode, NULL)); }
-SiftStatus sift_table_pg_children(Oid in_oid, LOCKMODE in_mode, List **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = find_inheritance_children(in_oid, in_mode)); }
-SiftStatus sift_table_pg_range_oid(RangeVar *rangevar, Oid *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = RangeVarGetRelid(rangevar, NoLock, true)); }
-SiftStatus sift_table_pg_owned_relation(RangeVar *rangevar, LOCKMODE in_mode, Oid *out_value, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		*out_value =
-		    RangeVarGetRelidExtended(rangevar, in_mode, RVR_MISSING_OK, RangeVarCallbackOwnsRelation, NULL);
-	); }
-SiftStatus sift_table_pg_make_range(List *in_list, RangeVar **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = makeRangeVarFromNameList(in_list)); }
-SiftStatus sift_table_pg_qualified_name(const char *in_str, Node *node, List **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = stringToQualifiedNameList(in_str, node)); }
 SiftStatus sift_table_pg_open_verifiable(Oid in_oid, Relation *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_tbl_open_verifiable(in_oid)); }
-SiftStatus
-sift_table_pg_try_open_table(Oid in_oid, LOCKMODE in_mode, Relation *out_value, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(*out_value = try_table_open(in_oid, in_mode));
-
-}
 SiftStatus sift_table_pg_has_extension(bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = sift_db_has_extension()); }
 SiftStatus sift_table_pg_read_trigger(FunctionCallInfo in_fc, bool in_bool, Oid *out_old_id, Oid *out_new_id, bool *out_updated, HeapTuple *out_tuple, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		TriggerData *td = (TriggerData *)(in_fc)->context;

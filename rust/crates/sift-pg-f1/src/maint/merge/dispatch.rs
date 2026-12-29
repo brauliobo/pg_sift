@@ -201,22 +201,19 @@ pub(crate) struct CopyDirectoryResult {
     pub count: Ptr,
 }
 pub(crate) fn copy_directory(snapshot: Ptr) -> Result<CopyDirectoryResult, SiftError> {
-    let mut result = CopyDirectoryResult::default();
-    call_host(|eb| {
-        let mut ov = ptr::null_mut();
-        let st = unsafe { sift_r3_dir_copy(snapshot.cast(), &mut ov, eb) };
-        if st == SiftStatus::Ok {
-            let mut nsegs = 0;
-            let segs = unsafe { sift_r3_dir_segs(ov.cast(), &mut nsegs) };
-            result.copy = ov;
-            result.segments = segs.cast();
-            result.count = unsafe {
-                (&raw mut (*ov.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs).cast()
-            };
-        }
-        st
-    })?;
-    Ok(result)
+    // SAFETY: `snapshot` is a valid directory snapshot pointer.
+    let ov = unsafe { sift_r3_dir_copy(snapshot.cast()) }?;
+    let mut nsegs = 0;
+    // SAFETY: `ov` is a valid copied `CSiftDirSnapshot`.
+    let segs = unsafe { sift_r3_dir_segs(ov.cast(), &mut nsegs) };
+    Ok(CopyDirectoryResult {
+        copy: ov,
+        segments: segs.cast(),
+        // SAFETY: `ov` points to a valid `CSiftDirSnapshot`.
+        count: unsafe {
+            (&raw mut (*ov.cast::<crate::store::ops::CSiftDirSnapshot>()).nsegs).cast()
+        },
+    })
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn commit_inputs(

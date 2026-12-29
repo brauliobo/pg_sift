@@ -8,6 +8,7 @@ use crate::scan::gmem::{
 };
 use crate::scan::gorder::gorder_cx_impl;
 use crate::scan::source::{seg_nsb, src_field, src_field_mut};
+use crate::scan::try_res;
 use crate::scan::unit::col_nwords;
 use crate::scan::view_mem::sift_rs_scan_load_wbuf;
 use crate::scan::{
@@ -154,7 +155,7 @@ pub(crate) unsafe fn open_unit_view(
     unsafe {
         let mut view = <SiftCUnitViewC as FromZeros>::new_zeroed();
         let mut ok_view = false;
-        check_status(cseg_unit_view_try(seg, u, &mut view, &mut ok_view, err))?;
+        try_res(cseg_unit_view_try(seg, u, &mut view, &mut ok_view), err)?;
         if !ok_view {
             return Err(damage_data_try(
                 c"invalid column unit: unit does not parse".as_ptr(),
@@ -197,14 +198,10 @@ pub(crate) unsafe fn seg_gorder_covers_all(
             return Ok(false);
         }
         let (mut entries, mut values, mut has) = (0u32, 0u32, false);
-        check_status(cseg_gorder_info_try(
-            seg,
-            slot,
-            &mut entries,
-            &mut values,
-            &mut has,
+        try_res(
+            cseg_gorder_info_try(seg, slot, &mut entries, &mut values, &mut has),
             err,
-        ))?;
+        )?;
         Ok(has && entries == (*seg_entry(seg)).ndocs as u32)
     }
 }
@@ -244,7 +241,7 @@ unsafe fn gord_load_unit(
                 gvals = unit_leaf(&view, f.gleaf, &mut gc, err)?;
             }
             check_status(cunit_keys_try(&view, ref_u.id, keys, err))?;
-            check_status(cseg_live_try(seg, u, live, err))?;
+            try_res(cseg_live_try(seg, u, live), err)?;
             for r in 0..ref_u.nrows {
                 if !bit_test(live, r) {
                     continue;
@@ -327,7 +324,7 @@ pub(crate) unsafe fn gord_free_group_values_impl(
             let (live, mut val) = (lp as *mut u64, ptr::null_mut());
             let body = (|| -> Result<bool, SiftStatus> {
                 val = unit_leaf(&view, gcol, &mut c, err)?;
-                check_status(cseg_live_try(seg, u, live, err))?;
+                try_res(cseg_live_try(seg, u, live), err)?;
                 for r in 0..ref_u.nrows {
                     if bit_test(live, r) {
                         if val.is_null() || bit_test(c.nulls, r) || bit_test(c.ovf, r) {
@@ -396,7 +393,7 @@ unsafe fn gfree_open(
             let c = segs.add(i);
             if (*c).gfree {
                 let mut live = 0u64;
-                check_status(cseg_live_rows_try((*c).seg, &mut live, err))?;
+                try_res(cseg_live_rows_try((*c).seg, &mut live), err)?;
                 *tok.add(n as usize) = GFreeTokC {
                     seg_gen: (*seg_entry((*c).seg)).r#gen,
                     live,
@@ -575,8 +572,8 @@ pub(crate) unsafe fn gord_mem_load_impl(
             }
             let nsb = seg_nsb(&*(*c).seg);
             for u in 0..nsb {
-                let mut b = ptr::null_mut();
-                check_status(cbatch_create_try(cx, seg_schema((*c).seg), &mut b, err))?;
+                let b = cbatch_create_try(cx, seg_schema((*c).seg))
+                    .map_err(|e| crate::scan::err_to_status(e, err))?;
                 check_status(cseg_decode_unit_leaves_try(
                     (*c).seg,
                     u,
@@ -603,17 +600,19 @@ unsafe fn seg_head(
         if (*s).ok {
             let segs: *mut ColCursorC = src_field(c.src, CS_OFF_SEG);
             let (mut vs, mut ve, mut ns, mut ne) = (0u32, 0u32, 0u32, 0u32);
-            check_status(cseg_gorder_group_at_try(
-                (*segs.add(j)).seg,
-                (*s).slot,
-                (*s).at as u32,
-                &mut (*s).head,
-                &mut vs,
-                &mut ve,
-                &mut ns,
-                &mut ne,
+            try_res(
+                cseg_gorder_group_at_try(
+                    (*segs.add(j)).seg,
+                    (*s).slot,
+                    (*s).at as u32,
+                    &mut (*s).head,
+                    &mut vs,
+                    &mut ve,
+                    &mut ns,
+                    &mut ne,
+                ),
                 err,
-            ))?;
+            )?;
         }
         Ok(())
     }

@@ -1,6 +1,19 @@
 use core::ffi::c_void;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
+macro_rules! pg_try {
+    ($($name:ident($($arg:ident: $ty:ty),* $(,)?) $(-> $ret:ty)? => $body:expr;)*) => {
+        $(
+            #[inline]
+            pub fn $name($($arg: $ty),*) -> Result<pg_try!(@ret $($ret)?), SiftError> {
+                // SAFETY: caller passes valid PostgreSQL handles/pointers; `pg_try_call` catches PG ereports.
+                unsafe { sift_pg_base::pg::pg_try_call(|| $body) }
+            }
+        )*
+    };
+    (@ret) => { () };
+    (@ret $ret:ty) => { $ret };
+}
 macro_rules! pg_call {
     ($name:ident($($arg:ident: $ty:ty),*) => $ffi:ident) => {
         #[inline]

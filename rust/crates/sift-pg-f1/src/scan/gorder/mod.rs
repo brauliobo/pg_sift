@@ -27,6 +27,7 @@ use crate::scan::{
     cseg_unit_sb, cseg_unit_view_try, jitter, palloc_try, pfree_try, sb_pages,
     sift_cpg_rel_nblocks, vis_has_heap, vis_sb_mask_try,
 };
+use crate::scan::{status_of, try_res};
 use crate::table::col::api::SiftColSchema;
 use crate::wbuf::SiftSegEntryC;
 use core::cmp::Ordering;
@@ -459,16 +460,18 @@ unsafe fn gorder_view(
         let seg = (*cur).seg;
         let (mut entries, mut values, mut head, mut vtotal) = (0u32, 0u32, 0u32, 0u32);
         let mut gends = false;
-        check_status(cseg_gorder_ends_try(
-            seg,
-            col,
-            &mut entries,
-            &mut values,
-            &mut head,
-            &mut vtotal,
-            &mut gends,
+        try_res(
+            cseg_gorder_ends_try(
+                seg,
+                col,
+                &mut entries,
+                &mut values,
+                &mut head,
+                &mut vtotal,
+                &mut gends,
+            ),
             err,
-        ))?;
+        )?;
         (*cur).gends = gends;
         if !gends {
             return Ok(true);
@@ -480,17 +483,19 @@ unsafe fn gorder_view(
         if !(*want).desc {
             let at = if (*want).has_lo {
                 let mut a = 0u32;
-                check_status(cseg_gorder_seek_try(
-                    seg,
-                    col,
-                    0,
-                    values,
-                    (*want).lo,
-                    false,
-                    ptr::null_mut(),
-                    &mut a,
+                try_res(
+                    cseg_gorder_seek_try(
+                        seg,
+                        col,
+                        0,
+                        values,
+                        (*want).lo,
+                        false,
+                        ptr::null_mut(),
+                        &mut a,
+                    ),
                     err,
-                ))?;
+                )?;
                 a
             } else {
                 0
@@ -504,17 +509,19 @@ unsafe fn gorder_view(
         } else {
             let at = if (*want).has_hi {
                 let mut a = 0u32;
-                check_status(cseg_gorder_seek_try(
-                    seg,
-                    col,
-                    0,
-                    values,
-                    (*want).hi,
-                    true,
-                    ptr::null_mut(),
-                    &mut a,
+                try_res(
+                    cseg_gorder_seek_try(
+                        seg,
+                        col,
+                        0,
+                        values,
+                        (*want).hi,
+                        true,
+                        ptr::null_mut(),
+                        &mut a,
+                    ),
                     err,
-                ))?;
+                )?;
                 a
             } else {
                 values
@@ -566,26 +573,24 @@ unsafe fn gorder_all(
                 return Ok(false);
             }
             let (mut entries, mut values, mut has) = (0u32, 0u32, false);
-            check_status(cseg_gorder_info_try(
-                seg,
-                slot,
-                &mut entries,
-                &mut values,
-                &mut has,
+            try_res(
+                cseg_gorder_info_try(seg, slot, &mut entries, &mut values, &mut has),
                 err,
-            ))?;
+            )?;
             if !has && !grouped {
                 let (mut head, mut vtotal) = (0u32, 0u32);
-                check_status(cseg_gorder_ends_try(
-                    seg,
-                    slot,
-                    &mut entries,
-                    &mut values,
-                    &mut head,
-                    &mut vtotal,
-                    &mut has,
+                try_res(
+                    cseg_gorder_ends_try(
+                        seg,
+                        slot,
+                        &mut entries,
+                        &mut values,
+                        &mut head,
+                        &mut vtotal,
+                        &mut has,
+                    ),
                     err,
-                ))?;
+                )?;
             }
             if !has || cseg_gorder_collation(seg, slot) != collid {
                 return Ok(false);

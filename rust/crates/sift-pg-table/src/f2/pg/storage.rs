@@ -6,6 +6,12 @@ use sift_abi::handles::{
     SiftSrcConst, SiftSrcPrune, SiftSrcZoneTests, SiftTblRel, SiftTblSeg, SiftTestDamage,
     SiftTombAppend, SiftTombLog,
 };
+unsafe extern "C" {
+    fn sift_maint_lock(rel: *mut sift_abi::HostRel, wait: bool) -> bool;
+}
+pg_try! {
+    maint_lock(in_relation: *mut sift_abi::HostRel, in_bool: bool) -> bool => sift_maint_lock(in_relation, in_bool);
+}
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_maint_unlock(relation: *mut sift_abi::HostRel);
     pub fn sift_table_pg_err_segment(in_errctx: *mut SiftErrCtx, in_amount: u64);
@@ -24,7 +30,6 @@ sift_pg_base::pg_status! {
     pub fn sift_table_pg_tomb_segment(in_relation: *mut sift_abi::HostRel, segentry: *mut SiftSegEntry, in_flags: u8, segkind: i32);
     pub fn sift_table_pg_tomb_prepare(in_relation: *mut sift_abi::HostRel, tomblog: *mut SiftTombLog, tombappend: *mut SiftTombAppend, sifttomb: *mut sift_abi::ffi::CSiftTomb);
     pub fn sift_table_pg_tomb_release(in_relation: *mut sift_abi::HostRel, sifttombappend: *mut SiftTombAppend);
-    pub fn sift_table_pg_maint_lock(in_relation: *mut sift_abi::HostRel, in_bool: bool, out_value: *mut bool);
     pub fn sift_table_pg_maint_replace(in_relation: *mut sift_abi::HostRel, writetarget: *mut sift_abi::HostWriteTarget, in_uint64: *mut u64, siftsegentry: *mut SiftSegEntry, extent: *mut sift_abi::ffi::CSiftExtent, in_str: *mut core::ffi::c_char, in_number: i32, timestamptz: i64, in_amount: u64, in_number2: i32);
     pub fn sift_table_pg_request_worker(in_relation: *mut sift_abi::HostRel, workerkind: i32, out_value: *mut bool);
     pub fn sift_table_pg_worker_connect(errorcontextcallback: *mut ErrorContextCallback, in_datum: usize, out_value: *mut u32);
@@ -113,7 +118,6 @@ pg_call!(tomb_prepare(
     sifttomb: *mut sift_abi::ffi::CSiftTomb
 ) => sift_table_pg_tomb_prepare);
 pg_call!(tomb_release(in_relation: *mut sift_abi::HostRel, sifttombappend: *mut SiftTombAppend) => sift_table_pg_tomb_release);
-pg_call!(maint_lock(in_relation: *mut sift_abi::HostRel, in_bool: bool) -> bool => sift_table_pg_maint_lock);
 pg_call!(maint_replace(
     in_relation: *mut sift_abi::HostRel,
     writetarget: *mut sift_abi::HostWriteTarget,

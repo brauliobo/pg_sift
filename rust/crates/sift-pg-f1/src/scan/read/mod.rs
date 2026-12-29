@@ -6,6 +6,7 @@ use crate::consts::{
 use crate::core::{SiftCChunkC, SiftCUnitViewC};
 use crate::reader::unit::col_f8_from_key;
 use crate::scan::source::src_field;
+use crate::scan::try_res;
 use crate::scan::unit::{
     col_nwords, dict_id_impl, unit_chunk_impl, unit_chunk_raw_impl, unit_chunk_sel_impl,
     unit_dict_impl, unit_inline_impl,
@@ -207,13 +208,10 @@ unsafe fn read_positions(
                     let d = crate::common::alloc_in_typed::<SiftColDictC>(arena, 1, err)?;
                     let mut lazy_ok = false;
                     if (*cu).dict_lazy && !(*cu).seg.is_null() && !unit_inline_impl(cu, col, err)? {
-                        check_status(cseg_dict_view_lazy_try(
-                            (*cu).seg,
-                            col,
-                            d,
-                            &mut lazy_ok,
+                        try_res(
+                            cseg_dict_view_lazy_try((*cu).seg, col, d, &mut lazy_ok),
                             err,
-                        ))?;
+                        )?;
                     }
                     if lazy_ok {
                         (*d).id = dict_id_impl(cu, col);
@@ -486,15 +484,17 @@ unsafe fn read_strs_inplace(
                 let cur = *order.add(i);
                 if i == 0 || (cur >> 32) != (*order.add(i - 1) >> 32) {
                     let (mut slen, mut s) = (0u32, ptr::null());
-                    check_status(cseg_dict_get_try(
-                        (*cu).seg,
-                        col,
-                        (cur >> 32) as u32,
-                        &mut slen,
-                        buf.as_mut_ptr() as *mut c_char,
-                        &mut s,
+                    try_res(
+                        cseg_dict_get_try(
+                            (*cu).seg,
+                            col,
+                            (cur >> 32) as u32,
+                            &mut slen,
+                            buf.as_mut_ptr() as *mut c_char,
+                            &mut s,
+                        ),
                         err,
-                    ))?;
+                    )?;
                     *off.add(d as usize) = sb_len as u32;
                     d += 1;
                     check_status(sb_append_try(

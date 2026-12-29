@@ -89,306 +89,114 @@ pub(crate) unsafe extern "C" fn sift_b3_idx_open(
         )
     }
 }
-pub(crate) unsafe extern "C" fn sift_b3_idx_view_export(impl_p: *mut c_void, buf: *mut c_void) {
-    unsafe { pg_global::result(|| sift_rs_f1_idx_view_export(impl_p.cast(), buf.cast())) };
+macro_rules! b3_idx_tramp {
+    ($($name:ident($($arg:ident: $ty:ty),* $(,)?) => $body:expr;)*) => {
+        $(
+            #[allow(clippy::too_many_arguments)]
+            pub(crate) unsafe extern "C" fn $name($($arg: $ty),*) {
+                // SAFETY: caller passes valid F1 reader handle and arguments.
+                unsafe { pg_global::result(|| $body) };
+            }
+        )*
+    };
+    (ret $($name:ident($($arg:ident: $ty:ty),* $(,)?) -> ($ret:ty, $def:expr) => |$out:ident| $body:expr;)*) => {
+        $(
+            #[allow(clippy::too_many_arguments)]
+            pub(crate) unsafe extern "C" fn $name($($arg: $ty),*) -> $ret {
+                // SAFETY: caller passes valid F1 reader handle and arguments.
+                unsafe { pg_global::result_out($def, |$out| $body) }
+            }
+        )*
+    };
 }
-pub(crate) unsafe extern "C" fn sift_b3_idx_close(impl_p: *mut c_void) {
-    unsafe { pg_global::result(|| sift_rs_f1_idx_close(impl_p.cast())) };
+
+b3_idx_tramp! {
+    sift_b3_idx_view_export(impl_p: *mut c_void, buf: *mut c_void) => sift_rs_f1_idx_view_export(impl_p.cast(), buf.cast());
+    sift_b3_idx_close(impl_p: *mut c_void) => sift_rs_f1_idx_close(impl_p.cast());
+    sift_b3_idx_begin(impl_p: *mut c_void, sb_lo: u32, sb_hi: u32, prune: *const SiftSrcPruneC, nprune: c_int) => sift_rs_f1_idx_begin(impl_p.cast(), sb_lo, sb_hi, prune, nprune);
+    sift_b3_idx_zone(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, z: *mut SiftSrcZoneC) => sift_rs_f1_idx_zone(impl_p.cast(), unit, leaf, z);
+    sift_b3_idx_live(impl_p: *mut c_void, unit: *const SiftSrcUnitC, bits: *mut u64) => sift_rs_f1_idx_live(impl_p.cast(), unit, bits);
+    sift_b3_idx_vet(impl_p: *mut c_void, unit: *const SiftSrcUnitC, bits: *mut u64) => sift_rs_f1_idx_vet(impl_p.cast(), unit, bits);
+    sift_b3_idx_read(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, vec: *mut SiftSrcVecC) => sift_rs_f1_idx_read(impl_p.cast(), unit, leaf, vec);
+    sift_b3_idx_tids(impl_p: *mut c_void, unit: *const SiftSrcUnitC, rows: *const u32, n: c_int, tids: *mut CItemPointerData) => sift_rs_f1_idx_tids(impl_p.cast(), unit, rows, n, tids);
+    sift_b3_idx_split(impl_p: *mut c_void, unit: *const SiftSrcUnitC) => sift_rs_f1_idx_split(impl_p.cast(), unit);
 }
-pub(crate) unsafe extern "C" fn sift_b3_idx_begin(
-    impl_p: *mut c_void,
-    sb_lo: u32,
-    sb_hi: u32,
-    prune: *const SiftSrcPruneC,
-    nprune: c_int,
-) {
-    unsafe {
-        pg_global::result(|| sift_rs_f1_idx_begin(impl_p.cast(), sb_lo, sb_hi, prune, nprune));
-    }
+
+b3_idx_tramp! { ret
+    sift_b3_idx_next(impl_p: *mut c_void, unit: *mut SiftSrcUnitC) -> (bool, false) => |out| sift_rs_f1_idx_next(impl_p.cast(), unit, out);
+    sift_b3_idx_vet_needed(impl_p: *mut c_void, unit: *const SiftSrcUnitC) -> (bool, false) => |out| sift_rs_f1_idx_vet_needed(impl_p.cast(), unit, out);
+    sift_b3_idx_filter_types(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, types: u32, bits: *mut u64, known: *mut bool) -> (bool, false) => |out| sift_rs_f1_idx_filter_types(impl_p.cast(), unit, leaf, types, bits, known, out);
+    sift_b3_idx_dict_match(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, lut: *mut u64) -> (bool, false) => |out| sift_rs_f1_idx_dict_match(impl_p.cast(), unit, leaf, op, c, lut, out);
+    sift_b3_idx_filter_text(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, negate: bool, bits: *mut u64, left: *mut bool) -> (bool, false) => |out| sift_rs_f1_idx_filter_text(impl_p.cast(), unit, leaf, op, c, negate, bits, left, out);
+    sift_b3_idx_unit_head(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, desc: bool, want: u32, out_ent: *mut SiftCHeadEntC) -> (bool, false) => |out| sift_rs_f1_idx_unit_head(impl_p.cast(), unit, leaf, desc, want, out_ent, out);
+    sift_b3_idx_unit_rows(impl_p: *mut c_void, unit: *const SiftSrcUnitC) -> (c_int, -1) => |out| sift_rs_f1_idx_unit_rows(impl_p.cast(), unit, out);
+    sift_b3_idx_unit_agg(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, agg: *mut SiftSrcUnitAggC) -> (bool, false) => |out| sift_rs_f1_idx_unit_agg(impl_p.cast(), unit, leaf, &mut *agg, out);
+    sift_b3_idx_unit_hist(impl_p: *mut c_void, unit: *const SiftSrcUnitC, dim: c_int, need: *const SiftSrcRollupNeedC, h: *mut SiftSrcHistC) -> (bool, false) => |out| sift_rs_f1_idx_unit_hist(impl_p.cast(), unit, dim, need, h, out);
+    sift_b3_idx_unit_rollup(impl_p: *mut c_void, unit: *const SiftSrcUnitC, list: c_int, need: *const SiftSrcRollupNeedC, out_r: *mut SiftSrcRollupC) -> (bool, false) => |out| sift_rs_f1_idx_unit_rollup(impl_p.cast(), unit, list, need, out_r, out);
+    sift_b3_idx_unit_presence(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, p: *mut SiftSrcPresenceC) -> (bool, false) => |out| sift_rs_f1_idx_unit_presence(impl_p.cast(), unit, leaf, p, out);
+    sift_b3_idx_unit_except(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int) -> (bool, false) => |out| sift_rs_f1_idx_unit_except(impl_p.cast(), unit, leaf, out);
+    sift_b3_idx_unit_keeps_except(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int) -> (bool, false) => |out| sift_rs_f1_idx_unit_keeps_except(impl_p.cast(), unit, leaf, out);
+    sift_b3_idx_unit_hll(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, blob: *mut *const u8) -> (bool, false) => |out| sift_rs_f1_idx_unit_hll(impl_p.cast(), unit, leaf, blob, out);
+    sift_b3_idx_unit_bridge(impl_p: *mut c_void, unit: *const SiftSrcUnitC, bridge: *const c_void) -> (bool, false) => |out| sift_rs_f1_idx_unit_bridge(impl_p.cast(), unit, bridge, out);
+    sift_b3_idx_seg_count(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, op: c_int, c: *const SiftColValueC, rows: *mut u64) -> (bool, false) => |out| sift_rs_f1_idx_seg_count(impl_p.cast(), unit, leaf, op, c, rows, out);
+    sift_b3_idx_seg_elem_count(impl_p: *mut c_void, unit: *const SiftSrcUnitC, p: *const SiftColPredC, rows: *mut u64) -> (bool, false) => |out| sift_rs_f1_idx_seg_elem_count(impl_p.cast(), unit, p, rows, out);
+    sift_b3_idx_seg_range_count(impl_p: *mut c_void, unit: *const SiftSrcUnitC, leaf: c_int, range: *const SiftColRangeC, cx: *mut HostMemCtx, rows: *mut u64, read: *mut *mut c_void) -> (bool, false) => |out| sift_rs_f1_idx_seg_range_count(impl_p.cast(), unit, leaf, range.cast(), cx, rows, read, out);
+    sift_b3_idx_seg_hist(impl_p: *mut c_void, unit: *const SiftSrcUnitC, dim: c_int, h: *mut SiftSrcHistC) -> (bool, false) => |out| sift_rs_f1_idx_seg_hist(impl_p.cast(), unit, dim, h, out);
 }
-pub(crate) unsafe extern "C" fn sift_b3_idx_next(
-    impl_p: *mut c_void,
-    unit: *mut SiftSrcUnitC,
-) -> bool {
-    unsafe { pg_global::result_out(false, |out| sift_rs_f1_idx_next(impl_p.cast(), unit, out)) }
+macro_rules! b3_misc_tramp {
+    (call $($name:ident($($arg:ident: $ty:ty),* $(,)?) => |$eb:ident| $body:expr;)*) => {
+        $(
+            pub(crate) unsafe extern "C" fn $name($($arg: $ty),*) {
+                // SAFETY: caller passes valid scan handle.
+                unsafe { pg_global::call(|$eb| $body) };
+            }
+        )*
+    };
+    (rel $($name:ident($($arg:ident: $ty:ty),* $(,)?) [rel = $rel:expr] => $body:expr;)*) => {
+        $(
+            #[allow(clippy::too_many_arguments)]
+            pub(crate) unsafe extern "C" fn $name($($arg: $ty),*) {
+                // SAFETY: caller passes valid relation and F1 zone scan pointers.
+                unsafe { pg_result($rel, || $body) };
+            }
+        )*
+    };
+    (pub_out $($(#[$attr:meta])* $name:ident($($arg:ident: $ty:ty),* $(,)?) -> ($ret:ty, $def:expr) => |$ok:ident| $body:expr;)*) => {
+        $(
+            $(#[$attr])*
+            pub unsafe extern "C" fn $name($($arg: $ty),*) -> $ret {
+                // SAFETY: caller passes valid F1 store/schema query pointers.
+                unsafe { pg_global::result_out($def, |$ok| $body) }
+            }
+        )*
+    };
 }
-pub(crate) unsafe extern "C" fn sift_b3_idx_zone(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    z: *mut SiftSrcZoneC,
-) {
-    unsafe { pg_global::result(|| sift_rs_f1_idx_zone(impl_p.cast(), unit, leaf, z)) };
+
+b3_misc_tramp! { call
+    sift_b3_par_morsel_begin(scan: *mut sift_abi::handles::SiftAggScan, view: *const u64, nview: u32) => |eb| sift_rs_f1_par_morsel_begin(scan, view, nview, eb);
+    sift_b3_par_morsel(scan: *mut sift_abi::handles::SiftAggScan, into: *mut c_void, _ref_p: *const c_void, first: u32, n: u32) => |eb| sift_rs_f1_par_morsel(scan, into, first, n, eb);
+    sift_b3_par_unmatched(scan: *mut sift_abi::handles::SiftAggScan) => |eb| sift_rs_f1_par_unmatched(scan, eb);
+    sift_b3_par_end(scan: *mut sift_abi::handles::SiftAggScan) => |eb| sift_rs_f1_par_end(scan, eb);
 }
-pub(crate) unsafe extern "C" fn sift_b3_idx_live(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    bits: *mut u64,
-) {
-    unsafe { pg_global::result(|| sift_rs_f1_idx_live(impl_p.cast(), unit, bits)) };
+
+b3_misc_tramp! { rel
+    sift_b3_zone_scan_table(spec: *const sift_abi::handles::SiftAggSpec, g: *mut c_void, rel: *mut HostRel, quals: *const sift_abi::PgList, snap: *mut sift_abi::HostSnap, _skip: *const u64, nskip: c_int, stats: *mut c_void, star: *mut c_void, next_chunk: *const c_void, chunk_arg: *mut c_void) [rel = rel] =>
+        sift_rs_f1_zone_scan_table(spec.cast(), g, rel, quals.cast(), snap, nskip, stats.cast(), star, next_chunk, chunk_arg);
+    sift_b3_zone_scan_run(spec: *const sift_abi::handles::SiftAggSpec, g: *mut c_void, _heap: *mut HostRel, index: *mut HostRel, keys: *const c_void, nkeys: c_int, snap: *mut sift_abi::HostSnap, _skip: *const u64, nskip: c_int, router: *const c_void, stats: *mut c_void, star: *mut c_void, next_chunk: *const c_void, chunk_arg: *mut c_void) [rel = index] =>
+        sift_rs_f1_zone_scan_run(spec.cast(), g, index, keys, nkeys, snap, nskip, router, stats.cast(), star, next_chunk, chunk_arg);
+    sift_b3_zone_scan_arms(cohort: *mut c_void, arms: *const c_void, heap: *mut HostRel, index: *mut HostRel, keys: *const c_void, nkeys: c_int, snap: *mut sift_abi::HostSnap) [rel = index] =>
+        sift_rs_f1_zone_scan_arms(cohort, arms, heap, index, keys, nkeys, snap);
 }
-pub(crate) unsafe extern "C" fn sift_b3_idx_vet_needed(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_vet_needed(impl_p.cast(), unit, out)
-        })
-    }
+
+b3_misc_tramp! { pub_out
+    #[unsafe(no_mangle)]
+    sift_b3_f1_schema(relid: u32, is_table: bool, out: *mut SiftStoreSchemaC) -> (bool, false) => |ok| sift_rs_f1_schema(relid, is_table, out, ok);
+    #[unsafe(no_mangle)]
+    sift_b3_f1_stats(relid: u32, is_table: bool, out: *mut SiftStoreStatsC) -> (bool, false) => |ok| sift_rs_f1_stats(relid, is_table, out, ok);
+    #[unsafe(no_mangle)]
+    sift_b3_f1_leaf_holds(relid: u32, is_table: bool, att: c_int, cls: c_int) -> (bool, false) => |ok| sift_rs_f1_leaf_holds(relid, is_table, att, cls, ok);
 }
-pub(crate) unsafe extern "C" fn sift_b3_idx_vet(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    bits: *mut u64,
-) {
-    unsafe { pg_global::result(|| sift_rs_f1_idx_vet(impl_p.cast(), unit, bits)) };
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_filter_types(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    types: u32,
-    bits: *mut u64,
-    known: *mut bool,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_filter_types(impl_p.cast(), unit, leaf, types, bits, known, out)
-        })
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_read(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    vec: *mut SiftSrcVecC,
-) {
-    unsafe { pg_global::result(|| sift_rs_f1_idx_read(impl_p.cast(), unit, leaf, vec)) };
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_dict_match(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    op: c_int,
-    c: *const SiftColValueC,
-    lut: *mut u64,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_dict_match(impl_p.cast(), unit, leaf, op, c, lut, out)
-        })
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_b3_idx_filter_text(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    op: c_int,
-    c: *const SiftColValueC,
-    negate: bool,
-    bits: *mut u64,
-    left: *mut bool,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_filter_text(impl_p.cast(), unit, leaf, op, c, negate, bits, left, out)
-        })
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_tids(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    rows: *const u32,
-    n: c_int,
-    tids: *mut CItemPointerData,
-) {
-    unsafe {
-        pg_global::result(|| sift_rs_f1_idx_tids(impl_p.cast(), unit, rows, n, tids));
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_unit_head(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    desc: bool,
-    want: u32,
-    out_ent: *mut SiftCHeadEntC,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_unit_head(impl_p.cast(), unit, leaf, desc, want, out_ent, out)
-        })
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_unit_rows(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-) -> c_int {
-    unsafe { pg_global::result_out(-1, |out| sift_rs_f1_idx_unit_rows(impl_p.cast(), unit, out)) }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_unit_agg(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    agg: *mut SiftSrcUnitAggC,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_unit_agg(impl_p.cast(), unit, leaf, &mut *agg, out)
-        })
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_unit_hist(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    dim: c_int,
-    need: *const SiftSrcRollupNeedC,
-    h: *mut SiftSrcHistC,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_unit_hist(impl_p.cast(), unit, dim, need, h, out)
-        })
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_unit_rollup(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    list: c_int,
-    need: *const SiftSrcRollupNeedC,
-    out_r: *mut SiftSrcRollupC,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_unit_rollup(impl_p.cast(), unit, list, need, out_r, out)
-        })
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_unit_presence(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    p: *mut SiftSrcPresenceC,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_unit_presence(impl_p.cast(), unit, leaf, p, out)
-        })
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_split(impl_p: *mut c_void, unit: *const SiftSrcUnitC) {
-    unsafe { pg_global::result(|| sift_rs_f1_idx_split(impl_p.cast(), unit)) };
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_unit_except(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_unit_except(impl_p.cast(), unit, leaf, out)
-        })
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_unit_keeps_except(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_unit_keeps_except(impl_p.cast(), unit, leaf, out)
-        })
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_unit_hll(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    blob: *mut *const u8,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_unit_hll(impl_p.cast(), unit, leaf, blob, out)
-        })
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_unit_bridge(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    bridge: *const c_void,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_unit_bridge(impl_p.cast(), unit, bridge, out)
-        })
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_seg_count(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    op: c_int,
-    c: *const SiftColValueC,
-    rows: *mut u64,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_seg_count(impl_p.cast(), unit, leaf, op, c, rows, out)
-        })
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_seg_elem_count(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    p: *const SiftColPredC,
-    rows: *mut u64,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_seg_elem_count(impl_p.cast(), unit, p, rows, out)
-        })
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_b3_idx_seg_range_count(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    leaf: c_int,
-    range: *const SiftColRangeC,
-    cx: *mut HostMemCtx,
-    rows: *mut u64,
-    read: *mut *mut c_void,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_seg_range_count(
-                impl_p.cast(),
-                unit,
-                leaf,
-                range.cast(),
-                cx,
-                rows,
-                read,
-                out,
-            )
-        })
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_idx_seg_hist(
-    impl_p: *mut c_void,
-    unit: *const SiftSrcUnitC,
-    dim: c_int,
-    h: *mut SiftSrcHistC,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |out| {
-            sift_rs_f1_idx_seg_hist(impl_p.cast(), unit, dim, h, out)
-        })
-    }
-}
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe extern "C" fn sift_b3_par_begin(
     spec: *const sift_abi::handles::SiftAggSpec,
@@ -404,6 +212,7 @@ pub(crate) unsafe extern "C" fn sift_b3_par_begin(
     emit: *const c_void,
     emit_arg: *mut c_void,
 ) -> *mut c_void {
+    // SAFETY: caller passes valid parallel agg scan arguments.
     unsafe {
         pg_result_out(index, ptr::null_mut(), |out| {
             sift_rs_f1_par_begin(
@@ -428,33 +237,8 @@ pub(crate) unsafe extern "C" fn sift_b3_par_plan(
     _router: *const c_void,
     out: *mut SiftParPlanC,
 ) {
+    // SAFETY: caller passes valid scan and plan out pointer.
     unsafe { pg_global::result(|| sift_rs_f1_par_plan_cb(scan.cast(), out)) };
-}
-pub(crate) unsafe extern "C" fn sift_b3_par_morsel_begin(
-    scan: *mut sift_abi::handles::SiftAggScan,
-    view: *const u64,
-    nview: u32,
-) {
-    unsafe {
-        pg_global::call(|eb| sift_rs_f1_par_morsel_begin(scan, view, nview, eb));
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_par_morsel(
-    scan: *mut sift_abi::handles::SiftAggScan,
-    into: *mut c_void,
-    _ref_p: *const c_void,
-    first: u32,
-    n: u32,
-) {
-    unsafe {
-        pg_global::call(|eb| sift_rs_f1_par_morsel(scan, into, first, n, eb));
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_par_unmatched(scan: *mut sift_abi::handles::SiftAggScan) {
-    unsafe { pg_global::call(|eb| sift_rs_f1_par_unmatched(scan, eb)) };
-}
-pub(crate) unsafe extern "C" fn sift_b3_par_end(scan: *mut sift_abi::handles::SiftAggScan) {
-    unsafe { pg_global::call(|eb| sift_rs_f1_par_end(scan, eb)) };
 }
 pub(crate) unsafe extern "C" fn sift_b3_par_zones(
     scan: *mut sift_abi::handles::SiftAggScan,
@@ -462,6 +246,7 @@ pub(crate) unsafe extern "C" fn sift_b3_par_zones(
     attno: i16,
     out: *mut SiftUnitZoneC,
 ) -> bool {
+    // SAFETY: caller passes valid scan, plan, and out pointers.
     unsafe {
         pg_global::result_out(false, |ok| {
             sift_rs_f1_par_zones(scan.cast(), plan, attno, out, ok)
@@ -474,137 +259,30 @@ pub(crate) unsafe extern "C" fn sift_b3_zone_compile(
     jsonqual: *mut c_void,
     cx: *mut HostMemCtx,
 ) -> *mut c_void {
+    // SAFETY: caller passes valid heap, qual, and memory context pointers.
     unsafe {
         pg_rs_call_out(heap, ptr::null_mut(), |out, eb| {
             sift_rs_f1_zone_compile_quals(heap, indexqual.cast(), jsonqual.cast(), cx, out, eb)
         })
     }
 }
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_b3_zone_scan_table(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    g: *mut c_void,
-    rel: *mut HostRel,
-    quals: *const sift_abi::PgList,
-    snap: *mut sift_abi::HostSnap,
-    _skip: *const u64,
-    nskip: c_int,
-    stats: *mut c_void,
-    star: *mut c_void,
-    next_chunk: *const c_void,
-    chunk_arg: *mut c_void,
-) {
-    unsafe {
-        pg_result(rel, || {
-            sift_rs_f1_zone_scan_table(
-                spec.cast(),
-                g,
-                rel,
-                quals.cast(),
-                snap,
-                nskip,
-                stats.cast(),
-                star,
-                next_chunk,
-                chunk_arg,
-            )
-        });
-    }
-}
-#[allow(clippy::too_many_arguments)]
-pub(crate) unsafe extern "C" fn sift_b3_zone_scan_run(
-    spec: *const sift_abi::handles::SiftAggSpec,
-    g: *mut c_void,
-    _heap: *mut HostRel,
-    index: *mut HostRel,
-    keys: *const c_void,
-    nkeys: c_int,
-    snap: *mut sift_abi::HostSnap,
-    _skip: *const u64,
-    nskip: c_int,
-    router: *const c_void,
-    stats: *mut c_void,
-    star: *mut c_void,
-    next_chunk: *const c_void,
-    chunk_arg: *mut c_void,
-) {
-    unsafe {
-        pg_result(index, || {
-            sift_rs_f1_zone_scan_run(
-                spec.cast(),
-                g,
-                index,
-                keys,
-                nkeys,
-                snap,
-                nskip,
-                router,
-                stats.cast(),
-                star,
-                next_chunk,
-                chunk_arg,
-            )
-        });
-    }
-}
-pub(crate) unsafe extern "C" fn sift_b3_zone_scan_arms(
-    cohort: *mut c_void,
-    arms: *const c_void,
-    heap: *mut HostRel,
-    index: *mut HostRel,
-    keys: *const c_void,
-    nkeys: c_int,
-    snap: *mut sift_abi::HostSnap,
-) {
-    unsafe {
-        pg_result(index, || {
-            sift_rs_f1_zone_scan_arms(cohort, arms, heap, index, keys, nkeys, snap)
-        });
-    }
-}
 pub unsafe extern "C" fn sift_b3_f1_granules(
     base: *mut SiftAggSource,
     out: *mut SiftAggGranCountsC,
 ) {
+    // SAFETY: caller passes valid source and counts pointers.
     unsafe { pg_global::result(|| sift_rs_f1_granules(base.cast(), out)) };
 }
 pub unsafe extern "C" fn sift_b3_f1_close(base: *mut SiftAggSource) {
+    // SAFETY: caller passes valid source pointer.
     unsafe { pg_global::result(|| sift_rs_f1_close(base.cast())) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_b3_f1_owns_rel(relid: u32, is_table: bool) -> bool {
+    // SAFETY: checks whether F1 owns `relid`.
     unsafe {
         pg_global::call_out(false, |out, eb| {
             sift_rs_f1_owns_rel(relid, is_table, out, eb)
-        })
-    }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_b3_f1_schema(
-    relid: u32,
-    is_table: bool,
-    out: *mut SiftStoreSchemaC,
-) -> bool {
-    unsafe { pg_global::result_out(false, |ok| sift_rs_f1_schema(relid, is_table, out, ok)) }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_b3_f1_stats(
-    relid: u32,
-    is_table: bool,
-    out: *mut SiftStoreStatsC,
-) -> bool {
-    unsafe { pg_global::result_out(false, |ok| sift_rs_f1_stats(relid, is_table, out, ok)) }
-}
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_b3_f1_leaf_holds(
-    relid: u32,
-    is_table: bool,
-    att: c_int,
-    cls: c_int,
-) -> bool {
-    unsafe {
-        pg_global::result_out(false, |ok| {
-            sift_rs_f1_leaf_holds(relid, is_table, att, cls, ok)
         })
     }
 }

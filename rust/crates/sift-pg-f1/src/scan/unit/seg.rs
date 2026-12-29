@@ -1,5 +1,6 @@
 use super::*;
 use crate::scan::source::seg_nsb;
+use crate::scan::{status_of, try_res};
 unsafe fn table_allvisible_impl(
     src: *mut crate::abi::src::SiftColSourceC,
     seg: *mut sift_pg_col::host::types::SiftColSegmentC,
@@ -36,20 +37,17 @@ unsafe fn seg_exact_impl(
                 return Ok(false);
             }
             let mut dirty = false;
-            check_status(cseg_dirty_any_try(seg, 0, nsb, &mut dirty, err))?;
+            try_res(cseg_dirty_any_try(seg, 0, nsb, &mut dirty), err)?;
             return Ok(!dirty);
         }
         let keyed = cseg_keyed(seg_entry(seg));
         let mut pm = [0u64; SIFT_PAGEMASK_WORDS];
         for u in 0..nsb {
             let mut ok = false;
-            check_status(cseg_unit_pagemask_try(
-                seg,
-                u,
-                pm.as_mut_ptr(),
-                &mut ok,
+            try_res(
+                cseg_unit_pagemask_try(seg, u, pm.as_mut_ptr(), &mut ok),
                 err,
-            ))?;
+            )?;
             if !ok {
                 return Ok(false);
             }
@@ -73,7 +71,7 @@ unsafe fn seg_exact_impl(
             return Ok(false);
         }
         let mut dirty = false;
-        check_status(cseg_dirty_any_try(seg, 0, nsb, &mut dirty, err))?;
+        try_res(cseg_dirty_any_try(seg, 0, nsb, &mut dirty), err)?;
         Ok(!dirty)
     }
 }
@@ -103,7 +101,7 @@ unsafe fn units_allvisible_impl(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut pm = [0u64; SIFT_SUPER_MAX_FAN * SIFT_PAGEMASK_WORDS];
-        check_status(cseg_unit_pagemasks_try(seg, first, n, pm.as_mut_ptr(), err))?;
+        try_res(cseg_unit_pagemasks_try(seg, first, n, pm.as_mut_ptr()), err)?;
         let keyed = cseg_keyed(seg_entry(seg));
         for i in 0..n as usize {
             let m = pm.as_ptr().add(i * SIFT_PAGEMASK_WORDS);
@@ -169,7 +167,7 @@ pub(crate) unsafe fn col_super_take_impl(
             }
             jitter();
             let mut dirty = false;
-            check_status(cseg_dirty_any_try(seg, (*c).cur, n, &mut dirty, err))?;
+            try_res(cseg_dirty_any_try(seg, (*c).cur, n, &mut dirty), err)?;
             if dirty {
                 continue;
             }
@@ -373,7 +371,7 @@ pub unsafe fn sift_rs_col_unit_seg_count(
                 *out = false;
                 SiftStatus::Ok
             }
-            Ok(true) => cseg_dict_count_try((*cu).seg, col, op, c, rows, out, err),
+            Ok(true) => status_of(cseg_dict_count_try((*cu).seg, col, op, c, rows, out), err),
             Err(s) => s,
         }
     }
@@ -431,7 +429,7 @@ pub unsafe fn sift_rs_col_unit_seg_ktab(
             return SiftStatus::Ok;
         }
         let mut kt = ptr::null();
-        crate::try_status!(cseg_ktab_try((*cu).seg, col, &mut kt, err));
+        crate::try_status!(status_of(cseg_ktab_try((*cu).seg, col, &mut kt), err));
         if kt.is_null() {
             *out = ptr::null();
             return SiftStatus::Ok;
@@ -473,14 +471,10 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
             let mut entries = 0u32;
             let mut values = 0u32;
             let mut has = false;
-            check_status(cseg_gorder_info_try(
-                seg,
-                col,
-                &mut entries,
-                &mut values,
-                &mut has,
+            try_res(
+                cseg_gorder_info_try(seg, col, &mut entries, &mut values, &mut has),
                 err,
-            ))?;
+            )?;
             if !has || cseg_gorder_group(seg, col) >= 0 {
                 return Ok(false);
             }
@@ -504,13 +498,10 @@ pub(crate) unsafe fn sift_rs_col_unit_seg_range(
             let body = (|| -> Result<bool, SiftStatus> {
                 for u in 0..nsb {
                     let mut ok_pm = false;
-                    check_status(cseg_unit_pagemask_try(
-                        seg,
-                        u,
-                        pm.as_mut_ptr(),
-                        &mut ok_pm,
+                    try_res(
+                        cseg_unit_pagemask_try(seg, u, pm.as_mut_ptr(), &mut ok_pm),
                         err,
-                    ))?;
+                    )?;
                     let cov = if ok_pm {
                         if keyed {
                             col_range_allvisible_impl(

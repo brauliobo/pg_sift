@@ -15,7 +15,10 @@ pub unsafe fn sift_rs_col_gorder_str(
         let (j, v) = gorder_src(src, i);
         if j < src_field::<c_int>(src, CS_OFF_NSEG) {
             let seg = (*src_field::<*mut ColCursorC>(src, CS_OFF_SEG).add(j as usize)).seg;
-            return cseg_gorder_str_try(seg, gorder_slot(src, j, col), key as u32, len, out, err);
+            return status_of(
+                cseg_gorder_str_try(seg, gorder_slot(src, j, col), key as u32, len, out),
+                err,
+            );
         }
         let g = gorder_mem(src, j, v);
         *len = *(*g).len.add(key as usize);
@@ -38,7 +41,10 @@ pub unsafe fn sift_rs_col_gorder_strrank(
         let (j, v) = gorder_src(src, i);
         if j < src_field::<c_int>(src, CS_OFF_NSEG) {
             let seg = (*src_field::<*mut ColCursorC>(src, CS_OFF_SEG).add(j as usize)).seg;
-            return cseg_gorder_strrank_try(seg, gorder_slot(src, j, col), s, len, after, out, err);
+            return status_of(
+                cseg_gorder_strrank_try(seg, gorder_slot(src, j, col), s, len, after, out),
+                err,
+            );
         }
         let g = gorder_mem(src, j, v);
         let res = (|| -> Result<u32, SiftStatus> {
@@ -158,18 +164,12 @@ pub unsafe fn sift_rs_col_gorder_info(
             let slot = gorder_slot(src, j, col);
             if c.gends {
                 let (mut head, mut vtotal) = (0u32, 0u32);
-                return cseg_gorder_ends_try(
-                    c.seg,
-                    slot,
-                    entries,
-                    values,
-                    &mut head,
-                    &mut vtotal,
-                    out,
+                return status_of(
+                    cseg_gorder_ends_try(c.seg, slot, entries, values, &mut head, &mut vtotal, out),
                     err,
                 );
             }
-            return cseg_gorder_info_try(c.seg, slot, entries, values, out, err);
+            return status_of(cseg_gorder_info_try(c.seg, slot, entries, values, out), err);
         }
         let g = gorder_mem(src, j, v);
         *entries = (*g).n;
@@ -201,14 +201,8 @@ pub unsafe fn sift_rs_col_gorder_range(
                 return SiftStatus::Ok;
             }
             let gval = *((src as *const u8).add(CS_OFF_GPIN_VALS) as *const i64).add(v as usize);
-            return cseg_gorder_range_try(
-                c.seg,
-                gorder_slot(src, j, col),
-                gval,
-                vs,
-                ve,
-                ns,
-                ne,
+            return status_of(
+                cseg_gorder_range_try(c.seg, gorder_slot(src, j, col), gval, vs, ve, ns, ne),
                 err,
             );
         }
@@ -253,15 +247,8 @@ pub unsafe fn sift_rs_col_gorder_group_at(
     unsafe {
         let (j, _) = gorder_src(src, i);
         let seg = (*src_field::<*mut ColCursorC>(src, CS_OFF_SEG).add(j as usize)).seg;
-        cseg_gorder_group_at_try(
-            seg,
-            gorder_slot(src, j, col),
-            gi,
-            group,
-            vs,
-            ve,
-            ns,
-            ne,
+        status_of(
+            cseg_gorder_group_at_try(seg, gorder_slot(src, j, col), gi, group, vs, ve, ns, ne),
             err,
         )
     }
@@ -298,7 +285,10 @@ pub unsafe fn sift_rs_col_gorder_seek(
     unsafe {
         let g = match gorder_seg_slot(src, i, col) {
             Ok((seg, slot)) => {
-                return cseg_gorder_seek_try(seg, slot, vs, ve, key, after, keep, out, err);
+                return status_of(
+                    cseg_gorder_seek_try(seg, slot, vs, ve, key, after, keep, out),
+                    err,
+                );
             }
             Err(g) => g,
         };
@@ -348,8 +338,9 @@ pub unsafe fn sift_rs_col_gorder_before(
     unsafe {
         let g = match gorder_seg_slot(src, i, col) {
             Ok((seg, slot)) => {
-                return cseg_gorder_before_try(
-                    seg, slot, vs, ve, v, desc, clo, chi, memo, out, err,
+                return status_of(
+                    cseg_gorder_before_try(seg, slot, vs, ve, v, desc, clo, chi, memo, out),
+                    err,
                 );
             }
             Err(g) => g,
@@ -394,7 +385,10 @@ pub unsafe fn sift_rs_col_gorder_head(
         ptr::write(b.add(GORDBUF_OFF_STORED) as *mut bool, stored);
         if stored {
             let seg = (*src_field::<*mut ColCursorC>(src, CS_OFF_SEG).add(j as usize)).seg;
-            return cseg_gorder_fill_try(seg, gorder_slot(src, j, col), p, w, buf.cast(), err);
+            return status_of(
+                cseg_gorder_fill_try(seg, gorder_slot(src, j, col), p, w, buf.cast()),
+                err,
+            );
         }
         let g = gorder_mem(src, j, v);
         let at = (p / SIFT_CGORD_ROWS) * SIFT_CGORD_ROWS;
@@ -434,7 +428,7 @@ unsafe fn gorder_clean_impl(
         let mut dp = ptr::null_mut();
         check_status(palloc_try(nw.max(1) * size_of::<u64>(), &mut dp, err))?;
         let dirty = dp as *mut u64;
-        let st = cseg_dirty_units_try(seg, dirty, err);
+        let st = status_of(cseg_dirty_units_try(seg, dirty), err);
         let mut clean = true;
         if st == SiftStatus::Ok {
             for w in 0..nw {
@@ -577,16 +571,18 @@ pub unsafe fn sift_rs_col_gorder_exact(
                     jitter();
                     let gxcx = gexact_cx_impl(src, err)?;
                     if !keyed {
-                        check_status(cseg_unit_dead_try(
-                            seg,
-                            u,
-                            gxcx,
-                            &mut (*x).dead,
-                            &mut (*x).ndead,
-                            &mut room,
-                            &mut ok,
+                        try_res(
+                            cseg_unit_dead_try(
+                                seg,
+                                u,
+                                gxcx,
+                                &mut (*x).dead,
+                                &mut (*x).ndead,
+                                &mut room,
+                                &mut ok,
+                            ),
                             err,
-                        ))?;
+                        )?;
                     } else if !cseg_dead_fits(seg) {
                         ok = false;
                     } else {
@@ -595,22 +591,24 @@ pub unsafe fn sift_rs_col_gorder_exact(
                         check_status(palloc_try(nw.max(1) * size_of::<u64>(), &mut dp, err))?;
                         let dirty = dp as *mut u64;
                         let body = (|| -> Result<(), SiftStatus> {
-                            check_status(cseg_dirty_units_try(seg, dirty, err))?;
+                            try_res(cseg_dirty_units_try(seg, dirty), err)?;
                             for k in 0..nsb {
                                 if !ok {
                                     break;
                                 }
                                 if bit_test(dirty, k) {
-                                    check_status(cseg_unit_dead_try(
-                                        seg,
-                                        k,
-                                        gxcx,
-                                        &mut (*x).dead,
-                                        &mut (*x).ndead,
-                                        &mut room,
-                                        &mut ok,
+                                    try_res(
+                                        cseg_unit_dead_try(
+                                            seg,
+                                            k,
+                                            gxcx,
+                                            &mut (*x).dead,
+                                            &mut (*x).ndead,
+                                            &mut room,
+                                            &mut ok,
+                                        ),
                                         err,
-                                    ))?;
+                                    )?;
                                 }
                             }
                             Ok(())
@@ -692,7 +690,7 @@ unsafe fn unit_values(
         }
         let mut v = <SiftCUnitViewC as FromZeros>::new_zeroed();
         let mut ok_view = false;
-        check_status(cseg_unit_view_try(seg, u, &mut v, &mut ok_view, err))?;
+        try_res(cseg_unit_view_try(seg, u, &mut v, &mut ok_view), err)?;
         if !ok_view || v.keyed {
             return Ok(false);
         }

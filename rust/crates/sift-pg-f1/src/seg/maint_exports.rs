@@ -31,12 +31,7 @@ unsafe fn mark_dead_and_check(
 ) -> Result<(), SiftError> {
     unsafe {
         let sbidx = r.id - (*(*seg).hdr).sb_lo;
-        sift_pg_base::host_result!(sift_r3_mark_dirty_clear(
-            seg,
-            sbidx,
-            dead.as_ptr(),
-            dead.len() as i32
-        ))?;
+        sift_r3_mark_dirty_clear(seg, sbidx, dead.as_ptr(), dead.len() as i32)?;
         crate::pg::error::check_interrupts()
     }
 }
@@ -274,12 +269,7 @@ pub(crate) unsafe fn sift_rs_cseg_clear_rows(
         }
         if !dead.is_empty() {
             let sbidx = r.id - (*s.hdr).sb_lo;
-            sift_pg_base::host_result!(sift_r3_mark_dirty_clear(
-                seg,
-                sbidx,
-                dead.as_ptr(),
-                dead.len() as i32
-            ))?;
+            sift_r3_mark_dirty_clear(seg, sbidx, dead.as_ptr(), dead.len() as i32)?;
         }
         *out = dead.len() as i64;
         Ok(())
@@ -303,7 +293,7 @@ pub(crate) unsafe fn sift_rs_cseg_row_keys(
         } else {
             (*(*seg).sbdir.add(u as usize)).id
         };
-        host_result!(sift_r3_cunit_row_keys(&v, sb, rows, nrows, out))
+        sift_r3_cunit_row_keys(&v, sb, rows, nrows, out)
     }
 }
 pub unsafe fn sift_rs_cseg_find_live(

@@ -195,7 +195,7 @@ fn journal_step() -> Result<(), SiftError> {
         None
     });
     if let Some(steps) = hit {
-        unsafe { sift_pg_base::host_result!(super::host_b2::step_err(i64::from(steps))) }?;
+        unsafe { super::host_b2::step_err(i64::from(steps)) }?;
     }
     Ok(())
 }
@@ -211,19 +211,8 @@ pub(super) fn journals_open(
     j_out: &mut ScopeJournals,
 ) -> Result<bool, SiftError> {
     *j_out = ScopeJournals::empty(index, scope);
-    let mut c_count: i64 = Default::default();
-    let mut c_paths: i64 = Default::default();
-    let c_fact: u64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::host_b2::specs_info(
-            index.cast(),
-            i64::from(scope),
-            &mut c_count,
-            &mut c_paths,
-            &mut Default::default(),
-            output,
-            eb,
-        )
-    })?;
+    let (c_count, c_paths, _, c_fact) =
+        unsafe { super::host_b2::specs_info(index.cast(), i64::from(scope)) }?;
     let nscopes = c_count as c_int;
     let njournals = c_paths as usize;
     let fact_oid = c_fact as u32;
@@ -263,19 +252,9 @@ pub(super) fn journals_open(
     let loop_res = (|| -> Result<bool, SiftError> {
         for j in 0..njournals {
             journal_step()?;
-            let rc = sift_pg_base::guard::host_out(
-                super::host_b2::ResolvedHop::default(),
-                |output, eb| unsafe {
-                    super::host_b2::resolve_hop(
-                        heap.cast(),
-                        index.cast(),
-                        i64::from(scope),
-                        j as i64,
-                        output,
-                        eb,
-                    )
-                },
-            )?;
+            let rc = unsafe {
+                super::host_b2::resolve_hop(heap.cast(), index.cast(), i64::from(scope), j as i64)
+            }?;
             let rel = rc.relation;
             let btree = rc.btree as u32;
             let joid = rc.journal as u32;
@@ -540,22 +519,17 @@ pub(super) fn journals_changed(
             g.changed = &k[1];
             let mut tags = ptr::null_mut();
             if !keys.is_null() && j.skey[idx] != 0 {
-                let tc_tags = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
-                    super::host_b2::tags_make(
-                        idx as i64,
-                        i64::from(j.skey[idx]),
-                        if idx == 2 {
-                            (&g as *const GroupTagsCtx<'_>).cast_mut().cast()
-                        } else {
-                            keys.cast_mut().cast()
-                        },
-                        km,
-                        u64::from(nkeys),
-                        output,
-                        eb,
-                    )
-                })?;
-                tags = tc_tags;
+                tags = super::host_b2::tags_make(
+                    idx as i64,
+                    i64::from(j.skey[idx]),
+                    if idx == 2 {
+                        (&g as *const GroupTagsCtx<'_>).cast_mut().cast()
+                    } else {
+                        keys.cast_mut().cast()
+                    },
+                    km,
+                    u64::from(nkeys),
+                )?;
             }
             let cc_why: i32 = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
                 super::ffi::sift_sc_changed_by(
@@ -664,17 +638,7 @@ pub unsafe fn sift_rs_scope_two_paths(
     index: *mut HostRel,
     out: &mut bool,
 ) -> Result<(), SiftError> {
-    let c_joined: bool = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::host_b2::specs_info(
-            index.cast(),
-            -1,
-            &mut Default::default(),
-            &mut Default::default(),
-            output,
-            &mut Default::default(),
-            eb,
-        )
-    })?;
+    let (_, _, c_joined, _) = unsafe { super::host_b2::specs_info(index.cast(), -1) }?;
     *out = c_joined;
     Ok(())
 }
@@ -796,9 +760,7 @@ pub unsafe fn sift_rs_scope_journal_tagatt(
     index: *mut HostRel,
     out_att: &mut i16,
 ) -> Result<(), SiftError> {
-    let c_att: i64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::host_b2::tagatt(u64::from(owner), heap.cast(), index.cast(), output, eb)
-    })?;
+    let c_att = unsafe { super::host_b2::tagatt(u64::from(owner), heap.cast(), index.cast()) }?;
     *out_att = c_att as i16;
     Ok(())
 }

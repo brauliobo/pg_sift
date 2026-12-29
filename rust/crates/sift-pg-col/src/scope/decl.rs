@@ -269,22 +269,10 @@ pub unsafe fn sift_rs_scope_resolve(
     make: c_int,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut pc_count: i64 = Default::default();
-        let mut pc_owner: u64 = Default::default();
-        let pc_columnar: bool = sift_pg_base::guard::host_out(Default::default(), |output, eb| {
-            super::host_a3::resolve_precheck(
-                heap.cast(),
-                index,
-                sticky,
-                &mut pc_count,
-                &mut pc_owner,
-                output,
-                eb,
-            )
-        })?;
+        let (pc_count, pc_owner, is_col) =
+            super::host_a3::resolve_precheck(heap.cast(), index, sticky)?;
         let nscopes = pc_count as usize;
         let owner = pc_owner as u32;
-        let is_col = pc_columnar;
         let mut keep: Vec<u32> = Vec::new();
         let mut needs: Vec<JournalNeed> = Vec::new();
         let mut opened: Vec<*mut c_void> = Vec::new();
@@ -313,7 +301,7 @@ pub unsafe fn sift_rs_scope_resolve(
                         atts[2][1],
                     );
                     if dup >= 0 {
-                        host_result!(super::host_a3::check_dup_hop_err(spec, i64::from(dup)))?;
+                        super::host_a3::check_dup_hop_err(spec, i64::from(dup))?;
                     }
                     host_result!(super::host_a2::check_join_types(spec.cast(), &rels, &atts))?;
                 }
@@ -448,13 +436,9 @@ pub unsafe fn sift_rs_scope_resolve(
             sift_cpg_table_close(r.cast(), NO_LOCK);
         }
         work_res?;
-        host_result!(super::host_a3::sync_edges(
-            index,
-            keep.as_ptr().cast_mut().cast(),
-            keep.len() as u64
-        ))?;
+        super::host_a3::sync_edges(index, keep.as_ptr().cast_mut().cast(), keep.len() as u64)?;
         if nscopes > 0 && !sticky && is_col {
-            host_result!(super::host_a3::record_limits(index))?;
+            super::host_a3::record_limits(index)?;
         }
         Ok(())
     }
@@ -468,7 +452,7 @@ pub unsafe fn sift_rs_scope_alter(
         let mut has_stamp = false;
         unsafe { sift_rs_scope_stamp_key(index, &mut has_stamp) }?;
         if has_stamp {
-            unsafe { host_result!(super::host_a3::alter_check_major(index)) }?;
+            unsafe { super::host_a3::alter_check_major(index) }?;
         }
         unsafe { sift_rs_scope_resolve(heap, index, true, SIFT_JOURNAL_PLAIN) }?;
         unsafe { sift_rs_scope_journal_drop_unused() }?;
@@ -502,11 +486,8 @@ pub unsafe fn sift_rs_scope_coded(index: *mut HostRel, out: &mut bool) -> Result
     let n = specs_count(index)? as usize;
     let mut coded = false;
     for c in 0..n {
-        let mut tc_key_text: bool = Default::default();
-        let tc_member_text: bool =
-            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                super::host_a3::scope_text_columns(index, c as i64, &mut tc_key_text, output, eb)
-            })?;
+        let (tc_key_text, tc_member_text) =
+            unsafe { super::host_a3::scope_text_columns(index, c as i64) }?;
         if tc_key_text || tc_member_text {
             coded = true;
             break;
@@ -520,9 +501,7 @@ pub unsafe fn sift_rs_scope_stamp_key_of(
     ord: c_int,
     out: *mut bool,
 ) -> Result<(), SiftError> {
-    let c_stamp: bool = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::host_a3::stamp_key_of(index, i64::from(ord), output, eb)
-    })?;
+    let c_stamp = unsafe { super::host_a3::stamp_key_of(index, i64::from(ord)) }?;
     unsafe { *out = c_stamp };
     Ok(())
 }
@@ -533,11 +512,7 @@ pub unsafe fn sift_rs_scope_stamp_key(
     let n = specs_count(index)?;
     let mut any = false;
     for ord in 0..n {
-        let c_stamp: bool =
-            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                super::host_a3::stamp_key_of(index, i64::from(ord), output, eb)
-            })?;
-        if c_stamp {
+        if unsafe { super::host_a3::stamp_key_of(index, i64::from(ord)) }? {
             any = true;
             break;
         }
@@ -556,38 +531,20 @@ pub unsafe fn sift_rs_scope_leaves(
     let nsp = specs_count(index)?;
     let lim = max.min(SIFT_COL_MAX_COLS as c_int);
     if nsp > 0 && n_in + nsp > lim {
-        unsafe { host_result!(super::host_a3::check_max_cols_err(i64::from(lim))) }?;
+        unsafe { super::host_a3::check_max_cols_err(i64::from(lim)) }?;
     }
     let first = n_in;
     let mut n = n_in;
     for c in 0..nsp {
-        unsafe {
-            sift_pg_base::host_result!(super::host_a3::init_scope_leaf(
-                index,
-                defs,
-                i64::from(c),
-                i64::from(n)
-            ))
-        }?;
+        unsafe { super::host_a3::init_scope_leaf(index, defs, i64::from(c), i64::from(n)) }?;
         unsafe { *leaf.add(c as usize) = n };
         n += 1;
     }
     let cols = unsafe { crate::guard::opt_slice(defs.cast::<SiftColDef>(), n as usize) };
     let time = time_leaf(&cols[..first as usize]);
     for c in 0..(nsp as usize) {
-        let mut kc_has_cols: bool = Default::default();
-        let mut kc_attrs = core::ptr::null_mut();
-        let kc_count: u64 =
-            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                super::host_a3::scope_kept_data(
-                    index,
-                    c as i64,
-                    &mut kc_has_cols,
-                    &mut kc_attrs,
-                    output,
-                    &mut *eb,
-                )
-            })?;
+        let (kc_has_cols, kc_attrs, kc_count) =
+            unsafe { super::host_a3::scope_kept_data(index, c as i64) }?;
         let row = unsafe {
             core::slice::from_raw_parts_mut(kept_flat.add(c * SIFT_COL_MAX_COLS), cols.len())
         };
@@ -646,32 +603,18 @@ pub unsafe fn sift_rs_scope_pairs_multiset(
         unsafe { *out = tc_btree == 0 };
         return Ok(());
     }
-    let mut pc_relation = core::ptr::null_mut();
-    let mut pc_member: i64 = Default::default();
-    let pc_key: i64 = sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-        super::host_a3::pairs_multiset_index(
-            index,
-            spec.cast_mut().cast(),
-            &mut pc_relation,
-            &mut pc_member,
-            output,
-            eb,
-        )
-    })?;
-    let rel = pc_relation;
+    let (rel, pc_member, pc_key) =
+        unsafe { super::host_a3::pairs_multiset_index(index, spec.cast_mut().cast()) }?;
     let a = pc_member as i16;
     let b = pc_key as i16;
     let bt = recorded_btree(unsafe { sift_cpg_rel_oid(index) }, rel.cast(), a, b);
     unsafe { sift_cpg_table_close(rel.cast(), NO_LOCK) };
     let bt = bt?;
-    let mut uniq = false;
-    if bt != 0 {
-        let uc_unique: bool =
-            sift_pg_base::guard::host_out(Default::default(), |output, eb| unsafe {
-                super::host_a3::btree_unique(u64::from(bt), output, eb)
-            })?;
-        uniq = uc_unique;
-    }
+    let uniq = if bt != 0 {
+        unsafe { super::host_a3::btree_unique(u64::from(bt)) }?
+    } else {
+        false
+    };
     unsafe { *out = bt == 0 || !uniq };
     Ok(())
 }

@@ -4,6 +4,37 @@ use sift_abi::handles::{
     MinimalTupleData, ParamListInfoData, PlannedStmt, QueryCompletion, QueryEnvironment,
     SysScanDescData, TmIndexDeleteOp, XLogRecordBuffer,
 };
+
+unsafe extern "C" {
+    fn detoast_external_attr(
+        attr: *mut sift_abi::handles::Varlena,
+    ) -> *mut sift_abi::handles::Varlena;
+    fn heap_form_tuple(
+        tuple_desc: *mut sift_abi::PgTupleDesc,
+        values: *mut u64,
+        isnull: *mut bool,
+    ) -> *mut HeapTupleData;
+    fn heap_deform_tuple(
+        tuple: *mut HeapTupleData,
+        tuple_desc: *mut sift_abi::PgTupleDesc,
+        values: *mut u64,
+        isnull: *mut bool,
+    );
+    fn RelationGetIndexAttrBitmap(
+        relation: *mut sift_abi::HostRel,
+        attr_kind: i32,
+    ) -> *mut sift_abi::PgBitmapset;
+    fn construct_array_builtin(elems: *mut u64, nelems: i32, elmtype: u32) -> *mut u8;
+}
+
+pg_try! {
+    end_scan(sysscandesc: *mut SysScanDescData) => sift_pg_base::pg::externs::systable_endscan(sysscandesc);
+    detoast_external(in_datum: usize) -> usize => detoast_external_attr(in_datum as *mut sift_abi::handles::Varlena) as usize;
+    form_tuple(in_descriptor: *mut sift_abi::PgTupleDesc, in_values: *mut u64, in_nulls: *mut bool) -> *mut HeapTupleData => heap_form_tuple(in_descriptor, in_values, in_nulls);
+    deform_tuple(in_descriptor: *mut sift_abi::PgTupleDesc, in_tuple: *mut HeapTupleData, in_values: *mut u64, in_nulls: *mut bool) => heap_deform_tuple(in_tuple, in_descriptor, in_values, in_nulls);
+    identity_attrs(in_relation: *mut sift_abi::HostRel) -> *mut sift_abi::PgBitmapset => RelationGetIndexAttrBitmap(in_relation, 2);
+    names_array(in_values: *mut u64, in_number: i32) -> usize => construct_array_builtin(in_values, in_number, 25) as usize;
+}
 sift_pg_base::pg_extern! {
     pub fn sift_table_pg_index_delete_info(in_relation: *mut sift_abi::HostRel, tm_indexdeleteop: *mut TmIndexDeleteOp, out_visibility: *mut *mut GlobalVisState, out_count: *mut i32);
 }
@@ -16,11 +47,7 @@ sift_pg_base::pg_status! {
     pub fn sift_table_pg_delete_tuple(in_relation: *mut sift_abi::HostRel, in_tuple: *mut HeapTupleData);
     pub fn sift_table_pg_insert_option(in_relation: *mut sift_abi::HostRel, in_str: *mut core::ffi::c_char, in_str2: *mut core::ffi::c_char, in_oid: u32);
     pub fn sift_table_pg_slot_attrs(in_slot: *mut sift_abi::HostSlot, out_natts: *mut i32, out_values: *mut *mut u64, out_nulls: *mut *mut bool, out_desc: *mut *mut sift_abi::PgTupleDesc);
-    pub fn sift_table_pg_detoast_external(in_datum: usize, out_value: *mut usize);
     pub fn sift_table_pg_minimal_tuple(in_relation: *mut sift_abi::HostRel, in_slot: *mut sift_abi::HostSlot, in_values: *mut u64, out_ok: *mut bool, out_tuple: *mut *mut MinimalTupleData);
-    pub fn sift_table_pg_form_tuple(in_descriptor: *mut sift_abi::PgTupleDesc, in_values: *mut u64, in_nulls: *mut bool, out_value: *mut *mut HeapTupleData);
-    pub fn sift_table_pg_deform_tuple(in_descriptor: *mut sift_abi::PgTupleDesc, in_tuple: *mut HeapTupleData, in_values: *mut u64, in_nulls: *mut bool);
-    pub fn sift_table_pg_identity_attrs(in_relation: *mut sift_abi::HostRel, out_value: *mut *mut sift_abi::PgBitmapset);
     pub fn sift_table_pg_read_trigger(in_fc: *mut sift_abi::HostCallInfo, in_bool: bool, out_old_id: *mut u32, out_new_id: *mut u32, out_updated: *mut bool, out_tuple: *mut *mut HeapTupleData);
     pub fn sift_table_pg_publication(in_relation: *mut sift_abi::HostRel, out_ok: *mut bool, out_published: *mut bool, out_xid: *mut u64);
     pub fn sift_table_pg_slot_decodes(out_value: *mut bool);
@@ -28,7 +55,6 @@ sift_pg_base::pg_status! {
     pub fn sift_table_pg_enqueue_change(logicaldecodingcontext: *mut LogicalDecodingContext, xlogrecordbuffer: *mut XLogRecordBuffer, in_number: i32);
     pub fn sift_table_pg_damaged_change(xlogrecordbuffer: *mut XLogRecordBuffer, in_number: u32);
     pub fn sift_table_pg_parse_integer(in_str: *mut core::ffi::c_char, in_number: i32, out_ok: *mut bool, out_value: *mut i32, out_hint: *mut *mut core::ffi::c_char);
-    pub fn sift_table_pg_names_array(in_values: *mut u64, in_number: i32, out_value: *mut usize);
     pub fn sift_table_pg_text_datum(in_str: *mut core::ffi::c_char, out_value: *mut usize);
     pub fn sift_table_pg_primary_key(in_relation: *mut sift_abi::HostRel, out_attnum: *mut i16, out_natts: *mut i32);
     pub fn sift_table_pg_option_names(in_fc: *mut sift_abi::HostCallInfo, in_relation: *mut sift_abi::HostRel, out_names: *mut *mut u64, out_count: *mut i32);
@@ -65,12 +91,6 @@ pg_call!(config_next(
     name: *mut core::ffi::c_char,
     value: *mut core::ffi::c_char
 } => sift_table_pg_config_next);
-#[inline]
-pub fn end_scan(sysscandesc: *mut SysScanDescData) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::systable_endscan(sysscandesc))
-    }
-}
 pg_call!(delete_tuple(in_relation: *mut sift_abi::HostRel, in_tuple: *mut HeapTupleData) => sift_table_pg_delete_tuple);
 pg_call!(insert_option(
     in_relation: *mut sift_abi::HostRel,
@@ -86,24 +106,11 @@ pg_call!(slot_attrs(
     nulls: *mut bool,
     desc: *mut sift_abi::PgTupleDesc
 } => sift_table_pg_slot_attrs);
-pg_call!(detoast_external(in_datum: usize) -> usize => sift_table_pg_detoast_external);
 pg_call!(minimal_tuple(
     in_relation: *mut sift_abi::HostRel,
     in_slot: *mut sift_abi::HostSlot,
     in_values: *mut u64
 ) -> MinimalTuple { ok: bool, tuple: *mut MinimalTupleData } => sift_table_pg_minimal_tuple);
-pg_call!(form_tuple(
-    in_descriptor: *mut sift_abi::PgTupleDesc,
-    in_values: *mut u64,
-    in_nulls: *mut bool
-) -> *mut HeapTupleData => sift_table_pg_form_tuple);
-pg_call!(deform_tuple(
-    in_descriptor: *mut sift_abi::PgTupleDesc,
-    in_tuple: *mut HeapTupleData,
-    in_values: *mut u64,
-    in_nulls: *mut bool
-) => sift_table_pg_deform_tuple);
-pg_call!(identity_attrs(in_relation: *mut sift_abi::HostRel) -> *mut sift_abi::PgBitmapset => sift_table_pg_identity_attrs);
 pg_call!(read_trigger(
     in_fc: *mut sift_abi::HostCallInfo,
     in_bool: bool
@@ -133,7 +140,6 @@ pg_call!(parse_integer(
     in_str: *mut core::ffi::c_char,
     in_number: i32
 ) -> ParseInteger { ok: bool, value: i32, hint: *mut core::ffi::c_char } => sift_table_pg_parse_integer);
-pg_call!(names_array(in_values: *mut u64, in_number: i32) -> usize => sift_table_pg_names_array);
 pg_call!(text_datum(in_str: *mut core::ffi::c_char) -> usize => sift_table_pg_text_datum);
 pg_call!(primary_key(
     in_relation: *mut sift_abi::HostRel

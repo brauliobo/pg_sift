@@ -1,4 +1,5 @@
 use super::*;
+use crate::scan::try_res;
 use sift_abi::handles::SiftMetaPageData;
 pub unsafe fn sift_rs_col_check_access(
     heap: *mut sift_abi::HostRel,
@@ -528,7 +529,7 @@ pub unsafe extern "C" fn sift_rs_col_sel_all(
             } else if !(*cu).live.is_null() {
                 ptr::copy_nonoverlapping((*cu).live, (*sel).bits, (*sel).nwords as usize);
             } else {
-                check_status(cseg_live_try((*cu).seg, (*cu).u, (*sel).bits, &mut *err))?;
+                try_res(cseg_live_try((*cu).seg, (*cu).u, (*sel).bits), &mut *err)?;
             }
             (*sel).count = bits_count((*sel).bits, (*sel).nwords);
             Ok(())

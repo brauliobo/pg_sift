@@ -159,15 +159,17 @@ pub unsafe fn sift_rs_col_read_text(
                 if !(!c.nulls.is_null() && bit_test(c.nulls, k)) {
                     let code = *c.codes.add(k as usize);
                     if lazy {
-                        check_status(cseg_dict_get_try(
-                            (*cu).seg,
-                            col,
-                            code,
-                            &mut slen,
-                            buf.as_mut_ptr() as *mut c_char,
-                            &mut s,
+                        try_res(
+                            cseg_dict_get_try(
+                                (*cu).seg,
+                                col,
+                                code,
+                                &mut slen,
+                                buf.as_mut_ptr() as *mut c_char,
+                                &mut s,
+                            ),
                             err,
-                        ))?;
+                        )?;
                     } else {
                         let d = &*c.dict;
                         let o0 = *d.off.add(code as usize);
@@ -328,13 +330,10 @@ pub(crate) unsafe fn sift_rs_col_read_lane(
             if lane == SIFT_COLL_CODE {
                 let mut lazy_ok = false;
                 if !(*cu).seg.is_null() && !unit_inline_impl(cu, col, err)? {
-                    check_status(cseg_dict_view_lazy_try(
-                        (*cu).seg,
-                        col,
-                        &mut (*info).dict,
-                        &mut lazy_ok,
+                    try_res(
+                        cseg_dict_view_lazy_try((*cu).seg, col, &mut (*info).dict, &mut lazy_ok),
                         err,
-                    ))?;
+                    )?;
                 }
                 if lazy_ok {
                     (*info).dict.id = dict_id_impl(cu, col);

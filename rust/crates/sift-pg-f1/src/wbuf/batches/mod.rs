@@ -1,5 +1,4 @@
 use crate::abi::ws::{sift_r3_mcxt_delete, sift_r3_mcxt_switch};
-use crate::common::host_out;
 use crate::common::{err_from_buf, pg_alloc_aligned as pg_alloc};
 use crate::common::{pg_free, pg_realloc};
 use crate::core::SiftColBatchC;
@@ -28,7 +27,6 @@ use sift_abi::ffi::{CItemPointerData, CRelFileLocator};
 use sift_abi::pg::{BLCKSZ, INVALID_BLOCK_NUMBER};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 const SET_XOPEN: usize = 16;
 const BATCH_SETS: usize = 4;
@@ -476,9 +474,7 @@ fn set_fill(s: &mut BatchSetC, r: &mut SiftCWbufReaderC, f: &Fresh) -> Result<bo
                 }
                 bp
             } else {
-                let bp: *mut SiftColBatchC = host_out(ptr::null_mut(), |output, err| {
-                    cbatch_create_try(s.cx, s.schema, output, err)
-                })?;
+                let bp = cbatch_create_try(s.cx, s.schema)?;
                 cbatch_reset_try(bp, sb)?;
                 if s.n == s.cap {
                     let new_cap = if s.cap > 0 { 2 * s.cap } else { 8 };
@@ -508,7 +504,7 @@ fn set_fill(s: &mut BatchSetC, r: &mut SiftCWbufReaderC, f: &Fresh) -> Result<bo
                 len: h.len as usize,
             };
             wbuf_decode_row_impl(r, &rec, &mut row)?;
-            host_result!(cbatch_add_try(b, &row))?;
+            cbatch_add_try(b, &row)?;
         }
         Ok(true)
     }

@@ -340,11 +340,8 @@ unsafe fn gkept_context(err: &mut SiftErrBuf) -> Result<*mut HostMemCtx, SiftSta
     unsafe {
         let mut cxt = GKEPT_CXT.load(Ordering::Relaxed);
         if cxt.is_null() {
-            check_status(cache_create_context_try(
-                c"sift cache write buffer orders".as_ptr(),
-                &mut cxt,
-                err,
-            ))?;
+            cxt = cache_create_context_try(c"sift cache write buffer orders".as_ptr())
+                .map_err(|e| crate::scan::err_to_status(e, err))?;
             GKEPT_CXT.store(cxt, Ordering::Relaxed);
             gkept_register();
         }

@@ -7,7 +7,6 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -120,10 +119,7 @@ fn dead_put(key: DeadUnitKey, stamp: u32, dead: &[u64]) -> Result<(), SiftError>
         if !sift_cache_room(need_bytes) {
             return Ok(());
         }
-        let mut cx = ptr::null_mut();
-        let dst: *mut u64 = host_out(ptr::null_mut(), |output, err| {
-            sift_r3_dead_entry_alloc(parent_cx, dead.len() as u32, &mut cx, output, err)
-        })?;
+        let (cx, dst) = sift_r3_dead_entry_alloc(parent_cx, dead.len() as u32)?;
         sift_pg_base::guard::write_slice(dst, dead.as_ref());
         let tick = crate::host::sift_cache_tick();
         let mut guard = DEAD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
@@ -246,7 +242,7 @@ pub(crate) unsafe fn cseg_unit_dead_impl(
                 ptr::null_mut()
             };
             if nd > 0 {
-                host_result!(sift_r3_cunit_row_keys(&v, sb, ords.as_ptr(), nd, dst))?;
+                sift_r3_cunit_row_keys(&v, sb, ords.as_ptr(), nd, dst)?;
             }
             if !scan_bound {
                 let slice = if nd > 0 {

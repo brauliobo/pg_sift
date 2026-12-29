@@ -616,8 +616,6 @@ SiftStatus sift_table_pg_copy_alter(AlterTableStmt *altertablestmt, List *in_lis
 		as->cmds = in_list;
 		*out_value = as;
 	); }
-SiftStatus sift_table_pg_def_bool(DefElem *defelem, bool *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = defGetBoolean(defelem)); }
-SiftStatus sift_table_pg_def_int(DefElem *defelem, int32 *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = defGetInt32(defelem)); }
 void sift_table_pg_event_trigger(FunctionCallInfo in_fc, bool *out_ok, Node **out_tree, const char **out_event) {
 	EventTriggerData *ev = CALLED_AS_EVENT_TRIGGER(in_fc) ? (EventTriggerData *)(in_fc)->context : NULL;
 	*out_tree = ev ? ev->parsetree : NULL;
@@ -693,7 +691,6 @@ SiftStatus sift_table_pg_slot_attrs(TupleTableSlot *in_slot, int *out_natts, Dat
 		*out_desc = sl->tts_tupleDescriptor;
 		*out_natts = sl->tts_tupleDescriptor->natts;
 	); }
-SiftStatus sift_table_pg_detoast_external(Datum in_datum, Datum *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = PointerGetDatum(detoast_external_attr((struct varlena *)DatumGetPointer(in_datum)))); }
 SiftStatus sift_table_pg_minimal_tuple(Relation in_relation, TupleTableSlot *in_slot, Datum *in_values, bool *out_ok, MinimalTuple *out_tuple, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		bool sf = false;
 		TupleTableSlot *sl = in_slot;
@@ -709,9 +706,6 @@ SiftStatus sift_table_pg_minimal_tuple(Relation in_relation, TupleTableSlot *in_
 			*out_tuple = ExecFetchSlotMinimalTuple(sl, &sf);
 		*out_ok = sf;
 	); }
-SiftStatus sift_table_pg_form_tuple(TupleDesc in_descriptor, Datum *in_values, bool *in_nulls, HeapTuple *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = heap_form_tuple(in_descriptor, in_values, in_nulls)); }
-SiftStatus sift_table_pg_deform_tuple(TupleDesc in_descriptor, HeapTuple in_tuple, Datum *in_values, bool *in_nulls, SiftErrBuf *err) { SIFT_LEAF_TRY(heap_deform_tuple(in_tuple, in_descriptor, in_values, in_nulls)); }
-SiftStatus sift_table_pg_identity_attrs(Relation in_relation, Bitmapset **out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = RelationGetIndexAttrBitmap(in_relation, INDEX_ATTR_BITMAP_IDENTITY_KEY)); }
 SiftStatus sift_table_pg_parse_integer(const char *in_str, int in_number, bool *out_ok, int *out_value, const char **out_hint, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		int x = 0;
 		const char *hm = NULL;
@@ -721,7 +715,6 @@ SiftStatus sift_table_pg_parse_integer(const char *in_str, int in_number, bool *
 		*out_hint = (void *)hm;
 		*out_ok = ok;
 	); }
-SiftStatus sift_table_pg_names_array(Datum *in_values, int in_number, Datum *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = PointerGetDatum(construct_array_builtin(in_values, in_number, TEXTOID))); }
 SiftStatus sift_table_pg_text_datum(const char *in_str, Datum *out_value, SiftErrBuf *err) { SIFT_LEAF_TRY(*out_value = CStringGetTextDatum(in_str)); }
 SiftStatus sift_table_pg_primary_key(Relation in_relation, AttrNumber *out_attnum, int *out_natts, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Relation rel = in_relation;

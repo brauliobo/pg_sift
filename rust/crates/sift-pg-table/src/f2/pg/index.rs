@@ -1,8 +1,13 @@
 use super::{SiftErrBuf, SiftError, SiftStatus, c_void};
 use sift_abi::handles::{Expr, HeapTupleData, MinimalTupleData, TableScanDescData, Var};
+use sift_pg_base::pg::server as pg_server;
+
+pg_try! {
+    drop_slot(in_slot: *mut sift_abi::HostSlot) => pg_server::ExecDropSingleTupleTableSlot(in_slot);
+    relation_release(in_relation: *mut sift_abi::HostRel) => sift_pg_base::pg::externs::RelationClose(in_relation);
+    numeric_key(in_datum: usize, in_number: i32) -> i64 => sift_pg_col::types::sift_col_numeric_key(in_number, in_datum, 0);
+}
 sift_pg_base::pg_status! {
-    #[link_name = "sift_pg_exec_drop_slot"]
-    pub fn sift_table_pg_drop_slot(in_slot: *mut sift_abi::HostSlot);
     pub fn sift_table_pg_result_row(in_fc: *mut sift_abi::HostCallInfo, in_values: *mut u64, in_nulls: *mut bool, out_value: *mut usize);
     pub fn sift_table_pg_split_names(in_str: *mut core::ffi::c_char, out_ok: *mut bool, out_names: *mut *mut sift_abi::PgList);
     pub fn sift_table_pg_less_operator(in_oid: u32, out_value: *mut u32);
@@ -16,14 +21,12 @@ sift_pg_base::pg_status! {
     pub fn sift_table_pg_relation_get(in_oid: u32, out_value: *mut *mut sift_abi::HostRel);
     pub fn sift_table_pg_column_expr(in_relation: *mut sift_abi::HostRel, in_number: i32, out_variable: *mut *mut Var, out_expression: *mut *mut Expr);
     pub fn sift_table_pg_wide_type(in_oid: u32, out_value: *mut bool);
-    pub fn sift_table_pg_numeric_key(in_datum: usize, in_number: i32, out_value: *mut i64);
     pub fn sift_table_pg_packed_data(in_datum: usize, out_data: *mut *mut core::ffi::c_char, out_length: *mut usize);
     pub fn sift_table_pg_packed_value(in_datum: usize, out_data: *mut *mut core::ffi::c_char, out_length: *mut usize);
     pub fn sift_table_pg_finite_key(in_datum: usize, in_number: i32, out_ok: *mut bool, out_key: *mut i64);
     pub fn sift_table_pg_distinct_stats(in_oid: u32, in_int16: i16, out_ok: *mut bool, out_distinct: *mut f64);
     pub fn sift_table_pg_bitmap_next(in_scan: *mut TableScanDescData, offsetnumber: *mut u16, out_ok: *mut bool, out_block: *mut u32, out_lossy: *mut bool, out_recheck: *mut bool, out_count: *mut i32);
 }
-pg_call!(drop_slot(in_slot: *mut sift_abi::HostSlot) => sift_table_pg_drop_slot);
 pg_call!(result_row(
     in_fc: *mut sift_abi::HostCallInfo,
     in_values: *mut u64,
@@ -49,13 +52,8 @@ pg_call!(virtual_minimal(
 pg_call!(virtual_clear(in_slot: *mut sift_abi::HostSlot) => sift_table_pg_virtual_clear);
 pg_call!(relation_get(in_oid: u32) -> *mut sift_abi::HostRel => sift_table_pg_relation_get);
 #[inline]
-pub fn relation_release(in_relation: *mut sift_abi::HostRel) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::pg::pg_try_call(|| sift_pg_base::pg::externs::RelationClose(in_relation))
-    }
-}
-#[inline]
 pub fn chunk_context(in_arg: *mut c_void) -> Result<*mut c_void, SiftError> {
+    // SAFETY: `sift_r3_host_mcxt_chunk_ctx` returns the chunk memory context for `in_arg`.
     Ok(unsafe { sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(in_arg.cast()).cast() })
 }
 pg_call!(column_expr(
@@ -63,7 +61,6 @@ pg_call!(column_expr(
     in_number: i32
 ) -> ColumnExpr { variable: *mut Var, expression: *mut Expr } => sift_table_pg_column_expr);
 pg_call!(wide_type(in_oid: u32) -> bool => sift_table_pg_wide_type);
-pg_call!(numeric_key(in_datum: usize, in_number: i32) -> i64 => sift_table_pg_numeric_key);
 pg_call!(packed_data(
     in_datum: usize
 ) -> PackedData { data: *mut core::ffi::c_char, length: usize } => sift_table_pg_packed_data);
