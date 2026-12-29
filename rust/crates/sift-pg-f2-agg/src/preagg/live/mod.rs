@@ -287,7 +287,9 @@ pub struct CLivePartBind {
 #[derive(Copy, Clone, Debug)]
 pub struct CLivePreagg {
     pub spec: *const CSiftAggSpec,
-    pub _pad0: [u8; 640],
+    pub _pad0: [u8; 624],
+    pub pcx: *mut sift_abi::HostMemCtx,
+    pub _pcx_alt: *mut sift_abi::HostMemCtx,
     pub gcx: *mut c_void,
     pub pb: CLivePartBind,
     pub _pad1: [u8; 5296],
@@ -312,10 +314,79 @@ const _: () = {
     assert!(offset_of!(CLivePartBind, reads) == 1648);
     assert!(offset_of!(CLivePartBind, has_cond_stream) == 5256);
     assert!(size_of::<CLivePreagg>() == 27152);
+    assert!(offset_of!(CLivePreagg, pcx) == 632);
     assert!(offset_of!(CLivePreagg, gcx) == 648);
     assert!(offset_of!(CLivePreagg, pb) == 656);
     assert!(offset_of!(CLivePreagg, stored) == 11240);
 };
+/// Append an unseen string to a part-scoped `CSiftKeyDict` in `alloc_cx`, returning its new code.
+pub(crate) unsafe fn extend_key_dict(
+    kd: &mut CSiftKeyDict,
+    val: &[u8],
+    alloc_cx: *mut sift_abi::HostMemCtx,
+) -> Option<i64> {
+    if alloc_cx.is_null() || kd.d.off.is_null() || kd.d.bytes.is_null() {
+        return None;
+    }
+    unsafe {
+        let old_n = kd.d.n as usize;
+        if old_n >= (u32::MAX as usize) - 1 {
+            return None;
+        }
+        let old_blen = *kd.d.off.add(old_n) as usize;
+        let new_blen = old_blen.checked_add(val.len())?;
+        if new_blen > (u32::MAX as usize) {
+            return None;
+        }
+        let new_off = crate::common::host_alloc_in(alloc_cx, (old_n + 2) * size_of::<u32>(), 4, false)
+            .cast::<u32>();
+        if new_off.is_null() {
+            return None;
+        }
+        let new_bytes = crate::common::host_alloc_in(alloc_cx, new_blen.max(1), 1, false)
+            .cast::<u8>();
+        if new_bytes.is_null() {
+            return None;
+        }
+        ptr::copy_nonoverlapping(kd.d.off, new_off, old_n + 1);
+        *new_off.add(old_n + 1) = new_blen as u32;
+        if old_blen > 0 {
+            ptr::copy_nonoverlapping(kd.d.bytes.cast::<u8>(), new_bytes, old_blen);
+        }
+        if !val.is_empty() {
+            ptr::copy_nonoverlapping(val.as_ptr(), new_bytes.add(old_blen), val.len());
+        }
+        kd.d.off = new_off;
+        kd.d.bytes = new_bytes.cast();
+        kd.d.n = (old_n + 1) as u32;
+        Some(old_n as i64)
+    }
+}
+/// Append a single patched i64 distinct value to `gran.dist` and populate `rref`.
+pub(crate) unsafe fn append_patched_i64_dist(
+    gran: &mut CLiveGran,
+    rref: &mut CLiveDistRef,
+    val: i64,
+    err: *mut SiftErrBuf,
+) {
+    let mut buf = [0u8; 9];
+    buf[..8].copy_from_slice(&val.to_ne_bytes());
+    buf[8] = 1;
+    *rref = CLiveDistRef {
+        off: gran.dist.len as u32,
+        len: 9,
+        mode: SIFT_PDIST_I64_LIST | SIFT_PDIST_PATCHED,
+        count: 1,
+    };
+    unsafe {
+        sift_pg_f2_storage::storage::abi::granule_gp::sift_r3_part_buf_append(
+            ptr::addr_of_mut!(gran.dist).cast(),
+            buf.as_ptr().cast(),
+            9,
+            err,
+        );
+    }
+}
 #[inline]
 pub(crate) const fn patch_kind(flags: u8) -> u8 {
     (flags & SIFT_CDCOL_KIND_MASK) >> 1

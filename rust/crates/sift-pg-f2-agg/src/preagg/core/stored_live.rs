@@ -152,13 +152,13 @@ unsafe fn dv_gran_matches(
     }
     dv_masks_equal(u32::from(bn), &bm, u32::from(dn), &dm)
 }
-pub(super) unsafe fn prior_cd_for_offer(
-    pa: *const CSiftAggPreagg,
+pub(crate) unsafe fn prior_cd_for_offer_stored(
+    stored: *const super::abi::CSiftPreaggStored,
     o: *const CSiftF2GranOffer,
     applied: [u64; 3],
     err: *mut SiftErrBuf,
-) -> *mut c_void {
-    if applied[2] == 0 {
+) -> *mut sift_abi::handles::SiftColDeltaPartMap {
+    if applied[2] == 0 || stored.is_null() {
         return ptr::null_mut();
     }
     unsafe {
@@ -190,7 +190,7 @@ pub(super) unsafe fn prior_cd_for_offer(
             let plist = &*pl.partlists.add(k);
             for j in 0..(plist.nparts.max(0) as usize) {
                 if (*plist.parts.add(j)).part_gen == desc.part_gen {
-                    let mut out: *mut c_void = ptr::null_mut();
+                    let mut out: *mut sift_abi::handles::SiftColDeltaPartMap = ptr::null_mut();
                     let dg = [
                         applied[0],
                         applied[1],
@@ -205,7 +205,7 @@ pub(super) unsafe fn prior_cd_for_offer(
                         35,
                         ptr::addr_of_mut!(out).cast(),
                         or.rel.cast(),
-                        ptr::addr_of!((*pa).stored).cast_mut().cast(),
+                        stored.cast_mut().cast(),
                         dg.as_ptr().cast_mut().cast(),
                         (tail.cast_mut().cast::<c_void>()) as usize as u64,
                         u1,
@@ -217,6 +217,14 @@ pub(super) unsafe fn prior_cd_for_offer(
         }
         ptr::null_mut()
     }
+}
+pub(super) unsafe fn prior_cd_for_offer(
+    pa: *const CSiftAggPreagg,
+    o: *const CSiftF2GranOffer,
+    applied: [u64; 3],
+    err: *mut SiftErrBuf,
+) -> *mut c_void {
+    unsafe { prior_cd_for_offer_stored(ptr::addr_of!((*pa).stored), o, applied, err).cast() }
 }
 unsafe fn adjust_part(
     pa: *mut CSiftAggPreagg,

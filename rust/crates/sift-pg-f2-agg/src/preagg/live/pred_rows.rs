@@ -410,7 +410,9 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                                 view_buf.as_ptr().cast(),
                                 ptr::from_ref(cd),
                                 par.pb.dict.as_ptr(),
-                                ptr::from_mut(target).cast(),
+                                par.pcx,
+                                reads.dist,
+                                ptr::from_mut(target),
                                 &mut ccap,
                                 irow,
                                 &mut ok,
@@ -428,7 +430,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
                     } else {
                         for &irow in insert_buf.iter().take(ni as usize) {
                             if !append_live_row(
-                                par,
+                                &mut *pa,
                                 or,
                                 view_buf.as_ptr().cast(),
                                 cd,

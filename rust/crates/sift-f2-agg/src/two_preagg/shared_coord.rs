@@ -425,8 +425,10 @@ pub fn decide_granule_step(
 
     let can_partial_cov =
         inp.deferred_stream && inp.has_cov && !inp.any_partial && narms <= 32 && inp.any_data_rej;
+    let per_gran_rej =
+        inp.any_data_rej && (can_partial_cov || !inp.deferred_stream || n_ok == 0);
 
-    if !can_partial_cov
+    if !per_gran_rej
         && (inp.any_data_rej || (n_ok > 0 && n_ok < n_active))
         && inp.has_cov
         && inp.allow_bail_all

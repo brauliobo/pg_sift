@@ -639,6 +639,150 @@ pub unsafe fn resolve_key_kind(ctx: &CTwoPreaggCtx, i: usize) -> (Option<&CSiftT
         (key, kind)
     }
 }
+unsafe fn two_used_dim_mask(ctx: &CTwoPreaggCtx) -> u32 {
+    unsafe {
+        let pb = &ctx.pb;
+        let u = &*ctx.u;
+        if pb.nn_check_cube >= 0 || pb.comp_cube >= 0 {
+            return u32::MAX;
+        }
+        let mut dmask = 0u32;
+        let mut mark = |d: c_int| {
+            if (0..32).contains(&d) {
+                dmask |= 1u32 << (d as u32);
+            }
+        };
+        mark(pb.key_dim);
+        for c in 0..(u.nel.max(0) as usize).min(pb.cdim.len()) {
+            mark(pb.cdim[c]);
+        }
+        mark(pb.pbind.nf_dim);
+        for &d in &pb.attr_dim {
+            mark(d);
+        }
+        if !ctx.plan.is_null() {
+            for j in 0..((*ctx.plan).naggs.max(0) as usize).min(pb.dist.len()) {
+                if pb.dist_mode[j] == TWO_DIST_SRC_DIM {
+                    mark(pb.dist[j]);
+                }
+            }
+        }
+        for &d in &pb.spine_attr_dim {
+            mark(d);
+        }
+        for i in 0..(ctx.sp.njattr.max(0) as usize).min(pb.jattr_dim.len()) {
+            mark(pb.jattr_dim[i]);
+        }
+        for lk in &pb.lookup {
+            mark(lk.dim);
+        }
+        mark(pb.entity_key.dim);
+        crate::map::bound::cd::cd_mark_eb_dims(&pb.eb, u.ps.npred, &mut mark);
+        dmask
+    }
+}
+unsafe fn two_cd_filter_rs(
+    ctx: &CTwoPreaggCtx,
+    o: *const CSiftF2GranOffer,
+    cd: *const CSiftPreaggCubeDesc,
+    reads: &crate::preagg::core::CSiftPreaggReads,
+    att_bloom_out: &mut u64,
+    inputs_out: &mut *const sift_abi::PgBitmapset,
+    err: *mut sift_abi::SiftErrBuf,
+) {
+    unsafe {
+        let stored = ctx.pb.stored;
+        if stored.is_null() {
+            *att_bloom_out = 0;
+            *inputs_out = ptr::null();
+            return;
+        }
+        let st = &*stored;
+        *att_bloom_out = st.att_bloom;
+        *inputs_out = st.inputs;
+        if cd.is_null() || ctx.u.is_null() {
+            return;
+        }
+        let (cdr, u) = (&*cd, &*ctx.u);
+        let reads_sketches = (*ptr::from_ref(reads).cast::<crate::preagg::live::CLiveReads>()).sketches;
+        if st.inputs.is_null()
+            || st.binding.store.is_null()
+            || st.has_lookup
+            || (!o.is_null() && !(*o).phys.is_null())
+            || (cdr.nsketches > 0 && reads_sketches)
+        {
+            return;
+        }
+        let store = &*st.binding.store.cast::<crate::map::abi::CMapF2Store>();
+        if store.ncols <= 0 {
+            return;
+        }
+        let mut used = vec![0u64; (store.ncols as usize).div_ceil(64)];
+        let mut bail = false;
+        crate::map::bound::cd::mark_cube(&mut used, store, cdr, &mut bail);
+        if bail {
+            return;
+        }
+        let dmask = two_used_dim_mask(ctx);
+        for d in 0..(cdr.ndims as usize) {
+            if ((dmask >> d) & 1) != 0 {
+                crate::map::bound::cd::mark_leaf(&mut used, store, c_int::from(cdr.dim_leaf[d]));
+            }
+        }
+        if !u.cols.is_null() {
+            for i in 0..(u.ncols.max(0) as usize) {
+                crate::map::bound::cd::mark_leaf(&mut used, store, (*u.cols.add(i)).leaf);
+            }
+        }
+        if !u.ps.pred.is_null() {
+            for p in 0..(u.ps.npred.max(0) as usize) {
+                crate::map::bound::cd::mark_leaf(&mut used, store, (*u.ps.pred.add(p)).col);
+            }
+        }
+        crate::map::bound::cd::mark_leaf(&mut used, store, ctx.range_leaf);
+        crate::map::bound::cd::mark_leaf(&mut used, store, ctx.month_leaf);
+        for k in 0..(ctx.nfdims.clamp(0, ctx.fdims.len() as i32) as usize) {
+            crate::map::bound::cd::mark_leaf(&mut used, store, ctx.fdims[k].raw_leaf);
+        }
+        crate::map::bound::cd::mark_leaf(&mut used, store, ctx.sp.entity_raw_leaf);
+        for &lf in &ctx.sp.attr_raw_leaf {
+            crate::map::bound::cd::mark_leaf(&mut used, store, lf);
+        }
+        for &lf in &ctx.sp.spine_attr_raw_leaf {
+            crate::map::bound::cd::mark_leaf(&mut used, store, lf);
+        }
+        for i in 0..(ctx.sp.njattr.max(0) as usize).min(ctx.sp.jattr.len()) {
+            crate::map::bound::cd::mark_leaf(&mut used, store, ctx.sp.jattr[i].raw_leaf);
+        }
+        if !ctx.pb.eb.vq.is_null() {
+            let vq = &*ctx.pb.eb.vq;
+            crate::map::bound::cd::mark_leaf(&mut used, store, vq.leaf);
+            for k in 0..(vq.nexcl.clamp(0, 32) as usize) {
+                crate::map::bound::cd::mark_leaf(&mut used, store, vq.excl[k].col);
+            }
+            for k in 0..(vq.ndpred.clamp(0, 32) as usize) {
+                crate::map::bound::cd::mark_leaf(&mut used, store, vq.dpred[k].leaf);
+            }
+        }
+        let fact_quals = if !u.spec.is_null() {
+            (*u.spec).fact_quals.cast()
+        } else {
+            ptr::null_mut()
+        };
+        crate::map::bound::cd::cd_mark_quals_and_filter(
+            st.index,
+            fact_quals,
+            st.inputs,
+            st.att_bloom,
+            st.binding.leaf,
+            store,
+            &mut used,
+            att_bloom_out,
+            inputs_out,
+            err,
+        );
+    }
+}
 pub unsafe fn call_elem_live_subtract(
     ctx: &CTwoPreaggCtx,
     o: *const CSiftF2GranOffer,
@@ -649,23 +793,28 @@ pub unsafe fn call_elem_live_subtract(
     err: &mut sift_abi::SiftErrBuf,
 ) -> bool {
     unsafe {
-        let (att_bloom, inputs) = if !ctx.pb.stored.is_null() {
-            ((*ctx.pb.stored).att_bloom, (*ctx.pb.stored).inputs)
-        } else {
-            (0, ptr::null())
-        };
+        let mut att_bloom = 0u64;
+        let mut inputs: *const sift_abi::PgBitmapset = ptr::null();
+        two_cd_filter_rs(ctx, o, cd, reads, &mut att_bloom, &mut inputs, err);
+        if crate::common::err_failed(err) {
+            return false;
+        }
         let sub_ok = crate::preagg::live::elem::elem_live_subtract_inner(
             ctx.pb.stored.cast(),
             ctx.pb.record,
             o,
             cd,
             dicts,
+            ctx.part_cx,
             ptr::from_ref(reads).cast(),
             att_bloom,
             inputs.cast(),
             ptr::from_mut(gran).cast(),
             err,
         );
+        if !inputs.is_null() && (ctx.pb.stored.is_null() || inputs != (*ctx.pb.stored).inputs) {
+            crate::preagg::core::host::pg_bms_free(inputs.cast_mut().cast());
+        }
         !crate::common::err_failed(err) && sub_ok
     }
 }

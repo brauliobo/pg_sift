@@ -47,7 +47,7 @@ fn pull_untouched(ctx: &CTwoPreaggCtx) -> bool {
     !ctx.progress.used_fallback && unsafe { (*(*ctx.u).stats).grans_preagg == ctx.progress.grans0 }
 }
 #[inline]
-fn can_bail(ctx: &CTwoPreaggCtx, include_data_rejected: bool, include_pair: bool) -> bool {
+fn can_bail(ctx: &CTwoPreaggCtx, include_pair: bool) -> bool {
     if ctx.ext.is_null() {
         return false;
     }
@@ -55,8 +55,11 @@ fn can_bail(ctx: &CTwoPreaggCtx, include_data_rejected: bool, include_pair: bool
         if !(*ctx.ext).bail_no_cube || !pull_untouched(ctx) {
             return false;
         }
-        if ctx.permanent_no_cube || (include_data_rejected && ctx.gran_data_rejected) {
+        if ctx.permanent_no_cube {
             return true;
+        }
+        if ctx.gran_data_rejected {
+            return false;
         }
         ((include_pair && !(*ctx.ext).pair_ok_grans.is_null() && ctx.derived_cubes.is_null())
             || !ctx.stored.is_null())
@@ -74,7 +77,7 @@ pub(super) unsafe fn shared_can_bail(
     unsafe {
         let lead = &*ctxs.add(lead_idx);
         if !(*arms.add(lead_idx)).allow_bail
-            || !(lead.permanent_no_cube || cov_bail)
+            || !(lead.permanent_no_cube || (cov_bail && !lead.gran_data_rejected))
             || !pull_untouched(lead)
         {
             return false;
@@ -219,7 +222,7 @@ pub(super) unsafe fn two_preagg_pull(
                 two_preagg_batch_flush_rs(ctx, err);
                 return_on_error!(err, false);
                 if !ctx.progress.used_fallback {
-                    if can_bail(ctx, true, true) {
+                    if can_bail(ctx, true) {
                         if ctx.gran_data_rejected && !(*ctx.ext).data_bailed.is_null() {
                             *(*ctx.ext).data_bailed = true;
                         }
