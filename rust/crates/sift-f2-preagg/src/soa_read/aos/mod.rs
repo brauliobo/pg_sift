@@ -623,6 +623,13 @@ where
     let mut verified = [false; SIFT_SOA_MAX_STREAMS];
     let mut out_pos = 0usize;
     let csize = layout.cell_size;
+    if let Some(s) = spec
+        && s.bound_mask != 0
+    {
+        prefilter::prepare_prefilter(cd, s, &mut scratch);
+    } else {
+        scratch.bound_order_len = 0;
+    }
     let res = (|| -> Result<(), SiftError> {
         for (n, blk) in blocks {
             let written = decode_block_aos(
@@ -646,6 +653,9 @@ where
         && scratch.tmp.capacity() <= MAX_RETAIN_SCRATCH_ELEMS * 5
         && scratch.bm.capacity() <= MAX_RETAIN_SCRATCH_ELEMS
     {
+        for m in &mut scratch.dim_matchers {
+            m.trim_oversized();
+        }
         AOS_SCRATCH.with(|cell| {
             if let Ok(mut slot) = cell.try_borrow_mut() {
                 *slot = scratch;

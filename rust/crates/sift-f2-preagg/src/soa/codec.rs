@@ -172,23 +172,24 @@ fn unpack_blocks<const WIDTH: usize>(src: &[u8], base: u64, out: &mut [u64]) {
                 };
                 *v = base.wrapping_add(raw);
             }
-        } else {
-            for (i, v) in block.iter_mut().enumerate() {
-                let bit = i * WIDTH;
-                let start = (bit / 8).min(WIDTH - 16);
-                let word = u128::from_le_bytes(*chunk[start..].first_chunk().unwrap());
-                *v = base.wrapping_add((word >> (bit - start * 8)) as u64 & mask);
-            }
         }
     }
     if !rem.is_empty() {
         let rest = &src[blocks.len() * WIDTH..];
-        let mut tail = [0; 64];
-        tail[..rest.len()].copy_from_slice(rest);
-        for (i, v) in rem.iter_mut().enumerate() {
-            let bit = i * WIDTH;
-            let word = u128::from_le_bytes(*tail[bit / 8..].first_chunk().unwrap());
-            *v = base.wrapping_add((word >> (bit % 8)) as u64 & mask);
+        if WIDTH < 8 {
+            let mut tail = [0u8; 8];
+            tail[..rest.len()].copy_from_slice(rest);
+            let packed = u64::from_le_bytes(tail);
+            for (i, v) in rem.iter_mut().enumerate() {
+                *v = base.wrapping_add((packed >> (i * WIDTH)) & mask);
+            }
+        } else {
+            let mut tail = [0u8; 16];
+            tail[..rest.len()].copy_from_slice(rest);
+            let packed = u128::from_le_bytes(tail);
+            for (i, v) in rem.iter_mut().enumerate() {
+                *v = base.wrapping_add(((packed >> (i * WIDTH)) as u64) & mask);
+            }
         }
     }
 }

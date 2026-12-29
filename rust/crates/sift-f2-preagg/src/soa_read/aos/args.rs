@@ -1,4 +1,5 @@
 use super::*;
+use crate::soa::span_match::CachedDimMatcher;
 use crate::wire::SIFT_PREAGG_MAX_DIMS;
 
 /// Result metadata returned by [`soa_gran_unpack_projected_into`].
@@ -26,6 +27,9 @@ pub(crate) struct DecodeScratch {
     pub(crate) float_sc: FloatDecodeScratch,
     pub(crate) sel: Vec<u32>,
     pub(crate) bound_dims: [Vec<u64>; SIFT_PREAGG_MAX_DIMS],
+    pub(crate) dim_matchers: [CachedDimMatcher; SIFT_PREAGG_MAX_DIMS],
+    pub(crate) bound_order: [u8; SIFT_PREAGG_MAX_DIMS],
+    pub(crate) bound_order_len: usize,
 }
 
 impl DecodeScratch {
@@ -44,6 +48,9 @@ impl DecodeScratch {
             float_sc: FloatDecodeScratch::default(),
             sel: Vec::with_capacity(max_n),
             bound_dims: core::array::from_fn(|_| Vec::new()),
+            dim_matchers: core::array::from_fn(|_| CachedDimMatcher::default()),
+            bound_order: [0u8; SIFT_PREAGG_MAX_DIMS],
+            bound_order_len: 0,
         }
     }
 }

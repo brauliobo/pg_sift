@@ -7,8 +7,9 @@ use sift_simd::codec::zone_range;
 use crate::soa::pack::SIFT_SOA_SLICE_ROW;
 use crate::soa::pack::SIFT_SOA_SLICE_SEEK_BLOCKS;
 use crate::soa::pack::slice_is_blocks;
+use crate::soa::span_match::{SpanMatcher, ord_key};
 use crate::wire::{
-    DimKind, PreaggCubeDesc, SIFT_PREAGG_MAX_DIMS, Span, corrupt, lead_bloom_bits, unzigzag,
+    DimKind, PreaggCubeDesc, SIFT_PREAGG_MAX_DIMS, Span, corrupt, unzigzag,
 };
 
 /// Dimension range / span / NULL pruning bound (`SiftPreaggDimBound`).
@@ -133,112 +134,7 @@ pub struct SoaSkipVerdict {
     pub blocks_pruned: u32,
 }
 
-#[inline]
-const fn ord_key(key: i64, uns: bool) -> i64 {
-    if uns {
-        ((key as u64) ^ (1u64 << 63)) as i64
-    } else {
-        key
-    }
-}
-
-fn spans_overlap_vec(
-    spans: &[(i64, i64)],
-    lo: i64,
-    hi: i64,
-    uns: bool,
-    check_bloom: bool,
-    lead_bloom: u64,
-) -> bool {
-    let lo_ord = ord_key(lo, uns);
-    let hi_ord = ord_key(hi, uns);
-    let nspans = spans.len();
-    let mut base = 0usize;
-    let mut slo = [0i64; 64];
-    let mut shi = [0i64; 64];
-    while base < nspans {
-        let cnt = (nspans - base).min(64);
-        for i in 0..cnt {
-            let (a, b) = spans[base + i];
-            slo[i] = ord_key(a, uns);
-            shi[i] = ord_key(b, uns);
-        }
-        let mut keep = [u64::MAX; 1];
-        zone_range(&slo[..cnt], &shi[..cnt], lo_ord, hi_ord, &mut keep);
-        let mask = if cnt == 64 {
-            u64::MAX
-        } else {
-            (1u64 << cnt) - 1
-        };
-        let mut m = keep[0] & mask;
-        if m == 0 {
-            base += cnt;
-            continue;
-        }
-        if !check_bloom {
-            return true;
-        }
-        while m != 0 {
-            let bit = m.trailing_zeros() as usize;
-            m &= m - 1;
-            let (s_lo, s_hi) = spans[base + bit];
-            if s_lo == s_hi {
-                let bbits = lead_bloom_bits(s_lo);
-                if (lead_bloom & bbits) != bbits {
-                    continue;
-                }
-            }
-            return true;
-        }
-        base += cnt;
-    }
-    false
-}
-
-pub(crate) fn key_matches_bound(key: i64, uns: bool, b: &DimBound) -> bool {
-    if b.has_lo
-        && (if uns {
-            (key as u64) < (b.lo as u64)
-        } else {
-            key < b.lo
-        })
-    {
-        return false;
-    }
-    if b.has_hi
-        && (if uns {
-            (key as u64) > (b.hi as u64)
-        } else {
-            key > b.hi
-        })
-    {
-        return false;
-    }
-    if !b.spans.is_empty() {
-        if b.spans.len() >= 8 {
-            return spans_overlap_vec(&b.spans, key, key, uns, false, 0);
-        }
-        for &(slo, shi) in &b.spans {
-            let lo_ok = if uns {
-                (key as u64) >= (slo as u64)
-            } else {
-                key >= slo
-            };
-            let hi_ok = if uns {
-                (key as u64) <= (shi as u64)
-            } else {
-                key <= shi
-            };
-            if lo_ok && hi_ok {
-                return true;
-            }
-        }
-        return false;
-    }
-    true
-}
-
-fn seek_matches_bound(bm: &SoaBlockMeta, dir_buf: &[u8], uns: bool, b: &DimBound) -> bool {
+fn seek_matches_bound(bm: &SoaBlockMeta, dir_buf: &[u8], matcher: &SpanMatcher) -> bool {
     let s0 = bm.seek_off as usize;
     let s1 = s0 + bm.seek_len as usize;
     let Some(slice) = dir_buf.get(s0..s1) else {
@@ -249,7 +145,7 @@ fn seek_matches_bound(bm: &SoaBlockMeta, dir_buf: &[u8], uns: bool, b: &DimBound
     if sp.read_varint32().is_none() {
         return true;
     }
-    if key_matches_bound(cur, uns, b) {
+    if matcher.matches_key(cur) {
         return true;
     }
     for _ in 1..bm.nlead_keys {
@@ -260,7 +156,7 @@ fn seek_matches_bound(bm: &SoaBlockMeta, dir_buf: &[u8], uns: bool, b: &DimBound
             return true;
         }
         cur = (cur as u64).wrapping_add(delta) as i64;
-        if key_matches_bound(cur, uns, b) {
+        if matcher.matches_key(cur) {
             return true;
         }
     }
@@ -269,11 +165,12 @@ fn seek_matches_bound(bm: &SoaBlockMeta, dir_buf: &[u8], uns: bool, b: &DimBound
 
 /// Evaluates zone-map, NULL-mask, 64-bit lead-key Bloom, and exact delta-varint seek
 /// pruning on one SoA block (`sift_preagg_soa_block_matches`).
-pub(crate) fn block_matches(
+fn block_matches(
     cd: &PreaggCubeDesc,
     bm: &SoaBlockMeta,
     dir_buf: Option<&[u8]>,
     spec: &PreaggReadSpec,
+    matchers: &[SpanMatcher; SIFT_PREAGG_MAX_DIMS],
 ) -> bool {
     if spec.bound_mask == 0 {
         return true;
@@ -283,7 +180,6 @@ pub(crate) fn block_matches(
             continue;
         }
         let b = &spec.dim_bound[d];
-        let uns = cd.dim_kind_at(d).is_some_and(DimKind::is_unsigned);
         if b.require_null {
             if (bm.has_null_mask & (1u16 << d)) == 0 {
                 return false;
@@ -296,89 +192,42 @@ pub(crate) fn block_matches(
         if (bm.all_null_mask & (1u16 << d)) != 0 {
             continue;
         }
-        if b.has_lo
-            && b.has_hi
-            && if uns {
-                (b.lo as u64) > (b.hi as u64)
-            } else {
-                b.lo > b.hi
-            }
-        {
+        let matcher = &matchers[d];
+        if !matcher.matches_block(
+            bm.min_key[d],
+            bm.max_key[d],
+            d == 0 && bm.has_lead_bloom,
+            bm.lead_bloom,
+        ) {
             return false;
-        }
-        if b.has_lo
-            && if uns {
-                (bm.max_key[d] as u64) < (b.lo as u64)
-            } else {
-                bm.max_key[d] < b.lo
-            }
-        {
-            return false;
-        }
-        if b.has_hi
-            && if uns {
-                (bm.min_key[d] as u64) > (b.hi as u64)
-            } else {
-                bm.min_key[d] > b.hi
-            }
-        {
-            return false;
-        }
-        if !b.spans.is_empty() {
-            let any = if b.spans.len() >= 8 {
-                spans_overlap_vec(
-                    &b.spans,
-                    bm.min_key[d],
-                    bm.max_key[d],
-                    uns,
-                    d == 0 && bm.has_lead_bloom,
-                    bm.lead_bloom,
-                )
-            } else {
-                let mut found = false;
-                for &(slo, shi) in &b.spans {
-                    let lo_ok = if uns {
-                        (bm.max_key[d] as u64) >= (slo as u64)
-                    } else {
-                        bm.max_key[d] >= slo
-                    };
-                    let hi_ok = if uns {
-                        (bm.min_key[d] as u64) <= (shi as u64)
-                    } else {
-                        bm.min_key[d] <= shi
-                    };
-                    if lo_ok && hi_ok {
-                        if d == 0 && bm.has_lead_bloom && slo == shi {
-                            let bits = lead_bloom_bits(slo);
-                            if (bm.lead_bloom & bits) != bits {
-                                continue;
-                            }
-                        }
-                        found = true;
-                        break;
-                    }
-                }
-                found
-            };
-            if !any {
-                return false;
-            }
-        } else if d == 0 && bm.has_lead_bloom && b.has_lo && b.has_hi && b.lo == b.hi {
-            let bits = lead_bloom_bits(b.lo);
-            if (bm.lead_bloom & bits) != bits {
-                return false;
-            }
         }
         if d == 0
             && bm.seek_len > 0
             && (b.has_lo || b.has_hi || !b.spans.is_empty())
             && let Some(db) = dir_buf
-            && !seek_matches_bound(bm, db, uns, b)
+            && !seek_matches_bound(bm, db, matcher)
         {
             return false;
         }
     }
     true
+}
+
+fn build_block_matchers(
+    cd: &PreaggCubeDesc,
+    spec: &PreaggReadSpec,
+) -> [SpanMatcher; SIFT_PREAGG_MAX_DIMS] {
+    core::array::from_fn(|d| {
+        if d >= usize::from(cd.ndims) || (spec.bound_mask & (1u16 << d)) == 0 {
+            return SpanMatcher::All;
+        }
+        let b = &spec.dim_bound[d];
+        if b.require_null {
+            return SpanMatcher::All;
+        }
+        let uns = cd.dim_kind_at(d).is_some_and(DimKind::is_unsigned);
+        SpanMatcher::from_bound_for_blocks(b, uns)
+    })
 }
 
 /// Vectorized 64-block zone-map filter via `sift_simd::codec::zone_range` followed by
@@ -396,6 +245,8 @@ pub(crate) fn filter_blocks(
     if spec.bound_mask == 0 {
         return vec![true; nblocks];
     }
+    let matchers = build_block_matchers(cd, spec);
+
     let mut keep = vec![false; nblocks];
     let mut base = 0usize;
     let mut mn = [0i64; 64];
@@ -459,7 +310,7 @@ pub(crate) fn filter_blocks(
         while m != 0 {
             let idx = base + (m.trailing_zeros() as usize);
             m &= m - 1;
-            if block_matches(cd, &metas[idx], dir_buf, spec) {
+            if block_matches(cd, &metas[idx], dir_buf, spec, &matchers) {
                 keep[idx] = true;
             }
         }
