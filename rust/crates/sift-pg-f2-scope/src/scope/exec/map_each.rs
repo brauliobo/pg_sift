@@ -352,7 +352,6 @@ pub unsafe fn sift_rs_scope_can_ent_month_dist(
         if !em.has_entity
             || !em.has_em
             || em.need_summary_excl
-            || (!info.has_dim_usage && em.has_live_changes)
             || !dset0_ok
             || range.is_none()
         {
@@ -509,6 +508,52 @@ fn compute_map_each_dist(
                 },
             );
         };
+        let mut em = EntMonthInfo::default();
+        pg_scope_ent_month_info(sc, &mut em);
+        if em.has_live_changes {
+            if !crate::f2::scope::exec::map_dim::prepare_gone_checked(sc, prep.span, inexact)
+                .map_err(|e| crate::status_of(&mut *err, Err(e)))?
+            {
+                return Ok(false);
+            }
+            let nmeas = usize::from(c.shape.nmeas);
+            return crate::f2::scope::exec::map_dim::for_each_ent_month_cube(
+                sc,
+                sp,
+                &prep,
+                c,
+                c"sift map each distinct entity",
+                inexact,
+                err,
+                |_ei, ec, inexact| {
+                    let mut present = SiftMeasMaskC::default();
+                    for wi in 0..2 {
+                        let mut bits = need_mask.w[wi];
+                        while bits != 0 {
+                            let b = bits.trailing_zeros() as usize;
+                            bits &= bits - 1;
+                            let attno = wi * 64 + b;
+                            if attno >= nmeas {
+                                continue;
+                            }
+                            if crate::f2::scope::exec::map_dim::leaf_is_skipped(ec, attno) {
+                                *inexact = true;
+                                return Ok(());
+                            }
+                            if ec.row_count > (*ec.leaf.add(attno)).nnull {
+                                present.w[wi] |= 1u64 << b;
+                            }
+                        }
+                    }
+                    for k in 0..ngrps {
+                        if mm_any(mm_and(present, grp_masks[k])) {
+                            grp_dist[grp_idx[k]] = grp_dist[grp_idx[k]].wrapping_add(1);
+                        }
+                    }
+                    Ok(())
+                },
+            );
+        }
         let ids = if prep.nent > 0 && !prep.ids_ptr.is_null() {
             slice::from_raw_parts(prep.ids_ptr, prep.nent as usize)
         } else {

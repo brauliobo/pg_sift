@@ -236,13 +236,15 @@ pub(super) fn for_each_ent_month_cube(
                     prep.span,
                     cube,
                     &mut ec,
+                    inexact,
                 ),
             );
             if st != SiftStatus::Ok {
                 ret_st = st;
                 break;
             }
-            if ec.row_count > 0
+            if !*inexact
+                && ec.row_count > 0
                 && let Err(st) = body(ei, &ec, inexact)
             {
                 ret_st = st;

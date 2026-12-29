@@ -57,7 +57,7 @@ unsafe fn lc_float_to_datum(
         }
     }
 }
-unsafe fn lc_emit_group(
+pub(super) unsafe fn lc_emit_group(
     st_ptr: *mut sift_abi::PgCustomScanState,
     gk: &LcGroupKeyC,
     aggs: &[LcAggAccC],
@@ -167,6 +167,31 @@ unsafe fn lc_emit_group(
         res
     }
 }
+pub(super) unsafe fn build_lc_filters(
+    sp: &crate::shared::CScopeSpec,
+    dict: &[&[u8]],
+) -> Vec<LcFilterDescC> {
+    let mut flts: Vec<LcFilterDescC> = Vec::with_capacity(usize::from(sp.lc_nfilters));
+    for f in 0..usize::from(sp.lc_nfilters) {
+        let lf = sp.lc_filters[f];
+        let tid = if lf.op == SLC_FLT_EQ || lf.op == SLC_FLT_NE {
+            let (s_p, s_len) = unsafe { list_str(sp.lc_filter_vals.cast(), i32::from(lf.val_idx)) };
+            let s_sl = unsafe { crate::guard::opt_slice(s_p.cast::<u8>(), s_len as usize) };
+            dict.iter()
+                .position(|&entry| entry == s_sl)
+                .map_or(-2, |idx| idx as i32)
+        } else {
+            -1
+        };
+        flts.push(LcFilterDescC {
+            str_idx: lf.str_idx,
+            op: lf.op,
+            is_where: lf.is_where != 0,
+            target_id: tid,
+        });
+    }
+    flts
+}
 pub unsafe fn list_cube_run(
     st_ptr: *mut sift_abi::PgCustomScanState,
     sc: *mut sift_abi::HostScope,
@@ -177,13 +202,12 @@ pub unsafe fn list_cube_run(
     unsafe {
         let st = state_tail(st_ptr);
         let sp = &*st.spec;
-        if !st.merge.is_null()
-            || !crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_clean(sc)
-        {
+        if !st.merge.is_null() {
             st.inexact = true;
             st.fallback = c"list cube summary has unrefreshed overlay changes".as_ptr();
             return Ok(false);
         }
+        let clean = crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_clean(sc);
         let Some(raw) = crate::f2::scope::store::list::cube::sift_f2_scope_list_cube_read_raw(sc)
         else {
             st.inexact = true;
@@ -328,35 +352,37 @@ pub unsafe fn list_cube_run(
                 }
             }
         }
-        let Ok(dict) = reader.read_dict() else {
+        let Ok(base_dict) = reader.read_dict() else {
             st.inexact = true;
             return Ok(false);
         };
+        let bound = sp.key_given || sp.key_rel;
+        if !clean && !w.empty {
+            return super::list_cube_overlay::run_list_cube_overlay(
+                st_ptr,
+                sc,
+                &reader,
+                base_dict,
+                keys,
+                bound,
+                need_elem,
+                need_pf,
+                pf_str_mask,
+                w.ranged,
+                t_lo,
+                t_hi,
+                is_day,
+                &aggs,
+                err,
+            );
+        }
+        let dict = base_dict;
         let work_cx = pg_mcxt_create(ptr::null_mut(), c"sift scope list cube run".as_ptr(), err)?;
         let old_cx = switch_cx(work_cx);
         let res = (|| -> Result<bool, SiftStatus> {
-            let mut flts: Vec<LcFilterDescC> = Vec::with_capacity(usize::from(sp.lc_nfilters));
-            for f in 0..usize::from(sp.lc_nfilters) {
-                let lf = sp.lc_filters[f];
-                let tid = if lf.op == SLC_FLT_EQ || lf.op == SLC_FLT_NE {
-                    let (s_p, s_len) = list_str(sp.lc_filter_vals.cast(), i32::from(lf.val_idx));
-                    let s_sl = crate::guard::opt_slice(s_p.cast::<u8>(), s_len as usize);
-                    dict.iter()
-                        .position(|&entry| entry == s_sl)
-                        .map_or(-2, |idx| idx as i32)
-                } else {
-                    -1
-                };
-                flts.push(LcFilterDescC {
-                    str_idx: lf.str_idx,
-                    op: lf.op,
-                    is_where: lf.is_where != 0,
-                    target_id: tid,
-                });
-            }
+            let flts = build_lc_filters(sp, &dict);
             let mut tab = ListCubeExecTable::new(naggs.max(1));
             if !w.empty {
-                let bound = sp.key_given || sp.key_rel;
                 let niter = if bound {
                     keys.len()
                 } else {

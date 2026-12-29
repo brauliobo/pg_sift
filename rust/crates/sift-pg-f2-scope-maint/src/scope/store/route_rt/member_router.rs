@@ -2,7 +2,7 @@ use super::super::INVALID_BLOCK_NUMBER;
 use super::super::absorb_rt::sift_pg_f2_store_open;
 use super::super::caches::CSiftScopeSpan;
 use super::super::cur_rt::{
-    SiftF2sPairEditsArgs, sift_f2s_cfg_deltas_clear, sift_f2s_deltas_clear, sift_f2s_pair_edits,
+    SiftF2sPairEditsArgs, sift_f2s_pair_edits,
     sift_f2s_route_deltas_clear,
 };
 use super::super::io_api::{
@@ -431,22 +431,9 @@ pub unsafe fn sift_f2_scope_probe_members(
                 }
                 let mut edits: *mut SiftScopePairMapC = ptr::null_mut();
                 if nchanged > 0 {
-                    let clr = if (*st).summaries == rel.cast() {
-                        sift_f2s_deltas_clear(rel.cast(), store, ord, (*plan).manifest_version)
-                    } else {
-                        sift_f2s_cfg_deltas_clear(
-                            rel.cast(),
-                            store,
-                            &cfg,
-                            ptr::null(),
-                            (*plan).manifest_version,
-                        )
-                    };
-                    if !clr
-                        || sift_f2s_mem_leaf(
-                            (*(*store).schema).cols.add(cfg.member_leaf as usize).cast(),
-                        )
-                    {
+                    if sift_f2s_mem_leaf(
+                        (*(*store).schema).cols.add(cfg.member_leaf as usize).cast(),
+                    ) {
                         return;
                     }
                     let mut heap = ptr::null_mut();
@@ -467,17 +454,53 @@ pub unsafe fn sift_f2_scope_probe_members(
                     }
                 }
                 let mut handled_cached = false;
-                if nchanged == 0 {
-                    let pck2_sec = (&raw const (*m).pair_ckpt_v2).cast();
+                let pck2_sec = (&raw const (*m).pair_ckpt_v2).cast();
+                crate::pg_result(rel.cast(), || {
+                    handled_cached = with_slot_pck2_cache(slot, |cache| {
+                        cache.probe_members_clean(
+                            pck2_sec,
+                            opt_slice(keys, nkeys as usize),
+                            opt_slice(members, nmembers as usize),
+                            opt_slice_mut(keep, nmembers as usize),
+                        )
+                    })?;
+                    Ok(())
+                });
+                if handled_cached && nchanged > 0 {
+                    let mut skeys = opt_slice(keys, nkeys as usize).to_vec();
+                    if skeys.len() > 1 {
+                        skeys.sort_unstable();
+                        skeys.dedup();
+                    }
+                    let mut schanged = opt_slice(changed, nchanged as usize).to_vec();
+                    if schanged.len() > 1 {
+                        schanged.sort_unstable();
+                    }
+                    let mem_sl = opt_slice(members, nmembers as usize);
+                    let keep_sl = opt_slice_mut(keep, nmembers as usize);
+                    let mut rctx = RouteProbeCtx {
+                        edits,
+                        pcur: ptr::null_mut(),
+                    };
                     crate::pg_result(rel.cast(), || {
-                        handled_cached = with_slot_pck2_cache(slot, |cache| {
-                            cache.probe_members_clean(
-                                pck2_sec,
-                                opt_slice(keys, nkeys as usize),
-                                opt_slice(members, nmembers as usize),
-                                opt_slice_mut(keep, nmembers as usize),
-                            )
-                        })?;
+                        let mut eb = SiftErrBuf::default();
+                        for (i, &mem) in mem_sl.iter().enumerate() {
+                            if schanged.binary_search(&mem).is_ok() {
+                                let mut hit = false;
+                                let st = route_edited_owns_cb(
+                                    (&raw mut rctx).cast(),
+                                    mem,
+                                    skeys.as_ptr(),
+                                    skeys.len() as u32,
+                                    &mut hit,
+                                    &mut eb,
+                                );
+                                if !st.is_ok() {
+                                    return Err(crate::err_of(st, "route edited probe failed"));
+                                }
+                                keep_sl[i] = hit;
+                            }
+                        }
                         Ok(())
                     });
                 }

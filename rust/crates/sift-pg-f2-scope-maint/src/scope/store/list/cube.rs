@@ -2,6 +2,8 @@ pub use crate::f2::scope::common::CSiftScopeListCubeGroup;
 pub use crate::f2::scope::common::{SIFT_SLC_MAX_GROUPS, SIFT_SLC_MAX_STR, SIFT_SLC_MAX_VAL};
 use core::mem::size_of;
 const _: () = assert!(size_of::<CSiftScopeListCubeGroup>() == 22);
+pub use crate::scope::store::list::cube_overlay::ListCubeDeltaOverlay;
+use crate::scope::store::list::cube_overlay::sift_f2b_hook_list_cube_overlay;
 use crate::scope::store::list::cube_rt::{
     sift_f2b_hook_list_cube_attach_run, sift_f2b_hook_list_cube_clean,
     sift_f2b_hook_list_cube_read_raw,
@@ -44,5 +46,19 @@ pub unsafe fn sift_f2_scope_list_cube_read_raw(sc: *const sift_abi::HostScope) -
         return None;
     }
     unsafe { sift_f2b_hook_list_cube_read_raw(sc.cast()) }
+}
+pub unsafe fn sift_f2_scope_list_cube_overlay(
+    sc: *const sift_abi::HostScope,
+    gi: u8,
+    keys: &[i64],
+    ranged: bool,
+    t_lo: i32,
+    t_hi: i32,
+    is_day: bool,
+) -> Option<ListCubeDeltaOverlay> {
+    if sc.is_null() {
+        return None;
+    }
+    unsafe { sift_f2b_hook_list_cube_overlay(sc.cast(), gi, keys, ranged, t_lo, t_hi, is_day) }
 }
 pub(crate) use crate::scope::store::list::cube_rt::sift_f2b_hook_list_cube_layout_run as sift_rs_f2b_list_cube_layout;

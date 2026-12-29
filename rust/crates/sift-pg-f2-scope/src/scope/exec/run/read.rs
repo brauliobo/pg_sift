@@ -339,9 +339,10 @@ pub(crate) unsafe fn pg_scope_read_ent_cube_impl(
     span: ScopeSpanC,
     cube: *const SiftScopeCubeAccC,
     ec: &mut SiftScopeCubeAccC,
+    inexact: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| {
-        match unsafe { read_ent_cube(sc, &*sp, id, mo_lo, mo_hi, span, &*cube, ec, err) } {
+        match unsafe { read_ent_cube(sc, &*sp, id, mo_lo, mo_hi, span, &*cube, ec, inexact, err) } {
             Ok(()) => SiftStatus::Ok,
             Err(st) => st,
         }

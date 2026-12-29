@@ -524,7 +524,7 @@ SELECT * FROM pg_temp.run_10c3_suite('l0_pair_dirty', true, true);
  l0_pair_dirty_T3a_scope_dist_filter_base     | t         |             2 |            0
  l0_pair_dirty_T3b_scope_month_shifted_yoy    | t         |             2 |            0
  l0_pair_dirty_T3c_scope_perset_cluster_month | t         |             2 |            0
- l0_pair_dirty_T3d_scope_perset_entity_month  | t         |             0 |            0
+ l0_pair_dirty_T3d_scope_perset_entity_month  | t         |             2 |            0
  l0_pair_dirty_T3e_scope_2leg_acct            | t         |             1 |            0
 (6 rows)
 
