@@ -164,7 +164,7 @@ CHECKS+=(
 	'complexity	scripts/check/complexity.sh --selftest && scripts/check/complexity.sh'
 	'rust-hygiene	python3 -I scripts/check/rust-hygiene.py --selftest && python3 -I scripts/check/rust-hygiene.py'
 	'rust-dedup	python3 -I scripts/check/rust-dedup.py --strict'
-	'rust-ffi-safety	python3 -I scripts/check/rust-ffi-safety.py'
+	'rust-ffi-safety	python3 -I scripts/check/rust-ffi-safety.py --selftest && python3 -I scripts/check/rust-ffi-safety.py'
 	'rust-abi	python3 -I scripts/check/rust-abi.py --selftest && python3 -I scripts/check/rust-abi.py'
 	'no-pattern-kill	! git grep -nE "\\b(pkil[l]|killal[l])\\b" -- scripts test bench packaging .github Makefile ":!scripts/test/land.sh"'
 	'compat-calls	scripts/check/compat-calls.sh && scripts/check/compat-calls.sh --selftest'

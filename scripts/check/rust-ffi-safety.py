@@ -15,9 +15,14 @@ Hard ratchet gates (default mode exits 1 on any violation):
   (e) Zero indexed `bag[]` slot accesses (`.p[0]`, `.u[0]`, `.i[0]`, `.b[0]`, `.w[0]`, `.s[0]`) in `rust/crates/*/src/**`.
   (f) `*mut c_void` / `*const c_void` ratchet baseline (`scripts/check/rust-cvoid.baseline`): per-crate count may never grow.
   (g) Zero untyped PG FFI integer literals (`pg_off::`, raw int `SearchSysCache*`/`LockBuffer`/`sift_mem_budget*`/`construct_array_builtin`).
+  (h) Ratcheted ceiling on `core::mem::zeroed` / `std::mem::zeroed` / `mem::zeroed` in `rust/crates/*/src/**` (excluding comments/tests).
+  (i) Ratcheted ceiling on hardcoded numeric `.byte_add(<digits>` / `.byte_offset(<digits>` in `rust/crates/*/src/**` (excluding comments/tests and `sift-pg-sys`).
+  (j) Ratcheted ceiling on `.set_len(` in `rust/crates/*/src/**` (excluding comments/tests).
+  (k) Ratcheted ceiling on unaligned integer/float pointer cast dereferences `*(...cast::<u16|u32|u64|i16|i32|i64|f32|f64|usize|isize>())` and `*(... as *const/mut T)` in `rust/crates/*/src/**`.
+  (l) Ratcheted ceiling on functions allocating `Vec`/`String`/`Box` and calling a diverging PG raise function in the same body without confining the allocation to a helper/closure.
 
 Audit report (`--audit`, exits 0 after printing full counts + top files):
-  Prints full (a)-(d) and (e1)-(e3) breakdown with top files.
+  Prints full (a)-(d), (e1)-(e3), and (h)-(l) breakdown with per-crate and top-file counts.
 
 Usage:
   python3 -I scripts/check/rust-ffi-safety.py            enforce hard gates (a)-(d)
@@ -45,6 +50,11 @@ RATCHET_CEILINGS = {
     "c_hooks_pg_throw": 5,
     "unguarded_exports_panic_ops": 0,
     "unguarded_exports_indexing": 0,
+    "mem_zeroed": 556,
+    "literal_byte_add": 275,
+    "vec_set_len": 3,
+    "unaligned_int_cast_deref": 554,
+    "drop_across_diverge": 18,
 }
 UNTYPED_PG_FFI_INT_RE = re.compile(
     r"\bpg_off::\w+"
@@ -101,6 +111,30 @@ C_PG_THROW_RE = re.compile(
 )
 C_TRY_BASE_RE = re.compile(r"\b(?:SIFT_HOST_TRY|PG_TRY|SIFT_PG_TRY_QUIET|SIFT_SHM_TRY)\b")
 
+# Memory-safety hardening gates (h)-(l)
+CFG_TEST_RE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
+MEM_ZEROED_RE = re.compile(r"\b(?:(?:core|std)::)?mem::zeroed\b")
+LITERAL_BYTE_ADD_RE = re.compile(r"\.(?:byte_add|byte_offset)\s*\(\s*-?\d+")
+VEC_SET_LEN_RE = re.compile(r"\.set_len\s*\(")
+UNALIGNED_INT_TY_FULL_RE = re.compile(r"^(?:u16|u32|u64|i16|i32|i64|f32|f64|usize|isize)$")
+CAST_ANY_RE = re.compile(
+    r"\.cast\s*::\s*<([^>]+)>\s*\(\s*\)|\bas\s+\*\s*(?:const|mut)\s+([A-Za-z_]\w*)"
+)
+UNARY_DEREF_RE = re.compile(r"(?<![A-Za-z0-9_)\]])\*(?!\s*(?:const|mut)\b)")
+DROP_ALLOC_RE = re.compile(
+    r"\b(?:Vec::(?:new|with_capacity)\s*(?:::<[^>]*>)?\s*\(|"
+    r"vec!\s*[\[\(\{]|"
+    r"String::(?:new|from)\s*\(|"
+    r"Box::new\s*(?:::<[^>]*>)?\s*\()"
+    r"|\.(?:to_vec|to_string)\s*\("
+    r"|\.collect\s*::\s*<\s*Vec\b"
+)
+PG_DIVERGE_RE = re.compile(
+    r"\b(?:pg_result|sift_pg_raise_status|bm25_raise|sift_agg_offset_value|sift_f2_sink_verdict)\s*(?:::<[^>]*>)?\s*\("
+)
+FN_HEADER_RE = re.compile(r"\bfn\s+([A-Za-z_]\w*)\s*(?:<|\()")
+CLOSURE_BLOCK_RE = re.compile(r"(?:move\s+)?\|[^|{}\n;]*\|\s*(?:->\s*[^{;]+)?\{")
+
 
 def strip_rs(text):
     """Replace Rust comments and string contents with whitespace, preserving newlines and ABI tags."""
@@ -136,6 +170,193 @@ def find_balanced(text, open_idx, op="{", cl="}"):
 def line_index(text):
     nls = [i for i, ch in enumerate(text) if ch == "\n"]
     return lambda pos: bisect.bisect_right(nls, pos) + 1
+
+
+def strip_cfg_test(clean):
+    """Mask out `#[cfg(test)]` items (mod/fn blocks) while preserving newlines."""
+    if "cfg" not in clean:
+        return clean
+    chars = None
+    n = len(clean)
+    for m in CFG_TEST_RE.finditer(clean):
+        i = m.end()
+        while i < n:
+            while i < n and clean[i].isspace():
+                i += 1
+            if i + 1 < n and clean[i] == "#" and clean[i + 1] == "[":
+                end_a = find_balanced(clean, i + 1, "[", "]")
+                if end_a < 0:
+                    break
+                i = end_a + 1
+                continue
+            break
+        while i < n and clean[i] not in "{;":
+            i += 1
+        if i >= n:
+            continue
+        if clean[i] == "{":
+            end_b = find_balanced(clean, i, "{", "}")
+            if end_b < 0:
+                continue
+            span_end = end_b + 1
+        else:
+            span_end = i + 1
+        if chars is None:
+            chars = list(clean)
+        for k in range(m.start(), span_end):
+            if chars[k] != "\n":
+                chars[k] = " "
+    return "".join(chars) if chars is not None else clean
+
+
+def _top_level_last_cast_type(expr):
+    """Return the target type of the last `.cast::<T>()` or `as *const/mut T` at paren-depth 0."""
+    depth = 0
+    depths = []
+    for ch in expr:
+        depths.append(depth)
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}" and depth > 0:
+            depth -= 1
+    last_ty = None
+    for m in CAST_ANY_RE.finditer(expr):
+        if depths[m.start()] == 0:
+            last_ty = (m.group(1) or m.group(2)).strip()
+    return last_ty
+
+
+def find_unaligned_int_cast_derefs(clean):
+    """Find unary dereferences `*expr` whose top-level pointer cast targets an aligned int/float primitive."""
+    if ".cast" not in clean and "as *" not in clean and "as*" not in clean:
+        return []
+    hits = []
+    n = len(clean)
+    for m in UNARY_DEREF_RE.finditer(clean):
+        pos = m.end()
+        while pos < n and clean[pos] in " \t":
+            pos += 1
+        if pos >= n:
+            continue
+        if clean[pos] == "(":
+            end = find_balanced(clean, pos, "(", ")")
+            if end < 0:
+                continue
+            expr = clean[pos + 1:end]
+            ty = _top_level_last_cast_type(expr)
+            if ty and UNALIGNED_INT_TY_FULL_RE.match(ty):
+                hits.append((m.start(), re.sub(r"\s+", " ", clean[m.start():end + 1].strip())[:100]))
+        else:
+            i = pos
+            while i < n:
+                ch = clean[i]
+                if ch.isalnum() or ch in "_.:":
+                    i += 1
+                elif ch == "(":
+                    e = find_balanced(clean, i, "(", ")")
+                    if e < 0:
+                        break
+                    i = e + 1
+                elif ch == "[":
+                    e = find_balanced(clean, i, "[", "]")
+                    if e < 0:
+                        break
+                    i = e + 1
+                elif ch == "<" and i >= 2 and clean[i - 2:i] == "::":
+                    e = find_balanced(clean, i, "<", ">")
+                    if e < 0:
+                        break
+                    i = e + 1
+                elif ch.isspace():
+                    j = i
+                    while j < n and clean[j].isspace():
+                        j += 1
+                    if j < n and clean[j] == ".":
+                        i = j
+                    else:
+                        break
+                else:
+                    break
+            expr = clean[pos:i]
+            if ".cast" in expr:
+                ty = _top_level_last_cast_type(expr)
+                if ty and UNALIGNED_INT_TY_FULL_RE.match(ty):
+                    hits.append((m.start(), re.sub(r"\s+", " ", clean[m.start():i].strip())[:100]))
+    return hits
+
+
+def _fn_body_span(text, m):
+    """Given a FN_HEADER_RE match, return (brace_idx, end_brace_idx) or (-1, -1)."""
+    n = len(text)
+    open_ch = text[m.end() - 1]
+    if open_ch == "<":
+        gt = find_balanced(text, m.end() - 1, "<", ">")
+        if gt < 0:
+            return -1, -1
+        lp = gt + 1
+        while lp < n and text[lp].isspace():
+            lp += 1
+        if lp >= n or text[lp] != "(":
+            return -1, -1
+    else:
+        lp = m.end() - 1
+    cp = find_balanced(text, lp, "(", ")")
+    if cp < 0:
+        return -1, -1
+    i = cp + 1
+    while i < n and text[i] not in "{;":
+        i += 1
+    if i >= n or text[i] != "{":
+        return -1, -1
+    eb = find_balanced(text, i, "{", "}")
+    return (i, eb) if eb > 0 else (-1, -1)
+
+
+def _strip_nested_fns_and_closures(body):
+    """Mask nested `fn ... { ... }` and closure `|...| { ... }` bodies inside a function body."""
+    chars = list(body)
+    for m in FN_HEADER_RE.finditer(body):
+        b, eb = _fn_body_span(body, m)
+        if eb > 0:
+            for k in range(b, eb + 1):
+                if chars[k] != "\n":
+                    chars[k] = " "
+    masked = "".join(chars)
+    for m in CLOSURE_BLOCK_RE.finditer(masked):
+        brace = m.end() - 1
+        eb = find_balanced(masked, brace, "{", "}")
+        if eb > 0:
+            for k in range(brace, eb + 1):
+                if chars[k] != "\n":
+                    chars[k] = " "
+    return "".join(chars)
+
+
+def find_drop_across_diverge(clean, rel, crate, line_of):
+    """Find functions that allocate Drop types (Vec/String/Box) and call diverging PG raises in the same body."""
+    if not (PG_DIVERGE_RE.search(clean) and DROP_ALLOC_RE.search(clean)):
+        return []
+    hits = []
+    for m in FN_HEADER_RE.finditer(clean):
+        b, eb = _fn_body_span(clean, m)
+        if eb < 0:
+            continue
+        body = clean[b + 1:eb]
+        if not (PG_DIVERGE_RE.search(body) and DROP_ALLOC_RE.search(body)):
+            continue
+        own = _strip_nested_fns_and_closures(body)
+        a_m = DROP_ALLOC_RE.search(own)
+        d_m = PG_DIVERGE_RE.search(own)
+        if a_m and d_m:
+            hits.append({
+                "file": rel,
+                "crate": crate,
+                "line": line_of(m.start()),
+                "fn": m.group(1),
+                "alloc": a_m.group(0).strip(),
+                "diverge": d_m.group(0).strip(),
+            })
+    return hits
 
 
 def discover_try_macros(c_dirs):
@@ -214,6 +435,11 @@ def scan_rust_safety(root):
         "c_hooks_direct_err": [],
         "c_hooks_pg_throw": [],
         "c_hooks_checked": 0,
+        "mem_zeroed": [],
+        "literal_byte_add": [],
+        "vec_set_len": [],
+        "unaligned_int_cast_deref": [],
+        "drop_across_diverge": [],
     }
     imported_c_syms = defaultdict(set)
 
@@ -292,6 +518,37 @@ def scan_rust_safety(root):
         for m in STATIC_MUT_DECL_RE.finditer(clean):
             if not any(s <= m.start() <= e for s, e in extern_spans):
                 gates["rust_static_mut"].append({"file": rel, "line": line_of(m.start()), "detail": m.group(1)})
+
+        # Memory-safety hardening gates (h)-(l) over non-test source code
+        prod = strip_cfg_test(clean)
+
+        # (h) mem::zeroed
+        for m in MEM_ZEROED_RE.finditer(prod):
+            audit["mem_zeroed"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0),
+            })
+
+        # (i) hardcoded numeric .byte_add(<digits> / .byte_offset(<digits> (excluding sift-pg-sys layout accessors)
+        if crate != "sift-pg-sys":
+            for m in LITERAL_BYTE_ADD_RE.finditer(prod):
+                audit["literal_byte_add"].append({
+                    "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0),
+                })
+
+        # (j) .set_len(
+        for m in VEC_SET_LEN_RE.finditer(prod):
+            audit["vec_set_len"].append({
+                "file": rel, "crate": crate, "line": line_of(m.start()), "detail": m.group(0),
+            })
+
+        # (k) unaligned int/float pointer cast derefs
+        for pos, snippet in find_unaligned_int_cast_derefs(prod):
+            audit["unaligned_int_cast_deref"].append({
+                "file": rel, "crate": crate, "line": line_of(pos), "detail": snippet,
+            })
+
+        # (l) Drop allocations across diverging PG raise calls
+        audit["drop_across_diverge"].extend(find_drop_across_diverge(prod, rel, crate, line_of))
 
         if crate not in FFI_CRATES:
             continue
@@ -466,6 +723,29 @@ def print_audit(gates, audit, elapsed):
     print(f"    unguarded with slice indexing (no explicit panic):  {len(i_exp)}")
     for fl, cnt in Counter(x["file"] for x in i_exp).most_common(12):
         print(f"    {cnt:4d}  {fl}")
+
+    print("\n=== rust-ffi-safety: Memory-Safety Hardening Gates (h-l) ===")
+    ms_labels = [
+        ("mem_zeroed", "(h) mem::zeroed"),
+        ("literal_byte_add", "(i) literal .byte_add/.byte_offset"),
+        ("vec_set_len", "(j) Vec::set_len"),
+        ("unaligned_int_cast_deref", "(k) unaligned int/float cast deref"),
+        ("drop_across_diverge", "(l) Drop allocation across PG diverge"),
+    ]
+    for key, label in ms_labels:
+        items = audit[key]
+        ceiling = RATCHET_CEILINGS[key]
+        print(f"  {label}: {len(items)}/{ceiling}")
+        by_crate = Counter(x["crate"] for x in items).most_common()
+        if by_crate:
+            print("    by crate: " + ", ".join(f"{c}={n}" for c, n in by_crate))
+        for fl, cnt in Counter(x["file"] for x in items).most_common(12):
+            print(f"    {cnt:4d}  {fl}")
+        if key == "drop_across_diverge":
+            for it in items[:25]:
+                print(f"      - {it['file']}:{it['line']} fn {it['fn']} (alloc={it['alloc']}, diverge={it['diverge']})")
+            if len(items) > 25:
+                print(f"      ... (+{len(items) - 25} more)")
     print(f"\nrust-ffi-safety: audit completed in {elapsed:.2f}s")
 
 
@@ -540,7 +820,89 @@ def run_selftest():
         assert len(audit["c_hooks_pg_throw"]) == 1 and audit["c_hooks_pg_throw"][0]["symbol"] == "bad_alloc_hook", f"missed C pg throw: {audit}"
         assert len(audit["unguarded_exports_panic_ops"]) == 1 and audit["unguarded_exports_panic_ops"][0]["fn"] == "bad_exp", f"missed unguarded export: {audit}"
 
-    print("rust-ffi-safety: selftest passed (offset helpers, transmute, read_at, &'static mut, static mut, bag_slot, c_void_ratchet, from_raw_parts, C PG_TRY, unguarded exports)")
+        # (h)-(l) negative (allowed) cases: comments, strings, #[cfg(test)], sift-pg-sys, unaligned reads, confined allocs
+        (root / "rust/crates/sift-pg-sys/src").mkdir(parents=True)
+        (root / "rust/crates/sift-pg-sys/src/lib.rs").write_text(
+            "pub unsafe fn sys_layout_acc(p: *const u8) -> *const u8 { p.byte_add(16) }\n",
+            encoding="utf-8",
+        )
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "// core::mem::zeroed() p.byte_add(4) v.set_len(1) *(p.cast::<u32>()) Vec::new() pg_result(0)\n"
+            'const S: &str = "std::mem::zeroed p.byte_offset(8) v.set_len(2) *(p as *const u64)";\n'
+            "pub unsafe fn allowed_patterns(p: *const u8, buf: *mut *mut u8, at: *const usize, off: usize, n: usize) -> u32 {\n"
+            "    let _z = core::mem::MaybeUninit::<u32>::zeroed();\n"
+            "    let _q = p.byte_add(off);\n"
+            "    let _r = core::ptr::read_unaligned(p.cast::<u32>());\n"
+            "    core::ptr::write_unaligned((*buf).add(*at).cast::<u32>(), 1);\n"
+            "    let _mul = n * core::mem::size_of::<u32>();\n"
+            "    let _b = *(p.cast::<u8>());\n"
+            "    let _nested = *(helper_ptr(p.cast::<u32>()));\n"
+            "    let _recast = *(p.cast::<u32>().cast::<MyAlignedStruct>());\n"
+            "    _r\n"
+            "}\n"
+            "pub fn safe_closure_confined() {\n"
+            "    let rc = (|| { let v = Vec::<u8>::new(); v.len() as i32 })();\n"
+            "    pg_result(rc);\n"
+            "}\n"
+            "pub fn safe_helper_confined() {\n"
+            "    fn work() -> i32 { let v = vec![1u8, 2]; v.len() as i32 }\n"
+            "    pg_result(work());\n"
+            "}\n"
+            "pub fn safe_alloc_only() -> Vec<u8> { Vec::with_capacity(8) }\n"
+            "pub fn safe_diverge_only(rc: i32) { pg_result(rc); }\n"
+            "#[cfg(test)]\n"
+            "mod tests {\n"
+            "    fn ignored_in_tests(p: *const u8, v: &mut Vec<u8>) {\n"
+            "        let _: u32 = unsafe { core::mem::zeroed() };\n"
+            "        let _ = unsafe { p.byte_add(12) };\n"
+            "        unsafe { v.set_len(1) };\n"
+            "        let _ = unsafe { *(p.cast::<u64>()) };\n"
+            "        let _s = String::new(); pg_result(0);\n"
+            "    }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        # Clear sift-ffi so we isolate (h)-(l) assertions cleanly
+        (root / "rust/crates/sift-ffi/src/lib.rs").write_text("", encoding="utf-8")
+        _, audit = scan_rust_safety(root)
+        for k in ("mem_zeroed", "literal_byte_add", "vec_set_len", "unaligned_int_cast_deref", "drop_across_diverge"):
+            assert not audit[k], f"false positive in {k}: {audit[k]}"
+
+        # (h)-(l) positive (caught) cases
+        (root / "rust/crates/sift-core/src/lib.rs").write_text(
+            "pub unsafe fn bad_h_i_j_k(p: *const u8, r: usize, v: &mut Vec<u8>) -> u64 {\n"
+            "    let _a: u32 = core::mem::zeroed();\n"
+            "    let _b: u32 = std::mem::zeroed();\n"
+            "    let _c: u32 = mem::zeroed::<u32>();\n"
+            "    let _p1 = p.byte_add(4);\n"
+            "    let _p2 = p.byte_offset(16);\n"
+            "    let _p3 = p.byte_offset(-8);\n"
+            "    v.set_len(r);\n"
+            "    let _k1 = *(p.byte_add(r).cast::<u32>());\n"
+            "    let _k2 = *p.cast::<i64>().add(r);\n"
+            "    let _k3 = *(p as *const u16);\n"
+            "    let _k4 = *(p.add(r) as *mut f64);\n"
+            "    let _k5 = *p\n"
+            "        .add(r)\n"
+            "        .cast::<usize>();\n"
+            "    _k1 as u64 + _k2 as u64 + _k3 as u64 + _k4 as u64 + _k5 as u64\n"
+            "}\n"
+            "pub fn bad_l_vec() { let v = Vec::new(); pg_result(v.len() as i32); }\n"
+            "pub fn bad_l_string() { let s = String::from(\"x\"); bm25_raise(s.len() as i32); }\n"
+            "pub fn bad_l_box() { let b = Box::new(1); sift_pg_raise_status(*b); }\n"
+            "pub fn bad_l_collect<T: Copy>(xs: &[T]) { let _v = xs.iter().copied().collect::<Vec<_>>(); sift_agg_offset_value(0); }\n"
+            "pub fn bad_l_tovec(xs: &[u8]) { let _v = xs.to_vec(); sift_f2_sink_verdict(0); }\n",
+            encoding="utf-8",
+        )
+        _, audit = scan_rust_safety(root)
+        assert len(audit["mem_zeroed"]) == 3, f"expected 3 mem_zeroed, got {audit['mem_zeroed']}"
+        assert len(audit["literal_byte_add"]) == 3, f"expected 3 literal_byte_add, got {audit['literal_byte_add']}"
+        assert len(audit["vec_set_len"]) == 1, f"expected 1 vec_set_len, got {audit['vec_set_len']}"
+        assert len(audit["unaligned_int_cast_deref"]) == 5, f"expected 5 unaligned_int_cast_deref, got {audit['unaligned_int_cast_deref']}"
+        got_l = [x["fn"] for x in audit["drop_across_diverge"]]
+        assert got_l == ["bad_l_vec", "bad_l_string", "bad_l_box", "bad_l_collect", "bad_l_tovec"], f"unexpected drop_across_diverge: {audit['drop_across_diverge']}"
+
+    print("rust-ffi-safety: selftest passed (offset helpers, transmute, read_at, &'static mut, static mut, bag_slot, c_void_ratchet, from_raw_parts, C PG_TRY, unguarded exports, mem_zeroed, literal_byte_add, vec_set_len, unaligned_int_cast_deref, drop_across_diverge)")
     return 0
 
 
@@ -603,7 +965,12 @@ def main():
           f"e2_throw={len(audit['c_hooks_pg_throw'])}/{RATCHET_CEILINGS['c_hooks_pg_throw']}, "
           f"e2_checked={audit['c_hooks_checked']}, "
           f"e3_panic={len(audit['unguarded_exports_panic_ops'])}/{RATCHET_CEILINGS['unguarded_exports_panic_ops']}, "
-          f"e3_index={len(audit['unguarded_exports_indexing'])}/{RATCHET_CEILINGS['unguarded_exports_indexing']}, {elapsed:.2f}s)")
+          f"e3_index={len(audit['unguarded_exports_indexing'])}/{RATCHET_CEILINGS['unguarded_exports_indexing']}, "
+          f"h_zeroed={len(audit['mem_zeroed'])}/{RATCHET_CEILINGS['mem_zeroed']}, "
+          f"i_byte_add={len(audit['literal_byte_add'])}/{RATCHET_CEILINGS['literal_byte_add']}, "
+          f"j_set_len={len(audit['vec_set_len'])}/{RATCHET_CEILINGS['vec_set_len']}, "
+          f"k_unaligned_cast={len(audit['unaligned_int_cast_deref'])}/{RATCHET_CEILINGS['unaligned_int_cast_deref']}, "
+          f"l_drop_diverge={len(audit['drop_across_diverge'])}/{RATCHET_CEILINGS['drop_across_diverge']}, {elapsed:.2f}s)")
     return 1 if (total or ratchet_errs) else 0
 
 
