@@ -301,9 +301,8 @@ unsafe extern "C" fn rs_cur_fetch_cb(
         fr.rows = (&raw const tid).cast_mut().cast();
         let res = fr.flush_result();
         if let Err(e) = res {
-            return crate::f2::storage::common::pg_rs_call_out(st.index, false, |_, eb| {
-                unit_to_status(Err(e.clone()), eb)
-            });
+            sift_pg_base::pg::frame::pg_result(st.index, move || Err(e));
+            return false;
         }
         if fr.count != 0 {
             {
@@ -330,11 +329,7 @@ unsafe extern "C" fn rs_cur_hit_cb(
     unsafe {
         let (st, tid) = (&mut *ctx.cast::<RsCurState>(), (*href).ctid);
         if let Err(e) = { rs_cur_project(st, &tid, xmin, cmin, 0, ptr::null()) } {
-            {
-                crate::f2::storage::common::pg_rs_call(st.index, |eb| {
-                    unit_to_status(Err(e.clone()), eb)
-                });
-            }
+            sift_pg_base::pg::frame::pg_result(st.index, move || Err(e));
         }
     }
 }

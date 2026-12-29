@@ -2,7 +2,6 @@ use crate::f2::manifest::fsm::rt_release::release_inner;
 use crate::f2::storage::abi::base::CRelFileLocator;
 use crate::f2::storage::abi::consts::SIFT_L0_FRESH_MAX;
 use crate::f2::storage::build::bl::{BuildRuntime, StageRows};
-use crate::f2::storage::build::du::unit_to_status;
 use crate::f2::storage::common::err_from_buf;
 pub use crate::f2::storage::l0::del::pend::CMetaNew;
 use crate::f2::storage::l0::gc_retire::sift_l0_gc_submit;
@@ -81,11 +80,7 @@ unsafe extern "C" fn rs_href_alloc(ctx: *mut c_void) -> u32 {
         let m = match res {
             Ok(m) => m,
             Err(e) => {
-                {
-                    crate::f2::storage::common::pg_rs_call(h.rel, |eb| {
-                        unit_to_status(Err(e.clone()), eb)
-                    })
-                };
+                pg_result(h.rel, move || Err(e));
                 unreachable!()
             }
         };
@@ -170,11 +165,7 @@ unsafe extern "C" fn rs_href_release(ctx: *mut c_void, blocks: *const u32, n: c_
         let res = release_inner(h.rel, &exts, fxid);
         drop(exts);
         if let Err(e) = res {
-            {
-                crate::f2::storage::common::pg_rs_call(h.rel, |eb| {
-                    unit_to_status(Err(e.clone()), eb)
-                });
-            }
+            pg_result(h.rel, move || Err(e));
         }
     }
 }
@@ -308,11 +299,7 @@ unsafe extern "C" fn rs_href_rdlock(ctx: *mut c_void, blk: u32, ptype: u16) -> *
                 cr.inspect()
             };
             let e = err_from_buf(st, &eb);
-            {
-                crate::f2::storage::common::pg_rs_call(h.rel, |e2| {
-                    unit_to_status(Err(e.clone()), e2)
-                })
-            };
+            pg_result(h.rel, move || Err(e));
         }
         h.rd = buf;
         pg

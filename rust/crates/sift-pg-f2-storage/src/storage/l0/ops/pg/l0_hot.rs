@@ -308,11 +308,7 @@ pub(super) unsafe extern "C" fn rs_flush_anchor(ctx: *mut c_void, anchor: u32, t
             Ok(())
         })();
         if let Err(e) = res {
-            {
-                crate::f2::storage::common::pg_rs_call(hf.rel, |eb| {
-                    crate::f2::storage::build::du::unit_to_status(Err(e.clone()), eb)
-                });
-            }
+            sift_pg_base::pg::frame::pg_result(hf.rel, move || Err(e));
         }
     }
 }
@@ -332,11 +328,7 @@ pub(super) unsafe extern "C" fn rs_flush_publish(ctx: *mut c_void, anchor: u32, 
         edit.committed = &mut hf.committed;
         let res = manifest_commit_inner(hf.rel, &edit);
         if let Err(e) = res {
-            {
-                crate::f2::storage::common::pg_rs_call(hf.rel, |eb| {
-                    crate::f2::storage::build::du::unit_to_status(Err(e.clone()), eb)
-                });
-            }
+            sift_pg_base::pg::frame::pg_result(hf.rel, move || Err(e));
         }
     }
 }
@@ -424,9 +416,10 @@ pub(crate) unsafe extern "C" fn rs_admit_hot_part(
         })();
         match res {
             Ok(v) => v,
-            Err(e) => crate::f2::storage::common::pg_rs_call_out(rel, false, |_, eb| {
-                crate::f2::storage::build::du::unit_to_status(Err(e.clone()), eb)
-            }),
+            Err(e) => {
+                sift_pg_base::pg::frame::pg_result(rel, move || Err(e));
+                false
+            }
         }
     }
 }
