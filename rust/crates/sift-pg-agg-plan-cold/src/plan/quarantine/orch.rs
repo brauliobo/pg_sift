@@ -17,12 +17,9 @@ pub use crate::plan::quarantine::pg::{
     quar_host_warn_skip_try as sift_quar_host_warn_skip_try,
 };
 pub use crate::plan::quarantine::pg_entry::{
-    quar_host_db_exists_try as sift_quar_host_db_exists_try, quar_host_env as sift_quar_host_env,
-    quar_host_file_current_try as sift_quar_host_file_current_try,
-    quar_host_has_top_xid as sift_quar_host_has_top_xid, quar_host_lock as sift_quar_host_lock,
-    quar_host_on_corruption as sift_quar_host_on_corruption,
-    quar_host_peek_try as sift_quar_host_peek_try, quar_host_rel_info as sift_quar_host_rel_info,
-    quar_host_spill_live_try as sift_quar_host_spill_live_try,
+    quar_host_env as sift_quar_host_env, quar_host_has_top_xid as sift_quar_host_has_top_xid,
+    quar_host_lock as sift_quar_host_lock, quar_host_on_corruption as sift_quar_host_on_corruption,
+    quar_host_peek, quar_host_rel_info as sift_quar_host_rel_info,
     quar_host_unlock as sift_quar_host_unlock, quar_host_view as sift_quar_host_view,
     quar_host_worker_subject as sift_quar_host_worker_subject, sift_quar_is_sift_index,
     sift_quar_local, sift_quar_table,
@@ -251,12 +248,7 @@ pub unsafe fn sift_rs_quar_orch_needs_mark(
             if !q.is_null() {
                 let needs = with_shm_lock(q.cast(), false, |v| sift_rs_quar_needs_mark(v, &key));
                 if needs {
-                    let (_st, flags, _on_write) = sift_pg_base::guard::host_out(
-                        (0u32, 0u32, false),
-                        |(st, flags, on_write), eb| {
-                            sift_quar_host_peek_try(index, st, flags, on_write, eb)
-                        },
-                    )?;
+                    let (_st, flags, _on_write) = quar_host_peek(index)?;
                     res = (flags & SIFT_META_QUARANTINED) == 0;
                 }
             }
@@ -288,30 +280,16 @@ pub unsafe fn sift_rs_quar_orch_is_quarantined(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsQuarOrchCostArgs<'a0> {
-    pub index: *mut HostRel,
-    pub index_pages: f64,
-    pub startup: *mut f64,
-    pub total: *mut f64,
-    pub selectivity: *mut f64,
-    pub correlation: *mut f64,
-    pub pages: *mut f64,
-    pub out: *mut bool,
-    pub err: &'a0 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_quar_orch_cost(
-    SiftRsQuarOrchCostArgs {
-        index,
-        index_pages,
-        startup,
-        total,
-        selectivity,
-        correlation,
-        pages,
-        out,
-        err,
-    }: SiftRsQuarOrchCostArgs<'_>,
+    index: *mut HostRel,
+    index_pages: f64,
+    startup: *mut f64,
+    total: *mut f64,
+    selectivity: *mut f64,
+    correlation: *mut f64,
+    pages: *mut f64,
+    out: *mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let mut is_q = false;
@@ -437,10 +415,7 @@ unsafe fn persist_before_write_inner(
         ) {
             return Ok(false);
         }
-        let (status, flags, on_write) =
-            sift_pg_base::guard::host_out((0u32, 0u32, false), |(status, flags, on_write), eb| {
-                sift_quar_host_peek_try(index, status, flags, on_write, eb)
-            })?;
+        let (status, flags, on_write) = quar_host_peek(index)?;
         match plan_persist_before_write(status, flags, on_write) {
             PersistWriteStep::AlreadyFlagged => {
                 sift_rs_quar_orch_mark_persisted(index)?;

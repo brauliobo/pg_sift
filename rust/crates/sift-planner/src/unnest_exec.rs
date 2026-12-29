@@ -66,14 +66,6 @@ pub fn unnest_count_bits(bits: Option<&[u64]>, lo: u32, hi: u32) -> u32 {
     n
 }
 
-#[derive(Debug)]
-pub struct UnnestExpandArgs<'a0, 'a1, 'a2, 'a3> {
-    pub left: bool,
-    pub cur: &'a0 mut CSiftUnnestCursor,
-    pub parent_idx: &'a1 mut [u32],
-    pub elem_idx: &'a2 mut [u32],
-    pub fallback: Option<&'a3 mut [u64]>,
-}
 /// Expands at most `parent_idx.len()` `(parent_idx, elem_idx)` pairs.
 pub fn unnest_expand(
     n_parents: u32,
@@ -82,13 +74,11 @@ pub fn unnest_expand(
     elem_mask: Option<&[u64]>,
     poison: Option<&[u64]>,
     doc_valid: Option<&[u64]>,
-    UnnestExpandArgs {
-        left,
-        cur,
-        parent_idx,
-        elem_idx,
-        mut fallback,
-    }: UnnestExpandArgs<'_, '_, '_, '_>,
+    left: bool,
+    cur: &mut CSiftUnnestCursor,
+    parent_idx: &mut [u32],
+    elem_idx: &mut [u32],
+    mut fallback: Option<&mut [u64]>,
 ) -> u32 {
     let cap = parent_idx.len().min(elem_idx.len()) as u32;
     let mut out = 0u32;
@@ -203,12 +193,6 @@ pub fn unnest_any(
     }
 }
 
-#[derive(Debug)]
-pub struct UnnestWeightsArgs<'a5, 'a6> {
-    pub left: bool,
-    pub weight: &'a5 mut [u32],
-    pub fallback: Option<&'a6 mut [u64]>,
-}
 /// Computes per-parent pair counts into `weight` and returns their sum.
 pub fn unnest_weights(
     n_parents: u32,
@@ -217,11 +201,9 @@ pub fn unnest_weights(
     elem_mask: Option<&[u64]>,
     poison: Option<&[u64]>,
     doc_valid: Option<&[u64]>,
-    UnnestWeightsArgs {
-        left,
-        weight,
-        mut fallback,
-    }: UnnestWeightsArgs<'_, '_>,
+    left: bool,
+    weight: &mut [u32],
+    mut fallback: Option<&mut [u64]>,
 ) -> u64 {
     weight.fill(0);
     let mut total = 0u64;
@@ -334,11 +316,6 @@ pub fn unnest_count_codes(
     }
 }
 
-#[derive(Debug)]
-pub struct UnnestSemiArgs<'a5, 'a6> {
-    pub hit_out: &'a5 mut [u64],
-    pub fallback: Option<&'a6 mut [u64]>,
-}
 /// Evaluates EXISTS / semi-hit over elements for each live parent.
 pub fn unnest_semi(
     n_parents: u32,
@@ -347,10 +324,8 @@ pub fn unnest_semi(
     elem_mask: Option<&[u64]>,
     poison: Option<&[u64]>,
     doc_valid: Option<&[u64]>,
-    UnnestSemiArgs {
-        hit_out,
-        mut fallback,
-    }: UnnestSemiArgs<'_, '_>,
+    hit_out: &mut [u64],
+    mut fallback: Option<&mut [u64]>,
 ) -> u32 {
     hit_out.fill(0);
     let mut n = 0u32;

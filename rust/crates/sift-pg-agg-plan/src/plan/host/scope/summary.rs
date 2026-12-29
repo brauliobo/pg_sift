@@ -37,11 +37,7 @@ pub fn scope_compile_member_rollup(
     target: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(
-        sift_agg_scope_compile_member_rollup as *mut sift_abi::PgNode,
-        target,
-        value0,
-    )
+    unsafe { sift_agg_scope_compile_member_rollup((target).cast(), (value0).cast()) }.map(u64::from)
 }
 pub fn scope_const_keys(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     invoke::int_ptr(sift_agg_scope_const_keys as *mut sift_abi::PgNode, target)
@@ -69,37 +65,29 @@ pub fn spec_pairs_multiset(target: *mut sift_abi::PgNode, value0: u64) -> Result
     )
 }
 pub fn scope_open(target: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_agg_scope_open as *mut sift_abi::PgNode, target)?;
+    unsafe { sift_agg_scope_open((target).cast()) }?;
     Ok(())
 }
 pub fn scope_count(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    invoke::int_ptr(sift_agg_scope_count as *mut sift_abi::PgNode, target)
+    unsafe { sift_agg_scope_count((target).cast()) }.map(|v| v as i64 as u64)
 }
 pub fn scope_close(target: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_agg_scope_close as *mut sift_abi::PgNode, target)?;
+    unsafe { sift_agg_scope_close((target).cast()) }?;
     Ok(())
 }
 pub fn scope_index_usable(
     target: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(
-        sift_agg_scope_index_usable as *mut sift_abi::PgNode,
-        target,
-        value0,
-    )
+    unsafe { sift_agg_scope_index_usable((target).cast(), (value0).cast()) }.map(u64::from)
 }
 pub fn scope_candidate(
     target: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
     value1: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr_ptr(
-        sift_agg_scope_candidate as *mut sift_abi::PgNode,
-        target,
-        value0,
-        value1,
-    )
+    unsafe { sift_agg_scope_candidate((target).cast(), (value0).cast(), (value1).cast()) }
+        .map(u64::from)
 }
 pub fn dim_cost(
     target: *mut sift_abi::PgNode,
@@ -120,11 +108,8 @@ pub fn scope_union_key_col(
     target: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    invoke::i16_ptr_ptr(
-        sift_agg_scope_union_key_col as *mut sift_abi::PgNode,
-        target,
-        value0,
-    )
+    unsafe { sift_agg_scope_union_key_col((target).cast(), (value0).cast()) }
+        .map(|v| i64::from(v) as u64)
 }
 pub fn spec_count(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let ss = invoke::ptr_ptr(sift_scope_specs as *mut sift_abi::PgNode, target)?;
@@ -144,14 +129,16 @@ pub fn card_group_estimate(
     value2: *mut sift_abi::PgNode,
     value3: u64,
 ) -> Result<u64, SiftError> {
-    invoke::f64_ptr_ptr_ptr_ptr_f64(
-        sift_agg_card_group_estimate as *mut sift_abi::PgNode,
-        target,
-        value0,
-        value1,
-        value2,
-        value3,
-    )
+    unsafe {
+        sift_agg_card_group_estimate(
+            (target).cast(),
+            (value0).cast(),
+            (value1).cast(),
+            (value2).cast(),
+            f64::from_bits(value3),
+        )
+    }
+    .map(f64::to_bits)
 }
 pub fn group_exprs_of(target: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     invoke::ptr_ptr(sift_agg_group_exprs_of as *mut sift_abi::PgNode, target)
@@ -237,18 +224,10 @@ pub fn scope_out_float_sum_has_nan(
     target: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(
-        sift_agg_scope_out_float_sum_has_nan as *mut sift_abi::PgNode,
-        target,
-        value0,
-    )
+    unsafe { sift_agg_scope_out_float_sum_has_nan((target).cast(), (value0).cast()) }.map(u64::from)
 }
 pub fn scope_join_cost(target: *mut sift_abi::PgNode, value0: u64) -> Result<u64, SiftError> {
-    invoke::f64_ptr_u32(
-        sift_agg_scope_join_cost as *mut sift_abi::PgNode,
-        target,
-        value0,
-    )
+    unsafe { sift_agg_scope_join_cost((target).cast(), (value0) as u32) }.map(f64::to_bits)
 }
 pub fn leaf_attno_of(
     target: *mut sift_abi::PgNode,
@@ -284,13 +263,14 @@ pub fn scope_index_advice(
     value1: u64,
     value2: u64,
 ) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_i16_i16(
-        sift_agg_scope_index_advice as *mut sift_abi::PgNode,
-        target,
-        value0,
-        value1,
-        value2,
-    )?;
+    unsafe {
+        sift_agg_scope_index_advice(
+            (target).cast(),
+            (value0).cast(),
+            (value1) as i16,
+            (value2) as i16,
+        )
+    }?;
     Ok(())
 }
 pub fn spec_key_name(target: *mut sift_abi::PgNode, value0: u64) -> Result<u64, SiftError> {
@@ -329,7 +309,7 @@ pub fn free_spec(target: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 pub fn scope_read_indexes(
     target: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    invoke::ptr_ptr(sift_scope_read_indexes as *mut sift_abi::PgNode, target)
+    unsafe { sift_scope_read_indexes((target).cast()) }.map(|p| p.cast::<sift_abi::PgNode>())
 }
 pub fn scope_fact_oid(target: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     invoke::u32_ptr(sift_scope_fact_oid as *mut sift_abi::PgNode, target)

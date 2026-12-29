@@ -134,8 +134,8 @@ fn lookup_unique_covered(lrel: *mut PgNode, lr: &CScopeLookupRel) -> Result<bool
     }
     Ok(false)
 }
-struct AddLookupKeyArgs<'a0> {
-    lr: &'a0 mut CScopeLookupRel,
+fn add_lookup_key(
+    lr: &mut CScopeLookupRel,
     dv: u64,
     rv: u64,
     map_rel: *mut PgNode,
@@ -143,18 +143,6 @@ struct AddLookupKeyArgs<'a0> {
     ec: *const sift_abi::handles::EquivalenceClass,
     coll: u32,
     is_text: bool,
-}
-fn add_lookup_key(
-    AddLookupKeyArgs {
-        lr,
-        dv,
-        rv,
-        map_rel,
-        opno,
-        ec,
-        coll,
-        is_text,
-    }: AddLookupKeyArgs<'_>,
 ) -> Result<bool, SiftError> {
     let mut ex = [0i16; SCOPE_LOOKUP_MAX_KEYS_C];
     for i in 0..lr.nkeys as usize {
@@ -239,16 +227,7 @@ fn extract_left_key(
     ) else {
         return Ok(false);
     };
-    add_lookup_key(AddLookupKeyArgs {
-        lr,
-        dv,
-        rv,
-        map_rel,
-        opno,
-        ec: ptr::null(),
-        coll: incoll,
-        is_text,
-    })
+    add_lookup_key(lr, dv, rv, map_rel, opno, ptr::null(), incoll, is_text)
 }
 fn extract_ec_key(
     p: &CScopePlan,
@@ -312,16 +291,7 @@ fn extract_ec_key(
     } else {
         return Ok(false);
     };
-    add_lookup_key(AddLookupKeyArgs {
-        lr,
-        dv,
-        rv,
-        map_rel,
-        opno: 0,
-        ec: u2p(ec),
-        coll: e0[3] as u32,
-        is_text,
-    })
+    add_lookup_key(lr, dv, rv, map_rel, 0, u2p(ec), e0[3] as u32, is_text)
 }
 fn rel_joininfo_subset(
     root: *mut PgNode,
@@ -615,28 +585,15 @@ pub fn lookup_setup(
         Ok(true)
     }
 }
-#[derive(Debug)]
-pub struct LookupTryPairRelsArgs<'a0, 'a1, 'a2> {
-    pub p: &'a0 mut CScopePlan,
-    pub semi: *const CSiftScopeSemi,
-    pub map_rel: *mut PgNode,
-    pub period_rel: *mut PgNode,
-    pub rtis: &'a1 [i32],
-    pub fi: usize,
-    pub pi: usize,
-    pub sj: &'a2 LookupSjCtx,
-}
 pub fn lookup_try_pair_rels(
-    LookupTryPairRelsArgs {
-        p,
-        semi,
-        map_rel,
-        period_rel,
-        rtis,
-        fi,
-        pi,
-        sj,
-    }: LookupTryPairRelsArgs<'_, '_, '_>,
+    p: &mut CScopePlan,
+    semi: *const CSiftScopeSemi,
+    map_rel: *mut PgNode,
+    period_rel: *mut PgNode,
+    rtis: &[i32],
+    fi: usize,
+    pi: usize,
+    sj: &LookupSjCtx,
 ) -> Result<bool, SiftError> {
     let pl = &mut *p;
     let root = pl.root.cast::<c_void>();

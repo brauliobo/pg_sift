@@ -11,7 +11,7 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::SIFT_AGG_PGX_RELID;
 use crate::plan::pb::cost::cte_root_rs;
-use crate::plan::unnest::exists::plan::{UnnestTestInfoInnerArgs, unnest_test_info_inner};
+use crate::plan::unnest::exists::plan::unnest_test_info_inner;
 use crate::plan::unnest::host::UNNEST_TAG_AGGREF as TAG_AGGREF;
 use crate::plan::unnest::host::UNNEST_TAG_FROMEXPR as TAG_FROMEXPR;
 use crate::plan::unnest::host::UNNEST_TAG_JOINEXPR as TAG_JOINEXPR;
@@ -465,16 +465,16 @@ pub unsafe extern "C" fn sift_agg_unnest_test_elem_col(
             let own_map = *pv.elem_map;
             let own_stream = *pv.elem_stream;
             let res = (|| -> Result<bool, SiftError> {
-                if unnest_test_info_inner(UnnestTestInfoInnerArgs {
+                if unnest_test_info_inner(
                     p,
-                    at: dim,
-                    by_dim: true,
-                    elem_rel: pv.elem_rel.cast(),
-                    elem_map: pv.elem_map,
-                    stream: pv.elem_stream,
-                    td: ptr::null_mut(),
-                    tq: ptr::null_mut(),
-                })? {
+                    dim,
+                    true,
+                    pv.elem_rel.cast(),
+                    pv.elem_map,
+                    pv.elem_stream,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                )? {
                     unnest_column_inner(mp, v.cast(), out)
                 } else {
                     Ok(false)
@@ -610,16 +610,16 @@ pub unsafe extern "C" fn sift_agg_unnest_seed_test_dims(
                     }
                     let mut td_ptr = ptr::null();
                     let mut tqp: *mut *mut sift_abi::PgNode = ptr::null_mut();
-                    if !unnest_test_info_inner(UnnestTestInfoInnerArgs {
+                    if !unnest_test_info_inner(
                         p,
-                        at: k,
-                        by_dim: false,
-                        elem_rel: pv.elem_rel.cast(),
-                        elem_map: pv.elem_map,
-                        stream: pv.elem_stream,
-                        td: &mut td_ptr,
-                        tq: &mut tqp,
-                    })? {
+                        k,
+                        false,
+                        pv.elem_rel.cast(),
+                        pv.elem_map,
+                        pv.elem_stream,
+                        &mut td_ptr,
+                        &mut tqp,
+                    )? {
                         return Ok(false);
                     }
                     if td_ptr.is_null() {

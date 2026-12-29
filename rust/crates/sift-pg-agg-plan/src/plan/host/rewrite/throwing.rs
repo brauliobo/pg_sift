@@ -3,10 +3,8 @@ use super::u2p;
 use crate::plan::host::client as ap_host;
 use crate::plan::host::client::fd_set;
 use crate::plan::host::client::fd_set_ptr;
-use crate::plan::host::client::{list_length, list_ptr};
 use crate::plan::host::fields::*;
 use crate::plan::host::pg;
-use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 pub fn set_distinct_tag(p: *mut sift_abi::PgNode) {
@@ -31,10 +29,10 @@ pub(crate) fn is_const_list(n: *mut sift_abi::PgNode) -> bool {
     {
         return false;
     }
-    let elements = ap_host::read::array_elements(n).cast::<c_void>();
-    (0..list_length(elements.cast())).all(|i| {
-        ap_host::read::node_tag(list_ptr(elements.cast(), i as i64)) as i32 == layout.t_const
-    })
+    let elements = ap_host::read::array_elements(n);
+    ap_host::ptr_list_ptrs(elements)
+        .iter()
+        .all(|&elem| ap_host::read::node_tag(elem) as i32 == layout.t_const)
 }
 pub fn assign_group_ref(
     value0: *mut sift_abi::PgNode,

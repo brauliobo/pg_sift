@@ -128,7 +128,9 @@ pub fn scope_catalog(
             let fsp = fd_addr(f, FD_AGGPLAN_SPEC);
             if !ok
                 || (!ta.is_null()
-                    && invoke::bool_ptr(sift_agg_spec_renames as *mut sift_abi::PgNode, fsp)? == 0)
+                    && unsafe { sift_agg_spec_renames((fsp).cast_const().cast()) }
+                        .map(u64::from)?
+                        == 0)
             {
                 a.action = 0;
                 return Ok(true);

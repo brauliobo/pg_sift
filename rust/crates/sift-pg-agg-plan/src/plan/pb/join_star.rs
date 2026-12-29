@@ -604,27 +604,15 @@ pub(super) fn export_star_lazy_resolve_ios(
     ra.execute()?;
     Ok(ra.state)
 }
-pub(crate) struct ExportStarLazyMatchKeysArgs {
-    pub(crate) ix: *mut sift_abi::PgNode,
-    pub(crate) ka: *mut sift_abi::PgNode,
-    pub(crate) kt: *mut sift_abi::PgNode,
-    pub(crate) kc: *mut sift_abi::PgNode,
-    pub(crate) ic: *mut sift_abi::PgNode,
-    pub(crate) ep: *mut sift_abi::PgNode,
-    pub(crate) of: c_int,
-    pub(crate) nk: c_int,
-}
 pub(super) fn export_star_lazy_match_keys(
-    ExportStarLazyMatchKeysArgs {
-        ix,
-        ka,
-        kt,
-        kc,
-        ic,
-        ep,
-        of,
-        nk,
-    }: ExportStarLazyMatchKeysArgs,
+    ix: *mut sift_abi::PgNode,
+    ka: *mut sift_abi::PgNode,
+    kt: *mut sift_abi::PgNode,
+    kc: *mut sift_abi::PgNode,
+    ic: *mut sift_abi::PgNode,
+    ep: *mut sift_abi::PgNode,
+    of: c_int,
+    nk: c_int,
 ) -> Result<u64, SiftError> {
     let mut ma = backend::jstar_fuse::join_inputs::IndexMetadata {
         index: ix,

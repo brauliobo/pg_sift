@@ -138,7 +138,7 @@ fn lateral_empty_defaults(
     let mut defs = ptr::null_mut::<sift_abi::PgNode>();
     let mut ok = true;
     let mut any_nonnull = false;
-    for &te in leaf::p_list_slice(read::query_target_list(s).cast::<c_void>().cast()) {
+    for &te in leaf::p_list_slice(read::query_target_list(s).cast()) {
         let t = nodes::target_entry(te);
         if (t[2] >> 32) != 0 {
             defs = lappend(defs.cast(), 0)?.cast();
@@ -248,7 +248,7 @@ fn group_by_ties(
     )? as i64 as i32;
     if k > 0 {
         let mut out_tl = ptr::null_mut::<sift_abi::PgNode>();
-        for &te in leaf::p_list_slice(read::query_target_list(g).cast::<c_void>().cast()) {
+        for &te in leaf::p_list_slice(read::query_target_list(g).cast()) {
             if (nodes::target_entry(te)[2] >> 32) != 0 {
                 junk = lappend(junk.cast(), te)?.cast();
             } else {
@@ -287,7 +287,7 @@ fn group_by_ties(
         )?)
         .cast();
     }
-    for &te in leaf::p_list_slice(read::query_target_list(g).cast::<c_void>().cast()) {
+    for &te in leaf::p_list_slice(read::query_target_list(g).cast()) {
         let t = nodes::target_entry(te);
         let nm = if t[3] != 0 {
             t[3] as usize as *mut sift_abi::PgNode
@@ -578,9 +578,7 @@ fn wrap_lateral_mut(
 
 impl FlatRewriteHost for PlIrHost {
     fn node_may_raise(&mut self, n: PgPtr) -> Result<bool, SiftError> {
-        Ok(safety_pred::node_may_raise_impl(
-            n.raw.cast::<c_void>().cast(),
-        )?)
+        Ok(safety_pred::node_may_raise_impl(n.raw.cast())?)
     }
 
     fn contain_vars_lvl1(&mut self, n: PgPtr) -> Result<bool, SiftError> {
@@ -927,11 +925,7 @@ pub fn run_key_eq(
 ) -> Result<(bool, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut host = PlIrHost;
     Ok(match run_key_equality(&mut host, pg_ptr(c))? {
-        Some((i, o)) => (
-            true,
-            i.raw.cast::<c_void>().cast(),
-            o.raw.cast::<c_void>().cast(),
-        ),
+        Some((i, o)) => (true, i.raw.cast(), o.raw.cast()),
         None => (
             false,
             ptr::null_mut::<sift_abi::PgNode>().cast(),
@@ -950,11 +944,7 @@ pub fn run_split_ties_fn(
 ) -> Result<(bool, *mut sift_abi::PgNode, *mut sift_abi::PgNode), SiftError> {
     let mut host = PlIrHost;
     Ok(match run_split_ties(&mut host, PgPtr::new(s))? {
-        Some((e, r)) => (
-            true,
-            e.raw.cast::<c_void>().cast(),
-            r.raw.cast::<c_void>().cast(),
-        ),
+        Some((e, r)) => (true, e.raw.cast(), r.raw.cast()),
         None => (
             false,
             ptr::null_mut::<sift_abi::PgNode>().cast(),

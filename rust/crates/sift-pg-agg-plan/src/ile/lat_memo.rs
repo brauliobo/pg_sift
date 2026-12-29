@@ -204,7 +204,7 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let kperms = fields::query((keys).cast())[2];
     let sub = native::upper_ptr(14, sub_rtes, kperms, sub_from, 0, 0, 0, 0)?;
     let kquals = native_ast::quals(keys.cast()) as usize as *mut sift_abi::PgNode;
-    let conjs = u64_ptr::<c_void>(native_ast::implicit(kquals.cast_const())?);
+    let conjs = u64_ptr::<sift_abi::PgNode>(native_ast::implicit(kquals.cast_const())?);
     let mut sub_quals: *mut PgList = ptr::null_mut();
     let mut out_quals: *mut PgList = ptr::null_mut();
     for i in 0..list_len(conjs.cast_const().cast())? {
@@ -232,7 +232,7 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let sq_node = if sub_quals.is_null() {
         ptr::null_mut()
     } else {
-        u64_ptr::<c_void>(native_ast::explicit(sub_quals.cast())?)
+        u64_ptr::<sift_abi::PgNode>(native_ast::explicit(sub_quals.cast())?)
     };
     set_join_quals(sub, sq_node.cast());
     let zero_c = native::constant_ptr(u64::from(INT8OID), -1i32 as i64 as u64, 0, 8, 0, 0, 1)?;
@@ -292,11 +292,7 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
                             0,
                         )?;
                         let nm = format!("c{}\0", list_len(sub_tl.cast())? + 1);
-                        let te = leaf::append_named_target(
-                            (&raw mut sub_tl).cast::<c_void>().cast(),
-                            mv,
-                            &nm,
-                        )?;
+                        let te = leaf::append_named_target((&raw mut sub_tl).cast(), mv, &nm)?;
                         found_resno = ((pg_fields::target_info(te.cast()) >> 33) & 0xffff) as i16;
                     }
                     return Ok(MutAction::Replace(native::var_ptr(
@@ -314,7 +310,7 @@ fn fence_deferred_keys(keys: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     };
     for i in 0..list_len(lat_rtes.cast())? {
         let rte = list_nth(lat_rtes.cast(), i)?;
-        let fns = u64_ptr::<c_void>(fields::rte((rte).cast())[4]);
+        let fns = u64_ptr::<sift_abi::PgNode>(fields::rte((rte).cast())[4]);
         let nfns = mutate_outer(fns.cast())?;
         fd_set_ptr(rte, FD_RANGETBLENTRY_FUNCTIONS, nfns);
         for j in 0..list_len(nfns)? {
@@ -474,32 +470,17 @@ impl LateralMemoHost for IleMemoBridge {
         Ok(false)
     }
 }
-#[derive(Debug)]
-pub struct LateralMemoFindDimImplArgs<'a0> {
-    pub root: *mut sift_abi::HostPlannerInfo,
-    pub dq: *const sift_abi::PgNode,
-    pub ix_oid: u32,
-    pub attrs: *const sift_abi::PgNode,
-    pub unread: bool,
-    pub ranked: bool,
-    pub build_sup: *const sift_abi::PgNode,
-    pub sup_arg: *mut sift_abi::PgNode,
-    pub out: *mut CLatDimPlan,
-    pub ok_out: &'a0 mut bool,
-}
 pub fn lateral_memo_find_dim_impl(
-    LateralMemoFindDimImplArgs {
-        root,
-        dq,
-        ix_oid,
-        attrs,
-        unread,
-        ranked,
-        build_sup,
-        sup_arg,
-        out,
-        ok_out,
-    }: LateralMemoFindDimImplArgs<'_>,
+    root: *mut sift_abi::HostPlannerInfo,
+    dq: *const sift_abi::PgNode,
+    ix_oid: u32,
+    attrs: *const sift_abi::PgNode,
+    unread: bool,
+    ranked: bool,
+    build_sup: *const sift_abi::PgNode,
+    sup_arg: *mut sift_abi::PgNode,
+    out: *mut CLatDimPlan,
+    ok_out: &mut bool,
 ) -> Result<bool, SiftError> {
     let mut h = IleMemoBridge(PgAstBridge);
     let res = lat_memo_with_reg(|reg| {
@@ -534,28 +515,15 @@ pub fn lateral_memo_find_dim_impl(
         None => Ok(false),
     }
 }
-#[derive(Debug)]
-pub struct LateralMemoPutDimImplArgs<'a0> {
-    pub root: *mut sift_abi::HostPlannerInfo,
-    pub dq: *const sift_abi::PgNode,
-    pub ix_oid: u32,
-    pub attrs: *const sift_abi::PgNode,
-    pub unread: bool,
-    pub ranked: bool,
-    pub ok: bool,
-    pub plan: &'a0 CLatDimPlan,
-}
 pub fn lateral_memo_put_dim_impl(
-    LateralMemoPutDimImplArgs {
-        root,
-        dq,
-        ix_oid,
-        attrs,
-        unread,
-        ranked,
-        ok,
-        plan,
-    }: LateralMemoPutDimImplArgs<'_>,
+    root: *mut sift_abi::HostPlannerInfo,
+    dq: *const sift_abi::PgNode,
+    ix_oid: u32,
+    attrs: *const sift_abi::PgNode,
+    unread: bool,
+    ranked: bool,
+    ok: bool,
+    plan: &CLatDimPlan,
 ) -> Result<(), SiftError> {
     let mut h = IleMemoBridge(PgAstBridge);
     let snap = {
@@ -582,28 +550,15 @@ pub fn lateral_memo_put_dim_impl(
         )
     })
 }
-#[derive(Debug)]
-pub struct LateralMemoPlanKeyedImplArgs {
-    pub root: *mut sift_abi::HostPlannerInfo,
-    pub kq: *mut sift_abi::PgNode,
-    pub keys: *const sift_abi::PgNode,
-    pub attrs: *const sift_abi::PgNode,
-    pub aliasname: *const c_char,
-    pub build_sup: *const sift_abi::PgNode,
-    pub sup_arg: *mut sift_abi::PgNode,
-    pub out: *mut CLatKeyedPlan,
-}
 pub fn lateral_memo_plan_keyed_impl(
-    LateralMemoPlanKeyedImplArgs {
-        root,
-        kq,
-        keys,
-        attrs,
-        aliasname,
-        build_sup,
-        sup_arg,
-        out,
-    }: LateralMemoPlanKeyedImplArgs,
+    root: *mut sift_abi::HostPlannerInfo,
+    kq: *mut sift_abi::PgNode,
+    keys: *const sift_abi::PgNode,
+    attrs: *const sift_abi::PgNode,
+    aliasname: *const c_char,
+    build_sup: *const sift_abi::PgNode,
+    sup_arg: *mut sift_abi::PgNode,
+    out: *mut CLatKeyedPlan,
 ) -> Result<bool, SiftError> {
     let mut h = IleMemoBridge(PgAstBridge);
     let res = lat_memo_with_reg(|reg| {
@@ -647,7 +602,7 @@ fn outer_join_tree(
     let oq_node = if out_quals.is_null() {
         ptr::null_mut()
     } else {
-        u64_ptr::<c_void>(native_ast::explicit(out_quals.cast())?)
+        u64_ptr::<sift_abi::PgNode>(native_ast::explicit(out_quals.cast())?)
     };
     native::operand_ptr(19, out_from, oq_node, 0, ptr::null_mut())
 }

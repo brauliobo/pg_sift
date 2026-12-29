@@ -3,9 +3,9 @@ use super::PB_TAG_RTE as TAG_RTE;
 use super::backend;
 use super::backend::query;
 use super::cte::{
-    CteTrial, PlanWithFencesArgs, PlannerParams, alt_agg_ok, alternative_order_ok,
-    cte_inline_ctes_rs, cte_plan_plain_in_rs, plan_in_cx, plan_postgres_rs, plan_with_fences,
-    prepare_fences, stmt_total_cost, trial_discard, trial_refresh, trial_reset_arms,
+    CteTrial, PlannerParams, alt_agg_ok, alternative_order_ok, cte_inline_ctes_rs,
+    cte_plan_plain_in_rs, plan_in_cx, plan_postgres_rs, plan_with_fences, prepare_fences,
+    stmt_total_cost, trial_discard, trial_refresh, trial_reset_arms,
 };
 use super::read_plan::{plan_no_costlier_plain_rs, plan_no_costlier_rs};
 use super::refuse::arms_save_rs;
@@ -67,29 +67,16 @@ fn plan_adaptive_alt(
     res?;
     Ok(a.query)
 }
-pub(super) struct PlanCteAltRsArgs {
-    pub(super) pp: PlannerParams,
-    pub(super) alt_orig: *mut PgNode,
-    pub(super) w: *mut PgNode,
-    pub(super) caller: *mut sift_abi::HostMemCtx,
-    pub(super) cx: *mut sift_abi::HostMemCtx,
-    pub(super) plain_out: *mut *mut PgNode,
-    pub(super) plain_cx: *mut *mut sift_abi::HostMemCtx,
-    pub(super) best_cx: *mut *mut sift_abi::HostMemCtx,
-    pub(super) postgres: *mut PgNode,
-}
 pub(super) fn plan_cte_alt_rs(
-    PlanCteAltRsArgs {
-        pp,
-        alt_orig,
-        w,
-        caller,
-        cx,
-        plain_out,
-        plain_cx,
-        best_cx,
-        postgres,
-    }: PlanCteAltRsArgs,
+    pp: PlannerParams,
+    alt_orig: *mut PgNode,
+    w: *mut PgNode,
+    caller: *mut sift_abi::HostMemCtx,
+    cx: *mut sift_abi::HostMemCtx,
+    plain_out: *mut *mut PgNode,
+    plain_cx: *mut *mut sift_abi::HostMemCtx,
+    best_cx: *mut *mut sift_abi::HostMemCtx,
+    postgres: *mut PgNode,
 ) -> Result<*mut PgNode, SiftError> {
     let _ = pg_mcxt_switch(cx)?;
     let (alt, fences) = prepare_fences(alt_orig, w)?;
@@ -112,17 +99,17 @@ pub(super) fn plan_cte_alt_rs(
     let enable_hj = (gf.flags & (1 << 9)) != 0;
     let forced = agg_force && (!union_collapsed || bounded_u);
     if postgres.is_null() && !rewrites.1 && rewrites.0 && changed {
-        plan_with_fences(PlanWithFencesArgs {
-            pp: PlannerParams { parse: alt, ..pp },
-            alt_orig: alt_orig,
-            fences: fences,
-            w: w,
-            rewrites: &mut rewrites,
-            trial: &mut trial,
-            caller: caller,
-            plain_cost: 0.0,
-            save_arms: true,
-        })?;
+        plan_with_fences(
+            PlannerParams { parse: alt, ..pp },
+            alt_orig,
+            fences,
+            w,
+            &mut rewrites,
+            &mut trial,
+            caller,
+            0.0,
+            true,
+        )?;
         if trial.has_agg {
             unsafe { *best_cx = trial.cx };
             return Ok(trial.stmt.cast());
@@ -168,17 +155,17 @@ pub(super) fn plan_cte_alt_rs(
         ptr::null_mut()
     };
     let mut plain_cost = stmt_total_cost(plain.cast());
-    plan_with_fences(PlanWithFencesArgs {
-        pp: PlannerParams { parse: alt, ..pp },
+    plan_with_fences(
+        PlannerParams { parse: alt, ..pp },
         alt_orig,
         fences,
         w,
-        rewrites: &mut rewrites,
-        trial: &mut trial,
+        &mut rewrites,
+        &mut trial,
         caller,
         plain_cost,
-        save_arms: true,
-    })?;
+        true,
+    )?;
     let mut agg_ok = alt_agg_ok(w, rewrites.4, &plain_trial, &trial)?;
     let mut order_ok = alternative_order_ok(w.cast(), plain.cast(), &trial)?;
     if agg_ok && !order_ok && !alt_retry.is_null() {
@@ -188,20 +175,20 @@ pub(super) fn plan_cte_alt_rs(
             let sc = stmt_total_cost(trial.stmt);
             trial_reset_arms(&mut trial, sc, plain_cost)?;
             query::hashjoin(false);
-            let retry_res = plan_with_fences(PlanWithFencesArgs {
-                pp: PlannerParams {
+            let retry_res = plan_with_fences(
+                PlannerParams {
                     parse: alt_retry,
                     ..pp
                 },
-                alt_orig: alt_orig,
-                fences: fences,
-                w: w,
-                rewrites: &mut rewrites,
-                trial: &mut trial,
-                caller: caller,
-                plain_cost: plain_cost,
-                save_arms: false,
-            });
+                alt_orig,
+                fences,
+                w,
+                &mut rewrites,
+                &mut trial,
+                caller,
+                plain_cost,
+                false,
+            );
             query::hashjoin(enable_hj);
             retry_res?;
             agg_ok = alt_agg_ok(w, rewrites.4, &plain_trial, &trial)?;
@@ -284,27 +271,15 @@ pub(super) fn plan_cte_alt_rs(
     unsafe { *best_cx = ptr::null_mut() };
     Ok(plain)
 }
-pub(super) struct PlanDimAltRsArgs {
-    pub(super) pp: PlannerParams,
-    pub(super) orig_parse: *const PgNode,
-    pub(super) w: *mut PgNode,
-    pub(super) mark_dimensions: bool,
-    pub(super) cx: *mut sift_abi::HostMemCtx,
-    pub(super) plain: *mut PgNode,
-    pub(super) plain_out: *mut *mut PgNode,
-    pub(super) plain_cx: *mut *mut sift_abi::HostMemCtx,
-}
 pub(super) fn plan_dim_alt_rs(
-    PlanDimAltRsArgs {
-        pp,
-        orig_parse,
-        w,
-        mark_dimensions,
-        cx,
-        mut plain,
-        plain_out,
-        plain_cx,
-    }: PlanDimAltRsArgs,
+    pp: PlannerParams,
+    orig_parse: *const PgNode,
+    w: *mut PgNode,
+    mark_dimensions: bool,
+    cx: *mut sift_abi::HostMemCtx,
+    mut plain: *mut PgNode,
+    plain_out: *mut *mut PgNode,
+    plain_cx: *mut *mut sift_abi::HostMemCtx,
 ) -> Result<*mut PgNode, SiftError> {
     let mut trial = sift_pg_base::req!(CteTrial; cx);
     let mut pcx: *mut sift_abi::HostMemCtx = ptr::null_mut();
@@ -319,17 +294,17 @@ pub(super) fn plan_dim_alt_rs(
     let plain_dim = (wi.flags & 128) != 0;
     let mut rewrites = cte_rewrite_rs(alt, wi.fences as i32, wi.skipped as i32, union_collapsed)?;
     let _ = pg_mcxt_switch(caller)?;
-    plan_with_fences(PlanWithFencesArgs {
-        pp: PlannerParams { parse: alt, ..pp },
-        alt_orig: pp.parse,
-        fences: fences,
-        w: w,
-        rewrites: &mut rewrites,
-        trial: &mut trial,
-        caller: caller,
-        plain_cost: stmt_total_cost(plain.cast()),
-        save_arms: true,
-    })?;
+    plan_with_fences(
+        PlannerParams { parse: alt, ..pp },
+        pp.parse,
+        fences,
+        w,
+        &mut rewrites,
+        &mut trial,
+        caller,
+        stmt_total_cost(plain.cast()),
+        true,
+    )?;
     let mut own_plain = false;
     if plain.is_null() {
         if !plain_out.is_null() && !unsafe { *plain_out }.is_null() {
@@ -437,29 +412,16 @@ pub(super) fn plan_dim_alt_rs(
     }
     Ok(result)
 }
-pub(super) struct PlanLateralShareAltRsArgs {
-    pub(super) pp: PlannerParams,
-    pub(super) lat: *mut PgNode,
-    pub(super) lcx: *mut sift_abi::HostMemCtx,
-    pub(super) memo: *mut PgNode,
-    pub(super) join_origins: *const PgNode,
-    pub(super) caller: *mut sift_abi::HostMemCtx,
-    pub(super) best: *mut PgNode,
-    pub(super) best_cx: *mut sift_abi::HostMemCtx,
-    pub(super) plain: *const PgNode,
-}
 pub(super) fn plan_lateral_share_alt_rs(
-    PlanLateralShareAltRsArgs {
-        pp,
-        lat,
-        lcx,
-        memo,
-        join_origins,
-        caller,
-        best,
-        best_cx,
-        mut plain,
-    }: PlanLateralShareAltRsArgs,
+    pp: PlannerParams,
+    lat: *mut PgNode,
+    lcx: *mut sift_abi::HostMemCtx,
+    memo: *mut PgNode,
+    join_origins: *const PgNode,
+    caller: *mut sift_abi::HostMemCtx,
+    best: *mut PgNode,
+    best_cx: *mut sift_abi::HostMemCtx,
+    mut plain: *const PgNode,
 ) -> Result<*mut PgNode, SiftError> {
     let mut trial = sift_pg_base::req!(CteTrial; cx: lcx);
     let _ = pg_mcxt_switch(trial.cx)?;
@@ -486,18 +448,17 @@ pub(super) fn plan_lateral_share_alt_rs(
     let (alt, fences) = prepare_fences(lat, lw)?;
     let mut rewrites = cte_rewrite_rs(alt, wi.fences as i32, wi.skipped as i32, false)?;
     let best_cost = stmt_total_cost(best.cast());
-    let a = PlanWithFencesArgs {
-        pp: PlannerParams { parse: alt, ..pp },
-        alt_orig: lat,
+    plan_with_fences(
+        PlannerParams { parse: alt, ..pp },
+        lat,
         fences,
-        w: lw,
-        rewrites: &mut rewrites,
-        trial: &mut trial,
+        lw,
+        &mut rewrites,
+        &mut trial,
         caller,
-        plain_cost: best_cost,
-        save_arms: true,
-    };
-    plan_with_fences(a)?;
+        best_cost,
+        true,
+    )?;
     let mut wi2 = sift_pg_base::req!(backend::cte_gsets::cte_dependencies::WalkFlags; walk: lw);
     wi2.execute()?;
     if (wi2.flags & 4) != 0 && plain.is_null() {

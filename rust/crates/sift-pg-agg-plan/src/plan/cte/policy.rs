@@ -28,7 +28,7 @@ impl CtePolicyHost for PgCteHost {
         let mut out = Vec::new();
         let rtable = client::fd_ptr(stmt.raw.cast(), FD_PSTMT_RTABLE);
         let rlen = p_list_len(rtable);
-        stmt_walk(stmt.raw.cast::<c_void>().cast(), &mut |p, _| {
+        stmt_walk(stmt.raw.cast(), &mut |p, _| {
             let (_, _, pk) = node_tags(p);
             if pk == 20 {
                 let list =

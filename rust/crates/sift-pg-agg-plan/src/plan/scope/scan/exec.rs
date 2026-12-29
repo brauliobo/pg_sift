@@ -20,7 +20,7 @@ pub fn spec_is_unnest(spec: *const CSiftAggSpec) -> Result<bool, SiftError> {
     if spec.is_null() {
         return Ok(false);
     }
-    Ok(exec::spec_unnest(spec.cast_mut().cast::<c_void>().cast())? != 0)
+    Ok(exec::spec_unnest(spec.cast_mut().cast())? != 0)
 }
 pub fn scan_source_unpack(
     src: &mut ScopeScanSource,
@@ -35,7 +35,7 @@ pub fn scan_source_unpack(
         summary::spec_unpack(scan as usize as *mut PgNode, params as usize as *mut PgNode)?.cast();
     let _ = exec::host_operation(
         exec::HostOperation::Group,
-        src.scan_spec.cast::<c_void>().cast(),
+        src.scan_spec.cast(),
         9,
         [ps as usize as u64],
     )?[0];
@@ -64,7 +64,7 @@ pub fn scan_source_begin(
             src.heap = src.rel;
             let qcx = exec::plan_state(ps)?.2;
             let ss = &*src.scan_spec;
-            let iqual = exec::spec_index_qual(src.scan_spec.cast::<c_void>().cast())?;
+            let iqual = exec::spec_index_qual(src.scan_spec.cast())?;
             src.table_quals = exec::host_operation(
                 exec::HostOperation::Scope,
                 src.ops as usize as *mut PgNode,
@@ -343,25 +343,23 @@ pub fn source_scan_price_calc(
         let guc = guc_snapshot()?.0;
         let (_, _, _, _, _, par_setup) = cost_snapshot()?;
         Ok(source_scan_price(
-            sift_scope_plan::scan::SourceScanPriceArgs {
-                members_n: src.members.n,
-                has_router: src.router != 0,
-                kept_granules: kept,
-                total_granules: total,
-                router_nparts: rparts,
-                source_parts: src.parts,
-                lead_member_ndv: ndv,
-                open_cost: src.open,
-                body_cost: src.body,
-                part_cost: src.part_cost,
-                out_cost: src.out,
-                with_out,
-                par_workers: st.par_workers,
-                is_table: sp.is_table,
-                parallel_scan: (guc & 32) != 0,
-                leader_participation: (guc & 64) != 0,
-                parallel_setup_cost: par_setup,
-            },
+            src.members.n,
+            src.router != 0,
+            kept,
+            total,
+            rparts,
+            src.parts,
+            ndv,
+            src.open,
+            src.body,
+            src.part_cost,
+            src.out,
+            with_out,
+            st.par_workers,
+            sp.is_table,
+            (guc & 32) != 0,
+            (guc & 64) != 0,
+            par_setup,
         ))
     }
 }
@@ -431,8 +429,8 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
             let new_sp = pg_alloc_typed::<CSiftAggSpec>(1, false)?;
             ptr::copy_nonoverlapping(src.scan_spec, new_sp, 1);
             let _ = exec::set_aggspec_scope_weights(
-                new_sp.cast::<c_void>().cast(),
-                (&raw const weights).cast_mut().cast::<c_void>().cast(),
+                new_sp.cast(),
+                (&raw const weights).cast_mut().cast(),
             )?;
             spec_ptr = new_sp;
         }
@@ -489,7 +487,7 @@ pub fn scan_members(st: &mut ScopeScanRt, si: usize, snap: u64) -> Result<(), Si
         };
         let r = exec::host_operation(
             exec::HostOperation::Cache,
-            spec_ptr.cast::<c_void>().cast(),
+            spec_ptr.cast(),
             src.heap,
             [
                 src.rel,
@@ -554,7 +552,7 @@ pub fn scan_run_groups(
             .cast();
             kb
         } else {
-            keys_in.as_ptr().cast_mut().cast::<c_void>().cast()
+            keys_in.as_ptr().cast_mut().cast()
         };
         for i in 0..ns {
             let src = st.sources[i];
@@ -609,16 +607,16 @@ pub fn scan_run_groups(
             }
         }
         let work_mem_bytes = guc_snapshot()?.1.max(0) as usize * 1024;
-        let (total_m, verdict) = eval_scan_groups(sift_scope_plan::scan::EvalScanGroupsArgs {
+        let (total_m, verdict) = eval_scan_groups(
             by_key,
-            nkeys: n,
-            max_keys: SCOPE_TOPK_MAX_KEYS,
+            n,
+            SCOPE_TOPK_MAX_KEYS,
             work_mem_bytes,
-            join_cost: st.join,
-            est_pairs: st.pairs,
-            first_out_cost: st.sources[0].out,
-            cells: &cells,
-        });
+            st.join,
+            st.pairs,
+            st.sources[0].out,
+            &cells,
+        );
         st.members = total_m;
         if verdict == ScanRunVerdict::ExceedsWorkMem {
             st.fallback = c"the members of the scope keys exceed work_mem".as_ptr();
@@ -631,7 +629,7 @@ pub fn scan_run_groups(
             for g in 0..ng {
                 st.group = exec::host_operation(
                     exec::HostOperation::Group,
-                    st.sources[0].scan_spec.cast::<c_void>().cast(),
+                    st.sources[0].scan_spec.cast(),
                     0,
                     [st.gcx, desc as usize as u64],
                 )?[0];
@@ -694,18 +692,18 @@ pub fn scan_run(node: *mut PgNode, st: &mut ScopeScanRt) -> Result<(), SiftError
                 let _ = exec::runtime_keys(ps0.0, src.rtkeys.cast(), src.nrt as u64)?;
             }
         }
-        if scan_run_verdict(sift_scope_plan::scan::ScanRunVerdictArgs {
+        if scan_run_verdict(
             by_key,
-            nkeys: n,
-            max_keys: SCOPE_TOPK_MAX_KEYS,
-            over_mem: false,
-            bytes: 0,
-            work_mem_bytes: 1,
-            cost: 0.0,
-            join_cost: 1.0,
-            est_pairs: 0.0,
-            actual_pairs: 0,
-        }) == ScanRunVerdict::TooManyKeys
+            n,
+            SCOPE_TOPK_MAX_KEYS,
+            false,
+            0,
+            1,
+            0.0,
+            1.0,
+            0.0,
+            0,
+        ) == ScanRunVerdict::TooManyKeys
         {
             st.fallback = c"the statement names too many scope keys".as_ptr();
         } else if !by_key || n > 0 {
@@ -790,7 +788,7 @@ pub fn scan_reset(st: &mut ScopeScanRt) -> Result<(), SiftError> {
         for i in 0..st.nsources {
             let _ = exec::host_operation(
                 exec::HostOperation::Group,
-                st.sources[i].scan_spec.cast::<c_void>().cast(),
+                st.sources[i].scan_spec.cast(),
                 10,
                 [],
             )?[0];
@@ -830,7 +828,7 @@ pub fn scan_explain(
         c"Index".as_ptr()
     };
     let rname = tail::relation_name(u64::from(sp.relid))?;
-    let _ = exec::explain_label(es, lbl.cast_mut().cast::<c_void>().cast(), rname)?;
+    let _ = exec::explain_label(es, lbl.cast_mut().cast(), rname)?;
     if st.nsources != 1 {
         let _ = exec::explain_count(
             es,
@@ -847,10 +845,10 @@ pub fn scan_explain(
         let _ = exec::explain_scan(
             es,
             src.rel,
-            src.spec.cast::<c_void>().cast(),
+            src.spec.cast(),
             expr0,
             nk as u64,
-            st.fallback.cast_mut().cast::<c_void>().cast(),
+            st.fallback.cast_mut().cast(),
             node,
             ancestors,
         )?;
@@ -862,15 +860,15 @@ pub fn scan_explain(
     };
     let _ = exec::explain_label(
         es,
-        c"Scope Source".as_ptr().cast_mut().cast::<c_void>().cast(),
-        src_lbl.cast_mut().cast::<c_void>().cast(),
+        c"Scope Source".as_ptr().cast_mut().cast(),
+        src_lbl.cast_mut().cast(),
     )?;
     if !st.started || !st.fallback.is_null() {
         return Ok(());
     }
     let _ = exec::explain_count(
         es,
-        c"Scope Members".as_ptr().cast_mut().cast::<c_void>().cast(),
+        c"Scope Members".as_ptr().cast_mut().cast(),
         st.members as u64,
     )?;
     if st.nsources == 1 && src.router != 0 {
@@ -902,9 +900,9 @@ pub fn scan_explain(
     let unnest = spec_is_unnest(src.scan_spec)?;
     let _ = exec::explain_union(
         es,
-        (&raw const st.stats).cast_mut().cast::<c_void>().cast(),
+        (&raw const st.stats).cast_mut().cast(),
         st.workers as u64,
-        st.serial_because.cast_mut().cast::<c_void>().cast(),
+        st.serial_because.cast_mut().cast(),
         u64::from(unnest),
     )?;
     Ok(())

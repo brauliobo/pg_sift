@@ -333,7 +333,7 @@ pub(crate) fn export_cte_root(
     r: *mut sift_abi::PgNode,
     t: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(cte_root_rs(r.cast(), t.cast()).cast())
+    Ok(cte_root_rs(r.cast(), t).cast())
 }
 pub(super) fn export_card_leaf(
     ix: *mut sift_abi::HostIndexOptInfo,

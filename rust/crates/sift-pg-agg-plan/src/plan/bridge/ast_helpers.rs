@@ -295,28 +295,15 @@ pub fn is_pg_count_agg_impl(a: *mut sift_abi::PgNode) -> Result<bool, SiftError>
     ))
 }
 
-#[derive(Debug)]
-pub struct CollectUnionArmsImplArgs<'a0> {
-    pub sq: *mut sift_abi::PgNode,
-    pub node: *mut sift_abi::PgNode,
-    pub want_all: bool,
-    pub rej_sb: bool,
-    pub max_arms: i32,
-    pub arm_ok_fn: *mut sift_abi::PgNode,
-    pub arm_ok_arg: *mut sift_abi::PgNode,
-    pub refs: &'a0 mut *mut sift_abi::PgNode,
-}
 pub fn collect_union_arms_impl(
-    CollectUnionArmsImplArgs {
-        sq,
-        node,
-        want_all,
-        rej_sb,
-        max_arms,
-        arm_ok_fn,
-        arm_ok_arg,
-        refs,
-    }: CollectUnionArmsImplArgs<'_>,
+    sq: *mut sift_abi::PgNode,
+    node: *mut sift_abi::PgNode,
+    want_all: bool,
+    rej_sb: bool,
+    max_arms: i32,
+    arm_ok_fn: *mut sift_abi::PgNode,
+    arm_ok_arg: *mut sift_abi::PgNode,
+    refs: &mut *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     sift_pg_base::pg::error::check_interrupts()?;
     let t = tag_of(node);
@@ -349,26 +336,26 @@ pub fn collect_union_arms_impl(
     let is_all = ((so[0] >> 8) & 1) != 0;
     Ok(is_union
         && is_all == want_all
-        && collect_union_arms_impl(CollectUnionArmsImplArgs {
+        && collect_union_arms_impl(
             sq,
-            node: so[1] as usize as *mut sift_abi::PgNode,
+            so[1] as usize as *mut sift_abi::PgNode,
             want_all,
             rej_sb,
             max_arms,
             arm_ok_fn,
             arm_ok_arg,
             refs,
-        })?
-        && collect_union_arms_impl(CollectUnionArmsImplArgs {
+        )?
+        && collect_union_arms_impl(
             sq,
-            node: so[2] as usize as *mut sift_abi::PgNode,
+            so[2] as usize as *mut sift_abi::PgNode,
             want_all,
             rej_sb,
             max_arms,
             arm_ok_fn,
             arm_ok_arg,
             refs,
-        })?)
+        )?)
 }
 
 pub fn ungroup_expr_impl(

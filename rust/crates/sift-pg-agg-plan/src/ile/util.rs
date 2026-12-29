@@ -18,7 +18,7 @@ use crate::ile::pg::{
     pg_free, u64_ptr,
 };
 use crate::ile_pg_entry;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::mem;
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -281,14 +281,14 @@ pub unsafe extern "C" fn sift_agg_rel_row_frac(relid: u32) -> f64 {
         native::store_stats_f64(4, ops, u64::from(relid), 1, 0, 0, 0)
     })
 }
-pub unsafe extern "C" fn sift_agg_index_addr_frac(indexoid: u32) -> f64 {
-    ile_pg_entry!(0.0, {
+pub unsafe fn sift_agg_index_addr_frac(indexoid: u32) -> Result<f64, sift_host::SiftError> {
+    {
         let ops = store_ops_for_oid(indexoid, false)?;
         if ops.is_null() {
             return Ok(0.0);
         }
         native::store_stats_f64(4, ops, u64::from(indexoid), 0, 1, 0, 0)
-    })
+    }
 }
 pub unsafe extern "C" fn sift_agg_rel_open(
     estate: *mut sift_abi::PgExecutorState,
@@ -438,7 +438,7 @@ pub unsafe extern "C" fn jsonpath_vars(
     ile_pg_entry!(ptr::null(), {
         let w = native::json_vars_raw(vars as *mut _)?;
         unsafe { *ok = w[0] != 0 };
-        Ok(u64_ptr::<c_void>(w[1]).cast_const().cast())
+        Ok(u64_ptr::<sift_abi::PgNode>(w[1]).cast_const().cast())
     })
 }
 /* ---- session_dependent & packed_has_volatile ---- */

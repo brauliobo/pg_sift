@@ -274,14 +274,16 @@ fn lp_ext_dispatch(
             let inputs = crate::plan::host::pg::make_or_copy(1, b as *mut _)?;
             set::target_list(inputs, ptr::null_mut());
             let mut all = false;
-            let read = invoke::ptr_ptr_u32_bool_ptr_ptr(
-                sift_cte_cols_read as *mut PgNode,
-                a as usize as *mut PgNode,
-                c as u32 as u64,
-                1,
-                ptr::null_mut(),
-                (&raw mut all).cast(),
-            )?;
+            let read = unsafe {
+                sift_cte_cols_read(
+                    (a as usize as *mut PgNode).cast(),
+                    (c as u32 as u64) as u32,
+                    (1) != 0,
+                    core::ptr::null_mut(),
+                    (&raw mut all).cast(),
+                )
+            }
+            .map(|p| p.cast::<sift_abi::PgNode>())?;
             let mut kept = ptr::null_mut::<PgNode>();
             let parents = list_make1(a as usize as *mut PgNode)?.cast::<PgList>();
             for te in list_to_vec(read::query_target_list(b as usize as *mut PgNode))? {

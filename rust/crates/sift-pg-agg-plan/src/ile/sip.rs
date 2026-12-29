@@ -137,36 +137,19 @@ unsafe extern "C" fn drop_sip_state_mem(p: *mut c_void) {
     }
 }
 /* ---- Shared public SIP helpers ---- */
-#[derive(Debug)]
-pub struct SipEmitRowImplArgs {
-    pub slot: *mut sift_abi::HostSlot,
-    pub src: *mut CSiftAggSource,
-    pub b: *const CSiftAggBatch,
-    pub pos: *mut u16,
-    pub attnos: *const i16,
-    pub nattrs: c_int,
-    pub fvals: *mut usize,
-    pub fnull: *mut bool,
-    pub slots: *const c_int,
-    pub cols: *const SiftAggInColC,
-    pub per_tuple_mcx: *mut sift_abi::HostMemCtx,
-    pub fetches: *mut u64,
-}
 pub fn sip_emit_row_impl(
-    SipEmitRowImplArgs {
-        slot,
-        src,
-        b,
-        pos,
-        attnos,
-        nattrs,
-        fvals,
-        fnull,
-        slots,
-        cols,
-        per_tuple_mcx,
-        fetches,
-    }: SipEmitRowImplArgs,
+    slot: *mut sift_abi::HostSlot,
+    src: *mut CSiftAggSource,
+    b: *const CSiftAggBatch,
+    pos: *mut u16,
+    attnos: *const i16,
+    nattrs: c_int,
+    fvals: *mut usize,
+    fnull: *mut bool,
+    slots: *const c_int,
+    cols: *const SiftAggInColC,
+    per_tuple_mcx: *mut sift_abi::HostMemCtx,
+    fetches: *mut u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let br = &*b;
@@ -235,7 +218,7 @@ pub unsafe extern "C" fn sift_agg_sip_emit_row(
     fetches: *mut u64,
 ) -> *mut c_void {
     ile_pg_entry!(ptr::null_mut(), {
-        (sip_emit_row_impl(SipEmitRowImplArgs {
+        (sip_emit_row_impl(
             slot,
             src,
             b,
@@ -248,7 +231,7 @@ pub unsafe extern "C" fn sift_agg_sip_emit_row(
             cols,
             per_tuple_mcx,
             fetches,
-        }))
+        ))
         .map(|p| p.cast())
     })
 }
@@ -444,7 +427,7 @@ fn sip_run(
                 u64::from(fact_rti),
                 esw[2],
                 (&raw mut inp).cast(),
-                quals_buf.as_mut_ptr().cast::<c_void>().cast(),
+                quals_buf.as_mut_ptr().cast(),
             )?;
         if !compiled {
             return Err(SiftError::invariant(format!(
@@ -580,20 +563,20 @@ pub unsafe extern "C" fn sift_ile_sip_next(
                 st.in_batch = true;
                 st.pos = 0;
             }
-            let res = sip_emit_row_impl(SipEmitRowImplArgs {
-                slot: scan_slot.cast(),
-                src: st.src,
-                b: &st.b,
-                pos: &mut st.pos,
-                attnos: st.attnos,
-                nattrs: st.nattrs,
-                fvals: st.fvals,
-                fnull: st.fnull,
-                slots: st.slots,
-                cols: st.cols,
-                per_tuple_mcx: per_tuple.cast(),
-                fetches: &mut st.fetches,
-            })?;
+            let res = sip_emit_row_impl(
+                scan_slot.cast(),
+                st.src,
+                &st.b,
+                &mut st.pos,
+                st.attnos,
+                st.nattrs,
+                st.fvals,
+                st.fnull,
+                st.slots,
+                st.cols,
+                per_tuple.cast(),
+                &mut st.fetches,
+            )?;
             if !res.is_null() {
                 return Ok(res.cast());
             }

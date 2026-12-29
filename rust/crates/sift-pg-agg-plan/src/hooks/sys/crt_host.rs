@@ -94,7 +94,7 @@ pub fn pg_children_iter(
         let ptr = node as usize as *mut sift_abi::PgNode;
         if skip_const_list
             && crate::plan::host::client::node_tags(ptr, false).1 == 46
-            && crate::plan::host::pg::ast_const_list(ptr) != 0
+            && crate::plan::host::rewrite::throwing::is_const_list(ptr)
         {
             return Ok(FastChildrenIter {
                 fast: sift_host::StackVec::new(),

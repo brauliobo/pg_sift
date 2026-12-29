@@ -143,29 +143,16 @@ pub const fn is_passthrough_wrapper(
     (q_flags & disqual) == 0 && has_jointree && !jt_has_quals && jt_single_rtr
 }
 
-#[derive(Debug)]
-pub struct QueryKeepsRowsArgs {
-    pub q_flags: u32,
-    pub grouped_bounds_ok: bool,
-    pub has_jointree: bool,
-    pub jt_has_quals: bool,
-    pub jt_from_len: usize,
-    pub jt_first_is_rtr: bool,
-    pub having_folded_ok: bool,
-    pub having_has_non_agg_clause: bool,
-}
 /// Evaluates `keeps_rows` (part of `sift_cte_drops_rows`).
 pub const fn query_keeps_rows(
-    QueryKeepsRowsArgs {
-        q_flags,
-        grouped_bounds_ok,
-        has_jointree,
-        jt_has_quals,
-        jt_from_len,
-        jt_first_is_rtr,
-        having_folded_ok,
-        having_has_non_agg_clause,
-    }: QueryKeepsRowsArgs,
+    q_flags: u32,
+    grouped_bounds_ok: bool,
+    has_jointree: bool,
+    jt_has_quals: bool,
+    jt_from_len: usize,
+    jt_first_is_rtr: bool,
+    having_folded_ok: bool,
+    having_has_non_agg_clause: bool,
 ) -> bool {
     let has_bounds = (q_flags & (PG_Q_HAS_LIMIT | PG_Q_HAS_OFFSET)) != 0;
     if has_bounds && !grouped_bounds_ok {

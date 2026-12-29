@@ -14,8 +14,8 @@ use crate::plan::unnest::host::UNNEST_TAG_FUNCEXPR as TAG_FUNCEXPR;
 use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
 use crate::plan::unnest::host::requests;
 use crate::plan::unnest::host::{
-    MakeOpclauseArgs, func_args, get_commutator, get_opcode, jb_iter_init, jb_iter_next, lappend,
-    list_nth, make_const, make_opclause, node_inspect, pg_copy, strip_relabel,
+    func_args, get_commutator, get_opcode, jb_iter_init, jb_iter_next, lappend, list_nth,
+    make_const, make_opclause, node_inspect, pg_copy, strip_relabel,
 };
 pub use crate::plan::unnest::path_filter::{unnest_cmp_pred_inner, unnest_path_quals_inner};
 use core::ffi::c_char;
@@ -247,16 +247,16 @@ fn json_field(
         false,
         false,
     )?;
-    make_opclause(MakeOpclauseArgs {
+    make_opclause(
         opno,
-        resulttype: JSONBOID,
-        retset: false,
-        left: pg_copy(doc.cast())?,
-        right: kc,
-        opcollid: 0,
-        inputcollid: DEFAULT_COLLATION_OID,
-        set_funcid: true,
-    })
+        JSONBOID,
+        false,
+        pg_copy(doc.cast())?,
+        kc,
+        0,
+        DEFAULT_COLLATION_OID,
+        true,
+    )
     .map(|p| p.cast())
 }
 pub fn unnest_path_array_inner(
@@ -352,16 +352,16 @@ fn member_contains(
     vr.arg0 = val_jbv;
     let jb_d = vr.execute()?.u64s[0];
     let rhs = make_const(JSONBOID, -1, 0, -1, jb_d, false, false)?;
-    make_opclause(MakeOpclauseArgs {
+    make_opclause(
         opno,
-        resulttype: BOOLOID,
-        retset: false,
-        left: json_field(doc.cast(), kt.cast())?.cast(),
-        right: rhs,
-        opcollid: 0,
-        inputcollid: 0,
-        set_funcid: true,
-    })
+        BOOLOID,
+        false,
+        json_field(doc.cast(), kt.cast())?.cast(),
+        rhs,
+        0,
+        0,
+        true,
+    )
 }
 pub fn unnest_path_members_inner(
     clause: *const sift_abi::PgNode,
@@ -439,16 +439,7 @@ pub fn unnest_path_members_inner(
             vr.arg0 = oe.arg0;
             let jb_d = vr.execute()?.u64s[0];
             let rhs = make_const(JSONBOID, -1, 0, -1, jb_d, false, false)?;
-            make_opclause(MakeOpclauseArgs {
-                opno,
-                resulttype: BOOLOID,
-                retset: false,
-                left: pg_copy(doc)?,
-                right: rhs,
-                opcollid: 0,
-                inputcollid: 0,
-                set_funcid: true,
-            })?
+            make_opclause(opno, BOOLOID, false, pg_copy(doc)?, rhs, 0, 0, true)?
         };
     }
     Ok(tests)

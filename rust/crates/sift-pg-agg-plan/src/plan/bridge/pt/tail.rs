@@ -5,7 +5,6 @@ use crate::ile::safety_pred;
 use crate::plan::bridge::pt::*;
 use crate::plan::cte::tree;
 use crate::plan::host::client::bitmap;
-use crate::plan::host::invoke;
 use crate::plan::host::pg;
 use crate::plan::host::rewrite::catalog;
 use crate::plan::host::rewrite::throwing;
@@ -661,12 +660,14 @@ impl sift_cost::plan_tail::host::PlanTailHost for PtRestHost<'_> {
         Ok(throwing::volatile(a as usize as *mut sift_abi::PgNode)?)
     }
     fn expr_win_isolates_key(&self, a: u64, b: u64, c: u64) -> Result<u64, Self::Error> {
-        Ok(invoke::bool_ptr_u32_ptr(
-            sift_agg_window_isolates_key as *mut sift_abi::PgNode,
-            a as usize as *mut sift_abi::PgNode,
-            b,
-            c as usize as *mut sift_abi::PgNode,
-        )?)
+        Ok(unsafe {
+            sift_agg_window_isolates_key(
+                (a as usize as *mut sift_abi::PgNode).cast(),
+                (b) as u32,
+                (c as usize as *mut sift_abi::PgNode).cast(),
+            )
+        }
+        .map(u64::from)?)
     }
     fn pg_list_append(&self, a: u64, b: u64) -> Result<u64, Self::Error> {
         Ok(u64_p(lappend(a as usize as *mut sift_abi::PgNode, b)?))

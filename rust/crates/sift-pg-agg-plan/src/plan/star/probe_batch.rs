@@ -23,8 +23,8 @@ const fn lo_holds(d: &CSiftStarDim, lo: i64, x: i64) -> bool {
 const fn hi_holds(d: &CSiftStarDim, hi: i64, x: i64) -> bool {
     x < hi || (d.shape.hi_inc && x == hi)
 }
-struct StabArgs<'a0> {
-    d: &'a0 CSiftStarDim,
+unsafe fn stab(
+    d: &CSiftStarDim,
     node: u32,
     nl: u32,
     nr: u32,
@@ -32,20 +32,7 @@ struct StabArgs<'a0> {
     x: i64,
     out: *mut u32,
     cap: u32,
-    n: u32,
-}
-unsafe fn stab(
-    StabArgs {
-        d,
-        node,
-        nl,
-        nr,
-        p,
-        x,
-        out,
-        cap,
-        mut n,
-    }: StabArgs<'_>,
+    mut n: u32,
 ) -> u32 {
     unsafe {
         let node_max = *d.rng_max.add(node as usize);
@@ -59,28 +46,8 @@ unsafe fn stab(
             return n + 1;
         }
         let mid = nl + (nr - nl) / 2;
-        n = stab(StabArgs {
-            d,
-            node: 2 * node,
-            nl,
-            nr: mid,
-            p,
-            x,
-            out,
-            cap,
-            n,
-        });
-        stab(StabArgs {
-            d,
-            node: 2 * node + 1,
-            nl: mid + 1,
-            nr,
-            p,
-            x,
-            out,
-            cap,
-            n,
-        })
+        n = stab(d, 2 * node, nl, mid, p, x, out, cap, n);
+        stab(d, 2 * node + 1, mid + 1, nr, p, x, out, cap, n)
     }
 }
 unsafe fn range_hits(d: &CSiftStarDim, x: i64, out: *mut u32, cap: u32) -> u32 {
@@ -106,17 +73,7 @@ unsafe fn range_hits(d: &CSiftStarDim, x: i64, out: *mut u32, cap: u32) -> u32 {
             }
             return 1;
         }
-        stab(StabArgs {
-            d,
-            node: 1,
-            nl: 0,
-            nr: d.rng_size - 1,
-            p: lo - 1,
-            x,
-            out,
-            cap,
-            n: 0,
-        })
+        stab(d, 1, 0, d.rng_size - 1, lo - 1, x, out, cap, 0)
     }
 }
 #[inline(always)]

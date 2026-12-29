@@ -383,7 +383,7 @@ pub fn ranked_query(
     )?;
     let b1 = native::operand_ptr(21, gt_op, 16, copy_object(rv)?, c_from as *mut _)?;
     let b2 = native::operand_ptr(21, le_op, 16, copy_object(rv)?, c_to as *mut _)?;
-    let qual = u64_ptr::<c_void>(native_ast::conjunction(b1.cast(), b2.cast())?);
+    let qual = u64_ptr::<sift_abi::PgNode>(native_ast::conjunction(b1.cast(), b2.cast())?);
     native::upper_ptr(15, rte, 0, qual, tlist, 0, 0, 0)
 }
 pub fn keyed_query(
@@ -437,12 +437,6 @@ pub fn keyed_query(
     fd_set_ptr(q, FD_QUERY_TARGETLIST, tl);
     Ok(q)
 }
-#[derive(Debug)]
-pub struct DimensionRelArgs<'a1> {
-    pub map: *const u32,
-    pub out: &'a1 mut CSiftAggLateralDim,
-    pub fl_low: i32,
-}
 pub fn dimension_rel(
     root: *mut sift_abi::HostPlannerInfo,
     lateral: *const sift_abi::PgNode,
@@ -450,7 +444,9 @@ pub fn dimension_rel(
     sub: *mut sift_abi::PgNode,
     t: &Ties,
     attrs: *const sift_abi::PgNode,
-    DimensionRelArgs { map, out, fl_low }: DimensionRelArgs<'_>,
+    map: *const u32,
+    out: &mut CSiftAggLateralDim,
+    fl_low: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     if needed_column(attrs, 0, fl_low)? {
         return Ok(ptr::null_mut());
@@ -552,7 +548,7 @@ pub fn ungated_sub(
             quals = list_append(quals, copy_object(ql)?)?;
         }
     }
-    let qn = u64_ptr::<c_void>(native_ast::explicit(quals.cast())?);
+    let qn = u64_ptr::<sift_abi::PgNode>(native_ast::explicit(quals.cast())?);
     set_join_quals(q, qn.cast());
     let (vis, junk) = visible_outputs(attrs, q, fl_low)?;
     fd_set_ptr(
@@ -610,12 +606,12 @@ pub unsafe extern "C" fn keyed_sup_cb(
     })
 }
 pub use super::lat_run::*;
-pub unsafe extern "C" fn sift_agg_lateral_adopt(
+pub unsafe fn sift_agg_lateral_adopt(
     root: *mut sift_abi::HostPlannerInfo,
     dim_paths: *const PgList,
     dim_plans: *const PgList,
-) {
-    ile_pg_entry!((), {
+) -> Result<(), sift_host::SiftError> {
+    {
         let n = list_len(dim_paths.cast())?.min(list_len(dim_plans.cast())?);
         for i in 0..n {
             let p = list_nth(dim_paths.cast(), i)?;
@@ -624,5 +620,5 @@ pub unsafe extern "C" fn sift_agg_lateral_adopt(
             leaf::register_lateral(root, parent, plan)?;
         }
         Ok(())
-    })
+    }
 }

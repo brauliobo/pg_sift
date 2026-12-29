@@ -121,30 +121,16 @@ pub fn cte_prepare_variant(
     )?;
     Ok((q, cx.cast()))
 }
-#[derive(Debug)]
-pub struct CtePlanDimAltArgs {
-    pub pctx: *mut sift_abi::PgNode,
-    pub q: *mut sift_abi::PgNode,
-    pub orig: *mut sift_abi::PgNode,
-    pub w: *mut CCteWalk,
-    pub mark_dims: bool,
-    pub cx: *mut sift_abi::PgNode,
-    pub plain: *mut sift_abi::PgNode,
-    pub plain_out: *mut *mut sift_abi::PgNode,
-    pub plain_cx: *mut *mut sift_abi::HostMemCtx,
-}
 pub fn cte_plan_dim_alt(
-    CtePlanDimAltArgs {
-        pctx,
-        q,
-        orig,
-        w,
-        mark_dims,
-        cx,
-        plain,
-        plain_out,
-        plain_cx,
-    }: CtePlanDimAltArgs,
+    pctx: *mut sift_abi::PgNode,
+    q: *mut sift_abi::PgNode,
+    orig: *mut sift_abi::PgNode,
+    w: *mut CCteWalk,
+    mark_dims: bool,
+    cx: *mut sift_abi::PgNode,
+    plain: *mut sift_abi::PgNode,
+    plain_out: *mut *mut sift_abi::PgNode,
+    plain_cx: *mut *mut sift_abi::HostMemCtx,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut a = planner::CtePlanDimensionAlternative {
         arg0: pctx,
@@ -166,30 +152,16 @@ pub fn mcxt_switch(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
     a.arg0 = cx.cast();
     a.execute()
 }
-#[derive(Debug)]
-pub struct PlanKeptDimensionsArgs<'a0> {
-    pub pctx: *mut sift_abi::PgNode,
-    pub parse: *mut sift_abi::PgNode,
-    pub dimensions: *mut sift_abi::PgNode,
-    pub dw: *mut CCteWalk,
-    pub dcx: *mut sift_abi::PgNode,
-    pub caller: *mut sift_abi::PgNode,
-    pub plain_out: *mut *mut sift_abi::PgNode,
-    pub plain_cx: *mut *mut sift_abi::HostMemCtx,
-    pub kept_done: &'a0 mut bool,
-}
 pub fn plan_kept_dimensions(
-    PlanKeptDimensionsArgs {
-        pctx,
-        parse,
-        dimensions,
-        dw,
-        dcx,
-        caller,
-        plain_out,
-        plain_cx,
-        kept_done,
-    }: PlanKeptDimensionsArgs<'_>,
+    pctx: *mut sift_abi::PgNode,
+    parse: *mut sift_abi::PgNode,
+    dimensions: *mut sift_abi::PgNode,
+    dw: *mut CCteWalk,
+    dcx: *mut sift_abi::PgNode,
+    caller: *mut sift_abi::PgNode,
+    plain_out: *mut *mut sift_abi::PgNode,
+    plain_cx: *mut *mut sift_abi::HostMemCtx,
+    kept_done: &mut bool,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
         let (memo, join_origins) = ((*dw).memo, (*dw).join_origins);
@@ -204,33 +176,33 @@ pub fn plan_kept_dimensions(
             &mut w,
         )?;
         mcxt_switch(caller.cast())?;
-        let kept = cte_plan_dim_alt(CtePlanDimAltArgs {
+        let kept = cte_plan_dim_alt(
             pctx,
-            q: kept_q,
-            orig: parse,
-            w: &mut w,
-            mark_dims: false,
+            kept_q,
+            parse,
+            &mut w,
+            false,
             cx,
-            plain: ptr::null_mut(),
+            ptr::null_mut(),
             plain_out,
             plain_cx,
-        })?;
+        )?;
         let mut best = ptr::null_mut();
         if !kept.is_null() {
             let mut qi = [0u64; 8];
             let _ = query_fields(parse, qi.as_mut_ptr().cast());
             let agg_scope = (qi[1] & 65536) != 0;
-            best = cte_plan_dim_alt(CtePlanDimAltArgs {
+            best = cte_plan_dim_alt(
                 pctx,
-                q: dimensions,
-                orig: parse,
-                w: dw,
-                mark_dims: agg_scope,
-                cx: dcx,
-                plain: kept,
-                plain_out: ptr::null_mut(),
-                plain_cx: ptr::null_mut(),
-            })?;
+                dimensions,
+                parse,
+                dw,
+                agg_scope,
+                dcx,
+                kept,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )?;
             if best != kept {
                 pg_mcxt_delete(cx.cast());
             }
@@ -473,34 +445,34 @@ pub fn plan_statement_impl(
             let mut lcx: *mut sift_abi::PgNode = ptr::null_mut();
             let mut lat: *mut sift_abi::PgNode = ptr::null_mut();
             if collapsed && dw.plain_dimension {
-                best = plan_kept_dimensions(PlanKeptDimensionsArgs {
+                best = plan_kept_dimensions(
                     pctx,
                     parse,
                     dimensions,
-                    dw: &mut dw,
+                    &mut dw,
                     dcx,
-                    caller: caller.cast(),
-                    plain_out: &mut plain,
-                    plain_cx: &mut plain_cx,
-                    kept_done: &mut kept_done,
-                })?;
+                    caller.cast(),
+                    &mut plain,
+                    &mut plain_cx,
+                    &mut kept_done,
+                )?;
                 if !best.is_null() {
                     return Ok(());
                 }
             }
             if collapsed {
                 mcxt_switch(caller)?;
-                best = cte_plan_dim_alt(CtePlanDimAltArgs {
+                best = cte_plan_dim_alt(
                     pctx,
-                    q: dimensions,
-                    orig: parse,
-                    w: &mut dw,
-                    mark_dims: agg_scope,
-                    cx: dcx,
-                    plain: ptr::null_mut(),
-                    plain_out: &mut plain,
-                    plain_cx: &mut plain_cx,
-                })?;
+                    dimensions,
+                    parse,
+                    &mut dw,
+                    agg_scope,
+                    dcx,
+                    ptr::null_mut(),
+                    &mut plain,
+                    &mut plain_cx,
+                )?;
                 if !best.is_null() {
                     return Ok(());
                 }
@@ -551,17 +523,17 @@ pub fn plan_statement_impl(
                 };
                 pa.execute()?;
                 plain = pa.value0 as usize as *mut sift_abi::PgNode;
-                best = cte_plan_dim_alt(CtePlanDimAltArgs {
+                best = cte_plan_dim_alt(
                     pctx,
-                    q: dimensions,
-                    orig: parse,
-                    w: &mut dw,
-                    mark_dims: agg_scope,
-                    cx: dcx,
+                    dimensions,
+                    parse,
+                    &mut dw,
+                    agg_scope,
+                    dcx,
                     plain,
-                    plain_out: ptr::null_mut(),
-                    plain_cx: ptr::null_mut(),
-                })?;
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                )?;
                 if best != plain {
                     best_cx = dcx.cast();
                 } else {

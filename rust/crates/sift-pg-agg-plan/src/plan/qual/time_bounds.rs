@@ -64,28 +64,15 @@ pub unsafe fn sift_rs_tb_parse_year_numeric(
     *has_frac_out = f;
     true
 }
-#[derive(Debug)]
-pub struct SiftRsTbExtractYearPlanArgs<'a0, 'a1, 'a2, 'a3> {
-    pub arg_type: u32,
-    pub strat: c_int,
-    pub y: i64,
-    pub has_frac: bool,
-    pub has_lo_out: &'a0 mut bool,
-    pub ylo_out: &'a1 mut i64,
-    pub has_hi_out: &'a2 mut bool,
-    pub yhi_out: &'a3 mut i64,
-}
 pub fn sift_rs_tb_extract_year_plan(
-    SiftRsTbExtractYearPlanArgs {
-        arg_type,
-        strat,
-        y,
-        has_frac,
-        has_lo_out,
-        ylo_out,
-        has_hi_out,
-        yhi_out,
-    }: SiftRsTbExtractYearPlanArgs<'_, '_, '_, '_>,
+    arg_type: u32,
+    strat: c_int,
+    y: i64,
+    has_frac: bool,
+    has_lo_out: &mut bool,
+    ylo_out: &mut i64,
+    has_hi_out: &mut bool,
+    yhi_out: &mut i64,
 ) -> c_int {
     match extract_year_plan(arg_type, strat, y, has_frac) {
         None => 0,

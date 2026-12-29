@@ -102,20 +102,20 @@ pub fn cb_dim_next(
             } else {
                 Some(opt_slice(f.b.mask, iw))
             };
-            let n = asof_pack_dim_batch(sift_planner::join::asof_exec::AsofPackDimBatchArgs {
-                n_raw: u32::from(n_raw),
-                mask: mask_opt,
-                kv: kcol,
-                k_valid: kval,
-                tv: tcol,
-                t_valid: tval,
-                generation: f.generation,
-                out_key: &mut f.key,
-                out_ts: &mut f.ts,
-                out_tag: &mut f.tag,
-                out_kvalid: &mut f.kvalid,
-                out_tvalid: &mut f.tvalid,
-            });
+            let n = asof_pack_dim_batch(
+                u32::from(n_raw),
+                mask_opt,
+                kcol,
+                kval,
+                tcol,
+                tval,
+                f.generation,
+                &mut f.key,
+                &mut f.ts,
+                &mut f.tag,
+                &mut f.kvalid,
+                &mut f.tvalid,
+            );
             if n > 0 {
                 *out_ptr.cast::<CSiftAsofBatch>() = CSiftAsofBatch {
                     n,
@@ -327,18 +327,18 @@ fn merge_row(
         (&st.dvals[..st.nfetch], &st.dnulls[..st.nfetch])
     };
     unsafe {
-        asof_scatter_row(sift_planner::join::asof_exec::AsofScatterRowArgs {
-            is_dim: &st.dim[..nout],
-            col: &st.col[..nout],
-            fetch_at: &st.fetch_at[..nout],
-            hit_found: found,
-            fact_vals: opt_slice(fsl.0.cast::<u64>(), nfact),
-            fact_nulls: opt_slice(fsl.1.cast::<bool>(), nfact),
-            dim_vals: dvals,
-            dim_nulls: dnulls,
-            out_vals: opt_slice_mut(osl.0.cast::<u64>(), nout),
-            out_nulls: opt_slice_mut(osl.1.cast::<bool>(), nout),
-        });
+        asof_scatter_row(
+            &st.dim[..nout],
+            &st.col[..nout],
+            &st.fetch_at[..nout],
+            found,
+            opt_slice(fsl.0.cast::<u64>(), nfact),
+            opt_slice(fsl.1.cast::<bool>(), nfact),
+            dvals,
+            dnulls,
+            opt_slice_mut(osl.0.cast::<u64>(), nout),
+            opt_slice_mut(osl.1.cast::<bool>(), nout),
+        );
     }
     Ok(!join_host::store_virtual(scan_slot)?[0].is_null())
 }

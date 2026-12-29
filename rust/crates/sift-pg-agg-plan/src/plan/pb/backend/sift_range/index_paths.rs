@@ -407,10 +407,9 @@ pub fn json_leaf(spec: *mut sift_abi::PgNode, attribute: i64) -> Result<JsonLeaf
     })
 }
 pub fn address_fraction(index_id: u64) -> Result<f64, SiftError> {
-    Ok(f64::from_bits(invoke::f64_u32(
-        sift_agg_index_addr_frac as *mut sift_abi::PgNode,
-        index_id,
-    )?))
+    Ok(f64::from_bits(
+        unsafe { sift_agg_index_addr_frac((index_id) as u32) }.map(f64::to_bits)?,
+    ))
 }
 #[derive(Debug, Default)]
 pub struct ExpressionCostResult {

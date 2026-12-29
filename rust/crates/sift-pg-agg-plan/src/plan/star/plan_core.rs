@@ -8,14 +8,13 @@ use crate::plan::s1::host::S1Io;
 use crate::plan::s1::star_plan;
 use crate::plan::star::plan::{HoistCtx, dim_nulling_step, hoist_dim_expr, hoist_step};
 use crate::plan::star::run::star_budget_for;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::mem;
 use core::ptr;
 use sift_abi::PgList;
 use sift_abi::PgNode;
 use sift_cost::star::dim_cost::STAR_MAX_KEYS;
 use sift_cost::star::plan::{
-    StarAddCostsArgs, StarClassifyClauseKeyArgs, StarJoinedColPlanArgs, StarResolveColumnArgs,
     star_add_costs, star_add_key_slot, star_allow_row_tests, star_classify_clause_key,
     star_dim_fits, star_dim_of, star_empty_none_mask_bits, star_join_step, star_joined_col_plan,
     star_path_dominates, star_resolve_column, star_sort_facts,
@@ -168,7 +167,7 @@ fn equivalence_keys(
 fn seed_dims(p: *mut sift_abi::PgNode, dims: &[StarDim]) -> Result<bool, SiftError> {
     let x_u64 = star_plan::ext_new(p)?;
     let x = unsafe { &mut *x_u64.cast::<CSiftAggExt>() };
-    x.ndims = dims.len() as c_int;
+    x.ndims = dims.len() as i32;
     for (d, dim) in dims.iter().enumerate() {
         let xd = &mut x.dim[d];
         xd.mode = if dim.left {
@@ -255,7 +254,7 @@ fn star_add(p: *mut sift_abi::PgNode, s: &StarStmt<'_>) -> Result<(), SiftError>
                 ptr::null_mut::<sift_abi::PgNode>().cast()
             },
             if !dim.left && dim.nkeys == 1 {
-                dim.dvar[0].cast::<c_void>().cast()
+                dim.dvar[0].cast()
             } else {
                 ptr::null_mut::<sift_abi::PgNode>().cast()
             },
@@ -276,17 +275,17 @@ fn star_add(p: *mut sift_abi::PgNode, s: &StarStmt<'_>) -> Result<(), SiftError>
     let row_tests = meta.1 != 0;
     let rt_cost = f64::from_bits(meta.2);
     let key_share = f64::from_bits(meta.3);
-    let (xs, xt) = star_add_costs(StarAddCostsArgs {
-        found: &found[..s.nd],
-        dim_costs: &dcost[..s.nd],
-        child_rows: &crows[..s.nd],
-        dense: &dense[..s.nd],
-        input_rows: s.input_rows,
-        cpu_operator_cost: cpu_op,
+    let (xs, xt) = star_add_costs(
+        &found[..s.nd],
+        &dcost[..s.nd],
+        &crows[..s.nd],
+        &dense[..s.nd],
+        s.input_rows,
+        cpu_op,
         row_tests,
-        unnest_exists_cost: rt_cost,
+        rt_cost,
         key_share,
-    });
+    );
     let mut io24_f: [f64; 4] = [s.input_rows, 0.0, 0.0, 0.0];
     star_plan::add_star_path(
         p,
@@ -704,22 +703,22 @@ pub fn star_joined_col_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let info = star_plan::expression_info(p, e.cast(), u64::from(r.mode != 0))?;
         let fl = info.0 as u32;
         let restype = (info.0 >> 32) as u32;
-        let (ok, unord, last_ord, jrow, scale) = star_joined_col_plan(StarJoinedColPlanArgs {
-            piped: (fl & 1) != 0,
-            derive_raises: (fl & 2) != 0,
-            gen_raises: (fl & 4) != 0,
-            raises: (fl & 8) != 0,
-            plan_ok: (fl & 16) != 0,
-            has_vars: (fl & 32) != 0,
-            is_native: (fl & 64) != 0,
-            key_generic_ok: (fl & 128) != 0,
-            jexpr_order: (info.1 & 0xffff_ffff) as i32,
-            jexpr_last_order: (info.1 >> 32) as i32,
-            jexpr_unordered: (fl & 256) != 0,
-            jexpr_row: (fl & 512) != 0,
-            jexpr_nonempty: (fl & 1024) != 0,
-            jexpr_may_raise: (fl & 2048) != 0,
-        });
+        let (ok, unord, last_ord, jrow, scale) = star_joined_col_plan(
+            (fl & 1) != 0,
+            (fl & 2) != 0,
+            (fl & 4) != 0,
+            (fl & 8) != 0,
+            (fl & 16) != 0,
+            (fl & 32) != 0,
+            (fl & 64) != 0,
+            (fl & 128) != 0,
+            (info.1 & 0xffff_ffff) as i32,
+            (info.1 >> 32) as i32,
+            (fl & 256) != 0,
+            (fl & 512) != 0,
+            (fl & 1024) != 0,
+            (fl & 2048) != 0,
+        );
         if !ok {
             return Ok(());
         }
@@ -814,27 +813,27 @@ pub fn star_column_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let cls = native_ast::type_class(u32::from(vtype))? as u32;
         let xd = &mut x.dim[d as usize];
         let (nk, np) = (xd.nkeys.max(0) as usize, xd.npay.max(0) as usize);
-        let (act, val, scale) = star_resolve_column(StarResolveColumnArgs {
-            mode: xd.mode as u8,
-            nkeys: nk,
-            kcol: &xd.kcol[..nk],
-            kvarno: &xd.kvarno[..nk],
-            fsrc: &xd.fsrc[..nk],
-            kx: &xd.kx[..nk],
-            kres: &xd.kres[..nk],
-            null_safe: xd.null_safe,
-            ftype: &xd.ftype[..nk],
-            ktype: &xd.ktype[..nk],
-            fatt: &xd.fatt[..nk],
-            npay: np,
-            pcol: &xd.pcol[..np],
-            pvarno: &xd.pvarno[..np],
-            var_attno: vatt,
-            var_type: vtype,
+        let (act, val, scale) = star_resolve_column(
+            xd.mode as u8,
+            nk,
+            &xd.kcol[..nk],
+            &xd.kvarno[..nk],
+            &xd.fsrc[..nk],
+            &xd.kx[..nk],
+            &xd.kres[..nk],
+            xd.null_safe,
+            &xd.ftype[..nk],
+            &xd.ktype[..nk],
+            &xd.fatt[..nk],
+            np,
+            &xd.pcol[..np],
+            &xd.pvarno[..np],
+            vatt,
+            vtype,
             varno,
-            var_cls: cls,
-            is_native: native,
-        });
+            cls,
+            native,
+        );
         if act == 0 {
             return Ok(());
         }
@@ -886,20 +885,20 @@ pub fn star_clause_callback_entry(r: &mut S1Io) -> Result<(), SiftError> {
                 } else {
                     0
                 };
-                let (act, dim, sw) = star_classify_clause_key(StarClassifyClauseKeyArgs {
-                    fact_rti: cctx.fact,
-                    dim_relids: cctx.dim_rtis,
-                    left_mask: cctx.left_mask,
-                    is_clone: (fl & 1) != 0,
-                    is_key_op: (fl & 2) != 0,
-                    is_pushed_down: (fl & 4) != 0,
-                    a_valid: !a.is_null(),
-                    a_varno: avno,
-                    b_valid: !b.is_null(),
-                    b_varno: bvno,
-                    a_in_outer: (fl & 32) != 0,
-                    b_in_outer: (fl & 64) != 0,
-                });
+                let (act, dim, sw) = star_classify_clause_key(
+                    cctx.fact,
+                    cctx.dim_rtis,
+                    cctx.left_mask,
+                    (fl & 1) != 0,
+                    (fl & 2) != 0,
+                    (fl & 4) != 0,
+                    !a.is_null(),
+                    avno,
+                    !b.is_null(),
+                    bvno,
+                    (fl & 32) != 0,
+                    (fl & 64) != 0,
+                );
                 r.out[0] = u64::from(
                     act == 1
                         || (act == 2

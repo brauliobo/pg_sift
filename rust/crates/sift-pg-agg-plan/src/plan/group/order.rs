@@ -5,8 +5,8 @@ use crate::hooks::{
 };
 use crate::plan::consts::MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE;
 use crate::plan::order::bsort::{
-    CSiftBlockSort, SiftRsBsortBeginTupleArgs, sift_bsort_end, sift_bsort_spilled,
-    sift_bsort_stats, sift_rs_bsort_begin_tuple, sift_rs_bsort_finish, sift_rs_bsort_put_slot,
+    CSiftBlockSort, sift_bsort_end, sift_bsort_spilled, sift_bsort_stats,
+    sift_rs_bsort_begin_tuple, sift_rs_bsort_finish, sift_rs_bsort_put_slot,
 };
 use crate::plan::order::bsort_cursor::sift_rs_bsort_get_slot;
 use core::ffi::{c_char, c_int, c_void};
@@ -56,7 +56,7 @@ unsafe fn expr_of(
 }
 unsafe fn sort_begin(o: &mut SiftAggOrder, eb: &mut SiftErrBuf) -> SiftStatus {
     unsafe {
-        let spec = { &*o.spec };
+        let spec = &*o.spec;
         let nord = (spec.nord.max(0) as usize).min(SIFT_AGG_MAX_TOPK_ITEMS);
         let mut att = [0i16; SIFT_AGG_MAX_TOPK_ITEMS];
         let mut op = [0u32; SIFT_AGG_MAX_TOPK_ITEMS];
@@ -82,23 +82,23 @@ unsafe fn sort_begin(o: &mut SiftAggOrder, eb: &mut SiftErrBuf) -> SiftStatus {
             &mut att[..nord],
         );
         let lim = { sift_host_limit_get(c"bsort_bytes".as_ptr(), (MAX_ALLOC_SIZE / 4) as i64) };
-        let wm = { ord_work_mem_bytes() as u64 };
+        let wm = ord_work_mem_bytes() as u64;
         let budget = wm.min(lim.max(0) as u64);
         {
-            sift_rs_bsort_begin_tuple(SiftRsBsortBeginTupleArgs {
-                parent: o.cx.cast(),
-                desc: o.desc,
-                nkeys: nord as c_int,
-                attnos: att.as_ptr(),
-                sortops: op.as_ptr(),
-                collations: coll.as_ptr(),
-                nulls_first: nf.as_ptr(),
+            sift_rs_bsort_begin_tuple(
+                o.cx.cast(),
+                o.desc,
+                nord as c_int,
+                att.as_ptr(),
+                op.as_ptr(),
+                coll.as_ptr(),
+                nf.as_ptr(),
                 budget,
-                bound: -1,
-                random_access: false,
-                out: &mut o.sort,
-                err: eb,
-            })
+                -1,
+                false,
+                &mut o.sort,
+                eb,
+            )
         }
     }
 }
@@ -120,7 +120,7 @@ unsafe fn sort_groups(
             eb,
         ));
         let row_cx = context;
-        let nord = { (*o.spec).nord };
+        let nord = (*o.spec).nord;
         let mut st;
         loop {
             let mut step_result: bool = Default::default();
@@ -422,7 +422,7 @@ unsafe fn explain_groups_inner(
         }
         if !explain_text_format {
             if ord.sweep.is_null() && !ord.sort.is_null() && { sift_bsort_spilled(ord.sort) } {
-                let st = { &*sift_bsort_stats(ord.sort) };
+                let st = &*sift_bsort_stats(ord.sort);
                 let pairs: [(&core::ffi::CStr, u64); 12] = [
                     (c"Sort Initial Runs", u64::from(st.initial_runs)),
                     (c"Sort Peak Headers", u64::from(st.peak_headers)),

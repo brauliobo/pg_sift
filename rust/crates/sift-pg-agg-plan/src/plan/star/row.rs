@@ -23,42 +23,22 @@ pub fn sift_rs_star_cls_from_flags(native: bool, typbyval: bool, agg_cls: u32) -
         _ => SSC_INT,
     }
 }
-#[derive(Debug)]
-pub struct SiftRsStarShapeBuildArgs {
-    pub mode: u32,
-    pub nkeys: c_int,
-    pub null_safe: u32,
-    pub npay: c_int,
-    pub budget: u64,
-    pub has_on: bool,
-    pub sparse: bool,
-    pub span: f64,
-    pub plan_rows: f64,
-    pub ftype: *const u32,
-    pub ktype: *const u32,
-    pub kcls: *const u32,
-    pub ptype: *const u32,
-    pub pcls: *const u32,
-    pub sh_out: *mut CSiftStarShape,
-}
 pub unsafe fn sift_rs_star_shape_build(
-    SiftRsStarShapeBuildArgs {
-        mode,
-        nkeys,
-        null_safe,
-        npay,
-        budget,
-        has_on,
-        sparse,
-        span,
-        plan_rows,
-        ftype,
-        ktype,
-        kcls,
-        ptype,
-        pcls,
-        sh_out,
-    }: SiftRsStarShapeBuildArgs,
+    mode: u32,
+    nkeys: c_int,
+    null_safe: u32,
+    npay: c_int,
+    budget: u64,
+    has_on: bool,
+    sparse: bool,
+    span: f64,
+    plan_rows: f64,
+    ftype: *const u32,
+    ktype: *const u32,
+    kcls: *const u32,
+    ptype: *const u32,
+    pcls: *const u32,
+    sh_out: *mut CSiftStarShape,
 ) {
     unsafe {
         let mut sh = CSiftStarShape {

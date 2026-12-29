@@ -88,7 +88,7 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
                 _ => {}
             },
             32 => out[0] = leaf::not_arg(a)?,
-            33 => out[0] = u64_p(client::read::bool_args(u64_ptr::<c_void>(a))),
+            33 => out[0] = u64_p(client::read::bool_args(u64_ptr::<sift_abi::PgNode>(a))),
             34 => {
                 let np = u64_ptr::<c_void>(a);
                 out[0] = u64::from(client::read::null_test(np) == 0);
@@ -97,10 +97,10 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             }
             35 => {
                 let n = pg_fields::strip(a as *const _).cast::<PgNode>();
-                if !n.is_null() && node_tag(n.cast::<c_void>().cast_const().cast())? == TAG_CONST {
+                if !n.is_null() && node_tag(n.cast_const().cast())? == TAG_CONST {
                     let kv = pg_fields::const_info(n.cast_const());
                     if (kv >> 32) == 0 && (kv as u32) == TEXTOID {
-                        let s = native::text_ptr(n.cast::<c_void>().cast())?.cast::<c_char>();
+                        let s = native::text_ptr(n.cast())?.cast::<c_char>();
                         out[0] = u64::from(cstr_or_empty(s) == cstr_or_empty(u64_ptr(b)));
                         pg_free(s.cast())?;
                     }
@@ -108,10 +108,10 @@ pub fn ile_root_pg_cb(op: u32, a: u64, b: u64, c: u64) -> Result<[u64; 8], SiftE
             }
             36 => {
                 let n = pg_fields::strip(a as *const _).cast::<PgNode>();
-                if !n.is_null() && node_tag(n.cast::<c_void>().cast_const().cast())? == TAG_CONST {
+                if !n.is_null() && node_tag(n.cast_const().cast())? == TAG_CONST {
                     let kv = pg_fields::const_info(n.cast_const());
                     if (kv >> 32) == 0 && (kv as u32) == JSONBOID {
-                        let jw = native::json_vars_raw(n.cast::<c_void>().cast())?;
+                        let jw = native::json_vars_raw(n.cast())?;
                         out[0] = u64::from(jw[0] != 0 && jw[1] == 0);
                     }
                 }

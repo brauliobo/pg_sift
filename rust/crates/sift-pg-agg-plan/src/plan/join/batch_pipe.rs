@@ -239,7 +239,7 @@ pub fn pipe_batch_init(
         0
     };
     b.desc = desc.cast();
-    b.ncols = natts.min(SIFT_PIPE_MAX_COLS) as c_int;
+    b.ncols = natts.min(SIFT_PIPE_MAX_COLS) as i32;
     b.sel = join_host::aligned(cx, size_of::<CSiftBatchSel>() as u64)?.cast();
     b.batch_cx = join_host::create_context(cx, c"sift pipe batch".as_ptr().cast_mut().cast())?;
     if b.ncols == 0 {
@@ -282,28 +282,15 @@ pub fn pipe_batch_init(
     }
     Ok(())
 }
-#[derive(Debug)]
-pub struct BatchPutValueArgs {
-    pub vtype: u32,
-    pub data: *mut sift_abi::PgNode,
-    pub r: u16,
-    pub d: u64,
-    pub typid: u32,
-    pub typbyval: bool,
-    pub typlen: i16,
-    pub cx: *mut sift_abi::PgNode,
-}
 pub fn batch_put_value(
-    BatchPutValueArgs {
-        vtype,
-        data,
-        r,
-        d,
-        typid,
-        typbyval,
-        typlen,
-        cx,
-    }: BatchPutValueArgs,
+    vtype: u32,
+    data: *mut sift_abi::PgNode,
+    r: u16,
+    d: u64,
+    typid: u32,
+    typbyval: bool,
+    typlen: i16,
+    cx: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     unsafe {
         let idx = usize::from(r);
@@ -369,16 +356,16 @@ pub fn pipe_batch_append_slot(
             let (is_null, val) = (*nulls.add(c), *vals.add(c) as u64);
             if !is_null {
                 *b.col[c].valid.add(ri >> 6) |= 1u64 << (ri & 63);
-                batch_put_value(BatchPutValueArgs {
-                    vtype: b.col[c].r#type,
-                    data: b.col[c].data.cast(),
+                batch_put_value(
+                    b.col[c].r#type,
+                    b.col[c].data.cast(),
                     r,
-                    d: val,
-                    typid: b.typid[c],
-                    typbyval: b.typbyval[c],
-                    typlen: b.typlen[c],
-                    cx: b.batch_cx.cast(),
-                })?;
+                    val,
+                    b.typid[c],
+                    b.typbyval[c],
+                    b.typlen[c],
+                    b.batch_cx.cast(),
+                )?;
             }
         }
         (*b.sel).mask[ri >> 6] |= 1u64 << (ri & 63);
@@ -472,7 +459,7 @@ pub fn batch_outer_cols(expr: *mut sift_abi::PgNode) -> Result<*mut sift_abi::Pg
         },
         cols: 0,
     };
-    cb_walk_outer_cols((&raw mut ctx).cast::<c_void>().cast(), expr)?;
+    cb_walk_outer_cols((&raw mut ctx).cast(), expr)?;
     Ok(ctx.cols as usize as *mut sift_abi::PgNode)
 }
 pub fn pipe_batch_eval_filters(
@@ -566,7 +553,7 @@ pub fn batch_pull(p: &mut CSiftBatchPuller, out: &mut CSiftPipeBatch) -> Result<
                 prod.next.cast_mut().cast(),
                 prod.ctx.cast(),
                 1,
-                &[core::ptr::from_mut(out).cast::<c_void>().cast()],
+                &[core::ptr::from_mut(out).cast()],
             )?[0]
                 .is_null()
             {

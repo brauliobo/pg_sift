@@ -2,7 +2,7 @@ use crate::guard::run_ffi;
 use crate::plan::common::{c_slice, write_opt};
 use core::ffi::{CStr, c_char};
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_cost::card_est_test::{CardEstTestResult, EvalCardEstTestArgs, eval_card_est_test};
+use sift_cost::card_est_test::{CardEstTestResult, eval_card_est_test};
 use sift_host::SiftError;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
@@ -59,16 +59,16 @@ pub unsafe extern "C" fn sift_rs_test_card_est(
             } else {
                 CStr::from_ptr(pred_text).to_str().unwrap_or("")
             };
-            let res = eval_card_est_test(EvalCardEstTestArgs {
+            let res = eval_card_est_test(
                 cols,
                 nulls,
-                doc_null: dn,
-                present: pr,
-                pred_text: text,
+                dn,
+                pr,
+                text,
                 granule_rows,
                 granules_per_part,
                 sample_want,
-            })
+            )
             .map_err(|msg| SiftError::invalid(msg))?;
             write_opt(out, SiftRsCardTestOut::from(res));
             Ok(())

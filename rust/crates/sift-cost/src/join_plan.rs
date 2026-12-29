@@ -420,29 +420,16 @@ pub(crate) const fn join_clause_level_ok(is_pushed_down: bool, mode: u8) -> bool
     mode == MODE_SEMI_EQUI || is_pushed_down == (mode == MODE_INNER_EQUI)
 }
 
-#[derive(Debug)]
-pub struct JoinCanPlaceKeyArgs<'a0, 'a1, 'a2, 'a3> {
-    pub shape: &'a0 JoinShapeIr,
-    pub is_pushed_down: bool,
-    pub req: &'a1 RelMask,
-    pub clause: &'a2 RelMask,
-    pub outer: &'a3 RelMask,
-    pub probe_role: i32,
-    pub probe_ok: bool,
-    pub dim_d: i32,
-}
 /// Validates a single `(probe_role, dim_d)` candidate for `place_key`.
 pub fn join_can_place_key(
-    JoinCanPlaceKeyArgs {
-        shape,
-        is_pushed_down,
-        req,
-        clause,
-        outer,
-        probe_role,
-        probe_ok,
-        dim_d,
-    }: JoinCanPlaceKeyArgs<'_, '_, '_, '_>,
+    shape: &JoinShapeIr,
+    is_pushed_down: bool,
+    req: &RelMask,
+    clause: &RelMask,
+    outer: &RelMask,
+    probe_role: i32,
+    probe_ok: bool,
+    dim_d: i32,
 ) -> bool {
     if dim_d < 0
         || dim_d as usize >= shape.nd_usize()

@@ -147,30 +147,16 @@ pub fn union_find_rev_idx(
 pub fn union_init_qual(pred: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(crate::plan::scope::pg::exec::init_qual(pred)?)
 }
-#[derive(Debug)]
-pub struct UnionProbePairArgs {
-    pub heap: *mut HostRel,
-    pub idx: *mut sift_abi::PgNode,
-    pub a1: i16,
-    pub v1: i64,
-    pub t1: u32,
-    pub a2: i16,
-    pub v2: i64,
-    pub t2: u32,
-    pub snap: *mut sift_abi::HostSnap,
-}
 pub fn union_probe_pair(
-    UnionProbePairArgs {
-        heap,
-        idx,
-        a1,
-        v1,
-        t1,
-        a2,
-        v2,
-        t2,
-        snap,
-    }: UnionProbePairArgs,
+    heap: *mut HostRel,
+    idx: *mut sift_abi::PgNode,
+    a1: i16,
+    v1: i64,
+    t1: u32,
+    a2: i16,
+    v2: i64,
+    t2: u32,
+    snap: *mut sift_abi::HostSnap,
 ) -> Result<bool, SiftError> {
     if idx.is_null() {
         return Ok(false);
@@ -250,17 +236,17 @@ pub fn union_probe_twohop(
             let Some(via_val) = datum_to_i64(ga.0, p.via_vtype) else {
                 continue;
             };
-            if union_probe_pair(UnionProbePairArgs {
-                heap: p.leg1_rel.cast(),
-                idx: p.leg1_idx.cast(),
-                a1: leg.member,
-                v1: via_val,
-                t1: p.l1_vtype,
-                a2: leg.key,
-                v2: p.target_key,
-                t2: p.l1_ktype,
+            if union_probe_pair(
+                p.leg1_rel.cast(),
+                p.leg1_idx.cast(),
+                leg.member,
+                via_val,
+                p.l1_vtype,
+                leg.key,
+                p.target_key,
+                p.l1_ktype,
                 snap,
-            })? {
+            )? {
                 found = true;
                 break;
             }

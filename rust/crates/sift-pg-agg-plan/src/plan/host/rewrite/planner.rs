@@ -188,9 +188,9 @@ pub(crate) fn rte_join(a: *mut sift_abi::PgNode) -> [u64; 4] {
 
 pub(crate) fn rte_columns(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
     [
-        read::rte_coltypes(a).cast::<c_void>().cast(),
-        read::rte_coltypmods(a).cast::<c_void>().cast(),
-        read::rte_colcollations(a).cast::<c_void>().cast(),
+        read::rte_coltypes(a).cast(),
+        read::rte_coltypmods(a).cast(),
+        read::rte_colcollations(a).cast(),
         read::rte_eref(a).cast(),
     ]
 }
@@ -199,7 +199,7 @@ pub(crate) fn rte_alias(a: *mut sift_abi::PgNode) -> [u64; 4] {
     let [jmc, al, jlc, er] = [
         read::rte_joinmergedcols(a) as usize as *mut sift_abi::PgNode,
         read::rte_alias(a).cast(),
-        read::rte_joinleftcols(a).cast::<c_void>().cast(),
+        read::rte_joinleftcols(a).cast(),
         read::rte_eref(a).cast(),
     ];
     let ecn = if !er.is_null() {
@@ -333,9 +333,9 @@ pub(crate) fn relation(node: *const sift_pg_sys::RelOptInfo) -> [u64; 4] {
 
 pub(crate) fn relation_paths(a: *mut sift_abi::PgNode) -> [*mut sift_abi::PgNode; 4] {
     [
-        (read::relopt_indexlist(a)).cast::<c_void>().cast(),
-        (read::relopt_joininfo(a)).cast::<c_void>().cast(),
-        (read::relopt_pathlist(a)).cast::<c_void>().cast(),
+        (read::relopt_indexlist(a)).cast(),
+        (read::relopt_joininfo(a)).cast(),
+        (read::relopt_pathlist(a)).cast(),
         read::relopt_cheapest_total_path(a).cast(),
     ]
 }

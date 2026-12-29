@@ -93,7 +93,7 @@ pub fn key_sublink_impl(
     set::sublink_location(sl, (-1i64) as u64);
     Ok(sl)
 }
-struct MakeKeyArraySaopArgs {
+fn make_key_array_saop(
     drte: *mut sift_abi::PgNode,
     perminfos: *mut sift_abi::PgNode,
     d: u32,
@@ -102,18 +102,6 @@ struct MakeKeyArraySaopArgs {
     opno: u32,
     inputcollid: u32,
     dconds: *mut sift_abi::PgNode,
-}
-fn make_key_array_saop(
-    MakeKeyArraySaopArgs {
-        drte,
-        perminfos,
-        d,
-        dv,
-        key,
-        opno,
-        inputcollid,
-        dconds,
-    }: MakeKeyArraySaopArgs,
 ) -> Result<u64, SiftError> {
     let vt = (nodes::var(dv)[2] >> 32) as u32;
     if catalog::type_base(u64::from(vt))?.2 == 0 {
@@ -155,16 +143,16 @@ pub unsafe extern "C" fn sift_agg_key_push(q: *mut c_void) -> bool {
                             as *mut sift_abi::PgNode)?)
                         .cast()
                     };
-                    out[0] = make_key_array_saop(MakeKeyArraySaopArgs {
-                        drte: b as usize as *mut sift_abi::PgNode,
-                        perminfos: perms,
-                        d: c as u32,
-                        dv: in_u64[0] as usize as *mut sift_abi::PgNode,
-                        key: in_u64[1] as usize as *mut sift_abi::PgNode,
-                        opno: in_u64[2] as u32,
-                        inputcollid: in_u64[3] as u32,
-                        dconds: in_u64[4] as usize as *mut sift_abi::PgNode,
-                    })?;
+                    out[0] = make_key_array_saop(
+                        b as usize as *mut sift_abi::PgNode,
+                        perms,
+                        c as u32,
+                        in_u64[0] as usize as *mut sift_abi::PgNode,
+                        in_u64[1] as usize as *mut sift_abi::PgNode,
+                        in_u64[2] as u32,
+                        in_u64[3] as u32,
+                        in_u64[4] as usize as *mut sift_abi::PgNode,
+                    )?;
                 }
                 Ok(out)
             });

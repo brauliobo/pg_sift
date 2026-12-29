@@ -82,7 +82,7 @@ pub fn cast_raises_impl(c: *const sift_abi::PgNode) -> Result<bool, SiftError> {
 pub fn sort_raises_impl(clauses: *mut PgList, tlist: *mut PgList) -> Result<bool, SiftError> {
     for i in 0..list_len(clauses.cast())? {
         let sgc = list_nth(clauses.cast(), i)?;
-        let ex = u64_ptr::<c_void>(native_ast::sort_expr(sgc.cast(), tlist.cast())?);
+        let ex = u64_ptr::<sift_abi::PgNode>(native_ast::sort_expr(sgc.cast(), tlist.cast())?);
         if cmp_raises(expr_type(ex.cast_const().cast())?, sgc)? {
             return Ok(true);
         }
@@ -124,7 +124,7 @@ pub fn query_sorts_raise_impl(q: *const sift_abi::PgNode) -> Result<bool, SiftEr
     let grp = pg_fields::groups(q.cast());
     let dst = pg_fields::distinct(q.cast());
     let srt = pg_fields::sort(q.cast()).cast::<sift_abi::PgNode>();
-    let sop = u64_ptr::<c_void>(fields::query((q.cast_mut()).cast())[4]);
+    let sop = u64_ptr::<sift_abi::PgNode>(fields::query((q.cast_mut()).cast())[4]);
     Ok(sort_raises_impl(grp, tl.cast())?
         || sort_raises_impl(dst.cast(), tl.cast())?
         || sort_raises_impl(srt.cast(), tl.cast())?
@@ -184,8 +184,10 @@ pub fn aggref_raises_impl(a: *const sift_abi::PgNode) -> Result<bool, SiftError>
 pub unsafe extern "C" fn agg_aggref_raises(a: *const sift_abi::PgNode) -> bool {
     ile_pg_entry!(true, { aggref_raises_impl(a) })
 }
-pub unsafe extern "C" fn agg_aggref_trans_raises(a: *const sift_abi::PgNode) -> bool {
-    ile_pg_entry!(true, {
+pub unsafe fn agg_aggref_trans_raises(
+    a: *const sift_abi::PgNode,
+) -> Result<bool, sift_host::SiftError> {
+    {
         let fnoid = pg_fields::agg_info(a.cast()) as u32;
         if fnoid != F_SUM_NUMERIC && fnoid != F_AVG_NUMERIC {
             return aggref_raises_impl(a);
@@ -196,7 +198,7 @@ pub unsafe extern "C" fn agg_aggref_trans_raises(a: *const sift_abi::PgNode) -> 
         Ok(kind != AGGKIND_NORMAL
             || sort_raises_impl(u64_ptr(aw[1]), args.cast())?
             || sort_raises_impl(u64_ptr(aw[2]), args.cast())?)
-    })
+    }
 }
 pub fn winfunc_raises_impl(w: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let ww = fields::window_func((w.cast_mut()).cast());
@@ -361,7 +363,7 @@ pub fn root_rte_has_rls_impl(
     if root.is_null() {
         return Ok(true);
     }
-    let parse = u64_ptr::<c_void>(fields::planner((root).cast())[1]);
+    let parse = u64_ptr::<sift_abi::PgNode>(fields::planner((root).cast())[1]);
     if parse.is_null() {
         return Ok(true);
     }
@@ -401,18 +403,18 @@ pub fn query_has_rls_root_impl(root: *mut sift_abi::HostPlannerInfo) -> Result<b
     if root.is_null() {
         return Ok(true);
     }
-    let parse = u64_ptr::<c_void>(fields::planner((root).cast())[1]);
+    let parse = u64_ptr::<sift_abi::PgNode>(fields::planner((root).cast())[1]);
     if parse.is_null() {
         return Ok(true);
     }
     let mut has = false;
-    if unsafe { sift_rs_rls_memo_get(root.cast(), parse, &mut has) } {
+    if unsafe { sift_rs_rls_memo_get(root.cast(), parse.cast(), &mut has) } {
         return Ok(has);
     }
     let host = super::safety_host::RlsSafetyHost::new();
     has = query_has_rls(&host, parse as usize as u64)?;
     leaf::memoize_rls(root, (rls_memo_cb as *const ()).cast_mut().cast())?;
-    sift_rs_rls_memo_put(root.cast(), parse, has);
+    sift_rs_rls_memo_put(root.cast(), parse.cast(), has);
     Ok(has)
 }
 pub unsafe extern "C" fn agg_query_has_rls(root: *mut sift_abi::HostPlannerInfo) -> bool {
@@ -481,7 +483,7 @@ pub fn initplan_of_impl(
     root: *mut sift_abi::HostPlannerInfo,
     prm: *const sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let inits = u64_ptr::<c_void>(fields::planner((root).cast())[3]);
+    let inits = u64_ptr::<sift_abi::PgNode>(fields::planner((root).cast())[3]);
     let pid = ((native_ast::param(prm.cast()) >> 8) & 0xffff) as i16 as i32;
     for i in 0..list_len(inits.cast_const().cast())? {
         let sp = list_nth(inits.cast_const().cast(), i)?;

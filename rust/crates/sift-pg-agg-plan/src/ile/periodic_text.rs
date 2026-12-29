@@ -281,7 +281,7 @@ pub unsafe extern "C" fn sift_agg_periodic_ranges(
                 let ncut = native::transitions(
                     min_i64 as u64,
                     max_i64 as u64,
-                    cuts.as_mut_ptr().cast::<c_void>().cast(),
+                    cuts.as_mut_ptr().cast(),
                     4096,
                 )? as i64;
                 if ncut < 0 {
@@ -385,7 +385,7 @@ pub unsafe extern "C" fn sift_agg_text_match(
             let is_or = node_tag(clause.cast_const().cast())? == TAG_BOOLEXPR
                 && native_ast::bool_kind(clause.cast()) == OR_EXPR;
             let clauses = if is_or {
-                u64_ptr::<c_void>(native_ast::bool_args(clause.cast()))
+                u64_ptr::<sift_abi::PgNode>(native_ast::bool_args(clause.cast()))
             } else {
                 list_append(ptr::null_mut(), clause.cast())?.cast()
             };
@@ -440,15 +440,18 @@ fn text_clause_impl(
     }
     Ok(false)
 }
-pub unsafe extern "C" fn sift_agg_text_clause(rel: *mut c_void, ri: *mut c_void) -> bool {
-    ile_pg_entry!(false, { text_clause_impl(rel.cast(), ri.cast()) })
+pub unsafe fn sift_agg_text_clause(
+    rel: *mut c_void,
+    ri: *mut c_void,
+) -> Result<bool, sift_host::SiftError> {
+    text_clause_impl(rel.cast(), ri.cast())
 }
-pub unsafe extern "C" fn sift_agg_search_key_first(
+pub unsafe fn sift_agg_search_key_first(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut c_void,
     postings: f64,
-) -> bool {
-    ile_pg_entry!(false, {
+) -> Result<bool, sift_host::SiftError> {
+    {
         if core_misc::sift_agg_force.load(atomic::Ordering::Relaxed) {
             return Ok(false);
         }
@@ -538,7 +541,7 @@ pub unsafe extern "C" fn sift_agg_search_key_first(
         }
         let sel = native::selectivity_f64(root as *mut _, own as *mut _, u64::from(relid))?;
         Ok(sift_rs_agg_search_key_first_cmp(tuples, sel, postings))
-    })
+    }
 }
 /* ---- BM25 text execution state ---- */
 struct RsAggText {

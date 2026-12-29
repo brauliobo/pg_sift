@@ -148,7 +148,7 @@ pub fn plan_cost_op(
     if b == 5 {
         return Ok([
             if !a.is_null() {
-                invoke::f64_ptr(sift_agg_index_parts as *mut sift_abi::PgNode, a)?
+                unsafe { sift_agg_index_parts((a).cast()) }?.to_bits()
             } else {
                 0.0f64.to_bits()
             },
@@ -245,11 +245,8 @@ pub fn plan_cost_op(
         }
         let mut nd = 0.0f64;
         let agg_c = if g(2) != 0 {
-            f64::from_bits(invoke::f64_ptr_ptr(
-                sift_agg_aggs_row_cost as *mut sift_abi::PgNode,
-                rt,
-                ss,
-            )?) * f64::from_bits(g(1))
+            f64::from_bits(unsafe { sift_agg_aggs_row_cost((rt).cast(), (ss).cast()) }?.to_bits())
+                * f64::from_bits(g(1))
                 + f64::from_bits(invoke::f64_ptr_f64_f64_ptr(
                     sift_agg_group_spill_cost as *mut sift_abi::PgNode,
                     ss,
@@ -261,7 +258,7 @@ pub fn plan_cost_op(
             0.0
         };
         let ip = if !ix.is_null() {
-            invoke::f64_ptr(sift_agg_index_parts as *mut sift_abi::PgNode, ix)?
+            unsafe { sift_agg_index_parts((ix).cast()) }?.to_bits()
         } else {
             0.0f64.to_bits()
         };
@@ -297,13 +294,8 @@ pub fn plan_cost_op(
         0
     };
     let oc = if !ix.is_null() {
-        invoke::f64_f64_ptr_ptr_f64(
-            sift_agg_parts_open_cost as *mut sift_abi::PgNode,
-            0,
-            rel,
-            ix,
-            g(0),
-        )?
+        unsafe { sift_agg_parts_open_cost(0.0, (rel).cast(), (ix).cast(), f64::from_bits(g(0))) }?
+            .to_bits()
     } else {
         0.0f64.to_bits()
     };

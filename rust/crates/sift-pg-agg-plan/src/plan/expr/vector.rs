@@ -175,28 +175,15 @@ pub unsafe fn sift_rs_vx_drop_dead(d: *mut CSiftVec, buf: *mut u64, f: &CVexprFa
     dst.valid = buf;
     dst.all_valid = false;
 }
-#[derive(Debug)]
-pub struct SiftRsVxCmpStrByteArgs<'a0> {
-    pub av_v: &'a0 CSiftVec,
-    pub b: *const CSiftVec,
-    pub bc: *const CSiftStrView,
-    pub bk: bool,
-    pub cmp: u32,
-    pub act: *const u64,
-    pub n: u16,
-    pub true_out: *mut u64,
-}
 pub unsafe fn sift_rs_vx_cmp_str_byte(
-    SiftRsVxCmpStrByteArgs {
-        av_v,
-        b,
-        bc,
-        bk,
-        cmp,
-        act,
-        n,
-        true_out,
-    }: SiftRsVxCmpStrByteArgs<'_>,
+    av_v: &CSiftVec,
+    b: *const CSiftVec,
+    bc: *const CSiftStrView,
+    bk: bool,
+    cmp: u32,
+    act: *const u64,
+    n: u16,
+    true_out: *mut u64,
 ) {
     unsafe {
         let nw = words_for_rows(n);
@@ -250,28 +237,15 @@ pub unsafe fn sift_rs_vx_cmp_str_byte(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsVxStrSubstrArgs<'a0, 'a1, 'a2> {
-    pub d: *mut CSiftVec,
-    pub a: &'a0 CSiftVec,
-    pub start: &'a1 CSiftVec,
-    pub cnt: &'a2 CSiftVec,
-    pub has_cnt: bool,
-    pub chk: *const u64,
-    pub n: u16,
-    pub f: *mut CVexprFail,
-}
 pub unsafe fn sift_rs_vx_str_substr(
-    SiftRsVxStrSubstrArgs {
-        d,
-        a,
-        start,
-        cnt,
-        has_cnt,
-        chk,
-        n,
-        f,
-    }: SiftRsVxStrSubstrArgs<'_, '_, '_>,
+    d: *mut CSiftVec,
+    a: &CSiftVec,
+    start: &CSiftVec,
+    cnt: &CSiftVec,
+    has_cnt: bool,
+    chk: *const u64,
+    n: u16,
+    f: *mut CVexprFail,
 ) {
     unsafe {
         let nw = words_for_rows(n);

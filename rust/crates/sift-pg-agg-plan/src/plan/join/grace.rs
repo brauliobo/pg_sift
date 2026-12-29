@@ -1,8 +1,7 @@
-use super::grace_spill::CursorStartArgs;
 use crate::c::{sift_host_check_interrupts, sift_host_free, sift_host_interrupt_pending};
 use crate::hooks::{sift_host_alloc_huge, sift_host_realloc_huge};
 use crate::plan::bridge::shells::{
-    SpillGetArgs, gj_bits_close as sift_agg2_gj_bits_close, gj_bits_set as sift_agg2_gj_bits_set,
+    gj_bits_close as sift_agg2_gj_bits_close, gj_bits_set as sift_agg2_gj_bits_set,
     spill_create as sift_agg2_spill_create, spill_drop as sift_agg2_spill_drop,
     spill_free as sift_agg2_spill_free, spill_get as sift_agg2_spill_get,
     spill_put as sift_agg2_spill_put,
@@ -461,18 +460,6 @@ impl GjFrame {
         self.step = GjStep::Parts;
     }
 }
-#[derive(Debug)]
-pub struct PutRecArgs<'a0> {
-    pub plen: u32,
-    pub err: &'a0 mut SiftErrBuf,
-}
-impl<'a0> PutRecArgs<'a0> {
-    #[inline(always)]
-    pub fn new(plen: u32, err: &'a0 mut SiftErrBuf) -> Self {
-        Self { plen, err }
-    }
-}
-
 impl GraceJoin {
     pub fn note_peak(&mut self) {
         self.st.peak_bytes = self.st.peak_bytes.max(gj_tab_bytes(&self.tab));
@@ -496,7 +483,8 @@ impl GraceJoin {
         key: *const u8,
         klen: u32,
         payload: *const u8,
-        PutRecArgs { plen, err }: PutRecArgs<'_>,
+        plen: u32,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus {
         unsafe {
             self.rec.clear();
@@ -716,10 +704,7 @@ pub unsafe fn sift_rs_gjoin_build(
             if j.null_bset.is_null() {
                 crate::try_status!(sift_agg2_spill_create(j.cx, 2, &mut j.null_bset, err));
             }
-            {
-                let a = PutRecArgs::new(plen, err);
-                return j.put_rec(j.null_bset, 0, 0, ptr::null(), 0, payload, a);
-            }
+            return j.put_rec(j.null_bset, 0, 0, ptr::null(), 0, payload, plen, err);
         }
         crate::try_status!(gj_check_row(klen, plen, err));
         j.st.build_rows += 1;
@@ -728,10 +713,7 @@ pub unsafe fn sift_rs_gjoin_build(
             if !j.bset.is_null() {
                 let part = spill_part_of(hash, sift_spill_nparts_of(j.bset.cast()));
                 if part != j.resident {
-                    {
-                        let a = PutRecArgs::new(plen, err);
-                        return j.put_rec(j.bset, part, hash, key, klen, payload, a);
-                    }
+                    return j.put_rec(j.bset, part, hash, key, klen, payload, plen, err);
                 }
             }
             if j.level < SIFT_GJOIN_MAX_LEVEL
@@ -785,41 +767,38 @@ pub unsafe fn sift_rs_gjoin_probe(
         }
         j.st.probe_rows += 1;
         if key_null {
-            return j.cursor_start(CursorStartArgs {
-                tab: ptr::null_mut(),
-                hash: 0,
-                key: ptr::null(),
-                klen: 0,
-                probe: payload,
+            return j.cursor_start(
+                ptr::null_mut(),
+                0,
+                ptr::null(),
+                0,
+                payload,
                 plen,
-                bits: ptr::null_mut(),
-                ord: 0,
+                ptr::null_mut(),
+                0,
                 err,
-            });
+            );
         }
         crate::try_status!(gj_check_row(klen, plen, err));
         let hash = gj_hash(j.level, opt_slice(key, klen as usize));
         if !j.pset.is_null() {
             let part = spill_part_of(hash, sift_spill_nparts_of(j.pset.cast()));
             if part != j.resident {
-                {
-                    let a = PutRecArgs::new(plen, err);
-                    return j.put_rec(j.pset, part, hash, key, klen, payload, a);
-                }
+                return j.put_rec(j.pset, part, hash, key, klen, payload, plen, err);
             }
         }
         let tab_ptr = ptr::addr_of_mut!(j.tab);
-        j.cursor_start(CursorStartArgs {
-            tab: tab_ptr,
+        j.cursor_start(
+            tab_ptr,
             hash,
             key,
             klen,
-            probe: payload,
+            payload,
             plen,
-            bits: ptr::null_mut(),
-            ord: 0,
+            ptr::null_mut(),
+            0,
             err,
-        })
+        )
     }
 }
 pub unsafe fn spill_get_next(
@@ -830,18 +809,8 @@ pub unsafe fn spill_get_next(
     err: *mut SiftErrBuf,
 ) -> Result<Option<(u64, u32)>, SiftStatus> {
     let (mut hash, mut len, mut got) = (0u64, 0u32, false);
-    let st = unsafe {
-        sift_agg2_spill_get(SpillGetArgs {
-            s: set,
-            part,
-            tag: &mut hash,
-            buf,
-            cap,
-            len: &mut len,
-            got: &mut got,
-            err,
-        })
-    };
+    let st =
+        unsafe { sift_agg2_spill_get(set, part, &mut hash, buf, cap, &mut len, &mut got, err) };
     st.into_result()?;
     Ok(got.then_some((hash, len)))
 }

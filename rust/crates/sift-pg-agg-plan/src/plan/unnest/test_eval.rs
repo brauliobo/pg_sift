@@ -10,9 +10,7 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::SPO_EQ;
 use crate::plan::unnest::cursor::{CSiftUnnestIn, sift_unnest_elem_mask};
-use crate::plan::unnest::elements_quals::{
-    UnnestElemClauseExecInnerArgs, unnest_elem_clause_exec_inner,
-};
+use crate::plan::unnest::elements_quals::unnest_elem_clause_exec_inner;
 use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
 use crate::plan::unnest::host::UNNEST_TAG_LIST as TAG_LIST;
 use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
@@ -24,8 +22,7 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host_plan::{pgexpr_eval, pgexpr_info, pgexpr_open, throw_errdata};
 use crate::plan::unnest::test_dim_exec::{
-    DimTestBindInnerArgs, DimTestEvalInnerArgs, DimTestRes, dim_test_bind_inner,
-    dim_test_eval_inner, dim_test_open_inner,
+    DimTestRes, dim_test_bind_inner, dim_test_eval_inner, dim_test_open_inner,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -126,16 +123,16 @@ unsafe fn elem_eval_open_exec(
                 )?
                 .cast();
             } else {
-                let bound = unnest_elem_clause_exec_inner(UnnestElemClauseExecInnerArgs {
+                let bound = unnest_elem_clause_exec_inner(
                     cx,
-                    quals: list_make1(q)?.cast(),
-                    params: params.cast(),
+                    list_make1(q)?.cast(),
+                    params.cast(),
                     estate,
-                    allow_unbound: false,
-                    out: &mut st.clause,
-                    col: st.ecol.as_mut_ptr(),
-                    nvec: &mut st.nvec,
-                })?;
+                    false,
+                    &mut st.clause,
+                    st.ecol.as_mut_ptr(),
+                    &mut st.nvec,
+                )?;
                 if !bound {
                     return Err(SiftError::invariant(
                         "the clause of the element of the aggregate scan of an unnest compiled when it was planned",
@@ -495,16 +492,16 @@ pub unsafe extern "C" fn sift_agg_row_tests_bind_dims(
         let x = &*t.x;
         for k in 0..x.ntests as usize {
             if !t.dim_res[k].is_null() && x.test[k].dim >= 0 {
-                dim_test_bind_inner(DimTestBindInnerArgs {
-                    cx: t.cx,
-                    x_ptr: t.x,
-                    dr_ptr: t.dim_res[k],
-                    xt_dim: x.test[k].dim,
+                dim_test_bind_inner(
+                    t.cx,
+                    t.x,
+                    t.dim_res[k],
+                    x.test[k].dim,
                     slot,
-                    arg: arg.cast(),
-                    rcol_slot: t.rcol_slot.as_mut_ptr(),
-                    main_key_slot: &mut t.main_key_slot,
-                })?;
+                    arg.cast(),
+                    t.rcol_slot.as_mut_ptr(),
+                    &mut t.main_key_slot,
+                )?;
             }
         }
         Ok(())
@@ -575,13 +572,13 @@ unsafe fn eval_dim_cb(
             let t = &mut *arg.cast::<SiftAggRowTests>();
             let dr = t.dim_res[k as usize];
             if !dr.is_null() {
-                dim_test_eval_inner(DimTestEvalInnerArgs {
-                    x_ptr: t.x,
-                    star: t.star.cast(),
-                    dr_ptr: dr,
-                    rcol_slot: t.rcol_slot.as_ptr(),
-                    main_key_slot: &t.main_key_slot,
-                    row_idx: t.row_idx.as_mut_ptr(),
+                dim_test_eval_inner(
+                    t.x,
+                    t.star.cast(),
+                    dr,
+                    t.rcol_slot.as_ptr(),
+                    &t.main_key_slot,
+                    t.row_idx.as_mut_ptr(),
                     keep,
                     ev,
                     col,
@@ -589,7 +586,7 @@ unsafe fn eval_dim_cb(
                     row,
                     lo,
                     hi,
-                })?;
+                )?;
             }
             Ok(())
         };

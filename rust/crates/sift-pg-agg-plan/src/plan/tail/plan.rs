@@ -7,8 +7,8 @@ use sift_pg_agg_abi::agg::{
 };
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_planner::plan_tail::{
-    DimKeyId, PlanDateShiftKeysArgs, plan_date_shift_keys, plan_dim_wide_ref_slot,
-    relkind_notnull_eligible, upsert_bounded_slot, upsert_dim_key_slot, upsert_unbinned_col_key,
+    DimKeyId, plan_date_shift_keys, plan_dim_wide_ref_slot, relkind_notnull_eligible,
+    upsert_bounded_slot, upsert_dim_key_slot, upsert_unbinned_col_key,
 };
 #[inline]
 fn col_same(a: &CSiftAggCol, b: &CSiftAggCol) -> bool {
@@ -49,17 +49,17 @@ pub unsafe fn sift_rs_pt_date_shift_place_keys(
                 Some(sc) => (true, sc.derive, sc.src),
                 None => (false, 0, 0),
             };
-            let Some(plan) = plan_date_shift_keys(PlanDateShiftKeysArgs {
-                nkeys: sp.nkeys as usize,
-                max_keys: SIFT_AGG_MAX_KEYS,
-                base_derive: bc.derive,
-                base_typid: bc.typid,
+            let Some(plan) = plan_date_shift_keys(
+                sp.nkeys as usize,
+                SIFT_AGG_MAX_KEYS,
+                bc.derive,
+                bc.typid,
                 has_base,
                 has_shift,
-                shift_derive: s_derive,
-                shift_src: s_src,
+                s_derive,
+                s_src,
                 has_shift_var,
-            }) else {
+            ) else {
                 return false;
             };
             if plan.append_base {

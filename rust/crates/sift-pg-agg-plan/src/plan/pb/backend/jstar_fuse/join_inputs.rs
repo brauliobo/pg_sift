@@ -337,8 +337,8 @@ impl Residuals {
             (&raw mut rs).cast(),
         )?;
         let op0 = list_node(pt.cast(), 0);
-        let op1 = list_node(read::op_args(op0).cast::<c_void>().cast(), 0);
-        let dc = list_node(read::op_args(op1).cast::<c_void>().cast(), 0);
+        let op1 = list_node(read::op_args(op0).cast(), 0);
+        let dc = list_node(read::op_args(op1).cast(), 0);
         let lst = if !rs.is_null() {
             pg::append(pt, rs)?
         } else {
@@ -444,10 +444,7 @@ impl PlannedVar {
                 read::var_attno(v) as i64,
             );
             if !te.is_null() {
-                let (_, tg, _, _, e) = node_tags(
-                    read::tle_expr(te).cast::<c_void>().cast_const().cast(),
-                    true,
-                );
+                let (_, tg, _, _, e) = node_tags(read::tle_expr(te).cast_const().cast(), true);
                 a.state = if tg == 6 { e } else { ptr::null_mut() };
             } else {
                 a.state = ptr::null_mut();

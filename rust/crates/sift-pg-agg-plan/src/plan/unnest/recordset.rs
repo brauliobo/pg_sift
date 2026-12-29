@@ -624,27 +624,15 @@ fn json_cast_error(
     r.u64s[0] = value;
     Ok(r.execute()?.arg0.cast())
 }
-struct PutCstrCastArgs<'a0, 'a1> {
+unsafe fn put_cstr_cast(
     f: *mut sift_abi::PgNode,
-    rv: &'a0 RecFnView,
+    rv: &RecFnView,
     c: usize,
     k: u32,
     cx: *mut sift_abi::HostMemCtx,
     ev: *mut CSiftVec,
     cstr: *const c_char,
-    error: &'a1 mut *mut sift_abi::PgNode,
-}
-unsafe fn put_cstr_cast(
-    PutCstrCastArgs {
-        f,
-        rv,
-        c,
-        k,
-        cx,
-        ev,
-        cstr,
-        error,
-    }: PutCstrCastArgs<'_, '_>,
+    error: &mut *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let mut r = requests::RecordFunction::default();
     r.i32s[0] = 10;
@@ -746,16 +734,7 @@ unsafe fn member_casts(
                         _ => ptr::null(),
                     };
                     if !cstr.is_null() {
-                        put_cstr_cast(PutCstrCastArgs {
-                            f,
-                            rv,
-                            c,
-                            k,
-                            cx,
-                            ev,
-                            cstr,
-                            error,
-                        })?;
+                        put_cstr_cast(f, rv, c, k, cx, ev, cstr, error)?;
                         if need_free {
                             mcxt_pfree(cstr.cast_mut().cast())?;
                         }
@@ -861,16 +840,7 @@ unsafe fn each_value(
                 d = eout.u64s[1];
             }
             let cstr = text_datum_to_cstr(d)?;
-            put_cstr_cast(PutCstrCastArgs {
-                f,
-                rv,
-                c: 1,
-                k,
-                cx,
-                ev,
-                cstr,
-                error,
-            })?;
+            put_cstr_cast(f, rv, 1, k, cx, ev, cstr, error)?;
         }
         Ok(())
     }

@@ -128,13 +128,14 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
         9 => match a.kind {
             0 => a.action = u64::from(refuse::arms_noted()),
             1 => {
-                invoke::void_ptr_u32_ptr_f64(
-                    sift_agg_arm_refused_rows as *mut PgNode,
-                    a.relation.cast(),
-                    a.expression,
-                    a.root.cast(),
-                    a.rows.to_bits(),
-                )?;
+                unsafe {
+                    sift_agg_arm_refused_rows(
+                        a.relation.cast(),
+                        (a.expression) as u32,
+                        a.root.cast(),
+                        a.rows,
+                    )
+                }?;
             }
             2 => {
                 crate::plan::cte::cols_api::single_refused_rs(a.root.cast())?;
@@ -160,16 +161,14 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     (invoke::ptr_ptr_ptr(initplan_of as *mut PgNode, p0.cast(), p1.cast())?).cast();
             } else {
                 a.action = match a.kind {
-                    0 => u64::from(safety_pred::node_may_raise_impl(
-                        p0.cast::<c_void>().cast(),
-                    )?),
+                    0 => u64::from(safety_pred::node_may_raise_impl(p0.cast())?),
                     1 => invoke::bool_ptr(agg_node_quiet as *mut PgNode, p0.cast())?,
                     2 => invoke::bool_ptr(agg_node_alone as *mut PgNode, p0.cast())?,
                     3 => u64::from(safety_pred::node_has_extern_param_impl(
-                        p0.cast::<c_void>().cast_const().cast(),
+                        p0.cast_const().cast(),
                     )?),
                     4 => u64::from(safety_pred::outer_refs_node_impl(
-                        p0.cast::<c_void>().cast_const().cast(),
+                        p0.cast_const().cast(),
                         a.attribute as c_int,
                     )?),
                     5 => invoke::int_u32_u32(
@@ -179,7 +178,7 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     )?,
                     6 => u64::from(safety_pred::planned_expr_may_raise_after_impl(
                         p0,
-                        p1.cast::<c_void>().cast(),
+                        p1.cast(),
                         ptr::null_mut(),
                     )?),
                     7 => invoke::bool_ptr_ptr(
@@ -187,26 +186,22 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                         p0.cast(),
                         p1.cast(),
                     )?,
-                    8 => u64::from(safety_pred::planned_virtual_opt_impl(
-                        p0,
-                        p1.cast::<c_void>().cast(),
-                        false,
-                    )?),
+                    8 => u64::from(safety_pred::planned_virtual_opt_impl(p0, p1.cast(), false)?),
                     9 => u64::from(safety_pred::query_expr_may_raise_impl(
-                        p0.cast::<c_void>().cast(),
-                        p1.cast::<c_void>().cast(),
+                        p0.cast(),
+                        p1.cast(),
                     )?),
                     10 => u64::from(safety_pred::query_qual_may_raise_impl(
-                        p0.cast::<c_void>().cast(),
-                        p1.cast::<c_void>().cast(),
+                        p0.cast(),
+                        p1.cast(),
                     )?),
                     11 => invoke::bool_ptr(agg_query_has_outer_refs as *mut PgNode, p0.cast())?,
                     12 => u64::from(crate::ile::safety::query_reads_rls_impl(
-                        p0.cast::<c_void>().cast_const().cast(),
+                        p0.cast_const().cast(),
                     )?),
                     13 => u64::from(crate::ile::safety::rte_has_rls_impl(
-                        p0.cast::<c_void>().cast_const().cast(),
-                        p1.cast::<c_void>().cast_const().cast(),
+                        p0.cast_const().cast(),
+                        p1.cast_const().cast(),
                         false,
                     )?),
                     14 => invoke::bool_ptr_bool_ptr(
@@ -295,9 +290,9 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
             };
             match a.expression {
                 11 => {
-                    a.root =
-                        (invoke::ptr_ptr(sift_agg_exists_split_values as *mut PgNode, p0.cast())?)
-                            .cast()
+                    a.root = (unsafe { sift_agg_exists_split_values((p0).cast_const().cast()) }
+                        .map(|p| p.cast::<sift_abi::PgNode>())?)
+                    .cast()
                 }
                 12 => {
                     let dm = fd_addr(a.root.cast(), FD_SIFTAGGJOINSHAPE_DIM).wrapping_byte_add(
@@ -307,12 +302,10 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 }
                 15 => a.root = u2p(invoke::source_open(a.type_id, u64::from(a.kind != 0))?).cast(),
                 17 => {
-                    a.action = invoke::bool_ptr_ptr_ptr(
-                        sift_agg_plan_bind as *mut PgNode,
-                        p0.cast(),
-                        p1.cast(),
-                        p2.cast(),
-                    )?
+                    a.action = unsafe {
+                        sift_agg_plan_bind((p0).cast(), (p1).cast_const().cast(), (p2).cast())
+                    }
+                    .map(u64::from)?
                 }
                 18 => {
                     a.action = u64::from(crate::plan::rewrites::plan::compile_on_impl(
@@ -321,13 +314,15 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                         p2.cast(),
                     )?)
                 }
-                op @ (20 | 21) => {
-                    let f = if op == 20 {
-                        sift_agg_plan_fact_ok as *mut PgNode
-                    } else {
-                        sift_agg_plan_query_ok as *mut PgNode
-                    };
-                    a.action = invoke::bool_ptr_ptr(f, p0.cast(), p1.cast())?;
+                20 => {
+                    a.action = invoke::bool_ptr_ptr(
+                        sift_agg_plan_fact_ok as *mut PgNode,
+                        p0.cast(),
+                        p1.cast(),
+                    )?;
+                }
+                21 => {
+                    a.action = u64::from(unsafe { sift_agg_plan_query_ok(p0.cast(), p1.cast()) }?);
                 }
                 22 => {
                     a.root = invoke::ptr_ptr_ptr(
@@ -375,12 +370,14 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                     .cast()
                 }
                 30 => {
-                    a.action = invoke::bool_ptr_int_ptr(
-                        sift_agg_rel_unique_on as *mut PgNode,
-                        p0.cast(),
-                        a.kind as u64,
-                        p1.cast(),
-                    )?
+                    a.action = unsafe {
+                        sift_agg_rel_unique_on(
+                            (p0).cast_const().cast(),
+                            (a.kind as u64) as i32,
+                            (p1).cast_const().cast(),
+                        )
+                    }
+                    .map(u64::from)?
                 }
                 31 => {
                     a.action = invoke::bool_u32_u32_int_int_ptr(
@@ -438,11 +435,10 @@ pub fn unnest_plan(a: &mut crate::plan::host::operations::ApUnnestPlan) -> Resul
                 41 => a.root = (pair(sift_agg_exists_test_dim_of as *mut _)?).cast(),
                 42 => a.root = (pair(sift_agg_exists_test_dim_of_sp as *mut _)?).cast(),
                 43 => {
-                    a.action = invoke::bool_ptr_ptr(
-                        sift_agg_exists_filters_late as *mut PgNode,
-                        p0.cast(),
-                        p1.cast(),
-                    )?
+                    a.action = unsafe {
+                        sift_agg_exists_filters_late((p0).cast_const().cast(), (p1).cast())
+                    }
+                    .map(u64::from)?
                 }
                 44 => {
                     a.root = invoke::ptr_ptr_ptr_ptr(
@@ -631,13 +627,14 @@ pub fn cte_host(a: &mut crate::plan::host::operations::ApCteHost) -> Result<bool
                 let why = fd_get(p.cast_const().cast(), FD_AGGPLAN_WHY);
                 let rl = fd_ptr(p.cast_const().cast(), FD_AGGPLAN_REL);
                 let tup = fd_get(rl, FD_RELOPTINFO_TUPLES);
-                invoke::void_ptr_u32_ptr_f64(
-                    sift_agg_arm_refused_rows as *mut PgNode,
-                    c"single".as_ptr().cast_mut().cast(),
-                    why,
-                    a.input.cast(),
-                    tup,
-                )?;
+                unsafe {
+                    sift_agg_arm_refused_rows(
+                        (c"single".as_ptr().cast_mut()).cast(),
+                        (why) as u32,
+                        a.input.cast(),
+                        f64::from_bits(tup),
+                    )
+                }?;
             }
         }
         _ => return Ok(false),

@@ -3,8 +3,8 @@ use crate::plan::quarantine::orch::{
     shm_view_zero, sift_quar_publish, sift_quar_reap, with_shm_lock,
 };
 use crate::plan::quarantine::pg_entry::{
-    quar_host_db_exists_try, quar_host_file_current_try, quar_host_has_top_xid,
-    quar_host_spill_live_try, quar_host_view, sift_quar_local, sift_quar_table,
+    quar_host_db_exists, quar_host_file_current, quar_host_has_top_xid, quar_host_spill_live,
+    quar_host_view, sift_quar_local, sift_quar_table,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -13,28 +13,15 @@ use sift_pg_core::sys::runtime::quarantine::{CQuarEntry, CQuarKey, CQuarShmView}
 use sift_quarantine::orch::should_retry_rows_after_reap;
 use sift_quarantine::shm::{audit_active_slice, collect_rows_slices};
 use sift_quarantine::{QUAR_ENTRIES, QUAR_LOCAL, QUAR_SPILL};
-#[derive(Debug)]
-pub struct SiftRsQuarCollectRowsArgs<'a0> {
-    pub v: *const CQuarShmView,
-    pub local: *const CQuarEntry,
-    pub my_db: u32,
-    pub copy: *mut CQuarEntry,
-    pub foreign: *mut CQuarEntry,
-    pub nforeign_out: &'a0 mut c_int,
-    pub spill: *mut CQuarKey,
-    pub nspill_out: *mut c_int,
-}
 pub unsafe fn sift_rs_quar_collect_rows(
-    SiftRsQuarCollectRowsArgs {
-        v,
-        local,
-        my_db,
-        copy,
-        foreign,
-        nforeign_out,
-        spill,
-        nspill_out,
-    }: SiftRsQuarCollectRowsArgs<'_>,
+    v: *const CQuarShmView,
+    local: *const CQuarEntry,
+    my_db: u32,
+    copy: *mut CQuarEntry,
+    foreign: *mut CQuarEntry,
+    nforeign_out: &mut c_int,
+    spill: *mut CQuarKey,
+    nspill_out: *mut c_int,
 ) -> c_int {
     unsafe {
         let (copy_sl, foreign_sl, shared_entries, shared_spill_vec, local_sl) = {
@@ -140,28 +127,28 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
             let (mut nf, mut ns) = (0i32, 0i32);
             let n = if !q.is_null() {
                 with_shm_lock(q.cast(), false, |v| {
-                    sift_rs_quar_collect_rows(SiftRsQuarCollectRowsArgs {
+                    sift_rs_quar_collect_rows(
                         v,
-                        local: ptr::null(),
+                        ptr::null(),
                         my_db,
-                        copy: copy_p,
-                        foreign: foreign_v.as_mut_ptr(),
-                        nforeign_out: &mut nf,
-                        spill: spill_a.as_mut_ptr(),
-                        nspill_out: &mut ns,
-                    })
+                        copy_p,
+                        foreign_v.as_mut_ptr(),
+                        &mut nf,
+                        spill_a.as_mut_ptr(),
+                        &mut ns,
+                    )
                 })
             } else {
-                sift_rs_quar_collect_rows(SiftRsQuarCollectRowsArgs {
-                    v: ptr::null(),
-                    local: ptr::addr_of!(sift_quar_local).cast(),
+                sift_rs_quar_collect_rows(
+                    ptr::null(),
+                    ptr::addr_of!(sift_quar_local).cast(),
                     my_db,
-                    copy: copy_p,
-                    foreign: foreign_v.as_mut_ptr(),
-                    nforeign_out: &mut nf,
-                    spill: spill_a.as_mut_ptr(),
-                    nspill_out: &mut ns,
-                })
+                    copy_p,
+                    foreign_v.as_mut_ptr(),
+                    &mut nf,
+                    spill_a.as_mut_ptr(),
+                    &mut ns,
+                )
             };
             (n.max(0) as usize, nf.max(0) as usize, ns.max(0) as usize)
         };
@@ -176,9 +163,7 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
             let (mut gone, mut live) = (Vec::new(), 0usize);
             for i in 0..n {
                 let ent = copy_sl[i];
-                let cur = sift_pg_base::guard::host_out(false, |output, eb| {
-                    quar_host_file_current_try(&ent, output, eb)
-                })?;
+                let cur = quar_host_file_current(&ent)?;
                 if cur {
                     copy_sl[live] = ent;
                     live += 1;
@@ -187,17 +172,13 @@ pub unsafe fn sift_rs_quar_collect_and_reap(
                 }
             }
             for f in foreign_v.iter().take(nf) {
-                let exists = sift_pg_base::guard::host_out(false, |output, eb| {
-                    quar_host_db_exists_try(f.file.db, output, eb)
-                })?;
+                let exists = quar_host_db_exists(f.file.db)?;
                 if !exists {
                     gone.push(*f);
                 }
             }
             for k in spill_a.iter().take(ns) {
-                let is_live = sift_pg_base::guard::host_out(false, |output, eb| {
-                    quar_host_spill_live_try(k, output, eb)
-                })?;
+                let is_live = quar_host_spill_live(k)?;
                 if !is_live {
                     gone.push(CQuarEntry {
                         file: *k,

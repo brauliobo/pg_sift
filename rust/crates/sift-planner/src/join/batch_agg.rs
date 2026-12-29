@@ -161,32 +161,18 @@ pub const fn bagg_plan_gate_ok(
     fail_flags == 0 && in_ncols <= max_cols && nkeys <= max_keys
 }
 
-#[derive(Debug)]
-pub struct BaggPlanCostsArgs {
-    pub in_total_cost: f64,
-    pub cpu_operator_cost: f64,
-    pub cpu_tuple_cost: f64,
-    pub nkeys: i32,
-    pub naggs: i32,
-    pub in_ncols: i32,
-    pub in_rows: f64,
-    pub direct_rows: f64,
-    pub groups: f64,
-}
 /// Computes `(startup_cost, total_cost)` for `sift_agg_batch_agg_paths`.
 #[inline]
 pub fn bagg_plan_costs(
-    BaggPlanCostsArgs {
-        in_total_cost,
-        cpu_operator_cost,
-        cpu_tuple_cost,
-        nkeys,
-        naggs,
-        in_ncols,
-        in_rows,
-        direct_rows,
-        groups,
-    }: BaggPlanCostsArgs,
+    in_total_cost: f64,
+    cpu_operator_cost: f64,
+    cpu_tuple_cost: f64,
+    nkeys: i32,
+    naggs: i32,
+    in_ncols: i32,
+    in_rows: f64,
+    direct_rows: f64,
+    groups: f64,
 ) -> (f64, f64) {
     let ops = (nkeys + naggs).max(1) as f64;
     let startup = in_total_cost
@@ -223,33 +209,18 @@ pub struct BaggColPlan {
     pub attno: i16,
 }
 
-#[derive(Debug)]
-pub struct BaggCompileColArgs {
-    pub is_agg: bool,
-    pub idx: i32,
-    pub kind: u32,
-    pub typid: u32,
-    pub type_native: bool,
-    pub native_vtype: u32,
-    pub direct_resno: i32,
-    pub has_arg: bool,
-    pub has_filt: bool,
-    pub is_gen: bool,
-}
 /// Compiles `BaggColPlan` for one key or aggregate column.
 pub const fn bagg_compile_col(
-    BaggCompileColArgs {
-        is_agg,
-        idx,
-        kind,
-        typid,
-        type_native,
-        native_vtype,
-        direct_resno,
-        has_arg,
-        has_filt,
-        is_gen,
-    }: BaggCompileColArgs,
+    is_agg: bool,
+    idx: i32,
+    kind: u32,
+    typid: u32,
+    type_native: bool,
+    native_vtype: u32,
+    direct_resno: i32,
+    has_arg: bool,
+    has_filt: bool,
+    is_gen: bool,
 ) -> BaggColPlan {
     let is_count_filt = is_agg && kind == SAGG_COUNT && !has_arg && has_filt;
     let force_datum = is_agg && is_gen;

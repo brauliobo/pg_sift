@@ -105,43 +105,23 @@ pub enum FormatLackCode {
     ParallelScan = 8,
 }
 
-#[derive(Debug)]
-pub struct SingleFormatLacksArgs {
-    pub has_ops: bool,
-    pub has_zone: bool,
-    pub open_scan_ok: bool,
-    pub batch_fits: bool,
-    pub is_table: bool,
-    pub has_text_index: bool,
-    pub zone_table_text: bool,
-    pub ext_piped: bool,
-    pub zone_table_star: bool,
-    pub is_rows: bool,
-    pub has_order_scan_rows: bool,
-    pub is_unnest: bool,
-    pub has_jsonb: bool,
-    pub has_par_strategy: bool,
-    pub has_par_ops: bool,
-}
 /// Checks whether the storage format satisfies all capabilities required by the compiled spec.
 pub const fn single_format_lacks(
-    SingleFormatLacksArgs {
-        has_ops,
-        has_zone,
-        open_scan_ok,
-        batch_fits,
-        is_table,
-        has_text_index,
-        zone_table_text,
-        ext_piped,
-        zone_table_star,
-        is_rows,
-        has_order_scan_rows,
-        is_unnest,
-        has_jsonb,
-        has_par_strategy,
-        has_par_ops,
-    }: SingleFormatLacksArgs,
+    has_ops: bool,
+    has_zone: bool,
+    open_scan_ok: bool,
+    batch_fits: bool,
+    is_table: bool,
+    has_text_index: bool,
+    zone_table_text: bool,
+    ext_piped: bool,
+    zone_table_star: bool,
+    is_rows: bool,
+    has_order_scan_rows: bool,
+    is_unnest: bool,
+    has_jsonb: bool,
+    has_par_strategy: bool,
+    has_par_ops: bool,
 ) -> FormatLackCode {
     if !has_ops {
         return FormatLackCode::NoOps;

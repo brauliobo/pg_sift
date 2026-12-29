@@ -69,27 +69,15 @@ fn invoke_period_cb(
     ca.execute()?;
     Ok(ca.left)
 }
-pub(crate) struct RangeJoinPeriodsRsArgs {
-    pub(crate) root: *mut sift_abi::HostPlannerInfo,
-    pub(crate) rel: *mut sift_abi::HostRelOptInfo,
-    pub(crate) spec: *mut sift_abi::PgNode,
-    pub(crate) att_out: *mut sift_abi::PgNode,
-    pub(crate) cb: *mut sift_abi::PgNode,
-    pub(crate) ctx: *mut sift_abi::PgNode,
-    pub(crate) wd_out: *mut sift_abi::PgNode,
-    pub(crate) cs_out: *mut sift_abi::PgNode,
-}
 pub(super) fn range_join_periods_rs(
-    RangeJoinPeriodsRsArgs {
-        root,
-        rel,
-        spec,
-        att_out,
-        cb,
-        ctx,
-        wd_out,
-        cs_out,
-    }: RangeJoinPeriodsRsArgs,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+    spec: *mut sift_abi::PgNode,
+    att_out: *mut sift_abi::PgNode,
+    cb: *mut sift_abi::PgNode,
+    ctx: *mut sift_abi::PgNode,
+    wd_out: *mut sift_abi::PgNode,
+    cs_out: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     unsafe {
         if root.is_null() || rel.is_null() || spec.is_null() {
@@ -424,7 +412,7 @@ pub fn scope_spec_unpack_rs(
         let s = pa.keys;
         let err = sift_rs_scope_spec_unpack_prim_hdr(
             v.as_ptr(),
-            v.len() as c_int,
+            v.len() as i32,
             s.cast(),
             counts.as_mut_ptr(),
         );
@@ -449,7 +437,7 @@ pub fn scope_spec_unpack_rs(
             let qlen = list_len(quals);
             let eerr = sift_rs_scope_spec_unpack_extra_counts(
                 ev.as_ptr(),
-                ev.len() as c_int,
+                ev.len() as i32,
                 qlen,
                 nper.count as c_int,
                 ec.as_mut_ptr(),
@@ -465,7 +453,7 @@ pub fn scope_spec_unpack_rs(
                 bridge::allocate_groups(s.cast(), ec.as_ptr().cast_mut().cast())?;
             sift_rs_scope_spec_unpack_extra_body(
                 ev.as_ptr(),
-                ev.len() as c_int,
+                ev.len() as i32,
                 qlen,
                 s.cast(),
                 keys.cast(),
@@ -486,7 +474,7 @@ pub fn scope_spec_unpack_rs(
             bridge::allocate_columns(s.cast(), counts.as_ptr().cast_mut().cast())?;
         sift_rs_scope_spec_unpack_prim_body(
             v.as_ptr(),
-            v.len() as c_int,
+            v.len() as i32,
             columns.cast(),
             strategies.cast(),
             calls.cast(),

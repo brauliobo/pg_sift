@@ -36,6 +36,7 @@ use sift_planner::plan_tail::copies_cast_func_oid;
 use sift_planner::plan_tail::freg_commit_slot;
 use sift_planner::plan_tail::is_xflag_vatt;
 use sift_planner::plan_tail::plan_avg_outer_coercion;
+use sift_planner::plan_tail::plan_date_shift_keys;
 use sift_planner::plan_tail::plan_dim_wide_ref_slot;
 use sift_planner::plan_tail::plan_presence_qual;
 use sift_planner::plan_tail::pt_date_op_kind;
@@ -45,7 +46,6 @@ use sift_planner::plan_tail::relkind_notnull_eligible;
 use sift_planner::plan_tail::upsert_bounded_slot;
 use sift_planner::plan_tail::upsert_dim_key_slot;
 use sift_planner::plan_tail::upsert_unbinned_col_key;
-use sift_planner::plan_tail::{PlanDateShiftKeysArgs, plan_date_shift_keys};
 
 #[test]
 fn func_name_and_date_op_classifiers() {
@@ -125,93 +125,33 @@ fn notnull_relkind_and_date_shift_placement() {
     assert!(!relkind_notnull_eligible(PG_RELKIND_RELATION, -1));
 
     assert_eq!(
-        plan_date_shift_keys(PlanDateShiftKeysArgs {
-            nkeys: 2,
-            max_keys: 32,
-            base_derive: 0,
-            base_typid: DATEOID,
-            has_base: false,
-            has_shift: true,
-            shift_derive: 0,
-            shift_src: SAGG_SRC_DIM,
-            has_shift_var: false
-        }),
+        plan_date_shift_keys(2, 32, 0, DATEOID, false, true, 0, SAGG_SRC_DIM, false),
         Some(DateShiftKeyPlan {
             append_base: true,
             append_shift: true,
         })
     );
     assert_eq!(
-        plan_date_shift_keys(PlanDateShiftKeysArgs {
-            nkeys: 31,
-            max_keys: 32,
-            base_derive: 0,
-            base_typid: DATEOID,
-            has_base: false,
-            has_shift: true,
-            shift_derive: 0,
-            shift_src: SAGG_SRC_DIM,
-            has_shift_var: false
-        }),
+        plan_date_shift_keys(31, 32, 0, DATEOID, false, true, 0, SAGG_SRC_DIM, false),
         None
     );
     assert_eq!(
-        plan_date_shift_keys(PlanDateShiftKeysArgs {
-            nkeys: 31,
-            max_keys: 32,
-            base_derive: 0,
-            base_typid: DATEOID,
-            has_base: true,
-            has_shift: true,
-            shift_derive: 0,
-            shift_src: SAGG_SRC_DIM,
-            has_shift_var: false
-        }),
+        plan_date_shift_keys(31, 32, 0, DATEOID, true, true, 0, SAGG_SRC_DIM, false),
         Some(DateShiftKeyPlan {
             append_base: false,
             append_shift: true,
         })
     );
     assert_eq!(
-        plan_date_shift_keys(PlanDateShiftKeysArgs {
-            nkeys: 0,
-            max_keys: 32,
-            base_derive: 1,
-            base_typid: DATEOID,
-            has_base: false,
-            has_shift: false,
-            shift_derive: 0,
-            shift_src: 0,
-            has_shift_var: false
-        }),
+        plan_date_shift_keys(0, 32, 1, DATEOID, false, false, 0, 0, false),
         None
     );
     assert_eq!(
-        plan_date_shift_keys(PlanDateShiftKeysArgs {
-            nkeys: 0,
-            max_keys: 32,
-            base_derive: 0,
-            base_typid: INT4OID,
-            has_base: false,
-            has_shift: false,
-            shift_derive: 0,
-            shift_src: 0,
-            has_shift_var: false
-        }),
+        plan_date_shift_keys(0, 32, 0, INT4OID, false, false, 0, 0, false),
         None
     );
     assert_eq!(
-        plan_date_shift_keys(PlanDateShiftKeysArgs {
-            nkeys: 0,
-            max_keys: 32,
-            base_derive: 0,
-            base_typid: DATEOID,
-            has_base: false,
-            has_shift: true,
-            shift_derive: 0,
-            shift_src: 0,
-            has_shift_var: false
-        }),
+        plan_date_shift_keys(0, 32, 0, DATEOID, false, true, 0, 0, false),
         None
     );
 }

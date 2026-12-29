@@ -17,7 +17,6 @@ use core::ffi::c_void;
 use core::ptr;
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::{PgList, PgNode};
-use sift_cost::star::lazy::LazyTryEligibleArgs;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const LAZY_PERSIST_MAX: usize = 8;
 #[allow(clippy::too_many_arguments)]
@@ -73,18 +72,8 @@ unsafe fn lazy_persist_bind(
                     )
                 })
             });
-            let Some((
-                sh,
-                e_uid,
-                e_hloc,
-                e_bloc,
-                e_jidx,
-                e_jloc,
-                e_stamp,
-                e_expr,
-                e_type,
-                e_stale,
-            )) = cand_sh
+            let Some((sh, e_uid, e_hloc, e_bloc, e_jidx, e_jloc, e_stamp, e_expr, e_type, e_stale)) =
+                cand_sh
             else {
                 break;
             };
@@ -109,12 +98,9 @@ unsafe fn lazy_persist_bind(
             }
             let c = &mut *sh;
             let cur = c.npay as usize;
-            if let Some(m) = lazy_shared_merge_pay(
-                &c.pay_attnum[..cur],
-                &c.pay_cls[..cur],
-                lz_att,
-                lz_cls,
-            ) {
+            if let Some(m) =
+                lazy_shared_merge_pay(&c.pay_attnum[..cur], &c.pay_cls[..cur], lz_att, lz_cls)
+            {
                 c.pay_attnum[cur..(cur + m.nadd)].copy_from_slice(&m.add_att[..m.nadd]);
                 c.pay_cls[cur..(cur + m.nadd)].copy_from_slice(&m.add_cls[..m.nadd]);
                 c.npay = m.new_npay as c_int;
@@ -150,7 +136,8 @@ unsafe fn lazy_persist_bind(
         let (mask, eff0) = lazy_shared_init_meta(npay, budget);
         let eff = eff0.min((limit as u64 / 4).max(65_536));
         let old = crate::plan::host::pg::switch(pcx.cast());
-        let sh_u64 = crate::plan::host::pg::context_zero(pcx.cast(), size_of::<CLazyShared>() as u64)?;
+        let sh_u64 =
+            crate::plan::host::pg::context_zero(pcx.cast(), size_of::<CLazyShared>() as u64)?;
         let sh = &mut *sh_u64.cast::<CLazyShared>();
         sh.cx = pcx.cast();
         sh.snapshot = lz_snap;
@@ -247,9 +234,14 @@ pub fn lazy_shared_bind(
         for p in 0..npay {
             lz_cls[p] = ((star_lazy::cell_flags(lz, p as u64)? >> 16) & 0xff) as u8;
         }
-        if let Some((chosen, hit, pay_map, pay_mask)) =
-            lazy_persist_bind(heap, lz_snap, lz_spec, &lz_att[..npay], &lz_cls[..npay], budget)?
-        {
+        if let Some((chosen, hit, pay_map, pay_mask)) = lazy_persist_bind(
+            heap,
+            lz_snap,
+            lz_spec,
+            &lz_att[..npay],
+            &lz_cls[..npay],
+            budget,
+        )? {
             return finish_lazy_shared_bind(
                 lz,
                 lz_spec,
@@ -370,30 +362,16 @@ pub fn lazy_trace_var_att(
         Ok(Some((v, vatt)))
     }
 }
-#[derive(Debug)]
-pub struct StarLazyTryArgs {
-    pub ps: *mut sift_abi::PgNode,
-    pub x_u64: *mut sift_abi::PgNode,
-    pub d: i32,
-    pub budget: u64,
-    pub unfiltered_fact_rows: f64,
-    pub fact: *mut sift_abi::PgNode,
-    pub cx: *mut sift_abi::PgNode,
-    pub dim_u64: *mut sift_abi::PgNode,
-    pub allow_cube_outer: bool,
-}
 pub fn star_lazy_try(
-    StarLazyTryArgs {
-        ps,
-        x_u64,
-        d,
-        budget,
-        unfiltered_fact_rows,
-        fact,
-        cx,
-        dim_u64,
-        allow_cube_outer,
-    }: StarLazyTryArgs,
+    ps: *mut sift_abi::PgNode,
+    x_u64: *mut sift_abi::PgNode,
+    d: i32,
+    budget: u64,
+    unfiltered_fact_rows: f64,
+    fact: *mut sift_abi::PgNode,
+    cx: *mut sift_abi::PgNode,
+    dim_u64: *mut sift_abi::PgNode,
+    allow_cube_outer: bool,
 ) -> Result<bool, SiftError> {
     unsafe {
         if ps.is_null() {
@@ -419,18 +397,18 @@ pub fn star_lazy_try(
         }
         let sh = &*m1.2.cast::<CSiftStarShape>();
         let skip_unsafe = star_lazy::lookup_skip_unsafe(ps, u64::from(xd.probed), fact)? != 0;
-        if !lazy_try_eligible(LazyTryEligibleArgs {
-            mode: xd.mode as u8,
-            null_safe: xd.null_safe,
-            nkeys: xd.nkeys,
-            has_on: !x.on[d as usize].is_null(),
-            guard_dims: xd.guard_dims,
-            date_to_ts_mask: sh.date_to_ts_mask,
-            dim_date_to_ts_mask: sh.dim_date_to_ts_mask,
-            key_cls: &kcls[..nk],
-            key_native: &knat[..nk],
+        if !lazy_try_eligible(
+            xd.mode as u8,
+            xd.null_safe,
+            xd.nkeys,
+            !x.on[d as usize].is_null(),
+            xd.guard_dims,
+            sh.date_to_ts_mask,
+            sh.dim_date_to_ts_mask,
+            &kcls[..nk],
+            &knat[..nk],
             skip_unsafe,
-        }) {
+        ) {
             let _ = crate::plan::host::pg::switch(old);
             let _ = crate::plan::host::pg::delete_context(lzcx)?;
             return Ok(false);
@@ -604,19 +582,19 @@ pub fn star_lazy_try(
                     }
                     if ok {
                         let scix = star_leaves::relation_info(pix)? as u32;
-                        ok = pick_ix(PickIxArgs {
+                        ok = pick_ix(
                             lz,
                             spec,
-                            heap: heap.cast(),
+                            heap.cast(),
                             limit_ps,
-                            iss_ps: inner,
+                            inner,
                             srel,
                             scix,
                             pix,
-                            fb: true,
-                            wtb: !sort_ps.is_null(),
-                            quals: quals.cast(),
-                        })?;
+                            true,
+                            !sort_ps.is_null(),
+                            quals.cast(),
+                        )?;
                     }
                 }
             }
@@ -724,35 +702,35 @@ pub fn star_lazy_try(
                             ok = false;
                         } else {
                             spec.dir = sc3.3 as u32 as i32;
-                            ok = pick_ix(PickIxArgs {
+                            ok = pick_ix(
                                 lz,
                                 spec,
-                                heap: heap.cast(),
-                                limit_ps: ptr::null_mut(),
-                                iss_ps: ptr::null_mut(),
+                                heap.cast(),
+                                ptr::null_mut(),
+                                ptr::null_mut(),
                                 srel,
                                 scix,
-                                pix: sc3.0 as usize as *mut sift_abi::PgNode,
-                                fb: false,
-                                wtb: false,
-                                quals: quals.cast(),
-                            })?;
+                                sc3.0 as usize as *mut sift_abi::PgNode,
+                                false,
+                                false,
+                                quals.cast(),
+                            )?;
                         }
                     } else {
                         let wtb = spec.ntb > 0;
-                        ok = pick_ix(PickIxArgs {
+                        ok = pick_ix(
                             lz,
                             spec,
-                            heap: heap.cast(),
-                            limit_ps: ptr::null_mut(),
-                            iss_ps: ptr::null_mut(),
+                            heap.cast(),
+                            ptr::null_mut(),
+                            ptr::null_mut(),
                             srel,
                             scix,
-                            pix: ptr::null_mut(),
-                            fb: true,
+                            ptr::null_mut(),
+                            true,
                             wtb,
-                            quals: quals.cast(),
-                        })?;
+                            quals.cast(),
+                        )?;
                     }
                 }
             }

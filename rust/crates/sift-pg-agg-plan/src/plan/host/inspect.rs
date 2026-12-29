@@ -11,7 +11,7 @@ pub(crate) fn path_outer(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
         if param.is_null() {
             ptr::null_mut::<sift_abi::PgNode>().cast()
         } else {
-            pg::pg_param_outer(param).cast::<c_void>().cast()
+            pg::pg_param_outer(param).cast()
         }
     }
 }
@@ -66,7 +66,7 @@ pub(crate) fn group_entry(p: *const sift_abi::PgNode) -> u64 {
     }
 }
 pub(crate) fn string_value(p: *const sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    unsafe { pg::pg_str_value(p.cast()).cast::<c_void>().cast() }
+    unsafe { pg::pg_str_value(p.cast()).cast() }
 }
 pub(crate) fn integer_value(p: *const sift_abi::PgNode) -> u64 {
     unsafe { pg::pg_int_value(p.cast()) as u64 }

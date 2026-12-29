@@ -141,12 +141,12 @@ pub unsafe extern "C" fn sift_agg_plain_grouping_sets(q: *mut sift_abi::PgNode) 
 pub unsafe extern "C" fn sift_agg_prune_grouping_sets(q: *mut sift_abi::PgNode) -> bool {
     planner_entry(|| run_prune_grouping_sets(&mut PgCteHost, from_ptr(q)))
 }
-pub unsafe extern "C" fn sift_agg_window_isolates_key(
+pub unsafe fn sift_agg_window_isolates_key(
     q: *mut sift_abi::PgNode,
     r: u32,
     k: *mut sift_abi::PgNode,
-) -> bool {
-    planner_entry(|| window_isolates_key_rs(q, r, k.cast()))
+) -> Result<bool, sift_host::SiftError> {
+    window_isolates_key_rs(q, r, k.cast())
 }
 pub unsafe extern "C" fn sift_cte_collect_deferred_fences(
     r: *mut sift_abi::PgNode,
@@ -156,20 +156,20 @@ pub unsafe extern "C" fn sift_cte_collect_deferred_fences(
         run_collect_deferred_fences(&mut PgCteHost, from_ptr(r), from_ptr(d)).map(to_ptr)
     })
 }
-pub unsafe extern "C" fn sift_cte_cols_read(
+pub unsafe fn sift_cte_cols_read(
     q: *mut sift_abi::PgNode,
     rti: u32,
     all: bool,
     u: *mut sift_abi::PgNode,
     ao: *mut sift_abi::PgNode,
-) -> *mut sift_abi::PgNode {
-    planner_entry(|| {
+) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+    {
         let (columns, read_all) = child_cols_read(q, rti, all, u, ptr::null_mut(), false)?;
         unsafe {
             store(ao.cast(), read_all);
         }
         Ok(columns.cast::<sift_abi::PgNode>())
-    })
+    }
 }
 pub unsafe extern "C" fn sift_cte_fact_has_competing_index(
     s: *mut sift_abi::PgNode,
@@ -208,11 +208,11 @@ pub unsafe extern "C" fn sift_cte_folded_query_cached(
 pub unsafe extern "C" fn sift_cte_func_series_nonempty(r: *mut sift_abi::PgNode) -> bool {
     planner_entry(|| run_func_series_nonempty(&mut PgCteHost, from_ptr(r)))
 }
-pub unsafe extern "C" fn sift_cte_hit_deferred_fences(
+pub unsafe fn sift_cte_hit_deferred_fences(
     s: *mut sift_abi::PgNode,
     n: c_int,
-) -> *mut sift_abi::PgNode {
-    planner_entry(|| Ok(hit_deferred_fences_rs(s, n)?))
+) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+    Ok(hit_deferred_fences_rs(s, n)?)
 }
 pub unsafe extern "C" fn sift_cte_hoist_in_body_and_deps(
     t: *mut sift_abi::PgNode,
@@ -264,11 +264,11 @@ pub fn sift_cte_plan_has_repeated_lateral_work(
 ) -> bool {
     planner_entry(|| plan_has_repeated_lateral_work_rs(s, m))
 }
-pub unsafe extern "C" fn sift_cte_planner_replaces(
+pub unsafe fn sift_cte_planner_replaces(
     n: *mut sift_abi::PgNode,
     _cx: *mut sift_abi::PgNode,
-) -> bool {
-    planner_entry(|| planner_replaces(n))
+) -> Result<bool, sift_host::SiftError> {
+    planner_replaces(n)
 }
 pub unsafe extern "C" fn sift_cte_prepare_filters(
     q: *mut sift_abi::PgNode,
@@ -324,12 +324,15 @@ pub unsafe extern "C" fn sift_cte_probe_once_open() -> bool {
 pub unsafe extern "C" fn sift_cte_prune_materialized_outputs(q: *mut sift_abi::PgNode) -> bool {
     planner_entry(|| run_prune_materialized_outputs(&mut PgCteHost, from_ptr(q)))
 }
-pub unsafe extern "C" fn sift_cte_quals_ec_safe(q: *mut sift_abi::PgNode, fl: u8) -> bool {
-    planner_entry(|| {
+pub unsafe fn sift_cte_quals_ec_safe(
+    q: *mut sift_abi::PgNode,
+    fl: u8,
+) -> Result<bool, sift_host::SiftError> {
+    {
         let (ok, seen) = run_quals_ec_safe_seen_rs(q, fl, ptr::null_mut())?;
         p_list_free(seen as usize as *mut sift_abi::PgNode);
         Ok(ok)
-    })
+    }
 }
 pub unsafe fn sift_cte_quiet_dimension(
     c: *mut sift_abi::PgNode,
@@ -368,20 +371,18 @@ pub unsafe extern "C" fn sift_cte_readers_raise_alike(
 ) -> bool {
     planner_entry(|| {
         let res = run_cte_readers_raise_alike_rs(
-            crate::plan::cte::read::RunCteReadersRaiseAlikeRsArgs {
-                top: t.cast::<PgNode>(),
-                owner: ow.cast::<PgNode>(),
-                cte: c.cast::<PgNode>(),
-                folded_cache: fc.cast(),
-                proof: pr,
-                max_copies: mc,
-                safe_queries: sq.cast::<PgNode>(),
-                force_where_raises: fw,
-                has_fj_out: !fj.is_null(),
-                want_mb: !mb.is_null(),
-                want_fr: !fr.is_null(),
-                want_dr: !dr.is_null(),
-            },
+            t.cast::<PgNode>(),
+            ow.cast::<PgNode>(),
+            c.cast::<PgNode>(),
+            fc.cast(),
+            pr,
+            mc,
+            sq.cast::<PgNode>(),
+            fw,
+            !fj.is_null(),
+            !mb.is_null(),
+            !fr.is_null(),
+            !dr.is_null(),
         )?;
         unsafe {
             if res.ok {
@@ -455,11 +456,11 @@ pub unsafe extern "C" fn sift_cte_scope_key(
         )
     })
 }
-pub unsafe extern "C" fn sift_cte_series_nonempty(
+pub unsafe fn sift_cte_series_nonempty(
     q: *mut sift_abi::PgNode,
     oq: *mut sift_abi::PgNode,
-) -> bool {
-    planner_entry(|| {
+) -> Result<bool, sift_host::SiftError> {
+    {
         run_series_nonempty_ex(
             &mut PgCteHost,
             from_ptr(q),
@@ -467,7 +468,7 @@ pub unsafe extern "C" fn sift_cte_series_nonempty(
             SPINE_NONEMPTY,
             PgPtr::default(),
         )
-    })
+    }
 }
 pub unsafe extern "C" fn sift_cte_swapped_join_order(
     p: *mut sift_abi::PgNode,
@@ -493,11 +494,11 @@ pub unsafe extern "C" fn sift_cte_tag_join_inputs(
 ) {
     planner_entry(|| run_tag_join_inputs(&mut PgCteHost, from_ptr(q), from_ptr(o)))
 }
-pub unsafe extern "C" fn sift_cte_tuplestore_cost(
+pub unsafe fn sift_cte_tuplestore_cost(
     s: *mut sift_abi::PgNode,
     sn: *mut sift_abi::PgNode,
-) -> f64 {
-    planner_entry(|| tuplestore_cost_rs(s, sn))
+) -> Result<f64, sift_host::SiftError> {
+    tuplestore_cost_rs(s, sn)
 }
 pub unsafe extern "C" fn sift_cte_wrap_deferred_fences(
     f: *mut sift_abi::PgNode,
@@ -505,8 +506,10 @@ pub unsafe extern "C" fn sift_cte_wrap_deferred_fences(
 ) {
     planner_entry(|| run_wrap_deferred_fences(&mut PgCteHost, from_ptr(f), from_ptr(w)))
 }
-pub unsafe extern "C" fn sift_cte_wrap_rte_offset_zero(r: *mut sift_abi::PgNode) {
-    planner_entry(|| wrap_rte_offset_zero_rs(r.cast()))
+pub unsafe fn sift_cte_wrap_rte_offset_zero(
+    r: *mut sift_abi::PgNode,
+) -> Result<(), sift_host::SiftError> {
+    wrap_rte_offset_zero_rs(r.cast())
 }
 #[unsafe(no_mangle)]
 pub static sift_fn_tbl_5_exports: sift_pg_base::FnTable<7> = sift_pg_base::FnTable([

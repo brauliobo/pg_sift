@@ -6,7 +6,7 @@ use crate::plan::abi::rewrite::{
     agg_vatt_is_json, agg_vatt_is_presence, agg_vatt_raises, zero_col,
 };
 use crate::plan::bridge::ast_helpers::{
-    CollectUnionArmsImplArgs, collect_union_arms_impl, single_rel_query_impl, sort_clause_impl,
+    collect_union_arms_impl, single_rel_query_impl, sort_clause_impl,
 };
 use crate::plan::bridge::pg::{
     bms_is_empty, bms_is_member, bms_make_singleton, copy_object, expr_type_mod_coll, lappend,
@@ -69,7 +69,7 @@ fn add_mark_group_key(
     set::group_clause(g, gc);
     Ok(throwing::var_from_entry(u64::from(rti), key)?)
 }
-struct BuildGroupedSubArgs {
+fn build_grouped_sub(
     g: *mut sift_abi::PgNode,
     rte: *mut sift_abi::PgNode,
     rti: u32,
@@ -79,19 +79,6 @@ struct BuildGroupedSubArgs {
     extra_out: *mut sift_abi::PgNode,
     extra_op: u32,
     extra_coll: u32,
-}
-fn build_grouped_sub(
-    BuildGroupedSubArgs {
-        g,
-        rte,
-        rti,
-        eqs,
-        rest,
-        extra_in,
-        extra_out,
-        extra_op,
-        extra_coll,
-    }: BuildGroupedSubArgs,
 ) -> Result<(u64, u64), SiftError> {
     let (mut names, mut on, mut mark_col) = (
         ptr::null_mut::<sift_abi::PgNode>(),
@@ -195,17 +182,17 @@ fn unnest_left_join_impl(
     };
     set::join_identity(j, 1, jrti as u64);
     set::join_args(j, larg as usize as u64, rref as usize as u64);
-    let (on, mark) = build_grouped_sub(BuildGroupedSubArgs {
+    let (on, mark) = build_grouped_sub(
         g,
         rte,
         rti,
-        eqs: in_u64[0] as usize as *mut sift_abi::PgNode,
-        rest: in_u64[1] as usize as *mut sift_abi::PgNode,
-        extra_in: in_u64[2] as usize as *mut sift_abi::PgNode,
-        extra_out: in_u64[3] as usize as *mut sift_abi::PgNode,
-        extra_op: in_u64[4] as u32,
-        extra_coll: in_u64[5] as u32,
-    })?;
+        in_u64[0] as usize as *mut sift_abi::PgNode,
+        in_u64[1] as usize as *mut sift_abi::PgNode,
+        in_u64[2] as usize as *mut sift_abi::PgNode,
+        in_u64[3] as usize as *mut sift_abi::PgNode,
+        in_u64[4] as u32,
+        in_u64[5] as u32,
+    )?;
     set::join_quals(j, make_ands_explicit(on as usize as *mut sift_abi::PgNode)?);
     set::from_list(q, list_make1(j)?);
     if is_count {
@@ -337,12 +324,14 @@ fn run_filter_pt(
             5 => {
                 let rel = plan_rel_impl(p)?;
                 let mut rest = ptr::null_mut::<sift_abi::PgNode>();
-                let quals = invoke::ptr_ptr_ptr_ptr(
-                    sift_agg_tests_contains_quals as *mut sift_abi::PgNode,
-                    p.cast(),
-                    a as usize as *mut sift_abi::PgNode,
-                    (&raw mut rest).cast(),
-                )?;
+                let quals = unsafe {
+                    sift_agg_tests_contains_quals(
+                        p.cast(),
+                        (a as usize as *mut sift_abi::PgNode).cast(),
+                        (&raw mut rest).cast(),
+                    )
+                }
+                .map(|p| p.cast::<sift_abi::PgNode>())?;
                 let tests = if !quals.is_null() && !rest.is_null() {
                     invoke::ptr_ptr_ptr(
                         sift_agg_contains_quals as *mut sift_abi::PgNode,
@@ -773,16 +762,16 @@ fn build_values_and_join_rs(
     set::column_types(rte_val, ct, ctm);
     set::eref(rte_val, make_alias(b"_sift_ub", val_names)?);
     let mut refs = ptr::null_mut::<sift_abi::PgNode>();
-    let _ = collect_union_arms_impl(CollectUnionArmsImplArgs {
-        sq: q,
-        node: read::query_set_operations(q).cast(),
-        want_all: true,
-        rej_sb: true,
-        max_arms: narms,
-        arm_ok_fn: ptr::null_mut(),
-        arm_ok_arg: ptr::null_mut(),
-        refs: unsafe { &mut *(&raw mut refs).cast() },
-    })?;
+    let _ = collect_union_arms_impl(
+        q,
+        read::query_set_operations(q).cast(),
+        true,
+        true,
+        narms,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        unsafe { &mut *(&raw mut refs).cast() },
+    )?;
     let mut vlists = ptr::null_mut::<sift_abi::PgNode>();
     for (arm_i, rf) in list_to_vec(refs.cast())?.into_iter().enumerate() {
         let aq = nodes::rte_source(

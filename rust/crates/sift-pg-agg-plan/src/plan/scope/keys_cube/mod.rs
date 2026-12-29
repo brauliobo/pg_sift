@@ -8,7 +8,7 @@ use crate::plan::abi::scope::{
 use crate::plan::consts::{OID_INT8, OID_TEXT};
 use crate::plan::scope::dim_compose::scalar_dim;
 use crate::plan::scope::lookup_map::map_each::{
-    FnRelPathArgs, const_double, expected_path, fn_rel_isolated, fn_rel_path,
+    const_double, expected_path, fn_rel_isolated, fn_rel_path,
 };
 use crate::plan::scope::match_driver::{
     sift_agg_scope_match_two_paths, sift_agg_scope_pairs_joined, sift_agg_scope_pairs_ok,
@@ -382,17 +382,17 @@ fn lc_prepare_schema(p: *mut CScopePlan) -> Result<Option<i32>, SiftError> {
             return Ok(None);
         }
         let (mut col, mut path, mut rtf) = (0i32, 0u64, ptr::null_mut::<sift_abi::PgNode>());
-        if !fn_rel_path(FnRelPathArgs {
-            root: pl.root,
-            rel: pl.lc_rel.cast_const().cast(),
-            p: p,
-            allow_join: false,
-            want_recordset: true,
-            col_out: Some(&mut col),
-            is_text_out: None,
-            path_out: Some(&mut path),
-            rtf_out: Some(&mut *(&raw mut rtf).cast()),
-        })? {
+        if !fn_rel_path(
+            pl.root,
+            pl.lc_rel.cast_const().cast(),
+            p,
+            false,
+            true,
+            Some(&mut col),
+            None,
+            Some(&mut path),
+            Some(&mut *(&raw mut rtf).cast()),
+        )? {
             return Ok(None);
         }
         let Some(wp) = expected_path(p, col, path, "[]")? else {
@@ -465,17 +465,17 @@ fn lc_ext(
         match op {
             100 => {
                 out[0] = u64::from(if c == 0 {
-                    fn_rel_path(FnRelPathArgs {
-                        root: a.cast(),
-                        rel: u2p(b),
-                        p: ptr::null(),
-                        allow_join: false,
-                        want_recordset: true,
-                        col_out: None,
-                        is_text_out: None,
-                        path_out: None,
-                        rtf_out: None,
-                    })?
+                    fn_rel_path(
+                        a.cast(),
+                        u2p(b),
+                        ptr::null(),
+                        false,
+                        true,
+                        None,
+                        None,
+                        None,
+                        None,
+                    )?
                 } else {
                     let rels = (*tc.unwrap().semi).rels;
                     fn_rel_isolated(a.cast(), u2p(b), (rels) as usize as u64)?

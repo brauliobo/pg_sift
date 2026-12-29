@@ -8,7 +8,6 @@ use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
 use crate::plan::host::client::read;
 use crate::plan::host::{invoke, pg};
-use core::ffi::c_void;
 #[derive(Default)]
 pub(crate) struct WalkFlags {
     pub(crate) fences: i64,
@@ -59,11 +58,8 @@ pub(crate) struct DeferredHit {
 impl DeferredHit {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
-        let h = invoke::ptr_ptr_int(
-            sift_cte_hit_deferred_fences as *mut sift_abi::PgNode,
-            a.query,
-            a.count as u64,
-        )?;
+        let h = unsafe { sift_cte_hit_deferred_fences((a.query).cast(), (a.count as u64) as i32) }
+            .map(|p| p.cast::<sift_abi::PgNode>())?;
         *a = Self {
             query: h,
             count: if h.is_null() {
@@ -310,11 +306,7 @@ impl ValuesRelation {
         fd_set_ptr(vr, FD_RANGETBLENTRY_ALIAS, cpy(al)?);
         fd_set_ptr(vr, FD_RANGETBLENTRY_EREF, cpy(er)?);
         fd_set(vr, FD_RANGETBLENTRY_INFROMCL, ifc);
-        crate::plan::host::client::list_replace(
-            read::query_rtable(cp).cast::<c_void>().cast(),
-            a.index,
-            vr,
-        );
+        crate::plan::host::client::list_replace(read::query_rtable(cp).cast(), a.index, vr);
         Ok(())
     }
 }
@@ -403,11 +395,15 @@ impl StoreCost {
     pub(crate) fn execute(&mut self) -> Result<(), sift_host::SiftError> {
         let a = self;
         let w = a.plan;
-        a.cost = f64::from_bits(invoke::f64_ptr_ptr(
-            sift_cte_tuplestore_cost as *mut sift_abi::PgNode,
-            a.query,
-            fd_ptr(w, FD_CTEWALK_SHARED_LATERAL_NAMES),
-        )?);
+        a.cost = f64::from_bits(
+            unsafe {
+                sift_cte_tuplestore_cost(
+                    (a.query).cast(),
+                    (fd_ptr(w, FD_CTEWALK_SHARED_LATERAL_NAMES)).cast(),
+                )
+            }
+            .map(f64::to_bits)?,
+        );
         Ok(())
     }
 }
@@ -543,7 +539,7 @@ impl EndProof {
         );
         let _ = pg::free_list(km)?;
         if a.flags == 0 {
-            let mut h: c_int = fd_get(w, FD_CTEWALK_HOISTED) as c_int;
+            let mut h: c_int = fd_get(w, FD_CTEWALK_HOISTED) as i32;
             for i in 0..list_length(hr.cast()) as i64 {
                 let rd = list_node(hr.cast(), i).cast();
                 let ow = fd_ptr(rd, FD_CTEREAD_KEY_OWNER);
@@ -566,10 +562,7 @@ impl EndProof {
                 core::ptr::null_mut::<sift_abi::PgNode>(),
             );
             for i in 0..list_length(fr.cast()) as i64 {
-                invoke::void_ptr(
-                    sift_cte_wrap_rte_offset_zero as *mut sift_abi::PgNode,
-                    list_ptr(fr.cast(), i).cast(),
-                )?;
+                unsafe { sift_cte_wrap_rte_offset_zero((list_ptr(fr.cast(), i)).cast()) }?;
             }
             let _ = pg::free_list(fr)?;
             fd_set_ptr(

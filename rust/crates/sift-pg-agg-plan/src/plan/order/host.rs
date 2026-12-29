@@ -55,29 +55,16 @@ sift_pg_base::pg_status! {
     pub fn sift_apc_rank_exec_child(child: *mut PlanState, maxatt: i16, tupcxt: *mut sift_abi::HostMemCtx, ts: *mut CSiftBlockSort, nkeys: c_int, atts: *const i16, tup_out: *mut *mut u8, tup_len_out: *mut u32, vals_out: *mut usize, nulls_out: *mut bool, got_row_out: *mut bool);
     pub fn sift_bsort_tuple_init(cx: *mut sift_abi::HostMemCtx, desc: *mut sift_abi::PgTupleDesc, nkeys: c_int, attnos: *const i16, sortops: *const u32, collations: *const u32, nulls_first: *const bool, tuple_ctx_out: *mut *mut BsTupleCtx, key: *mut sift_pg_agg_exec::shared::plan::order_bsort::BsFirstKey);
 }
-#[derive(Debug)]
-pub struct SiftApcBsortPutSlotExtractArgs<'a0> {
-    pub tuple_ctx: *mut BsTupleCtx,
-    pub cx: *mut sift_abi::HostMemCtx,
-    pub slot: *mut HostSlot,
-    pub k0_out: *mut u64,
-    pub flags_out: *mut u32,
-    pub mt_out: *mut *mut u8,
-    pub len_out: *mut u32,
-    pub err: &'a0 mut SiftErrBuf,
-}
 #[inline]
 pub unsafe fn sift_apc_bsort_put_slot_extract(
-    SiftApcBsortPutSlotExtractArgs {
-        tuple_ctx,
-        cx,
-        slot,
-        k0_out,
-        flags_out,
-        mt_out,
-        len_out,
-        err,
-    }: SiftApcBsortPutSlotExtractArgs<'_>,
+    tuple_ctx: *mut BsTupleCtx,
+    cx: *mut sift_abi::HostMemCtx,
+    slot: *mut HostSlot,
+    k0_out: *mut u64,
+    flags_out: *mut u32,
+    mt_out: *mut *mut u8,
+    len_out: *mut u32,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_tgv_bsort_put_slot_extract(

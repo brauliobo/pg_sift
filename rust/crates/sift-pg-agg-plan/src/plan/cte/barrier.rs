@@ -67,7 +67,7 @@ impl CteBarrierHost for PgCteHost {
         let (mut rhs_elem_valid, mut same_elem_type, mut rhs_array_nonempty) =
             (false, false, false);
         if u1_const && !u1_null && is_sa {
-            let ci = pg::constant_value(u1.cast::<c_void>().cast(), 2)?;
+            let ci = pg::constant_value(u1.cast(), 2)?;
             let et = ci.value as u32;
             if et != 0 {
                 rhs_elem_valid = true;

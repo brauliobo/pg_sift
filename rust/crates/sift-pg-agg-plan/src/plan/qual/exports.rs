@@ -7,8 +7,8 @@ use core::ptr;
 use sift_host::SiftError;
 pub unsafe extern "C" fn sift_agg_pgqual_plan_ok(
     root: *mut sift_abi::HostPlannerInfo,
-    inp: *const c_void,
-    clause: *const c_void,
+    inp: *const sift_abi::PgNode,
+    clause: *const sift_abi::PgNode,
 ) -> bool {
     s1_enter(
         batch::pgqual_plan_ok_entry,
@@ -16,11 +16,11 @@ pub unsafe extern "C" fn sift_agg_pgqual_plan_ok(
     )[0] != 0
 }
 pub unsafe extern "C" fn sift_agg_pgqual_prepare(
-    cx: *mut c_void,
-    ps: *mut c_void,
-    quals: *const c_void,
+    cx: *mut sift_abi::PgNode,
+    ps: *mut sift_abi::PgNode,
+    quals: *const sift_abi::PgNode,
     ordered: bool,
-) -> *mut c_void {
+) -> *mut sift_abi::PgNode {
     (s1_enter(
         batch::pgqual_prepare_entry,
         S1Io::handles([handle(cx), handle(ps), handle(quals)]).ints([i64::from(ordered)]),
@@ -29,8 +29,8 @@ pub unsafe extern "C" fn sift_agg_pgqual_prepare(
 }
 pub unsafe extern "C" fn sift_agg_bq_plan_stage(
     root: *mut sift_abi::HostPlannerInfo,
-    inp: *const c_void,
-    clause: *const c_void,
+    inp: *const sift_abi::PgNode,
+    clause: *const sift_abi::PgNode,
 ) -> c_int {
     s1_enter(
         batch::bq_plan_stage_entry,
@@ -39,42 +39,48 @@ pub unsafe extern "C" fn sift_agg_bq_plan_stage(
 }
 pub unsafe extern "C" fn sift_agg_bq_plan_ok(
     root: *mut sift_abi::HostPlannerInfo,
-    inp: *const c_void,
-    clause: *const c_void,
+    inp: *const sift_abi::PgNode,
+    clause: *const sift_abi::PgNode,
 ) -> bool {
     s1_enter(
         batch::bq_plan_ok_entry,
         S1Io::handles([handle(root), handle(inp), handle(clause)]),
     )[0] != 0
 }
-pub unsafe extern "C" fn sift_agg_bq_step(clause: *const c_void) -> i64 {
+pub unsafe extern "C" fn sift_agg_bq_step(clause: *const sift_abi::PgNode) -> i64 {
     s1_enter(batch::bq_step_entry, S1Io::handles([handle(clause)]))[0] as i64
 }
 pub unsafe extern "C" fn sift_agg_bq_clause_stage(
-    inp: *const c_void,
-    clause: *const c_void,
+    inp: *const sift_abi::PgNode,
+    clause: *const sift_abi::PgNode,
 ) -> c_int {
     s1_enter(
         batch::bq_clause_stage_entry,
         S1Io::handles([handle(inp), handle(clause)]),
     )[0] as c_int
 }
-pub unsafe extern "C" fn sift_agg_bq_vx_stable(inp: *const c_void, quals: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_bq_vx_stable(
+    inp: *const sift_abi::PgNode,
+    quals: *const sift_abi::PgNode,
+) -> bool {
     s1_enter(
         batch::bq_vx_stable_entry,
         S1Io::handles([handle(inp), handle(quals)]),
     )[0] != 0
 }
-pub unsafe extern "C" fn sift_agg_bq_runs_pg(inp: *const c_void, clause: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_bq_runs_pg(
+    inp: *const sift_abi::PgNode,
+    clause: *const sift_abi::PgNode,
+) -> bool {
     s1_enter(
         batch::bq_runs_pg_entry,
         S1Io::handles([handle(inp), handle(clause)]),
     )[0] != 0
 }
 pub unsafe extern "C" fn sift_agg_bq_pg_clauses(
-    ix: *const c_void,
-    vqual: *const c_void,
-) -> *mut c_void {
+    ix: *const sift_abi::PgNode,
+    vqual: *const sift_abi::PgNode,
+) -> *mut sift_abi::PgNode {
     (s1_enter(
         batch::bq_pg_clauses_entry,
         S1Io::handles([handle(ix), handle(vqual)]),
@@ -127,20 +133,22 @@ pub unsafe extern "C" fn sift_agg_bq_open(
     )
     .cast()
 }
-pub unsafe extern "C" fn sift_agg_bq_uncast(quals: *const c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_agg_bq_uncast(
+    quals: *const sift_abi::PgNode,
+) -> *mut sift_abi::PgNode {
     (s1_enter(batch::bq_uncast_entry, S1Io::handles([handle(quals)]))[0] as usize
         as *mut sift_abi::PgNode)
         .cast()
 }
 pub unsafe extern "C" fn sift_agg_bq_open_uncast(
-    cx: *mut c_void,
-    q: *const c_void,
-    inp: *const c_void,
-    col: *const c_void,
-    arg: *mut c_void,
-    ex: *const c_void,
+    cx: *mut sift_abi::PgNode,
+    q: *const sift_abi::PgNode,
+    inp: *const sift_abi::PgNode,
+    col: *const sift_abi::PgNode,
+    arg: *mut sift_abi::PgNode,
+    ex: *const sift_abi::PgNode,
     ord: bool,
-) -> *mut c_void {
+) -> *mut sift_abi::PgNode {
     open_batch(
         batch::bq_open_uncast_entry,
         cx.cast(),
@@ -165,7 +173,7 @@ pub unsafe extern "C" fn sift_agg_bq_filter(
     );
 }
 pub unsafe extern "C" fn sift_agg_bq_limit_text_pruning(
-    bq: *mut c_void,
+    bq: *mut sift_abi::PgNode,
     safe_prefix: c_int,
     nquals: c_int,
 ) {
@@ -194,7 +202,7 @@ pub unsafe extern "C" fn sift_agg_qual_private_strategy(opno: u32, opfamily: u32
             .word(1, u64::from(opfamily)),
     )[0] as c_int
 }
-pub unsafe extern "C" fn sift_agg_qual_like_exact(pattern: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_qual_like_exact(pattern: *const sift_abi::PgNode) -> bool {
     s1_enter(
         batch::qual_like_exact_entry,
         S1Io::handles([handle(pattern)]),
@@ -346,9 +354,9 @@ pub unsafe fn sift_agg_source_over_quals(
         .cast()
 }
 pub unsafe extern "C" fn sift_agg_contains_quals(
-    rel: *const c_void,
-    clause: *const c_void,
-) -> *mut c_void {
+    rel: *const sift_abi::PgNode,
+    clause: *const sift_abi::PgNode,
+) -> *mut sift_abi::PgNode {
     (s1_enter(
         eval::contains_quals_entry,
         S1Io::handles([handle(rel), handle(clause)]),
@@ -358,8 +366,8 @@ pub unsafe extern "C" fn sift_agg_contains_quals(
 pub unsafe extern "C" fn sift_agg_json_payload_member(
     payload: *const c_char,
     len: u32,
-    keys: *const c_void,
-    cx: *mut c_void,
+    keys: *const sift_abi::PgNode,
+    cx: *mut sift_abi::PgNode,
     out: *mut *const c_char,
     outlen: *mut u32,
 ) -> bool {
@@ -376,14 +384,16 @@ pub unsafe extern "C" fn sift_agg_json_payload_member(
         r[0] != 0
     }
 }
-pub unsafe extern "C" fn sift_agg_rel_leaves(rel: *const c_void) -> *const c_void {
+pub unsafe extern "C" fn sift_agg_rel_leaves(
+    rel: *const sift_abi::PgNode,
+) -> *const sift_abi::PgNode {
     (s1_enter(eval::rel_leaves_entry, S1Io::handles([handle(rel)]))[0] as usize
         as *const sift_abi::PgNode)
         .cast()
 }
 pub unsafe extern "C" fn sift_agg_json_doc_att(
-    rel: *const c_void,
-    e: *const c_void,
+    rel: *const sift_abi::PgNode,
+    e: *const sift_abi::PgNode,
     att: *mut c_int,
 ) -> bool {
     let r = s1_enter(
@@ -394,13 +404,13 @@ pub unsafe extern "C" fn sift_agg_json_doc_att(
     r[0] != 0
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_agg_expr_has_jsonb(n: *mut c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_expr_has_jsonb(n: *mut sift_abi::PgNode) -> bool {
     s1_enter(eval::expr_has_jsonb_entry, S1Io::handles([handle(n)]))[0] != 0
 }
 pub unsafe extern "C" fn sift_agg_json_member(
-    e: *const c_void,
+    e: *const sift_abi::PgNode,
     as_text: bool,
-    doc: *mut *const c_void,
+    doc: *mut *const sift_abi::PgNode,
     key: *mut *const c_char,
 ) -> bool {
     let r = s1_enter(
@@ -427,9 +437,9 @@ pub unsafe extern "C" fn sift_agg_doc_chain(
     (r[0] as usize as *const sift_abi::PgNode).cast()
 }
 pub unsafe extern "C" fn sift_agg_json_qual(
-    rel: *const c_void,
-    clause: *const c_void,
-) -> *mut c_void {
+    rel: *const sift_abi::PgNode,
+    clause: *const sift_abi::PgNode,
+) -> *mut sift_abi::PgNode {
     (s1_enter(
         eval::json_qual_entry,
         S1Io::handles([handle(rel), handle(clause)]),
@@ -437,21 +447,21 @@ pub unsafe extern "C" fn sift_agg_json_qual(
         .cast()
 }
 pub unsafe extern "C" fn sift_agg_json_presence(
-    rel: *const c_void,
-    clause: *const c_void,
+    rel: *const sift_abi::PgNode,
+    clause: *const sift_abi::PgNode,
 ) -> c_int {
     s1_enter(
         eval::json_presence_entry,
         S1Io::handles([handle(rel), handle(clause)]),
     )[0] as c_int
 }
-pub unsafe extern "C" fn sift_agg_values_exact(rel: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_values_exact(rel: *const sift_abi::PgNode) -> bool {
     s1_enter(eval::values_exact_entry, S1Io::handles([handle(rel)]))[0] != 0
 }
 pub unsafe extern "C" fn sift_agg_json_group(
-    rel: *const c_void,
-    e: *const c_void,
-    out: *mut c_void,
+    rel: *const sift_abi::PgNode,
+    e: *const sift_abi::PgNode,
+    out: *mut sift_abi::PgNode,
 ) -> bool {
     s1_enter(
         eval::json_group_entry,
@@ -459,9 +469,9 @@ pub unsafe extern "C" fn sift_agg_json_group(
     )[0] != 0
 }
 pub unsafe extern "C" fn sift_agg_json_read(
-    rel: *const c_void,
-    e: *const c_void,
-    out: *mut c_void,
+    rel: *const sift_abi::PgNode,
+    e: *const sift_abi::PgNode,
+    out: *mut sift_abi::PgNode,
 ) -> bool {
     s1_enter(
         eval::json_read_entry,
@@ -469,10 +479,10 @@ pub unsafe extern "C" fn sift_agg_json_read(
     )[0] != 0
 }
 pub unsafe extern "C" fn sift_agg_json_map_member(
-    rel: *const c_void,
-    e: *const c_void,
-    out: *mut c_void,
-    path: *mut *mut c_void,
+    rel: *const sift_abi::PgNode,
+    e: *const sift_abi::PgNode,
+    out: *mut sift_abi::PgNode,
+    path: *mut *mut sift_abi::PgNode,
 ) -> bool {
     let r = s1_enter(
         eval::json_map_member_entry,
@@ -501,16 +511,16 @@ pub unsafe extern "C" fn sift_agg_json_vars(
         .cast()
 }
 pub unsafe extern "C" fn sift_agg_json_type_col(
-    rel: *const c_void,
-    v: *const c_void,
-    out: *mut c_void,
+    rel: *const sift_abi::PgNode,
+    v: *const sift_abi::PgNode,
+    out: *mut sift_abi::PgNode,
 ) -> bool {
     s1_enter(
         eval::json_type_col_entry,
         S1Io::handles([handle(rel), handle(v), handle(out)]),
     )[0] != 0
 }
-pub unsafe extern "C" fn sift_agg_json_type_clash(s: *const c_void) -> bool {
+pub unsafe extern "C" fn sift_agg_json_type_clash(s: *const sift_abi::PgNode) -> bool {
     s1_enter(eval::json_type_clash_entry, S1Io::handles([handle(s)]))[0] != 0
 }
 pub unsafe extern "C" fn sift_agg_json_text_unambiguous(s: *const c_char) -> bool {
@@ -520,9 +530,9 @@ pub unsafe extern "C" fn sift_agg_json_text_unambiguous(s: *const c_char) -> boo
     )[0] != 0
 }
 pub unsafe extern "C" fn sift_agg_json_text_qual(
-    rel: *const c_void,
-    op: *const c_void,
-) -> *mut c_void {
+    rel: *const sift_abi::PgNode,
+    op: *const sift_abi::PgNode,
+) -> *mut sift_abi::PgNode {
     (s1_enter(
         eval::json_text_qual_entry,
         S1Io::handles([handle(rel), handle(op)]),
@@ -530,10 +540,10 @@ pub unsafe extern "C" fn sift_agg_json_text_qual(
         .cast()
 }
 pub unsafe extern "C" fn sift_agg_json_append_scankeys(
-    jsonqual: *mut c_void,
+    jsonqual: *mut sift_abi::PgNode,
     reloid: u32,
     is_table: bool,
-    keys: *mut c_void,
+    keys: *mut sift_abi::PgNode,
     nkeys: *mut c_int,
 ) {
     let _ = s1_enter(

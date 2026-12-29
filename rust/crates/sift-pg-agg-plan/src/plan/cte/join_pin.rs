@@ -50,7 +50,7 @@ impl CteJoinPinHost for PgCteHost {
         let raises = body_may_raise(resolved.cast())?
             && !run_values_query_quiet_direct(
                 (q.raw) as usize as u64,
-                crate::plan::cte::leaf::p_list_slice(anc_list.cast::<c_void>().cast()),
+                crate::plan::cte::leaf::p_list_slice(anc_list.cast()),
             )?
             && !run_series_query_safe(self, q, PgPtr::new(anc_list))?;
         p_list_free(anc_list.cast());

@@ -163,7 +163,7 @@ pub unsafe fn sift_rs_gpu_dedup_gens(gens: *mut u64, ngran: u32) -> c_int {
     let mut v = buf.to_vec();
     dedup_covered_gens(&mut v);
     buf[..v.len()].copy_from_slice(&v);
-    v.len() as c_int
+    v.len() as i32
 }
 pub unsafe fn sift_rs_gpu_build_cpu_rows(
     raw: *const CGpuRawGranule,

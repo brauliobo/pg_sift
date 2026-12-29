@@ -181,8 +181,8 @@ pub fn rte_subquery(a: *mut PgNode, b: u64) -> Result<(*mut PgNode, *mut PgNode)
     let rte = list_node(a.cast(), (b as i64) - 1);
     let r = rte.cast::<c_void>();
     Ok((
-        read::rte_subquery(r).cast::<c_void>().cast(),
-        read::rte_values_lists(r).cast::<c_void>().cast(),
+        read::rte_subquery(r).cast(),
+        read::rte_values_lists(r).cast(),
     ))
 }
 pub fn immutable_tags(a: *mut PgNode) -> Result<(u64, u64), SiftError> {
@@ -698,7 +698,7 @@ pub fn lead_heap_att(
     value3: *mut PgNode,
     value6: *mut PgNode,
 ) -> Result<(u64, u64), SiftError> {
-    let lead = { invoke::i16_ptr(ext::sift_agg_lead_heap_att as *mut PgNode, value3)? };
+    let lead = i64::from(unsafe { ext::sift_agg_lead_heap_att(value3.cast()) }?) as u64;
     join_key_share(a, b, lead, [value0, value1, value6])
 }
 pub fn agg_cost(
@@ -712,16 +712,17 @@ pub fn agg_cost(
     let op = (&raw mut open).cast::<c_void>();
     let sc = (&raw mut scan).cast::<c_void>();
     let [x, y, z] = [value0, value1, value2 as usize as *mut PgNode];
-    invoke::void_ptr_ptr_ptr_ptr_f64_ptr_ptr(
-        ext::sift_agg_agg_cost as *mut PgNode,
-        a,
-        b,
-        x,
-        y,
-        (z) as usize as u64,
-        op.cast(),
-        sc.cast(),
-    )?;
+    unsafe {
+        ext::sift_agg_agg_cost(
+            a.cast(),
+            b.cast(),
+            x.cast(),
+            y.cast(),
+            f64::from_bits((z) as usize as u64),
+            op.cast(),
+            sc.cast(),
+        )
+    }?;
     Ok((open.to_bits(), scan.to_bits()))
 }
 pub fn table_spec_cost(
@@ -813,16 +814,17 @@ pub fn doc_present_var(a: *mut PgNode, b: *mut PgNode) -> Result<*mut PgNode, Si
 }
 pub fn stat_int_span(a: *mut PgNode, b: *mut PgNode) -> Result<[u64; 4], SiftError> {
     let (mut lo, mut hi) = (0i64, 0i64);
-    let ok = invoke::bool_ptr_ptr_bool_ptr_ptr_ptr_ptr(
-        ext::sift_agg_stat_int_span as *mut PgNode,
-        a,
-        b,
-        1,
-        (&raw mut lo).cast(),
-        (&raw mut hi).cast(),
-        core::ptr::null_mut(),
-        core::ptr::null_mut(),
-    )?;
+    let ok = u64::from(unsafe {
+        ext::sift_agg_stat_int_span(
+            a.cast(),
+            b.cast(),
+            true,
+            (&raw mut lo).cast(),
+            (&raw mut hi).cast(),
+            core::ptr::null_mut(),
+            core::ptr::null_mut(),
+        )
+    }?);
     Ok([ok, lo as u64, hi as u64, 0])
 }
 fn join_key_share(

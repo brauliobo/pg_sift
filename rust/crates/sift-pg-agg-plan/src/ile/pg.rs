@@ -279,7 +279,7 @@ pub fn saop_or_binary(
         return Ok(None);
     }
     let s0 = native_ast::scalar_op(n.cast());
-    let args = u64_ptr::<c_void>(native_ast::scalar_args(n.cast()));
+    let args = u64_ptr::<sift_abi::PgNode>(native_ast::scalar_args(n.cast()));
     if (s0 >> 32) == 0 || list_len(args.cast_const().cast())? != 2 {
         return Ok(None);
     }

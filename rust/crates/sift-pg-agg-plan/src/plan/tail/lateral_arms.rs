@@ -12,8 +12,7 @@ use crate::plan::abi::rewrite::{
     TAG_FUNC_EXPR, TAG_MINMAX_EXPR, TAG_NULL_TEST, TAG_OPER_EXPR,
 };
 use crate::plan::bridge::ast_helpers::{
-    CollectUnionArmsImplArgs, collect_union_arms_impl, query_is_simple_arm_impl,
-    single_rel_query_impl,
+    collect_union_arms_impl, query_is_simple_arm_impl, single_rel_query_impl,
 };
 use crate::plan::bridge::pg::{
     bms_add_member, bms_free, bms_is_member, copy_object, cstr_eq, expr_kids, expr_replace_kids,
@@ -207,16 +206,16 @@ fn lu_ext_dispatch(
             let s1 = nodes::set_columns(b as usize as *mut sift_abi::PgNode);
             let want_all = ((s0[0] >> 8) & 1) != 0;
             let mut refs = ptr::null_mut::<sift_abi::PgNode>();
-            let mut ok = collect_union_arms_impl(CollectUnionArmsImplArgs {
-                sq: a,
-                node: read::query_set_operations(a).cast(),
-                want_all: want_all,
-                rej_sb: true,
-                max_arms: c,
-                arm_ok_fn: ptr::null_mut(),
-                arm_ok_arg: ptr::null_mut(),
-                refs: unsafe { &mut *(&raw mut refs).cast() },
-            })?;
+            let mut ok = collect_union_arms_impl(
+                a,
+                read::query_set_operations(a).cast(),
+                want_all,
+                true,
+                c,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                unsafe { &mut *(&raw mut refs).cast() },
+            )?;
             if ok {
                 let rt = read::query_rtable(a).cast::<c_void>();
                 for rf in list_to_vec(refs.cast())? {
@@ -419,7 +418,7 @@ fn lu_ext_dispatch(
                         let is_arms = no_alias
                             && cstr_eq(
                                 rt4[3] as usize as *mut sift_abi::PgNode,
-                                b"arms\0".as_ptr().cast_mut().cast::<c_void>().cast(),
+                                b"arms\0".as_ptr().cast_mut().cast(),
                             );
                         out = [
                             1,

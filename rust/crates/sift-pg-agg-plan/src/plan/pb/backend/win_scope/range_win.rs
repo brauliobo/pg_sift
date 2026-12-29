@@ -316,7 +316,8 @@ impl RangeRelation {
         let a = self;
         let ho = pg::relation_open(a.oid, 1, 0)?;
         let hp = ho;
-        let ixs = invoke::ptr_ptr(sift_scope_read_indexes as *mut sift_abi::PgNode, hp)?;
+        let ixs = unsafe { sift_scope_read_indexes((hp).cast()) }
+            .map(|p| p.cast::<sift_abi::PgNode>())?;
         let buf = pg::alloc(192 * 8)?;
         let mut cnt = 0i64;
         for i in 0..list_length(ixs.cast()) as i64 {

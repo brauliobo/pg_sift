@@ -21,50 +21,27 @@ pub const WHY_VIEW_CHILD_SAMPLE: &str = "the view over the scope relation reads 
 pub const WHY_NOT_INNER_OR_SEMI: &str =
     "the scope relation is not joined by an inner or semi join (IN, EXISTS)";
 
-#[derive(Debug)]
-pub struct PlainSelectFlagsOkArgs {
-    pub is_select: bool,
-    pub has_resjunk: bool,
-    pub has_aggs: bool,
-    pub has_win: bool,
-    pub has_sublinks: bool,
-    pub allow_sublinks: bool,
-    pub has_srfs: bool,
-    pub has_rls: bool,
-    pub has_group: bool,
-    pub has_sort: bool,
-    pub has_limit: bool,
-    pub has_offset: bool,
-    pub has_cte: bool,
-    pub has_row_marks: bool,
-    pub has_having: bool,
-    pub has_distinct: bool,
-    pub allow_distinct: bool,
-    pub has_setops: bool,
-}
 /// Validates `scope_plain_select` query flags (`match.c`).
 #[inline]
 pub const fn plain_select_flags_ok(
-    PlainSelectFlagsOkArgs {
-        is_select,
-        has_resjunk,
-        has_aggs,
-        has_win,
-        has_sublinks,
-        allow_sublinks,
-        has_srfs,
-        has_rls,
-        has_group,
-        has_sort,
-        has_limit,
-        has_offset,
-        has_cte,
-        has_row_marks,
-        has_having,
-        has_distinct,
-        allow_distinct,
-        has_setops,
-    }: PlainSelectFlagsOkArgs,
+    is_select: bool,
+    has_resjunk: bool,
+    has_aggs: bool,
+    has_win: bool,
+    has_sublinks: bool,
+    allow_sublinks: bool,
+    has_srfs: bool,
+    has_rls: bool,
+    has_group: bool,
+    has_sort: bool,
+    has_limit: bool,
+    has_offset: bool,
+    has_cte: bool,
+    has_row_marks: bool,
+    has_having: bool,
+    has_distinct: bool,
+    allow_distinct: bool,
+    has_setops: bool,
 ) -> bool {
     is_select
         && !has_resjunk
@@ -297,32 +274,19 @@ pub const fn classify_refuse_form(
     }
 }
 
-#[derive(Debug)]
-pub struct CheckScopeMatchesShapeArgs {
-    pub nlegs: i32,
-    pub has_raw: bool,
-    pub has_query: bool,
-    pub has_member_rel: bool,
-    pub leg0_eq_pairs: bool,
-    pub outer: bool,
-    pub raw_tlist_len: i32,
-    pub written_once: bool,
-}
 /// Checks `sift_agg_scope_matches` leg-count and outer-join checks (`match.c`).
 ///
 /// Returns `(ok, once_out, is_outer_refusal)`.
 #[inline]
 pub const fn check_scope_matches_shape(
-    CheckScopeMatchesShapeArgs {
-        nlegs,
-        has_raw,
-        has_query,
-        has_member_rel,
-        leg0_eq_pairs,
-        outer,
-        raw_tlist_len,
-        written_once,
-    }: CheckScopeMatchesShapeArgs,
+    nlegs: i32,
+    has_raw: bool,
+    has_query: bool,
+    has_member_rel: bool,
+    leg0_eq_pairs: bool,
+    outer: bool,
+    raw_tlist_len: i32,
+    written_once: bool,
 ) -> (bool, bool, bool) {
     let once = written_once || (has_query && has_raw && raw_tlist_len == 1);
     let expected_legs = if has_raw { 2 } else { 1 };

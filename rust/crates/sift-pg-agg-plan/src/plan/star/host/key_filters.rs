@@ -1,7 +1,6 @@
 use super::*;
 use crate::hooks::pg_fields;
 use crate::plan::s1::exec::star_leaves;
-use crate::plan::star::lazy::exec::StarLazyTryArgs;
 use core::mem;
 pub fn star_try_scope_probe(
     r_u64: *mut sift_abi::PgNode,
@@ -107,17 +106,17 @@ pub fn star_map_impl(r_u64: *mut sift_abi::PgNode, src: u64) -> Result<(), SiftE
                         r.ps[d] = (star_leaves::list_ptr(r_u64, d as u64)?).cast();
                     }
                     let budget = star_dim_budget_impl(r_u64, d)?;
-                    if !star_lazy_try(StarLazyTryArgs {
-                        ps: r.ps[d].cast(),
-                        x_u64: r.x.cast_mut().cast(),
-                        d: d as i32,
+                    if !star_lazy_try(
+                        r.ps[d].cast(),
+                        r.x.cast_mut().cast(),
+                        d as i32,
                         budget,
-                        unfiltered_fact_rows: 0.0,
-                        fact: r.fact_src.cast_mut().cast(),
-                        cx: r.cx.cast(),
-                        dim_u64: (&raw mut r.dim[d]).cast(),
-                        allow_cube_outer: false,
-                    })? {
+                        0.0,
+                        r.fact_src.cast_mut().cast(),
+                        r.cx.cast(),
+                        (&raw mut r.dim[d]).cast(),
+                        false,
+                    )? {
                         return Err(SiftError::invalid(
                             "parallel lazy lookup initialization failed",
                         ));

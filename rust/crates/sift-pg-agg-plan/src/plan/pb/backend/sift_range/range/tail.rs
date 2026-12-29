@@ -55,14 +55,17 @@ impl RangeClause {
         }
         let rta = pg::planner_rte(rt.cast(), rn_no)?;
         let mut rgs: *mut sift_abi::PgNode = ptr::null_mut();
-        if invoke::bool_ptr_ptr_int_bool_ptr(
-            sift_agg_range_join_list_vals as *mut sift_abi::PgNode,
-            rt,
-            rta.cast(),
-            rn_att,
-            0,
-            (&raw mut rgs).cast(),
-        )? == 0
+        if unsafe {
+            sift_agg_range_join_list_vals(
+                (rt).cast(),
+                rta.cast(),
+                (rn_att) as i32,
+                (0) != 0,
+                (&raw mut rgs).cast(),
+            )
+        }
+        .map(u64::from)?
+            == 0
             || rgs.is_null()
         {
             return Ok(());
@@ -367,7 +370,7 @@ impl RangeIndex {
         let a = self;
         let [rt, rl, ix, xd, vw] = [a.root, a.relation, a.metadata.cast(), a.details, a.view];
         let la = if !ix.is_null() && a.cost > 1.0 {
-            invoke::i16_ptr(sift_agg_lead_heap_att as *mut sift_abi::PgNode, ix)? as i64
+            unsafe { sift_agg_lead_heap_att((ix).cast()) }? as i64
         } else {
             0
         };
@@ -458,11 +461,8 @@ impl RangeIndex {
                                 qs = field_pointer(orel, FD_RELOPTINFO_BASERESTRICTINFO);
                             }
                         } else if ork == 6 {
-                            let bd = invoke::ptr_ptr_ptr(
-                                sift_agg_cte_root as *mut sift_abi::PgNode,
-                                rt,
-                                ore,
-                            )?;
+                            let bd = unsafe { sift_agg_cte_root((rt).cast(), (ore).cast()) }
+                                .map(|p| p.cast::<sift_abi::PgNode>())?;
                             if !bd.is_null() {
                                 let bq = read::planner_parse(bd).cast::<c_void>();
                                 let bjt = fd_ptr(bq.cast_const().cast(), FD_QUERY_JOINTREE);
@@ -477,10 +477,8 @@ impl RangeIndex {
                                     && (oatt as i64) <= list_length(btl.cast()) as i64
                                 {
                                     let te = list_node(btl.cast(), oatt as i64 - 1);
-                                    let (_, ct, _, _, cv) = node_tags(
-                                        read::tle_expr(te).cast::<c_void>().cast_const().cast(),
-                                        true,
-                                    );
+                                    let (_, ct, _, _, cv) =
+                                        node_tags(read::tle_expr(te).cast_const().cast(), true);
                                     if ct == 6 && read::var_levelsup(cv) == 0 {
                                         qr = read::var_no(cv);
                                         qa = read::var_attno(cv);

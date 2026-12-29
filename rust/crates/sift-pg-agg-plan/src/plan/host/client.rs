@@ -1,6 +1,6 @@
 use crate::plan::host::pg as host_pg;
 use crate::plan::join::pg::u64_p;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::PgNode;
 use sift_host::SiftError;
@@ -299,12 +299,7 @@ pub(crate) fn list_oid(l: *const sift_abi::PgList, idx: i64) -> u64 {
     unsafe { pg::pg_cell_oid(list_cell(l, idx)) as u64 }
 }
 pub(crate) fn list_slot(l: *const sift_abi::PgList, idx: i64) -> *mut PgNode {
-    unsafe {
-        list_cell(l, idx)
-            .byte_add(pg::pg_layout().cell_ptr)
-            .cast::<core::ffi::c_void>()
-            .cast()
-    }
+    unsafe { list_cell(l, idx).byte_add(pg::pg_layout().cell_ptr).cast() }
 }
 pub fn list_replace(l: *const sift_abi::PgList, idx: i64, value: *mut PgNode) {
     unsafe { list_slot(l, idx).cast::<*mut PgNode>().write(value) }
@@ -316,9 +311,7 @@ pub(crate) fn contains_oid(l: *const sift_abi::PgList, v: u64) -> u64 {
     u64::from((0..list_length(l)).any(|i| list_oid(l, i as i64) == v))
 }
 pub(crate) fn contains_ptr(l: *const sift_abi::PgList, v: *mut PgNode) -> u64 {
-    u64::from(
-        (0..list_length(l)).any(|i| list_ptr(l, i as i64).cast::<core::ffi::c_void>() == v.cast()),
-    )
+    u64::from(ptr_list_ptrs(l).contains(&v))
 }
 #[inline]
 pub(crate) fn list_length(l: *const sift_abi::PgList) -> u64 {
@@ -374,7 +367,7 @@ fn emit_list<E>(
     visit: &mut impl FnMut(*mut PgNode) -> Result<bool, E>,
 ) -> Result<bool, E> {
     if mutate {
-        return emit_node(list.cast::<core::ffi::c_void>().cast(), true, visit);
+        return emit_node(list.cast(), true, visit);
     }
     for &item in ptr_list_ptrs(list) {
         if !item.is_null() && visit(item)? {
@@ -383,7 +376,7 @@ fn emit_list<E>(
     }
     Ok(false)
 }
-pub(crate) fn extra_expr_children(node: *mut c_void, ast: u8) -> Option<([u64; 2], [u64; 2])> {
+pub(crate) fn extra_expr_children(node: *mut PgNode, ast: u8) -> Option<([u64; 2], [u64; 2])> {
     use crate::plan::host::fields::{
         FD_ALTERNATIVESUBPLAN_SUBPLANS, FD_RANGETBLFUNCTION_FUNCEXPR, FD_SETOPERATIONSTMT_LARG,
         FD_SETOPERATIONSTMT_RARG, FD_SUBPLAN_ARGS, FD_SUBPLAN_TESTEXPR, FD_WINDOWCLAUSE_ENDOFFSET,
@@ -532,8 +525,8 @@ pub(crate) fn try_visit_expr_children<E>(
                 lists[1] as usize as *mut sift_abi::PgList,
                 false,
                 &mut visit,
-            )? || emit_node((nodes[0] as usize as *mut c_void).cast(), false, &mut visit)?
-                || emit_node((nodes[1] as usize as *mut c_void).cast(), false, &mut visit)?
+            )? || emit_node(nodes[0] as usize as *mut PgNode, false, &mut visit)?
+                || emit_node(nodes[1] as usize as *mut PgNode, false, &mut visit)?
         }
         _ => return Ok(None),
     };

@@ -124,7 +124,7 @@ pub struct CCardStatsView {
 /* ---- Pure Rust equivalents of C `static inline` helpers ---- */
 #[inline]
 pub fn sift_agg_class(typid: u32) -> c_int {
-    agg_class_for_oid(typid) as c_int
+    agg_class_for_oid(typid) as i32
 }
 pub use crate::hooks::sift_r3_dist_hash_budget as sift_hash_budget;
 #[inline]
@@ -228,7 +228,7 @@ pub fn strip_relabel_node(mut n: *const sift_abi::PgNode) -> *const sift_abi::Pg
 }
 #[inline]
 pub fn list_len(l: *const sift_abi::PgNode) -> c_int {
-    leaf::p_list_len(l.cast_mut()) as c_int
+    leaf::p_list_len(l.cast_mut()) as i32
 }
 #[inline]
 pub fn list_nth(l: *const sift_abi::PgNode, idx: c_int) -> *mut sift_abi::PgNode {

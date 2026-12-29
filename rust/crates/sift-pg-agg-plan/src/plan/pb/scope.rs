@@ -1,7 +1,7 @@
 use super::PB_TAG_AGGREF as TAG_AGGREF;
 use super::backend;
 use super::backend::query;
-use super::refuse::{ArmCandidateRefusedRsArgs, arm_candidate_refused_rs, arms_noted};
+use super::refuse::{arm_candidate_refused_rs, arms_noted};
 use super::{
     list_len, list_nth, node_tag, pg_copy_object, pg_expr_walk, pg_lappend, pg_list_make1,
 };
@@ -184,17 +184,17 @@ fn refuse_scope_index(ix_oid: u32, ix_relam: u32, why: u32) -> Result<bool, Sift
     if arms_noted() {
         let rname = pg::relation_name(ix_oid as u64)?.cast::<core::ffi::c_char>();
         let det = unsafe { super::cstr_opt(rname) };
-        arm_candidate_refused_rs(ArmCandidateRefusedRsArgs {
-            arm: "sift_scope",
-            cand_oid: ix_oid,
-            amoid: ix_relam,
-            cube_ordinal: -1,
-            coverage: -1.0,
-            linked_ratio: -1.0,
+        arm_candidate_refused_rs(
+            "sift_scope",
+            ix_oid,
+            ix_relam,
+            -1,
+            -1.0,
+            -1.0,
             why,
-            detail: det,
-            of_shape: false,
-        })?;
+            det,
+            false,
+        )?;
     }
     Ok(false)
 }

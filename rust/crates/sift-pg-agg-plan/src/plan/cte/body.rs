@@ -510,9 +510,7 @@ impl CteBodyHost for PgCteHost {
     ) -> Result<(bool, Vec<PgPtr>), SiftError> {
         let mut lists = Vec::new();
         if pg_is_18_plus() {
-            for &rte in crate::plan::cte::leaf::p_list_slice(
-                read::query_rtable(chk.raw).cast::<c_void>().cast(),
-            ) {
+            for &rte in crate::plan::cte::leaf::p_list_slice(read::query_rtable(chk.raw).cast()) {
                 let ge = fd_ptr(rte as usize as *mut sift_abi::PgNode, FD_RTE_GROUPEXPRS)
                     .cast::<PgNode>();
                 if !ge.is_null() && checks::query_expr_raises(no_quals, PgPtr::new(ge))? != 0 {
@@ -564,7 +562,7 @@ impl CteBodyHost for PgCteHost {
         if pg_is_18_plus() {
             return Ok(());
         }
-        let gvec = crate::plan::cte::leaf::p_list_slice(groups.raw.cast::<c_void>().cast());
+        let gvec = crate::plan::cte::leaf::p_list_slice(groups.raw.cast());
         let strip = |node: *mut sift_abi::PgNode| -> Result<u64, SiftError> {
             mutate_expr(node, &mut |n| {
                 for &g in gvec {
@@ -578,7 +576,7 @@ impl CteBodyHost for PgCteHost {
                 Ok(None)
             })
         };
-        let tl = strip(read::query_target_list(chk.raw).cast::<c_void>().cast())?;
+        let tl = strip(read::query_target_list(chk.raw).cast())?;
         client::fd_set(chk.raw.cast(), FD_Q_TLIST, tl);
         let hv =
             strip(client::fd_ptr(chk.raw.cast(), FD_Q_HAVING))? as usize as *mut sift_abi::PgNode;

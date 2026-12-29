@@ -330,8 +330,8 @@ pub fn scope_alike(a: *const CScopePlan, b: *const CScopePlan) -> Result<bool, S
         let mut sb: Box<MaybeUninit<CSiftAggSpec>> = Box::new(MaybeUninit::uninit());
         ptr::copy_nonoverlapping(&pa.scan_top, sa.as_mut_ptr(), 1);
         ptr::copy_nonoverlapping(&pb.scan_top, sb.as_mut_ptr(), 1);
-        let _ = exec::clear_spec_relation(sa.as_mut_ptr().cast::<c_void>().cast())?;
-        let _ = exec::clear_spec_relation(sb.as_mut_ptr().cast::<c_void>().cast())?;
+        let _ = exec::clear_spec_relation(sa.as_mut_ptr().cast())?;
+        let _ = exec::clear_spec_relation(sb.as_mut_ptr().cast())?;
         Ok(expr_eq(pa.fact_tlist.cast(), pb.fact_tlist.cast())?
             && expr_eq(
                 (summary::spec_pack(sa.as_ptr().cast_mut().cast())? as usize as u64) as usize
@@ -551,7 +551,7 @@ pub fn read_price(p: &CScopePlan) -> Result<(f64, f64), SiftError> {
     let src = if !p.summary_index.is_null() {
         p.summary_index.cast_mut()
     } else {
-        p.index.cast::<c_void>().cast()
+        p.index.cast()
     };
     let (src_oid, src_hyp, src_pages) = if !src.is_null() {
         let info = nodes::indexoptinfo_indexoid_fields(src.cast())?;

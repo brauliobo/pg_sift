@@ -18,11 +18,10 @@ use sift_abi::PgList;
 use sift_abi::PgNode;
 use sift_cost::star::dim_cost::{STAR_MAX_KEYS, STAR_MAX_PAY};
 use sift_cost::star::lazy::{
-    IndexMatchesTiebreakArgs, LazyChainNode, LazySpecIr, classify_probed_chain,
-    classify_unprobed_chain, cols_match_keys, index_matches_tiebreak, lazy_col_to_key_and_range_ok,
-    lazy_fact_ratio_ok, lazy_heap_size_ok, lazy_key_type_ok, lazy_pick_fallback_decision,
-    lazy_same_pay, lazy_shared_init_meta, lazy_shared_merge_pay, lazy_spec_equal,
-    lazy_try_eligible,
+    LazyChainNode, LazySpecIr, classify_probed_chain, classify_unprobed_chain, cols_match_keys,
+    index_matches_tiebreak, lazy_col_to_key_and_range_ok, lazy_fact_ratio_ok, lazy_heap_size_ok,
+    lazy_key_type_ok, lazy_pick_fallback_decision, lazy_same_pay, lazy_shared_init_meta,
+    lazy_shared_merge_pay, lazy_spec_equal, lazy_try_eligible,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggExt;
@@ -207,33 +206,18 @@ fn trace_var(
         resno = vatt;
     }
 }
-struct MatchIxArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+fn match_ix(
     ix: *mut sift_abi::PgNode,
     nk: i32,
-    ka: &'a0 [i16],
-    kt: &'a1 [u32],
-    kc: &'a2 [u32],
+    ka: &[i16],
+    kt: &[u32],
+    kc: &[u32],
     srel: u32,
     sq: *mut sift_abi::PgNode,
-    ic: &'a3 mut [i16; STAR_MAX_KEYS],
-    eq: &'a4 mut [u32; STAR_MAX_KEYS],
-    nco: Option<&'a5 mut i32>,
+    ic: &mut [i16; STAR_MAX_KEYS],
+    eq: &mut [u32; STAR_MAX_KEYS],
+    nco: Option<&mut i32>,
     csk: *mut u8,
-}
-fn match_ix(
-    MatchIxArgs {
-        ix,
-        nk,
-        ka,
-        kt,
-        kc,
-        srel,
-        sq,
-        ic,
-        eq,
-        nco,
-        csk,
-    }: MatchIxArgs<'_, '_, '_, '_, '_, '_>,
 ) -> Result<bool, SiftError> {
     let hdr = star_lazy::index_shape(ix)?;
     let nka = ((hdr.0 as usize as u64) & 0xffff_ffff) as i32;
@@ -249,9 +233,9 @@ fn match_ix(
             ix,
             off as u64,
             nk as u64,
-            ka.as_ptr().cast_mut().cast::<c_void>().cast(),
-            kt.as_ptr().cast_mut().cast::<c_void>().cast(),
-            kc.as_ptr().cast_mut().cast::<c_void>().cast(),
+            ka.as_ptr().cast_mut().cast(),
+            kt.as_ptr().cast_mut().cast(),
+            kc.as_ptr().cast_mut().cast(),
             ic_p.as_mut_ptr() as usize as i64,
             eq_p.as_mut_ptr() as usize as i64,
         )? != 0)
@@ -335,19 +319,19 @@ fn tb_dir(
             opt_slice(hdr.3.cast::<u32>().add(off), n),
         )
     };
-    Ok(index_matches_tiebreak(IndexMatchesTiebreakArgs {
-        indnkeyatts: nka,
+    Ok(index_matches_tiebreak(
+        nka,
         nconst,
-        nkeys: spec.nkeys,
+        spec.nkeys,
         ntb,
-        indkeys: ik,
-        indopts: io_s,
-        indcolls: ic,
-        strats: &st[..n],
-        tb_attnums: &spec.tb_attnum[..n],
-        tb_colls: &spec.tb_coll[..n],
-        tb_nulls_first: &spec.tb_nulls_first[..n],
-    }))
+        ik,
+        io_s,
+        ic,
+        &st[..n],
+        &spec.tb_attnum[..n],
+        &spec.tb_coll[..n],
+        &spec.tb_nulls_first[..n],
+    ))
 }
 fn extract_tb(
     lz: *mut sift_abi::PgNode,
@@ -426,33 +410,18 @@ fn cols_match(
         &atts[..(nk as usize)],
     ))
 }
-pub(crate) struct PickIxArgs<'a0> {
-    pub(crate) lz: *mut sift_abi::PgNode,
-    pub(crate) spec: &'a0 mut SiftRsLazySpecPrefix,
-    pub(crate) heap: *mut sift_abi::PgNode,
-    pub(crate) limit_ps: *mut sift_abi::PgNode,
-    pub(crate) iss_ps: *mut sift_abi::PgNode,
-    pub(crate) srel: u32,
-    pub(crate) scix: u32,
-    pub(crate) pix: *mut sift_abi::PgNode,
-    pub(crate) fb: bool,
-    pub(crate) wtb: bool,
-    pub(crate) quals: *mut PgNode,
-}
 fn pick_ix(
-    PickIxArgs {
-        lz,
-        spec,
-        heap,
-        limit_ps,
-        iss_ps,
-        srel,
-        scix,
-        pix,
-        fb,
-        wtb,
-        quals,
-    }: PickIxArgs<'_>,
+    lz: *mut sift_abi::PgNode,
+    spec: &mut SiftRsLazySpecPrefix,
+    heap: *mut sift_abi::PgNode,
+    limit_ps: *mut sift_abi::PgNode,
+    iss_ps: *mut sift_abi::PgNode,
+    srel: u32,
+    scix: u32,
+    pix: *mut sift_abi::PgNode,
+    fb: bool,
+    wtb: bool,
+    quals: *mut PgNode,
 ) -> Result<bool, SiftError> {
     let arrs = star_lazy::starlazy_idx_col_fields(lz)?;
     let (mut have, mut tbm) = (false, false);
@@ -460,19 +429,19 @@ fn pick_ix(
     let mut ic = [0i16; STAR_MAX_KEYS];
     let mut eq = [0u32; STAR_MAX_KEYS];
     if !pix.is_null()
-        && match_ix(MatchIxArgs {
-            ix: pix,
+        && match_ix(
+            pix,
             nk,
-            ka: &spec.key_attnum,
-            kt: &spec.key_typid,
-            kc: &spec.key_coll,
+            &spec.key_attnum,
+            &spec.key_typid,
+            &spec.key_coll,
             srel,
-            sq: quals.cast(),
-            ic: &mut ic,
-            eq: &mut eq,
-            nco: Some(&mut spec.nconst),
-            csk: arrs[3].cast(),
-        })?
+            quals.cast(),
+            &mut ic,
+            &mut eq,
+            Some(&mut spec.nconst),
+            arrs[3].cast(),
+        )?
     {
         unsafe {
             opt_slice_mut(arrs[1].cast::<i16>(), STAR_MAX_KEYS).copy_from_slice(&ic);
@@ -524,19 +493,19 @@ fn pick_ix(
             let mut csk = [0u8; STAR_MAX_KEYS * SKEY_BYTES];
             let mut cnc = 0i32;
             if pok
-                && match_ix(MatchIxArgs {
+                && match_ix(
                     ix,
                     nk,
-                    ka: &spec.key_attnum,
-                    kt: &spec.key_typid,
-                    kc: &spec.key_coll,
+                    &spec.key_attnum,
+                    &spec.key_typid,
+                    &spec.key_coll,
                     srel,
-                    sq: quals.cast(),
-                    ic: &mut cc,
-                    eq: &mut ceq,
-                    nco: Some(&mut cnc),
-                    csk: csk.as_mut_ptr(),
-                })?
+                    quals.cast(),
+                    &mut cc,
+                    &mut ceq,
+                    Some(&mut cnc),
+                    csk.as_mut_ptr(),
+                )?
             {
                 let td = if wtb { tb_dir(ix, cnc, spec)? } else { 0 };
                 let (keep, stop, clr, dir) = lazy_pick_fallback_decision(have, wtb, td);
@@ -544,10 +513,10 @@ fn pick_ix(
                     star_lazy::set_lazy_index(
                         lz,
                         ix,
-                        cc.as_ptr().cast_mut().cast::<c_void>().cast(),
-                        ceq.as_ptr().cast_mut().cast::<c_void>().cast(),
+                        cc.as_ptr().cast_mut().cast(),
+                        ceq.as_ptr().cast_mut().cast(),
                         cnc as u64,
-                        csk.as_ptr().cast_mut().cast::<c_void>().cast(),
+                        csk.as_ptr().cast_mut().cast(),
                         i64::from(dir),
                     )?;
                     have = true;

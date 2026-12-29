@@ -39,17 +39,17 @@ pub(crate) fn plan_unnest_agg(
         let Some((kind, source_att)) = classify_unnest_func(ir, feid, fact_rti) else {
             return;
         };
-        emit_unnest_plan(EmitUnnestPlanArgs {
+        emit_unnest_plan(
             ir,
             catalog,
             cfg,
             fact_id,
-            unnest_id: RelId(u_idx as u32),
+            RelId(u_idx as u32),
             kind,
             source_att,
             decision,
             trace,
-        });
+        );
         return;
     }
 
@@ -68,45 +68,32 @@ pub(crate) fn plan_unnest_agg(
                 .map(|(i, r)| (RelId(i as u32), r))
             && let Some((_, source_att)) = classify_unnest_func(ir, *te, fact.rti)
         {
-            emit_unnest_plan(EmitUnnestPlanArgs {
+            emit_unnest_plan(
                 ir,
                 catalog,
                 cfg,
                 fact_id,
-                unnest_id: fact_id,
-                kind: UnnestKind::ExistsArray,
+                fact_id,
+                UnnestKind::ExistsArray,
                 source_att,
                 decision,
                 trace,
-            });
+            );
             return;
         }
     }
 }
 
-struct EmitUnnestPlanArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    ir: &'a0 QueryIr,
-    catalog: &'a1 StoreCatalogSnapshot,
-    cfg: &'a2 PlannerConfig,
+fn emit_unnest_plan(
+    ir: &QueryIr,
+    catalog: &StoreCatalogSnapshot,
+    cfg: &PlannerConfig,
     fact_id: RelId,
     unnest_id: RelId,
     kind: UnnestKind,
     source_att: i16,
-    decision: &'a3 mut PlanDecision,
-    trace: &'a4 mut sift_plan_ir::RefusalTrace,
-}
-fn emit_unnest_plan(
-    EmitUnnestPlanArgs {
-        ir,
-        catalog,
-        cfg,
-        fact_id,
-        unnest_id,
-        kind,
-        source_att,
-        decision,
-        trace,
-    }: EmitUnnestPlanArgs<'_, '_, '_, '_, '_>,
+    decision: &mut PlanDecision,
+    trace: &mut sift_plan_ir::RefusalTrace,
 ) {
     let Some(fact) = ir.rel(fact_id) else {
         return;

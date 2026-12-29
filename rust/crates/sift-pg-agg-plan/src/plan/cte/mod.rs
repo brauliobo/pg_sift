@@ -40,7 +40,6 @@ pub mod projection;
 pub mod props;
 #[cfg(feature = "host-pg")]
 pub mod read;
-pub(crate) mod read_args;
 #[cfg(feature = "host-pg")]
 pub mod read_eval;
 #[cfg(feature = "host-pg")]

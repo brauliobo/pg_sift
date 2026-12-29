@@ -290,7 +290,7 @@ pub fn gated_probe_impl(
     probe: *const sift_abi::PgNode,
     gates: *mut PgList,
 ) -> Result<*const sift_abi::PgNode, SiftError> {
-    let cond = u64_ptr::<c_void>(native_ast::explicit(gates.cast())?);
+    let cond = u64_ptr::<sift_abi::PgNode>(native_ast::explicit(gates.cast())?);
     let res = copy_object(probe)?;
     let ty = native_ast::expr_type(probe.cast())?;
     let tm = native_ast::typmod(probe.cast())?;
@@ -509,7 +509,7 @@ fn keys_rte(
             fields::query((rparse as usize as *const sift_abi::PgNode).cast())[2],
         );
         let perm = copy_object(list_nth(rperms.cast_const().cast(), (rw[3] as i32) - 1)?)?;
-        let mut qperms = u64_ptr::<c_void>(fields::query((q).cast())[2]);
+        let mut qperms = u64_ptr::<sift_abi::PgNode>(fields::query((q).cast())[2]);
         qperms = list_append(qperms.cast(), perm)?.cast();
         fd_set_ptr(q, FD_QUERY_RTEPERMINFOS, qperms);
         fd_set(
@@ -566,7 +566,7 @@ pub fn keys_query_build(
     let qn = if conds.is_null() {
         ptr::null_mut()
     } else {
-        u64_ptr::<c_void>(native_ast::explicit(conds.cast())?)
+        u64_ptr::<sift_abi::PgNode>(native_ast::explicit(conds.cast())?)
     };
     let jt = native::operand_ptr(19, from, qn, 0, ptr::null_mut())?;
     fd_set_ptr(q, FD_QUERY_JOINTREE, jt);
@@ -587,7 +587,7 @@ pub fn keys_query_build(
             0,
         )?;
         let nm = format!("sift_col{}\0", i + 1);
-        let te = leaf::append_named_target((&raw mut tlist).cast::<c_void>().cast(), mv, &nm)?;
+        let te = leaf::append_named_target((&raw mut tlist).cast(), mv, &nm)?;
         fd_set_ptr(q, FD_QUERY_TARGETLIST, tlist.cast::<c_void>());
         let sgc = native::upper_ptr(18, q, te, 0, 0, 0, 0, 0)?;
         if sgc.is_null() {

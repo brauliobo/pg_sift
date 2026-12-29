@@ -341,7 +341,7 @@ fn cte_rte_walk(
     Ok(r)
 }
 
-struct CheckConstraintRsArgs<'a0, 'a1> {
+fn check_constraint_rs(
     is_fk: bool,
     relid: u32,
     att: i16,
@@ -349,21 +349,8 @@ struct CheckConstraintRsArgs<'a0, 'a1> {
     confatt: i16,
     eqop: u32,
     eqcoll: u32,
-    opf: &'a0 mut u32,
-    coll: &'a1 mut u32,
-}
-fn check_constraint_rs(
-    CheckConstraintRsArgs {
-        is_fk,
-        relid,
-        att,
-        confrel,
-        confatt,
-        eqop,
-        eqcoll,
-        opf,
-        coll,
-    }: CheckConstraintRsArgs<'_, '_>,
+    opf: &mut u32,
+    coll: &mut u32,
 ) -> Result<bool, SiftError> {
     if !is_fk && !unique_key::att_not_null_impl(relid, i32::from(att))? {
         return Ok(false);
@@ -485,32 +472,24 @@ fn pk_ext_dispatch(
             }
             403 => {
                 let (mut opf, mut coll) = (0u32, 0u32);
-                let ok = check_constraint_rs(CheckConstraintRsArgs {
-                    is_fk: false,
-                    relid: a as u32,
-                    att: b as i16,
-                    confrel: 0,
-                    confatt: 0,
-                    eqop: 0,
-                    eqcoll: 0,
-                    opf: &mut opf,
-                    coll: &mut coll,
-                })?;
+                let ok = check_constraint_rs(
+                    false, a as u32, b as i16, 0, 0, 0, 0, &mut opf, &mut coll,
+                )?;
                 out = [u64::from(ok), u64::from(opf), u64::from(coll), 0];
             }
             404 => {
                 let (mut opf, mut coll) = (in_u64[4] as u32, in_u64[5] as u32);
-                let ok = check_constraint_rs(CheckConstraintRsArgs {
-                    is_fk: true,
-                    relid: a as u32,
-                    att: in_u64[0] as i16,
-                    confrel: b as u32,
-                    confatt: in_u64[1] as i16,
-                    eqop: in_u64[2] as u32,
-                    eqcoll: in_u64[3] as u32,
-                    opf: &mut opf,
-                    coll: &mut coll,
-                })?;
+                let ok = check_constraint_rs(
+                    true,
+                    a as u32,
+                    in_u64[0] as i16,
+                    b as u32,
+                    in_u64[1] as i16,
+                    in_u64[2] as u32,
+                    in_u64[3] as u32,
+                    &mut opf,
+                    &mut coll,
+                )?;
                 let nn =
                     ok && unique_key::att_not_null_impl(a as u32, i32::from(in_u64[0] as i16))?;
                 out[0] = u64::from(ok);

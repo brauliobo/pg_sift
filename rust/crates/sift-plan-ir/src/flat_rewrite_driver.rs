@@ -1,9 +1,9 @@
 //! Host-trait drivers for `src/agg/plan/flat_rewrite.c` (subselect & LATERAL decorrelation).
 
 use crate::flat_rewrite::{
-    AggEmptyKind, ClassifySubselectArgs, KeyEqInput, SubselectDecorKind, check_key_equality,
-    classify_agg_empty, classify_subselect, decor_from_eligible, decor_level_eligible,
-    is_flat_level, is_one_table_query, is_topk_tie_type,
+    AggEmptyKind, KeyEqInput, SubselectDecorKind, check_key_equality, classify_agg_empty,
+    classify_subselect, decor_from_eligible, decor_level_eligible, is_flat_level,
+    is_one_table_query, is_topk_tie_type,
 };
 
 use crate::pg_ast::{
@@ -165,22 +165,22 @@ pub fn run_decor_subselect<H: FlatRewriteHost>(
     } else {
         host.tlist_empty_agg_kind(s)?
     };
-    let kind = classify_subselect(ClassifySubselectArgs {
-        is_expr_sublink: is_expr,
-        is_exists_sublink: is_exists,
-        topk_limit_1: false,
-        n_nonjunk_tlist: 0,
-        topk_ties_ok: false,
+    let kind = classify_subselect(
+        is_expr,
+        is_exists,
+        false,
+        0,
+        false,
         one_table,
-        has_group_clause: has_group,
+        has_group,
         has_aggs,
         n_tlist,
-        split_ties_ok: true,
-        unique_lookup_ok: unique_ok,
-        tlist_may_raise: tlist_raises,
-        null_on_empty_tlist: null_empty,
-        count_on_empty_tlist: count_empty,
-    });
+        true,
+        unique_ok,
+        tlist_raises,
+        null_empty,
+        count_empty,
+    );
     Ok((kind != SubselectDecorKind::Reject).then_some((kind, eqs, rest)))
 }
 

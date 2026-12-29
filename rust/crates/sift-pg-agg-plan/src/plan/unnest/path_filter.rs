@@ -18,7 +18,7 @@ use crate::plan::unnest::host::UNNEST_TAG_CONST as TAG_CONST;
 use crate::plan::unnest::host::UNNEST_TAG_OPEXPR as TAG_OPEXPR;
 use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
 use crate::plan::unnest::host::{
-    MakeOpclauseArgs, check_stack_and_interrupts, deconstruct_array_datum, func_args, get_negator,
+    check_stack_and_interrupts, deconstruct_array_datum, func_args, get_negator,
     get_typlenbyvalalign, jb_iter_init, jb_iter_next, jb_lit, lappend, list_len, list_make1,
     list_member, list_nth, make_bool_expr, make_const, make_opclause, make_var, mcxt_alloc,
     node_children, node_inspect, requests, strip_relabel,
@@ -116,16 +116,7 @@ pub fn unnest_cmp_pred_inner(
         0,
     )?;
     let rhs = make_const(typid, -1, coll, i32::from(len), value, false, byval)?;
-    make_opclause(MakeOpclauseArgs {
-        opno,
-        resulttype: BOOLOID,
-        retset: false,
-        left: lhs,
-        right: rhs,
-        opcollid: 0,
-        inputcollid: coll,
-        set_funcid: true,
-    })
+    make_opclause(opno, BOOLOID, false, lhs, rhs, 0, coll, true)
 }
 struct PathCtx<'a> {
     p: *mut sift_abi::PgNode,

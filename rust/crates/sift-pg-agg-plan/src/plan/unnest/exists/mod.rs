@@ -13,15 +13,12 @@ use crate::plan::abi::unnest::{
     CSiftAggExistsSplit, EXISTS_SUBLINK, IS_TRUE, NOT_EXPR, OR_EXPR, PARAM_EXEC, RELOPT_BASEREL,
     vatt_is_json,
 };
-use crate::plan::unnest::elements_quals::{
-    UnnestElemClauseExecInnerArgs, elem_qual_inner, unnest_elem_clause_exec_inner,
-};
+use crate::plan::unnest::elements_quals::{elem_qual_inner, unnest_elem_clause_exec_inner};
 use crate::plan::unnest::exists::inits::{
     exists_collect_inits_inner, exists_has_subplan_param_inner,
 };
 pub use crate::plan::unnest::exists::plan::{
-    UnnestTestInfoInnerArgs, unnest_test_info_inner, unnest_test_ri_inner,
-    unnest_tests_beside_inner,
+    unnest_test_info_inner, unnest_test_ri_inner, unnest_tests_beside_inner,
 };
 use crate::plan::unnest::host::UNNEST_TAG_AGGREF as TAG_AGGREF;
 use crate::plan::unnest::host::UNNEST_TAG_BOOLEANTEST as TAG_BOOLEANTEST;
@@ -571,30 +568,16 @@ fn filter_exists_ordered(
     }
     Ok(ordered)
 }
-#[derive(Debug)]
-pub struct CollectCandsArgs {
-    pub root: *mut HostPlannerInfo,
-    pub rel: *mut sift_abi::HostRel,
-    pub out: *mut sift_abi::HostRelOptInfo,
-    pub extra: *mut sift_abi::PgNode,
-    pub or_arms: bool,
-    pub table: bool,
-    pub splits: *const sift_abi::PgList,
-    pub aggplan_for_pres: *const sift_abi::handles::SiftAggRel,
-    pub test_dims: *const sift_abi::PgList,
-}
 pub fn collect_cands(
-    CollectCandsArgs {
-        root,
-        rel,
-        out,
-        extra,
-        or_arms,
-        table,
-        splits,
-        aggplan_for_pres,
-        test_dims,
-    }: CollectCandsArgs,
+    root: *mut HostPlannerInfo,
+    rel: *mut sift_abi::HostRel,
+    out: *mut sift_abi::HostRelOptInfo,
+    extra: *mut sift_abi::PgNode,
+    or_arms: bool,
+    table: bool,
+    splits: *const sift_abi::PgList,
+    aggplan_for_pres: *const sift_abi::handles::SiftAggRel,
+    test_dims: *const sift_abi::PgList,
 ) -> Result<*mut sift_abi::PgList, SiftError> {
     let mut cands = ptr::null_mut();
     let mut filters = ptr::null_mut();
@@ -823,16 +806,16 @@ fn elem_clause_ok(q: *mut sift_abi::handles::Expr) -> Result<bool, SiftError> {
         let mut clause = core::mem::MaybeUninit::<CSiftClause>::zeroed().assume_init();
         let mut col = [0; SIFT_AGG_MAX_FCOLS];
         let mut nvec = 0;
-        unnest_elem_clause_exec_inner(UnnestElemClauseExecInnerArgs {
-            cx: mcxt_current()?,
-            quals: list_make1(q.cast())?.cast(),
-            params: ptr::null_mut(),
-            estate: ptr::null_mut(),
-            allow_unbound: true,
-            out: &mut clause,
-            col: col.as_mut_ptr(),
-            nvec: &mut nvec,
-        })
+        unnest_elem_clause_exec_inner(
+            mcxt_current()?,
+            list_make1(q.cast())?.cast(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            true,
+            &mut clause,
+            col.as_mut_ptr(),
+            &mut nvec,
+        )
     }
 }
 unsafe fn add_cmp(

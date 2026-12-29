@@ -1,16 +1,3 @@
-use super::grace::PutRecArgs;
-#[derive(Debug)]
-pub struct CursorStartArgs<'a0> {
-    pub tab: *mut GjTab,
-    pub hash: u64,
-    pub key: *const u8,
-    pub klen: u32,
-    pub probe: *const u8,
-    pub plen: u32,
-    pub bits: *mut c_void,
-    pub ord: u64,
-    pub err: &'a0 mut SiftErrBuf,
-}
 use crate::c::sift_host_free;
 use crate::hooks::sift_host_alloc_huge;
 use crate::plan::bridge::shells::gj_bits_get as sift_agg2_gj_bits_get;
@@ -108,15 +95,7 @@ impl GraceJoin {
                     self.tab
                         .insert(self.cx, r.hash, r.data, r.klen, pay, r.plen, err)
                 } else {
-                    self.put_rec(
-                        self.bset,
-                        part,
-                        r.hash,
-                        r.data,
-                        r.klen,
-                        pay,
-                        PutRecArgs { plen: r.plen, err },
-                    )
+                    self.put_rec(self.bset, part, r.hash, r.data, r.klen, pay, r.plen, err)
                 };
                 if st != SiftStatus::Ok {
                     old.free_all();
@@ -130,17 +109,15 @@ impl GraceJoin {
     }
     pub unsafe fn cursor_start(
         &mut self,
-        CursorStartArgs {
-            tab,
-            hash,
-            key,
-            klen,
-            probe,
-            plen,
-            bits,
-            ord,
-            err,
-        }: CursorStartArgs<'_>,
+        tab: *mut GjTab,
+        hash: u64,
+        key: *const u8,
+        klen: u32,
+        probe: *const u8,
+        plen: u32,
+        bits: *mut c_void,
+        ord: u64,
+        err: &mut SiftErrBuf,
     ) -> SiftStatus {
         unsafe {
             let mut next = 0u32;
@@ -252,7 +229,8 @@ impl GraceJoin {
                             key,
                             h.klen,
                             pay,
-                            PutRecArgs { plen: h.plen, err }
+                            h.plen,
+                            err,
                         ));
                     }
                     Ok(None) => break,
@@ -524,17 +502,17 @@ pub unsafe fn sift_rs_gjoin_next_step(
                     match rec {
                         Ok(Some((hash, hdr, key, pay, bits, ord))) => {
                             let tab_ptr = ptr::addr_of_mut!(j.frames[f_idx].t);
-                            if j.cursor_start(CursorStartArgs {
-                                tab: tab_ptr,
+                            if j.cursor_start(
+                                tab_ptr,
                                 hash,
                                 key,
-                                klen: hdr.klen,
-                                probe: pay,
-                                plen: hdr.plen,
-                                bits: bits.cast(),
+                                hdr.klen,
+                                pay,
+                                hdr.plen,
+                                bits.cast(),
                                 ord,
                                 err,
-                            }) != SiftStatus::Ok
+                            ) != SiftStatus::Ok
                             {
                                 return GJ_ACT_ERR;
                             }
@@ -599,17 +577,17 @@ pub unsafe fn sift_rs_gjoin_next_step(
                             return GJ_ACT_ERR;
                         }
                         if !was_matched {
-                            if j.cursor_start(CursorStartArgs {
-                                tab: ptr::null_mut(),
-                                hash: 0,
-                                key: ptr::null(),
-                                klen: 0,
-                                probe: pay,
-                                plen: hdr.plen,
-                                bits: ptr::null_mut(),
-                                ord: 0,
+                            if j.cursor_start(
+                                ptr::null_mut(),
+                                0,
+                                ptr::null(),
+                                0,
+                                pay,
+                                hdr.plen,
+                                ptr::null_mut(),
+                                0,
                                 err,
-                            }) != SiftStatus::Ok
+                            ) != SiftStatus::Ok
                             {
                                 return GJ_ACT_ERR;
                             }

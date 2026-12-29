@@ -3,8 +3,8 @@ use crate::plan::abi::scope::{CScopePlan, SCOPE_LAYOUT_MEAS};
 use crate::plan::common::write_opt;
 use crate::plan::scope::dim_compose::dimension_groups::{expr_hashable_det, pext_append_map_meas};
 use crate::plan::scope::lookup_map::map_each::{
-    FnRelPathArgs, const_lists_equal, fn_rel_path, map_eval_slot_row, map_inspect_bin_node,
-    map_key_safe, map_prepare_cands, map_slot_passes_quals,
+    const_lists_equal, fn_rel_path, map_eval_slot_row, map_inspect_bin_node, map_key_safe,
+    map_prepare_cands, map_slot_passes_quals,
 };
 use crate::plan::scope::pg_leaf::{expr_eq, lappend, list_len, list_nth, scope_pg_call, u2p};
 use crate::plan::scope::window::sift_agg_scope_windows_whole_units;
@@ -36,25 +36,25 @@ pub unsafe fn sift_agg_scope_map_rel_fn(
     let mut ok = false;
     let _: Result<(), sift_host::SiftError> = (|| {
         let (mut col, mut is_text) = (0i32, false);
-        ok = fn_rel_path(FnRelPathArgs {
-            root: root,
-            rel: rel,
-            p: p,
-            allow_join: allow_join,
-            want_recordset: false,
-            col_out: if col_out.is_null() {
+        ok = fn_rel_path(
+            root,
+            rel,
+            p,
+            allow_join,
+            false,
+            if col_out.is_null() {
                 None
             } else {
                 Some(&mut col)
             },
-            is_text_out: if is_text_out.is_null() {
+            if is_text_out.is_null() {
                 None
             } else {
                 Some(&mut is_text)
             },
-            path_out: None,
-            rtf_out: None,
-        })?;
+            None,
+            None,
+        )?;
         if ok {
             unsafe {
                 write_opt(col_out, col);
@@ -195,23 +195,21 @@ pub unsafe fn sift_agg_scope_map_each_finalize(p: *mut CScopePlan) -> bool {
                 }
             }
             let whole = sift_agg_scope_windows_whole_units(p);
-            if let Some(need_id) =
-                finalize_map_each(sift_scope_plan::map_each::FinalizeMapEachArgs {
-                    naggs: plan.spec.naggs,
-                    has_map_distinct_ent: plan.has_map_distinct_ent,
-                    has_entity_month: plan.layout.has_entity_month,
-                    by_member: plan.spec.by_member,
-                    has_dim_usage: plan.spec.has_dim_usage,
-                    has_em_day_masks: plan.layout.has_em_day_masks,
-                    nmap_active: plan.spec.nmap_active,
-                    slot0: plan.spec.map_slots[0],
-                    d1m,
-                    windows_whole_units: whole,
-                    has_map_distinct_id: plan.has_map_distinct_id,
-                    static_inj,
-                    has_map_lookup,
-                })
-            {
+            if let Some(need_id) = finalize_map_each(
+                plan.spec.naggs,
+                plan.has_map_distinct_ent,
+                plan.layout.has_entity_month,
+                plan.spec.by_member,
+                plan.spec.has_dim_usage,
+                plan.layout.has_em_day_masks,
+                plan.spec.nmap_active,
+                plan.spec.map_slots[0],
+                d1m,
+                whole,
+                plan.has_map_distinct_id,
+                static_inj,
+                has_map_lookup,
+            ) {
                 if need_id {
                     plan.spec.map_distinct_id = true;
                 }

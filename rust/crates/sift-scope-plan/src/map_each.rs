@@ -210,41 +210,23 @@ pub fn prepare_map_slots(cands: &[MapMeasCand]) -> Option<MapPrepareOut> {
     })
 }
 
-#[derive(Debug)]
-pub struct FinalizeMapEachArgs {
-    pub naggs: i32,
-    pub has_map_distinct_ent: bool,
-    pub has_entity_month: bool,
-    pub by_member: bool,
-    pub has_dim_usage: bool,
-    pub has_em_day_masks: bool,
-    pub nmap_active: i32,
-    pub slot0: u8,
-    pub d1m: i32,
-    pub windows_whole_units: bool,
-    pub has_map_distinct_id: bool,
-    pub static_inj: bool,
-    pub has_map_lookup: bool,
-}
 /// Finalizes `map_each` constraints (`map_each.c::sift_agg_scope_map_each_finalize`).
 ///
 /// Returns `Some(map_distinct_id)` if valid, or `None` to reject.
 pub const fn finalize_map_each(
-    FinalizeMapEachArgs {
-        naggs,
-        has_map_distinct_ent,
-        has_entity_month,
-        by_member,
-        has_dim_usage,
-        has_em_day_masks,
-        nmap_active,
-        slot0,
-        d1m,
-        windows_whole_units,
-        has_map_distinct_id,
-        static_inj,
-        has_map_lookup,
-    }: FinalizeMapEachArgs,
+    naggs: i32,
+    has_map_distinct_ent: bool,
+    has_entity_month: bool,
+    by_member: bool,
+    has_dim_usage: bool,
+    has_em_day_masks: bool,
+    nmap_active: i32,
+    slot0: u8,
+    d1m: i32,
+    windows_whole_units: bool,
+    has_map_distinct_id: bool,
+    static_inj: bool,
+    has_map_lookup: bool,
 ) -> Option<bool> {
     if naggs > 32 || (has_map_distinct_ent && !has_entity_month) {
         return None;

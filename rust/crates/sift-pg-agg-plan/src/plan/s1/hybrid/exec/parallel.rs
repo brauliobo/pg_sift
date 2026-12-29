@@ -78,28 +78,15 @@ pub fn parallel_shape(
     };
     Ok((out[0], out[1], out[2], out[3]))
 }
-#[derive(Debug)]
-pub struct ParallelInitializeArgs<'a0> {
-    pub a0: *mut sift_abi::PgNode,
-    pub a1: *mut sift_abi::PgNode,
-    pub a2: *mut sift_abi::PgNode,
-    pub a3: u64,
-    pub a4: *mut sift_abi::PgNode,
-    pub a5: u64,
-    pub i2: i64,
-    pub f: &'a0 mut [f64; 4],
-}
 pub fn parallel_initialize(
-    ParallelInitializeArgs {
-        a0,
-        a1,
-        a2,
-        a3,
-        a4,
-        a5,
-        i2,
-        f,
-    }: ParallelInitializeArgs<'_>,
+    a0: *mut sift_abi::PgNode,
+    a1: *mut sift_abi::PgNode,
+    a2: *mut sift_abi::PgNode,
+    a3: u64,
+    a4: *mut sift_abi::PgNode,
+    a5: u64,
+    i2: i64,
+    f: &mut [f64; 4],
 ) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(
@@ -160,7 +147,7 @@ pub fn rank_begin(
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(
         ap,
-        p = [a0, p_u64::<c_void>(a1).cast()],
+        p = [a0, p_u64::<sift_abi::PgNode>(a1).cast()],
         u[1] = [3, a3, a4],
         i = [10, a2 as i64]
     );
@@ -228,28 +215,15 @@ pub fn fold_batch(
     op_e(operations::star_exec, 4, ap)?;
     Ok(())
 }
-#[derive(Debug)]
-pub struct FoldScoredArgs<'a0> {
-    pub a0: *mut sift_abi::PgNode,
-    pub a1: u64,
-    pub a3: u64,
-    pub a4: *mut sift_abi::PgNode,
-    pub a5: *mut sift_abi::PgNode,
-    pub i2: i64,
-    pub i3: i64,
-    pub f: &'a0 mut [f64; 4],
-}
 pub fn fold_scored(
-    FoldScoredArgs {
-        a0,
-        a1,
-        a3,
-        a4,
-        a5,
-        i2,
-        i3,
-        f,
-    }: FoldScoredArgs<'_>,
+    a0: *mut sift_abi::PgNode,
+    a1: u64,
+    a3: u64,
+    a4: *mut sift_abi::PgNode,
+    a5: *mut sift_abi::PgNode,
+    i2: i64,
+    i3: i64,
+    f: &mut [f64; 4],
 ) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(

@@ -279,7 +279,7 @@ impl CteProjectionHost for PgCteHost {
             Ok(())
         }
         walk_query(
-            q.raw.cast::<c_void>().cast(),
+            q.raw.cast(),
             QTW_IGNORE_JOINALIASES | QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES,
             true,
             &mut |x| {

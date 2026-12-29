@@ -109,63 +109,34 @@ pub fn order_like_target_perm(
     n
 }
 
-#[derive(Debug)]
-pub struct ValidateSummaryTargetArgs<'a0, 'a1, 'a2> {
-    pub grouped_const: bool,
-    pub key_given: bool,
-    pub key_array: bool,
-    pub by_key: bool,
-    pub nkey_rel_groups: i32,
-    pub by_month: bool,
-    pub month_grain: u8,
-    pub nperiods: i32,
-    pub ndim_joins: i32,
-    pub by_member: bool,
-    pub has_entity_month: bool,
-    pub has_dsets: bool,
-    pub has_dim_usage: bool,
-    pub member_rollup: bool,
-    pub has_distinct_agg: bool,
-    pub map_each: bool,
-    pub nlookups: i32,
-    pub has_leaf: bool,
-    pub has_member_rel: bool,
-    pub has_cover_probe: bool,
-    pub dim_mask_in: u32,
-    pub agg_kinds: &'a0 [u32],
-    pub agg_fclauses: &'a1 [i32],
-    pub agg_attnos: &'a2 [i32],
-}
 /// Validates summary target constraints and `grain_distinct_ok` (`plan.c::compile_target` & `grain_distinct_ok`).
 ///
 /// Returns `Some(updated_dim_mask)` when valid.
 pub fn validate_summary_target(
-    ValidateSummaryTargetArgs {
-        grouped_const,
-        key_given,
-        key_array,
-        by_key,
-        nkey_rel_groups,
-        by_month,
-        month_grain,
-        nperiods,
-        ndim_joins,
-        by_member,
-        has_entity_month,
-        has_dsets,
-        has_dim_usage,
-        member_rollup,
-        has_distinct_agg,
-        map_each,
-        nlookups,
-        has_leaf,
-        has_member_rel,
-        has_cover_probe,
-        dim_mask_in,
-        agg_kinds,
-        agg_fclauses,
-        agg_attnos,
-    }: ValidateSummaryTargetArgs<'_, '_, '_>,
+    grouped_const: bool,
+    key_given: bool,
+    key_array: bool,
+    by_key: bool,
+    nkey_rel_groups: i32,
+    by_month: bool,
+    month_grain: u8,
+    nperiods: i32,
+    ndim_joins: i32,
+    by_member: bool,
+    has_entity_month: bool,
+    has_dsets: bool,
+    has_dim_usage: bool,
+    member_rollup: bool,
+    has_distinct_agg: bool,
+    map_each: bool,
+    nlookups: i32,
+    has_leaf: bool,
+    has_member_rel: bool,
+    has_cover_probe: bool,
+    dim_mask_in: u32,
+    agg_kinds: &[u32],
+    agg_fclauses: &[i32],
+    agg_attnos: &[i32],
 ) -> Option<u32> {
     if grouped_const && !key_given {
         return None;
@@ -217,30 +188,17 @@ pub fn validate_summary_target(
     Some(dim_mask)
 }
 
-#[derive(Debug)]
-pub struct SummaryShapeOkArgs {
-    pub enable_agg: bool,
-    pub without_sift: bool,
-    pub has_aggs: bool,
-    pub has_rls: bool,
-    pub qual_sec_level: i32,
-    pub has_distinct_on: bool,
-    pub has_srfs: bool,
-    pub ngrouping_sets: i32,
-}
 /// Validates query shape for summary/scan scope planning (`plan.c::shape_ok`).
 #[inline]
 pub const fn summary_shape_ok(
-    SummaryShapeOkArgs {
-        enable_agg,
-        without_sift,
-        has_aggs,
-        has_rls,
-        qual_sec_level,
-        has_distinct_on,
-        has_srfs,
-        ngrouping_sets,
-    }: SummaryShapeOkArgs,
+    enable_agg: bool,
+    without_sift: bool,
+    has_aggs: bool,
+    has_rls: bool,
+    qual_sec_level: i32,
+    has_distinct_on: bool,
+    has_srfs: bool,
+    ngrouping_sets: i32,
 ) -> bool {
     enable_agg
         && !without_sift
@@ -252,53 +210,28 @@ pub const fn summary_shape_ok(
         && (ngrouping_sets == 0 || ngrouping_sets == 2)
 }
 
-#[derive(Debug)]
-pub struct TopkShapeOkArgs {
-    pub enable_agg: bool,
-    pub without_sift: bool,
-    pub is_select: bool,
-    pub plain_flags: bool,
-    pub has_rls: bool,
-    pub qual_sec_level: i32,
-    pub no_row_marks: bool,
-    pub nrels: i32,
-    pub njoin_info: i32,
-    pub is_limit_count_opt: bool,
-    pub nsort: i32,
-    pub limit_tuples: f64,
-    pub lim_is_param: bool,
-    pub lim_is_const: bool,
-    pub lim_val: i64,
-    pub off_is_null_node: bool,
-    pub off_is_param: bool,
-    pub off_is_const: bool,
-    pub off_is_const_null: bool,
-    pub off_val: i64,
-}
 /// Validates Top-N query shape and resolves `(limit, offset)` (`plan.c::topk_shape_ok` & `compile_topk`).
 pub const fn topk_shape_ok(
-    TopkShapeOkArgs {
-        enable_agg,
-        without_sift,
-        is_select,
-        plain_flags,
-        has_rls,
-        qual_sec_level,
-        no_row_marks,
-        nrels,
-        njoin_info,
-        is_limit_count_opt,
-        nsort,
-        limit_tuples,
-        lim_is_param,
-        lim_is_const,
-        lim_val,
-        off_is_null_node,
-        off_is_param,
-        off_is_const,
-        off_is_const_null,
-        off_val,
-    }: TopkShapeOkArgs,
+    enable_agg: bool,
+    without_sift: bool,
+    is_select: bool,
+    plain_flags: bool,
+    has_rls: bool,
+    qual_sec_level: i32,
+    no_row_marks: bool,
+    nrels: i32,
+    njoin_info: i32,
+    is_limit_count_opt: bool,
+    nsort: i32,
+    limit_tuples: f64,
+    lim_is_param: bool,
+    lim_is_const: bool,
+    lim_val: i64,
+    off_is_null_node: bool,
+    off_is_param: bool,
+    off_is_const: bool,
+    off_is_const_null: bool,
+    off_val: i64,
 ) -> Option<(i32, i32)> {
     let lim_c = lim_is_const && lim_val >= 1 && lim_val <= SCOPE_TOPK_MAX;
     let off_c = off_is_null_node

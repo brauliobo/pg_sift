@@ -23,8 +23,7 @@ use sift_abi::agg::{SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_MAX, SAGG_MIN, SAGG_STRING_
 use sift_abi::pg::{FLOAT4OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID};
 use sift_host::SiftError;
 use sift_plan_ir::{
-    AggKindTakesColArgs, agg_kind_from_catalog_name, agg_kind_takes, agg_kind_takes_col,
-    tid_column_first, tid_narrow,
+    agg_kind_from_catalog_name, agg_kind_takes, agg_kind_takes_col, tid_column_first, tid_narrow,
 };
 use sift_planner::path_cost_at_k;
 const SIFT_AGG_TID_END: u64 = 1u64 << 48;
@@ -460,17 +459,17 @@ pub fn agg_kind_takes_col_rs(
     let gf = query::guc_flags();
     let exact_float = (gf.flags & (1 << 5)) != 0;
     let ca = backend::sift_range::type_features(Some(a.cast_mut()), typid as u64)?;
-    Ok(agg_kind_takes_col(AggKindTakesColArgs {
+    Ok(agg_kind_takes_col(
         kind,
         jleaf,
-        cls: ca.class as u32,
-        is_float4: typid == FLOAT4OID,
-        is_numeric: typid == NUMERICOID,
-        is_text_oid: typid == TEXTOID,
-        is_dkey_datum: (ca.flags & 1) != 0,
-        is_arg_val: (ca.flags & 2) != 0,
+        ca.class as u32,
+        typid == FLOAT4OID,
+        typid == NUMERICOID,
+        typid == TEXTOID,
+        (ca.flags & 1) != 0,
+        (ca.flags & 2) != 0,
         exact_float,
         check_path_avg,
-        path_avg_needs_check: (ca.flags & 4) != 0,
-    }))
+        (ca.flags & 4) != 0,
+    ))
 }

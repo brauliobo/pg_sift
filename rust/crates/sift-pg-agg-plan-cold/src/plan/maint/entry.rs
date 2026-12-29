@@ -5,9 +5,9 @@ use crate::plan::maint::orch::{
 };
 use crate::plan::maint::scheduler::sift_rs_mops_f1_step;
 use crate::plan::quarantine::orch::{
-    SiftRsQuarOrchCostArgs, sift_rs_quar_orch_cost, sift_rs_quar_orch_for_crash,
-    sift_rs_quar_orch_is_quarantined, sift_rs_quar_orch_mark, sift_rs_quar_orch_needs_mark,
-    sift_rs_quar_orch_reason, sift_rs_quar_orch_should_skip_run, sift_rs_quar_orch_skip,
+    sift_rs_quar_orch_cost, sift_rs_quar_orch_for_crash, sift_rs_quar_orch_is_quarantined,
+    sift_rs_quar_orch_mark, sift_rs_quar_orch_needs_mark, sift_rs_quar_orch_reason,
+    sift_rs_quar_orch_should_skip_run, sift_rs_quar_orch_skip,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -176,7 +176,7 @@ pub unsafe extern "C" fn sift_quarantine_cost(
     let mut out = false;
     unsafe {
         pg_rs_call(index, |eb| {
-            sift_rs_quar_orch_cost(SiftRsQuarOrchCostArgs {
+            sift_rs_quar_orch_cost(
                 index,
                 index_pages,
                 startup,
@@ -184,9 +184,9 @@ pub unsafe extern "C" fn sift_quarantine_cost(
                 selectivity,
                 correlation,
                 pages,
-                out: &mut out,
-                err: eb,
-            })
+                &mut out,
+                eb,
+            )
         })
     };
     out

@@ -145,7 +145,7 @@ pub fn limit_of_impl(q: *mut sift_abi::PgNode) -> Result<u32, SiftError> {
         || b(5)
         || b(8)
         || b(17)
-        || invoke::bool_ptr(agg_query_aggs_may_raise as *mut sift_abi::PgNode, q)? != 0
+        || unsafe { agg_query_aggs_may_raise((q).cast()) }.map(u64::from)? != 0
     {
         return Ok(0);
     }

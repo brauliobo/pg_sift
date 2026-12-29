@@ -520,32 +520,17 @@ pub fn scope_facts_joininfo_ok(
     let f_id = scope_pg::relation_base(fact)?.0 as u32;
     Ok(facts_joininfo_ok(&pool, f_id, &dims, &jis, &sjs))
 }
-#[derive(Debug)]
-pub struct DimJoinEdgeArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub root: *mut PgNode,
-    pub fact: *mut PgNode,
-    pub drel: *mut PgNode,
-    pub is_left_out: &'a0 mut bool,
-    pub pk_att: &'a1 mut i16,
-    pub fk_att: &'a2 mut i16,
-    pub pk_type: &'a3 mut u32,
-    pub pk_index_out: &'a4 mut u32,
-    pub check_unique: bool,
-    pub need_fk: bool,
-}
 pub fn dim_join_edge(
-    DimJoinEdgeArgs {
-        root,
-        fact,
-        drel,
-        is_left_out,
-        pk_att,
-        fk_att,
-        pk_type,
-        pk_index_out,
-        check_unique,
-        need_fk,
-    }: DimJoinEdgeArgs<'_, '_, '_, '_, '_>,
+    root: *mut PgNode,
+    fact: *mut PgNode,
+    drel: *mut PgNode,
+    is_left_out: &mut bool,
+    pk_att: &mut i16,
+    fk_att: &mut i16,
+    pk_type: &mut u32,
+    pk_index_out: &mut u32,
+    check_unique: bool,
+    need_fk: bool,
 ) -> Result<bool, SiftError> {
     *is_left_out = false;
     *pk_index_out = 0;

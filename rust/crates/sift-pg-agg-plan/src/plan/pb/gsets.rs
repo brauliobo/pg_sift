@@ -714,31 +714,17 @@ pub(super) fn source_group_path_rs(
     let _ = group::close_source(rel, source);
     res
 }
-pub(crate) struct CompileAggregateRsArgs {
-    pub(crate) root: *mut sift_abi::HostPlannerInfo,
-    pub(crate) input: *mut sift_abi::PgNode,
-    pub(crate) output: *mut sift_abi::PgNode,
-    pub(crate) index: *mut sift_abi::PgNode,
-    pub(crate) input_rel: *mut sift_abi::HostRelOptInfo,
-    pub(crate) table: *mut sift_abi::PgNode,
-    pub(crate) extra: *mut sift_abi::PgNode,
-    pub(crate) spec: *mut sift_abi::PgNode,
-    pub(crate) target_list: *mut sift_abi::PgNode,
-    pub(crate) expressions: *mut sift_abi::PgNode,
-}
 pub(super) fn compile_aggregate_rs(
-    CompileAggregateRsArgs {
-        root,
-        input,
-        output,
-        index,
-        input_rel,
-        table,
-        extra,
-        spec,
-        target_list,
-        expressions,
-    }: CompileAggregateRsArgs,
+    root: *mut sift_abi::HostPlannerInfo,
+    input: *mut sift_abi::PgNode,
+    output: *mut sift_abi::PgNode,
+    index: *mut sift_abi::PgNode,
+    input_rel: *mut sift_abi::HostRelOptInfo,
+    table: *mut sift_abi::PgNode,
+    extra: *mut sift_abi::PgNode,
+    spec: *mut sift_abi::PgNode,
+    target_list: *mut sift_abi::PgNode,
+    expressions: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let group_exprs = group_exprs_of_rs(root)?;
     unsafe { *expressions.cast::<*mut sift_abi::PgList>() = group_exprs.cast() };

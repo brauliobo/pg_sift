@@ -415,7 +415,7 @@ pub fn make_text_const_cstr(
     key_ptr: *const c_char,
     coll: u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let kd = tail::cstring_to_text(key_ptr.cast_mut().cast::<c_void>().cast())?;
+    let kd = tail::cstring_to_text(key_ptr.cast_mut().cast())?;
     crate::plan::host::pg::make_const(25, -1, coll, -1, kd, 0, 0)
 }
 pub unsafe fn walk_plan_outs(

@@ -33,7 +33,7 @@ pub mod rules_cte;
 pub mod scope;
 use crate::plan::host::pg;
 use crate::plan::pb::backend::run;
-use ::core::ffi::{CStr, c_char, c_void};
+use ::core::ffi::{CStr, c_char};
 use ::core::ptr;
 use sift_abi::{HostMemCtx, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;

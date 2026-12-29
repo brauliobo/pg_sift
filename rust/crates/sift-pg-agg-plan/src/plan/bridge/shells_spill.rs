@@ -22,9 +22,8 @@ use crate::plan::join::grace_spill::{
 };
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_star_dim_add, sift_star_dim_init};
 use crate::plan::star::radix::{
-    CSiftStarRadix, SiftRsStarRadixFitArgs, SiftRsStarRadixLoadArgs, sift_rs_star_radix_fit,
-    sift_rs_star_radix_get, sift_rs_star_radix_load, sift_rs_star_radix_put,
-    sift_rs_star_radix_spill_dim,
+    CSiftStarRadix, sift_rs_star_radix_fit, sift_rs_star_radix_get, sift_rs_star_radix_load,
+    sift_rs_star_radix_put, sift_rs_star_radix_spill_dim,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -250,18 +249,9 @@ pub unsafe extern "C" fn sift_star_radix_load(
     let mut fits = false;
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_star_radix_load(SiftRsStarRadixLoadArgs {
-                rx_ptr: rx,
-                part,
-                sh_ptr: sh,
-                dim_ptr: dim,
-                chunked,
-                rewind,
-                in_keys,
-                chunk_more,
-                fits_out: &mut fits,
-                err: eb,
-            })
+            sift_rs_star_radix_load(
+                rx, part, sh, dim, chunked, rewind, in_keys, chunk_more, &mut fits, eb,
+            )
         });
     }
     fits
@@ -280,18 +270,10 @@ pub unsafe extern "C" fn sift_star_radix_fit(
     let mut fits = false;
     unsafe {
         pg_global::call(|eb| {
-            sift_rs_star_radix_fit(SiftRsStarRadixFitArgs {
-                rx_ptr: rx,
-                part,
-                sh_ptr: &*sh,
-                dim_ptr: &mut *dim,
-                max_parts,
-                can_repart,
-                nparts_io,
-                chunk_more,
-                fits_out: &mut fits,
-                err: eb,
-            })
+            sift_rs_star_radix_fit(
+                rx, part, &*sh, &mut *dim, max_parts, can_repart, nparts_io, chunk_more, &mut fits,
+                eb,
+            )
         });
     }
     fits

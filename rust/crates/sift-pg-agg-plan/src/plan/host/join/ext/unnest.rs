@@ -1,9 +1,6 @@
 use super::*;
 pub fn series_quals(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        sift_agg_series_quals as *mut sift_abi::PgNode,
-        a,
-    )?)
+    Ok(unsafe { sift_agg_series_quals((a).cast()) }.map(u64::from)?)
 }
 pub fn series_cost(a: u64) -> Result<u64, SiftError> {
     Ok(invoke::f64_f64(
@@ -38,13 +35,10 @@ pub fn series_rte(
     value0: *mut sift_abi::PgNode,
     value1: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_ptr_ptr(
-        sift_agg_series_rte as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-        value1,
-    )?)
+    Ok(
+        unsafe { sift_agg_series_rte((a).cast(), (b).cast(), (value0).cast(), (value1).cast()) }
+            .map(u64::from)?,
+    )
 }
 pub fn series_seed(
     a: *mut sift_abi::PgNode,
@@ -52,13 +46,10 @@ pub fn series_seed(
     value0: *mut sift_abi::PgNode,
     value1: u64,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_ptr_bool(
-        sift_agg_series_seed as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-        value1,
-    )?)
+    Ok(
+        unsafe { sift_agg_series_seed((a).cast(), (b).cast(), (value0).cast(), (value1) != 0) }
+            .map(u64::from)?,
+    )
 }
 pub fn unnest_seed(
     a: *mut sift_abi::PgNode,
@@ -137,10 +128,7 @@ pub fn unnest_test_ri(
     )?)
 }
 pub fn unnest_tests_exact_safe(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        sift_agg_unnest_tests_exact_safe as *mut sift_abi::PgNode,
-        a,
-    )?)
+    Ok(unsafe { sift_agg_unnest_tests_exact_safe((a).cast_const().cast()) }.map(u64::from)?)
 }
 pub fn unnest_where_order_unsafe(
     a: *mut sift_abi::PgNode,
@@ -186,10 +174,7 @@ pub fn unnest_test_info(
     )?)
 }
 pub fn test_dim_keys_exact_safe(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        sift_agg_test_dim_keys_exact_safe as *mut sift_abi::PgNode,
-        a,
-    )?)
+    Ok(unsafe { sift_agg_test_dim_keys_exact_safe((a).cast_const().cast()) }.map(u64::from)?)
 }
 pub fn pg_derived_col(
     a: *mut sift_abi::PgNode,
@@ -304,11 +289,7 @@ pub fn compile_fact(
     )?)
 }
 pub fn cte_series_nonempty(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        sift_cte_series_nonempty as *mut sift_abi::PgNode,
-        a,
-        ptr::null_mut(),
-    )?)
+    Ok(unsafe { sift_cte_series_nonempty((a).cast(), core::ptr::null_mut()) }.map(u64::from)?)
 }
 pub fn cte_func_series_nonempty(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr(

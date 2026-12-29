@@ -1,9 +1,8 @@
 use super::backend;
 use super::backend::query;
 use super::misc::{
-    HybridParCanParallelRsArgs, hybrid_par_can_parallel_rs, hybrid_par_shape_ok_rs,
-    scope_memo_evict_oldest_rs, scope_memo_oldest_rs, scope_memo_publish_rs, slice_cuts_rs,
-    text_qual_of_rs,
+    hybrid_par_can_parallel_rs, hybrid_par_shape_ok_rs, scope_memo_evict_oldest_rs,
+    scope_memo_oldest_rs, scope_memo_publish_rs, slice_cuts_rs, text_qual_of_rs,
 };
 use super::{
     PB_TAG_AGG as TAG_AGG, PB_TAG_APPEND as TAG_APPEND, PB_TAG_CUSTOM_SCAN as TAG_CUSTOM_SCAN,
@@ -326,42 +325,19 @@ pub(super) fn export_hybrid_par_shape_ok(
 ) -> Result<u64, SiftError> {
     hybrid_par_shape_ok_rs(r.cast(), l, t.cast(), fa).map(u64::from)
 }
-pub(crate) struct ExportHybridParCanParArgs {
-    pub(crate) r: *mut sift_abi::PgNode,
-    pub(crate) l: *mut sift_abi::HostRelOptInfo,
-    pub(crate) ks: *mut sift_abi::PgNode,
-    pub(crate) qs: *mut sift_abi::PgNode,
-    pub(crate) ql: *mut sift_abi::PgNode,
-    pub(crate) cl: *mut sift_abi::PgNode,
-    pub(crate) dj: bool,
-    pub(crate) rk: bool,
-    pub(crate) k: i64,
-}
 pub(super) fn export_hybrid_par_can_par(
-    ExportHybridParCanParArgs {
-        r,
-        l,
-        ks,
-        qs,
-        ql,
-        cl,
-        dj,
-        rk,
-        k,
-    }: ExportHybridParCanParArgs,
+    r: *mut sift_abi::PgNode,
+    l: *mut sift_abi::HostRelOptInfo,
+    ks: *mut sift_abi::PgNode,
+    qs: *mut sift_abi::PgNode,
+    ql: *mut sift_abi::PgNode,
+    cl: *mut sift_abi::PgNode,
+    dj: bool,
+    rk: bool,
+    k: i64,
 ) -> Result<u64, SiftError> {
-    hybrid_par_can_parallel_rs(HybridParCanParallelRsArgs {
-        root: r.cast(),
-        rel: l,
-        disjunct: dj,
-        ranked: rk,
-        k,
-        keyset: ks,
-        queries: qs.cast(),
-        quals: ql.cast(),
-        clauses: cl.cast(),
-    })
-    .map(u64::from)
+    hybrid_par_can_parallel_rs(r.cast(), l, dj, rk, k, ks, qs.cast(), ql.cast(), cl.cast())
+        .map(u64::from)
 }
 pub(super) fn export_text_qual_of(
     cl: *mut sift_abi::PgNode,

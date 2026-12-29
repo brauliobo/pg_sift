@@ -166,11 +166,9 @@ pub(crate) fn plan_topn_rows(
         &ir.sort_clause,
         "topn",
         RefusalSlug::TopnShape,
-        CollectCoveredOrderAttsArgs::new(
-            "ORDER BY key missing expression",
-            "ORDER BY column not covered by Sift store",
-            trace,
-        ),
+        "ORDER BY key missing expression",
+        "ORDER BY column not covered by Sift store",
+        trace,
     ) else {
         return;
     };
@@ -267,11 +265,9 @@ pub(crate) fn plan_window_first(
         &wc.order_by,
         "window_first",
         RefusalSlug::WindowFirst,
-        CollectCoveredOrderAttsArgs::new(
-            "window ORDER BY expression unsupported",
-            "window ORDER BY column not covered by Sift store",
-            trace,
-        ),
+        "window ORDER BY expression unsupported",
+        "window ORDER BY column not covered by Sift store",
+        trace,
     ) else {
         return;
     };
@@ -328,26 +324,6 @@ pub(crate) fn first_rel_store<'a>(
     Some((index_id, store))
 }
 
-struct CollectCoveredOrderAttsArgs<'a3> {
-    missing_msg: &'static str,
-    uncovered_msg: &'static str,
-    trace: &'a3 mut sift_plan_ir::RefusalTrace,
-}
-impl<'a3> CollectCoveredOrderAttsArgs<'a3> {
-    #[inline(always)]
-    fn new(
-        missing_msg: &'static str,
-        uncovered_msg: &'static str,
-        trace: &'a3 mut sift_plan_ir::RefusalTrace,
-    ) -> Self {
-        Self {
-            missing_msg,
-            uncovered_msg,
-            trace,
-        }
-    }
-}
-
 fn collect_covered_order_atts(
     ir: &QueryIr,
     rel_rti: u32,
@@ -355,11 +331,9 @@ fn collect_covered_order_atts(
     clauses: &[sift_plan_ir::SortGroupIr],
     pass: &'static str,
     slug: RefusalSlug,
-    CollectCoveredOrderAttsArgs {
-        missing_msg,
-        uncovered_msg,
-        trace,
-    }: CollectCoveredOrderAttsArgs<'_>,
+    missing_msg: &'static str,
+    uncovered_msg: &'static str,
+    trace: &mut sift_plan_ir::RefusalTrace,
 ) -> Option<(Vec<i16>, Vec<bool>)> {
     let mut order_atts = Vec::new();
     let mut order_desc = Vec::new();

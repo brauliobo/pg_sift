@@ -346,7 +346,7 @@ impl ExistsRaiseHost for IleExistsBridge {
             root as usize as *mut sift_abi::PgNode,
             fact as *mut _,
             arg as usize as *mut sift_abi::PgNode,
-            buf.as_ptr().cast_mut().cast::<c_void>().cast(),
+            buf.as_ptr().cast_mut().cast(),
         )
     }
     fn elem_last_in_keys_plan(&mut self, keys_root: PgPtr, fn_rti: u32) -> Result<bool, SiftError> {

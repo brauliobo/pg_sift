@@ -2,8 +2,8 @@ use sift_cost::plan_tail::adaptive_keys::{compute_adaptive_threshold, compute_fo
 use sift_cost::plan_tail::order_plan::ordered_copy_costs;
 use sift_cost::plan_tail::prednorm::escape_like_infix;
 use sift_cost::plan_tail::rows_topn::{
-    TopnRowsPathPricesArgs, topn_heap_cost, topn_incremental_sort_first_input,
-    topn_rows_path_prices, topn_rows_sizing, window_is_whole_set,
+    topn_heap_cost, topn_incremental_sort_first_input, topn_rows_path_prices, topn_rows_sizing,
+    window_is_whole_set,
 };
 
 #[test]
@@ -93,23 +93,9 @@ fn topn_rows_cost_and_sizing_formulas() {
     let (bt, kt, pt, tt) = topn_rows_sizing(20, 1000.0, 5.0, true, 10.0);
     assert_eq!((bt, kt, pt, tt), (20.0, 120.0, 15.0, 100.0));
 
-    let (scan, st, tot) = topn_rows_path_prices(TopnRowsPathPricesArgs {
-        base_scan: 10.0,
-        unnest_exists_cost: 4.0,
-        key_share: 0.5,
-        has_tests_no_dims: true,
-        order_cost: 5.0,
-        sort_exprs_cost: 3.0,
-        fetch_unit: 0.1,
-        bound: 20.0,
-        kept: 30.0,
-        target_startup: 1.0,
-        target_per_tuple: 0.01,
-        cpu_tuple_cost: 0.01,
-        winner_fetch_cost: 2.0,
-        dims_startup: 4.0,
-        dims_total: 6.0,
-    });
+    let (scan, st, tot) = topn_rows_path_prices(
+        10.0, 4.0, 0.5, true, 5.0, 3.0, 0.1, 20.0, 30.0, 1.0, 0.01, 0.01, 2.0, 4.0, 6.0,
+    );
     assert!((scan - 22.0).abs() < 1e-9);
     assert!((st - 26.0).abs() < 1e-9);
     assert!((tot - (22.0 + 0.02 * 30.0 + 2.0 + 6.0)).abs() < 1e-9);

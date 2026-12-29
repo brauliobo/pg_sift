@@ -13,7 +13,6 @@ use crate::plan::s1::hybrid;
 use crate::plan::s1::hybrid::custom_scan;
 use crate::plan::s1::qual::jsonb;
 use core::ffi::c_int;
-use core::ffi::c_void;
 use core::ptr;
 use sift_abi::PgList;
 use sift_abi::PgNode;
@@ -105,7 +104,7 @@ pub fn hybrid_key_set(clause: *mut PgNode) -> Result<(bool, *mut sift_abi::PgNod
     Ok((
         ok,
         if ok {
-            arg.cast::<c_void>().cast()
+            arg.cast()
         } else {
             ptr::null_mut::<sift_abi::PgNode>().cast()
         },
@@ -470,16 +469,16 @@ impl SemiPlanHost for S1SemiHost {
             native_ast::copy(inner_var as *const _)? as usize as *mut sift_abi::PgNode,
             1,
         )?;
-        let lim = pg_make_const(crate::plan::s1::host::PgMakeConstArgs {
-            ty: INT8OID,
-            val: i64::from(cap + 1) as u64,
-            typmod: -1,
-            len: 8,
-            isnull: false,
-            byval: true,
-            collid: 0,
-            num_from_i64: false,
-        })?;
+        let lim = pg_make_const(
+            INT8OID,
+            i64::from(cap + 1) as u64,
+            -1,
+            8,
+            false,
+            true,
+            0,
+            false,
+        )?;
         Ok(u64_p(custom_scan::hyb_plan_copy(
             sub as usize as *mut sift_abi::PgNode,
             join_op as usize as *mut sift_abi::PgNode,

@@ -247,7 +247,7 @@ fn sip_path(
             u64::from(rel_relid),
             0,
             (&raw mut pin).cast(),
-            pr_buf.as_mut_ptr().cast::<c_void>().cast(),
+            pr_buf.as_mut_ptr().cast(),
         )? {
             pushed = list_append(pushed, u64_ptr(riw[0]))?;
         }

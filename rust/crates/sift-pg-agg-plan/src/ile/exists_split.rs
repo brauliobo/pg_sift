@@ -154,12 +154,12 @@ fn exists_subplan_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     Ok(false)
 }
-pub unsafe extern "C" fn sift_agg_exists_in_stmt(
+pub unsafe fn sift_agg_exists_in_stmt(
     rel: *const sift_abi::PgNode,
     out: *const sift_abi::PgNode,
     extra: *const sift_abi::PgNode,
-) -> bool {
-    ile_pg_entry!(false, {
+) -> Result<bool, sift_host::SiftError> {
+    {
         let br = u64_ptr::<c_void>(native::rel_info_raw(rel as *mut _)?[6]);
         for i in 0..list_len(br.cast_const().cast())? {
             let cl = u64_ptr::<c_void>(
@@ -182,7 +182,7 @@ pub unsafe extern "C" fn sift_agg_exists_in_stmt(
             }
         }
         Ok(false)
-    })
+    }
 }
 fn collect_clause_filter_dims(
     root: *mut sift_abi::HostPlannerInfo,
@@ -190,11 +190,11 @@ fn collect_clause_filter_dims(
     mode: u32,
     clause: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    let conjs = u64_ptr::<c_void>(native_ast::implicit(clause.cast())?);
+    let conjs = u64_ptr::<sift_abi::PgNode>(native_ast::implicit(clause.cast())?);
     for i in 0..list_len(conjs.cast_const().cast())? {
         let mut c = list_nth(conjs.cast_const().cast(), i)?;
         if native::operand_bool(15, c, 0, 0, ptr::null_mut())? {
-            let args = u64_ptr::<c_void>(native_ast::bool_args(c.cast()));
+            let args = u64_ptr::<sift_abi::PgNode>(native_ast::bool_args(c.cast()));
             for j in 0..list_len(args.cast_const().cast())? {
                 collect_clause_filter_dims(root, sh, mode, list_nth(args.cast_const().cast(), j)?)?;
             }
@@ -241,10 +241,10 @@ fn filter_dim_walk(
             return Ok(());
         }
         TAG_CASE_EXPR => {
-            let whens = u64_ptr::<c_void>(native_ast::case_arms(n.cast()));
+            let whens = u64_ptr::<sift_abi::PgNode>(native_ast::case_arms(n.cast()));
             for i in 0..list_len(whens.cast_const().cast())? {
                 let w = list_nth(whens.cast_const().cast(), i)?;
-                let ex = u64_ptr::<c_void>(native_ast::when_expr(w.cast()));
+                let ex = u64_ptr::<sift_abi::PgNode>(native_ast::when_expr(w.cast()));
                 collect_clause_filter_dims(root, sh, SAGG_TEST_BOOL_EXPR, ex.cast())?;
             }
         }
@@ -321,8 +321,8 @@ fn split_walk(
     }
     match node_tag(n)? {
         TAG_CASE_EXPR => {
-            let def = u64_ptr::<c_void>(native_ast::case_default(n.cast()));
-            let whens = u64_ptr::<c_void>(native_ast::case_arms(n.cast()));
+            let def = u64_ptr::<sift_abi::PgNode>(native_ast::case_default(n.cast()));
+            let whens = u64_ptr::<sift_abi::PgNode>(native_ast::case_arms(n.cast()));
             let mut consts = def.is_null() || node_tag(def.cast_const().cast())? == TAG_CONST;
             for i in 0..list_len(whens.cast_const().cast())? {
                 let res = u64_ptr::<c_void>(native_ast::when_result(
@@ -437,7 +437,7 @@ pub(crate) fn split_else_impl(
     sx: &CSiftAggExistsSplit,
 ) -> Result<*const sift_abi::PgNode, SiftError> {
     let cx = sx.cx;
-    let def = u64_ptr::<c_void>(native_ast::case_default(cx.cast()));
+    let def = u64_ptr::<sift_abi::PgNode>(native_ast::case_default(cx.cast()));
     if !def.is_null() {
         return Ok(def.cast_const().cast());
     }
@@ -456,12 +456,12 @@ pub unsafe fn sift_agg_exists_split_else(
 ) -> *const sift_abi::PgNode {
     ile_pg_entry!(ptr::null(), { split_else_impl(unsafe { &*(sx) }) })
 }
-pub unsafe extern "C" fn sift_agg_exists_split_values(
+pub unsafe fn sift_agg_exists_split_values(
     sx: *const CSiftAggExistsSplit,
-) -> *mut sift_abi::PgNode {
-    ile_pg_entry!(ptr::null_mut(), {
+) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+    {
         let cx = unsafe { (*sx).cx };
-        let whens = u64_ptr::<c_void>(native_ast::case_arms(cx.cast()));
+        let whens = u64_ptr::<sift_abi::PgNode>(native_ast::case_arms(cx.cast()));
         let mut out: *mut sift_abi::PgNode = ptr::null_mut();
         for i in 0..list_len(whens.cast_const().cast())? {
             let res =
@@ -470,7 +470,7 @@ pub unsafe extern "C" fn sift_agg_exists_split_values(
         }
         let el = split_else_impl(unsafe { &*(sx) })?;
         native::operand_ptr(8, out, el.cast_mut(), 0, ptr::null_mut())
-    })
+    }
 }
 fn no_subplans(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     if n.is_null() {
@@ -543,7 +543,7 @@ fn case_late(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
                 late |= native_ast::subplans((native_ast::case_arg(ex.cast())) as *const _)? != 0
                     || native_ast::subplans((native_ast::case_default(ex.cast())) as *const _)?
                         != 0;
-                let whens = u64_ptr::<c_void>(native_ast::case_arms(ex.cast()));
+                let whens = u64_ptr::<sift_abi::PgNode>(native_ast::case_arms(ex.cast()));
                 for j in 0..list_len(whens.cast_const().cast())? {
                     let w = list_nth(whens.cast_const().cast(), j)?;
                     late |= (j > 0
@@ -554,7 +554,7 @@ fn case_late(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
                 }
             }
             TAG_COALESCE => {
-                let cargs = u64_ptr::<c_void>(native_ast::coalesce_args(ex.cast()));
+                let cargs = u64_ptr::<sift_abi::PgNode>(native_ast::coalesce_args(ex.cast()));
                 for j in 1..list_len(cargs.cast_const().cast())? {
                     late |= native_ast::subplans(
                         (list_nth(cargs.cast_const().cast(), j)?) as *const _,
@@ -568,21 +568,21 @@ fn case_late(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     }
     Ok(late)
 }
-pub unsafe extern "C" fn sift_agg_exists_filters_late(
+pub unsafe fn sift_agg_exists_filters_late(
     filters: *const sift_abi::PgNode,
     exprs: *mut PgList,
-) -> bool {
-    ile_pg_entry!(true, {
+) -> Result<bool, sift_host::SiftError> {
+    {
         Ok(native_ast::subplans(filters.cast())? != 0
             && (raises_beside_exists(exprs.cast())? || case_late(exprs.cast())?))
-    })
+    }
 }
-pub unsafe extern "C" fn sift_agg_exists_join(
+pub unsafe fn sift_agg_exists_join(
     root: *mut sift_abi::HostPlannerInfo,
     sh: *mut CSiftAggJoinShape,
     ri: *mut sift_abi::PgNode,
-) -> bool {
-    ile_pg_entry!(false, {
+) -> Result<bool, sift_host::SiftError> {
+    {
         let mut trial = unsafe { *sh };
         trial.resid = crate::ile::pg::list_copy(trial.resid)?;
         let gq = native::checked_ptr(1, root.cast(), trial.fact as *mut _, ri, ptr::null_mut())?;
@@ -611,7 +611,7 @@ pub unsafe extern "C" fn sift_agg_exists_join(
         }
         unsafe { *sh = trial };
         Ok(true)
-    })
+    }
 }
 pub unsafe fn sift_agg_exists_subplan(clause: *const sift_abi::PgNode) -> *const sift_abi::PgNode {
     ile_pg_entry!(ptr::null(), { exists_subplan_impl(clause) })

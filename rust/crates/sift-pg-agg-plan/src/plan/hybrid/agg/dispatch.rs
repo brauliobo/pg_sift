@@ -339,11 +339,11 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         }
                         let _ = pg::switch(old);
                         let nblocks = (io_out.0 & 0xffff_ffff) as u32;
-                        let nworkers = (io_out.0 >> 32) as c_int;
+                        let nworkers = (io_out.0 >> 32) as i32;
                         let (step, units) = hybrid_par_plan_units(nblocks, nworkers, SIFT_SB_PAGES);
                         let budget = hybrid_par_chunk_budget(HybridParChunkBudgetArgs {
                             groups_est: io_f[0],
-                            naggs: (io_out.1 & 0xffff_ffff) as c_int,
+                            naggs: (io_out.1 & 0xffff_ffff) as i32,
                             rec_hdr_sz: io_f[1] as usize,
                             acc_sz: io_f[2] as usize,
                             nparticipants: nworkers + 1,
@@ -363,16 +363,16 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         }
                         let old2 = pg::switch(mcx);
                         let mut fio_f: [f64; 4] = [budget, 0.0, 0.0, 0.0];
-                        let fio_out = exec::parallel_initialize(exec::ParallelInitializeArgs {
-                            a0: sh,
-                            a1: pcxt,
-                            a2: spec,
-                            a3: io_out.3,
-                            a4: dir_buf as usize as *mut sift_abi::PgNode,
-                            a5: dir_len as u64,
-                            i2: mem::size_of::<CHybridParHdr>() as i64,
-                            f: &mut fio_f,
-                        })?;
+                        let fio_out = exec::parallel_initialize(
+                            sh,
+                            pcxt,
+                            spec,
+                            io_out.3,
+                            dir_buf as usize as *mut sift_abi::PgNode,
+                            dir_len as u64,
+                            mem::size_of::<CHybridParHdr>() as i64,
+                            &mut fio_f,
+                        )?;
                         let _ = pg::switch(old2);
                         r.out[0] = fio_out;
                     }

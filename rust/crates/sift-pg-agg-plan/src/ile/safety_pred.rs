@@ -15,7 +15,7 @@ use crate::ile::pg::{
 };
 use crate::ile_pg_entry;
 use crate::plan::join::pg::u64_p;
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::PgList;
 use sift_abi::PgNode;
@@ -189,7 +189,7 @@ pub unsafe fn agg_query_has_outer_refs(q: *const sift_abi::PgNode) -> bool {
 pub(crate) fn planned_query_has_outer_refs_impl(
     root: *mut sift_abi::HostPlannerInfo,
 ) -> Result<bool, SiftError> {
-    let parse = u64_ptr::<c_void>(fields::planner(root.cast())[1]);
+    let parse = u64_ptr::<sift_abi::PgNode>(fields::planner(root.cast())[1]);
     outer_refs_impl(root, 0, parse.cast_const().cast(), true)
 }
 pub unsafe fn agg_planned_query_has_outer_refs(root: *mut sift_abi::HostPlannerInfo) -> bool {
@@ -426,29 +426,16 @@ fn with_raise_walk<R>(f: impl FnOnce(&mut RaiseWalk) -> R) -> R {
     res
 }
 
-struct RunRaisesArgs<'a0, 'a1> {
+fn run_raises(
     inits: *mut sift_abi::PgNode,
     planned: *mut sift_abi::PgNode,
     glob: *mut sift_abi::PgNode,
     quals: *mut sift_abi::PgNode,
-    queries: &'a0 [u64],
-    quiet_ctes: &'a1 [u64],
+    queries: &[u64],
+    quiet_ctes: &[u64],
     base_queries: usize,
     flags: u32,
     node: *const sift_abi::PgNode,
-}
-fn run_raises(
-    RunRaisesArgs {
-        inits,
-        planned,
-        glob,
-        quals,
-        queries,
-        quiet_ctes,
-        base_queries,
-        flags,
-        node,
-    }: RunRaisesArgs<'_, '_>,
 ) -> Result<bool, SiftError> {
     if node_trivially_safe(node) {
         return Ok(false);
@@ -481,35 +468,35 @@ pub fn query_expr_may_raise_impl(
     q: *mut sift_abi::PgNode,
     n: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let jt = u64_ptr::<c_void>(fields::query((q).cast())[3]);
+    let jt = u64_ptr::<sift_abi::PgNode>(fields::query((q).cast())[3]);
     let iq = inner_quals_impl(jt.cast())?;
-    run_raises(RunRaisesArgs {
-        inits: ptr::null_mut(),
-        planned: ptr::null_mut(),
-        glob: ptr::null_mut(),
-        quals: iq,
-        queries: &[ptr_u64(q)],
-        quiet_ctes: &[],
-        base_queries: 1,
-        flags: 0,
-        node: n,
-    })
+    run_raises(
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        iq,
+        &[ptr_u64(q)],
+        &[],
+        1,
+        0,
+        n,
+    )
 }
 pub fn query_qual_may_raise_impl(
     q: *mut sift_abi::PgNode,
     n: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    run_raises(RunRaisesArgs {
-        inits: ptr::null_mut(),
-        planned: ptr::null_mut(),
-        glob: ptr::null_mut(),
-        quals: ptr::null_mut(),
-        queries: &[ptr_u64(q)],
-        quiet_ctes: &[],
-        base_queries: 0,
-        flags: 0,
-        node: n,
-    })
+    run_raises(
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        &[ptr_u64(q)],
+        &[],
+        0,
+        0,
+        n,
+    )
 }
 pub(crate) fn cte_body_expr_may_raise_stack_impl(
     ptf: *const PgList,
@@ -522,7 +509,7 @@ pub(crate) fn cte_body_expr_may_raise_stack_impl(
     let ptf_sl = crate::plan::host::client::ptr_list_slice(ptf.cast());
     let qc_sl = crate::plan::host::client::ptr_list_slice(qc.cast());
     let quals = if uq && !iq && !body.is_null() {
-        let jt = u64_ptr::<c_void>(fields::query((body).cast())[3]);
+        let jt = u64_ptr::<sift_abi::PgNode>(fields::query((body).cast())[3]);
         inner_quals_impl(jt.cast())?
     } else {
         ptr::null_mut()
@@ -546,17 +533,17 @@ pub(crate) fn cte_body_expr_may_raise_stack_impl(
         &heap
     };
     let bq = qs.len() + usize::from(iq);
-    run_raises(RunRaisesArgs {
-        inits: ptr::null_mut(),
-        planned: ptr::null_mut(),
-        glob: ptr::null_mut(),
+    run_raises(
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
         quals,
-        queries: qs,
-        quiet_ctes: qc_sl,
-        base_queries: bq,
-        flags: 0,
-        node: n,
-    })
+        qs,
+        qc_sl,
+        bq,
+        0,
+        n,
+    )
 }
 pub fn planned_expr_may_raise_after_impl(
     root: *mut sift_abi::HostPlannerInfo,
@@ -564,17 +551,17 @@ pub fn planned_expr_may_raise_after_impl(
     q: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let rw = fields::planner((root).cast());
-    run_raises(RunRaisesArgs {
-        inits: root.cast(),
-        planned: root.cast(),
-        glob: u64_ptr(rw[2]),
-        quals: q,
-        queries: &[rw[1]],
-        quiet_ctes: &[],
-        base_queries: 1,
-        flags: 0,
-        node: n,
-    })
+    run_raises(
+        root.cast(),
+        root.cast(),
+        u64_ptr(rw[2]),
+        q,
+        &[rw[1]],
+        &[],
+        1,
+        0,
+        n,
+    )
 }
 pub unsafe fn agg_planned_expr_may_raise_after(
     root: *mut sift_abi::HostPlannerInfo,
@@ -588,7 +575,7 @@ pub fn planned_expr_may_raise_impl(
     n: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let parse = fields::planner((root).cast())[1] as usize as *mut PgNode;
-    let q = u64_ptr::<c_void>(native_ast::quals(parse.cast_const()));
+    let q = u64_ptr::<sift_abi::PgNode>(native_ast::quals(parse.cast_const()));
     planned_expr_may_raise_after_impl(root, n, q.cast())
 }
 #[unsafe(no_mangle)]
@@ -611,17 +598,17 @@ pub(crate) fn planned_virtual_expr_may_raise_after_impl(
         qbuf[0] = rw[1];
         (&qbuf, u64_ptr(rw[2]))
     };
-    run_raises(RunRaisesArgs {
-        inits: root.cast(),
-        planned: root.cast(),
+    run_raises(
+        root.cast(),
+        root.cast(),
         glob,
-        quals: q,
-        queries: qs,
-        quiet_ctes: &[],
-        base_queries: 1,
-        flags: RAISE_VIRTUAL_TOP,
-        node: n,
-    })
+        q,
+        qs,
+        &[],
+        1,
+        RAISE_VIRTUAL_TOP,
+        n,
+    )
 }
 pub unsafe fn agg_planned_virtual_expr_may_raise_after(
     root: *mut sift_abi::HostPlannerInfo,
@@ -646,17 +633,17 @@ pub(crate) fn planned_virtual_opt_impl(
         (&qbuf, u64_ptr(rw[2]))
     };
     let fl = RAISE_VIRTUAL_TOP | if ib { RAISE_IGNORE_BC_TRUNC } else { 0 };
-    run_raises(RunRaisesArgs {
-        inits: root.cast(),
-        planned: root.cast(),
+    run_raises(
+        root.cast(),
+        root.cast(),
         glob,
-        quals: ptr::null_mut(),
-        queries: qs,
-        quiet_ctes: &[],
-        base_queries: 0,
-        flags: fl,
-        node: n,
-    })
+        ptr::null_mut(),
+        qs,
+        &[],
+        0,
+        fl,
+        n,
+    )
 }
 pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_opt(
     root: *mut sift_abi::HostPlannerInfo,
@@ -665,29 +652,29 @@ pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise_opt(
 ) -> bool {
     ile_pg_entry!(true, { planned_virtual_opt_impl(root, n, ib) })
 }
-pub unsafe extern "C" fn agg_planned_virtual_expr_may_raise(
+pub unsafe fn agg_planned_virtual_expr_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
     n: *mut sift_abi::PgNode,
-) -> bool {
-    ile_pg_entry!(true, { planned_virtual_opt_impl(root, n, false) })
+) -> Result<bool, sift_host::SiftError> {
+    planned_virtual_opt_impl(root, n, false)
 }
-pub unsafe extern "C" fn agg_query_dropped_may_raise(
+pub unsafe fn agg_query_dropped_may_raise(
     q: *mut sift_abi::PgNode,
     n: *mut sift_abi::PgNode,
-) -> bool {
-    ile_pg_entry!(true, {
-        run_raises(RunRaisesArgs {
-            inits: ptr::null_mut(),
-            planned: ptr::null_mut(),
-            glob: ptr::null_mut(),
-            quals: ptr::null_mut(),
-            queries: &[ptr_u64(q)],
-            quiet_ctes: &[],
-            base_queries: 0,
-            flags: RAISE_UNRUN | RAISE_UNPLANNED,
-            node: n,
-        })
-    })
+) -> Result<bool, sift_host::SiftError> {
+    {
+        run_raises(
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &[ptr_u64(q)],
+            &[],
+            0,
+            RAISE_UNRUN | RAISE_UNPLANNED,
+            n,
+        )
+    }
 }
 pub fn agg_planned_dim_may_raise(
     root: *mut sift_abi::HostPlannerInfo,
@@ -700,33 +687,33 @@ pub(crate) fn planned_dim_may_raise_impl(
     n: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let rw = fields::planner((root).cast());
-    run_raises(RunRaisesArgs {
-        inits: root.cast(),
-        planned: root.cast(),
-        glob: u64_ptr(rw[2]),
-        quals: ptr::null_mut(),
-        queries: &[rw[1]],
-        quiet_ctes: &[],
-        base_queries: 0,
-        flags: RAISE_UNRUN,
-        node: n,
-    })
+    run_raises(
+        root.cast(),
+        root.cast(),
+        u64_ptr(rw[2]),
+        ptr::null_mut(),
+        &[rw[1]],
+        &[],
+        0,
+        RAISE_UNRUN,
+        n,
+    )
 }
 pub fn planned_query_may_raise_impl(
     root: *mut sift_abi::HostPlannerInfo,
 ) -> Result<bool, SiftError> {
     let rw = fields::planner((root).cast());
-    run_raises(RunRaisesArgs {
-        inits: root.cast(),
-        planned: root.cast(),
-        glob: u64_ptr(rw[2]),
-        quals: ptr::null_mut(),
-        queries: &[],
-        quiet_ctes: &[],
-        base_queries: 1,
-        flags: RAISE_UNRUN | RAISE_ROOT_QUALS,
-        node: u64_ptr(rw[1]),
-    })
+    run_raises(
+        root.cast(),
+        root.cast(),
+        u64_ptr(rw[2]),
+        ptr::null_mut(),
+        &[],
+        &[],
+        1,
+        RAISE_UNRUN | RAISE_ROOT_QUALS,
+        u64_ptr(rw[1]),
+    )
 }
 pub unsafe extern "C" fn agg_planned_query_may_raise(root: *mut sift_abi::HostPlannerInfo) -> bool {
     ile_pg_entry!(true, { planned_query_may_raise_impl(root) })
@@ -747,40 +734,42 @@ fn aggs_rwalk(n: *mut sift_abi::PgNode, q: *mut sift_abi::PgNode) -> Result<bool
 }
 pub(crate) fn query_aggs_may_raise_impl(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let tl = pg_fields::targets(q.cast());
-    let hq = u64_ptr::<c_void>(fields::query(q.cast())[5]);
+    let hq = u64_ptr::<sift_abi::PgNode>(fields::query(q.cast())[5]);
     Ok(aggs_rwalk(tl, q)? || aggs_rwalk(hq.cast(), q)?)
 }
-pub unsafe extern "C" fn agg_query_aggs_may_raise(q: *mut sift_abi::PgNode) -> bool {
-    ile_pg_entry!(true, { query_aggs_may_raise_impl(q) })
+pub unsafe fn agg_query_aggs_may_raise(
+    q: *mut sift_abi::PgNode,
+) -> Result<bool, sift_host::SiftError> {
+    query_aggs_may_raise_impl(q)
 }
 pub fn node_may_raise_impl(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    run_raises(RunRaisesArgs {
-        inits: ptr::null_mut(),
-        planned: ptr::null_mut(),
-        glob: ptr::null_mut(),
-        quals: ptr::null_mut(),
-        queries: &[],
-        quiet_ctes: &[],
-        base_queries: 0,
-        flags: 0,
-        node: n,
-    })
+    run_raises(
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        &[],
+        &[],
+        0,
+        0,
+        n,
+    )
 }
 pub unsafe extern "C" fn agg_node_may_raise(n: *mut sift_abi::PgNode) -> bool {
     ile_pg_entry!(true, { node_may_raise_impl(n) })
 }
 fn run_node_raises(flags: u32, node: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    run_raises(RunRaisesArgs {
-        inits: ptr::null_mut(),
-        planned: ptr::null_mut(),
-        glob: ptr::null_mut(),
-        quals: ptr::null_mut(),
-        queries: &[],
-        quiet_ctes: &[],
-        base_queries: 0,
+    run_raises(
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        &[],
+        &[],
+        0,
         flags,
         node,
-    })
+    )
 }
 pub unsafe extern "C" fn agg_unplanned_node_may_raise(n: *mut sift_abi::PgNode) -> bool {
     ile_pg_entry!(true, { run_node_raises(RAISE_UNPLANNED, n) })
@@ -800,17 +789,17 @@ pub(crate) fn cte_query_may_raise_except_impl(
     qc: *const PgList,
 ) -> Result<bool, SiftError> {
     let qc_sl = crate::plan::host::client::ptr_list_slice(qc.cast());
-    run_raises(RunRaisesArgs {
-        inits: ptr::null_mut(),
-        planned: ptr::null_mut(),
-        glob: ptr::null_mut(),
-        quals: ptr::null_mut(),
-        queries: &[],
-        quiet_ctes: qc_sl,
-        base_queries: 0,
-        flags: RAISE_OUTER_CTES,
-        node: n,
-    })
+    run_raises(
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        ptr::null_mut(),
+        &[],
+        qc_sl,
+        0,
+        RAISE_OUTER_CTES,
+        n,
+    )
 }
 pub fn planned_support_call_may_raise_impl(
     root: *mut sift_abi::HostPlannerInfo,
@@ -859,8 +848,9 @@ fn sp_runs_at_start(
     sp: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let glob = fields::planner((root).cast())[2];
-    let subroots =
-        u64_ptr::<c_void>(fields::global((glob as usize as *const sift_abi::PgNode).cast())[0]);
+    let subroots = u64_ptr::<sift_abi::PgNode>(
+        fields::global((glob as usize as *const sift_abi::PgNode).cast())[0],
+    );
     let plan_id = fields::subplan((sp).cast())[0] as i32;
     if plan_id < 1 || plan_id > list_len(subroots.cast_const().cast())? {
         return Ok(false);
@@ -907,10 +897,11 @@ pub fn initplan_ok_impl(
     }
     if kind == EXPR_SUBLINK {
         let glob = fields::planner((root).cast())[2];
-        let subroots =
-            u64_ptr::<c_void>(fields::global((glob as usize as *const sift_abi::PgNode).cast())[0]);
+        let subroots = u64_ptr::<sift_abi::PgNode>(
+            fields::global((glob as usize as *const sift_abi::PgNode).cast())[0],
+        );
         let sub = list_nth(subroots.cast_const().cast(), (w[0] as i32) - 1)?;
-        let sparse = u64_ptr::<c_void>(fields::planner((sub).cast())[1]);
+        let sparse = u64_ptr::<sift_abi::PgNode>(fields::planner((sub).cast())[1]);
         return super::keys_src::query_one_row_at_most_impl(sparse.cast_const().cast());
     }
     Ok(false)

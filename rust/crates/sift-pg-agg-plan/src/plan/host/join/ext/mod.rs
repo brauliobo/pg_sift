@@ -420,7 +420,7 @@ pub fn piped_keeps_fact(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(u64::from(cols_api::piped_keeps_fact_rs(a)?))
 }
 pub fn ext_new() -> Result<*mut PgNode, SiftError> {
-    Ok(invoke::ptr(sift_agg_ext_new as *mut PgNode)?)
+    Ok(unsafe { sift_agg_ext_new() }?.cast())
 }
 pub fn aggregate_class(a: u64, c: u64) -> Result<[u64; 4], SiftError> {
     if c == 0 {
@@ -651,16 +651,18 @@ pub fn dim_path(
     value3: *mut PgNode,
     value4: *mut PgNode,
 ) -> Result<*mut PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_ptr_u32_int_ptr_ptr(
-        sift_agg_dim_path as *mut PgNode,
-        a,
-        b,
-        value0,
-        value1,
-        value2,
-        value3,
-        value4,
-    )?)
+    Ok(unsafe {
+        sift_agg_dim_path(
+            (a).cast(),
+            (b).cast_const().cast(),
+            (value0).cast(),
+            (value1) as u32,
+            (value2) as i32,
+            (value3).cast_const().cast(),
+            (value4).cast_const().cast(),
+        )
+    }
+    .map(|p| p.cast::<sift_abi::PgNode>())?)
 }
 pub fn dim_project_pexprs(
     a: *mut PgNode,
@@ -687,19 +689,17 @@ pub fn lateral_join_dim(
     // SAFETY: `sh` is a live `CSiftAggJoinShape` from the caller.
     let nd = unsafe { (*sh).nd };
     Ok(u64::from(crate::ile::lat_plan::lateral_join_dim_impl(
-        crate::ile::lat_plan::LateralJoinDimImplArgs {
-            root: a.cast(),
-            home: a,
-            map: ptr::null(),
-            lateral: b,
-            relid: value0 as u32,
-            sh,
-            at: value2 as i32,
-            check_raise: false,
-            sp: ptr::null(),
-            outer_resid_len: 0,
-            ndims: nd,
-        },
+        a.cast(),
+        a,
+        ptr::null(),
+        b,
+        value0 as u32,
+        sh,
+        value2 as i32,
+        false,
+        ptr::null(),
+        0,
+        nd,
     )?))
 }
 pub fn dim_join_paths(
@@ -709,14 +709,16 @@ pub fn dim_join_paths(
     value1: *mut PgNode,
     value2: u64,
 ) -> Result<*mut PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_ptr_ptr_bool(
-        sift_agg_dim_join_paths as *mut PgNode,
-        a,
-        b,
-        value0,
-        value1,
-        value2,
-    )?)
+    Ok(unsafe {
+        sift_agg_dim_join_paths(
+            (a).cast(),
+            (b).cast(),
+            (value0).cast(),
+            (value1).cast(),
+            (value2) != 0,
+        )
+    }
+    .map(|p| p.cast::<sift_abi::PgNode>())?)
 }
 pub fn is_lateral_arm_case(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr_ptr(

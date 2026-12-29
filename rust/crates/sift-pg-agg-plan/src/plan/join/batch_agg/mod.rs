@@ -211,7 +211,7 @@ fn expr_resolvable(target: u64, n: u64) -> Result<bool, SiftError> {
         target,
         ok: true,
     };
-    cb_walk_vars_in_target((&raw mut vc).cast::<c_void>().cast(), n)?;
+    cb_walk_vars_in_target((&raw mut vc).cast(), n)?;
     Ok(vc.ok)
 }
 struct BaggPlanItem {
@@ -524,17 +524,17 @@ pub extern "C" fn sift_agg_batch_agg_paths(
             bp.keys as usize as *mut sift_abi::PgNode,
             ip1[0],
         )?);
-        let (startup, total) = bagg_plan_costs(sift_planner::join::batch_agg::BaggPlanCostsArgs {
-            in_total_cost: f64::from_bits(ip1[2]),
-            cpu_operator_cost: gucs.cpu_operator_cost,
-            cpu_tuple_cost: gucs.cpu_tuple_cost,
-            nkeys: list_len(bp.keys as usize as *mut sift_abi::PgList)? as i32,
-            naggs: bp.aggs.len() as i32,
+        let (startup, total) = bagg_plan_costs(
+            f64::from_bits(ip1[2]),
+            gucs.cpu_operator_cost,
+            gucs.cpu_tuple_cost,
+            list_len(bp.keys as usize as *mut sift_abi::PgList)? as i32,
+            bp.aggs.len() as i32,
             in_ncols,
             in_rows,
-            direct_rows: batch_path_rows(in_path)?,
+            batch_path_rows(in_path)?,
             groups,
-        });
+        );
         let priv_l = list_make_ptrs(&[
             scan_tlist,
             bp.keys,

@@ -382,12 +382,12 @@ pub unsafe extern "C" fn sift_agg_star_attr_pushes(
             let isin = build_intersect_in(r, &mut pushes)?;
 
             Ok(star_leaves::intersect_pushes(
-                (&raw const isin).cast_mut().cast::<c_void>().cast(),
+                (&raw const isin).cast_mut().cast(),
                 1 as *mut sift_abi::PgNode,
-                att.cast::<c_void>().cast(),
-                xdim.cast::<c_void>().cast(),
-                dim.cast::<c_void>().cast(),
-                key.cast::<c_void>().cast(),
+                att.cast(),
+                xdim.cast(),
+                dim.cast(),
+                key.cast(),
                 push as usize as i64,
             )? as c_int)
         })

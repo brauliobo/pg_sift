@@ -43,30 +43,16 @@ sift_pg_base::pg_status! {
     fn sift_rank_rescan_child(node: *mut sift_abi::PgNode);
     fn sift_rank_explain_keys(node: *mut sift_abi::PgNode, ancestors: *mut sift_abi::PgList, es: *mut PgExplainState, analyze: *mut bool, text: *mut bool);
 }
-#[derive(Debug)]
-pub struct SiftRsRankNewArgs<'a0> {
-    pub pcxt: *mut sift_abi::PgNode,
-    pub cxt: *mut sift_abi::HostMemCtx,
-    pub tupcxt: *mut sift_abi::PgNode,
-    pub rowcxt: *mut sift_abi::PgNode,
-    pub desc: *mut sift_abi::PgTupleDesc,
-    pub child: *mut sift_abi::PgNode,
-    pub scan_slot: *mut sift_abi::PgNode,
-    pub random: bool,
-    pub keys_init: &'a0 [CRankKeyInit],
-}
 pub unsafe fn sift_rs_rank_new(
-    SiftRsRankNewArgs {
-        pcxt,
-        cxt,
-        tupcxt,
-        rowcxt,
-        desc,
-        child,
-        scan_slot,
-        random,
-        keys_init,
-    }: SiftRsRankNewArgs<'_>,
+    pcxt: *mut sift_abi::PgNode,
+    cxt: *mut sift_abi::HostMemCtx,
+    tupcxt: *mut sift_abi::PgNode,
+    rowcxt: *mut sift_abi::PgNode,
+    desc: *mut sift_abi::PgTupleDesc,
+    child: *mut sift_abi::PgNode,
+    scan_slot: *mut sift_abi::PgNode,
+    random: bool,
+    keys_init: &[CRankKeyInit],
 ) -> *mut RankState {
     let init_slice = keys_init;
     let mut keys = Vec::with_capacity(init_slice.len());
@@ -312,17 +298,17 @@ pub unsafe extern "C" fn sift_tgv_rank_begin(
                 &mut inputs,
                 eb
             ));
-            let rs = sift_rs_rank_new(SiftRsRankNewArgs {
-                pcxt: inputs.parent.cast(),
-                cxt: inputs.context,
-                tupcxt: inputs.tuples.cast(),
-                rowcxt: inputs.row.cast(),
-                desc: inputs.desc,
-                child: inputs.child.cast(),
-                scan_slot: inputs.slot.cast(),
-                random: inputs.random,
-                keys_init: opt_slice(init.as_ptr(), inputs.nkeys as usize),
-            });
+            let rs = sift_rs_rank_new(
+                inputs.parent.cast(),
+                inputs.context,
+                inputs.tuples.cast(),
+                inputs.row.cast(),
+                inputs.desc,
+                inputs.child.cast(),
+                inputs.slot.cast(),
+                inputs.random,
+                opt_slice(init.as_ptr(), inputs.nkeys as usize),
+            );
             sift_rank_own(
                 node.cast(),
                 inputs.parent.cast(),
@@ -340,7 +326,7 @@ pub unsafe extern "C" fn sift_tgv_rank_exec(
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
             let forward = sift_rank_scan(node, &mut slot);
-            sift_rs_rank_exec(sift_rank_state(node).cast(), forward, eb)
+            sift_rs_rank_exec(sift_rank_state(node.cast()).cast(), forward, eb)
         });
     }
     slot.cast()
@@ -348,7 +334,7 @@ pub unsafe extern "C" fn sift_tgv_rank_exec(
 pub unsafe extern "C" fn sift_tgv_rank_end(node: *mut sift_abi::PgNode) {
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            sift_rs_rank_end_bsort(sift_rank_state(node).cast());
+            sift_rs_rank_end_bsort(sift_rank_state(node.cast()).cast());
             sift_rank_end_pg(node, eb)
         });
     }
@@ -360,7 +346,7 @@ pub unsafe extern "C" fn sift_tgv_rank_rescan(node: *mut sift_abi::PgNode) {
             st_try!(sift_rank_rescan_pg(node, &mut reuse, eb));
             let mut rewound = false;
             st_try!(sift_rs_rank_rescan(
-                sift_rank_state(node).cast(),
+                sift_rank_state(node.cast()).cast(),
                 reuse,
                 &mut rewound,
                 eb
@@ -407,7 +393,7 @@ unsafe fn rank_explain_inner(
             key_kind: [0; RANK_MAX_KEYS],
             key_nd: [0; RANK_MAX_KEYS],
         };
-        sift_rs_rank_explain_info(sift_rank_state(node).cast(), &mut info);
+        sift_rs_rank_explain_info(sift_rank_state(node.cast()).cast(), &mut info);
         if !analyze || !info.done {
             return SiftStatus::Ok;
         }

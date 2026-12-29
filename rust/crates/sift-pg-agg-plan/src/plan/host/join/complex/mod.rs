@@ -352,7 +352,7 @@ pub fn null_if_expression(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let e = pg::make_op(a, 16, 0, b, value1, 0, 0, 1)?;
     let g6 = snapshot::immutable_tags();
-    let tag = { g6.null_if as u32 };
+    let tag = g6.null_if as u32;
     unsafe { *e.cast::<u32>() = tag };
     fd_set(e, FD_OPEXPR_OPRESULTTYPE, value4);
     Ok(e)

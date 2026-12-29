@@ -107,31 +107,18 @@ pub struct LookupKeyCompileOut {
     pub dim: i32,
 }
 
-#[derive(Debug)]
-pub struct CompileLookupKeysArgs<'a0, 'a1, 'a2, 'a3> {
-    pub map_each: bool,
-    pub member_col: i32,
-    pub has_entity_month: bool,
-    pub has_dsets: bool,
-    pub dims: &'a0 [LayoutDimDesc],
-    pub in_keys: &'a1 [LookupKeyCompileIn],
-    pub dim_mask: &'a2 mut u32,
-    pub out_keys: &'a3 mut [LookupKeyCompileOut],
-}
 /// Compiles all lookup join keys against the scope layout (`lookup.c::sift_agg_scope_compile_lookups`).
 ///
 /// Updates `dim_mask` and fills `out_keys` (same length as `in_keys`).
 pub fn compile_lookup_keys(
-    CompileLookupKeysArgs {
-        map_each,
-        member_col,
-        has_entity_month,
-        has_dsets,
-        dims,
-        in_keys,
-        dim_mask,
-        out_keys,
-    }: CompileLookupKeysArgs<'_, '_, '_, '_>,
+    map_each: bool,
+    member_col: i32,
+    has_entity_month: bool,
+    has_dsets: bool,
+    dims: &[LayoutDimDesc],
+    in_keys: &[LookupKeyCompileIn],
+    dim_mask: &mut u32,
+    out_keys: &mut [LookupKeyCompileOut],
 ) -> bool {
     if out_keys.len() < in_keys.len() {
         return false;
@@ -177,45 +164,24 @@ pub fn compile_lookup_keys(
     true
 }
 
-#[derive(Debug)]
-pub struct FinalizeLookupsArgs<'a0, 'a1> {
-    pub nlookups: i32,
-    pub has_leaf: bool,
-    pub has_member: bool,
-    pub by_member: bool,
-    pub has_entity_month: bool,
-    pub has_dsets: bool,
-    pub key_given: bool,
-    pub key_array: bool,
-    pub by_key: bool,
-    pub nkey_rel_groups: i32,
-    pub by_month: bool,
-    pub month_grain: u8,
-    pub windows_whole_units: bool,
-    pub agg_kinds: &'a0 [u32],
-    pub agg_fclauses: &'a1 [i32],
-    pub has_keys_col: bool,
-}
 /// Validates finalized lookup joins (`lookup.c::sift_agg_scope_finalize_lookups`).
 pub fn finalize_lookups(
-    FinalizeLookupsArgs {
-        nlookups,
-        has_leaf,
-        has_member,
-        by_member,
-        has_entity_month,
-        has_dsets,
-        key_given,
-        key_array,
-        by_key,
-        nkey_rel_groups,
-        by_month,
-        month_grain,
-        windows_whole_units,
-        agg_kinds,
-        agg_fclauses,
-        has_keys_col,
-    }: FinalizeLookupsArgs<'_, '_>,
+    nlookups: i32,
+    has_leaf: bool,
+    has_member: bool,
+    by_member: bool,
+    has_entity_month: bool,
+    has_dsets: bool,
+    key_given: bool,
+    key_array: bool,
+    by_key: bool,
+    nkey_rel_groups: i32,
+    by_month: bool,
+    month_grain: u8,
+    windows_whole_units: bool,
+    agg_kinds: &[u32],
+    agg_fclauses: &[i32],
+    has_keys_col: bool,
 ) -> bool {
     if nlookups == 0 {
         return true;

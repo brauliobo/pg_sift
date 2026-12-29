@@ -1,6 +1,5 @@
 use super::bsort::{
-    CSiftBlockSort, SiftRsBsortBeginTupleArgs, sift_rs_bsort_begin_tuple, sift_rs_bsort_finish,
-    sift_rs_bsort_put_slot,
+    CSiftBlockSort, sift_rs_bsort_begin_tuple, sift_rs_bsort_finish, sift_rs_bsort_put_slot,
 };
 use super::rank_tail::{
     fallible_sort, rank_cmp_direct, rank_demote_varied, rank_direct_isnull, rank_direct_put,
@@ -500,20 +499,20 @@ unsafe fn rank_to_bsort(
         }
         let mut ts = ptr::null_mut();
         let budget = sift_apc_rank_work_mem_bytes() as u64;
-        check_status(sift_rs_bsort_begin_tuple(SiftRsBsortBeginTupleArgs {
-            parent: st.pcxt,
-            desc: st.desc,
-            nkeys: nkeys as i32,
-            attnos: atts.as_ptr(),
-            sortops: ops.as_ptr(),
-            collations: colls.as_ptr(),
-            nulls_first: nfs.as_ptr(),
+        check_status(sift_rs_bsort_begin_tuple(
+            st.pcxt,
+            st.desc,
+            nkeys as i32,
+            atts.as_ptr(),
+            ops.as_ptr(),
+            colls.as_ptr(),
+            nfs.as_ptr(),
             budget,
-            bound: -1,
-            random_access: st.random,
-            out: &mut ts,
+            -1,
+            st.random,
+            &mut ts,
             err,
-        }))?;
+        ))?;
         for &tup in st.tups.iter().take(st.nrows as usize) {
             sift_apc_rank_store_tuple(st.scan_slot.cast(), tup);
             let st_put = sift_rs_bsort_put_slot(ts, st.scan_slot.cast(), err);

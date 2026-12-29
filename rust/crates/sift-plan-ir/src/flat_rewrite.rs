@@ -185,41 +185,22 @@ pub enum SubselectDecorKind {
     CountZeroAgg,
 }
 
-#[derive(Debug)]
-pub struct ClassifySubselectArgs {
-    pub is_expr_sublink: bool,
-    pub is_exists_sublink: bool,
-    pub topk_limit_1: bool,
-    pub n_nonjunk_tlist: usize,
-    pub topk_ties_ok: bool,
-    pub one_table: bool,
-    pub has_group_clause: bool,
-    pub has_aggs: bool,
-    pub n_tlist: usize,
-    pub split_ties_ok: bool,
-    pub unique_lookup_ok: bool,
-    pub tlist_may_raise: bool,
-    pub null_on_empty_tlist: bool,
-    pub count_on_empty_tlist: bool,
-}
 /// Classifies `decor_subselect` from pre-extracted subquery properties.
 pub const fn classify_subselect(
-    ClassifySubselectArgs {
-        is_expr_sublink,
-        is_exists_sublink,
-        topk_limit_1,
-        n_nonjunk_tlist,
-        topk_ties_ok,
-        one_table,
-        has_group_clause,
-        has_aggs,
-        n_tlist,
-        split_ties_ok,
-        unique_lookup_ok,
-        tlist_may_raise,
-        null_on_empty_tlist,
-        count_on_empty_tlist,
-    }: ClassifySubselectArgs,
+    is_expr_sublink: bool,
+    is_exists_sublink: bool,
+    topk_limit_1: bool,
+    n_nonjunk_tlist: usize,
+    topk_ties_ok: bool,
+    one_table: bool,
+    has_group_clause: bool,
+    has_aggs: bool,
+    n_tlist: usize,
+    split_ties_ok: bool,
+    unique_lookup_ok: bool,
+    tlist_may_raise: bool,
+    null_on_empty_tlist: bool,
+    count_on_empty_tlist: bool,
 ) -> SubselectDecorKind {
     if is_expr_sublink && topk_limit_1 && n_nonjunk_tlist == 1 {
         return if topk_ties_ok {

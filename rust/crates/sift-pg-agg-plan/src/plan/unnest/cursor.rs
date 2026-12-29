@@ -5,9 +5,8 @@ pub use sift_pg_agg_exec::shared::plan::unnest_cursor::CSiftUnnestIn;
 use sift_planner::agg2::unnest_float_to_int;
 pub use sift_planner::unnest_exec::CSiftUnnestCursor;
 use sift_planner::unnest_exec::{
-    UnnestCountCodesArgs, UnnestExpandArgs, UnnestSemiArgs, UnnestWeightsArgs, unnest_any,
-    unnest_count_bits, unnest_count_codes, unnest_elem_mask, unnest_expand, unnest_int_cells,
-    unnest_semi, unnest_weights,
+    UnnestCountCodesArgs, unnest_any, unnest_count_bits, unnest_count_codes, unnest_elem_mask,
+    unnest_expand, unnest_int_cells, unnest_semi, unnest_weights,
 };
 #[derive(Copy, Clone)]
 struct UnnestSlices<'a> {
@@ -66,13 +65,11 @@ pub unsafe fn sift_unnest_expand(
         u.emask,
         u.poison,
         u.dvalid,
-        UnnestExpandArgs {
-            left: u.left,
-            cur: c,
-            parent_idx: pidx,
-            elem_idx: eidx,
-            fallback: fb,
-        },
+        u.left,
+        c,
+        pidx,
+        eidx,
+        fb,
     )
 }
 pub unsafe fn sift_unnest_any(
@@ -127,11 +124,9 @@ pub unsafe fn sift_unnest_weights(
         u.emask,
         u.poison,
         u.dvalid,
-        UnnestWeightsArgs {
-            left: u.left,
-            weight: wt,
-            fallback: fb,
-        },
+        u.left,
+        wt,
+        fb,
     )
 }
 pub unsafe fn sift_unnest_elem_mask(
@@ -240,10 +235,8 @@ pub unsafe fn sift_unnest_semi(
         u.emask,
         u.poison,
         u.dvalid,
-        UnnestSemiArgs {
-            hit_out: hout,
-            fallback: fb,
-        },
+        hout,
+        fb,
     )
 }
 pub unsafe fn sift_unnest_float_int(bits: c_int, f: f64, out: *mut i64) -> bool {

@@ -35,7 +35,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::handles::SiftScopeOps;
-use sift_scope_plan::plan_core::{ValidateSummaryTargetArgs, validate_summary_target};
+use sift_scope_plan::plan_core::validate_summary_target;
 use sift_scope_plan::scope_drivers::{
     ScopeCandidateHost, ScopeCompileMode, ScopePlanHost, drive_compile_relation, drive_upper_paths,
 };
@@ -212,32 +212,32 @@ pub unsafe fn sift_rs_scope_plan_validate_target_plan(p: *mut CScopePlan) -> boo
             return Ok(());
         };
         let (grain, kinds, fclauses, attnos) = extract_agg_target_vecs(plan);
-        if let Some(new_dm) = validate_summary_target(ValidateSummaryTargetArgs {
-            grouped_const: plan.spec.grouped_const,
-            key_given: plan.spec.key_given,
-            key_array: plan.spec.key_array,
-            by_key: plan.spec.by_key,
-            nkey_rel_groups: plan.spec.nkey_rel_groups,
-            by_month: plan.spec.by_month,
-            month_grain: grain,
-            nperiods: plan.spec.nperiods,
-            ndim_joins: plan.spec.ndim_joins,
-            by_member: plan.spec.by_member,
-            has_entity_month: plan.layout.has_entity_month,
-            has_dsets: plan.layout.has_dsets,
-            has_dim_usage: plan.spec.has_dim_usage,
-            member_rollup: plan.spec.member_rollup,
-            has_distinct_agg: plan.has_distinct_agg,
-            map_each: plan.spec.map_each,
-            nlookups: plan.spec.nlookups,
-            has_leaf: !plan.leaf.is_null(),
-            has_member_rel: plan.spec.has_member_rel,
-            has_cover_probe: plan.spec.has_cover_probe,
-            dim_mask_in: plan.spec.dim_mask,
-            agg_kinds: &kinds,
-            agg_fclauses: &fclauses,
-            agg_attnos: &attnos,
-        }) {
+        if let Some(new_dm) = validate_summary_target(
+            plan.spec.grouped_const,
+            plan.spec.key_given,
+            plan.spec.key_array,
+            plan.spec.by_key,
+            plan.spec.nkey_rel_groups,
+            plan.spec.by_month,
+            grain,
+            plan.spec.nperiods,
+            plan.spec.ndim_joins,
+            plan.spec.by_member,
+            plan.layout.has_entity_month,
+            plan.layout.has_dsets,
+            plan.spec.has_dim_usage,
+            plan.spec.member_rollup,
+            plan.has_distinct_agg,
+            plan.spec.map_each,
+            plan.spec.nlookups,
+            !plan.leaf.is_null(),
+            plan.spec.has_member_rel,
+            plan.spec.has_cover_probe,
+            plan.spec.dim_mask,
+            &kinds,
+            &fclauses,
+            &attnos,
+        ) {
             plan.spec.dim_mask = new_dm;
             ok = true;
         }

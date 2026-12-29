@@ -101,11 +101,7 @@ pub fn unsafe_relation(
 ) -> Result<u64, SiftError> {
     let hit = crate::ile::safety::query_has_rls_root_impl(root)?
         || !crate::ile::safety::rel_security_ok_impl(root, rel)?
-        || invoke::bool_ptr_u32(
-            sift_agg_reads_other_score as *mut sift_abi::PgNode,
-            root.cast(),
-            relid,
-        )? != 0;
+        || unsafe { sift_agg_reads_other_score(root.cast(), (relid) as u32) }.map(u64::from)? != 0;
     Ok(u64::from(hit))
 }
 pub fn stored_source(
@@ -614,28 +610,15 @@ pub fn json_column(
         leaf: lf,
     })
 }
-#[derive(Debug)]
-pub struct WriteCardQueryArgs {
-    pub output: *mut sift_abi::PgNode,
-    pub preds: *mut sift_abi::PgNode,
-    pub values: *mut sift_abi::PgNode,
-    pub rest: *mut sift_abi::PgNode,
-    pub equalities: *mut sift_abi::PgNode,
-    pub offsets: *mut sift_abi::PgNode,
-    pub count: u64,
-    pub length: u64,
-}
 pub fn write_card_query(
-    WriteCardQueryArgs {
-        output,
-        preds,
-        values,
-        rest,
-        equalities,
-        offsets,
-        count,
-        length,
-    }: WriteCardQueryArgs,
+    output: *mut sift_abi::PgNode,
+    preds: *mut sift_abi::PgNode,
+    values: *mut sift_abi::PgNode,
+    rest: *mut sift_abi::PgNode,
+    equalities: *mut sift_abi::PgNode,
+    offsets: *mut sift_abi::PgNode,
+    count: u64,
+    length: u64,
 ) -> Result<(), SiftError> {
     let mut ap = crate::plan::host::operations::ApPlanHooks::default();
     pack!(ap, p = [output, preds, values, rest, equalities, offsets]);
@@ -679,9 +662,6 @@ pub fn relation_cardinality(relid: u64, is_table: u64) -> Result<*mut sift_abi::
     )?)
 }
 fn unique_bound(rel: *mut sift_abi::HostRelOptInfo, rows: &mut u32) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr(
-        sift_agg_rel_unique_in_bound as *mut sift_abi::PgNode,
-        rel.cast(),
-        ptr::from_mut(rows).cast(),
-    )
+    unsafe { sift_agg_rel_unique_in_bound((rel).cast_const().cast(), (ptr::from_mut(rows)).cast()) }
+        .map(u64::from)
 }

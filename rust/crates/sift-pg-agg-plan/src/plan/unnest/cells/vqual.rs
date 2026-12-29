@@ -28,8 +28,7 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host_plan::{agg_node_may_raise, elem_where_may_raise, pgexpr_item};
 use crate::plan::unnest::month_shift::{
-    MonthExprJexprInnerArgs, month_expr_derive_inner, month_expr_jexpr_inner,
-    month_invariant_derive_inner,
+    month_expr_derive_inner, month_expr_jexpr_inner, month_invariant_derive_inner,
 };
 use crate::plan::unnest::test_eval::elem_eval_cols_inner;
 use core::ffi::c_int;
@@ -349,16 +348,16 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
         if !spec.ext.is_null() {
             let jexpr = (*spec.ext).jexpr;
             for i in 0..list_len(jexpr.cast())? {
-                if month_expr_jexpr_inner(MonthExprJexprInnerArgs {
+                if month_expr_jexpr_inner(
                     spec_ptr,
-                    jexpr_idx: i,
+                    i,
                     rdim,
-                    check_iv_bound: true,
-                    unit_out: ptr::null_mut(),
-                    date_rcol_out: ptr::null_mut(),
-                    iv_pay_out: ptr::null_mut(),
-                    const_iv_out: ptr::null_mut(),
-                })? {
+                    true,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                )? {
                     continue;
                 }
                 if !cells_pgexpr_ok_inner(list_nth(jexpr.cast(), i)?)? {
@@ -456,16 +455,16 @@ pub unsafe fn elem_cells_ok_f2_inner(
                 let jlen = list_len((*spec.ext).jexpr.cast())?;
                 if k.slot < 0 || k.slot >= jlen {
                     ok = false;
-                } else if month_expr_jexpr_inner(MonthExprJexprInnerArgs {
+                } else if month_expr_jexpr_inner(
                     spec_ptr,
-                    jexpr_idx: k.slot,
+                    k.slot,
                     rdim,
-                    check_iv_bound: true,
-                    unit_out: ptr::null_mut(),
-                    date_rcol_out: ptr::null_mut(),
-                    iv_pay_out: ptr::null_mut(),
-                    const_iv_out: ptr::null_mut(),
-                })? {
+                    true,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                )? {
                     ok = !has_month;
                     has_month = true;
                     jexpr_ok[k.slot as usize] = true;

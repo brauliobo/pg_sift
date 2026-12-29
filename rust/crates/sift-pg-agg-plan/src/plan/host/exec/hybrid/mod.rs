@@ -601,12 +601,12 @@ pub(crate) fn build_scan_keys(
         (&raw mut rt).cast(),
         (&raw mut nrt).cast(),
         if arrays {
-            (&raw mut ak).cast::<c_void>().cast()
+            (&raw mut ak).cast()
         } else {
             ptr::null_mut::<sift_abi::PgNode>().cast()
         },
         if arrays {
-            (&raw mut na).cast::<c_void>().cast()
+            (&raw mut na).cast()
         } else {
             ptr::null_mut::<sift_abi::PgNode>().cast()
         },

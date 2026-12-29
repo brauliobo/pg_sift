@@ -108,7 +108,7 @@ impl CteScopeHost for PgCteHost {
     fn has_leader_only_call(&mut self, node: PgPtr, is_query: bool) -> Result<bool, SiftError> {
         if is_query {
             walk_query(
-                node.raw.cast::<c_void>().cast(),
+                node.raw.cast(),
                 QTW_IGNORE_RANGE_TABLE | QTW_IGNORE_CTE_SUBQUERIES,
                 true,
                 &mut |n| {
@@ -165,7 +165,7 @@ impl CteScopeHost for PgCteHost {
         let mut subqueries = Vec::new();
         let mut leaf_exprs = Vec::new();
         walk_query(
-            p.cast::<c_void>().cast(),
+            p.cast(),
             QTW_EXAMINE_RTES_BEFORE | QTW_IGNORE_JOINALIASES,
             true,
             &mut |n| {
@@ -227,8 +227,18 @@ impl CteScopeHost for PgCteHost {
             .raw
             .cast::<c_void>();
         let out: ReadersRaiseOut = run_cte_readers_raise_alike_rs(
-            crate::plan::cte::read::RunCteReadersRaiseAlikeRsArgs { top: top.raw, owner: owner.raw, cte: cte.raw, folded_cache: folded_cache.raw.cast::<c_void>(), proof: 3, max_copies: // SIFT_CTE_READERS_DIMENSION
-            0, safe_queries: indep_list.cast::<PgNode>(), force_where_raises: false, has_fj_out: false, want_mb: false, want_fr: true, want_dr: true },
+            top.raw,
+            owner.raw,
+            cte.raw,
+            folded_cache.raw.cast::<c_void>(),
+            3,
+            0, // SIFT_CTE_READERS_DIMENSION
+            indep_list.cast::<PgNode>(),
+            false,
+            false,
+            false,
+            true,
+            true,
         )?;
         p_list_free(indep_list.cast());
         let ok = out.ok && out.fence_rtes == 0 && out.deferred_fence_rtes == 0;

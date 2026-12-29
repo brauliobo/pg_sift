@@ -773,30 +773,16 @@ pub fn route_find(
         Ok(false)
     }
 }
-#[derive(Debug)]
-pub struct RouteMembersArgs {
-    pub scope: *const sift_abi::PgNode,
-    pub root: *mut sift_abi::HostPlannerInfo,
-    pub fact: *mut sift_abi::PgNode,
-    pub dim: *mut sift_abi::PgNode,
-    pub ix: *mut sift_abi::PgNode,
-    pub fact_att: i16,
-    pub ords: *mut c_int,
-    pub summaries: *mut u32,
-    pub cap: i32,
-}
 pub fn route_members(
-    RouteMembersArgs {
-        scope,
-        root,
-        fact,
-        dim,
-        ix,
-        fact_att,
-        ords,
-        summaries,
-        cap,
-    }: RouteMembersArgs,
+    scope: *const sift_abi::PgNode,
+    root: *mut sift_abi::HostPlannerInfo,
+    fact: *mut sift_abi::PgNode,
+    dim: *mut sift_abi::PgNode,
+    ix: *mut sift_abi::PgNode,
+    fact_att: i16,
+    ords: *mut c_int,
+    summaries: *mut u32,
+    cap: i32,
 ) -> Result<i32, SiftError> {
     unsafe {
         let guc = pg_leaf::guc_snapshot()?.0;
@@ -907,17 +893,7 @@ pub unsafe fn sift_agg_scope_route_member(
     let ix: *mut sift_abi::PgNode = ix.cast();
     unsafe {
         scope_pg_call(false, || {
-            Ok(route_members(RouteMembersArgs {
-                scope,
-                root,
-                fact,
-                dim,
-                ix,
-                fact_att,
-                ords: ord,
-                summaries: summary,
-                cap: 1,
-            })? > 0)
+            Ok(route_members(scope, root, fact, dim, ix, fact_att, ord, summary, 1)? > 0)
         })
     }
 }

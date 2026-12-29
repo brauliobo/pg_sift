@@ -441,15 +441,15 @@ pub fn scope_expr(a: u64, b: u64, c: i32) -> Result<[u64; 4], SiftError> {
     Ok(out)
 }
 pub fn coerce_via_io_fields(a: u64) -> Result<(u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let arg = fd_get(n.cast(), FD_COERCEVIAIO_ARG);
     let rt = fd_get(n.cast(), FD_COERCEVIAIO_RESULTTYPE);
     let rc = fd_get(n.cast(), FD_COERCEVIAIO_RESULTCOLLID);
     Ok((arg, rt, rc))
 }
 pub fn func_expr_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
-    let fields = { FUNC_EXPR_FIELDS };
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let fields = FUNC_EXPR_FIELDS;
     let [args, id, detail, coll, input] = fd_batch(n.cast(), fields);
     Ok((args, id, detail, coll | (input << 32)))
 }
@@ -478,7 +478,7 @@ pub fn setoperationstmt_op_fields(a: *mut PgNode) -> Result<[u64; 4], SiftError>
     Ok([u64::from(sop == 1) | (u64::from(all != 0) << 1), l, r, 0])
 }
 pub fn rangetblref_rtindex(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     Ok(fd_get(n.cast(), FD_RANGETBLREF_RTINDEX))
 }
 pub fn appendrelinfo_parent_relid_fields(a: *mut PgNode) -> Result<(u64, u64), SiftError> {
@@ -488,14 +488,14 @@ pub fn appendrelinfo_parent_relid_fields(a: *mut PgNode) -> Result<(u64, u64), S
     Ok((pr, cr))
 }
 pub fn commontableexpr_ctename_fields(a: u64) -> Result<(u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let nm = fd_get(n.cast(), FD_COMMONTABLEEXPR_CTENAME);
     let rc = fd_get(n.cast(), FD_COMMONTABLEEXPR_CTERECURSIVE);
     let q = fd_get(n.cast(), FD_COMMONTABLEEXPR_CTEQUERY);
     Ok((nm, u64::from(rc != 0), q))
 }
 pub fn restrict_info_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let cl = fd_get(n.cast(), FD_RESTRICTINFO_CLAUSE);
     let pc = fd_get(n.cast(), FD_RESTRICTINFO_PSEUDOCONSTANT);
     let rr = fd_get(n.cast(), FD_RESTRICTINFO_REQUIRED_RELIDS);
@@ -503,17 +503,17 @@ pub fn restrict_info_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
     Ok((cl, u64::from(pc != 0), rr, sl))
 }
 pub fn string_value(a: u64) -> Result<*mut PgNode, SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     Ok(inspect::string_value(n.cast_mut().cast_const().cast()))
 }
 pub fn op_expr_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
-    let fields = { OPER_EXPR_FIELDS };
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
+    let fields = OPER_EXPR_FIELDS;
     let [args, id, detail, coll, input] = fd_batch(n.cast(), fields);
     Ok((args, id, detail, coll | (input << 32)))
 }
 pub fn boolexpr_args_fields(a: u64) -> Result<(u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let args = fd_get(n.cast(), FD_BOOLEXPR_ARGS);
     let bop = fd_get(n.cast(), FD_BOOLEXPR_BOOLOP);
     Ok((
@@ -528,14 +528,14 @@ pub fn boolexpr_args_fields(a: u64) -> Result<(u64, u64), SiftError> {
     ))
 }
 pub fn nulltest_arg_fields(a: u64) -> Result<(u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let arg = fd_get(n.cast(), FD_NULLTEST_ARG);
     let nt = fd_get(n.cast(), FD_NULLTEST_NULLTESTTYPE);
     let ir = fd_get(n.cast(), FD_NULLTEST_ARGISROW);
     Ok((arg, u64::from(nt != 0), u64::from(ir != 0)))
 }
 pub fn target_entry_fields(a: u64) -> Result<(u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let ex = fd_get(n.cast(), FD_TARGETENTRY_EXPR);
     let rj = fd_get(n.cast(), FD_TARGETENTRY_RESJUNK);
     Ok((ex, u64::from(rj != 0)))
@@ -545,7 +545,7 @@ pub fn subplan_paramids(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(n, FD_SUBPLAN_PARAMIDS))
 }
 pub fn alternativesubplan_subplans(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     Ok(fd_get(n.cast(), FD_ALTERNATIVESUBPLAN_SUBPLANS))
 }
 pub fn rangetblfunction_funcexpr_fields(a: *mut PgNode) -> Result<(u64, u64, u64), SiftError> {
@@ -560,7 +560,7 @@ pub fn casetestexpr_collation(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(n, FD_CASETESTEXPR_COLLATION))
 }
 pub fn scalar_array_op_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let args = fd_get(n.cast(), FD_SCALARARRAYOPEXPR_ARGS);
     let on = fd_get(n.cast(), FD_SCALARARRAYOPEXPR_OPNO);
     let uo = fd_get(n.cast(), FD_SCALARARRAYOPEXPR_USEOR);
@@ -582,13 +582,13 @@ pub fn arrayexpr_elements(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(n, FD_ARRAYEXPR_ELEMENTS))
 }
 pub fn fromexpr_fromlist_fields(a: u64) -> Result<(*mut PgNode, *mut PgNode), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let fl = fd_ptr(n.cast(), FD_FROMEXPR_FROMLIST);
     let ql = fd_ptr(n.cast(), FD_FROMEXPR_QUALS);
     Ok((fl, ql))
 }
 pub fn joinexpr_jointype_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let jt = fd_get(n.cast(), FD_JOINEXPR_JOINTYPE);
     let al = fd_get(n.cast(), FD_JOINEXPR_ALIAS);
     let rti = fd_get(n.cast(), FD_JOINEXPR_RTINDEX);
@@ -618,7 +618,7 @@ pub fn set_targetentry_resno(a: *mut PgNode, b: u64) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn descending(a: u64) -> Result<(u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let ec = fd_get(n.cast(), FD_PATHKEY_PK_ECLASS);
     let opf = fd_get(n.cast(), FD_PATHKEY_PK_OPFAMILY);
     let nf = fd_get(n.cast(), FD_PATHKEY_PK_NULLS_FIRST);
@@ -631,17 +631,17 @@ pub fn param_paramkind_fields(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(if pk <= 2 { pk } else { 99 })
 }
 pub fn sortgroupclause_sortop_fields(a: u64) -> Result<(u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let so = fd_get(n.cast(), FD_SORTGROUPCLAUSE_SORTOP);
     let nf = fd_get(n.cast(), FD_SORTGROUPCLAUSE_NULLS_FIRST);
     Ok((so, u64::from(nf != 0)))
 }
 pub fn integer_value(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     Ok(inspect::integer_value(n.cast_mut().cast_const().cast()))
 }
 pub fn boolean_value(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     Ok(inspect::boolean_value(n.cast_mut().cast_const().cast()))
 }
 pub fn restrictinfo_left_relids_fields(a: *mut PgNode) -> Result<(u64, u64), SiftError> {
@@ -655,7 +655,7 @@ pub fn placeholdervar_phrels(a: *mut PgNode) -> Result<u64, SiftError> {
     Ok(fd_get(n, FD_PLACEHOLDERVAR_PHRELS))
 }
 pub fn float_value(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     Ok(inspect::float_value(n.cast_mut().cast_const().cast()))
 }
 pub fn scope_node(n: *mut PgNode, kind: i32) -> Result<[u64; 4], SiftError> {
@@ -782,7 +782,7 @@ pub fn fields<const N: usize>(node: *mut PgNode, ids: [u16; N]) -> [u64; 4] {
     out
 }
 pub fn pathtarget_exprs(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     Ok(fd_get(n.cast(), FD_PATHTARGET_EXPRS))
 }
 const OPER_EXPR_FIELDS: [u16; 5] = [
@@ -806,7 +806,7 @@ fn expression_operation(node: *mut PgNode, other: u64, operation: u64) -> Result
         scope_catalog,
         u = [6, u64_p(node), operation],
         i = [6],
-        p = [node, p_u64::<c_void>(other).cast()]
+        p = [node, p_u64::<sift_abi::PgNode>(other).cast()]
     )?;
     Ok(ap.action)
 }

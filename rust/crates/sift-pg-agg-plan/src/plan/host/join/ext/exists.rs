@@ -43,12 +43,14 @@ pub fn exists_in_stmt(
     b: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_ptr(
-        sift_agg_exists_in_stmt as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-    )?)
+    Ok(unsafe {
+        sift_agg_exists_in_stmt(
+            (a).cast_const().cast(),
+            (b).cast_const().cast(),
+            (value0).cast_const().cast(),
+        )
+    }
+    .map(u64::from)?)
 }
 pub fn exists_join_clause(
     a: *mut sift_abi::PgNode,
@@ -74,12 +76,7 @@ pub fn exists_join(
     b: *mut sift_abi::PgNode,
     value0: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_ptr(
-        sift_agg_exists_join as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-    )?)
+    Ok(unsafe { sift_agg_exists_join((a).cast(), (b).cast(), (value0).cast()) }.map(u64::from)?)
 }
 pub fn exists_test_dim(
     a: *mut sift_abi::PgNode,

@@ -50,28 +50,15 @@ use crate::plan::host::rewrite as nodes;
 use crate::plan::host::rewrite::set;
 use crate::plan::pb::exports::card::sift_agg_distinct_sort_cost;
 
-#[derive(Debug)]
-pub struct MakePathImplArgs {
-    pub output_rel: *mut sift_abi::PgNode,
-    pub methods: *mut sift_abi::PgNode,
-    pub startup: f64,
-    pub total: f64,
-    pub rows: f64,
-    pub pathkeys: *mut sift_abi::PgNode,
-    pub custom_private: *mut sift_abi::PgNode,
-    pub custom_paths: *mut sift_abi::PgNode,
-}
 pub fn make_path_impl(
-    MakePathImplArgs {
-        output_rel,
-        methods,
-        startup,
-        total,
-        rows,
-        pathkeys,
-        custom_private,
-        custom_paths,
-    }: MakePathImplArgs,
+    output_rel: *mut sift_abi::PgNode,
+    methods: *mut sift_abi::PgNode,
+    startup: f64,
+    total: f64,
+    rows: f64,
+    pathkeys: *mut sift_abi::PgNode,
+    custom_private: *mut sift_abi::PgNode,
+    custom_paths: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let cp = crate::plan::host::pg::make_or_copy(21, ptr::null_mut())?;
     let target = nodes::relation_target(output_rel)[0];
@@ -390,7 +377,7 @@ pub fn postgres_join_path_impl(p: *mut CAggPlan) -> Result<*mut sift_abi::PgNode
     }
     let native = crate::plan::host::pg::make_or_copy(26, ap.out.cast())?;
     let mut pl = ptr::null_mut::<sift_abi::PgNode>();
-    for &path in leaf::p_list_slice(read::relopt_pathlist(ap.out).cast::<c_void>().cast()) {
+    for &path in leaf::p_list_slice(read::relopt_pathlist(ap.out).cast()) {
         if invoke::bool_ptr(
             sift_agg_join_has_custom_path as *mut sift_abi::PgNode,
             path as usize as *mut sift_abi::PgNode,
@@ -501,16 +488,16 @@ pub unsafe extern "C" fn sift_agg_add_path(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg((), || {
-            let p = make_path_impl(MakePathImplArgs {
-                output_rel: output_rel.cast(),
-                methods: methods.cast_mut().cast(),
+            let p = make_path_impl(
+                output_rel.cast(),
+                methods.cast_mut().cast(),
                 startup,
                 total,
                 rows,
-                pathkeys: pathkeys.cast(),
-                custom_private: custom_private.cast(),
-                custom_paths: custom_paths.cast(),
-            })?;
+                pathkeys.cast(),
+                custom_private.cast(),
+                custom_paths.cast(),
+            )?;
             let _ = catalog::add_path(output_rel.cast(), p)?;
             Ok(())
         });
@@ -530,16 +517,16 @@ pub unsafe extern "C" fn sift_agg_make_path(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(ptr::null_mut(), || {
-            (make_path_impl(MakePathImplArgs {
-                output_rel: output_rel.cast(),
-                methods: methods.cast_mut().cast(),
+            (make_path_impl(
+                output_rel.cast(),
+                methods.cast_mut().cast(),
                 startup,
                 total,
                 rows,
-                pathkeys: pathkeys.cast(),
-                custom_private: custom_private.cast(),
-                custom_paths: custom_paths.cast(),
-            }))
+                pathkeys.cast(),
+                custom_private.cast(),
+                custom_paths.cast(),
+            ))
             .map(|p| p.cast())
         })
     }
@@ -559,16 +546,16 @@ pub unsafe extern "C" fn sift_agg_make_parallel_path(
     // SAFETY: zero live Drop locals across `run_pg`.
     unsafe {
         run_pg(ptr::null_mut(), || {
-            let p = make_path_impl(MakePathImplArgs {
-                output_rel: output_rel.cast(),
-                methods: methods.cast_mut().cast(),
+            let p = make_path_impl(
+                output_rel.cast(),
+                methods.cast_mut().cast(),
                 startup,
                 total,
                 rows,
-                pathkeys: pathkeys.cast(),
-                custom_private: custom_private.cast(),
-                custom_paths: custom_paths.cast(),
-            })?;
+                pathkeys.cast(),
+                custom_private.cast(),
+                custom_paths.cast(),
+            )?;
             set::parallelism(p, 3, i64::from(nworkers) as u64);
             Ok(p.cast())
         })

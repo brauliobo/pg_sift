@@ -246,29 +246,16 @@ fn parse_pred(
     Ok(Some(p))
 }
 
-#[derive(Debug)]
-pub struct EvalCardEstTestArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub cols: [&'a0 [i64]; 3],
-    pub nulls: [&'a1 [bool]; 3],
-    pub doc_null: &'a2 [bool],
-    pub present: &'a3 [bool],
-    pub pred_text: &'a4 str,
-    pub granule_rows: i32,
-    pub granules_per_part: i32,
-    pub sample_want: i32,
-}
 /// Evaluates `sift._test_card_est` entirely in safe Rust.
 pub fn eval_card_est_test(
-    EvalCardEstTestArgs {
-        cols,
-        nulls,
-        doc_null,
-        present,
-        pred_text,
-        granule_rows,
-        granules_per_part,
-        sample_want,
-    }: EvalCardEstTestArgs<'_, '_, '_, '_, '_>,
+    cols: [&[i64]; 3],
+    nulls: [&[bool]; 3],
+    doc_null: &[bool],
+    present: &[bool],
+    pred_text: &str,
+    granule_rows: i32,
+    granules_per_part: i32,
+    sample_want: i32,
 ) -> Result<CardEstTestResult, String> {
     let n = cols[0].len();
     let mut cs = Vec::with_capacity(TEST_NCOLS);

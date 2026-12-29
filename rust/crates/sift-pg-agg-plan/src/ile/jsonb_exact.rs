@@ -71,7 +71,7 @@ fn indpred_checked_before(
         return Ok(true);
     }
     let preds = native::relation_ptr(3, ir, 0)?;
-    let qlist = u64_ptr::<c_void>(native_ast::implicit(quals.cast())?);
+    let qlist = u64_ptr::<sift_abi::PgNode>(native_ast::implicit(quals.cast())?);
     for i in 0..list_len(qlist.cast_const().cast())? {
         let c = list_nth(qlist.cast_const().cast(), i)?;
         if query_expr_may_raise_impl(q.cast_mut(), c)? && !has_non_zero_cost(c)? {
@@ -282,16 +282,14 @@ pub fn rel_exact_bounded_impl(
     leaf::close_table(heap, NO_LOCK as u64)?;
     Ok(ok)
 }
-pub unsafe extern "C" fn sift_agg_rel_exact_bounded(
+pub unsafe fn sift_agg_rel_exact_bounded(
     relid: u32,
     fact_varno: u32,
     arm_q: *const c_void,
     arm_quals: *const PgList,
     top: *const c_void,
-) -> bool {
-    ile_pg_entry!(false, {
-        rel_exact_bounded_impl(relid, fact_varno, arm_q.cast(), arm_quals, top.cast())
-    })
+) -> Result<bool, sift_host::SiftError> {
+    rel_exact_bounded_impl(relid, fact_varno, arm_q.cast(), arm_quals, top.cast())
 }
 struct BodyWalk {
     top: *const sift_abi::PgNode,
@@ -385,7 +383,7 @@ fn open_exact_host(p: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, 
         let parse = fields::planner(((pw[0]) as usize as *const sift_abi::PgNode).cast())[1]
             as usize as *mut sift_abi::PgNode;
         let actual = native::clauses_ptr((rw[6]) as *mut _)?;
-        let quals = u64_ptr::<c_void>(native_ast::explicit(actual.cast())?);
+        let quals = u64_ptr::<sift_abi::PgNode>(native_ast::explicit(actual.cast())?);
         if !indpred_checked_before(host, rw[0] as u32, parse, quals.cast_const().cast())? {
             leaf::unlock_relation(host, NO_LOCK as u64)?;
             return Ok(ptr::null_mut());
@@ -423,8 +421,10 @@ fn ext_stream(x: &CSiftAggExt, s: i32) -> &CSiftAggXElem {
         &x.streams[(s - 1) as usize]
     }
 }
-pub unsafe extern "C" fn sift_agg_unnest_tests_exact_safe(p: *const c_void) -> bool {
-    ile_pg_entry!(false, {
+pub unsafe fn sift_agg_unnest_tests_exact_safe(
+    p: *const c_void,
+) -> Result<bool, sift_host::SiftError> {
+    {
         if p.is_null() {
             return Ok(false);
         }
@@ -464,10 +464,12 @@ pub unsafe extern "C" fn sift_agg_unnest_tests_exact_safe(p: *const c_void) -> b
         }
         leaf::unlock_relation(host, NO_LOCK as u64)?;
         Ok(ok)
-    })
+    }
 }
-pub unsafe extern "C" fn sift_agg_test_dim_keys_exact_safe(p: *const c_void) -> bool {
-    ile_pg_entry!(false, {
+pub unsafe fn sift_agg_test_dim_keys_exact_safe(
+    p: *const c_void,
+) -> Result<bool, sift_host::SiftError> {
+    {
         if p.is_null() {
             return Ok(false);
         }
@@ -497,7 +499,7 @@ pub unsafe extern "C" fn sift_agg_test_dim_keys_exact_safe(p: *const c_void) -> 
         }
         leaf::unlock_relation(host, NO_LOCK as u64)?;
         Ok(ok)
-    })
+    }
 }
 /* ---- IleExactBridge + sift_exact_expr_walker ---- */
 fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
@@ -509,14 +511,14 @@ fn first_union_arm(sub: u64) -> Result<u64, SiftError> {
     if n.is_null() {
         return Ok(sub);
     }
-    while node_tag(n.cast::<c_void>().cast_const().cast())? == TAG_SET_COMBINE_STMT {
+    while node_tag(n.cast_const().cast())? == TAG_SET_COMBINE_STMT {
         let w = fields::set_operation((n).cast());
         if w[0] != SET_COMBINE_UNION || w[1] == 0 {
             return Ok(0);
         }
         n = w[2] as usize as *mut PgNode;
     }
-    if node_tag(n.cast::<c_void>().cast_const().cast())? != TAG_RANGETBLREF {
+    if node_tag(n.cast_const().cast())? != TAG_RANGETBLREF {
         return Ok(0);
     }
     let rti = native_ast::rtindex(n.cast_const());
@@ -534,7 +536,7 @@ fn shallow_call_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         let args = if tag == TAG_FUNCEXPR {
             pg_fields::func_args(copy.cast())
         } else {
-            pg_fields::op_args(copy.cast()).cast::<c_void>().cast()
+            pg_fields::op_args(copy.cast()).cast()
         };
         for i in 0..list_len(args)? {
             let a = list_nth(args, i)?;

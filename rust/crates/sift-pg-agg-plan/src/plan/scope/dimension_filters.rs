@@ -1,9 +1,9 @@
 use crate::guard::{opt_slice, opt_slice_mut};
 use crate::plan::abi::scope::{CScopeDimRel, CScopePlan};
 use crate::plan::scope::dim_compose::dimension_groups::{
-    DimJoinEdgeArgs, dim_join_edge, dim_rel_layout_dim, null_expr, pext_append_map_meas,
-    pext_collect_topk_quals, pext_expr_single_rel, pext_match_json, pext_ref_pair,
-    pext_topk_dim_rel_ok, pext_walk_dim_outs, register_dim_out_expr, scope_facts_joininfo_ok,
+    dim_join_edge, dim_rel_layout_dim, null_expr, pext_append_map_meas, pext_collect_topk_quals,
+    pext_expr_single_rel, pext_match_json, pext_ref_pair, pext_topk_dim_rel_ok, pext_walk_dim_outs,
+    register_dim_out_expr, scope_facts_joininfo_ok,
 };
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
@@ -142,18 +142,18 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
                     }
                     let (mut is_left, mut pk_att, mut fk_att, mut pk_type, mut pk_index) =
                         (false, 0i16, 0i16, 0u32, 0u32);
-                    if !dim_join_edge(DimJoinEdgeArgs {
-                        root: plan.root.cast(),
-                        fact: plan.fact.cast(),
-                        drel: dr,
-                        is_left_out: &mut is_left,
-                        pk_att: &mut pk_att,
-                        fk_att: &mut fk_att,
-                        pk_type: &mut pk_type,
-                        pk_index_out: &mut pk_index,
-                        check_unique: true,
-                        need_fk: true,
-                    })? {
+                    if !dim_join_edge(
+                        plan.root.cast(),
+                        plan.fact.cast(),
+                        dr,
+                        &mut is_left,
+                        &mut pk_att,
+                        &mut fk_att,
+                        &mut pk_type,
+                        &mut pk_index,
+                        true,
+                        true,
+                    )? {
                         bms_free(dim_relids)?;
                         return Ok(());
                     }

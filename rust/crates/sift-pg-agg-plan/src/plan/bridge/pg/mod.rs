@@ -8,7 +8,6 @@ use crate::plan::host::rewrite::set;
 use crate::plan::host::rewrite::throwing;
 use crate::plan::host::{client as ap_host, pg};
 use core::ffi::CStr;
-use core::ffi::c_void;
 use sift_abi::PgList;
 use sift_host::SiftError;
 #[inline]
@@ -252,9 +251,7 @@ pub fn pstrdup_bytes(s: &[u8]) -> Result<*mut sift_abi::PgNode, SiftError> {
     if v.last() != Some(&0) {
         v.push(0);
     }
-    Ok(pg::duplicate(
-        v.as_ptr().cast_mut().cast::<c_void>().cast(),
-    )?)
+    Ok(pg::duplicate(v.as_ptr().cast_mut().cast())?)
 }
 #[inline]
 pub fn make_var(
@@ -356,7 +353,7 @@ pub fn make_alias(name: &[u8], colnames: *mut sift_abi::PgNode) -> Result<u64, S
         v.push(0);
     }
     Ok(throwing::make_alias(
-        v.as_ptr().cast_mut().cast::<c_void>().cast(),
+        v.as_ptr().cast_mut().cast(),
         colnames,
     )?)
 }

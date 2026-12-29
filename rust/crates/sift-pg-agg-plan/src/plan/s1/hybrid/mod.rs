@@ -300,7 +300,7 @@ pub fn clause_selectivity(
     a2: u64,
     f: &mut [f64; 4],
 ) -> Result<(), SiftError> {
-    let select = { pg::clause_selectivity };
+    let select = pg::clause_selectivity;
     f[0] = select(a0, a1, a2 as i64, 0, ptr::null_mut())?;
     Ok(())
 }
@@ -310,7 +310,7 @@ pub fn clause_list_selectivity(
     a2: u64,
     f: &mut [f64; 4],
 ) -> Result<(), SiftError> {
-    let select = { pg::clauselist_selectivity };
+    let select = pg::clauselist_selectivity;
     f[0] = select(a0, a1, a2 as i64, 0, ptr::null_mut())?;
     Ok(())
 }
@@ -322,19 +322,21 @@ pub fn hybrid_par_can_parallel(
     sub: i64,
 ) -> Result<u64, SiftError> {
     let ls = a2;
-    let l = |i| list_ptr(ls.cast(), i).cast();
-    invoke::bool_ptr_ptr_bool_bool_i64_ptr_ptr_ptr_ptr(
-        sift_hybrid_par_can_parallel as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        u64::from((a3 & 1) != 0),
-        u64::from((a3 & 2) != 0),
-        sub as u64,
-        l(0),
-        l(1),
-        l(2),
-        l(3),
-    )
+    let l = |i| list_ptr(ls.cast(), i);
+    unsafe {
+        sift_hybrid_par_can_parallel(
+            (a0).cast(),
+            (a1).cast(),
+            (u64::from((a3 & 1) != 0)) != 0,
+            (u64::from((a3 & 2) != 0)) != 0,
+            (sub as u64) as i64,
+            (l(0)).cast(),
+            (l(1)).cast(),
+            (l(2)).cast(),
+            (l(3)).cast(),
+        )
+    }
+    .map(u64::from)
 }
 pub fn add_scan_path(
     a0: *mut sift_abi::PgNode,
@@ -367,15 +369,16 @@ pub fn add_scan_path(
     fd_set(cp, FD_PATH_PARALLEL_SAFE, u64::from((sub & 2) != 0));
     if (sub & 4) != 0 {
         let rw = read::path_rows(cp);
-        invoke::void_ptr_ptr_ptr_ptr_f64_f64(
-            sift_hybrid_par_add_partial as *mut sift_abi::PgNode,
-            a0,
-            a1,
-            a3,
-            cp,
-            f[1].to_bits(),
-            rw,
-        )?;
+        unsafe {
+            sift_hybrid_par_add_partial(
+                (a0).cast(),
+                (a1).cast(),
+                (a3).cast(),
+                (cp).cast(),
+                f[1],
+                f64::from_bits(rw),
+            )
+        }?;
     }
     pg::add_path(a1, cp)?;
     Ok(())
@@ -580,13 +583,15 @@ pub fn pushdown_estimate(
             ld,
         )?
     } else {
-        invoke::f64_ptr_ptr_ptr_ptr(
-            sift_agg_index_prune as *mut sift_abi::PgNode,
-            a0,
-            a1,
-            a3 as usize as *mut sift_abi::PgNode,
-            a2,
-        )?
+        unsafe {
+            sift_agg_index_prune(
+                (a0).cast(),
+                (a1).cast(),
+                (a3 as usize as *mut sift_abi::PgNode).cast(),
+                (a2).cast(),
+            )
+        }?
+        .to_bits()
     };
     f[0] = f64::from_bits(s);
     Ok(())
@@ -612,10 +617,8 @@ pub fn search_key_first(
     rel: *mut sift_abi::PgNode,
     rows: f64,
 ) -> Result<bool, SiftError> {
-    Ok(invoke::bool_ptr_ptr_f64(
-        sift_agg_search_key_first as *mut sift_abi::PgNode,
-        root,
-        rel,
-        rows.to_bits(),
-    )? != 0)
+    Ok(
+        unsafe { sift_agg_search_key_first((root).cast(), (rel).cast(), rows) }.map(u64::from)?
+            != 0,
+    )
 }

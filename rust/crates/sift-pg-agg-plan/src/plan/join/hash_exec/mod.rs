@@ -16,10 +16,9 @@ use crate::plan::join::grace_spill::{
     sift_rs_gjoin_next_step, sift_rs_gjoin_probe_confirm, sift_rs_gjoin_probe_step,
 };
 use crate::plan::join::pg::{
-    JoinScanStep, cscan_end_owned, list_append, list_append_int, list_concat,
-    list_len, list_make_ints, list_make_ptrs, list_nth, list_nth_int, mcxt_delete, mcxt_reset,
-    pg_cfi, pg_copy_object, pg_expr_type, pg_node_tag, pg_own_box, pump_pipe_batch,
-    u64_p,
+    JoinScanStep, cscan_end_owned, list_append, list_append_int, list_concat, list_len,
+    list_make_ints, list_make_ptrs, list_nth, list_nth_int, mcxt_delete, mcxt_reset, pg_cfi,
+    pg_copy_object, pg_expr_type, pg_node_tag, pg_own_box, pump_pipe_batch, u64_p,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -82,18 +81,12 @@ pub fn join_plan_path(
         let mut orm = JoinRemap::new(otl, 0, false);
         let mut irm = JoinRemap::new(0, itl, true);
         let oe = if ores == 0 {
-            cb_mutate_remap_join_vars(
-                (&raw mut orm).cast::<c_void>().cast(),
-                pg_copy_object(ok.cast())?,
-            )?
+            cb_mutate_remap_join_vars((&raw mut orm).cast(), pg_copy_object(ok.cast())?)?
         } else {
             0
         };
         let ie = if ires == 0 {
-            cb_mutate_remap_join_vars(
-                (&raw mut irm).cast::<c_void>().cast(),
-                pg_copy_object(ik.cast())?,
-            )?
+            cb_mutate_remap_join_vars((&raw mut irm).cast(), pg_copy_object(ik.cast())?)?
         } else {
             0
         };

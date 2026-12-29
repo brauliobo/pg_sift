@@ -6,7 +6,6 @@ use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::exec;
 use crate::plan::scope::pg::nodes;
-use crate::plan::scope::route_plan::plan::RouteShareSummaryArgs;
 use core::ffi::c_void;
 use sift_abi::PgList;
 use sift_vec::scope_plan::path_engine::OutPriceDeltaArgs;
@@ -16,7 +15,7 @@ pub fn candidate_cost(p: *const CScopePlan) -> Result<f64, SiftError> {
     let src = if !pl.summary_index.is_null() {
         pl.summary_index.cast_mut()
     } else {
-        pl.index.cast::<c_void>().cast()
+        pl.index.cast()
     };
     let (mut rows, mut has_rows) = (0u64, false);
     if pl.spec.has_member_rel
@@ -328,7 +327,7 @@ pub fn add_path_parts(
         let fb_tlist = if p.spec.scan {
             p.fact_tlist
         } else {
-            p.scan_tlist.cast::<c_void>().cast()
+            p.scan_tlist.cast()
         };
         let fb_pt = cat::target_from_list(fb_tlist.cast())?;
         let mut fb = (cat::postgres_path(
@@ -428,16 +427,16 @@ pub fn add_path_parts(
                 let kept = if lead == memb {
                     js
                 } else {
-                    route_share_summary(RouteShareSummaryArgs {
-                        ops: part.ops.cast(),
-                        relid: part.spec.relid,
-                        is_table: is_tab,
-                        summary_oid: part.spec.summary_oid,
-                        ord: part.spec.ord,
-                        keys: part.key_expr.cast_const().cast(),
-                        member_col: part.layout.member_col,
-                        join_share: js,
-                    })?
+                    route_share_summary(
+                        part.ops.cast(),
+                        part.spec.relid,
+                        is_tab,
+                        part.spec.summary_oid,
+                        part.spec.ord,
+                        part.key_expr.cast_const().cast(),
+                        part.layout.member_col,
+                        js,
+                    )?
                 };
                 let (ps, pt, sp) = scan_price(
                     part_ptr,
@@ -552,7 +551,7 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
             let tl_out = if spec.scan {
                 summary::vn_rewrite_tlist_opts(tlist.cast())?
             } else {
-                tlist.cast::<c_void>().cast()
+                tlist.cast()
             };
             let cpriv = list_concat(
                 list_make1(scopes)?,

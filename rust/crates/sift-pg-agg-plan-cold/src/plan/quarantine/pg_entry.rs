@@ -18,7 +18,7 @@ use core::ffi::{c_char, c_int, c_void};
 use core::num::NonZeroU32;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_pg_agg_abi::sys::crt_entry::{
     ERRCODE_OUT_OF_MEM, EntryDatabase, EntryLocator, EntryMetaFormat, EntryQuarantineArea,
     EntryQuarantineSet, EntryRelationInfo, EntryTablespace, PgConfigEnumEntry,
@@ -444,77 +444,47 @@ pub unsafe fn sift_quar_is_sift_index(rel: *mut sift_abi::HostRel) -> bool {
         || am == cat.proj_am
         || am == cat.scope_am
 }
-pub unsafe fn quar_host_file_current_try(
-    e: *const CQuarEntry,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn quar_host_file_current(e: &CQuarEntry) -> Result<bool, sift_host::SiftError> {
     let mut r = EntryRelationInfo::default();
-    r.u32s_0 = unsafe { (*e).indexoid };
-    let st = unsafe { r.call(err) };
-    if st == SiftStatus::Ok {
-        let cur = if r.b0 {
-            unsafe {
-                sift_quarantine::inspection::rel_file_matches(
-                    r.u32s_1,
-                    r.u32s_2,
-                    MyDatabaseTableSpace,
-                    (*e).file.rel,
-                    (*e).file.spc,
-                )
-            }
-        } else {
-            false
-        };
-        unsafe { *out = cur };
-    }
-    st
+    r.u32s_0 = e.indexoid;
+    sift_pg_base::guard::host_out((), |_, err| unsafe { r.call(err) })?;
+    Ok(if r.b0 {
+        unsafe {
+            sift_quarantine::inspection::rel_file_matches(
+                r.u32s_1,
+                r.u32s_2,
+                MyDatabaseTableSpace,
+                e.file.rel,
+                e.file.spc,
+            )
+        }
+    } else {
+        false
+    })
 }
-pub unsafe fn quar_host_db_exists_try(db: u32, out: *mut bool, err: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn quar_host_db_exists(db: u32) -> Result<bool, sift_host::SiftError> {
     let mut r = EntryDatabase::default();
     r.u32s_0 = db;
-    let st = unsafe { r.call(err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = r.b0 };
-    }
-    st
+    sift_pg_base::guard::host_out((), |_, err| unsafe { r.call(err) })?;
+    Ok(r.b0)
 }
-pub unsafe fn quar_host_spill_live_try(
-    k: *const CQuarKey,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let key = unsafe { *k };
-    if key.db != unsafe { MyDatabaseId } {
-        return unsafe { quar_host_db_exists_try(key.db, out, err) };
+pub unsafe fn quar_host_spill_live(k: &CQuarKey) -> Result<bool, sift_host::SiftError> {
+    if k.db != unsafe { MyDatabaseId } {
+        return unsafe { quar_host_db_exists(k.db) };
     }
     let mut r = EntryTablespace::default();
-    r.u32s_1 = key.spc;
-    r.u32s_2 = key.rel;
-    let st = unsafe { r.call(err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = r.b0 };
-    }
-    st
+    r.u32s_1 = k.spc;
+    r.u32s_2 = k.rel;
+    sift_pg_base::guard::host_out((), |_, err| unsafe { r.call(err) })?;
+    Ok(r.b0)
 }
-pub unsafe fn quar_host_peek_try(
+pub unsafe fn quar_host_peek(
     index: *mut HostRel,
-    status_out: *mut u32,
-    flags_out: *mut u32,
-    on_write_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(u32, u32, bool), sift_host::SiftError> {
     let mut r = EntryMetaFormat::default();
     r.p0 = index.cast();
-    let st = unsafe { r.call(err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *status_out = r.u32s_0;
-            *flags_out = r.u32s_1;
-            *on_write_out = r.b0;
-        }
-    }
-    st
+    sift_pg_base::guard::host_out((), |_, err| unsafe { r.call(err) })?;
+    Ok((r.u32s_0, r.u32s_1, r.b0))
 }
 pub unsafe fn flags_lru_ptr() -> *mut SiftCacheLru {
     FLAGS_LRU.with(|lru| {

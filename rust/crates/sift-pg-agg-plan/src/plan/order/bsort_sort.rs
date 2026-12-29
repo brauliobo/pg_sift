@@ -1,7 +1,6 @@
 use super::bsort::{
-    BsEntry, BsortCompareRowsArgs, CSiftBlockSort, SIFT_PAR_MAX_THREADS, SiftBsRawCmp,
-    bsort_alloc_in_cx, bsort_compare_rows, bsort_fits, sift_apc_bsort_par_run,
-    sift_apc_bsort_pfree,
+    BsEntry, CSiftBlockSort, SIFT_PAR_MAX_THREADS, SiftBsRawCmp, bsort_alloc_in_cx,
+    bsort_compare_rows, bsort_fits, sift_apc_bsort_par_run, sift_apc_bsort_pfree,
 };
 use crate::c::sift_host_check_interrupts;
 use crate::hooks::check_status;
@@ -58,16 +57,16 @@ impl BsOrder {
             if !self.s.is_null() {
                 let sr = &mut *self.s;
                 let arena = sr.arena;
-                let c = bsort_compare_rows(BsortCompareRowsArgs {
-                    s: sr,
-                    a: arena.add(a.off as usize),
-                    alen_flags: a.len_flags,
-                    ak0: a.k0,
-                    b: arena.add(b.off as usize),
-                    blen_flags: b.len_flags,
-                    bk0: b.k0,
-                    err: self.err,
-                })?;
+                let c = bsort_compare_rows(
+                    sr,
+                    arena.add(a.off as usize),
+                    a.len_flags,
+                    a.k0,
+                    arena.add(b.off as usize),
+                    b.len_flags,
+                    b.k0,
+                    self.err,
+                )?;
                 sr.stats.run_comparisons += 1;
                 if c != 0 {
                     return Ok(c);

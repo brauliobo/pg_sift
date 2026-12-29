@@ -1,6 +1,6 @@
 use super::*;
 pub fn specialjoininfo_jointype_fields(a: u64) -> Result<(u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let jt = fd_get(n.cast(), FD_SPECIALJOININFO_JOINTYPE);
     let mr = fd_get(n.cast(), FD_SPECIALJOININFO_MIN_RIGHTHAND);
     let sr = fd_get(n.cast(), FD_SPECIALJOININFO_SYN_RIGHTHAND);
@@ -59,7 +59,7 @@ pub fn indexoptinfo_indexkeys_fields(
     ))
 }
 pub fn path_startup_cost_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let sc = fd_get(n.cast(), FD_PATH_STARTUP_COST);
     let tc = fd_get(n.cast(), FD_PATH_TOTAL_COST);
     let rw = fd_get(n.cast(), FD_PATH_ROWS);
@@ -108,14 +108,14 @@ pub fn path_pathtarget_fields(
     ),
     SiftError,
 > {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let ptg = fd_get(n.cast(), FD_PATH_PATHTARGET) as usize as *mut sift_abi::PgNode;
     let pk = fd_get(n.cast(), FD_PATH_PATHKEYS) as usize as *mut sift_abi::PgNode;
     let par = fd_ptr(n.cast(), FD_PATH_PARENT);
     Ok((ptg, pk, par))
 }
 pub fn joinpath_outerjoinpath(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     Ok(fd_get(n.cast(), FD_JOINPATH_OUTERJOINPATH))
 }
 pub fn custompath_custom_paths_fields(
@@ -134,7 +134,7 @@ pub fn custompath_custom_paths_fields(
     Ok((out[0], out[1], out[2]))
 }
 pub fn aggplan_spec_route_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let rt = fd_get(n.cast(), FD_AGGPLAN_SPEC_ROUTE);
     let ops = fd_get(n.cast(), FD_AGGPLAN_OPS);
     let rid = fd_get(n.cast(), FD_AGGPLAN_RELID);
@@ -149,7 +149,7 @@ pub fn aggplan_spec_route_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftErr
     ))
 }
 pub fn aggplan_rel_fields(a: u64) -> Result<[u64; 4], SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let out = fd_batch(
         n.cast(),
         [
@@ -162,7 +162,7 @@ pub fn aggplan_rel_fields(a: u64) -> Result<[u64; 4], SiftError> {
     Ok(out)
 }
 pub fn aggplan_spec_ext_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let out = fd_batch(
         n.cast(),
         [
@@ -175,13 +175,13 @@ pub fn aggplan_spec_ext_fields(a: u64) -> Result<(u64, u64, u64, u64), SiftError
     Ok((out[0], out[1], out[2], out[3]))
 }
 pub fn plan_spec_fields(a: u64, b: u64) -> Result<(u64, u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let args = [0, b, 0, 0, 0, 0, 0, 0, 0];
     let out = cat_ops::aggplan_spec_fields(n.cast_mut().cast(), &args)?;
     Ok((out[0], out[1], out[2], out[3]))
 }
 pub fn plan_spec_ext_fields(a: u64, b: u64) -> Result<(u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let args = [1, b, 0, 0, 0, 0, 0, 0, 0];
     let out = cat_ops::aggplan_spec_fields(n.cast_mut().cast(), &args)?;
     Ok((out[0], out[1], out[2]))
@@ -221,14 +221,14 @@ pub fn scan_flags(a: *mut sift_abi::PgNode) -> Result<(u64, u64, u64, u64), Sift
     ))
 }
 pub fn plannedstmt_plantree_fields(a: u64) -> Result<(u64, u64, u64), SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let pt = fd_get(n.cast(), FD_PLANNEDSTMT_PLANTREE);
     let sp = fd_get(n.cast(), FD_PLANNEDSTMT_SUBPLANS);
     let rt = fd_get(n.cast(), FD_PLANNEDSTMT_RTABLE);
     Ok((pt, sp, rt))
 }
 pub fn scan_scanrelid(a: u64) -> Result<u64, SiftError> {
-    let n = p_u64::<c_void>(a).cast_const();
+    let n = p_u64::<sift_abi::PgNode>(a).cast_const();
     let pt = node_tags(n.cast(), false).2;
     Ok(if matches!(pt, 7 | 17..=20 | 25..=27 | 31) {
         fd_get(n.cast(), FD_SCAN_SCANRELID)

@@ -295,19 +295,18 @@ fn keyed_open_inner(ps: *mut sift_abi::PgNode, k: &mut RsKeyedDim) -> Result<boo
             let limit = sift_cache_limit_bytes();
             let (mut generation, mut stamp) = (0u64, CSiftConnStamp::default());
             let mut lcache = ptr::null_mut();
-            let ok =
-                keyed_shm_open_run(crate::plan::dim::keyed_driver::run::KeyedShmOpenRunArgs {
-                    k: ptr::from_mut(k).cast(),
-                    set,
-                    sk: &c_skey,
-                    cur_expr: se,
-                    cur_type: st,
-                    type_sensitive: k.t.type_sensitive,
-                    limit_bytes: limit,
-                    g_out: &mut generation,
-                    st_out: &mut stamp,
-                    c_out: &mut lcache,
-                })?;
+            let ok = keyed_shm_open_run(
+                ptr::from_mut(k).cast(),
+                set,
+                &c_skey,
+                se,
+                st,
+                k.t.type_sensitive,
+                limit,
+                &mut generation,
+                &mut stamp,
+                &mut lcache,
+            )?;
             if !ok {
                 return Ok(false);
             }
@@ -424,17 +423,7 @@ pub unsafe extern "C" fn sift_dimcache_keyed_close(k_ptr: *mut RsKeyedDim) {
             };
             drop_slot(hit.cast())?;
             drop_slot(key.cast())?;
-            keyed_close_run(crate::plan::dim::keyed_driver::run::KeyedCloseRunArgs {
-                k: k_ptr.cast(),
-                shm_active,
-                shm_gen,
-                shm_expr_open: se,
-                shm_type_open: st,
-                local_expr_open: le,
-                local_type_open: lt,
-                type_sensitive: ts,
-                local_cache: lc,
-            })?;
+            keyed_close_run(k_ptr.cast(), shm_active, shm_gen, se, st, le, lt, ts, lc)?;
             sift_cache_delete_context(mcx);
             Ok(())
         });

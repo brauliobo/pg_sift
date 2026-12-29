@@ -437,16 +437,7 @@ fn place_key(
     let (d, key, kexpr) = dim_key_of(sh, other_s)?;
     let prole = expr_role_impl(sh, probe, false)?;
     let p_ok = !col.is_null() || join_host::ext::pgexpr_plan_ok(ptr::null_mut(), probe)? != 0;
-    if !join_can_place_key(sift_cost::join_plan::JoinCanPlaceKeyArgs {
-        shape: &ir,
-        is_pushed_down: ((r0[1] >> 2) & 1) != 0,
-        req: &req,
-        clause: &cl,
-        outer: &ou,
-        probe_role: prole,
-        probe_ok: p_ok,
-        dim_d: d,
-    }) {
+    if !join_can_place_key(&ir, ((r0[1] >> 2) & 1) != 0, &req, &cl, &ou, prole, p_ok, d) {
         return Ok(false);
     }
     add_key_expr_mode(
@@ -623,7 +614,7 @@ pub fn join_clauses(
         u64_p(root),
         base,
         place_join_clause_cb,
-        (&raw mut ctx).cast::<c_void>().cast(),
+        (&raw mut ctx).cast(),
     )? || !join_make_periods_rs(u64_p(root), u64_p(sh_ptr), place_other, ctx.seen)?
     {
         return Ok(false);

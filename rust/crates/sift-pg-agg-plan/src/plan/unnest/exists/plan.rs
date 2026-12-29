@@ -13,8 +13,8 @@ use crate::plan::unnest::elements::{
 };
 use crate::plan::unnest::exists::inits::exists_inits_cost_inner;
 use crate::plan::unnest::exists::{
-    CollectCandsArgs, EXISTS_ROW_OPERATORS, TestBuilt, TestCand, TestStreams,
-    VECTOR_TEST_ROW_OPERATORS, collect_cands, exists_quals, sub_rel, test_node,
+    EXISTS_ROW_OPERATORS, TestBuilt, TestCand, TestStreams, VECTOR_TEST_ROW_OPERATORS,
+    collect_cands, exists_quals, sub_rel, test_node,
 };
 use crate::plan::unnest::host::UNNEST_TAG_AGGREF as TAG_AGGREF;
 use crate::plan::unnest::host::UNNEST_TAG_CASEEXPR as TAG_CASEEXPR;
@@ -25,12 +25,12 @@ use crate::plan::unnest::host::UNNEST_TAG_RESTRICTINFO as TAG_RESTRICTINFO;
 use crate::plan::unnest::host::UNNEST_TAG_SUBPLAN as TAG_SUBPLAN;
 use crate::plan::unnest::host::UNNEST_TAG_TARGETENTRY as TAG_TARGETENTRY;
 use crate::plan::unnest::host::UNNEST_TAG_VAR as TAG_VAR;
-use crate::plan::unnest::host::{
-    MakeOpclauseArgs, bms_is_subset, lappend, list_copy, list_len, list_make1, list_make3,
-    list_nth, list_nth_cell_ptr_addr, list_nth_oid, make_bool_const, make_opclause, make_var,
-    mcxt_alloc, node_children, node_inspect, pg_copy, pg_equal, pg_globals,
-};
 use crate::plan::unnest::host::{TAG_SUBSCRIPTING, requests};
+use crate::plan::unnest::host::{
+    bms_is_subset, lappend, list_copy, list_len, list_make1, list_make3, list_nth,
+    list_nth_cell_ptr_addr, list_nth_oid, make_bool_const, make_opclause, make_var, mcxt_alloc,
+    node_children, node_inspect, pg_copy, pg_equal, pg_globals,
+};
 use crate::plan::unnest::host_plan::{
     agg_plan_view, extra_having, fact_ok, for_each_source_plan, plan_add_path, rel_info, root_info,
 };
@@ -382,28 +382,15 @@ unsafe fn store_tests(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<boo
         Ok(true)
     }
 }
-#[derive(Debug)]
-pub struct UnnestTestInfoInnerArgs {
-    pub p: *const crate::plan::abi::rewrite::CAggPlan,
-    pub at: c_int,
-    pub by_dim: bool,
-    pub elem_rel: *mut *mut sift_abi::PgNode,
-    pub elem_map: *mut *const c_int,
-    pub stream: *mut c_int,
-    pub td: *mut *const sift_abi::PgNode,
-    pub tq: *mut *mut *mut sift_abi::PgNode,
-}
 pub unsafe fn unnest_test_info_inner(
-    UnnestTestInfoInnerArgs {
-        p,
-        at,
-        by_dim,
-        elem_rel,
-        elem_map,
-        stream,
-        td,
-        tq,
-    }: UnnestTestInfoInnerArgs,
+    p: *const crate::plan::abi::rewrite::CAggPlan,
+    at: c_int,
+    by_dim: bool,
+    elem_rel: *mut *mut sift_abi::PgNode,
+    elem_map: *mut *const c_int,
+    stream: *mut c_int,
+    td: *mut *const sift_abi::PgNode,
+    tq: *mut *mut *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p.cast_mut());
     unsafe {
@@ -449,16 +436,16 @@ pub unsafe extern "C" fn sift_agg_unnest_test_info(
     tq: *mut *mut *mut sift_abi::PgList,
 ) -> bool {
     pg_call_ret(false, || unsafe {
-        unnest_test_info_inner(UnnestTestInfoInnerArgs {
+        unnest_test_info_inner(
             p,
             at,
             by_dim,
-            elem_rel: elem_rel.cast(),
+            elem_rel.cast(),
             elem_map,
             stream,
-            td: td.cast(),
-            tq: tq.cast(),
-        })
+            td.cast(),
+            tq.cast(),
+        )
     })
 }
 pub unsafe fn unnest_tests_beside_inner(
@@ -472,17 +459,17 @@ pub unsafe fn unnest_tests_beside_inner(
     unsafe {
         let streams = pv.jb_streams();
         let wflags = pv.jb_where_flags() && !*pv.is_table;
-        let cands = collect_cands(CollectCandsArgs {
-            root: *pv.root,
-            rel: (*pv.rel).cast(),
-            out: out.cast(),
+        let cands = collect_cands(
+            *pv.root,
+            (*pv.rel).cast(),
+            out.cast(),
             extra,
-            or_arms: wflags,
-            table: *pv.is_table,
-            splits: splits.cast(),
-            aggplan_for_pres: p.cast(),
-            test_dims: (*pv.test_dims).cast(),
-        })?;
+            wflags,
+            *pv.is_table,
+            splits.cast(),
+            p.cast(),
+            (*pv.test_dims).cast(),
+        )?;
         if cands.is_null() || !streams {
             return Ok(());
         }
@@ -567,16 +554,16 @@ pub unsafe extern "C" fn sift_agg_unnest_test_qual(
                 return Ok(ptr::null_mut());
             }
             let flag = make_var(INDEX_VAR as u32, SIFT_AGG_XFLAG_VATT + k, BOOLOID, -1, 0, 0)?;
-            make_opclause(MakeOpclauseArgs {
-                opno: BOOLEAN_EQUAL_OPERATOR,
-                resulttype: BOOLOID,
-                retset: false,
-                left: flag,
-                right: make_bool_const(!negated, false)?,
-                opcollid: 0,
-                inputcollid: 0,
-                set_funcid: false,
-            })
+            make_opclause(
+                BOOLEAN_EQUAL_OPERATOR,
+                BOOLOID,
+                false,
+                flag,
+                make_bool_const(!negated, false)?,
+                0,
+                0,
+                false,
+            )
             .map(|p| p.cast())
         }
     })
@@ -698,17 +685,17 @@ pub unsafe fn unnest_tests_seed_inner(
     let pv = agg_plan_view(p.cast());
     unsafe {
         let mut st = TestStreams::new();
-        let cands = collect_cands(CollectCandsArgs {
-            root: *pv.root,
-            rel: (*pv.rel).cast(),
-            out: (*pv.out).cast(),
+        let cands = collect_cands(
+            *pv.root,
+            (*pv.rel).cast(),
+            (*pv.out).cast(),
             extra,
-            or_arms: pv.jb_where_flags() && !*pv.is_table,
-            table: *pv.is_table,
-            splits: splits.cast(),
-            aggplan_for_pres: p.cast(),
-            test_dims: (*pv.test_dims).cast(),
-        })?;
+            pv.jb_where_flags() && !*pv.is_table,
+            *pv.is_table,
+            splits.cast(),
+            p.cast(),
+            (*pv.test_dims).cast(),
+        )?;
         if cands.is_null() {
             return Ok(true);
         }
@@ -848,17 +835,17 @@ pub unsafe extern "C" fn sift_agg_unnest_exists_paths(
             out.cast(),
             |s_i| {
                 let is_table = s_i.i32s[0] != 0;
-                Ok(!collect_cands(CollectCandsArgs {
+                Ok(!collect_cands(
                     root,
-                    rel: rel.cast(),
+                    rel.cast(),
                     out,
-                    extra: extra.cast(),
-                    or_arms: true,
-                    table: is_table,
-                    splits: ptr::null(),
-                    aggplan_for_pres: ptr::null(),
-                    test_dims: ptr::null(),
-                })?
+                    extra.cast(),
+                    true,
+                    is_table,
+                    ptr::null(),
+                    ptr::null(),
+                    ptr::null(),
+                )?
                 .is_null())
             },
             |p, _s_i, _source| {

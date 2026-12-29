@@ -8,7 +8,7 @@ pub fn length(list: *const PgList) -> u64 {
 }
 #[inline]
 pub fn nth(list: *const PgList, index: i64) -> *mut sift_abi::PgNode {
-    list_ptr(list, index).cast::<c_void>().cast()
+    list_ptr(list, index).cast()
 }
 #[inline]
 pub fn strip(node: *const PgNode) -> *mut sift_abi::PgNode {

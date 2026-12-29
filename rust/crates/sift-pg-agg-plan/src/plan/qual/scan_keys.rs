@@ -8,9 +8,8 @@ use crate::plan::bridge::support::{
 };
 use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::time_bounds::{
-    SiftRsTbExtractYearPlanArgs, sift_rs_tb_extract_year_plan, sift_rs_tb_parse_year_f64,
-    sift_rs_tb_parse_year_numeric, sift_rs_tb_peel_cast_ts_date, sift_rs_tb_safe_intersect,
-    sift_rs_tb_trunc_unit,
+    sift_rs_tb_extract_year_plan, sift_rs_tb_parse_year_f64, sift_rs_tb_parse_year_numeric,
+    sift_rs_tb_peel_cast_ts_date, sift_rs_tb_safe_intersect, sift_rs_tb_trunc_unit,
 };
 use core::ffi::{c_char, c_int};
 use sift_abi::ffi::CSiftInterval16;
@@ -193,16 +192,16 @@ pub fn tb_extract_year_init(
     };
     let inner = list_nth(args, 1);
     let (mut has_lo, mut has_hi, mut ylo, mut yhi) = (false, false, 0i64, 0i64);
-    let plan = sift_rs_tb_extract_year_plan(SiftRsTbExtractYearPlanArgs {
+    let plan = sift_rs_tb_extract_year_plan(
         arg_type,
         strat,
         y,
         has_frac,
-        has_lo_out: &mut has_lo,
-        ylo_out: &mut ylo,
-        has_hi_out: &mut has_hi,
-        yhi_out: &mut yhi,
-    });
+        &mut has_lo,
+        &mut ylo,
+        &mut has_hi,
+        &mut yhi,
+    );
     if plan == 0 {
         return Ok(None);
     }

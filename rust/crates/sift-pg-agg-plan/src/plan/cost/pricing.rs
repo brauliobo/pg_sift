@@ -1,11 +1,11 @@
 use crate::plan::abi::ir::SiftRsPgCostParams;
 use core::slice;
 use sift_cost::{
-    AggScanCostExactArgs, GroupSpillCostExactArgs, agg_scan_cost_exact, block_share_exact,
-    card_modulo_groups, card_mstats_pg_fresh, card_real_pred_bound, card_rel_should_apply,
-    card_shape_prune_factor, clause_share_exact, dim_size_exceeds_fact, group_spill_cost_exact,
-    in_test_ops_exact, key_pg_ndv, key_skew, key_top_excess, lookup_keys_guess, lookups_guess,
-    parts_open_cost_exact, preagg_scale_exact, tid_share_exact, two_shared_savings,
+    agg_scan_cost_exact, block_share_exact, card_modulo_groups, card_mstats_pg_fresh,
+    card_real_pred_bound, card_rel_should_apply, card_shape_prune_factor, clause_share_exact,
+    dim_size_exceeds_fact, group_spill_cost_exact, in_test_ops_exact, key_pg_ndv, key_skew,
+    key_top_excess, lookup_keys_guess, lookups_guess, parts_open_cost_exact, preagg_scale_exact,
+    tid_share_exact, two_shared_savings,
 };
 use sift_plan_ir::{PgColStatIr, PgCostParams};
 #[inline]
@@ -42,7 +42,7 @@ pub unsafe fn sift_rs_f6_group_spill_cost(
 ) -> f64 {
     unsafe {
         let p = read_params(params);
-        let (cost, need) = group_spill_cost_exact(GroupSpillCostExactArgs {
+        let (cost, need) = group_spill_cost_exact(
             nkeys,
             naggs,
             slot64_bytes,
@@ -50,8 +50,8 @@ pub unsafe fn sift_rs_f6_group_spill_cost(
             eff_groups,
             rows,
             budget_bytes,
-            params: &p,
-        });
+            &p,
+        );
         if let Some(out) = need_bytes_out.as_mut() {
             *out = need;
         }
@@ -95,20 +95,10 @@ pub unsafe fn sift_rs_f6_agg_scan_cost(
 ) {
     unsafe {
         let p = read_params(params);
-        let pair = agg_scan_cost_exact(AggScanCostExactArgs {
-            open,
-            qual_row,
-            tuples,
-            rows,
-            pages,
-            f_prune,
-            row_frac,
-            groups,
-            f_join,
-            ncols_read,
-            natts,
-            params: &p,
-        });
+        let pair = agg_scan_cost_exact(
+            open, qual_row, tuples, rows, pages, f_prune, row_frac, groups, f_join, ncols_read,
+            natts, &p,
+        );
         if let Some(s) = startup_out.as_mut() {
             *s = pair.startup;
         }

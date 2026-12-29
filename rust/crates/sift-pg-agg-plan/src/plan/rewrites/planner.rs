@@ -243,30 +243,16 @@ pub unsafe fn add_derive_rs(
     sp.nderive = (n + 1) as i32;
     sp.nderive
 }
-#[derive(Debug)]
-pub struct RemapParentSchemaRsArgs<'a0, 'a1, 'a2> {
-    pub natts: c_int,
-    pub own_natts: c_int,
-    pub tab_att: *const i16,
-    pub own_first: *const c_int,
-    pub own_nleaves: *const c_int,
-    pub own_opfamily: *const u32,
-    pub out_first: &'a0 mut *mut c_int,
-    pub out_nleaves: &'a1 mut *mut c_int,
-    pub out_opfamily: &'a2 mut *mut u32,
-}
 pub unsafe fn remap_parent_schema_rs(
-    RemapParentSchemaRsArgs {
-        natts,
-        own_natts,
-        tab_att,
-        own_first,
-        own_nleaves,
-        own_opfamily,
-        out_first,
-        out_nleaves,
-        out_opfamily,
-    }: RemapParentSchemaRsArgs<'_, '_, '_>,
+    natts: c_int,
+    own_natts: c_int,
+    tab_att: *const i16,
+    own_first: *const c_int,
+    own_nleaves: *const c_int,
+    own_opfamily: *const u32,
+    out_first: &mut *mut c_int,
+    out_nleaves: &mut *mut c_int,
+    out_opfamily: &mut *mut u32,
 ) {
     unsafe {
         let n = usize::try_from(natts).unwrap_or(0);

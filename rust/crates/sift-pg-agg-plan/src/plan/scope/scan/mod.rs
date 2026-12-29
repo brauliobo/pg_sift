@@ -237,30 +237,30 @@ pub fn scan_weigh_rows(
             };
             let (na, mx) = if mv.r#type == SVEC_I64 {
                 let vals = guard::opt_slice(mv.data.cast::<i64>(), n_raw);
-                weigh_rows_sorted(sift_scope_plan::scan::WeighRowsSortedArgs {
+                weigh_rows_sorted(
                     sorted,
-                    n_raw: bsel.n_raw,
-                    bs_mask: &bsel.mask,
-                    all_valid: mv.all_valid,
-                    member_valid: mv_valid,
-                    member_vals_i64: vals,
-                    member_vals_i32: &[],
-                    weight: w_sl,
-                    active_mask: a_mask,
-                })
+                    bsel.n_raw,
+                    &bsel.mask,
+                    mv.all_valid,
+                    mv_valid,
+                    vals,
+                    &[],
+                    w_sl,
+                    a_mask,
+                )
             } else {
                 let vals = guard::opt_slice(mv.data.cast::<i32>(), n_raw);
-                weigh_rows_sorted(sift_scope_plan::scan::WeighRowsSortedArgs {
+                weigh_rows_sorted(
                     sorted,
-                    n_raw: bsel.n_raw,
-                    bs_mask: &bsel.mask,
-                    all_valid: mv.all_valid,
-                    member_valid: mv_valid,
-                    member_vals_i64: &[],
-                    member_vals_i32: vals,
-                    weight: w_sl,
-                    active_mask: a_mask,
-                })
+                    bsel.n_raw,
+                    &bsel.mask,
+                    mv.all_valid,
+                    mv_valid,
+                    &[],
+                    vals,
+                    w_sl,
+                    a_mask,
+                )
             };
             (*active).n_active = na;
             return Ok(mx);

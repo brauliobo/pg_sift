@@ -342,29 +342,16 @@ fn preserved_dim(
     true
 }
 
-struct SpecialPreservedOrFactArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    dims: &'a0 mut Vec<BuiltDim>,
-    elem_relid: u32,
-    sj: &'a1 SpecialJoinDesc,
-    fact: &'a2 RelSet,
-    rest: &'a3 RelSet,
-    mode: u32,
-    closing_rel: &'a4 RelSet,
-    closing_under: &'a5 RelSet,
-    closing_match: bool,
-}
 fn special_preserved_or_fact(
-    SpecialPreservedOrFactArgs {
-        dims,
-        elem_relid,
-        sj,
-        fact,
-        rest,
-        mode,
-        closing_rel,
-        closing_under,
-        closing_match,
-    }: SpecialPreservedOrFactArgs<'_, '_, '_, '_, '_, '_>,
+    dims: &mut Vec<BuiltDim>,
+    elem_relid: u32,
+    sj: &SpecialJoinDesc,
+    fact: &RelSet,
+    rest: &RelSet,
+    mode: u32,
+    closing_rel: &RelSet,
+    closing_under: &RelSet,
+    closing_match: bool,
 ) -> bool {
     if closing_match {
         return preserved_dim(
@@ -419,32 +406,32 @@ fn special_dim(
             }
             let closing_ok = single_in(l, rest)
                 && commuted_rhs(inp, sj, rest).intersect(&before) == before.difference(l);
-            special_preserved_or_fact(SpecialPreservedOrFactArgs {
+            special_preserved_or_fact(
                 dims,
-                elem_relid: inp.elem_relid,
+                inp.elem_relid,
                 sj,
-                fact: &fact,
+                &fact,
                 rest,
-                mode: SAGG_J_RIGHT_EQUI,
-                closing_rel: l,
-                closing_under: &sj.syn_righthand,
-                closing_match: closing_ok,
-            })
+                SAGG_J_RIGHT_EQUI,
+                l,
+                &sj.syn_righthand,
+                closing_ok,
+            )
         }
         PG_JOIN_FULL => {
             let closing_ok =
                 single_in(r, rest) && sj.syn_lefthand.intersect(&before) == before.difference(r);
-            special_preserved_or_fact(SpecialPreservedOrFactArgs {
+            special_preserved_or_fact(
                 dims,
-                elem_relid: inp.elem_relid,
+                inp.elem_relid,
                 sj,
-                fact: &fact,
+                &fact,
                 rest,
-                mode: SAGG_J_FULL_EQUI,
-                closing_rel: r,
-                closing_under: &sj.syn_lefthand,
-                closing_match: closing_ok,
-            })
+                SAGG_J_FULL_EQUI,
+                r,
+                &sj.syn_lefthand,
+                closing_ok,
+            )
         }
         PG_JOIN_ANTI => {
             let r_base = r.difference(&inp.outer_join_rels);

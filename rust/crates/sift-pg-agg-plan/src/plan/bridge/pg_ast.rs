@@ -195,7 +195,7 @@ pub fn join_fields(node: PgPtr) -> SiftPgJoinInfo {
     match k {
         NK_RTR => out.rti = read::range_index(p) as i32,
         NK_FROM => {
-            out.a = read::from_list(p).cast::<c_void>().cast();
+            out.a = read::from_list(p).cast();
             out.quals = read::from_quals(p).cast::<sift_abi::PgList>();
         }
         NK_JOIN => {
@@ -307,7 +307,7 @@ pub fn collect_sublink_queries(q: PgPtr) -> Result<Vec<PgPtr>, SiftError> {
         return Ok(out);
     }
     walk_query(
-        q.raw.cast::<c_void>().cast(),
+        q.raw.cast(),
         QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES,
         true,
         &mut |n| {

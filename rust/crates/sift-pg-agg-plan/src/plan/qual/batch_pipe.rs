@@ -527,7 +527,7 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
                         );
                         qual_narrow_i64_to_i32(src_s, dst_s);
                     }
-                    bq.col[i].data = bq.narrow[i].cast::<c_void>().cast();
+                    bq.col[i].data = bq.narrow[i].cast();
                 }
             }
             let left = vexpr_filter_call(

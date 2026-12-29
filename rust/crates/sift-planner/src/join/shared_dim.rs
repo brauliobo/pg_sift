@@ -275,32 +275,19 @@ impl SharedDimCache {
     }
 }
 
-#[derive(Debug)]
-pub struct RewriteVarRuleArgs {
-    pub mode: u8,
-    pub varno: u32,
-    pub rti: u32,
-    pub varlevelsup: u32,
-    pub varattno: i16,
-    pub outer_var: u32,
-    pub inner_var: u32,
-    pub index_var: u32,
-}
 /// Rewrites a `Var`'s `(varno, ok)` according to `mode`:
 /// - `0` (renumber): requires `varlevelsup == 0 && varno == rti`, maps to `1`.
 /// - `1` (canon) / `2` (canon_keyed): maps `rti` (if non-zero) to `1`, allows `OUTER/INNER/INDEX`,
 ///   requires `varlevelsup == 0` and (if keyed) `varattno > 0`.
 pub const fn rewrite_var_rule(
-    RewriteVarRuleArgs {
-        mode,
-        varno,
-        rti,
-        varlevelsup,
-        varattno,
-        outer_var,
-        inner_var,
-        index_var,
-    }: RewriteVarRuleArgs,
+    mode: u8,
+    varno: u32,
+    rti: u32,
+    varlevelsup: u32,
+    varattno: i16,
+    outer_var: u32,
+    inner_var: u32,
+    index_var: u32,
 ) -> (u32, bool) {
     if mode == 0 {
         (1, varlevelsup == 0 && varno == rti)
@@ -361,30 +348,17 @@ pub const fn canon_agg_eligible_packed(
         && ext_ndims == custom_ps_len
 }
 
-#[derive(Debug)]
-pub struct NestloopHeaderOkArgs {
-    pub is_inner_join: bool,
-    pub has_qual: bool,
-    pub has_joinqual: bool,
-    pub has_initplan: bool,
-    pub has_subplan: bool,
-    pub has_leaf: bool,
-    pub parallel_aware: bool,
-    pub plain_proj: bool,
-}
 /// Checks `nestloop_open` top-level join eligibility flags (`shared_dim.c`).
 #[inline]
 pub const fn nestloop_header_ok(
-    NestloopHeaderOkArgs {
-        is_inner_join,
-        has_qual,
-        has_joinqual,
-        has_initplan,
-        has_subplan,
-        has_leaf,
-        parallel_aware,
-        plain_proj,
-    }: NestloopHeaderOkArgs,
+    is_inner_join: bool,
+    has_qual: bool,
+    has_joinqual: bool,
+    has_initplan: bool,
+    has_subplan: bool,
+    has_leaf: bool,
+    parallel_aware: bool,
+    plain_proj: bool,
 ) -> bool {
     is_inner_join
         && !has_qual
@@ -409,34 +383,19 @@ pub const fn nestloop_leaf_ok(
     has_leaf && is_seq_or_idx && !has_initplan && !has_subplan && !parallel_aware && plain_proj
 }
 
-#[derive(Debug)]
-pub struct NestloopLimitOneOkArgs {
-    pub leaf_eq_inner: bool,
-    pub is_limit_count: bool,
-    pub has_offset: bool,
-    pub count_is_const: bool,
-    pub count_is_null: bool,
-    pub count_is_int8: bool,
-    pub count_val: i64,
-    pub has_qual: bool,
-    pub has_initplan: bool,
-    pub has_subplan: bool,
-}
 /// Checks `nestloop_open` optional `LIMIT 1` node eligibility (`shared_dim.c`).
 #[inline]
 pub const fn nestloop_limit_one_ok(
-    NestloopLimitOneOkArgs {
-        leaf_eq_inner,
-        is_limit_count,
-        has_offset,
-        count_is_const,
-        count_is_null,
-        count_is_int8,
-        count_val,
-        has_qual,
-        has_initplan,
-        has_subplan,
-    }: NestloopLimitOneOkArgs,
+    leaf_eq_inner: bool,
+    is_limit_count: bool,
+    has_offset: bool,
+    count_is_const: bool,
+    count_is_null: bool,
+    count_is_int8: bool,
+    count_val: i64,
+    has_qual: bool,
+    has_initplan: bool,
+    has_subplan: bool,
 ) -> bool {
     leaf_eq_inner
         && is_limit_count

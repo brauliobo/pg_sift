@@ -239,16 +239,14 @@ fn ext_eval(
                 let mut col_op = 0u32;
                 let mut nvals = 0i32;
                 let rc = hybrid_eval_string_core(
-                    crate::plan::hybrid::bitmask::HybridEvalStringCoreArgs {
-                        is_ieq: ext.kind == SHQ_IEQ,
-                        fold: ext.fold,
-                        src,
-                        len,
-                        dst: lit,
-                        litlen_out: &mut litlen,
-                        col_op_out: &mut col_op,
-                        nvals_out: &mut nvals,
-                    },
+                    ext.kind == SHQ_IEQ,
+                    ext.fold,
+                    src,
+                    len,
+                    lit,
+                    &mut litlen,
+                    &mut col_op,
+                    &mut nvals,
                 );
                 if rc == 1 {
                     return Ok((false, true));

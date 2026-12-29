@@ -428,9 +428,10 @@ pub fn cb_lookup_reads_walk(
     join_host::exec_state_callback(ps, ctx).map(|v| v[0])
 }
 pub extern "C" fn sift_lookup_reads(ps: *mut c_void, r: *mut CSiftLookupReads) -> bool {
-    pg_call_ret(false, || {
-        Ok(cb_lookup_reads_walk(r.cast::<c_void>().cast(), ps.cast())? != 0)
-    })
+    pg_call_ret(
+        false,
+        || Ok(cb_lookup_reads_walk(r.cast(), ps.cast())? != 0),
+    )
 }
 pub fn explain_lookup_reads(
     dims: *mut sift_abi::PgNode,
@@ -444,7 +445,7 @@ pub fn explain_lookup_reads(
         let nd = list_len(dims.cast())?;
         for i in 0..nd {
             let ps = list_nth(dims.cast(), i)?.cast::<c_void>();
-            cb_lookup_reads_walk((&raw mut r).cast::<c_void>().cast(), ps.cast())?;
+            cb_lookup_reads_walk((&raw mut r).cast(), ps.cast())?;
         }
         let items = [
             (

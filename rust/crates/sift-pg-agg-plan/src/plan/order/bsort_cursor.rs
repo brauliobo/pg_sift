@@ -296,9 +296,9 @@ pub unsafe extern "C" fn sift_bsort_begin_tuple(
     let mut out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
-            super::bsort::sift_rs_bsort_begin_tuple(super::bsort::SiftRsBsortBeginTupleArgs {
-                parent: parent.cast(),
-                desc: desc.cast(),
+            super::bsort::sift_rs_bsort_begin_tuple(
+                parent.cast(),
+                desc.cast(),
                 nkeys,
                 attnos,
                 sortops,
@@ -307,9 +307,9 @@ pub unsafe extern "C" fn sift_bsort_begin_tuple(
                 budget,
                 bound,
                 random_access,
-                out: &mut out,
-                err: eb,
-            })
+                &mut out,
+                eb,
+            )
         });
     }
     out

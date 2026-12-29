@@ -276,12 +276,13 @@ fn rows_out_ext(
                 )?);
             }
             3 => {
-                if invoke::bool_ptr_ptr_ptr(
-                    sift_agg_score_col as *mut sift_abi::PgNode,
+                if sift_agg_score_col(
                     p.cast(),
-                    a as usize as *mut sift_abi::PgNode,
+                    (a as usize as *mut sift_abi::PgNode).cast(),
                     (&raw mut col).cast(),
-                )? != 0
+                )
+                .map(u64::from)?
+                    != 0
                 {
                     out[0] = u64::from(push_col_key(p, &col, true, b)?);
                 }
@@ -314,12 +315,12 @@ fn rows_out_ext(
                 }
             }
             7 => {
-                out[0] = invoke::bool_ptr_ptr_ptr(
-                    sift_agg_score_col as *mut sift_abi::PgNode,
+                out[0] = sift_agg_score_col(
                     p.cast(),
-                    a as usize as *mut sift_abi::PgNode,
+                    (a as usize as *mut sift_abi::PgNode).cast(),
                     (&raw mut col).cast(),
-                )?
+                )
+                .map(u64::from)?
             }
             8 => {
                 let ap = &*p;

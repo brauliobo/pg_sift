@@ -45,28 +45,15 @@ pub fn s1_special_vars() -> Result<(u32, u32, u32), SiftError> {
     Ok(v)
 }
 pub use sift_pg_agg_exec::shared::plan::s1::{S1Io, handle, s1_enter};
-#[derive(Debug)]
-pub struct PgMakeConstArgs {
-    pub ty: u32,
-    pub val: u64,
-    pub typmod: i32,
-    pub len: i32,
-    pub isnull: bool,
-    pub byval: bool,
-    pub collid: u32,
-    pub num_from_i64: bool,
-}
 pub fn pg_make_const(
-    PgMakeConstArgs {
-        ty,
-        val,
-        typmod,
-        len,
-        isnull,
-        byval,
-        collid,
-        num_from_i64,
-    }: PgMakeConstArgs,
+    ty: u32,
+    val: u64,
+    typmod: i32,
+    len: i32,
+    isnull: bool,
+    byval: bool,
+    collid: u32,
+    num_from_i64: bool,
 ) -> Result<u64, SiftError> {
     Ok(ast::make_constant(
         u64::from(ty),
@@ -80,55 +67,19 @@ pub fn pg_make_const(
     )?)
 }
 pub fn pg_make_null_const(ty: u32, typmod: i32, collid: u32) -> Result<u64, SiftError> {
-    pg_make_const(PgMakeConstArgs {
-        ty,
-        val: 0,
-        typmod,
-        len: -1,
-        isnull: true,
-        byval: false,
-        collid,
-        num_from_i64: false,
-    })
+    pg_make_const(ty, 0, typmod, -1, true, false, collid, false)
 }
 pub fn pg_make_i64_const(v: i64) -> Result<u64, SiftError> {
-    pg_make_const(PgMakeConstArgs {
-        ty: 20,
-        val: v as u64,
-        typmod: -1,
-        len: 8,
-        isnull: false,
-        byval: true,
-        collid: 0,
-        num_from_i64: false,
-    })
+    pg_make_const(20, v as u64, -1, 8, false, true, 0, false)
 }
 pub fn pg_make_i32_const(v: i32) -> Result<u64, SiftError> {
-    pg_make_const(PgMakeConstArgs {
-        ty: 23,
-        val: v as u32 as u64,
-        typmod: -1,
-        len: 4,
-        isnull: false,
-        byval: true,
-        collid: 0,
-        num_from_i64: false,
-    })
+    pg_make_const(23, v as u32 as u64, -1, 4, false, true, 0, false)
 }
 pub fn pg_make_zero_const(ty: u32) -> Result<u64, SiftError> {
     if ty == 20 {
         pg_make_i64_const(0)
     } else {
-        pg_make_const(PgMakeConstArgs {
-            ty: 1700,
-            val: 0,
-            typmod: -1,
-            len: -1,
-            isnull: false,
-            byval: false,
-            collid: 0,
-            num_from_i64: true,
-        })
+        pg_make_const(1700, 0, -1, -1, false, false, 0, true)
     }
 }
 #[derive(Debug)]

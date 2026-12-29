@@ -4,8 +4,8 @@ use crate::hooks::{
     sift_rs_vx_ext_str_concat, sift_rs_vx_ext_str_unary, sift_rs_vx_ext_substr_masks,
 };
 use crate::plan::expr::vector::{
-    SiftRsVxCmpStrByteArgs, SiftRsVxStrSubstrArgs, sift_rs_vx_before_fail, sift_rs_vx_cmp_str_byte,
-    sift_rs_vx_drop_dead, sift_rs_vx_like_ascii_ic, sift_rs_vx_str_substr, sift_rs_vx_vword,
+    sift_rs_vx_before_fail, sift_rs_vx_cmp_str_byte, sift_rs_vx_drop_dead,
+    sift_rs_vx_like_ascii_ic, sift_rs_vx_str_substr, sift_rs_vx_vword,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
@@ -275,16 +275,7 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
                 byte_fast = is_c || ((cmp as c_int == SCMP_EQ || cmp as c_int == SCMP_NE) && det);
             }
             if byte_fast {
-                sift_rs_vx_cmp_str_byte(SiftRsVxCmpStrByteArgs {
-                    av_v: &*a,
-                    b,
-                    bc,
-                    bk,
-                    cmp,
-                    act,
-                    n,
-                    true_out,
-                });
+                sift_rs_vx_cmp_str_byte(&*a, b, bc, bk, cmp, act, n, true_out);
                 return SiftStatus::Ok;
             }
             let nw = words_for_rows(n);
@@ -316,9 +307,9 @@ pub unsafe extern "C" fn vx_ext_cmp_str(
                     let mut order = 0;
                     let st = sift_row_string_cmp(
                         ab.as_ptr(),
-                        ab.len() as c_int,
+                        ab.len() as i32,
                         bb.as_ptr(),
-                        bb.len() as c_int,
+                        bb.len() as i32,
                         collid,
                         &mut order,
                         &mut host_err,
@@ -425,33 +416,20 @@ unsafe fn like_pg_fb_row(
     }
     Ok(Some(hit))
 }
-struct RunStrMatchArgs<'a0, 'a1, 'a2> {
+unsafe fn run_str_match(
     bcx: *mut HostMemCtx,
-    a: &'a0 CSiftVec,
-    op: &'a1 CSiftVecOp,
+    a: &CSiftVec,
+    op: &CSiftVecOp,
     act: *const u64,
     n: u16,
     m_v: *mut u64,
     m_k: *mut u64,
     f: *mut CVexprFail,
-    eb: &'a2 mut SiftErrBuf,
-}
-unsafe fn run_str_match(
-    RunStrMatchArgs {
-        bcx,
-        a,
-        op,
-        act,
-        n,
-        m_v,
-        m_k,
-        f,
-        eb,
-    }: RunStrMatchArgs<'_, '_, '_>,
+    eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let nw = words_for_rows(n);
-        let pat = { &*op.imm.ext.cast::<CSiftVexprPat>() };
+        let pat = &*op.imm.ext.cast::<CSiftVexprPat>();
         let neg = (op.flags & VEXPR_FLAG_NEGATE) != 0;
         let (av, act_s, mv_s, mk_s) = {
             (
@@ -476,7 +454,7 @@ unsafe fn run_str_match(
                 {
                     (*f).at = row as c_int
                 };
-                let sb = { av[row].as_bytes() };
+                let sb = av[row].as_bytes();
                 let sl = sb.len() as u32;
                 let hit = if pat.is_regex {
                     let mut hit = false;
@@ -591,17 +569,7 @@ pub unsafe extern "C" fn vx_ext_op_run(
             let op_r = &*op;
             let a = *regs.add(op_r.a as usize);
             let st = if op_r.op == VEXPR_STR_MATCH {
-                run_str_match(RunStrMatchArgs {
-                    bcx,
-                    a: &a,
-                    op: op_r,
-                    act: active,
-                    n,
-                    m_v,
-                    m_k,
-                    f,
-                    eb,
-                })
+                run_str_match(bcx, &a, op_r, active, n, m_v, m_k, f, eb)
             } else if op_r.op == VEXPR_STR_CONCAT {
                 let b = *regs.add(op_r.b as usize);
                 let d = ext_own_reg(regs, own, valid, bufs, rb, op_r.dst as usize, n);
@@ -744,16 +712,7 @@ pub unsafe extern "C" fn vx_ext_op_run(
                         n,
                         chk.as_mut_ptr(),
                     );
-                    sift_rs_vx_str_substr(SiftRsVxStrSubstrArgs {
-                        d,
-                        a: &a,
-                        start: &st_v,
-                        cnt: &ln_v,
-                        has_cnt: op_r.aux != 0,
-                        chk: chk.as_ptr(),
-                        n,
-                        f,
-                    });
+                    sift_rs_vx_str_substr(d, &a, &st_v, &ln_v, op_r.aux != 0, chk.as_ptr(), n, f);
                     SiftStatus::Ok
                 }
             };

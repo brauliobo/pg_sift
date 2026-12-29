@@ -264,12 +264,12 @@ fn table_qual_cost_impl(
     }
     Ok(per)
 }
-pub unsafe extern "C" fn sift_agg_table_qual_cost(
+pub unsafe fn sift_agg_table_qual_cost(
     root: *mut sift_abi::HostPlannerInfo,
     relid: u32,
     vqual: *const PgList,
-) -> f64 {
-    ile_pg_entry!(0.0, { table_qual_cost_impl(root, relid, vqual) })
+) -> Result<f64, sift_host::SiftError> {
+    table_qual_cost_impl(root, relid, vqual)
 }
 pub unsafe extern "C" fn sift_agg_table_spec_cost(
     root: *mut sift_abi::HostPlannerInfo,
@@ -481,12 +481,12 @@ pub(crate) fn plan_bind_impl(
 ) -> Result<bool, SiftError> {
     native::json_bool(9, p, s.cast_mut().cast::<sift_abi::PgNode>(), rel, 0, 0, 0)
 }
-pub unsafe extern "C" fn sift_agg_plan_bind(
+pub unsafe fn sift_agg_plan_bind(
     p: *mut sift_abi::PgNode,
     s: *const CSiftAggRelSource,
     rel: *mut sift_abi::PgNode,
-) -> bool {
-    ile_pg_entry!(false, { plan_bind_impl(p, s, rel) })
+) -> Result<bool, sift_host::SiftError> {
+    plan_bind_impl(p, s, rel)
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_source_enter(

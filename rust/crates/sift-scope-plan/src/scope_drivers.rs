@@ -5,9 +5,7 @@
 //! All driver functions hold ONLY `Copy` scalars on the stack across host calls
 //! so PostgreSQL `siglongjmp` (`ereport(ERROR)`) can never cross a Rust `Drop` frame.
 
-use crate::match_core::{
-    CheckScopeMatchesShapeArgs, check_scope_matches_shape, classify_refuse_form,
-};
+use crate::match_core::{check_scope_matches_shape, classify_refuse_form};
 use crate::plan_core::topk_refusal_why;
 
 /// Compilation mode matching `ScopeMode` in `src/agg/scope/plan.c`.
@@ -327,7 +325,7 @@ pub fn drive_scope_matches<H: ScopeMatchHost>(host: &mut H, ord: i32) -> bool {
         host.try_match_raw(nlegs);
     }
     let (has_query, has_member_rel, leg0_eq_pairs, outer, raw_tlist_len) = host.shape_inputs();
-    let (shape_ok, once, outer_refusal) = check_scope_matches_shape(CheckScopeMatchesShapeArgs {
+    let (shape_ok, once, outer_refusal) = check_scope_matches_shape(
         nlegs,
         has_raw,
         has_query,
@@ -336,7 +334,7 @@ pub fn drive_scope_matches<H: ScopeMatchHost>(host: &mut H, ord: i32) -> bool {
         outer,
         raw_tlist_len,
         written_once,
-    });
+    );
     host.set_once(once);
     if !shape_ok {
         if outer_refusal {

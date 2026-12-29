@@ -53,32 +53,17 @@ fn fill_probe_key_via_host(
     let phash = probe_key_hash(generation, a.u64_a, a.u64_b);
     Ok((pkey, phash))
 }
-#[derive(Debug)]
-pub struct KeyedShmOpenRunArgs<'a0, 'a1, 'a2, 'a3> {
-    pub k: *mut sift_abi::PgNode,
-    pub set: u32,
-    pub sk: &'a0 CShmKeyedScopeKey,
-    pub cur_expr: u64,
-    pub cur_type: u64,
-    pub type_sensitive: bool,
-    pub limit_bytes: usize,
-    pub g_out: &'a1 mut u64,
-    pub st_out: &'a2 mut CSiftConnStamp,
-    pub c_out: &'a3 mut *mut sift_abi::PgNode,
-}
 pub fn keyed_shm_open_run(
-    KeyedShmOpenRunArgs {
-        k,
-        set,
-        sk,
-        cur_expr,
-        cur_type,
-        type_sensitive,
-        limit_bytes,
-        g_out,
-        st_out,
-        c_out,
-    }: KeyedShmOpenRunArgs<'_, '_, '_, '_>,
+    k: *mut sift_abi::PgNode,
+    set: u32,
+    sk: &CShmKeyedScopeKey,
+    cur_expr: u64,
+    cur_type: u64,
+    type_sensitive: bool,
+    limit_bytes: usize,
+    g_out: &mut u64,
+    st_out: &mut CSiftConnStamp,
+    c_out: &mut *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
     let mut a = CDkArgs {
         k: k.cast(),
@@ -250,30 +235,16 @@ fn keyed_probe_run(
         Ok(ri.ptr_a.cast())
     }
 }
-#[derive(Debug)]
-pub struct KeyedCloseRunArgs {
-    pub k: *mut sift_abi::PgNode,
-    pub shm_active: bool,
-    pub shm_gen: u64,
-    pub shm_expr_open: u64,
-    pub shm_type_open: u64,
-    pub local_expr_open: u64,
-    pub local_type_open: u64,
-    pub type_sensitive: bool,
-    pub local_cache: *const sift_abi::PgNode,
-}
 pub fn keyed_close_run(
-    KeyedCloseRunArgs {
-        k,
-        shm_active,
-        shm_gen,
-        shm_expr_open,
-        shm_type_open,
-        local_expr_open,
-        local_type_open,
-        type_sensitive,
-        local_cache,
-    }: KeyedCloseRunArgs,
+    k: *mut sift_abi::PgNode,
+    shm_active: bool,
+    shm_gen: u64,
+    shm_expr_open: u64,
+    shm_type_open: u64,
+    local_expr_open: u64,
+    local_type_open: u64,
+    type_sensitive: bool,
+    local_cache: *const sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     if !shm_active {
         let mut ca = CDkArgs {

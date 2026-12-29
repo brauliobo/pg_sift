@@ -851,7 +851,7 @@ pub fn star_intersect_pushes(
     a4: *mut sift_abi::PgNode,
     a5: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    let src = { 2u64 };
+    let src = 2u64;
     invoke::int_ptr_u32_bool_ptr_ptr_ptr_ptr_ptr(
         sift_star_intersect_pushes as *mut sift_abi::PgNode,
         a0,

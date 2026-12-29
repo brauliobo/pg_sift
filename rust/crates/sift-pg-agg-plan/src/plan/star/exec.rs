@@ -16,8 +16,8 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_cost::star::dim_cost::{
-    StarDenseEstCalcArgs, StarHashTableBytesArgs, star_dense_est_calc, star_hash_table_bytes,
-    star_min_hash_bytes_calc, star_table_est_calc,
+    StarDenseEstCalcArgs, star_dense_est_calc, star_hash_table_bytes, star_min_hash_bytes_calc,
+    star_table_est_calc,
 };
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_base::zero::FromZeros;
@@ -34,17 +34,17 @@ const fn cls_of(sh: &CSiftStarShape, c: usize) -> u32 {
     }
 }
 fn table_bytes(sh: &CSiftStarShape, cap: u32, nrows: u32, arena_cap: u64, ht_cap: u32) -> u64 {
-    star_hash_table_bytes(StarHashTableBytesArgs {
-        nkeys: sh.nkeys as usize,
-        npay: sh.npay as usize,
-        kcls: &sh.kcls,
-        pcls: &sh.pcls,
-        is_period: star_period(sh.mode),
+    star_hash_table_bytes(
+        sh.nkeys as usize,
+        sh.npay as usize,
+        &sh.kcls,
+        &sh.pcls,
+        star_period(sh.mode),
         cap,
         nrows,
         arena_cap,
         ht_cap,
-    })
+    )
 }
 pub unsafe extern "C" fn sift_star_dim_init(
     d_ptr: *mut CSiftStarDim,

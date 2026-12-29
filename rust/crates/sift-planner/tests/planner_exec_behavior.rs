@@ -15,21 +15,21 @@ use sift_planner::join::exec::SIFT_ASOF_ACT_ERR_DIM_ORDER;
 use sift_planner::join::exec::SIFT_ASOF_ACT_ERR_FACT_ORDER;
 use sift_planner::join::exec::SIFT_ASOF_BACKWARD;
 use sift_planner::join::exec::asof_probe_begin;
+use sift_planner::join::exec::asof_probe_step;
 use sift_planner::join::exec::jpar_buf_append;
 use sift_planner::join::exec::jpar_buf_cap;
 use sift_planner::join::exec::jpar_next_rec;
 use sift_planner::join::exec::jpar_worker_budget;
 use sift_planner::join::exec::series_expand;
 use sift_planner::join::exec::{AsofMatchArraysArgs, asof_match_arrays};
-use sift_planner::join::exec::{AsofProbeStepArgs, asof_probe_step};
 use sift_planner::tourn_sched::{
     STOK_GRANULE, SiftTopNSchedTok, SiftTopNWinRow, SiftTournBound, SiftTournKey, SiftTournSpec,
     TieEffect, TournamentCore, Verdict, best_of,
 };
 use sift_planner::unnest_exec::{
-    CSiftUnnestCursor, SIFT_UNNEST_NONE, UnnestCountCodesArgs, UnnestExpandArgs, UnnestSemiArgs,
-    UnnestWeightsArgs, unnest_any, unnest_count_bits, unnest_count_codes, unnest_elem_mask,
-    unnest_expand, unnest_int_cells, unnest_semi, unnest_weights,
+    CSiftUnnestCursor, SIFT_UNNEST_NONE, UnnestCountCodesArgs, unnest_any, unnest_count_bits,
+    unnest_count_codes, unnest_elem_mask, unnest_expand, unnest_int_cells, unnest_semi,
+    unnest_weights,
 };
 
 #[test]
@@ -162,19 +162,7 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
     let mut pidx = [0u32; 8];
     let mut eidx = [0u32; 8];
     let n = unnest_expand(
-        3,
-        &offsets,
-        None,
-        None,
-        None,
-        None,
-        UnnestExpandArgs {
-            left: true,
-            cur: &mut cur,
-            parent_idx: &mut pidx,
-            elem_idx: &mut eidx,
-            fallback: None,
-        },
+        3, &offsets, None, None, None, None, true, &mut cur, &mut pidx, &mut eidx, None,
     );
     assert_eq!(n, 5);
     assert_eq!(&pidx[..5], &[0, 0, 1, 2, 2]);
@@ -182,36 +170,13 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
 
     let mut wt = [0u32; 3];
     assert_eq!(
-        unnest_weights(
-            3,
-            &offsets,
-            None,
-            None,
-            None,
-            None,
-            UnnestWeightsArgs {
-                left: true,
-                weight: &mut wt,
-                fallback: None
-            }
-        ),
+        unnest_weights(3, &offsets, None, None, None, None, true, &mut wt, None),
         5
     );
     assert_eq!(wt, [2, 1, 2]);
     let mut hit = [0u64; 1];
     assert_eq!(
-        unnest_semi(
-            3,
-            &offsets,
-            None,
-            None,
-            None,
-            None,
-            UnnestSemiArgs {
-                hit_out: &mut hit,
-                fallback: None
-            }
-        ),
+        unnest_semi(3, &offsets, None, None, None, None, &mut hit, None),
         2
     );
     let mut tout = [0u64; 1];
@@ -268,16 +233,16 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
         ..AsofCursor::default()
     };
     assert_eq!(asof_probe_begin(&mut acur, 1, false, 10, false).0, 1);
-    let (rc, h, _) = asof_probe_step(AsofProbeStepArgs {
-        cur: &mut acur,
-        dim_keys: &[1, 1, 2],
-        dim_ts: &[5, 12, 1],
-        dim_tags: &[100, 200, 300],
-        key_valid: None,
-        ts_valid: None,
-        key: 1,
-        ts: 10,
-    });
+    let (rc, h, _) = asof_probe_step(
+        &mut acur,
+        &[1, 1, 2],
+        &[5, 12, 1],
+        &[100, 200, 300],
+        None,
+        None,
+        1,
+        10,
+    );
     assert_eq!(rc, SIFT_ASOF_ACT_DONE);
     assert!(h.found && h.tag == 100 && h.ts == 5);
     assert_eq!(
@@ -293,17 +258,7 @@ fn unnest_asof_series_jpar_and_sort_kernels() {
         ..AsofCursor::default()
     };
     assert_eq!(
-        asof_probe_step(AsofProbeStepArgs {
-            cur: &mut acur_bad,
-            dim_keys: &[2, 1],
-            dim_ts: &[1, 1],
-            dim_tags: &[1, 2],
-            key_valid: None,
-            ts_valid: None,
-            key: 2,
-            ts: 10
-        })
-        .0,
+        asof_probe_step(&mut acur_bad, &[2, 1], &[1, 1], &[1, 2], None, None, 2, 10).0,
         SIFT_ASOF_ACT_ERR_DIM_ORDER
     );
 

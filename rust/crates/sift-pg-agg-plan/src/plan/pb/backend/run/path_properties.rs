@@ -488,11 +488,11 @@ pub(crate) fn outer_ref(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> 
     crate::ile::safety_pred::outer_refs_node_impl(node, 0)
 }
 pub(crate) fn planner_replaces(node: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        sift_cte_planner_replaces as *mut sift_abi::PgNode,
-        node,
-        core::ptr::null_mut(),
-    )? != 0)
+    Ok(
+        unsafe { sift_cte_planner_replaces((node).cast(), core::ptr::null_mut()) }
+            .map(u64::from)?
+            != 0,
+    )
 }
 pub(crate) fn sort_expression(
     clause: *mut sift_abi::PgNode,
@@ -507,11 +507,7 @@ pub(crate) fn window_vars(node: *mut sift_abi::PgNode) -> Result<*mut sift_abi::
     )?)
 }
 pub(crate) fn safe_quals(quals: *mut sift_abi::PgNode, flags: u8) -> Result<bool, SiftError> {
-    Ok(invoke::bool_ptr_u8(
-        sift_cte_quals_ec_safe as *mut sift_abi::PgNode,
-        quals,
-        u64::from(flags),
-    )? != 0)
+    Ok(unsafe { sift_cte_quals_ec_safe((quals).cast(), flags) }.map(u64::from)? != 0)
 }
 pub(crate) fn and_clauses(
     quals: *mut sift_abi::PgNode,
@@ -592,11 +588,10 @@ pub(crate) fn append_quals(
     left: *mut sift_abi::PgNode,
     right: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr(
-        agg_append_and_quals as *mut sift_abi::PgNode,
-        left,
-        right,
-    )?)
+    Ok(
+        unsafe { agg_append_and_quals((left).cast(), (right).cast()) }
+            .map(|p| p.cast::<sift_abi::PgNode>())?,
+    )
 }
 pub(crate) fn place_keys(
     context: *mut sift_abi::PgNode,

@@ -62,33 +62,18 @@ pub const fn lazy_key_type_ok(typid: u32) -> bool {
     )
 }
 
-#[derive(Debug)]
-pub struct LazyTryEligibleArgs<'a0, 'a1> {
-    pub mode: u8,
-    pub null_safe: u32,
-    pub nkeys: i32,
-    pub has_on: bool,
-    pub guard_dims: u32,
-    pub date_to_ts_mask: u32,
-    pub dim_date_to_ts_mask: u32,
-    pub key_cls: &'a0 [u32],
-    pub key_native: &'a1 [bool],
-    pub skip_unsafe: bool,
-}
 /// Initial dimension-shape eligibility gate (`sift_star_lazy_try`).
 pub fn lazy_try_eligible(
-    LazyTryEligibleArgs {
-        mode,
-        null_safe,
-        nkeys,
-        has_on,
-        guard_dims,
-        date_to_ts_mask,
-        dim_date_to_ts_mask,
-        key_cls,
-        key_native,
-        skip_unsafe,
-    }: LazyTryEligibleArgs<'_, '_>,
+    mode: u8,
+    null_safe: u32,
+    nkeys: i32,
+    has_on: bool,
+    guard_dims: u32,
+    date_to_ts_mask: u32,
+    dim_date_to_ts_mask: u32,
+    key_cls: &[u32],
+    key_native: &[bool],
+    skip_unsafe: bool,
 ) -> bool {
     if mode != MODE_LEFT_EQUI
         || null_safe != 0
@@ -242,37 +227,21 @@ pub fn classify_unprobed_chain(
     None
 }
 
-#[derive(Debug)]
-pub struct IndexMatchesTiebreakArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub indnkeyatts: i32,
-    pub nconst: i32,
-    pub nkeys: i32,
-    pub ntb: i32,
-    pub indkeys: &'a0 [i16],
-    pub indopts: &'a1 [i16],
-    pub indcolls: &'a2 [u32],
-    pub strats: &'a3 [i32],
-    pub tb_attnums: &'a4 [i16],
-    pub tb_colls: &'a5 [u32],
-    pub tb_nulls_first: &'a6 [bool],
-}
 /// Checks whether a B-tree index matches the tiebreak ordering (`index_matches_tiebreak`).
 ///
 /// Returns `SCAN_DIR_FORWARD (1)`, `SCAN_DIR_BACKWARD (-1)`, or `SCAN_DIR_NONE (0)`.
 pub fn index_matches_tiebreak(
-    IndexMatchesTiebreakArgs {
-        indnkeyatts,
-        nconst,
-        nkeys,
-        ntb,
-        indkeys,
-        indopts,
-        indcolls,
-        strats,
-        tb_attnums,
-        tb_colls,
-        tb_nulls_first,
-    }: IndexMatchesTiebreakArgs<'_, '_, '_, '_, '_, '_, '_>,
+    indnkeyatts: i32,
+    nconst: i32,
+    nkeys: i32,
+    ntb: i32,
+    indkeys: &[i16],
+    indopts: &[i16],
+    indcolls: &[u32],
+    strats: &[i32],
+    tb_attnums: &[i16],
+    tb_colls: &[u32],
+    tb_nulls_first: &[bool],
 ) -> i32 {
     if ntb <= 0 || indnkeyatts < nconst + nkeys + ntb {
         return SCAN_DIR_NONE;

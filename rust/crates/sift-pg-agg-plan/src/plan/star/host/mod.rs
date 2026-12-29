@@ -16,7 +16,7 @@ use crate::plan::star::exec::sift_star_dim_init;
 use crate::plan::star::lazy::exec::star_lazy_try;
 use crate::plan::star::lazy::{CLazyShared, SiftRsLazySpecPrefix};
 use crate::plan::star::lazy_probe::{
-    CItemPointerData, CLazyMemoEntry, CLazyProbeView, CLazySharedEnt, SiftRsLazyProbeChunkArgs,
+    CItemPointerData, CLazyMemoEntry, CLazyProbeView, CLazySharedEnt,
     sift_rs_lazy_extract_slot_keys, sift_rs_lazy_maybe_reset, sift_rs_lazy_probe_chunk,
     sift_rs_lazy_probe_scatter, sift_rs_lazy_range_end, sift_rs_lazy_shared_finish_row,
     sift_rs_lazy_shared_probe, sift_rs_lazy_shared_put_pay, sift_rs_lazy_shared_store,
@@ -148,28 +148,15 @@ pub fn slot_better(
     }
     Ok(false)
 }
-#[derive(Debug)]
-pub struct FinishWinnerArgs<'a0, 'a1, 'a2, 'a3> {
-    pub v: &'a0 CLazyProbeView,
-    pub lz: *mut sift_abi::PgNode,
-    pub pay_att: &'a1 [i16],
-    pub d: *mut CSiftStarDim,
-    pub hash: u64,
-    pub ivals: &'a2 [i64; SIFT_STAR_MAX_KEYS],
-    pub svals: &'a3 [CSiftStrView; SIFT_STAR_MAX_KEYS],
-    pub winner: *mut sift_abi::PgNode,
-}
 pub unsafe fn finish_winner(
-    FinishWinnerArgs {
-        v,
-        lz,
-        pay_att,
-        d,
-        hash,
-        ivals,
-        svals,
-        winner,
-    }: FinishWinnerArgs<'_, '_, '_, '_>,
+    v: &CLazyProbeView,
+    lz: *mut sift_abi::PgNode,
+    pay_att: &[i16],
+    d: *mut CSiftStarDim,
+    hash: u64,
+    ivals: &[i64; SIFT_STAR_MAX_KEYS],
+    svals: &[CSiftStrView; SIFT_STAR_MAX_KEYS],
+    winner: *mut sift_abi::PgNode,
 ) -> Result<u32, SiftError> {
     unsafe {
         let mut row: CSiftStarRow = core::mem::zeroed();
@@ -213,30 +200,16 @@ pub unsafe fn finish_winner(
         Ok(row_id)
     }
 }
-#[derive(Debug)]
-pub struct SharedLookupHostArgs<'a0, 'a1, 'a2, 'a3> {
-    pub v: &'a0 CLazyProbeView,
-    pub lz: *mut sift_abi::PgNode,
-    pub probe_cx: *mut sift_abi::PgNode,
-    pub lz_slot: *mut sift_abi::PgNode,
-    pub pay_att: &'a1 [i16],
-    pub d: *mut CSiftStarDim,
-    pub hash: u64,
-    pub ivals: &'a2 [i64; SIFT_STAR_MAX_KEYS],
-    pub svals: &'a3 [CSiftStrView; SIFT_STAR_MAX_KEYS],
-}
 pub unsafe fn shared_lookup_host(
-    SharedLookupHostArgs {
-        v,
-        lz,
-        probe_cx,
-        lz_slot,
-        pay_att,
-        d,
-        hash,
-        ivals,
-        svals,
-    }: SharedLookupHostArgs<'_, '_, '_, '_>,
+    v: &CLazyProbeView,
+    lz: *mut sift_abi::PgNode,
+    probe_cx: *mut sift_abi::PgNode,
+    lz_slot: *mut sift_abi::PgNode,
+    pay_att: &[i16],
+    d: *mut CSiftStarDim,
+    hash: u64,
+    ivals: &[i64; SIFT_STAR_MAX_KEYS],
+    svals: &[CSiftStrView; SIFT_STAR_MAX_KEYS],
 ) -> Result<Option<u32>, SiftError> {
     unsafe {
         let mut ent = ptr::null_mut();
@@ -325,19 +298,19 @@ pub fn lazy_probe(
         while base < pn {
             let chunk = (pn - base).min(VEC_LEN as u32);
             let (mut npending, mut nunique, mut nuncached) = (0u32, 0u32, 0u32);
-            hits += sift_rs_lazy_probe_chunk(SiftRsLazyProbeChunkArgs {
-                view: &view,
+            hits += sift_rs_lazy_probe_chunk(
+                &view,
                 d,
-                p: &*p,
+                &*p,
                 base,
                 chunk,
                 match_out,
-                pending_row: pending_row.as_mut_ptr(),
-                pending_slot: pending_slot.as_mut_ptr(),
-                npending_out: &mut npending,
-                unique_slots: unique_slots.as_mut_ptr(),
-                nunique_out: &mut nunique,
-            });
+                pending_row.as_mut_ptr(),
+                pending_slot.as_mut_ptr(),
+                &mut npending,
+                unique_slots.as_mut_ptr(),
+                &mut nunique,
+            );
             for &slot in &unique_slots[..(nunique as usize)] {
                 let mut ivals = [0i64; SIFT_STAR_MAX_KEYS];
                 let mut svals = zero_svals();
@@ -350,17 +323,17 @@ pub fn lazy_probe(
                     );
                     (*(*view.memo).add(slot as usize)).hash
                 };
-                if let Some(rid) = shared_lookup_host(SharedLookupHostArgs {
-                    v: &view,
-                    lz: lz.cast(),
+                if let Some(rid) = shared_lookup_host(
+                    &view,
+                    lz.cast(),
                     probe_cx,
                     lz_slot,
                     pay_att,
                     d,
                     hash,
-                    ivals: &ivals,
-                    svals: &svals,
-                })? {
+                    &ivals,
+                    &svals,
+                )? {
                     (*(*view.memo).add(slot as usize)).row = rid;
                 } else {
                     uncached[nuncached as usize] = slot;
@@ -459,16 +432,8 @@ pub fn lazy_probe(
                             );
                             (*(*view.memo).add(slot as usize)).hash
                         };
-                        let rid = finish_winner(FinishWinnerArgs {
-                            v: &view,
-                            lz: lz.cast(),
-                            pay_att,
-                            d,
-                            hash: h,
-                            ivals: &ivc,
-                            svals: &svc,
-                            winner,
-                        })?;
+                        let rid =
+                            finish_winner(&view, lz.cast(), pay_att, d, h, &ivc, &svc, winner)?;
                         (*(*view.memo).add(slot as usize)).row = rid;
                         Ok(())
                     };
@@ -595,16 +560,16 @@ pub fn lazy_probe(
                             winner = best_slot.cast();
                         }
                     }
-                    let rid = finish_winner(FinishWinnerArgs {
-                        v: &view,
-                        lz: lz.cast(),
+                    let rid = finish_winner(
+                        &view,
+                        lz.cast(),
                         pay_att,
                         d,
                         hash,
-                        ivals: &ivals,
-                        svals: &svals,
-                        winner: winner.cast(),
-                    })?;
+                        &ivals,
+                        &svals,
+                        winner.cast(),
+                    )?;
                     let _ = crate::plan::host::pg::switch(old);
                     (*(*view.memo).add(slot as usize)).row = rid;
                     u += 1;

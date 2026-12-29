@@ -4,8 +4,8 @@ use crate::plan::abi::rewrite::{
     REWRITE_TAG_RTE as TAG_RTE, REWRITE_TAG_VAR as TAG_VAR,
 };
 use crate::plan::bridge::ast_helpers::{
-    CollectUnionArmsImplArgs, collect_union_arms_impl, group_exprs_ptr, is_pg_count_agg_impl,
-    query_is_simple_arm_impl, tree_any, ungroup_expr_impl,
+    collect_union_arms_impl, group_exprs_ptr, is_pg_count_agg_impl, query_is_simple_arm_impl,
+    tree_any, ungroup_expr_impl,
 };
 use crate::plan::bridge::pg::{
     copy_object, expr_kids, expr_replace_kids, expr_type_mod_coll, lappend, lappend_int,
@@ -94,16 +94,16 @@ fn to_comb_mut(
 }
 fn collect_plain_arms(s: *mut PgNode) -> Result<(bool, u64), SiftError> {
     let mut refs = ptr::null_mut::<PgNode>();
-    if !collect_union_arms_impl(CollectUnionArmsImplArgs {
-        sq: s,
-        node: read::query_set_operations(s).cast(),
-        want_all: true,
-        rej_sb: true,
-        max_arms: 0,
-        arm_ok_fn: ptr::null_mut(),
-        arm_ok_arg: ptr::null_mut(),
-        refs: unsafe { &mut *(&raw mut refs).cast() },
-    })? {
+    if !collect_union_arms_impl(
+        s,
+        read::query_set_operations(s).cast(),
+        true,
+        true,
+        0,
+        ptr::null_mut(),
+        ptr::null_mut(),
+        unsafe { &mut *(&raw mut refs).cast() },
+    )? {
         return Ok((false, 0));
     }
     let rt = read::query_rtable(s).cast::<c_void>();

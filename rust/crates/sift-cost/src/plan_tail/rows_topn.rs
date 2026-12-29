@@ -84,44 +84,24 @@ pub fn topn_rows_sizing(
     (bound, kept, page, tie_rows)
 }
 
-#[derive(Debug)]
-pub struct TopnRowsPathPricesArgs {
-    pub base_scan: f64,
-    pub unnest_exists_cost: f64,
-    pub key_share: f64,
-    pub has_tests_no_dims: bool,
-    pub order_cost: f64,
-    pub sort_exprs_cost: f64,
-    pub fetch_unit: f64,
-    pub bound: f64,
-    pub kept: f64,
-    pub target_startup: f64,
-    pub target_per_tuple: f64,
-    pub cpu_tuple_cost: f64,
-    pub winner_fetch_cost: f64,
-    pub dims_startup: f64,
-    pub dims_total: f64,
-}
 /// Pure-Rust row Top-N startup/total path pricing (`topn_rows.c:rows_path`).
 #[inline]
 pub fn topn_rows_path_prices(
-    TopnRowsPathPricesArgs {
-        base_scan,
-        unnest_exists_cost,
-        key_share,
-        has_tests_no_dims,
-        order_cost,
-        sort_exprs_cost,
-        fetch_unit,
-        bound,
-        kept,
-        target_startup,
-        target_per_tuple,
-        cpu_tuple_cost,
-        winner_fetch_cost,
-        dims_startup,
-        dims_total,
-    }: TopnRowsPathPricesArgs,
+    base_scan: f64,
+    unnest_exists_cost: f64,
+    key_share: f64,
+    has_tests_no_dims: bool,
+    order_cost: f64,
+    sort_exprs_cost: f64,
+    fetch_unit: f64,
+    bound: f64,
+    kept: f64,
+    target_startup: f64,
+    target_per_tuple: f64,
+    cpu_tuple_cost: f64,
+    winner_fetch_cost: f64,
+    dims_startup: f64,
+    dims_total: f64,
 ) -> (f64, f64, f64) {
     let mut scan = base_scan;
     if has_tests_no_dims {

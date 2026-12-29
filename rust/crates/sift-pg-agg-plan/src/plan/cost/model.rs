@@ -59,7 +59,7 @@ pub unsafe fn sift_rs_agg_cold_share(pages: f64, params: *const SiftRsPbCostPara
         .unwrap_or_default();
     cold_share(pages, &p)
 }
-struct EvalCostOrWorkersArgs {
+unsafe fn eval_cost_or_workers(
     inputs: *const SiftCostInputs,
     params: *const SiftRsPbCostParams,
     selectivity: f64,
@@ -70,20 +70,6 @@ struct EvalCostOrWorkersArgs {
     choose: bool,
     startup_out: *mut f64,
     total_out: *mut f64,
-}
-unsafe fn eval_cost_or_workers(
-    EvalCostOrWorkersArgs {
-        inputs,
-        params,
-        selectivity,
-        is_preagg,
-        is_streaming,
-        fixed_cost,
-        workers_arg,
-        choose,
-        startup_out,
-        total_out,
-    }: EvalCostOrWorkersArgs,
 ) -> c_int {
     unsafe {
         let (Some(inp), Some(prm)) = (inputs.as_ref(), params.as_ref()) else {
@@ -144,18 +130,18 @@ pub unsafe fn sift_rs_agg_estimate_cost(
     }: SiftRsAggEstimateCostArgs<'_>,
 ) {
     let _ = unsafe {
-        eval_cost_or_workers(EvalCostOrWorkersArgs {
+        eval_cost_or_workers(
             inputs,
             params,
             selectivity,
             is_preagg,
             is_streaming,
             fixed_cost,
-            workers_arg: n_workers,
-            choose: false,
+            n_workers,
+            false,
             startup_out,
             total_out,
-        })
+        )
     };
 }
 #[derive(Debug)]
@@ -184,18 +170,18 @@ pub unsafe fn sift_rs_agg_choose_workers(
     }: SiftRsAggChooseWorkersArgs<'_>,
 ) -> c_int {
     unsafe {
-        eval_cost_or_workers(EvalCostOrWorkersArgs {
+        eval_cost_or_workers(
             inputs,
             params,
             selectivity,
             is_preagg,
             is_streaming,
             fixed_cost,
-            workers_arg: max_workers,
-            choose: true,
+            max_workers,
+            true,
             startup_out,
             total_out,
-        })
+        )
     }
 }
 pub use sift_pg_col::host::types::card::SiftCardMcv;

@@ -98,32 +98,18 @@ pub struct DateShiftKeyPlan {
     pub append_shift: bool,
 }
 
-#[derive(Debug)]
-pub struct PlanDateShiftKeysArgs {
-    pub nkeys: usize,
-    pub max_keys: usize,
-    pub base_derive: i32,
-    pub base_typid: u32,
-    pub has_base: bool,
-    pub has_shift: bool,
-    pub shift_derive: i32,
-    pub shift_src: u32,
-    pub has_shift_var: bool,
-}
 /// Validates and plans key-slot additions for `date_shift.c:date_shift_ext_impl(op == 4)`.
 #[inline]
 pub const fn plan_date_shift_keys(
-    PlanDateShiftKeysArgs {
-        nkeys,
-        max_keys,
-        base_derive,
-        base_typid,
-        has_base,
-        has_shift,
-        shift_derive,
-        shift_src,
-        has_shift_var,
-    }: PlanDateShiftKeysArgs,
+    nkeys: usize,
+    max_keys: usize,
+    base_derive: i32,
+    base_typid: u32,
+    has_base: bool,
+    has_shift: bool,
+    shift_derive: i32,
+    shift_src: u32,
+    has_shift_var: bool,
 ) -> Option<DateShiftKeyPlan> {
     if base_derive != 0 || base_typid != DATEOID {
         return None;

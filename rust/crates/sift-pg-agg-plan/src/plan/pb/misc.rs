@@ -230,30 +230,16 @@ pub fn hybrid_par_shape_ok_rs(
         fmt_ver >= u64::from(SIFT_F2_FMT_2_1),
     ))
 }
-#[derive(Debug)]
-pub struct HybridParCanParallelRsArgs {
-    pub root: *mut sift_abi::HostPlannerInfo,
-    pub rel: *mut sift_abi::HostRelOptInfo,
-    pub disjunct: bool,
-    pub ranked: bool,
-    pub k: i64,
-    pub keyset: *mut sift_abi::PgNode,
-    pub queries: *mut sift_abi::PgList,
-    pub quals: *mut sift_abi::PgList,
-    pub clauses: *mut sift_abi::PgList,
-}
 pub fn hybrid_par_can_parallel_rs(
-    HybridParCanParallelRsArgs {
-        root,
-        rel,
-        disjunct,
-        ranked,
-        k,
-        keyset,
-        queries,
-        quals,
-        clauses,
-    }: HybridParCanParallelRsArgs,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut sift_abi::HostRelOptInfo,
+    disjunct: bool,
+    ranked: bool,
+    k: i64,
+    keyset: *mut sift_abi::PgNode,
+    queries: *mut sift_abi::PgList,
+    quals: *mut sift_abi::PgList,
+    clauses: *mut sift_abi::PgList,
 ) -> Result<bool, SiftError> {
     let gf = query::guc_flags();
     if gf.format_version < u64::from(SIFT_F2_FMT_2_1)

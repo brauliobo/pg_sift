@@ -573,10 +573,9 @@ pub fn aggregate_checks(a1: u64) -> Result<(u64, u64, u64), SiftError> {
     let lvl = fd_get(u2p(a1), FD_AGGREF_AGGLEVELSUP);
     let spl = fd_get(u2p(a1), FD_AGGREF_AGGSPLIT);
     out[1..3].copy_from_slice(&[da, list_length(dd.cast())]);
-    let ffs = invoke::bool_ptr(
-        sift_agg_float_factor_sum as *mut sift_abi::PgNode,
-        a1 as usize as *mut sift_abi::PgNode,
-    )? != 0;
+    let ffs = unsafe { sift_agg_float_factor_sum((a1 as usize as *mut sift_abi::PgNode).cast()) }
+        .map(u64::from)?
+        != 0;
     let osa = invoke::bool_ptr(
         sift_agg_osa_eligible as *mut sift_abi::PgNode,
         a1 as usize as *mut sift_abi::PgNode,

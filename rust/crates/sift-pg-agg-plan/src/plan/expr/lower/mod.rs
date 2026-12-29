@@ -541,28 +541,15 @@ pub unsafe fn sift_rs_vexpr_compile(
     }
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsVexprQualsArgs {
-    pub keep: *mut HostMemCtx,
-    pub clauses: *const sift_abi::PgList,
-    pub nclauses: c_int,
-    pub relid: u32,
-    pub params: *mut sift_abi::PgNode,
-    pub input: *mut CSiftAggInput,
-    pub out: *mut sift_abi::PgNode,
-    pub ok_out: *mut bool,
-}
 pub unsafe fn sift_rs_vexpr_quals(
-    SiftRsVexprQualsArgs {
-        keep,
-        clauses,
-        nclauses,
-        relid,
-        params,
-        input,
-        out,
-        ok_out,
-    }: SiftRsVexprQualsArgs,
+    keep: *mut HostMemCtx,
+    clauses: *const sift_abi::PgList,
+    nclauses: c_int,
+    relid: u32,
+    params: *mut sift_abi::PgNode,
+    input: *mut CSiftAggInput,
+    out: *mut sift_abi::PgNode,
+    ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let ok = conv::compile_quals(keep, clauses, nclauses, relid, params, input, out)?;
     if let Some(o) = unsafe { ok_out.as_mut() } {
@@ -701,16 +688,16 @@ pub unsafe extern "C" fn sift_agg_vexpr_quals(
                 return st;
             }
             sift_pg_base::guard::run_ffi(eb, || {
-                sift_rs_vexpr_quals(SiftRsVexprQualsArgs {
-                    keep: cxt,
+                sift_rs_vexpr_quals(
+                    cxt,
                     clauses,
-                    nclauses: length_count as c_int,
+                    length_count as c_int,
                     relid,
-                    params: params.cast(),
-                    input: inp,
-                    out: out.cast(),
-                    ok_out: &mut ok,
-                })
+                    params.cast(),
+                    inp,
+                    out.cast(),
+                    &mut ok,
+                )
             })
         });
     }
@@ -735,8 +722,8 @@ pub unsafe extern "C" fn sift_agg_vexpr_filter(
     out: *mut u64,
 ) -> u16 {
     unsafe {
-        let br = { &*b };
-        let q_opt = { quals.cast::<string_lowering::CSiftAggVexprFull>().as_ref() };
+        let br = &*b;
+        let q_opt = quals.cast::<string_lowering::CSiftAggVexprFull>().as_ref();
         let has_prog = q_opt.is_some_and(|q| q.prog.n_ops > 0);
         let mut left = { sift_rs_vexpr_filter_prep(br.mask, br.n, out, !has_prog) };
         if let Some(q) = q_opt {

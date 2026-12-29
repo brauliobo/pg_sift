@@ -525,8 +525,9 @@ impl RaiseHost for IleSafetyHost {
         })
     }
     fn subroot(&self, glob: u64, plan_id: u32) -> Result<u64, SiftError> {
-        let srs =
-            u64_ptr::<c_void>(fields::global((glob as usize as *const sift_abi::PgNode).cast())[0]);
+        let srs = u64_ptr::<sift_abi::PgNode>(
+            fields::global((glob as usize as *const sift_abi::PgNode).cast())[0],
+        );
         Ok(u64_p(list_nth(
             srs.cast_const().cast(),
             (plan_id as i32) - 1,
@@ -716,17 +717,17 @@ impl RaiseHost for IleSafetyHost {
             Some(&q) => pg_fields::rtable(q as *const _),
             None => ptr::null_mut::<PgList>(),
         };
-        let v = ext_call_raises_impl(crate::ile::call_raises_ops::ExtCallRaisesImplArgs {
-            fid: call.fid,
-            args: u64_ptr(call.args),
-            result: call.result,
-            inputcollid: call.input_collation,
-            fixed_args: call.inlinable,
-            quals: u64_ptr(scope.quals),
+        let v = ext_call_raises_impl(
+            call.fid,
+            u64_ptr(call.args),
+            call.result,
+            call.input_collation,
+            call.inlinable,
+            u64_ptr(scope.quals),
             rtable,
             queries,
-            ignore_bc_trunc: walk.flags.ignore_bc_trunc,
-        })?;
+            walk.flags.ignore_bc_trunc,
+        )?;
         Ok((v >= 0).then_some(v != 0))
     }
     fn builds_variadic_json(&self, fid: u32) -> Result<bool, SiftError> {
@@ -748,20 +749,20 @@ impl RaiseHost for IleSafetyHost {
             Some(&q) => pg_fields::rtable(q as *const _),
             None => ptr::null_mut::<PgList>(),
         };
-        misc::builtin_fid_raises_slice(crate::plan::node::misc::BuiltinFidRaisesSliceArgs {
-            fid: call.fid,
-            args: call.args as *mut _,
-            result: call.result,
-            inputcollid: call.input_collation,
-            unfolded: call.unfolded,
-            in_body: walk.in_body as i32,
-            unrun: walk.flags.unrun,
-            unplanned: walk.flags.unplanned,
-            quals: scope.quals as *mut _,
+        misc::builtin_fid_raises_slice(
+            call.fid,
+            call.args as *mut _,
+            call.result,
+            call.input_collation,
+            call.unfolded,
+            walk.in_body as i32,
+            walk.flags.unrun,
+            walk.flags.unplanned,
+            scope.quals as *mut _,
             rtable,
-            queries_slice: scope.queries,
-            ignore_bc_trunc: walk.flags.ignore_bc_trunc,
-        })
+            scope.queries,
+            walk.flags.ignore_bc_trunc,
+        )
     }
     fn volatility(&self, fid: u32) -> Result<Volatility, SiftError> {
         Ok(match leaf::volatility(fid)? {

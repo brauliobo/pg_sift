@@ -184,16 +184,9 @@ pub(crate) fn cb_mutate_rewrite_expr(ctx: *mut sift_abi::PgNode, n: u64) -> Resu
             c.ok = rn.ok;
             return Ok(out);
         }
-        let (nv, valid) = rewrite_var_rule(sift_planner::join::shared_dim::RewriteVarRuleArgs {
-            mode: c.mode,
-            varno: va.0,
-            rti: c.rti,
-            varlevelsup: va.3,
-            varattno: va.1,
-            outer_var: OUTER_VAR,
-            inner_var: INNER_VAR,
-            index_var: INDEX_VAR,
-        });
+        let (nv, valid) = rewrite_var_rule(
+            c.mode, va.0, c.rti, va.3, va.1, OUTER_VAR, INNER_VAR, INDEX_VAR,
+        );
         c.ok &= valid;
         return join_host::complex::copy_var_with_varno(
             n as usize as *mut sift_abi::PgNode,
@@ -629,16 +622,16 @@ fn nestloop_open(
     let nl79 = join_host::structs::tail::plan_children(nl)?;
     let nl95 = join_host::structs::tail::join_plan_info(nl)?;
     let nls_subplan = join_host::structs::tail::state_exprs(nls, 0)?[0];
-    if !nestloop_header_ok(sift_planner::join::shared_dim::NestloopHeaderOkArgs {
-        is_inner_join: (nl95.0 & 0xffff_ffff) as u32 == JOIN_INNER_PG,
-        has_qual: nl78[2] != 0,
-        has_joinqual: nl95.1 != 0,
-        has_initplan: nl79[1] != 0,
-        has_subplan: !nls_subplan.is_null(),
-        has_leaf: !leaf.is_null(),
-        parallel_aware: ((nl78[0] >> 16) & 1) != 0,
-        plain_proj: plain_projection(nl)?,
-    }) {
+    if !nestloop_header_ok(
+        (nl95.0 & 0xffff_ffff) as u32 == JOIN_INNER_PG,
+        nl78[2] != 0,
+        nl95.1 != 0,
+        nl79[1] != 0,
+        !nls_subplan.is_null(),
+        !leaf.is_null(),
+        ((nl78[0] >> 16) & 1) != 0,
+        plain_projection(nl)?,
+    ) {
         return Ok(None);
     }
     let leaf82 = join_host::structs::tail::plan_state(leaf)?;
@@ -667,18 +660,18 @@ fn nestloop_open(
         } else {
             (false, false, 0)
         };
-        if !nestloop_limit_one_ok(sift_planner::join::shared_dim::NestloopLimitOneOkArgs {
-            leaf_eq_inner: leaf == inner,
-            is_limit_count: l95.2 != 0,
-            has_offset: l95.1 != 0,
-            count_is_const: ic,
-            count_is_null: cnt_isnull,
-            count_is_int8: cnt_is_int8,
-            count_val: cnt_val,
-            has_qual: l78[2] != 0,
-            has_initplan: l79[1] != 0,
-            has_subplan: !leaf_subplan.is_null(),
-        }) {
+        if !nestloop_limit_one_ok(
+            leaf == inner,
+            l95.2 != 0,
+            l95.1 != 0,
+            ic,
+            cnt_isnull,
+            cnt_is_int8,
+            cnt_val,
+            l78[2] != 0,
+            l79[1] != 0,
+            !leaf_subplan.is_null(),
+        ) {
             return Ok(None);
         }
         inner = join_host::structs::tail::state_children(leaf)?[0];

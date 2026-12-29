@@ -1,6 +1,6 @@
 #![cfg(feature = "host-pg")]
-pub use super::topn_cost::{RowsAddImplArgs, rows_add_impl};
-use super::topn_cost::{RowsPathArgs, heap_fetch_cost, offset_rows, rows_path, rows_scan_target};
+pub use super::topn_cost::rows_add_impl;
+use super::topn_cost::{heap_fetch_cost, offset_rows, rows_path, rows_scan_target};
 use crate::hooks::sift_agg_proj_sort_offered;
 use crate::hooks::{
     sift_agg_join_cut_rels, sift_agg_spec_ext, sift_agg_topn_bound, sift_agg_topn_explain,
@@ -399,12 +399,16 @@ fn rows_table_scan(
     let cpu_op = snapshot::planner_settings().operator_cost;
     let in_c = CSiftAggCostIn {
         open: SIFT_OPEN_OPS * cpu_op,
-        qual_row: f64::from_bits(invoke::f64_ptr_u32_ptr(
-            sift_agg_table_qual_cost as *mut sift_abi::PgNode,
-            root.cast(),
-            u64::from(relid),
-            ap.spec.vqual.cast(),
-        )?),
+        qual_row: f64::from_bits(
+            unsafe {
+                sift_agg_table_qual_cost(
+                    (root).cast(),
+                    (u64::from(relid)) as u32,
+                    (ap.spec.vqual).cast_const().cast(),
+                )
+            }
+            .map(f64::to_bits)?,
+        ),
         tuples: f64::from_bits(r3[1]),
         rows: f64::from_bits(r3[0]),
         pages: r2[3] as f64,
@@ -463,16 +467,7 @@ fn rows_rel_path(
         p.batch_ok = true;
         p.rows_from_store = from_store;
         return if rows_table_scan(&raw mut p, relid, k, &mut scan)? {
-            rows_path(RowsPathArgs {
-                p: &raw mut p,
-                k,
-                offered: rows,
-                scan,
-                fed: rows,
-                dims: ptr::null_mut(),
-                dims_startup: 0.0,
-                dims_total: 0.0,
-            })
+            rows_path(&raw mut p, k, rows, scan, rows, ptr::null_mut(), 0.0, 0.0)
         } else {
             Ok(ptr::null_mut())
         };
@@ -509,16 +504,7 @@ fn rows_rel_path(
             &mut scan,
             &mut walks,
         )?;
-        let path = rows_path(RowsPathArgs {
-            p: &raw mut p,
-            k,
-            offered: rows,
-            scan,
-            fed,
-            dims: ptr::null_mut(),
-            dims_startup: 0.0,
-            dims_total: 0.0,
-        })?;
+        let path = rows_path(&raw mut p, k, rows, scan, fed, ptr::null_mut(), 0.0, 0.0)?;
         if best.is_null()
             || f64::from_bits(read::path_total(path)) < f64::from_bits(read::path_total(best))
         {
@@ -613,7 +599,7 @@ pub fn add_rows_paths_impl(
         bms_singleton_member(p1[1] as usize as *mut sift_abi::PgBitmapset)? as u64,
     )?
     .cast::<sift_abi::HostRelOptInfo>();
-    if unsafe { sift_agg_proj_sort_offered(rel.cast::<c_void>().cast_const().cast()) } {
+    if unsafe { sift_agg_proj_sort_offered(rel.cast_const().cast()) } {
         return Ok(());
     }
     if partitioned_rel_ok_impl(root, rel.cast())? {
@@ -701,16 +687,16 @@ pub unsafe extern "C" fn sift_agg_rows_add(
 ) {
     unsafe {
         run_pg((), || {
-            rows_add_impl(RowsAddImplArgs {
+            rows_add_impl(
                 p,
                 k,
                 offered,
                 fed,
                 scan,
-                dims: dims.cast(),
+                dims.cast(),
                 dims_startup,
                 dims_total,
-            })
+            )
         });
     }
 }

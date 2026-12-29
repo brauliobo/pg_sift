@@ -13,7 +13,6 @@ use crate::plan::host::fields::*;
 use crate::plan::host::inlines::{copy_string, pointer_op, scalar_op};
 use crate::plan::host::snapshot;
 use crate::plan::host::{client as ap_host, inspect, operations, pg};
-use core::ffi::c_void;
 use core::ptr;
 use sift_host::SiftError;
 #[inline]
@@ -210,7 +209,7 @@ pub fn boolean_argument(a: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNod
         pg::ast_not_arg(a)
     } else if node_tags(a, false).1 == 14 {
         let args = field_pointer(a, FD_SCALARARRAYOPEXPR_ARGS);
-        list_ptr(args.cast(), 0).cast::<c_void>().cast()
+        list_ptr(args.cast(), 0).cast()
     } else {
         fd_ptr(a, FD_BOOLEXPR_ARGS)
     })

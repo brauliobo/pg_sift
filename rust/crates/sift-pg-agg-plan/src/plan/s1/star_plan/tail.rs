@@ -311,16 +311,18 @@ pub fn dim_path(
     a4: *mut sift_abi::PgNode,
     a5: u64,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_ptr_u32_int_ptr_ptr(
-        sift_agg_dim_path as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        a2,
-        a5 & 0xFFFF_FFFF,
-        a5 >> 32,
-        a3,
-        a4,
-    )?)
+    Ok(unsafe {
+        sift_agg_dim_path(
+            (a0).cast(),
+            (a1).cast_const().cast(),
+            (a2).cast(),
+            (a5 & 0xFFFF_FFFF) as u32,
+            (a5 >> 32) as i32,
+            (a3).cast_const().cast(),
+            (a4).cast_const().cast(),
+        )
+    }
+    .map(|p| p.cast::<sift_abi::PgNode>())?)
 }
 pub fn fact_paths(
     a0: *mut sift_abi::PgNode,
@@ -398,7 +400,7 @@ pub fn plan_query_ok(
     let mut out = [0u64; 4];
 
     out[0] = {
-        if invoke::bool_ptr_ptr(sift_agg_plan_query_ok as *mut sift_abi::PgNode, a0, a1)? == 0 {
+        if unsafe { sift_agg_plan_query_ok((a0).cast(), (a1).cast()) }.map(u64::from)? == 0 {
             return {
                 out[0] = 0;
                 Ok(out[0])

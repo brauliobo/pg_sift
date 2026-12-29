@@ -154,33 +154,19 @@ pub fn build_extra_sel(
     (n_active, last_row)
 }
 
-#[derive(Debug)]
-pub struct WeighRowsSortedArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub sorted: &'a0 [i64],
-    pub n_raw: u16,
-    pub bs_mask: &'a1 [u64],
-    pub all_valid: bool,
-    pub member_valid: &'a2 [u64],
-    pub member_vals_i64: &'a3 [i64],
-    pub member_vals_i32: &'a4 [i32],
-    pub weight: &'a5 mut [u32],
-    pub active_mask: &'a6 mut [u64],
-}
 /// Weighs active rows against a sorted `i64` member slice (`scan.c::weigh_rows` sorted fast path).
 ///
 /// Returns `(n_active, max_weight)`.
 pub fn weigh_rows_sorted(
-    WeighRowsSortedArgs {
-        sorted,
-        n_raw,
-        bs_mask,
-        all_valid,
-        member_valid,
-        member_vals_i64,
-        member_vals_i32,
-        weight,
-        active_mask,
-    }: WeighRowsSortedArgs<'_, '_, '_, '_, '_, '_, '_>,
+    sorted: &[i64],
+    n_raw: u16,
+    bs_mask: &[u64],
+    all_valid: bool,
+    member_valid: &[u64],
+    member_vals_i64: &[i64],
+    member_vals_i32: &[i32],
+    weight: &mut [u32],
+    active_mask: &mut [u64],
 ) -> (u16, u32) {
     let nblocks = (n_raw as usize).div_ceil(64).min(active_mask.len());
     for slot in active_mask.iter_mut().take(nblocks) {
@@ -265,47 +251,25 @@ pub const fn weight_capacity(
     if p2 < max_cap { p2 } else { max_cap }
 }
 
-#[derive(Debug)]
-pub struct SourceScanPriceArgs {
-    pub members_n: u32,
-    pub has_router: bool,
-    pub kept_granules: i64,
-    pub total_granules: i64,
-    pub router_nparts: f64,
-    pub source_parts: f64,
-    pub lead_member_ndv: f64,
-    pub open_cost: f64,
-    pub body_cost: f64,
-    pub part_cost: f64,
-    pub out_cost: f64,
-    pub with_out: bool,
-    pub par_workers: i32,
-    pub is_table: bool,
-    pub parallel_scan: bool,
-    pub leader_participation: bool,
-    pub parallel_setup_cost: f64,
-}
 /// Computes source scan cost with router share and leading-key NDV refinement (`scan.c::source_scan_price`).
 pub fn source_scan_price(
-    SourceScanPriceArgs {
-        members_n,
-        has_router,
-        kept_granules,
-        total_granules,
-        router_nparts,
-        source_parts,
-        lead_member_ndv,
-        open_cost,
-        body_cost,
-        part_cost,
-        out_cost,
-        with_out,
-        par_workers,
-        is_table,
-        parallel_scan,
-        leader_participation,
-        parallel_setup_cost,
-    }: SourceScanPriceArgs,
+    members_n: u32,
+    has_router: bool,
+    kept_granules: i64,
+    total_granules: i64,
+    router_nparts: f64,
+    source_parts: f64,
+    lead_member_ndv: f64,
+    open_cost: f64,
+    body_cost: f64,
+    part_cost: f64,
+    out_cost: f64,
+    with_out: bool,
+    par_workers: i32,
+    is_table: bool,
+    parallel_scan: bool,
+    leader_participation: bool,
+    parallel_setup_cost: f64,
 ) -> f64 {
     if members_n == 0 {
         return 0.0;
@@ -349,33 +313,18 @@ pub enum ScanRunVerdict {
     JoinCheaper = 3,
 }
 
-#[derive(Debug)]
-pub struct ScanRunVerdictArgs {
-    pub by_key: bool,
-    pub nkeys: i32,
-    pub max_keys: i32,
-    pub over_mem: bool,
-    pub bytes: usize,
-    pub work_mem_bytes: usize,
-    pub cost: f64,
-    pub join_cost: f64,
-    pub est_pairs: f64,
-    pub actual_pairs: i64,
-}
 /// Evaluates whether a scope scan should run or fall back to the join child.
 pub fn scan_run_verdict(
-    ScanRunVerdictArgs {
-        by_key,
-        nkeys,
-        max_keys,
-        over_mem,
-        bytes,
-        work_mem_bytes,
-        cost,
-        join_cost,
-        est_pairs,
-        actual_pairs,
-    }: ScanRunVerdictArgs,
+    by_key: bool,
+    nkeys: i32,
+    max_keys: i32,
+    over_mem: bool,
+    bytes: usize,
+    work_mem_bytes: usize,
+    cost: f64,
+    join_cost: f64,
+    est_pairs: f64,
+    actual_pairs: i64,
 ) -> ScanRunVerdict {
     if by_key && nkeys > max_keys {
         return ScanRunVerdict::TooManyKeys;
@@ -445,30 +394,17 @@ pub struct ScanGroupCell {
     pub price: f64,
 }
 
-#[derive(Debug)]
-pub struct EvalScanGroupsArgs<'a0> {
-    pub by_key: bool,
-    pub nkeys: i32,
-    pub max_keys: i32,
-    pub work_mem_bytes: usize,
-    pub join_cost: f64,
-    pub est_pairs: f64,
-    pub first_out_cost: f64,
-    pub cells: &'a0 [ScanGroupCell],
-}
 /// Evaluates all `(source, group)` cells for `scan_run_groups` and returns
 /// `(total_members, verdict)` (`scan.c::scan_run_groups`).
 pub fn eval_scan_groups(
-    EvalScanGroupsArgs {
-        by_key,
-        nkeys,
-        max_keys,
-        work_mem_bytes,
-        join_cost,
-        est_pairs,
-        first_out_cost,
-        cells,
-    }: EvalScanGroupsArgs<'_>,
+    by_key: bool,
+    nkeys: i32,
+    max_keys: i32,
+    work_mem_bytes: usize,
+    join_cost: f64,
+    est_pairs: f64,
+    first_out_cost: f64,
+    cells: &[ScanGroupCell],
 ) -> (i64, ScanRunVerdict) {
     let mut total_members: i64 = 0;
     let mut cost: f64 = 0.0;
@@ -489,7 +425,7 @@ pub fn eval_scan_groups(
     if by_key && pairs > 0 {
         cost += first_out_cost;
     }
-    let verdict = scan_run_verdict(ScanRunVerdictArgs {
+    let verdict = scan_run_verdict(
         by_key,
         nkeys,
         max_keys,
@@ -499,7 +435,7 @@ pub fn eval_scan_groups(
         cost,
         join_cost,
         est_pairs,
-        actual_pairs: pairs,
-    });
+        pairs,
+    );
     (total_members, verdict)
 }

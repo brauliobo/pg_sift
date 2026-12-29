@@ -352,16 +352,14 @@ fn push_run(
                 let ecxt = join_host::structs::tail::plan_state(node)?[3] as usize
                     as *mut sift_abi::PgNode;
                 let router = join_host::ext::tail::scope_route_build(
-                    join_host::ext::tail::ScopeRouteBuildArgs {
-                        a: st.ops,
-                        b: st.index,
-                        value0: u64::from(summary_oid),
-                        value1: ord as i64 as u64,
-                        value2: st.scope_key,
-                        value3: ecxt,
-                        value4: snap,
-                        value5: st.gcx,
-                    },
+                    st.ops,
+                    st.index,
+                    u64::from(summary_oid),
+                    ord as i64 as u64,
+                    st.scope_key,
+                    ecxt,
+                    snap,
+                    st.gcx,
                 )?;
                 (*route_ptr).router = router.cast_const().cast();
                 if !router.is_null() {

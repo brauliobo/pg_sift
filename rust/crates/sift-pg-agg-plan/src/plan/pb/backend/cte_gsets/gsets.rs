@@ -240,7 +240,7 @@ pub(crate) fn factor_sum(
     let pr = pg::ast_copy(product)?;
     let c2 = pg::ast_copy(column)?;
     let c3 = pg::ast_copy(factor)?;
-    let te0 = list_node(read::agg_args(sm).cast::<c_void>().cast(), 0).cast();
+    let te0 = list_node(read::agg_args(sm).cast(), 0).cast();
     fd_set_ptr(te0, FD_TARGETENTRY_EXPR, c2);
     let args = if left {
         pg::list2(sm, c3)?
@@ -273,12 +273,9 @@ pub(crate) fn compile_path(
         FD_AGGPLAN_BATCH_OK,
         FD_AGGPLAN_NUMERIC_PATHS,
     )?;
-    if invoke::bool_ptr_ptr_ptr(
-        sift_agg_plan_bind as *mut sift_abi::PgNode,
-        p,
-        source,
-        relation,
-    )? == 0
+    if unsafe { sift_agg_plan_bind((p).cast(), (source).cast_const().cast(), (relation).cast()) }
+        .map(u64::from)?
+        == 0
     {
         return Ok((p, 0));
     }
@@ -333,12 +330,11 @@ pub(crate) fn add_path(
         fd_set(pp, FD_AGGPLAN_NUMERIC_PATHS, 1);
         fd_set(pp, FD_AGGPLAN_NO_REWRITE, 1);
         fd_set(pp, FD_AGGPLAN_PAR_ONLY, 1);
-        if invoke::bool_ptr_ptr_ptr(
-            sift_agg_plan_bind as *mut sift_abi::PgNode,
-            pp,
-            source,
-            relation,
-        )? != 0
+        if unsafe {
+            sift_agg_plan_bind((pp).cast(), (source).cast_const().cast(), (relation).cast())
+        }
+        .map(u64::from)?
+            != 0
         {
             fd_set(pp, FD_AGGPLAN_CHECK_PATH_AVG, cpa);
             if crate::plan::rewrites::plan::compile_on_impl(

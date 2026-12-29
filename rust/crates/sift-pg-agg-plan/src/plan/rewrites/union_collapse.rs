@@ -10,8 +10,8 @@ use crate::plan::abi::rewrite::{
     TYPECACHE_RANGE_INFO,
 };
 use crate::plan::bridge::ast_helpers::{
-    CollectUnionArmsImplArgs, coll_det, collect_union_arms_impl, has_outer_vars_impl,
-    plain_var_impl, query_is_simple_arm_impl,
+    coll_det, collect_union_arms_impl, has_outer_vars_impl, plain_var_impl,
+    query_is_simple_arm_impl,
 };
 use crate::plan::bridge::ir::{PlIrHost, pg_ptr};
 use crate::plan::bridge::pg::{
@@ -95,9 +95,7 @@ pub fn column_type_matches(
         && etm == list_nth_int(s1[0] as usize as *mut sift_abi::PgNode, col)?
         && ec == list_nth_oid(s1[1], col)?)
 }
-use super::union_emit::{
-    EmitCollapsedBodyImplArgs, build_const_range_node, emit_collapsed_body_impl,
-};
+use super::union_emit::{build_const_range_node, emit_collapsed_body_impl};
 fn jt_has_var(n: *mut sift_abi::PgNode, rti: u32, attno: i16) -> Result<bool, SiftError> {
     if n.is_null() {
         return Ok(false);
@@ -120,24 +118,23 @@ fn jt_has_var(n: *mut sift_abi::PgNode, rti: u32, attno: i16) -> Result<bool, Si
 impl UnionCollapseHost for PlIrHost {
     fn list_append_unique_oid(&mut self, list: PgPtr, oid: u32) -> Result<PgPtr, SiftError> {
         Ok(PgPtr::new(
-            crate::plan::host::pg::unique_oid(list.raw.cast::<c_void>().cast(), u64::from(oid))?
-                .cast(),
+            crate::plan::host::pg::unique_oid(list.raw.cast(), u64::from(oid))?.cast(),
         ))
     }
     fn collect_union_arms(&mut self, q: PgPtr, nrtes: i32) -> Result<Vec<PgPtr>, SiftError> {
         let qu = q.raw.cast::<c_void>();
         let setops = read::query_set_operations(qu).cast::<c_void>();
         let mut refs = ptr::null_mut::<sift_abi::PgNode>();
-        if !collect_union_arms_impl(CollectUnionArmsImplArgs {
-            sq: qu.cast(),
-            node: setops.cast(),
-            want_all: true,
-            rej_sb: true,
-            max_arms: nrtes,
-            arm_ok_fn: ptr::null_mut(),
-            arm_ok_arg: ptr::null_mut(),
-            refs: unsafe { &mut *(&raw mut refs).cast() },
-        })? {
+        if !collect_union_arms_impl(
+            qu.cast(),
+            setops.cast(),
+            true,
+            true,
+            nrtes,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            unsafe { &mut *(&raw mut refs).cast() },
+        )? {
             return Ok(Vec::new());
         }
         let rtable = read::query_rtable(qu).cast::<c_void>();
@@ -412,10 +409,7 @@ impl UnionCollapseHost for PlIrHost {
         Ok((relid, part_or_inh))
     }
     fn query_own_aggs_may_raise(&mut self, q: PgPtr) -> Result<bool, SiftError> {
-        Ok(invoke::bool_ptr(
-            agg_query_aggs_may_raise as *mut sift_abi::PgNode,
-            q.raw.cast(),
-        )? != 0)
+        Ok(unsafe { agg_query_aggs_may_raise((q.raw).cast()) }.map(u64::from)? != 0)
     }
     fn rel_exact_bounded(
         &mut self,
@@ -431,14 +425,17 @@ impl UnionCollapseHost for PlIrHost {
         } else {
             ptr::null_mut()
         };
-        Ok(invoke::bool_u32_u32_ptr_ptr_ptr(
-            sift_agg_rel_exact_bounded as *mut sift_abi::PgNode,
-            u64::from(raising_rel),
-            u64::from(fact_rti),
-            arm.cast(),
-            quals.cast(),
-            top.raw.cast(),
-        )? != 0)
+        Ok(unsafe {
+            sift_agg_rel_exact_bounded(
+                (u64::from(raising_rel)) as u32,
+                (u64::from(fact_rti)) as u32,
+                (arm).cast_const().cast(),
+                (quals).cast_const().cast(),
+                (top.raw).cast_const().cast(),
+            )
+        }
+        .map(u64::from)?
+            != 0)
     }
     fn jointree_has_var(&mut self, jt: PgPtr, rti: u32, attno: i16) -> Result<bool, SiftError> {
         for k in expr_kids((jt.raw).cast(), false)? {
@@ -481,10 +478,7 @@ impl UnionCollapseHost for PlIrHost {
                 && throwing::has_vars(e)? == 0
                 && throwing::sublink(e)? == 0
                 && throwing::mutable(e)? == 0
-                && !crate::ile::safety_pred::query_qual_may_raise_impl(
-                    arm.raw.cast::<c_void>().cast(),
-                    e,
-                )?
+                && !crate::ile::safety_pred::query_qual_may_raise_impl(arm.raw.cast(), e)?
             {
                 e = throwing::eval_const(ptr::null_mut(), e)?;
             }
@@ -498,7 +492,7 @@ impl UnionCollapseHost for PlIrHost {
         if ok && all_eq {
             arm0_raises = crate::ile::safety_pred::cte_body_expr_may_raise_stack_impl(
                 plist.raw.cast(),
-                arms[0].raw.cast::<c_void>().cast(),
+                arms[0].raw.cast(),
                 exprs[0].cast(),
                 ptr::null_mut(),
                 false,
@@ -508,7 +502,7 @@ impl UnionCollapseHost for PlIrHost {
                 raw[i].may_raise_strict =
                     crate::ile::safety_pred::cte_body_expr_may_raise_stack_impl(
                         plist.raw.cast(),
-                        arm.raw.cast::<c_void>().cast(),
+                        arm.raw.cast(),
                         exprs[i].cast(),
                         ptr::null_mut(),
                         true,
@@ -547,7 +541,7 @@ impl UnionCollapseHost for PlIrHost {
                                 raw[i].expr_eq_shift_base = true;
                                 raw[i].zero_shift_raises =
                                     crate::ile::safety_pred::query_expr_may_raise_impl(
-                                        arms[i].raw.cast::<c_void>().cast(),
+                                        arms[i].raw.cast(),
                                         with_shift(wrap.cast(), base.cast(), zc)?,
                                     )?;
                             } else if !op.is_null()
@@ -585,7 +579,7 @@ impl UnionCollapseHost for PlIrHost {
         col_strategies: &[(MergeColStrategy, u32)],
         has_sublinks: bool,
     ) -> Result<PgPtr, SiftError> {
-        emit_collapsed_body_impl(EmitCollapsedBodyImplArgs {
+        emit_collapsed_body_impl(
             q,
             setop,
             arms,
@@ -601,7 +595,7 @@ impl UnionCollapseHost for PlIrHost {
             raising_idx,
             col_strategies,
             has_sublinks,
-        })
+        )
     }
     fn set_cte_query(&mut self, cte: PgPtr, body: PgPtr) {
         set::cte_query((cte.raw).cast(), (body.raw) as usize as u64);

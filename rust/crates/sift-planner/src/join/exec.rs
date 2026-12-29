@@ -98,29 +98,16 @@ pub fn asof_probe_begin(
     (1, hit)
 }
 
-#[derive(Debug)]
-pub struct AsofProbeStepArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub cur: &'a0 mut AsofCursor,
-    pub dim_keys: &'a1 [i64],
-    pub dim_ts: &'a2 [i64],
-    pub dim_tags: &'a3 [u64],
-    pub key_valid: Option<&'a4 [u64]>,
-    pub ts_valid: Option<&'a5 [u64]>,
-    pub key: i64,
-    pub ts: i64,
-}
 /// Advances the ASOF merge state machine over the current dim batch slices.
 pub fn asof_probe_step(
-    AsofProbeStepArgs {
-        cur,
-        dim_keys,
-        dim_ts,
-        dim_tags,
-        key_valid,
-        ts_valid,
-        key,
-        ts,
-    }: AsofProbeStepArgs<'_, '_, '_, '_, '_, '_>,
+    cur: &mut AsofCursor,
+    dim_keys: &[i64],
+    dim_ts: &[i64],
+    dim_tags: &[u64],
+    key_valid: Option<&[u64]>,
+    ts_valid: Option<&[u64]>,
+    key: i64,
+    ts: i64,
 ) -> (i32, CSiftAsofHit, u64) {
     let n = dim_keys.len().min(dim_ts.len()).min(dim_tags.len()) as u32;
     let backward = cur.spec.dir == SIFT_ASOF_BACKWARD;

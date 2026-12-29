@@ -31,17 +31,14 @@ use sift_pg_agg_abi::agg::{
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::exec_group_topk::CSiftAggTopKItem;
 /* ---- 2. SiftAggSpec & SiftAggExt pack / unpack / source remap ---- */
-pub unsafe extern "C" fn sift_agg_ext_new() -> *mut CSiftAggExt {
-    ile_pg_entry!(ptr::null_mut(), { ext_new_impl() })
+pub unsafe fn sift_agg_ext_new() -> Result<*mut CSiftAggExt, sift_host::SiftError> {
+    ext_new_impl()
 }
 pub(crate) fn ext_new_impl() -> Result<*mut CSiftAggExt, SiftError> {
     Ok(pg_alloc_in(ptr::null_mut(), mem::size_of::<CSiftAggExt>(), true)?.cast())
 }
 fn ints_to_list(buf: &[i32]) -> Result<*mut sift_abi::PgNode, SiftError> {
-    native::int_list_ptr(
-        buf.as_ptr().cast_mut().cast::<c_void>().cast(),
-        buf.len() as u64,
-    )
+    native::int_list_ptr(buf.as_ptr().cast_mut().cast(), buf.len() as u64)
 }
 fn list_nth(list: *const sift_abi::PgNode, index: i32) -> *mut sift_abi::PgNode {
     list_ptr(list.cast(), i64::from(index))
@@ -704,15 +701,17 @@ pub unsafe extern "C" fn sift_agg_spec_of_source(
         })
     }
 }
-pub unsafe extern "C" fn sift_agg_spec_renames(spec: *const CSiftAggSpec) -> bool {
-    ile_pg_entry!(false, {
+pub unsafe fn sift_agg_spec_renames(
+    spec: *const CSiftAggSpec,
+) -> Result<bool, sift_host::SiftError> {
+    {
         let mut s = unsafe { *spec };
         Ok(s.ext.is_null()
             && s.jsonqual.is_null()
             && s.jmembers.is_null()
             && s.text_indexoid == 0
             && visit_spec_cols_mut(&mut s, |c| c.jleaf == 0 && c.jmember == 0))
-    })
+    }
 }
 #[inline]
 pub fn xdim_key_col_impl(xd: &CSiftAggXDim, k: usize) -> Result<CSiftAggCol, SiftError> {
@@ -768,8 +767,11 @@ fn col_pos(plan: *const sift_abi::PgNode, varno: u32, attno: i16) -> Result<i16,
         "a column of a dimension of the star join is in the output of its plan",
     ))
 }
-pub unsafe extern "C" fn sift_agg_ext_resolve(x: *mut CSiftAggExt, custom_plans: *const PgList) {
-    ile_pg_entry!((), {
+pub unsafe fn sift_agg_ext_resolve(
+    x: *mut CSiftAggExt,
+    custom_plans: *const PgList,
+) -> Result<(), sift_host::SiftError> {
+    {
         let ex = unsafe { &mut *x };
         let nd = ex.ndims.clamp(0, SIFT_STAR_MAX_DIMS as i32) as usize;
         for d in 0..nd {
@@ -791,5 +793,5 @@ pub unsafe extern "C" fn sift_agg_ext_resolve(x: *mut CSiftAggExt, custom_plans:
             }
         }
         Ok(())
-    })
+    }
 }

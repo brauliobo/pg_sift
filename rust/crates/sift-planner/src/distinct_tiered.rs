@@ -149,28 +149,6 @@ pub fn tiered_finalize(acc: &mut TieredAcc) {
     };
 }
 
-struct GrowBitsetArgs<'a0> {
-    acc: &'a0 mut TieredAcc,
-    bcls: usize,
-    h: u32,
-    old_base: u64,
-    old_nbits: u64,
-    new_base: u64,
-    nbcls: usize,
-    val: u64,
-}
-struct PromoteBitsetToGflatArgs<'a0, 'a1, 'a2> {
-    budget: u64,
-    gflat: Option<&'a0 mut Du64GCore>,
-    acc: &'a1 mut TieredAcc,
-    gid: u32,
-    bcls: usize,
-    h: u32,
-    base: u64,
-    nbits: u64,
-    val: u64,
-    stats: Option<&'a2 mut SiftDuStats>,
-}
 impl TieredSetCore {
     pub fn new(budget: u64) -> Self {
         Self {
@@ -396,16 +374,14 @@ impl TieredSetCore {
 
     fn grow_bitset(
         &mut self,
-        GrowBitsetArgs {
-            acc,
-            bcls,
-            h,
-            old_base,
-            old_nbits,
-            new_base,
-            nbcls,
-            val,
-        }: GrowBitsetArgs<'_>,
+        acc: &mut TieredAcc,
+        bcls: usize,
+        h: u32,
+        old_base: u64,
+        old_nbits: u64,
+        new_base: u64,
+        nbcls: usize,
+        val: u64,
     ) -> bool {
         let nan_bit = (acc.n as u64) & SIFT_TIER_NAN_BIT;
         let shift = old_base.wrapping_sub(new_base);
@@ -443,18 +419,16 @@ impl TieredSetCore {
 
     fn promote_bitset_to_gflat(
         &mut self,
-        PromoteBitsetToGflatArgs {
-            budget,
-            gflat,
-            acc,
-            gid,
-            bcls,
-            h,
-            base,
-            nbits,
-            val,
-            mut stats,
-        }: PromoteBitsetToGflatArgs<'_, '_, '_>,
+        budget: u64,
+        gflat: Option<&mut Du64GCore>,
+        acc: &mut TieredAcc,
+        gid: u32,
+        bcls: usize,
+        h: u32,
+        base: u64,
+        nbits: u64,
+        val: u64,
+        mut stats: Option<&mut SiftDuStats>,
     ) -> i32 {
         let gb = budget.saturating_sub(self.bytes);
         let Some(d) = gflat else {
@@ -522,41 +496,30 @@ impl TieredSetCore {
                 let new_nbits = 512u64 << nbcls;
                 let slack = new_nbits - need_span;
                 let shift = back + slack - (slack >> 2);
-                return i32::from(self.grow_bitset(GrowBitsetArgs {
+                return i32::from(self.grow_bitset(
                     acc,
                     bcls,
                     h,
-                    old_base: base,
-                    old_nbits: nbits,
-                    new_base: base.wrapping_sub(shift),
+                    base,
+                    nbits,
+                    base.wrapping_sub(shift),
                     nbcls,
                     val,
-                }));
+                ));
             }
         } else if off < SIFT_TIER2_MAX_BITS && ((acc.aux + 1) as u64) * 32 > off {
-            return i32::from(self.grow_bitset(GrowBitsetArgs {
+            return i32::from(self.grow_bitset(
                 acc,
                 bcls,
                 h,
-                old_base: base,
-                old_nbits: nbits,
-                new_base: base,
-                nbcls: bitset_class_for(off + 1),
+                base,
+                nbits,
+                base,
+                bitset_class_for(off + 1),
                 val,
-            }));
+            ));
         }
-        self.promote_bitset_to_gflat(PromoteBitsetToGflatArgs {
-            budget,
-            gflat,
-            acc,
-            gid,
-            bcls,
-            h,
-            base,
-            nbits,
-            val,
-            stats,
-        })
+        self.promote_bitset_to_gflat(budget, gflat, acc, gid, bcls, h, base, nbits, val, stats)
     }
 
     pub fn add_slow_tier(

@@ -42,29 +42,16 @@ pub fn unnest_member_type_ok(typid: u32) -> bool {
     matches!(typid, FLOAT8OID | FLOAT4OID | INT8OID | INT4OID | INT2OID)
 }
 
-#[derive(Debug)]
-pub struct UnnestMemberAllowedArgs {
-    pub is_unnest: bool,
-    pub unnest_keys: bool,
-    pub is_length: bool,
-    pub numeric_match: bool,
-    pub jsonb_cast: bool,
-    pub typid: u32,
-    pub leaf_parent: i32,
-    pub leaf_store: u64,
-}
 /// Pure check for unnest member eligibility rules matching `member_of()` in `cols.c`.
 pub fn unnest_member_allowed(
-    UnnestMemberAllowedArgs {
-        is_unnest,
-        unnest_keys,
-        is_length,
-        numeric_match,
-        jsonb_cast,
-        typid,
-        leaf_parent,
-        leaf_store,
-    }: UnnestMemberAllowedArgs,
+    is_unnest: bool,
+    unnest_keys: bool,
+    is_length: bool,
+    numeric_match: bool,
+    jsonb_cast: bool,
+    typid: u32,
+    leaf_parent: i32,
+    leaf_store: u64,
 ) -> bool {
     if !is_unnest {
         return true;
@@ -282,7 +269,7 @@ pub fn run_member_of<H: PlanHost>(host: &H, p: u64, e: u64) -> Result<bool, H::E
     let typid = (mr[1] >> 32) as u32;
     let leaf_parent = mr[2] as i32;
     let leaf_store = mr[2] >> 32;
-    if !unnest_member_allowed(UnnestMemberAllowedArgs {
+    if !unnest_member_allowed(
         is_unnest,
         unnest_keys,
         is_length,
@@ -291,7 +278,7 @@ pub fn run_member_of<H: PlanHost>(host: &H, p: u64, e: u64) -> Result<bool, H::E
         typid,
         leaf_parent,
         leaf_store,
-    }) {
+    ) {
         return Ok(false);
     }
     if path_nil && !is_length {

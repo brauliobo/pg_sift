@@ -468,7 +468,7 @@ fn remap_lk_node(
     c.execute()?;
     run_strip_nulling(node.cast(), sn)
 }
-struct BuildArraySaopArgs {
+fn build_array_saop(
     e_var: *const sift_abi::handles::Var,
     eq_opno: u32,
     inputcollid: u32,
@@ -478,19 +478,6 @@ struct BuildArraySaopArgs {
     lk_rti: u32,
     join_rti: u32,
     lk_quals: *mut sift_abi::PgList,
-}
-fn build_array_saop(
-    BuildArraySaopArgs {
-        e_var,
-        eq_opno,
-        inputcollid,
-        lk_expr,
-        lk_rte,
-        sub_rteperminfos,
-        lk_rti,
-        join_rti,
-        lk_quals,
-    }: BuildArraySaopArgs,
 ) -> Result<*mut sift_abi::handles::ScalarArrayOpExpr, SiftError> {
     let lk_copy = pg_copy(lk_rte.cast())?;
     let mut sn = StripNullingCtx { join_rti, depth: 0 };
@@ -743,17 +730,17 @@ pub fn try_rewrite_join(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     rtr_req.u32s[0] = fn_rti;
     let fn_rtr = rtr_req.execute(35)?.arg0;
     let mut sn = StripNullingCtx { join_rti, depth: 0 };
-    let saop = build_array_saop(BuildArraySaopArgs {
-        e_var: e_var.cast(),
+    let saop = build_array_saop(
+        e_var.cast(),
         eq_opno,
-        inputcollid: collid,
-        lk_expr: lk_expr.cast(),
-        lk_rte: lk_rte.cast(),
-        sub_rteperminfos: qn.ptrs[5].cast(),
+        collid,
+        lk_expr.cast(),
+        lk_rte.cast(),
+        qn.ptrs[5].cast(),
         lk_rti,
         join_rti,
-        lk_quals: lk_quals.cast(),
-    })?;
+        lk_quals.cast(),
+    )?;
     elem_quals = run_strip_nulling(elem_quals, &mut sn)?;
     let mut fe_req = requests::FromExpression::default();
     fe_req.arg0 = list_make1(fn_rtr)?;

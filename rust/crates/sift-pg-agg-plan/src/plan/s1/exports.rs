@@ -6,11 +6,11 @@ use core::ptr;
 use sift_abi::PgList;
 use sift_pg_agg_abi::core_expr_str::CSiftAggDerive;
 pub unsafe extern "C" fn sift_agg_clause_make(
-    cx: *mut c_void,
-    q: *const c_void,
-    s: *mut c_void,
-    o: *mut c_void,
-    c: *mut c_void,
+    cx: *mut sift_abi::PgNode,
+    q: *const sift_abi::PgNode,
+    s: *mut sift_abi::PgNode,
+    o: *mut sift_abi::PgNode,
+    c: *mut sift_abi::PgNode,
 ) -> bool {
     s1_enter(
         |io| s1_filter::bind_clause(s1_filter::ParamSource::None, io),
@@ -18,11 +18,11 @@ pub unsafe extern "C" fn sift_agg_clause_make(
     )[0] != 0
 }
 pub unsafe extern "C" fn sift_agg_clause_make_params(
-    cx: *mut c_void,
-    q: *const c_void,
-    s: *mut c_void,
-    o: *mut c_void,
-    c: *mut c_void,
+    cx: *mut sift_abi::PgNode,
+    q: *const sift_abi::PgNode,
+    s: *mut sift_abi::PgNode,
+    o: *mut sift_abi::PgNode,
+    c: *mut sift_abi::PgNode,
 ) -> bool {
     s1_enter(
         |io| s1_filter::bind_clause(s1_filter::ParamSource::Planner, io),
@@ -30,13 +30,13 @@ pub unsafe extern "C" fn sift_agg_clause_make_params(
     )[0] != 0
 }
 pub unsafe extern "C" fn sift_agg_clause_make_exec(
-    cx: *mut c_void,
-    q: *const c_void,
-    s: *mut c_void,
-    p: *mut c_void,
-    e: *mut c_void,
+    cx: *mut sift_abi::PgNode,
+    q: *const sift_abi::PgNode,
+    s: *mut sift_abi::PgNode,
+    p: *mut sift_abi::PgNode,
+    e: *mut sift_abi::PgNode,
     au: bool,
-    o: *mut c_void,
+    o: *mut sift_abi::PgNode,
 ) -> bool {
     s1_enter(
         |io| s1_filter::bind_clause(s1_filter::ParamSource::Executor, io),
@@ -62,7 +62,7 @@ pub unsafe extern "C" fn sift_agg_clause_bind(
         S1Io::handles([handle(cx), handle(q), handle(s), handle(o)]),
     )[0] != 0
 }
-pub unsafe extern "C" fn sift_agg_filter_fold(a: *mut c_void) -> *mut c_void {
+pub unsafe extern "C" fn sift_agg_filter_fold(a: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     (s1_enter(s1_filter::filter_as_case_entry, S1Io::handles([handle(a)]))[0] as usize
         as *mut sift_abi::PgNode)
         .cast()
@@ -74,10 +74,10 @@ pub unsafe extern "C" fn sift_agg_pgexpr_exec(e: *const c_void) -> bool {
     )[0] != 0
 }
 pub unsafe extern "C" fn sift_agg_case_count_pred(
-    e: *const c_void,
+    e: *const sift_abi::PgNode,
     sum: bool,
-    res: *mut *const c_void,
-) -> *const c_void {
+    res: *mut *const sift_abi::PgNode,
+) -> *const sift_abi::PgNode {
     let out = s1_enter(
         crate::plan::expr::compile::case_count_pred_entry,
         S1Io::handles([handle(e)]).ints([i64::from(sum)]),
@@ -87,7 +87,9 @@ pub unsafe extern "C" fn sift_agg_case_count_pred(
     }
     (out[0] as usize as *const sift_abi::PgNode).cast()
 }
-pub unsafe extern "C" fn sift_agg_strip_zero_interval(e: *const c_void) -> *const c_void {
+pub unsafe extern "C" fn sift_agg_strip_zero_interval(
+    e: *const sift_abi::PgNode,
+) -> *const sift_abi::PgNode {
     (s1_enter(
         crate::plan::expr::compile::strip_zero_interval_entry,
         S1Io::handles([handle(e)]),
@@ -96,7 +98,7 @@ pub unsafe extern "C" fn sift_agg_strip_zero_interval(e: *const c_void) -> *cons
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_plan_ok(
     root: *mut sift_abi::HostPlannerInfo,
-    e: *const c_void,
+    e: *const sift_abi::PgNode,
 ) -> bool {
     s1_enter(
         crate::plan::expr::compile::pgexpr_plan_ok_entry,
@@ -145,13 +147,13 @@ pub unsafe extern "C" fn sift_agg_pgexpr_renumber(
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_derive_of(
     root: *mut sift_abi::HostPlannerInfo,
-    rs: *const c_void,
+    rs: *const sift_abi::PgNode,
     relid: u32,
-    e: *mut c_void,
+    e: *mut sift_abi::PgNode,
     needs_column: bool,
-    d: *mut c_void,
+    d: *mut sift_abi::PgNode,
     restype: *mut u32,
-    items: *mut *mut c_void,
+    items: *mut *mut sift_abi::PgNode,
 ) -> bool {
     unsafe {
         let out = s1_enter(
@@ -173,7 +175,11 @@ pub unsafe extern "C" fn sift_agg_pgexpr_derive_of(
         out[0] != 0
     }
 }
-pub unsafe extern "C" fn sift_agg_pgexpr_item_at(s: *const c_void, at: c_int, out: *mut c_void) {
+pub unsafe extern "C" fn sift_agg_pgexpr_item_at(
+    s: *const sift_abi::PgNode,
+    at: c_int,
+    out: *mut sift_abi::PgNode,
+) {
     let _ = s1_enter(
         crate::plan::expr::compile::pgexpr_item_entry,
         S1Io::handles([handle(s), handle(out)]).ints([i64::from(at)]),
@@ -255,8 +261,8 @@ pub unsafe extern "C" fn sift_agg_pgexpr_open(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_agg_pgexpr_eval_one(
-    x: *mut c_void,
-    inp: *const *const c_void,
+    x: *mut sift_abi::PgNode,
+    inp: *const *const sift_abi::PgNode,
     r: u16,
 ) {
     let _ = s1_enter(
@@ -317,13 +323,13 @@ pub unsafe fn sift_agg_pgexpr_derive_begin(x: *mut sift_abi::PgNode, out: *mut s
     );
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_bind(
-    cx: *mut c_void,
-    s: *const c_void,
-    d: *const c_void,
-    col: *const c_void,
-    arg: *mut c_void,
-    inp: *mut *const c_void,
-) -> *mut c_void {
+    cx: *mut sift_abi::PgNode,
+    s: *const sift_abi::PgNode,
+    d: *const sift_abi::PgNode,
+    col: *const sift_abi::PgNode,
+    arg: *mut sift_abi::PgNode,
+    inp: *mut *const sift_abi::PgNode,
+) -> *mut sift_abi::PgNode {
     (s1_enter(
         crate::plan::expr::compile::pgexpr_bind_entry,
         S1Io::handles([
@@ -338,12 +344,12 @@ pub unsafe extern "C" fn sift_agg_pgexpr_bind(
         .cast()
 }
 pub unsafe extern "C" fn sift_agg_pgexpr_of(
-    cx: *mut c_void,
-    s: *const c_void,
-    d: *const c_void,
-    it: *const c_void,
-    pin: *const c_void,
-) -> *mut c_void {
+    cx: *mut sift_abi::PgNode,
+    s: *const sift_abi::PgNode,
+    d: *const sift_abi::PgNode,
+    it: *const sift_abi::PgNode,
+    pin: *const sift_abi::PgNode,
+) -> *mut sift_abi::PgNode {
     (s1_enter(
         crate::plan::expr::compile::pgexpr_of_entry,
         S1Io::handles([handle(cx), handle(s), handle(d), handle(it), handle(pin)]),
@@ -401,9 +407,9 @@ pub unsafe extern "C" fn sift_vn_bind_agg(a: *const c_void, nonempty_groups: boo
         .cast()
 }
 pub unsafe extern "C" fn sift_vn_rewrite_aggs_opts(
-    expr: *mut c_void,
+    expr: *mut sift_abi::PgNode,
     rewrite: bool,
-) -> *mut c_void {
+) -> *mut sift_abi::PgNode {
     (s1_enter(
         crate::plan::expr::compile::sift_vn_rewrite_aggs_opts_entry,
         S1Io::handles([handle(expr)]).ints([i64::from(rewrite)]),
@@ -413,7 +419,7 @@ pub unsafe extern "C" fn sift_vn_rewrite_aggs_opts(
 pub unsafe extern "C" fn sift_vn_rewrite_tlist_opts(
     tlist: *mut PgList,
     rewrite: bool,
-) -> *mut c_void {
+) -> *mut sift_abi::PgNode {
     (s1_enter(
         crate::plan::expr::compile::sift_vn_rewrite_tlist_opts_entry,
         S1Io::handles([handle(tlist)]).ints([i64::from(rewrite)]),
@@ -421,9 +427,9 @@ pub unsafe extern "C" fn sift_vn_rewrite_tlist_opts(
         .cast()
 }
 pub unsafe extern "C" fn sift_vn_rewrite_target_opts(
-    target: *const c_void,
+    target: *const sift_abi::PgNode,
     rewrite: bool,
-) -> *mut c_void {
+) -> *mut sift_abi::PgNode {
     (s1_enter(
         crate::plan::expr::compile::sift_vn_rewrite_target_opts_entry,
         S1Io::handles([handle(target)]).ints([i64::from(rewrite)]),

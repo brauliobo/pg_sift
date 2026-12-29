@@ -335,7 +335,7 @@ impl LeavesHost for S1LeavesHost<'_> {
                     let ok = crate::plan::s1::qual::compile_split_quals(
                         self.l.qualcx,
                         self.l.pushed,
-                        (&raw mut self.l.cur_in).cast::<c_void>().cast(),
+                        (&raw mut self.l.cur_in).cast(),
                         params,
                         u64::from(self.l.varno),
                         vq_buf,

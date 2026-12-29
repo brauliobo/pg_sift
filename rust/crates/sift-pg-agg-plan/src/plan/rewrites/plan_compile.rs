@@ -12,7 +12,7 @@ use crate::plan::host::invoke;
 use crate::plan::host::rewrite::catalog;
 use crate::plan::host::rewrite::throwing;
 use core::ffi::c_void;
-use core::ffi::{CStr, c_char, c_int};
+use core::ffi::{CStr, c_char};
 use core::mem::MaybeUninit;
 use core::ptr;
 
@@ -169,7 +169,7 @@ fn spec_room(p: *mut CAggPlan, func: bool) -> Result<(), SiftError> {
         ap.spec.agg = (if ap.spec.agg.is_null() {
             palloc(bytes)?
         } else {
-            crate::plan::host::pg::resize(ap.spec.agg.cast::<c_void>().cast(), bytes as u64)?
+            crate::plan::host::pg::resize(ap.spec.agg.cast(), bytes as u64)?
         })
         .cast();
     }
@@ -213,7 +213,7 @@ fn compile_distinct_row(
         }
         n += 1;
     }
-    g.nxcols = (n - 1) as c_int;
+    g.nxcols = (n - 1) as i32;
     Ok(true)
 }
 
@@ -300,8 +300,8 @@ fn distinct_counts_rows(
     let root = ap.root.cast::<c_void>();
     let parse = read::planner_parse(root).cast::<c_void>();
     let tl = read::query_target_list(parse).cast::<c_void>();
-    let gsets = leaf::p_list_slice(read::query_grouping_sets(parse).cast::<c_void>().cast());
-    for &sgc in leaf::p_list_slice(read::planner_groups(root).cast::<c_void>().cast()) {
+    let gsets = leaf::p_list_slice(read::query_grouping_sets(parse).cast());
+    for &sgc in leaf::p_list_slice(read::planner_groups(root).cast()) {
         let e = throwing::sort_expression(sgc, tl.cast())?;
         let mut inner = e;
         while !inner.is_null() && tag_of(inner) == TAG_RELABEL {
@@ -329,11 +329,9 @@ fn agg_kind_of(
     unfiltered: *mut sift_abi::PgNode,
     g: &mut CSiftAggCall,
 ) -> Result<bool, SiftError> {
-    if invoke::bool_ptr_ptr(
-        sift_agg_agg_kind_with_constant as *mut sift_abi::PgNode,
-        unfiltered,
-        ptr::from_mut(g).cast(),
-    )? != 0
+    if unsafe { sift_agg_agg_kind_with_constant((unfiltered).cast(), (ptr::from_mut(g)).cast()) }
+        .map(u64::from)?
+        != 0
     {
         return Ok(true);
     }
@@ -500,12 +498,9 @@ pub fn compile_agg_native_impl(
         let score = !two
             && !string_agg
             && !agg_kind_distinct(g.kind)
-            && invoke::bool_ptr_ptr_ptr(
-                sift_agg_score_col as *mut sift_abi::PgNode,
-                p.cast(),
-                arg,
-                (&raw mut g.arg).cast(),
-            )? != 0;
+            && unsafe { sift_agg_score_col(p.cast(), (arg).cast(), (&raw mut g.arg).cast()) }
+                .map(u64::from)?
+                != 0;
         let arg_raises = if !ap.root.is_null() {
             safety_pred::planned_expr_may_raise_impl(ap.root, arg)?
         } else {
@@ -683,7 +678,7 @@ fn compile_grouping(p: *mut CAggPlan, gf: *mut sift_abi::PgNode) -> Result<bool,
         return Ok(false);
     }
     let mut f = CSiftAggFunc {
-        nargs: refs.len() as c_int,
+        nargs: refs.len() as i32,
         key: [0; SIFT_AGG_MAX_KEYS],
     };
     for (i, &r) in refs.iter().enumerate() {
@@ -945,13 +940,7 @@ pub fn compile_sort_key_impl(
     }
     let e = cols_api::plan_json_vars_or_test_rs(p.cast(), value as usize as u64, true, false)?
         as usize as *mut sift_abi::PgNode;
-    if invoke::bool_ptr_ptr_ptr(
-        sift_agg_score_col as *mut sift_abi::PgNode,
-        p.cast(),
-        e,
-        k.cast(),
-    )? != 0
-    {
+    if unsafe { sift_agg_score_col(p.cast(), (e).cast(), k.cast()) }.map(u64::from)? != 0 {
         return Ok(true);
     }
     let rel = plan_rel_impl(p)?;

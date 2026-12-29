@@ -38,9 +38,7 @@ use crate::plan::unnest::host::{
 use crate::plan::unnest::host_plan::{
     agg_node_may_raise, clause_bind, elem_where_may_raise, pgexpr_item, safety_flag,
 };
-use crate::plan::unnest::month_shift::{
-    MonthExprJexprInnerArgs, month_expr_derive_inner, month_expr_jexpr_inner,
-};
+use crate::plan::unnest::month_shift::{month_expr_derive_inner, month_expr_jexpr_inner};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::agg::{SAGG_AVG, SAGG_C_TEXT, SAGG_COUNT, SAGG_MAX, SAGG_MIN, SAGG_SUM};
@@ -286,27 +284,15 @@ fn two_bin_op_of(opno: u32, swapped: bool) -> Result<Option<u8>, SiftError> {
         Ok(None)
     }
 }
-struct TwoBinAtomArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+unsafe fn two_bin_atom(
     n: *const sift_abi::PgNode,
     sub_tlist: *const sift_abi::PgList,
     inner_tlist: *const sift_abi::PgList,
-    inner: &'a0 CSiftAggSpec,
-    inner_agg_io: &'a1 mut c_int,
-    map_only: &'a2 mut bool,
-    op_out: &'a3 mut u8,
-    val_out: &'a4 mut f64,
-}
-unsafe fn two_bin_atom(
-    TwoBinAtomArgs {
-        n,
-        sub_tlist,
-        inner_tlist,
-        inner,
-        inner_agg_io,
-        map_only,
-        op_out,
-        val_out,
-    }: TwoBinAtomArgs<'_, '_, '_, '_, '_>,
+    inner: &CSiftAggSpec,
+    inner_agg_io: &mut c_int,
+    map_only: &mut bool,
+    op_out: &mut u8,
+    val_out: &mut f64,
 ) -> Result<bool, SiftError> {
     let s = strip_relabel_const(n.cast())?;
     if s.is_null() {
@@ -397,31 +383,31 @@ pub unsafe fn two_bin_pred(
             bp.is_or = sn.i32s[0] == OR_EXPR;
             for i in 0..alen {
                 let idx = bp.nclauses as usize;
-                if !two_bin_atom(TwoBinAtomArgs {
-                    n: list_nth(sn.ptrs[0].cast(), i)?.cast(),
+                if !two_bin_atom(
+                    list_nth(sn.ptrs[0].cast(), i)?.cast(),
                     sub_tlist,
                     inner_tlist,
                     inner,
-                    inner_agg_io: &mut ia_idx,
+                    &mut ia_idx,
                     map_only,
-                    op_out: &mut bp.op[idx],
-                    val_out: &mut bp.val[idx],
-                })? {
+                    &mut bp.op[idx],
+                    &mut bp.val[idx],
+                )? {
                     return Ok(false);
                 }
                 bp.nclauses += 1;
             }
         } else {
-            if !two_bin_atom(TwoBinAtomArgs {
-                n: s.cast_const().cast(),
+            if !two_bin_atom(
+                s.cast_const().cast(),
                 sub_tlist,
                 inner_tlist,
                 inner,
-                inner_agg_io: &mut ia_idx,
+                &mut ia_idx,
                 map_only,
-                op_out: &mut bp.op[0],
-                val_out: &mut bp.val[0],
-            })? {
+                &mut bp.op[0],
+                &mut bp.val[0],
+            )? {
                 return Ok(false);
             }
             bp.nclauses = 1;
@@ -592,16 +578,16 @@ pub unsafe fn two_inner_ok(
                     && nmonth == 0
                     && k.scale == 0
                     && k.typid == DATEOID
-                    && month_expr_jexpr_inner(MonthExprJexprInnerArgs {
-                        spec_ptr: inner_ptr,
-                        jexpr_idx: k.slot,
+                    && month_expr_jexpr_inner(
+                        inner_ptr,
+                        k.slot,
                         rdim,
-                        check_iv_bound: false,
-                        unit_out: &mut munit,
-                        date_rcol_out: &mut date_rcol,
-                        iv_pay_out: &mut iv_pay,
-                        const_iv_out: &mut const_iv,
-                    })?
+                        false,
+                        &mut munit,
+                        &mut date_rcol,
+                        &mut iv_pay,
+                        &mut const_iv,
+                    )?
                 {
                     covered_jexprs = bms_add_member(covered_jexprs.cast(), k.slot)?.cast();
                     nmonth += 1;

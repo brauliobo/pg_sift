@@ -24,9 +24,8 @@ use crate::plan::consts::{TAG_OPEXPR, TAG_VAR};
 use crate::plan::host::pg;
 use core::ptr;
 use sift_cost::{
-    PlanCachedProbeCostExactArgs, PlanCostSummary,
-    plan_cached_probe_cost_exact as plan_cached_probe_cost, plan_equiv_cost, plan_no_costlier,
-    plan_no_costlier_plain,
+    PlanCostSummary, plan_cached_probe_cost_exact as plan_cached_probe_cost, plan_equiv_cost,
+    plan_no_costlier, plan_no_costlier_plain,
 };
 use sift_host::SiftError;
 use sift_plan_ir::PathCost;
@@ -155,16 +154,16 @@ fn plan_cached_probe_run_cost(
         }
     }
     let tc = pg::page_costs(tblspc as u64)?;
-    Ok(plan_cached_probe_cost(PlanCachedProbeCostExactArgs {
+    Ok(plan_cached_probe_cost(
         pages,
         fetch_rows,
         scan_total,
         per_row_qual,
         reltuples,
-        spc_random: tc.random,
-        is_wrapped: scan != inner,
-        params: &params,
-    }))
+        tc.random,
+        scan != inner,
+        &params,
+    ))
 }
 fn is_lateral_jsonb_unnest(stmt: *const sift_abi::PgNode, fs: *const sift_abi::PgNode) -> bool {
     let pe = query::tail::plan_extra(fs.cast_mut());

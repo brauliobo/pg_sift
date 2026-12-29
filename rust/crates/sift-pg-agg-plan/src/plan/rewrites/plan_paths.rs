@@ -67,13 +67,14 @@ use sift_vec::cte_plan::plan::{
     join_path_finalize_costs, join_path_group_counts, scale_preagg_extra_total,
 };
 fn refuse_single_rows(why: u32, msg: &[u8], tuples: f64) -> Result<(), SiftError> {
-    let _ = invoke::void_ptr_u32_ptr_f64(
-        sift_agg_arm_refused_rows as *mut sift_abi::PgNode,
-        SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut().cast(),
-        u64::from(why),
-        msg.as_ptr().cast_mut().cast(),
-        tuples.to_bits(),
-    )?;
+    let _ = unsafe {
+        sift_agg_arm_refused_rows(
+            (SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut()).cast(),
+            (u64::from(why)) as u32,
+            (msg.as_ptr().cast_mut()).cast(),
+            tuples,
+        )
+    }?;
     Ok(())
 }
 fn format_lacks(p: &CAggPlan) -> Option<&'static [u8]> {
@@ -111,7 +112,7 @@ fn format_lacks(p: &CAggPlan) -> Option<&'static [u8]> {
                 (pbits & 1) != 0
             };
         use sift_planner::analytical_plan::FormatLackCode;
-        match single_format_lacks(sift_planner::analytical_plan::SingleFormatLacksArgs { has_ops: ho, has_zone: hz, open_scan_ok: open_ok, batch_fits, is_table: p.is_table, has_text_index: p.spec.text_indexoid != 0, zone_table_text: hz && (zbits & 1) != 0, ext_piped: agg_ext_piped(p.spec.ext), zone_table_star: hz && ((zbits >> 1) & 1) != 0, is_rows: p.spec.rows, has_order_scan_rows: scan_rows_ok, is_unnest: iu, has_jsonb: hj, has_par_strategy: p.spec.par_strategy != 0, has_par_ops: par_ok }) {
+        match single_format_lacks(ho, hz, open_ok, batch_fits, p.is_table, p.spec.text_indexoid != 0, hz && (zbits & 1) != 0, agg_ext_piped(p.spec.ext), hz && ((zbits >> 1) & 1) != 0, p.spec.rows, scan_rows_ok, iu, hj, p.spec.par_strategy != 0, par_ok) {
         FormatLackCode::Ok => None,
         FormatLackCode::NoOps => Some(b"the index holds nothing this library reads\0"),
         FormatLackCode::NoZoneOpenOnly => Some(
@@ -212,12 +213,9 @@ pub fn add_join_path_impl(
                 ap.text_quals.cast(),
                 relid,
             )?);
-            if invoke::bool_ptr_ptr_f64(
-                sift_agg_search_key_first as *mut sift_abi::PgNode,
-                root,
-                rel.cast(),
-                (tuples * tsel).to_bits(),
-            )? != 0
+            if sift_agg_search_key_first((root).cast(), (rel).cast(), tuples * tsel)
+                .map(u64::from)?
+                != 0
             {
                 let msg = b"a scan of a btree on the other conditions reads fewer rows than the scan walks postings\0";
                 let _ = invoke::void_ptr_u32_ptr_f64_f64(
@@ -247,12 +245,7 @@ pub fn add_join_path_impl(
         if postgres && pg_path.is_null() {
             return Ok(());
         }
-        let rep_g = f64::from_bits(invoke::f64_ptr_ptr_f64(
-            sift_agg_reported_groups as *mut sift_abi::PgNode,
-            p.cast(),
-            group_exprs,
-            groups.to_bits(),
-        )?);
+        let rep_g = sift_agg_reported_groups(p.cast(), (group_exprs).cast(), groups)?;
         let h_sel = if having.is_null() {
             1.0
         } else {
@@ -273,16 +266,16 @@ pub fn add_join_path_impl(
             child_paths
         };
         let gm = snapshot::plan_methods().group;
-        let cp = make_path_impl(crate::plan::rewrites::path_build::MakePathImplArgs {
-            output_rel: out_rel.cast(),
-            methods: gm.cast(),
-            startup: 0.0,
-            total: 0.0,
-            rows: rep_g * h_sel,
-            pathkeys: ptr::null_mut(),
-            custom_private: ptr::null_mut(),
-            custom_paths: cpaths,
-        })?;
+        let cp = make_path_impl(
+            out_rel.cast(),
+            gm.cast(),
+            0.0,
+            0.0,
+            rep_g * h_sel,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            cpaths,
+        )?;
         crate::plan::scope::route_plan::plan::route_attach_impl(p.cast())?;
         let mut agg_rows = input_rows;
         let (mut cp_st, mut cp_tot) = (0.0f64, 0.0f64);
@@ -357,11 +350,8 @@ pub fn add_join_path_impl(
                 extra_total = nt;
             }
         }
-        let aggs_rc = f64::from_bits(invoke::f64_ptr_ptr(
-            sift_agg_aggs_row_cost as *mut sift_abi::PgNode,
-            root,
-            (&raw const ap.spec).cast_mut().cast(),
-        )?);
+        let aggs_rc =
+            sift_agg_aggs_row_cost((root).cast(), ((&raw const ap.spec).cast_mut()).cast())?;
         let mut passes = 1.0f64;
         let passes_extra = f64::from_bits(invoke::f64_ptr_ptr_f64_ptr(
             sift_agg_star_pass_cost as *mut sift_abi::PgNode,
@@ -507,21 +497,19 @@ pub fn add_join_path_impl(
             } else {
                 ptr::null_mut::<c_void>().cast()
             };
-            let _ = invoke::void_ptr_f64_f64_f64_f64_ptr(
-                sift_agg_arm_priced_spill as *mut sift_abi::PgNode,
-                SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut().cast(),
-                tuples.to_bits(),
-                cp_tot_fin.to_bits(),
-                norm_c.to_bits(),
-                spill.to_bits(),
-                detail,
+            let _ = sift_agg_arm_priced_spill(
+                (SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut()).cast(),
+                tuples,
+                cp_tot_fin,
+                norm_c,
+                spill,
+                (detail).cast(),
             )?;
-            let _ = invoke::void_ptr_ptr_f64_f64(
-                sift_agg_arm_plan_note as *mut sift_abi::PgNode,
-                SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut().cast(),
+            let _ = sift_agg_arm_plan_note(
+                (SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut()).cast(),
                 p.cast(),
-                cp_tot_fin.to_bits(),
-                input_rows.to_bits(),
+                cp_tot_fin,
+                input_rows,
             )?;
         }
         crate::ile::util::force_price_impl(cp)?;
@@ -569,15 +557,16 @@ pub fn scan_paths_impl(
     }
     for i in 0..nsrc {
         let sp = nodes::source_at(srcs, i as u64);
-        let _ = invoke::void_ptr_ptr_ptr_ptr_ptr_ptr(
-            sift_agg_source_group_path as *mut sift_abi::PgNode,
-            root,
-            input_rel,
-            output_rel,
-            sp,
-            extra,
-            group_exprs,
-        )?;
+        let _ = unsafe {
+            sift_agg_source_group_path(
+                (root).cast(),
+                (input_rel).cast(),
+                (output_rel).cast(),
+                (sp).cast(),
+                (extra).cast(),
+                (group_exprs).cast(),
+            )
+        }?;
     }
     Ok(())
 }
@@ -626,13 +615,14 @@ pub fn upper_paths_impl(
     if is_dummy {
         let msg = b"PostgreSQL proved the input holds no row\0";
         let tups = nodes::relation_cost(input_rel)[1];
-        let _ = invoke::void_ptr_u32_ptr_f64(
-            sift_agg_arm_refused_rows as *mut sift_abi::PgNode,
-            SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut().cast(),
-            u64::from(AGG_REFUSE_COST),
-            msg.as_ptr().cast_mut().cast(),
-            tups,
-        )?;
+        let _ = unsafe {
+            sift_agg_arm_refused_rows(
+                (SIFT_AGG_ARM_SINGLE.as_ptr().cast_mut()).cast(),
+                (u64::from(AGG_REFUSE_COST)) as u32,
+                (msg.as_ptr().cast_mut()).cast(),
+                f64::from_bits(tups),
+            )
+        }?;
     } else if kind == RELOPT_JOINREL {
         if invoke::bool_ptr_ptr(
             sift_agg_rels_have_index as *mut sift_abi::PgNode,

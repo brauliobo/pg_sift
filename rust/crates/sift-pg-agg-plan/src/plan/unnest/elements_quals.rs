@@ -347,28 +347,15 @@ unsafe fn elem_pg_step(
         list_make2(renum, ints).map(|p| p.cast())
     }
 }
-#[derive(Debug)]
-pub struct UnnestElemClauseExecInnerArgs<'a0> {
-    pub cx: *mut sift_abi::HostMemCtx,
-    pub quals: *const sift_abi::PgList,
-    pub params: *mut sift_abi::PgNode,
-    pub estate: *mut sift_abi::PgExecutorState,
-    pub allow_unbound: bool,
-    pub out: *mut CSiftClause,
-    pub col: *mut c_int,
-    pub nvec: &'a0 mut c_int,
-}
 pub unsafe fn unnest_elem_clause_exec_inner(
-    UnnestElemClauseExecInnerArgs {
-        cx,
-        quals,
-        params,
-        estate,
-        allow_unbound,
-        out,
-        col,
-        nvec,
-    }: UnnestElemClauseExecInnerArgs<'_>,
+    cx: *mut sift_abi::HostMemCtx,
+    quals: *const sift_abi::PgList,
+    params: *mut sift_abi::PgNode,
+    estate: *mut sift_abi::PgExecutorState,
+    allow_unbound: bool,
+    out: *mut CSiftClause,
+    col: *mut c_int,
+    nvec: &mut c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut tmp = core::mem::MaybeUninit::<CSiftAggSpec>::zeroed().assume_init();
@@ -405,16 +392,16 @@ unsafe fn elem_native_step(
         let mut col = [0; SIFT_AGG_MAX_FCOLS];
         let mut nvec = 0;
         let cx = mcxt_current()?;
-        if !unnest_elem_clause_exec_inner(UnnestElemClauseExecInnerArgs {
+        if !unnest_elem_clause_exec_inner(
             cx,
-            quals: list_make1(q)?.cast(),
-            params: ptr::null_mut(),
-            estate: ptr::null_mut(),
-            allow_unbound: false,
-            out: &mut compiled,
-            col: col.as_mut_ptr(),
-            nvec: &mut nvec,
-        })? {
+            list_make1(q)?.cast(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            false,
+            &mut compiled,
+            col.as_mut_ptr(),
+            &mut nvec,
+        )? {
             return Ok(ptr::null_mut());
         }
         for i in 0..nvec as usize {

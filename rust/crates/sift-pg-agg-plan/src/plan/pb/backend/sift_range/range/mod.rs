@@ -5,7 +5,7 @@ use crate::plan::host::client::fd_get;
 use crate::plan::host::client::fd_ptr;
 use crate::plan::host::client::field_pointer;
 use crate::plan::host::client::list_node;
-use crate::plan::host::{invoke, pg};
+use crate::plan::host::pg;
 use core::ffi::c_void;
 #[derive(Default)]
 pub(crate) struct RangeDimension {
@@ -52,23 +52,23 @@ impl RangeDimension {
                     }
                 }
                 if !te.is_null() {
-                    let (_, tg, _, _, v) = node_tags(
-                        read::tle_expr(te).cast::<c_void>().cast_const().cast(),
-                        true,
-                    );
+                    let (_, tg, _, _, v) = node_tags(read::tle_expr(te).cast_const().cast(), true);
                     if tg == 6 && read::var_levelsup(v) == 0 {
                         let vn = fd_get(v, FD_VAR_VARNO);
                         let va = fd_get(v, FD_VAR_VARATTNO);
                         let rte = list_node(rt.cast(), vn as i64 - 1);
                         let mut ls = ptr::null_mut::<sift_abi::PgNode>();
-                        if invoke::bool_ptr_ptr_int_bool_ptr(
-                            sift_agg_range_join_list_vals as *mut sift_abi::PgNode,
-                            sr,
-                            rte.cast(),
-                            va,
-                            1,
-                            (&raw mut ls).cast(),
-                        )? != 0
+                        if unsafe {
+                            sift_agg_range_join_list_vals(
+                                (sr).cast(),
+                                rte.cast(),
+                                (va) as i32,
+                                (1) != 0,
+                                (&raw mut ls).cast(),
+                            )
+                        }
+                        .map(u64::from)?
+                            != 0
                         {
                             *a = Self {
                                 root: ls.cast(),

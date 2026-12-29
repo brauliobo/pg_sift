@@ -6,8 +6,7 @@ use super::lat_keys::{
     keys_rows_impl, outer_cols_impl, outer_cols_match_impl,
 };
 use super::lat_memo::{
-    CSiftAggLatLevels, LateralMemoFindDimImplArgs, LateralMemoPlanKeyedImplArgs,
-    LateralMemoPutDimImplArgs, lat_levels_of_impl, lat_levels_query, lat_lift_columns_impl,
+    CSiftAggLatLevels, lat_levels_of_impl, lat_levels_query, lat_lift_columns_impl,
     lateral_memo_find_dim_impl, lateral_memo_plan_keyed_impl, lateral_memo_put_dim_impl,
 };
 use super::native;
@@ -73,17 +72,7 @@ fn build_dim_rel(
     out: &mut CSiftAggLateralDim,
 ) -> Result<*mut sift_abi::HostRelOptInfo, SiftError> {
     Ok(dimension_rel(
-        h.root,
-        h.lateral,
-        h.relid,
-        sub,
-        &h.t,
-        h.attrs,
-        DimensionRelArgs {
-            map: h.map,
-            out,
-            fl_low: h.fl_low,
-        },
+        h.root, h.lateral, h.relid, sub, &h.t, h.attrs, h.map, out, h.fl_low,
     )?
     .cast())
 }
@@ -97,7 +86,7 @@ impl LatPlanHost for IleLatHost {
         let q = pg_fields::subquery(self.lrte.cast());
         let qfl = native_ast::query_flags(q.cast());
         let rt = pg_fields::rtable(q.cast()).cast::<c_void>();
-        let flist = u64_ptr::<c_void>(native_ast::fromlist(q.cast()));
+        let flist = u64_ptr::<sift_abi::PgNode>(native_ast::fromlist(q.cast()));
         let jquals = native_ast::quals(q.cast());
         let rte = if list_len(rt.cast_const().cast())? == 1 {
             list_nth(rt.cast_const().cast(), 0)?
@@ -125,7 +114,7 @@ impl LatPlanHost for IleLatHost {
             && jquals != 0
             && node_tag(list_nth(flist.cast_const().cast(), 0)?)? == TAG_RANGETBLREF;
         let lim_c = count_of(pg_fields::limit(q.cast()).cast())?;
-        let loff = u64_ptr::<c_void>(fields::query((q).cast())[6]);
+        let loff = u64_ptr::<sift_abi::PgNode>(fields::query((q).cast())[6]);
         let off_c = if loff.is_null() {
             0
         } else {
@@ -342,7 +331,7 @@ impl LatPlanHost for IleLatHost {
                 as *mut PgNode;
             jb |= node_may_raise_impl(cl.cast())? || native_ast::volatile(cl.cast_const())? != 0;
         }
-        let subroot = u64_ptr::<c_void>(fields::relation((self.lateral).cast())[2]);
+        let subroot = u64_ptr::<sift_abi::PgNode>(fields::relation((self.lateral).cast())[2]);
         let sb = if !any_v && !jb && mode == (SAGG_J_LEFT_EQUI as i32) {
             native_ast::volatile(subq.cast())? != 0
                 || agg_planned_dim_may_raise(self.home.cast(), subq)
@@ -394,7 +383,7 @@ impl LatPlanHost for IleLatHost {
             super::keys_src::sift_agg_unique_key_under(
                 src_oid,
                 1,
-                ks.len() as c_int,
+                ks.len() as i32,
                 ks.as_ptr(),
                 self.t.rest,
             )
@@ -408,7 +397,7 @@ impl LatPlanHost for IleLatHost {
             let mut no = 0usize;
             for i in 0..list_len(scl.cast_const().cast())? {
                 let sgc = list_nth(scl.cast_const().cast(), i)?;
-                let v = u64_ptr::<c_void>(native_ast::sort_expr(sgc.cast(), stl.cast())?);
+                let v = u64_ptr::<sift_abi::PgNode>(native_ast::sort_expr(sgc.cast(), stl.cast())?);
                 if node_tag(v.cast_const().cast())? != TAG_VAR || ks.len() == 32 {
                     ok_o = false;
                     break;
@@ -556,18 +545,18 @@ impl LatPlanHost for IleLatHost {
                 unique: strat == 2,
                 fl_low: self.fl_low,
             };
-            if !lateral_memo_find_dim_impl(LateralMemoFindDimImplArgs {
-                root: self.root,
+            if !lateral_memo_find_dim_impl(
+                self.root,
                 dq,
                 ix_oid,
-                attrs: self.attrs,
+                self.attrs,
                 unread,
-                ranked: strat == 1,
-                build_sup: dim_sup_cb as *const () as *const PgNode,
-                sup_arg: (&raw mut sup).cast(),
-                out: &mut plan,
-                ok_out: &mut ok,
-            })? {
+                strat == 1,
+                dim_sup_cb as *const () as *const PgNode,
+                (&raw mut sup).cast(),
+                &mut plan,
+                &mut ok,
+            )? {
                 let dqk = copy_object(dq)?;
                 #[cfg(feature = "testing")]
                 crate::plan::dim::lateral_memo::sift_agg_lateral_memo_note_dim_plan();
@@ -631,16 +620,16 @@ impl LatPlanHost for IleLatHost {
                     }
                 }
                 ok = !plan.subpath.is_null();
-                lateral_memo_put_dim_impl(LateralMemoPutDimImplArgs {
-                    root: self.root,
-                    dq: dqk,
+                lateral_memo_put_dim_impl(
+                    self.root,
+                    dqk,
                     ix_oid,
-                    attrs: self.attrs,
+                    self.attrs,
                     unread,
-                    ranked: strat == 1,
+                    strat == 1,
                     ok,
-                    plan: &plan,
-                })?;
+                    &plan,
+                )?;
             }
         }
         if ok {
@@ -743,16 +732,16 @@ impl LatPlanHost for IleLatHost {
         };
         let mut kp = CLatKeyedPlan::default();
         let alias = native::rte_alias(u64_p(self.lrte.cast_mut()))?.cast();
-        if !lateral_memo_plan_keyed_impl(LateralMemoPlanKeyedImplArgs {
-            root: self.root,
+        if !lateral_memo_plan_keyed_impl(
+            self.root,
             kq,
             keys,
-            attrs: self.attrs,
-            aliasname: alias,
-            build_sup: keyed_sup_cb as *const () as *const PgNode,
-            sup_arg: (&raw mut sup).cast(),
-            out: &mut kp,
-        })? {
+            self.attrs,
+            alias,
+            keyed_sup_cb as *const () as *const PgNode,
+            (&raw mut sup).cast(),
+            &mut kp,
+        )? {
             return Ok(None);
         }
         let kld = unsafe { &mut *self.kld };
@@ -779,7 +768,7 @@ impl LatPlanHost for IleLatHost {
     }
     fn keyed_raises(&mut self) -> Result<bool, SiftError> {
         let rel = self.used_dim(true).rel;
-        let subroot = u64_ptr::<c_void>(fields::relation(rel.cast())[2]);
+        let subroot = u64_ptr::<sift_abi::PgNode>(fields::relation(rel.cast())[2]);
         Ok(sift_agg_keyed_dim_may_raise(
             self.root,
             self.sh.cast(),
@@ -792,7 +781,7 @@ impl LatPlanHost for IleLatHost {
     }
     fn unkeyed_raises(&mut self) -> Result<bool, SiftError> {
         let rel = self.used_dim(false).rel;
-        let subroot = u64_ptr::<c_void>(fields::relation((rel).cast())[2]);
+        let subroot = u64_ptr::<sift_abi::PgNode>(fields::relation((rel).cast())[2]);
         Ok(!subroot.is_null() && planned_query_may_raise_impl(subroot.cast())?)
     }
     fn gate_roles(&mut self, probed: bool) -> Result<(bool, bool, Vec<bool>, Vec<i32>), SiftError> {
@@ -860,34 +849,18 @@ impl LatPlanHost for IleLatHost {
         Ok(true)
     }
 }
-#[derive(Debug)]
-pub struct LateralJoinDimImplArgs {
-    pub root: *mut sift_abi::HostPlannerInfo,
-    pub home: *mut PgNode,
-    pub map: *const u32,
-    pub lateral: *mut PgNode,
-    pub relid: u32,
-    pub sh: *mut CSiftAggJoinShape,
-    pub at: c_int,
-    pub check_raise: bool,
-    pub sp: *const PgNode,
-    pub outer_resid_len: c_int,
-    pub ndims: c_int,
-}
 pub fn lateral_join_dim_impl(
-    LateralJoinDimImplArgs {
-        root,
-        home,
-        map,
-        lateral,
-        relid,
-        sh,
-        at,
-        check_raise,
-        sp,
-        outer_resid_len,
-        ndims,
-    }: LateralJoinDimImplArgs,
+    root: *mut sift_abi::HostPlannerInfo,
+    home: *mut PgNode,
+    map: *const u32,
+    lateral: *mut PgNode,
+    relid: u32,
+    sh: *mut CSiftAggJoinShape,
+    at: c_int,
+    check_raise: bool,
+    sp: *const PgNode,
+    outer_resid_len: c_int,
+    ndims: c_int,
 ) -> Result<bool, SiftError> {
     unsafe {
         let mut ld: CSiftAggLateralDim = mem::zeroed();

@@ -169,7 +169,10 @@ fn deep_walk_rs<V: WalkVisitor>(mut node: u64, mut depth: u32, cx: &mut DeepWalk
             return false;
         }
         let (raw_tag, ast) = cx.node_ast(node);
-        if ast == 46 && cx.skip_const_list && pg::ast_const_list(node as *mut _) != 0 {
+        if ast == 46
+            && cx.skip_const_list
+            && crate::plan::host::rewrite::throwing::is_const_list(node as *mut _)
+        {
             return false;
         }
         let should_visit = if cx.target == 0 || ast == NK_QUERY || ast == NK_RTE {

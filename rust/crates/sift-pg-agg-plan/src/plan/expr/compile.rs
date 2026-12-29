@@ -880,7 +880,7 @@ pub fn sift_vn_derive_of_entry(r: &mut S1Io) -> Result<(), SiftError> {
         }
         d.kind = SVD_NUM_EXPR;
         d.ncond = n as c_int;
-        d.else_len = (4 * n) as c_int;
+        d.else_len = (4 * n) as i32;
         d.aux = i64::from(scale);
         d.src = cols[facs[0].col_idx];
         r.out[0] = 1;

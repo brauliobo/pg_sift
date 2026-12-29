@@ -46,8 +46,10 @@ use sift_scope_plan::window::PG_DT_NOBEGIN;
 use sift_scope_plan::window::PG_DT_NOEND;
 use sift_scope_plan::window::USECS_PER_DAY;
 use sift_scope_plan::window::WindowBoundItem;
+use sift_scope_plan::window::classify_month_group;
 use sift_scope_plan::window::classify_period_interval_op;
 use sift_scope_plan::window::date_plus_one;
+use sift_scope_plan::window::eval_range_bounds;
 use sift_scope_plan::window::normalize_interval;
 use sift_scope_plan::window::parse_time_grain;
 use sift_scope_plan::window::pg_days_to_ymd;
@@ -58,9 +60,7 @@ use sift_scope_plan::window::ts_is_month_start;
 use sift_scope_plan::window::ts_unit_bounds;
 use sift_scope_plan::window::unwrap_date_cast_bound;
 use sift_scope_plan::window::unwrap_date_trunc_bound;
-use sift_scope_plan::window::{ClassifyMonthGroupArgs, classify_month_group};
-use sift_scope_plan::window::{EvalRangeBoundsArgs, eval_range_bounds};
-use sift_scope_plan::window::{WindowsWholeUnitsArgs, windows_whole_units};
+use sift_scope_plan::window::windows_whole_units;
 
 #[test]
 fn window_calendar_and_interval_math() {
@@ -190,27 +190,9 @@ fn window_unwrap_range_and_whole_units() {
     );
     assert!(dt_utc.ok && dt_utc.lo_val == feb1 && dt_utc.lo_strat == BT_GREATER_EQUAL);
 
-    let rng = eval_range_bounds(EvalRangeBoundsArgs {
-        is_date: true,
-        empty: false,
-        lo_inf: false,
-        lo_inc: true,
-        lo_val: 10,
-        hi_inf: false,
-        hi_inc: true,
-        hi_val: 20,
-    });
+    let rng = eval_range_bounds(true, false, false, true, 10, false, true, 20);
     assert!(rng.ok && !rng.is_empty && rng.lo == 10 && rng.hi == 21 && rng.hi_strat == BT_LESS);
-    let rng_inf = eval_range_bounds(EvalRangeBoundsArgs {
-        is_date: false,
-        empty: false,
-        lo_inf: true,
-        lo_inc: false,
-        lo_val: 0,
-        hi_inf: true,
-        hi_inc: false,
-        hi_val: 0,
-    });
+    let rng_inf = eval_range_bounds(false, false, true, false, 0, true, false, 0);
     assert!(
         rng_inf.ok
             && rng_inf.lo == PG_DT_NOBEGIN
@@ -232,16 +214,16 @@ fn window_unwrap_range_and_whole_units() {
         val: feb1,
         strat: BT_LESS,
     }];
-    assert!(windows_whole_units(WindowsWholeUnitsArgs {
-        ranged: true,
-        grain: GRAIN_MONTH,
-        nperiods: 1,
-        nlo: 1,
-        nhi: 1,
-        time_type: OID_TIMESTAMP,
-        lo_bounds: &lo_b,
-        hi_bounds: &hi_b
-    }));
+    assert!(windows_whole_units(
+        true,
+        GRAIN_MONTH,
+        1,
+        1,
+        1,
+        OID_TIMESTAMP,
+        &lo_b,
+        &hi_b
+    ));
     let mid_hi = [WindowBoundItem {
         is_const: true,
         is_null: false,
@@ -249,43 +231,43 @@ fn window_unwrap_range_and_whole_units() {
         val: jan1 + USECS_PER_DAY,
         strat: BT_LESS,
     }];
-    assert!(!windows_whole_units(WindowsWholeUnitsArgs {
-        ranged: true,
-        grain: GRAIN_MONTH,
-        nperiods: 1,
-        nlo: 1,
-        nhi: 1,
-        time_type: OID_TIMESTAMP,
-        lo_bounds: &lo_b,
-        hi_bounds: &mid_hi
-    }));
+    assert!(!windows_whole_units(
+        true,
+        GRAIN_MONTH,
+        1,
+        1,
+        1,
+        OID_TIMESTAMP,
+        &lo_b,
+        &mid_hi
+    ));
 
     assert_eq!(
-        classify_month_group(ClassifyMonthGroupArgs {
-            nargs: 3,
-            outer_is_date: false,
-            shifted: false,
-            func_res_type: OID_TIMESTAMPTZ,
-            var_type: OID_TIMESTAMPTZ,
-            cast_tz: false,
-            has_iv_var: false,
-            has_period_rel: false,
-            grain: GRAIN_MONTH
-        }),
+        classify_month_group(
+            3,
+            false,
+            false,
+            OID_TIMESTAMPTZ,
+            OID_TIMESTAMPTZ,
+            false,
+            false,
+            false,
+            GRAIN_MONTH
+        ),
         Some((true, true))
     );
     assert_eq!(
-        classify_month_group(ClassifyMonthGroupArgs {
-            nargs: 2,
-            outer_is_date: false,
-            shifted: false,
-            func_res_type: OID_TIMESTAMP,
-            var_type: OID_DATE,
-            cast_tz: false,
-            has_iv_var: true,
-            has_period_rel: true,
-            grain: GRAIN_DAY
-        }),
+        classify_month_group(
+            2,
+            false,
+            false,
+            OID_TIMESTAMP,
+            OID_DATE,
+            false,
+            true,
+            true,
+            GRAIN_DAY
+        ),
         None
     );
 }

@@ -195,11 +195,10 @@ pub fn star_lazy_resolve_ios_var(
     a0: *mut sift_abi::PgNode,
     a1: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr(
-        sift_star_lazy_resolve_ios_var as *mut sift_abi::PgNode,
-        a0,
-        a1,
-    )?)
+    Ok(
+        unsafe { sift_star_lazy_resolve_ios_var((a0).cast(), (a1).cast()) }
+            .map(|p| p.cast::<sift_abi::PgNode>())?,
+    )
 }
 pub fn allocate(a1: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(lazy::allocate(a1).map(|ptr| ptr)?)
@@ -381,11 +380,13 @@ pub fn star_lazy_planstate_plan_fields_1_3(
     Ok((out[0], out[1], out[2], out[3]))
 }
 pub fn star_lazy_rewrite_ios_expr(a0: u64, a1: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr(
-        sift_star_lazy_rewrite_ios_expr as *mut sift_abi::PgNode,
-        a0 as usize as *mut sift_abi::PgNode,
-        a1 as usize as *mut sift_abi::PgNode,
-    )?)
+    Ok(unsafe {
+        sift_star_lazy_rewrite_ios_expr(
+            (a0 as usize as *mut sift_abi::PgNode).cast(),
+            (a1 as usize as *mut sift_abi::PgNode).cast(),
+        )
+    }
+    .map(|p| p.cast::<sift_abi::PgNode>())?)
 }
 pub fn type_cache(a0: u64) -> Result<u64, SiftError> {
     let ap = pg::type_cache(a0, 1)?;
@@ -511,15 +512,17 @@ pub fn star_lazy_match_const_col(
     a4: *mut sift_abi::PgNode,
     a5: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_int_ptr_u32_ptr_ptr(
-        sift_star_lazy_match_const_col as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        a2,
-        a3,
-        a4,
-        a5,
-    )?)
+    Ok(unsafe {
+        sift_star_lazy_match_const_col(
+            (a0).cast(),
+            (a1) as i32,
+            (a2).cast(),
+            (a3) as u32,
+            (a4).cast(),
+            (a5).cast(),
+        )
+    }
+    .map(u64::from)?)
 }
 pub fn strategy(a0: u64, a1: *mut sift_abi::PgNode, a2: u64) -> Result<u64, SiftError> {
     Ok(lazy::strategy(a1, a0, a2)?)
@@ -581,17 +584,19 @@ pub fn match_index_keys(
     i2: i64,
     i3: i64,
 ) -> Result<u64, SiftError> {
-    invoke::bool_ptr_int_int_ptr_ptr_ptr_ptr_ptr(
-        sift_star_lazy_match_index_keys_at as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        a2,
-        a3,
-        a4,
-        a5,
-        (i2 as u64) as usize as *mut sift_abi::PgNode,
-        (i3 as u64) as usize as *mut sift_abi::PgNode,
-    )
+    unsafe {
+        sift_star_lazy_match_index_keys_at(
+            (a0).cast(),
+            (a1) as i32,
+            (a2) as i32,
+            (a3).cast(),
+            (a4).cast(),
+            (a5).cast(),
+            ((i2 as u64) as usize as *mut sift_abi::PgNode).cast(),
+            ((i3 as u64) as usize as *mut sift_abi::PgNode).cast(),
+        )
+    }
+    .map(u64::from)
 }
 pub fn set_lazy_index(
     a0: *mut sift_abi::PgNode,
@@ -602,15 +607,16 @@ pub fn set_lazy_index(
     a5: *mut sift_abi::PgNode,
     i2: i64,
 ) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_ptr_ptr_int_ptr_int(
-        sift_star_lazy_set_index as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        a2,
-        a3,
-        a4,
-        a5,
-        i2 as u64,
-    )?;
+    unsafe {
+        sift_star_lazy_set_index(
+            (a0).cast(),
+            (a1).cast(),
+            (a2).cast(),
+            (a3).cast(),
+            (a4) as i32,
+            (a5).cast(),
+            (i2 as u64) as i32,
+        )
+    }?;
     Ok(())
 }

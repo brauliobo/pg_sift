@@ -7,7 +7,7 @@ pub use sift_planner::join::exec::{
     SIFT_ASOF_ACT_NEED_RETAIN, SIFT_ASOF_BACKWARD,
 };
 use sift_planner::join::exec::{
-    AsofMatchArraysArgs, AsofProbeStepArgs, asof_match_arrays, asof_probe_begin, asof_probe_step,
+    AsofMatchArraysArgs, asof_match_arrays, asof_probe_begin, asof_probe_step,
 };
 /// C-ABI mirror of `SiftAsofBatch` (`src/agg/expr/pg.h`).
 #[repr(C)]
@@ -124,16 +124,7 @@ pub unsafe fn sift_rs_asof_probe_step(
             opt_slice(s.b.ts_valid, words),
         );
         let mut cur = s.cursor();
-        let (rc, hit, tag) = asof_probe_step(AsofProbeStepArgs {
-            cur: &mut cur,
-            dim_keys: dk,
-            dim_ts: dt,
-            dim_tags: dtag,
-            key_valid: kv,
-            ts_valid: tv,
-            key,
-            ts,
-        });
+        let (rc, hit, tag) = asof_probe_step(&mut cur, dk, dt, dtag, kv, tv, key, ts);
         s.apply_cursor(cur);
         if rc == SIFT_ASOF_ACT_NEED_RETAIN {
             *retain_out = tag;

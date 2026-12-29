@@ -103,7 +103,7 @@ pub fn text_qual_of(a0: *mut PgNode, a1: *mut PgNode, a2: *mut PgNode) -> Result
         let dst = if !a2.is_null() {
             a2
         } else {
-            qbuf.as_mut_ptr().cast::<c_void>().cast()
+            qbuf.as_mut_ptr().cast()
         };
         let ok = invoke::bool_ptr_u32_ptr_ptr(
             sift_text_qual_of as *mut PgNode,
@@ -333,14 +333,7 @@ pub fn qual_context_zero(
     out[0] = {
         let st = pg::context_zero(a0, 128)?;
         let mut v: *const PgNode = ptr::null();
-        invoke::bool_ptr_ptr_u32_ptr_ptr(
-            sift_agg_step_open as *mut PgNode,
-            a0,
-            a1,
-            1,
-            st,
-            (&raw mut v).cast(),
-        )?;
+        unsafe { sift_agg_step_open(a0.cast(), a1.cast(), 1, st.cast(), (&raw mut v).cast()) }?;
         out[1] = invoke::int_ptr_ptr(sift_agg_input_add_var as *mut PgNode, a2, v.cast_mut())?;
         (st) as usize as u64
     };

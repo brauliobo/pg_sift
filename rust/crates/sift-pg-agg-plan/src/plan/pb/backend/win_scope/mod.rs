@@ -630,7 +630,7 @@ impl FinishScope {
                 a.index.cast(),
             )?
         } else {
-            a.index.cast::<c_void>().cast()
+            a.index.cast()
         };
         fd_set_ptr(sp, FD_SCOPEPLAN_LEAF_INDEX, a.index.cast::<c_void>());
         fd_set_ptr(sp, FD_SCOPEPLAN_INDEX, ix);

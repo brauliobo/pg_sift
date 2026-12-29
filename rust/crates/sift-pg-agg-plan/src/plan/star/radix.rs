@@ -263,16 +263,16 @@ pub unsafe fn sift_rs_star_radix_spill_dim(
                           lens: &mut [u32],
                           ints: &mut [i64]| {
             for j in 0..n {
-                load_dim_slot(LoadDimSlotArgs {
+                load_dim_slot(
                     dim,
-                    col: base_col + j,
+                    base_col + j,
                     idx,
-                    cls: cls[j],
-                    out_null: &mut nulls[j],
-                    out_p: &mut ptrs[j],
-                    out_len: &mut lens[j],
-                    out_i: &mut ints[j],
-                });
+                    cls[j],
+                    &mut nulls[j],
+                    &mut ptrs[j],
+                    &mut lens[j],
+                    &mut ints[j],
+                );
             }
         };
         for i in 0..dim.nrows {
@@ -388,32 +388,17 @@ fn free_pending_strings(rx: &mut CSiftStarRadix, sh: &CSiftStarShape) {
         rx.has_pending = false;
     }
 }
-#[derive(Debug)]
-pub struct SiftRsStarRadixLoadArgs<'a0> {
-    pub rx_ptr: *mut CSiftStarRadix,
-    pub part: u32,
-    pub sh_ptr: *const CSiftStarShape,
-    pub dim_ptr: *mut CSiftStarDim,
-    pub chunked: bool,
-    pub rewind: bool,
-    pub in_keys: bool,
-    pub chunk_more: *mut bool,
-    pub fits_out: &'a0 mut bool,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_star_radix_load(
-    SiftRsStarRadixLoadArgs {
-        rx_ptr,
-        part,
-        sh_ptr,
-        dim_ptr,
-        chunked,
-        rewind,
-        in_keys,
-        chunk_more,
-        fits_out,
-        err,
-    }: SiftRsStarRadixLoadArgs<'_>,
+    rx_ptr: *mut CSiftStarRadix,
+    part: u32,
+    sh_ptr: *const CSiftStarShape,
+    dim_ptr: *mut CSiftStarDim,
+    chunked: bool,
+    rewind: bool,
+    in_keys: bool,
+    chunk_more: *mut bool,
+    fits_out: &mut bool,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (rx, sh, dim) = (&mut *rx_ptr, &*sh_ptr, &mut *dim_ptr);
@@ -546,32 +531,17 @@ unsafe fn radix_repart(
         SiftStatus::Ok
     }
 }
-#[derive(Debug)]
-pub struct SiftRsStarRadixFitArgs<'a0, 'a1, 'a2, 'a3> {
-    pub rx_ptr: *mut CSiftStarRadix,
-    pub part: u32,
-    pub sh_ptr: &'a0 CSiftStarShape,
-    pub dim_ptr: &'a1 mut CSiftStarDim,
-    pub max_parts: u32,
-    pub can_repart: bool,
-    pub nparts_io: *mut u32,
-    pub chunk_more: *mut bool,
-    pub fits_out: &'a2 mut bool,
-    pub err: &'a3 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_star_radix_fit(
-    SiftRsStarRadixFitArgs {
-        rx_ptr,
-        part,
-        sh_ptr,
-        dim_ptr,
-        max_parts,
-        can_repart,
-        nparts_io,
-        chunk_more,
-        fits_out,
-        err,
-    }: SiftRsStarRadixFitArgs<'_, '_, '_, '_>,
+    rx_ptr: *mut CSiftStarRadix,
+    part: u32,
+    sh_ptr: &CSiftStarShape,
+    dim_ptr: &mut CSiftStarDim,
+    max_parts: u32,
+    can_repart: bool,
+    nparts_io: *mut u32,
+    chunk_more: *mut bool,
+    fits_out: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let (rx, sh, dim) = (&mut *rx_ptr, sh_ptr, &mut *dim_ptr);
@@ -599,18 +569,9 @@ pub unsafe fn sift_rs_star_radix_fit(
         }
         loop {
             let mut fits = false;
-            crate::try_status!(sift_rs_star_radix_load(SiftRsStarRadixLoadArgs {
-                rx_ptr: rx,
-                part,
-                sh_ptr: sh,
-                dim_ptr: dim,
-                chunked: false,
-                rewind: true,
-                in_keys: false,
-                chunk_more,
-                fits_out: &mut fits,
-                err
-            }));
+            crate::try_status!(sift_rs_star_radix_load(
+                rx, part, sh, dim, false, true, false, chunk_more, &mut fits, err
+            ));
             let can_double = !fits
                 && can_repart
                 && nparts < max_parts
@@ -627,27 +588,15 @@ pub unsafe fn sift_rs_star_radix_fit(
         }
     }
 }
-struct LoadDimSlotArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    dim: &'a0 CSiftStarDim,
+unsafe fn load_dim_slot(
+    dim: &CSiftStarDim,
     col: usize,
     idx: usize,
     cls: u32,
-    out_null: &'a1 mut bool,
-    out_p: &'a2 mut *const core::ffi::c_char,
-    out_len: &'a3 mut u32,
-    out_i: &'a4 mut i64,
-}
-unsafe fn load_dim_slot(
-    LoadDimSlotArgs {
-        dim,
-        col,
-        idx,
-        cls,
-        out_null,
-        out_p,
-        out_len,
-        out_i,
-    }: LoadDimSlotArgs<'_, '_, '_, '_, '_>,
+    out_null: &mut bool,
+    out_p: &mut *const core::ffi::c_char,
+    out_len: &mut u32,
+    out_i: &mut i64,
 ) {
     unsafe {
         *out_null = *dim.null[col].add(idx) != 0;

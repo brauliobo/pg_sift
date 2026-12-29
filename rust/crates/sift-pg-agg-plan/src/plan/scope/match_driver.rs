@@ -5,7 +5,7 @@ use crate::plan::scope::matching::pairs::{
     match_planned, match_refuse_flags, match_set_join_why,
 };
 use crate::plan::scope::matching::{
-    MatchUnionEvalArmsArgs, match_union_build_one_path, match_union_eval_arms, match_union_inspect,
+    match_union_build_one_path, match_union_eval_arms, match_union_inspect,
 };
 use crate::plan::scope::periods::cover::{attach_cover_semi, match_mat_cte, nested_arm, reads_rel};
 use crate::plan::scope::pg as scope_pg;
@@ -261,18 +261,18 @@ pub unsafe fn sift_agg_scope_match_two_paths(
                 core::ptr::null_mut::<sift_abi::PgNode>(),
                 ptr::null(),
             );
-            if !match_union_eval_arms(MatchUnionEvalArmsArgs {
-                ctx: &mut arm_ctx,
-                legs: &legs_arr,
-                swapped: dec.swapped,
-                nested: dec.nested,
-                role_a_out: &mut ra,
-                role_b_out: &mut rb,
-                ka_out: &mut *(&raw mut ka).cast(),
-                kb_out: &mut *(&raw mut kb).cast(),
-                b_query_out: &mut *(&raw mut bq).cast(),
-                why_out: &mut w_eval,
-            })? {
+            if !match_union_eval_arms(
+                &mut arm_ctx,
+                &legs_arr,
+                dec.swapped,
+                dec.nested,
+                &mut ra,
+                &mut rb,
+                &mut *(&raw mut ka).cast(),
+                &mut *(&raw mut kb).cast(),
+                &mut *(&raw mut bq).cast(),
+                &mut w_eval,
+            )? {
                 if let Some(wslot) = why.as_mut() {
                     *wslot = w_eval;
                 }

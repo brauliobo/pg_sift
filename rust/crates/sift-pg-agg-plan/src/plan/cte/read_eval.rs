@@ -528,18 +528,18 @@ impl CteReadEvalHost for PgCteHost {
         safe_queries: PgPtr,
         where_raises_non_exact: bool,
     ) -> Result<(bool, bool), SiftError> {
-        run_lateral_fn_after_body_ok_rs(crate::plan::cte::left::RunLateralFnAfterBodyOkRsArgs {
-            q: (f.raw) as usize as u64,
-            rte: (rte.raw) as usize as u64,
-            uncond_reach_rtis: uncond_reach.raw.cast(),
-            stack_list: stack.raw.cast(),
-            parents_top_first: parents_tf.raw.cast(),
-            owner: owner.raw.cast(),
-            body: body.raw.cast(),
-            name_ptr: name.raw.cast(),
-            safe_queries: safe_queries.raw.cast(),
-            where_raises: where_raises_non_exact,
-        })
+        run_lateral_fn_after_body_ok_rs(
+            (f.raw) as usize as u64,
+            (rte.raw) as usize as u64,
+            uncond_reach.raw.cast(),
+            stack.raw.cast(),
+            parents_tf.raw.cast(),
+            owner.raw.cast(),
+            body.raw.cast(),
+            name.raw.cast(),
+            safe_queries.raw.cast(),
+            where_raises_non_exact,
+        )
     }
     fn rte_other_raises(&mut self, chk: PgPtr, rte: PgPtr) -> Result<bool, SiftError> {
         let rk = read::rte_kind(rte.raw);

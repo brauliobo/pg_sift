@@ -343,15 +343,15 @@ fn jsonb_array_input_raises(n: *mut sift_abi::PgNode) -> Result<bool, SiftError>
             Ok((leaf::json_flags(n)? & 2) == 0)
         }
         TAG_CASE_EXPR => {
-            let whens = u64_ptr::<c_void>(native_ast::case_arms(n.cast()));
+            let whens = u64_ptr::<sift_abi::PgNode>(native_ast::case_arms(n.cast()));
             for i in 0..list_len(whens.cast_const().cast())? {
                 let w = list_nth(whens.cast_const().cast(), i)?;
-                let res = u64_ptr::<c_void>(native_ast::when_result(w.cast()));
+                let res = u64_ptr::<sift_abi::PgNode>(native_ast::when_result(w.cast()));
                 if jsonb_array_input_raises(res.cast())? {
                     return Ok(true);
                 }
             }
-            let def = u64_ptr::<c_void>(native_ast::case_default(n.cast()));
+            let def = u64_ptr::<sift_abi::PgNode>(native_ast::case_default(n.cast()));
             jsonb_array_input_raises(def.cast())
         }
         TAG_FUNCEXPR => {

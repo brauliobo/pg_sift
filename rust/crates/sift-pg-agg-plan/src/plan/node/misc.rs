@@ -443,37 +443,21 @@ fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
     Ok(entry)
 }
 
-pub(crate) struct BuiltinFidRaisesSliceArgs<'a0> {
-    pub(crate) fid: u32,
-    pub(crate) args: *mut sift_abi::PgNode,
-    pub(crate) result: u32,
-    pub(crate) inputcollid: u32,
-    pub(crate) unfolded: bool,
-    pub(crate) in_body: c_int,
-    pub(crate) unrun: bool,
-    pub(crate) unplanned: bool,
-    pub(crate) quals: *mut sift_abi::PgNode,
-    pub(crate) rtable: *mut PgList,
-    pub(crate) queries_slice: &'a0 [u64],
-    pub(crate) ignore_bc_trunc: bool,
-}
 pub(crate) fn builtin_fid_raises_slice(
-    BuiltinFidRaisesSliceArgs {
-        fid,
-        args,
-        result,
-        inputcollid,
-        unfolded,
-        in_body,
-        unrun,
-        unplanned,
-        quals,
-        rtable,
-        queries_slice,
-        ignore_bc_trunc,
-    }: BuiltinFidRaisesSliceArgs<'_>,
+    fid: u32,
+    args: *mut sift_abi::PgNode,
+    result: u32,
+    inputcollid: u32,
+    unfolded: bool,
+    in_body: c_int,
+    unrun: bool,
+    unplanned: bool,
+    quals: *mut sift_abi::PgNode,
+    rtable: *mut PgList,
+    queries_slice: &[u64],
+    ignore_bc_trunc: bool,
 ) -> Result<bool, SiftError> {
-    builtin_fid_raises_core(BuiltinFidRaisesCoreArgs {
+    builtin_fid_raises_core(
         fid,
         args,
         result,
@@ -484,60 +468,13 @@ pub(crate) fn builtin_fid_raises_slice(
         unplanned,
         quals,
         rtable,
-        queries: ptr::null_mut(),
-        queries_slice: Some(queries_slice),
+        ptr::null_mut(),
+        Some(queries_slice),
         ignore_bc_trunc,
-    })
+    )
 }
 
-pub(crate) struct BuiltinFidRaisesImplArgs {
-    pub(crate) fid: u32,
-    pub(crate) args: *mut sift_abi::PgNode,
-    pub(crate) result: u32,
-    pub(crate) inputcollid: u32,
-    pub(crate) unfolded: bool,
-    pub(crate) in_body: c_int,
-    pub(crate) unrun: bool,
-    pub(crate) unplanned: bool,
-    pub(crate) quals: *mut sift_abi::PgNode,
-    pub(crate) rtable: *mut PgList,
-    pub(crate) queries: *mut PgList,
-    pub(crate) ignore_bc_trunc: bool,
-}
 pub(crate) fn builtin_fid_raises_impl(
-    BuiltinFidRaisesImplArgs {
-        fid,
-        args,
-        result,
-        inputcollid,
-        unfolded,
-        in_body,
-        unrun,
-        unplanned,
-        quals,
-        rtable,
-        queries,
-        ignore_bc_trunc,
-    }: BuiltinFidRaisesImplArgs,
-) -> Result<bool, SiftError> {
-    builtin_fid_raises_core(BuiltinFidRaisesCoreArgs {
-        fid,
-        args,
-        result,
-        inputcollid,
-        unfolded,
-        in_body,
-        unrun,
-        unplanned,
-        quals,
-        rtable,
-        queries,
-        queries_slice: None,
-        ignore_bc_trunc,
-    })
-}
-
-struct BuiltinFidRaisesCoreArgs<'a0> {
     fid: u32,
     args: *mut sift_abi::PgNode,
     result: u32,
@@ -549,11 +486,9 @@ struct BuiltinFidRaisesCoreArgs<'a0> {
     quals: *mut sift_abi::PgNode,
     rtable: *mut PgList,
     queries: *mut PgList,
-    queries_slice: Option<&'a0 [u64]>,
     ignore_bc_trunc: bool,
-}
-fn builtin_fid_raises_core(
-    BuiltinFidRaisesCoreArgs {
+) -> Result<bool, SiftError> {
+    builtin_fid_raises_core(
         fid,
         args,
         result,
@@ -565,9 +500,25 @@ fn builtin_fid_raises_core(
         quals,
         rtable,
         queries,
-        queries_slice,
+        None,
         ignore_bc_trunc,
-    }: BuiltinFidRaisesCoreArgs<'_>,
+    )
+}
+
+fn builtin_fid_raises_core(
+    fid: u32,
+    args: *mut sift_abi::PgNode,
+    result: u32,
+    inputcollid: u32,
+    unfolded: bool,
+    in_body: c_int,
+    unrun: bool,
+    unplanned: bool,
+    quals: *mut sift_abi::PgNode,
+    rtable: *mut PgList,
+    queries: *mut PgList,
+    queries_slice: Option<&[u64]>,
+    ignore_bc_trunc: bool,
 ) -> Result<bool, SiftError> {
     let e = lookup_builtin_proc(fid)?;
     if unrun {
@@ -664,20 +615,20 @@ pub unsafe extern "C" fn agg_builtin_fid_raises(
     ignore_bc_trunc: bool,
 ) -> bool {
     rs_out(|| {
-        builtin_fid_raises_impl(BuiltinFidRaisesImplArgs {
+        builtin_fid_raises_impl(
             fid,
-            args: args.cast(),
+            args.cast(),
             result,
             inputcollid,
             unfolded,
             in_body,
             unrun,
             unplanned,
-            quals: quals.cast(),
+            quals.cast(),
             rtable,
             queries,
             ignore_bc_trunc,
-        })
+        )
     })
 }
 

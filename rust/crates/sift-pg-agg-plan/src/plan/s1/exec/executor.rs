@@ -275,14 +275,15 @@ pub fn open_step(
     spec: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let mut why: *const sift_abi::PgNode = ptr::null();
-    invoke::bool_ptr_ptr_u32_ptr_ptr(
-        sift_agg_step_open as *mut sift_abi::PgNode,
-        state,
-        step,
-        1,
-        spec,
-        (&raw mut why).cast(),
-    )?;
+    unsafe {
+        sift_agg_step_open(
+            state.cast(),
+            step.cast(),
+            1,
+            spec.cast(),
+            (&raw mut why).cast(),
+        )
+    }?;
     Ok(())
 }
 pub fn step_runs(

@@ -359,7 +359,7 @@ pub(crate) fn probe_members_recall(
         return Ok(None);
     }
     let ok = exec::union_memo_changed(
-        m.cast::<c_void>().cast(),
+        m.cast(),
         scope_ix as usize as u64,
         probe.scope_ord as u64,
         snap,
@@ -367,7 +367,7 @@ pub(crate) fn probe_members_recall(
             .cast_mut()
             .cast::<c_void>()
             .cast(),
-        (changed as *mut CSiftConnKeys).cast::<c_void>().cast(),
+        (changed as *mut CSiftConnKeys).cast(),
     )? != 0;
     if ok {
         let cur_cx = exec::current_context()?;
@@ -422,7 +422,7 @@ pub(crate) fn probe_members_load(
     let _ = exec::delete_context(scratch)?;
     if keep {
         let slot = memo_find(probe)?;
-        let pr = exec::open_union_memo(slot.cast::<c_void>().cast())?;
+        let pr = exec::open_union_memo(slot.cast())?;
         if !pr.0.is_null() {
             let m = unsafe { &mut *pr.0.cast::<CUnionMemberMemo>() };
             let kept = copy_members(pr.1, members, nmembers)?;
@@ -439,8 +439,7 @@ pub(crate) fn probe_members_load(
     Ok((members, nmembers))
 }
 pub fn members_recall(st: &mut UnionSemiProbeRt, snap: *mut PgNode) -> Result<(), SiftError> {
-    if let Some((members, n)) =
-        probe_members_recall(&st.probe, st.scope_ix, snap, &mut st.changed)?
+    if let Some((members, n)) = probe_members_recall(&st.probe, st.scope_ix, snap, &mut st.changed)?
     {
         st.members = members;
         st.nmembers = n;
@@ -502,15 +501,12 @@ pub(crate) fn probe_covers_sorted(
             let res = match loaded {
                 Ok((members, nmembers)) => {
                     let cover_sl = unsafe { guard::opt_slice(members, nmembers as usize) };
-                    let changed_sl =
-                        unsafe { guard::opt_slice(changed.keys, changed.n as usize) };
+                    let changed_sl = unsafe { guard::opt_slice(changed.keys, changed.n as usize) };
                     Ok(sift_scope_plan::union_probe::sorted_subset_with_dirty(
                         live_sl,
                         cover_sl,
                         changed_sl,
-                        |m| unsafe {
-                            sift_agg_scope_union_probe_has_member(pr, m, econtext, snap)
-                        },
+                        |m| unsafe { sift_agg_scope_union_probe_has_member(pr, m, econtext, snap) },
                     ))
                 }
                 Err(e) => Err(e),

@@ -162,7 +162,7 @@ pub fn index_directory(a0: *mut sift_abi::PgNode, a2: u64) -> Result<(u64, u64),
     out[0] = {
         pack!(
             ap,
-            p = [a0, p_u64::<c_void>(a2).cast()],
+            p = [a0, p_u64::<sift_abi::PgNode>(a2).cast()],
             u[1] = [8, 5],
             i = [10]
         );
@@ -176,7 +176,7 @@ pub fn index_quals(a0: *mut sift_abi::PgNode, a2: u64) -> Result<*mut sift_abi::
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(
         ap,
-        p = [a0, p_u64::<c_void>(a2).cast()],
+        p = [a0, p_u64::<sift_abi::PgNode>(a2).cast()],
         u[1] = [2, 2, a2],
         i = [9]
     );
@@ -194,7 +194,7 @@ pub fn begin_hybrid(
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(
         ap,
-        p = [a0, p_u64::<c_void>(a1).cast()],
+        p = [a0, p_u64::<sift_abi::PgNode>(a1).cast()],
         u[1] = [5, a2, a3, a4, a5],
         i = [10]
     );
@@ -208,7 +208,7 @@ pub fn iter_begin(
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(
         ap,
-        p = [a0, p_u64::<c_void>(a1).cast()],
+        p = [a0, p_u64::<sift_abi::PgNode>(a1).cast()],
         u[1] = [4, a2],
         i = [10]
     );
@@ -304,7 +304,7 @@ pub fn table_quals(a0: *mut sift_abi::PgNode, a2: u64) -> Result<(), SiftError> 
     let mut ap = crate::plan::host::operations::ApStarExec::default();
     pack!(
         ap,
-        p = [a0, p_u64::<c_void>(a2).cast()],
+        p = [a0, p_u64::<sift_abi::PgNode>(a2).cast()],
         u[1] = [2, 1, a2],
         i = [9]
     );
@@ -359,7 +359,7 @@ pub fn vis_blocks_allvisible(
     Ok(())
 }
 pub fn accepts_key(a2: u64, a3: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(p_u64::<c_void>(a2).cast(), a3)?)
+    Ok(invoke::bool_ptr(p_u64::<sift_abi::PgNode>(a2).cast(), a3)?)
 }
 pub fn vis_filter_page(
     a2: *mut sift_abi::PgNode,
@@ -596,7 +596,7 @@ pub fn init_scan_keys(
     Ok((out[0], out[1], out[2], out[3]))
 }
 pub fn runtime_keys(a2: *mut sift_abi::PgNode, a3: u64, a4: u64) -> Result<(), SiftError> {
-    pg::runtime_keys(a2, p_u64::<c_void>(a3).cast(), a4 as i64)?;
+    pg::runtime_keys(a2, p_u64::<sift_abi::PgNode>(a3).cast(), a4 as i64)?;
     Ok(())
 }
 pub fn scan_key_info(
@@ -779,7 +779,7 @@ pub fn scan_store_quals(a0: *mut sift_abi::PgNode, a4: u64) -> Result<(), SiftEr
     ap.state = a0.cast();
     ap.input = ptr::null_mut();
     ap.context = ptr::null_mut();
-    ap.output = p_u64::<c_void>(a4).cast();
+    ap.output = p_u64::<sift_abi::PgNode>(a4).cast();
     ap.slot = ptr::null_mut();
     ap.value = 7;
     ap.flags = 7;
@@ -789,7 +789,7 @@ pub fn scan_store_quals(a0: *mut sift_abi::PgNode, a4: u64) -> Result<(), SiftEr
     Ok(())
 }
 pub fn index_close(a1: u64) -> Result<(), SiftError> {
-    pg::index_close(p_u64::<c_void>(a1).cast(), 1)?;
+    pg::index_close(p_u64::<sift_abi::PgNode>(a1).cast(), 1)?;
     Ok(())
 }
 fn shell_operation(
@@ -924,7 +924,7 @@ pub fn scan_store(
     ap.state = a0.cast();
     ap.input = a1.cast();
     ap.context = a2.cast();
-    ap.output = p_u64::<c_void>(a4).cast();
+    ap.output = p_u64::<sift_abi::PgNode>(a4).cast();
     ap.slot = a5.cast();
     ap.value = 7;
     ap.flags = 5;

@@ -246,7 +246,14 @@ pub fn membership(
     let keep = cur
         && rid != 0
         && crate::plan::host::client::bitmap(rids.cast()).membership() == 1
-        && invoke::bool_ptr_u32_ptr(sift_agg_rel_unique_on as *mut sift_abi::PgNode, a1, a3, a2)?
+        && unsafe {
+            sift_agg_rel_unique_on(
+                (a1).cast_const().cast(),
+                (a3) as i32,
+                (a2).cast_const().cast(),
+            )
+        }
+        .map(u64::from)?
             != 0;
     fd_set(a0, FD_AGGPLAN_EXT_NO_FANOUT, u64::from(keep));
     let dr = field_pointer(a0, FD_AGGPLAN_DIM_RELS);
@@ -559,11 +566,8 @@ pub fn expression_info(
     let bt = pg::type_base(ta.ty as u32)?;
     let rt = bt;
     let raises = if !root.is_null() {
-        invoke::bool_ptr_ptr(
-            agg_planned_virtual_expr_may_raise as *mut sift_abi::PgNode,
-            root.cast(),
-            a1,
-        )? != 0
+        unsafe { agg_planned_virtual_expr_may_raise((root).cast(), (a1).cast()) }.map(u64::from)?
+            != 0
     } else {
         crate::ile::safety_pred::node_may_raise_impl(a1)?
     };
@@ -638,7 +642,7 @@ pub fn series_column(
     a1: *mut sift_abi::PgNode,
     a2: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    invoke::bool_ptr_ptr_ptr(sift_agg_series_column as *mut sift_abi::PgNode, a0, a1, a2)
+    unsafe { sift_agg_series_column((a0).cast(), (a1).cast(), (a2).cast()) }.map(u64::from)
 }
 pub fn add_star_path(
     a0: *mut sift_abi::PgNode,

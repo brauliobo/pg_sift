@@ -37,9 +37,9 @@ pub struct BsRandHdr {
     pub prev_offset: i64,
 }
 pub use crate::plan::order::host::{
-    SiftApcBsortPutSlotExtractArgs, sift_apc_bsort_alloc, sift_apc_bsort_buffile_create,
-    sift_apc_bsort_buffile_tell, sift_apc_bsort_clear_slot, sift_apc_bsort_ctx_delete,
-    sift_apc_bsort_ctx_mem, sift_apc_bsort_ctx_new, sift_apc_bsort_par_run, sift_apc_bsort_pfree,
+    sift_apc_bsort_alloc, sift_apc_bsort_buffile_create, sift_apc_bsort_buffile_tell,
+    sift_apc_bsort_clear_slot, sift_apc_bsort_ctx_delete, sift_apc_bsort_ctx_mem,
+    sift_apc_bsort_ctx_new, sift_apc_bsort_par_run, sift_apc_bsort_pfree,
     sift_apc_bsort_phase_visit, sift_apc_bsort_put_slot_extract, sift_apc_bsort_store_slot,
     sift_apc_bsort_tuple_free, sift_bsort_tuple_init,
 };
@@ -79,28 +79,15 @@ pub unsafe fn bsort_alloc_in_cx(
         Ok(out.cast::<u8>())
     }
 }
-#[derive(Debug)]
-pub struct BsortCompareRowsArgs<'a0> {
-    pub s: &'a0 mut CSiftBlockSort,
-    pub a: *const u8,
-    pub alen_flags: u32,
-    pub ak0: u64,
-    pub b: *const u8,
-    pub blen_flags: u32,
-    pub bk0: u64,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn bsort_compare_rows(
-    BsortCompareRowsArgs {
-        s,
-        a,
-        alen_flags,
-        ak0,
-        b,
-        blen_flags,
-        bk0,
-        err,
-    }: BsortCompareRowsArgs<'_>,
+    s: &mut CSiftBlockSort,
+    a: *const u8,
+    alen_flags: u32,
+    ak0: u64,
+    b: *const u8,
+    blen_flags: u32,
+    bk0: u64,
+    err: *mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     unsafe {
         if s.is_tuple {
@@ -362,36 +349,19 @@ pub unsafe fn sift_rs_bsort_begin_raw(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsBsortBeginTupleArgs<'a0> {
-    pub parent: *mut sift_abi::PgNode,
-    pub desc: *mut sift_abi::PgTupleDesc,
-    pub nkeys: c_int,
-    pub attnos: *const i16,
-    pub sortops: *const u32,
-    pub collations: *const u32,
-    pub nulls_first: *const bool,
-    pub budget: u64,
-    pub bound: i64,
-    pub random_access: bool,
-    pub out: *mut *mut CSiftBlockSort,
-    pub err: &'a0 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_bsort_begin_tuple(
-    SiftRsBsortBeginTupleArgs {
-        parent,
-        desc,
-        nkeys,
-        attnos,
-        sortops,
-        collations,
-        nulls_first,
-        budget,
-        bound,
-        random_access,
-        out,
-        err,
-    }: SiftRsBsortBeginTupleArgs<'_>,
+    parent: *mut sift_abi::PgNode,
+    desc: *mut sift_abi::PgTupleDesc,
+    nkeys: c_int,
+    attnos: *const i16,
+    sortops: *const u32,
+    collations: *const u32,
+    nulls_first: *const bool,
+    budget: u64,
+    bound: i64,
+    random_access: bool,
+    out: *mut *mut CSiftBlockSort,
+    err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         let s = match bsort_alloc_common(parent, budget, bound, random_access, false, err) {
@@ -462,16 +432,14 @@ pub unsafe fn sift_rs_bsort_put_slot(
         }
         let (mut k0, mut flags, mut mt, mut len) = (0u64, 0u32, ptr::null_mut(), 0u32);
         st_try!(sift_apc_bsort_put_slot_extract(
-            SiftApcBsortPutSlotExtractArgs {
-                tuple_ctx: sr.tuple_ctx,
-                cx: sr.cx,
-                slot,
-                k0_out: &mut k0,
-                flags_out: &mut flags,
-                mt_out: &mut mt,
-                len_out: &mut len,
-                err
-            }
+            sr.tuple_ctx,
+            sr.cx,
+            slot,
+            &mut k0,
+            &mut flags,
+            &mut mt,
+            &mut len,
+            err
         ));
         let res = bsort_append_row(sr, k0, (len & BSORT_LEN_MASK) | flags, mt, err);
         sift_apc_bsort_pfree(mt.cast());

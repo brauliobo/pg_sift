@@ -72,7 +72,7 @@ pub fn hashed_test_raises_with(
     mut raises: impl FnMut(u32, *mut sift_abi::PgNode, u32, u32) -> Result<bool, SiftError>,
 ) -> Result<bool, SiftError> {
     let list = if native::expression_bool(testexpr, 14, 0)? {
-        u64_ptr::<c_void>(native_ast::bool_args(testexpr.cast()))
+        u64_ptr::<sift_abi::PgNode>(native_ast::bool_args(testexpr.cast()))
     } else {
         (native::expression_ptr(testexpr, 12, 0)?).cast()
     };
@@ -113,7 +113,7 @@ pub fn hashed_test_may_raise_impl(
     root: *mut sift_abi::HostPlannerInfo,
     sp: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let te = u64_ptr::<c_void>(fields::subplan((sp).cast())[4]);
+    let te = u64_ptr::<sift_abi::PgNode>(fields::subplan((sp).cast())[4]);
     hashed_test_raises_with(te.cast(), |fid, args, ty, ic| {
         planned_support_call_may_raise_impl(root, fid, args, ty, ic)
     })
@@ -184,7 +184,7 @@ fn collect_merge_ops(n: *mut PgList, ops: &mut Vec<*mut PgList>) -> Result<(), S
             }
         }
         _ if native::expression_bool(n.cast(), 14, 0)? => {
-            let args = u64_ptr::<c_void>(native_ast::bool_args(n.cast()));
+            let args = u64_ptr::<sift_abi::PgNode>(native_ast::bool_args(n.cast()));
             for i in 0..list_len(args.cast_const().cast())? {
                 collect_merge_ops(list_nth(args.cast_const().cast(), i)?.cast(), ops)?;
             }
@@ -204,7 +204,7 @@ fn collect_merge_ops(n: *mut PgList, ops: &mut Vec<*mut PgList>) -> Result<(), S
     Ok(())
 }
 pub fn query_derives_raising_impl(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let jt = u64_ptr::<c_void>(fields::query((q.cast_mut()).cast())[3]);
+    let jt = u64_ptr::<sift_abi::PgNode>(fields::query((q.cast_mut()).cast())[3]);
     let mut ops = Vec::new();
     collect_merge_ops(jt.cast(), &mut ops)?;
     if ops.len() < 2 {
@@ -267,30 +267,16 @@ fn constant_pattern_match(
 pub(crate) fn type_user_range_impl(typid: u32) -> Result<bool, SiftError> {
     user_range(typid)
 }
-#[derive(Debug)]
-pub struct BuiltinCallRaisesQueriesImplArgs<'a0, 'a1> {
-    pub name: &'a0 str,
-    pub src: &'a1 str,
-    pub args: *mut sift_abi::PgNode,
-    pub result: u32,
-    pub inputcollid: u32,
-    pub quals: *mut sift_abi::PgNode,
-    pub rtable: *mut PgList,
-    pub queries: *mut PgList,
-    pub ignore_bc_trunc: bool,
-}
 pub fn builtin_call_raises_queries_impl(
-    BuiltinCallRaisesQueriesImplArgs {
-        name,
-        src,
-        args,
-        result,
-        inputcollid,
-        quals,
-        rtable,
-        queries,
-        ignore_bc_trunc,
-    }: BuiltinCallRaisesQueriesImplArgs<'_, '_>,
+    name: &str,
+    src: &str,
+    args: *mut sift_abi::PgNode,
+    result: u32,
+    inputcollid: u32,
+    quals: *mut sift_abi::PgNode,
+    rtable: *mut PgList,
+    queries: *mut PgList,
+    ignore_bc_trunc: bool,
 ) -> Result<bool, SiftError> {
     let mut raises = !constant_pattern_match(src, args, inputcollid)?
         && (user_range(result)?
@@ -315,9 +301,9 @@ pub unsafe extern "C" fn agg_builtin_call_raises_queries(
 ) -> bool {
     ile_pg_entry!(true, {
         let (nm, sr) = unsafe { (cstr_or_empty(name), cstr_or_empty(src)) };
-        builtin_call_raises_queries_impl(BuiltinCallRaisesQueriesImplArgs {
-            name: nm,
-            src: sr,
+        builtin_call_raises_queries_impl(
+            nm,
+            sr,
             args,
             result,
             inputcollid,
@@ -325,33 +311,19 @@ pub unsafe extern "C" fn agg_builtin_call_raises_queries(
             rtable,
             queries,
             ignore_bc_trunc,
-        })
+        )
     })
 }
-#[derive(Debug)]
-pub struct ExtCallRaisesImplArgs {
-    pub fid: u32,
-    pub args: *mut sift_abi::PgNode,
-    pub result: u32,
-    pub inputcollid: u32,
-    pub fixed_args: bool,
-    pub quals: *mut sift_abi::PgNode,
-    pub rtable: *mut PgList,
-    pub queries: *mut PgList,
-    pub ignore_bc_trunc: bool,
-}
 pub fn ext_call_raises_impl(
-    ExtCallRaisesImplArgs {
-        fid,
-        args,
-        result,
-        inputcollid,
-        fixed_args,
-        quals,
-        rtable,
-        queries,
-        ignore_bc_trunc,
-    }: ExtCallRaisesImplArgs,
+    fid: u32,
+    args: *mut sift_abi::PgNode,
+    result: u32,
+    inputcollid: u32,
+    fixed_args: bool,
+    quals: *mut sift_abi::PgNode,
+    rtable: *mut PgList,
+    queries: *mut PgList,
+    ignore_bc_trunc: bool,
 ) -> Result<c_int, SiftError> {
     let cat_jbo = native::catalog_raw()?[2] as u32;
     if cat_jbo == 0 || fid != cat_jbo {
@@ -361,17 +333,15 @@ pub fn ext_call_raises_impl(
         return Ok(1);
     }
     Ok(c_int::from(builtin_call_raises_queries_impl(
-        BuiltinCallRaisesQueriesImplArgs {
-            name: "json_build_object",
-            src: "json_build_object",
-            args,
-            result,
-            inputcollid,
-            quals,
-            rtable,
-            queries,
-            ignore_bc_trunc,
-        },
+        "json_build_object",
+        "json_build_object",
+        args,
+        result,
+        inputcollid,
+        quals,
+        rtable,
+        queries,
+        ignore_bc_trunc,
     )?))
 }
 pub fn inner_quals_impl(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
@@ -409,8 +379,10 @@ pub fn inner_quals_impl(n: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNod
         native::boolean_ptr(0, q as *mut _)
     }
 }
-pub unsafe extern "C" fn agg_inner_quals(n: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
-    ile_pg_entry!(ptr::null_mut(), { inner_quals_impl(n) })
+pub unsafe fn agg_inner_quals(
+    n: *mut sift_abi::PgNode,
+) -> Result<*mut sift_abi::PgNode, sift_host::SiftError> {
+    inner_quals_impl(n)
 }
 pub(crate) fn btree_pair_user_proc_impl(opf: u32, lt: u32, rt: u32) -> Result<bool, SiftError> {
     if !native::populated_bool(1, u64::from(opf), 0)? {

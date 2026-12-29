@@ -450,16 +450,16 @@ fn flush_point_batch(
         )
     };
     let mut io_f: [f64; 4] = [n as f64, 0.0, 0.0, 0.0];
-    exec::fold_scored(crate::plan::s1::hybrid::exec::parallel::FoldScoredArgs {
-        a0: sh,
-        a1: ops,
-        a3: fold,
-        a4: keys.as_ptr().cast_mut().cast(),
-        a5: live.as_ptr().cast_mut().cast(),
-        i2: views_p,
-        i3: scores.as_ptr() as usize as i64,
-        f: &mut io_f,
-    })?;
+    exec::fold_scored(
+        sh,
+        ops,
+        fold,
+        keys.as_ptr().cast_mut().cast(),
+        live.as_ptr().cast_mut().cast(),
+        views_p,
+        scores.as_ptr() as usize as i64,
+        &mut io_f,
+    )?;
     let _ = crate::plan::host::pg::reset_context(batch_cx)?;
     Ok(())
 }

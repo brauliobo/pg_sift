@@ -11,10 +11,10 @@ use crate::pg_ast::{
     collect_child_queries, list_ptrs,
 };
 use crate::union_collapse::{
-    BranchQualInput, CollapseMode, CommonQualFlags, ConstRangeIsEmptyArgs, MergeArmColFlags,
-    MergeColStrategy, ParsedArmBranch, const_range_is_empty, eval_raising_filter_safe,
-    parse_arm_branch, partition_common_quals, plan_guarded_quals, plan_merge_column,
-    range_type_for_type, select_collapse_mode,
+    BranchQualInput, CollapseMode, CommonQualFlags, MergeArmColFlags, MergeColStrategy,
+    ParsedArmBranch, const_range_is_empty, eval_raising_filter_safe, parse_arm_branch,
+    partition_common_quals, plan_guarded_quals, plan_merge_column, range_type_for_type,
+    select_collapse_mode,
 };
 
 /// Key metadata resolved on the first matching branch qual of a union collapse.
@@ -606,38 +606,18 @@ pub fn run_union_cte_collapse<H: UnionCollapseHost>(
     Ok((w.changed, w.raising_rels, w.exact_safe))
 }
 
-#[derive(Debug)]
-pub struct CheckConstRangeEmptyArgs {
-    pub key_type: u32,
-    pub has_lo: bool,
-    pub lo_inc: bool,
-    pub lo_val: i64,
-    pub has_hi: bool,
-    pub hi_inc: bool,
-    pub hi_val: i64,
-    pub cmp_result: i32,
-}
 /// Exposes `const_range_is_empty` for range-bound verification.
 pub const fn check_const_range_empty(
-    CheckConstRangeEmptyArgs {
-        key_type,
-        has_lo,
-        lo_inc,
-        lo_val,
-        has_hi,
-        hi_inc,
-        hi_val,
-        cmp_result,
-    }: CheckConstRangeEmptyArgs,
+    key_type: u32,
+    has_lo: bool,
+    lo_inc: bool,
+    lo_val: i64,
+    has_hi: bool,
+    hi_inc: bool,
+    hi_val: i64,
+    cmp_result: i32,
 ) -> bool {
-    const_range_is_empty(ConstRangeIsEmptyArgs {
-        key_type,
-        has_lo,
-        lo_inc,
-        lo_val,
-        has_hi,
-        hi_inc,
-        hi_val,
-        cmp_result,
-    })
+    const_range_is_empty(
+        key_type, has_lo, lo_inc, lo_val, has_hi, hi_inc, hi_val, cmp_result,
+    )
 }

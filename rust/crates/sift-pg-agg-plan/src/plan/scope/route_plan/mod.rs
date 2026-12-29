@@ -20,9 +20,8 @@ use crate::plan::scope::pg_leaf::{
     list_nth_oid, p2u, pg_alloc_typed, pg_free, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::route_cache::{
-    CSiftAggScopeRoute, ScopeRouteCachePutArgs, scope_route_cache_clear_cx, scope_route_cache_get,
-    scope_route_cache_put, scope_route_clear_star_list, scope_route_placed_msg,
-    scope_route_unread_msg,
+    CSiftAggScopeRoute, scope_route_cache_clear_cx, scope_route_cache_get, scope_route_cache_put,
+    scope_route_clear_star_list, scope_route_placed_msg, scope_route_unread_msg,
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
@@ -100,7 +99,7 @@ pub unsafe extern "C" fn sift_agg_route_keys(
         })
     }
 }
-struct RouteBuildOneArgs {
+fn route_build_one(
     ops: *mut sift_abi::PgNode,
     index: *mut sift_abi::PgNode,
     summary_oid: u32,
@@ -110,19 +109,6 @@ struct RouteBuildOneArgs {
     n: i32,
     snap: *mut sift_abi::PgNode,
     cx: *mut sift_abi::PgNode,
-}
-fn route_build_one(
-    RouteBuildOneArgs {
-        ops,
-        index,
-        summary_oid,
-        ord,
-        by_member,
-        keys,
-        n,
-        snap,
-        cx,
-    }: RouteBuildOneArgs,
 ) -> Result<u64, SiftError> {
     let summary = if summary_oid != 0 {
         cat::rel_misc_try_index_open(u64::from(summary_oid))?
@@ -176,17 +162,17 @@ pub unsafe extern "C" fn sift_agg_scope_route_build(
             if n < 0 {
                 return Ok(ptr::null());
             }
-            let r = route_build_one(RouteBuildOneArgs {
-                ops: ops.cast_mut().cast(),
-                index: index.cast(),
+            let r = route_build_one(
+                ops.cast_mut().cast(),
+                index.cast(),
                 summary_oid,
                 ord,
-                by_member: false,
-                keys: k,
+                false,
+                k,
                 n,
-                snap: snap.cast(),
-                cx: cx.cast(),
-            })? as usize as *mut sift_abi::PgNode;
+                snap.cast(),
+                cx.cast(),
+            )? as usize as *mut sift_abi::PgNode;
             if !k.is_null() && k != stack.as_mut_ptr() {
                 pg_free(k.cast())?;
             }
@@ -197,27 +183,15 @@ pub unsafe extern "C" fn sift_agg_scope_route_build(
 pub extern "C" fn sift_rs_scope_route_cx_gone(cx: *mut c_void) {
     scope_route_cache_clear_cx(cx as usize);
 }
-struct SharedRouteLookupArgs<'a0> {
+fn shared_route_lookup(
     ops: *mut sift_abi::PgNode,
     index: *mut sift_abi::PgNode,
-    r: &'a0 CSiftAggScopeRoute,
+    r: &CSiftAggScopeRoute,
     by_member: bool,
     k: *const i64,
     n: i32,
     snap: *mut sift_abi::PgNode,
     cx: *mut sift_abi::PgNode,
-}
-fn shared_route_lookup(
-    SharedRouteLookupArgs {
-        ops,
-        index,
-        r,
-        by_member,
-        k,
-        n,
-        snap,
-        cx,
-    }: SharedRouteLookupArgs<'_>,
 ) -> Result<u64, SiftError> {
     let idx_oid = tail::relation_info(index)?[0] as u32;
     let ks = unsafe { crate::guard::opt_slice(k, n.max(0) as usize) };
@@ -232,27 +206,17 @@ fn shared_route_lookup(
     ) {
         return Ok(hit as u64);
     }
-    let router = route_build_one(RouteBuildOneArgs {
-        ops,
-        index,
-        summary_oid: r.summary_oid,
-        ord: r.ord,
+    let router = route_build_one(ops, index, r.summary_oid, r.ord, by_member, k, n, snap, cx)?;
+    if scope_route_cache_put(
+        (cx as usize as u64) as usize,
+        idx_oid,
+        r.summary_oid,
+        r.ord,
         by_member,
-        keys: k,
-        n,
-        snap,
-        cx,
-    })?;
-    if scope_route_cache_put(ScopeRouteCachePutArgs {
-        cx: (cx as usize as u64) as usize,
-        index: idx_oid,
-        summary_oid: r.summary_oid,
-        ord: r.ord,
-        by_member,
-        snap: (snap as usize as u64) as usize,
-        keys: ks,
-        router: router as usize,
-    }) {
+        (snap as usize as u64) as usize,
+        ks,
+        router as usize,
+    ) {
         let _ = exec::route_callback(cx)?;
     }
     Ok(router)
@@ -315,17 +279,10 @@ pub unsafe extern "C" fn sift_agg_scope_route_begin(
                         let mut stack = [0i64; 64];
                         let (n, k) = route_keys_eval(ev.2 as u32, ev.0, &mut stack)?;
                         if n >= 0 {
-                            let router = shared_route_lookup(SharedRouteLookupArgs {
-                                ops,
-                                index,
-                                r,
-                                by_member: false,
-                                k,
-                                n,
-                                snap: ps0.1,
-                                cx: ps0.2,
-                            })? as usize
-                                as *mut sift_abi::PgNode;
+                            let router =
+                                shared_route_lookup(ops, index, r, false, k, n, ps0.1, ps0.2)?
+                                    as usize
+                                    as *mut sift_abi::PgNode;
                             if !k.is_null() && k != stack.as_mut_ptr() {
                                 pg_free(k.cast())?;
                             }
@@ -423,16 +380,16 @@ pub unsafe extern "C" fn sift_agg_scope_route_bind_star(
                 if r.keys.is_null() {
                     let dr = tail::star_dimension(star.cast(), r.dim as u64)?;
                     if dr.0 != 0 {
-                        let router = shared_route_lookup(SharedRouteLookupArgs {
+                        let router = shared_route_lookup(
                             ops,
                             index,
                             r,
-                            by_member: true,
-                            k: u2p(dr.1),
-                            n: dr.2 as i32,
-                            snap: snap.cast(),
-                            cx: cx.cast(),
-                        })? as usize as *mut sift_abi::PgNode;
+                            true,
+                            u2p(dr.1),
+                            dr.2 as i32,
+                            snap.cast(),
+                            cx.cast(),
+                        )? as usize as *mut sift_abi::PgNode;
                         if !router.is_null() {
                             route_combine_step(
                                 ops,

@@ -14,8 +14,8 @@ use crate::plan::join::asof::{
 use crate::plan::join::grace::GraceJoinHandle;
 use crate::plan::star::exec::{sift_rs_star_dim_finish, sift_rs_star_dim_free_buffers};
 use crate::plan::star::intersect::{
-    CSiftStarIntersectOut, CSiftStarXDimMeta, SiftRsStarIntersectPushesArgs,
-    sift_rs_star_intersect_empty, sift_rs_star_intersect_pushes,
+    CSiftStarIntersectOut, CSiftStarXDimMeta, sift_rs_star_intersect_empty,
+    sift_rs_star_intersect_pushes,
 };
 use crate::plan::star::probe_batch::sift_rs_star_probe;
 use core::ffi::{c_char, c_int, c_void};
@@ -91,28 +91,15 @@ pub unsafe fn spill_rewind(
     a.value0 = u64::from(part);
     unsafe { a.call(err) }
 }
-#[derive(Debug)]
-pub struct SpillGetArgs<'a0> {
-    pub s: *mut sift_abi::PgNode,
-    pub part: u32,
-    pub tag: *mut u64,
-    pub buf: *mut *mut u8,
-    pub cap: *mut u32,
-    pub len: *mut u32,
-    pub got: &'a0 mut bool,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn spill_get(
-    SpillGetArgs {
-        s,
-        part,
-        tag,
-        buf,
-        cap,
-        len,
-        got,
-        err,
-    }: SpillGetArgs<'_>,
+    s: *mut sift_abi::PgNode,
+    part: u32,
+    tag: *mut u64,
+    buf: *mut *mut u8,
+    cap: *mut u32,
+    len: *mut u32,
+    got: &mut bool,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let mut a = sift_pg_base::req!(planner::SpillGet; arg0: s, arg1: tag.cast(), arg2: buf.cast(), arg3: cap.cast(), arg4: len.cast(), value0: u64::from(part));
     let st = unsafe { a.call(err) };
@@ -479,18 +466,18 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
             let mut raw: [CSiftStarIntersectOut; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS] =
                 core::mem::zeroed();
             let inp = &*in_p;
-            let nraw = sift_rs_star_intersect_pushes(SiftRsStarIntersectPushesArgs {
+            let nraw = sift_rs_star_intersect_pushes(
                 ndims,
-                xdim_ptr: meta.as_ptr(),
-                dim_ptr: inp.dim,
-                have_ptr: inp.have,
-                pushes_ptr: inp.pushes,
-                has_found_ptr: has_found.as_ptr(),
-                budget: inp.budget,
+                meta.as_ptr(),
+                inp.dim,
+                inp.have,
+                inp.pushes,
+                has_found.as_ptr(),
+                inp.budget,
                 src,
                 fit,
-                out: raw.as_mut_ptr(),
-            });
+                raw.as_mut_ptr(),
+            );
             let mut n = 0usize;
             for item in raw.iter().take(nraw.max(0) as usize) {
                 let di = item.dim_idx as usize;

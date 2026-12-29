@@ -718,19 +718,19 @@ impl HybPlanHost for S1HybPlanHost {
             ch.total_cost,
             ch.groups,
         )?;
-        self.par_add_agg_path(crate::plan::hybrid::plan::ParAddAggPathArgs {
-            e_rows: calc.rows,
-            e_sel_bm25: calc.sel_bm25,
-            e_reads_score: calc.reads_score,
-            e_heap_blocks: calc.heap_blocks,
-            dir: ch.par_dir,
-            cost: ch.par_base_cost,
-            groups: ch.groups,
+        self.par_add_agg_path(
+            calc.rows,
+            calc.sel_bm25,
+            calc.reads_score,
+            calc.heap_blocks,
+            ch.par_dir,
+            ch.par_base_cost,
+            ch.groups,
             priv_base,
-            exprs: u64_p(exprs),
-            atlist: atlist.cast(),
-            having: hv,
+            u64_p(exprs),
+            atlist.cast(),
+            hv,
             ngroup,
-        })
+        )
     }
 }

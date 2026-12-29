@@ -629,7 +629,7 @@ impl PipeHost for PipeBridge {
                 let w = sift_gather_width(ty);
                 ptr::write_bytes(data_ptr, 0, VEC_LEN * w);
                 *(*nb).vec.add(s) = CSiftVec {
-                    data: data_ptr.cast::<c_void>().cast(),
+                    data: data_ptr.cast(),
                     valid,
                     nan: ptr::null_mut(),
                     sel: ptr::null_mut(),

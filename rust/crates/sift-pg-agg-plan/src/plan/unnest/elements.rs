@@ -12,8 +12,7 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::pg_call_ret;
 use crate::plan::consts::{F_COUNT_ANY, F_JSONB_OBJECT_FIELD_TEXT};
 pub use crate::plan::unnest::elements_quals::{
-    UnnestElemClauseExecInnerArgs, elem_qual_inner, unnest_elem_clause_exec_inner,
-    unnest_elem_quals_inner,
+    elem_qual_inner, unnest_elem_clause_exec_inner, unnest_elem_quals_inner,
 };
 use crate::plan::unnest::host::UNNEST_TAG_AGGREF as TAG_AGGREF;
 use crate::plan::unnest::host::UNNEST_TAG_COERCEVIAIO as TAG_COERCEVIAIO;

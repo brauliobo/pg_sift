@@ -5,7 +5,6 @@
 
 use crate::plan::bridge::ir::pg_ptr;
 use crate::plan::cte::leaf::fd_ptr;
-pub use crate::plan::cte::read_args::RunCteReadersRaiseAlikeRsArgs;
 use crate::plan::host::client;
 use crate::plan::host::cte::expressions;
 use crate::plan::host::scope::shape::checks;
@@ -70,9 +69,7 @@ use crate::plan::cte::tree::{WalkCtrl, child_cols_read, walk_expr, walk_query};
 use crate::plan::host::client::read;
 
 use crate::plan::cte::engines::run_values_query_quiet_direct;
-use crate::plan::cte::left::{
-    LeftHost, RunLateralSubqAfterBodyOkRsArgs, run_lateral_subq_after_body_ok_rs,
-};
+use crate::plan::cte::left::{LeftHost, run_lateral_subq_after_body_ok_rs};
 
 // =========================================================================
 // ReadEngine host & `run_cte_readers_raise_alike_rs` (replaces agg_plan_pl_cte_c.c)
@@ -200,10 +197,9 @@ fn post_srf_whole_reader_rs(
     body: *mut PgNode,
 ) -> Result<bool, SiftError> {
     let mut srf_rtis = ptr::null_mut::<PgNode>();
-    for (idx, &brte) in
-        crate::plan::cte::leaf::p_list_slice(read::query_rtable(body).cast::<c_void>().cast())
-            .iter()
-            .enumerate()
+    for (idx, &brte) in crate::plan::cte::leaf::p_list_slice(read::query_rtable(body).cast())
+        .iter()
+        .enumerate()
     {
         let bi = (idx + 1) as i32;
         if read::rte_kind(brte as usize as *mut sift_abi::PgNode) == PG_RTE_FUNCTION
@@ -465,20 +461,19 @@ impl PgAstHost for ReadHost {
             214 => out[0] = u64::from(run_from_covers_uncond(&h, pg_ptr(a), pg_ptr(b))),
             215 => {
                 let stk = p_ptrs_to_list(in_u64)?;
-                let (ok, ij) =
-                    run_lateral_subq_after_body_ok_rs(RunLateralSubqAfterBodyOkRsArgs {
-                        q: a,
-                        lat_rti: c as u32,
-                        uncond_reach_rtis: b,
-                        folded_cache: self.folded_cache.cast(),
-                        stack_list: stk,
-                        parents_top_first: self.parents_top_first.cast(),
-                        owner: self.owner.cast(),
-                        body: self.body.cast(),
-                        name_str: &self.name_str,
-                        safe_queries: self.safe_queries.cast(),
-                        where_raises: self.where_raises,
-                    })?;
+                let (ok, ij) = run_lateral_subq_after_body_ok_rs(
+                    a,
+                    c as u32,
+                    b,
+                    self.folded_cache.cast(),
+                    stk,
+                    self.parents_top_first.cast(),
+                    self.owner.cast(),
+                    self.body.cast(),
+                    &self.name_str,
+                    self.safe_queries.cast(),
+                    self.where_raises,
+                )?;
                 p_list_free(stk as usize as *mut sift_abi::PgNode);
                 out[0] = u64::from(ok);
                 out[1] = u64::from(ij);
@@ -875,8 +870,8 @@ fn run_try_one(
     let deferred_fence_rtes = keep_or_free(st.deferred_fence_rtes.cast(), ok && want_dr);
     p_list_free(st.uncond_reach_ctes.cast());
     p_list_free(st.mat_edge_ctes.cast());
-    free_list_of_lists(st.mat_edge_deps.cast::<c_void>().cast());
-    free_list_of_lists(st.need_uncond_groups.cast::<c_void>().cast());
+    free_list_of_lists(st.mat_edge_deps.cast());
+    free_list_of_lists(st.need_uncond_groups.cast());
     Ok(ReadersRaiseOut {
         ok,
         copies,
@@ -891,20 +886,18 @@ fn run_try_one(
 
 #[allow(clippy::too_many_arguments)]
 pub fn run_cte_readers_raise_alike_rs(
-    RunCteReadersRaiseAlikeRsArgs {
-        top,
-        owner,
-        cte,
-        folded_cache,
-        proof,
-        max_copies,
-        safe_queries,
-        force_where_raises,
-        has_fj_out,
-        want_mb,
-        want_fr,
-        want_dr,
-    }: RunCteReadersRaiseAlikeRsArgs,
+    top: *mut PgNode,
+    owner: *mut PgNode,
+    cte: *mut PgNode,
+    folded_cache: *mut c_void,
+    proof: u32,
+    max_copies: i32,
+    safe_queries: *mut PgNode,
+    force_where_raises: bool,
+    has_fj_out: bool,
+    want_mb: bool,
+    want_fr: bool,
+    want_dr: bool,
 ) -> Result<ReadersRaiseOut, SiftError> {
     let body = fd_ptr(cte, FD_CTE_QUERY).cast::<PgNode>();
     let mut h = PgCteHost;
@@ -951,17 +944,17 @@ pub fn run_cte_readers_raise_alike_rs(
             | (u32::from(cb.rest) << 7);
         let attempt = |flags: u32| {
             run_try_one(
-                top.cast::<c_void>().cast(),
-                cte.cast::<c_void>().cast(),
-                owner.cast::<c_void>().cast(),
-                body.cast::<c_void>().cast(),
+                top.cast(),
+                cte.cast(),
+                owner.cast(),
+                body.cast(),
                 raising.cast(),
                 folded.cast(),
                 cb.rest,
                 cb.where_raises,
                 folded_cache.cast(),
-                safe_queries.cast::<c_void>().cast(),
-                parents_tf.cast::<c_void>().cast(),
+                safe_queries.cast(),
+                parents_tf.cast(),
                 indim,
                 max_copies,
                 flags,

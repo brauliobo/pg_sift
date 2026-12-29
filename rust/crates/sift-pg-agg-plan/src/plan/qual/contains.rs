@@ -17,7 +17,7 @@ use crate::plan::qual::jsonb::{
     jq_run, rel_leaves_schema,
 };
 use crate::plan::s1::ast;
-use crate::plan::s1::host::{PgMakeConstArgs, PgMakeOpArgs, pg_make_const, pg_make_op};
+use crate::plan::s1::host::{PgMakeOpArgs, pg_make_const, pg_make_op};
 use core::ffi::c_int;
 use core::ffi::c_void;
 use core::ptr;
@@ -37,7 +37,7 @@ fn jsonb_const_node(e: *mut PgNode) -> Result<*mut PgNode, SiftError> {
     }
     let ci = pg_fields::const_info(p.cast_const());
     Ok(if (ci >> 32) == 0 && (ci as u32) == JSONBOID {
-        p.cast::<c_void>().cast()
+        p.cast()
     } else {
         ptr::null_mut::<PgNode>().cast()
     })
@@ -99,16 +99,16 @@ impl Lower {
         } else {
             crate::plan::s1::qual::jsonb::family_member()? as u32
         };
-        let c = pg_make_const(PgMakeConstArgs {
-            ty: typid,
-            val: value,
-            typmod: -1,
-            len: if typid == TEXTOID { -1 } else { 8 },
-            isnull: false,
-            byval: typid != TEXTOID,
-            collid: coll,
-            num_from_i64: false,
-        })?;
+        let c = pg_make_const(
+            typid,
+            value,
+            -1,
+            if typid == TEXTOID { -1 } else { 8 },
+            false,
+            typid != TEXTOID,
+            coll,
+            false,
+        )?;
         pg_make_op(PgMakeOpArgs {
             opno,
             restype: BOOLOID,
@@ -158,11 +158,8 @@ impl Lower {
                 && d.kind == SIFT_COLK_SCALAR
                 && d.parent < 0
                 && col_def_has_kinds(d)
-                && let Some(fmt) = format_leaf_path(
-                    cstr_from_u64(d.name.cast_mut().cast::<c_void>().cast()),
-                    &kstrs,
-                )
-                && fmt == cstr_from_u64(d.path.cast_mut().cast::<c_void>().cast())
+                && let Some(fmt) = format_leaf_path(cstr_from_u64(d.name.cast_mut().cast()), &kstrs)
+                && fmt == cstr_from_u64(d.path.cast_mut().cast())
             {
                 return Ok(c);
             }
@@ -520,16 +517,16 @@ impl Lower {
                 let (cond, res) = if arm.kind == 0 {
                     (
                         ptr::null_mut::<PgNode>(),
-                        pg_make_const(PgMakeConstArgs {
-                            ty: BOOLOID,
-                            val: u64::from(arm.const_val),
-                            typmod: -1,
-                            len: 1,
-                            isnull: false,
-                            byval: true,
-                            collid: 0,
-                            num_from_i64: false,
-                        })?,
+                        pg_make_const(
+                            BOOLOID,
+                            u64::from(arm.const_val),
+                            -1,
+                            1,
+                            false,
+                            true,
+                            0,
+                            false,
+                        )?,
                     )
                 } else if arm.kind == 1 {
                     let v = self.vatt(SIFT_AGG_JTEXT_VATT, leaf, TEXTOID)?;
@@ -562,16 +559,7 @@ impl Lower {
                 };
                 cw_nodes.push(ast::make_case_when(w_expr, res)?);
             }
-            let def = pg_make_const(PgMakeConstArgs {
-                ty: BOOLOID,
-                val: 0,
-                typmod: -1,
-                len: 1,
-                isnull: true,
-                byval: true,
-                collid: 0,
-                num_from_i64: false,
-            })?;
+            let def = pg_make_const(BOOLOID, 0, -1, 1, true, true, 0, false)?;
             let ce = ast::make_case(
                 u64::from(BOOLOID),
                 0,
@@ -665,16 +653,7 @@ pub fn null_test_folded(rel: u64, n: *mut PgNode) -> Result<u64, SiftError> {
     };
     let act = classify_null_test_fold(direct_nn, direct_is_not_null, arg_nt, bt_t, disc) as i32;
     match act {
-        1 | 2 => pg_make_const(PgMakeConstArgs {
-            ty: BOOLOID,
-            val: u64::from(act == 2),
-            typmod: -1,
-            len: 1,
-            isnull: false,
-            byval: true,
-            collid: 0,
-            num_from_i64: false,
-        }),
+        1 | 2 => pg_make_const(BOOLOID, u64::from(act == 2), -1, 1, false, true, 0, false),
         3 => native_ast::copy(arg.cast_const()),
         4 => {
             let cur = native_ast::null_test(arg.cast_const()) & 0xff;
@@ -752,14 +731,5 @@ pub fn map_contains(vs: &VarsState, e: *mut PgNode) -> Result<u64, SiftError> {
     pg_node_list(&tests, true)
 }
 fn make_varlena_const(ty: u32, val: u64, collid: u32) -> Result<*mut PgNode, SiftError> {
-    Ok(pg_make_const(PgMakeConstArgs {
-        ty,
-        val,
-        typmod: -1,
-        len: -1,
-        isnull: false,
-        byval: false,
-        collid,
-        num_from_i64: false,
-    })? as usize as *mut PgNode)
+    Ok(pg_make_const(ty, val, -1, -1, false, false, collid, false)? as usize as *mut PgNode)
 }

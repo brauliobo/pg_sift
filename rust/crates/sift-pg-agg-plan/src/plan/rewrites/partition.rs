@@ -317,10 +317,11 @@ fn pt_ext_dispatch(
                 let comp_ok = run_part_compile(pc, p)?;
                 let ok = comp_ok
                     && (sf[3] == 0
-                        || invoke::bool_ptr(
-                            sift_agg_spec_renames as *mut sift_abi::PgNode,
-                            (&raw const (*p).spec).cast_mut().cast(),
-                        )? != 0);
+                        || sift_agg_spec_renames(
+                            (&raw const (*p).spec).cast_mut().cast_const().cast(),
+                        )
+                        .map(u64::from)?
+                            != 0);
                 let ap = &mut *p;
                 ap.spec.date_range_raises = false;
                 ap.spec.fuse_paths_flags = 0;
@@ -729,16 +730,16 @@ pub fn add_rows_partition_paths_impl(
     } else {
         1.0
     };
-    rows_add_impl(crate::plan::tail::topn_cost::RowsAddImplArgs {
-        p: &raw mut first,
+    rows_add_impl(
+        &raw mut first,
         k,
-        offered: rows / div,
+        rows / div,
         fed,
         scan,
-        dims: ptr::null_mut(),
-        dims_startup: 0.0,
-        dims_total: 0.0,
-    })
+        ptr::null_mut(),
+        0.0,
+        0.0,
+    )
 }
 pub unsafe extern "C" fn sift_agg_top_attno_of(
     root: *mut sift_abi::HostPlannerInfo,

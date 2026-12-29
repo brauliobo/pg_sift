@@ -706,44 +706,35 @@ impl ExistsPlanHost for IleExHost {
                 } else {
                     &raw mut (*self.sh).resid
                 };
-                if !exists_plain_rel_dim_impl(crate::ile::exists_rel::ExistsPlainRelDimImplArgs {
-                    root: self.root,
-                    sub_home: self.sub,
-                    rel,
-                    relid,
-                    on_clauses: on_c,
-                    base_clauses: base_c,
-                    resid_out: rout,
-                    sh: self.sh,
-                    at,
-                    is_left,
+                if !exists_plain_rel_dim_impl(
+                    self.root, self.sub, rel, relid, on_c, base_c, rout, self.sh, at, is_left,
                     ndims,
-                })? {
+                )? {
                     return Ok(255);
                 }
                 return Ok(0);
             }
-            let subroot = u64_ptr::<c_void>(fields::relation((rel).cast())[2]);
+            let subroot = u64_ptr::<sift_abi::PgNode>(fields::relation((rel).cast())[2]);
             if !subroot.is_null() && planned_query_may_raise_impl(subroot.cast())? {
                 return Ok(3);
             }
-            if !lateral_join_dim_impl(crate::ile::lat_run::LateralJoinDimImplArgs {
-                root: self.root,
-                home: self.sub,
-                map: self.map.as_ptr(),
-                lateral: rel,
+            if !lateral_join_dim_impl(
+                self.root,
+                self.sub,
+                self.map.as_ptr(),
+                rel,
                 relid,
-                sh: self.sh,
+                self.sh,
                 at,
-                check_raise: true,
-                sp: self.sp,
-                outer_resid_len: self.outer_resid_len,
+                true,
+                self.sp,
+                self.outer_resid_len,
                 ndims,
-            })? {
+            )? {
                 return Ok(4);
             }
             let jd = &(*self.sh).dim[at as usize];
-            let jd_sr = u64_ptr::<c_void>(fields::relation((jd.rel).cast())[2]);
+            let jd_sr = u64_ptr::<sift_abi::PgNode>(fields::relation((jd.rel).cast())[2]);
             if !jd.probed && !jd_sr.is_null() && planned_query_may_raise_impl(jd_sr.cast())? {
                 return Ok(5);
             }
@@ -768,7 +759,9 @@ impl ExistsPlanHost for IleExHost {
             let jd = &s.dim[d_idx];
             let mut on_ok = true;
             for j in 0..list_len(jd.on.cast())? {
-                let cl = u64_ptr::<c_void>(native::restriction_raw(list_nth(jd.on.cast(), j)?)?[0]);
+                let cl = u64_ptr::<sift_abi::PgNode>(
+                    native::restriction_raw(list_nth(jd.on.cast(), j)?)?[0],
+                );
                 on_ok &= !node_may_raise_impl(cl.cast())?
                     && native_ast::volatile(cl.cast())? == 0
                     && native::upper_bool(24, self.root, cl, 0, 0, 0, 0, 0)?;

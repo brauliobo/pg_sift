@@ -9,30 +9,16 @@ use crate::plan::scope::pg_leaf;
 use core::ffi::c_void;
 use core::mem;
 /* ---- Map-each engine (`agg_plan_scope_map_each.c`) ---- */
-#[derive(Debug)]
-pub struct FnRelPathArgs<'a0, 'a1, 'a2, 'a3> {
-    pub root: *mut sift_abi::HostPlannerInfo,
-    pub rel: *const sift_abi::PgNode,
-    pub p: *const CScopePlan,
-    pub allow_join: bool,
-    pub want_recordset: bool,
-    pub col_out: Option<&'a0 mut i32>,
-    pub is_text_out: Option<&'a1 mut bool>,
-    pub path_out: Option<&'a2 mut u64>,
-    pub rtf_out: Option<&'a3 mut *mut sift_abi::PgNode>,
-}
 pub fn fn_rel_path(
-    FnRelPathArgs {
-        root,
-        rel,
-        p,
-        allow_join,
-        want_recordset,
-        col_out,
-        is_text_out,
-        path_out,
-        rtf_out,
-    }: FnRelPathArgs<'_, '_, '_, '_>,
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *const sift_abi::PgNode,
+    p: *const CScopePlan,
+    allow_join: bool,
+    want_recordset: bool,
+    col_out: Option<&mut i32>,
+    is_text_out: Option<&mut bool>,
+    path_out: Option<&mut u64>,
+    rtf_out: Option<&mut *mut sift_abi::PgNode>,
 ) -> Result<bool, SiftError> {
     if rel.is_null() {
         return Ok(false);
@@ -453,17 +439,17 @@ pub fn map_prepare_cands(
     unsafe {
         let pl = &mut *p;
         let mut map_path = 0u64;
-        if !fn_rel_path(FnRelPathArgs {
-            root: pl.root,
-            rel: pl.map_rel.cast_const().cast(),
+        if !fn_rel_path(
+            pl.root,
+            pl.map_rel.cast_const().cast(),
             p,
-            allow_join: pl.nlookup_rels > 0,
-            want_recordset: false,
-            col_out: Some(&mut pl.map_col),
-            is_text_out: Some(&mut pl.map_is_text),
-            path_out: Some(&mut map_path),
-            rtf_out: None,
-        })? {
+            pl.nlookup_rels > 0,
+            false,
+            Some(&mut pl.map_col),
+            Some(&mut pl.map_is_text),
+            Some(&mut map_path),
+            None,
+        )? {
             return Ok(false);
         }
         let Some(want_path) = expected_path(p, pl.map_col, map_path, ".*")? else {
@@ -721,34 +707,18 @@ pub fn map_inspect_bin_node(
     }
     Ok(false)
 }
-#[derive(Debug)]
-pub struct MapAggInspectArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
-    pub p: &'a0 CScopePlan,
-    pub written_raw: *const sift_abi::PgNode,
-    pub a_raw: *const sift_abi::PgNode,
-    pub is_star_out: &'a1 mut bool,
-    pub restype_out: &'a2 mut u32,
-    pub filter_out: &'a3 mut *const sift_abi::PgNode,
-    pub kind_out: &'a4 mut u32,
-    pub arg_expr_out: &'a5 mut *const sift_abi::PgNode,
-    pub arg_is_map_var_out: &'a6 mut bool,
-    pub arg_typid_out: &'a7 mut u32,
-    pub plain_valid_out: &'a8 mut bool,
-}
 pub fn map_agg_inspect(
-    MapAggInspectArgs {
-        p,
-        written_raw,
-        a_raw,
-        is_star_out,
-        restype_out,
-        filter_out,
-        kind_out,
-        arg_expr_out,
-        arg_is_map_var_out,
-        arg_typid_out,
-        plain_valid_out,
-    }: MapAggInspectArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    p: &CScopePlan,
+    written_raw: *const sift_abi::PgNode,
+    a_raw: *const sift_abi::PgNode,
+    is_star_out: &mut bool,
+    restype_out: &mut u32,
+    filter_out: &mut *const sift_abi::PgNode,
+    kind_out: &mut u32,
+    arg_expr_out: &mut *const sift_abi::PgNode,
+    arg_is_map_var_out: &mut bool,
+    arg_typid_out: &mut u32,
+    plain_valid_out: &mut bool,
 ) -> Result<(), SiftError> {
     let pl = p;
     let wr = nodes::aggref_args_fields(written_raw.cast_mut())?;

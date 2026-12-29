@@ -13,8 +13,8 @@ use sift_planner::plan_rewrites::{
     FN_INT8_INT2, FN_INT8_INT4, FN_INT8_NUMERIC, JoinHead, NT_CONST, NT_OP, NT_VAR, PlanHost,
     QueryHead, QueryTail, RteHead, TIMESTAMPOID, TleHead, VarHead,
     cols::{
-        SAGG_J_LEFT_EQUI, SAGG_J_RANGE_LEFT, SIFT_COLS_F4, SIFT_COLS_F8, UnnestMemberAllowedArgs,
-        piped_dims_keep_fact, unnest_member_allowed, unnest_member_type_ok,
+        SAGG_J_LEFT_EQUI, SAGG_J_RANGE_LEFT, SIFT_COLS_F4, SIFT_COLS_F8, piped_dims_keep_fact,
+        unnest_member_allowed, unnest_member_type_ok,
     },
     left_partials::{LeftAggMeta, LeftPartKind, classify_left_agg},
     part::{PartSigCache, leaf_visit_index},
@@ -468,60 +468,39 @@ fn cols_unnest_member_and_piped_rules() {
     assert!(!unnest_member_type_ok(BOOLOID));
 
     // Non-unnest always allowed.
-    assert!(unnest_member_allowed(UnnestMemberAllowedArgs {
-        is_unnest: false,
-        unnest_keys: false,
-        is_length: false,
-        numeric_match: false,
-        jsonb_cast: false,
-        typid: TEXTOID,
-        leaf_parent: 0,
-        leaf_store: 99
-    }));
+    assert!(unnest_member_allowed(
+        false, false, false, false, false, TEXTOID, 0, 99
+    ));
     // Unnest map leaf with non-float store rejected.
-    assert!(!unnest_member_allowed(UnnestMemberAllowedArgs {
-        is_unnest: true,
-        unnest_keys: true,
-        is_length: false,
-        numeric_match: false,
-        jsonb_cast: false,
-        typid: FLOAT8OID,
-        leaf_parent: 0,
-        leaf_store: 1
-    }));
+    assert!(!unnest_member_allowed(
+        true, true, false, false, false, FLOAT8OID, 0, 1
+    ));
     // Unnest map leaf with F8 store and INT4 allowed when unnest_keys enabled.
-    assert!(unnest_member_allowed(UnnestMemberAllowedArgs {
-        is_unnest: true,
-        unnest_keys: true,
-        is_length: false,
-        numeric_match: false,
-        jsonb_cast: false,
-        typid: INT4OID,
-        leaf_parent: 0,
-        leaf_store: u64::from(SIFT_COLS_F8)
-    }));
+    assert!(unnest_member_allowed(
+        true,
+        true,
+        false,
+        false,
+        false,
+        INT4OID,
+        0,
+        u64::from(SIFT_COLS_F8)
+    ));
     // Unnest map leaf with F4 store and INT4 rejected (requires F8 for non-f8).
-    assert!(!unnest_member_allowed(UnnestMemberAllowedArgs {
-        is_unnest: true,
-        unnest_keys: true,
-        is_length: false,
-        numeric_match: false,
-        jsonb_cast: false,
-        typid: INT4OID,
-        leaf_parent: 0,
-        leaf_store: u64::from(SIFT_COLS_F4)
-    }));
+    assert!(!unnest_member_allowed(
+        true,
+        true,
+        false,
+        false,
+        false,
+        INT4OID,
+        0,
+        u64::from(SIFT_COLS_F4)
+    ));
     // Unnest without unnest_keys rejects plain int/bool scalar reads.
-    assert!(!unnest_member_allowed(UnnestMemberAllowedArgs {
-        is_unnest: true,
-        unnest_keys: false,
-        is_length: false,
-        numeric_match: false,
-        jsonb_cast: false,
-        typid: INT8OID,
-        leaf_parent: -1,
-        leaf_store: 0
-    }));
+    assert!(!unnest_member_allowed(
+        true, false, false, false, false, INT8OID, -1, 0
+    ));
 
     assert!(piped_dims_keep_fact(&[
         (SAGG_J_LEFT_EQUI, false, false, false),

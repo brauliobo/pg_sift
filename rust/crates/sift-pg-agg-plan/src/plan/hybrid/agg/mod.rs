@@ -240,16 +240,16 @@ fn agg_par_publish(sh: *mut sift_abi::PgNode, ptr: *mut RustHybState) -> Result<
     let is_worker =
         crate::plan::s1::hybrid::exec::parallel_end(sh, 0, core::ptr::null_mut())?.1 != 0;
     unsafe {
-        hybrid_par_hdr_publish_core(crate::plan::hybrid::bitmask::HybridParHdrPublishCoreArgs {
-            hdr: &*hdr,
-            chunks: rs.chunks,
-            bridge_tids: rs.bridge_tids,
-            grans_seen: gs,
-            grans_skipped: gsk,
-            rows_agg: fs.0,
-            heap_vet_rows: fs.1,
+        hybrid_par_hdr_publish_core(
+            &*hdr,
+            rs.chunks,
+            rs.bridge_tids,
+            gs,
+            gsk,
+            fs.0,
+            fs.1,
             is_worker,
-        });
+        );
     }
     Ok(())
 }
