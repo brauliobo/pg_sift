@@ -1,20 +1,29 @@
 #include "postgres.h"
 
+#include "access/amapi.h"
 #include "access/genam.h"
 #include "access/relscan.h"
+#include "access/skey.h"
 #include "access/tupdesc.h"
 #include "access/visibilitymapdefs.h"
 #include "catalog/pg_attribute.h"
 #include "catalog/pg_class.h"
+#include "catalog/pg_index.h"
 #include "catalog/pg_type_d.h"
+#include "common/relpath.h"
 #include "executor/tuptable.h"
+#include "fmgr.h"
 #include "nodes/execnodes.h"
+#include "nodes/extensible.h"
 #include "nodes/parsenodes.h"
 #include "nodes/pathnodes.h"
 #include "nodes/pg_list.h"
+#include "nodes/plannodes.h"
 #include "nodes/primnodes.h"
 #include "optimizer/optimizer.h"
+#include "storage/buf.h"
 #include "storage/bufmgr.h"
+#include "storage/bufpage.h"
 #include "pgstat.h"
 #include "utils/rel.h"
 #include "utils/rls.h"
@@ -32,6 +41,13 @@ typedef struct SiftSlotShell {
 	VirtualTupleTableSlot base;
 	void *rs;
 } SiftSlotShell;
+#define SIFT_JOIN_LEFT JOIN_LEFT
+#define SIFT_JOIN_RIGHT JOIN_RIGHT
+#if PG_VERSION_NUM >= 190000
+typedef const IndexAmRoutine *SiftIndexAmRoutinePtr;
+#else
+typedef IndexAmRoutine *SiftIndexAmRoutinePtr;
+#endif
 #if PG_VERSION_NUM >= 180000
 #define SIFT_RTE_GROUP RTE_GROUP
 typedef CompactAttribute SiftAttribute;
@@ -48,6 +64,9 @@ typedef FormData_pg_attribute SiftAttribute;
 #define PG_FIELD(name, t, field, ctype, rust) \
 	_Static_assert(_Generic(((t *) 0)->field, ctype: 1, default: 0), #t "." #field); \
 	size_t name;
+#define PG_RW_FIELD(name, t, field, ctype, rust) \
+	_Static_assert(_Generic(((t *) 0)->field, ctype: 1, default: 0), #t "." #field); \
+	size_t name;
 #define PG_VALUE(v, t) t value_##v;
 typedef struct SiftPgLayout {
 #include "postgres/pg_sys_layout.inc"
@@ -55,10 +74,12 @@ typedef struct SiftPgLayout {
 #undef PG_OFFSET
 #undef PG_SIZE
 #undef PG_FIELD
+#undef PG_RW_FIELD
 #undef PG_VALUE
 #define PG_OFFSET(name, t, field) offsetof(t, field),
 #define PG_SIZE(t) sizeof(t),
 #define PG_FIELD(name, t, field, ctype, rust) offsetof(t, field),
+#define PG_RW_FIELD(name, t, field, ctype, rust) offsetof(t, field),
 #define PG_VALUE(v, t) v,
 extern const SiftPgLayout sift_pg_layout;
 const SiftPgLayout sift_pg_layout = {

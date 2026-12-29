@@ -25,6 +25,13 @@ fn main() -> io::Result<()> {
                 api.push_str(&format!("getter!(pg_{field}, {field}, {ty}, {result});\n"));
                 (field.to_string(), "usize")
             }
+            ("PG_RW_FIELD", [field, ty, _, _, result]) => {
+                api.push_str(&format!("getter!(pg_{field}, {field}, {ty}, {result});\n"));
+                api.push_str(&format!(
+                    "setter!(pg_set_{field}, {field}, {ty}, {result});\n"
+                ));
+                (field.to_string(), "usize")
+            }
             ("PG_VALUE", [value, "int32"]) => (value.to_string(), "i32"),
             ("PG_VALUE", [value, "uint32"]) => (value.to_string(), "u32"),
             ("PG_VALUE", [value, "size_t"]) => (value.to_string(), "usize"),

@@ -1,4 +1,12 @@
+#[cfg(feature = "host-pg")]
+pub mod ast;
+#[cfg(feature = "host-pg")]
+pub mod buf;
+#[cfg(feature = "host-pg")]
+pub mod catalog;
 pub mod error;
+#[cfg(feature = "host-pg")]
+pub mod exec;
 #[cfg(feature = "host-pg")]
 pub mod externs;
 pub mod float4;
@@ -13,6 +21,8 @@ pub mod mcxt;
 pub mod rel;
 #[cfg(feature = "host-pg")]
 pub mod server;
+#[cfg(feature = "host-pg")]
+pub mod try_call;
 pub use error::{check_interrupts, err_from_buf, pg_try};
 #[cfg(feature = "host-pg")]
 pub use list::{
@@ -22,6 +32,8 @@ pub use list::{
 pub use mcxt::{PgMcxtGuard, PgMemCtx, mcxt_current, mcxt_switch};
 #[cfg(feature = "host-pg")]
 pub use rel::{PgRel, PgRelKind};
+#[cfg(feature = "host-pg")]
+pub use try_call::pg_try_call;
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn pg_special_vars() -> (u32, u32, u32) {

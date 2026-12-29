@@ -15,6 +15,18 @@ macro_rules! getter {
     };
 }
 
+macro_rules! setter {
+    ($name:ident, $field:ident, $owner:ident, $val:ty) => {
+        /// # Safety
+        #[doc = concat!("The pointer must address a live, exclusively writable ", stringify!($owner), " with this field writable.")]
+        #[inline(always)]
+        pub unsafe fn $name(ptr: *mut $owner, val: $val) {
+            // SAFETY: The host supplies the offset for this field of the caller's live object.
+            unsafe { ptr.byte_add(pg_layout().$field).cast::<$val>().write(val) }
+        }
+    };
+}
+
 include!(concat!(env!("OUT_DIR"), "/layout.rs"));
 
 unsafe extern "C" {
