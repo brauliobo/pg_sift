@@ -242,14 +242,19 @@ pub(crate) struct ApStoreSettings {
 }
 unsafe extern "C" {
     fn sift_ap_store_settings(out: *mut ApStoreSettings);
+    fn sift_ap_semi_planning() -> bool;
 }
 #[inline]
 pub(crate) fn store_settings() -> ApStoreSettings {
-    cached_plan_setting(
+    let mut settings = cached_plan_setting(
         || STORE_SETTINGS_CACHE.with(Cell::get),
         |v| STORE_SETTINGS_CACHE.with(|c| c.set(v)),
         sift_ap_store_settings,
-    )
+    );
+    // `ap_semi_planning` toggles around alt-query planning within a single `sift_ap_plan_gen`.
+    // SAFETY: `sift_ap_semi_planning` reads a backend-local bool without throwing.
+    settings.semi_planning = u64::from(unsafe { sift_ap_semi_planning() });
+    settings
 }
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
