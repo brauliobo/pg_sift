@@ -446,6 +446,10 @@ pub fn set_reloptinfo_rows(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), 
     fd_set(a, FD_RELOPTINFO_ROWS, value0);
     Ok(())
 }
+pub fn set_path_rows(a: *mut sift_abi::PgNode, value0: u64) -> Result<(), SiftError> {
+    fd_set(a, FD_PATH_ROWS, value0);
+    Ok(())
+}
 pub fn float_node(a: u64) -> Result<*mut sift_abi::PgNode, SiftError> {
     Ok(pg::float_node(f64::from_bits(a))?)
 }

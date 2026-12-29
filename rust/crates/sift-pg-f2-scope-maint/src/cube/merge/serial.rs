@@ -18,9 +18,20 @@ unsafe fn merge_job_allow_part_local(jr: &SiftScopeMergeJobC) -> bool {
     }
     // SAFETY: `jr.spec` is non-null and valid for the lifetime of the merge job.
     let sp = unsafe { &*jr.spec };
-    let mut src_has_owners = false;
+    if !crate::f2::cube::part_contrib::shape_needs_pcontrib(sp.shape) {
+        return false;
+    }
+    if !jr.part_ids.is_null() {
+        // SAFETY: `jr.part_ids` has `jr.nparts` elements when non-null.
+        return unsafe {
+            crate::f2::cube::abi::part_ids_has_multi(sift_pg_base::guard::opt_slice(
+                jr.part_ids,
+                jr.nparts as usize,
+            ))
+        };
+    }
     if !sp.source.is_null() {
-        let (mut _np, mut _mg) = (0u32, 0u64);
+        let (mut _np, mut _mg, mut src_has_owners) = (0u32, 0u64, false);
         // SAFETY: `sp.source` is non-null and valid for the merge job.
         unsafe {
             sift_f2a_part_source_info(
@@ -29,19 +40,12 @@ unsafe fn merge_job_allow_part_local(jr: &SiftScopeMergeJobC) -> bool {
                 &mut _mg,
                 &mut src_has_owners,
             );
+            return src_has_owners && (*sp.source).multi_part_ids;
         }
     }
-    let has_owners = !jr.part_ids.is_null() || src_has_owners;
-    if !has_owners || !crate::f2::cube::part_contrib::shape_needs_pcontrib(sp.shape) {
-        return false;
-    }
-    // SAFETY: `jr.part_ids` has `jr.nparts` elements when non-null; `sp.source` checked above.
-    unsafe {
-        crate::f2::cube::abi::part_ids_has_multi(sift_pg_base::guard::opt_slice(
-            jr.part_ids,
-            jr.nparts as usize,
-        )) || (!sp.source.is_null() && (*sp.source).multi_part_ids)
-    }
+    // Parallel merge workers attach without leader-local `part_ids`/`source`
+    // pointers; `sp.multi_part_ids` carries the leader's multi-part owner proof.
+    sp.multi_part_ids
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_merge_key_range(
     SiftRsF2aScopeMergeKeyRangeArgs {

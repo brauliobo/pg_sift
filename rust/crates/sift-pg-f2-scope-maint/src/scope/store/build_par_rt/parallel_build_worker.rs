@@ -451,6 +451,13 @@ pub(crate) unsafe fn sift_f2s_par_build(
             sh.lists = *cfg.list_meas.cast::<CSiftScopeListMeasures>();
         }
         sh.spec = *spec;
+        sh.spec.multi_part_ids = spec.multi_part_ids
+            || (!spec.source.is_null() && {
+                let ps = &*spec
+                    .source
+                    .cast::<crate::scope::store::types::CScopePartSource>();
+                ps.write_owners.is_some() && ps.multi_part_ids
+            });
         sh.spec.source = ptr::null();
         sh.spec.map_meas = ptr::null();
         sh.spec.list_meas = ptr::null();

@@ -575,24 +575,46 @@ pub(crate) unsafe fn sift_pg_fuse_scope_check(
                 }
             });
         }
-        if st_loop == SiftStatus::Ok && (*held_out && (*pl_io).is_null()) {
+        if st_loop == SiftStatus::Ok && *held_out {
             let p = &*p_ptr;
             if p.n > 0 {
-                let _ = sift_pg_mcxt_switch(plcx);
                 let n = p.n as usize;
-                match crate::scope::store::pg::pg_alloc_raw::<CSiftScopePartMapEntry>(n, false, err)
-                {
-                    Err(st) => st_loop = st,
-                    Ok(arr) => {
-                        for (i, sl) in sift_pg_base::guard::opt_slice(p.s, n).iter().enumerate() {
-                            *arr.add(i) = CSiftScopePartMapEntry {
-                                part_gen: sl.part_gen,
-                                base_granule_idx: sl.base,
-                                ngranules: sl.ng,
-                            };
+                let slots = sift_pg_base::guard::opt_slice(p.s, n);
+                let mut entries: Vec<crate::f2::cube::abi::SiftScopePartMapEntryC> =
+                    Vec::with_capacity(n);
+                let mut pids: Vec<u64> = Vec::with_capacity(n);
+                for sl in slots {
+                    entries.push(crate::f2::cube::abi::SiftScopePartMapEntryC {
+                        part_gen: sl.part_gen,
+                        base_granule_idx: sl.base,
+                        ngranules: sl.ng,
+                    });
+                    pids.push(sl.part_id);
+                }
+                let use_pids = crate::scope::store::rt::parts_allow_part_align(
+                    entries.as_ptr(),
+                    pids.as_ptr(),
+                    n as u32,
+                );
+                (*fs).spec.multi_part_ids =
+                    use_pids && crate::f2::cube::abi::part_ids_has_multi(&pids);
+                if (*pl_io).is_null() {
+                    let _ = sift_pg_mcxt_switch(plcx);
+                    match crate::scope::store::pg::pg_alloc_raw::<CSiftScopePartMapEntry>(
+                        n, false, err,
+                    ) {
+                        Err(st) => st_loop = st,
+                        Ok(arr) => {
+                            for (i, sl) in slots.iter().enumerate() {
+                                *arr.add(i) = CSiftScopePartMapEntry {
+                                    part_gen: sl.part_gen,
+                                    base_granule_idx: sl.base,
+                                    ngranules: sl.ng,
+                                };
+                            }
+                            *npl_io = n as u32;
+                            *pl_io = arr;
                         }
-                        *npl_io = n as u32;
-                        *pl_io = arr;
                     }
                 }
             }

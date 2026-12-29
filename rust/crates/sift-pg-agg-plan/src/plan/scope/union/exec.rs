@@ -260,6 +260,18 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
             );
             if est_rows > jr_rows {
                 let _ = cat::set_reloptinfo_rows(joinrel.cast(), est_rows.to_bits())?;
+                // Paths already added to `joinrel->pathlist` before this hook ran
+                // (e.g. a `parallel_safe` HashJoin surviving `add_path`) still carry
+                // the uncalibrated `jr_rows`; raise their `rows` so parent NestLoops
+                // do not undercount fact probes.
+                let plist = scope_pg::relation_paths(joinrel.cast())?.1;
+                for i in 0..list_len(plist)? {
+                    let p = list_nth(plist, i)?;
+                    let pf = nodes::path_startup_cost_fields(p)?;
+                    if (pf.3 & 2) != 0 && f64::from_bits(pf.2) < est_rows {
+                        let _ = cat::set_path_rows(p as usize as *mut PgNode, est_rows.to_bits())?;
+                    }
+                }
             }
             let mk_const = |ty: u32, len: u64, val: u64| -> Result<u64, SiftError> {
                 Ok(cat::make_const(u64::from(ty), 0, len, val, 1, u64::MAX)? as usize as u64)
