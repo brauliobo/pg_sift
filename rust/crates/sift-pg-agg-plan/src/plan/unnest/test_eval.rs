@@ -727,10 +727,14 @@ fn part_equalities(
                 && c.i32s[2] == 0
                 && qn.u32s[0] < FIRST_NORMAL_OID
             {
-                let mut cr = requests::JoinSupport::default();
-                cr.u32s[0] = qn.u32s[0];
-                cr.u32s[1] = v.u32s[0];
-                if cr.execute()?.u64s[0] != 0 {
+                if (crate::plan::host::pg::join_support(
+                    u64::from(qn.u32s[0]),
+                    u64::from(v.u32s[0]),
+                )?
+                .flags
+                    & 2)
+                    != 0
+                {
                     eqs = lappend(eqs.cast(), q)?.cast();
                 }
             }

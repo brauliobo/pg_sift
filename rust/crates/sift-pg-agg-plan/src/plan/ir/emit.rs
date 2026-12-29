@@ -95,10 +95,7 @@ pub fn cte_plan_query_op(
     pctx: *mut sift_abi::PgNode,
     q: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut a = planner::CtePlanQuery::default();
-    a.arg0 = pctx;
-    a.arg1 = q.cast();
-    a.execute()?;
+    let a = sift_pg_base::req!(planner::CtePlanQuery; arg0: pctx, arg1: q.cast()).run()?;
     Ok(a.value0 as usize as *mut sift_abi::PgNode)
 }
 pub fn cte_prepare_variant(
@@ -315,14 +312,12 @@ pub fn plan_statement_impl(
                         let has_func = tlist_has_func_expr(tlist);
                         if (has_or || has_func) && sift_agg_rel_scannable(relid) {
                             if has_or {
-                                let mut a = planner::AggNormalizeOrMembership::default();
-                                a.arg0 = parse;
-                                a.execute()?;
+                                sift_pg_base::req!(planner::AggNormalizeOrMembership; arg0: parse)
+                                    .execute()?;
                             }
                             if has_func && sift_json_build_object_calls(parse.cast()) {
-                                let mut a = planner::JsonBuildObjectSwap::default();
-                                a.arg0 = parse;
-                                a.execute()?;
+                                sift_pg_base::req!(planner::JsonBuildObjectSwap; arg0: parse)
+                                    .execute()?;
                             }
                         }
                         return cte_plan_query_op(pctx, parse);
@@ -359,55 +354,39 @@ pub fn plan_statement_impl(
         let mut plain: *mut sift_abi::PgNode = ptr::null_mut();
         let mut best: *mut sift_abi::PgNode = ptr::null_mut();
         let run_res = (|| -> Result<(), SiftError> {
-            let mut na = planner::AggNormalizeOrMembership::default();
-            na.arg0 = parse;
-            na.execute()?;
+            sift_pg_base::req!(planner::AggNormalizeOrMembership; arg0: parse).execute()?;
             let has_cte = discovery.has_cte;
             let mut postgres: *mut sift_abi::PgNode = ptr::null_mut();
             if has_cte && cmd == CMD_SELECT {
-                let mut joa = planner::CteMarkJoinOrigins::default();
-                joa.arg0 = parse;
-                joa.execute()?;
+                let joa = sift_pg_base::req!(planner::CteMarkJoinOrigins; arg0: parse).run()?;
                 let jo = joa.value0 as usize as *const sift_abi::PgNode;
                 w.join_origins = jo;
                 dw.join_origins = jo;
                 if !jo.is_null() {
                     postgres = parse;
-                    let mut ca = planner::CopyObject::default();
-                    ca.arg0 = parse;
-                    ca.execute()?;
+                    let ca = sift_pg_base::req!(planner::CopyObject; arg0: parse).run()?;
                     parse = ca.value0 as usize as *mut sift_abi::PgNode;
                 }
             }
             if cmd == CMD_SELECT {
                 if has_cte || (fl & 8) != 0 || query_has_lateral_rte(qi[2]) {
-                    let mut a = planner::AggDropUnusedLaterals::default();
-                    a.arg0 = parse;
-                    a.execute()?;
+                    sift_pg_base::req!(planner::AggDropUnusedLaterals; arg0: parse).execute()?;
                 }
                 if has_cte || (fl & 8) != 0 || (fl & 32) != 0 {
-                    let mut a = planner::AggPlainGroupingSets::default();
-                    a.arg0 = parse;
-                    a.execute()?;
+                    sift_pg_base::req!(planner::AggPlainGroupingSets; arg0: parse).execute()?;
                 }
             }
             if cmd == CMD_SELECT && sift_json_build_object_calls(parse.cast()) {
-                let mut a = planner::JsonBuildObjectSwap::default();
-                a.arg0 = parse;
-                a.execute()?;
+                sift_pg_base::req!(planner::JsonBuildObjectSwap; arg0: parse).execute()?;
             }
             if agg_query_reads_rls(parse) {
                 best = cte_plan_query_op(pctx, parse)?;
                 return Ok(());
             }
             if cmd == CMD_SELECT && (has_cte || (fl & 8) != 0 || (fl & 32) != 0) {
-                let mut a = planner::AggPruneGroupingSets::default();
-                a.arg0 = parse;
-                a.execute()?;
+                let a = sift_pg_base::req!(planner::AggPruneGroupingSets; arg0: parse).run()?;
                 if a.value0 != 0 {
-                    let mut b = planner::AggPlainGroupingSets::default();
-                    b.arg0 = parse;
-                    b.execute()?;
+                    sift_pg_base::req!(planner::AggPlainGroupingSets; arg0: parse).execute()?;
                 }
             }
             crate::plan::host::snapshot::bump_ast_memo_gen();
@@ -415,11 +394,7 @@ pub fn plan_statement_impl(
                 probe_once = sift_cte_probe_once_begin();
             }
             if cmd == CMD_SELECT {
-                let mut ua = planner::CtePlanUnionBucketsAlternative::default();
-                ua.arg0 = pctx;
-                ua.arg1 = parse.cast();
-                ua.arg3 = caller.cast();
-                ua.execute()?;
+                let ua = sift_pg_base::req!(planner::CtePlanUnionBucketsAlternative; arg0: pctx, arg1: parse.cast(), arg3: caller.cast()).run()?;
                 best = ua.value0 as usize as *mut sift_abi::PgNode;
                 if !best.is_null() {
                     return Ok(());
@@ -493,17 +468,12 @@ pub fn plan_statement_impl(
                 }
             }
             if has_cte && cmd == CMD_SELECT && !agg_force && dw.lateral_share_eligible {
-                let mut ca = planner::MemAllocsetCreate::default();
-                ca.arg0 = caller.cast();
-                ca.arg2 = c"sift shared lateral cte plan".as_ptr().cast_mut().cast();
-                ca.execute()?;
+                let ca = sift_pg_base::req!(planner::MemAllocsetCreate; arg0: caller.cast(), arg2: c"sift shared lateral cte plan".as_ptr().cast_mut().cast()).run()?;
                 lcx = ca.value0 as usize as *mut sift_abi::PgNode;
                 mcxt_switch(lcx.cast())?;
                 let mut cnt = planner::SiftPlanCount::default();
                 cnt.execute()?;
-                let mut cpy = planner::CopyObject::default();
-                cpy.arg0 = parse;
-                cpy.execute()?;
+                let cpy = sift_pg_base::req!(planner::CopyObject; arg0: parse).run()?;
                 lat = cpy.value0 as usize as *mut sift_abi::PgNode;
             }
             mcxt_switch(caller)?;
@@ -627,10 +597,7 @@ pub fn plan_statement_impl(
         let _ = ha.execute();
         run_res?;
         if !dw.join_origins.is_null() {
-            let mut ra = planner::CteRestoreJoinOrigins::default();
-            ra.arg0 = best;
-            ra.arg1 = dw.join_origins.cast_mut();
-            ra.execute()?;
+            sift_pg_base::req!(planner::CteRestoreJoinOrigins; arg0: best, arg1: dw.join_origins.cast_mut()).execute()?;
         }
         Ok(best)
     }

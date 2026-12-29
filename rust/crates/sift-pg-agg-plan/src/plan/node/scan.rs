@@ -64,11 +64,7 @@ fn agg_run_end(st: *mut sift_abi::PgNode) -> Result<usize, SiftError> {
             crate::plan::node::snapshot::end_batch(st)?;
         }
         for k in 0..(a.sources.max(0)) {
-            let mut f = ca::Fetch::default();
-            f.index0 = k;
-            f.flag0 = true;
-            f.arg0 = st;
-            f.execute()?;
+            sift_pg_base::req!(ca::Fetch; index0: k, flag0: true, arg0: st).execute()?;
         }
         crate::plan::node::snapshot::end_gpu(st)?;
         if !a.group.is_null() {
@@ -130,14 +126,7 @@ fn bind_params_local(st: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 pub fn exec_begin_init(a: &mut CExecArgs) -> Result<(), SiftError> {
     let st = a.st;
     let gucs = pg_gucs()?;
-    let mut b = ca::Init::default();
-    b.arg0 = st.cast();
-    b.arg1 = a.ptr_a.cast();
-    b.index0 = a.i32_a;
-    b.value0 = gucs.value0;
-    b.value1 = gucs.value3;
-    b.value2 = gucs.value4;
-    b.execute()?;
+    let b = sift_pg_base::req!(ca::Init; arg0: st.cast(), arg1: a.ptr_a.cast(), index0: a.i32_a, value0: gucs.value0, value1: gucs.value3, value2: gucs.value4).run()?;
     let spec = b.arg2.cast::<CSiftAggSpec>();
     exec_begin_res(spec, st.cast())?;
     a.ptr_b = spec.cast();
@@ -175,11 +164,8 @@ pub fn exec_run_prep(a: &mut CExecArgs) -> Result<(), SiftError> {
         }
         let rcx = pg_mcxt_create(0, info.query_context.cast(), c"sift agg run")?;
         let gcx = pg_mcxt_create(0, rcx, c"sift agg groups")?;
-        let mut sr = ca::Ran::default();
-        sr.arg0 = st.cast();
-        sr.arg1 = rcx.cast();
-        sr.arg2 = gcx.cast();
-        sr.execute()?;
+        sift_pg_base::req!(ca::Ran; arg0: st.cast(), arg1: rcx.cast(), arg2: gcx.cast())
+            .execute()?;
         sift_r3_mcxt_switch(rcx);
         let spec = &*snap.spec.cast::<CSiftAggSpec>();
         a.flag_b = spec.rows;
@@ -217,26 +203,17 @@ pub fn exec_run_rows_source(a: &mut CExecArgs) -> Result<(), SiftError> {
         let snap = crate::plan::node::snapshot::aggregate(st.cast())?;
         let rm = crate::plan::node::snapshot::run_state(st.cast())?;
         sift_agg_rows_source(rm.rows, a.i32_a as u32);
-        let mut kc = ca::KeepCtx::default();
-        kc.arg0 = st.cast();
-        kc.arg1 = a.ptr_a.cast();
-        kc.index1 = a.i32_a;
-        kc.execute()?;
+        let kc =
+            sift_pg_base::req!(ca::KeepCtx; arg0: st.cast(), arg1: a.ptr_a.cast(), index1: a.i32_a)
+                .run()?;
         if !agg_parallel(st.cast(), snap.parallel)? {
             let star = snap.star;
             if star.is_null() {
-                let mut sc = ca::ScanRows::default();
-                sc.index0 = a.i32_a;
-                sc.arg0 = st.cast();
-                sc.arg1 = a.ptr_a.cast();
-                sc.execute()?;
+                sift_pg_base::req!(ca::ScanRows; index0: a.i32_a, arg0: st.cast(), arg1: a.ptr_a.cast()).execute()?;
             } else {
                 let mut pass = 0u32;
                 loop {
-                    let mut so = ca::StarOpen::default();
-                    so.oid1 = pass;
-                    so.arg0 = st.cast();
-                    so.execute()?;
+                    let so = sift_pg_base::req!(ca::StarOpen; oid1: pass, arg0: st.cast()).run()?;
                     pass += 1;
                     if so.index1 == SSO_DONE {
                         break;
@@ -255,12 +232,7 @@ pub fn exec_run_rows_source(a: &mut CExecArgs) -> Result<(), SiftError> {
                                 ..Default::default()
                             }
                             .execute()?;
-                            let mut sc = ca::ScanRows::default();
-                            sc.index0 = a.i32_a;
-                            sc.arg0 = st.cast();
-                            sc.arg1 = a.ptr_a.cast();
-                            sc.arg2 = star;
-                            sc.execute()?;
+                            sift_pg_base::req!(ca::ScanRows; index0: a.i32_a, arg0: st.cast(), arg1: a.ptr_a.cast(), arg2: star).execute()?;
                         }
                         Ok(())
                     })();
@@ -277,10 +249,7 @@ pub fn exec_run_rows_source(a: &mut CExecArgs) -> Result<(), SiftError> {
             }
         }
         if kc.flag0 {
-            let mut fb = ca::Fetch::default();
-            fb.index0 = a.i32_a;
-            fb.arg0 = st.cast();
-            fb.execute()?;
+            sift_pg_base::req!(ca::Fetch; index0: a.i32_a, arg0: st.cast()).execute()?;
         }
         Ok(())
     }
@@ -289,12 +258,7 @@ pub fn exec_run_rows_finish(a: &mut CExecArgs) -> Result<(), SiftError> {
     unsafe {
         let st = a.st;
         let rf = crate::plan::node::snapshot::fetch_state(st.cast())?;
-        let mut rs = ca::Parallel::default();
-        rs.oid0 = 8;
-        rs.index0 = 8;
-        rs.arg0 = st.cast();
-        rs.number0 = a.i64_a - (rf.skipped as i64);
-        rs.execute()?;
+        sift_pg_base::req!(ca::Parallel; oid0: 8, index0: 8, arg0: st.cast(), number0: a.i64_a - (rf.skipped as i64)).execute()?;
         if !rf.group.is_null() {
             let spec = &*rf.spec.cast::<CSiftAggSpec>();
             let gcx = rf.context;
@@ -307,11 +271,7 @@ pub fn exec_run_rows_finish(a: &mut CExecArgs) -> Result<(), SiftError> {
                     "the aggregates of the whole set of a row Top-N have no row",
                 ));
             }
-            let mut stt = ca::Totals::default();
-            stt.arg0 = st.cast();
-            stt.arg1 = totals.cast();
-            stt.arg2 = tnull.cast();
-            stt.execute()?;
+            sift_pg_base::req!(ca::Totals; arg0: st.cast(), arg1: totals.cast(), arg2: tnull.cast()).execute()?;
         }
         if rf.fetch {
             crate::plan::node::snapshot::new_batch(st.cast(), a.ptr_a.cast())?;
@@ -341,10 +301,7 @@ pub fn exec_begin_sources(a: &mut CExecArgs) -> Result<(), SiftError> {
     unsafe {
         let st = a.st;
         let nsources = a.i32_b;
-        let mut sa = ca::Sources::default();
-        sa.arg0 = st.cast();
-        sa.index1 = nsources;
-        sa.execute()?;
+        let sa = sift_pg_base::req!(ca::Sources; arg0: st.cast(), index1: nsources).run()?;
         let spec = &*sa.arg1.cast::<CSiftAggSpec>();
         for k in 0..(nsources.max(0) as usize) {
             let oid = if spec.nparts > 0 {
@@ -357,12 +314,7 @@ pub fn exec_begin_sources(a: &mut CExecArgs) -> Result<(), SiftError> {
             } else {
                 spec.is_table
             };
-            let mut oa = ca::Source::default();
-            oa.arg0 = st.cast();
-            oa.index0 = k as i32;
-            oa.oid1 = oid;
-            oa.flag0 = is_tbl;
-            oa.execute()?;
+            sift_pg_base::req!(ca::Source; arg0: st.cast(), index0: k as i32, oid1: oid, flag0: is_tbl).execute()?;
         }
         let n0 = crate::plan::node::snapshot::scan_node(st.cast())?;
         if (a.i32_a & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
@@ -458,10 +410,7 @@ pub fn exec_end_stats_and_teardown(a: &mut CExecArgs) -> Result<(), SiftError> {
                 .execute()?;
             }
             for k in 0..snap.sources {
-                let mut cl = ca::Close::default();
-                cl.index0 = k;
-                cl.arg0 = st.cast();
-                cl.execute()?;
+                sift_pg_base::req!(ca::Close; index0: k, arg0: st.cast()).execute()?;
             }
         }
         Ok(())
@@ -542,11 +491,8 @@ pub fn exec_begin_after_formats(a: &mut CExecArgs) -> Result<(), SiftError> {
         };
         a.flag_b = !paths.is_null();
         if !paths.is_null() && (a.i32_a & EXEC_FLAG_EXPLAIN_ONLY) == 0 {
-            let mut pa = ca::Exact::default();
-            pa.index0 = 0;
-            pa.arg0 = st.cast();
-            pa.arg1 = paths.cast();
-            pa.execute()?;
+            let pa = sift_pg_base::req!(ca::Exact; index0: 0, arg0: st.cast(), arg1: paths.cast())
+                .run()?;
             if !pa.flag0 {
                 ca::Enter {
                     arg0: st.cast(),
@@ -558,11 +504,8 @@ pub fn exec_begin_after_formats(a: &mut CExecArgs) -> Result<(), SiftError> {
                 return Ok(());
             }
         }
-        let mut ma = ca::Route::default();
-        ma.arg0 = st.cast();
-        ma.arg1 = a.ptr_a.cast();
-        ma.index1 = a.i32_a;
-        ma.execute()?;
+        sift_pg_base::req!(ca::Route; arg0: st.cast(), arg1: a.ptr_a.cast(), index1: a.i32_a)
+            .execute()?;
         let gucs = pg_gucs()?;
         let rchk = ca::ScanRoute {
             arg0: st.cast(),
@@ -571,11 +514,8 @@ pub fn exec_begin_after_formats(a: &mut CExecArgs) -> Result<(), SiftError> {
         }
         .run()?;
         if !rchk.flag1 {
-            let mut ra = ca::Route::default();
-            ra.flag0 = true;
-            ra.arg0 = st.cast();
-            ra.index1 = a.i32_a;
-            ra.execute()?;
+            sift_pg_base::req!(ca::Route; flag0: true, arg0: st.cast(), index1: a.i32_a)
+                .execute()?;
         }
         for k in 0..nsources {
             let sa = ca::Runtime {
@@ -631,22 +571,14 @@ pub fn exec_begin_star_and_tail(a: &mut CExecArgs) -> Result<(), SiftError> {
                 }
                 if leader_reads {
                     let pl = pg_list_nth(p1.chain_or_operators.cast(), d)?;
-                    let mut ia = ca::Child::default();
-                    ia.arg1 = a.ptr_a.cast();
-                    ia.arg2 = pl;
-                    ia.index0 = a.i32_a;
-                    ia.flag0 = (a.i32_a & EXEC_FLAG_EXPLAIN_ONLY) == 0 && ext.dim[d].probed;
-                    ia.execute()?;
+                    let ia = sift_pg_base::req!(ca::Child; arg1: a.ptr_a.cast(), arg2: pl, index0: a.i32_a, flag0: (a.i32_a & EXEC_FLAG_EXPLAIN_ONLY) == 0 && ext.dim[d].probed).run()?;
                     children[d] = ia.arg3.cast();
                     cps = pg_lappend(cps.cast(), children[d].cast())?;
                 }
             }
             if leader_reads {
-                let mut sc = ca::Custom::default();
-                sc.flag4 = true;
-                sc.state = st.cast();
-                sc.rewritten = cps;
-                sc.execute()?;
+                sift_pg_base::req!(ca::Custom; flag4: true, state: st.cast(), rewritten: cps)
+                    .execute()?;
             }
             let empty_first = leader_reads && ext.empty_reads == SAGG_EMPTY_FIRST;
             ca::Star {
@@ -664,10 +596,7 @@ pub fn exec_begin_star_and_tail(a: &mut CExecArgs) -> Result<(), SiftError> {
         } else {
             0
         };
-        let mut sp = ca::Avgs::default();
-        sp.arg0 = st.cast();
-        sp.index1 = path_avgs;
-        sp.execute()?;
+        sift_pg_base::req!(ca::Avgs; arg0: st.cast(), index1: path_avgs).execute()?;
         let n0 = crate::plan::node::snapshot::scan_node(st.cast())?;
         a.flag_a = !a.flag_a && (n0.outside_probe || spec.par_strategy != 0);
         Ok(())
@@ -717,10 +646,7 @@ pub fn exec_register_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
         let snap = crate::plan::node::snapshot::aggregate(st.cast())?;
         let spec = &*snap.spec.cast::<CSiftAggSpec>();
         let quals = pg_list_make2(spec.indexqual.cast(), spec.jsonqual.cast())?;
-        let mut nt = ca::Rewrite::default();
-        nt.flag3 = true;
-        nt.arg0 = quals.cast();
-        nt.execute()?;
+        let nt = sift_pg_base::req!(ca::Rewrite; flag3: true, arg0: quals.cast()).run()?;
         let text_ptr = nt.arg3.cast::<c_char>();
         let text_len = CStr::from_ptr(text_ptr).to_bytes().len();
         let sig = sift_host_hash_bytes_ext(text_ptr.cast::<u8>(), text_len, 0);
@@ -734,15 +660,7 @@ pub fn exec_register_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
             ..Default::default()
         }
         .run()?;
-        let mut ra = ca::ExplainOnly::default();
-        ra.arg0 = st.cast();
-        ra.arg1 = a.ptr_a.cast();
-        ra.value0 = parts_sig;
-        ra.value1 = sig;
-        ra.oid1 = a.u32_a;
-        ra.index1 = a.i32_a;
-        ra.flag0 = !cp.flag0;
-        ra.execute()?;
+        sift_pg_base::req!(ca::ExplainOnly; arg0: st.cast(), arg1: a.ptr_a.cast(), value0: parts_sig, value1: sig, oid1: a.u32_a, index1: a.i32_a, flag0: !cp.flag0).execute()?;
         let mut ad = ca::Describe::default();
         ad.arg0 = st.cast();
         ad.arg1 = a.ptr_a.cast();

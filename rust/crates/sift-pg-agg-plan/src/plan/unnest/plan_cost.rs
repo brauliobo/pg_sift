@@ -107,9 +107,7 @@ pub unsafe fn unnest_rows_inner(
         } else {
             input_rows / etuples
         }) * per_row;
-        let mut cr = requests::ClampRows::default();
-        cr.f64s[0] = raw;
-        Ok(cr.execute()?.f64s[0])
+        crate::plan::host::pg::clamp_rows(raw)
     }
 }
 pub unsafe extern "C" fn sift_agg_unnest_rows(p: *const sift_abi::PgNode, input_rows: f64) -> f64 {
@@ -228,12 +226,13 @@ pub unsafe fn unnest_pairs_cost_inner(
         let mut ir = requests::RelationPaths::default();
         ir.arg0 = input_rel.cast_mut().cast();
         let in_rows = ir.execute()?.f64s[0];
-        let mut selr = requests::Selectivity::default();
-        selr.arg0 = *pv.root;
-        selr.arg1 = quals_of(rel_i.arg3, true)?;
-        selr.i32s[0] = 0;
-        selr.i32s[1] = JOIN_INNER;
-        let guess = selr.execute()?.f64s[0];
+        let guess = crate::plan::host::pg::clauselist_selectivity(
+            (*pv.root).cast(),
+            quals_of(rel_i.arg3, true)?,
+            0,
+            i64::from(JOIN_INNER),
+            ptr::null_mut(),
+        )?;
         let unnest_rows = unnest_rows_inner(p, in_rows)?;
         let read = unnest_read_share_inner(p, in_rows)?;
         let mut res_qual = 0.0f64;
@@ -243,10 +242,8 @@ pub unsafe fn unnest_pairs_cost_inner(
                 let cl = node_inspect(ri_ptr)?.ptrs[0];
                 let cn = node_inspect(cl.cast_const().cast())?;
                 if cn.tag == TAG_SAOP && cn.i32s[0] == 0 {
-                    let mut cr = requests::QualCost::default();
-                    cr.arg0 = cl.cast();
-                    cr.arg1 = *pv.root;
-                    res_qual += cr.execute()?.f64s[1];
+                    res_qual += crate::plan::host::pg::qual_cost(cl.cast(), (*pv.root).cast(), 0)?
+                        .per_tuple;
                 }
             }
         }
@@ -365,9 +362,7 @@ pub unsafe extern "C" fn sift_agg_unnest_native_wins(
                 } else {
                     1.0
                 };
-            let mut tr = requests::PageCost::default();
-            tr.u32s[0] = rel_i.u32s[0];
-            let spc_random = tr.execute()?.f64s[0];
+            let spc_random = crate::plan::host::pg::page_costs(u64::from(rel_i.u32s[0]))?.random;
             let mut nrr = requests::PlanOutput::default();
             nrr.i32s[0] = 7;
             nrr.arg0 = (*pv.root).cast();
@@ -525,9 +520,7 @@ pub unsafe fn sift_agg_unnest_apply_rel(
                         -1.0
                     };
                     if per_row > 0.0 && per_row < ri.f64s[0] {
-                        let mut cl = requests::ClampRows::default();
-                        cl.f64s[0] = per_row;
-                        let clamped = cl.execute()?.f64s[0];
+                        let clamped = crate::plan::host::pg::clamp_rows(per_row)?;
                         let mut wr = requests::SetRows::default();
                         wr.arg0 = rel.cast();
                         wr.f64s[0] = clamped;
@@ -553,45 +546,45 @@ pub(crate) fn unnest_upper_paths_impl(
     output_rel: *mut sift_abi::HostRelOptInfo,
     extra: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-        let mut qr = requests::PlanAction::default();
-        qr.arg0 = root.cast();
-        qr.arg1 = output_rel.cast();
-        if qr.execute(21)?.u64s[0] == 0 {
-            return Ok(());
-        }
-        let mut br = requests::PlanAction::default();
-        br.arg0 = root.cast();
-        br.arg1 = input_rel.cast();
-        let base = br.execute(22)?.arg0;
-        if bms_num_members(base)? != 2 {
-            return Ok(());
-        }
-        let a = bms_next_member(base, -1)?;
-        let b = bms_next_member(base, a)?;
-        let mut gr = requests::PlanAction::default();
-        gr.arg0 = root.cast();
-        let group_exprs = gr.execute(23)?.arg0;
-        let rel_a = simple_rel(root, a)?;
-        let rel_b = simple_rel(root, b)?;
-        unsafe {
-            try_fact(
-                root,
-                input_rel,
-                output_rel,
-                rel_a,
-                rel_b,
-                extra,
-                group_exprs,
-            )?;
-            try_fact(
-                root,
-                input_rel,
-                output_rel,
-                rel_b,
-                rel_a,
-                extra,
-                group_exprs,
-            )?;
-        }
-        Ok(())
+    let mut qr = requests::PlanAction::default();
+    qr.arg0 = root.cast();
+    qr.arg1 = output_rel.cast();
+    if qr.execute(21)?.u64s[0] == 0 {
+        return Ok(());
+    }
+    let mut br = requests::PlanAction::default();
+    br.arg0 = root.cast();
+    br.arg1 = input_rel.cast();
+    let base = br.execute(22)?.arg0;
+    if bms_num_members(base)? != 2 {
+        return Ok(());
+    }
+    let a = bms_next_member(base, -1)?;
+    let b = bms_next_member(base, a)?;
+    let mut gr = requests::PlanAction::default();
+    gr.arg0 = root.cast();
+    let group_exprs = gr.execute(23)?.arg0;
+    let rel_a = simple_rel(root, a)?;
+    let rel_b = simple_rel(root, b)?;
+    unsafe {
+        try_fact(
+            root,
+            input_rel,
+            output_rel,
+            rel_a,
+            rel_b,
+            extra,
+            group_exprs,
+        )?;
+        try_fact(
+            root,
+            input_rel,
+            output_rel,
+            rel_b,
+            rel_a,
+            extra,
+            group_exprs,
+        )?;
+    }
+    Ok(())
 }

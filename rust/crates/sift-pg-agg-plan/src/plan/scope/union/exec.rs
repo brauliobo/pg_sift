@@ -298,10 +298,7 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
                 cpriv,
                 mk_const(OID_INT4, 4, u64::from(via_const.is_some()))?,
             )?;
-            cpriv = lappend(
-                cpriv,
-                mk_const(OID_INT8, 8, via_const.unwrap_or(0) as u64)?,
-            )?;
+            cpriv = lappend(cpriv, mk_const(OID_INT8, 8, via_const.unwrap_or(0) as u64)?)?;
             if inner_var != 0 {
                 cpriv = lappend(cpriv, copy_obj(inner_var)?)?;
             }

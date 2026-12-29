@@ -726,18 +726,14 @@ fn cmp_op_of(opno: u32, op_out: &mut c_int) -> Result<bool, SiftError> {
     let neg = get_negator(opno)?;
     let mut os = [0i32; 16];
     let mut ns = [0i32; 16];
-    let mut sr1 = requests::Strategies::default();
-    sr1.u32s[0] = opno;
-    let l1 = sr1.execute()?.arg0;
+    let l1 = crate::plan::host::inlines::sift_op_strategies(u64::from(opno))?;
     let no = (list_len(l1.cast())? as usize).min(16);
     for i in 0..no {
         os[i] = list_nth_int(l1.cast(), i as i32)?;
     }
     let mut nn = 0usize;
     if neg != 0 {
-        let mut sr2 = requests::Strategies::default();
-        sr2.u32s[0] = neg;
-        let l2 = sr2.execute()?.arg0;
+        let l2 = crate::plan::host::inlines::sift_op_strategies(u64::from(neg))?;
         nn = (list_len(l2.cast())? as usize).min(16);
         for i in 0..nn {
             ns[i] = list_nth_int(l2.cast(), i as i32)?;

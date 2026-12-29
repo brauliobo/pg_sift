@@ -23,7 +23,7 @@ use crate::hooks::{
     sift_vis_fetch,
 };
 use crate::pg::externs::ReleaseBuffer;
-use crate::plan::bridge::shells::{sift_hybrid_agg_b, sift_hybrid_agg_b_pages};
+use crate::plan::bridge::shells::hybrid_b_loop;
 use crate::plan::host::client::{arr_rw, fd_addr, fd_get, fd_set, fd_set_batch, struct_size};
 use crate::plan::host::externs::{
     ExecIndexBuildScanKeys, IndexGetRelation, deparse_expression, sift_ap_s1_cb,

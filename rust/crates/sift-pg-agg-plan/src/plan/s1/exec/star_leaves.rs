@@ -358,11 +358,12 @@ pub fn found_flat_map(
     a0: u64,
     a1: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr(
-        sift_agg_found_flat_map as *mut sift_abi::PgNode,
-        a0 as usize as *mut sift_abi::PgNode,
-        a1,
-    )?)
+    Ok(
+        unsafe {
+            sift_agg_found_flat_map((a0 as usize as *mut sift_abi::PgNode).cast(), a1.cast())
+        }
+        .cast(),
+    )
 }
 pub fn star_dim_add(
     a0: *mut sift_abi::PgNode,
@@ -406,7 +407,7 @@ pub fn scan_end(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<
     Ok(())
 }
 pub fn star_radix_free(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_star_radix_free as *mut sift_abi::PgNode, a0)?;
+    unsafe { sift_star_radix_free(a0.cast()) };
     Ok(())
 }
 pub fn found_open(
@@ -417,15 +418,15 @@ pub fn found_open(
     a4: *mut sift_abi::PgNode,
     a5: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_int_ptr_ptr_ptr(
-        sift_agg_found_open as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        a2,
-        a3,
-        a4,
-        a5,
-    )?)
+    Ok(sift_agg_found_open(
+        a0.cast(),
+        a1.cast(),
+        a2 as i32,
+        a3.cast(),
+        a4.cast(),
+        a5.cast(),
+    )?
+    .cast())
 }
 pub fn starradix_parts_fields(a0: *mut sift_abi::PgNode) -> Result<(u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -454,25 +455,16 @@ pub fn dimcache_try(
     a2: *mut sift_abi::PgNode,
     a3: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_ptr_ptr_ptr(
-        sift_dimcache_try as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        a2,
-        a3,
-    )?)
+    Ok(unsafe { sift_dimcache_try(a0.cast(), a1.cast(), a2.cast(), a3.cast()) }?.cast())
 }
 pub fn dimcache_find(
     a0: *mut sift_abi::PgNode,
     a1: u64,
     a2: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_u64_ptr(
-        sift_dimcache_find as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        a2,
-    )?)
+    Ok(u64::from(unsafe {
+        sift_dimcache_find(a0.cast(), a1, a2.cast())
+    }?))
 }
 pub fn dimcache_stamped(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     Ok(invoke::bool_ptr(
@@ -486,38 +478,19 @@ pub fn shared_dim_open(
     a2: *mut sift_abi::PgNode,
     a3: *mut sift_abi::PgNode,
 ) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    out[0] = {
-        let mut ld = false;
-        let r = invoke::ptr_ptr_ptr_ptr_ptr_ptr(
-            sift_agg_shared_dim_open as *mut sift_abi::PgNode,
-            a0,
-            a1,
-            a2,
-            a3,
-            (&raw mut ld).cast(),
-        )?;
-        out[1] = u64::from(ld);
-        (r) as usize as u64
-    };
-    Ok((out[0], out[1]))
+    let mut ld = false;
+    let r = sift_agg_shared_dim_open(a0.cast(), a1.cast(), a2.cast(), a3.cast(), &raw mut ld)?;
+    Ok((r as usize as u64, u64::from(ld)))
 }
 pub fn shared_dim_abort(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    invoke::void_ptr(sift_agg_shared_dim_abort as *mut sift_abi::PgNode, a0)?;
+    sift_agg_shared_dim_abort(a0.cast());
     Ok(())
 }
 pub fn dimcache_read_cx(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr(
-        sift_dimcache_read_cx as *mut sift_abi::PgNode,
-        a0,
-    )?)
+    dimcache_read_cx_res(unsafe { &mut *a0.cast() })
 }
 pub fn shared_dim_cx(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr(
-        sift_agg_shared_dim_cx as *mut sift_abi::PgNode,
-        a0,
-    )?)
+    Ok(sift_agg_shared_dim_cx(a0.cast()).cast())
 }
 pub fn star_take_row(
     a0: *mut sift_abi::PgNode,
@@ -538,10 +511,7 @@ pub fn star_take_row(
     )?)
 }
 pub fn star_radix_new(a0: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(invoke::ptr_ptr(
-        sift_star_radix_new as *mut sift_abi::PgNode,
-        a0,
-    )?)
+    Ok(unsafe { sift_star_radix_new(a0) }?.cast())
 }
 pub fn add_dimension_row(
     dim: *mut sift_abi::PgNode,
@@ -589,13 +559,7 @@ pub fn star_radix_spill_dim(
     a1: *mut sift_abi::PgNode,
     a2: u64,
 ) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_u32(
-        sift_star_radix_spill_dim as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        a2,
-    )?;
-    Ok(())
+    unsafe { sift_rs_star_radix_spill_dim(&mut *a0.cast(), &*a1.cast(), a2 as u32) }
 }
 pub fn star_dim_free(a0: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::void_ptr(sift_star_dim_free as *mut sift_abi::PgNode, a0)?;
@@ -609,17 +573,15 @@ pub fn dimcache_keep(
     a0: *mut sift_abi::PgNode,
     a1: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        sift_dimcache_keep as *mut sift_abi::PgNode,
-        a0,
-        a1,
-    )?)
+    Ok(u64::from(unsafe {
+        sift_dimcache_keep(a0.cast(), a1.cast())
+    }?))
 }
 pub fn shared_dim_publish(
     a0: *mut sift_abi::PgNode,
     a1: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr(sift_agg_shared_dim_publish as *mut sift_abi::PgNode, a0, a1)?;
+    sift_agg_shared_dim_publish(a0.cast(), a1.cast());
     Ok(())
 }
 pub fn star_dim_peak_extra(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -670,25 +632,20 @@ pub fn star_radix_load(
     a3: *mut sift_abi::PgNode,
     a4: u64,
 ) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    out[0] = {
-        let mut ok = false;
-        let r = invoke::bool_ptr_u32_ptr_ptr_bool_bool_bool_ptr(
-            sift_star_radix_load as *mut sift_abi::PgNode,
-            a0,
-            a1,
-            a2,
-            a3,
-            u64::from((a4 & 1) != 0),
-            u64::from((a4 & 2) != 0),
-            u64::from((a4 & 4) != 0),
-            (&raw mut ok).cast(),
-        )?;
-        out[1] = u64::from(ok);
-        r
-    };
-    Ok((out[0], out[1]))
+    let mut ok = false;
+    let r = unsafe {
+        sift_rs_star_radix_load(
+            a0.cast(),
+            a1 as u32,
+            a2.cast(),
+            a3.cast(),
+            (a4 & 1) != 0,
+            (a4 & 2) != 0,
+            (a4 & 4) != 0,
+            &raw mut ok,
+        )
+    }?;
+    Ok((u64::from(r), u64::from(ok)))
 }
 pub fn star_radix_put(
     a0: *mut sift_abi::PgNode,
@@ -696,14 +653,7 @@ pub fn star_radix_put(
     a2: *mut sift_abi::PgNode,
     a3: u64,
 ) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_ptr_bool(
-        sift_star_radix_put as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        a2,
-        u64::from(a3 != 0),
-    )?;
-    Ok(())
+    unsafe { sift_rs_star_radix_put(a0.cast(), &*a1.cast(), a2.cast(), a3 != 0) }
 }
 pub fn hash_limit() -> Result<u64, SiftError> {
     let ap = pg::hash_limit()?;
@@ -725,31 +675,23 @@ pub fn star_radix_fit(
     a4: u64,
     a5: *mut sift_abi::PgNode,
 ) -> Result<(u64, u64), SiftError> {
-    let mut out = [0u64; 4];
-
-    out[0] = {
-        let mut ok = false;
-        let r = invoke::bool_ptr_u32_ptr_ptr_u32_bool_ptr_ptr(
-            sift_star_radix_fit as *mut sift_abi::PgNode,
-            a0,
-            a1,
-            a2,
-            a3,
-            star_join_parts(),
-            u64::from(a4 != 0),
-            a5,
-            (&raw mut ok).cast(),
-        )?;
-        out[1] = u64::from(ok);
-        r
-    };
-    Ok((out[0], out[1]))
+    let mut ok = false;
+    let r = unsafe {
+        sift_rs_star_radix_fit(
+            a0.cast(),
+            a1 as u32,
+            &*a2.cast(),
+            &mut *a3.cast(),
+            star_join_parts() as u32,
+            a4 != 0,
+            a5.cast(),
+            &raw mut ok,
+        )
+    }?;
+    Ok((u64::from(r), u64::from(ok)))
 }
 pub fn star_intersect_empty(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr(
-        sift_star_intersect_empty as *mut sift_abi::PgNode,
-        a0,
-    )?)
+    Ok(u64::from(unsafe { sift_star_intersect_empty(a0.cast()) }))
 }
 pub fn mem_init(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     invoke::void_ptr_ptr_ptr_bool_u32_u32_u32(
@@ -768,11 +710,7 @@ pub fn found_serves(
     a0: *mut sift_abi::PgNode,
     a1: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        sift_agg_found_serves as *mut sift_abi::PgNode,
-        a0,
-        a1,
-    )?)
+    Ok(u64::from(sift_agg_found_serves(a0.cast(), a1.cast())?))
 }
 pub fn heap_live_rows(a0: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
     let mut ap = crate::plan::host::operations::ApStarExec::default();
@@ -823,15 +761,7 @@ pub fn s1_cb(
     a3: *mut sift_abi::PgNode,
 ) -> Result<(), SiftError> {
     let cb = unsafe { sift_ap_s1_cb(4) };
-    invoke::void_ptr_ptr_int_ptr_ptr(
-        sift_star_radix_stream_nulls as *mut sift_abi::PgNode,
-        a0,
-        a1,
-        a2,
-        cb,
-        a3,
-    )?;
-    Ok(())
+    unsafe { sift_star_radix_stream_nulls(a0.cast(), a1.cast(), a2 as i32, cb, a3) }
 }
 pub fn bind_pipe(
     a0: *mut sift_abi::PgNode,

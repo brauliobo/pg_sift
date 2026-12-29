@@ -238,12 +238,6 @@ pub fn fd_addr(p: *mut PgNode, id: u16) -> *mut PgNode {
 pub fn fd_ptrs<const N: usize>(p: *const PgNode, ids: [u16; N]) -> [*mut PgNode; N] {
     ids.map(|id| fd_ptr(p, id))
 }
-#[inline]
-pub fn fd_flags<const N: usize>(p: *const PgNode, ids: [u16; N]) -> u32 {
-    ids.iter().enumerate().fold(0, |flags, (bit, &id)| {
-        flags | (u32::from(fd_get(p, id) != 0) << bit)
-    })
-}
 #[inline(always)]
 pub fn fd_batch<const N: usize>(p: *const PgNode, ids: [u16; N]) -> [u64; N] {
     let mut values = [0; N];

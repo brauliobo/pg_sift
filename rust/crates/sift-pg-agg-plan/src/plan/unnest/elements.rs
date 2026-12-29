@@ -69,10 +69,9 @@ fn call_sides(
         {
             return Ok(None);
         }
-        let mut mr = requests::JoinSupport::default();
-        mr.u32s[0] = opno;
-        mr.u32s[1] = ln.u32s[0];
-        if mr.execute()?.u64s[0] == 0 {
+        if (crate::plan::host::pg::join_support(u64::from(opno), u64::from(ln.u32s[0]))?.flags & 2)
+            == 0
+        {
             return Ok(None);
         }
         return Ok(Some((l.cast(), r.cast(), true)));
@@ -97,9 +96,7 @@ fn collation_ok(e: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if coll == 0 {
         return Ok(true);
     }
-    let mut r = requests::Deterministic::default();
-    r.u32s[0] = coll;
-    Ok(r.execute()?.u64s[0] != 0)
+    Ok(crate::plan::host::pg::deterministic(coll)? != 0)
 }
 fn const_values(
     c_ptr: *mut sift_abi::PgNode,
@@ -194,11 +191,7 @@ pub fn array_test_ops_inner(
     e: *const sift_abi::PgNode,
 ) -> Result<f64, SiftError> {
     let (vals, arr) = call_values(e)?;
-    let mut sr = requests::VariableStats::default();
-    sr.arg0 = root.cast();
-    sr.arg1 = arr;
-    sr.f64s[0] = ARRAY_DEFAULT_ELEMS;
-    let n = sr.execute()?.f64s[0];
+    let n = crate::plan::host::pg::variable_stats(root.cast(), arr, 1, ARRAY_DEFAULT_ELEMS)?.value;
     Ok(1.0 + n * f64::from(list_len(vals.cast())?))
 }
 pub fn members_rte_inner(

@@ -35,12 +35,9 @@ fn cohort_keep(
             keep = pg_bms_add(keep, i as i32)?.cast();
         }
     }
-    let mut fk = ca::Retain::default();
-    fk.flag1 = true;
-    fk.state = st;
-    fk.estate = cohort;
-    fk.arg2 = keep.cast();
-    fk.execute()?;
+    let fk =
+        sift_pg_base::req!(ca::Retain; flag1: true, state: st, estate: cohort, arg2: keep.cast())
+            .run()?;
     pg_bms_free(keep)?;
     Ok(fk.valid)
 }
@@ -99,13 +96,7 @@ pub fn fused_try_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
         }
     }
     let same_parts = if star_ok {
-        let mut sp = ca::Parallel::default();
-        sp.oid0 = 8;
-        sp.index0 = 6;
-        sp.flag2 = true;
-        sp.arg0 = st.cast();
-        sp.arg1 = owner;
-        sp.execute()?;
+        let sp = sift_pg_base::req!(ca::Parallel; oid0: 8, index0: 6, flag2: true, arg0: st.cast(), arg1: owner).run()?;
         sp.flag0
     } else {
         false
@@ -168,12 +159,7 @@ fn begin_arms(a: &CExecArgs) -> Result<CohortArms, SiftError> {
         let cm = crate::plan::node::snapshot::cohort_state(st.cast(), a.ptr_a.cast())?;
         let narms = cm.arms.max(0) as usize;
         let shared_budget = cm.budget;
-        let mut bi = ca::GroupUpdate::default();
-        bi.oid0 = 15;
-        bi.index0 = 4;
-        bi.arg0 = shared_budget;
-        bi.value0 = a.u64_a;
-        bi.execute()?;
+        sift_pg_base::req!(ca::GroupUpdate; oid0: 15, index0: 4, arg0: shared_budget, value0: a.u64_a).execute()?;
         let mut owners = Vec::with_capacity(narms);
         let mut arms = Vec::with_capacity(narms);
         for i in 0..narms {
@@ -195,14 +181,7 @@ fn begin_arms(a: &CExecArgs) -> Result<CohortArms, SiftError> {
             let (_, desc, _) = exec_slot_meta(owner, a.ptr_b.cast(), n0.slot.cast(), n0.context)?;
             let grp = sift_agg_group_new_within(os.spec.cast(), gcx, desc.cast(), a.u64_b);
             crate::hooks::sift_agg_group_set_budget(grp.cast(), shared_budget.cast());
-            let mut su = ca::Parallel::default();
-            su.oid0 = 10;
-            su.index0 = 2;
-            su.arg0 = owner;
-            su.arg2 = gcx.cast();
-            su.arg3 = shared_budget;
-            su.arg4 = grp.cast();
-            su.execute()?;
+            sift_pg_base::req!(ca::Parallel; oid0: 10, index0: 2, arg0: owner, arg2: gcx.cast(), arg3: shared_budget, arg4: grp.cast()).execute()?;
             let sp = crate::plan::node::snapshot::run_stats(owner)?;
             arms.push(CSiftAggScanArm {
                 spec: os.spec.cast(),
@@ -221,14 +200,7 @@ pub fn fused_unnest(a: &mut CExecArgs) -> Result<(), SiftError> {
     let narms = arms.len();
     {
         let mut alone = vec![false; narms];
-        let mut ua = ca::Unnest::default();
-        ua.index0 = 0;
-        ua.arg0 = st.cast();
-        ua.arg1 = a.ptr_b.cast();
-        ua.arg2 = a.ptr_a.cast();
-        ua.arg3 = arms.as_mut_ptr().cast();
-        ua.arg4 = alone.as_mut_ptr().cast();
-        ua.execute()?;
+        sift_pg_base::req!(ca::Unnest; index0: 0, arg0: st.cast(), arg1: a.ptr_b.cast(), arg2: a.ptr_a.cast(), arg3: arms.as_mut_ptr().cast(), arg4: alone.as_mut_ptr().cast()).execute()?;
         finish_arms(&arms, &owners)?;
         if cohort_keep(st.cast(), a.ptr_a.cast(), &alone, true)? {
             crate::plan::node::snapshot::mark_cohort_run(st.cast(), a.ptr_a.cast())?;
@@ -253,13 +225,7 @@ pub fn fused_scan_passes(a: &mut CExecArgs) -> Result<(), SiftError> {
                 .run()?;
                 arms[i].spec = ss.spec.cast();
             }
-            let mut sa = ca::ScanArms::default();
-            sa.index0 = k;
-            sa.arg0 = st.cast();
-            sa.arg1 = a.ptr_b.cast();
-            sa.arg2 = a.ptr_a.cast();
-            sa.arg3 = arms.as_mut_ptr().cast();
-            sa.execute()?;
+            sift_pg_base::req!(ca::ScanArms; index0: k, arg0: st.cast(), arg1: a.ptr_b.cast(), arg2: a.ptr_a.cast(), arg3: arms.as_mut_ptr().cast()).execute()?;
         }
         finish_arms(&arms, &owners)?;
         crate::plan::node::snapshot::mark_cohort_run(st.cast(), a.ptr_a.cast())?;

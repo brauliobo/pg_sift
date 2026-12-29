@@ -1,8 +1,12 @@
 use crate::guard::call_host;
+use crate::plan::host::pg as host_pg;
 use crate::plan::join::pg::u64_p;
+use core::ffi::c_int;
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::pg::externs;
+use sift_pg_base::pg::{externs, mcxt, pg_try_call, server};
+use sift_pg_sys as sys;
 type Ptr = *mut sift_abi::PgNode;
 type LeafOutput = [u64; 8];
 
@@ -69,8 +73,14 @@ pub(crate) fn append_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
         })
     }
 }
-leaf!(sift_ile_append_int(arg0: Ptr, arg1: u64), err; append_int_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_append_oid(arg0: Ptr, arg1: u64), err; append_oid_ptr -> Ptr = |out| out[0] as Ptr);
+#[inline]
+pub(super) fn append_int_ptr(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftError> {
+    unsafe { pg_try_call(|| server::lappend_int(arg0.cast(), arg1.word() as c_int).cast()) }
+}
+#[inline]
+pub(super) fn append_oid_ptr(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftError> {
+    unsafe { pg_try_call(|| server::lappend_oid(arg0.cast(), arg1.word() as u32).cast()) }
+}
 leaf!(sift_ile_array(arg0: u64), err; array_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_array_items(arg0: Ptr), err; array_items_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_attname(arg0: Ptr, arg1: u64); attname -> Ptr = |out| out[0] as Ptr);
@@ -81,9 +91,34 @@ leaf!(
     bind -> u64 = |out| out[0];
     bind_bool -> bool = |out| out[0] != 0
 );
-leaf!(sift_ile_bitmap(arg0: u64, arg1: u64, arg2: u64), err; bitmap_bool -> bool = |out| out[0] != 0);
+#[inline]
+pub(super) fn bitmap_bool(
+    arg0: impl HostWord,
+    arg1: impl HostWord,
+    arg2: impl HostWord,
+) -> Result<bool, SiftError> {
+    let (a, op, b) = (arg0.word(), arg1.word(), arg2.word());
+    Ok(unsafe {
+        match op {
+            1 => externs::bms_is_member(b as c_int, a as *const _),
+            2 => sys::pg_bitmap_words(a as *const _)
+                .iter()
+                .zip(sys::pg_bitmap_words(b as *const _))
+                .any(|(x, y)| (x & y) != 0),
+            5 => {
+                externs::bms_free(a as *mut _);
+                false
+            }
+            0 | 3 => sys::pg_bitmap_words(a as *const _).iter().any(|&w| w != 0),
+            _ => externs::bms_next_member(a as *const _, b as c_int) != 0,
+        }
+    })
+}
 leaf!(sift_ile_body(arg0: Ptr), err; body_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_boolean(arg0: u64, arg1: Ptr), err; boolean_ptr -> Ptr = |out| out[0] as Ptr);
+#[inline]
+pub(super) fn boolean_ptr(arg0: impl HostWord, arg1: Ptr) -> Result<Ptr, SiftError> {
+    host_pg::bool_expr(arg0.word() as i64, arg1, -1)
+}
 leaf!(sift_ile_bytes(arg0: Ptr), err; bytes_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_callback(arg0: Ptr, arg1: Ptr), err; callback -> u64 = |out| out[0]);
 leaf!(sift_ile_card(arg0: Ptr, arg1: u64); card_raw -> LeafOutput = |out| out);
@@ -107,7 +142,10 @@ leaf!(
     checked_raw -> LeafOutput = |out| out
 );
 leaf!(sift_ile_children(arg0: u64), err; children_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_clauses(arg0: Ptr), err; clauses_ptr -> Ptr = |out| out[0] as Ptr);
+#[inline]
+pub(super) fn clauses_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
+    host_pg::ast_actual_clauses(arg0, 0)
+}
 leaf!(
     sift_ile_close(arg0: u64, arg1: u64, arg2: u64), err;
     close -> u64 = |out| out[0];
@@ -115,27 +153,93 @@ leaf!(
     close_raw -> LeafOutput = |out| out
 );
 leaf!(sift_ile_coercion(arg0: Ptr); coercion_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_commute(arg0: u64); commute -> u64 = |out| out[0]);
+#[inline]
+pub(super) fn commute(arg0: impl HostWord) -> Result<u64, SiftError> {
+    Ok(match arg0.word() {
+        1 => 5,
+        2 => 4,
+        3 => 3,
+        4 => 2,
+        5 => 1,
+        _ => 0,
+    })
+}
 leaf!(sift_ile_compare(function: Ptr, operand: u64, value: u64), err;);
-leaf!(sift_ile_concat(arg0: Ptr, arg1: Ptr), err; concat_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_cons(arg0: Ptr, arg1: Ptr), err; cons_ptr -> Ptr = |out| out[0] as Ptr);
+#[inline]
+pub(super) fn concat_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
+    unsafe { pg_try_call(|| server::list_concat(arg0.cast(), arg1.cast()).cast()) }
+}
+#[inline]
+pub(super) fn cons_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
+    crate::plan::bridge::pg::lcons(arg0, u64_p(arg1))
+}
 leaf!(sift_ile_const_info(arg0: Ptr); const_info_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_const_string(arg0: Ptr); const_string_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_const_value(arg0: Ptr); const_value -> u64 = |out| out[0]);
-leaf!(
-    sift_ile_constant(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg6: u64), err;
-    constant_ptr -> Ptr = |out| out[0] as Ptr
-);
+#[inline]
+pub(super) fn const_string_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
+    Ok(unsafe {
+        if sys::pg_const_isnull(arg0.cast()) {
+            ptr::null_mut()
+        } else {
+            server::pg_detoast_datum_packed(sys::pg_const_value(arg0.cast()) as *mut _).cast()
+        }
+    })
+}
+#[inline]
+pub(super) fn const_value(arg0: Ptr) -> Result<u64, SiftError> {
+    Ok(unsafe { sys::pg_const_value(arg0.cast()) as u64 })
+}
+#[inline]
+pub(super) fn constant_ptr(
+    arg0: impl HostWord,
+    arg1: impl HostWord,
+    arg2: impl HostWord,
+    arg3: impl HostWord,
+    arg4: impl HostWord,
+    arg5: impl HostWord,
+    arg6: impl HostWord,
+) -> Result<Ptr, SiftError> {
+    host_pg::make_const(
+        arg0.word(),
+        arg1.word() as i64,
+        arg2.word(),
+        arg3.word() as i64,
+        arg4.word(),
+        arg5.word(),
+        arg6.word(),
+    )
+}
 leaf!(sift_ile_constants(); constants_raw -> LeafOutput = |out| out);
 leaf!(
     sift_ile_copy_index(arg0: u64, arg1: u64, arg2: u64, arg3: Ptr, arg4: u64), err;
     copy_index_ptr -> Ptr = |out| out[0] as Ptr;
     copy_index_raw -> LeafOutput = |out| out
 );
-leaf!(sift_ile_copy_list(arg0: Ptr), err; copy_list_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_cost(arg0: Ptr, arg1: u64, arg2: u64, arg3: u64); cost -> u64 = |out| out[0]);
+#[inline]
+pub(super) fn copy_list_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
+    unsafe { pg_try_call(|| server::list_copy(arg0.cast()).cast()) }
+}
+#[inline]
+pub(super) fn cost(
+    arg0: Ptr,
+    arg1: impl HostWord,
+    arg2: impl HostWord,
+    arg3: impl HostWord,
+) -> Result<u64, SiftError> {
+    unsafe {
+        sys::pg_set_path_rows(arg0.cast(), f64::from_bits(arg1.word()));
+        sys::pg_path_set_costs(
+            arg0.cast(),
+            f64::from_bits(arg2.word()),
+            f64::from_bits(arg3.word()),
+        );
+    }
+    Ok(0)
+}
 leaf!(sift_ile_cost_params(); cost_params_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_current(); current -> Ptr = |out| out[0] as Ptr);
+#[inline]
+pub(super) fn current() -> Result<Ptr, SiftError> {
+    Ok(unsafe { mcxt::mcxt_current().cast() })
+}
 leaf!(
     sift_ile_custom_scan(arg0: Ptr, arg1: Ptr, arg2: Ptr, arg3: Ptr, arg4: Ptr, arg5: u64, arg6: u64), err;
     custom_scan_ptr -> Ptr = |out| out[0] as Ptr
@@ -153,7 +257,25 @@ leaf!(
     distinct_f64 -> f64 = |out| f64::from_bits(out[0])
 );
 leaf!(sift_ile_eligible(arg0: u64, arg1: Ptr, arg2: Ptr), err; eligible_bool -> bool = |out| out[0] != 0);
-leaf!(sift_ile_equivalence(arg0: Ptr); equivalence_raw -> LeafOutput = |out| out);
+#[inline]
+pub(super) fn equivalence_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
+    unsafe {
+        let ec = arg0.cast();
+        let flags = u64::from(sys::pg_ec_has_const(ec))
+            | (u64::from(sys::pg_ec_has_volatile(ec)) << 1)
+            | (u64::from(crate::hooks::sift_agg_std_ec_ops(arg0.cast())) << 2);
+        Ok([
+            u64_p(sys::pg_ec_merged(ec)),
+            u64_p(sys::pg_ec_relids(ec)),
+            u64_p(sys::pg_ec_sources(ec)),
+            u64_p(sys::pg_ec_members(ec)),
+            u64::from(sys::pg_ec_collation(ec)),
+            flags,
+            0,
+            0,
+        ])
+    }
+}
 leaf!(
     sift_ile_explain(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64), err;
     explain -> u64 = |out| out[0];
@@ -172,12 +294,25 @@ leaf!(sift_ile_family(arg0: u64), err; family -> u64 = |out| out[0]);
 leaf!(sift_ile_family_contains(arg0: u64, arg1: u64), err; family_contains_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_free(arg0: Ptr), err; free -> u64 = |out| out[0]);
 leaf!(sift_ile_funcname(arg0: u64), err; funcname_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(
-    sift_ile_function(arg0: u64, arg1: u64, arg2: Ptr, arg3: u64, arg4: u64), err;
-    function_ptr -> Ptr = |out| out[0] as Ptr
-);
+#[inline]
+pub(super) fn function_ptr(
+    arg0: impl HostWord,
+    arg1: impl HostWord,
+    arg2: Ptr,
+    arg3: impl HostWord,
+    arg4: impl HostWord,
+) -> Result<Ptr, SiftError> {
+    host_pg::make_func(arg0.word(), arg1.word(), arg2, arg3.word(), arg4.word(), 0)
+}
 leaf!(sift_ile_guc(arg0: u64, arg1: u64), err; guc -> u64 = |out| out[0]; guc_bool -> bool = |out| out[0] != 0);
-leaf!(sift_ile_hash(arg0: Ptr); hash -> u64 = |out| out[0]);
+#[inline]
+pub(super) fn hash(arg0: Ptr) -> Result<u64, SiftError> {
+    Ok(unsafe {
+        let s = sys::pg_str_value(arg0.cast());
+        let len = core::ffi::CStr::from_ptr(s).to_bytes().len() as c_int;
+        u64::from(externs::hash_bytes(s.cast(), len))
+    })
+}
 leaf!(sift_ile_having(arg0: Ptr); having_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(
     sift_ile_hooks(arg0: u64, arg1: Ptr, arg2: u64, arg3: Ptr, arg4: Ptr, arg5: Ptr), err;
@@ -185,9 +320,40 @@ leaf!(
 );
 leaf!(sift_ile_index_info(arg0: Ptr); index_info_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_indexes(arg0: u64, arg1: u64, arg2: Ptr), err; indexes_bool -> bool = |out| out[0] != 0);
-leaf!(sift_ile_int_key(arg0: u64, arg1: u64); int_key -> u64 = |out| out[0]);
-leaf!(sift_ile_int_list(arg0: Ptr, arg1: u64), err; int_list_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_join(arg0: Ptr); join_raw -> LeafOutput = |out| out);
+#[inline]
+pub(super) fn int_key(arg0: impl HostWord, arg1: impl HostWord) -> Result<u64, SiftError> {
+    Ok(crate::plan::host::inlines::sift_int_key(arg0.word(), arg1.word()) as u64)
+}
+#[inline]
+pub(super) fn int_list_ptr(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftError> {
+    let n = arg1.word() as usize;
+    unsafe {
+        pg_try_call(|| {
+            let mut l = ptr::null_mut();
+            let base = arg0 as *const c_int;
+            for i in 0..n {
+                l = server::lappend_int(l, *base.add(i));
+            }
+            l.cast()
+        })
+    }
+}
+#[inline]
+pub(super) fn join_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
+    unsafe {
+        let sj = arg0.cast();
+        Ok([
+            sys::pg_special_join_type(sj) as u64,
+            u64_p(sys::pg_sjoin_syn_lefthand(sj)),
+            u64_p(sys::pg_sjoin_syn_righthand(sj)),
+            0,
+            0,
+            0,
+            0,
+            0,
+        ])
+    }
+}
 leaf!(
     sift_ile_join_path(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64, arg6: u64, arg7: u64, arg8: u64), err;
     join_path -> u64 = |out| out[0];
@@ -227,7 +393,22 @@ leaf!(
 leaf!(sift_ile_map(arg0: Ptr, arg1: u64), err; map_ptr -> Ptr = |out| out[0] as Ptr);
 leaf!(sift_ile_match(arg0: Ptr, arg1: Ptr), err; match_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_may_raise(arg0: Ptr, arg1: u64, arg2: Ptr), err; may_raise_bool -> bool = |out| out[0] != 0);
-leaf!(sift_ile_member(arg0: Ptr); member_raw -> LeafOutput = |out| out);
+#[inline]
+pub(super) fn member_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
+    unsafe {
+        let em = arg0.cast();
+        Ok([
+            u64::from(sys::pg_em_is_child(em)),
+            u64_p(sys::pg_em_expr(em)),
+            u64_p(sys::pg_em_relids(em)),
+            0,
+            0,
+            0,
+            0,
+            0,
+        ])
+    }
+}
 leaf!(sift_ile_notnull(arg0: u64, arg1: u64), err; notnull_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_opcode(arg0: u64), err; opcode -> u64 = |out| out[0]; opcode_raw -> LeafOutput = |out| out);
 leaf!(
@@ -269,8 +450,14 @@ leaf!(
 );
 leaf!(sift_ile_path_cost(arg0: Ptr); path_cost_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_path_info(arg0: Ptr); path_info_raw -> LeafOutput = |out| out);
-leaf!(sift_ile_placeholder(arg0: Ptr); placeholder_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_plain_var(arg0: Ptr); plain_var_ptr -> Ptr = |out| out[0] as Ptr);
+#[inline]
+pub(super) fn placeholder_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
+    Ok(unsafe { sys::pg_phv_expr(arg0.cast()).cast() })
+}
+#[inline]
+pub(super) fn plain_var_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
+    Ok(unsafe { crate::plan::bridge::ast_helpers::sift_agg_plain_var(arg0).cast_mut() })
+}
 leaf!(sift_ile_planner(arg0: Ptr); planner_raw -> LeafOutput = |out| out);
 leaf!(sift_ile_pop(arg0: Ptr), err; pop -> u64 = |out| out[0]);
 leaf!(sift_ile_populated(arg0: u64, arg1: u64, arg2: u64), err; populated_bool -> bool = |out| out[0] != 0);
@@ -321,7 +508,26 @@ leaf!(
     reset -> u64 = |out| out[0];
     reset_ptr -> Ptr = |out| out[0] as Ptr
 );
-leaf!(sift_ile_restriction(arg0: Ptr); restriction_raw -> LeafOutput = |out| out);
+#[inline]
+pub(super) fn restriction_raw(arg0: Ptr) -> Result<LeafOutput, SiftError> {
+    unsafe {
+        let ri = arg0.cast();
+        let flags = u64::from(sys::pg_rinfo_pseudoconstant(ri))
+            | (u64::from(sys::pg_rinfo_can_join(ri)) << 1)
+            | (u64::from(sys::pg_rinfo_is_pushed_down(ri)) << 2)
+            | (u64::from(sys::pg_rinfo_is_clone(ri)) << 3);
+        Ok([
+            u64_p(sys::pg_rinfo_clause(ri)),
+            u64_p(sys::pg_rinfo_clause_relids(ri)),
+            u64_p(sys::pg_rinfo_left_relids(ri)),
+            u64_p(sys::pg_rinfo_right_relids(ri)),
+            u64_p(sys::pg_rinfo_outer_relids(ri)),
+            u64_p(sys::pg_rinfo_mergeopfamilies(ri)),
+            flags,
+            0,
+        ])
+    }
+}
 leaf!(
     sift_ile_rls(arg0: u64, arg1: u64, arg2: u64), err;
     rls -> u64 = |out| out[0];
@@ -342,8 +548,10 @@ pub(super) fn rte_ptr(arg0: Ptr, arg1: impl HostWord) -> Result<Ptr, SiftError> 
         }
         let parse = sift_pg_sys::pg_planner_parse(p);
         let rtable = sift_pg_sys::pg_query_rtable(parse);
-        Ok(sift_pg_sys::pg_list_nth_ptr::<sift_abi::PgNode>(rtable, idx - 1)
-            .unwrap_or(core::ptr::null_mut()))
+        Ok(
+            sift_pg_sys::pg_list_nth_ptr::<sift_abi::PgNode>(rtable, idx - 1)
+                .unwrap_or(core::ptr::null_mut()),
+        )
     }
 }
 #[inline]
@@ -391,8 +599,14 @@ leaf!(
     store_stats_f64 -> f64 = |out| f64::from_bits(out[0]);
     store_stats_ptr -> Ptr = |out| out[0] as Ptr
 );
-leaf!(sift_ile_string(arg0: Ptr), err; string_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_string_value(arg0: Ptr); string_value_ptr -> Ptr = |out| out[0] as Ptr);
+#[inline]
+pub(super) fn string_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
+    host_pg::make_string(arg0, 1)
+}
+#[inline]
+pub(super) fn string_value_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
+    Ok(unsafe { sys::pg_str_value(arg0.cast()).cast() })
+}
 leaf!(sift_ile_subtransaction(arg0: Ptr, arg1: Ptr), err; subtransaction_bool -> bool = |out| out[0] != 0);
 leaf!(sift_ile_superset(arg0: u64, arg1: Ptr, arg2: Ptr), err; superset -> u64 = |out| out[0]);
 leaf!(sift_ile_switch(arg0: Ptr); switch_ptr -> Ptr = |out| out[0] as Ptr);
@@ -420,13 +634,37 @@ leaf!(
     upper_raw -> LeafOutput = |out| out
 );
 leaf!(sift_ile_uuid(arg0: u64), err; uuid_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(
-    sift_ile_var(arg0: u64, arg1: u64, arg2: u64, arg3: u64, arg4: u64, arg5: u64), err;
-    var_ptr -> Ptr = |out| out[0] as Ptr
-);
+#[inline]
+pub(super) fn var_ptr(
+    arg0: impl HostWord,
+    arg1: impl HostWord,
+    arg2: impl HostWord,
+    arg3: impl HostWord,
+    arg4: impl HostWord,
+    arg5: impl HostWord,
+) -> Result<Ptr, SiftError> {
+    host_pg::make_var(
+        arg0.word(),
+        arg1.word() as i64,
+        arg2.word(),
+        arg3.word() as i64,
+        arg4.word(),
+        arg5.word(),
+    )
+}
 leaf!(sift_ile_var_att(arg0: Ptr, arg1: u64); var_att -> u64 = |out| out[0]);
-leaf!(sift_ile_varnos(arg0: Ptr, arg1: Ptr), err; varnos_ptr -> Ptr = |out| out[0] as Ptr);
-leaf!(sift_ile_vars(arg0: Ptr), err; vars -> u64 = |out| out[0]; vars_ptr -> Ptr = |out| out[0] as Ptr);
+#[inline]
+pub(super) fn varnos_ptr(arg0: Ptr, arg1: Ptr) -> Result<Ptr, SiftError> {
+    host_pg::ast_varnos(arg0, arg1)
+}
+#[inline]
+pub(super) fn vars_ptr(arg0: Ptr) -> Result<Ptr, SiftError> {
+    host_pg::ast_var_clause(arg0, i64::from(sys::pg_layout().pvc_recurse_placeholders))
+}
+#[inline]
+pub(super) fn vars(arg0: Ptr) -> Result<u64, SiftError> {
+    Ok(u64_p(vars_ptr(arg0)?))
+}
 leaf!(
     sift_ile_visibility(arg0: u64, arg1: u64, arg2: Ptr, arg3: Ptr, arg4: Ptr, arg5: Ptr, arg6: Ptr, arg7: u64, arg8: u64, arg9: Ptr), err;
     visibility -> u64 = |out| out[0];
@@ -450,10 +688,50 @@ macro_rules! scalar {
 scalar!(examine_rtes() -> u64, sift_ile_examine_rtes() -> u64, |flags| flags);
 scalar!(skip_subqueries() -> u64, sift_ile_skip_subqueries() -> u64, |flags| flags);
 scalar!(skip_join_aliases() -> u64, sift_ile_skip_join_aliases() -> u64, |flags| flags);
-scalar!(levels_up(node: u64) -> u64, sift_ile_levels_up(node as Ptr => *const sift_abi::PgNode) -> u32, |n| u64::from(n));
-scalar!(nulling_rels(node: u64) -> u64, sift_ile_nulling_rels(node as Ptr => *const sift_abi::PgNode) -> *const sift_abi::PgNode, |p| u64_p(p));
-scalar!(rebase_var(node: u64) -> u64, sift_ile_rebase_var(node as Ptr => Ptr) -> (), |_done| 0);
-scalar!(rte_alias(node: u64) -> Ptr, sift_ile_rte_alias(node as Ptr => *const sift_abi::PgNode) -> *const core::ffi::c_char, |p| p as Ptr);
+#[inline]
+pub(super) fn levels_up(node: u64) -> Result<u64, SiftError> {
+    let l = sys::pg_layout();
+    Ok(unsafe {
+        let p = node as *const sys::Node;
+        let tag = sys::pg_node_tag(p);
+        if tag == l.t_var {
+            u64::from(sys::pg_var_levelsup(p.cast()))
+        } else if tag == l.t_aggref {
+            u64::from(sys::pg_agg_levelsup(p.cast()))
+        } else if tag == l.t_groupingfunc {
+            u64::from(sys::pg_grouping_levelsup(p.cast()))
+        } else if tag == l.t_placeholdervar {
+            u64::from(sys::pg_phv_levelsup(p.cast()))
+        } else {
+            0
+        }
+    })
+}
+#[inline]
+pub(super) fn nulling_rels(node: u64) -> Result<u64, SiftError> {
+    Ok(unsafe { u64_p(sys::pg_var_nulling(node as *const _)) })
+}
+#[inline]
+pub(super) fn rebase_var(node: u64) -> Result<u64, SiftError> {
+    unsafe {
+        let v = node as *mut sys::Var;
+        sys::pg_set_var_nulling(v, ptr::null_mut());
+        sys::pg_set_var_no(v, 1);
+        sys::pg_set_var_levelsup(v, 0);
+    }
+    Ok(0)
+}
+#[inline]
+pub(super) fn rte_alias(node: u64) -> Result<Ptr, SiftError> {
+    Ok(unsafe {
+        let eref = sys::pg_rte_eref(node as *const _);
+        if eref.is_null() {
+            ptr::null_mut()
+        } else {
+            sys::pg_alias_name(eref.cast()).cast()
+        }
+    })
+}
 
 pub(super) fn clamp_rows(rows: f64) -> f64 {
     unsafe { externs::clamp_row_est(rows) }

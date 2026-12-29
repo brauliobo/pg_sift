@@ -138,26 +138,10 @@ sift_ap_delete_ptr(List *list, void *item, List **out, SiftErrBuf *err)
 }
 
 SiftStatus
-sift_ap_delete_last(List *list, List **out, SiftErrBuf *err)
-{
-	(void) err;
-	*out = list_delete_last(list);
-	return SIFT_STATUS_OK;
-}
-
-SiftStatus
 sift_ap_truncate(List *list, int64 index, List **out, SiftErrBuf *err)
 {
 	(void) err;
 	*out = list_truncate(list, (int) index);
-	return SIFT_STATUS_OK;
-}
-
-SiftStatus
-sift_ap_bms_del_member(Bitmapset *set, int64 member, Bitmapset **out, SiftErrBuf *err)
-{
-	(void) err;
-	*out = bms_del_member(set, (int) member);
 	return SIFT_STATUS_OK;
 }
 

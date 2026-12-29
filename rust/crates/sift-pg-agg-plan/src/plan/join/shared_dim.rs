@@ -7,7 +7,7 @@ use crate::plan::host::join as join_host;
 use crate::plan::join::pg::u64_p;
 use crate::plan::join::pg::{
     ExprCbHeader, bms_add, bms_free, bms_is_subset, list_append, list_concat_copy, list_len,
-    list_make_ptrs, list_nth, pg_call, pg_call_ret, pg_copy_object, pg_node_tag, pg_node_to_string,
+    list_make_ptrs, list_nth, pg_call_ret, pg_copy_object, pg_node_tag, pg_node_to_string,
     pg_var_info,
 };
 use crate::plan::star::exec::sift_star_dim_view;
@@ -759,181 +759,174 @@ fn preserves_dim(mode: u32) -> bool {
         SAGG_J_RIGHT_EQUI | SAGG_J_FULL_EQUI | SAGG_J_RANGE_RIGHT | SAGG_J_RIGHT_ANTI
     )
 }
-pub extern "C" fn sift_agg_shared_dim_open(
+pub fn sift_agg_shared_dim_open(
     ps_ptr: *const sift_abi::handles::PlanState,
     xd_ptr: *const CSiftAggXDim,
     sh_ptr: *const CSiftStarShape,
     dim_out: *mut CSiftStarDim,
     hit_out: *mut bool,
-) -> *mut CSiftAggSharedDim {
+) -> Result<*mut CSiftAggSharedDim, SiftError> {
     unsafe {
-        pg_call_ret(ptr::null_mut(), || {
-            guard::write_opt(hit_out, false);
-            if ps_ptr.is_null() || xd_ptr.is_null() || sh_ptr.is_null() || dim_out.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            let (xd, sh) = (&*xd_ptr, &*sh_ptr);
-            let ps = ps_ptr.cast_mut();
-            let ps82 = join_host::structs::tail::plan_state(ps.cast())?;
-            let plan = ps82[1] as usize as *mut sift_abi::PgNode;
-            let estate = ps82[2];
-            let p79 = join_host::structs::tail::plan_children(plan)?;
-            let ps_sub = join_host::structs::tail::state_exprs(ps.cast(), 0)?[0];
-            if preserves_dim(sh.mode) || p79[1] != 0 || !ps_sub.is_null() {
-                return Ok(ptr::null_mut());
-            }
-            let tl = join_host::structs::tail::plan(plan)?[1] as usize as *mut sift_abi::PgNode;
-            let mut lists = [0u64; 2];
-            let mut base_ps = ptr::null_mut::<sift_abi::PgNode>();
-            let slices: [&[i16]; 2] = [
-                &xd.kcol[..xd.nkeys.max(0) as usize],
-                &xd.pcol[..xd.npay.max(0) as usize],
-            ];
-            for (s, cols) in slices.iter().enumerate() {
-                for &col in *cols {
-                    let te = list_nth(tl.cast(), (col - 1) as usize)?.cast::<c_void>();
-                    let expr =
-                        join_host::structs::target(te.cast())?[0] as usize as *mut sift_abi::PgNode;
-                    let (re, b) = resolve_subquery(ps.cast(), expr)?;
-                    if re.is_null() || (!base_ps.is_null() && b != base_ps.cast()) {
-                        return Ok(ptr::null_mut());
-                    }
-                    base_ps = b.cast();
-                    lists[s] = list_append(lists[s], u64_p(re))?;
+        guard::write_opt(hit_out, false);
+        if ps_ptr.is_null() || xd_ptr.is_null() || sh_ptr.is_null() || dim_out.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let (xd, sh) = (&*xd_ptr, &*sh_ptr);
+        let ps = ps_ptr.cast_mut();
+        let ps82 = join_host::structs::tail::plan_state(ps.cast())?;
+        let plan = ps82[1] as usize as *mut sift_abi::PgNode;
+        let estate = ps82[2];
+        let p79 = join_host::structs::tail::plan_children(plan)?;
+        let ps_sub = join_host::structs::tail::state_exprs(ps.cast(), 0)?[0];
+        if preserves_dim(sh.mode) || p79[1] != 0 || !ps_sub.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let tl = join_host::structs::tail::plan(plan)?[1] as usize as *mut sift_abi::PgNode;
+        let mut lists = [0u64; 2];
+        let mut base_ps = ptr::null_mut::<sift_abi::PgNode>();
+        let slices: [&[i16]; 2] = [
+            &xd.kcol[..xd.nkeys.max(0) as usize],
+            &xd.pcol[..xd.npay.max(0) as usize],
+        ];
+        for (s, cols) in slices.iter().enumerate() {
+            for &col in *cols {
+                let te = list_nth(tl.cast(), (col - 1) as usize)?.cast::<c_void>();
+                let expr =
+                    join_host::structs::target(te.cast())?[0] as usize as *mut sift_abi::PgNode;
+                let (re, b) = resolve_subquery(ps.cast(), expr)?;
+                if re.is_null() || (!base_ps.is_null() && b != base_ps.cast()) {
+                    return Ok(ptr::null_mut());
                 }
-            }
-            if base_ps.is_null() {
-                let (_, b) = resolve_subquery(ps.cast(), ptr::null_mut())?;
                 base_ps = b.cast();
+                lists[s] = list_append(lists[s], u64_p(re))?;
             }
-            if base_ps.is_null() {
+        }
+        if base_ps.is_null() {
+            let (_, b) = resolve_subquery(ps.cast(), ptr::null_mut())?;
+            base_ps = b.cast();
+        }
+        if base_ps.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        let base82 = join_host::structs::tail::plan_state(base_ps.cast())?;
+        let is_nl = ((base82[0] >> 17) & 1) != 0;
+        let (relid, sig_opt, qual, key, pay) = if is_nl {
+            let Some((k, p, sig)) = nestloop_open(base_ps.cast(), lists[0], lists[1])? else {
                 return Ok(ptr::null_mut());
-            }
-            let base82 = join_host::structs::tail::plan_state(base_ps.cast())?;
-            let is_nl = ((base82[0] >> 17) & 1) != 0;
-            let (relid, sig_opt, qual, key, pay) = if is_nl {
-                let Some((k, p, sig)) = nestloop_open(base_ps.cast(), lists[0], lists[1])? else {
-                    return Ok(ptr::null_mut());
-                };
-                (
-                    0u32,
-                    Some(sig),
-                    0u64,
-                    k,
-                    p as usize as *mut sift_abi::PgNode,
-                )
-            } else {
-                let bplan = base82[1] as usize as *mut sift_abi::PgNode;
-                let bptag = (join_host::structs::tail::plan(bplan)?[0] & 0xffff) as u32;
-                let bp79 = join_host::structs::tail::plan_children(bplan)?;
-                if p79[2] != 0 || bp79[1] != 0 || bptag == 3 {
-                    return Ok(ptr::null_mut());
-                }
-                let (mut conds, mut pred) = (0u64, 0u64);
-                if join_host::ext::plan_scan_quals(
-                    base_ps.cast(),
-                    (&raw mut conds).cast(),
-                    (&raw mut pred).cast(),
-                )? == 0
-                {
-                    return Ok(ptr::null_mut());
-                }
-                let rti = join_host::structs::tail::scan(bplan)?[1] as u32;
-                let mut rn =
-                    RewriteCtx::new(0, rti, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
-                let q = list_concat_copy(rewrite_expr(conds, &mut rn)?, pred)?;
-                let k = rewrite_expr(lists[0], &mut rn)?;
-                let p = rewrite_expr(lists[1], &mut rn)?;
-                let rid = join_host::structs::tail::executor(
-                    estate as usize as *mut sift_abi::PgNode,
-                    u64::from(rti),
-                )?[3] as u32;
-                let triple = list_make_ptrs(&[q, k, p])?;
-                if !rn.ok || rid == 0 || join_host::ext::session_dependent(triple)? != 0 {
-                    return Ok(ptr::null_mut());
-                }
-                (rid, None, q, k, p as usize as *mut sift_abi::PgNode)
             };
-            let qual_s = pg_node_to_string(qual)?;
-            let key_s = pg_node_to_string(key)?;
-            let npay = list_len(pay.cast())?.min(SHARED_DIM_MAX_PAY);
-            let mut pay_owned: Vec<String> = Vec::with_capacity(npay);
-            for i in 0..npay {
-                pay_owned.push(pg_node_to_string(u64_p(list_nth(pay.cast(), i)?))?);
-            }
-            let pay_refs: Vec<&str> = pay_owned.iter().map(String::as_str).collect();
-            let shape = shape_from_c(sh);
-            let (mut out_id, mut is_hit) = (0u64, false);
-            SHARED_DIMS.with(|cell| {
-                let mut store = cell.borrow_mut();
-                match store.cache.open(
-                    estate as usize,
-                    relid,
-                    sig_opt.as_deref(),
-                    &qual_s,
-                    &key_s,
-                    &pay_refs,
-                    shape,
-                ) {
-                    SharedDimOpenResult::NotShareable => {}
-                    SharedDimOpenResult::Hit { id, pay_of } => {
-                        if let Some(src_dim) = store.get_dim(id) {
-                            sift_star_dim_view(dim_out, src_dim, sh_ptr, pay_of.as_ptr());
-                            is_hit = true;
-                        }
-                    }
-                    SharedDimOpenResult::Miss { id } => {
-                        out_id = id;
-                    }
-                }
-            });
-            guard::write_opt(hit_out, is_hit);
-            if out_id == 0 {
+            (
+                0u32,
+                Some(sig),
+                0u64,
+                k,
+                p as usize as *mut sift_abi::PgNode,
+            )
+        } else {
+            let bplan = base82[1] as usize as *mut sift_abi::PgNode;
+            let bptag = (join_host::structs::tail::plan(bplan)?[0] & 0xffff) as u32;
+            let bp79 = join_host::structs::tail::plan_children(bplan)?;
+            if p79[2] != 0 || bp79[1] != 0 || bptag == 3 {
                 return Ok(ptr::null_mut());
             }
-            let qcx =
-                join_host::structs::tail::executor(estate as usize as *mut sift_abi::PgNode, 0)?[0]
-                    as usize as *mut sift_abi::PgNode;
-            let cx = join_host::create_context(
-                qcx,
-                c"sift agg shared dimension".as_ptr().cast_mut().cast(),
-            )?
-            .cast::<c_void>();
-            let h_ptr = join_host::context_zero(cx.cast(), size_of::<CSiftAggSharedDim>() as u64)?;
+            let (mut conds, mut pred) = (0u64, 0u64);
+            if join_host::ext::plan_scan_quals(
+                base_ps.cast(),
+                (&raw mut conds).cast(),
+                (&raw mut pred).cast(),
+            )? == 0
             {
-                let h = &mut *h_ptr.cast::<CSiftAggSharedDim>();
-                h.id = out_id;
-                h.cx = u64_p(cx);
+                return Ok(ptr::null_mut());
             }
-            join_host::complex::tail::release_join_on_reset(cx.cast(), h_ptr)?;
-            Ok(h_ptr.cast())
-        })
+            let rti = join_host::structs::tail::scan(bplan)?[1] as u32;
+            let mut rn = RewriteCtx::new(0, rti, ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+            let q = list_concat_copy(rewrite_expr(conds, &mut rn)?, pred)?;
+            let k = rewrite_expr(lists[0], &mut rn)?;
+            let p = rewrite_expr(lists[1], &mut rn)?;
+            let rid = join_host::structs::tail::executor(
+                estate as usize as *mut sift_abi::PgNode,
+                u64::from(rti),
+            )?[3] as u32;
+            let triple = list_make_ptrs(&[q, k, p])?;
+            if !rn.ok || rid == 0 || join_host::ext::session_dependent(triple)? != 0 {
+                return Ok(ptr::null_mut());
+            }
+            (rid, None, q, k, p as usize as *mut sift_abi::PgNode)
+        };
+        let qual_s = pg_node_to_string(qual)?;
+        let key_s = pg_node_to_string(key)?;
+        let npay = list_len(pay.cast())?.min(SHARED_DIM_MAX_PAY);
+        let mut pay_owned: Vec<String> = Vec::with_capacity(npay);
+        for i in 0..npay {
+            pay_owned.push(pg_node_to_string(u64_p(list_nth(pay.cast(), i)?))?);
+        }
+        let pay_refs: Vec<&str> = pay_owned.iter().map(String::as_str).collect();
+        let shape = shape_from_c(sh);
+        let (mut out_id, mut is_hit) = (0u64, false);
+        SHARED_DIMS.with(|cell| {
+            let mut store = cell.borrow_mut();
+            match store.cache.open(
+                estate as usize,
+                relid,
+                sig_opt.as_deref(),
+                &qual_s,
+                &key_s,
+                &pay_refs,
+                shape,
+            ) {
+                SharedDimOpenResult::NotShareable => {}
+                SharedDimOpenResult::Hit { id, pay_of } => {
+                    if let Some(src_dim) = store.get_dim(id) {
+                        sift_star_dim_view(dim_out, src_dim, sh_ptr, pay_of.as_ptr());
+                        is_hit = true;
+                    }
+                }
+                SharedDimOpenResult::Miss { id } => {
+                    out_id = id;
+                }
+            }
+        });
+        guard::write_opt(hit_out, is_hit);
+        if out_id == 0 {
+            return Ok(ptr::null_mut());
+        }
+        let qcx = join_host::structs::tail::executor(estate as usize as *mut sift_abi::PgNode, 0)?
+            [0] as usize as *mut sift_abi::PgNode;
+        let cx = join_host::create_context(
+            qcx,
+            c"sift agg shared dimension".as_ptr().cast_mut().cast(),
+        )?
+        .cast::<c_void>();
+        let h_ptr = join_host::context_zero(cx.cast(), size_of::<CSiftAggSharedDim>() as u64)?;
+        {
+            let h = &mut *h_ptr.cast::<CSiftAggSharedDim>();
+            h.id = out_id;
+            h.cx = u64_p(cx);
+        }
+        join_host::complex::tail::release_join_on_reset(cx.cast(), h_ptr)?;
+        Ok(h_ptr.cast())
     }
 }
-pub extern "C" fn sift_agg_shared_dim_cx(h: *const CSiftAggSharedDim) -> *mut sift_abi::HostMemCtx {
+pub fn sift_agg_shared_dim_cx(h: *const CSiftAggSharedDim) -> *mut sift_abi::HostMemCtx {
     if h.is_null() {
         return ptr::null_mut();
     }
     unsafe { ((*h).cx as usize as *mut sift_abi::PgNode).cast() }
 }
-pub extern "C" fn sift_agg_shared_dim_publish(h: *mut CSiftAggSharedDim, dim: *const CSiftStarDim) {
-    pg_call(|| {
-        if h.is_null() || dim.is_null() {
-            return Ok(());
-        }
-        let (id, d) = unsafe { ((*h).id, *dim) };
-        if id != 0 {
-            SHARED_DIMS.with(|cell| {
-                let mut store = cell.borrow_mut();
-                if store.cache.publish(id, d.bytes) {
-                    store.set_dim(id, d);
-                }
-            });
-        }
-        Ok(())
-    });
+pub fn sift_agg_shared_dim_publish(h: *mut CSiftAggSharedDim, dim: *const CSiftStarDim) {
+    if h.is_null() || dim.is_null() {
+        return;
+    }
+    let (id, d) = unsafe { ((*h).id, *dim) };
+    if id != 0 {
+        SHARED_DIMS.with(|cell| {
+            let mut store = cell.borrow_mut();
+            if store.cache.publish(id, d.bytes) {
+                store.set_dim(id, d);
+            }
+        });
+    }
 }
-pub extern "C" fn sift_agg_shared_dim_abort(h: *mut CSiftAggSharedDim) {
+pub fn sift_agg_shared_dim_abort(h: *mut CSiftAggSharedDim) {
     unsafe {
         if h.is_null() {
             return;

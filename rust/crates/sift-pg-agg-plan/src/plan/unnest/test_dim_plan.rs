@@ -255,13 +255,12 @@ unsafe fn test_dim_outer_ok(
                 }
                 attno = vn.i32s[1];
             }
-            let mut ar = requests::AttributeLayout::default();
-            ar.u32s[0] = rte_node.u32s[0];
-            ar.i32s[0] = attno;
-            let coll = ar.execute()?.u32s[1];
-            let mut eqr = requests::TypeCache::default();
-            eqr.u32s[0] = mxd.ktype[k];
-            let eq_opr = eqr.execute(15)?.u64s[0] as u32;
+            let coll = crate::plan::host::pg::attribute_layout(
+                u64::from(rte_node.u32s[0]),
+                i64::from(attno),
+            )?
+            .collation as u32;
+            let eq_opr = crate::plan::host::pg::type_cache(u64::from(mxd.ktype[k]), 1)?.eq as u32;
             if eq_opr == 0 {
                 return Ok(false);
             }

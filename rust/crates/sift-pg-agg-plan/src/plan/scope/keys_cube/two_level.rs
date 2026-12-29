@@ -142,7 +142,12 @@ fn compile_lc_pred_on(
         }
     }
     with_lc_host(|h| {
-        sift_vec::scope_plan::cube_dim_engine::run_compile_lc_pred_pub(h, ptr_addr(p), pred, is_where)
+        sift_vec::scope_plan::cube_dim_engine::run_compile_lc_pred_pub(
+            h,
+            ptr_addr(p),
+            pred,
+            is_where,
+        )
     })
 }
 
@@ -651,9 +656,8 @@ unsafe fn try_two_level_pair(
                 continue;
             }
             let _ = crate::plan::pb::scope::scope_open_rs((&raw mut cand).cast());
-            let nscopes =
-                crate::plan::host::scope::summary::scope_count((&raw mut cand).cast()).unwrap_or(0)
-                    as i32;
+            let nscopes = crate::plan::host::scope::summary::scope_count((&raw mut cand).cast())
+                .unwrap_or(0) as i32;
             let mut matched_ok = false;
             for ord in 0..nscopes {
                 reset_plan_spec(&mut cand, ord);
@@ -725,11 +729,7 @@ unsafe fn try_two_level_pair(
                         grp_ok = false;
                         break;
                     };
-                    sift_rs_scope_plan_add_col(
-                        &mut cand,
-                        gexpr,
-                        scope_col_slot(KIND_LC_STR, slot),
-                    );
+                    sift_rs_scope_plan_add_col(&mut cand, gexpr, scope_col_slot(KIND_LC_STR, slot));
                     outer_mask |= 1u8 << sidx;
                 }
                 let mut where_mask = 0u8;

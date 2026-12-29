@@ -200,15 +200,10 @@ pub fn join_op_ok(
     if get_opcode(opno)? == 0 {
         return Ok(false);
     }
-    let mut ar = requests::ArrayType::default();
-    ar.u32s[0] = lk_type;
-    if ar.execute()?.u64s[0] == 0 {
+    if crate::plan::host::pg::type_array(lk_type)? == 0 {
         return Ok(false);
     }
-    let mut mr = requests::JoinSupport::default();
-    mr.u32s[0] = opno;
-    mr.u32s[1] = fn_type;
-    if mr.execute()?.u64s[0] == 0 {
+    if (crate::plan::host::pg::join_support(u64::from(opno), u64::from(fn_type))?.flags & 2) == 0 {
         return Ok(false);
     }
     let mut sr = requests::PlanInput::default();
@@ -231,9 +226,7 @@ pub fn fn_rte_ok(rte_ptr: *const sift_abi::PgNode) -> Result<bool, SiftError> {
         return Ok(false);
     }
     let arg = list_nth(fe.ptrs[0].cast(), 0)?;
-    let mut sr = requests::Sublinks::default();
-    sr.arg0 = arg;
-    if sr.execute()?.u64s[0] != 0 || safety_flag(4, arg, ptr::null(), 1)? {
+    if crate::plan::host::pg::ast_sublink(arg)? != 0 || safety_flag(4, arg, ptr::null(), 1)? {
         return Ok(false);
     }
     bms_is_empty(pull_varnos_of_level(ptr::null_mut(), arg.cast(), 0)?.cast())
@@ -326,14 +319,10 @@ fn run_strip_nulling(
     Ok(out.cast())
 }
 pub fn op_strict(opno: u32) -> Result<bool, SiftError> {
-    let mut r = requests::OperatorInfo::default();
-    r.u32s[0] = opno;
-    Ok(r.execute(11)?.u64s[0] != 0)
+    Ok(crate::plan::host::pg::operator_info(u64::from(opno))?.strict != 0)
 }
 fn func_strict(fnid: u32) -> Result<bool, SiftError> {
-    let mut r = requests::FunctionInfo::default();
-    r.u32s[0] = fnid;
-    Ok(r.execute(12)?.u64s[0] != 0)
+    Ok(crate::plan::host::pg::function_info(u64::from(fnid))?.strict != 0)
 }
 fn clause_null_on_rel(expr: *const sift_abi::PgNode, lk_rti: u32) -> Result<bool, SiftError> {
     if expr.is_null() {
@@ -461,11 +450,7 @@ fn remap_lk_node(
     lk_rti: u32,
     sn: &mut StripNullingCtx,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut c = requests::ChangeVars::default();
-    c.arg0 = node.cast();
-    c.u32s[0] = lk_rti;
-    c.u32s[1] = 1;
-    c.execute()?;
+    crate::plan::host::pg::ast_change_vars(node.cast(), u64::from(lk_rti), 1, 0)?;
     run_strip_nulling(node.cast(), sn)
 }
 fn build_array_saop(
@@ -501,16 +486,12 @@ fn build_array_saop(
     let perms = if perm_idx == 0 {
         ptr::null_mut()
     } else {
-        let mut pr = requests::Permissions::default();
-        pr.arg0 = sub_rteperminfos.cast();
-        pr.arg1 = lk_rte.cast();
-        list_make1(pg_copy(pr.execute()?.arg0)?)?
+        list_make1(pg_copy(crate::plan::host::pg::ast_permissions(
+            sub_rteperminfos.cast(),
+            lk_rte.cast(),
+        )?)?)?
     };
-    let mut ter = requests::TargetEntry::default();
-    ter.arg0 = target;
-    ter.i32s[0] = 1;
-    ter.arg1 = c"k".as_ptr().cast_mut().cast();
-    let te = ter.execute()?.arg0;
+    let te = crate::plan::host::pg::target_entry(target, 1, c"k".as_ptr().cast_mut().cast(), 0, 0)?;
     let mut qr = requests::PlanAction::default();
     qr.arg0 = lk_copy;
     qr.arg1 = perms;
@@ -525,11 +506,9 @@ fn match_join_eq(
     lk_rti: u32,
 ) -> Result<Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, u32, u32)>, SiftError> {
     let op = node_inspect(c.cast())?;
-    let mut sr = requests::Sublinks::default();
-    sr.arg0 = c.cast();
     if op.tag != TAG_OPEXPR
         || list_len(op.ptrs[0].cast())? != 2
-        || sr.execute()?.u64s[0] != 0
+        || crate::plan::host::pg::ast_sublink(c.cast())? != 0
         || safety_flag(4, c.cast(), ptr::null(), 0)?
         || !safety_flag(1, c.cast(), ptr::null(), 0)?
     {
@@ -673,9 +652,7 @@ pub fn try_rewrite_join(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut eq_match: Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, u32, u32)> = None;
     for i in 0..list_len(all_quals.cast())? {
         let c = list_nth(all_quals.cast(), i)?;
-        let mut sr = requests::Sublinks::default();
-        sr.arg0 = c;
-        if sr.execute()?.u64s[0] != 0 {
+        if crate::plan::host::pg::ast_sublink(c)? != 0 {
             return Ok(false);
         }
         let (mut has_fn, mut has_lk, mut has_join) = (false, false, false);
@@ -742,10 +719,10 @@ pub fn try_rewrite_join(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         lk_quals.cast(),
     )?;
     elem_quals = run_strip_nulling(elem_quals, &mut sn)?;
-    let mut fe_req = requests::FromExpression::default();
-    fe_req.arg0 = list_make1(fn_rtr)?;
-    fe_req.arg1 = make_ands_explicit(lappend(elem_quals, saop.cast())?.cast())?.cast();
-    let new_jt = fe_req.execute()?.arg0;
+    let new_jt = crate::plan::host::pg::from_expr(
+        list_make1(fn_rtr)?,
+        make_ands_explicit(lappend(elem_quals, saop.cast())?.cast())?.cast(),
+    )?;
     let mut lkr = requests::EditNode::default();
     lkr.i32s[0] = 9;
     lkr.i32s[1] = 1;
@@ -763,10 +740,7 @@ pub fn try_rewrite_join(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
         jrr.execute(36)?;
     }
     let c1 = make_const(INT4OID, -1, 0, 4, 1, false, true)?;
-    let mut ter = requests::TargetEntry::default();
-    ter.arg0 = c1;
-    ter.i32s[0] = 1;
-    let te = ter.execute()?.arg0;
+    let te = crate::plan::host::pg::target_entry(c1, 1, ptr::null_mut(), 0, 0)?;
     let mut qr = requests::EditNode::default();
     qr.i32s[0] = 8;
     qr.i32s[1] = 1 | 2 | 4;

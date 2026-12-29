@@ -256,22 +256,23 @@ fn handle_chunk_scan(
             } else {
                 18
             });
-            invoke::u64_ptr_ptr_ptr_bool_ptr_ptr(
-                sift_hybrid_agg_b as *mut PgNode,
+            hybrid_b_loop(
                 p1.cast(),
+                0,
                 nxt,
                 p0.cast(),
-                u64::from(a.size != 0),
+                a.size != 0,
                 s1_cb(19),
                 p0.cast(),
             )?;
         }
         _ => {
-            invoke::ptr_ptr_ptr_ptr_ptr_ptr(
-                sift_hybrid_agg_b_pages as *mut PgNode,
+            hybrid_b_loop(
                 p1.cast(),
+                1,
                 s1_cb(20),
                 p0.cast(),
+                false,
                 s1_cb(19),
                 p0.cast(),
             )?;

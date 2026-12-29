@@ -24,13 +24,12 @@ use crate::plan::bridge::shells::{
     sift_star_dim_finish, sift_star_dim_free, sift_star_intersect_empty, sift_star_intersect_pushes,
 };
 use crate::plan::bridge::shells_spill::{
-    sift_star_radix_fit, sift_star_radix_free, sift_star_radix_load, sift_star_radix_new,
-    sift_star_radix_put, sift_star_radix_spill_dim, sift_star_radix_stream_nulls,
+    sift_star_radix_free, sift_star_radix_new, sift_star_radix_stream_nulls,
 };
 use crate::plan::dim::cache::sift_dimcache_stamped;
 use crate::plan::dim::keyed_open::{sift_dimcache_keyed_close, sift_dimcache_keyed_open};
 use crate::plan::dim::plan::{
-    sift_dimcache_find, sift_dimcache_keep, sift_dimcache_read_cx, sift_dimcache_try,
+    dimcache_read_cx_res, sift_dimcache_find, sift_dimcache_keep, sift_dimcache_try,
 };
 use crate::plan::expr::lower::{
     sift_agg_input_add_value, sift_agg_input_bind, sift_agg_input_init_rel,
@@ -48,8 +47,8 @@ use crate::plan::join::shared_dim::{
     sift_agg_shared_dim_publish,
 };
 use crate::plan::order::osa::{
-    agg_mode_finish, agg_mode_free, agg_mode_new, agg_mode_take, agg_osa_hold, agg_osa_put,
-    agg_osa_release, agg_osa_take,
+    agg_mode_finish, agg_mode_new, agg_osa_hold, agg_osa_put, agg_osa_release, agg_osa_take,
+    mode_free_res, mode_take_count_res,
 };
 use crate::plan::pb::exports::join::{
     sift_star_lazy_match_const_col, sift_star_lazy_match_index_keys_at,
@@ -57,6 +56,10 @@ use crate::plan::pb::exports::join::{
 };
 use crate::plan::scope::scan_shell::{sift_star_read_of, sift_star_shape_of, sift_star_take_row};
 use crate::plan::star::exec::{sift_star_dim_add, sift_star_dim_add_key};
+use crate::plan::star::radix::{
+    sift_rs_star_radix_fit, sift_rs_star_radix_load, sift_rs_star_radix_put,
+    sift_rs_star_radix_spill_dim,
+};
 use core::ffi::{CStr, c_void};
 use sift_host::SiftError;
 pub fn fake_agg_state(a0: *mut PgNode) -> Result<u64, SiftError> {
@@ -110,7 +113,12 @@ pub fn set_current_set(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError
     Ok(())
 }
 pub fn mode_take(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Result<u64, SiftError> {
-    invoke::bool_ptr_u32_u64(agg_mode_take as *mut PgNode, a0, (a1) as usize as u64, a2)
+    Ok(u64::from(mode_take_count_res(
+        a0,
+        (a1 as usize as u64) as u32,
+        a2 as usize,
+        1,
+    )?))
 }
 pub fn aggregate_properties(a0: *mut PgNode) -> Result<(u64, u64, u64, u64), SiftError> {
     let mut out = [0u64; 4];
@@ -181,23 +189,17 @@ pub fn next_set_state(
     Ok((out[0], out[1]))
 }
 pub fn mode_finish(a0: *mut PgNode, a1: *mut PgNode, a2: u64, a3: u64) -> Result<(), SiftError> {
-    invoke::void_ptr_ptr_ptr_u32(
-        agg_mode_finish as *mut PgNode,
-        a0,
-        a1,
-        a2 as usize as *mut PgNode,
-        a3,
-    )?;
-    Ok(())
+    unsafe { agg_mode_finish(a0.cast(), a1.cast(), a2 as usize as *mut _, a3 as u32) }
 }
 pub fn osa_put(a1: *mut PgNode, a2: u64, a3: u64, a4: u64) -> Result<u64, SiftError> {
-    invoke::bool_ptr_u32_ptr_ptr(
-        agg_osa_put as *mut PgNode,
-        a1,
-        a2,
-        a3 as usize as *mut PgNode,
-        a4 as usize as *mut PgNode,
-    )
+    Ok(u64::from(unsafe {
+        agg_osa_put(
+            a1.cast(),
+            a2 as u32,
+            a3 as usize as *mut _,
+            a4 as usize as *mut _,
+        )
+    }?))
 }
 pub fn osa_hold(a0: *mut PgNode, a1: *mut PgNode) -> Result<(), SiftError> {
     invoke::void_ptr_ptr(agg_osa_hold as *mut PgNode, a0, a1)?;
@@ -217,7 +219,7 @@ pub fn copy_transition_value(a0: *mut PgNode, a1: *mut PgNode, a2: u64) -> Resul
 pub fn reset_mode_table(a0: *mut PgNode) -> Result<(), SiftError> {
     let md = fd_ptr(a0, FD_AGGGENAGG_MODE);
     if !md.is_null() {
-        invoke::void_ptr(agg_mode_free as *mut PgNode, md)?;
+        mode_free_res(md.cast());
     }
     fd_set_ptr(a0, FD_AGGGENAGG_SORT, ptr::null_mut::<PgNode>());
     fd_set_ptr(a0, FD_AGGGENAGG_MODE, ptr::null_mut::<PgNode>());
@@ -230,13 +232,8 @@ pub fn open_mode_table(
     a3: u64,
 ) -> Result<(), SiftError> {
     fd_set_ptr(a0, FD_AGGGENAGG_SORT, a1);
-    let md = invoke::ptr_ptr_ptr_int(
-        agg_mode_new as *mut PgNode,
-        a0,
-        a2 as usize as *mut PgNode,
-        a3,
-    )?;
-    fd_set_ptr(a0, FD_AGGGENAGG_MODE, md);
+    let md = unsafe { agg_mode_new(a0.cast(), a2 as usize as *mut _, a3 as i32) }?;
+    fd_set_ptr(a0, FD_AGGGENAGG_MODE, md.cast::<PgNode>());
     Ok(())
 }
 pub fn set_transition_argument(
@@ -363,15 +360,14 @@ pub fn take_ordered_state(
     a2: u64,
     a3: u64,
 ) -> Result<u64, SiftError> {
-    let value: Result<*mut PgNode, SiftError> = invoke::ptr_ptr_ptr_ptr_ptr(
-        agg_osa_take as *mut PgNode,
-        a0,
-        a1,
-        a2 as usize as *mut PgNode,
-        a3 as usize as *mut PgNode,
-    )
-    .map(|value| value);
-    Ok(value? as usize as u64)
+    Ok(unsafe {
+        agg_osa_take(
+            a0.cast(),
+            a1.cast(),
+            a2 as usize as *mut _,
+            a3 as usize as *const _,
+        )
+    }? as usize as u64)
 }
 pub fn deserialize_state(
     a0: *mut PgNode,

@@ -426,7 +426,7 @@ pub fn source_enter(a: *mut sift_abi::PgNode, b: u64, value0: u64) -> Result<u64
     Ok(0)
 }
 pub fn asof_close(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    invoke::void_ptr(sift_asof_close as *mut sift_abi::PgNode, a)?;
+    unsafe { sift_asof_close(a.cast()) };
     Ok(0)
 }
 pub fn source_rescan(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
@@ -448,6 +448,32 @@ pub fn input_init_info(
     invoke::void_ptr_ptr(sift_agg_input_init_info as *mut sift_abi::PgNode, a, b)?;
     Ok(0)
 }
+fn gjoin_feed(
+    a: *mut sift_abi::PgNode,
+    b: *mut sift_abi::PgNode,
+    klen: u64,
+    key_null: u64,
+    pay: *mut sift_abi::PgNode,
+    plen: u32,
+    is_probe: bool,
+) -> Result<u64, SiftError> {
+    let f = if is_probe {
+        sift_rs_gjoin_probe
+    } else {
+        sift_rs_gjoin_build
+    };
+    unsafe {
+        f(
+            (*a.cast::<CSiftGraceJoin>()).rs,
+            b.cast(),
+            klen as u32,
+            key_null != 0,
+            pay.cast(),
+            plen,
+        )?
+    };
+    Ok(0)
+}
 pub fn gjoin_build(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
@@ -456,31 +482,30 @@ pub fn gjoin_build(
     value2: *mut sift_abi::PgNode,
     value3: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    invoke::void_ptr_ptr_u32_bool_ptr_u32(
-        sift_gjoin_build as *mut sift_abi::PgNode,
+    gjoin_feed(
         a,
         b,
         value0,
         value1,
         value2,
-        (value3) as usize as u64,
-    )?;
-    Ok(0)
+        (value3 as usize as u64) as u32,
+        false,
+    )
 }
 pub fn set_join_filter(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
     let cb = join_cb(2)?;
-    invoke::void_ptr_ptr_ptr(sift_gjoin_set_filter as *mut sift_abi::PgNode, a, cb, b)?;
+    unsafe { sift_gjoin_set_filter(a.cast(), cb, b) };
     Ok(0)
 }
 pub fn gjoin_build_done(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    invoke::void_ptr(sift_gjoin_build_done as *mut sift_abi::PgNode, a)?;
+    unsafe { sift_rs_gjoin_build_done((*a.cast::<CSiftGraceJoin>()).rs) }?;
     Ok(0)
 }
 pub fn gjoin_free(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    invoke::void_ptr(sift_gjoin_free as *mut sift_abi::PgNode, a)?;
+    unsafe { sift_gjoin_free(a.cast()) };
     Ok(0)
 }
 pub fn gjoin_probe(
@@ -491,16 +516,15 @@ pub fn gjoin_probe(
     value2: *mut sift_abi::PgNode,
     value3: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    invoke::void_ptr_ptr_u32_bool_ptr_u32(
-        sift_gjoin_probe as *mut sift_abi::PgNode,
+    gjoin_feed(
         a,
         b,
         value0,
         value1,
         value2,
-        (value3) as usize as u64,
-    )?;
-    Ok(0)
+        (value3 as usize as u64) as u32,
+        true,
+    )
 }
 pub fn source(
     a: *mut sift_abi::PgNode,
@@ -534,40 +558,38 @@ pub fn source(
             host_op!(ap, join_exec, u = [15], p = [a])?;
         }
         5 => {
-            invoke::void_ptr(sift_asof_close as *mut sift_abi::PgNode, a)?;
+            unsafe { sift_asof_close(a.cast()) };
         }
         6 => {
             let cb = join_cb(2)?;
-            invoke::void_ptr_ptr_ptr(sift_gjoin_set_filter as *mut sift_abi::PgNode, a, cb, b)?;
+            unsafe { sift_gjoin_set_filter(a.cast(), cb, b) };
         }
-        7 => {
-            invoke::void_ptr_ptr_u32_bool_ptr_u32(
-                sift_gjoin_build as *mut sift_abi::PgNode,
-                a,
-                b,
-                g(0),
-                g(1),
-                g(2) as usize as *mut sift_abi::PgNode,
-                g(3),
+        7 => unsafe {
+            sift_rs_gjoin_build(
+                (*a.cast::<CSiftGraceJoin>()).rs,
+                b.cast(),
+                g(0) as u32,
+                g(1) != 0,
+                g(2) as usize as *const u8,
+                g(3) as u32,
             )?;
-        }
-        8 => {
-            invoke::void_ptr(sift_gjoin_build_done as *mut sift_abi::PgNode, a)?;
-        }
-        9 => {
-            invoke::void_ptr_ptr_u32_bool_ptr_u32(
-                sift_gjoin_probe as *mut sift_abi::PgNode,
-                a,
-                b,
-                g(0),
-                g(1),
-                g(2) as usize as *mut sift_abi::PgNode,
-                g(3),
+        },
+        8 => unsafe {
+            sift_rs_gjoin_build_done((*a.cast::<CSiftGraceJoin>()).rs)?;
+        },
+        9 => unsafe {
+            sift_rs_gjoin_probe(
+                (*a.cast::<CSiftGraceJoin>()).rs,
+                b.cast(),
+                g(0) as u32,
+                g(1) != 0,
+                g(2) as usize as *const u8,
+                g(3) as u32,
             )?;
-        }
-        _ => {
-            invoke::void_ptr(sift_gjoin_free as *mut sift_abi::PgNode, a)?;
-        }
+        },
+        _ => unsafe {
+            sift_gjoin_free(a.cast());
+        },
     };
     Ok(out)
 }
@@ -600,15 +622,7 @@ pub fn run_parallel_build(
     value2: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
     let cb = join_cb(3)?;
-    invoke::void_ptr_ptr_ptr_ptr_ptr_ptr(
-        sift_jpar_run_build as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-        cb,
-        value1,
-        value2,
-    )?;
+    unsafe { sift_jpar_run_build(a, b.cast(), value0, cb, value1, value2.cast()) }?;
     Ok(0)
 }
 pub fn jpar_record_stats(
@@ -616,34 +630,29 @@ pub fn jpar_record_stats(
     b: *mut sift_abi::PgNode,
     value0: u64,
 ) -> Result<u64, SiftError> {
-    invoke::void_ptr_ptr_bool(
-        sift_jpar_record_stats as *mut sift_abi::PgNode,
-        a,
-        b,
-        value0,
-    )?;
+    unsafe { sift_jpar_record_stats(a, b.cast(), value0 != 0) };
     Ok(0)
 }
 pub fn jpar_read_stats(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    invoke::void_ptr_ptr(sift_jpar_read_stats as *mut sift_abi::PgNode, a, b)?;
+    unsafe { sift_jpar_read_stats(a, b.cast()) };
     Ok(0)
 }
 pub fn jpar_dsm_init(a: *mut sift_abi::PgNode, b: u64, value0: u64) -> Result<u64, SiftError> {
-    invoke::void_ptr_u64_int(sift_jpar_dsm_init as *mut sift_abi::PgNode, a, b, value0)?;
+    unsafe { sift_jpar_dsm_init(a, b, value0 as i32) };
     Ok(0)
 }
 pub fn jpar_dsm_reinit(a: *mut sift_abi::PgNode) -> Result<u64, SiftError> {
-    invoke::void_ptr(sift_jpar_dsm_reinit as *mut sift_abi::PgNode, a)?;
+    unsafe { sift_jpar_dsm_reinit(a) };
     Ok(0)
 }
 pub fn jpar_finish_stats(
     a: *mut sift_abi::PgNode,
     b: *mut sift_abi::PgNode,
 ) -> Result<u64, SiftError> {
-    invoke::void_ptr_ptr(sift_jpar_finish_stats as *mut sift_abi::PgNode, a, b)?;
+    unsafe { sift_jpar_finish_stats(a, b.cast()) };
     Ok(0)
 }
 pub fn explain_index(a: *mut sift_abi::PgNode, b: u64, value0: u64) -> Result<u64, SiftError> {

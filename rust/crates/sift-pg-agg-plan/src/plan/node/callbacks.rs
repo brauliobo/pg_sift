@@ -47,10 +47,7 @@ pub unsafe extern "C" fn sift_ca_agg_group_next(
         let nulls = sl.nulls.cast::<bool>();
         let mut grp = sl.group.cast::<CSiftAggGroup>();
         while !unsafe { sift_agg_group_next(grp, vals, nulls) } {
-            let mut np = ca::Next::default();
-            np.flag2 = true;
-            np.state = arg.cast();
-            np.execute()?;
+            let np = sift_pg_base::req!(ca::Next; flag2: true, state: arg.cast()).run()?;
             if !np.found {
                 return Ok(false);
             }
@@ -102,11 +99,8 @@ pub unsafe extern "C" fn sift_ca_agg_next(ss: *mut ScanState) -> *mut sift_abi::
                 }
             }
         } else if !rm.topk.is_null() {
-            let mut tn = ca::Order::default();
-            tn.flag2 = true;
-            tn.state = ss.cast();
-            tn.slot = slot;
-            tn.execute()?;
+            let tn =
+                sift_pg_base::req!(ca::Order; flag2: true, state: ss.cast(), slot: slot).run()?;
             tn.found
         } else if !rm.order.is_null() {
             let on = crate::plan::node::snapshot::next_ordered(ss.cast(), slot)?;
@@ -131,17 +125,11 @@ pub unsafe extern "C" fn sift_ca_agg_exec(
             let mut snap = crate::plan::node::snapshot::aggregate(node.cast())?;
             if snap.deferred {
                 crate::plan::node::snapshot::clear_deferred(node.cast())?;
-                let mut rb = ca::Route::default();
-                rb.flag0 = true;
-                rb.arg0 = node.cast();
-                rb.index1 = snap.flags;
-                rb.execute()?;
+                sift_pg_base::req!(ca::Route; flag0: true, arg0: node.cast(), index1: snap.flags)
+                    .execute()?;
                 for k in 0..snap.sources {
-                    let mut sr = ca::Runtime::default();
-                    sr.flag3 = true;
-                    sr.arg0 = node.cast();
-                    sr.index0 = k;
-                    sr.execute()?;
+                    sift_pg_base::req!(ca::Runtime; flag3: true, arg0: node.cast(), index0: k)
+                        .execute()?;
                 }
             }
             if snap.path_avgs != 0 && !snap.ran && !agg_parallel(node.cast(), snap.parallel)? {

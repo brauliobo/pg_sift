@@ -82,11 +82,7 @@ pub fn hbytes_put(
 }
 #[inline]
 pub fn nlp_param(nlp: *mut sift_abi::PgNode) -> Result<(i32, *mut sift_abi::PgNode), SiftError> {
-    let mut pa = ca::Append::default();
-    pa.oid0 = 5;
-    pa.flag1 = true;
-    pa.arg3 = nlp;
-    pa.execute()?;
+    let pa = sift_pg_base::req!(ca::Append; oid0: 5, flag1: true, arg3: nlp).run()?;
     Ok((pa.index0, pa.arg2))
 }
 #[inline]
@@ -103,12 +99,7 @@ pub fn exec_slot_meta(
     ),
     SiftError,
 > {
-    let mut meta = ca::Slot::default();
-    meta.arg0 = node;
-    meta.arg1 = estate.cast();
-    meta.arg2 = scan_slot.cast();
-    meta.arg3 = ec;
-    meta.execute()?;
+    let meta = sift_pg_base::req!(ca::Slot; arg0: node, arg1: estate.cast(), arg2: scan_slot.cast(), arg3: ec).run()?;
     Ok((meta.arg4, meta.arg5, meta.arg6))
 }
 #[inline]
@@ -234,11 +225,7 @@ pub fn pg_mcxt_create(
     parent: *mut sift_abi::HostMemCtx,
     name: &'static CStr,
 ) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
-    let mut a = ca::Allocate::default();
-    a.oid0 = kind;
-    a.arg0 = parent.cast();
-    a.arg2 = name.as_ptr().cast_mut().cast();
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::Allocate; oid0: kind, arg0: parent.cast(), arg2: name.as_ptr().cast_mut().cast()).run()?;
     Ok(a.arg1.cast())
 }
 #[inline]
@@ -273,19 +260,13 @@ pub fn pg_list_nth(list: *const PgList, idx: usize) -> Result<*mut sift_abi::PgN
 }
 #[inline]
 pub fn pg_list_nth_int(list: *const PgList, idx: usize) -> Result<i32, SiftError> {
-    let mut a = ca::ListNumber::default();
-    a.arg0 = list.cast_mut().cast();
-    a.index0 = idx as i32;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::ListNumber; arg0: list.cast_mut().cast(), index0: idx as i32)
+        .run()?;
     Ok(a.value0 as i32)
 }
 #[inline]
 pub fn pg_list_nth_oid(list: *const PgList, idx: usize) -> Result<u32, SiftError> {
-    let mut a = ca::ListNumber::default();
-    a.arg0 = list.cast_mut().cast();
-    a.index0 = idx as i32;
-    a.flag0 = true;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::ListNumber; arg0: list.cast_mut().cast(), index0: idx as i32, flag0: true).run()?;
     Ok(a.value0 as u32)
 }
 #[inline]
@@ -293,28 +274,17 @@ pub fn pg_lappend(
     list: *mut PgList,
     elem: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut a = ca::List::default();
-    a.arg0 = list.cast();
-    a.arg2 = elem;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::List; arg0: list.cast(), arg2: elem).run()?;
     Ok(a.arg1)
 }
 #[inline]
 pub fn pg_lappend_int(list: *mut PgList, v: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut a = ca::List::default();
-    a.arg0 = list.cast();
-    a.index0 = v;
-    a.flag2 = true;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::List; arg0: list.cast(), index0: v, flag2: true).run()?;
     Ok(a.arg1)
 }
 #[inline]
 pub fn pg_lappend_oid(list: *mut PgList, oid: u32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut a = ca::List::default();
-    a.arg0 = list.cast();
-    a.oid1 = oid;
-    a.flag1 = true;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::List; arg0: list.cast(), oid1: oid, flag1: true).run()?;
     Ok(a.arg1)
 }
 #[inline]
@@ -322,37 +292,23 @@ pub fn pg_list_make2(
     x: *mut sift_abi::PgNode,
     y: *mut sift_abi::PgNode,
 ) -> Result<*mut PgList, SiftError> {
-    let mut a = ca::List::default();
-    a.index1 = 1;
-    a.arg0 = x;
-    a.arg2 = y;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::List; index1: 1, arg0: x, arg2: y).run()?;
     Ok(a.arg1.cast())
 }
 #[inline]
 pub fn pg_list_copy(list: *const PgList) -> Result<*mut PgList, SiftError> {
-    let mut a = ca::List::default();
-    a.index1 = 3;
-    a.arg0 = list.cast_mut().cast();
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::List; index1: 3, arg0: list.cast_mut().cast()).run()?;
     Ok(a.arg1.cast())
 }
 #[inline]
 pub fn pg_list_concat(l1: *mut PgList, l2: *mut PgList) -> Result<*mut PgList, SiftError> {
-    let mut a = ca::List::default();
-    a.index1 = 4;
-    a.arg0 = l1.cast();
-    a.arg2 = l2.cast();
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::List; index1: 4, arg0: l1.cast(), arg2: l2.cast()).run()?;
     Ok(a.arg1.cast())
 }
 #[inline]
 pub fn pg_list_free(list: *mut PgList) -> Result<(), SiftError> {
     if !list.is_null() {
-        let mut a = ca::List::default();
-        a.index1 = 5;
-        a.arg0 = list.cast();
-        a.execute()?;
+        sift_pg_base::req!(ca::List; index1: 5, arg0: list.cast()).execute()?;
     }
     Ok(())
 }
@@ -361,20 +317,13 @@ pub fn pg_bms_add(
     bms: *mut sift_abi::PgBitmapset,
     x: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut a = ca::List::default();
-    a.arg0 = bms.cast();
-    a.index0 = x;
-    a.flag0 = true;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::List; arg0: bms.cast(), index0: x, flag0: true).run()?;
     Ok(a.arg1)
 }
 #[inline]
 pub fn pg_bms_free(bms: *mut sift_abi::PgBitmapset) -> Result<(), SiftError> {
     if !bms.is_null() {
-        let mut a = ca::List::default();
-        a.index1 = 6;
-        a.arg0 = bms.cast();
-        a.execute()?;
+        sift_pg_base::req!(ca::List; index1: 6, arg0: bms.cast()).execute()?;
     }
     Ok(())
 }
@@ -383,10 +332,7 @@ pub fn pg_bms_next(bms: *const sift_abi::PgBitmapset, prev: i32) -> Result<i32, 
     if bms.is_null() {
         return Ok(-1);
     }
-    let mut a = ca::Members::default();
-    a.arg0 = bms.cast_mut().cast();
-    a.index0 = prev;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::Members; arg0: bms.cast_mut().cast(), index0: prev).run()?;
     Ok(a.index1)
 }
 #[inline]
@@ -394,11 +340,7 @@ pub fn pg_bms_subset(
     sub: *const sift_abi::PgNode,
     sup: *const sift_abi::PgBitmapset,
 ) -> Result<bool, SiftError> {
-    let mut a = ca::Members::default();
-    a.flag0 = true;
-    a.arg0 = sub.cast_mut();
-    a.arg1 = sup.cast_mut().cast();
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::Members; flag0: true, arg0: sub.cast_mut(), arg1: sup.cast_mut().cast()).run()?;
     Ok(a.index1 != 0)
 }
 #[inline]

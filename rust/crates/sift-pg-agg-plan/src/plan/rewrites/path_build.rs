@@ -740,15 +740,6 @@ pub unsafe fn sift_agg_postgres_serial_path(
     }
 }
 
-pub unsafe fn sift_agg_postgres_join_path(p: &mut CAggPlan) -> *mut sift_abi::PgNode {
-    // SAFETY: zero live Drop locals across `run_pg`.
-    unsafe {
-        run_pg(ptr::null_mut::<sift_abi::PgNode>().cast(), || {
-            postgres_join_path_impl(p)
-        })
-    }
-}
-
 pub unsafe fn sift_agg_price_distinct_sorts(
     root: *mut sift_abi::HostPlannerInfo,
     out: *mut sift_abi::PgNode,

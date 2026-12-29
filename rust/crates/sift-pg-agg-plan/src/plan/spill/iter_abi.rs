@@ -3,20 +3,18 @@ use crate::hooks::sift_ht_destroy;
 use crate::plan::spill::iter::{RsGroupSpillIter, SpillPartitionFrame};
 use crate::plan::spill::set::{RsGroupSpill, SIFT_SPILL_MAX_DEPTH};
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::HostMemCtx;
+use sift_host::SiftError;
 use sift_pg_agg_abi::vector::{CSiftRecBuf, CSiftSaltedHT, SIFT_HT_NO_EXT};
 use sift_pg_base::zero::FromZeros;
-use sift_pg_core::st_try;
 pub unsafe fn gspill_iter_begin_inner(
     sp: *mut RsGroupSpill,
     budget: u64,
     consume: bool,
-    it_out: &mut *mut sift_abi::PgNode,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     unsafe {
-        let s = &mut *sp.cast::<RsGroupSpill>();
-        st_try!(s.top.seal(&mut s.open_files, &mut s.bytes, err));
+        let s = &mut *sp;
+        s.top.seal(&mut s.open_files, &mut s.bytes)?;
         let mut stack = [SpillPartitionFrame {
             set: ptr::null_mut(),
             next: 0,
@@ -26,7 +24,7 @@ pub unsafe fn gspill_iter_begin_inner(
             next: 0,
         };
         let it = Box::new(RsGroupSpillIter {
-            sp: sp.cast::<RsGroupSpill>(),
+            sp,
             owned_slot: ptr::null_mut(),
             budget,
             consume,
@@ -41,8 +39,7 @@ pub unsafe fn gspill_iter_begin_inner(
             ht: FromZeros::new_zeroed(),
             live: false,
         });
-        *it_out = Box::into_raw(it).cast();
-        SiftStatus::Ok
+        Ok(Box::into_raw(it).cast())
     }
 }
 pub unsafe fn gspill_iter_set_owned_inner(
@@ -64,11 +61,9 @@ pub unsafe fn gspill_iter_drop_mem_inner(p: *mut RsGroupSpillIter) {
 }
 pub unsafe fn gspill_iter_next_inner(
     it: *mut RsGroupSpillIter,
-    ht_out: *mut *const CSiftSaltedHT,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*const CSiftSaltedHT, SiftError> {
     unsafe {
-        let iter = &mut *it.cast::<RsGroupSpillIter>();
+        let iter = &mut *it;
         if iter.live {
             sift_ht_destroy(&mut iter.ht);
         }
@@ -77,21 +72,16 @@ pub unsafe fn gspill_iter_next_inner(
         while iter.top >= 0 && out.is_null() {
             if (*iter.sp).run.is_some() {
                 let is_dist = (*(*iter.sp).shape).ext_dist_off != SIFT_HT_NO_EXT;
-                let res = if is_dist {
-                    iter.sort_load_distinct(err)
+                let live = if is_dist {
+                    iter.sort_load_distinct()?
                 } else {
-                    iter.sort_load(err)
+                    iter.sort_load()?
                 };
-                match res {
-                    Ok(live) => {
-                        iter.live = live;
-                        if live {
-                            out = &iter.ht;
-                        }
-                        continue;
-                    }
-                    Err(st) => return st,
+                iter.live = live;
+                if live {
+                    out = &iter.ht;
                 }
+                continue;
             }
             let at = iter.top as usize;
             let set_ptr = iter.stack[at].set;
@@ -132,28 +122,22 @@ pub unsafe fn gspill_iter_next_inner(
                 continue;
             }
             iter.stack[at].next = (p + 1) as u32;
-            match iter.iter_load(set_ptr, p, err) {
-                Ok(live) => iter.live = live,
-                Err(st) => return st,
-            }
+            iter.live = iter.iter_load(set_ptr, p)?;
             if iter.consume || depth > 0 {
-                {
-                    let s = &mut *set_ptr;
-                    if per_part && !s.files[p].is_null() {
-                        sift_host_buffile_close(s.files[p]);
-                        s.files[p] = ptr::null_mut();
-                        (*iter.sp).open_files = (*iter.sp).open_files.saturating_sub(1);
-                    } else if !per_part {
-                        s.tail_fn[p] = -1;
-                    }
+                let s = &mut *set_ptr;
+                if per_part && !s.files[p].is_null() {
+                    sift_host_buffile_close(s.files[p]);
+                    s.files[p] = ptr::null_mut();
+                    (*iter.sp).open_files = (*iter.sp).open_files.saturating_sub(1);
+                } else if !per_part {
+                    s.tail_fn[p] = -1;
                 }
             }
             if iter.live {
                 out = &iter.ht;
             }
         }
-        *ht_out = out;
-        SiftStatus::Ok
+        Ok(out)
     }
 }
 pub unsafe fn gspill_iter_close_inner(it: *mut RsGroupSpillIter) {

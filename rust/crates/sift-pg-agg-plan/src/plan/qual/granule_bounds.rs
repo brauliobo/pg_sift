@@ -63,13 +63,9 @@ fn bind_param_node_res(
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
-    let mut a = ca::Rewrite::default();
-    a.flag1 = true;
-    a.flag2 = true;
-    a.oid1 = 3;
-    a.arg0 = n;
-    a.arg2 = params;
-    a.execute()?;
+    let a =
+        sift_pg_base::req!(ca::Rewrite; flag1: true, flag2: true, oid1: 3, arg0: n, arg2: params)
+            .run()?;
     Ok(a.arg3)
 }
 pub unsafe extern "C" fn sift_agg_bind_param_node(
@@ -150,10 +146,7 @@ fn bound_operand(
     if isnull || !bound_types_compatible(vartype, t) {
         return Ok(None);
     }
-    let mut a = ca::Integer::default();
-    a.oid1 = t;
-    a.value0 = d as u64;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::Integer; oid1: t, value0: d as u64).run()?;
     Ok(Some(a.number0))
 }
 fn bound_add(
@@ -212,20 +205,14 @@ fn bound_add(
     Ok(())
 }
 fn op_name_and_ns(opno: u32) -> Result<(Option<String>, u32), SiftError> {
-    let mut a = ca::Column::default();
-    a.oid0 = 1;
-    a.oid2 = opno;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::Column; oid0: 1, oid2: opno).run()?;
     let name = if a.arg2.is_null() {
         None
     } else {
         Some(cstr_owned(a.arg2.cast::<c_char>()))
     };
     let opcode = a.oid1;
-    let mut b = ca::Column::default();
-    b.oid0 = 1;
-    b.oid4 = opcode;
-    b.execute()?;
+    let b = sift_pg_base::req!(ca::Column; oid0: 1, oid4: opcode).run()?;
     Ok((name, b.oid2))
 }
 fn bound_of_op(
@@ -326,12 +313,7 @@ fn scalar_array_ints(
     if !is_bound_type(vt) {
         return Ok(None);
     }
-    let mut a = ca::Array::default();
-    a.arg0 = pg_list_nth(args.cast(), 1)?;
-    a.oid1 = vt;
-    a.arg1 = c.params;
-    a.arg2 = c.input;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::Array; arg0: pg_list_nth(args.cast(), 1)?, oid1: vt, arg1: c.params, arg2: c.input).run()?;
     if !a.flag0 {
         return Ok(None);
     }
@@ -605,14 +587,7 @@ pub unsafe extern "C" fn sift_agg_ranges_of(
         )? {
             return Ok(true);
         }
-        let mut a = ca::Ranges::default();
-        a.arg0 = keep.cast();
-        a.arg1 = cl.cast_mut();
-        a.oid1 = relid;
-        a.arg2 = params.cast();
-        a.arg3 = input.cast();
-        a.arg4 = out.cast();
-        a.execute()?;
+        let a = sift_pg_base::req!(ca::Ranges; arg0: keep.cast(), arg1: cl.cast_mut(), oid1: relid, arg2: params.cast(), arg3: input.cast(), arg4: out.cast()).run()?;
         Ok(a.flag0)
     })
 }

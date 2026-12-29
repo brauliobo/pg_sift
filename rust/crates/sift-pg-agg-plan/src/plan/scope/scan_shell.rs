@@ -102,34 +102,34 @@ pub unsafe extern "C" fn sift_rs_plan_jpar_guard_exit() {
         }
     }
 }
-pub unsafe extern "C" fn sift_jpar_dsm_estimate(est_build_bytes: u64, nworkers: c_int) -> usize {
+pub unsafe fn sift_jpar_dsm_estimate(est_build_bytes: u64, nworkers: c_int) -> usize {
     let npart = (nworkers + 1).max(1) as u32;
     let hdr = join_dsm_bytes() as usize;
     let budget = unsafe { sift_hash_budget() };
     hdr + sift_rs_jpar_buf_cap(est_build_bytes, budget, npart) as usize
 }
-pub unsafe extern "C" fn sift_jpar_dsm_init(
-    coordinate: *mut c_void,
+pub unsafe fn sift_jpar_dsm_init(
+    coordinate: *mut sift_abi::PgNode,
     est_build_bytes: u64,
     nworkers: c_int,
 ) {
     let npart = (nworkers + 1).max(1) as u32;
     let cap = sift_rs_jpar_buf_cap(est_build_bytes, unsafe { sift_hash_budget() }, npart);
     let args = [cap, u64::from(npart)];
-    let _ = join_dsm_init(coordinate.cast_const().cast(), args.as_ptr().cast());
+    let _ = join_dsm_init(coordinate.cast_const(), args.as_ptr().cast());
 }
-pub unsafe extern "C" fn sift_jpar_dsm_reinit(coordinate: *mut c_void) {
+pub unsafe fn sift_jpar_dsm_reinit(coordinate: *mut sift_abi::PgNode) {
     let mut info = [0u64; 10];
-    let _ = join_dsm_fields(coordinate.cast_const().cast(), info.as_mut_ptr().cast());
+    let _ = join_dsm_fields(coordinate.cast_const(), info.as_mut_ptr().cast());
     let args = [info[1], info[0]];
-    let _ = join_dsm_init(coordinate.cast_const().cast(), args.as_ptr().cast());
+    let _ = join_dsm_init(coordinate.cast_const(), args.as_ptr().cast());
 }
-pub unsafe extern "C" fn sift_jpar_worker_work_mem(dsm: *const c_void) -> u64 {
+pub unsafe fn sift_jpar_worker_work_mem(dsm: *const sift_abi::PgNode) -> u64 {
     let npart = if dsm.is_null() {
         1
     } else {
         let mut info = [0u64; 10];
-        let _ = join_dsm_fields(dsm.cast(), info.as_mut_ptr().cast());
+        let _ = join_dsm_fields(dsm, info.as_mut_ptr().cast());
         info[0] as u32
     };
     sift_rs_jpar_worker_budget(unsafe { sift_hash_budget() }, npart)
@@ -138,9 +138,7 @@ pub unsafe fn sift_jpar_attach(dsm: *mut sift_abi::PgNode, attached: &mut bool) 
     *attached = true;
     let mut phase = 0;
     crate::plan::bridge::support::pg_call(|| {
-        let mut a = planner::BarrierAttach::default();
-        a.arg0 = dsm;
-        a.execute()?;
+        let a = sift_pg_base::req!(planner::BarrierAttach; arg0: dsm).run()?;
         phase = a.number1 as i32;
         Ok(())
     });
@@ -204,19 +202,19 @@ pub fn sift_jpar_mark_error(dsm: *mut sift_abi::PgNode) {
 pub fn sift_jpar_has_error(dsm: *const sift_abi::PgNode) -> bool {
     !dsm.is_null() && join_dsm_has_error(dsm) != 0
 }
-pub unsafe extern "C" fn sift_jpar_buf_append(
-    dsm: *mut c_void,
-    key: *const c_void,
+pub unsafe fn sift_jpar_buf_append(
+    dsm: *mut sift_abi::PgNode,
+    key: *const sift_abi::PgNode,
     klen: u32,
     key_null: bool,
-    payload: *const c_void,
+    payload: *const sift_abi::PgNode,
     plen: u32,
 ) -> bool {
     if dsm.is_null() {
         return false;
     }
     let mut info = [0u64; 10];
-    let _ = join_dsm_fields(dsm.cast_const().cast(), info.as_mut_ptr().cast());
+    let _ = join_dsm_fields(dsm.cast_const(), info.as_mut_ptr().cast());
     unsafe {
         sift_rs_jpar_buf_append(SiftRsJparBufAppendArgs {
             data_base: dsm.cast::<u8>().add(info[9] as usize),
@@ -241,107 +239,91 @@ pub fn sift_jpar_publish(dsm: *mut sift_abi::PgNode, shared_ok: bool) {
         let _ = join_dsm_publish(dsm, flag);
     }
 }
-pub unsafe extern "C" fn sift_jpar_run_build(
-    dsm: *mut c_void,
+pub unsafe fn sift_jpar_run_build(
+    dsm: *mut sift_abi::PgNode,
     gj: *mut CSiftGraceJoin,
-    cx: *mut c_void,
-    build_fn: *const c_void,
-    arg: *mut c_void,
+    cx: *mut sift_abi::PgNode,
+    build_fn: *const sift_abi::PgNode,
+    arg: *mut sift_abi::PgNode,
     is_builder: *mut bool,
-) {
+) -> Result<(), SiftError> {
     unsafe {
-        crate::plan::bridge::support::pg_call(|| {
-            let mut attached = false;
-            let phase = sift_jpar_attach(dsm.cast(), &mut attached);
-            let claimed = phase == 0
-                && !sift_jpar_has_error(dsm.cast_const().cast())
-                && sift_jpar_try_claim_build(dsm.cast());
-            sift_jpar_guard_push(dsm.cast(), &mut attached, claimed);
-            let body = (|| -> Result<u32, SiftError> {
+        let mut attached = false;
+        let phase = sift_jpar_attach(dsm, &mut attached);
+        let claimed =
+            phase == 0 && !sift_jpar_has_error(dsm.cast_const()) && sift_jpar_try_claim_build(dsm);
+        sift_jpar_guard_push(dsm, &mut attached, claimed);
+        let body = (|| -> Result<u32, SiftError> {
+            if claimed {
+                let mut info = [0u64; 10];
+                let _ = join_dsm_fields(dsm.cast_const(), info.as_mut_ptr().cast());
+                *is_builder = true;
+                let a = sift_pg_base::req!(planner::SiftJparBuildFn; arg0: build_fn.cast_mut(), arg1: arg, value0: u64::from(info[1] > 0)).run()?;
+                sift_jpar_publish(dsm, a.value1 != 0);
+            }
+            if join_dsm_has_error(dsm.cast_const()) != 0 {
+                return Ok(SJPAR_ABORTED);
+            }
+            if phase == 0 {
+                let ev = jpar_barrier_event()?;
+                sift_pg_base::req!(planner::BarrierArriveAndWait; arg0: dsm, value0: u64::from(ev))
+                    .execute()?;
+            }
+            let ready = join_dsm_is_shared(dsm.cast_const()) != 0;
+            if join_dsm_has_error(dsm.cast_const()) != 0 {
+                return Ok(SJPAR_ABORTED);
+            }
+            Ok(if ready {
+                SJPAR_SHARED_READY
+            } else {
+                SJPAR_LOCAL_FALLBACK
+            })
+        })();
+        match body {
+            Err(e) => {
                 if claimed {
-                    let mut info = [0u64; 10];
-                    let _ = join_dsm_fields(dsm.cast_const().cast(), info.as_mut_ptr().cast());
-                    *is_builder = true;
-                    let mut a = planner::SiftJparBuildFn::default();
-                    a.arg0 = build_fn.cast_mut().cast();
-                    a.arg1 = arg.cast();
-                    a.value0 = u64::from(info[1] > 0);
-                    a.execute()?;
-                    sift_jpar_publish(dsm.cast(), a.value1 != 0);
+                    let _ = join_dsm_set_error(dsm.cast_const(), ptr::null());
                 }
-                if join_dsm_has_error(dsm.cast_const().cast()) != 0 {
-                    return Ok(SJPAR_ABORTED);
+                sift_jpar_guard_pop();
+                if attached {
+                    let mut da = planner::BarrierDetach::default();
+                    da.arg0 = dsm;
+                    let _ = da.execute();
                 }
-                if phase == 0 {
-                    let ev = jpar_barrier_event()?;
-                    let mut ba = planner::BarrierArriveAndWait::default();
-                    ba.arg0 = dsm.cast();
-                    ba.value0 = u64::from(ev);
-                    ba.execute()?;
+                return Err(e);
+            }
+            Ok(pstate) => {
+                sift_jpar_guard_pop();
+                if attached {
+                    sift_pg_base::req!(planner::BarrierDetach; arg0: dsm).execute()?;
                 }
-                let ready = join_dsm_is_shared(dsm.cast_const().cast()) != 0;
-                if join_dsm_has_error(dsm.cast_const().cast()) != 0 {
-                    return Ok(SJPAR_ABORTED);
+                if pstate == SJPAR_ABORTED {
+                    return Err(err_sqlstate(
+                        b"57014",
+                        "parallel hash join build aborted by peer worker".to_owned(),
+                        "",
+                        "",
+                    ));
                 }
-                Ok(if ready {
-                    SJPAR_SHARED_READY
-                } else {
-                    SJPAR_LOCAL_FALLBACK
-                })
-            })();
-            match body {
-                Err(e) => {
-                    if claimed {
-                        let _ = join_dsm_set_error(dsm.cast_const().cast(), ptr::null());
-                    }
-                    sift_jpar_guard_pop();
-                    if attached {
-                        let mut da = planner::BarrierDetach::default();
-                        da.arg0 = dsm.cast();
-                        let _ = da.execute();
-                    }
-                    return Err(e);
-                }
-                Ok(pstate) => {
-                    sift_jpar_guard_pop();
-                    if attached {
-                        let mut da = planner::BarrierDetach::default();
-                        da.arg0 = dsm.cast();
-                        da.execute()?;
-                    }
-                    if pstate == SJPAR_ABORTED {
-                        return Err(err_sqlstate(
-                            b"57014",
-                            "parallel hash join build aborted by peer worker".to_owned(),
-                            "",
-                            "",
-                        ));
-                    }
-                    if !claimed {
-                        if pstate == SJPAR_SHARED_READY {
-                            let mut sa = planner::MemoryContextSwitchTo::default();
-                            sa.arg0 = cx.cast();
-                            sa.execute()?;
-                            let old = sa.value0 as usize as *mut sift_abi::PgNode;
-                            let r = replay_into_impl(dsm.cast_const().cast(), gj);
-                            let mut ra = planner::MemoryContextSwitchTo::default();
-                            ra.arg0 = old;
-                            let _ = ra.execute();
-                            r?;
-                        } else {
-                            let is_pw = in_parallel_worker() != 0;
-                            *is_builder = !is_pw;
-                            let mut a = planner::SiftJparBuildFn::default();
-                            a.arg0 = build_fn.cast_mut().cast();
-                            a.arg1 = arg.cast();
-                            a.value0 = 0;
-                            a.execute()?;
-                        }
+                if !claimed {
+                    if pstate == SJPAR_SHARED_READY {
+                        let sa =
+                            sift_pg_base::req!(planner::MemoryContextSwitchTo; arg0: cx).run()?;
+                        let old = sa.value0 as usize as *mut sift_abi::PgNode;
+                        let r = replay_into_impl(dsm.cast_const(), gj);
+                        let mut ra = planner::MemoryContextSwitchTo::default();
+                        ra.arg0 = old;
+                        let _ = ra.execute();
+                        r?;
+                    } else {
+                        let is_pw = in_parallel_worker() != 0;
+                        *is_builder = !is_pw;
+                        sift_pg_base::req!(planner::SiftJparBuildFn; arg0: build_fn.cast_mut(), arg1: arg, value0: 0).execute()?;
                     }
                 }
             }
-            Ok(())
-        });
+        }
+        Ok(())
     }
 }
 pub fn replay_into_impl(
@@ -375,20 +357,13 @@ pub fn replay_into_impl(
             }) {
                 break;
             }
-            sift_pg_base::host_result!(sift_rs_gjoin_build(
-                (*gj).rs,
-                key,
-                klen,
-                key_null,
-                pay,
-                plen
-            ))?;
+            sift_rs_gjoin_build((*gj).rs, key, klen, key_null, pay, plen)?;
         }
         Ok(())
     }
 }
-pub unsafe extern "C" fn sift_jpar_record_stats(
-    dsm: *mut c_void,
+pub unsafe fn sift_jpar_record_stats(
+    dsm: *mut sift_abi::PgNode,
     st: *const CSiftGraceStats,
     is_builder: bool,
 ) {
@@ -396,8 +371,8 @@ pub unsafe extern "C" fn sift_jpar_record_stats(
         return;
     }
     let mut info = [ptr::null_mut::<sift_abi::PgNode>(); 10];
-    let _ = join_dsm_fields(dsm.cast_const().cast(), info.as_mut_ptr().cast());
-    let _ = join_dsm_add_stats(dsm.cast_const().cast(), st.cast());
+    let _ = join_dsm_fields(dsm.cast_const(), info.as_mut_ptr().cast());
+    let _ = join_dsm_add_stats(dsm.cast_const(), st.cast());
     unsafe {
         let s = &*st;
         if is_builder {
@@ -407,22 +382,22 @@ pub unsafe extern "C" fn sift_jpar_record_stats(
         sift_rs_jpar_atomic_max_u32(info[8].cast(), s.partitions);
     }
 }
-pub unsafe extern "C" fn sift_jpar_read_stats(dsm: *const c_void, out: *mut CSiftGraceStats) {
+pub unsafe fn sift_jpar_read_stats(dsm: *const sift_abi::PgNode, out: *mut CSiftGraceStats) {
     if !dsm.is_null() {
-        let _ = join_dsm_read_stats(dsm.cast(), out.cast());
+        let _ = join_dsm_read_stats(dsm, out.cast());
     }
 }
-pub unsafe extern "C" fn sift_jpar_worker_attach(coordinate: *mut c_void) -> *mut c_void {
+pub unsafe fn sift_jpar_worker_attach(coordinate: *mut sift_abi::PgNode) -> *mut sift_abi::PgNode {
     if !coordinate.is_null() {
-        let _ = join_dsm_add_worker(coordinate.cast_const().cast());
+        let _ = join_dsm_add_worker(coordinate.cast_const());
     }
     coordinate
 }
-pub unsafe extern "C" fn sift_jpar_finish_stats(dsm: *const c_void, out: *mut CSiftGraceStats) {
+pub unsafe fn sift_jpar_finish_stats(dsm: *const sift_abi::PgNode, out: *mut CSiftGraceStats) {
     if dsm.is_null() {
         return;
     }
-    let workers = join_dsm_read_stats(dsm.cast(), out.cast()) as u32;
+    let workers = join_dsm_read_stats(dsm, out.cast()) as u32;
     if workers > 0 {
         sift_stat_add(SIFT_STAT_WORKERS, i64::from(workers));
     }
@@ -448,9 +423,7 @@ pub struct CStarRead {
     pub range_tc: *mut c_void,
 }
 pub fn star_type_info(typid: u32) -> Result<(bool, bool, u32, i16), SiftError> {
-    let mut a = planner::AggTypeNative::default();
-    a.value0 = u64::from(typid);
-    a.execute()?;
+    let a = sift_pg_base::req!(planner::AggTypeNative; value0: u64::from(typid)).run()?;
     Ok((
         a.value1 != 0,
         a.value2 != 0,
@@ -484,16 +457,12 @@ pub fn put_cell_impl(
             return Ok(());
         }
         if is_key && c.typid == NUMERICOID {
-            let mut a = planner::DistinctNumericWire::default();
-            a.value0 = v as u64;
-            a.execute()?;
+            let a = sift_pg_base::req!(planner::DistinctNumericWire; value0: v as u64).run()?;
             *p_out = a.arg1.cast();
             *len_out = a.value1 as u32;
         } else if c.cls == SSC_STR && !c.native {
             if c.typlen == -1 {
-                let mut a = planner::PgDetoastDatum::default();
-                a.value0 = v as u64;
-                a.execute()?;
+                let a = sift_pg_base::req!(planner::PgDetoastDatum; value0: v as u64).run()?;
                 *p_out = a.arg1.cast();
                 *len_out = a.value1 as u32;
             } else {
@@ -501,9 +470,7 @@ pub fn put_cell_impl(
                 *len_out = c.typlen as u32;
             }
         } else if c.cls == SSC_STR {
-            let mut a = planner::PgDetoastDatumPacked::default();
-            a.value0 = v as u64;
-            a.execute()?;
+            let a = sift_pg_base::req!(planner::PgDetoastDatumPacked; value0: v as u64).run()?;
             *p_out = a.arg1.cast();
             *len_out = a.value1 as u32;
         } else if c.cls == SSC_F64 {
@@ -521,10 +488,9 @@ pub fn put_cell_impl(
         } else if is_key && date_to_ts {
             *i_out = crate::plan::abi::star::star_date_to_ts_key(v as i32);
         } else {
-            let mut a = planner::IntKey::default();
-            a.value0 = v as u64;
-            a.value1 = u64::from(c.typid);
-            a.execute()?;
+            let a =
+                sift_pg_base::req!(planner::IntKey; value0: v as u64, value1: u64::from(c.typid))
+                    .run()?;
             *i_out = a.number1;
         }
         Ok(())
@@ -625,9 +591,8 @@ pub unsafe extern "C" fn sift_star_read_of(
             };
         }
         if star_period(xd.mode) {
-            let mut a = planner::LookupTypeCache66::default();
-            a.value0 = u64::from(xd.ktype[0]);
-            a.execute()?;
+            let a = sift_pg_base::req!(planner::LookupTypeCache66; value0: u64::from(xd.ktype[0]))
+                .run()?;
             r.range_tc = (a.value0 as usize as *mut sift_abi::PgNode).cast();
         } else {
             r.range_tc = ptr::null_mut();
@@ -649,21 +614,14 @@ pub unsafe extern "C" fn sift_star_take_row(
             let (xd, r, rw) = (&(*x).dim[d as usize], &*rd, &mut *row);
             let is_per = star_period(xd.mode);
             for k in 0..(xd.nkeys as usize) {
-                let mut ga = planner::SlotGetattr::default();
-                ga.arg0 = slot.cast();
-                ga.number1 = i64::from(xd.kcol[k]);
-                ga.execute()?;
+                let ga = sift_pg_base::req!(planner::SlotGetattr; arg0: slot.cast(), number1: i64::from(xd.kcol[k])).run()?;
                 let (v, isnull) = (ga.value0 as usize, ga.value1 != 0);
                 if is_per {
                     let (mut empty, mut lo_inf, mut lo_inc, mut hi_inf, mut hi_inc) =
                         (isnull, false, false, false, false);
                     let (mut lo_k, mut hi_k) = (0i64, 0i64);
                     if !isnull {
-                        let mut ra = planner::IntKey97::default();
-                        ra.arg0 = r.range_tc.cast();
-                        ra.value0 = v as u64;
-                        ra.value1 = u64::from(xd.ftype[0]);
-                        ra.execute()?;
+                        let ra = sift_pg_base::req!(planner::IntKey97; arg0: r.range_tc.cast(), value0: v as u64, value1: u64::from(xd.ftype[0])).run()?;
                         let f = ra.value2;
                         empty = (f & 1) != 0;
                         lo_inf = (f & 2) != 0;
@@ -712,10 +670,7 @@ pub unsafe extern "C" fn sift_star_take_row(
                 return Ok(());
             }
             for c in 0..(xd.npay as usize) {
-                let mut ga = planner::SlotGetattr::default();
-                ga.arg0 = slot.cast();
-                ga.number1 = i64::from(xd.pcol[c]);
-                ga.execute()?;
+                let ga = sift_pg_base::req!(planner::SlotGetattr; arg0: slot.cast(), number1: i64::from(xd.pcol[c])).run()?;
                 let (v, isnull) = (ga.value0 as usize, ga.value1 != 0);
                 if (xd.prow_ref & (1u32 << c)) != 0 {
                     rw.pay_null[c] = isnull;

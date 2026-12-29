@@ -19,7 +19,7 @@ use crate::plan::spill::set::{
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::handles::SiftGroupSpillIter;
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx};
 use sift_host::SiftError;
 use sift_ht::distinct::genkey::GenKeyTable;
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_current as sift_r3_mcxt_current;
@@ -112,12 +112,7 @@ pub(crate) fn genkey_value_hash_res(k_ptr: *mut RsGenKey, value: usize) -> Resul
         };
         return Ok(unsafe { sift_host_hash_bytes(data, len) });
     }
-    let mut a = ca::CollationCall::default();
-    a.oid0 = 0;
-    a.arg0 = k.finfos.cast();
-    a.oid1 = k.collid;
-    a.value0 = value as u64;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::CollationCall; oid0: 0, arg0: k.finfos.cast(), oid1: k.collid, value0: value as u64).run()?;
     Ok(a.oid2)
 }
 pub(crate) fn genkey_equal_res(
@@ -126,13 +121,7 @@ pub(crate) fn genkey_equal_res(
     b_val: usize,
 ) -> Result<bool, SiftError> {
     let k = unsafe { &*k_ptr };
-    let mut ca = ca::CollationCall::default();
-    ca.oid0 = 1;
-    ca.arg0 = unsafe { k.finfos.byte_add(k.finfo_sz).cast() };
-    ca.oid1 = k.collid;
-    ca.value0 = a_val as u64;
-    ca.value1 = b_val as u64;
-    ca.execute()?;
+    let ca = sift_pg_base::req!(ca::CollationCall; oid0: 1, arg0: unsafe { k.finfos.byte_add(k.finfo_sz).cast() }, oid1: k.collid, value0: a_val as u64, value1: b_val as u64).run()?;
     Ok(ca.oid2 != 0)
 }
 fn genkey_find_slot(
@@ -178,12 +167,7 @@ pub(crate) fn genkey_intern_res(k_ptr: *mut RsGenKey, value: usize) -> Result<u3
     let val_bytes = if byval {
         0
     } else {
-        let mut sa = ca::DatumStorage::default();
-        sa.oid0 = 2;
-        sa.value0 = copied as u64;
-        sa.flag0 = byval;
-        sa.index0 = i32::from(typlen);
-        sa.execute()?;
+        let sa = sift_pg_base::req!(ca::DatumStorage; oid0: 2, value0: copied as u64, flag0: byval, index0: i32::from(typlen)).run()?;
         sa.value0
     };
     let Some(code) = unsafe { &mut *tbl }.insert(at, hash, copied, val_bytes) else {
@@ -234,31 +218,15 @@ pub unsafe fn buffile_read_maybe_eof(
     dst: *mut u8,
     len: usize,
     eof_ok: bool,
-    nread_out: *mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut a = ca::Read::default();
-        a.arg0 = f.cast();
-        a.arg1 = dst.cast();
-        a.value0 = len as u64;
-        a.flag0 = eof_ok;
-        let st = a.execute_raw(err);
-        if st == SiftStatus::Ok {
-            *nread_out = a.value0 as usize;
-        }
-        st
-    }
+) -> Result<usize, SiftError> {
+    let a = sift_pg_base::req!(ca::Read; arg0: f.cast(), arg1: dst.cast(), value0: len as u64, flag0: eof_ok).run()?;
+    Ok(a.value0 as usize)
 }
-pub unsafe fn buffile_seek_block(
-    f: *mut HostBufFile,
-    blknum: i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn buffile_seek_block(f: *mut HostBufFile, blknum: i64) -> Result<(), SiftError> {
     let mut a = ca::Seek::default();
     a.arg0 = f.cast();
     a.number0 = blknum;
-    unsafe { a.execute_raw(err) }
+    a.execute()
 }
 pub unsafe fn rec_flush_ht(
     ht: *const CSiftSaltedHT,
@@ -266,8 +234,7 @@ pub unsafe fn rec_flush_ht(
     buf: *mut CSiftRecBuf,
     put: SiftRecPutFn,
     arg: *mut sift_abi::PgNode,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut a = ca::GroupUpdate::default();
     a.oid0 = 12;
     a.flag0 = true;
@@ -276,112 +243,76 @@ pub unsafe fn rec_flush_ht(
     a.arg2 = buf.cast();
     a.arg3 = core::ptr::with_exposed_provenance_mut(put as usize);
     a.arg4 = arg;
-    unsafe { a.execute_raw(err) }
+    a.execute()
 }
 pub unsafe fn rec_table_init(
     ht: *mut CSiftSaltedHT,
     slots: u32,
     shape: *const CSiftRadixShape,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut a = ca::GroupUpdate::default();
     a.oid0 = 13;
     a.flag0 = true;
     a.arg0 = ht.cast();
     a.oid1 = slots;
     a.arg1 = shape.cast_mut().cast();
-    unsafe { a.execute_raw(err) }
+    a.execute()
 }
-pub unsafe fn rec_merge(m: *mut CSiftRecMerge, rec: *const u8, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn rec_merge(m: *mut CSiftRecMerge, rec: *const u8) -> Result<(), SiftError> {
     let mut a = ca::GroupUpdate::default();
     a.oid0 = 13;
     a.flag1 = true;
     a.arg0 = m.cast();
     a.arg1 = rec.cast_mut().cast();
-    unsafe { a.execute_raw(err) }
+    a.execute()
 }
 pub unsafe fn rec_merge_state(
     m: *mut CSiftRecMerge,
     rec: *const u8,
-    slot_out: *mut *mut CSiftAggSlot64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut a = ca::GroupUpdate::default();
-        a.oid0 = 13;
-        a.arg0 = m.cast();
-        a.arg1 = rec.cast_mut().cast();
-        let st = a.execute_raw(err);
-        if st == SiftStatus::Ok {
-            *slot_out = a.arg2.cast();
-        }
-        st
-    }
+) -> Result<*mut CSiftAggSlot64, SiftError> {
+    let a =
+        sift_pg_base::req!(ca::GroupUpdate; oid0: 13, arg0: m.cast(), arg1: rec.cast_mut().cast())
+            .run()?;
+    Ok(a.arg2.cast())
 }
 pub unsafe fn rec_distinct_count(
     m: *mut CSiftRecMerge,
     slot: *mut CSiftAggSlot64,
     count: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut a = ca::GroupUpdate::default();
     a.oid0 = 12;
     a.arg0 = m.cast();
     a.arg1 = slot.cast();
     a.value0 = count;
-    unsafe { a.execute_raw(err) }
+    a.execute()
 }
-pub unsafe fn shape_part_begin(sh: *const CSiftRadixShape, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn shape_part_begin(sh: *const CSiftRadixShape) -> Result<(), SiftError> {
     let mut a = ca::GroupUpdate::default();
     a.oid0 = 14;
     a.flag0 = true;
     a.arg0 = sh.cast_mut().cast();
-    unsafe { a.execute_raw(err) }
+    a.execute()
 }
-pub unsafe fn shape_held(
-    sh: *const CSiftRadixShape,
-    held_out: *mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut a = ca::GroupUpdate::default();
-        a.oid0 = 14;
-        a.arg0 = sh.cast_mut().cast();
-        let st = a.execute_raw(err);
-        if st == SiftStatus::Ok {
-            *held_out = a.value0;
-        }
-        st
-    }
+pub unsafe fn shape_held(sh: *const CSiftRadixShape) -> Result<u64, SiftError> {
+    let a = sift_pg_base::req!(ca::GroupUpdate; oid0: 14, arg0: sh.cast_mut().cast()).run()?;
+    Ok(a.value0)
 }
 pub unsafe fn bsort_begin_raw(
     cxt: *mut HostMemCtx,
     budget: u64,
     cmp: BsortCmpFn,
     arg: *mut sift_abi::PgNode,
-    out: *mut *mut sift_abi::PgNode,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = ca::PathRuntime::default();
-    a.oid0 = 9;
-    a.index0 = 6;
-    a.arg0 = cxt.cast();
-    a.value0 = budget;
-    a.arg1 = core::ptr::with_exposed_provenance_mut(cmp as usize);
-    a.arg3 = arg;
-    let st = unsafe { a.execute_raw(err) };
-    if st == SiftStatus::Ok {
-        unsafe { *out = a.arg2 };
-    }
-    st
+) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let a = sift_pg_base::req!(ca::PathRuntime; oid0: 9, index0: 6, arg0: cxt.cast(), value0: budget, arg1: core::ptr::with_exposed_provenance_mut(cmp as usize), arg3: arg).run()?;
+    Ok(a.arg2)
 }
 pub unsafe fn bsort_put_raw(
     bs: *mut sift_abi::PgNode,
     hash: u64,
     rec: *const u8,
     len: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut a = ca::PathRuntime::default();
     a.oid0 = 9;
     a.index0 = 4;
@@ -389,35 +320,20 @@ pub unsafe fn bsort_put_raw(
     a.value0 = hash;
     a.arg1 = rec.cast_mut().cast();
     a.oid1 = len;
-    unsafe { a.execute_raw(err) }
+    a.execute()
 }
-pub unsafe fn bsort_finish(bs: *mut sift_abi::PgNode, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn bsort_finish(bs: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     let mut a = ca::PathRuntime::default();
     a.oid0 = 9;
     a.index0 = 5;
     a.arg0 = bs;
-    unsafe { a.execute_raw(err) }
+    a.execute()
 }
 pub unsafe fn bsort_next_raw(
     bs: *mut sift_abi::PgNode,
-    rec_out: *mut *const u8,
-    len_out: *mut u32,
-    found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut a = ca::PathRuntime::default();
-        a.oid0 = 9;
-        a.index0 = 2;
-        a.arg0 = bs;
-        let st = a.execute_raw(err);
-        if st == SiftStatus::Ok {
-            *rec_out = a.arg1.cast::<u8>();
-            *len_out = a.oid1;
-            *found_out = a.flag0;
-        }
-        st
-    }
+) -> Result<Option<(*const u8, u32)>, SiftError> {
+    let a = sift_pg_base::req!(ca::PathRuntime; oid0: 9, index0: 2, arg0: bs).run()?;
+    Ok(a.flag0.then_some((a.arg1.cast::<u8>(), a.oid1)))
 }
 pub fn spill_phase_visit(is_read: bool) {
     let mut a = ca::Phase::default();
@@ -451,7 +367,7 @@ pub unsafe extern "C" fn sift_gspill_put_ht(
 ) {
     rs_void(|| {
         let old = unsafe { sift_r3_mcxt_switch(gspill_cxt_inner(sp.cast())) };
-        let res = crate::guard::call_host(|eb| unsafe { gspill_put_ht_inner(sp.cast(), ht, eb) });
+        let res = unsafe { gspill_put_ht_inner(sp.cast(), ht) };
         unsafe { sift_r3_mcxt_switch(old) };
         res
     });
@@ -463,9 +379,7 @@ pub unsafe fn sift_gspill_put_bucket_ht(
 ) {
     rs_void(|| {
         let old = unsafe { sift_r3_mcxt_switch(gspill_cxt_inner(sp.cast())) };
-        let res = crate::guard::call_host(|eb| unsafe {
-            gspill_put_bucket_ht_inner(sp.cast(), bucket, ht, eb)
-        });
+        let res = unsafe { gspill_put_bucket_ht_inner(sp.cast(), bucket, ht) };
         unsafe { sift_r3_mcxt_switch(old) };
         res
     });
@@ -473,7 +387,7 @@ pub unsafe fn sift_gspill_put_bucket_ht(
 pub unsafe fn sift_gspill_flush(sp: *mut sift_abi::handles::SiftGroupSpill) {
     rs_void(|| {
         let old = unsafe { sift_r3_mcxt_switch(gspill_cxt_inner(sp.cast())) };
-        let res = crate::guard::call_host(|eb| unsafe { gspill_flush_inner(sp.cast(), eb) });
+        let res = unsafe { gspill_flush_inner(sp.cast()) };
         unsafe { sift_r3_mcxt_switch(old) };
         res
     });
@@ -485,18 +399,14 @@ pub fn gspill_iter_begin_res(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let cxt = unsafe { gspill_cxt_inner(sp.cast()) };
     let old = unsafe { sift_r3_mcxt_switch(cxt) };
-    let mut it = ptr::null_mut();
-    let res = crate::guard::call_host(|eb| unsafe {
-        gspill_iter_begin_inner(sp.cast(), budget, consume, &mut it, eb)
-    });
-    if res.is_ok() {
-        if let Ok(slot) = own_in_cx(cxt, it.cast(), drop_gspill_iter_cb) {
-            unsafe { gspill_iter_set_owned_inner(it.cast(), slot.cast()) };
-        }
+    let res = unsafe { gspill_iter_begin_inner(sp.cast(), budget, consume) };
+    if let Ok(it) = res
+        && let Ok(slot) = own_in_cx(cxt, it.cast(), drop_gspill_iter_cb)
+    {
+        unsafe { gspill_iter_set_owned_inner(it.cast(), slot.cast()) };
     }
     unsafe { sift_r3_mcxt_switch(old) };
-    res?;
-    Ok(it)
+    res
 }
 pub unsafe extern "C" fn sift_gspill_iter_begin(
     sp: *mut sift_abi::handles::SiftGroupSpill,
@@ -507,12 +417,9 @@ pub unsafe extern "C" fn sift_gspill_iter_begin(
 }
 pub fn gspill_iter_next_res(it: *mut sift_abi::PgNode) -> Result<*const CSiftSaltedHT, SiftError> {
     let old = unsafe { sift_r3_mcxt_switch(gspill_iter_cxt_inner(it.cast())) };
-    let mut out = ptr::null();
-    let res =
-        crate::guard::call_host(|eb| unsafe { gspill_iter_next_inner(it.cast(), &mut out, eb) });
+    let res = unsafe { gspill_iter_next_inner(it.cast()) };
     unsafe { sift_r3_mcxt_switch(old) };
-    res?;
-    Ok(out)
+    res
 }
 pub unsafe extern "C" fn sift_gspill_iter_next(
     it: *mut SiftGroupSpillIter,

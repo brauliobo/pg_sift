@@ -614,15 +614,30 @@ pg_action!(count_join, sift_ap_count_join, ());
 pg_call!(disabled_nodes, sift_ap_disabled_nodes, (path:Ptr), u64);
 pg_call!(compare_disabled, sift_ap_compare_disabled, (lhs:Ptr, rhs:Ptr), ApDisabled);
 pg_action!(set_disabled, sift_ap_set_disabled, (path:Ptr, count:i64));
-pg_call!(outer_first, sift_ap_outer_first, (path:Ptr), u64);
-pg_call!(sorts_outer, sift_ap_sorts_outer, (path:Ptr), u64);
+#[inline]
+pub(crate) fn outer_first(path: Ptr) -> Result<u64, SiftError> {
+    Ok(u64::from(
+        crate::plan::host::inlines::sift_agg_join_hash_outer_first(path),
+    ))
+}
+#[inline]
+pub(crate) fn sorts_outer(path: Ptr) -> Result<u64, SiftError> {
+    Ok(u64::from(
+        crate::plan::host::inlines::sift_agg_join_merge_sorts_outer(path)?,
+    ))
+}
 pg_call!(allow_materialize, sift_ap_allow_materialize, (extra:Ptr), u64);
 pg_call!(unique_subpath, sift_ap_unique_subpath, (path:Ptr), Ptr);
 pg_call!(join_type, sift_ap_join_type, (kind:u64), u64);
-pg_call!(node_string, sift_ap_node_string, (node:Ptr), Ptr);
-pg_call!(format_type, sift_ap_format_type, (oid:u64), Ptr);
+pg_direct!(pub(crate) node_string(node: Ptr) -> Ptr => sift_pg_agg_exec::abi::pg_sys::nodeToString(node.cast()).cast());
+pg_direct!(pub(crate) format_type(oid: u64) -> Ptr => super::format_type_be(oid as u32).cast());
 pg_call!(pushed_down, sift_ap_pushed_down, (info:Ptr, ids:Ptr), u64);
-pg_call!(is_aggregate, sift_ap_is_aggregate, (path:Ptr), u64);
+#[inline]
+pub(crate) fn is_aggregate(path: Ptr) -> Result<u64, SiftError> {
+    Ok(u64::from(crate::plan::pb::misc_plan::sift_is_agg_path(
+        path.cast(),
+    )))
+}
 pg_action!(record_open, sift_ap_record_open, (record:Ptr, value:u64, context:Ptr, ordinal:i64, error:Ptr));
 pg_call!(record_check, sift_ap_record_check, (record:Ptr, value:u64, context:Ptr), Ptr);
 #[repr(C)]

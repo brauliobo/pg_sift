@@ -75,9 +75,7 @@ pub fn unnest_cmp_pred_inner(
         BTGREATEREQUAL_STRATEGY_NUMBER,
     ];
     let family = if typid == FLOAT8OID {
-        let mut fr = requests::TypeCache::default();
-        fr.u32s[0] = typid;
-        fr.execute(16)?.u64s[0] as u32
+        crate::plan::host::pg::type_cache(u64::from(typid), 0x200)?.btree_family as u32
     } else if typid == TEXTOID {
         TEXT_BTREE_FAM_OID
     } else if typid == BOOLOID {
@@ -90,21 +88,21 @@ pub fn unnest_cmp_pred_inner(
     } else {
         0
     };
-    let mut eqr = requests::FamilyMember::default();
-    eqr.u32s[0] = family;
-    eqr.u32s[1] = typid;
-    eqr.u32s[2] = typid;
-    eqr.i32s[0] = BTEQUAL_STRATEGY_NUMBER;
-    let eq = eqr.execute()?.u64s[0] as u32;
+    let eq = crate::plan::host::pg::family_member(
+        u64::from(family),
+        u64::from(typid),
+        u64::from(typid),
+        i64::from(BTEQUAL_STRATEGY_NUMBER),
+    )? as u32;
     let opno = if op == SCMP_NE {
         get_negator(eq)?
     } else {
-        let mut or = requests::FamilyMember::default();
-        or.u32s[0] = family;
-        or.u32s[1] = typid;
-        or.u32s[2] = typid;
-        or.i32s[0] = STRAT[op as usize];
-        or.execute()?.u64s[0] as u32
+        crate::plan::host::pg::family_member(
+            u64::from(family),
+            u64::from(typid),
+            u64::from(typid),
+            i64::from(STRAT[op as usize]),
+        )? as u32
     };
     let (len, byval, _) = get_typlenbyvalalign(typid)?;
     let lhs = make_var(

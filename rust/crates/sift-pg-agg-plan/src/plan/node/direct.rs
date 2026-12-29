@@ -398,14 +398,6 @@ impl Request for PathRuntime {
         }
     }
 }
-impl PathRuntime {
-    pub(crate) unsafe fn execute_raw(
-        &mut self,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus {
-        unsafe { crate::guard::run_ffi(err, || self.execute()) }
-    }
-}
 impl Request for GroupUpdate {
     fn execute(&mut self) -> Result<(), SiftError> {
         let a = self;
@@ -690,14 +682,6 @@ impl Request for GroupUpdate {
             }
             Ok(())
         }
-    }
-}
-impl GroupUpdate {
-    pub(crate) unsafe fn execute_raw(
-        &mut self,
-        err: *mut sift_abi::SiftErrBuf,
-    ) -> sift_abi::SiftStatus {
-        unsafe { crate::guard::run_ffi(err, || self.execute()) }
     }
 }
 impl Request for Parallel {

@@ -61,18 +61,14 @@ pub fn quals_in_order_inner(
     for i in 0..list_len(infos.cast_const().cast())? {
         let ri = list_nth(infos.cast_const().cast(), i)?;
         let rin = node_inspect(ri)?;
-        let mut cr = requests::QualCost::default();
-        cr.arg0 = rin.ptrs[0].cast();
-        cr.arg1 = root;
-        let c_pt = cr.execute()?.f64s[1];
+        let c_pt = crate::plan::host::pg::qual_cost(rin.ptrs[0].cast(), root.cast(), 0)?.per_tuple;
         let olen = list_len(ordered)?;
         let mut at = 0;
         while at < olen {
             let ori = node_inspect(list_nth(ordered, at)?)?;
-            let mut or = requests::QualCost::default();
-            or.arg0 = ori.ptrs[0].cast();
-            or.arg1 = root;
-            if c_pt < or.execute()?.f64s[1] {
+            if c_pt
+                < crate::plan::host::pg::qual_cost(ori.ptrs[0].cast(), root.cast(), 0)?.per_tuple
+            {
                 break;
             }
             at += 1;

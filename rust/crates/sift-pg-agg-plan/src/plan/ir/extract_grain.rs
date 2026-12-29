@@ -41,9 +41,7 @@ fn grain_unit_from_const(
         let Some(datum) = crate::plan::bridge::support::text_const_datum(list_nth(args, 0)) else {
             return Ok(None);
         };
-        let mut a = planner::TextDatumGetCstring70::default();
-        a.value0 = datum;
-        a.execute()?;
+        let a = sift_pg_base::req!(planner::TextDatumGetCstring70; value0: datum).run()?;
         let name = a.arg0.cast::<c_char>();
         let (mut keep, mut stays) = (0i32, 0i32);
         let ok = sift_rs_calendar_grain_unit(is_field, name, cstr_len(name), &mut keep, &mut stays);
@@ -235,9 +233,7 @@ fn const_text_eq(node: *const sift_abi::PgNode, expected: &str) -> Result<bool, 
     if c[0] != 0 || (c[1] as u32) != TEXTOID {
         return Ok(false);
     }
-    let mut a = planner::TextDatumGetCstring::default();
-    a.value0 = c[2];
-    a.execute()?;
+    let a = sift_pg_base::req!(planner::TextDatumGetCstring; value0: c[2]).run()?;
     let s = a.value0 as usize as *mut c_char;
     let ok = pg_str_eq_ci(s, expected);
     unsafe { sift_host_free(s) };
@@ -257,9 +253,7 @@ pub unsafe extern "C" fn sift_agg_date_trunc_unit(
     }
     let mut ok = false;
     crate::plan::bridge::support::pg_call(|| {
-        let mut a = planner::TextDatumGetCstring::default();
-        a.value0 = c[2];
-        a.execute()?;
+        let a = sift_pg_base::req!(planner::TextDatumGetCstring; value0: c[2]).run()?;
         let s = a.value0 as usize as *mut c_char;
         ok = unsafe { sift_rs_date_trunc_unit(s, cstr_len(s), stride_us) };
         unsafe { sift_host_free(s) };
@@ -309,9 +303,7 @@ pub unsafe extern "C" fn sift_agg_date_trunc_source(
             let mut uc = [0u64; 4];
             let _ = const_fields(unit_node, uc.as_mut_ptr().cast());
             if uc[0] == 0 && (uc[1] as u32) == TEXTOID {
-                let mut a = planner::TextDatumGetCstring::default();
-                a.value0 = uc[2];
-                a.execute()?;
+                let a = sift_pg_base::req!(planner::TextDatumGetCstring; value0: uc[2]).run()?;
                 let s = a.value0 as usize as *mut c_char;
                 let ok = unsafe { sift_rs_date_trunc_unit(s, cstr_len(s), stride_us) };
                 unsafe { sift_host_free(s) };
@@ -332,30 +324,20 @@ pub unsafe extern "C" fn sift_agg_compile_fact_source(
 ) -> bool {
     let mut ok = false;
     crate::plan::bridge::support::pg_call(|| {
-        let mut ga = planner::AggGroupExprsOf::default();
-        ga.arg0 = p.cast();
-        ga.execute()?;
+        let ga = sift_pg_base::req!(planner::AggGroupExprsOf; arg0: p.cast()).run()?;
         let groups = ga.value0 as usize as *mut sift_abi::PgNode;
         let mut pi = [0u64; 16];
         let _ = agg_plan_fields(p.cast_const().cast(), pi.as_mut_ptr().cast());
         if pi[2] != 0 {
-            let mut a = planner::AggPlanIndex::default();
-            a.arg0 = p.cast();
-            a.arg1 = rel.cast();
-            a.execute()?;
+            sift_pg_base::req!(planner::AggPlanIndex; arg0: p.cast(), arg1: rel.cast())
+                .execute()?;
         } else {
-            let mut a = planner::AggPlanTable::default();
-            a.arg0 = p.cast();
-            a.execute()?;
+            let a = sift_pg_base::req!(planner::AggPlanTable; arg0: p.cast()).run()?;
             if a.value0 == 0 {
                 return Ok(());
             }
         }
-        let mut ca = planner::AggCompileOn::default();
-        ca.arg0 = p.cast();
-        ca.arg1 = extra.cast();
-        ca.arg2 = groups;
-        ca.execute()?;
+        let mut ca = sift_pg_base::req!(planner::AggCompileOn; arg0: p.cast(), arg1: extra.cast(), arg2: groups).run()?;
         if ca.value0 != 0 {
             ok = true;
             return Ok(());
@@ -420,19 +402,13 @@ pub(crate) fn distinct_paths_impl(
     {
         return Ok(());
     }
-    let mut sa = planner::AggStageTarget::default();
-    sa.arg0 = root.cast();
-    sa.arg1 = output_rel.cast();
-    sa.execute()?;
+    sift_pg_base::req!(planner::AggStageTarget; arg0: root.cast(), arg1: output_rel.cast())
+        .execute()?;
     let mut keys: *mut sift_abi::PgNode = ptr::null_mut();
     let dcl = qi[6].cast_const();
     let tlist = qi[3].cast::<c_void>();
     for i in 0..list_len(dcl.cast()) {
-        let mut ka = planner::Lappend2313::default();
-        ka.arg0 = list_nth(dcl.cast(), i);
-        ka.arg1 = tlist.cast();
-        ka.arg2 = keys;
-        ka.execute()?;
+        let ka = sift_pg_base::req!(planner::Lappend2313; arg0: list_nth(dcl.cast(), i), arg1: tlist.cast(), arg2: keys).run()?;
         keys = ka.arg2;
     }
     let mut ir = [ptr::null_mut::<sift_abi::PgNode>(); 12];
@@ -449,11 +425,7 @@ pub(crate) fn distinct_paths_impl(
     if u64_p(ir[9]) == RELOPT_JOINREL {
         call_paths(14)?;
     } else {
-        let mut sh = planner::AggPlanShape::default();
-        sh.arg0 = root.cast();
-        sh.arg1 = input_rel.cast();
-        sh.arg2 = output_rel.cast();
-        sh.execute()?;
+        let sh = sift_pg_base::req!(planner::AggPlanShape; arg0: root.cast(), arg1: input_rel.cast(), arg2: output_rel.cast()).run()?;
         if sh.value0 == 0 {
             return Ok(());
         }
@@ -483,9 +455,7 @@ fn distinct_scope_ok(q: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     if u64_p(qi[0]) != CMD_SELECT || (fl & 64) == 0 || (fl & bad) != 0 || !joined {
         return Ok(false);
     }
-    let mut va = planner::ContainVolatileFunctions233::default();
-    va.arg0 = qi[3].cast();
-    va.execute()?;
+    let va = sift_pg_base::req!(planner::ContainVolatileFunctions233; arg0: qi[3].cast()).run()?;
     if va.value0 != 0 {
         return Ok(false);
     }
@@ -524,10 +494,7 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
                 return Ok(());
             }
             if k != 11 {
-                let mut a = planner::ExpressionTreeWalker231::default();
-                a.arg0 = n.cast();
-                a.arg1 = ctx.cast();
-                a.execute()?;
+                let a = sift_pg_base::req!(planner::ExpressionTreeWalker231; arg0: n.cast(), arg1: ctx.cast()).run()?;
                 ret = a.value0 != 0;
                 return Ok(());
             }
@@ -535,9 +502,7 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
                 w.found = true;
                 let mut qi = [ptr::null_mut::<sift_abi::PgNode>(); 8];
                 let _ = query_fields(n.cast_const().cast(), qi.as_mut_ptr().cast());
-                let mut cpy = planner::CopyObject::default();
-                cpy.arg0 = qi[6].cast();
-                cpy.execute()?;
+                let cpy = sift_pg_base::req!(planner::CopyObject; arg0: qi[6].cast()).run()?;
                 let _ = group_by_distinct(
                     n.cast_const().cast(),
                     cpy.value0 as usize as *const sift_abi::PgNode,

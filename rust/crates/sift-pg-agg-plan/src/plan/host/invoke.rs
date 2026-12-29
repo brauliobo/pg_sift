@@ -1,3 +1,4 @@
+#![allow(dead_code)]
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 type Ptr = *mut sift_abi::PgNode;

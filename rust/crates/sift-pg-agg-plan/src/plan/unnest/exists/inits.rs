@@ -208,9 +208,8 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
     let fn_ptr = list_nth(rtable.cast(), (elem - 1) as i32)?;
     let rte = node_inspect(rte_ptr)?;
     let fn_rte = node_inspect(fn_ptr)?;
-    let mut sub_r = requests::HasSubclass::default();
-    sub_r.u32s[0] = rte.u32s[0];
-    let has_sub = rte.i32s[4] != 0 && sub_r.execute()?.u64s[0] != 0;
+    let has_sub =
+        rte.i32s[4] != 0 && crate::plan::host::pg::has_subclass(u64::from(rte.u32s[0]))? != 0;
     if fn_rte.i32s[0] != RTE_FUNCTION
         || fn_rte.i32s[2] != 0
         || list_len(fn_rte.ptrs[0].cast())? != 1
@@ -238,9 +237,10 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
     for i in 0..list_len(jquals.cast())? {
         let n = list_nth(jquals.cast(), i)?;
         let op = node_inspect(n)?;
-        let mut sr = requests::Sublinks::default();
-        sr.arg0 = n;
-        if op.tag != TAG_OPEXPR || list_len(op.ptrs[0].cast())? != 2 || sr.execute()?.u64s[0] != 0 {
+        if op.tag != TAG_OPEXPR
+            || list_len(op.ptrs[0].cast())? != 2
+            || crate::plan::host::pg::ast_sublink(n)? != 0
+        {
             return Ok(false);
         }
         let a0 = list_nth(op.ptrs[0].cast(), 0)?;
@@ -308,10 +308,10 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
     }
     let inner = pg_copy(rte_ptr)?;
     let perms = if rte.i32s[7] != 0 {
-        let mut pr = requests::Permissions::default();
-        pr.arg0 = qn.ptrs[5].cast();
-        pr.arg1 = rte_ptr;
-        let p = list_make1(pg_copy(pr.execute()?.arg0)?)?;
+        let p = list_make1(pg_copy(crate::plan::host::pg::ast_permissions(
+            qn.ptrs[5].cast(),
+            rte_ptr,
+        )?)?)?;
         let mut ir = requests::EditNode::default();
         ir.i32s[0] = 9;
         ir.i32s[1] = 2;
@@ -322,22 +322,24 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
     } else {
         ptr::null_mut()
     };
-    let mut er = requests::ExpandRte::default();
-    er.arg0 = inner;
-    er.i32s[0] = 1;
-    let eo = er.execute()?;
-    let names = eo.arg0;
-    let cols = eo.arg1;
+    let eo = crate::plan::host::pg::ast_expand_rte(inner, 1)?;
+    let (names, cols) = (eo.names, eo.columns);
     let mut tlist = ptr::null_mut();
     for i in 0..list_len(names.cast())? {
-        let mut ter = requests::TargetEntry::default();
-        ter.arg0 = list_nth(cols.cast(), i)?;
-        ter.i32s[0] = i + 1;
-        ter.arg1 = node_inspect(list_nth(names.cast(), i)?)?
+        let name = node_inspect(list_nth(names.cast(), i)?)?
             .cstr
             .cast_mut()
             .cast();
-        tlist = lappend(tlist, ter.execute()?.arg0)?;
+        tlist = lappend(
+            tlist,
+            crate::plan::host::pg::target_entry(
+                list_nth(cols.cast(), i)?,
+                i64::from(i + 1),
+                name,
+                0,
+                0,
+            )?,
+        )?;
     }
     let mut st = SiftStatus::Ok;
     let mut eb = SiftErrBuf::default();
@@ -388,9 +390,7 @@ fn rewrite_exists_sublink(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError>
         return Ok(false);
     }
     let tl = qn.ptrs[2];
-    let mut sr = requests::Sublinks::default();
-    sr.arg0 = tl.cast();
-    if sr.execute()?.u64s[0] != 0
+    if crate::plan::host::pg::ast_sublink(tl.cast())? != 0
         || safety_flag(4, tl.cast_const().cast(), ptr::null(), 1)?
         || contain_volatile(tl.cast_const().cast())?
         || safety_flag(9, sub.cast(), tl.cast_const().cast(), 0)?

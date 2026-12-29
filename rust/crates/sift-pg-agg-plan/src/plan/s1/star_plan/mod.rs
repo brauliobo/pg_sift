@@ -389,15 +389,14 @@ pub fn found_planned(
     let ext = fd_ptr(a0, FD_AGGPLAN_SPEC_EXT);
     let rel = fd_ptr(a0, FD_AGGPLAN_REL);
     let f = it == 0
-        && invoke::bool_ptr_ptr_u32_ptr_int_ptr(
-            sift_agg_found_planned as *mut sift_abi::PgNode,
-            root,
-            ops,
-            relid,
-            ext,
-            i1 as u64,
-            a1,
-        )? != 0;
+        && sift_agg_found_planned(
+            root.cast(),
+            ops.cast(),
+            relid as u32,
+            ext.cast(),
+            i1 as i32,
+            a1.cast(),
+        )?;
     if !a3.is_null() {
         invoke::void_ptr_ptr_ptr_ptr(
             sift_agg_join_key_prune_one as *mut sift_abi::PgNode,

@@ -96,13 +96,9 @@ fn vqual_atom_ok(
     } else if *attno != v.i32s[1] || *vartype != v.u32s[0] {
         return Ok(false);
     }
-    let mut fr = requests::BtreeClass::default();
-    fr.u32s[0] = v.u32s[0];
-    let family = fr.execute()?.u64s[0] as u32;
-    let mut sr = requests::OperatorStrategy::default();
-    sr.u32s[0] = opno;
-    sr.u32s[1] = family;
-    let strat = sr.execute()?.u64s[0] as i32;
+    let opc = crate::plan::host::pg::btree_class(v.u32s[0])? as u32;
+    let family = crate::plan::host::pg::opclass_family(opc)?;
+    let strat = crate::plan::host::pg::operator_strategy(u64::from(opno), family)? as i32;
     Ok((BTLESS_STRATEGY_NUMBER..=BTGREATER_STRATEGY_NUMBER).contains(&strat))
 }
 pub fn vqual_absent_leaf_inner(clause: *const sift_abi::PgNode) -> Result<c_int, SiftError> {
@@ -140,16 +136,15 @@ fn vqual_array_var_ok(
     {
         return Ok(false);
     }
-    let mut fr = requests::TypeCache::default();
-    fr.u32s[0] = v_node.u32s[0];
-    let family = fr.execute(16)?.u64s[0] as u32;
+    let family =
+        crate::plan::host::pg::type_cache(u64::from(v_node.u32s[0]), 0x200)?.btree_family as u32;
     if family == 0 {
         return Ok(false);
     }
-    let mut sr = requests::OperatorStrategy::default();
-    sr.u32s[0] = eq_opno;
-    sr.u32s[1] = family;
-    Ok(sr.execute()?.u64s[0] as i32 == BTEQUAL_STRATEGY_NUMBER)
+    Ok(
+        crate::plan::host::pg::operator_strategy(u64::from(eq_opno), u64::from(family))? as i32
+            == BTEQUAL_STRATEGY_NUMBER,
+    )
 }
 fn vqual_param_array_ok(clause: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     let cn = node_inspect(clause.cast())?;
@@ -186,7 +181,7 @@ fn vqual_excl_ok(clause: *const sift_abi::PgNode) -> Result<bool, SiftError> {
     ar.i32s[0] = 0;
     ar.u64s[0] = c.u64s[0];
     let ainfo = ar.execute()?;
-    let lim = requests::WorkLimit::default().execute()?.u64s[0] as i64;
+    let lim = crate::plan::host::snapshot::plan_limits().in_elems as i64;
     Ok(i64::from(ainfo.i32s[1]) <= lim && ainfo.i32s[2] == 0)
 }
 pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<bool, SiftError> {

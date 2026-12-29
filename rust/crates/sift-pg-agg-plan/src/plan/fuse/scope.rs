@@ -197,9 +197,7 @@ pub fn fuse_reg_get_or_create(
     if let Some(reg) = fuse_find_reg(estate) {
         return Ok(reg);
     }
-    let mut a = planner::MemoryContextAllocZero::default();
-    a.arg0 = estate.cast();
-    a.execute()?;
+    let a = sift_pg_base::req!(planner::MemoryContextAllocZero; arg0: estate.cast()).run()?;
     let reg = a.arg1.cast::<CSiftAggFuseReg>();
     FUSE_REGS.with(|r| r.borrow_mut().push((estate.cast(), reg)));
     Ok(reg)
@@ -220,11 +218,7 @@ pub unsafe extern "C" fn sift_agg_fuse_arm_add(
 ) {
     crate::plan::bridge::support::pg_call(|| {
         let r = fuse_reg_get_or_create(estate)?;
-        let mut a = planner::MemoryContextSwitchTo241::default();
-        a.arg0 = estate.cast();
-        a.arg1 = r.cast();
-        a.arg2 = arm.cast();
-        a.execute()?;
+        sift_pg_base::req!(planner::MemoryContextSwitchTo241; arg0: estate.cast(), arg1: r.cast(), arg2: arm.cast()).execute()?;
         unsafe {
             (*arm).started = false;
             (*arm).detached = false;
@@ -414,10 +408,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 {
                     continue;
                 }
-                let mut eq_a = planner::Equal::default();
-                eq_a.arg0 = b.jsonqual.cast();
-                eq_a.arg1 = lead.jsonqual.cast();
-                eq_a.execute()?;
+                let eq_a = sift_pg_base::req!(planner::Equal; arg0: b.jsonqual.cast(), arg1: lead.jsonqual.cast()).run()?;
                 let route_ok = {
                     let ls = lead.spec;
                     let bs = b.spec;
@@ -443,10 +434,9 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                     if shared_keys_only {
                         continue;
                     }
-                    let mut mu = planner::MayUnion::default();
-                    mu.arg0 = arm.cast();
-                    mu.arg1 = b_ptr.cast();
-                    mu.execute()?;
+                    let mu =
+                        sift_pg_base::req!(planner::MayUnion; arg0: arm.cast(), arg1: b_ptr.cast())
+                            .run()?;
                     if mu.value0 == 0 {
                         continue;
                     }
@@ -465,9 +455,7 @@ pub unsafe extern "C" fn sift_agg_fuse_lead(
                 (*c).narms += 1;
                 let same_now = (*c).same_keys;
                 if !lead.unnest && (!same_now || different) {
-                    let mut ga = planner::AggFuseGatesFit::default();
-                    ga.arg0 = c.cast();
-                    ga.execute()?;
+                    let ga = sift_pg_base::req!(planner::AggFuseGatesFit; arg0: c.cast()).run()?;
                     if ga.value0 == 0 {
                         (*c).narms -= 1;
                         continue;
@@ -638,24 +626,12 @@ pub unsafe extern "C" fn sift_agg_fuse_dispatch(
         };
         let mut mask = [0u64; SIFT_VEC_WORDS];
         for i in 0..narms {
-            let mut ma = planner::ArmMask::default();
-            ma.number1 = i64::from(i);
-            ma.arg0 = ops.cast_mut().cast();
-            ma.arg1 = ctx.cast();
-            ma.arg2 = live.cast_mut().cast();
-            ma.arg3 = mask.as_mut_ptr().cast();
-            ma.execute()?;
+            let ma = sift_pg_base::req!(planner::ArmMask; number1: i64::from(i), arg0: ops.cast_mut().cast(), arg1: ctx.cast(), arg2: live.cast_mut().cast(), arg3: mask.as_mut_ptr().cast()).run()?;
             let n = ma.value0 as u16;
             if n == 0 {
                 continue;
             }
-            let mut ca = planner::Consume::default();
-            ca.number1 = i64::from(i);
-            ca.arg0 = ops.cast_mut().cast();
-            ca.arg1 = ctx.cast();
-            ca.arg2 = mask.as_mut_ptr().cast();
-            ca.value0 = u64::from(n);
-            ca.execute()?;
+            sift_pg_base::req!(planner::Consume; number1: i64::from(i), arg0: ops.cast_mut().cast(), arg1: ctx.cast(), arg2: mask.as_mut_ptr().cast(), value0: u64::from(n)).execute()?;
             consumed += 1;
         }
         Ok(())

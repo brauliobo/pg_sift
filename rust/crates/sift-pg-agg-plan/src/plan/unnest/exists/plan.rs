@@ -813,52 +813,52 @@ pub(crate) fn unnest_exists_paths_impl(
     extra: *mut c_void,
     group_exprs: *mut sift_abi::PgList,
 ) -> Result<(), SiftError> {
-        let subplans = root_info(root)?.arg2;
-        let rel_i = rel_info(rel.cast())?;
-        let out_exprs = rel_info(out.cast())?.arg5;
-        let having = extra_having(extra.cast())?;
-        if subplans.is_null()
-            && !unnest_cand_hint_walk(rel_i.arg3.cast())?
-            && !unnest_cand_hint_walk(out_exprs.cast())?
-            && (having.is_null() || !unnest_cand_hint_walk(having.cast())?)
-        {
-            return Ok(());
-        }
-        if !fact_ok(root, rel.cast())? {
-            return Ok(());
-        }
-        for_each_source_plan(
-            root,
-            rel.cast(),
-            ptr::null_mut(),
-            out.cast(),
-            |s_i| {
-                let is_table = s_i.i32s[0] != 0;
-                Ok(!collect_cands(
-                    root,
-                    rel.cast(),
-                    out,
-                    extra.cast(),
-                    true,
-                    is_table,
-                    ptr::null(),
-                    ptr::null(),
-                    ptr::null(),
-                )?
-                .is_null())
-            },
-            |p, _s_i, _source| {
-                let pv = agg_plan_view(p.cast());
-                unsafe {
-                    *pv.check_path_avg = pv.has_float8_paths_bounded();
-                    if unnest_exists_seed_inner(p, extra.cast())?
-                        && unnest_exists_compile_inner(p, extra.cast(), group_exprs.cast())?
-                    {
-                        let cost = unnest_exists_cost_inner(p)?;
-                        plan_add_path(p, group_exprs.cast(), having, 0.0, cost, rel_i.f64s[0])?;
-                    }
+    let subplans = root_info(root)?.arg2;
+    let rel_i = rel_info(rel.cast())?;
+    let out_exprs = rel_info(out.cast())?.arg5;
+    let having = extra_having(extra.cast())?;
+    if subplans.is_null()
+        && !unnest_cand_hint_walk(rel_i.arg3.cast())?
+        && !unnest_cand_hint_walk(out_exprs.cast())?
+        && (having.is_null() || !unnest_cand_hint_walk(having.cast())?)
+    {
+        return Ok(());
+    }
+    if !fact_ok(root, rel.cast())? {
+        return Ok(());
+    }
+    for_each_source_plan(
+        root,
+        rel.cast(),
+        ptr::null_mut(),
+        out.cast(),
+        |s_i| {
+            let is_table = s_i.i32s[0] != 0;
+            Ok(!collect_cands(
+                root,
+                rel.cast(),
+                out,
+                extra.cast(),
+                true,
+                is_table,
+                ptr::null(),
+                ptr::null(),
+                ptr::null(),
+            )?
+            .is_null())
+        },
+        |p, _s_i, _source| {
+            let pv = agg_plan_view(p.cast());
+            unsafe {
+                *pv.check_path_avg = pv.has_float8_paths_bounded();
+                if unnest_exists_seed_inner(p, extra.cast())?
+                    && unnest_exists_compile_inner(p, extra.cast(), group_exprs.cast())?
+                {
+                    let cost = unnest_exists_cost_inner(p)?;
+                    plan_add_path(p, group_exprs.cast(), having, 0.0, cost, rel_i.f64s[0])?;
                 }
-                Ok(true)
-            },
-        )
+            }
+            Ok(true)
+        },
+    )
 }

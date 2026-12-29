@@ -169,9 +169,7 @@ pub fn extract_expr_ir(
                     ));
                 }
                 if typ == TEXTOID {
-                    let mut a = planner::TextDatumGetCstring::default();
-                    a.value0 = c[2];
-                    a.execute()?;
+                    let a = sift_pg_base::req!(planner::TextDatumGetCstring; value0: c[2]).run()?;
                     let sp = a.value0 as usize as *mut c_char;
                     let len = CStr::from_ptr(sp).to_bytes().len();
                     let id = sift_rs_query_ir_add_const_expr(
@@ -323,9 +321,7 @@ pub fn extract_expr_ir(
                 ))
             }
             _ => {
-                let mut et = planner::ExprType::default();
-                et.arg0 = node.cast_mut();
-                et.execute()?;
+                let et = sift_pg_base::req!(planner::ExprType; arg0: node.cast_mut()).run()?;
                 Ok(sift_rs_query_ir_add_node_expr(
                     crate::plan::ir::builder::SiftRsQueryIrAddNodeExprArgs {
                         ir,
@@ -638,21 +634,6 @@ pub fn extract_query_ir_impl(
         }
         Ok(ir)
     }
-}
-pub fn sift_pg_extract_query_ir(
-    root: *const sift_abi::HostPlannerInfo,
-    parse: *const sift_abi::PgNode,
-    rel: *const sift_abi::PgNode,
-    hook_stage: u8,
-    upper_kind: u8,
-    catalog_out: &mut *mut SiftRsCatalog,
-) -> *mut SiftRsQueryIr {
-    let mut out = ptr::null_mut();
-    crate::plan::bridge::support::pg_call(|| {
-        out = extract_query_ir_impl(root, parse, rel, hook_stage, upper_kind, catalog_out)?;
-        Ok(())
-    });
-    out
 }
 pub use crate::plan::ir::extract_grain::*;
 

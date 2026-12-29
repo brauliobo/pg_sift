@@ -935,32 +935,12 @@ SiftStatus sift_ile_const_info(const Const *arg0, uint64 *out) {
 													datumGetSize(arg0->constvalue, false, arg0->constlen)))));
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_ile_hash(const String *arg0, uint64 *out) {
-	out[0] = ((uint64)DatumGetUInt32(hash_bytes((const unsigned char *)arg0->sval, strlen(arg0->sval))));
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ile_int_key(uint64 arg0, uint64 arg1, uint64 *out) {
-	out[0] = ((uint64)sift_int_key((Oid)arg0, (Datum)arg1));
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ile_const_string(const Const *arg0, uint64 *out) {
-	out[0] = (U(arg0->constisnull ? NULL : DatumGetTextPP(arg0->constvalue)));
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ile_text(const Const *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(TextDatumGetCString(arg0->constvalue)))); }
 SiftStatus sift_ile_uuid(uint64 arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(DatumGetUUIDP((Datum)arg0)->data))); }
-SiftStatus sift_ile_const_value(const Const *arg0, uint64 *out) {
-	out[0] = ((uint64)arg0->constvalue);
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ile_time_limits(uint64 *out) {
 	out[0] = (p6(out, (uint64)(int64)(DATETIME_MIN_JULIAN - POSTGRES_EPOCH_JDATE),
 				 (uint64)(int64)(DATE_END_JULIAN - POSTGRES_EPOCH_JDATE - 1),
 				 (uint64)(int64)(TIMESTAMP_END_JULIAN - POSTGRES_EPOCH_JDATE - 1), (uint64)USECS_PER_DAY,
 				 (uint64)MIN_TIMESTAMP, (uint64)END_TIMESTAMP));
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ile_commute(uint64 arg0, uint64 *out) {
-	out[0] = ((uint64)BTCommuteStrategyNumber((StrategyNumber)arg0));
 	return SIFT_STATUS_OK;
 }

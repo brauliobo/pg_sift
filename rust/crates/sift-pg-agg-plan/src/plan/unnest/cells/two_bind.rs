@@ -174,14 +174,8 @@ fn collect_static_qual(
         return Ok(false);
     }
     let copy = pg_copy(qual.cast())?;
-    let mut cr = requests::ChangeVars::default();
-    cr.arg0 = copy;
-    cr.u32s[0] = rti;
-    cr.u32s[1] = 1;
-    cr.execute()?;
-    let mut fr = requests::FixOperators::default();
-    fr.arg0 = copy;
-    fr.execute()?;
+    crate::plan::host::pg::ast_change_vars(copy, u64::from(rti), 1, 0)?;
+    crate::plan::host::pg::ast_fix_ops(copy)?;
     if !list_member(out.static_quals.cast(), copy)? {
         out.static_quals = lappend(out.static_quals.cast(), copy)?.cast();
     }
@@ -241,9 +235,7 @@ fn collect_key_qual(
             continue;
         };
         let pval = node_inspect(nlp.ptrs[0].cast_const().cast())?;
-        let mut eqr = requests::TypeCache::default();
-        eqr.u32s[0] = v.u32s[0];
-        let eq_opr = eqr.execute(15)?.u64s[0] as u32;
+        let eq_opr = crate::plan::host::pg::type_cache(u64::from(v.u32s[0]), 1)?.eq as u32;
         if v.tag != TAG_VAR
             || v.i32s[0] as u32 != rti
             || v.i32s[1] <= 0
@@ -357,11 +349,10 @@ fn inspect_dead_dim_plan(
     let ips = node_inspect_hint(inner.cast(), 2)?;
     let pl = node_inspect_hint(ips.ptrs[0].cast_const().cast(), 1)?;
     let (index_quals, index_pred) = match pl.i32s[0] {
-        2 | 3 => {
-            let mut pr = requests::IndexPredicate::default();
-            pr.arg0 = ips.ptrs[5].cast();
-            (pl.ptrs[2], pr.execute()?.arg0)
-        }
+        2 | 3 => (
+            pl.ptrs[2],
+            crate::plan::host::pg::index_predicate(ips.ptrs[5].cast())?,
+        ),
         4 => {
             let outer_ps = ips.ptrs[1];
             if outer_ps.is_null() {
@@ -371,9 +362,10 @@ fn inspect_dead_dim_plan(
             if ops.i32s[0] != 5 {
                 return Ok(false);
             }
-            let mut pr = requests::IndexPredicate::default();
-            pr.arg0 = ops.ptrs[5].cast();
-            (pl.ptrs[2], pr.execute()?.arg0)
+            (
+                pl.ptrs[2],
+                crate::plan::host::pg::index_predicate(ops.ptrs[5].cast())?,
+            )
         }
         1 => (ptr::null_mut(), ptr::null_mut()),
         _ => return Ok(false),
@@ -390,11 +382,9 @@ fn inspect_dead_dim_plan(
             let Some(v) = lookup_var(dchild, inner.cast(), i32::from(att))? else {
                 return Ok(false);
             };
-            let mut eqr = requests::TypeCache::default();
-            eqr.u32s[0] = v.u32s[0];
             if v.i32s[0] as u32 != scanrelid
                 || v.i32s[1] <= 0
-                || eqop != eqr.execute(15)?.u64s[0] as u32
+                || eqop != crate::plan::host::pg::type_cache(u64::from(v.u32s[0]), 1)?.eq as u32
                 || coll != v.u32s[1]
                 || !coll_det(coll)?
             {
@@ -466,9 +456,7 @@ fn inspect_dead_dim_plan(
         out.out_attnum[npay] = vn.i32s[1] as i16;
         npay += 1;
     }
-    let mut rr = requests::RelationInfo::default();
-    rr.arg0 = ips.ptrs[4].cast();
-    out.lookup_relid = rr.execute()?.u64s[0] as u32;
+    out.lookup_relid = crate::plan::host::inspect::relation_info(ips.ptrs[4].cast()).oid as u32;
     Ok(true)
 }
 pub unsafe extern "C" fn sift_two_bind_dead_lookup_plan(
@@ -680,16 +668,13 @@ pub fn elem_single_eq_slot_inner(s: *const sift_abi::PgNode) -> Result<c_int, Si
     if slot < 0 {
         return Ok(-1);
     }
-    let mut fr = requests::BtreeFamily::default();
-    fr.u32s[0] = vt;
-    let opf = fr.execute()?.u64s[0] as u32;
+    let opf = crate::plan::host::pg::btree_family(vt)? as u32;
     if opf == 0 {
         return Ok(-1);
     }
-    let mut sr = requests::OperatorStrategy::default();
-    sr.u32s[0] = opno;
-    sr.u32s[1] = opf;
-    if sr.execute()?.u64s[0] as i32 != BTEQUAL_STRATEGY_NUMBER {
+    if crate::plan::host::pg::operator_strategy(u64::from(opno), u64::from(opf))? as i32
+        != BTEQUAL_STRATEGY_NUMBER
+    {
         return Ok(-1);
     }
     if matches!(vt, TEXTOID | VARCHAROID | BPCHAROID) && !text_bytes_equal(coll)? {

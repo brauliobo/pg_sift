@@ -21,7 +21,7 @@ use crate::plan::star::probe_batch::sift_rs_star_probe;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_par_wordsink::SAGG_SRC_ATTR;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
@@ -50,20 +50,11 @@ pub use sift_pg_agg_exec::unnest::leaf::CSiftAggLeaves;
 pub unsafe fn spill_create(
     cx: *mut HostMemCtx,
     nparts: u32,
-    out: *mut *mut sift_abi::PgNode,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*mut sift_abi::PgNode, SiftError> {
     let mut a = sift_pg_base::req!(planner::SpillCreate; value0: u64::from(nparts));
     a.arg0 = cx.cast();
-    let st = unsafe { a.call(err) };
-    if let Some(slot) = unsafe { out.as_mut() } {
-        *slot = if st.is_ok() {
-            core::ptr::with_exposed_provenance_mut(a.value0 as usize)
-        } else {
-            ptr::null_mut()
-        };
-    }
-    st
+    a.execute()?;
+    Ok(core::ptr::with_exposed_provenance_mut(a.value0 as usize))
 }
 pub unsafe fn spill_put(
     s: *mut sift_abi::PgNode,
@@ -71,25 +62,20 @@ pub unsafe fn spill_put(
     tag: u64,
     bytes: *const u8,
     len: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let mut a = planner::SpillPut::default();
     a.arg0 = s;
     a.arg1 = bytes.cast_mut().cast();
     a.value0 = u64::from(part);
     a.value1 = tag;
     a.value2 = u64::from(len);
-    unsafe { a.call(err) }
+    a.execute()
 }
-pub unsafe fn spill_rewind(
-    s: *mut sift_abi::PgNode,
-    part: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+pub unsafe fn spill_rewind(s: *mut sift_abi::PgNode, part: u32) -> Result<(), SiftError> {
     let mut a = planner::SpillRewind::default();
     a.arg0 = s;
     a.value0 = u64::from(part);
-    unsafe { a.call(err) }
+    a.execute()
 }
 pub unsafe fn spill_get(
     s: *mut sift_abi::PgNode,
@@ -98,74 +84,40 @@ pub unsafe fn spill_get(
     buf: *mut *mut u8,
     cap: *mut u32,
     len: *mut u32,
-    got: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, SiftError> {
     let mut a = sift_pg_base::req!(planner::SpillGet; arg0: s, arg1: tag.cast(), arg2: buf.cast(), arg3: cap.cast(), arg4: len.cast(), value0: u64::from(part));
-    let st = unsafe { a.call(err) };
-
-    *got = st.is_ok() && a.value0 != 0;
-
-    st
+    a.execute()?;
+    Ok(a.value0 != 0)
 }
 pub unsafe fn spill_drop(s: *mut sift_abi::PgNode, part: u32) {
     let mut a = planner::SpillDrop::default();
-    let mut eb = SiftErrBuf::default();
     a.arg0 = s;
     a.value0 = u64::from(part);
-    let _ = unsafe { a.call(&mut eb) };
+    let _ = a.execute();
 }
 pub unsafe fn spill_free(s: *mut sift_abi::PgNode) {
     let mut a = planner::SpillFree::default();
-    let mut eb = SiftErrBuf::default();
     a.arg0 = s;
-    let _ = unsafe { a.call(&mut eb) };
+    let _ = a.execute();
 }
-pub unsafe fn gj_bits_open(
-    cx: *mut HostMemCtx,
-    out: *mut *mut sift_abi::PgNode,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut a = planner::GjBitsOpen::default();
-        a.arg0 = cx.cast();
-        let st = a.call(err);
-        if !out.is_null() {
-            *out = if st.is_ok() {
-                core::ptr::with_exposed_provenance_mut(a.value0 as usize)
-            } else {
-                ptr::null_mut()
-            };
-        }
-        st
-    }
+pub unsafe fn gj_bits_open(cx: *mut HostMemCtx) -> Result<*mut sift_abi::PgNode, SiftError> {
+    let a = sift_pg_base::req!(planner::GjBitsOpen; arg0: cx.cast()).run()?;
+    Ok(core::ptr::with_exposed_provenance_mut(a.value0 as usize))
 }
-pub unsafe fn gj_bits_get(
-    b: *mut sift_abi::PgNode,
-    ord: u64,
-    val: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = planner::GjBitsGet::default();
-    a.arg0 = b;
-    a.value0 = ord;
-    let st = unsafe { a.call(err) };
-
-    *val = st.is_ok() && a.value0 != 0;
-
-    st
+pub unsafe fn gj_bits_get(b: *mut sift_abi::PgNode, ord: u64) -> Result<bool, SiftError> {
+    let a = sift_pg_base::req!(planner::GjBitsGet; arg0: b, value0: ord).run()?;
+    Ok(a.value0 != 0)
 }
-pub unsafe fn gj_bits_set(b: *mut sift_abi::PgNode, ord: u64, err: *mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn gj_bits_set(b: *mut sift_abi::PgNode, ord: u64) -> Result<(), SiftError> {
     let mut a = planner::GjBitsSet::default();
     a.arg0 = b;
     a.value0 = ord;
-    unsafe { a.call(err) }
+    a.execute()
 }
 pub unsafe fn gj_bits_close(b: *mut sift_abi::PgNode) {
     let mut a = planner::GjBitsClose::default();
-    let mut eb = SiftErrBuf::default();
     a.arg0 = b;
-    let _ = unsafe { a.call(&mut eb) };
+    let _ = a.execute();
 }
 pub unsafe fn probe_numeric_wire(
     v: *const sift_abi::PgNode,
@@ -200,69 +152,15 @@ pub fn hybrid_b_loop(
 ) -> Result<u64, SiftError> {
     let mut chunks = 0u64;
     loop {
-        let mut a = planner::HybridChunk::default();
-        a.variant = chunk_sub;
-        a.arg0 = run;
-        a.arg1 = src_fn.cast_mut();
-        a.arg2 = src_arg;
-        a.value0 = u64::from(reads_score);
-        a.execute()?;
+        let a = sift_pg_base::req!(planner::HybridChunk; variant: chunk_sub, arg0: run, arg1: src_fn.cast_mut(), arg2: src_arg, value0: u64::from(reads_score)).run()?;
         if a.value0 == 0 {
             break;
         }
-        let mut e = planner::HybridBEmit::default();
-        e.arg0 = run;
-        e.arg1 = fold.cast_mut();
-        e.arg2 = fold_arg;
-        e.execute()?;
+        sift_pg_base::req!(planner::HybridBEmit; arg0: run, arg1: fold.cast_mut(), arg2: fold_arg)
+            .execute()?;
         chunks += 1;
     }
     Ok(chunks)
-}
-pub unsafe extern "C" fn sift_hybrid_agg_b(
-    run: *mut sift_abi::handles::SiftHybridRun,
-    hits: *const c_void,
-    hits_arg: *mut c_void,
-    reads_score: bool,
-    fold: *const c_void,
-    fold_arg: *mut c_void,
-) -> u64 {
-    let mut out = 0u64;
-    crate::plan::bridge::support::pg_call(|| {
-        out = hybrid_b_loop(
-            run.cast(),
-            0,
-            hits.cast(),
-            hits_arg.cast(),
-            reads_score,
-            fold.cast(),
-            fold_arg.cast(),
-        )?;
-        Ok(())
-    });
-    out
-}
-pub unsafe extern "C" fn sift_hybrid_agg_b_pages(
-    run: *mut sift_abi::handles::SiftHybridRun,
-    pages: *const c_void,
-    pages_arg: *mut c_void,
-    fold: *const c_void,
-    fold_arg: *mut c_void,
-) -> u64 {
-    let mut out = 0u64;
-    crate::plan::bridge::support::pg_call(|| {
-        out = hybrid_b_loop(
-            run.cast(),
-            1,
-            pages.cast(),
-            pages_arg.cast(),
-            false,
-            fold.cast(),
-            fold_arg.cast(),
-        )?;
-        Ok(())
-    });
-    out
 }
 /* ---- ASOF join stream driver ---- */
 pub unsafe extern "C" fn sift_asof_open(
@@ -318,18 +216,10 @@ pub unsafe extern "C" fn sift_asof_probe(
                     ));
                 }
                 if step == SIFT_ASOF_ACT_NEED_RETAIN {
-                    let mut a = planner::SiftAsofRetain::default();
-                    a.arg0 = (*s).retain.cast_mut().cast();
-                    a.arg1 = (*s).ctx.cast();
-                    a.value0 = retain_tag;
-                    a.execute()?;
+                    sift_pg_base::req!(planner::SiftAsofRetain; arg0: (*s).retain.cast_mut().cast(), arg1: (*s).ctx.cast(), value0: retain_tag).execute()?;
                     continue;
                 }
-                let mut a = planner::SiftAsofNext::default();
-                a.arg0 = (*s).next.cast_mut().cast();
-                a.arg1 = (*s).ctx.cast();
-                a.arg2 = (&raw mut (*s).b).cast();
-                a.execute()?;
+                let a = sift_pg_base::req!(planner::SiftAsofNext; arg0: (*s).next.cast_mut().cast(), arg1: (*s).ctx.cast(), arg2: (&raw mut (*s).b).cast()).run()?;
                 if a.value0 == 0 {
                     (*s).eof = true;
                     (*s).b.n = 0;
@@ -340,7 +230,7 @@ pub unsafe extern "C" fn sift_asof_probe(
         hit
     }
 }
-pub unsafe extern "C" fn sift_asof_close(s: *mut CSiftAsofStream) {
+pub unsafe fn sift_asof_close(s: *mut CSiftAsofStream) {
     unsafe { sift_host_free(s) };
 }
 /* ---- Star join engine shells ---- */
@@ -434,7 +324,7 @@ pub unsafe fn collect_xdim_meta(
     let ndims = unsafe { extract_xdim_meta(in_p, &mut meta, &mut has_found) };
     (ndims, meta, has_found)
 }
-pub unsafe extern "C" fn sift_star_intersect_empty(in_p: *const CSiftStarIntersectIn) -> bool {
+pub unsafe fn sift_star_intersect_empty(in_p: *const CSiftStarIntersectIn) -> bool {
     unsafe {
         let (ndims, meta, has_found) = collect_xdim_meta(in_p);
         let inp = &*in_p;

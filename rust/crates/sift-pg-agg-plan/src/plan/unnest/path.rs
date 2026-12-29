@@ -233,11 +233,12 @@ fn json_field(
     doc: *const sift_abi::handles::Expr,
     key_text: *mut sift_abi::handles::Varlena,
 ) -> Result<*mut sift_abi::handles::Expr, SiftError> {
-    let mut or = requests::AttributeName::default();
-    or.arg0 = c"->".as_ptr().cast_mut().cast();
-    or.u32s[0] = JSONBOID;
-    or.u32s[1] = TEXTOID;
-    let opno = or.execute()?.u64s[0] as u32;
+    let opno = crate::plan::host::pg::lookup_operator(
+        u64::from(JSONBOID),
+        u64::from(TEXTOID),
+        1,
+        c"->".as_ptr().cast_mut().cast(),
+    )? as u32;
     let kc = make_const(
         TEXTOID,
         -1,

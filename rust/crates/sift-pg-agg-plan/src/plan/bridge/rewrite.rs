@@ -67,9 +67,7 @@ pub use crate::plan::ir::emit_cost::{
     sift_agg_partition_rows_cost, sift_agg_plan_bound_scan, sift_agg_plan_scan_cost,
     sift_agg_star_pass_cost,
 };
-pub use crate::plan::ir::extract_grain::{
-    sift_agg_date_trunc_source, sift_agg_date_trunc_unit,
-};
+pub use crate::plan::ir::extract_grain::{sift_agg_date_trunc_source, sift_agg_date_trunc_unit};
 pub use crate::plan::join::plan::lookup::{sift_agg_join_rows_paths, sift_agg_lookup_paths};
 pub use crate::plan::node::datum::{sift_agg_key_generic, sift_agg_type_native};
 pub use crate::plan::node::explain::sift_agg_deparse_planning;
@@ -123,8 +121,8 @@ pub use crate::plan::star::plan::{
 pub use crate::plan::unnest::elements_quals::sift_agg_unnest_elem_qual;
 pub use crate::plan::unnest::exists::inits::sift_agg_exists_adopt_inits;
 pub use crate::plan::unnest::exists::plan::{
-    sift_agg_unnest_exists_cost, sift_agg_unnest_exists_seed,
-    sift_agg_unnest_test_qual, sift_agg_unnest_test_ri,
+    sift_agg_unnest_exists_cost, sift_agg_unnest_exists_seed, sift_agg_unnest_test_qual,
+    sift_agg_unnest_test_ri,
 };
 pub use crate::plan::unnest::plan::{
     sift_agg_quals_in_order, sift_agg_unnest_filter_as_case, sift_agg_unnest_ready,

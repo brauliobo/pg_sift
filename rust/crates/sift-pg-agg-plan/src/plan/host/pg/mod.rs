@@ -57,6 +57,23 @@ macro_rules! pg_call {
 
 unsafe extern "C" {
     fn sift_ap_stack_ok() -> bool;
+    fn list_delete_last(list: *mut sift_abi::PgList) -> *mut sift_abi::PgList;
+    fn list_concat_unique_ptr(
+        list1: *mut sift_abi::PgList,
+        list2: *const sift_abi::PgList,
+    ) -> *mut sift_abi::PgList;
+    fn list_append_unique_ptr(
+        list: *mut sift_abi::PgList,
+        datum: *mut core::ffi::c_void,
+    ) -> *mut sift_abi::PgList;
+    fn contain_aggs_of_level(node: Ptr, levelsup: c_int) -> bool;
+    fn checkExprHasSubLink(node: Ptr) -> bool;
+    fn expression_returns_set(clause: Ptr) -> bool;
+    fn negate_clause(node: Ptr) -> Ptr;
+    fn IncrementVarSublevelsUp(node: Ptr, delta: c_int, min_sublevels_up: c_int);
+    fn OffsetVarNodes(node: Ptr, offset: c_int, sublevels_up: c_int);
+    fn fix_opfuncids(node: Ptr);
+    fn format_type_be(type_oid: u32) -> *mut core::ffi::c_char;
 }
 
 #[inline]
@@ -78,7 +95,7 @@ fn resolve_mcxt(context: Ptr) -> *mut sift_abi::HostMemCtx {
 pg_direct!(pub append(list: Ptr, item: Ptr) -> Ptr => server::lappend(list.cast(), item.cast()).cast());
 pg_direct!(pub(crate) append_int(list: Ptr, index: i64) -> Ptr => server::lappend_int(list.cast(), index as c_int).cast());
 pg_direct!(pub(crate) append_oid(list: Ptr, oid: u64) -> Ptr => server::lappend_oid(list.cast(), oid as u32).cast());
-pg_call!(prepend, sift_ap_prepend, (list: Ptr, item: Ptr), Ptr);
+pg_direct!(pub(crate) prepend(list: Ptr, item: Ptr) -> Ptr => sift_pg_agg_exec::abi::pg_sys::lcons(item.cast(), list.cast()).cast());
 pg_direct!(pub list1(a: Ptr) -> Ptr => server::lappend(ptr::null_mut(), a.cast()).cast());
 pg_direct!(pub list2(a: Ptr, b: Ptr) -> Ptr => server::lappend(server::lappend(ptr::null_mut(), a.cast()), b.cast()).cast());
 pg_direct!(pub(crate) list3(a: Ptr, b: Ptr, c: Ptr) -> Ptr => {
@@ -101,12 +118,12 @@ pg_direct!(pub(crate) copy_head(list: Ptr, index: i64) -> Ptr => if list.is_null
 pg_call!(copy_tail, sift_ap_copy_tail, (list: Ptr, index: i64), Ptr);
 pg_direct!(pub(crate) concat(list: Ptr, other: Ptr) -> Ptr => server::list_concat(list.cast(), other.cast()).cast());
 pg_direct!(pub(crate) concat_copy(list: Ptr, other: Ptr) -> Ptr => server::list_concat_copy(list.cast(), other.cast()).cast());
-pg_call!(concat_unique, sift_ap_concat_unique, (list: Ptr, other: Ptr), Ptr);
-pg_call!(unique_ptr, sift_ap_unique_ptr, (list: Ptr, item: Ptr), Ptr);
+pg_direct!(pub(crate) concat_unique(list: Ptr, other: Ptr) -> Ptr => list_concat_unique_ptr(list.cast(), other.cast()).cast());
+pg_direct!(pub(crate) unique_ptr(list: Ptr, item: Ptr) -> Ptr => list_append_unique_ptr(list.cast(), item.cast()).cast());
 pg_direct!(pub(crate) unique_oid(list: Ptr, oid: u64) -> Ptr => externs::list_append_unique_oid(list.cast(), oid as u32).cast());
 pg_call!(insert, sift_ap_insert, (list: Ptr, index: i64, item: Ptr), Ptr);
 pg_call!(delete_ptr, sift_ap_delete_ptr, (list: Ptr, item: Ptr), Ptr);
-pg_call!(delete_last, sift_ap_delete_last, (list: Ptr), Ptr);
+pg_nothrow!(pub(crate) delete_last(list: Ptr) -> Ptr => list_delete_last(list.cast()).cast());
 pg_call!(difference, sift_ap_difference, (list: Ptr, other: Ptr), Ptr);
 pg_call!(truncate, sift_ap_truncate, (list: Ptr, index: i64), Ptr);
 pg_nothrow!(pub(crate) free_list(list: Ptr) -> Ptr => { if !list.is_null() { externs::list_free(list.cast()); } list });
@@ -116,7 +133,7 @@ pg_call!(sort_paths, sift_ap_sort_paths, (list: Ptr), Ptr);
 pg_call!(append_unique, sift_ap_append_unique, (list: Ptr, item: Ptr), Ptr);
 pg_direct!(pub(crate) bms_singleton(member: i64) -> Ptr => externs::bms_make_singleton(member as c_int).cast());
 pg_direct!(pub(crate) bms_add_member(set: Ptr, member: i64) -> Ptr => server::bms_add_member(set.cast(), member as c_int).cast());
-pg_call!(bms_del_member, sift_ap_bms_del_member, (set: Ptr, member: i64), Ptr);
+pg_nothrow!(pub(crate) bms_del_member(set: Ptr, member: i64) -> Ptr => sift_pg_agg_exec::shared::externs::bms_del_member(set.cast(), member as c_int).cast());
 pg_call!(bms_add_range, sift_ap_bms_add_range, (set: Ptr, member: i64, last: i64), Ptr);
 pg_direct!(pub(crate) bms_union(set: Ptr, other: Ptr) -> Ptr => externs::bms_union(set.cast(), other.cast()).cast());
 pg_direct!(pub(crate) bms_add_members(set: Ptr, other: Ptr) -> Ptr => externs::bms_add_members(set.cast(), other.cast()).cast());
@@ -292,34 +309,57 @@ pg_direct!(pub(crate) ast_subplans(n: Ptr) -> u64 => {
     }
 });
 pg_call!(ast_agg, sift_ap_ast_agg, (n: Ptr), u64);
-pg_call!(ast_aggs_at_level, sift_ap_ast_aggs_at_level, (n: Ptr, index: i64), u64);
+pg_direct!(pub(crate) ast_aggs_at_level(n: Ptr, index: i64) -> u64 => {
+    if n.is_null() { 0 } else {
+        let (l, tag) = (sys::pg_layout(), sys::pg_node_tag(n.cast()));
+        if tag == l.t_var || tag == l.t_const || tag == l.t_param { 0 } else { u64::from(contain_aggs_of_level(n, index as c_int)) }
+    }
+});
 pg_call!(ast_window, sift_ap_ast_window, (n: Ptr), u64);
-pg_call!(ast_sublink, sift_ap_ast_sublink, (n: Ptr), u64);
-pg_call!(ast_returns_set, sift_ap_ast_returns_set, (n: Ptr), u64);
+pg_direct!(pub(crate) ast_sublink(n: Ptr) -> u64 => {
+    if n.is_null() { 0 } else {
+        let (l, tag) = (sys::pg_layout(), sys::pg_node_tag(n.cast()));
+        if tag == l.t_var || tag == l.t_const || tag == l.t_param { 0 } else { u64::from(checkExprHasSubLink(n)) }
+    }
+});
+pg_direct!(pub(crate) ast_returns_set(n: Ptr) -> u64 => {
+    if n.is_null() { 0 } else {
+        let (l, tag) = (sys::pg_layout(), sys::pg_node_tag(n.cast()));
+        if tag == l.t_var || tag == l.t_const || tag == l.t_param { 0 } else { u64::from(expression_returns_set(n)) }
+    }
+});
 pg_call!(ast_leaked_vars, sift_ap_ast_leaked_vars, (n: Ptr), u64);
-unsafe extern "C" {
-    fn sift_ap_ast_const_list(n: Ptr) -> u64;
-}
 #[inline]
 pub(crate) fn ast_const_list(n: Ptr) -> u64 {
-    // SAFETY: the caller supplies the PostgreSQL node type required by this accessor.
-    unsafe { sift_ap_ast_const_list(n) }
+    let l = sys::pg_layout();
+    if n.is_null()
+        || unsafe {
+            sys::pg_node_tag(n.cast()) != l.t_arrayexpr || sys::pg_array_multidims(n.cast())
+        }
+    {
+        return 0;
+    }
+    let elems = unsafe { sys::pg_array_elements(n.cast()) };
+    u64::from(
+        unsafe { ast::list_iter_ptr::<sys::Node>(elems) }
+            .all(|e| !e.is_null() && unsafe { sys::pg_node_tag(e) } == l.t_const),
+    )
 }
 pg_call!(ast_implied, sift_ap_ast_implied, (n: Ptr, other: Ptr, first: u64), u64);
 pg_call!(ast_refuted, sift_ap_ast_refuted, (n: Ptr, other: Ptr, first: u64), u64);
 pg_call!(ast_leader_only, sift_ap_ast_leader_only, (n: Ptr), u64);
 pg_direct!(pub(crate) ast_copy(n: Ptr) -> Ptr => if n.is_null() { ptr::null_mut() } else { ast::copy_node(n) });
-pg_call!(ast_negate, sift_ap_ast_negate, (n: Ptr), Ptr);
+pg_direct!(pub(crate) ast_negate(n: Ptr) -> Ptr => negate_clause(n));
 pg_direct!(pub(crate) ast_eval_const(n: Ptr, other: Ptr) -> Ptr => externs::eval_const_expressions(other.cast(), n.cast()).cast());
 pg_call!(ast_ands_implicit, sift_ap_ast_ands_implicit, (n: Ptr), Ptr);
-pg_call!(ast_ands_explicit, sift_ap_ast_ands_explicit, (n: Ptr), Ptr);
+pg_direct!(pub(crate) ast_ands_explicit(n: Ptr) -> Ptr => crate::plan::host::exec::hybrid::make_ands_explicit(n.cast()).cast());
 pg_direct!(pub(crate) ast_make_and(n: Ptr) -> Ptr => externs::make_andclause(n.cast()).cast());
 pg_direct!(pub(crate) ast_make_or(n: Ptr) -> Ptr => externs::make_orclause(n.cast()).cast());
 pg_direct!(pub(crate) ast_make_not(n: Ptr) -> Ptr => externs::make_notclause(n.cast()).cast());
 pg_direct!(pub(crate) ast_change_vars(n: Ptr, first: u64, second: u64, index: i64) -> () => server::ChangeVarNodes(n, first as c_int, second as c_int, index as c_int));
-pg_action!(ast_increment_levels, sift_ap_ast_increment_levels, (n: Ptr, index: i64, level: i64));
-pg_action!(ast_offset_vars, sift_ap_ast_offset_vars, (n: Ptr, index: i64, level: i64));
-pg_action!(ast_fix_ops, sift_ap_ast_fix_ops, (n: Ptr));
+pg_direct!(pub(crate) ast_increment_levels(n: Ptr, index: i64, level: i64) -> () => IncrementVarSublevelsUp(n, index as c_int, level as c_int));
+pg_direct!(pub(crate) ast_offset_vars(n: Ptr, index: i64, level: i64) -> () => OffsetVarNodes(n, index as c_int, level as c_int));
+pg_direct!(pub(crate) ast_fix_ops(n: Ptr) -> () => fix_opfuncids(n));
 pg_action!(ast_set_op, sift_ap_ast_set_op, (n: Ptr));
 #[inline]
 pub fn ast_check_stack() -> Result<(), SiftError> {

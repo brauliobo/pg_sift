@@ -29,11 +29,7 @@ pub unsafe extern "C" fn sift_ca_first_plan_path(
     custom_plans: *mut PgList,
 ) -> *mut Plan {
     rs_out(|| {
-        let mut a = ca::FirstPlan::default();
-        a.arg0 = best.cast();
-        a.arg1 = tlist.cast();
-        a.arg2 = custom_plans.cast();
-        a.execute()?;
+        let a = sift_pg_base::req!(ca::FirstPlan; arg0: best.cast(), arg1: tlist.cast(), arg2: custom_plans.cast()).run()?;
         Ok(a.arg3)
     })
     .cast()
@@ -50,22 +46,12 @@ pub unsafe extern "C" fn sift_ca_first_begin(
         let priv_list = p1.secondary;
         let cplans = p1.chain_or_operators;
         let keys = keys_unpack(pg_list_nth(priv_list.cast(), 0)?)?;
-        let mut iv = ca::Sortref::default();
-        iv.oid0 = 3;
-        iv.arg2 = pg_list_nth(priv_list.cast(), 1)?;
-        iv.execute()?;
+        let iv = sift_pg_base::req!(ca::Sortref; oid0: 3, arg2: pg_list_nth(priv_list.cast(), 1)?)
+            .run()?;
         let bound = iv.index1;
-        let mut ini = ca::Child::default();
-        ini.arg1 = estate.cast();
-        ini.arg2 = pg_list_nth(cplans.cast(), 0)?;
-        ini.index0 = eflags;
-        ini.execute()?;
+        let ini = sift_pg_base::req!(ca::Child; arg1: estate.cast(), arg2: pg_list_nth(cplans.cast(), 0)?, index0: eflags).run()?;
         let child = ini.arg3;
-        let mut sa = ca::Custom::default();
-        sa.state = node.cast();
-        sa.rewritten = pg_lappend(ptr::null_mut(), child)?;
-        sa.flag4 = true;
-        sa.execute()?;
+        sift_pg_base::req!(ca::Custom; state: node.cast(), rewritten: pg_lappend(ptr::null_mut(), child)?, flag4: true).execute()?;
         let (qcx, _, _) = exec_slot_meta(node.cast(), estate, n0.slot.cast(), n0.context)?;
         let st = Box::new(FirstExecState {
             child,
@@ -116,14 +102,7 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
     let setup_res: Result<(), SiftError> = (|| {
         st.cx = pg_mcxt_create(0, qcx.cast(), c"sift agg first")?;
         unsafe { sift_r3_mcxt_switch(st.cx) };
-        let mut fa = ca::PathRuntime::default();
-        fa.oid0 = 10;
-        fa.index0 = 0;
-        fa.arg0 = st.cx.cast();
-        fa.arg1 = desc;
-        fa.arg2 = (&raw const st.keys).cast_mut().cast();
-        fa.value0 = half_hash;
-        fa.execute()?;
+        let fa = sift_pg_base::req!(ca::PathRuntime; oid0: 10, index0: 0, arg0: st.cx.cast(), arg1: desc, arg2: (&raw const st.keys).cast_mut().cast(), value0: half_hash).run()?;
         st.first = fa.arg3;
         Ok(())
     })();

@@ -151,7 +151,7 @@ pub unsafe fn sift_agg_found_flat_write(f: *const CSiftAggFound, dst: *mut c_cha
         }
     }
 }
-pub unsafe extern "C" fn sift_agg_found_flat_map(
+pub unsafe fn sift_agg_found_flat_map(
     src: *const c_char,
     cx: *mut HostMemCtx,
 ) -> *mut CSiftAggFound {
@@ -498,235 +498,228 @@ fn found_shape(x: &CSiftAggExt, d: usize) -> bool {
         ktype0: xd.ktype[0],
     })
 }
-pub extern "C" fn sift_agg_found_serves(
+pub fn sift_agg_found_serves(
     spec: *const CSiftAggSpec,
     fact: *const CSiftAggFoundFact,
-) -> bool {
+) -> Result<bool, SiftError> {
     unsafe {
-        pg_call_ret(false, || {
-            let (sp, f) = (&*spec, &*fact);
-            let has_conn = if f.ops.is_null() {
-                false
-            } else {
-                join_host::complex::tail::storeops_conn(f.ops.cast_mut().cast())? != 0
-            };
-            let (unnest, has_resid) = {
-                let x = &*sp.ext;
-                (x.unnest, !x.resid.is_null())
-            };
-            Ok(found_serves(
-                !f.index.is_null(),
-                has_conn,
-                sp.rows,
-                unnest,
-                has_resid,
-            ))
-        })
+        let (sp, f) = (&*spec, &*fact);
+        let has_conn = if f.ops.is_null() {
+            false
+        } else {
+            join_host::complex::tail::storeops_conn(f.ops.cast_mut().cast())? != 0
+        };
+        let (unnest, has_resid) = {
+            let x = &*sp.ext;
+            (x.unnest, !x.resid.is_null())
+        };
+        Ok(found_serves(
+            !f.index.is_null(),
+            has_conn,
+            sp.rows,
+            unnest,
+            has_resid,
+        ))
     }
 }
-pub extern "C" fn sift_agg_found_planned(
+pub fn sift_agg_found_planned(
     root: *mut sift_abi::HostPlannerInfo,
     ops: *const c_void,
     fact_index: u32,
     x: *const CSiftAggExt,
     d: c_int,
     child: *const c_void,
-) -> bool {
-    pg_call_ret(false, || {
-        if ops.is_null() || x.is_null() {
-            return Ok(false);
-        }
-        let ext = unsafe { &*x };
-        let di = d as usize;
-        if join_host::complex::tail::storeops_conn(ops.cast_mut().cast())? == 0
-            || !found_shape(ext, di)
-        {
-            return Ok(false);
-        }
-        let xd = &ext.dim[di];
-        let parent = join_host::complex::tail::path_info(child.cast_mut().cast())?[2] as usize
-            as *mut sift_abi::PgNode;
-        let r0 = join_host::structs::relation(parent)?;
-        let npay = (xd.npay.max(0) as usize).min(xd.pcol.len());
-        if (r0[0] & 0xff) != 0
-            || ((r0[0] >> 8) & 0xff) != 0
-            || r0[2] != 0
-            || !found_pay_cols_match(&xd.pcol[..npay], xd.kcol[0])
-        {
-            return Ok(false);
-        }
-        let index = join_host::open_index(u64::from(fact_index))?;
-        let heap_oid = join_host::structs::tail::relation_info(index)?[2];
-        let heap = join_host::open_table(heap_oid)?;
-        let child_relid = r0[0] >> 32;
-        let parent_oid = join_host::complex::tail::planner_rte_info(root.cast(), child_relid)?.1;
-        let conn = join_host::complex::tail::dimension_cache_open(
-            ops.cast_mut().cast(),
-            heap,
-            index,
-            i64::from(xd.fatt[0]) as u64,
-            parent_oid,
-            i64::from(xd.kcol[0]) as u64,
-        )?
-        .0 as i64 as i32;
-        join_host::close_table(heap, 0)?;
-        join_host::close_index(index, 0)?;
-        Ok(conn >= 0)
-    })
+) -> Result<bool, SiftError> {
+    if ops.is_null() || x.is_null() {
+        return Ok(false);
+    }
+    let ext = unsafe { &*x };
+    let di = d as usize;
+    if join_host::complex::tail::storeops_conn(ops.cast_mut().cast())? == 0 || !found_shape(ext, di)
+    {
+        return Ok(false);
+    }
+    let xd = &ext.dim[di];
+    let parent = join_host::complex::tail::path_info(child.cast_mut().cast())?[2] as usize
+        as *mut sift_abi::PgNode;
+    let r0 = join_host::structs::relation(parent)?;
+    let npay = (xd.npay.max(0) as usize).min(xd.pcol.len());
+    if (r0[0] & 0xff) != 0
+        || ((r0[0] >> 8) & 0xff) != 0
+        || r0[2] != 0
+        || !found_pay_cols_match(&xd.pcol[..npay], xd.kcol[0])
+    {
+        return Ok(false);
+    }
+    let index = join_host::open_index(u64::from(fact_index))?;
+    let heap_oid = join_host::structs::tail::relation_info(index)?[2];
+    let heap = join_host::open_table(heap_oid)?;
+    let child_relid = r0[0] >> 32;
+    let parent_oid = join_host::complex::tail::planner_rte_info(root.cast(), child_relid)?.1;
+    let conn = join_host::complex::tail::dimension_cache_open(
+        ops.cast_mut().cast(),
+        heap,
+        index,
+        i64::from(xd.fatt[0]) as u64,
+        parent_oid,
+        i64::from(xd.kcol[0]) as u64,
+    )?
+    .0 as i64 as i32;
+    join_host::close_table(heap, 0)?;
+    join_host::close_index(index, 0)?;
+    Ok(conn >= 0)
 }
-pub extern "C" fn sift_agg_found_open(
+pub fn sift_agg_found_open(
     fact: *const CSiftAggFoundFact,
     x: *const CSiftAggExt,
     d: c_int,
     ps: *mut c_void,
     cx: *mut c_void,
     stats: *mut CSiftAggFoundStats,
-) -> *mut CSiftAggFound {
+) -> Result<*mut CSiftAggFound, SiftError> {
     unsafe {
-        pg_call_ret(ptr::null_mut(), || {
-            let (f_in, ext, st) = (&*fact, &*x, &mut *stats);
-            let di = d as usize;
-            if !found_shape(ext, di) {
-                return Ok(ptr::null_mut());
-            }
-            let xd = &ext.dim[di];
-            let wt = join_host::complex::tail::dimcache_whole_table(
+        let (f_in, ext, st) = (&*fact, &*x, &mut *stats);
+        let di = d as usize;
+        if !found_shape(ext, di) {
+            return Ok(ptr::null_mut());
+        }
+        let xd = &ext.dim[di];
+        let wt = join_host::complex::tail::dimcache_whole_table(
+            ps.cast(),
+            i64::from(xd.kcol[0]) as u64,
+        )?;
+        let parent = wt.0 as usize as *mut sift_abi::PgNode;
+        let key = wt.1 as i64 as i16;
+        if parent.is_null() {
+            return Ok(ptr::null_mut());
+        }
+        for c in 0..xd.npay.max(0) as usize {
+            let pw = join_host::complex::tail::dimcache_whole_table(
                 ps.cast(),
-                i64::from(xd.kcol[0]) as u64,
+                i64::from(xd.pcol[c]) as u64,
             )?;
-            let parent = wt.0 as usize as *mut sift_abi::PgNode;
-            let key = wt.1 as i64 as i16;
-            if parent.is_null() {
+            if pw.0 == 0 || (pw.1 as i64 as i16) != key || xd.ptype[c] != xd.ktype[0] {
                 return Ok(ptr::null_mut());
             }
-            for c in 0..xd.npay.max(0) as usize {
-                let pw = join_host::complex::tail::dimcache_whole_table(
-                    ps.cast(),
-                    i64::from(xd.pcol[c]) as u64,
-                )?;
-                if pw.0 == 0 || (pw.1 as i64 as i16) != key || xd.ptype[c] != xd.ktype[0] {
-                    return Ok(ptr::null_mut());
-                }
+        }
+        let parent_oid = join_host::structs::tail::relation_info(parent)?[0];
+        let cr = join_host::complex::tail::dimension_cache_open(
+            f_in.ops.cast_mut().cast(),
+            f_in.heap.cast(),
+            f_in.index.cast(),
+            i64::from(xd.fatt[0]) as u64,
+            parent_oid,
+            i64::from(key) as u64,
+        )?;
+        let conn = cr.0 as i64 as i32;
+        if conn < 0 {
+            return Ok(ptr::null_mut());
+        }
+        let pidx_oid = cr.1;
+        let f_ptr = join_host::context_zero(cx.cast(), size_of::<CSiftAggFound>() as u64)?;
+        let found = &mut *f_ptr.cast::<CSiftAggFound>();
+        found.conn = conn;
+        found.mode = xd.mode;
+        let pidx = join_host::open_index(pidx_oid)?;
+        let mut stamp: CSiftConnStamp = CSiftConnStamp::default();
+        let pr = join_host::complex::tail::dimension_cache_find(
+            f_in.ops.cast_mut().cast(),
+            f_in.index.cast(),
+            conn as u64,
+            (&raw mut stamp).cast(),
+        )?;
+        let mut why: *const c_char = pr.0.cast();
+        let clean = !pr.1.is_null();
+        if why.is_null() {
+            let v = join_host::ext::tail::jrnl_vouches(
+                parent,
+                pidx,
+                (&raw const stamp).cast_mut().cast(),
+                f_in.snap.cast(),
+            )? as u32;
+            if v != 0 {
+                why = sift_conn_why_name(v as i32);
             }
-            let parent_oid = join_host::structs::tail::relation_info(parent)?[0];
-            let cr = join_host::complex::tail::dimension_cache_open(
-                f_in.ops.cast_mut().cast(),
-                f_in.heap.cast(),
-                f_in.index.cast(),
-                i64::from(xd.fatt[0]) as u64,
-                parent_oid,
+        }
+        if why.is_null()
+            && !clean
+            && join_host::ext::tail::jrnl_inserted_rows(
+                parent,
+                pidx,
+                (&raw const stamp).cast_mut().cast(),
+                f_in.snap.cast(),
+            )? > 0
+        {
+            why = c"parent rows inserted since the stamp".as_ptr();
+        }
+        if why.is_null() {
+            let v = join_host::ext::tail::jrnl_changed(
+                parent,
+                pidx,
+                (&raw const stamp).cast_mut().cast(),
+                f_in.snap.cast(),
+                (&raw mut found.changed).cast(),
+            )? as u32;
+            if v != 0 {
+                why = sift_conn_why_name(v as i32);
+            }
+        }
+        let ch_n = found.changed.n as usize;
+        if why.is_null() {
+            let (ks, kps) = (
+                opt_slice(found.changed.keys, ch_n),
+                opt_slice(found.changed.kept, ch_n),
+            );
+            if found_collect_probes(ks, kps, &mut []).is_none() {
+                why = c"too many keys deleted or changed".as_ptr();
+            }
+        }
+        join_host::close_index(pidx, 0)?;
+        if !why.is_null() {
+            if st.why.is_null() {
+                st.why = why;
+            }
+            sift_conn_keys_free((&raw mut found.changed).cast());
+            join_host::free(f_ptr)?;
+            return Ok(ptr::null_mut());
+        }
+        let alloc_n = ch_n.max(1);
+        let probe = join_host::context_zero(cx.cast(), (alloc_n * size_of::<i64>()) as u64)?;
+        let one = join_host::context_zero(cx.cast(), (alloc_n * size_of::<bool>()) as u64)?;
+        found.present.keys =
+            join_host::context_zero(cx.cast(), (alloc_n * size_of::<i64>()) as u64)?.cast();
+        let np = {
+            let (ks, kps, po) = (
+                opt_slice(found.changed.keys, ch_n),
+                opt_slice(found.changed.kept, ch_n),
+                opt_slice_mut(probe.cast::<i64>(), alloc_n),
+            );
+            found_collect_probes(ks, kps, po).unwrap_or(0)
+        };
+        if np > 0 {
+            join_host::ext::tail::conn_probe_begin(
+                cx.cast(),
+                parent,
                 i64::from(key) as u64,
+                f_in.snap.cast(),
+                probe,
+                u64::from(np),
+                one,
             )?;
-            let conn = cr.0 as i64 as i32;
-            if conn < 0 {
-                return Ok(ptr::null_mut());
-            }
-            let pidx_oid = cr.1;
-            let f_ptr = join_host::context_zero(cx.cast(), size_of::<CSiftAggFound>() as u64)?;
-            let found = &mut *f_ptr.cast::<CSiftAggFound>();
-            found.conn = conn;
-            found.mode = xd.mode;
-            let pidx = join_host::open_index(pidx_oid)?;
-            let mut stamp: CSiftConnStamp = CSiftConnStamp::default();
-            let pr = join_host::complex::tail::dimension_cache_find(
-                f_in.ops.cast_mut().cast(),
-                f_in.index.cast(),
-                conn as u64,
-                (&raw mut stamp).cast(),
-            )?;
-            let mut why: *const c_char = pr.0.cast();
-            let clean = !pr.1.is_null();
-            if why.is_null() {
-                let v = join_host::ext::tail::jrnl_vouches(
-                    parent,
-                    pidx,
-                    (&raw const stamp).cast_mut().cast(),
-                    f_in.snap.cast(),
-                )? as u32;
-                if v != 0 {
-                    why = sift_conn_why_name(v as i32);
-                }
-            }
-            if why.is_null()
-                && !clean
-                && join_host::ext::tail::jrnl_inserted_rows(
-                    parent,
-                    pidx,
-                    (&raw const stamp).cast_mut().cast(),
-                    f_in.snap.cast(),
-                )? > 0
-            {
-                why = c"parent rows inserted since the stamp".as_ptr();
-            }
-            if why.is_null() {
-                let v = join_host::ext::tail::jrnl_changed(
-                    parent,
-                    pidx,
-                    (&raw const stamp).cast_mut().cast(),
-                    f_in.snap.cast(),
-                    (&raw mut found.changed).cast(),
-                )? as u32;
-                if v != 0 {
-                    why = sift_conn_why_name(v as i32);
-                }
-            }
-            let ch_n = found.changed.n as usize;
-            if why.is_null() {
-                let (ks, kps) = (
-                    opt_slice(found.changed.keys, ch_n),
-                    opt_slice(found.changed.kept, ch_n),
-                );
-                if found_collect_probes(ks, kps, &mut []).is_none() {
-                    why = c"too many keys deleted or changed".as_ptr();
-                }
-            }
-            join_host::close_index(pidx, 0)?;
-            if !why.is_null() {
-                if st.why.is_null() {
-                    st.why = why;
-                }
-                sift_conn_keys_free((&raw mut found.changed).cast());
-                join_host::free(f_ptr)?;
-                return Ok(ptr::null_mut());
-            }
-            let alloc_n = ch_n.max(1);
-            let probe = join_host::context_zero(cx.cast(), (alloc_n * size_of::<i64>()) as u64)?;
-            let one = join_host::context_zero(cx.cast(), (alloc_n * size_of::<bool>()) as u64)?;
-            found.present.keys =
-                join_host::context_zero(cx.cast(), (alloc_n * size_of::<i64>()) as u64)?.cast();
-            let np = {
-                let (ks, kps, po) = (
-                    opt_slice(found.changed.keys, ch_n),
-                    opt_slice(found.changed.kept, ch_n),
-                    opt_slice_mut(probe.cast::<i64>(), alloc_n),
-                );
-                found_collect_probes(ks, kps, po).unwrap_or(0)
-            };
-            if np > 0 {
-                join_host::ext::tail::conn_probe_begin(
-                    cx.cast(),
-                    parent,
-                    i64::from(key) as u64,
-                    f_in.snap.cast(),
-                    probe,
-                    u64::from(np),
-                    one,
-                )?;
-            }
-            found.present.n = {
-                let (ks, kps, pok, pout) = (
-                    opt_slice(found.changed.keys, ch_n),
-                    opt_slice(found.changed.kept, ch_n),
-                    opt_slice(one.cast::<bool>(), np as usize),
-                    opt_slice_mut(found.present.keys, alloc_n),
-                );
-                found_filter_present(ks, kps, pok, pout)
-            };
-            st.probes += u64::from(np);
-            st.proofs += 1;
-            st.keys += u64::from(found.changed.n);
-            Ok(found as *mut CSiftAggFound)
-        })
+        }
+        found.present.n = {
+            let (ks, kps, pok, pout) = (
+                opt_slice(found.changed.keys, ch_n),
+                opt_slice(found.changed.kept, ch_n),
+                opt_slice(one.cast::<bool>(), np as usize),
+                opt_slice_mut(found.present.keys, alloc_n),
+            );
+            found_filter_present(ks, kps, pok, pout)
+        };
+        st.probes += u64::from(np);
+        st.proofs += 1;
+        st.keys += u64::from(found.changed.n);
+        Ok(found as *mut CSiftAggFound)
     }
 }
 pub extern "C" fn sift_agg_found_col(f: *const CSiftAggFound) -> CSiftAggCol {

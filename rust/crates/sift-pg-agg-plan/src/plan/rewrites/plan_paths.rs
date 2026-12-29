@@ -750,8 +750,11 @@ pub fn upper_paths_impl(
                 )?;
             }
         }
-    } else if crate::plan::pb::core::plan_shape_rs(root.cast(), input_rel.cast(), output_rel.cast())?
-    {
+    } else if crate::plan::pb::core::plan_shape_rs(
+        root.cast(),
+        input_rel.cast(),
+        output_rel.cast(),
+    )? {
         let mut group_exprs = ptr::null_mut::<c_void>();
         let raw_ge = crate::plan::pb::core::group_exprs_of_rs(root.cast())?;
         for e in list_to_vec(raw_ge.cast())? {

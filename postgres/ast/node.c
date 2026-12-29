@@ -308,11 +308,8 @@ static Node * ap_mut_buf_cb(Node *n, ApTreeBuf *m) {
 static Node * ap_cb_mut(Node *n, ApCbCtx *mc) { return mc->st != SIFT_STATUS_OK ? n : (Node *) ((void *(*) (void *, void *, SiftStatus *, SiftErrBuf *)) mc->cb)(n, mc->ctx, &mc->st, mc->err); }
 static bool ap_cb_walk(Node *n, ApCbCtx *wc) { return wc->st != SIFT_STATUS_OK ? true : ((bool (*) (void *, void *, SiftStatus *, SiftErrBuf *)) wc->cb)(n, wc->ctx, &wc->st, wc->err); }
 
-/* `sift_ap_make_or_copy`, `sift_ap_copy_tail`, `sift_ap_delete_ptr`, `sift_ap_delete_last`,
- * `sift_ap_truncate`, `sift_ap_bms_del_member`, and `sift_ap_ast_ands_implicit` live in `postgres/ast/alloc_fast.c`. */
-AP_PG_CALL(sift_ap_prepend, (List *list, void *item, List **out, SiftErrBuf *err), *out = lcons(item,list))
-AP_PG_CALL(sift_ap_concat_unique, (List *list, List *other, List **out, SiftErrBuf *err), *out = list_concat_unique_ptr(list,other))
-AP_PG_CALL(sift_ap_unique_ptr, (List *list, void *item, List **out, SiftErrBuf *err), *out = list_append_unique_ptr(list,item))
+/* `sift_ap_make_or_copy`, `sift_ap_copy_tail`, `sift_ap_delete_ptr`, `sift_ap_truncate`,
+ * and `sift_ap_ast_ands_implicit` live in `postgres/ast/alloc_fast.c`. */
 AP_PG_CALL(sift_ap_insert, (List *list, int64 index, void *item, List **out, SiftErrBuf *err), *out = list_insert_nth(list,(int)index,item))
 AP_PG_CALL(sift_ap_difference, (List *list, List *other, List **out, SiftErrBuf *err), *out = list_difference_ptr(list,other))
 #define AP_PG_NULL_CALL(fn, args, ret0, body) \
@@ -371,36 +368,13 @@ sift_ap_ast_mutable(Node *n, uint64 *out, SiftErrBuf *err)
 	return sift_ast_mutable(n, out, err);
 }
 AP_PG_LEAF0_CALL(sift_ap_ast_agg, contain_agg_clause(n))
-SiftStatus sift_ap_ast_aggs_at_level(Node *n, int64 index, uint64 *out, SiftErrBuf *err)
-{
-	SiftStatus st;
-	if (n == NULL || IsA(n, Var) || IsA(n, Const) || IsA(n, Param)) {
-		*out = 0;
-		return SIFT_STATUS_OK;
-	}
-	SIFT_HOST_TRY(err, st) {
-		*out = (uint64) contain_aggs_of_level(n, (int) index);
-	}
-	SIFT_HOST_CATCH();
-	return st;
-}
 AP_PG_LEAF0_CALL(sift_ap_ast_window, contain_window_function(n))
-AP_PG_LEAF0_CALL(sift_ap_ast_sublink, checkExprHasSubLink(n))
-AP_PG_LEAF0_CALL(sift_ap_ast_returns_set, expression_returns_set(n))
 AP_PG_LEAF0_CALL(sift_ap_ast_leaked_vars, contain_leaked_vars(n))
 #undef AP_PG_LEAF0_CALL
-uint64 sift_ap_ast_const_list(Node *n) {
-	return (uint64) sift_const_list(n);
-}
 AP_PG_CALL(sift_ap_ast_implied, (Node *n, void *other, uint64 first, uint64 *out, SiftErrBuf *err), *out = (uint64) predicate_implied_by((List *) n, (List *) other, first != 0))
 AP_PG_CALL(sift_ap_ast_refuted, (Node *n, void *other, uint64 first, uint64 *out, SiftErrBuf *err), *out = (uint64) predicate_refuted_by((List *) n, (List *) other, first != 0))
 /* `sift_ap_ast_leader_only` lives in `postgres/ast/fast.c`. */
 #undef AP_PG_NULL_CALL
-AP_PG_CALL(sift_ap_ast_negate, (Node *n, void **out, SiftErrBuf *err), *out = (void *) negate_clause(n))
-AP_PG_CALL(sift_ap_ast_ands_explicit, (Node *n, void **out, SiftErrBuf *err), *out = (void *) make_ands_explicit((List *) n))
-AP_PG_CALL(sift_ap_ast_increment_levels, (Node *n, int64 index, int64 level, SiftErrBuf *err), IncrementVarSublevelsUp(n, (int) index, (int) level))
-AP_PG_CALL(sift_ap_ast_offset_vars, (Node *n, int64 index, int64 level, SiftErrBuf *err), OffsetVarNodes(n, (int) index, (int) level))
-AP_PG_CALL(sift_ap_ast_fix_ops, (Node *n, SiftErrBuf *err), fix_opfuncids(n))
 AP_PG_CALL(sift_ap_ast_set_op, (Node *n, SiftErrBuf *err), set_opfuncid((OpExpr *) n))
 AP_PG_CALL(sift_ap_ast_varattnos, (Node * n, uint64 first, void **out, SiftErrBuf *err), Bitmapset *vars = NULL;
 		   pull_varattnos(n, (Index) first, &vars); *out = vars)

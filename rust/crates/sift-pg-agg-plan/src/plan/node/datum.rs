@@ -70,11 +70,7 @@ fn f4_datum(x: f64) -> usize {
 }
 
 fn numeric_scaled(lo: u64, hi: i64, scale: i32) -> Result<usize, SiftError> {
-    let mut a = ca::MakeDatum::default();
-    a.value0 = lo;
-    a.number0 = hi;
-    a.index0 = scale;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::MakeDatum; value0: lo, number0: hi, index0: scale).run()?;
     Ok(a.value0 as usize)
 }
 
@@ -90,31 +86,17 @@ fn cstring_text_datum(ptr: *const u8, len: u32) -> Result<usize, SiftError> {
 }
 
 fn numeric_wire(digits: &[u16], weight: i32, sign: u16, scale: i32) -> Result<usize, SiftError> {
-    let mut a = ca::Numeric::default();
-    a.oid0 = digits.len() as u32;
-    a.oid1 = weight as u16 as u32;
-    a.oid2 = u32::from(sign);
-    a.oid3 = scale as u16 as u32;
-    a.index0 = digits.len() as i32;
-    a.arg0 = digits.as_ptr().cast_mut().cast();
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::Numeric; oid0: digits.len() as u32, oid1: weight as u16 as u32, oid2: u32::from(sign), oid3: scale as u16 as u32, index0: digits.len() as i32, arg0: digits.as_ptr().cast_mut().cast()).run()?;
     Ok(a.value0 as usize)
 }
 
 fn datum_copy_cur(d: usize, byval: bool, typlen: i16) -> Result<usize, SiftError> {
-    let mut a = ca::DatumStorage::default();
-    a.oid0 = 0;
-    a.value0 = d as u64;
-    a.flag0 = byval;
-    a.index0 = i32::from(typlen);
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::DatumStorage; oid0: 0, value0: d as u64, flag0: byval, index0: i32::from(typlen)).run()?;
     Ok(a.value0 as usize)
 }
 
 pub fn toast_raw_size(d: usize) -> Result<usize, SiftError> {
-    let mut a = ca::RawSize::default();
-    a.value0 = d as u64;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::RawSize; value0: d as u64).run()?;
     Ok(a.value0 as usize)
 }
 
@@ -137,9 +119,7 @@ fn detoast_packed(d: usize) -> Result<(*const u8, u32), SiftError> {
             }
         }
     }
-    let mut a = ca::Text::default();
-    a.value0 = d as u64;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::Text; value0: d as u64).run()?;
     Ok((a.arg0.cast::<u8>(), a.oid0))
 }
 

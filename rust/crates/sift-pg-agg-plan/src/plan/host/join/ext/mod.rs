@@ -84,16 +84,11 @@ pub use crate::ile::util::sift_agg_rel_owned;
 pub use crate::ile::util::sift_agg_rel_sorted_by;
 pub use crate::ile::util::sift_agg_session_dependent;
 pub use crate::plan::bridge::ast_helpers::sift_agg_plain_var;
+pub use crate::plan::bridge::shells::CSiftGraceJoin;
 pub use crate::plan::bridge::shells::sift_asof_close;
-pub use crate::plan::bridge::shells_spill::sift_gjoin_build;
-pub use crate::plan::bridge::shells_spill::sift_gjoin_build_done;
-pub use crate::plan::bridge::shells_spill::sift_gjoin_create;
-pub use crate::plan::bridge::shells_spill::sift_gjoin_free;
-pub use crate::plan::bridge::shells_spill::sift_gjoin_next;
-pub use crate::plan::bridge::shells_spill::sift_gjoin_probe;
-pub use crate::plan::bridge::shells_spill::sift_gjoin_probe_next;
-pub use crate::plan::bridge::shells_spill::sift_gjoin_set_filter;
-pub use crate::plan::bridge::shells_spill::sift_gjoin_stats;
+pub use crate::plan::bridge::shells_spill::{
+    sift_gjoin_create, sift_gjoin_free, sift_gjoin_set_filter,
+};
 pub use crate::plan::cte::exports::sift_agg_pg_derived_col;
 pub use crate::plan::cte::exports::sift_agg_plan_doc_column;
 pub use crate::plan::cte::exports::sift_agg_plan_json_vars;
@@ -123,6 +118,10 @@ pub use crate::plan::group::order::sift_agg_order_run;
 pub use crate::plan::ir::emit_cost::sift_agg_plan_rows_scan_price;
 pub use crate::plan::ir::emit_cost::sift_agg_star_dim_bytes;
 pub use crate::plan::ir::extract_grain::sift_agg_compile_fact;
+pub use crate::plan::join::grace::{
+    sift_rs_gjoin_build, sift_rs_gjoin_build_done, sift_rs_gjoin_probe,
+};
+pub use crate::plan::join::grace_spill::sift_rs_gjoin_stats;
 pub use crate::plan::node::datum::sift_agg_result_put;
 pub use crate::plan::node::datum::sift_agg_result_vec_type;
 pub use crate::plan::node::datum::sift_agg_type_native;
@@ -905,26 +904,14 @@ pub fn gjoin_create(
     value0: u64,
     value1: u64,
 ) -> Result<*mut PgNode, SiftError> {
-    Ok(invoke::ptr_ptr_u32_u64_u64(
-        sift_gjoin_create as *mut PgNode,
-        a,
-        b,
-        value0,
-        value1,
-    )?)
+    Ok(unsafe { sift_gjoin_create(a, b as u32, value0, value1) }?.cast())
 }
 pub fn gjoin_stats(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(invoke::ptr_ptr(sift_gjoin_stats as *mut PgNode, a)?)
-}
-pub fn gjoin_probe_next(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(
-        sift_gjoin_probe_next as *mut PgNode,
-        a,
-        b,
-    )?)
-}
-pub fn gjoin_next(a: *mut PgNode, b: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr(sift_gjoin_next as *mut PgNode, a, b)?)
+    Ok(
+        unsafe { sift_rs_gjoin_stats((*a.cast::<CSiftGraceJoin>()).rs) }
+            .cast_mut()
+            .cast(),
+    )
 }
 pub fn jpar_buf_append(
     a: *mut PgNode,
@@ -934,32 +921,24 @@ pub fn jpar_buf_append(
     value2: *mut PgNode,
     value3: *mut PgNode,
 ) -> Result<u64, SiftError> {
-    Ok(invoke::bool_ptr_ptr_u32_bool_ptr_u32(
-        sift_jpar_buf_append as *mut PgNode,
-        a,
-        b,
-        value0,
-        value1,
-        value2,
-        (value3) as usize as u64,
-    )?)
+    Ok(u64::from(unsafe {
+        sift_jpar_buf_append(
+            a,
+            b,
+            value0 as u32,
+            value1 != 0,
+            value2,
+            (value3 as usize as u64) as u32,
+        )
+    }))
 }
 pub fn jpar_worker_work_mem(a: *mut PgNode) -> Result<u64, SiftError> {
-    Ok(invoke::u64_ptr(
-        sift_jpar_worker_work_mem as *mut PgNode,
-        a,
-    )?)
+    Ok(unsafe { sift_jpar_worker_work_mem(a) })
 }
 pub fn jpar_dsm_estimate(a: u64, b: u64) -> Result<[*mut PgNode; 4], SiftError> {
-    let value =
-        invoke::u64_u64_int(sift_jpar_dsm_estimate as *mut PgNode, a, b)? as usize as *mut PgNode;
-    Ok([
-        value,
-        ptr::null_mut::<PgNode>().cast(),
-        ptr::null_mut::<PgNode>(),
-        ptr::null_mut::<PgNode>(),
-    ])
+    let value = unsafe { sift_jpar_dsm_estimate(a, b as i32) } as *mut PgNode;
+    Ok([value, ptr::null_mut(), ptr::null_mut(), ptr::null_mut()])
 }
 pub fn jpar_worker_attach(a: *mut PgNode) -> Result<*mut PgNode, SiftError> {
-    Ok(invoke::ptr_ptr(sift_jpar_worker_attach as *mut PgNode, a)?)
+    Ok(unsafe { sift_jpar_worker_attach(a) })
 }

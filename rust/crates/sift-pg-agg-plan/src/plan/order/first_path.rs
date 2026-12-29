@@ -116,10 +116,7 @@ fn first_keys(
             return Ok(None);
         };
         let (_, eqop, sortop, nf) = sgc_meta(sgc)?;
-        let mut ha = ca::Column::default();
-        ha.oid0 = 1;
-        ha.oid1 = eqop;
-        ha.execute()?;
+        let ha = sift_pg_base::req!(ca::Column; oid0: 1, oid1: eqop).run()?;
         if !ha.flag1 || sortop == 0 {
             return Ok(None);
         }
@@ -262,10 +259,7 @@ fn worker_bound(
     if !is_select || sort.is_null() || has_srfs || has_rowmarks || has_setops || is_with_ties {
         return Ok(0);
     }
-    let mut a = ca::PathTarget::default();
-    a.arg3 = lim_cnt;
-    a.arg4 = lim_off;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::PathTarget; arg3: lim_cnt, arg4: lim_off).run()?;
     let bound = a.number0;
     if bound > 0 && bound <= i64::from(i32::MAX / 2) {
         Ok(bound as i32)
@@ -306,12 +300,7 @@ fn make_first_path(
     let (hash_budget, work_budget) = (gucs.value0 / 2, gucs.value1 / 2);
     let blcksz = gucs.index1 as f64;
     let [cpu_op, cpu_tup, seq_pg, rand_pg] = [gucs.cost0, gucs.cost1, gucs.cost2, gucs.cost3];
-    let mut ea = ca::PathRuntime::default();
-    ea.oid0 = 4;
-    ea.arg0 = root.cast();
-    ea.arg1 = key_exprs.cast();
-    ea.cost0 = ca.cost0;
-    ea.execute()?;
+    let ea = sift_pg_base::req!(ca::PathRuntime; oid0: 4, arg0: root.cast(), arg1: key_exprs.cast(), cost0: ca.cost0).run()?;
     let width = f64::from(ca.index0) + FIRST_ENTRY_OVERHEAD;
     let ndv = ea.cost0.max(1.0);
     let limit = hash_budget as f64;
@@ -348,17 +337,7 @@ fn make_first_path(
         groups
     };
     let packed = keys_pack(&keys)?;
-    let mut ma = ca::FirstPath::default();
-    ma.arg0 = root.cast();
-    ma.arg1 = rel;
-    ma.arg2 = child;
-    ma.arg4 = packed;
-    ma.index1 = bound;
-    ma.cost0 = total;
-    ma.cost1 = rows;
-    ma.flag0 = partial;
-    ma.flag1 = add;
-    ma.execute()?;
+    let ma = sift_pg_base::req!(ca::FirstPath; arg0: root.cast(), arg1: rel, arg2: child, arg4: packed, index1: bound, cost0: total, cost1: rows, flag0: partial, flag1: add).run()?;
     Ok(Some((ma.arg3, rows, ca.index1)))
 }
 pub unsafe extern "C" fn sift_agg_first_upper_paths(
@@ -376,10 +355,7 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
         if !gucs.flag0 {
             return Ok(());
         }
-        let mut a = ca::Paths::default();
-        a.arg0 = root.cast();
-        a.arg4 = input_rel.cast();
-        a.execute()?;
+        let a = sift_pg_base::req!(ca::Paths; arg0: root.cast(), arg4: input_rel.cast()).run()?;
         let q = a.arg1;
         let fl = native_ast::query_flags(q as *const _);
         if ((fl >> 6) & 1) == 0 || !reads_owned_table(root, a.index0)? {
@@ -402,13 +378,7 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
                         make_first_path(root, input_rel.cast(), q, partial, bound, true, false)?
                     {
                         let rows = lrows * f64::from(pworkers + i32::from(gucs.flag2));
-                        let mut ga = ca::Gather::default();
-                        ga.arg0 = root.cast();
-                        ga.arg1 = input_rel.cast();
-                        ga.arg2 = local;
-                        ga.cost0 = rows;
-                        ga.flag0 = true;
-                        ga.execute()?;
+                        let ga = sift_pg_base::req!(ca::Gather; arg0: root.cast(), arg1: input_rel.cast(), arg2: local, cost0: rows, flag0: true).run()?;
                         let _ = make_first_path(
                             root,
                             output_rel.cast(),
@@ -420,11 +390,7 @@ pub unsafe extern "C" fn sift_agg_first_upper_paths(
                         )?;
                     }
                 }
-                let mut ga = ca::Gather::default();
-                ga.arg0 = root.cast();
-                ga.arg1 = input_rel.cast();
-                ga.arg2 = partial;
-                ga.execute()?;
+                let ga = sift_pg_base::req!(ca::Gather; arg0: root.cast(), arg1: input_rel.cast(), arg2: partial).run()?;
                 let _ = make_first_path(root, output_rel.cast(), q, ga.arg3, bound, false, true)?;
             }
         }

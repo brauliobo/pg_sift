@@ -164,12 +164,7 @@ pub fn rel_meta(
     loc_out: *mut CRelFileLocator,
     desc_copy_out: *mut *mut sift_abi::PgNode,
 ) -> Result<(u32, u32, u32, *mut sift_abi::PgNode, bool), SiftError> {
-    let mut a = ca::Relation::default();
-    a.oid0 = 2;
-    a.arg0 = heap.cast();
-    a.arg1 = loc_out.cast();
-    a.arg2 = desc_copy_out.cast();
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::Relation; oid0: 2, arg0: heap.cast(), arg1: loc_out.cast(), arg2: desc_copy_out.cast()).run()?;
     Ok((a.oid1, a.oid2, a.oid3, a.arg3, a.flag0))
 }
 fn equal_tupdescs(d1: *mut sift_abi::PgNode, d2: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
@@ -384,10 +379,7 @@ pub fn journal_index(heap: *mut HostRel) -> Result<u32, SiftError> {
     let mut found = 0u32;
     for i in 0..n {
         let ioid = pg_list_nth_oid(oids.cast(), i)?;
-        let mut c = ca::Covers::default();
-        c.oid1 = ioid;
-        c.arg0 = heap.cast();
-        c.execute()?;
+        let c = sift_pg_base::req!(ca::Covers; oid1: ioid, arg0: heap.cast()).run()?;
         if c.flag0 {
             found = ioid;
             break;
@@ -398,21 +390,12 @@ pub fn journal_index(heap: *mut HostRel) -> Result<u32, SiftError> {
 }
 pub fn index_loc_and_hash(ioid: u32) -> Result<(CRelFileLocator, u32), SiftError> {
     let mut loc = CRelFileLocator::default();
-    let mut a = ca::Locator::default();
-    a.oid0 = 3;
-    a.oid1 = ioid;
-    a.arg0 = (&raw mut loc).cast();
-    a.execute()?;
+    let a =
+        sift_pg_base::req!(ca::Locator; oid0: 3, oid1: ioid, arg0: (&raw mut loc).cast()).run()?;
     Ok((loc, a.oid2))
 }
 pub fn dimcache_readable(t: &SiftDimTry, stamp: &CSiftConnStamp) -> Result<bool, SiftError> {
-    let mut a = ca::Locator::default();
-    a.oid0 = 4;
-    a.oid1 = t.index;
-    a.arg0 = t.heap.cast();
-    a.arg1 = core::ptr::from_ref(stamp).cast_mut().cast();
-    a.arg2 = t.snap.cast();
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::Locator; oid0: 4, oid1: t.index, arg0: t.heap.cast(), arg1: core::ptr::from_ref(stamp).cast_mut().cast(), arg2: t.snap.cast()).run()?;
     Ok(a.flag0)
 }
 pub fn dimcache_journal_try(
@@ -443,13 +426,7 @@ pub fn dimcache_journal_stamp(t: &mut SiftDimTry) -> Result<bool, SiftError> {
     if t.stamped {
         return Ok(true);
     }
-    let mut a = ca::Locator::default();
-    a.oid0 = 5;
-    a.oid1 = t.index;
-    a.arg0 = t.heap.cast();
-    a.arg1 = (&raw mut t.stamp).cast();
-    a.arg2 = t.snap.cast();
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::Locator; oid0: 5, oid1: t.index, arg0: t.heap.cast(), arg1: (&raw mut t.stamp).cast(), arg2: t.snap.cast()).run()?;
     t.stamped = a.flag0;
     Ok(t.stamped)
 }

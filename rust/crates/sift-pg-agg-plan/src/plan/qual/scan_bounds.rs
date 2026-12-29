@@ -38,9 +38,7 @@ fn tb_peel_shift(
     let fn_oid = if op.function != 0 {
         op.function
     } else {
-        let mut a = planner::GetOpcode::default();
-        a.value0 = u64::from(op.opno);
-        a.execute()?;
+        let a = sift_pg_base::req!(planner::GetOpcode; value0: u64::from(op.opno)).run()?;
         a.value0 as u32
     };
     if ti.typ == DATEOID
@@ -82,9 +80,7 @@ fn tb_peel_shift(
         if dt != INTERVALOID {
             return Ok(None);
         }
-        let mut a = planner::DatumGetIntervalP::default();
-        a.value0 = dval as u64;
-        a.execute()?;
+        let a = sift_pg_base::req!(planner::DatumGetIntervalP; value0: dval as u64).run()?;
         let is_sub = matches!(fn_oid, F_TIMESTAMP_MI_INTERVAL | F_TIMESTAMPTZ_MI_INTERVAL);
         if a.value1 == 0
             || !sift_rs_tb_peel_shift_ts(ti, a.number1 as i32, a.number2 as i32, a.number3, is_sub)
@@ -185,9 +181,7 @@ fn time_bound_of_impl(
     let (lhs, rhs_type, rhs_val) = if let Some((rt, rv)) = tb_eval_const(r, params) {
         (l, rt, rv)
     } else if let Some((rt, rv)) = tb_eval_const(l, params) {
-        let mut a = planner::GetCommutator::default();
-        a.value0 = u64::from(opno);
-        a.execute()?;
+        let a = sift_pg_base::req!(planner::GetCommutator; value0: u64::from(opno)).run()?;
         opno = a.value0 as u32;
         if opno == 0 {
             return Ok(None);
@@ -204,10 +198,7 @@ fn time_bound_of_impl(
     if opf == 0 {
         return Ok(None);
     }
-    let mut st_a = planner::GetOpOpfamilyStrategy::default();
-    st_a.value0 = u64::from(opno);
-    st_a.value1 = u64::from(opf);
-    st_a.execute()?;
+    let st_a = sift_pg_base::req!(planner::GetOpOpfamilyStrategy; value0: u64::from(opno), value1: u64::from(opf)).run()?;
     let mut strat = st_a.value0 as i32;
     if !(BTLESS_STRATEGY_NUMBER..=BTGREATER_STRATEGY_NUMBER).contains(&strat) {
         return Ok(None);
@@ -239,12 +230,7 @@ fn time_bound_of_impl(
             return Ok(None);
         }
     } else if xtime_pair(lhs_type, rhs_type) {
-        let mut xa = planner::XtimeBound::default();
-        xa.number1 = i64::from(strat);
-        xa.value0 = u64::from(lhs_type);
-        xa.value1 = u64::from(rhs_type);
-        xa.value2 = rhs_val as u64;
-        xa.execute()?;
+        let xa = sift_pg_base::req!(planner::XtimeBound; number1: i64::from(strat), value0: u64::from(lhs_type), value1: u64::from(rhs_type), value2: rhs_val as u64).run()?;
         let rc = xa.number2;
         strat = xa.number1 as i32;
         let k = xa.number3;
@@ -319,9 +305,7 @@ pub unsafe extern "C" fn sift_agg_two_const_double(n: *const c_void, out: *mut f
                 FLOAT4OID => sift_f4_datum_wide(val),
                 FLOAT8OID => f64::from_bits(c[3]),
                 NUMERICOID => {
-                    let mut a = planner::DatumGetFloat8::default();
-                    a.value0 = c[2];
-                    a.execute()?;
+                    let a = sift_pg_base::req!(planner::DatumGetFloat8; value0: c[2]).run()?;
                     if a.value0 == 0 {
                         return Ok(());
                     }
@@ -344,9 +328,9 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
         if clause.is_null() {
             return Ok(());
         }
-        let mut a = planner::ContainVolatileFunctions::default();
-        a.arg0 = clause.cast_mut().cast();
-        a.execute()?;
+        let a =
+            sift_pg_base::req!(planner::ContainVolatileFunctions; arg0: clause.cast_mut().cast())
+                .run()?;
         let vars = a.value0 as usize as *mut sift_abi::PgList;
         if vars.is_null() {
             return Ok(());
@@ -378,9 +362,7 @@ pub unsafe extern "C" fn sift_agg_cells_vqual_dict_var(clause: *const c_void) ->
                 first = (vno, vatt, vty);
             }
         }
-        let mut fa = planner::ListFree::default();
-        fa.arg0 = vars.cast();
-        fa.execute()?;
+        sift_pg_base::req!(planner::ListFree; arg0: vars.cast()).execute()?;
         Ok(())
     });
     ref_var.cast()
@@ -462,10 +444,8 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                     xe.col_type[c as usize] = t;
                     let snode = list_nth(r.names.cast(), c);
                     let sptr = string_value(snode) as usize as *mut sift_abi::PgNode;
-                    let mut a = planner::Lappend::default();
-                    a.arg0 = (*names).cast();
-                    a.arg1 = sptr;
-                    a.execute()?;
+                    let a = sift_pg_base::req!(planner::Lappend; arg0: (*names).cast(), arg1: sptr)
+                        .run()?;
                     *names = (a.value0 as usize as *mut sift_abi::PgNode).cast();
                 }
                 xe.ncols = n;
@@ -480,9 +460,9 @@ pub unsafe extern "C" fn sift_agg_table_elems_seed(
                 } else {
                     c"value"
                 };
-                let mut a = planner::ListMake1::default();
-                a.arg0 = lbl.as_ptr().cast_mut().cast();
-                a.execute()?;
+                let a =
+                    sift_pg_base::req!(planner::ListMake1; arg0: lbl.as_ptr().cast_mut().cast())
+                        .run()?;
                 *names = (a.value0 as usize as *mut sift_abi::PgNode).cast();
                 ok = true;
                 return Ok(());

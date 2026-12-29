@@ -329,9 +329,7 @@ pub fn coll_det(collid: u32) -> Result<bool, SiftError> {
     if collid == 0 {
         return Ok(true);
     }
-    let mut r = requests::Deterministic::default();
-    r.u32s[0] = collid;
-    Ok(r.execute()?.u64s[0] != 0)
+    Ok(crate::plan::host::pg::deterministic(collid)? != 0)
 }
 fn resid_arg(q_raw: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
     let q = strip_relabel_const(q_raw.cast())?;

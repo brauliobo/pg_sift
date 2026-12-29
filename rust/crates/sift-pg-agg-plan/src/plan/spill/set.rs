@@ -1,16 +1,15 @@
-use crate::c::{sift_host_buffile_close, sift_host_buffile_create_temp, sift_host_buffile_write};
+use crate::c::sift_host_buffile_close;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx};
+use sift_host::SiftError;
 use sift_ht::spill_plan::{
     SPILL_DEPTH_MAX, SPILL_FILE_BYTES, SPILL_PARTS_MAX, spill_part_of, spill_rec_hash,
     spill_rec_len, spill_root_partitions, spill_stage_cap_bytes,
 };
-#[cfg(not(feature = "host-pg"))]
-use sift_pg_agg_abi::vector::{CSiftAggSlot64, CSiftRecMerge};
 use sift_pg_agg_abi::vector::{CSiftRadixShape, CSiftRecBuf, CSiftSaltedHT};
-use sift_pg_core::st_try;
+use sift_pg_base::pg::{pg_try_call, server};
 pub const SIFT_SPILL_PARTS: usize = SPILL_PARTS_MAX;
 pub const SIFT_SPILL_MAX_DEPTH: usize = SPILL_DEPTH_MAX;
 pub use sift_abi::pg::BLCKSZ;
@@ -18,103 +17,24 @@ pub use sift_pg_agg_exec::consts::SIFT_HT_MIN_SLOTS;
 pub type SiftRecPutFn = unsafe extern "C" fn(*mut c_void, u64, *const u8, u32);
 pub type BsortCmpFn =
     unsafe extern "C" fn(*const u8, u32, u64, *const u8, u32, u64, *mut c_void) -> i32;
-#[cfg(feature = "host-pg")]
 pub use crate::plan::order::bsort::sift_bsort_end as sift_r3_bsort_end;
-#[cfg(feature = "host-pg")]
-pub use crate::plan::spill::ht::bsort_begin_raw as sift_r3_bsort_begin_raw;
-pub use crate::plan::spill::ht::bsort_finish as sift_r3_bsort_finish;
-pub use crate::plan::spill::ht::bsort_next_raw as sift_r3_bsort_next_raw;
-pub use crate::plan::spill::ht::bsort_put_raw as sift_r3_bsort_put_raw;
-pub use crate::plan::spill::ht::buffile_read_maybe_eof as sift_r3_buffile_read_maybe_eof;
-pub use crate::plan::spill::ht::buffile_seek_block as sift_r3_buffile_seek_block;
-pub use crate::plan::spill::ht::buffile_tell as sift_r3_buffile_tell;
-pub use crate::plan::spill::ht::rec_distinct_count as sift_r3_rec_distinct_count;
-pub use crate::plan::spill::ht::rec_flush_ht as sift_r3_rec_flush_ht;
-pub use crate::plan::spill::ht::rec_merge as sift_r3_rec_merge;
-pub use crate::plan::spill::ht::rec_merge_state as sift_r3_rec_merge_state;
-pub use crate::plan::spill::ht::rec_table_init as sift_r3_rec_table_init;
-pub use crate::plan::spill::ht::shape_held as sift_r3_shape_held;
-pub use crate::plan::spill::ht::shape_part_begin as sift_r3_shape_part_begin;
-pub use crate::plan::spill::ht::spill_phase_visit as sift_r3_spill_phase_visit;
-#[cfg(not(feature = "host-pg"))]
-unsafe extern "C" {
-    pub fn sift_r3_buffile_tell(f: *mut HostBufFile, fn_out: *mut i32, off_out: *mut i64);
-    pub fn sift_r3_buffile_read_maybe_eof(
-        f: *mut HostBufFile,
-        dst: *mut u8,
-        len: usize,
-        eof_ok: bool,
-        nread_out: *mut usize,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_buffile_seek_block(
-        f: *mut HostBufFile,
-        blknum: i64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_rec_flush_ht(
-        ht: *const CSiftSaltedHT,
-        shape: *const CSiftRadixShape,
-        buf: *mut CSiftRecBuf,
-        put: SiftRecPutFn,
-        arg: *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_rec_table_init(
-        ht: *mut CSiftSaltedHT,
-        slots: u32,
-        shape: *const CSiftRadixShape,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_rec_merge(
-        m: *mut CSiftRecMerge,
-        rec: *const u8,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_rec_merge_state(
-        m: *mut CSiftRecMerge,
-        rec: *const u8,
-        slot_out: *mut *mut CSiftAggSlot64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_rec_distinct_count(
-        m: *mut CSiftRecMerge,
-        slot: *mut CSiftAggSlot64,
-        count: u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_shape_part_begin(sh: *const CSiftRadixShape, err: *mut SiftErrBuf)
-    -> SiftStatus;
-    pub fn sift_r3_shape_held(
-        sh: *const CSiftRadixShape,
-        held_out: *mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_bsort_begin_raw(
-        cxt: *mut HostMemCtx,
-        budget: u64,
-        cmp: BsortCmpFn,
-        arg: *mut c_void,
-        out: *mut *mut c_void,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_bsort_put_raw(
-        bs: *mut c_void,
-        hash: u64,
-        rec: *const u8,
-        len: u32,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_bsort_finish(bs: *mut c_void, err: *mut SiftErrBuf) -> SiftStatus;
-    pub fn sift_r3_bsort_next_raw(
-        bs: *mut c_void,
-        rec_out: *mut *const u8,
-        len_out: *mut u32,
-        found_out: *mut bool,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus;
-    pub fn sift_r3_bsort_end(bs: *mut c_void);
-    pub fn sift_r3_spill_phase_visit(is_read: bool);
+pub use crate::plan::spill::ht::{
+    bsort_begin_raw as sift_r3_bsort_begin_raw, bsort_finish as sift_r3_bsort_finish,
+    bsort_next_raw as sift_r3_bsort_next_raw, bsort_put_raw as sift_r3_bsort_put_raw,
+    buffile_read_maybe_eof as sift_r3_buffile_read_maybe_eof,
+    buffile_seek_block as sift_r3_buffile_seek_block, buffile_tell as sift_r3_buffile_tell,
+    rec_distinct_count as sift_r3_rec_distinct_count, rec_flush_ht as sift_r3_rec_flush_ht,
+    rec_merge as sift_r3_rec_merge, rec_merge_state as sift_r3_rec_merge_state,
+    rec_table_init as sift_r3_rec_table_init, shape_held as sift_r3_shape_held,
+    shape_part_begin as sift_r3_shape_part_begin, spill_phase_visit as sift_r3_spill_phase_visit,
+};
+#[inline]
+pub(super) fn bf_create_temp() -> Result<*mut HostBufFile, SiftError> {
+    unsafe { pg_try_call(|| server::BufFileCreateTemp(false)) }
+}
+#[inline]
+pub(super) fn bf_write(f: *mut HostBufFile, ptr: *const u8, len: usize) -> Result<(), SiftError> {
+    unsafe { pg_try_call(|| server::BufFileWrite(f, ptr, len)) }
 }
 #[inline]
 const fn spill_partitions(budget: u64) -> u32 {
@@ -187,13 +107,12 @@ impl SpillSet {
         data: &[u8],
         open_files: &mut u32,
         bytes: &mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), SiftError> {
         if data.is_empty() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if self.file.is_null() {
-            st_try!(unsafe { sift_host_buffile_create_temp(false, &mut self.file, err) });
+            self.file = bf_create_temp()?;
             *open_files += 1;
         }
         let (mut fn_, mut off) = (0i32, 0i64);
@@ -203,35 +122,31 @@ impl SpillSet {
             len: data.len() as u32,
             off: self.tail_off[p],
         };
-        st_try!(unsafe {
-            sift_host_buffile_write(
-                self.file,
-                (&raw const prev).cast::<u8>(),
-                size_of::<SpillChunk>(),
-                err,
-            )
-        });
-        st_try!(unsafe { sift_host_buffile_write(self.file, data.as_ptr(), data.len(), err) });
+        bf_write(
+            self.file,
+            (&raw const prev).cast::<u8>(),
+            size_of::<SpillChunk>(),
+        )?;
+        bf_write(self.file, data.as_ptr(), data.len())?;
         self.tail_fn[p] = fn_;
         self.tail_off[p] = off;
         *bytes += size_of::<SpillChunk>() as u64 + data.len() as u64;
-        SiftStatus::Ok
+        Ok(())
     }
     pub fn stage_flush(
         &mut self,
         p: usize,
         open_files: &mut u32,
         bytes: &mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), SiftError> {
         if self.per_part || self.stage[p].is_empty() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut buf = core::mem::take(&mut self.stage[p]);
-        let st = self.write_chunk(p, &buf, open_files, bytes, err);
+        let res = self.write_chunk(p, &buf, open_files, bytes);
         buf.clear();
         self.stage[p] = buf;
-        st
+        res
     }
     pub fn put_part(
         &mut self,
@@ -239,33 +154,30 @@ impl SpillSet {
         rec: &[u8],
         open_files: &mut u32,
         bytes: &mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), SiftError> {
         self.records[p] += 1;
         if self.per_part {
             if self.files[p].is_null() {
-                st_try!(unsafe { sift_host_buffile_create_temp(false, &mut self.files[p], err) });
+                self.files[p] = bf_create_temp()?;
                 *open_files += 1;
             }
-            st_try!(unsafe {
-                sift_host_buffile_write(self.files[p], rec.as_ptr(), rec.len(), err)
-            });
+            bf_write(self.files[p], rec.as_ptr(), rec.len())?;
             *bytes += rec.len() as u64;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if rec.len() > self.stage_cap {
-            st_try!(self.stage_flush(p, open_files, bytes, err));
-            return self.write_chunk(p, rec, open_files, bytes, err);
+            self.stage_flush(p, open_files, bytes)?;
+            return self.write_chunk(p, rec, open_files, bytes);
         }
         if self.stage[p].len() + rec.len() > self.stage_cap {
-            st_try!(self.stage_flush(p, open_files, bytes, err));
+            self.stage_flush(p, open_files, bytes)?;
         }
         if self.stage[p].capacity() < self.stage_cap {
             let need = self.stage_cap - self.stage[p].len();
             self.stage[p].reserve_exact(need);
         }
         self.stage[p].extend_from_slice(rec);
-        SiftStatus::Ok
+        Ok(())
     }
     pub fn put(
         &mut self,
@@ -273,36 +185,23 @@ impl SpillSet {
         rec: &[u8],
         open_files: &mut u32,
         bytes: &mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    ) -> Result<(), SiftError> {
         let p = part_of(hash, self.depth, self.nparts);
-        self.put_part(p, rec, open_files, bytes, err)
+        self.put_part(p, rec, open_files, bytes)
     }
-    pub fn flush(
-        &mut self,
-        open_files: &mut u32,
-        bytes: &mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
+    pub fn flush(&mut self, open_files: &mut u32, bytes: &mut u64) -> Result<(), SiftError> {
         for p in 0..self.nparts as usize {
-            st_try!(self.stage_flush(p, open_files, bytes, err));
+            self.stage_flush(p, open_files, bytes)?;
             if !self.per_part {
                 self.stage[p] = Vec::new();
             }
         }
-        SiftStatus::Ok
+        Ok(())
     }
-    pub fn seal(
-        &mut self,
-        open_files: &mut u32,
-        bytes: &mut u64,
-        err: *mut SiftErrBuf,
-    ) -> SiftStatus {
-        let st = self.flush(open_files, bytes, err);
-        if st == SiftStatus::Ok {
-            self.sealed = true;
-        }
-        st
+    pub fn seal(&mut self, open_files: &mut u32, bytes: &mut u64) -> Result<(), SiftError> {
+        self.flush(open_files, bytes)?;
+        self.sealed = true;
+        Ok(())
     }
     pub fn close_files(&mut self, open_files: &mut u32) {
         if self.per_part {
@@ -350,22 +249,24 @@ pub struct PutArg {
     pub open_files: *mut u32,
     pub bytes: *mut u64,
     pub fixed_part: i32,
-    pub err: *mut SiftErrBuf,
-    pub status: SiftStatus,
+    pub err: *mut Option<SiftError>,
 }
 pub unsafe extern "C" fn put_cb(arg: *mut c_void, hash: u64, rec: *const u8, len: u32) {
     unsafe {
         let a = &mut *arg.cast::<PutArg>();
-        if a.status != SiftStatus::Ok {
+        if (*a.err).is_some() {
             return;
         }
         let slice = slice::from_raw_parts(rec, len as usize);
         let (ss, open_files, bytes) = (&mut *a.ss, &mut *a.open_files, &mut *a.bytes);
-        a.status = if a.fixed_part >= 0 {
-            ss.put_part(a.fixed_part as usize, slice, open_files, bytes, a.err)
+        let res = if a.fixed_part >= 0 {
+            ss.put_part(a.fixed_part as usize, slice, open_files, bytes)
         } else {
-            ss.put(hash, slice, open_files, bytes, a.err)
+            ss.put(hash, slice, open_files, bytes)
         };
+        if let Err(e) = res {
+            *a.err = Some(e);
+        }
     }
 }
 pub fn sift_gspill_buffer_bytes(budget: u64) -> u64 {
@@ -433,53 +334,48 @@ unsafe fn flush_ht_into_spill(
     s: &mut RsGroupSpill,
     ht: *const CSiftSaltedHT,
     fixed_part: i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
+    let mut cb_err = None;
     let mut pa = PutArg {
         ss: &mut *s.top,
         open_files: &mut s.open_files,
         bytes: &mut s.bytes,
         fixed_part,
-        err,
-        status: SiftStatus::Ok,
+        err: &raw mut cb_err,
     };
-    st_try!(unsafe {
-        sift_r3_rec_flush_ht(ht, s.shape, &mut s.rec, put_cb, (&raw mut pa).cast(), err)
-    });
-    pa.status
+    unsafe { sift_r3_rec_flush_ht(ht, s.shape, &mut s.rec, put_cb, (&raw mut pa).cast()) }?;
+    if let Some(e) = cb_err {
+        return Err(e);
+    }
+    Ok(())
 }
 pub unsafe fn gspill_put_ht_inner(
     sp: *mut RsGroupSpill,
     ht: *const CSiftSaltedHT,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let s = unsafe { &mut *sp };
-    st_try!(unsafe { flush_ht_into_spill(s, ht, -1, err) });
+    unsafe { flush_ht_into_spill(s, ht, -1) }?;
     s.puts += 1;
-    SiftStatus::Ok
+    Ok(())
 }
 pub unsafe fn gspill_put_bucket_ht_inner(
     sp: *mut RsGroupSpill,
     bucket: u32,
     ht: *const CSiftSaltedHT,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     let s = unsafe { &mut *sp };
     let part = (bucket & (s.top.nparts - 1)) as usize;
-    st_try!(unsafe { flush_ht_into_spill(s, ht, part as i32, err) });
-    st_try!(
-        s.top
-            .stage_flush(part, &mut s.open_files, &mut s.bytes, err)
-    );
+    unsafe { flush_ht_into_spill(s, ht, part as i32) }?;
+    s.top.stage_flush(part, &mut s.open_files, &mut s.bytes)?;
     if !s.top.per_part {
         s.top.stage[part] = Vec::new();
     }
     s.puts += 1;
-    SiftStatus::Ok
+    Ok(())
 }
-pub unsafe fn gspill_flush_inner(sp: *mut RsGroupSpill, err: &mut SiftErrBuf) -> SiftStatus {
+pub unsafe fn gspill_flush_inner(sp: *mut RsGroupSpill) -> Result<(), SiftError> {
     let s = unsafe { &mut *sp };
-    s.top.flush(&mut s.open_files, &mut s.bytes, err)
+    s.top.flush(&mut s.open_files, &mut s.bytes)
 }
 pub unsafe extern "C" fn sift_gspill_nparts(sp: *const sift_abi::handles::SiftGroupSpill) -> u32 {
     unsafe { (*sp.cast::<RsGroupSpill>()).top.nparts }

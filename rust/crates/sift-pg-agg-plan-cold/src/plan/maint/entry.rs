@@ -14,7 +14,6 @@ use core::ptr;
 use sift_pg_base::abi::engine::CSiftSegEntry;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result;
-use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 #[repr(C, align(8))]
 struct MaintenanceErrorContext([u8; 256]);
@@ -175,8 +174,8 @@ pub unsafe extern "C" fn sift_quarantine_cost(
 ) -> bool {
     let mut out = false;
     unsafe {
-        pg_rs_call(index, |eb| {
-            sift_rs_quar_orch_cost(
+        pg_result(index, || {
+            out = sift_rs_quar_orch_cost(
                 index,
                 index_pages,
                 startup,
@@ -184,11 +183,10 @@ pub unsafe extern "C" fn sift_quarantine_cost(
                 selectivity,
                 correlation,
                 pages,
-                &mut out,
-                eb,
-            )
-        })
-    };
+            )?;
+            Ok(())
+        });
+    }
     out
 }
 pub unsafe extern "C" fn sift_quarantine_reason(index: *mut sift_abi::HostRel) -> *mut c_char {

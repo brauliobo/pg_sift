@@ -24,14 +24,12 @@ use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 pub use remap::{JoinRemap, cb_mutate_remap_join_vars};
 use sift_abi::PgNode;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_exec::join_exec_driver::{
     JoinExecDriver, decode_join_plan_ints, grow_side_buf_cap, join_type_label, next_active_row,
 };
 use sift_host::SiftError;
 use sift_pg_agg_abi::vector::CSiftBytes;
 use sift_pg_agg_exec::vexpr::dkey::{sift_distinct_row_key_res, sift_dkey_null_res};
-use sift_pg_base::guard::err_from_buf;
 use sift_pg_base::zero::FromZeros;
 pub fn join_plan_path(
     _root: *mut PgNode,
@@ -163,7 +161,6 @@ struct AggJoinState {
     per_tuple: *mut PgNode,
     has_kexpr: [bool; 2],
     probe_reset_n: u16,
-    err: SiftErrBuf,
     is_builder: bool,
     pbuf: *mut PgNode,
     bbuf: *mut PgNode,
@@ -304,14 +301,6 @@ fn project_pair_to_slot(
     join_host::store_virtual(out_slot)?[0];
     Ok(())
 }
-fn check_status(st: SiftStatus, err: &mut SiftErrBuf) -> Result<(), SiftError> {
-    if st.is_ok() {
-        return Ok(());
-    }
-    let e = err_from_buf(st, err);
-    err.clear_header();
-    Err(e)
-}
 fn gjoin_feed_rs(
     st: &mut AggJoinState,
     is_probe: bool,
@@ -325,7 +314,7 @@ fn gjoin_feed_rs(
     } else {
         sift_rs_gjoin_build
     };
-    let rc = unsafe {
+    unsafe {
         feed(
             rs,
             st.kb.buf.cast_const(),
@@ -333,10 +322,8 @@ fn gjoin_feed_rs(
             key_null,
             mt.0.cast::<u8>(),
             mt.1 as usize as u32,
-            &mut st.err,
         )
-    };
-    check_status(rc, &mut st.err)
+    }
 }
 fn gjoin_drive_rs(
     st: &mut AggJoinState,
@@ -350,22 +337,12 @@ fn gjoin_drive_rs(
         sift_rs_gjoin_probe_step
     };
     loop {
-        let act = unsafe { step_fn(rs, pair, &mut st.err) };
+        let act = unsafe { step_fn(rs, pair) }?;
         if act == 0 || act == 1 {
             return Ok(act == 1);
         }
-        let act = if act == -1 {
-            -1
-        } else {
-            let matched = join_eval_pair_qual(st, pair, st.resid_qual)?;
-            unsafe { sift_rs_gjoin_probe_confirm(rs, matched, pair, &mut st.err) }
-        };
-        if act == -1 {
-            let e = err_from_buf(SiftStatus::from_u32(st.err.status), &st.err);
-            st.err.clear_header();
-            return Err(e);
-        }
-        if act == 1 {
+        let matched = join_eval_pair_qual(st, pair, st.resid_qual)?;
+        if unsafe { sift_rs_gjoin_probe_confirm(rs, matched, pair) }? == 1 {
             return Ok(true);
         }
     }
@@ -783,7 +760,6 @@ pub fn join_cscan_exec(
                         per_tuple: ptr::null_mut(),
                         has_kexpr,
                         probe_reset_n: 0,
-                        err: SiftErrBuf::default(),
                         is_builder: false,
                         pbuf: ptr::null_mut(),
                         bbuf: ptr::null_mut(),

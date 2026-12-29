@@ -531,9 +531,9 @@ fn month_inv_node(
         {
             return Ok(true);
         }
-        let mut vr = requests::FunctionInfo::default();
-        vr.u32s[0] = fid;
-        if vr.execute(13)?.u64s[0] as i32 == PROVOLATILE_VOLATILE {
+        if i32::from(crate::plan::host::pg::function_info(u64::from(fid))?.volatility as u8 as i8)
+            == PROVOLATILE_VOLATILE
+        {
             return Ok(false);
         }
         return month_inv_list(ni.ptrs[0].cast_const().cast(), cols, date_attno);
@@ -579,9 +579,9 @@ fn month_inv_node(
         if opfn == 0 {
             return Ok(false);
         }
-        let mut vr = requests::FunctionInfo::default();
-        vr.u32s[0] = opfn;
-        if vr.execute(13)?.u64s[0] as i32 == PROVOLATILE_VOLATILE {
+        if i32::from(crate::plan::host::pg::function_info(u64::from(opfn))?.volatility as u8 as i8)
+            == PROVOLATILE_VOLATILE
+        {
             return Ok(false);
         }
         return month_inv_list(ni.ptrs[0].cast_const().cast(), cols, date_attno);

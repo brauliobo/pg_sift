@@ -63,13 +63,7 @@ fn heap_btree_meta(
     btree: *mut sift_abi::PgNode,
 ) -> Result<ca::Predicate, SiftError> {
     let (mut loc_h, mut loc_b) = (CRelFileLocator::default(), CRelFileLocator::default());
-    let mut ha = ca::Predicate::default();
-    ha.oid0 = 2;
-    ha.arg0 = heap.cast();
-    ha.arg1 = btree;
-    ha.arg4 = (&raw mut loc_h).cast();
-    ha.arg5 = (&raw mut loc_b).cast();
-    ha.execute()?;
+    let ha = sift_pg_base::req!(ca::Predicate; oid0: 2, arg0: heap.cast(), arg1: btree, arg4: (&raw mut loc_h).cast(), arg5: (&raw mut loc_b).cast()).run()?;
     Ok(ha)
 }
 fn keyed_is_type_sensitive(
@@ -229,13 +223,7 @@ fn keyed_open_inner(ps: *mut sift_abi::PgNode, k: &mut RsKeyedDim) -> Result<boo
             .to_string_lossy()
             .into_owned();
         let (mut loc_h, mut loc_b) = (CRelFileLocator::default(), CRelFileLocator::default());
-        let mut ha = ca::Predicate::default();
-        ha.oid0 = 2;
-        ha.arg0 = heap;
-        ha.arg1 = btree;
-        ha.arg4 = (&raw mut loc_h).cast();
-        ha.arg5 = (&raw mut loc_b).cast();
-        ha.execute()?;
+        let ha = sift_pg_base::req!(ca::Predicate; oid0: 2, arg0: heap, arg1: btree, arg4: (&raw mut loc_h).cast(), arg5: (&raw mut loc_b).cast()).run()?;
         if shm_attach(true)?
             && let Some((se, st)) = shm_epochs()
         {

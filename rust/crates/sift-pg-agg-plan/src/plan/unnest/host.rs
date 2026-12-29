@@ -77,115 +77,9 @@ pub(crate) mod requests {
         pub(crate) struct $name { $(pub(crate) $field:$ty,)* }
     };
 }
-    request!(Equal { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u64s: [u64;4] });
-    request!(CopyNode { arg0: *mut sift_abi::PgNode });
-    request!(ExpressionInfo { arg0: *mut sift_abi::PgNode, u64s: [u64;4] });
-    request!(StripRelabel { arg0: *mut sift_abi::PgNode });
-    request!(FunctionArgs { arg0: *mut sift_abi::PgNode });
-    request!(MakeValue { arg0: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8], i32s: [i32;8] });
-    request!(BooleanConstant { arg0: *mut sift_abi::PgNode, i32s: [i32;8] });
-    request!(NullConstant { arg0: *mut sift_abi::PgNode, u32s: [u32;8], i32s: [i32;8] });
-    request!(BooleanExpression { arg0: *mut sift_abi::PgNode, i32s: [i32;8] });
-    request!(MakeOperator { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u32s: [u32;8], i32s: [i32;8] });
-    request!(ImplicitAnd { arg0: *mut sift_abi::PgNode });
-    request!(ExplicitAnd { arg0: *mut sift_abi::PgNode });
-    request!(FromExpression { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode });
-    request!(TargetEntry { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, i32s: [i32;8] });
-    request!(MakeString { arg0: *mut sift_abi::PgNode });
-    request!(VarClause { arg0: *mut sift_abi::PgNode, i32s: [i32;8] });
-    request!(VarNumbers { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode });
-    request!(LevelVars { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, i32s: [i32;8] });
-    request!(EntryByNumber { arg0: *mut sift_abi::PgNode, i32s: [i32;8] });
-    request!(ChangeVars { arg0: *mut sift_abi::PgNode, u32s: [u32;8], i32s: [i32;8] });
-    request!(FixOperators { arg0: *mut sift_abi::PgNode });
-    request!(Volatile { arg0: *mut sift_abi::PgNode, u64s: [u64;4] });
-    request!(Subplans { arg0: *mut sift_abi::PgNode, u64s: [u64;4] });
-    request!(Aggregates { arg0: *mut sift_abi::PgNode, u64s: [u64;4] });
-    request!(Windows { arg0: *mut sift_abi::PgNode, u64s: [u64;4] });
-    request!(Sublinks { arg0: *mut sift_abi::PgNode, u64s: [u64;4] });
-    request!(Children { arg0: *mut sift_abi::PgNode });
     request!(Mutate { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::HostPlannerInfo, arg4: *mut sift_abi::PgNode, i32s: [i32;8] });
     request!(Walk { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, u64s: [u64;4], i32s: [i32;8] });
     request!(EditNode { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, arg4: *mut sift_abi::PgNode, u32s: [u32;8], i32s: [i32;8] });
-    request!(CheckStack {});
-    request!(ExpandRte { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, i32s: [i32;8] });
-    request!(Permissions { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode });
-    request!(BaseType {
-        u64s: [u64; 4],
-        u32s: [u32; 8]
-    });
-    request!(ElementType {
-        u64s: [u64; 4],
-        u32s: [u32; 8]
-    });
-    request!(ArrayType {
-        u64s: [u64; 4],
-        u32s: [u32; 8]
-    });
-    request!(OperatorInfo { arg0: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8] });
-    request!(FunctionInfo {
-        u64s: [u64; 4],
-        u32s: [u32; 8]
-    });
-    request!(Deterministic {
-        u64s: [u64; 4],
-        u32s: [u32; 8]
-    });
-    request!(JoinSupport {
-        u64s: [u64; 4],
-        u32s: [u32; 8]
-    });
-    request!(TypeLayout {
-        u32s: [u32; 8],
-        i32s: [i32; 8]
-    });
-    request!(TypeCache {
-        u64s: [u64; 4],
-        u32s: [u32; 8]
-    });
-    request!(BtreeClass {
-        u64s: [u64; 4],
-        u32s: [u32; 8]
-    });
-    request!(BtreeFamily {
-        u64s: [u64; 4],
-        u32s: [u32; 8]
-    });
-    request!(OperatorStrategy {
-        u64s: [u64; 4],
-        u32s: [u32; 8]
-    });
-    request!(FamilyMember {
-        u64s: [u64; 4],
-        u32s: [u32; 8],
-        i32s: [i32; 8]
-    });
-    request!(AttributeLayout {
-        u32s: [u32; 8],
-        i32s: [i32; 8]
-    });
-    request!(AttributeName { arg0: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8] });
-    request!(PageCost {
-        f64s: [f64; 4],
-        u32s: [u32; 8]
-    });
-    request!(HasSubclass {
-        u64s: [u64; 4],
-        u32s: [u32; 8]
-    });
-    request!(RelationInfo { arg0: *mut sift_abi::PgNode, u64s: [u64;4] });
-    request!(IndexPredicate { arg0: *mut sift_abi::PgNode });
-    request!(Strategies { arg0: *mut sift_abi::PgNode, u32s: [u32;8] });
-    request!(WorkLimit { u64s: [u64; 4] });
-    request!(PlannerSettings {
-        i64s: [i64; 4],
-        f64s: [f64; 4],
-        u32s: [u32; 8]
-    });
-    request!(ClampRows { f64s: [f64; 4] });
-    request!(QualCost { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::HostPlannerInfo, f64s: [f64;4] });
-    request!(Selectivity { arg0: *mut sift_abi::HostPlannerInfo, arg1: *mut sift_abi::PgNode, f64s: [f64;4], i32s: [i32;8] });
-    request!(VariableStats { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, f64s: [f64;4] });
     request!(CatalogCheck { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, u64s: [u64;4], u32s: [u32;8] });
     request!(AllocatePlan { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode });
     request!(PlannerInfo { arg0: *mut sift_abi::PgNode, arg1: *mut sift_abi::PgNode, arg2: *mut sift_abi::PgNode, arg3: *mut sift_abi::PgNode, arg4: *mut sift_abi::PgNode, arg5: *mut sift_abi::PgNode, arg6: *mut sift_abi::PgNode, arg7: *mut sift_abi::PgNode, u64s: [u64;4], i32s: [i32;8] });
@@ -348,50 +242,31 @@ pub fn bms_free(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
 }
 /* ---- AST helpers ---- */
 pub fn pg_equal(a: *const sift_abi::PgNode, b: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let mut r = requests::Equal::default();
-    r.arg0 = a.cast_mut();
-    r.arg1 = b.cast_mut();
-    Ok(r.execute()?.u64s[0] != 0)
+    Ok(pg::ast_equal(a.cast_mut(), b.cast_mut())? != 0)
 }
 pub fn pg_copy(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::CopyNode::default();
-    r.arg0 = n.cast_mut();
-    Ok(r.execute()?.arg0)
+    pg::ast_copy(n.cast_mut())
 }
 pub fn expr_type(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
-    let mut r = requests::ExpressionInfo::default();
-    r.arg0 = n.cast_mut();
-    Ok(r.execute(3)?.u64s[0] as u32)
+    Ok(pg::expression_info(n.cast_mut())?.ty as u32)
 }
 pub fn expr_typmod(n: *const sift_abi::PgNode) -> Result<i32, SiftError> {
-    let mut r = requests::ExpressionInfo::default();
-    r.arg0 = n.cast_mut();
-    Ok(r.execute(4)?.u64s[0] as i32)
+    Ok(pg::expression_info(n.cast_mut())?.typmod as i32)
 }
 pub fn expr_collation(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
-    let mut r = requests::ExpressionInfo::default();
-    r.arg0 = n.cast_mut();
-    Ok(r.execute(5)?.u64s[0] as u32)
+    Ok(pg::expression_info(n.cast_mut())?.collation as u32)
 }
 pub fn expr_input_collation(n: *const sift_abi::PgNode) -> Result<u32, SiftError> {
-    let mut r = requests::ExpressionInfo::default();
-    r.arg0 = n.cast_mut();
-    Ok(r.execute(6)?.u64s[0] as u32)
+    Ok(pg::expression_info(n.cast_mut())?.input_collation as u32)
 }
 pub fn strip_relabel(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::StripRelabel::default();
-    r.arg0 = n.cast_mut();
-    Ok(r.execute()?.arg0)
+    Ok(pg::ast_strip_relabel(n.cast_mut()))
 }
 pub fn strip_relabel_const(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::StripRelabel::default();
-    r.arg0 = n.cast_mut();
-    Ok(r.execute()?.arg0)
+    Ok(pg::ast_strip_relabel(n.cast_mut()))
 }
 pub fn func_args(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::FunctionArgs::default();
-    r.arg0 = n.cast_mut();
-    Ok(r.execute()?.arg0)
+    pg::ast_func_args(n.cast_mut())
 }
 pub fn make_var(
     varno: u32,
@@ -401,14 +276,14 @@ pub fn make_var(
     collid: u32,
     levelsup: u32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::MakeValue::default();
-    r.u32s[0] = varno;
-    r.i32s[0] = attno;
-    r.u32s[1] = vartype;
-    r.i32s[1] = typmod;
-    r.u32s[2] = collid;
-    r.u32s[3] = levelsup;
-    Ok(r.execute(10)?.arg0)
+    pg::make_var(
+        varno.into(),
+        attno.into(),
+        vartype.into(),
+        typmod.into(),
+        collid.into(),
+        levelsup.into(),
+    )
 }
 pub fn make_const(
     typid: u32,
@@ -419,43 +294,32 @@ pub fn make_const(
     isnull: bool,
     byval: bool,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::MakeValue::default();
-    r.u32s[0] = typid;
-    r.i32s[0] = typmod;
-    r.u32s[1] = collid;
-    r.i32s[1] = len;
-    r.u64s[0] = val;
-    r.i32s[2] = i32::from(isnull);
-    r.i32s[3] = i32::from(byval);
-    Ok(r.execute(11)?.arg0)
+    pg::make_const(
+        typid.into(),
+        typmod.into(),
+        collid.into(),
+        len.into(),
+        val,
+        u64::from(isnull),
+        u64::from(byval),
+    )
 }
 pub fn make_bool_const(val: bool, isnull: bool) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::BooleanConstant::default();
-    r.i32s[0] = i32::from(val);
-    r.i32s[1] = i32::from(isnull);
-    Ok(r.execute()?.arg0)
+    pg::bool_const(u64::from(val), u64::from(isnull))
 }
 pub fn make_null_const(
     typid: u32,
     typmod: i32,
     collid: u32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::NullConstant::default();
-    r.u32s[0] = typid;
-    r.i32s[0] = typmod;
-    r.u32s[1] = collid;
-    Ok(r.execute()?.arg0)
+    pg::null_const(typid.into(), typmod.into(), collid.into())
 }
 pub fn make_bool_expr(
     boolop: i32,
     args: *mut sift_abi::PgNode,
     loc: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::BooleanExpression::default();
-    r.i32s[0] = boolop;
-    r.arg0 = args;
-    r.i32s[1] = loc;
-    Ok(r.execute()?.arg0)
+    pg::bool_expr(boolop.into(), args, loc.into())
 }
 pub fn make_opclause(
     opno: u32,
@@ -467,114 +331,78 @@ pub fn make_opclause(
     inputcollid: u32,
     set_funcid: bool,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::MakeOperator::default();
-    r.u32s[0] = opno;
-    r.u32s[1] = resulttype;
-    r.i32s[0] = i32::from(retset);
-    r.arg0 = left;
-    r.arg1 = right;
-    r.u32s[2] = opcollid;
-    r.u32s[3] = inputcollid;
-    r.i32s[1] = i32::from(set_funcid);
-    Ok(r.execute()?.arg0)
+    pg::make_op(
+        opno.into(),
+        resulttype.into(),
+        u64::from(retset),
+        left,
+        right,
+        opcollid.into(),
+        inputcollid.into(),
+        i64::from(set_funcid),
+    )
 }
 pub fn make_ands_implicit(e: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::ImplicitAnd::default();
-    r.arg0 = e.cast_mut();
-    Ok(r.execute()?.arg0)
+    pg::ast_ands_implicit(e.cast_mut())
 }
 pub fn make_ands_explicit(l: *mut sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::ExplicitAnd::default();
-    r.arg0 = l;
-    Ok(r.execute()?.arg0)
+    pg::ast_ands_explicit(l)
 }
 pub fn make_string_cstr(s: *const c_char) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::MakeString::default();
-    r.arg0 = s.cast_mut().cast();
-    Ok(r.execute()?.arg0)
+    pg::make_string(s.cast_mut().cast(), 1)
 }
 pub fn pull_var_clause(
     n: *const sift_abi::PgNode,
     flags: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::VarClause::default();
-    r.arg0 = n.cast_mut();
-    r.i32s[0] = flags;
-    Ok(r.execute()?.arg0)
+    pg::ast_var_clause(n.cast_mut(), flags.into())
 }
 pub fn pull_varnos(
     root: *mut HostPlannerInfo,
     n: *const sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::VarNumbers::default();
-    r.arg0 = root.cast();
-    r.arg1 = n.cast_mut();
-    Ok(r.execute()?.arg0)
+    pg::ast_varnos(n.cast_mut(), root.cast())
 }
 pub fn pull_varnos_of_level(
     root: *mut HostPlannerInfo,
     n: *const sift_abi::PgNode,
     level: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::LevelVars::default();
-    r.arg0 = root.cast();
-    r.arg1 = n.cast_mut();
-    r.i32s[0] = level;
-    Ok(r.execute()?.arg0)
+    pg::ast_varnos_at_level(n.cast_mut(), root.cast(), level.into())
 }
 pub fn get_tle_by_resno(
     tlist: *const sift_abi::PgNode,
     resno: i32,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::EntryByNumber::default();
-    r.arg0 = tlist.cast_mut();
-    r.i32s[0] = resno;
-    Ok(r.execute()?.arg0)
+    Ok(pg::ast_tle_by_resno(tlist.cast_mut(), resno.into()))
 }
 pub fn contain_volatile(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let mut r = requests::Volatile::default();
-    r.arg0 = n.cast_mut();
-    Ok(r.execute()?.u64s[0] != 0)
+    Ok(pg::ast_volatile(n.cast_mut())? != 0)
 }
 pub fn contain_subplans(n: *const sift_abi::PgNode) -> Result<bool, SiftError> {
-    let mut r = requests::Subplans::default();
-    r.arg0 = n.cast_mut();
-    Ok(r.execute()?.u64s[0] != 0)
+    Ok(pg::ast_subplans(n.cast_mut())? != 0)
 }
 pub fn node_children(n: *const sift_abi::PgNode) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut r = requests::Children::default();
-    r.arg0 = n.cast_mut();
-    Ok(r.execute()?.arg0)
+    pg::walk_expr_children(n.cast_mut())
 }
 pub fn check_stack_and_interrupts() -> Result<(), SiftError> {
-    requests::CheckStack::default().execute()?;
-    Ok(())
+    pg::ast_check_stack()
 }
 /* ---- Catalog helpers ---- */
 pub fn get_base_type(oid: u32) -> Result<u32, SiftError> {
-    let mut r = requests::BaseType::default();
-    r.u32s[0] = oid;
-    Ok(r.execute()?.u64s[0] as u32)
+    Ok(pg::type_base(oid)? as u32)
 }
 pub fn get_element_type(oid: u32) -> Result<u32, SiftError> {
-    let mut r = requests::ElementType::default();
-    r.u32s[0] = oid;
-    Ok(r.execute()?.u64s[0] as u32)
+    Ok(pg::type_element(oid)? as u32)
 }
 pub fn get_opcode(opno: u32) -> Result<u32, SiftError> {
-    let mut r = requests::OperatorInfo::default();
-    r.u32s[0] = opno;
-    Ok(r.execute(4)?.u64s[0] as u32)
+    Ok(pg::operator_info(u64::from(opno))?.function as u32)
 }
 pub fn get_commutator(opno: u32) -> Result<u32, SiftError> {
-    let mut r = requests::OperatorInfo::default();
-    r.u32s[0] = opno;
-    Ok(r.execute(5)?.u64s[0] as u32)
+    Ok(pg::operator_info(u64::from(opno))?.commutator as u32)
 }
 pub fn get_negator(opno: u32) -> Result<u32, SiftError> {
-    let mut r = requests::OperatorInfo::default();
-    r.u32s[0] = opno;
-    Ok(r.execute(6)?.u64s[0] as u32)
+    Ok(pg::operator_info(u64::from(opno))?.negator as u32)
 }
 sift_pg_base::pg_backend_local! {
     static TYPE_LAYOUT_CACHE: core::cell::RefCell<[(u32, i16, bool, i8); 64]> =
@@ -589,26 +417,22 @@ pub fn get_typlenbyvalalign(oid: u32) -> Result<(i16, bool, i8), SiftError> {
         }) {
             return Ok(hit);
         }
-        let mut r = requests::TypeLayout::default();
-        r.u32s[0] = oid;
-        let out = r.execute()?;
-        let val = (out.i32s[0] as i16, out.i32s[1] != 0, out.i32s[2] as i8);
+        let a = pg::type_layout(oid)?;
+        let val = (a.len as i16, a.byval != 0, a.align as i8);
         TYPE_LAYOUT_CACHE.with_borrow_mut(|tbl| tbl[slot] = (oid, val.0, val.1, val.2));
         return Ok(val);
     }
-    let mut r = requests::TypeLayout::default();
-    r.u32s[0] = oid;
-    let out = r.execute()?;
-    Ok((out.i32s[0] as i16, out.i32s[1] != 0, out.i32s[2] as i8))
+    let a = pg::type_layout(oid)?;
+    Ok((a.len as i16, a.byval != 0, a.align as i8))
 }
 pub fn pg_globals() -> Result<(f64, f64, i64, bool, bool), SiftError> {
-    let out = requests::PlannerSettings::default().execute()?;
+    let s = crate::plan::host::snapshot::planner_settings();
     Ok((
-        out.f64s[0],
-        out.f64s[1],
-        out.i64s[0],
-        (out.u32s[0] & 1) != 0,
-        (out.u32s[0] & 2) != 0,
+        s.operator_cost,
+        s.tuple_cost,
+        s.work_mem,
+        (s.flags & 8) != 0,
+        (s.flags & 128) != 0,
     ))
 }
 pub fn agg_type_native(oid: u32) -> Result<bool, SiftError> {

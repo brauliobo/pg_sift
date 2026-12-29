@@ -23,6 +23,13 @@ pub(crate) trait Request {
     fn execute(&mut self) -> Result<(), SiftError> {
         call_host(|err| unsafe { self.call(err) })
     }
+    fn run(mut self) -> Result<Self, SiftError>
+    where
+        Self: Sized,
+    {
+        self.execute()?;
+        Ok(self)
+    }
 }
 macro_rules! request {
  ($name:ident { $($field:ident: $ty:ty),* } |$a:ident,$err:ident| $call:expr) => {

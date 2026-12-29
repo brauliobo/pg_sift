@@ -71,11 +71,7 @@ fn plan_exprs_hit(
             if m == 0 {
                 let np = pg_list_len(p1.secondary.cast())?;
                 for i in 0..np {
-                    let mut pa = ca::Append::default();
-                    pa.oid0 = 5;
-                    pa.flag1 = true;
-                    pa.arg3 = pg_list_nth(p1.secondary.cast(), i)?;
-                    pa.execute()?;
+                    let pa = sift_pg_base::req!(ca::Append; oid0: 5, flag1: true, arg3: pg_list_nth(p1.secondary.cast(), i)?).run()?;
                     if node_bad(pa.arg2, m)? {
                         return Ok(true);
                     }
@@ -169,10 +165,7 @@ pub unsafe extern "C" fn sift_agg_fuse_session_dependent(arm: *mut c_void) -> bo
 }
 fn win_op_raises(op: u32) -> Result<bool, SiftError> {
     let opcode = if op != 0 {
-        let mut a = ca::Column::default();
-        a.oid0 = 1;
-        a.oid2 = op;
-        a.execute()?;
+        let a = sift_pg_base::req!(ca::Column; oid0: 1, oid2: op).run()?;
         a.oid1
     } else {
         0
@@ -180,10 +173,7 @@ fn win_op_raises(op: u32) -> Result<bool, SiftError> {
     Ok(fuse_win_op_raises(op, opcode))
 }
 fn type_user_compared(typid: u32) -> Result<bool, SiftError> {
-    let mut a = ca::UserFunction::default();
-    a.index0 = 2;
-    a.oid1 = typid;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::UserFunction; index0: 2, oid1: typid).run()?;
     Ok(a.flag0)
 }
 fn cols_may_raise(
@@ -204,11 +194,7 @@ fn cols_may_raise(
             .enumerate()
         {
             let op = *ops.add(i);
-            let mut a = ca::Target::default();
-            a.oid0 = 3;
-            a.arg0 = child.cast_mut();
-            a.index1 = i32::from(att);
-            a.execute()?;
+            let a = sift_pg_base::req!(ca::Target; oid0: 3, arg0: child.cast_mut(), index1: i32::from(att)).run()?;
             if !a.flag0 || win_op_raises(op)? || type_user_compared(a.oid1)? {
                 return Ok(true);
             }
@@ -240,22 +226,14 @@ fn index_oid_may_raise(indexid: u32, allow_sc: bool) -> Result<bool, SiftError> 
         return Ok(true);
     }
     let mut cls = [0u32; 64];
-    let mut a = ca::Index::default();
-    a.oid1 = indexid;
-    a.arg0 = cls.as_mut_ptr().cast();
-    a.index2 = cls.len() as i32;
-    a.flag4 = allow_sc;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::Index; oid1: indexid, arg0: cls.as_mut_ptr().cast(), index2: cls.len() as i32, flag4: allow_sc).run()?;
     if !a.flag0 {
         return Ok(true);
     }
     let natts = a.index1.max(0) as usize;
     let mut att_bad = vec![false; natts];
     for i in 1..=natts {
-        let mut aa = ca::Attribute::default();
-        aa.oid1 = indexid;
-        aa.index0 = i as i32;
-        aa.execute()?;
+        let aa = sift_pg_base::req!(ca::Attribute; oid1: indexid, index0: i as i32).run()?;
         att_bad[i - 1] = aa.flag0;
     }
     Ok(fuse_index_meta_raises(FuseIndexMetaRaisesArgs {
@@ -327,11 +305,7 @@ fn two_post_may_raise(
 ) -> Result<bool, SiftError> {
     let np = pg_list_len(priv_list.cast())?;
     if np > 0 {
-        let mut sa = ca::Append::default();
-        sa.oid0 = 5;
-        sa.arg0 = pg_list_nth(priv_list.cast(), 0)?;
-        sa.oid1 = u32::from(mask);
-        sa.execute()?;
+        let sa = sift_pg_base::req!(ca::Append; oid0: 5, arg0: pg_list_nth(priv_list.cast(), 0)?, oid1: u32::from(mask)).run()?;
         if sa.flag0 {
             return Ok(true);
         }
@@ -607,12 +581,7 @@ impl FusePlanHost for RsFusePlanHost {
                     subplan = d.input.cast_mut();
                 } else {
                     if !self.estate.is_null() {
-                        let mut fa = ca::Append::default();
-                        fa.oid0 = 5;
-                        fa.flag1 = true;
-                        fa.arg0 = self.estate.cast();
-                        fa.arg2 = p.cast_mut();
-                        fa.execute()?;
+                        let fa = sift_pg_base::req!(ca::Append; oid0: 5, flag1: true, arg0: self.estate.cast(), arg2: p.cast_mut()).run()?;
                         if fa.flag2 {
                             fl |= 1 << 7;
                             arm_mask = fa.oid2 as u8;
@@ -715,11 +684,7 @@ impl FusePlanHost for RsFusePlanHost {
         target_mask: u8,
     ) -> Result<(bool, bool), SiftError> {
         let p1 = snapshot::plan_details(plan.0 as usize as *mut sift_abi::PgNode)?;
-        let mut sa = ca::Append::default();
-        sa.oid0 = 5;
-        sa.arg0 = p1.secondary;
-        sa.oid1 = u32::from(target_mask);
-        sa.execute()?;
+        let sa = sift_pg_base::req!(ca::Append; oid0: 5, arg0: p1.secondary, oid1: u32::from(target_mask)).run()?;
         Ok((sa.flag0, sa.flag1))
     }
     fn two_level_raises(
@@ -759,12 +724,7 @@ impl FusePlanHost for RsFusePlanHost {
     }
     fn probe_spec_raises(&mut self, keys_cs: PlanId) -> Result<bool, SiftError> {
         let p1 = snapshot::plan_details(keys_cs.0 as usize as *mut sift_abi::PgNode)?;
-        let mut sa = ca::Append::default();
-        sa.oid0 = 5;
-        sa.flag2 = true;
-        sa.arg0 = p1.secondary;
-        sa.arg1 = self.fact.cast_mut();
-        sa.execute()?;
+        let sa = sift_pg_base::req!(ca::Append; oid0: 5, flag2: true, arg0: p1.secondary, arg1: self.fact.cast_mut()).run()?;
         Ok(sa.flag0)
     }
 }

@@ -27,9 +27,8 @@ pub use crate::plan::quarantine::pg_entry::{
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use core::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 use sift_pg_core::sys::runtime::quarantine::{
     C_QUAR_REASON_LEN, CQuarEntry, CQuarKey, CQuarShmView,
 };
@@ -271,7 +270,7 @@ pub unsafe fn sift_rs_quar_orch_is_quarantined(
             if overlay_has_inner(index) {
                 res = true;
             } else {
-                host_result!(sift_quar_host_meta_flagged_try(index, false, &mut res))?;
+                res = sift_quar_host_meta_flagged_try(index, false)?;
             }
         }
         if let Some(o) = out.as_mut() {
@@ -288,14 +287,10 @@ pub unsafe fn sift_rs_quar_orch_cost(
     selectivity: *mut f64,
     correlation: *mut f64,
     pages: *mut f64,
-    out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut is_q = false;
-        crate::try_status!(crate::guard::run_ffi(err, || {
-            sift_rs_quar_orch_is_quarantined(index, &mut is_q)
-        }));
+        sift_rs_quar_orch_is_quarantined(index, &mut is_q)?;
         if is_q {
             sift_quarantine_planned(index);
             sift_rs_quar_cost_estimate(
@@ -307,10 +302,7 @@ pub unsafe fn sift_rs_quar_orch_cost(
                 pages,
             );
         }
-        if let Some(o) = out.as_mut() {
-            *o = is_q;
-        }
-        SiftStatus::Ok
+        Ok(is_q)
     }
 }
 pub unsafe fn sift_rs_quar_orch_reason(
@@ -345,21 +337,14 @@ pub unsafe fn sift_rs_quar_orch_reason(
             }
         }
         if buf[0] == 0 {
-            let _has = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_quar_host_meta_info_try(
-                    index,
-                    &mut 0,
-                    buf.as_mut_ptr().cast(),
-                    buf.len(),
-                    output,
-                    eb,
-                )
-            })?;
+            let _ =
+                sift_quar_host_meta_info_try(index, &mut 0, buf.as_mut_ptr().cast(), buf.len())?;
         }
-        let mut p = ptr::null_mut();
-        if buf[0] != 0 {
-            host_result!(sift_quar_host_pstrdup_try(buf.as_ptr().cast(), &mut p))?;
-        }
+        let p = if buf[0] != 0 {
+            sift_quar_host_pstrdup_try(buf.as_ptr().cast())?
+        } else {
+            ptr::null_mut()
+        };
         if let Some(o) = out.as_mut() {
             *o = p;
         }
@@ -376,16 +361,12 @@ pub unsafe fn sift_rs_quar_orch_mark_persisted(
         }
         let mut code: c_int = 0;
         let mut reason = [0u8; C_QUAR_REASON_LEN];
-        let has_info = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_quar_host_meta_info_try(
-                index,
-                &mut code,
-                reason.as_mut_ptr().cast(),
-                reason.len(),
-                output,
-                eb,
-            )
-        })?;
+        let has_info = sift_quar_host_meta_info_try(
+            index,
+            &mut code,
+            reason.as_mut_ptr().cast(),
+            reason.len(),
+        )?;
         let (key, oid, _, _, _) = rel_info(index);
         let (_, _, _, now_us) = env_info();
         with_shm_lock(q.cast(), true, |v| {
@@ -424,7 +405,7 @@ unsafe fn persist_before_write_inner(
             PersistWriteStep::Skip => Ok(false),
             PersistWriteStep::FlagNow => {
                 sift_rs_quar_persisting_set(true);
-                let res = sift_pg_base::host_result!(sift_quar_host_flag_index_try(index, 1, key));
+                let res = sift_quar_host_flag_index_try(index, 1, key);
                 sift_rs_quar_persisting_set(false);
                 res?;
                 Ok(true)
@@ -461,16 +442,12 @@ pub unsafe fn sift_rs_quar_orch_skip(
             sift_rs_quar_skip_local(local, &key, oid, now_us, kind, persisted, &mut slot_idx);
         if newly_created && slot_idx >= 0 {
             let ent = &mut *local.add(slot_idx as usize);
-            sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_quar_host_meta_info_try(
-                    index,
-                    &mut ent.sqlerrcode,
-                    ent.reason.as_mut_ptr().cast(),
-                    ent.reason.len(),
-                    output,
-                    eb,
-                )
-            })?;
+            let _ = sift_quar_host_meta_info_try(
+                index,
+                &mut ent.sqlerrcode,
+                ent.reason.as_mut_ptr().cast(),
+                ent.reason.len(),
+            )?;
             if !persisted && !shared_flag(&key, false) {
                 ask_persist_inner(index);
             }
@@ -479,9 +456,9 @@ pub unsafe fn sift_rs_quar_orch_skip(
         sift_quar_host_hook_xact();
         if do_warn {
             if skip_refuses_unique_write(qkind, is_unique) {
-                host_result!(sift_quar_host_warn_skip_try(index, kind, true))?;
+                sift_quar_host_warn_skip_try(index, kind, true)?;
             } else if sift_rs_quar_warn_due(oid, now_us) {
-                host_result!(sift_quar_host_warn_skip_try(index, kind, false))?;
+                sift_quar_host_warn_skip_try(index, kind, false)?;
             }
         }
         Ok(())
@@ -499,7 +476,7 @@ pub unsafe fn sift_rs_quar_orch_mark(index: *mut HostRel) -> Result<(), sift_hos
         if shared_flag(&key, true) {
             return Ok(());
         }
-        host_result!(sift_quar_host_flag_index_try(index, 2, &key))
+        sift_quar_host_flag_index_try(index, 2, &key)
     }
 }
 pub unsafe fn sift_rs_quar_orch_for_crash(
@@ -545,9 +522,7 @@ pub unsafe fn sift_rs_quar_orch_should_skip_run(
         let mut skip = false;
         if is_sift && is_ready {
             let known = overlay_has_inner(index);
-            let live_flag = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_quar_host_meta_flagged_try(index, true, output, eb)
-            })?;
+            let live_flag = sift_quar_host_meta_flagged_try(index, true)?;
             skip = sift_rs_quar_guard_decision(known, live_flag, kind) == 1;
         }
         if let Some(o) = should_skip_out.as_mut() {

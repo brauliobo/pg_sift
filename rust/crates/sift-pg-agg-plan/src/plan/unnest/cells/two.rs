@@ -127,12 +127,8 @@ pub fn is_spine_only_expr(n: *const sift_abi::PgNode) -> Result<bool, SiftError>
             return Ok(false);
         }
     }
-    let mut r1 = requests::Aggregates::default();
-    r1.arg0 = n.cast_mut().cast();
-    let has_agg = r1.execute()?.u64s[0] != 0;
-    let mut r2 = requests::Windows::default();
-    r2.arg0 = n.cast_mut().cast();
-    let has_win = r2.execute()?.u64s[0] != 0;
+    let has_agg = crate::plan::host::pg::ast_agg(n.cast_mut().cast())? != 0;
+    let has_win = crate::plan::host::pg::ast_window(n.cast_mut().cast())? != 0;
     Ok(!has_agg && !has_win && !contain_subplans(n.cast())? && !contain_volatile(n.cast())?)
 }
 fn elem_var_cols_walk(n: *const sift_abi::PgNode, cols: &mut u64) -> Result<(), SiftError> {
@@ -274,9 +270,9 @@ fn two_const_double(n: *const sift_abi::PgNode) -> Result<Option<f64>, SiftError
     }
 }
 fn two_bin_op_of(opno: u32, swapped: bool) -> Result<Option<u8>, SiftError> {
-    let mut r = requests::OperatorInfo::default();
-    r.u32s[0] = opno;
-    let name = r.execute(8)?.arg0.cast();
+    let name = crate::plan::host::pg::operator_info(u64::from(opno))?
+        .name
+        .cast();
     let mut op_out = 0u8;
     if unsafe { sift_rs_two_bin_op_of(name, swapped, &mut op_out) } {
         Ok(Some(op_out))

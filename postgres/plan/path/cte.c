@@ -60,13 +60,6 @@ extern const struct {
 #define sift_rs_ap_plan_dimension_alternative (sift_fn_tbl_0_callbacks.sift_rs_ap_plan_dimension_alternative)
 #define sift_rs_ap_plan_lateral_share_alternative (sift_fn_tbl_0_callbacks.sift_rs_ap_plan_lateral_share_alternative)
 #define sift_rs_ap_plan_union_buckets_alternative (sift_fn_tbl_0_callbacks.sift_rs_ap_plan_union_buckets_alternative)
-static inline bool sift_agg_join_keeps_side(JoinType jt, bool outer) { return outer ? jt == JOIN_LEFT || jt == JOIN_FULL || jt == JOIN_ANTI : jt == JOIN_RIGHT || jt == JOIN_FULL || jt == JOIN_RIGHT_ANTI; }
-static inline bool sift_agg_join_hash_outer_first(const HashPath *h) {
-	const JoinType jt = h->jpath.jointype;
-	return !sift_agg_join_keeps_side(jt, false) && !h->jpath.path.parallel_aware &&
-		(sift_agg_join_keeps_side(jt, true) || h->jpath.outerjoinpath->startup_cost < h->jpath.innerjoinpath->total_cost);
-}
-static inline bool sift_agg_join_merge_sorts_outer(const MergePath *m) { return m->outersortkeys != NIL && sift_merge_outer_presorted(m) == 0; }
 #ifdef SIFT_TESTING
 #include "tcop/tcopprot.h"
 #endif
@@ -650,16 +643,6 @@ SiftStatus sift_ap_set_disabled(void *path, int64 count, SiftErrBuf *err) {
 	sift_pg_path_set_disabled_nodes(path, count);
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_ap_outer_first(void *path, uint64 *out, SiftErrBuf *err) {
-	(void) err;
-	*out = sift_agg_join_hash_outer_first(path);
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ap_sorts_outer(void *path, uint64 *out, SiftErrBuf *err) {
-	(void) err;
-	*out = sift_agg_join_merge_sorts_outer(path);
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ap_allow_materialize(void *extra, uint64 *out, SiftErrBuf *err) {
 	(void) err;
 	*out = sift_nestloop_materialize_allowed((const JoinPathExtraData *) extra);
@@ -677,17 +660,10 @@ sift_ap_join_type(uint64 kind, uint64 *out, SiftErrBuf *err)
 	*out = sift_agg_join_type_code(kind);
 	return SIFT_STATUS_OK;
 }
-AP_PG_CALL(sift_ap_node_string, (void *node, void **out, SiftErrBuf *err), *out=nodeToString(node))
-AP_PG_CALL(sift_ap_format_type, (uint64 oid, void **out, SiftErrBuf *err), *out=format_type_be(oid))
 SiftStatus sift_ap_pushed_down(void *info, void *ids, uint64 *out, SiftErrBuf *err)
 {
 	(void) err;
 	*out = RINFO_IS_PUSHED_DOWN((RestrictInfo *) info, (Relids) ids);
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ap_is_aggregate(void *path, uint64 *out, SiftErrBuf *err) {
-	(void) err;
-	*out = sift_is_agg_path(path);
 	return SIFT_STATUS_OK;
 }
 AP_PG_CALL(sift_ap_float_node, (double value, void **out, SiftErrBuf *err), *out=makeFloat(psprintf("%.0f",value)))

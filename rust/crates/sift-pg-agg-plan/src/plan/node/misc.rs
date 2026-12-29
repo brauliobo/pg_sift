@@ -59,14 +59,7 @@ pub unsafe extern "C" fn sift_agg_fifo_put(
     rs_void(|| {
         // SAFETY: caller guarantees `f` is valid.
         let (store, row_cx) = unsafe { ((*f).store, (*f).row_cx) };
-        let mut a = ca::TupleStore::default();
-        a.oid0 = 1;
-        a.index0 = 0;
-        a.arg0 = store.cast();
-        a.arg1 = desc.cast();
-        a.arg2 = values.cast_mut().cast();
-        a.arg3 = isnull.cast_mut().cast();
-        a.execute()?;
+        sift_pg_base::req!(ca::TupleStore; oid0: 1, index0: 0, arg0: store.cast(), arg1: desc.cast(), arg2: values.cast_mut().cast(), arg3: isnull.cast_mut().cast()).execute()?;
         unsafe { sift_r3_mcxt_reset(row_cx) };
         Ok(())
     });
@@ -189,26 +182,13 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(
                         pg_lappend_oid(a_types, native_ast::expr_type(arg as *const _)? as u32)?
                             .cast();
                 }
-                let mut ag = ca::Aggref::default();
-                ag.oid1 = wf.oid1;
-                ag.oid2 = wf.oid2;
-                ag.oid3 = wf.oid3;
-                ag.oid4 = wf.oid4;
-                ag.flag0 = wf.flag0;
-                ag.arg0 = wf.arg1;
-                ag.arg1 = a_args.cast();
-                ag.arg2 = a_types.cast();
-                ag.index0 = wf.index0;
-                ag.execute()?;
+                let ag = sift_pg_base::req!(ca::Aggref; oid1: wf.oid1, oid2: wf.oid2, oid3: wf.oid3, oid4: wf.oid4, flag0: wf.flag0, arg0: wf.arg1, arg1: a_args.cast(), arg2: a_types.cast(), index0: wf.index0).run()?;
                 ag.arg4
             } else {
                 ptr::null_mut()
             };
-            let mut fc = ca::Custom::default();
-            fc.flag3 = true;
-            fc.state = te;
-            fc.rewritten = new_expr;
-            fc.execute()?;
+            let fc = sift_pg_base::req!(ca::Custom; flag3: true, state: te, rewritten: new_expr)
+                .run()?;
             out_tlist = pg_lappend(out_tlist, fc.targets)?.cast();
         }
         let mut set = ca::Custom::default();
@@ -270,12 +250,7 @@ pub fn exec_begin_res(
         }
         .run()?;
         if ex.flag0 {
-            let mut oa = ca::Expression::default();
-            oa.arg0 = spec_ptr.cast();
-            oa.arg1 = cx;
-            oa.arg2 = ps;
-            oa.index0 = i as i32;
-            oa.execute()?;
+            let oa = sift_pg_base::req!(ca::Expression; arg0: spec_ptr.cast(), arg1: cx, arg2: ps, index0: i as i32).run()?;
             unsafe { *items.add(i) = oa.arg3 };
         }
     }
@@ -299,13 +274,7 @@ pub fn exec_begin_res(
                             .cast::<*mut sift_abi::PgNode>();
                     unsafe { (*x).joined = joined.cast() };
                 }
-                let mut ka = ca::Eval::default();
-                ka.index0 = 0;
-                ka.arg0 = cx;
-                ka.arg1 = ps;
-                ka.arg2 = spec.ext.cast();
-                ka.arg3 = e;
-                ka.execute()?;
+                let ka = sift_pg_base::req!(ca::Eval; index0: 0, arg0: cx, arg1: ps, arg2: spec.ext.cast(), arg3: e).run()?;
                 unsafe { *joined.add(i) = ka.arg4 };
             }
         }
@@ -390,11 +359,7 @@ pub fn exec_rebind_vqual_res(
         false,
     )?
     .cast::<CSiftAggExec>();
-    let mut qa = ca::Quals::default();
-    qa.arg0 = spec_ptr.cast();
-    qa.arg1 = old_x.ps.cast();
-    qa.arg2 = cx.cast();
-    qa.execute()?;
+    let qa = sift_pg_base::req!(ca::Quals; arg0: spec_ptr.cast(), arg1: old_x.ps.cast(), arg2: cx.cast()).run()?;
     unsafe {
         *x = old_x;
         (*x).qual = qa.arg3.cast();
@@ -417,9 +382,7 @@ fn lookup_builtin_proc(fid: u32) -> Result<BuiltinProcEntry, SiftError> {
         Ok(hit) => return Ok(hit),
         Err(s) => s,
     };
-    let mut pa = ca::Procedure::default();
-    pa.oid1 = fid;
-    pa.execute()?;
+    let pa = sift_pg_base::req!(ca::Procedure; oid1: fid).run()?;
     // SAFETY: `pa.arg0` (proname) and `pa.arg1` (prosrc) are palloc'd C strings.
     let proname = unsafe { CStr::from_ptr(pa.arg0.cast::<c_char>()) }
         .to_str()
@@ -528,11 +491,8 @@ fn builtin_fid_raises_core(
             return Ok(true);
         }
         if unplanned {
-            let mut ua = ca::UserFunction::default();
-            ua.index0 = 0;
-            ua.oid1 = fid;
-            ua.arg0 = args;
-            ua.execute()?;
+            let ua =
+                sift_pg_base::req!(ca::UserFunction; index0: 0, oid1: fid, arg0: args).run()?;
             if ua.flag0 {
                 return Ok(true);
             }
@@ -557,19 +517,13 @@ fn builtin_fid_raises_core(
         return Ok(false);
     }
     if e.cls == BUILTIN_NEVER_RAISES {
-        let mut ra = ca::UserFunction::default();
-        ra.index0 = 1;
-        ra.oid1 = result;
-        ra.execute()?;
+        let ra = sift_pg_base::req!(ca::UserFunction; index0: 1, oid1: result).run()?;
         if ra.flag0 {
             return Ok(true);
         }
         for i in 0..pg_list_len(args.cast())? {
             let t = native_ast::expr_type((pg_list_nth(args.cast(), i)?) as *const _)? as u32;
-            let mut ca = ca::UserFunction::default();
-            ca.index0 = 2;
-            ca.oid1 = t;
-            ca.execute()?;
+            let ca = sift_pg_base::req!(ca::UserFunction; index0: 2, oid1: t).run()?;
             if ca.flag0 {
                 return Ok(true);
             }
@@ -586,17 +540,7 @@ fn builtin_fid_raises_core(
         Some(_) => ptr::null_mut(),
         None => queries.cast(),
     };
-    let mut qa = ca::Procedure::default();
-    qa.oid1 = fid;
-    qa.oid3 = result;
-    qa.oid4 = inputcollid;
-    qa.arg0 = args;
-    qa.arg1 = quals;
-    qa.arg2 = rtable.cast();
-    qa.arg3 = queries_ptr;
-    qa.flag2 = true;
-    qa.flag4 = ignore_bc_trunc;
-    qa.execute()?;
+    let qa = sift_pg_base::req!(ca::Procedure; oid1: fid, oid3: result, oid4: inputcollid, arg0: args, arg1: quals, arg2: rtable.cast(), arg3: queries_ptr, flag2: true, flag4: ignore_bc_trunc).run()?;
     Ok(qa.flag3)
 }
 
@@ -688,10 +632,7 @@ pub unsafe fn sift_agg_agg_linear(
         if pg_list_len(args.cast())? != 2 || !oid_is_int(res_type) {
             return Ok(false);
         }
-        let mut fa = ca::Column::default();
-        fa.oid0 = 1;
-        fa.oid4 = opfuncid;
-        fa.execute()?;
+        let fa = sift_pg_base::req!(ca::Column; oid0: 1, oid4: opfuncid).run()?;
         if fa.arg1.is_null() {
             return Ok(false);
         }

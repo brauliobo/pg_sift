@@ -207,13 +207,7 @@ pub fn explain_col_name(
     if c.src != SAGG_SRC_ATTR || c.attno <= 0 || c.jleaf != 0 || c.derive != 0 {
         return Ok(None);
     }
-    let mut a = ca::Column::default();
-    a.oid0 = 0;
-    a.oid1 = relid;
-    a.index0 = i32::from(c.attno);
-    a.flag0 = is_table;
-    a.flag1 = quoted;
-    a.execute()?;
+    let a = sift_pg_base::req!(ca::Column; oid0: 0, oid1: relid, index0: i32::from(c.attno), flag0: is_table, flag1: quoted).run()?;
     let ptr = if quoted { a.arg1 } else { a.arg0 };
     if ptr.is_null() {
         Ok(None)
@@ -338,17 +332,9 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
             if !buf.is_empty() {
                 explain_text(es, "Pushed Filter", &buf)?;
             }
-            let mut ma = ca::ExplainMarker::default();
-            ma.arg0 = spec.marker.cast();
-            ma.arg1 = spec.route.cast();
-            ma.arg2 = es.cast();
-            ma.oid1 = spec.relid;
-            ma.execute()?;
+            sift_pg_base::req!(ca::ExplainMarker; arg0: spec.marker.cast(), arg1: spec.route.cast(), arg2: es.cast(), oid1: spec.relid).execute()?;
             if spec.text_indexoid != 0 {
-                let mut ra = ca::Column::default();
-                ra.oid0 = 1;
-                ra.oid1 = spec.text_indexoid;
-                ra.execute()?;
+                let ra = sift_pg_base::req!(ca::Column; oid0: 1, oid1: spec.text_indexoid).run()?;
                 let idx = cstr_owned(ra.arg0.cast::<c_char>());
                 let narms = pg_list_len(spec.text_queries.cast())?;
                 let nested = narms > 1;
@@ -670,15 +656,10 @@ pub unsafe extern "C" fn sift_agg_explain_stream_keys(
         let heapoid = if is_table {
             relid
         } else {
-            let mut ra = ca::Column::default();
-            ra.oid0 = 1;
-            ra.oid5 = relid;
-            ra.execute()?;
+            let ra = sift_pg_base::req!(ca::Column; oid0: 1, oid5: relid).run()?;
             ra.oid4
         };
-        let mut dp = ca::Context::default();
-        dp.oid1 = heapoid;
-        dp.execute()?;
+        let dp = sift_pg_base::req!(ca::Context; oid1: heapoid).run()?;
         let (dpctx, mut labels) = (dp.arg2, ptr::null_mut());
         let n = pg_list_len(keys)?;
         for i in 0..n {
@@ -708,12 +689,7 @@ pub unsafe extern "C" fn sift_agg_explain_pushed_aggs(
     es: *mut sift_abi::PgExplainState,
 ) {
     rs_void(|| {
-        let mut dp = ca::Context::default();
-        dp.flag0 = true;
-        dp.arg0 = es.cast();
-        dp.arg1 = css.cast();
-        dp.arg2 = ancestors.cast();
-        dp.execute()?;
+        let dp = sift_pg_base::req!(ca::Context; flag0: true, arg0: es.cast(), arg1: css.cast(), arg2: ancestors.cast()).run()?;
         let dpctx = dp.arg2;
         let ca = snapshot::custom_scan(css.cast())?;
         let (rewritten, mut aggs) = (ca.rewritten, Vec::new());

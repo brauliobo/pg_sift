@@ -23,10 +23,7 @@ pub use sift_pg_base::abi::engine::{CSiftCDictHead, CSiftKeyMap};
 pub unsafe extern "C" fn sift_keymap_column_refusal(typid: u32, collation: u32) -> *const c_char {
     let mut res = ptr::null();
     crate::plan::bridge::support::pg_call(|| {
-        let mut a = planner::ConnIntegerType::default();
-        a.value0 = u64::from(typid);
-        a.value1 = u64::from(collation);
-        a.execute()?;
+        let a = sift_pg_base::req!(planner::ConnIntegerType; value0: u64::from(typid), value1: u64::from(collation)).run()?;
         let f = a.value2;
         res = sift_rs_keymap_column_refusal(typid, (f & 1) != 0, (f & 2) != 0, (f & 4) != 0);
         Ok(())
@@ -38,14 +35,10 @@ fn km_value_bytes(
     d: usize,
 ) -> Result<(*const c_char, u32, *mut sift_abi::PgNode), SiftError> {
     if typid == UUIDOID {
-        let mut a = planner::DatumGetUuidp::default();
-        a.value0 = d as u64;
-        a.execute()?;
+        let a = sift_pg_base::req!(planner::DatumGetUuidp; value0: d as u64).run()?;
         return Ok((a.arg1.cast(), UUID_LEN, ptr::null_mut()));
     }
-    let mut a = planner::PgDetoastDatumPacked::default();
-    a.value0 = d as u64;
-    a.execute()?;
+    let a = sift_pg_base::req!(planner::PgDetoastDatumPacked; value0: d as u64).run()?;
     Ok((a.arg1.cast(), a.value1 as u32, a.arg2))
 }
 pub unsafe extern "C" fn sift_member_hash(typid: u32, d: usize) -> u64 {
@@ -133,9 +126,7 @@ fn km_store_open(m: &CSiftKeyMap) -> Result<*mut sift_abi::PgNode, SiftError> {
 }
 fn km_store_close(m: &CSiftKeyMap, vs: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if vs != m.held.cast() {
-        let mut a = planner::KeystoreClose::default();
-        a.arg0 = vs;
-        a.execute()?;
+        sift_pg_base::req!(planner::KeystoreClose; arg0: vs).execute()?;
     }
     Ok(())
 }
@@ -163,9 +154,8 @@ pub unsafe extern "C" fn sift_keymap_hold(m: *mut CSiftKeyMap) {
         let prev = km.holds;
         km.holds += 1;
         if prev == 0 {
-            let mut sa = planner::MemoryContextSwitchTo::default();
-            sa.arg0 = km.cx.cast();
-            sa.execute()?;
+            let sa =
+                sift_pg_base::req!(planner::MemoryContextSwitchTo; arg0: km.cx.cast()).run()?;
             let old = sa.value0 as usize as *mut sift_abi::PgNode;
             let vs = km_store_open(km);
             let mut ra = planner::MemoryContextSwitchTo::default();
@@ -199,11 +189,7 @@ pub unsafe extern "C" fn sift_keymap_open(
     unsafe {
         let mut out = ptr::null_mut();
         crate::plan::bridge::support::pg_call(|| {
-            let mut a = planner::KeystoreFind::default();
-            a.number1 = i64::from(att);
-            a.arg0 = rel.cast();
-            a.value3 = 1;
-            a.execute()?;
+            let a = sift_pg_base::req!(planner::KeystoreFind; number1: i64::from(att), arg0: rel.cast(), value3: 1).run()?;
             let (store, typid, coll) = (a.value0 as u32, a.value1 as u32, a.value2 as u32);
             if !sift_keymap_type(typid) {
                 return Ok(());
@@ -243,11 +229,7 @@ pub unsafe extern "C" fn sift_keymap_open(
 pub unsafe extern "C" fn sift_keymap_transient(rel: *mut c_void, att: i16) -> *mut CSiftKeyMap {
     let mut out = ptr::null_mut();
     crate::plan::bridge::support::pg_call(|| {
-        let mut a = planner::KeystoreFind::default();
-        a.number1 = i64::from(att);
-        a.arg0 = rel.cast();
-        a.value3 = 0;
-        a.execute()?;
+        let a = sift_pg_base::req!(planner::KeystoreFind; number1: i64::from(att), arg0: rel.cast(), value3: 0).run()?;
         let (typid, coll) = (a.value1 as u32, a.value2 as u32);
         if !sift_keymap_type(typid) {
             return Ok(());
@@ -287,10 +269,7 @@ pub unsafe extern "C" fn sift_keymap_collect_begin(m: *mut CSiftKeyMap) {
         if km.store == 0 {
             return Ok(());
         }
-        let mut ca = planner::MemAllocsetCreate::default();
-        ca.arg0 = km.cx.cast();
-        ca.arg2 = c"sift scope pair codes".as_ptr().cast_mut().cast();
-        ca.execute()?;
+        let ca = sift_pg_base::req!(planner::MemAllocsetCreate; arg0: km.cx.cast(), arg2: c"sift scope pair codes".as_ptr().cast_mut().cast()).run()?;
         let cx = ca.value0 as usize as *mut sift_abi::PgNode;
         km.pending = unsafe { sift_cdict_create(cx.cast()) }.cast();
         Ok(())
@@ -335,11 +314,7 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
         let mut c = -1i64;
         if m.store != 0 {
             let vs = km_store_open(m)?;
-            let mut fa = planner::KeystoreFindCode::default();
-            fa.arg0 = vs;
-            fa.arg1 = s.cast_mut().cast();
-            fa.value0 = u64::from(len);
-            fa.execute()?;
+            let mut fa = sift_pg_base::req!(planner::KeystoreFindCode; arg0: vs, arg1: s.cast_mut().cast(), value0: u64::from(len)).run()?;
             c = fa.value0 as i64;
             if c < 0 && m.pending.is_null() {
                 let mut ra = planner::KeystoreRefresh::default();
@@ -377,10 +352,7 @@ fn km_code_bytes(m: &mut CSiftKeyMap, s: *const c_char, len: u32) -> Result<i64,
         }
         if c < 0 && m.pending.is_null() {
             if m.extra_cx.is_null() {
-                let mut ca = planner::MemAllocsetCreate::default();
-                ca.arg0 = m.cx.cast();
-                ca.arg2 = c"sift keymap transient codes".as_ptr().cast_mut().cast();
-                ca.execute()?;
+                let ca = sift_pg_base::req!(planner::MemAllocsetCreate; arg0: m.cx.cast(), arg2: c"sift keymap transient codes".as_ptr().cast_mut().cast()).run()?;
                 m.extra_cx = ca.value0 as usize as *mut sift_abi::HostMemCtx;
             }
             if m.extra.is_null() {
@@ -422,10 +394,9 @@ pub unsafe extern "C" fn sift_keymap_datum(m: *mut CSiftKeyMap, code: i64) -> us
             km_store_open(km)?
         };
         let (s, len) = if !vs.is_null() {
-            let mut sa = planner::KeystoreString::default();
-            sa.arg0 = vs;
-            sa.value0 = code as u32 as u64;
-            sa.execute()?;
+            let sa =
+                sift_pg_base::req!(planner::KeystoreString; arg0: vs, value0: code as u32 as u64)
+                    .run()?;
             (sa.arg1.cast_const().cast::<c_char>(), sa.value1 as u32)
         } else {
             let mut len = 0u32;
@@ -551,11 +522,7 @@ pub unsafe extern "C" fn sift_scope_keystore_needs(
                 att as usize as *const sift_abi::PgNode,
             ) != 0
             {
-                let mut a = planner::KeystoreNeed::default();
-                a.number1 = i64::from(att);
-                a.arg0 = keys.cast();
-                a.arg1 = rel.cast();
-                a.execute()?;
+                let a = sift_pg_base::req!(planner::KeystoreNeed; number1: i64::from(att), arg0: keys.cast(), arg1: rel.cast()).run()?;
                 keys = (a.value0 as usize as *mut sift_abi::PgNode).cast();
             }
         }
@@ -568,9 +535,7 @@ pub unsafe extern "C" fn sift_scope_keystores(
     index: *mut sift_abi::HostRel,
 ) {
     crate::plan::bridge::support::pg_call(|| {
-        let mut sa = planner::ScopeSpecs::default();
-        sa.arg0 = index.cast();
-        sa.execute()?;
+        let sa = sift_pg_base::req!(planner::ScopeSpecs; arg0: index.cast()).run()?;
         let specs = sa.value0 as usize as *const c_int;
         let n = if specs.is_null() {
             0
@@ -580,21 +545,12 @@ pub unsafe extern "C" fn sift_scope_keystores(
         let mut keys: *mut sift_abi::PgNode = ptr::null_mut();
         let mut opened: Vec<*mut sift_abi::PgNode> = Vec::with_capacity(n.max(0) as usize);
         for i in 0..n {
-            let mut ra = planner::ScopeRelation::default();
-            ra.number1 = i64::from(i);
-            ra.arg0 = heap.cast();
-            ra.arg1 = index.cast();
-            ra.arg2 = specs.cast_mut().cast();
-            ra.execute()?;
+            let ra = sift_pg_base::req!(planner::ScopeRelation; number1: i64::from(i), arg0: heap.cast(), arg1: index.cast(), arg2: specs.cast_mut().cast()).run()?;
             let rel = ra.arg3;
             let (member, key) = (ra.number2 as i16, ra.number3 as i16);
             for att in [member, key] {
                 if column_is_keymap_type(rel, att as usize as *const sift_abi::PgNode) != 0 {
-                    let mut na = planner::KeystoreNeed::default();
-                    na.number1 = i64::from(att);
-                    na.arg0 = keys;
-                    na.arg1 = rel;
-                    na.execute()?;
+                    let na = sift_pg_base::req!(planner::KeystoreNeed; number1: i64::from(att), arg0: keys, arg1: rel).run()?;
                     keys = na.value0 as usize as *mut sift_abi::PgNode;
                 }
             }

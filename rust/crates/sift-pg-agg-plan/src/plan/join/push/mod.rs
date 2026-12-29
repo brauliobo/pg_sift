@@ -772,133 +772,130 @@ pub(crate) fn join_push_paths_impl(
     out: *mut c_void,
     extra: *mut c_void,
 ) -> Result<(), SiftError> {
-        let (r, irel, orel, ex) = (
-            root.cast::<c_void>(),
-            input_rel.cast::<c_void>(),
-            out,
-            extra,
-        );
-        let parse = join_host::structs::planner(r.cast())?[0];
-        let q42 = join_host::structs::query_flags(parse)?[0];
-        let gsets = join_host::structs::query_clauses(parse)?[3];
-        let r53 = join_host::structs::planner_relids(r.cast())?;
-        let jinfo = r53[2] as usize as *mut sift_abi::PgNode;
-        let njinfo = list_len(jinfo.cast())? as i32;
-        let first_semi = njinfo > 0
-            && (join_host::structs::tail::special_join(list_nth(jinfo.cast(), 0)?.cast())?[0]
-                as u32)
-                == JOIN_SEMI_CODE;
-        let ir58 = join_host::structs::relation(irel.cast())?;
-        let ir_relids = ir58[1] as usize as *mut sift_abi::PgNode;
-        let nrels = bms_num_members(ir_relids.cast())? as i32;
-        let out_target = join_host::structs::relation_partitions(orel.cast(), 0)?[3];
-        let gucs = pg_cost_gucs()?;
-        let has_rls = join_host::ext::query_has_rls_root(r.cast())? != 0;
-        if !push_query_eligible(
-            gucs.sift_enable_agg,
-            gucs.sift_planning_without_sift_agg,
-            ((q42 >> 8) & 1) != 0,
-            has_rls,
-            ((q42 >> 13) & 1) != 0,
-            ((q42 >> 10) & 1) != 0,
-            ((q42 >> 9) & 1) != 0,
-            gsets != 0,
-            nrels,
-            out_target != 0,
-            njinfo,
-            first_semi,
-        ) {
-            return Ok(());
+    let (r, irel, orel, ex) = (
+        root.cast::<c_void>(),
+        input_rel.cast::<c_void>(),
+        out,
+        extra,
+    );
+    let parse = join_host::structs::planner(r.cast())?[0];
+    let q42 = join_host::structs::query_flags(parse)?[0];
+    let gsets = join_host::structs::query_clauses(parse)?[3];
+    let r53 = join_host::structs::planner_relids(r.cast())?;
+    let jinfo = r53[2] as usize as *mut sift_abi::PgNode;
+    let njinfo = list_len(jinfo.cast())? as i32;
+    let first_semi = njinfo > 0
+        && (join_host::structs::tail::special_join(list_nth(jinfo.cast(), 0)?.cast())?[0] as u32)
+            == JOIN_SEMI_CODE;
+    let ir58 = join_host::structs::relation(irel.cast())?;
+    let ir_relids = ir58[1] as usize as *mut sift_abi::PgNode;
+    let nrels = bms_num_members(ir_relids.cast())? as i32;
+    let out_target = join_host::structs::relation_partitions(orel.cast(), 0)?[3];
+    let gucs = pg_cost_gucs()?;
+    let has_rls = join_host::ext::query_has_rls_root(r.cast())? != 0;
+    if !push_query_eligible(
+        gucs.sift_enable_agg,
+        gucs.sift_planning_without_sift_agg,
+        ((q42 >> 8) & 1) != 0,
+        has_rls,
+        ((q42 >> 13) & 1) != 0,
+        ((q42 >> 10) & 1) != 0,
+        ((q42 >> 9) & 1) != 0,
+        gsets != 0,
+        nrels,
+        out_target != 0,
+        njinfo,
+        first_semi,
+    ) {
+        return Ok(());
+    }
+    let members = bms_members(ir_relids)?;
+    if members.len() < 2 {
+        return Ok(());
+    }
+    let (a, b) = (members[0], members[1]);
+    let input_rows = f64::from_bits(join_host::structs::relation_size(irel.cast())?[0]);
+    for swap in 0..2 {
+        let (fi, di) = if swap == 0 { (a, b) } else { (b, a) };
+        let fact = join_host::structs::planner_relation(r.cast(), u64::from(fi))?[0];
+        let dim = join_host::structs::planner_relation(r.cast(), u64::from(di))?[0];
+        if fact.is_null() || dim.is_null() {
+            continue;
         }
-        let members = bms_members(ir_relids)?;
-        if members.len() < 2 {
-            return Ok(());
+        let mut j = PushJoin {
+            fact: fact.cast(),
+            dim,
+            dim_path: ptr::null_mut(),
+            dim_var: ptr::null_mut(),
+            fact_attno: 0,
+            opno: 0,
+            semi: false,
+            semi_rhs: ptr::null_mut(),
+            rows: input_rows,
+        };
+        let fact_rinfos = join_host::structs::relation(fact)?[2] as usize as *mut sift_abi::PgNode;
+        if !plain_table(r.cast(), fact)?
+            || join_host::ext::reads_other_score(r.cast(), u64::from(fi))? != 0
+            || fact_rinfos_may_raise(r.cast(), fact_rinfos)?
+            || !push_small_side(r.cast(), dim)?
+            || !find_join(r.cast(), &mut j)?
+        {
+            continue;
         }
-        let (a, b) = (members[0], members[1]);
-        let input_rows = f64::from_bits(join_host::structs::relation_size(irel.cast())?[0]);
-        for swap in 0..2 {
-            let (fi, di) = if swap == 0 { (a, b) } else { (b, a) };
-            let fact = join_host::structs::planner_relation(r.cast(), u64::from(fi))?[0];
-            let dim = join_host::structs::planner_relation(r.cast(), u64::from(di))?[0];
-            if fact.is_null() || dim.is_null() {
-                continue;
-            }
-            let mut j = PushJoin {
-                fact: fact.cast(),
-                dim,
-                dim_path: ptr::null_mut(),
-                dim_var: ptr::null_mut(),
-                fact_attno: 0,
-                opno: 0,
-                semi: false,
-                semi_rhs: ptr::null_mut(),
-                rows: input_rows,
+        let dim_ok = if j.semi {
+            bms_is_member(j.semi_rhs.cast(), di)?
+        } else {
+            let dcoll = pg_var_info(j.dim_var)?.5;
+            let key = CSiftAggKey {
+                expr: j.dim_var.cast_const().cast(),
+                opno: j.opno,
+                collid: dcoll,
+                null_safe: false,
             };
-            let fact_rinfos =
-                join_host::structs::relation(fact)?[2] as usize as *mut sift_abi::PgNode;
-            if !plain_table(r.cast(), fact)?
-                || join_host::ext::reads_other_score(r.cast(), u64::from(fi))? != 0
-                || fact_rinfos_may_raise(r.cast(), fact_rinfos)?
-                || !push_small_side(r.cast(), dim)?
-                || !find_join(r.cast(), &mut j)?
-            {
-                continue;
-            }
-            let dim_ok = if j.semi {
-                bms_is_member(j.semi_rhs.cast(), di)?
-            } else {
-                let dcoll = pg_var_info(j.dim_var)?.5;
-                let key = CSiftAggKey {
-                    expr: j.dim_var.cast_const().cast(),
-                    opno: j.opno,
-                    collid: dcoll,
-                    null_safe: false,
-                };
-                join_host::ext::rel_unique_on(dim, 1, (&raw const key).cast_mut().cast())? != 0
-            };
-            if !dim_ok {
-                continue;
-            }
-            let mode = u64::from(if j.semi {
-                SAGG_J_SEMI_EQUI
-            } else {
-                SAGG_J_INNER_EQUI
-            });
-            let att = j.fact_attno;
-            let dvar_ptr = j.dim_var.cast_const();
-            j.dim_path = join_host::ext::dim_path(
+            join_host::ext::rel_unique_on(dim, 1, (&raw const key).cast_mut().cast())? != 0
+        };
+        if !dim_ok {
+            continue;
+        }
+        let mode = u64::from(if j.semi {
+            SAGG_J_SEMI_EQUI
+        } else {
+            SAGG_J_INNER_EQUI
+        });
+        let att = j.fact_attno;
+        let dvar_ptr = j.dim_var.cast_const();
+        j.dim_path = join_host::ext::dim_path(
+            r.cast(),
+            fact,
+            dim,
+            mode,
+            1,
+            (&raw const att).cast_mut().cast(),
+            (&raw const dvar_ptr).cast_mut().cast(),
+        )?;
+        let mut charged = 1.0;
+        let guess = f64::from_bits(join_host::ext::lookup_keys_guess(
+            r.cast(),
+            fact,
+            j.fact_attno as i64 as u64,
+            dim,
+        )?);
+        if guess <= 1.0 {
+            let g = skew_charge(r.cast(), fact, j.fact_attno, dim, input_rows)?;
+            charge_probes(fact, g, &mut charged, orel.cast())?;
+        }
+        add_push_path(r.cast(), &j, orel.cast(), ex.cast(), ptr::null_mut())?;
+        let ixs = join_host::structs::relation_subquery(fact)?[2] as usize as *mut sift_abi::PgNode;
+        let nix = list_len(ixs.cast())?;
+        for i in 0..nix {
+            add_push_path(
                 r.cast(),
-                fact,
-                dim,
-                mode,
-                1,
-                (&raw const att).cast_mut().cast(),
-                (&raw const dvar_ptr).cast_mut().cast(),
+                &j,
+                orel.cast(),
+                ex.cast(),
+                list_nth(ixs.cast(), i)?,
             )?;
-            let mut charged = 1.0;
-            let guess = f64::from_bits(join_host::ext::lookup_keys_guess(
-                r.cast(),
-                fact,
-                j.fact_attno as i64 as u64,
-                dim,
-            )?);
-            if guess <= 1.0 {
-                let g = skew_charge(r.cast(), fact, j.fact_attno, dim, input_rows)?;
-                charge_probes(fact, g, &mut charged, orel.cast())?;
-            }
-            add_push_path(r.cast(), &j, orel.cast(), ex.cast(), ptr::null_mut())?;
-            let ixs =
-                join_host::structs::relation_subquery(fact)?[2] as usize as *mut sift_abi::PgNode;
-            let nix = list_len(ixs.cast())?;
-            for i in 0..nix {
-                add_push_path(
-                    r.cast(),
-                    &j,
-                    orel.cast(),
-                    ex.cast(),
-                    list_nth(ixs.cast(), i)?,
-                )?;
-            }
         }
-        Ok(())
+    }
+    Ok(())
 }

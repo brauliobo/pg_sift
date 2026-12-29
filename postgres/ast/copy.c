@@ -112,64 +112,12 @@ static uint64 ile_make_expression(uint64 arg1, uint64 arg2, uint64 arg3, uint64 
 						(P(RestrictInfo, arg2)->pseudoconstant = arg4 != 0), 0);
 }
 
-SiftStatus sift_ile_append_int(List *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err) {
-	SiftStatus status;
-	if (arg0 != NIL && arg0->type == T_IntList && arg0->length < arg0->max_length) {
-		arg0->elements[arg0->length++].int_value = (int) arg1;
-		out[0] = U(arg0);
-		return SIFT_STATUS_OK;
-	}
-	SIFT_HOST_TRY(err, status) {
-		out[0] = (U(lappend_int(arg0, (int)arg1)));
-	}
-	SIFT_HOST_CATCH();
-	return status;
-}
-SiftStatus sift_ile_append_oid(List *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err) {
-	SiftStatus status;
-	if (arg0 != NIL && arg0->type == T_OidList && arg0->length < arg0->max_length) {
-		arg0->elements[arg0->length++].oid_value = (Oid) arg1;
-		out[0] = U(arg0);
-		return SIFT_STATUS_OK;
-	}
-	SIFT_HOST_TRY(err, status) {
-		out[0] = (U(lappend_oid(arg0, (Oid)arg1)));
-	}
-	SIFT_HOST_CATCH();
-	return status;
-}
-SiftStatus sift_ile_concat(List *arg0, const List *arg1, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(list_concat(arg0, arg1)))); }
-SiftStatus sift_ile_copy_list(const List *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(list_copy(arg0)))); }
 SiftStatus sift_ile_set_int(List *arg0, uint64 arg1, uint64 arg2, uint64 *out) {
 	out[0] = (((list_nth_cell(arg0, (int)arg1)->int_value = (int)arg2), 0));
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_ile_int_list(const int *arg0, uint64 arg1, uint64 *out, SiftErrBuf *err)
-{
-	SIFT_LEAF_TRY(
-		List *l = NIL;
-		for (int i = 0; i < (int)arg1; i++)
-			l = lappend_int(l, arg0[i]);
-		out[0] = (U(l));
-	); }
-SiftStatus sift_ile_var(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, uint64 *out, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(out[0] = (U(makeVar((Index)arg0, (AttrNumber)arg1, (Oid)arg2, (int32)arg3, (Oid)arg4, (Index)arg5))));
-}
-SiftStatus sift_ile_constant(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 arg5, uint64 arg6, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		out[0] =
-			(U(makeConst((Oid)arg0, (int32)arg1, (Oid)arg2, (int)arg3, (Datum)arg4, arg5 != 0, arg6 != 0)));
-	); }
-SiftStatus sift_ile_string(const char *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(makeString(pstrdup(arg0))))); }
-SiftStatus sift_ile_string_value(const String *arg0, uint64 *out) {
-	out[0] = (U(arg0->sval));
-	return SIFT_STATUS_OK;
-}
 SiftStatus sift_ile_var_att(Var *arg0, uint64 arg1, uint64 *out) {
 	out[0] = (((arg0->varattno = arg0->varattnosyn = (AttrNumber)arg1), 0));
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ile_plain_var(const Node *arg0, uint64 *out) {
-	out[0] = (U(sift_agg_plain_var(arg0)));
 	return SIFT_STATUS_OK;
 }
 SiftStatus sift_ile_partition(void *arg0, uint64 arg1, uint64 *out) {
@@ -183,60 +131,13 @@ SiftStatus sift_ile_coercion(const CoerceViaIO *arg0, uint64 *out) {
 	out[0] = (p3(out, U(arg0->arg), arg0->resulttype, arg0->resultcollid));
 	return SIFT_STATUS_OK;
 }
-SiftStatus sift_ile_restriction(const RestrictInfo *arg0, uint64 *out) {
-	out[0] = (p8(out, U(arg0->clause), U(arg0->clause_relids), U(arg0->left_relids), U(arg0->right_relids),
-				 U(arg0->outer_relids), U(arg0->mergeopfamilies),
-				 (uint64)arg0->pseudoconstant | ((uint64)arg0->can_join << 1) |
-					 ((uint64)arg0->is_pushed_down << 2) | ((uint64)arg0->is_clone << 3),
-				 0));
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ile_equivalence(const EquivalenceClass *arg0, uint64 *out) {
-	out[0] = (p8(out, U(arg0->ec_merged), U(arg0->ec_relids), U(arg0->ec_sources), U(arg0->ec_members),
-				 arg0->ec_collation,
-				 (uint64)arg0->ec_has_const | ((uint64)arg0->ec_has_volatile << 1) |
-					 ((uint64)sift_agg_std_ec_ops(arg0) << 2),
-				 0, 0));
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ile_member(const EquivalenceMember *arg0, uint64 *out) {
-	out[0] = (p3(out, arg0->em_is_child, U(arg0->em_expr), U(arg0->em_relids)));
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ile_join(const SpecialJoinInfo *arg0, uint64 *out) {
-	out[0] = (p3(out, (uint64)arg0->jointype, U(arg0->syn_lefthand), U(arg0->syn_righthand)));
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ile_bitmap(uint64 arg0, uint64 arg1, uint64 arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
-		out[0] = ((arg1 == 5   ? (bms_free(P(Bitmapset, arg0)), 0)
-				   : arg1 == 0 ? (uint64)bms_membership(P(const Bitmapset, arg0))
-				   : arg1 == 1 ? bms_is_member((int)arg2, P(const Bitmapset, arg0))
-				   : arg1 == 2 ? bms_overlap(P(const Bitmapset, arg0), P(const Bitmapset, arg2))
-				   : arg1 == 3 ? (uint64)bms_num_members(P(const Bitmapset, arg0))
-							   : (uint64)(int64)bms_next_member(P(const Bitmapset, arg0), (int)(int64)arg2)));
-	); }
 SiftStatus sift_ile_attributes(Node *arg0, uint64 arg1, Bitmapset *arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		Bitmapset *attrs = arg2;
 		out[0] = (pull_varattnos(arg0, (Index)arg1, &attrs), U(attrs));
 	); }
-SiftStatus sift_ile_vars(Node *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(pull_var_clause(arg0, PVC_RECURSE_PLACEHOLDERS)))); }
-SiftStatus sift_ile_varnos(PlannerInfo *arg0, Node *arg1, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(pull_varnos(arg0, arg1)))); }
-SiftStatus sift_ile_clauses(List *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(extract_actual_clauses(arg0, false)))); }
 SiftStatus sift_ile_constants(uint64 *out) {
 	out[0] = (p2(out, (uint64)(int64)FirstLowInvalidHeapAttributeNumber, (uint64)(int64)INDEX_VAR));
 	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ile_placeholder(const PlaceHolderVar *arg0, uint64 *out) {
-	out[0] = (U(arg0->phexpr));
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ile_current(uint64 *out) {
-	out[0] = (U(CurrentMemoryContext));
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ile_boolean(uint64 arg0, List *arg1, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(makeBoolExpr((BoolExprType)arg0, arg1, -1)))); }
-SiftStatus sift_ile_function(uint64 arg0, uint64 arg1, List *arg2, uint64 arg3, uint64 arg4, uint64 *out, SiftErrBuf *err) {
-	SIFT_LEAF_TRY(out[0] = (U(makeFuncExpr((Oid)arg0, (Oid)arg1, arg2, (Oid)arg3, (Oid)arg4, COERCE_EXPLICIT_CALL))));
 }
 SiftStatus sift_ile_parameter(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 arg4, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] = (U(XMK(Param, .paramkind = (ParamKind)arg0, .paramid = (int)arg1, .paramtype = (Oid)arg2,
@@ -356,27 +257,6 @@ SiftStatus sift_ile_copy_index(uint64 arg0, uint64 arg2, uint64 arg3, void *arg4
 uint64 sift_ile_examine_rtes(void) { return QTW_EXAMINE_RTES_BEFORE; }
 uint64 sift_ile_skip_subqueries(void) { return QTW_IGNORE_RT_SUBQUERIES | QTW_IGNORE_CTE_SUBQUERIES | QTW_IGNORE_JOINALIASES; }
 uint64 sift_ile_skip_join_aliases(void) { return QTW_IGNORE_JOINALIASES; }
-const Bitmapset * sift_ile_nulling_rels(const Var *var) { return var->varnullingrels; }
-void sift_ile_rebase_var(Var *var) {
-	var->varnullingrels = NULL;
-	var->varno = 1;
-	var->varlevelsup = 0;
-}
-Index sift_ile_levels_up(const Node *node) {
-	switch (nodeTag(node)) {
-		case T_Var:
-			return ((const Var *) node)->varlevelsup;
-		case T_Aggref:
-			return ((const Aggref *) node)->agglevelsup;
-		case T_GroupingFunc:
-			return ((const GroupingFunc *) node)->agglevelsup;
-		case T_PlaceHolderVar:
-			return ((const PlaceHolderVar *) node)->phlevelsup;
-		default:
-			return 0;
-	}
-}
-const char * sift_ile_rte_alias(const RangeTblEntry *rte) { return rte->eref ? rte->eref->aliasname : NULL; }
 SiftStatus sift_ile_change(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] = ((arg1 == 0   ? (ChangeVarNodes(P(Node, arg0), (int)arg2, (int)arg3, 0), 0)
 				   : arg1 == 1 ? U(bms_make_singleton((int)arg0))
@@ -418,7 +298,6 @@ SiftStatus sift_ile_state(void *arg0, uint64 arg1, uint64 arg2, void *arg3, uint
 						: U(makeTargetEntry(P(Expr, arg0), (AttrNumber)arg2,
 											arg3 != 0 ? pstrdup(P(const char, arg3)) : NULL, arg4 != 0))));
 	); }
-SiftStatus sift_ile_cons(void *arg0, List *arg1, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(lcons(arg0, arg1)))); }
 SiftStatus sift_ile_pop(List *arg0, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(list_delete_first(arg0)))); }
 SiftStatus sift_ile_operand(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, Expr *arg4, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(
 		out[0] =
@@ -554,11 +433,6 @@ SiftStatus sift_ile_make(uint64 arg0, uint64 arg1, uint64 arg2, uint64 arg3, uin
 SiftStatus sift_ile_superset(uint64 arg0, const Bitmapset *arg1, void *arg2, uint64 *out, SiftErrBuf *err) { SIFT_LEAF_TRY(out[0] = (U(((SiftAggLatSupersetFn)(uintptr_t)arg0)(arg1, arg2)))); }
 SiftStatus sift_ile_attname(TupleDescData *arg0, uint64 arg1, uint64 *out) {
 	out[0] = (U(NameStr(TupleDescAttr(arg0, (int)arg1 - 1)->attname)));
-	return SIFT_STATUS_OK;
-}
-SiftStatus sift_ile_cost(Path *arg0, uint64 arg1, uint64 arg2, uint64 arg3, uint64 *out) {
-	out[0] =
-		(((arg0->rows = U64F(arg1)), (arg0->startup_cost = U64F(arg2)), (arg0->total_cost = U64F(arg3)), 0));
 	return SIFT_STATUS_OK;
 }
 SiftStatus sift_ile_having(const GroupPathExtraData *arg0, uint64 *out) {
