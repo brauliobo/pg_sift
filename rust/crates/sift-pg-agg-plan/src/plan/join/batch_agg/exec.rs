@@ -24,6 +24,7 @@ use sift_pg_agg_abi::agg::{CSiftAggCall, CSiftAggSpec};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
 use sift_pg_agg_abi::f1_abi_ws::SIFT_VEC_PAD;
 use sift_pg_agg_abi::vector::CSiftVec;
+use sift_pg_base::zero::FromZeros;
 use sift_planner::join::batch_agg::{
     BAGG_EVAL_DONE_VEC, BAGG_EVAL_USE_SRC, bagg_compile_col, bagg_extract_active_rows,
     bagg_fill_count_filt, bagg_mask_direct_valid,
@@ -69,6 +70,7 @@ struct BaggState {
     rows_in: u64,
     groups_out: u64,
 }
+sift_pg_base::from_zeros!(BaggColEval, BaggState);
 fn setup_col(
     st: &mut BaggState,
     is_agg: bool,
@@ -102,7 +104,7 @@ fn setup_col(
     if is_agg && kind == SAGG_COUNT_STAR {
         return Ok((pl.scale, pl.attno));
     }
-    let mut ce: BaggColEval = unsafe { core::mem::zeroed() };
+    let mut ce: BaggColEval = FromZeros::new_zeroed();
     ce.direct_resno = dres;
     ce.typid = typid;
     ce.vtype = pl.vtype;
@@ -144,7 +146,7 @@ fn setup_col(
             typid: if ce.vtype == SVEC_DATUM { typid } else { 0 },
             typlen: ce.typlen,
             typbyval: ce.typbyval,
-            ..unsafe { core::mem::zeroed() }
+            ..FromZeros::new_zeroed()
         };
     }
     if is_agg {
@@ -403,7 +405,7 @@ pub fn bagg_cscan_exec(
                 join_host::structs::tail::executor(a, 0)?[0] as usize as *mut sift_abi::HostMemCtx;
             let nkeys = list_len(keys_in.cast())?;
             let naggs = list_len(aggs_in.cast())?;
-            let (raw, own_slot) = unsafe { pg_own_box(qcx, core::mem::zeroed::<BaggState>()) }?;
+            let (raw, own_slot) = unsafe { pg_own_box(qcx, BaggState::new_zeroed()) }?;
             let st = unsafe { &mut *raw };
             st.own_slot = own_slot.cast();
             st.node = node;
@@ -451,7 +453,7 @@ pub fn bagg_cscan_exec(
                         typid,
                         scale: i32::from(scale),
                         collid: coll,
-                        ..core::mem::zeroed()
+                        ..FromZeros::new_zeroed()
                     };
                 }
             }
@@ -485,10 +487,10 @@ pub fn bagg_cscan_exec(
                             attno: i32::from(attno),
                             typid: atyp,
                             scale: i32::from(scale),
-                            ..core::mem::zeroed()
+                            ..FromZeros::new_zeroed()
                         },
                         restype: rtyp,
-                        ..core::mem::zeroed()
+                        ..FromZeros::new_zeroed()
                     };
                 }
                 if is_gen {

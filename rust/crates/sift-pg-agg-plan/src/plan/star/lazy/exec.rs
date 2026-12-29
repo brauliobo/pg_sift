@@ -749,8 +749,10 @@ pub fn star_lazy_try(
         spec.index_relid = star_leaves::relation_info(ix_rel)? as u32;
         let idx_col_p = star_lazy::starlazy_idx_col_fields(lz)?[1].cast::<i16>();
         let lc = (spec.nconst + spec.nkeys - 1) as usize;
-        let indopt =
-            *opt_slice(star_lazy::index_shape(ix_rel)?.2.cast::<i16>(), lc + 1).get_unchecked(lc);
+        let indopt = opt_slice(star_lazy::index_shape(ix_rel)?.2.cast::<i16>(), lc + 1)
+            .get(lc)
+            .copied()
+            .unwrap_or(0);
         let mut col_to_key = [0u8; STAR_MAX_KEYS];
         let (ok_r, lk) = lazy_col_to_key_and_range_ok(
             spec.dir,

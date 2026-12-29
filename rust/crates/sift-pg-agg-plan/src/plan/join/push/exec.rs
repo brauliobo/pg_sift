@@ -19,6 +19,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCol;
 use sift_pg_agg_abi::agg::{CSiftAggExplainStats, CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_base::abi::engine::CMemTracker;
+use sift_pg_base::zero::FromZeros;
 pub fn push_plan_path(
     root: *mut sift_abi::PgNode,
     _rel: *mut sift_abi::PgNode,
@@ -169,7 +170,7 @@ fn push_begin(
             cps = list_append(cps, u64_p(ps))?;
         }
         join_host::structs::tail::update_state(node, cps as usize as *mut sift_abi::PgNode, 1)?[0];
-        let stats: CSiftAggScanStats = core::mem::zeroed();
+        let stats: CSiftAggScanStats = FromZeros::new_zeroed();
         let (raw, own_slot) = pg_own_box(
             qcx,
             PushState {
@@ -250,11 +251,11 @@ fn push_scan(
 ) -> Result<(), SiftError> {
     let fvar = join_host::boolean_argument(st.key)?;
     let fv = pg_var_info(fvar)?;
-    let mut weights: CSiftScopeWeights = unsafe { core::mem::zeroed() };
+    let mut weights: CSiftScopeWeights = FromZeros::new_zeroed();
     weights.col = CSiftAggCol {
         attno: i32::from(fv.1),
         typid: fv.2,
-        ..unsafe { core::mem::zeroed() }
+        ..FromZeros::new_zeroed()
     };
     weights.sorted = v.cast();
     weights.nsorted = n.max(0) as u32;
@@ -535,7 +536,7 @@ fn push_rescan(node: *mut sift_abi::PgNode) -> Result<(), SiftError> {
         join_host::ext::tail::exec_reset(st.spec)?;
         st.ran = false;
         st.nvalues = 0;
-        st.stats = core::mem::zeroed();
+        st.stats = FromZeros::new_zeroed();
         join_host::ext::tail::cscan_rescan(node)?;
         Ok(())
     }
@@ -567,7 +568,7 @@ fn push_explain(node: *mut sift_abi::PgNode, es: *mut sift_abi::PgNode) -> Resul
         explain_lookup_reads(cps, es.cast())?;
         join_host::ext::tail::scope_route_explain(route_ptr.cast(), u64::from(relid), es)?;
         if join_host::explainstate_analyze(es)? != 0 && st.ran {
-            let mut ex: CSiftAggExplainStats = core::mem::zeroed();
+            let mut ex: CSiftAggExplainStats = FromZeros::new_zeroed();
             sift_agg_explain_scan_stats(&raw const st.stats, &raw mut ex);
             join_host::ext::tail::explain_filter(es, (&raw const ex).cast_mut().cast())?;
         }

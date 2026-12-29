@@ -517,7 +517,7 @@ impl ConvCtx {
                     }
                 };
             } else {
-                let mut tmp: CSiftVexprNode = unsafe { core::mem::zeroed() };
+                let mut tmp: CSiftVexprNode = sift_pg_base::zero::FromZeros::new_zeroed();
                 unsafe { sift_vexpr_const_set(&mut tmp, elt, datum) };
                 let idx = sr.n as usize;
                 sr.n += 1;

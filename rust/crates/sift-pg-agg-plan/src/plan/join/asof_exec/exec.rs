@@ -9,13 +9,14 @@ use crate::plan::join::pg::{
     mcxt_delete, mcxt_reset, opt_cstr, pg_cfi, pg_own_box,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::{mem, ptr};
+use core::ptr;
 use sift_abi::agg::SVEC_DATUM;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS, SVEC_BOOL, SVEC_I32};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_win_carry::CSiftAggBatch;
 use sift_pg_agg_abi::input::{CSiftAggInCol, CSiftAggInput};
 use sift_pg_agg_abi::vector::CSiftVec;
+use sift_pg_base::zero::FromZeros;
 use sift_planner::join::asof_exec::{
     AsofExecDriver, IntColSlice, asof_decode_plan_cols, asof_pack_dim_batch, asof_scatter_row,
 };
@@ -37,6 +38,7 @@ struct DimFeed {
     key: [i64; SIFT_VEC_LEN],
     ts: [i64; SIFT_VEC_LEN],
 }
+sift_pg_base::from_zeros!(DimFeed);
 struct AggAsofState {
     own_slot: *mut sift_abi::PgNode,
     hdr: [i32; 13],
@@ -196,69 +198,67 @@ fn extract_kt(
     Ok((k, kn, ts, tn))
 }
 fn merge_open(st: &mut AggAsofState, estate: *mut sift_abi::PgNode) -> Result<(), SiftError> {
-    unsafe {
-        let mut inp: CSiftAggInput = mem::zeroed();
-        let ioid = st.hdr[3] as u32;
-        let ist = st.hdr[5] != 0;
-        let rel = join_host::open_table_or_index(u64::from(ioid), u64::from(!ist))?;
-        let snap = join_host::structs::tail::executor(estate, 0)?[1];
-        join_host::ext::tail::source_enter(rel, u64::from(ist), snap)?;
-        join_host::ext::tail::source((&raw mut inp).cast(), rel, if ist { 1 } else { 3 }, &[])?[0];
-        join_host::close_relation_handle(rel)?;
-        let make_dim_var = |att: i32, ty: i32| {
-            join_host::complex::make_var(1, att as u64, ty as u32 as u64, (-1i32) as u32 as u64, 0)
-                .map(|v| v[0])
-        };
-        let kv = make_dim_var(st.hdr[6], st.hdr[10])?;
-        let tv = make_dim_var(st.hdr[7], st.hdr[11])?;
-        let kslot = join_host::ext::input_add_var((&raw mut inp).cast(), kv)? as i64 as i32;
-        let tslot = join_host::ext::input_add_var((&raw mut inp).cast(), tv)? as i64 as i32;
-        if kslot < 0 || tslot < 0 {
-            return Err(SiftError::invariant(format!(
-                "the asof join of relation {ioid} does not read its keys"
-            )));
-        }
-        let mut feed: Box<DimFeed> = Box::new(mem::zeroed());
-        feed.kslot = kslot as usize;
-        feed.tslot = tslot as usize;
-        feed.nvalues = st.nfetch;
-        if st.nfetch > 0 {
-            let dim_oid = if ist {
-                u64::from(ioid)
-            } else {
-                join_host::index_relation(u64::from(ioid))?
-            };
-            let dim = join_host::open_table(dim_oid)?;
-            let desc =
-                join_host::structs::tail::relation_info(dim)?[1] as usize as *mut sift_abi::PgNode;
-            for i in 0..st.nfetch {
-                let attno = st.fetch[i];
-                let a = join_host::structs::tail::attribute(desc, (attno - 1) as u64)?;
-                let fv = join_host::complex::make_var(1, i64::from(attno) as u64, a[0], a[1], a[2])?
-                    [0] as usize as *mut sift_abi::PgNode;
-                let sl = join_host::ext::input_add_value((&raw mut inp).cast(), fv)? as i64 as i32;
-                if sl < 0 {
-                    return Err(SiftError::invariant(format!(
-                        "the asof join of relation {dim_oid} does not read attribute {attno}"
-                    )));
-                }
-                feed.at[i] = sl as usize;
-                feed.col[i] = inp.col[sl as usize];
-            }
-            join_host::close_table(dim, sift_pg_base::pg::LockMode::NO_LOCK)?;
-            feed.retained = mcxt_create_small(st.cx.cast(), c"sift asof candidate")?;
-        }
-        feed.src = join_host::ext::rel_open(estate, (&raw mut inp).cast())?;
-        let fptr = (&raw mut *feed).cast::<c_void>();
-        st.stream = join_host::ext::run_parallel_join(
-            st.cx,
-            st.hdr[0] as u32 as u64,
-            u64::from(st.hdr[1] != 0),
-            fptr.cast(),
-        )?;
-        st.feed = Some(feed);
-        Ok(())
+    let mut inp: CSiftAggInput = FromZeros::new_zeroed();
+    let ioid = st.hdr[3] as u32;
+    let ist = st.hdr[5] != 0;
+    let rel = join_host::open_table_or_index(u64::from(ioid), u64::from(!ist))?;
+    let snap = join_host::structs::tail::executor(estate, 0)?[1];
+    join_host::ext::tail::source_enter(rel, u64::from(ist), snap)?;
+    join_host::ext::tail::source((&raw mut inp).cast(), rel, if ist { 1 } else { 3 }, &[])?[0];
+    join_host::close_relation_handle(rel)?;
+    let make_dim_var = |att: i32, ty: i32| {
+        join_host::complex::make_var(1, att as u64, ty as u32 as u64, (-1i32) as u32 as u64, 0)
+            .map(|v| v[0])
+    };
+    let kv = make_dim_var(st.hdr[6], st.hdr[10])?;
+    let tv = make_dim_var(st.hdr[7], st.hdr[11])?;
+    let kslot = join_host::ext::input_add_var((&raw mut inp).cast(), kv)? as i64 as i32;
+    let tslot = join_host::ext::input_add_var((&raw mut inp).cast(), tv)? as i64 as i32;
+    if kslot < 0 || tslot < 0 {
+        return Err(SiftError::invariant(format!(
+            "the asof join of relation {ioid} does not read its keys"
+        )));
     }
+    let mut feed: Box<DimFeed> = Box::new(FromZeros::new_zeroed());
+    feed.kslot = kslot as usize;
+    feed.tslot = tslot as usize;
+    feed.nvalues = st.nfetch;
+    if st.nfetch > 0 {
+        let dim_oid = if ist {
+            u64::from(ioid)
+        } else {
+            join_host::index_relation(u64::from(ioid))?
+        };
+        let dim = join_host::open_table(dim_oid)?;
+        let desc =
+            join_host::structs::tail::relation_info(dim)?[1] as usize as *mut sift_abi::PgNode;
+        for i in 0..st.nfetch {
+            let attno = st.fetch[i];
+            let a = join_host::structs::tail::attribute(desc, (attno - 1) as u64)?;
+            let fv = join_host::complex::make_var(1, i64::from(attno) as u64, a[0], a[1], a[2])?[0]
+                as usize as *mut sift_abi::PgNode;
+            let sl = join_host::ext::input_add_value((&raw mut inp).cast(), fv)? as i64 as i32;
+            if sl < 0 {
+                return Err(SiftError::invariant(format!(
+                    "the asof join of relation {dim_oid} does not read attribute {attno}"
+                )));
+            }
+            feed.at[i] = sl as usize;
+            feed.col[i] = inp.col[sl as usize];
+        }
+        join_host::close_table(dim, sift_pg_base::pg::LockMode::NO_LOCK)?;
+        feed.retained = mcxt_create_small(st.cx.cast(), c"sift asof candidate")?;
+    }
+    feed.src = join_host::ext::rel_open(estate, (&raw mut inp).cast())?;
+    let fptr = (&raw mut *feed).cast::<c_void>();
+    st.stream = join_host::ext::run_parallel_join(
+        st.cx,
+        st.hdr[0] as u32 as u64,
+        u64::from(st.hdr[1] != 0),
+        fptr.cast(),
+    )?;
+    st.feed = Some(feed);
+    Ok(())
 }
 fn merge_close(st: &mut AggAsofState) -> Result<(), SiftError> {
     unsafe {

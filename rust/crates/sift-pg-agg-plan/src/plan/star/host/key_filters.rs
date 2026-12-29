@@ -1,7 +1,7 @@
 use super::*;
 use crate::hooks::pg_fields;
 use crate::plan::s1::exec::star_leaves;
-use core::mem;
+use sift_pg_base::zero::FromZeros;
 pub fn star_try_scope_probe(
     r_u64: *mut sift_abi::PgNode,
     d: i32,
@@ -65,7 +65,7 @@ pub fn star_try_scope_probe(
         if !ok {
             return Ok(false);
         }
-        let mut sh: CSiftStarShape = mem::zeroed();
+        let mut sh: CSiftStarShape = FromZeros::new_zeroed();
         let _ = star_leaves::star_shape_of(
             r.x.cast_mut().cast(),
             d as u64,
@@ -76,7 +76,7 @@ pub fn star_try_scope_probe(
         let mut kept = 0u32;
         for i in 0..nm {
             if keep[i] {
-                let mut row: CSiftStarRow = mem::zeroed();
+                let mut row: CSiftStarRow = FromZeros::new_zeroed();
                 row.key_i[0] = members[i];
                 let _ = star_leaves::star_dim_add_key(
                     (&raw mut r.dim[d as usize]).cast(),

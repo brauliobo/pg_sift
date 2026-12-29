@@ -33,6 +33,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_agg_abi::vector::CSiftStrView;
+use sift_pg_base::zero::FromZeros;
 use sift_planner::star_run_plan::StarPassDim;
 use sift_vec::VEC_LEN;
 pub const BT_EQ_STRAT: u64 = 3;
@@ -59,7 +60,7 @@ pub fn fill_probe_view(
         let f2 = star_lazy::starlazy_shared_fields(lz)?;
         let spec = &*m1.1.cast::<SiftRsLazySpecPrefix>();
         let npay = (m8.0 & 0xffff_ffff) as i32;
-        *v = core::mem::zeroed();
+        *v = FromZeros::new_zeroed();
         v.lz_raw = lz.cast();
         v.cx = m1.0.cast();
         v.dim_cx = dim_cx;
@@ -157,7 +158,7 @@ pub unsafe fn finish_winner(
     winner: *mut sift_abi::PgNode,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let mut row: CSiftStarRow = core::mem::zeroed();
+        let mut row: CSiftStarRow = FromZeros::new_zeroed();
         let mut row_id = 0u32;
         let mut tid = CItemPointerData {
             bi_hi: 0,
@@ -211,7 +212,7 @@ pub unsafe fn shared_lookup_host(
 ) -> Result<Option<u32>, SiftError> {
     unsafe {
         let mut ent = ptr::null_mut();
-        let mut row: CSiftStarRow = core::mem::zeroed();
+        let mut row: CSiftStarRow = FromZeros::new_zeroed();
         let rc =
             sift_rs_lazy_shared_probe(v, hash, ivals.as_ptr(), svals.as_ptr(), &mut ent, &mut row);
         if rc == 0 {
@@ -278,7 +279,7 @@ pub fn lazy_probe(
         let eq_proc = opt_slice(arrs[2].cast::<u32>(), spec.nkeys as usize);
         let const_skey = arrs[3].cast::<u8>();
         let dim_cx = *lz.cast::<*mut sift_abi::PgNode>().add(1);
-        let mut view: CLazyProbeView = core::mem::zeroed();
+        let mut view: CLazyProbeView = FromZeros::new_zeroed();
         fill_probe_view(lz.cast(), dim_cx.cast(), &mut view)?;
         let pay_att = opt_slice(arrs[0].cast::<i16>(), view.npay as usize);
         sift_rs_lazy_maybe_reset(&view, d);
@@ -392,7 +393,7 @@ pub fn lazy_probe(
                         u64::from(spec.key_typid[lk]),
                         BT_LE_STRAT,
                     )?;
-                    let zsv: CSiftStrView = core::mem::zeroed();
+                    let zsv: CSiftStrView = FromZeros::new_zeroed();
                     for (off, strat, proc_o, val) in [
                         (lic, BT_GE_STRAT, ge, iv_lo[lk]),
                         (lic + 1, BT_LE_STRAT, le, hi_key),
@@ -642,7 +643,7 @@ pub unsafe fn sift_agg_star_passes(r: *const CSiftAggStarRun) -> u32 {
     unsafe { (*r).passes }
 }
 pub fn zero_svals() -> [CSiftStrView; SIFT_STAR_MAX_KEYS] {
-    unsafe { core::mem::zeroed() }
+    FromZeros::new_zeroed()
 }
 fn set_key(a: [u64; 6], coll: u32) -> Result<(), SiftError> {
     star_lazy::init_scan_key(

@@ -30,7 +30,7 @@ use crate::plan::host::client;
 use crate::plan::host::pg::bms_free;
 use crate::plan::join::pg::u64_p;
 use core::ffi::{c_int, c_void};
-use core::{mem, ptr};
+use core::ptr;
 use sift_abi::PgNode;
 use sift_abi::pg::{FIRST_NORMAL_OID, INT4OID};
 use sift_host::SiftError;
@@ -40,6 +40,7 @@ use sift_ht::lateral_driver::{
 };
 use sift_ht::lateral_plan::{LatQualIr, LatShapeIn, LatSideIr};
 use sift_pg_agg_exec::shared::fields;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const BACKWARD_SCAN: u64 = (-1i32) as i64 as u64;
 const LAT_PLAN_HOST_TAG_DISTINCT_EXPR: i32 = 28;
@@ -870,36 +871,34 @@ pub fn lateral_join_dim_impl(
     outer_resid_len: c_int,
     ndims: c_int,
 ) -> Result<bool, SiftError> {
-    unsafe {
-        let mut ld: CSiftAggLateralDim = mem::zeroed();
-        let mut kld: CSiftAggLateralDim = mem::zeroed();
-        let l_id = native::rel_info_raw(lateral as *mut _)?[0];
-        let lrte = native::rte_ptr(home as *mut _, l_id)?;
-        let fl_low = native::constants_raw()?[0] as i64 as i32;
-        let mut host = IleLatHost {
-            root,
-            home,
-            map,
-            lateral,
-            relid,
-            sh,
-            at: at.clamp(0, 15) as usize,
-            outer_resid_len,
-            ndims,
-            sp,
-            lrte,
-            source: ptr::null(),
-            t: Ties::default(),
-            krels: ptr::null_mut(),
-            attrs: ptr::null_mut(),
-            ld: &mut ld,
-            kld: &mut kld,
-            fl_low,
-        };
-        let ok = lat_run_join_dim(&mut host, at, check_raise)?;
-        if !host.attrs.is_null() {
-            bms_free(host.attrs)?;
-        }
-        Ok(ok)
+    let mut ld: CSiftAggLateralDim = FromZeros::new_zeroed();
+    let mut kld: CSiftAggLateralDim = FromZeros::new_zeroed();
+    let l_id = native::rel_info_raw(lateral as *mut _)?[0];
+    let lrte = native::rte_ptr(home as *mut _, l_id)?;
+    let fl_low = native::constants_raw()?[0] as i64 as i32;
+    let mut host = IleLatHost {
+        root,
+        home,
+        map,
+        lateral,
+        relid,
+        sh,
+        at: at.clamp(0, 15) as usize,
+        outer_resid_len,
+        ndims,
+        sp,
+        lrte,
+        source: ptr::null(),
+        t: Ties::default(),
+        krels: ptr::null_mut(),
+        attrs: ptr::null_mut(),
+        ld: &mut ld,
+        kld: &mut kld,
+        fl_low,
+    };
+    let ok = lat_run_join_dim(&mut host, at, check_raise)?;
+    if !host.attrs.is_null() {
+        bms_free(host.attrs)?;
     }
+    Ok(ok)
 }

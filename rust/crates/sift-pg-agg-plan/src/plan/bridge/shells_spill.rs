@@ -25,6 +25,7 @@ use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
 use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 /* ---- Grace Hash Join shells ---- */
 pub unsafe fn sift_gjoin_create(
     cx: *mut sift_abi::PgNode,
@@ -118,8 +119,8 @@ pub unsafe fn sift_star_radix_stream_nulls(
         let nulls = (*rx).nulls;
         let res = (|| -> Result<(), SiftError> {
             spill_rewind(nulls.cast(), 0)?;
-            let mut batch: CSiftStarDim = core::mem::zeroed();
-            let mut row: CSiftStarRow = core::mem::zeroed();
+            let mut batch: CSiftStarDim = FromZeros::new_zeroed();
+            let mut row: CSiftStarRow = FromZeros::new_zeroed();
             sift_star_dim_init(&mut batch, sh);
             loop {
                 let more = sift_rs_star_radix_get(rx, nulls.cast(), 0, sh, &mut row)?;

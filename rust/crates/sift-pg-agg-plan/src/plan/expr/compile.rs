@@ -11,6 +11,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{PgList, PgNode};
 use sift_pg_base::host_result;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::pg::{
@@ -117,8 +118,7 @@ fn pgexpr_item_at(s: &CSiftAggSpec, at: c_int, out: &mut CSiftAggPgItem) -> Resu
 }
 
 fn pgexpr_vec_type(s: &CSiftAggSpec, d: &CSiftAggDerive) -> Result<u32, SiftError> {
-    // SAFETY: zero-init `CSiftAggPgItem`.
-    let mut it: CSiftAggPgItem = unsafe { core::mem::zeroed() };
+    let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
     pgexpr_item_at(s, d.aux as c_int, &mut it)?;
     let info = ast::type_native(u64::from(it.restype))?;
     Ok(if info.0 != 0 {
@@ -132,8 +132,7 @@ fn pgexpr_sourceless(s: &CSiftAggSpec, d: &CSiftAggDerive) -> Result<bool, SiftE
     if d.kind != SVD_PG_EXPR {
         return Ok(false);
     }
-    // SAFETY: zero-init `CSiftAggPgItem`.
-    let mut it: CSiftAggPgItem = unsafe { core::mem::zeroed() };
+    let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
     pgexpr_item_at(s, d.aux as c_int, &mut it)?;
     Ok(it.nin == 0)
 }
@@ -598,7 +597,7 @@ pub fn spec_pg_inputs_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let mut n = 0i64;
         for k in 0..(s.nderive.max(0) as usize) {
             if s.derive[k].kind == SVD_PG_EXPR {
-                let mut it: CSiftAggPgItem = core::mem::zeroed();
+                let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
                 pgexpr_item_at(s, s.derive[k].aux as c_int, &mut it)?;
                 n += i64::from(it.nin);
             }
@@ -760,7 +759,7 @@ pub fn pgexpr_bind_entry(r: &mut S1Io) -> Result<(), SiftError> {
             &*(r.input as usize as *const CSiftAggSpec),
             &*(r.context as usize as *const CSiftAggDerive),
         );
-        let mut it: CSiftAggPgItem = core::mem::zeroed();
+        let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
         pgexpr_item_at(s, d.aux as c_int, &mut it)?;
         let mut pin = [CSiftAggPgIn { typid: 0, scale: 0 }; MAX_COLS];
         for i in 0..(it.nin.max(0) as usize) {

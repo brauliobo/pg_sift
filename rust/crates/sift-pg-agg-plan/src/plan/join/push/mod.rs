@@ -273,7 +273,7 @@ fn add_push_path(
     ix: *mut sift_abi::HostIndexOptInfo,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut spec: CSiftAggSpec = core::mem::zeroed();
+        let mut spec: CSiftAggSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         let (mut scan_tlist, mut int_col) = (0u64, 0i32);
         let having = join_host::grouppathextradata_havingqual(extra)?;
         let fact_relid = (join_host::structs::relation(j.fact.cast())?[0] >> 32) as u32;

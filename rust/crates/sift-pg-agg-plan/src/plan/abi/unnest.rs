@@ -471,7 +471,7 @@ pub fn pgexpr_item_zero() -> CSiftAggPgItem {
 }
 #[inline]
 pub fn batch_sel_zero(n_raw: u16) -> CSiftBatchSel {
-    let mut bs: CSiftBatchSel = unsafe { core::mem::zeroed() };
+    let mut bs: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
     bs.n_raw = n_raw;
     bs
 }

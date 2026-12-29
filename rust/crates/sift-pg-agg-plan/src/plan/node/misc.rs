@@ -7,9 +7,10 @@ use crate::plan::abi::unnest::PROVOLATILE_VOLATILE;
 use crate::plan::node::ca::{self, Request};
 use crate::plan::node::snapshot;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::{mem, ptr};
+use core::ptr;
 use sift_pg_agg_abi::core_expr_str;
 use sift_pg_base::guard;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 
 use sift_abi::{HostMemCtx, PgList};
@@ -519,7 +520,7 @@ pub unsafe fn sift_agg_agg_linear(
             if d.kind != SVD_PG_EXPR {
                 return Ok(false);
             }
-            let mut it: CSiftAggPgItem = mem::zeroed();
+            let mut it: CSiftAggPgItem = FromZeros::new_zeroed();
             {
                 sift_agg_pgexpr_item(spec_ptr, d as *const core_expr_str::CSiftAggDerive, &mut it);
             }

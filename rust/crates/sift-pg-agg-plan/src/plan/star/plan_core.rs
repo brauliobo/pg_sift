@@ -9,7 +9,7 @@ use crate::plan::s1::star_plan;
 use crate::plan::star::plan::{HoistCtx, dim_nulling_step, hoist_dim_expr, hoist_step};
 use crate::plan::star::run::star_budget_for;
 use core::ffi::c_int;
-use core::{mem, ptr};
+use core::ptr;
 use sift_abi::{PgList, PgNode};
 use sift_cost::star::dim_cost::STAR_MAX_KEYS;
 use sift_cost::star::plan::{
@@ -20,6 +20,7 @@ use sift_cost::star::plan::{
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::{CSiftAggExt, SIFT_STAR_MAX_DIMS};
 use sift_pg_agg_abi::core_expr_str::CSiftAggCol;
+use sift_pg_base::zero::FromZeros;
 use sift_pg_core::sys::crt::host_cb as native_ast;
 const SAGG_EMPTY_UNKNOWN: u32 = 4;
 use crate::abi::consts::{BMS_MULTIPLE, JOIN_FULL};
@@ -719,7 +720,7 @@ pub fn star_joined_col_entry(r: &mut S1Io) -> Result<(), SiftError> {
         if slot_out.0 == 0 {
             return Ok(());
         }
-        *out = mem::zeroed();
+        *out = FromZeros::new_zeroed();
         out.typid = restype;
         out.scale = scale;
         out.src = SAGG_SRC_DIM;
@@ -807,7 +808,7 @@ pub fn star_column_entry(r: &mut S1Io) -> Result<(), SiftError> {
             return Ok(());
         }
         let out = &mut *out_ptr;
-        *out = mem::zeroed();
+        *out = FromZeros::new_zeroed();
         if act == 1 {
             out.attno = val;
             out.typid = vtype;

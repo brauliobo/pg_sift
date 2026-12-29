@@ -277,7 +277,7 @@ pub fn pipe_batch_init(
             typid: if vt == SVEC_DATUM { typid } else { 0 },
             typlen: attlen,
             typbyval: attbyval,
-            ..unsafe { core::mem::zeroed() }
+            ..sift_pg_base::zero::FromZeros::new_zeroed()
         };
     }
     Ok(())

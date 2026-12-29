@@ -11,10 +11,10 @@ pub use crate::plan::pb::exports::card::cte_runs_agg_scan;
 pub use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::granule_bounds;
 use core::ffi::c_void;
-use core::mem;
 use core::{ptr, slice};
 use sift_abi::HostMemCtx;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 pub unsafe fn opt_slice<'a, T>(p: *const T, len: usize) -> Option<&'a [T]> {
     if p.is_null() {
@@ -102,7 +102,7 @@ pub unsafe fn sift_bytes_free(b: *mut sift_abi::PgNode) {
         if !(*bp).buf.is_null() {
             sift_host_free((*bp).buf);
         }
-        *bp = mem::zeroed();
+        *bp = FromZeros::new_zeroed();
     }
 }
 pub use self::strip_relabel_node as sift_strip_relabel_const;

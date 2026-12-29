@@ -3,8 +3,8 @@ use crate::plan::dim::keyed_open::keyed_next;
 use crate::plan::host::client::slot_has_row;
 use crate::plan::host::pg;
 use crate::plan::s1::exec::{star_lazy, star_leaves};
-use core::mem;
 use sift_pg_agg_abi::externs::sift_cpg_mcxt_switch;
+use sift_pg_base::zero::FromZeros;
 pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Result<(), SiftError> {
     let r = unsafe { &mut *r_u64.cast::<CSiftAggStarRun>() };
     let x = unsafe { &*r.x };
@@ -84,7 +84,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
         let _ = pg::switch(old);
         return Ok(());
     }
-    let mut sh: CSiftStarShape = unsafe { mem::zeroed() };
+    let mut sh: CSiftStarShape = FromZeros::new_zeroed();
     if pass == 0 {
         let _ = star_leaves::star_shape_of(
             r.x.cast_mut().cast(),
@@ -184,7 +184,7 @@ pub fn star_build_dim(r_u64: *mut sift_abi::PgNode, d: usize, pass: u32) -> Resu
         let _ = pg::ast_check_stack()?;
         let _ = pg::reset_context(r.rowcx.cast())?;
         let o4 = pg::switch(r.rowcx.cast());
-        let mut row: CSiftStarRow = unsafe { mem::zeroed() };
+        let mut row: CSiftStarRow = FromZeros::new_zeroed();
         let anynull = star_leaves::star_take_row(
             r.x.cast_mut().cast(),
             d as u64,
@@ -378,7 +378,7 @@ pub fn star_open_impl(
             }
         }
         if r.deferred >= 0 {
-            r.dim[r.deferred as usize] = mem::zeroed();
+            r.dim[r.deferred as usize] = FromZeros::new_zeroed();
         }
         let (mut gd, mut dt, mut hs, mut md, mut pc) = (
             [0u32; SIFT_STAR_MAX_DIMS],

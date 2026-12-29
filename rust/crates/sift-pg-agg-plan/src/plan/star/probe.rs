@@ -377,32 +377,35 @@ pub unsafe fn key_matches(d: &CSiftStarDim, row0: u32, k: &[ProbeCell]) -> bool 
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let idx = row0 as usize;
-        let nk = d.shape.nkeys as usize;
+        let nk = (d.shape.nkeys as usize).min(k.len()).min(d.col.len());
+        let (ks, nulls, kcls, lens, cols) = (
+            &k[..nk],
+            &d.null[..nk],
+            &d.shape.kcls[..nk],
+            &d.len[..nk],
+            &d.col[..nk],
+        );
         for c in 0..nk {
-            let kc = k.get_unchecked(c);
-            let da = *(*d.null.get_unchecked(c)).add(idx) != 0;
-            let db = kc.isnull;
-            if da || db {
-                if da != db {
+            let kc = &ks[c];
+            let da = *nulls[c].add(idx) != 0;
+            if da || kc.isnull {
+                if da != kc.isnull {
                     return false;
                 }
                 continue;
             }
-            if *d.shape.kcls.get_unchecked(c) == SSC_STR {
-                let dlen = *(*d.len.get_unchecked(c)).add(idx);
+            if kcls[c] == SSC_STR {
+                let dlen = *lens[c].add(idx);
                 if dlen != kc.len {
                     return false;
                 }
                 if dlen > 0 {
-                    let a = d
-                        .arena
-                        .cast::<u8>()
-                        .add(*(*d.col.get_unchecked(c)).add(idx) as usize);
+                    let a = d.arena.cast::<u8>().add(*cols[c].add(idx) as usize);
                     if !bytes_eq_fast(a, kc.p.cast::<u8>(), dlen as usize) {
                         return false;
                     }
                 }
-            } else if *(*d.col.get_unchecked(c)).add(idx) != (kc.i as u64) {
+            } else if *cols[c].add(idx) != (kc.i as u64) {
                 return false;
             }
         }

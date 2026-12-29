@@ -22,6 +22,7 @@ use sift_pg_agg_abi::core_sip::CSiftSipStats;
 use sift_pg_agg_abi::core_sip_pg::{CSiftAggBatch, CSiftAggSource};
 use sift_pg_agg_abi::f1_abi_src::{SiftAggInColC, SiftAggInputC};
 use sift_pg_agg_abi::f1_abi_ws::SiftParPlanC;
+use sift_pg_base::zero::FromZeros;
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CSipParDsm {
@@ -396,7 +397,7 @@ fn sip_run(
         let src_oid = list_nth_int(ints.cast(), 0) as u32;
         let fact_rti = list_nth_int(ints.cast(), 1) as u32;
         let covered_flag = list_nth_int(ints.cast(), 8) != 0;
-        let mut inp: SiftAggInputC = mem::zeroed();
+        let mut inp: SiftAggInputC = FromZeros::new_zeroed();
         let slot = sip_key_input(st, css, estate, st.dsm.is_null(), &mut inp)?;
         let esw = native::custom_state_raw(estate.cast(), 3, ptr::null_mut())?;
         st.cx = native::reset_ptr(0, esw[0], 0)?;
@@ -647,7 +648,7 @@ pub unsafe extern "C" fn sift_ile_sip_par_estimate(
             st.par_cx = native::reset_ptr(0, qcx, 1)?.cast();
             let old = mcxt_switch(st.par_cx)?;
             let res = (|| -> Result<usize, SiftError> {
-                let mut inp: SiftAggInputC = mem::zeroed();
+                let mut inp: SiftAggInputC = FromZeros::new_zeroed();
                 let slot = sip_key_input(st, node.cast(), estate.cast(), true, &mut inp)?;
                 if slot < 0 {
                     return Err(SiftError::invariant(

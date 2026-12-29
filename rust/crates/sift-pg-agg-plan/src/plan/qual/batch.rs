@@ -22,7 +22,7 @@ use crate::plan::s1::exec::executor;
 use crate::plan::s1::host::{S1Io, handle};
 use core::{
     ffi::{c_int, c_void},
-    mem, ptr, slice,
+    ptr, slice,
 };
 use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
@@ -498,30 +498,28 @@ pub fn bq_runs_pg_entry(r: &mut S1Io) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn bq_pg_clauses_entry(r: &mut S1Io) -> Result<(), SiftError> {
-    unsafe {
-        let (ix, vqual) = (
-            r.subject as usize as *mut PgNode,
-            r.input as usize as *mut PgList,
-        );
-        if vqual.is_null() {
-            r.out[0] = 0;
-            return Ok(());
-        }
-        let mut inp: CSiftAggInput = mem::zeroed();
-        let in_ptr = (&raw mut inp).cast::<c_void>();
-        let _ = crate::plan::s1::qual::input_init_info(ix, in_ptr.cast())?;
-        let n = pg_fields::length(vqual.cast_const()) as i64;
-        let mut pg = Vec::new();
-        for i in 0..n {
-            let c = native_ast::nth(vqual.cast_const(), i);
-            let mut sc = inp;
-            let has_t = bq_text_slot((&raw mut sc).cast(), c, ptr::null_mut())? >= 0;
-            if !has_t && (pgexpr_exec(c)? || !bq_machine_runs((in_ptr) as usize as u64, c)?) {
-                pg.push(c);
-            }
-        }
-        r.out[0] = pg_list(&pg)?;
+    let (ix, vqual) = (
+        r.subject as usize as *mut PgNode,
+        r.input as usize as *mut PgList,
+    );
+    if vqual.is_null() {
+        r.out[0] = 0;
+        return Ok(());
     }
+    let mut inp: CSiftAggInput = sift_pg_base::zero::FromZeros::new_zeroed();
+    let in_ptr = (&raw mut inp).cast::<c_void>();
+    let _ = crate::plan::s1::qual::input_init_info(ix, in_ptr.cast())?;
+    let n = pg_fields::length(vqual.cast_const()) as i64;
+    let mut pg = Vec::new();
+    for i in 0..n {
+        let c = native_ast::nth(vqual.cast_const(), i);
+        let mut sc = inp;
+        let has_t = bq_text_slot((&raw mut sc).cast(), c, ptr::null_mut())? >= 0;
+        if !has_t && (pgexpr_exec(c)? || !bq_machine_runs((in_ptr) as usize as u64, c)?) {
+            pg.push(c);
+        }
+    }
+    r.out[0] = pg_list(&pg)?;
     Ok(())
 }
 pub fn bq_open_entry(r: &mut S1Io) -> Result<(), SiftError> {
@@ -862,8 +860,8 @@ pub fn source_over_quals_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let rs_raw = Box::into_raw(Box::new(RustQualSource {
             bq: ptr::null_mut(),
             inp: *in_ptr.cast::<CSiftAggInput>(),
-            held: mem::zeroed(),
-            sel: mem::zeroed(),
+            held: sift_pg_base::zero::FromZeros::new_zeroed(),
+            sel: sift_pg_base::zero::FromZeros::new_zeroed(),
             mask: [0u64; SIFT_VEC_WORDS],
         }));
         let _ = crate::plan::host::pg::own(

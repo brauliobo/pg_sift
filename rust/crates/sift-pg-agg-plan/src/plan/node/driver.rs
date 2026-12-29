@@ -407,7 +407,7 @@ pub unsafe fn exec_end_run(
     ran: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut ps: CSiftAggParSummary = core::mem::zeroed();
+        let mut ps: CSiftAggParSummary = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut cs = CExecArgs {
             st: st.cast(),
             ptr_a: (&raw mut ps).cast(),

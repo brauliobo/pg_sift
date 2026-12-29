@@ -354,7 +354,7 @@ pub unsafe extern "C" fn sift_star_intersect_pushes(
         crate::plan::bridge::support::pg_call(|| {
             let (ndims, meta, has_found) = collect_xdim_meta(in_p);
             let mut raw: [CSiftStarIntersectOut; SIFT_STAR_MAX_DIMS * SIFT_STAR_MAX_KEYS] =
-                core::mem::zeroed();
+                sift_pg_base::zero::FromZeros::new_zeroed();
             let inp = &*in_p;
             let nraw = sift_rs_star_intersect_pushes(
                 ndims,

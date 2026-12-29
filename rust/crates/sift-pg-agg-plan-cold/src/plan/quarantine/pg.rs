@@ -281,55 +281,54 @@ pub unsafe fn sift_quarantine_define_gucs() {
 }
 pub unsafe fn quarantine_rows_srf(fcinfo: *mut HostCallInfo) {
     unsafe {
-        let mut r = EntryResultSet {
-            i32s_0: 0,
-            p0: fcinfo.cast(),
-            ..Default::default()
-        };
-        pg_global::call(|err| r.call(err));
-        let mut copy = vec![CQuarEntry::default(); QUAR_ENTRIES];
-        let mut live: c_int = 0;
-        {
-            pg_global::result(|| {
-                sift_rs_quar_collect_and_reap(MyDatabaseId, copy.as_mut_ptr(), &mut live)
-            });
-        }
-        let mk_text = |s: *const c_char| -> u64 {
-            let mut tr = EntryResultSet {
-                i32s_0: 2,
-                p0: s.cast_mut().cast(),
-                ..Default::default()
-            };
-            pg_global::call(|err| tr.call(err));
-            tr.u64s_0
-        };
-        for e in &copy[..live.max(0) as usize] {
-            if !sift_may_inspect_rel(e.indexoid) {
-                continue;
-            }
-            let mut vals: [u64; 11] = [
-                u64::from(e.indexoid),
-                u64::from(e.file.rel),
-                e.detected_at as u64,
-                u64::from(e.confirmed),
-                u64::from(e.persisted),
-                mk_text(unpack_sql_state(e.sqlerrcode)),
-                mk_text(e.reason.as_ptr().cast()),
-                u64::from(e.detections),
-                e.skipped_writes,
-                e.skipped_vacuums,
-                e.refused_scans,
-            ];
-            let mut nulls = [false; 11];
-            let mut pr = EntryResultSet {
-                i32s_0: 1,
+        pg_global::result(|| {
+            let mut r = EntryResultSet {
+                i32s_0: 0,
                 p0: fcinfo.cast(),
-                p1: vals.as_mut_ptr().cast(),
-                p2: nulls.as_mut_ptr().cast(),
                 ..Default::default()
             };
-            pg_global::call(|err| pr.call(err));
-        }
+            host_result!(r.call())?;
+            let mut copy = vec![CQuarEntry::default(); QUAR_ENTRIES];
+            let mut live: c_int = 0;
+            sift_rs_quar_collect_and_reap(MyDatabaseId, copy.as_mut_ptr(), &mut live)?;
+            let mk_text = |s: *const c_char| -> Result<u64, SiftError> {
+                let mut tr = EntryResultSet {
+                    i32s_0: 2,
+                    p0: s.cast_mut().cast(),
+                    ..Default::default()
+                };
+                host_result!(tr.call())?;
+                Ok(tr.u64s_0)
+            };
+            for e in &copy[..live.max(0) as usize] {
+                if !sift_may_inspect_rel(e.indexoid) {
+                    continue;
+                }
+                let mut vals: [u64; 11] = [
+                    u64::from(e.indexoid),
+                    u64::from(e.file.rel),
+                    e.detected_at as u64,
+                    u64::from(e.confirmed),
+                    u64::from(e.persisted),
+                    mk_text(unpack_sql_state(e.sqlerrcode))?,
+                    mk_text(e.reason.as_ptr().cast())?,
+                    u64::from(e.detections),
+                    e.skipped_writes,
+                    e.skipped_vacuums,
+                    e.refused_scans,
+                ];
+                let mut nulls = [false; 11];
+                let mut pr = EntryResultSet {
+                    i32s_0: 1,
+                    p0: fcinfo.cast(),
+                    p1: vals.as_mut_ptr().cast(),
+                    p2: nulls.as_mut_ptr().cast(),
+                    ..Default::default()
+                };
+                host_result!(pr.call())?;
+            }
+            Ok(())
+        });
     }
 }
 pub unsafe fn meta_quarantined_rs(indexoid: u32) -> bool {
@@ -418,24 +417,30 @@ pub unsafe fn quarantine_main_rs(main_arg: u64) {
                     spc: rf.u32s_1,
                     rel: rf.u32s_2,
                 };
-                let name = CStr::from_ptr(rf.p1.cast()).to_string_lossy().into_owned();
+                let name_bytes = CStr::from_ptr(rf.p1.cast()).to_bytes();
+                let mut name_buf = [0u8; 64];
+                let name_len = name_bytes.len().min(name_buf.len());
+                name_buf[..name_len].copy_from_slice(&name_bytes[..name_len]);
                 if let Err(e) = flag_index_core(index.cast()) {
                     let (sqlcode, _) = core_clear_saved_err(false);
-                    let mut eb = sift_abi::SiftErrBuf::default();
-                    e.write_to_buf(&mut eb);
-                    let why = if eb.detail_len > 0 {
-                        String::from_utf8_lossy(&eb.detail[..eb.detail_len as usize]).into_owned()
-                    } else {
-                        String::from_utf8_lossy(&eb.msg[..eb.msg_len as usize]).into_owned()
-                    };
                     if !sift_rs_quar_consume_damage(sqlcode) {
                         pg_result(index.cast(), || Err(e));
+                        return;
                     }
+                    let mut eb = sift_abi::SiftErrBuf::default();
+                    e.write_to_buf(&mut eb);
+                    drop(e);
                     let _ = core_clear_saved_err(true);
                     let mut ar = EntryQuarantineWorker::default();
                     ar.i32s_0 = 10;
                     pg_global::call(|err| ar.call(err));
                     sift_rs_quar_mark_unflaggable_locked(&file);
+                    let name = String::from_utf8_lossy(&name_buf[..name_len]);
+                    let why = if eb.detail_len > 0 {
+                        String::from_utf8_lossy(&eb.detail[..eb.detail_len as usize])
+                    } else {
+                        String::from_utf8_lossy(&eb.msg[..eb.msg_len as usize])
+                    };
                     let msg = CString::new(format!(
                         "sift index \"{name}\" is out of service in the registry of the server only"
                     ))
@@ -557,7 +562,10 @@ pub unsafe extern "C" fn sift_damage_report(index: *mut HostRel) -> c_int {
     }
 }
 pub unsafe extern "C" fn sift_damage_caught(e: *const sift_abi::PgErrorData) -> bool {
-    let sqlerrcode = unsafe { ptr::read_unaligned(e.byte_add(48).cast::<c_int>()) };
+    if e.is_null() {
+        return false;
+    }
+    let sqlerrcode = unsafe { sift_pg_sys::pg_errdata_sqlerrcode(e.cast()) };
     sift_rs_quar_consume_damage(sqlerrcode)
 }
 pub unsafe fn sift_quarantine_require(index: *mut HostRel, what: *const c_char) {
