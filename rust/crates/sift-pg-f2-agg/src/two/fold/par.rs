@@ -158,10 +158,18 @@ pub(crate) unsafe fn two_agg_desc_at(
         }
     }
 }
-const SIFT_PM_SPECIAL_MASK: u32 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 7);
+pub(super) const SIFT_PM_SPECIAL_MASK: u32 = (1 << 0) | (1 << 1) | (1 << 2) | (1 << 7);
+
+#[inline(always)]
+pub(super) fn fsum_shift_down(a: &mut CAggAcc, delta: i32) {
+    let c = [a.v0 as i64, a.v1, a.aux];
+    a.v0 = (if delta == 0 { c[0] } else { 0 }) as u64;
+    a.v1 = if delta <= 1 { c[(1 - delta) as usize] } else { 0 };
+    a.aux = if delta <= 2 { c[(2 - delta) as usize] } else { 0 };
+}
 
 #[inline]
-fn fsum_put_finite(a: &mut CAggAcc, x: f64) {
+pub(super) fn fsum_put_finite(a: &mut CAggAcc, x: f64) {
     if x == 0.0 {
         if !x.is_sign_negative() {
             a.n = ((a.n as u64) | (8u64 << 56)) as i64;
@@ -172,11 +180,7 @@ fn fsum_put_finite(a: &mut CAggAcc, x: f64) {
     let cur = ((((a.n as u64) >> 48) & 0xff) as i32) - 1;
     let use_top = if top > cur {
         if cur >= 0 {
-            let delta = top - cur;
-            let c = [a.v0 as i64, a.v1, a.aux];
-            a.v0 = (if delta == 0 { c[0] } else { 0 }) as u64;
-            a.v1 = if delta <= 1 { c[(1 - delta) as usize] } else { 0 };
-            a.aux = if delta <= 2 { c[(2 - delta) as usize] } else { 0 };
+            fsum_shift_down(a, top - cur);
         }
         a.n = (((a.n as u64) & !(0xffu64 << 48)) | (((top + 1) as u64) << 48)) as i64;
         top
@@ -190,7 +194,7 @@ fn fsum_put_finite(a: &mut CAggAcc, x: f64) {
 }
 
 #[inline(always)]
-fn group_acc_of_f64_sum_finite(
+pub(super) fn group_acc_of_f64_sum_finite(
     hi: f64,
     lo: f64,
     n: i64,
@@ -221,7 +225,7 @@ fn group_acc_of_f64_sum_finite(
     fsum_put_finite(out, lo);
 }
 
-unsafe fn two_try_meas_acc(
+pub(super) unsafe fn two_try_meas_acc(
     ctx: &CTwoPreaggCtx,
     j: usize,
     desc: &TwoAggDesc,
@@ -279,6 +283,36 @@ unsafe fn two_try_meas_acc(
                 sift_agg_preagg_try_meas_acc(oa.cast(), pm, acc)
             }
         }
+    }
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+pub(super) unsafe fn cell_bin_count_sum(
+    cdr: &CSiftPreaggCubeDesc,
+    pb: &CTwoPartBind,
+    grp: *const CSiftPreaggGroupHdr,
+    cell: u32,
+    agg_idx: u8,
+    bin_mask: u8,
+    fcnt: u64,
+    null_sub_overrides: &[NullSubBinOverride],
+    bins_cached: &mut *const [u32; 5],
+) -> u64 {
+    if !null_sub_overrides.is_empty()
+        && let Some(exact) = lookup_null_sub_bin_override(null_sub_overrides, cell, agg_idx)
+    {
+        return exact;
+    }
+    unsafe {
+        if (*bins_cached).is_null() {
+            *bins_cached = if pb.is_list {
+                pag_fact_bins(cdr, grp)
+            } else {
+                pag_bins(cdr, grp)
+            };
+        }
+        two_bin_count_sum(&**bins_cached, bin_mask, fcnt)
     }
 }
 
@@ -386,21 +420,17 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
                     acc.aux = 0;
                 }
                 STWO_AGG_BIN_COUNT => {
-                    let sum = if !null_sub_overrides.is_empty()
-                        && let Some(exact) =
-                            lookup_null_sub_bin_override(null_sub_overrides, cell, j as u8)
-                    {
-                        exact
-                    } else {
-                        if bins_cached.is_null() {
-                            bins_cached = if pb.is_list {
-                                pag_fact_bins(cdr, grp)
-                            } else {
-                                pag_bins(cdr, grp)
-                            };
-                        }
-                        two_bin_count_sum(&*bins_cached, desc.bin_mask, fcnt)
-                    };
+                    let sum = cell_bin_count_sum(
+                        cdr,
+                        pb,
+                        grp,
+                        cell,
+                        j as u8,
+                        desc.bin_mask,
+                        fcnt,
+                        null_sub_overrides,
+                        &mut bins_cached,
+                    );
                     acc.n = if desc.outer_kind == SAGG_SUM {
                         fcnt as i64
                     } else {

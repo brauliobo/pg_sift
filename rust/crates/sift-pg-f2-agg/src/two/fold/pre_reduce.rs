@@ -1,4 +1,5 @@
 use super::par::{two_preagg_cell_accs_with_descs, two_preagg_scale_accs};
+use super::pre_reduce_acc::{accumulate_cell_direct, combine_agg_acc};
 use super::try_gran::RsTwoFoldHost;
 use crate::common::err_failed;
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
@@ -11,14 +12,11 @@ use crate::two::core::abi::{
     TWO_PDIM_DATE_DAY, TWO_STAR_MAX_DIMS, cell_day, pag_group,
 };
 use crate::two::core::jexpr_memo::{lookup_init_mult_cached, lookup_next_cached};
-use crate::two::core::pg::{
-    sift_f2pg_two_acc_combine, sift_f2pg_two_agg_par_meta, sift_f2pg_two_err_op,
-};
+use crate::two::core::pg::{sift_f2pg_two_agg_par_meta, sift_f2pg_two_err_op};
 use crate::two::shared::cache::two_preagg_month_matches;
 use core::ptr;
 use sift_f2_agg::two_preagg::fold_engine::TwoFoldHost;
 use sift_pg_agg_plan::plan::star::probe::sift_star_probe_i64;
-use sift_pg_base::abi::consts::{FSUM_COUNT_MASK, FSUM_FLAG_MASK};
 
 const MIN_PRE_REDUCE_CELLS: usize = 32;
 const VEC_LEN: u32 = sift_vec::VEC_LEN as u32;
@@ -143,8 +141,6 @@ struct PreReducePlan {
     n_active_aggs: usize,
 }
 
-const FSUM_NAN_BIT: u64 = 1u64 << 56;
-
 #[allow(clippy::too_many_arguments)]
 fn collect_ext_key_dims(
     ctx: &CTwoPreaggCtx,
@@ -210,7 +206,7 @@ fn collect_ext_key_dims(
 }
 
 unsafe fn build_pre_reduce_plan(
-    host: &RsTwoFoldHost<'_>,
+    host: &mut RsTwoFoldHost<'_>,
     nsel: usize,
     has_period: bool,
 ) -> Option<PreReducePlan> {
@@ -218,32 +214,57 @@ unsafe fn build_pre_reduce_plan(
         return None;
     }
     unsafe {
+        let naggs = host.naggs;
+        if naggs == 0 || naggs > TWO_MAX_AGGS {
+            return None;
+        }
+        let exact_float = host.exact_float;
+        let meta = {
+            let m = host.memo.get_mut();
+            if !m.agg_par_meta.valid {
+                let spec = &*(*host.ctx).outer_spec;
+                let mut can = true;
+                let mut agg_op = [0u8; TWO_MAX_AGGS];
+                let mut agg_nan = [0u8; TWO_MAX_AGGS];
+                for j in 0..naggs {
+                    let (mut is_gen, mut ext, mut ovf) = (false, false, false);
+                    sift_f2pg_two_agg_par_meta(
+                        &*spec.agg.add(j),
+                        &mut is_gen,
+                        &mut ext,
+                        &mut ovf,
+                        &mut agg_op[j],
+                        &mut agg_nan[j],
+                    );
+                    if is_gen
+                        || ext
+                        || agg_op[j] == TWO_AGGA_SUM_F64_ROW
+                        || (exact_float && ovf)
+                    {
+                        can = false;
+                        break;
+                    }
+                }
+                m.agg_par_meta.valid = true;
+                m.agg_par_meta.can_pre_reduce = can;
+                m.agg_par_meta.agg_op = agg_op;
+                m.agg_par_meta.agg_nan = agg_nan;
+            }
+            m.agg_par_meta
+        };
+        if !meta.can_pre_reduce {
+            return None;
+        }
         let ctx = &*host.ctx;
         if host.has_spine && ctx.ext.is_null() {
             return None;
         }
         let spec = &*ctx.outer_spec;
-        let naggs = host.naggs;
-        if naggs == 0 || naggs > TWO_MAX_AGGS {
-            return None;
-        }
-        let mut agg_op = [0u8; TWO_MAX_AGGS];
-        let mut agg_nan = [0u8; TWO_MAX_AGGS];
+        let agg_op = meta.agg_op;
+        let agg_nan = meta.agg_nan;
         let mut active_aggs = [0u8; TWO_MAX_AGGS];
         let mut n_active_aggs = 0usize;
         for j in 0..naggs {
-            let (mut is_gen, mut ext, mut ovf) = (false, false, false);
-            sift_f2pg_two_agg_par_meta(
-                &*spec.agg.add(j),
-                &mut is_gen,
-                &mut ext,
-                &mut ovf,
-                &mut agg_op[j],
-                &mut agg_nan[j],
-            );
-            if is_gen || ext || agg_op[j] == TWO_AGGA_SUM_F64_ROW || (host.exact_float && ovf) {
-                return None;
-            }
             if agg_op[j] != 0 && host.agg_descs[j].src != 0 {
                 active_aggs[n_active_aggs] = j as u8;
                 n_active_aggs += 1;
@@ -357,7 +378,8 @@ unsafe fn build_pre_reduce_plan(
     }
 }
 
-struct LocalAggTable {
+#[derive(Default)]
+pub(crate) struct LocalAggTable {
     key_words: usize,
     naggs: usize,
     slots: Vec<u32>,
@@ -371,20 +393,29 @@ struct LocalAggTable {
 }
 
 impl LocalAggTable {
-    fn new(key_words: usize, naggs: usize, est: usize) -> Self {
+    fn reset(&mut self, key_words: usize, naggs: usize, est: usize) {
         let cap_slots = (est.max(32) * 2).next_power_of_two().min(4096);
         let cap_b = cap_slots / 2;
-        Self {
-            key_words,
-            naggs,
-            slots: vec![u32::MAX; cap_slots],
-            keys: Vec::with_capacity(cap_b * key_words),
-            hashes: Vec::with_capacity(cap_b),
-            rep_cell: Vec::with_capacity(cap_b),
-            rep_period: Vec::with_capacity(cap_b),
-            rep_first: Vec::with_capacity(cap_b),
-            rep_fused_valid: Vec::with_capacity(cap_b),
-            accs: Vec::with_capacity(cap_b * naggs),
+        self.key_words = key_words;
+        self.naggs = naggs;
+        if self.slots.len() < cap_slots || self.slots.len() > cap_slots * 4 {
+            self.slots.clear();
+            self.slots.resize(cap_slots, u32::MAX);
+        } else {
+            self.slots.fill(u32::MAX);
+        }
+        self.keys.clear();
+        if self.keys.capacity() < cap_b * key_words {
+            self.keys.reserve(cap_b * key_words);
+        }
+        self.hashes.clear();
+        self.rep_cell.clear();
+        self.rep_period.clear();
+        self.rep_first.clear();
+        self.rep_fused_valid.clear();
+        self.accs.clear();
+        if self.accs.capacity() < cap_b * naggs {
+            self.accs.reserve(cap_b * naggs);
         }
     }
 
@@ -407,6 +438,53 @@ impl LocalAggTable {
         self.slots = new_slots;
     }
 
+    #[inline]
+    fn find_or_insert(
+        &mut self,
+        key: &[u64],
+        cell: u32,
+        period: u32,
+        first: &[u32; TWO_STAR_MAX_DIMS],
+        fused_valid: u32,
+    ) -> (usize, bool) {
+        if self.rep_cell.len() * 2 >= self.slots.len() {
+            self.grow();
+        }
+        let h = hash_words(key);
+        let mask = self.slots.len() - 1;
+        let kw = self.key_words;
+        let mut pos = (h as usize) & mask;
+        loop {
+            let b = self.slots[pos];
+            if b == u32::MAX {
+                let bi = self.rep_cell.len();
+                self.slots[pos] = bi as u32;
+                self.keys.extend_from_slice(key);
+                self.hashes.push(h);
+                self.rep_cell.push(cell);
+                self.rep_period.push(period);
+                self.rep_first.push(*first);
+                self.rep_fused_valid.push(fused_valid);
+                return (bi, true);
+            }
+            let bu = b as usize;
+            if self.hashes[bu] == h && &self.keys[bu * kw..(bu + 1) * kw] == key {
+                return (bu, false);
+            }
+            pos = (pos + 1) & mask;
+        }
+    }
+
+    #[inline]
+    fn bucket_accs_mut(&mut self, bu: usize, is_new: bool) -> &mut [CAggAcc] {
+        let na = self.naggs;
+        if is_new {
+            let new_len = self.accs.len() + na;
+            self.accs.resize(new_len, CAggAcc::default());
+        }
+        &mut self.accs[bu * na..(bu + 1) * na]
+    }
+
     #[allow(clippy::too_many_arguments)]
     unsafe fn upsert(
         &mut self,
@@ -420,134 +498,17 @@ impl LocalAggTable {
         agg_op: &[u8],
         agg_nan: &[u8],
     ) {
-        if self.rep_cell.len() * 2 >= self.slots.len() {
-            self.grow();
+        let (bu, is_new) = self.find_or_insert(key, cell, period, first, fused_valid);
+        if is_new {
+            self.accs.extend_from_slice(src_acc);
+            return;
         }
-        let h = hash_words(key);
-        let mask = self.slots.len() - 1;
-        let kw = self.key_words;
-        let mut pos = (h as usize) & mask;
-        loop {
-            let b = self.slots[pos];
-            if b == u32::MAX {
-                let bi = self.rep_cell.len() as u32;
-                self.slots[pos] = bi;
-                self.keys.extend_from_slice(key);
-                self.hashes.push(h);
-                self.rep_cell.push(cell);
-                self.rep_period.push(period);
-                self.rep_first.push(*first);
-                self.rep_fused_valid.push(fused_valid);
-                self.accs.extend_from_slice(src_acc);
-                return;
+        let dst = &mut self.accs[bu * self.naggs..(bu + 1) * self.naggs];
+        unsafe {
+            for &aj in active_aggs {
+                let j = aj as usize;
+                combine_agg_acc(agg_op[j], agg_nan[j], &mut dst[j], &src_acc[j]);
             }
-            let bu = b as usize;
-            if self.hashes[bu] == h && &self.keys[bu * kw..(bu + 1) * kw] == key {
-                let dst = &mut self.accs[bu * self.naggs..(bu + 1) * self.naggs];
-                unsafe {
-                    for &aj in active_aggs {
-                        let j = aj as usize;
-                        match agg_op[j] {
-                            1 => {
-                                dst[j].n += src_acc[j].n;
-                                dst[j].aux += src_acc[j].aux;
-                            }
-                            2 => {
-                                dst[j].v0 = dst[j].v0.wrapping_add(src_acc[j].v0);
-                                dst[j].aux |= src_acc[j].aux;
-                            }
-                            3 => {
-                                let lhs = (((dst[j].v1 as u64 as u128) << 64)
-                                    | u128::from(dst[j].v0))
-                                    as i128;
-                                let rhs = (((src_acc[j].v1 as u64 as u128) << 64)
-                                    | u128::from(src_acc[j].v0))
-                                    as i128;
-                                let sum = lhs.wrapping_add(rhs) as u128;
-                                dst[j].v0 = sum as u64;
-                                dst[j].v1 = (sum >> 64) as u64 as i64;
-                                dst[j].n += src_acc[j].n;
-                                dst[j].aux += src_acc[j].aux;
-                            }
-                            5 => {
-                                let dn = dst[j].n as u64;
-                                let sn = src_acc[j].n as u64;
-                                if ((dn | sn) & FSUM_NAN_BIT) != 0 {
-                                    sift_f2pg_two_acc_combine(
-                                        5,
-                                        agg_nan[j],
-                                        &raw mut dst[j],
-                                        &raw const src_acc[j],
-                                    );
-                                } else {
-                                    let stop = (((sn >> 48) & 0xff) as i32) - 1;
-                                    let mut dtop = (((dn >> 48) & 0xff) as i32) - 1;
-                                    if stop >= 0 {
-                                        if stop == dtop {
-                                            dst[j].v0 = ((dst[j].v0 as i64)
-                                                + (src_acc[j].v0 as i64))
-                                                as u64;
-                                            dst[j].v1 += src_acc[j].v1;
-                                            dst[j].aux += src_acc[j].aux;
-                                        } else if stop > dtop {
-                                            if dtop >= 0 {
-                                                let delta = stop - dtop;
-                                                let c = [dst[j].v0 as i64, dst[j].v1, dst[j].aux];
-                                                dst[j].v0 = (if delta == 0 { c[0] } else { 0 })
-                                                    as u64;
-                                                dst[j].v1 = if delta <= 1 {
-                                                    c[(1 - delta) as usize]
-                                                } else {
-                                                    0
-                                                };
-                                                dst[j].aux = if delta <= 2 {
-                                                    c[(2 - delta) as usize]
-                                                } else {
-                                                    0
-                                                };
-                                            }
-                                            dtop = stop;
-                                            dst[j].v0 = ((dst[j].v0 as i64)
-                                                + (src_acc[j].v0 as i64))
-                                                as u64;
-                                            dst[j].v1 += src_acc[j].v1;
-                                            dst[j].aux += src_acc[j].aux;
-                                        } else {
-                                            let delta = dtop - stop;
-                                            let sc = [
-                                                src_acc[j].v0 as i64,
-                                                src_acc[j].v1,
-                                                src_acc[j].aux,
-                                            ];
-                                            if delta == 1 {
-                                                dst[j].v1 += sc[0];
-                                                dst[j].aux += sc[1];
-                                            } else if delta == 2 {
-                                                dst[j].aux += sc[0];
-                                            }
-                                        }
-                                    }
-                                    let cnt = (dn & FSUM_COUNT_MASK) + (sn & FSUM_COUNT_MASK);
-                                    let flags = (dn | sn) & FSUM_FLAG_MASK;
-                                    dst[j].n = (cnt
-                                        | (((dtop + 1) as u64) << 48)
-                                        | flags) as i64;
-                                }
-                            }
-                            _ => {
-                                sift_f2pg_two_acc_combine(
-                                    agg_op[j],
-                                    agg_nan[j],
-                                    &raw mut dst[j],
-                                    &raw const src_acc[j],
-                                );
-                            }
-                        }
-                    }
-                }
-                return;
-            }
-            pos = (pos + 1) & mask;
         }
     }
 }
@@ -560,13 +521,26 @@ pub(super) fn try_pre_reduce_fold_cells(
     let Some(plan) = (unsafe { build_pre_reduce_plan(host, sel.len(), has_period) }) else {
         return false;
     };
+    let est = (sel.len() / 4).clamp(32, 2048);
+    let mut tbl = core::mem::take(&mut host.memo.get_mut().pre_reduce_tbl);
+    tbl.reset(plan.key_words, host.naggs, est);
+    let res = unsafe { run_pre_reduce_with_table(host, &plan, sel, has_period, &mut tbl) };
+    host.memo.get_mut().pre_reduce_tbl = tbl;
+    res
+}
+
+unsafe fn run_pre_reduce_with_table(
+    host: &mut RsTwoFoldHost<'_>,
+    plan: &PreReducePlan,
+    sel: &[u32],
+    has_period: bool,
+    tbl: &mut LocalAggTable,
+) -> bool {
     unsafe {
         let f = &*host.f;
         let cd = &*host.cd;
         let naggs = host.naggs;
         let has_expand = host.ctx.sp.lookup_expand != 0;
-        let est = (sel.len() / 4).clamp(32, 2048);
-        let mut tbl = LocalAggTable::new(plan.key_words, naggs, est);
         let mut lcache = PreReduceLookupCache::new();
         let mut key_buf = [0u64; MAX_KEY_WORDS];
         let mut acc_buf = [CAggAcc::default(); TWO_MAX_AGGS];
@@ -669,37 +643,6 @@ pub(super) fn try_pre_reduce_fold_cells(
                 }
             }
 
-            let acc_slice: &[CAggAcc] = if f.acc.is_null() {
-                let zm = if f.null_sub_zero_mask.is_null() {
-                    0
-                } else {
-                    *f.null_sub_zero_mask.add(c as usize)
-                };
-                if !two_preagg_cell_accs_with_descs(
-                    host.ctx,
-                    &host.ctx.pb,
-                    &host.ctx.comp_ix,
-                    host.cd,
-                    grp_p,
-                    c,
-                    zm,
-                    overrides,
-                    host.exact_float,
-                    false,
-                    &host.agg_descs[..naggs],
-                    acc_buf.as_mut_ptr(),
-                ) {
-                    sift_f2pg_two_err_op(1, ptr::null(), host.err);
-                    return true;
-                }
-                &acc_buf[..naggs]
-            } else if *f.acc_ok.add(c as usize) {
-                core::slice::from_raw_parts(f.acc.add((c as usize) * naggs), naggs)
-            } else {
-                sift_f2pg_two_err_op(1, ptr::null(), host.err);
-                return true;
-            };
-
             let nmask = grp.dim_null_mask & plan.used_dim_mask;
             key_buf[0] = u64::from(nmask) | (u64::from(fused_valid) << 16);
             let mut wi = 1usize;
@@ -719,14 +662,95 @@ pub(super) fn try_pre_reduce_fold_cells(
             }
 
             let active_aggs = &plan.active_aggs[..plan.n_active_aggs];
-            if plan.per_cell_period {
-                for p in 0..(cmatch as usize) {
-                    let pr = *rows_ptr.add(p);
-                    key_buf[wi] = u64::from(pr);
+            if f.acc.is_null() && (!plan.per_cell_period || cmatch == 1) {
+                let pr = if plan.per_cell_period {
+                    let v = *rows_ptr;
+                    key_buf[wi] = u64::from(v);
+                    v
+                } else {
+                    0
+                };
+                let (bu, is_new) =
+                    tbl.find_or_insert(&key_buf[..plan.key_words], c, pr, &first, fused_valid);
+                let zm = if f.null_sub_zero_mask.is_null() {
+                    0
+                } else {
+                    *f.null_sub_zero_mask.add(c as usize)
+                };
+                let dst = tbl.bucket_accs_mut(bu, is_new);
+                if !accumulate_cell_direct(
+                    host.ctx,
+                    &host.ctx.pb,
+                    &host.ctx.comp_ix,
+                    host.cd,
+                    grp_p,
+                    c,
+                    zm,
+                    overrides,
+                    host.exact_float,
+                    &host.agg_descs[..naggs],
+                    active_aggs,
+                    &plan.agg_op[..naggs],
+                    &plan.agg_nan[..naggs],
+                    is_new,
+                    dst,
+                ) {
+                    sift_f2pg_two_err_op(1, ptr::null(), host.err);
+                    return true;
+                }
+            } else {
+                let acc_slice: &[CAggAcc] = if f.acc.is_null() {
+                    let zm = if f.null_sub_zero_mask.is_null() {
+                        0
+                    } else {
+                        *f.null_sub_zero_mask.add(c as usize)
+                    };
+                    if !two_preagg_cell_accs_with_descs(
+                        host.ctx,
+                        &host.ctx.pb,
+                        &host.ctx.comp_ix,
+                        host.cd,
+                        grp_p,
+                        c,
+                        zm,
+                        overrides,
+                        host.exact_float,
+                        false,
+                        &host.agg_descs[..naggs],
+                        acc_buf.as_mut_ptr(),
+                    ) {
+                        sift_f2pg_two_err_op(1, ptr::null(), host.err);
+                        return true;
+                    }
+                    &acc_buf[..naggs]
+                } else if *f.acc_ok.add(c as usize) {
+                    core::slice::from_raw_parts(f.acc.add((c as usize) * naggs), naggs)
+                } else {
+                    sift_f2pg_two_err_op(1, ptr::null(), host.err);
+                    return true;
+                };
+
+                if plan.per_cell_period {
+                    for p in 0..(cmatch as usize) {
+                        let pr = *rows_ptr.add(p);
+                        key_buf[wi] = u64::from(pr);
+                        tbl.upsert(
+                            &key_buf[..plan.key_words],
+                            c,
+                            pr,
+                            &first,
+                            fused_valid,
+                            acc_slice,
+                            active_aggs,
+                            &plan.agg_op[..naggs],
+                            &plan.agg_nan[..naggs],
+                        );
+                    }
+                } else {
                     tbl.upsert(
                         &key_buf[..plan.key_words],
                         c,
-                        pr,
+                        0,
                         &first,
                         fused_valid,
                         acc_slice,
@@ -735,18 +759,6 @@ pub(super) fn try_pre_reduce_fold_cells(
                         &plan.agg_nan[..naggs],
                     );
                 }
-            } else {
-                tbl.upsert(
-                    &key_buf[..plan.key_words],
-                    c,
-                    0,
-                    &first,
-                    fused_valid,
-                    acc_slice,
-                    active_aggs,
-                    &plan.agg_op[..naggs],
-                    &plan.agg_nan[..naggs],
-                );
             }
 
             processed += 1;

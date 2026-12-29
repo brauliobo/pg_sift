@@ -1,6 +1,6 @@
 use super::abi::{
-    CTwoKeyValue, CTwoPreaggCtx, TWO_MAX_COLS, TWO_MAX_KEYS, TWO_STAR_MAX_DIMS, TWO_SVEC_STRVIEW,
-    vec_cell_size,
+    CTwoKeyValue, CTwoPreaggCtx, TWO_MAX_AGGS, TWO_MAX_COLS, TWO_MAX_KEYS, TWO_STAR_MAX_DIMS,
+    TWO_SVEC_STRVIEW, vec_cell_size,
 };
 use super::comp::{sift_two_payload_equal, two_preagg_lookup_init_mult, two_preagg_lookup_next};
 use super::spine_emit::eval_two_jexpr;
@@ -86,6 +86,25 @@ impl LookupDedupTable {
     }
 }
 
+#[derive(Copy, Clone)]
+pub(crate) struct CachedAggParMeta {
+    pub(crate) valid: bool,
+    pub(crate) can_pre_reduce: bool,
+    pub(crate) agg_op: [u8; TWO_MAX_AGGS],
+    pub(crate) agg_nan: [u8; TWO_MAX_AGGS],
+}
+
+impl Default for CachedAggParMeta {
+    fn default() -> Self {
+        Self {
+            valid: false,
+            can_pre_reduce: false,
+            agg_op: [0; TWO_MAX_AGGS],
+            agg_nan: [0; TWO_MAX_AGGS],
+        }
+    }
+}
+
 pub(crate) struct CtxJexprMemo {
     ctx_addr: usize,
     gcx_addr: usize,
@@ -93,6 +112,8 @@ pub(crate) struct CtxJexprMemo {
     lookup_dedup: [Option<LookupDedupTable>; TWO_STAR_MAX_DIMS],
     pub(crate) fused_dist_pool: Vec<crate::two::fold::fused_dist::FusedDistGroup>,
     pub(crate) fused_dist_aggs: Vec<i32>,
+    pub(crate) pre_reduce_tbl: crate::two::fold::pre_reduce::LocalAggTable,
+    pub(crate) agg_par_meta: CachedAggParMeta,
 }
 
 impl CtxJexprMemo {
@@ -104,6 +125,8 @@ impl CtxJexprMemo {
             lookup_dedup: core::array::from_fn(|_| None),
             fused_dist_pool: Vec::new(),
             fused_dist_aggs: Vec::new(),
+            pre_reduce_tbl: crate::two::fold::pre_reduce::LocalAggTable::default(),
+            agg_par_meta: CachedAggParMeta::default(),
         }
     }
 

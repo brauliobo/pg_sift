@@ -15,7 +15,8 @@ use crate::group::cells::sift_rs_group_table_only;
 use crate::group::dist_tiered::sift_ht_ext_ptr;
 use crate::group::ext::sift_rs_group_ext_final;
 use crate::group::out::{
-    CGroupKeyCol, group_call_may_overflow, sift_rs_group_decode_keys, sift_rs_grouping_value,
+    CGroupKeyCol, group_call_may_overflow, int_datum_fast, sift_rs_group_decode_keys_direct,
+    sift_rs_grouping_value,
 };
 use crate::group::rec::{
     CSiftAggAccIn, CSiftAggStrIn, group_bulk_free, group_rec_state, sift_rs_group_acc_of_in,
@@ -38,59 +39,44 @@ use sift_pg_base::abi::consts::{
 pub unsafe fn group_key_datums_rs(
     g: *const CSiftAggGroup,
     set: *const CAggSet,
-    ht: *const CSiftSaltedHT,
+    _ht: *const CSiftSaltedHT,
     s: &CSiftAggSlot64,
     values: *mut u64,
     isnull: *mut bool,
     want: u32,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut cols = [CGroupKeyCol::default(); SIFT_AGG_MAX_KEYS];
-        let nc = sift_rs_group_decode_keys(g.cast(), set.cast(), ht, s, want, cols.as_mut_ptr());
-        let needs_pg = cols[..nc]
-            .iter()
-            .any(|c| !c.is_null && (c.is_text || c.typid == NUMERICOID));
-        if needs_pg {
+        let mut pg_cols = [core::mem::MaybeUninit::<CGroupKeyCol>::uninit(); SIFT_AGG_MAX_KEYS];
+        let npg = sift_rs_group_decode_keys_direct(
+            g.cast(),
+            set.cast(),
+            s,
+            want,
+            values,
+            isnull,
+            pg_cols.as_mut_ptr(),
+        );
+        if npg > 0 {
             c_try(|| {
-                for col in &cols[..nc] {
+                for slot in &pg_cols[..npg] {
+                    let col = slot.assume_init_ref();
                     let k = col.kidx as usize;
-                    *isnull.add(k) = col.is_null;
-                    *values.add(k) = if col.is_null {
-                        0
-                    } else if col.is_text {
+                    *values.add(k) = if col.is_text {
                         crate::abi::pg_sys::cstring_to_text_with_len(
                             col.sptr.cast_mut().cast(),
                             col.slen as i32,
                         )
                         .addr() as u64
-                    } else if col.typid == NUMERICOID {
-                        crate::abi::pg_sys::int64_to_numeric(col.ival).addr() as u64
                     } else {
-                        int_datum_fast(col.typid, col.ival)
+                        crate::abi::pg_sys::int64_to_numeric(col.ival).addr() as u64
                     };
                 }
             })?;
-        } else {
-            for col in &cols[..nc] {
-                let k = col.kidx as usize;
-                *isnull.add(k) = col.is_null;
-                *values.add(k) = if col.is_null {
-                    0
-                } else {
-                    int_datum_fast(col.typid, col.ival)
-                };
-            }
         }
-        crate::leaf::resolve_genkeys_if_any((*g).gkeys, values, isnull, want)
-    }
-}
-#[inline(always)]
-fn int_datum_fast(typid: u32, x: i64) -> u64 {
-    match typid {
-        INT2OID => x as u16 as u64,
-        INT4OID | DATEOID => x as u32 as u64,
-        BOOLOID => u64::from(x != 0),
-        _ => x as u64,
+        if !(*g).gkeys.is_null() {
+            crate::leaf::resolve_genkeys_if_any((*g).gkeys, values, isnull, want)?;
+        }
+        Ok(())
     }
 }
 pub(super) unsafe fn text_datum(bytes: *const u8, len: u32) -> Result<u64, SiftError> {
@@ -147,10 +133,16 @@ fn f4_narrow_bits(d: f64) -> u32 {
     b
 }
 
-fn try_scalar_agg_datum(a: &CSiftAggCall, acc: &CAggAcc) -> Option<(u64, bool)> {
+enum ScalarAggFast {
+    Datum(u64, bool),
+    Int64Numeric(i64),
+    Fallback,
+}
+
+fn try_scalar_agg_datum(a: &CSiftAggCall, acc: &CAggAcc) -> ScalarAggFast {
     let kind = a.kind;
     if agg_is_gen(kind) {
-        return None;
+        return ScalarAggFast::Fallback;
     }
     match kind {
         SAGG_SUM | SAGG_AVG | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT => {
@@ -162,7 +154,7 @@ fn try_scalar_agg_datum(a: &CSiftAggCall, acc: &CAggAcc) -> Option<(u64, bool)> 
                     ((acc.n as u64) & FSUM_COUNT_MASK) as i64
                 };
                 if n == 0 {
-                    return Some((0, true));
+                    return ScalarAggFast::Datum(0, true);
                 }
                 let sum = if exact_float {
                     f64::from_bits(acc.v0)
@@ -172,56 +164,100 @@ fn try_scalar_agg_datum(a: &CSiftAggCall, acc: &CAggAcc) -> Option<(u64, bool)> 
                     #[cfg(not(feature = "testing"))]
                     let fm = SIFT_AGG_FSUM_MAX_ROWS;
                     if (n as u64) >= (fm as u64) {
-                        return None;
+                        return ScalarAggFast::Fallback;
                     }
-                    try_fsum_finite(acc)?
+                    let Some(s) = try_fsum_finite(acc) else {
+                        return ScalarAggFast::Fallback;
+                    };
+                    s
                 };
                 let is_sum = kind == SAGG_SUM || kind == SAGG_SUM_DISTINCT;
                 if is_sum && a.arg.typid == FLOAT4OID {
-                    return None;
+                    return ScalarAggFast::Fallback;
                 }
                 let val = if is_sum { sum } else { (sum + 0.0) / (n as f64) };
-                return Some((val.to_bits(), false));
+                return ScalarAggFast::Datum(val.to_bits(), false);
             }
             if (kind == SAGG_SUM || kind == SAGG_AVG)
                 && a.arg.derive > 0
                 && a.arg.typid == NUMERICOID
             {
-                return None;
+                return ScalarAggFast::Fallback;
             }
             if acc.aux != 0 {
-                return None;
+                return ScalarAggFast::Fallback;
             }
             if acc.n == 0 {
-                return Some((0, true));
+                return ScalarAggFast::Datum(0, true);
             }
             if kind == SAGG_AVG || kind == SAGG_AVG_DISTINCT {
-                return None;
+                return ScalarAggFast::Fallback;
             }
-            if a.restype == INT8OID {
-                let lo = acc.v0;
-                let hi = acc.v1;
-                if (hi == 0 && (lo as i64) >= 0) || (hi == -1 && (lo as i64) < 0) {
-                    return Some((lo, false));
+            let lo = acc.v0;
+            let hi = acc.v1;
+            let fits_i64 = (hi == 0 && (lo as i64) >= 0) || (hi == -1 && (lo as i64) < 0);
+            if fits_i64 {
+                if a.restype == INT8OID {
+                    return ScalarAggFast::Datum(lo, false);
+                }
+                if a.restype == NUMERICOID && a.arg.scale == 0 {
+                    return ScalarAggFast::Int64Numeric(lo as i64);
                 }
             }
-            None
+            ScalarAggFast::Fallback
         }
         SAGG_MIN | SAGG_MAX => {
             if acc.aux != 0 && (kind != SAGG_MIN || acc.n == 0) {
-                return None;
+                return ScalarAggFast::Fallback;
             }
             if acc.n == 0 {
-                return Some((0, true));
+                return ScalarAggFast::Datum(0, true);
             }
             match a.arg.typid {
-                FLOAT8OID => Some((acc.v0, false)),
-                FLOAT4OID => Some((u64::from(f4_narrow_bits(f64::from_bits(acc.v0))), false)),
-                NUMERICOID => None,
-                typid => Some((int_datum_fast(typid, acc.v0 as i64), false)),
+                FLOAT8OID => ScalarAggFast::Datum(acc.v0, false),
+                FLOAT4OID => {
+                    ScalarAggFast::Datum(u64::from(f4_narrow_bits(f64::from_bits(acc.v0))), false)
+                }
+                NUMERICOID => {
+                    if a.arg.scale == 0 {
+                        ScalarAggFast::Int64Numeric(acc.v0 as i64)
+                    } else {
+                        ScalarAggFast::Fallback
+                    }
+                }
+                typid => ScalarAggFast::Datum(int_datum_fast(typid, acc.v0 as i64), false),
             }
         }
-        _ => None,
+        _ => ScalarAggFast::Fallback,
+    }
+}
+
+unsafe fn finish_scalar_agg_datum(
+    g: *const CSiftAggGroup,
+    a: *const CSiftAggCall,
+    acc: *const CAggAcc,
+) -> Result<(u64, bool), SiftError> {
+    unsafe {
+        match try_scalar_agg_datum(&*a, &*acc) {
+            ScalarAggFast::Datum(v, isnull) => Ok((v, isnull)),
+            ScalarAggFast::Int64Numeric(x) => {
+                c_try(|| (crate::abi::pg_sys::int64_to_numeric(x).addr() as u64, false))
+            }
+            ScalarAggFast::Fallback => {
+                let (mut val, mut null_flag) = (0u64, 0u64);
+                crate::guard::call_host(|eb| {
+                    super::leaves::sift_pg_group_datum(
+                        g.cast_mut().cast(),
+                        a.cast_mut().cast(),
+                        acc.cast_mut().cast(),
+                        &mut val,
+                        &mut null_flag,
+                        eb,
+                    )
+                })?;
+                Ok((val, null_flag != 0))
+            }
+        }
     }
 }
 
@@ -231,15 +267,16 @@ pub(crate) unsafe fn agg_datum(
     acc: *const CAggAcc,
     mask: u32,
 ) -> Result<(u64, bool), SiftError> {
-    let mut group_datum_value2 = 0;
-    let mut null_flag = 0;
     unsafe {
         let kind = (*a).kind;
         let datum = match kind {
+            SAGG_COUNT_STAR | SAGG_COUNT | SAGG_COUNT_DISTINCT => acc_count(&*a, &*acc) as u64,
+            SAGG_SUM | SAGG_AVG | SAGG_SUM_DISTINCT | SAGG_AVG_DISTINCT => {
+                return finish_scalar_agg_datum(g, a, acc);
+            }
             SAGG_GROUPING => {
                 sift_rs_grouping_value((*g).spec.cast(), (*a).arg.attno, mask) as u32 as u64
             }
-            SAGG_COUNT_STAR | SAGG_COUNT | SAGG_COUNT_DISTINCT => acc_count(&*a, &*acc) as u64,
             SAGG_ARG_MAX | SAGG_ARG_MIN => {
                 if (*acc).n == 0 || (*acc).aux != 0 {
                     return Ok((0, true));
@@ -257,23 +294,7 @@ pub(crate) unsafe fn agg_datum(
                     _ => text_datum(p.cast(), len)?,
                 }
             }
-            _ => {
-                if let Some(res) = try_scalar_agg_datum(&*a, &*acc) {
-                    return Ok(res);
-                }
-                crate::guard::call_host(|eb| {
-                    super::leaves::sift_pg_group_datum(
-                        g.cast_mut().cast(),
-                        a.cast_mut().cast(),
-                        acc.cast_mut().cast(),
-                        &mut group_datum_value2,
-                        &mut null_flag,
-                        eb,
-                    )
-                })?;
-                let value = group_datum_value2;
-                return Ok((value, null_flag != 0));
-            }
+            _ => return finish_scalar_agg_datum(g, a, acc),
         };
         Ok((datum, false))
     }

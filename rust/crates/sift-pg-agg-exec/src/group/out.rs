@@ -1,7 +1,7 @@
 use crate::abi::agg::{CAggAcc, CAggSet, CSiftAggGroup};
 use crate::abi::misc::sift_agg_exact_float;
 use crate::abi::spec::{CSiftAggCall, CSiftAggSpec};
-use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
+use crate::abi::vec::CSiftAggSlot64;
 use crate::common::{agg_class_of_oid, agg_is_ext};
 use crate::consts::{
     FLOAT4OID, SAGG_AVG, SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_C_TEXT, SAGG_SUM, SAGG_SUM_DISTINCT,
@@ -157,87 +157,124 @@ pub struct CGroupKeyCol {
     pub ival: i64,
     pub sptr: *const c_char,
 }
-pub unsafe fn sift_rs_group_decode_keys(
+use core::mem::MaybeUninit;
+use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, NUMERICOID};
+
+#[inline(always)]
+pub(crate) fn int_datum_fast(typid: u32, x: i64) -> u64 {
+    match typid {
+        INT2OID => x as u16 as u64,
+        INT4OID | DATEOID => x as u32 as u64,
+        BOOLOID => u64::from(x != 0),
+        _ => x as u64,
+    }
+}
+
+#[inline(always)]
+unsafe fn write_int_or_numeric_key(
+    k: i32,
+    typid: u32,
+    x: i64,
+    values: *mut u64,
+    isnull: *mut bool,
+    pg_cols_out: *mut MaybeUninit<CGroupKeyCol>,
+    pg_n: &mut usize,
+) {
+    unsafe {
+        let ku = k as usize;
+        *isnull.add(ku) = false;
+        if typid == NUMERICOID {
+            (*pg_cols_out.add(*pg_n)).write(CGroupKeyCol {
+                kidx: k,
+                is_null: false,
+                is_text: false,
+                _pad: [0; 2],
+                typid,
+                slen: 0,
+                ival: x,
+                sptr: ptr::null(),
+            });
+            *pg_n += 1;
+        } else {
+            *values.add(ku) = int_datum_fast(typid, x);
+        }
+    }
+}
+
+/// Decodes fixed-width group keys directly into `values`/`isnull` and records
+/// only non-null text/numeric keys into `pg_cols_out` for a single PG `c_try` pass.
+pub unsafe fn sift_rs_group_decode_keys_direct(
     g_raw: *const CSiftAggGroup,
     set_raw: *const CAggSet,
-    ht: *const CSiftSaltedHT,
     s: &CSiftAggSlot64,
     want: u32,
-    cols_out: *mut CGroupKeyCol,
+    values: *mut u64,
+    isnull: *mut bool,
+    pg_cols_out: *mut MaybeUninit<CGroupKeyCol>,
 ) -> usize {
     unsafe {
-        let (spec, set, slot) = {
-            let g = &*g_raw.cast::<CSiftAggGroup>();
-            (&*g.spec, &*set_raw.cast::<CAggSet>(), s)
-        };
+        let g = &*g_raw;
+        let spec = &*g.spec;
+        let set = &*set_raw;
         let (keys, packed, wide, nk) = (spec.key, set.packed, set.wide, set.nk as usize);
-        let mut out_n = 0usize;
+        let mut pg_n = 0usize;
         if packed {
             for (i, &k) in set.kidx[..nk].iter().enumerate() {
                 if ((want >> (k as u32)) & 1) == 0 {
                     continue;
                 }
+                let ku = k as usize;
                 let mut x = 0i64;
                 let valid =
-                    sift_pack_get(&set.pack, ptr::from_ref(&slot.key).cast(), i as i32, &mut x);
-                let typid = (*keys.add(k as usize)).typid;
-                *cols_out.add(out_n) = CGroupKeyCol {
-                    kidx: k,
-                    is_null: !valid,
-                    is_text: false,
-                    _pad: [0; 2],
-                    typid,
-                    slen: 0,
-                    ival: x,
-                    sptr: ptr::null(),
-                };
-                out_n += 1;
+                    sift_pack_get(&set.pack, ptr::from_ref(&s.key).cast(), i as i32, &mut x);
+                if !valid {
+                    *isnull.add(ku) = true;
+                    *values.add(ku) = 0;
+                } else {
+                    let typid = (*keys.add(ku)).typid;
+                    write_int_or_numeric_key(k, typid, x, values, isnull, pg_cols_out, &mut pg_n);
+                }
             }
-            return out_n;
+            return pg_n;
         }
         if !wide {
             let k = set.kidx[0];
-            let typid = (*keys.add(k as usize)).typid;
-            let is_null = slot.key[1] != 0;
-            *cols_out = CGroupKeyCol {
-                kidx: k,
-                is_null,
-                is_text: false,
-                _pad: [0; 2],
-                typid,
-                slen: 0,
-                ival: slot.key[0] as i64,
-                sptr: ptr::null(),
-            };
-            return 1;
+            let ku = k as usize;
+            let is_null = s.key[1] != 0;
+            if is_null {
+                *isnull.add(ku) = true;
+                *values.add(ku) = 0;
+            } else {
+                let typid = (*keys.add(ku)).typid;
+                write_int_or_numeric_key(
+                    k,
+                    typid,
+                    s.key[0] as i64,
+                    values,
+                    isnull,
+                    pg_cols_out,
+                    &mut pg_n,
+                );
+            }
+            return pg_n;
         }
-        let _ = ht;
         if want == 0 {
             return 0;
         }
-        let mut p = (slot.key[0] as usize as *const u8).add(4);
-        let key_nulls = slot.key[1];
+        let mut p = (s.key[0] as usize as *const u8).add(4);
+        let key_nulls = s.key[1];
         let kidx_ptr = set.kidx.as_ptr();
         let mut rem_want = want;
         for i in 0..nk {
             let k = *kidx_ptr.add(i);
-            let typid = (*keys.add(k as usize)).typid;
+            let ku = k as usize;
             let kbit = 1u32 << (k as u32);
             let wanted = (rem_want & kbit) != 0;
             let is_null = ((key_nulls >> i) & 1) != 0;
             if is_null {
                 if wanted {
-                    *cols_out.add(out_n) = CGroupKeyCol {
-                        kidx: k,
-                        is_null: true,
-                        is_text: false,
-                        _pad: [0; 2],
-                        typid,
-                        slen: 0,
-                        ival: 0,
-                        sptr: ptr::null(),
-                    };
-                    out_n += 1;
+                    *isnull.add(ku) = true;
+                    *values.add(ku) = 0;
                     rem_want &= !kbit;
                     if rem_want == 0 {
                         break;
@@ -245,12 +282,14 @@ pub unsafe fn sift_rs_group_decode_keys(
                 }
                 continue;
             }
+            let typid = (*keys.add(ku)).typid;
             if agg_class_of_oid(typid) == SAGG_C_TEXT {
                 let slen = p.cast::<u32>().read_unaligned();
                 let sptr = p.add(4);
                 p = p.add(4 + slen as usize);
                 if wanted {
-                    *cols_out.add(out_n) = CGroupKeyCol {
+                    *isnull.add(ku) = false;
+                    (*pg_cols_out.add(pg_n)).write(CGroupKeyCol {
                         kidx: k,
                         is_null: false,
                         is_text: true,
@@ -259,8 +298,8 @@ pub unsafe fn sift_rs_group_decode_keys(
                         slen,
                         ival: 0,
                         sptr: sptr.cast(),
-                    };
-                    out_n += 1;
+                    });
+                    pg_n += 1;
                     rem_want &= !kbit;
                     if rem_want == 0 {
                         break;
@@ -270,17 +309,7 @@ pub unsafe fn sift_rs_group_decode_keys(
                 let x = p.cast::<i64>().read_unaligned();
                 p = p.add(8);
                 if wanted {
-                    *cols_out.add(out_n) = CGroupKeyCol {
-                        kidx: k,
-                        is_null: false,
-                        is_text: false,
-                        _pad: [0; 2],
-                        typid,
-                        slen: 0,
-                        ival: x,
-                        sptr: ptr::null(),
-                    };
-                    out_n += 1;
+                    write_int_or_numeric_key(k, typid, x, values, isnull, pg_cols_out, &mut pg_n);
                     rem_want &= !kbit;
                     if rem_want == 0 {
                         break;
@@ -288,6 +317,6 @@ pub unsafe fn sift_rs_group_decode_keys(
                 }
             }
         }
-        out_n
+        pg_n
     }
 }
