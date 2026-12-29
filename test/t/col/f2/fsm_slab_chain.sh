@@ -290,6 +290,16 @@ wait_cow_settled() {
 		diag "$1 reclaim did not drain pending blocks: $(sql "$cw" "SELECT st.dirty_rows, st.struct_pending_blocks, sp.pending_blocks, sp.relation_blocks, sp.high_water FROM sift.status('cow_idx') st, sift.space('cow_idx') sp") fsm=$(sql "$cw" "SELECT sift._test_f2_fsm('cow_idx')") shrink=$(sql "$cw" "SELECT * FROM sift_internal.shrink_detail('cow_idx')")"
 		bail "$1 pending blocks did not reach 0"
 	}
+	# If draining post-cycle quarantine just freed tail/interior blocks after the worker went idle,
+	# let the background worker run TAIL_SHRINK (no VACUUM) before sampling relation_blocks.
+	if [[ $(sql "$cw" "SELECT (sp.relation_blocks > sp.high_water OR sp.free_blocks >= 4) FROM sift.space('cow_idx') sp") == t ]]; then
+		sql "$cw" "SELECT sift._test_maint_enqueue('cow_idx'::regclass::oid, 8)" >/dev/null
+		wait_for '[[ $(sql "$cw" "SELECT NOT EXISTS (SELECT 1 FROM sift.activity(true) WHERE relation = '\''cow_idx'\''::regclass AND kind IN ('\''queued'\'', '\''worker'\''))") == t ]]' 30 || {
+			diag "$1 tail shrink state: $(sql "$cw" "SELECT st.dirty_rows, st.struct_pending_blocks, sp.pending_blocks, sp.relation_blocks, sp.high_water, sp.free_blocks FROM sift.status('cow_idx') st, sift.space('cow_idx') sp")"
+			bail "$1 tail shrink worker did not finish"
+		}
+		sql "$cw" "SELECT pg_current_xact_id();" "SELECT sift._test_f2_reclaim('cow_idx')" >/dev/null
+	fi
 }
 sample_cow_state() {
 	sql "$cw" "SELECT sp.relation_blocks || '|' || split_part(sift._test_f2_fsm('cow_idx'), '/', 3) || '|' || (SELECT max(part_gen) FROM sift.parts('cow_idx')) FROM sift.space('cow_idx') sp"

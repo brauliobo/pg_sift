@@ -282,7 +282,7 @@ SELECT sift._test_maint_enqueue('by_team_bg'::regclass::oid, 10);
 SQL
 
 # Wait for background derived_refresh to finish all quanta, swap atomically, and drain.
-wait_for "[[ \$(scope_gen by_team_bg) -gt $bg_gen_before && \$(node_psql srr -c 'SELECT pending FROM sift._test_maint_stats()') == 0 ]]" 30 \
+wait_for "[[ \$(scope_gen by_team_bg) -gt $bg_gen_before && \$(node_psql srr -c \"SELECT pending = 0 AND NOT EXISTS (SELECT 1 FROM sift.activity(true) WHERE kind IN ('queued', 'worker')) FROM sift._test_maint_stats()\") == t ]]" 30 \
 	|| bail "bg refresh did not advance by_team_bg generation (still $bg_gen_before)"
 bg_gen_after=$(scope_gen by_team_bg)
 check "bg fallback advanced summary generation ($bg_gen_before -> $bg_gen_after)" test "$bg_gen_after" -gt "$bg_gen_before"
@@ -334,6 +334,11 @@ SQL
 check "bg followup maintain is noop with zero redundant rebuild" grep -qx '0|0' <<<"$bg_followup"
 
 # 4. Multi-quantum populate='async' initial build progress notices.
+# Pause background maintenance so no concurrent worker snapshot or samples_col
+# compaction interferes with the synchronous multi-quantum initial build.
+sql srr "ALTER SYSTEM SET sift.async_maintenance = off" "SELECT pg_reload_conf()" >/dev/null || bail "pause async maintenance failed"
+wait_for "[[ \$(node_psql srr -c \"SELECT NOT EXISTS (SELECT 1 FROM sift.activity(true) WHERE kind IN ('queued', 'worker'))\") == t ]]" 30 \
+	|| bail "background workers did not drain before section 4"
 async_nparts=$(node_psql srr -c "SELECT count(*) FROM sift.parts('samples_col')")
 async_out=$(psql -X -At -v ON_ERROR_STOP=1 -h "$(node_sock srr)" -p "$(port srr)" -U postgres -d "$(node_db srr)" 2>&1 <<'SQL'
 SET jit = off;
