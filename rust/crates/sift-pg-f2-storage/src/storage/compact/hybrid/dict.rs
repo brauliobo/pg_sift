@@ -74,8 +74,7 @@ use crate::f2::storage::build::delta_hooks::{
 use crate::f2::storage::build::pruning_hooks::sift_f2d_part_dict_max;
 
 fn build_col_dict_inner(
-    rel: *mut HostRel,
-    cins: &[CSiftHybridIn],
+    loaded_dicts: &[Option<CPartDict>],
     dp: *mut CSiftHybridDictPlan,
     c: c_int,
     eitems: &[CSiftHybEpochInfo],
@@ -85,18 +84,10 @@ fn build_col_dict_inner(
     php: &[bool],
 ) -> Result<bool, SiftError> {
     unsafe {
-        let np = cins.len();
+        let np = loaded_dicts.len();
         let col = c as usize;
-        let mut loaded_dicts: Vec<Option<CPartDict>> = Vec::with_capacity(np);
-        let mut eb = SiftErrBuf::default();
-        for hin in cins {
-            let mut dptr = ptr::null();
-            let st = sift_f2d_part_dict_load_str_try(rel, hin.part, c, &mut dptr, &mut eb);
-            sift_pg_base::pg::error::check_status(st, &eb)?;
-            loaded_dicts.push((!dptr.is_null()).then(|| *dptr));
-        }
         let mut part_slices: Vec<Option<Vec<&[u8]>>> = Vec::with_capacity(np);
-        for dopt in &loaded_dicts {
+        for dopt in loaded_dicts {
             if let Some(d) = dopt {
                 let n = d.n as usize;
                 let offs = opt_slice(d.off, n + 1);
@@ -331,25 +322,34 @@ pub(crate) unsafe fn sift_rs_hyb_build_dict_plan_full(
                 }
                 continue;
             }
-            let mut need_pass = need_codes;
-            for p in 0..np {
-                if need_pass {
-                    break;
-                }
-                if !php[p] {
+            let mut loaded_dicts: Vec<Option<CPartDict>> = vec![None; np];
+            loaded_dicts[dom] = (!dom_d.is_null()).then(|| unsafe { *dom_d });
+            let mut need_pass = need_codes || (php[dom] && loaded_dicts[dom].is_some());
+            for (p, hin) in cins.iter().enumerate() {
+                if p == dom {
                     continue;
                 }
                 let mut pd = ptr::null();
                 let st = unsafe {
-                    sift_f2d_part_dict_load_str_try(rel, cins[p].part, c as c_int, &mut pd, &mut eb)
+                    sift_f2d_part_dict_load_str_try(rel, hin.part, c as c_int, &mut pd, &mut eb)
                 };
                 sift_pg_base::pg::error::check_status(st, &eb)?;
                 if !pd.is_null() {
-                    need_pass = true;
+                    loaded_dicts[p] = Some(unsafe { *pd });
+                    if php[p] {
+                        need_pass = true;
+                    }
                 }
             }
             if !build_col_dict_inner(
-                rel, cins, dp, c as c_int, eitems, total_rows, need_pass, need_codes, php,
+                &loaded_dicts,
+                dp,
+                c as c_int,
+                eitems,
+                total_rows,
+                need_pass,
+                need_codes,
+                php,
             )? {
                 return Ok(());
             }

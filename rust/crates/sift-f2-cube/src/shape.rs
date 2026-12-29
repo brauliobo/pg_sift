@@ -416,14 +416,18 @@ pub fn ext_merge2_raw(
     );
 }
 
-#[inline]
-fn ext_add_one_float(v: i64, dmin: &mut i64, dmax: &mut i64, dmin_c: &mut u32, dmax_c: &mut u32) {
-    let vf = f64::from_bits(v as u64);
-    let mn = f64::from_bits(*dmin as u64);
-    let mx = f64::from_bits(*dmax as u64);
-    if vf > mn && vf < mx {
-        return;
-    }
+#[cold]
+#[inline(never)]
+fn ext_add_one_float_slow(
+    v: i64,
+    vf: f64,
+    mn: f64,
+    mx: f64,
+    dmin: &mut i64,
+    dmax: &mut i64,
+    dmin_c: &mut u32,
+    dmax_c: &mut u32,
+) {
     match f8_cmp(vf, mn) {
         Ordering::Less => {
             *dmin = v;
@@ -440,6 +444,22 @@ fn ext_add_one_float(v: i64, dmin: &mut i64, dmax: &mut i64, dmin_c: &mut u32, d
         Ordering::Equal => *dmax_c = ext_cnt32_add(u64::from(*dmax_c), 1),
         Ordering::Less => {}
     }
+}
+
+#[cold]
+#[inline(never)]
+fn ext_add_one_int_slow(
+    v: i64,
+    dst_single: bool,
+    dmin: &mut i64,
+    dmax: &mut i64,
+    dmin_c: &mut u32,
+    dmax_c: &mut u32,
+    dmin2_p: &mut u32,
+    dmax2_p: &mut u32,
+) {
+    ext_add_one_int_side::<false>(v, dst_single, dmin, dmin_c, dmin2_p);
+    ext_add_one_int_side::<true>(v, dst_single, dmax, dmax_c, dmax2_p);
 }
 
 #[inline]
@@ -502,13 +522,30 @@ pub fn ext_add_one2_raw(
         return;
     }
     if is_float {
+        let vf = f64::from_bits(v as u64);
+        let mn = f64::from_bits(*dmin as u64);
+        let mx = f64::from_bits(*dmax as u64);
+        if vf > mn && vf < mx {
+            return;
+        }
         (*dmin2_p, *dmax2_p) = (0, 0);
-        ext_add_one_float(v, dmin, dmax, dmin_c, dmax_c);
+        ext_add_one_float_slow(v, vf, mn, mx, dmin, dmax, dmin_c, dmax_c);
         return;
     }
-    let dst_single = *dmin == *dmax;
-    ext_add_one_int_side::<false>(v, dst_single, dmin, dmin_c, dmin2_p);
-    ext_add_one_int_side::<true>(v, dst_single, dmax, dmax_c, dmax2_p);
+    let mn = *dmin;
+    let mx = *dmax;
+    if v > mn && v < mx {
+        let min2_p = *dmin2_p;
+        let max2_p = *dmax2_p;
+        if min2_p != 0 && max2_p != 0 {
+            let min2 = (mn as u64).wrapping_add(u64::from(ext_pack_delta(min2_p))) as i64;
+            let max2 = (mx as u64).wrapping_sub(u64::from(ext_pack_delta(max2_p))) as i64;
+            if v > min2 && v < max2 {
+                return;
+            }
+        }
+    }
+    ext_add_one_int_slow(v, mn == mx, dmin, dmax, dmin_c, dmax_c, dmin2_p, dmax2_p);
 }
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]

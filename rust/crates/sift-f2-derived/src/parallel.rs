@@ -296,3 +296,64 @@ impl SiftDerivedRefreshScan {
         (more, cursor)
     }
 }
+
+/// Resume split bounds for a dirty part when a refresh resumes mid-part.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub struct ResumeSplit {
+    pub carried_prefix: (u32, u32),
+    pub dirty_range: (u32, u32),
+}
+
+/// Whether a parallel refresh may resume at `cursor_granule` (`0` = part boundary).
+#[must_use]
+pub const fn parallel_resume_allowed(by_granule: bool, cursor_granule: u32) -> bool {
+    cursor_granule == 0 || by_granule
+}
+
+/// Carried prefix `[0, start)` and active dirty range `[start, ngranules)` for a
+/// mid-part resume, or `None` when serial fallback is required.
+#[must_use]
+pub const fn plan_resume_split(
+    by_granule: bool,
+    cursor_granule: u32,
+    ngranules: u32,
+) -> Option<ResumeSplit> {
+    if !parallel_resume_allowed(by_granule, cursor_granule) {
+        return None;
+    }
+    let start = if cursor_granule < ngranules {
+        cursor_granule
+    } else {
+        0
+    };
+    Some(ResumeSplit {
+        carried_prefix: (0, start),
+        dirty_range: (start, ngranules),
+    })
+}
+
+/// Whether a single dirty `part_preagg` (`!by_granule`) part can dispatch via
+/// intra-part `by_range` parallel build.
+#[must_use]
+#[allow(clippy::too_many_arguments)]
+pub const fn single_part_preagg_by_range_ok(
+    by_granule: bool,
+    part_preagg: bool,
+    ndirty_parts: i32,
+    ndirty_ranges: i32,
+    has_lookup: bool,
+    has_dict_leaves: bool,
+    patched: bool,
+    has_dv: bool,
+    ngranules: u32,
+) -> bool {
+    !by_granule
+        && part_preagg
+        && ndirty_parts == 1
+        && ndirty_ranges == 1
+        && !has_lookup
+        && !has_dict_leaves
+        && !patched
+        && !has_dv
+        && ngranules >= 2
+}

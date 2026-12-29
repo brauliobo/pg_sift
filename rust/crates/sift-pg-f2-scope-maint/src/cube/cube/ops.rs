@@ -154,6 +154,34 @@ pub(crate) unsafe fn dim_note_row_checked(
     valid: *const bool,
     bin_cut: *const [f64; 2],
 ) -> Result<(), sift_host::SiftError> {
+    if map.is_null() {
+        unsafe {
+            let (sr, rr, nk) = (&*s, &*r, u32::from((*d_ptr).nk));
+            let ndims = u32::from(sr.ndims);
+            let mut key = [0i64; SIFT_SCOPE_RDIMS_CAP];
+            let mut j = 0u32;
+            while j < nk {
+                let comp = if dim_idx < ndims {
+                    dim_idx
+                } else {
+                    u32::from(sr.rollup[(dim_idx - ndims) as usize].dim[j as usize])
+                };
+                let col = rr.dim[comp as usize];
+                if col.is_null() {
+                    break;
+                }
+                key[j as usize] = *col.add(row as usize);
+                j += 1;
+            }
+            if j == nk {
+                let rec = sift_sdim_group_for(&*s, d_ptr, key.as_ptr());
+                if !rec.is_null() {
+                    sift_scube_shape_dim_note(&*s, rec, nk, &*r, row, valid, bin_cut);
+                }
+            }
+            return Ok(());
+        }
+    }
     crate::call_host_ptr(|err| unsafe {
         let (sr, rr, nk) = (&*s, &*r, u32::from((*d_ptr).nk));
         let ndims = u32::from(sr.ndims);

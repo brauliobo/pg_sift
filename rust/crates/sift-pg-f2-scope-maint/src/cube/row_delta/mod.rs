@@ -358,6 +358,7 @@ unsafe fn fold_granule(
         let pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
         let rb = rows.as_rows();
         let mut status = SiftStatus::Ok;
+        let mut last_mem: Option<(i64, bool)> = None;
         for r in 0..rb.n {
             let ri = r as usize;
             if !rb.excluded.is_null() {
@@ -372,12 +373,22 @@ unsafe fn fold_granule(
             }
             if !pure {
                 let mem = *rb.member.add(ri);
-                let mut owns = false;
-                status =
-                    crate::status_of(err, sift_rs_f2a_spm_owns_key(dl.pm, mem, dl.key, &mut owns));
-                if !status.is_ok() {
-                    break;
-                }
+                let owns = if let Some((prev_mem, prev_owns)) = last_mem
+                    && prev_mem == mem
+                {
+                    prev_owns
+                } else {
+                    let mut o = false;
+                    status = crate::status_of(
+                        err,
+                        sift_rs_f2a_spm_owns_key(dl.pm, mem, dl.key, &mut o),
+                    );
+                    if !status.is_ok() {
+                        break;
+                    }
+                    last_mem = Some((mem, o));
+                    o
+                };
                 if !owns {
                     continue;
                 }

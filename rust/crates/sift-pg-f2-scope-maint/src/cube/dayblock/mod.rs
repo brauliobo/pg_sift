@@ -305,13 +305,15 @@ unsafe fn sday_merge_leaves(
         } else {
             ptr::null_mut()
         };
-        let mut wide = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
+        let mut wide =
+            core::mem::MaybeUninit::<[SiftScopeLeafAggC; SIFT_SCOPE_MEAS_CAP as usize]>::uninit();
         if src_nmeas < u32::from(t.shape.nmeas) {
+            let wp = wide.as_mut_ptr().cast::<SiftScopeLeafAggC>();
             if src_nmeas > 0 {
-                ptr::copy_nonoverlapping(src_leaf, wide.as_mut_ptr(), src_nmeas as usize);
+                ptr::copy_nonoverlapping(src_leaf, wp, src_nmeas as usize);
             }
-            sift_sday_null_leaves(&t.shape, wide.as_mut_ptr(), src_nmeas, src_rows);
-            src_leaf = wide.as_ptr();
+            sift_sday_null_leaves(&t.shape, wp, src_nmeas, src_rows);
+            src_leaf = wp;
         }
         for m in 0..nm {
             if !mm_test(meas_mask, m as u32) {

@@ -246,32 +246,66 @@ pub unsafe fn sift_rs_f2a_sbld_fold_members(
             }
             *cnt_slot += u32::from(rn.len);
             let start = u32::from(rn.start);
-            let end = start + u32::from(rn.len);
+            let len = u32::from(rn.len);
+            let end = start + len;
             for r in start..end {
                 status = scube_add_row_inner(all, rows, r, map, sp.bin_cut_ptr);
                 if !status.is_ok() {
                     break;
                 }
-                if ht
-                    && !rr.time.is_null()
-                    && (rr.time_null.is_null() || *rr.time_null.add(r as usize) == 0)
-                {
-                    let ts = *rr.time.add(r as usize);
-                    if is_excl || l1_meas || !rdm || !sift_day_time_ok(ts) {
-                        status =
-                            sift_rs_f2a_smonth_add_rows(mo, sh, rows, &r, 1, map, sp.bin_cut_ptr);
-                        if !status.is_ok() {
-                            break;
-                        }
-                    }
-                    status = sift_rs_f2a_sday_add_rows(dy, sh, &*rows, &r, 1, map, sp.bin_cut_ptr);
-                    if !status.is_ok() {
-                        break;
-                    }
-                }
             }
             if !status.is_ok() {
                 break;
+            }
+            if ht && !rr.time.is_null() {
+                const IDENTITY_RIDS: [u32; SIFT_GRANULE_ROWS] = {
+                    let mut a = [0u32; SIFT_GRANULE_ROWS];
+                    let mut i = 0;
+                    while i < SIFT_GRANULE_ROWS {
+                        a[i] = i as u32;
+                        i += 1;
+                    }
+                    a
+                };
+                let rids_ptr = IDENTITY_RIDS.as_ptr().add(start as usize);
+                if is_excl || l1_meas || !rdm {
+                    status = sift_rs_f2a_smonth_add_rows(
+                        mo,
+                        sh,
+                        rows,
+                        rids_ptr,
+                        len,
+                        map,
+                        sp.bin_cut_ptr,
+                    );
+                } else {
+                    for r in start..end {
+                        if (rr.time_null.is_null() || *rr.time_null.add(r as usize) == 0)
+                            && !sift_day_time_ok(*rr.time.add(r as usize))
+                        {
+                            status = sift_rs_f2a_smonth_add_rows(
+                                mo,
+                                sh,
+                                rows,
+                                &r,
+                                1,
+                                map,
+                                sp.bin_cut_ptr,
+                            );
+                            if !status.is_ok() {
+                                break;
+                            }
+                        }
+                    }
+                }
+                if !status.is_ok() {
+                    break;
+                }
+                status =
+                    sift_rs_f2a_sday_add_rows(dy, sh, &*rows, rids_ptr, len, map, sp.bin_cut_ptr);
+                if !status.is_ok() {
+                    break;
+                }
             }
         }
         if status.is_ok() {

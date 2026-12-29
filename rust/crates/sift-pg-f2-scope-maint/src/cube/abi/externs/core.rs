@@ -122,7 +122,13 @@ pub unsafe fn sift_f2a_probe_ordinal_at(
 ) -> Result<(), sift_host::SiftError> {
     let pr = unsafe { &*probe.cast::<SiftScopePairProbeC>() };
     if let Some(f) = pr.ordinal_at {
-        let v = unsafe { sift_pg_base::pg::pg_try_call(|| f(pr.arg, pos)) }?;
+        let v = if let Some(v) = unsafe {
+            super::super::probe_trampolines::try_call_infallible_ordinal_at(f, pr.arg, pos)
+        } {
+            v
+        } else {
+            unsafe { sift_pg_base::pg::pg_try_call(|| f(pr.arg, pos)) }?
+        };
         unsafe { *out = v };
     }
     Ok(())
@@ -135,7 +141,13 @@ pub unsafe fn sift_f2a_probe_key_at(
 ) -> Result<(), sift_host::SiftError> {
     let pr = unsafe { &*probe.cast::<SiftScopePairProbeC>() };
     if let Some(f) = pr.key_at {
-        let v = unsafe { sift_pg_base::pg::pg_try_call(|| f(pr.arg, pos)) }?;
+        let v = if let Some(v) = unsafe {
+            super::super::probe_trampolines::try_call_infallible_key_at(f, pr.arg, pos)
+        } {
+            v
+        } else {
+            unsafe { sift_pg_base::pg::pg_try_call(|| f(pr.arg, pos)) }?
+        };
         unsafe { *out = v };
     }
     Ok(())

@@ -579,8 +579,9 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
     part_idx: c_int,
     previous: *const c_void,
     att_bloom: u64,
+    start_gran: u32,
     out: &mut CPreaggSplitOut,
-) -> Result<(), SiftError> {
+) -> Result<bool, SiftError> {
     unsafe {
         let (desc, part_id, dirty_bits, out_ref) = {
             let p = pp.cast::<u8>();
@@ -596,26 +597,90 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
         let mut it = [0u8; SIZEOF_RITER];
         sift_r3_derived_range_iter_init_try(it.as_mut_ptr(), previous, desc.part_gen)?;
         let mut has_next = false;
-        if !previous.is_null() && !dirty_bits.is_null() {
-            sift_r3_derived_range_iter_next_try(it.as_mut_ptr(), &mut has_next)?;
-        }
-        if !has_next {
-            if split_lineage_part(base_rel, pp, part_idx, previous, att_bloom, out_ref)? {
-                return Ok(());
+        let start = if start_gran < desc.ngranules {
+            start_gran
+        } else {
+            0
+        };
+        if start > 0 {
+            if previous.is_null() {
+                return Ok(false);
             }
-            push_dirty(
-                out_ref,
-                CPreaggDirtyRange {
-                    part_idx,
-                    first: 0,
-                    end: desc.ngranules,
-                    prior_idx: -1,
-                },
-            )?;
-            return Ok(());
+            let saved_carried = out_ref.ncarried;
+            let mut prefix_cov = 0u32;
+            sift_r3_derived_range_iter_next_try(it.as_mut_ptr(), &mut has_next)?;
+            while prefix_cov < start && has_next {
+                let (pr, rec_ptr) = {
+                    let ip = it.as_ptr();
+                    (
+                        ip.add(OFF_RITER_RANGE)
+                            .cast::<CDerivedPayloadRange>()
+                            .read(),
+                        ip.add(OFF_RITER_RECORD),
+                    )
+                };
+                let end = pr.logical_start + pr.len;
+                if pr.logical_start != prefix_cov || pr.len == 0 {
+                    out_ref.ncarried = saved_carried;
+                    return Ok(false);
+                }
+                let mut kept = [0u8; SIZEOF_DERIVED_REC];
+                ptr::copy_nonoverlapping(rec_ptr, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
+                if end > start
+                    && !sift_r3_derived_range_slice(
+                        kept.as_mut_ptr(),
+                        prefix_cov,
+                        start - prefix_cov,
+                        true,
+                    )
+                {
+                    out_ref.ncarried = saved_carried;
+                    return Ok(false);
+                }
+                push_carried(out_ref, kept.as_ptr())?;
+                prefix_cov = end.min(start);
+                if end <= start {
+                    sift_r3_derived_range_iter_next_try(it.as_mut_ptr(), &mut has_next)?;
+                }
+            }
+            if prefix_cov != start {
+                out_ref.ncarried = saved_carried;
+                return Ok(false);
+            }
+            if dirty_bits.is_null() || !has_next {
+                push_dirty(
+                    out_ref,
+                    CPreaggDirtyRange {
+                        part_idx,
+                        first: start,
+                        end: desc.ngranules,
+                        prior_idx: -1,
+                    },
+                )?;
+                return Ok(true);
+            }
+        } else {
+            if !previous.is_null() && !dirty_bits.is_null() {
+                sift_r3_derived_range_iter_next_try(it.as_mut_ptr(), &mut has_next)?;
+            }
+            if !has_next {
+                if split_lineage_part(base_rel, pp, part_idx, previous, att_bloom, out_ref)? {
+                    return Ok(true);
+                }
+                push_dirty(
+                    out_ref,
+                    CPreaggDirtyRange {
+                        part_idx,
+                        first: 0,
+                        end: desc.ngranules,
+                        prior_idx: -1,
+                    },
+                )?;
+                return Ok(true);
+            }
         }
         let mut dir: *const CGranuleDesc = ptr::null();
-        let mut covered = 0u32;
+        let mut covered = start;
         loop {
             let (pr, rec_ptr, rflags, r_dv_gen) = {
                 let ip = it.as_ptr();
@@ -630,38 +695,54 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                 )
             };
             let end = pr.logical_start + pr.len;
+            let seg_start = pr.logical_start.max(start);
+            let seg_len = end.saturating_sub(seg_start);
             let batched = pr.payload_id != 0
                 && (rflags & SIFT_DERIVED_GRANULE_PAYLOAD) == 0
                 && end <= desc.ngranules;
-            if pr.logical_start > covered {
+            if seg_start > covered {
                 push_dirty(
                     out_ref,
                     CPreaggDirtyRange {
                         part_idx,
                         first: covered,
-                        end: pr.logical_start,
+                        end: seg_start,
                         prior_idx: -1,
                     },
                 )?;
             }
-            let any_dirty = sift_derived_range_has_dirty(dirty_bits, pr.logical_start, pr.len);
+            let any_dirty = sift_derived_range_has_dirty(dirty_bits, seg_start, seg_len);
             let write_ceil = sift_format_write_ceiling;
             if batched && !any_dirty {
                 let carry_unsettled =
                     unsettled && (r_dv_gen == 0 || (rflags & SIFT_DERIVED_UNSETTLED_DV) != 0);
                 let mut kept = [0u8; SIZEOF_DERIVED_REC];
+                ptr::copy_nonoverlapping(rec_ptr, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
+                let nf = (rflags & !SIFT_DERIVED_UNSETTLED_DV)
+                    | if carry_unsettled {
+                        SIFT_DERIVED_UNSETTLED_DV
+                    } else {
+                        0
+                    }
+                    | SIFT_DERIVED_BATCH_DV;
+                kept.as_mut_ptr().add(OFF_REC_FLAGS).cast::<u32>().write(nf);
+                if seg_start == pr.logical_start
+                    || sift_r3_derived_range_slice(kept.as_mut_ptr(), seg_start, seg_len, true)
                 {
-                    ptr::copy_nonoverlapping(rec_ptr, kept.as_mut_ptr(), SIZEOF_DERIVED_REC);
-                    let nf = (rflags & !SIFT_DERIVED_UNSETTLED_DV)
-                        | if carry_unsettled {
-                            SIFT_DERIVED_UNSETTLED_DV
-                        } else {
-                            0
-                        }
-                        | SIFT_DERIVED_BATCH_DV;
-                    kept.as_mut_ptr().add(OFF_REC_FLAGS).cast::<u32>().write(nf);
+                    push_carried(out_ref, kept.as_ptr())?;
+                } else {
+                    let prior_idx = out_ref.npriors;
+                    push_prior(out_ref, rec_ptr)?;
+                    push_dirty(
+                        out_ref,
+                        CPreaggDirtyRange {
+                            part_idx,
+                            first: seg_start,
+                            end,
+                            prior_idx,
+                        },
+                    )?;
                 }
-                push_carried(out_ref, kept.as_ptr())?;
             } else if batched
                 && write_ceil >= 4
                 && (rflags & SIFT_DERIVED_BATCH_DV) != 0
@@ -679,7 +760,7 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                 if !dir.is_null() {
                     let carry_unsettled =
                         unsettled && (r_dv_gen == 0 || (rflags & SIFT_DERIVED_UNSETTLED_DV) != 0);
-                    let mut g = pr.logical_start;
+                    let mut g = seg_start;
                     while g < end {
                         let mut run_end = g;
                         if !sift_derived_range_has_dirty(dirty_bits, g, 1) {
@@ -741,7 +822,7 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                         out_ref,
                         CPreaggDirtyRange {
                             part_idx,
-                            first: pr.logical_start,
+                            first: seg_start,
                             end,
                             prior_idx,
                         },
@@ -757,7 +838,7 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                     out_ref,
                     CPreaggDirtyRange {
                         part_idx,
-                        first: pr.logical_start,
+                        first: seg_start,
                         end,
                         prior_idx,
                     },
@@ -780,7 +861,7 @@ pub unsafe fn sift_rs_derived_split_dirty_part(
                 },
             )?;
         }
-        Ok(())
+        Ok(true)
     }
 }
 pub unsafe fn sift_rs_derived_split_add_part(

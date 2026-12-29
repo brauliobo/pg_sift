@@ -48,9 +48,23 @@ pub(crate) fn sift_sdim_search(
 ) -> Result<u32, u32> {
     unsafe {
         let (mut lo, mut hi, nk) = (0u32, dr.ngroups, u32::from(dr.nk));
+        let gs = rec_size(sr, nk);
+        if nk == 1 {
+            let k0 = key[0];
+            while lo < hi {
+                let mid = lo + (hi - lo) / 2;
+                let v = *dr.groups.add((mid as usize) * gs).cast::<i64>();
+                match v.cmp(&k0) {
+                    Ordering::Equal => return Ok(mid),
+                    Ordering::Less => lo = mid + 1,
+                    Ordering::Greater => hi = mid,
+                }
+            }
+            return Err(lo);
+        }
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
-            let rec = dim_rec(sr, dr, mid);
+            let rec = dr.groups.add((mid as usize) * gs);
             match record_key(rec, nk).cmp(key) {
                 Ordering::Equal => return Ok(mid),
                 Ordering::Less => lo = mid + 1,

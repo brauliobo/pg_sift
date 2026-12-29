@@ -4,18 +4,20 @@ use crate::f2::manifest::fsm::rehome_coalesce::sift_fsm_meta_move_active;
 use crate::f2::storage::common::pg_rs_call;
 use crate::manifest::fsm::ops::{
     CRsEmptyVictim, CRsHostMovePlan, CRsSuffixVictim, sift_rs_fsm_plan_empty_slabs,
-    sift_rs_fsm_plan_host_move, sift_rs_fsm_plan_suffix_trims,
+    sift_rs_fsm_plan_host_move, sift_rs_fsm_plan_online_reclaim, sift_rs_fsm_plan_suffix_trims,
 };
 use crate::manifest::fsm::rt::{sift_fsm_ctx_exclusive, sift_fsm_high_water};
 use crate::manifest::fsm::rt_struct::{
     exec_empty_victim_rs, exec_host_move_rs, exec_suffix_victim_rs,
 };
 use crate::manifest::fsm::slab_sweep::{
-    CRsRelLocator, sift_rs_fsm_patch_plan_prev, sift_rs_fsm_rehome_sparse_lists,
+    CRsRelLocator, sift_rs_fsm_online_reclaim_neg_record, sift_rs_fsm_patch_plan_prev,
+    sift_rs_fsm_rehome_sparse_lists_with_floor,
 };
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_abi::HostRel;
+use sift_host::BlockNo;
 use sift_pg_base::pg::frame::pg_result;
 const SIFT_FSM_RECYCLE_PLAN_MAX: usize = 64;
 const SIFT_FSM_SUFFIX_PLAN_MAX: usize = 32;
@@ -90,6 +92,57 @@ where
     note_dir_scan(scanned);
     (nplan, scanned)
 }
+unsafe fn exec_empty_plan(
+    c: *mut c_void,
+    plan: &mut [CRsEmptyVictim],
+    truncating: bool,
+) -> (u32, bool) {
+    unsafe {
+        let mut batch_got = 0u32;
+        let nplan = plan.len();
+        for i in 0..nplan {
+            let (rel, _, _, _) = ctx_info(c.cast());
+            let got = pg_call_res(rel.cast(), || {
+                exec_empty_victim_rs(c.cast(), &plan[i], truncating)
+            });
+            if got == u32::MAX {
+                return (batch_got, true);
+            }
+            sift_fsm_recycle_counters
+                .slabs_recycled
+                .fetch_add(1, Ordering::Relaxed);
+            sift_fsm_recycle_counters
+                .pages_recycled
+                .fetch_add(u64::from(got), Ordering::Relaxed);
+            batch_got = batch_got.wrapping_add(got);
+            if plan[i].lone_host {
+                sift_rs_fsm_patch_plan_prev(plan, i as u32);
+            }
+        }
+        (batch_got, false)
+    }
+}
+
+unsafe fn exec_suffix_plan(c: *mut c_void, plan: &[CRsSuffixVictim]) -> u32 {
+    unsafe {
+        let mut returned = 0u32;
+        for victim in plan {
+            let (rel, _, _, _) = ctx_info(c.cast());
+            let got = pg_call_res(rel.cast(), || exec_suffix_victim_rs(c.cast(), victim));
+            if got > 0 {
+                sift_fsm_recycle_counters
+                    .suffix_blocks_recycled
+                    .fetch_add(u64::from(got), Ordering::Relaxed);
+                sift_fsm_recycle_counters
+                    .pages_recycled
+                    .fetch_add(u64::from(got), Ordering::Relaxed);
+            }
+            returned = returned.wrapping_add(got);
+        }
+        returned
+    }
+}
+
 pub unsafe fn sift_fsm_recycle_slabs_batch(c: *mut c_void, limit: u32, truncating: bool) -> u32 {
     unsafe {
         let mut returned = 0u32;
@@ -97,7 +150,6 @@ pub unsafe fn sift_fsm_recycle_slabs_batch(c: *mut c_void, limit: u32, truncatin
         while left > 0 {
             let mut plan = [CRsEmptyVictim::default(); SIFT_FSM_RECYCLE_PLAN_MAX];
             let cap = left.min(SIFT_FSM_RECYCLE_PLAN_MAX as u32);
-            let mut batch_got = 0u32;
             let (nplan, _) = run_plan(c, |rel, hw, out_n, out_sc, eb| {
                 sift_rs_fsm_plan_empty_slabs(
                     rel,
@@ -116,26 +168,11 @@ pub unsafe fn sift_fsm_recycle_slabs_batch(c: *mut c_void, limit: u32, truncatin
                 }
                 break;
             }
-            for i in 0..nplan {
-                let (rel, _, _, _) = ctx_info(c.cast());
-                let got = pg_call_res(rel.cast(), || {
-                    exec_empty_victim_rs(c.cast(), &plan[i as usize], truncating)
-                });
-                if got == u32::MAX {
-                    return returned.wrapping_add(batch_got);
-                }
-                sift_fsm_recycle_counters
-                    .slabs_recycled
-                    .fetch_add(1, Ordering::Relaxed);
-                sift_fsm_recycle_counters
-                    .pages_recycled
-                    .fetch_add(u64::from(got), Ordering::Relaxed);
-                batch_got = batch_got.wrapping_add(got);
-                if plan[i as usize].lone_host {
-                    sift_rs_fsm_patch_plan_prev(&mut plan[..nplan as usize], i);
-                }
-            }
+            let (batch_got, aborted) = exec_empty_plan(c, &mut plan[..nplan as usize], truncating);
             returned = returned.wrapping_add(batch_got);
+            if aborted {
+                return returned;
+            }
             if nplan < cap {
                 if truncating && relocate_empty_chain_host(c) {
                     continue;
@@ -151,29 +188,18 @@ pub(crate) unsafe fn sift_fsm_trim_slab_suffixes(c: *mut c_void, limit: u32) -> 
     unsafe {
         let mut plan = [CRsSuffixVictim::default(); SIFT_FSM_SUFFIX_PLAN_MAX];
         let cap = limit.min(SIFT_FSM_SUFFIX_PLAN_MAX as u32);
-        let mut returned = 0u32;
         let (nplan, _) = run_plan(c, |rel, hw, out_n, out_sc, eb| {
             sift_rs_fsm_plan_suffix_trims(rel, hw, plan.as_mut_ptr(), cap, out_n, out_sc, eb)
         });
-        for i in 0..nplan {
-            let (rel, _, _, _) = ctx_info(c.cast());
-            let got = pg_call_res(rel.cast(), || {
-                exec_suffix_victim_rs(c.cast(), &plan[i as usize])
-            });
-            if got > 0 {
-                sift_fsm_recycle_counters
-                    .suffix_blocks_recycled
-                    .fetch_add(u64::from(got), Ordering::Relaxed);
-                sift_fsm_recycle_counters
-                    .pages_recycled
-                    .fetch_add(u64::from(got), Ordering::Relaxed);
-            }
-            returned = returned.wrapping_add(got);
-        }
-        returned
+        exec_suffix_plan(c, &plan[..nplan as usize])
     }
 }
-pub(crate) unsafe fn sift_fsm_rehome_sparse_lists(c: *mut c_void, max_pages: u32) -> u32 {
+unsafe fn sift_fsm_rehome_sparse_lists_inner(
+    c: *mut c_void,
+    max_pages: u32,
+    prefetched_floor: Option<Option<BlockNo>>,
+    out_parked: Option<&mut bool>,
+) -> u32 {
     unsafe {
         let mut moved = 0u32;
         let mut scanned = false;
@@ -181,15 +207,17 @@ pub(crate) unsafe fn sift_fsm_rehome_sparse_lists(c: *mut c_void, max_pages: u32
             sift_host_limit_get(c"fsm_sparse_scan".as_ptr(), SIFT_FSM_SPARSE_SCAN_MAX) as u32;
         let (rel, loc, hw, _) = ctx_info(c.cast());
         pg_result(rel.cast(), || {
-            sift_rs_fsm_rehome_sparse_lists(
+            sift_rs_fsm_rehome_sparse_lists_with_floor(
                 c,
                 rel.cast(),
                 loc,
                 hw,
                 max_pages,
                 scan_max,
+                prefetched_floor,
                 &mut moved,
                 &mut scanned,
+                out_parked,
             )
         });
         if scanned {
@@ -216,16 +244,47 @@ pub unsafe fn sift_fsm_recycle_and_trim_slabs(c: *mut CFsmCtx, limit: u32) -> u3
 }
 pub unsafe fn sift_fsm_reclaim_online_slabs(c: *mut c_void, limit: u32) -> u32 {
     unsafe {
-        let mut got = sift_fsm_recycle_and_trim_slabs(c.cast(), limit);
-        if got == 0 {
-            let (rel, _, _, keep_empty) = ctx_info(c.cast());
-            if !keep_empty {
-                let move_active = sift_fsm_meta_move_active(rel.cast());
-                if !move_active && sift_fsm_rehome_sparse_lists(c, 8) > 0 {
-                    got = sift_fsm_recycle_and_trim_slabs(c.cast(), limit);
-                }
+        let (rel, loc, hw, keep_empty) = ctx_info(c.cast());
+        if keep_empty || sift_fsm_meta_move_active(rel.cast()) {
+            return 0;
+        }
+        sift_fsm_ctx_exclusive(c.cast::<CFsmCtx>());
+        let empty_cap = limit.min(SIFT_FSM_RECYCLE_PLAN_MAX as u32);
+        let suffix_cap = limit.min(SIFT_FSM_SUFFIX_PLAN_MAX as u32);
+        let mut plan = pg_call_res(rel.cast(), || {
+            sift_rs_fsm_plan_online_reclaim(rel.cast(), loc, hw, empty_cap, suffix_cap)
+        });
+        note_dir_scan(plan.scanned);
+        if !plan.scanned {
+            return 0;
+        }
+        if !plan.empty.is_empty() {
+            let nplan = plan.empty.len() as u32;
+            let (mut empty_got, aborted) = exec_empty_plan(c, &mut plan.empty, false);
+            if aborted {
+                return empty_got;
+            }
+            if nplan == empty_cap && limit > empty_cap {
+                empty_got = empty_got
+                    .wrapping_add(sift_fsm_recycle_slabs_batch(c, limit - empty_cap, false));
+            }
+            return empty_got.wrapping_add(sift_fsm_trim_slab_suffixes(c, limit));
+        }
+        if !plan.suffix.is_empty() {
+            let suffix_got = exec_suffix_plan(c, &plan.suffix);
+            if suffix_got > 0 {
+                return suffix_got;
             }
         }
-        got
+        let mut sparse_parked = false;
+        let sparse_moved =
+            sift_fsm_rehome_sparse_lists_inner(c, 8, Some(plan.sparse_floor), Some(&mut sparse_parked));
+        if sparse_moved > 0 {
+            return sift_fsm_recycle_and_trim_slabs(c.cast(), limit);
+        }
+        if plan.root_lsn != 0 && (plan.sparse_floor.is_none() || sparse_parked) {
+            sift_rs_fsm_online_reclaim_neg_record(loc, plan.root_lsn, hw);
+        }
+        0
     }
 }

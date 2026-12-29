@@ -297,3 +297,201 @@ fn rehome_sparse_lists_bounds_list_next_under_lsn_churn() {
         "rehome_sparse_lists_bench: L={L} scan_max={SCAN_MAX} max_steady_list_next={max_steady} max_churn_list_next={max_churn}"
     );
 }
+
+#[test]
+fn online_reclaim_negative_cache_keying_and_invalidation() {
+    use sift_f2_fsm::slab_ops::OnlineReclaimNegativeCache;
+    use sift_f2_fsm::sweep::RelLocator;
+
+    let mut cache = OnlineReclaimNegativeCache::new();
+    let loc_a = RelLocator::new(1, 2, 10);
+    let loc_b = RelLocator::new(1, 2, 20);
+
+    // root_lsn == 0 is never cached and never hits.
+    cache.record_clean(loc_a, 0, 512);
+    assert!(!cache.is_clean(loc_a, 0, 512));
+
+    // Identical (loc, root_lsn, hw) with root_lsn != 0 hits.
+    cache.record_clean(loc_a, 1000, 512);
+    assert!(cache.is_clean(loc_a, 1000, 512));
+    assert!(!cache.is_clean(loc_b, 1000, 512));
+
+    // root_lsn change misses even if chain_stamp / meta_free_count would be unchanged.
+    assert!(!cache.is_clean(loc_a, 1001, 512));
+
+    // hw change misses.
+    assert!(!cache.is_clean(loc_a, 1000, 513));
+
+    // Updating same loc replaces its slot cleanly.
+    cache.record_clean(loc_a, 1001, 513);
+    assert!(!cache.is_clean(loc_a, 1000, 512));
+    assert!(cache.is_clean(loc_a, 1001, 513));
+
+    // forget(loc) clears only that relation.
+    cache.record_clean(loc_b, 2000, 1024);
+    cache.forget(loc_a);
+    assert!(!cache.is_clean(loc_a, 1001, 513));
+    assert!(cache.is_clean(loc_b, 2000, 1024));
+}
+
+#[test]
+fn online_reclaim_coalesced_scan_drops_chain_reads_from_3x_to_1x_and_0x() {
+    use core::cell::Cell;
+    use sift_alloc::{BudgetClass, MemPressure};
+    use sift_f2_fsm::slab_ops::{OnlineReclaimNegativeCache, plan_online_reclaim_coalesced};
+    use sift_f2_fsm::slab_reclaim::{plan_empty_slabs, plan_suffix_trims};
+    use sift_f2_fsm::sweep::RelLocator;
+    use sift_host::{Host, RelHandle, SiftError, TrackerHandle};
+    use std::collections::HashMap;
+
+    struct CountingChainHost {
+        pages: HashMap<u32, [u8; BLCKSZ]>,
+        chain_reads: Cell<u32>,
+    }
+
+    impl Host for CountingChainHost {
+        fn interrupt_pending(&self) -> bool {
+            false
+        }
+        fn check_interrupts_slow(&self) -> Result<(), SiftError> {
+            Ok(())
+        }
+        fn mem_pressure(&self, _tracker: Option<TrackerHandle>, _force: bool) -> MemPressure {
+            MemPressure::Ok
+        }
+        fn mem_budget_bytes(&self, _class: BudgetClass, _a: i32, _b: i32) -> usize {
+            64 * 1024 * 1024
+        }
+        fn pin_heap(&self) {}
+        fn read_page(
+            &self,
+            _rel: RelHandle,
+            blk: u32,
+            dst: &mut [u8; BLCKSZ],
+        ) -> Result<(), SiftError> {
+            self.chain_reads.set(self.chain_reads.get() + 1);
+            let src = self
+                .pages
+                .get(&blk)
+                .ok_or_else(|| SiftError::invalid(format!("missing page {blk}")))?;
+            dst[..BLCKSZ].copy_from_slice(src);
+            Ok(())
+        }
+        fn hash_bytes_ext(&self, _data: &[u8], _seed: u64) -> u64 {
+            0
+        }
+        fn hash_u32_ext(&self, _val: u32, _seed: u64) -> u64 {
+            0
+        }
+        fn lz4_compress(&self, _src: &[u8], _dst: &mut [u8]) -> Result<usize, SiftError> {
+            Err(SiftError::invalid("unused"))
+        }
+        fn lz4_decompress(&self, _src: &[u8], _dst: &mut [u8]) -> Result<(), SiftError> {
+            Err(SiftError::invalid("unused"))
+        }
+        fn zstd_compress(
+            &self,
+            _src: &[u8],
+            _level: i32,
+            _dst: &mut [u8],
+        ) -> Result<usize, SiftError> {
+            Err(SiftError::invalid("unused"))
+        }
+        fn zstd_decompress(&self, _src: &[u8], _dst: &mut [u8]) -> Result<(), SiftError> {
+            Err(SiftError::invalid("unused"))
+        }
+        fn log(&self, _level: u8, _msg: &str) {}
+    }
+
+    // Build a root + 4 FSLB chain pages whose slabs are partially full (nothing reclaimable),
+    // but meta_free_count > reserve + min_trim so all 3 planners are eligible to scan.
+    let mut root = FsmRootPage::build_initial(BlockNo::new(2));
+    root.page_lsn = 500;
+    root.chain = 100;
+    let mut free_total = 0u32;
+    // Root slab 0: 8 blocks, block 2 already allocated by build_initial; mark 3..6 (4 used, 4 free).
+    for b in 3..6 {
+        slab_mark_allocated(&mut root.slabs[0], BlockNo::new(b)).expect("root alloc");
+    }
+    free_total += 4;
+    // Root slab 1 (kept): 32 blocks, 18 used, 14 free (nblocks < 64 so not suffix-trimmable).
+    let mut r1 = slab_init(BlockNo::new(16), 32).expect("root slab 1");
+    for b in 16..(16 + 18) {
+        slab_mark_allocated(&mut r1, BlockNo::new(b)).expect("root1 alloc");
+    }
+    root.slabs.push(r1);
+    free_total += 14;
+
+    let mut pages = HashMap::new();
+    let chain_starts = [100u32, 200, 300, 400];
+    for (idx, &start) in chain_starts.iter().enumerate() {
+        let mut s = slab_init(BlockNo::new(start), 32).expect("chain slab");
+        // Mark host block + 28 other blocks allocated (29 used, 3 free -> not empty, not sparse/trim).
+        for b in start..(start + 29) {
+            slab_mark_allocated(&mut s, BlockNo::new(b)).expect("chain alloc");
+        }
+        free_total += 3;
+        let cp = FsmChainPage {
+            chain: chain_starts.get(idx + 1).copied().unwrap_or(0),
+            slabs: vec![s],
+        };
+        let mut buf = [0u8; BLCKSZ];
+        cp.encode_into(&mut buf, true).expect("encode chain");
+        pages.insert(start, buf);
+    }
+    root.meta.meta_free_count = free_total; // 36 > reserve(16) + min_trim(8)
+
+    let host = CountingChainHost {
+        pages,
+        chain_reads: Cell::new(0),
+    };
+    let rel = RelHandle::null();
+    let loc = RelLocator::new(1, 2, 3);
+    let hw = 4096u32;
+
+    // Baseline uncoalesced: 3 independent SlabDirectory::load calls (empty + suffix + sparse).
+    host.chain_reads.set(0);
+    let d1 = SlabDirectory::load(&host, rel, &root, hw as usize).expect("d1");
+    let e_base = plan_empty_slabs(&d1, &root, BlockNo::new(hw), false, 64);
+    let d2 = SlabDirectory::load(&host, rel, &root, hw as usize).expect("d2");
+    let s_base = plan_suffix_trims(&d2, &root, BlockNo::new(hw), 32);
+    let d3 = SlabDirectory::load(&host, rel, &root, hw as usize).expect("d3");
+    let f_base = plan_sparse_repack_floor(&d3, &root);
+    let base_reads = host.chain_reads.get();
+    assert_eq!(base_reads, 12); // 3 * 4 chain pages
+    assert!(e_base.is_empty() && s_base.is_empty() && f_base.is_none());
+
+    // Coalesced call 1 (cold cache / changed root): exactly 1x chain walk (4 reads).
+    let mut neg_cache = OnlineReclaimNegativeCache::new();
+    host.chain_reads.set(0);
+    let p1 = plan_online_reclaim_coalesced(&host, rel, &root, loc, hw, 64, 32, &neg_cache)
+        .expect("p1");
+    let coalesced_cold_reads = host.chain_reads.get();
+    assert_eq!(coalesced_cold_reads, 4);
+    assert!(p1.scanned);
+    assert_eq!(p1.empty, e_base);
+    assert_eq!(p1.suffix, s_base);
+    assert_eq!(p1.sparse_floor, f_base);
+    neg_cache.record_clean(loc, p1.root_lsn, hw);
+
+    // Coalesced call 2 (unchanged root_lsn & hw): 0x chain reads!
+    host.chain_reads.set(0);
+    let p2 = plan_online_reclaim_coalesced(&host, rel, &root, loc, hw, 64, 32, &neg_cache)
+        .expect("p2");
+    let coalesced_warm_reads = host.chain_reads.get();
+    assert_eq!(coalesced_warm_reads, 0);
+    assert!(!p2.scanned);
+
+    // Coalesced call 3 (root_lsn advanced with identical chain_stamp/meta_free_count): 1x chain walk (4 reads).
+    root.page_lsn = 501;
+    host.chain_reads.set(0);
+    let p3 = plan_online_reclaim_coalesced(&host, rel, &root, loc, hw, 64, 32, &neg_cache)
+        .expect("p3");
+    let coalesced_changed_reads = host.chain_reads.get();
+    assert_eq!(coalesced_changed_reads, 4);
+    assert!(p3.scanned);
+
+    eprintln!(
+        "online_reclaim_coalesced_bench: chain_pages=4 baseline_reads={base_reads} coalesced_cold_reads={coalesced_cold_reads} coalesced_warm_reads={coalesced_warm_reads} coalesced_changed_reads={coalesced_changed_reads}"
+    );
+}

@@ -1,25 +1,21 @@
 use super::*;
 use core::ffi::c_void;
 use sift_pg_base::zero::FromZeros;
-pub(crate) fn day_entry_as_cube(
+pub(crate) fn day_entry_as_cube_direct(
     days: &SiftScopeDayTableC,
     de: &SiftScopeDayEntryC,
     cshape: SiftScopeShapeC,
-    leaf: &mut [SiftScopeLeafAggC; SIFT_SCOPE_MEAS_CAP as usize],
 ) -> SiftScopeCubeAccC {
     unsafe {
         let nm = usize::from(cshape.nmeas);
-        if nm > 0 {
-            ptr::copy_nonoverlapping(
-                days.meas.add((de.slot as usize) * nm),
-                leaf.as_mut_ptr(),
-                nm,
-            );
-        }
-        let mut acc = SiftScopeCubeAccC::default();
+        let mut acc: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let p = &raw mut acc;
         (*p).shape = cshape;
-        (*p).leaf = leaf.as_mut_ptr();
+        (*p).leaf = if nm > 0 {
+            days.meas.add((de.slot as usize) * nm)
+        } else {
+            ptr::null_mut()
+        };
         (*p).row_count = de.row_count;
         (*p).has_time = de.has_time;
         (*p).time_min = de.time_min;
@@ -29,6 +25,14 @@ pub(crate) fn day_entry_as_cube(
         (*p).time_max_cnt = u64::from(de.time_max_cnt);
         acc
     }
+}
+pub(crate) fn day_entry_as_cube(
+    days: &SiftScopeDayTableC,
+    de: &SiftScopeDayEntryC,
+    cshape: SiftScopeShapeC,
+    _leaf: &mut [SiftScopeLeafAggC; SIFT_SCOPE_MEAS_CAP as usize],
+) -> SiftScopeCubeAccC {
+    day_entry_as_cube_direct(days, de, cshape)
 }
 pub unsafe fn sift_rs_f2a_smonth_from_days(
     months: *mut SiftScopeMonthTableC,
@@ -45,8 +49,7 @@ pub unsafe fn sift_rs_f2a_smonth_from_days(
         };
         let dr = &*days;
         for de in sift_pg_base::guard::opt_slice(dr.e, dr.n.max(0) as usize) {
-            let mut leaf = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
-            let acc = day_entry_as_cube(dr, de, cshape, &mut leaf);
+            let acc = day_entry_as_cube_direct(dr, de, cshape);
             let mid = scope_month_of(sift_scope_day_start(de.day_id));
             sift_rs_f2a_smonth_merge_cube(months, cshape, mid, &acc, ptr::null())?;
         }
@@ -102,31 +105,14 @@ pub(crate) fn sday_write_cube_vec(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let de = &*t.e.add(idx as usize);
-        let nm = usize::from(t.shape.nmeas);
-        let mut leaf = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
-        if nm > 0 {
-            ptr::copy_nonoverlapping(t.meas.add((de.slot as usize) * nm), leaf.as_mut_ptr(), nm);
-        }
-        let mut acc: SiftScopeCubeAccC = FromZeros::new_zeroed();
-        let acc = {
-            let p = &raw mut acc;
-            (*p).shape = SiftScopeShapeC {
-                nmeas: t.shape.nmeas,
-                float_meas: t.shape.float_meas,
-                bin_meas: t.shape.bin_meas,
-                minmax: t.shape.minmax,
-                ..SiftScopeShapeC::default()
-            };
-            (*p).leaf = leaf.as_mut_ptr();
-            (*p).row_count = de.row_count;
-            (*p).has_time = de.has_time;
-            (*p).time_min = de.time_min;
-            (*p).time_max = de.time_max;
-            (*p).time_nn = u64::from(de.time_nn);
-            (*p).time_min_cnt = u64::from(de.time_min_cnt);
-            (*p).time_max_cnt = u64::from(de.time_max_cnt);
-            acc
+        let cshape = SiftScopeShapeC {
+            nmeas: t.shape.nmeas,
+            float_meas: t.shape.float_meas,
+            bin_meas: t.shape.bin_meas,
+            minmax: t.shape.minmax,
+            ..SiftScopeShapeC::default()
         };
+        let acc = day_entry_as_cube_direct(t, de, cshape);
         scube_write_ex_vec(out, &acc, ptr::null_mut(), SIFT_EXT_TOP2_MIN_ROWS)
     }
 }
@@ -156,6 +142,7 @@ pub(crate) fn dayblock_pack_month_vec(
 ) -> Result<(), sift_host::SiftError> {
     let mstart_day = sift_scope_day_of(sift_scope_month_start(month_id));
     let (mut dense_raw, mut mask) = (Vec::new(), 0u32);
+    let mut cb = Vec::with_capacity(256);
     for i in 0..nentries {
         let de = unsafe { &*dtr.e.add((start + i) as usize) };
         let d = de.day_id - mstart_day;
@@ -166,7 +153,7 @@ pub(crate) fn dayblock_pack_month_vec(
             ));
         }
         mask |= 1u32 << (d as u32);
-        let mut cb = Vec::new();
+        cb.clear();
         sday_write_cube_vec(dtr, start + i, &mut cb)?;
         put_var(&mut dense_raw, cb.len() as u64);
         dense_raw.extend_from_slice(&cb);

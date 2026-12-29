@@ -392,14 +392,23 @@ unsafe fn interleave_side(
                 ptr::copy_nonoverlapping(tix_src, (&raw mut og.tix).cast::<u8>(), 24);
                 og.key_lo[..kb].copy_from_slice(&it.lo[..kb]);
                 og.key_hi[..kb].copy_from_slice(&it.hi[..kb]);
+                let cache_rec = !h.mem.is_null() && {
+                    let budget = (*h.mem.cast::<CMemTracker>()).budget;
+                    sift_mem_used(h.mem.cast()) < (budget * 3) / 4
+                };
+                let (rec_out, res_out) = if cache_rec {
+                    (&raw mut og.rec, res)
+                } else {
+                    (ptr::null_mut(), ptr::null_mut())
+                };
                 og.remapped = sift_hybrid_remap_pass_granule(
                     hx,
                     c_int::from(it.p),
                     it.g,
                     &mut og.gd,
                     &mut og.tid_end,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
+                    rec_out,
+                    res_out,
                 );
                 if !og.remapped {
                     og.tid_end = *inp.tid_end.add(it.g as usize);

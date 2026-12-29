@@ -147,6 +147,33 @@ unsafe extern "C" fn cow_pr_key(arg: *mut c_void, pos: u32) -> i64 {
         crate::f2::cube::pair_ckpt_cow::sift_rs_f2a_cow_key_at(st.cast(), pos)
     }
 }
+#[inline]
+pub(crate) unsafe fn try_call_infallible_ordinal_at(
+    f: unsafe extern "C" fn(*mut u8, u64) -> u32,
+    arg: *mut u8,
+    pos: u64,
+) -> Option<u32> {
+    if (f as usize) == (cow_pr_ord as *const () as usize) {
+        Some(unsafe { cow_pr_ord(arg.cast(), pos) })
+    } else {
+        None
+    }
+}
+#[inline]
+pub(crate) unsafe fn try_call_infallible_key_at(
+    f: unsafe extern "C" fn(*mut u8, u32) -> i64,
+    arg: *mut u8,
+    pos: u32,
+) -> Option<i64> {
+    let addr = f as usize;
+    if addr == (cow_pr_key as *const () as usize) {
+        Some(unsafe { cow_pr_key(arg.cast(), pos) })
+    } else if addr == (pck2_pr_key as *const () as usize) {
+        Some(unsafe { pck2_pr_key(arg.cast(), pos) })
+    } else {
+        None
+    }
+}
 unsafe extern "C" fn cow_pr_range(arg: *mut c_void, lo: i64, hi: i64) -> bool {
     unsafe {
         let st = box_state(arg);

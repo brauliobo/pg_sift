@@ -12,12 +12,12 @@ pub unsafe fn sift_derived_list_decode(
 use crate::f2::consts::{SIFT_PAG_HAS_DISTINCT, SIFT_PAG_HAS_FLOAT, SIFT_PAG_HAS_MULTIKEY};
 use crate::f2::storage::abi::SiftPartBuf;
 use crate::f2::storage::abi::base::{
-    CColIn, CCrcSecInput, CDictEnc, CGranuleDesc, CPartBuf, CPartDict, pg_free,
+    CColIn, CCrcSecInput, CDictEnc, CGranuleDesc, CPartBuf, CPartDict, pg_alloc, pg_free,
     sift_f2d_part_buf_append_try,
 };
 use crate::f2::storage::abi::consts::{SIFT_GDESC_PREAGG_SKIP, SIFT_PMEAS_F4};
 use crate::f2::storage::abi::structs::CSiftHybridOutGran;
-use crate::f2::storage::common::{corrupt_err, invalid_err};
+use crate::f2::storage::common::{corrupt_err, invalid_err, oom_err};
 use crate::f2::storage::compact::hybrid::dict::CSiftHybridDictPlan;
 use crate::f2::storage::compact::hybrid::emit::CSiftHybridIn;
 use crate::f2::storage::compact::xform::ops::pg_dup_slice;
@@ -54,6 +54,65 @@ struct CDerivedListPartPrefix {
     dict: [CPartDict; 2],
     preagg: *mut CPreaggPart,
 }
+#[derive(Default)]
+struct DcodeFxHasher {
+    hash: u64,
+}
+
+impl DcodeFxHasher {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+
+    #[inline]
+    fn add(&mut self, word: u64) {
+        self.hash = (self.hash.rotate_left(5) ^ word).wrapping_mul(Self::K);
+    }
+}
+
+impl core::hash::Hasher for DcodeFxHasher {
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.hash
+    }
+
+    #[inline]
+    fn write(&mut self, mut bytes: &[u8]) {
+        while bytes.len() >= 8 {
+            let w = u64::from_ne_bytes([
+                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+            ]);
+            self.add(w);
+            bytes = &bytes[8..];
+        }
+        if bytes.len() >= 4 {
+            let w = u32::from_ne_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+            self.add(u64::from(w));
+            bytes = &bytes[4..];
+        }
+        if bytes.len() >= 2 {
+            let w = u16::from_ne_bytes([bytes[0], bytes[1]]);
+            self.add(u64::from(w));
+            bytes = &bytes[2..];
+        }
+        if let Some(&b) = bytes.first() {
+            self.add(u64::from(b));
+        }
+    }
+
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.add(i as u64);
+    }
+}
+
+#[inline]
+fn fx_hash_slice(bytes: &[u8]) -> usize {
+    use core::hash::Hasher;
+    let mut h = DcodeFxHasher::default();
+    h.write_usize(bytes.len());
+    h.write(bytes);
+    h.finish() as usize
+}
+
 pub(crate) unsafe fn sift_rs_hyb_encode_col_dcodes(
     dict: *const CDictEnc,
     sl: *const CColIn,
@@ -65,6 +124,21 @@ pub(crate) unsafe fn sift_rs_hyb_encode_col_dcodes(
             return Err(invalid_err("null encode_col_dcodes arg"));
         }
         let n = nv.max(0) as usize;
+        let out_buf = pg_alloc(
+            ptr::null_mut(),
+            n.max(1) * core::mem::size_of::<u32>(),
+            false,
+        )
+        .cast::<u32>();
+        if out_buf.is_null() {
+            return Err(oom_err());
+        }
+        let codes = opt_slice_mut(out_buf, n.max(1));
+        if n == 0 {
+            codes[0] = 0;
+            *out_ptr = out_buf;
+            return Ok(());
+        }
         let col = &*sl;
         let nulls = if col.isnull.is_null() {
             None
@@ -72,20 +146,75 @@ pub(crate) unsafe fn sift_rs_hyb_encode_col_dcodes(
             Some(opt_slice(col.isnull.cast::<u8>(), n))
         };
         let (ptrs, lens) = (opt_slice(col.s, n), opt_slice(col.slen, n));
-        let mut codes = vec![0u32; n.max(1)];
-        for r in 0..n {
-            if nulls.is_some_and(|m| m[r] != 0) {
-                codes[r] = 0;
-            } else {
+        let d = &*dict;
+        let nd = d.n as usize;
+        let mut last: Option<(&[u8], u32)> = None;
+        if nd > 0 && n >= nd && nd <= 65_536 {
+            type DcodeMap<'a> = std::collections::HashMap<
+                &'a [u8],
+                u32,
+                core::hash::BuildHasherDefault<DcodeFxHasher>,
+            >;
+            let (dps, dls) = (opt_slice(d.p, nd), opt_slice(d.len, nd));
+            let mut map = DcodeMap::with_capacity_and_hasher(nd, Default::default());
+            for i in 0..nd {
+                let s = opt_slice(dps[i].cast::<u8>(), dls[i] as usize);
+                map.insert(s, i as u32);
+            }
+            for r in 0..n {
+                if nulls.is_some_and(|m| m[r] != 0) {
+                    codes[r] = 0;
+                    continue;
+                }
+                let s = opt_slice(ptrs[r].cast::<u8>(), lens[r] as usize);
+                if let Some((ls, lc)) = last
+                    && ls == s
+                {
+                    codes[r] = lc;
+                    continue;
+                }
+                let Some(&code) = map.get(s) else {
+                    pg_free(out_buf);
+                    *out_ptr = ptr::null_mut();
+                    return Ok(());
+                };
+                last = Some((s, code));
+                codes[r] = code;
+            }
+        } else {
+            let mut dm_cache: [Option<(&[u8], u32)>; 64] = [None; 64];
+            for r in 0..n {
+                if nulls.is_some_and(|m| m[r] != 0) {
+                    codes[r] = 0;
+                    continue;
+                }
+                let s = opt_slice(ptrs[r].cast::<u8>(), lens[r] as usize);
+                if let Some((ls, lc)) = last
+                    && ls == s
+                {
+                    codes[r] = lc;
+                    continue;
+                }
+                let slot = fx_hash_slice(s) & 63;
+                if let Some((cs, cc)) = dm_cache[slot]
+                    && cs == s
+                {
+                    last = Some((s, cc));
+                    codes[r] = cc;
+                    continue;
+                }
                 let code = sift_dict_find(dict.cast(), ptrs[r], lens[r]);
                 if code == u32::MAX {
+                    pg_free(out_buf);
                     *out_ptr = ptr::null_mut();
                     return Ok(());
                 }
+                dm_cache[slot] = Some((s, code));
+                last = Some((s, code));
                 codes[r] = code;
             }
         }
-        *out_ptr = pg_dup_slice(&codes)?;
+        *out_ptr = out_buf;
         Ok(())
     }
 }

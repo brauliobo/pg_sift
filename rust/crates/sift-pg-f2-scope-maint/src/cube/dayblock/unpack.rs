@@ -760,9 +760,15 @@ pub unsafe fn sift_rs_f2a_scube_merge_leaves(
     src_in: *const SiftScopeCubeAccC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut wide = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
+        let mut wide =
+            core::mem::MaybeUninit::<[SiftScopeLeafAggC; SIFT_SCOPE_MEAS_CAP as usize]>::uninit();
         let mut tmp = SiftScopeCubeAccC::default();
-        let src = sift_scube_align_leaves(dst, src_in, &raw mut tmp, wide.as_mut_ptr());
+        let src = sift_scube_align_leaves(
+            dst,
+            src_in,
+            &raw mut tmp,
+            wide.as_mut_ptr().cast::<SiftScopeLeafAggC>(),
+        );
         let (dr, sr) = (&mut *dst, &*src);
         let s = dr.shape;
         if s.nmeas != sr.shape.nmeas

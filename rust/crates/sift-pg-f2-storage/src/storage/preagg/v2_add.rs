@@ -233,6 +233,63 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
             for k in 0..nc {
                 used_all += build_cube_bytes(bld, k) + u64::from(bld.plan.cube[k].nsketches) * 8;
             }
+            struct HoistedBorrowGuard {
+                plan: *const sift_abi::handles::Plan,
+                active: bool,
+            }
+            impl Drop for HoistedBorrowGuard {
+                fn drop(&mut self) {
+                    if self.active {
+                        let _ = sift_pg_base::guard::host_out(false, |output, eb| {
+                            // SAFETY: Clearing the hoisted granule borrow only reads `self.plan`.
+                            unsafe {
+                                sift_r3_preagg_v2_cube_granule_try(
+                                    ptr::null(),
+                                    ptr::null(),
+                                    ptr::null(),
+                                    0,
+                                    0,
+                                    ptr::null(),
+                                    ptr::null(),
+                                    self.plan,
+                                    ptr::null_mut(),
+                                    ptr::null_mut(),
+                                    ptr::null_mut(),
+                                    ptr::null_mut(),
+                                    ptr::null_mut(),
+                                    output,
+                                    eb,
+                                )
+                            }
+                        });
+                    }
+                }
+            }
+            let mut _hoist_guard = HoistedBorrowGuard {
+                plan: (&raw const bld.plan).cast(),
+                active: false,
+            };
+            if nc > 1 {
+                _hoist_guard.active = sift_pg_base::guard::host_out(false, |output, eb| {
+                    sift_r3_preagg_v2_cube_granule_try(
+                        ptr::null(),
+                        ptr::null(),
+                        cols,
+                        bld.plan.ncols,
+                        nrows,
+                        dicts,
+                        selected,
+                        (&raw const bld.plan).cast(),
+                        bld.budget,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        output,
+                        eb,
+                    )
+                })?;
+            }
             for k in 0..nc {
                 let mut cells = SiftPartBuf {
                     data: ptr::null_mut(),

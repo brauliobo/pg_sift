@@ -1,6 +1,8 @@
 use crate::c::CAbiHost;
+use crate::manifest::fsm::slab_sweep::{CRsRelLocator, with_online_reclaim_neg};
 use crate::manifest::{
-    CSiftExtent, CSiftFsmSlabTableHdr, in_slice, page_mut, page_ref, require_rel, write_out_slice,
+    CSiftExtent, CSiftFsmSlabTableHdr, in_slice, page_mut, page_ref, req_ref, require_rel,
+    write_out_slice,
 };
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -9,6 +11,7 @@ use sift_f2_fsm::slab::{
     SlabDirectory, meta_reserve, slab_dir_choose_take, slab_first_free, slab_free_class,
     slab_table_find, slab_take_window,
 };
+use sift_f2_fsm::slab_ops::plan_online_reclaim_coalesced;
 use sift_f2_fsm::slab_reclaim::{plan_empty_slabs, plan_host_move, plan_suffix_trims};
 use sift_f2_fsm::struct_queue::{
     StructQueueDrainDecision, append_entries_to_page_buf, evaluate_struct_head_drain,
@@ -262,6 +265,68 @@ pub(crate) unsafe fn sift_rs_fsm_plan_suffix_trims(
         )
     }
 }
+#[derive(Default)]
+pub(crate) struct RsOnlineReclaimPlan {
+    pub empty: Vec<CRsEmptyVictim>,
+    pub suffix: Vec<CRsSuffixVictim>,
+    pub sparse_floor: Option<BlockNo>,
+    pub root_lsn: u64,
+    pub scanned: bool,
+}
+
+pub(crate) unsafe fn sift_rs_fsm_plan_online_reclaim(
+    rel: *mut HostRel,
+    loc: *const CRsRelLocator,
+    hw: u32,
+    empty_cap: u32,
+    suffix_cap: u32,
+) -> Result<RsOnlineReclaimPlan, SiftError> {
+    let rel_h = require_rel(rel, "sift_rs_fsm_plan_online_reclaim")?;
+    let rel_loc = (*unsafe { req_ref(loc, "sift_rs_fsm_plan_online_reclaim")? }).into();
+    let eng: FsmEngine<'static, CAbiHost, NoopLifecycle> = FsmEngine::new(&CAbiHost, rel_h);
+    let root = eng.read_root()?;
+    let plan = with_online_reclaim_neg(|neg| {
+        plan_online_reclaim_coalesced(
+            &CAbiHost,
+            rel_h,
+            &root,
+            rel_loc,
+            hw,
+            empty_cap as usize,
+            suffix_cap as usize,
+            neg,
+        )
+    })?;
+    Ok(RsOnlineReclaimPlan {
+        empty: plan
+            .empty
+            .into_iter()
+            .map(|v| CRsEmptyVictim {
+                start: v.start.as_u32(),
+                nblocks: v.nblocks,
+                owner_blk: v.owner_blk.as_u32(),
+                prev_blk: v.prev_blk.as_u32(),
+                lone_host: v.lone_host,
+                nslabs_after: v.nslabs_after,
+            })
+            .collect(),
+        suffix: plan
+            .suffix
+            .into_iter()
+            .map(|v| CRsSuffixVictim {
+                start: v.start.as_u32(),
+                old_nblocks: v.old_nblocks,
+                keep: v.keep,
+                owner_blk: v.owner_blk.as_u32(),
+                nslabs: v.nslabs,
+            })
+            .collect(),
+        sparse_floor: plan.sparse_floor,
+        root_lsn: plan.root_lsn,
+        scanned: plan.scanned,
+    })
+}
+
 pub(crate) unsafe fn sift_rs_fsm_plan_host_move(
     rel: *mut HostRel,
     max_pages: u32,

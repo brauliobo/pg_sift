@@ -3,20 +3,21 @@
 //! (`src/core/f2/fsm/{slab_reclaim.c,slab.c,chain.c,fsm.c}`).
 
 use sift_f2_wire::page::{BLCKSZ, SIFT_FSM_BLKNO};
-use sift_host::{BlockNo, SiftError};
+use sift_host::{BlockNo, Host, RelHandle, SiftError};
 
 use crate::pages::{FsmChainPage, FsmRootPage};
 use crate::slab::{
-    meta_reserve, slab_all_free, slab_first_free, slab_flip_checked, slab_table_find,
-    slab_used_count, slab_used_prefix,
+    SlabDirectory, meta_reserve, slab_all_free, slab_first_free, slab_flip_checked,
+    slab_table_find, slab_used_count, slab_used_prefix,
 };
 use crate::slab_reclaim::{
-    EmptySlabVictim, HostMovePlan, SuffixTrimVictim, build_relocated_chain_page,
+    EmptySlabVictim, HostMovePlan, SuffixTrimVictim, build_relocated_chain_page, plan_empty_slabs,
+    plan_sparse_repack_floor, plan_suffix_trims,
 };
 use crate::sweep::RelLocator;
 use crate::wire::{
-    SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_META_GROW_RESERVE,
-    SIFT_FSM_META_RESERVE, SIFT_FSM_REHOME_SLACK, SiftFsmSlab,
+    SIFT_FSM_CLASS_QUEUE, SIFT_FSM_CLASS_STRUCT_Q, SIFT_FSM_KEEP_SLABS, SIFT_FSM_META_GROW_RESERVE,
+    SIFT_FSM_META_RESERVE, SIFT_FSM_REHOME_SLACK, SIFT_TAIL_SHRINK_MIN_BLOCKS, SiftFsmSlab,
 };
 
 const INVALID_BLK: u32 = BlockNo::INVALID.as_u32();
@@ -827,4 +828,148 @@ impl MetaPoolDryTable {
     pub fn set_dry(&mut self, loc: RelLocator, dry: bool) {
         self.entry_mut(loc).dry = dry;
     }
+}
+
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+struct OnlineReclaimNegativeSlot {
+    locator: RelLocator,
+    root_lsn: u64,
+    hw: u32,
+    valid: bool,
+}
+
+/// Fixed 16-slot clock cache of negative online slab-reclaim scans keyed by
+/// `(RelLocator, root_lsn, hw)`.
+#[derive(Clone, Debug)]
+pub struct OnlineReclaimNegativeCache {
+    slots: [OnlineReclaimNegativeSlot; 16],
+    clock: usize,
+}
+
+impl Default for OnlineReclaimNegativeCache {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl OnlineReclaimNegativeCache {
+    pub const fn new() -> Self {
+        Self {
+            slots: [OnlineReclaimNegativeSlot {
+                locator: RelLocator {
+                    spc_oid: 0,
+                    db_oid: 0,
+                    rel_number: 0,
+                },
+                root_lsn: 0,
+                hw: 0,
+                valid: false,
+            }; 16],
+            clock: 0,
+        }
+    }
+
+    pub fn is_clean(&self, loc: RelLocator, root_lsn: u64, hw: u32) -> bool {
+        if root_lsn == 0 {
+            return false;
+        }
+        self.slots
+            .iter()
+            .any(|s| s.valid && s.locator == loc && s.root_lsn == root_lsn && s.hw == hw)
+    }
+
+    pub fn record_clean(&mut self, loc: RelLocator, root_lsn: u64, hw: u32) {
+        if root_lsn == 0 {
+            return;
+        }
+        for s in &mut self.slots {
+            if s.valid && s.locator == loc {
+                s.root_lsn = root_lsn;
+                s.hw = hw;
+                return;
+            }
+        }
+        let idx = self.clock % self.slots.len();
+        self.clock = self.clock.wrapping_add(1);
+        self.slots[idx] = OnlineReclaimNegativeSlot {
+            locator: loc,
+            root_lsn,
+            hw,
+            valid: true,
+        };
+    }
+
+    pub fn forget(&mut self, loc: RelLocator) {
+        for s in &mut self.slots {
+            if s.valid && s.locator == loc {
+                s.valid = false;
+            }
+        }
+    }
+}
+
+/// Coalesced single-pass plan for online slab reclamation (`empty`, `suffix`, `sparse_floor`).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct OnlineReclaimPlan {
+    pub empty: Vec<EmptySlabVictim>,
+    pub suffix: Vec<SuffixTrimVictim>,
+    pub sparse_floor: Option<BlockNo>,
+    pub root_lsn: u64,
+    pub scanned: bool,
+}
+
+/// Plans online empty-slab drops, suffix trims, and sparse repack floor with at most
+/// one `SlabDirectory::load` (0 scans on negative-cache hit or below-reserve root).
+#[allow(clippy::too_many_arguments)]
+pub fn plan_online_reclaim_coalesced<H: Host>(
+    host: &H,
+    rel: RelHandle,
+    root: &FsmRootPage,
+    loc: RelLocator,
+    hw: u32,
+    empty_cap: usize,
+    suffix_cap: usize,
+    neg_cache: &OnlineReclaimNegativeCache,
+) -> Result<OnlineReclaimPlan, SiftError> {
+    let root_lsn = root.page_lsn;
+    let root_nslabs = root.slabs.len() as u32;
+    if neg_cache.is_clean(loc, root_lsn, hw)
+        || root.meta.meta_free_count <= meta_reserve(root_nslabs)
+        || (root.chain == 0 && root_nslabs <= 1)
+    {
+        return Ok(OnlineReclaimPlan {
+            empty: Vec::new(),
+            suffix: Vec::new(),
+            sparse_floor: None,
+            root_lsn,
+            scanned: false,
+        });
+    }
+    let dir = SlabDirectory::load(host, rel, root, (hw as usize).max(16))?;
+    let empty = if empty_cap > 0 && (root.chain != 0 || root_nslabs > SIFT_FSM_KEEP_SLABS) {
+        plan_empty_slabs(&dir, root, BlockNo::new(hw), false, empty_cap)
+    } else {
+        Vec::new()
+    };
+    let suffix = if suffix_cap > 0
+        && (root.chain != 0 || root_nslabs > 1)
+        && u64::from(root.meta.meta_free_count)
+            >= u64::from(meta_reserve(root_nslabs)) + SIFT_TAIL_SHRINK_MIN_BLOCKS
+    {
+        plan_suffix_trims(&dir, root, BlockNo::new(hw), suffix_cap)
+    } else {
+        Vec::new()
+    };
+    let sparse_floor = if root.chain != 0 || root_nslabs > SIFT_FSM_KEEP_SLABS {
+        plan_sparse_repack_floor(&dir, root)
+    } else {
+        None
+    };
+    Ok(OnlineReclaimPlan {
+        empty,
+        suffix,
+        sparse_floor,
+        root_lsn,
+        scanned: true,
+    })
 }

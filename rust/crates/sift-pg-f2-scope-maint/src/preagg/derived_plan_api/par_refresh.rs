@@ -31,7 +31,7 @@ use crate::preagg::derived::abi::{
     SiftDerivedSourcePart,
 };
 use crate::preagg::derived::budget::sift_derived_progress_carried;
-use crate::preagg::derived::dirty::sift_derived_split_bisect;
+use crate::preagg::derived::dirty::{sift_derived_range_has_dirty, sift_derived_split_bisect};
 use crate::preagg::derived::par::{
     sift_derived_order_ledger, sift_derived_par_outcome, sift_derived_par_scan_part,
     sift_derived_par_splits_ranges,
@@ -41,8 +41,10 @@ use crate::shared::{CDerivedListBuildView, CPreaggSplitOut};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::pg::PG_MAX_ALLOC_SIZE;
-use sift_f2_derived::parallel::{PartDisp, SiftDerivedRefreshScan};
+use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
+use sift_f2_derived::parallel::{
+    PartDisp, SiftDerivedRefreshScan, parallel_resume_allowed, single_part_preagg_by_range_ok,
+};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_result;
 pub(crate) unsafe fn derived_plan_from_sorted(
@@ -205,7 +207,7 @@ pub(crate) unsafe fn derived_parallel_refresh(
             || sift_derived_guard_in_parallel()
             || previous.is_null()
             || (*previous).n == 0
-            || dplan.cursor.granule > 0
+            || !parallel_resume_allowed(by_granule, dplan.cursor.granule)
             || (!lv.is_null() && (*lv).snapshot.is_null())
         {
             return false;
@@ -244,22 +246,47 @@ pub(crate) unsafe fn derived_parallel_refresh(
                 sift_derived_par_scan_part(&mut scan, pp, state.add(i as usize), defer_reasons);
             if act == SIFT_DSCAN_KEEP {
             } else if act == SIFT_DSCAN_SPLIT_DIRTY {
-                if derived_part_needs_repack(previous, (*pp).source.part.part_gen) {
-                    // Route only repacking parts to the serial post-parallel
-                    // leader pass instead of aborting parallelism for all clean
-                    // dirty parts.
-                    *state.add(i as usize) = SIFT_DPART_LINEAGE as u8;
+                let start_gran = if dplan.cursor.granule > 0
+                    && (*pp).source.part.part_gen == dplan.cursor.src_gen
+                    && dplan.cursor.granule < (*pp).source.part.ngranules
+                {
+                    dplan.cursor.granule
                 } else {
+                    0
+                };
+                if derived_part_needs_repack(previous, (*pp).source.part.part_gen) {
+                    if start_gran > 0 {
+                        ok = false;
+                    } else {
+                        // Route only repacking parts to the serial post-parallel
+                        // leader pass instead of aborting parallelism for all clean
+                        // dirty parts.
+                        *state.add(i as usize) = SIFT_DPART_LINEAGE as u8;
+                    }
+                } else {
+                    let mut split_ok = false;
                     pg_result(base_rel.cast(), || {
-                        sift_rs_derived_split_dirty_part(
+                        split_ok = sift_rs_derived_split_dirty_part(
                             base_rel.cast(),
                             pp.cast(),
                             i,
                             previous.cast(),
                             if !preagg.is_null() { sm.att_bloom } else { 0 },
+                            start_gran,
                             &mut split,
-                        )
+                        )?;
+                        Ok(())
                     });
+                    if !split_ok {
+                        ok = false;
+                    } else if start_gran > 0 {
+                        let prefix_stale = if !(*pp).dirty_bits.is_null() {
+                            sift_derived_range_has_dirty((*pp).dirty_bits, 0, start_gran)
+                        } else {
+                            true
+                        };
+                        scan.deferred_before |= prefix_stale;
+                    }
                 }
             } else if act == SIFT_DSCAN_SPLIT_ADD {
                 pg_global::result(|| {
@@ -294,6 +321,31 @@ pub(crate) unsafe fn derived_parallel_refresh(
                     nworkers,
                     build.cast(),
                 );
+            } else if split.ndirty == 1 {
+                let single_part = parts.add((*split.dirty).part_idx as usize);
+                if single_part_preagg_by_range_ok(
+                    by_granule,
+                    part_preagg,
+                    scan.ndirty_parts,
+                    split.ndirty,
+                    sm.has_lookup,
+                    sm.has_dict_leaves,
+                    (*single_part).patched,
+                    (*single_part).part.dv_blk != INVALID_BLOCK_NUMBER,
+                    (*single_part).part.ngranules,
+                ) {
+                    sift_maint_stage(phase, 0, scan.total_dirty as u64);
+                    ran = sift_derived_parallel_build(
+                        heap,
+                        index,
+                        base,
+                        ptr::null(),
+                        single_part,
+                        1,
+                        spec,
+                        build.cast(),
+                    );
+                }
             }
         } else if ok && !can_range_split && scan.ndirty_parts >= 2 {
             sift_maint_stage(phase, 0, scan.total_dirty as u64);

@@ -18,10 +18,45 @@ use sift_f2_preagg::wire::{
     PreaggGroupHdr, PreaggSketchSpec, SIFT_PCUBE_ELEM_ENUM, WireLayout,
 };
 
+struct HoistedGranule {
+    cols_ptr: *const SiftColIn,
+    dicts_ptr: *const *const SiftDictEnc,
+    ncols: usize,
+    nrows: usize,
+    active: bool,
+    cols: Vec<FoldCol<'static>>,
+    dicts: Vec<Option<BorrowedDict<'static>>>,
+}
+
+impl HoistedGranule {
+    const fn new() -> Self {
+        Self {
+            cols_ptr: ptr::null(),
+            dicts_ptr: ptr::null(),
+            ncols: 0,
+            nrows: 0,
+            active: false,
+            cols: Vec::new(),
+            dicts: Vec::new(),
+        }
+    }
+
+    fn clear(&mut self) {
+        self.active = false;
+        self.cols_ptr = ptr::null();
+        self.dicts_ptr = ptr::null();
+        self.ncols = 0;
+        self.nrows = 0;
+        self.cols.clear();
+        self.dicts.clear();
+    }
+}
+
 struct FoldScratch {
     acc: Option<GranFoldAcc>,
     cells: Vec<u8>,
     dist: Vec<u8>,
+    hoisted: HoistedGranule,
 }
 
 impl FoldScratch {
@@ -30,12 +65,38 @@ impl FoldScratch {
             acc: None,
             cells: Vec::new(),
             dist: Vec::new(),
+            hoisted: HoistedGranule::new(),
         }
     }
 }
 
 thread_local! {
     static FOLD_SCRATCH: RefCell<FoldScratch> = const { RefCell::new(FoldScratch::new()) };
+}
+
+#[inline]
+fn mark_c_cube_needs(
+    cd: &SiftPreaggCubeDesc,
+    sketches: &[SiftPreaggSketchSpec],
+    ncols: usize,
+    need_dict_entries: &mut [bool],
+    need_str_vals: &mut [bool],
+) {
+    if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
+        let leaf = usize::from(cd.enum_leaf);
+        if leaf < ncols {
+            need_dict_entries[leaf] = true;
+        }
+    }
+    for sp in sketches {
+        if sp.kind == SIFT_PSK_HLL_BYTES {
+            let leaf = usize::from(sp.leaf);
+            if leaf < ncols {
+                need_dict_entries[leaf] = true;
+                need_str_vals[leaf] = true;
+            }
+        }
+    }
 }
 
 #[inline]
@@ -263,6 +324,46 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        if cd.is_null() {
+            *probes_out = 0;
+            if cols.is_null() {
+                FOLD_SCRATCH.with(|cell| cell.borrow_mut().hoisted.clear());
+                *ok_out = true;
+                return Ok(());
+            }
+            let nc = ncols.max(0) as usize;
+            let nr = nrows.max(0) as usize;
+            let plan_ncubes = plan.ncubes.max(0) as usize;
+            let mut need_dict_entries = vec![false; nc];
+            let mut need_str_vals = vec![false; nc];
+            for k in 0..plan_ncubes {
+                let cd_k = &plan.cube[k];
+                let nsk = usize::from(cd_k.nsketches);
+                mark_c_cube_needs(
+                    cd_k,
+                    &plan.sketches[k][..nsk],
+                    nc,
+                    &mut need_dict_entries,
+                    &mut need_str_vals,
+                );
+            }
+            let cols_r: Vec<FoldCol<'static>> =
+                borrow_cols_filtered(cols, nc, nr, &need_str_vals);
+            let dict_storage: Vec<Option<BorrowedDict<'static>>> =
+                borrow_dicts_filtered(opt_slice(dicts, nc), nc, &need_dict_entries);
+            FOLD_SCRATCH.with(|cell| {
+                let mut sc = cell.borrow_mut();
+                sc.hoisted.cols_ptr = cols;
+                sc.hoisted.dicts_ptr = dicts;
+                sc.hoisted.ncols = nc;
+                sc.hoisted.nrows = nr;
+                sc.hoisted.cols = cols_r;
+                sc.hoisted.dicts = dict_storage;
+                sc.hoisted.active = true;
+            });
+            *ok_out = true;
+            return Ok(());
+        }
         let cd_r = *cd;
         let nr = nrows.max(0) as usize;
         let sel_opt = (!selected.is_null()).then(|| opt_slice(selected, nr));
@@ -291,7 +392,7 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
             *ok_out = true;
             return Ok(());
         }
-        let (sk_r, cols_r, dict_storage, opts, unfolded, slack, dist_base) = {
+        let (sk_r, reused_hoisted, cols_r, dict_storage, opts, unfolded, slack, dist_base) = {
             let (plan_ref, bud_ref) = (plan, &*budget);
             let nc = ncols.max(0) as usize;
             let nsk = usize::from(cd_r.nsketches);
@@ -324,15 +425,43 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
                 keep_rollup,
                 nan_next: nn,
             };
-            let mut need_dict_entries = vec![false; nc];
-            let mut need_str_vals = vec![false; nc];
-            mark_cube_needs(&cd_r, &sk_r, nc, &mut need_dict_entries, &mut need_str_vals);
-            let cols_r = borrow_cols_filtered(cols, nc, nr, &need_str_vals);
-            let dict_storage =
-                borrow_dicts_filtered(opt_slice(dicts, nc), nc, &need_dict_entries);
+            let hoisted_take = FOLD_SCRATCH.with(|cell| {
+                let mut sc = cell.borrow_mut();
+                let h = &mut sc.hoisted;
+                if h.active
+                    && h.cols_ptr == cols
+                    && h.dicts_ptr == dicts
+                    && h.ncols == nc
+                    && h.nrows == nr
+                {
+                    Some((core::mem::take(&mut h.cols), core::mem::take(&mut h.dicts)))
+                } else {
+                    None
+                }
+            });
+            let (reused_hoisted, cols_r, dict_storage) = match hoisted_take {
+                Some((c, d)) => (true, c, d),
+                None => {
+                    let mut need_dict_entries = vec![false; nc];
+                    let mut need_str_vals = vec![false; nc];
+                    mark_cube_needs(
+                        &cd_r,
+                        &sk_r,
+                        nc,
+                        &mut need_dict_entries,
+                        &mut need_str_vals,
+                    );
+                    (
+                        false,
+                        borrow_cols_filtered(cols, nc, nr, &need_str_vals),
+                        borrow_dicts_filtered(opt_slice(dicts, nc), nc, &need_dict_entries),
+                    )
+                }
+            };
             let dist_base = (*dist).len as u32;
             (
                 sk_r,
+                reused_hoisted,
                 cols_r,
                 dict_storage,
                 opts,
@@ -373,8 +502,14 @@ pub unsafe fn sift_rs_preagg_v2_cube_granule(
             dist_base,
             &mut probes,
         );
+        drop(dict_views);
         FOLD_SCRATCH.with(|cell| {
-            cell.borrow_mut().acc = Some(acc);
+            let mut sc = cell.borrow_mut();
+            sc.acc = Some(acc);
+            if reused_hoisted && sc.hoisted.active {
+                sc.hoisted.cols = cols_r;
+                sc.hoisted.dicts = dict_storage;
+            }
         });
         (*budget).unfolded = unfolded_mut;
         *probes_out = probes;

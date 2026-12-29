@@ -348,7 +348,6 @@ pub(super) unsafe fn build_parts_cb(
             && !previous.is_null()
             && (*previous).n > 0
             && dplan.dirty_parts > 0
-            && cursor.granule == 0
             && (n as u64) <= (*build).budget / 8 / (size_of::<SiftDerivedSourcePart>() as u64)
             && derived_parallel_refresh(
                 heap,
