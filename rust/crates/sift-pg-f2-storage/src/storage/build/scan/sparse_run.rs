@@ -194,9 +194,14 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
             let nc_sch = (*d.schema).ncols.max(0) as usize;
             let mut leaf_vec: Vec<c_int> = opt_slice(leaves, nleaves as usize).to_vec();
             let mut full_decode = false;
-            if d.has_cdi {
-                let gm = sift_cdi_map_granule((*d.pp).cd_map.cast(), d.g);
-                if !gm.is_null() {
+            let gm = if d.has_cdi {
+                sift_cdi_map_granule((*d.pp).cd_map.cast(), d.g)
+            } else {
+                ptr::null()
+            };
+            if !gm.is_null() {
+                let has_children = (0..nc_sch).any(|c| (*(*d.schema).cols.add(c)).parent >= 0);
+                if has_children {
                     let mut parent = ptr::null_mut();
                     sift_rs_cdi_schema_parent(&*d.schema, d.gcx, &mut parent)?;
                     let mut extra = vec![0i32; nc_sch];
@@ -264,6 +269,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
             }
             let info = CScanPgInfo::load(d.s);
             let mut any_decoded = false;
+            let mut decoded_bloom = 0u64;
             for &leaf in &leaf_vec {
                 if leaf < 0 {
                     continue;
@@ -304,6 +310,8 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                         sift_scan_pg_gran_stat(d.s, GSTAT_BYTES_DEC, bdec);
                     }
                     any_decoded = true;
+                    decoded_bloom |=
+                        crate::manifest::col_delta::cd_att_bit((leaf + 1) as i16);
                 } else if mop.b1 && (*d.views.add(lu)).xpay.is_null() {
                     let mut dop = CScanOp {
                         schema: d.schema,
@@ -320,7 +328,10 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                     pg_op(40, &mut dop)?;
                 }
             }
-            if any_decoded && d.has_cdi {
+            if any_decoded
+                && !gm.is_null()
+                && (full_decode || ((*gm).attnum_bloom & decoded_bloom) != 0)
+            {
                 let _ = sift_cdi_map_patch(
                     (*d.pp).cd_map.cast(),
                     d.schema,
@@ -529,6 +540,7 @@ pub(crate) unsafe fn emit_deferred_batch(
         p3: sink_maybe.cast(),
         p4: (&raw mut dctx).cast(),
         n,
+        b0: has_cdi,
         ..Default::default()
     };
     pg_op(43, &mut op)

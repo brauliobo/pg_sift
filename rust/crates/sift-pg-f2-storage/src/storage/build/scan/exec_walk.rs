@@ -423,7 +423,7 @@ pub(crate) unsafe fn scan_slab_impl(
                 maybe,
                 part: ptr::null(),
                 n: rbn as c_int,
-                _pad0: 0,
+                batch_flags: 0,
                 _tail: [0; 4],
             };
             super::op_dispatch_ops::scan_call_sink(s, &raw mut batch)?;

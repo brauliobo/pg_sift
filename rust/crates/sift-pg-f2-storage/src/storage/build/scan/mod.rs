@@ -162,7 +162,7 @@ pub(crate) unsafe fn scan_sink_bitmap_impl(
             maybe: maybe.as_ptr(),
             part: info.part,
             n,
-            _pad0: 0,
+            batch_flags: 0,
             _tail: [0; 4],
         };
         op_dispatch_ops::scan_call_sink(s, &raw mut batch)

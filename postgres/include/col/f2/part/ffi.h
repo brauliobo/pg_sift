@@ -637,6 +637,7 @@ typedef struct SiftF2Batch
 	const uint64 *maybe;		/* the rows a predicate could not decide on the stored values (a value the leaf could not hold: a NaN): neither live nor dead; always empty for sift_f2_scan_sink */
 	const SiftPartDesc *part;	/* the part the rows are of; NULL for the slab of a partition */
 	int			n;
+	uint32		batch_flags;	/* SIFT_BATCH_HAS_COL_DELTA (1 << 0) when granule has col_delta patches */
 	SiftF2BatchLoadLeaves load_leaves;	/* optional: demand-load deferred sink leaves for surviving rows */
 	SiftF2BatchLoadElems load_elems;	/* optional: demand-load element leaf for matching elements only */
 	SiftF2BatchLeafZone leaf_zone;		/* optional: per-granule unpatched, exception-free zone for leaf */

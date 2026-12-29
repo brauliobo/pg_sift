@@ -11,7 +11,7 @@ pub struct CF2Batch {
     pub maybe: *const u64,
     pub part: *const sift_pg_base::abi::sift_types::CSiftPartDesc,
     pub n: c_int,
-    pub _pad0: u32,
+    pub batch_flags: u32,
     pub load_leaves: *const c_void,
     pub load_elems: *const c_void,
     pub leaf_zone: *const c_void,

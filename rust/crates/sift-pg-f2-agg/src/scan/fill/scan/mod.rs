@@ -210,9 +210,15 @@ pub unsafe extern "C" fn sift_f2_agg_batch_visible(
     b: *const F2ScanBatch,
 ) -> bool {
     unsafe {
-        (*s).vet.heap.is_null()
-            || (*s).all_visible
-            || (!(*b).part.is_null() && (*b).part == (*s).visible_part)
+        if (*s).vet.heap.is_null() {
+            return true;
+        }
+        if !b.is_null()
+            && ((*b).batch_flags & super::abi::SIFT_BATCH_HAS_COL_DELTA) != 0
+        {
+            return false;
+        }
+        (*s).all_visible || (!(*b).part.is_null() && (*b).part == (*s).visible_part)
     }
 }
 pub(crate) unsafe fn part_visible(s: *mut CAggScan, d: *const c_void) -> bool {

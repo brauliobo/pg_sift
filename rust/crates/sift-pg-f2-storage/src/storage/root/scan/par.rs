@@ -3,9 +3,9 @@ use crate::f2::storage::source_root::sift_f2rs_par_part_flags;
 use crate::guard::run_ffi;
 use crate::storage::root::scan::prims::{
     sift_f2s3_par_morsel_begin_try, sift_f2s3_par_morsel_run_try, sift_f2s3_par_morsel_set_cdview,
-    sift_f2s3_par_morsel_set_view, sift_f2s3_par_plan_build_try, sift_f2s3_par_plan_stream_try,
-    sift_f2s3_par_stream_fixed, sift_f2s3_par_stream_parts_try, sift_f2s3_par_stream_ref_try,
-    sift_f2s3_par_visit_window,
+    sift_f2s3_par_morsel_set_tids_unneeded, sift_f2s3_par_morsel_set_view,
+    sift_f2s3_par_plan_build_try, sift_f2s3_par_plan_stream_try, sift_f2s3_par_stream_fixed,
+    sift_f2s3_par_stream_parts_try, sift_f2s3_par_stream_ref_try, sift_f2s3_par_visit_window,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::zeroed;
@@ -110,6 +110,12 @@ pub unsafe fn sift_f2_scan_morsel_set_cdview(
     arg: *mut c_void,
 ) {
     unsafe { sift_f2s3_par_morsel_set_cdview(scan.cast(), read_fn, arg) };
+}
+pub unsafe fn sift_f2_scan_morsel_set_tids_unneeded(
+    scan: *mut sift_abi::HostIndexScan,
+    tids_unneeded: bool,
+) {
+    unsafe { sift_f2s3_par_morsel_set_tids_unneeded(scan, tids_unneeded) };
 }
 pub unsafe extern "C" fn sift_f2_scan_morsel(
     scan: *mut sift_abi::HostIndexScan,

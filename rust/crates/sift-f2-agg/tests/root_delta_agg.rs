@@ -230,3 +230,24 @@ fn scope_measure_nulls_and_float_sums() {
     assert!(state.accumulate_dim_group_exact(&agg, &measure, 5, 4));
     assert_eq!((state.cnt, state.sum_f), (6, 8.5));
 }
+
+#[test]
+fn par_part_flags_keeps_all_visible_with_col_delta() {
+    use sift_f2_agg::f2_root::par_pin_state::{
+        SIFT_PAR_PART_ALL_VISIBLE, SIFT_PAR_PART_HAS_PEND_DEL, par_part_flags,
+    };
+    assert_eq!(
+        par_part_flags(true, false, false, false),
+        SIFT_PAR_PART_ALL_VISIBLE
+    );
+    assert_eq!(
+        par_part_flags(true, false, false, true),
+        SIFT_PAR_PART_ALL_VISIBLE
+    );
+    assert_eq!(par_part_flags(false, false, false, true), 0);
+    assert_eq!(par_part_flags(true, true, false, true), 0);
+    assert_eq!(
+        par_part_flags(true, false, true, true),
+        SIFT_PAR_PART_HAS_PEND_DEL
+    );
+}

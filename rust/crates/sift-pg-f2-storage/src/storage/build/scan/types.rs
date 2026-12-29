@@ -257,6 +257,7 @@ pub struct CGranuleWindow {
     pub end: u32,
 }
 pub use crate::abi::sift_types::CSiftF2Spans;
+pub const SIFT_BATCH_HAS_COL_DELTA: u32 = 1 << 0;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScanBatchView {
@@ -267,7 +268,7 @@ pub struct CScanBatchView {
     pub maybe: *const u64,
     pub part: *const CSiftPartDesc,
     pub n: c_int,
-    pub _pad0: u32,
+    pub batch_flags: u32,
     pub _tail: [u64; 4],
 }
 pub use crate::host::CSiftF2GranOffer;

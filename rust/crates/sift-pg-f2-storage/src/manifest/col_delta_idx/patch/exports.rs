@@ -122,16 +122,19 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
     load_ctx: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        if gm.is_null() {
+            return Ok(());
+        }
         let nc = ncols.max(0) as usize;
-        let mut copied = vec![false; nc.max(1)];
-        let mut orig_views: Vec<CColView> = Vec::new();
-        if !load_leaves.is_null() && !gm.is_null() && ncols > 0 {
+        let has_children =
+            !parent.is_null() && opt_slice(parent, nc).iter().any(|&pc| pc >= 0);
+        if !load_leaves.is_null() && has_children {
             let mut extra = vec![0i32; nc];
             let nextra = sift_cdi_gran_group_leaves(
                 gm,
                 parent,
                 ncols,
-                opt_slice_mut(extra.as_mut_ptr(), ncols as usize),
+                opt_slice_mut(extra.as_mut_ptr(), nc),
                 ncols,
             );
             if nextra > 0 {
@@ -139,6 +142,30 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
             }
         }
         remap_tids_inner(gm, tids, n)?;
+        let bloom = (*gm).attnum_bloom;
+        if !parent.is_null() && !has_children {
+            let mut any_match = false;
+            for c in 0..nc {
+                let v = &*views.add(c);
+                if v.isnull.is_null() && v.keyp.is_null() {
+                    continue;
+                }
+                let att = if leaf_attno.is_null() {
+                    (c as i16) + 1
+                } else {
+                    *leaf_attno.add(c)
+                };
+                if (bloom & crate::manifest::col_delta::cd_att_bit(att)) != 0 {
+                    any_match = true;
+                    break;
+                }
+            }
+            if !any_match {
+                return Ok(());
+            }
+        }
+        let mut copied = vec![false; nc.max(1)];
+        let mut orig_views: Vec<CColView> = Vec::new();
         for_each_gran_patch(gm, |pr| {
             let leaf = patch_leaf(pr.attnum, ncols, leaf_attno);
             patch_check(pr, n)?;

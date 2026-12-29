@@ -48,6 +48,14 @@ pub(super) unsafe fn sift_f2s3_par_morsel_set_cdview(
 ) {
     unsafe { crate::storage::root::scan::morsel::par_morsel_set_cdview_rs(scan, read_fn, arg) };
 }
+pub(super) unsafe fn sift_f2s3_par_morsel_set_tids_unneeded(
+    scan: *mut sift_abi::HostIndexScan,
+    tids_unneeded: bool,
+) {
+    unsafe {
+        crate::storage::root::scan::morsel::par_morsel_set_tids_unneeded_rs(scan, tids_unneeded)
+    };
+}
 pub(super) use crate::storage::root::scan::morsel::par_morsel_run_rs as sift_f2s3_par_morsel_run_try;
 pub(super) unsafe fn sift_f2s3_loc_pin_gidx(
     pin: &mut CSiftF2PartPin,

@@ -8,7 +8,9 @@ use super::types::{
     SIFT_DV_MASK_WORDS, SIFT_POINT_ROWS_MAX, SIFT_SEL_SLACK, SIFT_VIS_PART_CLEAN, cd_att_bit,
     pg_alloc, pg_alloc0, pg_mcxt_switch, run_store,
 };
-use crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_find_row;
+use crate::f2::manifest::col_delta_idx::patch_next;
+use crate::f2::manifest::col_delta_overlay::CSiftColDeltaPatchIter;
+use crate::f2::manifest::col_delta_overlay::iter::sift_col_delta_patches_of;
 use crate::f2::storage::abi::structs::{CColView, CSiftF2Store};
 use crate::f2::storage::l0::zone_verdict::SiftZone;
 use crate::f2::storage::part::pin_scan::sift_f2_exc_has;
@@ -100,45 +102,74 @@ fn constant_view(
             *store.kinds.add(leaf),
             *(*map).missing_cell.add(leaf),
         );
+        let has_cd = leaf_has_col_delta(p, leaf);
         let isnull = pg_alloc0(gcx, n.max(1))?.cast::<bool>();
-        let tags = alloc_typed::<u8>(missing.tag != 0 || leaf_has_col_delta(p, leaf), gcx, n)?;
+        let tags = alloc_typed::<u8>(missing.tag != 0 || has_cd, gcx, n)?;
         let ints = alloc_typed::<i64>(kind as u32 == SIFT_CELL_INT, gcx, n)?;
         let fs = alloc_typed::<f64>(kind as u32 == SIFT_CELL_F8, gcx, n)?;
         let ss = alloc_typed::<*const c_char>(kind as u32 == SIFT_CELL_STR, gcx, n)?;
         let lens = alloc_typed::<u32>(kind as u32 == SIFT_CELL_STR, gcx, n)?;
         for r in selected_rows(rows, n) {
-            let patch = if !gb.patch.is_null() {
-                sift_col_delta_find_row(gb.patch_arg.cast(), attno, r as u16)
-            } else {
-                ptr::null()
-            };
-            let mut c = missing;
-            if !patch.is_null() {
-                let pf = &*patch;
-                c.tag = if (pf.flags & SIFT_CDCOL_HAS_TAG) != 0 {
-                    pf.tag
-                } else {
-                    0
-                };
-                c.isnull = (pf.flags & SIFT_CDCOL_IS_NULL) != 0;
-                c.i = pf.val_bits as i64;
-                c.f = f64::from_bits(pf.val_bits);
-                c.s = pf.val_bits as usize as *const c_char;
-                c.slen = u32::from(pf.vlen);
-            }
-            isnull.add(r).write(c.isnull);
+            isnull.add(r).write(missing.isnull);
             if !tags.is_null() {
-                tags.add(r).write(c.tag);
+                tags.add(r).write(missing.tag);
             }
             if !ints.is_null() {
-                ints.add(r).write(c.i);
+                ints.add(r).write(missing.i);
             }
             if !fs.is_null() {
-                fs.add(r).write(c.f);
+                fs.add(r).write(missing.f);
             }
             if !ss.is_null() {
-                ss.add(r).write(c.s);
-                lens.add(r).write(c.slen);
+                ss.add(r).write(missing.s);
+                lens.add(r).write(missing.slen);
+            }
+        }
+        if has_cd {
+            let mut it = CSiftColDeltaPatchIter {
+                n: 0,
+                at: [ptr::null(); 4],
+                end: [ptr::null(); 4],
+            };
+            sift_col_delta_patches_of(&mut it, gb.patch_arg.cast(), attno);
+            loop {
+                let patch = patch_next(&mut it);
+                if patch.is_null() {
+                    break;
+                }
+                let pf = &*patch;
+                let r = usize::from(pf.row_ordinal);
+                if r >= n {
+                    continue;
+                }
+                let is_n = (pf.flags & SIFT_CDCOL_IS_NULL) != 0;
+                isnull.add(r).write(is_n);
+                if !tags.is_null() {
+                    let tg = if (pf.flags & SIFT_CDCOL_HAS_TAG) != 0 {
+                        pf.tag
+                    } else {
+                        0
+                    };
+                    tags.add(r).write(tg);
+                }
+                if !ints.is_null() {
+                    ints.add(r).write(if is_n { 0 } else { pf.val_bits as i64 });
+                }
+                if !fs.is_null() {
+                    fs.add(r).write(if is_n {
+                        0.0
+                    } else {
+                        f64::from_bits(pf.val_bits)
+                    });
+                }
+                if !ss.is_null() {
+                    ss.add(r).write(if is_n {
+                        ptr::null()
+                    } else {
+                        pf.val_bits as usize as *const c_char
+                    });
+                    lens.add(r).write(if is_n { 0 } else { u32::from(pf.vlen) });
+                }
             }
         }
         let mut v: CColView = FromZeros::new_zeroed();
@@ -287,7 +318,7 @@ fn decoded_view(
         if kind as u32 == SIFT_CELL_STR
             && !o.dict_leaves.is_null()
             && *o.dict_leaves.add(leaf)
-            && gb.patch.is_null()
+            && !leaf_has_col_delta(p, leaf)
         {
             if let Some(cv) = codes_view(p, phys, mask)? {
                 return Ok(cv);

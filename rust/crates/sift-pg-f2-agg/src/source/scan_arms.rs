@@ -198,7 +198,14 @@ pub unsafe extern "C" fn sift_r3_rs_arms_sink(
                     lead_vis = vis;
                 }
             }
-            let why = sift_pg_agg_exec::scan::vet::vet_why(lead_vis, !b.part.is_null()) as c_int;
+            let why = if !lead_vis
+                && !b.part.is_null()
+                && (b.batch_flags & crate::scan::fill::SIFT_BATCH_HAS_COL_DELTA) != 0
+            {
+                5
+            } else {
+                sift_pg_agg_exec::scan::vet::vet_why(lead_vis, !b.part.is_null()) as c_int
+            };
             let lead_stats = (*lead.cast::<CAggScan>()).stats.cast::<u64>();
             let lead_bs_mask = (&raw mut (*lead.cast::<CAggScan>()).bs.mask).cast::<u64>();
             let mut off = 0i32;

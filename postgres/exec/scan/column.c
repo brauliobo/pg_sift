@@ -568,8 +568,9 @@ SiftStatus f2e_morsel_open(IndexScanDesc scan, const SiftPartDesc *desc, SiftF2P
 	}
 	MORSEL_END();
 }
-SiftStatus f2e_morsel_span(IndexScanDesc scan, SiftF2PartPin *pin, const PartCx *part, const SiftPendDelIndex *pending, uint32 first, uint32 count, bool opened, SiftErrBuf *err) {
+SiftStatus f2e_morsel_span(IndexScanDesc scan, SiftF2PartPin *pin, const PartCx *part, const SiftPendDelIndex *pending, uint32 first, uint32 count, bool opened, bool tids_unneeded, SiftErrBuf *err) {
 	MORSEL_TRY(scan, err) {
+		s->tids_unneeded = tids_unneeded;
 		if (opened)
 			scan_span(rel, s, ctx.schema, pin, &part->pp, first, first + count, pending, ctx.snap);
 		else if (s->grans)

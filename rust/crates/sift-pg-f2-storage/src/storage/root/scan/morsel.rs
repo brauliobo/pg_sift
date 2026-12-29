@@ -24,6 +24,7 @@ struct MorselCxRs {
     cx_buf: *mut c_void, // PG-allocated PartCx in s->cx
     open: bool,
     have_px: bool,
+    tids_unneeded: bool,
     staged_px: *const c_void,
     px: *mut c_void,
     view: *const c_void,
@@ -75,6 +76,7 @@ pub(super) unsafe fn par_morsel_begin_rs(
             cx_buf: ptr::null_mut(),
             open: false,
             have_px: false,
+            tids_unneeded: false,
             staged_px: staged,
             px: ptr::null_mut(),
             view: ptr::null(),
@@ -141,6 +143,17 @@ pub(super) unsafe fn par_morsel_set_cdview_rs(
         if !m.is_null() {
             (*m).cdview_read = read_fn;
             (*m).cdview_arg = arg;
+        }
+    }
+}
+pub(super) unsafe fn par_morsel_set_tids_unneeded_rs(
+    scan: *mut sift_abi::HostIndexScan,
+    tids_unneeded: bool,
+) {
+    unsafe {
+        let m = get_morsel(scan);
+        if !m.is_null() {
+            (*m).tids_unneeded = tids_unneeded;
         }
     }
 }
@@ -250,6 +263,7 @@ pub(super) unsafe fn par_morsel_run_rs(
                 r.g_base + first,
                 n,
                 m.open,
+                m.tids_unneeded,
                 eb,
             )
         })
@@ -276,7 +290,7 @@ unsafe extern "C" {
     );
 }
 sift_pg_base::pg_status! {
-    fn f2e_morsel_span(scan: *mut sift_abi::HostIndexScan, pin: *mut c_void, part: *mut sift_pg_col::host::types::CSiftPart, pending: *mut c_void, first: u32, count: u32, opened: bool);
+    fn f2e_morsel_span(scan: *mut sift_abi::HostIndexScan, pin: *mut c_void, part: *mut sift_pg_col::host::types::CSiftPart, pending: *mut c_void, first: u32, count: u32, opened: bool, tids_unneeded: bool);
     fn f2e_morsel_open(scan: *mut sift_abi::HostIndexScan, desc: *mut sift_abi::PgTupleDesc, slot: *mut sift_abi::HostSlot, cx: *mut sift_abi::HostMemCtx, entry: *mut c_void, tail: *mut c_void, part: *mut sift_pg_col::host::types::CSiftPart, part_id: u32, version: u64, held: *mut c_void, opened: *mut bool);
     fn f2e_morsel_delta(read: *mut c_void, arg: *mut c_void, cx: *mut sift_abi::HostMemCtx, offset: u32, data: *mut *mut c_void);
     fn f2e_morsel_slab(scan: *mut sift_abi::HostIndexScan, entry: *mut c_void, pending: *mut c_void, head: u32);

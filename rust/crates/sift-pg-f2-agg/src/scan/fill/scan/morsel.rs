@@ -294,6 +294,14 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
                     (*s).all_visible = (pref.hdr.flags & SIFT_PAR_PART_ALL_VISIBLE) != 0
                         || ((pref.hdr.flags & SIFT_PAR_PART_L0_SLAB) == 0
                             && part_visible(s, ptr::addr_of!(pref.desc).cast()));
+                    let tids_unneeded = (*s).all_visible
+                        && (*s).rows.is_null()
+                        && !(*s).members
+                        && !(*(*s).spec).tid_range;
+                    sift_pg_f2_storage::storage::root::scan::par::sift_f2_scan_morsel_set_tids_unneeded(
+                        (*s).scan,
+                        tids_unneeded,
+                    );
                     sift_pg_scan_exec_op(
                         16,
                         (*s).scan.cast(),

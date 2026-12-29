@@ -492,7 +492,11 @@ pub(super) fn dispatch_scan_pg_op_rs(op: c_int, a: &mut CScanOp) -> Result<(), S
                         maybe: a.p3.cast(),
                         part: info.part,
                         n: a.n,
-                        _pad0: 0,
+                        batch_flags: if a.b0 {
+                            super::types::SIFT_BATCH_HAS_COL_DELTA
+                        } else {
+                            0
+                        },
                         _tail: if def {
                             [
                                 super::sparse_run::sift_rs_scan_deferred_load_leaves as *const ()

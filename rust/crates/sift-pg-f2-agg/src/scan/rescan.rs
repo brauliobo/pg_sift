@@ -857,7 +857,7 @@ pub(crate) unsafe fn rescan_granule_impl(
                 maybe: maybe.as_ptr(),
                 part: (*state).part,
                 n: hi as i32,
-                _pad0: 0,
+                batch_flags: 0,
                 load_leaves: ptr::null(),
                 load_elems: ptr::null(),
                 leaf_zone: ptr::null(),

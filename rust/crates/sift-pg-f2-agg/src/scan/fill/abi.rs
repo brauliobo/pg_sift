@@ -112,6 +112,7 @@ pub struct CAggRaises {
     pub rows: [u64; VEC_WORDS],
     pub r#where: [u64; VEC_WORDS],
 }
+pub const SIFT_BATCH_HAS_COL_DELTA: u32 = 1 << 0;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct F2ScanBatch {
@@ -122,6 +123,7 @@ pub struct F2ScanBatch {
     pub maybe: *const u64,
     pub part: *const c_void,
     pub n: c_int,
+    pub batch_flags: u32,
     pub load_leaves:
         Option<unsafe extern "C" fn(*mut c_void, *const c_int, c_int, *const u64, c_int)>,
     pub load_elems: Option<unsafe extern "C" fn(*mut c_void, c_int, *const u16, c_int)>,

@@ -381,7 +381,7 @@ fn write_batch(
             maybe: r.maybe.as_ptr(),
             part: (*p).d,
             n: n as i32,
-            _pad0: 0,
+            batch_flags: 0,
             _tail: tail,
         });
     }
