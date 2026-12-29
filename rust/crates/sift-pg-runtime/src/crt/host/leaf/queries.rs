@@ -576,6 +576,7 @@ pub(crate) unsafe fn shm_comb_gather(_arena: *const combiner::CCombArena, p1: *c
                                     .add(first as usize * arena.stride)
                                     .cast::<combiner::CCombHdr>())
                                 .next
+                                .load(Ordering::Relaxed)
                                     != u32::MAX)
                         {
                             break;
