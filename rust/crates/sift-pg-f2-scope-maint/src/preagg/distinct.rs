@@ -361,6 +361,49 @@ pub unsafe extern "C" fn sift_preagg_distinct_unpack(
         if !sift_preagg_dist_iter_init(&mut it, ref_ptr, bytes) {
             return u32::MAX;
         }
+        if mult.is_null()
+            && !values.is_null()
+            && it.counts.is_null()
+            && it.one != 0
+            && !it.fixed
+            && (it.mode == SIFT_PDIST_I64_DELTA_C || it.mode == SIFT_PDIST_I64_DELTA)
+        {
+            let slice_b = crate::guard::opt_slice(it.span.ptr, it.span.len);
+            let mut sp = Span::new(slice_b);
+            let n = it.n;
+            let mut last = 0i64;
+            for i in 0..n {
+                let v = if i == 0 && it.mode == SIFT_PDIST_I64_DELTA {
+                    let Some(raw) = sp.take(8) else {
+                        return u32::MAX;
+                    };
+                    i64::from_le_bytes([
+                        raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7],
+                    ])
+                } else {
+                    let Some(z) = sp.read_varint() else {
+                        return u32::MAX;
+                    };
+                    if i == 0 {
+                        unzigzag(z)
+                    } else {
+                        (last as u64).wrapping_add(z) as i64
+                    }
+                };
+                if i != 0 && v <= last {
+                    return u32::MAX;
+                }
+                last = v;
+                if i < cap {
+                    *values.add(i as usize) = v;
+                }
+            }
+            return if sp.remaining() != 0 {
+                u32::MAX
+            } else {
+                n.min(cap + 1)
+            };
+        }
         let (mut v, mut m) = (0i64, 0u32);
         while sift_preagg_dist_iter_next(&mut it, &mut v, &mut m) {
             if it.i <= cap {

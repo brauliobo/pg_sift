@@ -28,7 +28,6 @@ use sift_abi::format::{SIFT_PDIM_IMAGE32, SIFT_PDIM_NULLFLAG, SIFT_ZONE_NONE};
 use sift_pg_agg_exec::distinct_key::sift_distinct_f64_bits;
 use sift_pg_agg_plan::plan::abi::unnest::SAGG_E_MEMBERS;
 use sift_pg_agg_plan::plan::consts::SAGG_E_EACH;
-use sift_pg_agg_plan::plan::star::probe::{sift_star_gather_bits, sift_star_gather_str};
 use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
 use sift_pg_base::abi::SAGG_E_RECORDSET;
 use sift_pg_base::abi::consts::SAGG_E_ELEMS_TEXT;

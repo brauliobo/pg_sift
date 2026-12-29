@@ -7,7 +7,7 @@ use crate::preagg::dist::sift_agg_preagg_cell_month;
 use crate::preagg::dist::verify::elem_cell_passes_inner;
 use crate::preagg::elem::{sift_agg_preagg_find_meas, sift_agg_preagg_mapped_masks_pass};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PREAGG_MAX_DIMS};
-use crate::preagg::elem_where::sift_agg_preagg_elem_where_passes;
+use crate::preagg::elem_where::ElemWhereCache;
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::two::core::abi::{
     CTwoPartBind, CTwoPreaggCtx, TWO_MAX_MEAS, pag_fact_bins, pag_fact_count, pag_fact_meas,
@@ -490,6 +490,7 @@ unsafe fn two_preagg_cell_passes(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
     npred: c_int,
+    ew_cache: &mut ElemWhereCache,
 ) -> bool {
     unsafe {
         let grpr = &*grp;
@@ -543,7 +544,7 @@ unsafe fn two_preagg_cell_passes(
             return false;
         }
         ctx.eev.is_null()
-            || sift_agg_preagg_elem_where_passes(
+            || ew_cache.passes(
                 grp,
                 ctx.pb.cdim.as_ptr(),
                 ctx.pb.dict.as_ptr(),
@@ -574,12 +575,20 @@ pub(crate) unsafe fn two_preagg_filter_cells(
         let mut checked = 0u64;
         let mut nsel = 0u32;
         if let Some(ranges) = crate::preagg::elem::CellRanges::bind(cdr, ps.pred, dims) {
+            let mut ew_cache = ElemWhereCache::new(ctx.pb.cdim.as_ptr(), ctx.eev_cols);
             for c in 0..ncells {
                 let grp_p = pag_group(cdr, cells, c);
                 let ok = if (*grp_p).row_count != 0 {
                     checked += 1;
                     ranges.passes(&*grp_p)
-                        && two_preagg_cell_passes(ctx, o, cd, grp_p, ranges.remaining)
+                        && two_preagg_cell_passes(
+                            ctx,
+                            o,
+                            cd,
+                            grp_p,
+                            ranges.remaining,
+                            &mut ew_cache,
+                        )
                 } else {
                     false
                 };

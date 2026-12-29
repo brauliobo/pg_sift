@@ -7,6 +7,90 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_vec::VEC_WORDS;
+const ELEM_WHERE_INLINE_CODES: usize = 256;
+const ELEM_WHERE_MAX_CODES: usize = 4096;
+
+pub(crate) struct ElemWhereCache {
+    single_dim: i32,
+    null_state: u8,
+    inline: [u8; ELEM_WHERE_INLINE_CODES],
+    overflow: Vec<u8>,
+}
+
+impl ElemWhereCache {
+    pub(crate) unsafe fn new(cdim: *const c_int, eev_cols: u64) -> Self {
+        let single_dim = if !cdim.is_null() && eev_cols.count_ones() == 1 {
+            let c = eev_cols.trailing_zeros() as usize;
+            if c < SIFT_AGG_XELEM_COLS {
+                unsafe { *cdim.add(c) }
+            } else {
+                -1
+            }
+        } else {
+            -1
+        };
+        Self {
+            single_dim,
+            null_state: 0,
+            inline: [0; ELEM_WHERE_INLINE_CODES],
+            overflow: Vec::new(),
+        }
+    }
+
+    pub(crate) unsafe fn passes(
+        &mut self,
+        grp: *const CSiftPreaggGroupHdr,
+        cdim: *const c_int,
+        dict: *const CSiftKeyDict,
+        ev: *const CSiftVec,
+        eev: *mut sift_abi::handles::SiftAggElemEval,
+        eev_cols: u64,
+    ) -> bool {
+        if self.single_dim < 0 || grp.is_null() {
+            return unsafe { sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols) };
+        }
+        unsafe {
+            let gr = &*grp;
+            let du = self.single_dim as usize;
+            if ((gr.dim_null_mask >> du) & 1) != 0 {
+                if self.null_state != 0 {
+                    return self.null_state == 2;
+                }
+                let ok = sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols);
+                self.null_state = if ok { 2 } else { 1 };
+                return ok;
+            }
+            let code = gr.keys[du];
+            if code >= 0 && (code as usize) < ELEM_WHERE_INLINE_CODES {
+                let idx = code as usize;
+                let st = self.inline[idx];
+                if st != 0 {
+                    return st == 2;
+                }
+                let ok = sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols);
+                self.inline[idx] = if ok { 2 } else { 1 };
+                return ok;
+            }
+            if code >= 0 && (code as usize) < ELEM_WHERE_MAX_CODES {
+                let idx = (code as usize) - ELEM_WHERE_INLINE_CODES;
+                if idx < self.overflow.len() {
+                    let st = self.overflow[idx];
+                    if st != 0 {
+                        return st == 2;
+                    }
+                }
+                let ok = sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols);
+                if self.overflow.len() <= idx {
+                    self.overflow.resize(idx + 1, 0);
+                }
+                self.overflow[idx] = if ok { 2 } else { 1 };
+                return ok;
+            }
+            sift_agg_preagg_elem_where_passes(grp, cdim, dict, ev, eev, eev_cols)
+        }
+    }
+}
+
 pub unsafe fn sift_agg_preagg_elem_where_passes(
     grp: *const CSiftPreaggGroupHdr,
     cdim: *const c_int,

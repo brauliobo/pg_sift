@@ -19,7 +19,8 @@ use sift_pg_agg_exec::group::abi::{CAggSet, CSiftAggGroup, group_dist_tiers};
 use sift_pg_agg_exec::group::cells::sift_rs_group_table_only;
 use sift_pg_agg_exec::group::dist::sift_rs_group_dist_plain;
 use sift_pg_agg_exec::group::dist_fused::{
-    sift_rs_group_dist_fused_group_arms, sift_rs_group_dist_fused_plain_arms,
+    sift_rs_group_dist_fused_direct_slice, sift_rs_group_dist_fused_group_arms,
+    sift_rs_group_dist_fused_plain_arms,
 };
 use sift_pg_agg_exec::group::dist_ops::sift_rs_group_dist_group_rows;
 use sift_pg_agg_exec::leaf::{
@@ -387,6 +388,84 @@ unsafe fn push_direct_vals(
     }
 }
 
+const DIRECT_FUSED_CAP: usize = 2048;
+
+struct DirectFusedBuf {
+    gids: Vec<u32>,
+    vals: Vec<u64>,
+    masks: Vec<u64>,
+    slots: Vec<*mut CSiftAggSlot64>,
+    len: usize,
+}
+
+impl DirectFusedBuf {
+    fn new() -> Self {
+        Self {
+            gids: vec![0u32; DIRECT_FUSED_CAP],
+            vals: vec![0u64; DIRECT_FUSED_CAP],
+            masks: vec![0u64; DIRECT_FUSED_CAP],
+            slots: vec![ptr::null_mut(); DIRECT_FUSED_CAP],
+            len: 0,
+        }
+    }
+
+    #[inline]
+    fn prep_arms(&mut self, arms: u64) {
+        self.len = 0;
+        if self.masks[0] != arms {
+            self.masks.fill(arms);
+        }
+    }
+
+    unsafe fn flush(
+        &mut self,
+        g: *mut CSiftAggGroup,
+        set0: *mut CAggSet,
+        f: i32,
+        err: *mut SiftErrBuf,
+    ) -> bool {
+        let n = self.len;
+        if n == 0 {
+            return true;
+        }
+        let st = unsafe {
+            sift_rs_group_dist_fused_direct_slice(
+                g,
+                set0,
+                f,
+                self.gids.as_ptr(),
+                self.vals.as_ptr(),
+                self.masks.as_ptr(),
+                self.slots.as_ptr(),
+                n as u32,
+                err,
+            )
+        };
+        self.len = 0;
+        st.is_ok() && !err_failed(err)
+    }
+}
+
+#[inline]
+unsafe fn single_fused_group(g: &CSiftAggGroup, aggs: &[i32]) -> Option<(i32, u64)> {
+    if aggs.is_empty() || !group_dist_tiers(g) {
+        return None;
+    }
+    let f0 = unsafe { *g.dfused.add(*g.dslot.add(aggs[0] as usize) as usize) };
+    if f0 < 0 {
+        return None;
+    }
+    let mut arms = 0u64;
+    for &a in aggs {
+        let ds = unsafe { *g.dslot.add(a as usize) } as usize;
+        if unsafe { *g.dfused.add(ds) } != f0 {
+            return None;
+        }
+        arms |= 1u64 << (unsafe { *g.dfused_arm.add(ds) } as u32);
+    }
+    (arms != 0).then_some((f0, arms))
+}
+
 struct DistDirectCtx<'a> {
     mr: &'a mut CMapPreagg,
     cd: &'a CSiftPreaggCubeDesc,
@@ -398,6 +477,7 @@ struct DistDirectCtx<'a> {
     refs: Vec<*const CLiveDistRef>,
     bufs: Vec<*const u8>,
     active_cis: Vec<usize>,
+    fused_buf: DirectFusedBuf,
     err: *mut SiftErrBuf,
 }
 
@@ -453,6 +533,62 @@ impl DistDirectCtx<'_> {
             );
             if err_failed(self.err) {
                 return false;
+            }
+            let vtype = self.mr.dv.r#type;
+            let fast_fused = if (vtype == SVEC_I64 || vtype == SVEC_I32) && self.rc.nk > 0 {
+                single_fused_group(&*self.g, aggs)
+            } else {
+                None
+            };
+            if let Some((f_id, arms)) = fast_fused {
+                self.fused_buf.prep_arms(arms);
+                for ri in 0..self.active_cis.len() {
+                    let ci = self.active_cis[ri];
+                    let nv = dist_values_buf_rs(
+                        self.refs[ri],
+                        self.bufs[ri],
+                        self.mr.dvals,
+                        cap,
+                        self.err,
+                    );
+                    if err_failed(self.err) {
+                        return false;
+                    }
+                    let s0 = self.rc.cell_off[ci] as usize;
+                    let s1 = self.rc.cell_off[ci + 1] as usize;
+                    let vals = opt_slice(self.mr.dvals, nv as usize);
+                    for &slot in &self.rc.slots[s0..s1] {
+                        let gid = (*slot).ext_idx;
+                        let mut pos = 0usize;
+                        while pos < vals.len() {
+                            let avail = DIRECT_FUSED_CAP - self.fused_buf.len;
+                            let take = (vals.len() - pos).min(avail);
+                            let dst0 = self.fused_buf.len;
+                            self.fused_buf.gids[dst0..dst0 + take].fill(gid);
+                            self.fused_buf.slots[dst0..dst0 + take].fill(slot);
+                            if vtype == SVEC_I32 {
+                                for k in 0..take {
+                                    self.fused_buf.vals[dst0 + k] =
+                                        i64::from(vals[pos + k] as i32) as u64;
+                                }
+                            } else {
+                                ptr::copy_nonoverlapping(
+                                    vals.as_ptr().add(pos).cast::<u64>(),
+                                    self.fused_buf.vals.as_mut_ptr().add(dst0),
+                                    take,
+                                );
+                            }
+                            self.fused_buf.len += take;
+                            pos += take;
+                            if self.fused_buf.len == DIRECT_FUSED_CAP
+                                && !self.fused_buf.flush(self.g, self.set0, f_id, self.err)
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                }
+                return self.fused_buf.flush(self.g, self.set0, f_id, self.err);
             }
             for ri in 0..self.active_cis.len() {
                 let ci = self.active_cis[ri];
@@ -591,6 +727,7 @@ pub(super) unsafe fn try_fold_dist_cells_direct_rs(
             refs: Vec::new(),
             bufs: Vec::new(),
             active_cis: Vec::new(),
+            fused_buf: DirectFusedBuf::new(),
             err,
         };
         let mut sub_aggs = Vec::with_capacity(naggs);

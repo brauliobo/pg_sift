@@ -9,9 +9,7 @@ use crate::preagg::scope::CSiftPreaggGroupHdr;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::HostMemCtx;
-use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
-use sift_vec::VEC_WORDS;
 pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
     dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
     rpay: *const c_int,
@@ -35,37 +33,27 @@ pub unsafe fn sift_agg_preagg_range_rows_distinct_ok(
                     }
                     let ra = (*rows.add(a)) + 1;
                     let rb = (*rows.add(b)) + 1;
-                    let mut nna = [0u64; VEC_WORDS];
-                    let mut nnb = [0u64; VEC_WORDS];
                     let pcls = crate::abi_readers::rdim_pcls(&*dim, pay);
                     if pcls == SSC_STR {
-                        let mut sa = CSiftStrView::empty();
-                        let mut sb = CSiftStrView::empty();
-                        sift_star_gather_str(dim, pay, &ra, 1, &mut sa, nna.as_mut_ptr());
-                        sift_star_gather_str(dim, pay, &rb, 1, &mut sb, nnb.as_mut_ptr());
-                        let va_ok = (nna[0] & 1) != 0;
-                        let vb_ok = (nnb[0] & 1) != 0;
-                        same = if va_ok != vb_ok {
-                            false
-                        } else if !va_ok {
-                            true
-                        } else {
-                            sa.as_bytes() == sb.as_bytes()
+                        let sa = crate::preagg::elem_month::star_gather_str_one(dim, pay, ra);
+                        let sb = crate::preagg::elem_month::star_gather_str_one(dim, pay, rb);
+                        same = match (sa, sb) {
+                            (None, None) => true,
+                            (Some(a_sv), Some(b_sv)) => a_sv.as_bytes() == b_sv.as_bytes(),
+                            _ => false,
                         };
                     } else {
-                        let (mut va, mut vb) = (0u64, 0u64);
-                        sift_star_gather_bits(dim, pay, &ra, 1, &mut va, nna.as_mut_ptr());
-                        sift_star_gather_bits(dim, pay, &rb, 1, &mut vb, nnb.as_mut_ptr());
-                        let va_ok = (nna[0] & 1) != 0;
-                        let vb_ok = (nnb[0] & 1) != 0;
-                        if va_ok != vb_ok {
-                            same = false;
-                        } else if va_ok && pcls == SSC_F64 {
-                            same = sift_distinct_f64_bits(f64::from_bits(va))
-                                == sift_distinct_f64_bits(f64::from_bits(vb));
-                        } else if va_ok {
-                            same = va == vb;
-                        }
+                        let va = crate::preagg::elem_month::star_gather_bits_one(dim, pay, ra);
+                        let vb = crate::preagg::elem_month::star_gather_bits_one(dim, pay, rb);
+                        same = match (va, vb) {
+                            (None, None) => true,
+                            (Some(a_v), Some(b_v)) if pcls == SSC_F64 => {
+                                sift_distinct_f64_bits(f64::from_bits(a_v))
+                                    == sift_distinct_f64_bits(f64::from_bits(b_v))
+                            }
+                            (Some(a_v), Some(b_v)) => a_v == b_v,
+                            _ => false,
+                        };
                     }
                 }
                 if same {

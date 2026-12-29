@@ -105,7 +105,7 @@ unsafe fn inputs_equal(ins: &[*const CSiftVec], a: usize, b: usize) -> bool {
 }
 
 #[inline]
-unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16; VEC_LEN]) {
+unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16]) {
     if out.data.is_null() {
         return;
     }
@@ -196,8 +196,15 @@ pub(super) unsafe fn eval_jexpr_memo_rs(
             } else {
                 let cap = (n_active * 2).next_power_of_two().clamp(16, 4096);
                 let mask = cap - 1;
-                let mut tab = [JEXPR_MEMO_EMPTY; 4096];
-                let mut dup_src = [0u16; VEC_LEN];
+                let mut tab_raw = [core::mem::MaybeUninit::<u16>::uninit(); 4096];
+                let tab =
+                    core::slice::from_raw_parts_mut(tab_raw.as_mut_ptr().cast::<u16>(), cap);
+                tab.fill(JEXPR_MEMO_EMPTY);
+                let mut dup_src_raw = [core::mem::MaybeUninit::<u16>::uninit(); VEC_LEN];
+                let dup_src = core::slice::from_raw_parts_mut(
+                    dup_src_raw.as_mut_ptr().cast::<u16>(),
+                    VEC_LEN,
+                );
                 let mut uniq_bs: CSiftBatchSel = sift_pg_base::zero::FromZeros::new_zeroed();
                 uniq_bs.n_raw = bsr.n_raw;
                 let mut uniq_count = 0u16;
@@ -239,7 +246,7 @@ pub(super) unsafe fn eval_jexpr_memo_rs(
                     err,
                 );
                 if !err_failed(err) && has_dups {
-                    scatter_out_vec(&mut mj.out_vec, bsr, &dup_src);
+                    scatter_out_vec(&mut mj.out_vec, bsr, dup_src);
                 }
             }
             if err_failed(err) {

@@ -16,7 +16,6 @@ use sift_abi::col::{
     SIFT_COLT_DATE,
 };
 pub use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_INT64};
-use sift_pg_agg_plan::plan::star::probe::{sift_star_gather_bits, sift_star_gather_str};
 use sift_pg_agg_plan::plan::star::push::sift_star_dim_range;
 pub use sift_pg_f2_storage::consts::{SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColPred;

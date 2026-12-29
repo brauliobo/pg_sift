@@ -16,8 +16,9 @@ use crate::two::core::abi::{
     TWO_SVEC_I32, TWO_SVEC_I64, TWO_SVEC_STRVIEW, TWO_VEC_WORDS, agg_class, pag_bins, pag_dist_ref,
     pag_fact_bins, pag_group, two_preagg_cell_fcnt, vec_cell_size,
 };
-use crate::two::core::comp::{
-    two_preagg_lookup_init_mult, two_preagg_lookup_next, two_preagg_lookup_rows,
+use crate::two::core::comp::two_preagg_lookup_rows;
+use crate::two::core::jexpr_memo::{
+    PeriodRowCache, TwoJexprMemoGuard, lookup_init_mult_cached, lookup_next_cached, write_key_val,
 };
 use crate::two::core::pg::{
     sift_f2pg_two_chunk_cx, sift_f2pg_two_err_op, sift_f2pg_two_exact_float,
@@ -71,6 +72,10 @@ struct RsTwoFoldHost<'a> {
     cur_acc: [CAggAcc; TWO_MAX_AGGS],
     fused_dist: Vec<FusedDistGroup>,
     fused_dist_aggs: Vec<i32>,
+    memo: TwoJexprMemoGuard,
+    need_elem_mask: u64,
+    shared_dim_mask: u32,
+    period_cache: PeriodRowCache,
     err: *mut SiftErrBuf,
 }
 impl RsTwoFoldHost<'_> {
@@ -141,24 +146,16 @@ impl RsTwoFoldHost<'_> {
                     let i = m.trailing_zeros() as usize;
                     m &= m - 1;
                     if ((kv >> (i as u32)) & 1) != 0 {
-                        let dst = &mut *self.ctx.keyvec[i];
-                        let w = vec_cell_size(dst.r#type);
-                        ptr::copy_nonoverlapping(
-                            src.cast::<u8>(),
-                            dst.data.cast::<u8>().add((n as usize) * w),
-                            w,
-                        );
-                        *dst.valid.add((n as usize) >> 6) |= 1u64 << (n & 63);
+                        write_key_val(self.ctx.keyvec[i], n, &*src);
                     }
                     src = src.add(1);
                 }
             } else {
-                for i in 0..nkeys {
-                    let sd_p = f.shared_dim[i];
-                    if sd_p.is_null() {
-                        continue;
-                    }
-                    let sd = &*sd_p;
+                let mut sm = self.shared_dim_mask;
+                while sm != 0 {
+                    let i = sm.trailing_zeros() as usize;
+                    sm &= sm - 1;
+                    let sd = &*f.shared_dim[i];
                     if !sd.ok {
                         sift_f2pg_two_err_op(
                             2,
@@ -169,34 +166,16 @@ impl RsTwoFoldHost<'_> {
                     }
                     staged |= 1u32 << (i as u32);
                     if sd.valid[cell as usize] != 0 {
-                        let dst = &mut *self.ctx.keyvec[i];
-                        let w = vec_cell_size(dst.r#type);
-                        ptr::copy_nonoverlapping(
-                            (&sd.vals[cell as usize] as *const CTwoKeyValue).cast::<u8>(),
-                            dst.data.cast::<u8>().add((n as usize) * w),
-                            w,
-                        );
-                        *dst.valid.add((n as usize) >> 6) |= 1u64 << (n & 63);
+                        write_key_val(self.ctx.keyvec[i], n, &sd.vals[cell as usize]);
                     }
                 }
             }
-            let nel = (*self.ctx.u).nel.max(0) as usize;
-            for c in 0..nel {
+            let mut emask = self.need_elem_mask;
+            while emask != 0 {
+                let c = emask.trailing_zeros() as usize;
+                emask &= emask - 1;
                 let d = self.ctx.pb.cdim[c];
-                if d < 0 {
-                    continue;
-                }
-                let mut need = staged == 0;
-                if !need {
-                    let evp = &raw mut self.ctx.ev[c];
-                    for i in 0..nkeys {
-                        if self.ctx.keyvec[i] == evp && ((staged >> (i as u32)) & 1) == 0 {
-                            need = true;
-                            break;
-                        }
-                    }
-                }
-                if !need || ((grp.dim_null_mask >> (d as u32)) & 1) != 0 {
+                if ((grp.dim_null_mask >> (d as u32)) & 1) != 0 {
                     continue;
                 }
                 sift_agg_preagg_dict_str_vec(
@@ -208,7 +187,21 @@ impl RsTwoFoldHost<'_> {
                 *self.ctx.ev[c].valid.add((n as usize) >> 6) |= 1u64 << (n & 63);
             }
             if !self.ctx.ext.is_null() {
-                two_preagg_put_ext_keys(self.ctx, &*self.o, grp, sp_slot, n, staged, self.err);
+                let use_cached_period = self.period_cache.active();
+                two_preagg_put_ext_keys(
+                    self.ctx,
+                    self.memo.get_mut(),
+                    &*self.o,
+                    grp,
+                    sp_slot,
+                    n,
+                    staged,
+                    use_cached_period,
+                    self.err,
+                );
+                if use_cached_period && !err_failed(self.err) {
+                    self.period_cache.write_row(self.ctx, n);
+                }
                 return;
             }
             for i in 0..nkeys {
@@ -235,15 +228,19 @@ impl RsTwoFoldHost<'_> {
                 *self.ctx.kv_buf[i].valid.add((n as usize) >> 6) |= 1u64 << (n & 63);
             }
             if self.ctx.has_period_row {
-                sift_agg_preagg_range_set_period_row(
-                    (*(*self.ctx.u).pipe).dim[self.ctx.range_dim as usize].cast(),
-                    self.ctx.period_row,
-                    self.ctx.rpay.as_ptr(),
-                    (*self.ctx.outer_spec).nkeys,
-                    self.ctx.rvec.as_mut_ptr(),
-                    self.ctx.rvalid.as_mut_ptr(),
-                    n,
-                );
+                if self.period_cache.active() {
+                    self.period_cache.write_row(self.ctx, n);
+                } else {
+                    sift_agg_preagg_range_set_period_row(
+                        (*(*self.ctx.u).pipe).dim[self.ctx.range_dim as usize].cast(),
+                        self.ctx.period_row,
+                        self.ctx.rpay.as_ptr(),
+                        (*self.ctx.outer_spec).nkeys,
+                        self.ctx.rvec.as_mut_ptr(),
+                        self.ctx.rvalid.as_mut_ptr(),
+                        n,
+                    );
+                }
             }
         }
     }
@@ -403,7 +400,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             {
                 return false;
             }
-            two_preagg_lookup_init_mult(self.ctx, &self.first);
+            lookup_init_mult_cached(self.memo.get_mut(), self.ctx, &self.first);
             if !self.fused_dist.is_empty() {
                 let cdr = &*self.cd;
                 for fg in &mut self.fused_dist {
@@ -458,7 +455,7 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
         }
     }
     fn lookup_next(&mut self) -> bool {
-        two_preagg_lookup_next(self.ctx, &self.first)
+        unsafe { lookup_next_cached(self.memo.get_mut(), self.ctx, &self.first) }
     }
     fn has_spine(&self) -> bool {
         self.has_spine
@@ -794,6 +791,10 @@ pub(crate) unsafe fn two_preagg_emit_reduced(
         }; TWO_MAX_AGGS],
         fused_dist: Vec::new(),
         fused_dist_aggs: Vec::new(),
+        memo: TwoJexprMemoGuard::empty(),
+        need_elem_mask: 0,
+        shared_dim_mask: 0,
+        period_cache: PeriodRowCache::empty(),
         err,
     };
     run_emit_reduced(&mut host, ngroups);
@@ -829,6 +830,45 @@ impl<'a> RsTwoFoldHost<'a> {
         } else {
             (Vec::new(), Vec::new())
         };
+        let memo = TwoJexprMemoGuard::take(ctx);
+        let period_cache = unsafe { PeriodRowCache::new(ctx) };
+        let (need_elem_mask, shared_dim_mask) = unsafe {
+            let nkeys = (*ctx.outer_spec).nkeys.max(0) as usize;
+            let nel = (*ctx.u).nel.max(0) as usize;
+            let mut sd_mask = 0u32;
+            let staged = if !f.is_null() && !(*f).keys.is_null() {
+                (*f).key_mask
+            } else if !f.is_null() {
+                for i in 0..nkeys.min(32) {
+                    if !(*f).shared_dim[i].is_null() {
+                        sd_mask |= 1u32 << (i as u32);
+                    }
+                }
+                sd_mask
+            } else {
+                0
+            };
+            let mut em = 0u64;
+            for c in 0..nel.min(64) {
+                if ctx.pb.cdim[c] < 0 {
+                    continue;
+                }
+                let mut need = staged == 0;
+                if !need {
+                    let evp = &raw const ctx.ev[c];
+                    for i in 0..nkeys {
+                        if ctx.keyvec[i].cast_const() == evp && ((staged >> (i as u32)) & 1) == 0 {
+                            need = true;
+                            break;
+                        }
+                    }
+                }
+                if need {
+                    em |= 1u64 << (c as u32);
+                }
+            }
+            (em, sd_mask)
+        };
         Self {
             ctx,
             o,
@@ -859,6 +899,10 @@ impl<'a> RsTwoFoldHost<'a> {
             }; TWO_MAX_AGGS],
             fused_dist,
             fused_dist_aggs,
+            memo,
+            need_elem_mask,
+            shared_dim_mask,
+            period_cache,
             err,
         }
     }

@@ -371,6 +371,47 @@ pub unsafe fn sift_agg_preagg_star_vec_type(
         _ => SVEC_I64,
     }
 }
+#[inline]
+pub(crate) unsafe fn star_gather_str_one(
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    pay: c_int,
+    row1: u32,
+) -> Option<CSiftStrView> {
+    if row1 == 0 || dim.is_null() {
+        return None;
+    }
+    unsafe {
+        let d = &*dim;
+        let p = pay as usize;
+        let idx = row1 - 1;
+        if crate::two::core::abi::star_pay_null(d, p, idx) {
+            return None;
+        }
+        let off = crate::two::core::abi::star_pay_bits(d, p, idx) as usize;
+        let len = crate::two::core::abi::star_pay_len(d, p, idx);
+        Some(crate::map::abi::make_str_view(d.arena.add(off).cast(), len))
+    }
+}
+#[inline]
+pub(crate) unsafe fn star_gather_bits_one(
+    dim: *const sift_pg_agg_plan::plan::abi::star::CSiftStarDim,
+    pay: c_int,
+    row1: u32,
+) -> Option<u64> {
+    if row1 == 0 || dim.is_null() {
+        return None;
+    }
+    unsafe {
+        let d = &*dim;
+        let p = pay as usize;
+        let idx = row1 - 1;
+        if crate::two::core::abi::star_pay_null(d, p, idx) {
+            return None;
+        }
+        Some(crate::two::core::abi::star_pay_bits(d, p, idx))
+    }
+}
+#[inline]
 unsafe fn range_gather(
     dim: *const c_void,
     pay: c_int,
@@ -379,17 +420,21 @@ unsafe fn range_gather(
     pos: usize,
 ) -> bool {
     unsafe {
-        let mut nn = [0u64; VEC_WORDS];
         if v.r#type == SVEC_STRVIEW {
-            let mut sv = CSiftStrView::empty();
-            sift_star_gather_str(dim.cast(), pay, &dr, 1, &mut sv, nn.as_mut_ptr());
-            *v.data.cast::<CSiftStrView>().add(pos) = sv;
-        } else {
-            let mut val = 0u64;
-            sift_star_gather_bits(dim.cast(), pay, &dr, 1, &mut val, nn.as_mut_ptr());
+            if let Some(sv) = star_gather_str_one(dim.cast(), pay, dr) {
+                *v.data.cast::<CSiftStrView>().add(pos) = sv;
+                true
+            } else {
+                *v.data.cast::<CSiftStrView>().add(pos) = CSiftStrView::empty();
+                false
+            }
+        } else if let Some(val) = star_gather_bits_one(dim.cast(), pay, dr) {
             *v.data.cast::<u64>().add(pos) = val;
+            true
+        } else {
+            *v.data.cast::<u64>().add(pos) = 0;
+            false
         }
-        (nn[0] & 1) != 0
     }
 }
 pub(crate) unsafe fn sift_agg_preagg_range_set_period(
