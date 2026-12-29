@@ -18,7 +18,7 @@ use crate::plan::unnest::host::{
 };
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{SAGG_C_TEXT, SVEC_DATUM};
 use sift_abi::pg::{
     BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, JSONBOID, NUMERICOID, TEXTOID,
@@ -258,20 +258,22 @@ unsafe fn put_cell(
                     ptr::copy_nonoverlapping(det.arg0.cast::<u8>(), copy, len);
                 }
                 *v.data.cast::<CSiftStrView>().add(ku) =
-                    make_strview(slice::from_raw_parts(copy, len));
+                    make_strview(crate::guard::opt_slice(copy, len));
             }
-            NUMERICOID => *v.data.cast::<u64>().add(ku) = d,
-            FLOAT8OID => *v.data.cast::<f64>().add(ku) = f64::from_bits(d),
+            NUMERICOID => ptr::write_unaligned(v.data.cast::<u64>().add(ku), d),
+            FLOAT8OID => ptr::write_unaligned(v.data.cast::<f64>().add(ku), f64::from_bits(d)),
             FLOAT4OID => {
                 let mut fr = requests::Datum::default();
                 fr.i32s[0] = 8;
                 fr.u64s[0] = d;
-                *v.data.cast::<f64>().add(ku) = fr.execute()?.f64s[0];
+                ptr::write_unaligned(v.data.cast::<f64>().add(ku), fr.execute()?.f64s[0]);
             }
-            BOOLOID => *v.data.cast::<i64>().add(ku) = i64::from((d & 0xff) != 0),
-            INT2OID => *v.data.cast::<i64>().add(ku) = i64::from(d as i16),
-            INT4OID => *v.data.cast::<i64>().add(ku) = i64::from(d as i32),
-            _ => *v.data.cast::<i64>().add(ku) = d as i64,
+            BOOLOID => {
+                ptr::write_unaligned(v.data.cast::<i64>().add(ku), i64::from((d & 0xff) != 0))
+            }
+            INT2OID => ptr::write_unaligned(v.data.cast::<i64>().add(ku), i64::from(d as i16)),
+            INT4OID => ptr::write_unaligned(v.data.cast::<i64>().add(ku), i64::from(d as i32)),
+            _ => ptr::write_unaligned(v.data.cast::<i64>().add(ku), d as i64),
         }
         Ok(())
     }

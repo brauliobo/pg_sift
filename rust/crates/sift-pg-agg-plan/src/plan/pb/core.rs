@@ -124,7 +124,7 @@ fn card_ensure_query_cols(
         };
         let npreds = (qv.npreds as usize).min(CARD_MAX_PREDS);
         if !qv.preds.is_null() {
-            let preds = core::slice::from_raw_parts(qv.preds, npreds);
+            let preds = crate::guard::opt_slice(qv.preds, npreds);
             for pred in preds {
                 if pred.kind != SCP_SCOPE_IN && (pred.col as u32) < sv.ncols {
                     call_ensure(pred.col as u32)?;
@@ -132,7 +132,7 @@ fn card_ensure_query_cols(
             }
         }
         if !qv.payload_cols.is_null() && qv.npayload > 0 {
-            let pcols = core::slice::from_raw_parts(qv.payload_cols, qv.npayload as usize);
+            let pcols = crate::guard::opt_slice(qv.payload_cols, qv.npayload as usize);
             for &col_u16 in pcols {
                 let col = col_u16 as u32;
                 if col < sv.ncols {

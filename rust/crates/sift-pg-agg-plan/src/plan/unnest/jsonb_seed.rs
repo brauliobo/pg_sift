@@ -67,7 +67,13 @@ pub unsafe fn unnest_member_type_inner(
         if leaf < 0 {
             return Ok(0);
         }
-        let d = &*(*r.schema).cols.add(leaf as usize);
+        let Some(schema) = r.schema.as_ref() else {
+            return Ok(0);
+        };
+        if schema.cols.is_null() {
+            return Ok(0);
+        }
+        let d = &*schema.cols.add(leaf as usize);
         *astext = (d.flags & SIFT_COLD_ASTEXT) != 0;
         Ok(sift_rs_un_leaf_type(
             u32::from(d.kind),
@@ -390,7 +396,9 @@ unsafe fn present_column(
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p);
     unsafe {
-        let x = &mut *(*pv.xseed);
+        let Some(x) = (*pv.xseed).as_mut() else {
+            return Ok(false);
+        };
         let stream = *pv.elem_stream;
         let names_ptr: *mut *mut sift_abi::PgNode = if stream == 0 {
             (&raw mut x.elem_names).cast()
@@ -427,6 +435,7 @@ pub unsafe fn each_value_inner(
     let pv = agg_plan_view(p.cast());
     unsafe {
         Ok(*pv.elem_stream == 0
+            && !(*pv.xseed).is_null()
             && (*(*pv.xseed)).elem.r#fn == SAGG_E_EACH
             && is_value_var(p.cast(), n.cast(), JSONBOID)?)
     }
@@ -473,7 +482,10 @@ unsafe fn value_column(
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p);
     unsafe {
-        let el = ext_stream_mut(&mut *(*pv.xseed), *pv.elem_stream);
+        let Some(x) = (*pv.xseed).as_mut() else {
+            return Ok(false);
+        };
+        let el = ext_stream_mut(x, *pv.elem_stream);
         let read = value_read(p, el, e.cast())?;
         if read == SAGG_V_NONE || (el.vread != SAGG_V_NONE && el.vread != read) {
             return Ok(false);

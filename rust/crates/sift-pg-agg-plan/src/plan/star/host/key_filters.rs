@@ -96,9 +96,13 @@ pub fn star_try_scope_probe(
 pub fn star_map_impl(r_u64: *mut sift_abi::PgNode, src: u64) -> Result<(), SiftError> {
     unsafe {
         let r = &mut *r_u64.cast::<CSiftAggStarRun>();
-        let (ndims, off_ptr) = ((*r.x).ndims as usize, src as usize as *const u64);
-        for d in 0..ndims {
-            let (off, tag) = (*off_ptr.add(2 * d), *off_ptr.add(2 * d + 1));
+        let Some(x) = r.x.as_ref() else {
+            return Ok(());
+        };
+        let ndims = x.ndims.max(0) as usize;
+        let offs = crate::guard::opt_slice(src as usize as *const u64, ndims * 2);
+        for (d, pair) in offs.chunks_exact(2).enumerate() {
+            let (off, tag) = (pair[0], pair[1]);
             if tag == 2 {
                 if !(r.have[d] && !r.dim[d].lazy.is_null()) {
                     star_free_dim(r, d)?;

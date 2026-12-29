@@ -15,7 +15,7 @@ use crate::plan::s1::ast;
 use crate::plan::s1::host::{S1Io, handle};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{SIFT_VEC_LEN, SIFT_VEC_WORDS};
 use sift_abi::agg::{SVEC_DICT32, SVEC_I32};
 use sift_col_am::qual_pipeline::{QualPipeHost, run_bq_open};
@@ -521,8 +521,8 @@ pub fn bq_filter(bq_ptr: *mut RustBq, bs_ptr: *mut CSiftBatchSel) -> Result<(), 
                     let n = usize::from(bs.n_raw);
                     if n > 0 {
                         let (src_s, dst_s) = (
-                            slice::from_raw_parts(sv.data.cast::<i64>(), n),
-                            slice::from_raw_parts_mut(bq.narrow[i], n),
+                            crate::guard::opt_slice(sv.data.cast::<i64>(), n),
+                            crate::guard::opt_slice_mut(bq.narrow[i], n),
                         );
                         qual_narrow_i64_to_i32(src_s, dst_s);
                     }

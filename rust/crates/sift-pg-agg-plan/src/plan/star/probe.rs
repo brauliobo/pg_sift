@@ -147,11 +147,11 @@ pub(super) fn with_star_cache<T>(f: impl FnOnce(&mut StarThreadCache) -> T) -> T
 fn hash_dict_bytes(gd: &CSiftGranuleDict, off: usize, len: usize) -> u64 {
     #[cfg(feature = "testing")]
     STAR_DICT_HASH_BYTES.fetch_add(len as u64, Ordering::Relaxed);
-    let bytes = if len == 0 {
+    let bytes = if len == 0 || gd.bytes.is_null() {
         &[]
     } else {
         // SAFETY: `gd.bytes + off` holds `len` readable bytes.
-        unsafe { slice::from_raw_parts(gd.bytes.cast::<u8>().add(off), len) }
+        unsafe { crate::guard::opt_slice(gd.bytes.cast::<u8>().add(off), len) }
     };
     star_hash_bytes64(bytes)
 }
@@ -278,7 +278,7 @@ pub unsafe fn probe_cell(v_ptr: *const CSiftVec, r: u32, date_to_ts: bool, c: &m
         match v.r#type {
             SVEC_DICT32 => {
                 let d = &*v.dict.cast::<CSiftGranuleDict>();
-                let code = *v.data.cast::<u32>().add(idx) as usize;
+                let code = ptr::read_unaligned(v.data.cast::<u32>().add(idx)) as usize;
                 let off = *d.off.add(code);
                 c.p = d.bytes.add(off as usize);
                 c.len = *d.off.add(code + 1) - off;
@@ -315,11 +315,11 @@ pub unsafe fn probe_cell(v_ptr: *const CSiftVec, r: u32, date_to_ts: bool, c: &m
                 }
             }
             SVEC_F64 => {
-                let f = *v.data.cast::<f64>().add(idx);
+                let f = ptr::read_unaligned(v.data.cast::<f64>().add(idx));
                 c.i = sift_distinct_f64_bits(f) as i64;
             }
             SVEC_I32 => {
-                let iv = *v.data.cast::<i32>().add(idx);
+                let iv = ptr::read_unaligned(v.data.cast::<i32>().add(idx));
                 c.i = if date_to_ts {
                     star_date_to_ts_key(iv)
                 } else {
@@ -330,7 +330,7 @@ pub unsafe fn probe_cell(v_ptr: *const CSiftVec, r: u32, date_to_ts: bool, c: &m
                 c.i = i64::from(*v.data.cast::<u8>().add(idx));
             }
             _ => {
-                let iv = *v.data.cast::<i64>().add(idx);
+                let iv = ptr::read_unaligned(v.data.cast::<i64>().add(idx));
                 c.i = if date_to_ts {
                     star_date_to_ts_key(iv as i32)
                 } else {
@@ -356,7 +356,7 @@ unsafe fn bytes_eq_fast(a: *const u8, b: *const u8, len: usize) -> bool {
     unsafe {
         if len >= 16 {
             if len > 32 {
-                slice::from_raw_parts(a, len) == slice::from_raw_parts(b, len)
+                crate::guard::opt_slice(a, len) == crate::guard::opt_slice(b, len)
             } else {
                 ends::<u128>(a, b, len)
             }
@@ -420,12 +420,12 @@ unsafe fn hash_probe_cell(v_ptr: *const CSiftVec, r: u32, cls: u32, c: &ProbeCel
         if cls == SSC_STR {
             let vec = &*v_ptr;
             if vec.r#type == SVEC_DICT32 {
-                let code = *vec.data.cast::<u32>().add(r as usize);
+                let code = ptr::read_unaligned(vec.data.cast::<u32>().add(r as usize));
                 sift_star_dict_hash(vec.dict.cast(), code)
             } else if c.len == 0 {
                 star_hash_bytes64(&[])
             } else {
-                star_hash_bytes64(slice::from_raw_parts(c.p.cast::<u8>(), c.len as usize))
+                star_hash_bytes64(crate::guard::opt_slice(c.p.cast::<u8>(), c.len as usize))
             }
         } else {
             star_mix64(c.i as u64)
@@ -669,7 +669,7 @@ pub unsafe fn sift_star_row_part(
                 if len == 0 {
                     star_hash_bytes64(&[])
                 } else {
-                    star_hash_bytes64(slice::from_raw_parts(row.key_p[k].cast::<u8>(), len))
+                    star_hash_bytes64(crate::guard::opt_slice(row.key_p[k].cast::<u8>(), len))
                 }
             } else if sh.kcls[k] == SSC_F64 {
                 star_mix64(sift_distinct_f64_bits(f64::from_bits(row.key_i[k] as u64)))

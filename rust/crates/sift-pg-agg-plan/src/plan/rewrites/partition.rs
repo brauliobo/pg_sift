@@ -167,7 +167,7 @@ fn pt_ext_dispatch(
                 } else {
                     let dst = palloc(in_i32.len().max(1) * 2)?;
                     for (i, &v) in in_i32.iter().enumerate() {
-                        *dst.cast::<i16>().add(i) = v as i16;
+                        core::ptr::write_unaligned(dst.cast::<i16>().add(i), v as i16);
                     }
                     out[0] = (dst) as usize as u64;
                 }
@@ -420,7 +420,7 @@ fn pt_ext_dispatch(
                     let cur_cx = snapshot::planner_settings().current_context;
                     for (k, &sp) in in_u64.iter().enumerate() {
                         let sf = nodes::relation_source(sp as usize as *mut sift_abi::PgNode);
-                        *rels.cast::<u32>().add(k) = sf[0] as u32;
+                        core::ptr::write_unaligned(rels.cast::<u32>().add(k), sf[0] as u32);
                         *is_t.cast::<bool>().add(k) = sf[1] != 0;
                         let ops_k = invoke::ptr_u32_bool(
                             sift_store_ops_for_oid as *mut sift_abi::PgNode,
@@ -445,7 +445,7 @@ fn pt_ext_dispatch(
                     f.spec.part_ncols = c;
                     let pa = palloc(in_i32.len().max(1) * 2)?;
                     for (i, &v) in in_i32.iter().enumerate() {
-                        *pa.cast::<i16>().add(i) = v as i16;
+                        core::ptr::write_unaligned(pa.cast::<i16>().add(i), v as i16);
                     }
                     f.spec.part_attno = pa.cast();
                 }

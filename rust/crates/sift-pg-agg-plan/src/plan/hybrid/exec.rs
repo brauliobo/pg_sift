@@ -11,7 +11,7 @@ use crate::plan::s1::ast;
 use crate::plan::s1::exec::executor;
 use crate::plan::s1::hybrid::exec;
 use core::mem;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::SAGG_C_DATUM;
 use sift_abi::col::SIFT_COLTAG_UNSURE;
 use sift_abi::pg::{
@@ -244,11 +244,11 @@ pub fn hyb_fold_sink_impl(
             (live_vec.as_mut_slice(), maybe_vec.as_mut_slice())
         };
         if words > 0 {
-            let li = slice::from_raw_parts(b.live, words);
+            let li = crate::guard::opt_slice(b.live, words);
             let mi = if b.maybe.is_null() {
                 None
             } else {
-                Some(slice::from_raw_parts(b.maybe, words))
+                Some(crate::guard::opt_slice(b.maybe, words))
             };
             hybrid_fold_partition_masks(li, mi, recheck_all, lo, mo);
         }
@@ -265,12 +265,12 @@ pub fn hyb_fold_sink_impl(
         if !is_or || n_u == 0 {
             return Ok(());
         }
-        let tids = slice::from_raw_parts(b.tid, n_u);
-        let li = slice::from_raw_parts(b.live, words);
+        let tids = crate::guard::opt_slice(b.tid, n_u);
+        let li = crate::guard::opt_slice(b.live, words);
         let mi = if b.maybe.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(b.maybe, words))
+            Some(crate::guard::opt_slice(b.maybe, words))
         };
         for (r, &t) in tids.iter().enumerate() {
             if ((li[r >> 6] >> (r & 63)) & 1) == 0 {

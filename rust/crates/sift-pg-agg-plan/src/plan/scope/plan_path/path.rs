@@ -451,31 +451,35 @@ pub fn input_layout(
 ) -> Result<(), SiftError> {
     unsafe {
         let (s, mut n_sets) = (&*sp, 0i32);
-        for f in 0..s.ndim_filters.max(0) as usize {
-            if (*s.dim_filters.add(f)).op == 7 {
+        for df in sift_pg_base::guard::opt_slice(s.dim_filters, s.ndim_filters.max(0) as usize) {
+            if df.op == 7 {
                 n_sets += 1;
             }
         }
         let (mut n_dn, mut n_dfn, mut n_lkn) = (0i32, 0i32, 0i32);
         if !s.topk && !s.scan {
-            for i in 0..s.ngroup_dims.max(0) as usize {
-                let j = (*s.dim_groups.add(i)).join;
-                if j >= 0 && (*s.dim_joins.add(j as usize)).left {
+            let dim_joins =
+                sift_pg_base::guard::opt_slice(s.dim_joins, s.ndim_joins.max(0) as usize);
+            let lookups = sift_pg_base::guard::opt_slice(s.lookups, s.nlookups.max(0) as usize);
+            for dg in sift_pg_base::guard::opt_slice(s.dim_groups, s.ngroup_dims.max(0) as usize) {
+                if dg.join >= 0 && dim_joins.get(dg.join as usize).is_some_and(|dj| dj.left) {
                     n_dn += 1;
                 }
             }
             for i in 0..list_len((s.join_filter_refs) as usize as u64)? {
                 let dj_idx =
                     list_nth_int(list_nth((s.join_filter_refs) as usize as u64, i)?, 0)? as usize;
-                let dj = &*s.dim_joins.add(dj_idx);
-                if dj.left && dj.nfilters > 0 {
+                if let Some(dj) = dim_joins.get(dj_idx)
+                    && dj.left
+                    && dj.nfilters > 0
+                {
                     n_dfn += 1;
                 }
             }
             for lg in
                 sift_pg_base::guard::opt_slice(s.lookup_groups, s.nlookup_groups.max(0) as usize)
             {
-                if (*s.lookups.add(lg.lookup as usize)).left {
+                if lookups.get(lg.lookup as usize).is_some_and(|lk| lk.left) {
                     n_lkn += if lg.has_map_key { s.nmap_active } else { 1 };
                 }
             }
@@ -638,11 +642,10 @@ pub fn read_price(p: &CScopePlan) -> Result<(f64, f64), SiftError> {
     };
     // Only member COUNT(DISTINCT) (not fact-PK count folded to COUNT(*) or dim distinct)
     // triggers `range_fill_dsets`, and only for windows with partial calendar-month bounds.
-    let has_member_distinct = unsafe {
-        sift_pg_base::guard::opt_slice(p.spec.agg, p.spec.naggs.max(0) as usize)
-    }
-    .iter()
-    .any(|a| a.kind == sift_abi::agg::SAGG_COUNT_DISTINCT && a.fclause != 1024);
+    let has_member_distinct =
+        unsafe { sift_pg_base::guard::opt_slice(p.spec.agg, p.spec.naggs.max(0) as usize) }
+            .iter()
+            .any(|a| a.kind == sift_abi::agg::SAGG_COUNT_DISTINCT && a.fclause != 1024);
     let dist_day_periods = if has_member_distinct && p.spec.ranged {
         unsafe { crate::plan::scope::window::sift_agg_scope_partial_month_periods(p) }
     } else {

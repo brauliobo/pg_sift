@@ -270,7 +270,7 @@ pub fn rel_unique_on(a: *mut PgNode, b: u64, value0: *mut PgNode) -> Result<u64,
         &[]
     } else {
         // SAFETY: `value0` points to `n` live `CSiftAggKey` entries.
-        unsafe { core::slice::from_raw_parts(value0.cast(), n) }
+        unsafe { crate::guard::opt_slice(value0.cast(), n) }
     };
     Ok(u64::from(crate::ile::unique_key::rel_unique_on_impl(
         a, ks,

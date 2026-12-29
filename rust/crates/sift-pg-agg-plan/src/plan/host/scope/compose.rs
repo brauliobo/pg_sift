@@ -60,7 +60,9 @@ pub fn scope_catalog(
         return Ok(true);
     }
     if sub == 4 {
-        let in_u = |i: usize| -> u64 { unsafe { *a.context.cast::<u64>().add(i) } };
+        let in_u = |i: usize| -> u64 {
+            unsafe { core::ptr::read_unaligned(a.context.cast::<u64>().add(i)) }
+        };
         let ops = fd_ptr(a.object.cast_const().cast(), FD_SCOPEPLAN_OPS);
         let jb = fd_ptr(ops, FD_SIFTSTOREOPS_JSONB);
         if jb.is_null() || fd_get(jb, FD_SIFTJSONBOPS_EXACT_VALUES) == 0 {

@@ -446,7 +446,7 @@ pub unsafe fn sift_rs_maint_history_collect(
         }
         sift_maint_host_unlock(m);
         if n > 1 {
-            let slice = core::slice::from_raw_parts_mut(out_rows, n);
+            let slice = crate::guard::opt_slice_mut(out_rows, n);
             sift_host::sort::sort_unstable_by_key(&mut slice[..], |b| core::cmp::Reverse(b.seq));
         }
         n as i32

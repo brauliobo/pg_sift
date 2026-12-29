@@ -11,7 +11,7 @@ use crate::plan::spill::host::{
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_ht::hash::hash_bytes;
@@ -491,11 +491,11 @@ impl GraceJoin {
             self.rec.extend_from_slice(&plen.to_ne_bytes());
             if klen > 0 {
                 self.rec
-                    .extend_from_slice(slice::from_raw_parts(key, klen as usize));
+                    .extend_from_slice(crate::guard::opt_slice(key, klen as usize));
             }
             if plen > 0 {
                 self.rec
-                    .extend_from_slice(slice::from_raw_parts(payload, plen as usize));
+                    .extend_from_slice(crate::guard::opt_slice(payload, plen as usize));
             }
             sift_agg2_spill_put(s, part, hash, self.rec.as_ptr(), self.rec.len() as u32)
         }
@@ -534,8 +534,8 @@ impl GraceJoin {
                     continue;
                 }
                 if self.cursor.klen > 0 {
-                    let eq = slice::from_raw_parts(r.data, self.cursor.klen as usize)
-                        == slice::from_raw_parts(self.cursor.key, self.cursor.klen as usize);
+                    let eq = crate::guard::opt_slice(r.data, self.cursor.klen as usize)
+                        == crate::guard::opt_slice(self.cursor.key, self.cursor.klen as usize);
                     if !eq {
                         continue;
                     }

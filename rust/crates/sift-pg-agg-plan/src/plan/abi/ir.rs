@@ -1,5 +1,4 @@
 use core::ffi::c_char;
-use core::slice;
 use sift_plan_ir::{
     HookStage, PathCost, PgCostParams, PgRuntimeCaps, PlanDecision, QueryIr, StoreCatalogSnapshot,
     UpperKind,
@@ -170,7 +169,7 @@ pub unsafe fn c_bytes_to_string(ptr: *const c_char, len: usize) -> String {
     if ptr.is_null() || len == 0 {
         return String::new();
     }
-    let bytes = unsafe { slice::from_raw_parts(ptr.cast::<u8>(), len) };
+    let bytes = unsafe { crate::guard::opt_slice(ptr.cast::<u8>(), len) };
     String::from_utf8_lossy(bytes).into_owned()
 }
 pub unsafe fn drop_boxed<T>(ptr: *mut T) {

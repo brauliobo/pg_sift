@@ -1,5 +1,4 @@
 use crate::plan::abi::ir::SiftRsPgCostParams;
-use core::slice;
 use sift_cost::{
     agg_scan_cost_exact, block_share_exact, card_modulo_groups, card_mstats_pg_fresh,
     card_real_pred_bound, card_rel_should_apply, card_shape_prune_factor, clause_share_exact,
@@ -111,7 +110,7 @@ pub unsafe fn sift_rs_f6_two_shared_savings(own_costs: *const f64, n: u32) -> f6
     if own_costs.is_null() || n <= 1 {
         return 0.0;
     }
-    let s = unsafe { slice::from_raw_parts(own_costs, n as usize) };
+    let s = unsafe { crate::guard::opt_slice(own_costs, n as usize) };
     two_shared_savings(s)
 }
 pub fn sift_rs_f6_lookup_keys_guess(
@@ -157,7 +156,7 @@ pub unsafe fn sift_rs_f6_key_skew(
     if mcv_freqs.is_null() || n_mcv == 0 {
         return 1.0;
     }
-    let raw = unsafe { slice::from_raw_parts(mcv_freqs, n_mcv as usize) };
+    let raw = unsafe { crate::guard::opt_slice(mcv_freqs, n_mcv as usize) };
     let stat = PgColStatIr {
         is_default: false,
         ndistinct,
@@ -178,7 +177,7 @@ pub unsafe fn sift_rs_f6_key_top_excess(
     if mcv_freqs.is_null() || n_mcv == 0 {
         return 0.0;
     }
-    let raw = unsafe { slice::from_raw_parts(mcv_freqs, n_mcv as usize) };
+    let raw = unsafe { crate::guard::opt_slice(mcv_freqs, n_mcv as usize) };
     let stat = PgColStatIr {
         is_default: false,
         ndistinct,

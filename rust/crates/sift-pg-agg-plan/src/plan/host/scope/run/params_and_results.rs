@@ -583,7 +583,7 @@ pub fn plan_hooks(a: &mut crate::plan::host::operations::ApPlanHooks) -> Result<
                     let dst = preds.cast::<u8>().add(i * psz);
                     let src = a.sql.cast::<u8>().add(i * psz);
                     ptr::copy_nonoverlapping(src, dst, psz);
-                    let eq_i = *a.descriptor.cast::<u64>().add(i);
+                    let eq_i = ptr::read_unaligned(a.descriptor.cast::<u64>().add(i));
                     arr_rw(eq, 8, i as u64, true, eq_i);
                     let [off, cnt] = *offs.add(i);
                     if cnt > 0 {

@@ -13,7 +13,7 @@ use crate::plan::spill::set::{
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostBufFile;
 use sift_abi::pg::SEEK_CUR;
 use sift_host::SiftError;
@@ -218,7 +218,7 @@ impl RsGroupSpillIter {
         };
         self.rec.clear();
         self.rec
-            .extend_from_slice(unsafe { slice::from_raw_parts(rec_ptr, len as usize) });
+            .extend_from_slice(unsafe { crate::guard::opt_slice(rec_ptr, len as usize) });
         Ok(true)
     }
     fn init_sort_merge(&mut self) -> Result<(*const CSiftRadixShape, CSiftRecMerge), SiftError> {
@@ -253,7 +253,7 @@ impl RsGroupSpillIter {
                         sift_rec_order_key(&*shape, rec_ptr),
                     );
                     let k_bytes = if k.klen > 0 {
-                        slice::from_raw_parts(k.key, k.klen as usize)
+                        crate::guard::opt_slice(k.key, k.klen as usize)
                     } else {
                         &[]
                     };
@@ -278,7 +278,7 @@ impl RsGroupSpillIter {
                         slot = sift_r3_rec_merge_state(&mut m, rec_ptr)?;
                     } else {
                         let v_bytes = if k.vlen > 0 {
-                            slice::from_raw_parts(k.value, k.vlen as usize)
+                            crate::guard::opt_slice(k.value, k.vlen as usize)
                         } else {
                             &[]
                         };

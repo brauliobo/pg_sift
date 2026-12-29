@@ -43,7 +43,7 @@ pub unsafe fn rank_varlena_eq(a: usize, b: usize) -> bool {
         if la == 0 {
             return true;
         }
-        core::slice::from_raw_parts(da, la) == core::slice::from_raw_parts(db, lb)
+        crate::guard::opt_slice(da, la) == crate::guard::opt_slice(db, lb)
     }
 }
 #[inline]
@@ -467,8 +467,8 @@ pub unsafe fn rank_tie_sort(
                                 rank_mask_byval(kp.typlen, ta.val as u64)
                                     != rank_mask_byval(kp.typlen, tb.val as u64)
                             } else if kp.typlen != -1 {
-                                core::slice::from_raw_parts(ta.val as *const u8, kp.typlen as usize)
-                                    != core::slice::from_raw_parts(
+                                crate::guard::opt_slice(ta.val as *const u8, kp.typlen as usize)
+                                    != crate::guard::opt_slice(
                                         tb.val as *const u8,
                                         kp.typlen as usize,
                                     )

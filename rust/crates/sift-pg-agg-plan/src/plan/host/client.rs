@@ -272,7 +272,7 @@ pub(crate) fn ptr_list_ptrs<'a>(l: *const sift_abi::PgList) -> &'a [*mut PgNode]
     if n == 0 {
         return &[];
     }
-    unsafe { core::slice::from_raw_parts(pg::pg_list_elements(l.cast()).cast::<*mut PgNode>(), n) }
+    unsafe { crate::guard::opt_slice(pg::pg_list_elements(l.cast()).cast::<*mut PgNode>(), n) }
 }
 #[inline]
 pub(crate) fn ptr_list_slice<'a>(l: *const sift_abi::PgList) -> &'a [u64] {
@@ -280,7 +280,7 @@ pub(crate) fn ptr_list_slice<'a>(l: *const sift_abi::PgList) -> &'a [u64] {
     if n == 0 {
         return &[];
     }
-    unsafe { core::slice::from_raw_parts(pg::pg_list_elements(l.cast()).cast::<u64>(), n) }
+    unsafe { crate::guard::opt_slice(pg::pg_list_elements(l.cast()).cast::<u64>(), n) }
 }
 #[inline]
 fn emit_node<E>(

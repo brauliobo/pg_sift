@@ -1,5 +1,4 @@
 use core::ffi::c_char;
-use core::slice;
 use sift_abi::agg::{CELL_DAY, CELL_MONTH, CELL_YEAR};
 use sift_plan_ir::{TimeGrain, pg_oid};
 pub const CELL_ALL: i32 = CELL_DAY | CELL_MONTH | CELL_YEAR;
@@ -19,7 +18,7 @@ pub unsafe fn sift_rs_date_trunc_unit(
         if name_ptr.is_null() || name_len == 0 || stride_out.is_null() {
             return false;
         }
-        let bytes = slice::from_raw_parts(name_ptr.cast::<u8>(), name_len);
+        let bytes = crate::guard::opt_slice(name_ptr.cast::<u8>(), name_len);
         let Ok(raw) = core::str::from_utf8(bytes) else {
             return false;
         };
@@ -53,7 +52,7 @@ pub unsafe fn sift_rs_calendar_grain_unit(
     if name_ptr.is_null() || name_len == 0 {
         return false;
     }
-    let bytes = unsafe { slice::from_raw_parts(name_ptr.cast::<u8>(), name_len) };
+    let bytes = unsafe { crate::guard::opt_slice(name_ptr.cast::<u8>(), name_len) };
     let Ok(raw) = core::str::from_utf8(bytes) else {
         return false;
     };

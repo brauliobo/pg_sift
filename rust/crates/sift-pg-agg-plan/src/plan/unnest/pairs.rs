@@ -550,7 +550,12 @@ pub unsafe fn join_reads(
     g: &mut CSiftAggPipeGate,
 ) -> Result<(), SiftError> {
     unsafe {
-        let x = &*(*pipe.spec).ext;
+        let Some(spec) = pipe.spec.as_ref() else {
+            return Ok(());
+        };
+        let Some(x) = spec.ext.as_ref() else {
+            return Ok(());
+        };
         if x.series.lo > 0 {
             let pair = list_make2(
                 list_nth(x.kexpr.cast(), x.series.lo - 1)?,

@@ -16,7 +16,7 @@ use crate::plan::cost::pricing::{sift_rs_f6_lookup_keys_guess, sift_rs_f6_lookup
 use crate::plan::host::pg;
 use crate::plan::pb::core::snapshot_cost_params;
 use core::ffi::{CStr, c_char};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_cost::card_stats::{card_ndv, card_ndv_multi};
 use sift_cost::group_spill_cost_exact;
@@ -432,7 +432,7 @@ pub fn lookups_guess_rs(
 ) -> Result<f64, SiftError> {
     unsafe {
         let att_s = if n > 0 {
-            slice::from_raw_parts(atts, n)
+            crate::guard::opt_slice(atts, n)
         } else {
             &[]
         };

@@ -673,9 +673,15 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             let vnan = fd_ptr(v.cast_const().cast(), FD_SIFTVEC_NAN);
             let valid = av != 0
                 || (!vval.is_null()
-                    && ((unsafe { *vval.cast::<u64>().add(r >> 6) } >> (r & 63)) & 1) != 0);
+                    && ((unsafe { core::ptr::read_unaligned(vval.cast::<u64>().add(r >> 6)) }
+                        >> (r & 63))
+                        & 1)
+                        != 0);
             let is_nan = !vnan.is_null()
-                && ((unsafe { *vnan.cast::<u64>().add(r >> 6) } >> (r & 63)) & 1) != 0;
+                && ((unsafe { core::ptr::read_unaligned(vnan.cast::<u64>().add(r >> 6)) }
+                    >> (r & 63))
+                    & 1)
+                    != 0;
             let (d, nl) = if !valid {
                 if !is_nan {
                     (0u64, true)
@@ -688,7 +694,7 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
             } else {
                 let d_val = match vty {
                     3 => {
-                        let fv = unsafe { *vdata.cast::<f64>().add(r) };
+                        let fv = unsafe { core::ptr::read_unaligned(vdata.cast::<f64>().add(r)) };
                         if col.typid == 700 {
                             u64::from(float4::narrow(fv).to_bits())
                         } else {
@@ -726,14 +732,16 @@ pub fn handle(a: &mut crate::plan::host::operations::ApStarBuild) -> Result<bool
                         v.cast(),
                         r as u64,
                     )?,
-                    10 => unsafe { *vdata.cast::<u64>().add(r) },
+                    10 => unsafe { core::ptr::read_unaligned(vdata.cast::<u64>().add(r)) },
                     _ => {
                         let x: i64 = if vty == 1 {
-                            i64::from(unsafe { *vdata.cast::<i32>().add(r) })
+                            i64::from(unsafe {
+                                core::ptr::read_unaligned(vdata.cast::<i32>().add(r))
+                            })
                         } else if vty == 0 {
                             i64::from(unsafe { *vdata.cast::<u8>().add(r) })
                         } else {
-                            unsafe { *vdata.cast::<i64>().add(r) }
+                            unsafe { core::ptr::read_unaligned(vdata.cast::<i64>().add(r)) }
                         };
                         if col.typid == 1700 {
                             unsafe {

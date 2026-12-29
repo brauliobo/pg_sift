@@ -300,7 +300,7 @@ pub fn make_op(
         } else {
             g6.distinct_expr as u32
         };
-        unsafe { *e.cast::<u32>() = tag };
+        unsafe { ptr::write_unaligned(e.cast::<u32>(), tag) };
         if value3 == 1 {
             fd_set(e, FD_OPEXPR_OPRESULTTYPE, 0);
         }
@@ -338,7 +338,7 @@ pub fn null_if_expression(
     let e = pg::make_op(a, 16, 0, b, value1, 0, 0, 1)?;
     let g6 = snapshot::immutable_tags();
     let tag = g6.null_if as u32;
-    unsafe { *e.cast::<u32>() = tag };
+    unsafe { ptr::write_unaligned(e.cast::<u32>(), tag) };
     fd_set(e, FD_OPEXPR_OPRESULTTYPE, value4);
     Ok(e)
 }
@@ -364,7 +364,7 @@ pub fn build_expr(
                 } else {
                     g6.distinct_expr as u32
                 };
-                unsafe { *e.cast::<u32>() = tag };
+                unsafe { ptr::write_unaligned(e.cast::<u32>(), tag) };
                 if g(3) == 1 {
                     fd_set(e, FD_OPEXPR_OPRESULTTYPE, g(4));
                 }

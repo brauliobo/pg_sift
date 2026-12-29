@@ -711,8 +711,8 @@ fn rel_for_rte_rs(root: *mut PgNode, rte: *mut PgNode) -> u64 {
     // SAFETY: `simple_rte_array` and `simple_rel_array` have `simple_rel_array_size` entries.
     let (rte_slice, rel_slice) = unsafe {
         (
-            core::slice::from_raw_parts(rtes, sz),
-            core::slice::from_raw_parts(rels, sz),
+            crate::guard::opt_slice(rtes, sz),
+            crate::guard::opt_slice(rels, sz),
         )
     };
     for rti in 1..sz {

@@ -546,7 +546,7 @@ pub fn pgexpr_derive_of_entry(r: &mut S1Io) -> Result<(), SiftError> {
         }
         if at == nitems {
             let new_items = ast::append(items.cast(), item.cast())?;
-            *items_ptr.cast::<u64>() = new_items as usize as u64;
+            core::ptr::write_unaligned(items_ptr.cast::<u64>(), new_items as usize as u64);
         }
         d.kind = SVD_PG_EXPR;
         d.aux = at;

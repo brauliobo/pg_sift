@@ -14,7 +14,16 @@ pub struct SiftRsWindowBound {
 }
 unsafe fn collect_window_bounds(
     plan: &CScopePlan,
-) -> Result<(usize, usize, usize, Vec<WindowBoundItem>, Vec<WindowBoundItem>), sift_host::SiftError> {
+) -> Result<
+    (
+        usize,
+        usize,
+        usize,
+        Vec<WindowBoundItem>,
+        Vec<WindowBoundItem>,
+    ),
+    sift_host::SiftError,
+> {
     let np = plan.spec.nperiods.max(1) as usize;
     let nlo = plan.spec.nlo.max(0) as usize;
     let nhi = plan.spec.nhi.max(0) as usize;

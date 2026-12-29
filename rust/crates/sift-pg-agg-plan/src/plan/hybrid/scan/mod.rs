@@ -25,7 +25,7 @@ use crate::plan::s1::exec::executor;
 use crate::plan::s1::host::S1Io;
 use crate::plan::s1::hybrid::custom_scan;
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::{NUMERICOID, TEXTOID, UUIDOID, VARCHAROID, VARHDRSZ};
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc_par_derive::CColView;
@@ -287,7 +287,7 @@ fn row_sink(sh: *mut sift_abi::PgNode, b_ptr: *mut sift_abi::PgNode) -> Result<(
             let used = crate::plan::host::pg::allocated(chunk_cxt, 0)? as usize;
             (*ptr).chunk_buf.sync_mem(used, budget);
             let (nsel, offs_p) = ((*b.sel).nselected as usize, (*b.sel).offsets.as_ptr());
-            let offs = slice::from_raw_parts(offs_p, nsel);
+            let offs = crate::guard::opt_slice(offs_p, nsel);
             for &off in offs {
                 keep_row(
                     sh,

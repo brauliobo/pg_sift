@@ -102,7 +102,7 @@ pub fn fused_try_arm(a: &mut CExecArgs) -> Result<(), SiftError> {
 pub fn fused_apply_keep(a: &mut CExecArgs) -> Result<(), SiftError> {
     unsafe {
         let st = a.st;
-        let flags = core::slice::from_raw_parts(a.ptr_b.cast::<bool>(), a.i32_a.max(0) as usize);
+        let flags = crate::guard::opt_slice(a.ptr_b.cast::<bool>(), a.i32_a.max(0) as usize);
         a.flag_a = cohort_keep(st.cast(), a.ptr_a.cast(), flags, false)?;
         Ok(())
     }

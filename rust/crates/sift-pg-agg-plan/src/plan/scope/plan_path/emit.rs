@@ -65,8 +65,8 @@ pub fn out_price_delta_for(p: &CScopePlan, rows: f64) -> Result<(f64, f64), Sift
     unsafe {
         let mut dim_sum = 0.0f64;
         if !p.spec.topk {
-            for k in 0..p.ndim_rels.max(0) as usize {
-                let dr = (*p.dim_rels.add(k)).rel;
+            for dr_ref in crate::guard::opt_slice(p.dim_rels, p.ndim_rels.max(0) as usize) {
+                let dr = dr_ref.rel;
                 let ch = scope_pg::relation_shape(dr.cast())?.3;
                 dim_sum += f64::from_bits(nodes::path_startup_cost_fields(ch)?.1);
             }
@@ -189,9 +189,10 @@ pub fn summary_groups(p: &CScopePlan) -> Result<f64, SiftError> {
                 continue;
             }
             let mut is_dim = false;
-            for j in 0..p.spec.ngroup_key_dims.max(0) as usize {
-                let de = (*p.spec.dim_groups.add(j)).expr;
-                if expr_eq(expr, de.cast())? {
+            for dg in
+                crate::guard::opt_slice(p.spec.dim_groups, p.spec.ngroup_key_dims.max(0) as usize)
+            {
+                if expr_eq(expr, dg.expr.cast())? {
                     let est = f64::from_bits(summary::card_group_estimate(
                         p.root.cast(),
                         p.fact.cast(),

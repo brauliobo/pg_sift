@@ -403,7 +403,9 @@ pub fn range_join_prune_rs(
             let ii = query::index_info(ix.cast_mut().cast());
             let ik = query::node_fields::index_keys(ix.cast_mut());
             if xd.fatt[0] <= ii.columns as i32 && !ik.is_null() {
-                unsafe { *ik.cast::<i16>().add((xd.fatt[0] - 1) as usize) }
+                unsafe {
+                    core::ptr::read_unaligned(ik.cast::<i16>().add((xd.fatt[0] - 1) as usize))
+                }
             } else {
                 0
             }

@@ -158,17 +158,17 @@ pub(crate) fn bms_copy(set: Ptr) -> Result<Ptr, SiftError> {
 pg_nothrow!(pub(crate) bms_free(set: Ptr) -> Ptr => { if !set.is_null() { externs::bms_free(set.cast()); } set });
 pg_direct!(pub(crate) make_bitmap(values: Ptr, count: u64) -> Ptr => {
     let mut out = ptr::null_mut();
-    for k in 0..count as usize { out = server::bms_add_member(out, (*values.cast::<u64>().add(k)) as c_int); }
+    for k in 0..count as usize { out = server::bms_add_member(out, ptr::read_unaligned(values.cast::<u64>().add(k)) as c_int); }
     out.cast()
 });
 pg_direct!(pub(crate) make_list(values: Ptr, count: u64) -> Ptr => {
     let mut out = ptr::null_mut();
-    for k in 0..count as usize { out = server::lappend(out, ((*values.cast::<u64>().add(k)) as usize as Ptr).cast()); }
+    for k in 0..count as usize { out = server::lappend(out, (ptr::read_unaligned(values.cast::<u64>().add(k)) as usize as Ptr).cast()); }
     out.cast()
 });
 pg_direct!(pub(crate) make_ints(values: Ptr, count: u64) -> Ptr => {
     let mut out = ptr::null_mut();
-    for k in 0..count as usize { out = server::lappend_int(out, (*values.cast::<u64>().add(k)) as c_int); }
+    for k in 0..count as usize { out = server::lappend_int(out, ptr::read_unaligned(values.cast::<u64>().add(k)) as c_int); }
     out.cast()
 });
 pg_call!(resize, sift_ap_resize, (value: Ptr, bytes: u64), Ptr);

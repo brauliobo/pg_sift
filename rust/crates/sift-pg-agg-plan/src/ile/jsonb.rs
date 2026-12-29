@@ -18,7 +18,7 @@ use crate::plan::host::client::bitmap;
 use crate::plan::host::pg::bms_free;
 use crate::plan::join::pg::u64_p;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::PgList;
 use sift_abi::pg::{FLOAT4OID, FLOAT8OID};
 use sift_agg_vexpr::jsonb_check::{
@@ -128,7 +128,7 @@ fn jpi_str_eq(v: &[u64; 8], want: &[u8]) -> Result<bool, SiftError> {
     if len != want.len() || w[2] == 0 {
         return Ok(false);
     }
-    let bytes = unsafe { slice::from_raw_parts(u64_ptr::<u8>(w[2]), len) };
+    let bytes = unsafe { crate::guard::opt_slice(u64_ptr::<u8>(w[2]), len) };
     Ok(bytes == want)
 }
 fn jpi_is_current_type(v: &[u64; 8]) -> Result<bool, SiftError> {
@@ -478,7 +478,7 @@ pub fn json_check_safe_impl(
                 col.attno as i16
             } else {
                 let iks = fields::index((ix).cast())[4] as usize as *mut sift_abi::PgNode;
-                *iks.cast::<i32>().add((col.attno - 1) as usize) as i16
+                ptr::read_unaligned(iks.cast::<i32>().add((col.attno - 1) as usize)) as i16
             };
         } else if col.jleaf > 0 && !col.jtype && col.jleaf <= ncols {
             let dw = native::json_raw(8, schema, (col.jleaf - 1) as u64, 0, 0, 0, 0)?;
@@ -488,7 +488,7 @@ pub fn json_check_safe_impl(
                 d_att
             } else {
                 let iks = fields::index((ix).cast())[4] as usize as *mut sift_abi::PgNode;
-                *iks.cast::<i32>().add((d_att - 1) as usize) as i16
+                ptr::read_unaligned(iks.cast::<i32>().add((d_att - 1) as usize)) as i16
             };
             if let Some(ps) = cstr_ref(u64_ptr(dw[3])) {
                 if let Some(pos) = ps.find('.') {

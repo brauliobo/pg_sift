@@ -42,7 +42,7 @@ use crate::plan::tail::key_push::{implied_qual_impl, tests_bool_qual_impl};
 use crate::plan::unnest::exists::plan::sift_agg_unnest_test_ri;
 use crate::plan::unnest::plan::sift_agg_quals_in_order;
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::SAGG_C_TEXT;
 use sift_abi::pg::{
     BOOLOID, BTLESS_STRATEGY_NUMBER, DATEOID, INT8OID, JSONBOID, NUMERICOID, TIMESTAMPOID, VARHDRSZ,
@@ -91,7 +91,7 @@ pub fn present_leaf_rs(p: *const CAggPlan, att: i32) -> Result<i32, SiftError> {
         if ncols == 0 || si[2] == 0 {
             return Ok(-1);
         }
-        let cols = slice::from_raw_parts(u2p::<SiftColDef>(si[2]), ncols);
+        let cols = crate::guard::opt_slice(u2p::<SiftColDef>(si[2]), ncols);
         for (c, d) in cols.iter().enumerate() {
             if i32::from(d.attno) == att && col_def_is_present(d) {
                 return Ok(c as i32);

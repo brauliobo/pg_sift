@@ -78,9 +78,11 @@ pub unsafe fn sift_rs_par_win_vec_cell(v: *const CSiftVec, r: u32, null_out: *mu
             return 0;
         }
         if vec.r#type == SVEC_I32 {
-            i64::from(*vec.data.cast::<i32>().add(r as usize))
+            i64::from(core::ptr::read_unaligned(
+                vec.data.cast::<i32>().add(r as usize),
+            ))
         } else {
-            *vec.data.cast::<i64>().add(r as usize)
+            core::ptr::read_unaligned(vec.data.cast::<i64>().add(r as usize))
         }
     }
 }

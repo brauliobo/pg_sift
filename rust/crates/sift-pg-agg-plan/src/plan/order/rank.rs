@@ -11,7 +11,7 @@ use crate::c::sift_host_check_interrupts;
 use crate::hooks::check_status;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_planner::sort_layout::{
     PackedRow, PackedRow128, RANK_MAX_KEYS, RANK_SAMPLE, RankKeyKind, maxalign, rank_bit_width_u32,
@@ -152,11 +152,11 @@ fn rank_hash(k: &RankKeyState, d: usize) -> u32 {
             let bytes = if len == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(ptr, len)
+                crate::guard::opt_slice(ptr, len)
             };
             return rank_hash_bytes(bytes);
         }
-        let bytes = slice::from_raw_parts(d as *const u8, k.typlen as usize);
+        let bytes = crate::guard::opt_slice(d as *const u8, k.typlen as usize);
         rank_hash_bytes(bytes)
     }
 }

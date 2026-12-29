@@ -649,10 +649,10 @@ pub fn dimension_cache_scope(
         ap.context = args.as_ptr().cast_mut().cast();
         operations::scope_exec(&mut ap)?;
         if !value1.is_null() {
-            *value1.cast::<i64>() = ap.action as i64;
+            core::ptr::write_unaligned(value1.cast::<i64>(), ap.action as i64);
         }
         if !value2.is_null() {
-            *value2.cast::<i64>() = ap.mode as i64;
+            core::ptr::write_unaligned(value2.cast::<i64>(), ap.mode as i64);
         }
         Ok(out)
     }

@@ -19,7 +19,7 @@ use crate::plan::host::client::bitmap;
 use crate::plan::pb::read;
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::Ordering;
-use core::{mem, ptr, slice};
+use core::{mem, ptr};
 use sift_abi::PgList;
 use sift_abi::agg::{SVEC_DATUM, SVEC_I32, SVEC_I64, SVEC_STRVIEW};
 use sift_abi::pg::{FIRST_NORMAL_OID, JSONBOID, TEXTOID, UUIDOID, VARCHAROID};
@@ -441,7 +441,7 @@ fn sip_try_join(
             return Ok(false);
         }
         let (sources, count) = keys_src::rel_sources(root, rel.cast())?;
-        for source in slice::from_raw_parts(sources, count) {
+        for source in crate::guard::opt_slice(sources, count) {
             if keys_src::source_usable(source)? && sip_path(root, rel, source, &j)? {
                 return Ok(true);
             }

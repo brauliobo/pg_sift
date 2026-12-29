@@ -1,7 +1,6 @@
 use crate::plan::common::{c_slice, write_opt};
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::slice;
 use sift_cost::card_est::{card_estimate_from, card_sample_kept_into};
 use sift_cost::card_stats::{
     CardJoint, CardPartition, CardPredKind, CardPredRef, CardQuerySource, CardScopeRoot,
@@ -237,10 +236,10 @@ impl<'a> BorrowedCardStatsView<'a> {
             let sample = c_slice(s.sample, n_sample);
             let zones = if ncols > 0 && n_sample > 0 {
                 if !s.col_zones.is_null() {
-                    BorrowedZones::PerCol(slice::from_raw_parts(s.col_zones, ncols))
+                    BorrowedZones::PerCol(crate::guard::opt_slice(s.col_zones, ncols))
                 } else if !s.sample_zones.is_null() {
                     let total = ncols.saturating_mul(n_sample);
-                    BorrowedZones::Flat(slice::from_raw_parts(s.sample_zones, total))
+                    BorrowedZones::Flat(crate::guard::opt_slice(s.sample_zones, total))
                 } else {
                     BorrowedZones::Empty
                 }
@@ -476,7 +475,7 @@ pub unsafe fn sift_rs_card_sample_kept(
             BorrowedCardStatsView::from_c(sv),
             BorrowedCardQuery::from_c(qv),
         );
-        let dst = slice::from_raw_parts_mut(kept, sv.n_sample as usize);
+        let dst = crate::guard::opt_slice_mut(kept, sv.n_sample as usize);
         card_sample_kept_into(&view, &query, dst);
     }
 }
@@ -508,7 +507,7 @@ pub unsafe extern "C" fn sift_card_scope_rows(
             return 0.0;
         }
         let view = BorrowedCardStatsView::scope_only(sv);
-        let ks = slice::from_raw_parts(keys, nkeys as usize);
+        let ks = crate::guard::opt_slice(keys, nkeys as usize);
         let (rows, is_exact) = card_scope_rows(&view, ks);
         *ex = is_exact;
         rows
@@ -524,7 +523,7 @@ pub unsafe fn sift_rs_range_join_merge_intervals(intervals: *mut SiftRsInterval,
     if n <= 1 || intervals.is_null() {
         return n;
     }
-    let slice = unsafe { slice::from_raw_parts_mut(intervals, n as usize) };
+    let slice = unsafe { crate::guard::opt_slice_mut(intervals, n as usize) };
     sift_host::sort::sort_unstable_by(&mut slice[..], &mut |a, b| {
         a.lo.cmp(&b.lo).then_with(|| a.hi.cmp(&b.hi))
     });

@@ -1,5 +1,4 @@
 use core::ffi::c_char;
-use core::slice;
 use sift_plan_ir::{
     StepRunsGroupArgs, agg_kind_from_catalog_name, agg_kind_takes, arm_cost_within_fuzz,
     bin_step_gcd, calendar_values_count, json_float_to_int, plan_arm_from_name, refusal_cat_name,
@@ -23,7 +22,7 @@ pub unsafe fn sift_rs_f6_plan_arm_from_name(name_ptr: *const u8, name_len: usize
     if name_ptr.is_null() {
         return 0;
     }
-    let bytes = unsafe { slice::from_raw_parts(name_ptr, name_len) };
+    let bytes = unsafe { crate::guard::opt_slice(name_ptr, name_len) };
     let Ok(s) = core::str::from_utf8(bytes) else {
         return 0;
     };
@@ -48,7 +47,7 @@ pub unsafe fn sift_rs_f6_agg_kind_from_name(
         if name_ptr.is_null() {
             return false;
         }
-        let bytes = slice::from_raw_parts(name_ptr, name_len);
+        let bytes = crate::guard::opt_slice(name_ptr, name_len);
         let Ok(name) = core::str::from_utf8(bytes) else {
             return false;
         };
@@ -73,7 +72,7 @@ pub unsafe fn sift_rs_f6_step_unit_lookup(
         if name_ptr.is_null() {
             return false;
         }
-        let bytes = slice::from_raw_parts(name_ptr, name_len);
+        let bytes = crate::guard::opt_slice(name_ptr, name_len);
         let Ok(name) = core::str::from_utf8(bytes) else {
             return false;
         };
@@ -126,13 +125,13 @@ pub unsafe fn sift_rs_f6_step_runs_group(
         }
         let n = n_raw as usize;
         let words = n.div_ceil(64);
-        let data_s = slice::from_raw_parts(data, n);
-        let valid_s = (!valid.is_null()).then(|| slice::from_raw_parts(valid, words));
-        let mask_s = slice::from_raw_parts(in_mask, words);
-        let offsets_s = (!offsets.is_null()).then(|| slice::from_raw_parts(offsets, n));
+        let data_s = crate::guard::opt_slice(data, n);
+        let valid_s = (!valid.is_null()).then(|| crate::guard::opt_slice(valid, words));
+        let mask_s = crate::guard::opt_slice(in_mask, words);
+        let offsets_s = (!offsets.is_null()).then(|| crate::guard::opt_slice(offsets, n));
         let (heads_s, head_of_s) = (
-            slice::from_raw_parts_mut(heads_mask, words),
-            slice::from_raw_parts_mut(head_of, n),
+            crate::guard::opt_slice_mut(heads_mask, words),
+            crate::guard::opt_slice_mut(head_of, n),
         );
         step_runs_group(StepRunsGroupArgs {
             n_raw,
@@ -157,7 +156,7 @@ pub unsafe fn sift_rs_f6_text_qual_op(name_ptr: *const u8, name_len: usize) -> u
     if name_ptr.is_null() {
         return 0;
     }
-    let bytes = unsafe { slice::from_raw_parts(name_ptr, name_len) };
+    let bytes = unsafe { crate::guard::opt_slice(name_ptr, name_len) };
     let Ok(name) = core::str::from_utf8(bytes) else {
         return 0;
     };
@@ -291,8 +290,8 @@ pub unsafe fn sift_rs_f6_fuse_finalize_spans(
     let c = cap as usize;
     let (slo, shi) = unsafe {
         (
-            slice::from_raw_parts_mut(spans_lo, c),
-            slice::from_raw_parts_mut(spans_hi, c),
+            crate::guard::opt_slice_mut(spans_lo, c),
+            crate::guard::opt_slice_mut(spans_hi, c),
         )
     };
     fuse_finalize_spans(has_array, lo, hi, slo, shi, (n as usize).min(c)) as u32
@@ -325,9 +324,9 @@ pub unsafe fn sift_rs_f6_memo_ring_oldest_idx(
     let len = n as usize;
     let (pop, xact, ticks) = unsafe {
         (
-            slice::from_raw_parts(populated, len),
-            slice::from_raw_parts(in_xact, len),
-            slice::from_raw_parts(used_ticks, len),
+            crate::guard::opt_slice(populated, len),
+            crate::guard::opt_slice(in_xact, len),
+            crate::guard::opt_slice(used_ticks, len),
         )
     };
     memo_ring_oldest_idx(pop, xact, ticks).map_or(-1, |idx| idx as i32)

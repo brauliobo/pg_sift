@@ -181,7 +181,7 @@ fn keyed_probe_run(
                 keyed_shm_lookup(&mut lu)?;
                 if lu.flag_b {
                     let data = lu.pval.data.as_ptr().cast::<u8>();
-                    let bytes = core::slice::from_raw_parts(data, lu.pval.data.len());
+                    let bytes = crate::guard::opt_slice(data, lu.pval.data.len());
                     if let Some(row_opt) = unpack_shm_probe_val(
                         kbytes,
                         lu.pval.key_len,

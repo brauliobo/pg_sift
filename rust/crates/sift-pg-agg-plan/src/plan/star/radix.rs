@@ -13,7 +13,7 @@ use crate::plan::star::exec::{
 };
 use crate::plan::star::probe::{sift_star_dim_splits, sift_star_row_part};
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape};
@@ -58,7 +58,7 @@ fn encode_cells(
             buf.extend_from_slice(&len[i].to_ne_bytes());
             if len[i] > 0 {
                 buf.extend_from_slice(unsafe {
-                    slice::from_raw_parts(str_p[i].cast::<u8>(), len[i] as usize)
+                    crate::guard::opt_slice(str_p[i].cast::<u8>(), len[i] as usize)
                 });
             }
         } else {
@@ -225,11 +225,12 @@ pub unsafe fn sift_rs_star_radix_spill_dim(
                         continue;
                     }
                     if sh.pcls[c] == SSC_STR {
-                        let off = *dim.dpay[c].cast::<u64>().add(s as usize) as usize;
+                        let off =
+                            ptr::read_unaligned(dim.dpay[c].cast::<u64>().add(s as usize)) as usize;
                         r.pay_p[c] = dim.arena.add(off);
                         r.pay_len[c] = *dim.dlen[c].add(s as usize);
                     } else if sh.pcls[c] == SSC_F64 {
-                        r.pay_i[c] = *dim.dpay[c].cast::<i64>().add(s as usize);
+                        r.pay_i[c] = ptr::read_unaligned(dim.dpay[c].cast::<i64>().add(s as usize));
                     } else {
                         r.pay_i[c] = star_dense_bits(dim, c, s) as i64;
                     }

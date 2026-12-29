@@ -13,8 +13,8 @@ use crate::plan::join::pg::{
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
+use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use core::{ptr, slice};
 use sift_abi::HostMemCtx;
 use sift_abi::ffi::CSiftConnStamp;
 use sift_col_api::agg_join::host_ops::{
@@ -175,7 +175,7 @@ fn conn_keys_has(k: &CSiftConnKeys, key: i64) -> bool {
     if k.n == 0 || k.keys.is_null() {
         return false;
     }
-    let s = unsafe { slice::from_raw_parts(k.keys, k.n as usize) };
+    let s = unsafe { crate::guard::opt_slice(k.keys, k.n as usize) };
     s.binary_search(&key).is_ok()
 }
 pub unsafe fn sift_agg_found_apply(

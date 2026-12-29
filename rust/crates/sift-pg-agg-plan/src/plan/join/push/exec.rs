@@ -266,7 +266,7 @@ fn push_scan(
         let n_us = n.max(0) as usize;
         let mut datums: Vec<u64> = Vec::with_capacity(n_us);
         for i in 0..n_us {
-            let val = unsafe { *v.cast::<i64>().add(i) };
+            let val = unsafe { core::ptr::read_unaligned(v.cast::<i64>().add(i)) };
             datums.push(join_host::ext::int_key_datum(
                 u64::from(st.elemtype),
                 val as u64,

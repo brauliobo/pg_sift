@@ -64,7 +64,7 @@ impl<V> DeepWalkState<V> {
     #[inline(always)]
     fn node_ast(&self, node: u64) -> (i32, u8) {
         // SAFETY: `node` is a live PostgreSQL `Node` whose first field is `NodeTag` (`i32`).
-        let raw = unsafe { *(node as *const i32) };
+        let raw = unsafe { core::ptr::read_unaligned(node as *const i32) };
         let idx = raw as usize;
         let ast = if idx < self.tags_len {
             // SAFETY: `idx < self.tags_len` and `self.tags_ptr` points to the static PG tag table.

@@ -683,7 +683,9 @@ pub fn sift_star_dense_shape(sh: *const sift_abi::PgNode) -> bool {
     let d2 = fd_get(sh, FD_SIFTSTARSHAPE_DIM_DATE_TO_TS_MASK);
     let period = matches!(md, 5 | 8 | 9 | 10 | 12);
     let preserves = matches!(md, 6 | 7 | 10 | 11);
-    let kcls0 = unsafe { *fd_addr(sh.cast_mut(), FD_SIFTSTARSHAPE_KCLS).cast::<u32>() };
+    let kcls0 = unsafe {
+        core::ptr::read_unaligned(fd_addr(sh.cast_mut(), FD_SIFTSTARSHAPE_KCLS).cast::<u32>())
+    };
     sp == 0 && !period && !preserves && nk == 1 && kcls0 == 0 && ns == 0 && d1 == 0 && d2 == 0
 }
 pub fn sift_star_dim_peak_extra(d: *const sift_abi::PgNode) -> u64 {

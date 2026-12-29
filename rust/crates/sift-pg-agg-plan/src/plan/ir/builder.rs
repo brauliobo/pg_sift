@@ -3,7 +3,6 @@ use crate::plan::abi::ir::{
     c_bytes_to_string, decode_hook_stage, drop_boxed,
 };
 use core::ffi::c_char;
-use core::slice;
 use sift_plan_ir::{
     AdaptiveBranch, BoolOpKind, BuiltinFunc, CmpOp, CoercionKind, ConstVal, CteIr, CteMaterialize,
     ExistingPathSummary, ExprId, ExprIr, ExprKind, ExprProps, IndexId, KnownAggKind, ParamKind,
@@ -252,7 +251,7 @@ pub unsafe fn sift_rs_query_ir_add_node_expr(
         let arg_ids: Vec<ExprId> = if args.is_null() || nargs == 0 {
             Vec::new()
         } else {
-            (slice::from_raw_parts(args, nargs as usize))
+            (crate::guard::opt_slice(args, nargs as usize))
                 .iter()
                 .map(|&id| ExprId(id))
                 .collect()
@@ -610,8 +609,8 @@ pub unsafe fn sift_rs_catalog_add_store(
         let mut atts = Vec::with_capacity(natts as usize);
         if !attnos.is_null() && !typids.is_null() && natts > 0 {
             let (att_slice, typ_slice) = (
-                slice::from_raw_parts(attnos, natts as usize),
-                slice::from_raw_parts(typids, natts as usize),
+                crate::guard::opt_slice(attnos, natts as usize),
+                crate::guard::opt_slice(typids, natts as usize),
             );
             for (&attno, &typid) in att_slice.iter().zip(typ_slice.iter()) {
                 atts.push(StoreAtt {

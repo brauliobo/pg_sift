@@ -1,4 +1,3 @@
-use core::slice;
 use sift_cost::{GranuleSelComposeArgs, GranuleSelKind, granule_sel_compose};
 pub use sift_pg_agg_abi::plan_hybrid_sel::SiftGranuleSelC;
 #[derive(Debug)]
@@ -31,11 +30,12 @@ pub unsafe fn sift_granule_sel_compose(
             return;
         };
         let words = (nrows as usize).div_ceil(64);
-        let live_s = (!live.is_null()).then(|| slice::from_raw_parts(live, words));
-        let maybe_s = (!maybe.is_null()).then(|| slice::from_raw_parts(maybe, words));
-        let scope_s = (!scope_mask.is_null()).then(|| slice::from_raw_parts(scope_mask, words));
-        let text_s = (!text_mask.is_null()).then(|| slice::from_raw_parts(text_mask, words));
-        let out_live_s = (!out_live.is_null()).then(|| slice::from_raw_parts_mut(out_live, words));
+        let live_s = (!live.is_null()).then(|| crate::guard::opt_slice(live, words));
+        let maybe_s = (!maybe.is_null()).then(|| crate::guard::opt_slice(maybe, words));
+        let scope_s = (!scope_mask.is_null()).then(|| crate::guard::opt_slice(scope_mask, words));
+        let text_s = (!text_mask.is_null()).then(|| crate::guard::opt_slice(text_mask, words));
+        let out_live_s =
+            (!out_live.is_null()).then(|| crate::guard::opt_slice_mut(out_live, words));
         let res = granule_sel_compose(GranuleSelComposeArgs {
             nrows,
             live: live_s,

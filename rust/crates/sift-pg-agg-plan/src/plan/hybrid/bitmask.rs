@@ -1,8 +1,8 @@
 use crate::hooks;
 use crate::plan::s1::hybrid::exec;
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use core::{ptr, slice};
 pub use sift_abi::ffi::CItemPointerData;
 use sift_host::SiftError;
 pub use sift_pg_bm25::eval_abi::CSiftPageMatch;
@@ -149,7 +149,7 @@ pub unsafe fn hybrid_visible_batch_impl(
         return Ok(());
     }
     let nwords = n_u.div_ceil(64);
-    let (tids, live_s) = unsafe { (tid, slice::from_raw_parts_mut(live, nwords)) };
+    let (tids, live_s) = unsafe { (tid, crate::guard::opt_slice_mut(live, nwords)) };
     let mut blocks: Vec<u32> = Vec::with_capacity(n_u);
     let mut rows: Vec<usize> = Vec::with_capacity(n_u);
     for (i, &t) in tids.iter().enumerate() {
@@ -276,12 +276,12 @@ pub unsafe fn hybrid_eval_string_core(
         let src_s = if n == 0 || src.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(src.cast::<u8>(), n)
+            crate::guard::opt_slice(src.cast::<u8>(), n)
         };
         let dst_s = if n == 0 {
             &mut []
         } else {
-            slice::from_raw_parts_mut(dst.cast::<u8>(), n)
+            crate::guard::opt_slice_mut(dst.cast::<u8>(), n)
         };
         if fold {
             hybrid_ascii_lower(src_s, dst_s);
@@ -297,7 +297,7 @@ pub unsafe fn hybrid_eval_string_core(
         let lit_slice = if litlen == 0 {
             &[]
         } else {
-            slice::from_raw_parts(dst.cast::<u8>(), litlen as usize)
+            crate::guard::opt_slice(dst.cast::<u8>(), litlen as usize)
         };
         *litlen_out = litlen;
         match hybrid_classify_string_lit(is_ieq, fold, shape, lit_slice) {
@@ -315,7 +315,7 @@ pub unsafe fn hybrid_iin_elem_class_core(s: *const c_char, len: u32) -> c_int {
     let bytes = if len == 0 || s.is_null() {
         &[]
     } else {
-        unsafe { slice::from_raw_parts(s.cast::<u8>(), len as usize) }
+        unsafe { crate::guard::opt_slice(s.cast::<u8>(), len as usize) }
     };
     if hybrid_has_non_ascii(bytes) {
         1

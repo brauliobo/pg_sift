@@ -595,7 +595,7 @@ pub fn first_row_open(
             let init = star_leaves::first_row(f_u64, x.first_quals.cast())?;
             let (ec, slot, row, scan) = (init.0, init.1, init.2, init.3);
             let _ = executor::set_scan_tuple(ec, row);
-            let fq = *f_u64.cast::<u64>().add(2);
+            let fq = ptr::read_unaligned(f_u64.cast::<u64>().add(2));
             while star_leaves::scan_next_row(scan, slot)? != 0 {
                 let _ = crate::plan::host::pg::ast_check_stack()?;
                 let _ = executor::reset_expression_context(ec)?;

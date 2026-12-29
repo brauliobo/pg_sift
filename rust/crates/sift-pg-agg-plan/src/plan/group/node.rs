@@ -187,7 +187,7 @@ pub fn host_code_upsert_slot(a: &mut CGrpArgs) -> Result<(), SiftError> {
         let kslice = if klen == 0 {
             &[]
         } else {
-            core::slice::from_raw_parts(kdata, klen as usize)
+            crate::guard::opt_slice(kdata, klen as usize)
         };
         let h = aggk_hash1(aggk_hash_bytes(kslice) ^ u64::from(null));
         a.u64_a = h;

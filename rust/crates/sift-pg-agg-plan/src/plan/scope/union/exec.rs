@@ -477,7 +477,7 @@ pub(crate) fn probe_covers_sorted(
     if live.is_null() {
         return Ok(false);
     }
-    let live_sl = unsafe { core::slice::from_raw_parts(live, nlive as usize) };
+    let live_sl = unsafe { crate::guard::opt_slice(live, nlive as usize) };
     let ci = cat::tail::catalog_state()?;
     let serializable = ((ci.3 >> 34) & 1) != 0;
     let is_mvcc = cat::tail::snapshot_is_mvcc(snap.cast())? != 0;

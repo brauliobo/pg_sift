@@ -8,7 +8,6 @@ use crate::plan::host::client::field_pointer;
 use crate::plan::host::fields::{FD_SIFTSCOPEOPS_NSCOPES, FD_SIFTSCOPEOPS_READABLE};
 use crate::plan::host::{invoke, rewrite as nodes};
 use core::ffi::{CStr, c_char};
-use core::slice;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types;
 use sift_pg_base::guard::opt_slice;
@@ -131,7 +130,7 @@ pub fn build_source_sig_rs(p: &CAggPlan, rel: *mut sift_abi::PgNode) -> Result<V
             }
         }
         if ncols > 0 && sch_info[2] != 0 {
-            let cols = slice::from_raw_parts(u2p::<sift_types::SiftColDef>(sch_info[2]), ncols);
+            let cols = crate::guard::opt_slice(u2p::<sift_types::SiftColDef>(sch_info[2]), ncols);
             for c in cols {
                 push_cstr(&mut s, c.name);
             }

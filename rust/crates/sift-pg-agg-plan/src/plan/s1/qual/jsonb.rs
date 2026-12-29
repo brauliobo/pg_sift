@@ -5,7 +5,6 @@ use crate::plan::host::inlines::pack;
 use crate::plan::host::snapshot;
 use crate::plan::host::{inspect, invoke, pg};
 use core::ffi::c_void;
-use core::slice;
 pub fn set_op(a0: *mut sift_abi::PgNode, a1: u64) -> Result<(), SiftError> {
     fd_set(a0, FD_OPEXPR_OPNO, a1);
     fd_set(a0, FD_OPEXPR_OPFUNCID, 0);
@@ -96,7 +95,7 @@ pub fn json_iter(a0: *mut sift_abi::PgNode, a1: *mut sift_abi::PgNode) -> Result
     unsafe {
         let it_a = pg::json_iter(a0)?;
         let nx = pg::json_next(it_a, core::ptr::null_mut(), 1)?;
-        let cnt = (*a0.cast::<u32>()) & 0x0FFF_FFFF;
+        let cnt = core::ptr::read_unaligned(a0.cast::<u32>()) & 0x0FFF_FFFF;
         if cnt != 0 && nx.token == 6 {
             *a1.cast::<*mut sift_abi::PgNode>() = nx.iterator;
             Ok(1)
@@ -288,7 +287,7 @@ pub fn path_arg(
                     Ok(out[0])
                 };
             }
-            let o = slice::from_raw_parts_mut(a2.cast::<u64>(), 8);
+            let o = crate::guard::opt_slice_mut(a2.cast::<u64>(), 8);
             o[1] = u64::from(is_ne);
             o[2] = u64::from(lit.kind);
             if lit.kind == b'n' {
@@ -561,7 +560,7 @@ pub fn const_value(a0: *mut sift_abi::PgNode, i1: i64) -> Result<(u64, u64, u64)
                     Ok((out[0], out[1], out[2]))
                 };
             }
-            let d = *da.values.cast::<u64>().add(i1 as usize);
+            let d = core::ptr::read_unaligned(da.values.cast::<u64>().add(i1 as usize));
             let ta = pg::text_cstring(d)?;
             let len = if ta.is_null() {
                 0

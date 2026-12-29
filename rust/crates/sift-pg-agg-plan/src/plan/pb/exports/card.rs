@@ -29,7 +29,7 @@ pub unsafe fn sift_agg_join_key_share(
         crate::plan::pb::cost_share::join_key_share_rs(r.cast(), f, ld, fv, dm, dv)
     });
     if !ks.is_null() {
-        unsafe { *ks.cast::<f64>() = keys }
+        unsafe { core::ptr::write_unaligned(ks.cast::<f64>(), keys) }
     }
     share
 }
@@ -107,8 +107,12 @@ pub unsafe fn sift_agg_agg_cost(
         (|| crate::plan::pb::price_bytes::agg_cost_rs(r.cast(), l, ix, s.cast_const().cast(), g))(
         )?;
     unsafe {
-        *st.cast::<f64>() = start;
-        *tt.cast::<f64>() = total;
+        if !st.is_null() {
+            core::ptr::write_unaligned(st.cast::<f64>(), start);
+        }
+        if !tt.is_null() {
+            core::ptr::write_unaligned(tt.cast::<f64>(), total);
+        }
     }
     Ok(())
 }
@@ -125,8 +129,12 @@ pub unsafe extern "C" fn sift_agg_scan_price(
         planner_entry(|| {
             let (open, total) =
                 crate::plan::pb::price_bytes::scan_price_rs(r.cast(), l, ix, k, vq)?;
-            *op.cast::<f64>() = open;
-            *tt.cast::<f64>() = total;
+            if !op.is_null() {
+                core::ptr::write_unaligned(op.cast::<f64>(), open);
+            }
+            if !tt.is_null() {
+                core::ptr::write_unaligned(tt.cast::<f64>(), total);
+            }
             Ok(())
         })
     }

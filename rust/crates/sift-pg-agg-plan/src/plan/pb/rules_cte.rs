@@ -22,7 +22,7 @@ use crate::plan::host::{inspect, pg};
 use crate::plan::tail::order_push;
 use crate::plan::tail::plan::sift_rs_pt_notnull_relkind_ok;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::PgList;
 use sift_host::SiftError;
 use sift_planner::{
@@ -314,7 +314,7 @@ pub(crate) fn const_grouping_ok_rs(
     let nsets = sp.sets_count as usize;
     let masks_ptr = sp.sets.cast::<u32>();
     let masks = if nsets > 0 {
-        unsafe { slice::from_raw_parts(masks_ptr, nsets) }
+        unsafe { crate::guard::opt_slice(masks_ptr, nsets) }
     } else {
         &[]
     };
@@ -356,7 +356,7 @@ pub(super) fn const_key_groupings_rs(
         let nkeys = sp.keys as i32;
         let nsets = sp.sets_count as usize;
         let masks = if nsets > 0 {
-            slice::from_raw_parts(sp.sets.cast::<u32>(), nsets)
+            crate::guard::opt_slice(sp.sets.cast::<u32>(), nsets)
         } else {
             &[]
         };

@@ -1,6 +1,6 @@
 use crate::plan::common::write_opt;
 use core::ffi::{CStr, c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 pub use sift_pg_agg_exec::shared::plan::ir_shape_refuse::{
     SiftDateBin, SiftDateBinShape, SiftInterval16,
 };
@@ -33,7 +33,7 @@ pub unsafe fn sift_rs_freg_add(
         let bytes = if len == 0 || canon.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(canon.cast::<u8>(), len as usize)
+            crate::guard::opt_slice(canon.cast::<u8>(), len as usize)
         };
         reg.inner.add(bytes).map_or(-1, |idx| idx as i32)
     }
@@ -282,7 +282,7 @@ pub unsafe fn sift_shape_winx(s: *const SiftWinShape) -> c_int {
         };
         let n = sh.nfuncs.max(0) as usize;
         let c_funcs = if n > 0 && !sh.func.is_null() {
-            slice::from_raw_parts(sh.func, n)
+            crate::guard::opt_slice(sh.func, n)
         } else {
             &[][..]
         };

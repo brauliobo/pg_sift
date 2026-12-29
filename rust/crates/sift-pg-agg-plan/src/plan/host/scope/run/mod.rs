@@ -620,7 +620,9 @@ pub fn scope_catalog(
 ) -> Result<bool, SiftError> {
     match a.action {
         3 if a.kind == 1 => {
-            let in_u = |i: usize| -> u64 { unsafe { *a.context.cast::<u64>().add(i) } };
+            let in_u = |i: usize| -> u64 {
+                unsafe { core::ptr::read_unaligned(a.context.cast::<u64>().add(i)) }
+            };
             let relation_attr =
                 inspect::relation_attr(a.object.cast_const().cast(), in_u(2) as i64);
             let ti = pg::type_layout(relation_attr.ty as u32)?;

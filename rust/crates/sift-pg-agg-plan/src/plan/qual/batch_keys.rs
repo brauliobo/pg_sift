@@ -3,7 +3,6 @@ pub use self::{
     qual_promote_saop_ok as sift_rs_qual_promote_saop_ok,
 };
 use crate::plan::pb::misc::sift_text_qual_holds;
-use core::slice;
 use sift_abi::agg::SVEC_DICT32;
 use sift_pg_agg_abi::vector::{CSiftBatchSel, CSiftStrView, CSiftVec};
 pub use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
@@ -42,8 +41,8 @@ pub unsafe fn apply_pgqual_bool_mask(
     } else {
         let (nul_s, val_s) = unsafe {
             (
-                slice::from_raw_parts(isnull, n),
-                slice::from_raw_parts(vals, n),
+                crate::guard::opt_slice(isnull, n),
+                crate::guard::opt_slice(vals, n),
             )
         };
         bq_apply_bool_mask(&mut sel.mask, sel.n_raw, nul_s, val_s)
@@ -71,7 +70,7 @@ pub unsafe fn apply_bq_text_qual(
                 }
                 let holds = if is_dict {
                     let d = &*vec_r.dict.cast::<CSiftGranuleDict>();
-                    let c = *vec_r.data.cast::<u32>().add(row) as usize;
+                    let c = core::ptr::read_unaligned(vec_r.data.cast::<u32>().add(row)) as usize;
                     let off0 = *d.off.add(c);
                     let off1 = *d.off.add(c + 1);
                     sift_text_qual_holds(

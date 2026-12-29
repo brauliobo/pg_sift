@@ -1,7 +1,6 @@
 use crate::plan::abi::ir::{
     SiftRsCatalog, SiftRsCteDriver, SiftRsPathCost, SiftRsPlannerConfig, SiftRsQueryIr, drop_boxed,
 };
-use core::slice;
 use sift_cost::{PlanCostSummary, plan_equiv_cost, plan_no_costlier, plan_no_costlier_plain};
 use sift_plan_ir::PathCost;
 use sift_planner::{CteTrialDriver, CteVariantId, DriverStep, PlannedStmtSummary, PlannerConfig};
@@ -229,8 +228,8 @@ pub unsafe fn sift_rs_cte_copy_cap(
     if !body_copies.is_null() && !body_expanded.is_null() && n_body > 0 {
         let (bc, be) = unsafe {
             (
-                slice::from_raw_parts(body_copies, n_body as usize),
-                slice::from_raw_parts(body_expanded, n_body as usize),
+                crate::guard::opt_slice(body_copies, n_body as usize),
+                crate::guard::opt_slice(body_expanded, n_body as usize),
             )
         };
         for (&c, &exp) in bc.iter().zip(be.iter()) {

@@ -178,9 +178,13 @@ fn vec_valid_at(v: &CSiftVec, row: u16) -> bool {
 fn vec_int_at(v: &CSiftVec, row: u16) -> i64 {
     unsafe {
         match v.r#type {
-            SVEC_I64 => *v.data.cast::<i64>().add(row as usize),
-            SVEC_I32 => i64::from(*v.data.cast::<i32>().add(row as usize)),
-            _ => i64::from(*v.data.cast::<i16>().add(row as usize)),
+            SVEC_I64 => core::ptr::read_unaligned(v.data.cast::<i64>().add(row as usize)),
+            SVEC_I32 => i64::from(core::ptr::read_unaligned(
+                v.data.cast::<i32>().add(row as usize),
+            )),
+            _ => i64::from(core::ptr::read_unaligned(
+                v.data.cast::<i16>().add(row as usize),
+            )),
         }
     }
 }

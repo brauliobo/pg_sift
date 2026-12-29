@@ -8,7 +8,7 @@ use core::ptr;
 use sift_host::SiftError;
 pub fn set_distinct_tag(p: *mut sift_abi::PgNode) {
     let t = sift_pg_sys::pg_layout().t_distinctexpr as u32;
-    unsafe { *p.cast::<u32>() = t };
+    unsafe { ptr::write_unaligned(p.cast::<u32>(), t) };
 }
 pub fn set_custom_path_init(
     p: *mut sift_abi::PgNode,

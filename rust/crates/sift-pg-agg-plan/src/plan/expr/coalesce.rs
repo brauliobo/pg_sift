@@ -191,7 +191,7 @@ pub unsafe fn sift_rs_val_cache_extract_text(
             SVEC_STRVIEW => (*vec.data.cast::<CSiftStrView>().add(idx)).as_bytes(),
             SVEC_DICT32 => {
                 let d = &*vec.dict.cast::<CSiftGranuleDict>();
-                d.value(*vec.data.cast::<u32>().add(idx))
+                d.value(core::ptr::read_unaligned(vec.data.cast::<u32>().add(idx)))
             }
             _ => return 0,
         };

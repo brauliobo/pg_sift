@@ -9,7 +9,7 @@ use crate::plan::consts::SSC_INT;
 use crate::plan::star::dense::sift_star_dense_next;
 use core::cmp::Ordering;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 use sift_planner::agg2::{star_closed_period_range, star_coalesce_ranges};
 pub unsafe fn sift_star_coalesce_ranges(
@@ -90,7 +90,7 @@ pub unsafe fn col_hash(d: &CSiftStarDim, k: usize, i: u32) -> u64 {
                 if len == 0 {
                     &[]
                 } else {
-                    slice::from_raw_parts(d.arena.cast::<u8>().add(off), len)
+                    crate::guard::opt_slice(d.arena.cast::<u8>().add(off), len)
                 }
             };
             star_hash_bytes64(bytes)
@@ -112,9 +112,9 @@ fn col_eq(d: &CSiftStarDim, k: usize, a: u32, b: u32) -> bool {
                 return true;
             }
             let sa =
-                slice::from_raw_parts(d.arena.cast::<u8>().add(*d.col[k].add(ai) as usize), la);
+                crate::guard::opt_slice(d.arena.cast::<u8>().add(*d.col[k].add(ai) as usize), la);
             let sb =
-                slice::from_raw_parts(d.arena.cast::<u8>().add(*d.col[k].add(bi) as usize), la);
+                crate::guard::opt_slice(d.arena.cast::<u8>().add(*d.col[k].add(bi) as usize), la);
             sa == sb
         } else {
             *d.col[k].add(ai) == *d.col[k].add(bi)
@@ -137,8 +137,8 @@ fn col_cmp(d: &CSiftStarDim, k: usize, a: u32, b: u32) -> Ordering {
         if la == 0 {
             return Ordering::Equal;
         }
-        let sa = slice::from_raw_parts(d.arena.cast::<u8>().add(*d.col[k].add(ai) as usize), la);
-        let sb = slice::from_raw_parts(d.arena.cast::<u8>().add(*d.col[k].add(bi) as usize), la);
+        let sa = crate::guard::opt_slice(d.arena.cast::<u8>().add(*d.col[k].add(ai) as usize), la);
+        let sb = crate::guard::opt_slice(d.arena.cast::<u8>().add(*d.col[k].add(bi) as usize), la);
         sa.cmp(sb)
     }
 }

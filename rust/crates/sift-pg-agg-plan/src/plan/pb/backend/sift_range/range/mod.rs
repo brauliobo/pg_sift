@@ -129,7 +129,8 @@ pub(crate) fn range_dimension(
                             if unsafe { *da.nulls.cast::<bool>().add(j) } {
                                 continue;
                             }
-                            let val = unsafe { *da.values.cast::<u64>().add(j) };
+                            let val =
+                                unsafe { ptr::read_unaligned(da.values.cast::<u64>().add(j)) };
                             let c = pg::make_const(et, -1, 0, ti.len, val, 0, ti.byval)?;
                             ls = pg::append(ls.cast(), c)?.cast();
                         }
@@ -422,8 +423,8 @@ pub(crate) fn merge_clause(
     for i in 0..count {
         let [lo, hi] = unsafe {
             [
-                *mg.cast::<i64>().add(2 * i),
-                *mg.cast::<i64>().add(2 * i + 1),
+                ptr::read_unaligned(mg.cast::<i64>().add(2 * i)),
+                ptr::read_unaligned(mg.cast::<i64>().add(2 * i + 1)),
             ]
         };
         let mut cd = ptr::null_mut();

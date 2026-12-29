@@ -22,7 +22,7 @@ use crate::plan::s1::exec::executor;
 use crate::plan::s1::host::{S1Io, handle};
 use core::{
     ffi::{c_int, c_void},
-    ptr, slice,
+    ptr,
 };
 use sift_abi::agg::{
     SAGG_C_BOOL, SAGG_C_DATUM, SAGG_C_F64, SAGG_C_I32, SAGG_C_I64, SAGG_C_NONE, SAGG_C_TEXT,
@@ -594,7 +594,7 @@ pub fn bq_text_entry(r: &mut S1Io) -> Result<(), SiftError> {
             if t.clause_index < bq.first_unsafe || t.clause_index >= bq.end_unsafe {
                 let att =
                     (*(bq.in_ptr as usize as *const CSiftAggInput)).col[t.slot as usize].attno;
-                *(r.context as usize as *mut i16) = att;
+                core::ptr::write_unaligned(r.context as usize as *mut i16, att);
                 r.out[0] = t.q_ptr;
                 return Ok(());
             }
@@ -691,10 +691,10 @@ pub fn qual_scankeys_entry(r: &mut S1Io) -> Result<(), SiftError> {
             }
         }
         let nkeys_ptr = {
-            *(*outp as usize as *mut u64) = dst_keys;
+            core::ptr::write_unaligned(*outp as usize as *mut u64, dst_keys);
             let np = *outp.add(1);
             *(np as usize as *mut c_int) = at;
-            *(*outp.add(2) as usize as *mut u64) = dst_rt;
+            core::ptr::write_unaligned(*outp.add(2) as usize as *mut u64, dst_rt);
             *(*outp.add(3) as usize as *mut c_int) = nrt;
             np
         };
@@ -910,7 +910,7 @@ pub fn residual_next_entry(r: &mut S1Io) -> Result<(), SiftError> {
         let sm = if out.mask.is_null() || words == 0 {
             None
         } else {
-            Some(slice::from_raw_parts(out.mask, words))
+            Some(crate::guard::opt_slice(out.mask, words))
         };
         let active = source_take_rows_mask(n, sm, &mut rs.sel.mask);
         finish_batch_sel(&mut rs.sel, active);

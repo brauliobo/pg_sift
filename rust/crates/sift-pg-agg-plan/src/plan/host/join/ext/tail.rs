@@ -58,10 +58,10 @@ pub fn scope_route_probe(
                     *value5.cast::<c_int>() = ap.mode as i64 as i32;
                 }
                 if !value6.is_null() {
-                    *value6.cast::<u64>() = ap.flags;
+                    core::ptr::write_unaligned(value6.cast::<u64>(), ap.flags);
                 }
                 if !value7.is_null() {
-                    *value7.cast::<u32>() = ap.count as u32;
+                    core::ptr::write_unaligned(value7.cast::<u32>(), ap.count as u32);
                 }
             }
         }

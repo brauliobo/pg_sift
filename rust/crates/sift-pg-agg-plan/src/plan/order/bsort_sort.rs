@@ -6,8 +6,8 @@ use crate::c::sift_host_check_interrupts;
 use crate::hooks::check_status;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
+use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_planner::fallible_sort::{fallible_introsort_stoppable, merge_sorted_slices};
 use sift_planner::sort_layout::{
@@ -135,7 +135,7 @@ unsafe extern "C" fn bsort_par_worker(_worker: c_int, ctx: *mut c_void) {
             let (lo, hi) = bsort_slice_range(job.nrows, s, job.nslices);
             if hi > lo {
                 let sub =
-                    slice::from_raw_parts_mut(job.entries.add(lo as usize), (hi - lo) as usize);
+                    crate::guard::opt_slice_mut(job.entries.add(lo as usize), (hi - lo) as usize);
                 let _ = fallible_introsort_stoppable(
                     sub,
                     job.depth,

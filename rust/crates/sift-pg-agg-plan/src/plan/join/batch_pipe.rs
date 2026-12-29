@@ -303,7 +303,7 @@ pub fn batch_put_value(
                 join_host::switch_context(old)?[0];
                 copied
             };
-            *data.cast::<usize>().add(idx) = val as usize;
+            core::ptr::write_unaligned(data.cast::<usize>().add(idx), val as usize);
         } else if vtype == SVEC_STRVIEW {
             let old = join_host::switch_context(cx)?[0];
             let dt = join_host::complex::tail::packed_bytes(d)?;

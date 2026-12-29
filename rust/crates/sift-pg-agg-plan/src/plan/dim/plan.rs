@@ -139,10 +139,7 @@ impl DimPlanHost for RsDimPlanHost<'_> {
                 let n = b.children.max(0) as usize;
                 if n > 0 && !b.child_or_index.is_null() {
                     snap.children = unsafe {
-                        core::slice::from_raw_parts(
-                            b.child_or_index.cast::<*mut sift_abi::PgNode>(),
-                            n,
-                        )
+                        crate::guard::opt_slice(b.child_or_index.cast::<*mut sift_abi::PgNode>(), n)
                     }
                     .iter()
                     .map(|&p| p as usize)
@@ -196,7 +193,7 @@ impl DimPlanHost for RsDimPlanHost<'_> {
             let n = b.children.max(0) as usize;
             if n > 0 && !b.child_or_index.is_null() {
                 snap.children = unsafe {
-                    core::slice::from_raw_parts(b.child_or_index.cast::<*mut sift_abi::PgNode>(), n)
+                    crate::guard::opt_slice(b.child_or_index.cast::<*mut sift_abi::PgNode>(), n)
                 }
                 .iter()
                 .map(|&p| p as usize)

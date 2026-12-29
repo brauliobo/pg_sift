@@ -121,7 +121,7 @@ fn key_raw_bytes(g: &RsAggGenKeys, k: usize, v: &CSiftVec, r: u16) -> Option<(*c
         }
         if v.r#type == SVEC_DICT32 {
             let d = &*v.dict.cast::<CSiftGranuleDict>();
-            let c = (*v.data.cast::<u32>().add(idx)) as usize;
+            let c = ptr::read_unaligned(v.data.cast::<u32>().add(idx)) as usize;
             let (o0, o1) = (*d.off.add(c), *d.off.add(c + 1));
             return Some((d.bytes.cast::<u8>().add(o0 as usize), o1 - o0));
         }
@@ -144,7 +144,7 @@ fn key_native_code(
         };
         let vt = v.r#type as usize;
         let Some((raw_p, raw_len)) = key_raw_bytes(g, k, v, r) else {
-            let d = *v.data.cast::<usize>().add(usize::from(r));
+            let d = ptr::read_unaligned(v.data.cast::<usize>().add(usize::from(r)));
             return if insert {
                 genkey_intern_res(g.agen[k].cast(), d)
             } else {
@@ -176,11 +176,7 @@ fn key_native_code(
         }
         g.raw_bypass[k][vt] = false;
         g.raw_scale[k][vt] = scale;
-        let bytes = if raw_len == 0 {
-            &[]
-        } else {
-            core::slice::from_raw_parts(raw_p, raw_len as usize)
-        };
+        let bytes = crate::guard::opt_slice(raw_p, raw_len as usize);
         let slot_code = {
             let rk = g.raw[k][vt].as_mut().unwrap();
             let entry = rk.code_mut(bytes, hash_bytes).map_err(|_| {
@@ -225,7 +221,7 @@ fn key_row_code(
         return Ok(g.nan_code[k]);
     }
     if v.r#type == SVEC_DICT32 {
-        let c = unsafe { *v.data.cast::<u32>().add(usize::from(r)) } as usize;
+        let c = unsafe { ptr::read_unaligned(v.data.cast::<u32>().add(usize::from(r))) } as usize;
         if g.dict_seen[c] != g.epoch {
             g.dict_code[c] = key_native_code(g, k, v, r, insert)?;
             g.dict_seen[c] = g.epoch;
@@ -558,7 +554,7 @@ pub fn genkeys_slice_res(
                 let len = match key_raw_bytes(g, k, v, r as u16) {
                     Some((_, l)) => u64::from(l),
                     None => {
-                        let d = *v.data.cast::<usize>().add(r as usize);
+                        let d = ptr::read_unaligned(v.data.cast::<usize>().add(r as usize));
                         toast_raw_size(d)? as u64
                     }
                 };

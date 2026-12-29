@@ -1,5 +1,4 @@
 use core::ffi::c_char;
-use core::slice;
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_cost::{PartitionLeafPrice, price_partitioned_scan};
 use sift_plan_ir::{PgCostParams, RefusalSlug, ScopeReadiness, pg_oid};
@@ -73,11 +72,11 @@ pub unsafe fn sift_rs_star_str_bytes(
     unsafe {
         let mut nstr = 0usize;
         if !kcls.is_null() && nkeys > 0 {
-            let ks = slice::from_raw_parts(kcls, nkeys as usize);
+            let ks = crate::guard::opt_slice(kcls, nkeys as usize);
             nstr += ks.iter().filter(|&&c| c == 1).count();
         }
         if !pcls.is_null() && npay > 0 {
-            let ps = slice::from_raw_parts(pcls, npay as usize);
+            let ps = crate::guard::opt_slice(pcls, npay as usize);
             nstr += ps.iter().filter(|&&c| c == 1).count();
         }
         if nstr > 0 {
@@ -109,7 +108,7 @@ pub unsafe fn sift_rs_star_pass_cost(
         };
         let (mut passes, mut cost) = (1.0_f64, 0.0_f64);
         if !dims.is_null() && ndims > 0 {
-            let ds = slice::from_raw_parts(dims, ndims as usize);
+            let ds = crate::guard::opt_slice(dims, ndims as usize);
             for d in ds.iter().rev() {
                 if passes > 1.0 && d.parts > 1.0 {
                     *p_out = passes;

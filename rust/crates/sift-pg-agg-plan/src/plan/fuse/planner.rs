@@ -1,4 +1,3 @@
-use core::slice;
 use sift_plan_ir::TimeWindow;
 use sift_planner::{FuseArm, KeySpan, SIFT_FUSE_MAX_TIME_GAP_FRAC, arms_may_fuse, union_key_spans};
 #[repr(C)]
@@ -84,10 +83,10 @@ pub unsafe fn sift_rs_fuse_union_keys(
             return false;
         }
         let (alo, ahi, blo, bhi) = (
-            slice::from_raw_parts(a_lo, na as usize),
-            slice::from_raw_parts(a_hi, na as usize),
-            slice::from_raw_parts(b_lo, nb as usize),
-            slice::from_raw_parts(b_hi, nb as usize),
+            crate::guard::opt_slice(a_lo, na as usize),
+            crate::guard::opt_slice(a_hi, na as usize),
+            crate::guard::opt_slice(b_lo, nb as usize),
+            crate::guard::opt_slice(b_hi, nb as usize),
         );
         let a_spans: Vec<KeySpan> = alo
             .iter()
@@ -110,8 +109,8 @@ pub unsafe fn sift_rs_fuse_union_keys(
                 return false;
             }
             let (olo, ohi) = (
-                slice::from_raw_parts_mut(out_lo, max_spans as usize),
-                slice::from_raw_parts_mut(out_hi, max_spans as usize),
+                crate::guard::opt_slice_mut(out_lo, max_spans as usize),
+                crate::guard::opt_slice_mut(out_hi, max_spans as usize),
             );
             for (i, s) in merged.iter().enumerate() {
                 olo[i] = s.lo;

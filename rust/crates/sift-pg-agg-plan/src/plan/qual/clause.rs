@@ -10,7 +10,7 @@ use crate::plan::s1::ast;
 use crate::plan::s1::host::{S1Io, pg_make_i32_const, pg_make_null_const};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::{SAGG_C_F64, SAGG_C_TEXT};
 use sift_abi::agg::{SPO_LIKE, SPO_NOT_IN};
 use sift_abi::pg::{BOOLOID, DATEOID, FLOAT4OID, INT2OID, INT4OID, NUMERICOID, TEXTOID};
@@ -520,7 +520,7 @@ impl FBuild {
                 self.cput(&pred.f.to_ne_bytes())?;
                 self.cput(&pred.s.len.to_ne_bytes())?;
                 if pred.s.len > 0 && !pred.s.bytes.is_null() {
-                    let s = slice::from_raw_parts(pred.s.bytes, pred.s.len as usize);
+                    let s = crate::guard::opt_slice(pred.s.bytes, pred.s.len as usize);
                     self.cput(s)?;
                 }
                 self.cput(&[u8::from(pred.empty_array)])?;
@@ -535,7 +535,7 @@ impl FBuild {
                         let st = pv.s;
                         self.cput(&st.len.to_ne_bytes())?;
                         if st.len > 0 && !st.bytes.is_null() {
-                            let bs = slice::from_raw_parts(st.bytes, st.len as usize);
+                            let bs = crate::guard::opt_slice(st.bytes, st.len as usize);
                             self.cput(bs)?;
                         }
                     }

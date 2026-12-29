@@ -4,7 +4,6 @@ use crate::plan::abi::star::{
 };
 use crate::plan::star::push::{push_hash_col_with, sift_star_push};
 use core::ffi::c_int;
-use core::slice;
 use sift_pg_agg_abi::acc_par_wordsink::SAGG_SRC_ATTR;
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
 const SIFT_INTERSECT_MAX_HT_CAP: u32 = 262_144;
@@ -223,7 +222,7 @@ fn tuple_hash(d: &CSiftStarDim, row: u32, cols: &[usize]) -> u64 {
                 if len == 0 {
                     &[]
                 } else {
-                    slice::from_raw_parts(d.arena.cast::<u8>().add(off), len)
+                    crate::guard::opt_slice(d.arena.cast::<u8>().add(off), len)
                 }
             };
             star_hash_bytes64(bytes)
@@ -254,13 +253,13 @@ fn tuples_equal(
                     return false;
                 }
                 if la > 0 {
-                    let sa = slice::from_raw_parts(
+                    let sa = crate::guard::opt_slice(
                         a.arena
                             .cast::<u8>()
                             .add(*a.col[ka].add(ra as usize) as usize),
                         la,
                     );
-                    let sb = slice::from_raw_parts(
+                    let sb = crate::guard::opt_slice(
                         b.arena
                             .cast::<u8>()
                             .add(*b.col[kb].add(rb as usize) as usize),

@@ -330,7 +330,13 @@ pub fn source_scan_price_calc(
                 if lead == sp.member_col {
                     let ik = tail::relation_shape(src.rel as usize as *mut PgNode)?.3 as usize
                         as *mut PgNode;
-                    let hatt = *ik.cast::<i16>().add((sp.member_col - 1) as usize);
+                    let hatt = if ik.is_null() {
+                        0
+                    } else {
+                        core::ptr::read_unaligned(
+                            ik.cast::<i16>().add((sp.member_col - 1) as usize),
+                        )
+                    };
                     ndv = member_ndv(src, hatt)?;
                 }
             }

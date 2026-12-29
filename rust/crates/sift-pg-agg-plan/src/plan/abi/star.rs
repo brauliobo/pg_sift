@@ -9,7 +9,7 @@ pub use crate::plan::consts::{
 };
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::USECS_PER_DAY;
 pub use sift_pg_agg_abi::plan_star::{CSiftStarDim, CSiftStarShape, SIFT_STAR_COLS};
 use sift_pg_agg_abi::vector::CSiftVec;
@@ -257,9 +257,9 @@ pub unsafe fn star_dense_bits(d: &CSiftStarDim, pay: usize, i: u32) -> u64 {
         let idx = i as usize;
         match star_pay_width(&d.shape, pay) {
             1 => i64::from(*d.dpay[pay].cast::<i8>().add(idx)) as u64,
-            2 => i64::from(*d.dpay[pay].cast::<i16>().add(idx)) as u64,
-            4 => i64::from(*d.dpay[pay].cast::<i32>().add(idx)) as u64,
-            _ => *d.dpay[pay].cast::<u64>().add(idx),
+            2 => i64::from(ptr::read_unaligned(d.dpay[pay].cast::<i16>().add(idx))) as u64,
+            4 => i64::from(ptr::read_unaligned(d.dpay[pay].cast::<i32>().add(idx))) as u64,
+            _ => ptr::read_unaligned(d.dpay[pay].cast::<u64>().add(idx)),
         }
     }
 }
@@ -325,8 +325,8 @@ pub unsafe fn star_rows_equal(d: &CSiftStarDim, a: u32, b: u32) -> bool {
                 }
                 if la > 0 {
                     let base = d.arena.cast::<u8>();
-                    let sa = slice::from_raw_parts(base.add(*d.col[k].add(ai) as usize), la);
-                    let sb = slice::from_raw_parts(base.add(*d.col[k].add(bi) as usize), la);
+                    let sa = crate::guard::opt_slice(base.add(*d.col[k].add(ai) as usize), la);
+                    let sb = crate::guard::opt_slice(base.add(*d.col[k].add(bi) as usize), la);
                     if sa != sb {
                         return false;
                     }

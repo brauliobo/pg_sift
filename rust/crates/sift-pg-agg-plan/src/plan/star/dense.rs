@@ -25,9 +25,9 @@ unsafe fn put_value(pay: *mut u8, width: u32, s: u64, v: u64) {
     unsafe {
         match width {
             1 => *pay.cast::<i8>().add(idx) = v as i8,
-            2 => *pay.cast::<i16>().add(idx) = v as i16,
-            4 => *pay.cast::<i32>().add(idx) = v as i32,
-            _ => *pay.cast::<u64>().add(idx) = v,
+            2 => ptr::write_unaligned(pay.cast::<i16>().add(idx), v as i16),
+            4 => ptr::write_unaligned(pay.cast::<i32>().add(idx), v as i32),
+            _ => ptr::write_unaligned(pay.cast::<u64>().add(idx), v),
         }
     }
 }

@@ -29,7 +29,6 @@ use crate::plan::node::datum;
 use crate::plan::qual::filter::conjuncts_impl;
 use crate::plan::rewrites::flat::{run_key_eq, run_one_table_fn, run_split_ties_fn};
 use core::ffi::{CStr, c_char};
-use core::slice;
 use sift_abi::pg::{BOOLOID, INT8OID};
 use sift_host::SiftError;
 use sift_planner::plan_rewrites;
@@ -347,7 +346,7 @@ pub fn plan_bridge_dispatch(
                     out[0] = 1;
                     out[1] = len as u64;
                     if len > 0 && len <= io_u8.len() && tx.0 != 0 {
-                        let src = unsafe { slice::from_raw_parts(u2p::<u8>(tx.0), len) };
+                        let src = unsafe { crate::guard::opt_slice(u2p::<u8>(tx.0), len) };
                         io_u8[..len].copy_from_slice(src);
                     }
                 }

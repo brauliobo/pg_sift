@@ -730,9 +730,13 @@ fn add_lookup_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(), 
         return Ok(());
     }
     let pl = unsafe { &*p };
-    for i in 0..pl.spec.nlookup_groups {
-        let ex = unsafe { (*pl.spec.lookup_groups.add(i as usize)).expr };
-        if expr_eq(ex.cast(), n as usize as *mut PgNode)? {
+    for lg in unsafe {
+        crate::guard::opt_slice(
+            pl.spec.lookup_groups,
+            pl.spec.nlookup_groups.max(0) as usize,
+        )
+    } {
+        if expr_eq(lg.expr.cast(), n as usize as *mut PgNode)? {
             return Ok(());
         }
     }

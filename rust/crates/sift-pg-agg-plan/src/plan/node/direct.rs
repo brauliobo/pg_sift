@@ -518,9 +518,8 @@ pub(crate) fn budget_reset(budget: Ptr, total: u64) {
 #[inline]
 pub(crate) fn budget_track(budget: Ptr, tracked_ptr: Ptr, comp: u32, new_b: u64) {
     unsafe {
-        let tracked = &mut *tracked_ptr.cast::<u64>();
-        let old = *tracked;
-        *tracked = new_b;
+        let old = core::ptr::read_unaligned(tracked_ptr.cast::<u64>());
+        core::ptr::write_unaligned(tracked_ptr.cast::<u64>(), new_b);
         if !budget.is_null() && new_b != old {
             let b = &mut *budget.cast::<acc::CSiftAggBudget>();
             let c = comp as usize;

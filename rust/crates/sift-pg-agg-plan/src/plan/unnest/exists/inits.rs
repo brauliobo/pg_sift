@@ -160,7 +160,7 @@ unsafe extern "C" fn lookup_probe_qual_cb(
             let ni = node_inspect(n.cast())?;
             if ni.tag == TAG_VAR {
                 let v = pg_copy(n.cast())?;
-                let lookup = *ctx.cast::<u32>();
+                let lookup = core::ptr::read_unaligned(ctx.cast::<u32>());
                 let mut mr = requests::EditNode::default();
                 mr.i32s[0] = 1;
                 if ni.i32s[2] == 0 && ni.i32s[0] as u32 == lookup {

@@ -18,7 +18,7 @@ use crate::plan::host::pg;
 use crate::plan::pb::core::plan_fact_ok_rs;
 use crate::plan::star::push::sift_star_push;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::{DATEOID, INT2OID, INT4OID, INT8OID, TIMESTAMPOID, TIMESTAMPTZOID};
 use sift_host::SiftError;
 use sift_pg_agg_abi::agg::CSiftAggXDim;
@@ -84,14 +84,14 @@ pub(super) fn star_fit_push_rs(
             let src_slice: &[i64] = if nk == 0 {
                 &[]
             } else if !push.keys.is_null() {
-                slice::from_raw_parts(push.keys, nk)
+                crate::guard::opt_slice(push.keys, nk)
             } else {
-                let rows = slice::from_raw_parts(push.rows, nk);
+                let rows = crate::guard::opt_slice(push.rows, nk);
                 let col = d.col[ku];
                 tmp_vec = rows.iter().map(|&r| *col.add(r as usize) as i64).collect();
                 &tmp_vec
             };
-            let dst_slice = slice::from_raw_parts_mut(dst_keys, nk.max(1));
+            let dst_slice = crate::guard::opt_slice_mut(dst_keys, nk.max(1));
             push.nkeys = if nk > 0 {
                 star_fit_int_keys(src_slice, tlo, thi, &mut dst_slice[..nk]) as u32
             } else {

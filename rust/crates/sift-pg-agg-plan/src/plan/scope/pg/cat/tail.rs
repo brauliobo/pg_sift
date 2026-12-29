@@ -274,7 +274,7 @@ pub fn type_cache(a: u64) -> Result<u64, SiftError> {
         if rngelem.is_null() {
             out = 0;
         } else {
-            let ety = *rngelem.cast::<u32>();
+            let ety = core::ptr::read_unaligned(rngelem.cast::<u32>());
             out = u64::from(ety);
         }
         Ok(out)
@@ -289,7 +289,7 @@ pub fn range_bounds(a: u64, value0: u64) -> Result<(u64, u64, u64), SiftError> {
         if rngelem.is_null() {
             out[0] = 0;
         } else {
-            let ety = *rngelem.cast::<u32>();
+            let ety = core::ptr::read_unaligned(rngelem.cast::<u32>());
             out[0] = u64::from(ety);
             let ra = pg::range_bounds(a, value0)?;
             out[1] = ra.flags;

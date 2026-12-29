@@ -548,8 +548,8 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                         Some((lo, hi))
                     };
                     if let Some((lo, hi)) = res {
-                        *(r.input as usize as *mut u32) = lo;
-                        *(r.context as usize as *mut u32) = hi;
+                        ptr::write_unaligned(r.input as usize as *mut u32, lo);
+                        ptr::write_unaligned(r.context as usize as *mut u32, hi);
                         r.out[0] = 1;
                     }
                 }
@@ -568,7 +568,7 @@ pub fn dispatch(entry: u32, r: &mut S1Io) -> Result<(), SiftError> {
                     let (it, pm_u) = ((*ptr).agg_it, (*ptr).pm_ptr);
                     if exec::iter_next(it, pm_u)? != 0 {
                         let pm_ref = &*hyb_pm_ptr(&*ptr);
-                        *(r.input as usize as *mut u32) = pm_ref.blk;
+                        ptr::write_unaligned(r.input as usize as *mut u32, pm_ref.blk);
                         ptr::copy_nonoverlapping(
                             pm_ref.offmask.as_ptr(),
                             r.context as usize as *mut u64,

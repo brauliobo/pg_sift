@@ -669,10 +669,13 @@ pub fn register_dim_out_expr(
 ) -> Result<i32, SiftError> {
     unsafe {
         let pl = &mut *p;
-        for i in 0..pl.spec.ngroup_dims {
-            let existing = (*pl.spec.dim_groups.add(i as usize)).expr;
-            if expr_eq(existing.cast(), e)? {
-                return Ok(i);
+        for (i, dg) in
+            crate::guard::opt_slice(pl.spec.dim_groups, pl.spec.ngroup_dims.max(0) as usize)
+                .iter()
+                .enumerate()
+        {
+            if expr_eq(dg.expr.cast(), e)? {
+                return Ok(i as i32);
             }
         }
         let (is_left, drel) = {
@@ -769,9 +772,10 @@ pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(),
         return Ok(());
     }
     let pl = unsafe { &*p };
-    for i in 0..pl.spec.ngroup_dims {
-        let existing = unsafe { (*pl.spec.dim_groups.add(i as usize)).expr };
-        if expr_eq(existing.cast(), n as usize as *mut PgNode)? {
+    for dg in
+        unsafe { crate::guard::opt_slice(pl.spec.dim_groups, pl.spec.ngroup_dims.max(0) as usize) }
+    {
+        if expr_eq(dg.expr.cast(), n as usize as *mut PgNode)? {
             return Ok(());
         }
     }
@@ -779,10 +783,12 @@ pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(),
     let t = tag(n)?;
     if bms_count(vnos)? == 1 && t != 28 && t != 29 && t != 49 {
         let rid = bms_singleton_member(vnos)? as u32;
-        for k in 0..pl.ndim_rels {
-            let dr_id =
-                scope_pg::relation_base(unsafe { ((*pl.dim_rels.add(k as usize)).rel).cast() })?.0
-                    as u32;
+        for (k, dr) in unsafe { crate::guard::opt_slice(pl.dim_rels, pl.ndim_rels.max(0) as usize) }
+            .iter()
+            .enumerate()
+        {
+            let k = k as i32;
+            let dr_id = scope_pg::relation_base(dr.rel.cast())?.0 as u32;
             if dr_id == rid {
                 let d = dim_rel_layout_dim(p, k)?;
                 bms_free(vnos)?;

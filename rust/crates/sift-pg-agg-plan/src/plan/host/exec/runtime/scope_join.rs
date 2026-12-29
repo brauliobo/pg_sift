@@ -14,7 +14,7 @@ pub(super) fn scope_in_u(ctx: *const sift_abi::HostMemCtx, i: usize) -> u64 {
     if ctx.is_null() {
         0
     } else {
-        unsafe { *ctx.cast::<u64>().add(i) }
+        unsafe { core::ptr::read_unaligned(ctx.cast::<u64>().add(i)) }
     }
 }
 fn scope_exec_scan_src(a: &mut ApScopeExec, p0: *mut u8, p1: *mut u8) -> Result<(), SiftError> {
@@ -498,7 +498,7 @@ pub fn scope_exec(a: &mut ApScopeExec) -> Result<bool, SiftError> {
         if a.context.is_null() {
             0
         } else {
-            unsafe { *a.context.cast::<u64>().add(i) }
+            unsafe { core::ptr::read_unaligned(a.context.cast::<u64>().add(i)) }
         }
     };
     match sub {

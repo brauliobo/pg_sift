@@ -14,7 +14,7 @@ use crate::plan::consts::{
 };
 use crate::plan::host::pg;
 use core::ffi::{CStr, c_char};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_F2_FMT_2_1;
 use sift_abi::handles::Aggref;
 use sift_abi::pg::{INT4OID, TEXTOID, VARCHAROID};
@@ -317,7 +317,8 @@ pub fn text_qual_holds_rs(q: *const sift_abi::PgNode, p: *const u8, len: u32) ->
         } else if len == 0 {
             true
         } else {
-            slice::from_raw_parts(p, len as usize) == slice::from_raw_parts(qbytes, len as usize)
+            crate::guard::opt_slice(p, len as usize)
+                == crate::guard::opt_slice(qbytes, len as usize)
         };
         hit != negate
     }

@@ -119,7 +119,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 }
             }
             SVEC_F64 => {
-                let x = *v.data.cast::<f64>().add(idx);
+                let x = ptr::read_unaligned(v.data.cast::<f64>().add(idx));
                 if typid == FLOAT4OID {
                     Ok(f4_datum(x))
                 } else {
@@ -127,7 +127,7 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 }
             }
             SVEC_NUM64 => {
-                let x = *v.data.cast::<i64>().add(idx);
+                let x = ptr::read_unaligned(v.data.cast::<i64>().add(idx));
                 numeric_scaled(x as u64, if x < 0 { -1 } else { 0 }, scale)
             }
             SVEC_NUM128 => {
@@ -167,10 +167,10 @@ pub fn native_datum_res(v: &CSiftVec, r: u16, typid: u32, scale: i32) -> Result<
                 *out = iv;
                 Ok(out as usize)
             }
-            SVEC_DATUM => Ok(*v.data.cast::<usize>().add(idx)),
+            SVEC_DATUM => Ok(ptr::read_unaligned(v.data.cast::<usize>().add(idx))),
             SVEC_DICT32 => {
                 let d = &*v.dict.cast::<CSiftGranuleDict>();
-                let code = (*v.data.cast::<u32>().add(idx)) as usize;
+                let code = ptr::read_unaligned(v.data.cast::<u32>().add(idx)) as usize;
                 let (o0, o1) = (*d.off.add(code), *d.off.add(code + 1));
                 let p = d.bytes.cast::<u8>().add(o0 as usize);
                 cstring_text_datum(p, o1 - o0)
@@ -193,22 +193,22 @@ pub(crate) fn result_put_res(
         let idx = usize::from(r);
         match typid {
             INT2OID => {
-                *data.cast::<i64>().add(idx) = i64::from(d as i16);
+                ptr::write_unaligned(data.cast::<i64>().add(idx), i64::from(d as i16));
             }
             INT4OID | DATEOID => {
-                *data.cast::<i64>().add(idx) = i64::from(d as i32);
+                ptr::write_unaligned(data.cast::<i64>().add(idx), i64::from(d as i32));
             }
             BOOLOID => {
-                *data.cast::<i64>().add(idx) = i64::from((d & 0xff) != 0);
+                ptr::write_unaligned(data.cast::<i64>().add(idx), i64::from((d & 0xff) != 0));
             }
             INT8OID | TIMESTAMPOID | TIMESTAMPTZOID => {
-                *data.cast::<i64>().add(idx) = d as i64;
+                ptr::write_unaligned(data.cast::<i64>().add(idx), d as i64);
             }
             FLOAT4OID => {
-                *data.cast::<f64>().add(idx) = f4_datum_wide(d);
+                ptr::write_unaligned(data.cast::<f64>().add(idx), f4_datum_wide(d));
             }
             FLOAT8OID => {
-                *data.cast::<f64>().add(idx) = f64::from_bits(d as u64);
+                ptr::write_unaligned(data.cast::<f64>().add(idx), f64::from_bits(d as u64));
             }
             _ => {
                 let (p, len) = detoast_packed(d)?;
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn sift_agg_dict_text(v: *const CSiftVec, r: u16) -> usize
             // SAFETY: caller guarantees `v` is a valid `SVEC_DICT32` vector.
             let vec = &*v;
             let d = &*vec.dict.cast::<CSiftGranuleDict>();
-            let code = (*vec.data.cast::<u32>().add(usize::from(r))) as usize;
+            let code = ptr::read_unaligned(vec.data.cast::<u32>().add(usize::from(r))) as usize;
             let (o0, o1) = (*d.off.add(code), *d.off.add(code + 1));
             let p = d.bytes.cast::<u8>().add(o0 as usize);
             cstring_text_datum(p, o1 - o0)
@@ -333,7 +333,7 @@ pub unsafe extern "C" fn sift_agg_refuse_nan(v: *const CSiftVec, bs: *const CSif
             let nw = usize::from(sel.n_raw).div_ceil(64);
             if !vec.nan.is_null() {
                 // SAFETY: `vec.nan` has at least `nw` words.
-                let nan = core::slice::from_raw_parts(vec.nan, nw);
+                let nan = sift_pg_base::guard::opt_slice(vec.nan, nw);
                 if mask_has_nan_overlap(nan, &sel.mask[..nw], sel.n_raw) {
                     return Err(SiftError::unsupported(
                         "a numeric NaN cannot be used by this aggregate on the stored values",
@@ -407,7 +407,7 @@ pub unsafe extern "C" fn sift_agg_vec_put_datum(v: *mut CSiftVec, n: u32, typid:
                     } else {
                         d as i32
                     };
-                    *vec.data.cast::<i32>().add(idx) = val;
+                    ptr::write_unaligned(vec.data.cast::<i32>().add(idx), val);
                 }
                 SVEC_F64 => {
                     let val = if bt == FLOAT4OID {
@@ -415,17 +415,17 @@ pub unsafe extern "C" fn sift_agg_vec_put_datum(v: *mut CSiftVec, n: u32, typid:
                     } else {
                         f64::from_bits(d as u64)
                     };
-                    *vec.data.cast::<f64>().add(idx) = val;
+                    ptr::write_unaligned(vec.data.cast::<f64>().add(idx), val);
                 }
                 SVEC_BOOL => {
                     *vec.data.cast::<u8>().add(idx) = u8::from((d & 0xff) != 0);
                 }
                 SVEC_DATUM => {
                     let cp = datum_copy_cur(d, vec.typbyval, vec.typlen)?;
-                    *vec.data.cast::<usize>().add(idx) = cp;
+                    ptr::write_unaligned(vec.data.cast::<usize>().add(idx), cp);
                 }
                 _ => {
-                    *vec.data.cast::<i64>().add(idx) = d as i64;
+                    ptr::write_unaligned(vec.data.cast::<i64>().add(idx), d as i64);
                 }
             }
             *vec.valid.add(idx >> 6) |= 1u64 << (idx & 63);

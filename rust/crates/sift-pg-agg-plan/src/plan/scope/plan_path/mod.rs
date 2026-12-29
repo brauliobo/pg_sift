@@ -139,6 +139,9 @@ pub fn opfamily(p: *const CScopePlan, col: i32) -> Result<u32, SiftError> {
     unsafe {
         let pl = &*p;
         if pl.index.is_null() {
+            if pl.table_opfamily.is_null() {
+                return Ok(0);
+            }
             Ok(*pl.table_opfamily.add(col as usize))
         } else {
             Ok(nodes::indexoptinfo_indexkeys_fields(pl.index.cast(), (col - 1) as u64)?.1 as u32)
@@ -211,10 +214,13 @@ fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, Si
             sift_rs_scope_plan_add_col(p, n, -2);
             return Ok(false);
         }
-        for i in 0..pl.spec.ngroup_dims {
-            let de = (*pl.spec.dim_groups.add(i as usize)).expr;
-            if expr_eq(n, de.cast())? {
-                sift_rs_scope_plan_add_col(p, n, -6 - i * 8);
+        for (i, dg) in
+            crate::guard::opt_slice(pl.spec.dim_groups, pl.spec.ngroup_dims.max(0) as usize)
+                .iter()
+                .enumerate()
+        {
+            if expr_eq(n, dg.expr.cast())? {
+                sift_rs_scope_plan_add_col(p, n, -6 - (i as i32) * 8);
                 return Ok(false);
             }
         }

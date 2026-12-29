@@ -156,7 +156,7 @@ pub(crate) fn key_skew_or_excess(
         let null_frac = sa.value;
         let n = sa.count as usize;
         let freqs = if n > 0 && !sa.numbers.is_null() {
-            core::slice::from_raw_parts(sa.numbers.cast::<f32>(), n)
+            crate::guard::opt_slice(sa.numbers.cast::<f32>(), n)
         } else {
             &[]
         };
@@ -208,7 +208,7 @@ pub fn sets_groups_rs(
             est_one(group_exprs)?
         };
     } else {
-        let masks = unsafe { core::slice::from_raw_parts(sp.sets.cast::<u32>(), nsets) };
+        let masks = unsafe { crate::guard::opt_slice(sp.sets.cast::<u32>(), nsets) };
         let nge = list_len(group_exprs.cast());
         for &mask in masks {
             if mask == 0 {
@@ -275,7 +275,7 @@ fn tid_share(view: *const SiftCardStatsView, lo: u64, hi: u64) -> f64 {
             return -1.0;
         }
         let ns = sv.n_sample as usize;
-        let samples = core::slice::from_raw_parts(sv.sample, ns);
+        let samples = crate::guard::opt_slice(sv.sample, ns);
         let mins: Vec<u64> = samples.iter().map(|s| s.tid_min).collect();
         let maxs: Vec<u64> = samples.iter().map(|s| s.tid_max).collect();
         tid_share_exact(&mins, &maxs, lo, hi)

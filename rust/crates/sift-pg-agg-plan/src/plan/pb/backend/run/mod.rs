@@ -371,7 +371,7 @@ pub(crate) fn constant_array(
         if unsafe { *da.nulls.cast::<bool>().add(i) } {
             continue;
         }
-        let raw = unsafe { *da.values.cast::<u64>().add(i) };
+        let raw = unsafe { core::ptr::read_unaligned(da.values.cast::<u64>().add(i)) };
         let v: i64 = if et == 21 {
             raw as i16 as i64
         } else if et == 23 || et == 1082 {

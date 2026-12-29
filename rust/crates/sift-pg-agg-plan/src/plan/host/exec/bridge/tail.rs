@@ -37,7 +37,7 @@ pub fn bind_marker(
     let kval = fd_get(mks, FD_CONST_CONSTVALUE);
     let (ks, nk) = if kty != 1016 {
         let p = pg::alloc(8)?;
-        unsafe { *p.cast::<u64>() = kval };
+        unsafe { ptr::write_unaligned(p.cast::<u64>(), kval) };
         (p, 1i64)
     } else {
         let da = pg::array_info(kval)?;
@@ -144,7 +144,10 @@ pub fn set_key_spans(
         fd_set(ar, FD_SIFTAGGFUSEARM_KEY_SET_N, count as u64);
         let sp = fd_addr(ar, FD_SIFTAGGFUSEARM_KEY_SET_SPAN).cast::<[i64; 2]>();
         for i in 0..count as usize {
-            let (lo, hi) = (*lower.cast::<i64>().add(i), *upper.cast::<i64>().add(i));
+            let (lo, hi) = (
+                ptr::read_unaligned(lower.cast::<i64>().add(i)),
+                ptr::read_unaligned(upper.cast::<i64>().add(i)),
+            );
             *sp.add(i) = [lo, hi];
         }
         Ok(())

@@ -512,12 +512,12 @@ pub(crate) fn tuple_exec(a: &mut requests::TupleExec) -> Result<(), SiftError> {
             let nulls = fd_ptr(sl, FD_TUPLETABLESLOT_TTS_ISNULL);
             if a.i32s[1] == 1 {
                 unsafe {
-                    *vals.cast::<u64>() = a.u64s[0];
+                    core::ptr::write_unaligned(vals.cast::<u64>(), a.u64s[0]);
                     *nulls.cast::<bool>() = false;
                 }
             }
             unsafe {
-                *vals.cast::<u64>().add(a.i32s[1] as usize) = a.u64s[1];
+                core::ptr::write_unaligned(vals.cast::<u64>().add(a.i32s[1] as usize), a.u64s[1]);
                 *nulls.cast::<bool>().add(a.i32s[1] as usize) = a.i32s[2] != 0;
             }
             let vs = unsafe {

@@ -1,5 +1,4 @@
 use core::ffi::c_char;
-use core::slice;
 use sift_planner::{
     ArithBound, advice_trunc_unit, agg_members_again, arith_add_sub, arith_const_bound, arith_div,
     arith_mul, cte_alt_agg_ok, cte_alt_order_ok, cte_lateral_beats, int_width_max_abs,
@@ -96,8 +95,8 @@ pub unsafe fn sift_rs_f6_star_fit_int_keys(
             return 0;
         }
         let len = n as usize;
-        let s = slice::from_raw_parts(src, len);
-        let d = slice::from_raw_parts_mut(dst, len);
+        let s = crate::guard::opt_slice(src, len);
+        let d = crate::guard::opt_slice_mut(dst, len);
         star_fit_int_keys(s, tlo, thi, d) as u32
     }
 }
@@ -113,8 +112,8 @@ pub unsafe fn sift_rs_f6_star_fit_int_ranges(
             return 0;
         }
         let len = n as usize;
-        let l = slice::from_raw_parts_mut(los, len);
-        let h = slice::from_raw_parts_mut(his, len);
+        let l = crate::guard::opt_slice_mut(los, len);
+        let h = crate::guard::opt_slice_mut(his, len);
         star_fit_int_ranges(l, h, tlo, thi) as u32
     }
 }

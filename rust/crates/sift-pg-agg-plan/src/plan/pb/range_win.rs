@@ -186,9 +186,15 @@ pub(super) fn range_join_periods_rs(
         if window_days <= 0.0 || found_att <= 0 {
             return Ok(false);
         }
-        *att_out.cast::<i16>() = found_att;
-        *wd_out.cast::<f64>() = window_days;
-        *cs_out.cast::<f64>() = cb_sum;
+        if !att_out.is_null() {
+            core::ptr::write_unaligned(att_out.cast::<i16>(), found_att);
+        }
+        if !wd_out.is_null() {
+            core::ptr::write_unaligned(wd_out.cast::<f64>(), window_days);
+        }
+        if !cs_out.is_null() {
+            core::ptr::write_unaligned(cs_out.cast::<f64>(), cb_sum);
+        }
         Ok(true)
     }
 }

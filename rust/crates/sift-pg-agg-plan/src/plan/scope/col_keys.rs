@@ -1,7 +1,7 @@
 use core::ffi::c_char;
+use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::Ordering;
-use core::{ptr, slice};
 #[cfg(feature = "testing")]
 use sift_pg_col::test::gucs::sift_test_member_hash_bits;
 use sift_scope_plan::agg2_keys::{
@@ -17,7 +17,7 @@ pub unsafe extern "C" fn sift_member_hash_bytes(s: *const c_char, len: u32) -> u
     let bytes = if len == 0 || s.is_null() {
         &[]
     } else {
-        unsafe { slice::from_raw_parts(s.cast::<u8>(), len as usize) }
+        unsafe { crate::guard::opt_slice(s.cast::<u8>(), len as usize) }
     };
     #[cfg(feature = "testing")]
     let bits = sift_test_member_hash_bits.load(Ordering::Relaxed);

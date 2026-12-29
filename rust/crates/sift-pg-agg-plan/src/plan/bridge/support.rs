@@ -11,7 +11,7 @@ pub use crate::plan::pb::exports::card::cte_runs_agg_scan;
 pub use crate::plan::pb::exports::join::sift_agg_utc_zone;
 use crate::plan::qual::granule_bounds;
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
@@ -22,7 +22,7 @@ pub unsafe fn opt_slice<'a, T>(p: *const T, len: usize) -> Option<&'a [T]> {
     } else if len == 0 {
         Some(&[])
     } else {
-        Some(unsafe { slice::from_raw_parts(p, len) })
+        Some(unsafe { crate::guard::opt_slice(p, len) })
     }
 }
 #[inline]
@@ -32,7 +32,7 @@ pub unsafe fn opt_slice_mut<'a, T>(p: *mut T, len: usize) -> Option<&'a mut [T]>
     } else if len == 0 {
         Some(&mut [])
     } else {
-        Some(unsafe { slice::from_raw_parts_mut(p, len) })
+        Some(unsafe { crate::guard::opt_slice_mut(p, len) })
     }
 }
 pub use sift_abi::ffi::CSiftArrayLayout;

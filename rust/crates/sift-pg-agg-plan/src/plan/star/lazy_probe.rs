@@ -8,7 +8,7 @@ use crate::plan::star::probe::sift_star_dict_hash;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_abi::agg::{SVEC_DICT32, SVEC_I32, SVEC_I64};
 use sift_pg_agg_abi::plan_star::CSiftStarDim;
@@ -224,7 +224,8 @@ unsafe fn lazy_key_eq(
                 }
                 let len = mk.slen[k] as usize;
                 if len > 0 {
-                    let a = slice::from_raw_parts(arena.add(mk.soff[k] as usize).cast::<u8>(), len);
+                    let a =
+                        crate::guard::opt_slice(arena.add(mk.soff[k] as usize).cast::<u8>(), len);
                     let b = svals[k].as_bytes();
                     if a != b {
                         return false;
@@ -264,8 +265,8 @@ unsafe fn fill_memo_key(
 fn vec_int_at(vec: &CSiftVec, r: usize) -> i64 {
     unsafe {
         match vec.r#type {
-            SVEC_I32 => i64::from(*vec.data.cast::<i32>().add(r)),
-            SVEC_I64 => *vec.data.cast::<i64>().add(r),
+            SVEC_I32 => i64::from(ptr::read_unaligned(vec.data.cast::<i32>().add(r))),
+            SVEC_I64 => ptr::read_unaligned(vec.data.cast::<i64>().add(r)),
             _ => 0,
         }
     }
@@ -275,7 +276,7 @@ fn vec_str_at(vec: &CSiftVec, r: usize) -> CSiftStrView {
     unsafe {
         if vec.r#type == SVEC_DICT32 {
             let gd = &*vec.dict.cast::<CSiftGranuleDict>();
-            let code = *vec.data.cast::<u32>().add(r) as usize;
+            let code = ptr::read_unaligned(vec.data.cast::<u32>().add(r)) as usize;
             let start = *gd.off.add(code);
             let end = *gd.off.add(code + 1);
             strview_make(gd.bytes.add(start as usize), end - start)
@@ -384,7 +385,7 @@ pub unsafe fn sift_rs_lazy_probe_chunk(
                     let sv = vec_str_at(kv, r as usize);
                     svals[k] = sv;
                     let kh = if kv.r#type == SVEC_DICT32 {
-                        let code = *kv.data.cast::<u32>().add(r as usize);
+                        let code = ptr::read_unaligned(kv.data.cast::<u32>().add(r as usize));
                         sift_star_dict_hash(kv.dict.cast(), code)
                     } else {
                         let b = sv.as_bytes();
@@ -738,10 +739,14 @@ pub unsafe fn sift_rs_lazy_range_end(
                     }
                     let len = k0.slen[k] as usize;
                     if len > 0 {
-                        let a =
-                            slice::from_raw_parts(arena.add(k0.soff[k] as usize).cast::<u8>(), len);
-                        let b =
-                            slice::from_raw_parts(arena.add(kn.soff[k] as usize).cast::<u8>(), len);
+                        let a = crate::guard::opt_slice(
+                            arena.add(k0.soff[k] as usize).cast::<u8>(),
+                            len,
+                        );
+                        let b = crate::guard::opt_slice(
+                            arena.add(kn.soff[k] as usize).cast::<u8>(),
+                            len,
+                        );
                         if a != b {
                             prefix_eq = false;
                             break;

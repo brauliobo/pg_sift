@@ -272,10 +272,10 @@ unsafe fn memo_key_to_slot<const N: usize, const W: usize>(
                         cell.len = len as u32;
                         if c.is_str {
                             if gd.gcx_gen == 0 || (gd.n as usize) > DICT_CACHE_MAX {
-                                let bytes = if len == 0 {
+                                let bytes = if len == 0 || gd.bytes.is_null() {
                                     &[]
                                 } else {
-                                    slice::from_raw_parts(gd.bytes.cast::<u8>().add(off), len)
+                                    crate::guard::opt_slice(gd.bytes.cast::<u8>().add(off), len)
                                 };
                                 star_hash_bytes64(bytes)
                             } else {
@@ -358,13 +358,13 @@ unsafe fn probe_memo_key_fast<const N: usize, const W: usize, const ALL_VALID: b
                         kw[1] = hi;
                     }
                     SVEC_DICT32 | SVEC_I32 => {
-                        kw[0] = u64::from(*c.data.cast::<u32>().add(idx));
+                        kw[0] = u64::from(core::ptr::read_unaligned(c.data.cast::<u32>().add(idx)));
                         if W == 2 {
                             kw[1] = 0;
                         }
                     }
                     SVEC_I64 => {
-                        kw[0] = *c.data.cast::<u64>().add(idx);
+                        kw[0] = core::ptr::read_unaligned(c.data.cast::<u64>().add(idx));
                         if W == 2 {
                             kw[1] = 0;
                         }

@@ -44,15 +44,15 @@ fn argext_cmp_key(cmp: &CSiftVec, r: usize) -> u64 {
     unsafe {
         match cmp.r#type {
             SVEC_I32 => {
-                let v = *cmp.data.cast::<i32>().add(r);
+                let v = core::ptr::read_unaligned(cmp.data.cast::<i32>().add(r));
                 ord_u64_of_i64(i64::from(v))
             }
             SVEC_F64 => {
-                let v = *cmp.data.cast::<f64>().add(r);
+                let v = core::ptr::read_unaligned(cmp.data.cast::<f64>().add(r));
                 ord_u64_of_f64(v)
             }
             _ => {
-                let v = *cmp.data.cast::<i64>().add(r);
+                let v = core::ptr::read_unaligned(cmp.data.cast::<i64>().add(r));
                 ord_u64_of_i64(v)
             }
         }
@@ -214,7 +214,7 @@ pub unsafe fn fold_row_inner(
             SAGG_COUNT => acc.n += 1,
             SAGG_SUM | SAGG_AVG => {
                 if v.r#type == SVEC_F64 {
-                    let x = *v.data.cast::<f64>().add(r_u);
+                    let x = core::ptr::read_unaligned(v.data.cast::<f64>().add(r_u));
                     let nmask = nan_mask(agg_nan_op_index(call.kind, call.arg.typid));
                     if exact_float() {
                         let s = match f8_add_checked(nmask, acc_f64_row(&acc), x) {
@@ -236,7 +236,7 @@ pub unsafe fn fold_row_inner(
             SAGG_MIN | SAGG_MAX => {
                 let is_min = call.kind == SAGG_MIN;
                 if v.r#type == SVEC_F64 {
-                    let x = *v.data.cast::<f64>().add(r_u);
+                    let x = core::ptr::read_unaligned(v.data.cast::<f64>().add(r_u));
                     if acc.n == 0 || f8_takes(x, acc_f64(&acc), is_min) {
                         acc_set_f64(&mut acc, x);
                     }
