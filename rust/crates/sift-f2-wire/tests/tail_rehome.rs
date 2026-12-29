@@ -76,6 +76,7 @@ impl Host for Fake {
         Ok(true)
     }
     fn slab_room_below(&mut self, _: u32) -> Result<bool, ()> {
+        self.log.push("slab_room");
         Ok(true)
     }
     fn meta_short_below(&mut self, _: u32) -> Result<u32, ()> {

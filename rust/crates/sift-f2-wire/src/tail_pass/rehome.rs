@@ -275,7 +275,7 @@ impl<H: Host> Run<'_, H> {
         if shortage == 0 && self.host.meta_used_from(cut)? == 0 {
             return Ok(false);
         }
-        while !self.host.slab_room_below(cut)? {
+        while shortage > 0 && !self.host.slab_room_below(cut)? {
             let left = self.host.meta_short_below(cut)?;
             if left >= shortage {
                 self.reason(ROOM);

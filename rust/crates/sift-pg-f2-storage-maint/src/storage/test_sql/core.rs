@@ -7,7 +7,9 @@ use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::l0::rowbuf::CCell;
 use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
-use crate::f2::storage::l0::rowbuf::buf_granule::{sift_r3_rowbuf_add, sift_rowbuf_rows};
+use crate::f2::storage::l0::rowbuf::buf_granule::{
+    sift_r3_rowbuf_add, sift_rowbuf_free, sift_rowbuf_rows,
+};
 use crate::f2::storage::test_sql::common::{
     CPlanSnap, F2_NCOLS, arg_bound_rs, col_meta_read, encode_key, find_gen_rs, find_parts_rs,
     gen_row, make_test_spec, make_tid, manifest_new_gen, open_idx_share_nolock, part_open_rs,
@@ -386,7 +388,13 @@ fn write_rows(
 ) -> Result<CSiftPartDesc, SiftError> {
     unsafe {
         let spec = make_test_spec(preagg);
-        let rb = sift_rowbuf_new((&raw const spec).cast());
+        struct RowBufGuard(*mut crate::f2::storage::l0::rowbuf::CRowBuf);
+        impl Drop for RowBufGuard {
+            fn drop(&mut self) {
+                unsafe { sift_rowbuf_free(self.0) };
+            }
+        }
+        let rb = RowBufGuard(sift_rowbuf_new((&raw const spec).cast()));
         for j in 0..n {
             let i = if reverse { n - 1 - j } else { j };
             let k = base + i64::from(i);
@@ -401,7 +409,7 @@ fn write_rows(
             cells[3].i = dv;
             let key = encode_key(k);
             sift_r3_rowbuf_add(
-                rb,
+                rb.0,
                 make_tid(tid_base, i),
                 xmin,
                 0,
@@ -412,11 +420,11 @@ fn write_rows(
             )?;
         }
         let _ = crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(
-            rb.cast(),
+            rb.0.cast(),
             (&raw const spec).cast(),
         );
         let mut cols: [CColIn; F2_NCOLS] = zeroed();
-        let rows = sift_rowbuf_rows(rb, cols.as_mut_ptr(), (&raw const spec).cast());
+        let rows = sift_rowbuf_rows(rb.0, cols.as_mut_ptr(), (&raw const spec).cast());
         let pgen = manifest_new_gen(rel, 1)?;
         let tier = if level == 0 {
             F2T_TIER_HOT_L0
