@@ -394,12 +394,22 @@ unsafe extern "C" {
     pub fn get_rel_persistence(relid: u32) -> c_char;
     pub fn get_attnum(relid: u32, attname: *const c_char) -> i16;
     pub fn get_atttype(relid: u32, attnum: i16) -> u32;
-    pub fn SearchSysCache1(cache_id: c_int, key1: usize) -> *mut sift_abi::handles::HeapTupleData;
+    pub(crate) fn SearchSysCache1(
+        cache_id: c_int,
+        key1: usize,
+    ) -> *mut sift_abi::handles::HeapTupleData;
     pub fn SearchSysCache2(
         cache_id: c_int,
         key1: usize,
         key2: usize,
     ) -> *mut sift_abi::handles::HeapTupleData;
+    pub(crate) fn SearchSysCache3(
+        cache_id: c_int,
+        key1: usize,
+        key2: usize,
+        key3: usize,
+    ) -> *mut sift_abi::handles::HeapTupleData;
+    pub(crate) fn ReleaseSysCache(tuple: *mut sift_abi::handles::HeapTupleData);
     pub fn SysCacheGetAttr(
         cache_id: c_int,
         tup: *mut sift_abi::handles::HeapTupleData,
@@ -541,7 +551,7 @@ unsafe extern "C" {
         slot: *mut sift_pg_sys::TupleTableSlot,
         should_free: bool,
     ) -> *mut sift_pg_sys::TupleTableSlot;
-    pub fn slot_getsomeattrs_int(slot: *mut sift_pg_sys::TupleTableSlot, attnum: c_int);
+    pub(crate) fn slot_getsomeattrs_int(slot: *mut sift_pg_sys::TupleTableSlot, attnum: c_int);
     pub fn pg_detoast_datum_copy(
         datum: *mut sift_abi::handles::Varlena,
     ) -> *mut sift_abi::handles::Varlena;

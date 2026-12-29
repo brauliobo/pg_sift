@@ -40,52 +40,74 @@ pub unsafe fn read_buffer_extended(
     unsafe { externs::ReadBufferExtended(rel, fork as c_int, blkno, mode as c_int, strategy) }
 }
 
-/// Releases a pinned buffer via `ReleaseBuffer()`.
+#[inline(always)]
+fn buffer_is_valid(buf: i32) -> bool {
+    buf != pg_layout().invalidbuffer
+}
+
+/// Releases a pinned buffer via `ReleaseBuffer()` (no-op for `InvalidBuffer`).
 ///
 /// # Safety
-/// `buf` must be a valid pinned buffer held by the current backend.
+/// `buf` must be `InvalidBuffer` or a valid pinned buffer held by the current backend.
 #[inline(always)]
 pub unsafe fn release_buffer(buf: i32) {
+    if !buffer_is_valid(buf) {
+        return;
+    }
     // SAFETY: Caller owns the buffer pin.
     unsafe { externs::ReleaseBuffer(buf as c_int) };
 }
 
-/// Unlocks and releases a pinned, locked buffer via `UnlockReleaseBuffer()`.
+/// Unlocks and releases a pinned, locked buffer via `UnlockReleaseBuffer()` (no-op for `InvalidBuffer`).
 ///
 /// # Safety
-/// `buf` must be a valid pinned and locked buffer held by the current backend.
+/// `buf` must be `InvalidBuffer` or a valid pinned and locked buffer held by the current backend.
 #[inline(always)]
 pub unsafe fn unlock_release_buffer(buf: i32) {
+    if !buffer_is_valid(buf) {
+        return;
+    }
     // SAFETY: Caller owns the buffer pin and lock.
     unsafe { externs::UnlockReleaseBuffer(buf as c_int) };
 }
 
 /// Acquires or releases a content lock on `buf` via `sift_pg_lock_buffer()` (PG 17/18/19-portable).
 ///
+/// No-op for `InvalidBuffer`.
+///
 /// # Safety
-/// `buf` must be a valid pinned buffer; `mode` must be `BUFFER_LOCK_*`.
+/// `buf` must be `InvalidBuffer` or a valid pinned buffer; `mode` must be `BUFFER_LOCK_*`.
 #[inline(always)]
 pub unsafe fn lock_buffer(buf: i32, mode: i32) {
+    if !buffer_is_valid(buf) {
+        return;
+    }
     // SAFETY: Caller owns the buffer pin and supplies a valid lock mode.
     unsafe { externs::sift_pg_lock_buffer(buf as c_int, mode as c_int) };
 }
 
-/// Attempts to acquire an exclusive lock on `buf` without blocking.
+/// Attempts to acquire an exclusive lock on `buf` without blocking (`false` for `InvalidBuffer`).
 ///
 /// # Safety
-/// `buf` must be a valid pinned buffer.
+/// `buf` must be `InvalidBuffer` or a valid pinned buffer.
 #[inline(always)]
 pub unsafe fn conditional_lock_buffer(buf: i32) -> bool {
+    if !buffer_is_valid(buf) {
+        return false;
+    }
     // SAFETY: Caller owns the buffer pin.
     unsafe { externs::ConditionalLockBuffer(buf as c_int) }
 }
 
-/// Returns the block number of a pinned buffer via `BufferGetBlockNumber()`.
+/// Returns the block number of a pinned buffer via `BufferGetBlockNumber()` (`InvalidBlockNumber` for `InvalidBuffer`).
 ///
 /// # Safety
-/// `buf` must be a valid pinned buffer.
+/// `buf` must be `InvalidBuffer` or a valid pinned buffer.
 #[inline(always)]
 pub unsafe fn buffer_block_number(buf: i32) -> u32 {
+    if !buffer_is_valid(buf) {
+        return pg_layout().invalidblocknumber;
+    }
     // SAFETY: Caller holds a pin on `buf`.
     unsafe { externs::BufferGetBlockNumber(buf) }
 }
@@ -93,7 +115,7 @@ pub unsafe fn buffer_block_number(buf: i32) -> u32 {
 /// Reads `(locator, forknum, blknum)` of a pinned buffer via `BufferGetTag()`.
 ///
 /// # Safety
-/// `buf` must be a valid pinned buffer.
+/// `buf` must be `InvalidBuffer` or a valid pinned buffer.
 #[inline]
 pub unsafe fn buffer_tag(buf: i32) -> (CRelFileLocator, i32, u32) {
     let mut locator = CRelFileLocator {
@@ -102,7 +124,10 @@ pub unsafe fn buffer_tag(buf: i32) -> (CRelFileLocator, i32, u32) {
         rel_number: 0,
     };
     let mut fork: c_int = 0;
-    let mut blk: u32 = 0;
+    let mut blk: u32 = pg_layout().invalidblocknumber;
+    if !buffer_is_valid(buf) {
+        return (locator, fork, blk);
+    }
     // SAFETY: All three out-parameters are valid stack locals.
     unsafe { externs::BufferGetTag(buf as c_int, &raw mut locator, &raw mut fork, &raw mut blk) };
     (locator, fork, blk)
@@ -181,14 +206,17 @@ pub unsafe fn page_flags(page: *const PageHeaderData) -> u16 {
 /// Reads the 64-bit page LSN directly from `PageHeaderData.pd_lsn` (zero FFI).
 ///
 /// # Safety
-/// `page` must point to a live `PageHeaderData`.
+/// `page` must be null or point to a live `PageHeaderData`.
 #[inline(always)]
 pub unsafe fn page_lsn(page: *const PageHeaderData) -> u64 {
+    if page.is_null() {
+        return 0;
+    }
     // SAFETY: `PageXLogRecPtr` consists of two `u32`s (`xlogid`, `xrecoff`).
     unsafe {
         let ptr = page.byte_add(pg_layout().page_lsn).cast::<u32>();
-        let hi = ptr.read();
-        let lo = ptr.add(1).read();
+        let hi = ptr.read_unaligned();
+        let lo = ptr.add(1).read_unaligned();
         (u64::from(hi) << 32) | u64::from(lo)
     }
 }

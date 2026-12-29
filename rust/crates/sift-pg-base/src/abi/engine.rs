@@ -109,11 +109,7 @@ impl CSiftDirSnapshot {
     #[inline]
     pub unsafe fn segs_slice(&self) -> &[CSiftSegEntry] {
         let n = self.nsegs.max(0) as usize;
-        if n == 0 {
-            &[]
-        } else {
-            unsafe { core::slice::from_raw_parts(self.segs_ptr(), n) }
-        }
+        unsafe { crate::guard::opt_slice(self.segs_ptr(), n) }
     }
     #[inline]
     pub fn total_bytes(&self) -> usize {

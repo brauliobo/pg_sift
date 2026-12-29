@@ -21,67 +21,85 @@ pub unsafe fn check_stack_depth() {
     unsafe { externs::check_stack_depth() };
 }
 
-/// Returns the `TupleDesc` pointer of `slot` (zero FFI).
+/// Returns the `TupleDesc` pointer of `slot` (zero FFI, null when `slot` is null).
 ///
 /// # Safety
-/// `slot` must be a live `TupleTableSlot`.
+/// `slot` must be null or a live `TupleTableSlot`.
 #[inline(always)]
 pub unsafe fn slot_desc(slot: *const TupleTableSlot) -> *mut TupleDescData {
+    if slot.is_null() {
+        return core::ptr::null_mut();
+    }
     // SAFETY: Caller guarantees `slot` is live.
     unsafe { pg_slot_desc(slot) }
 }
 
-/// Returns the number of attributes in `slot`'s descriptor (zero FFI).
+/// Returns the number of attributes in `slot`'s descriptor (zero FFI, `0` when null).
 ///
 /// # Safety
-/// `slot` must be a live `TupleTableSlot` with an initialized `tts_tupleDescriptor`.
+/// `slot` must be null or a live `TupleTableSlot` with an initialized `tts_tupleDescriptor`.
 #[inline(always)]
 pub unsafe fn slot_natts(slot: *const TupleTableSlot) -> usize {
+    if slot.is_null() {
+        return 0;
+    }
     // SAFETY: Caller guarantees `slot` and its descriptor are live.
     let desc = unsafe { pg_slot_desc(slot) };
     if desc.is_null() {
         return 0;
     }
     // SAFETY: `desc` is non-null and live.
-    unsafe { pg_tupdesc_natts(desc) as usize }
+    unsafe { pg_tupdesc_natts(desc).max(0) as usize }
 }
 
-/// Returns the raw `tts_values` pointer of `slot` (zero FFI).
+/// Returns the raw `tts_values` pointer of `slot` (zero FFI, null when `slot` is null).
 ///
 /// # Safety
-/// `slot` must be a live `TupleTableSlot`.
+/// `slot` must be null or a live `TupleTableSlot`.
 #[inline(always)]
 pub unsafe fn slot_values(slot: *const TupleTableSlot) -> *mut usize {
+    if slot.is_null() {
+        return core::ptr::null_mut();
+    }
     // SAFETY: Caller guarantees `slot` is live.
     unsafe { pg_slot_values(slot) }
 }
 
-/// Returns the raw `tts_isnull` pointer of `slot` (zero FFI).
+/// Returns the raw `tts_isnull` pointer of `slot` (zero FFI, null when `slot` is null).
 ///
 /// # Safety
-/// `slot` must be a live `TupleTableSlot`.
+/// `slot` must be null or a live `TupleTableSlot`.
 #[inline(always)]
 pub unsafe fn slot_isnull(slot: *const TupleTableSlot) -> *mut bool {
+    if slot.is_null() {
+        return core::ptr::null_mut();
+    }
     // SAFETY: Caller guarantees `slot` is live.
     unsafe { pg_slot_isnull(slot) }
 }
 
-/// Returns `true` when `TTS_FLAG_EMPTY` is set on `slot` (zero FFI).
+/// Returns `true` when `slot` is null or `TTS_FLAG_EMPTY` is set on `slot` (zero FFI).
 ///
 /// # Safety
-/// `slot` must be a live `TupleTableSlot`.
+/// `slot` must be null or a live `TupleTableSlot`.
 #[inline(always)]
 pub unsafe fn slot_is_empty(slot: *const TupleTableSlot) -> bool {
+    if slot.is_null() {
+        return true;
+    }
     // SAFETY: Caller guarantees `slot` is live.
     (unsafe { pg_slot_flags(slot) } & (pg_layout().tts_flag_empty as u16)) != 0
 }
 
-/// Returns `tts_tableOid` of `slot` (zero FFI).
+/// Returns `tts_tableOid` of `slot` (zero FFI, `InvalidOid` when `slot` is null).
 ///
 /// # Safety
-/// `slot` must be a live `TupleTableSlot`.
+/// `slot` must be null or a live `TupleTableSlot`.
 #[inline(always)]
 pub unsafe fn slot_table_oid(slot: *const TupleTableSlot) -> u32 {
+    if slot.is_null() {
+        return pg_layout().invalidoid;
+    }
     // SAFETY: Caller guarantees `slot` is live.
     unsafe { pg_slot_table_oid(slot) }
 }
@@ -93,9 +111,12 @@ pub unsafe fn slot_table_oid(slot: *const TupleTableSlot) -> u32 {
 /// not already deformed or materialized past `attnum`.
 ///
 /// # Safety
-/// `slot` must be a live non-empty `TupleTableSlot`.
+/// `slot` must be null or a live non-empty `TupleTableSlot`.
 #[inline(always)]
 pub unsafe fn slot_getsomeattrs(slot: *mut TupleTableSlot, attnum: i32) {
+    if slot.is_null() || attnum <= 0 {
+        return;
+    }
     // SAFETY: Caller guarantees `slot` is live and `attnum` is in range.
     if i32::from(unsafe { pg_slot_nvalid(slot) }) < attnum {
         unsafe { externs::slot_getsomeattrs_int(slot, attnum as c_int) };

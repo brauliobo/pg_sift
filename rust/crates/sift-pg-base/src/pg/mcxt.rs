@@ -14,7 +14,9 @@ pub unsafe fn mcxt_current() -> *mut HostMemCtx {
 pub unsafe fn mcxt_switch(new_cx: *mut HostMemCtx) -> *mut HostMemCtx {
     unsafe {
         let old = CurrentMemoryContext;
-        CurrentMemoryContext = new_cx;
+        if !new_cx.is_null() {
+            CurrentMemoryContext = new_cx;
+        }
         old
     }
 }
@@ -32,7 +34,9 @@ impl PgMcxtGuard {
 impl Drop for PgMcxtGuard {
     #[inline]
     fn drop(&mut self) {
-        unsafe { CurrentMemoryContext = self.prev };
+        if !self.prev.is_null() {
+            unsafe { CurrentMemoryContext = self.prev };
+        }
     }
 }
 

@@ -24,6 +24,9 @@ FFI_SRCS = tuple(f"rust/crates/{crate}/src/" for crate in ("sift-ffi", "sift-pg-
 
 STRUCT_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+([A-Za-z_][A-Za-z0-9_]*)")
 CONST_RE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?const\s+([A-Z][A-Z0-9_]+)\s*:")
+IMPL_RE = re.compile(
+    r"^\s*impl(?:<[^>]*>)?\s+(?:[A-Za-z_][A-Za-z0-9_:<>]*\s+for\s+)?([A-Za-z_][A-Za-z0-9_]*)"
+)
 FN_RE = re.compile(
     r"^\s*(?:pub(?:\([^)]*\))?\s+)?(?:unsafe\s+)?(?:extern\s+\"C\"\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)"
 )
@@ -44,6 +47,8 @@ def scan_files(file_texts):
             externs.update(item[4] for item in leaf_imports(text, rel, "", int))
         in_extern = False
         depth = 0
+        impl_type = None
+        impl_depth = 0
         for line in rust_leaves(text).splitlines():
             s = line.strip()
             if s.startswith(('unsafe extern "C" {', 'extern "C" {')):
@@ -59,6 +64,21 @@ def scan_files(file_texts):
                 depth += s.count("{") - s.count("}")
                 if depth <= 0:
                     in_extern = False
+                continue
+            if impl_type is not None:
+                m = CONST_RE.match(line)
+                if m:
+                    consts[f"{impl_type}::{m.group(1)}"] += 1
+                impl_depth += s.count("{") - s.count("}")
+                if impl_depth <= 0:
+                    impl_type = None
+                continue
+            im = IMPL_RE.match(line)
+            if im and "{" in s:
+                impl_type = im.group(1)
+                impl_depth = s.count("{") - s.count("}")
+                if impl_depth <= 0:
+                    impl_type = None
                 continue
             m = STRUCT_RE.match(line)
             if m:

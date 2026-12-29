@@ -12,12 +12,12 @@ use crate::index_access::host::ranges::bm25a_extract_tsort_bytea_put_try;
 use crate::planner_maintenance::exports_plan::sift_bm25_scans_only;
 use crate::planner_maintenance::pg_syms::{
     ACCESS_SHARE_LOCK, BufferGetBlockNumber, CommitTransactionCommand, GetCurrentTransactionId,
-    GetTransactionSnapshot, PopActiveSnapshot, PushActiveSnapshot, ReleaseSysCache,
-    SearchSysCache3, UnlockReleaseBuffer, adjust_appendrel_attrs_multilevel,
-    bm25_pg_start_xact_cmd, bm25_pg_tbm_calculate_entries, bms_add_member, bms_membership,
-    clamp_row_est, compute_bitmap_pages, compute_parallel_worker, cost_bitmap_tree_node,
-    deconstruct_array, fmgr_info, get_op_opfamily_strategy, get_opfamily_proc,
-    get_sortgroupclause_expr, get_typlenbyvalalign, index_close, lappend, list_member, pg_try,
+    GetTransactionSnapshot, PopActiveSnapshot, PushActiveSnapshot, UnlockReleaseBuffer,
+    adjust_appendrel_attrs_multilevel, bm25_pg_start_xact_cmd, bm25_pg_tbm_calculate_entries,
+    bms_add_member, bms_membership, clamp_row_est, compute_bitmap_pages, compute_parallel_worker,
+    cost_bitmap_tree_node, deconstruct_array, fmgr_info, get_op_opfamily_strategy,
+    get_opfamily_proc, get_sortgroupclause_expr, get_typlenbyvalalign, index_close, lappend,
+    list_member, pg_try,
 };
 #[cfg(feature = "testing")]
 use crate::planner_maintenance::pg_syms::{
@@ -32,6 +32,8 @@ use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{SIFT_META_BM25_64BIT, SIFT_WRITE_SHARED};
+use sift_pg_base::pg::SysCacheId;
+use sift_pg_base::pg::catalog::{release_syscache, search_syscache3};
 use sift_pg_base::sys::pg_layout;
 use std::cell::RefCell;
 #[derive(Copy, Clone)]
@@ -169,15 +171,15 @@ pub(super) fn index_correlation(
         let ii_info = host::idx_info(index);
         let mut corr = 0.0f64;
         if ii_info.am == 403 && inf.key != 0 {
-            let tup = SearchSysCache3(
-                host::correlation(core::ptr::null_mut()).cache as c_int,
+            let tup = search_syscache3(
+                SysCacheId::statrelattinh(),
                 inf.oid as usize,
                 (inf.key as i16) as u16 as usize,
                 0,
             );
             if !tup.is_null() {
                 corr = host::correlation(tup.cast()).value;
-                ReleaseSysCache(tup);
+                release_syscache(tup);
             }
         }
         corr

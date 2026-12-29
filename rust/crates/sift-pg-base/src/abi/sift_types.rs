@@ -16,11 +16,14 @@ impl SiftGranuleDict {
     /// The code must index two adjacent offsets into the live dictionary bytes.
     #[inline]
     pub unsafe fn value(&self, code: u32) -> &[u8] {
+        if self.off.is_null() || self.bytes.is_null() {
+            return &[];
+        }
         unsafe {
             let [start, end] = *self.off.add(code as usize).cast::<[u32; 2]>();
-            core::slice::from_raw_parts(
+            crate::guard::opt_slice(
                 self.bytes.add(start as usize).cast(),
-                (end - start) as usize,
+                end.saturating_sub(start) as usize,
             )
         }
     }

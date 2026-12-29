@@ -5,10 +5,12 @@
 
 use core::ffi::{CStr, c_char};
 
+use sift_abi::handles::HeapTupleData;
 use sift_pg_sys::List;
 
 use super::externs;
 use super::server;
+use super::types::SysCacheId;
 
 /// Copies a `palloc`'d PostgreSQL C string into an owned `String` and `pfree`s it.
 ///
@@ -187,4 +189,61 @@ pub unsafe fn rel_persistence(relid: u32) -> u8 {
 pub unsafe fn att_type(relid: u32, attnum: i16) -> u32 {
     // SAFETY: Caller guarantees valid backend syscache state.
     unsafe { externs::get_atttype(relid, attnum) }
+}
+
+/// Looks up a single-key syscache entry via `SearchSysCache1()`.
+///
+/// Caller must release a non-null returned tuple via [`release_syscache`].
+///
+/// # Safety
+/// Must be called on a PostgreSQL backend thread with valid syscache state; may `ereport(ERROR)`.
+#[inline(always)]
+pub unsafe fn search_syscache1(id: SysCacheId, key1: usize) -> *mut HeapTupleData {
+    // SAFETY: `id` is a valid `SysCacheId` from `pg_layout()`.
+    unsafe { externs::SearchSysCache1(id.as_raw(), key1) }
+}
+
+/// Looks up a three-key syscache entry via `SearchSysCache3()`.
+///
+/// Caller must release a non-null returned tuple via [`release_syscache`].
+///
+/// # Safety
+/// Must be called on a PostgreSQL backend thread with valid syscache state; may `ereport(ERROR)`.
+#[inline(always)]
+pub unsafe fn search_syscache3(
+    id: SysCacheId,
+    key1: usize,
+    key2: usize,
+    key3: usize,
+) -> *mut HeapTupleData {
+    // SAFETY: `id` is a valid `SysCacheId` from `pg_layout()`.
+    unsafe { externs::SearchSysCache3(id.as_raw(), key1, key2, key3) }
+}
+
+/// Releases a syscache tuple returned by `search_syscache*()` (no-op if null).
+///
+/// # Safety
+/// If non-null, `tup` must be a live syscache tuple owned by the caller.
+#[inline(always)]
+pub unsafe fn release_syscache(tup: *mut HeapTupleData) {
+    if !tup.is_null() {
+        // SAFETY: `tup` is non-null and owned by the caller.
+        unsafe { externs::ReleaseSysCache(tup) };
+    }
+}
+
+/// Returns `true` if a single-key syscache entry exists, releasing the tuple immediately.
+///
+/// # Safety
+/// Must be called on a PostgreSQL backend thread with valid syscache state; may `ereport(ERROR)`.
+#[inline(always)]
+pub unsafe fn syscache_exists1(id: SysCacheId, key1: usize) -> bool {
+    // SAFETY: `id` is a valid `SysCacheId` from `pg_layout()`.
+    let tup = unsafe { externs::SearchSysCache1(id.as_raw(), key1) };
+    if tup.is_null() {
+        return false;
+    }
+    // SAFETY: `tup` is non-null and was just returned by `SearchSysCache1`.
+    unsafe { externs::ReleaseSysCache(tup) };
+    true
 }

@@ -1,7 +1,6 @@
 use core::cell::RefCell;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
-use core::slice;
 pub use sift_pg_base::abi::CSiftPartDesc;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_table_am::vac_order::{VacPartMeta, order_vac_chunks};
@@ -23,10 +22,8 @@ pub unsafe extern "C" fn sift_vac_order_chunks(
             return;
         }
         let len = n as usize;
-        let (chosen_slice, attached_slice) = (
-            slice::from_raw_parts_mut(chosen, len),
-            slice::from_raw_parts_mut(attached, len),
-        );
+        let (chosen_slice, attached_slice) =
+            (opt_slice_mut(chosen, len), opt_slice_mut(attached, len));
         let aged: Vec<*const CSiftPartDesc> = chosen_slice.to_vec();
         let metas: Vec<VacPartMeta> = aged
             .iter()
@@ -42,9 +39,15 @@ pub unsafe extern "C" fn sift_vac_order_chunks(
             })
             .collect();
         let out = order_vac_chunks(&metas);
-        for (k, (&src_idx, &is_att)) in out.order.iter().zip(out.attached.iter()).enumerate() {
-            chosen_slice[k] = aged[src_idx];
-            attached_slice[k] = is_att;
+        for ((dst_chosen, dst_attached), (&src_idx, &is_att)) in chosen_slice
+            .iter_mut()
+            .zip(attached_slice.iter_mut())
+            .zip(out.order.iter().zip(out.attached.iter()))
+        {
+            if let Some(&ptr) = aged.get(src_idx) {
+                *dst_chosen = ptr;
+                *dst_attached = is_att;
+            }
         }
     }
 }

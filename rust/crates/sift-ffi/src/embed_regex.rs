@@ -10,6 +10,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 #[cfg(feature = "host-embed")]
 use sift_bm25::regex::{REG_EXACT, REG_NOMATCH, REG_PREFIX, error_message};
 use sift_bm25::regex::{REG_OKAY, REG_UBACKREF, RegMatch, Regex, RegexError};
+use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 
 const REMAGIC: c_int = 0xfed7;
 
@@ -37,12 +38,8 @@ fn regcomp_inner(re: *mut EmbedRegexT, pattern: *const u32, len: usize, cflags: 
         if re.is_null() || (len > 0 && pattern.is_null()) {
             return RegexError::InvArg.code();
         }
-        let pat = if len == 0 {
-            &[]
-        } else {
-            // SAFETY: `pattern` is non-null and valid for `len` elements per caller contract.
-            unsafe { core::slice::from_raw_parts(pattern, len) }
-        };
+        // SAFETY: `pattern` is valid for `len` elements when `len > 0` per caller contract.
+        let pat = unsafe { opt_slice(pattern, len) };
         match Regex::compile(pat, cflags) {
             Ok(rx) => {
                 let re_info: c_long = if rx.has_backref() { REG_UBACKREF } else { 0 };
@@ -110,12 +107,8 @@ fn regexec_inner(
         }
         // SAFETY: `rx_ptr` was allocated by `pg_regcomp` and is exclusively accessed during exec.
         let rx = unsafe { &mut *rx_ptr };
-        let slice = if len == 0 {
-            &[]
-        } else {
-            // SAFETY: `data` is non-null and valid for `len` elements per caller contract.
-            unsafe { core::slice::from_raw_parts(data, len) }
-        };
+        // SAFETY: `data` is valid for `len` elements when `len > 0` per caller contract.
+        let slice = unsafe { opt_slice(data, len) };
 
         let mut stack_buf = [RegMatch::default(); 16];
         let mut heap_buf = Vec::new();
@@ -132,9 +125,7 @@ fn regexec_inner(
             Ok(()) => {
                 if !match_slice.is_empty() && !pmatch.is_null() {
                     // SAFETY: `pmatch` is non-null and valid for `nmatch` `EmbedRegMatch` entries.
-                    let out = unsafe {
-                        core::slice::from_raw_parts_mut(pmatch.cast::<EmbedRegMatch>(), nmatch)
-                    };
+                    let out = unsafe { opt_slice_mut(pmatch.cast::<EmbedRegMatch>(), nmatch) };
                     for (dst, src) in out.iter_mut().zip(match_slice.iter()) {
                         dst.rm_so = src.rm_so as c_long;
                         dst.rm_eo = src.rm_eo as c_long;
@@ -287,7 +278,7 @@ pub unsafe extern "C" fn pg_regerror(
         if errbuf_size > 0 && !errbuf.is_null() {
             let copy_len = bytes.len().min(errbuf_size - 1);
             // SAFETY: `errbuf` is non-null and writable for `errbuf_size` bytes.
-            let out = unsafe { core::slice::from_raw_parts_mut(errbuf.cast::<u8>(), errbuf_size) };
+            let out = unsafe { opt_slice_mut(errbuf.cast::<u8>(), errbuf_size) };
             out[..copy_len].copy_from_slice(&bytes[..copy_len]);
             out[copy_len] = 0;
         }

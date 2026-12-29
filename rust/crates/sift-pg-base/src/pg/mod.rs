@@ -23,6 +23,8 @@ pub mod rel;
 pub mod server;
 #[cfg(feature = "host-pg")]
 pub mod try_call;
+#[cfg(feature = "host-pg")]
+pub mod types;
 pub use error::{check_interrupts, err_from_buf, pg_try};
 #[cfg(feature = "host-pg")]
 pub use list::{
@@ -34,6 +36,8 @@ pub use mcxt::{PgMcxtGuard, PgMemCtx, mcxt_current, mcxt_switch};
 pub use rel::{PgRel, PgRelKind};
 #[cfg(feature = "host-pg")]
 pub use try_call::{pg_try_call, pg_try_eb, pg_try_eb_or, pg_try_in_mcxt_or, pg_try_out};
+#[cfg(feature = "host-pg")]
+pub use types::{BudgetKind, BufferLock, LockMode, SysCacheId};
 #[cfg(feature = "host-pg")]
 #[inline]
 pub fn pg_special_vars() -> (u32, u32, u32) {
