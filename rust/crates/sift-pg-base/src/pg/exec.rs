@@ -5,7 +5,7 @@ use core::ffi::c_int;
 use sift_abi::handles::{HeapTupleData, Varlena};
 use sift_pg_sys::{
     IndexScanDescData, TupleDescData, TupleTableSlot, pg_layout, pg_slot_desc, pg_slot_flags,
-    pg_slot_isnull, pg_slot_table_oid, pg_slot_values, pg_tupdesc_natts,
+    pg_slot_isnull, pg_slot_nvalid, pg_slot_table_oid, pg_slot_values, pg_tupdesc_natts,
 };
 
 use super::externs;
@@ -88,12 +88,18 @@ pub unsafe fn slot_table_oid(slot: *const TupleTableSlot) -> u32 {
 
 /// Deforms attributes `1..=attnum` into `slot`'s `tts_values`/`tts_isnull` arrays.
 ///
+/// Mirrors PostgreSQL's inline `slot_getsomeattrs()` guard (`slot->tts_nvalid < attnum`):
+/// `slot_getsomeattrs_int()` asserts `slot->tts_nvalid < attnum` and assumes the slot has
+/// not already deformed or materialized past `attnum`.
+///
 /// # Safety
 /// `slot` must be a live non-empty `TupleTableSlot`.
 #[inline(always)]
 pub unsafe fn slot_getsomeattrs(slot: *mut TupleTableSlot, attnum: i32) {
     // SAFETY: Caller guarantees `slot` is live and `attnum` is in range.
-    unsafe { externs::slot_getsomeattrs_int(slot, attnum as c_int) };
+    if i32::from(unsafe { pg_slot_nvalid(slot) }) < attnum {
+        unsafe { externs::slot_getsomeattrs_int(slot, attnum as c_int) };
+    }
 }
 
 /// Stores `tuple` into `slot` via `ExecStoreHeapTuple()`.
