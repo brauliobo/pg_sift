@@ -126,9 +126,7 @@ unsafe fn each_numeric_qual(
             return Ok(ptr::null_mut());
         }
         let vn = node_inspect(list_nth(fe.ptrs[0].cast(), 0)?)?;
-        let mut er = requests::RelationPaths::default();
-        er.arg0 = (*pv.elem_rel).cast();
-        let elem_relid = er.execute()?.i32s[0];
+        let elem_relid = crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0];
         if vn.tag != TAG_VAR
             || vn.i32s[0] != elem_relid
             || vn.i32s[2] != 0
@@ -175,8 +173,8 @@ pub unsafe fn elem_qual_inner(
         if cn.tag == TAG_BOOLEXPR {
             let q = pg_copy(clause.cast())?;
             let mut args = ptr::null_mut();
-            for i in 0..list_len(cn.ptrs[0].cast())? {
-                let t = elem_qual_inner(p, list_nth(cn.ptrs[0].cast(), i)?.cast(), allow_param)?;
+            for item in crate::plan::unnest::host::list_ptrs(cn.ptrs[0].cast()) {
+                let t = elem_qual_inner(p, item.cast(), allow_param)?;
                 if t.is_null() {
                     return Ok(ptr::null_mut());
                 }
@@ -313,16 +311,13 @@ unsafe fn elem_pg_step(
         if r2.execute()?.u64s[0] != 0 {
             return Ok(ptr::null_mut());
         }
-        let mut er = requests::RelationPaths::default();
-        er.arg0 = (*pv.elem_rel).cast();
-        let relid = er.execute()?.i32s[0] as u32;
+        let relid = crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0] as u32;
         let (vok, vars) = pgexpr_vars(mut_clause.cast_const().cast(), relid, 0)?;
         if !vok || vars.is_null() {
             return Ok(ptr::null_mut());
         }
         let mut ints = ptr::null_mut();
-        for i in 0..list_len(vars.cast())? {
-            let v_ptr = list_nth(vars.cast(), i)?;
+        for v_ptr in crate::plan::unnest::host::list_ptrs(vars.cast()) {
             let vn = node_inspect(v_ptr)?;
             let e_node = if vn.i32s[1] >= SIFT_AGG_ELEM_VATT {
                 vn
@@ -435,15 +430,13 @@ pub unsafe fn unnest_elem_quals_inner(p: *mut sift_abi::PgNode) -> Result<bool, 
         if (*pv.elem_rel).is_null() {
             return Ok(true);
         }
-        let mut rr = requests::RelationPaths::default();
-        rr.arg0 = (*pv.elem_rel).cast();
-        let br = rr.execute()?.arg3;
+        let br = crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.arg3;
         let ordered = quals_in_order_inner(*pv.root, br.cast())?;
         let mut steps = ptr::null_mut();
         let mut late = false;
         let mut pg = false;
-        for i in 0..list_len(ordered.cast())? {
-            let ri = node_inspect(list_nth(ordered.cast(), i)?)?;
+        for item in crate::plan::unnest::host::list_ptrs(ordered.cast()) {
+            let ri = node_inspect(item)?;
             let cl = ri.ptrs[0];
             let cln = node_inspect(cl.cast_const().cast())?;
             if cln.tag == TAG_NULLTEST

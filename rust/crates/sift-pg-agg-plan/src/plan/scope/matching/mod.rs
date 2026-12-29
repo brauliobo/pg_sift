@@ -46,8 +46,8 @@ pub fn plain_select(
     let q2 = scope_pg::query_features(q)?;
     let q3 = scope_pg::query_limits(q)?;
     let mut has_resjunk = false;
-    for i in 0..list_len(q0[3])? {
-        if nodes::target_entry_fields(list_nth(q0[3], i)?)?.1 != 0 {
+    for item in crate::plan::scope::pg_leaf::list_ptrs(q0[3]) {
+        if nodes::target_entry_fields(item)?.1 != 0 {
             has_resjunk = true;
             break;
         }
@@ -170,8 +170,8 @@ fn flatten_inner(n: u64, rtis: &mut *mut PgNode, quals: &mut u64) -> Result<bool
     if t == 33 {
         let f = nodes::fromexpr_fromlist_fields(n)?;
         *quals = list_concat(*quals, scope_quals(f.1)?)?;
-        for i in 0..list_len(f.0 as usize as u64)? {
-            if !flatten_inner(list_nth(f.0 as usize as u64, i)?, rtis, quals)? {
+        for item in crate::plan::scope::pg_leaf::list_ptrs(f.0 as usize as u64) {
+            if !flatten_inner(item, rtis, quals)? {
                 return Ok(false);
             }
         }
@@ -221,8 +221,7 @@ fn split_conditions(
     member: i16,
 ) -> Result<Option<Cond>, SiftError> {
     let mut out = Cond::default();
-    for i in 0..list_len(quals)? {
-        let c = list_nth(quals, i)?;
+    for c in crate::plan::scope::pg_leaf::list_ptrs(quals) {
         let mut k = 0u64;
         if key_clause(c, varno, key, &mut k)? {
             if out.key != 0
@@ -252,8 +251,7 @@ fn arm_text(c: *mut PgNode, varno: i32, rel: u32) -> Result<String, SiftError> {
 }
 fn strip_pred_nn(pred: u64, varno: i32, a1: i16, a2: i16) -> Result<u64, SiftError> {
     let mut out = 0u64;
-    for i in 0..list_len(pred)? {
-        let c = list_nth(pred, i)?;
+    for c in crate::plan::scope::pg_leaf::list_ptrs(pred) {
         if !((a1 != 0 && is_not_null(c, varno, a1)?) || (a2 != 0 && is_not_null(c, varno, a2)?)) {
             out = lappend(out, c)?;
         }
@@ -279,8 +277,7 @@ pub fn pred_exact(
     mut missing_out: Option<&mut u64>,
 ) -> Result<bool, SiftError> {
     let p = copy_pred_for(pred, varno, nn1, nn2)?;
-    for i in 0..list_len(clauses)? {
-        let c = list_nth(clauses, i)?;
+    for c in crate::plan::scope::pg_leaf::list_ptrs(clauses) {
         if p == 0 || nodes::implied(list_make1(c)?, p)? == 0 {
             if let Some(eo) = extra_out.as_mut() {
                 **eo = c as usize as *mut PgNode;
@@ -395,8 +392,7 @@ fn second_path(
         return Ok(why_cstr(0));
     }
     let (mut on_group, mut on_via, mut joined) = (0u64, 0u64, false);
-    for i in 0..list_len(quals)? {
-        let q = list_nth(quals, i)?;
+    for q in crate::plan::scope::pg_leaf::list_ptrs(quals) {
         if join_clause(q, g, leg.member, m, leg.via_join)? {
             joined = true;
         } else if is_not_null(q, g, leg.member)?

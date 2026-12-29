@@ -419,12 +419,14 @@ pub(crate) fn distinct_paths_impl(
     let mut ir = [ptr::null_mut::<sift_abi::PgNode>(); 12];
     let _ = relation_fields(input_rel.cast(), ir.as_mut_ptr().cast());
     let call_paths = |sub: i64| -> Result<(), SiftError> {
-        let mut pa = planner::AggregatePaths::default();
-        pa.variant = sub;
-        pa.arg0 = root.cast();
-        pa.arg1 = input_rel.cast();
-        pa.arg2 = output_rel.cast();
-        pa.arg3 = keys;
+        let mut pa = planner::AggregatePaths {
+            variant: sub,
+            arg0: root.cast(),
+            arg1: input_rel.cast(),
+            arg2: output_rel.cast(),
+            arg3: keys,
+            ..Default::default()
+        };
         pa.execute()
     };
     if u64_p(ir[9]) == RELOPT_JOINREL {
@@ -489,9 +491,11 @@ pub unsafe extern "C" fn sift_rs_plan_distinct_walker_node(
             if k == 12 {
                 let delta = i32::from(sublink_is_any_or_exists(n.cast_const().cast()) != 0);
                 w.in_sublink += delta;
-                let mut a = planner::ExpressionTreeWalker231::default();
-                a.arg0 = n.cast();
-                a.arg1 = ctx.cast();
+                let mut a = planner::ExpressionTreeWalker231 {
+                    arg0: n.cast(),
+                    arg1: ctx.cast(),
+                    ..Default::default()
+                };
                 let r = a.execute();
                 w.in_sublink -= delta;
                 r?;

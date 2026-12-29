@@ -166,8 +166,8 @@ unsafe fn compile_inner_spec(
         // Check lc_rel baserestrictinfo.
         let lc_br = scope_pg::relation_base(pl.lc_rel.cast())?.1;
         let mut val_nn_mask = 0u8;
-        for i in 0..list_len(lc_br)? {
-            let ri = nodes::restrict_info_fields(list_nth(lc_br, i)?)?;
+        for item in crate::plan::scope::pg_leaf::list_ptrs(lc_br) {
+            let ri = nodes::restrict_info_fields(item)?;
             if ri.1 != 0 {
                 return Ok(false);
             }
@@ -569,8 +569,8 @@ unsafe fn walk_outer_expr(
             return Ok(found);
         }
         let kids = cat::walk_expr_children(node)?;
-        for i in 0..list_len(kids)? {
-            if !walk_outer_expr(p, list_nth(kids, i)?, sub_rti, cols, val_nn_mask)? {
+        for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+            if !walk_outer_expr(p, item, sub_rti, cols, val_nn_mask)? {
                 return Ok(false);
             }
         }
@@ -644,8 +644,8 @@ unsafe fn try_two_level_pair(
 
         // Iterate candidate scope indexes on `fact`.
         let ixs = scope_pg::relation_size(fact)?[2];
-        for ii in 0..list_len(ixs)? {
-            let ixinfo = list_nth(ixs, ii)? as usize as *mut sift_abi::PgNode;
+        for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
+            let ixinfo = item as usize as *mut sift_abi::PgNode;
             let mut cand: CScopePlan = MaybeUninit::zeroed().assume_init();
             ptr::copy_nonoverlapping(&p, &mut cand, 1);
             if crate::plan::host::scope::summary::scope_candidate(

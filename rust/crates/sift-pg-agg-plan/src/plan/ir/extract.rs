@@ -426,9 +426,11 @@ pub fn extract_query_ir_impl(
                     } else {
                         ptr::null()
                     };
-                    let mut desc = SiftRsRelDesc::default();
-                    desc.rti = rti;
-                    desc.rte_kind = (ri[0] as u8).min(8);
+                    let mut desc = SiftRsRelDesc {
+                        rti: rti,
+                        rte_kind: (ri[0] as u8).min(8),
+                        ..Default::default()
+                    };
                     desc.rel_oid = if ri[0] == RTE_RELATION {
                         ri[1] as u32
                     } else {

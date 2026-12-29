@@ -13,9 +13,8 @@ use crate::plan::abi::unnest::{
 use crate::plan::common::{pg_call, pg_call_ret};
 use crate::plan::consts::{DEFAULT_COLLATION_OID, F_JSONB_EXTRACT_PATH_TEXT, SAGG_E_EACH};
 use crate::plan::unnest::host::{
-    alloc_if, check_stack_and_interrupts, get_typlenbyvalalign, list_len, list_nth, mcxt_alloc,
-    mcxt_alloc_aligned, mcxt_pfree, mcxt_switch, node_inspect, pg_globals, requests,
-    text_datum_to_cstr,
+    alloc_if, check_stack_and_interrupts, get_typlenbyvalalign, mcxt_alloc, mcxt_alloc_aligned,
+    mcxt_pfree, mcxt_switch, node_inspect, pg_globals, requests, text_datum_to_cstr,
 };
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::size_of;
@@ -156,8 +155,8 @@ pub unsafe extern "C" fn sift_agg_recfn_new(
                 td_init_entry(f, 1, c"value".as_ptr(), JSONBOID, 0)?;
             }
             let (mut c, mut dc) = (0, 0);
-            for i in 0..list_len(names.cast())? {
-                let s = node_inspect(list_nth(names.cast(), i)?)?.cstr;
+            for item in crate::plan::unnest::host::list_ptrs(names.cast()) {
+                let s = node_inspect(item)?.cstr;
                 if c == ord_slot {
                     c += 1;
                     continue;

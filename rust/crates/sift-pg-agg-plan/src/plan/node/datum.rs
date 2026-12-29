@@ -59,19 +59,11 @@ pub const fn vec_cell_size(vt: u32) -> u32 {
 }
 
 fn numeric_scaled(lo: u64, hi: i64, scale: i32) -> Result<usize, SiftError> {
-    let a = sift_pg_base::req!(ca::MakeDatum; value0: lo, number0: hi, index0: scale).run()?;
-    Ok(a.value0 as usize)
+    Ok(super::direct::scaled_numeric(lo, hi, scale)? as usize)
 }
 
 fn cstring_text_datum(ptr: *const u8, len: u32) -> Result<usize, SiftError> {
-    let a = ca::MakeDatum {
-        oid0: len,
-        arg0: ptr.cast_mut().cast(),
-        flag0: true,
-        ..Default::default()
-    }
-    .run()?;
-    Ok(a.value0 as usize)
+    Ok(super::direct::cstring_to_text(ptr.cast_mut().cast(), len)? as usize)
 }
 
 fn numeric_wire(digits: &[u16], weight: i32, sign: u16, scale: i32) -> Result<usize, SiftError> {
@@ -80,8 +72,7 @@ fn numeric_wire(digits: &[u16], weight: i32, sign: u16, scale: i32) -> Result<us
 }
 
 fn datum_copy_cur(d: usize, byval: bool, typlen: i16) -> Result<usize, SiftError> {
-    let a = sift_pg_base::req!(ca::DatumStorage; oid0: 0, value0: d as u64, flag0: byval, index0: i32::from(typlen)).run()?;
-    Ok(a.value0 as usize)
+    Ok(super::direct::datum_copy(d as u64, byval, typlen)? as usize)
 }
 
 pub fn toast_raw_size(d: usize) -> Result<usize, SiftError> {

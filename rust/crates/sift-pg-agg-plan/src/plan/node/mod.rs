@@ -66,13 +66,7 @@ pub fn hbytes_put(
     src: *const sift_abi::PgNode,
     len: u32,
 ) -> Result<(), SiftError> {
-    let mut a = ca::GroupUpdate::default();
-    a.oid0 = 15;
-    a.index0 = 2;
-    a.arg0 = buf;
-    a.arg1 = src.cast_mut();
-    a.oid1 = len;
-    a.execute()
+    direct::hbytes_put_raw(buf, src, len)
 }
 #[inline]
 pub fn nlp_param(nlp: *mut sift_abi::PgNode) -> Result<(i32, *mut sift_abi::PgNode), SiftError> {
@@ -219,8 +213,7 @@ pub fn pg_mcxt_create(
     parent: *mut sift_abi::HostMemCtx,
     name: &'static CStr,
 ) -> Result<*mut sift_abi::HostMemCtx, SiftError> {
-    let a = sift_pg_base::req!(ca::Allocate; oid0: kind, arg0: parent.cast(), arg2: name.as_ptr().cast_mut().cast()).run()?;
-    Ok(a.arg1.cast())
+    Ok(direct::alloc_context(kind, parent.cast(), name.as_ptr().cast_mut().cast())?.cast())
 }
 #[inline]
 pub fn base_type(typid: u32) -> Result<u32, SiftError> {
@@ -245,15 +238,26 @@ pub fn pg_list_len(list: *const PgList) -> Result<usize, SiftError> {
     Ok(pg_fields::length(list as *const _) as usize)
 }
 #[inline]
+pub(crate) fn pg_list_ptrs(
+    list: *const PgList,
+) -> sift_pg_base::pg::ast::PgListPtrIter<sift_abi::PgNode> {
+    // SAFETY: Caller guarantees `list` is null or a live PostgreSQL pointer `List`.
+    unsafe { sift_pg_base::pg::ast::list_iter_ptr(list.cast()) }
+}
+#[inline]
+pub(crate) fn pg_bms_members<'a>(
+    bms: *const sift_abi::PgBitmapset,
+) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
+    // SAFETY: Caller guarantees `bms` is null or a live PostgreSQL `Bitmapset`.
+    unsafe { sift_pg_base::pg::ast::bms_iter(bms.cast()) }
+}
+#[inline]
 pub fn pg_list_nth_int(list: *const PgList, idx: usize) -> Result<i32, SiftError> {
-    let a = sift_pg_base::req!(ca::ListNumber; arg0: list.cast_mut().cast(), index0: idx as i32)
-        .run()?;
-    Ok(a.value0 as i32)
+    Ok(crate::plan::host::client::list_int(list.cast(), idx as i64) as i32)
 }
 #[inline]
 pub fn pg_list_nth_oid(list: *const PgList, idx: usize) -> Result<u32, SiftError> {
-    let a = sift_pg_base::req!(ca::ListNumber; arg0: list.cast_mut().cast(), index0: idx as i32, flag0: true).run()?;
-    Ok(a.value0 as u32)
+    Ok(crate::plan::host::client::list_oid(list.cast(), idx as i64) as u32)
 }
 #[inline]
 pub fn pg_lappend(

@@ -7,8 +7,8 @@ use crate::plan::scope::dim_compose::dimension_groups::{
 };
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg_leaf::{
-    bms_add, bms_count, bms_free, bms_next, copy_obj, expr_eq, lappend, lappend_int, list_len,
-    list_nth, pg_alloc_typed, rel_at, u2p,
+    bms_add, bms_count, bms_free, copy_obj, expr_eq, lappend, lappend_int, list_len, list_nth,
+    pg_alloc_typed, rel_at, u2p,
 };
 use core::ffi::{CStr, c_int};
 use core::ptr;
@@ -132,8 +132,7 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
             let fact_rid = scope_pg::relation_base(plan.fact.cast())?.0 as u32;
             let pairs_rid = scope_pg::relation_base(plan.pairs.cast())?.0 as u32;
             let mut dim_relids = 0u64;
-            let mut r = bms_next((brels) as usize as u64, -1)?;
-            while r >= 0 {
+            for r in crate::plan::scope::pg_leaf::bms_members((brels) as usize as u64) {
                 if (r as u32) != fact_rid && (r as u32) != pairs_rid {
                     let dr = rel_at(plan.root.cast(), r)?;
                     if !pext_topk_dim_rel_ok(plan.root, dr)? {
@@ -171,7 +170,6 @@ pub unsafe fn sift_agg_scope_topk_find_dims(
                     plan.ndim_rels += 1;
                     dim_relids = bms_add(dim_relids, r)?;
                 }
-                r = bms_next((brels) as usize as u64, r)?;
             }
             ok = scope_facts_joininfo_ok(plan.root.cast(), plan.fact.cast(), dim_relids)?;
             bms_free(dim_relids)?;

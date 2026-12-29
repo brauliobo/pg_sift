@@ -172,9 +172,7 @@ unsafe fn build_exists(
             one = td.rte;
         } else {
             b.elem_rel = sub_rel(c.sub.cast())?.cast();
-            let mut rr = requests::RelationPaths::default();
-            rr.arg0 = b.elem_rel.cast();
-            let relid = rr.execute()?.i32s[0] as u32;
+            let relid = crate::plan::unnest::host::rel_paths(b.elem_rel.cast())?.i32s[0] as u32;
             let mut rter = requests::PlannerRelation::default();
             rter.arg0 = c.sub.cast_mut().cast();
             rter.i32s[0] = 1;
@@ -266,11 +264,9 @@ unsafe fn build_tests(
 ) -> Result<bool, SiftError> {
     let pv = agg_plan_view(p);
     unsafe {
-        let mut rr = requests::RelationPaths::default();
-        rr.arg0 = *pv.rel;
-        let rel_relids = rr.execute()?.arg0;
-        for i in 0..list_len(cands.cast())? {
-            let c_ptr = list_nth(cands.cast(), i)?.cast::<TestCand>();
+        let rel_relids = crate::plan::unnest::host::rel_paths(*pv.rel)?.arg0;
+        for item in crate::plan::unnest::host::list_ptrs(cands.cast()) {
+            let c_ptr = item.cast::<TestCand>();
             let c = &*c_ptr;
             if c.sp.is_null()
                 && array_test_call_inner(c.node.cast())?
@@ -480,8 +476,7 @@ pub unsafe fn unnest_tests_beside_inner(
                 cands
             } else {
                 let mut only_filter = ptr::null_mut();
-                for i in 0..list_len(cands.cast())? {
-                    let c_ptr = list_nth(cands.cast(), i)?;
+                for c_ptr in crate::plan::unnest::host::list_ptrs(cands.cast()) {
                     if (*c_ptr.cast::<TestCand>()).r#where.is_null() {
                         only_filter = lappend(only_filter, c_ptr)?;
                     }
@@ -649,9 +644,7 @@ pub unsafe fn unnest_exists_cost_inner(p: *mut sift_abi::PgNode) -> Result<f64, 
             };
             parts[i] = list_len(b.parts.cast())?;
         }
-        let mut rr = requests::RelationPaths::default();
-        rr.arg0 = *pv.rel;
-        let rel_i = rr.execute()?;
+        let rel_i = crate::plan::unnest::host::rel_paths(*pv.rel)?;
         let read_share = unnest_read_share_inner(p, rel_i.f64s[0])?;
         let (cpu_op, _, _, _, _) = pg_globals()?;
         let inits_cost = if !(*pv.xseed).is_null() {
@@ -794,8 +787,8 @@ fn unnest_cand_hint_walk(n: *const sift_abi::PgNode) -> Result<bool, SiftError> 
         TAG_SUBPLAN | TAG_FUNCEXPR | TAG_CASEEXPR | TAG_PHV | TAG_SUBSCRIPTING => Ok(true),
         _ => {
             let kids = node_children(n.cast())?;
-            for i in 0..list_len(kids.cast())? {
-                if unnest_cand_hint_walk(list_nth(kids.cast(), i)?.cast())? {
+            for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
+                if unnest_cand_hint_walk(item.cast())? {
                     return Ok(true);
                 }
             }

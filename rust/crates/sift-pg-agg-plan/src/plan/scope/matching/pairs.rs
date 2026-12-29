@@ -57,8 +57,7 @@ pub fn match_left_paths(
     }
     let jquals = scope_quals(nodes::fromexpr_fromlist_fields(q0[2])?.1)?;
     let mut where_l = 0u64;
-    for i in 0..list_len(jquals)? {
-        let x = list_nth(jquals, i)?;
+    for x in crate::plan::scope::pg_leaf::list_ptrs(jquals) {
         let is_co_nn = tag(x)? == 6 && {
             let nt = nodes::nulltest_arg_fields(x)?;
             nt.1 == 1 && nt.2 == 0 && expr_eq(nt.0 as usize as *mut sift_abi::PgNode, co)?
@@ -78,8 +77,7 @@ pub fn match_left_paths(
     }
     let (mut on_via, mut joined) = (0u64, false);
     let jq = scope_quals(ji.3 as usize as *mut sift_abi::PgNode)?;
-    for i in 0..list_len(jq)? {
-        let x = list_nth(jq, i)?;
+    for x in crate::plan::scope::pg_leaf::list_ptrs(jq) {
         if join_clause(x, g, legs[1].member, m, legs[1].via_join)? {
             joined = true;
         } else if only_varno(x, m)? {
@@ -134,8 +132,7 @@ pub fn joined_by_member(p: *const CScopePlan, fk: i16) -> Result<bool, SiftError
         };
         let ecs = scope_pg::planner_join_info(pl.root.cast())?.0;
         let mut found = false;
-        for i in 0..list_len(ecs)? {
-            let ec = list_nth(ecs, i)?;
+        for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
             let e0 = scope_pg::equivalence(ec, 0)?;
             let mems = e0[1];
             let mut extra = 0i32;
@@ -241,8 +238,8 @@ pub fn single_table_query(q: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     {
         return Ok(false);
     }
-    for i in 0..list_len(q0[3])? {
-        let te = nodes::target_entry_fields(list_nth(q0[3], i)?)?;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(q0[3]) {
+        let te = nodes::target_entry_fields(item)?;
         if te.1 != 0 {
             return Ok(false);
         }
@@ -282,8 +279,8 @@ pub fn cte_query(
         }
         let rname = guard::cstr_or_empty(u2p::<c_char>(scope_pg::range_details(rte)?.2));
         let ctes = scope_pg::query_clauses(parse)?.1 as usize as u64;
-        for i in 0..list_len(ctes)? {
-            let ci = nodes::commontableexpr_ctename_fields(list_nth(ctes, i)?)?;
+        for item in crate::plan::scope::pg_leaf::list_ptrs(ctes) {
+            let ci = nodes::commontableexpr_ctename_fields(item)?;
             let cname = guard::cstr_or_empty(u2p::<c_char>(ci.0));
             if cname == rname {
                 return Ok(
@@ -305,8 +302,8 @@ pub fn written_semi(n: u64, pairs_relid: u32) -> Result<bool, SiftError> {
     let t = tag(n)?;
     if t == 33 {
         let fl = nodes::fromexpr_fromlist_fields(n)?.0 as usize as u64;
-        for i in 0..list_len(fl)? {
-            if written_semi(list_nth(fl, i)?, pairs_relid)? {
+        for item in crate::plan::scope::pg_leaf::list_ptrs(fl) {
+            if written_semi(item, pairs_relid)? {
                 return Ok(true);
             }
         }
@@ -332,8 +329,8 @@ pub fn semi_joins(root: *mut sift_abi::PgNode, pairs_relid: u32) -> Result<bool,
     let jinfo = scope_pg::planner_join_info(root)?.1;
     let sgl = bms_singleton(pairs_relid as i32)?;
     let mut hit = false;
-    for i in 0..list_len(jinfo)? {
-        let sj = nodes::specialjoininfo_jointype_fields(list_nth(jinfo, i)?)?;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(jinfo) {
+        let sj = nodes::specialjoininfo_jointype_fields(item)?;
         if sj.0 == 4 && bms_equal(sj.1, sgl.cast())? {
             hit = true;
             break;
@@ -356,8 +353,8 @@ pub fn match_pairs_joined_flags(p: *const CScopePlan) -> Result<(bool, bool, boo
 pub fn ec_column(ec: u64, rel: u32) -> Result<i16, SiftError> {
     let mut att = 0i16;
     let mems = scope_pg::equivalence(ec, 0)?[1];
-    for i in 0..list_len(mems)? {
-        let em = scope_pg::equivalence(list_nth(mems, i)?, 3)?;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(mems) {
+        let em = scope_pg::equivalence(item, 3)?;
         if !bms_is_member(rel as i32, em[2])? {
             continue;
         }
@@ -390,8 +387,8 @@ pub fn match_covers(
     {
         return Ok(false);
     }
-    for i in 0..list_len(a0.1)? {
-        let c = copy_obj(nodes::restrict_info_fields(list_nth(a0.1, i)?)?.0)?;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(a0.1) {
+        let c = copy_obj(nodes::restrict_info_fields(item)?.0)?;
         let _ = cat::change_vars(c, a0.0, b0.0)?;
         let mut found = false;
         for j in 0..list_len(b0.1)? {
@@ -408,8 +405,7 @@ pub fn match_covers(
     }
     let b_nn = scope_pg::relation_paths(b)?.2;
     let ecs = scope_pg::planner_join_info(root)?.0;
-    for i in 0..list_len(ecs)? {
-        let ec = list_nth(ecs, i)?;
+    for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
         let e0 = scope_pg::equivalence(ec, 0)?;
         if !bms_is_member(a0.0 as i32, e0[2])? {
             continue;
@@ -477,8 +473,8 @@ pub fn barrier_view_ok(
     {
         return Ok(false);
     }
-    for i in 0..list_len(r0.1)? {
-        if nodes::restrict_info_fields(list_nth(r0.1, i)?)?.3 > 0 {
+    for item in crate::plan::scope::pg_leaf::list_ptrs(r0.1) {
+        if nodes::restrict_info_fields(item)?.3 > 0 {
             return Ok(false);
         }
     }
@@ -570,8 +566,7 @@ pub fn match_planned(
             let jt = scope_pg::query_shape(scope_pg::planner_query(root.cast())?.0)?[2];
             let jquals = scope_quals(nodes::fromexpr_fromlist_fields(jt)?.1)?;
             let psgl = bms_singleton(pid as i32)?;
-            for i in 0..list_len(jquals)? {
-                let c = list_nth(jquals, i)?;
+            for c in crate::plan::scope::pg_leaf::list_ptrs(jquals) {
                 let mut k = 0u64;
                 if bms_equal(nodes::varnos(root.cast(), c)?, psgl.cast())?
                     && !key_clause(c, pid as i32, key, &mut k)?

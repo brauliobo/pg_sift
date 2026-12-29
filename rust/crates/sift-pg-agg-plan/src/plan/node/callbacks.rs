@@ -168,10 +168,12 @@ pub unsafe extern "C" fn sift_ca_agg_batch_next(
                 if !slot_has_row(slot.cast()) {
                     break;
                 }
-                let mut ap = ca::RescanNode::default();
-                ap.arg0 = ctx.cast();
-                ap.arg1 = out.cast();
-                ap.arg2 = slot.cast();
+                let ap = ca::RescanNode {
+                    arg0: ctx.cast(),
+                    arg1: out.cast(),
+                    arg2: slot.cast(),
+                    ..Default::default()
+                };
                 ap.run()?;
             }
             if (*out).nrows == 0 {

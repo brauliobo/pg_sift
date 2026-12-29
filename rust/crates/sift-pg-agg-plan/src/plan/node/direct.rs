@@ -1,23 +1,15 @@
-use super::ca::*;
-use crate::guard::call_host;
-use crate::hooks::{agg_gen_combine, agg_gen_finish, agg_gen_free, agg_gen_new, agg_gen_unbound};
 use crate::hooks::{
-    group_agg_datum, group_bulk_next, group_bulk_settle, group_compact_batch, group_compact_next,
-    group_dist_init, group_gid_fold_slice, group_key_datums, group_sets_settle, group_tlht_next,
-    sift_agg_first_new, sift_agg_first_next, sift_agg_first_offer, sift_agg_rows_finish,
-    sift_agg_rows_next, sift_agg_rows_skip, sift_str_batch_upsert, sift_wide_batch_init,
-};
-use crate::hooks::{mcxt_chunk_cx, sift_agg_key_expr_reset, sift_agg_par_node_summary};
-use crate::hooks::{
-    sift_agg_star_close, sift_agg_star_one_pass, sift_ht_presize, sift_ht_upsert_batch,
+    agg_gen_combine, agg_gen_finish, agg_gen_free, agg_gen_new, agg_gen_unbound, group_bulk_settle,
+    group_compact_batch, group_dist_init, group_gid_fold_slice, group_sets_settle, mcxt_chunk_cx,
+    sift_agg_first_new, sift_agg_first_next, sift_agg_first_offer, sift_agg_key_expr_reset,
+    sift_agg_par_node_summary, sift_agg_rows_finish, sift_agg_rows_next, sift_agg_rows_skip,
+    sift_agg_star_close, sift_agg_star_one_pass, sift_ht_presize, sift_ht_reserve_batch,
+    sift_ht_upsert_batch, sift_ht_upsert_wide_lazy,
     sift_mem_allocset_create_export as sift_mem_allocset_create,
-    sift_mem_allocset_exact_create_export as sift_mem_allocset_exact_create, sift_rec_flush_ht,
+    sift_mem_allocset_exact_create_export as sift_mem_allocset_exact_create,
+    sift_rec_distinct_count, sift_rec_flush_ht, sift_rec_merge, sift_rec_merge_state,
+    sift_str_batch_upsert, sift_tlht_upsert_batch, sift_wide_batch_init,
 };
-use crate::hooks::{
-    sift_ht_reserve_batch, sift_ht_upsert_wide_lazy, sift_rec_distinct_count, sift_rec_merge,
-    sift_rec_merge_state, sift_tlht_upsert_batch,
-};
-use crate::ile::call_raises_ops;
 use crate::plan::fuse::scope;
 use crate::plan::order::bsort_cursor::{
     sift_bsort_begin_raw, sift_bsort_finish, sift_bsort_get_slot, sift_bsort_next_raw,
@@ -31,24 +23,27 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc;
 use sift_pg_agg_abi::externs::{
-    AllocSetContextCreateInternal, ExplainPropertyInteger, ExplainPropertyList,
-    ExplainPropertyText, ExplainPropertyUInteger, FunctionCall1Coll, FunctionCall2Coll,
-    MemoryContextAllocAligned, MemoryContextAllocExtended, cstring_to_text_with_len, datumCopy,
-    datumGetSize, estimate_num_groups, float_overflow_error,
-};
-use sift_pg_agg_abi::externs::{
-    ExplainPropertyFloat, tuplestore_begin_heap, tuplestore_end, tuplestore_putvalues,
+    AllocSetContextCreateInternal, ExplainPropertyFloat, ExplainPropertyInteger,
+    ExplainPropertyList, ExplainPropertyText, ExplainPropertyUInteger, FunctionCall1Coll,
+    FunctionCall2Coll, MemoryContextAllocAligned, cstring_to_text_with_len, datumCopy,
+    datumGetSize, estimate_num_groups, float_overflow_error, tuplestore_begin_heap, tuplestore_end,
+    tuplestore_putvalues,
 };
 use sift_pg_agg_abi::fuse_scope;
 use sift_pg_agg_abi::group::{CAggSet, CSiftAggGroup, CSiftRadixShape};
-use sift_pg_agg_abi::pwt_pg_leaves::c_try;
+use sift_pg_agg_abi::pwt_pg_leaves::{c_try, fn_ptr};
 use sift_pg_agg_abi::stream_exec;
 use sift_pg_agg_abi::stream_state::agg_state_tail;
 use sift_pg_agg_abi::vector;
 use sift_pg_agg_exec::group::fast::{
-    sift_rs_wide_batch_build, sift_rs_wide_batch_upsert, sift_rs_wide_dict_upsert,
+    SiftRsWideDictUpsertArgs, sift_rs_wide_batch_build, sift_rs_wide_batch_upsert,
+    sift_rs_wide_dict_upsert,
 };
+use sift_pg_base::guard::call_host;
 use sift_pg_base::zero::FromZeros;
+
+type Ptr = *mut sift_abi::PgNode;
+
 unsafe extern "C" {
     fn ExplainOpenGroup(
         objtype: *const c_char,
@@ -75,728 +70,795 @@ unsafe extern "C" {
     ) -> bool;
     fn tuplestore_clear(ts: *mut c_void);
 }
-impl Request for MakeDatum {
-    fn execute(&mut self) -> Result<(), SiftError> {
-        let a = self;
-        unsafe {
-            a.value0 = if a.flag0 {
-                (c_try(|| cstring_to_text_with_len(a.arg0.cast(), a.oid0 as i32))?) as usize as u64
+
+#[inline]
+pub(crate) fn cstring_to_text(ptr: Ptr, len: u32) -> Result<u64, SiftError> {
+    Ok(unsafe { c_try(|| cstring_to_text_with_len(ptr.cast(), len as i32))? } as usize as u64)
+}
+
+#[inline]
+pub(crate) fn scaled_numeric(lo: u64, hi: i64, scale: i32) -> Result<u64, SiftError> {
+    let v = sift_abi::ffi::CSiftI128 { lo, hi };
+    unsafe { c_try(|| crate::hooks::host_shims_sift_agg_scaled_numeric(v, scale)) }
+}
+
+#[inline]
+pub(crate) fn datum_copy(val: u64, byval: bool, typlen: i16) -> Result<u64, SiftError> {
+    unsafe { c_try(|| datumCopy(val, byval, i32::from(typlen))) }
+}
+
+#[inline]
+pub(crate) fn datum_size(val: u64, byval: bool, typlen: i16) -> Result<u64, SiftError> {
+    Ok(unsafe { c_try(|| datumGetSize(val, byval, i32::from(typlen)))? } as u64)
+}
+
+#[inline]
+pub(crate) fn alloc_context(kind: u32, parent: Ptr, name: Ptr) -> Result<Ptr, SiftError> {
+    unsafe {
+        Ok(match kind {
+            0 => c_try(|| sift_mem_allocset_create(parent.cast(), name.cast()))?.cast(),
+            3 => c_try(|| sift_mem_allocset_exact_create(parent.cast(), name.cast()))?.cast(),
+            5 => {
+                c_try(|| AllocSetContextCreateInternal(parent.cast(), name.cast(), 0, 1024, 8192))?
+                    .cast()
+            }
+            _ if !parent.is_null() => {
+                c_try(|| crate::hooks::sift_cache_create_context_in(parent.cast(), name.cast()))?
+                    .cast()
+            }
+            _ => c_try(|| crate::hooks::sift_cache_create_context(name.cast()))?.cast(),
+        })
+    }
+}
+
+#[inline]
+pub(crate) fn alloc_aligned(cx: Ptr, size: usize, align: usize) -> Result<Ptr, SiftError> {
+    Ok(unsafe { c_try(|| MemoryContextAllocAligned(cx.cast(), size, align, 0))? }.cast())
+}
+
+#[inline]
+pub(crate) fn fn_call1_coll(finfo: Ptr, coll: u32, val: u64) -> Result<u32, SiftError> {
+    Ok(unsafe { c_try(|| FunctionCall1Coll(finfo.cast(), coll, val))? } as u32)
+}
+
+#[inline]
+pub(crate) fn fn_call2_coll(finfo: Ptr, coll: u32, a: u64, b: u64) -> Result<bool, SiftError> {
+    Ok(unsafe { c_try(|| FunctionCall2Coll(finfo.cast(), coll, a, b))? } != 0)
+}
+
+#[inline]
+pub(crate) fn explain_group(
+    es: Ptr,
+    label: Ptr,
+    labeled: bool,
+    close: bool,
+) -> Result<(), SiftError> {
+    unsafe {
+        if close {
+            c_try(|| ExplainCloseGroup(label.cast(), label.cast(), labeled, es.cast()))
+        } else {
+            c_try(|| ExplainOpenGroup(label.cast(), label.cast(), labeled, es.cast()))
+        }
+    }
+}
+
+#[inline]
+pub(crate) fn explain_text(es: Ptr, label: Ptr, val: Ptr) -> Result<(), SiftError> {
+    unsafe { c_try(|| ExplainPropertyText(label.cast(), val.cast(), es.cast())) }
+}
+
+#[inline]
+pub(crate) fn explain_int(es: Ptr, label: Ptr, unit: Ptr, val: i64) -> Result<(), SiftError> {
+    unsafe { c_try(|| ExplainPropertyInteger(label.cast(), unit.cast(), val, es.cast())) }
+}
+
+#[inline]
+pub(crate) fn explain_uint(es: Ptr, label: Ptr, unit: Ptr, val: u64) -> Result<(), SiftError> {
+    unsafe { c_try(|| ExplainPropertyUInteger(label.cast(), unit.cast(), val, es.cast())) }
+}
+
+#[inline]
+pub(crate) fn explain_float(
+    es: Ptr,
+    label: Ptr,
+    unit: Ptr,
+    val: f64,
+    ndigits: i32,
+) -> Result<(), SiftError> {
+    unsafe { c_try(|| ExplainPropertyFloat(label.cast(), unit.cast(), val, ndigits, es.cast())) }
+}
+
+#[inline]
+pub(crate) fn explain_list(es: Ptr, label: Ptr, data: Ptr, nested: bool) -> Result<(), SiftError> {
+    unsafe {
+        if nested {
+            c_try(|| ExplainPropertyListNested(label.cast(), data.cast(), es.cast()))
+        } else {
+            c_try(|| ExplainPropertyList(label.cast(), data.cast(), es.cast()))
+        }
+    }
+}
+
+#[inline]
+pub(crate) fn explain_marker(
+    marker: Ptr,
+    route: Ptr,
+    es: Ptr,
+    relid: u32,
+) -> Result<(), SiftError> {
+    unsafe {
+        c_try(|| {
+            sift_agg_marker_explain(marker.cast(), relid, es.cast());
+            route_plan::sift_agg_scope_route_explain(route.cast(), relid, es.cast());
+        })
+    }
+}
+
+pub(crate) fn fifo_init(fifo: Ptr, cx: Ptr) -> Result<(), SiftError> {
+    unsafe {
+        let old = crate::hooks::mcxt_switch(cx.cast());
+        let res = (|| -> Result<(), SiftError> {
+            let rcx = c_try(|| {
+                AllocSetContextCreateInternal(cx.cast(), c"sift agg tuple".as_ptr(), 0, 1024, 8192)
+            })?;
+            let wm = sift_pg_agg_abi::externs::work_mem.max(1024);
+            let ts = c_try(|| tuplestore_begin_heap(false, false, wm))?;
+            let f = fifo.cast::<stream_exec::CSiftAggFifo>();
+            (*f).row_cx = rcx;
+            (*f).store = ts.cast();
+            Ok(())
+        })();
+        crate::hooks::mcxt_switch(old);
+        res
+    }
+}
+
+#[inline]
+pub(crate) fn tuplestore_put(
+    store: Ptr,
+    desc: Ptr,
+    values: Ptr,
+    isnull: Ptr,
+) -> Result<(), SiftError> {
+    unsafe {
+        c_try(|| tuplestore_putvalues(store.cast(), desc.cast(), values.cast(), isnull.cast()))
+    }
+}
+
+#[inline]
+pub(crate) fn tuplestore_get(store: Ptr, slot: Ptr) -> Result<bool, SiftError> {
+    unsafe { c_try(|| tuplestore_gettupleslot(store.cast(), true, false, slot.cast())) }
+}
+
+#[inline]
+pub(crate) fn tuplestore_clear_store(store: Ptr) -> Result<(), SiftError> {
+    unsafe { c_try(|| tuplestore_clear(store.cast())) }
+}
+
+#[inline]
+pub(crate) fn tuplestore_end_store(store: Ptr) -> Result<(), SiftError> {
+    unsafe { c_try(|| tuplestore_end(store.cast())) }
+}
+
+#[inline]
+pub(crate) fn chunk_cx(p: Ptr) -> Ptr {
+    mcxt_chunk_cx(p.cast_const().cast()).cast()
+}
+
+#[inline]
+pub(crate) fn pgexpr_exec(expr: Ptr) -> Result<bool, SiftError> {
+    unsafe { c_try(|| crate::plan::s1::exports::sift_agg_pgexpr_exec(expr.cast_const().cast())) }
+}
+
+#[inline]
+pub(crate) fn pgexpr_reset_cache(expr: Ptr) -> Result<(), SiftError> {
+    unsafe { c_try(|| crate::plan::s1::exports::sift_agg_pgexpr_reset_cache(expr.cast())) }
+}
+
+#[inline]
+pub(crate) fn key_expr_reset(expr: Ptr) -> Result<(), SiftError> {
+    unsafe { c_try(|| sift_agg_key_expr_reset(expr.cast())) }
+}
+
+#[inline]
+pub(crate) fn estimate_groups(root: Ptr, exprs: Ptr, input_rows: f64) -> Result<f64, SiftError> {
+    unsafe {
+        c_try(|| {
+            estimate_num_groups(
+                root.cast(),
+                exprs.cast(),
+                input_rows,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        })
+    }
+}
+
+#[inline]
+pub(crate) fn bsort_get_slot(bs: Ptr, slot: Ptr) -> Result<bool, SiftError> {
+    unsafe { c_try(|| sift_bsort_get_slot(bs.cast(), true, slot.cast())) }
+}
+
+#[inline]
+pub(crate) fn bsort_next_raw(bs: Ptr) -> Result<Option<(Ptr, u32)>, SiftError> {
+    let mut ptr: Ptr = ptr::null_mut();
+    let mut len: u32 = 0;
+    let got =
+        unsafe { c_try(|| sift_bsort_next_raw(bs.cast(), (&raw mut ptr).cast(), &raw mut len))? };
+    Ok(got.then_some((ptr, len)))
+}
+
+#[inline]
+pub(crate) fn bsort_put_slot(bs: Ptr, slot: Ptr) -> Result<(), SiftError> {
+    unsafe { c_try(|| sift_bsort_put_slot(bs.cast(), slot.cast())) }
+}
+
+#[inline]
+pub(crate) fn bsort_put_raw(bs: Ptr, key: u64, data: Ptr, len: u32) -> Result<(), SiftError> {
+    unsafe { c_try(|| sift_bsort_put_raw(bs.cast(), key, data.cast_const().cast(), len)) }
+}
+
+#[inline]
+pub(crate) fn bsort_finish(bs: Ptr) -> Result<(), SiftError> {
+    unsafe { c_try(|| sift_bsort_finish(bs.cast())) }
+}
+
+#[inline]
+pub(crate) fn bsort_begin_raw(cxt: Ptr, budget: u64, cmp: Ptr, arg: Ptr) -> Result<Ptr, SiftError> {
+    unsafe {
+        let cmp_fn = (!cmp.is_null()).then(|| fn_ptr(cmp.cast_const().cast()));
+        Ok(
+            c_try(|| {
+                sift_bsort_begin_raw(cxt.cast(), budget, -1, false, true, cmp_fn, arg.cast())
+            })?
+            .cast(),
+        )
+    }
+}
+
+#[inline]
+pub(crate) fn first_new(cx: Ptr, desc: Ptr, keys: Ptr, half_hash: u64) -> Result<Ptr, SiftError> {
+    Ok(unsafe { c_try(|| sift_agg_first_new(cx.cast(), desc, keys.cast(), half_hash))? }.cast())
+}
+
+#[inline]
+pub(crate) fn first_offer(first: Ptr, slot: Ptr) -> Result<(), SiftError> {
+    unsafe { c_try(|| sift_agg_first_offer(first, slot)) }
+}
+
+#[inline]
+pub(crate) fn first_next(first: Ptr, slot: Ptr) -> Result<bool, SiftError> {
+    unsafe { c_try(|| sift_agg_first_next(first, slot)) }
+}
+
+#[inline]
+pub(crate) fn overflow_error(wide: bool) -> Result<(), SiftError> {
+    unsafe {
+        c_try(|| {
+            if wide {
+                crate::hooks::sift_agg_wide_overflow()
             } else {
-                let v = sift_abi::ffi::CSiftI128 {
-                    lo: a.value0,
-                    hi: a.number0,
-                };
-                c_try(|| crate::hooks::host_shims_sift_agg_scaled_numeric(v, a.index0))?
-            };
-            Ok(())
-        }
+                float_overflow_error()
+            }
+        })
     }
 }
-impl Request for DatumStorage {
-    fn execute(&mut self) -> Result<(), SiftError> {
-        let a = self;
-        unsafe {
-            a.value0 = if a.oid0 == 0 {
-                c_try(|| datumCopy(a.value0, a.flag0, i32::from(a.index0 as i16)))?
-            } else {
-                c_try(|| datumGetSize(a.value0, a.flag0, i32::from(a.index0 as i16)))? as u64
-            };
-            Ok(())
-        }
+
+#[inline]
+pub(crate) fn group_gen_combine(g: Ptr, idx: i32, dst: Ptr, src: Ptr) -> Result<(), SiftError> {
+    unsafe {
+        let g = g.cast::<CSiftAggGroup>();
+        c_try(|| agg_gen_combine((*g).r#gen.cast(), idx, dst.cast(), src.cast_const().cast()))
     }
 }
-impl Request for Allocate {
-    fn execute(&mut self) -> Result<(), SiftError> {
-        let a = self;
-        unsafe {
-            a.arg1 = match a.oid0 {
-                0 => c_try(|| sift_mem_allocset_create(a.arg0.cast(), a.arg2.cast()))?.cast(),
-                1 => (c_try(|| {
-                    MemoryContextAllocAligned(
-                        a.arg0.cast(),
-                        a.value0 as usize,
-                        a.value1 as usize,
-                        0,
-                    )
-                })?)
-                .cast(),
-                2 => {
-                    let fl = 1 | if a.flag0 { 4 } else { 0 };
-                    (c_try(|| MemoryContextAllocExtended(a.arg0.cast(), a.value0 as usize, fl))?)
-                        .cast()
-                }
-                3 => c_try(|| sift_mem_allocset_exact_create(a.arg0.cast(), a.arg2.cast()))?.cast(),
-                5 => c_try(|| {
-                    AllocSetContextCreateInternal(a.arg0.cast(), a.arg2.cast(), 0, 1024, 8192)
-                })?
-                .cast(),
-                _ => {
-                    if !a.arg0.is_null() {
-                        c_try(|| {
-                            crate::hooks::sift_cache_create_context_in(a.arg0.cast(), a.arg2.cast())
-                        })?
-                        .cast()
-                    } else {
-                        c_try(|| crate::hooks::sift_cache_create_context(a.arg2.cast()))?.cast()
-                    }
-                }
-            };
-            Ok(())
-        }
+
+#[inline]
+pub(crate) fn group_init_extras(g: Ptr) -> Result<(), SiftError> {
+    unsafe {
+        let gp = g.cast::<CSiftAggGroup>();
+        c_try(|| {
+            group_dist_init(gp);
+            crate::hooks::group_filter_init(g.cast());
+            crate::hooks::sift_hbytes_init(&raw mut (*gp).kbuf, (*gp).cx);
+        })
     }
 }
-impl Request for CollationCall {
-    fn execute(&mut self) -> Result<(), SiftError> {
-        let a = self;
-        unsafe {
-            a.oid2 = if a.oid0 == 0 {
-                c_try(|| FunctionCall1Coll(a.arg0.cast(), a.oid1, a.value0))? as u32
-            } else {
-                u32::from(
-                    c_try(|| FunctionCall2Coll(a.arg0.cast(), a.oid1, a.value0, a.value1))? != 0,
-                )
-            };
-            Ok(())
-        }
-    }
-}
-impl Request for UserFunction {
-    fn execute(&mut self) -> Result<(), SiftError> {
-        let a = self;
-        a.flag0 = match a.index0 {
-            0 => call_raises_ops::unplanned_const_call_impl(a.oid1, a.arg0)?,
-            1 => call_raises_ops::type_user_range_impl(a.oid1)?,
-            _ => call_raises_ops::type_user_compared_impl(a.oid1)?,
-        };
+
+#[inline]
+pub(crate) fn group_init_gen(g: Ptr, spec: Ptr) -> Result<(), SiftError> {
+    unsafe {
+        let gp = g.cast::<CSiftAggGroup>();
+        (*gp).r#gen =
+            c_try(|| agg_gen_new(spec.cast_const().cast(), (*gp).cx.cast(), (*gp).budget))?.cast();
         Ok(())
     }
 }
-impl Request for ExplainProperty {
-    fn execute(&mut self) -> Result<(), SiftError> {
-        let a = self;
-        unsafe {
-            let es = a.arg0;
-            match a.oid0 {
-                0 => {
-                    if a.flag1 {
-                        c_try(|| {
-                            ExplainCloseGroup(a.arg1.cast(), a.arg1.cast(), a.flag0, es.cast())
-                        })?;
-                    } else {
-                        c_try(|| {
-                            ExplainOpenGroup(a.arg1.cast(), a.arg1.cast(), a.flag0, es.cast())
-                        })?;
-                    }
-                }
-                1 => c_try(|| ExplainPropertyText(a.arg1.cast(), a.arg2.cast(), es.cast()))?,
-                2 => {
-                    if a.flag0 {
-                        c_try(|| {
-                            ExplainPropertyUInteger(
-                                a.arg1.cast(),
-                                a.arg2.cast(),
-                                a.value0,
-                                es.cast(),
-                            )
-                        })?;
-                    } else {
-                        c_try(|| {
-                            ExplainPropertyInteger(
-                                a.arg1.cast(),
-                                a.arg2.cast(),
-                                a.number0,
-                                es.cast(),
-                            )
-                        })?;
-                    }
-                }
-                3 => {
-                    c_try(|| {
-                        ExplainPropertyFloat(
-                            a.arg1.cast(),
-                            a.arg2.cast(),
-                            a.cost0,
-                            a.index0,
-                            es.cast(),
-                        );
-                    })?;
-                }
-                _ => {
-                    if a.flag0 {
-                        c_try(|| {
-                            ExplainPropertyListNested(a.arg1.cast(), a.arg2.cast(), es.cast())
-                        })?;
-                    } else {
-                        c_try(|| ExplainPropertyList(a.arg1.cast(), a.arg2.cast(), es.cast()))?;
-                    }
-                }
+
+#[inline]
+pub(crate) fn group_finish(g: Ptr, gen_only: bool) -> Result<(), SiftError> {
+    unsafe {
+        let gp = g.cast::<CSiftAggGroup>();
+        c_try(|| {
+            if gen_only {
+                agg_gen_finish((*gp).r#gen.cast(), g.cast());
+            } else {
+                group_bulk_settle(gp);
+                group_sets_settle(gp);
             }
-            Ok(())
+        })
+    }
+}
+
+#[inline]
+pub(crate) fn group_gen_cleanup(g: Ptr, free: bool) -> Result<(), SiftError> {
+    unsafe {
+        let gp = g.cast::<CSiftAggGroup>();
+        c_try(|| {
+            if free {
+                agg_gen_free((*gp).r#gen.cast());
+            } else {
+                agg_gen_unbound((*gp).r#gen.cast());
+            }
+        })
+    }
+}
+
+#[inline]
+pub(crate) fn rec_flush_ht(
+    rec: Ptr,
+    ht: Ptr,
+    acc: Ptr,
+    emit: Ptr,
+    ctx: Ptr,
+) -> Result<(), SiftError> {
+    unsafe {
+        c_try(|| {
+            sift_rec_flush_ht(
+                rec.cast(),
+                ht.cast(),
+                acc,
+                fn_ptr(emit.cast_const().cast()),
+                ctx,
+            )
+        })
+    }
+}
+
+#[inline]
+pub(crate) fn rec_distinct_count(rec: Ptr, ht: Ptr, count: u64) -> Result<(), SiftError> {
+    unsafe { c_try(|| sift_rec_distinct_count(rec.cast(), ht.cast(), count)) }
+}
+
+#[inline]
+pub(crate) fn ht_init_radix(ht: Ptr, shape: Ptr, cap: u32) -> Result<(), SiftError> {
+    unsafe {
+        let h = ht.cast::<vector::CSiftSaltedHT>();
+        let sh = &*shape.cast::<CSiftRadixShape>();
+        c_try(|| {
+            crate::hooks::sift_ht_init_ex(h, cap, sh.wide_key, sh.ext_stride, sh.ext_dist_off);
+            (*h).inline_ext = sh.inline_ext;
+        })
+    }
+}
+
+#[inline]
+pub(crate) fn rec_merge(dst: Ptr, src: Ptr) -> Result<(), SiftError> {
+    unsafe { c_try(|| sift_rec_merge(dst.cast(), src.cast())) }
+}
+
+#[inline]
+pub(crate) fn rec_merge_state(dst: Ptr, src: Ptr) -> Result<Ptr, SiftError> {
+    Ok(unsafe { c_try(|| sift_rec_merge_state(dst.cast(), src.cast()))? }.cast())
+}
+
+#[inline]
+pub(crate) fn radix_part_begin(shape: Ptr) -> Result<(), SiftError> {
+    unsafe {
+        let sh = &*shape.cast::<CSiftRadixShape>();
+        if !sh.part_begin.is_null() {
+            let f: unsafe extern "C" fn(*const CSiftRadixShape) = fn_ptr(sh.part_begin.cast());
+            c_try(|| f(sh))?;
+        }
+        Ok(())
+    }
+}
+
+#[inline]
+pub(crate) fn radix_held(shape: Ptr) -> Result<u64, SiftError> {
+    unsafe {
+        let sh = &*shape.cast::<CSiftRadixShape>();
+        if !sh.held.is_null() {
+            let f: unsafe extern "C" fn(*const CSiftRadixShape) -> u64 = fn_ptr(sh.held.cast());
+            return c_try(|| f(sh));
+        }
+        Ok(0)
+    }
+}
+
+#[inline]
+pub(crate) fn group_compact_batch_run(
+    g: Ptr,
+    set: Ptr,
+    a: Ptr,
+    b: Ptr,
+    c: Ptr,
+) -> Result<bool, SiftError> {
+    unsafe { c_try(|| group_compact_batch(g.cast(), set.cast(), a.cast(), b.cast(), c.cast())) }
+}
+
+#[inline]
+pub(crate) fn group_gid_fold(g: Ptr, set: Ptr, n: u16, data: Ptr) -> Result<(), SiftError> {
+    unsafe { c_try(|| group_gid_fold_slice(g.cast(), set.cast(), n, data.cast())) }
+}
+
+#[inline]
+pub(crate) fn hbytes_put_raw(
+    buf: Ptr,
+    src: *const sift_abi::PgNode,
+    len: u32,
+) -> Result<(), SiftError> {
+    unsafe { c_try(|| crate::hooks::sift_hbytes_put(buf.cast(), src.cast(), len as usize)) }
+}
+
+#[inline]
+pub(crate) fn hbytes_room_raw(buf: Ptr, len: u64) -> Result<Ptr, SiftError> {
+    Ok(unsafe { c_try(|| crate::hooks::sift_hbytes_room(buf.cast(), len as usize))? }.cast())
+}
+
+#[inline]
+pub(crate) fn budget_reset(budget: Ptr, total: u64) {
+    unsafe {
+        let b = &mut *budget.cast::<acc::CSiftAggBudget>();
+        *b = FromZeros::new_zeroed();
+        b.total = total;
+    }
+}
+
+#[inline]
+pub(crate) fn budget_track(budget: Ptr, tracked_ptr: Ptr, comp: u32, new_b: u64) {
+    unsafe {
+        let tracked = &mut *tracked_ptr.cast::<u64>();
+        let old = *tracked;
+        *tracked = new_b;
+        if !budget.is_null() && new_b != old {
+            let b = &mut *budget.cast::<acc::CSiftAggBudget>();
+            let c = comp as usize;
+            if new_b > old {
+                let d = new_b - old;
+                b.comp_cur[c] = b.comp_cur[c].wrapping_add(d);
+                b.reserved = b.reserved.wrapping_add(d);
+                if b.comp_cur[c] > b.comp_peak[c] {
+                    b.comp_peak[c] = b.comp_cur[c];
+                }
+                if b.reserved > b.peak_total {
+                    b.peak_total = b.reserved;
+                }
+            } else {
+                let d = old - new_b;
+                b.comp_cur[c] = b.comp_cur[c].saturating_sub(d);
+                b.reserved = b.reserved.saturating_sub(d);
+            }
         }
     }
 }
-impl Request for ExplainMarker {
-    fn execute(&mut self) -> Result<(), SiftError> {
-        let a = self;
-        unsafe {
-            c_try(|| {
-                sift_agg_marker_explain(a.arg0.cast(), a.oid1, a.arg2.cast());
-                route_plan::sift_agg_scope_route_explain(a.arg1.cast(), a.oid1, a.arg2.cast());
+
+#[inline]
+pub(crate) fn ht_upsert_wide_lazy(
+    set: Ptr,
+    hash: u64,
+    kdata: Ptr,
+    klen: u32,
+    null: bool,
+) -> Result<(Ptr, bool), SiftError> {
+    let mut inserted = false;
+    let slot = unsafe {
+        let sp = set.cast::<CAggSet>();
+        c_try(|| {
+            sift_ht_upsert_wide_lazy(
+                &raw mut (*sp).ht,
+                hash,
+                kdata.cast_const().cast(),
+                klen,
+                u64::from(null),
+                &raw mut inserted,
+            )
+        })?
+        .cast()
+    };
+    Ok((slot, inserted))
+}
+
+#[inline]
+pub(crate) fn ht_reserve_batch(set: Ptr, n: u32) -> Result<(), SiftError> {
+    unsafe {
+        let sp = set.cast::<CAggSet>();
+        c_try(|| sift_ht_reserve_batch(&raw mut (*sp).ht, n))
+    }
+}
+
+#[inline]
+pub(crate) fn ht_upsert_batch(g: Ptr, set: Ptr, n: u16) -> Result<(), SiftError> {
+    unsafe {
+        let gp = g.cast::<CSiftAggGroup>();
+        let sp = set.cast::<CAggSet>();
+        c_try(|| {
+            if !(*sp).tlht.is_null() {
+                sift_tlht_upsert_batch(
+                    (*sp).tlht.cast(),
+                    (*gp).hash.as_ptr(),
+                    (*gp).ikey.as_ptr().cast(),
+                    u32::from(n),
+                    (*gp).slots.as_mut_ptr(),
+                );
+            } else {
+                sift_ht_upsert_batch(
+                    &raw mut (*sp).ht,
+                    (*gp).hash.as_ptr(),
+                    (*gp).ikey.as_ptr(),
+                    u32::from(n),
+                    (*gp).slots.as_mut_ptr(),
+                );
+            }
+        })
+    }
+}
+
+#[inline]
+pub(crate) fn str_batch_upsert(g: Ptr, set: Ptr, keyvec: Ptr, n: u16) -> Result<(), SiftError> {
+    unsafe {
+        let gp = g.cast::<CSiftAggGroup>();
+        let sp = set.cast::<CAggSet>();
+        c_try(|| {
+            sift_str_batch_upsert(
+                &raw mut (*sp).ht,
+                keyvec.cast(),
+                (*gp).sel.as_ptr(),
+                n,
+                (*gp).hash.as_mut_ptr(),
+                (*gp).slots.as_mut_ptr(),
+            )
+        })
+    }
+}
+
+#[inline]
+pub(crate) fn ht_presize(set: Ptr, cap: u32) -> Result<(), SiftError> {
+    unsafe {
+        let sp = set.cast::<CAggSet>();
+        c_try(|| sift_ht_presize(&raw mut (*sp).ht, cap))
+    }
+}
+
+#[inline]
+pub(crate) fn wide_batch_init(g: Ptr, n: u16) -> Result<(), SiftError> {
+    unsafe {
+        let gp = g.cast::<CSiftAggGroup>();
+        c_try(|| sift_wide_batch_init(&raw mut (*gp).wb, (*gp).cx, n))
+    }
+}
+
+#[inline]
+pub(crate) fn wide_dict_upsert(g: Ptr, set: Ptr, keyvec: Ptr, n: u16) -> Result<bool, SiftError> {
+    let mut handled = false;
+    unsafe {
+        let gp = g.cast::<CSiftAggGroup>();
+        let sp = set.cast::<CAggSet>();
+        call_host(|err| {
+            sift_rs_wide_dict_upsert(SiftRsWideDictUpsertArgs {
+                wb: &raw mut (*gp).wb,
+                cx: (*gp).cx,
+                ht: &raw mut (*sp).ht,
+                kidx: (*sp).kidx.as_ptr(),
+                nk: (*sp).nk,
+                keyvec: keyvec.cast(),
+                sel: (*gp).sel.as_ptr(),
+                n,
+                hash: (*gp).hash.as_mut_ptr(),
+                slots: (*gp).slots.as_mut_ptr(),
+                handled_out: &mut handled,
+                err,
             })
-        }
+        })?;
+    }
+    Ok(handled)
+}
+
+#[inline]
+pub(crate) fn wide_batch_build_upsert(
+    g: Ptr,
+    set: Ptr,
+    keyvec: Ptr,
+    n: u16,
+) -> Result<(), SiftError> {
+    unsafe {
+        let gp = g.cast::<CSiftAggGroup>();
+        let sp = set.cast::<CAggSet>();
+        call_host(|err| {
+            let st = sift_rs_wide_batch_build(
+                &raw mut (*gp).wb,
+                (*sp).kidx.as_ptr(),
+                (*sp).nk,
+                keyvec.cast(),
+                (*gp).sel.as_ptr(),
+                n,
+                err,
+            );
+            if !st.is_ok() {
+                return st;
+            }
+            sift_rs_wide_batch_upsert(
+                &raw mut (*sp).ht,
+                &raw mut (*gp).wb,
+                n,
+                (*gp).slots.as_mut_ptr(),
+                err,
+            )
+        })
     }
 }
-impl Request for TupleStore {
-    fn execute(&mut self) -> Result<(), SiftError> {
-        let a = self;
-        unsafe {
-            if a.oid0 == 0 {
-                let old = crate::hooks::mcxt_switch(a.arg1.cast());
-                let res = (|| -> Result<(), SiftError> {
-                    let rcx = c_try(|| {
-                        AllocSetContextCreateInternal(
-                            a.arg1.cast(),
-                            c"sift agg tuple".as_ptr(),
-                            0,
-                            1024,
-                            8192,
-                        )
-                    })?;
-                    let wm = sift_pg_agg_abi::externs::work_mem.max(1024);
-                    let ts = c_try(|| tuplestore_begin_heap(false, false, wm))?;
-                    let fifo = a.arg0.cast::<stream_exec::CSiftAggFifo>();
-                    (*fifo).row_cx = rcx;
-                    (*fifo).store = ts.cast();
-                    Ok(())
-                })();
-                crate::hooks::mcxt_switch(old);
-                res?;
-            } else if a.oid0 == 1 {
-                match a.index0 {
-                    0 => {
-                        c_try(|| {
-                            tuplestore_putvalues(
-                                a.arg0.cast(),
-                                a.arg1.cast(),
-                                a.arg2.cast(),
-                                a.arg3.cast(),
-                            );
-                        })?;
-                        a.flag0 = true;
-                    }
-                    1 => {
-                        a.flag0 = c_try(|| {
-                            tuplestore_gettupleslot(a.arg0.cast(), true, false, a.arg1.cast())
-                        })?;
-                    }
-                    2 => c_try(|| tuplestore_clear(a.arg0.cast()))?,
-                    3 => c_try(|| tuplestore_end(a.arg0.cast()))?,
-                    _ => a.arg1 = mcxt_chunk_cx(a.arg0.cast_const().cast()).cast(),
-                }
-            } else {
-                match a.index0 {
-                    1 => {
-                        a.flag0 = c_try(|| {
-                            crate::plan::s1::exports::sift_agg_pgexpr_exec(
-                                a.arg0.cast_const().cast(),
-                            )
-                        })?;
-                    }
-                    2 => c_try(|| {
-                        crate::plan::s1::exports::sift_agg_pgexpr_reset_cache(a.arg0.cast());
-                    })?,
-                    _ => c_try(|| sift_agg_key_expr_reset(a.arg0.cast()))?,
-                }
-            }
-            Ok(())
-        }
+
+#[inline]
+pub(crate) fn par_attached(state: Ptr) -> Result<bool, SiftError> {
+    unsafe {
+        let st = agg_state_tail(state.cast());
+        c_try(|| crate::hooks::sift_agg_par_node_attached(st.par.cast_const().cast()))
     }
 }
-impl Request for PathRuntime {
-    fn execute(&mut self) -> Result<(), SiftError> {
-        let a = self;
-        unsafe {
-            if a.oid0 == 4 {
-                a.cost0 = c_try(|| {
-                    estimate_num_groups(
-                        a.arg0.cast(),
-                        a.arg1.cast(),
-                        a.cost0,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                    )
-                })?;
-            } else if a.oid0 == 9 {
-                a.flag0 = match a.index0 {
-                    1 => c_try(|| sift_bsort_get_slot(a.arg0.cast(), true, a.arg1.cast()))?,
-                    2 => c_try(|| {
-                        sift_bsort_next_raw(
-                            a.arg0.cast(),
-                            (&raw mut a.arg1).cast(),
-                            &raw mut a.oid1,
-                        )
-                    })?,
-                    3 => {
-                        c_try(|| sift_bsort_put_slot(a.arg0.cast(), a.arg1.cast()))?;
-                        true
-                    }
-                    4 => {
-                        c_try(|| {
-                            sift_bsort_put_raw(
-                                a.arg0.cast(),
-                                a.value0,
-                                a.arg1.cast_const().cast(),
-                                a.oid1,
-                            )
-                        })?;
-                        true
-                    }
-                    5 => {
-                        c_try(|| sift_bsort_finish(a.arg0.cast()))?;
-                        true
-                    }
-                    _ => {
-                        let cmp = if a.arg1.is_null() {
-                            None
-                        } else {
-                            Some(sift_pg_agg_abi::pwt_pg_leaves::fn_ptr(
-                                a.arg1.cast_const().cast(),
-                            ))
-                        };
-                        a.arg2 = c_try(|| {
-                            sift_bsort_begin_raw(
-                                a.arg0.cast(),
-                                a.value0,
-                                -1,
-                                false,
-                                true,
-                                cmp,
-                                a.arg3.cast(),
-                            )
-                        })?
-                        .cast();
-                        true
-                    }
-                };
-            } else {
-                a.flag0 = match a.index0 {
-                    0 => {
-                        a.arg3 = c_try(|| {
-                            sift_agg_first_new(a.arg0.cast(), a.arg1, a.arg2.cast(), a.value0)
-                        })?
-                        .cast();
-                        true
-                    }
-                    1 => {
-                        c_try(|| sift_agg_first_offer(a.arg0, a.arg1))?;
-                        true
-                    }
-                    _ => c_try(|| sift_agg_first_next(a.arg0, a.arg1))?,
-                };
-            }
-            Ok(())
-        }
+
+#[inline]
+pub(crate) fn par_summary(state: Ptr, summary: Ptr) -> Result<(), SiftError> {
+    unsafe {
+        let st = agg_state_tail(state.cast());
+        c_try(|| sift_agg_par_node_summary(st.par.cast_const().cast(), summary.cast()))
     }
 }
-impl Request for GroupUpdate {
-    fn execute(&mut self) -> Result<(), SiftError> {
-        let a = self;
-        unsafe {
-            let g = a.arg0.cast::<CSiftAggGroup>();
-            let set = a.arg1.cast::<CAggSet>();
-            match a.oid0 {
-                1 => c_try(|| {
-                    if a.flag0 {
-                        crate::hooks::sift_agg_wide_overflow()
-                    } else {
-                        float_overflow_error()
-                    }
-                })?,
-                3 => c_try(|| {
-                    agg_gen_combine(
-                        (*g).r#gen.cast(),
-                        a.index0,
-                        a.arg1.cast(),
-                        a.arg2.cast_const().cast(),
-                    )
-                })?,
-                5 => c_try(|| {
-                    group_dist_init(g);
-                    crate::hooks::group_filter_init(a.arg0.cast());
-                    crate::hooks::sift_hbytes_init((&raw mut (*g).kbuf), (*g).cx);
-                })?,
-                6 => {
-                    (*g).r#gen = c_try(|| {
-                        agg_gen_new(a.arg2.cast_const().cast(), (*g).cx.cast(), (*g).budget)
-                    })?
-                    .cast();
-                }
-                7 => c_try(|| {
-                    if a.flag0 {
-                        agg_gen_finish((*g).r#gen.cast(), a.arg0.cast());
-                    } else {
-                        group_bulk_settle(g);
-                        group_sets_settle(g);
-                    }
-                })?,
-                9 => {
-                    if a.flag0 {
-                        a.flag1 = c_try(|| group_bulk_next(g, a.arg2.cast(), a.arg3.cast()))?;
-                    } else {
-                        a.arg4 = if !(*set).cmp.is_null() {
-                            c_try(|| group_compact_next(g, set, a.arg2.cast(), a.arg3.cast()))?
-                                .cast_mut()
-                                .cast()
-                        } else {
-                            c_try(|| group_tlht_next(g, set, a.arg2.cast(), a.arg3.cast()))?
-                                .cast_mut()
-                                .cast()
-                        };
-                    }
-                }
-                10 => {
-                    if a.flag1 {
-                        a.value0 = c_try(|| {
-                            group_agg_datum(
-                                g,
-                                a.arg2.cast(),
-                                a.arg3.cast(),
-                                a.oid1,
-                                &raw mut a.flag0,
-                            )
-                        })?;
-                    } else {
-                        c_try(|| {
-                            group_key_datums(
-                                g,
-                                set,
-                                a.arg4.cast(),
-                                a.arg5.cast(),
-                                a.arg2.cast(),
-                                a.arg3.cast(),
-                                u32::MAX,
-                            );
-                        })?;
-                    }
-                }
-                11 => c_try(|| {
-                    if a.flag0 {
-                        agg_gen_free((*g).r#gen.cast());
-                    } else {
-                        agg_gen_unbound((*g).r#gen.cast());
-                    }
-                })?,
-                12 => c_try(|| {
-                    if a.flag0 {
-                        sift_rec_flush_ht(
-                            a.arg0.cast(),
-                            a.arg1.cast(),
-                            a.arg2,
-                            sift_pg_agg_abi::pwt_pg_leaves::fn_ptr(a.arg3.cast_const().cast()),
-                            a.arg4,
-                        );
-                    } else {
-                        sift_rec_distinct_count(a.arg0.cast(), a.arg1.cast(), a.value0);
-                    }
-                })?,
-                13 => {
-                    if a.flag0 {
-                        let ht = a.arg0.cast::<vector::CSiftSaltedHT>();
-                        let sh = &*a.arg1.cast::<CSiftRadixShape>();
-                        c_try(|| {
-                            crate::hooks::sift_ht_init_ex(
-                                ht,
-                                a.oid1,
-                                sh.wide_key,
-                                sh.ext_stride,
-                                sh.ext_dist_off,
-                            );
-                            (*ht).inline_ext = sh.inline_ext;
-                        })?;
-                    } else if a.flag1 {
-                        c_try(|| sift_rec_merge(a.arg0.cast(), a.arg1.cast()))?;
-                    } else {
-                        a.arg2 =
-                            c_try(|| sift_rec_merge_state(a.arg0.cast(), a.arg1.cast()))?.cast();
-                    }
-                }
-                14 => {
-                    let sh = &*a.arg0.cast::<CSiftRadixShape>();
-                    if a.flag0 {
-                        if !sh.part_begin.is_null() {
-                            let f: unsafe extern "C" fn(*const CSiftRadixShape) =
-                                sift_pg_agg_abi::pwt_pg_leaves::fn_ptr(sh.part_begin.cast());
-                            c_try(|| f(sh))?;
-                        }
-                    } else if !sh.held.is_null() {
-                        let f: unsafe extern "C" fn(*const CSiftRadixShape) -> u64 =
-                            sift_pg_agg_abi::pwt_pg_leaves::fn_ptr(sh.held.cast());
-                        a.value0 = c_try(|| f(sh))?;
-                    } else {
-                        a.value0 = 0;
-                    }
-                }
-                15 => match a.index0 {
-                    0 => {
-                        a.flag0 = c_try(|| {
-                            group_compact_batch(g, set, a.arg2.cast(), a.arg3.cast(), a.arg4.cast())
-                        })?;
-                    }
-                    1 => {
-                        c_try(|| group_gid_fold_slice(g, set, a.oid1 as u16, a.arg2.cast()))?;
-                    }
-                    2 => c_try(|| {
-                        crate::hooks::sift_hbytes_put(
-                            a.arg0.cast(),
-                            a.arg1.cast_const().cast(),
-                            a.oid1 as usize,
-                        );
-                    })?,
-                    3 => {
-                        a.arg2 = c_try(|| {
-                            crate::hooks::sift_hbytes_room(a.arg0.cast(), a.value0 as usize)
-                        })?
-                        .cast();
-                    }
-                    4 => {
-                        let b = &mut *a.arg0.cast::<acc::CSiftAggBudget>();
-                        *b = FromZeros::new_zeroed();
-                        b.total = a.value0;
-                    }
-                    _ => {
-                        let tracked = &mut *a.arg1.cast::<u64>();
-                        let old = *tracked;
-                        let new_b = a.value0;
-                        *tracked = new_b;
-                        if !a.arg0.is_null() && new_b != old {
-                            let b = &mut *a.arg0.cast::<acc::CSiftAggBudget>();
-                            let c = a.oid1 as usize;
-                            if new_b > old {
-                                let d = new_b - old;
-                                b.comp_cur[c] = b.comp_cur[c].wrapping_add(d);
-                                b.reserved = b.reserved.wrapping_add(d);
-                                if b.comp_cur[c] > b.comp_peak[c] {
-                                    b.comp_peak[c] = b.comp_cur[c];
-                                }
-                                if b.reserved > b.peak_total {
-                                    b.peak_total = b.reserved;
-                                }
-                            } else {
-                                let d = old - new_b;
-                                b.comp_cur[c] = b.comp_cur[c].saturating_sub(d);
-                                b.reserved = b.reserved.saturating_sub(d);
-                            }
-                        }
-                    }
-                },
-                _ => match a.index0 {
-                    0 => {
-                        a.arg3 = c_try(|| {
-                            sift_ht_upsert_wide_lazy(
-                                (&raw mut (*set).ht),
-                                a.value0,
-                                a.arg2.cast_const().cast(),
-                                a.oid1,
-                                u64::from(a.flag0),
-                                &raw mut a.flag1,
-                            )
-                        })?
-                        .cast();
-                    }
-                    1 => c_try(|| sift_ht_reserve_batch((&raw mut (*set).ht), a.oid1))?,
-                    2 => c_try(|| {
-                        if !(*set).tlht.is_null() {
-                            sift_tlht_upsert_batch(
-                                (*set).tlht.cast(),
-                                (*g).hash.as_ptr(),
-                                (*g).ikey.as_ptr().cast(),
-                                u32::from(a.oid1 as u16),
-                                (*g).slots.as_mut_ptr(),
-                            );
-                        } else {
-                            sift_ht_upsert_batch(
-                                &raw mut (*set).ht,
-                                (*g).hash.as_ptr(),
-                                (*g).ikey.as_ptr(),
-                                u32::from(a.oid1 as u16),
-                                (*g).slots.as_mut_ptr(),
-                            );
-                        }
-                    })?,
-                    3 => c_try(|| {
-                        sift_str_batch_upsert(
-                            (&raw mut (*set).ht),
-                            a.arg2.cast(),
-                            (*g).sel.as_ptr(),
-                            a.oid1 as u16,
-                            (*g).hash.as_mut_ptr(),
-                            (*g).slots.as_mut_ptr(),
-                        );
-                    })?,
-                    4 => c_try(|| sift_ht_presize(&raw mut (*set).ht, a.oid1))?,
-                    5 => c_try(|| {
-                        sift_wide_batch_init((&raw mut (*g).wb), (*g).cx, a.oid1 as u16);
-                    })?,
-                    6 => {
-                        sift_pg_base::guard::call_host(|__err| {
-                            sift_rs_wide_dict_upsert(
-                                sift_pg_agg_exec::group::fast::SiftRsWideDictUpsertArgs {
-                                    wb: (&raw mut (*g).wb),
-                                    cx: (*g).cx,
-                                    ht: (&raw mut (*set).ht),
-                                    kidx: (*set).kidx.as_ptr(),
-                                    nk: (*set).nk,
-                                    keyvec: a.arg2.cast(),
-                                    sel: (*g).sel.as_ptr(),
-                                    n: a.oid1 as u16,
-                                    hash: (*g).hash.as_mut_ptr(),
-                                    slots: (*g).slots.as_mut_ptr(),
-                                    handled_out: &mut a.flag0,
-                                    err: __err,
-                                },
-                            )
-                        })?;
-                    }
-                    _ => call_host(|err| {
-                        let st = sift_rs_wide_batch_build(
-                            (&raw mut (*g).wb),
-                            (*set).kidx.as_ptr(),
-                            (*set).nk,
-                            a.arg2.cast(),
-                            (*g).sel.as_ptr(),
-                            a.oid1 as u16,
-                            err,
-                        );
-                        if !st.is_ok() {
-                            return st;
-                        }
-                        sift_rs_wide_batch_upsert(
-                            (&raw mut (*set).ht),
-                            (&raw mut (*g).wb),
-                            a.oid1 as u16,
-                            (*g).slots.as_mut_ptr(),
-                            err,
-                        )
-                    })?,
-                },
-            }
-            Ok(())
-        }
+
+#[inline]
+pub(crate) fn par_set_alone(state: Ptr, alone: bool) -> Result<(), SiftError> {
+    unsafe {
+        let st = agg_state_tail(state.cast());
+        c_try(|| crate::hooks::sift_agg_par_node_set_alone(st.par.cast(), alone))
     }
 }
-impl Request for Parallel {
-    fn execute(&mut self) -> Result<(), SiftError> {
-        let a = self;
-        unsafe {
-            let st = agg_state_tail(a.arg0.cast());
-            if a.oid0 == 8 {
-                match a.index0 {
-                    0 => {
-                        a.flag0 = c_try(|| {
-                            crate::hooks::sift_agg_par_node_attached(st.par.cast_const().cast())
-                        })?;
-                    }
-                    1 => c_try(|| {
-                        sift_agg_par_node_summary(st.par.cast_const().cast(), a.arg1.cast())
-                    })?,
-                    2 => c_try(|| {
-                        crate::hooks::sift_agg_par_node_set_alone(st.par.cast(), a.flag0);
-                    })?,
-                    3 => {
-                        c_try(|| {
-                            key_filters::sift_agg_star_set_budget(st.star.cast(), a.arg1);
-                        })?;
-                        a.flag0 = c_try(|| sift_agg_star_one_pass(st.star.cast_const().cast()))?;
-                    }
-                    4 => {
-                        if a.flag0 {
-                            c_try(|| sift_agg_star_close(st.star.cast()))?;
-                        } else {
-                            let _ = c_try(|| {
-                                key_filters::sift_agg_star_cache(
-                                    st.star.cast(),
-                                    &raw mut a.oid1,
-                                    &raw mut a.oid2,
-                                )
-                            })?;
-                        }
-                    }
-                    5 => {
-                        if a.flag0 {
-                            c_try(|| {
-                                scope::sift_agg_fuse_detach(&raw mut st.arm);
-                            })?;
-                        } else {
-                            a.value0 = c_try(|| {
-                                scope::sift_agg_fuse_parts_sig(st.spec.cast(), st.nsources)
-                            })?;
-                        }
-                    }
-                    6 => {
-                        a.flag0 = if a.flag2 {
-                            let st1 = agg_state_tail(a.arg1.cast());
-                            c_try(|| {
-                                scope::sift_agg_fuse_same_parts(
-                                    st.spec.cast(),
-                                    st.nsources,
-                                    st1.spec.cast(),
-                                    st1.nsources,
-                                )
-                            })?
-                        } else {
-                            let st1 = agg_state_tail(a.arg1.cast());
-                            c_try(|| {
-                                route_plan::sift_agg_scope_routers_equal(
-                                    st1.sources.cast(),
-                                    st.sources.cast(),
-                                )
-                            })?
-                        };
-                    }
-                    7 => c_try(|| {
-                        crate::hooks::sift_agg_gpu_end(&raw mut st.gpu);
-                    })?,
-                    8 => c_try(|| {
-                        sift_agg_rows_finish(st.rows.cast());
-                        sift_agg_rows_skip(st.rows.cast(), a.number0);
-                    })?,
-                    _ => {
-                        a.flag0 = c_try(|| {
-                            sift_agg_rows_next(st.rows.cast(), &raw mut a.oid1, &raw mut a.value0)
-                        })?;
-                    }
-                }
-            } else {
-                let c_ptr = a.arg1.cast::<fuse_scope::CSiftAggFuseCohort>();
-                match a.index0 {
-                    0 => {
-                        let c = &mut *c_ptr;
-                        let unnest = !(*st.spec).ext.is_null() && (*(*st.spec).ext).unnest;
-                        *a = Self::default();
-                        a.arg2 = (&raw mut c.budget).cast();
-                        a.index1 = c.narms;
-                        a.flag0 = unnest;
-                    }
-                    1 => {
-                        let arms = scope::cohort_arms_ptr(c_ptr);
-                        a.arg2 = ((*(*arms.add(a.index1 as usize))).owner).cast();
-                    }
-                    2 => {
-                        if !a.arg2.is_null() {
-                            st.gcx = a.arg2.cast();
-                        }
-                        if !a.arg3.is_null() {
-                            st.exec_budget = a.arg3.cast();
-                        }
-                        if !a.arg4.is_null() {
-                            st.group = a.arg4.cast();
-                        }
-                        st.ran = true;
-                    }
-                    _ => (*c_ptr).ran = true,
-                }
-            }
-            Ok(())
+
+#[inline]
+pub(crate) fn star_set_budget_one_pass(state: Ptr, budget: Ptr) -> Result<bool, SiftError> {
+    unsafe {
+        let st = agg_state_tail(state.cast());
+        c_try(|| key_filters::sift_agg_star_set_budget(st.star.cast(), budget))?;
+        c_try(|| sift_agg_star_one_pass(st.star.cast_const().cast()))
+    }
+}
+
+#[inline]
+pub(crate) fn star_close(state: Ptr) -> Result<(), SiftError> {
+    unsafe {
+        let st = agg_state_tail(state.cast());
+        c_try(|| sift_agg_star_close(st.star.cast()))
+    }
+}
+
+#[inline]
+pub(crate) fn star_cache(state: Ptr) -> Result<(u32, u32), SiftError> {
+    let (mut hits, mut misses) = (0u32, 0u32);
+    unsafe {
+        let st = agg_state_tail(state.cast());
+        let _ = c_try(|| {
+            key_filters::sift_agg_star_cache(st.star.cast(), &raw mut hits, &raw mut misses)
+        })?;
+    }
+    Ok((hits, misses))
+}
+
+#[inline]
+pub(crate) fn fuse_detach(state: Ptr) -> Result<(), SiftError> {
+    unsafe {
+        let st = agg_state_tail(state.cast());
+        c_try(|| scope::sift_agg_fuse_detach(&raw mut st.arm))
+    }
+}
+
+#[inline]
+pub(crate) fn fuse_parts_sig(state: Ptr) -> Result<u64, SiftError> {
+    unsafe {
+        let st = agg_state_tail(state.cast());
+        c_try(|| scope::sift_agg_fuse_parts_sig(st.spec.cast(), st.nsources))
+    }
+}
+
+#[inline]
+pub(crate) fn fuse_same_parts(state: Ptr, other: Ptr) -> Result<bool, SiftError> {
+    unsafe {
+        let st = agg_state_tail(state.cast());
+        let st1 = agg_state_tail(other.cast());
+        c_try(|| {
+            scope::sift_agg_fuse_same_parts(
+                st.spec.cast(),
+                st.nsources,
+                st1.spec.cast(),
+                st1.nsources,
+            )
+        })
+    }
+}
+
+#[inline]
+pub(crate) fn scope_routers_equal(state: Ptr, other: Ptr) -> Result<bool, SiftError> {
+    unsafe {
+        let st = agg_state_tail(state.cast());
+        let st1 = agg_state_tail(other.cast());
+        c_try(|| route_plan::sift_agg_scope_routers_equal(st1.sources.cast(), st.sources.cast()))
+    }
+}
+
+#[inline]
+pub(crate) fn gpu_end(state: Ptr) -> Result<(), SiftError> {
+    unsafe {
+        let st = agg_state_tail(state.cast());
+        c_try(|| crate::hooks::sift_agg_gpu_end(&raw mut st.gpu))
+    }
+}
+
+#[inline]
+pub(crate) fn rows_finish_skip(state: Ptr, skip: i64) -> Result<(), SiftError> {
+    unsafe {
+        let st = agg_state_tail(state.cast());
+        c_try(|| {
+            sift_agg_rows_finish(st.rows.cast());
+            sift_agg_rows_skip(st.rows.cast(), skip);
+        })
+    }
+}
+
+#[inline]
+pub(crate) fn rows_next(state: Ptr) -> Result<Option<(u32, u64)>, SiftError> {
+    let (mut src, mut row) = (0u32, 0u64);
+    let ok = unsafe {
+        let st = agg_state_tail(state.cast());
+        c_try(|| sift_agg_rows_next(st.rows.cast(), &raw mut src, &raw mut row))?
+    };
+    Ok(ok.then_some((src, row)))
+}
+
+#[inline]
+pub(crate) fn cohort_info(state: Ptr, cohort: Ptr) -> (Ptr, i32, bool) {
+    unsafe {
+        let st = agg_state_tail(state.cast());
+        let c = &mut *cohort.cast::<fuse_scope::CSiftAggFuseCohort>();
+        let unnest = !(*st.spec).ext.is_null() && (*(*st.spec).ext).unnest;
+        ((&raw mut c.budget).cast(), c.narms, unnest)
+    }
+}
+
+#[inline]
+pub(crate) fn cohort_arm_owner(cohort: Ptr, idx: i32) -> Ptr {
+    unsafe {
+        let arms = scope::cohort_arms_ptr(cohort.cast());
+        ((*(*arms.add(idx as usize))).owner).cast()
+    }
+}
+
+#[inline]
+pub(crate) fn state_attach_cohort(state: Ptr, gcx: Ptr, budget: Ptr, group: Ptr) {
+    unsafe {
+        let st = agg_state_tail(state.cast());
+        if !gcx.is_null() {
+            st.gcx = gcx.cast();
         }
+        if !budget.is_null() {
+            st.exec_budget = budget.cast();
+        }
+        if !group.is_null() {
+            st.group = group.cast();
+        }
+        st.ran = true;
+    }
+}
+
+#[inline]
+pub(crate) fn cohort_mark_ran(cohort: Ptr) {
+    unsafe {
+        (*cohort.cast::<fuse_scope::CSiftAggFuseCohort>()).ran = true;
     }
 }

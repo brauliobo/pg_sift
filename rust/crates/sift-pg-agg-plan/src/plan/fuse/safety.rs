@@ -83,14 +83,13 @@ impl PgFuseHost {
         written: bool,
     ) -> Result<[bool; 2], SiftError> {
         let mut flags = [written, false];
-        call_host(|err| unsafe {
-            api::sift_fuse_raises(
+        unsafe {
+            sift_pg_base::host_result!(api::sift_fuse_raises(
                 [root, node.cast()].as_mut_ptr().cast(),
                 &mut { kind },
                 flags.as_mut_ptr(),
-                err,
-            )
-        })?;
+            ))?;
+        }
         Ok(flags)
     }
     fn expr_bad(
@@ -191,15 +190,14 @@ impl PgFuseHost {
             };
             let mut operators = [s.ord[i].sortop, key_typid, 0];
             let mut user_compared = false;
-            call_host(|err| unsafe {
-                api::sift_fuse_ordering(
+            unsafe {
+                sift_pg_base::host_result!(api::sift_fuse_ordering(
                     (&raw const s.ord_expr).cast_mut().cast(),
                     &mut (i as i64),
                     &mut user_compared,
                     operators.as_mut_ptr(),
-                    err,
-                )
-            })?;
+                ))?;
+            }
             let [sortop, opcode, ty] = operators;
             if !fuse_sort_op_safe(sortop, opcode, ty, user_compared) {
                 return Ok(true);
@@ -233,9 +231,13 @@ impl FuseSafetyHost for PgFuseHost {
         };
         let mut flags = [check_arm, has_ext, false, false];
         let mut cursor = 0;
-        call_host(|err| unsafe {
-            api::sift_fuse_arm(self.ctx, flags.as_mut_ptr(), &mut cursor, err)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(api::sift_fuse_arm(
+                self.ctx,
+                flags.as_mut_ptr(),
+                &mut cursor,
+            ))?;
+        }
         let [has_ops, session_dependent, custom_plans_raise, has_planned] = flags;
         let arm_early_bad = check_arm
             && (s.may_raise
@@ -305,14 +307,13 @@ impl FuseSafetyHost for PgFuseHost {
                     collid: 0,
                 }; 32];
                 let mut range = [k as i64, 32];
-                call_host(|err| unsafe {
-                    api::sift_fuse_derived(
+                unsafe {
+                    sift_pg_base::host_result!(api::sift_fuse_derived(
                         self.ctx,
                         &mut pg_cols.as_mut_ptr().cast_const().cast(),
                         range.as_mut_ptr(),
-                        err,
-                    )
-                })?;
+                    ))?;
+                }
                 let [count, _] = range;
                 for c in &pg_cols[..count.clamp(0, 32) as usize] {
                     out.push(col_from_c(c));
@@ -355,8 +356,8 @@ impl FuseSafetyHost for PgFuseHost {
         has_unnest: bool,
     ) -> Result<FuseSourceBoundsOut, SiftError> {
         let mut flags = [has_unnest, false, false, false];
-        call_host(|err| unsafe {
-            api::sift_fuse_paths(
+        unsafe {
+            sift_pg_base::host_result!(api::sift_fuse_paths(
                 self.ctx,
                 [f8_leaves.as_ptr().cast(), exact_leaves.as_ptr().cast()].as_mut_ptr(),
                 [
@@ -366,9 +367,8 @@ impl FuseSafetyHost for PgFuseHost {
                 ]
                 .as_mut_ptr(),
                 flags.as_mut_ptr(),
-                err,
-            )
-        })?;
+            ))?;
+        }
         let [plan_not_cheap, has_f8_hook, f8_ok, exact_ok] = flags;
         Ok(FuseSourceBoundsOut {
             plan_not_cheap,
@@ -383,14 +383,13 @@ impl FuseSafetyHost for PgFuseHost {
         check_siblings: bool,
     ) -> Result<bool, SiftError> {
         let mut unconditional = check_siblings;
-        call_host(|err| unsafe {
-            api::sift_fuse_unconditional(
+        unsafe {
+            sift_pg_base::host_result!(api::sift_fuse_unconditional(
                 self.ctx,
                 &mut unconditional,
                 &mut u32::from(raise_mask),
-                err,
-            )
-        })?;
+            ))?;
+        }
         Ok(unconditional)
     }
     fn probe_recordset_pair(&mut self) -> Result<Option<(FuseElemIr, FuseElemIr)>, SiftError> {
@@ -412,20 +411,21 @@ impl FuseSafetyHost for PgFuseHost {
             }
         }
         let mut compatible = false;
-        call_host(|err| unsafe { api::sift_fuse_compatible(self.ctx, &mut compatible, err) })?;
+        unsafe {
+            sift_pg_base::host_result!(api::sift_fuse_compatible(self.ctx, &mut compatible))?;
+        }
         Ok(compatible.then(|| (elem_from_c(&x.elem), elem_from_c(&o.elem))))
     }
     fn probe_recordset_exact(&mut self, leaves: &[i32]) -> Result<bool, SiftError> {
         let mut exact = false;
-        call_host(|err| unsafe {
-            api::sift_fuse_exact(
+        unsafe {
+            sift_pg_base::host_result!(api::sift_fuse_exact(
                 self.ctx,
                 &mut leaves.as_ptr().cast(),
                 &mut (leaves.len() as i64),
                 &mut exact,
-                err,
-            )
-        })?;
+            ))?;
+        }
         Ok(exact)
     }
     fn const_param_sets(&mut self) -> Result<(Vec<u32>, Vec<Vec<u32>>, Vec<Vec<u32>>), SiftError> {

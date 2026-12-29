@@ -132,8 +132,8 @@ pub fn collect_rel_atts_bad(n: u64, relid: u32, grp_atts: u64) -> Result<bool, S
         );
     }
     let kids = cat::walk_expr_children(n)?;
-    for i in 0..list_len(kids)? {
-        if collect_rel_atts_bad(list_nth(kids, i)?, relid, grp_atts)? {
+    for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+        if collect_rel_atts_bad(item, relid, grp_atts)? {
             return Ok(true);
         }
     }
@@ -159,8 +159,7 @@ pub fn dim_out_walk(
         }
         if (ar.3 & 3) != 0 {
             let kids = cat::walk_expr_children(n)?;
-            for i in 0..list_len(kids)? {
-                let ch = list_nth(kids, i)?;
+            for ch in crate::plan::scope::pg_leaf::list_ptrs(kids) {
                 if ch != ar.1
                     && bms_is_member(relid as i32, nodes::varnos(core::ptr::null_mut(), ch)?)?
                 {
@@ -192,16 +191,8 @@ pub fn dim_out_walk(
         return Ok(true);
     }
     let kids = cat::walk_expr_children(n)?;
-    for i in 0..list_len(kids)? {
-        if dim_out_walk(
-            root,
-            relid,
-            grp_exprs,
-            grp_atts,
-            pk_in_group,
-            seen,
-            list_nth(kids, i)?,
-        )? {
+    for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+        if dim_out_walk(root, relid, grp_exprs, grp_atts, pk_in_group, seen, item)? {
             return Ok(true);
         }
     }
@@ -222,8 +213,8 @@ pub fn check_dim_output_usage(
     let mut grp_exprs = 0u64;
     let mut grp_atts = 0u64;
     let mut pk_in_group = false;
-    for i in 0..list_len(gc)? {
-        let g = cat::sort_expression(list_nth(gc, i)?, tlist)? as usize as u64;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(gc) {
+        let g = cat::sort_expression(item, tlist)? as usize as u64;
         let vnos = nodes::base_expression_relids(root, g)?;
         let is_mem = bms_is_member(relid as i32, vnos)?;
         let cnt = bms_count(vnos)?;
@@ -271,7 +262,7 @@ pub fn check_dim_output_usage(
     if hv != 0 && dim_out_walk(root, relid, grp_exprs, grp_atts, pk_in_group, &mut seen, hv)? {
         return Ok(false);
     }
-    for i in 0..list_len(grp_exprs)? {
+    for item in crate::plan::scope::pg_leaf::list_ptrs(grp_exprs) {
         if dim_out_walk(
             root,
             relid,
@@ -279,7 +270,7 @@ pub fn check_dim_output_usage(
             grp_atts,
             pk_in_group,
             &mut seen,
-            list_nth(grp_exprs, i)?,
+            item,
         )? {
             return Ok(false);
         }
@@ -382,10 +373,8 @@ pub fn dim_rel_source_ok(
             let r8 = scope_pg::planner_limits(root.cast())?;
             let arr_sz = (r8.0 >> 33) as u32;
             let apps = r8.3;
-            for i in 0..list_len(apps)? {
-                let app = nodes::appendrelinfo_parent_relid_fields(
-                    list_nth(apps, i)? as usize as *mut PgNode
-                )?;
+            for item in crate::plan::scope::pg_leaf::list_ptrs(apps) {
+                let app = nodes::appendrelinfo_parent_relid_fields(item as usize as *mut PgNode)?;
                 if app.0 as u32 != dr_id {
                     continue;
                 }
@@ -434,8 +423,8 @@ pub fn dim_rel_source_ok(
             scope_pg::query_clauses(scope_pg::planner_query(root.cast())?.0)?.1 as usize as u64;
         let mut cte_q = core::ptr::null_mut::<PgNode>();
         let mut cte_rec = false;
-        for i in 0..list_len(ctes)? {
-            let ci = nodes::commontableexpr_ctename_fields(list_nth(ctes, i)?)?;
+        for item in crate::plan::scope::pg_leaf::list_ptrs(ctes) {
+            let ci = nodes::commontableexpr_ctename_fields(item)?;
             let cname = unsafe { guard::cstr_or_empty(u2p::<c_char>(ci.0)) };
             if cname == rname {
                 cte_q = (ci.2 as usize as *mut PgNode).cast();
@@ -470,8 +459,8 @@ pub fn has_enforced_fk(
     let f_rel = cat::table_open(u64::from(f_oid))?;
     let fks = tail::foreign_keys(f_rel)?;
     let mut found = false;
-    for i in 0..list_len(fks)? {
-        let fk = tail::foreign_key_info(list_nth(fks, i)? as usize as *mut PgNode)?;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(fks) {
+        let fk = tail::foreign_key_info(item as usize as *mut PgNode)?;
         let nkeys = (fk.2 & 0xFFFF) as i32;
         let ck0 = ((fk.2 >> 16) & 0xFFFF) as u16 as i16;
         let fk0 = ((fk.2 >> 32) & 0xFFFF) as u16 as i16;
@@ -503,10 +492,8 @@ pub fn scope_facts_joininfo_ok(
     for i in 0..nji {
         let req = nodes::restrict_info_fields(list_nth(f_ji, i)?)?.2;
         let off = pool.len() as u32;
-        let mut r = bms_next(req, -1)?;
-        while r >= 0 {
+        for r in crate::plan::scope::pg_leaf::bms_members(req) {
             pool.push(r as u32);
-            r = bms_next(req, r)?;
         }
         jis.push(RtiSpan {
             off,
@@ -549,8 +536,7 @@ pub fn dim_join_edge(
     let d_ji = scope_pg::relation_shape(drel)?.2;
     if is_left {
         let all_base = scope_pg::planner_query(root)?.1;
-        for i in 0..list_len(r1.0)? {
-            let ec = list_nth(r1.0, i)?;
+        for ec in crate::plan::scope::pg_leaf::list_ptrs(r1.0) {
             let e0 = scope_pg::equivalence(ec, 0)?;
             let e1 = scope_pg::equivalence(ec, 1)?;
             let ec_base = bms_intersect(e0[2], all_base)?;
@@ -604,8 +590,7 @@ pub fn dim_join_edge(
     }
     let mut ec_hits = 0i32;
     let mut hit = 0u64;
-    for i in 0..list_len(r1.0)? {
-        let ec = list_nth(r1.0, i)?;
+    for ec in crate::plan::scope::pg_leaf::list_ptrs(r1.0) {
         let e0 = scope_pg::equivalence(ec, 0)?;
         if !bms_is_member(d_id as i32, e0[2])? || bms_count(e0[2])? == 1 {
             continue;
@@ -771,8 +756,8 @@ pub fn pext_topk_dim_rel_ok(
     {
         return Ok(false);
     }
-    for i in 0..list_len(d0.1)? {
-        let cl = nodes::restrict_info_fields(list_nth(d0.1, i)?)?.0;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(d0.1) {
+        let cl = nodes::restrict_info_fields(item)?.0;
         if nodes::node_alone(cl)? == 0 || nodes::planned_dim_may_raise(root.cast(), cl)? != 0 {
             return Ok(false);
         }
@@ -813,8 +798,8 @@ pub fn add_dim_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(),
     }
     bms_free(vnos)?;
     let kids = cat::walk_expr_children(n)?;
-    for i in 0..list_len(kids)? {
-        add_dim_out_walk(p, list_nth(kids, i)?, ok)?;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+        add_dim_out_walk(p, item, ok)?;
     }
     Ok(())
 }
@@ -870,8 +855,8 @@ pub fn pext_collect_topk_quals(p: *mut CScopePlan, k: i32) -> Result<(), SiftErr
     let dr = unsafe { (*(*p).dim_rels.add(k as usize)).rel };
     let d0 = scope_pg::relation_base(dr.cast())?;
     let mut quals = 0u64;
-    for i in 0..list_len(d0.1)? {
-        let q = copy_obj(nodes::restrict_info_fields(list_nth(d0.1, i)?)?.0)?;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(d0.1) {
+        let q = copy_obj(nodes::restrict_info_fields(item)?.0)?;
         let _ = cat::change_vars(q, d0.0, 1)?;
         let _ = nodes::fix_ops(q)?;
         quals = lappend(quals, q)?;

@@ -108,13 +108,8 @@ unsafe fn expr_false_when_mapped(
             if agg_node_may_raise(s.cast())? || contain_volatile(s.cast())? {
                 return Ok(false);
             }
-            for i in 0..list_len(ni.ptrs[0].cast())? {
-                if expr_false_when_mapped(
-                    list_nth(ni.ptrs[0].cast(), i)?.cast(),
-                    x,
-                    mapped_rcol_io,
-                    false,
-                )? {
+            for item in crate::plan::unnest::host::list_ptrs(ni.ptrs[0].cast()) {
+                if expr_false_when_mapped(item.cast(), x, mapped_rcol_io, false)? {
                     return Ok(true);
                 }
             }
@@ -180,15 +175,8 @@ fn dead_left_ok(x: &CSiftAggExt, d: usize, mapped_rcol_io: &mut c_int) -> Result
             }
         }
     }
-    for i in 0..list_len(x.on[d].cast())? {
-        if unsafe {
-            expr_false_when_mapped(
-                list_nth(x.on[d].cast(), i)?.cast(),
-                x,
-                mapped_rcol_io,
-                false,
-            )?
-        } {
+    for item in crate::plan::unnest::host::list_ptrs(x.on[d].cast()) {
+        if unsafe { expr_false_when_mapped(item.cast(), x, mapped_rcol_io, false)? } {
             return Ok(true);
         }
     }
@@ -412,8 +400,7 @@ fn build_dead_lookup(
                 *out.jexpr_dead_pay.add(s as usize) = col.slot as i8;
             }
         }
-        for i in 0..list_len(x.resid.cast())? {
-            let q = list_nth(x.resid.cast(), i)?;
+        for q in crate::plan::unnest::host::list_ptrs(x.resid.cast()) {
             let expr = resid_arg(q.cast())?;
             let mut other = ptr::null_mut();
             let raw_opt = mapped_elem(x, mapped_rcol, expr.cast(), &mut other, true)?;
@@ -447,8 +434,8 @@ fn dead_resid_ok(
     mapped_rcol: c_int,
     ext: &mut CSiftTwoExtPlan,
 ) -> Result<bool, SiftError> {
-    for i in 0..list_len(x.resid.cast())? {
-        let q = strip_relabel_const(list_nth(x.resid.cast(), i)?.cast())?;
+    for item in crate::plan::unnest::host::list_ptrs(x.resid.cast()) {
+        let q = strip_relabel_const(item.cast())?;
         let arg = resid_arg(q.cast_const().cast())?;
         if arg.is_null() {
             return Ok(false);

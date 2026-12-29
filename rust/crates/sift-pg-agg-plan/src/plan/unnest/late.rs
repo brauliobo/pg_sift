@@ -119,14 +119,12 @@ fn reads_late(n: *mut sift_abi::PgNode, p: *mut sift_abi::PgNode) -> Result<bool
         }
         let ni = node_inspect(n)?;
         if ni.tag == TAG_VAR {
-            let mut rr = requests::RelationPaths::default();
-            rr.arg0 = (*pv.elem_rel).cast();
-            let relid = rr.execute()?.i32s[0];
+            let relid = crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0];
             return Ok(ni.i32s[0] == relid);
         }
         let kids = node_children(n)?;
-        for i in 0..list_len(kids)? {
-            if reads_late(list_nth(kids, i)?, p)? {
+        for item in crate::plan::unnest::host::list_ptrs(kids) {
+            if reads_late(item, p)? {
                 return Ok(true);
             }
         }
@@ -149,8 +147,8 @@ pub unsafe fn late_joined_inner(x_ptr: *const CSiftAggExt) -> Result<bool, SiftE
             }
         }
         let vars = pull_var_clause(conds, PVC_RECURSE_PLACEHOLDERS)?;
-        for i in 0..list_len(vars)? {
-            let vn = node_inspect(list_nth(vars, i)?)?;
+        for item in crate::plan::unnest::host::list_ptrs(vars) {
+            let vn = node_inspect(item)?;
             let rc = &x.rcol[(vn.i32s[1] - 1) as usize];
             if sift_agg_late_col(x_ptr, rc.src, rc.slot) {
                 return Ok(true);
@@ -167,10 +165,14 @@ unsafe fn gate_node(
     let ni = node_inspect(n)?;
     unsafe {
         if ni.tag == TAG_CASEEXPR {
-            let mut lr = requests::PlanAction::default();
-            lr.arg0 = (*pv.root).cast();
-            lr.arg1 = n;
-            let lateral = lr.execute(33)?.u64s[0] != 0;
+            let lateral = requests::PlanAction {
+                arg0: (*pv.root).cast(),
+                arg1: n,
+                ..Default::default()
+            }
+            .execute(33)?
+            .u64s[0]
+                != 0;
             let mut kids = ptr::null_mut();
             if !lateral {
                 kids = lappend(kids, ni.ptrs[0].cast())?;
@@ -253,12 +255,9 @@ unsafe fn late_gate_cb(
                 *out = u64::from(reads_late(n, p)?);
             } else if op == LateGateOp::ReadsForeign as u32 {
                 let pv = agg_plan_view(p.cast());
-                let mut rr1 = requests::RelationPaths::default();
-                rr1.arg0 = *pv.rel;
-                let fact = rr1.execute()?.i32s[0] as u32;
-                let mut rr2 = requests::RelationPaths::default();
-                rr2.arg0 = (*pv.elem_rel).cast();
-                let elem = rr2.execute()?.i32s[0] as u32;
+                let fact = crate::plan::unnest::host::rel_paths(*pv.rel)?.i32s[0] as u32;
+                let elem =
+                    crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0] as u32;
                 let mut t = ToExec {
                     fact,
                     elem,
@@ -280,10 +279,12 @@ fn resolve_placeholders(
     if n.is_null() {
         return Ok(ptr::null_mut());
     }
-    let mut r = requests::PlanAction::default();
-    r.arg0 = p;
-    r.arg1 = n;
-    let out = r.execute(34)?;
+    let out = requests::PlanAction {
+        arg0: p,
+        arg1: n,
+        ..Default::default()
+    }
+    .execute(34)?;
     if out.u64s[0] == 0 {
         return Ok(n);
     }
@@ -372,18 +373,13 @@ pub unsafe fn late_probe_plan_inner(
         if (*pv.elem_rel).is_null() {
             return list_make1(list_make1(make_bool_const(true, false)?)?);
         }
-        let mut rr1 = requests::RelationPaths::default();
-        rr1.arg0 = *pv.rel;
-        let fact_id = rr1.execute()?.i32s[0] as u32;
-        let mut rr2 = requests::RelationPaths::default();
-        rr2.arg0 = (*pv.elem_rel).cast();
-        let elem_id = rr2.execute()?.i32s[0] as u32;
+        let fact_id = crate::plan::unnest::host::rel_paths(*pv.rel)?.i32s[0] as u32;
+        let elem_id = crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0] as u32;
         let mut items = ptr::null_mut();
         let mut gr = requests::PlanAction::default();
         gr.arg0 = (*pv.root).cast();
         let gexprs = gr.execute(23)?.arg0;
-        for i in 0..list_len(gexprs)? {
-            let key = list_nth(gexprs, i)?;
+        for key in crate::plan::unnest::host::list_ptrs(gexprs) {
             let it = item_of(p, fact_id, elem_id, ptr::null_mut(), list_make1(key)?, ok)?;
             if !it.is_null() {
                 items = lappend(items, it)?;
@@ -402,8 +398,7 @@ pub unsafe fn late_probe_plan_inner(
             list_make2(exprs, having)?,
             PVC_INCLUDE_AGGREGATES | PVC_RECURSE_PLACEHOLDERS,
         )?;
-        for i in 0..list_len(all_nodes)? {
-            let n = list_nth(all_nodes, i)?;
+        for n in crate::plan::unnest::host::list_ptrs(all_nodes) {
             let an = node_inspect(n)?;
             if an.tag != TAG_AGGREF {
                 continue;
@@ -426,12 +421,8 @@ pub unsafe fn late_where_plan_inner(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let pv = agg_plan_view(p.cast());
     unsafe {
-        let mut rr1 = requests::RelationPaths::default();
-        rr1.arg0 = *pv.rel;
-        let fact = rr1.execute()?.i32s[0] as u32;
-        let mut rr2 = requests::RelationPaths::default();
-        rr2.arg0 = (*pv.elem_rel).cast();
-        let elem_info = rr2.execute()?;
+        let fact = crate::plan::unnest::host::rel_paths(*pv.rel)?.i32s[0] as u32;
+        let elem_info = crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?;
         let elem = elem_info.i32s[0] as u32;
         let mut t = ToExec {
             fact,
@@ -441,8 +432,8 @@ pub unsafe fn late_where_plan_inner(
         };
         let ordered = quals_in_order_inner(*pv.root, elem_info.arg3.cast())?;
         let mut wh = ptr::null_mut();
-        for i in 0..list_len(ordered)? {
-            let ri = node_inspect(list_nth(ordered, i)?)?;
+        for item in crate::plan::unnest::host::list_ptrs(ordered) {
+            let ri = node_inspect(item)?;
             wh = lappend(wh, to_exec(ri.ptrs[0].cast(), &mut t)?)?;
         }
         if t.foreign {

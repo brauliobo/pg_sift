@@ -24,11 +24,10 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, TryAuxCtx, bms_add, bms_copy, bms_del,
-    bms_free, bms_intersect, bms_is_member, bms_is_subset, bms_next, bms_overlap, bms_singleton,
-    bms_union, copy_obj, expr_eq, expr_type_mod_coll, init_aux_scope_plan, lappend, lappend_int,
-    list_len, list_make1, list_member, list_nth, list_nth_oid, make_time_const, p2u,
-    pg_alloc_typed, pg_free, pg_only_host, rel_at, rte_fetch, scope_pg_call, strip_relabel, tag,
-    text_datum_to_string, u2p,
+    bms_free, bms_intersect, bms_is_member, bms_is_subset, bms_overlap, bms_singleton, bms_union,
+    copy_obj, expr_eq, expr_type_mod_coll, init_aux_scope_plan, lappend, lappend_int, list_len,
+    list_make1, list_member, list_nth, list_nth_oid, make_time_const, p2u, pg_alloc_typed, pg_free,
+    pg_only_host, rel_at, rte_fetch, scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
 use crate::plan::scope::plan_path::emit::add_path_parts;
@@ -375,8 +374,7 @@ fn periods_ext(
                         let v_id = scope_pg::relation_base(a)?.0 as i32;
                         let two = bms_add(bms_singleton(v_id)? as usize as u64, in_i32[0])?;
                         let mut joined = true;
-                        for i in 0..list_len(fact_ji)? {
-                            let ri = list_nth(fact_ji, i)?;
+                        for ri in crate::plan::scope::pg_leaf::list_ptrs(fact_ji) {
                             let req = nodes::restrict_info_fields(ri)?.2;
                             joined &= bms_is_subset(req, two)?;
                         }
@@ -467,8 +465,7 @@ fn key_side_out_walk(root: u64, rels: u64, grp_exprs: u64, n: u64) -> Result<boo
         }
         if (ar.3 & 3) != 0 {
             let kids = cat::walk_expr_children(n)?;
-            for i in 0..list_len(kids)? {
-                let ch = list_nth(kids, i)?;
+            for ch in crate::plan::scope::pg_leaf::list_ptrs(kids) {
                 if bms_overlap(rels, nodes::varnos(ptr::null_mut(), ch)?)? {
                     return Ok(true);
                 }
@@ -488,8 +485,8 @@ fn key_side_out_walk(root: u64, rels: u64, grp_exprs: u64, n: u64) -> Result<boo
         return Ok(true);
     }
     let kids = cat::walk_expr_children(n)?;
-    for i in 0..list_len(kids)? {
-        if key_side_out_walk(root, rels, grp_exprs, list_nth(kids, i)?)? {
+    for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+        if key_side_out_walk(root, rels, grp_exprs, item)? {
             return Ok(true);
         }
     }
@@ -517,9 +514,8 @@ pub fn try_key_rels(
                     && nodes::rel_security_ok(a as usize as *mut PgNode, rel)? != 0;
                 if ok {
                     let br = scope_pg::relation_base(rel)?.1;
-                    for i in 0..list_len(br)? {
-                        let cl = nodes::restrict_info_fields(list_nth(br, i)?)?.0 as usize
-                            as *mut PgNode;
+                    for item in crate::plan::scope::pg_leaf::list_ptrs(br) {
+                        let cl = nodes::restrict_info_fields(item)?.0 as usize as *mut PgNode;
                         if nodes::volatile(cl)? != 0 || nodes::subplans(cl)? != 0 {
                             ok = false;
                             break;
@@ -545,8 +541,8 @@ pub fn try_key_rels(
                     bad = key_side_out_walk(a, b, grps, in_u64[1])?;
                 }
                 if !bad {
-                    for i in 0..list_len(grps)? {
-                        if key_side_out_walk(a, b, grps, list_nth(grps, i)?)? {
+                    for item in crate::plan::scope::pg_leaf::list_ptrs(grps) {
+                        if key_side_out_walk(a, b, grps, item)? {
                             bad = true;
                             break;
                         }
@@ -646,8 +642,7 @@ pub fn try_key_rels(
                 let tlist = scope_pg::query_shape(p_parse)?[3];
                 let gc = (scope_pg::planner_query(a as usize as *mut PgNode)?.2) as usize as u64;
                 let mut l = 0u64;
-                for i in 0..list_len(gc)? {
-                    let sgc = list_nth(gc, i)?;
+                for sgc in crate::plan::scope::pg_leaf::list_ptrs(gc) {
                     let e = cat::sort_expression(sgc, tlist)?;
                     l = lappend(l, e as usize as u64)?;
                 }

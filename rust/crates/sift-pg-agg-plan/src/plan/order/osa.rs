@@ -79,15 +79,9 @@ unsafe extern "C" fn mode_cb(
                 }
                 OSA_MODE_COPY => {
                     let old = sift_r3_mcxt_switch(m.cx);
-                    let mut ca = ca::DatumStorage::default();
-                    ca.oid0 = 0;
-                    ca.value0 = a;
-                    ca.flag0 = m.typbyval;
-                    ca.index0 = i32::from(m.typlen);
-                    let r = ca.execute();
+                    let r = crate::plan::node::direct::datum_copy(a, m.typbyval, m.typlen);
                     sift_r3_mcxt_switch(old);
-                    r?;
-                    res = ca.value0;
+                    res = r?;
                 }
                 OSA_MODE_MEM => {
                     res = sift_cache_cx_bytes(m.cx) as u64;
@@ -189,12 +183,14 @@ fn mode_spill_res(ga: *mut sift_abi::PgNode) -> Result<(), SiftError> {
         let tbl = (*m).tbl;
         (osa_mode_spill_run(tbl.cast(), (&raw mut ctx).cast(), mode_cb))?;
         mode_free_res(m);
-        let mut clr = ca::GenInfo::default();
-        clr.oid0 = 8;
-        clr.index0 = 2;
-        clr.arg0 = ga;
-        clr.arg1 = ptr::null_mut();
-        clr.execute()
+        ca::GenInfo {
+            oid0: 8,
+            index0: 2,
+            arg0: ga,
+            arg1: ptr::null_mut(),
+            ..Default::default()
+        }
+        .execute()
     }
 }
 pub fn mode_take_count_res(
@@ -339,10 +335,12 @@ pub unsafe extern "C" fn agg_osa_hold(
                 if !info.arg1.is_null() {
                     mode_spill_res(ga.cast())?;
                 }
-                let mut ea = ca::Each::default();
-                ea.arg0 = ga.cast();
-                ea.arg1 = h.cast();
-                ea.execute()
+                ca::Each {
+                    arg0: ga.cast(),
+                    arg1: h.cast(),
+                    ..Default::default()
+                }
+                .execute()
             })();
             sift_r3_mcxt_switch(old);
             res
@@ -367,7 +365,7 @@ pub unsafe fn agg_osa_put(
         }
         sift_pg_base::c::buffile_seek(h.pairs, file, off, 0)?;
         let mut npairs = 0u32;
-        sift_pg_base::req!(ca::GroupUpdate; oid0: 15, index0: 2, arg0: buf.cast(), arg1: (&raw const npairs).cast_mut().cast(), oid1: 4).execute()?;
+        crate::plan::node::direct::hbytes_put_raw(buf.cast(), (&raw const npairs).cast(), 4)?;
         loop {
             sift_pg_base::pg::check_interrupts()?;
             let mut count = 0i64;
@@ -382,9 +380,9 @@ pub unsafe fn agg_osa_put(
             ] {
                 crate::plan::node::hbytes_put(buf.cast(), ptr_v.cast(), sz)?;
             }
-            let ra = sift_pg_base::req!(ca::GroupUpdate; oid0: 15, index0: 3, arg0: buf.cast(), value0: u64::from(len)).run()?;
+            let room = crate::plan::node::direct::hbytes_room_raw(buf.cast(), u64::from(len))?;
             {
-                sift_pg_base::c::buffile_read_exact(h.pairs, ra.arg2.cast::<u8>(), len as usize)?;
+                sift_pg_base::c::buffile_read_exact(h.pairs, room.cast::<u8>(), len as usize)?;
                 (*buf).len += len as usize;
             }
             npairs += 1;
@@ -478,12 +476,14 @@ pub unsafe extern "C" fn agg_osa_release(ga: *mut sift_abi::handles::AggGenAgg) 
             owned_drop(own);
             sift_host_buffile_close(pairs);
             sift_r3_mcxt_delete(cx);
-            let mut sh = ca::GenInfo::default();
-            sh.oid0 = 8;
-            sh.index0 = 3;
-            sh.arg0 = ga.cast();
-            sh.arg1 = ptr::null_mut();
-            sh.execute()
+            ca::GenInfo {
+                oid0: 8,
+                index0: 3,
+                arg0: ga.cast(),
+                arg1: ptr::null_mut(),
+                ..Default::default()
+            }
+            .execute()
         });
     }
 }

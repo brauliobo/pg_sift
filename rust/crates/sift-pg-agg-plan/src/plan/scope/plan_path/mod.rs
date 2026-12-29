@@ -267,8 +267,8 @@ fn compile_walk(n: *mut sift_abi::PgNode, p: *mut CScopePlan) -> Result<bool, Si
             return Ok(true);
         }
         let kids = cat::walk_expr_children((n) as usize as u64)?;
-        for i in 0..list_len(kids)? {
-            if compile_walk(list_nth(kids, i)? as usize as *mut sift_abi::PgNode, p)? {
+        for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+            if compile_walk(item as usize as *mut sift_abi::PgNode, p)? {
                 return Ok(true);
             }
         }
@@ -627,8 +627,8 @@ fn topk_fetch_key(p: *mut CScopePlan) -> Result<bool, SiftError> {
     let fnn = scope_pg::relation_paths(pl.fact.cast())?.2;
     let ixs = scope_pg::relation_size(pl.fact.cast())?[2];
     let irel_oid = tail::relation_info(pl.irel.cast())?[0];
-    for i in 0..list_len(ixs)? {
-        let ix = list_nth(ixs, i)? as usize as *mut sift_abi::PgNode;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
+        let ix = item as usize as *mut sift_abi::PgNode;
         let info = nodes::indexoptinfo_indexoid_fields(ix)?;
         let fl = info.2;
         let nkey = ((fl >> 8) & 0xFFFF) as u16;

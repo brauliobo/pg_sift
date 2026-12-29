@@ -63,9 +63,7 @@ fn walk_subroot(w: &mut TablesampleWalk, plan_id: i32) -> Result<bool, SiftError
     let sub = list_nth(w.subroots.cast(), plan_id - 1)?;
     let prev = w.inits;
     w.inits = sub.cast();
-    let mut pr = requests::PlannerInfo::default();
-    pr.arg0 = sub;
-    let parse = pr.execute()?.arg0;
+    let parse = crate::plan::unnest::host::planner_info(sub)?.arg0;
     let _ = run_tablesample_walk(parse, w)?;
     w.inits = prev;
     Ok(w.found)
@@ -104,10 +102,12 @@ unsafe extern "C" fn tablesample_walk_cb(
                 if walk_subroot(w, ni.i32s[2])? {
                     return Ok(true);
                 }
-                let mut wr = requests::Walk::default();
-                wr.arg0 = n.cast();
-                wr.arg1 = (tablesample_walk_cb as *mut u8).cast();
-                wr.arg2 = ctx.cast();
+                let wr = requests::Walk {
+                    arg0: n.cast(),
+                    arg1: (tablesample_walk_cb as *mut u8).cast(),
+                    arg2: ctx.cast(),
+                    ..Default::default()
+                };
                 return Ok(wr.execute()?.u64s[0] != 0);
             }
             if ni.tag == TAG_PARAM {
@@ -119,10 +119,12 @@ unsafe extern "C" fn tablesample_walk_cb(
                 }
                 return Ok(false);
             }
-            let mut wr = requests::Walk::default();
-            wr.arg0 = n.cast();
-            wr.arg1 = (tablesample_walk_cb as *mut u8).cast();
-            wr.arg2 = ctx.cast();
+            let wr = requests::Walk {
+                arg0: n.cast(),
+                arg1: (tablesample_walk_cb as *mut u8).cast(),
+                arg2: ctx.cast(),
+                ..Default::default()
+            };
             Ok(wr.execute()?.u64s[0] != 0)
         })();
         res.unwrap_or_else(|e| {
@@ -348,8 +350,8 @@ fn clause_null_on_rel(expr: *const sift_abi::PgNode, lk_rti: u32) -> Result<bool
         if !strict {
             return Ok(false);
         }
-        for i in 0..list_len(ni.ptrs[0].cast())? {
-            if clause_null_on_rel(list_nth(ni.ptrs[0].cast(), i)?.cast(), lk_rti)? {
+        for item in crate::plan::unnest::host::list_ptrs(ni.ptrs[0].cast()) {
+            if clause_null_on_rel(item.cast(), lk_rti)? {
                 return Ok(true);
             }
         }
@@ -479,12 +481,15 @@ fn build_array_saop(
         )?)?)?
     };
     let te = crate::plan::host::pg::target_entry(target, 1, c"k".as_ptr().cast_mut().cast(), 0, 0)?;
-    let mut qr = requests::PlanAction::default();
-    qr.arg0 = lk_copy;
-    qr.arg1 = perms;
-    qr.arg2 = make_ands_explicit(quals.cast())?.cast();
-    qr.arg3 = list_make1(te)?;
-    let arr_q = qr.execute(54)?.arg0;
+    let arr_q = requests::PlanAction {
+        arg0: lk_copy,
+        arg1: perms,
+        arg2: make_ands_explicit(quals.cast())?.cast(),
+        arg3: list_make1(te)?,
+        ..Default::default()
+    }
+    .execute(54)?
+    .arg0;
     make_array_saop(e_var, eq_opno, inputcollid, arr_q.cast(), -1)
 }
 fn match_join_eq(
@@ -564,9 +569,9 @@ fn rel_use_walk(
         return Ok(());
     }
     let kids = node_children(n.cast())?;
-    for i in 0..list_len(kids.cast())? {
+    for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
         rel_use_walk(
-            list_nth(kids.cast(), i)?.cast(),
+            item.cast(),
             fn_rti,
             lk_rti,
             join_rti,
@@ -637,8 +642,7 @@ pub fn try_rewrite_join(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let mut lk_quals = ptr::null_mut();
     let mut elem_quals = ptr::null_mut();
     let mut eq_match: Option<(*mut sift_abi::PgNode, *mut sift_abi::PgNode, u32, u32)> = None;
-    for i in 0..list_len(all_quals.cast())? {
-        let c = list_nth(all_quals.cast(), i)?;
+    for c in crate::plan::unnest::host::list_ptrs(all_quals.cast()) {
         if crate::plan::host::pg::ast_sublink(c)? != 0 {
             return Ok(false);
         }
@@ -682,8 +686,8 @@ pub fn try_rewrite_join(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     };
     if jtype == JOIN_LEFT {
         let mut strict = false;
-        for i in 0..list_len(where_quals.cast())? {
-            strict |= clause_rejects_null_rel(list_nth(where_quals.cast(), i)?.cast(), lk_rti)?;
+        for item in crate::plan::unnest::host::list_ptrs(where_quals.cast()) {
+            strict |= clause_rejects_null_rel(item.cast(), lk_rti)?;
         }
         if !strict {
             return Ok(false);

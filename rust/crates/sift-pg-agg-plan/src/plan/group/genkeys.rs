@@ -300,8 +300,12 @@ pub fn genkeys_new_res(
             .run()?;
             gk.typlen[i] = tc.index0 as i16;
             gk.typbyval[i] = tc.flag2;
-            let ma = sift_pg_base::req!(ca::Allocate; oid0: 1, arg0: cx.cast(), value0: (SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD) as u64, value1: SIFT_VEC_ALIGN as u64).run()?;
-            gk.codes[i] = ma.arg1.cast::<i64>();
+            gk.codes[i] = crate::plan::node::direct::alloc_aligned(
+                cx.cast(),
+                SIFT_VEC_LEN * size_of::<i64>() + SIFT_VEC_PAD,
+                SIFT_VEC_ALIGN,
+            )?
+            .cast::<i64>();
             gk.key_cols[i].typid = INT8OID;
             gk.key_cols[i].scale = 0;
             gk.key_cols[i].collid = 0;

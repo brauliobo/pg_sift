@@ -126,8 +126,8 @@ pub(crate) fn out_has_summary_path_impl(out: *const sift_abi::PgNode) -> Result<
     if cur != out.cast_mut() {
         let pl = scope_pg::relation_paths(out.cast_mut())?.1;
         let mut has_scope = false;
-        for i in 0..list_len(pl)? {
-            if (nodes::path_startup_cost_fields(list_nth(pl, i)?)?.3 & 4) != 0 {
+        for item in crate::plan::scope::pg_leaf::list_ptrs(pl) {
+            if (nodes::path_startup_cost_fields(item)?.3 & 4) != 0 {
                 has_scope = true;
                 break;
             }
@@ -491,8 +491,8 @@ pub fn add_path_parts(
             cpriv,
             tail::plan_cost_op((&raw mut prune).cast(), 2, core::ptr::null_mut(), 0, 0, 0)?.0,
         )?;
-        for i in 0..list_len(cpaths)? {
-            let ch2 = nodes::path_startup_cost_fields(list_nth(cpaths, i)?)?.3;
+        for item in crate::plan::scope::pg_leaf::list_ptrs(cpaths) {
+            let ch2 = nodes::path_startup_cost_fields(item)?.3;
             psafe &= (ch2 & 1) != 0 && (ch2 & 2) != 0;
         }
         let _ = cat::set_path_startup_cost_fields(
@@ -584,8 +584,8 @@ pub unsafe extern "C" fn sift_rs_scope_plan_path(
                 methods.cast(),
                 u64::from((bp2.3 & 1) != 0),
             )?;
-            for i in 0..list_len(scopes)? {
-                let ints = list_nth(list_nth(scopes, i)?, 0)?;
+            for item in crate::plan::scope::pg_leaf::list_ptrs(scopes) {
+                let ints = list_nth(item, 0)?;
                 let r0 = list_nth_int(ints, 0)? as u32;
                 let fidx = list_nth_int(ints, 32)? as u32;
                 let sum = list_nth_int(ints, 34)? as u32;

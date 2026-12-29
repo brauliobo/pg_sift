@@ -20,10 +20,9 @@ use crate::plan::unnest::host::{
     UNNEST_TAG_VAR as TAG_VAR, UNNEST_TAG_WINDOWFUNC as TAG_WINDOWFUNC, requests,
 };
 use crate::plan::unnest::host::{
-    bms_is_member, bms_next_member, bms_overlap, cb_finish, check_stack_and_interrupts,
-    expr_collation, expr_typmod, get_tle_by_resno, lappend, list_len, list_make2, list_nth,
-    make_ands_explicit, make_bool_const, make_var, mutator_recurse, node_inspect, pg_copy,
-    pg_equal,
+    bms_is_member, bms_members, bms_overlap, cb_finish, check_stack_and_interrupts, expr_collation,
+    expr_typmod, get_tle_by_resno, lappend, list_len, list_make2, list_nth, make_ands_explicit,
+    make_bool_const, make_var, mutator_recurse, node_inspect, pg_copy, pg_equal,
 };
 use crate::plan::unnest::host_plan::{agg_key_unique_on, agg_plan_view, pgexpr_vars};
 use crate::plan::unnest::jsonb_seed::unnest_column_inner;
@@ -48,21 +47,14 @@ fn semi_chained_key_rel(
     root: *mut sift_abi::HostPlannerInfo,
     relids: *const sift_abi::PgBitmapset,
 ) -> Result<u32, SiftError> {
-    let mut pr = requests::PlannerInfo::default();
-    pr.arg0 = root.cast();
-    let pinfo = pr.execute()?;
+    let pinfo = crate::plan::unnest::host::planner_info(root.cast())?;
     if bms_overlap(relids.cast(), pinfo.arg4.cast())? {
         return Ok(0);
     }
     let join_info = pinfo.arg5;
     let nji = list_len(join_info.cast())?;
     let mut krelid = 0u32;
-    let mut r = -1i32;
-    loop {
-        r = bms_next_member(relids.cast(), r)?;
-        if r < 0 {
-            break;
-        }
+    for r in bms_members(relids.cast()) {
         let mut semi = false;
         for i in 0..nji {
             let sj = node_inspect(list_nth(join_info.cast(), i)?)?;
@@ -104,9 +96,7 @@ fn test_dim_cte_source(
     if source.is_null() {
         return Ok(ptr::null_mut());
     }
-    let mut pr = requests::PlannerInfo::default();
-    pr.arg0 = source.cast();
-    let parse = pr.execute()?.arg0;
+    let parse = crate::plan::unnest::host::planner_info(source.cast())?.arg0;
     if parse.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -150,9 +140,7 @@ unsafe fn test_dim_outer_ok(
             return Ok(false);
         }
         let drel = list_nth((*pv.dim_rels).cast(), md)?;
-        let mut dr = requests::RelationPaths::default();
-        dr.arg0 = drel;
-        let di = dr.execute()?;
+        let di = crate::plan::unnest::host::rel_paths(drel)?;
         let drel_relid = di.i32s[0] as u32;
         let mut source: *mut sift_abi::HostPlannerInfo = ptr::null_mut();
         let (brel, krelid) = if drel_relid != 0 {
@@ -166,9 +154,7 @@ unsafe fn test_dim_outer_ok(
                 if source.is_null() {
                     return Ok(false);
                 }
-                let mut spr = requests::PlannerInfo::default();
-                spr.arg0 = source.cast();
-                let sparse = spr.execute()?.arg0;
+                let sparse = crate::plan::unnest::host::planner_info(source.cast())?.arg0;
                 let sjt = node_inspect(node_inspect(sparse)?.ptrs[0].cast_const().cast())?;
                 let kr = cte_semi_key_rtr(list_nth(sjt.ptrs[0].cast(), 0)?.cast())?;
                 let mut br = requests::PlannerRelation::default();
@@ -235,9 +221,7 @@ unsafe fn test_dim_outer_ok(
             }
             let mut attno = mxd.kcol[k] as i32;
             if !source.is_null() {
-                let mut spr = requests::PlannerInfo::default();
-                spr.arg0 = source.cast();
-                let sparse = spr.execute()?.arg0;
+                let sparse = crate::plan::unnest::host::planner_info(source.cast())?.arg0;
                 let tl = node_inspect(sparse)?.ptrs[2];
                 let te = node_inspect(get_tle_by_resno(tl.cast(), attno)?.cast())?;
                 let vn = node_inspect(te.ptrs[0].cast_const().cast())?;
@@ -300,21 +284,23 @@ unsafe fn res_col(c: &mut TestResCtx, n: *mut sift_abi::PgNode) -> Result<c_int,
             return Ok(-1);
         }
         let pv = agg_plan_view(c.p.cast());
-        let mut fr = requests::RelationPaths::default();
-        fr.arg0 = *pv.rel;
-        let fact_id = fr.execute()?.i32s[0] as u32;
+        let fact_id = crate::plan::unnest::host::rel_paths(*pv.rel)?.i32s[0] as u32;
         if varno == fact_id {
-            let mut r1 = requests::PlanAction::default();
-            r1.arg0 = c.p;
-            r1.arg1 = n.cast();
-            r1.arg2 = (&raw mut col).cast();
+            let mut r1 = requests::PlanAction {
+                arg0: c.p,
+                arg1: n.cast(),
+                arg2: (&raw mut col).cast(),
+                ..Default::default()
+            };
             r1.i32s[0] = 1;
             let ok1 = r1.execute(26)?.u64s[0] != 0;
             let ok2 = if !ok1 {
-                let mut r2 = requests::PlanAction::default();
-                r2.arg0 = c.p;
-                r2.arg1 = n.cast();
-                r2.arg2 = (&raw mut col).cast();
+                let r2 = requests::PlanAction {
+                    arg0: c.p,
+                    arg1: n.cast(),
+                    arg2: (&raw mut col).cast(),
+                    ..Default::default()
+                };
                 r2.execute(27)?.u64s[0] != 0
             } else {
                 true
@@ -330,11 +316,15 @@ unsafe fn res_col(c: &mut TestResCtx, n: *mut sift_abi::PgNode) -> Result<c_int,
                 return Ok(-1);
             }
         } else {
-            let mut sr = requests::PlanAction::default();
-            sr.arg0 = c.p;
-            sr.arg1 = n.cast();
-            sr.arg2 = (&raw mut col).cast();
-            let star_ok = sr.execute(28)?.u64s[0] != 0;
+            let star_ok = requests::PlanAction {
+                arg0: c.p,
+                arg1: n.cast(),
+                arg2: (&raw mut col).cast(),
+                ..Default::default()
+            }
+            .execute(28)?
+            .u64s[0]
+                != 0;
             let td = &*c.td;
             let dim_ok = col.src != SAGG_SRC_DIM
                 || (col.dim >= td.dim && col.dim < td.dim + td.ndims)
@@ -372,9 +362,11 @@ unsafe extern "C" fn res_mutator_cb(
             let ni = node_inspect(n.cast())?;
             let pv = agg_plan_view(c.p.cast());
             if ni.tag == TAG_PHV {
-                let mut pr = requests::PlanAction::default();
-                pr.arg0 = (*pv.root).cast();
-                pr.arg1 = n.cast();
+                let pr = requests::PlanAction {
+                    arg0: (*pv.root).cast(),
+                    arg1: n.cast(),
+                    ..Default::default()
+                };
                 if pr.execute(37)?.u64s[0] != 0 {
                     return run_res_mutator(ni.ptrs[0].cast(), c);
                 }
@@ -389,10 +381,13 @@ unsafe extern "C" fn res_mutator_cb(
                 return Ok(n.cast());
             }
             if ni.tag == TAG_NULLTEST && ni.i32s[1] == 0 {
-                let mut dr = requests::PlanTarget::default();
-                dr.arg0 = c.p;
-                dr.arg1 = ni.ptrs[0].cast();
-                let pres = dr.execute(40)?.arg0;
+                let pres = requests::PlanTarget {
+                    arg0: c.p,
+                    arg1: ni.ptrs[0].cast(),
+                    ..Default::default()
+                }
+                .execute(40)?
+                .arg0;
                 if !pres.is_null() {
                     let nt = pg_copy(n.cast())?;
                     let mut sr = requests::EditNode::default();
@@ -514,8 +509,8 @@ unsafe fn test_dim_keys_ok(
                 if !vok {
                     return Ok(false);
                 }
-                for vi in 0..list_len(vars.cast())? {
-                    let vn = node_inspect(list_nth(vars.cast(), vi)?)?;
+                for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
+                    let vn = node_inspect(item)?;
                     if vn.i32s[1] < 1 || vn.i32s[1] > x.nrcol {
                         return Ok(false);
                     }
@@ -552,12 +547,15 @@ unsafe fn compile_test_clauses(
     unsafe {
         let ordered = quals_in_order_inner(*pv.root, rinfos.cast())?;
         let mut clauses = ptr::null_mut();
-        for i in 0..list_len(ordered.cast())? {
-            let ri = node_inspect(list_nth(ordered.cast(), i)?)?;
-            let mut jr = requests::PlanAction::default();
-            jr.arg0 = p.cast();
-            jr.arg1 = ri.ptrs[0].cast();
-            let jc = jr.execute(29)?.arg0;
+        for item in crate::plan::unnest::host::list_ptrs(ordered.cast()) {
+            let ri = node_inspect(item)?;
+            let jc = requests::PlanAction {
+                arg0: p.cast(),
+                arg1: ri.ptrs[0].cast(),
+                ..Default::default()
+            }
+            .execute(29)?
+            .arg0;
             let e = run_res_mutator(jc, &mut ctx)?;
             if !ctx.ok {
                 return Ok(ptr::null_mut());

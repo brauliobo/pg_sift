@@ -20,8 +20,8 @@ use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
     bms_add, bms_copy, bms_count, bms_del, bms_free, bms_intersect, bms_is_empty, bms_is_member,
-    bms_is_subset, bms_next, bms_overlap, bms_singleton, bms_singleton_member, collect_rtis,
-    copy_obj, expr_eq, expr_type_mod_coll, extract_plain_var_op2, guc_snapshot, lappend, list_len,
+    bms_is_subset, bms_overlap, bms_singleton, bms_singleton_member, collect_rtis, copy_obj,
+    expr_eq, expr_type_mod_coll, extract_plain_var_op2, guc_snapshot, lappend, list_len,
     list_make1, list_member_oid, list_nth, make_text_const_cstr, rel_at, rte_fetch, scope_pg_call,
     strip_relabel, tag, u2p,
 };
@@ -62,8 +62,8 @@ fn map_val_var_bad(n: u64, map_relid: u32) -> Result<bool, SiftError> {
         return Ok(v0[0] as u32 == map_relid && v0[2] == 0 && v0[1] as i16 != 1);
     }
     let kids = cat::walk_expr_children(n)?;
-    for i in 0..list_len(kids)? {
-        if map_val_var_bad(list_nth(kids, i)?, map_relid)? {
+    for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+        if map_val_var_bad(item, map_relid)? {
             return Ok(true);
         }
     }
@@ -71,8 +71,8 @@ fn map_val_var_bad(n: u64, map_relid: u32) -> Result<bool, SiftError> {
 }
 fn lookup_unique_covered(lrel: *mut PgNode, lr: &CScopeLookupRel) -> Result<bool, SiftError> {
     let ixs = scope_pg::relation_size(lrel)?[2];
-    for i in 0..list_len(ixs)? {
-        let ix = list_nth(ixs, i)? as usize as *mut PgNode;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
+        let ix = item as usize as *mut PgNode;
         let info = nodes::indexoptinfo_indexoid_fields(ix)?;
         let fl = info.2;
         let nkey = ((fl >> 8) & 0xFFFF) as u16 as i32;
@@ -240,8 +240,8 @@ fn extract_ec_key(
     };
     let mems = scope_pg::equivalence(ec, 1)?[1];
     let (mut dv, mut rv) = (0u64, 0u64);
-    for i in 0..list_len(mems)? {
-        let em = scope_pg::equivalence(list_nth(mems, i)?, 3)?;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(mems) {
+        let em = scope_pg::equivalence(item, 3)?;
         if (em[1] & 3) != 0 {
             continue;
         }
@@ -290,8 +290,8 @@ fn rel_joininfo_subset(
 ) -> Result<bool, SiftError> {
     let all_base = scope_pg::planner_query(root)?.1;
     let ji = scope_pg::relation_shape(rel)?.2;
-    for i in 0..list_len(ji)? {
-        let req0 = nodes::restrict_info_fields(list_nth(ji, i)?)?.2;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(ji) {
+        let req0 = nodes::restrict_info_fields(item)?.2;
         let req = bms_intersect(req0, all_base)?;
         let ok = bms_is_subset(req, allowed)?;
         bms_free(req)?;
@@ -325,8 +325,8 @@ fn add_lookup_rel(
     {
         return Ok(false);
     }
-    for i in 0..list_len(l0.1)? {
-        let ri = nodes::restrict_info_fields(list_nth(l0.1, i)?)?;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(l0.1) {
+        let ri = nodes::restrict_info_fields(item)?;
         if ri.1 != 0
             || nodes::node_alone(ri.0)? == 0
             || nodes::planned_dim_may_raise(root.cast(), ri.0)? != 0
@@ -363,8 +363,7 @@ fn add_lookup_rel(
         } else {
             0
         };
-        for i in 0..list_len(ecs)? {
-            let ec = list_nth(ecs, i)?;
+        for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
             let e0 = scope_pg::equivalence(ec, 0)?;
             let mut ec_base = bms_del(bms_intersect(e0[2], all_base)?, l_id as i32)?;
             if !map_rel.is_null() {
@@ -381,8 +380,8 @@ fn add_lookup_rel(
         if l3.2 == 0 {
             return Ok(false);
         }
-        for i in 0..list_len(l3.2)? {
-            if !extract_left_key(p, lrel, map_rel, ojrelid, list_nth(l3.2, i)?, &mut lr)? {
+        for item in crate::plan::scope::pg_leaf::list_ptrs(l3.2) {
+            if !extract_left_key(p, lrel, map_rel, ojrelid, item, &mut lr)? {
                 return Ok(false);
             }
         }
@@ -390,8 +389,7 @@ fn add_lookup_rel(
         if l3.2 != 0 {
             return Ok(false);
         }
-        for i in 0..list_len(ecs)? {
-            let ec = list_nth(ecs, i)?;
+        for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
             let e_relids = scope_pg::equivalence(ec, 0)?[2];
             if bms_is_member(l_id as i32, e_relids)?
                 && bms_count(e_relids)? > 1
@@ -434,8 +432,7 @@ fn lookup_map_isolated(
     }
     let all_base = scope_pg::planner_query(root)?.1;
     let ecs = scope_pg::planner_join_info(root)?.0;
-    for i in 0..list_len(ecs)? {
-        let ec = list_nth(ecs, i)?;
+    for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
         let e0 = scope_pg::equivalence(ec, 0)?;
         if !bms_is_member(mid as i32, e0[2])? {
             continue;
@@ -458,8 +455,8 @@ fn lookup_map_isolated(
         }
     }
     let m_ji = scope_pg::relation_shape(map_rel)?.2;
-    for i in 0..list_len(m_ji)? {
-        let ri = nodes::restrict_info_fields(list_nth(m_ji, i)?)?;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(m_ji) {
+        let ri = nodes::restrict_info_fields(item)?;
         let req = bms_del(bms_intersect(ri.2, all_base)?, mid as i32)?;
         let ok = bms_is_subset(req, allowed)? && !map_val_var_bad(ri.0, mid)?;
         bms_free(req)?;
@@ -467,21 +464,20 @@ fn lookup_map_isolated(
             return finish(false);
         }
     }
-    let mut r = bms_next(all_rels, -1)?;
-    while r >= 0 {
+    for r in crate::plan::scope::pg_leaf::bms_members(all_rels) {
         let other = rel_at(root, r)?;
         if !other.is_null() && other != map_rel {
             let obr = scope_pg::relation_base(other)?.1;
-            for i in 0..list_len(obr)? {
-                let cl = nodes::restrict_info_fields(list_nth(obr, i)?)?.0;
+            for item in crate::plan::scope::pg_leaf::list_ptrs(obr) {
+                let cl = nodes::restrict_info_fields(item)?.0;
                 if mentions_rel(cl, mid)? {
                     return finish(false);
                 }
             }
             if !bms_is_member(r, lookup_relids)? {
                 let oji = scope_pg::relation_shape(other)?.2;
-                for i in 0..list_len(oji)? {
-                    let ri = nodes::restrict_info_fields(list_nth(oji, i)?)?;
+                for item in crate::plan::scope::pg_leaf::list_ptrs(oji) {
+                    let ri = nodes::restrict_info_fields(item)?;
                     if mentions_rel(ri.0, mid)?
                         && (!bms_overlap(ri.2, lookup_relids)? || map_val_var_bad(ri.0, mid)?)
                     {
@@ -490,7 +486,6 @@ fn lookup_map_isolated(
                 }
             }
         }
-        r = bms_next(all_rels, r)?;
     }
     finish(true)
 }
@@ -542,8 +537,7 @@ pub fn lookup_setup(
         let (mut map_rel, mut period_rel): (*mut PgNode, *mut PgNode) =
             (ptr::null_mut(), ptr::null_mut());
         rtis_out.clear();
-        let mut r = bms_next(rels, -1)?;
-        while r >= 0 {
+        for r in crate::plan::scope::pg_leaf::bms_members(rels) {
             let rel = rel_at(root.cast(), r)?;
             if sift_agg_scope_map_rel_fn(
                 root,
@@ -565,7 +559,6 @@ pub fn lookup_setup(
             } else {
                 rtis_out.push(r);
             }
-            r = bms_next(rels, r)?;
         }
         let jlen = scope_pg::join_summary(root.cast())?[0] as i32;
         if rtis_out.len() < 3 || jlen >= rtis_out.len() as i32 + i32::from(folded != 0) {
@@ -753,8 +746,8 @@ fn add_lookup_out_walk(p: *mut CScopePlan, n: u64, ok: &mut bool) -> Result<(), 
         return Ok(());
     }
     let kids = cat::walk_expr_children(n)?;
-    for i in 0..list_len(kids)? {
-        add_lookup_out_walk(p, list_nth(kids, i)?, ok)?;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+        add_lookup_out_walk(p, item, ok)?;
     }
     Ok(())
 }
@@ -836,8 +829,8 @@ pub fn lookup_build_path(p: *mut CScopePlan, k: i32) -> Result<*mut PgNode, Sift
     } else {
         0
     };
-    for i in 0..list_len(out_exprs)? {
-        let mut pe = strip_nullingrels(list_nth(out_exprs, i)?)?;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(out_exprs) {
+        let mut pe = strip_nullingrels(item)?;
         if !pl.map_rel.is_null() && mk_idx >= 0 && mentions_rel(pe, m_id)? {
             let mk = &lr.keys[mk_idx as usize];
             let dv = make_lookup_key_var(l_id, mk)?;

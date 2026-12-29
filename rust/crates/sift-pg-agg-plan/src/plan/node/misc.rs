@@ -40,13 +40,7 @@ const BUILTIN_ALWAYS_RAISES: u8 = 2;
 pub use sift_pg_agg_abi::stream_exec::CSiftAggFifo;
 
 pub unsafe extern "C" fn sift_agg_fifo_open(f: *mut CSiftAggFifo, query_cx: *mut HostMemCtx) {
-    rs_void(|| {
-        let mut a = ca::TupleStore::default();
-        a.oid0 = 0;
-        a.arg0 = f.cast();
-        a.arg1 = query_cx.cast();
-        a.execute()
-    });
+    rs_void(|| super::direct::fifo_init(f.cast(), query_cx.cast()));
 }
 
 pub unsafe extern "C" fn sift_agg_fifo_put(
@@ -59,7 +53,12 @@ pub unsafe extern "C" fn sift_agg_fifo_put(
         rs_void(|| {
             // SAFETY: caller guarantees `f` is valid.
             let (store, row_cx) = ((*f).store, (*f).row_cx);
-            sift_pg_base::req!(ca::TupleStore; oid0: 1, index0: 0, arg0: store.cast(), arg1: desc.cast(), arg2: values.cast_mut().cast(), arg3: isnull.cast_mut().cast()).execute()?;
+            super::direct::tuplestore_put(
+                store.cast(),
+                desc.cast(),
+                values.cast_mut().cast(),
+                isnull.cast_mut().cast(),
+            )?;
             sift_r3_mcxt_reset(row_cx);
             Ok(())
         });
@@ -70,23 +69,11 @@ pub unsafe extern "C" fn sift_agg_fifo_get(f: *mut CSiftAggFifo, slot: *mut c_vo
     unsafe {
         rs_out(|| {
             let store = (*f).store;
-            let mc = ca::TupleStore {
-                oid0: 1,
-                index0: 4,
-                arg0: store.cast(),
-                ..Default::default()
-            }
-            .run()?;
-            let old = sift_r3_mcxt_switch(mc.arg1.cast::<HostMemCtx>());
-            let mut a = ca::TupleStore::default();
-            a.oid0 = 1;
-            a.index0 = 1;
-            a.arg0 = store.cast();
-            a.arg1 = slot.cast();
-            let res = a.execute();
+            let cx = super::direct::chunk_cx(store.cast());
+            let old = sift_r3_mcxt_switch(cx.cast::<HostMemCtx>());
+            let res = super::direct::tuplestore_get(store.cast(), slot.cast());
             sift_r3_mcxt_switch(old);
-            res?;
-            if a.flag0 {
+            if res? {
                 return Ok(slot);
             }
             snapshot::clear_store(store.cast())?;
@@ -96,13 +83,7 @@ pub unsafe extern "C" fn sift_agg_fifo_get(f: *mut CSiftAggFifo, slot: *mut c_vo
 }
 
 pub unsafe extern "C" fn sift_agg_fifo_clear(f: *mut CSiftAggFifo) {
-    rs_void(|| {
-        let mut a = ca::TupleStore::default();
-        a.oid0 = 1;
-        a.index0 = 2;
-        a.arg0 = unsafe { (*f).store.cast() };
-        a.execute()
-    });
+    rs_void(|| super::direct::tuplestore_clear_store(unsafe { (*f).store.cast() }));
 }
 
 pub unsafe fn sift_agg_fifo_close(f: *mut CSiftAggFifo) {
@@ -133,11 +114,13 @@ pub unsafe extern "C" fn sift_agg_lateral_register(
     plan: *mut c_void,
 ) {
     rs_void(|| {
-        let mut a = ca::Register::default();
-        a.arg0 = root.cast();
-        a.arg1 = dim.cast();
-        a.arg2 = plan.cast();
-        a.execute()
+        ca::Register {
+            arg0: root.cast(),
+            arg1: dim.cast(),
+            arg2: plan.cast(),
+            ..Default::default()
+        }
+        .execute()
     });
 }
 
@@ -160,8 +143,7 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(
         let p1 = snapshot::plan_details(plan)?;
         let orig_tlist = p1.keys;
         let mut out_tlist = ptr::null_mut();
-        for i in 0..pg_list_len(orig_tlist.cast())? {
-            let te = pg_list_nth(orig_tlist.cast(), i)?;
+        for te in crate::plan::node::pg_list_ptrs(orig_tlist.cast()) {
             let expr = pg_fields::target_expr(te as *const _).cast::<c_void>();
             let new_expr = if pg_fields::tag(expr as *const _) == 13 {
                 // WindowFunc -> Aggref via op 25
@@ -196,11 +178,13 @@ pub unsafe extern "C" fn sift_agg_window_finish_tlist(
                 .run()?;
             out_tlist = pg_lappend(out_tlist, fc.targets)?.cast();
         }
-        let mut set = ca::Custom::default();
-        set.flag0 = true;
-        set.state = plan;
-        set.rewritten = out_tlist.cast();
-        set.execute()
+        ca::Custom {
+            flag0: true,
+            state: plan,
+            rewritten: out_tlist.cast(),
+            ..Default::default()
+        }
+        .execute()
     });
 }
 
@@ -247,14 +231,7 @@ pub fn exec_begin_res(
     for i in 0..nitems {
         let item = pg_list_nth(spec.pgexpr.cast(), i)?;
         let e0 = pg_list_nth(item.cast(), 0)?;
-        let ex = ca::TupleStore {
-            oid0: 4,
-            index0: 1,
-            arg0: e0,
-            ..Default::default()
-        }
-        .run()?;
-        if ex.flag0 {
+        if super::direct::pgexpr_exec(e0)? {
             let oa = sift_pg_base::req!(ca::Expression; arg0: spec_ptr.cast(), arg1: cx, arg2: ps, index0: i as i32).run()?;
             unsafe { *items.add(i) = oa.arg3 };
         }
@@ -265,14 +242,7 @@ pub fn exec_begin_res(
         let mut joined: *mut *mut sift_abi::PgNode = ptr::null_mut();
         for i in 0..nj {
             let e = pg_list_nth(jexpr.cast(), i)?;
-            let ex = ca::TupleStore {
-                oid0: 4,
-                index0: 1,
-                arg0: e,
-                ..Default::default()
-            }
-            .run()?;
-            if ex.flag0 {
+            if super::direct::pgexpr_exec(e)? {
                 if joined.is_null() {
                     joined =
                         pg_alloc_cx(cx.cast(), nj * size_of::<*mut sift_abi::PgNode>(), 8, true)?
@@ -433,12 +403,8 @@ fn builtin_fid_raises_core(
         if vol_bad {
             return Ok(true);
         }
-        if unplanned {
-            let ua =
-                sift_pg_base::req!(ca::UserFunction; index0: 0, oid1: fid, arg0: args).run()?;
-            if ua.flag0 {
-                return Ok(true);
-            }
+        if unplanned && crate::ile::call_raises_ops::unplanned_const_call_impl(fid, args)? {
+            return Ok(true);
         }
     }
     let mut planned_const = !unfolded
@@ -449,8 +415,8 @@ fn builtin_fid_raises_core(
         && result != RECORDOID
         && e.prorettype != RECORDOID;
     if planned_const {
-        for i in 0..pg_list_len(args.cast())? {
-            if pg_fields::tag((pg_list_nth(args.cast(), i)?) as *const _) != 2 {
+        for item in crate::plan::node::pg_list_ptrs(args.cast()) {
+            if pg_fields::tag((item) as *const _) != 2 {
                 planned_const = false;
                 break;
             }
@@ -460,14 +426,12 @@ fn builtin_fid_raises_core(
         return Ok(false);
     }
     if e.cls == BUILTIN_NEVER_RAISES {
-        let ra = sift_pg_base::req!(ca::UserFunction; index0: 1, oid1: result).run()?;
-        if ra.flag0 {
+        if crate::ile::call_raises_ops::type_user_range_impl(result)? {
             return Ok(true);
         }
-        for i in 0..pg_list_len(args.cast())? {
-            let t = native_ast::expr_type((pg_list_nth(args.cast(), i)?) as *const _)? as u32;
-            let ca = sift_pg_base::req!(ca::UserFunction; index0: 2, oid1: t).run()?;
-            if ca.flag0 {
+        for item in crate::plan::node::pg_list_ptrs(args.cast()) {
+            let t = native_ast::expr_type((item) as *const _)? as u32;
+            if crate::ile::call_raises_ops::type_user_compared_impl(t)? {
                 return Ok(true);
             }
         }

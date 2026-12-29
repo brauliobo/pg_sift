@@ -2,8 +2,8 @@ use crate::c::{sift_host_check_interrupts, sift_host_interrupt_pending, sift_hos
 use crate::hooks::sift_distinct_f64_bits;
 use crate::plan::abi::star::{
     CSiftStarRow, MAXIMUM_ALIGNOF, SIFT_STAR_NULL_KEY_HASH, SSC_F64, SSC_STR, maxalign,
-    star_dense_bits, star_dense_shape, star_mix64, star_pay_null, star_period,
-    star_preserves_dim, star_row_null_key, star_rows_equal,
+    star_dense_bits, star_dense_shape, star_mix64, star_pay_null, star_period, star_preserves_dim,
+    star_row_null_key, star_rows_equal,
 };
 use crate::plan::bridge::support::{host_alloc_in, host_free_ptr, host_realloc_ptr};
 use crate::plan::consts::{MAX_ALLOC_SIZE_WORD as MAX_ALLOC_SIZE, SSC_INT};

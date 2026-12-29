@@ -71,7 +71,9 @@ pub fn str_const_raw(
 pub fn str_const_datum(keep: *mut HostMemCtx, val: u64) -> Result<*const CSiftStrView, SiftError> {
     let mut text_data = core::ptr::null_mut();
     let mut text_len: u64 = Default::default();
-    call_host(|err| unsafe { vx::sift_vx_text(val, &raw mut text_data, &raw mut text_len, err) })?;
+    unsafe {
+        sift_pg_base::host_result!(vx::sift_vx_text(val, &raw mut text_data, &raw mut text_len))?;
+    }
     str_const_raw(keep, text_data.cast::<u8>().cast_const(), text_len as u32)
 }
 #[inline]
@@ -89,8 +91,8 @@ struct Literal {
 }
 fn inspect_literal(expr: *const sift_abi::PgNode, mode: i64) -> Result<Literal, SiftError> {
     let mut literal = Literal::default();
-    call_host(|err| unsafe {
-        vx::sift_vx_literal(
+    unsafe {
+        sift_pg_base::host_result!(vx::sift_vx_literal(
             expr.cast_mut(),
             mode,
             &raw mut literal.kind,
@@ -99,17 +101,18 @@ fn inspect_literal(expr: *const sift_abi::PgNode, mode: i64) -> Result<Literal, 
             &raw mut literal.found,
             (&raw mut literal.arg).cast(),
             (&raw mut literal.value).cast(),
-            err,
-        )
-    })?;
+        ))?;
+    }
     Ok(literal)
 }
 impl ConvCtx {
     fn node_base_type(&self, e: *const sift_abi::PgNode) -> Result<u32, SiftError> {
         let mut type_typid: u64 = Default::default();
-        call_host(|err| unsafe {
-            vx::sift_vx_type(e.cast_mut().cast(), &raw mut type_typid, err)
-        })?;
+        unsafe {
+            sift_pg_base::host_result!(
+                vx::sift_vx_type(e.cast_mut().cast(), &raw mut type_typid,)
+            )?;
+        }
         Ok(type_typid as u32)
     }
     fn pair_n(
@@ -174,16 +177,15 @@ impl ConvCtx {
         let mut collation_deterministic: bool = Default::default();
         let mut collation_ctype: bool = Default::default();
         let mut collation_ascii: bool = Default::default();
-        call_host(|err| unsafe {
-            vx::sift_vx_collation(
+        unsafe {
+            sift_pg_base::host_result!(vx::sift_vx_collation(
                 u64::from(collid),
                 &raw mut collation_binary,
                 &raw mut collation_deterministic,
                 &raw mut collation_ctype,
                 &raw mut collation_ascii,
-                err,
-            )
-        })?;
+            ))?;
+        }
         let det = collid == 0 || collation_deterministic;
         let c_ctype = collid == 0 || collation_ctype;
         let ascii_lower = collation_ascii;
@@ -196,17 +198,16 @@ impl ConvCtx {
             host_alloc_in(self.keep, size_of::<CSiftVexprPat>(), 0, true)?.cast::<CSiftVexprPat>();
         let mut pattern_result = core::ptr::null_mut();
         let mut pattern_flags: i64 = Default::default();
-        call_host(|err| unsafe {
-            vx::sift_vx_pattern(
+        unsafe {
+            sift_pg_base::host_result!(vx::sift_vx_pattern(
                 self.keep.cast(),
                 p_ptr.cast_mut().cast(),
                 u64::from(pl),
                 ic,
                 &raw mut pattern_result,
                 &raw mut pattern_flags,
-                err,
-            )
-        })?;
+            ))?;
+        }
         let pr = unsafe { &mut *pat };
         pr.collid = collid;
         pr.is_regex = rx;
@@ -456,8 +457,8 @@ impl ConvCtx {
         let mut array_count: i64 = Default::default();
         let mut array_values = core::ptr::null_mut();
         let mut array_flags = core::ptr::null_mut();
-        call_host(|err| unsafe {
-            vx::sift_vx_array(
+        unsafe {
+            sift_pg_base::host_result!(vx::sift_vx_array(
                 sa_expr.cast_mut().cast(),
                 max_elems.min(max_by_alloc),
                 &raw mut array_isnull,
@@ -466,9 +467,8 @@ impl ConvCtx {
                 &raw mut array_count,
                 &raw mut array_values,
                 &raw mut array_flags,
-                err,
-            )
-        })?;
+            ))?;
+        }
         if array_large {
             return Ok(ptr::null_mut());
         }
@@ -490,21 +490,24 @@ impl ConvCtx {
             if is_null {
                 sr.has_null = true;
             } else if is_num && sr.kind != SPK_NUM {
-                call_host(|err| unsafe {
-                    vx::sift_vx_add(set.cast(), datum, i64::from(scale), err)
-                })?;
+                unsafe {
+                    sift_pg_base::host_result!(vx::sift_vx_add(
+                        set.cast(),
+                        datum,
+                        i64::from(scale),
+                    ))?;
+                }
             } else if is_num {
                 let mut numeric_copy_result: u64 = Default::default();
                 let mut numeric_copy_nan: bool = Default::default();
-                call_host(|err| unsafe {
-                    vx::sift_vx_numeric_copy(
+                unsafe {
+                    sift_pg_base::host_result!(vx::sift_vx_numeric_copy(
                         self.keep.cast(),
                         datum,
                         &raw mut numeric_copy_result,
                         &raw mut numeric_copy_nan,
-                        err,
-                    )
-                })?;
+                    ))?;
+                }
                 sr.has_nan |= numeric_copy_nan;
                 let idx = sr.n as usize;
                 sr.n += 1;

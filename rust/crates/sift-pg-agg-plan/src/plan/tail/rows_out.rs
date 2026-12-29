@@ -32,8 +32,8 @@ use crate::plan::abi::rewrite::{
 };
 use crate::plan::bridge::pg::{
     bms_add_member, bms_copy, bms_is_empty, bms_is_member, bms_is_subset, bms_make_singleton,
-    bms_next_member, copy_object, expr_kids, expr_type_mod_coll, lappend, lappend_oid, list_len,
-    list_nth, list_to_vec, make_tlist_entry, make_var, palloc, run_pg, tag_of, tlist_add,
+    copy_object, expr_kids, expr_type_mod_coll, lappend, lappend_oid, list_len, list_nth,
+    list_to_vec, make_tlist_entry, make_var, palloc, run_pg, tag_of, tlist_add,
 };
 use crate::plan::bridge::pt::PtRestHost;
 use crate::plan::bridge::rewrite::u2p;
@@ -422,24 +422,14 @@ fn fact_present_expr(p: *mut CAggPlan, oj: u32) -> Result<u64, SiftError> {
             let mut atts = bms_copy(r0[2])?;
             if (relid as i32) < list_len(strict) {
                 let srel = list_nth(strict, relid as i32)?.cast::<c_void>();
-                let mut b = -1i32;
-                loop {
-                    b = bms_next_member(srel.cast(), b)?;
-                    if b < 0 {
-                        break;
-                    }
+                for b in unsafe { sift_pg_base::pg::ast::bms_iter(srel.cast()) } {
                     if b + FIRST_LOW_INVALID_HEAP_ATTNO > 0 {
                         atts = bms_add_member(atts, b + FIRST_LOW_INVALID_HEAP_ATTNO)?;
                     }
                 }
             }
             let tbl_oid = nodes::rte(catalog::planner_rte(u64::from(relid), root.cast())?)[1];
-            let mut att = 0i32;
-            loop {
-                att = bms_next_member(atts.cast(), att)?;
-                if att <= 0 {
-                    break;
-                }
+            for att in unsafe { sift_pg_base::pg::ast::bms_iter(atts.cast()) }.filter(|&a| a > 0) {
                 let t = catalog::attribute_layout(tbl_oid, att as u64)?;
                 let v = make_var(
                     relid,

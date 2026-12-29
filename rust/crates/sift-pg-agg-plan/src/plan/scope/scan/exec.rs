@@ -166,12 +166,8 @@ pub fn scan_begin(node: *mut PgNode, estate: *mut PgNode, eflags: i32) -> Result
         }
         let cplans = nodes::scan_flags(cs)?.0;
         let mut cps = 0u64;
-        for i in 0..list_len(cplans)? {
-            let ch = exec::init_node(
-                list_nth(cplans, i)? as usize as *mut PgNode,
-                estate,
-                eflags as u64,
-            )?;
+        for item in crate::plan::scope::pg_leaf::list_ptrs(cplans) {
+            let ch = exec::init_node(item as usize as *mut PgNode, estate, eflags as u64)?;
             cps = lappend(cps, ch)?;
         }
         let _ = exec::set_child_states(node, cps as usize as *mut PgNode)?;
@@ -798,8 +794,8 @@ pub fn scan_reset(st: &mut ScopeScanRt) -> Result<(), SiftError> {
 pub fn scan_end(node: *mut PgNode, st: &mut ScopeScanRt) -> Result<(), SiftError> {
     scan_reset(st)?;
     let cps = exec::scan_state(node)?.1 as usize as u64;
-    for i in 0..list_len(cps)? {
-        let _ = exec::end_node(list_nth(cps, i)? as usize as *mut PgNode)?;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(cps) {
+        let _ = exec::end_node(item as usize as *mut PgNode)?;
     }
     for i in 0..st.nsources {
         let src = st.sources[i];

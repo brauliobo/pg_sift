@@ -1,4 +1,5 @@
 use crate::plan::node::ca::{self, Request};
+use crate::plan::node::direct;
 use sift_host::SiftError;
 type Ptr = *mut sift_abi::PgNode;
 pub(crate) fn plan_state(state: Ptr, scan: bool) -> Result<ca::Planstate, SiftError> {
@@ -66,19 +67,16 @@ pub(crate) struct StarBudget {
     pub(crate) one_pass: bool,
 }
 pub(crate) fn star_budget(state: Ptr, budget: Ptr) -> Result<StarBudget, SiftError> {
-    let result =
-        sift_pg_base::req!(ca::Parallel; oid0: 8, index0: 3, arg0: state, arg1: budget).run()?;
     Ok(StarBudget {
-        one_pass: result.flag0,
+        one_pass: direct::star_set_budget_one_pass(state, budget)?,
     })
 }
 pub(crate) struct ParallelAttached {
     pub(crate) attached: bool,
 }
 pub(crate) fn parallel_attached(state: Ptr) -> Result<ParallelAttached, SiftError> {
-    let result = sift_pg_base::req!(ca::Parallel; oid0: 8, arg0: state).run()?;
     Ok(ParallelAttached {
-        attached: result.flag0,
+        attached: direct::par_attached(state)?,
     })
 }
 pub(crate) fn path_avgs(state: Ptr, estate: Ptr) -> Result<ca::Retain, SiftError> {
@@ -106,18 +104,16 @@ pub(crate) struct PartsSignature {
     pub(crate) signature: u64,
 }
 pub(crate) fn parts_signature(state: Ptr) -> Result<PartsSignature, SiftError> {
-    let result = sift_pg_base::req!(ca::Parallel; oid0: 8, index0: 5, arg0: state).run()?;
     Ok(PartsSignature {
-        signature: result.value0,
+        signature: direct::fuse_parts_sig(state)?,
     })
 }
 pub(crate) struct RowAvailability {
     pub(crate) found: bool,
 }
 pub(crate) fn next_row(state: Ptr) -> Result<RowAvailability, SiftError> {
-    let result = sift_pg_base::req!(ca::Parallel; oid0: 8, index0: 9, arg0: state).run()?;
     Ok(RowAvailability {
-        found: result.flag0,
+        found: direct::rows_next(state)?.is_some(),
     })
 }
 pub(crate) struct CohortState {
@@ -126,11 +122,11 @@ pub(crate) struct CohortState {
     pub(crate) unnest: bool,
 }
 pub(crate) fn cohort_state(state: Ptr, cohort: Ptr) -> Result<CohortState, SiftError> {
-    let result = sift_pg_base::req!(ca::Parallel; oid0: 10, arg0: state, arg1: cohort).run()?;
+    let (budget, arms, unnest) = direct::cohort_info(state, cohort);
     Ok(CohortState {
-        budget: result.arg2,
-        arms: result.index1,
-        unnest: result.flag0,
+        budget,
+        arms,
+        unnest,
     })
 }
 pub(crate) struct StarCounts {
@@ -138,11 +134,8 @@ pub(crate) struct StarCounts {
     pub(crate) shared: u32,
 }
 pub(crate) fn star_counts(state: Ptr) -> Result<StarCounts, SiftError> {
-    let result = sift_pg_base::req!(ca::Parallel; oid0: 8, index0: 4, arg0: state).run()?;
-    Ok(StarCounts {
-        passes: result.oid1,
-        shared: result.oid2,
-    })
+    let (passes, shared) = direct::star_cache(state)?;
+    Ok(StarCounts { passes, shared })
 }
 pub(crate) fn fuse_check(state: Ptr) -> Result<ca::Allowed, SiftError> {
     sift_pg_base::req!(ca::Allowed; state).run()
@@ -151,16 +144,16 @@ pub(crate) fn custom_scan(state: Ptr) -> Result<ca::Custom, SiftError> {
     sift_pg_base::req!(ca::Custom; state).run()
 }
 pub(crate) fn clear_store(store: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::TupleStore; oid0: 1, index0: 2, arg0: store).execute()
+    direct::tuplestore_clear_store(store)
 }
 pub(crate) fn end_store(store: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::TupleStore; oid0: 1, index0: 3, arg0: store).execute()
+    direct::tuplestore_end_store(store)
 }
 pub(crate) fn reset_expr_cache(expression: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::TupleStore; oid0: 4, index0: 2, arg0: expression).execute()
+    direct::pgexpr_reset_cache(expression)
 }
 pub(crate) fn reset_key(expression: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::TupleStore; oid0: 4, index0: 3, arg0: expression).execute()
+    direct::key_expr_reset(expression)
 }
 pub(crate) fn hold_pairs(aggregate: Ptr, held: Ptr) -> Result<(), SiftError> {
     sift_pg_base::req!(ca::GenInfo; oid0: 8, index0: 3, arg0: aggregate, arg1: held).execute()
@@ -187,10 +180,10 @@ pub(crate) fn end_batch(state: Ptr) -> Result<(), SiftError> {
     sift_pg_base::req!(ca::End; arg0: state).execute()
 }
 pub(crate) fn parallel_summary(state: Ptr, summary: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::Parallel; oid0: 8, index0: 1, arg0: state, arg1: summary).execute()
+    direct::par_summary(state, summary)
 }
 pub(crate) fn end_gpu(state: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::Parallel; oid0: 8, index0: 7, arg0: state).execute()
+    direct::gpu_end(state)
 }
 pub(crate) fn set_keys_context(state: Ptr, context: Ptr) -> Result<(), SiftError> {
     sift_pg_base::req!(ca::SetKeys; arg0: state, arg1: context).execute()
@@ -204,6 +197,7 @@ pub(crate) fn reset_run(state: Ptr) -> Result<(), SiftError> {
 pub(crate) fn clear_deferred(state: Ptr) -> Result<(), SiftError> {
     sift_pg_base::req!(ca::Deferred; arg0: state).execute()
 }
-pub(crate) fn mark_cohort_run(state: Ptr, cohort: Ptr) -> Result<(), SiftError> {
-    sift_pg_base::req!(ca::Parallel; oid0: 10, index0: 3, arg0: state, arg1: cohort).execute()
+pub(crate) fn mark_cohort_run(_state: Ptr, cohort: Ptr) -> Result<(), SiftError> {
+    direct::cohort_mark_ran(cohort);
+    Ok(())
 }

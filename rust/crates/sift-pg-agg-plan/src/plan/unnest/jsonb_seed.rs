@@ -119,11 +119,13 @@ unsafe fn fn_seed(
                 *pv.is_table,
             )),
             SAGG_E_ELEMS_TEXT | SAGG_E_ELEMS_INT => {
-                let mut r = requests::PlanAction::default();
-                r.arg0 = pv.leaves.cast();
-                r.arg1 = core::ptr::from_mut(e).cast();
-                r.arg2 = key.cast_mut().cast();
-                r.arg3 = core::ptr::from_mut(names).cast();
+                let mut r = requests::PlanAction {
+                    arg0: pv.leaves.cast(),
+                    arg1: core::ptr::from_mut(e).cast(),
+                    arg2: key.cast_mut().cast(),
+                    arg3: core::ptr::from_mut(names).cast(),
+                    ..Default::default()
+                };
                 r.i32s[0] = att;
                 Ok(r.execute(50)?.u64s[0] != 0)
             }
@@ -176,11 +178,13 @@ pub unsafe fn unnest_elem_seed_inner(
         if !*pv.is_table {
             return Ok(false);
         }
-        let mut r = requests::PlanAction::default();
-        r.arg0 = p;
-        r.arg1 = core::ptr::from_mut(e).cast();
-        r.arg2 = core::ptr::from_ref(rte).cast_mut().cast();
-        r.arg3 = core::ptr::from_mut(names).cast();
+        let r = requests::PlanAction {
+            arg0: p,
+            arg1: core::ptr::from_mut(e).cast(),
+            arg2: core::ptr::from_ref(rte).cast_mut().cast(),
+            arg3: core::ptr::from_mut(names).cast(),
+            ..Default::default()
+        };
         Ok(r.execute(51)?.u64s[0] != 0)
     }
 }
@@ -215,9 +219,7 @@ pub unsafe fn unnest_seed_inner(
         *pv.elem_rel = elem_rel.cast();
         *pv.elem_ord_attno = rte.ord_attno;
         let bn = node_inspect(rte.base.cast())?;
-        let mut rr = requests::RelationPaths::default();
-        rr.arg0 = *pv.rel;
-        let relid = rr.execute()?.i32s[0];
+        let relid = crate::plan::unnest::host::rel_paths(*pv.rel)?.i32s[0];
         *pv.pair_doc = if !elem_rel.is_null() && !left && bn.tag == TAG_VAR && bn.i32s[0] == relid {
             bn.i32s[1] as i16
         } else {
@@ -414,12 +416,7 @@ unsafe fn present_column(
             let n0 = node_inspect(list_nth((*names_ptr).cast(), 0)?)?.cstr;
             *names_ptr = lappend(*names_ptr, make_string_cstr(n0)?)?;
         }
-        let mut col = CSiftAggCol::default();
-        col.attno = el.attno;
-        col.typid = INT8OID;
-        col.src = SAGG_SRC_ELEM;
-        col.slot = at as i32;
-        *out = col;
+        *out = crate::plan::unnest::host::elem_col(el.attno, INT8OID, at as i32);
         Ok(true)
     }
 }
@@ -492,9 +489,11 @@ unsafe fn value_column(
         }
         el.vread = read;
         el.col_type[1] = typ;
-        let mut col = CSiftAggCol::default();
-        col.attno = el.attno;
-        col.typid = typ;
+        let mut col = CSiftAggCol {
+            attno: el.attno,
+            typid: typ,
+            ..Default::default()
+        };
         col.scale = if typ == NUMERICOID {
             SIFT_AGG_SCALE_DATUM
         } else {
@@ -517,9 +516,7 @@ pub unsafe fn unnest_column_inner(
             return Ok(false);
         }
         let el = ext_stream(&*(*pv.xseed), *pv.elem_stream);
-        let mut er = requests::RelationPaths::default();
-        er.arg0 = (*pv.elem_rel).cast();
-        let elem_relid = er.execute()?.i32s[0];
+        let elem_relid = crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0];
         let en = node_inspect(e.cast())?;
         if en.tag == TAG_VAR && en.i32s[0] == elem_relid && en.i32s[1] == SIFT_AGG_ELEM_PRESENT {
             return present_column(p, &mut *(out));
@@ -557,12 +554,7 @@ pub unsafe fn unnest_column_inner(
                     .cast();
                 }
             }
-            let mut col = CSiftAggCol::default();
-            col.attno = el.attno;
-            col.typid = INT8OID;
-            col.src = SAGG_SRC_ELEM;
-            col.slot = slot;
-            *out = col;
+            *out = crate::plan::unnest::host::elem_col(el.attno, INT8OID, slot);
             return Ok(true);
         }
         if el.r#fn == SAGG_E_MEMBERS {
@@ -597,12 +589,7 @@ pub unsafe fn unnest_column_inner(
         {
             return Ok(false);
         }
-        let mut col = CSiftAggCol::default();
-        col.attno = el.attno;
-        col.typid = en.u32s[0];
-        col.src = SAGG_SRC_ELEM;
-        col.slot = slot;
-        *out = col;
+        *out = crate::plan::unnest::host::elem_col(el.attno, en.u32s[0], slot);
         Ok(true)
     }
 }

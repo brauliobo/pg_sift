@@ -164,10 +164,12 @@ pub fn unnest_rte_function_inner(
             && matches!(out.elem, TEXTOID | VARCHAROID | INT2OID | INT4OID | INT8OID));
     }
     if fe.u32s[0] == F_JSONB_ARRAY_ELEMENTS_TEXT {
-        let mut r = requests::PlanAction::default();
-        r.arg0 = rtf.cast_mut().cast();
-        r.arg1 = v.cast_mut().cast();
-        r.arg2 = core::ptr::from_mut(out).cast();
+        let r = requests::PlanAction {
+            arg0: rtf.cast_mut().cast(),
+            arg1: v.cast_mut().cast(),
+            arg2: core::ptr::from_mut(out).cast(),
+            ..Default::default()
+        };
         return Ok(r.execute(49)?.u64s[0] != 0);
     }
     if fe.u32s[0] == F_JSONB_OBJECT_KEYS {
@@ -208,9 +210,7 @@ pub fn unnest_array_ok_inner(
     fact: *const sift_abi::PgNode,
     e: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let mut fr = requests::RelationPaths::default();
-    fr.arg0 = fact.cast_mut();
-    let fact_id = fr.execute()?.i32s[0];
+    let fact_id = crate::plan::unnest::host::rel_paths(fact.cast_mut())?.i32s[0];
     let en = node_inspect(e.cast())?;
     if en.tag == TAG_VAR {
         return Ok(en.i32s[0] == fact_id && en.i32s[2] == 0);

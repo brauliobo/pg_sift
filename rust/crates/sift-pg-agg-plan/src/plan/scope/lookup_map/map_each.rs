@@ -103,8 +103,8 @@ pub fn mentions_rel(n: u64, relid: u32) -> Result<bool, SiftError> {
         return Ok(v0[0] as u32 == relid && v0[2] == 0);
     }
     let kids = cat::walk_expr_children(n)?;
-    for i in 0..list_len(kids)? {
-        if mentions_rel(list_nth(kids, i)?, relid)? {
+    for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+        if mentions_rel(item, relid)? {
             return Ok(true);
         }
     }
@@ -123,28 +123,26 @@ pub fn fn_rel_isolated(
     {
         return Ok(false);
     }
-    for i in 0..list_len(r1.0)? {
-        let e0 = scope_pg::equivalence(list_nth(r1.0, i)?, 0)?;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(r1.0) {
+        let e0 = scope_pg::equivalence(item, 0)?;
         if bms_is_member(mid as i32, e0[2])? && ((e0[0] & (1 | 4)) != 0 || bms_count(e0[2])? != 1) {
             return Ok(false);
         }
     }
-    let mut r = bms_next(all_rels, -1)?;
-    while r >= 0 {
+    for r in crate::plan::scope::pg_leaf::bms_members(all_rels) {
         let other = rel_at(root.cast(), r)?;
         if !other.is_null() && other != map_rel.cast_mut() {
             for br in [
                 scope_pg::relation_base(other)?.1,
                 scope_pg::relation_shape(other)?.2,
             ] {
-                for i in 0..list_len(br)? {
-                    if mentions_rel(nodes::restrict_info_fields(list_nth(br, i)?)?.0, mid)? {
+                for item in crate::plan::scope::pg_leaf::list_ptrs(br) {
+                    if mentions_rel(nodes::restrict_info_fields(item)?.0, mid)? {
                         return Ok(false);
                     }
                 }
             }
         }
-        r = bms_next(all_rels, r)?;
     }
     Ok(true)
 }
@@ -162,8 +160,7 @@ pub fn map_each_setup(
         }
         let (mut map_rel, mut period_rel): (*mut sift_abi::PgNode, *mut sift_abi::PgNode) =
             (ptr::null_mut(), ptr::null_mut());
-        let mut r = bms_next(rels, -1)?;
-        while r >= 0 {
+        for r in crate::plan::scope::pg_leaf::bms_members(rels) {
             let rel = rel_at(root.cast(), r)?;
             if sift_agg_scope_map_rel_fn(
                 root,
@@ -184,7 +181,6 @@ pub fn map_each_setup(
                 }
                 period_rel = rel;
             }
-            r = bms_next(rels, r)?;
         }
         if map_rel.is_null() || !fn_rel_isolated(root, map_rel, rels)? {
             return Ok(false);
@@ -222,10 +218,8 @@ pub fn map_fact_ji_check(
         let req0 = nodes::restrict_info_fields(list_nth(f_ji, i)?)?.2;
         let req = bms_intersect(req0, all_base)?;
         let off = pool.len() as u32;
-        let mut r = bms_next(req, -1)?;
-        while r >= 0 {
+        for r in crate::plan::scope::pg_leaf::bms_members(req) {
             pool.push(r as u32);
-            r = bms_next(req, r)?;
         }
         bms_free(req)?;
         jis.push(RtiSpan {
@@ -279,8 +273,8 @@ pub fn map_key_walk(
             *case_depth += 1;
             let kids = cat::walk_expr_children(n)?;
             let mut bad = false;
-            for i in 0..list_len(kids)? {
-                if map_key_walk(list_nth(kids, i)?, map_relid, case_depth, saw_var)? {
+            for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+                if map_key_walk(item, map_relid, case_depth, saw_var)? {
                     bad = true;
                     break;
                 }
@@ -345,8 +339,8 @@ pub fn map_key_walk(
         _ => return Ok(true),
     }
     let kids = cat::walk_expr_children(n)?;
-    for i in 0..list_len(kids)? {
-        if map_key_walk(list_nth(kids, i)?, map_relid, case_depth, saw_var)? {
+    for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+        if map_key_walk(item, map_relid, case_depth, saw_var)? {
             return Ok(true);
         }
     }
@@ -420,8 +414,8 @@ pub fn expected_path(
         let Some(mut out) = col_name else {
             return Ok(None);
         };
-        for i in 0..list_len(path)? {
-            let sp = nodes::string_value(list_nth(path, i)?)?;
+        for item in crate::plan::scope::pg_leaf::list_ptrs(path) {
+            let sp = nodes::string_value(item)?;
             out.push('.');
             out.push_str(guard::cstr_or_empty(sp.cast::<c_char>()));
         }
@@ -454,8 +448,8 @@ pub fn map_prepare_cands(
             return Ok(false);
         };
         let br = scope_pg::relation_base(pl.map_rel.cast())?.1;
-        for i in 0..list_len(br)? {
-            let ri = nodes::restrict_info_fields(list_nth(br, i)?)?;
+        for item in crate::plan::scope::pg_leaf::list_ptrs(br) {
+            let ri = nodes::restrict_info_fields(item)?;
             if ri.1 != 0 || !map_key_safe(p, u2p(ri.0), false)? {
                 return Ok(false);
             }
@@ -501,8 +495,8 @@ pub fn map_slot_passes_quals(p: *const CScopePlan, slot_m: i32) -> Result<bool, 
     let pl = unsafe { &*p };
     let m0 = scope_pg::relation_base(pl.map_rel.cast())?;
     let key_ptr = pl.layout.meas_key[slot_m as usize].as_ptr();
-    for i in 0..list_len(m0.1)? {
-        let cl = nodes::restrict_info_fields(list_nth(m0.1, i)?)?.0;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(m0.1) {
+        let cl = nodes::restrict_info_fields(item)?.0;
         let res = eval_map_key_expr(m0.0 as u32, key_ptr, cl)?;
         let rc = scope_pg::constant(res, 0)?;
         if rc[0] != 0 || (rc[2] & 0xFF) == 0 {

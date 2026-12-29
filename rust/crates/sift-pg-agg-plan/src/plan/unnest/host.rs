@@ -113,6 +113,62 @@ pub(crate) mod requests {
 /* ---- List & Bitmapset convenience wrappers ---- */
 pub(crate) use pg::append as lappend;
 pub(crate) use pg::{list1 as list_make1, list2 as list_make2, list3 as list_make3};
+#[inline]
+pub(crate) fn list_ptrs(
+    l: *const sift_abi::PgNode,
+) -> sift_pg_base::pg::ast::PgListPtrIter<sift_abi::PgNode> {
+    // SAFETY: Caller guarantees `l` is null or a live PostgreSQL pointer `List`.
+    unsafe { sift_pg_base::pg::ast::list_iter_ptr(l.cast()) }
+}
+#[inline]
+pub(crate) fn bms_members<'a>(b: *const sift_abi::PgNode) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
+    // SAFETY: Caller guarantees `b` is null or a live PostgreSQL `Bitmapset`.
+    unsafe { sift_pg_base::pg::ast::bms_iter(b.cast()) }
+}
+#[inline]
+pub(crate) fn planner_info(
+    root: *mut sift_abi::PgNode,
+) -> Result<requests::PlannerInfo, SiftError> {
+    requests::PlannerInfo {
+        arg0: root,
+        ..Default::default()
+    }
+    .execute()
+}
+#[inline]
+pub(crate) fn rel_paths(rel: *mut sift_abi::PgNode) -> Result<requests::RelationPaths, SiftError> {
+    requests::RelationPaths {
+        arg0: rel,
+        ..Default::default()
+    }
+    .execute()
+}
+#[inline]
+pub(crate) fn planner_rel(
+    root: *mut sift_abi::PgNode,
+    kind: i32,
+    idx: i32,
+) -> Result<requests::PlannerRelation, SiftError> {
+    let mut i32s = [0; 8];
+    i32s[0] = kind;
+    i32s[1] = idx;
+    requests::PlannerRelation {
+        arg0: root,
+        i32s,
+        ..Default::default()
+    }
+    .execute()
+}
+#[inline]
+pub(crate) fn elem_col(attno: i32, typid: u32, slot: i32) -> CSiftAggCol {
+    CSiftAggCol {
+        attno,
+        typid,
+        src: crate::abi::consts::SAGG_SRC_ELEM,
+        slot,
+        ..Default::default()
+    }
+}
 pub fn bms_free(a: *mut sift_abi::PgNode) -> Result<(), SiftError> {
     if !a.is_null() {
         pg::bms_free(a)?;
@@ -161,9 +217,11 @@ pub fn agg_key_generic(
     spec: *const CSiftAggSpec,
     k: *const CSiftAggCol,
 ) -> Result<bool, SiftError> {
-    let mut r = requests::CatalogCheck::default();
-    r.arg0 = spec.cast_mut().cast();
-    r.arg1 = k.cast_mut().cast();
+    let r = requests::CatalogCheck {
+        arg0: spec.cast_mut().cast(),
+        arg1: k.cast_mut().cast(),
+        ..Default::default()
+    };
     Ok(r.execute(36)?.u64s[0] != 0)
 }
 pub fn text_bytes_equal(collid: u32) -> Result<bool, SiftError> {
@@ -198,10 +256,12 @@ pub fn mutator_recurse(
     cb: *mut sift_abi::PgNode,
     ctx: *mut sift_abi::PgNode,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut mr = requests::Mutate::default();
-    mr.arg0 = n;
-    mr.arg1 = cb;
-    mr.arg2 = ctx;
+    let mr = requests::Mutate {
+        arg0: n,
+        arg1: cb,
+        arg2: ctx,
+        ..Default::default()
+    };
     Ok(mr.execute()?.arg0)
 }
 #[inline]

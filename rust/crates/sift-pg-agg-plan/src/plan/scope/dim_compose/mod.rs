@@ -16,7 +16,7 @@ use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_NO_LOCK, bms_add, bms_count, bms_free, bms_intersect, bms_is_member, bms_next,
+    PG_LOCK_NO_LOCK, bms_add, bms_count, bms_free, bms_intersect, bms_is_member,
     bms_singleton_member, collect_rtis, copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll,
     extract_plain_var_op2, lappend, list_len, list_make1, list_member, list_member_oid, list_nth,
     list_nth_int, pg_alloc_typed, rel_at, rte_fetch, scope_pg_call, strip_relabel, tag,
@@ -562,12 +562,12 @@ pub fn dim_build_join_path(p: *mut CScopePlan, k: i32) -> Result<*mut sift_abi::
     let v = cat::make_var(dr_id, u64::from(pk_type), u64::MAX, 0, pk_att as u64)?;
     let pt = cat::empty_target()?;
     let _ = cat::add_column(pt, v)?;
-    for i in 0..list_len(out_exprs)? {
-        let e = strip_nullingrels(list_nth(out_exprs, i)?)? as usize as *mut sift_abi::PgNode;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(out_exprs) {
+        let e = strip_nullingrels(item)? as usize as *mut sift_abi::PgNode;
         let _ = cat::add_column(pt, e)?;
     }
-    for i in 0..list_len(flt_exprs)? {
-        let e = strip_nullingrels(list_nth(flt_exprs, i)?)? as usize as *mut sift_abi::PgNode;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(flt_exprs) {
+        let e = strip_nullingrels(item)? as usize as *mut sift_abi::PgNode;
         let _ = cat::add_column(pt, e)?;
     }
     let _ = cat::cost_target(root.cast(), pt)?;
@@ -590,8 +590,8 @@ fn find_unique_1col_index(
     mut opf_ok: impl FnMut(u32) -> Result<bool, SiftError>,
 ) -> Result<u32, SiftError> {
     let ixs = scope_pg::relation_size(drel)?[2];
-    for i in 0..list_len(ixs)? {
-        let ix = list_nth(ixs, i)? as usize as *mut sift_abi::PgNode;
+    for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
+        let ix = item as usize as *mut sift_abi::PgNode;
         let info = nodes::indexoptinfo_indexoid_fields(ix)?;
         let fl = info.2;
         if (fl & 7) == 3 && info.3 == 0 && ((fl >> 8) & 0xFFFF) == 1 {
@@ -641,8 +641,8 @@ pub fn add_dim_rel(
         {
             return Ok(false);
         }
-        for i in 0..list_len(d0.1)? {
-            let cl = nodes::restrict_info_fields(list_nth(d0.1, i)?)?.0;
+        for item in crate::plan::scope::pg_leaf::list_ptrs(d0.1) {
+            let cl = nodes::restrict_info_fields(item)?.0;
             if nodes::node_alone(cl)? == 0 || nodes::planned_dim_may_raise(root.cast(), cl)? != 0 {
                 return Ok(false);
             }
@@ -706,8 +706,7 @@ pub fn dim_compose_setup(
     }
     let mut period_rel: *mut sift_abi::PgNode = ptr::null_mut();
     let mut v = Vec::new();
-    let mut r = bms_next(rels, -1)?;
-    while r >= 0 {
+    for r in crate::plan::scope::pg_leaf::bms_members(rels) {
         let rel = rel_at(root.cast(), r)?;
         if !rel.is_null() && period_rel_rows(root, rel)? != 0 {
             if !period_rel.is_null() {
@@ -717,7 +716,6 @@ pub fn dim_compose_setup(
         } else {
             v.push(r);
         }
-        r = bms_next(rels, r)?;
     }
     if v.len() < 3 {
         return Ok(false);

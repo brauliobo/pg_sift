@@ -1,6 +1,6 @@
 use super::{
-    SAGG_COUNT_ROWS, SAGG_SRC_ATTR, cstring_lossy, pg_bms_next, pg_lappend, pg_list_len,
-    pg_list_nth, pg_list_nth_int, pg_strdup_cx, rs_out, rs_void,
+    SAGG_COUNT_ROWS, SAGG_SRC_ATTR, cstring_lossy, pg_lappend, pg_list_len, pg_list_nth,
+    pg_list_nth_int, pg_strdup_cx, rs_out, rs_void,
 };
 use crate::abi::consts::RTE_SUBQUERY;
 use crate::guard::opt_slice;
@@ -43,12 +43,11 @@ pub fn explain_text(
 ) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
     let v = cstring_lossy(val);
-    let mut a = ca::ExplainProperty::default();
-    a.oid0 = 1;
-    a.arg0 = es.cast();
-    a.arg1 = p.as_ptr().cast_mut().cast();
-    a.arg2 = v.as_ptr().cast_mut().cast();
-    a.execute()
+    super::direct::explain_text(
+        es.cast(),
+        p.as_ptr().cast_mut().cast(),
+        v.as_ptr().cast_mut().cast(),
+    )
 }
 fn explain_int(
     es: *mut sift_abi::PgExplainState,
@@ -58,15 +57,13 @@ fn explain_int(
 ) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
     let u = unit.map(cstring_lossy);
-    let mut a = ca::ExplainProperty::default();
-    a.oid0 = 2;
-    a.arg0 = es.cast();
-    a.arg1 = p.as_ptr().cast_mut().cast();
-    a.arg2 = u
-        .as_ref()
-        .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast());
-    a.number0 = val;
-    a.execute()
+    super::direct::explain_int(
+        es.cast(),
+        p.as_ptr().cast_mut().cast(),
+        u.as_ref()
+            .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast()),
+        val,
+    )
 }
 pub fn explain_uint(
     es: *mut sift_abi::PgExplainState,
@@ -76,16 +73,13 @@ pub fn explain_uint(
 ) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
     let u = unit.map(cstring_lossy);
-    let mut a = ca::ExplainProperty::default();
-    a.oid0 = 2;
-    a.flag0 = true;
-    a.arg0 = es.cast();
-    a.arg1 = p.as_ptr().cast_mut().cast();
-    a.arg2 = u
-        .as_ref()
-        .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast());
-    a.value0 = val;
-    a.execute()
+    super::direct::explain_uint(
+        es.cast(),
+        p.as_ptr().cast_mut().cast(),
+        u.as_ref()
+            .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast()),
+        val,
+    )
 }
 pub fn explain_list(
     es: *mut sift_abi::PgExplainState,
@@ -94,13 +88,7 @@ pub fn explain_list(
     nested: bool,
 ) -> Result<(), SiftError> {
     let p = cstring_lossy(prop);
-    let mut a = ca::ExplainProperty::default();
-    a.oid0 = 4;
-    a.flag0 = nested;
-    a.arg0 = es.cast();
-    a.arg1 = p.as_ptr().cast_mut().cast();
-    a.arg2 = list.cast();
-    a.execute()
+    super::direct::explain_list(es.cast(), p.as_ptr().cast_mut().cast(), list.cast(), nested)
 }
 pub fn emit_explain_ops(
     es: *mut sift_abi::PgExplainState,
@@ -110,24 +98,21 @@ pub fn emit_explain_ops(
         match op {
             ExplainOp::OpenGroup { label, labeled } => {
                 let l = cstring_lossy(label);
-                let _ = ca::ExplainProperty {
-                    arg0: es.cast(),
-                    arg1: l.as_ptr().cast_mut().cast(),
-                    flag0: *labeled,
-                    ..Default::default()
-                }
-                .run()?;
+                super::direct::explain_group(
+                    es.cast(),
+                    l.as_ptr().cast_mut().cast(),
+                    *labeled,
+                    false,
+                )?;
             }
             ExplainOp::CloseGroup { label, labeled } => {
                 let l = cstring_lossy(label);
-                let _ = ca::ExplainProperty {
-                    arg0: es.cast(),
-                    arg1: l.as_ptr().cast_mut().cast(),
-                    flag0: *labeled,
-                    flag1: true,
-                    ..Default::default()
-                }
-                .run()?;
+                super::direct::explain_group(
+                    es.cast(),
+                    l.as_ptr().cast_mut().cast(),
+                    *labeled,
+                    true,
+                )?;
             }
             ExplainOp::PropText { prop, val } => explain_text(es, prop, val)?,
             ExplainOp::PropInt { prop, unit, val } => explain_int(es, prop, unit.as_deref(), *val)?,
@@ -142,16 +127,14 @@ pub fn emit_explain_ops(
             } => {
                 let p = cstring_lossy(prop);
                 let u = unit.as_deref().map(cstring_lossy);
-                let mut a = ca::ExplainProperty::default();
-                a.oid0 = 3;
-                a.arg0 = es.cast();
-                a.arg1 = p.as_ptr().cast_mut().cast();
-                a.arg2 = u
-                    .as_ref()
-                    .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast());
-                a.cost0 = *val;
-                a.index0 = *ndigits;
-                a.execute()?;
+                super::direct::explain_float(
+                    es.cast(),
+                    p.as_ptr().cast_mut().cast(),
+                    u.as_ref()
+                        .map_or(ptr::null_mut(), |c| c.as_ptr().cast_mut().cast()),
+                    *val,
+                    *ndigits,
+                )?;
             }
         }
     }
@@ -219,10 +202,12 @@ fn deparse_expr(
     forceprefix: bool,
     as_written_index: Option<*mut sift_abi::PgNode>,
 ) -> Result<String, SiftError> {
-    let mut a = ca::Rewrite::default();
-    a.arg0 = node;
-    a.arg1 = dpctx;
-    a.flag0 = forceprefix;
+    let mut a = ca::Rewrite {
+        arg0: node,
+        arg1: dpctx,
+        flag0: forceprefix,
+        ..Default::default()
+    };
     if let Some(ix) = as_written_index {
         a.flag1 = true;
         a.oid1 = 1;
@@ -330,7 +315,12 @@ pub unsafe extern "C" fn sift_agg_explain_reads(
             if !buf.is_empty() {
                 explain_text(es, "Pushed Filter", &buf)?;
             }
-            sift_pg_base::req!(ca::ExplainMarker; arg0: spec.marker.cast(), arg1: spec.route.cast(), arg2: es.cast(), oid1: spec.relid).execute()?;
+            super::direct::explain_marker(
+                spec.marker.cast(),
+                spec.route.cast(),
+                es.cast(),
+                spec.relid,
+            )?;
             if spec.text_indexoid != 0 {
                 let ra = sift_pg_base::req!(ca::Column; oid0: 1, oid1: spec.text_indexoid).run()?;
                 let idx = cstr_owned(ra.arg0.cast::<c_char>());
@@ -376,12 +366,7 @@ fn dimension_names(
     let wa = snapshot::walk_state(ps, 0)?;
     let rels = wa.states;
     let tag = explain_join_tag(mode);
-    let mut rti = -1i32;
-    loop {
-        rti = pg_bms_next(rels.cast(), rti)?;
-        if rti < 0 {
-            break;
-        }
+    for rti in crate::plan::node::pg_bms_members(rels.cast()) {
         let ra = ca::Alias {
             oid0: 7,
             index0: rti,
@@ -407,9 +392,7 @@ pub unsafe extern "C" fn sift_agg_explain_join_names(
 ) {
     rs_void(|| {
         let mut names = ptr::null_mut();
-        let n = pg_list_len(children.cast())?;
-        for i in 0..n {
-            let ps = pg_list_nth(children.cast(), i)?;
+        for ps in crate::plan::node::pg_list_ptrs(children.cast()) {
             names = dimension_names(ps, mode, es, names)?;
         }
         if !names.is_null() {
@@ -496,12 +479,12 @@ fn explain_grouping_res(
             let txt = format_grouping_sets_text(&krefs, masks);
             return explain_text(es, "Grouping Sets", &txt);
         }
-        ca::ExplainProperty {
-            arg0: es.cast(),
-            arg1: c"Grouping Sets".as_ptr().cast_mut().cast(),
-            ..Default::default()
-        }
-        .execute()?;
+        super::direct::explain_group(
+            es.cast(),
+            c"Grouping Sets".as_ptr().cast_mut().cast(),
+            false,
+            false,
+        )?;
         for &mask in opt_slice(spec.set_mask, nsets) {
             let mut set = ptr::null_mut();
             for j in 0..nk {
@@ -511,13 +494,12 @@ fn explain_grouping_res(
             }
             explain_list(es, "Grouping Set", set, true)?;
         }
-        ca::ExplainProperty {
-            arg0: es.cast(),
-            arg1: c"Grouping Sets".as_ptr().cast_mut().cast(),
-            flag1: true,
-            ..Default::default()
-        }
-        .execute()?;
+        super::direct::explain_group(
+            es.cast(),
+            c"Grouping Sets".as_ptr().cast_mut().cast(),
+            false,
+            true,
+        )?;
         Ok(())
     }
 }

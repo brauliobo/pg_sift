@@ -5,7 +5,7 @@ pub mod conv_ops;
 #[cfg(feature = "host-pg")]
 pub mod string_lowering;
 pub use crate::abi::consts::{INDEX_MAX_KEYS, SIFT_AGG_MAX_COLS};
-use crate::guard::{call_host, opt_slice, opt_slice_mut};
+use crate::guard::{opt_slice, opt_slice_mut};
 use crate::hooks::sift_agg_inset_filter;
 pub use crate::plan::abi::unnest::CSiftAggInCol;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -28,405 +28,373 @@ use sift_pg_agg_exec::shared::externs::vector as vx;
 pub use sift_pg_agg_exec::shared::plan::expr_lower::SIFT_AGG_MAX_MASKS;
 use sift_pg_base::pg::frame::pg_rs_call as tgv_pg_rs_call;
 use sift_vec::VEC_WORDS;
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
-pub struct CVxArgs {
-    pub ptr_a: *mut c_void,
-    pub ptr_b: *mut c_void,
-    pub ptr_c: *mut c_void,
-    pub ptr_d: *mut c_void,
-    pub str_a: *const c_char,
-    pub str_b: *const c_char,
-    pub u64_a: u64,
-    pub u64_b: u64,
-    pub i64_a: i64,
-    pub u32_a: u32,
-    pub u32_b: u32,
-    pub u32_c: u32,
-    pub u32_d: u32,
-    pub i32_a: c_int,
-    pub i32_b: c_int,
-    pub i32_c: c_int,
-    pub flag_a: bool,
-    pub flag_b: bool,
-    pub flag_c: bool,
+pub struct VxInspect {
+    pub kind: c_int,
+    pub detail: c_int,
+    pub att: c_int,
+    pub typid: u32,
+    pub base: u32,
+    pub result: u32,
+    pub coll: u32,
+    pub value: u64,
+    pub args: *mut sift_abi::PgNode,
+    pub arg: *mut sift_abi::PgNode,
+    pub fallback: *mut sift_abi::PgNode,
+    pub name: *const c_char,
+    pub flag: bool,
+    pub catalog: bool,
 }
-impl Default for CVxArgs {
-    fn default() -> Self {
-        Self {
-            ptr_a: ptr::null_mut(),
-            ptr_b: ptr::null_mut(),
-            ptr_c: ptr::null_mut(),
-            ptr_d: ptr::null_mut(),
-            str_a: ptr::null(),
-            str_b: ptr::null(),
-            u64_a: 0,
-            u64_b: 0,
-            i64_a: 0,
-            u32_a: 0,
-            u32_b: 0,
-            u32_c: 0,
-            u32_d: 0,
-            i32_a: 0,
-            i32_b: 0,
-            i32_c: 0,
-            flag_a: false,
-            flag_b: false,
-            flag_c: false,
-        }
-    }
-}
-pub const VXO_INSPECT: u32 = 1;
-pub const VXO_INPUT_HOLDS: u32 = 5;
-pub const VXO_NUMERIC_DATUM: u32 = 7;
-pub const VXO_NUMERIC_CONST: u32 = 8;
-pub const VXO_PARAM_EVAL: u32 = 10;
-pub const VXO_ZONE_RESOLVE: u32 = 13;
-pub const VXO_DATE_COERCED: u32 = 14;
-pub const VXO_UNWRAP_CONST: u32 = 15;
-pub const VXO_LIST_NTH: u32 = 16;
-pub const VXO_CASE_WHEN_NTH: u32 = 17;
-pub const VXO_QUAL_PREPASS: u32 = 19;
-pub const VXO_TEXT_CONST: u32 = 22;
-pub fn vx_op(op: u32, a: &mut CVxArgs) -> Result<(), SiftError> {
+
+pub fn vx_inspect(expr: *const sift_abi::PgNode) -> Result<VxInspect, SiftError> {
     unsafe {
-        match op {
-            VXO_INSPECT => {
-                use crate::plan::host::{client, fields, inlines, pg as hpg};
-                use sift_pg_base::pg::{externs, pg_try_call, server};
-                use sift_pg_sys as sys;
+        use crate::plan::host::{client, fields, inlines, pg as hpg};
+        use sift_pg_base::pg::{externs, pg_try_call, server};
+        use sift_pg_sys as sys;
 
-                hpg::ast_check_stack()?;
-                let (mut kind, mut detail, mut att) = (i64::from(a.i32_a), 0i64, 0i64);
-                let (mut typid, mut base, mut result, mut coll, mut value) =
-                    (a.u64_a, a.u64_a, 0u64, 0u64, 0u64);
-                let (mut flag, mut catalog) = (a.flag_a, false);
-                let (mut args, mut arg, mut fallback) = (a.ptr_b, a.ptr_c, a.ptr_d);
-                let mut name: *const c_char = ptr::null();
+        hpg::ast_check_stack()?;
+        let (mut kind, mut detail, mut att) = (0i64, 0i64, 0i64);
+        let (mut typid, mut base, mut result, mut coll, mut value) = (0u64, 0u64, 0u64, 0u64, 0u64);
+        let (mut flag, mut catalog) = (false, false);
+        let (mut args, mut arg, mut fallback) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
+        let mut name: *const c_char = ptr::null();
 
-                let e = a.ptr_a.cast::<sys::Node>();
-                let l = sys::pg_layout();
-                let tag = sys::pg_node_tag(e);
-                if tag == l.t_restrictinfo {
-                    kind = 1;
-                    args = sys::pg_rinfo_clause(e.cast()).cast();
-                } else if tag == l.t_var {
-                    let vt = u64::from(sys::pg_var_type(e.cast()));
-                    kind = 2;
-                    detail = i64::from(sys::pg_var_typmod(e.cast()));
-                    att = i64::from(sys::pg_var_attno(e.cast()));
-                    typid = vt;
-                    base = inlines::sift_base_type(vt)?;
-                    result = u64::from(sys::pg_var_no(e.cast()) as u32);
-                    coll = u64::from(sys::pg_var_levelsup(e.cast()));
-                } else if tag == l.t_const {
-                    kind = 3;
-                    detail = i64::from(sys::pg_const_typmod(e.cast()));
-                    typid = u64::from(sys::pg_const_type(e.cast()));
-                    value = sys::pg_const_value(e.cast()) as u64;
-                    flag = sys::pg_const_isnull(e.cast());
-                } else if tag == l.t_param {
-                    let pt = u64::from(sys::pg_param_type(e.cast()));
-                    kind = 4;
-                    detail = i64::from(
-                        client::fd_get(a.ptr_a.cast(), fields::FD_PARAM_PARAMTYPMOD) as i32,
-                    );
-                    typid = pt;
-                    base = inlines::sift_base_type(pt)?;
-                } else if tag == l.t_relabeltype {
-                    let inner = sys::pg_relabel_arg(e.cast());
-                    kind = 5;
-                    let (t1, t2) = pg_try_call(|| {
-                        (server::exprType(e.cast()), server::exprType(inner.cast()))
-                    })?;
-                    typid = inlines::sift_base_type(u64::from(t1))?;
-                    base = inlines::sift_base_type(u64::from(t2))?;
-                    args = inner.cast();
-                } else if tag == l.t_casetestexpr {
-                    kind = 6;
-                } else if tag == l.t_distinctexpr || tag == l.t_opexpr {
-                    let al = sys::pg_op_args(e.cast());
-                    kind = if tag == l.t_distinctexpr { 8 } else { 7 };
-                    detail = sys::pg_list_len(al) as i64;
-                    name = inlines::sift_pg_catalog_opname(
-                        u64::from(sys::pg_op_no(e.cast())),
-                        u64::from(sys::pg_op_funcid(e.cast())),
-                    )?
-                    .cast();
-                    args = al.cast();
-                    typid = if detail >= 1 {
-                        let e0 =
-                            sys::pg_list_nth_ptr::<sys::Node>(al, 0).unwrap_or(ptr::null_mut());
-                        inlines::sift_base_type(u64::from(pg_try_call(|| {
-                            server::exprType(e0.cast())
-                        })?))?
-                    } else {
-                        0
-                    };
-                    base = if detail >= 2 {
-                        let e1 =
-                            sys::pg_list_nth_ptr::<sys::Node>(al, 1).unwrap_or(ptr::null_mut());
-                        inlines::sift_base_type(u64::from(pg_try_call(|| {
-                            server::exprType(e1.cast())
-                        })?))?
-                    } else {
-                        0
-                    };
-                    result = inlines::sift_base_type(u64::from(sys::pg_op_resulttype(e.cast())))?;
-                    coll = u64::from(sys::pg_op_inputcollid(e.cast()));
-                } else if tag == l.t_scalararrayopexpr {
-                    let al = sys::pg_saop_args(e.cast());
-                    let use_or = sys::pg_saop_use_or(e.cast());
-                    let opno = sys::pg_saop_opno(e.cast());
-                    let eq = if use_or {
-                        u64::from(opno)
-                    } else if opno != 0 {
-                        hpg::operator_info(u64::from(opno))?.negator
-                    } else {
-                        0
-                    };
-                    let (op_name, op_func) = if eq != 0 {
-                        let oi = hpg::operator_info(eq)?;
-                        (oi.name.cast::<c_char>().cast_const(), oi.function as u32)
-                    } else {
-                        (ptr::null(), 0)
-                    };
-                    let a0 = sys::pg_list_nth_ptr::<sys::Node>(al, 0).unwrap_or(ptr::null_mut());
-                    let arr = sys::pg_list_nth_ptr::<sys::Node>(al, 1).unwrap_or(ptr::null_mut());
-                    let arr_const = !arr.is_null() && sys::pg_node_tag(arr) == l.t_const;
-                    kind = 9;
-                    name = op_name;
-                    args = a0.cast();
-                    flag = use_or;
-                    catalog = arr_const
-                        && op_func != 0
-                        && pg_try_call(|| server::get_func_namespace(op_func))? == 11;
-                    typid = inlines::sift_base_type(u64::from(pg_try_call(|| {
-                        server::exprType(a0.cast())
-                    })?))?;
-                    base = if arr_const {
-                        let elem = pg_try_call(|| {
-                            externs::get_element_type(sys::pg_const_type(arr.cast()))
-                        })?;
-                        inlines::sift_base_type(u64::from(elem))?
-                    } else {
-                        0
-                    };
-                } else if tag == l.t_funcexpr {
-                    let al = sys::pg_func_args(e.cast());
-                    let fid = sys::pg_func_id(e.cast());
-                    kind = 10;
-                    detail = sys::pg_list_len(al) as i64;
-                    args = al.cast();
-                    result = inlines::sift_base_type(u64::from(sys::pg_func_resulttype(e.cast())))?;
-                    name = pg_try_call(|| {
-                        if fid >= 10_000 && server::get_func_namespace(fid) != 11 {
-                            ptr::null()
-                        } else {
-                            externs::get_func_name(fid).cast_const()
-                        }
-                    })?;
-                    if detail == 1 {
-                        let a0 =
-                            sys::pg_list_nth_ptr::<sys::Node>(al, 0).unwrap_or(ptr::null_mut());
-                        let t0 = u64::from(pg_try_call(|| server::exprType(a0.cast()))?);
-                        coll = t0;
-                        typid = inlines::sift_base_type(t0)?;
-                    }
-                } else if tag == l.t_boolexpr {
-                    let al = sys::pg_bool_args(e.cast());
-                    kind = 11;
-                    args = al.cast();
-                    typid = u64::from(sys::pg_bool_op(e.cast()) as u32);
-                    detail = sys::pg_list_len(al) as i64;
-                } else if tag == l.t_nulltest {
-                    kind = 12;
-                    flag = sys::pg_null_row(e.cast());
-                    catalog = sys::pg_null_test(e.cast()) == l.is_null;
-                    args = sys::pg_null_arg(e.cast()).cast();
-                } else if tag == l.t_caseexpr {
-                    let al = sys::pg_case_args(e.cast());
-                    kind = 13;
-                    detail = sys::pg_list_len(al) as i64;
-                    args = al.cast();
-                    arg = sys::pg_case_arg(e.cast()).cast();
-                    fallback = sys::pg_case_defresult(e.cast()).cast();
-                } else if tag == l.t_coalesceexpr {
-                    let al = sys::pg_coalesce_args(e.cast());
-                    kind = 14;
-                    detail = sys::pg_list_len(al) as i64;
-                    args = al.cast();
+        let e = expr.cast::<sys::Node>();
+        let l = sys::pg_layout();
+        let tag = sys::pg_node_tag(e);
+        if tag == l.t_restrictinfo {
+            kind = 1;
+            args = sys::pg_rinfo_clause(e.cast()).cast();
+        } else if tag == l.t_var {
+            let vt = u64::from(sys::pg_var_type(e.cast()));
+            kind = 2;
+            detail = i64::from(sys::pg_var_typmod(e.cast()));
+            att = i64::from(sys::pg_var_attno(e.cast()));
+            typid = vt;
+            base = inlines::sift_base_type(vt)?;
+            result = u64::from(sys::pg_var_no(e.cast()) as u32);
+            coll = u64::from(sys::pg_var_levelsup(e.cast()));
+        } else if tag == l.t_const {
+            kind = 3;
+            detail = i64::from(sys::pg_const_typmod(e.cast()));
+            typid = u64::from(sys::pg_const_type(e.cast()));
+            value = sys::pg_const_value(e.cast()) as u64;
+            flag = sys::pg_const_isnull(e.cast());
+        } else if tag == l.t_param {
+            let pt = u64::from(sys::pg_param_type(e.cast()));
+            kind = 4;
+            detail = i64::from(
+                client::fd_get(expr.cast_mut().cast(), fields::FD_PARAM_PARAMTYPMOD) as i32,
+            );
+            typid = pt;
+            base = inlines::sift_base_type(pt)?;
+        } else if tag == l.t_relabeltype {
+            let inner = sys::pg_relabel_arg(e.cast());
+            kind = 5;
+            let (t1, t2) =
+                pg_try_call(|| (server::exprType(e.cast()), server::exprType(inner.cast())))?;
+            typid = inlines::sift_base_type(u64::from(t1))?;
+            base = inlines::sift_base_type(u64::from(t2))?;
+            args = inner.cast();
+        } else if tag == l.t_casetestexpr {
+            kind = 6;
+        } else if tag == l.t_distinctexpr || tag == l.t_opexpr {
+            let al = sys::pg_op_args(e.cast());
+            kind = if tag == l.t_distinctexpr { 8 } else { 7 };
+            detail = sys::pg_list_len(al) as i64;
+            name = inlines::sift_pg_catalog_opname(
+                u64::from(sys::pg_op_no(e.cast())),
+                u64::from(sys::pg_op_funcid(e.cast())),
+            )?
+            .cast();
+            args = al.cast();
+            typid = if detail >= 1 {
+                let e0 = sys::pg_list_nth_ptr::<sys::Node>(al, 0).unwrap_or(ptr::null_mut());
+                inlines::sift_base_type(u64::from(pg_try_call(|| server::exprType(e0.cast()))?))?
+            } else {
+                0
+            };
+            base = if detail >= 2 {
+                let e1 = sys::pg_list_nth_ptr::<sys::Node>(al, 1).unwrap_or(ptr::null_mut());
+                inlines::sift_base_type(u64::from(pg_try_call(|| server::exprType(e1.cast()))?))?
+            } else {
+                0
+            };
+            result = inlines::sift_base_type(u64::from(sys::pg_op_resulttype(e.cast())))?;
+            coll = u64::from(sys::pg_op_inputcollid(e.cast()));
+        } else if tag == l.t_scalararrayopexpr {
+            let al = sys::pg_saop_args(e.cast());
+            let use_or = sys::pg_saop_use_or(e.cast());
+            let opno = sys::pg_saop_opno(e.cast());
+            let eq = if use_or {
+                u64::from(opno)
+            } else if opno != 0 {
+                hpg::operator_info(u64::from(opno))?.negator
+            } else {
+                0
+            };
+            let (op_name, op_func) = if eq != 0 {
+                let oi = hpg::operator_info(eq)?;
+                (oi.name.cast::<c_char>().cast_const(), oi.function as u32)
+            } else {
+                (ptr::null(), 0)
+            };
+            let a0 = sys::pg_list_nth_ptr::<sys::Node>(al, 0).unwrap_or(ptr::null_mut());
+            let arr = sys::pg_list_nth_ptr::<sys::Node>(al, 1).unwrap_or(ptr::null_mut());
+            let arr_const = !arr.is_null() && sys::pg_node_tag(arr) == l.t_const;
+            kind = 9;
+            name = op_name;
+            args = a0.cast();
+            flag = use_or;
+            catalog = arr_const
+                && op_func != 0
+                && pg_try_call(|| server::get_func_namespace(op_func))? == 11;
+            typid =
+                inlines::sift_base_type(u64::from(pg_try_call(|| server::exprType(a0.cast()))?))?;
+            base = if arr_const {
+                let elem =
+                    pg_try_call(|| externs::get_element_type(sys::pg_const_type(arr.cast())))?;
+                inlines::sift_base_type(u64::from(elem))?
+            } else {
+                0
+            };
+        } else if tag == l.t_funcexpr {
+            let al = sys::pg_func_args(e.cast());
+            let fid = sys::pg_func_id(e.cast());
+            kind = 10;
+            detail = sys::pg_list_len(al) as i64;
+            args = al.cast();
+            result = inlines::sift_base_type(u64::from(sys::pg_func_resulttype(e.cast())))?;
+            name = pg_try_call(|| {
+                if fid >= 10_000 && server::get_func_namespace(fid) != 11 {
+                    ptr::null()
+                } else {
+                    externs::get_func_name(fid).cast_const()
                 }
-                (a.i32_a, a.i32_b, a.i32_c) = (kind as c_int, detail as c_int, att as c_int);
-                (a.u32_a, a.u32_b, a.u32_c, a.u32_d) =
-                    (typid as u32, base as u32, result as u32, coll as u32);
-                (a.u64_a, a.ptr_b, a.ptr_c, a.ptr_d) = (value, args, arg, fallback);
-                a.str_a = name;
-                (a.flag_a, a.flag_b) = (flag, catalog);
+            })?;
+            if detail == 1 {
+                let a0 = sys::pg_list_nth_ptr::<sys::Node>(al, 0).unwrap_or(ptr::null_mut());
+                let t0 = u64::from(pg_try_call(|| server::exprType(a0.cast()))?);
+                coll = t0;
+                typid = inlines::sift_base_type(t0)?;
             }
-            VXO_INPUT_HOLDS => {
-                let mut holds_ok: bool = a.flag_a;
-                call_host(|_| {
-                    vx::sift_vx_holds(
-                        a.ptr_a.cast(),
-                        i64::from(a.i32_a),
-                        u64::from(a.u32_a),
-                        &raw mut holds_ok,
-                    )
-                })?;
-                a.flag_a = holds_ok;
-            }
-            VXO_NUMERIC_DATUM => {
-                let mut copy_result: u64 = a.u64_a;
-                call_host(|err| {
-                    vx::sift_vx_copy(a.ptr_a.cast(), a.u64_a, &raw mut copy_result, err)
-                })?;
-                a.u64_b = copy_result;
-            }
-            VXO_NUMERIC_CONST => {
-                let mut scale_special: bool = a.flag_a;
-                let mut scale_scale: i64 = Default::default();
-                let mut scale_result: i64 = Default::default();
-                let mut scale_failed: bool = Default::default();
-                call_host(|err| {
-                    vx::sift_vx_scale(
-                        a.u64_a,
-                        &raw mut scale_special,
-                        a.i64_a,
-                        &raw mut scale_scale,
-                        &raw mut scale_result,
-                        &raw mut scale_failed,
-                        err,
-                    )
-                })?;
-                (a.flag_a, a.flag_b, a.i32_a, a.i64_a) = (
-                    scale_special,
-                    scale_failed,
-                    scale_scale as c_int,
-                    scale_result,
-                );
-            }
-            VXO_PARAM_EVAL => {
-                let mut param_found: bool = a.flag_a;
-                let mut param_null_out: bool = Default::default();
-                let mut param_value: u64 = a.u64_a;
-                call_host(|err| {
-                    vx::sift_vx_param(
-                        a.ptr_a.cast(),
-                        a.ptr_b.cast(),
-                        a.ptr_c.cast(),
-                        &raw mut param_found,
-                        &raw mut param_null_out,
-                        &raw mut param_value,
-                        err,
-                    )
-                })?;
-                {
-                    (a.flag_a, a.flag_b, a.u64_a) = (param_found, param_null_out, param_value)
-                };
-            }
-            VXO_ZONE_RESOLVE => {
-                let mut zone_found: bool = Default::default();
-                let mut zone_utc: bool = Default::default();
-                let mut zone_zone = a.ptr_c;
-                call_host(|err| {
-                    vx::sift_vx_zone(
-                        a.ptr_a.cast(),
-                        a.str_a.cast_mut().cast(),
-                        a.flag_a,
-                        &raw mut zone_found,
-                        &raw mut zone_utc,
-                        (&raw mut zone_zone).cast(),
-                        err,
-                    )
-                })?;
-                (a.flag_b, a.flag_c, a.ptr_b) = (zone_found, zone_utc, zone_zone);
-            }
-            VXO_DATE_COERCED => {
-                let mut date_typid: u64 = a.u64_a;
-                let mut date_arg = a.ptr_b;
-                call_host(|err| {
-                    vx::sift_vx_date(
-                        a.ptr_a.cast(),
-                        a.flag_a,
-                        &raw mut date_typid,
-                        &raw mut date_arg,
-                        err,
-                    )
-                })?;
-                (a.u32_a, a.ptr_b) = (date_typid as u32, date_arg);
-            }
-            VXO_UNWRAP_CONST => {
-                let mut constant_found: bool = a.flag_a;
-                let mut constant_value: u64 = a.u64_a;
-                let mut constant_isnull: bool = Default::default();
-                call_host(|_| {
-                    vx::sift_vx_constant(
-                        a.ptr_a.cast(),
-                        &raw mut constant_found,
-                        &raw mut constant_value,
-                        &raw mut constant_isnull,
-                    )
-                })?;
-                {
-                    (a.flag_a, a.flag_b, a.u64_a) =
-                        (constant_found, constant_isnull, constant_value)
-                };
-            }
-            VXO_LIST_NTH => {
-                let mut nth_item = a.ptr_b;
-                call_host(|_| {
-                    vx::sift_vx_nth(a.ptr_a.cast(), i64::from(a.i32_a), &raw mut nth_item)
-                })?;
-                a.ptr_b = nth_item;
-            }
-            VXO_CASE_WHEN_NTH => {
-                let mut when_expr = a.ptr_b;
-                let mut when_result = a.ptr_c;
-                call_host(|_| {
-                    vx::sift_vx_when(
-                        a.ptr_a.cast(),
-                        i64::from(a.i32_a),
-                        (&raw mut when_expr).cast(),
-                        (&raw mut when_result).cast(),
-                    )
-                })?;
-                (a.ptr_b, a.ptr_c) = (when_expr, when_result);
-            }
-            VXO_QUAL_PREPASS => {
-                let mut bounds_added: bool = a.flag_a;
-                call_host(|err| {
-                    vx::sift_vx_bounds(
-                        a.ptr_a.cast(),
-                        a.ptr_b.cast(),
-                        a.ptr_c.cast(),
-                        a.ptr_d.cast(),
-                        u64::from(a.u32_a),
-                        a.u64_a,
-                        &raw mut bounds_added,
-                        err,
-                    )
-                })?;
-                a.flag_a = bounds_added;
-            }
-            VXO_TEXT_CONST => {
-                let mut cstring_ok: bool = a.flag_a;
-                let mut cstring_result = a.ptr_b;
-                call_host(|err| {
-                    vx::sift_vx_cstring(
-                        a.ptr_a.cast(),
-                        &raw mut cstring_ok,
-                        (&raw mut cstring_result).cast(),
-                        err,
-                    )
-                })?;
-                a.flag_a = cstring_ok;
-                a.str_a = cstring_result.cast::<c_char>().cast_const();
-            }
-            _ => {}
+        } else if tag == l.t_boolexpr {
+            let al = sys::pg_bool_args(e.cast());
+            kind = 11;
+            args = al.cast();
+            typid = u64::from(sys::pg_bool_op(e.cast()) as u32);
+            detail = sys::pg_list_len(al) as i64;
+        } else if tag == l.t_nulltest {
+            kind = 12;
+            flag = sys::pg_null_row(e.cast());
+            catalog = sys::pg_null_test(e.cast()) == l.is_null;
+            args = sys::pg_null_arg(e.cast()).cast();
+        } else if tag == l.t_caseexpr {
+            let al = sys::pg_case_args(e.cast());
+            kind = 13;
+            detail = sys::pg_list_len(al) as i64;
+            args = al.cast();
+            arg = sys::pg_case_arg(e.cast()).cast();
+            fallback = sys::pg_case_defresult(e.cast()).cast();
+        } else if tag == l.t_coalesceexpr {
+            let al = sys::pg_coalesce_args(e.cast());
+            kind = 14;
+            detail = sys::pg_list_len(al) as i64;
+            args = al.cast();
         }
-        Ok(())
+        Ok(VxInspect {
+            kind: kind as c_int,
+            detail: detail as c_int,
+            att: att as c_int,
+            typid: typid as u32,
+            base: base as u32,
+            result: result as u32,
+            coll: coll as u32,
+            value,
+            args,
+            arg,
+            fallback,
+            name,
+            flag,
+            catalog,
+        })
     }
+}
+
+#[inline]
+pub fn vx_input_holds(input: *mut CSiftAggInput, attno: i32, cls: u32) -> Result<bool, SiftError> {
+    let mut ok = false;
+    sift_pg_base::guard::call_host(|_| unsafe {
+        vx::sift_vx_holds(input.cast(), i64::from(attno), u64::from(cls), &raw mut ok)
+    })?;
+    Ok(ok)
+}
+
+#[inline]
+pub fn vx_numeric_copy(cx: *mut HostMemCtx, datum: u64) -> Result<u64, SiftError> {
+    let mut out = datum;
+    unsafe { sift_pg_base::host_result!(vx::sift_vx_copy(cx.cast(), datum, &raw mut out))? };
+    Ok(out)
+}
+
+#[inline]
+pub fn vx_numeric_scale(
+    datum: u64,
+    special_in: bool,
+    pow10: i64,
+) -> Result<(bool, bool, c_int, i64), SiftError> {
+    let (mut special, mut scale, mut result, mut failed) = (special_in, 0i64, 0i64, false);
+    unsafe {
+        sift_pg_base::host_result!(vx::sift_vx_scale(
+            datum,
+            &raw mut special,
+            pow10,
+            &raw mut scale,
+            &raw mut result,
+            &raw mut failed,
+        ))?;
+    }
+    Ok((special, failed, scale as c_int, result))
+}
+
+#[inline]
+pub fn vx_param_eval(
+    p: *const sift_abi::PgNode,
+    params: *mut sift_abi::PgNode,
+    estate: *mut sift_abi::PgNode,
+) -> Result<(bool, bool, u64), SiftError> {
+    let (mut found, mut isnull, mut val) = (false, false, 0u64);
+    unsafe {
+        sift_pg_base::host_result!(vx::sift_vx_param(
+            p.cast_mut().cast(),
+            params.cast(),
+            estate.cast(),
+            &raw mut found,
+            &raw mut isnull,
+            &raw mut val,
+        ))?;
+    }
+    Ok((found, isnull, val))
+}
+
+#[inline]
+pub fn vx_zone_resolve(
+    keep: *mut HostMemCtx,
+    name: *const c_char,
+    explicit: bool,
+) -> Result<(bool, bool, *mut sift_abi::PgNode), SiftError> {
+    let (mut found, mut utc, mut zone) = (false, false, ptr::null_mut::<sift_abi::PgNode>());
+    unsafe {
+        sift_pg_base::host_result!(vx::sift_vx_zone(
+            keep.cast(),
+            name.cast_mut().cast(),
+            explicit,
+            &raw mut found,
+            &raw mut utc,
+            (&raw mut zone).cast(),
+        ))?;
+    }
+    Ok((found, utc, zone))
+}
+
+#[inline]
+pub fn vx_date_coerced(
+    expr: *const sift_abi::PgNode,
+    allow_tz: bool,
+) -> Result<(u32, *mut sift_abi::PgNode), SiftError> {
+    let (mut typid, mut arg) = (0u64, ptr::null_mut::<sift_abi::PgNode>());
+    unsafe {
+        sift_pg_base::host_result!(vx::sift_vx_date(
+            expr.cast_mut().cast(),
+            allow_tz,
+            &raw mut typid,
+            (&raw mut arg).cast(),
+        ))?;
+    }
+    Ok((typid as u32, arg))
+}
+
+#[inline]
+pub fn vx_unwrap_const(expr: *const sift_abi::PgNode) -> Result<Option<(u64, bool)>, SiftError> {
+    let (mut found, mut val, mut isnull) = (false, 0u64, false);
+    sift_pg_base::guard::call_host(|_| unsafe {
+        vx::sift_vx_constant(
+            expr.cast_mut().cast(),
+            &raw mut found,
+            &raw mut val,
+            &raw mut isnull,
+        )
+    })?;
+    Ok(found.then_some((val, isnull)))
+}
+
+#[inline]
+pub fn vx_list_nth(
+    list: *const sift_abi::PgList,
+    idx: c_int,
+) -> Result<*const sift_abi::PgNode, SiftError> {
+    let mut item = ptr::null_mut();
+    sift_pg_base::guard::call_host(|_| unsafe {
+        vx::sift_vx_nth(list.cast_mut().cast(), i64::from(idx), &raw mut item)
+    })?;
+    Ok(item.cast_const().cast())
+}
+
+#[inline]
+pub fn vx_case_when_nth(
+    list: *mut sift_abi::PgNode,
+    idx: c_int,
+) -> Result<(*const sift_abi::PgNode, *const sift_abi::PgNode), SiftError> {
+    let (mut cond, mut res) = (
+        ptr::null_mut::<sift_abi::PgNode>(),
+        ptr::null_mut::<sift_abi::PgNode>(),
+    );
+    sift_pg_base::guard::call_host(|_| unsafe {
+        vx::sift_vx_when(
+            list.cast(),
+            i64::from(idx),
+            (&raw mut cond).cast(),
+            (&raw mut res).cast(),
+        )
+    })?;
+    Ok((cond.cast_const().cast(), res.cast_const().cast()))
+}
+
+#[inline]
+pub fn vx_qual_prepass(
+    keep: *mut HostMemCtx,
+    clause: *mut sift_abi::PgNode,
+    params: *mut sift_abi::PgNode,
+    out: *mut sift_abi::PgNode,
+    relid: u32,
+    input: u64,
+) -> Result<bool, SiftError> {
+    let mut added = false;
+    unsafe {
+        sift_pg_base::host_result!(vx::sift_vx_bounds(
+            keep.cast(),
+            clause.cast(),
+            params.cast(),
+            out.cast(),
+            u64::from(relid),
+            input,
+            &raw mut added,
+        ))?;
+    }
+    Ok(added)
+}
+
+#[inline]
+pub fn vx_text_const(expr: *const sift_abi::PgNode) -> Result<Option<*const c_char>, SiftError> {
+    let (mut ok, mut res) = (false, ptr::null_mut::<sift_abi::PgNode>());
+    unsafe {
+        sift_pg_base::host_result!(vx::sift_vx_cstring(
+            expr.cast_mut().cast(),
+            &raw mut ok,
+            (&raw mut res).cast(),
+        ))?;
+    }
+    Ok(ok.then_some(res.cast::<c_char>().cast_const()))
 }
 #[inline]
 pub unsafe fn cstr_opt<'a>(p: *const c_char) -> Option<&'a str> {
@@ -456,14 +424,7 @@ pub fn input_add_inner(
     if ncols >= SIFT_AGG_MAX_COLS {
         return Ok(-1);
     }
-    let mut ha = CVxArgs {
-        ptr_a: input.cast(),
-        i32_a: i32::from(col.attno),
-        u32_a: cls,
-        ..CVxArgs::default()
-    };
-    vx_op(VXO_INPUT_HOLDS, &mut ha)?;
-    if !ha.flag_a {
+    if !vx_input_holds(input.cast(), i32::from(col.attno), cls)? {
         return Ok(-1);
     }
     inp.col[ncols] = col;

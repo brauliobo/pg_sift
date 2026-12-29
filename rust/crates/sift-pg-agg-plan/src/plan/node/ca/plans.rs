@@ -443,23 +443,6 @@ request!(
         &raw mut a.flag0
     )
 );
-#[derive(Default, Clone, Copy, Debug)]
-pub struct ListNumber {
-    pub flag0: bool,
-    pub arg0: Ptr,
-    pub index0: i32,
-    pub value0: u64,
-}
-impl Request for ListNumber {
-    fn execute(&mut self) -> Result<(), SiftError> {
-        self.value0 = if self.flag0 {
-            crate::plan::host::client::list_oid(self.arg0.cast(), i64::from(self.index0))
-        } else {
-            crate::plan::host::client::list_int(self.arg0.cast(), i64::from(self.index0))
-        };
-        Ok(())
-    }
-}
 request!(
     Quals {
         flag0: bool,

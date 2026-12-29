@@ -9,7 +9,7 @@ use crate::plan::scope::matching::{
 };
 use crate::plan::scope::periods::cover::{attach_cover_semi, match_mat_cte, nested_arm, reads_rel};
 use crate::plan::scope::pg as scope_pg;
-use crate::plan::scope::pg_leaf::{bms_next, expr_eq, list_len, rel_at};
+use crate::plan::scope::pg_leaf::{expr_eq, list_len, rel_at};
 use crate::plan::scope::plan_path::fact_attno;
 use crate::plan::scope::refusals::sift_rs_scope_match_why;
 use core::ffi::{c_char, c_int};
@@ -191,8 +191,7 @@ pub fn sift_agg_scope_folded_semi(
         if semi.is_null() {
             return Ok(());
         }
-        let mut g = bms_next((rels) as usize as u64, -1)?;
-        while g >= 0 {
+        for g in crate::plan::scope::pg_leaf::bms_members((rels) as usize as u64) {
             if g != m {
                 let grel = rel_at(root.cast(), g)?;
                 if !grel.is_null() && match_covers(root.cast(), semi, grel)? {
@@ -200,7 +199,6 @@ pub fn sift_agg_scope_folded_semi(
                     break;
                 }
             }
-            g = bms_next((rels) as usize as u64, g)?;
         }
         Ok(())
     })();

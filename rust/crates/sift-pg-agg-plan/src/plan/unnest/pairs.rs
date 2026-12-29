@@ -620,8 +620,8 @@ pub unsafe fn late_row_gate_inner(
             }
         }
         let cvars = pull_var_clause(conds.cast(), PVC_RECURSE_PLACEHOLDERS)?;
-        for i in 0..list_len(cvars.cast())? {
-            let vn = node_inspect(list_nth(cvars.cast(), i)?)?;
+        for item in crate::plan::unnest::host::list_ptrs(cvars.cast()) {
+            let vn = node_inspect(item)?;
             mark_slot(di, on, pipe.rslot[(vn.i32s[1] - 1) as usize]);
         }
         let fvec = spec_fvec(spec);
@@ -643,8 +643,8 @@ pub unsafe fn late_row_gate_inner(
         sift_un_derive_clear(di_ptr, read.cast(), on);
         let mut col = -1;
         let jvars = pull_var_clause(x.jexpr.cast(), PVC_RECURSE_PLACEHOLDERS)?;
-        for i in 0..list_len(jvars.cast())? {
-            let vn = node_inspect(list_nth(jvars.cast(), i)?)?;
+        for item in crate::plan::unnest::host::list_ptrs(jvars.cast()) {
+            let vn = node_inspect(item)?;
             let slot = pipe.rslot[(vn.i32s[1] - 1) as usize];
             let rc = slot_raising(di, slot, read);
             if rc < 0 {

@@ -15,8 +15,7 @@ pub fn find_join_eq_outer(
 ) -> Result<(u64, u64), SiftError> {
     let in_id = scope_pg::relation_base(innerrel)?.0;
     let out_relids = scope_pg::relation_shape(outerrel)?.1;
-    for i in 0..list_len(restrictlist)? {
-        let ri = list_nth(restrictlist, i)?;
+    for ri in crate::plan::scope::pg_leaf::list_ptrs(restrictlist) {
         let r12 = nodes::restrict_info_fields(ri)?;
         if tag(r12.0)? != 3 {
             continue;
@@ -120,8 +119,8 @@ pub fn inner_var_bad_walk(
         );
     }
     let kids = cat::walk_expr_children(node)?;
-    for i in 0..list_len(kids)? {
-        if inner_var_bad_walk(list_nth(kids, i)?, inner_relid, inner_var)? {
+    for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+        if inner_var_bad_walk(item, inner_relid, inner_var)? {
             return Ok(true);
         }
     }
@@ -263,8 +262,7 @@ pub unsafe extern "C" fn sift_agg_union_semi_probe_paths(
                 // the uncalibrated `jr_rows`; raise their `rows` so parent NestLoops
                 // do not undercount fact probes.
                 let plist = scope_pg::relation_paths(joinrel.cast())?.1;
-                for i in 0..list_len(plist)? {
-                    let p = list_nth(plist, i)?;
+                for p in crate::plan::scope::pg_leaf::list_ptrs(plist) {
                     let pf = nodes::path_startup_cost_fields(p)?;
                     if (pf.3 & 2) != 0 && f64::from_bits(pf.2) < est_rows {
                         let _ = cat::set_path_rows(p as usize as *mut PgNode, est_rows.to_bits())?;

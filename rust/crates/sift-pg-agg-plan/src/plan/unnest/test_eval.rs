@@ -421,8 +421,7 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
         for k in 0..n_tq as usize {
             let tq = list_nth((*x).test_quals.cast(), k as i32)?;
             let parts = list_nth(tq.cast(), 0)?;
-            for pi in 0..list_len(parts.cast())? {
-                let quals = list_nth(parts.cast(), pi)?;
+            for quals in crate::plan::unnest::host::list_ptrs(parts.cast()) {
                 let idx = (*t).nparts[k] as usize;
                 (*t).nparts[k] += 1;
                 (*t).ee[k][idx] = if !quals.is_null() {
@@ -432,8 +431,7 @@ pub unsafe extern "C" fn sift_agg_row_tests_open_exec(
                 };
             }
             let or_list = list_nth(tq.cast(), 2)?;
-            for oi in 0..list_len(or_list.cast())? {
-                let arms = list_nth(or_list.cast(), oi)?;
+            for arms in crate::plan::unnest::host::list_ptrs(or_list.cast()) {
                 let eval_ptr = if !arms.is_null() {
                     elem_eval_open_exec(
                         cx,
@@ -678,8 +676,7 @@ fn test_required(x: &CSiftAggExt, k: c_int) -> Result<bool, SiftError> {
     if x.test[k as usize].need == 1 {
         return Ok(true);
     }
-    for i in 0..list_len(x.r#where.cast())? {
-        let q = list_nth(x.r#where.cast(), i)?;
+    for q in crate::plan::unnest::host::list_ptrs(x.r#where.cast()) {
         let qn = node_inspect(q)?;
         if qn.tag == TAG_OPEXPR && qn.u32s[0] == BOOLEAN_EQUAL_OPERATOR {
             let v = node_inspect(list_nth(qn.ptrs[0].cast(), 0)?)?;
@@ -700,8 +697,7 @@ fn part_equalities(
     quals: *const sift_abi::PgList,
     mut eqs: *mut sift_abi::PgList,
 ) -> Result<*mut sift_abi::PgList, SiftError> {
-    for i in 0..list_len(quals.cast())? {
-        let q = list_nth(quals.cast(), i)?;
+    for q in crate::plan::unnest::host::list_ptrs(quals.cast()) {
         let qn = node_inspect(q)?;
         if qn.tag == TAG_LIST {
             break;
@@ -748,8 +744,8 @@ pub unsafe extern "C" fn sift_agg_ext_required_elems(
             let n = list_len(eqs.cast())?;
             if x.test[k as usize].stream == s && test_required(x, k)? {
                 let parts = list_nth(tq.cast(), 0)?;
-                for pi in 0..list_len(parts.cast())? {
-                    eqs = part_equalities(list_nth(parts.cast(), pi)?.cast(), eqs)?;
+                for item in crate::plan::unnest::host::list_ptrs(parts.cast()) {
+                    eqs = part_equalities(item.cast(), eqs)?;
                 }
             }
             *calls |= list_len(eqs.cast())? > n && list_nth(tq.cast(), 1)?.is_null();

@@ -197,9 +197,11 @@ fn qset_get() -> *mut CSiftQSet {
     if !cur.is_null() {
         return cur;
     }
-    let mut r = EntryQuarantineSet::default();
-    r.b0 = true;
-    r.u64s_0 = core::mem::size_of::<CSiftQSet>() as u64;
+    let mut r = EntryQuarantineSet {
+        b0: true,
+        u64s_0: core::mem::size_of::<CSiftQSet>() as u64,
+        ..Default::default()
+    };
     unsafe { pg_global::call(|err| r.call(err)) };
     let q = r.p0.cast::<CSiftQSet>();
     QSET_PTR.set(q);
@@ -260,20 +262,24 @@ fn qset_map(q: &mut CSiftQSet, create: bool) {
     }
     let mut mine = ptr::null_mut();
     if h.is_none() {
-        let mut r = EntryQuarantineArea::default();
-        r.p0 = cx.cast();
-        r.b0 = true;
-        r.i32s_0 = q.tranche;
+        let mut r = EntryQuarantineArea {
+            p0: cx.cast(),
+            b0: true,
+            i32s_0: q.tranche,
+            ..Default::default()
+        };
         unsafe { pg_global::call(|err| r.call(err)) };
         mine = r.p1;
         let mine_h = r.u32s_1;
         unsafe { sift_shm_host_lwlock_acq(q.dsa_lock.as_mut_ptr().cast(), true) };
         h = q.area_handle;
         if h.is_none() {
-            let mut pr = EntryQuarantineArea::default();
-            pr.p0 = cx.cast();
-            pr.p1 = mine;
-            pr.b1 = true;
+            let mut pr = EntryQuarantineArea {
+                p0: cx.cast(),
+                p1: mine,
+                b1: true,
+                ..Default::default()
+            };
             unsafe { pg_global::call(|err| pr.call(err)) };
             q.area_handle = NonZeroU32::new(mine_h);
         }
@@ -468,9 +474,11 @@ pub unsafe fn quar_host_spill_live(k: &CQuarKey) -> Result<bool, sift_host::Sift
         if k.db != MyDatabaseId {
             return quar_host_db_exists(k.db);
         }
-        let mut r = EntryTablespace::default();
-        r.u32s_1 = k.spc;
-        r.u32s_2 = k.rel;
+        let mut r = EntryTablespace {
+            u32s_1: k.spc,
+            u32s_2: k.rel,
+            ..Default::default()
+        };
         sift_pg_base::guard::host_out((), |_, err| r.call(err))?;
         Ok(r.b0)
     }

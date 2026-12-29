@@ -79,13 +79,15 @@ fn price_leaf_one(
     groups: f64,
     out: &mut SiftRsPartLeafPrice,
 ) -> Result<(), SiftError> {
-    let mut a = planner::AggSpecOfSource::default();
-    a.arg0 = p.cast_mut();
-    a.arg1 = leaf;
-    a.arg2 = ptr::from_mut(out).cast();
-    a.number1 = i64::from(k);
-    a.number2 = i64::from(kind);
-    a.value0 = groups.to_bits();
+    let mut a = planner::AggSpecOfSource {
+        arg0: p.cast_mut(),
+        arg1: leaf,
+        arg2: ptr::from_mut(out).cast(),
+        number1: i64::from(k),
+        number2: i64::from(kind),
+        value0: groups.to_bits(),
+        ..Default::default()
+    };
     a.execute()
 }
 fn sum_leaves_rs(

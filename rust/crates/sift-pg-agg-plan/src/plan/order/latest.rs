@@ -123,12 +123,14 @@ fn make_var_or_te(
     override_expr: *mut sift_abi::PgNode,
     zero_sgref: bool,
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
-    let mut a = ca::Entry::default();
-    a.oid1 = varno;
-    a.index1 = attno;
-    a.oid2 = typid;
-    a.index2 = typmod;
-    a.oid3 = coll;
+    let mut a = ca::Entry {
+        oid1: varno,
+        index1: attno,
+        oid2: typid,
+        index2: typmod,
+        oid3: coll,
+        ..Default::default()
+    };
     if let Some(rm) = relabel_mod {
         a.flag0 = true;
         a.index3 = rm;
@@ -340,8 +342,7 @@ impl LatestHost for RsLatestHost {
         let mut agg_args = arg_l.arg3;
         let mut agg_order = ptr::null_mut();
         let mut ridx = 0u32;
-        for i in 0..pg_list_len(ord.cast())? {
-            let o = pg_list_nth(ord.cast(), i)?;
+        for o in crate::plan::node::pg_list_ptrs(ord.cast()) {
             let sc = native_ast::copy(o as *const _)? as usize as *mut sift_abi::PgNode;
             ridx += 1;
             let ta = sift_pg_base::req!(ca::GroupTarget; flag1: true, flag2: true, arg0: sub_ptr, arg1: o, arg2: sc, index1: (pg_list_len(agg_args.cast())? + 1) as i32, oid1: ridx).run()?;
@@ -361,8 +362,7 @@ impl LatestHost for RsLatestHost {
         let g_query = gq.arg4;
         let sub_tlist = pg_fields::targets(sub as *const _).cast_const();
         let mut top_tlist = ptr::null_mut();
-        for i in 0..pg_list_len(sub_tlist.cast())? {
-            let te = pg_list_nth(sub_tlist.cast(), i)?;
+        for te in crate::plan::node::pg_list_ptrs(sub_tlist.cast()) {
             let (e_u64, resjunk, _) = self.te_info((te) as usize as u64)?;
             if resjunk && cut_kind == SIFT_CUT_ROWS {
                 continue;
@@ -504,13 +504,15 @@ impl LatestHost for RsLatestHost {
                 keep = (pg_lappend(keep, kq as usize as *mut sift_abi::PgNode)?).cast();
             }
         }
-        let mut a = ca::Subquery::default();
-        a.arg0 = q as usize as *mut sift_abi::PgNode;
-        a.arg1 = rte as usize as *mut sift_abi::PgNode;
-        a.arg2 = new_sub as usize as *mut sift_abi::PgNode;
-        a.arg3 = keep.cast();
-        a.flag0 = drop_bounds;
-        a.execute()
+        ca::Subquery {
+            arg0: q as usize as *mut sift_abi::PgNode,
+            arg1: rte as usize as *mut sift_abi::PgNode,
+            arg2: new_sub as usize as *mut sift_abi::PgNode,
+            arg3: keep.cast(),
+            flag0: drop_bounds,
+            ..Default::default()
+        }
+        .execute()
     }
     fn int4_const_zero(&mut self) -> Result<u64, SiftError> {
         let a = ca::IntConst::default().run()?;
@@ -576,19 +578,20 @@ impl LatestHost for RsLatestHost {
         let mut sort = pg_fields::sort(q as *const _).cast::<c_void>();
         let npart = pg_list_len(part.cast())?;
         for list in [part, ord] {
-            for i in 0..pg_list_len(list.cast())? {
-                let key = pg_list_nth(list.cast(), i)?;
+            for key in crate::plan::node::pg_list_ptrs(list.cast()) {
                 let sref = self.sgc_ref(key as usize as u64)?;
                 if !self.has_sgref(sref, sort as usize as u64)? {
                     sort = pg_lappend(sort.cast(), key)?.cast();
                 }
             }
         }
-        let mut fa = ca::Distinct::default();
-        fa.arg0 = q as usize as *mut sift_abi::PgNode;
-        fa.arg1 = sort.cast();
-        fa.index0 = npart as i32;
-        fa.execute()
+        ca::Distinct {
+            arg0: q as usize as *mut sift_abi::PgNode,
+            arg1: sort.cast(),
+            index0: npart as i32,
+            ..Default::default()
+        }
+        .execute()
     }
     fn topk_precheck(&mut self, q: u64) -> Result<Option<(i32, u64, u64)>, SiftError> {
         let a = ca::Limit {
@@ -662,8 +665,7 @@ impl LatestHost for RsLatestHost {
         let mut order = pg_fields::sort(sub as *const _).cast::<c_void>();
         if !unique {
             let tlist = pg_fields::targets(sub as *const _).cast_const();
-            for i in 0..pg_list_len(tlist.cast())? {
-                let te = pg_list_nth(tlist.cast(), i)?;
+            for te in crate::plan::node::pg_list_ptrs(tlist.cast()) {
                 let (expr, resjunk, sref) = self.te_info((te) as usize as u64)?;
                 if resjunk || native_ast::has_sortref(sref, part) != 0 {
                     continue;

@@ -335,9 +335,11 @@ pub fn plan_statement_impl(
             has_cte: false,
             _pad: [0; 6],
         };
-        let mut da = planner::CteDiscoverScans::default();
-        da.arg0 = parse;
-        da.arg1 = (&raw mut discovery).cast();
+        let mut da = planner::CteDiscoverScans {
+            arg0: parse,
+            arg1: (&raw mut discovery).cast(),
+            ..Default::default()
+        };
         let disc_res = da.execute();
         if disc_res.is_err() || !discovery.scannable {
             let mut ha = planner::HashDestroy::default();

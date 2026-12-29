@@ -471,8 +471,8 @@ fn month_inv_list(
     cols: &[CSiftAggCol],
     date_attno: i32,
 ) -> Result<bool, SiftError> {
-    for i in 0..list_len(args.cast())? {
-        if !month_inv_node(list_nth(args.cast(), i)?, cols, date_attno)? {
+    for item in crate::plan::unnest::host::list_ptrs(args.cast()) {
+        if !month_inv_node(item, cols, date_attno)? {
             return Ok(false);
         }
     }
@@ -589,8 +589,8 @@ fn month_inv_node(
         {
             return Ok(false);
         }
-        for i in 0..list_len(ni.ptrs[1].cast())? {
-            let w = node_inspect(list_nth(ni.ptrs[1].cast(), i)?)?;
+        for item in crate::plan::unnest::host::list_ptrs(ni.ptrs[1].cast()) {
+            let w = node_inspect(item)?;
             if !month_inv_node(w.ptrs[0].cast_const().cast(), cols, date_attno)?
                 || !month_inv_node(w.ptrs[1].cast_const().cast(), cols, date_attno)?
             {

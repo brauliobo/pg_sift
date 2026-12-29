@@ -1,7 +1,7 @@
 use super::conv::ConvCtx;
 use super::string_lowering::value_type_of;
 use super::{
-    CVxArgs, VXO_DATE_COERCED, VXO_TEXT_CONST, VXO_UNWRAP_CONST, VXO_ZONE_RESOLVE, cstr_opt, vx_op,
+    VxInspect, cstr_opt, vx_date_coerced, vx_text_const, vx_unwrap_const, vx_zone_resolve,
 };
 use core::ffi::c_int;
 use core::ptr;
@@ -17,30 +17,35 @@ impl ConvCtx {
     pub fn op_node(
         &mut self,
         _e: *const PgNode,
-        info: &CVxArgs,
+        info: &VxInspect,
         distinct: bool,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
         unsafe {
-            let Some(name) = cstr_opt(info.str_a) else {
+            let Some(name) = cstr_opt(info.name) else {
                 return Ok(ptr::null_mut());
             };
             if name == "?" {
-                return self.jsonb_exists_node(info.ptr_b.cast_const().cast(), info.i32_b);
+                return self.jsonb_exists_node(info.args.cast_const().cast(), info.detail);
             }
-            if info.i32_b == 2 {
+            if info.detail == 2 {
                 let ext_n = self.ext_op_node(
-                    info.ptr_b.cast_const().cast(),
-                    info.i32_b,
-                    info.u32_d,
-                    info.str_a,
+                    info.args.cast_const().cast(),
+                    info.detail,
+                    info.coll,
+                    info.name,
                 )?;
                 if !ext_n.is_null() {
                     return Ok(ext_n);
                 }
-                let l = self.list_nth(info.ptr_b.cast(), 0)?;
-                let r = self.list_nth(info.ptr_b.cast(), 1)?;
+                let l = self.list_nth(info.args.cast(), 0)?;
+                let r = self.list_nth(info.args.cast(), 1)?;
                 let plan = plan_binary(
-                    name, info.u32_a, info.u32_b, info.u32_c, info.u32_d, distinct,
+                    name,
+                    info.typid,
+                    info.base,
+                    info.result,
+                    info.coll,
+                    distinct,
                 );
                 if plan == BinaryPlan::Reject {
                     return Ok(ptr::null_mut());
@@ -55,21 +60,11 @@ impl ConvCtx {
                     BinaryPlan::Reject => false,
                 };
                 if is_num && { (*a).r#type == SVEC_DATUM || (*b).r#type == SVEC_DATUM } {
-                    let mut ul = CVxArgs {
-                        ptr_a: l.cast_mut().cast(),
-                        ..CVxArgs::default()
-                    };
-                    vx_op(VXO_UNWRAP_CONST, &mut ul)?;
-                    if ul.flag_a {
-                        a = self.numeric_datum(ul.u64_a, ul.flag_b)?;
+                    if let Some((val, isnull)) = vx_unwrap_const(l)? {
+                        a = self.numeric_datum(val, isnull)?;
                     }
-                    let mut ur = CVxArgs {
-                        ptr_a: r.cast_mut().cast(),
-                        ..CVxArgs::default()
-                    };
-                    vx_op(VXO_UNWRAP_CONST, &mut ur)?;
-                    if ur.flag_a {
-                        b = self.numeric_datum(ur.u64_a, ur.flag_b)?;
+                    if let Some((val, isnull)) = vx_unwrap_const(r)? {
+                        b = self.numeric_datum(val, isnull)?;
                     }
                 }
                 match plan {
@@ -97,13 +92,13 @@ impl ConvCtx {
                     BinaryPlan::Reject => return Ok(ptr::null_mut()),
                 }
             }
-            if info.i32_b != 1 {
+            if info.detail != 1 {
                 return Ok(ptr::null_mut());
             }
-            let Some(flags) = plan_unary_neg(name, info.u32_a, info.u32_c) else {
+            let Some(flags) = plan_unary_neg(name, info.typid, info.result) else {
                 return Ok(ptr::null_mut());
             };
-            let arg = self.list_nth(info.ptr_b.cast(), 0)?;
+            let arg = self.list_nth(info.args.cast(), 0)?;
             let a = self.conv(arg)?;
             if a.is_null() {
                 return Ok(ptr::null_mut());
@@ -125,14 +120,8 @@ impl ConvCtx {
         if nargs != 2 && !(trunc && nargs == 3) {
             return Ok(ptr::null_mut());
         }
-        let mut text_const = |idx| -> Result<Option<CVxArgs>, SiftError> {
-            let node = self.list_nth(args.cast(), idx)?;
-            let mut k = CVxArgs {
-                ptr_a: node.cast_mut().cast(),
-                ..CVxArgs::default()
-            };
-            vx_op(VXO_TEXT_CONST, &mut k)?;
-            Ok(k.flag_a.then_some(k))
+        let mut text_const = |idx| -> Result<Option<*const core::ffi::c_char>, SiftError> {
+            vx_text_const(self.list_nth(args.cast(), idx)?)
         };
         let Some(wk) = text_const(0)? else {
             return Ok(ptr::null_mut());
@@ -144,32 +133,21 @@ impl ConvCtx {
             let Some(tk) = text_const(2)? else {
                 return Ok(ptr::null_mut());
             };
-            let mut za = CVxArgs {
-                ptr_a: self.keep.cast(),
-                str_a: tk.str_a,
-                flag_a: true,
-                ..CVxArgs::default()
-            };
-            vx_op(VXO_ZONE_RESOLVE, &mut za)?;
-            if !za.flag_b {
+            let (found, is_utc, zone) = vx_zone_resolve(self.keep, tk, true)?;
+            if !found {
                 return Ok(ptr::null_mut());
             }
-            utc = za.flag_c;
-            exp_zone = za.ptr_b;
+            utc = is_utc;
+            exp_zone = zone;
         }
         let arg1 = self.list_nth(args.cast(), 1)?;
-        let mut dc = CVxArgs {
-            ptr_a: arg1.cast_mut().cast(),
-            flag_a: trunc && !has_tz,
-            ..CVxArgs::default()
-        };
-        vx_op(VXO_DATE_COERCED, &mut dc)?;
-        let word = unsafe { cstr_opt(wk.str_a) }.unwrap_or("");
-        let Some(plan) = plan_calendar(word, trunc, dc.u32_a, !exp_zone.is_null(), utc) else {
+        let (dc_typid, dc_arg) = vx_date_coerced(arg1, trunc && !has_tz)?;
+        let word = unsafe { cstr_opt(wk) }.unwrap_or("");
+        let Some(plan) = plan_calendar(word, trunc, dc_typid, !exp_zone.is_null(), utc) else {
             return Ok(ptr::null_mut());
         };
-        let src = if !dc.ptr_b.is_null() {
-            dc.ptr_b.cast_const()
+        let src = if !dc_arg.is_null() {
+            dc_arg.cast_const()
         } else {
             arg1.cast()
         };
@@ -184,17 +162,12 @@ impl ConvCtx {
         let nr = unsafe { &mut *n };
         nr.aux = plan.which;
         if !exp_zone.is_null() {
-            nr.zone = exp_zone;
+            nr.zone = exp_zone.cast();
             nr.flags |= VEXPR_FLAG_EXPLICIT_TZ;
         } else if plan.use_session_zone {
             if self.zone.is_null() {
-                let mut za = CVxArgs {
-                    ptr_a: self.keep.cast(),
-                    flag_a: false,
-                    ..CVxArgs::default()
-                };
-                vx_op(VXO_ZONE_RESOLVE, &mut za)?;
-                self.zone = za.ptr_b.cast();
+                let (_, _, zone) = vx_zone_resolve(self.keep, ptr::null(), false)?;
+                self.zone = zone.cast();
             }
             nr.zone = self.zone.cast();
         }
@@ -203,22 +176,22 @@ impl ConvCtx {
     pub fn any_node(
         &mut self,
         e: *const PgNode,
-        info: &CVxArgs,
+        info: &VxInspect,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
-        let Some(op_name) = (unsafe { cstr_opt(info.str_a) }) else {
+        let Some(op_name) = (unsafe { cstr_opt(info.name) }) else {
             return Ok(ptr::null_mut());
         };
-        if !info.flag_b {
+        if !info.catalog {
             return Ok(ptr::null_mut());
         }
-        let x = self.conv(info.ptr_b.cast_const().cast())?;
+        let x = self.conv(info.args.cast_const().cast())?;
         if x.is_null() {
             return Ok(ptr::null_mut());
         }
         let Some((xt, xs)) = value_type_of(x.cast_const()) else {
             return Ok(ptr::null_mut());
         };
-        let Some(plan) = plan_any_set(op_name, info.u32_a, info.u32_b, xt) else {
+        let Some(plan) = plan_any_set(op_name, info.typid, info.base, xt) else {
             return Ok(ptr::null_mut());
         };
         let set_ptr = self.build_in_set(e, plan.set_kind, xs, plan.is_num, plan.is_f64)?;
@@ -229,44 +202,44 @@ impl ConvCtx {
         if !out.is_null() {
             let nr = unsafe { &mut *out };
             nr.set = set_ptr.cast_const().cast();
-            nr.flag = !info.flag_a;
+            nr.flag = !info.flag;
         }
         Ok(out)
     }
     pub fn func_node(
         &mut self,
         e: *const PgNode,
-        info: &CVxArgs,
+        info: &VxInspect,
     ) -> Result<*mut CSiftVexprNode, SiftError> {
         unsafe {
-            let Some(name) = cstr_opt(info.str_a) else {
+            let Some(name) = cstr_opt(info.name) else {
                 return Ok(ptr::null_mut());
             };
             if name == "jsonb_exists" {
-                return self.jsonb_exists_node(info.ptr_b.cast_const().cast(), info.i32_b);
+                return self.jsonb_exists_node(info.args.cast_const().cast(), info.detail);
             }
             if name == "date_trunc" || name == "extract" {
                 return self.calendar_node(
-                    info.ptr_b.cast_const().cast(),
-                    info.i32_b,
+                    info.args.cast_const().cast(),
+                    info.detail,
                     name.starts_with('d'),
                 );
             }
             let ext_n =
-                self.ext_func_node(e, info.ptr_b.cast_const().cast(), info.i32_b, info.str_a)?;
+                self.ext_func_node(e, info.args.cast_const().cast(), info.detail, info.name)?;
             if !ext_n.is_null() {
                 return Ok(ext_n);
             }
-            if info.i32_b != 1 {
+            if info.detail != 1 {
                 return Ok(ptr::null_mut());
             }
-            let arg0 = self.list_nth(info.ptr_b.cast(), 0)?;
+            let arg0 = self.list_nth(info.args.cast(), 0)?;
             let a = self.conv(arg0)?;
             if a.is_null() {
                 return Ok(ptr::null_mut());
             }
             let aty = { (*a).r#type };
-            match plan_func(name, info.u32_d, info.u32_a, info.u32_c, aty) {
+            match plan_func(name, info.coll, info.typid, info.result, aty) {
                 FuncPlan::Reject => Ok(ptr::null_mut()),
                 FuncPlan::Abs { flags } => {
                     let n = self.node_args(SVX_ABS, aty, &[a])?;

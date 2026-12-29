@@ -52,15 +52,8 @@ unsafe fn stab(
 }
 unsafe fn range_hits(d: &CSiftStarDim, x: i64, out: *mut u32, cap: u32) -> u32 {
     unsafe {
-        let (mut lo, mut hi) = (0u32, d.nrng);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if lo_holds(d, *d.rng_lo.add(mid as usize), x) {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
-        }
+        let los = crate::guard::opt_slice(d.rng_lo, d.nrng as usize);
+        let lo = los.partition_point(|&v| lo_holds(d, v, x)) as u32;
         if lo == 0 {
             return 0;
         }

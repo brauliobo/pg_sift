@@ -108,25 +108,25 @@ pub fn add_star_row(
 ) -> Result<u32, SiftError> {
     unsafe {
         let old = crate::plan::host::pg::switch(dim_cx);
-        let ok1 =
-            star_leaves::star_dim_add(d.cast(), (row as *const CSiftStarRow).cast_mut().cast())?
-                != 0;
-        if !ok1 {
-            (*d).shape.budget = ((*d).shape.budget * 2).max((*d).bytes + 65536);
-            let ok2 = star_leaves::star_dim_add(
-                d.cast(),
-                (row as *const CSiftStarRow).cast_mut().cast(),
-            )? != 0;
-            if !ok2 {
-                let _ = crate::plan::host::pg::switch(old);
-                return Err(SiftError::oom(
-                    "sift lazy lookup row exceeds memory limit",
-                    "",
-                ));
+        let dp = d.cast();
+        let row_ptr = (row as *const CSiftStarRow).cast_mut().cast();
+        let res = match star_leaves::star_dim_add(dp, row_ptr) {
+            Ok(r) if r != 0 => Ok((*d).nrows),
+            Ok(_) => {
+                (*d).shape.budget = ((*d).shape.budget * 2).max((*d).bytes + 65536);
+                match star_leaves::star_dim_add(dp, row_ptr) {
+                    Ok(r) if r != 0 => Ok((*d).nrows),
+                    Ok(_) => Err(SiftError::oom(
+                        "sift lazy lookup row exceeds memory limit",
+                        "",
+                    )),
+                    Err(e) => Err(e),
+                }
             }
-        }
+            Err(e) => Err(e),
+        };
         let _ = crate::plan::host::pg::switch(old);
-        Ok((*d).nrows)
+        res
     }
 }
 pub fn slot_better(

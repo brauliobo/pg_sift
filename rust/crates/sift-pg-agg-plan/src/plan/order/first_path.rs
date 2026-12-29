@@ -181,9 +181,11 @@ fn keys_pack(k: &CSiftAggFirstKeys) -> Result<*mut sift_abi::PgNode, SiftError> 
     Ok(l.cast())
 }
 pub fn keys_unpack(l: *const sift_abi::PgNode) -> Result<CSiftAggFirstKeys, SiftError> {
-    let mut k = CSiftAggFirstKeys::default();
-    k.nkey = pg_list_nth_int(l.cast(), 0)?;
-    k.nord = pg_list_nth_int(l.cast(), 1)?;
+    let mut k = CSiftAggFirstKeys {
+        nkey: pg_list_nth_int(l.cast(), 0)?,
+        nord: pg_list_nth_int(l.cast(), 1)?,
+        ..Default::default()
+    };
     let mut at = 2usize;
     for i in 0..(k.nkey as usize) {
         k.key_att[i] = pg_list_nth_int(l.cast(), at)? as i16;
@@ -300,9 +302,9 @@ fn make_first_path(
     let (hash_budget, work_budget) = (gucs.value0 / 2, gucs.value1 / 2);
     let blcksz = gucs.index1 as f64;
     let [cpu_op, cpu_tup, seq_pg, rand_pg] = [gucs.cost0, gucs.cost1, gucs.cost2, gucs.cost3];
-    let ea = sift_pg_base::req!(ca::PathRuntime; oid0: 4, arg0: root.cast(), arg1: key_exprs.cast(), cost0: ca.cost0).run()?;
+    let ndv = crate::plan::node::direct::estimate_groups(root.cast(), key_exprs.cast(), ca.cost0)?
+        .max(1.0);
     let width = f64::from(ca.index0) + FIRST_ENTRY_OVERHEAD;
-    let ndv = ea.cost0.max(1.0);
     let limit = hash_budget as f64;
     let outside = if ndv * width > limit {
         1.0 - limit / (ndv * width)

@@ -26,8 +26,8 @@ use crate::plan::unnest::host::{
 };
 use crate::plan::unnest::host::{
     agg_type_native, cb_finish, contain_volatile, get_base_type, list_concat_copy, list_free,
-    list_len, list_member_int, list_nth, make_bool_const, mcxt_current, mutator_recurse,
-    node_children, node_inspect, pull_var_clause,
+    list_member_int, list_nth, make_bool_const, mcxt_current, mutator_recurse, node_children,
+    node_inspect, pull_var_clause,
 };
 use crate::plan::unnest::host_plan::{
     agg_node_may_raise, clause_bind, load_derive_pgexpr, pgexpr_item, pgexpr_vars,
@@ -224,8 +224,8 @@ fn safe_subplan_walk(
         return Ok(false);
     }
     let kids = node_children(n.cast())?;
-    for i in 0..list_len(kids.cast())? {
-        if safe_subplan_walk(list_nth(kids.cast(), i)?.cast(), own_params, bad)? {
+    for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
+        if safe_subplan_walk(item.cast(), own_params, bad)? {
             return Ok(true);
         }
     }
@@ -295,8 +295,8 @@ pub unsafe fn cells_jexpr_inputs_ok_inner(
             return Ok(false);
         }
         let mut ok = true;
-        for i in 0..list_len(vars.cast())? {
-            let vn = node_inspect(list_nth(vars.cast(), i)?)?;
+        for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
+            let vn = node_inspect(item)?;
             if vn.i32s[0] as u32 != SIFT_AGG_PGX_RELID
                 || vn.i32s[2] != 0
                 || vn.i32s[1] < 1
@@ -357,8 +357,8 @@ pub unsafe fn rcol_expr_f2_ok(
             return Ok(false);
         }
         let mut ok = true;
-        for i in 0..list_len(vars.cast())? {
-            let vn = node_inspect(list_nth(vars.cast(), i)?)?;
+        for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
+            let vn = node_inspect(item)?;
             if vn.i32s[0] as u32 != SIFT_AGG_PGX_RELID
                 || vn.i32s[2] != 0
                 || vn.i32s[1] < 1

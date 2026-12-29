@@ -72,7 +72,6 @@ pub fn write_acc(dst: &mut CAggAcc, src: Acc) {
 }
 #[inline]
 pub fn raise_fold_err(e: FoldErr) -> Result<(), SiftError> {
-    CGrpArgs::default();
     match e {
         FoldErr::FloatOverflow => host_float_overflow(),
         FoldErr::WideOverflow => host_wide_overflow(),

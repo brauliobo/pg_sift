@@ -438,7 +438,7 @@ pub fn get_atttype(relid: u32, attno: i16) -> Result<u32, SiftError> {
     Ok(tail::attribute_type_of(u64::from(relid), attno as i64 as u64)? as u32)
 }
 pub fn expr_eq(a: *mut sift_abi::PgNode, b: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
-    Ok(scope_pg::expression((a) as usize as u64, (b) as usize as u64, 1)?[0] != 0)
+    Ok(crate::plan::host::pg::ast_equal(a, b)? != 0)
 }
 pub fn rte_fetch(
     root: *mut sift_abi::PgNode,
@@ -447,5 +447,16 @@ pub fn rte_fetch(
     Ok(crate::plan::host::pg::planner_rte(root.cast(), u64::from(rti))?.cast())
 }
 pub fn rel_at(root: *mut sift_abi::PgNode, rti: i32) -> Result<*mut sift_abi::PgNode, SiftError> {
-    Ok(scope_pg::relation((root) as usize as u64, 100 + rti)?[0] as usize as *mut sift_abi::PgNode)
+    Ok(crate::plan::host::inspect::simple_rel(root, i64::from(rti)))
+}
+#[inline]
+pub(crate) fn list_ptrs(l: u64) -> impl ExactSizeIterator<Item = u64> {
+    // SAFETY: Caller guarantees `l` is 0 or a live PostgreSQL pointer `List`.
+    unsafe { sift_pg_base::pg::ast::list_iter_ptr::<sift_abi::PgNode>(u2p::<sift_pg_sys::List>(l)) }
+        .map(|p| scope_pg::p2u(p))
+}
+#[inline]
+pub(crate) fn bms_members<'a>(b: u64) -> sift_pg_base::pg::ast::PgBmsIter<'a> {
+    // SAFETY: Caller guarantees `b` is 0 or a live PostgreSQL `Bitmapset`.
+    unsafe { sift_pg_base::pg::ast::bms_iter(u2p::<sift_pg_sys::Bitmapset>(b)) }
 }

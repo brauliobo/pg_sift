@@ -103,12 +103,14 @@ pub unsafe extern "C" fn sift_scope_key_eq_init(
         _ => F_TEXTEQ,
     };
     crate::plan::bridge::support::pg_call(|| {
-        let mut a = planner::ScanKeyEntryInitialize::default();
-        a.number1 = i64::from(attno);
-        a.arg0 = sk.cast();
-        a.value0 = u64::from(collation);
-        a.value1 = u64::from(proc);
-        a.value2 = value as u64;
+        let mut a = planner::ScanKeyEntryInitialize {
+            number1: i64::from(attno),
+            arg0: sk.cast(),
+            value0: u64::from(collation),
+            value1: u64::from(proc),
+            value2: value as u64,
+            ..Default::default()
+        };
         a.execute()
     });
 }
@@ -138,11 +140,13 @@ fn km_intern_batch(
     codes: *mut u32,
 ) -> Result<(), SiftError> {
     let vs = km_store_open(m)?;
-    let mut a = planner::KeystoreIntern::default();
-    a.arg0 = vs;
-    a.arg1 = batch;
-    a.arg2 = m.pol.as_mut_ptr().cast();
-    a.arg3 = codes.cast();
+    let mut a = planner::KeystoreIntern {
+        arg0: vs,
+        arg1: batch,
+        arg2: m.pol.as_mut_ptr().cast(),
+        arg3: codes.cast(),
+        ..Default::default()
+    };
     let r = a.execute();
     km_store_close(m, vs)?;
     r
@@ -410,11 +414,13 @@ pub unsafe extern "C" fn sift_keymap_datum(m: *mut CSiftKeyMap, code: i64) -> us
                 let sp = sift_cdict_str(km.extra.cast(), (-1 - code) as u32, &mut len);
                 (sp as *const c_char, len)
             };
-            let mut da = planner::SiftDamageOtherData::default();
-            da.arg0 = s.cast_mut().cast();
-            da.value0 = u64::from(km.typid);
-            da.value1 = u64::from(len);
-            da.number1 = code;
+            let mut da = planner::SiftDamageOtherData {
+                arg0: s.cast_mut().cast(),
+                value0: u64::from(km.typid),
+                value1: u64::from(len),
+                number1: code,
+                ..Default::default()
+            };
             let res = da.execute();
             if !vs.is_null() {
                 km_store_close(km, vs)?;
@@ -444,9 +450,11 @@ pub unsafe fn sift_keymap_member_hash(m: *mut CSiftKeyMap, code: i64) -> u64 {
         crate::plan::bridge::support::pg_call(|| {
             let km = &*m;
             let vs = km_store_open(km)?;
-            let mut sa = planner::KeystoreString::default();
-            sa.arg0 = vs;
-            sa.value0 = code as u32 as u64;
+            let mut sa = planner::KeystoreString {
+                arg0: vs,
+                value0: code as u32 as u64,
+                ..Default::default()
+            };
             let res = sa.execute();
             if res.is_ok() {
                 h = sift_member_hash_bytes(sa.arg1.cast(), sa.value1 as u32);
@@ -564,9 +572,11 @@ pub unsafe extern "C" fn sift_scope_keystores(
             }
             opened.push(rel);
         }
-        let mut ea = planner::KeystoreEnsureAll::default();
-        ea.arg0 = keys;
-        ea.arg1 = index.cast();
+        let mut ea = planner::KeystoreEnsureAll {
+            arg0: keys,
+            arg1: index.cast(),
+            ..Default::default()
+        };
         let ensure_res = ea.execute();
         for r in opened {
             let mut ca = planner::TableClose::default();

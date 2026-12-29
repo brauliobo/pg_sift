@@ -21,11 +21,6 @@ use crate::plan::group::node::{
     host_finish_cparts, host_free_host, host_hash_mem_limit, host_held_any_overflow,
     host_new_group, host_new_tail, host_raise_overflow, host_set_init_alloc,
 };
-use sift_pg_agg_exec::leaf::grp_compact::sift_rs_group_compact_next;
-use sift_pg_agg_exec::leaf::grp_rec_out::{
-    sift_rs_group_agg_datum, sift_rs_group_bulk_next, sift_rs_group_key_datums,
-    sift_rs_group_tlht_next,
-};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -36,6 +31,11 @@ use sift_pg_agg_abi::agg::CSiftAggSpec;
 use sift_pg_agg_abi::externs::{sift_cpg_mcxt_switch as sift_r3_mcxt_switch, sift_r3_mcxt_delete};
 use sift_pg_agg_abi::group::CSiftAggGroup;
 use sift_pg_agg_abi::vector::{CSiftSaltedHT, CSiftTwoLevelHT};
+use sift_pg_agg_exec::leaf::grp_compact::sift_rs_group_compact_next;
+use sift_pg_agg_exec::leaf::grp_rec_out::{
+    sift_rs_group_agg_datum, sift_rs_group_bulk_next, sift_rs_group_key_datums,
+    sift_rs_group_tlht_next,
+};
 use sift_pg_base::host_result;
 pub unsafe fn group_new_run(
     spec: *const CSiftAggSpec,

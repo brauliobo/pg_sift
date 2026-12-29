@@ -37,8 +37,7 @@ pub fn pairs_predicate_ok(p: *mut CScopePlan, rest: u64, inner: bool) -> Result<
         scope_pg::relation_base(pl.pairs.cast())?.0
     };
     let _ = cat::change_vars(pred, 1, target_varno)?;
-    for i in 0..list_len(rest)? {
-        let cl = list_nth(rest, i)?;
+    for cl in crate::plan::scope::pg_leaf::list_ptrs(rest) {
         if pred == 0 || nodes::implied(list_make1(cl)?, pred)? == 0 {
             let txt = condition_text(p, cl as usize as *mut sift_abi::PgNode, inner, true)?;
             let msg = cstr_to_pg(&format!("the scope relation has another condition: {txt}"))?;
@@ -75,8 +74,8 @@ pub fn scan_by_key_bad_walk(
     }
     let next_in_agg = in_agg || matches!(t, 21 | 22 | 23);
     let kids = cat::walk_expr_children(n)?;
-    for i in 0..list_len(kids)? {
-        if scan_by_key_bad_walk(pairs_relid, kv, next_in_agg, list_nth(kids, i)?)? {
+    for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+        if scan_by_key_bad_walk(pairs_relid, kv, next_in_agg, item)? {
             return Ok(true);
         }
     }
@@ -145,8 +144,7 @@ pub fn keys_ext(
                 let p = u2p::<CScopePlan>(a);
                 let leg_key = (*p).leg.key;
                 let vs = (nodes::pull_vars(b as usize as *mut sift_abi::PgNode)?) as usize as u64;
-                for i in 0..list_len(vs)? {
-                    let v = list_nth(vs, i)?;
+                for v in crate::plan::scope::pg_leaf::list_ptrs(vs) {
                     let att = if c != 0 {
                         scope_pg::variable(v, 0)?[1] as i16
                     } else {
@@ -200,8 +198,8 @@ pub fn keys_ext(
                 let gc = (r6.2) as usize as u64;
                 if c == 0 {
                     let mut kv = core::ptr::null_mut::<sift_abi::PgNode>();
-                    for i in 0..list_len(gc)? {
-                        let g = cat::sort_expression(list_nth(gc, i)?, tlist)?;
+                    for item in crate::plan::scope::pg_leaf::list_ptrs(gc) {
+                        let g = cat::sort_expression(item, tlist)?;
                         if key_var(p, g)? {
                             kv = g.cast();
                         }
@@ -225,8 +223,8 @@ pub fn keys_ext(
                     let pairs_id = scope_pg::relation_base(p.pairs.cast())?.0 as u32;
                     let kv = in_u64[0] as usize as *mut sift_abi::PgNode;
                     let mut bad = false;
-                    for i in 0..list_len(gc)? {
-                        let g = cat::sort_expression(list_nth(gc, i)?, tlist)?;
+                    for item in crate::plan::scope::pg_leaf::list_ptrs(gc) {
+                        let g = cat::sort_expression(item, tlist)?;
                         if !key_var(p, g)?
                             && scan_by_key_bad_walk(pairs_id, kv, true, g as usize as u64)?
                         {
@@ -500,9 +498,9 @@ pub fn rm_ext(
                     let cp = copy_obj(list_nth((a) as usize as u64, i)?)?;
                     let _ = cat::change_vars(cp, 1, c as u64)?;
                     let mut found = false;
-                    for j in 0..list_len(b)? {
+                    for item in crate::plan::scope::pg_leaf::list_ptrs(b) {
                         if expr_eq(
-                            list_nth(b, j)? as usize as *mut sift_abi::PgNode,
+                            item as usize as *mut sift_abi::PgNode,
                             cp as usize as *mut sift_abi::PgNode,
                         )? {
                             found = true;
@@ -704,15 +702,13 @@ pub fn route_member_matches(
             let mut has_dim = false;
             if nlegs > 0 && !dim.is_null() && legs[0].rel != 0 {
                 let drelids = scope_pg::relation_shape(dim.cast_mut())?.1;
-                let mut r = bms_next(drelids, -1)?;
-                while r >= 0 {
+                for r in crate::plan::scope::pg_leaf::bms_members(drelids) {
                     let rte = rte_fetch(pl.root.cast(), r as u32)?;
                     if (scope_pg::range_entry(rte)?.0 & 0xF) == 5
                         && scope_pg::range_relation(rte)?.0 as u32 == legs[0].rel
                     {
                         has_dim = true;
                     }
-                    r = bms_next(drelids, r)?;
                 }
             }
             if !has_dim {
@@ -745,8 +741,8 @@ pub fn route_find(
             let scope_am = cat::tail::catalog_state()?.0 as u32;
             let fact = (*p).fact;
             let ixs = scope_pg::relation_size(fact.cast())?[2];
-            for i in 0..list_len(ixs)? {
-                let cand = list_nth(ixs, i)? as usize as *mut sift_abi::PgNode;
+            for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
+                let cand = item as usize as *mut sift_abi::PgNode;
                 let ci = nodes::indexoptinfo_indexoid_fields(cand)?;
                 let nkey = ((ci.2 >> 8) & 0xFFFF) as u16 as i16;
                 let k0 = if nkey >= 1 {
@@ -827,8 +823,8 @@ pub fn route_members(
         }
         let scope_am = cat::tail::catalog_state()?.0 as u32;
         let ixs = scope_pg::relation_size(fact)?[2];
-        for i in 0..list_len(ixs)? {
-            let cand = list_nth(ixs, i)? as usize as *mut sift_abi::PgNode;
+        for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
+            let cand = item as usize as *mut sift_abi::PgNode;
             let ci = nodes::indexoptinfo_indexoid_fields(cand)?;
             let nkey = ((ci.2 >> 8) & 0xFFFF) as u16 as i16;
             let k0 = if nkey >= 1 {

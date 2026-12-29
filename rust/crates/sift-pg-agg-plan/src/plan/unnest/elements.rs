@@ -163,8 +163,8 @@ pub fn array_test_parts_inner(
 ) -> Result<*mut sift_abi::PgNode, SiftError> {
     let (vals, _) = call_values(e.cast())?;
     let mut preds = ptr::null_mut();
-    for i in 0..list_len(vals.cast())? {
-        let v = node_inspect(list_nth(vals.cast(), i)?)?;
+    for item in crate::plan::unnest::host::list_ptrs(vals.cast()) {
+        let v = node_inspect(item)?;
         let pr = unnest_cmp_pred_inner(0, v.u32s[0], SCMP_EQ, v.u64s[0])?;
         preds = lappend(preds, pr)?;
     }
@@ -178,8 +178,7 @@ pub fn array_test_parts_inner(
         };
     }
     let mut parts = ptr::null_mut();
-    for i in 0..list_len(preds.cast())? {
-        let p = list_nth(preds.cast(), i)?;
+    for p in crate::plan::unnest::host::list_ptrs(preds.cast()) {
         parts = lappend(parts, list_make1(list_make1(p)?)?)?;
     }
     Ok(parts)
@@ -296,8 +295,8 @@ fn null_reads_walk(
         return Ok(false);
     }
     let kids = node_children(n.cast())?;
-    for i in 0..list_len(kids.cast())? {
-        if null_reads_walk(list_nth(kids.cast(), i)?.cast(), e, nulls, values)? {
+    for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
+        if null_reads_walk(item.cast(), e, nulls, values)? {
             return Ok(true);
         }
     }
@@ -307,9 +306,7 @@ fn reads_nulls_only(
     root: *mut sift_abi::HostPlannerInfo,
     e: *const sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let mut pr = requests::PlannerInfo::default();
-    pr.arg0 = root.cast();
-    let parse = pr.execute()?.arg0;
+    let parse = crate::plan::unnest::host::planner_info(root.cast())?.arg0;
     let qn = node_inspect(parse)?;
     let mut nulls = 0;
     let mut values = 0;
@@ -398,12 +395,7 @@ pub unsafe fn members_column_inner(
             el.ncols += 1;
             *names_ptr = lappend(*names_ptr, make_string_cstr(name)?)?;
         }
-        let mut col = CSiftAggCol::default();
-        col.attno = el.attno;
-        col.typid = typ;
-        col.src = SAGG_SRC_ELEM;
-        col.slot = at as i32;
-        *out = col;
+        *out = crate::plan::unnest::host::elem_col(el.attno, typ, at as i32);
         Ok(true)
     }
 }
@@ -513,9 +505,8 @@ unsafe extern "C" fn elem_reads_mut_cb(
             let skip = c.in_short > 0 && !*pv.in_filter_case && agg_node_may_raise(n.cast())?;
             let mut col = CSiftAggCol::default();
             if !skip && unnest_column_inner(c.p.cast(), n, &mut col)? && col.src == SAGG_SRC_ELEM {
-                let mut er = requests::RelationPaths::default();
-                er.arg0 = (*pv.elem_rel).cast();
-                let relid = er.execute()?.i32s[0] as u32;
+                let relid =
+                    crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0] as u32;
                 return make_var(
                     relid,
                     SIFT_AGG_ELEM_VATT + col.slot,

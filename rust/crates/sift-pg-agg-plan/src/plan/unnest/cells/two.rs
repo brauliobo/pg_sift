@@ -119,8 +119,8 @@ pub fn is_spine_only_expr(n: *const sift_abi::PgNode) -> Result<bool, SiftError>
     if vars.is_null() {
         return Ok(false);
     }
-    for i in 0..list_len(vars.cast())? {
-        let vn = node_inspect(list_nth(vars.cast(), i)?)?;
+    for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
+        let vn = node_inspect(item)?;
         if vn.i32s[0] != OUTER_VAR || vn.i32s[2] != 0 || vn.i32s[1] < 1 {
             return Ok(false);
         }
@@ -144,8 +144,8 @@ fn elem_var_cols_walk(n: *const sift_abi::PgNode, cols: &mut u64) -> Result<(), 
         return Ok(());
     }
     let kids = node_children(n.cast())?;
-    for i in 0..list_len(kids.cast())? {
-        elem_var_cols_walk(list_nth(kids.cast(), i)?.cast(), cols)?;
+    for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
+        elem_var_cols_walk(item.cast(), cols)?;
     }
     Ok(())
 }
@@ -153,8 +153,7 @@ fn two_elem_where_cols(elem_where: *const sift_abi::PgList) -> Result<(u64, u64,
     let mut other_cols = 0u64;
     let mut notnull_cols = 0u64;
     let mut single_cols = 0u64;
-    for i in 0..list_len(elem_where.cast())? {
-        let q = list_nth(elem_where.cast(), i)?;
+    for q in crate::plan::unnest::host::list_ptrs(elem_where.cast()) {
         let s = strip_relabel_const(q.cast())?;
         let sn = node_inspect(s.cast())?;
         if sn.tag == TAG_NULLTEST && sn.i32s[1] == 0 && sn.i32s[0] == IS_NOT_NULL {

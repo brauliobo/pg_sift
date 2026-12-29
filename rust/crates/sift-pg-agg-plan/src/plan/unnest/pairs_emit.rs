@@ -247,8 +247,8 @@ pub unsafe extern "C" fn sift_un_emit_late_row_stage(
                 'outer: for i in 0..list_len(x.resid.cast())? {
                     let e = list_nth(x.resid.cast(), i)?;
                     let vars = pull_var_clause(e.cast(), PVC_RECURSE_PLACEHOLDERS)?;
-                    for vi in 0..list_len(vars.cast())? {
-                        let vn = node_inspect(list_nth(vars.cast(), vi)?)?;
+                    for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
+                        let vn = node_inspect(item)?;
                         let rc = &x.rcol[(vn.i32s[1] - 1) as usize];
                         if col_is_flag(rc) || rc.src == SAGG_SRC_ELEM {
                             pos = (i + 1) as u32;
@@ -362,8 +362,8 @@ unsafe fn emit_late_pair_inner(
             let jx = list_nth(x.jexpr.cast(), j)?;
             let vars = pull_var_clause(jx.cast(), PVC_RECURSE_PLACEHOLDERS)?;
             off[j as usize] = false;
-            for vi in 0..list_len(vars.cast())? {
-                let vn = node_inspect(list_nth(vars.cast(), vi)?)?;
+            for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
+                let vn = node_inspect(item)?;
                 off[j as usize] |= !slot_holds(
                     &x.elem,
                     &di,

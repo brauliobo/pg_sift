@@ -22,10 +22,9 @@ use crate::plan::scope::periods::{is_int_eq_op, is_int_type};
 use crate::plan::scope::pg as scope_pg;
 use crate::plan::scope::pg::{cat, nodes};
 use crate::plan::scope::pg_leaf::{
-    PgScopeHost, TryAuxCtx, bms_is_member, bms_next, copy_obj, cstr_to_pg, expr_eq,
-    expr_type_mod_coll, init_aux_scope_plan, lappend, lcons, list_len, list_make1, list_nth,
-    list_nth_oid, p2u, pg_alloc_typed, rte_fetch, scope_pg_call, strip_relabel, tag,
-    text_datum_to_string, u2p,
+    PgScopeHost, TryAuxCtx, bms_is_member, copy_obj, cstr_to_pg, expr_eq, expr_type_mod_coll,
+    init_aux_scope_plan, lappend, lcons, list_len, list_make1, list_nth, list_nth_oid, p2u,
+    pg_alloc_typed, rte_fetch, scope_pg_call, strip_relabel, tag, text_datum_to_string, u2p,
 };
 use crate::plan::scope::plan_driver::sift_agg_scope_compile_summary_rel;
 use crate::plan::scope::plan_path::emit::add_path_parts;
@@ -105,8 +104,7 @@ fn de_ext(
                     }
                 } else {
                     let sps = nodes::alternativesubplan_subplans(b)?;
-                    for i in 0..list_len(sps)? {
-                        let sp = list_nth(sps, i)?;
+                    for sp in crate::plan::scope::pg_leaf::list_ptrs(sps) {
                         if nodes::lookup_subplan_ok(a, sp)? != 0 {
                             out[0] = sp;
                             break;
@@ -163,8 +161,8 @@ fn de_ext(
                 let sub = r.1;
                 let mut ok = v != 0 && scope_pg::variable(v, 0)?[2] == 0;
                 if ok {
-                    for i in 0..list_len(sub)? {
-                        let sp = nodes::string_value(list_nth(sub, i)?)?;
+                    for item in crate::plan::scope::pg_leaf::list_ptrs(sub) {
+                        let sp = nodes::string_value(item)?;
                         let s = guard::cstr_or_empty(sp.cast::<c_char>());
                         if !map_path_key_ok(s.as_bytes(), true) {
                             ok = false;
@@ -290,8 +288,7 @@ fn collect_dim_rewrites(
     if t == 20 {
         let root = unsafe { (*p).root }.cast::<c_void>();
         let sps = nodes::alternativesubplan_subplans(n)?;
-        for i in 0..list_len(sps)? {
-            let sp = list_nth(sps, i)?;
+        for sp in crate::plan::scope::pg_leaf::list_ptrs(sps) {
             if nodes::lookup_subplan_ok((root) as usize as u64, sp)? != 0 {
                 let cp = copy_obj(sp)?;
                 let (mut o2, mut v2) = (Vec::new(), Vec::new());
@@ -318,8 +315,8 @@ fn collect_dim_rewrites(
         return Ok(true);
     }
     let kids = cat::walk_expr_children(n)?;
-    for i in 0..list_len(kids)? {
-        if !collect_dim_rewrites(p, list_nth(kids, i)?, origs, vals)? {
+    for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+        if !collect_dim_rewrites(p, item, origs, vals)? {
             return Ok(false);
         }
     }

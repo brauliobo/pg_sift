@@ -166,9 +166,11 @@ pub fn fact_ok(
     root: *mut sift_abi::HostPlannerInfo,
     fact: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let mut r = requests::PlanAction::default();
-    r.arg0 = root.cast();
-    r.arg1 = fact;
+    let r = requests::PlanAction {
+        arg0: root.cast(),
+        arg1: fact,
+        ..Default::default()
+    };
     Ok(r.execute(20)?.u64s[0] != 0)
 }
 pub fn plan_add_path(
@@ -179,10 +181,12 @@ pub fn plan_add_path(
     total: f64,
     rows: f64,
 ) -> Result<(), SiftError> {
-    let mut r = requests::JoinPath::default();
-    r.arg0 = p;
-    r.arg1 = group_exprs;
-    r.arg2 = having;
+    let mut r = requests::JoinPath {
+        arg0: p,
+        arg1: group_exprs,
+        arg2: having,
+        ..Default::default()
+    };
     r.f64s[0] = startup;
     r.f64s[1] = total;
     r.f64s[2] = rows;
@@ -204,10 +208,12 @@ where
         *mut sift_abi::PgNode,
     ) -> Result<bool, SiftError>,
 {
-    let mut sr = requests::Sources::default();
-    sr.arg0 = root.cast();
-    sr.arg1 = fact;
-    let so = sr.execute()?;
+    let so = requests::Sources {
+        arg0: root.cast(),
+        arg1: fact,
+        ..Default::default()
+    }
+    .execute()?;
     let srcs = so.arg0;
     let nsrc = so.i32s[0];
     for i in 0..nsrc {
@@ -218,21 +224,26 @@ where
         if !precheck(&s_i)? {
             continue;
         }
-        let mut ar = requests::AllocatePlan::default();
-        ar.arg0 = root.cast();
-        ar.arg1 = fact;
-        ar.arg2 = input_rel.cast();
-        ar.arg3 = out_rel;
-        let p = ar.execute()?.arg0;
+        let p = requests::AllocatePlan {
+            arg0: root.cast(),
+            arg1: fact,
+            arg2: input_rel.cast(),
+            arg3: out_rel,
+            ..Default::default()
+        }
+        .execute()?
+        .arg0;
         let mut or = requests::PlanAction::default();
         or.u32s[0] = s_i.u32s[0];
         or.i32s[0] = s_i.i32s[0];
         let source = or.execute(15)?.arg0;
         let step = (|| -> Result<bool, SiftError> {
-            let mut br = requests::PlanAction::default();
-            br.arg0 = p;
-            br.arg1 = s_i.arg0;
-            br.arg2 = source;
+            let br = requests::PlanAction {
+                arg0: p,
+                arg1: s_i.arg0,
+                arg2: source,
+                ..Default::default()
+            };
             if br.execute(17)?.u64s[0] != 0 {
                 return f(p, &s_i, source);
             }
@@ -266,8 +277,7 @@ pub fn agg_node_may_raise(n: *const sift_abi::PgNode) -> Result<bool, SiftError>
     safety_flag(0, n.cast(), ptr::null(), 0)
 }
 pub fn elem_where_may_raise(ew: *const sift_abi::PgList) -> Result<bool, SiftError> {
-    for i in 0..list_len(ew.cast())? {
-        let q = list_nth(ew.cast(), i)?;
+    for q in crate::plan::unnest::host::list_ptrs(ew.cast()) {
         let target = if node_inspect(q)?.tag == TAG_LIST {
             list_nth(q.cast(), 0)?
         } else {

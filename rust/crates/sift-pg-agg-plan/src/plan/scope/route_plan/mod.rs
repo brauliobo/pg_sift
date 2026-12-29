@@ -14,9 +14,9 @@ use crate::plan::scope::pg::cat;
 use crate::plan::scope::pg::cat::tail;
 use crate::plan::scope::pg::{exec, nodes};
 use crate::plan::scope::pg_leaf::{
-    PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, bms_next, cstr_to_pg, expr_eq,
-    guc_snapshot, lappend, list_append_unique_oid, list_len, list_make1, list_member_oid, list_nth,
-    list_nth_oid, p2u, pg_alloc_typed, pg_free, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
+    PG_LOCK_ACCESS_SHARE, PG_LOCK_NO_LOCK, PgScopeHost, cstr_to_pg, expr_eq, guc_snapshot, lappend,
+    list_append_unique_oid, list_len, list_make1, list_member_oid, list_nth, list_nth_oid, p2u,
+    pg_alloc_typed, pg_free, rte_fetch, scope_pg_call, strip_relabel, tag, u2p,
 };
 use crate::plan::scope::route_cache::{
     CSiftAggScopeRoute, scope_route_cache_clear_cx, scope_route_cache_get, scope_route_cache_put,
@@ -672,8 +672,7 @@ fn host_ext(
                 }
                 if out[0] == 0 && t == 65 {
                     let crelids = nodes::scan_flags(a as usize as *mut sift_abi::PgNode)?.2;
-                    let mut r = bms_next(crelids, -1)?;
-                    while r >= 0 {
+                    for r in crate::plan::scope::pg_leaf::bms_members(crelids) {
                         let roid = scope_pg::range_relation(
                             list_nth(rtab, r - 1)? as usize as *mut sift_abi::PgNode
                         )?
@@ -682,7 +681,6 @@ fn host_ext(
                             out[0] = 1;
                             break;
                         }
-                        r = bms_next(crelids, r)?;
                     }
                 }
             } else if c == 11 && t == 50 {
@@ -702,8 +700,8 @@ fn host_ext(
         301 => {
             let rtab = nodes::plannedstmt_plantree_fields(a)?.2;
             let mut rels = core::ptr::null_mut::<sift_abi::PgNode>();
-            for i in 0..list_len(rtab)? {
-                let rte = list_nth(rtab, i)? as usize as *mut sift_abi::PgNode;
+            for item in crate::plan::scope::pg_leaf::list_ptrs(rtab) {
+                let rte = item as usize as *mut sift_abi::PgNode;
                 let r0 = scope_pg::range_entry(rte)?;
                 let r1 = scope_pg::range_relation(rte)?;
                 if (r0.0 & 0xF) != 5 || (r1.1 as u8) != b'r' {

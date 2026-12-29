@@ -55,8 +55,8 @@ pub fn path_ext(
                         let mems = scope_pg::equivalence(pk0_ec, 1)?[1];
                         let cpar = nodes::path_pathtarget_fields(b)?.2;
                         let cexprs = nodes::pathtarget_exprs(scope_pg::relation_paths(cpar)?.0)?;
-                        for i in 0..list_len(mems)? {
-                            let em_ex = scope_pg::equivalence(list_nth(mems, i)?, 2)?[0];
+                        for item in crate::plan::scope::pg_leaf::list_ptrs(mems) {
+                            let em_ex = scope_pg::equivalence(item, 2)?[0];
                             if list_member(cexprs, em_ex)? {
                                 ok = true;
                                 break;
@@ -143,10 +143,9 @@ pub fn path_ext(
                     let _ = cat::set_path_startup_cost_fields(cp, cp2.0, cp2.1, u64::from(psafe))?;
                     let scopes = list_nth(cp4.1, 0)?;
                     let mut ns = 0u64;
-                    for i in 0..list_len(scopes)? {
-                        let sp_ptr = summary::scope_spec_unpack(
-                            list_nth(scopes, i)? as usize as *mut sift_abi::PgNode
-                        )?;
+                    for item in crate::plan::scope::pg_leaf::list_ptrs(scopes) {
+                        let sp_ptr =
+                            summary::scope_spec_unpack(item as usize as *mut sift_abi::PgNode)?;
                         (*sp_ptr.cast::<CScopeSpec>()).fallback_final = true;
                         ns = lappend(ns, summary::scope_spec_pack(sp_ptr)? as usize as u64)?;
                     }

@@ -36,12 +36,10 @@ pub fn join_kind(
     root: *mut sift_abi::HostPlannerInfo,
     elem_rti: i32,
 ) -> Result<(bool, bool), SiftError> {
-    let mut pr = requests::PlannerInfo::default();
-    pr.arg0 = root.cast();
-    let ji = pr.execute()?.arg5;
+    let ji = crate::plan::unnest::host::planner_info(root.cast())?.arg5;
     let mut left = false;
-    for i in 0..list_len(ji.cast())? {
-        let sj = node_inspect(list_nth(ji.cast(), i)?)?;
+    for item in crate::plan::unnest::host::list_ptrs(ji.cast()) {
+        let sj = node_inspect(item)?;
         if sj.i32s[0] != JOIN_LEFT
             || !bms_equal(sj.ptrs[0].cast(), bms_make_singleton(elem_rti)?.cast())?
             || left
@@ -176,8 +174,7 @@ unsafe fn any_col(
         }
         if !s.ext.is_null() {
             let tqs = (*s.ext).test_quals;
-            for ti in 0..list_len(tqs.cast())? {
-                let tq = list_nth(tqs.cast(), ti)?;
+            for tq in crate::plan::unnest::host::list_ptrs(tqs.cast()) {
                 if list_len(tq.cast())? <= 3 {
                     continue;
                 }
@@ -255,8 +252,7 @@ pub unsafe fn where_order_unsafe_inner(
     unsafe {
         if !(*pv.tests).is_null() {
             let ordered = quals_in_order_inner(*pv.root, rinfos.cast())?;
-            for i in 0..list_len(ordered.cast())? {
-                let ri_ptr = list_nth(ordered.cast(), i)?;
+            for ri_ptr in crate::plan::unnest::host::list_ptrs(ordered.cast()) {
                 let ri = node_inspect(ri_ptr)?;
                 if ri.i32s[0] != 0 {
                     continue;
@@ -264,10 +260,13 @@ pub unsafe fn where_order_unsafe_inner(
                 if unnest_test_ri_inner(p, ri_ptr)? {
                     where_test = true;
                 } else {
-                    let mut sr = requests::PlanAction::default();
-                    sr.arg0 = p;
-                    sr.arg1 = ri.ptrs[0].cast();
-                    let stripped = sr.execute(45)?.arg0;
+                    let stripped = requests::PlanAction {
+                        arg0: p,
+                        arg1: ri.ptrs[0].cast(),
+                        ..Default::default()
+                    }
+                    .execute(45)?
+                    .arg0;
                     if safety_flag(6, (*pv.root).cast(), stripped, 0)? {
                         nontest_raises = true;
                         late_nontest |= where_test;
@@ -298,12 +297,9 @@ pub unsafe fn unnest_where_inner(p: *mut sift_abi::PgNode) -> Result<bool, SiftE
         if *pv.heap_rows {
             sift_rs_un_rows_from_heap(spec.ext);
         }
-        let mut rr = requests::RelationPaths::default();
-        rr.arg0 = *pv.rel;
-        let br = rr.execute()?.arg3;
+        let br = crate::plan::unnest::host::rel_paths(*pv.rel)?.arg3;
         let ordered = quals_in_order_inner(*pv.root, br.cast())?;
-        for i in 0..list_len(ordered.cast())? {
-            let ri_ptr = list_nth(ordered.cast(), i)?;
+        for ri_ptr in crate::plan::unnest::host::list_ptrs(ordered.cast()) {
             if !unnest_test_ri_inner(p, ri_ptr)? {
                 let cl = node_inspect(ri_ptr)?.ptrs[0];
                 (*spec.ext).heap_where = lappend(
@@ -358,8 +354,8 @@ unsafe fn vquals_native(p: *mut crate::plan::abi::rewrite::CAggPlan) -> Result<b
     unsafe {
         let vars = pull_var_clause((*pv.spec).vqual.cast(), PVC_RECURSE_PLACEHOLDERS)?;
         let mut ok = true;
-        for i in 0..list_len(vars.cast())? {
-            let vn = node_inspect(list_nth(vars.cast(), i)?)?;
+        for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
+            let vn = node_inspect(item)?;
             if vatt_is_json(vn.i32s[1]) {
                 continue;
             }
@@ -434,10 +430,12 @@ pub unsafe fn unnest_compile_inner(
     extra: *mut sift_abi::PgNode,
     group_exprs: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let mut r = requests::PlanAction::default();
-    r.arg0 = p;
-    r.arg1 = extra;
-    r.arg2 = group_exprs;
+    let r = requests::PlanAction {
+        arg0: p,
+        arg1: extra,
+        arg2: group_exprs,
+        ..Default::default()
+    };
     Ok(r.execute(18)?.u64s[0] != 0 && unsafe { unnest_computes(p.cast())? })
 }
 pub unsafe fn unnest_ready_inner(p: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
@@ -476,9 +474,7 @@ pub unsafe extern "C" fn sift_agg_unnest_filter_as_case(
             }
             let te = node_inspect(list_nth(an.ptrs[0].cast(), 0)?)?;
             let expr = te.ptrs[0];
-            let mut er = requests::RelationPaths::default();
-            er.arg0 = (*pv.elem_rel).cast();
-            let elem_id = er.execute()?.i32s[0];
+            let elem_id = crate::plan::unnest::host::rel_paths((*pv.elem_rel).cast())?.i32s[0];
             if node_inspect(expr.cast_const().cast())?.tag == TAG_VAR
                 || expr_type(expr.cast_const().cast())? != FLOAT8OID
                 || !bms_equal(

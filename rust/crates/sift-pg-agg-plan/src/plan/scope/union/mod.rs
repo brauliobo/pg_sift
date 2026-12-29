@@ -323,9 +323,9 @@ fn extract_union_key_const(
     let jt = scope_pg::query_shape(matched)?[2];
     let quals = scope_quals(nodes::fromexpr_fromlist_fields(jt)?.1)?;
     let (mut kexpr, mut found) = (0u64, false);
-    for i in 0..list_len(quals)? {
+    for item in crate::plan::scope::pg_leaf::list_ptrs(quals) {
         let mut k = 0u64;
-        if !key_clause(list_nth(quals, i)?, 1, leg.key, &mut k)? {
+        if !key_clause(item, 1, leg.key, &mut k)? {
             continue;
         }
         if found {
@@ -420,8 +420,7 @@ fn outer_matches_via_member(
         return Ok(true);
     }
     let jinfo = scope_pg::relation_shape(bm_rel)?.2;
-    for i in 0..list_len(jinfo)? {
-        let ri = list_nth(jinfo, i)?;
+    for ri in crate::plan::scope::pg_leaf::list_ptrs(jinfo) {
         let (cl, _pc, req_relids, _sl) = nodes::restrict_info_fields(ri)?;
         if !bms_is_subset(req_relids, out_relids)? || tag(cl)? != 3 {
             continue;
@@ -448,8 +447,7 @@ fn outer_matches_via_member(
         }
     }
     let ecs = scope_pg::planner_join_info(root)?.0;
-    for i in 0..list_len(ecs)? {
-        let ec = list_nth(ecs, i)?;
+    for ec in crate::plan::scope::pg_leaf::list_ptrs(ecs) {
         let e0 = scope_pg::equivalence(ec, 0)?;
         if (e0[0] & 5) != 0 || !bms_is_member(rti, e0[2])? {
             continue;
@@ -544,8 +542,8 @@ pub fn find_outer_via_const(
         let bris = scope_pg::relation_base(bm_rel)?.1;
         let mut clauses = 0u64;
         let mut via_key = None;
-        for i in 0..list_len(bris)? {
-            let cl = nodes::restrict_info_fields(list_nth(bris, i)?)?.0;
+        for item in crate::plan::scope::pg_leaf::list_ptrs(bris) {
+            let cl = nodes::restrict_info_fields(item)?.0;
             clauses = if clauses == 0 {
                 list_make1(cl)?
             } else {

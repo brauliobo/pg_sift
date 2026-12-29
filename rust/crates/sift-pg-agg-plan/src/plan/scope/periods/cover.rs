@@ -33,14 +33,13 @@ pub fn rel_has_scope_pairs_index(
     if cand_relid == 0 {
         return Ok(false);
     }
-    let mut rti = bms_next(rels, -1)?;
-    while rti >= 0 {
+    for rti in crate::plan::scope::pg_leaf::bms_members(rels) {
         if rti != cand_varno {
             let frel = rel_at(root.cast(), rti)?;
             if !frel.is_null() && fact_ok(root, frel.cast())? {
                 let ixs = scope_pg::relation_size(frel)?[2];
-                for i in 0..list_len(ixs)? {
-                    let ixinfo = list_nth(ixs, i)? as usize as *mut sift_abi::PgNode;
+                for item in crate::plan::scope::pg_leaf::list_ptrs(ixs) {
+                    let ixinfo = item as usize as *mut sift_abi::PgNode;
                     let info = nodes::indexoptinfo_indexoid_fields(ixinfo)?;
                     if info.1 as u32 != scope_am {
                         continue;
@@ -72,7 +71,6 @@ pub fn rel_has_scope_pairs_index(
                 }
             }
         }
-        rti = bms_next(rels, rti)?;
     }
     Ok(false)
 }

@@ -72,8 +72,8 @@ fn rewrite_in_sublink(
         return Ok(ptr::null_mut());
     }
     let mut tle_expr: *mut sift_abi::PgNode = ptr::null_mut();
-    for i in 0..list_len(lk_q.ptrs[2].cast())? {
-        let te = node_inspect(list_nth(lk_q.ptrs[2].cast(), i)?)?;
+    for item in crate::plan::unnest::host::list_ptrs(lk_q.ptrs[2].cast()) {
+        let te = node_inspect(item)?;
         if te.i32s[1] != 0 {
             continue;
         }
@@ -122,8 +122,7 @@ fn try_rewrite_in(sub: *mut sift_abi::PgNode) -> Result<bool, SiftError> {
     let quals = make_ands_implicit(jt.ptrs[1].cast())?;
     let mut out = ptr::null_mut();
     let mut changed = false;
-    for i in 0..list_len(quals.cast())? {
-        let c = list_nth(quals.cast(), i)?;
+    for c in crate::plan::unnest::host::list_ptrs(quals.cast()) {
         let saop = if node_inspect(c)?.tag == TAG_SUBLINK {
             rewrite_in_sublink(sub.cast(), c.cast(), fn_rti)?
         } else {
@@ -233,8 +232,7 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
     }; SIFT_AGG_UNIQUE_KEYS];
     let mut nkeys = 0usize;
     let jquals = make_ands_implicit(join.ptrs[2].cast())?;
-    for i in 0..list_len(jquals.cast())? {
-        let n = list_nth(jquals.cast(), i)?;
+    for n in crate::plan::unnest::host::list_ptrs(jquals.cast()) {
         let op = node_inspect(n)?;
         if op.tag != TAG_OPEXPR
             || list_len(op.ptrs[0].cast())? != 2
@@ -299,8 +297,8 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
         list_make2(qn.ptrs[2].cast(), jt.ptrs[1].cast())?.cast(),
         PVC_RECURSE_PLACEHOLDERS,
     )?;
-    for i in 0..list_len(vars.cast())? {
-        let vn = node_inspect(list_nth(vars.cast(), i)?)?;
+    for item in crate::plan::unnest::host::list_ptrs(vars.cast()) {
+        let vn = node_inspect(item)?;
         if vn.i32s[0] as u32 == lookup && vn.i32s[1] <= 0 {
             return Ok(false);
         }
@@ -353,12 +351,15 @@ fn rewrite_unique_left_lookup(q: *mut sift_abi::PgNode) -> Result<bool, SiftErro
     if st != SiftStatus::Ok {
         return Err(crate::guard::err_from_buf(st, &eb));
     }
-    let mut sqr = requests::PlanAction::default();
-    sqr.arg0 = inner;
-    sqr.arg1 = perms;
-    sqr.arg2 = probe_q.cast();
-    sqr.arg3 = tlist;
-    let subq = sqr.execute(54)?.arg0;
+    let subq = requests::PlanAction {
+        arg0: inner,
+        arg1: perms,
+        arg2: probe_q.cast(),
+        arg3: tlist,
+        ..Default::default()
+    }
+    .execute(54)?
+    .arg0;
     let lim1 = make_const(INT8OID, -1, 0, 8, 1, false, true)?;
     let mut qlr = requests::EditNode::default();
     qlr.i32s[0] = 8;
@@ -422,8 +423,8 @@ fn rewrite_walk(n: *mut sift_abi::PgNode, changed: &mut bool) -> Result<(), Sift
         return rewrite_query(n, changed);
     }
     let kids = node_children(n.cast())?;
-    for i in 0..list_len(kids.cast())? {
-        rewrite_walk(list_nth(kids.cast(), i)?.cast(), changed)?;
+    for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
+        rewrite_walk(item.cast(), changed)?;
     }
     Ok(())
 }
@@ -432,14 +433,14 @@ fn rewrite_query(q: *mut sift_abi::PgNode, changed: &mut bool) -> Result<(), Sif
         return Ok(());
     }
     let qn = node_inspect(q.cast())?;
-    for i in 0..list_len(qn.ptrs[4].cast())? {
-        let cte = node_inspect(list_nth(qn.ptrs[4].cast(), i)?)?;
+    for item in crate::plan::unnest::host::list_ptrs(qn.ptrs[4].cast()) {
+        let cte = node_inspect(item)?;
         if node_inspect(cte.ptrs[0].cast_const().cast())?.tag == TAG_QUERY {
             rewrite_query(cte.ptrs[0].cast(), changed)?;
         }
     }
-    for i in 0..list_len(qn.ptrs[1].cast())? {
-        let rte = node_inspect(list_nth(qn.ptrs[1].cast(), i)?)?;
+    for item in crate::plan::unnest::host::list_ptrs(qn.ptrs[1].cast()) {
+        let rte = node_inspect(item)?;
         if rte.i32s[0] == RTE_SUBQUERY && !rte.ptrs[1].is_null() {
             rewrite_query(rte.ptrs[1].cast(), changed)?;
         }
@@ -484,8 +485,8 @@ pub fn exists_has_subplan_param_inner(
             return Ok(ni.i32s[0] == PARAM_EXEC && list_member_int(par_param.cast(), ni.i32s[1])?);
         }
         let kids = node_children(n.cast())?;
-        for i in 0..list_len(kids.cast())? {
-            if walk(list_nth(kids.cast(), i)?.cast(), par_param)? {
+        for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
+            if walk(item.cast(), par_param)? {
                 return Ok(true);
             }
         }
@@ -506,11 +507,9 @@ fn outer_exec_param(root: *mut sift_abi::HostPlannerInfo, paramid: i32) -> Resul
     pr.arg0 = root.cast();
     let mut r = pr.execute()?.arg6;
     while !r.is_null() {
-        let mut rr = requests::PlannerInfo::default();
-        rr.arg0 = r;
-        let ri = rr.execute()?;
-        for i in 0..list_len(ri.arg7.cast())? {
-            if node_inspect(list_nth(ri.arg7.cast(), i)?)?.i32s[0] == paramid {
+        let ri = crate::plan::unnest::host::planner_info(r)?;
+        for item in crate::plan::unnest::host::list_ptrs(ri.arg7.cast()) {
+            if node_inspect(item)?.i32s[0] == paramid {
                 return Ok(true);
             }
         }
@@ -536,18 +535,14 @@ fn adopt_initplan_ok(
     pr: *mut sift_abi::handles::Param,
     isp: *mut sift_abi::PgNode,
 ) -> Result<bool, SiftError> {
-    let mut rr = requests::PlannerInfo::default();
-    rr.arg0 = root.cast();
-    let subroots = rr.execute()?.arg1;
+    let subroots = crate::plan::unnest::host::planner_info(root.cast())?.arg1;
     let isp_n = node_inspect(isp.cast())?;
     let pid = isp_n.i32s[2];
     if subroots.is_null() || pid < 1 || pid > list_len(subroots.cast())? {
         return Ok(false);
     }
     let isp_sub = list_nth(subroots.cast(), pid - 1)?;
-    let mut sr = requests::PlannerInfo::default();
-    sr.arg0 = isp_sub;
-    let parse = sr.execute()?.arg0;
+    let parse = crate::plan::unnest::host::planner_info(isp_sub)?.arg0;
     let _ = subroot_of(ptr::null(), 0)?;
     Ok(safety_flag(16, root.cast(), pr.cast(), 0)?
         && isp_n.i32s[0] == ARRAY_SUBLINK
@@ -603,14 +598,8 @@ pub unsafe fn exists_collect_inits_inner(
             return Ok(false);
         }
         let kids = node_children(n.cast())?;
-        for i in 0..list_len(kids.cast())? {
-            if !walk(
-                list_nth(kids.cast(), i)?.cast(),
-                root,
-                sub,
-                par_param,
-                inits,
-            )? {
+        for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
+            if !walk(item.cast(), root, sub, par_param, inits)? {
                 return Ok(false);
             }
         }
@@ -628,13 +617,11 @@ pub fn exists_inits_cost_inner(
     root: *const sift_abi::HostPlannerInfo,
     inits: *const sift_abi::PgNode,
 ) -> Result<f64, SiftError> {
-    let mut pr = requests::PlannerInfo::default();
-    pr.arg0 = root.cast_mut().cast();
-    let subplans = pr.execute()?.arg2;
+    let subplans = crate::plan::unnest::host::planner_info(root.cast_mut().cast())?.arg2;
     let nsp = list_len(subplans.cast())?;
     let mut cost = 0.0f64;
-    for i in 0..list_len(inits.cast())? {
-        let pid = node_inspect(list_nth(inits.cast(), i)?)?.i32s[2];
+    for item in crate::plan::unnest::host::list_ptrs(inits.cast()) {
+        let pid = node_inspect(item)?.i32s[2];
         if pid >= 1 && pid <= nsp {
             let ip = list_nth(subplans.cast(), pid - 1)?;
             cost += node_inspect_hint(ip, 1)?.f64;
@@ -652,9 +639,8 @@ pub unsafe extern "C" fn sift_agg_exists_adopt_inits(
         }
         unsafe {
             if !(*ext).test_inits.is_null() {
-                let mut pr = requests::PlannerInfo::default();
-                pr.arg0 = root.cast();
-                let cur_inits = pr.execute()?.u64s[1] as usize as *mut u8;
+                let cur_inits = crate::plan::unnest::host::planner_info(root.cast())?.u64s[1]
+                    as usize as *mut u8;
                 let merged = list_concat(cur_inits.cast(), pg_copy((*ext).test_inits.cast())?)?;
                 let mut sr = requests::PlannerRelation::default();
                 sr.arg0 = root.cast();

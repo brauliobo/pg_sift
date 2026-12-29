@@ -221,11 +221,11 @@ pub unsafe fn cells_vqual_ok_inner(spec: &CSiftAggSpec, rdim: c_int) -> Result<b
                 && cn.i32s[0] == OR_EXPR
                 && !cn.ptrs[0].is_null();
             if ok {
-                for ai in 0..list_len(cn.ptrs[0].cast())? {
+                for item in crate::plan::unnest::host::list_ptrs(cn.ptrs[0].cast()) {
                     if !ok {
                         break;
                     }
-                    let arm = list_nth(cn.ptrs[0].cast(), ai)?;
+                    let arm = item;
                     let an = node_inspect(arm)?;
                     if an.tag == TAG_BOOLEXPR && an.i32s[0] == AND_EXPR {
                         ok = !an.ptrs[0].is_null();
@@ -355,8 +355,8 @@ pub unsafe fn cells_may_raise_inner(spec_ptr: *const CSiftAggSpec) -> Result<boo
                 }
             }
             let resid = (*spec.ext).resid;
-            for i in 0..list_len(resid.cast())? {
-                if !cells_pgexpr_ok_inner(list_nth(resid.cast(), i)?)? {
+            for item in crate::plan::unnest::host::list_ptrs(resid.cast()) {
+                if !cells_pgexpr_ok_inner(item)? {
                     return Ok(true);
                 }
             }
@@ -514,8 +514,7 @@ pub unsafe fn elem_cells_ok_f2_inner(
         }
         if ok && allow_month && !spec.ext.is_null() {
             let resid = (*spec.ext).resid;
-            for i in 0..list_len(resid.cast())? {
-                let re = list_nth(resid.cast(), i)?;
+            for re in crate::plan::unnest::host::list_ptrs(resid.cast()) {
                 if get_base_type(expr_type(re)?)? != BOOLOID
                     || !rcol_expr_f2_ok(spec_ptr, re, ldim, kdim, dims, true)?
                 {

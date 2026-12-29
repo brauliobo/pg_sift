@@ -558,8 +558,7 @@ unsafe fn contains_parts(
 }
 fn part_quals(clauses: *const sift_abi::PgList) -> Result<*mut sift_abi::PgList, SiftError> {
     let mut quals = ptr::null_mut();
-    for i in 0..list_len(clauses.cast())? {
-        let clause = list_nth(clauses.cast(), i)?;
+    for clause in crate::plan::unnest::host::list_ptrs(clauses.cast()) {
         let q = if list_len(clause.cast())? == 1 {
             list_nth(clause.cast(), 0)?
         } else {
@@ -620,8 +619,8 @@ unsafe fn string_parts(
         return list_make1(list_make1(preds)?).map(|p| p.cast());
     }
     let mut parts = ptr::null_mut();
-    for i in 0..list_len(preds.cast())? {
-        parts = lappend(parts, list_make1(list_make1(list_nth(preds.cast(), i)?)?)?)?;
+    for item in crate::plan::unnest::host::list_ptrs(preds.cast()) {
+        parts = lappend(parts, list_make1(list_make1(item)?)?)?;
     }
     Ok(parts.cast())
 }
@@ -740,8 +739,8 @@ fn collect_path_bound(
         }
     }
     let kids = node_children(expr.cast())?;
-    for i in 0..list_len(kids.cast())? {
-        collect_path_bound(list_nth(kids.cast(), i)?.cast(), stream, bounds)?;
+    for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
+        collect_path_bound(item.cast(), stream, bounds)?;
     }
     Ok(())
 }

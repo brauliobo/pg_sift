@@ -25,11 +25,13 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
             let k = if spec.topk_count.is_null() || analyze {
                 i64::from(spec.topk)
             } else {
-                let mut ba = ca::PathTarget::default();
-                ba.arg3 = pg_list_nth(spec.topk_count.cast(), 0)?;
-                ba.arg4 = pg_list_nth(spec.topk_count.cast(), 1)?;
-                ba.execute()?;
-                ba.number0
+                ca::PathTarget {
+                    arg3: pg_list_nth(spec.topk_count.cast(), 0)?,
+                    arg4: pg_list_nth(spec.topk_count.cast(), 1)?,
+                    ..Default::default()
+                }
+                .run()?
+                .number0
             };
             if k < 0 {
                 explain_text(es, "Group Bound", "runtime")?;
@@ -55,18 +57,22 @@ pub unsafe extern "C" fn sift_agg_explain_topn_groups(
                     && item.collid != DEFAULT_COLLATION_OID
                     && item.collid != col.collid
                 {
-                    let mut ra = ca::Column::default();
-                    ra.oid0 = 1;
-                    ra.oid3 = item.collid;
-                    ra.execute()?;
+                    let ra = ca::Column {
+                        oid0: 1,
+                        oid3: item.collid,
+                        ..Default::default()
+                    }
+                    .run()?;
                     Some(cstr_owned(ra.arg0.cast::<c_char>()))
                 } else {
                     None
                 };
-                let mut oa = ca::Column::default();
-                oa.oid0 = 1;
-                oa.oid2 = item.sortop;
-                oa.execute()?;
+                let oa = ca::Column {
+                    oid0: 1,
+                    oid2: item.sortop,
+                    ..Default::default()
+                }
+                .run()?;
                 let label =
                     format_topn_key_label(&qname, coll.as_deref(), oa.flag0, item.nulls_first);
                 let p = pg_strdup_cx(ptr::null_mut(), &label)?;
@@ -96,10 +102,12 @@ fn rel_name_opt(oid: u32) -> Result<Option<String>, SiftError> {
     if oid == 0 {
         return Ok(None);
     }
-    let mut a = ca::Column::default();
-    a.oid0 = 1;
-    a.oid1 = oid;
-    a.execute()?;
+    let a = ca::Column {
+        oid0: 1,
+        oid1: oid,
+        ..Default::default()
+    }
+    .run()?;
     if a.arg0.is_null() {
         Ok(None)
     } else {

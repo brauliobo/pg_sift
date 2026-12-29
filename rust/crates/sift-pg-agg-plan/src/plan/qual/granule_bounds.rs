@@ -430,8 +430,8 @@ fn ranges_of(
         let tag = pg_fields::tag(d as *const _);
         if tag == 6 && native_ast::bool_kind(d as *const _) == 1 {
             let args = native_ast::bool_args(d as *const _) as usize as *const sift_abi::PgNode;
-            for i in 0..pg_list_len(args.cast())? {
-                if !ranges_of(c, pg_list_nth(args.cast(), i)?, out)? {
+            for item in crate::plan::node::pg_list_ptrs(args.cast()) {
+                if !ranges_of(c, item, out)? {
                     return Ok(false);
                 }
             }
@@ -464,8 +464,8 @@ fn ranges_of(
         let mut items = Vec::new();
         if is_and {
             let args = native_ast::bool_args(d as *const _) as usize as *const sift_abi::PgNode;
-            for i in 0..pg_list_len(args.cast())? {
-                items.push(pg_list_nth(args.cast(), i)? as *const sift_abi::PgNode);
+            for item in crate::plan::node::pg_list_ptrs(args.cast()) {
+                items.push(item as *const sift_abi::PgNode);
             }
         } else {
             items.push(d);

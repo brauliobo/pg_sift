@@ -101,8 +101,12 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
     let setup_res: Result<(), SiftError> = (|| {
         st.cx = pg_mcxt_create(0, qcx.cast(), c"sift agg first")?;
         unsafe { sift_r3_mcxt_switch(st.cx) };
-        let fa = sift_pg_base::req!(ca::PathRuntime; oid0: 10, index0: 0, arg0: st.cx.cast(), arg1: desc, arg2: (&raw const st.keys).cast_mut().cast(), value0: half_hash).run()?;
-        st.first = fa.arg3;
+        st.first = crate::plan::node::direct::first_new(
+            st.cx.cast(),
+            desc,
+            (&raw const st.keys).cast_mut().cast(),
+            half_hash,
+        )?;
         Ok(())
     })();
     unsafe { sift_r3_mcxt_switch(old) };
@@ -117,12 +121,7 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
         }
         sift_pg_base::pg::check_interrupts()?;
         let old2 = unsafe { sift_r3_mcxt_switch(ptm.cast::<HostMemCtx>()) };
-        let mut oa = ca::PathRuntime::default();
-        oa.oid0 = 10;
-        oa.index0 = 1;
-        oa.arg0 = st.first;
-        oa.arg1 = row;
-        let ores = oa.execute();
+        let ores = crate::plan::node::direct::first_offer(st.first, row);
         unsafe { sift_r3_mcxt_switch(old2) };
         ores?;
         crate::plan::node::reset_expr(ec)?;
@@ -132,12 +131,14 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
         let sres: Result<(), SiftError> = (|| {
             let gs = sift_pg_base::req!(ca::Scan; arg0: desc).run()?;
             let group = gs.arg1;
-            let mut ba = ca::Rescan::default();
-            ba.index0 = 7;
-            ba.arg0 = st.cx.cast();
-            ba.arg1 = desc;
-            ba.arg2 = (&raw const st.keys).cast_mut().cast();
-            ba.value0 = half_kb * 1024;
+            let mut ba = ca::Rescan {
+                index0: 7,
+                arg0: st.cx.cast(),
+                arg1: desc,
+                arg2: (&raw const st.keys).cast_mut().cast(),
+                value0: half_kb * 1024,
+                ..Default::default()
+            };
             ba.number0 = if st.bound > 0 {
                 i64::from(st.bound)
             } else {
@@ -145,24 +146,14 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
             };
             ba.execute()?;
             st.sorted = ba.arg3;
-            loop {
-                let na = sift_pg_base::req!(ca::PathRuntime; oid0: 10, index0: 2, arg0: st.first, arg1: group)
-                .run()?;
-                if !na.flag0 {
-                    break;
-                }
-                sift_pg_base::req!(ca::PathRuntime; oid0: 9, index0: 3, arg0: st.sorted, arg1: group)
-                .execute()?;
+            while crate::plan::node::direct::first_next(st.first, group)? {
+                crate::plan::node::direct::bsort_put_slot(st.sorted, group)?;
             }
             crate::plan::dim::keyed::drop_slot(group.cast())?;
             st.done = unsafe { *sift_agg_first_stats(st.first) };
             unsafe { sift_agg_first_free(st.first) };
             st.first = ptr::null_mut();
-            let mut fa = ca::PathRuntime::default();
-            fa.oid0 = 9;
-            fa.index0 = 5;
-            fa.arg0 = st.sorted;
-            fa.execute()
+            crate::plan::node::direct::bsort_finish(st.sorted)
         })();
         unsafe { sift_r3_mcxt_switch(old3) };
         sres?;
@@ -174,46 +165,38 @@ fn first_run(node: *mut sift_abi::PgNode, st: &mut FirstExecState) -> Result<(),
 pub unsafe extern "C" fn sift_ca_first_next(ss: *mut ScanState) -> *mut sift_abi::HostSlot {
     unsafe {
         rs_out(|| {
-        let n0 = crate::plan::node::snapshot::scan_node(ss.cast())?;
-        let slot = n0.slot;
-        let mut st_opt = FIRST_STATES.with(|m| m.borrow_mut().remove(&(ss as usize)));
-        let Some(mut st) = st_opt.take() else {
-            return Ok(ptr::null_mut());
-        };
-        let res = (|| {
-            if !st.ran {
-                first_run(ss.cast(), &mut st)?;
-            }
-            crate::plan::node::clear_slot(slot.cast())?;
-            if st.sorted.is_null() {
-                let old = sift_r3_mcxt_switch(st.cx);
-                let mut na = ca::PathRuntime::default();
-                na.oid0 = 10;
-                na.index0 = 2;
-                na.arg0 = st.first;
-                na.arg1 = slot;
-                let nres = na.execute();
-                sift_r3_mcxt_switch(old);
-                nres?;
-                return Ok(if na.flag0 { slot } else { ptr::null_mut() });
-            }
-            if st.bound > 0 && st.emitted == st.bound {
+            let n0 = crate::plan::node::snapshot::scan_node(ss.cast())?;
+            let slot = n0.slot;
+            let mut st_opt = FIRST_STATES.with(|m| m.borrow_mut().remove(&(ss as usize)));
+            let Some(mut st) = st_opt.take() else {
                 return Ok(ptr::null_mut());
-            }
-            let ga = sift_pg_base::req!(ca::PathRuntime; oid0: 9, index0: 1, arg0: st.sorted, arg1: slot)
-            .run()?;
-            if !ga.flag0 {
-                return Ok(ptr::null_mut());
-            }
-            if st.bound > 0 {
-                st.emitted += 1;
-            }
-            Ok(slot)
-        })();
-        FIRST_STATES.with(|m| m.borrow_mut().insert(ss as usize, st));
-        res
-    })
-    .cast()
+            };
+            let res = (|| {
+                if !st.ran {
+                    first_run(ss.cast(), &mut st)?;
+                }
+                crate::plan::node::clear_slot(slot.cast())?;
+                if st.sorted.is_null() {
+                    let old = sift_r3_mcxt_switch(st.cx);
+                    let nres = crate::plan::node::direct::first_next(st.first, slot);
+                    sift_r3_mcxt_switch(old);
+                    return Ok(if nres? { slot } else { ptr::null_mut() });
+                }
+                if st.bound > 0 && st.emitted == st.bound {
+                    return Ok(ptr::null_mut());
+                }
+                if !crate::plan::node::direct::bsort_get_slot(st.sorted, slot)? {
+                    return Ok(ptr::null_mut());
+                }
+                if st.bound > 0 {
+                    st.emitted += 1;
+                }
+                Ok(slot)
+            })();
+            FIRST_STATES.with(|m| m.borrow_mut().insert(ss as usize, st));
+            res
+        })
+        .cast()
     }
 }
 #[unsafe(no_mangle)]
@@ -232,11 +215,13 @@ pub unsafe extern "C" fn sift_ca_first_end(node: *mut sift_abi::PgCustomScanStat
             return Ok(());
         };
         first_release(&mut st);
-        let mut ea = ca::RescanNode::default();
-        ea.flag1 = true;
-        ea.arg0 = node.cast();
-        ea.arg1 = st.child;
-        ea.execute()
+        ca::RescanNode {
+            flag1: true,
+            arg0: node.cast(),
+            arg1: st.child,
+            ..Default::default()
+        }
+        .execute()
     });
 }
 pub unsafe extern "C" fn sift_ca_first_rescan(node: *mut sift_abi::PgCustomScanState) {
@@ -247,10 +232,12 @@ pub unsafe extern "C" fn sift_ca_first_rescan(node: *mut sift_abi::PgCustomScanS
                 st.done = CSiftAggFirstStats::default();
             }
         });
-        let mut ra = ca::Rescan::default();
-        ra.index0 = 0;
-        ra.arg0 = node.cast();
-        ra.execute()
+        ca::Rescan {
+            index0: 0,
+            arg0: node.cast(),
+            ..Default::default()
+        }
+        .execute()
     });
 }
 pub unsafe extern "C" fn sift_ca_first_explain(
@@ -275,12 +262,12 @@ pub unsafe extern "C" fn sift_ca_first_explain(
         let ma = sift_pg_base::req!(ca::Explain; arg0: es.cast()).run()?;
         let analyze = ma.flag2;
         let emit_i = |prop: &'static CStr, v: i64| -> Result<(), SiftError> {
-            let mut a = ca::ExplainProperty::default();
-            a.oid0 = 2;
-            a.arg0 = es.cast();
-            a.arg1 = prop.as_ptr().cast_mut().cast();
-            a.number0 = v;
-            a.execute()
+            crate::plan::node::direct::explain_int(
+                es.cast(),
+                prop.as_ptr().cast_mut().cast(),
+                ptr::null_mut(),
+                v,
+            )
         };
         emit_i(c"Distinct On Key Count", i64::from(nkey))?;
         emit_i(c"Order Key Count", i64::from(nord))?;

@@ -12,8 +12,8 @@ pub fn rescan_param(n: u64) -> Result<bool, SiftError> {
         return Ok(true);
     }
     let kids = cat::walk_expr_children(n)?;
-    for i in 0..list_len(kids)? {
-        if rescan_param(list_nth(kids, i)?)? {
+    for item in crate::plan::scope::pg_leaf::list_ptrs(kids) {
+        if rescan_param(item)? {
             return Ok(true);
         }
     }
@@ -799,8 +799,8 @@ pub(crate) fn route_price_impl(p: *mut sift_abi::PgNode, input_rows: f64) -> Res
     let mut has_scope = false;
     if !out_rel.is_null() {
         let pl = scope_pg::relation_paths(out_rel)?.1;
-        for i in 0..list_len(pl)? {
-            let p2 = nodes::path_startup_cost_fields(list_nth(pl, i)?)?;
+        for item in crate::plan::scope::pg_leaf::list_ptrs(pl) {
+            let p2 = nodes::path_startup_cost_fields(item)?;
             if (p2.3 & 4) != 0 && (normal < 0.0 || f64::from_bits(p2.1) < normal) {
                 has_scope = true;
                 break;

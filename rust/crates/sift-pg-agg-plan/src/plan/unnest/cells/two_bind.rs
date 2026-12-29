@@ -155,8 +155,8 @@ fn foreign_qual(expr: *const sift_abi::PgNode, rel: u32) -> Result<bool, SiftErr
         return Ok(true);
     }
     let kids = node_children(expr.cast())?;
-    for i in 0..list_len(kids.cast())? {
-        if foreign_qual(list_nth(kids.cast(), i)?.cast(), rel)? {
+    for item in crate::plan::unnest::host::list_ptrs(kids.cast()) {
+        if foreign_qual(item.cast(), rel)? {
             return Ok(true);
         }
     }
@@ -189,8 +189,8 @@ fn key_param(
     if p.tag != TAG_PARAM || p.i32s[0] != PARAM_EXEC {
         return Ok(None);
     }
-    for i in 0..list_len(nest_params.cast())? {
-        let nlp = node_inspect(list_nth(nest_params.cast(), i)?)?;
+    for item in crate::plan::unnest::host::list_ptrs(nest_params.cast()) {
+        let nlp = node_inspect(item)?;
         if nlp.i32s[0] == p.i32s[1] {
             return Ok(Some(nlp));
         }
@@ -242,8 +242,8 @@ fn collect_key_qual(
         {
             continue;
         }
-        for i in 0..list_len(root_tlist.cast())? {
-            let te = node_inspect(list_nth(root_tlist.cast(), i)?)?;
+        for item in crate::plan::unnest::host::list_ptrs(root_tlist.cast()) {
+            let te = node_inspect(item)?;
             let Some(key) = lookup_var(root.cast(), join.cast(), te.i32s[0])? else {
                 continue;
             };
@@ -392,8 +392,7 @@ fn inspect_dead_dim_plan(
     }
     let is_ios = pl.i32s[0] == 3;
     for qlist in [pl.ptrs[1], index_quals] {
-        for i in 0..list_len(qlist.cast())? {
-            let qual = list_nth(qlist.cast(), i)?;
+        for qual in crate::plan::unnest::host::list_ptrs(qlist.cast()) {
             let q = if is_ios {
                 resolve_ios_vars(qual.cast(), pl.ptrs[3].cast())?
             } else {
@@ -406,8 +405,8 @@ fn inspect_dead_dim_plan(
             }
         }
     }
-    for i in 0..list_len(index_pred.cast())? {
-        if !collect_static_qual(out, list_nth(index_pred.cast(), i)?.cast(), 1)? {
+    for item in crate::plan::unnest::host::list_ptrs(index_pred.cast()) {
+        if !collect_static_qual(out, item.cast(), 1)? {
             return Ok(false);
         }
     }
@@ -419,8 +418,8 @@ fn inspect_dead_dim_plan(
     )?
     .ptrs[0];
     let mut npay = 0usize;
-    for i in 0..list_len(dim_tlist.cast())? {
-        let te = node_inspect(list_nth(dim_tlist.cast(), i)?)?;
+    for item in crate::plan::unnest::host::list_ptrs(dim_tlist.cast()) {
+        let te = node_inspect(item)?;
         let mut v = lookup_var(
             dim_ps,
             if !join.is_null() {
