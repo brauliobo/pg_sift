@@ -483,6 +483,13 @@ pub unsafe extern "C" fn sift_rowbuf_free(rb: *mut CRowBuf) {
         unsafe { sift_r3_rb_ctx_delete((*rb).cx.cast()) };
     }
 }
+#[derive(Debug)]
+pub struct RowBufGuard(pub *mut CRowBuf);
+impl Drop for RowBufGuard {
+    fn drop(&mut self) {
+        unsafe { sift_rowbuf_free(self.0) };
+    }
+}
 pub unsafe fn sift_r3_rowbuf_new_named(
     spec: *const CPartSpec,
     name: *const c_char,

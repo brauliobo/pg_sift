@@ -8,7 +8,7 @@ use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
 use crate::f2::storage::l0::rowbuf::CCell;
 use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
 use crate::f2::storage::l0::rowbuf::buf_granule::{
-    sift_r3_rowbuf_add, sift_rowbuf_free, sift_rowbuf_rows,
+    RowBufGuard, sift_r3_rowbuf_add, sift_rowbuf_rows,
 };
 use crate::f2::storage::test_sql::common::{
     CPlanSnap, F2_NCOLS, arg_bound_rs, col_meta_read, encode_key, find_gen_rs, find_parts_rs,
@@ -388,12 +388,6 @@ fn write_rows(
 ) -> Result<CSiftPartDesc, SiftError> {
     unsafe {
         let spec = make_test_spec(preagg);
-        struct RowBufGuard(*mut crate::f2::storage::l0::rowbuf::CRowBuf);
-        impl Drop for RowBufGuard {
-            fn drop(&mut self) {
-                unsafe { sift_rowbuf_free(self.0) };
-            }
-        }
         let rb = RowBufGuard(sift_rowbuf_new((&raw const spec).cast()));
         for j in 0..n {
             let i = if reverse { n - 1 - j } else { j };

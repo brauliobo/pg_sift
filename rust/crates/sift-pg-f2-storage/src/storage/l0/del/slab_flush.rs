@@ -27,9 +27,9 @@ use crate::f2::storage::l0::ops::shard_dir::CL0PageIO;
 use crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_publish;
 use crate::f2::storage::l0::ops::{
     sift_r3_l0_manifest_lock_part_try, sift_r3_l0_part_lock_acquire_try,
-    sift_r3_l0_part_lock_release, sift_r3_l0_rowbuf_free,
+    sift_r3_l0_part_lock_release,
 };
-use crate::f2::storage::l0::rowbuf::CRowBuf;
+use crate::f2::storage::l0::rowbuf::RowBufGuard;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
 use crate::f2::storage::l0::uniq::CChainStamp;
 use crate::guard::opt_slice;
@@ -41,14 +41,6 @@ use sift_f2_l0::l0_wire::{L0SlabPageHeader, SIFT_L0_SLAB_HEAPREF};
 use sift_f2_l0::pend_del::{PendDelRec, SIFT_PD_TID_MASK, SIFT_PEND_DEL_FOLD_PAGES};
 use sift_f2_l0::wire::{INVALID_BLOCK_NO, INVALID_FULL_XID, SIFT_BOUND_BYTES, xid_is_normal};
 use sift_host::SiftError;
-struct RowBufGuard(*mut CRowBuf);
-impl Drop for RowBufGuard {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe { sift_r3_l0_rowbuf_free(self.0.cast()) };
-        }
-    }
-}
 struct PdelIdxGuard(*mut CPendDelIndex);
 impl Drop for PdelIdxGuard {
     fn drop(&mut self) {

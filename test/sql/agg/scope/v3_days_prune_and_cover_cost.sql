@@ -75,23 +75,32 @@ CREATE FUNCTION check_dayrange(p_label text, p_sql text, p_expect_dayblocks int)
 RETURNS text LANGUAGE plpgsql AS $$
 DECLARE
     l text;
+    has_sift_explain boolean := current_setting('server_version_num')::int >= 180000;
     saw_summary boolean := false;
     saw_work text := '';
     d1 int;
     d2 int;
 BEGIN
-    FOR l IN EXECUTE 'EXPLAIN (ANALYZE, SIFT, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || p_sql LOOP
-        IF l LIKE '%Custom Scan (Sift Scope Summary)%' THEN
-            saw_summary := true;
-        END IF;
-        IF l LIKE '%Scope Summary Work:%' THEN
-            saw_work := btrim(l);
-        END IF;
-    END LOOP;
+    IF has_sift_explain THEN
+        FOR l IN EXECUTE 'EXPLAIN (ANALYZE, SIFT, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || p_sql LOOP
+            IF l LIKE '%Custom Scan (Sift Scope Summary)%' THEN
+                saw_summary := true;
+            END IF;
+            IF l LIKE '%Scope Summary Work:%' THEN
+                saw_work := btrim(l);
+            END IF;
+        END LOOP;
+    ELSE
+        FOR l IN EXECUTE 'EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF, SUMMARY OFF, BUFFERS OFF) ' || p_sql LOOP
+            IF l LIKE '%Custom Scan (Sift Scope Summary)%' THEN
+                saw_summary := true;
+            END IF;
+        END LOOP;
+    END IF;
     IF NOT saw_summary THEN
         RAISE EXCEPTION '%: expected Sift Scope Summary', p_label;
     END IF;
-    IF p_expect_dayblocks >= 0 AND saw_work NOT LIKE ('%dayblocks=' || p_expect_dayblocks || ',%') THEN
+    IF has_sift_explain AND p_expect_dayblocks >= 0 AND saw_work NOT LIKE ('%dayblocks=' || p_expect_dayblocks || ',%') THEN
         RAISE EXCEPTION '%: expected dayblocks=%, got %', p_label, p_expect_dayblocks, saw_work;
     END IF;
 
