@@ -203,7 +203,9 @@ pub(super) unsafe fn clause_bind_all(
 pub(super) unsafe fn gate_raise(pipe: *mut CSiftAggPipe, column: i32) -> Result<(), SiftError> {
     unsafe {
         let p = &*pipe;
-        let g = &*p.gate;
+        let Some(g) = p.gate.as_ref() else {
+            return Ok(());
+        };
         c_try(|| {
             let f: unsafe extern "C" fn(*const c_void, c_int) = fn_ptr(g.raise.cast());
             f(g.raise_arg, column);
@@ -216,7 +218,9 @@ pub(super) unsafe fn gate_raise_expression(
 ) -> Result<(), SiftError> {
     unsafe {
         let p = &*pipe;
-        let g = &*p.gate;
+        let Some(g) = p.gate.as_ref() else {
+            return Ok(());
+        };
         c_try(|| {
             let f: unsafe extern "C" fn(*const c_void, *mut c_void, *mut c_void) =
                 fn_ptr(g.raise_jexpr.cast());
@@ -227,14 +231,18 @@ pub(super) unsafe fn gate_raise_expression(
 pub(super) unsafe fn gate_raise_late_row(pipe: *mut CSiftAggPipe) -> Result<(), SiftError> {
     unsafe {
         let p = &*pipe;
-        let g = &*p.gate;
+        let Some(g) = p.gate.as_ref() else {
+            return Ok(());
+        };
         c_try(|| sift_cb_raise_ed(g.late_row.cast(), false))
     }
 }
 pub(super) unsafe fn gate_raise_exists(pipe: *mut CSiftAggPipe) -> Result<(), SiftError> {
     unsafe {
         let p = &*pipe;
-        let g = &*p.gate;
+        let Some(g) = p.gate.as_ref() else {
+            return Ok(());
+        };
         c_try(|| sift_cb_raise_ed(g.exists_err.cast(), false))
     }
 }
@@ -295,14 +303,14 @@ pub(super) unsafe fn reach_sink_group(
     unsafe {
         let (p, b) = (&*pipe, &*batch);
         c_try(|| {
-            if !(*p.gate).reach.is_null() {
+            if let Some(g) = p.gate.as_ref().filter(|g| !g.reach.is_null()) {
                 let f: unsafe extern "C" fn(
                     *mut u8,
                     *mut CSiftBatchSel,
                     *const *mut CSiftVec,
                     *const *mut CSiftVec,
-                ) = fn_ptr((*p.gate).reach.cast());
-                f((*p.gate).reach_arg.cast(), b.bs, p.keyvec, p.argvec);
+                ) = fn_ptr(g.reach.cast());
+                f(g.reach_arg.cast(), b.bs, p.keyvec, p.argvec);
             } else if !p.sink.is_null() {
                 let f: unsafe extern "C" fn(
                     *mut u8,

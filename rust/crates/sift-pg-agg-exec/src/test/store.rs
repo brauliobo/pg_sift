@@ -315,16 +315,21 @@ pub fn run_store_rows(
                             _ => {
                                 let d = match v.r#type {
                                     SVEC_I32 => {
-                                        let x = *v.data.cast::<i32>().add(r);
+                                        let x =
+                                            core::ptr::read_unaligned(v.data.cast::<i32>().add(r));
                                         if sa.typid == INT2OID {
                                             (x as i16) as u64
                                         } else {
                                             x as u64
                                         }
                                     }
-                                    SVEC_I64 => (*v.data.cast::<i64>().add(r)) as u64,
+                                    SVEC_I64 => {
+                                        core::ptr::read_unaligned(v.data.cast::<i64>().add(r))
+                                            as u64
+                                    }
                                     SVEC_F64 => {
-                                        let fv = *v.data.cast::<f64>().add(r);
+                                        let fv =
+                                            core::ptr::read_unaligned(v.data.cast::<f64>().add(r));
                                         if sa.typid == FLOAT4OID {
                                             let mut fa = SiftTestPgArgs {
                                                 n0: 9,
@@ -338,7 +343,8 @@ pub fn run_store_rows(
                                         }
                                     }
                                     SVEC_NUM64 => {
-                                        let iv = *v.data.cast::<i64>().add(r);
+                                        let iv =
+                                            core::ptr::read_unaligned(v.data.cast::<i64>().add(r));
                                         let mut na = SiftTestPgArgs {
                                             n0: 7,
                                             i0: iv,
@@ -348,7 +354,7 @@ pub fn run_store_rows(
                                         pg_op(8, &mut na, err)?;
                                         na.u0
                                     }
-                                    _ => *v.data.cast::<u64>().add(r),
+                                    _ => core::ptr::read_unaligned(v.data.cast::<u64>().add(r)),
                                 };
                                 pg_datum_fmt(4, d, 0.0, outfns[i] as i32, err)?
                             }
@@ -726,9 +732,9 @@ fn filter_ids(
                 };
                 unsafe {
                     if col.r#type == SVEC_I32 {
-                        *v.data.cast::<i32>().add(r) = value as i32;
+                        core::ptr::write_unaligned(v.data.cast::<i32>().add(r), value as i32);
                     } else {
-                        *v.data.cast::<u64>().add(r) = value;
+                        core::ptr::write_unaligned(v.data.cast::<u64>().add(r), value);
                     }
                 }
             }

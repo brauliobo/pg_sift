@@ -177,9 +177,9 @@ impl RsWinx {
                 return None;
             }
             Some(if v.r#type == SVEC_I32 {
-                i64::from(*v.data.cast::<i32>().add(r))
+                i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r)))
             } else {
-                *v.data.cast::<i64>().add(r)
+                core::ptr::read_unaligned(v.data.cast::<i64>().add(r))
             })
         }
     }
@@ -197,7 +197,7 @@ impl RsWinx {
             }
             match arg_type {
                 SVEC_F64 => {
-                    let bits = (*v.data.cast::<f64>().add(r)).to_bits();
+                    let bits = core::ptr::read_unaligned(v.data.cast::<f64>().add(r)).to_bits();
                     WinxCell::from_i128(i128::from(bits))
                 }
                 SVEC_NUM128 => {
@@ -205,8 +205,12 @@ impl RsWinx {
                     let x = (((p.hi as u64 as u128) << 64) | u128::from(p.lo)) as i128;
                     WinxCell::from_i128(x)
                 }
-                SVEC_I32 => WinxCell::from_i128(i128::from(*v.data.cast::<i32>().add(r))),
-                _ => WinxCell::from_i128(i128::from(*v.data.cast::<i64>().add(r))),
+                SVEC_I32 => WinxCell::from_i128(i128::from(core::ptr::read_unaligned(
+                    v.data.cast::<i32>().add(r),
+                ))),
+                _ => WinxCell::from_i128(i128::from(core::ptr::read_unaligned(
+                    v.data.cast::<i64>().add(r),
+                ))),
             }
         }
     }
@@ -374,7 +378,7 @@ impl RsWinx {
                 let is_min = fn_spec.kind == SWX_MIN;
                 match fn_spec.arg_type {
                     SVEC_F64 => {
-                        let x = *v.data.cast::<f64>().add(r);
+                        let x = core::ptr::read_unaligned(v.data.cast::<f64>().add(r));
                         if winx_is_var(fn_spec.kind) {
                             if !sift_winvar_f64_add(&raw mut s.vf, x) {
                                 return Err(range_error("value out of range: overflow"));
@@ -400,9 +404,9 @@ impl RsWinx {
                     }
                     _ => {
                         let x = if fn_spec.arg_type == SVEC_I32 {
-                            i64::from(*v.data.cast::<i32>().add(r))
+                            i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r)))
                         } else {
-                            *v.data.cast::<i64>().add(r)
+                            core::ptr::read_unaligned(v.data.cast::<i64>().add(r))
                         };
                         if winx_is_var(fn_spec.kind) {
                             if !sift_winvar_int_add(&raw mut s.vi, x) {

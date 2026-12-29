@@ -363,7 +363,7 @@ fn fold_row(
         let (kind, ru) = (a.kind, usize::from(r));
         match kind {
             SAGG_STDDEV_POP | SAGG_STDDEV_SAMP | SAGG_VAR_POP | SAGG_VAR_SAMP => {
-                let x = *v.data.cast::<f64>().add(ru);
+                let x = core::ptr::read_unaligned(v.data.cast::<f64>().add(ru));
                 let fused = osa_accum_fused_val();
                 mom_add(acc, x, fused);
                 Ok(())
@@ -388,7 +388,7 @@ fn fold_row(
             _ => {
                 let (p, len) = if v.r#type == SVEC_DICT32 {
                     let d = &*v.dict.cast::<CSiftGranuleDict>();
-                    let code = *v.data.cast::<u32>().add(ru) as usize;
+                    let code = core::ptr::read_unaligned(v.data.cast::<u32>().add(ru)) as usize;
                     let off0 = *d.off.add(code) as usize;
                     let off1 = *d.off.add(code + 1) as usize;
                     (d.bytes.cast::<u8>().add(off0), off1 - off0)

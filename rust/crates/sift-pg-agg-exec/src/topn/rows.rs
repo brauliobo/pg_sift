@@ -321,7 +321,8 @@ pub unsafe fn sift_rs_agg_rows_update(
                     let row = (w * 64 + bits.trailing_zeros() as usize) as u16;
                     bits &= bits - 1;
                     if coded && vec_is_valid(k0, usize::from(row)) {
-                        let code = *k0.data.cast::<u32>().add(usize::from(row));
+                        let code =
+                            core::ptr::read_unaligned(k0.data.cast::<u32>().add(usize::from(row)));
                         if code > hi || code < lo {
                             r.coded_out += 1;
                             continue;
@@ -514,7 +515,8 @@ pub unsafe extern "C" fn sift_rs_rows_text_at(
         let vref = &*v;
         if vref.r#type == SVEC_DICT32 {
             let d = &*vref.dict.cast::<CSiftGranuleDict>();
-            let code = *vref.data.cast::<u32>().add(usize::from(row)) as usize;
+            let code =
+                core::ptr::read_unaligned(vref.data.cast::<u32>().add(usize::from(row))) as usize;
             let s = *d.off.add(code) as usize;
             let e = *d.off.add(code + 1) as usize;
             *len_out = (e - s) as u32;

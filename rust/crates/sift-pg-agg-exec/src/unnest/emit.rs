@@ -478,7 +478,7 @@ unsafe fn push_pair_buf_inner(
                 let sv = &*src.data.cast::<CSiftStrView>().add(ku);
                 str_slices[c] = sv.as_bytes();
             } else if buf.types[c] == UNNEST_VEC_DATUM && !buf.typbyval[c] {
-                let orig = *src.data.cast::<u64>().add(ku);
+                let orig = core::ptr::read_unaligned(src.data.cast::<u64>().add(ku));
                 let mut cp = 0u64;
                 crate::guard::call_host(|__eb| copy_fn(cb_ctx, c as c_int, orig, &mut cp, __eb))?;
                 copied_datums[c] = cp.to_ne_bytes();

@@ -629,7 +629,7 @@ unsafe extern "C" fn win_fb_cb(_ctx: *mut c_void, _item: u32) {
 unsafe extern "C" fn spill_emit_cb(arg: *mut c_void, row: *const u8) {
     unsafe {
         let w = &*arg.cast::<CSiftAggParWinRun>();
-        let tag = *row.cast::<u64>();
+        let tag = ptr::read_unaligned(row.cast::<u64>());
         let res = row.add(16).cast::<CSiftWinVal>();
         let flags = res.add(w.ws.nfuncs as usize).cast::<bool>();
         (w.emit)(w.emit_arg, tag, res, flags);

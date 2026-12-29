@@ -258,15 +258,15 @@ pub fn f8_takes(x: f64, cur: f64, is_min: bool) -> bool {
 pub unsafe fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {
     unsafe {
         match v.r#type {
-            SVEC_I32 => i64::from(*v.data.cast::<i32>().add(r)),
+            SVEC_I32 => i64::from(ptr::read_unaligned(v.data.cast::<i32>().add(r))),
             SVEC_BOOL => i64::from(*v.data.cast::<u8>().add(r)),
-            _ => *v.data.cast::<i64>().add(r),
+            _ => ptr::read_unaligned(v.data.cast::<i64>().add(r)),
         }
     }
 }
 #[inline]
 pub unsafe fn vec_is_valid(v: &CSiftVec, r: usize) -> bool {
-    if v.all_valid {
+    if v.all_valid || v.valid.is_null() {
         true
     } else {
         ((unsafe { *v.valid.add(r >> 6) } >> (r & 63)) & 1) != 0

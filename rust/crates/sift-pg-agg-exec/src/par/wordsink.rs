@@ -284,7 +284,8 @@ pub unsafe fn sift_rs_par_words_sink(
                     } else {
                         let valid = vec_is_valid(v, r);
                         let word = if valid {
-                            ((*v.data.cast::<i64>().add(r)) as u64) ^ SIGN_FLIP
+                            (core::ptr::read_unaligned(v.data.cast::<i64>().add(r)) as u64)
+                                ^ SIGN_FLIP
                         } else {
                             NULL_WORD
                         };
@@ -301,7 +302,7 @@ pub unsafe fn sift_rs_par_words_sink(
                     w.sum[m][idx] = if w.slot_valid[m] {
                         u64::from(valid)
                     } else if valid {
-                        *v.data.cast::<i64>().add(r) as u64
+                        core::ptr::read_unaligned(v.data.cast::<i64>().add(r)) as u64
                     } else {
                         0
                     };

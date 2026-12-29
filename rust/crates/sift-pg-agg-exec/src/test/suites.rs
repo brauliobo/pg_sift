@@ -783,8 +783,14 @@ pub fn run_dist_cells(fcinfo: *mut HostCallInfo, err: *mut SiftErrBuf) -> TestRe
             anan.fill(0);
             for r in 0..m {
                 bs.mask[r >> 6] |= 1u64 << (r & 63);
-                *kdata.cast::<i32>().add(r) = if keyed { keys[at + r] } else { 0 };
-                *adata.cast::<i64>().add(r) = if vnull[at + r] { 0 } else { vals[at + r] };
+                core::ptr::write_unaligned(
+                    kdata.cast::<i32>().add(r),
+                    if keyed { keys[at + r] } else { 0 },
+                );
+                core::ptr::write_unaligned(
+                    adata.cast::<i64>().add(r),
+                    if vnull[at + r] { 0 } else { vals[at + r] },
+                );
                 if vnull[at + r] {
                     anan[r >> 6] |= 1u64 << (r & 63);
                 } else {

@@ -87,12 +87,18 @@ unsafe fn same_partition(ps: &CPartSort, r: usize) -> Result<bool, SiftError> {
                     }
                 }
                 SVEC_I32 => {
-                    if *v.data.cast::<i32>().add(r) != *c.data.cast::<i32>() {
+                    if ptr::read_unaligned(v.data.cast::<i32>().add(r))
+                        != ptr::read_unaligned(c.data.cast::<i32>())
+                    {
                         return Ok(false);
                     }
                 }
                 SVEC_F64 => {
-                    if f8_cmp(*v.data.cast::<f64>().add(r), *c.data.cast::<f64>()) != 0 {
+                    if f8_cmp(
+                        ptr::read_unaligned(v.data.cast::<f64>().add(r)),
+                        ptr::read_unaligned(c.data.cast::<f64>()),
+                    ) != 0
+                    {
                         return Ok(false);
                     }
                 }
@@ -109,8 +115,8 @@ unsafe fn same_partition(ps: &CPartSort, r: usize) -> Result<bool, SiftError> {
                     }
                 }
                 SVEC_DATUM => {
-                    let a = *v.data.cast::<u64>().add(r);
-                    let b = *c.data.cast::<u64>();
+                    let a = ptr::read_unaligned(v.data.cast::<u64>().add(r));
+                    let b = ptr::read_unaligned(c.data.cast::<u64>());
                     let mut cmp = 0i32;
                     sift_r3_ps_datum_cmp(c.cmp_fn.cast(), c.collid, a, b, &mut cmp)?;
                     if cmp != 0 {
@@ -118,7 +124,9 @@ unsafe fn same_partition(ps: &CPartSort, r: usize) -> Result<bool, SiftError> {
                     }
                 }
                 _ => {
-                    if *v.data.cast::<i64>().add(r) != *c.data.cast::<i64>() {
+                    if ptr::read_unaligned(v.data.cast::<i64>().add(r))
+                        != ptr::read_unaligned(c.data.cast::<i64>())
+                    {
                         return Ok(false);
                     }
                 }
@@ -187,7 +195,7 @@ unsafe fn retain(ps: &mut CPartSort, take: &[u8]) -> Result<(), SiftError> {
                             strings += u64::from(sv.len);
                         }
                     } else if ct == SVEC_DATUM && !byval && vstate == SIFT_CELL_STATE_VALUE {
-                        let d = *data.cast::<u64>().add(o);
+                        let d = ptr::read_unaligned(data.cast::<u64>().add(o));
                         let mut sz = 0usize;
                         sift_r3_datum_size(d, byval, typlen, &mut sz)?;
                         strings += sz as u64;
@@ -262,10 +270,10 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
                 continue;
             }
             if ct == SVEC_DATUM && !byval {
-                let d_in = *v.data.cast::<u64>().add(r);
+                let d_in = ptr::read_unaligned(v.data.cast::<u64>().add(r));
                 let mut copied = 0u64;
                 sift_r3_datum_copy_in(ps.part_mem, d_in, byval, typlen, &mut copied)?;
-                *data.cast::<u64>().add(idx) = copied;
+                ptr::write_unaligned(data.cast::<u64>().add(idx), copied);
                 let mut sz = 0usize;
                 sift_r3_datum_size(copied, byval, typlen, &mut sz)?;
                 ps.bytes += sz as u64;

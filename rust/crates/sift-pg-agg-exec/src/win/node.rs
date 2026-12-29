@@ -181,7 +181,7 @@ unsafe extern "C" fn window_emit_cb(arg: *mut c_void, row: *const u8) {
         pwt_pg_entry(|| {
             let st = &mut *arg.cast::<WindowState>();
             let nf = (*st.spec).win.n_funcs as usize;
-            let tag = *row.cast::<u64>();
+            let tag = core::ptr::read_unaligned(row.cast::<u64>());
             let res = row.add(16).cast::<CSiftWinVal>();
             let flags = res.add(nf).cast::<bool>();
             emit_res(st, tag, res, flags, flags.add(nf))

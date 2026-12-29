@@ -132,9 +132,9 @@ impl WideKeyMeta {
     unsafe fn int_at(&self, r: usize) -> i64 {
         unsafe {
             match self.vtype {
-                SVEC_I32 => i64::from(*self.data.cast::<i32>().add(r)),
+                SVEC_I32 => i64::from(ptr::read_unaligned(self.data.cast::<i32>().add(r))),
                 SVEC_BOOL => i64::from(*self.data.add(r)),
-                _ => *self.data.cast::<i64>().add(r),
+                _ => ptr::read_unaligned(self.data.cast::<i64>().add(r)),
             }
         }
     }
@@ -389,7 +389,7 @@ unsafe fn append_meta_key(
         if m.vtype == SVEC_DICT32 {
             let (src, slen) = {
                 let d = &*m.dict;
-                let code = *m.data.cast::<u32>().add(r) as usize;
+                let code = ptr::read_unaligned(m.data.cast::<u32>().add(r)) as usize;
                 let off0 = *d.off.add(code) as usize;
                 let off1 = *d.off.add(code + 1) as usize;
                 (d.bytes.cast::<u8>().add(off0), (off1 - off0) as u32)
@@ -729,7 +729,7 @@ pub(crate) unsafe fn wide_dict_upsert(
                 if !vec_is_valid(kv, r) {
                     nulls |= 1u64 << i;
                 } else if kv.r#type == SVEC_DICT32 {
-                    *slot_val = u64::from(*kv.data.cast::<u32>().add(r));
+                    *slot_val = u64::from(ptr::read_unaligned(kv.data.cast::<u32>().add(r)));
                 } else {
                     *slot_val = vec_int_at(kv, r) as u64;
                 }

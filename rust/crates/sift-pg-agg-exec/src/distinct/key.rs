@@ -142,10 +142,18 @@ pub(crate) unsafe fn vector(
             append(k, &[0])?;
         } else {
             match v.r#type {
-                SVEC_I32 => integer(k, i64::from(*v.data.cast::<i32>().add(r)))?,
+                SVEC_I32 => integer(
+                    k,
+                    i64::from(ptr::read_unaligned(v.data.cast::<i32>().add(r))),
+                )?,
                 SVEC_BOOL => integer(k, i64::from(*v.data.cast::<u8>().add(r)))?,
-                SVEC_I64 | SVEC_NUM64 => integer(k, *v.data.cast::<i64>().add(r))?,
-                SVEC_F64 => integer(k, canon_f64_bits(*v.data.cast::<f64>().add(r)) as i64)?,
+                SVEC_I64 | SVEC_NUM64 => {
+                    integer(k, ptr::read_unaligned(v.data.cast::<i64>().add(r)))?
+                }
+                SVEC_F64 => integer(
+                    k,
+                    canon_f64_bits(ptr::read_unaligned(v.data.cast::<f64>().add(r))) as i64,
+                )?,
                 SVEC_NUM128 => {
                     let val = *v.data.cast::<CSiftI128>().add(r);
                     let mut tmp = [0; 16];
@@ -162,7 +170,7 @@ pub(crate) unsafe fn vector(
                 }
                 SVEC_DICT32 => {
                     let dict = &*v.dict.cast::<CSiftGranuleDict>();
-                    let code = *v.data.cast::<u32>().add(r) as usize;
+                    let code = ptr::read_unaligned(v.data.cast::<u32>().add(r)) as usize;
                     let off = *dict.off.add(code);
                     bytes(
                         k,

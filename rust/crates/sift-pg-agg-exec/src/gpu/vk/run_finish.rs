@@ -148,7 +148,7 @@ fn finish_topk(rc: &mut RunCtx<'_>) -> u32 {
                 SIFT_VK_TIMEOUT
             };
         }
-        let n = (*rc.vk.rhost.map.cast::<i64>().add(SIFT_VK_RES_NCAND)) as u64;
+        let n = ptr::read_unaligned(rc.vk.rhost.map.cast::<i64>().add(SIFT_VK_RES_NCAND)) as u64;
         if n > u64::from(rc.plan.cand_cap) {
             return SIFT_VK_OVERFLOW;
         }
@@ -213,7 +213,7 @@ fn hash_groups(rc: &mut RunCtx<'_>, overflow: bool) -> u32 {
         if rc.job.finish == SIFT_VK_FIN_TOPK && !compact_result(rc) {
             return SIFT_VK_FAIL;
         }
-        let n = (*rc.vk.rhost.map.cast::<i64>().add(SIFT_VK_RES_NCOMP)) as u64;
+        let n = ptr::read_unaligned(rc.vk.rhost.map.cast::<i64>().add(SIFT_VK_RES_NCOMP)) as u64;
         let rec_w = rc.plan.stride - 1;
         rc.res.rec_words = rec_w;
         rc.res.ngroups = n as u32;

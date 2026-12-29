@@ -99,7 +99,7 @@ fn str_cell<'a>(v: &CSiftVec, r: usize) -> &'a [u8] {
         if v.r#type == SVEC_DICT32 {
             {
                 let dict = &*v.dict.cast::<CSiftGranuleDict>();
-                let code = *v.data.cast::<u32>().add(r) as usize;
+                let code = core::ptr::read_unaligned(v.data.cast::<u32>().add(r)) as usize;
                 let off = *dict.off.add(code) as usize;
                 let next = *dict.off.add(code + 1) as usize;
                 let len = next - off;
@@ -120,13 +120,13 @@ fn pred_value(v: &CSiftVec, r: usize, kind: u32) -> CSiftPredValue {
     unsafe {
         match kind {
             SPK_F64 => CSiftPredValue {
-                f: *v.data.cast::<f64>().add(r),
+                f: core::ptr::read_unaligned(v.data.cast::<f64>().add(r)),
             },
             SPK_WIDE => CSiftPredValue {
                 wide_raw: *v.data.cast::<[u64; 2]>().add(r),
             },
             SPK_NUM => CSiftPredValue {
-                num: *v.data.cast::<usize>().add(r),
+                num: core::ptr::read_unaligned(v.data.cast::<usize>().add(r)),
             },
             SPK_STR => {
                 let bytes = str_cell(v, r);
@@ -322,7 +322,7 @@ fn pred_holds(p: &CSiftPred, v: &CSiftVec, r: usize) -> bool {
             return op_holds(p.op, cmp_i64(v.int_at(r), p.i));
         }
         if p.kind == SPK_F64 {
-            let fv = *v.data.cast::<f64>().add(r);
+            let fv = core::ptr::read_unaligned(v.data.cast::<f64>().add(r));
             return op_holds(p.op, cmp_f64_i32(fv, p.f));
         }
         let bytes = str_cell(v, r);

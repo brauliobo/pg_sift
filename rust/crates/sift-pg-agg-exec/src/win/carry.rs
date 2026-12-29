@@ -46,10 +46,14 @@ pub unsafe extern "C" fn sift_rs_win_carry_drop(p: *mut c_void) {
 fn datum_at(typid: u32, v: &CSiftVec, r: usize) -> usize {
     unsafe {
         match typid {
-            INT2OID => ((*v.data.cast::<i32>().add(r)) as i16 as u16) as usize,
-            INT4OID | DATEOID => (*v.data.cast::<i32>().add(r) as u32) as usize,
-            FLOAT8OID => (*v.data.cast::<f64>().add(r)).to_bits() as usize,
-            _ => *v.data.cast::<i64>().add(r) as usize,
+            INT2OID => {
+                (core::ptr::read_unaligned(v.data.cast::<i32>().add(r)) as i16 as u16) as usize
+            }
+            INT4OID | DATEOID => {
+                (core::ptr::read_unaligned(v.data.cast::<i32>().add(r)) as u32) as usize
+            }
+            FLOAT8OID => core::ptr::read_unaligned(v.data.cast::<f64>().add(r)).to_bits() as usize,
+            _ => core::ptr::read_unaligned(v.data.cast::<i64>().add(r)) as usize,
         }
     }
 }

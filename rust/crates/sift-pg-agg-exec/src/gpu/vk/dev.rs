@@ -544,9 +544,9 @@ pub unsafe extern "C" fn sift_vk_test_dcol(
         for r in 0..nrows as usize {
             let f = match w {
                 1 => u64::from(*m.add(r)),
-                2 => u64::from(*m.cast::<u16>().add(r)),
-                4 => u64::from(*m.cast::<u32>().add(r)),
-                8 => *m.cast::<u64>().add(r),
+                2 => u64::from(ptr::read_unaligned(m.cast::<u16>().add(r))),
+                4 => u64::from(ptr::read_unaligned(m.cast::<u32>().add(r))),
+                8 => ptr::read_unaligned(m.cast::<u64>().add(r)),
                 _ => 0,
             };
             *vals.add(r) = base.wrapping_add(f) as i64;

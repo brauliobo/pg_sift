@@ -192,9 +192,9 @@ pub unsafe fn vec_nan_at(v: *const SiftVec, r: u16) -> bool {
 pub unsafe fn vec_int(vv: &SiftVec, r: u16) -> i64 {
     unsafe {
         match vv.vtype as u32 {
-            SVEC_I32 => *vv.data.cast::<i32>().add(r as usize) as i64,
+            SVEC_I32 => core::ptr::read_unaligned(vv.data.cast::<i32>().add(r as usize)) as i64,
             SVEC_BOOL => *vv.data.cast::<u8>().add(r as usize) as i64,
-            _ => *vv.data.cast::<i64>().add(r as usize),
+            _ => core::ptr::read_unaligned(vv.data.cast::<i64>().add(r as usize)),
         }
     }
 }
@@ -219,7 +219,7 @@ pub unsafe fn string_of(vv: &SiftVec, r: u16) -> (*const u8, u32) {
             let dict = &*dict.cast::<crate::abi::vec::CSiftGranuleDict>();
             let off = dict.off;
             let bytes = dict.bytes.cast::<u8>();
-            let code = *vv.data.cast::<u32>().add(r as usize) as usize;
+            let code = core::ptr::read_unaligned(vv.data.cast::<u32>().add(r as usize)) as usize;
             let len = *off.add(code + 1) - *off.add(code);
             (bytes.add(*off.add(code) as usize), len)
         }

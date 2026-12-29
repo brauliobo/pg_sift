@@ -119,7 +119,7 @@ unsafe fn put_slot(
             return sift_r3_sp_hbytes_put(b.cast(), p.cast(), len as usize);
         }
         if vv.vtype == (SVEC_DATUM as i32) {
-            let d = *vv.data.cast::<usize>().add(r as usize);
+            let d = core::ptr::read_unaligned(vv.data.cast::<usize>().add(r as usize));
             if vv.typbyval {
                 let len = core::mem::size_of::<usize>() as u32;
                 put_bytes(b, &len.to_ne_bytes())?;

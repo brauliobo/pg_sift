@@ -80,12 +80,13 @@ pub(crate) unsafe fn genkeys_is(p0: *const u8, i0: i64) -> u64 {
 }
 pub(crate) unsafe fn topk_tmp_release(p0: *const u8, p1: *const u8) -> u64 {
     unsafe {
-        let uses = &mut *p1.cast_mut().cast::<u32>();
-        *uses += 1;
-        if *uses >= 64 || MemoryContextMemAllocated(p0.cast_mut().cast(), false) > 65536 {
+        let uses_ptr = p1.cast_mut().cast::<u32>();
+        let mut uses = core::ptr::read_unaligned(uses_ptr) + 1;
+        if uses >= 64 || MemoryContextMemAllocated(p0.cast_mut().cast(), false) > 65536 {
             MemoryContextReset(p0.cast_mut().cast());
-            *uses = 0;
+            uses = 0;
         }
+        core::ptr::write_unaligned(uses_ptr, uses);
         0
     }
 }

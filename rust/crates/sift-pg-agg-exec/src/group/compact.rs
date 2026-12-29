@@ -318,7 +318,7 @@ unsafe fn codes_of_part(
 unsafe fn text_id(c: &mut CSiftCompact, kv: &CSiftVec, r: usize) -> u32 {
     if kv.r#type == SVEC_DICT32 {
         let d = unsafe { &*kv.dict.cast::<CSiftGranuleDict>() };
-        let code = unsafe { *kv.data.cast::<u32>().add(r) } as usize;
+        let code = unsafe { ptr::read_unaligned(kv.data.cast::<u32>().add(r)) } as usize;
         let cur = unsafe { *c.code_id.add(code) };
         if cur == CMP_NO_ID {
             let id = unsafe {
@@ -374,7 +374,7 @@ unsafe fn compact_str_fits(
             continue;
         }
         if !d_ptr.is_null() {
-            let code = unsafe { *kv.data.cast::<u32>().add(r) } as usize;
+            let code = unsafe { ptr::read_unaligned(kv.data.cast::<u32>().add(r)) } as usize;
             let seen = if c.strm {
                 (unsafe { *c.code_ent.add(code) } >> 32) != 0
             } else {

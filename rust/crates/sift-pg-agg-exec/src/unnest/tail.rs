@@ -74,9 +74,9 @@ fn star_pay_bits(d: &CSiftStarDim, pay: usize, row: usize) -> u64 {
         let p = d.dpay[pay];
         match width {
             1 => (*p.cast::<i8>().add(row)) as i64 as u64,
-            2 => (*p.cast::<i16>().add(row)) as i64 as u64,
-            4 => (*p.cast::<i32>().add(row)) as i64 as u64,
-            _ => *p.cast::<u64>().add(row),
+            2 => core::ptr::read_unaligned(p.cast::<i16>().add(row)) as i64 as u64,
+            4 => core::ptr::read_unaligned(p.cast::<i32>().add(row)) as i64 as u64,
+            _ => core::ptr::read_unaligned(p.cast::<u64>().add(row)),
         }
     }
 }

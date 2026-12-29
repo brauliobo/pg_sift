@@ -90,15 +90,15 @@ use crate::leaf::{
 fn vec_i64(v: &CSiftVec, r: usize) -> i64 {
     unsafe {
         if v.r#type == SVEC_I32 {
-            i64::from(*v.data.cast::<i32>().add(r))
+            i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r)))
         } else {
-            *v.data.cast::<i64>().add(r)
+            core::ptr::read_unaligned(v.data.cast::<i64>().add(r))
         }
     }
 }
 #[inline]
 fn vec_null(v: &CSiftVec, r: usize) -> bool {
-    if v.all_valid {
+    if v.all_valid || v.valid.is_null() {
         false
     } else {
         ((unsafe { *v.valid.add(r >> 6) } >> (r & 63)) & 1) == 0
@@ -259,7 +259,11 @@ fn fold_slots(g: &mut CSiftStreamGroup, b: &CSiftStreamBatch, r: usize) {
     let nvals = b.nvals as usize;
     for s in 0..nvals {
         unsafe {
-            let fmask = *b.filter.add(s);
+            let fmask = if b.filter.is_null() {
+                core::ptr::null()
+            } else {
+                *b.filter.add(s)
+            };
             if !fmask.is_null() && ((*fmask.add(r >> 6) >> (r & 63)) & 1) == 0 {
                 continue;
             }
@@ -275,7 +279,7 @@ fn fold_slots(g: &mut CSiftStreamGroup, b: &CSiftStreamBatch, r: usize) {
                 } else if vec_null(v, r) {
                     continue;
                 } else if v.r#type == SVEC_F64 {
-                    fold_f64(sv, *v.data.cast::<f64>().add(r));
+                    fold_f64(sv, core::ptr::read_unaligned(v.data.cast::<f64>().add(r)));
                 } else {
                     fold_i64(sv, vec_i64(v, r));
                 }

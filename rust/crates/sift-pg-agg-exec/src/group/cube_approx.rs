@@ -285,7 +285,10 @@ unsafe fn key_cubeable(spec: *const CSiftAggSpec, i: c_int, paths: bool, sets: b
             if !sets || !agg_preagg_star_ok_inner(spec) {
                 return false;
             }
-            let ndims = (*sp.ext).ndims;
+            let Some(ext) = sp.ext.as_ref() else {
+                return false;
+            };
+            let ndims = ext.ndims;
             return k.dim >= 0
                 && k.dim < ndims
                 && k.derive == 0
@@ -384,11 +387,11 @@ fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
     unsafe {
         match v.r#type {
             SVEC_I32 => {
-                let x = *v.data.cast::<i32>().add(r);
+                let x = core::ptr::read_unaligned(v.data.cast::<i32>().add(r));
                 hash_i32(&CAbiHost, x)
             }
             SVEC_I64 => {
-                let x = *v.data.cast::<i64>().add(r);
+                let x = core::ptr::read_unaligned(v.data.cast::<i64>().add(r));
                 if approx_i64_uses_i32_hash(typid) {
                     hash_i32(&CAbiHost, x as i32)
                 } else {
@@ -401,7 +404,7 @@ fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
             }
             SVEC_DICT32 => {
                 let d = &*v.dict.cast::<CSiftGranuleDict>();
-                let code = (*v.data.cast::<u32>().add(r)) as usize;
+                let code = core::ptr::read_unaligned(v.data.cast::<u32>().add(r)) as usize;
                 let start = (*d.off.add(code)) as usize;
                 let end = (*d.off.add(code + 1)) as usize;
                 let len = end.saturating_sub(start);
@@ -420,7 +423,7 @@ fn hash_vec_row(v: &CSiftVec, typid: u32, r: usize) -> u64 {
                 hash_bytes(&CAbiHost, &buf)
             }
             _ => {
-                let d = *v.data.cast::<u64>().add(r);
+                let d = core::ptr::read_unaligned(v.data.cast::<u64>().add(r));
                 approx_hash_simple_datum(typid, d)
             }
         }

@@ -186,7 +186,7 @@ unsafe fn put_val(inp: &TwoIn, r: u16, d: usize) -> Result<(), sift_host::SiftEr
                 } else {
                     d as i32
                 };
-                *inp.data.cast::<i32>().add(r as usize) = v;
+                core::ptr::write_unaligned(inp.data.cast::<i32>().add(r as usize), v);
             }
             SVEC_F64 => {
                 let v = if inp.typid == FLOAT4OID {
@@ -194,7 +194,7 @@ unsafe fn put_val(inp: &TwoIn, r: u16, d: usize) -> Result<(), sift_host::SiftEr
                 } else {
                     f64::from_bits(d as u64)
                 };
-                *inp.data.cast::<f64>().add(r as usize) = v;
+                core::ptr::write_unaligned(inp.data.cast::<f64>().add(r as usize), v);
             }
             SVEC_BOOL => {
                 *inp.data.cast::<u8>().add(r as usize) = u8::from((d & 0xff) != 0);
@@ -205,10 +205,10 @@ unsafe fn put_val(inp: &TwoIn, r: u16, d: usize) -> Result<(), sift_host::SiftEr
                 crate::guard::call_host(|eb| {
                     sift_r3_tf_datum_copy(d, inp.typbyval, inp.typlen, &mut copied, eb)
                 })?;
-                *inp.data.cast::<usize>().add(r as usize) = copied;
+                core::ptr::write_unaligned(inp.data.cast::<usize>().add(r as usize), copied);
             }
             _ => {
-                *inp.data.cast::<i64>().add(r as usize) = d as i64;
+                core::ptr::write_unaligned(inp.data.cast::<i64>().add(r as usize), d as i64);
             }
         }
         Ok(())

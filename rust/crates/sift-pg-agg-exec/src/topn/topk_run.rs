@@ -117,6 +117,7 @@ impl Cand {
 fn refresh_count_bar(r: &CSiftAggTopKRun, bar: &mut CountBar) {
     let (mut worst, mut worst_null) = (0u64, false);
     bar.set = r.count_agg >= 0
+        && !r.heap.is_null()
         && unsafe { sift_gtopk_worst(&*r.heap, 0, &mut worst, &mut worst_null) }
         && !worst_null;
     if bar.set {

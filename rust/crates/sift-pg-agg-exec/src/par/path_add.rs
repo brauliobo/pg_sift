@@ -281,7 +281,9 @@ unsafe fn lk_ser_why(
     passes: f64,
 ) -> Result<*const c_char, SiftError> {
     unsafe {
-        let x = &*sp.ext;
+        let Some(x) = sp.ext.as_ref() else {
+            return Ok(ptr::null());
+        };
         if x.ndims > 0 && cp.is_null() {
             return Ok(c"the plan of a lookup table is not parallel safe".as_ptr());
         }

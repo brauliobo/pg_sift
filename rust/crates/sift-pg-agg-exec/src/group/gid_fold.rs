@@ -762,21 +762,16 @@ unsafe fn gid_fold_slice_with_cap<const CAP: usize, const SEL_CAP: usize>(
                         if c_bg > 0 {
                             let acc = &mut *set_slot_ext(set, uniq[bg]).add(off).cast::<CAggAcc>();
                             if is_f64 {
-                                let cand = if is_min {
-                                    *fmn_buf.as_ptr().cast::<f64>().add(bg)
-                                } else {
-                                    *fmx_buf.as_ptr().cast::<f64>().add(bg)
-                                };
-                                let cur = f64::from_bits(acc.v0);
-                                if acc.n == 0 || f8_takes(cand, cur, is_min) {
+                                let buf = if is_min { &fmn_buf } else { &fmx_buf };
+                                let cand =
+                                    core::ptr::read_unaligned(buf.as_ptr().cast::<f64>().add(bg));
+                                if acc.n == 0 || f8_takes(cand, f64::from_bits(acc.v0), is_min) {
                                     acc.v0 = cand.to_bits();
                                 }
                             } else {
-                                let cand = if is_min {
-                                    *imn_buf.as_ptr().cast::<i64>().add(bg)
-                                } else {
-                                    *imx_buf.as_ptr().cast::<i64>().add(bg)
-                                };
+                                let buf = if is_min { &imn_buf } else { &imx_buf };
+                                let cand =
+                                    core::ptr::read_unaligned(buf.as_ptr().cast::<i64>().add(bg));
                                 let cur = acc.v0 as i64;
                                 if acc.n == 0 || if is_min { cand < cur } else { cand > cur } {
                                     acc.v0 = cand as u64;

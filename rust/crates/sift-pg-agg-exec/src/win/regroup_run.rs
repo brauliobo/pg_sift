@@ -76,9 +76,9 @@ unsafe fn vec_int_at(v: &CSiftVec, r: usize) -> i64 {
         if v.r#type == SVEC_BOOL {
             i64::from(*v.data.cast::<u8>().add(r))
         } else if v.r#type == SVEC_I32 {
-            i64::from(*v.data.cast::<i32>().add(r))
+            i64::from(ptr::read_unaligned(v.data.cast::<i32>().add(r)))
         } else {
-            *v.data.cast::<i64>().add(r)
+            ptr::read_unaligned(v.data.cast::<i64>().add(r))
         }
     }
 }
@@ -195,7 +195,7 @@ unsafe fn part_key_value(
                 let old = mcxt_switch(g.tmp_cx);
                 let res = (|| -> Result<u32, SiftError> {
                     let nan_d = if v.r#type == SVEC_F64 {
-                        (*v.data.cast::<f64>().add(r)).to_bits()
+                        ptr::read_unaligned(v.data.cast::<f64>().add(r)).to_bits()
                     } else {
                         c_try(|| sift_agg_numeric_nan())? as u64
                     };
@@ -336,7 +336,7 @@ fn spill_row(g: &mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(), SiftErr
             cell[c] = v.data.cast::<c_char>().add(r * g.esz[c]);
         }
         let sp = g.sp;
-        let tag = *b.tag.add(r);
+        let tag = if b.tag.is_null() { 0 } else { *b.tag.add(r) };
         sift_win_spill_put(sp, tag, state.as_ptr(), cell.as_ptr())
     }
 }
@@ -366,7 +366,7 @@ unsafe fn append_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
                 && (*g).spec.vtype[c] == SVEC_DATUM
                 && !(*g).typbyval[c]
             {
-                let d_in = *v.data.cast::<u64>().add(r);
+                let d_in = ptr::read_unaligned(v.data.cast::<u64>().add(r));
                 let tl = i32::from((*g).typlen[c]);
                 let old = mcxt_switch((*g).data_cx);
                 let cp = c_try(|| datumCopy(d_in, false, tl));
@@ -379,9 +379,10 @@ unsafe fn append_row(g: *mut Regroup, b: &CSiftAggBatch, r: usize) -> Result<(),
                 cells[c] = v.data.cast::<u8>().add(r * (*g).esz[c]);
             }
         }
+        let tag = if b.tag.is_null() { 0 } else { *b.tag.add(r) };
         if !sift_rs_win_rg_push_row(
             (*g).rs,
-            *b.tag.add(r),
+            tag,
             (*g).key,
             (*g).nulls,
             gkb,

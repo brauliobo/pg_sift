@@ -363,7 +363,8 @@ unsafe fn read_arg_cell(
                 cell.arg = CSiftWinVal::from_i64(vec_int_at(v, r));
             }
             SVEC_F64 => {
-                cell.arg = CSiftWinVal::from_f64(*v.data.cast::<f64>().add(r));
+                cell.arg =
+                    CSiftWinVal::from_f64(core::ptr::read_unaligned(v.data.cast::<f64>().add(r)));
             }
             SVEC_NUM128 => {
                 let raw = *v.data.cast::<[u64; 2]>().add(r);
@@ -396,7 +397,7 @@ unsafe fn read_arg_cell(
                 }
             }
             SVEC_DATUM => {
-                let d = *v.data.cast::<u64>().add(r);
+                let d = core::ptr::read_unaligned(v.data.cast::<u64>().add(r));
                 let ff = &*fb.func.add(f);
                 let dst_cx = if fb.spilled { fb.emit_cx } else { fb.part_cx };
                 let mut copied = 0u64;
@@ -439,7 +440,7 @@ unsafe fn arg_cell_bytes(
             });
         }
         if v.r#type == SVEC_DATUM && !ff.typbyval {
-            let d = *v.data.cast::<u64>().add(r);
+            let d = core::ptr::read_unaligned(v.data.cast::<u64>().add(r));
             let mut sz = 0usize;
             sift_r3_datum_size(d, ff.typbyval, ff.typlen, &mut sz)?;
             return Ok(sz as u64);

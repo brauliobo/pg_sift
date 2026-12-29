@@ -491,13 +491,13 @@ pub fn run_vexpr(
             };
             let put_i64 = |v: &[i64], nl: &[bool], i: usize| -> bool {
                 if !nl[i] {
-                    *data.cast::<i64>().add(i) = v[i];
+                    core::ptr::write_unaligned(data.cast::<i64>().add(i), v[i]);
                 }
                 nl[i]
             };
             let put_f64 = |v: &[f64], nl: &[bool], i: usize| -> bool {
                 if !nl[i] {
-                    *data.cast::<f64>().add(i) = v[i];
+                    core::ptr::write_unaligned(data.cast::<f64>().add(i), v[i]);
                 }
                 nl[i]
             };
@@ -508,7 +508,7 @@ pub fn run_vexpr(
                     1 => put_i64(&c1, &n1, i),
                     2 => {
                         if !n2[i] {
-                            *data.cast::<i32>().add(i) = c2[i];
+                            core::ptr::write_unaligned(data.cast::<i32>().add(i), c2[i]);
                         }
                         n2[i]
                     }
@@ -534,7 +534,7 @@ pub fn run_vexpr(
                     7 => match &c7 {
                         Some((v, nl)) => {
                             if !nl[i] {
-                                *data.cast::<i64>().add(i) = v[i] as i64;
+                                core::ptr::write_unaligned(data.cast::<i64>().add(i), v[i] as i64);
                             }
                             nl[i]
                         }
@@ -543,7 +543,7 @@ pub fn run_vexpr(
                     _ => match &c8 {
                         Some((v, nl)) => {
                             if !nl[i] {
-                                *data.cast::<i32>().add(i) = v[i] as i32;
+                                core::ptr::write_unaligned(data.cast::<i32>().add(i), v[i] as i32);
                             }
                             nl[i]
                         }
@@ -647,14 +647,19 @@ pub fn run_vexpr(
                     rnulls[1] = !ok_v;
                     if ok_v {
                         let txt = match ov.r#type {
-                            SVEC_I32 => (*ov.data.cast::<i32>().add(i)).to_string(),
+                            SVEC_I32 => {
+                                core::ptr::read_unaligned(ov.data.cast::<i32>().add(i)).to_string()
+                            }
                             SVEC_I64 if ts_kind != 0 => {
-                                let ts = (*ov.data.cast::<i64>().add(i)) as u64;
+                                let ts =
+                                    core::ptr::read_unaligned(ov.data.cast::<i64>().add(i)) as u64;
                                 pg_datum_fmt(ts_kind, ts, 0.0, 0, err)?
                             }
-                            SVEC_I64 => (*ov.data.cast::<i64>().add(i)).to_string(),
+                            SVEC_I64 => {
+                                core::ptr::read_unaligned(ov.data.cast::<i64>().add(i)).to_string()
+                            }
                             SVEC_NUM64 => {
-                                let v = *ov.data.cast::<i64>().add(i);
+                                let v = core::ptr::read_unaligned(ov.data.cast::<i64>().add(i));
                                 fmt_vx_i128(v as u64, if v < 0 { -1 } else { 0 }, ov.scale)
                             }
                             SVEC_NUM128 => {
@@ -662,7 +667,7 @@ pub fn run_vexpr(
                                 fmt_vx_i128(v.lo, v.hi, ov.scale)
                             }
                             _ => {
-                                let fv = *ov.data.cast::<f64>().add(i);
+                                let fv = core::ptr::read_unaligned(ov.data.cast::<f64>().add(i));
                                 pg_datum_fmt(3, 0, fv, 0, err)?
                             }
                         };

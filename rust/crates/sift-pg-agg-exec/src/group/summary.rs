@@ -159,10 +159,11 @@ pub unsafe fn sift_rs_group_tlht_next_slot(
     slot_out: *mut *const CSiftAggSlot64,
 ) -> bool {
     unsafe {
-        let (set, tlht) = {
-            let set = &mut *set_raw;
-            let tlht = &*set.tlht.cast::<CSiftTwoLevelHT>();
-            (set, tlht)
+        let Some(set) = set_raw.as_mut() else {
+            return false;
+        };
+        let Some(tlht) = set.tlht.cast::<CSiftTwoLevelHT>().as_ref() else {
+            return false;
         };
         let (mut bucket, mut emit_at) = (set.tlht_bucket, set.emit_at);
         let mut bht: *const CSiftSaltedHT = ptr::null();

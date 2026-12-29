@@ -40,9 +40,9 @@ fn norm_col(w: &mut CSiftWindowExec, c: usize, v: &CSiftVec) {
             let valid = v.all_valid || bit_at(v.valid, r);
             let x = if valid {
                 if v.r#type == SVEC_I32 {
-                    i64::from(*v.data.cast::<i32>().add(r))
+                    i64::from(core::ptr::read_unaligned(v.data.cast::<i32>().add(r)))
                 } else {
-                    *v.data.cast::<i64>().add(r)
+                    core::ptr::read_unaligned(v.data.cast::<i64>().add(r))
                 }
             } else {
                 0
