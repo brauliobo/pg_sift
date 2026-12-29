@@ -286,7 +286,7 @@ unsafe fn run_batch(batch: &mut TwoPreaggBatchBox, err: *mut SiftErrBuf) {
                         if !err_failed(err) {
                             ctx.pb = fr.bind;
                             ctx.comp_ix = fr.comp;
-                            two_preagg_fold_dist(ctx, &o, cd, fr, err);
+                            two_preagg_fold_dist(ctx, &o, cd, fr, false, err);
                         }
                         sift_f2pg_two_mcxt_switch(old);
                         if err_failed(err) {

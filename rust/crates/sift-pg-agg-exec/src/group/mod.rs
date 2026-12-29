@@ -5,6 +5,8 @@ pub mod argext;
 #[cfg(feature = "host-pg")]
 pub mod cells;
 #[cfg(feature = "host-pg")]
+mod cells_dist;
+#[cfg(feature = "host-pg")]
 pub mod cmp;
 #[cfg(feature = "host-pg")]
 pub mod compact;

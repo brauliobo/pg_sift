@@ -3,7 +3,7 @@ pub(crate) use crate::leaf::ops::{
     sift_f2e_pg_soa_fold_prepare,
 };
 pub(crate) mod fold;
-use crate::consts::{PQ_AND, PQ_PRED};
+use crate::consts::{PQ_AND, PQ_OR, PQ_PRED};
 use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PAG_MONTH_DAY_MAX, SIFT_PAG_MONTH_DAY_MIN,
     SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, SIFT_PREAGG_MAX_MEAS,
@@ -367,12 +367,51 @@ pub unsafe fn sift_agg_preagg_apply_pred_bound(
         }
     }
 }
+#[derive(Default)]
+pub(crate) struct SoaReadSpecScratch {
+    spans: Vec<(Vec<i64>, Vec<i64>)>,
+}
+
+fn coalesce_spans(spans: &mut Vec<(i64, i64)>, uns: bool) {
+    if spans.len() <= 1 {
+        return;
+    }
+    if uns {
+        spans.sort_unstable_by_key(|&(lo, hi)| (lo as u64, hi as u64));
+    } else {
+        spans.sort_unstable();
+    }
+    let mut w = 0usize;
+    for i in 1..spans.len() {
+        let (lo, hi) = spans[i];
+        let (_, prev_hi) = spans[w];
+        let overlaps = if uns {
+            (lo as u64) <= (prev_hi as u64).saturating_add(1)
+        } else {
+            lo <= prev_hi.saturating_add(1)
+        };
+        if overlaps {
+            let new_hi = if uns {
+                (prev_hi as u64).max(hi as u64) as i64
+            } else {
+                prev_hi.max(hi)
+            };
+            spans[w].1 = new_hi;
+        } else {
+            w += 1;
+            spans[w] = (lo, hi);
+        }
+    }
+    spans.truncate(w + 1);
+}
+
 unsafe fn apply_qual_bounds(
     cd: *const CSiftPreaggCubeDesc,
     dict: *const CSiftKeyDict,
     qual_dim: *const c_int,
     q: *const CSiftPreaggQual,
     spec: &mut CSiftPreaggReadSpec,
+    scratch: &mut SoaReadSpecScratch,
 ) {
     unsafe {
         if q.is_null() {
@@ -386,7 +425,72 @@ unsafe fn apply_qual_bounds(
             }
         } else if qr.kind == PQ_AND {
             for i in 0..qr.nkids.max(0) as usize {
-                apply_qual_bounds(cd, dict, qual_dim, qr.kids.add(i), spec);
+                apply_qual_bounds(cd, dict, qual_dim, qr.kids.add(i), spec, scratch);
+            }
+        } else if qr.kind == PQ_OR && qr.nkids >= 2 {
+            let nkids = qr.nkids as usize;
+            let mut kid_specs: Vec<CSiftPreaggReadSpec> = Vec::with_capacity(nkids);
+            let mut common_mask = u16::MAX;
+            for i in 0..nkids {
+                let mut ks: CSiftPreaggReadSpec = core::mem::zeroed();
+                let mut kscratch = SoaReadSpecScratch::default();
+                apply_qual_bounds(cd, dict, qual_dim, qr.kids.add(i), &mut ks, &mut kscratch);
+                common_mask &= ks.bound_mask;
+                kid_specs.push(ks);
+            }
+            if common_mask == 0 {
+                return;
+            }
+            let cdr = &*cd;
+            let ndims = usize::from(cdr.ndims).min(SIFT_PREAGG_MAX_DIMS);
+            for d in 0..ndims {
+                if (common_mask & (1u16 << d)) == 0 {
+                    continue;
+                }
+                let uns = pag_dim_unsigned(cdr.dim_kind[d]);
+                let mut spans: Vec<(i64, i64)> = Vec::with_capacity(nkids);
+                let mut all_bounded = true;
+                let mut all_nonnull = true;
+                for ks in &kid_specs {
+                    let kb = &ks.dim_bound[d];
+                    if !kb.has_lo || !kb.has_hi || kb.require_null {
+                        all_bounded = false;
+                        break;
+                    }
+                    all_nonnull &= kb.require_nonnull;
+                    let empty = if uns {
+                        (kb.lo as u64) > (kb.hi as u64)
+                    } else {
+                        kb.lo > kb.hi
+                    };
+                    if !empty {
+                        spans.push((kb.lo, kb.hi));
+                    }
+                }
+                if !all_bounded {
+                    continue;
+                }
+                spec.bound_mask |= 1u16 << d;
+                let b = &mut spec.dim_bound[d];
+                if all_nonnull {
+                    b.require_nonnull = true;
+                }
+                if spans.is_empty() {
+                    tighten_bound(b, uns, true, 1, true, 0);
+                    continue;
+                }
+                coalesce_spans(&mut spans, uns);
+                let outer_lo = spans[0].0;
+                let outer_hi = spans[spans.len() - 1].1;
+                tighten_bound(b, uns, true, outer_lo, true, outer_hi);
+                if spans.len() >= 2 && spans.len() <= usize::from(u16::MAX) && b.nspans == 0 {
+                    let lo_v: Vec<i64> = spans.iter().map(|&(lo, _)| lo).collect();
+                    let hi_v: Vec<i64> = spans.iter().map(|&(_, hi)| hi).collect();
+                    b.nspans = spans.len() as u16;
+                    b.span_lo = lo_v.as_ptr();
+                    b.span_hi = hi_v.as_ptr();
+                    scratch.spans.push((lo_v, hi_v));
+                }
             }
         }
     }
@@ -397,6 +501,7 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
     o: *const CSiftF2GranOffer,
     allow_soa_only: bool,
     spec: *mut CSiftPreaggReadSpec,
+    scratch: &mut SoaReadSpecScratch,
 ) {
     unsafe {
         if pa.is_null() || pb.is_null() || o.is_null() || spec.is_null() {
@@ -438,7 +543,7 @@ pub(crate) unsafe fn sift_agg_preagg_build_read_spec(
             }
         }
         for k in 0..nquals.max(0) as usize {
-            apply_qual_bounds(cd, dict, qual_dim, quals.add(k), &mut *spec);
+            apply_qual_bounds(cd, dict, qual_dim, quals.add(k), &mut *spec, scratch);
         }
     }
 }

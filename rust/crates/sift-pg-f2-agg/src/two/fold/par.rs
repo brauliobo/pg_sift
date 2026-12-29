@@ -568,7 +568,7 @@ pub(super) unsafe fn fold_gran(ctx: &mut CTwoPreaggCtx, f: &TwoFoldGran, err: *m
         ctx.has_period_row = false;
         two_preagg_fold_cells(ctx, &o, cd, f, err);
         if !err_failed(err) && ctx.pb.has_dist {
-            two_preagg_fold_dist(ctx, &o, cd, f, err);
+            two_preagg_fold_dist(ctx, &o, cd, f, true, err);
         }
         ctx.has_period_row = false;
     }

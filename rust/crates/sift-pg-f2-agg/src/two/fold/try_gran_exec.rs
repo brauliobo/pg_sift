@@ -30,7 +30,7 @@ use crate::two::fill::derived::{
 use crate::two::shared::cache::{
     two_preagg_has_viable_stored, two_preagg_shared_read_gran, two_preagg_shared_sel_get,
 };
-use crate::two::star_read::{CSiftPreaggReadSpec, two_preagg_star_read_spec};
+use crate::two::star_read::{CSiftPreaggReadSpec, StarReadScratch, two_preagg_star_read_spec};
 use core::ffi::c_int;
 use core::mem::size_of;
 use core::ptr;
@@ -226,6 +226,7 @@ unsafe fn two_preagg_try_cube(
                     && ((*ctx.pb.record).link.src_ndead > 0
                         || ((*ctx.pb.record).link.flags & TWO_DERIVED_BATCH_CD) != 0)));
         let mut spec: CSiftPreaggReadSpec = core::mem::zeroed();
+        let mut star_scratch = StarReadScratch::default();
         let mut spec_key = 0u64;
         let star = if subtract || (*ctx.pb.pp).wire_layout != TWO_PAG_WIRE_SOA {
             ptr::null()
@@ -235,6 +236,7 @@ unsafe fn two_preagg_try_cube(
                 o,
                 cd,
                 &mut spec,
+                &mut star_scratch,
                 &mut spec_key,
             )
         };

@@ -1,3 +1,4 @@
+use super::fused_dist::{FusedDistGroup, build_fused_dist_groups};
 use super::par::{
     TwoFoldGran, two_agg_desc_at, two_preagg_cell_accs_with_descs, two_preagg_scale_accs,
 };
@@ -10,10 +11,10 @@ use crate::preagg::elem_month::{
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{
-    CTwoKeyValue, CTwoPreaggCtx, TWO_DIST_SRC_DIM, TWO_MAX_AGGS, TWO_PDIST_EMPTY,
-    TWO_PDIST_MODE_MASK, TWO_SAGG_C_I32, TWO_STAR_MAX_DIMS, TWO_SVEC_I32, TWO_SVEC_I64,
-    TWO_SVEC_STRVIEW, TWO_VEC_WORDS, agg_class, pag_bins, pag_dist_ref, pag_fact_bins, pag_group,
-    two_preagg_cell_fcnt, vec_cell_size,
+    CTwoKeyValue, CTwoPreaggCtx, TWO_DIST_SRC_DIM, TWO_DIST_SRC_LIST, TWO_DIST_SRC_NONE,
+    TWO_MAX_AGGS, TWO_PDIST_EMPTY, TWO_PDIST_MODE_MASK, TWO_SAGG_C_I32, TWO_STAR_MAX_DIMS,
+    TWO_SVEC_I32, TWO_SVEC_I64, TWO_SVEC_STRVIEW, TWO_VEC_WORDS, agg_class, pag_bins, pag_dist_ref,
+    pag_fact_bins, pag_group, two_preagg_cell_fcnt, vec_cell_size,
 };
 use crate::two::core::comp::{
     two_preagg_lookup_init_mult, two_preagg_lookup_next, two_preagg_lookup_rows,
@@ -32,12 +33,13 @@ use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_f2_agg::two_preagg::comp_exec::two_bin_count_sum;
 use sift_f2_agg::two_preagg::fold_engine::{
-    TwoFoldHost, run_emit_reduced, run_fold_cells, run_fold_dist,
+    DIST_SRC_ZONE_CONST, TwoFoldHost, run_emit_reduced, run_fold_cells, run_fold_dist,
 };
 use sift_f2_agg::two_preagg::par_reduce::fill_dense_sel_mask;
 use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::compat::execution_kernels::group_cells::{
-    sift_rs_cells_dist_update, sift_rs_cells_update,
+    SiftRsCellsUpdateWithDistArgs, sift_rs_cells_dist_update, sift_rs_cells_update,
+    sift_rs_cells_update_with_dist,
 };
 use sift_pg_agg_exec::compat::execution_kernels::two_hash::{
     CTwoHash, sift_rs_two_hash_next, sift_two_hash_slot_at,
@@ -64,6 +66,11 @@ struct RsTwoFoldHost<'a> {
     exact_float: bool,
     naggs: usize,
     agg_descs: [sift_f2_agg::two_preagg::fold_engine::TwoAggDesc; TWO_MAX_AGGS],
+    cur_acc_cell: u32,
+    cur_acc_ok: bool,
+    cur_acc: [CAggAcc; TWO_MAX_AGGS],
+    fused_dist: Vec<FusedDistGroup>,
+    fused_dist_aggs: Vec<i32>,
     err: *mut SiftErrBuf,
 }
 impl RsTwoFoldHost<'_> {
@@ -86,6 +93,9 @@ impl RsTwoFoldHost<'_> {
                     self.ctx.rvec[i].all_valid = false;
                     ptr::write_bytes(self.ctx.rvalid[i], 0, TWO_VEC_WORDS);
                 }
+            }
+            for fg in &mut self.fused_dist {
+                fg.valid.fill(0);
             }
         }
     }
@@ -264,7 +274,10 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
         unsafe {
             let mut bs = FromZeros::new_zeroed();
             self.prep_batch_sel(n, &mut bs);
-            if bs.n_active > 0 {
+            if bs.n_active == 0 {
+                return;
+            }
+            if self.fused_dist_aggs.is_empty() {
                 let _ = sift_rs_cells_update(
                     self.ctx.outer_group.cast(),
                     &bs,
@@ -277,6 +290,27 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                     ptr::null(),
                     self.err,
                 );
+            } else {
+                for fg in &mut self.fused_dist {
+                    fg.vec.len = n as u16;
+                    let vp = &raw mut fg.vec;
+                    for &a in &fg.aggs {
+                        *self.ctx.argvec.add(a as usize) = vp;
+                    }
+                }
+                let _ = sift_rs_cells_update_with_dist(SiftRsCellsUpdateWithDistArgs {
+                    g: self.ctx.outer_group.cast(),
+                    bs_in: &bs,
+                    keyvec: self.ctx.keyvec.as_ptr(),
+                    acc: self.ctx.acc,
+                    dist_aggs_ptr: self.fused_dist_aggs.as_ptr(),
+                    ndist_aggs: self.fused_dist_aggs.len() as i32,
+                    dist_argvec: self.ctx.argvec,
+                    err: self.err,
+                });
+                for &a in &self.fused_dist_aggs {
+                    *self.ctx.argvec.add(a as usize) = ptr::null_mut();
+                }
             }
         }
     }
@@ -370,6 +404,12 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
                 return false;
             }
             two_preagg_lookup_init_mult(self.ctx, &self.first);
+            if !self.fused_dist.is_empty() {
+                let cdr = &*self.cd;
+                for fg in &mut self.fused_dist {
+                    fg.prep_cell(self.ctx, cdr, grp_p);
+                }
+            }
             true
         }
     }
@@ -438,28 +478,37 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             let naggs = (*self.ctx.outer_spec).naggs as usize;
             let dst = self.ctx.acc.add((n as usize) * naggs);
             let ok = if f.acc.is_null() {
-                let zm = if f.null_sub_zero_mask.is_null() {
-                    0
+                if self.cur_acc_cell != c {
+                    let zm = if f.null_sub_zero_mask.is_null() {
+                        0
+                    } else {
+                        *f.null_sub_zero_mask.add(c as usize)
+                    };
+                    let overrides = sift_pg_base::guard::opt_slice(
+                        f.null_sub_overrides,
+                        f.null_sub_noverrides as usize,
+                    );
+                    self.cur_acc_ok = two_preagg_cell_accs_with_descs(
+                        self.ctx,
+                        &self.ctx.pb,
+                        &self.ctx.comp_ix,
+                        self.cd,
+                        grp_p,
+                        c,
+                        zm,
+                        overrides,
+                        self.exact_float,
+                        &self.agg_descs[..self.naggs],
+                        self.cur_acc.as_mut_ptr(),
+                    );
+                    self.cur_acc_cell = c;
+                }
+                if self.cur_acc_ok {
+                    ptr::copy_nonoverlapping(self.cur_acc.as_ptr(), dst, naggs);
+                    true
                 } else {
-                    *f.null_sub_zero_mask.add(c as usize)
-                };
-                let overrides = sift_pg_base::guard::opt_slice(
-                    f.null_sub_overrides,
-                    f.null_sub_noverrides as usize,
-                );
-                two_preagg_cell_accs_with_descs(
-                    self.ctx,
-                    &self.ctx.pb,
-                    &self.ctx.comp_ix,
-                    self.cd,
-                    grp_p,
-                    c,
-                    zm,
-                    overrides,
-                    self.exact_float,
-                    &self.agg_descs[..self.naggs],
-                    dst,
-                )
+                    false
+                }
             } else if *f.acc_ok.add(c as usize) {
                 ptr::copy_nonoverlapping(f.acc.add((c as usize) * naggs), dst, naggs);
                 true
@@ -472,6 +521,9 @@ impl TwoFoldHost for RsTwoFoldHost<'_> {
             }
             if self.ctx.lookup_mult > 1 {
                 two_preagg_scale_accs(self.ctx, dst, self.ctx.lookup_mult, self.err);
+            }
+            for fg in &mut self.fused_dist {
+                fg.push_row(n);
             }
         }
     }
@@ -732,6 +784,16 @@ pub(crate) unsafe fn two_preagg_emit_reduced(
             bin_mask: 0,
             rewrite_dist_id: false,
         }; TWO_MAX_AGGS],
+        cur_acc_cell: u32::MAX,
+        cur_acc_ok: false,
+        cur_acc: [CAggAcc {
+            n: 0,
+            v0: 0,
+            v1: 0,
+            aux: 0,
+        }; TWO_MAX_AGGS],
+        fused_dist: Vec::new(),
+        fused_dist_aggs: Vec::new(),
         err,
     };
     run_emit_reduced(&mut host, ngroups);
@@ -742,6 +804,7 @@ impl<'a> RsTwoFoldHost<'a> {
         o: *const CSiftF2GranOffer,
         cd: *const CSiftPreaggCubeDesc,
         f: *const TwoFoldGran,
+        fuse_scalar_dist: bool,
         err: *mut SiftErrBuf,
     ) -> Self {
         let has_spine = !ctx.sp.hash.is_null();
@@ -761,6 +824,11 @@ impl<'a> RsTwoFoldHost<'a> {
         for (j, slot) in agg_descs.iter_mut().enumerate().take(naggs) {
             *slot = unsafe { two_agg_desc_at(ctx, Some(&ctx.pb), j) };
         }
+        let (fused_dist, fused_dist_aggs) = if fuse_scalar_dist {
+            unsafe { build_fused_dist_groups(ctx, o) }
+        } else {
+            (Vec::new(), Vec::new())
+        };
         Self {
             ctx,
             o,
@@ -781,6 +849,16 @@ impl<'a> RsTwoFoldHost<'a> {
             exact_float,
             naggs,
             agg_descs,
+            cur_acc_cell: u32::MAX,
+            cur_acc_ok: false,
+            cur_acc: [CAggAcc {
+                n: 0,
+                v0: 0,
+                v1: 0,
+                aux: 0,
+            }; TWO_MAX_AGGS],
+            fused_dist,
+            fused_dist_aggs,
             err,
         }
     }
@@ -794,7 +872,7 @@ pub(crate) unsafe fn two_preagg_fold_cells(
 ) {
     let has_period = ctx.use_month_cells || ctx.range_dim >= 0;
     let sel_s = unsafe { core::slice::from_raw_parts((*f).sel, (*f).nsel as usize) };
-    let mut host = RsTwoFoldHost::new_for_gran(ctx, o, cd, f, err);
+    let mut host = RsTwoFoldHost::new_for_gran(ctx, o, cd, f, true, err);
     run_fold_cells(&mut host, sel_s, has_period);
 }
 pub(crate) unsafe fn two_preagg_fold_dist(
@@ -802,12 +880,25 @@ pub(crate) unsafe fn two_preagg_fold_dist(
     o: &CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
     f: *const TwoFoldGran,
+    skip_scalar_dist: bool,
     err: *mut SiftErrBuf,
 ) {
     unsafe {
         let (pb, cdr) = (ctx.pb, &*cd);
         let nb = if cdr.bin_meas != 0 { 6 } else { 1 };
         let na = (*ctx.plan).naggs.clamp(0, TWO_MAX_AGGS as i32) as usize;
+        let mut dist_mode = pb.dist_mode;
+        let mut any = false;
+        for m in dist_mode.iter_mut().take(na) {
+            if skip_scalar_dist && (*m == TWO_DIST_SRC_DIM || *m == DIST_SRC_ZONE_CONST) {
+                *m = TWO_DIST_SRC_NONE;
+            } else if *m == TWO_DIST_SRC_LIST || *m != TWO_DIST_SRC_NONE {
+                any = true;
+            }
+        }
+        if !any {
+            return;
+        }
         let mut vtypes = [0u32; TWO_MAX_AGGS];
         let mut has_bins = [false; TWO_MAX_AGGS];
         for k in 0..na {
@@ -822,14 +913,14 @@ pub(crate) unsafe fn two_preagg_fold_dist(
         }
         let has_period = ctx.use_month_cells || ctx.range_dim >= 0;
         let sel_s = core::slice::from_raw_parts((*f).sel, (*f).nsel as usize);
-        let mut host = RsTwoFoldHost::new_for_gran(ctx, o, cd, f, err);
+        let mut host = RsTwoFoldHost::new_for_gran(ctx, o, cd, f, false, err);
         run_fold_dist(
             &mut host,
             sel_s,
             nb,
             cdr.bin_meas,
             has_period,
-            &pb.dist_mode[..na],
+            &dist_mode[..na],
             &pb.dist[..na],
             &pb.dist_str[..na],
             &vtypes[..na],

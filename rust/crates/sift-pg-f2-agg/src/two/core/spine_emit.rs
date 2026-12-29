@@ -6,6 +6,7 @@ use super::abi::{
     TWO_SVEC_BOOL, TWO_SVEC_DATUM, TWO_SVEC_F64, TWO_SVEC_I32, TWO_SVEC_STRVIEW, TWO_VEC_WORDS,
     cell_day, offer_leaf, vec_cell_size, vstr_bytes, vstr_make, zone_has_int_range,
 };
+use super::jexpr_memo::{EvalTwoJexprMemoArgs, eval_two_jexpr_memo};
 use super::pg::{
     sift_agg_vec_type_of, sift_f2pg_two_eval_expr, sift_f2pg_two_mcxt_alloc,
     sift_f2pg_two_rstat_inc, sift_f2pg_two_slot_op, sift_f2pg_two_tupdesc_atttypid,
@@ -213,7 +214,8 @@ pub(crate) unsafe fn two_preagg_verify_jexpr_gran(
         true
     }
 }
-unsafe fn eval_two_jexpr(
+#[allow(clippy::too_many_arguments)]
+pub(super) unsafe fn eval_two_jexpr(
     ctx: &mut CTwoPreaggCtx,
     o: &CSiftF2GranOffer,
     grp: &CSiftPreaggGroupHdr,
@@ -447,11 +449,19 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
                     );
                 }
                 TWO_KEY_JEXPR | TWO_KEY_DERIVE => {
-                    let mut isnull = false;
                     let jidx = ctx.sp.key_jexpr[i] as usize;
-                    let bcx = ctx.sp.batch_cx;
                     let typid = (*(*ctx.outer_spec).key.add(i)).typid;
-                    let _ = eval_two_jexpr(ctx, o, grp, jidx, bcx, v, n, typid, &mut isnull, err);
+                    eval_two_jexpr_memo(EvalTwoJexprMemoArgs {
+                        ctx,
+                        o,
+                        grp,
+                        key_idx: i,
+                        jidx,
+                        v,
+                        n,
+                        typid,
+                        err,
+                    });
                     return_on_error!(err);
                 }
                 TWO_KEY_ELEM => {

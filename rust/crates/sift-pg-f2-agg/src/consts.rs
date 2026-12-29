@@ -99,6 +99,7 @@ pub const MJ_SRC_KDIM: u8 = 2;
 pub const MJ_SRC_LDIM: u8 = 1;
 pub use sift_pg_agg_plan::plan::abi::unnest::NOT_EXPR;
 pub const PQ_AND: u32 = 1;
+pub const PQ_OR: u32 = 2;
 pub const PQ_PRED: u32 = 0;
 pub const PREAGG_QUAL_MAX_LEAVES: c_int = 32;
 pub use sift_pg_agg_plan::plan::abi::unnest::SAGG_JX_RAISES;

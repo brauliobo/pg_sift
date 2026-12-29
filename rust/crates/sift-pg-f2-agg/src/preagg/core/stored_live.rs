@@ -25,7 +25,7 @@ use crate::preagg::cells::sift_agg_preagg_fold_cells;
 use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::preagg::filter::zone::sift_agg_preagg_residual_empty;
 use crate::preagg::live::agg_preagg_live_inner;
-use crate::preagg::soa::sift_agg_preagg_build_read_spec;
+use crate::preagg::soa::{SoaReadSpecScratch, sift_agg_preagg_build_read_spec};
 use crate::preagg::time::sift_agg_preagg_quals_safe;
 use crate::source::pred::CSiftPredSet;
 use crate::source::qual_dim::sift_r3_rs_preagg_stored_implied_preds;
@@ -733,12 +733,14 @@ pub(super) unsafe fn fold_derived(
         let mut gran = CSiftPreaggGran::default();
         if !need_live && (*(*pb_ptr).pp).wire_layout == SIFT_PAG_WIRE_SOA {
             let mut rspec = [0u8; 840];
+            let mut rscratch = SoaReadSpecScratch::default();
             sift_agg_preagg_build_read_spec(
                 pa.cast(),
                 pb_ptr.cast(),
                 &bound,
                 true,
                 rspec.as_mut_ptr().cast(),
+                &mut rscratch,
             );
             sift_pg_pp_call_c(
                 44,

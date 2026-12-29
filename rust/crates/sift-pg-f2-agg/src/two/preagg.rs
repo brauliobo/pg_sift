@@ -768,6 +768,7 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
 pub unsafe fn sift_r3_pg_two_preagg_ctx_finish(ctx: *mut c_void, err: *mut SiftErrBuf) {
     unsafe {
         let state = ctx.cast::<CTwoPreaggCtx>();
+        crate::two::core::jexpr_memo::two_preagg_jexpr_memo_clear(state);
         two_preagg_close_stored(ctx.cast());
         let _ = scan::sift_pg_f2scan_mem_end((&raw mut (*state).validation_mem).cast(), err);
         {

@@ -35,7 +35,7 @@ use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue, SiftZone,
 };
 use sift_pg_f2_storage::storage::part::pin_scan::sift_f2_exc_has;
-pub(super) const PQ_OR: u32 = 2;
+pub(super) use crate::consts::PQ_OR;
 pub(super) use sift_pg_base::abi::consts::{BTEQUAL_STRAT, COL_STRAT_NE};
 #[inline]
 const fn int_pair(a: u32, b: u32) -> bool {

@@ -420,14 +420,28 @@ impl RollupCellIndex {
     }
 
     #[inline]
-    pub fn project_and_lookup(
+    pub fn lookup_rollup(&self, nm: u16, keys: &[i64]) -> Option<u32> {
+        if nm == 0 && keys.len() >= self.ndims {
+            return self.lookup_canonical(0, &keys[..self.ndims]);
+        }
+        let mut arr = [0i64; 16];
+        for d in 0..self.ndims.min(keys.len()) {
+            if ((nm >> d) & 1) == 0 {
+                arr[d] = keys[d];
+            }
+        }
+        self.lookup_canonical(nm, &arr[..self.ndims])
+    }
+
+    #[inline]
+    fn project_parent_key(
         &self,
         cd_ndims: usize,
         grp_nm: u16,
         grp_keys: &[i64],
         sub_dim: usize,
         dim_map: &[i32],
-    ) -> Option<u32> {
+    ) -> (u16, [i64; 16]) {
         let mut nm = 0u16;
         let mut arr = [0i64; 16];
         for d in 0..cd_ndims.min(grp_keys.len()).min(dim_map.len()) {
@@ -445,6 +459,33 @@ impl RollupCellIndex {
                 arr[rdu] = grp_keys[d];
             }
         }
+        (nm, arr)
+    }
+
+    #[inline]
+    pub fn insert_projected(
+        &mut self,
+        slot_id: u32,
+        cd_ndims: usize,
+        grp_nm: u16,
+        grp_keys: &[i64],
+        sub_dim: usize,
+        dim_map: &[i32],
+    ) {
+        let (nm, arr) = self.project_parent_key(cd_ndims, grp_nm, grp_keys, sub_dim, dim_map);
+        self.insert_canonical(slot_id, nm, &arr[..self.ndims]);
+    }
+
+    #[inline]
+    pub fn project_and_lookup(
+        &self,
+        cd_ndims: usize,
+        grp_nm: u16,
+        grp_keys: &[i64],
+        sub_dim: usize,
+        dim_map: &[i32],
+    ) -> Option<u32> {
+        let (nm, arr) = self.project_parent_key(cd_ndims, grp_nm, grp_keys, sub_dim, dim_map);
         self.lookup_canonical(nm, &arr[..self.ndims])
     }
 
