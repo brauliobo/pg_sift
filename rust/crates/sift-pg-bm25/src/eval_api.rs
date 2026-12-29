@@ -15,10 +15,10 @@ use crate::host::{
 };
 use crate::iter::{sift_rs_r3_iter_begin, sift_rs_r3_iter_next};
 use crate::kernels::{sift_kern_bm25_init, sift_kern_ub_weight};
-use crate::liveness::sift_rs_r3_seg_live_totals;
+use crate::liveness::seg_live_totals_rs;
 use crate::query_api::{check_r3, checked_call};
 use crate::seg_abi::{SIFT_MAX_FIELDS, seg_sr_release};
-use crate::segment::sift_rs_r3_seg_nfields;
+use crate::segment::seg_nfields_rs;
 use crate::wbind::{
     sift_rs_r3_dir_export, sift_rs_r3_index_dir_export, sift_rs_r3_plan_export,
     sift_rs_r3_state_open_shared,
@@ -355,8 +355,10 @@ pub(crate) unsafe fn bind_field_totals_rs(
         }
         for s in 0..((*p).nsegs as usize) {
             let seg = *(*p).seg.add(s);
-            let mut nf: c_int = 0;
-            crate::try_status!(sift_rs_r3_seg_nfields(seg, &mut nf, eb));
+            let nf = match seg_nfields_rs(&mut *seg, eb) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
             if nf == 0 {
                 seg_sr_release(&raw mut (*seg).sr);
                 continue;
@@ -364,9 +366,11 @@ pub(crate) unsafe fn bind_field_totals_rs(
             let mut sums = [0u64; SIFT_MAX_FIELDS];
             let (mut n, mut sum_dl) = (0u64, 0u64);
             sift_seg_live_field_sums(seg, sums.as_mut_ptr());
-            let st2 = sift_rs_r3_seg_live_totals(&mut *seg, &mut n, &mut sum_dl, eb);
+            let res2 = seg_live_totals_rs(&mut *seg, &mut n, &mut sum_dl, eb);
             seg_sr_release(&raw mut (*seg).sr);
-            sift_pg_base::try_status!(st2);
+            if let Err(st2) = res2 {
+                return st2;
+            }
             (*p).seg_fdocs += n;
             for (f, &sum_f) in sums.iter().enumerate().take(nf as usize) {
                 (*p).seg_fsum[f] += sum_f;
@@ -404,9 +408,7 @@ pub unsafe fn sift_leaf_ub_weight(
         let mut avg = (*p).stats.avgdl;
         let mut ref_v = f64::from((*(*seg).hdr).avgdl_ref);
         if (*l).field != 0 {
-            let mut nf: c_int = 0;
-            let mut eb = SiftErrBuf::default();
-            check_r3(sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb), &eb);
+            let nf = crate::query_api::checked_res(|eb| seg_nfields_rs(&mut *seg, eb));
             if nf >= c_int::from((*l).field) {
                 let fi = usize::from((*l).field) - 1;
                 avg = f64::from((*p).bmf[fi].avgdl);

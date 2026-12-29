@@ -35,12 +35,7 @@ pub(crate) unsafe fn live2_rs(
         let raw = crate::host::host_alloc_typed::<CLive2>(seg.mcxt, 1, true, false, err)?;
         let l2 = &mut *raw;
         status_ok(seg_live2_header(&raw const l, &raw mut l2.h, err))?;
-        let mut nfields = 0;
-        status_ok(crate::segment::sift_rs_r3_seg_nfields(
-            seg,
-            &raw mut nfields,
-            err,
-        ))?;
+        let nfields = crate::segment::seg_nfields_rs(seg, err)?;
         let has_fl = (seg.fmt >= SIFT_SEGFMT_FIELDLIVE && seg.fmt < SIFT_SEGFMT_F21)
             || (seg.fmt >= SIFT_SEGFMT_F21 && nfields > 0);
         let dirty_off = live2_dirty_start(&l2.h);

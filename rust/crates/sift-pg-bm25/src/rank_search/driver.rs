@@ -6,7 +6,7 @@ use super::topk::{
 use crate::eval_abi::{eval_call_verify, sift_key_from_tid, sift_key_to_tid};
 use crate::host::{check_interrupts, pg_mcxt_reset, pg_mcxt_switch, pg_pfree};
 use crate::kernels::{SiftHit, sift_kern_topk_sort, sift_kern_topk_theta};
-use crate::liveness::sift_rs_r3_seg_live_rank;
+use crate::liveness::seg_live_rank_rs;
 use crate::rank_abi::{
     CSiftParHit, Ranker, rank_budget_check, rank_hitspill_begin, rank_hitspill_end,
     rank_hitspill_finish, rank_hitspill_next_pair, rank_hitspill_put, rank_par_finish,
@@ -513,16 +513,20 @@ pub unsafe fn sift_rs_r3_rank_dead_tid(
         let p = &*rk.plan;
         if rk.verify_seg >= 0 {
             let seg = *p.seg.add(rk.verify_seg as usize);
-            let mut rank = -1i64;
-            crate::try_status!(sift_rs_r3_seg_live_rank(seg, key, &raw mut rank, err));
+            let rank = match seg_live_rank_rs(&mut *seg, key, err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
             if rank >= 0 {
                 crate::caches_api::sift_deadkeys_note(seg, key);
                 return SiftStatus::Ok;
             }
         }
         for &seg in sift_pg_base::guard::opt_slice(p.seg, p.nsegs as usize) {
-            let mut rank = -1i64;
-            crate::try_status!(sift_rs_r3_seg_live_rank(seg, key, &raw mut rank, err));
+            let rank = match seg_live_rank_rs(&mut *seg, key, err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
             if rank >= 0 {
                 crate::caches_api::sift_deadkeys_note(seg, key);
             }

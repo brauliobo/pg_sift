@@ -751,13 +751,14 @@ pub fn sift_maint_worker_budget_bytes(nparticipants: c_int, noperators: c_int) -
     let mut out = 0usize;
     pg_call(|| {
         let paced = sift_worker_paced();
-        let mut a = pg::MemBudgetBytes {
-            number1: if paced { 1 } else { i64::from(nparticipants) },
-            number2: if paced { 1 } else { i64::from(noperators) },
-            ..Default::default()
+        let (np, no) = if paced {
+            (1, 1)
+        } else {
+            (nparticipants, noperators)
         };
-        a.execute()?;
-        let raw = a.value0 as usize;
+        let raw = unsafe {
+            sift_pg_base::pg::pg_try_call(|| crate::crt::memtrack::sift_mem_budget_bytes(1, np, no))
+        }?;
         out = if !paced {
             raw
         } else {

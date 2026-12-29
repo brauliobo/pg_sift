@@ -1,4 +1,3 @@
-use crate::bm25::status::status_ok;
 pub(crate) use crate::crt::host::store::{
     sift_store_host_call_owns_rel, sift_store_host_catalog_am, sift_store_host_mcxt_alloc,
     sift_store_host_raise_invariant, sift_store_host_raise_no_owner, sift_store_host_relid_relam,
@@ -282,10 +281,7 @@ pub(crate) unsafe fn sift_rs_store_ops_for_oid(
             let Some(owns_fn) = (*p).owns_rel else {
                 continue;
             };
-            let mut owned = false;
-            sift_store_host_call_owns_rel(owns_fn, relid, is_table, &mut owned, err)
-                .into_result()?;
-            if owned {
+            if sift_store_host_call_owns_rel(owns_fn, relid, is_table, err)? {
                 return Ok(p);
             }
         }
@@ -314,10 +310,7 @@ unsafe fn alloc_copy<T: Copy>(
     val: T,
     err: &mut SiftErrBuf,
 ) -> Result<*mut T, SiftStatus> {
-    let mut raw = ptr::null_mut();
-    status_ok(unsafe {
-        sift_store_host_mcxt_alloc(cx.cast(), core::mem::size_of::<T>(), &mut raw, err)
-    })?;
+    let raw = unsafe { sift_store_host_mcxt_alloc(cx.cast(), core::mem::size_of::<T>(), err)? };
     let typed = raw as *mut T;
     unsafe { ptr::write(typed, val) };
     Ok(typed)

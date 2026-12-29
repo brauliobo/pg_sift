@@ -227,44 +227,80 @@ sql_entry!(sift_tokenize_entry, |fc, _d, _n, err| unsafe {
     sql_inspect::sift_crt_tokenize(fc.cast(), err)
 });
 sql_entry!(sift_index_format_entry, |fc, d, _n, err| unsafe {
-    sql::sift_crt_index_format(fc.cast(), fc_relid(fc.cast()), d, err)
+    super::status_from_result(
+        sql::sift_crt_index_format(fc.cast(), fc_relid(fc.cast()), &mut *err).map(|v| *d = v),
+    )
 });
 sql_entry!(sift_parts_entry, |fc, _d, _n, err| unsafe {
-    sql::sift_crt_parts(fc.cast(), fc_relid(fc.cast()), err)
+    super::status_from_result(sql::sift_crt_parts(
+        fc.cast(),
+        fc_relid(fc.cast()),
+        &mut *err,
+    ))
 });
 sql_entry!(sift_space_entry, |fc, _d, _n, err| unsafe {
-    sql::sift_crt_space(fc.cast(), fc_relid(fc.cast()), err)
+    super::status_from_result(sql::sift_crt_space(
+        fc.cast(),
+        fc_relid(fc.cast()),
+        &mut *err,
+    ))
 });
 sql_entry!(sift_maintain_entry, |fc, _d, _n, err| unsafe {
-    sql::sift_crt_maintain(fc.cast(), fc_relid(fc.cast()), err)
+    super::status_from_result(sql::sift_crt_maintain(
+        fc.cast(),
+        fc_relid(fc.cast()),
+        &mut *err,
+    ))
 });
 sql_entry!(sift_status_entry, |fc, _d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc.cast());
-    sql::sift_crt_status(fc.cast(), !isnull, relid, false, err)
+    super::status_from_result(sql::sift_crt_status(
+        fc.cast(),
+        !isnull,
+        relid,
+        false,
+        &mut *err,
+    ))
 });
 sql_entry!(sift_status_health_entry, |fc, _d, _n, err| unsafe {
     let (isnull, relid) = fc_opt_relid(fc.cast());
-    sql::sift_crt_status(fc.cast(), !isnull, relid, true, err)
+    super::status_from_result(sql::sift_crt_status(
+        fc.cast(),
+        !isnull,
+        relid,
+        true,
+        &mut *err,
+    ))
 });
 sql_entry!(sift_derived_lag_entry, |fc, d, n, err| unsafe {
-    sql::sift_crt_derived_lag(fc_relid(fc.cast()), d, n, err)
+    *d = 0;
+    *n = true;
+    super::status_from_result(
+        crate::csys::sql_status::sift_rs_derived_lag(fc_relid(fc.cast()), &mut *err).map(|opt| {
+            if let Some(v) = opt {
+                *d = v;
+                *n = false;
+            }
+        }),
+    )
 });
 sql_entry!(
     sift_table_options_unapplied_entry,
     |fc, d, _n, err| unsafe {
-        let relid = fc_relid(fc.cast());
-        let mut ok = false;
-        let st = sql::sift_crt_table_options_unapplied(relid, &mut ok, err);
-        *d = usize::from(ok);
-        st
+        super::status_from_result(
+            crate::csys::sql_status::sift_rs_table_options_unapplied(
+                fc_relid(fc.cast()),
+                &mut *err,
+            )
+            .map(|ok| *d = usize::from(ok)),
+        )
     }
 );
 sql_entry!(sift_l0_backlog_due_entry, |fc, d, _n, err| unsafe {
-    let relid = fc_relid(fc.cast());
-    let mut ok = false;
-    let st = sql::sift_crt_l0_backlog_due(relid, &mut ok, err);
-    *d = usize::from(ok);
-    st
+    super::status_from_result(
+        crate::csys::sql_status::sift_rs_l0_backlog_due(fc_relid(fc.cast()), &mut *err)
+            .map(|ok| *d = usize::from(ok)),
+    )
 });
 #[cfg(feature = "testing")]
 sql_entry!(sift_test_f2_epoch_leave_entry, |fc, _d, _n, err| unsafe {

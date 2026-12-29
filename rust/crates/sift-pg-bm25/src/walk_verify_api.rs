@@ -5,14 +5,10 @@ use crate::livebounds_api::{CSiftLive2BoundsHdr, seg_live_of};
 use crate::livebounds_walk::{
     SiftLive2BoundEntry, sift_rs_verify_live2_bounds, sift_rs_verify_live2_page,
 };
-use crate::liveness::{sift_rs_r3_count_dead, sift_rs_r3_live2, sift_rs_r3_live2_rows};
+use crate::liveness::{live2_rows_rs, live2_rs, sift_rs_r3_count_dead};
 use crate::query_api::check_r3;
-use crate::seg_abi::{
-    CSiftDocSBRef, CSiftLive2HeaderData, CSiftLive2RegionData, SIFT_SB_PAGES, SIFT_SEG_DIRTY,
-};
-use crate::segment::{
-    sift_rs_r3_docmap, sift_rs_r3_docref, sift_rs_r3_index_sb, sift_rs_r3_load_sb,
-};
+use crate::seg_abi::{CSiftLive2HeaderData, CSiftLive2RegionData, SIFT_SB_PAGES, SIFT_SEG_DIRTY};
+use crate::segment::{docmap_rs, docref_rs, index_sb_rs, load_sb_rs};
 use crate::walk_api::{
     CSiftLiveHeaderData, Walk, dl_row_of, pg_live2_bounds_header, pg_live2_dead_all, seg_live_copy,
     seg_live2_dirty, seg_live2_header, typealign8, walk_corrupt, walk_corrupt_fmt,
@@ -122,8 +118,7 @@ pub(super) fn verify_live2(w: &mut Walk) {
         let l = seg_live_of(&*seg);
         let mut h = CSiftLive2HeaderData::default();
         check_r3(seg_live2_header(&l, &mut h, &mut eb), &eb);
-        let mut dm = ptr::null_mut();
-        check_r3(sift_rs_r3_docmap(&mut *seg, &mut dm, &mut eb), &eb);
+        let dm = crate::query_api::checked_res(|eb| docmap_rs(&mut *seg, eb));
         let dbytes = (h.nsb as usize).div_ceil(8);
         let dirty = host_alloc_arr_checked::<u8>(pg_mcxt_current(), dbytes, false, false);
         let dirty_raw = dirty.cast::<c_void>();
@@ -132,23 +127,20 @@ pub(super) fn verify_live2(w: &mut Walk) {
         for i in 0..dbytes {
             anydirty |= *dirty.add(i) != 0;
         }
-        let mut l2 = ptr::null_mut();
-        check_r3(sift_rs_r3_live2(&mut *seg, &mut l2, &mut eb), &eb);
+        let l2 = crate::query_api::checked_res(|eb| live2_rs(&mut *seg, eb));
         (*l2).rok = false;
         let (mut dead, mut dead_dl, mut rowbytes) = (0u64, 0u64, 0u64);
         for i in 0..i64::from((*dm).nsb) {
-            let mut r = CSiftDocSBRef::default();
-            check_r3(sift_rs_r3_docref(seg, dm, i as u32, &mut r, &mut eb), &eb);
+            let r =
+                crate::query_api::checked_res(|eb| docref_rs(&mut *seg, &mut *dm, i as u32, eb));
             let sb = r.sb;
             let idx = (sb - (*(*seg).hdr).sb_lo) as usize;
-            check_r3(sift_rs_r3_load_sb(&mut *seg, &mut *dm, i, &mut eb), &eb);
-            check_r3(sift_rs_r3_index_sb(&mut *seg, &mut *dm, &mut eb), &eb);
+            crate::query_api::checked_res(|eb| {
+                load_sb_rs(&mut *seg, &mut *dm, i, eb)?;
+                index_sb_rs(&mut *seg, &mut *dm, eb)
+            });
             (*l2).rok = false;
-            let mut rows = ptr::null();
-            check_r3(
-                sift_rs_r3_live2_rows(&mut *seg, sb, &mut rows, &mut eb),
-                &eb,
-            );
+            let rows = crate::query_api::checked_res(|eb| live2_rows_rs(&mut *seg, sb, eb));
             let pages_match = if rows.is_null() {
                 false
             } else {

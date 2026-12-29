@@ -88,7 +88,12 @@ pub unsafe extern "C" fn sift_mem_allocset_create(
     parent: *mut HostMemCtx,
     name: *const c_char,
 ) -> *mut sift_abi::HostMemCtx {
-    unsafe { super::create_context(parent, name, pg::sift_crt_pg_create_allocset).cast() }
+    unsafe {
+        super::create_context(parent, name, |p, n, r, eb| {
+            pg::sift_crt_pg_create_allocset(p, n, r, eb)
+        })
+        .cast()
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mem_allocset_exact_create(
@@ -105,7 +110,11 @@ pub unsafe extern "C" fn sift_mem_generation_create(
     parent: *mut HostMemCtx,
     name: *const c_char,
 ) -> *mut HostMemCtx {
-    unsafe { super::create_context(parent, name, pg::sift_crt_pg_create_generation) }
+    unsafe {
+        super::create_context(parent, name, |p, n, r, eb| {
+            pg::sift_crt_pg_create_generation(p, n, r, eb)
+        })
+    }
 }
 pub unsafe extern "C" fn sift_mem_init(
     t: *mut CMemTracker,

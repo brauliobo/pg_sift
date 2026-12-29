@@ -29,8 +29,7 @@ use crate::seg_abi::{
     SIFT_SEGFMT_F21, SIFT_SEGFMT_LIVEROWS, SIFT_SEGFMT_PACKED,
 };
 use crate::segment::{
-    sift_rs_r3_docmap, sift_rs_r3_expand_row, sift_rs_r3_index_sb, sift_rs_r3_load_sb,
-    sift_rs_r3_seg_docs_next, sift_rs_r3_seg_nfields,
+    docmap_rs, expand_row_rs, index_sb_rs, load_sb_rs, seg_docs_next_rs, seg_nfields_rs,
 };
 use crate::walk_post::{sift_rs_walk_finalize_parts, sift_rs_walk_verify_group_bounds};
 use crate::walk_verify_api::{verify_dead2, verify_live, verify_live2};
@@ -130,8 +129,9 @@ pub(super) unsafe fn dl_row_of(dm: *mut CDocMap, page: c_int, eb: &mut SiftErrBu
             return (*(*dm).ix).rows[p].cast::<u16>();
         }
         if (((*dm).xdone[p >> 6] >> (p & 63)) & 1) == 0 {
-            let st = sift_rs_r3_expand_row(&mut *dm, page, eb);
-            check_r3(st, &*eb);
+            if let Err(st) = expand_row_rs(&mut *dm, p, eb) {
+                check_r3(st, &*eb);
+            }
         }
         (*dm).xdl.add((*(*dm).ix).xoff[p] as usize)
     }
@@ -157,12 +157,14 @@ pub(super) struct Walk {
 fn walk_docs(w: &mut Walk) {
     let mut eb = SiftErrBuf::default();
     unsafe {
-        let (seg, mut dm) = (w.seg, ptr::null_mut());
-        check_r3(sift_rs_r3_docmap(&mut *seg, &mut dm, &mut eb), &eb);
+        let seg = w.seg;
+        let dm = crate::query_api::checked_res(|eb| docmap_rs(&mut *seg, eb));
         let mut sum = 0u64;
         for i in 0..i64::from((*dm).nsb) {
-            check_r3(sift_rs_r3_load_sb(&mut *seg, &mut *dm, i, &mut eb), &eb);
-            check_r3(sift_rs_r3_index_sb(&mut *seg, &mut *dm, &mut eb), &eb);
+            crate::query_api::checked_res(|eb| {
+                load_sb_rs(&mut *seg, &mut *dm, i, eb)?;
+                index_sb_rs(&mut *seg, &mut *dm, eb)
+            });
             (*w.st).parts.docmap_presence += (*dm).reclen;
             for p in 0..SIFT_SB_PAGES {
                 let ix = &*(*dm).ix;
@@ -345,10 +347,11 @@ unsafe extern "C" fn walk_term_cb(
         let mut bi: c_int = 0;
         let (mut n, mut prev) = (0u32, 0u64);
         let cur = sift_post_cursor(c);
-        let mut nf: c_int = 0;
-        if (*w).verify {
-            check_r3(sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb), &eb);
-        }
+        let nf = if (*w).verify {
+            crate::query_api::checked_res(|eb| seg_nfields_rs(&mut *seg, eb))
+        } else {
+            0
+        };
         loop {
             let g = sift_next(cur);
             if g.is_null() {
@@ -438,11 +441,9 @@ unsafe extern "C" fn walk_term_cb(
                 *(*w).gdl.add(j) = dl_v;
                 if field_term {
                     let mut dc = <CSiftDocChunk as FromZeros>::new_zeroed();
-                    let mut has = false;
-                    check_r3(
-                        sift_rs_r3_seg_docs_next(seg, (*g).gid, &mut dc, &mut has, &mut eb),
-                        &eb,
-                    );
+                    let _ = crate::query_api::checked_res(|eb| {
+                        seg_docs_next_rs(&mut *seg, (*g).gid, &mut dc, eb)
+                    });
                     let f = c_int::from(first_b - SIFT_FIELD_BASE);
                     let page = (((tid >> 16) as usize) & (SIFT_SB_PAGES - 1)) as i32;
                     *bdl.add(j) = sift_seg_doc_field_dl(
@@ -626,12 +627,8 @@ pub unsafe extern "C" fn sift_seg_walk(
             Some(walk_term_cb),
             (&raw mut w).cast(),
         );
-        if verify {
-            let mut nf: c_int = 0;
-            check_r3(sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb), &eb);
-            if nf > 0 {
-                sift_seg_verify_fields(seg);
-            }
+        if verify && crate::query_api::checked_res(|eb| seg_nfields_rs(&mut *seg, eb)) > 0 {
+            sift_seg_verify_fields(seg);
         }
         if (*st_out).nterms != (*(*seg).hdr).nterms {
             walk_corrupt_fmt(
@@ -643,8 +640,7 @@ pub unsafe extern "C" fn sift_seg_walk(
                 ),
             );
         }
-        let mut dm = ptr::null_mut();
-        check_r3(sift_rs_r3_docmap(&mut *seg, &mut dm, &mut eb), &eb);
+        let dm = crate::query_api::checked_res(|eb| docmap_rs(&mut *seg, eb));
         sift_rs_walk_finalize_parts(
             &raw mut (*st_out).parts,
             s[SIFT_SEC_DOCMAP].off,

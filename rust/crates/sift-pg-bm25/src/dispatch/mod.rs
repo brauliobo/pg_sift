@@ -83,6 +83,62 @@ pub(crate) unsafe fn host_try_out<T>(
         st
     }
 }
+macro_rules! bm25_dual_try {
+    ($(
+        void $name:ident($($arg:ident: $ty:ty),* $(,)?) => pg: $pg:expr; embed: $emb:expr;
+    )*) => {$(
+        #[inline]
+        #[allow(clippy::too_many_arguments)]
+        pub(crate) unsafe fn $name($($arg: $ty,)* err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus {
+            unsafe {
+                $crate::dispatch::host_try_void(err, || {
+                    #[cfg(feature = "host-pg")]
+                    { $pg; }
+                    #[cfg(not(feature = "host-pg"))]
+                    { $emb; }
+                })
+            }
+        }
+    )*};
+    ($(
+        out $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $out_ty:ty => pg: $pg:expr; embed: $emb:expr;
+    )*) => {$(
+        #[inline]
+        #[allow(clippy::too_many_arguments)]
+        pub(crate) unsafe fn $name($($arg: $ty,)* out: *mut $out_ty, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus {
+            unsafe {
+                $crate::dispatch::host_try_out(out, err, || {
+                    #[cfg(feature = "host-pg")]
+                    { $pg }
+                    #[cfg(not(feature = "host-pg"))]
+                    { $emb }
+                })
+            }
+        }
+    )*};
+}
+pub(crate) use bm25_dual_try;
+macro_rules! bm25_try_fns {
+    ($(
+        void $name:ident($($arg:ident: $ty:ty),* $(,)?) => $body:expr;
+    )*) => {$(
+        #[inline]
+        #[allow(clippy::too_many_arguments)]
+        pub(crate) unsafe fn $name($($arg: $ty,)* err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus {
+            unsafe { $crate::dispatch::host_try_void(err, || { $body; }) }
+        }
+    )*};
+    ($(
+        out $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $out_ty:ty => $body:expr;
+    )*) => {$(
+        #[inline]
+        #[allow(clippy::too_many_arguments)]
+        pub(crate) unsafe fn $name($($arg: $ty,)* out: *mut $out_ty, err: *mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus {
+            unsafe { $crate::dispatch::host_try_out(out, err, || $body) }
+        }
+    )*};
+}
+pub(crate) use bm25_try_fns;
 #[cfg(not(feature = "host-pg"))]
 sift_pg_base::pg_leaf!(ContextReset, sift_host_context_reset, call(err: *mut SiftErrBuf) -> SiftStatus, in cx: *mut HostMemCtx);
 #[cfg(not(feature = "host-pg"))]

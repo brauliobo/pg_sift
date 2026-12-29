@@ -98,7 +98,7 @@ pub(crate) unsafe fn inspect_open_target(
     }
 }
 pub(crate) unsafe fn inspect_try_open(
-    open: unsafe extern "C" fn(u64, i64, *mut u64, *mut SiftErrBuf) -> SiftStatus,
+    open: unsafe fn(u64, i64, *mut u64, *mut SiftErrBuf) -> SiftStatus,
     a_p0: *mut c_void,
     a_u0: u64,
     a_i0: i64,

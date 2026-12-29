@@ -10,7 +10,7 @@ use crate::host::{
 use crate::iter::{
     filter_page_mask, iter_begin_rs, iter_filter_sb, iter_find_sb_rs, iter_next_rs, sift_iter_end,
 };
-use crate::liveness::{seg_page_live_rs, sift_rs_r3_seg_live_mask};
+use crate::liveness::{seg_live_mask_rs, seg_page_live_rs};
 use crate::seg_abi::{
     CItemPointerData, CSiftAttrBlock, CSiftDocChunk, CSiftSegment, SIFT_ATTR_MAXCOLS,
     SIFT_ATTR_RAW, SIFT_AV_NULL, SIFT_AV_UNKNOWN, SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS,
@@ -269,16 +269,8 @@ unsafe fn count_group_grouped(
                 let mut keep = fs.is_null()
                     || filter_page_mask(plan.filter, &*fs, page as i32, mask.as_mut_ptr());
                 if keep && dirty {
-                    let mut left = 0;
-                    status_ok(sift_rs_r3_seg_live_mask(
-                        &mut *seg,
-                        g.gid,
-                        page as i32,
-                        mask.as_mut_ptr(),
-                        &raw mut left,
-                        err,
-                    ))?;
-                    keep = left != 0;
+                    keep = seg_live_mask_rs(&mut *seg, g.gid, page as i32, mask.as_mut_ptr(), err)?
+                        != 0;
                 }
                 if keep {
                     let b = (page / SIFT_BLK_PAGES) as i32;

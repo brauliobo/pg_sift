@@ -115,12 +115,7 @@ pub(crate) unsafe fn palloc_copy_bytes(
 unsafe fn create_context(
     parent: *mut HostMemCtx,
     name: *const c_char,
-    create: unsafe extern "C" fn(
-        *mut HostMemCtx,
-        *mut c_char,
-        *mut u64,
-        *mut SiftErrBuf,
-    ) -> SiftStatus,
+    create: impl FnOnce(*mut HostMemCtx, *mut c_char, *mut u64, *mut SiftErrBuf) -> SiftStatus,
 ) -> *mut HostMemCtx {
     unsafe {
         pg_global::call_out(ptr::null_mut(), |out, eb| {
@@ -208,6 +203,14 @@ impl LeafResult for u64 {
     fn from_word(word: u64) -> Self {
         word
     }
+}
+#[inline]
+pub(super) fn ret_val<T: LeafResult>(
+    call: impl FnOnce(&mut u64) -> SiftStatus,
+) -> Result<T, SiftStatus> {
+    let mut value = 0;
+    call(&mut value).into_result()?;
+    Ok(T::from_word(value))
 }
 unsafe fn return_value<T: LeafResult>(
     out: *mut T,

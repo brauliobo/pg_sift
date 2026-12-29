@@ -324,3 +324,54 @@ unsafe fn field_rows_rs(
         Ok(dm.fxdl[f])
     }
 }
+pub(crate) unsafe fn seg_block_dl_rs(
+    seg: &mut CSiftSegment,
+    dc: &CSiftDocChunk,
+    block: usize,
+    want: u32,
+    rows: *mut *const u16,
+    err: *mut SiftErrBuf,
+) -> Result<(), SiftStatus> {
+    unsafe {
+        let dm = &mut *indexed_rs(seg, dc, err)?;
+        for pg in 0..crate::seg_abi::SIFT_BLK_PAGES {
+            let page = block * crate::seg_abi::SIFT_BLK_PAGES + pg;
+            let hit = ((want >> pg) & 1) != 0 && ((dm.pagemask[page / 64] >> (page % 64)) & 1) != 0;
+            *rows.add(pg) = if hit {
+                dl_row_rs(dm, page, err)?
+            } else {
+                ptr::null()
+            };
+        }
+        Ok(())
+    }
+}
+pub(crate) unsafe fn seg_nfields_rs(
+    seg: &mut CSiftSegment,
+    err: *mut SiftErrBuf,
+) -> Result<c_int, SiftStatus> {
+    unsafe {
+        if seg.fmt < crate::seg_abi::SIFT_SEGFMT_FIELDDL {
+            return Ok(0);
+        }
+        let dm = docmap_rs(seg, err)?;
+        let ft = (*dm).ft;
+        Ok(if ft.is_null() {
+            0
+        } else {
+            (*ft).nfields as c_int
+        })
+    }
+}
+pub(crate) unsafe fn seg_field_sums_rs(
+    seg: &mut CSiftSegment,
+    sum_dl: *mut u64,
+    err: *mut SiftErrBuf,
+) -> Result<(), SiftStatus> {
+    unsafe {
+        let dm = docmap_rs(seg, err)?;
+        let ft = &*(*dm).ft;
+        ptr::copy_nonoverlapping(ft.sum_dl.as_ptr(), sum_dl, ft.nfields as usize);
+        Ok(())
+    }
+}

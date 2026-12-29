@@ -474,31 +474,12 @@ SiftStatus sift_pg_maint_result_row(void *p_0, void *p_1, void *p_2, uint64 *u_0
 		(*u_0) = (uint64) sift_result_row(fc, p_1, p_2);
 	); }
 SiftStatus sift_pg_maint_may_inspect_rel(uint64 *u_0, uint64 u_1, uint64 u_2, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (sift_may_inspect_rel((Oid) u_1) && (u_2 == 0 || SearchSysCacheExists1(RELOID, ObjectIdGetDatum((Oid) u_1))))); }
-SiftStatus sift_pg_maint_unpack_sql_state(int64 i_1, uint64 *u_0, SiftErrBuf *err) { SIFT_LEAF_TRY((*u_0) = (uintptr_t) unpack_sql_state((int) i_1)); }
-uint64 sift_pg_maint_read_max_wal_senders(void) { return (uint64) (int64) max_wal_senders; }
 uint64 sift_pg_maint_read_sync_rep_requested(void) { return (uint64) SyncRepRequested(); }
 uint64 sift_pg_maint_read_xlog_standby_info_active(void) { return (uint64) XLogStandbyInfoActive(); }
-const char * sift_pg_maint_read_data_directory(void) { return DataDir; }
-uint64 sift_pg_maint_read_config_reload_pending(void) { return (uint64) ConfigReloadPending; }
-uint64 sift_pg_maint_read_proc_exit_inprogress(void) { return (uint64) proc_exit_inprogress; }
-uint64 sift_pg_maint_read_my_beentry(void) { return (uint64) (MyBEEntry != NULL); }
-uint64 sift_pg_maint_read_my_proc(void) { return (uint64) (MyProc != NULL); }
-uint64 sift_pg_maint_read_max_backends(void) { return (uint64) (int64) MaxBackends; }
-uint64 sift_pg_maint_read_async_maintenance(void) { return (uint64) sift_async_maintenance; }
-uint64 sift_pg_maint_read_maintenance_naptime(void) { return (uint64) (int64) sift_maintenance_naptime; }
-uint64 sift_pg_maint_read_maintenance_cost_delay(void) { return (uint64) (int64) sift_maintenance_cost_delay; }
-uint64 sift_pg_maint_read_maintenance_wal_rate(void) { return (uint64) (int64) sift_maintenance_wal_rate; }
-uint64 sift_pg_maint_read_standby_conflicts(void) { return (uint64) sift_standby_conflicts; }
-uint64 sift_pg_maint_read_vacuum_rewrite_limit(void) { return (uint64) (int64) sift_vacuum_rewrite_limit; }
 uint64 sift_pg_maint_read_limit_or(void) { return (uint64) sift_limit_or(maint_backoff_ms, 3600000); }
 uint64 sift_pg_maint_read_limit(void) { return (uint64) sift_limit(maint_workers, SIFT_MAINT_MAX_WORKERS); }
-const SiftMaintHost * sift_pg_maint_read_server_host(void) { return &sift_maint_server_host; }
-uint64 sift_pg_maint_read_max_derived_workers(void) { return (uint64) sift_max_derived_workers; }
 const char * sift_pg_maint_read_bgw_extra(void) { return MyBgworkerEntry ? MyBgworkerEntry->bgw_extra : NULL; }
 uint64 sift_pg_maint_read_blcksz(void) { return (uint64) (BLCKSZ + SizeOfXLogRecord + MaxSizeOfXLogRecordBlockHeader); }
-uint64 sift_pg_maint_read_get_xlog_insert_rec_ptr(void) { return (uint64) GetXLogInsertRecPtr(); }
-uint64 sift_pg_maint_read_get_top_transaction_id(void) { return (uint64) GetTopTransactionId(); }
-const char * sift_pg_maint_read_get_background_worker_type_by_pid(int p0) { return GetBackgroundWorkerTypeByPid(p0); }
 uint64 sift_pg_maint_read_relation_needs_wal(const void *p0) {
 	Relation	relation = (Relation) p0;
 	return (uint64) RelationNeedsWAL(relation);
@@ -528,14 +509,6 @@ uint64 sift_pg_maint_read_sched_setscheduler(void) {
 	errno = 0;
 	int			prio = getpriority(PRIO_PROCESS, 0);
 	(void) setpriority(PRIO_PROCESS, 0, (prio != -1 || errno == 0) ? Min(19, prio + 10) : 10);
-	return 1;
-}
-uint64 sift_pg_maint_read_proc_exit(int p0) {
-	proc_exit(p0);
-	return 1;
-}
-uint64 sift_pg_maint_read_reset_latch(void) {
-	ResetLatch(MyLatch);
 	return 1;
 }
 uint64 sift_pg_maint_read_pgstat_begin_read_activity(int p0, const void *p1) {

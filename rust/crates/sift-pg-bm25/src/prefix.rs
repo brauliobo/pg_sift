@@ -6,15 +6,14 @@ use super::host::{
     check_interrupts, pg_check_stack, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete,
     pg_mcxt_reset, set_err,
 };
-use super::liveness::sift_rs_r3_seg_key_live;
+use super::liveness::seg_key_live_rs;
 use super::seg_abi::{
     CSiftDocChunk, CSiftScoreRef, CSiftSegment, SIFT_BLK_PAGES, SIFT_FIELD_BASE, SIFT_KERN_PAD,
     SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_TERM_INLINE, seg_cur_next, seg_cur_seek, seg_post_group_tf,
     seg_post_open, seg_sr_release, seg_sr_unlock, sift_field_term, sift_key_block,
 };
 use super::segment::{
-    seg_block_field_dl_rs, seg_corrupt, seg_docs_rs, seg_page_rs, seg_sb_dirty_rs,
-    sift_rs_r3_seg_nfields,
+    seg_block_field_dl_rs, seg_corrupt, seg_docs_rs, seg_nfields_rs, seg_page_rs, seg_sb_dirty_rs,
 };
 use crate::SiftTermInfo;
 use crate::c::{
@@ -425,14 +424,7 @@ fn union_emit(u: &mut UnionCtx, gid: u32) -> Result<(), SiftStatus> {
         if seg_sb_dirty_rs(&mut *u.seg, gid, u.err)? {
             let mut k = 0usize;
             for i in 0..u.keys.len() {
-                let mut live = false;
-                status_ok(sift_rs_r3_seg_key_live(
-                    &mut *u.seg,
-                    u.keys[i],
-                    &raw mut live,
-                    u.err,
-                ))?;
-                if live {
+                if seg_key_live_rs(&mut *u.seg, u.keys[i], u.err)? {
                     u.keys[k] = u.keys[i];
                     u.mtf[k] = u.mtf[i];
                     k += 1;
@@ -652,12 +644,13 @@ pub unsafe fn sift_rs_r3_prefix_union_build(
             (&raw mut hi).cast(),
             &raw mut hilen,
         );
-        let mut nfields = 0;
-        let st = sift_rs_r3_seg_nfields(seg, &raw mut nfields, err);
-        if st != SiftStatus::Ok {
-            pg_mcxt_delete(cx);
-            return st;
-        }
+        let nfields = match seg_nfields_rs(&mut *seg, err) {
+            Ok(v) => v,
+            Err(st) => {
+                pg_mcxt_delete(cx);
+                return st;
+            }
+        };
         let field = if lolen > 0 && sift_field_term(*lo, nfields.max(0) as usize) {
             c_int::from(*lo - SIFT_FIELD_BASE) + 1
         } else {

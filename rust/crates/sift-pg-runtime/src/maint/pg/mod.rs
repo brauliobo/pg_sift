@@ -37,7 +37,6 @@ pg_request!(IndexOut, sift_pg_maint_index_out, in arg0: *mut u8, out value0: u64
 pg_request!(IsIndex, sift_pg_maint_is_index, in arg0: *mut u8, in arg1: *mut u8, out value0: u64);
 pg_request!(LockPage, sift_pg_maint_lock_page, in arg0: *mut u8, in number1: i64, in value0: u64, out value1: u64);
 pg_request!(LogMaint, sift_pg_maint_log_maint, in arg0: *mut u8, in arg1: *mut core::ffi::c_char, in number1: i64, in number2: i64, in value0: u64, in value1: u64, in value2: u64);
-pg_request!(LogStall, sift_pg_maint_log_stall, in arg0: *mut u8, in number1: i64);
 pg_request!(MaintBufferAboveShrink, sift_pg_maint_maint_buffer_above_shrink, in arg0: *mut u8, in arg2: *mut u8, in number1: i64, out value1: u64);
 pg_request!(MaintRescanDatabase, sift_pg_maint_maint_rescan_database, in arg0: *mut u8);
 pg_request!(MaintRun, sift_pg_maint_maint_run, in arg0: *mut u8, in arg1: *mut u8, out number1: i64, in value1: u64);
@@ -45,8 +44,6 @@ pg_request!(MaintSpaceBudget, sift_pg_maint_maint_space_budget, in arg2: *mut u8
 pg_request!(MaintStepFailed, sift_pg_maint_maint_step_failed, in arg0: *mut u8, in arg1: *mut u8, in number1: i64);
 pg_request!(MaintWakeHere, sift_pg_maint_maint_wake_here, in arg0: *mut u8, in number1: i64, in value1: u64, in value2: u64, in value3: u64, in value4: u64);
 pg_request!(MayInspectRel, sift_pg_maint_may_inspect_rel, out value0: u64, in value1: u64, in value2: u64);
-pg_request!(MemAllocsetCreate, sift_pg_maint_mem_allocset_create, in arg0: *mut u8, out arg1: *mut u8, in arg2: *mut u8, in number1: i64);
-pg_request!(MemBudgetBytes, sift_pg_maint_mem_budget_bytes, in number1: i64, in number2: i64, out value0: u64);
 pg_request!(MemInitSub, sift_pg_maint_mem_init_sub, in arg0: *mut u8, in arg1: *mut u8);
 pg_request!(MergeLocked, sift_pg_maint_merge_locked, in arg0: *mut u8, in arg1: *mut u8, out value1: u64, in value2: u64);
 pg_request!(MergeNext, sift_pg_maint_merge_next, in arg0: *mut u8, in arg1: *mut u8, in number2: i64, out value0: u64, in value1: u64, out value2: u64);
@@ -60,7 +57,6 @@ pg_request!(ProgressBegin, sift_pg_maint_progress_begin, in arg0: *mut u8, in ar
 pg_request!(PromoteNext, sift_pg_maint_promote_next, in arg0: *mut u8, in arg1: *mut u8, out value0: u64, out value1: u64);
 pg_request!(PushActiveSnapshot, sift_pg_maint_push_active_snapshot);
 pg_request!(QuarantineRun, sift_pg_maint_quarantine_run, in arg0: *mut u8, in arg1: *mut u8, in number1: i64, out value1: u64);
-pg_request!(Recycle, sift_pg_maint_recycle, in arg2: *mut u8);
 pg_request!(RefusePartitionedIndex, sift_pg_maint_refuse_partitioned_index, in arg0: *mut u8, in value0: u64);
 pg_request!(RelMissing, sift_pg_maint_rel_missing, out arg0: *mut u8, in number1: i64, in number2: i64, in value0: u64, in value1: u64, out value2: u64);
 pg_request!(RelMustExist, sift_pg_maint_rel_must_exist, out value1: u64, in value2: u64);
@@ -82,8 +78,6 @@ pg_request!(
 pg_request!(ShmRegisterBeforeExit, sift_pg_maint_shm_register_before_exit, in number1: i64);
 pg_request!(SiftDamageOtherData, sift_pg_maint_sift_damage_other_data, in arg0: *mut core::ffi::c_char, in arg1: *mut core::ffi::c_char, in number1: i64, in number2: i64, in value0: u64, in value1: u64, in value2: u64, in value3: u64, in value4: u64);
 pg_request!(SiftTestGate, sift_pg_maint_sift_test_gate, in arg0: *mut u8, in arg2: *mut u8);
-pg_request!(SiftWorkerStep, sift_pg_maint_sift_worker_step, in arg0: *mut u8, in number1: i64, out value1: u64, in value2: u64, in value3: u64);
-pg_request!(StoreImmutableExtents, sift_pg_maint_store_immutable_extents, in arg0: *mut u8, in arg1: *mut u8, out number1: i64, out value0: u64);
 pg_request!(Strcmp, sift_pg_maint_strcmp, out value1: u64);
 pg_request!(Switched, sift_pg_maint_switched, in arg0: *mut u8, in arg1: *mut u8);
 pg_request!(Switching, sift_pg_maint_switching, in arg0: *mut u8, in arg1: *mut u8, in arg2: *mut u8, in number1: i64);
@@ -93,7 +87,6 @@ pg_request!(TestPhaseWait, sift_pg_maint_test_phase_wait, in value1: u64);
 pg_request!(TestWait, sift_pg_maint_test_wait);
 pg_request!(TuplestorePutvalues, sift_pg_maint_tuplestore_putvalues, in arg0: *mut u8, in arg1: *mut u8, in arg2: *mut u8);
 pg_request!(U64FromFullTransactionId, sift_pg_maint_u64from_full_transaction_id, out value0: u64);
-pg_request!(UnpackSqlState, sift_pg_maint_unpack_sql_state, in number1: i64, out value0: u64);
 pg_request!(VacUpdateRelstats, sift_pg_maint_vac_update_relstats, in arg0: *mut u8, in arg1: *mut u8, in value1: u64);
 pg_request!(VacuumDone, sift_pg_maint_vacuum_done, in arg0: *mut u8, in arg2: *mut u8);
 pg_request!(VacuumLog, sift_pg_maint_vacuum_log, in arg0: *mut u8, in arg1: *mut u8, in arg2: *mut u8, in value1: u64);
@@ -101,7 +94,5 @@ pg_request!(VacuumOwes, sift_pg_maint_vacuum_owes, in arg0: *mut u8, in arg1: *m
 pg_request!(VacuumSeal, sift_pg_maint_vacuum_seal, in arg0: *mut u8, in arg2: *mut u8);
 pg_request!(VacuumTruncate, sift_pg_maint_vacuum_truncate, in arg0: *mut u8, in arg2: *mut u8, out value1: u64);
 pg_request!(WaitEvent, sift_pg_maint_wait_event, in number1: i64, in value0: u64, out value1: u64);
-pg_request!(WorkerNap, sift_pg_maint_worker_nap, in number1: i64);
-pg_request!(WorkerOk, sift_pg_maint_worker_ok, in arg0: *mut u8, in number1: i64, in number2: i64);
 pg_request!(WorkerRegister, sift_pg_maint_worker_register, in arg0: *mut core::ffi::c_char, in arg1: *mut u8, in number1: i64, out value0: u64);
 pg_request!(XactCallback, sift_pg_maint_xact_callback, in number1: i64);

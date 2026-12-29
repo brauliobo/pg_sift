@@ -1,11 +1,10 @@
-use crate::query_api::{check_r3, checked_call};
+use crate::query_api::{check_r3, checked_call, checked_res};
 use crate::seg_abi::{
     CDocMap, CSiftAttrBlock, CSiftAttrSrc, CSiftDocChunk, CSiftScoreRef, CSiftSegment,
 };
 use crate::segment::{
-    sift_rs_r3_docmap, sift_rs_r3_indexed, sift_rs_r3_loaded, sift_rs_r3_seg_attr_ncols,
-    sift_rs_r3_seg_block_attr, sift_rs_r3_seg_docs_next, sift_rs_r3_seg_open, sift_rs_r3_seg_page,
-    sift_rs_r3_seg_sb_dirty,
+    docmap_rs, indexed_rs, loaded_rs, seg_docs_next_rs, seg_page_rs, seg_sb_dirty_rs,
+    sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr, sift_rs_r3_seg_open,
 };
 use crate::writer::{
     CSiftSegmentWriter, sift_rs_r3_segw_add_docs_attrs, sift_rs_r3_segw_adopt_fst,
@@ -202,38 +201,28 @@ pub unsafe fn sift_seg_open_once(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn docmap(seg: *mut CSiftSegment) -> *mut CDocMap {
-    let mut dm = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_docmap(&mut *seg, &mut dm, eb)) };
-    dm
+    checked_res(|eb| unsafe { docmap_rs(&mut *seg, eb) })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loaded(seg: *mut CSiftSegment, dc: *const CSiftDocChunk) -> *mut CDocMap {
-    let mut dm = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_loaded(&mut *seg, &*dc, &mut dm, eb)) };
-    dm
+    checked_res(|eb| unsafe { loaded_rs(&mut *seg, &*dc, eb) })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn indexed(seg: *mut CSiftSegment, dc: *const CSiftDocChunk) -> *mut CDocMap {
-    let mut dm = ptr::null_mut();
-    unsafe { checked_call(|eb| sift_rs_r3_indexed(seg, &*dc, &mut dm, eb)) };
-    dm
+    checked_res(|eb| unsafe { indexed_rs(&mut *seg, &*dc, eb) })
 }
 pub unsafe extern "C" fn sift_seg_docs_next(
     seg: *mut CSiftSegment,
     sb: u32,
     dc: *mut CSiftDocChunk,
 ) -> bool {
-    let mut ok = false;
-    unsafe { checked_call(|eb| sift_rs_r3_seg_docs_next(seg, sb, dc, &mut ok, eb)) };
-    ok
+    checked_res(|eb| unsafe { seg_docs_next_rs(&mut *seg, sb, &mut *dc, eb) })
 }
 pub unsafe fn sift_seg_docs(seg: *mut CSiftSegment, sb: u32, dc: &mut CSiftDocChunk) -> bool {
     unsafe { sift_seg_docs_next(seg, sb, dc) && (*dc).sb == sb }
 }
 pub unsafe extern "C" fn sift_seg_sb_dirty(seg: *mut CSiftSegment, sb: u32) -> bool {
-    let mut ok = false;
-    unsafe { checked_call(|eb| sift_rs_r3_seg_sb_dirty(&mut *seg, sb, &mut ok, eb)) };
-    ok
+    checked_res(|eb| unsafe { seg_sb_dirty_rs(&mut *seg, sb, eb) })
 }
 pub unsafe extern "C" fn sift_seg_page(
     seg: *mut CSiftSegment,
@@ -242,9 +231,7 @@ pub unsafe extern "C" fn sift_seg_page(
     present: *mut u64,
     dl: *mut *const u16,
 ) -> bool {
-    let mut ok = false;
-    unsafe { checked_call(|eb| sift_rs_r3_seg_page(seg, dc, page, present, dl, &mut ok, eb)) };
-    ok
+    checked_res(|eb| unsafe { seg_page_rs(&mut *seg, &*dc, page as usize, present, dl, eb) })
 }
 pub unsafe fn sift_seg_attr_ncols(seg: *mut CSiftSegment) -> c_int {
     let mut n: c_int = 0;

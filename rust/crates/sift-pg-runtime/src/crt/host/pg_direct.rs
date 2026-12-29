@@ -47,19 +47,11 @@ unsafe fn is_mvcc_snap(snap: *const HostSnap) -> bool {
     unsafe { snap.byte_add(layout.snap_type).cast::<i32>().read() == layout.snapshot_mvcc }
 }
 
-macro_rules! pg_try_extern_fn {
-    ($($name:ident($($arg:ident: $ty:ty),*) => $body:expr;)*) => {
-        $(#[inline] pub(super) unsafe extern "C" fn $name($($arg: $ty,)* err: *mut SiftErrBuf) -> SiftStatus {
-            unsafe { try_pg_err(err, || { $body; }) }
-        })*
-    };
-}
-
-pg_try_extern_fn! {
-    sift_crt_pg_create_allocset(p0: *mut HostMemCtx, p1: *mut c_char, out_ret: *mut u64) => *out_ret = server::AllocSetContextCreateInternal(or_cur(p0), p1, SIFT_MEM_INIT_BLOCK, SIFT_MEM_INIT_BLOCK, SIFT_MEM_MAX_BLOCK as usize).addr() as u64;
-    sift_crt_pg_create_cache_child(p0: *mut HostMemCtx, p1: *mut c_char, out_ret: *mut u64) => *out_ret = server::AllocSetContextCreateInternal(p0, p1, ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, CACHE_BLOCK_MAX).addr() as u64;
-    sift_crt_pg_try_index(u0: u64, i1: i64, out_ret: *mut u64) => *out_ret = server::try_index_open(u0 as u32, i1 as c_int).addr() as u64;
-    sift_crt_pg_try_relation(u0: u64, i1: i64, out_ret: *mut u64) => {
+sift_pg_base::pg_try_status_fns! {
+    pub(super) sift_crt_pg_create_allocset(p0: *mut HostMemCtx, p1: *mut c_char, out_ret: *mut u64) => *out_ret = server::AllocSetContextCreateInternal(or_cur(p0), p1, SIFT_MEM_INIT_BLOCK, SIFT_MEM_INIT_BLOCK, SIFT_MEM_MAX_BLOCK as usize).addr() as u64;
+    pub(super) sift_crt_pg_create_cache_child(p0: *mut HostMemCtx, p1: *mut c_char, out_ret: *mut u64) => *out_ret = server::AllocSetContextCreateInternal(p0, p1, ALLOCSET_SMALL_MINSIZE, ALLOCSET_SMALL_INITSIZE, CACHE_BLOCK_MAX).addr() as u64;
+    pub(super) sift_crt_pg_try_index(u0: u64, i1: i64, out_ret: *mut u64) => *out_ret = server::try_index_open(u0 as u32, i1 as c_int).addr() as u64;
+    pub(super) sift_crt_pg_try_relation(u0: u64, i1: i64, out_ret: *mut u64) => {
         let mut rel = externs::try_relation_open(u0 as u32, i1 as c_int);
         if !rel.is_null() {
             let r = rel.cast::<sys::RelationData>();
@@ -70,9 +62,6 @@ pg_try_extern_fn! {
         }
         *out_ret = rel.addr() as u64;
     };
-}
-
-sift_pg_base::pg_try_status_fns! {
     pub(super) sift_crt_pg_alloc(p0: *mut HostMemCtx, u0: u64, out_ret: *mut u64) => *out_ret = server::MemoryContextAlloc(or_cur(p0), u0 as usize).addr() as u64;
     pub(super) sift_crt_pg_alloc_zero(p0: *mut HostMemCtx, u0: u64, out_ret: *mut u64) => *out_ret = server::MemoryContextAllocZero(or_cur(p0), u0 as usize).addr() as u64;
     pub(super) sift_crt_pg_alloc_aligned(p0: *mut HostMemCtx, u0: u64, u1: u64, u2: u64, out_ret: *mut u64) => *out_ret = server::MemoryContextAllocAligned(or_cur(p0), u0 as usize, u1 as usize, u2 as c_int).addr() as u64;

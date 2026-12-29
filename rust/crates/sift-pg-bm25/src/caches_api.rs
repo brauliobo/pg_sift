@@ -6,7 +6,7 @@ use crate::deadkeys::{
 };
 use crate::fielddl_api::sift_seg_field_avgdl_ref;
 use crate::host::{pg_alloc, pg_mcxt_create, pg_mcxt_current, pg_mcxt_delete, pg_pfree};
-use crate::liveness::{sift_rs_r3_seg_live_docs, sift_rs_r3_seg_page_mask_live};
+use crate::liveness::{seg_page_mask_live_rs, sift_rs_r3_seg_live_docs};
 use crate::merge::{
     SiftMergePolicy, SiftMergeQueue, sift_rs_merge_immutables, sift_rs_merge_irreducible,
     sift_rs_merge_pick_plan, sift_rs_merge_replace,
@@ -14,8 +14,7 @@ use crate::merge::{
 use crate::query_api::check_r3;
 use crate::seg_abi::{CSiftDocChunk, CSiftSegment, SIFT_SEG_DIRTY};
 use crate::segment::{
-    sift_rs_r3_seg_block_dl, sift_rs_r3_seg_block_field_dl, sift_rs_r3_seg_nfields,
-    sift_rs_r3_seg_open, sift_seg_close,
+    seg_block_dl_rs, seg_block_field_dl_rs, seg_nfields_rs, sift_rs_r3_seg_open, sift_seg_close,
 };
 use crate::{SiftBm25, SiftSegEntry};
 use core::ffi::{c_int, c_void};
@@ -387,16 +386,16 @@ pub(crate) unsafe fn deadkeys_live_block_status(
                 has |= w;
             }
             if has != 0 && (*dc).dirty {
-                let mut live_cnt: c_int = 0;
-                crate::try_status!(sift_rs_r3_seg_page_mask_live(
-                    seg,
+                has = match seg_page_mask_live_rs(
+                    &mut *seg,
                     &*dc,
-                    b * (SIFT_BLK_PAGES as i32) + (pg as i32),
+                    (b as usize) * SIFT_BLK_PAGES + pg,
                     row.as_mut_ptr(),
-                    &mut live_cnt,
                     eb,
-                ));
-                has = live_cnt as u64;
+                ) {
+                    Ok(v) => v as u64,
+                    Err(st) => return st,
+                };
             }
             if has != 0 {
                 pages |= 1u32 << pg;
@@ -443,30 +442,31 @@ pub(crate) unsafe fn deadkeys_tighten_bound_status(
             c1: 0.0,
         };
         let mut dl: [*const u16; SIFT_BLK_PAGES] = [ptr::null(); SIFT_BLK_PAGES];
-        let mut nf: c_int = 0;
-        if field != 0 {
-            crate::try_status!(sift_rs_r3_seg_nfields(seg, &mut nf, eb));
-        }
+        let nf = if field != 0 {
+            match seg_nfields_rs(&mut *seg, eb) {
+                Ok(v) => v,
+                Err(st) => return st,
+            }
+        } else {
+            0
+        };
         if field != 0 && nf >= c_int::from(field) {
             r.avgdl = sift_seg_field_avgdl_ref(seg, c_int::from(field) - 1);
-            crate::try_status!(sift_rs_r3_seg_block_field_dl(
-                seg,
+            if let Err(st) = seg_block_field_dl_rs(
+                &mut *seg,
                 &*dc,
-                b,
+                b as usize,
                 live_pages,
-                c_int::from(field) - 1,
+                (c_int::from(field) - 1) as usize,
                 dl.as_mut_ptr(),
                 eb,
-            ));
-        } else {
-            crate::try_status!(sift_rs_r3_seg_block_dl(
-                seg,
-                &*dc,
-                b,
-                live_pages,
-                dl.as_mut_ptr(),
-                eb
-            ));
+            ) {
+                return st;
+            }
+        } else if let Err(st) =
+            seg_block_dl_rs(&mut *seg, &*dc, b as usize, live_pages, dl.as_mut_ptr(), eb)
+        {
+            return st;
         }
         if r.avgdl <= 0.0 {
             r.avgdl = 1.0;

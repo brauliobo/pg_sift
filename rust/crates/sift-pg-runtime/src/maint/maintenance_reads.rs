@@ -24,6 +24,44 @@ safe_reads! {
     transaction_aborted(p0: u32) -> u64 => u64::from(p0 != 0 && externs::TransactionIdDidAbort(p0));
     kill(p0: i32) -> u64 => { externs::kill(p0 as c_int, 15); 1 };
     shm_my_procno() -> u64 => externs::MyProcNumber as i64 as u64;
+    max_wal_senders() -> u64 => raw::max_wal_senders as i64 as u64;
+    data_directory() -> *const c_char => raw::DataDir;
+    config_reload_pending() -> u64 => u64::from(core::ptr::read_volatile(&raw const raw::ConfigReloadPending) != 0);
+    proc_exit_inprogress() -> u64 => u64::from(sift_pg_agg_exec::abi::pg_sys::proc_exit_inprogress);
+    my_beentry() -> u64 => u64::from(!raw::MyBEEntry.is_null());
+    my_proc() -> u64 => u64::from(!sift_pg_agg_exec::abi::pg_sys::MyProc.is_null());
+    max_backends() -> u64 => raw::MaxBackends as i64 as u64;
+    async_maintenance() -> u64 => u64::from(crate::crt::host::pg_syms::sift_async_maintenance);
+    maintenance_naptime() -> u64 => crate::crt::entry::sift_maintenance_naptime as i64 as u64;
+    maintenance_cost_delay() -> u64 => crate::crt::entry::sift_maintenance_cost_delay as i64 as u64;
+    maintenance_wal_rate() -> u64 => crate::crt::entry::sift_maintenance_wal_rate as i64 as u64;
+    standby_conflicts() -> u64 => u64::from(crate::crt::entry::sift_standby_conflicts);
+    vacuum_rewrite_limit() -> u64 => crate::crt::entry::sift_vacuum_rewrite_limit as i64 as u64;
+    max_derived_workers() -> u64 => crate::crt::entry::sift_max_derived_workers as i64 as u64;
+    get_xlog_insert_rec_ptr() -> u64 => raw::GetXLogInsertRecPtr();
+    get_top_transaction_id() -> u64 => u64::from(raw::GetTopTransactionId());
+    get_background_worker_type_by_pid(p0: i32) -> *const c_char => raw::GetBackgroundWorkerTypeByPid(p0);
+    proc_exit(p0: i32) -> u64 => { raw::proc_exit(p0); 1 };
+    reset_latch() -> u64 => { sift_pg_agg_exec::abi::pg_sys::ResetLatch(sift_pg_agg_exec::abi::pg_sys::MyLatch); 1 };
+}
+#[inline]
+pub(super) fn server_host() -> *const types::CMaintHost {
+    &raw const raw::sift_maint_server_host
+}
+mod raw {
+    use super::*;
+    unsafe extern "C" {
+        pub(super) static max_wal_senders: c_int;
+        pub(super) static DataDir: *const c_char;
+        pub(super) static ConfigReloadPending: c_int;
+        pub(super) static MyBEEntry: *mut u8;
+        pub(super) static MaxBackends: c_int;
+        pub(super) static sift_maint_server_host: types::CMaintHost;
+        pub(super) fn GetXLogInsertRecPtr() -> u64;
+        pub(super) fn GetTopTransactionId() -> u32;
+        pub(super) fn GetBackgroundWorkerTypeByPid(pid: c_int) -> *const c_char;
+        pub(super) fn proc_exit(code: c_int);
+    }
 }
 macro_rules! generic_reads {
     ($($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $body:expr;)*) => {
@@ -50,58 +88,22 @@ unsafe extern "C" {
     pub(super) safe fn recovery_in_progress() -> bool;
     #[link_name = "IsInParallelMode"]
     pub(super) safe fn is_in_parallel_mode() -> bool;
-    #[link_name = "sift_pg_maint_read_max_wal_senders"]
-    pub(super) safe fn max_wal_senders() -> u64;
     #[link_name = "sift_pg_maint_read_sync_rep_requested"]
     pub(super) safe fn sync_rep_requested() -> u64;
     #[link_name = "sift_pg_maint_read_xlog_standby_info_active"]
     pub(super) safe fn xlog_standby_info_active() -> u64;
-    #[link_name = "sift_pg_maint_read_data_directory"]
-    pub(super) safe fn data_directory() -> *const core::ffi::c_char;
-    #[link_name = "sift_pg_maint_read_config_reload_pending"]
-    pub(super) safe fn config_reload_pending() -> u64;
-    #[link_name = "sift_pg_maint_read_proc_exit_inprogress"]
-    pub(super) safe fn proc_exit_inprogress() -> u64;
-    #[link_name = "sift_pg_maint_read_my_beentry"]
-    pub(super) safe fn my_beentry() -> u64;
-    #[link_name = "sift_pg_maint_read_my_proc"]
-    pub(super) safe fn my_proc() -> u64;
-    #[link_name = "sift_pg_maint_read_max_backends"]
-    pub(super) safe fn max_backends() -> u64;
     #[link_name = "GetCurrentSubTransactionId"]
     pub(super) safe fn get_current_sub_transaction_id() -> u32;
     #[link_name = "GetTopTransactionIdIfAny"]
     pub(super) safe fn get_top_transaction_id_if_any() -> u32;
-    #[link_name = "sift_pg_maint_read_async_maintenance"]
-    pub(super) safe fn async_maintenance() -> u64;
-    #[link_name = "sift_pg_maint_read_maintenance_naptime"]
-    pub(super) safe fn maintenance_naptime() -> u64;
-    #[link_name = "sift_pg_maint_read_maintenance_cost_delay"]
-    pub(super) safe fn maintenance_cost_delay() -> u64;
-    #[link_name = "sift_pg_maint_read_maintenance_wal_rate"]
-    pub(super) safe fn maintenance_wal_rate() -> u64;
-    #[link_name = "sift_pg_maint_read_standby_conflicts"]
-    pub(super) safe fn standby_conflicts() -> u64;
-    #[link_name = "sift_pg_maint_read_vacuum_rewrite_limit"]
-    pub(super) safe fn vacuum_rewrite_limit() -> u64;
     #[link_name = "sift_pg_maint_read_limit_or"]
     pub(super) safe fn limit_or() -> u64;
     #[link_name = "sift_pg_maint_read_limit"]
     pub(super) safe fn limit() -> u64;
-    #[link_name = "sift_pg_maint_read_server_host"]
-    pub(super) safe fn server_host() -> *const types::CMaintHost;
-    #[link_name = "sift_pg_maint_read_max_derived_workers"]
-    pub(super) safe fn max_derived_workers() -> u64;
     #[link_name = "sift_pg_maint_read_bgw_extra"]
     pub(super) safe fn bgw_extra() -> *const core::ffi::c_char;
     #[link_name = "sift_pg_maint_read_blcksz"]
     pub(super) safe fn blcksz() -> u64;
-    #[link_name = "sift_pg_maint_read_get_xlog_insert_rec_ptr"]
-    pub(super) safe fn get_xlog_insert_rec_ptr() -> u64;
-    #[link_name = "sift_pg_maint_read_get_top_transaction_id"]
-    pub(super) safe fn get_top_transaction_id() -> u64;
-    #[link_name = "sift_pg_maint_read_get_background_worker_type_by_pid"]
-    pub(super) safe fn get_background_worker_type_by_pid(p0: i32) -> *const core::ffi::c_char;
     #[link_name = "sift_pg_maint_read_relation_needs_wal"]
     pub(super) fn relation_needs_wal(p0: *const c_void) -> u64;
     #[link_name = "sift_pg_maint_read_find_option"]
@@ -112,10 +114,6 @@ unsafe extern "C" {
     pub(super) safe fn sched_getaffinity() -> u64;
     #[link_name = "sift_pg_maint_read_sched_setscheduler"]
     pub(super) safe fn sched_setscheduler() -> u64;
-    #[link_name = "sift_pg_maint_read_proc_exit"]
-    pub(super) safe fn proc_exit(p0: i32) -> u64;
-    #[link_name = "sift_pg_maint_read_reset_latch"]
-    pub(super) safe fn reset_latch() -> u64;
     #[link_name = "sift_pg_maint_read_pgstat_begin_read_activity"]
     pub(super) fn pgstat_begin_read_activity(p0: i32, p1: *const c_void) -> u64;
     #[link_name = "sift_pg_maint_read_spin_lock_acquire"]

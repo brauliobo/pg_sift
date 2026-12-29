@@ -18,8 +18,8 @@ use crate::seg_abi::{
     SIFT_BLK_PAGES, SIFT_KERN_PAD, seg_sr_release,
 };
 use crate::segment::{
-    seg_block_field_dl_rs, sift_rs_r3_seg_attr_ncols, sift_rs_r3_seg_block_attr,
-    sift_rs_r3_seg_block_dl, sift_rs_r3_seg_nfields, sift_seg_attr_page_mask,
+    seg_block_dl_rs, seg_block_field_dl_rs, seg_nfields_rs, sift_rs_r3_seg_attr_ncols,
+    sift_rs_r3_seg_block_attr, sift_seg_attr_page_mask,
 };
 use crate::status::status_ok;
 use core::ffi::c_int;
@@ -398,14 +398,7 @@ pub(crate) unsafe fn score_block_rs(
             }
             return Ok(0);
         }
-        status_ok(sift_rs_r3_seg_block_dl(
-            seg,
-            dc,
-            b as i32,
-            want,
-            wk.dl.as_mut_ptr(),
-            err,
-        ))?;
+        seg_block_dl_rs(&mut *seg, dc, b, want, wk.dl.as_mut_ptr(), err)?;
         let mut any = false;
         for pg in 0..SIFT_BLK_PAGES {
             if wk.dl[pg].is_null() {
@@ -438,8 +431,7 @@ pub(crate) unsafe fn score_block_rs(
             &raw const p.bm,
         );
         if p.fmask != 0 {
-            let mut seg_nf = 0;
-            status_ok(sift_rs_r3_seg_nfields(seg, &raw mut seg_nf, err))?;
+            let seg_nf = seg_nfields_rs(&mut *seg, err)?;
             let kept = seg_nf > 0;
             for f in 0..(p.nfields as usize) {
                 if ((p.fmask >> f) & 1) == 0 {

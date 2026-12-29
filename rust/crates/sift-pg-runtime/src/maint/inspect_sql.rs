@@ -380,12 +380,11 @@ fn sql_maint_queue(fc: *mut c_void) -> Result<usize, SiftError> {
                 &mut idle,
                 &mut ended,
             );
-            let mut sa = pg::UnpackSqlState {
-                number1: i64::from(q.last_sqlstate as i32),
-                ..Default::default()
-            };
-            sa.execute()?;
-            let sqlst = sa.value0 as usize as *const c_char;
+            let sqlst = sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_agg_plan_cold::plan::quarantine::pg_entry::unpack_sql_state(
+                    q.last_sqlstate as i32,
+                )
+            })?;
             let v: [usize; 28] = [
                 q.pid as isize as usize,
                 q.rel as usize,
@@ -526,12 +525,12 @@ fn sql_maint_history(fc: *mut c_void) -> Result<usize, SiftError> {
             }
             nulls[18] = e.sqlstate == 0;
             if e.sqlstate != 0 {
-                let mut sa = pg::UnpackSqlState {
-                    number1: i64::from(e.sqlstate as i32),
-                    ..Default::default()
-                };
-                sa.execute()?;
-                v[18] = cstr_datum(sa.value0 as usize as *const c_char)?;
+                let sqlst = sift_pg_base::pg::pg_try_call(|| {
+                    sift_pg_agg_plan_cold::plan::quarantine::pg_entry::unpack_sql_state(
+                        e.sqlstate as i32,
+                    )
+                })?;
+                v[18] = cstr_datum(sqlst)?;
             }
             emit_row(1, fc, &v, &nulls)?;
         }

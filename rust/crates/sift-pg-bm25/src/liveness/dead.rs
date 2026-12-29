@@ -1,4 +1,4 @@
-use super::api::sift_rs_r3_seg_live_rank;
+use super::api::seg_live_rank_rs;
 use super::core::{
     SIFT_DEAD_RECOUNT_PCT, delete_bits2, delete_ranks, grp_row, live2_rows_rs, live2_rs,
     seg_page_live_rs,
@@ -315,12 +315,10 @@ pub unsafe fn sift_rs_r3_seg_delete_key(
                 dl: u64::from(*dl.add(off as usize)),
                 fdl: [0; 14],
             };
-            let mut nfields = 0;
-            crate::try_status!(crate::segment::sift_rs_r3_seg_nfields(
-                s,
-                &raw mut nfields,
-                err
-            ));
+            let nfields = match crate::segment::seg_nfields_rs(s, err) {
+                Ok(v) => v,
+                Err(st) => return st,
+            };
             for f in 0..(nfields as usize) {
                 dead.fdl[f] = u64::from(seg_doc_field_dl(
                     s,
@@ -338,9 +336,10 @@ pub unsafe fn sift_rs_r3_seg_delete_key(
             *out = true;
             return SiftStatus::Ok;
         }
-        let mut rank = -1i64;
-        let st = sift_rs_r3_seg_live_rank(s, key, &raw mut rank, err);
-        crate::try_status!(st);
+        let rank = match seg_live_rank_rs(s, key, err) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
         if rank < 0 {
             *out = false;
             return SiftStatus::Ok;
@@ -486,12 +485,7 @@ pub unsafe fn sift_rs_r3_seg_bulkdelete(
                     let first = ((*live2_rs(s, err)?).rstart
                         + size_of::<CSiftLive2RegionData>() as u64)
                         * 8;
-                    let mut nfields = 0;
-                    status_ok(crate::segment::sift_rs_r3_seg_nfields(
-                        s,
-                        &raw mut nfields,
-                        err,
-                    ))?;
+                    let nfields = crate::segment::seg_nfields_rs(s, err)?;
                     let mut k = 0usize;
                     for p in 0..SIFT_SB_PAGES {
                         if ((dc.pagemask[p / 64] >> (p % 64)) & 1) == 0 {

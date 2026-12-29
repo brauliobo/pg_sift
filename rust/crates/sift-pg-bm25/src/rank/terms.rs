@@ -9,7 +9,7 @@ use crate::rank_bounds::term_bound_find_rs;
 use crate::seg_abi::{
     CSiftSegment, SIFT_BLK_PAGES, SIFT_BLKS_PER_SB, SIFT_KERN_PAD, pc64, seg_post_group_tf,
 };
-use crate::segment::sift_rs_r3_seg_nfields;
+use crate::segment::seg_nfields_rs;
 use crate::status::status_ok;
 use core::ffi::c_int;
 use core::ptr;
@@ -227,8 +227,7 @@ pub(crate) unsafe fn block_terms_rs(
     let nl = p.nleaves as usize;
     unsafe {
         let seg = *p.seg.add(rs.s);
-        let mut seg_nf = 0;
-        status_ok(sift_rs_r3_seg_nfields(seg, &raw mut seg_nf, err))?;
+        let seg_nf = seg_nfields_rs(&mut *seg, err)?;
         for (i, ub_i) in ub.iter_mut().enumerate().take(nl) {
             *ub_i = 0.0;
             let l = &*p.leaves.add(i);

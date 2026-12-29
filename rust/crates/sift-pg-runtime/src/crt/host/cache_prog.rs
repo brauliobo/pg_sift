@@ -350,7 +350,11 @@ pub unsafe extern "C" fn sift_cache_create_context_in(
     parent: *mut HostMemCtx,
     name: *const c_char,
 ) -> *mut HostMemCtx {
-    unsafe { super::create_context(parent, name, pg::sift_crt_pg_create_cache_child) }
+    unsafe {
+        super::create_context(parent, name, |p, n, r, eb| {
+            pg::sift_crt_pg_create_cache_child(p, n, r, eb)
+        })
+    }
 }
 pub unsafe fn sift_cache_root_context() -> *mut HostMemCtx {
     unsafe {

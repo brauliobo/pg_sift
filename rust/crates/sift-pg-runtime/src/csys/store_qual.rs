@@ -71,12 +71,7 @@ fn table_value_exact(
     match typid {
         FLOAT4OID => Ok(!sift_qual_host_f4_is_nan(datum)),
         FLOAT8OID => Ok(!sift_qual_host_f8_is_nan(datum)),
-        NUMERICOID => {
-            let mut exact = false;
-            unsafe { sift_qual_host_numeric_exact(scale, datum, eq, &mut exact, err) }
-                .into_result()?;
-            Ok(exact)
-        }
+        NUMERICOID => unsafe { sift_qual_host_numeric_exact(scale, datum, eq, err) },
         TIMESTAMPOID | TIMESTAMPTZOID => Ok(table_time_exact(coltype, typid)),
         _ => Ok(true),
     }
@@ -89,8 +84,7 @@ pub(crate) unsafe fn sift_rs_store_table_operand_exact(
     err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
-        let mut typid = 0u32;
-        sift_qual_host_node_expr_type(operand, &mut typid, err).into_result()?;
+        let typid = sift_qual_host_node_expr_type(operand, err)?;
         let (mut is_const, mut is_null, mut ctype, mut datum) = (false, false, 0u32, 0usize);
         sift_qual_host_const_info(operand, &mut is_const, &mut is_null, &mut ctype, &mut datum);
         if is_const {
@@ -125,17 +119,11 @@ fn table_compare(
     err: &mut SiftErrBuf,
 ) -> Result<*mut sift_abi::PgNode, SiftStatus> {
     unsafe {
-        let (mut q, mut l, mut r, mut _opno) =
-            (ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), 0u32);
-        let mut nargs = 0;
-        sift_qual_host_copy_opexpr(op, &mut q, &mut l, &mut r, &mut _opno, &mut nargs, err)
-            .into_result()?;
+        let (q, mut l, mut r, _opno, nargs) = sift_qual_host_copy_opexpr(op, err)?;
         if nargs != 2 {
             return Ok(ptr::null_mut());
         }
-        let mut commuted = false;
-        sift_qual_host_commute_opexpr(q, &mut l, &mut r, &mut commuted, err).into_result()?;
-        if !commuted {
+        if !sift_qual_host_commute_opexpr(q, &mut l, &mut r, err)? {
             return Ok(ptr::null_mut());
         }
         let att = table_column(schema, l);
@@ -147,8 +135,7 @@ fn table_compare(
         if !is_const || is_null || !table_key_type(rtype) {
             return Ok(ptr::null_mut());
         }
-        let mut ltype = 0u32;
-        sift_qual_host_node_expr_type(l, &mut ltype, err).into_result()?;
+        let ltype = sift_qual_host_node_expr_type(l, err)?;
         if !(rtype == ltype || (table_const_type(rtype) && table_const_type(ltype))) {
             return Ok(ptr::null_mut());
         }
@@ -189,8 +176,7 @@ fn table_in_list(
         if !is_const || is_null {
             return Ok(ptr::null_mut());
         }
-        let mut ltype = 0u32;
-        sift_qual_host_node_expr_type(l, &mut ltype, err).into_result()?;
+        let ltype = sift_qual_host_node_expr_type(l, err)?;
         if !table_key_type(ltype) || sift_qual_host_elem_type(rtype) != ltype {
             return Ok(ptr::null_mut());
         }
@@ -199,10 +185,7 @@ fn table_in_list(
         if sift_qual_host_op_strategy(opno, info.opfamily) != BT_EQUAL_STRATEGY as i32 {
             return Ok(ptr::null_mut());
         }
-        let (mut el, mut nl) = (ptr::null_mut(), ptr::null_mut());
-        let mut n: c_int = 0;
-        sift_qual_host_deconstruct_datum_array(rdatum, ltype, &mut el, &mut nl, &mut n, err)
-            .into_result()?;
+        let (el, nl, n) = sift_qual_host_deconstruct_datum_array(rdatum, ltype, err)?;
         for (i, &is_elem_null) in sift_pg_base::guard::opt_slice(nl, n.max(0) as usize)
             .iter()
             .enumerate()
@@ -214,9 +197,7 @@ fn table_in_list(
                 }
             }
         }
-        let mut out = ptr::null_mut();
-        sift_qual_host_copy_saop_strip_lhs(sa, l, &mut out, err).into_result()?;
-        Ok(out)
+        sift_qual_host_copy_saop_strip_lhs(sa, l, err)
     }
 }
 fn table_null_test(
@@ -230,9 +211,7 @@ fn table_null_test(
         if argisrow || table_column(schema, arg) == 0 {
             return Ok(ptr::null_mut());
         }
-        let mut out = ptr::null_mut();
-        sift_qual_host_copy_nulltest_strip(nt, &mut out, err).into_result()?;
-        Ok(out)
+        sift_qual_host_copy_nulltest_strip(nt, err)
     }
 }
 pub(crate) unsafe fn sift_rs_store_table_qual(
@@ -246,8 +225,7 @@ pub(crate) unsafe fn sift_rs_store_table_qual(
         }
         match sift_qual_host_clause_kind(clause) {
             QUAL_KIND_VAR_OR_BOOL => {
-                let mut op = ptr::null_mut();
-                sift_qual_host_bool_qual(clause, &mut op, err).into_result()?;
+                let op = sift_qual_host_bool_qual(clause, err)?;
                 if op.is_null() {
                     return Ok(ptr::null_mut());
                 }

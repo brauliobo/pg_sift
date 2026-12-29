@@ -8,7 +8,7 @@ use crate::host::{check_interrupts, pg_alloc, pg_pfree};
 use crate::seg_abi::{
     CSiftScoreRef, SIFT_FIELD_BASE, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, SIFT_TERM_INLINE, seg_sr_release,
 };
-use crate::segment::sift_rs_r3_seg_nfields;
+use crate::segment::seg_nfields_rs;
 use crate::status::status_ok;
 use core::ffi::c_int;
 use core::{ptr, slice};
@@ -215,8 +215,7 @@ unsafe fn union_seg(
         eval_dir_k1_b((*p.st).dir, &raw mut rf.k1, &raw mut rf.b);
         rf.avgdl = (*(*seg).hdr).avgdl_ref;
         if l.field != 0 {
-            let mut nf = 0;
-            status_ok(sift_rs_r3_seg_nfields(seg, &raw mut nf, err))?;
+            let nf = seg_nfields_rs(&mut *seg, err)?;
             if nf >= c_int::from(l.field) {
                 let fref = eval_seg_field_avgdl_ref(seg, c_int::from(l.field - 1));
                 rf.avgdl_ref[usize::from(l.field - 1)] = fref;

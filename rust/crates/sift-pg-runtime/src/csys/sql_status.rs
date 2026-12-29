@@ -80,9 +80,7 @@ fn put_text_checked(
     s: *const c_char,
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let mut d = 0usize;
-    unsafe { sift_sql_host_text_datum(s, &mut d, err) }.into_result()?;
-    row.put(col, d);
+    row.put(col, unsafe { sift_sql_host_text_datum(s, err)? });
     Ok(())
 }
 fn row_begin(
@@ -105,22 +103,19 @@ fn fill_heap_bytes(
         if c.heap == c.relid {
             return Ok(());
         }
-        let (mut heap, mut busy) = (ptr::null_mut(), false);
-        sift_sql_host_try_open_listed(c.heap, &mut heap, &mut busy, err).into_result()?;
+        let (heap, _) = sift_sql_host_try_open_listed(c.heap, err)?;
         if heap.is_null() {
             return Ok(());
         }
-        let mut nblks = 0i64;
-        let st = sift_sql_host_rel_nblocks(heap, &mut nblks, err);
+        let nblks = sift_sql_host_rel_nblocks(heap, err);
         sift_sql_host_relation_close_share(heap);
-        st.into_result()?;
-        let heap_bytes = nblks * (BLCKSZ as i64);
+        let heap_bytes = nblks? * (BLCKSZ as i64);
         row.put(ST_HEAP_BYTES, heap_bytes as usize);
         if size > 0 {
-            let mut d = 0usize;
-            sift_sql_host_ratio_datum(heap_bytes.max(0) as u64, size as u64, &mut d, err)
-                .into_result()?;
-            row.put(ST_COMPRESSION_RATIO, d);
+            row.put(
+                ST_COMPRESSION_RATIO,
+                sift_sql_host_ratio_datum(heap_bytes.max(0) as u64, size as u64, err)?,
+            );
         }
         Ok(())
     }
@@ -140,18 +135,18 @@ fn fill_common(
             row.put(ST_DIRTY_ROWS, sp.buffered_rows as usize);
         }
         if sp.rows > 0 {
-            let mut d = 0usize;
-            sift_sql_host_percent_datum(sp.dead_rows.max(0) as u64, sp.rows as u64, &mut d, err)
-                .into_result()?;
-            row.put(ST_DEAD_PCT, d);
+            row.put(
+                ST_DEAD_PCT,
+                sift_sql_host_percent_datum(sp.dead_rows.max(0) as u64, sp.rows as u64, err)?,
+            );
         }
         row.put(ST_SIZE_BYTES, size as usize);
         fill_heap_bytes(row, c, size, err)?;
         if live > 0 {
-            let mut d = 0usize;
-            sift_sql_host_ratio_datum(size.max(0) as u64, live as u64, &mut d, err)
-                .into_result()?;
-            row.put(ST_B_PER_ROW, d);
+            row.put(
+                ST_B_PER_ROW,
+                sift_sql_host_ratio_datum(size.max(0) as u64, live as u64, err)?,
+            );
         }
         row.put(ST_FREE_BYTES, (sp.free_blocks * (BLCKSZ as i64)) as usize);
         row.put(
@@ -238,9 +233,7 @@ pub(crate) unsafe fn sift_rs_status_one(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let (c, row) = (cand, &mut *row);
-        let mut may = false;
-        sift_sql_host_may_inspect(c.heap, &mut may, err).into_result()?;
-        if !may {
+        if !sift_sql_host_may_inspect(c.heap, err)? {
             return Ok(false);
         }
         row_begin(row, c, err)?;
@@ -254,9 +247,10 @@ pub(crate) unsafe fn sift_rs_status_one(
             return Ok(true);
         }
         let derived = api_am_is_derived(c.am);
-        let (mut heap, mut base, mut busy) = (ptr::null_mut(), ptr::null_mut(), false);
+        let (mut heap, mut base) = (ptr::null_mut(), ptr::null_mut());
         if derived {
-            sift_sql_host_try_open_listed(c.heap, &mut heap, &mut busy, err).into_result()?;
+            let (h, busy) = sift_sql_host_try_open_listed(c.heap, err)?;
+            heap = h;
             if heap.is_null() {
                 if busy {
                     put_text_checked(row, ST_STATE, c"locked".as_ptr(), err)?;
@@ -264,23 +258,25 @@ pub(crate) unsafe fn sift_rs_status_one(
                 }
                 return Ok(false);
             }
-            let mut base_oid = 0u32;
-            if let Err(st) =
-                sift_sql_host_derived_base_oid(heap, c.relid, &mut base_oid, err).into_result()
-            {
-                sift_sql_host_relation_close_share(heap);
-                return Err(st);
-            }
-            if base_oid == c.heap {
-                base = heap;
-            } else if base_oid != 0 {
-                if let Err(st) =
-                    sift_sql_host_try_open_listed(base_oid, &mut base, &mut busy, err).into_result()
-                {
+            let base_oid = match sift_sql_host_derived_base_oid(heap, c.relid, err) {
+                Ok(oid) => oid,
+                Err(st) => {
                     sift_sql_host_relation_close_share(heap);
                     return Err(st);
                 }
-                if base.is_null() && busy {
+            };
+            if base_oid == c.heap {
+                base = heap;
+            } else if base_oid != 0 {
+                let (b, b_busy) = match sift_sql_host_try_open_listed(base_oid, err) {
+                    Ok(v) => v,
+                    Err(st) => {
+                        sift_sql_host_relation_close_share(heap);
+                        return Err(st);
+                    }
+                };
+                base = b;
+                if base.is_null() && b_busy {
                     sift_sql_host_relation_close_share(heap);
                     put_text_checked(row, ST_STATE, c"locked".as_ptr(), err)?;
                     return Ok(true);
@@ -291,13 +287,14 @@ pub(crate) unsafe fn sift_rs_status_one(
             am: c.am,
             ..CApiRel::default()
         };
-        let mut rel_busy = false;
-        if let Err(st) =
-            sift_sql_host_try_open_listed(c.relid, &mut r.rel, &mut rel_busy, err).into_result()
-        {
-            close_derived_rels(base, heap);
-            return Err(st);
-        }
+        let (rel, rel_busy) = match sift_sql_host_try_open_listed(c.relid, err) {
+            Ok(v) => v,
+            Err(st) => {
+                close_derived_rels(base, heap);
+                return Err(st);
+            }
+        };
+        r.rel = rel;
         if r.rel.is_null() {
             close_derived_rels(base, heap);
             if rel_busy {
@@ -307,21 +304,9 @@ pub(crate) unsafe fn sift_rs_status_one(
             return Ok(false);
         }
         let res: Result<(), SiftStatus> = (|| {
-            let (mut compat, mut index_quar, mut quar_reason) = (false, false, ptr::null());
-            let (mut inspect_note, mut is_scope_journal) = (ptr::null(), false);
-            sift_sql_host_status_peek_and_ops(
-                &mut r,
-                &mut compat,
-                &mut index_quar,
-                &mut quar_reason,
-                &mut inspect_note,
-                &mut is_scope_journal,
-                err,
-            )
-            .into_result()?;
-            let mut nblks = 0i64;
-            sift_sql_host_rel_nblocks(r.rel, &mut nblks, err).into_result()?;
-            let size = nblks * (BLCKSZ as i64);
+            let (compat, index_quar, quar_reason, inspect_note, is_scope_journal) =
+                sift_sql_host_status_peek_and_ops(&mut r, err)?;
+            let size = sift_sql_host_rel_nblocks(r.rel, err)? * (BLCKSZ as i64);
             let quarantined = (r.peek.status != SIFT_FMT_BAD
                 && (r.peek.flags & SIFT_META_QUARANTINED) != 0)
                 || index_quar;
@@ -347,14 +332,13 @@ pub(crate) unsafe fn sift_rs_status_one(
                 if r.peek.status == SIFT_FMT_EMPTY {
                     put_text_checked(row, ST_STATE, c"building".as_ptr(), err)?;
                 } else {
-                    sift_sql_host_derived_status(row, heap, base.cast(), r.rel, err)
-                        .into_result()?;
+                    sift_sql_host_derived_status(row, heap, base.cast(), r.rel, err)?;
                 }
             } else {
                 let sp = sift_rs_api_space(&r, err)?;
                 fill_common(row, c, &r, &sp, err)?;
                 if !r.inspect.is_null() {
-                    sift_sql_host_inspect_status(row, &r, &sp, err).into_result()?;
+                    sift_sql_host_inspect_status(row, &r, &sp, err)?;
                 }
                 let failures = if row.nulls[ST_MAINT_FAILURES] {
                     0i64
@@ -408,9 +392,7 @@ pub(crate) unsafe fn sift_rs_status_run(
     err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
-        let (mut cands_ptr, mut ncands) = (ptr::null_mut(), 0usize);
-        sift_sql_host_status_collect_candidates(has_relid, relid, &mut cands_ptr, &mut ncands, err)
-            .into_result()?;
+        let (cands_ptr, ncands) = sift_sql_host_status_collect_candidates(has_relid, relid, err)?;
         let mut cands: Vec<CStatusCandidate> = if ncands > 0 && !cands_ptr.is_null() {
             let s = core::slice::from_raw_parts(cands_ptr, ncands).to_vec();
             sift_sql_host_free_c_buf((cands_ptr as *mut u8).cast());
@@ -418,18 +400,14 @@ pub(crate) unsafe fn sift_rs_status_run(
         } else {
             Vec::new()
         };
-        let mut scratch_raw = ptr::null_mut();
-        sift_sql_host_scratch_create(c"sift status".as_ptr(), &mut scratch_raw, err)
-            .into_result()?;
+        let scratch_raw = sift_sql_host_scratch_create(c"sift status".as_ptr(), err)?;
         let _scratch = PgMemCtx::from_raw(scratch_raw);
         let mut active_builds: Option<Vec<u32>> = None;
         for c in &mut cands {
             crate::crt::host::sift_r3_host_check_interrupts(err).into_result()?;
             if !c.valid {
                 if active_builds.is_none() {
-                    let (mut oids_ptr, mut noids) = (ptr::null_mut(), 0usize);
-                    sift_sql_host_status_active_indexes(&mut oids_ptr, &mut noids, err)
-                        .into_result()?;
+                    let (oids_ptr, noids) = sift_sql_host_status_active_indexes(err)?;
                     let vec = if noids > 0 && !oids_ptr.is_null() {
                         let v = core::slice::from_raw_parts(oids_ptr, noids).to_vec();
                         sift_sql_host_free_c_buf((oids_ptr as *mut u8).cast());
@@ -449,10 +427,8 @@ pub(crate) unsafe fn sift_rs_status_run(
                 derived_lag: ptr::null(),
                 check_derived_lag: with_health,
             };
-            let mut emit = false;
-            sift_sql_host_status_guarded(c, &mut row, scratch_raw, &mut emit, err).into_result()?;
-            if emit {
-                sift_sql_host_status_emit_row(rsi.cast(), &row, with_health, err).into_result()?;
+            if sift_sql_host_status_guarded(c, &mut row, scratch_raw, err)? {
+                sift_sql_host_status_emit_row(rsi.cast(), &row, with_health, err)?;
             }
             sift_sql_host_scratch_reset(scratch_raw);
         }
@@ -464,9 +440,7 @@ pub(crate) unsafe fn sift_rs_derived_lag(
     err: &mut SiftErrBuf,
 ) -> Result<Option<usize>, SiftStatus> {
     unsafe {
-        let (mut cands_ptr, mut ncands) = (ptr::null_mut(), 0usize);
-        sift_sql_host_status_collect_candidates(true, relid, &mut cands_ptr, &mut ncands, err)
-            .into_result()?;
+        let (cands_ptr, ncands) = sift_sql_host_status_collect_candidates(true, relid, err)?;
         if ncands == 0 || cands_ptr.is_null() {
             return Ok(None);
         }
@@ -475,9 +449,7 @@ pub(crate) unsafe fn sift_rs_derived_lag(
         if !api_am_is_derived(cand.am) {
             return Ok(None);
         }
-        let mut scratch_raw = ptr::null_mut();
-        sift_sql_host_scratch_create(c"sift derived health".as_ptr(), &mut scratch_raw, err)
-            .into_result()?;
+        let scratch_raw = sift_sql_host_scratch_create(c"sift derived health".as_ptr(), err)?;
         let _scratch = PgMemCtx::from_raw(scratch_raw);
         let mut row = CStatusResult {
             v: [0usize; ST_NCOLS],
@@ -485,37 +457,30 @@ pub(crate) unsafe fn sift_rs_derived_lag(
             derived_lag: ptr::null(),
             check_derived_lag: true,
         };
-        let mut emit = false;
-        sift_sql_host_status_guarded(&cand, &mut row, scratch_raw, &mut emit, err).into_result()?;
-        if emit && !row.derived_lag.is_null() {
-            let mut d = 0usize;
-            sift_sql_host_text_datum(row.derived_lag, &mut d, err).into_result()?;
-            return Ok(Some(d));
+        if sift_sql_host_status_guarded(&cand, &mut row, scratch_raw, err)?
+            && !row.derived_lag.is_null()
+        {
+            return Ok(Some(sift_sql_host_text_datum(row.derived_lag, err)?));
         }
         Ok(None)
     }
 }
 fn inspect_rel_flag(relid: u32, which: c_int, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
     unsafe {
-        let mut may = false;
-        sift_sql_host_may_inspect(relid, &mut may, err).into_result()?;
-        if !may {
+        if !sift_sql_host_may_inspect(relid, err)? {
             return Ok(false);
         }
-        let (mut rel, mut busy) = (ptr::null_mut(), false);
-        sift_sql_host_try_open_listed(relid, &mut rel, &mut busy, err).into_result()?;
+        let (rel, _) = sift_sql_host_try_open_listed(relid, err)?;
         if rel.is_null() {
             return Ok(false);
         }
-        let mut res = false;
-        let st = if which == 0 {
-            sift_sql_host_table_options_unapplied_rel(rel, &mut res, err)
+        let res = if which == 0 {
+            sift_sql_host_table_options_unapplied_rel(rel, err)
         } else {
-            sift_sql_host_l0_backlog_due_rel(rel, &mut res, err)
+            sift_sql_host_l0_backlog_due_rel(rel, err)
         };
         sift_sql_host_relation_close_share(rel);
-        st.into_result()?;
-        Ok(res)
+        res
     }
 }
 pub(crate) unsafe fn sift_rs_table_options_unapplied(

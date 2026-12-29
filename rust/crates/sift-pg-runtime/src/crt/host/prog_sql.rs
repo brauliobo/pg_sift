@@ -101,46 +101,21 @@ pub(super) unsafe fn datum_cstr(
     s: *const c_char,
     err: *mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
-    let mut d = 0u64;
-    let st = unsafe {
-        super::return_value(&mut d, |result| {
-            pg::sift_crt_pg_cstring_text(s.cast_mut().cast(), result, err)
-        })
-    };
-    if st == SiftStatus::Ok {
-        Ok(d as usize)
-    } else {
-        Err(st)
-    }
+    super::ret_val::<u64>(|r| unsafe { pg::sift_crt_pg_cstring_text(s.cast_mut().cast(), r, err) })
+        .map(|d| d as usize)
 }
 pub(super) unsafe fn datum_num(v: u64, err: *mut SiftErrBuf) -> Result<usize, SiftStatus> {
-    let mut d = 0u64;
-    let st = unsafe {
-        super::return_value(&mut d, |result| {
-            pg::sift_crt_pg_numeric_uint(v, result, err)
-        })
-    };
-    if st == SiftStatus::Ok {
-        Ok(d as usize)
-    } else {
-        Err(st)
-    }
+    super::ret_val::<u64>(|r| unsafe { pg::sift_crt_pg_numeric_uint(v, r, err) })
+        .map(|d| d as usize)
 }
 pub(super) unsafe fn datum_lim_ids(
     r: &CSiftResource,
     err: *mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
-    let mut d = 0u64;
-    let st = unsafe {
-        super::return_value(&mut d, |result| {
-            pg::sift_crt_pg_text_csv(r.limits.cast_mut().cast(), result, err)
-        })
-    };
-    if st == SiftStatus::Ok {
-        Ok(d as usize)
-    } else {
-        Err(st)
-    }
+    super::ret_val::<u64>(|res| unsafe {
+        pg::sift_crt_pg_text_csv(r.limits.cast_mut().cast(), res, err)
+    })
+    .map(|d| d as usize)
 }
 pub(super) unsafe fn explain_text(
     es: *mut PgExplainState,

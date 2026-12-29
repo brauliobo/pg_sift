@@ -116,25 +116,30 @@ pub(crate) unsafe fn seg_wt_bm25_f21(wt: *mut sift_abi::HostWriteTarget) -> bool
         unsafe { embed_wt_bm25_f21(wt) }
     }
 }
-#[inline]
-pub(crate) unsafe fn seg_sw_begin(
-    wt: *mut sift_abi::HostWriteTarget,
-    seg_gen: u64,
-    out: *mut *mut sift_pg_base::abi::engine::CStreamWriter,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        host_try_out(out, err, || {
-            #[cfg(feature = "host-pg")]
-            {
-                crate::bm25::sift_sw_begin(wt, seg_gen)
-            }
-            #[cfg(not(feature = "host-pg"))]
-            {
-                embed_sw_begin(wt, seg_gen)
-            }
-        })
-    }
+crate::dispatch::bm25_dual_try! {
+    out seg_sw_begin(wt: *mut sift_abi::HostWriteTarget, seg_gen: u64) -> *mut sift_pg_base::abi::engine::CStreamWriter
+        => pg: crate::bm25::sift_sw_begin(wt, seg_gen);
+           embed: embed_sw_begin(wt, seg_gen);
+    out pg_attr_src_try(wt: *mut sift_abi::HostWriteTarget, mcxt: *mut sift_abi::HostMemCtx) -> *mut c_void
+        => pg: crate::index_access::doc::sift_attr_src(wt, mcxt).cast();
+           embed: embed_attr_src(wt, mcxt);
+    out seg_read_header(index: *mut HostRel, entry: *const SiftSegEntry) -> *mut CSiftSegHeaderData
+        => pg: crate::bm25::sift_seg_read_header(index, entry.cast()).cast();
+           embed: embed_seg_read_header(index, entry);
+}
+crate::dispatch::bm25_dual_try! {
+    void seg_sw_write(sw: *mut sift_pg_base::abi::engine::CStreamWriter, src: *const u8, len: usize)
+        => pg: crate::bm25::sift_sw_write(sw, src.cast(), len);
+           embed: embed_sw_write(sw, src, len);
+    void seg_sr_init(sr: *mut CSiftStreamReader, index: *mut HostRel, extents: *const CSiftExtent, nextents: c_int, seg_gen: u64)
+        => pg: crate::bm25::sift_sr_init(sr.cast(), index, extents, nextents, seg_gen);
+           embed: embed_sr_init(sr, index, extents, nextents, seg_gen);
+    void seg_sw_finish(sw: *mut sift_pg_base::abi::engine::CStreamWriter, out_ext: *mut *mut CSiftExtent, out_n: *mut c_int)
+        => pg: { let mut n: c_int = 0; *out_ext = crate::bm25::sift_sw_finish(sw, &mut n); *out_n = n; };
+           embed: { let mut n: c_int = 0; *out_ext = embed_sw_finish(sw, &mut n); *out_n = n; };
+    void seg_sr_read(sr: *mut CSiftStreamReader, off: u64, len: usize, dst: *mut u8)
+        => pg: { let src = crate::bm25::sift_sr_get(sr.cast(), off, len, dst.cast()); if src != dst.cast_const().cast() { ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), len); } crate::bm25::sift_sr_unlock(sr.cast()); };
+           embed: { let src = embed_sr_get(sr, off, len, dst.cast()); if src != dst.cast_const().cast() { ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), len); } embed_sr_unlock(sr); };
 }
 #[inline]
 pub(crate) unsafe fn seg_sw_tell(sw: *const sift_pg_base::abi::engine::CStreamWriter) -> u64 {
@@ -150,47 +155,12 @@ pub(crate) unsafe fn seg_sw_tell(sw: *const sift_pg_base::abi::engine::CStreamWr
     }
 }
 #[inline]
-pub(crate) unsafe fn seg_sw_write(
-    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-    src: *const u8,
-    len: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        host_try_void(err, || {
-            #[cfg(feature = "host-pg")]
-            crate::bm25::sift_sw_write(sw, src.cast(), len);
-            #[cfg(not(feature = "host-pg"))]
-            embed_sw_write(sw, src, len);
-        })
-    }
-}
-#[inline]
 pub(crate) unsafe fn seg_sw_write_spool(
     sw: *mut sift_pg_base::abi::engine::CStreamWriter,
     sp: *mut sift_abi::handles::SiftAggSpec,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe { host_try_void(err, || sift_sw_write_spool(sw, sp.cast())) }
-}
-#[inline]
-pub(crate) unsafe fn seg_sw_finish(
-    sw: *mut sift_pg_base::abi::engine::CStreamWriter,
-    out_ext: *mut *mut CSiftExtent,
-    out_n: *mut c_int,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        host_try_void(err, || {
-            let mut n: c_int = 0;
-            #[cfg(feature = "host-pg")]
-            let ext = crate::bm25::sift_sw_finish(sw, &mut n);
-            #[cfg(not(feature = "host-pg"))]
-            let ext = embed_sw_finish(sw, &mut n);
-            *out_ext = ext;
-            *out_n = n;
-        })
-    }
 }
 #[inline]
 pub(crate) unsafe fn seg_wt_write_seghdr(
@@ -204,88 +174,6 @@ pub(crate) unsafe fn seg_wt_write_seghdr(
     unsafe {
         host_try_out(out_blk, err, || {
             sift_wt_write_seghdr(wt, hdr.cast(), ext.cast(), n as u32, ptr::null(), 0)
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn pg_attr_src_try(
-    wt: *mut sift_abi::HostWriteTarget,
-    mcxt: *mut sift_abi::HostMemCtx,
-    out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        host_try_out(out, err, || {
-            #[cfg(feature = "host-pg")]
-            {
-                crate::index_access::doc::sift_attr_src(wt, mcxt).cast()
-            }
-            #[cfg(not(feature = "host-pg"))]
-            {
-                embed_attr_src(wt, mcxt)
-            }
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn seg_read_header(
-    index: *mut HostRel,
-    entry: *const SiftSegEntry,
-    out: *mut *mut CSiftSegHeaderData,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        host_try_out(out, err, || {
-            #[cfg(feature = "host-pg")]
-            {
-                crate::bm25::sift_seg_read_header(index, entry.cast()).cast()
-            }
-            #[cfg(not(feature = "host-pg"))]
-            {
-                embed_seg_read_header(index, entry)
-            }
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn seg_sr_init(
-    sr: *mut CSiftStreamReader,
-    index: *mut HostRel,
-    extents: *const CSiftExtent,
-    nextents: c_int,
-    seg_gen: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        host_try_void(err, || {
-            #[cfg(feature = "host-pg")]
-            crate::bm25::sift_sr_init(sr.cast(), index, extents, nextents, seg_gen);
-            #[cfg(not(feature = "host-pg"))]
-            embed_sr_init(sr, index, extents, nextents, seg_gen);
-        })
-    }
-}
-#[inline]
-pub(crate) unsafe fn seg_sr_read(
-    sr: *mut CSiftStreamReader,
-    off: u64,
-    len: usize,
-    dst: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        host_try_void(err, || {
-            #[cfg(feature = "host-pg")]
-            let src = crate::bm25::sift_sr_get(sr.cast(), off, len, dst.cast());
-            #[cfg(not(feature = "host-pg"))]
-            let src = embed_sr_get(sr, off, len, dst.cast());
-            if src != dst.cast_const().cast() {
-                ptr::copy_nonoverlapping(src.cast::<u8>(), dst.cast::<u8>(), len);
-            }
-            #[cfg(feature = "host-pg")]
-            crate::bm25::sift_sr_unlock(sr.cast());
-            #[cfg(not(feature = "host-pg"))]
-            embed_sr_unlock(sr);
         })
     }
 }

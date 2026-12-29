@@ -181,16 +181,15 @@ pub(crate) unsafe fn sift_rs_api_space(
     err: &mut SiftErrBuf,
 ) -> Result<CApiSpace, SiftStatus> {
     unsafe {
-        let (rel_ref, mut sp, mut nblocks) = (&*r, CApiSpace::default(), 0i64);
-        sift_sql_host_rel_nblocks(rel_ref.rel, &mut nblocks, err).into_result()?;
-        sp.relation_blocks = nblocks;
+        let (rel_ref, mut sp) = (&*r, CApiSpace::default());
+        sp.relation_blocks = sift_sql_host_rel_nblocks(rel_ref.rel, err)?;
         if rel_ref.peek.status == SIFT_FMT_EMPTY {
             sp.busy_known = true;
             sp.has_vblocks = rel_ref.am == SIFT_API_TABLE;
             sp.vblocks_left = i64::from(MAX_BLOCK_NUMBER);
             return Ok(sp);
         }
-        sift_sql_host_inspect_space(r, &mut sp, err).into_result()?;
+        sift_sql_host_inspect_space(r, &mut sp, err)?;
         Ok(sp)
     }
 }
@@ -217,25 +216,24 @@ pub(crate) unsafe fn sift_rs_index_format(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let mut r = CApiRel::default();
-        sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err).into_result()?;
+        sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err)?;
         let bm25 = r.am == SIFT_API_BM25;
         let empty = r.peek.status == SIFT_FMT_EMPTY;
         let res: Result<(u16, u16, bool, usize), SiftStatus> = (|| {
             let (major, minor) = if empty {
-                let (mut maj, mut min) = (0u16, 0u16);
-                sift_sql_host_resolve_format(r.rel, &mut maj, &mut min, err).into_result()?;
-                (maj, min)
+                sift_sql_host_resolve_format(r.rel, err)?
             } else {
                 (r.peek.major, r.peek.minor)
             };
-            let (mut lw, mut reads_datum) = (true, 0usize);
-            if bm25 {
-                sift_sql_host_inspect_long_words(&r, &mut lw, err).into_result()?;
+            let (lw, reads_datum) = if bm25 {
+                (sift_sql_host_inspect_long_words(&r, err)?, 0)
             } else {
                 let text = format!("{SIFT_COL_FORMAT_MIN_READ} to {SIFT_COL_FORMAT_MAX_READ}\0");
-                sift_sql_host_text_datum(text.as_ptr() as *const c_char, &mut reads_datum, err)
-                    .into_result()?;
-            }
+                (
+                    true,
+                    sift_sql_host_text_datum(text.as_ptr() as *const c_char, err)?,
+                )
+            };
             Ok((major, minor, lw, reads_datum))
         })();
         sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
@@ -258,14 +256,14 @@ pub(crate) unsafe fn sift_rs_parts_exec(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let mut r = CApiRel::default();
-        sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err).into_result()?;
-        let st = if r.am == SIFT_API_BM25 {
+        sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err)?;
+        let res = if r.am == SIFT_API_BM25 {
             sift_sql_host_raise_bm25_no_parts(r.rel, err)
         } else {
             sift_sql_host_parts_run(&r, row.cast(), err)
         };
         sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
-        st.into_result()
+        res
     }
 }
 pub(crate) unsafe fn sift_rs_space_exec(
@@ -276,16 +274,15 @@ pub(crate) unsafe fn sift_rs_space_exec(
 ) -> Result<(), SiftStatus> {
     unsafe {
         let mut r = CApiRel::default();
-        sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err).into_result()?;
+        sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err)?;
         let res: Result<(CApiSpace, usize, usize), SiftStatus> = (|| {
             let s = sift_rs_api_space(&r, err)?;
-            let mut am_datum = 0usize;
-            sift_sql_host_text_datum(sift_api_am_name(r.am), &mut am_datum, err).into_result()?;
-            let mut shrink_datum = 0usize;
-            if !s.shrink_blocked_by.is_null() {
-                sift_sql_host_text_datum(s.shrink_blocked_by, &mut shrink_datum, err)
-                    .into_result()?;
-            }
+            let am_datum = sift_sql_host_text_datum(sift_api_am_name(r.am), err)?;
+            let shrink_datum = if !s.shrink_blocked_by.is_null() {
+                sift_sql_host_text_datum(s.shrink_blocked_by, err)?
+            } else {
+                0
+            };
             Ok((s, am_datum, shrink_datum))
         })();
         sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
@@ -325,18 +322,16 @@ pub(crate) unsafe fn sift_rs_maintain_f2(
     err: &mut SiftErrBuf,
 ) -> Result<Option<(i32, i32)>, SiftStatus> {
     unsafe {
-        let mut can_promote = false;
-        sift_sql_host_maintain_f2_probe(relid, &mut can_promote, err).into_result()?;
-        if !can_promote {
+        if !sift_sql_host_maintain_f2_probe(relid, err)? {
             return Ok(None);
         }
-        sift_sql_host_prevent_ro_or_recovery(what, err).into_result()?;
+        sift_sql_host_prevent_ro_or_recovery(what, err)?;
         let mut r = CApiRel::default();
-        sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err).into_result()?;
+        sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err)?;
         let mut res = zero_maintain_result();
         let st = sift_sql_host_inspect_maintain(&r, &mut res, force, err);
         sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
-        st.into_result()?;
+        st?;
         Ok(Some((res.promoted, res.merged)))
     }
 }
@@ -346,25 +341,22 @@ pub(crate) unsafe fn sift_rs_maintain_exec(
 ) -> Result<CMaintainResult, SiftStatus> {
     unsafe {
         let mut res = zero_maintain_result();
-        let mut fg_paced = false;
-        sift_sql_host_maintain_fg_pace_enter(relid, &mut fg_paced, err).into_result()?;
+        let fg_paced = sift_sql_host_maintain_fg_pace_enter(relid, err)?;
         let body: Result<(), SiftStatus> = (|| {
-            let mut is_derived = false;
-            sift_sql_host_relid_is_derived(relid, &mut is_derived, err).into_result()?;
-            if is_derived {
-                sift_sql_host_derived_maintain(relid, &mut res, err).into_result()?;
+            if sift_sql_host_relid_is_derived(relid, err)? {
+                sift_sql_host_derived_maintain(relid, &mut res, err)?;
             } else {
                 let mut r = CApiRel::default();
-                sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err).into_result()?;
+                sift_sql_host_api_open(relid, ACCESS_SHARE_LOCK, &mut r, err)?;
                 let (mut start_ts, mut wal_before) = (0i64, 0u64);
                 sift_sql_host_now_and_wal(&mut start_ts, &mut wal_before);
                 let st = if !r.inspect.is_null() {
                     sift_sql_host_inspect_maintain(&r, &mut res, false, err)
                 } else {
-                    SiftStatus::Ok
+                    Ok(())
                 };
                 sift_sql_host_api_close(&mut r, ACCESS_SHARE_LOCK);
-                st.into_result()?;
+                st?;
                 let (mut end_ts, mut wal_after) = (0i64, 0u64);
                 sift_sql_host_now_and_wal(&mut end_ts, &mut wal_after);
                 let wal_delta = wal_after.saturating_sub(wal_before);
@@ -377,7 +369,7 @@ pub(crate) unsafe fn sift_rs_maintain_exec(
                 sift_sql_host_note_maintain_obs(relid, start_ts, wal_delta, dur_ms, &res, eff_step);
             }
             if fg_paced {
-                sift_sql_host_maintain_fg_pace_pay(err).into_result()?;
+                sift_sql_host_maintain_fg_pace_pay(err)?;
             }
             Ok(())
         })();

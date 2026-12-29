@@ -225,15 +225,15 @@ unsafe extern "C" {
     static mut sift_rls_scores: bool;
     static mut sift_prefetch: bool;
     pub(super) static mut sift_vis_page_cache: bool;
-    static mut sift_standby_conflicts: bool;
+    pub(crate) static mut sift_standby_conflicts: bool;
     static mut sift_derived_refresh_delay: c_int;
     static mut sift_derived_refresh_threshold: c_int;
     static mut sift_derived_refresh_scale_factor: f64;
-    static mut sift_max_derived_workers: c_int;
-    static mut sift_maintenance_naptime: c_int;
-    static mut sift_maintenance_cost_delay: c_int;
-    static mut sift_maintenance_wal_rate: c_int;
-    static mut sift_vacuum_rewrite_limit: c_int;
+    pub(crate) static mut sift_max_derived_workers: c_int;
+    pub(crate) static mut sift_maintenance_naptime: c_int;
+    pub(crate) static mut sift_maintenance_cost_delay: c_int;
+    pub(crate) static mut sift_maintenance_wal_rate: c_int;
+    pub(crate) static mut sift_vacuum_rewrite_limit: c_int;
     static mut sift_format_24_compat: c_int;
     static sift_cpu: CSiftCpu;
     #[cfg(feature = "testing")]

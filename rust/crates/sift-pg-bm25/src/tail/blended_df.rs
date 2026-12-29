@@ -5,7 +5,7 @@ use crate::eval_abi::{
     eval_mtab_dump,
 };
 use crate::host::{check_interrupts, pg_alloc, pg_pfree};
-use crate::liveness::{seg_term_stats_rs, sift_rs_r3_seg_term_live};
+use crate::liveness::{seg_term_live_rs, seg_term_stats_rs};
 use crate::seg_abi::{
     CSiftSegment, SIFT_MAX_TERM_BYTES, SIFT_SEG_DIRTY, SIFT_TERM_INLINE, seg_dict_iter_new,
     seg_sr_release,
@@ -202,17 +202,8 @@ unsafe fn stream_next(
             if !eval_matcher_match(l.m, tptr, tlen) {
                 continue;
             }
-            if dirty {
-                let mut live = false;
-                status_ok(sift_rs_r3_seg_term_live(
-                    ts.seg,
-                    &raw const info,
-                    &raw mut live,
-                    err,
-                ))?;
-                if !live {
-                    continue;
-                }
+            if dirty && !seg_term_live_rs(&mut *ts.seg, &raw const info, err)? {
+                continue;
             }
             seg_term_stats_rs(&mut *ts.seg, &mut info, err)?;
             ts.term.clear();

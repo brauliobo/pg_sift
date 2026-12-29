@@ -1,8 +1,6 @@
 use crate::bitmap_api::{cur_seek as sift_seek, sift_cur_peek_gid};
 use crate::bmw128::{SiftLive2BoundEntryC, sift_rs_live2_apply_bounds};
-use crate::consts::{
-    SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_LIVE2_BOUNDS_MAX, SIFT_TERM_INLINE,
-};
+use crate::consts::{SIFT_FIELD_BASE, SIFT_KERN_PAD, SIFT_LIVE2_BOUNDS_MAX, SIFT_TERM_INLINE};
 use crate::deadkeys::sift_bm25_row_max_bound;
 use crate::dict_api::CSiftDict;
 use crate::dict_read_api::sift_dict_scan;
@@ -13,7 +11,7 @@ use crate::host::{
     status_to_err as lb_err,
 };
 use crate::livebounds_walk::sift_rs_sb_dirty_blocks;
-use crate::liveness::{sift_rs_r3_live2, sift_rs_r3_live2_rows, sift_rs_r3_seg_page_mask_live};
+use crate::liveness::{live2_rows_rs, live2_rs, seg_page_mask_live_rs};
 use crate::posting_api::{
     CSiftPostingCursor, sift_post_cursor, sift_post_open, sift_post_open_uncached,
     sift_post_window_bound, sift_post_window_seek,
@@ -21,14 +19,12 @@ use crate::posting_api::{
 use crate::posting_tf_api::{sift_post_block_tf, sift_post_bounds, sift_post_group_all_tf1};
 use crate::query_api::check_r3;
 use crate::seg_abi::{
-    CDocMap, CSiftDocChunk, CSiftDocSBRef, CSiftLive, CSiftLive2HeaderData, CSiftScoreRef,
-    CSiftSegment, SIFT_BLK_PAGES, SIFT_MAX_FIELDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY,
-    SIFT_SEGFMT_LIVEROWS,
+    CDocMap, CSiftDocChunk, CSiftLive, CSiftLive2HeaderData, CSiftScoreRef, CSiftSegment,
+    SIFT_BLK_PAGES, SIFT_MAX_FIELDS, SIFT_SB_PAGES, SIFT_SEG_DIRTY, SIFT_SEGFMT_LIVEROWS,
 };
 use crate::segment::{
-    sift_rs_r3_docmap, sift_rs_r3_docref, sift_rs_r3_index_sb, sift_rs_r3_load_sb,
-    sift_rs_r3_seg_block_dl, sift_rs_r3_seg_block_field_dl, sift_rs_r3_seg_docs_next,
-    sift_rs_r3_seg_nfields,
+    docmap_rs, docref_rs, index_sb_rs, load_sb_rs, seg_block_dl_rs, seg_block_field_dl_rs,
+    seg_docs_next_rs, seg_nfields_rs,
 };
 use crate::walk_driver::{
     RsBoundSession, sift_rs_lb_collect, sift_rs_lb_drain, sift_rs_lb_drop, sift_rs_lb_len,
@@ -40,9 +36,9 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_bm25::{SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS};
 use sift_bm25::posting::tf::CGroupBounds;
 use sift_bm25::walk_driver::LiveBoundsHost;
+use sift_bm25::{SIFT_BLKS_PER_SB, SIFT_PAGEMASK_WORDS};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -112,10 +108,8 @@ pub(crate) unsafe fn sift_seg_has_live_bounds(seg: *mut CSiftSegment) -> bool {
         if (*seg).fmt < SIFT_SEGFMT_LIVEROWS || ((*seg).entry.flags & SIFT_SEG_DIRTY) == 0 {
             return false;
         }
-        let mut l2 = ptr::null_mut();
+        let l2 = crate::query_api::checked_res(|eb| live2_rs(&mut *seg, eb));
         let mut eb = SiftErrBuf::default();
-        let st = sift_rs_r3_live2(&mut *seg, &mut l2, &mut eb);
-        check_r3(st, &eb);
         if !(*l2).bounds_loaded {
             let l = seg_live_of(&*seg);
             let mut n = 0u32;
@@ -145,10 +139,7 @@ pub(crate) unsafe fn sift_seg_apply_live_bounds(
         if !sift_seg_has_live_bounds(seg) {
             return false;
         }
-        let mut l2 = ptr::null_mut();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_rs_r3_live2(&mut *seg, &mut l2, &mut eb);
-        check_r3(st, &eb);
+        let l2 = crate::query_api::checked_res(|eb| live2_rs(&mut *seg, eb));
         sift_rs_live2_apply_bounds(
             (*l2).bounds.cast::<SiftLive2BoundEntryC>(),
             (*l2).nbounds,
@@ -192,13 +183,20 @@ unsafe fn sb_dirty_blocks_status(
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut r = CSiftDocSBRef::default();
-        crate::try_status!(sift_rs_r3_docref(seg, dm, i as u32, &mut r, eb));
+        let r = match docref_rs(&mut *seg, &mut *dm, i as u32, eb) {
+            Ok(r) => r,
+            Err(st) => return st,
+        };
         let sb = r.sb;
-        crate::try_status!(sift_rs_r3_load_sb(&mut *seg, &mut *dm, i, eb));
-        crate::try_status!(sift_rs_r3_index_sb(&mut *seg, &mut *dm, eb));
-        let mut rows = ptr::null();
-        crate::try_status!(sift_rs_r3_live2_rows(&mut *seg, sb, &mut rows, eb));
+        if let Err(st) = load_sb_rs(&mut *seg, &mut *dm, i, eb)
+            .and_then(|()| index_sb_rs(&mut *seg, &mut *dm, eb))
+        {
+            return st;
+        }
+        let rows = match live2_rows_rs(&mut *seg, sb, eb) {
+            Ok(p) => p,
+            Err(st) => return st,
+        };
         let pages_match = if rows.is_null() {
             false
         } else {
@@ -225,11 +223,9 @@ unsafe fn sb_dirty_blocks_status(
 }
 impl LiveBoundsHost for BoundScan {
     fn docref_sb(&mut self, i: i64) -> Result<u32, SiftError> {
-        let mut r = CSiftDocSBRef::default();
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.seg` and `self.dm` are valid.
-        let st = unsafe { sift_rs_r3_docref(self.seg, self.dm, i as u32, &mut r, &mut eb) };
-        lb_err(st, &eb)?;
+        let r = unsafe { docref_rs(&mut *self.seg, &mut *self.dm, i as u32, &mut eb) }
+            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
         Ok(r.sb)
     }
 
@@ -308,9 +304,8 @@ impl LiveBoundsHost for BoundScan {
             if self.cur_grp.is_null() {
                 return Ok(false);
             }
-            let mut has = false;
-            let st = sift_rs_r3_seg_docs_next(self.seg, gid, &raw mut self.dc, &mut has, &mut eb);
-            lb_err(st, &eb)?;
+            let has = seg_docs_next_rs(&mut *self.seg, gid, &mut self.dc, &mut eb)
+                .map_err(|st| SiftError::from_err_buf(st, &eb))?;
             Ok(has && self.dc.sb == gid)
         }
     }
@@ -329,20 +324,17 @@ impl LiveBoundsHost for BoundScan {
         page: i32,
         mask: &mut [u64; SIFT_OFFMASK_WORDS],
     ) -> Result<bool, SiftError> {
-        let mut cnt = 0;
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.seg` and `self.dc` are valid.
-        let st = unsafe {
-            sift_rs_r3_seg_page_mask_live(
-                self.seg,
+        let cnt = unsafe {
+            seg_page_mask_live_rs(
+                &mut *self.seg,
                 &self.dc,
-                page,
+                page as usize,
                 mask.as_mut_ptr(),
-                &mut cnt,
                 &mut eb,
             )
-        };
-        lb_err(st, &eb)?;
+        }
+        .map_err(|st| SiftError::from_err_buf(st, &eb))?;
         Ok(cnt != 0)
     }
 
@@ -379,30 +371,29 @@ impl LiveBoundsHost for BoundScan {
 
     fn load_block_dl(&mut self, blk: i32, live_pages: u32, field: i32) -> Result<(), SiftError> {
         let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.seg` and `self.dc` are valid.
-        let st = unsafe {
+        let res = unsafe {
             if field >= 0 {
-                sift_rs_r3_seg_block_field_dl(
-                    self.seg,
+                seg_block_field_dl_rs(
+                    &mut *self.seg,
                     &self.dc,
-                    blk,
+                    blk as usize,
                     live_pages,
-                    field,
+                    field as usize,
                     self.dl.as_mut_ptr(),
                     &mut eb,
                 )
             } else {
-                sift_rs_r3_seg_block_dl(
-                    self.seg,
+                seg_block_dl_rs(
+                    &mut *self.seg,
                     &self.dc,
-                    blk,
+                    blk as usize,
                     live_pages,
                     self.dl.as_mut_ptr(),
                     &mut eb,
                 )
             }
         };
-        lb_err(st, &eb)
+        res.map_err(|st| SiftError::from_err_buf(st, &eb))
     }
 
     fn row_max_bound(
@@ -515,12 +506,9 @@ pub(crate) unsafe fn sift_seg_refresh_bounds(seg: *mut CSiftSegment, ref_p: *con
             pg_mcxt_delete(cx);
             check_r3(st_tcx, &eb);
         }
-        let mut dm = ptr::null_mut();
-        check_r3(sift_rs_r3_docmap(&mut *seg, &mut dm, &mut eb), &eb);
-        let mut nf: c_int = 0;
-        check_r3(sift_rs_r3_seg_nfields(seg, &mut nf, &mut eb), &eb);
-        let mut l2 = ptr::null_mut();
-        check_r3(sift_rs_r3_live2(&mut *seg, &mut l2, &mut eb), &eb);
+        let dm = crate::query_api::checked_res(|eb| docmap_rs(&mut *seg, eb));
+        let nf = crate::query_api::checked_res(|eb| seg_nfields_rs(&mut *seg, eb));
+        let l2 = crate::query_api::checked_res(|eb| live2_rs(&mut *seg, eb));
         (*l2).rok = false;
         let ref_s = if !ref_p.is_null() {
             *ref_p

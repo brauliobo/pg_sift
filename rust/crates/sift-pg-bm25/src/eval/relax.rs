@@ -6,7 +6,7 @@ use crate::eval_abi::{
     eval_matcher_match, eval_term_encode_field,
 };
 use crate::host::{check_interrupts, pg_alloc, pg_check_stack, pg_repalloc};
-use crate::liveness::{seg_term_stats_rs, sift_rs_r3_seg_lookup, sift_rs_r3_seg_term_live};
+use crate::liveness::{seg_lookup_rs, seg_term_live_rs, seg_term_stats_rs};
 use crate::seg_abi::{
     CSiftSegment, SIFT_FIELD_BASE, SIFT_MAX_TERM_BYTES, SIFT_TERM_INLINE, seg_sr_release,
 };
@@ -491,14 +491,13 @@ unsafe extern "C" fn expand_visit_cb(
             }
         }
         if !e.live_in.is_null() {
-            let mut live = false;
-            let st = sift_rs_r3_seg_term_live(e.live_in, info, &raw mut live, e.err);
-            if st != SiftStatus::Ok {
-                e.status = st;
-                return false;
-            }
-            if !live {
-                return true;
+            match seg_term_live_rs(&mut *e.live_in, info, e.err) {
+                Ok(true) => {}
+                Ok(false) => return true,
+                Err(st) => {
+                    e.status = st;
+                    return false;
+                }
             }
         }
         let mut live_info = *info;
@@ -562,16 +561,13 @@ pub(crate) unsafe fn expand_bounded_rs(
         };
         if l.m.is_null() {
             let mut info = <SiftTermInfo as FromZeros>::new_zeroed();
-            let mut ok = false;
-            status_ok(sift_rs_r3_seg_lookup(
-                seg,
+            if seg_lookup_rs(
+                &mut *seg,
                 (*l.node).text.cast(),
                 (*l.node).textlen,
                 &raw mut info,
-                &raw mut ok,
                 err,
-            ))?;
-            if ok {
+            )? {
                 expand_add(&mut e, (*l.node).text.cast(), (*l.node).textlen, &info)?;
             }
         } else {

@@ -137,19 +137,15 @@ pub unsafe fn host_imm_extents_try(
     k_out: *mut c_int,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg::StoreImmutableExtents {
-        arg0: (index).cast(),
-        arg1: (seg.cast_mut()).cast(),
-        ..Default::default()
-    };
-    let st = unsafe { a.call(err) };
-    if st.is_ok() {
-        unsafe {
-            *ext_out = a.value0 as usize as *const CSiftExtent;
-            *k_out = a.number1 as i32;
-        }
+    unsafe {
+        sift_pg_base::pg::pg_try_eb(err, || {
+            let mut k: c_int = 0;
+            let ext =
+                crate::crt::host::io_meta::sift_store_immutable_extents(index, seg.cast(), &mut k);
+            *ext_out = ext.cast();
+            *k_out = k;
+        })
     }
-    st
 }
 pub unsafe fn host_dir_snap_info_try(
     index: *mut HostRel,
@@ -373,11 +369,11 @@ pub unsafe fn host_log_stall_try(
     start_us: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg::LogStall {
-        arg0: (index).cast(),
-        number1: start_us,
-    };
-    unsafe { a.call(err) }
+    unsafe {
+        sift_pg_base::pg::pg_try_eb(err, || {
+            crate::crt::ops_inspect::sift_log_stall(index, start_us)
+        })
+    }
 }
 pub unsafe fn host_async_request_try(
     ops: *const HostMaintOps,
@@ -453,12 +449,11 @@ pub unsafe fn host_worker_ok_try(
     began_us: i64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = pg::WorkerOk {
-        arg0: (index).cast(),
-        number1: i64::from(job),
-        number2: began_us,
-    };
-    unsafe { a.call(err) }
+    unsafe {
+        sift_pg_base::pg::pg_try_eb(err, || {
+            crate::crt::host::worker_par::sift_worker_ok(index, job, began_us)
+        })
+    }
 }
 pub unsafe fn host_schedule_f1_retry_try(
     index: *mut HostRel,

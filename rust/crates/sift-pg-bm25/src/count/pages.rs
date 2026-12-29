@@ -9,7 +9,7 @@ use crate::iter::{
     filter_page_mask, iter_begin_rs, iter_filter_sb, iter_find_sb_rs, iter_next_rs, sift_iter_end,
     sift_iter_ranges,
 };
-use crate::liveness::{seg_live_count_rs, sift_rs_r3_seg_live_mask, sift_rs_r3_seg_live_stable};
+use crate::liveness::{seg_live_count_rs, seg_live_mask_rs, seg_live_stable_rs};
 use crate::seg_abi::{
     CItemPointerData, CSiftSegment, SIFT_PAGEMASK_WORDS, SIFT_SB_PAGES, SIFT_SB_SHIFT,
     SIFT_SEG_DIRTY, pc64, seg_sr_release, sift_block_sb,
@@ -310,17 +310,17 @@ unsafe fn count_group_rs(
                                 mask.as_mut_ptr(),
                             );
                         if keep {
-                            let mut live_left = 1;
-                            if dirty {
-                                status_ok(sift_rs_r3_seg_live_mask(
+                            let live_left = if dirty {
+                                seg_live_mask_rs(
                                     &mut *seg,
                                     g.gid,
                                     page as i32,
                                     mask.as_mut_ptr(),
-                                    &raw mut live_left,
                                     err,
-                                ))?;
-                            }
+                                )?
+                            } else {
+                                1
+                            };
                             if live_left != 0 {
                                 if delta {
                                     n -= i64::from(offmask_popcount(&mask));
@@ -350,12 +350,7 @@ unsafe fn count_by_df(plan: &CSiftPlan, err: &mut SiftErrBuf) -> Result<i64, Sif
         }
         let mut n = 0i64;
         for s in 0..(plan.nsegs as usize) {
-            let mut stable = false;
-            status_ok(sift_rs_r3_seg_live_stable(
-                *plan.seg.add(s),
-                &raw mut stable,
-                err,
-            ))?;
+            let stable = seg_live_stable_rs(&mut **plan.seg.add(s), err)?;
             let nt = *l.nterms.add(s);
             if nt > 1 || !stable {
                 return Ok(-1);
@@ -424,13 +419,7 @@ unsafe fn count_visible_rs(
             let mut retry = false;
             if delta {
                 for s in 0..((*plan).nsegs as usize) {
-                    let mut stable = false;
-                    status_ok(sift_rs_r3_seg_live_stable(
-                        *(*plan).seg.add(s),
-                        &raw mut stable,
-                        err,
-                    ))?;
-                    if !stable {
+                    if !seg_live_stable_rs(&mut **(*plan).seg.add(s), err)? {
                         delta = false;
                         df_n = 0;
                         retry = true;

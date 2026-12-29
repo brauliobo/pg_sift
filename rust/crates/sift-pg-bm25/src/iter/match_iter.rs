@@ -6,7 +6,7 @@ use crate::eval_abi::{
     eval_tidbridge_block_mask, eval_tidbridge_probe_tid,
 };
 use crate::host::{check_interrupts, pg_alloc};
-use crate::liveness::sift_rs_r3_seg_live_mask;
+use crate::liveness::seg_live_mask_rs;
 use crate::seg_abi::{
     CSiftAttrBlock, CSiftDocChunk, SIFT_ATTR_MAXCOLS, SIFT_BLK_PAGES, SIFT_PAGEMASK_WORDS,
     SIFT_SB_PAGES, SIFT_SB_SHIFT, SIFT_SEG_DIRTY, SIFT_SIMD_ALIGN, pc64, seg_cur_seek,
@@ -190,15 +190,8 @@ unsafe fn iter_merge(
                     continue;
                 }
                 if dirty {
-                    let mut left = 0;
-                    status_ok(sift_rs_r3_seg_live_mask(
-                        &mut *seg,
-                        g.gid,
-                        page as i32,
-                        mask.as_mut_ptr(),
-                        &raw mut left,
-                        err,
-                    ))?;
+                    let _ =
+                        seg_live_mask_rs(&mut *seg, g.gid, page as i32, mask.as_mut_ptr(), err)?;
                 }
                 if ncols > 0 {
                     let b = (page / SIFT_BLK_PAGES) as i32;

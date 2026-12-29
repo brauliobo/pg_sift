@@ -4,10 +4,7 @@ use crate::crt::host::{
     ERRCODE_PROGRAM_LIMIT_EXCEEDED, pg, set_pg_err, sift_r3_host_check_interrupts,
 };
 use crate::crt::pg_rs_call;
-use crate::csys::par_morsel::{
-    CParArenas, CParCfg, CParOps, CParRange, FallbackItemFn, FeedSlotFn, FinishFn, MayFeedFn,
-    OverflowDrainFn, ReleaseSlotFn, SealFn, sift_rs_par_run,
-};
+use crate::csys::par_morsel::{CParArenas, CParCfg, CParOps, sift_rs_par_run};
 #[cfg(feature = "testing")]
 use crate::csys::par_pool::sift_rs_test_par_pool_idle;
 use crate::csys::par_pool::{CParLease, sift_rs_par_lease_init, sift_rs_par_pool_wait};
@@ -75,80 +72,15 @@ pub(crate) unsafe fn sift_par_host_sigmask_pop(saved_buf: *const u8) {
 }
 pub(crate) unsafe fn sift_par_host_alloc_morsel_queue(
     bytes: usize,
-    out: &mut *mut CMorselQueue,
     err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::crt::host::return_value(out, |result| {
-            pg::sift_crt_pg_alloc_aligned(ptr::null_mut(), bytes as u64, 128, 0, result, err)
-        })
-    }
+) -> Result<*mut CMorselQueue, SiftStatus> {
+    super::ret_val(|r| unsafe {
+        pg::sift_crt_pg_alloc_aligned(ptr::null_mut(), bytes as u64, 128, 0, r, err)
+    })
 }
-pub(crate) unsafe fn sift_par_host_call_feed(
-    f: FeedSlotFn,
-    ctx: *mut u8,
-    item: u32,
-    out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: Invokes C callback `f` inside `PG_TRY`.
-    unsafe { pg::try_pg_err(err, || *out = f(ctx.cast(), item)) }
-}
-pub(crate) unsafe fn sift_par_host_call_release(
-    f: ReleaseSlotFn,
-    ctx: *mut u8,
-    item: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: Invokes C callback `f` inside `PG_TRY`.
-    unsafe { pg::try_pg_err(err, || f(ctx.cast(), item)) }
-}
-pub(crate) unsafe fn sift_par_host_call_may_feed(
-    f: MayFeedFn,
-    ctx: *mut u8,
-    out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: Invokes C callback `f` inside `PG_TRY`.
-    unsafe { pg::try_pg_err(err, || *out = f(ctx.cast())) }
-}
-pub(crate) unsafe fn sift_par_host_call_fallback(
-    f: FallbackItemFn,
-    ctx: *mut u8,
-    item: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: Invokes C callback `f` inside `PG_TRY`.
-    unsafe { pg::try_pg_err(err, || f(ctx.cast(), item)) }
-}
-pub(crate) unsafe fn sift_par_host_call_seal(
-    f: SealFn,
-    ctx: *mut u8,
-    nparts: *mut u32,
-    serr: *mut CShmErr,
-    out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: Invokes C callback `f` inside `PG_TRY`.
-    unsafe { pg::try_pg_err(err, || *out = f(ctx.cast(), nparts, serr)) }
-}
-pub(crate) unsafe fn sift_par_host_call_finish(
-    f: FinishFn,
-    ctx: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: Invokes C callback `f` inside `PG_TRY`.
-    unsafe { pg::try_pg_err(err, || f(ctx.cast())) }
-}
-pub(crate) unsafe fn sift_par_host_call_overflow_drain(
-    f: OverflowDrainFn,
-    ctx: *mut u8,
-    left: *const CParRange,
-    nleft: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: Invokes C callback `f` inside `PG_TRY`.
-    unsafe { pg::try_pg_err(err, || f(ctx.cast(), left, nleft)) }
+#[inline]
+pub(crate) unsafe fn sift_par_host_try(err: *mut SiftErrBuf, f: impl FnOnce()) -> SiftStatus {
+    unsafe { pg::try_pg_err(err, f) }
 }
 pub(crate) unsafe fn sift_crt_par_lease_init(lease: *mut CParLease) {
     unsafe { sift_rs_par_lease_init(lease) };

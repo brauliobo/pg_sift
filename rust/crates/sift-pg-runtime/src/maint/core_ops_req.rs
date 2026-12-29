@@ -590,15 +590,12 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
         let mut yielded = false;
         let mut r = 0u32;
         let call_step = |final_pass: bool| -> Result<u32, SiftError> {
-            let mut a = pg::SiftWorkerStep {
-                arg0: (step.cast_mut()).cast(),
-                number1: start,
-                value1: 0,
-                value2: u64::from(indexoid),
-                value3: u64::from(final_pass),
-            };
-            a.execute()?;
-            Ok(a.value1 as u32)
+            unsafe {
+                sift_pg_base::pg::pg_try_call(|| {
+                    let f: unsafe extern "C" fn(u32, i64, bool) -> u32 = *(&raw const step).cast();
+                    f(indexoid, start, final_pass)
+                })
+            }
         };
         loop {
             let nap_guc = maintenance_reads::maintenance_naptime() as i64;
@@ -624,8 +621,9 @@ pub unsafe extern "C" fn sift_maint_worker_stay(indexoid: u32, start: i64, step:
             ) {
                 break;
             }
-            let mut na = pg::WorkerNap { number1: nap_ms };
-            na.execute()?;
+            unsafe {
+                sift_pg_base::pg::pg_try_call(|| crate::crt::worker::sift_worker_nap(nap_ms))?;
+            }
         }
         begin_forced_steps()?;
         while r != SIFT_STEP_FAILED as u32 && !yielded {

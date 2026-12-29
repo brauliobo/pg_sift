@@ -1,9 +1,8 @@
 use crate::consts::{SIFT_CUR_BUF, SIFT_SIMD_ALIGN};
 use crate::host::host_alloc_cur_pair;
 use crate::liveness::{
+    seg_live_mask_rs, seg_live_rank_rs, seg_live_rows_rs, seg_lookup_rs, seg_page_live_rs,
     sift_rs_r3_count_dead, sift_rs_r3_seg_delete_key, sift_rs_r3_seg_live_docs,
-    sift_rs_r3_seg_live_mask, sift_rs_r3_seg_live_rank, sift_rs_r3_seg_live_rows,
-    sift_rs_r3_seg_lookup, sift_rs_r3_seg_page_live,
 };
 use crate::livestream::{
     sift_rs_r3_seg_cursor, sift_rs_r3_seg_cursor_doc, sift_rs_r3_seg_readers, sift_rs_r3_seg_stream,
@@ -82,9 +81,7 @@ pub unsafe fn sift_seg_live_rows(
     sb: u32,
     legacy: &mut SiftGrp,
 ) -> *const SiftGrp {
-    let mut g = ptr::null();
-    unsafe { checked_call(|eb| sift_rs_r3_seg_live_rows(seg, sb, legacy, &mut g, eb)) };
-    g
+    crate::query_api::checked_res(|eb| unsafe { seg_live_rows_rs(seg, sb, legacy, eb) })
 }
 pub unsafe extern "C" fn sift_seg_live_mask(
     seg: *mut CSiftSegment,
@@ -92,9 +89,7 @@ pub unsafe extern "C" fn sift_seg_live_mask(
     page: c_int,
     mask: *mut u64,
 ) -> c_int {
-    let mut n: c_int = 0;
-    unsafe { checked_call(|eb| sift_rs_r3_seg_live_mask(&mut *seg, sb, page, mask, &mut n, eb)) };
-    n
+    crate::query_api::checked_res(|eb| unsafe { seg_live_mask_rs(&mut *seg, sb, page, mask, eb) })
 }
 pub unsafe extern "C" fn sift_seg_page_live(
     seg: *mut CSiftSegment,
@@ -102,7 +97,9 @@ pub unsafe extern "C" fn sift_seg_page_live(
     page: c_int,
     live: *mut u64,
 ) {
-    unsafe { checked_call(|eb| sift_rs_r3_seg_page_live(seg, dc, page, live, eb)) };
+    crate::query_api::checked_res(|eb| unsafe {
+        seg_page_live_rs(&mut *seg, &*dc, page as usize, live, eb)
+    });
 }
 pub unsafe fn sift_seg_lookup(
     seg: *mut CSiftSegment,
@@ -110,16 +107,12 @@ pub unsafe fn sift_seg_lookup(
     len: c_int,
     info: &mut SiftTermInfo,
 ) -> bool {
-    let mut ok = false;
-    unsafe {
-        checked_call(|eb| sift_rs_r3_seg_lookup(seg, term.cast::<u8>(), len, info, &mut ok, eb))
-    };
-    ok
+    crate::query_api::checked_res(|eb| unsafe {
+        seg_lookup_rs(&mut *seg, term.cast::<u8>(), len, info, eb)
+    })
 }
 pub unsafe extern "C" fn sift_seg_live_rank(seg: *mut CSiftSegment, key: u64) -> i64 {
-    let mut r = -1i64;
-    unsafe { checked_call(|eb| sift_rs_r3_seg_live_rank(seg, key, &mut r, eb)) };
-    r
+    crate::query_api::checked_res(|eb| unsafe { seg_live_rank_rs(&mut *seg, key, eb) })
 }
 pub unsafe extern "C" fn sift_seg_delete_key(seg: *mut CSiftSegment, key: u64) -> bool {
     let mut ok = false;

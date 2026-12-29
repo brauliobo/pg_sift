@@ -126,21 +126,16 @@ fn quarantine_run<T>(index: *mut c_void, kind: i64, state: &mut T) -> Result<(),
     .execute()
 }
 fn vac_alloc_switch_ctx() -> Result<(*mut c_void, *mut c_void), SiftError> {
-    let mut ca = pg::MemAllocsetCreate {
-        arg0: unsafe { mcxt::mcxt_current() }.cast(),
-        arg1: (ptr::null_mut::<c_void>()).cast(),
-        arg2: (c"sift index vacuum".as_ptr().cast_mut()).cast(),
-        ..Default::default()
-    };
-    ca.execute()?;
-    let cx = ca.arg1;
-    let mut sw = pg::MemAllocsetCreate {
-        arg0: (cx),
-        number1: 1,
-        ..Default::default()
-    };
-    sw.execute()?;
-    Ok((cx.cast(), sw.arg1.cast()))
+    let cx = unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            crate::crt::host::memory_transactions::sift_mem_allocset_create(
+                mcxt::mcxt_current(),
+                c"sift index vacuum".as_ptr(),
+            )
+        })
+    }?;
+    let old = unsafe { mcxt::mcxt_switch(cx) };
+    Ok((cx.cast(), old.cast()))
 }
 pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
     unsafe {
@@ -209,12 +204,7 @@ pub unsafe extern "C" fn sift_rs_maint_bulkdelete_cb(arg: *mut c_void) {
             sift_errctx_pop((&raw mut ctx).cast());
             sift_maint_unlock(index);
             sift_dir_free(snap.cast());
-            let mut sw = pg::MemAllocsetCreate {
-                arg0: (old).cast(),
-                number1: 1,
-                ..Default::default()
-            };
-            sw.execute()?;
+            mcxt::mcxt_switch(old.cast());
             pg_mcxt_delete(cx.cast());
             if out {
                 sift_pg_agg_plan_cold::plan::maint::entry::sift_quarantine_stopped(index, 10);
@@ -339,10 +329,10 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
                 maint_unlock_mode(index, step_lock);
                 maint_lock_mode(index, true, EXCLUSIVE_LOCK);
             }
-            let mut va = pg::Recycle {
-                arg2: (index).cast(),
-            };
-            va.execute()?;
+            sift_pg_base::pg::pg_try_call(|| {
+                sift_pg_f1::store::entry::sift_recycle(index);
+                sift_pg_f1::store::entry::sift_maint_orphan_sweep(index);
+            })?;
             pa.arg1 = c"space".as_ptr().cast_mut().cast();
             pa.execute()?;
             let mut va = pg::VacuumOwes {
@@ -396,12 +386,7 @@ pub unsafe extern "C" fn sift_rs_maint_vaccleanup_body_cb(arg: *mut c_void) {
                 }
             }
             sift_dir_free(snap.cast());
-            let mut sw = pg::MemAllocsetCreate {
-                arg0: (st.old).cast(),
-                number1: 1,
-                ..Default::default()
-            };
-            sw.execute()?;
+            mcxt::mcxt_switch(st.old.cast());
             pg_mcxt_delete(st.cx.cast());
             st.vac_succeeded = !limited;
             st.keep_hold = vac_owed;

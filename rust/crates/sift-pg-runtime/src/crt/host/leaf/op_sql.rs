@@ -12,51 +12,6 @@ use crate::csys::sql_status::{CStatusCandidate, CStatusResult};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{PgNode, SiftErrBuf, SiftStatus};
-pub(crate) unsafe fn sql_inspect_space(
-    a_p0: *mut u8,
-    a_p1: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut a_ret: u64 = 0;
-        pg::sift_crt_pg_space(a_p0.cast(), a_p1.cast(), &mut a_ret, err)
-    }
-}
-pub(crate) unsafe fn sql_inspect_maint(
-    a_p0: *mut u8,
-    a_p1: *mut u8,
-    a_u0: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut a_ret: u64 = 0;
-        pg::sift_crt_pg_maintain(a_p0.cast(), a_p1.cast(), a_u0, &mut a_ret, err)
-    }
-}
-pub(crate) unsafe fn sql_inspect_status(
-    mut a_p0: *mut u8,
-    mut a_p1: *mut u8,
-    mut a_p2: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let mut a_ret: u64 = 0;
-        let row = a_p0;
-        let r = a_p1;
-        let sp = a_p2;
-        a_p0 = r;
-        a_p1 = row;
-        a_p2 = sp;
-        pg::sift_crt_pg_status(a_p0.cast(), a_p1.cast(), a_p2.cast(), &mut a_ret, err)
-    }
-}
-pub(crate) unsafe fn sql_fg_pace_enter(
-    a_u0: u64,
-    out_ret: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pg::sift_crt_pg_pace_enter(a_u0, 0, out_ret, err) }
-}
 pub(crate) unsafe fn sql_tbl_opts_unapp(
     a_p0: *mut u8,
     out_ret: &mut u64,
