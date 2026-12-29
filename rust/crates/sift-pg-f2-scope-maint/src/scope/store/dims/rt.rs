@@ -132,13 +132,13 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
     n: &mut u32,
     readable: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+    unsafe {
         *n = 0;
         *readable = false;
         let r = &mut *r_ptr;
-        crate::try_status!(sift_host_pg_mcxt_reset(r.scratch, err));
+        crate::call_host_ptr(|err| sift_host_pg_mcxt_reset(r.scratch, err))?;
         let old = sift_pg_mcxt_switch(r.scratch);
-        let status = (|| -> SiftStatus {
+        let res = (|| -> Result<(), sift_host::SiftError> {
             let scan = &mut *r.scan;
             let pidx = if sample == 0 {
                 0
@@ -146,22 +146,13 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
                 (*scan.input).nparts - 1
             };
             let mut p_ptr = ptr::null_mut();
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_w4_cursor_part(r.scan, pidx, &mut p_ptr)
-            ));
+            sift_pg_w4_cursor_part(r.scan, pidx, &mut p_ptr)?;
             let (s_ptr, mut part) = ((*p_ptr).s, ptr::null_mut());
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_over_slot_part(p_ptr, s_ptr, &mut part)
-            ));
+            sift_pg_over_slot_part(p_ptr, s_ptr, &mut part)?;
             let mut phys = -1i32;
-            let rs = crate::status_of(
-                err,
-                sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), leaf as i32, false, &mut phys),
-            );
-            if rs != SiftStatus::Ok || phys < 0 {
-                return rs;
+            sift_pg_slot_phys_direct(p_ptr, s_ptr.cast(), leaf as i32, false, &mut phys)?;
+            if phys < 0 {
+                return Ok(());
             }
             let ncols = ((*part).hdr.ncols) as usize;
             let mut want = vec![false; ncols.max(1)];
@@ -172,35 +163,22 @@ pub(crate) unsafe fn sift_f2b_dim_sample(
             }
             let g = (*s_ptr).phys_first + if sample == 0 { 0 } else { (*s_ptr).ng - 1 };
             let (mut gd, mut rec) = (CSiftGranuleDesc::default(), ptr::null_mut());
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_w4_slot_granule_cols(p_ptr, s_ptr, g, want.as_ptr(), &mut gd, &mut rec)
-            ));
+            sift_pg_w4_slot_granule_cols(p_ptr, s_ptr, g, want.as_ptr(), &mut gd, &mut rec)?;
             let mut gv: CGranuleView = FromZeros::new_zeroed();
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_w4_granule_open_part((*p_ptr).rel, part, rec, gd.data_len, &gd, &mut gv)
-            ));
+            sift_pg_w4_granule_open_part((*p_ptr).rel, part, rec, gd.data_len, &gd, &mut gv)?;
             let nr = gd.nrows.max(1) as usize;
-            let iv =
-                (crate::f2::scope::store::common::host_alloc_cur(nr * 8, false, err)).cast::<i64>();
-            let nl = crate::f2::scope::store::common::host_alloc_cur(nr, false, err).cast::<bool>();
-            if iv.is_null() || nl.is_null() {
-                return SiftStatus::ErrOom;
-            }
-            crate::try_status!(crate::status_of(
-                err,
-                sift_pg_granule_ints(&gv, phys, iv, nl)
-            ));
+            let iv = crate::scope::store::host_palloc(nr * 8, false)?.cast::<i64>();
+            let nl = crate::scope::store::host_palloc(nr, false)?.cast::<bool>();
+            sift_pg_granule_ints(&gv, phys, iv, nl)?;
             *vals = iv;
             *nulls = nl;
             *n = u32::from(gd.nrows);
             *readable = true;
-            SiftStatus::Ok
+            Ok(())
         })();
         let _ = sift_pg_mcxt_switch(old);
-        status
-    })
+        res
+    }
 }
 pub(crate) unsafe fn sift_f2b_dim_nparts(r_ptr: *const CDimReader) -> u32 {
     unsafe {

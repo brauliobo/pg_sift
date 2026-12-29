@@ -7,7 +7,7 @@ use super::abi::{
 use super::time_member::dist_check;
 use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::scope::common::{
-    Datum, Oid, ScopeAggAccC, check_interrupts, ci128_to_i128, scope_rec_size,
+    Datum, Oid, ScopeAggAccC, check_interrupts_rs, ci128_to_i128, scope_rec_size,
 };
 use crate::f2::scope::exec::dimensions::sift_f2_scope_select_dim;
 use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
@@ -20,6 +20,7 @@ use crate::scope::exec::run::pg::{
     scope_dict_text, scope_key_cube, scope_view, scope_window_cube, scube_distinct,
     scube_flatten_leaves, scube_free, scube_merge, slot_col, type_ops,
 };
+use crate::scope::leaf::call_host_init;
 use crate::shared::{CScopeSpec, ExecCSiftAggCall as CSiftAggCall, SiftScopeCubeAccC};
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -29,7 +30,6 @@ use sift_abi::agg::{
     SAGG_SUM,
 };
 use sift_abi::pg::{BOOLOID, FLOAT4OID, INT8OID, NUMERICOID};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::exec::sort_dedup_i64;
 use sift_f2_agg::scope::exec_ext::month_is_whole;
 use sift_f2_agg::scope::merge_lookup::{
@@ -40,6 +40,8 @@ use sift_f2_cube::shape::{
     SIFT_SCOPE_DIMS_CAP, SIFT_SCOPE_NO_MONTH, SIFT_SLA_BINS, SIFT_SLA_FLOAT, SIFT_SLA_SKIP,
     scope_month_end, scope_month_first, scope_month_of,
 };
+use sift_host::SiftError;
+
 pub fn dim_ext_needed(sp: &CScopeSpec) -> bool {
     unsafe {
         if sp.nlookups > 0 {
@@ -72,6 +74,7 @@ pub fn dim_ext_needed(sp: &CScopeSpec) -> bool {
         false
     }
 }
+
 unsafe fn prepare_one_dim_join(
     dps: *mut c_void,
     sp: &CScopeSpec,
@@ -80,8 +83,7 @@ unsafe fn prepare_one_dim_join(
     ext: Option<&mut CSiftScopeDimExt>,
     join_idx: usize,
     retry_active: bool,
-    err: &mut SiftErrBuf,
-) -> Result<i32, SiftStatus> {
+) -> Result<i32, SiftError> {
     unsafe {
         let is_ext = ext.is_some();
         let max_keys = if is_ext {
@@ -104,13 +106,12 @@ unsafe fn prepare_one_dim_join(
                 1,
                 &mut out_len,
                 &mut out_byval,
-                err,
             )?;
             if (natts as usize) < 1 + n_out + n_flt {
                 return Ok(0);
             }
             if retry_active || sp.nperiods > 0 {
-                child_rescan(dps, err)?;
+                child_rescan(dps)?;
             }
         }
         let mut keys: Vec<i64> = Vec::new();
@@ -125,12 +126,12 @@ unsafe fn prepare_one_dim_join(
             _ => &[],
         };
         loop {
-            check_interrupts(err)?;
-            let sl = child_next(dps, err)?;
+            check_interrupts_rs()?;
+            let sl = child_next(dps)?;
             if sl.is_null() {
                 break;
             }
-            let (d, isnull, typid, _, _) = slot_col(sl.cast(), 1, err)?;
+            let (d, isnull, typid, _, _) = slot_col(sl.cast(), 1)?;
             if isnull {
                 continue;
             }
@@ -146,26 +147,24 @@ unsafe fn prepare_one_dim_join(
             }
             keys.push(v);
             for c in 0..n_out {
-                let (od, onull, _, _, _) = slot_col(sl.cast(), (2 + c) as i32, err)?;
+                let (od, onull, _, _, _) = slot_col(sl.cast(), (2 + c) as i32)?;
                 nulls.push(onull);
                 vals.push(if onull {
                     0
                 } else {
-                    datum_copy(od, out_byval[c], out_len[c], err)?.0
+                    datum_copy(od, out_byval[c], out_len[c])?.0
                 });
             }
             for s in 0..n_flt {
-                let (fd, fnull, _, _, _) = slot_col(sl.cast(), (2 + n_out + s) as i32, err)?;
+                let (fd, fnull, _, _, _) = slot_col(sl.cast(), (2 + n_out + s) as i32)?;
                 row_match[s].push(!fnull && fd != 0);
             }
         }
         let n = keys.len();
         let Some(ex) = ext else {
             let u = sort_dedup_i64(&mut keys);
-            let out = pg_alloc(u.max(1) * size_of::<i64>(), false, err)?.cast::<i64>();
-            if u > 0 {
-                ptr::copy_nonoverlapping(keys.as_ptr(), out, u);
-            }
+            let out = pg_alloc(u.max(1) * size_of::<i64>(), false)?.cast::<i64>();
+            sift_pg_base::guard::write_slice(out, &keys[..u]);
             *keys_out = out;
             *nkeys_out = u as i32;
             return Ok(1);
@@ -180,10 +179,10 @@ unsafe fn prepare_one_dim_join(
             let mask = (cap - 1) as u32;
             je.n_out = n_out as i32;
             je.pk_mask = mask;
-            je.pk_keys = pg_alloc(cap * size_of::<i64>(), false, err)?.cast();
-            je.pk_used = pg_alloc(cap, true, err)?;
-            je.pk_vals = pg_alloc(cap * n_out * size_of::<Datum>(), true, err)?.cast();
-            je.pk_nulls = pg_alloc(cap * n_out * size_of::<bool>(), true, err)?.cast();
+            je.pk_keys = pg_alloc(cap * size_of::<i64>(), false)?.cast();
+            je.pk_used = pg_alloc(cap, true)?;
+            je.pk_vals = pg_alloc(cap * n_out * size_of::<Datum>(), true)?.cast();
+            je.pk_nulls = pg_alloc(cap * n_out * size_of::<bool>(), true)?.cast();
             for i in 0..n {
                 let mut h = (c_fmix64(keys[i] as u64) as u32) & mask;
                 while *je.pk_used.add(h as usize) != 0 && *je.pk_keys.add(h as usize) != keys[i] {
@@ -198,8 +197,8 @@ unsafe fn prepare_one_dim_join(
             }
         }
         if n_flt > 0 {
-            let fkeys = pg_alloc(n_flt * size_of::<*mut i64>(), false, err)?.cast::<*mut i64>();
-            let fn_arr = pg_alloc(n_flt * size_of::<i32>(), true, err)?.cast::<i32>();
+            let fkeys = pg_alloc(n_flt * size_of::<*mut i64>(), false)?.cast::<*mut i64>();
+            let fn_arr = pg_alloc(n_flt * size_of::<i32>(), true)?.cast::<i32>();
             for s in 0..n_flt {
                 let mut fk = Vec::new();
                 for (i, &orig) in ord.iter().enumerate() {
@@ -207,7 +206,7 @@ unsafe fn prepare_one_dim_join(
                         fk.push(sorted_keys[i]);
                     }
                 }
-                let buf = pg_alloc(fk.len().max(1) * size_of::<i64>(), false, err)?.cast::<i64>();
+                let buf = pg_alloc(fk.len().max(1) * size_of::<i64>(), false)?.cast::<i64>();
                 sift_pg_base::guard::write_slice(buf, fk.as_ref());
                 *fkeys.add(s) = buf;
                 *fn_arr.add(s) = fk.len() as i32;
@@ -215,15 +214,14 @@ unsafe fn prepare_one_dim_join(
             je.filter_keys = fkeys;
             je.filter_nkeys = fn_arr;
         }
-        let sk_buf = pg_alloc(n.max(1) * size_of::<i64>(), false, err)?.cast::<i64>();
-        if n > 0 {
-            ptr::copy_nonoverlapping(sorted_keys.as_ptr(), sk_buf, n);
-        }
+        let sk_buf = pg_alloc(n.max(1) * size_of::<i64>(), false)?.cast::<i64>();
+        sift_pg_base::guard::write_slice(sk_buf, &sorted_keys[..n]);
         *keys_out = sk_buf;
         *nkeys_out = n as i32;
         Ok(1)
     }
 }
+
 pub unsafe fn dim_prepare_common(
     css: *mut sift_abi::PgCustomScanState,
     sp: &CScopeSpec,
@@ -233,8 +231,7 @@ pub unsafe fn dim_prepare_common(
     retry_active: bool,
     query_cx: *mut sift_abi::HostMemCtx,
     derived_cache: &mut *mut CSiftScopeDerivedDim,
-    err: &mut SiftErrBuf,
-) -> Result<i32, SiftStatus> {
+) -> Result<i32, SiftError> {
     unsafe {
         let cm = css_meta(css);
         let layout = super::abi::scope_input_layout(sp, cm.nps, cm.nexprs);
@@ -242,13 +239,12 @@ pub unsafe fn dim_prepare_common(
         let ndf = sp.ndim_filters.max(0) as usize;
         let ngd = sp.ngroup_dims.max(0) as usize;
         if !retry_active {
-            dx.joins = pg_alloc(ndj.max(1) * size_of::<CSiftScopeJoinKeys>(), true, err)?.cast();
-            dx.filters =
-                pg_alloc(ndf.max(1) * size_of::<CSiftScopeFilterExec>(), true, err)?.cast();
+            dx.joins = pg_alloc(ndj.max(1) * size_of::<CSiftScopeJoinKeys>(), true)?.cast();
+            dx.filters = pg_alloc(ndf.max(1) * size_of::<CSiftScopeFilterExec>(), true)?.cast();
             if let Some(ex) = ext.as_deref_mut() {
-                ex.joins = pg_alloc(ndj.max(1) * size_of::<CSiftScopeJoinExt>(), true, err)?.cast();
+                ex.joins = pg_alloc(ndj.max(1) * size_of::<CSiftScopeJoinExt>(), true)?.cast();
                 ex.groups =
-                    pg_alloc(ngd.max(1) * size_of::<CSiftScopeDimGroupExec>(), true, err)?.cast();
+                    pg_alloc(ngd.max(1) * size_of::<CSiftScopeDimGroupExec>(), true)?.cast();
                 ex.use_ext = true;
             }
         }
@@ -263,7 +259,6 @@ pub unsafe fn dim_prepare_common(
                 ext.as_deref_mut(),
                 k,
                 retry_active,
-                err,
             )?;
             if rc <= 0 {
                 return Ok(rc);
@@ -274,7 +269,7 @@ pub unsafe fn dim_prepare_common(
                 .iter()
                 .enumerate()
             {
-                let (eq, hash, len, byval, ok) = type_ops(dg.r#type, err)?;
+                let (eq, hash, len, byval, ok) = type_ops(dg.r#type)?;
                 if !ok {
                     return Ok(0);
                 }
@@ -293,14 +288,13 @@ pub unsafe fn dim_prepare_common(
         {
             if flt.op == SDFLT_EQ_STR {
                 let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), flt.str_idx);
-                let code = scope_dict_find(sv.meta, s_p, s_len)
-                    .map_err(|e| crate::status_of(err, Err(e)))?;
+                let code = scope_dict_find(sv.meta, s_p, s_len)?;
                 let fe = &mut *dx.filters.add(f);
                 fe.str_code = if code >= 0 { code } else { -1 };
                 fe.str_missing = code < 0;
             }
         }
-        dim_sets_prepare(css, sp, sc, dx, err)?;
+        dim_sets_prepare(css, sp, sc, dx)?;
         if let Some(ex) = ext.as_deref_mut() {
             let mut expr_at = layout.expr_dim_nulls.0;
             for s in 0..ngd {
@@ -311,12 +305,12 @@ pub unsafe fn dim_prepare_common(
                 let g = &mut *ex.groups.add(s);
                 let ne = list_nth(cm.expr_list.cast(), expr_at);
                 expr_at += 1;
-                let (val, isnull, _) = init_and_eval_expr(cm.ps.cast(), ne.cast(), cm.ec, err)?;
+                let (val, isnull, _) = init_and_eval_expr(cm.ps.cast(), ne.cast(), cm.ec)?;
                 g.null_isnull = isnull;
                 g.null_val = if isnull {
                     0
                 } else {
-                    datum_copy(val, g.typbyval, g.typlen, err)?.0
+                    datum_copy(val, g.typbyval, g.typlen)?.0
                 };
             }
             for (k, dj) in sift_pg_base::guard::opt_slice(sp.dim_joins, ndj)
@@ -325,20 +319,19 @@ pub unsafe fn dim_prepare_common(
             {
                 if dj.left && dj.nfilters > 0 {
                     (*ex.joins.add(k)).filter_nulls =
-                        pg_alloc(dj.nfilters as usize * size_of::<bool>(), true, err)?.cast();
+                        pg_alloc(dj.nfilters as usize * size_of::<bool>(), true)?.cast();
                 }
             }
             let na = sp.naggs.max(1) as usize;
-            ex.fclause_code = pg_alloc(na * size_of::<i64>(), true, err)?.cast();
-            ex.fclause_missing = pg_alloc(na * size_of::<bool>(), true, err)?.cast();
+            ex.fclause_code = pg_alloc(na * size_of::<i64>(), true)?.cast();
+            ex.fclause_missing = pg_alloc(na * size_of::<bool>(), true)?.cast();
             for j in 0..(sp.naggs.max(0) as usize) {
                 let fc = (*sp.agg.add(j)).fclause;
                 let tag = fc & SCOPE_FCLAUSE_DIM_TAG_MASK;
                 let idx = (fc >> 16) & 0x7FFF;
                 if tag == SCOPE_FCLAUSE_DIM_EQ_STR {
                     let (s_p, s_len) = list_str(sp.dim_strs.cast_const().cast(), idx);
-                    let code = scope_dict_find(sv.meta, s_p, s_len)
-                        .map_err(|e| crate::status_of(err, Err(e)))?;
+                    let code = scope_dict_find(sv.meta, s_p, s_len)?;
                     *ex.fclause_code.add(j) = if code >= 0 { code } else { -1 };
                     *ex.fclause_missing.add(j) = code < 0;
                 } else if tag == SCOPE_FCLAUSE_DIM_EQ_INT {
@@ -359,7 +352,7 @@ pub unsafe fn dim_prepare_common(
                 if !nulls.is_null() {
                     let ne = list_nth(cm.expr_list.cast(), flt_at);
                     flt_at += 1;
-                    let (fd, fn_null, _) = init_and_eval_expr(cm.ps.cast(), ne.cast(), cm.ec, err)?;
+                    let (fd, fn_null, _) = init_and_eval_expr(cm.ps.cast(), ne.cast(), cm.ec)?;
                     *nulls.add(sl as usize) = !fn_null && fd != 0;
                 }
             }
@@ -375,44 +368,33 @@ pub unsafe fn dim_prepare_common(
                     ex.derived = cached;
                 } else {
                     let old = crate::scope::exec::run::core::switch_cx(query_cx);
-                    let arr_res =
-                        pg_alloc(ngd.max(1) * size_of::<CSiftScopeDerivedDim>(), true, err);
-                    let arr = match arr_res {
-                        Ok(p) => p.cast::<CSiftScopeDerivedDim>(),
-                        Err(st) => {
-                            crate::scope::exec::run::core::switch_cx(old.cast());
-                            return Err(st);
-                        }
-                    };
-                    let mut ok = true;
-                    let nds = list_len(sp.dim_strs.cast());
-                    for (s, dg) in sift_pg_base::guard::opt_slice(sp.dim_groups, ngd)
-                        .iter()
-                        .enumerate()
-                    {
-                        if dg.join != -2 {
-                            continue;
-                        }
-                        if dg.attr < 0 || dg.attr >= nds {
-                            ok = false;
-                            break;
-                        }
-                        let de = list_nth(sp.dim_strs.cast(), dg.attr);
-                        let mut one_ok = false;
-                        let st = crate::status_of(
-                            err,
-                            f2s_pg_derived_init(css, de.cast(), arr.add(s), &mut one_ok),
-                        );
-                        if st != SiftStatus::Ok {
-                            crate::scope::exec::run::core::switch_cx(old.cast());
-                            return Err(st);
-                        }
-                        if !one_ok {
-                            ok = false;
-                            break;
-                        }
-                    }
+                    let derived_res =
+                        (|| -> Result<(*mut CSiftScopeDerivedDim, bool), SiftError> {
+                            let arr =
+                                pg_alloc(ngd.max(1) * size_of::<CSiftScopeDerivedDim>(), true)?
+                                    .cast::<CSiftScopeDerivedDim>();
+                            let nds = list_len(sp.dim_strs.cast());
+                            for (s, dg) in sift_pg_base::guard::opt_slice(sp.dim_groups, ngd)
+                                .iter()
+                                .enumerate()
+                            {
+                                if dg.join != -2 {
+                                    continue;
+                                }
+                                if dg.attr < 0 || dg.attr >= nds {
+                                    return Ok((arr, false));
+                                }
+                                let de = list_nth(sp.dim_strs.cast(), dg.attr);
+                                let mut one_ok = false;
+                                f2s_pg_derived_init(css, de.cast(), arr.add(s), &mut one_ok)?;
+                                if !one_ok {
+                                    return Ok((arr, false));
+                                }
+                            }
+                            Ok((arr, true))
+                        })();
                     crate::scope::exec::run::core::switch_cx(old.cast());
+                    let (arr, ok) = derived_res?;
                     *derived_cache = arr;
                     ex.derived = arr;
                     if !ok {
@@ -424,12 +406,12 @@ pub unsafe fn dim_prepare_common(
         Ok(1)
     }
 }
+
 pub unsafe fn collect_active_fks(
     sp: &CScopeSpec,
     cubes: &[SiftScopeCubeAccC],
     ext: &mut CSiftScopeDimExt,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         for k in 0..(sp.ndim_joins.max(0) as usize) {
             let dim = (*sp.dim_joins.add(k)).dim;
@@ -438,7 +420,7 @@ pub unsafe fn collect_active_fks(
             }
             let mut fks = Vec::new();
             for cube in cubes {
-                check_interrupts(err)?;
+                check_interrupts_rs()?;
                 if cube.row_count == 0 {
                     continue;
                 }
@@ -479,7 +461,7 @@ pub unsafe fn collect_active_fks(
                 let sdr = &*sd;
                 let rsz = scope_rec_size(&cube.shape, nk);
                 for i in 0..(sdr.ngroups as usize) {
-                    check_interrupts(err)?;
+                    check_interrupts_rs()?;
                     let rec = sdr.groups.cast::<u8>().add(i * rsz);
                     let cnt = core::ptr::read_unaligned(
                         rec.add((nk as usize) * size_of::<i64>()).cast::<u64>(),
@@ -495,10 +477,8 @@ pub unsafe fn collect_active_fks(
                 }
             }
             let u = sort_dedup_i64(&mut fks);
-            let buf = pg_alloc(u.max(1) * size_of::<i64>(), false, err)?.cast::<i64>();
-            if u > 0 {
-                ptr::copy_nonoverlapping(fks.as_ptr(), buf, u);
-            }
+            let buf = pg_alloc(u.max(1) * size_of::<i64>(), false)?.cast::<i64>();
+            sift_pg_base::guard::write_slice(buf, &fks[..u]);
             let je = &mut *ext.joins.add(k);
             je.active_fks = buf;
             je.n_active_fks = u as i32;
@@ -506,6 +486,7 @@ pub unsafe fn collect_active_fks(
         Ok(true)
     }
 }
+
 #[inline]
 unsafe fn num_op(
     op: i32,
@@ -514,31 +495,27 @@ unsafe fn num_op(
     hi: i64,
     i0: i32,
     k0: i64,
-    err: *mut SiftErrBuf,
-) -> Result<Datum, SiftStatus> {
-    let mut out = 0usize;
-    let st = unsafe { f2s_pg_datum_op(op, fval, lo, hi, i0, 0, k0, ptr::null(), &mut out, err) };
-    if st != SiftStatus::Ok {
-        Err(st)
-    } else {
-        Ok(out)
-    }
+) -> Result<Datum, SiftError> {
+    call_host_init(0usize, |out, err| unsafe {
+        f2s_pg_datum_op(op, fval, lo, hi, i0, 0, k0, ptr::null(), out, err)
+    })
 }
+
 #[inline]
-unsafe fn f8_to_datum(restype: Oid, v: f64, err: *mut SiftErrBuf) -> Result<Datum, SiftStatus> {
+unsafe fn f8_to_datum(restype: Oid, v: f64) -> Result<Datum, SiftError> {
     if restype == FLOAT4OID {
-        unsafe { num_op(0, v, 0, 0, 0, 0, err) }
+        unsafe { num_op(0, v, 0, 0, 0, 0) }
     } else {
         Ok(v.to_bits() as Datum)
     }
 }
+
 pub unsafe fn scope_acc_datum(
     a: &CSiftAggCall,
     acc: &ScopeAggAccC,
     stored_float: bool,
     has_rows: bool,
-    err: *mut SiftErrBuf,
-) -> Result<(Datum, bool), SiftStatus> {
+) -> Result<(Datum, bool), SiftError> {
     unsafe {
         if !has_rows && a.kind == SAGG_SUM && (1..=63).contains(&a.fclause) {
             return Ok((0, true));
@@ -562,9 +539,9 @@ pub unsafe fn scope_acc_datum(
             if stored_float {
                 let v = f64::from_bits(bits as u64);
                 let d = if a.restype == NUMERICOID {
-                    num_op(2, v, 0, 0, 0, 0, err)?
+                    num_op(2, v, 0, 0, 0, 0)?
                 } else {
-                    f8_to_datum(a.restype, v, err)?
+                    f8_to_datum(a.restype, v)?
                 };
                 return Ok((d, false));
             }
@@ -574,11 +551,11 @@ pub unsafe fn scope_acc_datum(
                 } else {
                     1.0
                 };
-                return Ok((f8_to_datum(a.restype, (bits as f64) / div, err)?, false));
+                return Ok((f8_to_datum(a.restype, (bits as f64) / div)?, false));
             }
             if a.arg.typid == NUMERICOID {
                 let hi = if bits < 0 { -1 } else { 0 };
-                return Ok((num_op(4, 0.0, bits as u64, hi, a.arg.scale, 0, err)?, false));
+                return Ok((num_op(4, 0.0, bits as u64, hi, a.arg.scale, 0)?, false));
             }
             return Ok((
                 crate::scope::exec::run::core::int_key_datum(a.arg.typid, bits),
@@ -588,14 +565,14 @@ pub unsafe fn scope_acc_datum(
         if stored_float {
             if a.restype == NUMERICOID {
                 let op = if a.kind == SAGG_SUM { 2 } else { 3 };
-                return Ok((num_op(op, acc.sum_f, 0, 0, 0, acc.cnt as i64, err)?, false));
+                return Ok((num_op(op, acc.sum_f, 0, 0, 0, acc.cnt as i64)?, false));
             }
             let v = if a.kind == SAGG_AVG {
                 acc.sum_f / (acc.cnt as f64)
             } else {
                 acc.sum_f
             };
-            return Ok((f8_to_datum(a.restype, v, err)?, false));
+            return Ok((f8_to_datum(a.restype, v)?, false));
         }
         let sum128 = ci128_to_i128(acc.sum);
         if agg_class_of_oid(a.restype) == SAGG_C_F64 {
@@ -608,7 +585,7 @@ pub unsafe fn scope_acc_datum(
             if a.kind == SAGG_AVG {
                 v /= acc.cnt as f64;
             }
-            return Ok((f8_to_datum(a.restype, v, err)?, false));
+            return Ok((f8_to_datum(a.restype, v)?, false));
         }
         let lo = sum128 as u64;
         let hi = (sum128 >> 64) as i64;
@@ -616,26 +593,23 @@ pub unsafe fn scope_acc_datum(
             if a.restype == INT8OID
                 && (sum128 > i128::from(i64::MAX) || sum128 < i128::from(i64::MIN))
             {
-                let _ = num_op(6, 0.0, 0, 0, 0, 0, err)?;
+                let _ = num_op(6, 0.0, 0, 0, 0, 0)?;
             }
             let d = if a.restype == INT8OID {
                 (sum128 as i64) as Datum
             } else {
-                num_op(4, 0.0, lo, hi, a.arg.scale, 0, err)?
+                num_op(4, 0.0, lo, hi, a.arg.scale, 0)?
             };
             return Ok((d, false));
         }
-        Ok((
-            num_op(5, 0.0, lo, hi, a.arg.scale, acc.cnt as i64, err)?,
-            false,
-        ))
+        Ok((num_op(5, 0.0, lo, hi, a.arg.scale, acc.cnt as i64)?, false))
     }
 }
+
 pub unsafe fn scope_agg_datum(
     a: &CSiftAggCall,
     c: &SiftScopeCubeAccC,
-    err: &mut SiftErrBuf,
-) -> Result<(Datum, bool), SiftStatus> {
+) -> Result<(Datum, bool), SiftError> {
     unsafe {
         if a.kind == SAGG_COUNT_DISTINCT {
             let d = if a.fclause == SCOPE_FCLAUSE_DIST_NOTNULL && c.shape.ndsets >= 2 {
@@ -675,23 +649,23 @@ pub unsafe fn scope_agg_datum(
             last_eid: 0,
         };
         let stored_float = (l.zflags & SIFT_SLA_FLOAT) != 0;
-        scope_acc_datum(a, &acc, stored_float, c.row_count > 0, err)
+        scope_acc_datum(a, &acc, stored_float, c.row_count > 0)
     }
 }
+
 pub unsafe fn dim_input_datum(
     sc: *const sift_abi::HostScope,
     dim: i32,
     typid: Oid,
     gkey: i64,
-    err: *mut SiftErrBuf,
-) -> Result<(Datum, bool), SiftStatus> {
+) -> Result<(Datum, bool), SiftError> {
     let sv = unsafe { scope_view(sc) };
     let kind = unsafe { (*sv.meta).dim_desc[dim as usize].kind };
     if u32::from(kind) == SIFT_SDIM_DICT {
         if gkey == SIFT_SCOPE_DIM_DICT_NULL {
             return Ok((0, true));
         }
-        return match unsafe { scope_dict_text(sv.meta, gkey as u32, err)? } {
+        return match unsafe { scope_dict_text(sv.meta, gkey as u32)? } {
             Some(d) => Ok((d, false)),
             None => Ok((0, true)),
         };
@@ -706,6 +680,7 @@ pub unsafe fn dim_input_datum(
     };
     Ok((d, false))
 }
+
 pub unsafe fn scope_col_check(
     sc: *mut sift_abi::HostScope,
     sp: &CScopeSpec,
@@ -717,8 +692,7 @@ pub unsafe fn scope_col_check(
     dset1_meas: i32,
     dval_out: &mut u64,
     is_dist: &mut bool,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         *is_dist = false;
         if c.row_count == 0 {
@@ -726,7 +700,7 @@ pub unsafe fn scope_col_check(
         }
         if a.kind == SAGG_COUNT_DISTINCT {
             *is_dist = true;
-            return dist_check(sc, sp, w, grain, month, a, c, dset1_meas, dval_out, err);
+            return dist_check(sc, sp, w, grain, month, a, c, dset1_meas, dval_out);
         }
         if a.kind != SAGG_COUNT_STAR {
             let l = &*c.leaf.add(a.arg.attno as usize);
@@ -740,6 +714,7 @@ pub unsafe fn scope_col_check(
         Ok(true)
     }
 }
+
 pub unsafe fn window_month_cube(
     sc: *mut sift_abi::HostScope,
     key: i64,
@@ -748,8 +723,7 @@ pub unsafe fn window_month_cube(
     month: i32,
     out: *mut SiftScopeCubeAccC,
     inexact: &mut bool,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         if w.ranged && !month_is_whole(w, month) {
             let end = scope_month_end(month);
@@ -764,16 +738,16 @@ pub unsafe fn window_month_cube(
                 w.lo.max(scope_month_first(month)),
                 w.hi.min(end),
                 out,
-                err,
             );
         }
         q.month = month;
         let mut exact = false;
-        let has = scope_key_cube(sc, key, &q, out, &mut exact, err)?;
+        let has = scope_key_cube(sc, key, &q, out, &mut exact)?;
         *inexact |= !exact;
         Ok(has)
     }
 }
+
 pub unsafe fn read_cube(
     sc: *mut sift_abi::HostScope,
     root: *const SiftScopeL2RootC,
@@ -782,38 +756,32 @@ pub unsafe fn read_cube(
     w: &ScopeMonthWindowC,
     out: *mut SiftScopeCubeAccC,
     inexact: &mut bool,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
-    check_interrupts(err)?;
+) -> Result<bool, SiftError> {
+    check_interrupts_rs()?;
     if w.empty {
         return Ok(false);
     }
     let mut served = false;
     let mut has = false;
-    let st = unsafe {
-        crate::guard::run_ffi(err, || {
-            crate::f2::scope::store::delta::range::sift_rs_f2b_scope_range_cube(
-                sc,
-                key,
-                &q,
-                w.ranged,
-                w.has_lo,
-                w.hi_max,
-                w.lo,
-                w.hi,
-                out.cast(),
-                &mut served,
-                &mut has,
-            )
-        })
-    };
-    st.into_result()?;
+    crate::f2::scope::store::delta::range::sift_rs_f2b_scope_range_cube(
+        sc,
+        key,
+        &q,
+        w.ranged,
+        w.has_lo,
+        w.hi_max,
+        w.lo,
+        w.hi,
+        out.cast(),
+        &mut served,
+        &mut has,
+    )?;
     if served {
         return Ok(has);
     }
     if !w.ranged {
         let mut exact = false;
-        let got = unsafe { scope_key_cube(sc, key, &q, out, &mut exact, err)? };
+        let got = unsafe { scope_key_cube(sc, key, &q, out, &mut exact)? };
         *inexact |= !exact;
         return Ok(got);
     }
@@ -830,7 +798,7 @@ pub unsafe fn read_cube(
         };
         let mut all = SiftScopeCubeAccC::default();
         let mut exact = false;
-        let got = unsafe { scope_key_cube(sc, key, &all_q, &mut all, &mut exact, err)? };
+        let got = unsafe { scope_key_cube(sc, key, &all_q, &mut all, &mut exact)? };
         *inexact |= !exact;
         if !got {
             return Ok(false);
@@ -852,11 +820,13 @@ pub unsafe fn read_cube(
         }
     }
     let months = if (!w.has_lo || w.hi_max) && sv.nchanged == 0 {
-        let mut zero_root = SiftScopeL2RootC::default();
-        zero_root.scope_key = key;
+        let zero_root = SiftScopeL2RootC {
+            scope_key: key,
+            ..SiftScopeL2RootC::default()
+        };
         let r_ptr = if root.is_null() { &zero_root } else { root };
         Some(unsafe {
-            crate::scope::exec::run::pg::scope_months_live_vec(sv.meta, r_ptr, sv.entity, err)?
+            crate::scope::exec::run::pg::scope_months_live_vec(sv.meta, r_ptr, sv.entity)?
         })
     } else {
         None
@@ -877,13 +847,13 @@ pub unsafe fn read_cube(
         }
         let mut c = SiftScopeCubeAccC::default();
         let dst = if any { &mut c } else { out };
-        let got = match unsafe { window_month_cube(sc, key, q, w, m, dst, inexact, err) } {
+        let got = match unsafe { window_month_cube(sc, key, q, w, m, dst, inexact) } {
             Ok(g) => g,
-            Err(st) => {
+            Err(e) => {
                 if any {
                     unsafe { scube_free(out) };
                 }
-                return Err(st);
+                return Err(e);
             }
         };
         if !got {
@@ -893,11 +863,11 @@ pub unsafe fn read_cube(
             unsafe { scube_flatten_leaves(dst) };
         }
         if any {
-            let mres = unsafe { scube_merge(out, &c, err) };
+            let mres = unsafe { scube_merge(out, &c) };
             unsafe { scube_free(&mut c) };
-            if let Err(st) = mres {
+            if let Err(e) = mres {
                 unsafe { scube_free(out) };
-                return Err(st);
+                return Err(e);
             }
         }
         any = true;

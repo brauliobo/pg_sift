@@ -22,7 +22,7 @@ use crate::f2::cube::ent_month_day::{
 };
 use crate::f2::cube::ent_month_part::em_key_cmp;
 use crate::f2::cube::extrema::{mm_and, mm_any, mm_eq, mm_or, mm_set, mm_test};
-use crate::f2::cube::{palloc, pfree, set_err};
+use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::cell::RefCell;
 use core::cmp::Ordering;

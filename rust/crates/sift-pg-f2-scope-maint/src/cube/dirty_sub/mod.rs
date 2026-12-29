@@ -43,7 +43,7 @@ use crate::f2::cube::{palloc, pfree};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 #[inline]
 fn loss_or(dst: &mut SiftScopeSubLossC, src: &SiftScopeSubLossC) {
@@ -258,17 +258,11 @@ unsafe fn sub_cube_proj(
     src: *const SiftScopeCubeAccC,
     loss: *mut SiftScopeSubLossC,
     as_l1: bool,
-    err: &mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, SiftError> {
     let (dsh, ssh) = unsafe { (&(*dst).shape, &(*src).shape) };
     let mut mask = 0u32;
     if !as_l1 || shape_equal_ref(dsh, ssh) {
-        crate::check_status(unsafe {
-            crate::status_of(
-                err,
-                sift_rs_f2a_scube_sub_tracked(dst, src, need_all_mask(), loss, &mut mask),
-            )
-        })?;
+        unsafe { sift_rs_f2a_scube_sub_tracked(dst, src, need_all_mask(), loss, &mut mask) }?;
         return Ok(mask);
     }
     let mut proj = unsafe { *src };
@@ -277,13 +271,7 @@ unsafe fn sub_cube_proj(
     proj.dim = [empty_dim; 8];
     proj.rollup = [empty_dim; 4];
     proj.dset = [ptr::null_mut(); 4];
-    let st = unsafe {
-        crate::status_of(
-            err,
-            sift_rs_f2a_scube_sub_tracked(dst, &proj, need_all_mask(), loss, &mut mask),
-        )
-    };
-    st.into_result()?;
+    unsafe { sift_rs_f2a_scube_sub_tracked(dst, &proj, need_all_mask(), loss, &mut mask) }?;
     Ok(mask)
 }
 unsafe fn sub_month_table(
@@ -292,8 +280,7 @@ unsafe fn sub_month_table(
     loss: &mut SiftScopeSubLossC,
     time_lost: Option<&mut bool>,
     as_l1: bool,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         if src.is_null() {
             return Ok(true);
@@ -319,7 +306,7 @@ unsafe fn sub_month_table(
                 continue;
             }
             let mut mloss = SiftScopeSubLossC::default();
-            let _ = sub_cube_proj(dm, &sme.cube, &mut mloss, as_l1, err)?;
+            let _ = sub_cube_proj(dm, &sme.cube, &mut mloss, as_l1)?;
             loss_or(loss, &mloss);
             if mloss.time_lost {
                 tl = true;
@@ -354,29 +341,25 @@ unsafe fn old_member_owned(
     key: i64,
     member: i64,
     certain: &mut bool,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         *certain = true;
         let oldr = &*old;
         if oldr.pair_ckpt_v2.len > 0 || oldr.member_keys.len > 0 {
-            let keys = crate::f2::cube::dirty::load_member_keys_vec(old, member, err)?;
+            let keys = crate::f2::cube::dirty::load_member_keys_vec(old, member)?;
             return Ok(keys.binary_search(&key).is_ok());
         }
         if (oldr.hdr.flags & SIFT_SMETA_CLUSTERED_11) != 0 && oldr.ent_route.len > 0 {
             let mut homes = [0i64; 4];
             let (mut nh, mut kind) = (0u32, 0u32);
-            crate::check_status(crate::status_of(
-                err,
-                sift_rs_f2a_scope_ent_route(
-                    old.cast(),
-                    member,
-                    homes.as_mut_ptr(),
-                    4,
-                    &mut nh,
-                    &mut kind,
-                ),
-            ))?;
+            sift_rs_f2a_scope_ent_route(
+                old.cast(),
+                member,
+                homes.as_mut_ptr(),
+                4,
+                &mut nh,
+                &mut kind,
+            )?;
             if kind != 0 && nh > 0 {
                 return Ok(homes[0] == key);
             }
@@ -395,10 +378,7 @@ unsafe fn old_member_owned(
                     return Ok(false);
                 }
                 let mut has = false;
-                crate::check_status(crate::status_of(
-                    err,
-                    sift_rs_f2a_scope_node_has_member(old, nd, member, &mut has),
-                ))?;
+                sift_rs_f2a_scope_node_has_member(old, nd, member, &mut has)?;
                 if (nd.flags & SIFT_L1_HAS_BLOOM) == 0 && nd.bloom_len > 0 {
                     return Ok(has);
                 }
@@ -413,10 +393,7 @@ unsafe fn old_member_owned(
             return Ok(false);
         }
         let mut owns = false;
-        crate::check_status(crate::status_of(
-            err,
-            sift_rs_f2a_spm_owns_key(pm, member, key, &mut owns),
-        ))?;
+        sift_rs_f2a_spm_owns_key(pm, member, key, &mut owns)?;
         Ok(owns)
     }
 }

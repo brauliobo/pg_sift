@@ -369,8 +369,7 @@ pub(super) unsafe fn mw_copy_part_verbatim(
     sp: &SiftMemberPostPartC,
     new_gen_hash: u64,
     new_base: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_mpost_read(4);
         let mut dst = *sp;
@@ -382,15 +381,12 @@ pub(super) unsafe fn mw_copy_part_verbatim(
             let nb = sp.block_count as usize;
             let bsz = size_of::<SiftMemberPostBlockC>() as u64;
             let mut blks = vec![SiftMemberPostBlockC::default(); nb];
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2a_bytes_read(
-                    ptr::from_ref(src),
-                    sh.blocks_off + u64::from(sp.block_first) * bsz,
-                    u64::from(sp.block_count) * bsz,
-                    blks.as_mut_ptr().cast(),
-                )
-            ));
+            sift_f2a_bytes_read(
+                ptr::from_ref(src),
+                sh.blocks_off + u64::from(sp.block_first) * bsz,
+                u64::from(sp.block_count) * bsz,
+                blks.as_mut_ptr().cast(),
+            )?;
             let first_off = blks[0].data_off;
             let mut expected_off = first_off;
             let mut contiguous = true;
@@ -406,15 +402,12 @@ pub(super) unsafe fn mw_copy_part_verbatim(
                 let dst_base_off =
                     crate::f2::cube::abi::sift_f2a_scpool_len(w.data.as_ptr().cast());
                 if total_len > 0 {
-                    crate::try_status!(crate::status_of(
-                        err,
-                        crate::f2::cube::abi::sift_f2a_scpool_append_section(
-                            w.data.as_mut_ptr().cast(),
-                            ptr::from_ref(src).cast(),
-                            sh.data_off + first_off,
-                            total_len,
-                        )
-                    ));
+                    crate::f2::cube::abi::sift_f2a_scpool_append_section(
+                        w.data.as_mut_ptr().cast(),
+                        ptr::from_ref(src).cast(),
+                        sh.data_off + first_off,
+                        total_len,
+                    )?;
                 }
                 for sb in &blks {
                     crate::f2::cube::pg_vec_push(
@@ -433,21 +426,20 @@ pub(super) unsafe fn mw_copy_part_verbatim(
                 }
             } else {
                 for sb in &blks {
-                    if let Err(st) = mpost_with_block_view(src, sh, sb, err, |raw| {
-                        let st = crate::status_of(
-                            err,
-                            mw_push_block_inner(
-                                w,
-                                sb.first_member,
-                                raw.cast::<u8>(),
-                                sb.data_len,
-                                sb.nmembers,
-                            ),
-                        );
-                        if st.is_ok() { Ok(()) } else { Err(st) }
-                    }) {
-                        return st;
-                    }
+                    let (owned, raw) = crate::f2::cube::bytes_view(
+                        ptr::from_ref(src),
+                        sh.data_off + sb.data_off,
+                        u64::from(sb.data_len),
+                    )?;
+                    let res = mw_push_block_inner(
+                        w,
+                        sb.first_member,
+                        raw.cast::<u8>(),
+                        sb.data_len,
+                        sb.nmembers,
+                    );
+                    pfree(owned);
+                    res?;
                 }
             }
         }
@@ -457,7 +449,7 @@ pub(super) unsafe fn mw_copy_part_verbatim(
             w.nblocks - dst.block_first
         };
         crate::f2::cube::pg_vec_push(&mut w.parts, &mut w.nparts, &mut w.pcap, 16, dst);
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(super) unsafe fn decode_part_to_acc(
@@ -467,8 +459,7 @@ pub(super) unsafe fn decode_part_to_acc(
     src_pl: &SiftMpostLayoutC,
     msrc: *const c_void,
     acc: *mut SiftMpostAccC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_mpost_read(5);
         if (sp.flags & SIFT_MPOST_PART_COARSE) != 0 {
@@ -482,60 +473,51 @@ pub(super) unsafe fn decode_part_to_acc(
             if !ok {
                 break;
             }
-            let sb = mpost_read_block_desc(src, sh, u64::from(sp.block_first + b))
-                .map_err(|e| crate::status_of(err, Err(e)))?;
+            let sb = mpost_read_block_desc(src, sh, u64::from(sp.block_first + b))?;
             let (owned, raw) = crate::f2::cube::bytes_view(
                 ptr::from_ref(src),
                 sh.data_off + sb.data_off,
                 u64::from(sb.data_len),
-            )
-            .map_err(|e| crate::status_of(err, Err(e)))?;
+            )?;
             let mut cur = WireCurC::from_raw(raw, sb.data_len as usize);
             let mut cur_mem = sb.first_member;
-            let mut status = SiftStatus::Ok;
-            for i in 0..sb.nmembers {
-                if i > 0 && !mpost_step_member(&mut cur, &mut cur_mem, sp.member_hi) {
-                    ok = false;
-                    break;
-                }
-                let mut ng = 0u32;
-                if !decode_member_grans(
-                    &mut cur,
-                    is_v2,
-                    sp.ngranules,
-                    Some(&mut grans),
-                    Some(&mut ng),
-                ) || ng == 0
-                {
-                    ok = false;
-                    break;
-                }
-                for &lg in &grans {
-                    let mut gidx = 0u32;
-                    if !sift_mpost_local_to_global(src_pl, lg, &mut gidx) {
+            let res = (|| -> Result<(), sift_host::SiftError> {
+                for i in 0..sb.nmembers {
+                    if i > 0 && !mpost_step_member(&mut cur, &mut cur_mem, sp.member_hi) {
                         ok = false;
-                        break;
+                        return Ok(());
                     }
-                    if !msrc.is_null() {
-                        gidx = sift_f2a_mpost_map_gidx(msrc.cast(), gidx);
+                    let mut ng = 0u32;
+                    if !decode_member_grans(
+                        &mut cur,
+                        is_v2,
+                        sp.ngranules,
+                        Some(&mut grans),
+                        Some(&mut ng),
+                    ) || ng == 0
+                    {
+                        ok = false;
+                        return Ok(());
                     }
-                    status = crate::status_of(
-                        err,
-                        sift_rs_f2a_mpost_note(acc, sp.part_id, cur_mem, gidx),
-                    );
-                    if !status.is_ok() {
-                        break;
+                    for &lg in &grans {
+                        let mut gidx = 0u32;
+                        if !sift_mpost_local_to_global(src_pl, lg, &mut gidx) {
+                            ok = false;
+                            return Ok(());
+                        }
+                        if !msrc.is_null() {
+                            gidx = sift_f2a_mpost_map_gidx(msrc.cast(), gidx);
+                        }
+                        sift_rs_f2a_mpost_note(acc, sp.part_id, cur_mem, gidx)?;
                     }
                 }
-                if !ok || !status.is_ok() {
-                    break;
+                if cur.bad || cur.rem() != 0 {
+                    ok = false;
                 }
-            }
-            if ok && status.is_ok() && (cur.bad || cur.rem() != 0) {
-                ok = false;
-            }
+                Ok(())
+            })();
             pfree(owned);
-            status.into_result()?;
+            res?;
         }
         Ok(ok)
     }

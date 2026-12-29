@@ -38,12 +38,12 @@ use crate::f2::cube::opt_stream::{sift_rs_f2a_opt_rebind_cube, sift_rs_f2a_opt_r
 use crate::f2::cube::pairmap::spm_key_of_res;
 use crate::f2::cube::pool::sift_rs_f2a_scpool_append;
 use crate::f2::cube::topk::sift_rings_bytes;
-use crate::f2::cube::{palloc, pfree, set_err};
+use crate::f2::cube::{palloc, pfree};
 use crate::host::sift_host_current_mcxt;
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 pub(crate) mod finish;
 pub(crate) mod stitch;
 const SHARD_IO_BUF: usize = 64 * 1024;

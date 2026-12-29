@@ -8,6 +8,7 @@ use sift_f2_cube::mpost_layout::{
     MpostLayoutIndex, MpostMergeAction, MpostPartMapInput, MpostSourcePart,
     classify_mpost_merge_sources,
 };
+use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use std::collections::{HashMap, HashSet};
 
@@ -100,45 +101,36 @@ unsafe fn filter_entries_for_pids(
 unsafe fn read_part_table(
     sec: &SiftScopeSectionC,
     hdr: &SiftMemberPostHdrC,
-    err: *mut SiftErrBuf,
-) -> Result<Vec<SiftMemberPostPartC>, SiftStatus> {
+) -> Result<Vec<SiftMemberPostPartC>, SiftError> {
     // SAFETY: caller validated `sec` and `hdr` via `mpost_read_hdr`.
     unsafe {
         let n = hdr.nparts as usize;
         let mut out = vec![SiftMemberPostPartC::default(); n];
         if n > 0 {
             let bytes = (n as u64) * (size_of::<SiftMemberPostPartC>() as u64);
-            let st = crate::status_of(
-                err,
-                sift_f2a_bytes_read(
-                    ptr::from_ref(sec),
-                    hdr.parts_off,
-                    bytes,
-                    out.as_mut_ptr().cast(),
-                ),
-            );
-            if !st.is_ok() {
-                return Err(st);
-            }
+            sift_f2a_bytes_read(
+                ptr::from_ref(sec),
+                hdr.parts_off,
+                bytes,
+                out.as_mut_ptr().cast(),
+            )?;
         }
         Ok(out)
     }
 }
 
-unsafe fn build_meta_layout_index(
-    m: *const SiftScopeMetaC,
-    err: *mut SiftErrBuf,
-) -> Result<MpostLayoutIndex, SiftStatus> {
+unsafe fn build_meta_layout_index(m: *const SiftScopeMetaC) -> Result<MpostLayoutIndex, SiftError> {
     // SAFETY: caller guarantees `m` points to a valid `SiftScopeMetaC`.
     unsafe {
         let mr = &*m;
         let mut mp = vec![SiftScopePartMapEntryC::default(); mr.hdr.nparts as usize];
         let mut pids = vec![0u64; mr.hdr.nparts as usize];
-        crate::check_status(crate::status_of(
-            err,
-            sift_f2a_v3_copy_parts(m, mp.as_mut_ptr(), pids.as_mut_ptr(), ptr::null_mut()),
-        ))?;
-        Ok(build_layout_index(mp.as_ptr(), pids.as_ptr(), mr.hdr.nparts))
+        sift_f2a_v3_copy_parts(m, mp.as_mut_ptr(), pids.as_mut_ptr(), ptr::null_mut())?;
+        Ok(build_layout_index(
+            mp.as_ptr(),
+            pids.as_ptr(),
+            mr.hdr.nparts,
+        ))
     }
 }
 
@@ -155,10 +147,8 @@ unsafe fn init_inline_mpost_acc(
     acc: *mut SiftMpostAccC,
     budget: &mut SiftScopePoolBudgetC,
     mcxt: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller provides valid pointers for `acc`, `budget`, `mcxt`, and `err`.
-    unsafe { crate::status_of(err, sift_rs_f2a_mpost_init(acc, mcxt, budget)) }
+) -> Result<(), SiftError> {
+    unsafe { sift_rs_f2a_mpost_init(acc, mcxt, budget) }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -170,19 +160,17 @@ unsafe fn decode_meta_part_cached(
     part: &SiftMemberPostPartC,
     span_buf: &mut Vec<SiftMpostSpanC>,
     acc: *mut SiftMpostAccC,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
-    // SAFETY: caller guarantees `m`, `acc`, and `err` are valid.
+) -> Result<bool, SiftError> {
     unsafe {
         sift_f2a_phase_visit_mpost_read(7);
         if layout_cache.is_none() {
-            *layout_cache = Some(build_meta_layout_index(m, err)?);
+            *layout_cache = Some(build_meta_layout_index(m)?);
         }
         let Some(ref idx) = *layout_cache else {
             return Ok(true);
         };
         let pl = fill_layout_c(idx, pid, span_buf);
-        decode_part_to_acc(&(*m).member_postings, hdr, part, &pl, ptr::null(), acc, err)
+        decode_part_to_acc(&(*m).member_postings, hdr, part, &pl, ptr::null(), acc)
     }
 }
 
@@ -199,8 +187,8 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
+) -> Result<(), SiftError> {
+    unsafe {
         sift_f2a_phase_visit_mpost_read(6);
         ptr::write_bytes(out_sec, 0, 1);
         *ok_out = true;
@@ -209,55 +197,42 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
         let mut metas: *const *const SiftScopeMetaC = ptr::null();
         let (mut part_source, mut has_part_source) = (ptr::null(), false);
         let (mut parts, mut part_ids, mut nparts) = (ptr::null(), ptr::null(), 0u32);
-        crate::try_status!(crate::status_of(
-            err,
-            sift_f2a_merge_job_mpost_info(
-                job.cast(),
-                &mut nsrc,
-                &mut srcs,
-                &mut metas,
-                &mut part_source,
-                &mut has_part_source,
-                &mut parts,
-                &mut part_ids,
-                &mut nparts
-            )
-        ));
+        sift_f2a_merge_job_mpost_info(
+            job.cast(),
+            &mut nsrc,
+            &mut srcs,
+            &mut metas,
+            &mut part_source,
+            &mut has_part_source,
+            &mut parts,
+            &mut part_ids,
+            &mut nparts,
+        )?;
         let free_job_tmp = |srcs: *const *const c_void, metas: *const *const SiftScopeMetaC| {
             pfree(srcs.cast_mut());
             pfree(metas.cast_mut());
         };
         if nparts == 0 && !has_part_source {
             free_job_tmp(srcs, metas);
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        let mut any = false;
-        for s in 0..(nsrc as usize) {
-            if (*(*metas.add(s))).member_postings.len > 0 {
-                any = true;
-                break;
-            }
-        }
+        let any = (0..(nsrc as usize)).any(|s| (*(*metas.add(s))).member_postings.len > 0);
         if !any {
             free_job_tmp(srcs, metas);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (mut sparts, mut sowners, mut snparts, mut has_src) =
             (ptr::null_mut(), ptr::null_mut(), 0u32, false);
         if has_part_source {
-            let st = crate::status_of(
-                err,
-                crate::f2::cube::abi::sift_f2a_mpost_collect_source_parts(
-                    part_source.cast(),
-                    &mut sparts,
-                    &mut sowners,
-                    &mut snparts,
-                    &mut has_src,
-                ),
-            );
-            if !st.is_ok() {
+            if let Err(e) = crate::f2::cube::abi::sift_f2a_mpost_collect_source_parts(
+                part_source.cast(),
+                &mut sparts,
+                &mut sowners,
+                &mut snparts,
+                &mut has_src,
+            ) {
                 free_job_tmp(srcs, metas);
-                return st;
+                return Err(e);
             }
         }
         let (out_parts, out_part_ids, out_nparts) = if has_src {
@@ -266,90 +241,60 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
             (parts, part_ids, nparts)
         };
         let out_layout = build_layout_index(out_parts, out_part_ids, out_nparts);
-        if out_layout.live_pids().is_empty() {
-            if has_src {
-                pfree(sowners);
-                pfree(sparts);
-            }
-            free_job_tmp(srcs, metas);
-            return SiftStatus::Ok;
-        }
-
         let mut ok = true;
-        let mut status = SiftStatus::Ok;
-        let mut workers: Vec<WorkerMpostSrc> = Vec::with_capacity(nsrc as usize);
-        for s in 0..(nsrc as usize) {
-            if !ok || !status.is_ok() {
-                break;
+        let res = (|| -> Result<(), SiftError> {
+            if out_layout.live_pids().is_empty() {
+                return Ok(());
             }
-            let (msrc, m) = (*srcs.add(s), *metas.add(s));
-            let mr = &*m;
-            if mr.member_postings.len == 0 {
-                continue;
-            }
-            let mut chk_ok = false;
-            status = crate::status_of(
-                err,
-                sift_rs_f2a_mpost_check(&mr.member_postings, &mut chk_ok),
-            );
-            if !status.is_ok() {
-                break;
-            }
-            if !chk_ok {
-                ok = false;
-                break;
-            }
-            let mut sh = SiftMemberPostHdrC::default();
-            match mpost_read_hdr(&mr.member_postings, &mut sh, None)
-                .map_err(|e| crate::status_of(err, Err(e)))
-            {
-                Ok(true) => {}
-                Ok(false) => {
+            let mut workers: Vec<WorkerMpostSrc> = Vec::with_capacity(nsrc as usize);
+            for s in 0..(nsrc as usize) {
+                let (msrc, m) = (*srcs.add(s), *metas.add(s));
+                let mr = &*m;
+                if mr.member_postings.len == 0 {
+                    continue;
+                }
+                let mut chk_ok = false;
+                sift_rs_f2a_mpost_check(&mr.member_postings, &mut chk_ok)?;
+                if !chk_ok {
                     ok = false;
-                    break;
+                    return Ok(());
                 }
-                Err(st) => {
-                    status = st;
-                    break;
+                let mut sh = SiftMemberPostHdrC::default();
+                if !mpost_read_hdr(&mr.member_postings, &mut sh, None)? {
+                    ok = false;
+                    return Ok(());
                 }
+                let part_descs = read_part_table(&mr.member_postings, &sh)?;
+                let is_v2 = sh.version == SIFT_MPOST_V2_VER;
+                let src_parts = part_descs
+                    .iter()
+                    .map(|sp| MpostSourcePart {
+                        part_id: sp.part_id,
+                        ngranules: sp.ngranules,
+                        part_gen_hash: sp.part_gen_hash,
+                        is_v2,
+                    })
+                    .collect();
+                workers.push(WorkerMpostSrc {
+                    msrc,
+                    meta: m,
+                    hdr: sh,
+                    parts: part_descs,
+                    src_parts,
+                });
             }
-            let part_descs = match read_part_table(&mr.member_postings, &sh, err) {
-                Ok(v) => v,
-                Err(st) => {
-                    status = st;
-                    break;
-                }
-            };
-            let is_v2 = sh.version == SIFT_MPOST_V2_VER;
-            let src_parts = part_descs
-                .iter()
-                .map(|sp| MpostSourcePart {
-                    part_id: sp.part_id,
-                    ngranules: sp.ngranules,
-                    part_gen_hash: sp.part_gen_hash,
-                    is_v2,
-                })
-                .collect();
-            workers.push(WorkerMpostSrc {
-                msrc,
-                meta: m,
-                hdr: sh,
-                parts: part_descs,
-                src_parts,
-            });
-        }
-
-        if status.is_ok() && ok && !workers.is_empty() {
+            if workers.is_empty() {
+                return Ok(());
+            }
             let (mut out_limit, mut out_shared) = (0u64, ptr::null_mut());
             sift_f2a_scpool_meta(&*out_pool, &mut out_limit, &mut out_shared);
             let mut w: SiftMpostWriterC = FromZeros::new_zeroed();
             let mcxt = sift_host_current_mcxt();
-            status = crate::status_of(
-                err,
-                sift_rs_f2a_mpost_mw_init(&raw mut w, mcxt, out_limit, out_shared),
-            );
-            if status.is_ok() {
-                let w = &mut w;
+            sift_rs_f2a_mpost_mw_init(&raw mut w, mcxt, out_limit, out_shared)?;
+            let w = &mut w;
+            let mut tmp_pool = [0u64; 184];
+            let mut tmp_pool_open = false;
+            let inner_res = (|| -> Result<(), SiftError> {
                 let src_slices: Vec<&[MpostSourcePart]> =
                     workers.iter().map(|wk| wk.src_parts.as_slice()).collect();
                 let plan = classify_mpost_merge_sources(&out_layout, w.use_v2, &src_slices);
@@ -362,9 +307,6 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                         merge_pids.insert(entry.part_id);
                     }
                 }
-
-                let mut tmp_pool = [0u64; 184];
-                let mut tmp_pool_open = false;
                 let mut tmp_sec = crate::f2::cube::empty_section();
                 let mut tmp_hdr = SiftMemberPostHdrC::default();
                 let mut merged_by_pid: HashMap<u64, SiftMemberPostPartC, FxBuildHasher> =
@@ -372,104 +314,75 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                         merge_pids_vec.len(),
                         FxBuildHasher::default(),
                     );
-
                 if !merge_pids.is_empty() {
                     let mut acc: SiftMpostAccC = FromZeros::new_zeroed();
                     let mut budget = inline_budget();
-                    status = init_inline_mpost_acc(&raw mut acc, &mut budget, mcxt, err);
-                    if status.is_ok() {
-                        let acc = &mut acc;
+                    init_inline_mpost_acc(&raw mut acc, &mut budget, mcxt)?;
+                    let acc = &mut acc;
+                    let dec_res = (|| -> Result<(), SiftError> {
                         let mut span_buf: Vec<SiftMpostSpanC> = Vec::with_capacity(8);
                         for wk in &workers {
-                            if !ok || !status.is_ok() {
+                            if !ok {
                                 break;
                             }
                             if !wk.parts.iter().any(|sp| merge_pids.contains(&sp.part_id)) {
                                 continue;
                             }
-                            let src_layout = match build_meta_layout_index(wk.meta, err) {
-                                Ok(v) => v,
-                                Err(st) => {
-                                    status = st;
-                                    break;
-                                }
-                            };
+                            let src_layout = build_meta_layout_index(wk.meta)?;
                             let mr = &*wk.meta;
                             for sp in &wk.parts {
-                                if !ok || !status.is_ok() {
+                                if !ok {
                                     break;
                                 }
                                 if !merge_pids.contains(&sp.part_id) {
                                     continue;
                                 }
                                 let spl = fill_layout_c(&src_layout, sp.part_id, &mut span_buf);
-                                match decode_part_to_acc(
+                                ok = decode_part_to_acc(
                                     &mr.member_postings,
                                     &wk.hdr,
                                     sp,
                                     &spl,
                                     wk.msrc,
                                     acc,
-                                    err,
-                                ) {
-                                    Ok(v) => ok = v,
-                                    Err(st) => status = st,
-                                }
+                                )?;
                             }
                         }
-                        if status.is_ok() && ok {
-                            status = crate::status_of(
-                                err,
-                                sift_f2a_scpool_init(
-                                    tmp_pool.as_mut_ptr().cast(),
-                                    mcxt,
-                                    SIFT_SCOPE_POOL_INLINE,
-                                ),
+                        if ok {
+                            sift_f2a_scpool_init(
+                                tmp_pool.as_mut_ptr().cast(),
+                                mcxt,
+                                SIFT_SCOPE_POOL_INLINE,
+                            )?;
+                            tmp_pool_open = true;
+                            let (f_parts, f_pids) = filter_entries_for_pids(
+                                &out_layout,
+                                out_parts,
+                                out_part_ids,
+                                &merge_pids_vec,
                             );
-                            if status.is_ok() {
-                                tmp_pool_open = true;
-                                let (f_parts, f_pids) = filter_entries_for_pids(
-                                    &out_layout,
-                                    out_parts,
-                                    out_part_ids,
-                                    &merge_pids_vec,
-                                );
-                                status = crate::status_of(
-                                    err,
-                                    sift_rs_f2a_mpost_finish_ver(
-                                        acc,
-                                        f_parts.as_ptr(),
-                                        f_pids.as_ptr(),
-                                        f_parts.len() as u32,
-                                        w.use_v2,
-                                        tmp_pool.as_mut_ptr().cast(),
-                                        &mut tmp_sec,
-                                    ),
-                                );
-                                if status.is_ok() && tmp_sec.len > 0 {
-                                    match mpost_read_hdr(&tmp_sec, &mut tmp_hdr, None)
-                                        .map_err(|e| crate::status_of(err, Err(e)))
-                                    {
-                                        Ok(true) => match read_part_table(&tmp_sec, &tmp_hdr, err) {
-                                            Ok(tparts) => {
-                                                for tp in tparts {
-                                                    merged_by_pid.insert(tp.part_id, tp);
-                                                }
-                                            }
-                                            Err(st) => status = st,
-                                        },
-                                        Ok(false) => {}
-                                        Err(st) => status = st,
-                                    }
+                            sift_rs_f2a_mpost_finish_ver(
+                                acc,
+                                f_parts.as_ptr(),
+                                f_pids.as_ptr(),
+                                f_parts.len() as u32,
+                                w.use_v2,
+                                tmp_pool.as_mut_ptr().cast(),
+                                &mut tmp_sec,
+                            )?;
+                            if tmp_sec.len > 0 && mpost_read_hdr(&tmp_sec, &mut tmp_hdr, None)? {
+                                for tp in read_part_table(&tmp_sec, &tmp_hdr)? {
+                                    merged_by_pid.insert(tp.part_id, tp);
                                 }
                             }
                         }
-                        let _ = sift_rs_f2a_mpost_close(acc);
-                    }
+                        Ok(())
+                    })();
+                    let _ = sift_rs_f2a_mpost_close(acc);
+                    dec_res?;
                 }
-
                 for entry in &plan {
-                    if !ok || !status.is_ok() {
+                    if !ok {
                         break;
                     }
                     let Some(sum) = out_layout.summary(entry.part_id) else {
@@ -481,52 +394,49 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                             part_idx,
                         } => {
                             let wk = &workers[source_idx as usize];
-                            status = mw_copy_part_verbatim(
+                            mw_copy_part_verbatim(
                                 w,
                                 &(*wk.meta).member_postings,
                                 &wk.hdr,
                                 &wk.parts[part_idx as usize],
                                 sum.gen_hash,
                                 sum.base_granule,
-                                err,
-                            );
+                            )?;
                         }
                         MpostMergeAction::DecodeMerge => {
                             if let Some(tp) = merged_by_pid.get(&entry.part_id) {
-                                status = mw_copy_part_verbatim(
+                                mw_copy_part_verbatim(
                                     w,
                                     &tmp_sec,
                                     &tmp_hdr,
                                     tp,
                                     sum.gen_hash,
                                     sum.base_granule,
-                                    err,
-                                );
+                                )?;
                             }
                         }
                     }
                 }
-
-                if tmp_pool_open {
-                    let _ = sift_f2a_scpool_close(tmp_pool.as_mut_ptr().cast(), false);
+                if ok && w.nparts > 0 {
+                    sift_rs_f2a_mpost_mw_serialize(w, out_pool, out_sec)?;
                 }
-                if status.is_ok() && ok && w.nparts > 0 {
-                    status =
-                        crate::status_of(err, sift_rs_f2a_mpost_mw_serialize(w, out_pool, out_sec));
-                }
-                let _ = sift_rs_f2a_mpost_mw_close(w);
+                Ok(())
+            })();
+            if tmp_pool_open {
+                let _ = sift_f2a_scpool_close(tmp_pool.as_mut_ptr().cast(), false);
             }
-        }
-
+            let _ = sift_rs_f2a_mpost_mw_close(w);
+            inner_res
+        })();
         if has_src {
             pfree(sowners);
             pfree(sparts);
         }
         free_job_tmp(srcs, metas);
-        crate::try_status!(status);
+        res?;
         *ok_out = ok;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 
 pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
@@ -536,54 +446,41 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     ok_out: *mut bool,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        let (oldr, freshr) = {
-            sift_f2a_phase_visit_mpost_read(8);
-            ptr::write_bytes(out_sec, 0, 1);
-            *ok_out = false;
-            (&*old, &*fresh)
-        };
+) -> Result<(), SiftError> {
+    unsafe {
+        sift_f2a_phase_visit_mpost_read(8);
+        ptr::write_bytes(out_sec, 0, 1);
+        *ok_out = false;
+        let (oldr, freshr) = (&*old, &*fresh);
         let has_old = oldr.member_postings.len > 0;
         let has_fresh = freshr.member_postings.len > 0;
         let (mut oh, mut fh) = (SiftMemberPostHdrC::default(), SiftMemberPostHdrC::default());
         let check_and_read_hdr =
-            |sec: &SiftScopeSectionC, hdr: &mut SiftMemberPostHdrC| -> Result<bool, SiftStatus> {
+            |sec: &SiftScopeSectionC, hdr: &mut SiftMemberPostHdrC| -> Result<bool, SiftError> {
                 let mut chk = false;
-                crate::check_status(crate::status_of(
-                    err,
-                    sift_rs_f2a_mpost_check(sec, &mut chk),
-                ))?;
+                sift_rs_f2a_mpost_check(sec, &mut chk)?;
                 if !chk {
                     return Ok(false);
                 }
-                mpost_read_hdr(sec, hdr, None).map_err(|e| crate::status_of(err, Err(e)))
+                mpost_read_hdr(sec, hdr, None)
             };
-        if has_old {
-            match check_and_read_hdr(&oldr.member_postings, &mut oh) {
-                Ok(true) => {}
-                Ok(false) => return SiftStatus::Ok,
-                Err(st) => return st,
-            }
+        if has_old && !check_and_read_hdr(&oldr.member_postings, &mut oh)? {
+            return Ok(());
         }
-        if has_fresh {
-            match check_and_read_hdr(&freshr.member_postings, &mut fh) {
-                Ok(true) => {}
-                Ok(false) => return SiftStatus::Ok,
-                Err(st) => return st,
-            }
+        if has_fresh && !check_and_read_hdr(&freshr.member_postings, &mut fh)? {
+            return Ok(());
         }
         let (mut parts, mut part_ids, mut nparts) = (ptr::null(), ptr::null(), 0u32);
         sift_f2a_refresh_job_mpost_info(&*job, &mut parts, &mut part_ids, &mut nparts);
         if (!has_old && !has_fresh) || nparts == 0 {
             *ok_out = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let out_layout = build_layout_index(parts, part_ids, nparts);
         let live_pids = out_layout.live_pids();
         if live_pids.is_empty() {
             *ok_out = true;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let psz = size_of::<SiftMemberPostPartC>() as u64;
         if has_old
@@ -593,13 +490,10 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
         {
             let mut exact = true;
             for (i, &pid) in live_pids.iter().enumerate() {
-                let op: SiftMemberPostPartC = match crate::f2::cube::read_pod(
+                let op: SiftMemberPostPartC = crate::f2::cube::read_pod(
                     ptr::from_ref(&oldr.member_postings),
                     oh.parts_off + (i as u64) * psz,
-                ) {
-                    Ok(v) => v,
-                    Err(e) => return crate::status_of(err, Err(e)),
-                };
+                )?;
                 let Some(sum) = out_layout.summary(pid) else {
                     exact = false;
                     break;
@@ -616,34 +510,33 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
             if exact {
                 *out_sec = oldr.member_postings;
                 *ok_out = true;
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         let (mut out_limit, mut out_shared) = (0u64, ptr::null_mut());
         sift_f2a_scpool_meta(&*out_pool, &mut out_limit, &mut out_shared);
         let mut w: SiftMpostWriterC = FromZeros::new_zeroed();
         let mcxt = sift_host_current_mcxt();
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_mpost_mw_init(&raw mut w, mcxt, out_limit, out_shared)
-        ));
+        sift_rs_f2a_mpost_mw_init(&raw mut w, mcxt, out_limit, out_shared)?;
         let w = &mut w;
         let find_part = |sec: &SiftScopeSectionC,
                          h: &SiftMemberPostHdrC,
                          pid: u64,
                          out: &mut SiftMemberPostPartC|
-         -> Result<bool, SiftStatus> {
-            let (mut l, mut r) = (0u32, h.nparts);
-            while l < r {
-                let m = l + ((r - l) >> 1);
-                *out =
-                    crate::f2::cube::read_pod(ptr::from_ref(sec), h.parts_off + u64::from(m) * psz)
-                        .map_err(|e| crate::status_of(err, Err(e)))?;
-                match out.part_id.cmp(&pid) {
-                    core::cmp::Ordering::Less => l = m + 1,
-                    core::cmp::Ordering::Greater => r = m,
-                    core::cmp::Ordering::Equal => return Ok(true),
-                }
+         -> Result<bool, SiftError> {
+            let lo = crate::f2::cube::lower_bound_u32(h.nparts, |m| {
+                let p: SiftMemberPostPartC = crate::f2::cube::read_pod(
+                    ptr::from_ref(sec),
+                    h.parts_off + u64::from(m) * psz,
+                )?;
+                Ok::<_, SiftError>(p.part_id < pid)
+            })?;
+            if lo < h.nparts {
+                *out = crate::f2::cube::read_pod(
+                    ptr::from_ref(sec),
+                    h.parts_off + u64::from(lo) * psz,
+                )?;
+                return Ok(out.part_id == pid);
             }
             Ok(false)
         };
@@ -651,100 +544,70 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
         let mut fresh_layout: Option<MpostLayoutIndex> = None;
         let mut span_buf: Vec<SiftMpostSpanC> = Vec::with_capacity(8);
         let mut ok = true;
-        let mut status = SiftStatus::Ok;
-        for &pid in live_pids {
-            if !ok || !status.is_ok() {
-                break;
-            }
-            let mut op = SiftMemberPostPartC::default();
-            let mut fp = SiftMemberPostPartC::default();
-            let in_old = if has_old {
-                match find_part(&oldr.member_postings, &oh, pid, &mut op) {
-                    Ok(v) => v,
-                    Err(st) => {
-                        status = st;
-                        break;
-                    }
+        let run_res = (|| -> Result<(), SiftError> {
+            for &pid in live_pids {
+                if !ok {
+                    break;
                 }
-            } else {
-                false
-            };
-            let in_fresh = if has_fresh {
-                match find_part(&freshr.member_postings, &fh, pid, &mut fp) {
-                    Ok(v) => v,
-                    Err(st) => {
-                        status = st;
-                        break;
-                    }
-                }
-            } else {
-                false
-            };
-            let Some(sum) = out_layout.summary(pid) else {
-                continue;
-            };
-            let verbatim_src = if in_old
-                && op.ngranules == sum.ngranules
-                && op.part_gen_hash == sum.gen_hash
-                && (oh.version == SIFT_MPOST_V2_VER) == w.use_v2
-            {
-                Some((&oldr.member_postings, &oh, &op))
-            } else if !in_old
-                && in_fresh
-                && fp.ngranules == sum.ngranules
-                && fp.part_gen_hash == sum.gen_hash
-                && (fh.version == SIFT_MPOST_V2_VER) == w.use_v2
-            {
-                Some((&freshr.member_postings, &fh, &fp))
-            } else {
-                None
-            };
-            if let Some((sec, hdr, part)) = verbatim_src {
-                status =
-                    mw_copy_part_verbatim(w, sec, hdr, part, sum.gen_hash, sum.base_granule, err);
-            } else if in_old || in_fresh {
-                let mut acc: SiftMpostAccC = FromZeros::new_zeroed();
-                let mut budget = inline_budget();
-                status = init_inline_mpost_acc(&raw mut acc, &mut budget, mcxt, err);
-                if status.is_ok() {
+                let mut op = SiftMemberPostPartC::default();
+                let mut fp = SiftMemberPostPartC::default();
+                let in_old = has_old && find_part(&oldr.member_postings, &oh, pid, &mut op)?;
+                let in_fresh = has_fresh && find_part(&freshr.member_postings, &fh, pid, &mut fp)?;
+                let Some(sum) = out_layout.summary(pid) else {
+                    continue;
+                };
+                let verbatim_src = if in_old
+                    && op.ngranules == sum.ngranules
+                    && op.part_gen_hash == sum.gen_hash
+                    && (oh.version == SIFT_MPOST_V2_VER) == w.use_v2
+                {
+                    Some((&oldr.member_postings, &oh, &op))
+                } else if !in_old
+                    && in_fresh
+                    && fp.ngranules == sum.ngranules
+                    && fp.part_gen_hash == sum.gen_hash
+                    && (fh.version == SIFT_MPOST_V2_VER) == w.use_v2
+                {
+                    Some((&freshr.member_postings, &fh, &fp))
+                } else {
+                    None
+                };
+                if let Some((sec, hdr, part)) = verbatim_src {
+                    mw_copy_part_verbatim(w, sec, hdr, part, sum.gen_hash, sum.base_granule)?;
+                } else if in_old || in_fresh {
+                    let mut acc: SiftMpostAccC = FromZeros::new_zeroed();
+                    let mut budget = inline_budget();
+                    init_inline_mpost_acc(&raw mut acc, &mut budget, mcxt)?;
                     let acc = &mut acc;
-                    for (active, meta, cache, hdr, part) in [
-                        (in_old, old, &mut old_layout, &oh, &op),
-                        (in_fresh, fresh, &mut fresh_layout, &fh, &fp),
-                    ] {
-                        if !active || !ok || !status.is_ok() {
-                            continue;
+                    let dec_res = (|| -> Result<(), SiftError> {
+                        for (active, meta, cache, hdr, part) in [
+                            (in_old, old, &mut old_layout, &oh, &op),
+                            (in_fresh, fresh, &mut fresh_layout, &fh, &fp),
+                        ] {
+                            if !active || !ok {
+                                continue;
+                            }
+                            ok = decode_meta_part_cached(
+                                meta,
+                                cache,
+                                pid,
+                                hdr,
+                                part,
+                                &mut span_buf,
+                                acc,
+                            )?;
                         }
-                        match decode_meta_part_cached(
-                            meta,
-                            cache,
-                            pid,
-                            hdr,
-                            part,
-                            &mut span_buf,
-                            acc,
-                            err,
-                        ) {
-                            Ok(v) => ok = v,
-                            Err(st) => status = st,
-                        }
-                    }
-                    if status.is_ok() && ok {
-                        let mut tmp_pool = [0u64; 184];
-                        status = crate::status_of(
-                            err,
+                        if ok {
+                            let mut tmp_pool = [0u64; 184];
                             sift_f2a_scpool_init(
                                 tmp_pool.as_mut_ptr().cast(),
                                 mcxt,
                                 SIFT_SCOPE_POOL_INLINE,
-                            ),
-                        );
-                        if status.is_ok() {
-                            let mut tmp_sec = crate::f2::cube::empty_section();
-                            let (f_parts, f_pids) =
-                                filter_entries_for_pids(&out_layout, parts, part_ids, &[pid]);
-                            status = crate::status_of(
-                                err,
+                            )?;
+                            let pool_res = (|| -> Result<(), SiftError> {
+                                let mut tmp_sec = crate::f2::cube::empty_section();
+                                let (f_parts, f_pids) =
+                                    filter_entries_for_pids(&out_layout, parts, part_ids, &[pid]);
                                 sift_rs_f2a_mpost_finish(
                                     acc,
                                     f_parts.as_ptr(),
@@ -752,48 +615,43 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                                     f_parts.len() as u32,
                                     tmp_pool.as_mut_ptr().cast(),
                                     &mut tmp_sec,
-                                ),
-                            );
-                            if status.is_ok() && tmp_sec.len > 0 {
-                                let mut th = SiftMemberPostHdrC::default();
-                                match mpost_read_hdr(&tmp_sec, &mut th, None)
-                                    .map_err(|e| crate::status_of(err, Err(e)))
-                                {
-                                    Ok(true) => match read_part_table(&tmp_sec, &th, err) {
-                                        Ok(tparts) => {
-                                            if let Some(tp) =
-                                                tparts.iter().find(|tp| tp.part_id == pid)
-                                            {
-                                                status = mw_copy_part_verbatim(
-                                                    w,
-                                                    &tmp_sec,
-                                                    &th,
-                                                    tp,
-                                                    sum.gen_hash,
-                                                    sum.base_granule,
-                                                    err,
-                                                );
-                                            }
+                                )?;
+                                if tmp_sec.len > 0 {
+                                    let mut th = SiftMemberPostHdrC::default();
+                                    if mpost_read_hdr(&tmp_sec, &mut th, None)? {
+                                        let tparts = read_part_table(&tmp_sec, &th)?;
+                                        if let Some(tp) = tparts.iter().find(|tp| tp.part_id == pid)
+                                        {
+                                            mw_copy_part_verbatim(
+                                                w,
+                                                &tmp_sec,
+                                                &th,
+                                                tp,
+                                                sum.gen_hash,
+                                                sum.base_granule,
+                                            )?;
                                         }
-                                        Err(st) => status = st,
-                                    },
-                                    Ok(false) => {}
-                                    Err(st) => status = st,
+                                    }
                                 }
-                            }
+                                Ok(())
+                            })();
                             let _ = sift_f2a_scpool_close(tmp_pool.as_mut_ptr().cast(), false);
+                            pool_res?;
                         }
-                    }
+                        Ok(())
+                    })();
                     let _ = sift_rs_f2a_mpost_close(acc);
+                    dec_res?;
                 }
             }
-        }
-        if status.is_ok() && ok && w.nparts > 0 {
-            status = crate::status_of(err, sift_rs_f2a_mpost_mw_serialize(w, out_pool, out_sec));
-        }
+            if ok && w.nparts > 0 {
+                sift_rs_f2a_mpost_mw_serialize(w, out_pool, out_sec)?;
+            }
+            Ok(())
+        })();
         let _ = sift_rs_f2a_mpost_mw_close(w);
-        crate::try_status!(status);
+        run_res?;
         *ok_out = ok;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

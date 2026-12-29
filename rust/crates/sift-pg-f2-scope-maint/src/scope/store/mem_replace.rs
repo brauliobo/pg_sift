@@ -6,10 +6,19 @@ use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
+use sift_host::SiftError;
 
+use super::host_palloc;
 use super::map_cells::CSiftStrCell;
-use super::{host_out, host_palloc};
+use super::mem_repl_rt::{
+    sift_f2b_hook_cfg_mem, sift_f2b_hook_keymap_bytes, sift_f2b_hook_keystore_word_codes,
+    sift_f2b_hook_mem_code_lookup, sift_f2b_hook_mem_hold_open, sift_f2b_hook_mem_leaf,
+    sift_f2b_hook_mem_log_cache, sift_f2b_hook_mem_open_init, sift_f2b_hook_mem_read_strs,
+    sift_f2b_hook_mem_release_close, sift_f2b_hook_mem_slab_cell, sift_f2b_hook_owns_cell_info,
+    sift_f2b_hook_sc_entity_owns,
+};
+use crate::host::{sift_keymap_transient_n, sift_member_hash_bytes};
 use crate::scope::store::over::core::CSiftF2ScopeCell;
 
 const MEM_STR_CACHE_SIZE: usize = 256;
@@ -48,31 +57,14 @@ impl Default for MemStrCache {
     }
 }
 
-use crate::host::{sift_keymap_transient_n, sift_member_hash_bytes};
-
-use super::mem_repl_rt::{
-    sift_f2b_hook_cfg_mem, sift_f2b_hook_keymap_bytes, sift_f2b_hook_keystore_word_codes,
-    sift_f2b_hook_mem_code_lookup, sift_f2b_hook_mem_hold_open, sift_f2b_hook_mem_leaf,
-    sift_f2b_hook_mem_log_cache, sift_f2b_hook_mem_open_init, sift_f2b_hook_mem_read_strs,
-    sift_f2b_hook_mem_release_close, sift_f2b_hook_mem_slab_cell, sift_f2b_hook_owns_cell_info,
-    sift_f2b_hook_sc_entity_owns,
-};
-
 /* ---- 1. mem.c ---- */
 
 /// Replaces `sift_f2s_mem_leaf` (`src/col/f2/scope/mem.c`).
-///
-/// # Safety
-/// `d` must be a valid `SiftColDef` pointer.
 pub(crate) unsafe fn sift_f2s_mem_leaf(d: *const c_void) -> bool {
-    // SAFETY: inspects column definition flags (infallible).
     unsafe { sift_f2b_hook_mem_leaf(d.cast()) }
 }
 
 /// Replaces `sift_f2s_mem_open` (`src/col/f2/scope/mem.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_mem_open(
     heap: *mut HostRel,
     index: *mut HostRel,
@@ -80,33 +72,26 @@ pub(crate) unsafe fn sift_rs_f2b_mem_open(
     sc: *const c_void,
     write: bool,
     out: &mut *mut CSiftF2Mem,
-) -> Result<(), sift_host::SiftError> {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+) -> Result<(), SiftError> {
     unsafe {
         let mut map = ptr::null_mut();
         let mut store_oid = 0u32;
-        let (map_out, oid_out) = (&raw mut map, &raw mut store_oid);
-        let ok: bool = host_out(|ok, eb| {
-            crate::status_of(
-                eb,
-                sift_f2b_hook_mem_open_init(
-                    heap,
-                    index,
-                    store.cast(),
-                    sc.cast(),
-                    write,
-                    map_out,
-                    oid_out,
-                    ok,
-                ),
-            )
-        })?;
+        let mut ok = false;
+        sift_f2b_hook_mem_open_init(
+            heap,
+            index,
+            store.cast(),
+            sc.cast(),
+            write,
+            &raw mut map,
+            &raw mut store_oid,
+            &mut ok,
+        )?;
         if !ok {
             *out = ptr::null_mut();
             return Ok(());
         }
         let mem = host_palloc(size_of::<CSiftF2Mem>(), false)? as *mut CSiftF2Mem;
-
         *mem = CSiftF2Mem {
             map,
             store_oid,
@@ -116,104 +101,65 @@ pub(crate) unsafe fn sift_rs_f2b_mem_open(
             pad1: 0,
         };
         *out = mem;
-
         Ok(())
     }
 }
 
 #[inline]
-fn palloc_st(bytes: usize, zero: bool, err: &mut SiftErrBuf) -> Result<*mut u8, SiftStatus> {
-    match host_palloc(bytes, zero) {
-        Ok(p) => Ok(p),
-        Err(e) => {
-            // SAFETY: `err` is non-null and writable.
-            e.write_to_buf(&mut *err);
-
-            Err(e.status())
+fn mem_hold_st(mem: *mut CSiftF2Mem) -> Result<(), SiftError> {
+    let m = unsafe { &mut *mem };
+    let prev = m.holds;
+    m.holds = prev + 1;
+    if prev == 0 {
+        let mut store = ptr::null_mut();
+        if let Err(e) = unsafe { sift_f2b_hook_mem_hold_open(m.store_oid, &mut store) } {
+            m.holds = 0;
+            return Err(e);
         }
+        m.store = store;
     }
+    Ok(())
 }
 
 #[inline]
-fn mem_hold_st(mem: *mut CSiftF2Mem) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        // SAFETY: `mem` is valid.
-        let m = unsafe { &mut *mem };
-        let prev = m.holds;
-        m.holds = prev + 1;
-        if prev == 0 {
-            let mut store = ptr::null_mut();
-            // SAFETY: opens and refreshes keystore directly into caller `err` (zero `SiftErrBuf` copy).
-            let st = unsafe {
-                crate::status_of(err, sift_f2b_hook_mem_hold_open(m.store_oid, &mut store))
-            };
-            if st != SiftStatus::Ok {
-                m.holds = 0;
-                return st;
-            }
-            m.store = store;
-        }
-        SiftStatus::Ok
-    })
-}
-
-#[inline]
-fn mem_release_st(mem: *mut CSiftF2Mem) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        // SAFETY: `mem` is valid.
-        let m = unsafe { &mut *mem };
-        let next = m.holds - 1;
-        m.holds = next;
-        if next == 0 {
-            let store = m.store;
-            m.store = ptr::null_mut();
-            // SAFETY: closes keystore directly into caller `err` (zero `SiftErrBuf` copy).
-            return unsafe { crate::status_of(err, sift_f2b_hook_mem_release_close(store)) };
-        }
-        SiftStatus::Ok
-    })
+fn mem_release_st(mem: *mut CSiftF2Mem) -> Result<(), SiftError> {
+    let m = unsafe { &mut *mem };
+    let next = m.holds - 1;
+    m.holds = next;
+    if next == 0 {
+        let store = m.store;
+        m.store = ptr::null_mut();
+        return unsafe { sift_f2b_hook_mem_release_close(store) };
+    }
+    Ok(())
 }
 
 /// Replaces `sift_f2s_mem_hold` (`src/col/f2/scope/mem.c`).
-///
-/// # Safety
-/// `mem` and `err` must be valid pointers.
-pub(crate) fn sift_rs_f2b_mem_hold(mem: *mut CSiftF2Mem) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_rs_f2b_mem_hold(mem: *mut CSiftF2Mem) -> Result<(), SiftError> {
     mem_hold_st(mem)
 }
 
 /// Replaces `sift_f2s_mem_release` (`src/col/f2/scope/mem.c`).
-///
-/// # Safety
-/// `mem` and `err` must be valid pointers.
-pub(crate) fn sift_rs_f2b_mem_release(mem: *mut CSiftF2Mem) -> Result<(), sift_host::SiftError> {
+pub(crate) fn sift_rs_f2b_mem_release(mem: *mut CSiftF2Mem) -> Result<(), SiftError> {
     mem_release_st(mem)
 }
 
 /// Replaces `sift_f2s_mem_map` (`src/col/f2/scope/mem.c`).
-///
-/// # Safety
-/// `mem` may be null or a valid `SiftF2Mem` pointer.
 pub(crate) unsafe fn sift_f2s_mem_map(
     mem: *const CSiftF2Mem,
 ) -> *mut sift_pg_base::abi::engine::CSiftKeyMap {
     if mem.is_null() {
         ptr::null_mut()
     } else {
-        // SAFETY: `mem` is non-null.
         unsafe { (*mem).map }
     }
 }
 
 /// Replaces `sift_f2s_mem_transient` (`src/col/f2/scope/mem.c`).
-///
-/// # Safety
-/// `mem` may be null or a valid `SiftF2Mem` pointer.
 pub(crate) unsafe fn sift_f2s_mem_transient(mem: *const CSiftF2Mem) -> bool {
     if mem.is_null() {
         false
     } else {
-        // SAFETY: `mem->map` is valid.
         unsafe { sift_keymap_transient_n((*mem).map) > 0 }
     }
 }
@@ -225,24 +171,14 @@ fn mem_code_st(
     mem: *const CSiftF2Mem,
     s: *const c_char,
     len: u32,
-    err: &mut SiftErrBuf,
-) -> Result<(bool, i64), SiftStatus> {
+) -> Result<(bool, i64), SiftError> {
     let mut code = 0i64;
     let mut found = false;
-    // SAFETY: queries keystore and keymap for string code using caller `err`.
-    crate::check_status(unsafe {
-        crate::status_of(
-            err,
-            sift_f2b_hook_mem_code_lookup(&*mem, s, len, &mut code, &mut found),
-        )
-    })?;
+    unsafe { sift_f2b_hook_mem_code_lookup(&*mem, s, len, &mut code, &mut found) }?;
     Ok((found, code))
 }
 
 /// Replaces `sift_f2s_mem_ints` (`src/col/f2/scope/mem.c`).
-///
-/// # Safety
-/// All pointers must be valid (`at` may be null).
 pub(crate) unsafe fn sift_rs_f2b_mem_ints(
     mem: *mut CSiftF2Mem,
     v: *const c_void,
@@ -251,125 +187,92 @@ pub(crate) unsafe fn sift_rs_f2b_mem_ints(
     n: u32,
     nulls_out: &mut *const u8,
     codes_out: &mut *const i64,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-        unsafe {
-            let count = n as usize;
-            let alloc_n = count.max(1);
-            let codes = match palloc_st(alloc_n * size_of::<i64>(), true, err) {
-                Ok(p) => p as *mut i64,
-                Err(st) => return st,
-            };
-            let none = match palloc_st(alloc_n, true, err) {
-                Ok(p) => p as *mut u8,
-                Err(st) => return st,
-            };
-            let mut stack_cells = [CSiftStrCell::default(); 256];
-            let mut heap_cells: Vec<CSiftStrCell> = Vec::new();
-            let cells: &mut [CSiftStrCell] = if alloc_n <= stack_cells.len() {
-                &mut stack_cells[..alloc_n]
-            } else {
-                heap_cells.resize(alloc_n, CSiftStrCell::default());
-                &mut heap_cells
-            };
-            crate::try_status!(crate::status_of(
-                err,
-                sift_f2b_hook_mem_read_strs(v, leaf, at, n, cells.as_mut_ptr())
-            ));
-            crate::try_status!(crate::status_of(err, mem_hold_st(mem)));
-            let use_cache = count > 2;
-            let mut cache = [MemStrCache::default(); MEM_STR_CACHE_SIZE];
-            let mut last_p: *const u8 = ptr::null();
-            let mut last_len = 0u32;
-            let mut last_code = 0i64;
-            let mut last_has = false;
-            let mut lookups = 0u32;
-            let mut hits = 0u32;
-            let mut loop_st = SiftStatus::Ok;
+) -> Result<(), SiftError> {
+    unsafe {
+        let count = n as usize;
+        let alloc_n = count.max(1);
+        let codes = host_palloc(alloc_n * size_of::<i64>(), true)? as *mut i64;
+        let none = host_palloc(alloc_n, true)?;
+        let mut stack_cells = [CSiftStrCell::default(); 256];
+        let mut heap_cells: Vec<CSiftStrCell> = Vec::new();
+        let cells: &mut [CSiftStrCell] = if alloc_n <= stack_cells.len() {
+            &mut stack_cells[..alloc_n]
+        } else {
+            heap_cells.resize(alloc_n, CSiftStrCell::default());
+            &mut heap_cells
+        };
+        sift_f2b_hook_mem_read_strs(v, leaf, at, n, cells.as_mut_ptr())?;
+        mem_hold_st(mem)?;
+        let use_cache = count > 2;
+        let mut cache = [MemStrCache::default(); MEM_STR_CACHE_SIZE];
+        let mut last_p: *const u8 = ptr::null();
+        let mut last_len = 0u32;
+        let mut last_code = 0i64;
+        let mut last_has = false;
+        let mut lookups = 0u32;
+        let mut hits = 0u32;
+        let loop_res = (|| -> Result<(), SiftError> {
             for (i, cell) in cells.iter().take(count).enumerate() {
                 if cell.isnull {
                     *none.add(i) = 1;
                     continue;
                 }
-                let same_last = if !last_p.is_null() && last_len == cell.len {
-                    slice::from_raw_parts(last_p, last_len as usize)
-                        == slice::from_raw_parts(cell.p.cast::<u8>(), cell.len as usize)
-                } else {
-                    false
-                };
+                let same_last = !last_p.is_null()
+                    && last_len == cell.len
+                    && sift_pg_base::guard::opt_slice(last_p, last_len as usize)
+                        == sift_pg_base::guard::opt_slice(cell.p.cast::<u8>(), cell.len as usize);
                 if same_last {
                     hits += 1;
                 } else if use_cache {
                     let h = sift_member_hash_bytes(cell.p as *const c_char, cell.len);
                     let slot = &mut cache[(h as usize) & MEM_STR_CACHE_MASK];
-                    let hit = if !slot.p.is_null() && slot.hash == h && slot.len == cell.len {
-                        slice::from_raw_parts(slot.p, slot.len as usize)
-                            == slice::from_raw_parts(cell.p.cast::<u8>(), cell.len as usize)
-                    } else {
-                        false
-                    };
+                    let hit = !slot.p.is_null()
+                        && slot.hash == h
+                        && slot.len == cell.len
+                        && sift_pg_base::guard::opt_slice(slot.p, slot.len as usize)
+                            == sift_pg_base::guard::opt_slice(
+                                cell.p.cast::<u8>(),
+                                cell.len as usize,
+                            );
                     if hit {
                         last_code = slot.code;
                         last_has = slot.has;
                         hits += 1;
                     } else {
-                        match mem_code_st(mem, cell.p as *const c_char, cell.len, err) {
-                            Ok((has, code)) => {
-                                last_has = has;
-                                last_code = code;
-                                *slot = MemStrCache {
-                                    p: cell.p.cast(),
-                                    len: cell.len,
-                                    hash: h,
-                                    code,
-                                    has,
-                                };
-                                lookups += 1;
-                            }
-                            Err(e) => {
-                                loop_st = e;
-                                break;
-                            }
-                        }
+                        let (has, code) = mem_code_st(mem, cell.p as *const c_char, cell.len)?;
+                        last_has = has;
+                        last_code = code;
+                        *slot = MemStrCache {
+                            p: cell.p.cast(),
+                            len: cell.len,
+                            hash: h,
+                            code,
+                            has,
+                        };
+                        lookups += 1;
                     }
                     last_p = cell.p.cast();
                     last_len = cell.len;
                 } else {
-                    match mem_code_st(mem, cell.p as *const c_char, cell.len, err) {
-                        Ok((has, code)) => {
-                            last_has = has;
-                            last_code = code;
-                            last_p = cell.p.cast();
-                            last_len = cell.len;
-                            lookups += 1;
-                        }
-                        Err(e) => {
-                            loop_st = e;
-                            break;
-                        }
-                    }
+                    let (has, code) = mem_code_st(mem, cell.p as *const c_char, cell.len)?;
+                    last_has = has;
+                    last_code = code;
+                    last_p = cell.p.cast();
+                    last_len = cell.len;
+                    lookups += 1;
                 }
-
                 *codes.add(i) = last_code;
                 *none.add(i) = u8::from(!last_has);
             }
-            sift_f2b_hook_mem_log_cache(n, lookups, hits);
-            let rel_st = if loop_st == SiftStatus::Ok {
-                crate::status_of(err, mem_release_st(mem))
-            } else {
-                let _ = mem_release_st(mem);
-                loop_st
-            };
-            crate::try_status!(loop_st);
-            crate::try_status!(rel_st);
-            {
-                *nulls_out = none as *const u8;
-                *codes_out = codes as *const i64;
-            }
-            SiftStatus::Ok
-        }
-    })
+            Ok(())
+        })();
+        sift_f2b_hook_mem_log_cache(n, lookups, hits);
+        let rel_res = mem_release_st(mem);
+        loop_res.and(rel_res)?;
+        *nulls_out = none as *const u8;
+        *codes_out = codes as *const i64;
+        Ok(())
+    }
 }
 
 fn translate_stored_st(
@@ -380,9 +283,7 @@ fn translate_stored_st(
     nchanged: &mut u32,
     limit: u32,
     all_stored: &mut bool,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+) -> Result<bool, SiftError> {
     unsafe {
         let mem = sift_f2b_hook_cfg_mem(sc.cast());
         if mem.is_null() || nwords == 0 {
@@ -391,38 +292,29 @@ fn translate_stored_st(
         }
         let mut cap = 64u32;
         let mut n = 0u32;
-        let mut m = palloc_st((cap as usize) * size_of::<i64>(), false, err)? as *mut i64;
+        let mut m = host_palloc((cap as usize) * size_of::<i64>(), false)? as *mut i64;
         let mut matched = true;
         let mut ok = false;
-        let hst = crate::status_of(err, mem_hold_st(mem));
-        if hst != SiftStatus::Ok {
+        if let Err(e) = mem_hold_st(mem) {
             super::host_pfree(m as *mut u8);
-            return Err(hst);
+            return Err(e);
         }
         let store = (*mem).store;
-        let st = crate::status_of(
-            err,
-            sift_f2b_hook_keystore_word_codes(
-                store,
-                words,
-                nwords,
-                &mut m,
-                &mut n,
-                &mut cap,
-                &mut matched,
-                limit,
-                &mut ok,
-            ),
+        let st = sift_f2b_hook_keystore_word_codes(
+            store,
+            words,
+            nwords,
+            &mut m,
+            &mut n,
+            &mut cap,
+            &mut matched,
+            limit,
+            &mut ok,
         );
-        if st != SiftStatus::Ok {
-            let _ = mem_release_st(mem);
+        let rel = mem_release_st(mem);
+        if let Err(e) = st.and(rel) {
             super::host_pfree(m as *mut u8);
-            return Err(st);
-        }
-        let rel = crate::status_of(err, mem_release_st(mem));
-        if rel != SiftStatus::Ok {
-            super::host_pfree(m as *mut u8);
-            return Err(rel);
+            return Err(e);
         }
         if !ok {
             super::host_pfree(m as *mut u8);
@@ -448,11 +340,9 @@ fn translate_stored_st(
                 matched = false;
             }
         }
-
         *changed = m;
         *nchanged = n;
         *all_stored = matched;
-
         Ok(true)
     }
 }
@@ -464,9 +354,7 @@ fn translate_transient_st(
     changed: *mut *mut i64,
     nchanged: &mut u32,
     limit: u32,
-    err: *mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
-    // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
+) -> Result<bool, SiftError> {
     unsafe {
         let mem = sift_f2b_hook_cfg_mem(sc.cast());
         if mem.is_null() || nwords == 0 {
@@ -493,10 +381,7 @@ fn translate_transient_st(
             let code = -1 - i64::from(t);
             let mut len = 0u32;
             let mut s_ptr = ptr::null();
-            crate::check_status(crate::status_of(
-                &mut *err,
-                sift_f2b_hook_keymap_bytes(map, code, &mut len, &mut s_ptr),
-            ))?;
+            sift_f2b_hook_keymap_bytes(map, code, &mut len, &mut s_ptr)?;
             let word = sift_member_hash_bytes(s_ptr, len) as i64;
             if word_slice.binary_search(&word).is_ok() {
                 let cur_added = if heap_hits.is_empty() {
@@ -527,7 +412,6 @@ fn translate_transient_st(
             heap_hits.len()
         };
         if n_hits == 0 {
-            // Fast path: zero transient keys matched; existing `old_m` is already sorted & deduped.
             return Ok(true);
         }
 
@@ -536,7 +420,6 @@ fn translate_transient_st(
         } else {
             &mut heap_hits
         };
-        // `hits_mut` was collected in strictly descending order (-1, -2, ...); reverse to ascending.
         hits_mut.reverse();
 
         let fast_sorted = old_slice.is_empty() || old_slice[0] >= 0;
@@ -548,19 +431,15 @@ fn translate_transient_st(
             combined.extend_from_slice(hits_mut);
             combined.sort_unstable();
             combined.dedup();
-            let new_m =
-                palloc_st(combined.len().max(1) * size_of::<i64>(), false, &mut *err)? as *mut i64;
-
+            let new_m = host_palloc(combined.len().max(1) * size_of::<i64>(), false)? as *mut i64;
             super::host_pfree(old_m as *mut u8);
             sift_pg_base::guard::write_slice(new_m, combined.as_ref());
             *changed = new_m;
             *nchanged = combined.len() as u32;
-
             return Ok(true);
         };
 
-        let new_m = palloc_st(total.max(1) * size_of::<i64>(), false, &mut *err)? as *mut i64;
-
+        let new_m = host_palloc(total.max(1) * size_of::<i64>(), false)? as *mut i64;
         sift_pg_base::guard::write_slice(new_m, hits_mut.as_ref());
         if !old_slice.is_empty() {
             ptr::copy_nonoverlapping(
@@ -572,15 +451,11 @@ fn translate_transient_st(
         super::host_pfree(old_m as *mut u8);
         *changed = new_m;
         *nchanged = total as u32;
-
         Ok(true)
     }
 }
 
 /// Replaces `sift_f2s_mem_translate_stored` (`src/col/f2/scope/mem.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) fn sift_rs_f2b_mem_translate_stored(
     sc: *const c_void,
     words: *const i64,
@@ -590,31 +465,12 @@ pub(crate) fn sift_rs_f2b_mem_translate_stored(
     limit: u32,
     all_stored: &mut bool,
     ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        match translate_stored_st(
-            sc,
-            words,
-            nwords,
-            changed,
-            &mut *(nchanged),
-            limit,
-            all_stored,
-            err,
-        ) {
-            Ok(ok) => {
-                *ok_out = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })
+) -> Result<(), SiftError> {
+    *ok_out = translate_stored_st(sc, words, nwords, changed, nchanged, limit, all_stored)?;
+    Ok(())
 }
 
 /// Replaces `sift_f2s_mem_translate_transient` (`src/col/f2/scope/mem.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) fn sift_rs_f2b_mem_translate_transient(
     sc: *const c_void,
     words: *const i64,
@@ -623,159 +479,103 @@ pub(crate) fn sift_rs_f2b_mem_translate_transient(
     nchanged: &mut u32,
     limit: u32,
     ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        match translate_transient_st(sc, words, nwords, changed, &mut *(nchanged), limit, err) {
-            Ok(ok) => {
-                *ok_out = ok;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })
+) -> Result<(), SiftError> {
+    *ok_out = translate_transient_st(sc, words, nwords, changed, nchanged, limit)?;
+    Ok(())
 }
 
 /// Replaces `sift_f2s_mem_translate` (`src/col/f2/scope/mem.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_mem_translate(
     sc: *const c_void,
     changed: *mut *mut i64,
     nchanged: *mut u32,
     limit: u32,
     ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-        unsafe {
-            let (mem, words, nwords) = (sift_f2b_hook_cfg_mem(sc.cast()), *changed, *nchanged);
-            if mem.is_null() || nwords == 0 {
-                *ok_out = true;
-                return SiftStatus::Ok;
-            }
-            let mut m = ptr::null_mut();
-            let mut n = 0u32;
-            let mut all_stored = false;
-            let ok1 = match translate_stored_st(
-                sc,
-                words,
-                nwords,
-                &mut m,
-                &mut n,
-                limit,
-                &mut all_stored,
-                err,
-            ) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-            let ok = if ok1 {
-                match translate_transient_st(sc, words, nwords, &mut m, &mut n, limit, err) {
-                    Ok(v) => v,
-                    Err(st) => return st,
-                }
-            } else {
-                false
-            };
-            if ok {
-                *changed = m;
-                *nchanged = n;
-            }
-            *ok_out = ok;
-            SiftStatus::Ok
+) -> Result<(), SiftError> {
+    unsafe {
+        let (mem, words, nwords) = (sift_f2b_hook_cfg_mem(sc.cast()), *changed, *nchanged);
+        if mem.is_null() || nwords == 0 {
+            *ok_out = true;
+            return Ok(());
         }
-    })
+        let mut m = ptr::null_mut();
+        let mut n = 0u32;
+        let mut all_stored = false;
+        let ok = translate_stored_st(sc, words, nwords, &mut m, &mut n, limit, &mut all_stored)?
+            && translate_transient_st(sc, words, nwords, &mut m, &mut n, limit)?;
+        if ok {
+            *changed = m;
+            *nchanged = n;
+        }
+        *ok_out = ok;
+        Ok(())
+    }
 }
 
 /// Replaces `sift_f2s_mem_slab` (`src/col/f2/scope/mem.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub(crate) unsafe fn sift_rs_f2b_mem_slab(
     sc: *const c_void,
     rb: *const c_void,
     r: i32,
     member_out: &mut i64,
     ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-        unsafe {
-            let mut is_null = false;
-            let mut int_val = 0i64;
-            let mut str_ptr = ptr::null();
-            let mut str_len = 0u32;
-            let mut mem = ptr::null_mut();
-
-            sift_f2b_hook_mem_slab_cell(
-                sc.cast(),
-                rb.cast(),
-                r,
-                &mut is_null,
-                &mut int_val,
-                &mut str_ptr,
-                &mut str_len,
-                &mut mem,
-            );
-
-            if is_null {
-                *ok_out = false;
-                return SiftStatus::Ok;
-            }
-            if mem.is_null() {
-                *member_out = int_val;
-                *ok_out = true;
-
-                return SiftStatus::Ok;
-            }
-            let (found, code) =
-                sift_pg_base::try_status!(value, mem_code_st(mem, str_ptr, str_len, err));
-
-            *member_out = code;
-            *ok_out = found;
-
-            SiftStatus::Ok
+) -> Result<(), SiftError> {
+    unsafe {
+        let mut is_null = false;
+        let mut int_val = 0i64;
+        let mut str_ptr = ptr::null();
+        let mut str_len = 0u32;
+        let mut mem = ptr::null_mut();
+        sift_f2b_hook_mem_slab_cell(
+            sc.cast(),
+            rb.cast(),
+            r,
+            &mut is_null,
+            &mut int_val,
+            &mut str_ptr,
+            &mut str_len,
+            &mut mem,
+        );
+        if is_null {
+            *ok_out = false;
+            return Ok(());
         }
-    })
+        if mem.is_null() {
+            *member_out = int_val;
+            *ok_out = true;
+            return Ok(());
+        }
+        let (found, code) = mem_code_st(mem, str_ptr, str_len)?;
+        *member_out = code;
+        *ok_out = found;
+        Ok(())
+    }
 }
 
 /// Replaces `sift_f2_scope_owns_cell` (`src/col/f2/scope/mem.c`).
-///
-/// # Safety
-/// All pointers must be valid.
 pub unsafe fn sift_rs_f2b_owns_cell(
     sc: *mut sift_abi::HostScope,
     cell: &CSiftF2ScopeCell,
     key: i64,
     owns_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut code = cell.i;
-        let mut known = !cell.isnull;
-        let mut mem = ptr::null_mut();
-        // SAFETY: reads `p->sc->mem`.
-        unsafe { sift_f2b_hook_owns_cell_info(sc.cast(), &mut mem) };
-        if known && !mem.is_null() {
-            crate::try_status!(crate::status_of(err, mem_hold_st(mem)));
-            let lu = mem_code_st(mem, cell.s, cell.len, err);
-            if let Err(st) = lu {
-                let _ = mem_release_st(mem);
-                return st;
-            }
-            crate::try_status!(crate::status_of(err, mem_release_st(mem)));
-            let (found, c) = lu.unwrap_or((false, 0));
-            known = found;
-            code = c;
-        }
-        let mut owns = false;
-        if known {
-            // SAFETY: calls `sc->entity.owns` directly into caller `err`.
-            crate::try_status!(unsafe {
-                crate::status_of(err, sift_f2b_hook_sc_entity_owns(sc, code, key, &mut owns))
-            });
-        }
-        *owns_out = owns;
-        SiftStatus::Ok
-    })
+) -> Result<(), SiftError> {
+    let mut code = cell.i;
+    let mut known = !cell.isnull;
+    let mut mem = ptr::null_mut();
+    unsafe { sift_f2b_hook_owns_cell_info(sc.cast(), &mut mem) };
+    if known && !mem.is_null() {
+        mem_hold_st(mem)?;
+        let lu = mem_code_st(mem, cell.s, cell.len);
+        let rel = mem_release_st(mem);
+        let (found, c) = lu?;
+        rel?;
+        known = found;
+        code = c;
+    }
+    let mut owns = false;
+    if known {
+        unsafe { sift_f2b_hook_sc_entity_owns(sc, code, key, &mut owns) }?;
+    }
+    *owns_out = owns;
+    Ok(())
 }

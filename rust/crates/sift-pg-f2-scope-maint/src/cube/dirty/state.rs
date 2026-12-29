@@ -465,8 +465,9 @@ pub unsafe fn sift_rs_f2a_scope_load_l2_state(
                     off,
                     cell.cube_len,
                     need_all_mask(),
-                    err,
-                ) {
+                )
+                .map_err(|e| crate::status_of(err, Err(e)))
+                {
                     Ok(Some(v)) => v,
                     Ok(None) => return SiftStatus::Ok,
                     Err(st) => return st,

@@ -5,7 +5,6 @@ use crate::shared::{CSiftColSchema, SiftColPred};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_abi::col::SIFT_COL_CMP_IN;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 pub(super) unsafe fn eval_rhs_node(
@@ -494,30 +493,24 @@ pub(super) unsafe fn or_empty_zone(
     out: *mut CSiftColPrune,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        for (i, d) in unsafe { sift_pg_base::guard::opt_slice(sch.cols, sch.ncols as usize) }
-            .iter()
-            .enumerate()
-        {
-            let is_wide = d.r#type == UN_COLT_NUMERIC && d.scale > 18;
-            if d.parent < 0 && d.lane == 0 && d.store == UN_COLS_INT && !is_wide {
-                let p =
-                    match unsafe { pg_alloc_slice::<SiftColPred>(ptr::null_mut(), 1, true, err) } {
-                        Ok(p) => p,
-                        Err(st) => return st,
-                    };
-                unsafe {
-                    (*p).col = i as c_int;
-                    (*p).op = SIFT_COL_CMP_IN;
-                    *out = core::mem::zeroed();
-                    (*out).preds = p.cast();
-                    (*out).npreds = 1;
-                }
-                *ok_out = true;
-                return SiftStatus::Ok;
+    for (i, d) in unsafe { sift_pg_base::guard::opt_slice(sch.cols, sch.ncols as usize) }
+        .iter()
+        .enumerate()
+    {
+        let is_wide = d.r#type == UN_COLT_NUMERIC && d.scale > 18;
+        if d.parent < 0 && d.lane == 0 && d.store == UN_COLS_INT && !is_wide {
+            let p = unsafe { pg_alloc_slice::<SiftColPred>(ptr::null_mut(), 1, true) }?;
+            unsafe {
+                (*p).col = i as c_int;
+                (*p).op = SIFT_COL_CMP_IN;
+                *out = core::mem::zeroed();
+                (*out).preds = p.cast();
+                (*out).npreds = 1;
             }
+            *ok_out = true;
+            return Ok(());
         }
-        *ok_out = false;
-        SiftStatus::Ok
-    })
+    }
+    *ok_out = false;
+    Ok(())
 }

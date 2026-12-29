@@ -56,6 +56,14 @@ pub(crate) unsafe fn pg_close_share(rel: *mut HostRel) {
     }
 }
 #[inline]
+pub(crate) fn call_host_out<T>(
+    mut val: T,
+    f: impl FnOnce(&mut T, *mut SiftErrBuf) -> SiftStatus,
+) -> Result<T, sift_host::SiftError> {
+    crate::call_host_ptr(|err| f(&mut val, err))?;
+    Ok(val)
+}
+#[inline]
 pub(crate) unsafe fn pg_alloc_rs<T>(n: usize, zero: bool) -> Result<*mut T, sift_host::SiftError> {
     let bytes = n.max(1) * core::mem::size_of::<T>();
     let mut out = ptr::null_mut();

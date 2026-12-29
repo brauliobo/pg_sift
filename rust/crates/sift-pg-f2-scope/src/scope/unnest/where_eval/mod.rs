@@ -9,14 +9,15 @@ use crate::shared::{
     CSiftColSchema, CSiftF2PullSpec, CSiftStarDim, CSiftStoreQuals, SSC_INT, SiftColPred,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::PgNode;
 use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::scope::merge_lookup::sorted_has_i64;
+use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::SSC_STR;
 use sift_pg_core::sys::root::col::abi::SiftColValue;
+
 pub unsafe fn sift_f2_unnest_in_dim_keys(in_pred: *const SiftColPred, dim: *const c_void) -> bool {
     if in_pred.is_null() || dim.is_null() {
         return false;
@@ -38,6 +39,7 @@ pub unsafe fn sift_f2_unnest_in_dim_keys(in_pred: *const SiftColPred, dim: *cons
     }
     true
 }
+
 pub unsafe fn sift_f2_unnest_nn_elem(q: *const PgNode, ecol: i32) -> bool {
     unsafe {
         let mut nt = CUNodeInfo::default();
@@ -50,8 +52,10 @@ pub unsafe fn sift_f2_unnest_nn_elem(q: *const PgNode, ecol: i32) -> bool {
         vi.kind == UN_NODE_VAR && vi.i1 == UN_INDEX_VAR && vi.i2 == UN_VATT_ELEM + ecol
     }
 }
+
 mod or_keys;
 use or_keys::*;
+
 unsafe fn parse_quals_ctx(
     host: *mut c_void,
     mut u_opt: Option<&mut CUnRun>,
@@ -66,13 +70,9 @@ unsafe fn parse_quals_ctx(
     npo: &mut c_int,
     vqe: Option<&mut *mut c_void>,
     state_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        let (_store_io, td, _hdrless, natts_raw) =
-            match pg_rel_meta_query(host, ptr::null(), false, err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+) -> Result<(), SiftError> {
+    unsafe {
+        let (_store_io, td, _hdrless, natts_raw) = pg_rel_meta_query(host, ptr::null(), false)?;
         let natts = natts_raw.max(1) as usize;
         let wlen = if where_list.is_null() {
             0
@@ -103,10 +103,7 @@ unsafe fn parse_quals_ctx(
         for wi in 0..wlen {
             let q = sift_r3_pg_list_nth(where_list.cast(), wi as c_int);
             let mut wk_ok = false;
-            crate::try_status!(crate::status_of(
-                err,
-                where_key(host, ptr::null(), es, q, false, &mut keys[n], &mut wk_ok)
-            ));
+            where_key(host, ptr::null(), es, q, false, &mut keys[n], &mut wk_ok)?;
             if wk_ok {
                 n += 1;
                 continue;
@@ -123,10 +120,7 @@ unsafe fn parse_quals_ctx(
                     let mut rv = 0usize;
                     let mut rn = false;
                     let mut rok = false;
-                    crate::try_status!(crate::status_of(
-                        err,
-                        eval_rhs_node(es, qi.p2, &mut rt, &mut rv, &mut rn, &mut rok)
-                    ));
+                    eval_rhs_node(es, qi.p2, &mut rt, &mut rv, &mut rn, &mut rok)?;
                     let d = &*sch.cols.add(lf as usize);
                     let is_wide = d.r#type == UN_COLT_NUMERIC && d.scale > 18;
                     let mut strat = 0i32;
@@ -141,26 +135,19 @@ unsafe fn parse_quals_ctx(
                         && d.r#type == UN_COLT_TEXT
                         && sift_text_bytes_equal(qi.i2 as u32)
                     {
-                        crate::try_status!(crate::status_of(
-                            err,
-                            u_pg_op_strategy(
-                                host,
-                                ptr::null(),
-                                0,
-                                qi.oid,
-                                true,
-                                ptr::null_mut(),
-                                &mut strat
-                            )
-                        ));
+                        u_pg_op_strategy(
+                            host,
+                            ptr::null(),
+                            0,
+                            qi.oid,
+                            true,
+                            ptr::null_mut(),
+                            &mut strat,
+                        )?;
                     }
                     if strat == c_int::from(UN_BT_EQUAL_STRAT) {
-                        let vp = match pg_alloc_slice::<SiftColValue>(ptr::null_mut(), 1, true, err)
-                        {
-                            Ok(p) => p,
-                            Err(st) => return st,
-                        };
-                        crate::try_status!(crate::status_of(err, u_pg_key_value_text(rv, vp)));
+                        let vp = pg_alloc_slice::<SiftColValue>(ptr::null_mut(), 1, true)?;
+                        u_pg_key_value_text(rv, vp)?;
                         let mut jp: SiftColPred = core::mem::zeroed();
                         jp.col = lf;
                         jp.op = SIFT_COL_CMP_EQ;
@@ -177,28 +164,23 @@ unsafe fn parse_quals_ctx(
                 let mut oe = false;
                 let mut ox = false;
                 let mut nor = 0usize;
-                crate::try_status!(crate::status_of(
-                    err,
-                    where_or_keys(
-                        host,
-                        ptr::null(),
-                        es,
-                        q,
-                        false,
-                        &mut ok_arr,
-                        None,
-                        &mut oe,
-                        Some(&mut ox),
-                        &mut nor
-                    )
-                ));
+                where_or_keys(
+                    host,
+                    ptr::null(),
+                    es,
+                    q,
+                    false,
+                    &mut ok_arr,
+                    None,
+                    &mut oe,
+                    Some(&mut ox),
+                    &mut nor,
+                )?;
                 if oe {
-                    {
-                        *npo = 0;
-                        *po = ptr::null();
-                    }
+                    *npo = 0;
+                    *po = ptr::null();
                     *state_out = UN_QUALS_EMPTY;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 if !ox {
                     all_ex = false;
@@ -212,10 +194,7 @@ unsafe fn parse_quals_ctx(
         for vqi in 0..vql {
             let q = sift_r3_pg_list_nth(vqual.cast(), vqi as c_int);
             let mut wk_ok = false;
-            crate::try_status!(crate::status_of(
-                err,
-                where_key(host, ptr::null(), es, q, true, &mut keys[n], &mut wk_ok)
-            ));
+            where_key(host, ptr::null(), es, q, true, &mut keys[n], &mut wk_ok)?;
             if wk_ok {
                 let kn = &keys[n];
                 if let Some(u) = u_opt.as_deref_mut() {
@@ -223,19 +202,20 @@ unsafe fn parse_quals_ctx(
                         || ((kn.sk_flags & (UN_SK_ISNULL | UN_SK_SEARCHNOTNULL)) == 0
                             && kn.sk_strategy == UN_BT_EQUAL_STRAT)
                     {
-                        crate::try_status!(crate::status_of(
-                            err,
-                            pre_vet_add(u, r, kn, false, &mut pvg)
-                        ));
+                        pre_vet_add(u, r, kn, false, &mut pvg)?;
                     }
                 }
                 let mut qi = CUNodeInfo::default();
                 u_pg_node_unpack(q, false, &mut qi);
                 if qi.kind == UN_NODE_SAOP && kn.sk_strategy == UN_BT_EQUAL_STRAT {
-                    vqc = sift_r3_pg_list_append_in(cur_cx, vqc.cast(), q, err).cast();
-                    if (*err).status != 0 {
-                        return status_from_err(err);
-                    }
+                    vqc = crate::scope::leaf::call_host_init(vqc, |out, err| {
+                        *out = sift_r3_pg_list_append_in(cur_cx, (*out).cast(), q, err).cast();
+                        if (*err).status != 0 {
+                            status_from_err(err)
+                        } else {
+                            SiftStatus::Ok
+                        }
+                    })?;
                 } else {
                     all_ex = false;
                 }
@@ -249,35 +229,27 @@ unsafe fn parse_quals_ctx(
                     let mut oe = false;
                     let mut ox = false;
                     let mut nor = 0usize;
-                    crate::try_status!(crate::status_of(
-                        err,
-                        where_or_keys(
-                            host,
-                            ptr::null(),
-                            es,
-                            q,
-                            true,
-                            &mut ok_arr,
-                            Some(&mut on_arr),
-                            &mut oe,
-                            Some(&mut ox),
-                            &mut nor
-                        )
-                    ));
+                    where_or_keys(
+                        host,
+                        ptr::null(),
+                        es,
+                        q,
+                        true,
+                        &mut ok_arr,
+                        Some(&mut on_arr),
+                        &mut oe,
+                        Some(&mut ox),
+                        &mut nor,
+                    )?;
                     if oe {
-                        {
-                            *npo = 0;
-                            *po = ptr::null();
-                        }
+                        *npo = 0;
+                        *po = ptr::null();
                         *state_out = UN_QUALS_EMPTY;
-                        return SiftStatus::Ok;
+                        return Ok(());
                     }
                     for k in 0..nor {
                         if let Some(u) = u_opt.as_deref_mut() {
-                            crate::try_status!(crate::status_of(
-                                err,
-                                pre_vet_add(u, r, &ok_arr[k], on_arr[k], &mut pvg)
-                            ));
+                            pre_vet_add(u, r, &ok_arr[k], on_arr[k], &mut pvg)?;
                         }
                         if !on_arr[k] && n < cap {
                             if !ox {
@@ -291,41 +263,29 @@ unsafe fn parse_quals_ctx(
             }
         }
         let nj = jpreds.len();
-        let preds = u_pg_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            (n + nj).max(1) * size_of::<SiftColPred>(),
-            0,
-            false,
-            err,
-        )
-        .cast::<SiftColPred>();
-        if preds.is_null() {
-            return status_from_err(err);
-        }
+        let preds = pg_alloc_slice::<SiftColPred>(ptr::null_mut(), (n + nj).max(1), false)?;
         let mut ck = make_col_keys(sch, r.first, td, false, false);
         if n > 0 {
             let mut kp_ok = false;
-            crate::try_status!(sift_rs_col_key_preds(
-                keys.as_ptr().cast(),
-                n as c_int,
-                &mut ck,
-                preds,
-                &mut kp_ok,
-                err,
-            ));
+            crate::call_host_ptr(|err| {
+                sift_rs_col_key_preds(
+                    keys.as_ptr().cast(),
+                    n as c_int,
+                    &mut ck,
+                    preds,
+                    &mut kp_ok,
+                    err,
+                )
+            })?;
             if !kp_ok {
-                {
-                    *npo = 0;
-                    *po = ptr::null();
-                }
+                *npo = 0;
+                *po = ptr::null();
                 *state_out = UN_QUALS_EMPTY;
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         let kept = if n > 0 {
-            (sift_col_preds_keep(preds, n as c_int)) as usize
+            sift_col_preds_keep(preds, n as c_int) as usize
         } else {
             0
         };
@@ -340,13 +300,14 @@ unsafe fn parse_quals_ctx(
             }
             if all_ex {
                 *state_out = UN_QUALS_EXACT;
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         *state_out = UN_QUALS_PARTIAL;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
+
 pub(crate) unsafe fn where_preds_inner(
     u: &mut CUnRun,
     r: &CUnLeaves,
@@ -354,7 +315,7 @@ pub(crate) unsafe fn where_preds_inner(
     nstar: i32,
     ps: &mut CSiftF2PullSpec,
     state_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         if u.table {
             let mut store = ptr::null();
@@ -423,13 +384,14 @@ pub(crate) unsafe fn where_preds_inner(
         Ok(())
     }
 }
+
 pub(crate) unsafe fn elem_preds_inner(
     u: &mut CUnRun,
     r: &CUnLeaves,
     star: *mut c_void,
     ps: &mut CSiftF2PullSpec,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+) -> Result<(), SiftError> {
+    unsafe {
         const MAX_P: usize = UN_STAR_MAX_DIMS * UN_STAR_MAX_KEYS;
         let mut elem = [0i32; MAX_P];
         let mut dim: [*const CSiftStarDim; MAX_P] = [ptr::null(); MAX_P];
@@ -437,60 +399,33 @@ pub(crate) unsafe fn elem_preds_inner(
         let mut push: [CSiftStarPush; MAX_P] = core::mem::zeroed();
         let mut eqs = ptr::null();
         let mut npush = 0i32;
-        crate::try_status!(crate::status_of(
-            err,
-            u_pg_elem_pushes(
-                u.x,
-                star,
-                &mut eqs,
-                elem.as_mut_ptr(),
-                dim.as_mut_ptr(),
-                key.as_mut_ptr(),
-                push.as_mut_ptr(),
-                &mut npush
-            )
-        ));
+        u_pg_elem_pushes(
+            u.x,
+            star,
+            &mut eqs,
+            elem.as_mut_ptr(),
+            dim.as_mut_ptr(),
+            key.as_mut_ptr(),
+            push.as_mut_ptr(),
+            &mut npush,
+        )?;
         let neqs = if eqs.is_null() {
             0
         } else {
             sift_r3_pg_list_len(eqs.cast()).max(0) as usize
         };
         let n = npush.max(0) as usize;
-        let preds = u_pg_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            (neqs + 2 * n).max(1) * size_of::<SiftColPred>(),
-            0,
-            false,
-            err,
-        )
-        .cast::<SiftColPred>();
+        let preds = pg_alloc_slice::<SiftColPred>(ptr::null_mut(), (neqs + 2 * n).max(1), false)?;
         let eqv = if neqs > 0 {
-            u_pg_alloc(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                neqs * size_of::<SiftColValue>(),
-                0,
-                true,
-                err,
-            )
-            .cast::<SiftColValue>()
+            pg_alloc_slice::<SiftColValue>(ptr::null_mut(), neqs, true)?
         } else {
             ptr::null_mut()
         };
-        if preds.is_null() || (neqs > 0 && eqv.is_null()) {
-            return status_from_err(err);
-        }
         let mut m = 0usize;
         for i in 0..neqs {
             let o = sift_r3_pg_list_nth(eqs.cast(), i as c_int);
             let mut add = 0i32;
-            crate::try_status!(crate::status_of(
-                err,
-                u_pg_elem_leaf_pred(u.st[0].el, o, preds.add(m), eqv.add(m), &mut add)
-            ));
+            u_pg_elem_leaf_pred(u.st[0].el, o, preds.add(m), eqv.add(m), &mut add)?;
             m += add.max(0) as usize;
         }
         let (x, sch) = (&*u.x, &*r.schema);
@@ -519,19 +454,7 @@ pub(crate) unsafe fn elem_preds_inner(
                 continue;
             }
             let vcnt = push[i].nkeys.max(2) as usize;
-            let vals = u_pg_alloc(
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                vcnt * size_of::<SiftColValue>(),
-                0,
-                true,
-                err,
-            )
-            .cast::<SiftColValue>();
-            if vals.is_null() {
-                return status_from_err(err);
-            }
+            let vals = pg_alloc_slice::<SiftColValue>(ptr::null_mut(), vcnt, true)?;
             if is_in {
                 for v in 0..(push[i].nkeys as usize) {
                     let dst = &mut *vals.add(v);
@@ -582,10 +505,10 @@ pub(crate) unsafe fn elem_preds_inner(
         if !leaves.is_empty() && !star.is_null() {
             sift_agg_star_add_key_filters(star, leaves.len() as u32);
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
-/* ---- Only the 2 external C entrypoints used by `zones.c` and `two_scope/pg_bridge.c` ---- */
+
 #[derive(Debug)]
 pub struct SiftRsAggOrZoneTestArgs<'a0, 'a1> {
     pub host: *mut c_void,
@@ -598,6 +521,78 @@ pub struct SiftRsAggOrZoneTestArgs<'a0, 'a1> {
     pub ok_out: &'a0 mut bool,
     pub err: &'a1 mut SiftErrBuf,
 }
+
+unsafe fn agg_or_zone_test_impl(
+    host: *mut c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
+    schema: *const CSiftColSchema,
+    first: *const i32,
+    estate: *mut sift_abi::PgExecutorState,
+    or_expr: *const c_void,
+    out: *mut CSiftColPrune,
+    ok_out: &mut bool,
+) -> Result<(), SiftError> {
+    unsafe {
+        let sch = &*schema.cast::<CSiftColSchema>();
+        let out_p = out.cast::<CSiftColPrune>();
+        let mut keys: [CScanKeyData; INDEX_MAX_KEYS] = core::mem::zeroed();
+        let mut oe = false;
+        let mut n = 0usize;
+        where_or_keys(
+            host,
+            store,
+            estate.cast(),
+            or_expr,
+            true,
+            &mut keys,
+            None,
+            &mut oe,
+            None,
+            &mut n,
+        )?;
+        if oe {
+            return or_empty_zone(sch, out_p, ok_out);
+        }
+        if n == 0 {
+            *ok_out = false;
+            return Ok(());
+        }
+        let preds = pg_alloc_slice::<SiftColPred>(ptr::null_mut(), n, false)?;
+        let (_store_io, td, hdrless, _natts) = pg_rel_meta_query(host, store, false)?;
+        let mut ck = make_col_keys(
+            sch,
+            first,
+            td,
+            !store.is_null(),
+            !store.is_null() && hdrless,
+        );
+        let mut kp_ok = false;
+        crate::call_host_ptr(|err| {
+            sift_rs_col_key_preds(
+                keys.as_ptr().cast(),
+                n as c_int,
+                &mut ck,
+                preds,
+                &mut kp_ok,
+                err,
+            )
+        })?;
+        if !kp_ok {
+            return or_empty_zone(sch, out_p, ok_out);
+        }
+        let kept = sift_col_preds_keep(preds, n as c_int);
+        if kept == 0 {
+            *ok_out = false;
+            return Ok(());
+        }
+        *out_p = core::mem::zeroed();
+        (*out_p).preds = preds.cast();
+        (*out_p).npreds = kept;
+        *ok_out = true;
+        Ok(())
+    }
+}
+
 pub unsafe fn sift_rs_agg_or_zone_test(
     SiftRsAggOrZoneTestArgs {
         host,
@@ -611,86 +606,11 @@ pub unsafe fn sift_rs_agg_or_zone_test(
         err,
     }: SiftRsAggOrZoneTestArgs<'_, '_>,
 ) -> SiftStatus {
-    unsafe {
-        let sch = &*schema.cast::<CSiftColSchema>();
-        let out_p = out.cast::<CSiftColPrune>();
-        let mut keys: [CScanKeyData; INDEX_MAX_KEYS] = core::mem::zeroed();
-        let mut oe = false;
-        let mut n = 0usize;
-        crate::try_status!(crate::status_of(
-            err,
-            where_or_keys(
-                host,
-                store,
-                estate.cast(),
-                or_expr,
-                true,
-                &mut keys,
-                None,
-                &mut oe,
-                None,
-                &mut n
-            )
-        ));
-        if oe {
-            let mut ok = false;
-            crate::try_status!(crate::status_of(err, or_empty_zone(sch, out_p, &mut ok)));
-            *ok_out = ok;
-            return SiftStatus::Ok;
-        }
-        if n == 0 {
-            *ok_out = false;
-            return SiftStatus::Ok;
-        }
-        let preds = u_pg_alloc(
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            n * size_of::<SiftColPred>(),
-            0,
-            false,
-            err,
-        )
-        .cast::<SiftColPred>();
-        if preds.is_null() {
-            return status_from_err(err);
-        }
-        let (_store_io, td, hdrless, _natts) =
-            sift_pg_base::try_status!(value, pg_rel_meta_query(host, store, false, err));
-        let mut ck = make_col_keys(
-            sch,
-            first,
-            td,
-            !store.is_null(),
-            !store.is_null() && hdrless,
-        );
-        let mut kp_ok = false;
-        crate::try_status!(sift_rs_col_key_preds(
-            keys.as_ptr().cast(),
-            n as c_int,
-            &mut ck,
-            preds,
-            &mut kp_ok,
-            err,
-        ));
-        if !kp_ok {
-            let mut ok = false;
-            crate::try_status!(crate::status_of(err, or_empty_zone(sch, out_p, &mut ok)));
-            *ok_out = ok;
-            return SiftStatus::Ok;
-        }
-        let kept = sift_col_preds_keep(preds, n as c_int);
-        if kept == 0 {
-            *ok_out = false;
-            return SiftStatus::Ok;
-        }
-        *out_p = core::mem::zeroed();
-        (*out_p).preds = preds.cast();
-        (*out_p).npreds = kept;
-        *ok_out = true;
-        SiftStatus::Ok
-    }
+    crate::status_of(err, unsafe {
+        agg_or_zone_test_impl(host, store, schema, first, estate, or_expr, out, ok_out)
+    })
 }
+
 pub(crate) unsafe fn sift_rs_unnest_parse_quals(
     host: *mut c_void,
     r: &CUnLeaves,
@@ -700,9 +620,9 @@ pub(crate) unsafe fn sift_rs_unnest_parse_quals(
     preds_out: *mut *const c_void,
     npred_out: &mut i32,
     state_out: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     let mut st_val = UN_QUALS_PARTIAL;
-    let st = unsafe {
+    let res = unsafe {
         parse_quals_ctx(
             host,
             None,
@@ -714,11 +634,11 @@ pub(crate) unsafe fn sift_rs_unnest_parse_quals(
             star.cast(),
             nstar,
             preds_out.cast(),
-            &mut *(npred_out),
+            npred_out,
             None,
             &mut st_val,
         )
     };
     *state_out = st_val;
-    st
+    res
 }

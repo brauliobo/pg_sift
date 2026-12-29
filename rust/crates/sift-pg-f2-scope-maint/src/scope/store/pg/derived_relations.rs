@@ -1,4 +1,4 @@
-use super::storage;
+use super::{call_host_out, storage};
 use crate::scope::store::abi::{CDerivedLedger, CDerivedLinkHeader, CDerivedRecord};
 use crate::scope::store::cfg::structs::{CF2Store, CScopeKeyDecl, CScopeMapMeasures};
 use crate::scope::store::pg::host_try_copy;
@@ -93,30 +93,22 @@ pub(crate) unsafe fn sift_pg_w4_table_open_fact(
     rel: *mut HostRel,
     heap_out: &mut *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_p1 = core::ptr::null_mut();
-            let st =
-                storage::sift_f2s_pg_table_open_w4_table_open_fact(rel.cast(), &raw mut a_p1, err);
-            *heap_out = a_p1.cast();
-            st
-        })
-    }
+    *heap_out = call_host_out(ptr::null_mut(), |p, err| unsafe {
+        storage::sift_f2s_pg_table_open_w4_table_open_fact(rel.cast(), p, err)
+    })?
+    .cast();
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_table_open_fact_nowait(
     rel: *mut HostRel,
     heap_out: &mut *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_p1 = core::ptr::null_mut();
-            let st =
-                storage::sift_f2s_pg_f2s_table_open_fact_nowait(rel.cast(), &raw mut a_p1, err);
-            *heap_out = a_p1.cast();
-            st
-        })
-    }
+    *heap_out = call_host_out(ptr::null_mut(), |p, err| unsafe {
+        storage::sift_f2s_pg_f2s_table_open_fact_nowait(rel.cast(), p, err)
+    })?
+    .cast();
+    Ok(())
 }
 pub(crate) unsafe fn sift_pg_w6a_lock_heap_nowait(
     index: *mut HostRel,
@@ -124,38 +116,30 @@ pub(crate) unsafe fn sift_pg_w6a_lock_heap_nowait(
     heap_out: &mut *mut HostRel,
     locked_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_p1 = core::ptr::null_mut();
-        let mut a_u1: u64 = 0;
-        let mut a_u2: u64 = 0;
-        let st = unsafe {
-            storage::sift_f2s_pg_f2s_lock_heap_nowait(
-                index.cast(),
-                &raw mut a_p1,
-                &raw mut a_u1,
-                &raw mut a_u2,
-                err,
-            )
-        };
-        *heap_oid_out = a_u1 as u32;
-        *heap_out = a_p1.cast();
-        *locked_out = a_u2 != 0;
-        st
-    })
+    let (p1, u1, u2) = call_host_out((ptr::null_mut(), 0u64, 0u64), |out, err| unsafe {
+        storage::sift_f2s_pg_f2s_lock_heap_nowait(
+            index.cast(),
+            &raw mut out.0,
+            &raw mut out.1,
+            &raw mut out.2,
+            err,
+        )
+    })?;
+    *heap_oid_out = u1 as u32;
+    *heap_out = p1.cast();
+    *locked_out = u2 != 0;
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_index_open_share(
     oid: u32,
     out: &mut *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_p0 = core::ptr::null_mut();
-            let st = storage::sift_f2s_pg_index_open(u64::from(oid), &raw mut a_p0, err);
-            *out = a_p0.cast();
-            st
-        })
-    }
+    *out = call_host_out(ptr::null_mut(), |p, err| unsafe {
+        storage::sift_f2s_pg_index_open(u64::from(oid), p, err)
+    })?
+    .cast();
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w4_try_index_open(

@@ -24,7 +24,7 @@ use crate::f2::cube::object::{sift_bloom_add, sift_bloom_blocks, sift_rs_f2a_sco
 use crate::f2::cube::part_contrib::sift_rs_f2a_scope_node_part_id;
 use crate::f2::cube::part_contrib_codec::load_cold_opts;
 use crate::f2::cube::wire::si_append;
-use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err};
+use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::ptr;

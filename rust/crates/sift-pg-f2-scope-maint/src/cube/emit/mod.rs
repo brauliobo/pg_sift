@@ -39,7 +39,7 @@ use crate::f2::cube::route_parts::{
 };
 use crate::f2::cube::topk::sift_hdr_rings;
 use crate::f2::cube::wire::{put_var, si_append, wire_zig};
-use crate::f2::cube::{align8_u64, palloc, pfree, set_err};
+use crate::f2::cube::{align8_u64, palloc, pfree};
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::ptr;

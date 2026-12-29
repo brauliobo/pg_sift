@@ -182,21 +182,20 @@ impl UnParState {
                     &mut self.cursor.batch,
                     &mut self.cursor.cols,
                     &mut self.cursor.mask,
-                    self.err,
                 )
             } {
                 Ok(true) => {}
                 Ok(false) => return false,
-                Err(st) => {
-                    self.cb_status = st;
+                Err(e) => {
+                    self.cb_status = crate::status_of(self.err, Err(e));
                     return false;
                 }
             }
             let b = unsafe { &*self.cursor.batch };
-            match unsafe { par_elem_keep(u, b, self.err) } {
+            match unsafe { par_elem_keep(u, b) } {
                 Ok(kp) => self.cursor.keep = kp,
-                Err(st) => {
-                    self.cb_status = st;
+                Err(e) => {
+                    self.cb_status = crate::status_of(self.err, Err(e));
                     return false;
                 }
             }

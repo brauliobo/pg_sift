@@ -1,14 +1,16 @@
 use super::cursor::{EmSecCur, em_secheap_push, em_secheap_sift_down};
 use super::*;
+use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
+
 #[inline]
 unsafe fn advance_secheap(
     heap: &mut Vec<usize>,
     cur: &mut [EmSecCur],
     idx: usize,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
-        crate::call_host_ptr(|err| cur[idx].next(err))?;
+        cur[idx].next()?;
         if cur[idx].valid {
             em_secheap_sift_down(heap, 0, cur);
         } else {
@@ -21,12 +23,13 @@ unsafe fn advance_secheap(
         Ok(())
     }
 }
+
 pub unsafe fn sift_rs_f2a_em_split(
     job: *const c_void,
     cuts: *mut i64,
     np: u32,
     n_out: *mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         sift_f2a_phase_visit_em_read(0);
         *n_out = 0;
@@ -69,7 +72,7 @@ pub unsafe fn sift_rs_f2a_em_split(
                 esz,
                 ptr::from_mut(&mut e).cast(),
             )?;
-            let dup = n > 0 && { *cuts.add((n - 1) as usize) == e.entity_id };
+            let dup = n > 0 && *cuts.add((n - 1) as usize) == e.entity_id;
             if !dup {
                 *cuts.add(n as usize) = e.entity_id;
                 n += 1;
@@ -79,74 +82,57 @@ pub unsafe fn sift_rs_f2a_em_split(
         Ok(())
     }
 }
+
 pub unsafe fn sift_rs_f2a_em_stitch(
     eo: *mut EmOutC,
     sec: *const SiftScopeSectionC,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        let eor = {
-            sift_f2a_phase_visit_em_read(1);
-            &mut *eo
-        };
+) -> Result<(), SiftError> {
+    unsafe {
+        sift_f2a_phase_visit_em_read(1);
+        let eor = &mut *eo;
         let base = sift_f2a_write_len(eor.out) - eor.base;
         let mut c = EmSecCur::new(sec);
         let mut ok = false;
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2a_em_open_sec_hdr(sec, &mut c.hdr, &mut ok)
-        ));
+        sift_rs_f2a_em_open_sec_hdr(sec, &mut c.hdr, &mut ok)?;
         if !ok {
-            return set_err(
-                err,
+            return Err(crate::err_of(
                 SiftStatus::ErrInvariant,
                 "scope merge: invalid entity-month shard",
-            );
+            ));
         }
-        crate::try_status!(c.load_parts(err));
-        crate::try_status!(c.next(err));
+        c.load_parts()?;
+        c.next()?;
         let mut end_off = 0u64;
         while c.valid {
             let mut dm_bytes = 0u32;
-            let dm_ok = match em_dm_wire_len_inner(
+            if !em_dm_wire_len_inner(
                 sec,
                 c.hdr.cubes_off + c.cur.cube_off + u64::from(c.cur.cube_len),
                 c.cur.day_mask_len,
                 &mut dm_bytes,
-            )
-            .map_err(|e| crate::status_of(err, Err(e)))
-            {
-                Ok(b) => b,
-                Err(st) => return st,
-            };
-            if !dm_ok {
-                return set_err(
-                    err,
+            )? {
+                return Err(crate::err_of(
                     SiftStatus::ErrCorruptOtherData,
                     "scope merge: invalid entity-month day mask length",
-                );
+                ));
             }
             let eend = c.cur.cube_off + u64::from(c.cur.cube_len) + u64::from(dm_bytes);
             if eend > end_off {
                 end_off = eend;
             }
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_em_out_push(
-                    eo,
-                    &c.k,
-                    base + c.cur.cube_off,
-                    c.cur.cube_len,
-                    c.cur.day_mask_len
-                )
-            ));
-            crate::try_status!(c.next(err));
+            sift_rs_f2a_em_out_push(
+                eo,
+                &c.k,
+                base + c.cur.cube_off,
+                c.cur.cube_len,
+                c.cur.day_mask_len,
+            )?;
+            c.next()?;
         }
-        crate::status_of(
-            err,
-            sift_f2a_scope_stream_range(eor.out, sec, c.hdr.cubes_off, end_off),
-        )
-    })
+        sift_f2a_scope_stream_range(eor.out, sec, c.hdr.cubes_off, end_off)
+    }
 }
+
 unsafe fn em_merge_sections_impl(
     secs: *const SiftScopeSectionC,
     nsecs: u32,
@@ -159,139 +145,107 @@ unsafe fn em_merge_sections_impl(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     pool_limit: u64,
     budget: *mut SiftScopePoolBudgetC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
-        crate::call_host_ptr(|err| {
-            if nsecs == 0 {
-                return SiftStatus::Ok;
+        if nsecs == 0 {
+            return Ok(());
+        }
+        let n = nsecs as usize;
+        let mut cur: Vec<EmSecCur> = (0..n).map(|s| EmSecCur::new(secs.add(s))).collect();
+        let mut heap: Vec<usize> = Vec::with_capacity(n);
+        for s in 0..n {
+            let sec = secs.add(s);
+            if (*sec).len == 0 {
+                continue;
             }
-            let n = nsecs as usize;
-            let mut cur: Vec<EmSecCur> = (0..n).map(|s| EmSecCur::new(secs.add(s))).collect();
-            let mut heap: Vec<usize> = Vec::with_capacity(n);
-            for s in 0..n {
-                let sec = secs.add(s);
-                if (*sec).len == 0 {
-                    continue;
-                }
-                let mut hok = false;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_rs_f2a_em_open_sec_hdr(sec, &mut cur[s].hdr, &mut hok),
-                ));
-                if !hok || cur[s].hdr.nentries == 0 {
-                    continue;
-                }
-                crate::try_status!(cur[s].load_parts(err));
-                if !lo.is_null() {
-                    let mut pos = 0u32;
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_rs_f2a_em_find_entity(sec, &cur[s].hdr, *lo, &mut pos),
+            let mut hok = false;
+            sift_rs_f2a_em_open_sec_hdr(sec, &mut cur[s].hdr, &mut hok)?;
+            if !hok || cur[s].hdr.nentries == 0 {
+                continue;
+            }
+            cur[s].load_parts()?;
+            if !lo.is_null() {
+                let mut pos = 0u32;
+                sift_rs_f2a_em_find_entity(sec, &cur[s].hdr, *lo, &mut pos)?;
+                cur[s].pos = pos;
+            }
+            if !hi.is_null() {
+                let mut end_pos = 0u32;
+                sift_rs_f2a_em_find_entity(sec, &cur[s].hdr, *hi, &mut end_pos)?;
+                cur[s].hdr.nentries = end_pos;
+            }
+            if s == 0 && !drop_ents.is_null() && ndrop > 0 {
+                cur[s].drop_ents = drop_ents;
+                cur[s].ndrop = ndrop;
+            }
+            if s == 0 && !drop_parts.is_null() && ndrop_parts > 0 {
+                cur[s].drop_parts = drop_parts;
+                cur[s].ndrop_parts = ndrop_parts;
+            }
+            cur[s].next()?;
+            if cur[s].valid {
+                em_secheap_push(&mut heap, s, &cur);
+            }
+        }
+        if heap.is_empty() {
+            return Ok(());
+        }
+        let mut eo: EmOutC = FromZeros::new_zeroed();
+        sift_rs_f2a_em_out_init_budget(&raw mut eo, out, pool_limit, budget)?;
+        let eo = &mut eo;
+        let mut coal = sift_f2_cube::pcontrib_order::EmCopySpanCoalescer::new();
+        let read_dm_len =
+            |c: &EmSecCur, e: &SiftScopeEntityMonthEntryC| -> Result<u32, SiftError> {
+                let mut dm_bytes = 0u32;
+                if !em_dm_wire_len_inner(
+                    c.sec,
+                    c.hdr.cubes_off + e.cube_off + u64::from(e.cube_len),
+                    e.day_mask_len,
+                    &mut dm_bytes,
+                )? {
+                    return Err(crate::err_of(
+                        SiftStatus::ErrCorruptOtherData,
+                        "scope merge: invalid entity-month day mask length",
                     ));
-                    cur[s].pos = pos;
                 }
-                if !hi.is_null() {
-                    let mut end_pos = 0u32;
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_rs_f2a_em_find_entity(sec, &cur[s].hdr, *hi, &mut end_pos),
-                    ));
-                    cur[s].hdr.nentries = end_pos;
-                }
-                if s == 0 && !drop_ents.is_null() && ndrop > 0 {
-                    cur[s].drop_ents = drop_ents;
-                    cur[s].ndrop = ndrop;
-                }
-                if s == 0 && !drop_parts.is_null() && ndrop_parts > 0 {
-                    cur[s].drop_parts = drop_parts;
-                    cur[s].ndrop_parts = ndrop_parts;
-                }
-                crate::try_status!(cur[s].next(err));
-                if cur[s].valid {
-                    em_secheap_push(&mut heap, s, &cur);
-                }
+                Ok(dm_bytes)
+            };
+        let read_cube_and_dm = |c: &EmSecCur,
+                                e: &SiftScopeEntityMonthEntryC,
+                                dst_cube: *mut SiftScopeCubeAccC,
+                                dst_dm: &mut SiftEmDayMasksC|
+         -> Result<bool, SiftError> {
+            let dm_bytes = read_dm_len(c, e)?;
+            let (owned, bytes) = crate::f2::cube::bytes_view(
+                c.sec,
+                c.hdr.cubes_off + e.cube_off,
+                u64::from(e.cube_len) + u64::from(dm_bytes),
+            )?;
+            let mut have = false;
+            let res =
+                sift_rs_f2a_scube_read_bytes(bytes, e.cube_len, dst_cube, true, true, &mut have);
+            if res.is_ok() && have && dm_bytes > 0 {
+                let _ = sift_em_dm_decode(
+                    bytes.add(e.cube_len as usize),
+                    dm_bytes,
+                    e.day_mask_len == SIFT_EM_DM_WIDE_LEN,
+                    dst_dm,
+                );
             }
-            if heap.is_empty() {
-                return SiftStatus::Ok;
-            }
-            let mut eo: EmOutC = FromZeros::new_zeroed();
-            crate::try_status!(crate::status_of(
-                err,
-                sift_rs_f2a_em_out_init_budget(&raw mut eo, out, pool_limit, budget),
-            ));
-            let eo = &mut eo;
-            let mut status = SiftStatus::Ok;
-            let mut coal = sift_f2_cube::pcontrib_order::EmCopySpanCoalescer::new();
+            pfree(owned);
+            res?;
+            Ok(have)
+        };
+        let run_res = (|| -> Result<(), SiftError> {
             while !heap.is_empty() {
                 let s0 = heap[0];
                 let best = cur[s0].k;
                 let e0 = cur[s0].cur;
-                status = sift_host_check_interrupts(err);
-                if !status.is_ok() {
-                    break;
-                }
-                status = crate::status_of(err, advance_secheap(&mut heap, &mut cur, s0));
-                if !status.is_ok() {
-                    break;
-                }
-                let read_dm_len =
-                    |c: &EmSecCur, e: &SiftScopeEntityMonthEntryC| -> Result<u32, SiftStatus> {
-                        let mut dm_bytes = 0u32;
-                        let dm_ok = em_dm_wire_len_inner(
-                            c.sec,
-                            c.hdr.cubes_off + e.cube_off + u64::from(e.cube_len),
-                            e.day_mask_len,
-                            &mut dm_bytes,
-                        )
-                        .map_err(|e| crate::status_of(err, Err(e)))?;
-                        if !dm_ok {
-                            return Err(set_err(
-                                err,
-                                SiftStatus::ErrCorruptOtherData,
-                                "scope merge: invalid entity-month day mask length",
-                            ));
-                        }
-                        Ok(dm_bytes)
-                    };
-                let read_cube_and_dm = |c: &EmSecCur,
-                                        e: &SiftScopeEntityMonthEntryC,
-                                        dst_cube: *mut SiftScopeCubeAccC,
-                                        dst_dm: &mut SiftEmDayMasksC|
-                 -> Result<bool, SiftStatus> {
-                    let dm_bytes = read_dm_len(c, e)?;
-                    let (owned, bytes) = crate::f2::cube::bytes_view(
-                        c.sec,
-                        c.hdr.cubes_off + e.cube_off,
-                        u64::from(e.cube_len) + u64::from(dm_bytes),
-                    )
-                    .map_err(|e| crate::status_of(err, Err(e)))?;
-                    let mut have = false;
-                    let st = crate::status_of(
-                        err,
-                        sift_rs_f2a_scube_read_bytes(
-                            bytes, e.cube_len, dst_cube, true, true, &mut have,
-                        ),
-                    );
-                    if st.is_ok() && have && dm_bytes > 0 {
-                        let _ = sift_em_dm_decode(
-                            bytes.add(e.cube_len as usize),
-                            dm_bytes,
-                            e.day_mask_len == SIFT_EM_DM_WIDE_LEN,
-                            dst_dm,
-                        );
-                    }
-                    pfree(owned);
-                    if st.is_ok() { Ok(have) } else { Err(st) }
-                };
+                crate::call_host_ptr(|err| sift_host_check_interrupts(err))?;
+                advance_secheap(&mut heap, &mut cur, s0)?;
                 if heap.is_empty() || em_key_cmp(&cur[heap[0]].k, &best) != Ordering::Equal {
                     let cur_off = sift_f2a_write_len(eo.out) - eo.base;
-                    let dm_bytes = match read_dm_len(&cur[s0], &e0) {
-                        Ok(v) => v,
-                        Err(st) => {
-                            status = st;
-                            break;
-                        }
-                    };
+                    let dm_bytes = read_dm_len(&cur[s0], &e0)?;
                     let (flush_prev, off) = coal.push(
                         s0,
                         cur[s0].hdr.cubes_off + e0.cube_off,
@@ -299,133 +253,73 @@ unsafe fn em_merge_sections_impl(
                         cur_off,
                     );
                     if let Some(sp) = flush_prev {
-                        status = crate::status_of(
-                            err,
-                            sift_f2a_scope_stream_range(
-                                eo.out,
-                                cur[sp.src_idx].sec,
-                                sp.src_off,
-                                sp.len,
-                            ),
-                        );
-                        if !status.is_ok() {
-                            break;
-                        }
+                        sift_f2a_scope_stream_range(
+                            eo.out,
+                            cur[sp.src_idx].sec,
+                            sp.src_off,
+                            sp.len,
+                        )?;
                     }
-                    status = crate::status_of(
-                        err,
-                        sift_rs_f2a_em_out_push(eo, &best, off, e0.cube_len, e0.day_mask_len),
-                    );
-                    if !status.is_ok() {
-                        break;
-                    }
+                    sift_rs_f2a_em_out_push(eo, &best, off, e0.cube_len, e0.day_mask_len)?;
                 } else {
                     if let Some(sp) = coal.flush() {
-                        status = crate::status_of(
-                            err,
-                            sift_f2a_scope_stream_range(
-                                eo.out,
-                                cur[sp.src_idx].sec,
-                                sp.src_off,
-                                sp.len,
-                            ),
-                        );
-                        if !status.is_ok() {
-                            break;
-                        }
+                        sift_f2a_scope_stream_range(
+                            eo.out,
+                            cur[sp.src_idx].sec,
+                            sp.src_off,
+                            sp.len,
+                        )?;
                     }
                     let mut acc = SiftScopeCubeAccC::default();
                     let mut dm_acc: SiftEmDayMasksC = FromZeros::new_zeroed();
-                    let dm_acc = &mut dm_acc;
-                    let mut have = match read_cube_and_dm(&cur[s0], &e0, &raw mut acc, dm_acc) {
-                        Ok(v) => v,
-                        Err(st) => {
-                            status = st;
-                            break;
-                        }
-                    };
-                    while !heap.is_empty() && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal
-                    {
-                        let sr = heap[0];
-                        let er = cur[sr].cur;
-                        let mut cb = SiftScopeCubeAccC::default();
-                        let mut dm_r: SiftEmDayMasksC = FromZeros::new_zeroed();
-                        let dm_r = &mut dm_r;
-                        let cok = match read_cube_and_dm(&cur[sr], &er, &raw mut cb, dm_r) {
-                            Ok(v) => v,
-                            Err(st) => {
-                                status = st;
-                                break;
-                            }
-                        };
-                        if cok {
-                            if !have {
-                                acc = cb;
-                                *dm_acc = *dm_r;
-                                have = true;
-                            } else {
-                                status =
-                                    crate::status_of(err, em_merge_cube(&raw mut acc, &raw mut cb));
-                                if !status.is_ok() {
-                                    break;
+                    let mut have = read_cube_and_dm(&cur[s0], &e0, &raw mut acc, &mut dm_acc)?;
+                    let merge_res = (|| -> Result<(), SiftError> {
+                        while !heap.is_empty()
+                            && em_key_cmp(&cur[heap[0]].k, &best) == Ordering::Equal
+                        {
+                            let sr = heap[0];
+                            let er = cur[sr].cur;
+                            let mut cb = SiftScopeCubeAccC::default();
+                            let mut dm_r: SiftEmDayMasksC = FromZeros::new_zeroed();
+                            if read_cube_and_dm(&cur[sr], &er, &raw mut cb, &mut dm_r)? {
+                                if !have {
+                                    acc = cb;
+                                    dm_acc = dm_r;
+                                    have = true;
+                                } else {
+                                    em_merge_cube(&raw mut acc, &raw mut cb)?;
+                                    sift_em_dm_merge(&mut dm_acc, &dm_r);
                                 }
-                                sift_em_dm_merge(&mut *dm_acc, dm_r);
                             }
+                            advance_secheap(&mut heap, &mut cur, sr)?;
                         }
-                        status = crate::status_of(err, advance_secheap(&mut heap, &mut cur, sr));
-                        if !status.is_ok() {
-                            break;
-                        }
-                    }
-                    if !status.is_ok() {
                         if have {
-                            sift_scube_free(&raw mut acc);
+                            sift_rs_f2a_em_out_emit_cube(eo, &best, &raw const acc, &dm_acc)?;
                         }
-                        break;
-                    }
+                        Ok(())
+                    })();
                     if have {
-                        status = crate::status_of(
-                            err,
-                            sift_rs_f2a_em_out_emit_cube(eo, &best, &raw const acc, dm_acc),
-                        );
                         sift_scube_free(&raw mut acc);
-                        if !status.is_ok() {
-                            break;
-                        }
                     }
+                    merge_res?;
                 }
             }
-            if status.is_ok()
-                && let Some(sp) = coal.flush()
-            {
-                status = crate::status_of(
-                    err,
-                    sift_f2a_scope_stream_range(eo.out, cur[sp.src_idx].sec, sp.src_off, sp.len),
-                );
+            if let Some(sp) = coal.flush() {
+                sift_f2a_scope_stream_range(eo.out, cur[sp.src_idx].sec, sp.src_off, sp.len)?;
             }
-            let mut finish_st = if status.is_ok() {
-                crate::status_of(err, sift_rs_f2a_em_out_finish(eo))
-            } else {
-                status
-            };
-            let mut eb_f = SiftErrBuf::default();
-            let st_f = crate::status_of(
-                if finish_st.is_ok() { err } else { &mut eb_f },
-                sift_rs_f2a_em_out_free(eo),
-            );
-            if finish_st.is_ok() {
-                finish_st = st_f;
-            }
-            finish_st
-        })
+            sift_rs_f2a_em_out_finish(eo)
+        })();
+        let free_res = sift_rs_f2a_em_out_free(eo);
+        run_res.and(free_res)
     }
 }
+
 #[inline]
 pub unsafe fn sift_rs_f2a_em_merge_sections(
     secs: *const SiftScopeSectionC,
     nsecs: u32,
     out: *mut crate::cube::abi::SiftScopeWriteC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         em_merge_sections_impl(
             secs,
@@ -442,6 +336,7 @@ pub unsafe fn sift_rs_f2a_em_merge_sections(
         )
     }
 }
+
 #[inline]
 pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
     secs: *const SiftScopeSectionC,
@@ -451,7 +346,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     pool_limit: u64,
     budget: *mut SiftScopePoolBudgetC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         em_merge_sections_impl(
             secs,
@@ -468,6 +363,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_range_budget(
         )
     }
 }
+
 pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
     old_sec: &SiftScopeSectionC,
     drop_ents: *const i64,
@@ -477,12 +373,10 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
     extras: *const SiftScopeSectionC,
     nextras: u32,
     out: *mut crate::cube::abi::SiftScopeWriteC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         let mut all = Vec::with_capacity((nextras as usize) + 1);
-        {
-            all.push(*old_sec);
-        }
+        all.push(*old_sec);
         for i in 0..(nextras as usize) {
             all.push(*extras.add(i));
         }
@@ -501,6 +395,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_merge_filtered_parts(
         )
     }
 }
+
 #[inline]
 pub unsafe fn sift_rs_f2a_em_merge_filtered(
     old_sec: &SiftScopeSectionC,
@@ -509,7 +404,7 @@ pub unsafe fn sift_rs_f2a_em_merge_filtered(
     extras: *const SiftScopeSectionC,
     nextras: u32,
     out: *mut crate::cube::abi::SiftScopeWriteC,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         sift_rs_f2a_em_merge_filtered_parts(
             old_sec,

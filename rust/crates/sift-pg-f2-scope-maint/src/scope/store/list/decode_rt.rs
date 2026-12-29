@@ -29,8 +29,8 @@ use crate::scope::store::structs::{CScopeParts, CScopeSlot};
 use crate::shared::SiftMeasMaskC;
 use core::ffi::{c_char, c_void};
 use core::{ptr, slice};
+use sift_abi::SiftStatus;
 use sift_abi::col::{SIFT_COLS_F4, SIFT_COLS_F8};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
@@ -38,39 +38,23 @@ unsafe fn read_chunk_tags(
     v: *const CGranuleView,
     phys: i32,
     n: u32,
-    err: &mut SiftErrBuf,
-) -> Result<*const u8, SiftStatus> {
+) -> Result<*const u8, sift_host::SiftError> {
     unsafe {
         let chunks_base = (*v).hdr.add(1).cast::<CChunkRef>();
         let flags = (*chunks_base.add((phys + 1) as usize)).flags;
         if (flags & (SIFT_CHUNK_HAS_OVERFLOW | SIFT_CHUNK_HAS_KINDS)) == 0 {
             return Ok(ptr::null());
         }
-        let tags = (crate::f2::scope::store::common::host_alloc_cur(n.max(1) as usize, true, err))
-            .cast::<u8>();
-        if tags.is_null() {
-            return Err(SiftStatus::ErrOom);
-        }
-        let rs = crate::status_of(err, sift_pg_w4_granule_tags(v, phys, tags));
-        if rs != SiftStatus::Ok {
-            Err(rs)
-        } else {
-            Ok(tags)
-        }
+        let tags = crate::scope::store::host_palloc(n.max(1) as usize, true)?;
+        sift_pg_w4_granule_tags(v, phys, tags)?;
+        Ok(tags)
     }
 }
-unsafe fn init_list_slot(
-    r: &mut CScopeRows,
-    slot: u16,
-    err: &mut SiftErrBuf,
-) -> Result<*mut u8, SiftStatus> {
+unsafe fn init_list_slot(r: &mut CScopeRows, slot: u16) -> Result<*mut u8, sift_host::SiftError> {
     unsafe {
         let n = r.n.max(1) as usize;
-        let nl = crate::f2::scope::store::common::host_alloc_cur(n, false, err).cast::<u8>();
-        let vals = crate::f2::scope::store::common::host_alloc_cur(n * 8, true, err);
-        if nl.is_null() || vals.is_null() {
-            return Err(SiftStatus::ErrOom);
-        }
+        let nl = crate::scope::store::host_palloc(n, false)?;
+        let vals = crate::scope::store::host_palloc(n * 8, true)?;
         ptr::write_bytes(nl, 1, r.n as usize);
         r.meas[usize::from(slot)] = vals.cast();
         r.meas_null[usize::from(slot)] = nl;
@@ -86,13 +70,13 @@ unsafe fn decode_one_list(
     m: &CSiftScopeListMeasure,
     r: &mut CScopeRows,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let pphys = sift_pg_base::try_status!(
-            value,
-            phys_direct(p_ptr, s_ptr, i32::from(m.parent_leaf), err)
-        );
-        let vphys =
-            sift_pg_base::try_status!(value, phys_direct(p_ptr, s_ptr, i32::from(m.val_leaf), err));
+    unsafe {
+        let pphys = crate::call_host_val(|err| {
+            phys_direct(p_ptr, s_ptr, i32::from(m.parent_leaf), &mut *err)
+        })?;
+        let vphys = crate::call_host_val(|err| {
+            phys_direct(p_ptr, s_ptr, i32::from(m.val_leaf), &mut *err)
+        })?;
         let p = &*p_ptr;
         let store = &*p.store.cast::<CF2Store>();
         let vstore = (*(*store.schema).cols.add(usize::from(m.val_leaf))).store;
@@ -101,18 +85,12 @@ unsafe fn decode_one_list(
         let want_cnt = list_mask.test(u32::from(m.cnt_slot));
         let nr = u32::from((*(*v).hdr).nrows);
         let avg_nl = if want_avg {
-            match init_list_slot(r, m.avg_slot, err) {
-                Ok(x) => x,
-                Err(st) => return st,
-            }
+            init_list_slot(r, m.avg_slot)?
         } else {
             ptr::null_mut()
         };
         let cnt_nl = if want_cnt {
-            match init_list_slot(r, m.cnt_slot, err) {
-                Ok(x) => x,
-                Err(st) => return st,
-            }
+            init_list_slot(r, m.cnt_slot)?
         } else {
             ptr::null_mut()
         };
@@ -131,10 +109,7 @@ unsafe fn decode_one_list(
                 .unwrap_or(m.enums[e].val.len()) as u32;
             want_en[e] = list_mask.test(u32::from(m.enums[e].slot));
             if want_en[e] {
-                enum_nl[e] = match init_list_slot(r, m.enums[e].slot, err) {
-                    Ok(x) => x,
-                    Err(st) => return st,
-                };
+                enum_nl[e] = init_list_slot(r, m.enums[e].slot)?;
                 em_ptrs[e] = r.meas[usize::from(m.enums[e].slot)].cast();
             }
         }
@@ -150,21 +125,14 @@ unsafe fn decode_one_list(
                     ptr::write_bytes(enum_nl[j], SIFT_MEAS_ASIDE, r.n as usize);
                 }
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut len = vec![0i64; nr.max(1) as usize];
         let mut len_null = vec![false; nr.max(1) as usize];
         let mut eoff = vec![0u32; (nr as usize) + 1];
-        let rs = crate::status_of(
-            err,
-            sift_pg_granule_ints(v, pphys, len.as_mut_ptr(), len_null.as_mut_ptr()),
-        );
-        sift_pg_base::try_status!(rs);
-        let ptags = sift_pg_base::try_status!(value, read_chunk_tags(v, pphys, nr, err));
-        crate::try_status!(crate::status_of(
-            err,
-            sift_rs_f2b_list_elem_offsets(len.as_ptr(), len_null.as_ptr(), nr, eoff.as_mut_ptr())
-        ));
+        sift_pg_granule_ints(v, pphys, len.as_mut_ptr(), len_null.as_mut_ptr())?;
+        let ptags = read_chunk_tags(v, pphys, nr)?;
+        sift_rs_f2b_list_elem_offsets(len.as_ptr(), len_null.as_ptr(), nr, eoff.as_mut_ptr())?;
         let n = eoff[nr as usize];
         let mut vnull = vec![false; n.max(1) as usize];
         let (mut fvals, mut ivals) = (Vec::new(), Vec::new());
@@ -179,21 +147,12 @@ unsafe fn decode_one_list(
         if n > 0 {
             if is_float {
                 fvals.resize(n as usize, 0.0);
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_pg_granule_f8(v, vphys, fvals.as_mut_ptr(), vnull.as_mut_ptr())
-                ));
+                sift_pg_granule_f8(v, vphys, fvals.as_mut_ptr(), vnull.as_mut_ptr())?;
             } else {
                 ivals.resize(n as usize, 0);
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_pg_granule_ints(v, vphys, ivals.as_mut_ptr(), vnull.as_mut_ptr())
-                ));
+                sift_pg_granule_ints(v, vphys, ivals.as_mut_ptr(), vnull.as_mut_ptr())?;
             }
-            vtags = match read_chunk_tags(v, vphys, n, err) {
-                Ok(x) => x,
-                Err(st) => return st,
-            };
+            vtags = read_chunk_tags(v, vphys, n)?;
             sift_rs_f2b_list_plan_decode_enums(
                 m,
                 SiftMeasMaskC { w: list_mask.w },
@@ -206,46 +165,33 @@ unsafe fn decode_one_list(
             cnull_vecs.resize_with(nel_u, || vec![false; n as usize]);
             cell_vecs.resize_with(nel_u, || vec![FromZeros::new_zeroed(); n as usize]);
             for k in 0..nel_u {
-                let ephys = sift_pg_base::try_status!(
-                    value,
-                    phys_direct(p_ptr, s_ptr, i32::from(uniq_leaves[k]), err)
-                );
+                let ephys = crate::call_host_val(|err| {
+                    phys_direct(p_ptr, s_ptr, i32::from(uniq_leaves[k]), &mut *err)
+                })?;
                 el_ffi[k].phys = ephys;
                 el_ffi[k].target_code = [-2; SIFT_SCOPE_LIST_ENUM_MAX];
                 if ephys < 0 {
                     continue;
                 }
-                el_ffi[k].tags = match read_chunk_tags(v, ephys, n, err) {
-                    Ok(x) => x,
-                    Err(st) => return st,
-                };
+                el_ffi[k].tags = read_chunk_tags(v, ephys, n)?;
                 el_ffi[k].code = code_vecs[k].as_ptr();
                 el_ffi[k].cnull = cnull_vecs[k].as_ptr();
                 let mut gd: CSiftGranuleDict = FromZeros::new_zeroed();
                 let mut coded = false;
-                crate::try_status!(crate::status_of(
-                    err,
-                    sift_pg_granule_str_codes(
-                        v,
-                        ephys,
-                        code_vecs[k].as_mut_ptr(),
-                        cnull_vecs[k].as_mut_ptr(),
-                        &mut gd,
-                        &mut coded
-                    )
-                ));
+                sift_pg_granule_str_codes(
+                    v,
+                    ephys,
+                    code_vecs[k].as_mut_ptr(),
+                    cnull_vecs[k].as_mut_ptr(),
+                    &mut gd,
+                    &mut coded,
+                )?;
                 if coded {
                     let (gd_part, mut pd) = (gd.part, ptr::null());
                     if gd_part {
                         let mut part = ptr::null_mut();
-                        crate::try_status!(crate::status_of(
-                            err,
-                            sift_pg_over_slot_part(p_ptr, s_ptr, &mut part)
-                        ));
-                        crate::try_status!(crate::status_of(
-                            err,
-                            sift_pg_part_dict_load(p.rel, part, ephys, &mut pd)
-                        ));
+                        sift_pg_over_slot_part(p_ptr, s_ptr, &mut part)?;
+                        sift_pg_part_dict_load(p.rel, part, ephys, &mut pd)?;
                     }
                     el_ffi[k].is_code = true;
                     for j in 0..nenums {
@@ -262,59 +208,54 @@ unsafe fn decode_one_list(
                         }
                     }
                 } else {
-                    crate::try_status!(crate::status_of(
-                        err,
-                        sift_pg_granule_strs(v, ephys, cell_vecs[k].as_mut_ptr())
-                    ));
+                    sift_pg_granule_strs(v, ephys, cell_vecs[k].as_mut_ptr())?;
                     el_ffi[k].cells = cell_vecs[k].as_ptr();
                 }
             }
         }
-        crate::guard::run_ffi(err, || {
-            sift_rs_f2b_list_fold_granule(
-                r.n,
-                at,
-                eoff.as_ptr(),
-                n,
-                ptags,
-                vtags,
-                if n > 0 { vnull.as_ptr() } else { ptr::null() },
-                is_float,
-                if fvals.is_empty() {
-                    ptr::null()
-                } else {
-                    fvals.as_ptr()
-                },
-                if ivals.is_empty() {
-                    ptr::null()
-                } else {
-                    ivals.as_ptr()
-                },
-                opt_slice(el_ffi.as_ptr(), (nel.max(0) as u32) as usize),
-                el_of_enum.as_ptr(),
-                ev_ptrs.as_ptr(),
-                ev_lens.as_ptr(),
-                u32::from(m.nenums),
-                want_avg,
-                want_cnt,
-                want_en.as_ptr(),
-                if want_avg {
-                    r.meas[usize::from(m.avg_slot)].cast()
-                } else {
-                    ptr::null_mut()
-                },
-                avg_nl,
-                if want_cnt {
-                    r.meas[usize::from(m.cnt_slot)].cast()
-                } else {
-                    ptr::null_mut()
-                },
-                cnt_nl,
-                em_ptrs.as_mut_ptr(),
-                enum_nl.as_mut_ptr(),
-            )
-        })
-    })
+        sift_rs_f2b_list_fold_granule(
+            r.n,
+            at,
+            eoff.as_ptr(),
+            n,
+            ptags,
+            vtags,
+            if n > 0 { vnull.as_ptr() } else { ptr::null() },
+            is_float,
+            if fvals.is_empty() {
+                ptr::null()
+            } else {
+                fvals.as_ptr()
+            },
+            if ivals.is_empty() {
+                ptr::null()
+            } else {
+                ivals.as_ptr()
+            },
+            opt_slice(el_ffi.as_ptr(), (nel.max(0) as u32) as usize),
+            el_of_enum.as_ptr(),
+            ev_ptrs.as_ptr(),
+            ev_lens.as_ptr(),
+            u32::from(m.nenums),
+            want_avg,
+            want_cnt,
+            want_en.as_ptr(),
+            if want_avg {
+                r.meas[usize::from(m.avg_slot)].cast()
+            } else {
+                ptr::null_mut()
+            },
+            avg_nl,
+            if want_cnt {
+                r.meas[usize::from(m.cnt_slot)].cast()
+            } else {
+                ptr::null_mut()
+            },
+            cnt_nl,
+            em_ptrs.as_mut_ptr(),
+            enum_nl.as_mut_ptr(),
+        )
+    }
 }
 pub(crate) unsafe fn sift_f2s_lists_decode(
     p_ptr: *mut CScopeParts,

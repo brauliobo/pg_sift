@@ -674,34 +674,47 @@ pub fn make_col_keys(
     }
 }
 #[inline]
+pub unsafe fn pg_alloc_rs(
+    cx: *mut sift_abi::HostMemCtx,
+    old: *mut u8,
+    old_sz: usize,
+    sz: usize,
+    align: usize,
+    zero: bool,
+) -> Result<*mut u8, sift_host::SiftError> {
+    crate::scope::leaf::call_host_init(core::ptr::null_mut(), |out, err| {
+        let p = unsafe { u_pg_alloc(cx, old.cast(), old_sz, sz, align, zero, err) };
+        if p.is_null() {
+            status_from_err(err)
+        } else {
+            *out = p.cast();
+            SiftStatus::Ok
+        }
+    })
+}
+#[inline]
 pub unsafe fn pg_alloc_slice<T>(
     cx: *mut sift_abi::HostMemCtx,
     count: usize,
     zero: bool,
-    err: *mut SiftErrBuf,
-) -> Result<*mut T, SiftStatus> {
-    let p = unsafe {
-        u_pg_alloc(
+) -> Result<*mut T, sift_host::SiftError> {
+    unsafe {
+        pg_alloc_rs(
             cx,
             core::ptr::null_mut(),
             0,
             count * size_of::<T>(),
             0,
             zero,
-            err,
         )
-    };
-    if p.is_null() {
-        return Err(status_from_err(err));
     }
-    Ok(p.cast())
+    .map(|p| p.cast())
 }
 #[inline]
 pub unsafe fn pg_rel_meta_query(
     host: *mut c_void,
     mut store: *const sift_pg_table::types::CSiftF2Store,
     open_store: bool,
-    err: *mut SiftErrBuf,
 ) -> Result<
     (
         *const sift_pg_table::types::CSiftF2Store,
@@ -709,22 +722,19 @@ pub unsafe fn pg_rel_meta_query(
         bool,
         c_int,
     ),
-    SiftStatus,
+    sift_host::SiftError,
 > {
     let (mut td, mut hdrless, mut natts) = (core::ptr::null_mut(), false, 0i32);
-    crate::check_status(unsafe {
-        crate::status_of(
-            err,
-            u_pg_rel_meta(
-                host,
-                &mut store,
-                open_store,
-                &mut td,
-                &mut hdrless,
-                &mut natts,
-            ),
+    unsafe {
+        u_pg_rel_meta(
+            host,
+            &mut store,
+            open_store,
+            &mut td,
+            &mut hdrless,
+            &mut natts,
         )
-    })?;
+    }?;
     Ok((store, td, hdrless, natts))
 }
 #[inline]

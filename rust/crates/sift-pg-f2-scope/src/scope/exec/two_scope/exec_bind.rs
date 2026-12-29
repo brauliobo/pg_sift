@@ -27,10 +27,12 @@ use sift_abi::agg::{
 };
 use sift_abi::col::SIFT_COLT_DATE;
 use sift_abi::pg::DATEOID;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_agg::two_scope::{
     COL_CMP_ISNULL as SIFT_COL_CMP_ISNULL, DaySpan, intersect_day_spans, parse_date_pred_spans,
 };
+use sift_host::SiftError;
+
 pub(super) fn two_scope_spec_ok(s: *const CSiftAggSpec) -> bool {
     unsafe {
         if s.is_null() {
@@ -79,15 +81,15 @@ pub(super) fn two_scope_spec_ok(s: *const CSiftAggSpec) -> bool {
             && !crate::host::sift_agg_preagg_fn_map(x.elem.r#fn)
     }
 }
+
 #[inline]
 pub(super) unsafe fn count_single_int_array(
     arr: Datum,
     elem: Oid,
     key_out: &mut i64,
-    err: &mut SiftErrBuf,
-) -> Result<i32, SiftStatus> {
+) -> Result<i32, SiftError> {
     unsafe {
-        let (_, elems, nulls, n_d) = deconstruct_array_raw(arr, err)?;
+        let (_, elems, nulls, n_d) = deconstruct_array_raw(arr)?;
         let mut n = 0i32;
         for i in 0..n_d {
             if *nulls.add(i) {
@@ -103,14 +105,14 @@ pub(super) unsafe fn count_single_int_array(
         Ok(n)
     }
 }
+
 pub(super) unsafe fn check_inner_joins_common(
     inner_spec: &CSiftAggSpec,
     store: &CSiftF2Store,
     cfg: &CSiftF2ScopeCfg,
     star: *mut u8,
     mut tp: Option<&mut TwoScopePlan>,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         let x = &*inner_spec.ext;
         let route = &*inner_spec.route.cast::<CSiftAggScopeRoute>();
@@ -144,7 +146,7 @@ pub(super) unsafe fn check_inner_joins_common(
                 && leaf == cfg.member_leaf
             {
                 if let Some(t) = tp.as_deref_mut() {
-                    let dim = two_star_dim(star, d as i32, err)?.cast::<CSiftStarDim>();
+                    let dim = two_star_dim(star, d as i32)?.cast::<CSiftStarDim>();
                     let verify = route.joined || (route.once && xd.mode == SAGG_J_INNER_EQUI);
                     if (xd.mode == SAGG_J_INNER_EQUI && (dim.is_null() || !(*dim).unique_keys))
                         || (verify && (dim.is_null() || (*dim).nexact != (*dim).ndistinct))
@@ -157,7 +159,7 @@ pub(super) unsafe fn check_inner_joins_common(
             } else if xd.mode == SAGG_J_RANGE_SMALL
                 && !saw_rdim
                 && cfg.time_leaf >= 0
-                && { (*cols.add(cfg.time_leaf as usize)).r#type } == SIFT_COLT_DATE
+                && (*cols.add(cfg.time_leaf as usize)).r#type == SIFT_COLT_DATE
                 && leaf == cfg.time_leaf
             {
                 saw_rdim = true;
@@ -165,7 +167,7 @@ pub(super) unsafe fn check_inner_joins_common(
                     if star.is_null() {
                         return Ok(false);
                     }
-                    let dp = two_star_dim(star, d as i32, err)?;
+                    let dp = two_star_dim(star, d as i32)?;
                     if dp.is_null() {
                         return Ok(false);
                     }
@@ -209,17 +211,14 @@ pub(super) unsafe fn check_inner_joins_common(
                             let mut peq = false;
                             let oa = (*dim.rng_ord.add(a as usize)) as i32;
                             let ob = (*dim.rng_ord.add(b as usize)) as i32;
-                            crate::check_status(crate::status_of(
-                                err,
-                                dimension_predicates_match(
-                                    t.rdim.cast_mut().cast(),
-                                    ptr::null_mut(),
-                                    oa,
-                                    ob,
-                                    i64::from(mask),
-                                    &mut peq,
-                                ),
-                            ))?;
+                            dimension_predicates_match(
+                                t.rdim.cast_mut().cast(),
+                                ptr::null_mut(),
+                                oa,
+                                ob,
+                                i64::from(mask),
+                                &mut peq,
+                            )?;
                             if peq {
                                 return Ok(false);
                             }
@@ -231,6 +230,7 @@ pub(super) unsafe fn check_inner_joins_common(
         Ok(true)
     }
 }
+
 pub(super) fn check_key_plan(
     tp: &mut TwoScopePlan,
     kp: &CSiftTwoKeyPlan,
@@ -265,12 +265,12 @@ pub(super) fn check_key_plan(
             if ext.month_shifted
                 || ext.month_unit != SIFT_MUNIT_MONTH as u32
                 || tp.cfg.time_leaf < 0
-                || { (*cols.add(tp.cfg.time_leaf as usize)).r#type } != SIFT_COLT_DATE
+                || (*cols.add(tp.cfg.time_leaf as usize)).r#type != SIFT_COLT_DATE
                 || ext.month_date_col.src != SAGG_SRC_ATTR
                 || ext.month_date_col.jleaf != 0
                 || ext.month_date_col.attno < 1
                 || ext.month_date_col.attno > store.natts
-                || { *store.att_first.add(ext.month_date_col.attno as usize) } != tp.cfg.time_leaf
+                || *store.att_first.add(ext.month_date_col.attno as usize) != tp.cfg.time_leaf
                 || !tz_is_utc()
             {
                 return None;
@@ -326,9 +326,8 @@ pub(super) fn check_key_plan(
         None
     }
 }
-pub(super) unsafe fn bind_list_and_aggs(
-    tp: &mut TwoScopePlan,
-) -> Result<bool, sift_host::SiftError> {
+
+pub(super) unsafe fn bind_list_and_aggs(tp: &mut TwoScopePlan) -> Result<bool, SiftError> {
     unsafe {
         let (inner, outer, ext, store) = (&*tp.inner_spec, &*tp.outer_spec, &*tp.ext, &*tp.store);
         let el = &(&*inner.ext).elem;
@@ -482,13 +481,13 @@ pub(super) unsafe fn bind_list_and_aggs(
         Ok(true)
     }
 }
+
 pub(super) unsafe fn bind_quals_and_dims(
     tp: &mut TwoScopePlan,
     heap: *mut HostRel,
     keys: *mut u8,
     nkeys: i32,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         tp.base_spans.clear();
         tp.base_spans.push(DaySpan {
@@ -503,18 +502,15 @@ pub(super) unsafe fn bind_quals_and_dims(
         ];
         let mut npred_i = 0i64;
         let mut ok_q = false;
-        crate::check_status(crate::status_of(
-            err,
-            bind_index_quals(
-                tp.index.cast(),
-                heap.cast(),
-                tp.inner_spec.cast_mut().cast(),
-                nkeys,
-                p_arr.as_mut_ptr().cast(),
-                &mut npred_i,
-                &mut ok_q,
-            ),
-        ))?;
+        bind_index_quals(
+            tp.index.cast(),
+            heap.cast(),
+            tp.inner_spec.cast_mut().cast(),
+            nkeys,
+            p_arr.as_mut_ptr().cast(),
+            &mut npred_i,
+            &mut ok_q,
+        )?;
         if !ok_q {
             return Ok(false);
         }
@@ -536,18 +532,15 @@ pub(super) unsafe fn bind_quals_and_dims(
             {
                 let attno = i32::from((*cols.add(pr.col as usize)).attno);
                 let mut ex_ok = false;
-                crate::check_status(crate::status_of(
-                    err,
-                    excluded_column_supported(
-                        tp.index.cast(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        tp.ord,
-                        attno,
-                        &mut ex_ok,
-                    ),
-                ))?;
+                excluded_column_supported(
+                    tp.index.cast(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    tp.ord,
+                    attno,
+                    &mut ex_ok,
+                )?;
                 if ex_ok {
                     tp.excl_col = attno;
                     continue;
@@ -586,8 +579,10 @@ pub(super) unsafe fn bind_quals_and_dims(
                 return Ok(false);
             }
             let is_dict = tp.cfg.dim_desc[d as usize].kind == SIFT_SDIM_DICT;
-            let tbe =
-                is_dict && pr.collid != 0 && sift_f2e_pg_collation_deterministic(pr.collid, err);
+            let mut eb = SiftErrBuf::uninit_header();
+            let tbe = is_dict
+                && pr.collid != 0
+                && sift_f2e_pg_collation_deterministic(pr.collid, eb.as_mut_ptr());
             if !super::sift_rs_two_scope_dim_op_ok(pr.op, is_dict, tbe) {
                 return Ok(false);
             }
@@ -635,11 +630,12 @@ pub(super) unsafe fn bind_quals_and_dims(
         Ok(true)
     }
 }
+
 pub(super) unsafe fn scope_members_match(
     dim: &CSiftStarDim,
     sc: *const u8,
     key: i64,
-) -> Result<bool, sift_host::SiftError> {
+) -> Result<bool, SiftError> {
     unsafe {
         if dim.shape.null_safe != 0
             || dim.shape.date_to_ts_mask != 0

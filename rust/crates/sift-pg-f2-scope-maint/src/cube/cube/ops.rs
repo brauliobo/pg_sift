@@ -414,18 +414,15 @@ pub(crate) unsafe fn read_cube_opt(
     off: u64,
     len: u32,
     need: SiftScopeNeedMaskC,
-    err: *mut SiftErrBuf,
-) -> Result<Option<SiftScopeCubeAccC>, SiftStatus> {
+) -> Result<Option<SiftScopeCubeAccC>, sift_host::SiftError> {
+    let mut out = SiftScopeCubeAccC::default();
+    let mut ok = false;
     unsafe {
-        crate::f2::cube::read_init_opt(|out, ok| {
-            crate::status_of(
-                err,
-                crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(
-                    m, sec, off, len, need, out, ok,
-                ),
-            )
-        })
-    }
+        crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext(
+            m, sec, off, len, need, &mut out, &mut ok,
+        )
+    }?;
+    Ok(ok.then_some(out))
 }
 pub(crate) unsafe fn read_cube_checked(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -434,12 +431,9 @@ pub(crate) unsafe fn read_cube_checked(
     len: u32,
     need: SiftScopeNeedMaskC,
     msg: &str,
-    err: *mut SiftErrBuf,
-) -> Result<SiftScopeCubeAccC, SiftStatus> {
-    match unsafe { read_cube_opt(m, sec, off, len, need, err) }? {
-        Some(c) => Ok(c),
-        None => Err(set_err(err, SiftStatus::ErrInvariant, msg)),
-    }
+) -> Result<SiftScopeCubeAccC, sift_host::SiftError> {
+    unsafe { read_cube_opt(m, sec, off, len, need) }?
+        .ok_or_else(|| crate::err_of(SiftStatus::ErrInvariant, msg))
 }
 #[inline]
 pub(crate) fn scube_merge_time(dst: &mut SiftScopeCubeAccC, src: &SiftScopeCubeAccC) {

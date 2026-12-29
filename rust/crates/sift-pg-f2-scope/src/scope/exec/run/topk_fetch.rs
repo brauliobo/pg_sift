@@ -13,29 +13,40 @@ use crate::shared::{CScopeSpec, ExecCSiftAggSpec as CSiftAggSpec};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_agg::scope::merge_lookup::scope_col_decode;
 use sift_f2_agg::two_scope::ScopeMonthWindowC;
+use sift_host::SiftError;
+
 const SCOPE_COL_TOPK_DIM: i32 = 2;
+
 struct TopkFetchDim {
     leaf_pos: usize,
     vals: Vec<Datum>,
     nulls: Vec<bool>,
 }
+
+struct BtreeGuard(*mut u8);
+impl Drop for BtreeGuard {
+    fn drop(&mut self) {
+        unsafe { btree_close(&mut self.0) };
+    }
+}
+
 unsafe fn copy_slot_col(
     slot: *mut sift_abi::HostSlot,
     att: i32,
-    err: &mut SiftErrBuf,
-) -> Result<(Datum, bool), SiftStatus> {
+) -> Result<(Datum, bool), SiftError> {
     unsafe {
-        let (v, isnull, _, len, byval) = slot_col(slot, att, err)?;
+        let (v, isnull, _, len, byval) = slot_col(slot, att)?;
         if isnull {
             Ok((0, true))
         } else {
-            Ok((datum_copy(v, byval, len, err)?.0, false))
+            Ok((datum_copy(v, byval, len)?.0, false))
         }
     }
 }
+
 pub unsafe fn topk_run(
     css: *mut sift_abi::PgCustomScanState,
     sp_in: &CScopeSpec,
@@ -53,8 +64,7 @@ pub unsafe fn topk_run(
     cap_out: &mut i32,
     heap_fetches: &mut u64,
     fallback: &mut *const c_char,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         let mut sp = *sp_in;
         let sv = scope_view(sc);
@@ -68,7 +78,7 @@ pub unsafe fn topk_run(
         let cm = css_meta(css);
         let (mut limit, mut offset) = (i64::from(sp.limit), i64::from(sp.offset));
         if !limit_expr.is_null() {
-            let (d, isnull) = eval_expr(limit_expr.cast(), cm.ec, err)?;
+            let (d, isnull) = eval_expr(limit_expr.cast(), cm.ec)?;
             limit = d as i64;
             if isnull || limit < 1 || limit > SCOPE_TOPK_MAX {
                 *fallback = c"the LIMIT is NULL or out of the range a ring keeps".as_ptr();
@@ -76,7 +86,7 @@ pub unsafe fn topk_run(
             }
         }
         if !offset_expr.is_null() {
-            let (d, isnull) = eval_expr(offset_expr.cast(), cm.ec, err)?;
+            let (d, isnull) = eval_expr(offset_expr.cast(), cm.ec)?;
             offset = if isnull { 0 } else { d as i64 };
         }
         if offset < 0 || limit < 1 || offset > SCOPE_TOPK_MAX - limit {
@@ -85,8 +95,7 @@ pub unsafe fn topk_run(
         }
         sp.limit = (limit + offset) as i32;
         sp.offset = offset as i32;
-        let (cols, first, indkey) =
-            rel_schema_first(rel, sp.is_table).map_err(|e| crate::status_of(err, Err(e)))?;
+        let (cols, first, indkey) = rel_schema_first(rel, sp.is_table)?;
         let is_patched = |lf: i32| -> bool {
             !sv.patched_leaves.is_null() && *sv.patched_leaves.add(lf as usize)
         };
@@ -145,17 +154,16 @@ pub unsafe fn topk_run(
         } else {
             0
         };
-        let Some((cells, row_keys)) =
-            topn_multi(sc, &sp, w, keys, tie_leaf, &leaves, fallback, err)?
+        let Some((cells, row_keys)) = topn_multi(sc, &sp, w, keys, tie_leaf, &leaves, fallback)?
         else {
             return Ok(false);
         };
         let (n, nleaves) = (row_keys.len(), leaves.len());
-        let vals = pg_alloc(n.max(1) * size_of::<*mut Datum>(), false, err)?.cast::<*mut Datum>();
-        let nulls = pg_alloc(n.max(1) * size_of::<*mut bool>(), false, err)?.cast::<*mut bool>();
+        let vals = pg_alloc(n.max(1) * size_of::<*mut Datum>(), false)?.cast::<*mut Datum>();
+        let nulls = pg_alloc(n.max(1) * size_of::<*mut bool>(), false)?.cast::<*mut bool>();
         for k in 0..n {
-            let rv = pg_alloc(nk.max(1) * size_of::<Datum>(), false, err)?.cast::<Datum>();
-            let rn = pg_alloc(nk.max(1) * size_of::<bool>(), false, err)?.cast::<bool>();
+            let rv = pg_alloc(nk.max(1) * size_of::<Datum>(), false)?.cast::<Datum>();
+            let rn = pg_alloc(nk.max(1) * size_of::<bool>(), false)?.cast::<bool>();
             *vals.add(k) = rv;
             *nulls.add(k) = rn;
             let mut lf = 0usize;
@@ -165,7 +173,7 @@ pub unsafe fn topk_run(
             {
                 *rn.add(j) = kc.attno != SCOPE_COL_KEY;
                 *rv.add(j) = if kc.attno == SCOPE_COL_KEY {
-                    scope_key_datum(sp.key_type, km.cast(), row_keys[k], err)?
+                    scope_key_datum(sp.key_type, km.cast(), row_keys[k])?
                 } else {
                     0
                 };
@@ -182,7 +190,7 @@ pub unsafe fn topk_run(
                     0
                 } else {
                     let scale = (*cols.add(leaves[lf] as usize)).scale as i32;
-                    cell_datum(scale, kc.typid, c, err)?
+                    cell_datum(scale, kc.typid, c)?
                 };
                 lf += 1;
             }
@@ -203,9 +211,9 @@ pub unsafe fn topk_run(
             }
             if start < n {
                 let key_at = nleaves - if sp.tie_col > 0 { 3 } else { 2 };
-                let (mut bctx, ktype, mut ok) =
-                    btree_open(sp.fetch_index, sp.is_table, cm.snap, rel, err)?;
-                let mut ret_st = SiftStatus::Ok;
+                let (bctx_raw, ktype, mut ok) =
+                    btree_open(sp.fetch_index, sp.is_table, cm.snap, rel)?;
+                let mut bctx = BtreeGuard(bctx_raw);
                 for k in start..n {
                     if !ok {
                         break;
@@ -216,22 +224,10 @@ pub unsafe fn topk_run(
                         break;
                     }
                     let kscale = (*cols.add(leaves[key_at] as usize)).scale as i32;
-                    let kdat = match cell_datum(kscale, ktype, c, err) {
-                        Ok(v) => v,
-                        Err(s) => {
-                            ret_st = s;
-                            break;
-                        }
-                    };
-                    let (slot, hit) = match btree_probe(&mut bctx, kdat, err) {
-                        Ok(v) => v,
-                        Err(s) => {
-                            ret_st = s;
-                            break;
-                        }
-                    };
+                    let kdat = cell_datum(kscale, ktype, c)?;
+                    let (slot, hit) = btree_probe(&mut bctx.0, kdat)?;
                     *heap_fetches += 1;
-                    let mut check_col = |col: i32, at: usize| -> Result<bool, SiftStatus> {
+                    let check_col = |col: i32, at: usize| -> Result<bool, SiftError> {
                         let cc = &cells[k * nleaves + at];
                         if cc.isnull {
                             return Ok(false);
@@ -241,78 +237,37 @@ pub unsafe fn topk_run(
                         } else {
                             i32::from(*indkey.add((col - 1) as usize))
                         };
-                        let (_, _, atype, _, _) = slot_col(slot.cast(), att, err)?;
+                        let (_, _, atype, _, _) = slot_col(slot.cast(), att)?;
                         let sc_val = (*cols.add(leaves[at] as usize)).scale as i32;
-                        let cd = cell_datum(sc_val, atype, cc, err)?;
-                        btree_eq_col(cd, slot, att, err)
+                        let cd = cell_datum(sc_val, atype, cc)?;
+                        btree_eq_col(cd, slot, att)
                     };
-                    ok = hit;
-                    if ok {
-                        match check_col(sp.fetch_col, key_at)
-                            .and_then(|b| {
-                                if b {
-                                    check_col(sp.ring_col, key_at + 1)
-                                } else {
-                                    Ok(false)
-                                }
-                            })
-                            .and_then(|b| {
-                                if b && sp.tie_col > 0 {
-                                    check_col(sp.tie_col, key_at + 2)
-                                } else {
-                                    Ok(b)
-                                }
-                            }) {
-                            Ok(b) => ok = b,
-                            Err(s) => {
-                                ret_st = s;
-                                break;
-                            }
-                        }
-                    }
+                    ok = hit
+                        && check_col(sp.fetch_col, key_at)?
+                        && check_col(sp.ring_col, key_at + 1)?
+                        && (sp.tie_col <= 0 || check_col(sp.tie_col, key_at + 2)?);
                     if ok {
                         if k >= out_start {
                             for j in 0..nk {
                                 if (*scan_spec.key.add(j)).attno == SCOPE_COL_HEAP {
                                     let att = tlist_varattno(cm.tlist.cast(), j as i32);
-                                    match copy_slot_col(slot.cast(), att, err) {
-                                        Ok((copied, isnull)) => {
-                                            *(*nulls.add(k)).add(j) = isnull;
-                                            *(*vals.add(k)).add(j) = copied;
-                                        }
-                                        Err(s) => {
-                                            ret_st = s;
-                                            break;
-                                        }
-                                    }
+                                    let (copied, isnull) = copy_slot_col(slot.cast(), att)?;
+                                    *(*nulls.add(k)).add(j) = isnull;
+                                    *(*vals.add(k)).add(j) = copied;
                                 }
-                            }
-                            if ret_st != SiftStatus::Ok {
-                                break;
                             }
                         }
                         for d in 0..nd {
                             let td = &*sp.topk_dims.cast::<CScopeTopkDim>().add(d);
                             if !dims[d].vals.is_empty() && (k >= out_start || !td.left) {
-                                match copy_slot_col(slot.cast(), i32::from(td.fk_att), err) {
-                                    Ok((copied, isnull)) => {
-                                        dims[d].nulls[k] = isnull;
-                                        dims[d].vals[k] = copied;
-                                    }
-                                    Err(s) => {
-                                        ret_st = s;
-                                        break;
-                                    }
-                                }
+                                let (copied, isnull) =
+                                    copy_slot_col(slot.cast(), i32::from(td.fk_att))?;
+                                dims[d].nulls[k] = isnull;
+                                dims[d].vals[k] = copied;
                             }
-                        }
-                        if ret_st != SiftStatus::Ok {
-                            break;
                         }
                     }
                 }
-                btree_close(&mut bctx);
-                ret_st.into_result()?;
                 if !ok {
                     *fallback = c"a row of the ring is not the row its unique key fetches".as_ptr();
                     return Ok(false);
@@ -325,78 +280,50 @@ pub unsafe fn topk_run(
             if td.pk_index == 0 || r0 >= n {
                 continue;
             }
-            let (mut bctx, ktype, ok_open) =
-                btree_open(td.pk_index, false, cm.snap, ptr::null_mut(), err)?;
+            let (bctx_raw, ktype, ok_open) =
+                btree_open(td.pk_index, false, cm.snap, ptr::null_mut())?;
             if !ok_open {
                 *fallback = c"the dimension unique key has no equality operator".as_ptr();
                 return Ok(false);
             }
-            let mut ret_st = SiftStatus::Ok;
+            let mut bctx = BtreeGuard(bctx_raw);
             let nq = list_len(td.quals.cast());
             let mut qstates = Vec::with_capacity(nq.max(0) as usize);
             for qi in 0..nq {
                 let qe = list_nth(td.quals.cast(), qi);
-                match init_expr(ptr::null_mut(), qe.cast(), err) {
-                    Ok((es, _)) => qstates.push(es),
-                    Err(s) => {
-                        ret_st = s;
-                        break;
-                    }
-                }
+                qstates.push(init_expr(ptr::null_mut(), qe.cast())?.0);
             }
             let mut outs: Vec<(usize, *mut c_void, i16, bool)> = Vec::new();
-            if ret_st == SiftStatus::Ok {
-                for (j, kc) in sift_pg_base::guard::opt_slice(scan_spec.key, nk)
-                    .iter()
-                    .enumerate()
-                {
-                    let Some((kind, eidx)) = scope_col_decode(kc.attno) else {
-                        continue;
-                    };
-                    if kind != SCOPE_COL_TOPK_DIM {
-                        continue;
-                    }
-                    let pair = list_nth(sp.topk_dim_exprs.cast(), eidx as i32);
-                    let d_idx = list_first_int(sp.topk_dim_exprs.cast_const().cast(), eidx as i32);
-                    if d_idx != d as i32 {
-                        continue;
-                    }
-                    let expr = list_nth(pair.cast(), 1);
-                    match init_expr(ptr::null_mut(), expr.cast(), err).and_then(|(es, _)| {
-                        type_ops(kc.typid, err).map(|(_, _, l, bv, _)| (es, l, bv))
-                    }) {
-                        Ok((es, l, bv)) => outs.push((j, es, l, bv)),
-                        Err(s) => {
-                            ret_st = s;
-                            break;
-                        }
-                    }
+            for (j, kc) in sift_pg_base::guard::opt_slice(scan_spec.key, nk)
+                .iter()
+                .enumerate()
+            {
+                let Some((SCOPE_COL_TOPK_DIM, eidx)) = scope_col_decode(kc.attno) else {
+                    continue;
+                };
+                let pair = list_nth(sp.topk_dim_exprs.cast(), eidx as i32);
+                let d_idx = list_first_int(sp.topk_dim_exprs.cast_const().cast(), eidx as i32);
+                if d_idx != d as i32 {
+                    continue;
                 }
+                let expr = list_nth(pair.cast(), 1);
+                let (es, _) = init_expr(ptr::null_mut(), expr.cast())?;
+                let (_, _, l, bv, _) = type_ops(kc.typid)?;
+                outs.push((j, es, l, bv));
             }
-            let mut ok = true;
             for r in r0..n {
-                if ret_st != SiftStatus::Ok || !ok {
-                    break;
-                }
                 let (fk_d, fk_null) = if td.fk_col > 0 {
                     let c = &cells[r * nleaves + dims[d].leaf_pos];
                     if c.isnull && c.tag != 0 {
                         *fallback =
                             c"a column of a row holds a value its leaf keeps aside".as_ptr();
-                        ok = false;
-                        break;
+                        return Ok(false);
                     }
                     if c.isnull {
                         (0, true)
                     } else {
                         let sc_val = (*cols.add(leaves[dims[d].leaf_pos] as usize)).scale as i32;
-                        match cell_datum(sc_val, td.fk_type, c, err) {
-                            Ok(v) => (v, false),
-                            Err(s) => {
-                                ret_st = s;
-                                break;
-                            }
-                        }
+                        (cell_datum(sc_val, td.fk_type, c)?, false)
                     }
                 } else if !dims[d].vals.is_empty() {
                     (dims[d].vals[r], dims[d].nulls[r])
@@ -406,31 +333,16 @@ pub unsafe fn topk_run(
                 let mut matched = false;
                 if !fk_null {
                     if let Some(kdat) = convert_int_fk(td.fk_type, fk_d, ktype) {
-                        let (_, hit) = match btree_probe(&mut bctx, kdat, err) {
-                            Ok(v) => v,
-                            Err(s) => {
-                                ret_st = s;
-                                break;
-                            }
-                        };
+                        let (_, hit) = btree_probe(&mut bctx.0, kdat)?;
                         if hit {
                             let mut pass = true;
                             for &qs in &qstates {
-                                match btree_eval(&mut bctx, true, cm.ec.cast(), qs.cast(), err) {
-                                    Ok((qd, qn)) => {
-                                        if qn || qd == 0 {
-                                            pass = false;
-                                            break;
-                                        }
-                                    }
-                                    Err(s) => {
-                                        ret_st = s;
-                                        break;
-                                    }
+                                let (qd, qn) =
+                                    btree_eval(&mut bctx.0, true, cm.ec.cast(), qs.cast())?;
+                                if qn || qd == 0 {
+                                    pass = false;
+                                    break;
                                 }
-                            }
-                            if ret_st != SiftStatus::Ok {
-                                break;
                             }
                             matched = pass;
                         }
@@ -438,40 +350,17 @@ pub unsafe fn topk_run(
                 }
                 if !matched && !td.left {
                     *fallback = c"a row of the ring has no matching dimension row".as_ptr();
-                    ok = false;
-                    break;
+                    return Ok(false);
                 }
                 if r < out_start {
                     continue;
                 }
                 for &(j, es, len, byval) in &outs {
-                    let (od, on) =
-                        match btree_eval(&mut bctx, matched, cm.ec.cast(), es.cast(), err) {
-                            Ok(v) => v,
-                            Err(s) => {
-                                ret_st = s;
-                                break;
-                            }
-                        };
-                    let copied = if on {
-                        0
-                    } else {
-                        match datum_copy(od, byval, len, err) {
-                            Ok((v, _)) => v,
-                            Err(s) => {
-                                ret_st = s;
-                                break;
-                            }
-                        }
-                    };
+                    let (od, on) = btree_eval(&mut bctx.0, matched, cm.ec.cast(), es.cast())?;
+                    let copied = if on { 0 } else { datum_copy(od, byval, len)?.0 };
                     *(*nulls.add(r)).add(j) = on;
                     *(*vals.add(r)).add(j) = copied;
                 }
-            }
-            btree_close(&mut bctx);
-            ret_st.into_result()?;
-            if !ok {
-                return Ok(false);
             }
         }
         Ok(true)

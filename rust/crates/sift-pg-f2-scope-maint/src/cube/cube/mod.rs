@@ -19,13 +19,13 @@ use crate::f2::cube::extrema::{
     rec_cnt_mut, rec_ext_mut, rec_key, rec_m_mut, rec_size, shape_bin_ord, time_add_one,
     time_merge, time_sub,
 };
-use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err};
+use crate::f2::cube::{palloc, pfree, repalloc_or_alloc};
 use crate::host::sift_dset_filter_cube_row;
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_abi::SiftStatus;
 use sift_abi::calendar::DAYS_1970_TO_2000;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 const SMONTH_SORTED_MAX: u32 = 16;
 #[inline]

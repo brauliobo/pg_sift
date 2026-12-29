@@ -28,8 +28,7 @@ use crate::scope::store::{
     SIFT_PAGE_PAYLOAD, SIFT_SCOPE_SECTIONS_CAP,
 };
 use core::ffi::c_void;
-use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_COMPACT_BYTES, SIFT_SCOPE_CTREE_MAGIC,
     SIFT_SCOPE_CTREE_MAX_CHUNKS, SIFT_SCOPE_CTREE_VER, SIFT_SCOPE_CTREE_VER_OPT_SPLIT,
@@ -61,22 +60,12 @@ unsafe extern "C" fn read_cold_cb(arg: *mut c_void, off: u64, len: u64, dst: *mu
         }
     }
 }
-fn scope_write_bytes(
-    out: *mut crate::cube::abi::SiftScopeWriteC,
-    data: &[u8],
-) -> Result<(), SiftError> {
-    if data.is_empty() {
-        return Ok(());
-    }
-    unsafe { crate::scope::store::write_scope_data(out, data.as_ptr().cast(), data.len() as u64) }
-}
+use crate::scope::store::{scope_write_bytes, scope_write_slice};
 fn scope_write_val<T: Copy>(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     v: &T,
 ) -> Result<(), SiftError> {
-    let bytes =
-        unsafe { slice::from_raw_parts(core::ptr::from_ref(v).cast::<u8>(), size_of::<T>()) };
-    scope_write_bytes(out, bytes)
+    scope_write_slice(out, core::slice::from_ref(v))
 }
 pub(crate) fn out_len_of(out: *const crate::cube::abi::SiftScopeWriteC) -> u64 {
     let (len, _, _, _) = crate::scope::store::scope_write_meta(out);
@@ -514,22 +503,10 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
         let hdr_off = out_len_of(out);
         scope_write_val(out, &cth)?;
         if nspans > 0 {
-            scope_write_bytes(
-                out,
-                slice::from_raw_parts(
-                    spans_s.as_ptr().cast::<u8>(),
-                    nspans * size_of::<CScopePlaneSpan>(),
-                ),
-            )?;
+            scope_write_slice(out, &spans_s[..nspans])?;
         }
         let chunks_off = out_len_of(out);
-        scope_write_bytes(
-            out,
-            slice::from_raw_parts(
-                chunks.as_ptr().cast::<u8>(),
-                chunks.len() * size_of::<CScopeKeyRangeChunk>(),
-            ),
-        )?;
+        scope_write_slice(out, &chunks)?;
         scope_write_val(out, &cold_end)?;
         scope_write_val(out, &hot_hdr_start)?;
         scope_write_val(out, &route_start)?;

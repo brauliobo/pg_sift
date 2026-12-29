@@ -8,9 +8,10 @@ use crate::scope::store::dims::rt::col_def_is_present;
 use crate::shared::{CColDef, CSiftF2ElemStream, CSiftF2ExtBatch};
 use core::ffi::{c_int, c_void};
 use core::ptr;
+use sift_abi::SiftErrBuf;
 use sift_abi::agg::{SVEC_F64, SVEC_I64};
 use sift_abi::handles::UnRun;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 #[inline]
@@ -111,13 +112,11 @@ pub(crate) fn presence_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch) {
 pub(crate) use super::member::{
     grow_pg_array, json_column, json_raise_col, member_col, member_column, member_heap_col,
 };
-pub(crate) unsafe fn grow_cols(u: &mut CUnRun) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        if u.ncols < u.cols_cap {
-            return SiftStatus::Ok;
-        }
-        unsafe { grow_pg_array(&mut u.cols, &mut u.cols_cap, 16, err) }
-    })
+pub(crate) unsafe fn grow_cols(u: &mut CUnRun) -> Result<(), SiftError> {
+    if u.ncols < u.cols_cap {
+        return Ok(());
+    }
+    unsafe { grow_pg_array(&mut u.cols, &mut u.cols_cap, 16) }
 }
 fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
     unsafe {
@@ -149,16 +148,14 @@ pub(crate) unsafe fn col_index(
     r: &CUnLeaves,
     c: &CSiftAggCol,
     month: bool,
-    out_idx: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<c_int, SiftError> {
     unsafe {
         if c.jmember > 0 {
-            return member_col(u, r, c, out_idx, err);
+            return member_col(u, r, c);
         }
         if vatt_is_member(c.attno) {
             let m = sift_agg_member_col(u.spec, c.attno);
-            return member_col(u, r, &m, out_idx, err);
+            return member_col(u, r, &m);
         }
         let leaf = leaf_of(r, c);
         let jtype = c.jtype || vatt_is_type(c.attno);
@@ -167,11 +164,10 @@ pub(crate) unsafe fn col_index(
         if vatt_is_presence(c.attno) || (c.jtype && c.typid == UN_OID_BOOL) {
             for (i, uc) in opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
                 if uc.mask > 0 && uc.leaf == leaf {
-                    *out_idx = i as i32;
-                    return SiftStatus::Ok;
+                    return Ok(i as i32);
                 }
             }
-            crate::try_status!(crate::status_of(err, grow_cols(u)));
+            grow_cols(u)?;
             let idx = u.ncols;
             u.ncols += 1;
             u.nmasks += 1;
@@ -183,19 +179,15 @@ pub(crate) unsafe fn col_index(
             } else {
                 UN_CLS_I64
             };
-            {
-                let uc = CUnCol {
-                    leaf,
-                    cls,
-                    typid: UN_OID_BOOL,
-                    read: true,
-                    mask: u.nmasks,
-                    ..Default::default()
-                };
-                *u.cols.add(idx as usize) = uc;
-            }
-            *out_idx = idx;
-            return SiftStatus::Ok;
+            *u.cols.add(idx as usize) = CUnCol {
+                leaf,
+                cls,
+                typid: UN_OID_BOOL,
+                read: true,
+                mask: u.nmasks,
+                ..Default::default()
+            };
+            return Ok(idx);
         }
         for (i, uc) in opt_slice(u.cols, u.ncols as usize).iter().enumerate() {
             if uc.leaf == leaf
@@ -205,78 +197,73 @@ pub(crate) unsafe fn col_index(
                 && uc.jint == jint
                 && uc.jtype == jtype
             {
-                *out_idx = i as i32;
-                return SiftStatus::Ok;
+                return Ok(i as i32);
             }
         }
-        crate::try_status!(crate::status_of(err, grow_cols(u)));
+        grow_cols(u)?;
         let idx = u.ncols;
         u.ncols += 1;
         let d = &*sch.cols.add(leaf as usize);
         if jtype {
-            {
-                let mut uc = CUnCol {
-                    leaf,
-                    cls: UN_CLS_TEXT,
-                    jtype: true,
-                    ..Default::default()
-                };
-                uc.jbase = if d.r#type == UN_COLT_BOOL {
+            *u.cols.add(idx as usize) = CUnCol {
+                leaf,
+                cls: UN_CLS_TEXT,
+                jtype: true,
+                jbase: if d.r#type == UN_COLT_BOOL {
                     UN_COLTAG_BOOLEAN
                 } else if d.r#type == UN_COLT_TEXT {
                     UN_COLTAG_STRING
                 } else {
                     UN_COLTAG_NUMBER
-                };
-                uc.typid = UN_OID_TEXT;
-                uc.read = true;
-                *u.cols.add(idx as usize) = uc;
-            }
-            *out_idx = idx;
-            return SiftStatus::Ok;
-        }
-        {
-            let mut uc = CUnCol {
-                leaf,
-                cls: unnest_class_of_oid(c.typid),
-                month,
-                json: (c.jleaf > 0 || vatt_is_json(c.attno)) && !col_def_arrlen_lane(d),
-                typid: c.typid,
-                jint,
+                },
+                typid: UN_OID_TEXT,
                 read: true,
                 ..Default::default()
             };
-            let (mut key, mut klen) = (ptr::null(), 0i32);
-            if *r.key_leaf.add(leaf as usize) && sift_f2_def_top_key(d, &mut key, &mut klen) {
-                uc.json = true;
-                uc.key = key;
-                uc.keylen = klen;
-                uc.heap_att = u_pg_heap_attno(u.host.cast(), u.table, c_int::from(d.attno));
-            }
-            *u.cols.add(idx as usize) = uc;
+            return Ok(idx);
         }
-        *out_idx = idx;
-        SiftStatus::Ok
+        let mut uc = CUnCol {
+            leaf,
+            cls: unnest_class_of_oid(c.typid),
+            month,
+            json: (c.jleaf > 0 || vatt_is_json(c.attno)) && !col_def_arrlen_lane(d),
+            typid: c.typid,
+            jint,
+            read: true,
+            ..Default::default()
+        };
+        let (mut key, mut klen) = (ptr::null(), 0i32);
+        if *r.key_leaf.add(leaf as usize) && sift_f2_def_top_key(d, &mut key, &mut klen) {
+            uc.json = true;
+            uc.key = key;
+            uc.keylen = klen;
+            uc.heap_att = u_pg_heap_attno(u.host.cast(), u.table, c_int::from(d.attno));
+        }
+        *u.cols.add(idx as usize) = uc;
+        Ok(idx)
     }
 }
 struct ColsCbArg<'a> {
     u: *mut CUnRun,
     r: &'a CUnLeaves,
-    err: *mut SiftErrBuf,
-    st: SiftStatus,
+    err: Option<SiftError>,
 }
 unsafe extern "C" fn test_col_cb(arg: *mut c_void, c: *const CSiftAggCol) -> c_int {
     unsafe {
         let ca = &mut *arg.cast::<ColsCbArg<'_>>();
-        if ca.st != SiftStatus::Ok {
+        if ca.err.is_some() {
             return 0;
         }
-        let mut idx = 0i32;
-        ca.st = col_index(&mut *ca.u, ca.r, &*c, false, &mut idx, ca.err);
-        if ca.st == SiftStatus::Ok {
-            (*(*ca.u).cols.add(idx as usize)).nan_refused = true;
+        match col_index(&mut *ca.u, ca.r, &*c, false) {
+            Ok(idx) => {
+                (*(*ca.u).cols.add(idx as usize)).nan_refused = true;
+                idx
+            }
+            Err(e) => {
+                ca.err = Some(e);
+                0
+            }
         }
-        idx
     }
 }
 unsafe fn add_col(
@@ -285,17 +272,15 @@ unsafe fn add_col(
     c: &CSiftAggCol,
     month: bool,
     takes_nan: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), SiftError> {
     unsafe {
-        let mut idx = 0i32;
-        crate::try_status!(col_index(u, r, c, month, &mut idx, err));
+        let idx = col_index(u, r, c, month)?;
         (*u.cols.add(idx as usize)).nan_refused |= !takes_nan;
-        SiftStatus::Ok
+        Ok(())
     }
 }
-pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
+    unsafe {
         let (spec, x) = (&*u.spec, &*u.x);
         for (i, k) in opt_slice(spec.key, spec.nkeys.max(0) as usize)
             .iter()
@@ -304,7 +289,7 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), sif
             if k.src == UN_SRC_ATTR && k.derive == 0 {
                 let mo = spec_key_bin(spec, i as i32).is_some();
                 let tn = sift_agg_key_takes_nan(u.spec, i as i32);
-                crate::try_status!(add_col(u, r, k, mo, tn, err));
+                add_col(u, r, k, mo, tn)?;
             }
         }
         let nv = spec_nvec(spec);
@@ -314,7 +299,7 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), sif
                 let c = &*vc;
                 if c.src == UN_SRC_ATTR && c.derive == 0 && !col_is_flag(c) {
                     let tn = vec_takes_nan(spec, v as i32);
-                    crate::try_status!(add_col(u, r, c, false, tn, err));
+                    add_col(u, r, c, false, tn)?;
                 }
             }
         }
@@ -323,14 +308,14 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), sif
             for k in 0..(xd.nkeys.max(0) as usize) {
                 if xdim_key_is_col(xd, k) && xd.fsrc[k] == UN_SRC_ATTR {
                     let kc = xdim_key_col(xd, k);
-                    crate::try_status!(add_col(u, r, &kc, false, false, err));
+                    add_col(u, r, &kc, false, false)?;
                 }
             }
         }
         for i in 0..(x.nrcol.max(0) as usize) {
             let rc = &x.rcol[i];
             if rc.src == UN_SRC_ATTR && rc.derive == 0 && !col_is_flag(rc) {
-                crate::try_status!(add_col(u, r, rc, false, false, err));
+                add_col(u, r, rc, false, false)?;
             }
         }
         for k in 0..(spec.nderive.max(0) as usize) {
@@ -339,7 +324,7 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), sif
                 for c in 0..=(d.ncond.max(0) as usize) {
                     let ac = if c == 0 { &d.src } else { &d.cond[c - 1] };
                     if ac.src == UN_SRC_ATTR && !col_is_flag(ac) {
-                        crate::try_status!(add_col(u, r, ac, false, false, err));
+                        add_col(u, r, ac, false, false)?;
                     }
                 }
             } else {
@@ -348,7 +333,7 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), sif
                 for c in 0..(it.nin.max(0) as usize) {
                     let ic = &it.col[c];
                     if ic.src == UN_SRC_ATTR && !col_is_flag(ic) {
-                        crate::try_status!(add_col(u, r, ic, false, true, err));
+                        add_col(u, r, ic, false, true)?;
                     }
                 }
             }
@@ -357,42 +342,33 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), sif
             for i in 0..(spec.nfcols.max(0) as usize) {
                 let fc = &spec.fcol[i];
                 if fc.src == UN_SRC_ATTR && fc.derive == 0 && !col_is_flag(fc) {
-                    crate::try_status!(add_col(u, r, fc, false, true, err));
+                    add_col(u, r, fc, false, true)?;
                 }
             }
         }
         if u.ntests > 0 {
-            let mut cb_arg = ColsCbArg {
-                u,
-                r,
-                err,
-                st: SiftStatus::Ok,
-            };
-            let st = crate::status_of(
-                err,
-                u_pg_row_tests_open(u, test_col_cb, (&raw mut cb_arg).cast()),
-            );
-            crate::try_status!(st);
-            crate::try_status!(cb_arg.st);
+            let mut cb_arg = ColsCbArg { u, r, err: None };
+            u_pg_row_tests_open(u, test_col_cb, (&raw mut cb_arg).cast())?;
+            if let Some(e) = cb_arg.err {
+                return Err(e);
+            }
         }
-        if !spec.scope_weights.is_null() {
+        u.scope_col = if !spec.scope_weights.is_null() {
             let sw_col = &*spec.scope_weights.cast::<CSiftAggCol>();
-            let mut sc = -1i32;
-            crate::try_status!(col_index(u, r, sw_col, false, &mut sc, err));
-            u.scope_col = sc;
+            col_index(u, r, sw_col, false)?
         } else {
-            u.scope_col = -1;
-        }
+            -1
+        };
         for k in 0..(u.ntests.max(0) as usize) {
             let xt = &x.test[k];
             for c in 0..(xt.ncmps.max(0) as usize) {
                 let cmp = &xt.cmp[c];
-                let mut outer = CSiftAggCol::default();
-                outer.attno = cmp.outer;
-                outer.typid = cmp.outer_type;
-                let mut slot = 0i32;
-                crate::try_status!(col_index(u, r, &outer, false, &mut slot, err));
-                u.outer_slot[k * UN_XCMPS + c] = slot;
+                let outer = CSiftAggCol {
+                    attno: cmp.outer,
+                    typid: cmp.outer_type,
+                    ..Default::default()
+                };
+                u.outer_slot[k * UN_XCMPS + c] = col_index(u, r, &outer, false)?;
             }
             if xt.doc_leaf >= 0 {
                 let dc = CSiftAggCol {
@@ -401,8 +377,8 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), sif
                     jleaf: xt.doc_leaf + 1,
                     ..Default::default()
                 };
-                let (before, mut idx) = (u.ncols, 0i32);
-                crate::try_status!(col_index(u, r, &dc, false, &mut idx, err));
+                let before = u.ncols;
+                let idx = col_index(u, r, &dc, false)?;
                 if u.ncols > before {
                     (*u.cols.add(idx as usize)).read = false;
                 }
@@ -411,8 +387,8 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), sif
                 u.doc_slot[k] = -1;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) fn count_grans(u: &CUnRun, since: &CUnPullStats) {
     let (now, st) = unsafe {

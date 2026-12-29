@@ -1,5 +1,24 @@
 use super::*;
 use sift_pg_base::zero::FromZeros;
+
+struct TempMcxt(*mut sift_abi::HostMemCtx);
+impl Drop for TempMcxt {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { sift_f2a_mcxt_delete(self.0) };
+        }
+    }
+}
+
+unsafe fn merge_single_day(outr: &mut SiftKeySubStateC) -> Result<(), SiftError> {
+    let mo = scope_month_of(outr.all.time_min);
+    let dy = sift_scope_day_of(outr.all.time_min);
+    unsafe {
+        sift_rs_f2a_smonth_merge_cube(&mut outr.months, outr.shape, mo, &outr.all, ptr::null())?;
+        sift_rs_f2a_sday_merge_cube(&mut outr.days, outr.l1_sh, dy, &outr.all, ptr::null())
+    }
+}
+
 pub(super) unsafe fn collect_granule_contrib(
     old: *const SiftScopeMetaC,
     spec: *const crate::cube::abi::SiftScopeBuildSpecC,
@@ -12,8 +31,7 @@ pub(super) unsafe fn collect_granule_contrib(
     key: i64,
     out: *mut SiftKeySubStateC,
     sub_granules: *mut u64,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         let oldr = &*old;
         let is_ret = !retired.is_empty() && gran_in_ranges(retired, gref.global_granule_idx);
@@ -39,25 +57,19 @@ pub(super) unsafe fn collect_granule_contrib(
         let has_time = oldr.hdr.time_leaf >= 0;
         let dual_excl = (oldr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
         let null_filt = (oldr.hdr.flags & SIFT_SMETA_NULL_FILTERED) != 0;
-        crate::check_status(crate::status_of(
-            err,
-            sift_rs_f2a_scope_sub_state_init(out, shape, has_time, dual_excl, null_filt),
-        ))?;
+        sift_rs_f2a_scope_sub_state_init(out, shape, has_time, dual_excl, null_filt)?;
         let outr = &mut *out;
         if !outr.dual_excl && sliced {
             let mut sl_ok = false;
             let mut sl_cube = SiftScopeCubeAccC::default();
-            crate::check_status(crate::status_of(
-                err,
-                sift_f2a_scope_slice_cube_needs(
-                    old,
-                    gref.slice_id,
-                    true,
-                    true,
-                    &raw mut sl_cube,
-                    &mut sl_ok,
-                ),
-            ))?;
+            sift_f2a_scope_slice_cube_needs(
+                old,
+                gref.slice_id,
+                true,
+                true,
+                &raw mut sl_cube,
+                &mut sl_ok,
+            )?;
             if sl_ok {
                 sift_scube_free(&mut outr.all);
                 outr.all = sl_cube;
@@ -67,28 +79,7 @@ pub(super) unsafe fn collect_granule_contrib(
                 if scope_month_of(outr.all.time_min) == scope_month_of(outr.all.time_max)
                     && sift_scope_day_of(outr.all.time_min) == sift_scope_day_of(outr.all.time_max)
                 {
-                    let mo = scope_month_of(outr.all.time_min);
-                    let dy = sift_scope_day_of(outr.all.time_min);
-                    crate::check_status(crate::status_of(
-                        err,
-                        sift_rs_f2a_smonth_merge_cube(
-                            &mut outr.months,
-                            outr.shape,
-                            mo,
-                            &outr.all,
-                            ptr::null(),
-                        ),
-                    ))?;
-                    crate::check_status(crate::status_of(
-                        err,
-                        sift_rs_f2a_sday_merge_cube(
-                            &mut outr.days,
-                            outr.l1_sh,
-                            dy,
-                            &outr.all,
-                            ptr::null(),
-                        ),
-                    ))?;
+                    merge_single_day(outr)?;
                     return Ok(true);
                 }
                 have_live = true;
@@ -105,158 +96,79 @@ pub(super) unsafe fn collect_granule_contrib(
             && (!outr.has_time || !has_rows_cb)
             && has_cube_cb
         {
-            let gran_cx = crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr())
-                .map_err(|e| crate::status_of(err, Err(e)))?;
+            let gran_cx = TempMcxt(crate::f2::cube::create_temp_mcxt(
+                c"scope subtract granule".as_ptr(),
+            )?);
             let mut gc = SiftScopeGranCubeC::default();
-            let st = crate::status_of(
-                err,
-                sift_f2a_gran_source_cube(src, gref.global_granule_idx, gran_cx, &mut gc),
-            );
-            if !st.is_ok() {
-                sift_f2a_mcxt_delete(gran_cx);
-                return Err(st);
-            }
+            sift_f2a_gran_source_cube(src, gref.global_granule_idx, gran_cx.0, &mut gc)?;
             if !sub_granules.is_null() {
                 *sub_granules += 1;
             }
-            let mut mst = SiftStatus::Ok;
             if !gc.all.is_null() {
-                mst = crate::status_of(err, scube_merge_inner(&mut outr.all, gc.all, gc.map));
+                scube_merge_inner(&mut outr.all, gc.all, gc.map)?;
             }
-            if mst.is_ok() && outr.has_time && !gc.days.is_null() {
-                mst = crate::status_of(
-                    err,
-                    sift_rs_f2a_sday_merge(&mut outr.days, outr.l1_sh, gc.days, gc.map),
-                );
+            if outr.has_time && !gc.days.is_null() {
+                sift_rs_f2a_sday_merge(&mut outr.days, outr.l1_sh, gc.days, gc.map)?;
             }
-            if mst.is_ok() && outr.has_time && !gc.months.is_null() {
-                mst = crate::status_of(
-                    err,
-                    sift_rs_f2a_smonth_merge(&mut outr.months, outr.shape, gc.months, gc.map),
-                );
-            } else if mst.is_ok() && outr.has_time && !gc.days.is_null() {
-                mst = crate::status_of(
-                    err,
-                    sift_rs_f2a_smonth_from_days(&mut outr.months, outr.shape, gc.days),
-                );
+            if outr.has_time && !gc.months.is_null() {
+                sift_rs_f2a_smonth_merge(&mut outr.months, outr.shape, gc.months, gc.map)?;
+            } else if outr.has_time && !gc.days.is_null() {
+                sift_rs_f2a_smonth_from_days(&mut outr.months, outr.shape, gc.days)?;
             }
-            sift_f2a_mcxt_delete(gran_cx);
-            mst.into_result()?;
             return Ok(true);
         }
         if !has_rows_cb {
             return Ok(false);
         }
-        let gran_cx = crate::f2::cube::create_temp_mcxt(c"scope subtract granule".as_ptr())
-            .map_err(|e| crate::status_of(err, Err(e)))?;
+        let gran_cx = TempMcxt(crate::f2::cube::create_temp_mcxt(
+            c"scope subtract granule".as_ptr(),
+        )?);
         let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
-        let rows = {
-            let p = &raw mut rows;
-            (*p).want_filter = outr.dual_excl || outr.null_filt;
-            &mut rows
-        };
+        rows.want_filter = outr.dual_excl || outr.null_filt;
         let mut map = ptr::null();
-        let st = crate::status_of(
-            err,
-            sift_f2a_gran_source_rows(src, gref.global_granule_idx, gran_cx, rows, &mut map),
-        );
-        if !st.is_ok() {
-            sift_f2a_mcxt_delete(gran_cx);
-            return Err(st);
-        }
+        sift_f2a_gran_source_rows(src, gref.global_granule_idx, gran_cx.0, &mut rows, &mut map)?;
         if !sub_granules.is_null() {
             *sub_granules += 1;
         }
         let pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
-        let mut ok = true;
-        let mut status = SiftStatus::Ok;
         let rb = rows.as_rows();
         for r in 0..rb.n {
             let ri = r as usize;
-            let excl = !rb.excluded.is_null() && { *rb.excluded.add(ri) != 0 };
-            if !rb.member_null.is_null() {
-                if *rb.member_null.add(ri) != 0 {
-                    continue;
-                }
+            let excl = !rb.excluded.is_null() && *rb.excluded.add(ri) != 0;
+            if !rb.member_null.is_null() && *rb.member_null.add(ri) != 0 {
+                continue;
             }
             if !pure {
                 let mut certain = true;
                 let mem = *rb.member.add(ri);
-                match old_member_owned(old, nd, d, pm, key, mem, &mut certain, err) {
-                    Ok(true) => {}
-                    Ok(false) => {
-                        if !certain {
-                            ok = false;
-                            break;
-                        }
-                        continue;
+                if !old_member_owned(old, nd, d, pm, key, mem, &mut certain)? {
+                    if !certain {
+                        return Ok(false);
                     }
-                    Err(st) => {
-                        status = st;
-                        break;
-                    }
+                    continue;
                 }
             }
             if excl {
                 if outr.dual_excl && !outr.null_filt {
-                    status = crate::status_of(
-                        err,
-                        sift_rs_f2a_scope_fold_row(out, rb, r, map, bin_cut, true),
-                    );
-                    if !status.is_ok() {
-                        break;
-                    }
+                    sift_rs_f2a_scope_fold_row(out, rb, r, map, bin_cut, true)?;
                 }
                 continue;
             }
             if !have_live {
-                status =
-                    crate::status_of(err, scube_add_row_inner(&mut outr.all, rb, r, map, bin_cut));
-                if !status.is_ok() {
-                    break;
-                }
+                scube_add_row_inner(&mut outr.all, rb, r, map, bin_cut)?;
             }
             let has_t = outr.has_time
                 && !rb.time.is_null()
-                && (rb.time_null.is_null() || { *rb.time_null.add(ri) == 0 });
+                && (rb.time_null.is_null() || *rb.time_null.add(ri) == 0);
             if has_t {
-                status = crate::status_of(
-                    err,
-                    sift_rs_f2a_smonth_add_rows(
-                        &mut outr.months,
-                        outr.shape,
-                        rb,
-                        &r,
-                        1,
-                        map,
-                        bin_cut,
-                    ),
-                );
-                if !status.is_ok() {
-                    break;
-                }
-                status = crate::status_of(
-                    err,
-                    sift_rs_f2a_sday_add_rows(
-                        &mut outr.days,
-                        outr.l1_sh,
-                        &*rb,
-                        &r,
-                        1,
-                        map,
-                        bin_cut,
-                    ),
-                );
-                if !status.is_ok() {
-                    break;
-                }
+                sift_rs_f2a_smonth_add_rows(&mut outr.months, outr.shape, rb, &r, 1, map, bin_cut)?;
+                sift_rs_f2a_sday_add_rows(&mut outr.days, outr.l1_sh, &*rb, &r, 1, map, bin_cut)?;
             }
         }
-        sift_f2a_mcxt_delete(gran_cx);
-        status.into_result()?;
-        Ok(ok)
+        Ok(true)
     }
 }
+
 pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
     l2: *mut SiftKeySubStateC,
     g: &SiftKeySubStateC,
@@ -270,24 +182,22 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
     time_ex: *mut bool,
     sub_days: bool,
     ok_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let (l2r, gr, la, ta, lm, tm, ld, td, le, te) = {
-            *ok_out = false;
-            (
-                &mut *l2,
-                g,
-                &mut *loss_all,
-                &mut *time_all,
-                &mut *loss_mo,
-                &mut *time_mo,
-                &mut *loss_day,
-                &mut *time_day,
-                &mut *loss_ex,
-                &mut *time_ex,
-            )
-        };
-        match sub_cube_time_tables(
+) -> Result<(), SiftError> {
+    unsafe {
+        *ok_out = false;
+        let (l2r, gr, la, ta, lm, tm, ld, td, le, te) = (
+            &mut *l2,
+            g,
+            &mut *loss_all,
+            &mut *time_all,
+            &mut *loss_mo,
+            &mut *time_mo,
+            &mut *loss_day,
+            &mut *time_day,
+            &mut *loss_ex,
+            &mut *time_ex,
+        );
+        if !sub_cube_time_tables(
             &mut l2r.all,
             &mut l2r.months,
             &mut l2r.days,
@@ -302,17 +212,14 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
             tm,
             ld,
             td,
-            err,
-        ) {
-            Ok(true) => {}
-            Ok(false) => return SiftStatus::Ok,
-            Err(st) => return st,
+        )? {
+            return Ok(());
         }
         if l2r.dual_excl && !gr.excl.is_null() {
             let gex = &*gr.excl;
             if gex.all.row_count > 0 {
                 if l2r.excl.is_null() {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 let lex = &mut *l2r.excl;
                 let (mut le_mo, mut le_day, mut te_mo, mut te_day) = (*le, *le, *te, *te);
@@ -331,7 +238,6 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
                     &mut te_mo,
                     &mut le_day,
                     &mut te_day,
-                    err,
                 );
                 le.leaves = mm_or(le.leaves, mm_or(le_mo.leaves, le_day.leaves));
                 le.float_leaves = mm_or(
@@ -345,17 +251,16 @@ pub(crate) unsafe fn sift_rs_f2a_scope_sub_gran_into(
                 );
                 le.time_lost |= le_mo.time_lost || le_day.time_lost;
                 *te |= te_mo || te_day;
-                match res {
-                    Ok(true) => {}
-                    Ok(false) => return SiftStatus::Ok,
-                    Err(st) => return st,
+                if !res? {
+                    return Ok(());
                 }
             }
         }
         *ok_out = true;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
+
 unsafe fn sub_cube_time_tables(
     dst_all: &mut SiftScopeCubeAccC,
     dst_mo: &mut SiftScopeMonthTableC,
@@ -371,24 +276,21 @@ unsafe fn sub_cube_time_tables(
     tm: &mut bool,
     ld: &mut SiftScopeSubLossC,
     td: &mut bool,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         if dst_all.row_count < src_all.row_count {
             return Ok(false);
         }
-        sub_cube_proj(dst_all, src_all, la, false, err)?;
+        sub_cube_proj(dst_all, src_all, la, false)?;
         if la.time_lost {
             *ta = true;
         }
         if has_time {
-            if !sub_month_table(dst_mo, src_mo, lm, Some(tm), false, err)? {
+            if !sub_month_table(dst_mo, src_mo, lm, Some(tm), false)? {
                 return Ok(false);
             }
-            if sub_days {
-                if !sub_day_table(dst_day, src_day, ld, Some(td), false) {
-                    return Ok(false);
-                }
+            if sub_days && !sub_day_table(dst_day, src_day, ld, Some(td), false) {
+                return Ok(false);
             }
         }
         Ok(true)

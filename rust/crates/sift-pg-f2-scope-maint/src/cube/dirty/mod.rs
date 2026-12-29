@@ -181,7 +181,7 @@ unsafe fn note_pair_changes(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let oldr = &*old;
-        let keys = crate::call_host_val(|err| load_member_keys_vec(old, member, &mut *err))?;
+        let keys = load_member_keys_vec(old, member)?;
         let keys: &[i64] = &keys;
         let mut it = crate::f2::cube::empty_owners();
         spm_owners_res(pm, member, &mut it)?;
@@ -232,24 +232,17 @@ pub(crate) unsafe fn view_l1_node_span(
 pub(crate) unsafe fn load_member_keys_vec(
     old: *const SiftScopeMetaC,
     member: i64,
-    err: &mut SiftErrBuf,
-) -> Result<Vec<i64>, SiftStatus> {
+) -> Result<Vec<i64>, sift_host::SiftError> {
     unsafe {
         let mut local = [0i64; 16];
         let mut n = 0u32;
-        crate::check_status(crate::status_of(
-            err,
-            sift_rs_f2a_scope_member_keys(old.cast(), member, local.as_mut_ptr(), 16, &mut n),
-        ))?;
+        sift_rs_f2a_scope_member_keys(old.cast(), member, local.as_mut_ptr(), 16, &mut n)?;
         if n <= 16 {
             return Ok(local[..n as usize].to_vec());
         }
         let mut big = vec![0i64; n as usize];
         let mut dummy = 0u32;
-        crate::check_status(crate::status_of(
-            err,
-            sift_rs_f2a_scope_member_keys(old.cast(), member, big.as_mut_ptr(), n, &mut dummy),
-        ))?;
+        sift_rs_f2a_scope_member_keys(old.cast(), member, big.as_mut_ptr(), n, &mut dummy)?;
         Ok(big)
     }
 }

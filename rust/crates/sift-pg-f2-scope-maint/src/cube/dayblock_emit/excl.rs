@@ -42,18 +42,12 @@ unsafe fn copy_excl_from_meta(
     dir_mcxt: *mut HostMemCtx,
     opt: *mut SiftOptWritersC,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let (mut l2_year, mut dayblocks, mut excl) = (ptr::null(), ptr::null(), ptr::null());
         sift_f2a_meta_dayblock_emit_secs(m, &mut l2_year, &mut dayblocks, &mut excl);
-        let Some((slen, ft)) =
-            (match crate::f2::cube::read_sec_tail_pod::<SiftScopeExclFooterC>(excl)
-                .map_err(|e| crate::status_of(err, Err(e)))
-            {
-                Ok(v) => v,
-                Err(st) => return st,
-            })
+        let Some((slen, ft)) = crate::f2::cube::read_sec_tail_pod::<SiftScopeExclFooterC>(excl)?
         else {
-            return SiftStatus::Ok;
+            return Ok(());
         };
         if ft.nkeys == 0
             || ft.keys_off > slen
@@ -61,35 +55,21 @@ unsafe fn copy_excl_from_meta(
             || ft.months_off > slen
             || ft.dayblocks_off > slen
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let ek_sz = size_of::<SiftScopeExclKeyC>() as u64;
-        let at_key = sift_pg_base::try_status!(
-            value,
-            first_of_key(excl, ft.keys_off, ft.nkeys, ek_sz, old_ord)
-                .map_err(|e| crate::status_of(err, Err(e)))
-        );
+        let at_key = first_of_key(excl, ft.keys_off, ft.nkeys, ek_sz, old_ord)?;
         if at_key == ft.nkeys {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut ek: SiftScopeExclKeyC =
-            match crate::f2::cube::read_pod(excl, ft.keys_off + u64::from(at_key) * ek_sz)
-                .map_err(|e| crate::status_of(err, Err(e)))
-            {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            crate::f2::cube::read_pod(excl, ft.keys_off + u64::from(at_key) * ek_sz)?;
         if ek.key_ord != old_ord {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let at = sift_f2a_write_len(out) - base;
         let (y_base, m_base) = (*ny, *nm);
-        ek.all_len = match copy_or_rebind_cube(out, m, excl, ek.all_off, ek.all_len, opt)
-            .map_err(|e| crate::status_of(err, Err(e)))
-        {
-            Ok(v) => v,
-            Err(st) => return st,
-        };
+        ek.all_len = copy_or_rebind_cube(out, m, excl, ek.all_off, ek.all_len, opt)?;
         ek.all_off = at;
         let ctx = ExclCopyCtx {
             m,
@@ -98,9 +78,8 @@ unsafe fn copy_excl_from_meta(
             base,
             dir_mcxt,
             opt,
-            err,
         };
-        let st = ctx.copy_cells(
+        ctx.copy_cells(
             (ft.years_off, ek.year_dir_off, ek.nyears),
             (years, ny, cy, 32),
             |yc| (yc.cube_off, yc.cube_len),
@@ -109,10 +88,9 @@ unsafe fn copy_excl_from_meta(
                 yc.cube_off = at;
                 yc.cube_len = len;
             },
-        );
-        crate::try_status!(st);
+        )?;
         ek.year_dir_off = y_base;
-        let st = ctx.copy_cells(
+        ctx.copy_cells(
             (ft.months_off, ek.month_dir_off, ek.nmonths),
             (months, nm, cm, 64),
             |mc| (mc.cube_off, mc.cube_len),
@@ -120,28 +98,24 @@ unsafe fn copy_excl_from_meta(
                 mc.cube_off = at;
                 mc.cube_len = len;
             },
-        );
-        crate::try_status!(st);
+        )?;
         ek.month_dir_off = m_base;
         ek.key_ord = new_ord;
-        crate::try_status!(crate::status_of(
-            err,
-            copy_dayblock_run(
-                excl,
-                ft.dayblocks_off,
-                ft.ndayblocks,
-                old_ord,
-                new_ord,
-                out,
-                base,
-                dbs,
-                ndb,
-                cdb,
-                dir_mcxt
-            )
-        ));
-        crate::status_of(err, dir_push(dir_mcxt, keys, nk, ck, 32, ek))
-    })
+        copy_dayblock_run(
+            excl,
+            ft.dayblocks_off,
+            ft.ndayblocks,
+            old_ord,
+            new_ord,
+            out,
+            base,
+            dbs,
+            ndb,
+            cdb,
+            dir_mcxt,
+        )?;
+        dir_push(dir_mcxt, keys, nk, ck, 32, ek)
+    }
 }
 struct ExclCopyCtx {
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -150,7 +124,6 @@ struct ExclCopyCtx {
     base: u64,
     dir_mcxt: *mut HostMemCtx,
     opt: *mut SiftOptWritersC,
-    err: *mut SiftErrBuf,
 }
 impl ExclCopyCtx {
     unsafe fn copy_cells<T: Default>(
@@ -159,34 +132,20 @@ impl ExclCopyCtx {
         (cells, n, cap, init_cap): (*mut *mut T, *mut u32, *mut u32, u32),
         mut get_cube: impl FnMut(&T) -> (u64, u32),
         mut set_cube: impl FnMut(&mut T, u64, u32),
-    ) -> SiftStatus {
+    ) -> Result<(), sift_host::SiftError> {
         let sz = size_of::<T>() as u64;
         for j in 0..u32::from(count) {
-            let mut cell: T = match unsafe {
+            let mut cell: T = unsafe {
                 crate::f2::cube::read_pod(self.excl, dir_off + u64::from(first + j) * sz)
-                    .map_err(|e| crate::status_of(self.err, Err(e)))
-            } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            }?;
             let at = unsafe { sift_f2a_write_len(self.out) } - self.base;
             let (off, len) = get_cube(&cell);
-            let new_len = match unsafe {
-                copy_or_rebind_cube(self.out, self.m, self.excl, off, len, self.opt)
-                    .map_err(|e| crate::status_of(self.err, Err(e)))
-            } {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            let new_len =
+                unsafe { copy_or_rebind_cube(self.out, self.m, self.excl, off, len, self.opt) }?;
             set_cube(&mut cell, at, new_len);
-            crate::try_status!(unsafe {
-                crate::status_of(
-                    self.err,
-                    dir_push(self.dir_mcxt, cells, n, cap, init_cap, cell),
-                )
-            });
+            unsafe { dir_push(self.dir_mcxt, cells, n, cap, init_cap, cell) }?;
         }
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(super) unsafe fn emit_year_table_cells(
@@ -203,9 +162,7 @@ pub(super) unsafe fn emit_year_table_cells(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         for ye in sift_pg_base::guard::opt_slice(yt.e, yt.n.max(0) as usize) {
-            let (at, clen) = crate::call_host_val(|err| {
-                stream_cube_at(out, base, &ye.cube, opt).map_err(|e| crate::status_of(err, Err(e)))
-            })?;
+            let (at, clen) = stream_cube_at(out, base, &ye.cube, opt)?;
             let cell = SiftScopeYearCellC {
                 key_ord,
                 year: ye.year,

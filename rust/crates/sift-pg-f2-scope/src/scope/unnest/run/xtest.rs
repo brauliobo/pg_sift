@@ -11,7 +11,6 @@ use crate::host::sift_f2_pull_stats;
 use crate::shared::{CSiftAggStreamIn, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftVec};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::SiftStatus;
 use sift_abi::agg::{SCMP_EQ, SCMP_GE, SCMP_GT, SCMP_LE, SCMP_LT, SCMP_NE};
 use sift_abi::agg::{SVEC_DICT32, SVEC_I64, SVEC_STRVIEW};
 use sift_f2_agg::unnest::exec::XTestExecPlan;
@@ -447,7 +446,7 @@ pub(crate) unsafe fn decide_tests(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+    unsafe {
         let words = (b.n as usize).div_ceil(64);
         MemoryContextReset(u.bcx);
         u.held.fill(0);
@@ -464,7 +463,7 @@ pub(crate) unsafe fn decide_tests(
             let mut in_arr: [CSiftAggStreamIn; UN_XSTREAMS] = FromZeros::new_zeroed();
             for s in 0..(u.nst.max(0) as usize) {
                 let es = &*b.elem.cast::<CSiftF2ElemStream>().add(s);
-                crate::try_status!(elem_vecs(u, s, es, &mut ev[s], err));
+                elem_vecs(u, s, es, &mut ev[s])?;
                 in_arr[s] = CSiftAggStreamIn {
                     lay: &es.layout,
                     doc_valid: es.doc_valid,
@@ -475,14 +474,8 @@ pub(crate) unsafe fn decide_tests(
             let handled = xtest_eval_inner(u, b, &in_arr);
             let rem = ((1u32 << nt) - 1) & !handled;
             if rem != 0 {
-                crate::try_status!(crate::status_of(
-                    err,
-                    xtest_materialize_rem(u, b, &mut ev, rem)
-                ));
-                crate::try_status!(crate::status_of(
-                    err,
-                    u_pg_row_tests_eval(u, in_arr.as_ptr(), rem)
-                ));
+                xtest_materialize_rem(u, b, &mut ev, rem)?;
+                u_pg_row_tests_eval(u, in_arr.as_ptr(), rem)?;
             }
             let x = &*u.x;
             for k in 0..nt {
@@ -530,17 +523,16 @@ pub(crate) unsafe fn decide_tests(
                         *fd.add(w * 64 + bit) = ((yw >> bit) & 1) as i64;
                     }
                 }
-                let mut fv = CSiftVec {
+                u.flagv[k] = CSiftVec {
+                    r#type: SVEC_I64,
                     data: fd.cast(),
                     valid: fv_ptr,
                     len: b.n,
                     dense: true,
                     ..Default::default()
                 };
-                fv.r#type = SVEC_I64;
-                u.flagv[k] = fv;
             }
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }

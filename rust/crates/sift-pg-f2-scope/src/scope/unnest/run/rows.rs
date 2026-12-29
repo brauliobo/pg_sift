@@ -14,19 +14,15 @@ use crate::shared::{
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::SiftStatus;
 use sift_abi::col::{SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::exec::{
     count_active_bits, drop_failed_mask, mask_and_any, merge_heap_mask, split_heap_mask,
 };
+use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 use sift_vec::{VEC_LEN, VEC_WORDS};
-pub(crate) unsafe fn vet_rows(
-    u: &mut CUnRun,
-    b: &CSiftF2ExtBatch,
-    active_out: &mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn vet_rows(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<u16, SiftError> {
     unsafe {
         let mut visible = b.visible;
         sift_agg_vis_part(u.vis.as_mut_ptr().cast(), b.part.cast());
@@ -46,33 +42,38 @@ pub(crate) unsafe fn vet_rows(
         let spec = &*u.spec;
         if spec.tid_range {
             let mut t_act = 0u16;
-            crate::try_status!(sift_rs_agg_tid_mask(SiftRsAggTidMaskArgs {
-                v: &raw mut u.vet,
-                lo: spec.tid_lo,
-                hi: spec.tid_hi,
-                tid: b.tid,
-                off: 0,
-                n: c_int::from(b.n),
-                bs: &mut u.bs,
-                active_out: &mut t_act,
-                err
-            }));
+            crate::call_host_ptr(|err| {
+                sift_rs_agg_tid_mask(SiftRsAggTidMaskArgs {
+                    v: &raw mut u.vet,
+                    lo: spec.tid_lo,
+                    hi: spec.tid_hi,
+                    tid: b.tid,
+                    off: 0,
+                    n: c_int::from(b.n),
+                    bs: &mut u.bs,
+                    active_out: &mut t_act,
+                    err,
+                })
+            })?;
             if t_act == 0 {
-                *active_out = 0;
-                return SiftStatus::Ok;
+                return Ok(0);
             }
         }
         let why = sift_pg_agg_exec::scan::vet::vet_why(visible, !b.part.is_null());
-        sift_rs_agg_vet_mask(SiftRsAggVetMaskArgs {
-            v: &raw mut u.vet,
-            tid: b.tid,
-            off: 0,
-            why,
-            n: c_int::from(b.n),
-            bs: &mut u.bs,
-            active_out,
-            err,
-        })
+        let mut active_out = 0u16;
+        crate::call_host_ptr(|err| {
+            sift_rs_agg_vet_mask(SiftRsAggVetMaskArgs {
+                v: &raw mut u.vet,
+                tid: b.tid,
+                off: 0,
+                why,
+                n: c_int::from(b.n),
+                bs: &mut u.bs,
+                active_out: &mut active_out,
+                err,
+            })
+        })?;
+        Ok(active_out)
     }
 }
 fn pre_vet_plain_col(u: &CUnRun, leaf: c_int) -> c_int {
@@ -129,56 +130,55 @@ pub(crate) unsafe fn pre_vet_add(
     key: &CScanKeyData,
     allow_null: bool,
     next_group: &mut c_int,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
+) -> Result<(), SiftError> {
+    unsafe {
         let first_leaf = *r.first.add(key.sk_attno as usize);
         if (key.sk_flags & UN_SK_SEARCHNULL) != 0 {
             pre_vet_add_isnull(u, r, first_leaf);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut store = ptr::null();
         let mut td = ptr::null_mut();
         let mut hdrless = false;
         let mut natts = 0i32;
-        crate::try_status!(crate::status_of(
-            err,
-            u_pg_rel_meta(
-                u.host.cast(),
-                &mut store,
-                false,
-                &mut td,
-                &mut hdrless,
-                &mut natts
-            )
-        ));
+        u_pg_rel_meta(
+            u.host.cast(),
+            &mut store,
+            false,
+            &mut td,
+            &mut hdrless,
+            &mut natts,
+        )?;
         let sch = &*r.schema;
         let mut ck = make_col_keys(sch, r.first, td, false, false);
         let mut pred: SiftColPred = FromZeros::new_zeroed();
         let mut ok = false;
-        crate::try_status!(sift_rs_col_key_preds(
-            core::ptr::from_ref(key).cast(),
-            1,
-            &mut ck,
-            &mut pred,
-            &mut ok,
-            err,
-        ));
+        crate::call_host_ptr(|err| {
+            sift_rs_col_key_preds(
+                core::ptr::from_ref(key).cast(),
+                1,
+                &mut ck,
+                &mut pred,
+                &mut ok,
+                err,
+            )
+        })?;
         if !ok {
             if allow_null {
                 pre_vet_add_isnull(u, r, first_leaf);
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if pred.col < 0
             || ck.recheck
             || (pred.op != SIFT_COL_CMP_EQ && pred.op != SIFT_COL_CMP_IN)
             || pred.nvals <= 0
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let ci = pre_vet_plain_col(u, pred.col);
         if ci < 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let d = &*sch.cols.add(pred.col as usize);
         let uc_cls = (*u.cols.add(ci as usize)).cls;
@@ -196,15 +196,15 @@ pub(crate) unsafe fn pre_vet_add(
         {
             SPK_STR
         } else {
-            return SiftStatus::Ok;
+            return Ok(());
         };
         let need_n = if allow_null { 2 } else { 1 };
         if u.pre_vet.npred + need_n > UN_CLAUSE_MAX_PREDS as i32 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let vec = pre_vet_vec_slot(u, ci);
         if vec < 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let grp = if allow_null {
             *next_group += 1;
@@ -233,12 +233,8 @@ pub(crate) unsafe fn pre_vet_add(
             p.op = SPO_IN;
             p.set.kind = kind;
             p.set.n = pred.nvals as u32;
-            let sz = (pred.nvals as usize) * size_of::<CSiftPredValue>();
-            let vp = u_pg_alloc(ptr::null_mut(), ptr::null_mut(), 0, sz, 0, true, err);
-            if vp.is_null() {
-                return status_from_err(err);
-            }
-            p.set.values = vp.cast();
+            p.set.values =
+                pg_alloc_slice::<CSiftPredValue>(ptr::null_mut(), pred.nvals as usize, true)?;
             for (j, vj) in sift_pg_base::guard::opt_slice(pred.vals, pred.nvals as usize)
                 .iter()
                 .enumerate()
@@ -271,8 +267,8 @@ pub(crate) unsafe fn pre_vet_add(
             u.pre_vet.pred[u.pre_vet.npred as usize] = np;
             u.pre_vet.npred += 1;
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) fn restrict_pre_vet(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> bool {
     unsafe {
@@ -291,25 +287,12 @@ pub(crate) fn restrict_pre_vet(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> bool {
         mask_and_any(&mut u.bs.mask, &keep, usize::from(b.n).div_ceil(64))
     }
 }
-unsafe fn ensure_parent_match(
-    u: &mut CUnRun,
-    d: usize,
-    err: *mut SiftErrBuf,
-) -> Result<*mut u32, SiftStatus> {
+unsafe fn ensure_parent_match(u: &mut CUnRun, d: usize) -> Result<*mut u32, SiftError> {
     unsafe {
         if u.parent_match[d].is_null() {
             let parent = u_pg_mcxt_ctx(u.bcx, 0);
-            let sz = VEC_LEN * size_of::<u32>();
-            let p1 = u_pg_alloc(parent, ptr::null_mut(), 0, sz, 0, false, err);
-            if p1.is_null() {
-                return Err(status_from_err(err));
-            }
-            let p2 = u_pg_alloc(parent, ptr::null_mut(), 0, sz, 0, false, err);
-            if p2.is_null() {
-                return Err(status_from_err(err));
-            }
-            u.parent_match[d] = p1.cast();
-            u.parent_match_out[d] = p2.cast();
+            u.parent_match[d] = pg_alloc_slice::<u32>(parent, VEC_LEN, false)?;
+            u.parent_match_out[d] = pg_alloc_slice::<u32>(parent, VEC_LEN, false)?;
         }
         Ok(u.parent_match[d])
     }
@@ -373,14 +356,13 @@ pub(crate) unsafe fn star_filter(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     keep_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        let (nd, p_ndims) = {
+) -> Result<(), SiftError> {
+    unsafe {
+        let nd = {
             let (p, x) = (&*u.pipe, &*u.x);
-            let nd = if x.elem.semi { p.ndims } else { x.td_after };
-            (nd.max(0) as usize, p.ndims)
-        };
-        let _ = p_ndims;
+            if x.elem.semi { p.ndims } else { x.td_after }
+        }
+        .max(0) as usize;
         u.parent_match_mask = 0;
         for pass in 0..2 {
             for d in 0..nd {
@@ -401,15 +383,12 @@ pub(crate) unsafe fn star_filter(
                 let nact = count_active_bits(&u.bs.mask, usize::from(b.n));
                 if nact == 0 {
                     *keep_out = false;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 (*u.stats).dim_probes += u64::from(nact);
                 let retain = (*u.x).on[d].is_null() && ((*dim_p).unique_keys || star_filters(mode));
                 let dst = if retain {
-                    match ensure_parent_match(u, d, err) {
-                        Ok(ptr) => ptr,
-                        Err(st) => return st,
-                    }
+                    ensure_parent_match(u, d)?
                 } else {
                     (*u.pipe).r#match
                 };
@@ -421,13 +400,13 @@ pub(crate) unsafe fn star_filter(
             }
         }
         *keep_out = count_active_bits(&u.bs.mask, usize::from(b.n)) != 0;
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(crate) unsafe fn star_parent_left(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(), SiftError> {
     unsafe {
         if u.bs.n_active == 0 {
             return Ok(());
@@ -449,14 +428,7 @@ pub(crate) unsafe fn star_parent_left(
                 continue;
             }
             (*u.stats).dim_probes += u64::from(u.bs.n_active);
-            let mut dst = ptr::null_mut();
-            crate::call_host_ptr(|err| match ensure_parent_match(u, d, err) {
-                Ok(v) => {
-                    dst = v;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            })?;
+            let dst = ensure_parent_match(u, d)?;
             let dim_p = (*u.pipe).dim[d];
             sift_rs_star_probe(&*dim_p, &pr, dst);
             u.parent_match_mask |= 1u32 << d;
@@ -516,8 +488,7 @@ pub(crate) fn drop_failed(u: &mut CUnRun, n: usize) -> bool {
 struct BqCbArg<'a> {
     u: *mut CUnRun,
     r: &'a CUnLeaves,
-    err: *mut SiftErrBuf,
-    st: SiftStatus,
+    err: Option<SiftError>,
 }
 unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *const CSiftVec {
     unsafe {
@@ -527,13 +498,12 @@ unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *co
         let col = if vatt_is_json(att) {
             sift_agg_spec_vatt_col(u.spec, att, ic.typid, c_int::from(ic.scale))
         } else {
-            let sc = CSiftAggCol {
+            CSiftAggCol {
                 attno: att,
                 typid: ic.typid,
                 scale: c_int::from(ic.scale),
                 ..Default::default()
-            };
-            sc
+            }
         };
         let xe = &(*u.x).elem;
         let is_card = xe.r#fn == UN_E_UNNEST
@@ -543,40 +513,31 @@ unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *co
         let idx = u.nbq as usize;
         if is_card {
             u.bqcol[idx] = -1;
-        } else if ba.st == SiftStatus::Ok {
-            let mut ci = 0i32;
-            ba.st = col_index(u, ba.r, &col, false, &mut ci, ba.err);
-            u.bqcol[idx] = ci;
+        } else if ba.err.is_none() {
+            match col_index(u, ba.r, &col, false) {
+                Ok(ci) => u.bqcol[idx] = ci,
+                Err(e) => ba.err = Some(e),
+            }
         }
         u.nbq += 1;
         &u.bqv[idx]
     }
 }
-pub(crate) unsafe fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| unsafe {
-        if ((*u.spec).vqual).is_null() {
-            return SiftStatus::Ok;
-        }
-        let mut cb = BqCbArg {
-            u: u as *mut CUnRun,
-            r,
-            err,
-            st: SiftStatus::Ok,
-        };
-        crate::try_status!(crate::status_of(
-            err,
-            u_pg_bq_open(u, bq_col_cb, (&raw mut cb).cast())
-        ));
-        cb.st
-    })
-}
-pub(crate) unsafe fn scope_filter(
-    u: &mut CUnRun,
-    b: &CSiftF2ExtBatch,
-    any_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+pub(crate) unsafe fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), SiftError> {
     unsafe {
+        if (*u.spec).vqual.is_null() {
+            return Ok(());
+        }
+        let mut cb = BqCbArg { u, r, err: None };
+        u_pg_bq_open(u, bq_col_cb, (&raw mut cb).cast())?;
+        if let Some(e) = cb.err {
+            return Err(e);
+        }
+        Ok(())
+    }
+}
+pub(crate) unsafe fn scope_filter(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> Result<bool, SiftError> {
+    crate::scope::leaf::call_host_init(false, |any_out, err| unsafe {
         let (w, member) = ((*u.spec).scope_weights, b.col.add(u.scope_col as usize));
         let words = (b.n as usize).div_ceil(64);
         let mut any = 0u64;
@@ -599,7 +560,7 @@ pub(crate) unsafe fn scope_filter(
         }
         *any_out = any != 0;
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) fn restrict_where(u: &mut CUnRun, b: &CSiftF2ExtBatch) {
     unsafe {

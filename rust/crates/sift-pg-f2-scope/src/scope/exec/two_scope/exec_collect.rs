@@ -9,7 +9,7 @@ pub(super) use crate::f2::consts::SIFT_PREAGG_VQUAL_MAX_SPANS;
 pub use crate::f2::consts::STWO_KEY_RDIM_PAY;
 pub use crate::f2::consts::{STWO_KEY_CONST, STWO_KEY_SPINE};
 use crate::f2::cube::abi::SiftScopeL2RootC;
-use crate::f2::scope::common::check_interrupts;
+use crate::f2::scope::common::check_interrupts_rs;
 pub(super) use crate::f2::scope::common::{DATEVAL_NOBEGIN, DATEVAL_NOEND};
 pub(super) use crate::f2::scope::common::{SIFT_AGG_MAX_KEYS, SIFT_STAR_MAX_KEYS};
 use crate::f2::scope::exec::core::SiftScopeDimSetC;
@@ -30,20 +30,22 @@ use crate::shared::{
 };
 use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
+use sift_abi::HostRel;
 use sift_abi::agg::SIFT_VEC_LEN;
 use sift_abi::pg::USECS_PER_DAY;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::two_scope::{
     DaySpan, SIFT_SCOPE_LIST_ENUM_MAX, ScopeMonthWindowC, intersect_day_spans,
     month_bounds_for_ent_month, window_from_days,
 };
 use sift_f2_cube::shape::{SIFT_SCOPE_DIMS_CAP, SIFT_SLA_BINS, scope_month_first};
+use sift_host::SiftError;
 pub(super) use sift_pg_agg_plan::plan::abi::unnest::{
     SIFT_TWO_CELLS_MAX_AGGS, SIFT_TWO_EXT_MAGIC, STWO_AGG_BIN_COUNT, STWO_AGG_DIST_ATTR,
     STWO_AGG_ELEM_CNT_STAR, STWO_AGG_FACT_COUNT, STWO_AGG_FACT_NONNULL, STWO_AGG_GROUPING,
 };
 pub use sift_pg_agg_plan::plan::abi::unnest::{STWO_KEY_ATTR, STWO_KEY_MONTH};
 use sift_pg_base::zero::FromZeros;
+
 pub(super) const TWO_SCOPE_MAX_DIM_FILTERS: usize = 16;
 pub(super) use crate::abi::consts::{SAGG_J_INNER_EQUI, SAGG_J_RANGE_SMALL, SAGG_J_SEMI_EQUI};
 pub(super) use crate::f2::consts::SIFT_AGG_JOINED_DIM;
@@ -56,11 +58,13 @@ pub(super) use crate::f2::scope::common::{SIFT_SDIM_DICT, SIFT_SDIM_INT};
 pub(super) const STWO_AGG_FACT_AVG: u32 = 4;
 pub use crate::shared::{CSiftTwoExtPlan, CSiftTwoKeyPlan};
 pub use sift_pg_agg_plan::plan::abi::unnest::{CSiftTwoAggMap, CSiftTwoCellsPlan};
+
 #[derive(Copy, Clone, Default, Debug)]
 pub struct KeySlotBind {
     pub dim: i32,
     pub is_str: bool,
 }
+
 #[derive(Copy, Clone, Default, Debug)]
 pub struct AggSlotPlan {
     pub bin_mask: u8,
@@ -68,6 +72,7 @@ pub struct AggSlotPlan {
     pub need_bins: bool,
     pub is_dist_ent: bool,
 }
+
 #[derive(Copy, Clone, Debug)]
 pub(super) struct DimFilter {
     pub(super) dim: i32,
@@ -77,6 +82,7 @@ pub(super) struct DimFilter {
     pub(super) str_missing: bool,
     pub(super) set: SiftScopeDimSetC,
 }
+
 #[derive(Debug)]
 pub struct TwoScopePlan {
     pub outer_spec: *const CSiftAggSpec,
@@ -112,6 +118,7 @@ pub struct TwoScopePlan {
     pub skbind: [KeySlotBind; SIFT_STAR_MAX_KEYS],
     pub aplan: [AggSlotPlan; SIFT_TWO_CELLS_MAX_AGGS],
 }
+
 #[inline]
 pub(super) fn mm_set(m: &mut SiftMeasMaskC, slot: u32) {
     let w = (slot / 64) as usize;
@@ -119,7 +126,9 @@ pub(super) fn mm_set(m: &mut SiftMeasMaskC, slot: u32) {
         m.w[w] |= 1u64 << (slot & 63);
     }
 }
+
 pub(super) use crate::f2::scope::exec::run::exec::mm_test;
+
 pub(super) fn find_scope_dim(cfg: &CSiftF2ScopeCfg, leaf: i32) -> i32 {
     for d in 0..usize::from(cfg.shape.ndims).min(SIFT_SCOPE_DIMS_CAP) {
         let k = cfg.dim_desc[d].kind;
@@ -129,6 +138,7 @@ pub(super) fn find_scope_dim(cfg: &CSiftF2ScopeCfg, leaf: i32) -> i32 {
     }
     -1
 }
+
 fn make_collect_desc(
     tp: &TwoScopePlan,
     period_row: u32,
@@ -167,12 +177,12 @@ fn make_collect_desc(
     add_binds(&tp.skbind[..(ext.n_spine_keys.max(0) as usize)]);
     d
 }
+
 unsafe fn stage_members(
     tp: &mut TwoScopePlan,
     g: &mut TwoEmitGroupC,
     mut ids: &[i64],
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_STAGE);
         let hdr_sz = offset_of!(TwoEmitGroupC, cnt);
@@ -180,14 +190,15 @@ unsafe fn stage_members(
             let take = ids.len().min(SIFT_VEC_LEN);
             g.neids = take as u32;
             let hb = sift_pg_base::guard::opt_slice(core::ptr::from_ref(g).cast::<u8>(), hdr_sz);
-            tp.stage.write_bytes(hb, err)?;
+            tp.stage.write_bytes(hb)?;
             let ib = slice::from_raw_parts(ids.as_ptr().cast::<u8>(), take * size_of::<i64>());
-            tp.stage.write_bytes(ib, err)?;
+            tp.stage.write_bytes(ib)?;
             ids = &ids[take..];
         }
         Ok(())
     }
 }
+
 unsafe fn ent_month_fallback_ok(
     sc: *const sift_abi::HostScope,
     c: &SiftScopeCubeAccC,
@@ -203,13 +214,15 @@ unsafe fn ent_month_fallback_ok(
             || !sv.added.is_null()
             || c.shape.ndsets == 0
             || c.dset[0].is_null()
-            || { (*c.dset[0]).overflow || (*c.dset[0]).n > DIST_FALLBACK_MAX_MEMBERS }
+            || (*c.dset[0]).overflow
+            || (*c.dset[0]).n > DIST_FALLBACK_MAX_MEMBERS
         {
             return None;
         }
         month_bounds_for_ent_month(spans)
     }
 }
+
 unsafe fn collect_dim_groups(
     tp: &mut TwoScopePlan,
     sc: *mut sift_abi::HostScope,
@@ -217,8 +230,7 @@ unsafe fn collect_dim_groups(
     spans: &[DaySpan],
     period_row: u32,
     month_bucket: i32,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_DIM);
         let (mut sd, mut nk) = (ptr::null(), 0u32);
@@ -286,115 +298,92 @@ unsafe fn collect_dim_groups(
                 ptr::null_mut()
             },
         );
-        if !ok_col {
-            sift_rs_two_scope_collector_drop(handle.cast());
-            return Ok(false);
-        }
-        let ng = ngroups as usize;
-        if ng > 0 {
-            let gb = slice::from_raw_parts(
-                groups.as_ptr().cast::<u8>(),
-                ng * size_of::<TwoEmitGroupC>(),
-            );
-            if let Err(s) = tp.stage.write_bytes(gb, err) {
-                sift_rs_two_scope_collector_drop(handle.cast());
-                return Err(s);
+        let res = (|| -> Result<bool, SiftError> {
+            if !ok_col {
+                return Ok(false);
             }
-        }
-        if !tp.need_dist_ent || ng == 0 {
-            sift_rs_two_scope_collector_drop(handle.cast());
-            return Ok(true);
-        }
-        let Some((mo_lo, mo_hi)) = ent_month_fallback_ok(sc, c, spans) else {
-            sift_rs_two_scope_collector_drop(handle.cast());
-            return Ok(false);
-        };
-        let sv = scope_view(sc);
-        let mut nent = 0u32;
-        let ids_p = scube_dset_ids(c, 0, &mut nent);
-        let ids = crate::guard::opt_slice(ids_p, nent as usize);
-        let mut ret = Ok(true);
-        for (ei, &eid) in ids.iter().enumerate() {
-            if let Err(s) = check_interrupts(err) {
-                ret = Err(s);
-                break;
+            let ng = ngroups as usize;
+            if ng > 0 {
+                let gb = slice::from_raw_parts(
+                    groups.as_ptr().cast::<u8>(),
+                    ng * size_of::<TwoEmitGroupC>(),
+                );
+                tp.stage.write_bytes(gb)?;
             }
-            let mut ec = SiftScopeCubeAccC::default();
-            let got = match scope_entity_month_cube(
-                sv.meta,
-                eid,
-                mo_lo,
-                mo_hi,
-                true,
-                tp.excl_col == 0,
-                c.shape,
-                &mut ec,
-            )
-            .map_err(|e| crate::status_of(err, Err(e)))
-            {
-                Ok(g) => g,
-                Err(s) => {
-                    ret = Err(s);
-                    break;
-                }
+            if !tp.need_dist_ent || ng == 0 {
+                return Ok(true);
+            }
+            let Some((mo_lo, mo_hi)) = ent_month_fallback_ok(sc, c, spans) else {
+                return Ok(false);
             };
-            if !got {
-                continue;
-            }
-            let (mut esd, mut enk) = (ptr::null(), 0u32);
-            let mut erdims = [0u8; 4];
-            let mut edim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
-            if !sift_f2_scope_select_dim(
-                &ec,
-                -1,
-                tp.dim_mask,
-                &mut esd,
-                &mut enk,
-                erdims.as_mut_ptr(),
-                edim_slot.as_mut_ptr(),
-            ) || ((*ec.leaf.add(usize::from(avg_slot))).zflags
-                & sift_f2_cube::shape::SIFT_SLA_SKIP)
-                != 0
-            {
+            let sv = scope_view(sc);
+            let mut nent = 0u32;
+            let ids_p = scube_dset_ids(c, 0, &mut nent);
+            let ids = crate::guard::opt_slice(ids_p, nent as usize);
+            for (ei, &eid) in ids.iter().enumerate() {
+                check_interrupts_rs()?;
+                let mut ec = SiftScopeCubeAccC::default();
+                if !scope_entity_month_cube(
+                    sv.meta,
+                    eid,
+                    mo_lo,
+                    mo_hi,
+                    true,
+                    tp.excl_col == 0,
+                    c.shape,
+                    &mut ec,
+                )? {
+                    continue;
+                }
+                let (mut esd, mut enk) = (ptr::null(), 0u32);
+                let mut erdims = [0u8; 4];
+                let mut edim_slot = [-1i32; SIFT_SCOPE_DIMS_CAP];
+                if !sift_f2_scope_select_dim(
+                    &ec,
+                    -1,
+                    tp.dim_mask,
+                    &mut esd,
+                    &mut enk,
+                    erdims.as_mut_ptr(),
+                    edim_slot.as_mut_ptr(),
+                ) || ((*ec.leaf.add(usize::from(avg_slot))).zflags
+                    & sift_f2_cube::shape::SIFT_SLA_SKIP)
+                    != 0
+                {
+                    scube_free(&mut ec);
+                    return Ok(false);
+                }
+                let eng = (*esd).ngroups;
+                let mut matched = vec![0u32; (eng as usize).max(1)];
+                let mut nmatched = 0u32;
+                let mok = sift_rs_two_scope_ent_month_match(
+                    handle.cast(),
+                    &ec,
+                    esd,
+                    enk,
+                    edim_slot.as_ptr(),
+                    i32::from(avg_slot),
+                    flts.as_ptr(),
+                    flts.len() as i32,
+                    (ei + 1) as u32,
+                    matched.as_mut_ptr(),
+                    &mut nmatched,
+                );
                 scube_free(&mut ec);
-                ret = Ok(false);
-                break;
-            }
-            let eng = (*esd).ngroups;
-            let mut matched = vec![0u32; (eng as usize).max(1)];
-            let mut nmatched = 0u32;
-            let mok = sift_rs_two_scope_ent_month_match(
-                handle.cast(),
-                &ec,
-                esd,
-                enk,
-                edim_slot.as_ptr(),
-                i32::from(avg_slot),
-                flts.as_ptr(),
-                flts.len() as i32,
-                (ei + 1) as u32,
-                matched.as_mut_ptr(),
-                &mut nmatched,
-            );
-            scube_free(&mut ec);
-            if !mok {
-                ret = Ok(false);
-                break;
-            }
-            for &mi in &matched[..(nmatched as usize)] {
-                if let Err(s) = stage_members(tp, &mut groups[mi as usize], &[eid], err) {
-                    ret = Err(s);
-                    break;
+                if !mok {
+                    return Ok(false);
+                }
+                for &mi in &matched[..(nmatched as usize)] {
+                    stage_members(tp, &mut groups[mi as usize], &[eid])?;
                 }
             }
-            if ret.is_err() {
-                break;
-            }
-        }
+            Ok(true)
+        })();
         sift_rs_two_scope_collector_drop(handle.cast());
-        ret
+        res
     }
 }
+
 unsafe fn collect_flat_group(
     tp: &mut TwoScopePlan,
     sc: *mut sift_abi::HostScope,
@@ -402,8 +391,7 @@ unsafe fn collect_flat_group(
     spans: &[DaySpan],
     period_row: u32,
     month_bucket: i32,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_FLAT);
         let desc = make_collect_desc(tp, period_row, month_bucket);
@@ -423,12 +411,12 @@ unsafe fn collect_flat_group(
             return Ok(true);
         }
         let gb = slice::from_raw_parts((&raw const g).cast::<u8>(), size_of::<TwoEmitGroupC>());
-        tp.stage.write_bytes(gb, err)?;
+        tp.stage.write_bytes(gb)?;
         if rc == 2 || rc == 3 {
             let mut n = 0u32;
             let ids_p = scube_dset_ids(c, if rc == 2 { 0 } else { 1 }, &mut n);
             let ids = crate::guard::opt_slice(ids_p, n as usize);
-            stage_members(tp, &mut g, ids, err)?;
+            stage_members(tp, &mut g, ids)?;
         } else if rc == 4 {
             let Some((mo_lo, mo_hi)) = ent_month_fallback_ok(sc, c, spans) else {
                 return Ok(false);
@@ -438,9 +426,9 @@ unsafe fn collect_flat_group(
             let ids_p = scube_dset_ids(c, 0, &mut n);
             let ids = crate::guard::opt_slice(ids_p, n as usize);
             for &eid in ids {
-                check_interrupts(err)?;
+                check_interrupts_rs()?;
                 let mut ec = SiftScopeCubeAccC::default();
-                if !(scope_entity_month_cube(
+                if !scope_entity_month_cube(
                     sv.meta,
                     eid,
                     mo_lo,
@@ -449,9 +437,7 @@ unsafe fn collect_flat_group(
                     tp.excl_col == 0,
                     c.shape,
                     &mut ec,
-                )
-                .map_err(|e| crate::status_of(err, Err(e)))?)
-                {
+                )? {
                     continue;
                 }
                 let lf = &*ec.leaf.add(avg_slot);
@@ -462,13 +448,14 @@ unsafe fn collect_flat_group(
                 let has_nn = ec.row_count > lf.nnull;
                 scube_free(&mut ec);
                 if has_nn {
-                    stage_members(tp, &mut g, &[eid], err)?;
+                    stage_members(tp, &mut g, &[eid])?;
                 }
             }
         }
         Ok(true)
     }
 }
+
 unsafe fn collect_span_cube(
     tp: &mut TwoScopePlan,
     sc: *mut sift_abi::HostScope,
@@ -478,74 +465,65 @@ unsafe fn collect_span_cube(
     spans: &[DaySpan],
     period_row: u32,
     month_bucket: i32,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_SPAN);
         let desc = make_collect_desc(tp, period_row, month_bucket);
         pg_mcxt_reset(tp.scratch);
         let (mut acc, mut have) = (SiftScopeCubeAccC::default(), false);
-        for &sp in spans {
-            let w = if tp.cfg.time_leaf >= 0 {
-                window_from_days(sp, tp.cfg.time_unit)
-            } else {
-                ScopeMonthWindowC::default()
-            };
-            if w.empty {
-                continue;
-            }
-            if w.ranged && w.has_lo && !w.hi_max && i64::from(w.last) - i64::from(w.first) >= 600 {
-                if have {
-                    scube_free(&mut acc);
+        let res = (|| -> Result<bool, SiftError> {
+            for &sp in spans {
+                let w = if tp.cfg.time_leaf >= 0 {
+                    window_from_days(sp, tp.cfg.time_unit)
+                } else {
+                    ScopeMonthWindowC::default()
+                };
+                if w.empty {
+                    continue;
                 }
-                return Ok(false);
-            }
-            let (mut c, mut inexact) = (SiftScopeCubeAccC::default(), false);
-            let has = match read_cube(sc, root, key, *q, &w, &mut c, &mut inexact, err) {
-                Ok(h) => h,
-                Err(s) => {
-                    if have {
-                        scube_free(&mut acc);
+                if w.ranged
+                    && w.has_lo
+                    && !w.hi_max
+                    && i64::from(w.last) - i64::from(w.first) >= 600
+                {
+                    return Ok(false);
+                }
+                let (mut c, mut inexact) = (SiftScopeCubeAccC::default(), false);
+                let has = read_cube(sc, root, key, *q, &w, &mut c, &mut inexact)?;
+                if inexact || (has && !sift_rs_two_scope_cube_slots_exact(&c, &desc)) {
+                    if has {
+                        scube_free(&mut c);
                     }
-                    return Err(s);
+                    return Ok(false);
                 }
-            };
-            if inexact || (has && !(sift_rs_two_scope_cube_slots_exact(&c, &desc))) {
-                if has {
+                if !has {
+                    continue;
+                }
+                if !have {
+                    acc = c;
+                    have = true;
+                } else {
+                    let mres = scube_merge(&mut acc, &c);
                     scube_free(&mut c);
+                    mres?;
                 }
-                if have {
-                    scube_free(&mut acc);
-                }
-                return Ok(false);
-            }
-            if !has {
-                continue;
             }
             if !have {
-                acc = c;
-                have = true;
-            } else {
-                let mres = scube_merge(&mut acc, &c, err);
-                scube_free(&mut c);
-                if let Err(s) = mres {
-                    scube_free(&mut acc);
-                    return Err(s);
-                }
+                return Ok(true);
             }
+            if tp.dim_mask != 0 {
+                collect_dim_groups(tp, sc, &acc, spans, period_row, month_bucket)
+            } else {
+                collect_flat_group(tp, sc, &acc, spans, period_row, month_bucket)
+            }
+        })();
+        if have {
+            scube_free(&mut acc);
         }
-        if !have {
-            return Ok(true);
-        }
-        let res = if tp.dim_mask != 0 {
-            collect_dim_groups(tp, sc, &acc, spans, period_row, month_bucket, err)
-        } else {
-            collect_flat_group(tp, sc, &acc, spans, period_row, month_bucket, err)
-        };
-        scube_free(&mut acc);
         res
     }
 }
+
 pub(super) unsafe fn collect_period(
     tp: &mut TwoScopePlan,
     sc: *mut sift_abi::HostScope,
@@ -554,12 +532,11 @@ pub(super) unsafe fn collect_period(
     q: &CSiftScopeQueryNeeds,
     spans: &[DaySpan],
     period_row: u32,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_PERIOD);
         if !tp.has_month_key {
-            return collect_span_cube(tp, sc, root, key, q, spans, period_row, 0, err);
+            return collect_span_cube(tp, sc, root, key, q, spans, period_row, 0);
         }
         let (mut i, nmonths) = (0usize, tp.months.len());
         for &sp in spans {
@@ -586,7 +563,7 @@ pub(super) unsafe fn collect_period(
                 else {
                     return Ok(false);
                 };
-                if !(collect_span_cube(tp, sc, root, key, q, &isect, period_row, m, err)?) {
+                if !collect_span_cube(tp, sc, root, key, q, &isect, period_row, m)? {
                     return Ok(false);
                 }
             }

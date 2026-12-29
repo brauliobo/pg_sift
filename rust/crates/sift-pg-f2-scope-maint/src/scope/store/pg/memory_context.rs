@@ -1,4 +1,4 @@
-use super::access;
+use super::{access, call_host_out};
 use crate::c::{sift_host_stringinfo_append, sift_host_zstd_decompress};
 use crate::f2::cube::abi::{SiftScopeSectionC, StringInfoDataC};
 use crate::scope::store::scan_storage::CSiftScopeStorage;
@@ -40,34 +40,20 @@ pub(crate) unsafe fn sift_pg_mcxt_create_exact(
     name: *const c_char,
     out: &mut *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_p2 = core::ptr::null_mut();
-            unsafe {
-                let st = access::sift_f2s_pg_mem_allocset_exact_create(
-                    parent,
-                    name.cast_mut().cast(),
-                    &raw mut a_p2,
-                    err,
-                );
-                *out = a_p2;
-                st
-            }
-        })
-    }
+    *out = call_host_out(ptr::null_mut(), |p, err| unsafe {
+        access::sift_f2s_pg_mem_allocset_exact_create(parent, name.cast_mut().cast(), p, err)
+    })?;
+    Ok(())
 }
 pub(crate) unsafe fn sift_pg_cache_create_cx<T>(
     name: *const c_char,
     cx_out: &mut *mut T,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let mut a_p2 = core::ptr::null_mut();
-        let st = unsafe {
-            access::sift_f2s_pg_cache_create_context_in(name.cast_mut().cast(), &raw mut a_p2, err)
-        };
-        *cx_out = a_p2.cast();
-        st
-    })
+    *cx_out = call_host_out(ptr::null_mut(), |p, err| unsafe {
+        access::sift_f2s_pg_cache_create_context_in(name.cast_mut().cast(), p, err)
+    })?
+    .cast();
+    Ok(())
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_mem_delete_release(cx: *mut sift_abi::HostMemCtx) -> Result<(), sift_host::SiftError> => sift_pg_base::guard::call_host(|err| unsafe { access::sift_f2s_pg_mem_delete_release(cx, err) });
@@ -115,10 +101,8 @@ pub(crate) unsafe fn sift_pg_stringinfo_init_set(
     len: i32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            crate::try_status!(crate::status_of(err, sift_pg_stringinfo_init(si)));
-            sift_host_stringinfo_append(si.cast(), data, len as usize, err)
-        })
+        sift_pg_stringinfo_init(si)?;
+        crate::call_host_ptr(|err| sift_host_stringinfo_append(si.cast(), data, len as usize, err))
     }
 }
 sift_pg_base::pg_plain_fns! {
@@ -145,38 +129,24 @@ pub(crate) unsafe fn sift_pg_spool_new_file(
     mem: *mut c_void,
     file_out: *mut *mut HostBufFile,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        let rcx =
-            unsafe { (*(mem.cast::<crate::scope::store::pg_leaf::MemTrackerPrefix>())).root_cx };
-        let mut a_p3 = core::ptr::null_mut();
-        let st = unsafe {
-            access::sift_f2s_pg_spool_new_file(rcx.cast(), mem.cast(), &raw mut a_p3, err)
-        };
-        unsafe { *file_out = a_p3 };
-        st
-    })
+    let rcx = unsafe { (*mem.cast::<crate::scope::store::pg_leaf::MemTrackerPrefix>()).root_cx };
+    let f = call_host_out(ptr::null_mut(), |p, err| unsafe {
+        access::sift_f2s_pg_spool_new_file(rcx.cast(), mem.cast(), p, err)
+    })?;
+    unsafe { *file_out = f };
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_buffile_create_temp(
     mcxt: *mut sift_abi::HostMemCtx,
     out: *mut *mut HostBufFile,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_p3 = core::ptr::null_mut();
-            unsafe {
-                *out = ptr::null_mut();
-                let st = access::sift_f2s_pg_spool_new_file(
-                    mcxt.cast(),
-                    core::ptr::null_mut(),
-                    &raw mut a_p3,
-                    err,
-                );
-                *out = a_p3;
-                st
-            }
-        })
-    }
+    unsafe { *out = ptr::null_mut() };
+    let f = call_host_out(ptr::null_mut(), |p, err| unsafe {
+        access::sift_f2s_pg_spool_new_file(mcxt.cast(), ptr::null_mut(), p, err)
+    })?;
+    unsafe { *out = f };
+    Ok(())
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w6b_buffile_create_temp(out: &mut *mut HostBufFile) -> Result<(), sift_host::SiftError> => sift_pg_buffile_create_temp(ptr::null_mut(), out);
@@ -188,21 +158,11 @@ pub(crate) unsafe fn sift_pg_fs_create(
     name: *const c_char,
     file_out: *mut *mut HostBufFile,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_p3 = core::ptr::null_mut();
-            let st = access::sift_f2s_pg_fs_create(
-                mcxt,
-                fs,
-                name.cast_mut().cast(),
-                1,
-                &raw mut a_p3,
-                err,
-            );
-            *file_out = a_p3;
-            st
-        })
-    }
+    let f = call_host_out(ptr::null_mut(), |p, err| unsafe {
+        access::sift_f2s_pg_fs_create(mcxt, fs, name.cast_mut().cast(), 1, p, err)
+    })?;
+    unsafe { *file_out = f };
+    Ok(())
 }
 #[inline]
 unsafe fn fs_open_buf(
@@ -211,21 +171,11 @@ unsafe fn fs_open_buf(
     flag: u64,
     out: *mut *mut HostBufFile,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_p3: *mut HostBufFile = core::ptr::null_mut();
-            let st = access::sift_f2s_pg_fs_open(
-                core::ptr::null_mut(),
-                fs,
-                name.cast_mut().cast(),
-                flag,
-                &raw mut a_p3,
-                err,
-            );
-            *out = a_p3;
-            st
-        })
-    }
+    let f = call_host_out(ptr::null_mut(), |p, err| unsafe {
+        access::sift_f2s_pg_fs_open(ptr::null_mut(), fs, name.cast_mut().cast(), flag, p, err)
+    })?;
+    unsafe { *out = f };
+    Ok(())
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_fs_open(fs: *mut sift_abi::PgSharedFileSet, name: *const c_char, file_out: &mut *mut HostBufFile) -> Result<(), sift_host::SiftError> => fs_open_buf(fs, name, 1, file_out);
@@ -261,24 +211,19 @@ pub(crate) unsafe fn sift_pg_fileset_open_parts_rd(
     fs: *mut sift_abi::PgSharedFileSet,
     out: *mut *mut HostBufFile,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_p3 = core::ptr::null_mut();
-            unsafe {
-                *out = ptr::null_mut();
-                let st = access::sift_f2s_pg_fs_open(
-                    parent_cx.cast(),
-                    fs,
-                    c"parts".as_ptr().cast_mut().cast(),
-                    0,
-                    &raw mut a_p3,
-                    err,
-                );
-                *out = a_p3;
-                st
-            }
-        })
-    }
+    unsafe { *out = ptr::null_mut() };
+    let f = call_host_out(ptr::null_mut(), |p, err| unsafe {
+        access::sift_f2s_pg_fs_open(
+            parent_cx.cast(),
+            fs,
+            c"parts".as_ptr().cast_mut().cast(),
+            0,
+            p,
+            err,
+        )
+    })?;
+    unsafe { *out = f };
+    Ok(())
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) spill_init(w: *mut c_void, f: *mut HostBufFile, mcxt: *mut sift_abi::HostMemCtx, err: *mut SiftErrBuf) -> SiftStatus => access::sift_f2s_pg_scope_spill_init(w.cast(), f.cast(), mcxt, err);
@@ -319,22 +264,16 @@ pub(crate) unsafe fn sift_pg_opt_stream_verify_v2(
     magic: u32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    {
-        sift_pg_base::guard::call_host(|err| {
-            let mut a_u2: u64 = 0;
-            unsafe {
-                let st = access::sift_f2s_pg_opt_stream_verify_v2(
-                    pay.cast_mut().cast(),
-                    dir.cast_mut().cast(),
-                    u64::from(magic),
-                    &raw mut a_u2,
-                    err,
-                );
-                *ok_out = a_u2 != 0;
-                st
-            }
-        })
-    }
+    *ok_out = call_host_out(0u64, |v, err| unsafe {
+        access::sift_f2s_pg_opt_stream_verify_v2(
+            pay.cast_mut().cast(),
+            dir.cast_mut().cast(),
+            u64::from(magic),
+            v,
+            err,
+        )
+    })? != 0;
+    Ok(())
 }
 pub(crate) unsafe fn sift_pg_spool_write_row<R>(
     spool: *mut c_void,

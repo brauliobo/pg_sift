@@ -1,8 +1,8 @@
-use crate::f2::scope::common::check_interrupts;
+use crate::f2::scope::common::check_interrupts_rs;
 use crate::f2::scope::store::list::cube::ListCubeDeltaOverlay;
 use crate::shared::SCOPE_LAYOUT_LC_STR;
 use sift_abi::agg::{SAGG_MAX, SAGG_MIN};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
 use sift_f2_agg::scope::exec::{
     LC_ATT_ELEM_VAL_NN_BASE, LC_ATT_PF_BIN_BASE, LC_ATT_PF_DISTINCT_MEMBER, LC_ATT_PF_FACT_COUNT,
     LC_ATT_PF_VAL_BASE, LcAggAccC, LcAggDescC, LcFilterDescC, LcGroupKeyC, SLC_FLT_EQ, SLC_FLT_NE,
@@ -471,8 +471,7 @@ pub(super) fn fold_list_cube_with_overlay<'a>(
     filters: &[LcFilterDescC],
     aggs: &[LcAggDescC],
     keys_read: &mut u64,
-    err: &mut SiftErrBuf,
-) -> Result<Option<OverlayLcResult>, SiftStatus> {
+) -> Result<Option<OverlayLcResult>, SiftError> {
     let need_minmax = aggs
         .iter()
         .any(|a| a.kind == SAGG_MIN || a.kind == SAGG_MAX);
@@ -485,7 +484,7 @@ pub(super) fn fold_list_cube_with_overlay<'a>(
     ];
 
     for &sk in keys {
-        check_interrupts(err)?;
+        check_interrupts_rs()?;
         *keys_read += 1;
 
         if need_elem {
@@ -599,8 +598,7 @@ pub(super) unsafe fn run_list_cube_overlay<'a>(
     t_hi: i32,
     is_day: bool,
     aggs: &[LcAggDescC],
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, SiftError> {
     unsafe {
         use crate::scope::exec::run::core::{bucket_ok, switch_cx};
         use crate::scope::exec::run::pg::{pg_mcxt_create, pg_mcxt_delete, state_tail};
@@ -676,10 +674,9 @@ pub(super) unsafe fn run_list_cube_overlay<'a>(
         } else {
             None
         };
-        let work_cx =
-            pg_mcxt_create(core::ptr::null_mut(), c"sift scope list cube run".as_ptr(), err)?;
+        let work_cx = pg_mcxt_create(core::ptr::null_mut(), c"sift scope list cube run".as_ptr())?;
         let old_cx = switch_cx(work_cx);
-        let res = (|| -> Result<bool, SiftStatus> {
+        let res = (|| -> Result<bool, SiftError> {
             let flts = super::summary_read::build_lc_filters(sp, &dict);
             let group_strs = &sp.lc_group_str[..usize::from(sp.lc_ngroup_strs)];
             let Some(ov_res) = fold_list_cube_with_overlay(
@@ -705,7 +702,6 @@ pub(super) unsafe fn run_list_cube_overlay<'a>(
                 &flts,
                 aggs,
                 &mut st.keys_read,
-                err,
             )?
             else {
                 st.inexact = true;
@@ -714,7 +710,7 @@ pub(super) unsafe fn run_list_cube_overlay<'a>(
             };
             if sp.by_month {
                 for (i, gk) in ov_res.keys.iter().enumerate() {
-                    if ov_res.live_rows[i] > 0 && !bucket_ok(sp, st.time_grain, gk.bucket, err)? {
+                    if ov_res.live_rows[i] > 0 && !bucket_ok(sp, st.time_grain, gk.bucket)? {
                         st.inexact = true;
                         return Ok(false);
                     }
@@ -733,7 +729,6 @@ pub(super) unsafe fn run_list_cube_overlay<'a>(
                     ov_res.distinct_members[i],
                     false,
                     &dict,
-                    err,
                 )?;
                 emitted += 1;
             }
@@ -749,7 +744,7 @@ pub(super) unsafe fn run_list_cube_overlay<'a>(
                     str_id: [-1; SCOPE_LAYOUT_LC_STR],
                 };
                 let zeros = vec![LcAggAccC::default(); stride];
-                super::summary_read::lc_emit_group(st_ptr, &gk, &zeros, 0, true, &dict, err)?;
+                super::summary_read::lc_emit_group(st_ptr, &gk, &zeros, 0, true, &dict)?;
             }
             Ok(true)
         })();
