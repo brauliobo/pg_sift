@@ -31,8 +31,7 @@ crate::dispatch::bm25_try_fns! {
 #[inline]
 pub(crate) unsafe fn pg_spool_close(s: *mut c_void) {
     if !s.is_null() {
-        let mut eb = SiftErrBuf::default();
-        let _ = unsafe { host_try_void(&raw mut eb, || sift_spool_close(s.cast())) };
+        let _ = unsafe { crate::dispatch::host_try(|| sift_spool_close(s.cast())) };
     }
 }
 #[inline]
@@ -40,8 +39,7 @@ pub(crate) unsafe fn pg_spool_limit_resident(
     sp: *mut sift_abi::handles::SiftAggSpec,
     limit: usize,
 ) {
-    let mut eb = SiftErrBuf::default();
-    let _ = unsafe { host_try_void(&raw mut eb, || sift_spool_limit_resident(sp.cast(), limit)) };
+    let _ = unsafe { crate::dispatch::host_try(|| sift_spool_limit_resident(sp.cast(), limit)) };
 }
 #[inline]
 pub(crate) unsafe fn pg_spool_delete(
@@ -50,11 +48,8 @@ pub(crate) unsafe fn pg_spool_delete(
     name: *const c_char,
     storage: CSiftSpoolRef,
 ) {
-    let mut eb = SiftErrBuf::default();
     let _ = unsafe {
-        host_try_void(&raw mut eb, || {
-            sift_spool_delete(arena.cast(), fileset.cast(), name, storage)
-        })
+        crate::dispatch::host_try(|| sift_spool_delete(arena.cast(), fileset.cast(), name, storage))
     };
 }
 #[inline]

@@ -42,22 +42,10 @@ sift_pg_base::pg_try_status_fns! {
         *out = tid as usize;
     };
     pub sift_cpg_int4_array_datum(vals: *const i32, n: c_int, out: *mut usize) => {
-        let d = if n > 0 {
-            let p = pg_server::MemoryContextAlloc(pg_externs::CurrentMemoryContext, (n as usize) * core::mem::size_of::<usize>()).cast::<usize>();
-            for i in 0..(n as usize) { *p.add(i) = (*vals.add(i) as u32) as usize; }
-            p
-        } else { core::ptr::null_mut() };
-        *out = pg_externs::construct_array_builtin(d, n, sift_abi::pg::INT4OID) as usize;
-        if !d.is_null() { sift_cpg_pfree(d.cast()); }
+        *out = array_datum(vals, n, sift_abi::pg::INT4OID, |v| (v as u32) as usize);
     };
     pub sift_cpg_int8_array_datum(vals: *const i64, n: c_int, out: *mut usize) => {
-        let d = if n > 0 {
-            let p = pg_server::MemoryContextAlloc(pg_externs::CurrentMemoryContext, (n as usize) * core::mem::size_of::<usize>()).cast::<usize>();
-            for i in 0..(n as usize) { *p.add(i) = *vals.add(i) as usize; }
-            p
-        } else { core::ptr::null_mut() };
-        *out = pg_externs::construct_array_builtin(d, n, sift_abi::pg::INT8OID) as usize;
-        if !d.is_null() { sift_cpg_pfree(d.cast()); }
+        *out = array_datum(vals, n, sift_abi::pg::INT8OID, |v| v as usize);
     };
     pub sift_cpg_srf_init(fcinfo: *mut HostCallInfo, out: *mut *mut sift_abi::handles::ReturnSetInfo) => { pg_server::InitMaterializedSRF(fcinfo, 0); *out = pg_sys::pg_fcinfo_resultinfo(fcinfo.cast()).cast(); };
     pub sift_cpg_cstr_to_text(s: *const c_char, len: c_int, out: *mut usize) => *out = pg_server::cstring_to_text_with_len(s, len) as usize;
@@ -69,6 +57,37 @@ sift_pg_base::pg_try_status_fns! {
     pub sift_cpg_cur_xid(out: *mut u32) => *out = pg_externs::GetCurrentTransactionId();
     pub sift_cpg_cur_cid(used: bool, out: *mut u32) => *out = pg_externs::GetCurrentCommandId(used);
     pub sift_cpg_slot_create(heap: *mut HostRel, out: *mut *mut sift_abi::HostSlot) => *out = pg_server::table_slot_create(heap, core::ptr::null_mut());
+}
+
+#[inline]
+unsafe fn array_datum<T: Copy>(
+    vals: *const T,
+    n: c_int,
+    oid: u32,
+    to_datum: impl Fn(T) -> usize,
+) -> usize {
+    let d = if n > 0 {
+        let slice = unsafe { sift_pg_base::guard::opt_slice(vals, n as usize) };
+        let p = unsafe {
+            pg_server::MemoryContextAlloc(
+                pg_externs::CurrentMemoryContext,
+                slice.len() * core::mem::size_of::<usize>(),
+            )
+            .cast::<usize>()
+        };
+        let out = unsafe { sift_pg_base::guard::opt_slice_mut(p, slice.len()) };
+        for (dst, &v) in out.iter_mut().zip(slice) {
+            *dst = to_datum(v);
+        }
+        p
+    } else {
+        core::ptr::null_mut()
+    };
+    let res = unsafe { pg_externs::construct_array_builtin(d, n, oid) } as usize;
+    if !d.is_null() {
+        unsafe { sift_cpg_pfree(d.cast()) };
+    }
+    res
 }
 
 #[inline]

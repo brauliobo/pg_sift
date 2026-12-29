@@ -9,7 +9,7 @@ use crate::dispatch::rs_register_drop_handle;
 use crate::host::pg_pfree;
 use crate::host::{
     check_interrupts_err, host_alloc_zero_checked, pg_alloc, pg_mcxt_create, pg_mcxt_delete,
-    pg_mcxt_switch, status_to_err as err_from_status,
+    pg_mcxt_switch,
 };
 #[cfg(feature = "host-pg")]
 use crate::inv_driver::sift_rs_ib_admit;
@@ -108,10 +108,9 @@ impl InvHost for CSiftInvBuf {
             {
                 return Ok(());
             }
-            let mut eb = SiftErrBuf::default();
-            // SAFETY: invokes PG host postings limit check.
-            let st = unsafe { sift_host_postings_limit(live, bytes, build_limit, &mut eb) };
-            err_from_status(st, &eb)
+            crate::host::call_host(|eb| unsafe {
+                sift_host_postings_limit(live, bytes, build_limit, eb)
+            })
         }
         #[cfg(not(feature = "host-pg"))]
         {
@@ -132,31 +131,24 @@ impl InvHost for CSiftInvBuf {
         attrs: Option<&[i64]>,
         nulls: Option<&[u8]>,
     ) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.sw` is active during `write_segment`.
-        let st = unsafe {
+        crate::host::call_host(|eb| unsafe {
             sift_rs_r3_segw_add_docs_attrs(
                 self.sw,
                 keys.as_ptr(),
                 dl.as_ptr(),
-                fdl.map_or(ptr::null(), |s| s.as_ptr()),
-                attrs.map_or(ptr::null(), |s| s.as_ptr()),
-                nulls.map_or(ptr::null(), |s| s.as_ptr()),
+                fdl.map_or(ptr::null(), <[u16]>::as_ptr),
+                attrs.map_or(ptr::null(), <[i64]>::as_ptr),
+                nulls.map_or(ptr::null(), <[u8]>::as_ptr),
                 keys.len() as i32,
-                &mut eb,
+                eb,
             )
-        };
-        err_from_status(st, &eb)
+        })
     }
 
     fn segw_begin_term(&mut self, term: &[u8], haspos: bool) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let mut pw = ptr::null_mut();
-        // SAFETY: `self.sw` and `self.bt` are active during `write_segment`.
-        let st = unsafe {
-            sift_rs_r3_segw_begin_term(self.sw, term.as_ptr(), term.len() as i32, &mut pw, &mut eb)
-        };
-        err_from_status(st, &eb)?;
+        let pw = crate::host::host_out(ptr::null_mut(), |pw, eb| unsafe {
+            sift_rs_r3_segw_begin_term(self.sw, term.as_ptr(), term.len() as i32, pw, eb)
+        })?;
         // SAFETY: `self.bt` is valid for the duration of `write_segment`.
         unsafe {
             (*self.bt).pw = pw;
@@ -175,7 +167,6 @@ impl InvHost for CSiftInvBuf {
         plen: &[u32],
         haspos: bool,
     ) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
         let mut off = 0usize;
         for i in 0..keys.len() {
             let rec = if haspos && !pos.is_empty() {
@@ -184,10 +175,9 @@ impl InvHost for CSiftInvBuf {
                 ptr::null()
             };
             let rlen = if haspos && i < plen.len() { plen[i] } else { 0 };
-            // SAFETY: `self.bt` is active during `write_segment`.
-            let st =
-                unsafe { sift_rs_r3_batch_put(self.bt, keys[i], tf[i], dl[i], rec, rlen, &mut eb) };
-            err_from_status(st, &eb)?;
+            crate::host::call_host(|eb| unsafe {
+                sift_rs_r3_batch_put(self.bt, keys[i], tf[i], dl[i], rec, rlen, eb)
+            })?;
             if haspos {
                 off += rlen as usize;
             }
@@ -196,30 +186,20 @@ impl InvHost for CSiftInvBuf {
     }
 
     fn segw_end_term(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.bt` and `self.sw` are active during `write_segment`.
-        let st = unsafe { sift_rs_r3_batch_flush(self.bt, &mut eb) };
-        err_from_status(st, &eb)?;
-        // SAFETY: `self.sw` is active during `write_segment`.
-        let st = unsafe { sift_rs_r3_segw_end_term(self.sw, &mut eb) };
-        err_from_status(st, &eb)
+        crate::host::call_host(|eb| unsafe { sift_rs_r3_batch_flush(self.bt, eb) })?;
+        crate::host::call_host(|eb| unsafe { sift_rs_r3_segw_end_term(self.sw, eb) })
     }
 
     fn run_sample(&mut self, term: &[u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.io` is active during `spill_run`.
-        let st =
-            unsafe { sift_rs_r3_run_sample(self.io, term.as_ptr(), term.len() as i32, &mut eb) };
-        err_from_status(st, &eb)
+        crate::host::call_host(|eb| unsafe {
+            sift_rs_r3_run_sample(self.io, term.as_ptr(), term.len() as i32, eb)
+        })
     }
 
     fn run_put(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.io` is active during `spill_run`.
-        match unsafe { io_put_rs(&mut *self.io, data.as_ptr(), data.len(), &mut eb) } {
-            Ok(()) => Ok(()),
-            Err(st) => Err(SiftError::from_err_buf(st, &eb)),
-        }
+        crate::host::call_res(|eb| unsafe {
+            io_put_rs(&mut *self.io, data.as_ptr(), data.len(), eb)
+        })
     }
 }
 

@@ -60,16 +60,7 @@ pub fn merge_reducible_counts(sorted_bytes: &[u64], cap: u64) -> (usize, usize) 
         return (n, 0);
     }
     let limit = cap - b0;
-    let mut lo = 2usize;
-    let mut hi = n;
-    while lo < hi {
-        let m = lo + (hi - lo) / 2;
-        if sorted_bytes[m] <= limit {
-            lo = m + 1;
-        } else {
-            hi = m;
-        }
-    }
+    let lo = 2 + sorted_bytes[2..].partition_point(|&b| b <= limit);
     (lo, n - lo)
 }
 

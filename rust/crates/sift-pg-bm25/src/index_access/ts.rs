@@ -7,6 +7,7 @@ use crate::index_access::host::system::{
     bm25a_ts_regconfig_oid_try, bm25a_ts_register_hooks,
 };
 use crate::index_access::{pg_call, pg_ereport};
+use crate::lru_cache::lock_unpoison;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use sift_abi::handles::SiftTsStem;
@@ -82,22 +83,13 @@ unsafe extern "C" fn ts_memo_invalidate(_arg: u64, _cacheid: c_int, _hashvalue: 
     MEMO_GEN.fetch_add(1, Ordering::Relaxed);
 }
 unsafe extern "C" fn ts_slots_oldest(_ctx: *mut c_void) -> u64 {
-    TS_CACHE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .oldest_tick()
+    lock_unpoison(&TS_CACHE).oldest_tick()
 }
 unsafe extern "C" fn ts_slots_evict_one(_ctx: *mut c_void) -> bool {
-    TS_CACHE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .evict_one()
+    lock_unpoison(&TS_CACHE).evict_one()
 }
 unsafe extern "C" fn ts_slots_bytes(_ctx: *mut c_void) -> usize {
-    TS_CACHE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .total_bytes()
+    lock_unpoison(&TS_CACHE).total_bytes()
 }
 fn ensure_memo_init() {
     if !MEMO_REG.swap(true, Ordering::AcqRel) {
@@ -115,7 +107,7 @@ fn ts_config_oid(name: &str) -> Result<u32, SiftError> {
     ensure_memo_init();
     let cur_gen = MEMO_GEN.load(Ordering::Relaxed);
     {
-        let c = TS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        let c = lock_unpoison(&TS_CACHE);
         if c.cached_gen == cur_gen && c.cached_name == name {
             return Ok(c.cached_oid);
         }
@@ -139,7 +131,7 @@ fn ts_config_oid(name: &str) -> Result<u32, SiftError> {
             ),
         ));
     }
-    let mut c = TS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut c = lock_unpoison(&TS_CACHE);
     c.cached_oid = oid;
     c.cached_gen = cur_gen;
     c.cached_name.clear();
@@ -231,7 +223,7 @@ fn ts_stem_impl(cfg: u32, w: *mut c_char, n: c_int) -> Result<c_int, SiftError> 
         let cur_gen = MEMO_GEN.load(Ordering::Relaxed);
         let tick = bm25a_ts_cache_tick();
         {
-            let mut cache = TS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+            let mut cache = lock_unpoison(&TS_CACHE);
             if let Some(idx) = cache.touch_or_create(cfg, cur_gen, tick) {
                 if let Some(hit) = cache.slots[idx].map.get(in_bytes.as_slice()) {
                     return match hit {
@@ -271,7 +263,7 @@ fn ts_stem_impl(cfg: u32, w: *mut c_char, n: c_int) -> Result<c_int, SiftError> 
             (out.len() as i32, Some(Some(out.into_boxed_slice())))
         };
         if let Some(entry_val) = store_val {
-            let mut cache = TS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+            let mut cache = lock_unpoison(&TS_CACHE);
             let tick2 = bm25a_ts_cache_tick();
             if let Some(idx) = cache.touch_or_create(cfg, cur_gen, tick2) {
                 let slot = &mut cache.slots[idx];
@@ -334,7 +326,7 @@ pub unsafe extern "C" fn sift_ts_begin(ts: *mut SiftTsStem) {
     let cfg = unsafe { *ts.cast::<u32>() };
     let cur_gen = MEMO_GEN.load(Ordering::Relaxed);
     let tick = bm25a_ts_cache_tick();
-    let mut cache = TS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = lock_unpoison(&TS_CACHE);
     let _ = cache.touch_or_create(cfg, cur_gen, tick);
 }
 #[unsafe(no_mangle)]

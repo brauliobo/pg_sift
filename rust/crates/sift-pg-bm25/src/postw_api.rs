@@ -11,7 +11,6 @@ use crate::dispatch::io::{
 use crate::host::{
     check_interrupts_err, host_alloc_zero_checked, pg_alloc, pg_alloc_aligned, pg_mcxt_switch,
     pg_pfree, pg_raise_err, pg_spool_budget, pg_spool_close, pg_spool_write, rs_register_drop,
-    status_to_err as err_from_status,
 };
 use crate::pos_api::{
     CSiftKeyRead, CSiftKeySpool, keyspool_add_status, keyspool_encode_list_status,
@@ -63,9 +62,7 @@ pub struct TermSpoolHost {
 impl CSiftPostingWriter {
     #[inline]
     unsafe fn raw_io(&mut self, sub: i64, data: &[u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.rawfile` is an open CStreamWriter and `data` is valid for its len.
-        let st = unsafe {
+        crate::host::call_host(|eb| unsafe {
             pg_leaf!(
                 crate::dispatch::Bm25Spool;
                 i0: sub,
@@ -73,10 +70,9 @@ impl CSiftPostingWriter {
                 p1: data.as_ptr().cast_mut(),
                 u0: data.len() as u64
             )
-            .with_status(&mut eb)
+            .with_status(eb)
             .0
-        };
-        err_from_status(st, &eb)
+        })
     }
 }
 
@@ -95,42 +91,34 @@ impl PostwHost for CSiftPostingWriter {
     }
 
     fn sw_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
         // SAFETY: `self.sw` and `data` are valid for the duration of the write.
-        let st = unsafe { seg_sw_write(self.sw, data.as_ptr().cast(), data.len(), &mut eb) };
-        err_from_status(st, &eb)
+        crate::host::call_host(|eb| unsafe {
+            seg_sw_write(self.sw, data.as_ptr().cast(), data.len(), eb)
+        })
     }
 
     fn sw_write_spool(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
         // SAFETY: `self.sp` is initialized while spooling is active.
         let sp = unsafe { &mut *self.sp };
         let idx = slot as usize;
         let s = sp.slot[idx];
-        // SAFETY: `self.sw` and spool `s` are valid.
-        let st = unsafe { seg_sw_write_spool(self.sw, s.cast(), &mut eb) };
-        if st == SiftStatus::Ok {
-            sp.slot[idx] = ptr::null_mut();
-        }
-        err_from_status(st, &eb)
+        crate::host::call_host(|eb| unsafe { seg_sw_write_spool(self.sw, s.cast(), eb) })?;
+        sp.slot[idx] = ptr::null_mut();
+        Ok(())
     }
 
     fn sw_write_spool32(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
         // SAFETY: `self.sp` is initialized while spooling is active.
         let sp = unsafe { &mut *self.sp };
         let idx = slot as usize;
         let s = sp.slot[idx];
-        // SAFETY: `self.sw` and spool `s` are valid.
-        let st = unsafe {
+        crate::host::call_host(|eb| unsafe {
             pg_leaf!(crate::dispatch::Bm25Spool; i0: 0, p0: self.sw, p1: s)
-                .with_status(&mut eb)
+                .with_status(eb)
                 .0
-        };
-        if st == SiftStatus::Ok {
-            sp.slot[idx] = ptr::null_mut();
-        }
-        err_from_status(st, &eb)
+        })?;
+        sp.slot[idx] = ptr::null_mut();
+        Ok(())
     }
 
     fn spool_init(
@@ -142,81 +130,65 @@ impl PostwHost for CSiftPostingWriter {
         haspos: bool,
         pos_share: usize,
     ) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
         // SAFETY: allocates `TermSpoolHost` in `self.mcxt` and restores previous memory context.
         unsafe {
             let old = pg_mcxt_switch(self.mcxt);
-            let mut raw = ptr::null_mut();
-            let st = pg_alloc(
-                self.mcxt,
-                size_of::<TermSpoolHost>(),
-                true,
-                false,
-                &mut raw,
-                &mut eb,
-            );
-            if st != SiftStatus::Ok {
-                pg_mcxt_switch(old);
-                return Err(SiftError::from_err_buf(st, &eb));
-            }
-            let sp = raw.cast::<TermSpoolHost>();
-            (*sp).pool.budget = pool_budget;
-            (*sp).keys.maxoff = 1;
-            let mut st = pg_spool_budget(keys_budget, &raw mut (*sp).keys.sp, &mut eb);
-            let mut pool_slots: Vec<usize> = vec![6, 7];
-            if fmt11 {
-                pool_slots.extend_from_slice(&[8, 9, 10]);
-            }
-            if fmt64 {
-                pool_slots.push(5);
-            }
-            if haspos {
-                pool_slots.push(3);
-            }
-            for idx in pool_slots {
-                if st != SiftStatus::Ok {
-                    break;
+            let res = (|| -> Result<*mut TermSpoolHost, SiftError> {
+                let raw = crate::host::host_out(ptr::null_mut(), |out, eb| {
+                    pg_alloc(self.mcxt, size_of::<TermSpoolHost>(), true, false, out, eb)
+                })?;
+                let sp = raw.cast::<TermSpoolHost>();
+                (*sp).pool.budget = pool_budget;
+                (*sp).keys.maxoff = 1;
+                crate::host::call_host(|eb| {
+                    pg_spool_budget(keys_budget, &raw mut (*sp).keys.sp, eb)
+                })?;
+                let mut pool_slots: Vec<usize> = vec![6, 7];
+                if fmt11 {
+                    pool_slots.extend_from_slice(&[8, 9, 10]);
                 }
-                st = seg_spool_pool(&raw mut (*sp).pool, &raw mut (*sp).slot[idx], &mut eb);
-            }
-            if st == SiftStatus::Ok && haspos {
-                st = pg_spool_budget(pos_share, &raw mut (*sp).slot[4], &mut eb);
-            }
+                if fmt64 {
+                    pool_slots.push(5);
+                }
+                if haspos {
+                    pool_slots.push(3);
+                }
+                for idx in pool_slots {
+                    crate::host::call_host(|eb| {
+                        seg_spool_pool(&raw mut (*sp).pool, &raw mut (*sp).slot[idx], eb)
+                    })?;
+                }
+                if haspos {
+                    crate::host::call_host(|eb| {
+                        pg_spool_budget(pos_share, &raw mut (*sp).slot[4], eb)
+                    })?;
+                }
+                Ok(sp)
+            })();
             pg_mcxt_switch(old);
-            if st == SiftStatus::Ok {
-                self.sp = sp;
-            }
-            err_from_status(st, &eb)
+            self.sp = res?;
+            Ok(())
         }
     }
 
     fn spool_open_slot(&mut self, slot: SpoolSlot) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
         // SAFETY: `self.sp` is initialized while spooling is active.
-        let st = unsafe {
+        crate::host::call_host(|eb| unsafe {
             let sp = self.sp;
-            seg_spool_pool(
-                &raw mut (*sp).pool,
-                &raw mut (*sp).slot[slot as usize],
-                &mut eb,
-            )
-        };
-        err_from_status(st, &eb)
+            seg_spool_pool(&raw mut (*sp).pool, &raw mut (*sp).slot[slot as usize], eb)
+        })
     }
 
     fn spool_write(&mut self, slot: SpoolSlot, data: &[u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
         // SAFETY: `self.sp` and slot spool are valid.
-        let st = unsafe {
-            let sp = &*self.sp;
+        crate::host::call_host(|eb| unsafe {
             pg_spool_write(
-                sp.slot[slot as usize],
+                (*self.sp).slot[slot as usize],
                 data.as_ptr().cast(),
                 data.len(),
-                &mut eb,
+                eb,
             )
-        };
-        err_from_status(st, &eb)
+        })
     }
 
     fn spool_close(&mut self, slot: SpoolSlot) {
@@ -243,17 +215,15 @@ impl PostwHost for CSiftPostingWriter {
     }
 
     fn ks_add(&mut self, keys: &[u64]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
         // SAFETY: `self.sp` is initialized while spooling is active.
-        let st = unsafe {
+        crate::host::call_host(|eb| unsafe {
             keyspool_add_status(
                 &raw mut (*self.sp).keys,
                 keys.as_ptr(),
                 keys.len() as u32,
-                &mut eb,
+                eb,
             )
-        };
-        err_from_status(st, &eb)
+        })
     }
 
     fn ks_spilled(&self) -> bool {
@@ -262,30 +232,23 @@ impl PostwHost for CSiftPostingWriter {
     }
 
     fn ks_spool_gate(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
         // SAFETY: invokes host spool gate check.
-        let st = unsafe { pg_leaf!(crate::dispatch::Bm25Spool; i0: 1).call(&mut eb) };
-        err_from_status(st, &eb)
+        crate::host::call_host(|eb| unsafe { pg_leaf!(crate::dispatch::Bm25Spool; i0: 1).call(eb) })
     }
 
     fn ks_read_begin(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
         // SAFETY: `self.sp` is initialized while spooling is active.
-        let st = unsafe {
-            keyspool_read_status(&raw mut (*self.sp).keys, &raw mut (*self.sp).kread, &mut eb)
-        };
-        err_from_status(st, &eb)
+        crate::host::call_host(|eb| unsafe {
+            keyspool_read_status(&raw mut (*self.sp).keys, &raw mut (*self.sp).kread, eb)
+        })
     }
 
     fn ks_read_group(&mut self, out: &mut [u64]) -> Result<usize, SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let mut k = 0u32;
         // SAFETY: `self.sp` is initialized and `out` has capacity for one group.
-        let st = unsafe {
-            keyspool_group_status(&raw mut (*self.sp).kread, out.as_mut_ptr(), &mut k, &mut eb)
-        };
-        err_from_status(st, &eb)?;
-        Ok(k as usize)
+        crate::host::host_out(0u32, |k, eb| unsafe {
+            keyspool_group_status(&raw mut (*self.sp).kread, out.as_mut_ptr(), k, eb)
+        })
+        .map(|k| k as usize)
     }
 
     fn ks_encode_list(
@@ -294,10 +257,8 @@ impl PostwHost for CSiftPostingWriter {
         has_tf: bool,
         has_out: bool,
     ) -> Result<u64, SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let mut len = 0u64;
         // SAFETY: `self.sp` is initialized while spooling is active.
-        let st = unsafe {
+        crate::host::host_out(0u64, |len, eb| unsafe {
             let sp = self.sp;
             let sw = if write_sw { self.sw } else { ptr::null_mut() };
             let tf = if has_out && has_tf {
@@ -310,10 +271,8 @@ impl PostwHost for CSiftPostingWriter {
             } else {
                 ptr::null_mut()
             };
-            keyspool_encode_list_status(&raw mut (*sp).keys, sw, tf, out_sp, &mut len, &mut eb)
-        };
-        err_from_status(st, &eb)?;
-        Ok(len)
+            keyspool_encode_list_status(&raw mut (*sp).keys, sw, tf, out_sp, len, eb)
+        })
     }
 
     fn ks_close(&mut self) {
@@ -327,14 +286,14 @@ impl PostwHost for CSiftPostingWriter {
     }
 
     fn rawfile_reset_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
         if self.rawfile.is_null() {
             // SAFETY: allocates rawfile stream in `self.mcxt`.
-            let (st, res) = unsafe {
-                pg_leaf!(crate::dispatch::Bm25Spool; i0: 2, p0: self.mcxt).with_status(&mut eb)
-            };
-            err_from_status(st, &eb)?;
-            self.rawfile = res.p1;
+            self.rawfile = crate::host::host_out(ptr::null_mut(), |out, eb| unsafe {
+                let (st, res) =
+                    pg_leaf!(crate::dispatch::Bm25Spool; i0: 2, p0: self.mcxt).with_status(eb);
+                *out = res.p1;
+                st
+            })?;
         }
         // SAFETY: `self.rawfile` is now open.
         unsafe { self.raw_io(3, data) }
@@ -346,21 +305,10 @@ impl PostwHost for CSiftPostingWriter {
     }
 
     fn rawfile_stream_to_pos(&mut self, rawlen: usize, n: u32) -> Result<usize, SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let mut out = 0usize;
         // SAFETY: `self.rawfile` and `self.sp` slot 4 are open.
-        let st = unsafe {
-            posblk_stream_status(
-                self.rawfile,
-                (*self.sp).slot[4].cast(),
-                rawlen,
-                n,
-                &mut out,
-                &mut eb,
-            )
-        };
-        err_from_status(st, &eb)?;
-        Ok(out)
+        crate::host::host_out(0usize, |out, eb| unsafe {
+            posblk_stream_status(self.rawfile, (*self.sp).slot[4].cast(), rawlen, n, out, eb)
+        })
     }
 
     fn rawfile_close(&mut self) {
@@ -383,12 +331,8 @@ impl PostwHost for CSiftPostingWriter {
         };
         let inl_ptr = inline_pos.map_or(ptr::null(), |s| s.as_ptr());
         let mut cinfo = meta_to_c(info, inl_ptr);
-        let mut eb = SiftErrBuf::default();
         // SAFETY: invokes C header callback under host_try.
-        let st = unsafe {
-            crate::dispatch::host_try_void(&mut eb, || cb(self.hdr_arg.cast(), &raw mut cinfo))
-        };
-        err_from_status(st, &eb)?;
+        unsafe { crate::dispatch::host_try(|| cb(self.hdr_arg.cast(), &raw mut cinfo)) }?;
         info.df = cinfo.df;
         info.post_off = cinfo.post_off;
         info.post_len = cinfo.post_len;
@@ -406,16 +350,10 @@ impl PostwHost for CSiftPostingWriter {
         let Some(cb) = self.pos_cb else {
             return Ok(0);
         };
-        let mut eb = SiftErrBuf::default();
-        let mut n = 0usize;
         // SAFETY: invokes C position source callback under host_try.
-        let st = unsafe {
-            crate::dispatch::host_try_out(&mut n, &mut eb, || {
-                cb(self.pos_arg.cast(), dst.as_mut_ptr(), dst.len())
-            })
-        };
-        err_from_status(st, &eb)?;
-        Ok(n)
+        unsafe {
+            crate::dispatch::host_try(|| cb(self.pos_arg.cast(), dst.as_mut_ptr(), dst.len()))
+        }
     }
 }
 

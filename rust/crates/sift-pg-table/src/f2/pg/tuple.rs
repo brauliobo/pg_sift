@@ -28,22 +28,7 @@ pg_try! {
     base_type(in_oid: u32) -> u32 => { let mut tm = -1; pg_externs::getBaseTypeAndTypmod(in_oid, &mut tm) };
     invalidate_relation(in_relation: *mut sift_abi::HostRel) => pg_externs::CacheInvalidateRelcache(in_relation);
 }
-sift_pg_base::pg_status! {
-    #[link_name = "sift_pg_exec_clear_tuple"]
-    pub fn sift_table_pg_clear_slot(in_slot: *mut sift_abi::HostSlot);
-    pub fn sift_table_pg_store_virtual(in_slot: *mut sift_abi::HostSlot);
-    pub fn sift_table_pg_missing_attr(in_descriptor: *mut sift_abi::PgTupleDesc, in_number: i32, out_datum: *mut usize, out_is_null: *mut bool);
-    pub fn sift_table_pg_datum_bytes(in_descriptor: *mut sift_abi::PgTupleDesc, in_datum: usize, in_number: i32, out_data: *mut *mut core::ffi::c_char, out_length: *mut usize);
-    pub fn sift_table_pg_fill_tuple(in_descriptor: *mut sift_abi::PgTupleDesc, in_values: *mut u64, in_nulls: *mut bool, heaptupleheader: *mut HeapTupleHeaderData, in_flags: u8, in_size: usize, in_bool: bool);
-    pub fn sift_table_pg_paths_scan(in_relation: *mut sift_abi::HostRel, in_snapshot: *mut sift_abi::HostSnap, in_oid: u32, out_value: *mut *mut SysScanDescData);
-    pub fn sift_table_pg_paths_next(in_relation: *mut sift_abi::HostRel, sysscandesc: *mut SysScanDescData, out_ok: *mut bool, out_tuple: *mut *mut HeapTupleData, out_name: *mut *mut core::ffi::c_char, out_path: *mut *mut core::ffi::c_char);
-    pub fn sift_table_pg_paths_args(in_fc: *mut sift_abi::HostCallInfo, out_relid: *mut u32, out_column: *mut *mut core::ffi::c_char, out_path: *mut *mut core::ffi::c_char);
-    pub fn sift_table_pg_paths_check(in_relation: *mut sift_abi::HostRel, in_str: *mut core::ffi::c_char, attrnumber: i16);
-    pub fn sift_table_pg_hot_attrs(in_relation: *mut sift_abi::HostRel, out_ok: *mut bool, out_attrs: *mut *mut sift_abi::PgBitmapset);
-    pub fn sift_table_pg_attr_equal(in_relation: *mut sift_abi::HostRel, in_tuple: *mut HeapTupleData, minimaltuple: *mut MinimalTupleData, attrnumber: i16, out_value: *mut bool);
-    pub fn sift_table_pg_put_values(in_fc: *mut sift_abi::HostCallInfo, in_values: *mut u64, in_nulls: *mut bool);
-}
-pg_call!(clear_slot(in_slot: *mut sift_abi::HostSlot) => sift_table_pg_clear_slot);
+pg_call!(#[link_name = "sift_pg_exec_clear_tuple"] clear_slot(in_slot: *mut sift_abi::HostSlot) => sift_table_pg_clear_slot);
 pg_call!(store_virtual(in_slot: *mut sift_abi::HostSlot) => sift_table_pg_store_virtual);
 pg_call!(missing_attr(
     in_descriptor: *mut sift_abi::PgTupleDesc,

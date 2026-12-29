@@ -1,6 +1,7 @@
 //! C-ABI FFI replacement for `src/bm25/prefix_cache.c` (process-wide LRU cache of
 use super::SiftTermInfo;
 use crate::consts::SIFT_KERN_PAD;
+use crate::lru_cache::{LruByteCache, LruEntry, lock_unpoison};
 use core::ffi::{c_char, c_int, c_void};
 use core::{ptr, slice};
 use sift_abi::ffi::CRelFileLocator;
@@ -50,66 +51,57 @@ struct PrefixEntry {
     pins: u32,
 }
 unsafe impl Send for PrefixEntry {}
+impl LruEntry for PrefixEntry {
+    fn used(&self) -> u64 {
+        self.used
+    }
+    fn bytes(&self) -> usize {
+        self.bytes
+    }
+    fn evictable(&self) -> bool {
+        self.pins == 0 && !self.stale
+    }
+}
 struct PrefixCache {
     next_id: u64,
-    entries: HashMap<u64, PrefixEntry>,
+    lru: LruByteCache<u64, PrefixEntry>,
     by_key: HashMap<PrefixKey, u64>,
-    total_bytes: usize,
 }
 impl PrefixCache {
     #[allow(clippy::too_many_arguments)]
     fn new() -> Self {
         Self {
             next_id: 1,
-            entries: HashMap::new(),
+            lru: LruByteCache::new(),
             by_key: HashMap::new(),
-            total_bytes: 0,
         }
     }
-    fn oldest_tick(&self) -> u64 {
-        self.entries
-            .values()
-            .filter(|e| e.pins == 0 && !e.stale)
-            .map(|e| e.used)
-            .min()
-            .unwrap_or(u64::MAX)
-    }
     fn drop_entry(&mut self, id: u64) {
-        if let Some(e) = self.entries.remove(&id) {
-            if !e.stale {
-                self.by_key.remove(&e.key);
-            }
-            self.total_bytes = self.total_bytes.saturating_sub(e.bytes);
+        if let Some(e) = self.lru.remove_entry(&id)
+            && !e.stale
+        {
+            self.by_key.remove(&e.key);
         }
     }
     fn evict_one(&mut self) -> bool {
-        let Some((&victim_id, _)) = self
-            .entries
-            .iter()
-            .filter(|(_, e)| e.pins == 0 && !e.stale)
-            .min_by_key(|(_, e)| e.used)
-        else {
-            return false;
-        };
-        self.drop_entry(victim_id);
-        true
+        let by_key = &mut self.by_key;
+        self.lru.evict_one_with(|e| {
+            if !e.stale {
+                by_key.remove(&e.key);
+            }
+        })
     }
     fn evict_all(&mut self) {
         while self.evict_one() {}
     }
     fn ensure_room(&mut self, limit_bytes: usize, need: usize, stress: bool) -> bool {
-        if limit_bytes == 0 || need > limit_bytes / 2 {
-            return false;
-        }
-        if stress {
-            self.evict_all();
-        }
-        while self.total_bytes.saturating_add(need) > limit_bytes {
-            if !self.evict_one() {
-                return false;
-            }
-        }
-        true
+        let by_key = &mut self.by_key;
+        self.lru
+            .ensure_room_with(limit_bytes, limit_bytes / 2, need, stress, |e| {
+                if !e.stale {
+                    by_key.remove(&e.key);
+                }
+            })
     }
     fn find_id(
         &self,
@@ -151,7 +143,7 @@ impl PrefixCache {
                         key: key_box.clone(),
                     };
                     if let Some(&id) = self.by_key.get(&probe)
-                        && let Some(e) = self.entries.get(&id)
+                        && let Some(e) = self.lru.map.get(&id)
                         && !e.stale
                     {
                         return Some(id);
@@ -165,37 +157,22 @@ impl PrefixCache {
 static PREFIX_CACHE: LazyLock<Mutex<PrefixCache>> =
     LazyLock::new(|| Mutex::new(PrefixCache::new()));
 pub extern "C" fn sift_rs_prefix_oldest(_ctx: *mut c_void) -> u64 {
-    match PREFIX_CACHE.lock() {
-        Ok(g) => g.oldest_tick(),
-        Err(e) => e.into_inner().oldest_tick(),
-    }
+    lock_unpoison(&PREFIX_CACHE).lru.oldest_tick()
 }
 pub extern "C" fn sift_rs_prefix_evict_one(_ctx: *mut c_void) -> bool {
-    match PREFIX_CACHE.lock() {
-        Ok(mut g) => g.evict_one(),
-        Err(e) => e.into_inner().evict_one(),
-    }
+    lock_unpoison(&PREFIX_CACHE).evict_one()
 }
 pub extern "C" fn sift_rs_prefix_evict_all(_ctx: *mut c_void) {
-    match PREFIX_CACHE.lock() {
-        Ok(mut g) => g.evict_all(),
-        Err(e) => e.into_inner().evict_all(),
-    }
+    lock_unpoison(&PREFIX_CACHE).evict_all()
 }
 pub extern "C" fn sift_rs_prefix_bytes(_ctx: *mut c_void) -> usize {
-    match PREFIX_CACHE.lock() {
-        Ok(g) => g.total_bytes,
-        Err(e) => e.into_inner().total_bytes,
-    }
+    lock_unpoison(&PREFIX_CACHE).lru.total_bytes
 }
 pub unsafe fn sift_prefix_drop_file(loc: *const CRelFileLocator) {
     let target = unsafe { *loc };
-    let mut cache = match PREFIX_CACHE.lock() {
-        Ok(g) => g,
-        Err(e) => e.into_inner(),
-    };
+    let mut cache = lock_unpoison(&PREFIX_CACHE);
     let (mut to_drop, mut to_stale) = (Vec::new(), Vec::new());
-    for (&id, e) in &cache.entries {
+    for (&id, e) in &cache.lru.map {
         if e.key.rel == target {
             if e.pins > 0 {
                 to_stale.push(id);
@@ -206,7 +183,7 @@ pub unsafe fn sift_prefix_drop_file(loc: *const CRelFileLocator) {
     }
     let cache_ref = &mut *cache;
     for id in to_stale {
-        if let Some(e) = cache_ref.entries.get_mut(&id)
+        if let Some(e) = cache_ref.lru.map.get_mut(&id)
             && !e.stale
         {
             cache_ref.by_key.remove(&e.key);
@@ -246,7 +223,7 @@ fn with_prefix_entry<R>(
             slice::from_raw_parts(p.key.cast::<u8>(), p.keylen as usize),
         )
     };
-    let mut cache = PREFIX_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = lock_unpoison(&PREFIX_CACHE);
     let Some(id) = cache.find_id(
         rel_v,
         p.seg_gen,
@@ -262,7 +239,7 @@ fn with_prefix_entry<R>(
     ) else {
         return default;
     };
-    let Some(e) = cache.entries.get_mut(&id) else {
+    let Some(e) = cache.lru.map.get_mut(&id) else {
         return default;
     };
     f(id, e)
@@ -290,12 +267,9 @@ pub(crate) unsafe fn sift_rs_prefix_cache_pin(
     }
 }
 pub fn sift_rs_prefix_cache_unpin(entry_id: u64, tick: u64) {
-    let mut cache = match PREFIX_CACHE.lock() {
-        Ok(g) => g,
-        Err(e) => e.into_inner(),
-    };
+    let mut cache = lock_unpoison(&PREFIX_CACHE);
     let mut drop_now = false;
-    if let Some(e) = cache.entries.get_mut(&entry_id) {
+    if let Some(e) = cache.lru.map.get_mut(&entry_id) {
         e.pins = e.pins.saturating_sub(1);
         if e.pins == 0 {
             if e.stale {
@@ -360,10 +334,7 @@ pub unsafe fn sift_rs_prefix_cache_put(
             min_bound: min_bound as u8,
             key: key_bytes.to_vec().into_boxed_slice(),
         };
-        let mut cache = match PREFIX_CACHE.lock() {
-            Ok(g) => g,
-            Err(e) => e.into_inner(),
-        };
+        let mut cache = lock_unpoison(&PREFIX_CACHE);
         if cache.by_key.contains_key(&pk) {
             return;
         }
@@ -379,7 +350,7 @@ pub unsafe fn sift_rs_prefix_cache_put(
         let id = cache.next_id;
         cache.next_id += 1;
         cache.by_key.insert(pk.clone(), id);
-        cache.entries.insert(
+        cache.lru.map.insert(
             id,
             PrefixEntry {
                 key: pk,
@@ -393,6 +364,6 @@ pub unsafe fn sift_rs_prefix_cache_put(
                 pins: 0,
             },
         );
-        cache.total_bytes += entry_bytes;
+        cache.lru.total_bytes += entry_bytes;
     }
 }

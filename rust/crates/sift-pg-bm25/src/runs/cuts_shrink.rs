@@ -1,5 +1,8 @@
+use super::io::{io_byte_rs, io_get_varint_rs, io_put_rs, io_seek_phys_rs};
+use super::reader::{post_next_rs, reader_next_term_rs};
+use super::{CRunIO, CRunReader, CSiftRun, CSiftTermCut, SIFT_MAX_TERM_BYTES};
 use crate::guard::{opt_slice, opt_slice_mut};
-use crate::host::{check_interrupts, pg_spool_write};
+use crate::host::{call_host, call_res, check_interrupts_err, host_out, pg_spool_write};
 use core::ffi::{c_int, c_void};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_bm25::runs::{
@@ -7,18 +10,6 @@ use sift_bm25::runs::{
     encode_dump_term, plan_shrink_runs,
 };
 use sift_host::SiftError;
-#[inline]
-fn try_cb(f: impl FnOnce(&mut SiftErrBuf) -> SiftStatus) -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = f(&mut eb);
-    if st != SiftStatus::Ok {
-        return Err(SiftError::from_err_buf(st, &eb));
-    }
-    Ok(())
-}
-use super::io::{io_byte_rs, io_get_varint_rs, io_put_rs, io_seek_phys_rs};
-use super::reader::{post_next_rs, reader_next_term_rs};
-use super::{CRunIO, CRunReader, CSiftRun, CSiftTermCut, SIFT_MAX_TERM_BYTES};
 pub unsafe fn sift_rs_r3_runs_shrink(
     runs: &mut [*mut CSiftRun],
     nruns: c_int,
@@ -49,17 +40,15 @@ pub unsafe fn sift_rs_r3_runs_shrink(
             for idx in step.inputs {
                 selected.push(slots[idx]);
             }
-            let mut merged = core::ptr::null_mut();
-            try_cb(|eb| {
+            slots[step.dst] = host_out(core::ptr::null_mut(), |merged, eb| {
                 merge_cb(
                     ctx,
                     selected.as_mut_ptr(),
                     selected.len() as i32,
-                    &mut merged,
+                    merged,
                     eb,
                 )
             })?;
-            slots[step.dst] = merged;
         }
         for (i, idx) in final_order.into_iter().enumerate() {
             rslice[i] = slots[idx];
@@ -81,23 +70,21 @@ impl RunSamplesAdapter<'_> {
             self.left[ri] -= 1;
             let io = &mut self.ios[ri];
             io.nsmp += 1;
-            let mut eb = SiftErrBuf::default();
-            let tlen = io_get_varint_rs(io, &mut eb)
-                .map_err(|st| SiftError::from_err_buf(st, &eb))? as usize;
+            let tlen = call_res(|eb| io_get_varint_rs(io, eb))? as usize;
             if tlen == 0 || tlen > SIFT_MAX_TERM_BYTES {
                 return Err(SiftError::invariant(
                     "sift: invalid build run sample length",
                 ));
             }
-            let mut term = Vec::with_capacity(tlen);
-            for _ in 0..tlen {
-                let b = io_byte_rs(io, &mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))?;
-                term.push(b);
-            }
-            let physical =
-                io_get_varint_rs(io, &mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))?;
-            let logical =
-                io_get_varint_rs(io, &mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))?;
+            let (term, physical, logical) = call_res(|eb| {
+                let mut term = Vec::with_capacity(tlen);
+                for _ in 0..tlen {
+                    term.push(io_byte_rs(io, eb)?);
+                }
+                let physical = io_get_varint_rs(io, eb)?;
+                let logical = io_get_varint_rs(io, eb)?;
+                Ok((term, physical, logical))
+            })?;
             Ok(Some(SampleHead {
                 term,
                 physical,
@@ -108,11 +95,10 @@ impl RunSamplesAdapter<'_> {
 }
 impl SampleStreamHost for RunSamplesAdapter<'_> {
     fn init_run(&mut self, run_idx: usize) -> Result<(u64, u64, Option<SampleHead>), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let left = unsafe { io_get_varint_rs(&mut self.ios[run_idx], &mut eb) }
-            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
-        let end = unsafe { io_get_varint_rs(&mut self.ios[run_idx], &mut eb) }
-            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
+        let (left, end) = call_res(|eb| unsafe {
+            let io = &mut self.ios[run_idx];
+            Ok((io_get_varint_rs(io, eb)?, io_get_varint_rs(io, eb)?))
+        })?;
         self.left[run_idx] = left;
         let first = self.read_one(run_idx)?;
         Ok((left, end, first))
@@ -121,7 +107,7 @@ impl SampleStreamHost for RunSamplesAdapter<'_> {
         self.read_one(run_idx)
     }
     fn emit_starts(&mut self, starts: &[u64]) -> Result<(), SiftError> {
-        try_cb(|eb| unsafe {
+        call_host(|eb| unsafe {
             pg_spool_write(
                 self.offsets_spool,
                 starts.as_ptr().cast(),
@@ -131,8 +117,7 @@ impl SampleStreamHost for RunSamplesAdapter<'_> {
         })
     }
     fn check_interrupts(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        check_interrupts(&mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))
+        check_interrupts_err()
     }
 }
 #[allow(clippy::too_many_arguments)]
@@ -185,41 +170,34 @@ pub unsafe fn sift_rs_r3_runs_seek_range(
         let lo_term = lo
             .as_ref()
             .map(|c| &c.term[..(c.len.max(0) as usize).min(SIFT_MAX_TERM_BYTES)]);
-        let mut eb = SiftErrBuf::default();
-        for i in 0..n {
-            if st_slice[i] == 0 {
-                continue;
-            }
-            let r = &mut readers[i];
-            io_seek_phys_rs(&mut r.io, st_slice[i], &mut eb)
-                .map_err(|st| SiftError::from_err_buf(st, &eb))?;
-            reader_next_term_rs(r, &mut eb).map_err(|st| SiftError::from_err_buf(st, &eb))?;
-            if let Some(lo_bytes) = lo_term {
-                while r.len > 0 && &r.term[..(r.len as usize).min(SIFT_MAX_TERM_BYTES)] < lo_bytes {
-                    r.pleft = r.df;
-                    r.pkey = 0;
-                    loop {
-                        let more = post_next_rs(r, &mut eb)
-                            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
-                        if !more {
-                            break;
-                        }
+        call_res(|eb| {
+            for i in 0..n {
+                if st_slice[i] == 0 {
+                    continue;
+                }
+                let r = &mut readers[i];
+                io_seek_phys_rs(&mut r.io, st_slice[i], eb)?;
+                reader_next_term_rs(r, eb)?;
+                if let Some(lo_bytes) = lo_term {
+                    while r.len > 0
+                        && &r.term[..(r.len as usize).min(SIFT_MAX_TERM_BYTES)] < lo_bytes
+                    {
+                        r.pleft = r.df;
+                        r.pkey = 0;
+                        while post_next_rs(r, eb)? {}
+                        reader_next_term_rs(r, eb)?;
                     }
-                    reader_next_term_rs(r, &mut eb)
-                        .map_err(|st| SiftError::from_err_buf(st, &eb))?;
                 }
             }
-        }
-        Ok(())
+            Ok(())
+        })
     }
 }
 fn put_encoded_to_io(io: *mut CRunIO, bytes: &[u8]) -> Result<(), SiftError> {
     if bytes.is_empty() {
         return Ok(());
     }
-    let mut eb = SiftErrBuf::default();
-    unsafe { io_put_rs(&mut *io, bytes.as_ptr(), bytes.len(), &mut eb) }
-        .map_err(|st| SiftError::from_err_buf(st, &eb))
+    call_res(|eb| unsafe { io_put_rs(&mut *io, bytes.as_ptr(), bytes.len(), eb) })
 }
 pub unsafe fn sift_rs_r3_dump_docs(
     io: *mut CRunIO,

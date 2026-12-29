@@ -71,11 +71,7 @@ impl FfiCurHost {
         a: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
         b: Option<unsafe extern "C" fn(*mut SiftCur, u32) -> *const SiftGrp>,
     ) -> bool {
-        match (a, b) {
-            (Some(fa), Some(fb)) => (fa as usize) == (fb as usize),
-            (None, None) => true,
-            _ => false,
-        }
+        a.map(|f| f as usize) == b.map(|f| f as usize)
     }
     fn locate_gr(&self, c: *mut SiftCur, target: u32) -> Result<u32, HostErr> {
         unsafe {

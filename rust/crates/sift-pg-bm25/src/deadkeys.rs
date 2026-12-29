@@ -1,5 +1,7 @@
 use super::{SiftBm25, swar_pc64};
 use crate::consts::{SIFT_BLK_PAGES, SIFT_BLKS_PER_SB};
+use crate::kernels::sift_kern_bound_u8;
+use crate::lru_cache::{LruByteCache, LruEntry, lock_unpoison};
 use core::ffi::{c_int, c_void};
 use sift_abi::ffi::CRelFileLocator;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
@@ -7,7 +9,6 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 const DEAD_BLOCK_BYTES: usize = 4 + SIFT_BLK_PAGES * SIFT_OFFMASK_WORDS * 8;
 const BOUND_ENTRY_BYTES: usize = 16 + SIFT_BLKS_PER_SB;
-use crate::kernels::sift_kern_bound_u8;
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Hash)]
 struct DeadKey {
     rel: CRelFileLocator,
@@ -24,79 +25,31 @@ struct DeadSeg {
     blocks: HashMap<u32, [[u64; SIFT_OFFMASK_WORDS]; SIFT_BLK_PAGES]>,
     bounds: HashMap<BoundKey, [u8; SIFT_BLKS_PER_SB]>,
 }
-struct DeadkeysCache {
-    segs: HashMap<DeadKey, DeadSeg>,
-    total_bytes: usize,
-}
-impl DeadkeysCache {
-    fn new() -> Self {
-        Self {
-            segs: HashMap::new(),
-            total_bytes: 0,
-        }
+impl LruEntry for DeadSeg {
+    fn used(&self) -> u64 {
+        self.used
     }
-    fn oldest_tick(&self) -> u64 {
-        self.segs.values().map(|s| s.used).min().unwrap_or(u64::MAX)
-    }
-    fn evict_one(&mut self) -> bool {
-        let Some((&victim, _)) = self.segs.iter().min_by_key(|(_, s)| s.used) else {
-            return false;
-        };
-        if let Some(removed) = self.segs.remove(&victim) {
-            self.total_bytes = self.total_bytes.saturating_sub(removed.bytes);
-            true
-        } else {
-            false
-        }
-    }
-    fn evict_all(&mut self) {
-        self.segs.clear();
-        self.total_bytes = 0;
-    }
-    fn ensure_room(&mut self, limit_bytes: usize, need: usize, stress: bool) -> bool {
-        if limit_bytes == 0 || need > limit_bytes {
-            return false;
-        }
-        if stress {
-            self.evict_all();
-        }
-        while self.total_bytes.saturating_add(need) > limit_bytes {
-            if !self.evict_one() {
-                return false;
-            }
-        }
-        true
+    fn bytes(&self) -> usize {
+        self.bytes
     }
 }
+type DeadkeysCache = LruByteCache<DeadKey, DeadSeg>;
 static DEADKEYS: LazyLock<Mutex<DeadkeysCache>> =
     LazyLock::new(|| Mutex::new(DeadkeysCache::new()));
 pub extern "C" fn sift_rs_deadkeys_oldest(_ctx: *mut c_void) -> u64 {
-    match DEADKEYS.lock() {
-        Ok(g) => g.oldest_tick(),
-        Err(e) => e.into_inner().oldest_tick(),
-    }
+    lock_unpoison(&DEADKEYS).oldest_tick()
 }
 pub extern "C" fn sift_rs_deadkeys_evict_one(_ctx: *mut c_void) -> bool {
-    match DEADKEYS.lock() {
-        Ok(mut g) => g.evict_one(),
-        Err(e) => e.into_inner().evict_one(),
-    }
+    lock_unpoison(&DEADKEYS).evict_one()
 }
 pub extern "C" fn sift_rs_deadkeys_evict_all(_ctx: *mut c_void) {
-    match DEADKEYS.lock() {
-        Ok(mut g) => g.evict_all(),
-        Err(e) => e.into_inner().evict_all(),
-    }
+    lock_unpoison(&DEADKEYS).evict_all()
 }
 pub extern "C" fn sift_rs_deadkeys_bytes(_ctx: *mut c_void) -> usize {
-    match DEADKEYS.lock() {
-        Ok(g) => g.total_bytes,
-        Err(e) => e.into_inner().total_bytes,
-    }
+    lock_unpoison(&DEADKEYS).total_bytes
 }
 fn with_deadkeys_mut<R>(f: impl FnOnce(&mut DeadkeysCache) -> R) -> R {
-    let mut cache = DEADKEYS.lock().unwrap_or_else(|e| e.into_inner());
-    f(&mut cache)
+    f(&mut lock_unpoison(&DEADKEYS))
 }
 fn dead_seg_insert(
     cache: &mut DeadkeysCache,
@@ -110,7 +63,7 @@ fn dead_seg_insert(
     if !exists && !cache.ensure_room(limit_bytes, entry_bytes, stress) {
         return None;
     }
-    Some(cache.segs.entry(dk).or_insert_with(|| DeadSeg {
+    Some(cache.map.entry(dk).or_insert_with(|| DeadSeg {
         used: tick,
         bytes: 0,
         blocks: HashMap::new(),
@@ -135,7 +88,7 @@ fn note_seg_map<K: Eq + core::hash::Hash, V>(
     };
     with_deadkeys_mut(|cache| {
         let exists = cache
-            .segs
+            .map
             .get_mut(&dk)
             .is_some_and(|s| map_of(s).contains_key(&key));
         let Some(seg) = dead_seg_insert(cache, dk, exists, limit_bytes, entry_bytes, tick, stress)
@@ -195,7 +148,7 @@ pub unsafe fn sift_rs_deadkeys_clear(
         let dk = DeadKey { rel: *rel, seg_gen };
         let block = sb * (SIFT_BLKS_PER_SB as u32) + (b as u32);
         with_deadkeys_mut(|cache| {
-            let Some(seg) = cache.segs.get_mut(&dk) else {
+            let Some(seg) = cache.map.get_mut(&dk) else {
                 return false;
             };
             let Some(dead_off) = seg.blocks.get(&block) else {
@@ -217,7 +170,7 @@ pub unsafe fn sift_rs_deadkeys_has_bounds(rel: *const CRelFileLocator, seg_gen: 
         rel: unsafe { *rel },
         seg_gen,
     };
-    with_deadkeys_mut(|cache| cache.segs.get(&dk).is_some_and(|s| !s.bounds.is_empty()))
+    with_deadkeys_mut(|cache| cache.map.get(&dk).is_some_and(|s| !s.bounds.is_empty()))
 }
 pub unsafe fn sift_rs_deadkeys_apply_bounds(
     rel: *const CRelFileLocator,
@@ -232,7 +185,7 @@ pub unsafe fn sift_rs_deadkeys_apply_bounds(
         let dk = DeadKey { rel: *rel, seg_gen };
         let bk = BoundKey { term_off, sb };
         with_deadkeys_mut(|cache| {
-            let Some(seg) = cache.segs.get_mut(&dk) else {
+            let Some(seg) = cache.map.get_mut(&dk) else {
                 return false;
             };
             let Some(cached) = seg.bounds.get(&bk) else {
@@ -280,20 +233,7 @@ pub fn sift_rs_deadkeys_note_bound(
 }
 pub unsafe fn sift_deadkeys_drop_file(loc: *const CRelFileLocator) {
     let target = unsafe { *loc };
-    let mut cache = match DEADKEYS.lock() {
-        Ok(g) => g,
-        Err(e) => e.into_inner(),
-    };
-    let mut freed = 0usize;
-    cache.segs.retain(|k, v| {
-        if k.rel == target {
-            freed += v.bytes;
-            false
-        } else {
-            true
-        }
-    });
-    cache.total_bytes = cache.total_bytes.saturating_sub(freed);
+    lock_unpoison(&DEADKEYS).retain_entries(|k, _| k.rel != target);
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn sift_bm25_row_max_bound(

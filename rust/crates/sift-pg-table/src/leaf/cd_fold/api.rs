@@ -6,6 +6,17 @@ pub unsafe fn cd_manifest_read_parts(
 ) -> *mut c_void {
     unsafe { sift_manifest_read_parts(rel, e.cast(), np).cast() }
 }
+#[inline]
+const fn part_lock_args(kind: c_int, excl: bool) -> (c_int, c_int) {
+    (
+        if kind == 1 {
+            SIFT_PART_COMPACT
+        } else {
+            SIFT_PART_CHANGE
+        },
+        if excl { EXCLUSIVE_LOCK } else { SHARE_LOCK },
+    )
+}
 pub unsafe fn cd_part_lock(
     rel: *mut sift_abi::HostRel,
     pid: u64,
@@ -13,21 +24,11 @@ pub unsafe fn cd_part_lock(
     excl: bool,
     cond: bool,
 ) -> bool {
-    let lk = if kind == 1 {
-        SIFT_PART_COMPACT
-    } else {
-        SIFT_PART_CHANGE
-    };
-    let lm = if excl { EXCLUSIVE_LOCK } else { SHARE_LOCK };
+    let (lk, lm) = part_lock_args(kind, excl);
     unsafe { sift_part_lock_acquire(rel, pid as u32, lk, lm, cond) }
 }
 pub unsafe fn cd_part_unlock(rel: *mut sift_abi::HostRel, pid: u64, kind: c_int, excl: bool) {
-    let lk = if kind == 1 {
-        SIFT_PART_COMPACT
-    } else {
-        SIFT_PART_CHANGE
-    };
-    let lm = if excl { EXCLUSIVE_LOCK } else { SHARE_LOCK };
+    let (lk, lm) = part_lock_args(kind, excl);
     unsafe { sift_part_lock_release(rel, pid as u32, lk, lm) };
 }
 pub fn cd_rel_is_index(rel: *mut sift_abi::HostRel) -> bool {
@@ -35,9 +36,7 @@ pub fn cd_rel_is_index(rel: *mut sift_abi::HostRel) -> bool {
     (rfl & (1 << 4)) != 0
 }
 pub fn cd_xlog_pages_written() -> u64 {
-    let mut env = CSiftF2PgIo::default();
-    let _ = cd_op(1, &mut env);
-    env.u2
+    crate::leaf::cd_op_u2(1)
 }
 pub unsafe fn cd_gc_commit_empty(
     rel: *mut sift_abi::HostRel,
@@ -48,15 +47,17 @@ pub unsafe fn cd_gc_commit_empty(
     db: *mut u32,
     ndir: c_int,
 ) {
-    let mut edit: crate::types::CSiftManifestEdit = unsafe { zeroed() };
-    edit.part_id = pid;
-    edit.key_lo = unsafe { (*e.cast::<CSiftPartitionEntry>()).key_lo.as_ptr() };
-    edit.set_col_delta = true;
-    edit.new_col_delta = unsafe { core::ptr::read(ptr::from_ref(&cd_anchor_none()).cast()) };
-    edit.release = rl;
-    edit.nrelease = nr;
-    edit.struct_release = db;
-    edit.nstruct_release = ndir;
+    let edit = crate::types::CSiftManifestEdit {
+        part_id: pid,
+        key_lo: unsafe { (*e).key_lo.as_ptr() },
+        set_col_delta: true,
+        new_col_delta: unsafe { core::ptr::read(ptr::from_ref(&cd_anchor_none()).cast()) },
+        release: rl,
+        nrelease: nr,
+        struct_release: db,
+        nstruct_release: ndir,
+        ..Default::default()
+    };
     unsafe { sift_manifest_commit(rel, ptr::from_ref(&edit)) };
 }
 pub unsafe fn cd_gc_replace_segment(
@@ -67,15 +68,8 @@ pub unsafe fn cd_gc_replace_segment(
     plan: &CSiftColDeltaCompactPlan,
     pfx: &CSiftColDeltaAnchor,
 ) {
-    let _ = cd_op(
-        2,
-        &mut CSiftF2PgIo {
-            a: 4,
-            b: 22,
-            ..Default::default()
-        },
-    );
-    let e = unsafe { &*e_p.cast::<CSiftPartitionEntry>() };
+    crate::leaf::cd_op_ab(2, 4, 22);
+    let e = unsafe { &*e_p };
     let mut out_a = cd_anchor_none();
     let co = unsafe { sift_col_delta_chain_out_begin(rel.cast(), e_p.cast(), &mut out_a) };
     let cd_p = unsafe { sift_col_delta_chain_out_disk(co) };
@@ -122,19 +116,21 @@ pub unsafe fn cd_gc_replace_segment(
         }
         sr_vec.extend_from_slice(&d.replace_blks);
     }
-    let mut edit: crate::types::CSiftManifestEdit = unsafe { zeroed() };
-    edit.part_id = e.part_id;
-    edit.key_lo = e.key_lo.as_ptr();
-    edit.set_col_delta = true;
-    edit.new_col_delta = unsafe { core::ptr::read(ptr::from_ref(&out_a).cast()) };
-    edit.release = rl;
-    edit.nrelease = nrel;
-    edit.struct_release = if sr_vec.is_empty() {
-        ptr::null_mut()
-    } else {
-        sr_vec.as_mut_ptr()
+    let edit = crate::types::CSiftManifestEdit {
+        part_id: e.part_id,
+        key_lo: e.key_lo.as_ptr(),
+        set_col_delta: true,
+        new_col_delta: unsafe { core::ptr::read(ptr::from_ref(&out_a).cast()) },
+        release: rl,
+        nrelease: nrel,
+        struct_release: if sr_vec.is_empty() {
+            ptr::null_mut()
+        } else {
+            sr_vec.as_mut_ptr()
+        },
+        nstruct_release: sr_vec.len() as c_int,
+        ..Default::default()
     };
-    edit.nstruct_release = sr_vec.len() as c_int;
     unsafe {
         sift_manifest_commit(rel, ptr::from_ref(&edit));
         d.replace_blks.clear();

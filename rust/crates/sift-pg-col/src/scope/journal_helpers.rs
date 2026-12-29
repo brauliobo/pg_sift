@@ -8,7 +8,7 @@ use crate::pg_prim::{sift_cpg_get_attname, sift_host_pg_mcxt_delete};
 pub(super) use crate::scope::declaration::NOTICE_ELEVEL;
 use crate::scope::declaration::read_spec;
 pub(super) use crate::track::hear::{ACCESS_EXCLUSIVE_LOCK, SHARE_ROW_EXCLUSIVE_LOCK};
-use core::ffi::{CStr, c_char};
+use core::ffi::c_char;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use std::format;
@@ -27,13 +27,7 @@ pub(super) unsafe fn sc_attnames2(
         Ok((m, k))
     }
 }
-pub(super) unsafe fn cstr_lossy(p: *const c_char) -> std::borrow::Cow<'static, str> {
-    if p.is_null() {
-        std::borrow::Cow::Borrowed("")
-    } else {
-        unsafe { CStr::from_ptr(p) }.to_string_lossy()
-    }
-}
+pub(super) use crate::common::cstr_lossy;
 pub(super) unsafe fn jstmt_str(
     rel: *mut HostRel,
     m: *const c_char,

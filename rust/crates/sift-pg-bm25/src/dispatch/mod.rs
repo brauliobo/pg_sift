@@ -66,6 +66,18 @@ pub(crate) unsafe fn host_try_val<T, F: FnMut() -> T>(
     }
 }
 #[inline]
+pub(crate) unsafe fn host_try<T, F: FnMut() -> T>(f: F) -> Result<T, sift_host::SiftError> {
+    let mut out = core::mem::MaybeUninit::uninit();
+    sift_pg_base::guard::call_host(|eb| {
+        let (st, val) = unsafe { host_try_val(eb, f) };
+        if let Some(v) = val {
+            out.write(v);
+        }
+        st
+    })?;
+    Ok(unsafe { out.assume_init() })
+}
+#[inline]
 pub(crate) unsafe fn host_try_void(err: *mut SiftErrBuf, mut f: impl FnMut()) -> SiftStatus {
     unsafe { host_try_val(err, || f()).0 }
 }

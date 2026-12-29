@@ -7,26 +7,6 @@ pg_try! {
     relation_release(in_relation: *mut sift_abi::HostRel) => sift_pg_base::pg::externs::RelationClose(in_relation);
     numeric_key(in_datum: usize, in_number: i32) -> i64 => sift_pg_col::types::sift_col_numeric_key(in_number, in_datum, 0);
 }
-sift_pg_base::pg_status! {
-    pub fn sift_table_pg_result_row(in_fc: *mut sift_abi::HostCallInfo, in_values: *mut u64, in_nulls: *mut bool, out_value: *mut usize);
-    pub fn sift_table_pg_split_names(in_str: *mut core::ffi::c_char, out_ok: *mut bool, out_names: *mut *mut sift_abi::PgList);
-    pub fn sift_table_pg_less_operator(in_oid: u32, out_value: *mut u32);
-    pub fn sift_table_pg_quote_name(in_str: *mut core::ffi::c_char, out_value: *mut *mut core::ffi::c_char);
-    pub fn sift_table_pg_virtual_sysattr(in_slot: *mut sift_abi::HostSlot, in_nulls: *mut bool, in_number: i32, out_value: *mut usize);
-    pub fn sift_table_pg_virtual_materialize(in_slot: *mut sift_abi::HostSlot);
-    pub fn sift_table_pg_virtual_copy(in_slot: *mut sift_abi::HostSlot, in_slot2: *mut sift_abi::HostSlot);
-    pub fn sift_table_pg_virtual_heap(in_slot: *mut sift_abi::HostSlot, out_value: *mut *mut HeapTupleData);
-    pub fn sift_table_pg_virtual_minimal(in_slot: *mut sift_abi::HostSlot, in_number: u32, out_value: *mut *mut MinimalTupleData);
-    pub fn sift_table_pg_virtual_clear(in_slot: *mut sift_abi::HostSlot);
-    pub fn sift_table_pg_relation_get(in_oid: u32, out_value: *mut *mut sift_abi::HostRel);
-    pub fn sift_table_pg_column_expr(in_relation: *mut sift_abi::HostRel, in_number: i32, out_variable: *mut *mut Var, out_expression: *mut *mut Expr);
-    pub fn sift_table_pg_wide_type(in_oid: u32, out_value: *mut bool);
-    pub fn sift_table_pg_packed_data(in_datum: usize, out_data: *mut *mut core::ffi::c_char, out_length: *mut usize);
-    pub fn sift_table_pg_packed_value(in_datum: usize, out_data: *mut *mut core::ffi::c_char, out_length: *mut usize);
-    pub fn sift_table_pg_finite_key(in_datum: usize, in_number: i32, out_ok: *mut bool, out_key: *mut i64);
-    pub fn sift_table_pg_distinct_stats(in_oid: u32, in_int16: i16, out_ok: *mut bool, out_distinct: *mut f64);
-    pub fn sift_table_pg_bitmap_next(in_scan: *mut TableScanDescData, offsetnumber: *mut u16, out_ok: *mut bool, out_block: *mut u32, out_lossy: *mut bool, out_recheck: *mut bool, out_count: *mut i32);
-}
 pg_call!(result_row(
     in_fc: *mut sift_abi::HostCallInfo,
     in_values: *mut u64,

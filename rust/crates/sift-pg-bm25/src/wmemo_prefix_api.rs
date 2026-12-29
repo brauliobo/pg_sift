@@ -75,23 +75,19 @@ unsafe fn memo_name_key(
             eb
         ));
         let b = raw.cast::<u8>();
-        let (mut w, seg0) = (b, *p.seg);
-        let rel = *pg_rel_locator((*seg0).index);
-        ptr::copy_nonoverlapping(
-            (&raw const rel).cast::<u8>(),
-            w,
-            size_of::<CRelFileLocator>(),
-        );
-        w = w.add(size_of::<CRelFileLocator>());
-        let ndocs = p.stats.ndocs;
-        ptr::copy_nonoverlapping((&raw const ndocs).cast::<u8>(), w, size_of::<f64>());
-        w = w.add(size_of::<f64>());
-        let ns_i32 = p.nsegs;
-        ptr::copy_nonoverlapping((&raw const ns_i32).cast::<u8>(), w, size_of::<i32>());
-        w = w.add(size_of::<i32>());
-        let kl_i32 = keylen;
-        ptr::copy_nonoverlapping((&raw const kl_i32).cast::<u8>(), w, size_of::<i32>());
-        w = w.add(size_of::<i32>());
+        let out = sift_pg_base::guard::opt_slice_mut(b, total);
+        let mut pos = 0usize;
+        let mut put = |src: &[u8]| {
+            out[pos..pos + src.len()].copy_from_slice(src);
+            pos += src.len();
+        };
+        let rel = *pg_rel_locator((**p.seg).index);
+        put(&rel.spc_oid.to_ne_bytes());
+        put(&rel.db_oid.to_ne_bytes());
+        put(&rel.rel_number.to_ne_bytes());
+        put(&p.stats.ndocs.to_ne_bytes());
+        put(&p.nsegs.to_ne_bytes());
+        put(&keylen.to_ne_bytes());
         for s in 0..nsegs {
             let seg = *p.seg.add(s);
             let (mut live_ndocs, mut sum_dl) = (0u64, 0u64);
@@ -101,15 +97,11 @@ unsafe fn memo_name_key(
                 pg_pfree(b);
                 return lst;
             }
-            let mp = MemoPart {
-                seg_gen: (*seg).entry.seg_gen,
-                live_ndocs,
-                header_blk: u64::from((*seg).entry.header_blk),
-            };
-            ptr::copy_nonoverlapping((&raw const mp).cast::<u8>(), w, size_of::<MemoPart>());
-            w = w.add(size_of::<MemoPart>());
+            put(&(*seg).entry.seg_gen.to_ne_bytes());
+            put(&live_ndocs.to_ne_bytes());
+            put(&u64::from((*seg).entry.header_blk).to_ne_bytes());
         }
-        ptr::copy_nonoverlapping(key.cast::<u8>(), w, klen);
+        put(opt_slice(key.cast::<u8>(), klen));
         *len_out = total;
         *out_buf = b;
         SiftStatus::Ok

@@ -93,11 +93,11 @@ pub fn policy_from_c(pol: *const SiftCcPolicyC) -> CcPolicy {
 }
 #[inline]
 pub const fn perm_bits(n: u32) -> u32 {
-    let mut b = 1u32;
-    while (1u64 << b) < (n as u64) {
-        b += 1;
+    if n <= 2 {
+        1
+    } else {
+        u32::BITS - (n - 1).leading_zeros()
     }
-    b
 }
 #[inline]
 pub fn perm_bytes(n: u32, bits: u32) -> u64 {
@@ -122,11 +122,11 @@ pub fn hash_slots(n: u32) -> u32 {
 }
 #[inline]
 fn hash_cb(n: u32) -> u32 {
-    let mut b = 1u32;
-    while (1u64 << b) <= (n as u64) {
-        b += 1;
+    if n < 2 {
+        1
+    } else {
+        u32::BITS - n.leading_zeros()
     }
-    b
 }
 #[inline]
 fn hash_pos(h: u64, nslots: u32) -> u32 {

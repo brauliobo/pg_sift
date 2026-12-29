@@ -15,25 +15,39 @@ macro_rules! pg_try {
     (@ret $ret:ty) => { $ret };
 }
 macro_rules! pg_call {
-    ($name:ident($($arg:ident: $ty:ty),*) => $ffi:ident) => {
+    ($(#[$attr:meta])* $name:ident($($arg:ident: $ty:ty),* $(,)?) => $ffi:ident) => {
+        unsafe extern "C" {
+            $(#[$attr])*
+            pub fn $ffi($($arg: $ty,)* err: *mut SiftErrBuf) -> SiftStatus;
+        }
         #[inline]
-        pub fn $name($($arg:$ty),*) -> Result<(),SiftError> {
+        pub fn $name($($arg: $ty),*) -> Result<(), SiftError> {
             unsafe { sift_pg_base::host_result!($ffi($($arg),*)) }
         }
     };
-    ($name:ident($($arg:ident: $ty:ty),*) -> $ret:ty => $ffi:ident) => {
+    ($(#[$attr:meta])* $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ty => $ffi:ident) => {
+        unsafe extern "C" {
+            $(#[$attr])*
+            pub fn $ffi($($arg: $ty,)* out_value: *mut $ret, err: *mut SiftErrBuf) -> SiftStatus;
+        }
         #[inline]
-        pub fn $name($($arg:$ty),*) -> Result<$ret,SiftError> {
-            sift_pg_base::guard::host_out(<$ret>::default(), |output, err| unsafe { $ffi($($arg,)* output,err) })
+        pub fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
+            sift_pg_base::guard::host_out(<$ret>::default(), |output, err| unsafe {
+                $ffi($($arg,)* output, err)
+            })
         }
     };
-    ($name:ident($($arg:ident: $ty:ty),*) -> $ret:ident { $($field:ident: $ft:ty),+ } => $ffi:ident) => {
+    ($(#[$attr:meta])* $name:ident($($arg:ident: $ty:ty),* $(,)?) -> $ret:ident { $($field:ident: $ft:ty),+ $(,)? } => $ffi:ident) => {
+        unsafe extern "C" {
+            $(#[$attr])*
+            pub fn $ffi($($arg: $ty,)* $($field: *mut $ft,)+ err: *mut SiftErrBuf) -> SiftStatus;
+        }
         #[derive(Debug, Default)]
-        pub struct $ret { $(pub $field:$ft),+ }
+        pub struct $ret { $(pub $field: $ft),+ }
         #[inline]
-        pub fn $name($($arg:$ty),*) -> Result<$ret,SiftError> {
+        pub fn $name($($arg: $ty),*) -> Result<$ret, SiftError> {
             let mut value = $ret::default();
-            unsafe { sift_pg_base::host_result!($ffi($($arg,)* $((&raw mut value.$field).cast()),+)) }?;
+            unsafe { sift_pg_base::host_result!($ffi($($arg,)* $(&raw mut value.$field),+)) }?;
             Ok(value)
         }
     };

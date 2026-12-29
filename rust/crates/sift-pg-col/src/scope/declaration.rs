@@ -9,7 +9,7 @@ use crate::host::agg::{sift_keymap_same_kind, sift_keymap_type, sift_scope_word_
 use crate::host::f1::sift_conn_integer_type;
 use crate::leaves::access;
 use crate::pg_prim::{sift_cpg_ereport_msg, sift_cpg_get_attname};
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -30,13 +30,7 @@ pub(super) struct PairBtreeCand {
 unsafe extern "C" {
     pub(super) static sift_scope_max_multiplicity: f64;
 }
-pub(super) unsafe fn cstr_lossy(p: *const c_char) -> std::borrow::Cow<'static, str> {
-    if p.is_null() {
-        std::borrow::Cow::Borrowed("")
-    } else {
-        unsafe { CStr::from_ptr(p) }.to_string_lossy()
-    }
-}
+pub(super) use crate::common::cstr_lossy;
 pub(super) unsafe fn raise(
     tag: c_int,
     msg: &str,

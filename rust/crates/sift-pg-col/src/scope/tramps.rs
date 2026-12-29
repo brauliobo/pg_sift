@@ -67,16 +67,7 @@ pub unsafe extern "C" fn sift_scope_relation_index(
     member: *mut i16,
     scope_key: *mut i16,
 ) -> u32 {
-    unsafe {
-        sift_pg_base::pg::frame::pg_result_out(index, 0, |out| {
-            let (r, a, b, bt) = sift_rs_scope_path_index(heap, index, s.cast(), 0)?;
-            *rel = r;
-            *member = a;
-            *scope_key = b;
-            *out = bt;
-            Ok(())
-        })
-    }
+    unsafe { sift_scope_hop_index(heap, index, s, 0, rel, member, scope_key) }
 }
 #[allow(clippy::too_many_arguments)]
 pub unsafe extern "C" fn sift_scope_hop_index(

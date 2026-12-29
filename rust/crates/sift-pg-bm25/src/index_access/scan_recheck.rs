@@ -114,14 +114,14 @@ pub(crate) unsafe fn cscan_explain_rs(
 ) -> Result<(), SiftError> {
     unsafe {
         guarded_call(|| {
-            let mut a = requests::ExplainScan {
-                ..Default::default()
-            };
-            a.node = node.cast();
-            a.scan = pg_handles.cast();
-            a.state = ancestors.cast();
-            a.explain = es.cast();
-            a.kind = i64::from(mode);
+            let mut a = sift_pg_base::req!(
+                requests::ExplainScan;
+                node: node.cast(),
+                scan: pg_handles.cast(),
+                state: ancestors.cast(),
+                explain: es.cast(),
+                kind: i64::from(mode)
+            );
             let mut eb = SiftErrBuf::zero();
             check_st(a.call(&mut eb), &eb);
             let (idx, q_str, sf_str, ks_list, plan_p, idx_oid) = (

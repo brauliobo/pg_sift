@@ -92,35 +92,19 @@ unsafe fn weigh_leaf(
             idx += tail_wbuf_terms_rs(l, all_ptr.add(idx), err)? as usize;
             n_all = idx;
             let all_slice = sift_pg_base::guard::opt_slice_mut(all_ptr, n_all);
+            let term_bytes = |t: *mut CLeafTerm| {
+                sift_pg_base::guard::opt_slice((*t).term.cast::<u8>(), (*t).len as usize)
+            };
             sift_host::sort::sort_by(&mut all_slice[..], &mut |&a, &b| {
-                let sa = sift_pg_base::guard::opt_slice((*a).term.cast::<u8>(), (*a).len as usize);
-                let sb = sift_pg_base::guard::opt_slice((*b).term.cast::<u8>(), (*b).len as usize);
-                sa.cmp(sb)
+                term_bytes(a).cmp(term_bytes(b))
             });
-            let mut ldf = Vec::with_capacity(n_all);
-            let mut i = 0usize;
-            while i < n_all {
-                let si = sift_pg_base::guard::opt_slice(
-                    (*all_slice[i]).term.cast::<u8>(),
-                    (*all_slice[i]).len as usize,
-                );
-                let (mut df, mut j) = (0.0f64, i);
-                while j < n_all {
-                    let sj = sift_pg_base::guard::opt_slice(
-                        (*all_slice[j]).term.cast::<u8>(),
-                        (*all_slice[j]).len as usize,
-                    );
-                    if sj != si {
-                        break;
-                    }
-                    df += f64::from((*all_slice[j]).info.ldf);
-                    j += 1;
-                }
-                if df > 0.0 {
-                    ldf.push(df);
-                }
-                i = j;
-            }
+            let ldf: Vec<f64> = all_slice
+                .chunk_by(|&a, &b| term_bytes(a) == term_bytes(b))
+                .filter_map(|grp| {
+                    let df: f64 = grp.iter().map(|&t| f64::from((*t).info.ldf)).sum();
+                    (df > 0.0).then_some(df)
+                })
+                .collect();
             leaf_blended_df(p.stats.ndocs, &ldf)
         };
         let w = sift_kern_term_weight(

@@ -2,9 +2,7 @@ use super::*;
 use core::ffi::c_void;
 /* ---- Fast-intent host hooks ---- */
 fn fi_gucs() -> CSiftF2PgIo {
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 14);
-    let _ = lock_op(12, &mut io);
-    io
+    crate::leaf::lock_op_a(12, 14).unwrap_or_default()
 }
 pub fn fi_esc_buckets_default() -> u32 {
     fi_gucs().u0 as u32
@@ -22,9 +20,7 @@ pub unsafe fn fi_layout_buckets(s: *const CSiftRowLockShmLayout) -> u32 {
     unsafe { (*s).esc_buckets }
 }
 pub fn fi_get_top_xid() -> Result<u32, sift_host::SiftError> {
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 1);
-    lock_op(8, &mut io)?;
-    Ok(io.u0 as u32)
+    crate::leaf::lock_op_a(8, 1).map(|io| io.u0 as u32)
 }
 pub unsafe fn fi_view(s_raw: *mut CSiftRowLockShmLayout, out_p: *mut CFastLayoutView) {
     unsafe {
@@ -124,9 +120,7 @@ pub fn lrow_ctid_moved_parts(ctid: CItemPointer) -> bool {
     ctid.blkid_hi == 0xFFFF && ctid.blkid_lo == 0xFFFF && ctid.posid == 0xFFFD
 }
 pub fn lrow_isolation_xact_snap() -> bool {
-    let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 4);
-    let _ = lock_op(8, &mut io);
-    io.b0
+    crate::leaf::lock_op_a(8, 4).is_ok_and(|io| io.b0)
 }
 pub fn lrow_cur_xid_try(out: &mut u32) -> Result<(), sift_host::SiftError> {
     let mut io = sift_pg_base::req!(CSiftF2PgIo; a: 0);

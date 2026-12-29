@@ -8,7 +8,6 @@ use crate::fielddl_api::sift_seg_field_avgdl_ref;
 use crate::host::{
     check_interrupts, check_interrupts_err, host_mcxt_create_checked, pg_alloc, pg_mcxt_create,
     pg_mcxt_current, pg_mcxt_delete, pg_mcxt_reset, pg_repalloc, rs_register_drop,
-    status_to_err as lb_err,
 };
 use crate::livebounds_walk::sift_rs_sb_dirty_blocks;
 use crate::liveness::{live2_rows_rs, live2_rs, seg_page_mask_live_rs};
@@ -223,34 +222,28 @@ unsafe fn sb_dirty_blocks_status(
 }
 impl LiveBoundsHost for BoundScan {
     fn docref_sb(&mut self, i: i64) -> Result<u32, SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let r = unsafe { docref_rs(&mut *self.seg, &mut *self.dm, i as u32, &mut eb) }
-            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
-        Ok(r.sb)
+        crate::host::call_res(|eb| unsafe {
+            docref_rs(&mut *self.seg, &mut *self.dm, i as u32, eb)
+        })
+        .map(|r| r.sb)
     }
 
     fn read_dirty_chunk(&mut self, base: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.live` and `dst` are valid.
-        let st = unsafe {
+        crate::host::call_host(|eb| unsafe {
             seg_live_copy(
                 &raw const self.live,
                 live2_dirty_start(&self.h) + base,
                 dst.len(),
                 dst.as_mut_ptr(),
-                &mut eb,
+                eb,
             )
-        };
-        lb_err(st, &eb)
+        })
     }
 
     fn sb_dirty_blocks(&mut self, i: i64) -> Result<u32, SiftError> {
-        let mut out = 0u32;
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.seg` and `self.dm` are valid.
-        let st = unsafe { sb_dirty_blocks_status(self.seg, self.dm, i, &mut out, &mut eb) };
-        lb_err(st, &eb)?;
-        Ok(out)
+        crate::host::host_out(0u32, |out, eb| unsafe {
+            sb_dirty_blocks_status(self.seg, self.dm, i, out, eb)
+        })
     }
 
     fn release_sr(&mut self) {
@@ -296,7 +289,6 @@ impl LiveBoundsHost for BoundScan {
     }
 
     fn seek_and_load_docs(&mut self, gid: u32) -> Result<bool, SiftError> {
-        let mut eb = SiftErrBuf::default();
         // SAFETY: `self.cur` and `self.seg` are valid.
         unsafe {
             self.cur_grp = sift_seek(self.cur, gid);
@@ -304,8 +296,9 @@ impl LiveBoundsHost for BoundScan {
             if self.cur_grp.is_null() {
                 return Ok(false);
             }
-            let has = seg_docs_next_rs(&mut *self.seg, gid, &mut self.dc, &mut eb)
-                .map_err(|st| SiftError::from_err_buf(st, &eb))?;
+            let has = crate::host::call_res(|eb| {
+                seg_docs_next_rs(&mut *self.seg, gid, &mut self.dc, eb)
+            })?;
             Ok(has && self.dc.sb == gid)
         }
     }
@@ -324,17 +317,15 @@ impl LiveBoundsHost for BoundScan {
         page: i32,
         mask: &mut [u64; SIFT_OFFMASK_WORDS],
     ) -> Result<bool, SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let cnt = unsafe {
+        let cnt = crate::host::call_res(|eb| unsafe {
             seg_page_mask_live_rs(
                 &mut *self.seg,
                 &self.dc,
                 page as usize,
                 mask.as_mut_ptr(),
-                &mut eb,
+                eb,
             )
-        }
-        .map_err(|st| SiftError::from_err_buf(st, &eb))?;
+        })?;
         Ok(cnt != 0)
     }
 
@@ -344,7 +335,6 @@ impl LiveBoundsHost for BoundScan {
     }
 
     fn read_block_tf(&mut self, base: u32, cnt: u32) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
         // SAFETY: grows `self.blk_tf` in `self.cx` as needed and decodes block TFs.
         unsafe {
             let need = cnt + (SIFT_KERN_PAD as u32);
@@ -354,13 +344,13 @@ impl LiveBoundsHost for BoundScan {
                 } else {
                     1024
                 });
-                let mut nb = ptr::null_mut();
-                let st = if self.blk_tf.is_null() {
-                    pg_alloc(self.cx, ncap as usize, false, false, &mut nb, &mut eb)
-                } else {
-                    pg_repalloc(self.blk_tf.cast(), ncap as usize, false, &mut nb, &mut eb)
-                };
-                lb_err(st, &eb)?;
+                let nb = crate::host::host_out(ptr::null_mut(), |nb, eb| {
+                    if self.blk_tf.is_null() {
+                        pg_alloc(self.cx, ncap as usize, false, false, nb, eb)
+                    } else {
+                        pg_repalloc(self.blk_tf.cast(), ncap as usize, false, nb, eb)
+                    }
+                })?;
                 self.blk_tf = nb.cast::<u8>();
                 self.tfcap = ncap;
             }
@@ -370,8 +360,7 @@ impl LiveBoundsHost for BoundScan {
     }
 
     fn load_block_dl(&mut self, blk: i32, live_pages: u32, field: i32) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let res = unsafe {
+        crate::host::call_res(|eb| unsafe {
             if field >= 0 {
                 seg_block_field_dl_rs(
                     &mut *self.seg,
@@ -380,7 +369,7 @@ impl LiveBoundsHost for BoundScan {
                     live_pages,
                     field as usize,
                     self.dl.as_mut_ptr(),
-                    &mut eb,
+                    eb,
                 )
             } else {
                 seg_block_dl_rs(
@@ -389,11 +378,10 @@ impl LiveBoundsHost for BoundScan {
                     blk as usize,
                     live_pages,
                     self.dl.as_mut_ptr(),
-                    &mut eb,
+                    eb,
                 )
             }
-        };
-        res.map_err(|st| SiftError::from_err_buf(st, &eb))
+        })
     }
 
     fn row_max_bound(

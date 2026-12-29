@@ -55,6 +55,7 @@ pub mod livebounds_api;
 pub mod livebounds_walk;
 pub mod liveness;
 pub mod livestream;
+pub(crate) mod lru_cache;
 pub mod merge;
 pub mod par_api;
 #[cfg(feature = "host-pg")]

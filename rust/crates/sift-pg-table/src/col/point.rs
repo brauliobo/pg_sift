@@ -33,15 +33,12 @@ const fn cpoint_next(p: u32, nslots: u32) -> u32 {
 }
 #[inline]
 fn cpoint_slots(n: u32, exact: bool) -> u32 {
-    let mut s = 16u64;
+    let want = (u64::from(n) * 4).div_ceil(3).max(16);
     if exact {
-        let want = (u64::from(n) * 4).div_ceil(3);
-        return if want > s { want as u32 } else { s as u32 };
+        want as u32
+    } else {
+        want.next_power_of_two() as u32
     }
-    while s * 3 < u64::from(n) * 4 {
-        s *= 2;
-    }
-    s as u32
 }
 #[inline]
 const fn log2_floor(x: u64) -> u32 {
@@ -50,31 +47,15 @@ const fn log2_floor(x: u64) -> u32 {
 #[inline]
 fn pk_put(buf: &mut [u8], at: u64, v: u64) {
     let byte_off = (at / 8) as usize;
-    let mut w = u64::from_le_bytes([
-        buf[byte_off],
-        buf[byte_off + 1],
-        buf[byte_off + 2],
-        buf[byte_off + 3],
-        buf[byte_off + 4],
-        buf[byte_off + 5],
-        buf[byte_off + 6],
-        buf[byte_off + 7],
-    ]);
+    let mut w = u64::from_le_bytes(buf[byte_off..byte_off + 8].try_into().unwrap_or([0; 8]));
     w |= v << (at % 8);
     buf[byte_off..byte_off + 8].copy_from_slice(&w.to_le_bytes());
 }
 fn pk_maxrun(e: &[(i64, u64)], rbits: u32) -> u32 {
-    let (mut most, mut i) = (0u32, 0usize);
-    while i < e.len() {
-        let bk = (e[i].0 as u64) >> rbits;
-        let mut j = i + 1;
-        while j < e.len() && ((e[j].0 as u64) >> rbits) == bk {
-            j += 1;
-        }
-        most = most.max((j - i) as u32);
-        i = j;
-    }
-    most
+    e.chunk_by(|a, b| ((a.0 as u64) >> rbits) == ((b.0 as u64) >> rbits))
+        .map(<[_]>::len)
+        .max()
+        .unwrap_or(0) as u32
 }
 pub unsafe fn sift_cpoint_spec_parse(
     opt: *const c_char,

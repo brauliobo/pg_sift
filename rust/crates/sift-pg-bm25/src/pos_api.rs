@@ -12,7 +12,7 @@ use crate::dispatch::stats::pos_on_ckpt_bytes;
 use crate::dispatch::{rs_drop_handle_now, rs_register_drop_handle};
 use crate::host::{
     bm25_raise, pg_alloc, pg_mcxt_current, pg_raise_err, pg_spool_read, pg_spool_rewind,
-    pg_spool_write, rs_register_drop, status_to_err as pos_err,
+    pg_spool_write, rs_register_drop,
 };
 use crate::posblk_api::sift_posbuf_grow;
 use crate::posting_api::CSiftPostingCursor;
@@ -74,24 +74,19 @@ impl KsCtx {
 
 impl KeySpoolHost for KsCtx {
     fn spool_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.sp` is an open spool.
-        let st = unsafe { pg_spool_write(self.sp, data.as_ptr(), data.len(), &mut eb) };
-        pos_err(st, &eb)
+        crate::host::call_host(|eb| unsafe {
+            pg_spool_write(self.sp, data.as_ptr(), data.len(), eb)
+        })
     }
 
     fn spool_read(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.sp` is an open spool.
-        let st = unsafe { pg_spool_read(self.sp, dst.as_mut_ptr(), dst.len(), &mut eb) };
-        pos_err(st, &eb)
+        crate::host::call_host(|eb| unsafe {
+            pg_spool_read(self.sp, dst.as_mut_ptr(), dst.len(), eb)
+        })
     }
 
     fn spool_rewind(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.sp` is an open spool.
-        let st = unsafe { pg_spool_rewind(self.sp, &mut eb) };
-        pos_err(st, &eb)
+        crate::host::call_host(|eb| unsafe { pg_spool_rewind(self.sp, eb) })
     }
 
     fn spool_len(&self) -> u64 {
@@ -100,33 +95,25 @@ impl KeySpoolHost for KsCtx {
     }
 
     fn sw_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.sw` is an open stream writer.
-        let st = unsafe {
-            crate::dispatch::io::seg_sw_write(self.sw, data.as_ptr().cast(), data.len(), &mut eb)
-        };
-        pos_err(st, &eb)
+        crate::host::call_host(|eb| unsafe {
+            crate::dispatch::io::seg_sw_write(self.sw, data.as_ptr().cast(), data.len(), eb)
+        })
     }
 
     fn tf_restarts_rewind(&mut self) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.tf_restarts` is an open spool.
-        let st = unsafe { pg_spool_rewind(self.tf_restarts, &mut eb) };
-        pos_err(st, &eb)
+        crate::host::call_host(|eb| unsafe { pg_spool_rewind(self.tf_restarts, eb) })
     }
 
     fn tf_restarts_read(&mut self, dst: &mut [u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.tf_restarts` is an open spool.
-        let st = unsafe { pg_spool_read(self.tf_restarts, dst.as_mut_ptr(), dst.len(), &mut eb) };
-        pos_err(st, &eb)
+        crate::host::call_host(|eb| unsafe {
+            pg_spool_read(self.tf_restarts, dst.as_mut_ptr(), dst.len(), eb)
+        })
     }
 
     fn out_restarts_write(&mut self, data: &[u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.out_restarts` is an open spool.
-        let st = unsafe { pg_spool_write(self.out_restarts, data.as_ptr(), data.len(), &mut eb) };
-        pos_err(st, &eb)
+        crate::host::call_host(|eb| unsafe {
+            pg_spool_write(self.out_restarts, data.as_ptr(), data.len(), eb)
+        })
     }
 }
 
@@ -143,20 +130,16 @@ struct PosCursorHost(*mut CSiftPostingCursor);
 
 impl PosIoHost for PosCursorHost {
     fn read_pos(&mut self, off: u64, dst: &mut [u8]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        // SAFETY: `self.0` is a valid posting cursor.
         let view = unsafe { read_cursor_view(self.0) };
-        // SAFETY: reads `dst.len()` bytes from `view.sr` at `view.posoff + off`.
-        let st = unsafe {
+        crate::host::call_host(|eb| unsafe {
             pos_sr_read_try(
                 view.sr,
                 view.posoff.wrapping_add(off),
                 dst.as_mut_ptr(),
                 dst.len(),
-                &mut eb,
+                eb,
             )
-        };
-        pos_err(st, &eb)
+        })
     }
 
     fn on_ckpt_bytes(&mut self, bytes: u64) {

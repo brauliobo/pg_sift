@@ -33,15 +33,16 @@ pub unsafe fn sift_rs_row_pack_validate_head(
             ));
         }
         let bytes = core::slice::from_raw_parts(head, head_len);
-        let magic = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-        let version = u16::from_le_bytes([bytes[4], bytes[5]]);
-        let h_ncols = u16::from_le_bytes([bytes[8], bytes[9]]);
-        let rows_per_blk = u16::from_le_bytes([bytes[10], bytes[11]]);
-        let nblocks = u32::from_le_bytes([bytes[12], bytes[13], bytes[14], bytes[15]]);
-        let dir_off = u32::from_le_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
-        let data_off = u64::from_le_bytes([
-            bytes[24], bytes[25], bytes[26], bytes[27], bytes[28], bytes[29], bytes[30], bytes[31],
-        ]);
+        let le_u16 = |o: usize| u16::from_le_bytes(bytes[o..o + 2].try_into().unwrap_or([0; 2]));
+        let le_u32 = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap_or([0; 4]));
+        let le_u64 = |o: usize| u64::from_le_bytes(bytes[o..o + 8].try_into().unwrap_or([0; 8]));
+        let magic = le_u32(0);
+        let version = le_u16(4);
+        let h_ncols = le_u16(8);
+        let rows_per_blk = le_u16(10);
+        let nblocks = le_u32(12);
+        let dir_off = le_u32(20);
+        let data_off = le_u64(24);
         let v2 = version == SIFT_ROW_PACK_VER;
         let meta_len = 32 + (ncols as usize) * 16;
         let need_head = meta_len + if v2 { 4 } else { 0 };
@@ -61,18 +62,10 @@ pub unsafe fn sift_rs_row_pack_validate_head(
                 "sift: a row pack does not match its part",
             ));
         }
-        if v2 {
-            let stored_crc = u32::from_le_bytes([
-                bytes[meta_len],
-                bytes[meta_len + 1],
-                bytes[meta_len + 2],
-                bytes[meta_len + 3],
-            ]);
-            if crc32c(&bytes[..meta_len]) != stored_crc {
-                return Err(SiftError::corrupt_data(
-                    "sift: a row pack header checksum does not match",
-                ));
-            }
+        if v2 && crc32c(&bytes[..meta_len]) != le_u32(meta_len) {
+            return Err(SiftError::corrupt_data(
+                "sift: a row pack header checksum does not match",
+            ));
         }
         for c in 0..(ncols as usize) {
             let o = 32 + c * 16;
@@ -81,16 +74,7 @@ pub unsafe fn sift_rs_row_pack_validate_head(
                 width: bytes[o + 1],
                 pad16: 0,
                 pad32: 0,
-                base: i64::from_le_bytes([
-                    bytes[o + 8],
-                    bytes[o + 9],
-                    bytes[o + 10],
-                    bytes[o + 11],
-                    bytes[o + 12],
-                    bytes[o + 13],
-                    bytes[o + 14],
-                    bytes[o + 15],
-                ]),
+                base: le_u64(o + 8) as i64,
             };
             if !column_valid(&col) {
                 return Err(SiftError::corrupt_data(format!(

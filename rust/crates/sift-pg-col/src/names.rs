@@ -5,6 +5,7 @@ use crate::am::relation_access::{
     sift_r3_proj_source_qualname, sift_r3_raise_err_try,
 };
 use crate::am::tramps::sift_col_rekey;
+use crate::common::cstr_lossy;
 use crate::host::agg::{
     sift_rs_scope_parse, sift_rs_scope_parsed_col, sift_rs_scope_parsed_drop,
     sift_rs_scope_parsed_get, sift_rs_scope_parsed_len,
@@ -27,7 +28,7 @@ use crate::pg_prim::{
 use crate::pg_rs_call_out;
 use crate::scope::declaration::NOTICE_ELEVEL;
 use crate::suggest_walk::sift_rs_suggest_walk_doc;
-use core::ffi::{CStr, c_char, c_int, c_void};
+use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::handles::SiftColSample;
 use sift_abi::pg::JSONBOID;
@@ -44,13 +45,6 @@ use sift_pg_core::sys::root::col::suggest::{
 use std::ffi::CString;
 use std::format;
 use std::vec::Vec;
-unsafe fn cstr_lossy(p: *const c_char) -> std::borrow::Cow<'static, str> {
-    if p.is_null() {
-        std::borrow::Cow::Borrowed("")
-    } else {
-        unsafe { CStr::from_ptr(p) }.to_string_lossy()
-    }
-}
 pub unsafe fn sift_flip7_quote_identifier(ident: *const c_char) -> *const c_char {
     let mut out = ident;
     let mut eb = SiftErrBuf::default();

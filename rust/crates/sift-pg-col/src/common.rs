@@ -220,6 +220,20 @@ pub fn raise_col_err(tag: c_int, msg: &str) -> Result<(), SiftError> {
     }
 }
 
+/// Converts a nullable C string pointer into a lossy `Cow<'static, str>`.
+///
+/// # Safety
+/// If non-null, `p` must point to a valid NUL-terminated C string valid for `'static`.
+#[cfg(feature = "host-pg")]
+#[inline]
+pub(crate) unsafe fn cstr_lossy(p: *const c_char) -> std::borrow::Cow<'static, str> {
+    if p.is_null() {
+        std::borrow::Cow::Borrowed("")
+    } else {
+        unsafe { core::ffi::CStr::from_ptr(p) }.to_string_lossy()
+    }
+}
+
 /// Copies a static table of C function pointers into an output slot array.
 ///
 /// # Safety

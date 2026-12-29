@@ -138,7 +138,7 @@ pub(crate) const FNV1A_64_INIT: u64 = 0xCBF2_9CE4_8422_2325;
 
 /// 64-bit FNV-1a hash of `data`.
 #[inline]
-pub(crate) fn fnv1a_64(data: &[u8]) -> u64 {
+pub fn fnv1a_64(data: &[u8]) -> u64 {
     fnv1a_64_update(FNV1A_64_INIT, data)
 }
 

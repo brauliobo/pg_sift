@@ -105,9 +105,9 @@ pub(crate) unsafe fn doc_rank_local(
 }
 impl FieldDlHost for FdlCtx {
     fn docs_next(&mut self, sb: u32) -> Result<Option<(u32, bool)>, SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let ok = unsafe { seg_docs_next_rs(&mut *self.seg, sb, &mut self.dc, &mut eb) }
-            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
+        let ok = crate::host::call_res(|eb| unsafe {
+            seg_docs_next_rs(&mut *self.seg, sb, &mut self.dc, eb)
+        })?;
         Ok(ok.then_some((self.dc.sb, self.dc.dirty)))
     }
 
@@ -116,37 +116,26 @@ impl FieldDlHost for FdlCtx {
         p: i32,
         out: &mut [u64; SIFT_OFFMASK_WORDS],
     ) -> Result<bool, SiftError> {
-        let mut eb = SiftErrBuf::default();
-        unsafe {
+        crate::host::call_res(|eb| unsafe {
             seg_page_rs(
                 &mut *self.seg,
                 &self.dc,
                 p as usize,
                 out.as_mut_ptr(),
                 ptr::null_mut(),
-                &mut eb,
+                eb,
             )
-        }
-        .map_err(|st| SiftError::from_err_buf(st, &eb))
+        })
     }
 
     fn page_live(&mut self, p: i32, out: &mut [u64; SIFT_OFFMASK_WORDS]) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        unsafe {
-            seg_page_live_rs(
-                &mut *self.seg,
-                &self.dc,
-                p as usize,
-                out.as_mut_ptr(),
-                &mut eb,
-            )
-        }
-        .map_err(|st| SiftError::from_err_buf(st, &eb))
+        crate::host::call_res(|eb| unsafe {
+            seg_page_live_rs(&mut *self.seg, &self.dc, p as usize, out.as_mut_ptr(), eb)
+        })
     }
 
     fn load_block_field_dl(&mut self, b: i32, want: u32, f: i32) -> Result<(), SiftError> {
-        let mut eb = SiftErrBuf::default();
-        unsafe {
+        crate::host::call_res(|eb| unsafe {
             seg_block_field_dl_rs(
                 &mut *self.seg,
                 &self.dc,
@@ -154,10 +143,9 @@ impl FieldDlHost for FdlCtx {
                 want,
                 f as usize,
                 self.rows.as_mut_ptr(),
-                &mut eb,
+                eb,
             )
-        }
-        .map_err(|st| SiftError::from_err_buf(st, &eb))
+        })
     }
 
     fn block_field_dl_row(&self, pg: usize) -> Option<&[u16]> {
@@ -171,9 +159,7 @@ impl FieldDlHost for FdlCtx {
     }
 
     fn doc_rank(&mut self, p: i32, off: i32) -> Result<u64, SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let dm = unsafe { indexed_rs(&mut *self.seg, &self.dc, &mut eb) }
-            .map_err(|st| SiftError::from_err_buf(st, &eb))?;
+        let dm = crate::host::call_res(|eb| unsafe { indexed_rs(&mut *self.seg, &self.dc, eb) })?;
         Ok(unsafe { doc_rank_local(&raw const self.dc, dm, p, off) })
     }
 

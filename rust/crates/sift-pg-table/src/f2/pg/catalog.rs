@@ -74,59 +74,6 @@ sift_pg_base::pg_extern! {
     pub fn sift_table_pg_event_trigger(in_fc: *mut sift_abi::HostCallInfo, out_ok: *mut bool, out_tree: *mut *mut sift_abi::PgNode, out_event: *mut *mut core::ffi::c_char);
     pub fn sift_table_pg_option_flags(in_ops: *mut SiftTableFormatOps, out_value: *mut u32);
 }
-sift_pg_base::pg_status! {
-    pub fn sift_table_pg_is_sift_table(in_oid: u32, out_value: *mut bool);
-    pub fn sift_table_pg_namespace_oid(in_str: *mut core::ffi::c_char, out_value: *mut u32);
-    pub fn sift_table_pg_relation_exists(in_oid: u32, out_value: *mut bool);
-    pub fn sift_table_pg_col_am(out_value: *mut u32);
-    pub fn sift_table_pg_scope_am(out_value: *mut u32);
-    pub fn sift_table_pg_require_relation(in_oid: u32, out_value: *mut u32);
-    pub fn sift_table_pg_meta_status(in_relation: *mut sift_abi::HostRel, out_value: *mut i32);
-    pub fn sift_table_pg_inheritors(in_oid: u32, in_mode: i32, out_value: *mut *mut sift_abi::PgList);
-    #[link_name = "sift_pg_command_counter_increment"]
-    pub fn sift_table_pg_command_increment();
-    pub fn sift_table_pg_lock_index_heap(rangevar: *mut RangeVar, in_mode: i32, in_mode2: i32, out_value: *mut u32);
-    #[link_name = "sift_pg_relation_close"]
-    pub fn sift_table_pg_close_relation(in_relation: *mut sift_abi::HostRel, in_mode: i32);
-    #[link_name = "sift_pg_table_close"]
-    pub fn sift_table_pg_close_table(in_relation: *mut sift_abi::HostRel, in_mode: i32);
-    #[link_name = "sift_pg_index_close"]
-    pub fn sift_table_pg_close_index(in_relation: *mut sift_abi::HostRel, in_mode: i32);
-    pub fn sift_table_pg_has_extension(out_value: *mut bool);
-    pub fn sift_table_pg_drop_bases(in_relation: *mut sift_abi::HostRel, in_list: *mut sift_abi::PgList, in_bool: bool, out_value: *mut *mut sift_abi::PgList);
-    pub fn sift_table_pg_wants_restart(in_relation: *mut sift_abi::HostRel, out_value: *mut bool);
-    pub fn sift_table_pg_refresh_index(in_relation: *mut sift_abi::HostRel, in_relation2: *mut sift_abi::HostRel);
-    pub fn sift_table_pg_set_options(in_node: *mut sift_abi::PgNode, in_relation: *mut sift_abi::HostRel, in_list: *mut sift_abi::PgList, in_oid: u32, out_value: *mut bool);
-    pub fn sift_table_pg_partition_ddl(node: *mut sift_abi::PgNode);
-    pub fn sift_table_pg_maintenance_option(defelem: *mut DefElem, out_ok: *mut bool, out_name: *mut *mut core::ffi::c_char, out_value: *mut *mut core::ffi::c_char);
-    pub fn sift_table_pg_copy_alter(altertablestmt: *mut AlterTableStmt, in_list: *mut sift_abi::PgList, out_value: *mut *mut AlterTableStmt);
-    pub fn sift_table_pg_alter_lock(altertablestmt: *mut AlterTableStmt, out_value: *mut i32);
-    pub fn sift_table_pg_option_check(in_ops: *mut SiftTableFormatOps, in_relation: *mut sift_abi::HostRel, in_str: *mut core::ffi::c_char, in_str2: *mut core::ffi::c_char, in_char: *mut core::ffi::c_char, out_value: *mut bool);
-    pub fn sift_table_pg_option_known(in_ops: *mut SiftTableFormatOps, in_str: *mut core::ffi::c_char, out_value: *mut bool);
-    pub fn sift_table_pg_option_default(in_ops: *mut SiftTableFormatOps, in_str: *mut core::ffi::c_char, in_char: *mut core::ffi::c_char, out_value: *mut *mut core::ffi::c_char);
-    pub fn sift_table_pg_paths_changed(in_ops: *mut SiftTableFormatOps, in_relation: *mut sift_abi::HostRel);
-    pub fn sift_table_pg_dropping(in_ops: *mut SiftTableFormatOps, in_oid: u32);
-    pub fn sift_table_pg_check(in_ops: *mut SiftTableFormatOps, in_check: *mut SiftCheck, in_relation: *mut sift_abi::HostRel);
-    pub fn sift_table_pg_ddl_before(in_ops: *mut SiftTableFormatOps, in_relation: *mut sift_abi::HostRel, node: *mut sift_abi::PgNode);
-    pub fn sift_table_pg_ddl_after(in_ops: *mut SiftTableFormatOps, in_relation: *mut sift_abi::HostRel, node: *mut sift_abi::PgNode);
-    pub fn sift_table_pg_acl_error(in_str: *mut core::ffi::c_char, in_oid: u32, in_kind: i8, aclresult: i32);
-    pub fn sift_table_pg_invalidate_class(in_oid: u32);
-    pub fn sift_table_pg_table_am(in_oid: u32, out_value: *mut u32);
-    pub fn sift_table_pg_open_verifiable(in_oid: u32, out_value: *mut *mut sift_abi::HostRel);
-    pub fn sift_table_pg_request_base(in_relation: *mut sift_abi::HostRel);
-    pub fn sift_table_pg_request_refresh(in_relation: *mut sift_abi::HostRel);
-    pub fn sift_table_pg_alter_options(in_relation: *mut sift_abi::HostRel, in_relation2: *mut sift_abi::HostRel, in_amount: u64);
-    pub fn sift_table_pg_localize_base(in_relation: *mut sift_abi::HostRel);
-    pub fn sift_table_pg_sync_parent(in_relation: *mut sift_abi::HostRel);
-    pub fn sift_table_pg_renamed_base(in_relation: *mut sift_abi::HostRel, in_oid: u32);
-    pub fn sift_table_pg_sync_partitions(in_oid: u32);
-    pub fn sift_table_pg_check_lookup_type(in_str: *mut core::ffi::c_char, in_oid: u32);
-    pub fn sift_table_pg_validate_compression(in_str: *mut core::ffi::c_char);
-    pub fn sift_table_pg_require_acl(in_oid: u32, in_mask: u32);
-    pub fn sift_table_pg_require_writable(in_str: *mut core::ffi::c_char);
-    pub fn sift_table_pg_require_table(in_relation: *mut sift_abi::HostRel);
-    pub fn sift_table_pg_check_publication(in_relation: *mut sift_abi::HostRel);
-}
 pg_call!(is_sift_table(in_oid: u32) -> bool => sift_table_pg_is_sift_table);
 pg_call!(namespace_oid(in_str: *mut core::ffi::c_char) -> u32 => sift_table_pg_namespace_oid);
 pg_call!(relation_exists(in_oid: u32) -> bool => sift_table_pg_relation_exists);
@@ -135,15 +82,15 @@ pg_call!(scope_am() -> u32 => sift_table_pg_scope_am);
 pg_call!(require_relation(in_oid: u32) -> u32 => sift_table_pg_require_relation);
 pg_call!(meta_status(in_relation: *mut sift_abi::HostRel) -> i32 => sift_table_pg_meta_status);
 pg_call!(inheritors(in_oid: u32, in_mode: i32) -> *mut sift_abi::PgList => sift_table_pg_inheritors);
-pg_call!(command_increment() => sift_table_pg_command_increment);
+pg_call!(#[link_name = "sift_pg_command_counter_increment"] command_increment() => sift_table_pg_command_increment);
 pg_call!(lock_index_heap(
     rangevar: *mut RangeVar,
     in_mode: i32,
     in_mode2: i32
 ) -> u32 => sift_table_pg_lock_index_heap);
-pg_call!(close_relation(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_table_pg_close_relation);
-pg_call!(close_table(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_table_pg_close_table);
-pg_call!(close_index(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_table_pg_close_index);
+pg_call!(#[link_name = "sift_pg_relation_close"] close_relation(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_table_pg_close_relation);
+pg_call!(#[link_name = "sift_pg_table_close"] close_table(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_table_pg_close_table);
+pg_call!(#[link_name = "sift_pg_index_close"] close_index(in_relation: *mut sift_abi::HostRel, in_mode: i32) => sift_table_pg_close_index);
 pg_call!(has_extension() -> bool => sift_table_pg_has_extension);
 pg_call!(drop_bases(
     in_relation: *mut sift_abi::HostRel,
