@@ -689,7 +689,11 @@ pub(crate) unsafe fn map_build_read_spec_rs(
                 }
                 if !sift_pg_map_force_agg() && (mr.dim_ctx.has_mem_filter || sp.bound_mask != 0) {
                     let base_rows = or.nrows();
-                    let mf = map_match_frac_impl(m, &mr.pb, or, err);
+                    let mf = if mr.dim_ctx.has_mem_filter {
+                        map_match_frac_impl(m, &mr.pb, or, err)
+                    } else {
+                        0.0
+                    };
                     return_on_error!(err, Ok(()));
                     let row_elems = crate::map::contract::map_row_elems_rs(&*m, err);
                     return_on_error!(err, Ok(()));

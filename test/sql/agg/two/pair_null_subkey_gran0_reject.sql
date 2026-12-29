@@ -318,15 +318,16 @@ SET doc = jsonb_build_object(
 )
 WHERE id = (SELECT min(id) FROM facts WHERE ent_id = 5 AND dt = DATE '2026-11-01');
 
+-- Exceed MAX_AMBIG_ROWS (64) so ambiguous null-subkey resolution falls back to granule-0 rejection.
 INSERT INTO facts (id, ent_id, c1, dt, c4, c2, doc)
-VALUES (
-    999999, 5, 1, DATE '2026-11-01', 'p1', NULL,
+SELECT
+    g, 5, 1, DATE '2026-11-01', 'p1', NULL,
     jsonb_build_object(
         'items', jsonb_build_array(
             jsonb_build_object('k1', 'c1', 'k2', 's2', 'tag', 'neg', 'val', 3.0)
         )
     )
-);
+FROM generate_series(999900, 999964) g;
 REINDEX INDEX col_idx;
 REINDEX INDEX by_day;
 REINDEX INDEX scope_a;
@@ -344,15 +345,16 @@ SET doc = jsonb_build_object(
 )
 WHERE id = (SELECT max(id) FROM facts WHERE ent_id = 395 AND dt = DATE '2026-11-10');
 
+-- Exceed MAX_AMBIG_ROWS (64) so ambiguous null-subkey resolution falls back to later-granule rejection.
 INSERT INTO facts (id, ent_id, c1, dt, c4, c2, doc)
-VALUES (
-    999999, 395, 1, DATE '2026-11-10', 'p1', NULL,
+SELECT
+    g, 395, 1, DATE '2026-11-10', 'p1', NULL,
     jsonb_build_object(
         'items', jsonb_build_array(
             jsonb_build_object('k1', 'c1', 'k2', 's2', 'tag', 'neg', 'val', 3.0)
         )
     )
-);
+FROM generate_series(999900, 999964) g;
 REINDEX INDEX col_idx;
 REINDEX INDEX by_day;
 REINDEX INDEX scope_a;
