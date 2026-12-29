@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# tap: pooled
 # Regression test for parallel sift_scope REINDEX INDEX CONCURRENTLY memory
 # budgeting across scan, post-scan merge, and Format 2.3 emit:
 #   - 20+ partitions, 240 scope keys, 4 dims + 2 measures + binned map measure

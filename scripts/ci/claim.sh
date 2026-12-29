@@ -5,7 +5,9 @@
 # lane's cluster, or its directory after the leak gate scanned it (a finding keeps the directory for the scan of the whole run)
 tidy() {
 	local key=${1//\//__}
-	if [[ ${J_CLUSTER[$1]} == 1 ]]; then "$S/pgtest.sh" clean >/dev/null 2>&1
+	if [[ ${J_CLUSTER[$1]} == 1 ]]; then
+		"$S/pgtest.sh" clean >/dev/null 2>&1
+		[[ $1 != fuzz ]] || rm -rf "${SIFT_TMP:?}/fuzz"
 	else
 		stop_postmasters "$SIFT_TMP/$key" &&
 			"$S/mem/leakcheck.sh" scan "$SIFT_TMP/$key" >/dev/null 2>&1 && rm -rf "${SIFT_TMP:?}/$key"
@@ -16,7 +18,11 @@ tidy() {
 # otherwise fill the scratch directory, and the watchdog (scripts/ci/scratch.sh) stops every server of the run at its cap, which fails the jobs that are left for that and not for their own reason
 shed() {
 	local key=${1//\//__}
-	if [[ ${J_CLUSTER[$1]} == 1 ]]; then "$S/pgtest.sh" clean >/dev/null 2>&1; return; fi
+	if [[ ${J_CLUSTER[$1]} == 1 ]]; then
+		"$S/pgtest.sh" clean >/dev/null 2>&1
+		[[ $1 != fuzz || -n ${KEEP:-} ]] || find "${SIFT_TMP:?}/fuzz/lf" -maxdepth 2 -type f -perm -100 -delete 2>/dev/null || true
+		return 0
+	fi
 	[[ -z ${KEEP:-} && -z ${SIFT_TAP_KEEP:-} ]] || return 0
 	stop_postmasters "$SIFT_TMP/$key" || return 1
 	find "${SIFT_TMP:?}/$key" -type f ! \( -name '*.log' -o -name '*.diffs' -o -name '*.out' -o -name '*.report' -o -name 'asan.*' -o -name 'ubsan.*' -o -name 'leakcheck.*' \) -delete 2>/dev/null

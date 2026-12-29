@@ -36,6 +36,7 @@ isolation-1	580
 tap-table/truncate	570
 tap-shell-col/build/standby_space	530
 tap-col/space	520
+tap-shell-col/f2/scope_par_merge_mem_budget	520
 isolation-2	510
 tap-shell-col/merge/flat_memory-plain	510
 tap-shell-col/merge/flat_memory-cut	510
@@ -48,7 +49,7 @@ plan-gate-table	430
 tap-bm25/standby	420
 tap-bm25/wal_consistency	420
 tap-shell-bm25/store/replica	400
-fuzz	380
+fuzz	2320
 tap-table/basic	370
 tap-table/defrag	370
 tap-shell-col/build/slices_standby	360
@@ -68,7 +69,7 @@ difftest-col	230
 tap-shell-col/build/pays	230
 tap-shell-compat/pg_upgrade/v31	230
 tap-shell-table/load_ring	230
-hardened	220
+hardened	960
 tap-shell-col/build/slices	220
 tap-shell-col/wbuf/crash	220
 tap-shell-compat/old_lib_refusal-3	220
