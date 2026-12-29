@@ -1,5 +1,4 @@
 use crate::common::{err_failed, host_alloc_in};
-use crate::scan::fill::pg_scan::sift_pg_scan_setup_op;
 use crate::scan::fill::scan::setup::{
     NO_VEC, SAGG_SRC_ATTR, SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SIZEOF_SIFT_I256, SVD_NUM_EXPR,
     SVD_PG_EXPR, col_for, col_slots, sift_agg_derive_vec_type, sift_agg_key_takes_nan,
@@ -18,6 +17,7 @@ use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_agg_plan::plan::abi::scope::CSiftScopeWeights;
 use sift_pg_agg_plan::plan::expr::numeric::sift_vn_prefix_of;
 use sift_pg_agg_plan::plan::node::pipe::exports::{sift_agg_pipe_take_emit, sift_agg_vec_col};
+use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_LEN;
 pub(crate) unsafe fn setup_derived(
     s: *mut CAggScan,
@@ -52,17 +52,13 @@ pub(crate) unsafe fn setup_derived(
                 }
             }
             let dr = &*d;
-            let is_sl = !sift_pg_scan_setup_op(
-                12,
-                (*s).spec.cast(),
-                d.cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
+            let mut is_sl = false;
+            let _ = leaf::preaggregate::agg_pgexpr_sourceless(
+                (*s).spec.cast_mut().cast(),
+                d.cast_mut().cast(),
+                &mut is_sl,
                 err,
-            )
-            .is_null();
+            );
             return_on_error!(err);
             let carries_nan = dr.kind == SVD_NUM_EXPR;
             if !is_sl {
@@ -156,17 +152,17 @@ pub(crate) unsafe fn setup_pipe(
             )
             .cast();
         }
-        let pipe = sift_pg_scan_setup_op(
-            3,
-            (*s).spec.cast(),
-            types.as_ptr().cast(),
+        let mut pipe: *mut c_void = (*s).spec.cast_mut().cast();
+        let st = leaf::preaggregate::agg_pipe_new(
+            &mut pipe,
+            types.as_ptr().cast_mut().cast(),
             (*s).group,
             (*s).rows,
             star,
             nfact,
             err,
         );
-        if err_failed(err) || pipe.is_null() {
+        if st != sift_abi::SiftStatus::Ok || err_failed(err) || pipe.is_null() {
             return;
         }
         (*s).pipe = pipe;
@@ -267,17 +263,13 @@ pub(crate) unsafe fn planned_col_slots(
         }
         for k in 0..(spec.nderive.max(0) as usize) {
             let d = &spec.derive[k];
-            let is_sl = !sift_pg_scan_setup_op(
-                12,
-                s.spec.cast(),
-                ptr::from_ref(d).cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
+            let mut is_sl = false;
+            let _ = leaf::preaggregate::agg_pgexpr_sourceless(
+                s.spec.cast_mut().cast(),
+                ptr::from_ref(d).cast_mut().cast(),
+                &mut is_sl,
                 err,
-            )
-            .is_null();
+            );
             if !is_sl {
                 n += col_slots(s, first, &d.src, err);
             }

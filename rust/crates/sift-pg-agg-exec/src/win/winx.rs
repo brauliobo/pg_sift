@@ -183,14 +183,10 @@ impl RsWinx {
             })
         }
     }
-    #[inline]
-    unsafe fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
-        !v.nan.is_null() && ((unsafe { *v.nan.add(r >> 6) } >> (r & 63)) & 1) != 0
-    }
     unsafe fn cell_at(arg_type: u32, v_ptr: *const CSiftVec, r: usize) -> WinxCell {
         unsafe {
             let v = &*v_ptr;
-            if Self::vec_nan_at(v, r) {
+            if crate::common::vec_is_nan(v, r) {
                 return WinxCell {
                     nan: true,
                     ..WinxCell::default()
@@ -360,7 +356,7 @@ impl RsWinx {
                     continue;
                 }
                 let v = &*self.batch_arg[f];
-                if Self::vec_nan_at(v, r) {
+                if crate::common::vec_is_nan(v, r) {
                     self.fs[f].nans += 1;
                     self.fs[f].dirty = true;
                     continue;

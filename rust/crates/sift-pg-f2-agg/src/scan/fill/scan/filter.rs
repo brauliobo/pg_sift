@@ -2,8 +2,8 @@ use crate::common::{err_failed, err_status, host_free_ptr};
 use crate::preagg::filter::{sift_agg_filter_pred_zone_leaf, sift_agg_filter_pred_zone_match};
 use crate::scan::fill::member::member_raise_expr_impl;
 use crate::scan::fill::pg_scan::{
-    mcxt_switch, pg_list_len, pg_list_nth, sift_pg_sf_batch_op, sift_pg_sf_bind_gates,
-    sift_pg_sflt_pipe_op,
+    mcxt_switch, pg_list_len, pg_list_nth, sflt_late_jexpr_raise, sflt_pull_var_attnos,
+    sift_pg_sf_bind_gates,
 };
 use crate::scan::fill::scan::bin_keys_impl;
 use crate::scan::fill::{
@@ -28,6 +28,7 @@ use sift_pg_agg_plan::plan::node::pipe::exports::sift_agg_vec_fclause;
 use sift_pg_agg_plan::plan::star::probe::sift_star_apply;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
+use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_WORDS;
 const CLAUSE_MAX_PREDS: usize = 32;
 use crate::consts::SAGG_J_SEMI_EQUI;
@@ -61,15 +62,16 @@ unsafe fn pred_zone_all_true(
             flags: 0,
         };
         let mut nrows = 0u32;
-        if !sift_pg_sf_batch_op(
-            5,
+        let mut matched = false;
+        let st = leaf::preaggregate::leaf_zone(
             b.cast_mut().cast(),
             ptr::addr_of_mut!(z).cast(),
-            ptr::addr_of_mut!(nrows).cast(),
+            ptr::addr_of_mut!(nrows),
             leaf,
+            &mut matched,
             err,
-        ) || err_failed(err)
-        {
+        );
+        if st != sift_abi::SiftStatus::Ok || !matched || err_failed(err) {
             return false;
         }
         sift_agg_filter_pred_zone_match(
@@ -414,16 +416,7 @@ unsafe fn conds_raising(
 ) -> c_int {
     unsafe {
         let mut atts = [0i32; 64];
-        let n = sift_pg_sflt_pipe_op(
-            4,
-            atts.len() as *mut _,
-            conds.cast_mut(),
-            conds2.cast_mut(),
-            atts.as_mut_ptr().cast(),
-            ptr::null(),
-            ptr::null(),
-            &mut *err,
-        ) as usize;
+        let n = sflt_pull_var_attnos(conds.cast_mut(), conds2.cast_mut(), &mut atts, &mut *err);
         return_on_error!(err, -1);
         {
             let p = &*(*s).pipe.cast::<CSiftAggPipe>();
@@ -481,12 +474,11 @@ unsafe extern "C" fn raise_late_jexpr_cb(
     unsafe {
         let lr = &*arg.cast::<LateRow>();
         pg_global::call(|eb| {
-            let _ = sift_pg_sflt_pipe_op(
-                3,
+            sflt_late_jexpr_raise(
                 p.cast(),
                 b.cast(),
-                (*lr.s).batch_cx.cast(),
-                arg.cast(),
+                (*lr.s).batch_cx,
+                arg,
                 (late_any_slot_raising_cb as *const u8).cast(),
                 (late_make_expr_cb as *const u8).cast(),
                 eb,
@@ -558,7 +550,7 @@ unsafe fn derive_joined(s: *mut CAggScan, r: *const CAggRaises, i: c_int, err: *
             } else {
                 ptr::addr_of_mut!(none)
             };
-            let _ = sift_pg_sf_batch_op(1, dv.cast(), bs_ptr.cast(), ptr::null(), 0, &mut *err);
+            let _ = leaf::preaggregate::agg_derived_eval(dv.cast(), bs_ptr.cast(), &mut *err);
             return_on_error!(err);
         }
         bin_keys_impl(s, &none, err);
@@ -646,16 +638,7 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         let mut gcol: c_int = -1;
         {
             let mut atts = [0i32; 64];
-            let na = sift_pg_sflt_pipe_op(
-                4,
-                atts.len() as *mut _,
-                x.jexpr.cast(),
-                ptr::null_mut(),
-                atts.as_mut_ptr().cast(),
-                ptr::null(),
-                ptr::null(),
-                &mut *err,
-            ) as usize;
+            let na = sflt_pull_var_attnos(x.jexpr.cast(), ptr::null_mut(), &mut atts, &mut *err);
             return_on_error!(err, false);
             for &att in &atts[..na.min(atts.len())] {
                 let k = slot_raising(s, r, p.rslot[(att - 1) as usize], i);
@@ -702,17 +685,16 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         let mut fcol_ptr: *mut c_int = ptr::null_mut();
         if !g.raise_groups {
             let mut ctx = ScanRaiseCtx { s, r, i };
-            fcol_ptr = sift_pg_sflt_pipe_op(
-                0,
-                (*s).pipe.cast(),
+            let mut res: *mut c_void = (*s).pipe.cast();
+            if leaf::preaggregate::agg_pipe_filter_raising(
+                &mut res,
                 ptr::addr_of_mut!(ctx).cast(),
-                ptr::null_mut(),
-                ptr::null(),
-                (scan_slot_raising_cb as *const u8).cast(),
-                ptr::null(),
+                (scan_slot_raising_cb as *const u8).cast_mut().cast(),
                 &mut *err,
-            )
-            .cast::<c_int>();
+            ) == sift_abi::SiftStatus::Ok
+            {
+                fcol_ptr = res.cast::<c_int>();
+            }
             return_on_error!(err, false);
             g.filter_col = fcol_ptr;
         }
@@ -727,14 +709,11 @@ pub(crate) unsafe fn pipe_raise_row_impl(
         (*s).bs.has_sel = false;
         derive_joined(s, r, i, err);
         if !err_failed(err) {
-            let _ = sift_pg_sflt_pipe_op(
-                1,
+            let _ = leaf::preaggregate::agg_pipe_run_gated(
                 (*s).pipe.cast(),
                 (*s).fact.cast(),
                 ptr::addr_of_mut!((*s).bs).cast(),
-                ptr::addr_of!(g).cast(),
-                ptr::null(),
-                ptr::null(),
+                ptr::addr_of!(g).cast_mut().cast(),
                 &mut *err,
             );
         }
@@ -779,14 +758,12 @@ pub(crate) unsafe fn cut_equi_filter_impl(
                 }
                 pr.key[k] = *(*s).fact.add(slot as usize);
             }
-            let _ = sift_pg_sflt_pipe_op(
-                2,
+            let mut cnt = 0;
+            let _ = leaf::preaggregate::star_probe(
                 p.dim[d].cast_mut().cast(),
                 ptr::addr_of_mut!(pr).cast(),
                 p.r#match.cast(),
-                ptr::null(),
-                ptr::null(),
-                ptr::null(),
+                &mut cnt,
                 &mut *err,
             );
             return_on_error!(err, false);

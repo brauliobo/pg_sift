@@ -14,13 +14,13 @@ pub(crate) use crate::leaf::ops::{
     copy_predicate, copy_relname, pg_string_value, sift_f2e_pg_bms_is_member,
     sift_f2e_pg_gran_hdr_chunk_no_overflow, sift_pg_pp_call_c, sift_pg_pp_collect_query_rels,
     sift_pg_pp_env, sift_pg_pp_expr_leaf, sift_pg_pp_node_view, sift_pg_pp_note_stat,
-    sift_pg_pp_plan_op, sift_pg_pp_pred_ctx_op, sift_pg_pp_rel_info, sift_pg_pp_rel_op,
-    sift_preagg_stored_oid_allowed, veto_append,
+    sift_pg_pp_pred_ctx_op, sift_pg_pp_rel_info, sift_pg_pp_rel_op, sift_preagg_stored_oid_allowed,
+    veto_append,
 };
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
-use sift_abi::{HostMemCtx, HostRel, PgBitmapset, PgList, SiftErrBuf};
+use sift_abi::{HostMemCtx, HostRel, PgBitmapset, PgList, SiftErrBuf, SiftStatus};
 use sift_pg_f2_scope::preagg::derived::abi::{
     SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord,
 };
@@ -556,43 +556,56 @@ pub(crate) unsafe fn pg_plan_rel_info(
         indexlist: ptr::null_mut(),
     };
     unsafe {
-        sift_pg_pp_plan_op(
-            0,
-            root,
+        let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::AggLimitOf::new(
+            1,
+            root.cast(),
             rel.cast(),
-            ptr::addr_of_mut!(o).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0.0,
-            0.0,
-            err,
         );
+        if a.call(err) == SiftStatus::Ok {
+            o = CPgPlanRelInfo {
+                glob: a.arg0.cast(),
+                glob_cx: a.arg1.cast(),
+                parent_root: a.arg2.cast(),
+                parse: a.arg3.cast(),
+                rtable_len: a.index0,
+                heap_oid: a.oid0,
+                rows: a.cost0,
+                tuples: a.cost1,
+                all_baserels_eq: a.flag0,
+                has_pseudoconst_quals: a.flag1,
+                limit_of: a.oid1,
+                indexlist: a.arg4.cast(),
+            };
+        }
     }
     o
 }
 #[inline]
 pub(crate) unsafe fn pg_ix_info(ix: *const c_void) -> (u32, u32, bool, bool, bool) {
-    let mut u = [0u32; 3];
-    unsafe {
-        sift_pg_pp_plan_op(
-            1,
+    let (mut keys, mut index) = (ptr::null_mut(), ix.cast_mut());
+    let (mut first, mut second, mut third, mut count) = (1u32, 0u32, 0u32, 1i32);
+    if unsafe {
+        sift_pg_f2_storage::storage::leaf::preaggregate::indexkeys(
+            &mut keys,
+            &mut index,
+            &mut first,
+            &mut second,
+            &mut third,
+            &mut count,
             ptr::null_mut(),
-            ptr::null_mut(),
-            ix.cast_mut().cast(),
-            u.as_mut_ptr().cast(),
-            ptr::null_mut(),
-            0.0,
-            0.0,
-            ptr::null_mut(),
-        );
+        )
+    } == SiftStatus::Ok
+    {
+        (
+            first,
+            second,
+            (third & 1) != 0,
+            (third & 2) != 0,
+            (third & 4) != 0,
+        )
+    } else {
+        (0, 0, false, false, false)
     }
-    (
-        u[0],
-        u[1],
-        (u[2] & 1) != 0,
-        (u[2] & 2) != 0,
-        (u[2] & 4) != 0,
-    )
 }
 #[inline]
 pub(crate) unsafe fn pg_snapshot_is_mvcc(snap: *const sift_abi::HostSnap) -> bool {
@@ -643,15 +656,12 @@ pub(crate) unsafe fn refuse_preagg_cand(
     err: &mut SiftErrBuf,
 ) {
     unsafe {
-        sift_pg_pp_plan_op(
-            4,
-            ptr::null_mut(),
+        let _ = sift_pg_f2_storage::storage::leaf::preaggregate::agg_arm_candidate_refused(
             ptr::null_mut(),
             ptr::from_ref(cand).cast_mut().cast(),
             core::ptr::with_exposed_provenance_mut(why as usize),
             relname.cast_mut().cast(),
             if is_shape { 1.0 } else { 0.0 },
-            0.0,
             err,
         );
     }
@@ -665,23 +675,19 @@ pub(crate) unsafe fn spec_range_days_inner(
     spec: *const sift_abi::handles::SiftAggSpec,
     err: &mut SiftErrBuf,
 ) -> (bool, [f64; 3]) {
-    let args = [heap, base.cast(), spec.cast_mut().cast()];
-    let mut ok = false;
-    let mut days = [0.0f64; 3];
-    unsafe {
-        sift_pg_pp_plan_op(
-            6,
-            root.cast(),
-            rel.cast(),
-            args.as_ptr().cast_mut().cast(),
-            ptr::addr_of_mut!(ok).cast(),
-            days.as_mut_ptr().cast(),
-            0.0,
-            0.0,
-            err,
-        );
+    let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::AggSpecRangeDays {
+        arg0: root.cast(),
+        arg1: rel.cast(),
+        arg2: heap.cast(),
+        arg3: base.cast(),
+        arg4: spec.cast_mut().cast(),
+        ..Default::default()
+    };
+    if unsafe { a.call(err) } == SiftStatus::Ok {
+        (a.flag0, [a.cost0, a.cost1, a.cost2])
+    } else {
+        (false, [0.0; 3])
     }
-    (ok, days)
 }
 #[inline]
 pub(crate) unsafe fn store_open_inner(

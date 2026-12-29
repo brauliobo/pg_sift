@@ -17,7 +17,10 @@ use sift_vec::VEC_LEN;
 use crate::abi::agg::CAggAcc;
 use crate::abi::inline::agg_exact_float;
 use crate::abi::vec::{CSiftBatchSel, CSiftSaltedHT};
-use crate::common::{agg_kind_distinct, alloc_pg_bytes, ht_bytes, set_err};
+use crate::common::{
+    agg_kind_distinct, alloc_pg_bytes, batch_sel_all as all_rows, ht_bytes, set_err,
+    vec_is_nan as acc_nan_row,
+};
 use crate::host::nan_mask;
 use crate::shared::exec_abi_vec::CSiftVec;
 
@@ -35,17 +38,6 @@ unsafe fn group_batch_chunk_cap(g: *const CSiftAggGroup) -> u16 {
     unsafe { crate::spill::group_ops::group_batch_chunk_cap(g.cast()) }
 }
 
-#[inline]
-unsafe fn sift_r3_cells_spill_if_over(g: *mut CSiftAggGroup, err: *mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: caller guarantees `g` and `err` are valid.
-    unsafe {
-        crate::common::status(
-            crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast()),
-            err,
-        )
-    }
-}
-
 use crate::group::cells_dist::{cells_dist_grouped, cells_dist_plain};
 
 use crate::leaf::{
@@ -58,32 +50,6 @@ use crate::leaf::{
 unsafe fn mask_to_sel16(sel: *mut u16, mask: *const u64, n_raw: u16) -> u16 {
     // SAFETY: `sift_aggk` is initialized at load time with valid kernel pointers.
     unsafe { (aggk().mask_to_sel16)(sel, mask, n_raw) }
-}
-
-#[inline]
-fn all_rows(n: u16) -> CSiftBatchSel {
-    let mut bs = CSiftBatchSel {
-        mask: [0u64; 32],
-        n_raw: n,
-        n_active: n,
-        all_active: true,
-        has_sel: false,
-        sel: [0u16; VEC_LEN + 8],
-    };
-    for r in 0..(n as usize) {
-        bs.mask[r >> 6] |= 1u64 << (r & 63);
-    }
-    bs
-}
-
-#[inline]
-fn acc_nan_row(v: &CSiftVec, r: usize) -> bool {
-    if v.nan.is_null() {
-        false
-    } else {
-        // SAFETY: `v.nan` covers `r >> 6`.
-        ((unsafe { *v.nan.add(r >> 6) } >> (r & 63)) & 1) != 0
-    }
 }
 
 /// Returns whether the group table accepts pre-aggregated cells (`!g->frozen`).
@@ -546,7 +512,7 @@ unsafe fn cells_for_chunks(
             let ht = &(*set).ht;
             let was_near = ht.count + u32::from(row_cap) > ht.grow_at;
             if (*g).spilled && ht.count + u32::from(chunk) > ht.grow_at {
-                crate::guard::call_host(|__eb| sift_r3_cells_spill_if_over(g, __eb))?;
+                crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast())?;
             }
             if row_cap < n {
                 ptr::copy_nonoverlapping(
@@ -576,7 +542,7 @@ unsafe fn cells_for_chunks(
             }
             off += chunk;
             if off < n && sift_r3_group_set_needs_check(g, set, ht_b, was_near, row_cap) {
-                crate::guard::call_host(|__eb| sift_r3_cells_spill_if_over(g, __eb))?;
+                crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast())?;
             }
         }
     }
@@ -708,7 +674,10 @@ unsafe fn cells_update_inner(
                     || (only < 0
                         && sift_r3_group_set_needs_check(g, set, ht_b, was_near, chunk_cap)))
             {
-                let st = sift_r3_cells_spill_if_over(g, err);
+                let st = crate::common::status(
+                    crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast()),
+                    err,
+                );
                 if !st.is_ok() {
                     (*g).codes_in_flight = false;
                     crate::shared::externs::sift_cpg_mcxt_switch(old_cx.cast());
@@ -904,7 +873,10 @@ pub unsafe fn sift_rs_cells_dist_update(
                     break 'sets;
                 }
                 if nsets > 1 && s + 1 < nsets {
-                    let st = sift_r3_cells_spill_if_over(g, err);
+                    let st = crate::common::status(
+                        crate::spill::group_ops::sift_rs_group_spill_if_over(g.cast()),
+                        err,
+                    );
                     if !st.is_ok() {
                         fail_st = st;
                         break 'sets;

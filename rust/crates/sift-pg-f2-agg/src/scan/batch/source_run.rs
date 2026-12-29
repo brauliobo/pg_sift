@@ -1,9 +1,7 @@
 use super::bridge::{agg_in_vec, morsel_next_impl};
 use super::source::{Cursor, HeapVet, JoinSrc, SrcCols, src_col_width};
 use crate::common::{err_failed, err_status, host_alloc_in};
-use crate::scan::fill::pg_scan::{
-    pg_list_len, pg_list_nth, sift_host_pg_mcxt_reset, sift_pg_src_store_op,
-};
+use crate::scan::fill::pg_scan::{pg_list_len, pg_list_nth, sift_host_pg_mcxt_reset};
 use crate::scan::fill::{F2ScanBatch, SIFT_VEC_ALIGN, text_view_at};
 use crate::source::datum_sink::sift_r3_rs_f2_table_datum;
 use crate::source::pred::CColView;
@@ -24,6 +22,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::manifest::core_ext_vis::{sift_rs_vis_f2_desc, sift_vis_f2_begin};
 use sift_pg_f2_storage::storage::abi::structs::CSiftF2Store;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
+use sift_pg_f2_storage::storage::leaf;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 unsafe fn vet_row(v: *mut HeapVet, c: *mut Cursor, err: *mut SiftErrBuf) -> bool {
     unsafe {
@@ -58,19 +57,14 @@ unsafe fn cursor_advance(c: *mut Cursor, err: &mut SiftErrBuf) -> bool {
                 }
                 (*c).row += 1;
             }
-            let more = !sift_pg_src_store_op(
-                2,
+            let mut more = false;
+            let st = leaf::preaggregate::f2_store_part_next(
                 (*c).part,
-                false,
                 ptr::addr_of_mut!((*c).b).cast(),
-                0,
-                0,
-                ptr::null(),
-                ptr::null_mut(),
+                &mut more,
                 err,
-            )
-            .is_null();
-            if err_failed(err) || !more {
+            );
+            if !st.is_ok() || err_failed(err) || !more {
                 return false;
             }
             (*c).row = -1;
@@ -185,18 +179,15 @@ unsafe fn run_refill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> bool {
         if (*s).next_part == cur_len {
             let _ = sift_host_pg_mcxt_reset((*s).run_cx, err);
             return_on_error!(err, false);
-            (*s).run = sift_pg_src_store_op(
-                1,
-                (*s).scan,
-                (*s).sorted,
-                ptr::null_mut(),
-                0,
-                0,
-                ptr::null(),
-                ptr::null_mut(),
-                &mut *err,
-            )
-            .cast();
+            let mut run = (*s).scan;
+            (*s).run =
+                if leaf::preaggregate::f2_store_scan_next_run(&mut run, (*s).sorted, &mut *err)
+                    .is_ok()
+                {
+                    run.cast()
+                } else {
+                    ptr::null_mut()
+                };
             return_on_error!(err, false);
             (*s).next_part = 0;
             let nlen = pg_list_len((*s).run.cast());
@@ -286,17 +277,11 @@ unsafe fn put_col(
         if !valid && !cv.tag.is_null() && *cv.tag.add(r) != 0 {
             if ic.typid != NUMERICOID || *cv.tag.add(r) != SIFT_COLTAG_UNSURE {
                 let defs = (*(*(*s).store).schema).cols.cast::<SiftColDef>();
-                let _ = sift_pg_src_store_op(
-                    8,
-                    (*defs.add(leaf)).name.cast_mut().cast(),
-                    false,
-                    ptr::null_mut(),
-                    0,
-                    0,
-                    ptr::null(),
-                    ptr::null_mut(),
-                    &mut *err,
-                );
+                let _ = leaf::primitives::Ereport {
+                    arg0: (*defs.add(leaf)).name.cast_mut().cast(),
+                    ..Default::default()
+                }
+                .call(&mut *err);
                 return;
             }
             *(*o).nan[i].add(n >> 6) |= 1u64 << (n & 63);
@@ -484,15 +469,13 @@ pub(super) unsafe fn par_batch_fill(s: *mut JoinSrc, err: *mut SiftErrBuf) -> c_
             (*s).par_pos = 0;
             let _ = sift_host_pg_mcxt_reset((*s).gran.cx, err);
             return_on_error!(err, 0);
-            let _ = sift_pg_src_store_op(
-                4,
+            let _ = leaf::preaggregate::f2_store_scan_morsel(
                 (*s).scan,
-                false,
                 pref.cast_mut().cast(),
+                (par_gran_sink_cb as *const u8).cast_mut().cast(),
+                s.cast(),
                 g,
                 1,
-                (par_gran_sink_cb as *const u8).cast(),
-                s.cast(),
                 &mut *err,
             );
             return_on_error!(err, 0);

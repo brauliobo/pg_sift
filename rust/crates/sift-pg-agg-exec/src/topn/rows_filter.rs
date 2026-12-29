@@ -12,33 +12,24 @@ use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_vec::VEC_WORDS;
 unsafe fn dict_search(d: &CSiftGranuleDict, p: &[u8], len: u32, strict: bool) -> u32 {
+    let needle = &p[..len as usize];
     let (mut lo, mut hi) = (0u32, d.n);
-    unsafe {
-        let needle = p;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let entry = unsafe {
             let s_off = *d.off.add(mid as usize) as usize;
             let e_off = *d.off.add(mid as usize + 1) as usize;
-            let elen = (e_off - s_off) as u32;
-            let entry = core::slice::from_raw_parts(d.bytes.add(s_off).cast::<u8>(), elen as usize);
-            let m = elen.min(len) as usize;
-            let cmp = entry[..m].cmp(&needle[..m]);
-            let before = match cmp {
-                core::cmp::Ordering::Less => true,
-                core::cmp::Ordering::Greater => false,
-                core::cmp::Ordering::Equal => {
-                    if strict {
-                        elen <= len
-                    } else {
-                        elen < len
-                    }
-                }
-            };
-            if before {
-                lo = mid + 1;
-            } else {
-                hi = mid;
-            }
+            opt_slice(d.bytes.add(s_off).cast::<u8>(), e_off - s_off)
+        };
+        let before = if strict {
+            entry <= needle
+        } else {
+            entry < needle
+        };
+        if before {
+            lo = mid + 1;
+        } else {
+            hi = mid;
         }
     }
     lo

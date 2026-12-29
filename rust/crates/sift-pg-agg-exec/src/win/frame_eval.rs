@@ -95,29 +95,20 @@ unsafe fn eval_nav(
     target: i64,
     scratch: *mut u8,
     rcx: *mut HostMemCtx,
-    out: &mut CSiftWinVal,
-    isnull: &mut bool,
-    isnan_out: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<(CSiftWinVal, bool, bool), sift_host::SiftError> {
+    if target < 0 {
+        return Ok((CSiftWinVal::default(), true, false));
+    }
     unsafe {
-        *isnan_out = false;
-        if target < 0 {
-            *isnull = true;
-            return Ok(());
-        }
-        (load_row(fb, target as u64, scratch, rcx))?;
+        load_row(fb, target as u64, scratch, rcx)?;
         let cell = *frame_row_cell_ptr(scratch, f);
         if cell.null {
-            *isnull = true;
-            return Ok(());
+            Ok((CSiftWinVal::default(), true, false))
+        } else if cell.nan {
+            Ok((CSiftWinVal::default(), false, true))
+        } else {
+            Ok((cell.arg, false, false))
         }
-        *isnull = false;
-        if cell.nan {
-            *isnan_out = true;
-            return Ok(());
-        }
-        *out = cell.arg;
-        Ok(())
     }
 }
 unsafe fn eval_agg_range(
@@ -367,16 +358,7 @@ pub unsafe fn sift_rs_win_frame_next(
                             val = fn_spec.default_val;
                         }
                     } else {
-                        eval_nav(
-                            fb,
-                            f,
-                            (r - off) as i64,
-                            scratch,
-                            rcx,
-                            &mut val,
-                            &mut isnull,
-                            &mut isnan_res,
-                        )?;
+                        (val, isnull, isnan_res) = eval_nav(fb, f, (r - off) as i64, scratch, rcx)?;
                     }
                 }
                 SWIN_LEAD => {
@@ -387,47 +369,20 @@ pub unsafe fn sift_rs_win_frame_next(
                             val = fn_spec.default_val;
                         }
                     } else {
-                        eval_nav(
-                            fb,
-                            f,
-                            (r + off) as i64,
-                            scratch,
-                            rcx,
-                            &mut val,
-                            &mut isnull,
-                            &mut isnan_res,
-                        )?;
+                        (val, isnull, isnan_res) = eval_nav(fb, f, (r + off) as i64, scratch, rcx)?;
                     }
                 }
                 SWIN_FIRST_VALUE => {
                     let fr = effective_frame(&fb.spec, &fn_spec);
                     let (lo, hi) = frame_bounds(fb, fr, r, g);
                     let target = kth_included(fb, fr.exclude, lo, hi, r, g, 0);
-                    eval_nav(
-                        fb,
-                        f,
-                        target,
-                        scratch,
-                        rcx,
-                        &mut val,
-                        &mut isnull,
-                        &mut isnan_res,
-                    )?;
+                    (val, isnull, isnan_res) = eval_nav(fb, f, target, scratch, rcx)?;
                 }
                 SWIN_LAST_VALUE => {
                     let fr = effective_frame(&fb.spec, &fn_spec);
                     let (lo, hi) = frame_bounds(fb, fr, r, g);
                     let target = last_included(fb, fr.exclude, lo, hi, r, g);
-                    eval_nav(
-                        fb,
-                        f,
-                        target,
-                        scratch,
-                        rcx,
-                        &mut val,
-                        &mut isnull,
-                        &mut isnan_res,
-                    )?;
+                    (val, isnull, isnan_res) = eval_nav(fb, f, target, scratch, rcx)?;
                 }
                 SWIN_NTH_VALUE => {
                     let cell = *frame_row_cell_ptr(cur, f);
@@ -451,16 +406,7 @@ pub unsafe fn sift_rs_win_frame_next(
                         let fr = effective_frame(&fb.spec, &fn_spec);
                         let (lo, hi) = frame_bounds(fb, fr, r, g);
                         let target = kth_included(fb, fr.exclude, lo, hi, r, g, (n_val - 1) as u64);
-                        eval_nav(
-                            fb,
-                            f,
-                            target,
-                            scratch,
-                            rcx,
-                            &mut val,
-                            &mut isnull,
-                            &mut isnan_res,
-                        )?;
+                        (val, isnull, isnan_res) = eval_nav(fb, f, target, scratch, rcx)?;
                     }
                 }
                 _ => {

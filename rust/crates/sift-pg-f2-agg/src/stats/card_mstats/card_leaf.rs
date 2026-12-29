@@ -8,8 +8,7 @@ use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::consts::CARD_HIST_BUCKETS;
 use crate::scan::fill::pg_scan::{
     CF2ScanRelMeta, ScanRelation, mcxt_cur, mcxt_switch, sift_f2e_pg_part_read_sec,
-    sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete, sift_pg_card_op,
-    sift_pg_scan_rel_meta,
+    sift_host_pg_mcxt_create_small, sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta,
 };
 use crate::stats::card_shm::card_shm_update_col_impl;
 use crate::stats::colstat::CRelFileLocator;
@@ -24,6 +23,7 @@ use sift_pg_agg_plan::plan::cost::model::SiftCardStatsView;
 use sift_pg_base::abi::consts::SIFT_CSTAT_HAS_RANGE;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
+use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::part::base::read::sift_part_section;
 const SIFT_CSTAT_HAS_KEY_PRESENT: u16 = 1 << 2;
 use crate::consts::SIFT_CSTAT_HAS_HIST;
@@ -73,26 +73,25 @@ pub(super) unsafe fn sample_unheld(
             if matched_cols.is_empty() {
                 continue;
             }
-            let mut over = vec![false; matched_cols.len()];
-            let _ = sift_pg_card_op(
-                1,
+            let mut lg = leaf::preaggregate::LazyGranuleOpenDesc::new(
+                s.g,
                 index,
                 p.part,
                 p.dir.add(s.g as usize).cast(),
-                s.g,
-                matched_cols.as_mut_ptr().cast(),
-                over.as_mut_ptr().cast(),
-                matched_cols.len() as i32,
-                &mut *err,
             );
-            return_on_error!(err);
+            if lg.call(&mut *err) != sift_abi::SiftStatus::Ok {
+                return;
+            }
+            let hdr = lg.arg1;
             let scale = (p.rows as f64) / ((*p.d).nrows.max(1) as f64);
-            for ((&leaf, &nent), &ov) in matched_leaves
+            for ((&col, &leaf), &nent) in matched_cols
                 .iter()
+                .zip(matched_leaves.iter())
                 .zip(matched_entries.iter())
-                .zip(over.iter())
             {
-                if ov {
+                let mut ov = leaf::preaggregate::Chunks::new(i32::from(col), hdr.cast());
+                let _ = ov.call(&mut *err);
+                if ov.flag0 {
                     unheld[leaf] += f64::from(nent) * scale;
                 }
             }
@@ -434,18 +433,15 @@ unsafe fn hydrate_chosen(
     err: *mut SiftErrBuf,
 ) {
     unsafe {
-        let plan_p = sift_pg_card_op(
-            2,
-            rel,
-            work.cast(),
-            ptr::null_mut(),
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
-            &mut *err,
-        )
-        .cast::<CSiftPlanSnapshot>();
+        let mut pc = leaf::preaggregate::PlanCacheGet {
+            arg0: rel.cast(),
+            arg1: work.cast(),
+            ..Default::default()
+        };
+        if pc.call(&mut *err) != sift_abi::SiftStatus::Ok {
+            return;
+        }
+        let plan_p = pc.arg0.cast::<CSiftPlanSnapshot>();
         if err_failed(err) || plan_p.is_null() {
             return;
         }

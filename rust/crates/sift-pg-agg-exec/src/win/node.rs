@@ -140,28 +140,22 @@ unsafe fn emit_res(
     nans: *const bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let old = mcxt_switch(st.row_cx);
-        let r = (|| -> Result<(), SiftError> {
-            let nf = (*st.spec).win.n_funcs as usize;
-            for f in 0..nf {
-                st.res_null[f] = *nulls.add(f);
-                st.res[f] = if st.res_null[f] {
-                    0
-                } else if !nans.is_null() && *nans.add(f) {
-                    c_try(|| sift_agg_numeric_nan())? as u64
-                } else {
-                    let sp = st.spec;
-                    c_try(|| {
-                        sift_agg_window_datum(sp.cast(), f as i32, val.add(f).cast_mut().cast())
-                    })?
-                };
-            }
-            let res_copy = st.res.clone();
-            let null_copy = st.res_null.clone();
-            window_put(st, tag, &res_copy, &null_copy)
-        })();
-        mcxt_switch(old);
-        r
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
+        let nf = (*st.spec).win.n_funcs as usize;
+        for f in 0..nf {
+            st.res_null[f] = *nulls.add(f);
+            st.res[f] = if st.res_null[f] {
+                0
+            } else if !nans.is_null() && *nans.add(f) {
+                c_try(|| sift_agg_numeric_nan())? as u64
+            } else {
+                let sp = st.spec;
+                c_try(|| sift_agg_window_datum(sp.cast(), f as i32, val.add(f).cast_mut().cast()))?
+            };
+        }
+        let res_copy = st.res.clone();
+        let null_copy = st.res_null.clone();
+        window_put(st, tag, &res_copy, &null_copy)
     }
 }
 unsafe extern "C" fn window_emit_vals_cb(
@@ -198,25 +192,21 @@ unsafe extern "C" fn winx_emit_cb(arg: *mut c_void, tag: u64, vals: *const CSift
     unsafe {
         pwt_pg_entry(|| {
             let st = &mut *arg.cast::<WindowState>();
-            let old = mcxt_switch(st.row_cx);
-            let r = (|| -> Result<(), SiftError> {
-                let nf = (*st.spec).win.n_funcs as usize;
-                for f in 0..nf {
-                    let vf = vals.add(f);
-                    st.res_null[f] = (*vf).null;
-                    st.res[f] = if (*vf).null {
-                        0
-                    } else {
-                        let wx = (*st.spec).winx;
-                        c_try(|| sift_agg_winx_datum(wx, f as i32, vf))?
-                    };
-                }
-                let res_copy = st.res.clone();
-                let null_copy = st.res_null.clone();
-                window_put(st, tag, &res_copy, &null_copy)
-            })();
-            mcxt_switch(old);
-            r
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(st.row_cx);
+            let nf = (*st.spec).win.n_funcs as usize;
+            for f in 0..nf {
+                let vf = vals.add(f);
+                st.res_null[f] = (*vf).null;
+                st.res[f] = if (*vf).null {
+                    0
+                } else {
+                    let wx = (*st.spec).winx;
+                    c_try(|| sift_agg_winx_datum(wx, f as i32, vf))?
+                };
+            }
+            let res_copy = st.res.clone();
+            let null_copy = st.res_null.clone();
+            window_put(st, tag, &res_copy, &null_copy)
         });
     }
 }

@@ -1,57 +1,73 @@
 use crate::proj::sort_exec::CSiftAggSortStats;
 use crate::proj::sort_open::exec_node::CProjSortBody;
+use crate::proj::sort_open::plan::CPgSortShape;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::offset_of;
 use core::ptr;
-use sift_abi::pg::{INT8OID, INVALID_BUFFER};
+use sift_abi::pg::INVALID_BUFFER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::PgMcxtGuard;
 use sift_pg_f2_storage::storage::leaf;
-use sift_pg_f2_storage::storage::leaf::{
-    node_view, pg_list_len, pg_list_nth, pg_list_nth_int, pg_mcxt_switch,
-};
-pub(crate) unsafe fn sift_pg_ps_body(node: *mut sift_abi::PgNode) -> *mut CProjSortBody {
-    let a = unsafe { leaf::custom_scan::CustomPrivate::new(node.cast()).query() };
-    a.arg8.cast()
+use sift_pg_f2_storage::storage::leaf::{node_view, pg_list_len, pg_list_nth, pg_list_nth_int};
+
+pub(crate) struct PsOrderKey {
+    pub att: i16,
+    pub ty: u32,
+    pub coll: u32,
+    pub sortop: u32,
+    pub desc: bool,
+    pub nulls_first: bool,
+    pub notnull: bool,
+    pub opf_ok: bool,
 }
+
+#[inline]
+pub(crate) unsafe fn sift_pg_ps_body(node: *mut sift_abi::PgNode) -> *mut CProjSortBody {
+    unsafe {
+        leaf::custom_scan::CustomPrivate::new(node.cast())
+            .query()
+            .arg8
+            .cast()
+    }
+}
+
 pub(crate) unsafe fn sift_pg_ps_pack_ints(
-    vals: *const c_int,
-    n: c_int,
+    vals: &[c_int],
     keys: *mut c_void,
     proj: *const c_char,
     lim: *mut c_void,
     off: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> *mut c_void {
-    unsafe {
-        let mut ints: *mut c_void = ptr::null_mut();
-        for i in 0..n as usize {
-            let ap = lcall!(
-                err,
-                leaf::primitives::LappendInt::new(*vals.add(i), ints.cast()),
-                ptr::null_mut()
-            );
-            ints = ap.arg0.cast();
-        }
-        let ms = lcall!(
+    let mut ints: *mut c_void = ptr::null_mut();
+    for &v in vals {
+        let ap = lcall!(
             err,
-            leaf::primitives::MakeString::new(true, proj.cast_mut().cast()),
+            leaf::primitives::LappendInt::new(v, ints.cast()),
             ptr::null_mut()
         );
-        let m5 = lcall!(
-            err,
-            leaf::primitives::ListMake1 {
-                index0: 5,
-                arg0: ints.cast(),
-                arg1: keys,
-                arg2: (ms.arg0).cast(),
-                arg3: lim,
-                arg4: off,
-            },
-            ptr::null_mut()
-        );
-        m5.arg0.cast()
+        ints = ap.arg0.cast();
     }
+    let ms = lcall!(
+        err,
+        leaf::primitives::MakeString::new(true, proj.cast_mut().cast()),
+        ptr::null_mut()
+    );
+    let m5 = lcall!(
+        err,
+        leaf::primitives::ListMake1 {
+            index0: 5,
+            arg0: ints.cast(),
+            arg1: keys,
+            arg2: ms.arg0.cast(),
+            arg3: lim,
+            arg4: off,
+        },
+        ptr::null_mut()
+    );
+    m5.arg0.cast()
 }
+
 pub(crate) unsafe fn sift_pg_ps_key_init(
     k: *const c_void,
     econtext: *mut sift_abi::PgExprContext,
@@ -69,30 +85,27 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
         } else if econtext.is_null() {
             let et = lcall!(err, leaf::primitives::ExprType::new(3, arg.cast()));
             let mut ph_ok = false;
-            let (st, val) = sift_pg_f2_storage::storage::leaf::pg_placeholder_datum(
-                et.oid0, false, &mut ph_ok, err,
-            );
+            let (st, val) = leaf::pg_placeholder_datum(et.oid0, false, &mut ph_ok, err);
             if st != SiftStatus::Ok {
                 return;
             }
             val
         } else {
-            let mut ie = sift_pg_base::req!(leaf::custom_scan::ExecInitExpr; arg0: arg.cast());
-            if ie.call(err) != SiftStatus::Ok {
-                return;
-            }
-            let mut ev =
-                leaf::custom_scan::ExecEvalExprSwitchContext::new(ie.arg0.cast(), econtext.cast());
-            if ev.call(err) != SiftStatus::Ok {
-                return;
-            }
+            let ie = lcall!(
+                err,
+                sift_pg_base::req!(leaf::custom_scan::ExecInitExpr; arg0: arg.cast())
+            );
+            let ev = lcall!(
+                err,
+                leaf::custom_scan::ExecEvalExprSwitchContext::new(ie.arg0.cast(), econtext.cast())
+            );
             is_null = ev.flag0;
             ev.value0
         };
         if !null_arg.is_null() {
             *null_arg |= is_null;
         }
-        let _ki = lcall!(err, ignore => leaf::custom_scan::ScanKeyEntryInitialize {
+        let _ = lcall!(err, ignore => leaf::custom_scan::ScanKeyEntryInitialize {
             oid1: pg_list_nth_int(a_list.cast(), 2) as u32,
             oid2: pg_list_nth_int(a_list.cast(), 3) as u32,
             oid3: pg_list_nth_int(a_list.cast(), 5) as u32,
@@ -104,42 +117,15 @@ pub(crate) unsafe fn sift_pg_ps_key_init(
         });
     }
 }
-pub(crate) unsafe fn sift_pg_ps_shape<T>(
+
+pub(crate) unsafe fn sift_pg_ps_shape(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut HostRel,
     rte: *mut sift_abi::PgNode,
-    o: *mut T,
-) {
+) -> CPgSortShape {
     unsafe {
-        #[repr(C)]
-        struct ShapeOut {
-            base_ok: bool,
-            has_pkeys: bool,
-            pkeys_eq_sort: bool,
-            has_limit: bool,
-            has_offset: bool,
-            limit_opt_count: bool,
-            _pad0: [u8; 2],
-            limit_count: *mut c_void,
-            limit_offset: *mut c_void,
-            query_pathkeys: *mut c_void,
-            baserestrictinfo: *mut c_void,
-            rte_relid: u32,
-            _pad1: u32,
-            rows: f64,
-            tuples: f64,
-            allvisfrac: f64,
-            cpu_op_cost: f64,
-            cpu_tup_cost: f64,
-            pages: u32,
-            proj_max_cols: u32,
-            tablespace: u32,
-            relid: c_int,
-        }
         let a = leaf::custom_scan::LimitOr::new(root.cast(), rel.cast(), rte.cast()).query();
-        let cpu_tup = *(a.value0 as usize as *const f64);
-
-        *o.cast::<ShapeOut>() = ShapeOut {
+        CPgSortShape {
             base_ok: a.oid4 != 0,
             has_pkeys: a.flag0,
             pkeys_eq_sort: a.flag1,
@@ -157,299 +143,227 @@ pub(crate) unsafe fn sift_pg_ps_shape<T>(
             tuples: a.cost1,
             allvisfrac: a.cost2,
             cpu_op_cost: a.cost3,
-            cpu_tup_cost: cpu_tup,
+            cpu_tup_cost: *(a.value0 as usize as *const f64),
             pages: a.oid1,
             proj_max_cols: a.oid2,
             tablespace: a.oid3,
             relid: a.index0,
-        };
+        }
     }
 }
+
 pub(crate) unsafe fn sift_pg_ps_order_key(
     root: *mut sift_abi::HostPlannerInfo,
     rel: *mut HostRel,
     heap: *mut HostRel,
     pk: *const c_void,
-    att_out: &mut i16,
-    type_out: &mut u32,
-    coll_out: &mut u32,
-    sortop_out: &mut u32,
-    desc_out: &mut bool,
-    nf_out: &mut bool,
-    nn_out: &mut bool,
-    opf_ok_out: &mut bool,
     err: &mut SiftErrBuf,
-) -> bool {
+) -> Option<PsOrderKey> {
     unsafe {
-        let mut a =
-            leaf::custom_scan::PathkeySortop::new(1, root.cast(), rel.cast(), pk.cast_mut().cast());
-        if a.call(err) != SiftStatus::Ok || !a.flag0 {
-            return false;
-        }
-        let (coll, sortop, opfam, relid, desc, nf) =
-            (a.oid0, a.oid1, a.oid2, a.index0, a.flag1, a.flag2);
+        let a = lcall!(
+            err,
+            leaf::custom_scan::PathkeySortop::new(1, root.cast(), rel.cast(), pk.cast_mut().cast()),
+            ok => None
+        );
         let nu = node_view(a.arg0.cast(), true);
-        if nu.kind != 1 || nu.varno != relid || nu.levels_up != 0 || nu.attno <= 0 {
-            return false;
+        if nu.kind != 1 || nu.varno != a.index0 || nu.levels_up != 0 || nu.attno <= 0 {
+            return None;
         }
-        let vatt = nu.attno;
-        let vty = nu.type_id;
         let rm = lcall!(
             err,
             leaf::primitives::RelationGetDescr::new(heap.cast()),
-            false
+            None
         );
         let at = lcall!(
             err,
-            leaf::primitives::TupleDescAttr::new(9, vatt, rm.arg1.cast()),
-            false
+            leaf::primitives::TupleDescAttr::new(9, nu.attno, rm.arg1.cast()),
+            None
         );
         let bf = lcall!(
             err,
-            leaf::primitives::DefaultBtreeOpfamily::new(7, vty, true),
-            false
+            leaf::primitives::DefaultBtreeOpfamily::new(7, nu.type_id, true),
+            None
         );
-        *att_out = vatt as i16;
-        *type_out = vty;
-        *coll_out = coll;
-        *sortop_out = sortop;
-        *desc_out = desc;
-        *nf_out = nf;
-        *nn_out = at.flag1;
-        *opf_ok_out = opfam == bf.oid0;
-        true
+        Some(PsOrderKey {
+            att: nu.attno as i16,
+            ty: nu.type_id,
+            coll: a.oid0,
+            sortop: a.oid1,
+            desc: a.flag1,
+            nulls_first: a.flag2,
+            notnull: at.flag1,
+            opf_ok: a.oid2 == bf.oid0,
+        })
     }
 }
-pub(crate) unsafe fn sift_pg_ps_plan_op(
-    op: c_int,
-    a0: *mut c_void,
-    b0: *mut c_void,
-    c0: *mut c_void,
-    d0: *mut c_void,
-    f0: *mut f64,
-    f1: *mut f64,
+
+pub(crate) unsafe fn ps_pred_implied_by(
+    derived: *mut c_void,
+    ix: *mut c_void,
+    ri: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        match op {
-            0 => {
-                let pred = if !a0.is_null() {
-                    let a = lcall!(
-                        err,
-                        leaf::primitives::Catalog {
-                            arg0: a0.cast(),
-                            ..Default::default()
-                        },
-                        false
-                    );
-                    a.arg1.cast()
-                } else if !b0.is_null() {
-                    let a = lcall!(
-                        err,
-                        leaf::custom_scan::PlannerRtFetch {
-                            oid0: 7,
-                            flag0: true,
-                            arg2: b0,
-                            ..Default::default()
-                        },
-                        false
-                    );
-                    a.arg0
-                } else {
-                    ptr::null_mut()
-                };
-                if pred.is_null() {
-                    return false;
-                }
-                let rc = lcall!(
-                    err,
-                    leaf::custom_scan::ContainVolatileFunctions::new(c0),
-                    false
-                );
-                let mut imp =
-                    leaf::primitives::PredicateImpliedBy::new(true, rc.arg0.cast(), pred.cast());
-                imp.call(err) == SiftStatus::Ok && imp.flag0
-            }
-            1 => {
-                let mut a =
-                    leaf::custom_scan::ClauselistSelectivity::new(a0.cast(), b0.cast(), c0.cast());
-                if a.call(err) != SiftStatus::Ok {
-                    return false;
-                }
-
-                *f0 = a.cost0;
-                true
-            }
-            2 => {
-                let sh = lcall!(
-                    err,
-                    leaf::custom_scan::PlannerRtFetch::new(7, a0, b0.cast()),
-                    false
-                );
-                let heap_oid = sh.oid0;
-                let relid = sh.index0 as u32;
-                let mut need: *mut c_void = ptr::null_mut();
-                let mut pv =
-                    leaf::primitives::PullVarattnos::new(relid, need.cast(), sh.arg2.cast());
-                if pv.call(err) != SiftStatus::Ok {
-                    return false;
-                }
-                need = pv.arg0.cast();
-                let nri = sift_pg_f2_storage::storage::leaf::pg_list_len(sh.arg3.cast());
-                for i in 0..nri {
-                    let rc = lcall!(
-                        err,
-                        leaf::custom_scan::ContainVolatileFunctions::new(pg_list_nth(
-                            sh.arg3.cast(),
-                            i,
-                        )),
-                        false
-                    );
-                    let mut pv2 =
-                        leaf::primitives::PullVarattnos::new(relid, need.cast(), rc.arg0.cast());
-                    if pv2.call(err) != SiftStatus::Ok {
-                        return false;
-                    }
-                    need = pv2.arg0.cast();
-                }
-                {
-                    *c0.cast::<*mut c_void>() = need;
-                    *d0.cast::<u32>() = heap_oid;
-                }
-                true
-            }
-            3 => {
-                let mut a = sift_pg_base::req!(leaf::primitives::MakeConst; oid1: INT8OID, index0: -1, index1: 8, flag1: true);
-                if a.call(err) != SiftStatus::Ok {
-                    return false;
-                }
-
-                *c0.cast::<*mut c_void>() = a.arg0.cast();
-                true
-            }
-            4 => {
-                let a = lcall!(
-                    err,
-                    leaf::custom_scan::Min::new(a0.cast(), b0.cast(), c0.cast(), *f0),
-                    false
-                );
-                {
-                    *f0 = a.cost0;
-                    *f1 = a.cost1;
-                }
-                true
-            }
-            5 => {
-                let mut a = leaf::custom_scan::MakeNode::new(a0.cast(), b0.cast(), c0.cast());
-                {
-                    let ds = d0.cast::<f64>();
-                    a.cost0 = *ds;
-                    a.cost1 = *ds.add(1);
-                    a.cost2 = *ds.add(2);
-                }
-                a.call(err) == SiftStatus::Ok
-            }
-            6 => {
-                let (st, r) = leaf::custom_scan::ContainVolatileFunctions::new(a0).with_status(err);
-                super::store_expression_result(st, b0, r.arg0, r.flag0)
-            }
-            7 => {
-                let (st, et) = leaf::primitives::ExprType::new(3, a0.cast()).with_status(err);
-                if st != SiftStatus::Ok {
-                    return false;
-                }
-                let t = et.oid0;
-                let ints = c0.cast::<c_int>();
-                let mut pok = true;
-                if (*ints) != 0 {
-                    let (st, _) = sift_pg_f2_storage::storage::leaf::pg_placeholder_datum(
-                        t, false, &mut pok, err,
-                    );
-                    if st != SiftStatus::Ok {
-                        return false;
-                    }
-                }
-
-                *ints.add(1) = t as c_int;
-                pok
-            }
-            8 => {
-                let mut a = leaf::primitives::OpStrategies::default();
-                let ints = c0.cast::<c_int>();
-                let opno = (*ints) as u32;
-                a.oid1 = opno;
-                if a.call(err) != SiftStatus::Ok {
-                    return false;
-                }
-                let lst = a.arg0;
-                let len = pg_list_len(lst.cast());
-                let mut strat = 0i32;
-                for i in 0..len {
-                    let s = pg_list_nth_int(lst.cast(), i);
-                    if (1..=5).contains(&s) {
-                        strat = s;
-                        break;
-                    }
-                }
-                if strat == 0 {
-                    return false;
-                }
-                let oc = lcall!(err, leaf::primitives::GetOpcode::new(9, opno), false);
-                {
-                    *ints.add(1) = strat;
-                    *ints.add(2) = oc.oid0 as c_int;
-                }
-                true
-            }
-            9 => {
-                let ints = c0.cast::<c_int>();
-                let arg = if !b0.is_null() {
-                    b0.cast()
-                } else if (*ints.add(4)) == 0 {
-                    let bc = lcall!(err, leaf::primitives::MakeBoolConst::new(true), false);
-                    bc.arg0
-                } else {
-                    let nc = lcall!(
-                        err,
-                        leaf::primitives::MakeNullConst::new((*ints.add(2)) as u32),
-                        false
-                    );
-                    nc.arg0.cast()
-                };
-                let mut m6 = sift_pg_base::req!(leaf::primitives::LappendInt1014; index0: 0);
-
-                m6.index0 = *ints;
-                m6.index1 = *ints.add(1);
-                m6.index2 = *ints.add(2);
-                m6.index3 = *ints.add(3);
-                m6.number0 = i64::from(*ints.add(4));
-                m6.number1 = i64::from(*ints.add(5));
-
-                if m6.call(err) != SiftStatus::Ok {
-                    return false;
-                }
-                let m2 = lcall!(
-                    err,
-                    leaf::primitives::ListMake1::new(2, (m6.arg0).cast(), arg.cast()),
-                    false
-                );
-
-                *d0.cast::<*mut c_void>() = m2.arg0.cast();
-                true
-            }
-            _ => {
-                let mut a =
-                    leaf::primitives::GetAtttype::new(7, *a0.cast::<u32>(), *c0.cast::<c_int>());
-                if a.call(err) != SiftStatus::Ok {
-                    return false;
-                }
-
-                *b0.cast::<u32>() = a.oid0;
-                true
-            }
+        let pred = if !derived.is_null() {
+            lcall!(
+                err,
+                leaf::primitives::Catalog {
+                    arg0: derived.cast(),
+                    ..Default::default()
+                },
+                false
+            )
+            .arg1
+            .cast()
+        } else if !ix.is_null() {
+            lcall!(
+                err,
+                leaf::custom_scan::PlannerRtFetch {
+                    oid0: 7,
+                    flag0: true,
+                    arg2: ix,
+                    ..Default::default()
+                },
+                false
+            )
+            .arg0
+        } else {
+            ptr::null_mut()
+        };
+        if pred.is_null() {
+            return false;
         }
+        let rc = lcall!(
+            err,
+            leaf::custom_scan::ContainVolatileFunctions::new(ri),
+            false
+        );
+        let mut imp = leaf::primitives::PredicateImpliedBy::new(true, rc.arg0.cast(), pred.cast());
+        imp.call(err) == SiftStatus::Ok && imp.flag0
     }
 }
+
+pub(crate) unsafe fn ps_collect_varattnos(
+    root: *mut sift_abi::HostPlannerInfo,
+    rel: *mut HostRel,
+    err: &mut SiftErrBuf,
+) -> Option<(*mut sift_abi::PgBitmapset, u32)> {
+    unsafe {
+        let sh = lcall!(
+            err,
+            leaf::custom_scan::PlannerRtFetch::new(7, root.cast(), rel.cast()),
+            None
+        );
+        let relid = sh.index0 as u32;
+        let mut need = lcall!(
+            err,
+            leaf::primitives::PullVarattnos::new(relid, ptr::null_mut(), sh.arg2.cast()),
+            None
+        )
+        .arg0;
+        for i in 0..pg_list_len(sh.arg3.cast()) {
+            let rc = lcall!(
+                err,
+                leaf::custom_scan::ContainVolatileFunctions::new(pg_list_nth(sh.arg3.cast(), i)),
+                None
+            );
+            need = lcall!(
+                err,
+                leaf::primitives::PullVarattnos::new(relid, need, rc.arg0.cast()),
+                None
+            )
+            .arg0;
+        }
+        Some((need.cast(), sh.oid0))
+    }
+}
+
+pub(crate) unsafe fn ps_expr_type_check(
+    expr: *const c_void,
+    check_placeholder: bool,
+    err: &mut SiftErrBuf,
+) -> Option<u32> {
+    unsafe {
+        let et = lcall!(
+            err,
+            leaf::primitives::ExprType::new(3, expr.cast_mut().cast()),
+            None
+        );
+        if check_placeholder {
+            let mut pok = true;
+            let (st, _) = leaf::pg_placeholder_datum(et.oid0, false, &mut pok, err);
+            if st != SiftStatus::Ok || !pok {
+                return None;
+            }
+        }
+        Some(et.oid0)
+    }
+}
+
+pub(crate) unsafe fn ps_op_strategy(opno: u32, err: &mut SiftErrBuf) -> Option<(c_int, c_int)> {
+    unsafe {
+        let a = lcall!(
+            err,
+            leaf::primitives::OpStrategies {
+                oid1: opno,
+                ..Default::default()
+            },
+            None
+        );
+        let strat = (0..pg_list_len(a.arg0.cast()))
+            .map(|i| pg_list_nth_int(a.arg0.cast(), i))
+            .find(|s| (1..=5).contains(s))?;
+        let oc = lcall!(err, leaf::primitives::GetOpcode::new(9, opno), None);
+        Some((strat, oc.oid0 as c_int))
+    }
+}
+
+pub(crate) unsafe fn ps_make_scan_key(
+    ints: [c_int; 6],
+    expr: *const c_void,
+    err: &mut SiftErrBuf,
+) -> *mut c_void {
+    let arg = if !expr.is_null() {
+        expr.cast_mut()
+    } else if ints[4] == 0 {
+        lcall!(
+            err,
+            leaf::primitives::MakeBoolConst::new(true),
+            ptr::null_mut()
+        )
+        .arg0
+        .cast()
+    } else {
+        lcall!(
+            err,
+            leaf::primitives::MakeNullConst::new(ints[2] as u32),
+            ptr::null_mut()
+        )
+        .arg0
+        .cast()
+    };
+    let m6 = lcall!(
+        err,
+        leaf::primitives::LappendInt1014 {
+            index0: ints[0],
+            index1: ints[1],
+            index2: ints[2],
+            index3: ints[3],
+            number0: i64::from(ints[4]),
+            number1: i64::from(ints[5]),
+            ..Default::default()
+        },
+        ptr::null_mut()
+    );
+    lcall!(
+        err,
+        leaf::primitives::ListMake1::new(2, m6.arg0.cast(), arg.cast()),
+        ptr::null_mut()
+    )
+    .arg0
+    .cast()
+}
+
 unsafe extern "C" {
     fn sift_f2agg_projection_qual(
         node: *mut sift_abi::PgCustomScanState,
@@ -458,320 +372,180 @@ unsafe extern "C" {
         err: *mut SiftErrBuf,
     ) -> SiftStatus;
 }
-unsafe fn ps_eval_qual(
+
+pub(crate) unsafe fn ps_eval_qual(
     node: *mut sift_abi::PgNode,
-    b: *mut CProjSortBody,
+    vet_slot: *mut c_void,
     err: &mut SiftErrBuf,
 ) -> bool {
     let mut kept = false;
     unsafe {
-        sift_f2agg_projection_qual(node.cast(), (*b).vet_slot.cast(), &mut kept, err)
-            == SiftStatus::Ok
+        sift_f2agg_projection_qual(node.cast(), vet_slot.cast(), &mut kept, err) == SiftStatus::Ok
             && kept
     }
 }
-pub(crate) unsafe fn sift_pg_ps_exec_op(
-    op: c_int,
+
+pub(crate) unsafe fn ps_fallback_scan(
     node: *mut sift_abi::PgNode,
-    b: *mut CProjSortBody,
-    a0: *mut c_void,
-    u0: u64,
+    br: &mut CProjSortBody,
+    heap: *mut HostRel,
+    snap: *mut sift_abi::HostSnap,
     err: &mut SiftErrBuf,
-) -> bool {
+) {
     unsafe {
-        let ni = lcall!(err, ignore => leaf::custom_scan::CustomPrivate::new(node.cast()));
-        let (cpriv, sc_slot, snap, heap, ec, per_tup, qcx) = (
-            ni.arg0, ni.arg1, ni.arg2, ni.arg3, ni.arg4, ni.arg5, ni.arg6,
-        );
-        let br = &mut *b;
-        match op {
-            0 => {
-                *a0.cast::<*mut c_void>() = cpriv;
-                true
-            }
-            1 => {
-                let mut a = leaf::custom_scan::AggVetFetchTid::new(
-                    br.fetch.cast(),
-                    snap.cast(),
-                    a0.cast(),
-                    u0,
-                );
-                a.call(err) == SiftStatus::Ok && a.flag0
-            }
-            2 => {
-                if sc_slot != a0.cast() {
-                    let mut a = leaf::custom_scan::ExecCopySlot {
-                        arg0: sc_slot.cast(),
-                        arg1: a0.cast(),
-                        ..Default::default()
-                    };
-                    return a.call(err) == SiftStatus::Ok;
-                }
-                true
-            }
-            3 => ps_eval_qual(node, b, err),
-            4 => {
-                let a = lcall!(
-                    err,
-                    leaf::custom_scan::TableBeginscan::new(heap.cast(), snap.cast()),
-                    false
-                );
-                let scan = a.arg0;
-                let sp = &*br.spec;
-                if sp.norder == 0 {
-                    br.rel_scan = scan.cast();
-                    return true;
-                }
-                let rm = lcall!(err, leaf::primitives::RelationGetDescr::new(heap), false);
-                let td = rm.arg1;
-                let old = pg_mcxt_switch(br.cx);
-                let mut ts = leaf::custom_scan::TuplesortBeginHeap::new(
+        let scan = lcall!(err, leaf::custom_scan::TableBeginscan::new(heap, snap)).arg0;
+        let sp = &*br.spec;
+        if sp.norder == 0 {
+            br.rel_scan = scan.cast();
+            return;
+        }
+        let td = lcall!(err, leaf::primitives::RelationGetDescr::new(heap)).arg1;
+        {
+            let _mcxt = PgMcxtGuard::switch(br.cx);
+            let ts = lcall!(
+                err,
+                leaf::custom_scan::TuplesortBeginHeap::new(
                     sp.norder,
                     td.cast(),
                     sp.heap_att.as_ptr().cast_mut().cast(),
                     sp.sortop.as_ptr().cast_mut().cast(),
                     sp.collid.as_ptr().cast_mut().cast(),
                     sp.nulls_first.as_ptr().cast_mut().cast(),
-                );
-                let st1 = ts.call(err);
-                br.sort = ts.arg0.cast();
-                let mut sl = leaf::custom_scan::MakeSingleTupleTableSlot {
+                )
+            );
+            br.sort = ts.arg0.cast();
+            let sl = lcall!(
+                err,
+                leaf::custom_scan::MakeSingleTupleTableSlot {
                     flag0: true,
-                    arg0: td.cast(),
-                };
-                let st2 = if st1 == SiftStatus::Ok {
-                    sl.call(err)
-                } else {
-                    st1
-                };
-                br.sort_slot = sl.arg0.cast();
-
-                pg_mcxt_switch(old);
-                if st2 != SiftStatus::Ok {
-                    return false;
+                    arg0: td.cast()
                 }
-                if sp.limit > 0 {
-                    let _sb = lcall!(
-                        err,
-                        leaf::custom_scan::TuplesortSetBound::new(
-                            br.sort.cast(),
-                            i64::from(sp.limit),
-                        ),
-                        false
-                    );
-                }
-                loop {
-                    let gn = lcall!(
-                        err,
-                        leaf::custom_scan::TableScanGetnextslot::new(
-                            scan.cast(),
-                            br.vet_slot.cast(),
-                        ),
-                        false
-                    );
-                    if !gn.flag0 {
-                        break;
-                    }
-                    let _cfi = lcall!(err, leaf::primitives::CheckForInterrupts::default(), false);
-                    if ps_eval_qual(node, b, err) {
-                        let _pt = lcall!(
-                            err,
-                            leaf::custom_scan::TuplesortPuttupleslot::new(
-                                br.sort.cast(),
-                                br.vet_slot.cast(),
-                            ),
-                            false
-                        );
-                    }
-                }
-                let _es = lcall!(err, ignore => leaf::custom_scan::TableEndscan::new(scan.cast()));
-                let mut pf = leaf::custom_scan::TuplesortPerformsort::new(br.sort.cast());
-                pf.call(err) == SiftStatus::Ok
+            );
+            br.sort_slot = sl.arg0.cast();
+        }
+        if sp.limit > 0 {
+            let _ = lcall!(
+                err,
+                leaf::custom_scan::TuplesortSetBound::new(br.sort.cast(), i64::from(sp.limit))
+            );
+        }
+        loop {
+            let gn = lcall!(
+                err,
+                leaf::custom_scan::TableScanGetnextslot::new(scan.cast(), br.vet_slot.cast())
+            );
+            if !gn.flag0 {
+                break;
             }
-            5 => {
-                let _a = lcall!(
+            let _ = lcall!(err, leaf::primitives::CheckForInterrupts::default());
+            if ps_eval_qual(node, br.vet_slot, err) {
+                let _ = lcall!(
                     err,
-                    leaf::custom_scan::AggSourceEnter::new(
-                        if !br.index.is_null() {
-                            br.index.cast()
-                        } else {
-                            heap.cast()
-                        },
-                        snap.cast(),
-                        br.index.is_null(),
-                    ),
-                    false
-                );
-                let mc = lcall!(
-                    err,
-                    leaf::primitives::MemAllocsetCreate::new(
-                        qcx.cast(),
-                        (c"sift proj sort scan".as_ptr().cast_mut()).cast(),
-                    ),
-                    false
-                );
-                br.cx = mc.arg0.cast();
-
-                *a0.cast::<*mut c_void>() = ec.cast();
-                true
-            }
-            6 => {
-                let a = lcall!(
-                    err,
-                    leaf::custom_scan::TableSlotCreate::new(heap.cast()),
-                    false
-                );
-                br.vet_slot = a.arg0.cast();
-                let ft = lcall!(
-                    err,
-                    leaf::custom_scan::TableIndexFetchBegin::new(heap.cast()),
-                    false
-                );
-                br.fetch = ft.arg0.cast();
-                {
-                    let p = a0.cast::<*mut c_void>();
-                    *p = heap.cast();
-                    *p.add(1) = snap.cast();
-                }
-                true
-            }
-            7 => {
-                for (sub, p) in [
-                    (13, br.sort),
-                    (2, br.rel_scan),
-                    (4, br.fetch),
-                    (16, br.vet_slot),
-                    (16, br.sort_slot),
-                ] {
-                    if !p.is_null() {
-                        match sub {
-                            2 => leaf::custom_scan::table_endscan(p, err),
-                            4 => leaf::custom_scan::table_index_fetch_end(p, err),
-                            13 => leaf::custom_scan::tuplesort_end(p.cast(), err),
-                            _ => {
-                                leaf::custom_scan::exec_drop_single_tuple_table_slot(p.cast(), err)
-                            }
-                        };
-                    }
-                }
-                if br.vmbuf != INVALID_BUFFER {
-                    let _ = leaf::custom_scan::BufferIsValid::new(br.vmbuf).with_status(err);
-                }
-                {
-                    let start = offset_of!(CProjSortBody, sort);
-                    let end = offset_of!(CProjSortBody, began);
-                    ptr::write_bytes(b.cast::<u8>().add(start), 0, end - start);
-                }
-                br.vmbuf = INVALID_BUFFER;
-                true
-            }
-            8 => {
-                if u0 != 0 {
-                    let _a = lcall!(err, ignore => leaf::custom_scan::ExecClearTuple {
-                        arg0: sc_slot,
-                        ..Default::default()
-                    });
-                }
-                {
-                    let p = a0.cast::<*mut c_void>();
-                    *p = sc_slot.cast();
-                    *p.add(1) = snap.cast();
-                    *p.add(2) = heap.cast();
-                    *p.add(3) = per_tup.cast();
-                }
-                true
-            }
-            9 | 10 => {
-                let mut found = false;
-                let status = if op == 9 {
-                    leaf::custom_scan::table_scan_getnextslot(
-                        br.rel_scan,
-                        br.vet_slot.cast(),
-                        &mut found,
-                        err,
-                    )
-                } else {
-                    leaf::custom_scan::tuplesort_gettupleslot(
+                    leaf::custom_scan::TuplesortPuttupleslot::new(
                         br.sort.cast(),
-                        br.sort_slot.cast(),
-                        &mut found,
-                        err,
+                        br.vet_slot.cast()
                     )
-                };
-                status.is_ok() && found
+                );
             }
-            11 => leaf::custom_scan::cscan_rescan(node.cast(), err).is_ok(),
-            _ => {
-                let (es, pname, st) = (
-                    *a0.cast::<*mut c_void>(),
-                    *a0.cast::<*const c_char>().add(1),
-                    &*(u0 as usize as *const CSiftAggSortStats),
-                );
-                let an = lcall!(err, ignore => leaf::custom_scan::Analyze::new(es.cast()));
-                let analyze = an.flag0;
-                if !br.derived.is_null() {
-                    let _ex = lcall!(err, ignore => leaf::custom_scan::AggProjAmExplain::new(
-                        if analyze { st.nparts } else { -1 },
-                        br.derived.cast(),
-                        es.cast(),
-                    ));
-                }
+        }
+        let _ = lcall!(err, ignore => leaf::custom_scan::TableEndscan::new(scan.cast()));
+        let _ = leaf::custom_scan::TuplesortPerformsort::new(br.sort.cast()).call(err);
+    }
+}
 
-                leaf::custom_scan::explain_property_text(
-                    es,
-                    c"Projection".as_ptr().cast_mut().cast(),
-                    pname.cast_mut().cast(),
-                    err,
-                );
-                let sp = &*br.spec;
-                if sp.ios {
-                    let _eb = lcall!(err, ignore => leaf::custom_scan::ExplainPropertyBool::new(
-                        true,
-                        es.cast(),
-                        (c"Index Only".as_ptr().cast_mut()).cast(),
-                    ));
-                }
-                if analyze && br.began {
-                    let src = if !br.scan.is_null() {
-                        c"Ordered projection"
-                    } else if sp.limit == 0 {
-                        c"None"
-                    } else {
-                        c"Base relation with bounded sort"
-                    };
+pub(crate) unsafe fn ps_cleanup(b: *mut CProjSortBody, err: &mut SiftErrBuf) {
+    unsafe {
+        let br = &mut *b;
+        if !br.sort.is_null() {
+            leaf::custom_scan::tuplesort_end(br.sort.cast(), err);
+        }
+        if !br.rel_scan.is_null() {
+            leaf::custom_scan::table_endscan(br.rel_scan, err);
+        }
+        if !br.fetch.is_null() {
+            leaf::custom_scan::table_index_fetch_end(br.fetch, err);
+        }
+        for slot in [br.vet_slot, br.sort_slot] {
+            if !slot.is_null() {
+                leaf::custom_scan::exec_drop_single_tuple_table_slot(slot.cast(), err);
+            }
+        }
+        if br.vmbuf != INVALID_BUFFER {
+            let _ = leaf::custom_scan::BufferIsValid::new(br.vmbuf).with_status(err);
+        }
+        let start = offset_of!(CProjSortBody, sort);
+        let end = offset_of!(CProjSortBody, began);
+        sift_pg_base::guard::opt_slice_mut(b.cast::<u8>().add(start), end - start).fill(0);
+        br.vmbuf = INVALID_BUFFER;
+    }
+}
 
-                    leaf::custom_scan::explain_property_text(
-                        es,
-                        c"Source".as_ptr().cast_mut().cast(),
-                        src.as_ptr().cast_mut().cast(),
-                        err,
-                    );
-                    if sp.ios && !br.scan.is_null() {
-                        let _ei = lcall!(err, ignore => leaf::custom_scan::ExplainPropertyInteger::new(
-                            br.nfetch,
-                            es.cast(),
-                            (c"Heap Fetches".as_ptr().cast_mut()).cast(),
-                        ));
-                    }
-                    let rows = [
-                        (c"Projection Parts Sought", i64::from(st.nseeked)),
-                        (
-                            c"Projection Granules Skipped",
-                            i64::from(st.granules_skipped),
-                        ),
-                        (c"Projection Granules Read", i64::from(st.granules_read)),
-                        (c"Base Parts Read", i64::from(st.nbase)),
-                        (c"Base Rows Read", st.nrest_rows),
-                    ];
-                    for (k, v) in rows {
-                        let _ei = lcall!(err, ignore => leaf::custom_scan::ExplainPropertyInteger::new(
-                            v,
-                            es.cast(),
-                            k.as_ptr().cast_mut().cast(),
-                        ));
-                    }
-                }
-                true
+pub(crate) unsafe fn ps_explain(
+    br: &CProjSortBody,
+    es: *mut sift_abi::PgExplainState,
+    pname: *const c_char,
+    st: &CSiftAggSortStats,
+    err: &mut SiftErrBuf,
+) {
+    unsafe {
+        let analyze = lcall!(err, ignore => leaf::custom_scan::Analyze::new(es.cast())).flag0;
+        if !br.derived.is_null() {
+            let _ = lcall!(err, ignore => leaf::custom_scan::AggProjAmExplain::new(
+                if analyze { st.nparts } else { -1 },
+                br.derived.cast(),
+                es.cast(),
+            ));
+        }
+        leaf::custom_scan::explain_property_text(
+            es.cast(),
+            c"Projection".as_ptr().cast_mut().cast(),
+            pname.cast_mut().cast(),
+            err,
+        );
+        let sp = &*br.spec;
+        if sp.ios {
+            let _ = lcall!(err, ignore => leaf::custom_scan::ExplainPropertyBool::new(
+                true,
+                es.cast(),
+                c"Index Only".as_ptr().cast_mut().cast(),
+            ));
+        }
+        if analyze && br.began {
+            let src = if !br.scan.is_null() {
+                c"Ordered projection"
+            } else if sp.limit == 0 {
+                c"None"
+            } else {
+                c"Base relation with bounded sort"
+            };
+            leaf::custom_scan::explain_property_text(
+                es.cast(),
+                c"Source".as_ptr().cast_mut().cast(),
+                src.as_ptr().cast_mut().cast(),
+                err,
+            );
+            if sp.ios && !br.scan.is_null() {
+                let _ = lcall!(err, ignore => leaf::custom_scan::ExplainPropertyInteger::new(
+                    br.nfetch,
+                    es.cast(),
+                    c"Heap Fetches".as_ptr().cast_mut().cast(),
+                ));
+            }
+            for (k, v) in [
+                (c"Projection Parts Sought", i64::from(st.nseeked)),
+                (
+                    c"Projection Granules Skipped",
+                    i64::from(st.granules_skipped),
+                ),
+                (c"Projection Granules Read", i64::from(st.granules_read)),
+                (c"Base Parts Read", i64::from(st.nbase)),
+                (c"Base Rows Read", st.nrest_rows),
+            ] {
+                let _ = lcall!(err, ignore => leaf::custom_scan::ExplainPropertyInteger::new(
+                    v,
+                    es.cast(),
+                    k.as_ptr().cast_mut().cast(),
+                ));
             }
         }
     }

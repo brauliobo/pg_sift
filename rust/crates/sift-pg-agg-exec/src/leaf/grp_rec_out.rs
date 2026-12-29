@@ -179,7 +179,11 @@ fn try_scalar_agg_datum(a: &CSiftAggCall, acc: &CAggAcc) -> ScalarAggFast {
                 if is_sum && a.arg.typid == FLOAT4OID {
                     return ScalarAggFast::Fallback;
                 }
-                let val = if is_sum { sum } else { (sum + 0.0) / (n as f64) };
+                let val = if is_sum {
+                    sum
+                } else {
+                    (sum + 0.0) / (n as f64)
+                };
                 return ScalarAggFast::Datum(val.to_bits(), false);
             }
             if (kind == SAGG_SUM || kind == SAGG_AVG)

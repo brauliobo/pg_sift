@@ -5,8 +5,8 @@ use crate::preagg::core::host::sift_host_current_mcxt;
 use crate::scan::batch::bound_preds_rust;
 pub(crate) use crate::scan::batch::bridge::CSiftColRelPrefix;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, pg_list_len, pg_list_nth, sift_pg_scan_rel_meta, sift_pg_zones_eval_op,
-    sift_pg_zones_or_and_ranges,
+    CF2ScanRelMeta, pg_list_len, pg_list_nth, sift_pg_scan_rel_meta, sift_pg_zones_or_and_ranges,
+    zones_init_input,
 };
 use crate::source::qual_dim::{sift_r3_rs_agg_range_test, sift_r3_rs_agg_time_bound_zones};
 use core::ffi::{c_int, c_void};
@@ -34,6 +34,7 @@ use sift_pg_f2_storage::consts::SIFT_AGG_MAX_SETS;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue,
 };
+use sift_pg_f2_storage::storage::leaf;
 use sift_pg_table::col::api::SiftColSchema;
 use sift_pg_table::col_am::preds::sift_col_shape_op;
 const _: () = {
@@ -133,38 +134,25 @@ unsafe fn net_ways(
     err: *mut SiftErrBuf,
 ) -> bool {
     unsafe {
-        let mut is_or = false;
-        let mut args_or_vals: *mut c_void = ptr::null_mut();
-        let mut nvals: c_int = 0;
-        let mut info = [0u32; 3];
-        if !sift_pg_zones_eval_op(
-            9,
-            index.cast(),
-            q,
-            info.as_mut_ptr().cast(),
-            0,
-            0,
-            0,
-            0,
-            ptr::addr_of_mut!(is_or).cast(),
-            ptr::addr_of_mut!(args_or_vals).cast(),
-            ptr::addr_of_mut!(nvals).cast(),
-            &mut *err,
-        ) || err_failed(err)
-        {
-            return false;
-        }
-        if is_or {
-            let len = pg_list_len(args_or_vals.cast());
+        let mut io = leaf::primitives::IsOrclause404::new(q.cast_mut().cast());
+        let _ = io.call(&mut *err);
+        return_on_error!(err, false);
+        if io.flag0 {
+            let len = pg_list_len(io.arg0.cast());
             for idx in 0..len {
-                let arm = pg_list_nth(args_or_vals.cast(), idx);
+                let arm = pg_list_nth(io.arg0.cast(), idx);
                 if !net_ways(index, cr, in_r, arm, ways, err) {
                     return false;
                 }
             }
             return true;
         }
-        let (opno, vartype, varattno) = (info[0], info[1], info[2] as i16);
+        let mut oc = leaf::preaggregate::ColOrConsts::new(2, 2, q.cast_mut().cast());
+        if oc.call(&mut *err) != sift_abi::SiftStatus::Ok || !oc.flag0 || err_failed(err) {
+            return false;
+        }
+        let (opno, vartype, varattno) = (oc.oid0, oc.oid1, oc.oid2 as i16);
+        let (args_or_vals, nvals) = (oc.arg1, oc.index1);
         let col = index_col(in_r, varattno);
         if col < 0 {
             return false;
@@ -174,22 +162,11 @@ unsafe fn net_ways(
         if col_def_shape(def) != SIFT_COL_SHAPE_INET as u32 {
             return false;
         }
-        let mut strat: c_int = 0;
-        let _ = sift_pg_zones_eval_op(
-            8,
-            index.cast(),
-            ptr::null(),
-            ptr::null(),
-            opno,
-            0,
-            col,
-            0,
-            ptr::addr_of_mut!(strat).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut *err,
-        );
-        return_on_error!(err, false);
+        let mut st_req = leaf::primitives::OidIsValid3013::new(13, opno, col + 1, index.cast());
+        if st_req.call(&mut *err) != sift_abi::SiftStatus::Ok {
+            return false;
+        }
+        let strat = st_req.index1;
         let shop = sift_col_shape_op(def, strat as u16);
         if shop == 0 {
             return false;
@@ -270,22 +247,18 @@ pub(crate) unsafe fn star_zone_tests_impl(
         let mut xdim = [ptr::null::<u8>(); MAX_PUSHED_KEYS];
         let mut dim = [ptr::null::<u8>(); MAX_PUSHED_KEYS];
         let mut push: [CSiftStarPush; MAX_PUSHED_KEYS] = core::mem::zeroed();
-        let mut np: c_int = 0;
-        let _ = sift_pg_zones_eval_op(
-            10,
-            star,
+        let mut ap = leaf::preaggregate::AggStarAttrPushes::new(
+            star.cast_mut().cast(),
             att.as_mut_ptr().cast(),
             xdim.as_mut_ptr().cast(),
-            0,
-            0,
-            0,
-            (push.as_mut_ptr().cast::<c_void>()) as usize as u64,
-            ptr::addr_of_mut!(np).cast(),
             dim.as_mut_ptr().cast(),
             key.as_mut_ptr().cast(),
-            &mut *err,
+            push.as_mut_ptr().cast(),
         );
-        return_on_error!(err);
+        if ap.call(&mut *err) != sift_abi::SiftStatus::Ok {
+            return;
+        }
+        let np = ap.index1;
         let sch = &*schema;
         let defs = sch.cols;
         for i in 0..(np.max(0) as usize) {
@@ -371,18 +344,12 @@ pub(crate) unsafe fn zone_tests_impl(
         let mut in_b: Box<CSiftAggInput> = Box::new(core::mem::zeroed());
         let mut estate: *mut sift_abi::PgExecutorState = ptr::null_mut();
         let mut params: *mut c_void = ptr::null_mut();
-        let table = sift_pg_zones_eval_op(
-            6,
+        let table = zones_init_input(
             host,
-            spec.cast(),
-            ptr::null(),
-            0,
-            0,
-            0,
-            0,
-            (in_b.as_mut() as *mut CSiftAggInput as *mut u8).cast(),
-            ptr::addr_of_mut!(estate).cast(),
-            ptr::addr_of_mut!(params).cast(),
+            spec,
+            (in_b.as_mut() as *mut CSiftAggInput).cast(),
+            Some(&mut estate),
+            Some(&mut params),
             &mut *err,
         );
         return_on_error!(err, ptr::null());
@@ -393,20 +360,12 @@ pub(crate) unsafe fn zone_tests_impl(
                 return ptr::null();
             }
         } else {
-            let _ = sift_pg_zones_eval_op(
-                7,
-                host,
-                ptr::null(),
-                ptr::null(),
-                0,
-                0,
-                0,
-                0,
-                ptr::addr_of_mut!(cr).cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut *err,
-            );
+            let mut sm =
+                sift_pg_base::req!(leaf::primitives::F2StoreOpen; arg0: host.cast(), flag1: true);
+            if sm.call(&mut *err) != sift_abi::SiftStatus::Ok {
+                return ptr::null();
+            }
+            cr = sm.arg6.cast();
             if err_failed(err) || cr.is_null() {
                 return ptr::null();
             }

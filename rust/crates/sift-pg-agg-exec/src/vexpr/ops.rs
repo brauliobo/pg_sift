@@ -261,27 +261,15 @@ pub unsafe fn exec_cast_values(
                 cast_lanes::<i32, i128>(src.cast(), dst.cast(), n_usize, i128::from)
             }
             (SVEC_I64 | SVEC_NUM64, SVEC_NUM128) => {
-                let xs = opt_slice(src.cast::<i64>(), n_usize);
-                let ds = opt_slice_mut(dst.cast::<i128>(), n_usize);
-                for i in 0..n_usize {
-                    ds[i] = i128::from(xs[i]);
-                }
+                cast_lanes::<i64, i128>(src.cast(), dst.cast(), n_usize, i128::from)
             }
             (SVEC_NUM64, SVEC_F64) => {
                 let div = pow10_f64(scale_from);
-                let xs = opt_slice(src.cast::<i64>(), n_usize);
-                let ds = opt_slice_mut(dst.cast::<f64>(), n_usize);
-                for i in 0..n_usize {
-                    ds[i] = (xs[i] as f64) / div;
-                }
+                cast_lanes::<i64, f64>(src.cast(), dst.cast(), n_usize, |x| (x as f64) / div)
             }
             _ => {
                 let div = pow10_f64(scale_from);
-                let xs = opt_slice(src.cast::<i128>(), n_usize);
-                let ds = opt_slice_mut(dst.cast::<f64>(), n_usize);
-                for i in 0..n_usize {
-                    ds[i] = (xs[i] as f64) / div;
-                }
+                cast_lanes::<i128, f64>(src.cast(), dst.cast(), n_usize, |x| (x as f64) / div)
             }
         }
         if ty_to == SVEC_F64 && !a.nan.is_null() {
@@ -391,20 +379,8 @@ pub unsafe fn exec_arith_f64(
             VEXPR_SUB => vx_sub_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
             VEXPR_MUL => vx_mul_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
             VEXPR_DIV => vx_div_f64(o_p, x_p, y_p, c, bk, chk, n, fail),
-            VEXPR_NEG => {
-                let xs = opt_slice(x_p, n_usize);
-                let ds = opt_slice_mut(o_p, n_usize);
-                for i in 0..n_usize {
-                    ds[i] = -xs[i];
-                }
-            }
-            _ => {
-                let xs = opt_slice(x_p, n_usize);
-                let ds = opt_slice_mut(o_p, n_usize);
-                for i in 0..n_usize {
-                    ds[i] = xs[i].abs();
-                }
-            }
+            VEXPR_NEG => cast_lanes::<f64, f64>(x_p.cast(), o_p.cast(), n_usize, |x| -x),
+            _ => cast_lanes::<f64, f64>(x_p.cast(), o_p.cast(), n_usize, f64::abs),
         }
     }
 }

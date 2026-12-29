@@ -3,8 +3,8 @@ use crate::consts::{SAGG_SRC_DIM, SAGG_SRC_ELEM, SIFT_AGG_JVIRT_VATT, SIFT_COL_A
 pub(crate) use crate::consts::{SIFT_AGG_MAX_COLS, SIFT_COL_MAX_LANES, SVD_PG_EXPR};
 use crate::scan::fill::member::{member_end_impl, member_new_impl};
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, get_typlenbyval_pg, mcxt_switch, pg_mcxt_create_exact, set_inv_err,
-    sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta, sift_pg_scan_setup_op,
+    CF2ScanRelMeta, get_typlenbyval_pg, mcxt_switch, pg_mcxt_create_exact, scan_open_bq,
+    set_inv_err, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete, sift_pg_scan_rel_meta,
 };
 use crate::scan::fill::scan::filter::filter_proof_setup_impl;
 use crate::scan::fill::scan::pipe_setup::{planned_col_slots, setup_derived, setup_pipe};
@@ -38,6 +38,7 @@ pub(crate) use sift_pg_base::abi::SAGG_SRC_ATTR;
 use sift_pg_base::abi::consts::SIFT_AGG_SCALE_DATUM;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftColDef;
+use sift_pg_f2_storage::storage::leaf;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 pub(crate) const SIZEOF_SIFT_I256: usize = 32;
 pub(crate) struct SyncVec(pub CSiftVec);
@@ -146,18 +147,17 @@ unsafe fn sourceless(s: &CAggScan, c: &CSiftAggCol, err: &mut SiftErrBuf) -> boo
     if c.derive <= 0 {
         return false;
     }
+    let mut matched = false;
     unsafe {
-        !sift_pg_scan_setup_op(
-            12,
-            s.spec.cast(),
-            ptr::addr_of!((*s.spec).derive[(c.derive - 1) as usize]).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0,
+        leaf::preaggregate::agg_pgexpr_sourceless(
+            s.spec.cast_mut().cast(),
+            ptr::addr_of!((*s.spec).derive[(c.derive - 1) as usize])
+                .cast_mut()
+                .cast(),
+            &mut matched,
             err,
-        )
-        .is_null()
+        ) == sift_abi::SiftStatus::Ok
+            && matched
     }
 }
 #[inline]
@@ -334,16 +334,14 @@ pub(crate) unsafe fn col_for(
         }
         if c.attno >= SIFT_AGG_JVIRT_VATT {
             let mut vc = CSiftAggCol::default();
-            let _ = sift_pg_scan_setup_op(
-                7,
-                (*s).spec.cast(),
-                ptr::null(),
-                ptr::addr_of_mut!(vc).cast(),
-                ((c.typid as usize) as *mut u8).cast(),
-                ((c.scale as isize) as *mut u8).cast(),
+            let _ = leaf::custom_scan::AggSpecVattCol::new(
                 c.attno,
-                err,
-            );
+                c.scale as c_int,
+                c.typid,
+                (*s).spec.cast_mut().cast(),
+                ptr::addr_of_mut!(vc).cast(),
+            )
+            .call(err);
             return_on_error!(err, ptr::null_mut());
             c = vc;
         }
@@ -597,14 +595,12 @@ unsafe fn setup_spec(
                 headerless,
                 err,
             };
-            let _ = sift_pg_scan_setup_op(
-                8,
-                s.cast(),
-                ptr::null(),
+            let stage_ptr = ptr::addr_of_mut!(bq_ctx.stage);
+            scan_open_bq(
+                &mut *s,
                 (bq_col_cb as *mut u8).cast(),
                 ptr::addr_of_mut!(bq_ctx).cast(),
-                ptr::addr_of_mut!(bq_ctx.stage).cast(),
-                0,
+                &mut *stage_ptr,
                 err,
             );
             return_on_error!(err);
@@ -620,18 +616,21 @@ unsafe fn setup_spec(
                     headerless,
                     err,
                 };
-                dv.pg = sift_pg_scan_setup_op(
-                    0,
-                    (*s).spec.cast(),
-                    dv.d.cast(),
+                let mut pg: *mut c_void = (*s).spec.cast_mut().cast();
+                let st = leaf::preaggregate::agg_pgexpr_bind(
+                    &mut pg,
+                    dv.d.cast_mut().cast(),
                     (pg_col_cb as *mut u8).cast(),
                     ptr::addr_of_mut!(pg_ctx).cast(),
                     dv.pgin.as_mut_ptr().cast(),
-                    0,
                     err,
-                )
-                .cast();
+                );
                 return_on_error!(err);
+                dv.pg = if st == sift_abi::SiftStatus::Ok {
+                    pg.cast()
+                } else {
+                    ptr::null_mut()
+                };
             }
         }
         let nb = spec.nbins.max(0) as usize;
@@ -645,16 +644,8 @@ unsafe fn setup_spec(
             (*s).nbins += 1;
             let sb = &spec.bin[b];
             bn.key = sb.key;
-            let _ = sift_pg_scan_setup_op(
-                1,
-                ptr::from_ref(sb).cast(),
-                ptr::null(),
-                bn.bin.as_mut_ptr().cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                0,
-                err,
-            );
+            let mut dst: *mut c_void = bn.bin.as_mut_ptr().cast();
+            leaf::preaggregate::agg_datebin(ptr::from_ref(sb).cast_mut().cast(), &mut dst, err);
             return_on_error!(err);
             bn.src = *(*s).keyvec.add(bn.key as usize);
             bn.out = host_alloc_in(

@@ -164,8 +164,16 @@ pub(super) const SIFT_PM_SPECIAL_MASK: u32 = (1 << 0) | (1 << 1) | (1 << 2) | (1
 pub(super) fn fsum_shift_down(a: &mut CAggAcc, delta: i32) {
     let c = [a.v0 as i64, a.v1, a.aux];
     a.v0 = (if delta == 0 { c[0] } else { 0 }) as u64;
-    a.v1 = if delta <= 1 { c[(1 - delta) as usize] } else { 0 };
-    a.aux = if delta <= 2 { c[(2 - delta) as usize] } else { 0 };
+    a.v1 = if delta <= 1 {
+        c[(1 - delta) as usize]
+    } else {
+        0
+    };
+    a.aux = if delta <= 2 {
+        c[(2 - delta) as usize]
+    } else {
+        0
+    };
 }
 
 #[inline]

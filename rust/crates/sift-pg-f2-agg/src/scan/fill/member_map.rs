@@ -6,8 +6,8 @@ use super::{CAggCol, CAggScan, F2ScanBatch, SIFT_AGG_MAX_MAP_LAYOUTS, mark_raise
 use crate::common::{err_failed, host_alloc_in};
 use crate::scan::batch::member_match_rust;
 use crate::scan::fill::pg_scan::{
-    sift_f2agg_mcxt_create, sift_host_pg_mcxt_reset, sift_pg_mem_jb_op, sift_pg_sf_batch_op,
-    sift_pg_sf_json_op, sift_pg_sf_stat_op,
+    sift_f2agg_mcxt_create, sift_host_pg_mcxt_reset, sift_pg_mem_jb_op, sift_pg_sf_json_op,
+    sift_pg_sf_stat_op,
 };
 use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
@@ -20,6 +20,7 @@ use sift_abi::pg::{JSONBOID, TEXTOID};
 use sift_pg_agg_exec::CSiftVec;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
 use sift_pg_f2_storage::storage::granule::vec::layout::sift_array_layout_runs;
+use sift_pg_f2_storage::storage::leaf;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const SIFT_EL_MAP_ELEM_VALUE_DECODES: c_int = 5;
 unsafe fn map_layout_for(
@@ -95,11 +96,10 @@ unsafe fn ensure_deferred_leaf(
             && !b.is_null()
             && (*b).load_leaves.is_some()
         {
-            let _ = sift_pg_sf_batch_op(
-                3,
+            let _ = leaf::preaggregate::load_leaves(
                 b.cast_mut().cast(),
                 ptr::addr_of_mut!(leaf).cast(),
-                ptr::null(),
+                ptr::null_mut(),
                 1,
                 err,
             );
@@ -136,11 +136,10 @@ unsafe fn ensure_map_key_elems(
                         buf[nbuf] = e as u16;
                         nbuf += 1;
                         if nbuf == SIFT_POINT_ROWS_MAX {
-                            let _ = sift_pg_sf_batch_op(
-                                4,
+                            let _ = leaf::preaggregate::load_elems(
                                 b.cast_mut().cast(),
                                 buf.as_mut_ptr().cast(),
-                                (nbuf as *const u8).cast(),
+                                nbuf as *mut c_void,
                                 key_leaf,
                                 err,
                             );
@@ -150,11 +149,10 @@ unsafe fn ensure_map_key_elems(
                     }
                 }
                 if nbuf > 0 {
-                    let _ = sift_pg_sf_batch_op(
-                        4,
+                    let _ = leaf::preaggregate::load_elems(
                         b.cast_mut().cast(),
                         buf.as_mut_ptr().cast(),
-                        (nbuf as *const u8).cast(),
+                        nbuf as *mut c_void,
                         key_leaf,
                         err,
                     );
@@ -257,11 +255,10 @@ unsafe fn fill_map_member(
                     && (*lay).n_elems <= u32::from(u16::MAX)
                     && nmatched > 0
                 {
-                    let _ = sift_pg_sf_batch_op(
-                        4,
+                    let _ = leaf::preaggregate::load_elems(
                         b.cast_mut().cast(),
                         match_u16.as_mut_ptr().cast(),
-                        ((nmatched as usize) as *const u8).cast(),
+                        nmatched as usize as *mut c_void,
                         cr.leaf,
                         &mut *err,
                     );

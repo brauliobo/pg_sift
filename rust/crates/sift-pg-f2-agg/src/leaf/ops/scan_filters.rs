@@ -115,27 +115,6 @@ pub(crate) fn sift_pg_sf_stat_op(kind: c_int, id: c_int, n: u64, mask: c_int) {
         }
     };
 }
-pub(crate) unsafe fn sift_pg_sf_batch_op(
-    op: c_int,
-    a0: *mut c_void,
-    b0: *mut c_void,
-    c0: *const c_void,
-    n: c_int,
-    err: &mut SiftErrBuf,
-) -> bool {
-    let mut matched = false;
-    let status = unsafe {
-        match op {
-            0 => leaf::preaggregate::agg_bq_filter(a0, b0, err),
-            1 => leaf::preaggregate::agg_derived_eval(a0, b0, err),
-            2 => leaf::preaggregate::agg_refuse_nan(a0, b0, err),
-            3 => leaf::preaggregate::load_leaves(a0, b0, c0.cast_mut().cast(), n, err),
-            4 => leaf::preaggregate::load_elems(a0, b0, c0.cast_mut(), n, err),
-            _ => leaf::preaggregate::leaf_zone(a0, b0, c0.cast_mut().cast(), n, &mut matched, err),
-        }
-    };
-    status == SiftStatus::Ok && (op != 5 || matched)
-}
 pub(crate) unsafe fn sift_pg_sf_json_op(
     op: c_int,
     typid: u32,
@@ -471,125 +450,76 @@ pub(crate) unsafe fn sift_pg_mem_jb_op(
         }
     }
 }
-pub(crate) unsafe fn sift_pg_sflt_pipe_op(
-    op: c_int,
+pub(crate) unsafe fn sflt_late_jexpr_raise(
     p: *mut sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggPipe,
-    a0: *mut c_void,
-    b0: *mut c_void,
-    c0: *const c_void,
+    b: *mut c_void,
+    batch_cx: *mut HostMemCtx,
+    arg: *const c_void,
     cb_i: *const c_void,
     cb_e: *const c_void,
     err: &mut SiftErrBuf,
-) -> *mut c_void {
-    match op {
-        0..=2 => {
-            let mut result = p;
-            let mut count = 0;
-            let status = unsafe {
-                match op {
-                    0 => leaf::preaggregate::agg_pipe_filter_raising(
-                        (&raw mut result).cast(),
-                        a0,
-                        cb_i.cast_mut(),
-                        err,
-                    ),
-                    1 => leaf::preaggregate::agg_pipe_run_gated(
-                        p.cast(),
-                        a0.cast(),
-                        b0,
-                        c0.cast_mut(),
-                        err,
-                    ),
-                    _ => leaf::preaggregate::star_probe(p.cast(), a0, b0.cast(), &mut count, err),
-                }
-            };
-            if status != SiftStatus::Ok {
-                return ptr::null_mut();
-            }
-            if op == 2 {
-                core::ptr::with_exposed_provenance_mut(count as usize)
-            } else {
-                result.cast()
-            }
-        }
-        3 => {
-            let pp = unsafe { &*p };
-            let jexpr = unsafe { (*(*pp.spec).ext).jexpr };
-            let nj = unsafe { pg_list_len(jexpr.cast()) };
-            for i in 0..nj {
-                let je = unsafe { pg_list_nth(jexpr.cast(), i) };
-                let vc = lcall!(
-                    err,
-                    leaf::primitives::PullVarClause::new(je.cast()),
-                    ptr::null_mut()
+) {
+    let pp = unsafe { &*p };
+    let jexpr = unsafe { (*(*pp.spec).ext).jexpr };
+    for i in 0..unsafe { pg_list_len(jexpr.cast()) } {
+        let je = unsafe { pg_list_nth(jexpr.cast(), i) };
+        let vc = lcall!(err, leaf::primitives::PullVarClause::new(je.cast()));
+        let nv = unsafe { pg_list_len(vc.arg0.cast()) };
+        let mut hit = false;
+        for vi in 0..nv {
+            let nu = unsafe { node_view(pg_list_nth(vc.arg0.cast(), vi).cast(), false) };
+            if nu.attno > 0 {
+                let mut chk = leaf::preaggregate::LeafBLateJexprMut::new(
+                    pp.rslot[(nu.attno - 1) as usize],
+                    true,
+                    ptr::null_mut::<u8>().cast(),
+                    cb_i.cast_mut(),
+                    ptr::null_mut(),
+                    arg.cast_mut(),
                 );
-                let nv = unsafe { pg_list_len(vc.arg0.cast()) };
-                let mut hit = false;
-                for vi in 0..nv {
-                    let nu = unsafe { node_view(pg_list_nth(vc.arg0.cast(), vi).cast(), false) };
-                    let att = nu.attno;
-                    if att > 0 {
-                        let mut chk = leaf::preaggregate::LeafBLateJexprMut::new(
-                            pp.rslot[(att - 1) as usize],
-                            true,
-                            ptr::null_mut::<u8>().cast(),
-                            cb_i.cast_mut(),
-                            ptr::null_mut(),
-                            c0.cast_mut(),
-                        );
-                        if unsafe { chk.call(err) } == SiftStatus::Ok && chk.index1 >= 0 {
-                            hit = true;
-                            break;
-                        }
-                    }
-                }
-                if hit {
-                    let old = unsafe { pg_mcxt_switch(b0.cast()) };
-                    let mut mt = sift_pg_base::req!(leaf::preaggregate::LeafBLateJexprMut; arg0: je.cast(), arg1: cb_i.cast_mut(), arg2: cb_e.cast_mut(), arg3: c0.cast_mut(), arg4: pp.rslot.as_ptr().cast_mut().cast());
-                    let st = unsafe { mt.call(err) };
-                    unsafe { pg_mcxt_switch(old) };
-                    if st != SiftStatus::Ok {
-                        return ptr::null_mut();
-                    }
-                    let _ev = lcall!(err, ignore => leaf::preaggregate::AggPipeEvalExpr::new(
-                        p.cast(),
-                        a0.cast(),
-                        mt.arg0.cast(),
-                    ));
-                }
-            }
-            ptr::null_mut()
-        }
-        _ => {
-            let node = if !b0.is_null() {
-                let m2 = lcall!(
-                    err,
-                    leaf::primitives::ListMake1::new(2, a0.cast(), b0),
-                    ptr::null_mut()
-                );
-                m2.arg0
-            } else {
-                a0.cast()
-            };
-            let vc = lcall!(
-                err,
-                leaf::primitives::PullVarClause::new(node.cast()),
-                ptr::null_mut()
-            );
-            let vars = vc.arg0;
-            let cap = p as usize as c_int;
-            let out = c0.cast_mut().cast::<c_int>();
-            let len = unsafe { pg_list_len(vars.cast()) };
-            let mut n = 0i32;
-            for i in 0..len {
-                if n >= cap {
+                if unsafe { chk.call(err) } == SiftStatus::Ok && chk.index1 >= 0 {
+                    hit = true;
                     break;
                 }
-                let nu = unsafe { node_view(pg_list_nth(vars.cast(), i).cast(), false) };
-                unsafe { *out.add(n as usize) = nu.attno };
-                n += 1;
             }
-            core::ptr::with_exposed_provenance_mut(n as usize)
+        }
+        if hit {
+            let mut mt = sift_pg_base::req!(
+                leaf::preaggregate::LeafBLateJexprMut;
+                arg0: je.cast(), arg1: cb_i.cast_mut(), arg2: cb_e.cast_mut(),
+                arg3: arg.cast_mut(), arg4: pp.rslot.as_ptr().cast_mut().cast()
+            );
+            let st = {
+                let _mcxt = unsafe { sift_pg_base::pg::PgMcxtGuard::switch(batch_cx) };
+                unsafe { mt.call(err) }
+            };
+            if st != SiftStatus::Ok {
+                return;
+            }
+            let _ = lcall!(err, ignore => leaf::preaggregate::AggPipeEvalExpr::new(
+                p.cast(),
+                b.cast(),
+                mt.arg0.cast(),
+            ));
         }
     }
+}
+
+pub(crate) unsafe fn sflt_pull_var_attnos(
+    a0: *mut c_void,
+    b0: *mut c_void,
+    out: &mut [c_int],
+    err: &mut SiftErrBuf,
+) -> usize {
+    let node = if !b0.is_null() {
+        lcall!(err, leaf::primitives::ListMake1::new(2, a0.cast(), b0), 0).arg0
+    } else {
+        a0.cast()
+    };
+    let vc = lcall!(err, leaf::primitives::PullVarClause::new(node.cast()), 0);
+    let len = (unsafe { pg_list_len(vc.arg0.cast()) }.max(0) as usize).min(out.len());
+    for (i, slot) in out.iter_mut().enumerate().take(len) {
+        *slot = unsafe { node_view(pg_list_nth(vc.arg0.cast(), i as c_int).cast(), false) }.attno;
+    }
+    len
 }

@@ -8,8 +8,8 @@ use crate::abi::par::{
 use crate::abi::pg_leaves::opaque;
 use crate::abi::pg_leaves::{
     GetMemoryChunkSpace, ReinitializeParallelWorkers, c_try, fast_workers, is_parallel_worker,
-    mcxt_alloc, mcxt_alloc0, mcxt_switch, palloc, palloc0, phase_visit, pwt_pg_entry,
-    sift_f2_granule_rows, sift_mem_fits,
+    mcxt_alloc, mcxt_alloc0, palloc, palloc0, phase_visit, pwt_pg_entry, sift_f2_granule_rows,
+    sift_mem_fits,
 };
 use crate::abi::spec::{CSiftAggScanStats, CSiftAggSpec};
 use crate::abi::win_topn::{CSiftAggScanSrc, CSiftStoreOps, CSiftStoreParOps};
@@ -139,32 +139,28 @@ fn keys_reset(pn: &mut CSiftAggParNode, k: usize) -> Result<(), SiftError> {
 }
 pub unsafe fn lookup_keys(pn: *mut CSiftAggParNode) -> Result<(), SiftError> {
     unsafe {
-        let old = mcxt_switch((*pn).mcx);
-        let res = (|| -> Result<(), SiftError> {
-            for k in 0..((*pn).nsources as usize) {
-                let b = (*pn).base.add(k);
-                if !(*b).index.is_null() {
-                    keys_reset(&mut *(pn), k)?;
-                    let s = (*pn).sources.add(k);
-                    let st = (*pn).star;
-                    let max_in = (*(*(*b).ops).zone).in_keys_max;
-                    (*s).keys = c_try(|| {
-                        sift_agg_star_scan_keys(
-                            st.cast(),
-                            (*b).index.cast(),
-                            (*b).keys.cast(),
-                            (*b).nkeys,
-                            max_in,
-                            (&raw mut (*s).nkeys).cast(),
-                        )
-                    })?
-                    .cast();
-                }
+        let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*pn).mcx);
+        for k in 0..((*pn).nsources as usize) {
+            let b = (*pn).base.add(k);
+            if !(*b).index.is_null() {
+                keys_reset(&mut *pn, k)?;
+                let s = (*pn).sources.add(k);
+                let st = (*pn).star;
+                let max_in = (*(*(*b).ops).zone).in_keys_max;
+                (*s).keys = c_try(|| {
+                    sift_agg_star_scan_keys(
+                        st.cast(),
+                        (*b).index.cast(),
+                        (*b).keys.cast(),
+                        (*b).nkeys,
+                        max_in,
+                        (&raw mut (*s).nkeys).cast(),
+                    )
+                })?
+                .cast();
             }
-            Ok(())
-        })();
-        mcxt_switch(old);
-        res
+        }
+        Ok(())
     }
 }
 pub unsafe fn lookup_read(pn: *mut CSiftAggParNode) -> Result<usize, SiftError> {
@@ -466,10 +462,8 @@ pub unsafe fn list_units(pn: *mut CSiftAggParNode) -> Result<u64, SiftError> {
 pub unsafe fn sift_agg_par_node_list_units(pn: *mut CSiftAggParNode) -> u64 {
     unsafe {
         pwt_pg_entry(|| {
-            let old = mcxt_switch((*pn).mcx);
-            let res = list_units(pn);
-            mcxt_switch(old);
-            res
+            let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*pn).mcx);
+            list_units(pn)
         })
     }
 }
@@ -567,8 +561,8 @@ pub unsafe extern "C" fn sift_agg_par_node_estimate(
 ) -> usize {
     unsafe {
         pwt_pg_entry(|| {
-            let old = mcxt_switch((*pn).mcx);
-            let res = (|| -> Result<usize, SiftError> {
+            let lkb = {
+                let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch((*pn).mcx);
                 let lkb = if !(*pn).star.is_null() && !(*pn).force_alone {
                     lookup_read(pn)?
                 } else {
@@ -589,10 +583,8 @@ pub unsafe extern "C" fn sift_agg_par_node_estimate(
                 if !(*pn).alone {
                     let _ = list_units(pn)?;
                 }
-                Ok(lkb)
-            })();
-            mcxt_switch(old);
-            let lkb = res?;
+                lkb
+            };
             estimate_shape(pn, pcxt.cast(), lkb)
         })
     }

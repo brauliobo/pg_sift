@@ -5,7 +5,6 @@ use crate::abi::vec::{
 };
 use crate::c::{sift_host_buffile_close, sift_host_free};
 use crate::common::{pg_alloc_bytes, pg_realloc_bytes};
-use crate::shared::exec_abi_vec::CSiftVec;
 use crate::win::dict::{sift_win_dict_extra_bytes, sift_win_dict_reset};
 use crate::win::stream_abi::{
     CSiftWinBatch, CSiftWinFuncSpec, CSiftWinVal, CSiftWindowSpec, SWIN_NTH_VALUE,
@@ -110,23 +109,7 @@ pub unsafe fn frame_row_cell_ptr(row: *const u8, f: usize) -> *const FrameCell {
 pub unsafe fn frame_row_cell_ptr_mut(row: *mut u8, f: usize) -> *mut FrameCell {
     unsafe { row.add(16).cast::<FrameCell>().add(f) }
 }
-#[inline]
-unsafe fn vec_valid_at(v: &CSiftVec, r: usize) -> bool {
-    if v.all_valid {
-        true
-    } else {
-        ((unsafe { *v.valid.add(r >> 6) } >> (r & 63)) & 1) != 0
-    }
-}
-#[inline]
-unsafe fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
-    if v.nan.is_null() {
-        false
-    } else {
-        ((unsafe { *v.nan.add(r >> 6) } >> (r & 63)) & 1) != 0
-    }
-}
-use crate::common::vec_int_at;
+use crate::common::{vec_int_at, vec_is_nan as vec_nan_at, vec_is_valid as vec_valid_at};
 pub unsafe fn with_win_func_flags<R>(
     spec: *const CSiftWindowSpec,
     flag_of: impl Fn(&CSiftWinFuncSpec) -> bool,

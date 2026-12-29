@@ -5,7 +5,7 @@ use crate::scan::bridge::{scan_set_ext_preds_impl, scan_set_ext_recheck_impl};
 use crate::scan::fill::pg_scan::{
     CF2ScanRelMeta, CF2ZoneClauseInfo, pg_list_nth, sift_f2e_pg_collate_is_c,
     sift_f2e_pg_collation_ascii_lower, sift_f2e_pg_collation_deterministic, sift_pg_scan_rel_meta,
-    sift_pg_zones_eval_op, sift_pg_zones_unpack_clause, sift_r3_pred_key_value_try,
+    sift_pg_zones_unpack_clause, sift_r3_pred_key_value_try, zones_init_input,
 };
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
@@ -17,7 +17,7 @@ use sift_abi::col::{
 use sift_abi::pg::{
     BOOLOID, FLOAT4OID, FLOAT8OID, INT2OID, INT4OID, INT8OID, NUMERICOID, TEXTOID, VARCHAROID,
 };
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggSpec;
 use sift_pg_agg_plan::plan::expr::lower::CSiftAggInput;
 use sift_pg_base::abi::SIFT_AGG_BQ_RELID;
@@ -30,6 +30,7 @@ use sift_pg_f2_storage::consts::SK_SEARCHARRAY;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{
     SiftColDef, SiftColPred, SiftColValUnion, SiftColValue,
 };
+use sift_pg_f2_storage::storage::leaf;
 use sift_pg_table::col::api::SiftColSchema;
 #[inline]
 const fn is_text_type(t: u32) -> bool {
@@ -46,59 +47,28 @@ unsafe fn eval_const_pg(
     node: *const sift_abi::PgNode,
     err: &mut SiftErrBuf,
 ) -> Option<(u64, bool)> {
-    let (mut d, mut isnull) = (0u64, false);
-    let ok = unsafe {
-        sift_pg_zones_eval_op(
-            0,
-            spec.cast(),
-            node.cast(),
-            ptr::null(),
-            0,
-            0,
-            0,
-            0,
-            ptr::addr_of_mut!(d).cast(),
-            ptr::addr_of_mut!(isnull).cast(),
-            ptr::null_mut(),
-            err,
-        )
-    };
-    if ok && !err_failed(err) {
-        Some((d, isnull))
-    } else {
-        None
-    }
+    let mut a = leaf::preaggregate::F2AggEvalConstOrRuntime::new(
+        spec.cast_mut().cast(),
+        node.cast_mut().cast(),
+    );
+    (unsafe { a.call(err) } == SiftStatus::Ok && a.flag0 && !err_failed(err))
+        .then_some((a.value0, a.flag1))
 }
 #[inline]
 unsafe fn deconstruct_arr_pg(
     d: u64,
     err: &mut SiftErrBuf,
 ) -> Option<(u32, *mut u64, *mut bool, c_int)> {
-    let mut et = 0u32;
-    let mut el: *mut u64 = ptr::null_mut();
-    let mut nulls: *mut bool = ptr::null_mut();
-    let mut n: c_int = 0;
-    let ok = unsafe {
-        sift_pg_zones_eval_op(
-            2,
-            ptr::null(),
-            ptr::null(),
-            ptr::addr_of_mut!(et).cast(),
-            0,
-            0,
-            0,
-            d,
-            ptr::addr_of_mut!(el).cast(),
-            ptr::addr_of_mut!(nulls).cast(),
-            ptr::addr_of_mut!(n).cast(),
-            err,
-        )
+    let mut a = leaf::primitives::DatumGetArrayTypeP {
+        value0: d,
+        ..Default::default()
     };
-    if ok && !err_failed(err) {
-        Some((et, el, nulls, n))
-    } else {
-        None
-    }
+    (unsafe { a.call(err) } == SiftStatus::Ok && !err_failed(err)).then_some((
+        a.oid0,
+        a.arg0.cast(),
+        a.arg1.cast(),
+        a.index0,
+    ))
 }
 #[inline]
 unsafe fn text_datum_pg(
@@ -106,48 +76,22 @@ unsafe fn text_datum_pg(
     unambig_out: *mut bool,
     err: &mut SiftErrBuf,
 ) -> Option<(*const c_char, u32)> {
-    let mut sptr: *const c_char = ptr::null();
-    let mut slen = 0u32;
-    unsafe {
-        let _ = sift_pg_zones_eval_op(
-            3,
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            0,
-            0,
-            0,
-            d,
-            ptr::addr_of_mut!(sptr).cast(),
-            ptr::addr_of_mut!(slen).cast(),
-            unambig_out.cast(),
-            err,
-        );
+    let mut a = leaf::primitives::AggJsonTextUnambiguous::new(4, d, !unambig_out.is_null());
+    if unsafe { a.call(err) } != SiftStatus::Ok || err_failed(err) {
+        return None;
     }
-    if err_failed(err) {
-        None
-    } else {
-        Some((sptr, slen))
+    if !unambig_out.is_null() {
+        unsafe { *unambig_out = a.flag1 };
     }
+    Some((a.arg0.cast(), a.oid0))
 }
 #[inline]
 unsafe fn collation_eq_ok(collid: u32, err: &mut SiftErrBuf) -> bool {
-    unsafe {
-        sift_pg_zones_eval_op(
-            4,
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            collid,
-            0,
-            0,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            err,
-        ) && !err_failed(err)
-    }
+    let mut a = leaf::primitives::TextBytesEqual {
+        oid1: collid,
+        ..Default::default()
+    };
+    unsafe { a.call(err) == SiftStatus::Ok && a.flag0 && !err_failed(err) }
 }
 #[inline]
 unsafe fn lookup_btree_op(
@@ -156,29 +100,9 @@ unsafe fn lookup_btree_op(
     allow_ne: bool,
     err: &mut SiftErrBuf,
 ) -> Option<(c_int, u32, u32)> {
-    let mut strategy: c_int = 0;
-    let (mut lt, mut rt) = (0u32, 0u32);
-    let ok = unsafe {
-        sift_pg_zones_eval_op(
-            1,
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            typid,
-            opno,
-            c_int::from(allow_ne),
-            0,
-            ptr::addr_of_mut!(strategy).cast(),
-            ptr::addr_of_mut!(lt).cast(),
-            ptr::addr_of_mut!(rt).cast(),
-            err,
-        )
-    };
-    if ok && !err_failed(err) {
-        Some((strategy, lt, rt))
-    } else {
-        None
-    }
+    let mut a = leaf::primitives::AggQualPrivateStrategy3011::new(11, typid, opno, allow_ne);
+    (unsafe { a.call(err) } == SiftStatus::Ok && a.flag0 && !err_failed(err))
+        .then_some((a.index0, a.oid0, a.oid1))
 }
 #[inline]
 unsafe fn rel_att(
@@ -470,7 +394,7 @@ unsafe fn extract_column_pred(
             return false;
         }
         let is_txt = is_text_type(ci.v_ty[v_idx]);
-        let Some((mut strategy, lt, rt)) = lookup_btree_op(
+        let Some((strategy, lt, rt)) = lookup_btree_op(
             if is_txt { TEXTOID } else { NUMERICOID },
             opno,
             false,
@@ -501,21 +425,20 @@ unsafe fn extract_column_pred(
         if isnull {
             return false;
         }
-        let mut att16 = att as i16;
-        if !sift_pg_zones_eval_op(
-            5,
-            ptr::from_ref(schema).cast(),
-            first.cast(),
-            desc.cast(),
-            rt,
-            ci.collid,
-            if arr { SK_SEARCHARRAY } else { 0 },
-            d,
-            pred.cast(),
-            ptr::addr_of_mut!(att16).cast(),
-            ptr::addr_of_mut!(strategy).cast(),
-            &mut *err,
-        ) {
+        let mut ckp = leaf::preaggregate::ColKeyPreds {
+            oid1: rt,
+            oid2: ci.collid,
+            index1: if arr { SK_SEARCHARRAY } else { 0 },
+            index2: i32::from(att as i16),
+            index3: strategy,
+            value0: d,
+            arg0: ptr::from_ref(schema).cast_mut().cast(),
+            arg1: first.cast_mut().cast(),
+            arg2: desc.cast(),
+            arg3: pred.cast(),
+            ..Default::default()
+        };
+        if !(ckp.call(&mut *err) == SiftStatus::Ok && ckp.flag0) {
             return_on_error!(err, false);
             *pred = SiftColPred {
                 col: leaf,
@@ -830,18 +753,12 @@ pub(crate) unsafe fn scan_set_ext_impl(
 ) {
     unsafe {
         let mut in_b: Box<CSiftAggInput> = Box::new(core::mem::zeroed());
-        let _ = sift_pg_zones_eval_op(
-            6,
+        let _ = zones_init_input(
             index.cast(),
             ptr::null(),
-            ptr::null(),
-            0,
-            0,
-            0,
-            0,
-            (in_b.as_mut() as *mut CSiftAggInput as *mut u8).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
+            (in_b.as_mut() as *mut CSiftAggInput).cast(),
+            None,
+            None,
             &mut *err,
         );
         return_on_error!(err);

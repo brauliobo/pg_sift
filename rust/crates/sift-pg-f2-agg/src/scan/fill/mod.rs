@@ -11,8 +11,8 @@ use crate::map::abi::make_str_view;
 use crate::preagg::core::sift_agg_dict_gen;
 use crate::preagg::scope::CSiftKeyDict;
 use crate::scan::fill::pg_scan::{
-    set_inv_err, sift_f2e_pg_varlena_bytes, sift_pg_sf_batch_op, sift_pg_sf_bind_gates,
-    sift_pg_sf_json_op, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
+    set_inv_err, sift_f2e_pg_varlena_bytes, sift_pg_sf_bind_gates, sift_pg_sf_json_op,
+    sift_pg_sf_quals_read, sift_pg_sf_stat_op,
 };
 pub use crate::scan::fill::scan::morsel::*;
 use crate::source::datum_sink::sift_r3_rs_f2_agg_fill_datum;
@@ -43,6 +43,7 @@ use sift_f2_agg::scan::fill_vec::{
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::consts::SAGG_JX_VALUE;
+use sift_pg_f2_storage::storage::leaf;
 use sift_vec::{VEC_LEN, VEC_WORDS};
 const TRUE_BYTES: &[u8] = b"true";
 const FALSE_BYTES: &[u8] = b"false";
@@ -594,11 +595,10 @@ pub(crate) unsafe fn ensure_col_leaves_impl(
         } else {
             ptr::null()
         };
-        let _ = sift_pg_sf_batch_op(
-            3,
+        let _ = leaf::preaggregate::load_leaves(
             sr.cur_batch.cast_mut().cast(),
             leaves.as_mut_ptr().cast(),
-            load_mask.cast(),
+            load_mask.cast_mut().cast(),
             nl as c_int,
             err,
         );

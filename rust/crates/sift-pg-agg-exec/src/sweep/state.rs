@@ -109,17 +109,9 @@ impl RsSweepPlan {
     }
     #[inline]
     fn band_of(&self, p: SweepPlace) -> usize {
-        let mut lo = self.read;
-        let mut hi = self.units.len() - 1;
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            if p.cmp_place(self.front[mid]) == core::cmp::Ordering::Less {
-                hi = mid;
-            } else {
-                lo = mid + 1;
-            }
-        }
-        lo
+        self.read
+            + self.front[self.read..self.units.len() - 1]
+                .partition_point(|&f| p.cmp_place(f) != core::cmp::Ordering::Less)
     }
 }
 unsafe fn lead_value(bin: *const u8, v: i64) -> Option<i64> {

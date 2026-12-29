@@ -13,7 +13,7 @@ use super::topn_scan::{
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::scan::fill::pg_scan::{
     mcxt_allocated, mcxt_switch, pg_estate_info, set_inv_err, sift_f2agg_mcxt_create,
-    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_topn_op, sift_pg_topn_phase_and_cap,
+    sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_topn_phase_and_cap,
 };
 use crate::source::store_prune::sift_store_gen_skipped;
 use crate::source::table_arms::{
@@ -43,6 +43,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftPartTailView, CSiftPartitionEntry};
 use sift_pg_f2_storage::storage::l0::zone_verdict::SiftZone;
+use sift_pg_f2_storage::storage::leaf;
 const SIFT_SOURCE_PAGE_PARTS: u32 = 16;
 pub(super) const TOPN_L0_SLAB: c_int = 0;
 pub(super) const STOK_PARTITION: c_int = 1;
@@ -280,17 +281,21 @@ pub(super) unsafe fn tourn_push(
     k1: *const CSiftTournBound,
     err: &mut SiftErrBuf,
 ) -> bool {
-    let u = [slot, g, idx];
-    let kb = [k0, k1];
+    let mut pushed = false;
     unsafe {
-        sift_pg_topn_op(
-            5,
+        leaf::preaggregate::tourn_push(
             t,
-            u.as_ptr().cast(),
-            kb.as_ptr().cast_mut().cast(),
+            k0.cast_mut().cast(),
+            k1.cast_mut().cast(),
+            slot,
+            g,
+            idx,
             kind,
+            &mut pushed,
             err,
         )
+        .is_ok()
+            && pushed
     }
 }
 pub(super) unsafe fn push_granule(
@@ -424,12 +429,11 @@ unsafe fn offer_device(s: *mut TopSrc, t: *mut c_void, err: *mut SiftErrBuf) {
                 row_ord: cr.row as u16,
                 nulls: u8::from(cr.isnull),
             };
-            let _ = sift_pg_topn_op(
-                6,
+            let mut offered = false;
+            let _ = leaf::preaggregate::tourn_offer(
                 t,
-                ptr::addr_of!(row).cast(),
-                ptr::null_mut(),
-                0,
+                ptr::addr_of!(row).cast_mut().cast(),
+                &mut offered,
                 &mut *err,
             );
             return_on_error!(err);
@@ -448,7 +452,7 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
             let plan = &*(*(*s).c).plan;
             let skips = ptr::addr_of_mut!((*(*s).ev).skips);
             let cap = sift_pg_topn_phase_and_cap(0);
-            let _ = sift_pg_topn_op(4, t, ptr::null(), ptr::null_mut(), cap as i32, eb);
+            let _ = leaf::preaggregate::tourn_page_frontier(t, cap, eb);
             sift_pg_base::try_status!(err_status(eb));
             let (pp, ptp, gr) = topn_frontier_pages(cap, SIFT_SOURCE_PAGE_PARTS);
             (*s).part_page = pp;
@@ -462,12 +466,10 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                 let tvp = if !plan.tails.is_null() {
                     plan.tails.add(i)
                 } else {
-                    let _ = sift_pg_topn_op(
-                        2,
+                    let _ = leaf::preaggregate::part_tail_read(
                         (*(*s).c).index.cast(),
                         plan.partitions.add(i).cast(),
                         ptr::addr_of_mut!(tv_local).cast(),
-                        0,
                         eb,
                     );
                     sift_pg_base::try_status!(err_status(eb));
@@ -489,11 +491,17 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                     sift_pg_base::try_status!(err_status(eb));
                 }
                 if (i + 1) % ((*s).partition_page as usize) == 0 {
-                    let _ = sift_pg_topn_op(0, t, ptr::addr_of!(TOP_OPS).cast(), src, 0, eb);
+                    let _ = leaf::preaggregate::tourn_run(
+                        t,
+                        ptr::addr_of!(TOP_OPS).cast_mut().cast(),
+                        src,
+                        eb,
+                    );
                     sift_pg_base::try_status!(err_status(eb));
                 }
             }
-            let _ = sift_pg_topn_op(0, t, ptr::addr_of!(TOP_OPS).cast(), src, 0, eb);
+            let _ =
+                leaf::preaggregate::tourn_run(t, ptr::addr_of!(TOP_OPS).cast_mut().cast(), src, eb);
             sift_pg_base::try_status!(err_status(eb));
             for i in 0..nparts {
                 let e = plan.partitions.add(i);
@@ -501,7 +509,12 @@ unsafe extern "C" fn top_seed_cb(src: *mut c_void, t: *mut c_void) {
                 let mut flags = time_flags(&*s, e, eb);
                 sift_pg_base::try_status!(err_status(eb));
                 if i > 0 && i % ((*s).partition_page as usize) == 0 {
-                    let _ = sift_pg_topn_op(0, t, ptr::addr_of!(TOP_OPS).cast(), src, 0, eb);
+                    let _ = leaf::preaggregate::tourn_run(
+                        t,
+                        ptr::addr_of!(TOP_OPS).cast_mut().cast(),
+                        src,
+                        eb,
+                    );
                     sift_pg_base::try_status!(err_status(eb));
                 }
                 let mut meets_t = false;
@@ -656,8 +669,12 @@ pub(super) unsafe fn expand_partition(
                 p += 1;
             }
             if pushed {
-                let _ =
-                    sift_pg_topn_op(0, t, ptr::addr_of!(TOP_OPS).cast(), s.cast(), 0, &mut *err);
+                let _ = leaf::preaggregate::tourn_run(
+                    t,
+                    ptr::addr_of!(TOP_OPS).cast_mut().cast(),
+                    s.cast(),
+                    &mut *err,
+                );
                 return_on_error!(err);
             }
         }
@@ -733,8 +750,17 @@ pub unsafe extern "C" fn sift_f2_agg_topn_open(
                 };
                 if (*s).time_slot[k] >= 0 && (*spec).order[k].nulls_first {
                     let hatt = sift_agg_input_attno(in_p, (*spec).key[k].attno);
-                    (*s).time_not_null[k] =
-                        sift_pg_topn_op(3, (*s).c.cast(), ptr::null(), ptr::null_mut(), hatt, eb);
+                    let fields = (*s).c.cast::<*mut c_void>();
+                    let mut nn = false;
+                    (*s).time_not_null[k] = leaf::primitives::tuple_desc_attr_42_1(
+                        *fields.add(2).cast(),
+                        *fields.add(7).cast(),
+                        hatt,
+                        &mut nn,
+                        eb,
+                    )
+                    .is_ok()
+                        && nn;
                     if err_failed(eb) {
                         mcxt_switch(old);
                         return err_status(eb);

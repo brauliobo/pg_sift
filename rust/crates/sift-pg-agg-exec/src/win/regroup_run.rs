@@ -57,14 +57,7 @@ const fn vec_cell_size(vt: u32) -> usize {
         _ => 8,
     }
 }
-#[inline]
-unsafe fn vec_valid_at(v: &CSiftVec, r: usize) -> bool {
-    v.all_valid || ((unsafe { *v.valid.add(r >> 6) } >> (r & 63)) & 1) != 0
-}
-#[inline]
-unsafe fn vec_nan_at(v: &CSiftVec, r: usize) -> bool {
-    !v.nan.is_null() && ((unsafe { *v.nan.add(r >> 6) } >> (r & 63)) & 1) != 0
-}
+use crate::common::{vec_is_nan as vec_nan_at, vec_is_valid as vec_valid_at};
 #[inline]
 unsafe fn vec_state_at(v: &CSiftVec, r: usize) -> u8 {
     unsafe {

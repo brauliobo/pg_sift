@@ -7,7 +7,7 @@ use super::{source_cmp_rows_rust, source_cover_rust, source_fill_col_rust, sourc
 use crate::common::{err_failed, err_status, host_alloc_in, host_free_ptr};
 use crate::scan::fill::pg_scan::{
     CF2ScanRelMeta, mcxt_switch, set_inv_err, sift_f2agg_mcxt_create, sift_host_pg_mcxt_delete,
-    sift_host_pg_mcxt_reset, sift_pg_scan_rel_meta, sift_pg_src_store_op,
+    sift_host_pg_mcxt_reset, sift_pg_scan_rel_meta,
 };
 use crate::source::datum_sink::sift_r3_rs_f2_index_datum;
 use crate::source::table_arms::{
@@ -26,6 +26,7 @@ use sift_pg_agg_exec::CSiftStrView;
 use sift_pg_agg_exec::compat::execution_kernels::win_partsort::{CSiftAggBatch, CSiftAggSource};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
+use sift_pg_f2_storage::storage::leaf;
 use sift_pg_f2_storage::storage::part::prune::{
     SiftRsF2GranuleSpansArgs, sift_rs_f2_granule_spans,
 };
@@ -450,21 +451,21 @@ pub(super) unsafe fn batch_finish(
                 (crate::host().zone_cover)((*s).quals.zone.cast(), lo, hi);
             }
         }
-        let mut left = sift_pg_src_store_op(
-            10,
-            (*s).vctx,
-            false,
+        let mut vf = leaf::preaggregate::AggVexprFilter::new(
+            (*s).vctx.cast(),
             if (*s).has_quals {
                 ptr::addr_of_mut!((*s).quals).cast()
             } else {
                 ptr::null_mut()
             },
-            0,
-            0,
             out.cast(),
             (*s).mask.as_mut_ptr().cast(),
-            &mut *err,
-        ) as usize as u16;
+        );
+        let mut left = if vf.call(&mut *err) == sift_abi::SiftStatus::Ok {
+            vf.value0 as u16
+        } else {
+            0
+        };
         return_on_error!(err, false);
         if left > 0 && (*s).batch_vet {
             sift_r3_rs_f2agg_vet(

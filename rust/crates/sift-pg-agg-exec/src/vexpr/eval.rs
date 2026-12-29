@@ -358,23 +358,36 @@ pub unsafe fn sift_rs_vexpr_step(
                         ctx.valid[dst][w] = (ctx.valid[dst][w] & !mw) | (sv & mw);
                     }
                     let (d_data, s_data) = (ctx.regs[dst].data, s.data);
-                    for (w, &mw) in m_bits.iter().enumerate().take(nw) {
-                        let mut bits = mw;
-                        while bits != 0 {
-                            let idx = 64 * w + bits.trailing_zeros() as usize;
-                            bits &= bits - 1;
-                            if idx >= n_usize {
-                                break;
-                            }
-                            if ty == SVEC_I32 {
-                                *d_data.cast::<i32>().add(idx) = *s_data.cast::<i32>().add(idx);
-                            } else if ty == SVEC_NUM128 || ty == SVEC_STRVIEW {
-                                *d_data.cast::<[u64; 2]>().add(idx) =
-                                    *s_data.cast::<[u64; 2]>().add(idx);
-                            } else {
-                                *d_data.cast::<u64>().add(idx) = *s_data.cast::<u64>().add(idx);
+                    let mask = &m_bits[..nw];
+                    #[inline]
+                    fn blend_lanes<T: Copy>(dst: &mut [T], src: &[T], mask: &[u64]) {
+                        for (w, &mw) in mask.iter().enumerate() {
+                            let base = 64 * w;
+                            for bit in crate::common::iter_bits(mw) {
+                                let idx = base + bit;
+                                if idx >= dst.len() {
+                                    break;
+                                }
+                                dst[idx] = src[idx];
                             }
                         }
+                    }
+                    match ty {
+                        SVEC_I32 => blend_lanes(
+                            opt_slice_mut(d_data.cast::<i32>(), n_usize),
+                            opt_slice(s_data.cast::<i32>(), n_usize),
+                            mask,
+                        ),
+                        SVEC_NUM128 | SVEC_STRVIEW => blend_lanes(
+                            opt_slice_mut(d_data.cast::<[u64; 2]>(), n_usize),
+                            opt_slice(s_data.cast::<[u64; 2]>(), n_usize),
+                            mask,
+                        ),
+                        _ => blend_lanes(
+                            opt_slice_mut(d_data.cast::<u64>(), n_usize),
+                            opt_slice(s_data.cast::<u64>(), n_usize),
+                            mask,
+                        ),
                     }
                 }
                 VEXPR_CAST => {

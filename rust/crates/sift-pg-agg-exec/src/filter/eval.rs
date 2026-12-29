@@ -277,20 +277,9 @@ fn in_set_has(s: &CSiftInSet, value: &CSiftPredValue) -> bool {
             }
             return false;
         }
-        let (mut lo, mut hi) = (0usize, n);
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let c = value_cmp(kind, value, &vals[mid]);
-            if c == 0 {
-                return true;
-            }
-            if c < 0 {
-                hi = mid;
-            } else {
-                lo = mid + 1;
-            }
-        }
-        false
+        vals[..n]
+            .binary_search_by(|cand| value_cmp(kind, value, cand).cmp(&0))
+            .is_ok()
     }
 }
 pub fn sift_in_set_has_row(s: &CSiftInSet, vec: &CSiftVec, r: u32) -> bool {

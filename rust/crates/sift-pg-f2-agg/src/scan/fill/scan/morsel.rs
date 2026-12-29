@@ -2,10 +2,7 @@ use crate::common::{err_failed, err_status, host_alloc_in, host_free_ptr};
 use crate::scan::fetch_part::{
     sift_f2_scan_count_granules, sift_f2_scan_set_deferred, sift_f2_scan_set_dict_leaves,
 };
-use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, mcxt_cur, pg_exec_simple, sift_pg_scan_exec_op, sift_pg_scan_preagg_par_open,
-    sift_pg_scan_rel_meta, sift_pg_scan_setup_op, sift_pg_src_store_op,
-};
+use crate::scan::fill::pg_scan::{CF2ScanRelMeta, mcxt_cur, sift_pg_scan_rel_meta};
 use crate::scan::fill::scan::run::scan_run;
 use crate::scan::fill::scan::setup::{scan_end_impl, scan_setup_impl, spec_distinct};
 use crate::scan::fill::scan::{
@@ -34,6 +31,7 @@ use sift_pg_agg_exec::CSiftBatchSel;
 use sift_pg_agg_exec::compat::execution_kernels::agg_abi::{CSiftAggScanStats, CSiftAggSpec};
 use sift_pg_agg_exec::compat::execution_kernels::vet::sift_agg_vet_fence;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_f2_storage::storage::leaf;
 pub unsafe extern "C" fn sift_rs_agg_scan_run_ext(
     spec: *const CSiftAggSpec,
     g: *mut sift_abi::handles::SiftAggGroup,
@@ -141,14 +139,11 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
                 scan_setup_impl(s, (*meta.schema).cols, meta.first, star, err);
                 return_on_error!(err, Ok(()));
                 (*s).leaves = sift_f2_agg_scan_leaves(s.cast(), ptr::addr_of_mut!((*s).nleaves));
-                sift_pg_scan_exec_op(
-                    1,
+                leaf::custom_scan::agg_vet_begin(
                     ptr::addr_of_mut!((*s).vet).cast(),
-                    heap.cast(),
-                    snap.cast(),
+                    heap,
+                    snap,
                     stats.cast(),
-                    ptr::null_mut(),
-                    0,
                     err,
                 );
                 return_on_error!(err, Ok(()));
@@ -163,28 +158,12 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
                     Some(sift_agg_vis_trusted),
                     ptr::addr_of_mut!((*s).vis).cast(),
                 );
-                (*s).scan = sift_pg_scan_setup_op(
-                    5,
-                    heap.cast(),
-                    index.cast(),
-                    snap.cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    nkeys,
-                    err,
-                )
-                .cast();
-                return_on_error!(err, Ok(()));
-                sift_pg_scan_exec_op(
-                    13,
-                    (*s).scan.cast(),
-                    keys,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    nkeys,
-                    err,
-                );
+                let mut ib = leaf::custom_scan::IndexBeginscan::new(nkeys, heap, index, snap);
+                if ib.call(err) != SiftStatus::Ok {
+                    return Ok(());
+                }
+                (*s).scan = ib.arg0.cast();
+                leaf::preaggregate::index_rescan((*s).scan.cast(), keys, nkeys, err);
                 return_on_error!(err, Ok(()));
                 sift_f2_scan_set_dict_leaves((*s).scan.cast(), sift_f2_agg_dict_leaves(s));
                 sift_f2_scan_set_deferred((*s).scan.cast(), true);
@@ -201,23 +180,21 @@ pub unsafe extern "C" fn sift_rs_agg_scan_begin(
                     sift_r3_rs_agg_scan_set_dyn((*s).scan.cast(), spec.cast(), index, &mut *err);
                 return_on_error!(err, Ok(()));
                 if (*s).emit.is_some() && !(*spec).tid_range && !spec_distinct(&*spec) {
-                    (*s).preagg = sift_pg_scan_preagg_par_open(
-                        0,
-                        spec.cast(),
+                    let mut preagg: *mut c_void = spec.cast_mut().cast();
+                    if leaf::preaggregate::agg_preagg_begin(
+                        &mut preagg,
                         ptr::null_mut(),
-                        ptr::null_mut(),
-                        stats.cast(),
-                        meta.first,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
+                        meta.first.cast_mut().cast(),
                         ptr::addr_of_mut!((*s).vet).cast(),
                         ptr::addr_of_mut!((*s).vis).cast(),
+                        stats.cast(),
                         ptr::null_mut(),
-                        0,
                         &mut *err,
-                    );
-                    return_on_error!(err, Ok(()));
+                    ) != SiftStatus::Ok
+                    {
+                        return Ok(());
+                    }
+                    (*s).preagg = preagg;
                 }
                 attach_preagg_gran_sink(s, (*s).scan.cast(), &mut *err);
                 *out = s;
@@ -243,38 +220,23 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
                     let pref = &*hdr.cast::<CSiftParPartRef>();
                     (*s).into = into.cast();
                     if !(*s).preagg.is_null() {
-                        sift_pg_scan_exec_op(
-                            9,
+                        leaf::preaggregate::agg_preagg_set_group(
                             (*s).preagg,
                             into.cast(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            0,
                             &mut *err,
                         );
                         return_on_error!(err, Ok(()));
                     }
                     if (*s).scan.is_null() {
-                        let sink_fn = sift_pg_scan_setup_op(
-                            6,
-                            ptr::null(),
-                            ptr::null(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            ptr::null_mut(),
-                            1,
-                            err,
-                        );
-                        let _ = sift_pg_src_store_op(
-                            4,
+                        let mut sink_fn = ptr::null_mut();
+                        let _ = leaf::preaggregate::agg_preagg_try_granule(&mut sink_fn, 1, err);
+                        let _ = leaf::preaggregate::f2_store_scan_morsel(
                             (*s).store_scan,
-                            false,
                             hdr.cast_mut().cast(),
+                            sink_fn.cast(),
+                            s.cast(),
                             first,
                             n,
-                            sink_fn,
-                            s.cast(),
                             &mut *err,
                         );
                         if !err_failed(err) {
@@ -302,13 +264,10 @@ pub unsafe extern "C" fn sift_rs_agg_scan_morsel(
                         (*s).scan,
                         tids_unneeded,
                     );
-                    sift_pg_scan_exec_op(
-                        16,
+                    leaf::preaggregate::f2_scan_morsel(
                         (*s).scan.cast(),
                         hdr.cast_mut().cast(),
-                        ((first as usize) as *mut u8).cast(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
+                        u64::from(first),
                         n as c_int,
                         &mut *err,
                     );
@@ -334,39 +293,29 @@ pub unsafe extern "C" fn sift_rs_agg_scan_end(
                 {
                     let cubes =
                         (*s).emit.is_some() && (*s).rows.is_null() && !spec_distinct(&*(*s).spec);
-                    let _ = sift_pg_scan_setup_op(
-                        4,
-                        (*s).spec.cast(),
-                        ptr::null(),
+                    leaf::preaggregate::agg_preagg_finish(
+                        (*s).spec.cast_mut().cast(),
                         (*s).preagg,
                         if (*s).scan.is_null() {
                             ptr::null_mut()
                         } else {
                             (*s).host.cast()
                         },
-                        ((((*(*s).stats).grans.saturating_sub((*s).grans0)) as usize) as *mut u8)
-                            .cast(),
+                        (*(*s).stats).grans.saturating_sub((*s).grans0),
                         c_int::from(cubes),
                         err,
                     );
                     return_on_error!(err, Ok(()));
                     if (*s).scan.is_null() {
-                        let _ = sift_pg_src_store_op(
-                            5,
-                            (*s).store_scan,
-                            false,
-                            ptr::null_mut(),
-                            0,
-                            0,
-                            ptr::null(),
-                            ptr::null_mut(),
-                            &mut *err,
-                        );
+                        let _ = leaf::preaggregate::f2_store_scan_close((*s).store_scan, &mut *err);
                     } else {
-                        pg_exec_simple(14, (*s).scan.cast(), &mut *err);
+                        leaf::custom_scan::index_endscan((*s).scan.cast(), &mut *err);
                         if !err_failed(err) {
                             sift_agg_vis_free(ptr::addr_of_mut!((*s).vis).cast());
-                            pg_exec_simple(2, ptr::addr_of_mut!((*s).vet).cast(), &mut *err);
+                            leaf::preaggregate::agg_vet_end(
+                                ptr::addr_of_mut!((*s).vet).cast(),
+                                &mut *err,
+                            );
                         }
                     }
                     return_on_error!(err, Ok(()));
@@ -402,21 +351,24 @@ pub unsafe extern "C" fn sift_agg_scan_rows(
     unsafe {
         pg_global::call(|eb| {
             if !(*spec).ext.is_null() && (*(*spec).ext).unnest {
-                let _ = sift_pg_scan_preagg_par_open(
-                    7,
-                    spec.cast(),
-                    totals.cast(),
-                    rows.cast(),
-                    stats.cast(),
-                    ptr::null(),
-                    heap,
-                    index,
-                    snap,
-                    star.cast(),
-                    keys.cast(),
-                    router.cast_mut().cast(),
-                    nkeys,
-                    eb,
+                let mut run: sift_pg_f2_scope::scope::unnest::run::abi::CUnRun =
+                    core::mem::zeroed();
+                let _ = sift_pg_f2_scope::scope::unnest::run::sift_rs_agg_unnest_scan_rows(
+                    sift_pg_f2_scope::scope::unnest::run::SiftRsAggUnnestScanRowsArgs {
+                        u_ptr: (&raw mut run).cast(),
+                        spec: spec.cast(),
+                        rows: rows.cast(),
+                        totals: totals.cast(),
+                        star: star.cast(),
+                        heap,
+                        index,
+                        keys: keys.cast(),
+                        nkeys,
+                        snap,
+                        router: router.cast_mut().cast(),
+                        stats: stats.cast(),
+                        err: eb,
+                    },
                 );
                 return err_status(eb);
             }

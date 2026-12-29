@@ -1,7 +1,8 @@
 use super::plan::{
     CSortSpec, SAGG_P_MAX, SCAN_KEY_SIZE, SIFT_PROJ_NAME_LEN, SORT_RESIDUAL_MAX_ROWS,
-    SORT_RESIDUAL_SEL_MIN, SortPlanCtx, build_sort_query, sift_pg_ps_key_init,
-    sift_pg_ps_pack_ints, sift_pg_ps_plan_op, store_fields,
+    SORT_RESIDUAL_SEL_MIN, SortPlanCtx, build_sort_query, ps_collect_varattnos, ps_expr_type_check,
+    ps_make_scan_key, ps_op_strategy, ps_pred_implied_by, sift_pg_ps_key_init,
+    sift_pg_ps_pack_ints, store_fields,
 };
 use crate::consts::{
     BT_EQUAL_STRATEGY, SK_ISNULL, SK_SEARCHARRAY, SK_SEARCHNOTNULL, SK_SEARCHNULL,
@@ -18,12 +19,13 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BOOLOID;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_agg::scan::plan::sort_plan_residual_read_rows;
 use sift_pg_agg_exec::f2_proj::{CSiftProjPred, CSiftProjSpec, sift_agg_proj_pick_sort};
 use sift_pg_agg_plan::plan::abi::unnest::{BOOLEAN_EQUAL_OPERATOR, PARAM_EXTERN};
 use sift_pg_agg_plan::plan::consts::FIRST_LOW_INVALID_HEAP_ATT;
 use sift_pg_base::guard::opt_slice;
+use sift_pg_f2_storage::storage::leaf;
 #[inline]
 pub(super) unsafe fn rel_descr(rel: *mut HostRel, err: &mut SiftErrBuf) -> *const c_void {
     let mut td: *const c_void = ptr::null();
@@ -70,8 +72,7 @@ pub(super) unsafe fn pack_sort_spec(
     ints.push(s.derivedoid as i32);
     unsafe {
         sift_pg_ps_pack_ints(
-            ints.as_ptr(),
-            ints.len() as i32,
+            &ints,
             keys,
             s.proj.as_ptr(),
             s.limit_expr.cast(),
@@ -151,20 +152,11 @@ unsafe fn qual_key_of(
     *key_out = ptr::null_mut();
     *att_out = 0;
     unsafe {
-        let mut clause: *mut c_void = ptr::null_mut();
-        let clean = sift_pg_ps_plan_op(
-            6,
-            ri,
-            ptr::addr_of_mut!(clause).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut *err,
-        );
-        if has_err(err) || !clean {
+        let (st, cvf) = leaf::custom_scan::ContainVolatileFunctions::new(ri).with_status(&mut *err);
+        if st != SiftStatus::Ok || !cvf.flag0 {
             return -1;
         }
+        let clause = cvf.arg0;
         let cv = ps_node(clause, false);
         if cv.kind == 3 {
             if cv.flag {
@@ -183,15 +175,9 @@ unsafe fn qual_key_of(
                 } else {
                     SK_SEARCHNOTNULL
                 };
-            let mut ints = [att, BT_EQUAL_STRATEGY, typid as i32, 0, nf, 0];
-            sift_pg_ps_plan_op(
-                9,
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ints.as_mut_ptr().cast(),
-                ptr::from_mut(key_out).cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
+            *key_out = ps_make_scan_key(
+                [att, BT_EQUAL_STRATEGY, typid as i32, 0, nf, 0],
+                ptr::null(),
                 &mut *err,
             );
             return_on_error!(err, -1);
@@ -261,44 +247,22 @@ unsafe fn qual_key_of(
         let Some((ha, _)) = ps_rel_var(ctx.sh.relid, l) else {
             return 0;
         };
-        let mut r_typid = BOOLOID;
-        if !synth_bool {
-            let mut tmp = [c_int::from(!is_const), 0];
-            let pok = sift_pg_ps_plan_op(
-                7,
-                r.cast_mut(),
-                ptr::null_mut(),
-                tmp.as_mut_ptr().cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut *err,
-            );
-            return_on_error!(err, -1);
-            if !pok {
-                return 0;
-            }
-            r_typid = tmp[1] as u32;
-        }
+        let r_typid = if synth_bool {
+            BOOLOID
+        } else {
+            let Some(ty) = ps_expr_type_check(r, !is_const, &mut *err) else {
+                return if has_err(err) { -1 } else { 0 };
+            };
+            ty
+        };
         let att = ctx.store_att(ha);
         if att <= 0 || *att_first.add(att as usize) < 0 {
             return 0;
         }
-        let mut opinfo = [opno as i32, 0, 0];
-        let st_ok = sift_pg_ps_plan_op(
-            8,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            opinfo.as_mut_ptr().cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut *err,
-        );
-        return_on_error!(err, -1);
-        let st = opinfo[1];
-        let func = opinfo[2];
-        if !st_ok || st == 0 || (fl != 0 && st != BT_EQUAL_STRATEGY) {
+        let Some((st, func)) = ps_op_strategy(opno, &mut *err) else {
+            return if has_err(err) { -1 } else { 0 };
+        };
+        if st == 0 || (fl != 0 && st != BT_EQUAL_STRATEGY) {
             return 0;
         }
         let mut sub = r_typid;
@@ -315,17 +279,7 @@ unsafe fn qual_key_of(
             );
             return_on_error!(err, -1);
         }
-        let mut ints = [att, st, sub as i32, collid as i32, fl, func];
-        sift_pg_ps_plan_op(
-            9,
-            ptr::null_mut(),
-            r.cast_mut(),
-            ints.as_mut_ptr().cast(),
-            ptr::from_mut(key_out).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            &mut *err,
-        );
+        *key_out = ps_make_scan_key([att, st, sub as i32, collid as i32, fl, func], r, &mut *err);
         return_on_error!(err, -1);
         *att_out = att;
         let _ = &mut opno;
@@ -381,16 +335,7 @@ impl SortPlanCtx {
                     }
                 }
                 if !accepted {
-                    let implied = sift_pg_ps_plan_op(
-                        0,
-                        self.derived,
-                        self.ix,
-                        ri,
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        &mut *err,
-                    );
+                    let implied = ps_pred_implied_by(self.derived, self.ix, ri, &mut *err);
                     return_on_error!(err, false);
                     if !implied {
                         residual = pg_list_append_ptr(residual.cast(), ri, &mut *err).cast();
@@ -404,17 +349,15 @@ impl SortPlanCtx {
             self.spec.residual = !residual.is_null();
             let mut res_sel = 1.0f64;
             if self.spec.residual {
-                sift_pg_ps_plan_op(
-                    1,
+                let mut cs = leaf::custom_scan::ClauselistSelectivity::new(
                     self.root.cast(),
-                    residual,
+                    residual.cast(),
                     self.rel.cast(),
-                    ptr::null_mut(),
-                    &mut res_sel,
-                    ptr::null_mut(),
-                    &mut *err,
                 );
-                return_on_error!(err, false);
+                if cs.call(&mut *err) != SiftStatus::Ok {
+                    return false;
+                }
+                res_sel = cs.cost0;
             }
             let (rr, ok_rr) = sort_plan_residual_read_rows(
                 self.spec.limit,
@@ -436,19 +379,9 @@ impl SortPlanCtx {
             return false;
         }
         unsafe {
-            let mut need: *mut sift_abi::PgBitmapset = ptr::null_mut();
-            let mut rid: u32 = 0;
-            sift_pg_ps_plan_op(
-                2,
-                self.root.cast(),
-                self.rel.cast(),
-                ptr::addr_of_mut!(need).cast(),
-                ptr::addr_of_mut!(rid).cast(),
-                ptr::null_mut(),
-                ptr::null_mut(),
-                &mut *err,
-            );
-            return_on_error!(err, false);
+            let Some((need, rid)) = ps_collect_varattnos(self.root, self.rel, &mut *err) else {
+                return false;
+            };
             let (_, att_first, _, schema) = store_fields(self.store);
             let cols = (*schema).cols;
             self.spec.iosc.n = 0;
@@ -468,21 +401,12 @@ impl SortPlanCtx {
                 };
                 let mut typid = 0u32;
                 if ha > 0 {
-                    let mut ha_i = c_int::from(ha);
-                    sift_pg_ps_plan_op(
-                        10,
-                        ptr::addr_of_mut!(rid).cast(),
-                        ptr::addr_of_mut!(typid).cast(),
-                        ptr::addr_of_mut!(ha_i).cast(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        ptr::null_mut(),
-                        &mut *err,
-                    );
-                    if has_err(err) {
+                    let mut ga = leaf::primitives::GetAtttype::new(7, rid, c_int::from(ha));
+                    if ga.call(&mut *err) != SiftStatus::Ok {
                         ok = false;
                         break;
                     }
+                    typid = ga.oid0;
                 }
                 if leaf < 0
                     || self.spec.iosc.n as usize == SORT_IOS_MAX

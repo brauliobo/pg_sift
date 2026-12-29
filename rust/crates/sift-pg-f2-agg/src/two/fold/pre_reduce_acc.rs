@@ -26,6 +26,13 @@ use sift_pg_base::abi::consts::{FSUM_COUNT_MASK, FSUM_FLAG_MASK};
 
 const FSUM_NAN_BIT: u64 = 1u64 << 56;
 
+#[inline]
+fn add_fsum_count(d: &mut CAggAcc, cnt: u64) {
+    let dn = d.n as u64;
+    let new_cnt = (dn & FSUM_COUNT_MASK) + (cnt & FSUM_COUNT_MASK);
+    d.n = ((dn & !FSUM_COUNT_MASK) | new_cnt) as i64;
+}
+
 pub(super) unsafe fn combine_agg_acc(op: u8, nan: u8, dst: &mut CAggAcc, src: &CAggAcc) {
     unsafe {
         match op {
@@ -253,7 +260,9 @@ pub(super) unsafe fn accumulate_cell_direct(
                         is_new,
                     );
                 }
-                STWO_AGG_FACT_AVG | STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX
+                STWO_AGG_FACT_AVG
+                | STWO_AGG_ELEM_SUM
+                | STWO_AGG_ELEM_MINMAX
                 | STWO_AGG_ELEM_SUM_AVG => {
                     let pm = if desc.src == STWO_AGG_FACT_AVG {
                         meas_ptr(desc.meas)
@@ -269,11 +278,7 @@ pub(super) unsafe fn accumulate_cell_direct(
                     {
                         if pmr.count_nonnull == 0 {
                             if desc.src == STWO_AGG_ELEM_SUM_AVG {
-                                let fnn = (*meas_ptr(desc.meas)).count_nonnull;
-                                let dn = d.n as u64;
-                                let new_cnt =
-                                    (dn & FSUM_COUNT_MASK) + (fnn & FSUM_COUNT_MASK);
-                                d.n = ((dn & !FSUM_COUNT_MASK) | new_cnt) as i64;
+                                add_fsum_count(d, (*meas_ptr(desc.meas)).count_nonnull);
                             }
                             continue;
                         }
@@ -289,21 +294,14 @@ pub(super) unsafe fn accumulate_cell_direct(
                             };
                             if is_new || d.n == 0 {
                                 group_acc_of_f64_sum_finite(
-                                    fv.sum_hi,
-                                    fv.sum_lo,
-                                    cnt as i64,
-                                    false,
-                                    d,
+                                    fv.sum_hi, fv.sum_lo, cnt as i64, false, d,
                                 );
                             } else {
                                 fsum_put_finite(d, fv.sum_hi);
                                 if fv.sum_lo != 0.0 {
                                     fsum_put_finite(d, fv.sum_lo);
                                 }
-                                let dn = d.n as u64;
-                                let new_cnt =
-                                    (dn & FSUM_COUNT_MASK) + (cnt & FSUM_COUNT_MASK);
-                                d.n = ((dn & !FSUM_COUNT_MASK) | new_cnt) as i64;
+                                add_fsum_count(d, cnt);
                             }
                             continue;
                         }

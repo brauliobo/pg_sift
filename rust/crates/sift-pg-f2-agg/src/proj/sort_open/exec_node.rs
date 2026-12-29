@@ -1,11 +1,10 @@
 use super::plan::{CSortSpec, build_sort_keys, build_sort_query};
 use super::plan_compile::{rel_descr, unpack_sort_spec};
 use crate::common::sift_host_pg_mcxt_delete;
-pub(crate) use crate::leaf::ops::{sift_pg_ps_body, sift_pg_ps_exec_op};
+pub(crate) use crate::leaf::ops::sift_pg_ps_body;
+use crate::leaf::ops::{ps_cleanup, ps_eval_qual, ps_explain, ps_fallback_scan};
 use crate::preagg::core::abi::{ACCESS_SHARE_LOCK, CSiftAggProjHost};
-use crate::preagg::core::host::{
-    has_err, pg_mcxt_switch, run_pg_ret, sift_pg_pp_call_c, sift_pg_pp_rel_op,
-};
+use crate::preagg::core::host::{has_err, run_pg_ret, sift_pg_pp_call_c, sift_pg_pp_rel_op};
 use crate::proj::ctx_key::sift_r3_rs_proj_preds_of_keys;
 use crate::proj::sort_exec::{
     CSiftAggSortStats, SiftAggSortScan, sift_agg_proj_sort_cells_current, sift_agg_proj_sort_guard,
@@ -21,7 +20,9 @@ use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
 use core::ptr;
 use sift_abi::handles::ScanState;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_pg_base::pg::PgMcxtGuard;
+use sift_pg_f2_storage::storage::leaf;
 /// C-ABI mirror of `ProjSortBody` (`src/host_pg/f2_agg_pg_preagg_proj_sort.c`, 232 bytes).
 #[repr(C)]
 #[derive(Debug)]
@@ -54,6 +55,33 @@ const _: () = {
     assert!(offset_of!(CProjSortBody, vmbuf) == 200);
     assert!(offset_of!(CProjSortBody, began) == 224);
 };
+unsafe fn ps_fetch_tid(
+    fetch: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    slot: *mut c_void,
+    tid: u64,
+    err: &mut SiftErrBuf,
+) -> bool {
+    let mut a = leaf::custom_scan::AggVetFetchTid::new(fetch.cast(), snap, slot.cast(), tid);
+    unsafe { a.call(err) == SiftStatus::Ok && a.flag0 }
+}
+
+unsafe fn ps_copy_slot(
+    dst: *mut sift_abi::HostSlot,
+    src: *mut c_void,
+    err: &mut SiftErrBuf,
+) -> bool {
+    if dst == src.cast() {
+        return true;
+    }
+    let mut a = leaf::custom_scan::ExecCopySlot {
+        arg0: dst,
+        arg1: src.cast(),
+        ..Default::default()
+    };
+    unsafe { a.call(err) == SiftStatus::Ok }
+}
+
 unsafe fn sort_begin_scan(
     node: *mut sift_abi::PgNode,
     b: *mut CProjSortBody,
@@ -62,16 +90,26 @@ unsafe fn sort_begin_scan(
     unsafe {
         let br = &mut *b;
         br.began = true;
-        let mut econtext: *mut sift_abi::PgExprContext = ptr::null_mut();
-        sift_pg_ps_exec_op(5, node, b, ptr::addr_of_mut!(econtext).cast(), 0, &mut *err);
-        return_on_error!(err);
-        let old = pg_mcxt_switch(br.cx);
-        let s = &mut *br.spec;
-        build_sort_keys(s, s.key_list.cast(), econtext, err);
-        if has_err(err) {
-            pg_mcxt_switch(old);
+        let ni = leaf::custom_scan::CustomPrivate::new(node.cast()).query();
+        let (snap, heap, econtext, qcx) = (ni.arg2, ni.arg3, ni.arg4, ni.arg6);
+        let src_rel = if !br.index.is_null() { br.index } else { heap };
+        if leaf::custom_scan::AggSourceEnter::new(src_rel, snap, br.index.is_null()).call(&mut *err)
+            != SiftStatus::Ok
+        {
             return;
         }
+        let mut mc = leaf::primitives::MemAllocsetCreate::new(
+            qcx.cast(),
+            c"sift proj sort scan".as_ptr().cast_mut().cast(),
+        );
+        if mc.call(&mut *err) != SiftStatus::Ok {
+            return;
+        }
+        br.cx = mc.arg0.cast();
+        let _mcxt = PgMcxtGuard::switch(br.cx);
+        let s = &mut *br.spec;
+        build_sort_keys(s, s.key_list.cast(), econtext.cast(), err);
+        return_on_error!(err);
         if s.null_arg {
             s.limit = 0;
         } else {
@@ -81,30 +119,23 @@ unsafe fn sort_begin_scan(
                 econtext.cast(),
                 &mut *err,
             );
-            if has_err(err) {
-                pg_mcxt_switch(old);
-                return;
-            }
+            return_on_error!(err);
             s.limit = lim;
         }
         if s.limit == 0 {
-            pg_mcxt_switch(old);
             return;
         }
-        let mut info = [ptr::null_mut::<c_void>(); 3];
-        sift_pg_ps_exec_op(6, node, b, info.as_mut_ptr().cast(), 0, &mut *err);
-        if has_err(err) {
-            pg_mcxt_switch(old);
+        let mut sl = leaf::custom_scan::TableSlotCreate::new(heap);
+        if sl.call(&mut *err) != SiftStatus::Ok {
             return;
         }
-        let cur_rel = info[0];
-        let snap = info[1];
-        let vet_cb = info[2];
-        let owner = if !br.index.is_null() {
-            br.index
-        } else {
-            cur_rel.cast()
-        };
+        br.vet_slot = sl.arg0.cast();
+        let mut ft = leaf::custom_scan::TableIndexFetchBegin::new(heap);
+        if ft.call(&mut *err) != SiftStatus::Ok {
+            return;
+        }
+        br.fetch = ft.arg0.cast();
+        let owner = if !br.index.is_null() { br.index } else { heap };
         br.host = CSiftAggProjHost {
             derived: br.derived.cast(),
             preagg_inputs: 0,
@@ -114,11 +145,11 @@ unsafe fn sort_begin_scan(
             rel: owner,
             store: br.store,
             heap: if !br.index.is_null() {
-                cur_rel.cast()
+                heap
             } else {
                 ptr::null_mut()
             },
-            snap: snap.cast(),
+            snap,
             keys: s.key.cast(),
             nkeys: s.nkeys,
             _pad1: 0,
@@ -130,10 +161,7 @@ unsafe fn sort_begin_scan(
             let mut g = false;
             (crate::host().sift_rs_r3_horizon_read_guard)(br.derived.cast(), &mut g, err);
             br.guard = g;
-            if has_err(err) {
-                pg_mcxt_switch(old);
-                return;
-            }
+            return_on_error!(err);
         }
         let owner_td = rel_descr(owner, &mut *err);
         let (mut preds, mut pok) = (ptr::null_mut(), false);
@@ -156,7 +184,6 @@ unsafe fn sort_begin_scan(
             let mut sc = ptr::null_mut();
             let vet_fn: Option<unsafe extern "C" fn(*mut c_void, *mut c_void, u64, bool) -> bool> =
                 Some(sift_rs_projsort_vet_row);
-            let _ = vet_cb;
             sift_r3_rs_proj_sort_begin(
                 ptr::addr_of!(br.host).cast(),
                 &q,
@@ -170,12 +197,11 @@ unsafe fn sort_begin_scan(
             br.scan = sc;
         }
         if !has_err(err) && br.scan.is_null() {
-            sift_pg_ps_exec_op(4, node, b, ptr::null_mut(), 0, &mut *err);
+            ps_fallback_scan(node, br, heap, snap, &mut *err);
         }
-        pg_mcxt_switch(old);
     }
 }
-unsafe fn sort_end_scan(node: *mut sift_abi::PgNode, b: *mut CProjSortBody, err: &mut SiftErrBuf) {
+unsafe fn sort_end_scan(b: *mut CProjSortBody, err: &mut SiftErrBuf) {
     unsafe {
         let br = &mut *b;
         if !br.scan.is_null() {
@@ -183,7 +209,7 @@ unsafe fn sort_end_scan(node: *mut sift_abi::PgNode, b: *mut CProjSortBody, err:
             br.scan = ptr::null_mut();
         }
         sift_r3_rs_vet_cache_end(&mut br.vet_cache, err);
-        sift_pg_ps_exec_op(7, node, b, ptr::null_mut(), 0, err);
+        ps_cleanup(b, err);
         if !br.cx.is_null() {
             sift_host_pg_mcxt_delete(br.cx, err);
             br.cx = ptr::null_mut();
@@ -204,31 +230,22 @@ pub(crate) unsafe extern "C" fn sift_rs_projsort_vet_row(
         run_pg_ret(ptr::null_mut(), false, |err| {
             let b = sift_pg_ps_body(arg.cast());
             let br = &mut *b;
-            let mut info = [ptr::null_mut::<u8>(); 4];
-            sift_pg_ps_exec_op(8, arg.cast(), b, info.as_mut_ptr().cast(), 0, err);
-            return_on_error!(err, false);
-            let snap = info[1];
-            let cur_rel = info[2];
+            let ni = leaf::custom_scan::CustomPrivate::new(arg.cast()).query();
+            let (snap, cur_rel) = (ni.arg2, ni.arg3);
             if !quals && !br.index.is_null() {
-                let ans = sift_r3_rs_sort_ios_answers(
-                    guard,
-                    snap.cast(),
-                    cur_rel.cast(),
-                    tid,
-                    &mut br.vmbuf,
-                    err,
-                );
+                let ans =
+                    sift_r3_rs_sort_ios_answers(guard, snap, cur_rel, tid, &mut br.vmbuf, err);
                 return_on_error!(err, false);
                 if ans {
                     return true;
                 }
             }
-            if !sift_pg_ps_exec_op(1, arg.cast(), b, br.vet_slot, tid, err) || has_err(err) {
+            if !ps_fetch_tid(br.fetch, snap, br.vet_slot, tid, err) || has_err(err) {
                 return false;
             }
             let mut ok = true;
             if quals {
-                ok = sift_pg_ps_exec_op(3, arg.cast(), b, ptr::null_mut(), 0, err);
+                ok = ps_eval_qual(arg.cast(), br.vet_slot, err);
                 return_on_error!(err, false);
             }
             if ok {
@@ -247,32 +264,46 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut ScanState) -> *mut sift_
                 sort_begin_scan(ss.cast(), b, err);
                 return_on_error!(err, ptr::null_mut());
             }
-            let mut info = [ptr::null_mut::<u8>(); 4];
-            sift_pg_ps_exec_op(8, ss.cast(), b, info.as_mut_ptr().cast(), 1, err);
+            let ni = leaf::custom_scan::CustomPrivate::new(ss.cast()).query();
+            let (slot, snap, cur_rel, per_tup_cx) = (ni.arg1, ni.arg2, ni.arg3, ni.arg5);
+            let _ = leaf::custom_scan::ExecClearTuple {
+                arg0: slot,
+                ..Default::default()
+            }
+            .call(err);
             return_on_error!(err, ptr::null_mut());
-            let slot = info[0];
-            let snap = info[1];
-            let cur_rel = info[2];
-            let per_tup_cx = info[3];
             let s = &*br.spec;
             if s.limit == 0 {
                 return ptr::null_mut();
             }
             if !br.rel_scan.is_null() || !br.sort.is_null() {
-                let (op, source) = if !br.rel_scan.is_null() {
-                    (9, br.vet_slot)
+                let mut found = false;
+                let (st, source) = if !br.rel_scan.is_null() {
+                    (
+                        leaf::custom_scan::table_scan_getnextslot(
+                            br.rel_scan,
+                            br.vet_slot.cast(),
+                            &mut found,
+                            err,
+                        ),
+                        br.vet_slot,
+                    )
                 } else {
-                    (10, br.sort_slot)
+                    (
+                        leaf::custom_scan::tuplesort_gettupleslot(
+                            br.sort.cast(),
+                            br.sort_slot.cast(),
+                            &mut found,
+                            err,
+                        ),
+                        br.sort_slot,
+                    )
                 };
-                if !sift_pg_ps_exec_op(op, ss.cast(), b, ptr::null_mut(), 0, err) || has_err(err) {
+                if !st.is_ok() || !found || has_err(err) {
                     return ptr::null_mut();
                 }
-                sift_pg_ps_exec_op(2, ss.cast(), b, source, 0, err);
-                return if has_err(err) {
-                    ptr::null_mut()
-                } else {
-                    slot.cast()
-                };
+                ps_copy_slot(slot, source, err);
+                return if has_err(err) { ptr::null_mut() } else { slot };
             }
             let (mut tid, mut row) = (0u64, ptr::null());
             while sift_agg_proj_sort_next(br.scan, &mut tid, &mut row) {
@@ -282,8 +313,8 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut ScanState) -> *mut sift_
                     } else {
                         let ans = sift_r3_rs_sort_ios_answers(
                             sift_agg_proj_sort_guard(br.scan),
-                            snap.cast(),
-                            cur_rel.cast(),
+                            snap,
+                            cur_rel,
                             tid,
                             &mut br.vmbuf,
                             err,
@@ -292,17 +323,11 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut ScanState) -> *mut sift_
                         ans
                     };
                     if vis_ok {
-                        let filled = sift_r3_rs_sort_ios_fill(
-                            slot.cast(),
-                            &s.iosc,
-                            br.store,
-                            row,
-                            per_tup_cx.cast(),
-                            err,
-                        );
+                        let filled =
+                            sift_r3_rs_sort_ios_fill(slot, &s.iosc, br.store, row, per_tup_cx, err);
                         return_on_error!(err, ptr::null_mut());
                         if filled {
-                            return slot.cast();
+                            return slot;
                         }
                     }
                 }
@@ -310,22 +335,18 @@ pub unsafe extern "C" fn sift_rs_projsort_next(ss: *mut ScanState) -> *mut sift_
                 return_on_error!(err, ptr::null_mut());
                 if hit {
                     br.nfetch += i64::from(s.ios);
-                    return slot.cast();
+                    return slot;
                 }
                 if !s.ios {
-                    if sift_pg_ps_exec_op(1, ss.cast(), b, slot.cast(), tid, err) && !has_err(err) {
-                        return slot.cast();
+                    if ps_fetch_tid(br.fetch, snap, slot.cast(), tid, err) && !has_err(err) {
+                        return slot;
                     }
                     return_on_error!(err, ptr::null_mut());
                 } else {
                     br.nfetch += 1;
-                    if sift_pg_ps_exec_op(1, ss.cast(), b, br.vet_slot, tid, err) && !has_err(err) {
-                        sift_pg_ps_exec_op(2, ss.cast(), b, br.vet_slot, 0, err);
-                        return if has_err(err) {
-                            ptr::null_mut()
-                        } else {
-                            slot.cast()
-                        };
+                    if ps_fetch_tid(br.fetch, snap, br.vet_slot, tid, err) && !has_err(err) {
+                        ps_copy_slot(slot, br.vet_slot, err);
+                        return if has_err(err) { ptr::null_mut() } else { slot };
                     }
                     return_on_error!(err, ptr::null_mut());
                 }
@@ -343,11 +364,9 @@ pub unsafe extern "C" fn sift_rs_projsort_begin(
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
             let b = sift_pg_ps_body(node.cast());
-            let mut priv_l: *mut c_void = ptr::null_mut();
-            sift_pg_ps_exec_op(0, node.cast(), b, ptr::addr_of_mut!(priv_l).cast(), 0, err);
-            return_on_error!(err);
+            let ni = leaf::custom_scan::CustomPrivate::new(node.cast()).query();
             let br = &mut *b;
-            br.spec = unpack_sort_spec(priv_l, err);
+            br.spec = unpack_sort_spec(ni.arg0, err);
             if has_err(err) || br.spec.is_null() {
                 return;
             }
@@ -376,13 +395,10 @@ pub unsafe extern "C" fn sift_rs_projsort_begin(
                 );
             }
             return_on_error!(err);
-            let mut info = [ptr::null_mut::<u8>(); 4];
-            sift_pg_ps_exec_op(8, node.cast(), b, info.as_mut_ptr().cast(), 0, err);
-            let [_, _, info2, _] = info;
             let owner = if !br.index.is_null() {
                 br.index
             } else {
-                info2.cast()
+                ni.arg3
             };
             sift_pg_pp_call_c(
                 15,
@@ -402,7 +418,7 @@ pub unsafe extern "C" fn sift_rs_projsort_end(node: *mut sift_abi::PgCustomScanS
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
             let b = sift_pg_ps_body(node.cast());
-            sort_end_scan(node.cast(), b, err);
+            sort_end_scan(b, err);
             let br = &mut *b;
             if !br.derived.is_null() {
                 sift_pg_pp_rel_op(
@@ -434,9 +450,9 @@ pub unsafe extern "C" fn sift_rs_projsort_rescan(node: *mut sift_abi::PgCustomSc
     unsafe {
         run_pg_ret(ptr::null_mut(), (), |err| {
             let b = sift_pg_ps_body(node.cast());
-            sort_end_scan(node.cast(), b, err);
+            sort_end_scan(b, err);
             if !has_err(err) {
-                sift_pg_ps_exec_op(11, node.cast(), b, ptr::null_mut(), 0, err);
+                let _ = leaf::custom_scan::cscan_rescan(node.cast(), err);
             }
         });
     }
@@ -461,15 +477,7 @@ pub unsafe extern "C" fn sift_rs_projsort_explain(
             } else {
                 (*br.spec).proj.as_ptr()
             };
-            let mut args = [es, pname.cast_mut().cast()];
-            sift_pg_ps_exec_op(
-                12,
-                node.cast(),
-                b,
-                args.as_mut_ptr().cast(),
-                ptr::addr_of!(st) as usize as u64,
-                err,
-            );
+            ps_explain(br, es, pname, &st, err);
         });
     }
 }

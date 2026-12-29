@@ -3,9 +3,9 @@ use super::{CAggCol, CAggDocCacheEntry, CAggMember, CAggScan, text_view_at};
 use crate::common::{err_failed, err_status, host_alloc_in, host_realloc_ptr};
 use crate::scan::batch::dict_code_rust;
 use crate::scan::fill::pg_scan::{
-    CF2ScanRelMeta, mcxt_switch, pg_exec_simple, sift_f2e_pg_varlena_bytes,
-    sift_pg_mem_fetch_jsonb, sift_pg_mem_init_info, sift_pg_mem_jb_op, sift_pg_scan_exec_op,
-    sift_pg_scan_rel_meta, sift_pg_sf_json_op, sift_pg_sf_stat_op,
+    CF2ScanRelMeta, mcxt_switch, sift_f2e_pg_varlena_bytes, sift_pg_mem_fetch_jsonb,
+    sift_pg_mem_init_info, sift_pg_mem_jb_op, sift_pg_scan_rel_meta, sift_pg_sf_json_op,
+    sift_pg_sf_stat_op,
 };
 use crate::source::pred::CColView;
 use core::ffi::{CStr, c_char, c_int, c_void};
@@ -23,6 +23,7 @@ use sift_pg_agg_exec::compat::execution_kernels::agg_abi::CSiftAggScanStats;
 use sift_pg_agg_exec::expr_str::CSiftAggCol;
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftStrView};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_f2_storage::storage::leaf;
 const SIFT_EL_MAP_DICT_RESOLUTIONS: c_int = 4;
 const SIFT_EL_PARENT_DETOASTS: c_int = 6;
 const SIFT_EL_DOC_REREADS: c_int = 7;
@@ -165,7 +166,7 @@ pub(crate) unsafe fn member_new_impl(
 pub(crate) unsafe fn member_end_impl(s: *mut CAggScan, err: &mut SiftErrBuf) {
     unsafe {
         if !(*s).reread.heap.is_null() {
-            pg_exec_simple(2, ptr::addr_of_mut!((*s).reread).cast(), err);
+            leaf::preaggregate::agg_vet_end(ptr::addr_of_mut!((*s).reread).cast(), err);
         }
     }
 }
@@ -297,14 +298,11 @@ unsafe fn row_doc(s: &mut CAggScan, c: &CAggCol, tid: u64, err: *mut SiftErrBuf)
     unsafe {
         if s.reread.heap.is_null() {
             let old = mcxt_switch(s.cx);
-            sift_pg_scan_exec_op(
-                1,
+            leaf::custom_scan::agg_vet_begin(
                 ptr::addr_of_mut!(s.reread).cast(),
                 s.rows_rel.cast(),
                 s.rows_snap.cast(),
                 s.stats.cast(),
-                ptr::null_mut(),
-                0,
                 &mut *err,
             );
             mcxt_switch(old);

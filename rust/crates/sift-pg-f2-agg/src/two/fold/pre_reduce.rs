@@ -236,11 +236,7 @@ unsafe fn build_pre_reduce_plan(
                         &mut agg_op[j],
                         &mut agg_nan[j],
                     );
-                    if is_gen
-                        || ext
-                        || agg_op[j] == TWO_AGGA_SUM_F64_ROW
-                        || (exact_float && ovf)
-                    {
+                    if is_gen || ext || agg_op[j] == TWO_AGGA_SUM_F64_ROW || (exact_float && ovf) {
                         can = false;
                         break;
                     }

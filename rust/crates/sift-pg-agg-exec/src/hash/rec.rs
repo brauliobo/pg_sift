@@ -74,28 +74,30 @@ unsafe fn build_state(
             8,
         );
         rec_buf_reserve(b, len)?;
-        ptr::write_bytes(b.p, 0, len);
-        ptr::copy_nonoverlapping((len as u32).to_ne_bytes().as_ptr(), b.p, 4);
-        ptr::copy_nonoverlapping(REC_STATE.to_ne_bytes().as_ptr(), b.p.add(4), 4);
-        ptr::copy_nonoverlapping(
-            s.cast::<u8>(),
-            b.p.add(REC_HDR_SIZE),
-            size_of::<CSiftAggSlot64>(),
-        );
+        let buf = sift_pg_base::guard::opt_slice_mut(b.p, len);
+        buf.fill(0);
+        let mut cur = crate::common::ByteCursor::new(buf);
+        cur.put_u32(len as u32);
+        cur.put_u32(REC_STATE);
+        cur.put_pod(sr);
         if ht.key_is_wide {
-            let klen64 = u64::from(klen);
-            ptr::copy_nonoverlapping(klen64.to_ne_bytes().as_ptr(), b.p.add(REC_HDR_SIZE + 8), 8);
+            buf[REC_HDR_SIZE + 8..REC_HDR_SIZE + 16]
+                .copy_from_slice(&u64::from(klen).to_ne_bytes());
         }
-        let mut at = b.p.add(REC_STATE_FIXED);
+        let mut at = REC_STATE_FIXED;
         if ht.ext_stride != 0 {
-            ptr::copy_nonoverlapping(ht_ext_ptr(ht, s), at, ht.ext_stride as usize);
+            let stride = ht.ext_stride as usize;
+            buf[at..at + stride]
+                .copy_from_slice(sift_pg_base::guard::opt_slice(ht_ext_ptr(ht, s), stride));
             if sh.ext_dist_off != SIFT_HT_NO_EXT {
-                ptr::write_bytes(at.add(sh.ext_dist_off as usize), 0, size_of::<*mut u8>());
+                let off = at + sh.ext_dist_off as usize;
+                buf[off..off + size_of::<*mut u8>()].fill(0);
             }
-            at = at.add(ht.ext_stride as usize);
+            at += stride;
         }
         if klen > 0 && !kb.is_null() {
-            ptr::copy_nonoverlapping(kb, at, klen as usize);
+            buf[at..at + klen as usize]
+                .copy_from_slice(sift_pg_base::guard::opt_slice(kb, klen as usize));
         }
         Ok(len as u32)
     }

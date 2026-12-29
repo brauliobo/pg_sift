@@ -273,6 +273,84 @@ pub unsafe fn vec_is_valid(v: &CSiftVec, r: usize) -> bool {
     }
 }
 #[inline]
+pub unsafe fn vec_is_nan(v: &CSiftVec, r: usize) -> bool {
+    !v.nan.is_null() && ((unsafe { *v.nan.add(r >> 6) } >> (r & 63)) & 1) != 0
+}
+#[inline]
+pub fn batch_sel_all(n: u16) -> crate::abi::vec::CSiftBatchSel {
+    let mut bs = crate::abi::vec::CSiftBatchSel {
+        mask: [0u64; 32],
+        n_raw: n,
+        n_active: n,
+        all_active: true,
+        has_sel: false,
+        sel: [0u16; sift_vec::VEC_LEN + 8],
+    };
+    let full = (n as usize) >> 6;
+    bs.mask[..full].fill(u64::MAX);
+    let rem = (n as usize) & 63;
+    if rem != 0 {
+        bs.mask[full] = (1u64 << rem) - 1;
+    }
+    bs
+}
+#[inline(always)]
+pub fn iter_bits(mut word: u64) -> impl Iterator<Item = usize> {
+    core::iter::from_fn(move || {
+        if word == 0 {
+            return None;
+        }
+        let bit = word.trailing_zeros() as usize;
+        word &= word - 1;
+        Some(bit)
+    })
+}
+#[derive(Debug)]
+pub struct ByteCursor<'a> {
+    buf: &'a mut [u8],
+    pos: usize,
+}
+impl<'a> ByteCursor<'a> {
+    #[inline]
+    pub fn new(buf: &'a mut [u8]) -> Self {
+        Self { buf, pos: 0 }
+    }
+    #[inline]
+    pub fn put_bytes(&mut self, src: &[u8]) {
+        let end = self.pos + src.len();
+        self.buf[self.pos..end].copy_from_slice(src);
+        self.pos = end;
+    }
+    #[inline]
+    pub fn put_u32(&mut self, v: u32) {
+        self.put_bytes(&v.to_ne_bytes());
+    }
+    #[inline]
+    pub fn put_u64(&mut self, v: u64) {
+        self.put_bytes(&v.to_ne_bytes());
+    }
+    #[inline]
+    pub fn put_zero(&mut self, n: usize) {
+        let end = self.pos + n;
+        self.buf[self.pos..end].fill(0);
+        self.pos = end;
+    }
+    #[inline]
+    pub unsafe fn put_pod<T: Copy>(&mut self, v: &T) {
+        let bytes = unsafe {
+            opt_slice(
+                core::ptr::from_ref(v).cast::<u8>(),
+                core::mem::size_of::<T>(),
+            )
+        };
+        self.put_bytes(bytes);
+    }
+    #[inline]
+    pub fn pos(&self) -> usize {
+        self.pos
+    }
+}
+#[inline]
 pub unsafe fn spec_calls(spec: &CSiftAggSpec) -> &[CSiftAggCall] {
     unsafe { opt_slice(spec.agg, spec.naggs.max(0) as usize) }
 }

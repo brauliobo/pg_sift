@@ -6,7 +6,7 @@ use super::{
 };
 use crate::common::{err_failed, err_status};
 use crate::scan::fill::pg_scan::{
-    sift_host_pg_mcxt_reset, sift_pg_sf_batch_op, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
+    sift_host_pg_mcxt_reset, sift_pg_sf_quals_read, sift_pg_sf_stat_op,
 };
 use crate::scan::fill::scan::filter::{cut_equi_filter_impl, pipe_raise_row_impl};
 use crate::source::pred::CColView;
@@ -22,18 +22,12 @@ use sift_f2_agg::scan::fill_vec::{mask_andnot_popcount, popcount_mask_rows};
 use sift_pg_agg_exec::filter_eval::{sift_clause_pred_reach, sift_clause_union_rows};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_WORDS;
 #[inline]
 unsafe fn bq_filter_batch(bq: *mut core::ffi::c_void, s: *mut CAggScan, err: *mut SiftErrBuf) {
     unsafe {
-        let _ = sift_pg_sf_batch_op(
-            0,
-            bq,
-            ptr::addr_of_mut!((*s).bs).cast(),
-            ptr::null(),
-            0,
-            &mut *err,
-        );
+        let _ = leaf::preaggregate::agg_bq_filter(bq, ptr::addr_of_mut!((*s).bs).cast(), &mut *err);
     }
 }
 unsafe fn fill_stage_cols(
@@ -323,12 +317,9 @@ pub(crate) unsafe fn fold_prepare_impl(
             for f in 0..(spec.nfcols.max(0) as usize) {
                 let drv = spec.fcol[f].derive;
                 if drv > 0 {
-                    let _ = sift_pg_sf_batch_op(
-                        1,
+                    let _ = leaf::preaggregate::agg_derived_eval(
                         (*s).derived.add((drv - 1) as usize).cast(),
                         ptr::addr_of_mut!((*s).bs).cast(),
-                        ptr::null(),
-                        0,
                         &mut *err,
                     );
                     return_on_error!(err, false);
@@ -494,12 +485,9 @@ pub(crate) unsafe fn refuse_nans_impl(s: *const CAggScan, err: *mut SiftErrBuf) 
                 && !c.nan_ok
                 && !col_is_elided(c.non_filter_use, c.fclause_reads, sr.batch_filter_all_true)
             {
-                let _ = sift_pg_sf_batch_op(
-                    2,
+                let _ = leaf::preaggregate::agg_refuse_nan(
                     ptr::addr_of!(c.vec).cast_mut().cast(),
                     ptr::addr_of!(sr.bs).cast_mut().cast(),
-                    ptr::null(),
-                    0,
                     &mut *err,
                 );
                 return_on_error!(err);

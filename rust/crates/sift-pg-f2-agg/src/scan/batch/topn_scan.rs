@@ -6,8 +6,7 @@ use super::topn::{
 };
 use crate::common::{err_failed, err_status, host_alloc_in};
 use crate::scan::fill::pg_scan::{
-    mcxt_switch, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_topn_op,
-    sift_pg_topn_phase_and_cap,
+    mcxt_switch, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset, sift_pg_topn_phase_and_cap,
 };
 use crate::source::table_arms::{
     f2agg_part_why, sift_r3_rs_f2agg_end, sift_r3_rs_f2agg_fetch, sift_r3_rs_f2agg_granule_begin,
@@ -29,6 +28,7 @@ use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
 use sift_pg_f2_storage::storage::abi::consts::SIFT_POINT_ROWS_MAX;
+use sift_pg_f2_storage::storage::leaf;
 use sift_vec::VEC_LEN;
 const TOPN_PROGRESS_INTERVAL: u32 = 4096;
 /// C-ABI mirror of `F2AggGranState` (`src/col/f2/agg/ffi.h`, 224 bytes).
@@ -85,7 +85,12 @@ pub(super) unsafe extern "C" fn top_expand_cb(
                     eb,
                 );
                 if !err_failed(eb) {
-                    let _ = sift_pg_topn_op(0, t, ptr::addr_of!(TOP_OPS).cast(), src, 0, eb);
+                    let _ = leaf::preaggregate::tourn_run(
+                        t,
+                        ptr::addr_of!(TOP_OPS).cast_mut().cast(),
+                        src,
+                        eb,
+                    );
                 }
             } else {
                 (*stats).unsorted_granules += u64::from(ng);
@@ -97,7 +102,12 @@ pub(super) unsafe extern "C" fn top_expand_cb(
                         sift_pg_base::try_status!(err_status(eb));
                         g += 1;
                     }
-                    let _ = sift_pg_topn_op(0, t, ptr::addr_of!(TOP_OPS).cast(), src, 0, eb);
+                    let _ = leaf::preaggregate::tourn_run(
+                        t,
+                        ptr::addr_of!(TOP_OPS).cast_mut().cast(),
+                        src,
+                        eb,
+                    );
                     sift_pg_base::try_status!(err_status(eb));
                 }
             }
@@ -268,12 +278,11 @@ unsafe fn offer_rows(
                         };
                     }
                 }
-                let _ = sift_pg_topn_op(
-                    6,
+                let mut offered = false;
+                let _ = leaf::preaggregate::tourn_offer(
                     t,
-                    ptr::addr_of!(row).cast(),
-                    ptr::null_mut(),
-                    0,
+                    ptr::addr_of!(row).cast_mut().cast(),
+                    &mut offered,
                     &mut *err,
                 );
                 return_on_error!(err);

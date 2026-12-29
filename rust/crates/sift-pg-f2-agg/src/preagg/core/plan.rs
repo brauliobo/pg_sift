@@ -10,7 +10,7 @@ use super::host::{
     has_err, pg_env, pg_ix_info, pg_list_append_ptr, pg_list_len, pg_list_nth, pg_mcxt_switch,
     pg_plan_rel_info, pg_pred_implied, pg_rel_info, refuse_preagg_cand, run_pg_ret,
     sift_agg_preagg_star_ok, sift_agg_two_filter_dims_ok, sift_f2agg_mcxt_create,
-    sift_host_current_mcxt, sift_pg_pp_plan_op, sift_pg_pp_rel_op, sift_pg_pp_rel_schema,
+    sift_host_current_mcxt, sift_pg_pp_rel_op, sift_pg_pp_rel_schema,
     sift_preagg_plan_is_month_only, spec_range_days_inner, veto_append,
 };
 use super::plan_lookup::{
@@ -56,19 +56,15 @@ pub unsafe extern "C" fn sift_agg_preagg_base_scan_rows(
         run_pg_ret(ptr::null_mut(), 0.0, |err| {
             let (sr, mut prune) = (&*spec, 1.0f64);
             if sr.is_table {
-                let mut br = baserel;
-                sift_pg_pp_plan_op(
-                    5,
-                    root,
+                let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::AggTablePrune::new(
+                    baserel,
+                    root.cast(),
                     rel.cast(),
-                    ptr::addr_of_mut!(br).cast(),
-                    ptr::null_mut(),
-                    ptr::addr_of_mut!(prune).cast(),
-                    0.0,
-                    0.0,
-                    err,
                 );
-                return_on_error!(err, 0.0);
+                if a.call(err) != sift_abi::SiftStatus::Ok {
+                    return 0.0;
+                }
+                prune = a.cost0;
             }
             let ri = pg_plan_rel_info(root.cast(), rel.cast(), err);
             return_on_error!(err, 0.0);
@@ -167,13 +163,9 @@ unsafe fn price_plan_cand(
     err: &mut SiftErrBuf,
 ) {
     unsafe {
-        sift_pg_pp_plan_op(
-            3,
-            ptr::null_mut(),
+        let _ = sift_pg_f2_storage::storage::leaf::preaggregate::agg_arm_candidate_priced(
             ptr::null_mut(),
             ptr::from_ref(cand).cast_mut().cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
             cand_cost,
             normal,
             err,
@@ -750,17 +742,18 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
                 sift_host_pg_mcxt_delete(scratch, &mut de);
             }
             if !has_err(err) && elem_unnest && !env.agg_force {
-                let args = [heap, base, spec.cast(), indexes];
-                let mut m_oid = 0u32;
-                sift_pg_pp_plan_op(
-                    7,
-                    root,
+                let (mut cs, mut m_oid) = (0.0f64, 0u32);
+                let _ = crate::leaf::ops::granule_filter::sift_rs_map_month_day_pair(
+                    root.cast(),
                     rel.cast(),
-                    args.as_ptr().cast_mut().cast(),
-                    ptr::addr_of_mut!(sr.derived_list_veto).cast(),
-                    ptr::addr_of_mut!(m_oid).cast(),
+                    heap.cast(),
+                    base.cast(),
+                    spec.cast(),
+                    indexes.cast(),
                     rows,
-                    0.0,
+                    ptr::addr_of_mut!(sr.derived_list_veto).cast(),
+                    &mut cs,
+                    &mut m_oid,
                     err,
                 );
                 if !has_err(err) && m_oid != 0 && sr.derived_preagg == 0 {
@@ -799,22 +792,10 @@ pub unsafe extern "C" fn sift_agg_preagg_choose(
         })
     }
 }
-unsafe fn plan_op_note_oid(
-    root: *mut sift_abi::HostPlannerInfo,
-    mut oid_v: u32,
-    err: *mut SiftErrBuf,
-) {
-    unsafe {
-        sift_pg_pp_plan_op(
-            2,
-            root,
-            ptr::null_mut(),
-            ptr::addr_of_mut!(oid_v).cast(),
-            ptr::null_mut(),
-            ptr::null_mut(),
-            0.0,
-            0.0,
-            err,
-        );
-    }
+unsafe fn plan_op_note_oid(root: *mut sift_abi::HostPlannerInfo, oid_v: u32, err: &mut SiftErrBuf) {
+    let mut a = sift_pg_f2_storage::storage::leaf::preaggregate::ListAppendUniqueOid::new(
+        oid_v,
+        root.cast(),
+    );
+    unsafe { a.call(err) };
 }
