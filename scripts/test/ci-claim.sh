@@ -142,6 +142,21 @@ out=$("$BASH" -c '
 	echo "$a/$c1 $b/$c2 $c/$c3 $d/$(cat "$BASE/claim.cursor")"
 	rm -rf "$BASE"' _ "$REPO" 2>&1)
 [[ $out == 'small/0 big/1 tiny/3 1/3' ]] || fail "claim.cursor skipped or mis-advanced: $out"
+# J_WAIT defers jobs whose background prep has not finished while backfilling ready jobs, then admits them once prep/<dep>.done records 0 (and skips on non-zero)
+out=$("$BASH" -c '
+	set -uo pipefail
+	eval "$(sed -n "/^claim() {/, \$p" "$1/scripts/ci/claim.sh")"
+	BASE=$(mktemp -d "$TMP/base.XXXXXX"); mkdir -p "$BASE/claims" "$BASE/running" "$BASE/prep"; LANE=lane1
+	J_ID=(wait_ok ready wait_bad); declare -A EST_MB=() J_AFTER=() J_WAIT=([wait_ok]=dep1 [wait_bad]=dep2); BUDGET_MB=1000 JOB_MB=40
+	claim && a=$CLAIMED || a=$?
+	claim && b=$CLAIMED || b=$?
+	echo 0 >"$BASE/prep/dep1.done"
+	echo 1 >"$BASE/prep/dep2.done"
+	claim && c=$CLAIMED || c=$?
+	claim && d=$CLAIMED || d=$?
+	echo "$a $b $c $d"
+	rm -rf "$BASE"' _ "$REPO" 2>&1)
+[[ $out == 'ready 2 wait_ok 1' ]] || fail "J_WAIT did not defer/admit/skip as expected: $out"
 # scale_scratch_budget scales local multi-lane runs up to 70% of free space, leaves hosted CI and explicit overrides untouched
 out=$("$BASH" -c '
 	set -uo pipefail

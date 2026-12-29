@@ -27,7 +27,7 @@
 # plan gates (scripts/run/plangate.sh --rows 250000) and the exhaustive fault matrix (SIFT_CI_JOBS=fault/matrix) are run by hand.
 #
 # The suites are cut into jobs (a regression test, a TAP file, a differential test...) that a pool of lanes takes from one
-# queue, longest first: SIFT_LANES lanes (default: the cores, at most 8), each with its own cluster (started when its first
+# queue, longest first: SIFT_LANES lanes (default: the cores, at most 16), each with its own cluster (started when its first
 # job needs one) and one shared install, at nice 19. A lane starts a job when the scratch estimated for the jobs running (EST_MB,
 # JOB_MB) plus its own fits CI_BUDGET_MB (1800; the first job always runs), so the run stays under 3 GB
 # however many lanes there are. The scratch directory is $SIFT_CI_TMP (default /dev/shm/sift-ci-<pid> on local Linux with >= 4 GiB free tmpfs, else $TMPDIR/sift-ci-<pid>, /tmp when unset and on macOS), removed

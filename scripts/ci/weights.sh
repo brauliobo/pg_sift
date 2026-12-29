@@ -43,6 +43,8 @@ regress_part_secs() {
 }
 REGRESS_BATCH_OVERHEAD=2   # the seconds a batch spends outside its tests: the database, the leak and leftover checks (scripts/pgtest.sh regress)
 declare -A W_PLAN=()   # weights set by the plan, including regression batches packed from measured test times
+# Locally (no staged prebuilt root), tools-build and isa-baseline compile/scan instead of checking a prebuilt stamp: schedule them early so they do not form a single-lane tail.
+if [[ -z ${SIFT_PREBUILT_ROOT:-} ]]; then W_PLAN[tools-build]=35 W_PLAN[isa-baseline]=8; fi
 # batch_weight LOAD: sets BATCH_W to LOAD (one decimal, regress_pack) plus the overhead, rounded half up; no fork for each of the 50 batches of a plan
 batch_weight() { BATCH_W=$(( ${1%.*} + REGRESS_BATCH_OVERHEAD + (${1#*.} >= 5) )); }
 # batch_weights: W_PLAN of the batches of the plan with no filter (the regression tests that are no job of their own), for the checks that weigh a plan they did not make

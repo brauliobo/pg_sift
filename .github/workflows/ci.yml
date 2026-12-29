@@ -512,7 +512,7 @@ jobs:
       SIFT_CI_NO_HARNESS: 1
       SIFT_CI_STATS: 1
       SIFT_FORMAT: ${{ matrix.format }}
-      CI_BUDGET_MB: 3600
+      CI_BUDGET_MB: 4200
       CI_MAX_MB: 5120
     steps:
       - uses: actions/checkout@v6

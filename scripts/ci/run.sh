@@ -21,53 +21,57 @@ build_step() {
 }
 build_step build env ${PREBUILT:+SIFT_PREBUILT_ROOT="$PREBUILT"} "$S/pgtest.sh" install
 wait "$init_shell" && wait "$init_perl" || { failed=1; exit 1; }
-# Run smoke, simd-level, and any flavor/upgrade pre-builds in parallel before the pool starts so TAP wall budgets cover only the tests.
+# Run smoke, simd-level, and any flavor/upgrade pre-builds in the background alongside the pool; only jobs whose J_WAIT dependency is still building wait in claim_locked.
+mkdir -p "$BASE/prep"
 prep_pids=() prep_names=()
+declare -A J_WAIT=()
 need_upgrade_build=0 need_release_build=0
 prep_bg() {
-	local name=$1
-	shift
-	step "$name" "$name" "$@" &
+	local name=$1 cleanup_cmd=$2
+	shift 2
+	(
+		rc=0
+		step "$name" "$name" "$@" || rc=$?
+		[[ -z $cleanup_cmd ]] || eval "$cleanup_cmd"
+		printf '%s\n' "$rc" >"$BASE/prep/$name.tmp" && mv -f "$BASE/prep/$name.tmp" "$BASE/prep/$name.done"
+		exit "$rc"
+	) &
 	prep_pids+=($!)
 	prep_names+=("$name")
 }
 if (( SHARD == 1 )) && [[ -z ${PREBUILT:-} || ($FORMAT == 2 && -z ${SIFT_CI_ASSERT:-}) ]] && [[ " ${J_ID[*]-} " =~ " "(installcheck-|regress-batch|release-library-regress) ]]; then
-	prep_bg smoke env SIFT_FORMAT=2 "$S/pgtest.sh" smoke
+	smoke_port=$(( BASE_PORT > 1034 ? BASE_PORT - 10 : BASE_PORT ))
+	mkdir -p "$BASE/smoke"
+	prep_bg smoke '' env SIFT_FORMAT=2 SIFT_TMP="$BASE/smoke" SIFT_PORT="$smoke_port" "$S/pgtest.sh" smoke
 fi
 { step simd-level simd-level "$S/build/simd-level.sh" || cat "$LOG/simd-level.log"; } & simd_pid=$!
 if (( PG_MAJOR >= 18 )); then
 	declare -A uses_sb=()
+	sb_needed=0
 	while IFS= read -r f; do uses_sb[$f]=1; done < <(code_files 'scaling-gate\.sh')
 	for id in ${J_ID[@]+"${J_ID[@]}"}; do
 		[[ $id == tap-shell-* ]] && tap_uses "$id" uses_sb || continue
-		mkdir -p "$BASE/sb-flavour"
-		prep_bg sb-flavour env SIFT_TMP="$BASE/sb-flavour" "$S/run/scaling-gate.sh" build
-		break
+		J_WAIT[$id]=sb-flavour
+		sb_needed=1
 	done
+	if (( sb_needed )); then
+		mkdir -p "$BASE/sb-flavour"
+		prep_bg sb-flavour 'rm -rf "$BASE/sb-flavour"' env SIFT_TMP="$BASE/sb-flavour" "$S/run/scaling-gate.sh" build
+	fi
 	if [[ " ${J_ID[*]-} " == *" tap-shell-col/f2/pg_upgrade "* && -z ${SIFT_PREBUILT_OLD_ROOT:-} ]]; then
 		need_upgrade_build=1
 		mkdir -p "$BASE/upgrade-build"
-		prep_bg upgrade-build env SIFT_REPO="$REPO" SIFT_TMP="$BASE/upgrade-build" "$REPO/test/t/col/f2/pg_upgrade.sh" --build-old "$BASE/oldroot"
+		prep_bg upgrade-build 'rm -rf "$BASE/upgrade-build"' env SIFT_REPO="$REPO" SIFT_TMP="$BASE/upgrade-build" "$REPO/test/t/col/f2/pg_upgrade.sh" --build-old "$BASE/oldroot"
+		export SIFT_PREBUILT_OLD_ROOT=$BASE/oldroot
+		J_WAIT[tap-shell-col/f2/pg_upgrade]=upgrade-build
+		[[ ! -v 'J_SUITE[tap-shell-compat/pg_upgrade/basic]' ]] || J_WAIT[tap-shell-compat/pg_upgrade/basic]=upgrade-build
 	fi
 	if [[ " ${J_ID[*]-} " == *" release-library-regress "* && -z ${SIFT_PREBUILT_RELEASE:-} ]]; then
 		need_release_build=1
-		prep_bg release-build env -u SIFT_BUILD_DIR SIFT_TMP="$BASE/release" SIFT_STAGE=1 "$S/release/library.sh" --build
+		prep_bg release-build 'rm -rf "$BASE/release/src" "$BASE/release/run/build"' env -u SIFT_BUILD_DIR SIFT_TMP="$BASE/release" SIFT_STAGE=1 "$S/release/library.sh" --build
+		export SIFT_PREBUILT_RELEASE=$BASE/release/run/root
+		J_WAIT[release-library-regress]=release-build
 	fi
-fi
-prep_bad=0
-for i in "${!prep_pids[@]}"; do
-	if ! wait "${prep_pids[i]}"; then
-		cat "$LOG/${prep_names[i]}.log"
-		prep_bad=1
-	fi
-done
-wait "$simd_pid" || true
-rm -rf "$BASE/sb-flavour" "$BASE/upgrade-build"
-(( prep_bad == 0 )) || { failed=1; exit 1; }
-if (( need_upgrade_build )); then export SIFT_PREBUILT_OLD_ROOT=$BASE/oldroot; fi
-if (( need_release_build )); then
-	export SIFT_PREBUILT_RELEASE=$BASE/release/run/root
-	rm -rf "$BASE/release/src" "$BASE/release/run/build"
 fi
 
 pool_lanes
@@ -77,6 +81,14 @@ for (( n = 1; n <= LANES; n++ )); do
 	pids+=($!)
 done
 wait ${pids[@]+"${pids[@]}"} ${lint:-} ${spantest:-}
+PREP_FAILED=
+for i in "${!prep_pids[@]}"; do
+	if ! wait "${prep_pids[i]}"; then
+		cat "$LOG/${prep_names[i]}.log"
+		PREP_FAILED=1
+	fi
+done
+wait "$simd_pid" || true
 # exclusive jobs run after the lane clusters have stopped
 for id in ${J_ID[@]+"${J_ID[@]}"}; do [[ -v J_AFTER[$id] ]] || continue; if run_job "$id"; then tidy "$id"; else shed "$id"; fi; done
 step leakcheck leakcheck "$S/mem/leakcheck.sh" scan "$BASE"

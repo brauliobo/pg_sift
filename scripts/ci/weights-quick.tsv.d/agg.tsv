@@ -19,4 +19,4 @@ installcheck-agg/parallel_2stage_robust	1	1	1	1
 installcheck-agg/parent_child	1	1	1	1
 tap-agg/connect_dim_cache	1	1	1	1
 tap-shell-agg/f21_spill_cancel_parity	1	1	1	1
-tap-shell-agg/par_sorts	1	1	1	1
+tap-shell-agg/par_sorts	15	15	15	15

@@ -42,6 +42,7 @@ echo
 green=$'\e[32m' red=$'\e[31m' off=$'\e[0m'
 [[ -t 1 ]] || green= red= off=
 failed=0
+[[ -z ${PREP_FAILED:-} ]] || failed=1
 failed_logs=()
 [[ ! -e $LOG/cap_exceeded ]] || { failed=1; echo "$red$(cat "$LOG/cap_exceeded"): every server of the run was stopped, the jobs that were running failed on that and the others did not start$off"; }
 # the suites in the order of the report (a suite not listed follows the others)

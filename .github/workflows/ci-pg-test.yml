@@ -65,7 +65,7 @@ jobs:
       CCACHE_COMPILERCHECK: content
       CCACHE_MAXSIZE: 500M
       # the scratch the running jobs may need together and the cap of the run (scripts/ci/config.sh): a hosted runner has 16 GB of RAM and 7.8 GB of /dev/shm, the jobs of a lane peak at 2.4 GB
-      CI_BUDGET_MB: 3600
+      CI_BUDGET_MB: 4200
       CI_MAX_MB: 5120
     steps:
       # a shallow checkout; the history of the tags comes below, for the shards that build an older release

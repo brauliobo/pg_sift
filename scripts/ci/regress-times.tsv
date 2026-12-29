@@ -1923,3 +1923,17 @@ table/wide_rows	1.42
 table/workers	0.12
 table/writepath	1.50
 table/zone_prune	4.50
+agg/par/table_cddir_epoch	6.70
+agg/par/twolevel_spill_budget	5.00
+agg/raising_ops_and_samples	5.20
+agg/raising_unnest_join_dims	8.00
+col/f2/build_stage_spill_files	5.30
+col/f2/derived_idle_tail_large_ledger_shrinks	19.40
+col/f2/f25_derived_epoch_tree_multipart	6.70
+col/f2/lineage_tail_shrink	5.70
+col/f2/maint_running_busy_state	6.40
+col/f2/maintain_post_snapshot_shrink	5.40
+col/f2/scope_cow_repack	7.20
+col/f2/scope_inc_refresh_runcut	14.60
+maint/plan_spilled_spool	6.70
+table/f2/rowlock_spill	8.00

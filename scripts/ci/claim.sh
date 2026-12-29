@@ -49,7 +49,8 @@ claim() {
 	return $rc
 }
 claim_locked() {
-	local id key est used=0 left=0 f v i cursor=0 next_cursor=-1 n=${#J_ID[@]}
+	local id key est used=0 left=0 f v i cursor=0 next_cursor=-1 n=${#J_ID[@]} has_wait=0 dep dep_rc
+	declare -p J_WAIT &>/dev/null && has_wait=1
 	# a lane removes its file from running/ without the lock, at any moment: a file that is gone (or empty) counts for nothing, and no error may leave this function with the lock held
 	for f in "$BASE"/running/*; do
 		v=0; { read -r v; } 2>/dev/null <"$f" || v=0
@@ -61,6 +62,16 @@ claim_locked() {
 		id=${J_ID[i]}
 		key=${id//\//__}
 		[[ ! -d $BASE/claims/$key && ! -v J_AFTER[$id] ]] || continue
+		if (( has_wait )) && [[ -v J_WAIT[$id] ]]; then
+			dep=${J_WAIT[$id]}
+			if [[ ! -f $BASE/prep/$dep.done ]]; then
+				(( next_cursor >= 0 )) || next_cursor=$i
+				left=1
+				continue
+			fi
+			dep_rc=1; { read -r dep_rc; } 2>/dev/null <"$BASE/prep/$dep.done" || dep_rc=1
+			[[ $dep_rc == 0 ]] || continue
+		fi
 		(( next_cursor >= 0 )) || next_cursor=$i
 		left=1
 		est=${EST_MB[$id]:-$JOB_MB}
