@@ -334,8 +334,8 @@ unsafe fn same_text(g: &CSiftAggGroup, ext: *const u8, j: i32) -> i32 {
             let b = ptr::read(b_ptr.cast::<SiftTextSlot>());
             if is_text_slot(call) && tx_external(&b) && b.v1 == a.v1 {
                 let n = a.v1 as usize;
-                let s1 = core::slice::from_raw_parts(b.v0 as usize as *const u8, n);
-                let s2 = core::slice::from_raw_parts(a.v0 as usize as *const u8, n);
+                let s1 = crate::guard::opt_slice(b.v0 as usize as *const u8, n);
+                let s2 = crate::guard::opt_slice(a.v0 as usize as *const u8, n);
                 if s1 == s2 {
                     return i as i32;
                 }

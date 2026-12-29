@@ -119,8 +119,8 @@ unsafe fn fill_row(w: &CSiftWindowExec, i: usize, row: *mut u8) {
         } else {
             0
         };
-        *row.cast::<u64>() = tag;
-        *row.add(8).cast::<u64>() = w.n_recv;
+        ptr::write_unaligned(row.cast::<u64>(), tag);
+        ptr::write_unaligned(row.add(8).cast::<u64>(), w.n_recv);
         let nfuncs = w.spec.n_funcs as usize;
         let flags = row.add(16).cast::<CSiftWinVal>().add(nfuncs).cast::<u8>();
         ptr::write_bytes(flags, 0, 2 * nfuncs);

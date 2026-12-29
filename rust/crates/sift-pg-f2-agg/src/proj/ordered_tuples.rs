@@ -19,10 +19,10 @@ use sift_abi::handles::{F2Scan, HeapTupleData, ScanKeyData};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_plan_cold::plan::quarantine::orch::sift_index_known_out;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::sys::pg_layout;
 use sift_pg_f2_storage::storage::abi::base::CColDef;
 use sift_pg_f2_storage::storage::abi::structs::{CSiftColSchema, CSiftPartDesc, CSiftPartSpec};
 use sift_pg_table::col_am::preds_core::CColKeys;
-use sift_pg_table::leaf::dispatch::pg_off;
 unsafe fn f2_sort_put_slot_row(
     s: *mut c_void,
     schema: *const CSiftColSchema,
@@ -234,29 +234,24 @@ pub unsafe fn sift_f2as_pg_ord_slab_seek(
 unsafe fn publish_tuple(
     scan: *mut sift_abi::HostF2Scan,
     slot: *mut *mut c_void,
-    field: usize,
+    off: usize,
     tuple: *mut c_void,
 ) {
     unsafe {
         *slot = tuple;
-        scan.byte_add(pg_off::get(field))
-            .cast::<*mut c_void>()
-            .write(tuple);
+        scan.byte_add(off).cast::<*mut c_void>().write(tuple);
     }
 }
 unsafe fn form_tuple(
     scan: *mut sift_abi::HostIndexScan,
     index_only: bool,
-    desc: usize,
+    desc_off: usize,
     vp: *const usize,
     np: *const bool,
     err: *mut SiftErrBuf,
 ) -> Option<*mut c_void> {
     unsafe {
-        let desc = scan
-            .byte_add(pg_off::get(desc))
-            .cast::<*mut c_void>()
-            .read();
+        let desc = scan.byte_add(desc_off).cast::<*mut c_void>().read();
         let mut fr = sift_pg_base::req!(expr::F2AsTupleForm; is_index: index_only, descriptor: desc.cast(), values: vp.cast_mut().cast(), nulls: np.cast_mut().cast());
         (sift_f2as_tuple_form(&mut fr, err) == SiftStatus::Ok).then(|| fr.tuple.cast())
     }
@@ -278,8 +273,9 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
     unsafe {
         let blk = (tid >> 16) as u32;
         let off = (tid & 0xffff) as u16;
-        let tid_off = pg_off::get(pg_off::ISCAN_HEAPTID);
-        let recheck_off = pg_off::get(pg_off::ISCAN_RECHECK);
+        let layout = pg_layout();
+        let tid_off = layout.iscan_heaptid;
+        let recheck_off = layout.iscan_recheck;
         scan.byte_add(tid_off)
             .cast::<[u16; 3]>()
             .write([(blk >> 16) as u16, blk as u16, off]);
@@ -316,13 +312,8 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
             if !prev.is_null() {
                 pfree(prev.cast());
             }
-            if let Some(it) = form_tuple(scan, true, pg_off::ISCAN_ITUPDESC, vp, np, err) {
-                publish_tuple(
-                    scan.cast(),
-                    &raw mut (*ordered).itup,
-                    pg_off::ISCAN_ITUP,
-                    it,
-                );
+            if let Some(it) = form_tuple(scan, true, layout.iscan_itupdesc, vp, np, err) {
+                publish_tuple(scan.cast(), &raw mut (*ordered).itup, layout.iscan_itup, it);
                 ptr::copy_nonoverlapping(scan.cast::<u8>().add(tid_off), it.cast::<u8>(), 6);
             }
         } else {
@@ -333,13 +324,8 @@ pub unsafe fn sift_f2as_pg_ord_form_tuple(
                 };
                 let _ = sift_f2as_tuple_free(&mut hr, err);
             }
-            if let Some(hit) = form_tuple(scan, false, pg_off::ISCAN_HITUPDESC, vp, np, err) {
-                publish_tuple(
-                    scan.cast(),
-                    &raw mut (*state).htup,
-                    pg_off::ISCAN_HITUP,
-                    hit,
-                );
+            if let Some(hit) = form_tuple(scan, false, layout.iscan_hitupdesc, vp, np, err) {
+                publish_tuple(scan.cast(), &raw mut (*state).htup, layout.iscan_hitup, hit);
             }
             if !from_slab {
                 let rowcx: *mut HostMemCtx = (*ordered).rowcx;
@@ -609,7 +595,7 @@ pub unsafe extern "C" fn sift_f2_returned_tuple(
             let mut fr = sift_pg_base::req!(
                 expr::F2AsTupleForm;
                 is_index: false,
-                descriptor: scan.byte_add(pg_off::get(pg_off::ISCAN_HITUPDESC))
+                descriptor: scan.byte_add(pg_layout().iscan_hitupdesc)
                     .cast::<*mut c_void>()
                     .read()
                     .cast(),

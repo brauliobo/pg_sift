@@ -312,13 +312,6 @@ SiftStatus sift_f2agg_unnest_qual(UnRun *run, uint64 tid, bool *found, bool *kep
 		}
 		*kept = !run->hqual || ExecQual(run->hqual, run->econtext);
 	); }
-SiftVec two_preagg_scratch_vec(SiftVecType t)
-{
-	return (SiftVec){.data = MemoryContextAllocAligned( CurrentMemoryContext, SIFT_VEC_LEN * Max(sizeof(SiftStrView), sizeof(int64)) + SIFT_VEC_PAD, SIFT_VEC_ALIGN, 0),
-					 .valid = palloc0((SIFT_VEC_WORDS + 1) * sizeof(uint64)),
-					 .dense = true,
-					 .type = t};
-}
 bool sift_agg_unnest_two_level(const SiftAggSpec *os, SiftAggGroup *og, const SiftTwoCellsPlan *pl,
 						  const SiftAggSpec *is, SiftAggGroup *ig, Relation h, Relation idx, ScanKey k, int nk,
 						  Snapshot sn, const struct SiftScopeRouter *rt, SiftAggScanStats *st,

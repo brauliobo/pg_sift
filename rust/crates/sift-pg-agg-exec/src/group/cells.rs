@@ -269,7 +269,11 @@ unsafe fn merge_rows_op(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         for k in 0..count {
-            let r = if is_dense { k } else { usize::from(*sel.add(k)) };
+            let r = if is_dense {
+                k
+            } else {
+                usize::from(*sel.add(k))
+            };
             if has_filter && ((*take.add(r >> 6) >> (r & 63)) & 1) == 0 {
                 continue;
             }
@@ -447,7 +451,9 @@ unsafe fn cells_merge_chunk(
                                     has_filter,
                                     take,
                                     acc_j,
-                                    |_k: usize, src: *const CAggAcc| merge_sum_int_acc(plain_dst, src)
+                                    |_k: usize, src: *const CAggAcc| merge_sum_int_acc(
+                                        plain_dst, src
+                                    )
                                 );
                             } else {
                                 for_each_row!(
@@ -478,9 +484,8 @@ unsafe fn cells_merge_chunk(
                                     take,
                                     acc_j,
                                     |k: usize, src: *const CAggAcc| {
-                                        let dst = &mut *(*ext_ptrs.add(k))
-                                            .add(agg_off)
-                                            .cast::<Acc>();
+                                        let dst =
+                                            &mut *(*ext_ptrs.add(k)).add(agg_off).cast::<Acc>();
                                         fsum_combine(dst, &*src.cast::<Acc>(), nmask);
                                     }
                                 );
@@ -781,7 +786,7 @@ pub unsafe fn sift_rs_cells_update_with_dist(
     }: SiftRsCellsUpdateWithDistArgs,
 ) -> SiftStatus {
     unsafe {
-        let dist_aggs = core::slice::from_raw_parts(dist_aggs_ptr, ndist_aggs.max(0) as usize);
+        let dist_aggs = crate::guard::opt_slice(dist_aggs_ptr, ndist_aggs.max(0) as usize);
         cells_update_inner(CellsUpdateInnerArgs {
             g,
             bs: bs_in,

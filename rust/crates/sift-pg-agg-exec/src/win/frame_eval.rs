@@ -329,8 +329,8 @@ pub unsafe fn sift_rs_win_frame_next(
         let rcx = if fb.spilled { fb.emit_cx } else { fb.part_cx };
         load_row(fb, r, cur, rcx)?;
         let g = frame_row_peer_grp(cur);
-        *out_row.cast::<u64>() = frame_row_tag(cur);
-        *out_row.add(8).cast::<u64>() = r;
+        ptr::write_unaligned(out_row.cast::<u64>(), frame_row_tag(cur));
+        ptr::write_unaligned(out_row.add(8).cast::<u64>(), r);
         let nf = fb.spec.n_funcs as usize;
         let out_res = out_row.add(16).cast::<CSiftWinVal>();
         let flags = out_res.add(nf).cast::<bool>();

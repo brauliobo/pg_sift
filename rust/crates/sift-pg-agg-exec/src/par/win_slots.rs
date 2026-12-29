@@ -102,8 +102,8 @@ pub unsafe fn sift_rs_par_win_starts_part(
         let st = &*p;
         (
             st,
-            slice::from_raw_parts(part_vals, st.ring.n_part),
-            slice::from_raw_parts(part_nulls, st.ring.n_part),
+            crate::guard::opt_slice(part_vals, st.ring.n_part),
+            crate::guard::opt_slice(part_nulls, st.ring.n_part),
         )
     };
     st.ring.starts_partition(pv, pn)
@@ -119,8 +119,8 @@ pub unsafe fn sift_rs_par_win_start_part(
         let np = st.ring.n_part;
         (
             st,
-            slice::from_raw_parts(part_vals, np),
-            slice::from_raw_parts(part_nulls, np),
+            crate::guard::opt_slice(part_vals, np),
+            crate::guard::opt_slice(part_nulls, np),
         )
     };
     st.ring.slots[slot_idx as usize].start_partition();

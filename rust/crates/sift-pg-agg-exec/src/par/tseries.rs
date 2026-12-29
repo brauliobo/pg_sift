@@ -231,9 +231,9 @@ pub unsafe extern "C" fn sift_tseries_batch(
                 let mut sum_out: [&mut [u64]; 64] = core::array::from_fn(|_| &mut [][..]);
                 for m in 0..nsum {
                     let sc = &*col.add(shape.sum_at[m] as usize);
-                    sum_vals[m] = slice::from_raw_parts(sc.v, n_usize);
+                    sum_vals[m] = crate::guard::opt_slice(sc.v, n_usize);
                     sum_nulls[m] = col_isnull_slice(sc, n_usize);
-                    sum_out[m] = slice::from_raw_parts_mut(sum[m], nact_usize);
+                    sum_out[m] = crate::guard::opt_slice_mut(sum[m], nact_usize);
                 }
                 let mut key_vals = [&[][..]; 32];
                 let mut key_nulls = [&[][..]; 32];

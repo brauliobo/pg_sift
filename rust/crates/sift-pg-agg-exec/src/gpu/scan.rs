@@ -303,11 +303,11 @@ unsafe fn stream_emit_trampoline(
                 first_rec,
             }
         } else if part == RES_PART_CAND {
-            let words = slice::from_raw_parts(data.cast::<i64>(), (nrec as usize) * 2);
+            let words = crate::guard::opt_slice(data.cast::<i64>(), (nrec as usize) * 2);
             GpuChunkData::Cand { words, ncand: nrec }
         } else if part == RES_PART_ACC {
             let nw = (nrec as usize) * (rec_words as usize);
-            let words = slice::from_raw_parts(data.cast::<i64>(), nw);
+            let words = crate::guard::opt_slice(data.cast::<i64>(), nw);
             GpuChunkData::Acc {
                 words,
                 ngroups: nrec,

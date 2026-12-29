@@ -229,7 +229,7 @@ unsafe extern "C" fn text_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
         let p = &mut *arg.cast::<P2>();
         let src_vals = &(*p.src).vals;
         let words = (len as usize) / size_of::<u64>();
-        let vals = slice::from_raw_parts(data.cast::<u64>(), words);
+        let vals = crate::guard::opt_slice(data.cast::<u64>(), words);
         for &code in vals {
             if keytab_intern_of(&mut p.v2, keytab_at(src_vals, code as u32)) == SIFT_KEYTAB_NONE {
                 return false;
@@ -296,7 +296,7 @@ unsafe extern "C" fn pair_chunk(arg: *mut c_void, data: *const u8, len: u32) -> 
                 return false;
             }
             let mut tile = [CSiftDuPair::default(); DIST_TILE];
-            let rec = slice::from_raw_parts(data.add(off).cast::<CSiftDuPair>(), m);
+            let rec = crate::guard::opt_slice(data.add(off).cast::<CSiftDuPair>(), m);
             if as_written {
                 tile[..m].copy_from_slice(rec);
             } else {

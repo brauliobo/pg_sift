@@ -246,7 +246,7 @@ pub unsafe extern "C" fn sift_radix_put(
 ) {
     unsafe {
         pwt_pg_entry(|| {
-            let bytes = slice::from_raw_parts(rec.cast::<u8>(), len as usize);
+            let bytes = crate::guard::opt_slice(rec.cast::<u8>(), len as usize);
             radix_put_inner(l, hash, bytes)
         });
     }
@@ -646,7 +646,7 @@ pub unsafe extern "C" fn sift_radix_drain(
                         *is_done = true;
                         left -= 1;
                     } else if r == PG_SHM_MQ_SUCCESS {
-                        let chunk = slice::from_raw_parts(d.cast::<u8>(), nb);
+                        let chunk = crate::guard::opt_slice(d.cast::<u8>(), nb);
                         unpack_framed_chunk(chunk, |rec| {
                             c_try(|| consume(arg, rec.as_ptr().cast(), rec.len() as u32))
                         })?;

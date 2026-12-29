@@ -513,7 +513,10 @@ pub(crate) unsafe fn pull_index_fill_slice_impl(
                     &mut has_exc,
                     err,
                 );
-                *cur_ptr.byte_add(OFF_CUR_DICT_GCX_GEN).cast::<u64>() = gcx_gen;
+                core::ptr::write_unaligned(
+                    cur_ptr.byte_add(OFF_CUR_DICT_GCX_GEN).cast::<u64>(),
+                    gcx_gen,
+                );
                 !err_failed(err)
             };
             if col_spec.jtype {

@@ -15,7 +15,7 @@ use crate::win::datebin::CSiftWinxSpec;
 use crate::win::partsort::CSiftWinPsSpec;
 use crate::win::stream_abi::{CSiftWinFrame, CSiftWindowSpec};
 use core::ffi::{CStr, c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLD_NOIMAGE, SIFT_COLD_SHAPE, SIFT_COLK_GROUP, SIFT_COLK_SCALAR,
     SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_VARLENA,
@@ -473,8 +473,8 @@ pub unsafe fn sift_agg_unnest_cardinality(
     unsafe {
         let lay = &*layout;
         let n = lay.n_parents as usize;
-        let lens = slice::from_raw_parts(lay.lengths, n);
-        let vals = slice::from_raw_parts_mut(values, n);
+        let lens = crate::guard::opt_slice(lay.lengths, n);
+        let vals = crate::guard::opt_slice_mut(values, n);
         for (dst, &src) in vals.iter_mut().zip(lens.iter()) {
             *dst = src as i64;
         }

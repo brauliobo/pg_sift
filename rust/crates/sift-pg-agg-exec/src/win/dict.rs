@@ -65,7 +65,7 @@ fn dict_find(d: &CSiftWinDict, needle: &[u8], h: u64) -> Option<u32> {
         win_dict_probe(ht, hashes, lens, h, needle.len() as u32, |c| {
             let t = vals[c];
             let (hdr_len, total) = varlena_meta(t);
-            slice::from_raw_parts(t.add(hdr_len), total.saturating_sub(hdr_len)) == needle
+            crate::guard::opt_slice(t.add(hdr_len), total.saturating_sub(hdr_len)) == needle
         })
     }
 }
@@ -179,7 +179,11 @@ pub unsafe fn sift_rs_win_dict_intern_prep(
         d.n += 1;
         *d.len.add(code as usize) = len;
         *d.hashes.add(code as usize) = h;
-        win_dict_insert_slot(slice::from_raw_parts_mut(d.ht, d.ht_cap as usize), h, code);
+        win_dict_insert_slot(
+            crate::guard::opt_slice_mut(d.ht, d.ht_cap as usize),
+            h,
+            code,
+        );
         inc += (VARHDRSZ as u64) + u64::from(len);
         d.bytes += inc;
         d.entries += 1;

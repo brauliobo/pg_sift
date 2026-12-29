@@ -506,15 +506,15 @@ pub unsafe extern "C" fn sift_clause_eval(
                     let col = {
                         match v.r#type {
                             SVEC_I32 => {
-                                ScalarCol::I32(slice::from_raw_parts(v.data.cast(), n_rows))
+                                ScalarCol::I32(crate::guard::opt_slice(v.data.cast(), n_rows))
                             }
                             SVEC_I64 | SVEC_NUM64 => {
-                                ScalarCol::I64(slice::from_raw_parts(v.data.cast(), n_rows))
+                                ScalarCol::I64(crate::guard::opt_slice(v.data.cast(), n_rows))
                             }
                             SVEC_BOOL => {
-                                ScalarCol::Bool(slice::from_raw_parts(v.data.cast(), n_rows))
+                                ScalarCol::Bool(crate::guard::opt_slice(v.data.cast(), n_rows))
                             }
-                            _ => ScalarCol::F64(slice::from_raw_parts(v.data.cast(), n_rows)),
+                            _ => ScalarCol::F64(crate::guard::opt_slice(v.data.cast(), n_rows)),
                         }
                     };
                     eval_scalar_cmp_mask(
@@ -617,8 +617,8 @@ pub unsafe extern "C" fn sift_clause_union_rows(
 ) {
     unsafe {
         let (act, dst) = (
-            slice::from_raw_parts(active, VEC_WORDS),
-            slice::from_raw_parts_mut(out, VEC_WORDS),
+            crate::guard::opt_slice(active, VEC_WORDS),
+            crate::guard::opt_slice_mut(out, VEC_WORDS),
         );
         if (gates & all_true) != 0 {
             dst.copy_from_slice(act);

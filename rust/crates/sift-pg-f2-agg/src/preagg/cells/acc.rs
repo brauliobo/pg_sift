@@ -212,7 +212,7 @@ unsafe fn put_image(v: &mut CSiftVec, dict: *const CSiftKeyDict, key: i64, row: 
         let off = *gd.off.add(code as usize) as usize;
         let len = (*gd.off.add(code as usize + 1) as usize) - off;
         let image = gd.bytes.add(off).cast::<u8>();
-        let bytes = core::slice::from_raw_parts(image, len);
+        let bytes = crate::guard::opt_slice(image, len);
         if v.r#type == SVEC_UUID {
             *v.data.cast::<[u64; 2]>().add(row) = uuid_be_words(bytes);
         } else {

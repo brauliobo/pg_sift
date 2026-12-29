@@ -666,7 +666,7 @@ pub unsafe fn batch_build(
             b.tab_bytes = u64::from(ng) * u64::from(nc) * 32;
             b.chunks_resident = ng * nc;
         }
-        let hdr = core::slice::from_raw_parts_mut(ctl_ptr, SIFT_VK_J_HDR_WORDS as usize);
+        let hdr = crate::guard::opt_slice_mut(ctl_ptr, SIFT_VK_J_HDR_WORDS as usize);
         fill_header(job, p, hdr, ng, gt_w, dt_w, op_w, pool_w, dead_w);
         b.stage_ms = now_ms() - t0;
         BuildStatus::Ok

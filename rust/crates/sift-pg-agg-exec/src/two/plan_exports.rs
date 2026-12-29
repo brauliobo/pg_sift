@@ -200,7 +200,7 @@ pub unsafe fn sift_rs_two_format_agg_label(
         );
         let bytes = s.as_bytes();
         let n = bytes.len().min(buf_len - 1);
-        let dst = slice::from_raw_parts_mut(buf.cast::<u8>(), buf_len);
+        let dst = crate::guard::opt_slice_mut(buf.cast::<u8>(), buf_len);
         dst[..n].copy_from_slice(&bytes[..n]);
         dst[n] = 0;
     }

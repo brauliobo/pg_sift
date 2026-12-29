@@ -141,7 +141,7 @@ fn analyze_program(job: &SiftVkJob) -> Option<Analysis> {
     let mut an = Analysis::new();
     for i in 0..job.nops as usize {
         let op = unsafe {
-            core::slice::from_raw_parts(job.ops.add(i * SIFT_VK_ACT_WORDS), SIFT_VK_ACT_WORDS)
+            crate::guard::opt_slice(job.ops.add(i * SIFT_VK_ACT_WORDS), SIFT_VK_ACT_WORDS)
         };
         let code = op[0] & 255;
         let ty = (op[0] >> 8) & 255;

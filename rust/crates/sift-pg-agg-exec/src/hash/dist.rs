@@ -53,8 +53,8 @@ fn dist_resize(s: &mut CSiftDistSet, cap: u32) -> Result<(), SiftError> {
         let bytes = (cap as usize) * size_of::<u64>();
         let new_cells = allocate(s.cxt, bytes, 8, true)?.cast::<u64>();
         let (dst, src) = (
-            slice::from_raw_parts_mut(new_cells, cap as usize),
-            slice::from_raw_parts(s.cells, s.cap as usize),
+            crate::guard::opt_slice_mut(new_cells, cap as usize),
+            crate::guard::opt_slice(s.cells, s.cap as usize),
         );
         for &cv in src {
             if cv == 0 {
@@ -240,7 +240,7 @@ pub unsafe fn sift_dist_count(s: *const CSiftDistSet) -> u64 {
 }
 pub unsafe fn sift_dist_next(set: &CSiftDistSet, pos: &mut u32, v: &mut u64) -> bool {
     unsafe {
-        let cells = slice::from_raw_parts(set.cells, set.cap as usize);
+        let cells = crate::guard::opt_slice(set.cells, set.cap as usize);
         if let Some(val) = dist_cells_next_u64(cells, set.has_zero, &mut *pos) {
             *v = val;
             true
@@ -256,7 +256,7 @@ pub unsafe fn sift_dist_next_bytes(
     len: &mut u32,
 ) -> bool {
     unsafe {
-        let cells = slice::from_raw_parts(set.cells, set.cap as usize);
+        let cells = crate::guard::opt_slice(set.cells, set.cap as usize);
         let Some(cv) = dist_cells_next_wide(cells, &mut *pos) else {
             return false;
         };

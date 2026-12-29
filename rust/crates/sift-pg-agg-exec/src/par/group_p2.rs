@@ -73,8 +73,7 @@ unsafe extern "C" fn fold_chunk(arg: *mut c_void, b: *const u8, len: u32) -> boo
                 let m = FOLD_CHUNK.min(nrec - base);
                 let mut h = [0u64; FOLD_CHUNK];
                 for (i, hi) in h.iter_mut().enumerate().take(m) {
-                    let w_slice =
-                        core::slice::from_raw_parts(b.add((base + i) * rb).cast::<u64>(), nk);
+                    let w_slice = crate::guard::opt_slice(b.add((base + i) * rb).cast::<u64>(), nk);
                     *hi = words_hash(w_slice, nk, cnt_hi);
                 }
                 for (i, &hi) in h.iter().enumerate().take(m) {

@@ -149,89 +149,95 @@ List * sift_prune_relations(PlannerInfo *root, PartitionPruneInfo *pr, int idx, 
 	}
 	return rels;
 }
-PruneKeepCx * sift_prune_begin(PartitionPruneInfo *pr, Expr *array, PlanState *ps, int *groups, int *length)
+SiftStatus sift_prune_begin(PartitionPruneInfo *pr, Expr *array, PlanState *ps, int *groups, int *length, PruneKeepCx **out, SiftErrBuf *err)
 {
-	MemoryContext pcxt = sift_mem_allocset_create(CurrentMemoryContext, "sift part prune"),
-				  sc = AllocSetContextCreate(pcxt, "sift part prune step", ALLOCSET_SMALL_SIZES),
-				  old = MemoryContextSwitchTo(pcxt);
-	PruneKeepCx *kc = palloc0(sizeof(PruneKeepCx));
-	kc->prune_cxt = pcxt;
-	kc->scratch = sc;
-	if (array != NULL) {
-		bool isnull;
-		Datum d = ExecEvalExprSwitchContext(ExecInitExpr(array, ps), ps->ps_ExprContext, &isnull);
-		if (!isnull) {
-			ArrayType *arr = DatumGetArrayTypePCopy(d);
-			Oid et = ARR_ELEMTYPE(arr);
-			int16 len;
-			bool byval;
-			char align;
-			get_typlenbyvalalign(et, &len, &byval, &align);
-			deconstruct_array(arr, et, len, byval, align, &kc->values, &kc->nulls, &kc->n);
-			kc->slot = makeConst(et, -1, exprCollation((Node *)array), len, 0, true, byval);
+	SIFT_LEAF_TRY({
+		MemoryContext pcxt = sift_mem_allocset_create(CurrentMemoryContext, "sift part prune"),
+					  sc = AllocSetContextCreate(pcxt, "sift part prune step", ALLOCSET_SMALL_SIZES),
+					  old = MemoryContextSwitchTo(pcxt);
+		PruneKeepCx *kc = palloc0(sizeof(PruneKeepCx));
+		kc->prune_cxt = pcxt;
+		kc->scratch = sc;
+		if (array != NULL) {
+			bool isnull;
+			Datum d = ExecEvalExprSwitchContext(ExecInitExpr(array, ps), ps->ps_ExprContext, &isnull);
+			if (!isnull) {
+				ArrayType *arr = DatumGetArrayTypePCopy(d);
+				Oid et = ARR_ELEMTYPE(arr);
+				int16 len;
+				bool byval;
+				char align;
+				get_typlenbyvalalign(et, &len, &byval, &align);
+				deconstruct_array(arr, et, len, byval, align, &kc->values, &kc->nulls, &kc->n);
+				kc->slot = makeConst(et, -1, exprCollation((Node *)array), len, 0, true, byval);
+			}
 		}
-	}
-	kc->keep = bms_copy(pr->other_subplans);
-	*groups = list_length(pr->prune_infos);
-	*length = kc->n;
-	MemoryContextSwitchTo(old);
-	return kc;
-}
-PruneLevel * sift_prune_levels(PruneKeepCx *kc, PartitionPruneInfo *pr, List *rels, PlanState *ps, int group, int *offset, int *count, int *kept)
-{
-	MemoryContext old = MemoryContextSwitchTo(kc->prune_cxt);
-	List *levels = list_nth(pr->prune_infos, (int)group);
-	const int nlv = list_length(levels);
-	PruneLevel *lv = palloc(nlv * sizeof(PruneLevel));
-	int ri = (int)*offset;
-	for (int j = 0; j < nlv; j++, ri++) {
-		Relation r = table_open(list_nth_oid(rels, ri), AccessShareLock);
-		const PartitionedRelPruneInfo *pi = list_nth(levels, j);
-		PartitionDesc desc;
-		if (!ps->state->es_partition_directory)
-			ps->state->es_partition_directory = CreatePartitionDirectory(ps->state->es_query_cxt, false);
-		desc = PartitionDirectoryLookup(ps->state->es_partition_directory, r);
-		lv[j] = (PruneLevel){.pi = pi, .key = RelationGetPartitionKey(r)};
-		if (pi->initial_pruning_steps != NIL && desc->nparts == pi->nparts && memcmp(desc->oids, pi->relid_map, sizeof(Oid) * pi->nparts) == 0)
-			lv[j].desc = desc;
-		table_close(r, NoLock);
-	}
-	*offset = ri;
-	*count = nlv;
-	*kept = bms_num_members(kc->keep);
-	MemoryContextSwitchTo(old);
-	return lv;
-}
-void sift_prune_init(PruneKeepCx *kc, PruneLevel *levels, PlanState *ps, int idx, bool array)
-{
-	PruneLevel *lv = &levels[idx];
-	if (lv->desc) {
-		MemoryContext old = MemoryContextSwitchTo(kc->prune_cxt);
-		const int nn = list_length(lv->pi->initial_pruning_steps) * lv->key->partnatts;
-		lv->steps = kc->slot == NULL ? lv->pi->initial_pruning_steps
-									 : (List *)elem_as_const((Node *)lv->pi->initial_pruning_steps, kc->slot);
-		lv->cx = (PartitionPruneContext){lv->key->strategy,
-										 lv->key->partnatts,
-										 lv->desc->nparts,
-										 lv->desc->boundinfo,
-										 lv->key->partcollation,
-										 lv->key->partsupfunc,
-										 palloc0(sizeof(FmgrInfo) * nn),
-										 kc->prune_cxt,
-										 ps,
-										 ps->ps_ExprContext,
-										 palloc0(sizeof(ExprState *) * nn)};
-		lv->reinit_exprs = false;
-		SIFT_LINEAR_WALK(step_w, list_length(lv->steps));
-		foreach_ptr(PartitionPruneStep, step, lv->steps) {
-			SIFT_WALK_STEP(step_w);
-			if (IsA(step, PartitionPruneStepOp))
-				lv->reinit_exprs |= init_step_exprs(&lv->cx, (PartitionPruneStepOp *)step, ps);
-		}
-		if (!array)
-			lv->reinit_exprs = false;
+		kc->keep = bms_copy(pr->other_subplans);
+		*groups = list_length(pr->prune_infos);
+		*length = kc->n;
 		MemoryContextSwitchTo(old);
-	}
+		*out = kc;
+	});
+}
+SiftStatus sift_prune_levels(PruneKeepCx *kc, PartitionPruneInfo *pr, List *rels, PlanState *ps, int group, int *offset, int *count, int *kept, PruneLevel **out, SiftErrBuf *err)
+{
+	SIFT_LEAF_TRY({
+		MemoryContext old = MemoryContextSwitchTo(kc->prune_cxt);
+		List *levels = list_nth(pr->prune_infos, (int)group);
+		const int nlv = list_length(levels);
+		PruneLevel *lv = palloc(nlv * sizeof(PruneLevel));
+		int ri = (int)*offset;
+		for (int j = 0; j < nlv; j++, ri++) {
+			Relation r = table_open(list_nth_oid(rels, ri), AccessShareLock);
+			const PartitionedRelPruneInfo *pi = list_nth(levels, j);
+			PartitionDesc desc;
+			if (!ps->state->es_partition_directory)
+				ps->state->es_partition_directory = CreatePartitionDirectory(ps->state->es_query_cxt, false);
+			desc = PartitionDirectoryLookup(ps->state->es_partition_directory, r);
+			lv[j] = (PruneLevel){.pi = pi, .key = RelationGetPartitionKey(r)};
+			if (pi->initial_pruning_steps != NIL && desc->nparts == pi->nparts && memcmp(desc->oids, pi->relid_map, sizeof(Oid) * pi->nparts) == 0)
+				lv[j].desc = desc;
+			table_close(r, NoLock);
+		}
+		*offset = ri;
+		*count = nlv;
+		*kept = bms_num_members(kc->keep);
+		MemoryContextSwitchTo(old);
+		*out = lv;
+	});
+}
+SiftStatus sift_prune_init(PruneKeepCx *kc, PruneLevel *levels, PlanState *ps, int idx, bool array, SiftErrBuf *err)
+{
+	SIFT_LEAF_TRY({
+		PruneLevel *lv = &levels[idx];
+		if (lv->desc) {
+			MemoryContext old = MemoryContextSwitchTo(kc->prune_cxt);
+			const int nn = list_length(lv->pi->initial_pruning_steps) * lv->key->partnatts;
+			lv->steps = kc->slot == NULL ? lv->pi->initial_pruning_steps
+										 : (List *)elem_as_const((Node *)lv->pi->initial_pruning_steps, kc->slot);
+			lv->cx = (PartitionPruneContext){lv->key->strategy,
+											 lv->key->partnatts,
+											 lv->desc->nparts,
+											 lv->desc->boundinfo,
+											 lv->key->partcollation,
+											 lv->key->partsupfunc,
+											 palloc0(sizeof(FmgrInfo) * nn),
+											 kc->prune_cxt,
+											 ps,
+											 ps->ps_ExprContext,
+											 palloc0(sizeof(ExprState *) * nn)};
+			lv->reinit_exprs = false;
+			SIFT_LINEAR_WALK(step_w, list_length(lv->steps));
+			foreach_ptr(PartitionPruneStep, step, lv->steps) {
+				SIFT_WALK_STEP(step_w);
+				if (IsA(step, PartitionPruneStepOp))
+					lv->reinit_exprs |= init_step_exprs(&lv->cx, (PartitionPruneStepOp *)step, ps);
+			}
+			if (!array)
+				lv->reinit_exprs = false;
+			MemoryContextSwitchTo(old);
+		}
+	});
 }
 bool sift_prune_prepare(PruneKeepCx *kc, PruneLevel *lv, PlanState *ps, int idx, int count)
 {

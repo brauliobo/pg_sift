@@ -378,10 +378,11 @@ pub unsafe extern "C" fn sift_rs_projsort_begin(
             return_on_error!(err);
             let mut info = [ptr::null_mut::<u8>(); 4];
             sift_pg_ps_exec_op(8, node.cast(), b, info.as_mut_ptr().cast(), 0, err);
+            let [_, _, info2, _] = info;
             let owner = if !br.index.is_null() {
                 br.index
             } else {
-                info[2].cast()
+                info2.cast()
             };
             sift_pg_pp_call_c(
                 15,

@@ -91,8 +91,8 @@ pub unsafe fn rolling_eval(
         }
         let cap = rs.rb_cap as usize;
         let (rb_val, rb_null, dq_idx) = (
-            slice::from_raw_parts(rs.rb_val, cap),
-            slice::from_raw_parts(rs.rb_null, cap),
+            crate::guard::opt_slice(rs.rb_val, cap),
+            crate::guard::opt_slice(rs.rb_null, cap),
             (!rs.dq_idx.is_null()).then(|| slice::from_raw_parts_mut(rs.dq_idx, cap)),
         );
         if fn_spec.kind == SWIN_FIRST_VALUE {

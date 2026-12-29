@@ -54,7 +54,9 @@ unsafe extern "C" {
         ps: *mut sift_abi::handles::PlanState,
         groups: *mut c_int,
         length: *mut c_int,
-    ) -> *mut sift_abi::handles::PruneKeepCx;
+        out: *mut *mut sift_abi::handles::PruneKeepCx,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
     fn sift_prune_levels(
         kc: *mut sift_abi::handles::PruneKeepCx,
         pr: *mut sift_abi::handles::PartitionPruneInfo,
@@ -64,14 +66,17 @@ unsafe extern "C" {
         offset: *mut c_int,
         count: *mut c_int,
         kept: *mut c_int,
-    ) -> *mut sift_abi::handles::PruneLevel;
+        out: *mut *mut sift_abi::handles::PruneLevel,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
     fn sift_prune_init(
         kc: *mut sift_abi::handles::PruneKeepCx,
         levels: *mut sift_abi::handles::PruneLevel,
         ps: *mut sift_abi::handles::PlanState,
         idx: c_int,
         array: bool,
-    ) -> ();
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
     fn sift_prune_prepare(
         kc: *mut sift_abi::handles::PruneKeepCx,
         lv: *mut sift_abi::handles::PruneLevel,
@@ -246,13 +251,15 @@ unsafe fn part_prune_keep_unit(
         }
         let mut groups = 0;
         let mut length = 0;
-        let ctx = c_try(|| {
+        let ctx = crate::guard::host_out(ptr::null_mut(), |out, err| {
             sift_prune_begin(
                 prune.cast(),
                 prune_array.cast(),
                 ps.cast(),
                 &mut groups,
                 &mut length,
+                out,
+                err,
             )
         })?;
         let run = (|| -> Result<(), SiftError> {
@@ -260,7 +267,7 @@ unsafe fn part_prune_keep_unit(
             for group in 0..groups {
                 let mut count = 0;
                 let mut kept = 0;
-                let levels = c_try(|| {
+                let levels = crate::guard::host_out(ptr::null_mut(), |out, err| {
                     sift_prune_levels(
                         ctx,
                         prune.cast(),
@@ -270,13 +277,17 @@ unsafe fn part_prune_keep_unit(
                         &mut offset,
                         &mut count,
                         &mut kept,
+                        out,
+                        err,
                     )
                 })?;
                 if kept >= nparts {
                     continue;
                 }
                 for j in 0..count {
-                    c_try(|| sift_prune_init(ctx, levels, ps.cast(), j, !prune_array.is_null()))?;
+                    crate::guard::call_host(|err| {
+                        sift_prune_init(ctx, levels, ps.cast(), j, !prune_array.is_null(), err)
+                    })?;
                 }
                 if prune_array.is_null() {
                     c_try(|| sift_prune_match(ctx, levels, ptr::null_mut()))?;

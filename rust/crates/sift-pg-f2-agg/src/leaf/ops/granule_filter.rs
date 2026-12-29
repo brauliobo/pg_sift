@@ -139,17 +139,18 @@ pub unsafe extern "C" fn sift_rs_f2_gf_load_cols(
     ncols: c_int,
 ) -> u64 {
     let ga = unsafe { leaf::preaggregate::Rel::new(ctx).query() };
+    let n = ncols.max(0) as usize;
     let mut stack = [0i32; 64];
     let mut heap_v = Vec::new();
-    let chunks_ptr = if (ncols as usize) <= stack.len() {
-        for i in 0..ncols.max(0) as usize {
-            stack[i] = unsafe { *cols.add(i) } + 1;
+    let chunks_ptr = if n <= stack.len() {
+        for (i, slot) in stack.iter_mut().take(n).enumerate() {
+            *slot = unsafe { *cols.add(i) } + 1;
         }
         stack.as_ptr()
     } else {
-        heap_v.resize(ncols as usize, 0);
-        for i in 0..ncols as usize {
-            heap_v[i] = unsafe { *cols.add(i) } + 1;
+        heap_v.reserve(n);
+        for i in 0..n {
+            heap_v.push(unsafe { *cols.add(i) } + 1);
         }
         heap_v.as_ptr()
     };

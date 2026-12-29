@@ -12,7 +12,7 @@ use crate::win::tseries::{
     sift_winvar_f64_add, sift_winvar_f64_final, sift_winvar_int_add, sift_winvar_int_final,
 };
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostBufFile;
 use sift_host::SiftError;
 #[cold]
@@ -90,13 +90,13 @@ fn winx_row_bytes(funcs: &[CSiftWinxFunc]) -> u64 {
     (2 * size_of::<u64>() + size_of::<WinxCell>() * winx_ncells(funcs).max(1)) as u64
 }
 pub unsafe fn sift_winx_max_pending(spec: &CSiftWinxSpec, max_bytes: u64) -> u64 {
-    let funcs = unsafe { slice::from_raw_parts(spec.func, spec.nfuncs as usize) };
+    let funcs = unsafe { crate::guard::opt_slice(spec.func, spec.nfuncs as usize) };
     max_bytes / winx_row_bytes(funcs)
 }
 pub unsafe fn sift_winx_lead_fits(spec: &CSiftWinxSpec) -> bool {
     unsafe {
         let s = spec;
-        let funcs = slice::from_raw_parts(s.func, s.nfuncs as usize);
+        let funcs = crate::guard::opt_slice(s.func, s.nfuncs as usize);
         let (mut max_lead, mut any) = (0u32, false);
         for f in funcs {
             if f.kind == SWX_LEAD {

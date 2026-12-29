@@ -209,8 +209,8 @@ pub unsafe extern "C" fn sift_keytab_intern_hashed(
     unsafe {
         let tab = &mut *t;
         let key = &*k;
-        let slots = slice::from_raw_parts(tab.slot, tab.scap as usize);
-        let ents = slice::from_raw_parts(tab.ent, (tab.count as usize) * (tab.ew as usize));
+        let slots = crate::guard::opt_slice(tab.slot, tab.scap as usize);
+        let ents = crate::guard::opt_slice(tab.ent, (tab.count as usize) * (tab.ew as usize));
         let kw = if tab.sh.kw == 0 || key.w.is_null() {
             &[]
         } else {

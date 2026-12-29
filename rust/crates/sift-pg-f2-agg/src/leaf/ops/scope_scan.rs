@@ -112,10 +112,11 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
         if !st.scopes.is_null() {
             let mut relation = ptr::null_mut();
 
+            let lock = sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw();
             if sp.is_table {
-                leaf::primitives::table_open(&mut relation, sp.relid, 1, ptr::null_mut())
+                leaf::primitives::table_open(&mut relation, sp.relid, lock, ptr::null_mut())
             } else {
-                leaf::primitives::index_open(&mut relation, sp.relid, 1, ptr::null_mut())
+                leaf::primitives::index_open(&mut relation, sp.relid, lock, ptr::null_mut())
             };
             st.rel = relation.cast();
         }
@@ -177,12 +178,13 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
                 et.oid0
             };
         }
-        let mut ea = layout.expr_lo[0];
+        let [mut ea, lo_cnt] = layout.expr_lo;
+        let [_, hi_cnt] = layout.expr_hi;
 
         scope_init_bounds(
             ps.cast(),
             exprs.cast(),
-            layout.expr_lo[1],
+            lo_cnt,
             &mut ea,
             &raw mut st.lo,
             &raw mut st.lo_type,
@@ -190,7 +192,7 @@ pub unsafe extern "C" fn sift_rs_scope_begin(
         scope_init_bounds(
             ps.cast(),
             exprs.cast(),
-            layout.expr_hi[1],
+            hi_cnt,
             &mut ea,
             &raw mut st.hi,
             &raw mut st.hi_type,

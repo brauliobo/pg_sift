@@ -179,7 +179,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
             sift_r3_pg_mcxt_switch(old);
             return false;
         }
-        if !live_any(slice::from_raw_parts(p_live, words), nrows) {
+        if !live_any(crate::guard::opt_slice(p_live, words), nrows) {
             pull_stat_add(p, STAT_GRANULES_READ, 1);
             sift_r3_pg_mcxt_switch(old);
             return false;
@@ -233,7 +233,7 @@ unsafe fn begin_granule(p: *mut c_void, err: *mut SiftErrBuf) -> bool {
             *pull_field_mut::<*const u64>(p, OFF_TIDS) = tids;
             apply_pending_deletes(p, any_pdel);
         }
-        if !live_any(slice::from_raw_parts(p_live, words), nrows) {
+        if !live_any(crate::guard::opt_slice(p_live, words), nrows) {
             pull_stat_add(p, STAT_GRANULES_READ, 1);
             sift_r3_pg_mcxt_switch(old);
             return false;
@@ -675,7 +675,7 @@ pub unsafe fn sift_r3_rs_pull_next(
                 *pull_field_mut::<u32>(p, OFF_OFF) = cur_off + u32::from(take);
                 let p_live = pull_field::<*const u64>(p, OFF_LIVE);
                 let words = (cur_n as usize).div_ceil(64);
-                let live_sl = slice::from_raw_parts(p_live, words);
+                let live_sl = crate::guard::opt_slice(p_live, words);
                 if live_slice_any(live_sl, cur_off as u16, take) {
                     off = cur_off as u16;
                     cnt = take;

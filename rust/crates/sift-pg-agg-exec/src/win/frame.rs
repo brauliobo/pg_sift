@@ -88,19 +88,19 @@ use crate::leaf::{
 };
 #[inline]
 pub unsafe fn frame_row_tag(row: *const u8) -> u64 {
-    unsafe { *row.cast::<u64>() }
+    unsafe { ptr::read_unaligned(row.cast::<u64>()) }
 }
 #[inline]
 pub unsafe fn frame_row_set_tag(row: *mut u8, tag: u64) {
-    unsafe { *row.cast::<u64>() = tag };
+    unsafe { ptr::write_unaligned(row.cast::<u64>(), tag) };
 }
 #[inline]
 pub unsafe fn frame_row_peer_grp(row: *const u8) -> u64 {
-    unsafe { *row.add(8).cast::<u64>() }
+    unsafe { ptr::read_unaligned(row.add(8).cast::<u64>()) }
 }
 #[inline]
 pub unsafe fn frame_row_set_peer_grp(row: *mut u8, g: u64) {
-    unsafe { *row.add(8).cast::<u64>() = g };
+    unsafe { ptr::write_unaligned(row.add(8).cast::<u64>(), g) };
 }
 #[inline]
 pub unsafe fn frame_row_cell_ptr(row: *const u8, f: usize) -> *const FrameCell {

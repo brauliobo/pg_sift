@@ -104,8 +104,8 @@ pub unsafe extern "C" fn par_src_ints(
             let ld = &*ld_raw.cast::<CParLoad>();
             let cv = &*ld.cv.add(s.at as usize);
             let words = (ld.n as usize).div_ceil(64);
-            let active = slice::from_raw_parts(ld.active, words);
-            let out_s = slice::from_raw_parts_mut(out, ld.nact as usize);
+            let active = crate::guard::opt_slice(ld.active, words);
+            let out_s = crate::guard::opt_slice_mut(out, ld.nact as usize);
             (s, ld, cv, active, out_s)
         };
         let n = ld.n as usize;
@@ -124,7 +124,7 @@ pub unsafe extern "C" fn par_src_ints(
             });
             return true;
         }
-        let src = slice::from_raw_parts(cv.i, n);
+        let src = crate::guard::opt_slice(cv.i, n);
         extract_active_ts(active, src, d.aux, xor_mask, out_s)
     }
 }
@@ -147,7 +147,7 @@ unsafe fn fill_strs_impl(s: &CParSrc, ld: &CParLoad, out: *mut CSiftStrRef, null
         let words = n.div_ceil(64);
         let (cv, active, isnull_s, out_s) = {
             let cv = &*ld.cv.add(s.at as usize);
-            let active = slice::from_raw_parts(ld.active, words);
+            let active = crate::guard::opt_slice(ld.active, words);
             let isnull_s = if null_aware && !cv.isnull.is_null() {
                 slice::from_raw_parts(cv.isnull, n)
             } else {
@@ -240,9 +240,9 @@ pub unsafe fn par_fill_int_src(
             let ld = &*ld_raw.cast::<CParLoad>();
             let cv = &*ld.cv.add(s.at as usize);
             let (n, nact) = (ld.n as usize, ld.nact as usize);
-            let active = slice::from_raw_parts(ld.active, n.div_ceil(64));
-            let isnull_s = slice::from_raw_parts(cv.isnull, n);
-            let out_s = slice::from_raw_parts_mut(out, nact);
+            let active = crate::guard::opt_slice(ld.active, n.div_ceil(64));
+            let isnull_s = crate::guard::opt_slice(cv.isnull, n);
+            let out_s = crate::guard::opt_slice_mut(out, nact);
             let kn_s = (!knulls.is_null()).then(|| slice::from_raw_parts_mut(knulls, nact));
             let nc_s =
                 (!nonnull_cnt.is_null()).then(|| slice::from_raw_parts_mut(nonnull_cnt, nact));
@@ -292,7 +292,7 @@ pub unsafe fn par_fill_int_src(
                 });
                 (true, had_n)
             } else {
-                let src = slice::from_raw_parts(cv.i, n);
+                let src = crate::guard::opt_slice(cv.i, n);
                 fill_active_int_extract(
                     active,
                     src,

@@ -27,7 +27,7 @@ struct HtChunkHdr {
 use crate::abi::inline::WideKeyHdr;
 const WIDE_KEY_BYTES_OFF: usize = size_of::<WideKeyHdr>();
 pub unsafe extern "C" fn sift_ht_match16_scalar(ctrl: *const u8, b: u8) -> u32 {
-    let bytes = unsafe { slice::from_raw_parts(ctrl, SIFT_HT_GROUP_WIDTH) };
+    let bytes = unsafe { crate::guard::opt_slice(ctrl, SIFT_HT_GROUP_WIDTH) };
     let mut m = 0u32;
     for (i, &c) in bytes.iter().enumerate() {
         m |= u32::from(c == b) << i;

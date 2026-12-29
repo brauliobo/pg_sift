@@ -55,7 +55,7 @@ pub(crate) unsafe fn sift_f2e_pg_part_read_zones_cached(
         return ptr::null();
     }
     let zs = sa.arg0;
-    let zs_len = unsafe { *(zs.byte_add(16).cast::<u64>()) };
+    let zs_len = unsafe { core::ptr::read_unaligned(zs.byte_add(16).cast::<u64>()) };
     let mut za = sift_pg_base::req!(leaf::preaggregate::Unconstify; oid0: 4, index1: phys, arg0: o.cast_mut().cast());
     unsafe { za.call(err) };
     let ncols = za.oid0;

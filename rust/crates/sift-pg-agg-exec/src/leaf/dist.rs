@@ -111,7 +111,7 @@ pub(crate) unsafe fn try_bytes_put_raw(
     src: *const u8,
     len: u32,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { crate::distinct::key::append(k, core::slice::from_raw_parts(src, len as usize)) }
+    unsafe { crate::distinct::key::append(k, crate::guard::opt_slice(src, len as usize)) }
 }
 unsafe fn dkey_append_vec(
     k: *mut CSiftBytes,

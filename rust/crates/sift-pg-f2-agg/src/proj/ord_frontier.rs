@@ -253,7 +253,7 @@ pub(crate) unsafe fn sift_f2as_pg_frontier_partition_step(
         }
         let hcd = (*tv).has_col_delta;
         let cd_flags = (*tv).col_delta.flags;
-        let entries = core::slice::from_raw_parts_mut(arr, nparts as usize);
+        let entries = crate::guard::opt_slice_mut(arr, nparts as usize);
         for (p, entry) in entries.iter_mut().enumerate() {
             let d = lparts.add(p);
             let mut pwr = expr::F2AsPartWanted {

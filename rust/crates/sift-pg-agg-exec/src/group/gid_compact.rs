@@ -90,7 +90,7 @@ pub unsafe fn sift_rs_group_compact_gid_fold(
                 }
                 (
                     sel_v_ptr.cast(),
-                    core::slice::from_raw_parts(cnt_ptr, ng),
+                    crate::guard::opt_slice(cnt_ptr, ng),
                     cached_nv,
                 )
             };

@@ -74,7 +74,7 @@ pub unsafe fn sift_rs_sip_filter_batch(
     unsafe {
         let b = &mut *batch;
         let words = usize::from(b.n).div_ceil(64);
-        let m = core::slice::from_raw_parts_mut(mask, SIFT_VEC_WORDS);
+        let m = crate::guard::opt_slice_mut(mask, SIFT_VEC_WORDS);
         m.fill(0);
         if !b.mask.is_null() {
             let src = core::slice::from_raw_parts(b.mask, words);
@@ -246,7 +246,7 @@ pub unsafe fn sift_rs_sip_dsm_layout(
 pub unsafe fn sift_rs_sip_flush_stats(dsm_counters: *mut u64, local: &CSiftSipStats) {
     let (atomics, st) = unsafe {
         (
-            core::slice::from_raw_parts(dsm_counters.cast::<AtomicU64>(), 4),
+            crate::guard::opt_slice(dsm_counters.cast::<AtomicU64>(), 4),
             local,
         )
     };
@@ -258,7 +258,7 @@ pub unsafe fn sift_rs_sip_flush_stats(dsm_counters: *mut u64, local: &CSiftSipSt
 pub unsafe fn sift_rs_sip_load_totals(dsm_counters: *const u64, out: *mut CSiftSipStats) {
     let (atomics, dst) = unsafe {
         (
-            core::slice::from_raw_parts(dsm_counters.cast::<AtomicU64>(), 4),
+            crate::guard::opt_slice(dsm_counters.cast::<AtomicU64>(), 4),
             &mut *out,
         )
     };

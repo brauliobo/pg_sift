@@ -21,7 +21,7 @@ use crate::group::str_keys::sstr_batch;
 use crate::shared::exec_abi_vec::CSiftVec;
 use core::ffi::c_void;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::NUMERICOID;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_ht::hash::{hash_bytes, hash1};
@@ -326,7 +326,7 @@ unsafe fn text_id(c: &mut CSiftCompact, kv: &CSiftVec, r: usize) -> u32 {
                 let off1 = *d.off.add(code + 1) as usize;
                 let len = (off1 - off0) as u32;
                 let p = d.bytes.add(off0);
-                let h = hash_bytes(slice::from_raw_parts(p.cast::<u8>(), len as usize));
+                let h = hash_bytes(crate::guard::opt_slice(p.cast::<u8>(), len as usize));
                 cmp_intern_h(c, h, p, len)
             };
             unsafe { *c.code_id.add(code) = id };

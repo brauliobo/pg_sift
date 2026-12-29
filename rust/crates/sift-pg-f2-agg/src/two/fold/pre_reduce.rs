@@ -545,10 +545,8 @@ unsafe fn run_pre_reduce_with_table(
         let mut key_buf = [0u64; MAX_KEY_WORDS];
         let mut acc_buf = [CAggAcc::default(); TWO_MAX_AGGS];
         let mut first = [0u32; TWO_STAR_MAX_DIMS];
-        let overrides = sift_pg_base::guard::opt_slice(
-            f.null_sub_overrides,
-            f.null_sub_noverrides as usize,
-        );
+        let overrides =
+            sift_pg_base::guard::opt_slice(f.null_sub_overrides, f.null_sub_noverrides as usize);
         let mut has_last_rm = false;
         let mut last_rm_key = 0i64;
         let mut last_rm_cmatch = 0u32;
@@ -620,15 +618,9 @@ unsafe fn run_pre_reduce_with_table(
             if plan.ldims != 0 {
                 if !f.lookup.is_null() {
                     first = *f.lookup.add(c as usize);
-                } else if !lcache.probe_rows(
-                    host.ctx,
-                    &f.bind,
-                    &*host.o,
-                    cd,
-                    grp,
-                    plan.ldims,
-                    &mut first,
-                ) {
+                } else if !lcache
+                    .probe_rows(host.ctx, &f.bind, &*host.o, cd, grp, plan.ldims, &mut first)
+                {
                     continue;
                 }
             }

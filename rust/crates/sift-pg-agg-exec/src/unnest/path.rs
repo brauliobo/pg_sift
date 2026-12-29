@@ -78,8 +78,8 @@ pub unsafe fn sift_rs_un_path_compile_cnf(
             return false;
         }
         let (offs, dst) = (
-            slice::from_raw_parts_mut(clause_offs_out, clauses.len() + 1),
-            slice::from_raw_parts_mut(terms_out, total_terms),
+            crate::guard::opt_slice_mut(clause_offs_out, clauses.len() + 1),
+            crate::guard::opt_slice_mut(terms_out, total_terms),
         );
         let mut pos = 0usize;
         for (ci, cl) in clauses.iter().enumerate() {

@@ -228,7 +228,7 @@ pub unsafe fn sift_rs_par_grp_fill(
                     slice::from_raw_parts_mut(ws[0], nact as usize),
                     slice::from_raw_parts_mut(ws[1], nact as usize),
                     slice::from_raw_parts_mut(ws[2], nact as usize),
-                    slice::from_raw_parts_mut(ws[3], nact as usize),
+                    crate::guard::opt_slice_mut(ws[3], nact as usize),
                 );
                 m += 4;
             } else if a.kind == SAGG_SUM || a.kind == SAGG_AVG {
@@ -473,10 +473,10 @@ pub unsafe fn sift_rs_par_rows_fill(
                 pack_rows_i64_key(
                     ld.n,
                     act_s,
-                    slice::from_raw_parts(cv.isnull.cast::<bool>(), ld.n as usize),
-                    slice::from_raw_parts(cv.i, ld.n as usize),
-                    slice::from_raw_parts_mut(key_ptrs[j], nact as usize),
-                    slice::from_raw_parts_mut(nul_ptrs[j], nact as usize),
+                    crate::guard::opt_slice(cv.isnull.cast::<bool>(), ld.n as usize),
+                    crate::guard::opt_slice(cv.i, ld.n as usize),
+                    crate::guard::opt_slice_mut(key_ptrs[j], nact as usize),
+                    crate::guard::opt_slice_mut(nul_ptrs[j], nact as usize),
                 );
             }
         }

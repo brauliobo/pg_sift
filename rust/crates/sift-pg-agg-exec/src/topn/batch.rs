@@ -376,7 +376,7 @@ unsafe extern "C" fn tbl_close_cb(vsrc: *mut c_void) {
             }
             if !(*s).rel.is_null() {
                 let rel = (*s).rel;
-                c_try(|| table_close(rel, 1))?;
+                c_try(|| table_close(rel, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw()))?;
             }
             c_try(|| pfree(s.cast()))
         });
@@ -454,7 +454,12 @@ pub unsafe extern "C" fn sift_agg_topn_table_open(
             }
             if use_pruned {
                 (*s).ops = ops;
-                (*s).rel = c_try(|| table_open((*spec).indexoid, 1))?;
+                (*s).rel = c_try(|| {
+                    table_open(
+                        (*spec).indexoid,
+                        sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw(),
+                    )
+                })?;
             }
             let qptr = if use_pruned { ptr::null() } else { quals };
             (*s).src =

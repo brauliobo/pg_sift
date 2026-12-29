@@ -495,7 +495,7 @@ pub unsafe extern "C" fn sift_vk_run(
                 );
                 return SIFT_VK_FAIL;
             }
-            let src = core::slice::from_raw_parts(orig_job.gran, n);
+            let src = crate::guard::opt_slice(orig_job.gran, n);
             sample_vec = vec![src[0]; n];
             let (sample, mut next) = (8usize, 0usize);
             let mut other = sample;

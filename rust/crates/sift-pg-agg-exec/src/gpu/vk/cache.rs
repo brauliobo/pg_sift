@@ -76,7 +76,7 @@ pub fn make_cache(vk: &mut SiftVk, bytes: u64) -> bool {
     }
     if n < MIN_SLABS {
         let name = cstr_to_str(unsafe {
-            core::slice::from_raw_parts(
+            crate::guard::opt_slice(
                 vk.props.device_name().as_ptr().cast::<core::ffi::c_char>(),
                 100,
             )

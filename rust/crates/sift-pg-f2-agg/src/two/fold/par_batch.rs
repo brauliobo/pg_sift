@@ -1,8 +1,6 @@
 use super::par::*;
 use super::try_gran::{two_preagg_emit_reduced, two_preagg_fold_dist};
-use crate::common::{
-    err_failed, err_status, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset,
-};
+use crate::common::{err_failed, err_status, sift_host_pg_mcxt_delete, sift_host_pg_mcxt_reset};
 use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
 use crate::source::totals::CAggAcc;
 use crate::two::core::abi::{

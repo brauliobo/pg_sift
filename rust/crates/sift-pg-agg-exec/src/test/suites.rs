@@ -511,7 +511,7 @@ pub fn run_apipe_filter(
             let mut n = 0u16;
             let order: Vec<u16> = {
                 let ord_ptr = sift_apipe_order(&p, &mut n);
-                core::slice::from_raw_parts(ord_ptr, n as usize).to_vec()
+                crate::guard::opt_slice(ord_ptr, n as usize).to_vec()
             };
             if !order.is_empty() && order[0] == 1 && from >= 64 * 5 {
                 div_first = true;

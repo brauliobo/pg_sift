@@ -43,7 +43,6 @@ use sift_pg_f2_storage::storage::cube::scope::sift_scope_router_wants_part;
 unsafe extern "C" {
     fn two_preagg_spine_init(ctx: *mut sift_abi::handles::TwoPreaggCtx) -> bool;
     fn two_preagg_spine_close(ctx: *mut sift_abi::handles::TwoPreaggCtx);
-    fn two_preagg_scratch_vec(etype: c_int) -> CSiftVec;
     fn two_preagg_alloc_key_vec(ctx: *mut sift_abi::handles::TwoPreaggCtx, i: c_int, typid: u32);
     fn two_preagg_const_keys(ctx: *mut sift_abi::handles::TwoPreaggCtx);
     #[cfg(feature = "testing")]
@@ -564,12 +563,28 @@ pub unsafe fn sift_r3_pg_two_preagg_ctx_init(
             (*state).psets = ps_out.assume_init().cast();
         }
         let nel: c_int = (*run).nel;
-        for c in 0..nel.max(0) as usize {
-            let etype: c_int = (*run).st[0].etype[c] as c_int;
-            let sv = two_preagg_scratch_vec(etype);
-            (*state).ev[c] = sv;
-        }
         let cur_cx = f2_cur_mcxt();
+        for c in 0..nel.max(0) as usize {
+            let etype = (*run).st[0].etype[c];
+            let data = f2_palloc_aligned(
+                cur_cx,
+                SIFT_VEC_LEN * 16 + SIFT_VEC_PAD,
+                SIFT_VEC_ALIGN,
+                0,
+                err,
+            );
+            let valid = f2_palloc_in(ptr::null_mut(), (SIFT_VEC_WORDS + 1) * 8, true, err);
+            if crate::common::err_failed(err) {
+                return false;
+            }
+            (*state).ev[c] = CSiftVec {
+                data: data.cast(),
+                valid: valid.cast(),
+                dense: true,
+                r#type: etype,
+                ..core::mem::zeroed()
+            };
+        }
         let upipe = (*run).pipe;
         let rdim: c_int = (*state).range_dim;
         for i in 0..outer_nkeys.max(0) as usize {

@@ -47,6 +47,7 @@
 #include "core/runtime.h"
 #include "core/pg.h"
 #include "core/store/ops.h"
+#include "postgres/ffi.h"
 #include "postgres/pg_exec_group.h"
 #include "postgres/callbacks/exec.h"
 typedef struct FirstWrapState {
@@ -149,22 +150,27 @@ void sift_sql_pg_miss(FunctionCallInfo fcinfo, const char *name, int64 count, ui
 						 (bool[5]){0});
 }
 void sift_sql_pg_context(FunctionCallInfo fcinfo, MemoryContext *ctx, bool *aggregate) { *aggregate = AggCheckCallContext(fcinfo, ctx); }
-void sift_sql_pg_hash_init(FunctionCallInfo fcinfo, int64 kind, uint64 typid, uint64 collid, ApproxHash **result, char **reason, bool *ok)
+SiftStatus sift_sql_pg_hash_init(FunctionCallInfo fcinfo, int64 kind, uint64 typid, uint64 collid, ApproxHash **result, char **reason, bool *ok, SiftErrBuf *err)
 {
-	ApproxHash *ah = MemoryContextAllocZero(fcinfo->flinfo->fn_mcxt, sizeof(ApproxHash));
-	ah->kind = kind;
-	ah->collid = collid;
-	if (!kind) {
-		TypeCacheEntry *tc = lookup_type_cache(typid, TYPECACHE_HASH_EXTENDED_PROC_FINFO);
-		if (!OidIsValid(tc->hash_extended_proc)) {
-			*ok = false;
-			*reason = format_type_be(typid);
-			return;
+	SIFT_LEAF_TRY({
+		ApproxHash *ah = MemoryContextAllocZero(fcinfo->flinfo->fn_mcxt, sizeof(ApproxHash));
+		ah->kind = kind;
+		ah->collid = collid;
+		if (!kind) {
+			TypeCacheEntry *tc = lookup_type_cache(typid, TYPECACHE_HASH_EXTENDED_PROC_FINFO);
+			if (!OidIsValid(tc->hash_extended_proc)) {
+				*ok = false;
+				*reason = format_type_be(typid);
+			} else {
+				fmgr_info_copy(&ah->fn, &tc->hash_extended_proc_finfo, fcinfo->flinfo->fn_mcxt);
+				fcinfo->flinfo->fn_extra = ah;
+				*result = ah;
+			}
+		} else {
+			fcinfo->flinfo->fn_extra = ah;
+			*result = ah;
 		}
-		fmgr_info_copy(&ah->fn, &tc->hash_extended_proc_finfo, fcinfo->flinfo->fn_mcxt);
-	}
-	fcinfo->flinfo->fn_extra = ah;
-	*result = ah;
+	});
 }
 void sift_sql_pg_hash_info(FunctionCallInfo fcinfo, ApproxHash **result, int64 *kind, uint64 *typid, uint64 *collid, bool *missing, bool *deterministic) {
 	ApproxHash *ah = fcinfo->flinfo->fn_extra;
@@ -183,30 +189,34 @@ void sift_sql_pg_text(Datum value, char **bytes, uint64 *size) {
 	*bytes = VARDATA_ANY(v);
 	*size = VARSIZE_ANY_EXHDR(v);
 }
-void sift_sql_pg_encode(FunctionCallInfo fcinfo, Datum *value) {
-	StringInfoData out;
-	initStringInfo(&out);
-	(void)sift_hll_encode((SiftHll *)PG_GETARG_POINTER(0), &out);
-	*value = PointerGetDatum(cstring_to_text_with_len(out.data, out.len));
+SiftStatus sift_sql_pg_encode(FunctionCallInfo fcinfo, Datum *value, SiftErrBuf *err) {
+	SIFT_LEAF_TRY({
+		StringInfoData out;
+		initStringInfo(&out);
+		(void)sift_hll_encode((SiftHll *)PG_GETARG_POINTER(0), &out);
+		*value = PointerGetDatum(cstring_to_text_with_len(out.data, out.len));
+	});
 }
 void sift_sql_pg_decode(FunctionCallInfo fcinfo, char **bytes, uint64 *size) {
 	bytea *v = DatumGetByteaPP(fcinfo->args[0].value);
 	*bytes = VARDATA_ANY(v);
 	*size = VARSIZE_ANY_EXHDR(v);
 }
-void sift_sql_pg_reference(List *refs, int64 index, int64 *count, uint64 *flags) {
-	const Aggref *ref = list_nth_node(Aggref, refs, index);
-	HeapTuple tup = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(ref->aggfnoid));
-	FmgrInfo fi;
-	SIFT_INVARIANT(HeapTupleIsValid(tup), "cache lookup failed for aggregate %u", ref->aggfnoid);
-	fmgr_info(((Form_pg_aggregate)GETSTRUCT(tup))->aggtransfn, &fi);
-	ReleaseSysCache(tup);
-	*count = list_length(ref->args);
-	*flags =
-		(uint64)(ref->aggdistinct != NIL) | ((uint64)(ref->aggorder != NIL) << 1) |
-		((uint64)(*count == 1 && IsA(linitial_node(TargetEntry, ref->args)->expr, Var)) << 2) |
-		((uint64)(!OidIsValid(ref->inputcollid) || get_collation_isdeterministic(ref->inputcollid)) << 3) |
-		((uint64)(fi.fn_addr == sift_approx_trans) << 4);
+SiftStatus sift_sql_pg_reference(List *refs, int64 index, int64 *count, uint64 *flags, SiftErrBuf *err) {
+	SIFT_LEAF_TRY({
+		const Aggref *ref = list_nth_node(Aggref, refs, index);
+		HeapTuple tup = SearchSysCache1(AGGFNOID, ObjectIdGetDatum(ref->aggfnoid));
+		FmgrInfo fi;
+		SIFT_INVARIANT(HeapTupleIsValid(tup), "cache lookup failed for aggregate %u", ref->aggfnoid);
+		fmgr_info(((Form_pg_aggregate)GETSTRUCT(tup))->aggtransfn, &fi);
+		ReleaseSysCache(tup);
+		*count = list_length(ref->args);
+		*flags =
+			(uint64)(ref->aggdistinct != NIL) | ((uint64)(ref->aggorder != NIL) << 1) |
+			((uint64)(*count == 1 && IsA(linitial_node(TargetEntry, ref->args)->expr, Var)) << 2) |
+			((uint64)(!OidIsValid(ref->inputcollid) || get_collation_isdeterministic(ref->inputcollid)) << 3) |
+			((uint64)(fi.fn_addr == sift_approx_trans) << 4);
+	});
 }
 void sift_sql_pg_vector(const AggGenAgg *agg, int64 *count, uint64 *typid, uint64 *flags) {
 	*count = agg->nargs;

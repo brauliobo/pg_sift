@@ -568,8 +568,13 @@ pub unsafe extern "C" fn sift_f2_card_ensure_col(s: *const SiftCardStatsView, co
                             )
                             .cast::<CSiftCardZone>();
                             if !cz.is_null() {
-                                for i in 0..(n_samp as usize) {
-                                    *cz.add(i) = lf.z[i * (stride as usize)];
+                                for (i, &z) in
+                                    lf.z.iter()
+                                        .step_by(stride as usize)
+                                        .take(n_samp as usize)
+                                        .enumerate()
+                                {
+                                    *cz.add(i) = z;
                                 }
                                 *(*fv).col_zones.add(col as usize) = cz;
                             }

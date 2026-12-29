@@ -12,7 +12,7 @@ use crate::spill::group::sift_rs_group_dist_bytes as group_dist_bytes;
 use crate::spill::group::sift_rs_group_dist_live_bytes as group_dist_live_bytes;
 use crate::spill::rows::sift_rs_group_rows_stats as group_rows_stats;
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_agg_group::filter::next_occupied_ctrl;
 #[inline]
 fn set_bytes(set: &CAggSet) -> u64 {
@@ -170,7 +170,7 @@ pub unsafe fn sift_rs_group_tlht_next_slot(
             if tlht.bucket_init[bucket as usize] {
                 let cand: *const CSiftSaltedHT = &tlht.buckets[bucket as usize];
                 let found = {
-                    let ctrl = slice::from_raw_parts((*cand).ctrl, (*cand).capacity as usize);
+                    let ctrl = crate::guard::opt_slice((*cand).ctrl, (*cand).capacity as usize);
                     next_occupied_ctrl(ctrl, emit_at as usize)
                 };
                 if let Some(next) = found {

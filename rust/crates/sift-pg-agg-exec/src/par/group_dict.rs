@@ -285,7 +285,7 @@ pub unsafe fn fold_dict_batch(
         }
         if let Some(si) = found_slot {
             let nw = (dh.n as usize).div_ceil(64);
-            let active = slice::from_raw_parts(dh.active, nw);
+            let active = crate::guard::opt_slice(dh.active, nw);
             let is_avg = (g.sp.avg_sums & 1) != 0;
             let has_knull = !dh.key_isnull.is_null();
             let has_fnull = !dh.f_isnull.is_null();
@@ -418,7 +418,7 @@ unsafe fn spill_dict_batch_from(
         let w = &mut *g.w.add(t);
         let dn = dh.dict_n as usize;
         let nw = (dh.n as usize).div_ceil(64);
-        let active = slice::from_raw_parts(dh.active, nw);
+        let active = crate::guard::opt_slice(dh.active, nw);
         let has_knull = !dh.key_isnull.is_null();
         let has_fnull = !dh.f_isnull.is_null();
         for (wi, &word) in active.iter().enumerate().skip(start_wi) {

@@ -62,8 +62,8 @@ pub unsafe fn sift_f2_cfilt_apply_res(
         if res == SIFT_CFILT_BITS as u32 {
             let nw = (nrows as usize).div_ceil(64);
             let (act_sl, msk_sl) = (
-                slice::from_raw_parts_mut(active, nw),
-                slice::from_raw_parts_mut(mask, nw),
+                crate::guard::opt_slice_mut(active, nw),
+                crate::guard::opt_slice_mut(mask, nw),
             );
             let mut count = 0u32;
             if has_recheck && !recheck.is_null() {

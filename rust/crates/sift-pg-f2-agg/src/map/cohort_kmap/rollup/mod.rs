@@ -606,7 +606,9 @@ pub(crate) unsafe fn two_preagg_filter_cells(
                         let mut p = ranges.passes(gr);
                         if p {
                             if is_list {
-                                p = *grp_p.byte_add(fact_off).cast::<u64>() != 0;
+                                p = core::ptr::read_unaligned(
+                                    grp_p.byte_add(fact_off).cast::<u64>(),
+                                ) != 0;
                             } else if key_dim >= 0 {
                                 p = ((gr.dim_null_mask >> (key_dim as u32)) & 1) == 0;
                             }

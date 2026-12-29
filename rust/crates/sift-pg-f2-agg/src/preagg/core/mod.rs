@@ -513,8 +513,8 @@ pub(crate) unsafe fn bind_cube(
                     let b = bin_p.cast::<u8>();
                     let status = *b.add(28).cast::<c_int>();
                     if status == 0 {
-                        let stride = *b.add(8).cast::<i64>();
-                        let origin = *b.add(16).cast::<i64>();
+                        let stride = core::ptr::read_unaligned(b.add(8).cast::<i64>());
+                        let origin = core::ptr::read_unaligned(b.add(16).cast::<i64>());
                         let ds = *b.add(24).cast::<bool>();
                         kd = sift_agg_preagg_find_cal_dim(o, cd, kl, leaf, stride, origin, ds);
                     }

@@ -481,7 +481,7 @@ pub unsafe fn sift_rs_par_ts_fill(
                 bsr.n_raw = cnt as u16;
                 bsr.all_active = false;
                 bsr.has_sel = false;
-                let valid_s = slice::from_raw_parts_mut(valid, VEC_WORDS);
+                let valid_s = crate::guard::opt_slice_mut(valid, VEC_WORDS);
                 bsr.n_active = prep_ts_bin_slice(cnt, act_w, nul_s, &mut bsr.mask, valid_s);
                 if bsr.n_active == 0 {
                     at += VEC_LEN;

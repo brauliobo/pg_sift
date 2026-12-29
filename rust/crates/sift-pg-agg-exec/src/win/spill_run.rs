@@ -341,8 +341,8 @@ unsafe fn encode_row<'a>(
     unsafe {
         let nc = codec.ncols;
         let (st_s, cell_ptrs) = (
-            slice::from_raw_parts(states, nc),
-            slice::from_raw_parts(cells, nc),
+            crate::guard::opt_slice(states, nc),
+            crate::guard::opt_slice(cells, nc),
         );
         let mut raw_cells = [&[][..]; 64];
         let mut long_strs = [&[][..]; 64];
@@ -351,7 +351,7 @@ unsafe fn encode_row<'a>(
                 continue;
             }
             let esz = codec.esz[c];
-            raw_cells[c] = slice::from_raw_parts(cell_ptrs[c].cast::<u8>(), esz);
+            raw_cells[c] = crate::guard::opt_slice(cell_ptrs[c].cast::<u8>(), esz);
             if codec.types[c] == VEC_STRVIEW {
                 let sv = &*cell_ptrs[c].cast::<CSiftStrView>();
                 if (sv.len as usize) > INLINE_STR_MAX {
@@ -370,7 +370,7 @@ unsafe fn encode_row<'a>(
                 let buf = palloc(est)?.cast::<c_char>();
                 let mut end = buf;
                 c_try(|| datumSerialize(d, false, false, tl, &raw mut end))?;
-                dst.extend_from_slice(slice::from_raw_parts(
+                dst.extend_from_slice(crate::guard::opt_slice(
                     buf.cast(),
                     end.offset_from(buf) as usize,
                 ));
@@ -473,7 +473,7 @@ fn decode_row(
     let mut cells = Vec::with_capacity(codec.ncols);
     unsafe {
         for (col, &size) in out.col.iter().zip(&codec.esz).take(codec.ncols) {
-            cells.push(slice::from_raw_parts_mut(col.add(row * size), size));
+            cells.push(crate::guard::opt_slice_mut(col.add(row * size), size));
         }
         codec.decode_payload(
             payload,
@@ -626,7 +626,7 @@ pub unsafe fn sift_win_spill_read(
                 )?;
                 decode_row(
                     &*(*sp).codec,
-                    slice::from_raw_parts(payload, plen),
+                    crate::guard::opt_slice(payload, plen),
                     &*out,
                     i as usize,
                 )?;

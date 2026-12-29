@@ -108,7 +108,7 @@ fn str_view_eq(v: &CSiftStrView, name: &[u8]) -> bool {
         } else if len <= 12 {
             &v.prefix == &name[..4] && &v.u.tail[..(len - 4)] == &name[4..]
         } else {
-            core::slice::from_raw_parts(v.u.ptr.cast::<u8>(), len) == name
+            crate::guard::opt_slice(v.u.ptr.cast::<u8>(), len) == name
         }
     }
 }
@@ -545,7 +545,7 @@ unsafe fn leaves_cell(
         if *g.isnull.add(r) {
             return cut_cell(s, c, g, r, tid, err);
         }
-        let name = core::slice::from_raw_parts(m.name.cast::<u8>(), m.len as usize);
+        let name = crate::guard::opt_slice(m.name.cast::<u8>(), m.len as usize);
         let mut lost = false;
         for e in first..(first + n) {
             let eu = e as usize;

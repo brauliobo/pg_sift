@@ -254,7 +254,7 @@ pub(crate) unsafe fn group_key_equal(
             } else {
                 8
             };
-            if core::slice::from_raw_parts(pa, len) != core::slice::from_raw_parts(pb, len) {
+            if crate::guard::opt_slice(pa, len) != crate::guard::opt_slice(pb, len) {
                 return Ok(false);
             }
             pa = pa.add(len);

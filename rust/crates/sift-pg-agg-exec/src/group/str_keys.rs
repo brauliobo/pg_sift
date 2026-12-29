@@ -11,7 +11,7 @@ pub unsafe fn sstr_upsert(c: &mut CSiftCompact, h32: u32, bytes: &[u8]) -> *mut 
     unsafe {
         let (tab_words, arena_used) = ((c.cap as usize) * 2, c.intern.used);
         let (base, is_empty) = {
-            let tab = slice::from_raw_parts(c.tab, tab_words);
+            let tab = crate::guard::opt_slice(c.tab, tab_words);
             let arena = if arena_used == 0 || c.intern.arena.is_null() {
                 &[]
             } else {
@@ -48,8 +48,8 @@ pub unsafe fn sstr_batch(c: *mut CSiftCompact, g_raw: *mut c_void, kv: &CSiftVec
             (
                 &mut *c,
                 kv,
-                slice::from_raw_parts(g_base.add(1472).cast::<u16>(), n_u),
-                slice::from_raw_parts_mut(g_base.add(5584).cast::<u64>(), n_u),
+                crate::guard::opt_slice(g_base.add(1472).cast::<u16>(), n_u),
+                crate::guard::opt_slice_mut(g_base.add(5584).cast::<u64>(), n_u),
             )
         };
         let max_row = sel
@@ -124,7 +124,7 @@ pub unsafe fn sstr_batch(c: *mut CSiftCompact, g_raw: *mut c_void, kv: &CSiftVec
             }
             return;
         }
-        let views = slice::from_raw_parts(vec.data.cast::<CSiftStrView>(), max_row);
+        let views = crate::guard::opt_slice(vec.data.cast::<CSiftStrView>(), max_row);
         for (k, &r16) in sel.iter().enumerate() {
             let r = usize::from(r16);
             let is_valid =

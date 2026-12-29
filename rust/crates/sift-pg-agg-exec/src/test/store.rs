@@ -695,7 +695,7 @@ fn filter_ids(
     }
     let mut bools = vec![([0u64; VEC_WORDS], [0u64; VEC_WORDS]); masks.len()];
     let rows =
-        unsafe { core::slice::from_raw_parts(table.p1.cast::<*mut c_void>(), table.u1 as usize) };
+        unsafe { crate::guard::opt_slice(table.p1.cast::<*mut c_void>(), table.u1 as usize) };
     let mut ids = Vec::new();
     for chunk in rows.chunks(VEC_LEN) {
         let attr = |row, key: i16| {
@@ -708,7 +708,7 @@ fn filter_ids(
         };
         for (v, col) in vecs.iter_mut().zip(cols) {
             v.len = chunk.len() as u16;
-            let valid = unsafe { core::slice::from_raw_parts_mut(v.valid, VEC_WORDS) };
+            let valid = unsafe { crate::guard::opt_slice_mut(v.valid, VEC_WORDS) };
             valid.fill(0);
             for (r, &row) in chunk.iter().enumerate() {
                 let Some(d) = attr(row, col.attno)? else {

@@ -77,8 +77,8 @@ pub unsafe fn sift_rs_group_sets_parent(
         let g = &*g_raw;
         let nsets = g.nsets as usize;
         (
-            slice::from_raw_parts(g.set, nsets),
-            slice::from_raw_parts(done, nsets),
+            crate::guard::opt_slice(g.set, nsets),
+            crate::guard::opt_slice(done, nsets),
         )
     };
     let t_mask = sets[t as usize].mask;
@@ -109,7 +109,7 @@ pub unsafe fn sift_rs_group_sets_pos(
     let (from, to, out) = unsafe {
         let from = &*from_raw;
         let to = &*to_raw;
-        let out = slice::from_raw_parts_mut(pos_out, to.nk as usize);
+        let out = crate::guard::opt_slice_mut(pos_out, to.nk as usize);
         (from, to, out)
     };
     map_set_key_positions(

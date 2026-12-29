@@ -197,13 +197,14 @@ unsafe fn two_arm_star_sel(
         if cpaths.is_null() {
             return Ok(1.0);
         }
-        let base = c_try(|| relation_open((*spec).relid, 1))?;
+        let lock = sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw();
+        let base = c_try(|| relation_open((*spec).relid, lock))?;
         let mut binfo = [0u64; 4];
         fast_relation(opaque(base), opaque(binfo.as_mut_ptr()));
         let heap = if (*spec).is_table {
             base
         } else {
-            c_try(|| relation_open(binfo[0] as u32, 1))?
+            c_try(|| relation_open(binfo[0] as u32, lock))?
         };
         let (heap_oid, base_rows) = if (*spec).is_table {
             ((*spec).relid, f64::from_bits(binfo[1]).max(1.0))
@@ -247,9 +248,9 @@ unsafe fn two_arm_star_sel(
             Ok(())
         })();
         if heap != base {
-            let _ = c_try(|| relation_close(heap, 1));
+            let _ = c_try(|| relation_close(heap, lock));
         }
-        let _ = c_try(|| relation_close(base, 1));
+        let _ = c_try(|| relation_close(base, lock));
         res?;
         Ok(star_sel)
     }

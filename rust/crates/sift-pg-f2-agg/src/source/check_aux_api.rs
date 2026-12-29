@@ -103,7 +103,10 @@ unsafe fn hook_dist_packed(ref_bytes: *const u8, set: *const u8, _len: u32) -> b
     }
 }
 unsafe fn hook_sketch_spec(spec_bytes: *const u8, ncols: u16) -> bool {
-    let b = unsafe { core::slice::from_raw_parts(spec_bytes, 8) };
+    let b = unsafe { crate::guard::opt_slice(spec_bytes, 8) };
+    if b.len() < 8 {
+        return false;
+    }
     let leaf = u16::from_ne_bytes([b[0], b[1]]);
     let kind = u16::from_ne_bytes([b[2], b[3]]);
     let k = u16::from_ne_bytes([b[4], b[5]]);

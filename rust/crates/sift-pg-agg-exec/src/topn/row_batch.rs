@@ -265,7 +265,9 @@ pub unsafe extern "C" fn sift_agg_row_batch_new(
                         if dims[d].heap.is_null() {
                             let rte = plan_op(2, &[0, p_u64(estate), vf[0], 0])?;
                             let relid = rte[0] as u32;
-                            let heap = c_try(|| table_open(relid, 1))?;
+                            let heap = c_try(|| {
+                                table_open(relid, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw())
+                            })?;
                             let mut rinfo = [0u64; 4];
                             fast_relation(opaque(heap), opaque(rinfo.as_mut_ptr()));
                             let sl = c_try(|| table_slot_create(heap, ptr::null_mut()))?;
@@ -316,7 +318,7 @@ pub unsafe extern "C" fn sift_agg_row_batch_end(b: *mut CSiftAggRowBatch) {
                 }
                 if !bx.dims[d].heap.is_null() {
                     let hp = bx.dims[d].heap;
-                    c_try(|| table_close(hp, 0))?;
+                    c_try(|| table_close(hp, sift_pg_base::pg::LockMode::NO_LOCK.as_raw()))?;
                 }
             }
             if !bx.mcx.is_null() {

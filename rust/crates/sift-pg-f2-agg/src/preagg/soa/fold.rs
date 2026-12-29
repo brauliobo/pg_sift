@@ -191,7 +191,7 @@ unsafe fn soa_eval_dim_pred(
         if kind == SIFT_PDIM_NULLFLAG {
             out_bits[..nwords].fill(0);
             if pr.op == SIFT_COL_CMP_ISNULL || pr.op == SIFT_COL_CMP_NOTNULL {
-                let vals = slice::from_raw_parts(soa.dim_i64[d].add(base), chunk);
+                let vals = crate::guard::opt_slice(soa.dim_i64[d].add(base), chunk);
                 let want_zero = pr.op == SIFT_COL_CMP_ISNULL;
                 for (j, &v) in vals.iter().enumerate() {
                     if (v == 0) == want_zero {
@@ -235,7 +235,7 @@ unsafe fn soa_eval_dim_pred(
             soa_eval_int_pred_vec(vals, p, ps, out_bits);
         } else if trunc_is_date(kind) {
             let mut days = [0i64; VEC_LEN];
-            let keys = slice::from_raw_parts(soa.dim_i64[d].add(base), chunk);
+            let keys = crate::guard::opt_slice(soa.dim_i64[d].add(base), chunk);
             for (dst, &key) in days[..chunk].iter_mut().zip(keys.iter()) {
                 *dst = if !ts_finite(key) {
                     if key < 0 {
@@ -250,7 +250,7 @@ unsafe fn soa_eval_dim_pred(
             soa_eval_int_pred_vec(&days[..chunk], p, ps, out_bits);
         } else if kind == SIFT_PDIM_MONTH {
             out_bits[..nwords].fill(0);
-            let keys = slice::from_raw_parts(soa.dim_i64[d].add(base), chunk);
+            let keys = crate::guard::opt_slice(soa.dim_i64[d].add(base), chunk);
             for (j, &key) in keys.iter().enumerate() {
                 if sift_agg_preagg_month_pred_verdict(p, key as i32) == ZoneVerdict::ZAll {
                     out_bits[j >> 6] |= 1u64 << (j & 63);
@@ -376,7 +376,7 @@ fn soa_eval_chunk_mask(
     unsafe {
         let nwords = chunk.div_ceil(64);
         mask[..nwords].fill(0);
-        let rc = slice::from_raw_parts(soa.row_count.add(base), chunk);
+        let rc = crate::guard::opt_slice(soa.row_count.add(base), chunk);
         let mut active = 0u32;
         for (j, &r) in rc.iter().enumerate() {
             if r != 0 {

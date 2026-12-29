@@ -72,7 +72,8 @@ unsafe extern "C" {
         result: *mut *mut c_void,
         reason: *mut *mut c_void,
         ok: *mut bool,
-    );
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
     fn sift_sql_pg_hash_info(
         fcinfo: *mut sift_abi::HostCallInfo,
         result: *mut *mut c_void,
@@ -83,13 +84,23 @@ unsafe extern "C" {
         deterministic: *mut bool,
     );
     fn sift_sql_pg_text(value: u64, bytes: *mut *mut c_void, size: *mut u64);
-    fn sift_sql_pg_encode(fcinfo: *mut sift_abi::HostCallInfo, value: *mut u64);
+    fn sift_sql_pg_encode(
+        fcinfo: *mut sift_abi::HostCallInfo,
+        value: *mut u64,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
     fn sift_sql_pg_decode(
         fcinfo: *mut sift_abi::HostCallInfo,
         bytes: *mut *mut c_void,
         size: *mut u64,
     );
-    fn sift_sql_pg_reference(refs: *mut c_void, index: i64, count: *mut i64, flags: *mut u64);
+    fn sift_sql_pg_reference(
+        refs: *mut c_void,
+        index: i64,
+        count: *mut i64,
+        flags: *mut u64,
+        err: *mut sift_abi::SiftErrBuf,
+    ) -> sift_abi::SiftStatus;
     fn sift_sql_pg_vector(agg: *mut c_void, count: *mut i64, typid: *mut u64, flags: *mut u64);
     fn sift_sql_pg_argument(
         fcinfo: *mut sift_abi::HostCallInfo,
@@ -235,19 +246,18 @@ pub fn approx_transition_info(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     }
 }
 pub fn approx_transition_init(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    unsafe {
-        c_try(|| {
-            sift_sql_pg_hash_init(
-                a.p0.cast(),
-                a.i0,
-                a.u0,
-                a.u1,
-                &mut a.p1,
-                &mut a.p2,
-                &mut a.b0,
-            )
-        })
-    }
+    crate::guard::call_host(|err| unsafe {
+        sift_sql_pg_hash_init(
+            a.p0.cast(),
+            a.i0,
+            a.u0,
+            a.u1,
+            &mut a.p1,
+            &mut a.p2,
+            &mut a.b0,
+            err,
+        )
+    })
 }
 pub fn approx_hash_extended(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe {
@@ -272,7 +282,7 @@ pub fn approx_uuid_bytes(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     Ok(())
 }
 pub fn approx_serialize(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_sql_pg_encode(a.p0.cast(), &mut a.u0)) }
+    crate::guard::call_host(|err| unsafe { sift_sql_pg_encode(a.p0.cast(), &mut a.u0, err) })
 }
 pub fn approx_deserialize(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_sql_pg_decode(a.p0.cast(), &mut a.p1, &mut a.u0)) }
@@ -281,7 +291,9 @@ pub fn stats_refusal(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_sql_pg_refusal(a.i0, a.i1)) }
 }
 pub fn sketch_reference(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
-    unsafe { c_try(|| sift_sql_pg_reference(a.p0, a.i0, &mut a.i0, &mut a.u0)) }
+    crate::guard::call_host(|err| unsafe {
+        sift_sql_pg_reference(a.p0, a.i0, &mut a.i0, &mut a.u0, err)
+    })
 }
 pub fn approx_vector_info(a: &mut SiftCoreBArgs) -> Result<(), SiftError> {
     unsafe { c_try(|| sift_sql_pg_vector(a.p0, &mut a.i0, &mut a.u0, &mut a.u1)) }

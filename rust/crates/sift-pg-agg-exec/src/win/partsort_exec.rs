@@ -20,7 +20,7 @@ use crate::win::partsort::{
 use core::cell::RefCell;
 use core::cmp::Ordering;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::float::f8_cmp;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -220,7 +220,7 @@ unsafe fn start_spill(ps: &mut CPartSort) -> Result<(), SiftError> {
                 check_interrupts()?;
                 put_held_row(ps, i)?;
             }
-            let selected = slice::from_raw_parts_mut(take, ps.n as usize);
+            let selected = crate::guard::opt_slice_mut(take, ps.n as usize);
             selected[0] = 1;
             retain(ps, selected)
         })();
@@ -294,7 +294,7 @@ unsafe fn add_row(ps: &mut CPartSort, r: usize) -> Result<(), SiftError> {
 unsafe fn sort_rows(ps: &mut CPartSort) -> Result<(), SiftError> {
     let n = ps.n as usize;
     unsafe {
-        let perm = core::slice::from_raw_parts_mut(ps.perm, n);
+        let perm = crate::guard::opt_slice_mut(ps.perm, n);
         for (i, slot) in perm.iter_mut().enumerate() {
             *slot = i as u32;
         }
@@ -337,8 +337,8 @@ unsafe fn compact(ps: &mut CPartSort) -> Result<(), SiftError> {
         let take = pg_alloc_bytes(ps.cx, ps.n as usize, 1, true)?;
         let res = (|| -> Result<(), SiftError> {
             sort_rows(ps)?;
-            let selected = slice::from_raw_parts_mut(take, ps.n as usize);
-            for &row in slice::from_raw_parts(ps.perm, ps.spec.keep as usize) {
+            let selected = crate::guard::opt_slice_mut(take, ps.n as usize);
+            for &row in crate::guard::opt_slice(ps.perm, ps.spec.keep as usize) {
                 selected[row as usize] = 1;
             }
             retain(ps, selected)
@@ -638,9 +638,9 @@ pub unsafe extern "C" fn sift_rs_ps_close(ps_ptr: *mut CPartSort) {
         sift_r3_mcxt_delete(ps.part_mem);
         let (nc, no) = (ps.spec.ncols as usize, ps.spec.n_ord as usize);
         if ps.cap > 0 {
-            for c in 0..nc {
-                sift_host_free(ps.col[c].data);
-                sift_host_free(ps.col[c].valid);
+            for col in ps.col.iter().take(nc) {
+                sift_host_free(col.data);
+                sift_host_free(col.valid);
             }
             sift_host_free(ps.tag);
             sift_host_free(ps.perm);
@@ -658,8 +658,8 @@ pub unsafe extern "C" fn sift_rs_ps_close(ps_ptr: *mut CPartSort) {
         sift_host_free(ps.obuf);
         sift_host_free(ps.ovalid);
         sift_host_free(ps.onan);
-        for c in 0..nc {
-            sift_host_free(ps.ostate[c]);
+        for &st in ps.ostate.iter().take(nc) {
+            sift_host_free(st);
         }
         sift_host_free(ps_ptr);
     }

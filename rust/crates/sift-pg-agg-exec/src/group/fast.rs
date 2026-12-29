@@ -158,8 +158,8 @@ pub unsafe fn sift_pack_plan(
         }
         let n = nk as usize;
         let (ws, ss) = (
-            slice::from_raw_parts(width, n),
-            slice::from_raw_parts(sign, n),
+            crate::guard::opt_slice(width, n),
+            crate::guard::opt_slice(sign, n),
         );
         spec.width[..n].copy_from_slice(ws);
         spec.sign[..n].copy_from_slice(ss);
@@ -176,7 +176,7 @@ pub unsafe fn sift_pack_key(
 ) -> u64 {
     let (spec, vals) = unsafe {
         let spec = &*ps;
-        (spec, slice::from_raw_parts(x, spec.nk as usize))
+        (spec, crate::guard::opt_slice(x, spec.nk as usize))
     };
     let n = spec.nk as usize;
     let (u64s, h) = inline_pack_key(&spec.width[..n], &spec.shift[..n], vals, nulls);
@@ -197,10 +197,10 @@ pub unsafe fn sift_pack_batch(
         let nk = spec.nk as usize;
         (
             spec,
-            slice::from_raw_parts(kv, nk),
-            slice::from_raw_parts(sel, n_u),
-            slice::from_raw_parts_mut(hash, n_u),
-            slice::from_raw_parts_mut(keys, n_u),
+            crate::guard::opt_slice(kv, nk),
+            crate::guard::opt_slice(sel, n_u),
+            crate::guard::opt_slice_mut(hash, n_u),
+            crate::guard::opt_slice_mut(keys, n_u),
         )
     };
     let nk = spec.nk as usize;
@@ -505,7 +505,7 @@ pub(crate) unsafe fn wide_batch_build(
             for k in 0..n_usize {
                 let start = *off_ptr.add(k) as usize;
                 let len = *len_ptr.add(k) as usize;
-                let bytes = slice::from_raw_parts(buf.add(start), len);
+                let bytes = crate::guard::opt_slice(buf.add(start), len);
                 *hash_ptr.add(k) = hash1(agg_hash_bytes(bytes) ^ *nulls_ptr.add(k));
             }
         }

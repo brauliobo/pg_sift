@@ -42,7 +42,7 @@ impl SpillReadBuf {
             if !found {
                 return Ok(None);
             }
-            Ok(Some((tag, slice::from_raw_parts(self.ptr, len as usize))))
+            Ok(Some((tag, crate::guard::opt_slice(self.ptr, len as usize))))
         }
     }
 }
@@ -68,7 +68,7 @@ impl BsortGuard {
             if !has_row {
                 return Ok(None);
             }
-            Ok(Some(slice::from_raw_parts(rptr, rlen as usize)))
+            Ok(Some(crate::guard::opt_slice(rptr, rlen as usize)))
         }
     }
     pub unsafe fn spilled_bytes(&self) -> u64 {
@@ -201,8 +201,8 @@ pub unsafe extern "C" fn dist_packed_cmp(
     let (d, sa, sb) = unsafe {
         (
             &*arg.cast::<RsDistinct>(),
-            slice::from_raw_parts(a, alen as usize),
-            slice::from_raw_parts(b, blen as usize),
+            crate::guard::opt_slice(a, alen as usize),
+            crate::guard::opt_slice(b, blen as usize),
         )
     };
     let mut ua = [0u8; DIST_PACK_MAX];

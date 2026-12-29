@@ -934,7 +934,7 @@ pub(crate) unsafe fn two_preagg_fold_cells(
     err: *mut SiftErrBuf,
 ) {
     let has_period = ctx.use_month_cells || ctx.range_dim >= 0;
-    let sel_s = unsafe { core::slice::from_raw_parts((*f).sel, (*f).nsel as usize) };
+    let sel_s = unsafe { crate::guard::opt_slice((*f).sel, (*f).nsel as usize) };
     let mut host = RsTwoFoldHost::new_for_gran(ctx, o, cd, f, true, err);
     if !super::pre_reduce::try_pre_reduce_fold_cells(&mut host, sel_s, has_period) {
         run_fold_cells(&mut host, sel_s, has_period);
@@ -977,7 +977,7 @@ pub(crate) unsafe fn two_preagg_fold_dist(
             has_bins[k] = (*ctx.plan).agg[k].has_bin;
         }
         let has_period = ctx.use_month_cells || ctx.range_dim >= 0;
-        let sel_s = core::slice::from_raw_parts((*f).sel, (*f).nsel as usize);
+        let sel_s = crate::guard::opt_slice((*f).sel, (*f).nsel as usize);
         let mut host = RsTwoFoldHost::new_for_gran(ctx, o, cd, f, false, err);
         run_fold_dist(
             &mut host,

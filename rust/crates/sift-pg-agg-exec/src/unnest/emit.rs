@@ -41,7 +41,7 @@ pub unsafe fn sift_rs_un_emit_arith_pairs(
     let nin_u = nin.max(0) as usize;
     let (obs_s, cval_s, f64_s, all_v, valid_s, f64_d, i64_d, out_d, out_v) = unsafe {
         let words = m_u.div_ceil(64);
-        let obs_s = slice::from_raw_parts(obs_mask, words);
+        let obs_s = crate::guard::opt_slice(obs_mask, words);
         let cval_s = cval;
         let f64_s = in_f64;
         let vecs = in_vecs;
@@ -69,8 +69,8 @@ pub unsafe fn sift_rs_un_emit_arith_pairs(
             valid_s,
             f64_d,
             i64_d,
-            slice::from_raw_parts_mut(out_data, m_u),
-            slice::from_raw_parts_mut(out_valid, VEC_WORDS),
+            crate::guard::opt_slice_mut(out_data, m_u),
+            crate::guard::opt_slice_mut(out_valid, VEC_WORDS),
         )
     };
     match eval_arith_pairs(
@@ -460,7 +460,7 @@ unsafe fn push_pair_buf_inner(
             return Ok(());
         }
         let (nel, ku) = (buf.nel, k as usize);
-        let evs = slice::from_raw_parts(ev, nel);
+        let evs = crate::guard::opt_slice(ev, nel);
         let mut col_valid = [false; 16];
         let mut copied_datums = [[0u8; 8]; 16];
         let mut copied_mask = 0u32;
@@ -485,7 +485,7 @@ unsafe fn push_pair_buf_inner(
                 copied_mask |= 1u32 << c;
             } else {
                 let w = buf.widths[c];
-                raw_cells[c] = slice::from_raw_parts(src.data.cast::<u8>().add(ku * w), w);
+                raw_cells[c] = crate::guard::opt_slice(src.data.cast::<u8>().add(ku * w), w);
             }
         }
         for c in 0..nel {

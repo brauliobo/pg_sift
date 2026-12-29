@@ -362,7 +362,7 @@ unsafe fn extract_iin_pred(
             let Some((sptr, slen)) = text_datum_pg(d, ptr::null_mut(), &mut *err) else {
                 return false;
             };
-            let bytes = core::slice::from_raw_parts(sptr.cast::<u8>(), slen as usize);
+            let bytes = crate::guard::opt_slice(sptr.cast::<u8>(), slen as usize);
             let (up, hi) = str_has_upper_or_high(bytes);
             if hi {
                 return false;
@@ -405,7 +405,7 @@ unsafe fn extract_iin_pred(
             err,
             |_et, elem, dst, err| {
                 let (sptr, slen) = text_datum_pg(elem, ptr::null_mut(), &mut *err)?;
-                let bytes = core::slice::from_raw_parts(sptr.cast::<u8>(), slen as usize);
+                let bytes = crate::guard::opt_slice(sptr.cast::<u8>(), slen as usize);
                 let (up, hi) = str_has_upper_or_high(bytes);
                 if hi {
                     return None;

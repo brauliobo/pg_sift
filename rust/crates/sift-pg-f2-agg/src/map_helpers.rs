@@ -378,7 +378,7 @@ pub(crate) unsafe fn map_bind_same_layout(
                 ptr::addr_of!(*a).cast::<u8>(),
                 core::mem::size_of::<elem_month::CSiftPreaggCubeDesc>(),
             );
-            let b_bytes = core::slice::from_raw_parts(
+            let b_bytes = crate::guard::opt_slice(
                 ptr::addr_of!(*b).cast::<u8>(),
                 core::mem::size_of::<elem_month::CSiftPreaggCubeDesc>(),
             );

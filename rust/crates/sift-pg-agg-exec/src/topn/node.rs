@@ -526,7 +526,12 @@ unsafe fn topn_device(
         }
         let mut rinfo = [0u64; 4];
         fast_relation(opaque(index), opaque(rinfo.as_mut_ptr()));
-        let heap = c_try(|| table_open(rinfo[0] as u32, 1))?;
+        let heap = c_try(|| {
+            table_open(
+                rinfo[0] as u32,
+                sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw(),
+            )
+        })?;
         let mut dev = CSiftAggTopNDevice {
             cand: ptr::null(),
             ncand: 0,
@@ -548,7 +553,7 @@ unsafe fn topn_device(
                 &mut dev,
             )
         });
-        let _ = c_try(|| table_close(heap, 0));
+        let _ = c_try(|| table_close(heap, sift_pg_base::pg::LockMode::NO_LOCK.as_raw()));
         if taken? {
             let dev_fn = st.src.device.unwrap_or_else(|| unreachable!());
             let s = st.src.src;

@@ -382,15 +382,27 @@ pub(crate) unsafe fn two_preagg_cell_accs_with_descs(
                     }
                 }
                 STWO_AGG_ELEM_SUM | STWO_AGG_ELEM_MINMAX => {
-                    if !two_try_meas_acc(ctx, j, desc, pag_measure(grp, desc.meas), exact_float, acc)
-                    {
+                    if !two_try_meas_acc(
+                        ctx,
+                        j,
+                        desc,
+                        pag_measure(grp, desc.meas),
+                        exact_float,
+                        acc,
+                    ) {
                         return false;
                     }
                 }
                 STWO_AGG_ELEM_SUM_AVG => {
                     let fnn = (*meas_ptr(desc.meas)).count_nonnull;
-                    if !two_try_meas_acc(ctx, j, desc, pag_measure(grp, desc.meas), exact_float, acc)
-                    {
+                    if !two_try_meas_acc(
+                        ctx,
+                        j,
+                        desc,
+                        pag_measure(grp, desc.meas),
+                        exact_float,
+                        acc,
+                    ) {
                         return false;
                     }
                     if desc.arg_cls == SAGG_C_F64 && !exact_float {
@@ -467,7 +479,7 @@ pub(crate) unsafe fn two_preagg_scale_accs(
         let mut descs = [core::mem::MaybeUninit::<TwoAggDesc>::uninit(); TWO_MAX_AGGS];
         let mut tvec = [core::mem::MaybeUninit::<TwoAcc>::uninit(); TWO_MAX_AGGS];
         let exact_float = sift_f2pg_two_exact_float();
-        let ac = core::slice::from_raw_parts_mut(acc, na);
+        let ac = crate::guard::opt_slice_mut(acc, na);
         for j in 0..na {
             descs[j].write(two_agg_desc_at(ctx, None, j));
             tvec[j].write(TwoAcc {

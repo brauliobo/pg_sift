@@ -117,7 +117,7 @@ pub(crate) unsafe fn read_live_rows_impl(
     unsafe {
         let nu = n.max(0) as usize;
         let words = nu.div_ceil(64);
-        let out = slice::from_raw_parts_mut(live, words);
+        let out = crate::guard::opt_slice_mut(live, words);
         let dead_s = if dead.is_null() {
             None
         } else {

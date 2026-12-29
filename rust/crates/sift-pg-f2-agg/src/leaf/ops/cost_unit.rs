@@ -424,13 +424,13 @@ pub(crate) unsafe fn sift_f2e_pg_unit_zones_run(
         for i in 0..plan.nrefs as usize {
             let rptr = plan.refs.add(i * 456);
             let (ngrans, hdr_flags, part_id, g_base, entry_flags) = (
-                *rptr.cast::<u32>(),
-                *rptr.add(4).cast::<u16>(),
-                *rptr.add(328).cast::<u64>(),
-                *rptr.add(392).cast::<u32>(),
-                *rptr.add(396).cast::<u32>(),
+                core::ptr::read_unaligned(rptr.cast::<u32>()),
+                core::ptr::read_unaligned(rptr.add(4).cast::<u16>()),
+                core::ptr::read_unaligned(rptr.add(328).cast::<u64>()),
+                core::ptr::read_unaligned(rptr.add(392).cast::<u32>()),
+                core::ptr::read_unaligned(rptr.add(396).cast::<u32>()),
             );
-            let l0_head = *rptr.add(404).cast::<u32>();
+            let l0_head = core::ptr::read_unaligned(rptr.add(404).cast::<u32>());
             if (u32::from(hdr_flags) & SIFT_PAR_PART_L0_SLAB as u32) != 0 {
                 let l0 = lcall!(
                     err,

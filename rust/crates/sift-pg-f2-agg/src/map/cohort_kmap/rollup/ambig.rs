@@ -201,7 +201,8 @@ pub(super) unsafe fn resolve_ambiguous_null_sub_cells(
                 let raw = dlh_raw_key_leaf(h);
                 let nout = dlh_n_out(h);
                 let lrel = dlh_lookup_relid(h);
-                let key1 = *(h as *const _ as *const u8).add(128).cast::<i16>();
+                let key1 =
+                    core::ptr::read_unaligned((h as *const _ as *const u8).add(128).cast::<i16>());
                 let exc_has = |l: c_int| {
                     sift_f2_exc_has(ctx.pb.pbind.exc.cast(), ctx.pb.pbind.nexc, offer.g, l)
                 };

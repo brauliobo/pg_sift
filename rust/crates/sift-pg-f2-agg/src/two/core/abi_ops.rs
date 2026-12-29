@@ -551,33 +551,44 @@ pub unsafe fn dlh_lookup_stamp_mut(
 pub unsafe fn dlh_lookup_relid(
     h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> u32 {
-    unsafe { *(h as *const _ as *const u8).add(56).cast::<u32>() }
+    unsafe { core::ptr::read_unaligned((h as *const _ as *const u8).add(56).cast::<u32>()) }
 }
 #[inline]
 pub unsafe fn dlh_fk_leaf(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> i32 {
-    i32::from(unsafe { *(h as *const _ as *const u8).add(104).cast::<i16>() })
+    i32::from(unsafe {
+        core::ptr::read_unaligned((h as *const _ as *const u8).add(104).cast::<i16>())
+    })
 }
 #[inline]
 pub unsafe fn dlh_list_group1(
     h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> i32 {
-    i32::from(unsafe { *(h as *const _ as *const u8).add(106).cast::<u16>() })
+    i32::from(unsafe {
+        core::ptr::read_unaligned((h as *const _ as *const u8).add(106).cast::<u16>())
+    })
 }
 #[inline]
 pub unsafe fn dlh_bypass_leaf(
     h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> i32 {
-    i32::from(unsafe { *(h as *const _ as *const u8).add(108).cast::<i16>() })
+    i32::from(unsafe {
+        core::ptr::read_unaligned((h as *const _ as *const u8).add(108).cast::<i16>())
+    })
 }
 #[inline]
 pub unsafe fn dlh_n_out(h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr) -> usize {
-    usize::from(unsafe { *(h as *const _ as *const u8).add(110).cast::<u16>() }).min(2)
+    usize::from(unsafe {
+        core::ptr::read_unaligned((h as *const _ as *const u8).add(110).cast::<u16>())
+    })
+    .min(2)
 }
 #[inline]
 pub unsafe fn dlh_raw_key_leaf(
     h: &sift_pg_f2_scope::preagg::lookup::deps::SiftDerivedListHdr,
 ) -> [i32; 2] {
-    let a = unsafe { *(h as *const _ as *const u8).add(112).cast::<[i16; 2]>() };
+    let a = unsafe {
+        core::ptr::read_unaligned((h as *const _ as *const u8).add(112).cast::<[i16; 2]>())
+    };
     [i32::from(a[0]), i32::from(a[1])]
 }
 #[inline]

@@ -100,8 +100,8 @@ unsafe fn f2as_range_col(
 }
 unsafe fn fill_bounds(preds: *mut CColPred, vals: *mut CColValue, col: i32, bounds: &[(i64, u32)]) {
     unsafe {
-        let preds = core::slice::from_raw_parts_mut(preds, bounds.len());
-        let vals = core::slice::from_raw_parts_mut(vals, bounds.len());
+        let preds = crate::guard::opt_slice_mut(preds, bounds.len());
+        let vals = crate::guard::opt_slice_mut(vals, bounds.len());
         for ((pred, val), &(value, op)) in preds.iter_mut().zip(vals).zip(bounds) {
             val.v_bits = value as u64;
             pred.col = col;

@@ -6,10 +6,9 @@ use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::common::{acc_count, agg_class_of_oid, agg_is_ext, agg_is_gen, set_err};
 use crate::consts::{
     AGG_KEYS_ALL, FLOAT4OID, FLOAT8OID, INT8OID, SAGG_ARG_MAX, SAGG_ARG_MIN, SAGG_AVG,
-    SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR,
-    SAGG_GROUPING, SAGG_MAX, SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT,
+    SAGG_AVG_DISTINCT, SAGG_C_F64, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_COUNT_STAR, SAGG_GROUPING,
+    SAGG_MAX, SAGG_MIN, SAGG_SUM, SAGG_SUM_DISTINCT,
 };
-use core::sync::atomic::Ordering;
 use crate::group::abi::{CAggSet, CSiftAggGroup};
 use crate::group::cells::sift_rs_group_table_only;
 use crate::group::dist_tiered::sift_ht_ext_ptr;
@@ -29,6 +28,7 @@ use crate::shared::externs::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
 use crate::spill::group_ops::sift_rs_group_spill_if_over;
 use core::ffi::c_void;
 use core::ptr;
+use core::sync::atomic::Ordering;
 use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, NUMERICOID};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -107,7 +107,11 @@ fn try_fsum_finite(acc: &CAggAcc) -> Option<f64> {
     }
     let top = (((u >> FSUM_HI_SHIFT) & 0xff) as i32) - 1;
     if top < 0 {
-        return Some(if (flags & FSUM_POS_ZERO) != 0 { 0.0 } else { -0.0 });
+        return Some(if (flags & FSUM_POS_ZERO) != 0 {
+            0.0
+        } else {
+            -0.0
+        });
     }
     let exp = FSUM_BITS * (top - 2) - 1074;
     if !(-1022..=1023).contains(&exp) {

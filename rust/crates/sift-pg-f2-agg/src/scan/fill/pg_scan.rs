@@ -119,11 +119,12 @@ pub(crate) enum ScanRelation {
 impl ScanRelation {
     pub(crate) unsafe fn open(self, relid: u32, err: *mut SiftErrBuf) -> *mut c_void {
         let mut result = ptr::null_mut();
+        let lock = sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw();
         let status = unsafe {
             match self {
-                Self::Table => leaf::primitives::table_open(&mut result, relid, 1, err),
-                Self::Index => leaf::primitives::index_open(&mut result, relid, 1, err),
-                Self::Relation => leaf::primitives::relation_open(&mut result, relid, 1, err),
+                Self::Table => leaf::primitives::table_open(&mut result, relid, lock, err),
+                Self::Index => leaf::primitives::index_open(&mut result, relid, lock, err),
+                Self::Relation => leaf::primitives::relation_open(&mut result, relid, lock, err),
             }
         };
         if status.is_ok() {

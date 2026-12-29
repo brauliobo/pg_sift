@@ -668,11 +668,9 @@ pub(crate) unsafe fn ord_begin_init_impl(
             (*ordered).mat_cx = mcx;
         }
         let stride = OFF_ORDROW_RET + (nret_byval as usize) * size_of::<u64>();
-        scan.byte_add(sift_pg_table::leaf::dispatch::pg_off::get(
-            sift_pg_table::leaf::dispatch::pg_off::ISCAN_ITUPDESC,
-        ))
-        .cast::<*mut c_void>()
-        .write(itupdesc);
+        scan.byte_add(sift_pg_base::sys::pg_layout().iscan_itupdesc)
+            .cast::<*mut c_void>()
+            .write(itupdesc);
         (*ordered).stride = stride;
         (*state).sink = sift_f2as_pg_ord_sink_fn();
         (*state).sink_leaves = (&raw const (*ordered).leaves).cast();

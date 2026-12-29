@@ -250,10 +250,11 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
                 }
                 (*sp).scope_weights = w.cast();
             }
-            let idx = c_try(|| index_open((*sp).relid, 1))?;
+            let lock = sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw();
+            let idx = c_try(|| index_open((*sp).relid, lock))?;
             let mut rinfo = [0u64; 4];
             fast_relation(opaque(idx), opaque(rinfo.as_mut_ptr()));
-            let heap = c_try(|| table_open(rinfo[0] as u32, 1))?;
+            let heap = c_try(|| table_open(rinfo[0] as u32, lock))?;
             let ops = c_try(|| sift_store_ops_require((*sp).relid, false))?
                 .cast::<crate::abi::win_topn::CSiftStoreOps>();
             let mut src = CSiftAggScanSrc::default();
@@ -325,8 +326,8 @@ pub unsafe extern "C" fn sift_rs_pwt_scope_worker(
             })?;
             let _ = pg_op(3, &[3, p_u64(us)])?;
             c_try(|| {
-                table_close(heap, 1);
-                index_close(idx, 1);
+                table_close(heap, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw());
+                index_close(idx, sift_pg_base::pg::LockMode::ACCESS_SHARE.as_raw());
                 UnregisterSnapshot(snap);
             })
         })

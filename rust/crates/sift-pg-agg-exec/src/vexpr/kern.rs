@@ -89,17 +89,17 @@ unsafe fn run_bin<T, F>(
             a_buf[..len].copy_from_slice(slice::from_raw_parts(a, len));
             &a_buf[..len]
         } else {
-            slice::from_raw_parts(a, len)
+            crate::guard::opt_slice(a, len)
         };
         let b_slice: Option<&[T]> = if bk {
             None
         } else if alias_b {
-            b_buf[..len].copy_from_slice(slice::from_raw_parts(b, len));
+            b_buf[..len].copy_from_slice(crate::guard::opt_slice(b, len));
             Some(&b_buf[..len])
         } else {
-            Some(slice::from_raw_parts(b, len))
+            Some(crate::guard::opt_slice(b, len))
         };
-        let out = slice::from_raw_parts_mut(d, len);
+        let out = crate::guard::opt_slice_mut(d, len);
         kernel(
             op,
             a_slice,

@@ -4,11 +4,11 @@ use crate::win::datebin::{
 };
 use crate::win::winx::{RsWinx, WinxCell, WinxKey, WinxState, sift_winx_lead_fits, winx_has_cell};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_host::SiftError;
 pub(crate) unsafe fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError> {
     unsafe {
-        let funcs = (slice::from_raw_parts(s.func, s.nfuncs as usize)).to_vec();
+        let funcs = (crate::guard::opt_slice(s.func, s.nfuncs as usize)).to_vec();
         let nfuncs = funcs.len();
         let mut cell_of_func = vec![-1i32; nfuncs];
         let (mut ncells, mut has_lead, mut max_lead) = (0usize, false, 0u32);
