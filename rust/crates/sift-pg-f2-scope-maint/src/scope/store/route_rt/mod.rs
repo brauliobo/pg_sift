@@ -75,6 +75,7 @@ pub(super) struct RouteMetaSlot {
     meta: SiftScopeMetaC,
     reader: *mut c_void,
     pck2_cache: *mut Pck2Cache,
+    pck2_owner: *mut sift_abi::handles::SiftRsOwned,
     pck2_cache_tried: bool,
 }
 sift_pg_base::from_zeros!(RouteMetaSlot);
@@ -143,14 +144,25 @@ pub(super) struct RouteCacheState {
     pool: Box<SiftPinCache>,
     registered: bool,
 }
+impl Drop for RouteCacheState {
+    fn drop(&mut self) {
+        for slot in self.slots.iter_mut() {
+            if !slot.pck2_owner.is_null() {
+                unsafe { sift_pg_base::pg::externs::sift_rs_owned_drop(slot.pck2_owner) };
+                slot.pck2_owner = ptr::null_mut();
+                slot.pck2_cache = ptr::null_mut();
+            }
+        }
+    }
+}
 sift_pg_base::pg_backend_local! {
     static ROUTE_CACHE: RefCell<Option<RouteCacheState>> = const { RefCell::new(None) };
 }
 pub(super) unsafe extern "C" fn route_slot_release(s: *mut SiftCacheSlot) {
     let slot = unsafe { &mut *s.cast::<RouteMetaSlot>() };
     unsafe {
-        if !slot.pck2_cache.is_null() {
-            drop(Box::from_raw(slot.pck2_cache));
+        if !slot.pck2_owner.is_null() {
+            sift_pg_base::pg::externs::sift_rs_owned_drop(slot.pck2_owner);
         }
         sift_scope_meta_close(&mut slot.meta);
         sift_rs_f2b_route_reader_free(slot.reader.cast());
@@ -555,7 +567,9 @@ unsafe fn with_slot_pck2_cache(
             s.pck2_cache_tried = true;
             if s.meta.pair_ckpt_v2.len > 0 {
                 if let Some(cache) = Pck2Cache::open((&raw const s.meta.pair_ckpt_v2).cast())? {
-                    s.pck2_cache = Box::into_raw(Box::new(cache));
+                    let (raw, owner) = sift_pg_base::pg::mcxt::pg_own_box(s.slot.cx, cache)?;
+                    s.pck2_cache = raw;
+                    s.pck2_owner = owner;
                 }
             }
         }
