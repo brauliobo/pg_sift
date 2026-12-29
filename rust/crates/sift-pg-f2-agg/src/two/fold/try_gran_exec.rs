@@ -216,13 +216,16 @@ unsafe fn two_preagg_try_cube(
         let read_slot = stored_slot(ctx.pb.record, offer.g);
         let subtract = !ctx.pb.stored.is_null()
             && (*ctx.pb.stored).live
-            && sift_f2_agg::preagg::is_per_granule(
-                (*ctx.pb.stored).granularity,
-                (*ctx.pb.stored).has_lookup,
+            && crate::preagg::core::source_live::elem_gran_live_ok(
+                &*ctx.pb.stored.cast::<crate::preagg::core::abi::CSiftPreaggStored>(),
+                offer,
             )
             && (!offer.dead.is_null()
                 || offer.pend_hit
-                || !offer.patch.is_null()
+                || (!offer.patch.is_null()
+                    && ((*offer.patch.cast::<crate::preagg::live::CLiveGranMap>()).attnum_bloom
+                        & (*ctx.pb.stored).att_bloom)
+                        != 0)
                 || (!ctx.pb.record.is_null()
                     && ((*ctx.pb.record).link.src_ndead > 0
                         || ((*ctx.pb.record).link.flags & TWO_DERIVED_BATCH_CD) != 0)));

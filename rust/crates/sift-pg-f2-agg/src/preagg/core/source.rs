@@ -495,7 +495,7 @@ pub(crate) unsafe fn stored_open_inner(
         sr.heap = heap;
         sr.att_bloom = sp.att_bloom;
         sr.inputs = sp.input_leaves;
-        sr.live = heap != base.cast();
+        sr.live = true;
         sr.binding = binding;
         sr.granularity = gran;
         sr.has_lookup = !sp.lookup_decl.is_null();

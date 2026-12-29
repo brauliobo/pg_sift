@@ -34,7 +34,6 @@ use sift_pg_f2_storage::storage::abi::granule_gp::sift_r3_part_buf_append;
 unsafe fn collect_pred_attrs(
     attrs: *const sift_abi::PgBitmapset,
     base: &crate::preagg::core::abi::CSiftDerivedBase,
-    int_only_ncols: Option<(u32, *mut bool)>,
 ) -> Option<(Vec<c_int>, Vec<c_int>, Vec<u32>)> {
     unsafe {
         let store = base.store.cast::<CSiftF2StoreView>();
@@ -56,12 +55,7 @@ unsafe fn collect_pred_attrs(
             }
             let kind = *(*store).kinds.add(leaf as usize);
             let single = store_attr_leaves(store, *(*store).leaf_attno.add(leaf as usize)) == 1;
-            if let Some((ncols, want)) = int_only_ncols {
-                if (leaf as u32) >= ncols || kind != SIFT_CELL_INT || !single {
-                    return None;
-                }
-                *want.add(leaf as usize) = true;
-            } else if !matches!(kind, SIFT_CELL_INT | SIFT_CELL_F8 | SIFT_CELL_STR) || !single {
+            if !matches!(kind, SIFT_CELL_INT | SIFT_CELL_F8 | SIFT_CELL_STR) || !single {
                 return None;
             }
             atts.push(att);
@@ -143,7 +137,7 @@ unsafe fn eval_predicate_rows(
             &mut *err,
         );
         return_on_error!(err, false);
-        let Some((atts, leaves, kinds)) = collect_pred_attrs(pred.attrs, base, None) else {
+        let Some((atts, leaves, kinds)) = collect_pred_attrs(pred.attrs, base) else {
             sift_derived_predicate_end(ptr::addr_of_mut!(pred).cast());
             return false;
         };
@@ -546,6 +540,7 @@ pub(crate) unsafe fn agg_preagg_live_inner(
 pub(super) unsafe fn live_filter_pred_dead(
     stored: *const CSiftPreaggStored,
     o: *const CSiftF2GranOffer,
+    pmap: *const CLiveGranMap,
     rows: *mut u16,
     np: &mut u16,
     pred_ok: &mut bool,
@@ -590,10 +585,14 @@ pub(super) unsafe fn live_filter_pred_dead(
         }
         let (ncols, _) = part_hdr_dims((*o).part.cast());
         let want = pg_alloc_cur(ncols as usize, true).cast::<bool>();
-        let (atts, leaves, mut ok) = match collect_pred_attrs(pred.attrs, base, Some((ncols, want)))
-        {
-            Some((a, l, _)) => (a, l, true),
-            None => (Vec::new(), Vec::new(), false),
+        let (atts, leaves, kinds, mut ok) = match collect_pred_attrs(pred.attrs, base) {
+            Some((a, l, k)) if l.iter().all(|&lf| (lf as u32) < ncols) => {
+                for &lf in &l {
+                    *want.add(lf as usize) = true;
+                }
+                (a, l, k, true)
+            }
+            _ => (Vec::new(), Vec::new(), Vec::new(), false),
         };
         let mut kept = 0u16;
         if ok {
@@ -619,12 +618,12 @@ pub(super) unsafe fn live_filter_pred_dead(
                 let Some(pass) = eval_pred_row_once(
                     &mut pred,
                     base,
-                    (*o).patch.cast::<CLiveGranMap>(),
+                    pmap,
                     view.as_ptr().cast(),
                     row,
                     &atts,
                     &leaves,
-                    &[],
+                    &kinds,
                     &mut cells,
                     err,
                 ) else {

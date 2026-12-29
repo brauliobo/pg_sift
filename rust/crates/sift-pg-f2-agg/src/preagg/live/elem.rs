@@ -53,6 +53,7 @@ unsafe fn elem_cd_check(
     record: *const SiftDerivedRecord,
     o: *const CSiftF2GranOffer,
     cd: *const CSiftPreaggCubeDesc,
+    reads_sketches: bool,
     rel_att_bloom: u64,
     rel_inputs: *const c_void,
     patched: &mut [u64; SIFT_DV_MASK_WORDS],
@@ -89,7 +90,12 @@ unsafe fn elem_cd_check(
                 !record.is_null() && ((*record).link.flags & SIFT_DERIVED_BATCH_CD) != 0;
             let rel_patch = !or.patch.is_null()
                 && ((*or.patch.cast::<CLiveGranMap>()).attnum_bloom & eff_bloom) != 0;
-            if has_batch_cd || !rel_patch || !sr.live || cdr.ndistinct > 0 || cdr.nsketches > 0 {
+            if has_batch_cd
+                || !rel_patch
+                || !sr.live
+                || cdr.ndistinct > 0
+                || (cdr.nsketches > 0 && reads_sketches)
+            {
                 ok = false;
             } else {
                 let mut it = FromZeros::new_zeroed();
@@ -123,8 +129,8 @@ unsafe fn elem_cd_check(
                     if !sift_f2e_pg_bms_is_member(c_int::from(pr.attnum) - 1, eff_inputs.cast()) {
                         continue;
                     }
-                    ok = false;
-                    break;
+                    patched[(pr.row_ordinal >> 6) as usize] |= 1u64 << (pr.row_ordinal & 63);
+                    has_live_patch = true;
                 }
                 if ok && !has_live_patch {
                     ok = false;
@@ -132,7 +138,7 @@ unsafe fn elem_cd_check(
             }
         }
         if ok && !has_err(err) && !record.is_null() && (*record).link.src_ndead > 0 {
-            if !sift_f2_agg::preagg::is_per_granule(sr.granularity, sr.has_lookup)
+            if !crate::preagg::core::source_live::elem_gran_live_ok(sr, or)
                 || ((*record).link.flags
                     & (SIFT_DERIVED_GRANULE_PAYLOAD | SIFT_DERIVED_UNSETTLED_DV))
                     != 0
@@ -189,6 +195,7 @@ pub(crate) unsafe fn elem_live_subtract_inner(
                 record,
                 o,
                 cd,
+                (*reads_in).sketches,
                 rel_att_bloom,
                 rel_inputs,
                 &mut patched,
@@ -242,20 +249,22 @@ pub(crate) unsafe fn elem_live_subtract_inner(
         if !live_filter_pred_dead(
             stored.cast(),
             o,
+            ptr::null(),
             rows.as_mut_ptr(),
             &mut n,
             &mut pred_ok,
             err,
         ) || has_err(err)
-            || !live_filter_pred_dead(
-                stored.cast(),
-                o,
-                append_rows.as_mut_ptr(),
-                &mut nappend,
-                &mut pred_ok,
-                err,
-            )
-            || has_err(err)
+            || (nappend > 0
+                && (!live_filter_pred_dead(
+                    stored.cast(),
+                    o,
+                    (*o).patch.cast::<CLiveGranMap>(),
+                    append_rows.as_mut_ptr(),
+                    &mut nappend,
+                    &mut pred_ok,
+                    err,
+                ) || has_err(err)))
         {
             return false;
         }

@@ -6,18 +6,27 @@ use crate::preagg::elem_month::{
     CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PDIM_INT64, SIFT_PDIM_MONTH,
     SIFT_PREAGG_MAX_DIMS,
 };
-use crate::preagg::live::sift_preagg_live_dim_transform;
+use crate::preagg::live::{
+    CLivePatch, patch_kind, sift_col_delta_find_row, sift_preagg_live_dim_transform,
+};
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::sink::image::CSiftStrCell;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::format::{
     SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN, SIFT_PCUBE_PER_FACT, SIFT_PDIM_NULLFLAG,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_f2_agg::preagg::live_engine::SIFT_CDCOL_IS_NULL;
 use sift_pg_agg_exec::f2_proj::{CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_pg_f2_storage::storage::abi::consts::SIFT_PMEAS_F4;
+use sift_pg_f2_storage::storage::granule::codes::sift_rs_granule_point_strs;
+use sift_pg_f2_storage::storage::granule::core::{
+    sift_rs_granule_point_f8, sift_rs_granule_point_ints,
+};
+use sift_pg_f2_storage::storage::granule::vec::layout::sift_r3_granule_array_layout_valid;
 use sift_pg_table::col::api::SiftColSchema;
 #[inline]
 const fn preagg_trunc_stride(kind: u8) -> i64 {
@@ -295,6 +304,185 @@ fn find_or_add_group(
         (grp, idx)
     }
 }
+unsafe fn load_elem_leaf_from_view(
+    v: *const u8,
+    leaf: usize,
+    kind: u32,
+    erows: &[u16],
+    lf: &mut ElemPatchLeaf,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        let (nelem, col, rp, n) = (erows.len(), leaf as c_int, erows.as_ptr(), erows.len() as u16);
+        lf.present = true;
+        lf.cnt = nelem as u32;
+        lf.kind = kind;
+        lf.isnull.resize(nelem, false);
+        match kind {
+            SIFT_CELL_INT => {
+                lf.i.resize(nelem, 0);
+                let (vp, np) = (lf.i.as_mut_ptr(), lf.isnull.as_mut_ptr());
+                crate::guard::run_ffi(err, || sift_rs_granule_point_ints(v.cast(), col, rp, n, vp, np));
+            }
+            SIFT_CELL_F8 => {
+                lf.f.resize(nelem, 0.0);
+                let (vp, np) = (lf.f.as_mut_ptr(), lf.isnull.as_mut_ptr());
+                crate::guard::run_ffi(err, || sift_rs_granule_point_f8(v.cast(), col, rp, n, vp, np));
+            }
+            SIFT_CELL_STR => {
+                let mut sc = vec![
+                    CSiftStrCell {
+                        p: ptr::null(),
+                        len: 0,
+                        isnull: true,
+                    };
+                    nelem
+                ];
+                crate::guard::run_ffi(err, || {
+                    sift_rs_granule_point_strs(v.cast(), col, rp, n, sc.as_mut_ptr().cast())
+                });
+                if crate::preagg::core::host::has_err(err) {
+                    return false;
+                }
+                lf.s.resize(nelem, ptr::null());
+                lf.slen.resize(nelem, 0);
+                for (i, c) in sc.iter().enumerate() {
+                    lf.isnull[i] = c.isnull;
+                    lf.s[i] = c.p;
+                    lf.slen[i] = c.len;
+                }
+            }
+            _ => return false,
+        }
+        !crate::preagg::core::host::has_err(err)
+    }
+}
+unsafe fn load_scalar_patch_leaf(
+    offer: &CSiftF2GranOffer,
+    leaf: usize,
+    row: u16,
+    lf: &mut ElemPatchLeaf,
+) {
+    if offer.patch.is_null() || lf.present {
+        return;
+    }
+    unsafe {
+        let p = sift_col_delta_find_row(offer.patch.cast(), (leaf + 1) as i16, row)
+            .cast::<CLivePatch>();
+        if p.is_null() {
+            return;
+        }
+        let pr = &*p;
+        let isnull = (pr.flags & SIFT_CDCOL_IS_NULL) != 0;
+        let kind = u32::from(patch_kind(pr.flags));
+        lf.present = true;
+        lf.cnt = 1;
+        lf.kind = kind;
+        lf.isnull.clear();
+        lf.isnull.push(isnull);
+        if kind == SIFT_CELL_INT {
+            lf.i.clear();
+            lf.i.push(if isnull { 0 } else { pr.val.i });
+        } else if kind == SIFT_CELL_F8 {
+            lf.f.clear();
+            lf.f.push(if isnull { 0.0 } else { pr.val.f });
+        } else {
+            lf.s.clear();
+            lf.slen.clear();
+            lf.s.push(if isnull { ptr::null() } else { pr.val.s.cast() });
+            lf.slen.push(if isnull { 0 } else { u32::from(pr.vlen) });
+        }
+    }
+}
+unsafe fn load_base_elem_leaves(
+    v: *const u8,
+    cd: &CSiftPreaggCubeDesc,
+    target_parent: c_int,
+    row: u16,
+    is_elem_leaf: impl Fn(usize) -> bool,
+    pctx: &mut ElemPatchRowCtx,
+    err: *mut SiftErrBuf,
+) -> bool {
+    unsafe {
+        if target_parent < 0 || v.is_null() {
+            return false;
+        }
+        let mut layout = CSiftArrayLayout::default();
+        let mut layout_ok = false;
+        if sift_r3_granule_array_layout_valid(
+            v.cast(),
+            target_parent,
+            ptr::addr_of_mut!(layout).cast(),
+            ptr::null_mut(),
+            &mut layout_ok,
+        )
+        .is_err()
+            || !layout_ok
+            || layout.offsets.is_null()
+        {
+            return false;
+        }
+        let r = usize::from(row);
+        let start = *layout.offsets.add(r);
+        let end = *layout.offsets.add(r + 1);
+        if end <= start {
+            return true;
+        }
+        if end > u32::from(u16::MAX) {
+            return false;
+        }
+        let erows: Vec<u16> = (start..end).map(|x| x as u16).collect();
+        pctx.has_elem = true;
+        pctx.elem_count = end - start;
+        for d in 0..usize::from(cd.ndims) {
+            let leaf = usize::from(cd.dim_leaf[d]);
+            if leaf < pctx.leaves.len() && is_elem_leaf(leaf) && !pctx.leaves[leaf].present {
+                let kind = if cd.dim_kind[d] == SIFT_PDIM_DICT32 {
+                    SIFT_CELL_STR
+                } else {
+                    SIFT_CELL_INT
+                };
+                if !load_elem_leaf_from_view(v, leaf, kind, &erows, &mut pctx.leaves[leaf], err) {
+                    return false;
+                }
+            }
+        }
+        if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
+            let leaf = usize::from(cd.enum_leaf);
+            if leaf < pctx.leaves.len()
+                && is_elem_leaf(leaf)
+                && !pctx.leaves[leaf].present
+                && !load_elem_leaf_from_view(
+                    v,
+                    leaf,
+                    SIFT_CELL_STR,
+                    &erows,
+                    &mut pctx.leaves[leaf],
+                    err,
+                )
+            {
+                return false;
+            }
+        }
+        for m in 0..usize::from(cd.nmeasures) {
+            let leaf = usize::from(cd.meas_leaf[m]);
+            if leaf < pctx.leaves.len() && is_elem_leaf(leaf) && !pctx.leaves[leaf].present {
+                let mk = cd.meas_kind[m];
+                let kind = if mk == SIFT_PMEAS_F4 || mk == SIFT_PMEAS_F8 {
+                    SIFT_CELL_F8
+                } else if mk == SIFT_PMEAS_INT64 || mk == SIFT_PMEAS_NUM64 {
+                    SIFT_CELL_INT
+                } else {
+                    return false;
+                };
+                if !load_elem_leaf_from_view(v, leaf, kind, &erows, &mut pctx.leaves[leaf], err) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+}
 pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
     o: *const CSiftF2GranOffer,
     v: *const c_void,
@@ -332,10 +520,6 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                 err,
             );
             return_on_error!(err, false);
-            if !pctx.has_elem {
-                return true;
-            }
-            let csize = sift_r3_pg_live_elem_pag_cell_size(&*cd_ptr) as usize;
             let sch_opt = if offer.schema.is_null() {
                 None
             } else {
@@ -349,6 +533,35 @@ pub(crate) unsafe fn sift_r3_rs_preagg_elem_live_replay_row(
                 }
                 false
             };
+            for d in 0..usize::from(cd.ndims) {
+                let leaf = usize::from(cd.dim_leaf[d]);
+                if leaf < pctx.leaves.len() && !is_elem_leaf(leaf) {
+                    load_scalar_patch_leaf(offer, leaf, row, &mut pctx.leaves[leaf]);
+                }
+            }
+            if (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0 {
+                let leaf = usize::from(cd.enum_leaf);
+                if leaf < pctx.leaves.len() && !is_elem_leaf(leaf) {
+                    load_scalar_patch_leaf(offer, leaf, row, &mut pctx.leaves[leaf]);
+                }
+            }
+            if !pctx.has_elem {
+                if !load_base_elem_leaves(
+                    v.cast(),
+                    cd,
+                    target_parent,
+                    row,
+                    is_elem_leaf,
+                    &mut pctx,
+                    err,
+                ) {
+                    return false;
+                }
+                if !pctx.has_elem {
+                    return true;
+                }
+            }
+            let csize = sift_r3_pg_live_elem_pag_cell_size(&*cd_ptr) as usize;
             let mut rfa: Vec<(u32, LiveFacts)> = Vec::new();
             let nelem = pctx.elem_count as usize;
             for e in 0..nelem {

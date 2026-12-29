@@ -350,7 +350,12 @@ pub(crate) fn sift_preagg_stored_read_work(summary_pages: f64, cell_work: f64) -
 }
 #[inline]
 pub(crate) const fn sift_preagg_delta_ok(nrows: u32, n: u16) -> bool {
-    let (cap, pct) = (1228u32, nrows * 15 / 100);
+    if nrows == 0 {
+        return n == 0;
+    }
+    let pct = nrows * 15 / 100;
+    let pct = if pct == 0 { 1 } else { pct };
+    let cap = 1228u32;
     let lim = if cap < pct { cap } else { pct };
     (n as u32) <= lim
 }

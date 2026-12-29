@@ -84,6 +84,10 @@ unsafe fn eval_granule_live_cov(
     err: &mut SiftErrBuf,
 ) -> *const c_char {
     unsafe {
+        let rel_patch = !(*o).patch.is_null()
+            && ((*(*o).patch.cast::<crate::preagg::live::CLiveGranMap>()).attnum_bloom
+                & (*pa).stored.att_bloom)
+                != 0;
         let cov = sift_derived_classify_leaf(&CSiftDerivedLeafInput {
             pruned: false,
             has_derived: true,
@@ -91,7 +95,7 @@ unsafe fn eval_granule_live_cov(
             has_prior_cd: has_applied,
             cd_matches,
             prior_cd_ready: !prior_gm.is_null(),
-            has_col_delta: !(*o).patch.is_null() && (!has_applied || !cd_matches),
+            has_col_delta: rel_patch && (!has_applied || !cd_matches),
             has_dv_delta: if has_applied { dv_diff } else { any_dead_delta },
             baseline_valid: true,
             has_rel_edit: false,
@@ -452,7 +456,10 @@ pub(super) unsafe fn prepare_live(
             }
         } else if !or.gd.is_null()
             && (*pa).stored.live
-            && (!or.patch.is_null()
+            && ((!or.patch.is_null()
+                && ((*or.patch.cast::<crate::preagg::live::CLiveGranMap>()).attnum_bloom
+                    & (*pa).stored.att_bloom)
+                    != 0)
                 || or.pend_hit
                 || !or.dead.is_null()
                 || rr.link.src_ndead != 0
@@ -723,7 +730,10 @@ pub(super) unsafe fn fold_derived(
         } else {
             !(*offer).gd.is_null()
                 && par.stored.live
-                && (!(*offer).patch.is_null()
+                && ((!(*offer).patch.is_null()
+                    && ((*(*offer).patch.cast::<crate::preagg::live::CLiveGranMap>()).attnum_bloom
+                        & par.stored.att_bloom)
+                        != 0)
                     || (*offer).pend_hit
                     || !(*offer).dead.is_null()
                     || (*record).link.src_ndead != 0

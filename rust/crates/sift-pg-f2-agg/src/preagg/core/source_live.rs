@@ -133,6 +133,13 @@ pub(crate) unsafe fn cd_matches_offer_inner(
         true
     }
 }
+#[inline]
+pub(crate) unsafe fn elem_gran_live_ok(sr: &CSiftPreaggStored, o: &CSiftF2GranOffer) -> bool {
+    sift_f2_agg::preagg::is_per_granule(sr.granularity, sr.has_lookup)
+        || (sr.granularity == super::abi::SIFT_PREAGG_PART
+            && !o.desc.is_null()
+            && unsafe { (*o.desc.cast::<SiftPartDesc>()).ngranules == 1 })
+}
 pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
     stored: *mut CSiftPreaggStored,
     record: *const SiftDerivedRecord,
@@ -143,10 +150,7 @@ pub unsafe extern "C" fn sift_preagg_gran_live_dirty(
     unsafe {
         run_pg_ret(ptr::null_mut(), false, |err| {
             let has_src_dead = !record.is_null() && (*record).link.src_ndead > 0;
-            if stored.is_null()
-                || !(*stored).live
-                || !sift_f2_agg::preagg::is_per_granule((*stored).granularity, (*stored).has_lookup)
-            {
+            if stored.is_null() || !(*stored).live || !elem_gran_live_ok(&*stored, &*o) {
                 return false;
             }
             let or = &*o;
@@ -420,7 +424,7 @@ pub unsafe extern "C" fn sift_preagg_elem_granule(
                 pruned: false,
                 has_derived: true,
                 live_enabled: sr.live
-                    && sift_f2_agg::preagg::is_per_granule(sr.granularity, sr.has_lookup)
+                    && elem_gran_live_ok(sr, or)
                     && !pg_env().serializable
                     && pg_snapshot_is_mvcc(or.snap),
                 has_prior_cd: false,

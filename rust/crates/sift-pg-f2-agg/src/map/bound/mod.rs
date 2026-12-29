@@ -170,7 +170,13 @@ unsafe fn pre_checks_rs(
             true
         } else {
             let st = &*pb.stored.cast::<CMapPreaggStored>();
-            if st.granularity == SIFT_PREAGG_GRANULE {
+            if st.granularity == SIFT_PREAGG_GRANULE
+                || (st.granularity == crate::preagg::core::abi::SIFT_PREAGG_PART
+                    && !(*o).desc.is_null()
+                    && (*(*o).desc.cast::<sift_pg_f2_storage::storage::abi::SiftPartDesc>())
+                        .ngranules
+                        == 1)
+            {
                 false
             } else {
                 let baked = sift_pg_map_dead_baked(pb.stored, pb.record, o, err);
