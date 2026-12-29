@@ -568,7 +568,7 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
                     len: 0,
                     part: -1,
                     cube: ptr::null(),
-                    dicts: core::mem::zeroed(),
+                    dicts: sift_pg_base::zero::FromZeros::new_zeroed(),
                     maps: [None, None],
                 })
                 .collect();
@@ -595,7 +595,7 @@ pub(crate) unsafe fn sift_rs_hyb_lookup_splice_full(
                     }
                 } else if !og.is_pass && !og.derived_sec.is_null() {
                     let mut dhdr = [0u8; 168];
-                    let mut dds: [CPartDict; 2] = core::mem::zeroed();
+                    let mut dds: [CPartDict; 2] = sift_pg_base::zero::FromZeros::new_zeroed();
                     let why = sift_derived_list_decode(
                         og.derived_sec,
                         og.derived_len,

@@ -29,7 +29,7 @@ pub(super) unsafe fn lf_attempt(
         let mut guard = UncommittedGuard::new(rel)?;
         let vac_guard = Some(VacReadGuard::begin(rel)?);
         let mut eb = SiftErrBuf::default();
-        let mut entry: CSiftPartitionEntry = zeroed();
+        let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut tv = CPartTailViewBuf([0; 264]);
         let (mut ver, mut cd_appends) = (0u64, 0u64);
         let snap_ok = sift_r3_del_lf_snapshot_try(
@@ -101,7 +101,7 @@ pub(super) unsafe fn lf_attempt(
         let mut done = vec![false; comb.n.max(1) as usize];
         let mut work: Vec<LfWork> = (0..nparts.max(0))
             .map(|_| LfWork {
-                out: zeroed(),
+                out: sift_pg_base::zero::FromZeros::new_zeroed(),
                 append: ptr::null_mut(),
                 orig_stream_len: 0,
                 marks: 0,
@@ -177,7 +177,7 @@ pub(super) unsafe fn lf_attempt(
             active: true,
             is_pair: true,
         };
-        let mut now_entry: CSiftPartitionEntry = zeroed();
+        let mut now_entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut now_tv = CPartTailViewBuf([0; 264]);
         let mut raced = false;
         if !key_hi.is_null() && !route_check(rel, part_id, key_lo, key_hi, &mut now_entry)? {
@@ -286,7 +286,8 @@ pub(super) unsafe fn lf_attempt(
             npin = np;
             pend_rb.pend_base = pb;
         }
-        let mut updated: Vec<CPartDesc> = vec![zeroed(); nparts.max(1) as usize];
+        let mut updated: Vec<CPartDesc> =
+            vec![sift_pg_base::zero::FromZeros::new_zeroed(); nparts.max(1) as usize];
         let (mut nupdated, mut rel_ext, mut nrel) = (0, ptr::null_mut(), 0);
         if fold_pd {
             append_pend_release_extents(

@@ -29,7 +29,6 @@ use crate::f2::storage::part::base::format_abi::CPartMove as CSiftPartMove;
 use crate::f2::storage::root::pg_prims::VacReadGuard;
 use crate::guard::opt_slice;
 use core::ffi::c_int;
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_compact::xform::{RootDirData, compute_prune_plan};
@@ -132,11 +131,11 @@ fn part_blocks_inner(
     keep: *const CSiftPart,
 ) -> Result<Option<Vec<CExtent>>, SiftError> {
     unsafe {
-        let mut rv: CSiftTransformRootView = zeroed();
+        let mut rv: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
         if !(read_part_root_view_try(rel, part, &mut rv)?) {
             return Ok(None);
         }
-        let mut krv: CSiftTransformRootView = zeroed();
+        let mut krv: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
         if let Err(e) = read_part_root_view_try(rel, keep, &mut krv) {
             sift_transform_root_free(&mut rv);
             return Err(e);
@@ -206,7 +205,7 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
         if raw.is_null() {
             return Ok(());
         }
-        let mut rv: CSiftTransformRootView = zeroed();
+        let mut rv: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
         if !{ parse_raw_or_free(raw.cast(), len, &mut rv)? } {
             return Ok(());
         }
@@ -216,7 +215,7 @@ pub(crate) unsafe fn sift_rs_xform_verify_full(
                 let mut ieb = SiftErrBuf::default();
                 let st = sift_host_check_interrupts(&mut ieb);
                 sift_pg_base::pg::error::check_status(st, &ieb)?;
-                let mut ev: CSiftTransformEventView = zeroed();
+                let mut ev: CSiftTransformEventView = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut ok = false;
                 let st = sift_rs_xform_read_event_full(rel, de, true, &mut ev, &mut ok, &mut ieb);
                 sift_pg_base::pg::error::check_status(st, &ieb)?;
@@ -239,7 +238,7 @@ pub(crate) unsafe fn sift_rs_xform_prune_full(
     unsafe {
         let mut meta_buf = [0u8; 512];
         let _ = read_meta_dir_try(rel, &mut meta_buf)?;
-        let mut rv: CSiftTransformRootView = zeroed();
+        let mut rv: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
         if !(read_root_try(rel, &mut rv)?) || rv.dir_hdr.ndir == 0 {
             sift_transform_root_free(&mut rv);
             return Ok(());
@@ -367,7 +366,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
         *applied_out = false;
         let (mut moved, mut old_ref) = (false, CSiftManifestScopeRef::default());
         let mut new_ref = CSiftManifestScopeRef::default();
-        let mut mv: CSiftPartMove = zeroed();
+        let mut mv: CSiftPartMove = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut old_root_ext: Vec<CExtent> = Vec::new();
         let mut new_root_ext: Vec<CExtent> = Vec::new();
         let mut new_raw: *mut u8 = ptr::null_mut();
@@ -379,7 +378,7 @@ pub(crate) unsafe fn sift_rs_xform_move_event_full(
             if let Some(oref) = find_lineage_ref_try(rel, meta_buf.as_ptr())? {
                 old_ref = oref;
                 let rp = open_part_try(rel, old_ref.header_blk, old_ref.meta_gen)?;
-                let mut rv: CSiftTransformRootView = zeroed();
+                let mut rv: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
                 if read_part_root_view_try(rel, rp, &mut rv)? {
                     let move_res = (|| -> Result<(), SiftError> {
                         if slot < rv.dir_hdr.ndir {

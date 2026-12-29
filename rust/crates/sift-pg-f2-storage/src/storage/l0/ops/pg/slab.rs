@@ -65,7 +65,7 @@ pub unsafe fn sift_r3_l0c_manifest_publish_try(
         *committed_out = false;
         *is_table_out = stor_rel_info(rel, ptr::null_mut()).result_code != RELKIND_INDEX;
 
-        let mut edit = core::mem::zeroed::<CSiftManifestEdit>();
+        let mut edit = <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
         edit.part_id = part_id;
         edit.key_lo = key_lo;
         edit.set_l0_slab = true;
@@ -93,8 +93,9 @@ unsafe fn slab_init_page(pg: *mut c_char, gen_num: u64, pid: u32, next: u32) {
 unsafe fn slab_place_batch(pg: *mut c_char, rec: *const c_char, pages: c_int, nrows: u32) {
     unsafe {
         let b_nrows = u32::from(l0_batch_rows(rec));
-        let b_bytes = rec.byte_add(4).cast::<u32>().read_unaligned();
-        let b_xmin = rec.byte_add(8).cast::<u32>().read_unaligned();
+        let rh = sift_pg_base::guard::opt_slice(rec.cast::<u8>(), 12);
+        let b_bytes = u32::from_le_bytes([rh[4], rh[5], rh[6], rh[7]]);
+        let b_xmin = u32::from_le_bytes([rh[8], rh[9], rh[10], rh[11]]);
         let mut mp: u32 = 0;
         let mut fr: u32 = 0;
 
@@ -127,7 +128,8 @@ unsafe fn lock_slab_buf(
             pid,
             SIFT_PT_L0_SLAB,
         )?;
-        let magic = pg.byte_add(24).cast::<u32>().read_unaligned();
+        let pg_bytes = sift_pg_base::guard::opt_slice(pg.cast::<u8>(), 28);
+        let magic = u32::from_le_bytes([pg_bytes[24], pg_bytes[25], pg_bytes[26], pg_bytes[27]]);
         let used = sift_r3_pf_page_get_used(pg);
         if magic != SIFT_L0_SLAB_MAGIC
             || !{ sift_l0_slab_sum_ok(pg.cast(), false) }
@@ -252,7 +254,8 @@ unsafe fn slab_place_or_add(
 ) -> Result<(), SiftError> {
     unsafe {
         let b_nrows = u32::from(l0_batch_rows(rec));
-        let b_bytes = rec.byte_add(4).cast::<u32>().read_unaligned();
+        let rh = sift_pg_base::guard::opt_slice(rec.cast::<u8>(), 8);
+        let b_bytes = u32::from_le_bytes([rh[4], rh[5], rh[6], rh[7]]);
         let mut buf: c_int = 0;
         let mut pg_ptr: *mut c_char = ptr::null_mut();
         if c.tail != INVALID_BLOCK_NUMBER {
@@ -378,7 +381,8 @@ pub unsafe fn sift_r3_l0c_slab_commit_batches_try(
                 if c.reverse && c.tail != anchor {
                     let entry = &*entry_raw;
                     let tv = &*tv_raw;
-                    let mut edit = core::mem::zeroed::<CSiftManifestEdit>();
+                    let mut edit =
+                        <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
                     edit.part_id = part_id;
                     edit.key_lo = key_lo;
                     edit.set_l0_slab = true;
@@ -507,7 +511,8 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                     if !lock_range_impl(rel, part_id, key_lo, key_hi, (&raw mut e).cast())? {
                         res_code = SIFT_L0_MOVED;
                     } else {
-                        let mut tv = core::mem::zeroed::<CSiftPartTailView>();
+                        let mut tv =
+                            <CSiftPartTailView as sift_pg_base::zero::FromZeros>::new_zeroed();
                         part_tail_read_inner(rel, &e, &mut tv)?;
                         let c = slab_chain_to_append(rel, part_id, tv.l0_head)?;
                         let mut mp: u32 = 0;
@@ -546,7 +551,8 @@ pub unsafe fn sift_r3_l0c_slab_append_del_try(
                                     let _ = slab_pdel_place(rel, &e, &tv, dels, ndel, 0, x)?;
                                 }
                                 let b_nrows = u32::from(l0_batch_rows(rec0));
-                                let b_bytes = rec0.byte_add(4).cast::<u32>().read_unaligned();
+                                let rh0 = sift_pg_base::guard::opt_slice(rec0.cast::<u8>(), 8);
+                                let b_bytes = u32::from_le_bytes([rh0[4], rh0[5], rh0[6], rh0[7]]);
                                 if tv.l0_head == INVALID_BLOCK_NUMBER {
                                     let (nb, _) = crate::f2::storage::build::bl::bl_blk_open(
                                         rel, sp.blk, 0, false, 0, 0,

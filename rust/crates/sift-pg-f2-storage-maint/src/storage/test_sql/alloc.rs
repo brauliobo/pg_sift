@@ -26,7 +26,7 @@ use crate::f2::storage::test_sql::host::{
 };
 use crate::f2::storage::test_sql::requests;
 use core::ffi::c_int;
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -135,7 +135,8 @@ pub fn sql_f2_release_retry(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                 nblocks: 1,
             },
         ];
-        let mut guard: Box<CSiftUncommittedGuard> = Box::new(zeroed());
+        let mut guard: Box<CSiftUncommittedGuard> =
+            Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         sift_uncommitted_guard_init(&mut *guard, rel.raw());
         let mut eb = SiftErrBuf::default();
         let track_st = {
@@ -177,7 +178,8 @@ pub fn sql_f2_release_uncommitted(
 ) -> Result<SqlRet, SiftError> {
     unsafe {
         let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-        let mut guard: Box<CSiftUncommittedGuard> = Box::new(zeroed());
+        let mut guard: Box<CSiftUncommittedGuard> =
+            Box::new(sift_pg_base::zero::FromZeros::new_zeroed());
         sift_uncommitted_guard_init(&mut *guard, rel.raw());
         let mut eb = SiftErrBuf::default();
         let mut blk = INVALID_BLOCK_NUMBER;
@@ -294,7 +296,7 @@ pub fn sql_f2_part_blocks(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
 }
 pub fn sql_f2_meta_inline(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = open_idx_share_nolock(fcinfo)?;
-    let mut m: SiftColMetaPageData = unsafe { zeroed() };
+    let mut m: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut c = sift_pg_base::req!(requests::ReadMeta; relation: (rel.raw()).cast(), meta: (&raw mut m).cast(), inline_entries: true);
     c.call()?;
     let n = c.count as i32;
@@ -388,10 +390,10 @@ pub fn sql_f2_leaf_zones(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
         let mut rc = sift_pg_base::req!(requests::Storage; relation: (rel.raw()).cast(), kind: 0);
         rc.call()?;
         let col_def = &*(*rc.schema.cast::<CF2tColSchema>()).cols.add(leaf as usize);
-        let mut val: CColValue = zeroed();
+        let mut val: CColValue = sift_pg_base::zero::FromZeros::new_zeroed();
         val.v_bits = lit.as_ptr() as usize as u64;
         val.len = lit.len() as u32;
-        let mut pred: CColPred = zeroed();
+        let mut pred: CColPred = sift_pg_base::zero::FromZeros::new_zeroed();
         pred.col = leaf;
         pred.op = op;
         pred.nvals = 1;
@@ -459,7 +461,7 @@ pub fn sql_f2_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
             let mut kn = vec![false; nr];
             let mut mn = vec![false; nr];
             let mut dn = vec![false; nr];
-            let mut s: Vec<CStrCell> = vec![zeroed(); nr];
+            let mut s: Vec<CStrCell> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); nr];
             {
                 sift_rs_granule_tids_head(&v, nr as c_int, tids2.as_mut_ptr())?;
                 sift_rs_granule_ints(&v, 0, k.as_mut_ptr(), kn.as_mut_ptr())?;

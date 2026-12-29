@@ -375,7 +375,7 @@ pub unsafe fn sift_r3_f2_build_worker(
     sift_pg_base::guard::call_host(|err| {
         run_status(err, || unsafe {
             let cx = sift_r3_mcxt_current();
-            let mut w: CParWorker = core::mem::zeroed();
+            let mut w: CParWorker = sift_pg_base::zero::FromZeros::new_zeroed();
             sift_r3_par_worker_begin_try(&mut w, toc)?;
             let sh_ptr = w.shared.cast::<CF2BuildShared>();
             let sh = &mut *sh_ptr;

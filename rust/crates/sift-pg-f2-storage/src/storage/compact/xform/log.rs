@@ -24,7 +24,6 @@ use crate::host::{
     sift_rs_f2b_lineage_read,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::format::{SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4};
 use sift_abi::{HostRel, SiftErrBuf};
@@ -319,7 +318,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
         if prep_out.is_null() {
             return Err(invalid_err("null prep_out"));
         }
-        *prep_out = zeroed();
+        *prep_out = sift_pg_base::zero::FromZeros::new_zeroed();
         if ndrafts <= 0 {
             return Ok(());
         }
@@ -336,7 +335,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
         let (manifest_version, nscopes, scope_dir_blk, scope_dir_gen) =
             read_meta_dir_try(rel, &mut meta_buf)?;
         let mut eb = SiftErrBuf::default();
-        let mut prev: CSiftTransformRootView = zeroed();
+        let mut prev: CSiftTransformRootView = sift_pg_base::zero::FromZeros::new_zeroed();
         let (mut old_ref, mut old_ext) = (CSiftManifestScopeRef::default(), ptr::null_mut());
         let mut nold_ext: c_int = 0;
         let mut found_ref = false;
@@ -390,7 +389,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                 next_seq = next_seq.max(prev.root.next_seq);
                 retired_seq = prev.dir_hdr.retired_seq;
             } else {
-                let mut llog: CSiftLineageLog = zeroed();
+                let mut llog: CSiftLineageLog = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut lok = false;
                 sift_rs_f2b_lineage_read(rel, &mut llog, &mut lok)?;
                 if lok && llog.hdr.nevents > 0 {
@@ -419,7 +418,8 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                             compact_visit(CompactVisit::DraftFromLegacyEvent);
                             let built =
                                 draft_from_legacy_slng(lev.hdr.flags, &old_t, &new_t, &gm_t);
-                            let mut ld: CSiftTransformDraft = zeroed();
+                            let mut ld: CSiftTransformDraft =
+                                sift_pg_base::zero::FromZeros::new_zeroed();
                             write_draft_build_out(&mut ld, lev.hdr.part_id, &built)?;
                             let ev_gen = manifest_new_gen(rel)?;
                             let eref = write_one_event_part(
@@ -613,7 +613,7 @@ pub(crate) unsafe fn sift_rs_xform_finish_prepared(
         if !p.old_ext.is_null() {
             pg_free(p.old_ext);
         }
-        *p = zeroed();
+        *p = sift_pg_base::zero::FromZeros::new_zeroed();
         Ok(())
     }
 }

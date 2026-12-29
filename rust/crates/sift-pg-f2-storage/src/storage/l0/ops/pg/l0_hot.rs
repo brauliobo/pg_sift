@@ -79,14 +79,14 @@ unsafe fn hot_commit_anchor(
         if !committed.is_null() {
             *committed = false;
         }
-        let mut edit = core::mem::zeroed::<CManifestEdit>();
+        let mut edit = <CManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
         edit.part_id = entry.part_id;
         edit.key_lo = key_lo;
         let ep = (&raw mut edit).cast::<u8>();
         {
             let _ = (ep, anchor, totals, bounds);
         }
-        let mut full = core::mem::zeroed::<CSiftManifestEdit>();
+        let mut full = <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
         full.part_id = entry.part_id;
         full.key_lo = key_lo;
         full.set_l0_slab = true;
@@ -271,7 +271,7 @@ pub(super) unsafe extern "C" fn rs_flush_anchor(ctx: *mut c_void, anchor: u32, t
             hf.seal_dir = anchor;
             let (found, _, cur) = mf_find_entry_inner(hf.rel, hf.part_id, hf.key_lo)?;
             if found {
-                let mut tv = core::mem::zeroed::<CSiftPartTailView>();
+                let mut tv = <CSiftPartTailView as sift_pg_base::zero::FromZeros>::new_zeroed();
                 part_tail_read_inner(hf.rel, &cur, &mut tv)?;
 
                 hot_commit_anchor(
@@ -286,7 +286,7 @@ pub(super) unsafe extern "C" fn rs_flush_anchor(ctx: *mut c_void, anchor: u32, t
                 )?;
             } else {
                 hf.seal_committed = false;
-                let mut edit = core::mem::zeroed::<CSiftManifestEdit>();
+                let mut edit = <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
                 edit.part_id = hf.part_id;
                 edit.key_lo = hf.key_lo;
                 edit.set_l0_slab = true;
@@ -306,7 +306,7 @@ pub(super) unsafe extern "C" fn rs_flush_anchor(ctx: *mut c_void, anchor: u32, t
 pub(super) unsafe extern "C" fn rs_flush_publish(ctx: *mut c_void, anchor: u32, totals: CL0Totals) {
     unsafe {
         let hf = &mut *ctx.cast::<HotFlushCtx>();
-        let mut edit = core::mem::zeroed::<CSiftManifestEdit>();
+        let mut edit = <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
         edit.part_id = hf.part_id;
         edit.key_lo = hf.key_lo;
         edit.set_l0_slab = true;
@@ -341,7 +341,7 @@ pub(crate) unsafe extern "C" fn rs_admit_hot_part(
                 sift_r3_l0_part_lock_acquire_try(rel, hf.part_id, 0, false, output, eb)
             })?;
             let (found, _, cur) = mf_find_entry_inner(rel, hf.part_id, hf.key_lo)?;
-            let mut tv = core::mem::zeroed::<CSiftPartTailView>();
+            let mut tv = <CSiftPartTailView as sift_pg_base::zero::FromZeros>::new_zeroed();
             if found {
                 part_tail_read_inner(rel, &cur, &mut tv)?;
             }
@@ -443,7 +443,8 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                             eb,
                         )
                     })?;
-                    let flags = pg.byte_add(24 + 4).cast::<u16>().read_unaligned();
+                    let pg_bytes = sift_pg_base::guard::opt_slice(pg.cast::<u8>(), 24 + 6);
+                    let flags = u16::from_le_bytes([pg_bytes[24 + 4], pg_bytes[24 + 5]]);
 
                     crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdunlock(&h.io, anchor);
 
@@ -498,7 +499,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                         )
                     }?;
                 }
-                let mut d = core::mem::zeroed::<crate::f2::storage::l0::uniq::CL0ShardDirData>();
+                let mut d = <crate::f2::storage::l0::uniq::CL0ShardDirData as sift_pg_base::zero::FromZeros>::new_zeroed();
                 { sift_r3_l0_dir_read(&h.io, dir, &mut d) }?;
                 let d_gc: GcL0ShardDirData = ptr::read((&raw const d));
                 let totals = sift_l0_dir_totals((&raw const h.io).cast(), dir, d_gc, false);
@@ -507,7 +508,7 @@ pub unsafe fn sift_r3_l0_hot_settle_body_try(
                     let spec = stor_store_info(store.cast(), 1).kinds;
                     sift_l0_bounds_empty_known(spec.cast())
                 } else {
-                    let mut b = core::mem::zeroed::<CL0Bounds>();
+                    let mut b = <CL0Bounds as sift_pg_base::zero::FromZeros>::new_zeroed();
 
                     ptr::copy_nonoverlapping(
                         (&raw const cur_tv.l0_bounds).cast::<u8>(),
@@ -597,9 +598,9 @@ pub unsafe fn sift_r3_l0_hot_peek_head_try(
                     )
                 })?;
                 let is_d = sift_l0_page_is_dir(pg);
-                let dflags = *pg
-                    .byte_add(24 + crate::f2::storage::l0::ops::SIZEOF_L0_SLAB_HDR as usize + 6)
-                    .cast::<u16>();
+                let doff = 24 + crate::f2::storage::l0::ops::SIZEOF_L0_SLAB_HDR as usize + 6;
+                let pg_bytes = sift_pg_base::guard::opt_slice(pg.cast::<u8>(), doff + 2);
+                let dflags = u16::from_le_bytes([pg_bytes[doff], pg_bytes[doff + 1]]);
 
                 crate::f2::storage::l0::ops::href::sift_r3_l0h_io_rdunlock(&h.io, tv.l0_head);
                 *is_dir_out = is_d;
@@ -765,7 +766,8 @@ pub unsafe fn sift_r3_l0_hot_write_batches_try(
                 }
                 while *applied < nrecs {
                     let rec = *recs.add(*applied as usize);
-                    let rec_bytes = rec.byte_add(4).cast::<u32>().read_unaligned();
+                    let rh = sift_pg_base::guard::opt_slice(rec.cast::<u8>(), 8);
+                    let rec_bytes = u32::from_le_bytes([rh[4], rh[5], rh[6], rh[7]]);
                     let req = L0GcReq {
                         locator: *loc,
                         _pad0: 0,

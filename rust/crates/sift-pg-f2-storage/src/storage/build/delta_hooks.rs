@@ -23,7 +23,6 @@ use crate::f2::storage::root::entry::{
 };
 use crate::host::sift_maint_objects;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::format::{
     SIFT_F2_FMT_2_4, SIFT_PART_FLAG_TIME_COLD, SIFT_PART_FLAG_TIME_HOT, SIFT_PART_FLAG_UNFROZEN,
@@ -51,6 +50,7 @@ struct CCompactResult {
     nparts_out: c_int,
     promoted: bool,
 }
+sift_pg_base::from_zeros!(CCompactResult);
 use sift_pg_base::pg::externs::{sift_dead_rewrite_pct, sift_format_write_ceiling};
 unsafe extern "C" {
     static sift_format_24_compat: c_int;
@@ -71,8 +71,8 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let mut joined: CSiftPartDesc = zeroed();
-        let mut result: CCompactResult = zeroed();
+        let mut joined: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut result: CCompactResult = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut done = false;
         {
             let _sc = match ScratchCx::enter(c"sift compact output join".as_ptr(), err) {
@@ -126,7 +126,7 @@ pub unsafe fn sift_f2d_compact_join_outputs_try(
             ));
             if !done && n > 2 {
                 ngiven = 0;
-                result = zeroed();
+                result = sift_pg_base::zero::FromZeros::new_zeroed();
                 sift_pg_base::try_status!(try_join(
                     n - 1,
                     &mut given,

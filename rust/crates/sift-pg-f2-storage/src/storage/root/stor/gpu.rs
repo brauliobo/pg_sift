@@ -221,7 +221,8 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
             let nz = q.nzone as usize;
             let nin = q.nin as usize;
             let mut preds: Vec<CColPred> = Vec::with_capacity(nz + nin + 1);
-            let mut zvals: Vec<CColValue> = vec![core::mem::zeroed(); nz + 1];
+            let mut zvals: Vec<CColValue> =
+                vec![sift_pg_base::zero::FromZeros::new_zeroed(); nz + 1];
             let mut in_vecs: Vec<Vec<CColValue>> = Vec::new();
             for (i, zi) in q.zone[..nz].iter().enumerate() {
                 zvals[i].v_bits = zi.val as u64;
@@ -240,7 +241,8 @@ pub unsafe fn sift_r3_gpu_key_prune_begin(
                 if ii.negate {
                     continue;
                 }
-                let mut iv = vec![core::mem::zeroed::<CColValue>(); ii.n as usize];
+                let mut iv =
+                    vec![<CColValue as sift_pg_base::zero::FromZeros>::new_zeroed(); ii.n as usize];
                 let values = sift_pg_base::guard::opt_slice(ii.vals, iv.len());
                 for (dst, &value) in iv.iter_mut().zip(values) {
                     dst.v_bits = value as u64;
@@ -571,7 +573,7 @@ pub unsafe fn sift_r3_gpu_plan_desc_at(
                 .parts
                 .add(j as usize)
         };
-        let nrows = d.byte_add(56).cast::<u64>().read_unaligned();
+        let nrows = (*d).nrows;
         let skip = nrows == 0
             || (has_in_vals && !has_cd && !{ sift_f2_part_overlaps(d.cast(), (&raw const kp.ks)) });
         {
@@ -624,8 +626,9 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             let tv = plan_tails(w.view).add(idx * SIZEOF_PART_TAIL_VIEW);
             let part_id = *e.cast::<u64>();
             if w.has_vm {
-                let tid_min = d.byte_add(176).cast::<u64>().read_unaligned();
-                let tid_max = d.byte_add(184).cast::<u64>().read_unaligned();
+                let sd = &*d.cast::<crate::f2::storage::abi::structs::CSiftPartDesc>();
+                let tid_min = sd.tid_min;
+                let tid_max = sd.tid_max;
                 let mut clean = false;
                 if w.vm.mvcc && tid_max != 0 {
                     let mut pr = ColumnProjection {
@@ -690,7 +693,13 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             let s0 = stor_store_info(w.store, 0);
             let kinds = s0.kinds.cast::<i32>();
             let hints = s0.columns.cast::<u8>();
-            let (map, o) = (*pin.byte_add(512).cast::<*const u8>(), &mut *out);
+            let (map, o) = (
+                (*pin.cast::<sift_pg_col::host::types::CSiftF2PartPin>())
+                    .col_map
+                    .cast::<u8>()
+                    .cast_const(),
+                &mut *out,
+            );
             let ncols = q.ncols as usize;
             for c in 0..ncols {
                 if !ok {
@@ -809,10 +818,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
                     .cast::<CGbufPinSlot>();
                 {
                     pin_slot_attach(pin.cast(), pslot, ptr::null_mut());
-                    {
-                        let _p = pin.byte_add(112).cast::<i32>();
-                        _p.write_unaligned(_p.read_unaligned() + (1));
-                    }
+                    (*pin.cast::<sift_pg_col::host::types::CSiftF2PartPin>()).ext_holds += 1;
                     sift_f2_pin_disown(pin.cast());
                 }
                 o.pin = pin.cast();

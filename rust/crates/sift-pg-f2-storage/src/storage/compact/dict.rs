@@ -345,7 +345,7 @@ pub unsafe fn sift_dict_merge_spec(
     spec: *const CSiftPartSpec,
 ) -> CSiftPartSpec {
     unsafe {
-        let mut out: CSiftPartSpec = core::mem::zeroed();
+        let mut out: CSiftPartSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_rs_dict_merge_spec(m, spec.cast(), (&raw mut out).cast());
         out
     }

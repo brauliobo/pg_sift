@@ -150,7 +150,7 @@ local_request!(FlushSlab, relation: *mut HostRel, key: *mut u8, spec: *mut u8, g
 request!(CacheStats, sift_f2t_cache_stats, count: u64, reset: bool);
 local_request!(ReadDeletes, relation: *mut HostRel, data: *mut u8, count: i64, pages: i64, generation: u64, block: u64 => |c| { let (mut cnt, mut np) = (0i32, 0i32); c.data = l0::del::pend::stamp::sift_pend_del_read(c.relation, c.generation, c.block as u32, &mut cnt, core::ptr::null_mut(), &mut np).cast(); c.count = i64::from(cnt); c.pages = i64::from(np); });
 local_request!(TrySeal, relation: *mut HostRel, part: *mut u8, flags: u64, sealed: bool => |c| {
-    let mut hc = core::mem::zeroed::<crate::host::CXidHorizonCache>();
+    let mut hc = <crate::host::CXidHorizonCache as sift_pg_base::zero::FromZeros>::new_zeroed();
     crate::host::sift_xid_horizon_init(&mut hc, sift_pg_core::sys::common::CFullTransactionId { value: sift_pg_base::pg::externs::ReadNextFullTransactionId() });
     c.sealed = root::trampolines::sift_part_try_seal(c.relation, c.flags as u32, c.part.cast(), (&raw mut hc).cast());
 });

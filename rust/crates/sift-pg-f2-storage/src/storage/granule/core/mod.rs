@@ -22,7 +22,7 @@ use sift_f2_wire::page::crc32c;
 pub use sift_pg_col::host::types::CGranuleWideVisitFn;
 #[inline]
 unsafe fn chunks_ptr(hdr: *const CGranuleHeader) -> *const CChunkRef {
-    unsafe { hdr.byte_add(16).cast::<CChunkRef>() }
+    unsafe { hdr.add(1).cast::<CChunkRef>() }
 }
 #[inline]
 fn check_col(v: &CGranuleView, col: c_int) -> Result<(), sift_host::SiftError> {
@@ -39,7 +39,7 @@ fn check_col(v: &CGranuleView, col: c_int) -> Result<(), sift_host::SiftError> {
 unsafe fn exc_mask_of(h: *const CExcHeader) -> *const u64 {
     unsafe {
         if ((*h).flags & SIFT_EXC_MASKED) != 0 {
-            h.byte_add(8).cast::<u64>()
+            h.add(1).cast::<u64>()
         } else {
             ptr::null()
         }

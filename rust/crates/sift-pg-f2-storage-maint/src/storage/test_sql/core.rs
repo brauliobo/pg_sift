@@ -23,7 +23,6 @@ use crate::f2::storage::test_sql::host::{
 use crate::f2::storage::test_sql::requests;
 use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
 use core::ffi::c_int;
-use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
@@ -53,6 +52,7 @@ struct CF2ScanStats {
     prefetched: i64,
     strides_pruned: i64,
 }
+sift_pg_base::from_zeros!(CF2ScanStats);
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CPlanCacheStats {
@@ -64,6 +64,7 @@ struct CPlanCacheStats {
     shm_loads: i64,
     shm_publishes: i64,
 }
+sift_pg_base::from_zeros!(CPlanCacheStats);
 #[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
 pub struct CScopeRef {
@@ -85,7 +86,7 @@ pub fn sql_scan_counters(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
     let st = unsafe {
         let st = sift_f2_scan_stats;
         if reset {
-            sift_f2_scan_stats = zeroed();
+            sift_f2_scan_stats = sift_pg_base::zero::FromZeros::new_zeroed();
         }
         st
     };
@@ -111,7 +112,7 @@ pub fn sql_prune_counters(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
     let vals = unsafe {
         let st = sift_f2_scan_stats;
         if reset {
-            sift_f2_scan_stats = zeroed();
+            sift_f2_scan_stats = sift_pg_base::zero::FromZeros::new_zeroed();
         }
         [
             st.parts_read,
@@ -126,7 +127,7 @@ pub fn sql_plan_cache(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
     let vals = unsafe {
         let c = sift_plan_cache_stats;
         if reset {
-            sift_plan_cache_stats = zeroed();
+            sift_plan_cache_stats = sift_pg_base::zero::FromZeros::new_zeroed();
         }
         [
             c.hits,
@@ -323,7 +324,7 @@ pub fn sql_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
             secs.push(mk_in(0x0FFF, SIFT_SEC_FLAG_REQUIRED, &odd, false));
         }
         let pgen = manifest_new_gen(rel.raw(), 1)?;
-        let mut pin: CPartIn = zeroed();
+        let mut pin: CPartIn = sift_pg_base::zero::FromZeros::new_zeroed();
         pin.part_id = 1;
         pin.part_gen = pgen;
         pin.level = 1;
@@ -393,7 +394,7 @@ fn write_rows(
             let i = if reverse { n - 1 - j } else { j };
             let k = base + i64::from(i);
             let (mv, mn, dv, _dn, sv, sn) = gen_row(mode, k);
-            let mut cells: [CCell; F2_NCOLS] = zeroed();
+            let mut cells: [CCell; F2_NCOLS] = sift_pg_base::zero::FromZeros::new_zeroed();
             cells[0].i = k;
             cells[1].isnull = sn;
             cells[1].s = sv.as_ptr().cast();
@@ -417,7 +418,7 @@ fn write_rows(
             rb.0.cast(),
             (&raw const spec).cast(),
         );
-        let mut cols: [CColIn; F2_NCOLS] = zeroed();
+        let mut cols: [CColIn; F2_NCOLS] = sift_pg_base::zero::FromZeros::new_zeroed();
         let rows = sift_rowbuf_rows(rb.0, cols.as_mut_ptr(), (&raw const spec).cast());
         let pgen = manifest_new_gen(rel, 1)?;
         let tier = if level == 0 {

@@ -8,7 +8,7 @@ use super::types_scan::{CSiftStoreScan, CSiftStoreScanOpts};
 use crate::f2::storage::abi::structs::CSiftPartitionEntry;
 use crate::f2::storage::compact::runner::pg_try::{part_has_col_delta, pg_try};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
@@ -479,7 +479,7 @@ pub(super) fn parallel_entry(
             let r = &*reference;
             let tail_backed = (r.entry_flags & SIFT_PARTENTRY_TAIL_BACKED) != 0;
             let tv = tail;
-            *tv = zeroed();
+            *tv = sift_pg_base::zero::FromZeros::new_zeroed();
             (*tv).tail_blk = if tail_backed {
                 r.pend_del_blk
             } else {
@@ -494,7 +494,7 @@ pub(super) fn parallel_entry(
                 crate::host::sift_par_cdview_attach(delta.cast(), offset as u32, tv.cast());
             }
             let e = entry;
-            *e = zeroed();
+            *e = sift_pg_base::zero::FromZeros::new_zeroed();
             (*e).part_id = r.part_id;
             (*e).l0_slab_blk = r.l0_slab_blk;
             (*e).pend_del_blk = r.pend_del_blk;

@@ -373,10 +373,16 @@ impl CompactJobState {
         Ok(())
     }
     pub(crate) fn derived_has_snap(&self) -> bool {
+        #[repr(C)]
+        struct CDerivedSnapHead {
+            _head: *mut c_void,
+            snap: *mut c_void,
+        }
+        const _: () = assert!(core::mem::offset_of!(CDerivedSnapHead, snap) == 8);
         if self.derived.is_null() {
             return false;
         }
-        let snap = unsafe { *self.derived.byte_add(8).cast::<*mut c_void>() };
+        let snap = unsafe { (*self.derived.cast::<CDerivedSnapHead>()).snap };
         !snap.is_null()
     }
     pub(crate) fn write_side(

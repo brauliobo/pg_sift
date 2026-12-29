@@ -12,7 +12,6 @@ use crate::f2::storage::root::scan::prims::{
 };
 use core::cell::Cell;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -70,7 +69,7 @@ pub(super) unsafe fn loc_slab_check_rs(
         }
         let mut need_bounds = !*known_inout || *head_inout != lh;
         if !need_bounds && refresh {
-            let mut cur: CChainStamp = zeroed();
+            let mut cur: CChainStamp = sift_pg_base::zero::FromZeros::new_zeroed();
             crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_stamp(rel, e.part_id, lh, &mut cur)?;
             let stp = &*stamp_inout;
             if stp.lsn == cur.lsn && stp.count == cur.count && stp.pages == cur.pages {
@@ -245,7 +244,7 @@ pub(super) unsafe fn loc_point_rs(
     found_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        *loc = zeroed();
+        *loc = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut guarded = false;
         let is_index = sift_pg_base::guard::host_out(false, |output, eb| {
             f2e_loc_begin(rel, &mut guarded, output, eb)

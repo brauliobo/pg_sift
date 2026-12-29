@@ -58,14 +58,7 @@ fn lz4_compress_block(raw: &[u8]) -> Option<Box<[u8]>> {
         scratch.resize(bound, 0);
     }
     let clen = unsafe {
-        sift_f2d_colz_compress(
-            alg,
-            0,
-            raw.as_ptr(),
-            raw.len(),
-            scratch.as_mut_ptr(),
-            bound,
-        )
+        sift_f2d_colz_compress(alg, 0, raw.as_ptr(), raw.len(), scratch.as_mut_ptr(), bound)
     };
     let max_useful = raw.len().saturating_mul(3) / 4;
     let out = if clen > 0 && clen <= max_useful {
@@ -309,7 +302,14 @@ fn insert_lru_entry(
                 lz4_compress_block,
             );
         } else {
-            cache.insert_tick_with(key, rel_hash, raw_fn(), eff_budget, tick, lz4_compress_block);
+            cache.insert_tick_with(
+                key,
+                rel_hash,
+                raw_fn(),
+                eff_budget,
+                tick,
+                lz4_compress_block,
+            );
         }
     });
 }

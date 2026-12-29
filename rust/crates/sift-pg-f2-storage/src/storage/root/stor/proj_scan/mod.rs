@@ -200,10 +200,8 @@ pub unsafe fn sift_r3_pa_write_setup_try(
             let src = scope_alloc(size_of::<CPartDesc>(), false)?.cast::<CPartDesc>();
             *src = *part_ptr.cast::<CPartDesc>();
             if (u32::from((*src).flags) & SIFT_PART_FLAG_DV_SETTLED) == 0 {
-                {
-                    (*src).dv_blk = INVALID_BLOCK_NUMBER;
-                    src.byte_add(64).cast::<u64>().write_unaligned(0);
-                }
+                (*src).dv_blk = INVALID_BLOCK_NUMBER;
+                (*src.cast::<crate::f2::storage::abi::structs::CSiftPartDesc>()).ndead = 0;
             }
             let pred =
                 scope_alloc(size_of::<CDerivedPredicate>(), true)?.cast::<CDerivedPredicate>();
@@ -382,8 +380,9 @@ pub unsafe fn sift_r3_pa_write_finish_try(
         (|| -> Result<(), SiftError> {
             let src = &*source_ptr.cast::<CPartDesc>();
             let part = &*part_ptr.cast::<CPartDesc>();
-            let src_ndead = { source_ptr.byte_add(64).cast::<u64>().read_unaligned() } as u32;
-            let mut rec = core::mem::zeroed::<SiftDerivedRecord>();
+            let src_ndead = (*source_ptr.cast::<crate::f2::storage::abi::structs::CSiftPartDesc>())
+                .ndead as u32;
+            let mut rec = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
             rec.link.src_dv_gen = if src.dv_blk != INVALID_BLOCK_NUMBER {
                 src.dv_gen
             } else {
@@ -398,7 +397,7 @@ pub unsafe fn sift_r3_pa_write_finish_try(
             if !part_writer.is_null() {
                 rec.link.src_gen = src.part_gen;
                 rec.link.derived_gen = part_gen;
-                let mut pd = core::mem::zeroed::<CPartDesc>();
+                let mut pd = <CPartDesc as sift_pg_base::zero::FromZeros>::new_zeroed();
                 { sift_r3_part_rows_writer_finish(part_writer.cast(), &mut pd) }?;
                 ptr::copy_nonoverlapping(
                     (&raw const pd).cast::<u8>(),
@@ -653,7 +652,7 @@ unsafe fn proj_add_window(
         let tmp = stor_mcxt_create(old, c"sift proj window".as_ptr(), 0)?;
         sift_r3_mcxt_switch(tmp);
         let nc = spec.ncols as usize;
-        let mut ers = vec![core::mem::zeroed::<CExcReader>(); nc];
+        let mut ers = vec![<CExcReader as sift_pg_base::zero::FromZeros>::new_zeroed(); nc];
         let res = (|| -> Result<(), SiftError> {
             let m = hi - lo;
             let rows: Vec<u16> = (lo..hi).map(|x| x as u16).collect();
@@ -691,16 +690,16 @@ unsafe fn proj_add_window(
                     { sift_rs_granule_point_strs(v, col, rp, mp, cs[k].as_mut_ptr()) }?;
                 }
             }
-            let mut cells = vec![core::mem::zeroed::<CCell>(); nc];
+            let mut cells = vec![<CCell as sift_pg_base::zero::FromZeros>::new_zeroed(); nc];
             let mut key = [0u8; 40];
             for j in 0..m {
                 for k in 0..nc {
                     if !want.is_null() && !{ *want.add(k) } {
-                        cells[k] = core::mem::zeroed();
+                        cells[k] = sift_pg_base::zero::FromZeros::new_zeroed();
                         cells[k].isnull = true;
                     } else {
                         let kind = ({ *spec.kinds.add(k) }) as u32;
-                        let mut c = core::mem::zeroed::<CCell>();
+                        let mut c = <CCell as sift_pg_base::zero::FromZeros>::new_zeroed();
                         c.tag = ct[k][usize::from(rows[j])];
                         c.isnull = if kind == SIFT_CELL_STR {
                             cs[k][j].isnull

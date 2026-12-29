@@ -19,7 +19,7 @@ use crate::storage::compact::runner::hybrid::dict_api::{
 };
 use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::SIFT_CELL_INT;
 use sift_abi::ffi::CStringInfoData;
@@ -221,7 +221,7 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                     gv.dicts = rew_dicts_p.cast();
                     gv
                 } else {
-                    let mut gd: CGranuleDesc = zeroed();
+                    let mut gd: CGranuleDesc = sift_pg_base::zero::FromZeros::new_zeroed();
                     let part = (*hx.in_parts.add(usize::from(og.src_part)))
                         .part
                         .cast::<CSiftPart>();
@@ -237,7 +237,8 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                     [ptr::null_mut(); SIFT_POINT_MAX_COMP];
                 let mut nulls: [*mut bool; SIFT_POINT_MAX_COMP] =
                     [ptr::null_mut(); SIFT_POINT_MAX_COMP];
-                let mut chs: [CSiftChunk; SIFT_POINT_MAX_COMP] = zeroed();
+                let mut chs: [CSiftChunk; SIFT_POINT_MAX_COMP] =
+                    sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut own: [[u8; 24]; SIFT_POINT_MAX_COMP] = [[0; 24]; SIFT_POINT_MAX_COMP];
                 let mut ch_open = [false; SIFT_POINT_MAX_COMP];
                 let mut nn_pos = [0usize; SIFT_POINT_MAX_COMP];
@@ -372,7 +373,7 @@ pub unsafe fn sift_hybrid_rebuild_point_dir(
         let dcx = sift_mem_allocset_create(cur, c"sift hybrid point dicts".as_ptr());
         let pcx = sift_mem_allocset_create(cur, c"sift hybrid point gran".as_ptr());
         let rew_dicts = build_point_rew_dicts(&*hx, pd, dcx);
-        let mut body: CStringInfoData = zeroed();
+        let mut body: CStringInfoData = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_f2c_stringinfo_init(&mut body);
         let ok = pg_result_out(h.rel, false, |ok_out| {
             sift_rs_hyb_rebuild_point_dir_full(

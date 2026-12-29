@@ -147,9 +147,8 @@ unsafe extern "C" fn add_stamp_cb(ctx: *mut c_void, _blk: u32, pg: *const c_char
             return;
         }
         st.count = st.count.wrapping_add(prows as u64);
-        let mx_p = (st as *mut CChainStamp).byte_add(24).cast::<u64>();
-        if *mx_p == 0 || max_xid > *mx_p {
-            *mx_p = max_xid;
+        if st.max_xid == 0 || max_xid > st.max_xid {
+            st.max_xid = max_xid;
         }
     }
 }

@@ -330,7 +330,9 @@ fn append_keys(
         let mut tags = [ptr::null_mut(); INDEX_MAX_KEYS];
         let mut xpay = [ptr::null_mut(); INDEX_MAX_KEYS];
         let mut xplen = [ptr::null_mut(); INDEX_MAX_KEYS];
-        let key_cols = st.f.byte_add(32).cast::<u16>();
+        let key_cols = (*st.f.cast::<sift_pg_table::types::CSiftF2Rel>())
+            .key_cols
+            .as_ptr();
         let ncols = st.key_spec.ncols as usize;
         for k in 0..ncols {
             let c = *key_cols.add(k) as usize;

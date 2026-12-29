@@ -228,7 +228,7 @@ pub unsafe extern "C" fn sift_rs_proj_validate(
     unsafe {
         let base = &*base_ptr;
         let cols = sift_proj_columns_of_store(base.rel, base.store.cast());
-        let mut spec = core::mem::zeroed::<CSiftProjSpec>();
+        let mut spec = <CSiftProjSpec as sift_pg_base::zero::FromZeros>::new_zeroed();
         {
             sift_derived_proj_spec(
                 index,
@@ -542,7 +542,7 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
                     eb,
                 )
             })?;
-            let mut lin = core::mem::zeroed::<CSiftCompactLineageView>();
+            let mut lin = <CSiftCompactLineageView as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut lin_ok = false;
             if sift_compact_lineage_read_for_ledger(base.rel, part, prev_ptr, (&raw mut lin)) {
                 let pbs = &*opaque.cast::<ProjBuildSpec>();
@@ -580,7 +580,7 @@ pub unsafe fn sift_r3_pa_merge_setup_try(
                 }
                 let s = &*lin.sources.add(i);
                 let mut pos = sift_derived_lower(prev_ptr.cast(), s.src_gen);
-                let mut r = core::mem::zeroed::<SiftDerivedRecord>();
+                let mut r = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
                 let mut found = 0;
                 while valid && {
                     sift_derived_next_record(prev_ptr.cast(), s.src_gen, &mut pos, &mut r)
@@ -644,7 +644,7 @@ pub unsafe fn sift_r3_pa_merge_emit_try(
 ) -> Result<(), SiftError> {
     unsafe {
         if ncarried == 0 {
-            let mut rec = core::mem::zeroed::<SiftDerivedRecord>();
+            let mut rec = <SiftDerivedRecord as sift_pg_base::zero::FromZeros>::new_zeroed();
             rec.link.src_gen = (*src_ptr.cast::<SiftDerivedSourcePart>()).part.part_gen;
             sift_derived_append_carried(build, &rec);
         } else {

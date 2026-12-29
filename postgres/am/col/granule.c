@@ -159,9 +159,15 @@ static void r3_memo_gone(void *arg) {
 	if (r3_memo_active == arg)
 		r3_memo_active = NULL;
 }
-void sift_cfstr_memo_open(MemoryContext cx) {
-	R3PgMemo *pm = MemoryContextAllocZero(cx, sizeof(R3PgMemo));
-	(void) ((pm->m.cx = cx), (pm->gone = (MemoryContextCallback) {.func = r3_memo_gone, .arg = pm}), MemoryContextRegisterResetCallback(cx, &pm->gone), (r3_memo_active = pm));
+bool sift_cfstr_memo_open(MemoryContext cx) {
+	R3PgMemo *pm = MemoryContextAllocExtended(cx, sizeof(R3PgMemo), MCXT_ALLOC_ZERO | MCXT_ALLOC_NO_OOM);
+	if (!pm)
+		return false;
+	pm->m.cx = cx;
+	pm->gone = (MemoryContextCallback) {.func = r3_memo_gone, .arg = pm};
+	MemoryContextRegisterResetCallback(cx, &pm->gone);
+	r3_memo_active = pm;
+	return true;
 }
 SiftStrMemo *sift_cfstr_memo_active(void) { return r3_memo_active ? &r3_memo_active->m : NULL; }
 #ifdef SIFT_TESTING

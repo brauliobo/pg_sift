@@ -322,7 +322,7 @@ unsafe fn dyn_read_exc_jsonb(
     scratch: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let mut er: CExcReader = core::mem::zeroed();
+        let mut er: CExcReader = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut rlen: u32 = 0;
         let mut rref = ptr::null();
         let res = { sift_rs_granule_exc_payload_in(v, col, row, &mut er, &mut rlen, &mut rref) }
@@ -351,7 +351,7 @@ pub unsafe fn sift_r3_dyn_process_granule_try(
         let mut tags = vec![0u8; SIFT_GRANULE_ROWS];
         let mut jbuf: Vec<u8> = Vec::new();
         sift_r3_mcxt_switch(row_cx);
-        let mut v = core::mem::zeroed::<CGranuleView>();
+        let mut v = <CGranuleView as sift_pg_base::zero::FromZeros>::new_zeroed();
         if has_dicts {
             sift_rs_granule_open_part(rel, tmp_part.cast(), rec, data_len, gd_ptr.cast(), &mut v)?;
         } else {

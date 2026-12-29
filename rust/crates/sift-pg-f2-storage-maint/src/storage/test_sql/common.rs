@@ -36,7 +36,6 @@ use crate::f2::storage::test_sql::host::{
 use crate::f2::storage::test_sql::requests;
 use crate::host::{SiftPreaggDecl, sift_part_lock_mode_held};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -145,7 +144,7 @@ pub fn arg_bound_rs(
     })
 }
 pub fn make_test_spec(preagg: bool) -> CSiftPartSpec {
-    let mut spec: CSiftPartSpec = unsafe { zeroed() };
+    let mut spec: CSiftPartSpec = sift_pg_base::zero::FromZeros::new_zeroed();
     spec.ncols = F2_NCOLS as c_int;
     spec.kinds = F2_KINDS.as_ptr();
     spec.nsort = 1;
@@ -185,7 +184,7 @@ pub fn xmin_of_rs(arg: i64) -> Result<u32, SiftError> {
     Ok(arg as u32)
 }
 pub fn col_meta_read(rel: *mut HostRel) -> Result<SiftColMetaPageData, SiftError> {
-    let mut meta: SiftColMetaPageData = unsafe { zeroed() };
+    let mut meta: SiftColMetaPageData = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut c = sift_pg_base::req!(requests::ReadMeta; relation: (rel).cast(), meta: (&raw mut meta).cast());
     c.call()?;
     Ok(meta)
@@ -492,7 +491,7 @@ pub fn part_blocks_rs(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError>
     }
 }
 pub fn part_write_rs(rel: *mut HostRel, input: &CPartIn) -> Result<CSiftPartDesc, SiftError> {
-    let mut out: CSiftPartDesc = unsafe { zeroed() };
+    let mut out: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
         sift_pg_base::guard::run_ffi(&mut eb, || {
@@ -510,7 +509,7 @@ pub fn part_write_rows_rs(
     tier: i32,
     rows: *const c_void,
 ) -> Result<CSiftPartDesc, SiftError> {
-    let mut out: CSiftPartDesc = unsafe { zeroed() };
+    let mut out: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
         sift_pg_base::guard::run_ffi(&mut eb, || {
@@ -619,12 +618,13 @@ pub struct CF2tPartTailView {
     pub pd_recs: u64,
     pub _rest: [u8; 256],
 }
+sift_pg_base::from_zeros!(CF2tPartTailView);
 pub fn part_tail_read_rs(
     rel: *mut HostRel,
     entry: &CSiftPartitionEntry,
     ver: Option<u64>,
 ) -> Result<CF2tPartTailView, SiftError> {
-    let mut tv: CF2tPartTailView = unsafe { zeroed() };
+    let mut tv: CF2tPartTailView = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut c = sift_pg_base::req!(requests::ReadTail; relation: (rel).cast(), entry: ((&raw const *entry).cast_mut()).cast(), view: (&raw mut tv).cast());
     if let Some(v) = ver {
         c.versioned = true;
@@ -672,7 +672,7 @@ pub fn open_part_granule_rs(
 ) -> Result<(*mut c_char, CGranuleDesc, CGranuleView), SiftError> {
     unsafe {
         let (rec, gd) = part_read_granule_rs(rel, part, g)?;
-        let mut v: CGranuleView = zeroed();
+        let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut eb = SiftErrBuf::default();
         let st = {
             sift_pg_base::guard::run_ffi(&mut eb, || {

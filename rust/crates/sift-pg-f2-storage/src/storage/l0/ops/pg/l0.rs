@@ -229,7 +229,7 @@ pub unsafe fn sift_r3_l0_rowbuf_new_try(
     empty_spec: bool,
 ) -> Result<*mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf, SiftError> {
     unsafe {
-        let z = core::mem::zeroed::<CPartSpec>();
+        let z = <CPartSpec as sift_pg_base::zero::FromZeros>::new_zeroed();
         let sp = if empty_spec {
             &raw const z
         } else {

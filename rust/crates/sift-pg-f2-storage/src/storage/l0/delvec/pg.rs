@@ -197,7 +197,7 @@ pub unsafe fn sift_r3_dv_conflict_out_try(
 }
 /// Boxed: `ops.ctx` points at the horizon itself, whose address must outlive every use of `ops`.
 pub fn dv_horizon_open() -> Result<Box<CDvHorizon>, SiftError> {
-    let mut hz = Box::new(unsafe { core::mem::zeroed::<CDvHorizon>() });
+    let mut hz = Box::new(<CDvHorizon as sift_pg_base::zero::FromZeros>::new_zeroed());
     let mut r =
         sift_pg_base::req!(WriteDeletes; kind: 5, relation: core::ptr::from_mut(&mut *hz).cast());
     unsafe { r.delete_result()? };
@@ -268,10 +268,8 @@ unsafe fn dv_tail_stamp(
     stamp: &mut CChainStamp,
 ) -> Result<bool, SiftError> {
     let sf = unsafe {
-        (d as *const CPartDesc)
-            .byte_add(228)
-            .cast::<u16>()
-            .read_unaligned()
+        (*(d as *const CPartDesc).cast::<crate::f2::storage::abi::structs::CSiftPartDesc>())
+            .section_flags as u16
     };
     if d.dv_blk == INVALID_BLOCK_NUMBER
         || (d.flags & (SIFT_PART_FLAG_DV_SETTLED as u16)) != 0
@@ -385,7 +383,7 @@ unsafe fn dv_folds_flush(
                 let mut descs: Vec<*mut CPartDesc> =
                     updated.iter_mut().map(|u| u as *mut CPartDesc).collect();
                 let mut ug = DvUncommittedGuard {
-                    g: core::mem::zeroed(),
+                    g: sift_pg_base::zero::FromZeros::new_zeroed(),
                     committed: false,
                     armed: true,
                 };
@@ -456,12 +454,12 @@ unsafe fn dv_fold_prepare(
             for i in 0..ngranules as usize {
                 *grows.add(i) = (*dir.add(i)).nrows;
             }
-            let mut w = core::mem::zeroed::<CDvWalk>();
+            let mut w = <CDvWalk as sift_pg_base::zero::FromZeros>::new_zeroed();
             sift_r3_dv_walk_begin(&mut w, rel, d, grows)?;
             let hz = dv_horizon_open()?;
             let dv_gen = new_gen_inner(rel, 1)?;
             let mut builder: *mut CDvBuilder = sift_dvb_new(&hz.ops, ngranules, d.part_gen, dv_gen);
-            let mut g = core::mem::zeroed::<CDvGran>();
+            let mut g = <CDvGran as sift_pg_base::zero::FromZeros>::new_zeroed();
             let walk_res: Result<(), SiftError> = (|| {
                 loop {
                     let mut has_next = false;
@@ -534,8 +532,9 @@ pub unsafe fn sift_r3_dv_consolidate_try(
             let Some(parts) = read_parts_vec(rel, &entry, None, None, None, None)? else {
                 return Ok(0);
             };
-            let mem_t =
-                sift_pg_base::guard::host_out(core::mem::zeroed::<CMemTracker>(), |output, eb| {
+            let mem_t = sift_pg_base::guard::host_out(
+                <CMemTracker as sift_pg_base::zero::FromZeros>::new_zeroed(),
+                |output, eb| {
                     sift_rs_r3_mem_init(
                         output,
                         c"f2_dv_consolidate".as_ptr(),
@@ -546,7 +545,8 @@ pub unsafe fn sift_r3_dv_consolidate_try(
                         1,
                         eb,
                     )
-                })?;
+                },
+            )?;
             let mut mem = DvMemGuard(mem_t);
             let scratch =
                 alloc_small_cx(mem.0.root_cx.cast(), c"sift deletion vector fold".as_ptr())?;

@@ -15,7 +15,7 @@ use crate::f2::storage::col_delta::{
 };
 use crate::f2::storage::common::{err_from_buf, pg_alloc_in, pg_mcxt_delete};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -233,10 +233,11 @@ unsafe extern "C" fn part_moves_page_cb(arg: *mut c_void, page: *const c_char, d
         if moves.err.is_some() {
             return;
         }
-        let pd_lower = { ptr::read_unaligned(page.byte_add(12).cast::<u16>()) } as usize;
+        let hdr_bytes = sift_pg_base::guard::opt_slice(page.cast::<u8>(), PAGE_HDR_SZ);
+        let pd_lower = u16::from_le_bytes([hdr_bytes[12], hdr_bytes[13]]) as usize;
         let first = page.cast::<u8>().add(PAGE_HDR_SZ + CD_PAGE_DATA_SZ);
         let end = page.cast::<u8>().add(pd_lower);
-        let mut recs: CSiftColDeltaRecs = zeroed();
+        let mut recs: CSiftColDeltaRecs = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_col_delta_recs_init_hdrs(&mut recs, first, end);
         let mut rec = ptr::null();
         let mut h = SiftColDeltaEntryHdr::default();
@@ -536,7 +537,7 @@ unsafe fn build_membership(
         for i in 0..view.npartitions.max(0) as usize {
             check_interrupts()?;
             let (entry, parts) = (&*view.partitions.add(i), view.partlists.add(i));
-            let mut tv: CSiftPartTailView = zeroed();
+            let mut tv: CSiftPartTailView = sift_pg_base::zero::FromZeros::new_zeroed();
 
             sift_cd_pg_part_tail_read_captured_try(index, entry, view.manifest_version, &mut tv)?;
             collect_slab(&mut reader, entry.part_id, &tv)?;
@@ -644,7 +645,7 @@ pub unsafe extern "C" fn sift_cdi_validation_begin(
         let mut val = Box::new(SiftCdiValidation {
             cx,
             visit: visit.cast(),
-            xc: zeroed(),
+            xc: sift_pg_base::zero::FromZeros::new_zeroed(),
             tids: RemapPages::new(0),
             slabs: RemapPages::new(tid_kb * 1024),
             heads: RemapPages::new(BLCKSZ),

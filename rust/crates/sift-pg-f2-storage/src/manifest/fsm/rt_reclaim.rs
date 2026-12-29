@@ -266,7 +266,7 @@ fn promote_entries(
         }; SIFT_FSM_PAGE_CAP];
         let mut slots = [0i32; SIFT_FSM_PAGE_CAP];
         let nentries = ((*q).nentries) as usize;
-        let ext_base = q.byte_add(24).cast::<SiftFsmExtent>();
+        let ext_base = q.add(1).cast::<SiftFsmExtent>();
         let cls = release_class(c.rel, root, x, &*ext_base.add(first))?;
         let mut n = 0usize;
         for i in first..nentries {
@@ -587,7 +587,7 @@ fn queue_head_record_inner(c: &mut CFsmCtx) -> Result<bool, SiftError> {
             return Ok(false);
         }
         let m = fsm_meta_mut(root);
-        let mut forest = core::mem::zeroed::<CFsmQueueForest>();
+        let mut forest = <CFsmQueueForest as sift_pg_base::zero::FromZeros>::new_zeroed();
         (sift_rs_fsm_queue_load(c.rel, m.quarantine_head, &mut forest))?;
         let nbuf = PgBuf::new_blk(c.rel, blk)?;
         let page = x.register_owned(nbuf, GENERIC_XLOG_FULL_IMAGE)?;

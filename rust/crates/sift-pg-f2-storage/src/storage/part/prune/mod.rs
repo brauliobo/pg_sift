@@ -490,9 +490,19 @@ pub unsafe fn sift_f2_key_range_plan(
         if !rr.has_lo && !rr.has_hi {
             return false;
         }
+        #[repr(C)]
+        struct CKeyPlanHead {
+            kind: c_int,
+            nranges: c_int,
+        }
         ptr::write_bytes(plan.cast::<u8>(), 0, 1368);
-        ptr::write_unaligned(plan.cast::<c_int>(), SIFT_KEY_PLAN_RANGES);
-        ptr::write_unaligned(plan.byte_add(4).cast::<c_int>(), 1);
+        ptr::write_unaligned(
+            plan.cast::<CKeyPlanHead>(),
+            CKeyPlanHead {
+                kind: SIFT_KEY_PLAN_RANGES,
+                nranges: 1,
+            },
+        );
         let r0 = plan.cast::<u8>().add(8);
         let sflags = f.cast::<u8>().add(168);
         if rr.has_lo {

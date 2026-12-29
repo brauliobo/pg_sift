@@ -37,9 +37,10 @@ struct PinMeta {
     ext_flags: u8,
     part: *const sift_pg_col::host::types::CSiftPart,
 }
+sift_pg_base::from_zeros!(PinMeta);
 unsafe fn read_pin_meta(pin: *const CSiftF2PartPin) -> PinMeta {
     unsafe {
-        let mut m: PinMeta = core::mem::zeroed();
+        let mut m: PinMeta = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_f2s3_loc_pin_meta(
             pin,
             &mut m.ng,

@@ -93,8 +93,15 @@ pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
             let gv = &*v;
             let ncols = i32::from((*gv.hdr).nchunks) - 1;
             let mut drop_flags = vec![true; ncols.max(1) as usize];
-            let remap_ncols = *(remap.cast::<c_int>());
-            let remap_phys = *(remap.byte_add(8).cast::<*const i16>());
+            #[repr(C)]
+            struct CRemapHead {
+                ncols: c_int,
+                _pad: u32,
+                phys: *const i16,
+            }
+            let remap_h = &*remap.cast::<CRemapHead>();
+            let remap_ncols = remap_h.ncols;
+            let remap_phys = remap_h.phys;
             for c in 0..remap_ncols.max(0) as usize {
                 let ph = { *remap_phys.add(c) } as i32;
                 if ph >= 0 && ph < ncols {

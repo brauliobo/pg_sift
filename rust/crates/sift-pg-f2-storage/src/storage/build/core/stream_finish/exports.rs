@@ -513,7 +513,7 @@ pub unsafe fn sift_r3_part_stream_finish(
         }) | SIFT_PART_FLAG_BUILT
             | *w.time_flags()
             | *w.extra_part_flags();
-        let mut d: CPartDesc = core::mem::zeroed();
+        let mut d: CPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
         if !*w.streaming_started() {
             let pin = make_part_in(
                 w,

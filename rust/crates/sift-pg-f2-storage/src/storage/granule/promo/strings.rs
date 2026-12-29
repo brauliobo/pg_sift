@@ -13,7 +13,7 @@ pub(crate) unsafe fn sift_rs_chunk_put_promo(
         *ok_out = false;
         let (cr, pm_ptr) = (
             &*col,
-            ptr::read_unaligned(col.byte_add(112).cast::<*const CPromoSpec>()),
+            crate::f2::storage::granule::part::write_abi::col_promo(col).cast::<CPromoSpec>(),
         );
         let pm = *pm_ptr;
         let prefixed = pm.kind == SIFT_PROMO_PREFIX_INT;

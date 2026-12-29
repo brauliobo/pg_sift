@@ -74,6 +74,7 @@ pub struct CSiftTransformPreaggCorrs {
     pub payload_bytes: u32,
     pub _pad2: u32,
 }
+sift_pg_base::from_zeros!(CSiftTransformPreaggCorrs);
 const _: () = assert!(core::mem::size_of::<CSiftCompactLineageHdr>() == 56);
 const _: () = assert!(core::mem::size_of::<CSiftCompactLineageView>() == 120);
 const _: () = assert!(core::mem::size_of::<CSiftLineageLogHdr>() == 16);
@@ -242,8 +243,14 @@ impl Drop for RootViewGuard {
 fn root_view_slices(rv: &CSiftTransformRootView) -> RootDirSlices<'_> {
     let (dir, out_idx) = unsafe {
         (
-            opt_slice(rv.dir.cast::<SiftTransformDirEntry>(), rv.dir_hdr.ndir as usize),
-            opt_slice(rv.out_idx.cast::<OutIdxEntry>(), rv.dir_hdr.nout_idx as usize),
+            opt_slice(
+                rv.dir.cast::<SiftTransformDirEntry>(),
+                rv.dir_hdr.ndir as usize,
+            ),
+            opt_slice(
+                rv.out_idx.cast::<OutIdxEntry>(),
+                rv.dir_hdr.nout_idx as usize,
+            ),
         )
     };
     RootDirSlices {
@@ -338,11 +345,7 @@ unsafe fn materialize_lineage_view(
             grans: opt_off_ptr(raw, grans_off, h.ngranules),
             dicts: opt_off_ptr(raw, dicts_off, h.ndicts),
             codes: opt_off_ptr(raw, codes_off, h.ncodes),
-            gran_att_bloom: opt_off_ptr(
-                raw,
-                cached.bloom_off,
-                u32::from(cached.bloom_off > 0),
-            ),
+            gran_att_bloom: opt_off_ptr(raw, cached.bloom_off, u32::from(cached.bloom_off > 0)),
             event_folded_gs: folded_gs,
             backing: raw.cast(),
             legacy_join: false,
@@ -459,9 +462,7 @@ impl ResolveHost for PgResolveHost {
         let mut rv = CSiftTransformRootView::default();
         let mut ok = false;
         unsafe {
-            sift_pg_base::host_result!(sift_f2_pg_xform_read_root_try(
-                self.rel, &mut rv, &mut ok
-            ))?;
+            sift_pg_base::host_result!(sift_f2_pg_xform_read_root_try(self.rel, &mut rv, &mut ok))?;
         }
         if !ok {
             return f(self, None);
@@ -557,20 +558,19 @@ pub unsafe fn sift_rs_xform_resolve_preagg(
         else {
             return Ok(());
         };
-        let folded_gs = if !res.initial_event.states.is_empty()
-            && !res.initial_event.col_digests.is_empty()
-        {
-            Some(CachedFoldedGs {
-                version: res.initial_event.version,
-                flags: res.initial_event.flags,
-                nsrc: res.initial_event.srcs.len() as u32,
-                states: res.initial_event.states,
-                col_digests: res.initial_event.col_digests,
-                initial_srcs: res.initial_srcs,
-            })
-        } else {
-            None
-        };
+        let folded_gs =
+            if !res.initial_event.states.is_empty() && !res.initial_event.col_digests.is_empty() {
+                Some(CachedFoldedGs {
+                    version: res.initial_event.version,
+                    flags: res.initial_event.flags,
+                    nsrc: res.initial_event.srcs.len() as u32,
+                    states: res.initial_event.states,
+                    col_digests: res.initial_event.col_digests,
+                    initial_srcs: res.initial_srcs,
+                })
+            } else {
+                None
+            };
         let cached = CachedResolvedLineage {
             hdr: res.hdr,
             backing: res.backing,
@@ -619,7 +619,7 @@ pub unsafe fn sift_rs_xform_to_scope_log(
         let (Some(lo), Some(ok)) = (log_out.as_mut(), ok_out.as_mut()) else {
             return Err(invalid_err("null to_scope_log arg"));
         };
-        *lo = core::mem::zeroed();
+        *lo = sift_pg_base::zero::FromZeros::new_zeroed();
         *ok = false;
         let mut host = PgResolveHost {
             rel,
@@ -729,7 +729,7 @@ pub unsafe fn sift_rs_xform_read_preagg_corrs(
         if out.is_null() || ok_out.is_null() {
             return Err(invalid_err("null read_preagg_corrs arg"));
         }
-        *out = core::mem::zeroed();
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         *ok_out = false;
         let mut host = PgResolveHost {
             rel: base_rel.cast(),

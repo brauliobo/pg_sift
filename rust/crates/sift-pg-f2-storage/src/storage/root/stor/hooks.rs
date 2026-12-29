@@ -413,7 +413,12 @@ unsafe fn diff_shred(
         for a in 0..natts {
             masked[a] = { *isnull.add(a) } || ((changed >> a) & 1) == 0;
         }
-        let tid_ptr = t.byte_add(4);
+        #[repr(C)]
+        struct CHeapTupleSelf {
+            _t_len: u32,
+            t_self: [u8; 6],
+        }
+        let tid_ptr = &raw const (*t.cast::<CHeapTupleSelf>()).t_self;
         {
             sift_f2_row(
                 env.index,

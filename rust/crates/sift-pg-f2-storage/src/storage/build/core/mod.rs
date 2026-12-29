@@ -289,71 +289,58 @@ impl CStreamPtr {
 }
 #[inline]
 pub unsafe fn f2rel_spec(f: *const CF2Rel) -> *const CPartSpec {
-    unsafe { f.byte_add(136).cast::<CPartSpec>() }
+    unsafe { &raw const (*f).spec }
 }
 #[inline]
 pub unsafe fn f2rel_time_unit0(f: *const CF2Rel) -> i32 {
-    unsafe { f.byte_add(104).cast::<i32>().read_unaligned() }
+    unsafe { (*f.cast::<sift_pg_table::types::CSiftF2Rel>()).time_unit[0] as i32 }
 }
 #[inline]
 pub unsafe fn col_in_set_promo(col: *mut CColIn, promo: *const CColPromo) {
-    unsafe { *col.byte_add(112).cast::<*const CColPromo>() = promo };
+    crate::f2::storage::granule::part::write_abi::col_set_promo(col, promo);
 }
 #[inline]
 pub unsafe fn shared_dict_count(shared: *const CBuildSharedCodecs, c: usize) -> u32 {
     unsafe {
-        let dicts = *shared.byte_add(16).cast::<*const *const c_void>();
-        let d = *dicts.add(c);
-        *d.cast::<u32>()
+        let d = *(*shared).dicts.add(c);
+        (*d).n
     }
 }
 #[inline]
 pub unsafe fn shared_dicts(shared: *const CBuildSharedCodecs) -> *const *const c_void {
-    unsafe { *shared.byte_add(16).cast::<*const *const c_void>() }
+    unsafe { (*shared).dicts.cast() }
 }
 #[inline]
 pub unsafe fn shared_promos(shared: *const CBuildSharedCodecs) -> *const CColPromo {
-    unsafe { *shared.byte_add(32).cast::<*const CColPromo>() }
+    unsafe { (*shared).promos.cast_const() }
 }
 #[inline]
 pub unsafe fn shared_npromo(shared: *const CBuildSharedCodecs) -> c_int {
-    unsafe { *shared.byte_add(40).cast::<c_int>() }
+    unsafe { (*shared).npromo }
 }
 #[inline]
 pub unsafe fn shared_codecs_fsst(shared: *const CBuildSharedCodecs) -> *const *const c_void {
-    unsafe {
-        let codecs = *shared.byte_add(48).cast::<*const u8>();
-        *codecs.add(16).cast::<*const *const c_void>()
-    }
+    unsafe { (*(*shared).codecs).fsst.cast() }
 }
 #[inline]
 pub unsafe fn shared_codecs_cdict(
     shared: *const CBuildSharedCodecs,
 ) -> *const *const sift_abi::handles::ZstdCDict {
-    unsafe {
-        let codecs = *shared.byte_add(48).cast::<*const u8>();
-        *codecs
-            .add(24)
-            .cast::<*const *const sift_abi::handles::ZstdCDict>()
-    }
+    unsafe { (*(*shared).codecs).cdict.cast() }
 }
 #[inline]
 pub unsafe fn shared_int_card(shared: *const CBuildSharedCodecs) -> *const c_void {
-    unsafe { *shared.byte_add(56).cast::<*const c_void>() }
+    unsafe { (*shared).int_card.cast() }
 }
 #[inline]
 pub unsafe fn shared_has_preagg_plan(shared: *const CBuildSharedCodecs) -> bool {
-    unsafe { *shared.byte_add(64).cast::<bool>() }
+    unsafe { (*shared).has_preagg_plan }
 }
 #[inline]
 pub unsafe fn shared_preagg_plan(shared: *const CBuildSharedCodecs) -> *const c_void {
-    unsafe { shared.byte_add(72).cast() }
+    unsafe { (*shared).preagg_plan.as_ptr().cast() }
 }
 #[inline]
 pub unsafe fn shared_dictsec(shared: *const CBuildSharedCodecs) -> (bool, CPartBuf) {
-    unsafe {
-        let has = *shared.byte_add(13584).cast::<bool>();
-        let buf = *shared.byte_add(13560).cast::<CPartBuf>();
-        (has, buf)
-    }
+    unsafe { ((*shared).has_dictsec, (*shared).dictsec) }
 }

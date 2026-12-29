@@ -2,7 +2,7 @@ use super::op_dispatch::{SEC_PREAGG, SIFT_SMETA_OPEN_LAZY_TOPK, sift_f2_ops_leaf
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::compact::runner::pg_try::pg_try;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_host::SiftError;
 pub(super) fn count_only(spec: *mut sift_abi::handles::SiftAggSpec) -> Result<bool, SiftError> {
@@ -198,7 +198,8 @@ pub(super) fn scope_layout(
     unsafe {
         pg_try(move || {
             let oid = crate::f2::storage::compact::runner::f2cv_op::sift_f2v_rel_id(rel);
-            let mut ctx: sift_pg_base::abi::engine::CErrCtx = zeroed();
+            let mut ctx: sift_pg_base::abi::engine::CErrCtx =
+                sift_pg_base::zero::FromZeros::new_zeroed();
             crate::host::sift_errctx_push(&mut ctx, oid);
             let storage = crate::host::CSiftScopeStorage::new(rel.cast(), summary.cast());
             let valid: bool = crate::host::sift_f2_scope_layout_storage(&storage, ord, out.cast());

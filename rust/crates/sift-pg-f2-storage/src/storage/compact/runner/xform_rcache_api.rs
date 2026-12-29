@@ -19,7 +19,7 @@ use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void};
 use crate::storage::compact::runner::xform_lineage_api::sift_xform_pg_visit;
 use core::cell::Cell;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -153,7 +153,7 @@ pub(crate) fn find_lineage_ref_try(
     meta_buf: *const u8,
 ) -> Result<Option<CSiftManifestScopeRef>, SiftError> {
     unsafe {
-        let mut sref: CSiftManifestScopeRef = zeroed();
+        let mut sref: CSiftManifestScopeRef = sift_pg_base::zero::FromZeros::new_zeroed();
         let sp = &raw mut sref;
         let found = pg_try(move || sift_transform_find_lineage_ref(rel, meta_buf.cast(), sp))?;
         Ok(found.then_some(sref))
@@ -312,7 +312,7 @@ pub(crate) unsafe fn parse_root_bytes_try(
     let (mut rc, mut ver) = (0, 0u16);
     let mut eb = SiftErrBuf::default();
     let st = unsafe {
-        *out = zeroed();
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_rs_xform_parse_root(raw.cast(), len, out, &mut rc, &mut ver, &mut eb)
     };
     sift_pg_base::pg::error::check_status(st, &eb)?;
@@ -471,7 +471,7 @@ pub(crate) unsafe fn read_root_try(
     out: *mut CSiftTransformRootView,
 ) -> Result<bool, SiftError> {
     unsafe {
-        *out = zeroed();
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut meta_buf = [0u8; 512];
         let (_, nscopes, dir_blk, dir_gen) = read_meta_dir_try(rel, &mut meta_buf)?;
         let (mut sref, mut found_ref) = (CSiftManifestScopeRef::default(), false);
@@ -554,6 +554,6 @@ pub unsafe extern "C" fn sift_transform_root_free(v: *mut CSiftTransformRootView
         if !(*v).backing.is_null() {
             pg_free((*v).backing);
         }
-        *v = zeroed();
+        *v = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }

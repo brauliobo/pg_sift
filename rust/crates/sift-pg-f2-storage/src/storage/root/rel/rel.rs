@@ -11,7 +11,7 @@ use crate::f2::storage::root::tail::prims::{
 use crate::guard::{opt_slice, run_ffi};
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_abi::col::{SIFT_COLK_GROUP, SIFT_COLTAG_ARRAY, SIFT_COLTAG_OBJECT};
@@ -43,17 +43,6 @@ pub(super) struct CColDefInfo {
     pub(super) name: *const c_char,
     pub(super) path: *const c_char,
     pub(super) typid: u32,
-}
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-struct CRelColValue {
-    isnull: bool,
-    overflow: bool,
-    tag: u8,
-    i_or_f_or_s: u64,
-    len: u32,
-    xp: *const c_char,
-    xplen: u32,
 }
 use sift_pg_table::types::CStageBy;
 #[repr(C)]
@@ -716,7 +705,7 @@ pub unsafe extern "C" fn sift_f2_holds_rows(rel: *mut HostRel) -> bool {
                 })();
                 pg_free(mr.entries);
                 *out = res?;
-                let _ = (INVALID_BLOCK_NUMBER, zeroed::<CRelColValue>);
+                let _ = INVALID_BLOCK_NUMBER;
                 Ok(())
             })
         })

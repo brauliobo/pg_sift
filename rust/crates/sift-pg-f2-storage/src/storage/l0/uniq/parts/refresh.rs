@@ -59,7 +59,7 @@ pub(super) fn refresh(
                         && sift_r3_uniq_part_overlaps(d, &probe.keys)
                         && covered_find(f, &id).is_none()
                     {
-                        let mut c: Covered = core::mem::zeroed();
+                        let mut c: Covered = sift_pg_base::zero::FromZeros::new_zeroed();
                         if cover(
                             f, index, heap, part_id, i, p as c_int, d, key_fp, arg, &mut c,
                         )? {
@@ -123,12 +123,28 @@ pub(super) fn shallow_snapshot(
         }
         ptr::copy_nonoverlapping(plan.cast::<u8>(), out.cast::<u8>(), SIZEOF_PLAN_SNAPSHOT);
         *plan_partlists_mut(out) = partlists;
-        *out.cast::<u8>().add(584) = 0; // fingerprinted = false
-        *out.byte_add(112).cast::<*mut c_void>() = ptr::null_mut(); // part_id_ht
-        out.byte_add(120).cast::<u32>().write_unaligned(0); // part_id_mask
-        *out.byte_add(124).cast::<c_int>() = 0; // nscopes
-        *out.byte_add(128).cast::<*mut c_void>() = ptr::null_mut(); // scopes
-        *out.byte_add(160).cast::<*mut c_void>() = ptr::null_mut(); // card_view
+        #[repr(C)]
+        struct CPlanSnapshotReset {
+            _pad0: [u8; 112],
+            part_id_ht: *mut c_void,
+            part_id_mask: u32,
+            nscopes: c_int,
+            scopes: *mut c_void,
+            _pad1: [u8; 24],
+            card_view: *mut c_void,
+            _pad2: [u8; 416],
+            fingerprinted: bool,
+        }
+        const _: () = assert!(core::mem::offset_of!(CPlanSnapshotReset, part_id_ht) == 112);
+        const _: () = assert!(core::mem::offset_of!(CPlanSnapshotReset, card_view) == 160);
+        const _: () = assert!(core::mem::offset_of!(CPlanSnapshotReset, fingerprinted) == 584);
+        let reset = &mut *out.cast::<CPlanSnapshotReset>();
+        reset.fingerprinted = false;
+        reset.part_id_ht = ptr::null_mut();
+        reset.part_id_mask = 0;
+        reset.nscopes = 0;
+        reset.scopes = ptr::null_mut();
+        reset.card_view = ptr::null_mut();
         Ok(out)
     }
 }
@@ -274,7 +290,7 @@ pub unsafe fn sift_r3_uniq_parts_prune(
             first,
             if r.has_hi { r.hi.as_ptr() } else { ptr::null() },
         );
-        let mut keys: CF2KeySet = core::mem::zeroed();
+        let mut keys: CF2KeySet = sift_pg_base::zero::FromZeros::new_zeroed();
         keys.n = 1;
         keys.range[0] = *(r as *const _ as *const crate::f2::storage::part::prune::CF2KeyRange);
         let probe = ProbeRange {

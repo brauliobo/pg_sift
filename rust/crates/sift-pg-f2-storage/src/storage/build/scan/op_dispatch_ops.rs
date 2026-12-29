@@ -85,7 +85,12 @@ pub(super) fn scan_granule_open_part(
     }
 }
 pub(super) fn scan_cfstr_memo_open(cx: *mut sift_abi::HostMemCtx) -> Result<(), SiftError> {
-    unsafe { pg_try(move || sift_cfstr_memo_open(cx)) }
+    // SAFETY: `sift_cfstr_memo_open` uses `MCXT_ALLOC_NO_OOM` and cannot longjmp.
+    if unsafe { sift_cfstr_memo_open(cx) } {
+        Ok(())
+    } else {
+        Err(SiftError::oom("out of memory", String::new()))
+    }
 }
 pub(super) fn scan_call_sink<T>(
     s: *mut sift_abi::HostF2Scan,

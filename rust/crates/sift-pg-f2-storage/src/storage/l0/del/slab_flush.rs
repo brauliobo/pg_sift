@@ -23,7 +23,6 @@ use crate::f2::storage::l0::ops::href::href_chain_read_impl;
 use crate::f2::storage::l0::ops::href_fetch::{
     sift_r3_href_rows, sift_r3_l0_href_refs, sift_r3_l0_slab_is_href, sift_r3_l0h_href_io_init,
 };
-use crate::f2::storage::l0::ops::shard_dir::CL0PageIO;
 use crate::f2::storage::l0::ops::slab::sift_r3_l0_slab_publish;
 use crate::f2::storage::l0::ops::{
     sift_r3_l0_manifest_lock_part_try, sift_r3_l0_part_lock_acquire_try,
@@ -175,10 +174,10 @@ pub(crate) unsafe fn del_slab_flush_impl(
             let (nhit, _) = del_slab_hits(&tids, &pd_recs);
             return Ok(if nhit > 0 { SIFT_DEL_SLAB_BUSY } else { -1 });
         }
-        let mut hbuf = [0u64; 80];
+        let mut hbuf = crate::f2::storage::l0::ops::pg::href_io::CHrefIo::zeroed();
         let io_ptr = {
-            sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32);
-            hbuf.as_ptr().byte_add(552).cast::<CL0PageIO>()
+            sift_r3_l0h_href_io_init(&raw mut hbuf, rel, part_id as u32);
+            &raw const hbuf.io
         };
         let (mut nrefs, mut npages, mut bad) = (0u32, 0u32, INVALID_BLOCK_NO);
         let (mut pages_ptr, mut why) = (ptr::null_mut(), ptr::null());

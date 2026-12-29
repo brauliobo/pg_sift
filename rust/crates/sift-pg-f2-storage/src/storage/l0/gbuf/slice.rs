@@ -182,8 +182,8 @@ pub(crate) fn gbuf_ensure_chunks_impl(
             sift_r3_lazy_granule_load(rel, lazy.cast::<CLazyGranule>(), chunks, nchunks, &mut out)?;
             return Ok(out);
         }
-        let hdr = *gb.view().byte_add(16).cast::<*const u8>();
-        let chunks_arr = hdr.add(16).cast::<CChunkRef>();
+        let hdr = (*gb.view()).hdr;
+        let chunks_arr = hdr.add(1).cast::<CChunkRef>();
         let (total_chunks, prefix_len, rec) = (*gb.nchunks(), *gb.prefix_len(), *gb.rec());
         let mut reqs: Vec<SliceReq> = Vec::with_capacity(nchunks as usize);
         for &c in sift_pg_base::guard::opt_slice(chunks, nchunks as usize) {
@@ -284,24 +284,18 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
     unsafe {
         let gb = CGbufPtr(gb_p.cast());
         let part = gb.pin().part();
+        let part_ref = &*part.cast::<sift_pg_col::host::types::CSiftPart>();
         let gs = sift_r3_del_part_section(part.cast(), SEC_GRANULES);
-        let ncols = (part.byte_add(30).cast::<u16>().read_unaligned()) as u32;
+        let ncols = u32::from(part_ref.hdr.ncols);
         let nchunks = ncols + 1;
         let hdrlen = 16u32 + nchunks * (core::mem::size_of::<CChunkRef>() as u32);
         let gd = gb.gdesc();
-        let (data_off, data_len) = (
-            gd.cast::<u64>().read_unaligned(),
-            gd.byte_add(8).cast::<u32>().read_unaligned(),
-        );
-        let gs_off = if gs.is_null() {
-            0
+        let (data_off, data_len) = ((*gd).data_off, (*gd).data_len);
+        let (gs_off, gs_len) = if gs.is_null() {
+            (0, 0)
         } else {
-            gs.byte_add(8).cast::<u64>().read_unaligned()
-        };
-        let gs_len = if gs.is_null() {
-            0
-        } else {
-            gs.byte_add(16).cast::<u64>().read_unaligned()
+            let s = &*gs.cast::<sift_pg_col::host::types::CSecDirEntry>();
+            (s.off, s.len)
         };
         if gs.is_null() || data_off + data_len as u64 > gs_len || hdrlen > data_len {
             let gid = gb.granule_id();
@@ -310,10 +304,7 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
             )));
         }
         let base = gs_off + data_off;
-        let (remote, wide) = (
-            *part.byte_add(176).cast::<*const c_void>(),
-            *part.byte_add(184).cast::<*const c_void>(),
-        );
+        let (remote, wide) = (part_ref.remote.cast_const(), part_ref.wide.cast_const());
         let prefix = if remote.is_null() && wide.is_null() {
             slice_prefix_len(base, hdrlen, data_len)
         } else {
@@ -346,9 +337,7 @@ pub unsafe fn sift_r3_gbuf_init_sliced(
             &mut view,
         )?;
         {
-            *(&mut view as *mut CGranuleView)
-                .byte_add(24)
-                .cast::<*const *const c_char>() = chunk_slices.cast();
+            view.chunks = chunk_slices.cast();
             *gb.rec() = hdr_buf.cast();
             *gb.nchunks() = nchunks;
             *gb.prefix_len() = prefix;

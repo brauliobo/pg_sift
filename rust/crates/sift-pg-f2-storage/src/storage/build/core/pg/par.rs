@@ -494,7 +494,7 @@ pub unsafe fn sift_r3_st_stats_add_pool(st: *const CF2Stage, delta: i64) {
             return;
         }
         let cur_a = unsafe { &*stats.cast::<AtomicU64>() };
-        let peak_a = unsafe { &*stats.byte_add(8).cast::<AtomicU64>() };
+        let peak_a = unsafe { &*stats.cast::<AtomicU64>().add(1) };
         let cur = if delta >= 0 {
             cur_a
                 .fetch_add(delta as u64, Ordering::Relaxed)
@@ -553,7 +553,7 @@ pub unsafe fn sift_r3_st_stats_first_claim(st: *const CF2Stage, part: u64) {
     {
         let stats = unsafe { (*st).stats };
         if !stats.is_null() {
-            unsafe { &*stats.byte_add(112).cast::<AtomicU64>() }.store(part, Ordering::Relaxed);
+            unsafe { &*stats.cast::<AtomicU64>().add(14) }.store(part, Ordering::Relaxed);
         }
     }
     #[cfg(not(feature = "testing"))]

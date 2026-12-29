@@ -50,9 +50,9 @@ pub(crate) fn l0_scan_impl(
                         &mut eb,
                     );
                     sift_pg_base::pg::error::check_status(rc, &eb)?;
-                    let has_rows = *sift_r3_pf_page_data(spg.cast_mut())
-                        .byte_add(20)
-                        .cast::<u32>()
+                    let has_rows = (*sift_r3_pf_page_data(spg.cast_mut())
+                        .cast::<sift_f2_l0::l0_wire::L0SlabPageHeader>())
+                    .chain_rows
                         != 0;
                     sift_r3_l0h_io_rdunlock(io, d.slab_tail[s]);
                     if has_rows {
@@ -104,6 +104,13 @@ pub unsafe extern "C" fn sift_l0_hot_init(t: *mut SiftL0HotTable, tranche: c_int
 pub unsafe fn sift_l0_hot_unpin(e: *mut CL0ShardShm) {
     unsafe { (*e).active.fetch_sub(1, Ordering::SeqCst) };
 }
+#[repr(C)]
+struct CL0HotTableHead {
+    _pad: [u8; 128],
+    shms: [CL0ShardShm; 0],
+}
+const _: () = assert!(core::mem::offset_of!(CL0HotTableHead, shms) == 128);
+
 pub unsafe fn sift_l0_hot_find(
     t: *mut c_void,
     l: &CRelFileLocator,
@@ -111,7 +118,7 @@ pub unsafe fn sift_l0_hot_find(
 ) -> *mut CL0ShardShm {
     unsafe {
         let h = key_hash(l, part_id) as usize;
-        let shms = t.byte_add(128).cast::<CL0ShardShm>();
+        let shms = (&raw mut (*t.cast::<CL0HotTableHead>()).shms).cast::<CL0ShardShm>();
         for i in 0..SIFT_L0_HOT_PROBES {
             let e = shms.add((h + i) % SIFT_L0_HOT_SLOTS);
             let g = (*e).claimed.load(Ordering::Acquire);
@@ -133,7 +140,7 @@ pub unsafe fn sift_l0_hot_claim(
 ) -> *mut CL0ShardShm {
     unsafe {
         let h = key_hash(l, part_id) as usize;
-        let shms = t.byte_add(128).cast::<CL0ShardShm>();
+        let shms = (&raw mut (*t.cast::<CL0HotTableHead>()).shms).cast::<CL0ShardShm>();
         let mut found: *mut CL0ShardShm = ptr::null_mut();
         let mut cold: *mut CL0ShardShm = ptr::null_mut();
         let mut idle: *mut CL0ShardShm = ptr::null_mut();
@@ -281,10 +288,7 @@ pub unsafe fn sift_r3_l0_dir_promote(
                     if href { SIFT_L0_DIR_HEAPREF } else { 0 },
                 );
                 d.slab_tail[0] = cold_tail;
-                (&raw mut d)
-                    .byte_add(56)
-                    .cast::<u16>()
-                    .write_unaligned(cpages);
+                d._mid[..2].copy_from_slice(&cpages.to_le_bytes());
                 d.slab_rows[0] = crows as u64;
             }
             if smn != 0 && (min_xid == 0 || smn < min_xid) {
@@ -340,7 +344,7 @@ pub unsafe fn sift_r3_l0_flush_seal(
         let fr = &mut *f;
         fr.active_dir = INVALID_BLOCK_NUMBER;
         let old = dir_read_impl(fr.io, fr.old_dir)?;
-        let old_flags = (&raw const old).byte_add(6).cast::<u16>().read_unaligned();
+        let old_flags = old._pad0;
         let mut active = INVALID_BLOCK_NUMBER;
         sift_r3_l0_dir_create(
             fr.io,
@@ -397,15 +401,12 @@ pub unsafe fn sift_r3_l0_flush_seal(
                     sift_r3_l0h_io_rec_page_try(fr.io, blk, ptype, false, pg, eb)
                 })?;
                 if is_pd {
-                    {
-                        let p = sift_r3_pf_page_data(pg).byte_add(4).cast::<u16>();
-                        p.write_unaligned(p.read_unaligned() | SIFT_PEND_DEL_SEALED);
-                    }
+                    let hdr = &mut *sift_r3_pf_page_data(pg).cast::<super::CPendDelHdr>();
+                    hdr.flags |= SIFT_PEND_DEL_SEALED;
                 } else {
-                    let sflags = sift_r3_pf_page_data(pg)
-                        .byte_add(4)
-                        .cast::<u16>()
-                        .read_unaligned();
+                    let sflags = (*sift_r3_pf_page_data(pg)
+                        .cast::<sift_f2_l0::l0_wire::L0SlabPageHeader>())
+                    .flags;
                     if (sflags & SIFT_L0_SLAB_HEAPREF) != 0 {
                         sift_l0_href_seal(pg);
                     } else {

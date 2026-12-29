@@ -103,8 +103,8 @@ fn gbuf_row_next_impl(gb: CGbufPtr, tid: u64, after: c_int) -> Result<c_int, Sif
 #[inline]
 fn chunk_ref_of(gb: CGbufPtr, phys: c_int) -> &'static CChunkRef {
     unsafe {
-        let hdr = *gb.view().byte_add(16).cast::<*const u8>();
-        &*hdr.add(16).cast::<CChunkRef>().add((phys + 1) as usize)
+        let hdr = (*gb.view()).hdr;
+        &*hdr.add(1).cast::<CChunkRef>().add((phys + 1) as usize)
     }
 }
 #[inline]
@@ -263,7 +263,9 @@ pub unsafe fn sift_r3_pin_tidx(
                     &mut sec,
                     eb.as_mut_ptr(),
                 );
-                let ng = pin.part().byte_add(48).cast::<u32>().read_unaligned() as u64;
+                let ng = (*pin.part().cast::<sift_pg_col::host::types::CSiftPart>())
+                    .hdr
+                    .ngranules as u64;
                 (st, eb, sec, len, ng)
             };
             if st != SiftStatus::Ok {
@@ -350,7 +352,7 @@ pub unsafe fn sift_r3_gbuf_cell(
         crate::guard::run_ffi(err, || {
             let gb = CGbufPtr(gb_p.cast());
             let (c, lazy, is_dec, point_reads) = {
-                *gb.view().byte_add(40).cast::<*mut c_void>() = rel.cast();
+                (*gb.view()).dict_rel = rel;
                 (
                     &mut *cell,
                     gb.lazy(),

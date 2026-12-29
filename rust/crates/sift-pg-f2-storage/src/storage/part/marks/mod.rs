@@ -165,7 +165,7 @@ pub unsafe extern "C" fn sift_f2_rel_key_spec(f: *const SiftF2Rel, spec: *mut CK
 }
 pub unsafe extern "C" fn sift_f2_store_rel(s: *const u8) -> CSiftF2Rel {
     unsafe {
-        let mut out: CSiftF2Rel = core::mem::zeroed();
+        let mut out: CSiftF2Rel = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_rs_f2_store_rel(s, (&raw mut out).cast());
         out
     }

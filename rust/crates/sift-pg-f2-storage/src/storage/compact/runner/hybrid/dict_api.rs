@@ -20,7 +20,7 @@ use crate::f2::storage::part::base::api::sift_part_read_section_bytes;
 use crate::host::sift_colz_zstd_create_cdict;
 use crate::storage::compact::runner::pg_try::{pg_try, pg_try_void, run_pg_call_out};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::handles::SiftGranuleView;
 use sift_abi::{HostMemCtx, HostRel};
@@ -76,6 +76,7 @@ pub(crate) struct CSiftChunk {
     pub nnonnull: u32,
     pub _pad5: u32,
 }
+sift_pg_base::from_zeros!(CSiftChunk);
 const _: () = assert!(size_of::<CSiftDictsEntry>() == 24);
 const _: () = assert!(size_of::<CSiftPartDicts>() == 24);
 const _: () = assert!(size_of::<CSiftPartCodecs>() == 48);
@@ -219,7 +220,7 @@ pub(crate) unsafe fn hyb_remap_chunk_try(
             *raw_rec_out = raw_rec;
             *nchunks_out = nchunks;
             *nrows_out = u32::from((*v.hdr).nrows);
-            let chunks_ptr = v.hdr.byte_add(16).cast::<CSiftChunkRef>();
+            let chunks_ptr = v.hdr.add(1).cast::<CSiftChunkRef>();
             ptr::copy_nonoverlapping(chunks_ptr, refs_out, nchunks as usize);
         })
     }
@@ -242,7 +243,7 @@ pub(crate) unsafe fn hyb_remap_encode_col_try(
             let hx = &*hx_p;
             let inp = &*hx.in_parts.add(p as usize);
             let v = sift_granule_open_part(hx.rel, inp.part, raw_rec, (*gd).data_len, gd);
-            let mut ch: CSiftChunk = zeroed();
+            let mut ch: CSiftChunk = sift_pg_base::zero::FromZeros::new_zeroed();
             sift_chunk_open((&raw const v).cast(), k, &mut ch);
             let nn = ch.nnonnull;
             let codes = pg_alloc(

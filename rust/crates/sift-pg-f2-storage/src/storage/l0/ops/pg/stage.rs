@@ -426,7 +426,7 @@ pub unsafe fn sift_r3_sf_manifest_commit_add_try(
         *committed_out = false;
         *is_table_out = stor_rel_info(rel, ptr::null_mut()).result_code != RELKIND_INDEX;
 
-        let mut edit = core::mem::zeroed::<CSiftManifestEdit>();
+        let mut edit = <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
         edit.part_id = part_id;
         edit.key_lo = key_lo;
         edit.add_parts = d.cast();

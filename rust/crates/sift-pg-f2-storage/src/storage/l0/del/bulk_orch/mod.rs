@@ -32,7 +32,6 @@ use crate::f2::storage::root::pg_prims::{
 };
 use crate::storage::l0::del::bulk_orch::api::*;
 use core::ffi::c_int;
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -590,7 +589,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
             sift_host_limit_get(c"del_lockfree_retries".as_ptr(), SIFT_DEL_LOCKFREE_RETRIES)
                 as c_int;
         if n_in == 0 {
-            let mut entry: CSiftPartitionEntry = zeroed();
+            let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut tv = CPartTailViewBuf([0; 264]);
             if del_entry_tail(rel, part_id, key_lo, &mut entry, &mut tv)?
                 && tv.pd_head() == INVALID_BLOCK_NUMBER
@@ -616,7 +615,7 @@ pub(crate) unsafe fn del_bulk_range_orch(
                         return Ok(0);
                     }
                 }
-                let mut probe: CSiftPartitionEntry = zeroed();
+                let mut probe: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut tv = CPartTailViewBuf([0; 264]);
                 if !key_hi.is_null() && !route_check(rel, part_id, key_lo, key_hi, &mut probe)? {
                     return Ok(-1);

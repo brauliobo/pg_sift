@@ -9,7 +9,6 @@ use crate::f2::storage::tier::policy::{
 };
 use crate::storage::compact::runner::pg_try::pg_try;
 use core::ffi::{CStr, c_char, c_int};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::HostRel;
 #[cfg(feature = "testing")]
@@ -28,7 +27,7 @@ pub unsafe extern "C" fn sift_rs_test_transform_log_stats(
         if relid != 0 {
             let rel = crate::f2::storage::store::pg::pg_open_rel(relid)?;
             let mut rv: crate::f2::storage::compact::xform::root_cache::CSiftTransformRootView =
-                unsafe { zeroed() };
+                sift_pg_base::zero::FromZeros::new_zeroed();
             let rvp = &raw mut rv;
             let ok = unsafe {
                 pg_try(move || {
@@ -102,7 +101,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_claim_route(
         static sift_test_manifest_full_reads: u64;
     }
     run_pg_out(rel, (), || {
-        let mut claim: CSiftMaintClaim = unsafe { zeroed() };
+        let mut claim: CSiftMaintClaim = sift_pg_base::zero::FromZeros::new_zeroed();
         claim.db = db;
         claim.rel = relid;
         claim.kind = kind;
@@ -138,7 +137,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_compact_step(
 ) -> *const c_char {
     const STEP_NAMES: [&CStr; 6] = [c"done", c"more", c"busy", c"deferred", c"failed", c"gone"];
     run_pg_out(rel, c"failed".as_ptr(), || {
-        let mut claim: CSiftMaintClaim = unsafe { zeroed() };
+        let mut claim: CSiftMaintClaim = sift_pg_base::zero::FromZeros::new_zeroed();
         claim.db = db;
         claim.rel = relid;
         claim.tier = tier;
@@ -187,7 +186,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
                 )?;
                 return Ok(ptr::null());
             }
-            let mut e: CSiftPartitionEntry = zeroed();
+            let mut e: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
             let ep = &raw mut e;
             let found = pg_try(move || {
                 crate::f2::manifest::mf::rt_read::sift_manifest_find_entry(
@@ -219,7 +218,7 @@ pub unsafe extern "C" fn sift_rs_test_f2_maint_enqueue_part(
                 )?;
                 return Ok(ptr::null());
             }
-            let mut req: crate::host::CMaintReq = zeroed();
+            let mut req: crate::host::CMaintReq = sift_pg_base::zero::FromZeros::new_zeroed();
             req.db = db;
             req.rel = relid;
             req.kind = kind as u32;

@@ -168,27 +168,43 @@ pub use crate::f2::storage::l0::ops::pg::l0::{
     sift_r3_l0s_visit_dels_try, sift_r3_l0s_visit_page_try, sift_r3_l0s_visit_refs_try,
     sift_r3_l0s_visit_slab_try, sift_r3_l0s_visit_stop_try,
 };
+#[repr(C)]
+pub(super) struct CPendDelHdr {
+    pub _magic: u32,
+    pub flags: u16,
+}
+#[repr(C)]
+struct CPgPageHdr {
+    _lsn: u64,
+    _checksum: u16,
+    _flags: u16,
+    pd_lower: u16,
+    _pd_upper: u16,
+    pd_special: u16,
+}
+const _: () = {
+    assert!(core::mem::offset_of!(CPgPageHdr, pd_lower) == 12);
+    assert!(core::mem::offset_of!(CPgPageHdr, pd_special) == 16);
+};
 #[inline]
 fn page_init_payload(pg: *mut c_char) {
     unsafe {
-        let special = pg.byte_add(16).cast::<u16>().read_unaligned() as usize;
+        let hdr = &mut *pg.cast::<CPgPageHdr>();
+        let special = hdr.pd_special as usize;
         ptr::write_bytes(
             pg.cast::<u8>().add(SIFT_L0_PAGE_DATA_OFFSET),
             0,
             special - SIFT_L0_PAGE_DATA_OFFSET,
         );
-        pg.byte_add(12)
-            .cast::<u16>()
-            .write_unaligned(SIFT_L0_PAGE_DATA_OFFSET as u16);
+        hdr.pd_lower = SIFT_L0_PAGE_DATA_OFFSET as u16;
     }
 }
 fn slab_format(pg: *mut c_char, prev: u32, chain_pages: u16, chain_rows: u32) {
     unsafe {
         page_init_payload(pg);
         let sl = sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
-        pg.byte_add(12)
-            .cast::<u16>()
-            .write_unaligned((SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize) as u16);
+        (*pg.cast::<CPgPageHdr>()).pd_lower =
+            (SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize) as u16;
         (*sl).magic = SIFT_L0_SLAB_MAGIC;
         (*sl).flags = SIFT_L0_SLAB_REV | SIFT_L0_SLAB_NOCRC_OPEN;
         (*sl).link_blk = prev;
@@ -211,12 +227,7 @@ fn dir_format(pg: *mut c_char, d: &CL0ShardDirData, floor: u64) {
         let sl = sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
         (*sl).flags = SIFT_L0_SLAB_SHARD_DIR;
         (*sl).min_xid = floor;
-        {
-            let _p = pg.byte_add(12).cast::<u16>();
-            _p.write_unaligned(
-                _p.read_unaligned() + (core::mem::size_of::<CL0ShardDirData>() as u16),
-            );
-        }
+        (*pg.cast::<CPgPageHdr>()).pd_lower += core::mem::size_of::<CL0ShardDirData>() as u16;
         ptr::copy_nonoverlapping(
             core::ptr::from_ref(d).cast::<u8>(),
             sl.add(1).cast::<u8>(),
@@ -404,7 +415,7 @@ fn visit_stop(v: &CL0ScanVisitor) -> Result<bool, SiftError> {
 }
 fn scan_batches(pg: *const c_char, v: &CL0ScanVisitor) -> Result<bool, SiftError> {
     unsafe {
-        let lower = (pg.byte_add(12).cast::<u16>().read_unaligned()) as usize;
+        let lower = (*pg.cast::<CPgPageHdr>()).pd_lower as usize;
         let first = SIFT_L0_PAGE_DATA_OFFSET + SIZEOF_L0_SLAB_HDR as usize;
         if lower < first || lower > 8192 {
             return Err(corrupt_err("sift: L0 slab page pd_lower out of range"));

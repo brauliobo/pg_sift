@@ -133,7 +133,10 @@ pub(crate) fn tid_block_bit(tid: u64) -> u64 {
 #[inline]
 pub(crate) unsafe fn granule_tid_end(rec: *const c_char) -> u32 {
     unsafe {
-        let p = rec.byte_add(16).cast::<u32>();
+        let p = rec
+            .cast::<crate::f2::storage::abi::granule::CGranuleHeader>()
+            .add(1)
+            .cast::<u32>();
         (*p).wrapping_add(*p.add(1))
     }
 }

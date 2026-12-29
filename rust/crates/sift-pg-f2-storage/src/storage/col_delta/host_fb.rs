@@ -13,7 +13,6 @@ use crate::f2::storage::l0::ops::stage::part::sift_r3_stage_pop_update;
 use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_get;
 use crate::host::sift_col_shred_reset_keys;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, HostTransactionStage, SiftErrBuf};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
@@ -276,7 +275,7 @@ unsafe fn restore_rows_impl(
             check_interrupts()?;
             let (new_tid, old_tid, by) = if cd.is_null() {
                 let mut ntid = 0u64;
-                let mut by: CStageBy = zeroed();
+                let mut by: CStageBy = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut popped = false;
                 sift_r3_stage_pop_update(st, &mut ntid, &mut by, &mut popped)?;
                 if !popped {

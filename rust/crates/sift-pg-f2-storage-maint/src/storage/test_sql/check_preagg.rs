@@ -14,7 +14,7 @@ use crate::host::{
     sift_preagg_v2_assemble,
 };
 use core::ffi::c_int;
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -60,6 +60,7 @@ struct CPreaggCubeDescV2 {
     pad: [u8; 4],
     bin_cut: [f64; 2],
 }
+sift_pg_base::from_zeros!(CPreaggCubeDescV2);
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct CPreaggGroupHdrV2 {
@@ -334,7 +335,8 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
         let (old_ver, new_ver) = (hdr.version, hdr.version - 3);
         let (ncubes, ngran) = (hdr.ncubes as usize, hdr.ngranules as usize);
         let cds = read_cube_descs(sec, hdr.cubes_off, ncubes);
-        let mut v2cd: Vec<CPreaggCubeDescV2> = vec![zeroed(); ncubes];
+        let mut v2cd: Vec<CPreaggCubeDescV2> =
+            vec![sift_pg_base::zero::FromZeros::new_zeroed(); ncubes];
         let mut cells: Vec<CPartBuf> = vec![
             CPartBuf {
                 data: ptr::null_mut(),
@@ -537,7 +539,7 @@ pub(super) fn preagg_wire_op(
             let pid = derived_part_id(rel)?;
             if inspect_only {
                 for i in 0..ledger.n {
-                    let mut rec: SiftDerivedRecord = zeroed();
+                    let mut rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
                     let mut gc = sift_pg_base::req!(requests::LedgerRecord; ledger: ((&raw const ledger).cast_mut()).cast());
                     gc.index = i64::from(i);
                     gc.record = (&raw mut rec).cast();
@@ -559,15 +561,16 @@ pub(super) fn preagg_wire_op(
                 return Err(err_msg("derived preagg index has no SEC_PREAGG part"));
             }
             let mut next = ledger;
-            let mut next_recs: Vec<SiftDerivedRecord> = vec![zeroed(); (ledger.n.max(1)) as usize];
+            let mut next_recs: Vec<SiftDerivedRecord> =
+                vec![sift_pg_base::zero::FromZeros::new_zeroed(); (ledger.n.max(1)) as usize];
             next.records = next_recs.as_mut_ptr();
             next.header.total_derived_bytes = 0;
             next.total_slack_bytes = 0;
-            let mut guard: CSiftUncommittedGuard = zeroed();
+            let mut guard: CSiftUncommittedGuard = sift_pg_base::zero::FromZeros::new_zeroed();
             let (mut old_ver, mut new_ver, mut rewritten) = (0u16, 0u16, 0i32);
             let mut eb = SiftErrBuf::default();
             for i in 0..ledger.n {
-                let mut rec: SiftDerivedRecord = zeroed();
+                let mut rec: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut gc = sift_pg_base::req!(requests::LedgerRecord; ledger: ((&raw const ledger).cast_mut()).cast());
                 gc.index = i64::from(i);
                 gc.record = (&raw mut rec).cast();

@@ -140,51 +140,51 @@ const _: () = assert!(core::mem::size_of::<CWideGranIdx>() == 32);
 const _: () = assert!(core::mem::size_of::<CWideChunkLoc>() == 24);
 #[inline]
 pub(crate) fn part_nsec(p: *const sift_pg_col::host::types::CSiftPart) -> u16 {
-    unsafe { p.byte_add(6).cast::<u16>().read_unaligned() }
+    unsafe { (*p).hdr.nsec }
 }
 pub use crate::f2::storage::granule::part::part_flags;
 #[inline]
 pub(crate) fn part_part_gen(p: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    unsafe { p.byte_add(16).cast::<u64>().read_unaligned() }
+    unsafe { (*p).hdr.part_gen }
 }
 #[inline]
 pub(crate) fn part_part_id(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { p.byte_add(24).cast::<u32>().read_unaligned() }
+    unsafe { (*p).hdr.part_id }
 }
 pub(crate) use crate::f2::storage::granule::part::part_ncols;
 #[inline]
 pub(crate) fn part_stream_bytes(p: *const sift_pg_col::host::types::CSiftPart) -> u64 {
-    unsafe { p.byte_add(40).cast::<u64>().read_unaligned() }
+    unsafe { (*p).hdr.stream_bytes }
 }
 #[inline]
 pub(crate) fn part_total_extents(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { p.byte_add(72).cast::<u32>().read_unaligned() }
+    unsafe { (*p).hdr.total_extents }
 }
 #[inline]
 pub(crate) fn part_header_blk(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { p.byte_add(136).cast::<u32>().read_unaligned() }
+    unsafe { (*p).header_blk }
 }
 #[inline]
 pub(crate) fn part_nextlist_pages(p: *const sift_pg_col::host::types::CSiftPart) -> c_int {
-    unsafe { *p.byte_add(152).cast::<c_int>() }
+    unsafe { (*p).nextlist_pages }
 }
 #[inline]
 pub(crate) fn part_inline_len(p: *const sift_pg_col::host::types::CSiftPart) -> u32 {
-    unsafe { p.byte_add(168).cast::<u32>().read_unaligned() }
+    unsafe { (*p).inline_len }
 }
 #[inline]
 pub(crate) fn part_is_packed(p: *const sift_pg_col::host::types::CSiftPart) -> bool {
-    unsafe { *p.byte_add(172).cast::<bool>() }
+    unsafe { (*p).is_packed }
 }
 #[inline]
 pub(crate) fn part_decoded_slot(
     p: *const sift_pg_col::host::types::CSiftPart,
 ) -> *mut *mut CSecDecoded {
-    unsafe { p.cast_mut().byte_add(240).cast() }
+    unsafe { (&raw mut (*p.cast_mut()).decoded).cast() }
 }
 #[inline]
 pub(crate) fn part_io_mode(p: *const sift_pg_col::host::types::CSiftPart) -> c_int {
-    unsafe { *p.byte_add(256).cast::<c_int>() }
+    unsafe { (*p).io_mode }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_part_crc32c(data: *const u8, len: usize) -> u32 {

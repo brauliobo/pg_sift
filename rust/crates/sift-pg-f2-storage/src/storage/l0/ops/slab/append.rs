@@ -116,9 +116,9 @@ pub unsafe fn sift_r3_l0_slab_read_full(
                     collect_pages: !pages.is_null(),
                     err: None,
                 };
-                let mut hbuf = [0u64; 80];
-                sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32);
-                let io_ptr = hbuf.as_ptr().byte_add(552).cast::<CL0PageIO>();
+                let mut hbuf = crate::f2::storage::l0::ops::pg::href_io::CHrefIo::zeroed();
+                sift_r3_l0h_href_io_init(&raw mut hbuf, rel, part_id as u32);
+                let io_ptr = &raw const hbuf.io;
                 let v = CL0ScanVisitor {
                     batch: Some(dd_batch_cb),
                     refs: None,

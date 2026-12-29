@@ -129,7 +129,8 @@ pub(super) unsafe fn sift_f2s3_loc_filter_key_marks_try(
             return Ok(());
         }
         let km = &*km_raw.cast::<crate::f2::storage::compact::hybrid::emit::CSiftKeyMarks>();
-        let mut plan: crate::f2::storage::abi::structs::CSiftKeyPlan = core::mem::zeroed();
+        let mut plan: crate::f2::storage::abi::structs::CSiftKeyPlan =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         if !crate::f2::storage::part::prune::sift_f2_key_range_plan(
             f,
             range.cast(),

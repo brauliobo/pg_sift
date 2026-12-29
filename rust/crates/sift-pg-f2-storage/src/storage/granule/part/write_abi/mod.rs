@@ -182,17 +182,24 @@ pub fn col_key_leaf(c: *const CColIn) -> bool {
 pub fn col_set_key_leaf(c: *mut CColIn, v: bool) {
     unsafe { *c.cast::<u8>().add(57) = u8::from(v) }
 }
+#[repr(C)]
+struct CColInPromoView {
+    _head: [u8; 112],
+    promo: *const CColPromo,
+}
+const _: () = assert!(core::mem::offset_of!(CColInPromoView, promo) == 112);
+
 #[inline]
 pub fn col_xplen(c: *const CColIn) -> *const u32 {
-    unsafe { *c.byte_add(80).cast() }
+    unsafe { (*c)._res1.cast() }
 }
 #[inline]
 pub fn col_promo(c: *const CColIn) -> *const CColPromo {
-    unsafe { *c.byte_add(112).cast() }
+    unsafe { (*c.cast::<CColInPromoView>()).promo }
 }
 #[inline]
 pub fn col_set_promo(c: *mut CColIn, p: *const CColPromo) {
-    unsafe { *c.byte_add(112).cast::<*const CColPromo>() = p }
+    unsafe { (*c.cast::<CColInPromoView>()).promo = p }
 }
 pub(crate) use crate::storage::l0::rowbuf::CRows;
 #[inline]

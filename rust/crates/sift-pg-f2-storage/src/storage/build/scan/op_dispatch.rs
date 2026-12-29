@@ -20,7 +20,7 @@ use sift_abi::pg::INVALID_BUFFER;
 use sift_host::SiftError;
 use sift_pg_col::host::types::CSiftPartReadPage;
 unsafe extern "C" {
-    pub(super) fn sift_cfstr_memo_open(cx: *mut sift_abi::HostMemCtx);
+    pub(super) fn sift_cfstr_memo_open(cx: *mut sift_abi::HostMemCtx) -> bool;
     pub(super) fn sift_f2_filter_chunks(
         rel: *mut sift_abi::HostRel,
         s: *mut sift_abi::HostF2Scan,
@@ -532,11 +532,11 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
         reqs.push(crate::f2::manifest::rt::io_meta::CSiftBlockReq {
             blkno: blk,
             logical_page: p as u32,
-            ..unsafe { core::mem::zeroed() }
+            ..sift_pg_base::zero::FromZeros::new_zeroed()
         });
     }
     let mut ios: crate::f2::manifest::rt::io_meta::CSiftExtentReadStream =
-        unsafe { core::mem::zeroed() };
+        sift_pg_base::zero::FromZeros::new_zeroed();
     let ios_p = &raw mut ios;
     let reqs_p = reqs.as_ptr();
     let rel = a.rel;
@@ -558,7 +558,7 @@ fn dispatch_op53(a: &mut CScanOp) -> Result<(), SiftError> {
     let mut res = Ok(());
     loop {
         let mut meta: crate::f2::manifest::rt::io_meta::CSiftIoBufMeta =
-            unsafe { core::mem::zeroed() };
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let mp = &raw mut meta;
         match unsafe { pg_try(move || crate::f2::manifest::rt::io_meta::sift_ios_next(ios_p, mp)) }
         {

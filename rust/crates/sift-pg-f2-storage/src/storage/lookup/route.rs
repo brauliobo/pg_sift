@@ -595,15 +595,15 @@ pub unsafe fn lookup_route_finish(
                         (f.ordinal, s)
                     })
                     .collect();
-                let (ver, nshards) = if plan.new_leaf_gens.len() > SIFT_LOOKUP_ROUTE_V2_AUTO_THRESHOLD
-                {
-                    (
-                        SIFT_LOOKUP_ROUTE_VERSION_V2,
-                        SIFT_LOOKUP_ROUTE_V2_DEFAULT_SHARDS,
-                    )
-                } else {
-                    (SIFT_LOOKUP_ROUTE_VERSION, 1)
-                };
+                let (ver, nshards) =
+                    if plan.new_leaf_gens.len() > SIFT_LOOKUP_ROUTE_V2_AUTO_THRESHOLD {
+                        (
+                            SIFT_LOOKUP_ROUTE_VERSION_V2,
+                            SIFT_LOOKUP_ROUTE_V2_DEFAULT_SHARDS,
+                        )
+                    } else {
+                        (SIFT_LOOKUP_ROUTE_VERSION, 1)
+                    };
                 build_route_leaf_section_with_version(
                     id,
                     &plan,
@@ -614,14 +614,13 @@ pub unsafe fn lookup_route_finish(
                     nshards,
                 )
                 .map(|sec| {
-                        let len = sec.len() as u64;
-                        let raw = crate::f2::storage::common::host_alloc_bytes(sec.len(), false);
-                        if !raw.is_null() {
-                            sift_pg_base::guard::write_slice(raw, sec.as_ref());
-                        }
-                        (raw, len)
-                    },
-                )
+                    let len = sec.len() as u64;
+                    let raw = crate::f2::storage::common::host_alloc_bytes(sec.len(), false);
+                    if !raw.is_null() {
+                        sift_pg_base::guard::write_slice(raw, sec.as_ref());
+                    }
+                    (raw, len)
+                })
             };
             if let Some((sec_buf, sec_len)) = built_sec
                 && !sec_buf.is_null()

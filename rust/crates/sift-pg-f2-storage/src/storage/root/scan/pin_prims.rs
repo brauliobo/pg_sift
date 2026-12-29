@@ -203,7 +203,7 @@ pub(super) unsafe fn sift_f2s3_pin_win_read_tids_try(
             gd,
             rg.0.cast(),
         )?;
-        let mut v: CGranuleView = core::mem::zeroed();
+        let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
         crate::f2::storage::granule::core::sift_rs_granule_open_part(
             rel,
             part,

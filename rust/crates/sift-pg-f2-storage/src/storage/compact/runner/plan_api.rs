@@ -12,7 +12,6 @@ use crate::f2::storage::compact::plan::{
 use crate::f2::storage::part::base::api::sift_part_read_section;
 use crate::storage::compact::runner::pg_try::{CSiftCompactChain, CSiftCompactGroup};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -114,7 +113,7 @@ pub unsafe extern "C" fn sift_compact_plan(
     ngroups: *mut c_int,
 ) -> *mut CSiftCompactGroup {
     unsafe {
-        let mut cut: CSiftCompactCut = zeroed();
+        let mut cut: CSiftCompactCut = sift_pg_base::zero::FromZeros::new_zeroed();
         cut.at = hot_cut;
         sift_compact_plan_cut(parts, nparts, budget, &cut, ngroups)
     }

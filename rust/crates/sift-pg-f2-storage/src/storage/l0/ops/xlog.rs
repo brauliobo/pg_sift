@@ -18,9 +18,10 @@ pub unsafe fn sift_r3_l0_xlog_append(
     batch: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
+        let bh = sift_pg_base::guard::opt_slice(batch.cast::<u8>(), 12);
         let (bytes, xmin) = (
-            batch.byte_add(4).cast::<u32>().read_unaligned(),
-            batch.byte_add(8).cast::<u32>().read_unaligned(),
+            u32::from_le_bytes([bh[4], bh[5], bh[6], bh[7]]),
+            u32::from_le_bytes([bh[8], bh[9], bh[10], bh[11]]),
         );
         let rec = CXlL0Append {
             part_gen,

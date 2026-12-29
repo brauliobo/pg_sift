@@ -26,7 +26,7 @@ pub(super) unsafe fn write_part_rb(
         }
         let pid = (*(*b.splits()).add(*b_range(b) as usize)).id as u32;
         let pgen = next_gen(b)?;
-        let mut desc: CPartDesc = core::mem::zeroed();
+        let mut desc: CPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
         {
             sift_r3_bld_part_write_rows_try(
                 b.index().cast(),
@@ -40,10 +40,8 @@ pub(super) unsafe fn write_part_rb(
         }?;
         *b_written(b).add(nw) = desc;
         *b.parts_written() += 1;
-        let nbytes = (&desc as *const CPartDesc)
-            .byte_add(72)
-            .cast::<u64>()
-            .read_unaligned();
+        let nbytes =
+            (*(&raw const desc).cast::<crate::f2::storage::abi::structs::CSiftPartDesc>()).nbytes;
         *b_tiny(b) |= nbytes <= SIFT_PACKED_SLOT_MAX_BYTES;
         *b_nwritten(b) = (nw + 1) as c_int;
         if nw + 1 == SIFT_PARTLIST_CAP {
@@ -71,7 +69,7 @@ pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
             }
             let cuts_split =
                 epoch_kind != SIFT_EPOCH_NONE && sift_r3_st_epoch_cut_splits(cut.as_ptr(), spec);
-            let mut es: CEpochSink = core::mem::zeroed();
+            let mut es: CEpochSink = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut single_ep = 0i64;
             let mut did_split = false;
             if cuts_split {

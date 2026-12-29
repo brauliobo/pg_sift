@@ -467,7 +467,7 @@ pub(super) unsafe fn write_chain_pages_inner(
     commit: bool,
 ) -> Result<u32, SiftError> {
     unsafe {
-        let mut guard: CSiftUncommittedGuard = core::mem::zeroed();
+        let mut guard: CSiftUncommittedGuard = sift_pg_base::zero::FromZeros::new_zeroed();
 
         sift_uncommitted_guard_init(&mut guard, rel);
         let mut committed = false;

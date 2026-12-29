@@ -33,7 +33,7 @@ use crate::f2::storage::part::prune::{
 use crate::f2::storage::root::entry::sift_f2_staged_index;
 use crate::host::{sift_f2_row_verdict, sift_f2_scan_used_cols};
 use core::ffi::{c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostF2Scan, HostPendingIndex, HostRel, HostSnap};
 use sift_f2_l0::scan_algo::{build_keyp_from_rowbuf, filter_slab_live_rows};
@@ -72,7 +72,8 @@ unsafe fn sink_leaves_patched(
         if want_bloom == 0 {
             return Ok(false);
         }
-        let mut tvis: sift_pg_table::types::CSiftTblVis = zeroed();
+        let mut tvis: sift_pg_table::types::CSiftTblVis =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         sift_pg_table::f2::mvcc::sift_rs_tbl_f2_vis_begin((&raw mut tvis).cast(), rel, snap);
         let bloom = sift_pg_table::cd::io::sift_rs_col_delta_part_att_bloom(
             rel,
@@ -128,7 +129,7 @@ unsafe fn scan_pinned(
         if dop.b0 {
             return Ok(());
         }
-        let mut spans: CSiftF2Spans = zeroed();
+        let mut spans: CSiftF2Spans = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut gop = CScanOp {
             rel,
             s,
@@ -171,7 +172,7 @@ unsafe fn scan_pinned(
             u32::MAX
         };
         if nspans > 0 {
-            let mut cx: CPartCx = zeroed();
+            let mut cx: CPartCx = sift_pg_base::zero::FromZeros::new_zeroed();
             if part_open_slot_impl(
                 rel,
                 s,
@@ -697,7 +698,7 @@ pub unsafe extern "C" fn sift_f2_scan_collect(
             };
             let _mg = McxtRestoreGuard::switch_to(info.cx);
             if info.pinned_plan.is_null() && !meta.b0 {
-                let mut lu: CSiftUniqLookup = zeroed();
+                let mut lu: CSiftUniqLookup = sift_pg_base::zero::FromZeros::new_zeroed();
                 let mut sop = CScanOp {
                     s,
                     p0: scan.cast(),

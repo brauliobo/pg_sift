@@ -20,7 +20,7 @@ use crate::f2::storage::test_sql::host::{
 };
 use crate::f2::storage::test_sql::requests;
 use core::ffi::c_int;
-use core::mem::{offset_of, size_of, zeroed};
+use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::page::crc32c;
@@ -87,7 +87,7 @@ fn rewrite_dicts_unsorted(
             }
             off[i + 1] = bytes.len() as u32;
         }
-        let pol: SiftCcPolicy = zeroed();
+        let pol: SiftCcPolicy = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut blob_ptr = ptr::null_mut();
         let mut blob_len = 0usize;
         let mut blob_cap = 0usize;

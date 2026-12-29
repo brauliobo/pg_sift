@@ -266,9 +266,9 @@ fn read_chain_impl(
     npages: *mut u32,
 ) -> Result<*mut CL0HeapRef, SiftError> {
     unsafe {
-        let mut hbuf = [0u64; 80]; // sizeof(SiftHrefIo) == 632 <= 640
-        sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32);
-        let io_ptr = hbuf.as_ptr().byte_add(552).cast();
+        let mut hbuf = crate::f2::storage::l0::ops::pg::href_io::CHrefIo::zeroed();
+        sift_r3_l0h_href_io_init(&raw mut hbuf, rel, part_id as u32);
+        let io_ptr = &raw const hbuf.io;
         let (mut why, mut bad) = (ptr::null(), INVALID_BLOCK_NUMBER);
         let refs = href_chain_read_impl(io_ptr, tail, n, pages, npages, &mut why, &mut bad)?;
         if refs.is_null() {

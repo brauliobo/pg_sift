@@ -40,7 +40,7 @@ use crate::storage::compact::runner::xform_log_api::{
     sift_transform_prepare_batch,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_UNFROZEN;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -248,8 +248,8 @@ pub unsafe fn sift_compact_batch_stage_try(
         sift_f2c_compact_visit(33);
         let id = (*(*b).entry).part_id;
         let old = sift_f2d_current_mcxt();
-        let mut mem: CMemTracker = zeroed();
-        let mut res: CSiftCompactResult = zeroed();
+        let mut mem: CMemTracker = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut res: CSiftCompactResult = sift_pg_base::zero::FromZeros::new_zeroed();
         let mem_ptr = &raw mut mem;
         let (run_cx, run) = pg_try(move || {
             let cx = sift_mem_allocset_exact_create(old, c"f2_compact".as_ptr());
@@ -404,7 +404,7 @@ pub unsafe fn sift_compact_batch_end(b: *mut CSiftCompactBatch) {
                     let step = size_of::<CSiftPartDesc>() as u64;
                     let mut at = 0u64;
                     while at < total {
-                        let mut d: CSiftPartDesc = zeroed();
+                        let mut d: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
                         sift_spool_read(
                             outputs.cast(),
                             (&raw mut d).cast(),

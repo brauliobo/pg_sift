@@ -26,7 +26,6 @@ use crate::f2::storage::test_sql::host::{
 };
 use crate::f2::storage::test_sql::requests;
 use core::ffi::{CStr, c_char, c_int};
-use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -196,7 +195,8 @@ fn leaves_of_granule(
             let cn = clen.max(0) as usize;
             let mut iv = vec![0i64; cn.max(1)];
             let mut fv = vec![0.0f64; cn.max(1)];
-            let mut sv: Vec<CStrCell> = vec![unsafe { zeroed() }; cn.max(1)];
+            let mut sv: Vec<CStrCell> =
+                vec![sift_pg_base::zero::FromZeros::new_zeroed(); cn.max(1)];
             let mut isnull = vec![false; cn.max(1)];
             let mut tags = vec![0u8; cn.max(1)];
             let mut ntags = 0;
@@ -228,7 +228,7 @@ fn leaves_of_granule(
             let label = col_def_label(def);
             let has_path = col_def_has_path(def);
             let is_num = def.r#type == F2T_COLT_NUMERIC;
-            let mut er: CExcReader = unsafe { zeroed() };
+            let mut er: CExcReader = sift_pg_base::zero::FromZeros::new_zeroed();
             let col_res = (|| -> Result<(), SiftError> {
                 let mut emit = |row: usize, elem: i32, k: usize| -> Result<(), SiftError> {
                     if dead[row] {
@@ -405,7 +405,7 @@ pub fn sql_f2_array_layout(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet
                 for c in 0..ncols {
                     if parents[c] >= 0 && (c == 0 || parents[c - 1] != parents[c]) {
                         let col = i32::from(parents[c]);
-                        let mut lay: CArrayLayout = zeroed();
+                        let mut lay: CArrayLayout = sift_pg_base::zero::FromZeros::new_zeroed();
                         let mut ok = false;
                         let mut clen: c_int = 0;
                         {

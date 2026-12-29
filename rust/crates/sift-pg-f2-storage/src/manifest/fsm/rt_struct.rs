@@ -269,7 +269,7 @@ fn fence_batch_inner(
         sift_f2_pg_phase_visit(7);
         let mut blk = b.head;
         let is_queue = b.cls == SIFT_FSM_CLASS_QUEUE;
-        let mut forest = core::mem::zeroed::<CFsmQueueForest>();
+        let mut forest = <CFsmQueueForest as sift_pg_base::zero::FromZeros>::new_zeroed();
         if is_queue {
             (sift_rs_fsm_queue_load(rel, *head, &mut forest))?;
         }
@@ -509,7 +509,7 @@ fn reclaim_struct_head(
         let p = list_page_mut(page);
         let old_head = p.pad;
         let live_ptr = (p as *const CSiftFsmPageHdr)
-            .byte_add(24)
+            .add(1)
             .cast::<SiftFsmExtent>()
             .add(old_head as usize);
         let mut n = 0u32;

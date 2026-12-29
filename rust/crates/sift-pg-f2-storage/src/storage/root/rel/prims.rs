@@ -176,6 +176,7 @@ pub(crate) struct CColValueWire {
     xplen: u32,
     tag: u8,
 }
+sift_pg_base::from_zeros!(CColValueWire);
 pub(super) unsafe fn rel_val_info(v: *const CColValueWire, kind: i32) -> CSiftCell {
     unsafe {
         use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
@@ -238,7 +239,8 @@ pub(super) unsafe fn rel_key_of(
     key: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut vals = [core::mem::zeroed::<CColValueWire>(); sift_abi::format::SIFT_KEY_ORDER_MAX];
+        let mut vals = [<CColValueWire as sift_pg_base::zero::FromZeros>::new_zeroed();
+            sift_abi::format::SIFT_KEY_ORDER_MAX];
         let c = host_out(0, |out, err| {
             leaf::f2r_key_values(
                 r,
@@ -417,13 +419,13 @@ pub(super) unsafe fn rel_href_bounds(
 ) -> Result<(), SiftError> {
     unsafe {
         let rb = &mut *row_b;
-        *rb = core::mem::zeroed();
+        *rb = sift_pg_base::zero::FromZeros::new_zeroed();
         let c0 = host_out(leaf::RootBoundsSpec::default(), |out, err| {
             leaf::f2r_bounds_spec(index, out, err)
         })?;
         let f: *const CSiftF2Rel = c0.f.cast();
         let tcols = [c0.first_time, c0.second_time];
-        let mut tvals = [core::mem::zeroed::<CColValueWire>(); 2];
+        let mut tvals = [<CColValueWire as sift_pg_base::zero::FromZeros>::new_zeroed(); 2];
         let mut tmask = 0u64;
         for s in 0..2usize {
             let k = tcols[s] - 1;

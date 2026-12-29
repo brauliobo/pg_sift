@@ -303,7 +303,7 @@ struct SiftStrMemo
 	int			n;
 	SiftStrMemoEnt e[SIFT_STR_MEMO_MAX];
 };
-extern void sift_cfstr_memo_open(MemoryContext cx);
+extern bool sift_cfstr_memo_open(MemoryContext cx);
 extern SiftStrMemo *sift_cfstr_memo_active(void);
 #define sift_cfstr_memo_strs_in ((bool (*)(const SiftStrMemo *m, const SiftGranuleView *v, int col, const uint16 *rows, uint16 nrows, SiftStrCell *out)) sift_vtbl_col_host_pg[4])
 #define sift_cfstr_bits_live_in ((bool (*)(SiftStrMemo *m, const SiftCfiltPred *cp, const SiftChunk *c, const uint64 *dense_live, uint32 live_nn, uint64 *dense)) sift_vtbl_col_host_pg[3])

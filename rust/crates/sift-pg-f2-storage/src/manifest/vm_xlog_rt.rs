@@ -309,7 +309,7 @@ unsafe fn redo_part_tail(r: *mut c_void) -> Result<(), SiftError> {
         let mut buf = INVALID_BUFFER;
         let has_blk = sift_cf2_redo_record(r.cast(), &mut data, &mut len);
         let legacy = len > 0;
-        let mut rec: CSiftXlPartTailSet = core::mem::zeroed();
+        let mut rec: CSiftXlPartTailSet = sift_pg_base::zero::FromZeros::new_zeroed();
         let is_new = if legacy {
             { sift_rs_part_tail_parse(&mut rec, data.cast(), len as usize) }?;
             rec.is_new != 0

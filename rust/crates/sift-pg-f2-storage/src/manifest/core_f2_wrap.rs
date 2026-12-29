@@ -602,27 +602,9 @@ pub(crate) unsafe fn sift_f2_pg_sweep_walk_try(
                 core::mem::size_of::<SiftColMetaPageData>(),
             );
         }
-        let mut w = crate::manifest::rt::walk::CSiftF2BlockWalk {
-            rel,
-            meta,
-            emit,
-            ctx,
-            strict: false,
-            walk_free: true,
-            emit_pool: false,
-            keep_slabs: true,
-            why: ptr::null(),
-            root: [0u8; SIFT_RS_BLCKSZ],
-            slabs: core::default::Default::default(),
-            pool_lo: 0,
-            pool_mask: 0,
-            pool_seen: 0,
-            packed: ptr::null_mut(),
-            npacked: 0,
-            max_packed: 0,
-            cx: ptr::null_mut(),
-            open_cx: ptr::null_mut(),
-        };
+        let mut w = crate::manifest::rt::walk::CSiftF2BlockWalk::new(rel, meta, emit, ctx);
+        w.walk_free = true;
+        w.keep_slabs = true;
         match crate::manifest::rt::walk::walk_blocks_inner(&mut w) {
             Ok(ok) => {
                 *out_ok = ok;

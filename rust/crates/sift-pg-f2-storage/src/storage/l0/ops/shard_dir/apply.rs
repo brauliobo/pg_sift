@@ -416,10 +416,8 @@ pub(crate) unsafe fn shard_apply_impl(
                 let np = rec_pg(nb, SIFT_PT_PEND_DEL, true)?;
                 if old_blk != INVALID_BLOCK_NUMBER {
                     let op = rec_pg(old_blk, SIFT_PT_PEND_DEL, false)?;
-                    {
-                        let p = sift_r3_pf_page_data(op).byte_add(4).cast::<u16>();
-                        p.write_unaligned(p.read_unaligned() | SIFT_PEND_DEL_SEALED);
-                    }
+                    let hdr = &mut *sift_r3_pf_page_data(op).cast::<super::CPendDelHdr>();
+                    hdr.flags |= SIFT_PEND_DEL_SEALED;
                 }
                 let dp = rec_pg(shm.dir_blk.load(Ordering::Relaxed), SIFT_PT_L0_SLAB, false)?;
                 {

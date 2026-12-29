@@ -545,7 +545,8 @@ pub(crate) fn commit_combined_inner(
                 };
             }
         }
-        let mut guard = Box::new(core::mem::zeroed::<CSiftUncommittedGuard>());
+        let mut guard =
+            Box::new(<CSiftUncommittedGuard as sift_pg_base::zero::FromZeros>::new_zeroed());
         sift_uncommitted_guard_init(&mut *guard, rel);
         struct GuardAbort(*mut CSiftUncommittedGuard);
         impl Drop for GuardAbort {

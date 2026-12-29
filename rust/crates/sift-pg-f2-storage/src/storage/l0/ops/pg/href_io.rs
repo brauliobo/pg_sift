@@ -38,7 +38,7 @@ pub struct CHrefIo {
 }
 impl CHrefIo {
     pub fn zeroed() -> Self {
-        unsafe { core::mem::zeroed() }
+        <Self as sift_pg_base::zero::FromZeros>::new_zeroed()
     }
 }
 const _: () = assert!(size_of::<CHrefIo>() == 632);
@@ -142,19 +142,14 @@ unsafe extern "C" fn rs_href_alloc_pooled(ctx: *mut c_void, blks: *mut u32, n: c
 unsafe extern "C" fn rs_href_release(ctx: *mut c_void, blocks: *const u32, n: c_int) {
     unsafe {
         let h = &*ctx.cast::<CHrefIo>();
-        let mut exts = Vec::with_capacity(n.max(0) as usize);
-        for i in 0..n.max(0) as usize {
-            exts.push(sift_abi::ffi::CSiftExtent {
-                start: *blocks.add(i),
-                nblocks: 1,
-            });
-        }
-        let fxid = sift_r3_l0h_next_fxid();
-        let res = release_inner(h.rel, &exts, fxid);
-        drop(exts);
-        if let Err(e) = res {
-            pg_result(h.rel, move || Err(e));
-        }
+        pg_result(h.rel, || {
+            let mut exts = Vec::with_capacity(n.max(0) as usize);
+            for &start in sift_pg_base::guard::opt_slice(blocks, n.max(0) as usize) {
+                exts.push(sift_abi::ffi::CSiftExtent { start, nblocks: 1 });
+            }
+            let fxid = sift_r3_l0h_next_fxid();
+            release_inner(h.rel, &exts, fxid)
+        });
     }
 }
 unsafe extern "C" fn rs_href_begin(ctx: *mut c_void) {

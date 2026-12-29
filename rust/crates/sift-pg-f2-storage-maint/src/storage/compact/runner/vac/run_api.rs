@@ -57,7 +57,7 @@ use crate::storage::compact::runner::vac::req_plan_api::{
     sift_f2_vac_planned_groups,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
 use sift_pg_base::pg::frame::pg_result;
@@ -128,37 +128,35 @@ impl RunHostCtx {
         horizon: u64,
         cut: CSiftCompactCut,
     ) -> Self {
-        unsafe {
-            Self {
-                rel,
-                spec,
-                e: ptr::null(),
-                horizon,
-                cut,
-                cx: ptr::null_mut(),
-                groups: ptr::null_mut(),
-                fold_gens: ptr::null(),
-                cmode: 0,
-                compact: 0,
-                keep_dead: false,
-                scoped: false,
-                l0_only: false,
-                info: ptr::null_mut(),
-                stats: ptr::null_mut(),
-                vmode: 0,
-                tr: ptr::null_mut(),
-                errctx: ptr::null_mut(),
-                meta_before: zeroed(),
-                pass_gen_floor: 0,
-                budget: 0,
-                start: 0,
-                mr: zeroed(),
-                backpressure: false,
-                vac_hold: false,
-                vac_read: ptr::null_mut(),
-                window: ptr::null_mut(),
-                meta_after: zeroed(),
-            }
+        Self {
+            rel,
+            spec,
+            e: ptr::null(),
+            horizon,
+            cut,
+            cx: ptr::null_mut(),
+            groups: ptr::null_mut(),
+            fold_gens: ptr::null(),
+            cmode: 0,
+            compact: 0,
+            keep_dead: false,
+            scoped: false,
+            l0_only: false,
+            info: ptr::null_mut(),
+            stats: ptr::null_mut(),
+            vmode: 0,
+            tr: ptr::null_mut(),
+            errctx: ptr::null_mut(),
+            meta_before: sift_pg_base::zero::FromZeros::new_zeroed(),
+            pass_gen_floor: 0,
+            budget: 0,
+            start: 0,
+            mr: sift_pg_base::zero::FromZeros::new_zeroed(),
+            backpressure: false,
+            vac_hold: false,
+            vac_read: ptr::null_mut(),
+            window: ptr::null_mut(),
+            meta_after: sift_pg_base::zero::FromZeros::new_zeroed(),
         }
     }
 }
@@ -544,7 +542,7 @@ pub unsafe extern "C" fn sift_f2_vacuum_run_step(
             sift_f2v_visit(3);
             let full = mode == SIFT_F2_VACUUM_FULL || mode == SIFT_F2_VACUUM_MERGE_ALL;
             let f = pg_try(move || sift_f2_rel(rel))?;
-            let mut meta_before: CSiftColMeta = zeroed();
+            let mut meta_before: CSiftColMeta = sift_pg_base::zero::FromZeros::new_zeroed();
             let mb_ptr = &raw mut meta_before;
             pg_try_void(move || sift_f2v_meta_read(rel, mb_ptr))?;
             let capture_cutoff = stats.is_null();

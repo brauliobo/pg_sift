@@ -47,7 +47,7 @@ unsafe fn rs_cur_project(
 
         fr.flush_result()?;
         for c in &mut st.cells {
-            *c = core::mem::zeroed();
+            *c = sift_pg_base::zero::FromZeros::new_zeroed();
         }
         st.elem.fill(ptr::null_mut());
         let mut key = [0u8; 40];
@@ -154,7 +154,7 @@ unsafe fn open_cur_state(
             isnull: or.entry.cast(),
             f,
             rowcxt: rowcxt.cast(),
-            cells: vec![core::mem::zeroed(); ncols.max(1)],
+            cells: vec![sift_pg_base::zero::FromZeros::new_zeroed(); ncols.max(1)],
             elem: vec![ptr::null_mut(); ncols.max(1)],
             rb: rb.cast(),
         })
@@ -261,8 +261,8 @@ pub unsafe fn sift_r3_l0h_href_rows_try(
                 sr.inspect();
                 sr.mode == SNAPSHOT_MVCC
             };
-            let mut xc: CXidCache = core::mem::zeroed();
-            let mut hc: crate::host::CXidHorizonCache = core::mem::zeroed();
+            let mut xc: CXidCache = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut hc: crate::host::CXidHorizonCache = sift_pg_base::zero::FromZeros::new_zeroed();
             if mvcc {
                 sift_xid_cache_init(&mut xc, snap);
             } else {

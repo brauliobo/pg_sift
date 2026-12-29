@@ -33,7 +33,8 @@ use sift_host::SiftError;
 use sift_pg_base::host_result;
 #[inline]
 unsafe fn sift_l0_href_room(pg: *const c_char) -> u32 {
-    let page_rows = u32::from(unsafe { pg.byte_add(24 + 16).cast::<u16>().read_unaligned() });
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(pg.cast::<u8>(), 24 + 18) };
+    let page_rows = u32::from(u16::from_le_bytes([bytes[24 + 16], bytes[24 + 17]]));
     (SIFT_L0_HEAPREF_CAP as u32).saturating_sub(page_rows)
 }
 use crate::f2::storage::abi::consts::{
@@ -371,12 +372,14 @@ pub unsafe fn sift_r3_l0h_append_chain_try(
                     let mut cs_pages: u32 = 0;
                     let mut cs_count: u64 = 0;
                     if tail != INVALID_BLOCK_NUMBER {
-                        let mut stamp = core::mem::zeroed::<CChainStamp>();
+                        let mut stamp =
+                            <CChainStamp as sift_pg_base::zero::FromZeros>::new_zeroed();
                         { sift_r3_l0_slab_stamp(rel, entry.part_id, tail, (&raw mut stamp)) }?;
                         cs_pages = stamp.pages;
                         cs_count = stamp.count;
                     }
-                    let mut edit = core::mem::zeroed::<CSiftManifestEdit>();
+                    let mut edit =
+                        <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
                     edit.part_id = entry.part_id;
                     edit.key_lo = key_lo;
                     edit.set_l0_slab = true;
@@ -476,7 +479,7 @@ pub(crate) unsafe fn init_slab_edit(
     key_lo: *const u8,
     published: &mut bool,
 ) -> CSiftManifestEdit {
-    let mut edit = unsafe { core::mem::zeroed::<CSiftManifestEdit>() };
+    let mut edit = <CSiftManifestEdit as sift_pg_base::zero::FromZeros>::new_zeroed();
     edit.part_id = part_id;
     edit.key_lo = key_lo;
     edit.committed = published;
@@ -671,7 +674,7 @@ pub unsafe fn sift_r3_l0h_append_deleting_try(
                 *out = SIFT_L0_MOVED;
                 return Ok(());
             }
-            let mut tv = core::mem::zeroed::<CSiftPartTailView>();
+            let mut tv = <CSiftPartTailView as sift_pg_base::zero::FromZeros>::new_zeroed();
             part_tail_read_inner(rel, &e, &mut tv)?;
             let ho = stor_globals().part_id;
             let mut tbr = BuildRuntime {

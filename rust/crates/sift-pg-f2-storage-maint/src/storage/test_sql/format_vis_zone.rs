@@ -22,7 +22,7 @@ use crate::f2::storage::test_sql::host::{
 use crate::f2::storage::test_sql::requests;
 use crate::host::{sift_meta_memo_inval, sift_rs_vis_begin, sift_vis_end};
 use core::ffi::c_int;
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -38,6 +38,7 @@ pub(crate) struct CF2tSourcePage {
     pub n: u32,
     pub parts: [CSiftPartDesc; F2T_SOURCE_PAGE_PARTS],
 }
+sift_pg_base::from_zeros!(CF2tSourcePage);
 #[repr(C)]
 struct CF2tTidIndexEntry {
     tid_min: u64,
@@ -83,7 +84,7 @@ pub fn sql_source_pages(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
         let mut count = 0usize;
         let mut pages = 0i32;
         let mut depth;
-        let mut page: CF2tSourcePage = unsafe { zeroed() };
+        let mut page: CF2tSourcePage = sift_pg_base::zero::FromZeros::new_zeroed();
         loop {
             let mut nc = sift_pg_base::req!(requests::NextSource; relation: (rel.raw()).cast(), entry: ((&raw const entry).cast_mut()).cast(), cursor: (cur).cast(), page: (&raw mut page).cast());
             nc.call()?;

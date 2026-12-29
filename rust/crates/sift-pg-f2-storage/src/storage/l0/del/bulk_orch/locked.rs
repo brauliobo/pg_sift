@@ -22,7 +22,7 @@ pub(super) unsafe fn del_bulk_locked(
     unsafe {
         let mut eb = SiftErrBuf::default();
         let mut guard = UncommittedGuard::new(rel)?;
-        let mut entry: CSiftPartitionEntry = zeroed();
+        let mut entry: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
         if !key_hi.is_null() {
             let mut ok = false;
             sift_r3_del_l0_lock_range_try(rel, part_id, key_lo, key_hi, &mut entry, &mut ok)?;
@@ -186,7 +186,8 @@ pub(super) unsafe fn del_bulk_locked(
         let rm_ptr = sift_r3_del_cdi_remap_load_try(rel, &entry, &tv, 0)?;
         let rm_guard = RemapGuard(rm_ptr);
         let (parts, nparts) = mf_read_parts(rel, &entry)?;
-        let mut updated: Vec<CPartDesc> = vec![zeroed(); nparts.max(1) as usize];
+        let mut updated: Vec<CPartDesc> =
+            vec![sift_pg_base::zero::FromZeros::new_zeroed(); nparts.max(1) as usize];
         let (mut nupdated, mut rel_ext, mut nrel) = (0, ptr::null_mut(), 0);
         append_pend_release_extents(
             &mut rel_ext,

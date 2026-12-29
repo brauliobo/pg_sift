@@ -22,9 +22,7 @@ use crate::f2::storage::l0::ops::href_fetch::{
     sift_r3_l0_href_chain_rows, sift_r3_l0_href_read, sift_r3_l0_slab_is_href,
     sift_r3_l0_slab_request_flush_ex, sift_r3_l0h_href_io_init,
 };
-use crate::f2::storage::l0::ops::shard_dir::{
-    CL0PageIO, CL0ScanVisitor, l0_scan_impl, sift_l0_page_is_dir,
-};
+use crate::f2::storage::l0::ops::shard_dir::{CL0ScanVisitor, l0_scan_impl, sift_l0_page_is_dir};
 use crate::f2::storage::l0::ops::slab_flush::sift_r3_l0_slab_flush_at;
 use crate::f2::storage::l0::ops::{
     CL0Bounds, INVALID_BLOCK_NUMBER, SIFT_L0_COMPACT_HDR, SIFT_L0_GC_APPLIED, SIFT_L0_HOT,
@@ -168,7 +166,8 @@ pub(crate) fn visit_page_batches(
             if on_batch(bptr.cast::<u8>())? {
                 return Ok(true);
             }
-            let bbytes = bptr.byte_add(4).cast::<u32>().read_unaligned();
+            let bh = sift_pg_base::guard::opt_slice(bptr.cast::<u8>(), 8);
+            let bbytes = u32::from_le_bytes([bh[4], bh[5], bh[6], bh[7]]);
             off = off.saturating_add(bbytes);
         }
         Ok(false)
@@ -507,9 +506,9 @@ pub unsafe fn sift_r3_l0_slab_tid_bounds(
         let is_href = !is_dir && page_is_href(first.page());
         if is_dir {
             drop(first);
-            let mut hbuf = [0u64; 80];
-            sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32);
-            let io_ptr = hbuf.as_ptr().byte_add(552).cast::<CL0PageIO>();
+            let mut hbuf = crate::f2::storage::l0::ops::pg::href_io::CHrefIo::zeroed();
+            sift_r3_l0h_href_io_init(&raw mut hbuf, rel, part_id as u32);
+            let io_ptr = &raw const hbuf.io;
             let v = CL0ScanVisitor {
                 batch: Some(tb_batch_cb),
                 refs: Some(tb_refs_cb),

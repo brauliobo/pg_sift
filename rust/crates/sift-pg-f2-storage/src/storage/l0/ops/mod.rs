@@ -103,11 +103,34 @@ const _: () = assert!(core::mem::size_of::<CStagePart>() == 264);
 pub fn st_cx(st: *const sift_abi::HostTransactionStage) -> *mut sift_abi::HostMemCtx {
     unsafe { (*st.cast::<*mut c_void>()).cast() }
 }
+#[repr(C)]
+struct CStageLayout {
+    _cx: *mut c_void,
+    _pad0: [u8; 16],
+    spec: sift_pg_base::abi::CSiftPartSpec,
+    _pad1: [u8; 304],
+    dels: *mut CStageDel,
+    _pad2: [u8; 88],
+    row_source: c_int,
+}
+const _: () = {
+    assert!(core::mem::offset_of!(CStageLayout, spec) == 24);
+    assert!(core::mem::offset_of!(CStageLayout, dels) == 504);
+    assert!(core::mem::offset_of!(CStageLayout, row_source) == 600);
+};
 #[inline]
 pub fn st_spec(
     st: *const sift_abi::HostTransactionStage,
 ) -> *const sift_pg_base::abi::CSiftPartSpec {
-    unsafe { st.byte_add(24).cast() }
+    unsafe { &raw const (*st.cast::<CStageLayout>()).spec }
+}
+#[inline]
+pub fn st_dels_slot(st: *mut sift_abi::HostTransactionStage) -> *mut *mut CStageDel {
+    unsafe { &raw mut (*st.cast::<CStageLayout>()).dels }
+}
+#[inline]
+pub fn st_row_source_mut(st: *mut sift_abi::HostTransactionStage) -> *mut c_int {
+    unsafe { &raw mut (*st.cast::<CStageLayout>()).row_source }
 }
 #[inline]
 pub(crate) fn rb_n(rb: *const crate::f2::storage::l0::rowbuf_sort::SiftRowBuf) -> c_int {
@@ -403,10 +426,10 @@ pub(crate) unsafe fn sift_r3_l0_hot_test_draining_try(
     out: &mut u32,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut hbuf = [0u64; 80];
+    let mut hbuf = crate::f2::storage::l0::ops::pg::href_io::CHrefIo::zeroed();
     unsafe {
-        href_fetch::sift_r3_l0h_href_io_init(hbuf.as_mut_ptr().cast(), rel, part_id as u32);
-        let io_ptr = hbuf.as_ptr().byte_add(552).cast::<shard_dir::CL0PageIO>();
+        href_fetch::sift_r3_l0h_href_io_init(&raw mut hbuf, rel, part_id as u32);
+        let io_ptr = &raw const hbuf.io;
         let mut dir = crate::f2::storage::l0::uniq::CL0ShardDirData::default();
         let st = sift_pg_base::guard::run_ffi(err, || {
             shard_dir::sift_r3_l0_dir_read(io_ptr, anchor, &mut dir)

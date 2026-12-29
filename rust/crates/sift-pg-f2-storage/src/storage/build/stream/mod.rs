@@ -315,7 +315,6 @@ pub unsafe fn sift_r3_saux_meta_minor(
     }
     st
 }
-#[inline]
 pub unsafe fn sift_r3_saux_part_buf_reserve(
     b: *mut CPartBuf,
     extra: u64,
@@ -440,7 +439,11 @@ pub unsafe fn sift_r3_saux_point_col_put(
 const _: () = assert!(core::mem::size_of::<CKeyVal>() == 40);
 #[inline]
 fn f2rel_key_cols(f: &CF2Rel) -> *const u16 {
-    unsafe { (f as *const CF2Rel).byte_add(32).cast::<u16>() }
+    unsafe {
+        (*(f as *const CF2Rel).cast::<sift_pg_table::types::CSiftF2Rel>())
+            .key_cols
+            .as_ptr()
+    }
 }
 #[inline]
 fn sbbf_nblocks(nd: u32, bpk: u32) -> u32 {

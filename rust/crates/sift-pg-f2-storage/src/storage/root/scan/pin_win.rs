@@ -32,6 +32,7 @@ pub struct CPinSlot {
     pub slab: *mut c_void,
     pub slab_cap: usize,
 }
+sift_pg_base::from_zeros!(CPinSlot);
 #[derive(Debug)]
 pub(super) struct PinJob {
     pub(super) part: u32,
@@ -122,7 +123,10 @@ pub unsafe extern "C" fn sift_pin_win_new(
                         want[lf as usize] = true;
                     }
                 }
-                let slots = Box::new([core::mem::zeroed::<CPinSlot>(); SIFT_PIN_WIN_SLOTS_MAX]);
+                let slots = Box::new(
+                    [<CPinSlot as sift_pg_base::zero::FromZeros>::new_zeroed();
+                        SIFT_PIN_WIN_SLOTS_MAX],
+                );
                 let raw = Box::into_raw(Box::new(PinWin {
                     cx: ptr::null_mut(),
                     rel,

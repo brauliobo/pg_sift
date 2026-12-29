@@ -666,7 +666,7 @@ fn add_delete_impl(
                 ptr::copy_nonoverlapping(cur, nd, *ndels_p as usize);
                 scope_free(cur);
             }
-            *st.byte_add(504).cast::<*mut CStageDel>() = nd;
+            *crate::f2::storage::l0::ops::st_dels_slot(st) = nd;
             *cap_p = ncap;
         }
         let dels = st_dels(st);

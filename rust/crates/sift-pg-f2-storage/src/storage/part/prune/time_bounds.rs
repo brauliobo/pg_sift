@@ -430,7 +430,7 @@ pub unsafe extern "C" fn sift_f2_l0_bounds_wanted(
             if b.key_sig == key_sig
                 && (ksr.n_in_vals > 0 || ksr.n > 1 || ksr.hull.has_lo || ksr.hull.has_hi)
             {
-                let mut bd: CSiftPartDesc = core::mem::zeroed();
+                let mut bd: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
                 bd.part_gen = u64::MAX;
                 bd.key_lo = b.key_lo;
                 bd.key_hi = b.key_hi;

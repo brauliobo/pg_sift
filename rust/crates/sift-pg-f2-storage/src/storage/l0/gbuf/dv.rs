@@ -82,7 +82,9 @@ fn pin_load_dv(rel: *mut HostRel, pin: CPinPtr, d: *const CPartDesc) -> Result<(
             }
             let (old, ng, gdir) = (
                 sift_r3_mcxt_switch(cx),
-                pin.part().byte_add(48).cast::<u32>().read_unaligned() as usize,
+                (*pin.part().cast::<sift_pg_col::host::types::CSiftPart>())
+                    .hdr
+                    .ngranules as usize,
                 pin.gdir(),
             );
             let res = (|| -> Result<*mut CDv, SiftError> {

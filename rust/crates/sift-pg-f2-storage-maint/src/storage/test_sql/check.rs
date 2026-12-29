@@ -24,7 +24,7 @@ use crate::f2::storage::test_sql::host::{
 use crate::f2::storage::test_sql::requests;
 use crate::host::SiftDerivedLedger;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{size_of, zeroed};
+use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
@@ -171,7 +171,7 @@ pub(super) fn derived_ledger_read_rs(rel: *mut HostRel) -> Result<SiftDerivedLed
     if !am_is_derived(meta.common.am_kind) {
         return Err(err_msg("the relation is not a derived index"));
     }
-    let mut ledger: SiftDerivedLedger = unsafe { zeroed() };
+    let mut ledger: SiftDerivedLedger = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut c = sift_pg_base::req!(requests::ReadLedger; relation: (rel).cast(), meta: ((&raw const meta).cast_mut()).cast(), ledger: (&raw mut ledger).cast());
     c.call()?;
     Ok(ledger)
@@ -232,7 +232,7 @@ unsafe extern "C" fn first_wide_block_cb(
 fn first_wide_block(part: *const CSiftPart, rel: *mut HostRel) -> Result<u32, SiftError> {
     unsafe {
         let (rec, gd) = part_read_granule_rs(rel, part, 0)?;
-        let mut v: CGranuleView = zeroed();
+        let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_rs_granule_open_part(rel, part, rec, gd.data_len, &gd, &mut v)?;
         let nchunks = i32::from((*v.hdr).nchunks);
         let (mut blk, mut stopped) = (INVALID_BLOCK_NUMBER, false);
@@ -399,7 +399,7 @@ pub(super) fn write_rewritten_part(
             fill_arg: ptr::null_mut(),
         })
         .collect();
-    let mut pin: CPartIn = unsafe { zeroed() };
+    let mut pin: CPartIn = sift_pg_base::zero::FromZeros::new_zeroed();
     pin.part_id = part_id;
     pin.part_gen = manifest_new_gen(rel, 1)?;
     pin.level = u16::from(level);

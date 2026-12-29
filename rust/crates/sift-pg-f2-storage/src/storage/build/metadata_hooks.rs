@@ -7,7 +7,6 @@ use crate::f2::storage::abi::granule::{CExcReader, CGranuleView};
 use crate::f2::storage::abi::structs::CSiftF2PartPin;
 pub use crate::host::sift_meta_is_f2;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::col::{
     SIFT_COLD_LOSSY, SIFT_COLD_NET, SIFT_COLD_SHAPE, SIFT_COLT_TIMETZ, SIFT_COLT_VARLENA,
@@ -167,8 +166,8 @@ pub unsafe fn sift_f2d_part_classify_exc_try(
             ));
         }
         let _rec_guard = crate::f2::storage::common::PgFreePtr(rec.cast());
-        let mut v: CGranuleView = zeroed();
-        let mut er: CExcReader = zeroed();
+        let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut er: CExcReader = sift_pg_base::zero::FromZeros::new_zeroed();
         crate::f2::storage::granule::part::read_exports::sift_r3_part_read_granule_into(
             rel,
             part,
@@ -281,7 +280,8 @@ pub unsafe fn sift_f2d_daymask_open_into(
 ) {
     unsafe {
         *out_ptr = ptr::null_mut();
-        let mut dm: crate::f2::storage::meta::daymask::SiftDaymaskC = zeroed();
+        let mut dm: crate::f2::storage::meta::daymask::SiftDaymaskC =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let err_msg = crate::f2::storage::meta::daymask::sift_daymask_open(
             kept.cast(),
             len,
@@ -459,8 +459,8 @@ pub unsafe fn sift_f2d_pack_prefix(
             SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_prefix_next,
             sift_bound_push_key_i64, sift_bound_push_key_null,
         };
-        let mut b: SiftBound = zeroed();
-        let mut next: SiftBound = zeroed();
+        let mut b: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
+        let mut next: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_bound_clear(&mut b);
         if is_null {
             let _ = sift_bound_push_key_null(&mut b, flags);
@@ -499,8 +499,8 @@ pub unsafe fn sift_f2d_row_key_prefix_next(
         );
         sift_pg_base::try_status!(st);
         if *lo_out != 0 {
-            let mut prefix: SiftBound = zeroed();
-            let mut next: SiftBound = zeroed();
+            let mut prefix: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut next: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
             if !(sift_bound_unpack(lo_out, &mut prefix)) {
                 let msg = b"sift: invalid row key prefix\0";
                 (*err).status = SiftStatus::ErrCorruptIndex as u32;
@@ -535,7 +535,7 @@ pub unsafe fn sift_f2d_key_bound_image(
         use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_val};
         use sift_pg_base::abi::consts_shared::SIFT_KK_INT8;
         use sift_pg_core::sys::root::range::{SiftBound, sift_bound_comp, sift_bound_unpack};
-        let mut bound: SiftBound = zeroed();
+        let mut bound: SiftBound = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut len = 0usize;
         if sift_bound_unpack(image, &mut bound) {
             let nk = (bound.ncomp as usize).min(nbound_keys.max(0) as usize);
@@ -706,7 +706,8 @@ pub unsafe fn sift_f2d_mf_read_all_entries_try(
     ents_out: &mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        let mut mr: crate::f2::storage::abi::structs::CSiftManifestRead = zeroed();
+        let mut mr: crate::f2::storage::abi::structs::CSiftManifestRead =
+            sift_pg_base::zero::FromZeros::new_zeroed();
         let st = crate::f2::storage::root::pg_prims::sift_f2_pg_mf_read_range_try(
             rel,
             ptr::null(),

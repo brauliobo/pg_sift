@@ -34,7 +34,6 @@ use crate::host::{
     sift_rs_card_estimate,
 };
 use core::ffi::c_int;
-use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_INLINE_STREAM};
@@ -55,7 +54,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
             sift_r3_stage_get(rel.raw(), (&raw const spec).cast(), &mut stage_ptr, &mut eb),
             &eb,
         )?;
-        *stage_ptr.byte_add(600).cast::<c_int>() = 0;
+        *crate::f2::storage::l0::ops::st_row_source_mut(stage_ptr) = 0;
         let sub_xid = pg_xact_ctx(0)?.sub_xid;
         let n = arg_i32(fcinfo, 1)?;
         let base = arg_i64(fcinfo, 2)?;
@@ -66,7 +65,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         while i >= 0 {
             let k = base + i64::from(i) * step;
             let (mv, _mn, dv, _dn, sv, _sn) = gen_row(0, k);
-            let mut cells: [CCell; 4] = zeroed();
+            let mut cells: [CCell; 4] = sift_pg_base::zero::FromZeros::new_zeroed();
             cells[0].i = k;
             cells[1].s = sv.as_ptr().cast();
             cells[1].slen = sv.len() as u32;
@@ -419,14 +418,14 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
             (cr, (*cr.cols).flags)
         };
         let first_v = 0u64;
-        let mut cpred: SiftCardPred = zeroed();
+        let mut cpred: SiftCardPred = sift_pg_base::zero::FromZeros::new_zeroed();
         cpred.kind = CardPredKind::Eq as c_int;
         cpred.vals = &first_v;
         cpred.nvals = 1;
-        let mut cq: SiftCardQuery = zeroed();
+        let mut cq: SiftCardQuery = sift_pg_base::zero::FromZeros::new_zeroed();
         cq.preds = &cpred;
         cq.npreds = 1;
-        let mut est: SiftCardEst = zeroed();
+        let mut est: SiftCardEst = sift_pg_base::zero::FromZeros::new_zeroed();
         sift_rs_card_estimate(card, &cq, &mut est);
         if est.exact_zero
             || (col0_flags & (CSTAT_HAS_RANGE | CSTAT_HAS_HIST))
@@ -436,7 +435,7 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 "the sampled range or histogram is missing or ruled out an unsampled value",
             ));
         }
-        let mut cpred2: SiftCardPred = zeroed();
+        let mut cpred2: SiftCardPred = sift_pg_base::zero::FromZeros::new_zeroed();
         cpred2.kind = CardPredKind::Range as c_int;
         cpred2.has_hi = true;
         cpred2.hi = last_val / 2;
@@ -448,11 +447,11 @@ pub fn sql_f2_pin_scale(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 est.selectivity
             )));
         }
-        let mut low: CColValue = zeroed();
+        let mut low: CColValue = sift_pg_base::zero::FromZeros::new_zeroed();
         low.v_bits = i64::MIN as u64;
-        let mut last: CColValue = zeroed();
+        let mut last: CColValue = sift_pg_base::zero::FromZeros::new_zeroed();
         last.v_bits = last_val as u64;
-        let mut preds: [CColPred; 33] = zeroed();
+        let mut preds: [CColPred; 33] = sift_pg_base::zero::FromZeros::new_zeroed();
         for (k, p) in preds.iter_mut().enumerate() {
             p.op = F2T_COL_CMP_GE;
             p.nvals = 1;

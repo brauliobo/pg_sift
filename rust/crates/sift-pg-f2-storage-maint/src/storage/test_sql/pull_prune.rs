@@ -14,7 +14,6 @@ use crate::host::{
     sift_unnest_elem_mask, sift_unnest_expand, sift_unnest_semi, sift_unnest_weights,
 };
 use core::ffi::c_int;
-use core::mem::zeroed;
 use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::sift_types::SiftGranuleDict as CSiftGranuleDict;
@@ -155,27 +154,25 @@ fn vec_type_of(d: &CColDef) -> u32 {
 }
 impl PullTest {
     fn new() -> Self {
-        unsafe {
-            Self {
-                spec: zeroed(),
-                col_buf: zeroed(),
-                grp_buf: zeroed(),
-                rpred: zeroed(),
-                epred: zeroed(),
-                vals: zeroed(),
-                rt: [TestPred::default(); TP_MAX],
-                et: [TestPred::default(); TP_MAX],
-                nrt: 0,
-                net: 0,
-                first_int_child: None,
-                ncodes: 0,
-                code_child: [0; 2],
-                out: [0; 4],
-                fallback: 0,
-                groups: Vec::new(),
-                emask: Vec::new(),
-                hits: Vec::new(),
-            }
+        Self {
+            spec: sift_pg_base::zero::FromZeros::new_zeroed(),
+            col_buf: sift_pg_base::zero::FromZeros::new_zeroed(),
+            grp_buf: sift_pg_base::zero::FromZeros::new_zeroed(),
+            rpred: sift_pg_base::zero::FromZeros::new_zeroed(),
+            epred: sift_pg_base::zero::FromZeros::new_zeroed(),
+            vals: sift_pg_base::zero::FromZeros::new_zeroed(),
+            rt: [TestPred::default(); TP_MAX],
+            et: [TestPred::default(); TP_MAX],
+            nrt: 0,
+            net: 0,
+            first_int_child: None,
+            ncodes: 0,
+            code_child: [0; 2],
+            out: [0; 4],
+            fallback: 0,
+            groups: Vec::new(),
+            emask: Vec::new(),
+            hits: Vec::new(),
         }
     }
     fn add_col(&mut self, cols: &[CColDef], first: *const c_int, att: usize) -> usize {

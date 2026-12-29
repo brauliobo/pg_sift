@@ -46,6 +46,7 @@ pub(super) struct UniqueKey {
     pub(super) typbyval: [bool; INDEX_MAX_KEYS],
     pub(super) fmgr_buf: *mut c_void,
 }
+sift_pg_base::from_zeros!(UniqueKey);
 #[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct Row {
@@ -341,7 +342,7 @@ pub(super) unsafe fn warm_probe(
         sift_r3_mcxt_switch(cx);
         let range_res = (|| -> Result<CF2KeyRange, SiftError> {
             eq_keys(&*k, values, isnull, keys_buf.as_mut_ptr().cast())?;
-            let mut range = core::mem::zeroed::<CF2KeyRange>();
+            let mut range = <CF2KeyRange as sift_pg_base::zero::FromZeros>::new_zeroed();
             let mut lr = sift_pg_base::req!(UniqueIndex; kind: 1, mode: (*k).n, index: ((*row).index).cast(), heap: (keys_buf.as_mut_ptr()).cast(), key: (&raw mut range).cast());
 
             lr.probe_result()?;

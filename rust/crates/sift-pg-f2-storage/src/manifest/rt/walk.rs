@@ -99,7 +99,7 @@ impl CSiftF2BlockWalk {
             keep_slabs: false,
             why: ptr::null(),
             root: [0u8; BLCKSZ],
-            slabs: unsafe { core::mem::zeroed() },
+            slabs: sift_pg_base::zero::FromZeros::new_zeroed(),
             pool_lo: 0,
             pool_mask: 0,
             pool_seen: 0,

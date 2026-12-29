@@ -55,7 +55,9 @@ pub unsafe fn sift_r3_f2_stage_begin(
                     st.key_spec.sort_flags.as_mut_ptr(),
                     nkeys as usize,
                 );
-                let key_cols = f.byte_add(32).cast::<u16>();
+                let key_cols = (*f.cast::<sift_pg_table::types::CSiftF2Rel>())
+                    .key_cols
+                    .as_ptr();
                 for k in 0..nkeys as usize {
                     st.key_order[k] = k as u16;
                     st.key_kinds[k] = *spec.kinds.add(*key_cols.add(k) as usize);

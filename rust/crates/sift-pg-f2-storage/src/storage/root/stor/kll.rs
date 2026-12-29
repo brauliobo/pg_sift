@@ -461,7 +461,7 @@ unsafe fn kll_parts_sketch(
     };
     let old = unsafe { sift_r3_mcxt_current() };
     let mut mem = sift_pg_base::guard::host_out(
-        unsafe { core::mem::zeroed::<CMemTracker>() },
+        <CMemTracker as sift_pg_base::zero::FromZeros>::new_zeroed(),
         |output, eb| unsafe {
             sift_rs_r3_mem_init(
                 output,
@@ -499,7 +499,7 @@ unsafe fn kll_parts_sketch(
             }
         }
         let _vf = VisFree(vis.as_mut_ptr());
-        let mut xc = unsafe { core::mem::zeroed::<CXidCache>() };
+        let mut xc = <CXidCache as sift_pg_base::zero::FromZeros>::new_zeroed();
         unsafe { sift_xid_cache_init(&mut xc, snap.cast()) };
         let read = StructReadGuard::begin(idx)?;
         let mut walk = open_walk_from_read(idx, read.as_ref())?;
@@ -676,7 +676,7 @@ unsafe fn kll_parts_sketch(
                             }
                         }
                     }
-                    let mut sec = unsafe { core::mem::zeroed::<CSiftF2KllSec>() };
+                    let mut sec = <CSiftF2KllSec as sift_pg_base::zero::FromZeros>::new_zeroed();
                     if !patched
                         && unsafe { sift_f2_kll_load(idx, part_p.cast(), &mut sec) }
                         && unsafe { sift_f2_kll_merge_col(&sec, leaf as u16, out) }

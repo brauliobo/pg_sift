@@ -29,8 +29,8 @@ pub unsafe fn sift_r3_gpu_load_granule_view(
 ) -> SiftStatus {
     unsafe {
         *nrows_ok_out = false;
-        let mut lg = core::mem::zeroed::<CLazyGranule>();
-        let mut gd = core::mem::zeroed::<crate::f2::storage::abi::base::CGranuleDesc>();
+        let mut lg = <CLazyGranule as sift_pg_base::zero::FromZeros>::new_zeroed();
+        let mut gd = <crate::f2::storage::abi::base::CGranuleDesc as sift_pg_base::zero::FromZeros>::new_zeroed();
         let st =
             sift_pg_base::guard::run_ffi(err, || sift_r3_part_read_gdesc(rel, part, gl, &mut gd));
         if st != SiftStatus::Ok {

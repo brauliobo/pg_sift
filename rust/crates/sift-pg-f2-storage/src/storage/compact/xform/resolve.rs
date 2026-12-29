@@ -6,7 +6,6 @@ use crate::f2::storage::compact::xform::ops::{
     sift_rs_xform_source_gens, sift_rs_xform_to_scope_log,
 };
 use core::ffi::c_void;
-use core::mem::zeroed;
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::pg_result_out;
@@ -106,7 +105,7 @@ pub unsafe fn sift_transform_preagg_corrs_free(c: *mut CSiftTransformPreaggCorrs
     unsafe {
         pg_free((*c).corrs);
         pg_free((*c).payload);
-        *c = zeroed();
+        *c = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 pub unsafe fn sift_transform_read_preagg_corrs(
@@ -116,7 +115,7 @@ pub unsafe fn sift_transform_read_preagg_corrs(
     out: *mut CSiftTransformPreaggCorrs,
 ) -> bool {
     unsafe {
-        *out = zeroed();
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         if base_rel.is_null() || part.is_null() {
             return false;
         }

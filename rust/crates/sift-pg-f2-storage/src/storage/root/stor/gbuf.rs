@@ -532,7 +532,7 @@ pub unsafe fn sift_r3_gb_single_row_init_try(
         let old = sift_r3_mcxt_current();
         sift_r3_mcxt_switch(cx);
         let gb = stor_mcxt_alloc_zero(cx, size_of::<GbufFull>())?.cast::<GbufFull>();
-        let part_id = *(e.cast::<u64>()) as u32;
+        let part_id = e.cast::<u64>().read_unaligned() as u32;
         sift_f2d_rel_locator(rel, ptr::addr_of_mut!((*pin).locator));
         (*pin).part_id = part_id;
         (*pin).refcnt = 1;

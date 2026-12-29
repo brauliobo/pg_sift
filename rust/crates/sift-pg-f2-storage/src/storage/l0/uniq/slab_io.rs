@@ -223,7 +223,8 @@ pub(crate) unsafe fn sift_r3_uniq_refresh_batches_try(
                         0,
                         ptr::null(),
                     )?;
-                    let bbytes = bptr.byte_add(4).cast::<u32>().read_unaligned();
+                    let bh = sift_pg_base::guard::opt_slice(bptr.cast::<u8>(), 8);
+                    let bbytes = u32::from_le_bytes([bh[4], bh[5], bh[6], bh[7]]);
                     off = off.saturating_add(bbytes);
                 }
                 if matched {

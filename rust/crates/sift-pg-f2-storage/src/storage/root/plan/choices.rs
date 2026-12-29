@@ -10,7 +10,6 @@ use crate::f2::storage::root::tail::prims::{
 use crate::f2::storage::source_root::{sift_f2rs_encoding_label, sift_f2rs_top_k_encodings};
 use crate::guard::{opt_slice, run_ffi};
 use core::ffi::{CStr, c_char, c_int};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -267,8 +266,10 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                             if !t.cols.is_empty() {
                                 for g in 0..part.hdr.ngranules {
                                     let old = sift_f2s3_chk_mcxt_switch(gcx);
-                                    let mut gd: CGranuleDesc = zeroed();
-                                    let mut v: CGranuleView = zeroed();
+                                    let mut gd: CGranuleDesc =
+                                        sift_pg_base::zero::FromZeros::new_zeroed();
+                                    let mut v: CGranuleView =
+                                        sift_pg_base::zero::FromZeros::new_zeroed();
                                     let gr = choices_read_gran(rel, part, g, &mut gd, &mut v);
                                     if gr.is_ok() {
                                         let nch = usize::from((*v.hdr).nchunks).saturating_sub(1);

@@ -330,7 +330,7 @@ pub unsafe fn sift_r3_uniq_lookup_try(
             isnull[i] = (kr.count & SK_ISNULL) != 0;
             values[i] = if isnull[i] { 0 } else { kr.value as usize };
         }
-        let mut k = core::mem::zeroed::<UniqueKey>();
+        let mut k = <UniqueKey as sift_pg_base::zero::FromZeros>::new_zeroed();
 
         key_init(&mut k, index.cast())?;
         if { key_has_null(&k, isnull.as_ptr()) } && !k.nulls_not_distinct {
@@ -416,7 +416,7 @@ pub unsafe fn sift_r3_uniq_order_violation_try(
                 if isnull[k] {
                     continue;
                 }
-                let mut cell = core::mem::zeroed::<CColValue>();
+                let mut cell = <CColValue as sift_pg_base::zero::FromZeros>::new_zeroed();
                 if { *f.kinds.add(col) } == SIFT_CELL_INT as i32 {
                     cell.v_bits = u64::from_ne_bytes(*(p.cast::<[u8; 8]>()));
                 } else {

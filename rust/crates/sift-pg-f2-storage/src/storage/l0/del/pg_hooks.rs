@@ -397,7 +397,7 @@ pub(crate) unsafe fn sift_r3_del_lf_snapshot_try(
     cd_appends_out: &mut u64,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut read = core::mem::zeroed::<CSiftStructRead>();
+        let mut read = <CSiftStructRead as sift_pg_base::zero::FromZeros>::new_zeroed();
         struct_read_push_inner(rel, &mut read, false)?;
         struct EndGuard(*mut CSiftStructRead);
         impl Drop for EndGuard {

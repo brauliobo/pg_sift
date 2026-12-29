@@ -17,7 +17,6 @@ use crate::f2::storage::meta::stats::{
 use crate::f2::storage::part::marks::CKeySpec;
 use crate::host::{SiftAdaptiveFilter, SiftConjunctInit, sift_afilt_reset, sift_cost_class_ns};
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::hash::SIFT_FIB64;
@@ -68,6 +67,7 @@ struct CUniqFilterPgInfo {
     is_numeric: [bool; INDEX_MAX_KEYS],
     pg_ctx: *mut c_void,
 }
+sift_pg_base::from_zeros!(CUniqFilterPgInfo);
 #[allow(missing_debug_implementations)]
 pub struct UniqFilterBuild {
     info: CUniqFilterPgInfo,
@@ -94,6 +94,7 @@ struct CColValueFull {
     tag: u8,
     _pad2: [u8; 3],
 }
+sift_pg_base::from_zeros!(CColValueFull);
 const _: () = assert!(core::mem::size_of::<CColValueFull>() == 48);
 use crate::f2::storage::root::stor::{
     sift_f2d_make_strinfo_bytes_try, sift_f2d_uniq_filter_pg_hash_try,
@@ -201,7 +202,7 @@ pub unsafe fn sift_f2d_seed_filter_apply_try(
         if afr.granules_seen != 0 || npreds <= 0 {
             return Ok(());
         }
-        let mut cs: SiftColStatsC = zeroed();
+        let mut cs: SiftColStatsC = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut ok = false;
 
         crate::f2::storage::part::marks::sift_rs_part_col_stats(
@@ -262,9 +263,10 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
         *wide_out = false;
         let rbr = &*rb.cast::<CSiftRowBuf>();
         let ncols = rbr.ncols.max(0) as usize;
-        let mut cols: Vec<CColIn> = vec![zeroed(); ncols.max(1)];
-        let mut gcols: Vec<CColIn> = vec![zeroed(); ncols.max(1)];
-        let mut spec: CSiftPartSpec = zeroed();
+        let mut cols: Vec<CColIn> = vec![sift_pg_base::zero::FromZeros::new_zeroed(); ncols.max(1)];
+        let mut gcols: Vec<CColIn> =
+            vec![sift_pg_base::zero::FromZeros::new_zeroed(); ncols.max(1)];
+        let mut spec: CSiftPartSpec = sift_pg_base::zero::FromZeros::new_zeroed();
         spec.ncols = rbr.ncols;
         let all = crate::f2::storage::l0::rowbuf::sift_rowbuf_rows(
             rb.cast_mut().cast(),
@@ -292,7 +294,7 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
             };
             gcols[c] = crate::f2::storage::granule::core::sift_colin_slice(col, slice_from);
         }
-        let mut gi: CGranuleIn = zeroed();
+        let mut gi: CGranuleIn = sift_pg_base::zero::FromZeros::new_zeroed();
         gi.nrows = to - from;
         gi.ncols = rbr.ncols;
         gi.tid = rbr.tid.add(from as usize);
@@ -386,7 +388,7 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
     want_cols: *const bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut v: CGranuleView = zeroed();
+        let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
         let (nrows, xmin, cmin) = sift_pg_base::guard::host_out((0, 0, 0), |out, err| {
             match open_l0_granule_batch(rel.cast(), b, &mut v, err) {
                 Ok(val) => {
@@ -457,7 +459,7 @@ pub unsafe fn sift_f2d_l0_granule_batch_tids_try(
     tids: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut v: CGranuleView = zeroed();
+        let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
         let (nrows, _, _) = sift_pg_base::guard::host_out((0, 0, 0), |out, err| {
             match open_l0_granule_batch(rel.cast(), b, &mut v, err) {
                 Ok(val) => {
@@ -560,7 +562,7 @@ fn w5_extract_cell(
     isnull_out: &mut bool,
 ) -> bool {
     unsafe {
-        *out = zeroed();
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         let tag = if !col.tag.is_null() {
             *col.tag.add(r)
         } else {
@@ -636,7 +638,7 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
         if st != SiftStatus::Ok || ver < SIFT_PARTHDR_VERSION_2_3 {
             return st;
         }
-        let mut info: CUniqFilterPgInfo = zeroed();
+        let mut info: CUniqFilterPgInfo = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut ok = false;
         let st = sift_f2d_uniq_filter_pg_init_try(rel, cx, (&raw mut info).cast(), &mut ok, err);
         if st != SiftStatus::Ok || !ok {
@@ -705,7 +707,7 @@ pub unsafe fn sift_f2d_uniq_filter_add_cols_try(
             for k in 0..br.info.nkey_cols as usize {
                 let c = br.info.leaf[k];
                 let lanes = br.info.lanes[k];
-                let mut v = [zeroed::<CColValueFull>(); 2];
+                let mut v = [<CColValueFull as sift_pg_base::zero::FromZeros>::new_zeroed(); 2];
                 let mut nl = false;
                 let mut h64 = 0u64;
                 if c + lanes > ncols

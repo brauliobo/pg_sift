@@ -27,7 +27,7 @@ use crate::host::{
     sift_rs_tbl_blob_read,
 };
 use core::ffi::{c_char, c_int};
-use core::mem::{offset_of, size_of, zeroed};
+use core::mem::{offset_of, size_of};
 use core::{ptr, slice};
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
@@ -92,7 +92,7 @@ fn write_part_desc(
     secs: &[CSecInput],
 ) -> Result<(CSiftPartDesc, *mut CSiftPart), SiftError> {
     let pgen = manifest_new_gen(rel, 1)?;
-    let mut pin: CPartIn = unsafe { zeroed() };
+    let mut pin: CPartIn = sift_pg_base::zero::FromZeros::new_zeroed();
     pin.part_id = 1;
     pin.part_gen = pgen;
     pin.level = 1;
@@ -300,7 +300,7 @@ fn view_of(payload: &[u8], mut cref: CChunkRef, nrows: u16) -> (Vec<u8>, CGranul
     push_pod(&mut out, &cref);
     out.extend_from_slice(payload);
     out.extend(core::iter::repeat_n(b' ', 64));
-    let mut v: CGranuleView = unsafe { zeroed() };
+    let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
     v.rec = out.as_ptr().cast();
     v.len = (out.len() - 64) as u32;
     v.hdr = out.as_ptr().cast();
@@ -310,7 +310,7 @@ fn chunk_case(mode: i32) -> Result<(), SiftError> {
     unsafe {
         let mut payload = Vec::new();
         let mut eb = SiftErrBuf::default();
-        let mut ck: CChunk = zeroed();
+        let mut ck: CChunk = sift_pg_base::zero::FromZeros::new_zeroed();
         match mode {
             0 => {
                 let raw = 100usize << 20;
@@ -456,9 +456,10 @@ struct CPreaggCaseBytes {
     cube: CSiftPreaggCubeDesc,
     gran_dir: [u32; 2],
 }
+sift_pg_base::from_zeros!(CPreaggCaseBytes);
 fn preagg_case(rel: *mut HostRel, mode: i32) -> Result<(), SiftError> {
     let ngranules = if mode == 1 { u32::MAX } else { 1 };
-    let mut bytes: CPreaggCaseBytes = unsafe { zeroed() };
+    let mut bytes: CPreaggCaseBytes = sift_pg_base::zero::FromZeros::new_zeroed();
     bytes.hdr.magic = F2T_PREAGG_MAGIC;
     bytes.hdr.version = F2T_PREAGG_VERSION;
     bytes.hdr.ncubes = 1;
@@ -584,7 +585,7 @@ pub fn sql_dec_damage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Sif
         let mode = arg_i32(fcinfo, 1)?;
         if mode == 0 {
             let (_, entries) = read_all_partitions(rel.raw())?;
-            let mut anchor: SiftColDeltaAnchor = zeroed();
+            let mut anchor: SiftColDeltaAnchor = sift_pg_base::zero::FromZeros::new_zeroed();
             let mut cc = sift_pg_base::req!(requests::ReadDelta; relation: (rel.raw()).cast(), entry: ((&raw const entries[0]).cast_mut()).cast(), anchor: (&raw mut anchor).cast());
             cc.call()?;
             let pin = BufPin::read(rel.raw(), 0, anchor.delta_head_blkno, BUF_LOCK_EXCL)?;

@@ -25,7 +25,6 @@ use crate::f2::storage::test_sql::host::{
 use crate::f2::storage::test_sql::requests;
 use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::{ptr, slice};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -48,6 +47,7 @@ struct CRouteStats {
     stages: u64,
     deletes: u64,
 }
+sift_pg_base::from_zeros!(CRouteStats);
 #[repr(C)]
 #[derive(Copy, Clone)]
 struct COwnerStats {
@@ -90,7 +90,7 @@ pub fn sql_stage_routes(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     };
     let s = unsafe {
         let copy = sift_route_stats;
-        sift_route_stats = zeroed();
+        sift_route_stats = sift_pg_base::zero::FromZeros::new_zeroed();
         copy
     };
     let vals = [
@@ -243,7 +243,7 @@ pub fn sql_l0_hot_holders(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet,
 }
 pub fn sql_l0_hot_promote(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_raw(fcinfo, LOCK_ROW_EXCL, LOCK_ROW_EXCL)?;
-    let mut first: CSiftPartitionEntry = unsafe { zeroed() };
+    let mut first: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut fc = sift_pg_base::req!(requests::FindKey; relation: (rel.raw()).cast());
     fc.entry = (&raw mut first).cast();
     fc.call()?;
@@ -341,7 +341,7 @@ fn drain_parts(
         let mut sr = sift_pg_base::req!(requests::BeginRead; relation: (rel).cast(), lock: true);
         sr.call()?;
         let sr_ptr = sr.reader;
-        let mut keep: CSiftPartDesc = zeroed();
+        let mut keep: CSiftPartDesc = sift_pg_base::zero::FromZeros::new_zeroed();
         let res = (|| -> Result<(), SiftError> {
             let mut rc = sift_pg_base::req!(requests::RecheckVersion; reader: (sr_ptr).cast());
             rc.call()?;
@@ -351,7 +351,7 @@ fn drain_parts(
             let mut sc = sift_pg_base::req!(requests::OpenSource; entry: ((&raw const *e).cast_mut()).cast());
             sc.call()?;
             let cur = sc.cursor;
-            let mut page: CF2tSourcePage = zeroed();
+            let mut page: CF2tSourcePage = sift_pg_base::zero::FromZeros::new_zeroed();
             loop {
                 let mut nc = sift_pg_base::req!(requests::NextSource; relation: (rel).cast(), entry: ((&raw const *e).cast_mut()).cast(), cursor: (cur).cast(), page: (&raw mut page).cast());
                 nc.call()?;
@@ -413,7 +413,7 @@ fn drain_parts(
 }
 pub fn sql_pack_drain(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftError> {
     let rel = RelGuard::open_index(fcinfo, LOCK_ROW_EXCL, LOCK_NO)?;
-    let mut e: CSiftPartitionEntry = unsafe { zeroed() };
+    let mut e: CSiftPartitionEntry = sift_pg_base::zero::FromZeros::new_zeroed();
     let mut fc =
         sift_pg_base::req!(requests::FindVersion; relation: (rel.raw()).cast(), part_id: 1);
     fc.entry = (&raw mut e).cast();

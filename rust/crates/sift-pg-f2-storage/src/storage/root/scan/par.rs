@@ -8,7 +8,6 @@ use crate::storage::root::scan::prims::{
     sift_f2s3_par_stream_parts_try, sift_f2s3_par_stream_ref_try, sift_f2s3_par_visit_window,
 };
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::handles::{SiftParPartRef, SiftParPlan, SiftPendDelIndex, SiftPlanStream};
@@ -72,7 +71,7 @@ pub unsafe extern "C" fn sift_f2_par_plan_build(
     scan: *mut sift_abi::HostIndexScan,
     out: *mut SiftParPlan,
 ) {
-    let _ = (INVALID_BLOCK_NUMBER, sift_f2rs_par_part_flags, zeroed::<u8>);
+    let _ = (INVALID_BLOCK_NUMBER, sift_f2rs_par_part_flags);
     unsafe { pg_global::result(|| sift_f2s3_par_plan_build_try(scan, out.cast())) };
 }
 pub unsafe extern "C" fn sift_f2_par_plan_stream(

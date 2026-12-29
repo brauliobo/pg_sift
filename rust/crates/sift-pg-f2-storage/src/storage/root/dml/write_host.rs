@@ -669,7 +669,7 @@ unsafe fn wr_offer_part_rs(
                     let nd = if m.is_null() { 0 } else { (*m).ndead };
                     let fast = (m.is_null() || nd == 0) && o.rm.is_null();
                     let mut mv: crate::f2::manifest::col_delta_idx::CSiftCdRemapCursor =
-                        core::mem::zeroed();
+                        sift_pg_base::zero::FromZeros::new_zeroed();
                     if !fast {
                         crate::f2::manifest::col_delta_idx::remap::sift_cd_remap_cursor_init(
                             &mut mv, o.rm, o.gen_v, g,

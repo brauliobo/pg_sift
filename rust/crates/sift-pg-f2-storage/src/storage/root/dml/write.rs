@@ -9,7 +9,6 @@ use crate::guard::{opt_slice, run_ffi};
 use crate::host::sift_horizon_vacuum_read_end;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::format::SIFT_PART_FLAG_BUILT;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -219,7 +218,7 @@ unsafe fn try_settled_manifest_impl(
     out: &mut CSiftManifestRead,
 ) -> Result<bool, SiftError> {
     unsafe {
-        let mut mr: CSiftManifestRead = zeroed();
+        let mut mr: CSiftManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut eb = SiftErrBuf::default();
         let st = sift_f2_pg_mf_read_range_try(rel, ptr::null(), ptr::null(), &mut mr, &mut eb);
         sift_pg_base::pg::error::check_status(st, &eb)?;
@@ -323,7 +322,7 @@ pub unsafe fn sift_f2_settled_manifest(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
 ) -> CSiftManifestRead {
     unsafe {
-        let mut mr: CSiftManifestRead = zeroed();
+        let mut mr: CSiftManifestRead = sift_pg_base::zero::FromZeros::new_zeroed();
         {
             let _ = sift_f2_try_settled_manifest(rel, spec, u64::MAX, &mut mr);
         }

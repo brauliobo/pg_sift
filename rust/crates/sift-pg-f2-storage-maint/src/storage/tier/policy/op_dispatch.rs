@@ -21,7 +21,6 @@ use crate::host::{
     sift_cache_create_context_in, sift_derived_request_for_base, sift_wal_snapshot_conflict,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::zeroed;
 use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -35,6 +34,7 @@ pub(crate) struct CTierSrc {
     pub read: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void)>,
     pub arg: *mut c_void,
 }
+sift_pg_base::from_zeros!(CTierSrc);
 unsafe extern "C" fn file_put_tramp(
     be: *mut CTierBackend,
     key: *const c_char,
@@ -235,7 +235,7 @@ pub(crate) unsafe fn sift_r3_be_put_empty_try(
 ) -> Result<c_int, SiftError> {
     unsafe {
         pg_try(move || {
-            let empty: CTierSrc = zeroed();
+            let empty: CTierSrc = sift_pg_base::zero::FromZeros::new_zeroed();
             match (*(*be).ops.cast::<CTierBackendOps>()).put {
                 Some(f) => f(
                     be,
@@ -397,7 +397,7 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                             a.e.cast(),
                         )
                     } else {
-                        zeroed()
+                        sift_pg_base::zero::FromZeros::new_zeroed()
                     };
                     a.b0 = crate::f2::storage::compact::core::sift_drop_time_dirty(
                         (&raw const anc).cast(),
@@ -470,11 +470,11 @@ fn dispatch_tier_op_rs(op: c_int, a: &mut CTierPgOp) -> Result<(), SiftError> {
                     }
                 }
                 16 => {
-                    let mut res: CSiftCompactResult = zeroed();
+                    let mut res: CSiftCompactResult = sift_pg_base::zero::FromZeros::new_zeroed();
                     let cut = CSiftCompactCut {
                         slot: a.n1,
                         at: a.i0,
-                        ..zeroed()
+                        ..sift_pg_base::zero::FromZeros::new_zeroed()
                     };
                     let _ = crate::f2::storage::compact::runner::compact_api::sift_partition_compact_opts(
                         a.rel,

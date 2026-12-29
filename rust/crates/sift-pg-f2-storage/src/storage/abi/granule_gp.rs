@@ -382,7 +382,6 @@ pub unsafe fn sift_fsst_decode(
 }
 pub use crate::host::sift_cpg_mcxt_current as sift_r3_mcxt_current;
 pub use crate::host::sift_cpg_mcxt_switch as sift_r3_mcxt_switch;
-#[inline]
 pub fn vstr_make(p: *const c_char, len: u32) -> SiftStrView {
     unsafe {
         let mut prefix = [0u8; 4];
