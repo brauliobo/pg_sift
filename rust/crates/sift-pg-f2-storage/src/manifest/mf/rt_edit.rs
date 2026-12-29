@@ -144,7 +144,7 @@ pub(crate) fn build_scopes_inner(
             free_opt(old_blks);
         }
         let upd_slice = if e.nupdate_scopes > 0 && !e.update_scopes.is_null() {
-            core::slice::from_raw_parts(e.update_scopes, e.nupdate_scopes as usize)
+            sift_pg_base::guard::opt_slice(e.update_scopes, e.nupdate_scopes as usize)
         } else {
             &[]
         };
@@ -343,7 +343,7 @@ pub(crate) fn apply_edit_inner(
                     (ent.flags & SIFT_PARTENTRY_HAS_COL_DELTA) != 0
                 };
             let add_s = if e.nadd > 0 && !e.add_parts.is_null() {
-                core::slice::from_raw_parts(e.add_parts, e.nadd as usize)
+                sift_pg_base::guard::opt_slice(e.add_parts, e.nadd as usize)
             } else {
                 &[]
             };

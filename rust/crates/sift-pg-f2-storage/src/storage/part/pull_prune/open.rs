@@ -316,7 +316,7 @@ pub unsafe fn sift_f2_pull_prune_range(pr: *mut CSiftF2PullPrune, lo: u32, hi: u
     let sp = if nspans == 0 || items.is_null() {
         &[]
     } else {
-        unsafe { slice::from_raw_parts(items, nspans) }
+        unsafe { sift_pg_base::guard::opt_slice(items, nspans) }
     };
     prr.span = sp.partition_point(|s| s[1] <= lo) as c_int;
     prr.next = lo;

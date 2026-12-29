@@ -254,8 +254,8 @@ pub(crate) unsafe fn sift_r3_parts_joinable(
                     ok = base[t].is_null() == y.is_null()
                         && blen[t] == b
                         && (y.is_null()
-                            || core::slice::from_raw_parts(base[t].cast::<u8>(), b as usize)
-                                == core::slice::from_raw_parts(y.cast::<u8>(), b as usize));
+                            || sift_pg_base::guard::opt_slice(base[t].cast::<u8>(), b as usize)
+                                == sift_pg_base::guard::opt_slice(y.cast::<u8>(), b as usize));
                     if !y.is_null() {
                         scope_free(y);
                     }
@@ -332,13 +332,13 @@ pub unsafe extern "C" fn sift_r3_join_fill(
                         out.cast::<u8>(),
                         real as usize,
                     );
-                    ptr::write_bytes(
+                    sift_pg_base::guard::opt_slice_mut(
                         out.add(real as usize).cast::<u8>(),
-                        0,
                         (take - real) as usize,
-                    );
+                    )
+                    .fill(0);
                 } else {
-                    ptr::write_bytes(out.cast::<u8>(), 0, take as usize);
+                    sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), take as usize).fill(0);
                 }
                 out = out.add(take as usize);
                 off += take;

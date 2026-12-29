@@ -7,7 +7,7 @@ use crate::f2::storage::tier::io::{CTierBackend, CTierRangeGet};
 use crate::f2::storage::tier::obj_parse::sift_tier_ranges_cover;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::handles::SiftTierRemote;
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::prefetch::{
@@ -526,8 +526,8 @@ pub unsafe extern "C" fn sift_tier_pf_enqueue(
         let nranges = remote_nranges(state.remote);
         let ranges_ptr = remote_ranges(state.remote);
         let (ranges, raw_s) = (
-            slice::from_raw_parts(ranges_ptr, nranges as usize),
-            slice::from_raw_parts(raw, nraw as usize),
+            sift_pg_base::guard::opt_slice(ranges_ptr, nranges as usize),
+            sift_pg_base::guard::opt_slice(raw, nraw as usize),
         );
         let mut desired: Vec<RawRange> = Vec::new();
         for item in raw_s {

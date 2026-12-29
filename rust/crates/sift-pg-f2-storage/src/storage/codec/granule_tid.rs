@@ -3,7 +3,6 @@ pub use crate::f2::storage::abi::CSiftChunkRef;
 use crate::f2::storage::codec::core::export_vec_buf;
 use crate::f2::storage::common::corrupt_data;
 use core::ffi::c_int;
-use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::CcAlg;
 use sift_granule::tid::{decode_tids_head, encode_tids};
@@ -87,8 +86,8 @@ pub(crate) unsafe fn sift_rs_chunk_tids_head(
                 return Err(corrupt_data("null _tid chunk body or output"));
             }
             let (raw, dst) = (
-                slice::from_raw_parts(body, body_len as usize),
-                slice::from_raw_parts_mut(out, w as usize),
+                sift_pg_base::guard::opt_slice(body, body_len as usize),
+                sift_pg_base::guard::opt_slice_mut(out, w as usize),
             );
             decode_tids_head(enc, raw, n as usize, w as usize, dst, &CAbiHost)
         })

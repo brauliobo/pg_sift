@@ -495,7 +495,7 @@ pub unsafe extern "C" fn sift_fsm_release(
         return;
     }
     pg_call_res(rel, || {
-        let slice = unsafe { core::slice::from_raw_parts(ext, n as usize) };
+        let slice = unsafe { sift_pg_base::guard::opt_slice(ext, n as usize) };
         release_inner(rel, slice, safexid)
     });
 }

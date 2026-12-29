@@ -35,13 +35,14 @@ use crate::host::{
 };
 pub(super) use crate::host::{sift_derived_list_dirty_view, sift_host_lookup_cache_reset_scratch};
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_f2_derived::lookup::{SIFT_LOOKUP_IMPACT_FULL, SIFT_LOOKUP_IMPACT_UNUSED};
 use sift_f2_derived::record::{SIFT_DERIVED_PART_ID, apply_conn_stamp_cert, is_synthetic_gen};
 use sift_f2_part::lookup::cache::PlanPayloadCache;
 use sift_f2_part::lookup::decl::lookup_impact_label;
+use sift_pg_base::zero::FromZeros;
 #[inline]
 fn record_payload_range(rec: &SiftDerivedRecord) -> CDerivedPayloadRange {
     let is_slice = (rec.link.flags & SIFT_DERIVED_PAYLOAD_SLICE) != 0;
@@ -205,7 +206,7 @@ unsafe fn make_stamp_part(
     ls: &SiftConnStamp,
 ) -> SiftDerivedListPart {
     unsafe {
-        let mut dlp: SiftDerivedListPart = MaybeUninit::zeroed().assume_init();
+        let mut dlp: SiftDerivedListPart = FromZeros::new_zeroed();
         dlp.source = source.cast();
         let mut h = *hdr;
         if !where_str.is_null() {
@@ -298,7 +299,7 @@ pub unsafe fn sift_lookup_plan_ctx_init(
     }: SiftLookupPlanCtxInitArgs<'_, '_>,
 ) {
     unsafe {
-        ptr::write_bytes(lctx, 0, 1);
+        *lctx = Default::default();
         (*lctx).budget = budget;
         if ledger.is_null() || view.is_null() || (*view).snapshot.is_null() {
             return;
@@ -353,7 +354,7 @@ pub unsafe fn sift_lookup_plan_ctx_end(lctx: *mut CLookupPlanCtx) {
     }
     unsafe {
         lookup_route_close((*lctx).route);
-        ptr::write_bytes(lctx, 0, 1);
+        *lctx = Default::default();
     }
 }
 

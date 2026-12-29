@@ -206,3 +206,4 @@ pub struct CMorselPart {
     pub px: *mut sift_abi::HostPendingIndex,
     pub have_px: bool,
 }
+sift_pg_base::from_zeros!(CMorselPart);

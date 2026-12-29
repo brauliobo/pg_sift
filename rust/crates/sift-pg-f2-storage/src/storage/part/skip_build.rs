@@ -6,7 +6,6 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::CSiftRows;
 use core::ffi::{c_char, c_int, c_void};
-use core::slice;
 use sift_granule::skip::{
     SKIP_DECL_BLOOM, SKIP_DECL_TRIGRAM, SKIP_DESC_EXPLICIT, SKIP_DICT_MAX, SKIP_EXACT_HASHES,
     SKIP_EXACT_MAX, SKIP_FILTER_MIN_ROWS, SKIP_GRAN_EMPTY, SKIP_GRAN_NONE, SKIP_GRAN_PRESENT,
@@ -106,7 +105,7 @@ fn str_at(c: &CColIn, r: usize) -> &[u8] {
             if len == 0 || p.is_null() {
                 &[]
             } else {
-                slice::from_raw_parts(p.cast::<u8>(), len)
+                sift_pg_base::guard::opt_slice(p.cast::<u8>(), len)
             }
         } else {
             let code = (*c.dcode.add(r)) as usize;
@@ -116,7 +115,7 @@ fn str_at(c: &CColIn, r: usize) -> &[u8] {
             if len == 0 || p.is_null() {
                 &[]
             } else {
-                slice::from_raw_parts(p.cast::<u8>(), len)
+                sift_pg_base::guard::opt_slice(p.cast::<u8>(), len)
             }
         }
     }
@@ -584,9 +583,9 @@ pub unsafe fn sift_rs_skip_build(
         let cols = if ncols == 0 {
             &[]
         } else {
-            slice::from_raw_parts(cols_ptr, ncols)
+            sift_pg_base::guard::opt_slice(cols_ptr, ncols)
         };
-        let gs = slice::from_raw_parts(gstart, ng + 1);
+        let gs = sift_pg_base::guard::opt_slice(gstart, ng + 1);
         let lead = if nsort > 0 && !sort_cols.is_null() {
             usize::from(*sort_cols)
         } else {

@@ -126,8 +126,7 @@ pub unsafe fn sift_rs_cdi_patch_granule_att(
             return Ok(());
         }
         let nc = ncols.max(0) as usize;
-        let has_children =
-            !parent.is_null() && opt_slice(parent, nc).iter().any(|&pc| pc >= 0);
+        let has_children = !parent.is_null() && opt_slice(parent, nc).iter().any(|&pc| pc >= 0);
         if !load_leaves.is_null() && has_children {
             let mut extra = vec![0i32; nc];
             let nextra = sift_cdi_gran_group_leaves(
@@ -297,7 +296,7 @@ pub unsafe fn sift_rs_cdi_exceptions(
         let pruned = if nc == 0 {
             &[]
         } else {
-            slice::from_raw_parts(pruned_leaf, nc)
+            sift_pg_base::guard::opt_slice(pruned_leaf, nc)
         };
         let mut cds = Vec::with_capacity(nc);
         let mut extra = 0usize;

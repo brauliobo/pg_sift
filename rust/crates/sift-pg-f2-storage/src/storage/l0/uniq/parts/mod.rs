@@ -144,7 +144,7 @@ fn covered_find<'a>(f: &'a PartsFilter, id: &CUniqPartId) -> Option<&'a Covered>
     if f.ncovered <= 0 || f.covered.is_null() {
         return None;
     }
-    let slice = unsafe { core::slice::from_raw_parts(f.covered, f.ncovered as usize) };
+    let slice = unsafe { sift_pg_base::guard::opt_slice(f.covered, f.ncovered as usize) };
     let idx = slice
         .binary_search_by_key(&id.part_gen, |c| c.id.part_gen)
         .ok()?;

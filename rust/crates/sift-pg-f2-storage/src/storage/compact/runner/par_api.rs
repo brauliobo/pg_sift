@@ -430,7 +430,7 @@ pub unsafe fn sift_compact_par_write(
             }
             let index = (*(*store).host).host_kind == SIFT_F2_HOST_INDEX;
             let sh = (*ldr).shared.cast::<CompactParShared>();
-            ptr::write_bytes(sh, 0, 1);
+            *sh = sift_pg_base::zero::FromZeros::new_zeroed();
             (*sh).common.heaprelid = if index { 0 } else { relid };
             (*sh).common.indexrelid = if index { relid } else { 0 };
             (*sh).part_id = part_id as u32;
@@ -446,7 +446,7 @@ pub unsafe fn sift_compact_par_write(
             ptr::copy_nonoverlapping(in_parts, inputs_of(sh), nin_u);
             ptr::copy_nonoverlapping(granules, granules_of(sh), nin_u);
             share_directories(rel, sh)?;
-            ptr::write_bytes((*ldr).parts.cast::<u8>(), 0, sl_sz);
+            sift_pg_base::guard::opt_slice_mut((*ldr).parts.cast::<u8>(), sl_sz).fill(0);
             let launched = pg_try(move || sift_par_launch_workers(ldr.cast()))?;
             if launched == 0 {
                 pg_try_void(move || sift_par_end(ldr.cast()))?;
@@ -583,3 +583,4 @@ pub unsafe fn sift_compact_par_run(
         par
     }
 }
+sift_pg_base::from_zeros!(CompactParShared);

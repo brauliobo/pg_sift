@@ -313,7 +313,8 @@ pub unsafe fn sift_tier_ref_find_batch(
             let nu = n as usize;
             let (spc, db, rnum, cnt, ver) = rel_refs_header(rel)?;
             if cnt == 0 {
-                ptr::write_bytes(found, 0, nu);
+                sift_pg_base::guard::opt_slice_mut(found, nu)
+                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 return Ok(0);
             }
             let (gens_sl, out_sl, f_sl) = (

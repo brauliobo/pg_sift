@@ -75,7 +75,8 @@ fn f8_est_bss(vals: *const f64, nn: u32, alg: c_int) -> u64 {
 }
 fn f8_select_plan(vals: *const f64, nn: u32, opt: &CChunkOpts, is_f4: bool) -> F8Plan {
     unsafe {
-        let tz = sift_codec::alprd_trailing_zeros(core::slice::from_raw_parts(vals, nn as usize));
+        let tz =
+            sift_codec::alprd_trailing_zeros(sift_pg_base::guard::opt_slice(vals, nn as usize));
         let raw_cap = (nn as u64) * 8 * 95 / 100;
         let mut samp = [0.0f64; SIFT_F8_SAMPLE];
         let sn = f8_take_sample(vals, nn, &mut samp, SIFT_F8_SAMPLE_WIN);

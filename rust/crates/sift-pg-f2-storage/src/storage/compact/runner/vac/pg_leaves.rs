@@ -53,7 +53,7 @@ pub unsafe fn sift_f2v_drop_reclaim_granule<T>(
         if let Ok(p) =
             crate::f2::storage::common::pg_alloc_in(cur, nwords * size_of::<u64>(), false)
         {
-            ptr::write_bytes(p, 0xFF, nwords * size_of::<u64>());
+            sift_pg_base::guard::opt_slice_mut(p, nwords * size_of::<u64>()).fill(0xFF);
             if let Some(f) = (*(*store).host).reclaim_dead_blobs {
                 f(rel, store, (&raw const gbr.view).cast(), p.cast(), v.cast());
             }

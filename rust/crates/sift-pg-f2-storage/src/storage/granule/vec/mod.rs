@@ -30,7 +30,7 @@ use crate::f2::storage::granule::dec::{
     chunk_strs_own_impl, sift_str_own_free,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 pub use layout::*;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -157,7 +157,7 @@ fn vec_cursor_open_impl(
     cur: &mut CGranVecCursor,
 ) -> Result<(), SiftError> {
     unsafe {
-        ptr::write_bytes(cur as *mut CGranVecCursor, 0, 1);
+        *(cur as *mut CGranVecCursor) = sift_pg_base::zero::FromZeros::new_zeroed();
         cur.vtype = vtype;
         cur.cx = sift_r3_mcxt_current().cast();
         let hdr = &*v.hdr;
@@ -193,7 +193,7 @@ pub(crate) fn vec_cursor_close_impl(cur: &mut CGranVecCursor) {
         if cur.open {
             chunk_close_impl(&mut cur.chunk);
         }
-        ptr::write_bytes(cur as *mut CGranVecCursor, 0, 1);
+        *(cur as *mut CGranVecCursor) = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 fn cursor_exc(cur: &mut CGranVecCursor) -> Result<*const CVariantExcStream, SiftError> {
@@ -446,7 +446,7 @@ fn cursor_fill_strs(
                         *o.add(r) = vstr_make(*p.add(k), *len.add(k));
                         k += 1;
                     } else {
-                        ptr::write_bytes(o.add(r), 0, 1);
+                        *(o.add(r)) = Default::default();
                     }
                 }
             }
@@ -592,13 +592,13 @@ fn cursor_decode_inner(
                 cursor_fill_strs(cur, k0, k1, nrows as usize, dst, valid)?;
             }
         }
-        ptr::write_bytes(
+        sift_pg_base::guard::opt_slice_mut(
             dst.data
                 .cast::<u8>()
                 .add((nrows as usize) * vec_cell_size(dst.vtype)),
-            0,
             SIFT_VEC_PAD,
-        );
+        )
+        .fill(0);
         Ok(())
     }
 }

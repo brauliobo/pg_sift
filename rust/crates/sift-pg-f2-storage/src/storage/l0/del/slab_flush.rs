@@ -332,7 +332,7 @@ pub(crate) unsafe fn l0_slab_due_impl(
             wait_xid: INVALID_FULL_XID,
         };
         if head != INVALID_BLOCK_NO {
-            let part_id = *entry.cast::<u64>();
+            let part_id = entry.cast::<u64>().read_unaligned();
             let mut g = SlabGraceCtx {
                 rel,
                 horizon,

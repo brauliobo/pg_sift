@@ -83,9 +83,9 @@ pub unsafe fn sift_rs_fsm_release_guard(
             let slice = if held.n == 0 {
                 &[]
             } else {
-                core::slice::from_raw_parts(held.v, held.n)
+                sift_pg_base::guard::opt_slice(held.v, held.n)
             };
-            let ext_slice = core::slice::from_raw_parts(ext, n as usize);
+            let ext_slice = sift_pg_base::guard::opt_slice(ext, n as usize);
             let held_ranges: Vec<ExtentRange> = slice
                 .iter()
                 .filter_map(|h| ExtentRange::new(BlockNo::new(h.start), h.nblocks).ok())
@@ -146,7 +146,7 @@ pub unsafe extern "C" fn sift_uncommitted_guard_init(
     rel: *mut HostRel,
 ) {
     unsafe {
-        ptr::write_bytes(g, 0, 1);
+        *g = sift_pg_base::zero::FromZeros::new_zeroed();
         let guard = &mut *g;
         guard.rel = rel;
         guard.cx = sift_r3_current_mcxt();
@@ -272,7 +272,7 @@ pub unsafe fn sift_rs_uncommitted_guard_track_blocks(
             if g.is_null() || blks.is_null() || n <= 0 || !(*g).armed {
                 return Ok(());
             }
-            core::slice::from_raw_parts(blks, n as usize)
+            sift_pg_base::guard::opt_slice(blks, n as usize)
         };
         for &blk in blk_slice {
             if blk != INVALID_BLOCK_NUMBER {
@@ -389,7 +389,7 @@ pub unsafe extern "C" fn sift_uncommitted_guard_abort_quiet(g: *mut CSiftUncommi
             sift_fsm_release_unpublished_quiet(guard.rel, guard.ext, &mut guard.next);
         }
         if guard.nparts > 0 {
-            let parts = core::slice::from_raw_parts(guard.parts, guard.nparts as usize);
+            let parts = sift_pg_base::guard::opt_slice(guard.parts, guard.nparts as usize);
             for p in parts {
                 let header_blk = desc_u32(&p.desc, SIFT_PART_DESC_HEADER_BLK_OFF);
                 let part_gen = desc_u64(&p.desc, SIFT_PART_DESC_PART_GEN_OFF);

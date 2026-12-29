@@ -1,6 +1,5 @@
 use crate::manifest::{CSiftExtent, page_mut, page_ref, write_out_slice};
 use core::ffi::c_char;
-use core::slice;
 use sift_f2_fsm::coalesce::{extents_contain_block, sort_extents_and_max_end};
 use sift_f2_manifest::block_walk::{
     c_block_kind_extent_name, c_block_kind_label, dedup_sorted_blocks, lost_pool_blocks,
@@ -41,7 +40,7 @@ pub unsafe fn sift_rs_ios_next_req(
         ) else {
             return false;
         };
-        let slice = slice::from_raw_parts(reqs, nreqs as usize);
+        let slice = sift_pg_base::guard::opt_slice(reqs, nreqs as usize);
         let mut c = *cur as usize;
         let Some(meta) = extent_stream_next_req(slice, &mut c) else {
             return false;
@@ -76,7 +75,7 @@ pub unsafe fn sift_rs_ios_next_range(
             return false;
         };
         let (exts, ps) = (
-            slice::from_raw_parts(extents, nextents as usize),
+            sift_pg_base::guard::opt_slice(extents, nextents as usize),
             sift_pg_base::guard::opt_slice(pagestart, nextents as usize),
         );
         let mut cur = *ec as usize;
@@ -104,7 +103,7 @@ pub unsafe extern "C" fn sift_rs_f2_crc32c(data: *const u8, len: usize) -> u32 {
     if data.is_null() || len == 0 {
         return crc32c(&[]);
     }
-    let slice = unsafe { slice::from_raw_parts(data, len) };
+    let slice = unsafe { sift_pg_base::guard::opt_slice(data, len) };
     crc32c(slice)
 }
 #[unsafe(no_mangle)]
@@ -148,7 +147,7 @@ pub unsafe fn sift_rs_bulk_run_sort_extents(
             *max_dst = 0;
             return Ok(());
         }
-        let slice = slice::from_raw_parts_mut(extents, n as usize);
+        let slice = sift_pg_base::guard::opt_slice_mut(extents, n as usize);
         let mut pairs: Vec<(u32, u32)> = slice.iter().map(|e| (e.start, e.nblocks)).collect();
         let max_end = sort_extents_and_max_end(&mut pairs, max_block_number)?;
         for (dst, (start, nblocks)) in slice.iter_mut().zip(pairs) {
@@ -171,7 +170,7 @@ pub unsafe fn sift_rs_block_walk_dedup(blks: *mut u32, n: usize) -> usize {
     if blks.is_null() || n == 0 {
         return 0;
     }
-    let slice = unsafe { slice::from_raw_parts_mut(blks, n) };
+    let slice = unsafe { sift_pg_base::guard::opt_slice_mut(blks, n) };
     dedup_sorted_blocks(slice)
 }
 pub unsafe fn sift_rs_block_walk_mark_pool(
@@ -205,8 +204,8 @@ pub(crate) unsafe fn sift_rs_vm_page_or(
             return;
         };
         let (idx, bits) = (
-            slice::from_raw_parts(word_idx, nwords as usize),
-            slice::from_raw_parts(bit_or, nwords as usize),
+            sift_pg_base::guard::opt_slice(word_idx, nwords as usize),
+            sift_pg_base::guard::opt_slice(bit_or, nwords as usize),
         );
         vm_page_or_words(buf, idx, bits);
     }
@@ -234,7 +233,7 @@ pub(crate) unsafe fn sift_rs_vm_page_clear_words(
         let Ok(buf) = page_mut(page, "sift_rs_vm_page_clear_words") else {
             return false;
         };
-        let slice = slice::from_raw_parts(words, nwords);
+        let slice = sift_pg_base::guard::opt_slice(words, nwords);
         vm_page_clear_words(buf, slice)
     }
 }

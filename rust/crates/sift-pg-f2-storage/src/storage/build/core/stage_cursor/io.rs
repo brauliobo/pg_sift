@@ -116,7 +116,8 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
         let spec = &*cur.spec;
         let nc = spec.ncols as usize;
         cur.cols = cursor_arena_alloc(cur, nc * core::mem::size_of::<CStageColView>())?.cast();
-        ptr::write_bytes(cur.cols, 0, nc);
+        sift_pg_base::guard::opt_slice_mut(cur.cols, nc)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         for c in 0..nc {
             let mut empty_grp = false;
             let par = if !spec.parent.is_null() {
@@ -131,7 +132,8 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
                     let es = cursor_arena_alloc(cur, ((nrows as usize) + 1) * 4)?.cast::<u32>();
                     *es = 0;
                     if empty_grp {
-                        ptr::write_bytes(es.add(1), 0, nrows as usize);
+                        sift_pg_base::guard::opt_slice_mut(es.add(1), nrows as usize)
+                            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                     } else {
                         decode_compact_u32s(es.add(1), nrows, &mut p, end)?;
                         for r in 0..nrows as usize {
@@ -148,7 +150,8 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
         let keys = cursor_arena_alloc(cur, (nrows as usize) * SIFT_BOUND_BYTES)?
             .cast::<[u8; SIFT_BOUND_BYTES]>();
         if spec.nsort == 0 {
-            ptr::write_bytes(keys, 0, nrows as usize);
+            sift_pg_base::guard::opt_slice_mut(keys, nrows as usize)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         } else {
             let ncomp = spec_int_keys(&*ptr::from_ref(spec).cast()).min(SIFT_BOUND_COMPS as i32);
             for r in 0..nrows as usize {
@@ -349,12 +352,12 @@ pub(super) fn cursor_cmp_col(
             let sa = if la == 0 {
                 &[]
             } else {
-                slice::from_raw_parts((*ca.s.add(ra)).cast::<u8>(), la)
+                sift_pg_base::guard::opt_slice((*ca.s.add(ra)).cast::<u8>(), la)
             };
             let sb = if lb == 0 {
                 &[]
             } else {
-                slice::from_raw_parts((*cb.s.add(rb)).cast::<u8>(), lb)
+                sift_pg_base::guard::opt_slice((*cb.s.add(rb)).cast::<u8>(), lb)
             };
             match sa.cmp(sb) {
                 core::cmp::Ordering::Less => -1,

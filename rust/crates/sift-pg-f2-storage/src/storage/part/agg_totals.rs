@@ -6,7 +6,7 @@ use crate::f2::storage::common::err_from_buf;
 #[cfg(feature = "testing")]
 use crate::f2::storage::root::stor::sift_f2d_phase_visit;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::agg_totals::{
     AggTotalsCol, AggTotalsHdr, GranSum, SIFT_AGG_TOTALS_MAGIC, SIFT_AGG_TOTALS_VERSION,
@@ -77,7 +77,7 @@ unsafe fn builder_grow(b: *mut CAggTotalsBuilder, need: u32) {
             if p.is_null() {
                 return;
             }
-            ptr::write_bytes(p.cast::<u8>().add(old_sz), 0, new_sz - old_sz);
+            sift_pg_base::guard::opt_slice_mut(p.cast::<u8>().add(old_sz), new_sz - old_sz).fill(0);
             tc.sums = p.cast::<GranSum>();
         }
         br.gcap = new_cap;
@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_begin(
         if nc <= 0 || cols.is_null() {
             return ptr::null_mut();
         }
-        let cslice = slice::from_raw_parts(cols, nc as usize);
+        let cslice = sift_pg_base::guard::opt_slice(cols, nc as usize);
         let n = cslice.iter().filter(|c| col_eligible(c)).count();
         if n == 0 {
             return ptr::null_mut();
@@ -157,7 +157,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_add_granule(
             return;
         }
         builder_grow(b, g + 1);
-        let (br, cslice) = (&mut *b, slice::from_raw_parts(gcols, nc as usize));
+        let (br, cslice) = (&mut *b, sift_pg_base::guard::opt_slice(gcols, nc as usize));
         let nrows = cnt as usize;
         for k in 0..(br.ncols as usize) {
             let tc = &mut *br.cols.add(k);
@@ -168,7 +168,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_add_granule(
             let has_exc = if col.tag.is_null() {
                 false
             } else {
-                slice::from_raw_parts(col.tag, nrows)
+                sift_pg_base::guard::opt_slice(col.tag, nrows)
                     .iter()
                     .any(|&t| t != 0)
             };
@@ -181,12 +181,12 @@ pub unsafe extern "C" fn sift_part_agg_totals_add_granule(
             let vals = if nrows == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(col.i, nrows)
+                sift_pg_base::guard::opt_slice(col.i, nrows)
             };
             let nulls = if col.isnull.is_null() || nrows == 0 {
                 None
             } else {
-                Some(slice::from_raw_parts(col.isnull, nrows))
+                Some(sift_pg_base::guard::opt_slice(col.isnull, nrows))
             };
             let (mut total, mut gnn) = (0i128, 0u64);
             let mut gmin = i64::MAX;
@@ -278,7 +278,7 @@ pub unsafe extern "C" fn sift_part_agg_totals_finish(
                 buf.add(off as usize),
                 col_bytes as usize,
             );
-            let crc = crc32c(slice::from_raw_parts(
+            let crc = crc32c(sift_pg_base::guard::opt_slice(
                 buf.add(off as usize),
                 col_bytes as usize,
             ));
@@ -331,7 +331,7 @@ pub unsafe fn sift_agg_totals_validate(
         }
         let col_bytes = u64::from(ngranules) * (core::mem::size_of::<GranSum>() as u64);
         let cols_ptr = sec.byte_add(hdr_sz as usize).cast::<AggTotalsCol>();
-        let cols = slice::from_raw_parts(cols_ptr, usize::from(hdr.ncols));
+        let cols = sift_pg_base::guard::opt_slice(cols_ptr, usize::from(hdr.ncols));
         for (k, c) in cols.iter().enumerate() {
             if k > 0 && c.leaf <= cols[k - 1].leaf {
                 return false;
@@ -368,7 +368,7 @@ pub unsafe fn sift_agg_totals_col_sums(
             return ptr::null();
         }
         let p = sec.cast::<u8>().add(c.sums_off as usize);
-        let bytes = slice::from_raw_parts(p, col_bytes as usize);
+        let bytes = sift_pg_base::guard::opt_slice(p, col_bytes as usize);
         if crc32c(bytes) != c.sums_crc {
             return ptr::null();
         }
@@ -390,7 +390,7 @@ pub unsafe extern "C" fn sift_agg_totals_check(
             return ERR_TOTALS_HEADER.as_ptr().cast::<c_char>();
         }
         let h = &*hdr;
-        let cslice = slice::from_raw_parts(cols, usize::from(h.ncols));
+        let cslice = sift_pg_base::guard::opt_slice(cols, usize::from(h.ncols));
         for c in cslice {
             if c.leaf >= part_ncols {
                 return ERR_LEAF.as_ptr().cast::<c_char>();
@@ -402,7 +402,7 @@ pub unsafe extern "C" fn sift_agg_totals_check(
             if (c.flags & (SIFT_AGGTOT_F_HAS_EXC | SIFT_AGGTOT_F_OVERFLOW)) != 0 {
                 continue;
             }
-            let sums = slice::from_raw_parts(sums_ptr, ngranules as usize);
+            let sums = sift_pg_base::guard::opt_slice(sums_ptr, ngranules as usize);
             let mut lo = 0u64;
             let mut hi = 0i64;
             let mut over = false;
@@ -429,7 +429,7 @@ pub unsafe fn sift_agg_totals_find(
             return ptr::null();
         }
         let n = usize::from((*hdr).ncols);
-        let slice = slice::from_raw_parts(cols, n);
+        let slice = sift_pg_base::guard::opt_slice(cols, n);
         match slice.binary_search_by_key(&leaf, |c| c.leaf) {
             Ok(idx) => cols.add(idx),
             Err(_) => ptr::null(),
@@ -452,7 +452,7 @@ pub unsafe fn sift_rs_part_agg_totals_join(
             return Ok(());
         }
         let np = n as usize;
-        let parts = slice::from_raw_parts(src, np);
+        let parts = sift_pg_base::guard::opt_slice(src, np);
         let mut secs: Vec<*const c_void> = Vec::with_capacity(np);
         let mut lens: Vec<u64> = Vec::with_capacity(np);
         let mut hdrs: Vec<*const AggTotalsHdr> = Vec::with_capacity(np);
@@ -477,8 +477,8 @@ pub unsafe fn sift_rs_part_agg_totals_join(
                 }
                 let nc = usize::from(h0.ncols);
                 let (c0, ci) = (
-                    slice::from_raw_parts(cols_arr[0], nc),
-                    slice::from_raw_parts(c, nc),
+                    sift_pg_base::guard::opt_slice(cols_arr[0], nc),
+                    sift_pg_base::guard::opt_slice(c, nc),
                 );
                 for k in 0..nc {
                     if ci[k].leaf != c0[k].leaf
@@ -571,7 +571,10 @@ pub unsafe fn sift_rs_part_agg_totals_join(
                 acc.min = 0;
                 acc.max = 0;
             }
-            acc.sums_crc = crc32c(slice::from_raw_parts(dst.cast::<u8>(), col_bytes as usize));
+            acc.sums_crc = crc32c(sift_pg_base::guard::opt_slice(
+                dst.cast::<u8>(),
+                col_bytes as usize,
+            ));
             ptr::write(ocols.add(k), acc);
         }
         *len_out = total_bytes;

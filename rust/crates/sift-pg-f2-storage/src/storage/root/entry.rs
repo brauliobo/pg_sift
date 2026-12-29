@@ -9,7 +9,7 @@ use crate::f2::storage::common::{corrupt_err, oom_err};
 use crate::f2::storage::part::sec_comp::sift_rs_part_check_blocked_section;
 use crate::f2::storage::part::vis::sift_vis_deleted_cached;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_KEY_ORDER_MAX;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::Crc32cHasher;
@@ -418,7 +418,7 @@ unsafe fn collect_unsorted_pending_dead(
         sift_f2d_xid_cache_init(xc_ptr, snap);
         let mut dead = Vec::with_capacity(nrecs.max(0) as usize);
         if nrecs > 0 && !recs.is_null() {
-            let rslice = slice::from_raw_parts(recs, nrecs as usize);
+            let rslice = sift_pg_base::guard::opt_slice(recs, nrecs as usize);
             for r in rslice {
                 if (r.tid & SIFT_PD_TID_SUCC) == 0 && {
                     sift_vis_deleted_cached(xc_ptr.cast(), r.xmax, r.cmax)

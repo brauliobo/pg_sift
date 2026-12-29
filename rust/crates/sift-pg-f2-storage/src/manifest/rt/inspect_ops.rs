@@ -6,7 +6,7 @@ use crate::manifest::mf::rt_parts::read_scopes_inner;
 use crate::manifest::pg_io::{BUFFER_LOCK_EXCLUSIVE, PgBuf, PgXlog, pg_call_res, rel_nblocks};
 use crate::manifest::rt::inspect::*;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_EXT_REMOTE};
 use sift_abi::handles::StatusRow;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
@@ -82,7 +82,7 @@ fn tally_one_partition(
         let raw_slice = if raw_ptr.is_null() || raw_n <= 0 {
             &[]
         } else {
-            unsafe { slice::from_raw_parts(raw_ptr, raw_n as usize) }
+            unsafe { sift_pg_base::guard::opt_slice(raw_ptr, raw_n as usize) }
         };
         let tids = extract_live_pend_tids(raw_slice);
         dirty_del = tids.len() as i64;

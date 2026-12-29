@@ -1,6 +1,6 @@
 use super::{in_slice, page_mut, page_ref};
 use core::ffi::{CStr, c_char};
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_manifest::bounds::BoundBytes;
 use sift_f2_manifest::manifest::edit::{merge_partition_bounds, split_partition_entry};
 use sift_f2_manifest::part_tail::validate_part_tail_payload;
@@ -136,7 +136,7 @@ pub unsafe fn sift_rs_mf_leaf_search(
     }
     let (slice, k) = unsafe {
         (
-            slice::from_raw_parts(entries, n as usize),
+            sift_pg_base::guard::opt_slice(entries, n as usize),
             &*key.cast::<BoundBytes>(),
         )
     };
@@ -148,7 +148,7 @@ pub unsafe fn sift_rs_mf_int_search(keys: *const SiftPartDirKey, n: i32, key: *c
     }
     let (slice, k) = unsafe {
         (
-            slice::from_raw_parts(keys, n as usize),
+            sift_pg_base::guard::opt_slice(keys, n as usize),
             &*key.cast::<BoundBytes>(),
         )
     };

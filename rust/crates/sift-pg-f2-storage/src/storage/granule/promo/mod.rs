@@ -15,7 +15,7 @@ use crate::f2::storage::abi::granule::{
 };
 use crate::f2::storage::common::{corrupt_data, oom_err};
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COLTAG_BOOLEAN, SIFT_COLTAG_NUMBER, SIFT_COLTAG_STRING, SIFT_COLTAG_UNKNOWN,
 };
@@ -481,7 +481,7 @@ fn col_str_bytes(col: &CColIn, i: usize) -> &[u8] {
         if len == 0 || p.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(p.cast::<u8>(), len)
+            sift_pg_base::guard::opt_slice(p.cast::<u8>(), len)
         }
     }
 }

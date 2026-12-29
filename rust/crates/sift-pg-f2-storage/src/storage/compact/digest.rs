@@ -4,7 +4,7 @@ use crate::f2::storage::abi::structs::{
     CSiftHybridOutGran, CSiftPartSpec, CSiftRowBuf, CSiftTransformEventView, CSiftTransformState,
 };
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_compact::digest::CompactLineageGran;
@@ -73,7 +73,10 @@ unsafe fn digest_one_col(
         let nv = nrows.max(0) as usize;
         let tag = col.tag;
         if !tag.is_null() && nv > 0 {
-            if slice::from_raw_parts(tag, nv).iter().any(|&t| t != 0) {
+            if sift_pg_base::guard::opt_slice(tag, nv)
+                .iter()
+                .any(|&t| t != 0)
+            {
                 return None;
             }
         }

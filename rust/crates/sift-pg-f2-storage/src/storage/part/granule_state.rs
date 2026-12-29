@@ -8,7 +8,7 @@ use crate::f2::storage::common::{corrupt_err, limit_err, oom_err};
 #[cfg(feature = "testing")]
 use crate::f2::storage::part::agg_totals::f2d_phase_visit;
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_part::granule_state::{
     GranuleColDigest, GranuleState, GranuleStateHeader, SIFT_GRANULE_STATE_MAGIC,
@@ -77,7 +77,7 @@ pub unsafe fn sift_granule_state_digest_patch(
                 if pr.vlen > 0 {
                     let sptr = pr.val_bits as usize as *const u8;
                     if !sptr.is_null() {
-                        let sbytes = slice::from_raw_parts(sptr, usize::from(pr.vlen));
+                        let sbytes = sift_pg_base::guard::opt_slice(sptr, usize::from(pr.vlen));
                         mix_bytes(h0r, h1r, sbytes);
                     }
                 }
@@ -201,7 +201,7 @@ pub unsafe fn sift_granule_state_find(
         let base = sec
             .byte_add(core::mem::size_of::<GranuleStateHeader>())
             .cast::<GranuleState>();
-        let entries = slice::from_raw_parts(base, count);
+        let entries = sift_pg_base::guard::opt_slice(base, count);
         match entries.binary_search_by_key(&slot, |e| e.slot) {
             Ok(idx) => base.add(idx),
             Err(_) => ptr::null(),

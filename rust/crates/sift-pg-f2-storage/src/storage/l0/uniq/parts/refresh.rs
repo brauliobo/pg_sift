@@ -71,7 +71,7 @@ pub(super) fn refresh(
         }
         sift_host::sort::sort_by_key(&mut now[..], |c| c.id.part_gen);
         if !f.covered.is_null() {
-            let old = core::slice::from_raw_parts(f.covered, f.ncovered as usize);
+            let old = sift_pg_base::guard::opt_slice(f.covered, f.ncovered as usize);
             let mut j = 0usize;
             for o in old {
                 while j < now.len() && now[j].id.part_gen < o.id.part_gen {
@@ -384,7 +384,7 @@ pub unsafe fn sift_r3_uniq_parts_prune(
                     let tag = uniq_bloom_tag(fp64);
                     let mut hit = !f.ubits.is_null() && union_has(f, tag);
                     if !hit && f.has_direct {
-                        let cov = core::slice::from_raw_parts(f.covered, f.ncovered as usize);
+                        let cov = sift_pg_base::guard::opt_slice(f.covered, f.ncovered as usize);
                         for c in cov {
                             if c.tags.is_null() && uniq_bloom_has(c.bloom, c.nblocks, tag) {
                                 hit = true;

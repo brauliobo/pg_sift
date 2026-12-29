@@ -379,7 +379,7 @@ pub(crate) fn attach_batches_inner(
             q.blocks += s.blocks;
         }
         if p.used > 0 {
-            let slice = core::slice::from_raw_parts(p.ext, p.used as usize);
+            let slice = sift_pg_base::guard::opt_slice(p.ext, p.used as usize);
             release_mvcc_in_inner(rel, x, root, slice, safexid)?;
         } else if p.count > 0 {
             let m = fsm_meta_mut(root);

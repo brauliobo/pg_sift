@@ -84,7 +84,7 @@ pub(crate) fn fsst_pred_prepare_impl(
                 let slice = if nd.elen == 0 {
                     &[]
                 } else {
-                    slice::from_raw_parts(nd.enc, nd.elen as usize)
+                    sift_pg_base::guard::opt_slice(nd.enc, nd.elen as usize)
                 };
                 let h = fsst_hash(slice);
                 let mut at = h & fc.ht_mask;
@@ -130,7 +130,7 @@ fn fsst_set_contains(fc: &CFsstPredCache, s: &[u8]) -> bool {
                     let ns = if nd.elen == 0 {
                         &[]
                     } else {
-                        slice::from_raw_parts(nd.enc, nd.elen as usize)
+                        sift_pg_base::guard::opt_slice(nd.enc, nd.elen as usize)
                     };
                     if ns == s {
                         return true;
@@ -167,12 +167,12 @@ fn fsst_rows(
         let enc_s = if elen == 0 {
             &[]
         } else {
-            slice::from_raw_parts(enc, elen as usize)
+            sift_pg_base::guard::opt_slice(enc, elen as usize)
         };
         let tail_s = if tail_len == 0 {
             &[]
         } else {
-            slice::from_raw_parts(tail, tail_len as usize)
+            sift_pg_base::guard::opt_slice(tail, tail_len as usize)
         };
         let nw = (nn as usize).div_ceil(64);
         for w in 0..nw {
@@ -185,7 +185,7 @@ fn fsst_rows(
                     continue;
                 }
                 let s = f.coded.add(*f.off.add(k as usize) as usize);
-                if elen > 0 && slice::from_raw_parts(s, elen as usize) != enc_s {
+                if elen > 0 && sift_pg_base::guard::opt_slice(s, elen as usize) != enc_s {
                     continue;
                 }
                 if tail_len > 0 {
@@ -338,7 +338,7 @@ fn fsst_set_dense(
                         let s = if el == 0 {
                             &[]
                         } else {
-                            slice::from_raw_parts(
+                            sift_pg_base::guard::opt_slice(
                                 f.coded.add(*f.off.add(k as usize) as usize),
                                 el as usize,
                             )
@@ -389,7 +389,8 @@ fn fsst_dense(
                 "sift: the symbol table of a string chunk is damaged",
             ));
         }
-        ptr::write_bytes(dense, 0, SIFT_CFILT_DENSE_WORDS);
+        sift_pg_base::guard::opt_slice_mut(dense, SIFT_CFILT_DENSE_WORDS)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let any = if set {
             fsst_set_dense(cp, &mut f, nn, dense_live, dense)
         } else {
@@ -414,7 +415,8 @@ fn validity_words(c: &CChunk, valid: *mut u64) {
     let nrows = c.nrows as u32;
     let nw = (nrows as usize).div_ceil(64);
     unsafe {
-        ptr::write_bytes(valid, 0, nw);
+        sift_pg_base::guard::opt_slice_mut(valid, nw)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         ptr::copy_nonoverlapping(c.validity, valid.cast::<u8>(), (nrows as usize).div_ceil(8));
         if (nrows & 63) != 0 {
             *valid.add(nw - 1) &= (1u64 << (nrows & 63)) - 1;
@@ -425,7 +427,8 @@ fn dense_live_make(c: &CChunk, live: *const u64, dense_live: *mut u64) -> u32 {
     unsafe {
         let nrows = c.nrows as u32;
         let nw = (nrows as usize).div_ceil(64);
-        ptr::write_bytes(dense_live, 0, SIFT_CFILT_DENSE_WORDS);
+        sift_pg_base::guard::opt_slice_mut(dense_live, SIFT_CFILT_DENSE_WORDS)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         if c.validity.is_null() {
             let mut n = 0u32;
             ptr::copy_nonoverlapping(live, dense_live, nw);

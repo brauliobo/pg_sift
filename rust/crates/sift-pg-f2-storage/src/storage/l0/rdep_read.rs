@@ -1,6 +1,6 @@
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_part::rdep::{
     RdepDirHdr, RdepEntry, SIFT_RDEP_ENC_BITMAP, SIFT_RDEP_ENC_DELTA, SIFT_RDEP_ENC_RUNS,
     SIFT_RDEP_ENC_SINGLETON, SIFT_RDEP_MAGIC, SIFT_RDEP_VERSION, rdep_i64_key, varint_get,
@@ -172,7 +172,7 @@ pub unsafe fn sift_rdep_validate_header(data: *const u8, len: u64) -> *const c_c
     if data.is_null() {
         return c"the reverse dependency directory header is truncated".as_ptr();
     }
-    let bytes = unsafe { slice::from_raw_parts(data.cast::<u8>(), len as usize) };
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(data.cast::<u8>(), len as usize) };
     match validate_header_slice(bytes) {
         Ok(_) => ptr::null(),
         Err(msg) => msg,
@@ -182,7 +182,7 @@ pub unsafe fn sift_rdep_validate(data: *const u8, len: u64) -> *const c_char {
     if data.is_null() {
         return c"the reverse dependency directory header is truncated".as_ptr();
     }
-    let bytes = unsafe { slice::from_raw_parts(data.cast::<u8>(), len as usize) };
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(data.cast::<u8>(), len as usize) };
     let h = match validate_header_slice(bytes) {
         Ok(hdr) => hdr,
         Err(msg) => return msg,
@@ -268,7 +268,7 @@ pub unsafe fn sift_rdep_lookup_hash(
         if data.is_null() {
             return false;
         }
-        let bytes = slice::from_raw_parts(data.cast::<u8>(), len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(data.cast::<u8>(), len as usize);
         let Ok(h) = validate_header_slice(bytes) else {
             return false;
         };
@@ -278,7 +278,7 @@ pub unsafe fn sift_rdep_lookup_hash(
         let canon_slice = if canon.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(
+            Some(sift_pg_base::guard::opt_slice(
                 canon.cast::<u8>(),
                 canon_len as usize,
             ))

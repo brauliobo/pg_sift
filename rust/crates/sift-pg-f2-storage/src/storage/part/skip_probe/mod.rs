@@ -7,7 +7,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::common::{corrupt_err, oom_err};
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
     SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IEQ, SIFT_COL_CMP_IIN, SIFT_COL_CMP_IN,
@@ -227,7 +227,7 @@ fn judge(q: &CSkipQuery, d: &SkipColDesc, pay: &[u8], no_nulls: bool) -> c_int {
                     let ivals = if q.ivals.is_null() {
                         &[]
                     } else {
-                        slice::from_raw_parts(q.ivals, q.nivals as usize)
+                        sift_pg_base::guard::opt_slice(q.ivals, q.nivals as usize)
                     };
                     let mut any = false;
                     let mut all = true;
@@ -415,7 +415,7 @@ pub unsafe fn sift_rs_skip_open(
             rr.desc.cast()
         ))?;
         let meta_sz = maxalign64((u64::from(ng) + 1) * 4 + u64::from(ng));
-        let descs = slice::from_raw_parts(rr.desc, ne);
+        let descs = sift_pg_base::guard::opt_slice(rr.desc, ne);
         for d in descs {
             if d.col >= phdr.ncols
                 || d.kind < 1
@@ -449,7 +449,7 @@ pub unsafe fn sift_rs_skip_check(
         let mut off_buf = vec![0u32; SKIP_CHECK_CHUNK + 1];
         let mut fl_buf = vec![0u8; SKIP_CHECK_CHUNK];
         let res = (|| -> Result<(), sift_host::SiftError> {
-            let descs = slice::from_raw_parts(rr.desc, rr.h.nentries as usize);
+            let descs = sift_pg_base::guard::opt_slice(rr.desc, rr.h.nentries as usize);
             for d in descs {
                 let (flags_off, mut last_off) = (u64::from(d.meta_off) + off_bytes, 0u32);
                 if ng == 0 {

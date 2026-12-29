@@ -27,7 +27,7 @@ use crate::f2::storage::test_sql::host::{
 use crate::f2::storage::test_sql::requests;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -469,14 +469,14 @@ pub fn sql_f2_dump(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
                 sift_rs_granule_ints(&v, 2, m.as_mut_ptr(), mn.as_mut_ptr())?;
                 sift_rs_granule_ints(&v, 3, dm.as_mut_ptr(), dn.as_mut_ptr())?;
             }
-            let tids = slice::from_raw_parts(tids_ptr, nr);
+            let tids = sift_pg_base::guard::opt_slice(tids_ptr, nr);
             for r in 0..nr {
                 let idx = k[r] - base;
                 let (em, emn, ed, _edn, es, esn) = gen_row(mode, k[r]);
                 let str_bad = s[r].isnull != esn
                     || (!esn
                         && (s[r].len as usize != es.len() || {
-                            slice::from_raw_parts(s[r].p.cast::<u8>(), s[r].len as usize)
+                            sift_pg_base::guard::opt_slice(s[r].p.cast::<u8>(), s[r].len as usize)
                                 != es.as_bytes()
                         }));
                 let is_bad = tids[r] != tids2[r]

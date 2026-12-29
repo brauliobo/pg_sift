@@ -128,7 +128,7 @@ fn block_bytes(sm: &StrSample, tier: c_int, alg: c_int) -> u64 {
         let mut raw = Vec::with_capacity((sm.bytes as usize).max(1));
         for (&sp, &sl) in sm.p.iter().zip(sm.len.iter()) {
             if sl > 0 {
-                let slc = core::slice::from_raw_parts(sp.cast::<u8>(), sl as usize);
+                let slc = sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl as usize);
                 raw.extend_from_slice(slc);
             }
         }
@@ -256,7 +256,7 @@ fn zstd_probe(
                 let sl = sampled(col, i, SIFT_CODEC_ZSTD_PROBE as u32) as usize;
                 if sl > 0 {
                     let sp = *col.s.add(i);
-                    buf.extend_from_slice(core::slice::from_raw_parts(sp.cast::<u8>(), sl));
+                    buf.extend_from_slice(sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl));
                 }
             }
         }
@@ -320,7 +320,10 @@ fn zstd_for(
                     if s.is_multiple_of(stride) {
                         let take = sampled(col, i, SIFT_ZSTD_DICT_SAMPLE_CAP as u32) as usize;
                         let sp = *col.s.add(i);
-                        buf.extend_from_slice(core::slice::from_raw_parts(sp.cast::<u8>(), take));
+                        buf.extend_from_slice(sift_pg_base::guard::opt_slice(
+                            sp.cast::<u8>(),
+                            take,
+                        ));
                         sizes.push(take);
                     }
                 }

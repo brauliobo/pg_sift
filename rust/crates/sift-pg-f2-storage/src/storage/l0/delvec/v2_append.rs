@@ -269,7 +269,7 @@ fn encode_chunks(
         };
         fn push_pod<T>(out: &mut Vec<u8>, v: &T) {
             let sl = unsafe {
-                core::slice::from_raw_parts(
+                sift_pg_base::guard::opt_slice(
                     core::ptr::from_ref(v).cast::<u8>(),
                     core::mem::size_of::<T>(),
                 )

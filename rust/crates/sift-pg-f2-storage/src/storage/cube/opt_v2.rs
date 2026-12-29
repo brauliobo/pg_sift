@@ -1,7 +1,7 @@
 use crate::f2::consts::{
     SIFT_OPT_DIR_MAGIC, SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_RESTART, SIFT_OPT_STREAM_VER_V2,
 };
-use core::{ptr, slice};
+use core::ptr;
 const OPT_DIR_HDR_SIZE: usize = 72;
 /// Exact 32-byte C-ABI mirror of `SiftScopeOptStreamFooter` in `src/col/f2/cube/record.h`.
 #[repr(C)]
@@ -102,7 +102,7 @@ pub(crate) unsafe fn sift_rs_opt_dir_read_footer(
         {
             return false;
         }
-        let raw = slice::from_raw_parts(hdr_bytes, hdr_len);
+        let raw = sift_pg_base::guard::opt_slice(hdr_bytes, hdr_len);
         let magic = read_u32_le(raw, 0);
         let version = read_u16_le(raw, 4);
         let flags = read_u16_le(raw, 6);
@@ -155,7 +155,7 @@ pub(crate) unsafe fn sift_rs_opt_verify_block(
         return false;
     }
     if cnt > 0 {
-        for &l in unsafe { slice::from_raw_parts(lens, cnt as usize) } {
+        for &l in unsafe { sift_pg_base::guard::opt_slice(lens, cnt as usize) } {
             let lu = u64::from(l);
             if off > pay_end || lu > pay_end - off {
                 return false;

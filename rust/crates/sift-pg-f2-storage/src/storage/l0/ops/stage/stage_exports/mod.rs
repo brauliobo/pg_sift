@@ -60,7 +60,7 @@ pub unsafe fn sift_stage_reset_parts(st: *mut sift_abi::HostTransactionStage) {
         let ht = *st_part_htab_slot(st);
         if !ht.is_null() {
             let cap = (*st_part_htab_mask_mut(st) as usize) + 1;
-            ptr::write_bytes(ht.cast::<u8>(), 0, cap * 4);
+            sift_pg_base::guard::opt_slice_mut(ht.cast::<u8>(), cap * 4).fill(0);
         }
         sift_stage_tid_invalidate(st);
     }

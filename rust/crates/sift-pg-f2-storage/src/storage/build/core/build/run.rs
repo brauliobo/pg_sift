@@ -368,7 +368,11 @@ pub(super) unsafe fn build_ranges(
                     return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
                 }
                 if new_sz > old_sz {
-                    ptr::write_bytes(new_splits.cast::<u8>().add(old_sz), 0, new_sz - old_sz);
+                    sift_pg_base::guard::opt_slice_mut(
+                        new_splits.cast::<u8>().add(old_sz),
+                        new_sz - old_sz,
+                    )
+                    .fill(0);
                 }
                 let sp = new_splits.cast::<CBuildRange>();
                 *b.splits() = sp;

@@ -127,7 +127,7 @@ impl Drop for LocOuterGuard {
                 if !(*self.loc).gb.is_null() {
                     crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref((*self.loc).gb);
                 }
-                ptr::write_bytes(self.loc, 0, 1);
+                *self.loc = sift_pg_base::zero::FromZeros::new_zeroed();
             }
             pg_mcxt_reset(self.pins.cast());
             f2e_unguard(self.rel, self.guarded);
@@ -521,7 +521,7 @@ pub(super) unsafe fn loc_point_rs(
                 if !(*loc).gb.is_null() {
                     crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref((*loc).gb);
                 }
-                ptr::write_bytes(loc, 0, 1);
+                *loc = sift_pg_base::zero::FromZeros::new_zeroed();
                 found = false;
                 if att != 0 {
                     break;

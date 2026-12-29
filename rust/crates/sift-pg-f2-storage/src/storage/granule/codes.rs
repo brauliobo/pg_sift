@@ -17,7 +17,7 @@ use crate::f2::storage::granule::frame::{
 };
 use crate::f2::storage::granule::fsst::sift_rs_fsst_chunk_select;
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
@@ -41,7 +41,7 @@ pub unsafe extern "C" fn sift_granule_part_dict(
         if ds.n <= 0 || ds.d.is_null() {
             return ptr::null();
         }
-        let arr = slice::from_raw_parts(ds.d, ds.n as usize);
+        let arr = sift_pg_base::guard::opt_slice(ds.d, ds.n as usize);
         for (i, ent) in arr.iter().enumerate() {
             if c_int::from(ent.col) == col && c_int::from(ent.kind) == kind && ent.n != 0 {
                 return ds.d.add(i).cast_const().cast();
@@ -170,8 +170,9 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
         let res = (|| -> Result<(), sift_host::SiftError> {
             if nn == 0 {
                 if nrows > 0 {
-                    ptr::write_bytes(isnull, 1, nrows);
-                    ptr::write_bytes(codes, 0, nrows);
+                    sift_pg_base::guard::opt_slice_mut(isnull, nrows).fill(true);
+                    sift_pg_base::guard::opt_slice_mut(codes, nrows)
+                        .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 }
                 return Ok(());
             }
@@ -181,7 +182,8 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
             if cap >= need_nn && cap >= need0 {
                 sift_rs_cc_blob_u32(blob, blob_len, nn as u32, dn, codes)?;
                 if nn == nrows {
-                    ptr::write_bytes(isnull, 0, nrows);
+                    sift_pg_base::guard::opt_slice_mut(isnull, nrows)
+                        .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 } else {
                     let mut k = nn;
                     for r in (0..nrows).rev() {
@@ -199,7 +201,8 @@ pub unsafe fn sift_rs_granule_str_codes_cap(
                 let mut vals = vec![0u32; cc_cap32(nn)];
                 sift_rs_cc_blob_u32(blob, blob_len, nn as u32, dn, vals.as_mut_ptr())?;
                 if nn == nrows {
-                    ptr::write_bytes(isnull, 0, nrows);
+                    sift_pg_base::guard::opt_slice_mut(isnull, nrows)
+                        .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                     ptr::copy_nonoverlapping(vals.as_ptr(), codes, nrows);
                 } else {
                     let mut k = 0usize;

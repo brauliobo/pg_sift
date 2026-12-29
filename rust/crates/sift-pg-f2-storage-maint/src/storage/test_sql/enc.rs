@@ -26,7 +26,7 @@ use crate::f2::storage::test_sql::host::{
     F2T_FROZEN_XID, SqlRet, arg_bool, arg_i32, arg_string, check_st, err_param,
 };
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::agg::{
     SVEC_BOOL, SVEC_DICT32, SVEC_F64, SVEC_I32, SVEC_I64, SVEC_INTERVAL, SVEC_NUM64, SVEC_NUM128,
@@ -441,8 +441,10 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
                 let eq = o[r].isnull == isnull[r]
                     && (o[r].isnull
                         || (o[r].len as usize == gs[r].len()
-                            && slice::from_raw_parts(o[r].p.cast::<u8>(), o[r].len as usize)
-                                == gs[r].as_slice()));
+                            && sift_pg_base::guard::opt_slice(
+                                o[r].p.cast::<u8>(),
+                                o[r].len as usize,
+                            ) == gs[r].as_slice()));
                 legacy &= eq;
             }
         }
@@ -479,7 +481,7 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
                         if vt as u32 == SVEC_DICT32 {
                             {
                                 let d = &*dst.dict.cast::<CSiftGranuleDict>();
-                                let code = *dst.data.cast::<u32>().add(r) as usize;
+                                let code = dst.data.cast::<u32>().add(r).read_unaligned() as usize;
                                 let vr = dst.all_valid
                                     || ((*dst.valid.add(r >> 6) >> (r & 63)) & 1) != 0;
                                 let ok = vr == !isnull[from + r]
@@ -487,7 +489,7 @@ pub fn sql_f2_enc(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErr
                                         let o0 = *d.off.add(code) as usize;
                                         let o1 = *d.off.add(code + 1) as usize;
                                         o1 - o0 == gs[from + r].len()
-                                            && slice::from_raw_parts(
+                                            && sift_pg_base::guard::opt_slice(
                                                 d.bytes.cast::<u8>().add(o0),
                                                 o1 - o0,
                                             ) == gs[from + r].as_slice()

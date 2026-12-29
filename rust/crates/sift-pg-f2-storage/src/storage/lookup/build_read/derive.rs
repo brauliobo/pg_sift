@@ -45,7 +45,7 @@ pub(super) unsafe fn dict_intern(
 }
 pub(super) unsafe fn refs_init(refs: *mut LookupRefs, cx: *mut sift_abi::HostMemCtx) {
     unsafe {
-        ptr::write_bytes(refs, 0, 1);
+        *refs = sift_pg_base::zero::FromZeros::new_zeroed();
         (*refs).complete = true;
         (*refs).deduper = Box::into_raw(Box::new(GranuleRefDeduper::new()));
         (*refs).cb = PgMcxtCallback {

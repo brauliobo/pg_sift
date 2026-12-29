@@ -1,6 +1,5 @@
 #[cfg(feature = "testing")]
 use core::cell::Cell;
-use core::slice;
 #[cfg(feature = "testing")]
 use core::sync::atomic::AtomicU64;
 use core::sync::atomic::Ordering;
@@ -164,7 +163,7 @@ pub unsafe extern "C" fn sift_cfilt_stat_read_local(out: *mut u64, reset: bool) 
     if out.is_null() {
         return;
     }
-    let dst = unsafe { slice::from_raw_parts_mut(out, SIFT_CFSTAT_COUNT) };
+    let dst = unsafe { sift_pg_base::guard::opt_slice_mut(out, SIFT_CFSTAT_COUNT) };
     for (slot, stat) in dst.iter_mut().zip(CFILT_LOCAL_STATS.iter()) {
         *slot = if reset {
             stat.swap(0, Ordering::Relaxed)
@@ -206,13 +205,13 @@ pub(crate) fn test_to_rust<'a>(t: &'a SiftCfTest) -> CfTest<'a> {
         let set = if t.nset == 0 || t.set.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(t.set, t.nset as usize)
+            sift_pg_base::guard::opt_slice(t.set, t.nset as usize)
         };
         let member_words = (t.nmember as usize).div_ceil(64);
         let member = if member_words == 0 || t.member.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(t.member, member_words)
+            sift_pg_base::guard::opt_slice(t.member, member_words)
         };
         CfTest {
             kind,
@@ -243,7 +242,7 @@ pub(crate) fn bounds_verdict(t: &SiftCfTest, b: &SiftCfBounds) -> SiftCfResult {
         let set = if t.nset == 0 || t.set.is_null() {
             &[][..]
         } else {
-            unsafe { slice::from_raw_parts(t.set, t.nset as usize) }
+            unsafe { sift_pg_base::guard::opt_slice(t.set, t.nset as usize) }
         };
         let idx = set.partition_point(|&v| v < b.vmin);
         let may = idx < set.len() && set[idx] <= b.vmax;
@@ -362,7 +361,7 @@ pub(crate) fn set_bitmap(
     let set = if t.nset == 0 || t.set.is_null() {
         &[][..]
     } else {
-        unsafe { slice::from_raw_parts(t.set, t.nset as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(t.set, t.nset as usize) }
     };
     for &v in set {
         let off = (v as u64).wrapping_sub(base as u64);
@@ -386,7 +385,7 @@ pub(crate) fn collect_set_offsets(
     let set = if t.nset == 0 || t.set.is_null() {
         &[][..]
     } else {
-        unsafe { slice::from_raw_parts(t.set, t.nset as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(t.set, t.nset as usize) }
     };
     let mut nvals = 0u32;
     for &v in set {
@@ -440,7 +439,7 @@ pub(crate) unsafe fn prepare_out_and_live<'a>(
         let live_slice = if live.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(live, nw))
+            Some(sift_pg_base::guard::opt_slice(live, nw))
         };
         (out_slice, live_slice)
     }
@@ -475,7 +474,7 @@ pub(crate) unsafe fn dict_preflight<'a>(
     if match_bits.is_null() {
         return DictPreflight::Done(SiftCfResult::Unsupported);
     }
-    let match_slice = unsafe { slice::from_raw_parts(match_bits, words_of(dict_n)) };
+    let match_slice = unsafe { sift_pg_base::guard::opt_slice(match_bits, words_of(dict_n)) };
     let (k, first, last) = match_summary(match_slice, dict_n);
     if k == 0 {
         return DictPreflight::Done(SiftCfResult::False);

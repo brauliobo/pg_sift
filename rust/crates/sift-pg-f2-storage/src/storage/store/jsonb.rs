@@ -15,7 +15,7 @@ use crate::storage::store::pg::{
 };
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_f2_part::prune::SiftVariantExcSummary;
 use sift_f2_part::store::cover::{PathCoverage, PathKey, paths_covered};
@@ -26,6 +26,7 @@ use sift_f2_part::store::scan::{
 use sift_f2_part::store::state::JpathLocalCache;
 use sift_f2_scope_store::list_meas::path_tag_exact;
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 sift_pg_base::pg_backend_local! {
     static JPATH_LOCAL: RefCell<JpathLocalCache> = RefCell::new(JpathLocalCache::new());
 }
@@ -129,14 +130,14 @@ fn path_granule_exact_impl(
         }
         let data_len = (*gd).data_len as usize;
         let rec = pg_alloc_huge(ptr::null_mut(), data_len)?;
-        let mut reader = MaybeUninit::<CExcReader>::zeroed();
+        let mut reader = CExcReader::new_zeroed();
         let st = super::op_dispatch::open_reader(
             rel,
             part.cast_mut(),
             want.as_ptr().cast_mut().cast(),
             gd.cast_mut().cast(),
             rec,
-            reader.as_mut_ptr().cast(),
+            (&raw mut reader).cast(),
             u64::from(exc.granule),
             u64::from(exc.col),
         );
@@ -144,7 +145,6 @@ fn path_granule_exact_impl(
             pg_free(rec);
             return Err(e);
         }
-        let mut reader = reader.assume_init();
         let entries = crate::guard::opt_slice(reader.entries, reader.n_entries as usize);
         let exact = entries.iter().all(|e| path_tag_exact(e.reserved));
         let _ = super::op_dispatch::close_reader((&raw mut reader).cast());

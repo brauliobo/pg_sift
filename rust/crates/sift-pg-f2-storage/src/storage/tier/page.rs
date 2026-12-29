@@ -1,5 +1,5 @@
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 /// Exact 96-byte C-ABI mirror of `SiftTierPartRef` in `src/core/f2/meta.h`.
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -26,7 +26,7 @@ pub unsafe fn sift_tier_refs_find(
         if n <= 0 || refs.is_null() {
             return ptr::null();
         }
-        let s = slice::from_raw_parts(refs, n as usize);
+        let s = sift_pg_base::guard::opt_slice(refs, n as usize);
         match s.binary_search_by_key(&part_gen, |r| r.part_gen) {
             Ok(idx) => refs.add(idx),
             Err(_) => ptr::null(),

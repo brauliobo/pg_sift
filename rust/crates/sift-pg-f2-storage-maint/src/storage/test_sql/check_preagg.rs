@@ -15,7 +15,7 @@ use crate::host::{
 };
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
@@ -226,7 +226,7 @@ where
             )
         };
         {
-            *sec = slice::from_raw_parts(repacked.cast::<u8>(), nlen as usize).to_vec();
+            *sec = sift_pg_base::guard::opt_slice(repacked.cast::<u8>(), nlen as usize).to_vec();
             if !repacked.is_null() {
                 pg_free(repacked);
             }
@@ -416,7 +416,8 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
                         return Err(err_msg("failed to copy sketch for legacy downgrade"));
                     }
                     if ldist_buf.len > 0 && !ldist_buf.data.is_null() {
-                        let sb = slice::from_raw_parts(ldist_buf.data, ldist_buf.len as usize);
+                        let sb =
+                            sift_pg_base::guard::opt_slice(ldist_buf.data, ldist_buf.len as usize);
                         ldist_vec.extend_from_slice(sb);
                     }
                 }
@@ -510,7 +511,7 @@ pub(super) fn preagg_repack_legacy(sec: &[u8]) -> Result<(Vec<u8>, u16, u16), Si
                         size_of::<CPreaggGroupHdrV2>(),
                     ));
                     if tail > 0 {
-                        out.extend_from_slice(slice::from_raw_parts(
+                        out.extend_from_slice(sift_pg_base::guard::opt_slice(
                             cells[k].data.add(off + size_of::<SiftPreaggGroupHdr>()),
                             tail,
                         ));
@@ -584,7 +585,7 @@ pub(super) fn preagg_wire_op(
                 let (hdr, secdir) = {
                     (
                         (*part).hdr,
-                        slice::from_raw_parts((*part).secdir, (*part).hdr.nsec as usize),
+                        sift_pg_base::guard::opt_slice((*part).secdir, (*part).hdr.nsec as usize),
                     )
                 };
                 let mut sec_bufs: Vec<Vec<u8>> = Vec::with_capacity(secdir.len());

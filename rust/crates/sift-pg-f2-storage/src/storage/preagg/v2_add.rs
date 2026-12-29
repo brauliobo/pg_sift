@@ -18,7 +18,7 @@ use crate::host::{
 use crate::host::{sift_f2c_limit_preagg_off_max, sift_r3_memctx_switch};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::{SIFT_PDIM_DICT32, SIFT_PDIM_IMAGE32};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{
@@ -227,7 +227,7 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
             if selected.is_null() {
                 bld.member_rows += nrows.max(0) as u64;
             } else {
-                let sel = slice::from_raw_parts(selected, nrows.max(0) as usize);
+                let sel = sift_pg_base::guard::opt_slice(selected, nrows.max(0) as usize);
                 bld.member_rows += sel.iter().filter(|&&v| v).count() as u64;
             }
             for k in 0..nc {
@@ -395,13 +395,13 @@ pub unsafe fn sift_rs_preagg_v2_add_selected(
                         if cells.len > 0 {
                             let _ = part_buf_append(
                                 &mut bld.cells[k],
-                                slice::from_raw_parts(cells.data, cells.len as usize),
+                                sift_pg_base::guard::opt_slice(cells.data, cells.len as usize),
                             );
                         }
                         if dist.len > 0 {
                             let _ = part_buf_append(
                                 &mut bld.dist,
-                                slice::from_raw_parts(dist.data, dist.len as usize),
+                                sift_pg_base::guard::opt_slice(dist.data, dist.len as usize),
                             );
                         }
                         let _ = sift_r3_memctx_switch(bld.gcx);
@@ -497,7 +497,7 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
                         for s in 0..usize::from(cd.nsketches) {
                             let r = &mut *sketch_ref_ptr(&cd, grp_ptr, s);
                             if r.len > 0 {
-                                let slice_b = slice::from_raw_parts(
+                                let slice_b = sift_pg_base::guard::opt_slice(
                                     bld.dist.data.add(r.off as usize),
                                     r.len as usize,
                                 );
@@ -532,7 +532,7 @@ pub unsafe fn sift_rs_preagg_v2_remap_images(
                                 r.off = dist.len as u32;
                                 let _ = part_buf_append(
                                     &mut dist,
-                                    slice::from_raw_parts(bytes_ptr, usize::from(r.len)),
+                                    sift_pg_base::guard::opt_slice(bytes_ptr, usize::from(r.len)),
                                 );
                             }
                         }

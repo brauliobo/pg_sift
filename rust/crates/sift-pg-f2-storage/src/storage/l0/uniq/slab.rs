@@ -214,7 +214,7 @@ fn filter_reset(f: &mut SlabFilter) -> Result<(), SiftError> {
             f.tab = tab;
             f.nslots = SLAB_SLOTS_MIN;
         } else {
-            ptr::write_bytes(f.tab.cast::<u8>(), 0, (f.nslots as usize) * 8);
+            sift_pg_base::guard::opt_slice_mut(f.tab.cast::<u8>(), (f.nslots as usize) * 8).fill(0);
         }
         f.count = 0;
         f.shard = [SlabTail::default(); SIFT_L0_SHARD_ABS_MAX];

@@ -196,7 +196,8 @@ pub unsafe fn sift_r3_stage_part_get(
             }
             let rb = new_rowbuf(st)?;
             let p = (*parts_slot).add(nparts);
-            ptr::write_bytes(p.cast::<u8>(), 0, core::mem::size_of::<CStagePart>());
+            sift_pg_base::guard::opt_slice_mut(p.cast::<u8>(), core::mem::size_of::<CStagePart>())
+                .fill(0);
             (*p).part_id = part_id;
             (*p).key_lo = key_lo;
             (*p).key_hi = key_hi;

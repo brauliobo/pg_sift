@@ -445,7 +445,7 @@ unsafe fn run_op_inner(v: *mut RunHostCtx, op: c_int, m: *mut CW14VacOp) {
             73 => sift_f2_vac_clear_asked_rel(sift_f2v_rel_id(vr.rel)),
             74 => {
                 let _ = sift_col_open_meta(vr.rel, &mut vr.meta_after);
-                let b1 = core::slice::from_raw_parts(
+                let b1 = sift_pg_base::guard::opt_slice(
                     (&raw const vr.meta_after).cast::<u8>(),
                     size_of::<CSiftColMeta>(),
                 );

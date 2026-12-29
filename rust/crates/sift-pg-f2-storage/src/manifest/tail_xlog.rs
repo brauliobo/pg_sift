@@ -37,7 +37,11 @@ pub unsafe fn sift_part_tail_apply(page: *mut u8, rec: *const CSiftXlPartTailSet
         let pt_ptr: *mut CSiftPartTailPageData = buf.as_mut_ptr().add(SIFT_PAGE_DATA_OFFSET).cast();
         if r.is_new != 0 {
             page_init_part(buf, SiftPageType::PartTail as u16, r.pgen, r.part_id);
-            ptr::write_bytes(pt_ptr, 0, 1);
+            sift_pg_base::guard::opt_slice_mut(
+                pt_ptr.cast::<u8>(),
+                core::mem::size_of::<CSiftPartTailPageData>(),
+            )
+            .fill(0);
             (*pt_ptr).magic = SIFT_PART_TAIL_MAGIC;
             (*pt_ptr).version = SIFT_PART_TAIL_VER;
         }
@@ -73,7 +77,7 @@ pub(crate) unsafe fn sift_rs_part_tail_parse(
                 size_of::<CSiftXlPartTailSet>()
             )));
         }
-        ptr::write_bytes(rec, 0, 1);
+        *rec = sift_pg_base::zero::FromZeros::new_zeroed();
         ptr::copy_nonoverlapping(data, rec.cast::<u8>(), len);
         let r = &*rec;
         if r.tail_seq == 0

@@ -1,7 +1,7 @@
 use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, pg_alloc, pg_free};
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_f2_wire::page::crc32c;
 const SIFT_DEFAULTS_MAGIC: u32 = 1_279_673_427;
@@ -105,7 +105,7 @@ fn find_default(d: &CSchemaDefaults, attnum: i16) -> Option<&CDefaultVal> {
     if d.n <= 0 || d.e.is_null() {
         return None;
     }
-    let arr = unsafe { slice::from_raw_parts(d.e, d.n as usize) };
+    let arr = unsafe { sift_pg_base::guard::opt_slice(d.e, d.n as usize) };
     arr.binary_search_by_key(&attnum, |e| e.attnum)
         .ok()
         .map(|i| &arr[i])
@@ -114,7 +114,7 @@ fn is_dropped(d: &CSchemaDefaults, attnum: i16) -> bool {
     if d.ndropped <= 0 || d.dropped.is_null() {
         return false;
     }
-    let arr = unsafe { slice::from_raw_parts(d.dropped, d.ndropped as usize) };
+    let arr = unsafe { sift_pg_base::guard::opt_slice(d.dropped, d.ndropped as usize) };
     arr.binary_search(&attnum).is_ok()
 }
 pub fn sift_defaults_new() -> *mut CSchemaDefaults {
@@ -293,7 +293,7 @@ pub unsafe fn sift_defaults_encode(
             let drop_off = (hdr_sz + (n as u64) * ent_sz) as usize;
             ptr::copy_nonoverlapping(dr.dropped.cast::<u8>(), buf.add(drop_off), nd * 2);
         }
-        let stamp = crc32c(slice::from_raw_parts(
+        let stamp = crc32c(sift_pg_base::guard::opt_slice(
             buf.add(hdr_sz as usize),
             (total - hdr_sz) as usize,
         ));
@@ -328,7 +328,7 @@ pub unsafe extern "C" fn sift_defaults_decode(
             return SIFT_DEFAULTS_SHORT;
         }
         let (bytes, h) = (
-            slice::from_raw_parts(buf, len as usize),
+            sift_pg_base::guard::opt_slice(buf, len as usize),
             ptr::read_unaligned(buf.cast::<CDefaultsHdr>()),
         );
         if h.magic != SIFT_DEFAULTS_MAGIC {
@@ -508,8 +508,8 @@ fn val_equal(a: &CDefaultVal, b: &CDefaultVal) -> bool {
     if a.slen == 0 {
         return true;
     }
-    let sa = unsafe { slice::from_raw_parts(a.s, a.slen as usize) };
-    let sb = unsafe { slice::from_raw_parts(b.s, b.slen as usize) };
+    let sa = unsafe { sift_pg_base::guard::opt_slice(a.s, a.slen as usize) };
+    let sb = unsafe { sift_pg_base::guard::opt_slice(b.s, b.slen as usize) };
     sa == sb
 }
 pub unsafe fn sift_defaults_check(

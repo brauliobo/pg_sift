@@ -11,7 +11,7 @@ use crate::manifest::col_delta::{
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_f2_wire::page::{BLCKSZ, SIFT_PAGE_DATA_OFFSET};
@@ -53,7 +53,7 @@ fn own_strings(m: &mut CSiftColDeltaPartMap) -> Result<(), SiftError> {
         if m.npatches == 0 {
             return Ok(());
         }
-        let patches = slice::from_raw_parts_mut(m.patch_pool, m.npatches as usize);
+        let patches = sift_pg_base::guard::opt_slice_mut(m.patch_pool, m.npatches as usize);
         let total: usize = patches
             .iter()
             .filter(|p| is_string(p))
@@ -63,7 +63,7 @@ fn own_strings(m: &mut CSiftColDeltaPartMap) -> Result<(), SiftError> {
             return Ok(());
         }
         m.strpool = try_alloc(sift_r3_current_mcxt(), total, false, true)?;
-        let dst_pool = slice::from_raw_parts_mut(m.strpool, total);
+        let dst_pool = sift_pg_base::guard::opt_slice_mut(m.strpool, total);
         let mut at = 0usize;
         for p in patches {
             if !is_string(p) {
@@ -71,7 +71,7 @@ fn own_strings(m: &mut CSiftColDeltaPartMap) -> Result<(), SiftError> {
             }
             let len = p.vlen as usize;
             if len > 0 {
-                let src = slice::from_raw_parts(p.val_bits as usize as *const u8, len);
+                let src = sift_pg_base::guard::opt_slice(p.val_bits as usize as *const u8, len);
                 dst_pool[at..at + len].copy_from_slice(src);
             }
             p.val_bits = dst_pool[at..].as_ptr() as usize as u64;
@@ -84,7 +84,7 @@ fn shrink_pool(m: &mut CSiftColDeltaPartMap) -> Result<(), SiftError> {
     let bytes = (m.npatches as usize) * size_of::<CSiftColDeltaPatch>();
     unsafe {
         m.patch_pool = try_realloc(m.patch_pool.cast(), bytes, true)?.cast();
-        let grans = slice::from_raw_parts_mut(m.grans, m.ndirty_granules as usize);
+        let grans = sift_pg_base::guard::opt_slice_mut(m.grans, m.ndirty_granules as usize);
         let mut at = 0usize;
         for gm in grans {
             gm.patches = m.patch_pool.add(at);
@@ -103,7 +103,7 @@ pub(super) unsafe fn first_not_before(
         if n == 0 || v.is_null() {
             return v;
         }
-        let patches = slice::from_raw_parts(v, n as usize);
+        let patches = sift_pg_base::guard::opt_slice(v, n as usize);
         let idx = patches.partition_point(|p| {
             p.attnum < attnum || (p.attnum == attnum && i32::from(p.row_ordinal) < row)
         });
@@ -295,7 +295,7 @@ unsafe fn map_of(
             let v_slice = if nv == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(v, nv)
+                sift_pg_base::guard::opt_slice(v, nv)
             };
             let nold = top_patches(old, nlayers);
             let mut ngran_max = u32::from(nv > 0);
@@ -397,14 +397,14 @@ unsafe fn lay_over(
             if m.ndirty_granules == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(m.grans, m.ndirty_granules as usize)
+                sift_pg_base::guard::opt_slice(m.grans, m.ndirty_granules as usize)
             },
             if u_ref.ndirty_granules == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(u_ref.grans, u_ref.ndirty_granules as usize)
+                sift_pg_base::guard::opt_slice(u_ref.grans, u_ref.ndirty_granules as usize)
             },
-            slice::from_raw_parts_mut(g, total_cap),
+            sift_pg_base::guard::opt_slice_mut(g, total_cap),
         );
         let (mut i, mut j, mut n) = (0usize, 0usize, 0usize);
         while i < m_grans.len() || j < u_grans.len() {
@@ -439,8 +439,8 @@ unsafe fn lay_over(
         let nwords = (m.ngranules.min(u_ref.ngranules) as usize).div_ceil(64);
         sift_r3_pfree(m.grans);
         if nwords > 0 {
-            let dst_bits = slice::from_raw_parts_mut(m.granule_dirty_bits, nwords);
-            let src_bits = slice::from_raw_parts(u_ref.granule_dirty_bits, nwords);
+            let dst_bits = sift_pg_base::guard::opt_slice_mut(m.granule_dirty_bits, nwords);
+            let src_bits = sift_pg_base::guard::opt_slice(u_ref.granule_dirty_bits, nwords);
             for (d, &s) in dst_bits.iter_mut().zip(src_bits) {
                 *d |= s;
             }
@@ -467,7 +467,7 @@ pub unsafe fn sift_rs_col_delta_part_map_merge(
         let v_slice = if col.n == 0 {
             &mut []
         } else {
-            slice::from_raw_parts_mut(col.v, col.n as usize)
+            sift_pg_base::guard::opt_slice_mut(col.v, col.n as usize)
         };
         let n = latest_only(v_slice);
         let (mut under, mut size, mut taken) = (old, n as u64, 0usize);
@@ -512,7 +512,7 @@ fn part_map_take_inner(
         if col.n == 0 {
             return Ok(ptr::null_mut());
         }
-        let v_slice = slice::from_raw_parts_mut(col.v, col.n as usize);
+        let v_slice = sift_pg_base::guard::opt_slice_mut(col.v, col.n as usize);
         let n = latest_only(v_slice);
         let m = map_of(
             ptr::null(),

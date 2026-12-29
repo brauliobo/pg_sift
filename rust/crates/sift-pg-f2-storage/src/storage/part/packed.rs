@@ -6,7 +6,7 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::common::{corrupt_err, oom_err};
 use crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps;
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_wire::tags::{SIFT_PARTHDR_MAGIC, SIFT_PARTHDR_VERSION_2_3};
 const PACKED_PGLZ: u32 = 0x5047_5A33;
@@ -131,7 +131,7 @@ pub unsafe fn sift_rs_pack_write(
         let mut page = [0u8; 8192];
         sift_f2d_page_init_packed(page.as_mut_ptr());
         let count = n.max(0) as usize;
-        let islice = slice::from_raw_parts(items, count);
+        let islice = sift_pg_base::guard::opt_slice(items, count);
         let data = &mut page[PAGE_DATA_OFF..];
         data[0..4].copy_from_slice(&SIFT_PACKED_MAGIC.to_le_bytes());
         data[4..6].copy_from_slice(&SIFT_PACKED_VERSION.to_le_bytes());

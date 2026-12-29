@@ -317,7 +317,8 @@ fn materialize_soa_gran(
         pg_alloc_cur(total, false)?
     };
     unsafe {
-        ptr::write_bytes(base, 0, SIZEOF_SOA_GRAN);
+        sift_pg_base::guard::opt_slice_mut(base, SIZEOF_SOA_GRAN)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let soa_ptr = base.cast::<SiftPreaggSoaGran>();
         let out_g = &mut *soa_ptr;
         let mut off = align8(SIZEOF_SOA_GRAN as u64) as usize;

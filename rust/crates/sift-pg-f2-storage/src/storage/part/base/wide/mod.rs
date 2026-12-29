@@ -321,7 +321,10 @@ fn wide_read_one(
     }
     let wp = unsafe { &*part_wide(part).cast::<CWidePart>() };
     let end = off + len;
-    unsafe { ptr::write_bytes(dst, 0, len as usize) };
+    unsafe {
+        sift_pg_base::guard::opt_slice_mut(dst, len as usize)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed())
+    };
     for ng in unsafe { sift_pg_base::guard::opt_slice(wp.nongran, wp.n_nongran as usize) } {
         let s_lo = off.max(ng.virt_off);
         let s_hi = end.min(ng.virt_off + ng.len);

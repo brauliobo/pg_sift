@@ -2,7 +2,6 @@ use crate::f2::storage::common::{raw_slice, raw_slice_mut};
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
-use core::slice;
 use sift_abi::HostMemCtx;
 pub use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT};
 use sift_f2_l0::rowbuf::cmp_f8;
@@ -95,12 +94,12 @@ fn cmp_val_ord(rb: &SiftRowBuf, c: usize, r1: usize, r2: usize) -> Ordering {
                 if l1 == 0 || s1.is_null() {
                     &[][..]
                 } else {
-                    slice::from_raw_parts(s1.cast::<u8>(), l1)
+                    sift_pg_base::guard::opt_slice(s1.cast::<u8>(), l1)
                 },
                 if l2 == 0 || s2.is_null() {
                     &[][..]
                 } else {
-                    slice::from_raw_parts(s2.cast::<u8>(), l2)
+                    sift_pg_base::guard::opt_slice(s2.cast::<u8>(), l2)
                 },
             )
         };

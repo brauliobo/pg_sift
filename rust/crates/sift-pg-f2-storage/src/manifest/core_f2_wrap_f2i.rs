@@ -272,8 +272,8 @@ unsafe fn part_dirty_granules_rs(
         let pend_hits = if pend_px.is_null() {
             false
         } else {
-            let tid_min = *pend_px.cast::<u64>();
-            let tid_max = *pend_px.cast::<u64>().add(1);
+            let tid_min = pend_px.cast::<u64>().read_unaligned();
+            let tid_max = pend_px.cast::<u64>().add(1).read_unaligned();
             !sift_part_tid_excludes(&*d, tid_min, tid_max)
         };
         if dr.dv_blk == INVALID_BLOCK_NUMBER && !pend_hits {

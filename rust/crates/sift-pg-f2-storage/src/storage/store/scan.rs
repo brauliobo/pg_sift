@@ -182,8 +182,8 @@ fn store_scan_open_impl(o: *const CSiftStoreScanOpts) -> Result<*mut CSiftStoreS
             for pr in preds {
                 let nl = sift_f2_pred_nleaves(cols_ptr, pr).max(0) as usize;
                 let base = pr.col as usize;
-                ptr::write_bytes((*s).pred_want.add(base), 1, nl);
-                ptr::write_bytes((*s).want.add(base), 1, nl);
+                sift_pg_base::guard::opt_slice_mut((*s).pred_want.add(base), nl).fill(true);
+                sift_pg_base::guard::opt_slice_mut((*s).want.add(base), nl).fill(true);
             }
         }
         store_filter_compile(s)?;
@@ -332,7 +332,7 @@ fn morsel_end(s: &mut CSiftStoreScan) {
             part_close(m.part);
         }
         let _ = super::op_dispatch_scan::release_pending(m.px, s.staged_px.cast_mut());
-        ptr::write_bytes(m as *mut CMorselPart, 0, 1);
+        *(m as *mut CMorselPart) = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 fn drain_run_and_pxs(s: *mut CSiftStoreScan) {

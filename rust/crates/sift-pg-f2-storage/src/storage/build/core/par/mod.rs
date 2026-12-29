@@ -373,8 +373,8 @@ unsafe fn init_shared(
     unsafe {
         let b = CBuildPtr(leader.cast());
         let sh_ptr = ldr.shared.cast::<CF2BuildShared>();
-        ptr::write_bytes(ldr.parts.cast::<u8>(), 0, lay.parts_size);
-        ptr::write_bytes(sh_ptr, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(ldr.parts.cast::<u8>(), lay.parts_size).fill(0);
+        *sh_ptr = sift_pg_base::zero::FromZeros::new_zeroed();
         let sh = &mut *sh_ptr;
         sift_r3_par_common_init(sh.common.as_mut_ptr(), heap, index, concurrent);
         sh.nparticipants = nworkers + 1;
@@ -429,7 +429,8 @@ unsafe fn init_shared(
                 (*b.ranges() as usize) * core::mem::size_of::<CBuildRange>(),
             );
             let rout = range_out_of(sh_ptr);
-            ptr::write_bytes(rout, 0, *b.ranges() as usize);
+            sift_pg_base::guard::opt_slice_mut(rout, *b.ranges() as usize)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             for i in 0..(*b.ranges() as usize) {
                 (*rout.add(i)).parts_ref = INVALID_DSA_POINTER;
                 (*rout.add(i)).dels_ref = INVALID_DSA_POINTER;
@@ -468,3 +469,4 @@ unsafe fn init_shared(
         Ok(sh_ptr)
     }
 }
+sift_pg_base::from_zeros!(CF2BuildShared);

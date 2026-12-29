@@ -1,6 +1,6 @@
 use crate::c::sift_host_alloc;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_cube::SIFT_SCOPE_MEAS_CAP;
 use sift_f2_scope_store::chunk_planes::{ScopePlaneSpan as RsPlaneSpan, spans_valid};
@@ -26,7 +26,7 @@ pub unsafe fn sift_scope_spans_valid(
     if spans.is_null() {
         return false;
     }
-    let c_spans = unsafe { slice::from_raw_parts(spans, n) };
+    let c_spans = unsafe { sift_pg_base::guard::opt_slice(spans, n) };
     let r_spans: Vec<RsPlaneSpan> = c_spans
         .iter()
         .map(|s| RsPlaneSpan {
@@ -246,7 +246,7 @@ pub(crate) unsafe fn sift_scope_router_filter_spans(
             return nspans;
         }
         let words = mask_words(&rr.mask);
-        let sp = slice::from_raw_parts_mut(spans, nspans as usize);
+        let sp = sift_pg_base::guard::opt_slice_mut(spans, nspans as usize);
         let mut n = 0usize;
         for i in 0..sp.len() {
             let [lo, hi] = sp[i];
@@ -291,7 +291,7 @@ pub unsafe fn sift_scope_router_part_granules(
         let out_s = if max == 0 || out.is_null() {
             &mut [][..]
         } else {
-            slice::from_raw_parts_mut(out, max as usize)
+            sift_pg_base::guard::opt_slice_mut(out, max as usize)
         };
         let (mut n, mut cur) = (0usize, 0u32);
         for p in runs {
@@ -681,8 +681,8 @@ pub unsafe extern "C" fn sift_scope_router_intersect(
             return ptr::null();
         }
         let (dst_words, dst_parts) = (
-            slice::from_raw_parts_mut(want_ptr, nwords),
-            slice::from_raw_parts_mut(parts_ptr, nruns),
+            sift_pg_base::guard::opt_slice_mut(want_ptr, nwords),
+            sift_pg_base::guard::opt_slice_mut(parts_ptr, nruns),
         );
         let mut kept = 0u64;
         let _ = intersect_pass(

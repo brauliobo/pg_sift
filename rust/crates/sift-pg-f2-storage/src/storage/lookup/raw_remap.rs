@@ -25,7 +25,7 @@ use crate::host::sift_derived_cache_entity;
 use crate::host::sift_preagg_refresh_stats;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostLookupCache, HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{SIFT_PCUBE_NULL_GROUPS, SIFT_PCUBE_PER_FACT, SIFT_PREAGG_MAX_DIMS};
 use std::collections::HashMap;
@@ -386,7 +386,7 @@ unsafe fn lookup_raw_remap_inner(
                 sift_r3_raw_gran_read_try(src_source.cast(), spa, k as c_int, g, &mut gran)?;
                 let nbytes = (gran.ncells as usize) * csize;
                 if nbytes > 0 && !gran.cells.is_null() {
-                    let cs = slice::from_raw_parts(gran.cells.cast::<u8>(), nbytes);
+                    let cs = sift_pg_base::guard::opt_slice(gran.cells.cast::<u8>(), nbytes);
                     out_cells[k] = cs.to_vec();
                 }
                 if !gran.cells.is_null() {
@@ -438,7 +438,7 @@ unsafe fn lookup_raw_remap_inner(
                     break;
                 }
                 let vec = if rbuf.len > 0 && !rbuf.data.is_null() {
-                    { slice::from_raw_parts(rbuf.data, rbuf.len as usize) }.to_vec()
+                    { sift_pg_base::guard::opt_slice(rbuf.data, rbuf.len as usize) }.to_vec()
                 } else {
                     Vec::new()
                 };

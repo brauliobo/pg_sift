@@ -23,7 +23,7 @@ use crate::f2::storage::tier::upload::{
 };
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::wire::{SIFT_REMOTE_V2_ROOT_MAX, SIFT_TIER_MAX_RUN_BYTES, SIFT_TIER_OBJ_V2};
 use sift_host::SiftError;
@@ -271,8 +271,10 @@ fn verify_run_ranges(
                 break;
             }
             let g = *ranges.add(i as usize);
-            let slice_b =
-                slice::from_raw_parts(whole_ptr.add((g.off - start) as usize), g.len as usize);
+            let slice_b = sift_pg_base::guard::opt_slice(
+                whole_ptr.add((g.off - start) as usize),
+                g.len as usize,
+            );
             if crc32c_extend(0, slice_b) != g.crc32c {
                 let ks = cstr_str(r.key.as_ptr());
                 rc = write_tier_err(
@@ -327,7 +329,7 @@ fn v2_find_leaf(
         let (mut ents, mut nents) = (r.root_entries as *const CRemoteIdxEntry, r.root_nentries);
         let mut owned: *mut CRemoteIdxEntry = ptr::null_mut();
         for lvl in (1..=r.index_levels).rev() {
-            let es = slice::from_raw_parts(ents, nents as usize);
+            let es = sift_pg_base::guard::opt_slice(ents, nents as usize);
             let idx = es.partition_point(|e| e.last_end <= off);
             if idx >= es.len() || es[idx].first_off > off {
                 sift_pg_base::guard::free_opt(owned);

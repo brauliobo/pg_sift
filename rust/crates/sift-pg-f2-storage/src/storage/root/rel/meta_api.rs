@@ -254,7 +254,7 @@ unsafe extern "C" fn edit_copy_trig_cb(
     check_only: bool,
 ) -> bool {
     if !check_only {
-        unsafe { (*m).next_vblock = u64::from(*arg.cast::<u32>()) };
+        unsafe { (*m).next_vblock = u64::from(arg.cast::<u32>().read_unaligned()) };
     }
     true
 }
@@ -368,12 +368,12 @@ pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionE
         let new_base_end = if n < 0 {
             m.inline_off = 0;
             m.inline_len = 0;
-            ptr::write_bytes(
+            sift_pg_base::guard::opt_slice_mut(
                 h.cast::<u8>(),
-                0,
                 size_of::<SiftMetaInlineHeader>()
                     + SIFT_META_INLINE_MAX_PARTS * size_of::<CSiftPartitionEntry>(),
-            );
+            )
+            .fill(0);
             msz
         } else {
             let nu = n as usize;
@@ -399,11 +399,11 @@ pub unsafe fn sift_col_meta_set_inline(p0: *mut u8, ents: *const CSiftPartitionE
                 );
             }
             if nu < SIFT_META_INLINE_MAX_PARTS {
-                ptr::write_bytes(
+                sift_pg_base::guard::opt_slice_mut(
                     dst_ents.add(nu * size_of::<CSiftPartitionEntry>()),
-                    0,
                     (SIFT_META_INLINE_MAX_PARTS - nu) * size_of::<CSiftPartitionEntry>(),
-                );
+                )
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             }
             m.inline_off = msz as u16;
             m.inline_len =

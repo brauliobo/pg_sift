@@ -57,7 +57,7 @@ pub unsafe extern "C" fn sift_vm_dirty_capture(
     unsafe {
         let (mut nblocks, mut nvm) = (0u32, 0u32);
         if heap.is_null() || !sift_f2v_vm_bounds(heap, &mut nblocks, &mut nvm) || nvm == 0 {
-            ptr::write_bytes(ds.cast::<u8>(), 0, 32);
+            sift_pg_base::guard::opt_slice_mut(ds.cast::<u8>(), 32).fill(0);
             *ds.cast::<u8>().add(24) = 1; // all_dirty = true (offset 24 in SiftVmDirtySet)
             return 0;
         }
@@ -320,7 +320,8 @@ pub unsafe fn sift_maint_index_window(
             return false;
         }
         ptr::copy_nonoverlapping(entries, (*window).entries.as_mut_ptr(), width);
-        ptr::write_bytes((*window).written.as_mut_ptr(), 0, width);
+        sift_pg_base::guard::opt_slice_mut((*window).written.as_mut_ptr(), width)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         sift_maint_window(rel, window)
     }
 }

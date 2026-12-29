@@ -7,7 +7,7 @@ use crate::f2::storage::abi::structs::{CSiftColIn, CSiftColSchema, CSiftRows};
 use crate::f2::storage::common::{corrupt_err, oom_err};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_IN, SIFT_COLD_ASTEXT, SIFT_COLS_INT, SIFT_COLS_STR,
     SIFT_COLT_TEXT, SIFT_COLT_UUID,
@@ -99,7 +99,10 @@ fn point_eligible(rows: &CSiftRows, col: usize) -> bool {
             return false;
         }
         if !c.tag.is_null() {
-            if slice::from_raw_parts(c.tag, nrows).iter().any(|&t| t != 0) {
+            if sift_pg_base::guard::opt_slice(c.tag, nrows)
+                .iter()
+                .any(|&t| t != 0)
+            {
                 return false;
             }
         }
@@ -122,7 +125,7 @@ unsafe fn row_hash(rows: &CSiftRows, k: &PointKey, row: usize) -> Option<u64> {
                 let bytes = if len == 0 || ptr.is_null() {
                     &[]
                 } else {
-                    slice::from_raw_parts(ptr, len)
+                    sift_pg_base::guard::opt_slice(ptr, len)
                 };
                 point_hash_bytes(bytes)
             };
@@ -211,22 +214,23 @@ pub unsafe fn sift_rs_point_col_put(
         let hslice = if n_us == 0 {
             &[]
         } else {
-            slice::from_raw_parts(hashes, n_us)
+            sift_pg_base::guard::opt_slice(hashes, n_us)
         };
         let rslice = if n_us == 0 {
             &[]
         } else {
-            slice::from_raw_parts(refs, n_us)
+            sift_pg_base::guard::opt_slice(refs, n_us)
         };
         let (start, out_ref, _b_h, unique) =
             sift_f2_part::point_dir::scatter_point_buckets(hslice, rslice, log2_buckets);
         pad8_strinfo(out)?;
         let off_buckets = sift_f2d_strinfo_len(out.cast()) as u32;
-        let sbytes = slice::from_raw_parts(start.as_ptr().cast::<u8>(), start.len() * 4);
+        let sbytes = sift_pg_base::guard::opt_slice(start.as_ptr().cast::<u8>(), start.len() * 4);
         append_bytes_strinfo(out, sbytes)?;
         pad8_strinfo(out)?;
         let off_entries = sift_f2d_strinfo_len(out.cast()) as u32;
-        let rbytes = slice::from_raw_parts(out_ref.as_ptr().cast::<u8>(), out_ref.len() * 4);
+        let rbytes =
+            sift_pg_base::guard::opt_slice(out_ref.as_ptr().cast::<u8>(), out_ref.len() * 4);
         append_bytes_strinfo(out, rbytes)?;
         let cr = &mut *col;
         cr.off_buckets = off_buckets;

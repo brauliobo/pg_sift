@@ -160,7 +160,7 @@ pub unsafe fn sift_col_delta_page_append(page: *mut u8, b: *const CSiftColDeltaB
         let payload = if batch.nbytes == 0 {
             &[]
         } else {
-            core::slice::from_raw_parts(batch.bytes, batch.nbytes as usize)
+            sift_pg_base::guard::opt_slice(batch.bytes, batch.nbytes as usize)
         };
         (buf, batch, payload)
     };
@@ -279,7 +279,7 @@ pub(crate) unsafe fn sift_col_delta_batch_pages(batch: &CSiftColDeltaBatch) -> u
         if batch.nbytes == 0 {
             return 0;
         }
-        core::slice::from_raw_parts(batch.bytes, batch.nbytes as usize)
+        sift_pg_base::guard::opt_slice(batch.bytes, batch.nbytes as usize)
     };
     let mut pages = 0u32;
     let mut room = 0u32;

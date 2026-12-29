@@ -413,7 +413,7 @@ fn plan_needs_hydration(
 ) -> Result<bool, SiftError> {
     unsafe {
         let slice = if pv.nparts > 0 && !pv.parts.is_null() {
-            core::slice::from_raw_parts(pv.parts, pv.nparts as usize)
+            sift_pg_base::guard::opt_slice(pv.parts, pv.nparts as usize)
         } else {
             &[]
         };
@@ -442,12 +442,12 @@ fn snapshot_entries_match(
         return Ok(true);
     }
     let plan_slice = if pv.nparts > 0 && !pv.parts.is_null() {
-        unsafe { core::slice::from_raw_parts(pv.parts, pv.nparts as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(pv.parts, pv.nparts as usize) }
     } else {
         &[]
     };
     if !inl.is_null() {
-        let cur = unsafe { core::slice::from_raw_parts(inl, ninl as usize) };
+        let cur = unsafe { sift_pg_base::guard::opt_slice(inl, ninl as usize) };
         let m = snapshot_entries_match_slice(plan_slice, cur);
         unsafe { free_opt(inl) };
         Ok(m)
@@ -636,7 +636,7 @@ pub unsafe extern "C" fn sift_plan_tail_stats(
         let pv = plan_view(unsafe { *plan_p });
         let n = pv.nparts.max(0) as usize;
         let parts_s = if n > 0 {
-            unsafe { core::slice::from_raw_parts(pv.parts, n) }
+            unsafe { sift_pg_base::guard::opt_slice(pv.parts, n) }
         } else {
             &[]
         };

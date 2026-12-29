@@ -2,7 +2,7 @@ use crate::c::sift_host_free;
 use crate::f2::storage::common::{host_alloc_raw, host_grow_copy};
 use core::cmp::Ordering;
 use core::ffi::c_char;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_f2_part::rdep::{
     RdepDirHdr, RdepEntry, SIFT_RDEP_ENC_BITMAP, SIFT_RDEP_ENC_DELTA, SIFT_RDEP_ENC_RUNS,
@@ -69,7 +69,7 @@ unsafe fn opt_c_bytes<'a>(p: *const c_char, len: u32) -> Option<&'a [u8]> {
     if p.is_null() {
         None
     } else {
-        Some(unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) })
+        Some(unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) })
     }
 }
 #[derive(Debug)]
@@ -405,7 +405,7 @@ pub unsafe fn sift_rdep_builder_finish(
         }
         let keys_slice: &[u8] =
             crate::guard::opt_slice(builder.keys.cast::<u8>(), builder.keys_len as usize);
-        let recs = slice::from_raw_parts_mut(builder.recs, builder.nrecs as usize);
+        let recs = sift_pg_base::guard::opt_slice_mut(builder.recs, builder.nrecs as usize);
         if recs.len() > 1 {
             sift_host::sort::sort_unstable_by(&mut recs[..], &mut |x, y| {
                 let kx =
@@ -485,7 +485,7 @@ pub unsafe fn sift_rdep_builder_finish(
         if out_ptr.is_null() {
             return ptr::null_mut();
         }
-        let out = slice::from_raw_parts_mut(out_ptr.cast::<u8>(), total as usize);
+        let out = sift_pg_base::guard::opt_slice_mut(out_ptr.cast::<u8>(), total as usize);
         let hdr = RdepDirHdr {
             magic: SIFT_RDEP_MAGIC,
             version: SIFT_RDEP_VERSION,

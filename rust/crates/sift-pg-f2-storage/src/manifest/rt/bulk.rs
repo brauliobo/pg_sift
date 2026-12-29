@@ -109,7 +109,7 @@ pub unsafe fn bulk_extend_inner(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_bulk_begin(w: *mut CSiftPartBulkWriter, rel: *mut HostRel) {
     unsafe {
-        ptr::write_bytes(w, 0, 1);
+        *w = sift_pg_base::zero::FromZeros::new_zeroed();
         (*w).rel = rel;
         (*w).limit = sift_f2r_pg_bulk_limit();
     }
@@ -161,7 +161,8 @@ pub unsafe fn bulk_page_inner(
         let idx = bw.n as usize;
         bw.buf[idx] = b.into_raw();
         let slot = bw.page.add(idx * BLCKSZ);
-        ptr::write_bytes(slot, 0, BLCKSZ);
+        sift_pg_base::guard::opt_slice_mut(slot, BLCKSZ)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         bw.n += 1;
         Ok(slot)
     }
@@ -393,7 +394,8 @@ pub unsafe extern "C" fn sift_bulk_run_page(run: *mut CSiftBulkRun) -> *mut u8 {
 pub unsafe fn bulk_run_page_inner(run: *mut CSiftBulkRun) -> Result<*mut u8, SiftError> {
     unsafe {
         let p = (sift_f2r_pg_smgr_bulk_get_buf_try((*run).state.cast()))?;
-        ptr::write_bytes(p, 0, BLCKSZ);
+        sift_pg_base::guard::opt_slice_mut(p, BLCKSZ)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         Ok(p)
     }
 }
@@ -601,3 +603,4 @@ pub(crate) unsafe fn chain_read_inner(
 pub unsafe fn sift_f2_chain_read(rel: *mut HostRel, head: u32, s: *const CSiftChainReadSpec) {
     pg_call_res(rel, || unsafe { chain_read_inner(rel, head, &*s) });
 }
+sift_pg_base::from_zeros!(CSiftPartBulkWriter);

@@ -36,7 +36,7 @@ use crate::f2::storage::test_sql::host::{
 use crate::f2::storage::test_sql::requests;
 use crate::host::{SiftPreaggDecl, sift_part_lock_mode_held};
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
@@ -265,7 +265,7 @@ pub fn read_parts_vec(
     unsafe {
         let (ptr, np) = { mf_read_parts(rel, entry) }?;
         let out = if np > 0 && !ptr.is_null() {
-            { slice::from_raw_parts(ptr.cast::<CSiftPartDesc>(), np as usize) }.to_vec()
+            { sift_pg_base::guard::opt_slice(ptr.cast::<CSiftPartDesc>(), np as usize) }.to_vec()
         } else {
             Vec::new()
         };
@@ -281,7 +281,7 @@ pub fn read_all_partitions(
     unsafe {
         let mr = { mf_read_range(rel, ptr::null(), ptr::null()) }?;
         let entries = if mr.n > 0 && !mr.entries.is_null() {
-            { slice::from_raw_parts(mr.entries, mr.n as usize) }.to_vec()
+            { sift_pg_base::guard::opt_slice(mr.entries, mr.n as usize) }.to_vec()
         } else {
             Vec::new()
         };
@@ -351,7 +351,7 @@ pub fn part_section_rs(part: *const CSiftPart, tag: u16) -> Option<CSecDirEntry>
         if nsec == 0 || secdir.is_null() {
             return None;
         }
-        let secs = slice::from_raw_parts(secdir, nsec);
+        let secs = sift_pg_base::guard::opt_slice(secdir, nsec);
         secs.iter().copied().find(|s| s.tag == tag)
     }
 }
@@ -480,7 +480,7 @@ pub fn part_blocks_rs(part: *const CSiftPart) -> Result<Vec<CExtent>, SiftError>
         };
         check_st(st, &eb)?;
         let out = if n > 0 && !ptr_out.is_null() {
-            { slice::from_raw_parts(ptr_out, n as usize) }.to_vec()
+            { sift_pg_base::guard::opt_slice(ptr_out, n as usize) }.to_vec()
         } else {
             Vec::new()
         };
@@ -559,7 +559,7 @@ pub fn dir_rows_vec(rel: *mut HostRel, part: *const CSiftPart) -> Result<Vec<u16
         if ng == 0 || dir.is_null() {
             return Ok(vec![0u16]);
         }
-        let ds = slice::from_raw_parts(dir, ng);
+        let ds = sift_pg_base::guard::opt_slice(dir, ng);
         Ok(ds.iter().map(|g| g.nrows).collect())
     }
 }
@@ -740,7 +740,7 @@ pub fn pending_dead_vec_rs(
         sift_rs_f2_pending_dead(rel, (&raw const *e).cast(), snap, &mut npend, &mut pend_ptr)
     }?;
     if npend > 0 && !pend_ptr.is_null() {
-        Ok(unsafe { slice::from_raw_parts(pend_ptr, npend as usize) }.to_vec())
+        Ok(unsafe { sift_pg_base::guard::opt_slice(pend_ptr, npend as usize) }.to_vec())
     } else {
         Ok(Vec::new())
     }

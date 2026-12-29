@@ -98,8 +98,8 @@ unsafe fn gran_index(pin: *mut CSiftF2PartPin) -> Result<*const CGranIntervalIdx
             sift_f2s3_tail_mcxt_alloc_in_try(cx.cast(), sz, zero, dst)?;
         }
         let gd = opt_slice(gdir.cast::<GranuleDescC>(), ng as usize);
-        let slots = core::slice::from_raw_parts_mut(sl_p.cast::<GranSlotC>(), ng as usize);
-        let tree = core::slice::from_raw_parts_mut(mx_p.cast::<u64>(), (leaves as usize) * 2);
+        let slots = sift_pg_base::guard::opt_slice_mut(sl_p.cast::<GranSlotC>(), ng as usize);
+        let tree = sift_pg_base::guard::opt_slice_mut(mx_p.cast::<u64>(), (leaves as usize) * 2);
         build_gran_interval_from_gdir(gd, slots, tree, leaves);
         let ix = ix_p.cast::<CGranIntervalIdx>();
         {

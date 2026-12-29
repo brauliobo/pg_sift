@@ -60,7 +60,7 @@ use crate::shred::{sift_like_dict, sift_like_needle_borrow};
 use crate::sketches::sift_bits_scatter_valid;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use eval::*;
 pub(crate) use fsst::*;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -207,7 +207,7 @@ pub(crate) fn dict_pred_prepare_impl(
                         let pfx = if v.len == 0 || vs.is_null() {
                             &[]
                         } else {
-                            slice::from_raw_parts(vs.cast::<u8>(), v.len as usize)
+                            sift_pg_base::guard::opt_slice(vs.cast::<u8>(), v.len as usize)
                         };
                         let from = dict_lower(bytes, off, n, vs, v.len);
                         let mut to = from;
@@ -378,7 +378,11 @@ pub(crate) fn cfilt_compile_impl(
     p: &CColPred,
 ) -> Result<bool, SiftError> {
     unsafe {
-        ptr::write_bytes(cp as *mut CCfiltPred, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(
+            (cp as *mut CCfiltPred).cast::<u8>(),
+            core::mem::size_of::<CCfiltPred>(),
+        )
+        .fill(0);
         cp.def = def as *const CR3ColDef;
         cp.pred = p as *const CColPred;
         if def.parent >= 0 || def.lane > 0 {
@@ -516,7 +520,8 @@ fn cascade_set(
         let set = t.set.add(lo as usize);
         let nset = lo2 - lo;
         if nset == 0 {
-            ptr::write_bytes(dense, 0, SIFT_CFILT_DENSE_WORDS);
+            sift_pg_base::guard::opt_slice_mut(dense, SIFT_CFILT_DENSE_WORDS)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             return Ok(());
         }
         if nset == 1 {
@@ -543,7 +548,8 @@ fn cascade_set(
         crate::f2::storage::abi::granule_gp::sift_r3_cf_cc_note(tag, handled);
         if handled {
             let nw = (nn as usize).div_ceil(64);
-            ptr::write_bytes(dense.add(nw), 0, SIFT_CFILT_DENSE_WORDS - nw);
+            sift_pg_base::guard::opt_slice_mut(dense.add(nw), SIFT_CFILT_DENSE_WORDS - nw)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             return Ok(());
         }
         let keys = scope_alloc_t::<i64>(nn as usize + COLUMN_PADDING_BYTES / 8, false)?;
@@ -553,7 +559,8 @@ fn cascade_set(
             scope_free(keys);
             return Err(e);
         }
-        ptr::write_bytes(dense, 0, SIFT_CFILT_DENSE_WORDS);
+        sift_pg_base::guard::opt_slice_mut(dense, SIFT_CFILT_DENSE_WORDS)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         sift_cf_set_i64_keys(keys, nn, opt_slice(set, nset as usize), nset, live, dense);
         scope_free(keys);
         Ok(())
@@ -573,8 +580,8 @@ fn cascade_filter_chunk(
         }
         let total_w = ((n as usize).div_ceil(512)) * 8;
         let used_w = (n as usize).div_ceil(64);
-        let out = slice::from_raw_parts_mut(dense, total_w);
-        let live_s = (!live.is_null()).then(|| slice::from_raw_parts(live, used_w));
+        let out = sift_pg_base::guard::opt_slice_mut(dense, total_w);
+        let live_s = (!live.is_null()).then(|| sift_pg_base::guard::opt_slice(live, used_w));
         chunk.filter_live(lo, hi, live_s, &mut out[..used_w])?;
         if used_w < total_w {
             out[used_w..].fill(0);
@@ -605,7 +612,10 @@ fn cascade_test_stack(
         FILTER_SET | FILTER_NOT_SET => {
             let nset = t.nset as usize;
             if nset == 0 {
-                unsafe { ptr::write_bytes(dense, 0, SIFT_CFILT_DENSE_WORDS) };
+                unsafe {
+                    sift_pg_base::guard::opt_slice_mut(dense, SIFT_CFILT_DENSE_WORDS)
+                        .fill(sift_pg_base::zero::FromZeros::new_zeroed())
+                };
             } else {
                 let sv = unsafe { *t.set };
                 cascade_filter_chunk(chunk, sv, sv, live, dense)?;
@@ -686,7 +696,8 @@ fn float_dense(
         let nn = c.nnonnull as u32;
         let alp_rd = c.enc == SIFT_CENC_ALP_RD;
         let mut rd = CAlpRd::default();
-        ptr::write_bytes(dense, 0, (nn as usize).div_ceil(64));
+        sift_pg_base::guard::opt_slice_mut(dense, (nn as usize).div_ceil(64))
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         if alp_rd {
             sift_rs_alp_rd_open(c.body.cast::<u8>(), c.body_len, nn, (&raw mut rd).cast())?;
         }

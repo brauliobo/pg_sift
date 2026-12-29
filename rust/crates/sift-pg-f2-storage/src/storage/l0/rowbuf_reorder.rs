@@ -3,7 +3,6 @@ use crate::f2::storage::common::{host_alloc_raw, raw_slice, raw_slice_mut};
 use crate::f2::storage::l0::rowbuf_sort::{SIFT_CELL_F8, SIFT_CELL_INT, SiftRowBuf};
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
-use core::slice;
 use sift_f2_l0::rowbuf_algo::{
     apply_perm_copy, gather_elem_spans, plan_and_rewrite_estart, trailing_sub_run_start,
 };
@@ -281,7 +280,7 @@ pub unsafe fn sift_rowbuf_permute(rb: *mut SiftRowBuf, perm: *const c_int) {
         let n = buf.n.max(0) as usize;
         let cap = buf.max.max(1) as usize;
         let cx = buf.cx;
-        let perm_slice = slice::from_raw_parts(perm, n);
+        let perm_slice = sift_pg_base::guard::opt_slice(perm, n);
         if !buf.estart.is_null() {
             reorder_elements(buf, perm_slice);
         }

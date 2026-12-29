@@ -4,7 +4,7 @@ use crate::f2::storage::common::{collect_c_blobs, host_palloc_copy};
 use crate::f2::storage::common::{host_palloc, host_pfree, host_repalloc};
 use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_tuple};
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 #[cfg(feature = "host-pg")]
 use sift_f2_wire::key_marks::builder::concat_key_marks;
 use sift_f2_wire::key_marks::builder::{
@@ -279,7 +279,7 @@ pub unsafe extern "C" fn sift_key_marks_aux_bytes(buf: *const u8, len: u64) -> u
     if buf.is_null() || (len as usize) < SiftKeyMarksHdr::WIRE_SIZE {
         return len;
     }
-    let bytes = unsafe { slice::from_raw_parts(buf.cast::<u8>(), len as usize) };
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(buf.cast::<u8>(), len as usize) };
     key_marks_aux_bytes(bytes)
 }
 #[unsafe(no_mangle)]
@@ -399,7 +399,7 @@ pub unsafe fn sift_key_marks_open(
             return c"the key marks are of another key than the index's".as_ptr();
         }
         let (bytes, sp) = (
-            slice::from_raw_parts(blob.cast::<u8>(), len as usize),
+            sift_pg_base::guard::opt_slice(blob.cast::<u8>(), len as usize),
             &*spec,
         );
         match KeyMarks::open(bytes, sp, ngranules) {
@@ -464,9 +464,9 @@ pub(crate) unsafe fn sift_key_marks_check(km: *const SiftKeyMarksC) -> *const c_
         let kb = usize::from(k.key_bytes);
         let stride = kb * if k.has_hi { 2 } else { 1 };
         for g in 0..k.ngranules {
-            let lo = slice::from_raw_parts(k.base.add((g as usize) * stride), kb);
+            let lo = sift_pg_base::guard::opt_slice(k.base.add((g as usize) * stride), kb);
             let hi = if k.has_hi {
-                Some(slice::from_raw_parts(
+                Some(sift_pg_base::guard::opt_slice(
                     k.base.add((g as usize) * stride + kb),
                     kb,
                 ))
@@ -479,7 +479,8 @@ pub(crate) unsafe fn sift_key_marks_check(km: *const SiftKeyMarksC) -> *const c_
                 return c"a granule's first key is above its last".as_ptr();
             }
             if g + 1 < k.ngranules {
-                let next_lo = slice::from_raw_parts(k.base.add(((g + 1) as usize) * stride), kb);
+                let next_lo =
+                    sift_pg_base::guard::opt_slice(k.base.add(((g + 1) as usize) * stride), kb);
                 let top = hi.unwrap_or(lo);
                 if top > next_lo {
                     return c"a granule's last key is above the next one's first".as_ptr();
@@ -491,8 +492,8 @@ pub(crate) unsafe fn sift_key_marks_check(km: *const SiftKeyMarksC) -> *const c_
                 for f in 0..nf {
                     let off = ((s0 + f) as usize) * (k.sub_stride as usize);
                     let (slo, shi) = (
-                        slice::from_raw_parts(k.sub_base.add(off), kb),
-                        slice::from_raw_parts(k.sub_base.add(off + kb), kb),
+                        sift_pg_base::guard::opt_slice(k.sub_base.add(off), kb),
+                        sift_pg_base::guard::opt_slice(k.sub_base.add(off + kb), kb),
                     );
                     if slo > shi {
                         return c"a sub-granule's first key is above its last".as_ptr();
@@ -510,7 +511,7 @@ pub(crate) unsafe fn sift_key_marks_check(km: *const SiftKeyMarksC) -> *const c_
                     }
                     if f + 1 < nf {
                         let next_off = ((s0 + f + 1) as usize) * (k.sub_stride as usize);
-                        let next_slo = slice::from_raw_parts(k.sub_base.add(next_off), kb);
+                        let next_slo = sift_pg_base::guard::opt_slice(k.sub_base.add(next_off), kb);
                         if shi > next_slo {
                             return c"a sub-granule's last key is above the next sub-granule's first"
                             .as_ptr();

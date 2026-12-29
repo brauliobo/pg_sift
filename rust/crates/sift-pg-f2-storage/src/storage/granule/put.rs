@@ -14,7 +14,7 @@ use crate::f2::storage::abi::granule::{
 };
 use crate::f2::storage::common::{invalid_err, limit_err};
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
 use sift_pg_base::host_result;
@@ -82,7 +82,7 @@ fn chunk_mark_elems(ref_: &mut CChunkRef, col: &CColIn) {
     }
 }
 fn fill_desc(in_: &CGranuleIn, start: u64, len: u32, crc: u32, nulls: bool) -> CGranuleDesc {
-    let tids = unsafe { slice::from_raw_parts(in_.tid, in_.nrows as usize) };
+    let tids = unsafe { sift_pg_base::guard::opt_slice(in_.tid, in_.nrows as usize) };
     let (tmin, tmax) = tids[1..]
         .iter()
         .fold((tids[0], tids[0]), |(lo, hi), &t| (lo.min(t), hi.max(t)));
@@ -427,8 +427,8 @@ pub unsafe fn sift_rs_range_zone_build(
             }
             let nc = ncols as usize;
             let (cslice, tslice) = (
-                slice::from_raw_parts(cols, nc),
-                slice::from_raw_parts(types, nc),
+                sift_pg_base::guard::opt_slice(cols, nc),
+                sift_pg_base::guard::opt_slice(types, nc),
             );
             for c in 0..nc {
                 if tslice[c] != 0 {
@@ -488,7 +488,7 @@ pub unsafe fn sift_rs_range_zone_join(
         if n <= 0 || src.is_null() {
             return Ok(());
         }
-        let rzs = slice::from_raw_parts(src, n as usize);
+        let rzs = sift_pg_base::guard::opt_slice(src, n as usize);
         for &rz in rzs {
             let mut shifted = rz;
             shifted.granule += goff;

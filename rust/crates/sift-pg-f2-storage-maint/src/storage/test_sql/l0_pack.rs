@@ -25,7 +25,7 @@ use crate::f2::storage::test_sql::host::{
 use crate::f2::storage::test_sql::requests;
 use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
@@ -476,7 +476,7 @@ pub fn sql_pack_pending(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     check_st(st, &eb)?;
     let mut count = 0i32;
     if queue.n > 0 && !queue.v.is_null() {
-        let qs = unsafe { slice::from_raw_parts(queue.v, queue.n) };
+        let qs = unsafe { sift_pg_base::guard::opt_slice(queue.v, queue.n) };
         for ex in qs {
             if blk >= ex.start && blk - ex.start < ex.nblocks {
                 count += 1;

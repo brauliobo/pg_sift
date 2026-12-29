@@ -28,7 +28,7 @@ use crate::host::{
 };
 use core::ffi::{c_char, c_int};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, PG_MAX_ALLOC_SIZE};
 use sift_abi::{HostRel, SiftErrBuf};
@@ -203,7 +203,7 @@ fn row_pack_case(rel: *mut HostRel, mode: i32, check: bool) -> Result<(), SiftEr
             let mut schema = [0u16; 8];
             schema[0] = 1;
             schema[1] = 1;
-            let sb = slice::from_raw_parts(schema.as_ptr().cast::<u8>(), 16);
+            let sb = sift_pg_base::guard::opt_slice(schema.as_ptr().cast::<u8>(), 16);
             let secs = [make_sec(SEC_SCHEMA, sb), make_sec(SEC_ROW_PACK, &s)];
             let (d, _) = write_part_desc(rel, 1, 0, 1, &secs)?;
             commit_add_part(rel, &d)?;
@@ -631,7 +631,7 @@ pub fn sql_dec_section(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         let mut schema = [0u16; 8];
         schema[0] = 2;
         schema[1] = 1;
-        let sb = slice::from_raw_parts(schema.as_ptr().cast::<u8>(), 16);
+        let sb = sift_pg_base::guard::opt_slice(schema.as_ptr().cast::<u8>(), 16);
         let mut pt = Vec::new();
         let phdr = PointHdr {
             magic: F2T_POINT_MAGIC,
@@ -661,7 +661,7 @@ pub fn sql_dec_section(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         push_pod(&mut pt, &buckets);
         push_pod(&mut pt, &entry);
         let preagg = [if mode == 3 { 7u32 } else { 0u32 }, 0u32];
-        let preagg_b = slice::from_raw_parts(preagg.as_ptr().cast::<u8>(), 8);
+        let preagg_b = sift_pg_base::guard::opt_slice(preagg.as_ptr().cast::<u8>(), 8);
         let sec1 = if mode < 2 {
             make_sec(SEC_POINT, &pt)
         } else {

@@ -8,8 +8,8 @@ use crate::f2::storage::tier::core::{
 use crate::f2::storage::tier::s3_open::sift_tier_s3_open;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
+use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_tier::store::{TierScheme, parse_uri};
 use sift_f2_tier::wire::key_ok;
@@ -427,7 +427,7 @@ pub(crate) unsafe extern "C" fn sift_r3_file_get(
         if len == 0 {
             return SIFT_TIER_OK;
         }
-        let buf = slice::from_raw_parts_mut(dst.cast::<u8>(), len as usize);
+        let buf = sift_pg_base::guard::opt_slice_mut(dst.cast::<u8>(), len as usize);
         read_exact_at(&f, key_s, off, buf, err)
     }
 }
@@ -553,7 +553,7 @@ pub(crate) unsafe extern "C" fn sift_r3_file_get_batch(
             return SIFT_TIER_OK;
         }
         let dir = file_be_dir(be);
-        let items = slice::from_raw_parts(gets, n as usize);
+        let items = sift_pg_base::guard::opt_slice(gets, n as usize);
         let mut cur_key = String::new();
         let mut cur_file: Option<File> = None;
         for g in items {
@@ -586,7 +586,7 @@ pub(crate) unsafe extern "C" fn sift_r3_file_get_batch(
                 continue;
             }
             if let Some(ref f) = cur_file {
-                let buf = slice::from_raw_parts_mut(g.dst.cast::<u8>(), g.len as usize);
+                let buf = sift_pg_base::guard::opt_slice_mut(g.dst.cast::<u8>(), g.len as usize);
                 let st = read_exact_at(f, key_s, g.off, buf, err);
                 if st != SIFT_TIER_OK {
                     return st;

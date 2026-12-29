@@ -10,7 +10,7 @@ use crate::f2::storage::test_sql::host::{
     err_null,
 };
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_pg_base::pg::frame::global as pg_global;
 /* ---- C-ABI exports declared in src/col/f2/journal.h ---- */
@@ -145,7 +145,7 @@ pub unsafe extern "C" fn f2t_find_gen(
         pg_global::call_out(ptr::null_mut(), |out, eb| {
             crate::guard::run_ffi(eb, || {
                 if n > 0 && !parts.is_null() {
-                    let s = slice::from_raw_parts(parts, n as usize);
+                    let s = sift_pg_base::guard::opt_slice(parts, n as usize);
                     for (idx, p) in s.iter().enumerate() {
                         if p.part_gen == pgen {
                             *out = parts.add(idx);

@@ -7,11 +7,11 @@ use crate::f2::storage::tier::fc_shm::{
 use crate::f2::storage::tier::nvmeseg::CFcLoc;
 use crate::f2::storage::tier::vac::sift_rs_fc_key_route;
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::MaybeUninit;
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
 use sift_f2_tier::fc_shm::FC_DIR_COUNT;
 use sift_pg_base::pg::frame::global as pg_global;
+use sift_pg_base::zero::FromZeros;
 const FC_SHARDS: usize = 32;
 const FC_SLOTS_PER_SHARD: u32 = 256;
 #[repr(C)]
@@ -25,6 +25,7 @@ struct CFcShmView {
     shard_bytes: [*mut u64; FC_SHARDS],
     shard_slots: [*mut CFcSlot; FC_SHARDS],
 }
+sift_pg_base::from_zeros!(CFcShmView);
 use crate::host::sift_fc_shm_host_get;
 use crate::pg::externs::sift_fc_host_my_pid;
 #[inline]
@@ -36,10 +37,10 @@ unsafe fn sift_shm_host_lwlock_rel(lock: *mut sift_abi::handles::LWLock) {
     unsafe { crate::pg::externs::sift_shm_host_lwlock_rel(lock) };
 }
 fn get_shm_view() -> Option<CFcShmView> {
-    let mut v = MaybeUninit::<CFcShmView>::uninit();
+    let mut v = CFcShmView::new_zeroed();
     unsafe {
-        if sift_fc_shm_host_get(v.as_mut_ptr().cast()) {
-            Some(v.assume_init())
+        if sift_fc_shm_host_get((&raw mut v).cast()) {
+            Some(v)
         } else {
             None
         }

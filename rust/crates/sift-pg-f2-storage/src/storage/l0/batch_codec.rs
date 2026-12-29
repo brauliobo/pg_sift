@@ -4,7 +4,7 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftRowBuf};
 use crate::f2::storage::common::corrupt_err;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_pg_base::pg::frame::global as pg_global;
@@ -153,7 +153,7 @@ fn put_cell(buf: &mut Vec<u8>, kind: i32, c: &CCell) {
             if !c.xp.is_null() {
                 put_varint(buf, u64::from(c.xplen) + 1);
                 if c.xplen > 0 {
-                    buf.extend_from_slice(slice::from_raw_parts(
+                    buf.extend_from_slice(sift_pg_base::guard::opt_slice(
                         c.xp.cast::<u8>(),
                         c.xplen as usize,
                     ));
@@ -172,7 +172,10 @@ fn put_cell(buf: &mut Vec<u8>, kind: i32, c: &CCell) {
         } else {
             put_varint(buf, u64::from(c.slen));
             if c.slen > 0 && !c.s.is_null() {
-                buf.extend_from_slice(slice::from_raw_parts(c.s.cast::<u8>(), c.slen as usize));
+                buf.extend_from_slice(sift_pg_base::guard::opt_slice(
+                    c.s.cast::<u8>(),
+                    c.slen as usize,
+                ));
             }
         }
     }

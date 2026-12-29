@@ -5,7 +5,7 @@ use crate::f2::storage::meta::mstats::{
     sift_mstats_ndv_merge, sift_mstats_open,
 };
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_CONTAINS, SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT,
     SIFT_COL_CMP_ICONTAINS, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
@@ -198,7 +198,7 @@ pub(crate) unsafe fn sift_ndv_add_bytes(s: *mut SiftNdvSketch, p: *const u8, len
         let bytes = if len == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(p, len as usize)
+            sift_pg_base::guard::opt_slice(p, len as usize)
         };
         let mut h = 0xCBF2_9CE4_8422_2325u64;
         for &b in bytes {
@@ -302,7 +302,7 @@ pub unsafe fn sift_col_stats_finish(
         let cols = if ncols == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts((*b).col, usize::from(ncols))
+            sift_pg_base::guard::opt_slice((*b).col, usize::from(ncols))
         };
         let has_nulls = cols.iter().any(|a| a.nulls > 0);
         let hdr = SiftColStatsHdr {
@@ -424,11 +424,11 @@ pub(crate) unsafe fn sift_col_stats_merge_with_mstats(
                 return ptr::null_mut();
             }
             let hdr = ptr::read_unaligned(bi.cast::<SiftColStatsHdr>());
-            let mut cs = core::mem::MaybeUninit::<SiftColStatsC>::uninit();
-            if !sift_col_stats_open(bi, li, ncols, hdr.ngranules, cs.as_mut_ptr()).is_null() {
+            let mut cs = <SiftColStatsC as sift_pg_base::zero::FromZeros>::new_zeroed();
+            if !sift_col_stats_open(bi, li, ncols, hdr.ngranules, &raw mut cs).is_null() {
                 return ptr::null_mut();
             }
-            let cs_ref = cs.assume_init();
+            let cs_ref = cs;
             ng = ng.wrapping_add(hdr.ngranules);
             for c in 0..nc {
                 let st = sift_col_stats_get(&cs_ref, c as i32);

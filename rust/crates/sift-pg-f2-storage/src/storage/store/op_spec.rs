@@ -31,7 +31,7 @@ static JPATH_SHM_SZ: AtomicUsize = AtomicUsize::new(0);
 unsafe extern "C" fn jpath_shm_init(ptr: *mut c_void, _arg: *mut c_void) {
     let sz = JPATH_SHM_SZ.load(Ordering::Relaxed);
     if !ptr.is_null() && sz > 0 {
-        unsafe { ptr::write_bytes(ptr.cast::<u8>(), 0, sz) };
+        unsafe { sift_pg_base::guard::opt_slice_mut(ptr.cast::<u8>(), sz).fill(0) };
     }
 }
 pub(super) fn jpath_shm(rel: *mut sift_abi::HostRel, sz: usize) -> Result<*mut c_void, SiftError> {

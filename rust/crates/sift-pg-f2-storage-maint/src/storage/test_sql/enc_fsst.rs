@@ -23,7 +23,7 @@ use crate::f2::storage::test_sql::host::{
 };
 use crate::host::{sift_colz_available, sift_colz_bound, sift_colz_compress};
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::agg::SVEC_I64;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_host::SiftError;
@@ -446,7 +446,7 @@ pub fn sql_f2_zstd_dict_count(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sql
                 let part = part_open_rs(rel.raw(), d.header_blk, d.part_gen, part_id as u32)?;
                 let dicts = part_dicts_rs(rel.raw(), part)?;
                 if !dicts.is_null() {
-                    let ds = slice::from_raw_parts((*dicts).d, (*dicts).n as usize);
+                    let ds = sift_pg_base::guard::opt_slice((*dicts).d, (*dicts).n as usize);
                     for dd in ds {
                         if c_int::from(dd.kind) == SIFT_DICT_KIND_ZSTD as i32 {
                             cnt += 1;

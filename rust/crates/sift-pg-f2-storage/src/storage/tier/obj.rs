@@ -4,7 +4,7 @@ use crate::f2::storage::tier::core::{
     SIFT_TIER_E_ARG, SIFT_TIER_E_TOO_LARGE, SIFT_TIER_OK, SiftTierErrC, write_tier_err,
 };
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::BLCKSZ;
 use sift_f2_tier::crypto::{SHA256_LEN, Sha256, crc32c_extend};
 use sift_f2_tier::obj::v2_index_plan;
@@ -351,7 +351,7 @@ fn v2_finalize_tail(o: &mut SiftTierObjC) {
                 let cnt = SIFT_REMOTE_V2_LEAF_RANGES.min(part.nranges - first);
                 let pay_bytes = (cnt as usize) * RemoteRange::WIRE_SIZE;
                 let blk_len = RemoteIdxBlockHdr::WIRE_SIZE + pay_bytes;
-                let r_slice = slice::from_raw_parts(
+                let r_slice = sift_pg_base::guard::opt_slice(
                     o.work_ranges.add(first as usize).cast::<u8>(),
                     pay_bytes,
                 );
@@ -362,7 +362,7 @@ fn v2_finalize_tail(o: &mut SiftTierObjC) {
                     p.add(RemoteIdxBlockHdr::WIRE_SIZE),
                     pay_bytes,
                 );
-                let blk_crc = crc32c_extend(0, slice::from_raw_parts(p, blk_len));
+                let blk_crc = crc32c_extend(0, sift_pg_base::guard::opt_slice(p, blk_len));
                 let (first_off, last_end) = {
                     let f = &*o.work_ranges.add(first as usize);
                     let l = &*o.work_ranges.add((first + cnt - 1) as usize);
@@ -398,7 +398,7 @@ fn v2_finalize_tail(o: &mut SiftTierObjC) {
                         p.add(RemoteIdxBlockHdr::WIRE_SIZE),
                         pay_bytes,
                     );
-                    let blk_crc = crc32c_extend(0, slice::from_raw_parts(p, blk_len));
+                    let blk_crc = crc32c_extend(0, sift_pg_base::guard::opt_slice(p, blk_len));
                     next.push(RemoteIdxEntry {
                         first_off: entries[first].first_off,
                         last_end: entries[first + cnt - 1].last_end,
@@ -421,7 +421,7 @@ fn v2_finalize_tail(o: &mut SiftTierObjC) {
         let mut ent_bytes = Vec::new();
         if levels == 0 && root_n > 0 {
             let len_b = (root_n as usize) * RemoteRange::WIRE_SIZE;
-            let rs = slice::from_raw_parts(o.work_ranges.cast::<u8>(), len_b);
+            let rs = sift_pg_base::guard::opt_slice(o.work_ranges.cast::<u8>(), len_b);
             ent_bytes.extend_from_slice(rs);
         } else {
             ent_bytes.resize(entries.len() * RemoteIdxEntry::WIRE_SIZE, 0);
@@ -451,7 +451,7 @@ fn v2_finalize_tail(o: &mut SiftTierObjC) {
             p = p.add(ent_bytes.len());
         }
         let before_tr = p.offset_from(root_ptr) as usize;
-        let root_pre_crc = crc32c_extend(0, slice::from_raw_parts(root_ptr, before_tr));
+        let root_pre_crc = crc32c_extend(0, sift_pg_base::guard::opt_slice(root_ptr, before_tr));
         let mut tr_bytes = [0u8; RemoteTrailerV2::WIRE_SIZE];
         RemoteTrailerV2 {
             magic: SIFT_REMOTE_TRAILER_V2_MAGIC,
@@ -463,7 +463,7 @@ fn v2_finalize_tail(o: &mut SiftTierObjC) {
         }
         .encode(&mut tr_bytes);
         ptr::copy_nonoverlapping(tr_bytes.as_ptr(), p, RemoteTrailerV2::WIRE_SIZE);
-        let root_slice = slice::from_raw_parts(root_ptr, o.root_len as usize);
+        let root_slice = sift_pg_base::guard::opt_slice(root_ptr, o.root_len as usize);
         o.root_crc32c = crc32c_extend(0, root_slice);
         let mut sha = Sha256::new();
         sha.update(root_slice);
@@ -478,7 +478,7 @@ fn finalize_base_tail(o: &mut SiftTierObjC, nranges: u32) {
         if table_len > 0 {
             ptr::copy_nonoverlapping(o.work_ranges.cast::<u8>(), o.tail, table_len);
         }
-        let table_crc = crc32c_extend(0, slice::from_raw_parts(o.tail, table_len));
+        let table_crc = crc32c_extend(0, sift_pg_base::guard::opt_slice(o.tail, table_len));
         let fbuf = encode_footer(nranges, table_crc);
         ptr::copy_nonoverlapping(
             fbuf.as_ptr(),
@@ -514,7 +514,7 @@ unsafe extern "C" fn obj_read_base(arg: *mut c_void, mut off: u64, mut n: u64, d
                     read_fn(part.arg, off - stream_at, take, out.cast());
                 }
                 if !o.tail_ready && !o.work_ranges.is_null() && off - stream_at == o.stream_hashed {
-                    let slice_b = slice::from_raw_parts(out, take as usize);
+                    let slice_b = sift_pg_base::guard::opt_slice(out, take as usize);
                     stream_crc_feed(o, off - stream_at, slice_b);
                 }
             } else {
@@ -544,7 +544,7 @@ unsafe extern "C" fn obj_read_v2(arg: *mut c_void, mut off: u64, mut n: u64, dst
                     read_fn(part.arg, off, take, out.cast());
                 }
                 if !o.tail_ready && off == o.stream_hashed {
-                    let slice_b = slice::from_raw_parts(out, take as usize);
+                    let slice_b = sift_pg_base::guard::opt_slice(out, take as usize);
                     stream_crc_feed(o, off, slice_b);
                 }
             } else {
@@ -624,7 +624,7 @@ unsafe fn init_obj_common(
     read_fn: unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void),
 ) {
     unsafe {
-        ptr::write_bytes(obj, 0, 1);
+        *obj = sift_pg_base::zero::FromZeros::new_zeroed();
         let o = &mut *obj;
         o.is_v2 = version == SIFT_REMOTE_PART_VERSION_V2;
         o.part = part;
@@ -641,7 +641,7 @@ unsafe fn init_obj_common(
                 ptr::copy_nonoverlapping(p.ranges.cast::<u8>(), o.tail, table_len);
             }
         }
-        let img_slice = slice::from_raw_parts(p.image.cast::<u8>(), p.image_len as usize);
+        let img_slice = sift_pg_base::guard::opt_slice(p.image.cast::<u8>(), p.image_len as usize);
         o.hdr = SiftRemotePartHeaderC {
             magic: SIFT_REMOTE_PART_MAGIC,
             version,
@@ -829,3 +829,4 @@ pub unsafe fn sift_tier_obj_digest(obj: *mut SiftTierObjC, crc: *mut u32, sha: *
         ptr::copy_nonoverlapping(digest.as_ptr(), sha, SHA256_LEN);
     }
 }
+sift_pg_base::from_zeros!(SiftTierObjC);

@@ -55,7 +55,7 @@ use crate::f2::storage::granule::promo::sift_rs_promo_strs;
 use crate::f2::storage::granule::vec::key_present_check_impl;
 pub(crate) use chunks::*;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 pub(crate) use decode::*;
 pub use exports::*;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -523,7 +523,11 @@ pub(crate) fn chunk_open_impl(
                         )));
                     }
                     check_row_list(rf, p.cast::<u8>(), c.nrows)?;
-                    ptr::write_bytes(bm, if nulls { 0xFF } else { 0 }, bm_bytes);
+                    sift_pg_base::guard::opt_slice_mut(bm, bm_bytes).fill(if nulls {
+                        0xFF
+                    } else {
+                        0
+                    });
                     for i in 0..listed as usize {
                         let mut rb = [0u8; 2];
                         ptr::copy_nonoverlapping(p.cast::<u8>().add(2 + 2 * i), rb.as_mut_ptr(), 2);

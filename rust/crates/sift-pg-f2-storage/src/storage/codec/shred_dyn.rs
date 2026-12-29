@@ -2,7 +2,7 @@ use crate::c::CAbiHost;
 pub use crate::f2::storage::abi::{CSiftDynStats, CSiftDynZone};
 use crate::f2::storage::codec::core::export_vec_buf;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_host::SiftError;
 pub use sift_pg_col::host::types::CSiftDynConfig;
 use sift_shred::dyn_jsonb::{
@@ -56,7 +56,7 @@ pub unsafe fn sift_rs_dyn_builder_create(cfg: *const CSiftDynConfig) -> *mut c_v
         } else {
             let c = *cfg;
             let granule_ends = if c.ngranule_ends > 0 && !c.granule_ends.is_null() {
-                (slice::from_raw_parts(c.granule_ends, c.ngranule_ends as usize)).to_vec()
+                (sift_pg_base::guard::opt_slice(c.granule_ends, c.ngranule_ends as usize)).to_vec()
             } else {
                 Vec::new()
             };
@@ -178,7 +178,7 @@ pub unsafe fn sift_rs_dyn_builder_add_jsonb_bytes(
         if jb_bytes.is_null() || jb_len == 0 {
             bld.add_jsonb(None)?;
         } else {
-            let raw = slice::from_raw_parts(jb_bytes, jb_len);
+            let raw = sift_pg_base::guard::opt_slice(jb_bytes, jb_len);
             let container = JsonbContainer::parse(raw)?;
             bld.add_jsonb(Some(&container))?;
         }
@@ -386,7 +386,7 @@ pub unsafe fn sift_rs_dyn_deserialize(buf: *const u8, len: u64) -> *mut c_void {
     if buf.is_null() || len == 0 {
         return ptr::null_mut();
     }
-    let raw = unsafe { slice::from_raw_parts(buf, len as usize) };
+    let raw = unsafe { sift_pg_base::guard::opt_slice(buf, len as usize) };
     match DynPart::deserialize_with_host(raw, &CAbiHost) {
         Ok(part) => Box::into_raw(Box::new(RsDynPart::from_part(part))).cast(),
         Err(_) => ptr::null_mut(),

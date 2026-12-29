@@ -93,7 +93,7 @@ pub(crate) fn wide_write_impl(
                         fin
                     };
                 } else {
-                    let bytes = core::slice::from_raw_parts(s.data.cast::<u8>(), s.len as usize);
+                    let bytes = sift_pg_base::guard::opt_slice(s.data.cast::<u8>(), s.len as usize);
                     hdr_w.append(&mut spool, &mut comp_buf, bytes, false)?;
                 }
             }
@@ -109,7 +109,7 @@ pub(crate) fn wide_write_impl(
                 let rc = sift_host_check_interrupts(&mut eb);
                 sift_pg_base::pg::error::check_status(rc, &eb)?;
                 let gd = gdir.add(g as usize);
-                let doff = *gd.cast::<u64>();
+                let doff = gd.cast::<u64>().read_unaligned();
                 let dlen = gd_data_len(gd);
                 let rec: &[u8] = if let Some(fill) = gran_sec.fill {
                     if gbuf.len() < dlen as usize {
@@ -128,7 +128,7 @@ pub(crate) fn wide_write_impl(
                     }
                     &gbuf[..dlen as usize]
                 } else {
-                    core::slice::from_raw_parts(
+                    sift_pg_base::guard::opt_slice(
                         gran_sec.data.cast::<u8>().add(doff as usize),
                         dlen as usize,
                     )
@@ -356,7 +356,7 @@ pub(crate) fn wide_write_impl(
             fn write_pod_slice<T>(wpe: &mut WidePageEmitter, items: &[T]) -> Result<(), SiftError> {
                 if !items.is_empty() {
                     let b = unsafe {
-                        core::slice::from_raw_parts(
+                        sift_pg_base::guard::opt_slice(
                             items.as_ptr().cast(),
                             core::mem::size_of_val(items),
                         )

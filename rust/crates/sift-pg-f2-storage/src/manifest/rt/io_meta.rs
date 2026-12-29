@@ -137,6 +137,22 @@ fn ios_begin_stream(
         sift_f2r_pg_ios_open_stream_try(ios.rel, fk, sk, ios_ptr, &mut ios.bas, &mut ios.stream)
     }
 }
+unsafe fn ios_reset_common<'a>(
+    ios: *mut CSiftExtentReadStream,
+    rel: *mut sift_abi::HostRel,
+    expect_type: u32,
+    expect_gen: u64,
+    expect_part_id: u32,
+) -> &'a mut CSiftExtentReadStream {
+    let s = unsafe { &mut *ios };
+    *s = sift_pg_base::zero::FromZeros::new_zeroed();
+    s.rel = rel;
+    s.expect_type = expect_type as u16;
+    s.expect_gen = expect_gen;
+    s.expect_part_id = expect_part_id;
+    s
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_ios_begin_range(
     ios: *mut CSiftExtentReadStream,
@@ -152,12 +168,7 @@ pub unsafe extern "C" fn sift_ios_begin_range(
     mode: u32,
 ) {
     pg_call_res(rel, || {
-        let s = unsafe { &mut *ios };
-        unsafe { ptr::write_bytes(ios, 0, 1) };
-        s.rel = rel;
-        s.expect_type = expect_type as u16;
-        s.expect_gen = expect_gen;
-        s.expect_part_id = expect_part_id;
+        let s = unsafe { ios_reset_common(ios, rel, expect_type, expect_gen, expect_part_id) };
         s.extents = extents;
         s.pagestart = pagestart;
         s.nextents = nextents;
@@ -186,12 +197,7 @@ pub(crate) unsafe fn sift_ios_begin_reqs(
     mode: u32,
 ) {
     pg_call_res(rel, || {
-        let s = unsafe { &mut *ios };
-        unsafe { ptr::write_bytes(ios, 0, 1) };
-        s.rel = rel;
-        s.expect_type = expect_type as u16;
-        s.expect_gen = expect_gen;
-        s.expect_part_id = expect_part_id;
+        let s = unsafe { ios_reset_common(ios, rel, expect_type, expect_gen, expect_part_id) };
         s.reqs = reqs;
         s.nreqs = nreqs;
         sift_f2r_pg_ios_pace_and_progress(0, nreqs);

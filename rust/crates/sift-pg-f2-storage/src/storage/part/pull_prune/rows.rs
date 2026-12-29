@@ -20,7 +20,8 @@ unsafe fn prune_rows_zone(
         if z_npreds == 1 && !z_preds.is_null() {
             let p0 = &*z_preds;
             if p0.op == (SIFT_COL_CMP_IN as i32) && p0.nvals == 0 {
-                ptr::write_bytes(rows, 0, SIFT_CFILT_WORDS);
+                sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
+                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 return Ok(false);
             }
         }
@@ -74,7 +75,8 @@ unsafe fn prune_rows_zone(
             }
         }
         if compiled_kids.is_empty() {
-            ptr::write_bytes(rows, 0, SIFT_CFILT_WORDS);
+            sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             return Ok(false);
         }
         let nw = (nrows as usize).div_ceil(64);
@@ -104,7 +106,8 @@ unsafe fn prune_rows_zone(
                         zmask.as_mut_ptr(),
                     )? {
                         if !has_any {
-                            ptr::write_bytes(rows, 0, SIFT_CFILT_WORDS);
+                            sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
+                                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                             return Ok(false);
                         }
                         return Ok(sift_f2d_mask_and_gran(
@@ -171,7 +174,10 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
         let vhdr = (*v.cast::<CGranuleView>()).hdr;
         let nrows = u32::from((*vhdr).nrows);
         let nw = (nrows as usize).div_ceil(64);
-        if slice::from_raw_parts(rows, nw).iter().all(|&w| w == 0) {
+        if sift_pg_base::guard::opt_slice(rows, nw)
+            .iter()
+            .all(|&w| w == 0)
+        {
             return Ok(());
         }
         let (prr, lgr) = (
@@ -212,7 +218,8 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
             }
             let cp = *cf.add(k).cast::<CCfiltPred>();
             if !subgran::push_fused_cfilt(&mut fused_preds, cp) {
-                ptr::write_bytes(rows, 0, SIFT_CFILT_WORDS);
+                sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
+                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 return Ok(());
             }
         }
@@ -246,7 +253,8 @@ pub unsafe fn sift_rs_f2_pull_prune_rows(
                 )
             })?;
             if res == SIFT_CFILT_ALL_FALSE {
-                ptr::write_bytes(rows, 0, SIFT_CFILT_WORDS);
+                sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
+                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 alive = false;
                 break;
             }

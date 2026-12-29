@@ -29,7 +29,7 @@ use crate::f2::storage::granule::enc::{sb_free, sb_init};
 use crate::f2::storage::granule::enc_str::sift_part_dict_max;
 use crate::f2::storage::l0::rowbuf::{CRowBuf, SIFT_CHINT_ASTEXT, sift_rowbuf_rows};
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 struct MergeColState {
@@ -315,7 +315,7 @@ pub(crate) fn build_dict_lookup(d: &CR3DictEnc, lk: &mut CDictLookup) -> Result<
         let cap = (d.n * 2).max(16).next_power_of_two();
         let mask = cap - 1;
         let slots = scope_alloc((cap as usize) * 4, false)?.cast::<i32>();
-        ptr::write_bytes(slots.cast::<u8>(), 0xFF, (cap as usize) * 4);
+        sift_pg_base::guard::opt_slice_mut(slots.cast::<u8>(), (cap as usize) * 4).fill(0xFF);
         for (i, &sp) in sift_pg_base::guard::opt_slice(d.p, d.n as usize)
             .iter()
             .enumerate()
@@ -352,7 +352,7 @@ fn build_shared_dict(
             if l == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(
+                sift_pg_base::guard::opt_slice(
                     acc.dict_bytes
                         .data
                         .add(*acc.dict_off.add(idx) as usize)

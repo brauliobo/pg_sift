@@ -23,7 +23,7 @@ use crate::f2::storage::test_sql::host::{
 use crate::f2::storage::test_sql::requests;
 use crate::f2::storage::tier::build_anchor::sift_rs_tier_release_extents;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_f2_wire::tags::SiftSectionTag;
@@ -275,7 +275,7 @@ pub fn sql_f2_scope_dir(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
     c.call()?;
     let n = c.count as usize;
     if n > 0 && !c.scopes.is_null() {
-        let refs = unsafe { slice::from_raw_parts(c.scopes.cast::<CScopeRef>(), n) };
+        let refs = unsafe { sift_pg_base::guard::opt_slice(c.scopes.cast::<CScopeRef>(), n) };
         for r in refs {
             let v = [
                 d_i32(i32::from(r.scope_ord)),
@@ -337,7 +337,7 @@ pub fn sql_f2_sections(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, Si
         let (hdr, nextlist, secdir) = (
             (*p).hdr,
             (*p).nextlist_pages,
-            slice::from_raw_parts((*p).secdir, (*p).hdr.nsec as usize),
+            sift_pg_base::guard::opt_slice((*p).secdir, (*p).hdr.nsec as usize),
         );
         let (mut skipped, mut good) = (0i32, 0i32);
         for sd in secdir {

@@ -72,14 +72,17 @@ pub unsafe fn sift_rs_part_blocked_dir_open(
         );
         let mut h = Crc32cHasher::new();
         h.update(&hdr_bytes);
-        h.update(slice::from_raw_parts(descs.cast::<u8>(), descs_bytes));
+        h.update(sift_pg_base::guard::opt_slice(
+            descs.cast::<u8>(),
+            descs_bytes,
+        ));
         if h.finalize() != hdr.dir_crc32c {
             return Err(corrupt_err(format!(
                 "Section 0x{:04x} blocked directory checksum mismatch.",
                 sr.tag
             )));
         }
-        let dslice = slice::from_raw_parts(descs, hdr.nblocks as usize);
+        let dslice = sift_pg_base::guard::opt_slice(descs, hdr.nblocks as usize);
         for (b, bd) in dslice.iter().enumerate() {
             let bu = b as u32;
             let expect_raw = if bu + 1 < hdr.nblocks {
@@ -151,13 +154,12 @@ pub unsafe fn sift_rs_part_blocked_read_slice(
                 ptr::copy_nonoverlapping(dr.cached_data[slot].add(in_blk), out, take);
             } else if let Some(ref mut key) = cache_key {
                 key.blk_idx = blk;
-                let out_slice = slice::from_raw_parts_mut(out, take);
+                let out_slice = sift_pg_base::guard::opt_slice_mut(out, take);
                 if blk_cache::get_slice(key, in_blk, out_slice, budget) {
                     STAT_CACHE_HITS.fetch_add(1, Ordering::Relaxed);
                 } else {
-                    let mut raw_uninit = Box::<[u8]>::new_uninit_slice(blk_raw);
-                    decode_one_block(rel, part, sr, dr, blk, raw_uninit.as_mut_ptr().cast())?;
-                    let raw = raw_uninit.assume_init();
+                    let mut raw: Box<[u8]> = vec![0u8; blk_raw].into_boxed_slice();
+                    decode_one_block(rel, part, sr, dr, blk, raw.as_mut_ptr())?;
                     out_slice.copy_from_slice(&raw[in_blk..in_blk + take]);
                     blk_cache::insert_block(rel, *key, raw, budget);
                 }
@@ -214,8 +216,10 @@ pub(crate) unsafe fn try_with_part_sec_slice<T>(
             let entry = &*decoded.add(idx);
             if !entry.data.is_null() {
                 check_sec_bounds(sr.tag, off, len, entry.len)?;
-                let raw =
-                    slice::from_raw_parts(entry.data.add(off as usize).cast::<u8>(), len as usize);
+                let raw = sift_pg_base::guard::opt_slice(
+                    entry.data.add(off as usize).cast::<u8>(),
+                    len as usize,
+                );
                 return Ok(Some(f(raw)?));
             }
             if (sr.flags & SIFT_SEC_FLAG_BLOCKED) != 0 && !entry.blk_dir.is_null() {
@@ -258,7 +262,7 @@ pub(crate) unsafe fn try_with_part_sec_slice<T>(
                     return Ok(None);
                 }
                 let data = cache_get(rel, part, sr, dr, blk)?;
-                let raw = slice::from_raw_parts(data.add(in_blk), len_u);
+                let raw = sift_pg_base::guard::opt_slice(data.add(in_blk), len_u);
                 return Ok(Some(f(raw)?));
             }
         }
@@ -286,7 +290,7 @@ pub(crate) unsafe fn try_with_part_sec_slice<T>(
             && (sr.flags & SIFT_SEC_FLAG_INLINE) != 0
         {
             check_sec_bounds(sr.tag, off, len, sr.len)?;
-            let raw = slice::from_raw_parts(
+            let raw = sift_pg_base::guard::opt_slice(
                 part_inline_payload(part)
                     .add((sr.off + off) as usize)
                     .cast::<u8>(),

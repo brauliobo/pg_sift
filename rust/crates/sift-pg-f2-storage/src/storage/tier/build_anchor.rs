@@ -4,7 +4,7 @@ use crate::f2::storage::abi::structs::{
 };
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::{SIFT_PART_EXT_REMOTE, SIFT_PART_FLAG_PACKED_SLOT};
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_pg_base::pg::frame::global as pg_global;
@@ -452,7 +452,7 @@ pub unsafe fn sift_rs_tier_release_extents(
         let gslice = if ngens <= 0 || gens.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(gens, ngens as usize)
+            sift_pg_base::guard::opt_slice(gens, ngens as usize)
         };
         let mut v = ptr::null_mut();
         let mut n: c_int = 0;

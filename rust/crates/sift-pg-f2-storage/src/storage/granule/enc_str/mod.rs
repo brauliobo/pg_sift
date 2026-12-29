@@ -27,7 +27,7 @@ use crate::f2::storage::granule::enc::{
 use crate::f2::storage::granule::frame::sift_rs_frames_put;
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 pub use dict::*;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
@@ -56,7 +56,7 @@ unsafe fn slice_of<'a>(p: *const c_char, len: u32) -> &'a [u8] {
     if len == 0 || p.is_null() {
         &[]
     } else {
-        unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) }
     }
 }
 fn cc_encode_strs_to_sb(
@@ -627,7 +627,8 @@ pub(crate) fn put_view(
                 &eb,
             ));
         }
-        ptr::write_bytes(views, 0, vbytes);
+        sift_pg_base::guard::opt_slice_mut(views, vbytes)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let mut heap = CStringInfoData {
             data: ptr::null_mut(),
             len: 0,

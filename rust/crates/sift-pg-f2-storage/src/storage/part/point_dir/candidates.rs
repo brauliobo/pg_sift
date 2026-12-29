@@ -197,7 +197,7 @@ pub unsafe fn sift_rs_point_dir_cands(
         let pslice = if npreds <= 0 || preds.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(preds, npreds as usize)
+            sift_pg_base::guard::opt_slice(preds, npreds as usize)
         };
         let mut best_col: Option<&CPointCol> = None;
         let mut best_preds = [ptr::null::<CColPred>(); SIFT_POINT_MAX_COMP];
@@ -249,7 +249,10 @@ pub unsafe fn sift_rs_point_dir_cands(
                     let bytes = if v.len == 0 || v.v_bits == 0 {
                         &[]
                     } else {
-                        slice::from_raw_parts(v.v_bits as usize as *const u8, v.len as usize)
+                        sift_pg_base::guard::opt_slice(
+                            v.v_bits as usize as *const u8,
+                            v.len as usize,
+                        )
                     };
                     point_hash_bytes(bytes)
                 };
@@ -356,7 +359,7 @@ pub unsafe fn sift_point_cands_rows(
         let refs = if pcr.n == 0 || pcr.rref.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(pcr.rref, pcr.n as usize)
+            sift_pg_base::guard::opt_slice(pcr.rref, pcr.n as usize)
         };
         let mut i = first_at(refs, g);
         let mut n: c_int = 0;
@@ -378,7 +381,7 @@ pub unsafe fn sift_point_cands_next(pc: *const CPointCands, g: u32) -> u32 {
         let refs = if pcr.n == 0 || pcr.rref.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(pcr.rref, pcr.n as usize)
+            sift_pg_base::guard::opt_slice(pcr.rref, pcr.n as usize)
         };
         let i = first_at(refs, g);
         if i < refs.len() {
@@ -435,7 +438,7 @@ pub unsafe fn sift_rs_point_cands_verify(
         let sorted_vals = if pcr.nvals <= 0 || pcr.vals.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(pcr.vals, pcr.nvals as usize)
+            sift_pg_base::guard::opt_slice(pcr.vals, pcr.nvals as usize)
         };
         let mut kept = 0usize;
         for j in 0..n_us {

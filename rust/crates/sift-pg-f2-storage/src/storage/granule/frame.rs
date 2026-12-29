@@ -523,7 +523,8 @@ pub(crate) unsafe fn sift_rs_frames_int_filter(
         let nn = cr.nnonnull as u32;
         let nframes = nn.div_ceil(GRANULE_FRAME_ROWS);
         let total_words = nn.div_ceil(64) as usize;
-        ptr::write_bytes(dense, 0, total_words);
+        sift_pg_base::guard::opt_slice_mut(dense, total_words)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let mut fdense = [0u64; SIFT_CFILT_DENSE_WORDS];
         let mut ok = true;
         sift_f2d_gran_cfilt_framed_begin();

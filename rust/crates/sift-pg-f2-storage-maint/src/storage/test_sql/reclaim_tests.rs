@@ -34,7 +34,7 @@ use crate::host::{
     sift_rs_card_estimate,
 };
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_GRANULE_ROWS, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -296,7 +296,7 @@ pub fn sql_f2_dv(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftErro
             let grans = sift_pg_base::guard::opt_slice((*dv).gran, (*dv).ndirty as usize);
             for g in grans {
                 let unsettled = if !g.xmax.is_null() && g.ndead > 0 {
-                    let xs = slice::from_raw_parts(g.xmax, g.ndead as usize);
+                    let xs = sift_pg_base::guard::opt_slice(g.xmax, g.ndead as usize);
                     xs.iter().any(|x| x.xmax != 0)
                 } else {
                     false
@@ -560,7 +560,8 @@ pub fn sql_f2_pin_codec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                         }
                         let dicts = part_dicts_rs(rel.raw(), part_ptr)?;
                         if !dicts.is_null() {
-                            let ds = slice::from_raw_parts((*dicts).d, (*dicts).n as usize);
+                            let ds =
+                                sift_pg_base::guard::opt_slice((*dicts).d, (*dicts).n as usize);
                             for dc in ds {
                                 if c_int::from(dc.kind) == kind {
                                     let d = part_dict_load_rs(

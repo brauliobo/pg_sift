@@ -5,7 +5,7 @@ use crate::f2::storage::abi::base::{
 use crate::f2::storage::common::oom_err;
 use core::cell::RefCell;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_pg_base::guard::opt_slice;
 struct PreferredState {
@@ -150,7 +150,6 @@ pub unsafe fn sift_part_take_preferred(
                 }
             }
             *want = rem;
-            let _ = slice::from_raw_parts::<CExtent>;
             taken as i32
         })
     }

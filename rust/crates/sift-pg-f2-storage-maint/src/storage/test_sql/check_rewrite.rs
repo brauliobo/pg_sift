@@ -21,7 +21,7 @@ use crate::f2::storage::test_sql::host::{
 use crate::f2::storage::test_sql::requests;
 use core::ffi::c_int;
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
@@ -137,8 +137,10 @@ fn rewrite_dicts_unsorted(
             e.off = at;
             e.len = out.len() as u64 - at;
         }
-        let ent_bytes =
-            slice::from_raw_parts(ents.as_ptr().cast::<u8>(), nents * size_of::<CDictsEntry>());
+        let ent_bytes = sift_pg_base::guard::opt_slice(
+            ents.as_ptr().cast::<u8>(),
+            nents * size_of::<CDictsEntry>(),
+        );
         out[8..8 + ent_bytes.len()].copy_from_slice(ent_bytes);
         *sec = out;
         Ok("two strings swapped".to_owned())

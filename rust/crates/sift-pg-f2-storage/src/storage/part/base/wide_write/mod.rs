@@ -259,7 +259,11 @@ impl WidePageEmitter {
             let pdata = sift_r3_pf_page_data(pg).cast::<u8>();
             ptr::copy_nonoverlapping(self.buf.as_ptr(), pdata, self.used);
             if self.used < SIFT_PAGE_PAYLOAD {
-                ptr::write_bytes(pdata.add(self.used), 0, SIFT_PAGE_PAYLOAD - self.used);
+                sift_pg_base::guard::opt_slice_mut(
+                    pdata.add(self.used),
+                    SIFT_PAGE_PAYLOAD - self.used,
+                )
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             }
             sift_r3_pf_page_set_used(pg, self.used as u32);
             if fresh {
@@ -292,12 +296,12 @@ impl WidePageEmitter {
             if w.disk_bytes == 0 {
                 return Ok(());
             }
-            self.write(core::slice::from_raw_parts(
+            self.write(sift_pg_base::guard::opt_slice(
                 core::ptr::from_ref(hdr).cast::<u8>(),
                 core::mem::size_of::<CWideStreamHdr>(),
             ))?;
             for b in &w.blocks {
-                self.write(core::slice::from_raw_parts(
+                self.write(sift_pg_base::guard::opt_slice(
                     (&raw const b.bd).cast::<u8>(),
                     core::mem::size_of::<CWideBlockDesc>(),
                 ))?;

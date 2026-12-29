@@ -426,7 +426,8 @@ pub(crate) fn part_release_granule(p: *mut CSiftStorePart) {
         {
             (*r).gb = ptr::null_mut();
             let ncols = (*(*(*p).s).store).ncols.max(0) as usize;
-            ptr::write_bytes((*r).views, 0, ncols);
+            sift_pg_base::guard::opt_slice_mut((*r).views, ncols)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             let _ = super::op_dispatch::reset_context((*r).gcx);
         }
     }

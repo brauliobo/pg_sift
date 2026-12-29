@@ -616,7 +616,7 @@ pub fn manifest_commit_inner(
                 apply_edit_inner(rel.cast(), t, ch, created, edit)?;
                 if edit.scope_applied.is_null() || { ptr::read_volatile(edit.scope_applied) } {
                     let rs = if edit.nrelease > 0 && !edit.release.is_null() {
-                        core::slice::from_raw_parts(edit.release, edit.nrelease as usize)
+                        sift_pg_base::guard::opt_slice(edit.release, edit.nrelease as usize)
                     } else {
                         &[]
                     };
@@ -667,8 +667,10 @@ pub(crate) fn commit_many_inner(
         let mut all_rel = Vec::new();
         for e in es {
             if e.nrelease > 0 && !e.release.is_null() {
-                all_rel
-                    .extend_from_slice(core::slice::from_raw_parts(e.release, e.nrelease as usize));
+                all_rel.extend_from_slice(sift_pg_base::guard::opt_slice(
+                    e.release,
+                    e.nrelease as usize,
+                ));
             }
         }
         run_change_inner(rel, &[], None, false, |rel, t, ch, created| {

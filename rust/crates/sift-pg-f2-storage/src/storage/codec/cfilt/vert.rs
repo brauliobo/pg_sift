@@ -4,7 +4,7 @@ use crate::f2::storage::codec::cfilt::types::{
     cfstat_add, collect_set_offsets, finish_live, invert_bits, is_range, offset_window,
     prepare_out_and_live, set_bitmap, test_to_rust, width_mask, words_of,
 };
-use core::{ptr, slice};
+use core::ptr;
 const VROWS: u32 = 32;
 const VBLOCK: u32 = VROWS * 32;
 const VBLOCK_WORDS: usize = (VBLOCK / 64) as usize;
@@ -137,7 +137,7 @@ pub unsafe fn sift_cf_for_vert(
             if is_range(test) {
                 cf_unpack_rows(bsrc, bits, rows, &mut tmp);
                 let tmp_bytes =
-                    slice::from_raw_parts(tmp.as_ptr().cast::<u8>(), (cnt as usize) * 4);
+                    sift_pg_base::guard::opt_slice(tmp.as_ptr().cast::<u8>(), (cnt as usize) * 4);
                 range_width_u32(tmp_bytes, cnt, a as u32, span as u32, bout);
             } else if bm.is_some()
                 || (test.kind == SiftCfKind::Member && cf.base == 0 && test.nmember > 0)

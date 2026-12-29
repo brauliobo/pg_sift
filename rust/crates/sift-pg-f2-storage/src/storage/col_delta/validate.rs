@@ -133,7 +133,10 @@ impl RemapPages {
             }
             let nr = nread.max(0) as usize;
             if nr < BLCKSZ {
-                unsafe { ptr::write_bytes(self.page.add(nr), 0, BLCKSZ - nr) };
+                unsafe {
+                    sift_pg_base::guard::opt_slice_mut(self.page.add(nr), BLCKSZ - nr)
+                        .fill(sift_pg_base::zero::FromZeros::new_zeroed())
+                };
             }
             self.offset = offset;
             self.dirty = false;
@@ -225,7 +228,10 @@ fn tid_bit(
 }
 unsafe extern "C" fn count_part_moves_cb(arg: *mut c_void, page: *const c_char, _depth: c_int) {
     let nentries = unsafe { ptr::read_unaligned(page.byte_add(PAGE_HDR_SZ + 6).cast::<u16>()) };
-    unsafe { *arg.cast::<u64>() += nentries as u64 };
+    unsafe {
+        let p = arg.cast::<u64>();
+        p.write_unaligned(p.read_unaligned() + nentries as u64);
+    };
 }
 unsafe extern "C" fn part_moves_page_cb(arg: *mut c_void, page: *const c_char, depth: c_int) {
     unsafe {

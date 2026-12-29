@@ -32,7 +32,7 @@ use crate::f2::storage::l0::rowbuf::{
 };
 pub use crate::storage::build::core::stage_cursor::exports::*;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_core::sys::root::range::{

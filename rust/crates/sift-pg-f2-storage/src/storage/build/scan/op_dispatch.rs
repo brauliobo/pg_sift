@@ -415,7 +415,7 @@ pub(crate) unsafe fn dispatch_scan_misc(op: c_int, a: *mut CScanOp) {
                 if !dc.is_null() {
                     a.u0 = u64::from((*dc).n_matches);
                     a.u1 = u64::from((*dc).n_maybe);
-                    a.u2 = u64::from(*dc.cast::<u32>());
+                    a.u2 = u64::from(dc.cast::<u32>().read_unaligned());
                 } else {
                     a.u0 = 0;
                     a.u1 = 0;

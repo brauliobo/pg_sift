@@ -586,7 +586,10 @@ pub(crate) fn locate_ordered_impl(
             if from == to {
                 continue;
             }
-            let nrows = *dir.byte_add((g as usize) * 64 + 12).cast::<u16>();
+            let nrows = dir
+                .byte_add((g as usize) * 64 + 12)
+                .cast::<u16>()
+                .read_unaligned();
             let tids = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
                 sift_r3_del_part_read_tids_try(rel, part, dir, g, output, eb)
             })?;

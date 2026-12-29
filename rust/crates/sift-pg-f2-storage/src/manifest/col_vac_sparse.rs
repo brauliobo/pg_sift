@@ -9,8 +9,8 @@ use crate::f2::manifest::col_delta_idx::remap::{
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
+use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
@@ -388,7 +388,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
             end: 0,
         };
         sift_cd_remap_part_cursor_init(&mut cur, rm, part_gen);
-        let tids_slice = slice::from_raw_parts(sparse_tids, sparse_ntids as usize);
+        let tids_slice = sift_pg_base::guard::opt_slice(sparse_tids, sparse_ntids as usize);
         for i in cur.pos as usize..cur.end as usize {
             let m = &*(*rm).slot.add(i);
             SPARSE_REMAP_CHECKS.fetch_add(1, Ordering::Relaxed);

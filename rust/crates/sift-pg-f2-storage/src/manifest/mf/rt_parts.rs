@@ -395,7 +395,7 @@ pub unsafe extern "C" fn sift_source_begin(
     unsafe {
         let e = &*entry;
         {
-            ptr::write_bytes(cursor, 0, 1);
+            *cursor = sift_pg_base::zero::FromZeros::new_zeroed();
             let c = &mut *cursor;
             c.next = e.manifest_blk;
             c.generation = e.manifest_gen;

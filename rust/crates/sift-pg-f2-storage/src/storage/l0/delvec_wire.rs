@@ -1,5 +1,4 @@
 use core::ffi::c_char;
-use core::slice;
 use sift_abi::SIFT_RS_BLCKSZ;
 use sift_f2_l0::delvec::{
     DvCoverage, DvHeader, SIFT_DV_COV_SIZE, SIFT_DV_ENTRY_SIZE, SIFT_DV_FLAG_DELTA_TAIL,
@@ -16,7 +15,7 @@ pub unsafe fn sift_dv_cov_check_stream(
     if bytes.is_null() || (base_len as usize) < SIFT_DV_HDR_SIZE {
         return c"the v2 deletion vector is too short for its coverage header".as_ptr();
     }
-    let buf = unsafe { slice::from_raw_parts(bytes.cast::<u8>(), base_len as usize) };
+    let buf = unsafe { sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), base_len as usize) };
     let Ok(hdr) = DvHeader::decode(buf) else {
         return c"the v2 deletion vector is too short for its coverage header".as_ptr();
     };
@@ -54,7 +53,7 @@ pub unsafe extern "C" fn sift_dvd_base_crc(bytes: *const c_char, base_len: u32) 
     if bytes.is_null() || (base_len as usize) < SIFT_DV_HDR_SIZE {
         return 0;
     }
-    let buf = unsafe { slice::from_raw_parts(bytes.cast::<u8>(), base_len as usize) };
+    let buf = unsafe { sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), base_len as usize) };
     dv_base_crc(buf, base_len as usize).unwrap_or(0)
 }
 pub unsafe fn sift_dvd_check_stream(
@@ -68,7 +67,7 @@ pub unsafe fn sift_dvd_check_stream(
         if bytes.is_null() || (len as usize) < SIFT_DV_HDR_SIZE {
             return c"the deletion vector has the wrong magic or size".as_ptr();
         }
-        let buf = slice::from_raw_parts(bytes.cast::<u8>(), len as usize);
+        let buf = sift_pg_base::guard::opt_slice(bytes.cast::<u8>(), len as usize);
         let Ok(hdr) = DvHeader::decode(buf) else {
             return c"the deletion vector has the wrong magic or size".as_ptr();
         };

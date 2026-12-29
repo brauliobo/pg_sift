@@ -14,7 +14,7 @@ use crate::f2::storage::granule::core::{
 };
 use core::ffi::{c_char, c_int};
 use core::mem::MaybeUninit;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::guard::{opt_slice, write_slice};
@@ -218,7 +218,10 @@ fn add_granule_rows(
             let (xmin, cmin, subxid) = {
                 write_slice(rb.tid.add(base), rows);
                 let slots = |p: *mut u32| {
-                    slice::from_raw_parts_mut(p.add(base).cast::<MaybeUninit<u32>>(), rows.len())
+                    sift_pg_base::guard::opt_slice_mut(
+                        p.add(base).cast::<MaybeUninit<u32>>(),
+                        rows.len(),
+                    )
                 };
                 (slots(rb.xmin), slots(rb.cmin), slots(rb.subxid))
             };
@@ -227,7 +230,7 @@ fn add_granule_rows(
                 xmin.fill(MaybeUninit::new(FROZEN_TRANSACTION_ID));
                 cmin.fill(MaybeUninit::new(0));
             } else {
-                let versions = slice::from_raw_parts(vers.add(r0 as usize), rows.len());
+                let versions = sift_pg_base::guard::opt_slice(vers.add(r0 as usize), rows.len());
                 for ((x, c), version) in xmin.iter_mut().zip(cmin).zip(versions) {
                     x.write(version.xmin);
                     c.write(version.cmin);
@@ -283,7 +286,7 @@ fn add_granule_rows(
                     let start = (*rb.estart.add(g)).add(base).cast::<MaybeUninit<u32>>();
                     (
                         *rb.nelem.add(g),
-                        slice::from_raw_parts_mut(start, cnt as usize + 1),
+                        sift_pg_base::guard::opt_slice_mut(start, cnt as usize + 1),
                     )
                 };
                 let Some(ref fg) = first[g] else {
@@ -352,7 +355,7 @@ fn add_granule_rows(
             let (sort_cols, tids, keys) = (
                 opt_slice(spec.sort_cols, spec.nsort as usize),
                 opt_slice(rb.tid.add(base), cnt as usize),
-                slice::from_raw_parts_mut(
+                sift_pg_base::guard::opt_slice_mut(
                     rb.keys
                         .add(base)
                         .cast::<MaybeUninit<[u8; SIFT_BOUND_BYTES]>>(),

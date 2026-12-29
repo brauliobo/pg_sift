@@ -1,6 +1,5 @@
 use super::{page_mut, require_rel};
 use crate::c::CAbiHost;
-use core::slice;
 use sift_abi::HostRel;
 use sift_f2_manifest::journal::{
     SIFT_KJ_HEADER_SIZE, SIFT_KJ_MAGIC, SIFT_KJ_SLOTS, SIFT_KJ_VERSION_LEGACY, SIFT_KJ_VERSION_V2,
@@ -98,8 +97,8 @@ pub unsafe extern "C" fn sift_rs_pack_assign_bins(
     let count = n as usize;
     let (len_slice, bin_slice) = unsafe {
         (
-            slice::from_raw_parts(lens, count),
-            slice::from_raw_parts_mut(out_bins, count),
+            sift_pg_base::guard::opt_slice(lens, count),
+            sift_pg_base::guard::opt_slice_mut(out_bins, count),
         )
     };
     let leaves = count.next_power_of_two();

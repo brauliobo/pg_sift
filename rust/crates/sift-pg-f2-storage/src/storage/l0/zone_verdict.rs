@@ -1,5 +1,4 @@
 use crate::host::sift_f2_collation_undecided;
-use core::slice;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
     SIFT_COL_CMP_JSON_TYPE, SIFT_COL_CMP_KEY_EXISTS, SIFT_COL_CMP_LE, SIFT_COL_CMP_LT,
@@ -119,7 +118,7 @@ fn pred_vals(p: &SiftColPred) -> &[SiftColValue] {
     if p.nvals <= 0 || p.vals.is_null() {
         &[]
     } else {
-        unsafe { slice::from_raw_parts(p.vals, p.nvals as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(p.vals, p.nvals as usize) }
     }
 }
 struct FloatSat {
@@ -268,7 +267,7 @@ fn int_in_verdict(
                 &mut n,
             );
             if !ivals.is_null() {
-                let sorted = slice::from_raw_parts(ivals, n as usize);
+                let sorted = sift_pg_base::guard::opt_slice(ivals, n as usize);
                 let any = set_meets_i64(sorted, zmin, zmax);
                 let in_all = every && set_covers_i64(sorted, zmin, zmax);
                 return if !any {

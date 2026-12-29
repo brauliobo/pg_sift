@@ -10,7 +10,6 @@ use core::ffi::c_void;
 use core::ffi::{c_char, c_int};
 use core::ptr;
 #[cfg(feature = "host-pg")]
-use core::slice;
 #[cfg(feature = "host-pg")]
 use sift_abi::SiftStatus;
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -117,7 +116,7 @@ pub(crate) unsafe fn collect_c_blobs<'a>(
         if p.is_null() || (l as usize) < min_len {
             return None;
         }
-        slices.push(unsafe { core::slice::from_raw_parts(p.cast::<u8>(), l as usize) });
+        slices.push(unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), l as usize) });
     }
     Some(slices)
 }
@@ -480,12 +479,12 @@ pub unsafe fn sift_f2_str_cmp(a: *const c_char, alen: u32, b: *const c_char, ble
     let sa = if alen == 0 {
         &[][..]
     } else {
-        unsafe { slice::from_raw_parts(a.cast::<u8>(), alen as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(a.cast::<u8>(), alen as usize) }
     };
     let sb = if blen == 0 {
         &[][..]
     } else {
-        unsafe { slice::from_raw_parts(b.cast::<u8>(), blen as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(b.cast::<u8>(), blen as usize) }
     };
     match sa.cmp(sb) {
         Ordering::Less => -1,

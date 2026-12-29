@@ -21,7 +21,7 @@ pub use crate::storage::l0::del::pend::stamp::{
     sift_r3_pend_del_unpair,
 };
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 /// C-ABI mirror of `SiftPendDelIndex` (64 bytes).

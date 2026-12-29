@@ -324,7 +324,10 @@ pub unsafe fn sift_hybrid_encode_slice(
         }
         let chunks_base = gbuf.data.add(16);
         for c in 0..nc.max(0) as usize {
-            *encs.add(c) = *chunks_base.add((c + 1) * 16 + 8).cast::<u16>();
+            *encs.add(c) = chunks_base
+                .add((c + 1) * 16 + 8)
+                .cast::<u16>()
+                .read_unaligned();
         }
         let km_ncols = c_int::from(h.km_spec_ncols);
         pg_result(h.rel, || {

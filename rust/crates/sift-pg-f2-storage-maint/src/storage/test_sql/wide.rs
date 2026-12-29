@@ -26,7 +26,7 @@ use crate::f2::storage::test_sql::host::{
 };
 use crate::f2::storage::test_sql::requests;
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_part::wide::SiftWideMeta;
@@ -305,7 +305,7 @@ fn find_blocked_sec(p: *const CSiftPart) -> Option<CSecDirEntry> {
     if nsec == 0 || secdir.is_null() {
         return None;
     }
-    let secs = unsafe { slice::from_raw_parts(secdir, nsec) };
+    let secs = unsafe { sift_pg_base::guard::opt_slice(secdir, nsec) };
     secs.iter()
         .copied()
         .find(|s| (s.flags & SIFT_SEC_FLAG_BLOCKED) != 0)
@@ -454,7 +454,7 @@ pub fn sql_blocked_sec_info(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRe
                 return Ok(());
             }
             let p = part_open_desc_rs(rel.raw(), pd, e.part_id as u32)?;
-            let secs = slice::from_raw_parts((*p).secdir, (*p).hdr.nsec as usize);
+            let secs = sift_pg_base::guard::opt_slice((*p).secdir, (*p).hdr.nsec as usize);
             for se in secs {
                 if se.tag != SEC_PREAGG && se.tag != SEC_PREAGG_ROLLUP && se.tag != SEC_DERIVED_LIST
                 {

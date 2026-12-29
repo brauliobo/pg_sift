@@ -194,7 +194,7 @@ pub unsafe fn sift_r3_kll_resolve_index_col(
             }
             let col_name = {
                 let cs = &*c;
-                String::from_utf8_lossy(core::slice::from_raw_parts(
+                String::from_utf8_lossy(sift_pg_base::guard::opt_slice(
                     cs.name.cast::<u8>(),
                     cs.len as usize,
                 ))

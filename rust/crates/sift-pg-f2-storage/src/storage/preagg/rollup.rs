@@ -6,7 +6,7 @@ use crate::f2::storage::preagg::types::{
 use crate::host::sift_preagg_soa_gran_unpack_into;
 use core::cmp::Ordering;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_preagg::compact::{rollup_elidable, unpack_cell};
 use sift_f2_preagg::wire::{
     PreaggCubeDesc, PreaggMeasure, SIFT_PCUBE_ELEM_ENUM, SIFT_PCUBE_ELEM_ENUM_NN,
@@ -171,9 +171,9 @@ pub unsafe fn sift_preagg_rollup_elide(
         let csize = c.cell_size();
         let ndims = usize::from(c.ndims);
         let (ff, cf, of) = (
-            slice::from_raw_parts(ffirst, ng_u + 1),
-            slice::from_raw_parts(first, ng_u + 1),
-            slice::from_raw_parts_mut(out_first, ng_u + 1),
+            sift_pg_base::guard::opt_slice(ffirst, ng_u + 1),
+            sift_pg_base::guard::opt_slice(first, ng_u + 1),
+            sift_pg_base::guard::opt_slice_mut(out_first, ng_u + 1),
         );
         let (fc_bytes, c_bytes, dist_bytes) = (
             part_buf_bytes(fc_buf),
@@ -267,12 +267,12 @@ pub unsafe fn sift_preagg_rollup_fill(
         let full_s = if nf == 0 || full.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(full, nf * csize)
+            sift_pg_base::guard::opt_slice(full, nf * csize)
         };
         let stored_s = if ns == 0 || stored.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(stored, ns * csize)
+            sift_pg_base::guard::opt_slice(stored, ns * csize)
         };
         let out_cap = (nf + ns) * csize;
         if out_cap > 0 && out.is_null() {
@@ -281,7 +281,7 @@ pub unsafe fn sift_preagg_rollup_fill(
         let out_s = if out_cap == 0 {
             &mut [][..]
         } else {
-            slice::from_raw_parts_mut(out, out_cap)
+            sift_pg_base::guard::opt_slice_mut(out, out_cap)
         };
         let idx = children_by_group(full_s, nf, csize, ndims);
         let (mut n, mut at, mut j) = (0usize, 0usize, 0usize);
@@ -499,8 +499,8 @@ pub unsafe fn sift_preagg_sec_gran_cells(
             return false;
         }
         let (sec_s, cubes_s, cells_buf) = (
-            slice::from_raw_parts(sec, slen as usize),
-            slice::from_raw_parts(cubes, (k as usize) + 1),
+            sift_pg_base::guard::opt_slice(sec, slen as usize),
+            sift_pg_base::guard::opt_slice(cubes, (k as usize) + 1),
             &mut *cells,
         );
         let cd = &cubes_s[k as usize];

@@ -234,7 +234,7 @@ unsafe fn sift_r3_derived_range_iter_init_try(
     sift_pg_base::guard::call_host(|err| unsafe {
         host_try_unit(err, || {
             let iter = it.cast::<DerivedRangeIterC>();
-            ptr::write_bytes(iter, 0, 1);
+            *iter = sift_pg_base::zero::FromZeros::new_zeroed();
             (*iter).ledger = previous.cast();
             (*iter).src_gen = src_gen;
             (*iter).pos = if !previous.is_null() {
@@ -920,3 +920,4 @@ pub unsafe fn sift_rs_derived_split_add_part(
         )
     }
 }
+sift_pg_base::from_zeros!(DerivedRangeIterC);

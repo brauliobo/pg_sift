@@ -417,7 +417,7 @@ unsafe fn scan_granules(
                 };
                 pg_op(16, &mut pwop)?;
                 if pwop.b0 {
-                    if !dg.is_null() && *dg.cast::<u16>() > 0 {
+                    if !dg.is_null() && dg.cast::<u16>().read_unaligned() > 0 {
                         sift_scan_pg_gran_stat(
                             s,
                             GSTAT_DIRTY,

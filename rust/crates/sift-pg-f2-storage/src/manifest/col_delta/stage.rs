@@ -9,7 +9,7 @@ use crate::manifest::{
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
@@ -46,7 +46,7 @@ unsafe fn grow_open_hash_table<T: Copy>(
         .cast();
         let dst = sift_pg_base::guard::opt_slice_mut(p, new_cap as usize);
         if !old_ptr.is_null() {
-            for &entry in slice::from_raw_parts(old_ptr, old_cap as usize) {
+            for &entry in sift_pg_base::guard::opt_slice(old_ptr, old_cap as usize) {
                 insert(dst, entry);
             }
             sift_r3_pfree(old_ptr);
@@ -140,7 +140,7 @@ fn tids_add(st: &mut CSiftColDeltaStage, tid: u64) -> Result<(), SiftError> {
             })?;
             st.tids_cap = cap;
         }
-        let tids = slice::from_raw_parts_mut(st.tids, st.tids_cap as usize);
+        let tids = sift_pg_base::guard::opt_slice_mut(st.tids, st.tids_cap as usize);
         let i = tid_slot_idx(tids, tid);
         if tids[i] == 0 {
             st.tids_n += 1;
@@ -159,7 +159,7 @@ pub unsafe extern "C" fn sift_col_delta_stage_holds_in(
         if st.flushing || st.tids_n == 0 || lo > hi {
             return false;
         }
-        let tids = slice::from_raw_parts(st.tids, st.tids_cap as usize);
+        let tids = sift_pg_base::guard::opt_slice(st.tids, st.tids_cap as usize);
         if hi - lo >= u64::from(st.tids_n) {
             return tids.iter().any(|&v| v != 0 && v > lo && v - 1 <= hi);
         }
@@ -282,7 +282,8 @@ pub unsafe fn sift_rs_col_delta_stage_drop_sub(
         stage.n = i;
         if !stage.tids.is_null() {
             stage.tids_n = 0;
-            ptr::write_bytes(stage.tids, 0, stage.tids_cap as usize);
+            sift_pg_base::guard::opt_slice_mut(stage.tids, stage.tids_cap as usize)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             for it in sift_pg_base::guard::opt_slice(stage.items, stage.n.max(0) as usize) {
                 if !it.rec.is_null() {
                     let mut h = SiftColDeltaEntryHdr::default();
@@ -304,7 +305,7 @@ pub unsafe fn sift_col_delta_stage_promote_sub(st: *mut CSiftColDeltaStage, sub:
         if stage.sub_items == 0 || stage.n <= 0 {
             return;
         }
-        let items = slice::from_raw_parts_mut(stage.items, stage.n as usize);
+        let items = sift_pg_base::guard::opt_slice_mut(stage.items, stage.n as usize);
         (stage, items)
     };
     for it in items.iter_mut().rev() {
@@ -354,7 +355,7 @@ pub unsafe fn sift_col_delta_stage_part_bytes(st: *const CSiftColDeltaStage, par
         if stage.part_bytes_cap == 0 {
             return 0;
         }
-        slice::from_raw_parts(
+        sift_pg_base::guard::opt_slice(
             stage.part_bytes_tab.cast::<CSiftCdPartBytes>(),
             stage.part_bytes_cap as usize,
         )
@@ -393,7 +394,7 @@ pub unsafe fn sift_rs_col_delta_stage_by_part(
                 live += 1;
             }
         }
-        let ord_slice = slice::from_raw_parts_mut(ord, live);
+        let ord_slice = sift_pg_base::guard::opt_slice_mut(ord, live);
         sift_host::sort::sort_by(&mut ord_slice[..], &mut |&a, &b| {
             let (ia, ib) = (
                 (*stage.items.add(a as usize)).part_id,
@@ -417,14 +418,15 @@ pub unsafe fn sift_rs_col_delta_stage_compact(
         stage.tids_n = 0;
         stage.part_bytes_n = 0;
         if !stage.tids.is_null() {
-            ptr::write_bytes(stage.tids, 0, stage.tids_cap as usize);
+            sift_pg_base::guard::opt_slice_mut(stage.tids, stage.tids_cap as usize)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         }
         if !stage.part_bytes_tab.is_null() {
-            ptr::write_bytes(
+            sift_pg_base::guard::opt_slice_mut(
                 stage.part_bytes_tab.cast::<CSiftCdPartBytes>(),
-                0,
                 stage.part_bytes_cap as usize,
-            );
+            )
+            .fill(Default::default());
         }
         if stage.bytes == 0 {
             if !records.is_null() {
@@ -462,6 +464,10 @@ pub unsafe fn sift_col_delta_stage_free(st: *mut CSiftColDeltaStage) {
         if !stage.tids.is_null() {
             sift_r3_pfree(stage.tids);
         }
-        ptr::write_bytes(st, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(
+            st.cast::<u8>(),
+            core::mem::size_of::<CSiftColDeltaStage>(),
+        )
+        .fill(0);
     }
 }

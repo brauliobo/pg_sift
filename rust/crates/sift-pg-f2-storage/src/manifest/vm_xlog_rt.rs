@@ -80,7 +80,8 @@ pub(crate) unsafe fn part_tail_write_xlog_inner(
         let pt_cd = page.add(SIFT_PAGE_DATA_OFFSET + 56);
         let rec_cd = (&raw const (*rec).col_delta).cast::<u8>();
         let cd_ch = (*rec).is_new != 0
-            || core::slice::from_raw_parts(pt_cd, 32) != core::slice::from_raw_parts(rec_cd, 32);
+            || sift_pg_base::guard::opt_slice(pt_cd, 32)
+                != sift_pg_base::guard::opt_slice(rec_cd, 32);
         let appends = sift_part_append_counter(loc, (*rec).part_id);
         let cd_app = if cd_ch {
             sift_part_cd_append_counter(loc, (*rec).part_id)
@@ -190,7 +191,8 @@ pub unsafe extern "C" fn sift_vm_apply_set(
         );
         if n > 0 {
             if init {
-                ptr::write_bytes(page, 0, SIFT_RS_BLCKSZ);
+                sift_pg_base::guard::opt_slice_mut(page, SIFT_RS_BLCKSZ)
+                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 page.add(12).cast::<u16>().write_unaligned(24);
                 page.add(14)
                     .cast::<u16>()
@@ -214,11 +216,11 @@ pub unsafe extern "C" fn sift_vm_apply_set(
             };
             let nu = n as usize;
             let mut pay = Vec::with_capacity(nu * 10);
-            pay.extend_from_slice(core::slice::from_raw_parts(
+            pay.extend_from_slice(sift_pg_base::guard::opt_slice(
                 idx.as_ptr().cast::<u8>(),
                 nu * 2,
             ));
-            pay.extend_from_slice(core::slice::from_raw_parts(
+            pay.extend_from_slice(sift_pg_base::guard::opt_slice(
                 bits.as_ptr().cast::<u8>(),
                 nu * 8,
             ));

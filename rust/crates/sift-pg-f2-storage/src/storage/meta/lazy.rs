@@ -9,7 +9,6 @@ use crate::host::{
 use core::ffi::c_void;
 #[cfg(feature = "host-pg")]
 use core::ptr;
-use core::slice;
 
 #[cfg(feature = "host-pg")]
 const SIFT_LF_SPARSE_DIV: u32 = 8;
@@ -80,7 +79,7 @@ pub unsafe fn sift_lf_count(active: *const u64, nrows: u32) -> u32 {
     }
     let words = nrows.div_ceil(64) as usize;
     // SAFETY: `active` holds `words` readable u64s.
-    let slice_w = unsafe { slice::from_raw_parts(active, words) };
+    let slice_w = unsafe { sift_pg_base::guard::opt_slice(active, words) };
     slice_w.iter().map(|w| w.count_ones()).sum()
 }
 
@@ -100,7 +99,7 @@ pub unsafe extern "C" fn sift_lf_init(
     }
     // SAFETY: zeroes `lf` and initializes `ops`, `ctx`, and adaptive filter.
     unsafe {
-        ptr::write_bytes(lf, 0, 1);
+        *lf = sift_pg_base::zero::FromZeros::new_zeroed();
         (*lf).ops = ops;
         (*lf).ctx = ctx;
         sift_afilt_init((&raw mut (*lf).af), init, n, io_cold);
@@ -201,3 +200,4 @@ pub unsafe extern "C" fn sift_lf_granule(
         r
     }
 }
+sift_pg_base::from_zeros!(SiftLazyFilter);

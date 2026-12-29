@@ -133,7 +133,8 @@ unsafe extern "C" fn count_rows_cb(ctx: *mut c_void, _blk: u32, pg: *const c_cha
     let (_lsn, _lower, ptype, is_dir, prows, _nrecs, _max_xid) = unsafe { read_hot_page_info(pg) };
     unsafe {
         if ptype == SIFT_PT_L0_SLAB && !is_dir {
-            *ctx.cast::<u64>() += prows as u64;
+            let p = ctx.cast::<u64>();
+            p.write_unaligned(p.read_unaligned() + prows as u64);
         }
     }
 }

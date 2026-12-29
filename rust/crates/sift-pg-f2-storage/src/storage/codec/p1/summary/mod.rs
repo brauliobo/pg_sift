@@ -24,7 +24,7 @@ use crate::f2::storage::l0::rowbuf::{
     sift_r3_rowbuf_copy_row, sift_r3_rowbuf_new_named, sift_rowbuf_free,
 };
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_l0::p1_observe::{
     P1_FAST_SLOTS, fast_str_slot, hll_add, hll_estimate, observe_f8_reservoir, observe_int_col,
@@ -62,7 +62,8 @@ pub(crate) fn p1_dict_set_free_impl(cs: &mut CP1ColSummary) {
 fn dict_set_rehash(cs: &mut CP1ColSummary, new_slot_cap: u32) -> Result<(), SiftError> {
     unsafe {
         let slots = scope_alloc((new_slot_cap as usize) * 4, false)?.cast::<i32>();
-        ptr::write_bytes(slots.cast::<u8>(), 0xFF, (new_slot_cap as usize) * 4);
+        sift_pg_base::guard::opt_slice_mut(slots.cast::<u8>(), (new_slot_cap as usize) * 4)
+            .fill(0xFF);
         let mask = new_slot_cap - 1;
         for id in 0..cs.dict_n as usize {
             let (p, len) = (
@@ -124,13 +125,13 @@ pub(crate) fn dict_set_insert_id(
         let target = if len == 0 {
             &[]
         } else {
-            slice::from_raw_parts(s.cast::<u8>(), len as usize)
+            sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize)
         };
         while *cs.dict_slots.add(at as usize) >= 0 {
             let id = (*cs.dict_slots.add(at as usize)) as usize;
             if *cs.dict_len.add(id) == len {
                 let eq = len == 0 || {
-                    let cand = slice::from_raw_parts(
+                    let cand = sift_pg_base::guard::opt_slice(
                         cs.dict_bytes
                             .data
                             .add(*cs.dict_off.add(id) as usize)

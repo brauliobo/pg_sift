@@ -1,7 +1,7 @@
 pub use crate::f2::consts::SIFT_TIER_OK;
 use crate::f2::storage::common::host_palloc;
 use core::ffi::c_char;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_tier::TierStatus;
 use sift_f2_tier::crypto::crc32c_extend;
 use sift_f2_tier::prefetch::{PrefetchPlan, RawRange};
@@ -58,7 +58,7 @@ pub unsafe extern "C" fn sift_tier_crc32c_extend(crc: u32, data: *const u8, len:
     if len == 0 || data.is_null() {
         return crc;
     }
-    let bytes = unsafe { slice::from_raw_parts(data.cast::<u8>(), len) };
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(data.cast::<u8>(), len) };
     crc32c_extend(crc, bytes)
 }
 /* ---- Pure range coalescer (`sift_tier_plan_ranges`) ---- */

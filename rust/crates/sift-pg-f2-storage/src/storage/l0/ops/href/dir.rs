@@ -83,7 +83,7 @@ pub(crate) fn href_chain_read_impl(
                 let sl = sift_r3_pf_page_data(pg.cast_mut()).cast::<L0SlabPageHeader>();
                 let prows = ((*sl).page_rows) as usize;
                 let (prev, rptr) = ((*sl).link_blk, sl.add(1).cast::<CL0HeapRef>());
-                let slice = core::slice::from_raw_parts(rptr, prows);
+                let slice = sift_pg_base::guard::opt_slice(rptr, prows);
                 segs.push((cur, slice.to_vec()));
                 total += prows;
                 blk = prev;

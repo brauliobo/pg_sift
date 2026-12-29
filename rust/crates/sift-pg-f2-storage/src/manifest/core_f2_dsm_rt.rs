@@ -70,12 +70,13 @@ unsafe extern "C" fn mc_match_db(
     _val: *const c_void,
     arg: *mut c_void,
 ) -> bool {
-    unsafe { (*key.cast::<CRelFileLocator>()).db_oid == *arg.cast::<u32>() }
+    unsafe { (*key.cast::<CRelFileLocator>()).db_oid == arg.cast::<u32>().read_unaligned() }
 }
 unsafe extern "C" fn mc_init_cb(raw: *mut c_void, _area: *mut c_void) {
     unsafe {
         let base = align_cl(raw.cast::<u8>());
-        ptr::write_bytes(base, 0, MC_TABLE_SIZE);
+        sift_pg_base::guard::opt_slice_mut(base, MC_TABLE_SIZE)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let tranche = sift_pg_tranche_new(MC_NAME.as_ptr());
         *base.cast::<core::ffi::c_int>() = tranche;
         crate::host::sift_comb_pool_init(base.add(MC_DYN_POOL_OFF).cast());
@@ -314,7 +315,8 @@ static RECYCLED_SHM: AtomicPtr<RecycledShm> = AtomicPtr::new(ptr::null_mut());
 static RECYCLED_TRIED: AtomicBool = AtomicBool::new(false);
 unsafe extern "C" fn recycled_init_cb(raw: *mut c_void, _area: *mut c_void) {
     unsafe {
-        ptr::write_bytes(raw.cast::<u8>(), 0, core::mem::size_of::<RecycledShm>());
+        sift_pg_base::guard::opt_slice_mut(raw.cast::<u8>(), core::mem::size_of::<RecycledShm>())
+            .fill(0);
         sift_cf2_rt_spin_init(raw.cast());
     }
 }

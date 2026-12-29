@@ -278,8 +278,8 @@ unsafe fn same_optional_section(
         let eq = pa.is_null() == pb.is_null()
             && la == lb
             && (pa.is_null()
-                || core::slice::from_raw_parts(pa.cast::<u8>(), la as usize)
-                    == core::slice::from_raw_parts(pb.cast::<u8>(), lb as usize));
+                || sift_pg_base::guard::opt_slice(pa.cast::<u8>(), la as usize)
+                    == sift_pg_base::guard::opt_slice(pb.cast::<u8>(), lb as usize));
         if !pa.is_null() {
             pg_free(pa);
         }

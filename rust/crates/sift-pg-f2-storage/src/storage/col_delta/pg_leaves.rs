@@ -248,7 +248,7 @@ pub(crate) unsafe fn sift_cd_pg_chain_load_try(
         *loaded = false;
         *recycled = false;
         *why_out = ptr::null();
-        ptr::write_bytes(chain, 0, 1);
+        *chain = sift_pg_base::zero::FromZeros::new_zeroed();
         if with_struct_read {
             let mut read: crate::f2::manifest::mf::io::CSiftStructRead =
                 sift_pg_base::zero::FromZeros::new_zeroed();

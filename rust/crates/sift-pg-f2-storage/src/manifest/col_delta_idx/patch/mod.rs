@@ -12,7 +12,7 @@ use crate::f2::manifest::col_delta_types::{
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_host::SiftError;
 /* ---- view patching ---- */
@@ -61,7 +61,7 @@ unsafe fn dict_code(d: &CSiftGranuleDict, s: *const u8, len: u32) -> u32 {
         if d.n == 0 {
             return 0;
         }
-        let offs = slice::from_raw_parts(d.off, (d.n as usize) + 1);
+        let offs = sift_pg_base::guard::opt_slice(d.off, (d.n as usize) + 1);
         let (mut lo, mut hi) = (0usize, d.n as usize);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;

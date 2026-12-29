@@ -183,7 +183,7 @@ unsafe fn grow_huge(p: *mut c_void, old: usize, new: usize) -> Result<*mut c_voi
             scope_alloc_huge(new)?
         };
         if new > old {
-            ptr::write_bytes(q.cast::<u8>().add(old), 0, new - old);
+            sift_pg_base::guard::opt_slice_mut(q.cast::<u8>().add(old), new - old).fill(0);
         }
         Ok(q)
     }

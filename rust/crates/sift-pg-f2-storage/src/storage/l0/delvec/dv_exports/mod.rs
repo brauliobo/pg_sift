@@ -16,7 +16,7 @@ use crate::f2::storage::l0::delvec::write::{
 };
 use crate::storage::l0::delvec::dv::*;
 use core::ffi::{CStr, c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, HostSnap, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::pg_result;
@@ -64,7 +64,7 @@ pub unsafe fn sift_dv_granule_equal(left: *const CDv, lg: u32, right: *const CDv
             return false;
         }
         let n = ar.ndead as usize;
-        slice::from_raw_parts(ar.rows, n) == slice::from_raw_parts(br.rows, n)
+        sift_pg_base::guard::opt_slice(ar.rows, n) == sift_pg_base::guard::opt_slice(br.rows, n)
     }
 }
 pub unsafe fn sift_dv_ndead(dv: *const CDv) -> u64 {
@@ -197,7 +197,8 @@ pub unsafe fn sift_r3_dv_mask64(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            ptr::write_bytes(words128, 0, SIFT_DV_MASK_WORDS);
+            sift_pg_base::guard::opt_slice_mut(words128, SIFT_DV_MASK_WORDS)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             if !snap.is_null() && *snap.cast::<c_int>() == SNAPSHOT_ANY {
                 *out = 0;
                 return Ok(());

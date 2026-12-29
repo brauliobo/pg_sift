@@ -190,7 +190,8 @@ pub unsafe fn sift_rs_f2_granule_spans(
                     zbytes,
                     zones.as_mut_ptr().cast()
                 ))?;
-                let vals = slice::from_raw_parts(ksr.extra.in_vals, ksr.n_in_vals as usize);
+                let vals =
+                    sift_pg_base::guard::opt_slice(ksr.extra.in_vals, ksr.n_in_vals as usize);
                 let desc = (ksr.flags & SIFT_KEY_DESC) != 0;
                 let mut n = 0usize;
                 let mut at = 0usize;
@@ -306,7 +307,7 @@ pub unsafe extern "C" fn sift_f2_time_window_leaf(
         let pslice = if npreds <= 0 || preds.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(preds, npreds as usize)
+            sift_pg_base::guard::opt_slice(preds, npreds as usize)
         };
         for p in pslice {
             if p.col == col {

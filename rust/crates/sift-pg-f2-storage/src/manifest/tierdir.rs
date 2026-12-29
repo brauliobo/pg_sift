@@ -9,7 +9,7 @@ use crate::f2::manifest::mf::rt_parts::new_gen_inner;
 use crate::f2::manifest::pg_io::sift_f2_pg_now_us;
 use core::cmp::Ordering;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_manifest::tierdir::{
     TierDirPage, apply_tier_compat_flags, check_tier_refs, expire_tier_ref, format_tier_interior,
     format_tier_leaf, merge_tier_leaf_ops, read_tier_page, tier_grace_us, tier_int_route,
@@ -373,7 +373,7 @@ unsafe fn prepare_tier_ops(
         let ndrop = ndrop_in.max(0) as usize;
         let mut set: Vec<SiftTierPartRef> = Vec::with_capacity(nset + expire_gens.len());
         if nset > 0 {
-            set.extend_from_slice(slice::from_raw_parts(set_tier, nset));
+            set.extend_from_slice(sift_pg_base::guard::opt_slice(set_tier, nset));
         }
         let now = sift_f2_pg_now_us();
         let grace = sift_tier_grace_us();
@@ -388,7 +388,7 @@ unsafe fn prepare_tier_ops(
             set.push(expire_tier_ref(&live, now, grace));
         }
         let mut drops: Vec<u64> = if ndrop > 0 {
-            slice::from_raw_parts(drop_tier_gens, ndrop).to_vec()
+            sift_pg_base::guard::opt_slice(drop_tier_gens, ndrop).to_vec()
         } else {
             Vec::new()
         };

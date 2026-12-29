@@ -568,7 +568,7 @@ pub unsafe fn sift_f2d_key_bound_image(
         }
         let fill = if upper { 0xFFu8 } else { 0u8 };
         if len < SIFT_KEY_BYTES_MAX {
-            ptr::write_bytes(out.add(len), fill, SIFT_KEY_BYTES_MAX - len);
+            sift_pg_base::guard::opt_slice_mut(out.add(len), SIFT_KEY_BYTES_MAX - len).fill(fill);
         }
     }
 }

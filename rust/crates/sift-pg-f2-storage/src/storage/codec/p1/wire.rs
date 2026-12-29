@@ -24,7 +24,7 @@ use crate::f2::storage::granule::enc::{cc_policy_tier_impl, sb_append, sb_append
 use crate::f2::storage::granule::enc_str::dict_code_impl;
 use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_create;
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_f2_l0::p1_observe::dict_hash_lookup;
 use sift_host::SiftError;
@@ -366,7 +366,7 @@ fn encode_str_dict_sec(
                 let sl = (*d.len.add(idx)) as usize;
                 if sl > 0 {
                     let sp = *d.p.add(idx);
-                    bytes.extend_from_slice(slice::from_raw_parts(sp.cast::<u8>(), sl));
+                    bytes.extend_from_slice(sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl));
                 }
                 off[i + 1] = bytes.len() as u32;
             }

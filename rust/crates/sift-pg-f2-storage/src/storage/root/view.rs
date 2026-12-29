@@ -260,7 +260,7 @@ unsafe fn strs_view(
             let dc = sift_alloc(dc_bytes).cast::<u32>();
             let d = sift_alloc(size_of::<CGranuleDict>()).cast::<CGranuleDict>();
             if sift_granule_str_codes_cap(v, c, dc, cap as u32, nl, d) {
-                ptr::write_bytes(dc.add(nu).cast::<u8>(), 0, SIFT_VEC_PAD);
+                sift_pg_base::guard::opt_slice_mut(dc.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
                 cv.dcode = dc.cast_const();
                 cv.dict = d;
                 return;
@@ -340,7 +340,7 @@ unsafe fn sparse_scalar_view<T: Copy>(
             sift_alloc(nru * size_of::<T>()).cast::<T>()
         };
         let dst = sift_alloc(nu * size_of::<T>() + SIFT_VEC_PAD).cast::<T>();
-        ptr::write_bytes(dst.add(nu).cast::<u8>(), 0, SIFT_VEC_PAD);
+        sift_pg_base::guard::opt_slice_mut(dst.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
         point_fn(v, c, rows, nrows as u16, sv, sn);
         scatter(rows, sv, nrows, dst, n);
         dst.cast_const()
@@ -446,12 +446,12 @@ unsafe fn decode_view(
             sparse_view(memo, v, c, n, codes, rows, nrows, nl, &mut cv);
         } else if cv.kind == SIFT_CELL_INT {
             let iv = sift_alloc(nu * size_of::<i64>() + SIFT_VEC_PAD).cast::<i64>();
-            ptr::write_bytes(iv.add(nu).cast::<u8>(), 0, SIFT_VEC_PAD);
+            sift_pg_base::guard::opt_slice_mut(iv.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
             sift_granule_ints(v, c, iv, nl);
             cv.i = iv.cast_const();
         } else if cv.kind == SIFT_CELL_F8 {
             let fv = sift_alloc(nu * size_of::<f64>() + SIFT_VEC_PAD).cast::<f64>();
-            ptr::write_bytes(fv.add(nu).cast::<u8>(), 0, SIFT_VEC_PAD);
+            sift_pg_base::guard::opt_slice_mut(fv.add(nu).cast::<u8>(), SIFT_VEC_PAD).fill(0);
             sift_granule_f8(v, c, fv, nl);
             cv.f = fv.cast_const();
         } else {
@@ -525,7 +525,7 @@ pub unsafe fn sift_f2_decode_elem_view(
         let nl = if (*cv).isnull.is_null() {
             let tg = sift_alloc(nu).cast::<u8>();
             let nl_p = sift_alloc(nu).cast::<bool>();
-            ptr::write_bytes(nl_p, 1, nu);
+            sift_pg_base::guard::opt_slice_mut(nl_p, nu).fill(true);
             (*cv).kind = cell_kind_of(def.store);
             if (*cv).kind == SIFT_CELL_INT {
                 (*cv).i = sift_alloc0(nu * size_of::<i64>() + SIFT_VEC_PAD).cast::<i64>();

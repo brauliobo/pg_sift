@@ -26,7 +26,7 @@ use crate::f2::storage::test_sql::host::{
 };
 use crate::f2::storage::test_sql::requests;
 use core::ffi::{CStr, c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_host::SiftError;
@@ -183,9 +183,9 @@ fn leaves_of_granule(
     let mut lnull_cols: Vec<Vec<bool>> = vec![Vec::new(); ncols];
     let (kinds, parents, defs) = unsafe {
         (
-            slice::from_raw_parts(f.kinds, ncols),
-            slice::from_raw_parts(f.parent, ncols),
-            slice::from_raw_parts(schema.cols, ncols),
+            sift_pg_base::guard::opt_slice(f.kinds, ncols),
+            sift_pg_base::guard::opt_slice(f.parent, ncols),
+            sift_pg_base::guard::opt_slice(schema.cols, ncols),
         )
     };
     let run = (|| -> Result<(), SiftError> {
@@ -271,7 +271,7 @@ fn leaves_of_granule(
                             0
                         } else {
                             let pb = unsafe {
-                                slice::from_raw_parts(pay_ptr.cast::<u8>(), plen as usize)
+                                sift_pg_base::guard::opt_slice(pay_ptr.cast::<u8>(), plen as usize)
                             };
                             datum_payload_text(has_path, is_num, pb)?
                         };

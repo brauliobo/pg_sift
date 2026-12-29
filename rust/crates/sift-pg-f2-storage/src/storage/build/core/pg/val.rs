@@ -497,7 +497,7 @@ pub unsafe fn sift_r3_val_log_done(
             reserved,
             budget
         ));
-        let bi = |p: *const u8, idx: usize| *p.cast::<i64>().add(idx);
+        let bi = |p: *const u8, idx: usize| p.cast::<i64>().add(idx).read_unaligned();
         let wal_bytes_off = 16usize; // pgWalUsage.wal_bytes (after wal_records u64, wal_fpi u64)
         let cur_w = cur_wal
             .as_ptr()

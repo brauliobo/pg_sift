@@ -451,7 +451,7 @@ pub(crate) unsafe fn sift_rs_xform_prepare_batch_full(
                             sift_transform_draft_free(&mut ld);
                         }
                         if legacy_out.len() > 1 {
-                            sort_out_idx_entries(core::slice::from_raw_parts_mut(
+                            sort_out_idx_entries(sift_pg_base::guard::opt_slice_mut(
                                 legacy_out.as_mut_ptr().cast::<OutIdxEntry>(),
                                 legacy_out.len(),
                             ));

@@ -23,7 +23,7 @@ pub use crate::manifest::col_delta::chain::sift_col_delta_chain_free;
 use crate::manifest::{INVALID_BLOCK_NUMBER, SIFT_FIB64, internal_err, sift_tid_block_bit};
 use core::ffi::{c_char, c_int};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_abi::pg::{FIRST_NORMAL_XID, FROZEN_XID};
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
@@ -258,7 +258,7 @@ pub unsafe fn sift_col_delta_payload_bytes(cols: *const CSiftColDeltaCol, ncols:
     if ncols <= 0 || cols.is_null() {
         return 0;
     }
-    let s = unsafe { slice::from_raw_parts(cols, ncols as usize) };
+    let s = unsafe { sift_pg_base::guard::opt_slice(cols, ncols as usize) };
     payload_bytes_slice(s)
 }
 pub unsafe extern "C" fn sift_col_delta_encode(
@@ -275,13 +275,16 @@ pub unsafe extern "C" fn sift_col_delta_encode(
         let col_slice = if ncols <= 0 || cols.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(cols, ncols as usize)
+            sift_pg_base::guard::opt_slice(cols, ncols as usize)
         };
         let rec_bytes = rec_fits(cap, flags, col_slice);
         if rec_bytes == 0 {
             return 0;
         }
-        let (target, buf) = (&*t, slice::from_raw_parts_mut(dst, rec_bytes as usize));
+        let (target, buf) = (
+            &*t,
+            sift_pg_base::guard::opt_slice_mut(dst, rec_bytes as usize),
+        );
         buf.fill(0);
         let h = SiftColDeltaEntryHdr {
             part_gen: target.part_gen,

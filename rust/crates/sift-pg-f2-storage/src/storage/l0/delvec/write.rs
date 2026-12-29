@@ -354,7 +354,8 @@ pub(crate) fn dvb_finish_impl(
         if buf.is_null() {
             return Err(err_from_buf(status_from_eb(&eb, SiftStatus::ErrOom), &eb));
         }
-        ptr::write_bytes(buf, 0, total as usize);
+        sift_pg_base::guard::opt_slice_mut(buf, total as usize)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let dirty = buf.add((hdr_sz + cov_sz) as usize).cast::<u64>();
         let adj = (base - PAY_LEAD as u64) as u32;
         for e in &mut b.ent {

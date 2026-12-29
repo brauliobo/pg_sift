@@ -1,4 +1,3 @@
-use core::slice;
 use sift_f2_preagg::soa::prune::{DimBound, PreaggReadSpec, SoaBlockMeta};
 pub use sift_f2_preagg::wire::PreaggCubeDesc as SiftPreaggCubeDesc;
 use sift_f2_preagg::wire::{PreaggMeasure, SIFT_PREAGG_MAX_DIMS};
@@ -172,8 +171,8 @@ pub unsafe fn read_spec_to_rust(spec: &SiftPreaggReadSpec) -> PreaggReadSpec {
             let n = usize::from(cb.nspans);
             let (lo, hi) = unsafe {
                 (
-                    slice::from_raw_parts(cb.span_lo, n),
-                    slice::from_raw_parts(cb.span_hi, n),
+                    sift_pg_base::guard::opt_slice(cb.span_lo, n),
+                    sift_pg_base::guard::opt_slice(cb.span_hi, n),
                 )
             };
             lo.iter().copied().zip(hi.iter().copied()).collect()

@@ -1,7 +1,7 @@
 use crate::c::{sift_host_alloc, sift_host_limit_get};
 use core::cmp::Ordering;
 use core::ffi::{CStr, c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub use sift_pg_col::host::types::{
@@ -164,7 +164,7 @@ pub unsafe fn find_member(
         let key_bytes: &[u8] = if len <= 0 || key.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(key.cast::<u8>(), len as usize)
+            sift_pg_base::guard::opt_slice(key.cast::<u8>(), len as usize)
         };
         let (mut lo, mut hi) = (0usize, nm);
         while lo < hi {
@@ -173,7 +173,7 @@ pub unsafe fn find_member(
             let m_bytes = if m.len <= 0 || m.key.is_null() {
                 &[]
             } else {
-                slice::from_raw_parts(m.key.cast::<u8>(), m.len as usize)
+                sift_pg_base::guard::opt_slice(m.key.cast::<u8>(), m.len as usize)
             };
             let ord = m_bytes
                 .len()

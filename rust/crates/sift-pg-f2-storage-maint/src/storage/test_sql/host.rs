@@ -2,7 +2,7 @@ pub use crate::abi::consts::{LOCK_ACCESS_SHARE, LOCK_NO};
 use crate::f2::storage::common::err_from_buf;
 use crate::f2::storage::test_sql::requests;
 use core::ffi::{CStr, c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostCallInfo, HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 pub const LOCK_ROW_EXCL: i64 = 3;
@@ -179,7 +179,7 @@ pub fn arg_bytes(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Vec<u8>, SiftErr
     if n == 0 || c.data.is_null() {
         return Ok(Vec::new());
     }
-    Ok(unsafe { slice::from_raw_parts(c.data.cast::<u8>(), n) }.to_vec())
+    Ok(unsafe { sift_pg_base::guard::opt_slice(c.data.cast::<u8>(), n) }.to_vec())
 }
 pub fn arg_string(fcinfo: *mut HostCallInfo, idx: i32) -> Result<String, SiftError> {
     let bytes = arg_bytes(fcinfo, idx)?;
@@ -207,7 +207,7 @@ pub fn arg_array_copy<T: Copy>(
     if n == 0 || c.elements.is_null() {
         return Ok((Vec::new(), c.has_nulls));
     }
-    let s = unsafe { slice::from_raw_parts(c.elements.cast::<T>(), n) };
+    let s = unsafe { sift_pg_base::guard::opt_slice(c.elements.cast::<T>(), n) };
     Ok((s.to_vec(), c.has_nulls))
 }
 pub fn arg_text_array(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Vec<String>, SiftError> {
@@ -216,7 +216,7 @@ pub fn arg_text_array(fcinfo: *mut HostCallInfo, idx: i32) -> Result<Vec<String>
     if n == 0 || c.elements.is_null() {
         return Ok(Vec::new());
     }
-    let ds = unsafe { slice::from_raw_parts(c.elements.cast::<u64>(), n) };
+    let ds = unsafe { sift_pg_base::guard::opt_slice(c.elements.cast::<u64>(), n) };
     let mut out = Vec::with_capacity(n);
     for &d in ds {
         let mut sc = sift_pg_base::req!(requests::CString; datum: d);

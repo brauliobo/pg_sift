@@ -15,7 +15,7 @@ use crate::f2::storage::abi::granule::{
 use crate::f2::storage::common::{corrupt_err, oom_err};
 use crate::f2::storage::granule::codes::{sift_granule_part_dict, sift_rs_cc_blob_u32};
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::SIFT_COLTAG_WIDE_BLOB;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_wire::page::crc32c;
@@ -61,7 +61,7 @@ fn exc_seek(er: &mut CExcReader, row: u32) -> *const CVariantExcEntry {
             return ptr::null();
         }
         let n = er.n_entries as usize;
-        let e = slice::from_raw_parts(er.entries, n);
+        let e = sift_pg_base::guard::opt_slice(er.entries, n);
         let (mut lo, mut hi, cur) = (0usize, n, er.cursor as usize);
         if cur < n && u32::from(e[cur].row_idx) < row {
             let mut step = 1usize;
@@ -101,7 +101,7 @@ pub unsafe fn sift_exc_reader_close(er: *mut CExcReader) {
         if err.open {
             sift_chunk_close(&mut err.chunk);
         }
-        ptr::write_bytes(er, 0, 1);
+        *er = sift_pg_base::zero::FromZeros::new_zeroed();
     }
 }
 pub unsafe extern "C" fn sift_granule_prepare_dicts(v: *mut CGranuleView, want: *const bool) {
@@ -198,14 +198,17 @@ pub unsafe fn sift_rs_granule_open(
             ));
         }
         if !desc.is_null() {
-            let got = crc32c(slice::from_raw_parts(rec.cast::<u8>(), hdrlen as usize));
+            let got = crc32c(sift_pg_base::guard::opt_slice(
+                rec.cast::<u8>(),
+                hdrlen as usize,
+            ));
             if got != (*desc).crc32c {
                 return Err(corrupt_err(
                     "The header or the chunk table of a granule does not match its checksum.",
                 ));
             }
         }
-        let chunks = slice::from_raw_parts(chunks_ptr(h), usize::from(h.nchunks));
+        let chunks = sift_pg_base::guard::opt_slice(chunks_ptr(h), usize::from(h.nchunks));
         for (c, ch) in chunks.iter().enumerate() {
             if !ch.off.is_multiple_of(8)
                 || u64::from(ch.off) + u64::from(ch.len) > u64::from(len)

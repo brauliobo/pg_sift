@@ -2,7 +2,7 @@ use crate::c::CAbiHost;
 use crate::f2::storage::codec::core::export_vec_buf;
 use crate::f2::storage::common::corrupt_data;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_codec::{AlpChunk, AlpRd, f8_from_key};
 /// C-ABI mirror of `SiftAlpRd` in `src/col/granule/filter.h`.
 #[repr(C)]
@@ -31,8 +31,8 @@ pub unsafe fn sift_alp_npatch(vals: *const f64, keys: *const i64, nn: c_int) -> 
     let n = nn as usize;
     let (vs, ks) = unsafe {
         (
-            slice::from_raw_parts(vals, n),
-            slice::from_raw_parts(keys, n),
+            sift_pg_base::guard::opt_slice(vals, n),
+            sift_pg_base::guard::opt_slice(keys, n),
         )
     };
     let mut count = 0u32;
@@ -60,7 +60,7 @@ pub(crate) unsafe fn sift_rs_alp_put_bytes(
         out.extend_from_slice(&(blob_len as u32).to_le_bytes());
         out.extend_from_slice(&npatch.to_le_bytes());
         if blob_len > 0 && !blob.is_null() {
-            out.extend_from_slice(slice::from_raw_parts(blob, blob_len));
+            out.extend_from_slice(sift_pg_base::guard::opt_slice(blob, blob_len));
         }
         while (out.len() & 7) != 0 {
             out.push(0);
@@ -68,8 +68,8 @@ pub(crate) unsafe fn sift_rs_alp_put_bytes(
         if npatch > 0 && nn > 0 && !vals.is_null() && !keys.is_null() {
             let n = nn as usize;
             let (vs, ks) = (
-                slice::from_raw_parts(vals, n),
-                slice::from_raw_parts(keys, n),
+                sift_pg_base::guard::opt_slice(vals, n),
+                sift_pg_base::guard::opt_slice(keys, n),
             );
             for i in 0..n {
                 if alp_patched(vs[i], ks[i]) {
@@ -118,12 +118,12 @@ unsafe fn with_alp_decode(
         if body.is_null() {
             return Err(corrupt_data("null ALP chunk body"));
         }
-        let raw = slice::from_raw_parts(body, body_len as usize);
+        let raw = sift_pg_base::guard::opt_slice(body, body_len as usize);
         let alp = AlpChunk::open(raw, nnonnull, false, &CAbiHost)?;
         if count == 0 {
             return Ok(());
         }
-        let dst = slice::from_raw_parts_mut(out, count as usize);
+        let dst = sift_pg_base::guard::opt_slice_mut(out, count as usize);
         decode(&alp, dst)
     }
 }
@@ -152,7 +152,7 @@ pub(crate) unsafe fn sift_rs_alp_rd_open(
         if body.is_null() || rd.is_null() {
             return Err(corrupt_data("null ALP-RD chunk body or output"));
         }
-        let raw = slice::from_raw_parts(body, body_len as usize);
+        let raw = sift_pg_base::guard::opt_slice(body, body_len as usize);
         let _opened = AlpRd::open(raw, nnonnull)?;
         let head = 24usize;
         let lb = raw[0];
@@ -200,7 +200,7 @@ fn alprd_reconstruct<'a>(rd: &'a CSiftAlpRd) -> Result<AlpRd<'a>, SiftError> {
         .and_then(|v| v.checked_add(rd.rlen))
         .and_then(|v| v.checked_add(elen))
         .ok_or_else(|| corrupt_data("ALP-RD length overflow"))? as usize;
-    let body = unsafe { slice::from_raw_parts(rd.codes.sub(head), total) };
+    let body = unsafe { sift_pg_base::guard::opt_slice(rd.codes.sub(head), total) };
     AlpRd::open(body, rd.nn)
 }
 use sift_host::SiftError;
@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_rs_alp_rd_f8(
         }
         let opened = alprd_reconstruct(&*rd)?;
         let count = (k1 - k0) as usize;
-        let dst = slice::from_raw_parts_mut(out, count);
+        let dst = sift_pg_base::guard::opt_slice_mut(out, count);
         opened.decode_range(k0 as u32, dst)
     }
 }

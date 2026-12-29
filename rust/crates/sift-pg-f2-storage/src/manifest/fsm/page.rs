@@ -1,5 +1,5 @@
 use crate::manifest::{CSiftExtent, in_slice, page_mut, page_ref};
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_fsm::ops::{
     append_mvcc_release_in_buf, apply_promoted_to_root, build_slab_dir_index, check_root_page_buf,
     compact_queue_page_buf, find_slab_in_sorted, fits_bounded_repack, init_chain_page_buf,
@@ -116,7 +116,7 @@ pub unsafe fn sift_rs_fsm_apply_promoted(
         return;
     }
     unsafe {
-        let q = slice::from_raw_parts_mut(q_extents, q_nentries as usize);
+        let q = sift_pg_base::guard::opt_slice_mut(q_extents, q_nentries as usize);
         let sl: Vec<usize> = slots.iter().map(|&s| s as usize).collect();
         let blks: Vec<u32> = pieces.iter().map(|p| p.nblocks).collect();
         apply_promoted_to_root(&mut *meta, &mut *v2, q, &sl, &blks);
@@ -140,8 +140,8 @@ pub unsafe fn sift_rs_fsm_index_slabs(
         return;
     }
     unsafe {
-        let slab_ptrs = slice::from_raw_parts_mut(slabs, n as usize);
-        let on_s = slice::from_raw_parts_mut(on, n as usize);
+        let slab_ptrs = sift_pg_base::guard::opt_slice_mut(slabs, n as usize);
+        let on_s = sift_pg_base::guard::opt_slice_mut(on, n as usize);
         let host_s = chain_hosts;
         let input: Vec<(SiftFsmSlab, i32, bool)> = (0..n as usize)
             .map(|i| (*slab_ptrs[i], on_s[i], host_s[i]))

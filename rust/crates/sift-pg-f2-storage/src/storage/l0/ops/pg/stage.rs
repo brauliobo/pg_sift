@@ -343,7 +343,7 @@ pub unsafe fn sift_r3_sf_release_rb_wide(
             }
         }
         if ok && ev.n > 0 {
-            let exts = core::slice::from_raw_parts(ev.ext, ev.n as usize);
+            let exts = sift_pg_base::guard::opt_slice(ev.ext, ev.n as usize);
             if release_inner(rel, exts, 0).is_err() {
                 ok = false;
             }

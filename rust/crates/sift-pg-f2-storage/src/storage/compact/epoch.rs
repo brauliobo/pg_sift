@@ -4,7 +4,7 @@ use crate::f2::storage::abi::{PG_MAX_ALLOC_SIZE, SiftPartDesc};
 use crate::f2::storage::compact::core::SiftCompactCut;
 use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_copy_row;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_ZONE_NONE;
 use sift_abi::{HostMemCtx, SiftErrBuf};
 use sift_f2_compact::epoch::{
@@ -406,7 +406,7 @@ unsafe fn ht_rebuild(
         if nht.is_null() {
             return;
         }
-        let table = slice::from_raw_parts_mut(nht, ncap);
+        let table = sift_pg_base::guard::opt_slice_mut(nht, ncap);
         table.fill(-1);
         let mask = (ncap - 1) as u32;
         for i in 0..n {
@@ -443,7 +443,7 @@ unsafe fn ht_append(
         let mask = (*cap as usize) - 1;
         let k = ptr::read(base.add((n - 1) * stride).cast::<i64>());
         let mut pos = (hash_i64(k) as usize) & mask;
-        let table = slice::from_raw_parts_mut(*ht, *cap as usize);
+        let table = sift_pg_base::guard::opt_slice_mut(*ht, *cap as usize);
         while table[pos] >= 0 {
             pos = (pos + 1) & mask;
         }
@@ -470,7 +470,7 @@ unsafe fn ht_lookup(
         }
         let mask = (ht_cap as usize) - 1;
         let mut pos = (hash_i64(key) as usize) & mask;
-        let table = slice::from_raw_parts(ht, ht_cap as usize);
+        let table = sift_pg_base::guard::opt_slice(ht, ht_cap as usize);
         while table[pos] >= 0 {
             let idx = table[pos] as usize;
             let k = ptr::read_unaligned(base.add(idx * stride).cast::<i64>());
@@ -522,7 +522,8 @@ unsafe fn epoch_ensure_raw(
         *nbuckets += 1;
         {
             let slot = (*items).add((out_idx as usize) * elem_sz);
-            ptr::write_bytes(slot, 0, elem_sz);
+            sift_pg_base::guard::opt_slice_mut(slot, elem_sz)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             ptr::write(slot.cast::<i64>(), epoch_id);
             ht_append(ht, ht_cap, *items, elem_sz, *nbuckets as usize, cx);
         }
@@ -647,7 +648,7 @@ pub unsafe extern "C" fn sift_epoch_split_rb(
 }
 pub unsafe extern "C" fn sift_hyb_epochs_init(he: *mut SiftHybEpochs) {
     if !he.is_null() {
-        unsafe { ptr::write_bytes(he, 0, 1) };
+        unsafe { *he = sift_pg_base::zero::FromZeros::new_zeroed() };
     }
 }
 pub unsafe extern "C" fn sift_hyb_epochs_find(he: *const SiftHybEpochs, epoch_id: i64) -> c_int {

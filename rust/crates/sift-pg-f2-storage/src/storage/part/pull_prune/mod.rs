@@ -11,7 +11,7 @@ use crate::f2::storage::part::prune::{
 };
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{SIFT_COL_CMP_IN, SIFT_COL_CMP_KEY_EXISTS};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
@@ -47,7 +47,7 @@ fn exc_names(exc: *const CVariantExcSummary, n: c_int, g: u32, leaf: c_int) -> b
     if exc.is_null() || n <= 0 {
         return false;
     }
-    let s = unsafe { slice::from_raw_parts(exc, n as usize) };
+    let s = unsafe { sift_pg_base::guard::opt_slice(exc, n as usize) };
     let key = (g, leaf as u16);
     s.binary_search_by_key(&key, |e| (e.granule, e.col)).is_ok()
 }
@@ -66,7 +66,7 @@ pub unsafe fn sift_rs_f2_pull_prune_begin(
     unsafe {
         let prp = pr.cast::<CSiftF2PullPrune>();
         let (prr, sr) = {
-            ptr::write_bytes(prp, 0, 1);
+            *prp = sift_pg_base::zero::FromZeros::new_zeroed();
             (&mut *prp, &*spec.cast::<CSiftF2PullSpec>())
         };
         let (npred, pred) = (sr.npred, sr.pred);

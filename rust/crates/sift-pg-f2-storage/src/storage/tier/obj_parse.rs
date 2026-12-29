@@ -7,7 +7,7 @@ use crate::f2::storage::tier::obj::{
     SiftTierPartRefC,
 };
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_tier::obj::{
     ParsedV2IdxBlock, parse_base_tail, parse_header, parse_v2_idx_block, parse_v2_root,
     ranges_cover,
@@ -40,7 +40,7 @@ pub unsafe fn sift_tier_obj_parse_header(
         if buf.is_null() || hdr.is_null() {
             return write_tier_err(err, SIFT_TIER_E_ARG, "null header buffer");
         }
-        let raw = slice::from_raw_parts(buf.cast::<u8>(), RemotePartHeader::WIRE_SIZE);
+        let raw = sift_pg_base::guard::opt_slice(buf.cast::<u8>(), RemotePartHeader::WIRE_SIZE);
         ptr::copy_nonoverlapping(raw.as_ptr(), hdr.cast::<u8>(), RemotePartHeader::WIRE_SIZE);
         match parse_header(raw) {
             Ok(parsed) => {
@@ -63,7 +63,7 @@ pub unsafe fn sift_tier_obj_parse_tail(
         }
         let h = RemotePartHeader::from(&*hdr);
         let tail_len = (h.nranges as usize) * RemoteRange::WIRE_SIZE + RemoteFooter::WIRE_SIZE;
-        let tail_bytes = slice::from_raw_parts(tail.cast::<u8>(), tail_len);
+        let tail_bytes = sift_pg_base::guard::opt_slice(tail.cast::<u8>(), tail_len);
         *ranges = ptr::null_mut();
         match parse_base_tail(&h, tail_bytes) {
             Ok(parsed) => {
@@ -103,7 +103,7 @@ pub unsafe fn sift_tier_obj_parse_v2_root(
             return write_tier_err(err, SIFT_TIER_E_ARG, "null v2 root argument");
         }
         let (raw, wire_ref) = (
-            slice::from_raw_parts(buf.cast::<u8>(), len as usize),
+            sift_pg_base::guard::opt_slice(buf.cast::<u8>(), len as usize),
             (*ref_p).to_wire(),
         );
         let parsed = match parse_v2_root(raw, &wire_ref) {
@@ -164,7 +164,7 @@ pub unsafe fn sift_tier_obj_parse_v2_idx_block(
         if buf.is_null() || nentries.is_null() {
             return write_tier_err(err, SIFT_TIER_E_ARG, "null v2 idx block argument");
         }
-        let raw = slice::from_raw_parts(buf.cast::<u8>(), len as usize);
+        let raw = sift_pg_base::guard::opt_slice(buf.cast::<u8>(), len as usize);
         match parse_v2_idx_block(raw, expected_level, expected_crc, stream_len) {
             Ok(ParsedV2IdxBlock::Leaf(ranges)) => {
                 publish_idx_items::<_, SiftRemoteRangeC>(ranges, nentries, items_out, err)

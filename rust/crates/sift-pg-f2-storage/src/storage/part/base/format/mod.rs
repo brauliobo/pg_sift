@@ -198,7 +198,7 @@ fn write_stream_impl(
                     let n = (stream_bytes - from).min(SIFT_PAGE_PAYLOAD as u64);
                     sift_r3_pf_page_init_part(pg, SIFT_PT_DATA, pin.part_gen, pin.part_id);
                     let pdata = sift_r3_pf_page_data(pg);
-                    ptr::write_bytes(pdata.cast::<u8>(), 0, n as usize);
+                    sift_pg_base::guard::opt_slice_mut(pdata.cast::<u8>(), n as usize).fill(0);
                     for i in 0..nsec {
                         let lo = from.max(dir[i].off);
                         let hi = (from + n).min(dir[i].off + secs[i].len);

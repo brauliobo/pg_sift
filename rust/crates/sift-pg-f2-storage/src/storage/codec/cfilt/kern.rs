@@ -6,7 +6,6 @@ use crate::f2::storage::codec::cfilt::types::{
 pub use crate::f2::storage::codec::cfilt::types::{
     SiftCfBounds, SiftCfDict, SiftCfFor, SiftCfKind, SiftCfResult, SiftCfSimdOps, SiftCfTest,
 };
-use core::slice;
 use sift_granule::cfilt::{CfTest, cf_bool};
 #[inline]
 fn range_width_scan(n: u32, out: &mut [u64], mut in_range: impl FnMut(usize) -> bool) {
@@ -96,7 +95,7 @@ unsafe fn offsets_in_range(
         let bytes = if total == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(packed, total)
+            sift_pg_base::guard::opt_slice(packed, total)
         };
         match bits {
             8 => {
@@ -234,7 +233,7 @@ pub unsafe extern "C" fn sift_cf_for(
         let bytes = if total == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(cf.packed, total)
+            sift_pg_base::guard::opt_slice(cf.packed, total)
         };
         let bm = set_bitmap(test, cf.base, width_mask(bits), &cf.range);
         let done = if let Some((ref b, lim)) = bm {
@@ -371,7 +370,7 @@ pub unsafe extern "C" fn sift_cf_dict(c: *const SiftCfDict, out: *mut u64) -> Si
         let bytes = if total == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(d.packed, total)
+            sift_pg_base::guard::opt_slice(d.packed, total)
         };
         hpack_tail_test(
             bytes,
@@ -407,8 +406,8 @@ pub unsafe fn sift_cf_bool(
     let nw = words_of(n);
     let (b, o) = unsafe {
         (
-            slice::from_raw_parts(bits, nbytes),
-            slice::from_raw_parts_mut(out, nw),
+            sift_pg_base::guard::opt_slice(bits, nbytes),
+            sift_pg_base::guard::opt_slice_mut(out, nw),
         )
     };
     SiftCfResult::from(cf_bool(b, n as usize, pass0, pass1, o))

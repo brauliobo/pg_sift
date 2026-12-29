@@ -1,7 +1,7 @@
 use crate::c::sift_host_free;
 use crate::f2::storage::common::host_alloc_raw;
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use std::collections::HashMap;
 pub const SIFT_VERS_V2_MAGIC: u32 = 0x4356_5232; // "CVR2"
 pub const SIFT_VERS_V2_VERSION: u16 = 1;
@@ -77,7 +77,7 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
             return false;
         }
         let raw_len = nrows * (core::mem::size_of::<SiftRowVer>() as u64);
-        let row_slice = slice::from_raw_parts(rows, nrows as usize);
+        let row_slice = sift_pg_base::guard::opt_slice(rows, nrows as usize);
         let mut palette: Vec<SiftRowVer> = Vec::with_capacity(64);
         let mut map: HashMap<u64, u16> = HashMap::with_capacity(128);
         let mut idxs: Vec<u16> = Vec::with_capacity(nrows as usize);
@@ -107,7 +107,7 @@ pub unsafe extern "C" fn sift_vers_v2_encode(
         if raw_ptr.is_null() {
             return false;
         }
-        let buf = slice::from_raw_parts_mut(raw_ptr.cast::<u8>(), total_len as usize);
+        let buf = sift_pg_base::guard::opt_slice_mut(raw_ptr.cast::<u8>(), total_len as usize);
         let hdr = SiftVersV2Hdr {
             magic: SIFT_VERS_V2_MAGIC,
             version: SIFT_VERS_V2_VERSION,
@@ -200,7 +200,7 @@ pub unsafe extern "C" fn sift_vers_v2_validate(
     }
     let idx_off = vers_v2_indices_off(h.palette_n) as usize;
     let idx_len = vers_v2_idx_bytes(u64::from(h.total_rows), h.bit_width) as usize;
-    let packed = unsafe { slice::from_raw_parts(sec.cast::<u8>().add(idx_off), idx_len) };
+    let packed = unsafe { sift_pg_base::guard::opt_slice(sec.cast::<u8>().add(idx_off), idx_len) };
     match h.bit_width {
         1 | 2 | 4 => {
             let mask = (1u32 << h.bit_width) - 1;
@@ -248,8 +248,8 @@ pub unsafe extern "C" fn sift_vers_v2_decode_slice(
             return false;
         }
         let (pal, dst) = (
-            slice::from_raw_parts(palette, palette_n as usize),
-            slice::from_raw_parts_mut(out, nrows as usize),
+            sift_pg_base::guard::opt_slice(palette, palette_n as usize),
+            sift_pg_base::guard::opt_slice_mut(out, nrows as usize),
         );
         if bit_width == 0 {
             if palette_n < 1 {
@@ -263,7 +263,7 @@ pub unsafe extern "C" fn sift_vers_v2_decode_slice(
         }
         let total_bytes =
             (u64::from(bit_off) + u64::from(nrows) * u64::from(bit_width)).div_ceil(8) as usize;
-        let packed = slice::from_raw_parts(packed_bytes, total_bytes);
+        let packed = sift_pg_base::guard::opt_slice(packed_bytes, total_bytes);
         match bit_width {
             1 | 2 | 4 => {
                 let mask = (1u32 << bit_width) - 1;

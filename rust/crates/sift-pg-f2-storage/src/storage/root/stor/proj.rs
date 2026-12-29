@@ -74,7 +74,7 @@ unsafe fn derived_proj_spec_inner(
         let nkeys = ri.detail;
         let td_natts = stor_rel_att(index, -1).mode;
         let (base, cols, spec) = (&*base_ptr, &*cols_ptr, &mut *spec_ptr);
-        ptr::write_bytes(spec, 0, 1);
+        *spec = sift_pg_base::zero::FromZeros::new_zeroed();
         spec.nkeys = nkeys;
         spec.all_columns = ri.status != 0;
         let mut expr_r = ColumnProjection::new(6, 1, index.cast());
@@ -417,7 +417,7 @@ pub unsafe fn sift_proj_host_fill_col(
         let s1 = stor_store_info(store, 1);
         let td_natts = stor_rel_att(rel, -1).mode;
         let lu = l as usize;
-        let attno = i32::from(*s0.parent.cast::<i16>().add(lu));
+        let attno = i32::from(s0.parent.cast::<i16>().add(lu).read_unaligned());
         let own = attno >= 1 && attno <= td_natts;
         let ai = { stor_rel_att(rel, if own { attno - 1 } else { 0 }) };
         let key_leaf = s1.host.cast::<bool>();
@@ -444,7 +444,7 @@ pub unsafe fn sift_proj_host_fill_col(
         };
         let o = &mut *out;
         o.name = name_ptr;
-        o.kind = *s0.kinds.cast::<i32>().add(lu);
+        o.kind = s0.kinds.cast::<i32>().add(lu).read_unaligned();
         o.usable = plain;
         o.numeric = plain && typid == NUMERICOID;
         o.scale = if o.numeric {

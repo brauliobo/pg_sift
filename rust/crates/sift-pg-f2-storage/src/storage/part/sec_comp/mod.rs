@@ -13,8 +13,8 @@ use crate::f2::storage::common::{
 };
 use core::cell::Cell;
 use core::ffi::{c_char, c_int};
+use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use core::{ptr, slice};
 use sift_abi::format::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, SIFT_F2_FMT_2_0, SIFT_F2_FMT_2_1,
     SIFT_F2_FMT_2_3, SIFT_F2_FMT_2_4, SIFT_F2_FMT_2_5,
@@ -220,7 +220,7 @@ unsafe fn compress_section_blocked(
                 ptr::copy_nonoverlapping(src_ptr, out.add(pos as usize), raw_len as usize);
                 (raw_len, SIFT_CC_ALG_NONE as u16)
             };
-            let blk_crc = crc32c(slice::from_raw_parts(
+            let blk_crc = crc32c(sift_pg_base::guard::opt_slice(
                 out.add(pos as usize),
                 store_len as usize,
             ));
@@ -249,7 +249,7 @@ unsafe fn compress_section_blocked(
         ptr::copy_nonoverlapping((&raw const hdr).cast::<u8>(), hdr_bytes.as_mut_ptr(), 32);
         let mut h = Crc32cHasher::new();
         h.update(&hdr_bytes);
-        h.update(slice::from_raw_parts(
+        h.update(sift_pg_base::guard::opt_slice(
             descs.cast::<u8>(),
             (nblocks as usize) * core::mem::size_of::<SiftSecBlockDesc>(),
         ));

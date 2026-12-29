@@ -190,7 +190,7 @@ pub(crate) unsafe fn sift_f2s3_chk_key_val_try(
     kv_out: *mut SiftKeyValC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        ptr::write_bytes(kv_out, 0, 1);
+        *kv_out = sift_pg_base::zero::FromZeros::new_zeroed();
         let kv = &mut *kv_out;
         if kind == SIFT_CELL_INT as i32 {
             crate::f2::storage::granule::core::sift_rs_granule_point_ints(

@@ -555,7 +555,8 @@ pub(crate) unsafe fn stage_claim_order_impl(st: &CF2Stage, order: *mut u32, rem:
             }
         }
         let mut bucket_weight = [0u64; SIFT_STAGE_DIRECT_BUCKETS];
-        ptr::write_bytes(rem, 0, SIFT_STAGE_DIRECT_BUCKETS);
+        sift_pg_base::guard::opt_slice_mut(rem, SIFT_STAGE_DIRECT_BUCKETS)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         for (p, &wp) in weight.iter().enumerate().take(nparts) {
             let b = p % nb;
             bucket_weight[b] += wp;

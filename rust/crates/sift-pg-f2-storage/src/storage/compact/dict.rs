@@ -4,9 +4,9 @@ use crate::f2::storage::abi::structs::{CSiftColRemap, CSiftPartSpec, CSiftRowBuf
 use crate::f2::storage::common::{err_from_buf, oom_err};
 use core::cmp::Ordering;
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use core::sync::atomic::AtomicBool;
 use core::sync::atomic::Ordering as AtomicOrdering;
-use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::pg::frame::pg_result_out;
 use std::collections::BinaryHeap;
@@ -313,7 +313,7 @@ pub unsafe fn sift_rs_dict_merge_plan_from(
                     let bytes_vec = if total_bytes == 0 {
                         Vec::new()
                     } else {
-                        slice::from_raw_parts(dr.bytes.cast::<u8>(), total_bytes).to_vec()
+                        sift_pg_base::guard::opt_slice(dr.bytes.cast::<u8>(), total_bytes).to_vec()
                     };
                     per_col[c].push(OwnedDict {
                         off: off_vec,

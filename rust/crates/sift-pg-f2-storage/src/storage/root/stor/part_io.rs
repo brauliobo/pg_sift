@@ -517,7 +517,7 @@ pub unsafe fn sift_r3_pf_abandon_quiet(
                 let pg_sl = if pages.is_null() {
                     &[]
                 } else {
-                    core::slice::from_raw_parts(pages, npages.max(0) as usize)
+                    sift_pg_base::guard::opt_slice(pages, npages.max(0) as usize)
                 };
                 back.extend(pg_sl.iter().map(|&start| CExtent { start, nblocks: 1 }));
                 if hdr_blk != INVALID_BLOCK_NUMBER {

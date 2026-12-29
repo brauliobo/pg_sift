@@ -1,5 +1,4 @@
 use core::cmp::Ordering;
-use core::slice;
 use sift_f2_wire::key_marks::enc::{
     SiftKeyCol, SiftKeyKind, SiftKeySpec, SiftKeyVal as WireKeyVal, encode_key_tuple,
     encode_key_val, key_tuple_cmp, key_val_cmp, key_val_encodable,
@@ -30,7 +29,7 @@ pub(crate) fn c_val_to_wire<'a>(c: &SiftKeyCol, v: &'a SiftKeyValC) -> Option<Wi
             } else if v.p.is_null() {
                 return None;
             } else {
-                unsafe { slice::from_raw_parts(v.p, v.len as usize) }
+                unsafe { sift_pg_base::guard::opt_slice(v.p, v.len as usize) }
             };
             Some(WireKeyVal::Bytes(bytes))
         }
@@ -70,7 +69,7 @@ pub unsafe fn sift_key_enc_val(
         let dst = if cap == 0 {
             &mut [][..]
         } else {
-            slice::from_raw_parts_mut(out, cap as usize)
+            sift_pg_base::guard::opt_slice_mut(out, cap as usize)
         };
         match encode_key_val(col, w, dst) {
             Ok((n, trunc)) => {
@@ -96,13 +95,13 @@ pub unsafe fn sift_key_enc_tuple(
         }
         let spec = &*s;
         let kb = usize::from(spec.key_bytes);
-        let dst = slice::from_raw_parts_mut(out, kb);
+        let dst = sift_pg_base::guard::opt_slice_mut(out, kb);
         if n <= 0 || vals.is_null() {
             dst.fill(0);
             return 0;
         }
         let count = (n as usize).min(usize::from(spec.ncols));
-        let raw_vals = slice::from_raw_parts(vals, count);
+        let raw_vals = sift_pg_base::guard::opt_slice(vals, count);
         let mut wire_vals = [WireKeyVal::Null; sift_f2_wire::key_marks::SIFT_KEY_COLS_MAX];
         for i in 0..count {
             let Some(wv) = c_val_to_wire(&spec.cols[i], &raw_vals[i]) else {
@@ -155,8 +154,8 @@ pub unsafe fn sift_key_tuple_cmp(
         let s = &*spec;
         let ncols = usize::from(s.ncols).min(sift_f2_wire::key_marks::SIFT_KEY_COLS_MAX);
         let (ra, rb) = (
-            slice::from_raw_parts(a, ncols),
-            slice::from_raw_parts(b, ncols),
+            sift_pg_base::guard::opt_slice(a, ncols),
+            sift_pg_base::guard::opt_slice(b, ncols),
         );
         let mut wa = [WireKeyVal::Null; sift_f2_wire::key_marks::SIFT_KEY_COLS_MAX];
         let mut wb = [WireKeyVal::Null; sift_f2_wire::key_marks::SIFT_KEY_COLS_MAX];

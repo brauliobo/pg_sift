@@ -122,7 +122,7 @@ pub unsafe fn sift_compact_write_slice(
                     sift_maint_worker_budget_bytes(2 * nparticipants, 1),
                 );
                 sift_f2d_mcxt_switch(cx);
-                ptr::write_bytes(res, 0, 1);
+                *res = sift_pg_base::zero::FromZeros::new_zeroed();
                 sift_xid_horizon_init(hc_ptr, CFullTransactionId { value: horizon });
                 let re = pg_alloc(ptr::null_mut(), size_of::<CExtent>(), false).cast::<CExtent>();
                 let ci = pg_alloc(
@@ -420,7 +420,7 @@ pub unsafe extern "C" fn sift_partition_compact_opts(
                     sift_maint_worker_budget_bytes(2, 1),
                 );
                 sift_f2d_mcxt_switch(rcx);
-                ptr::write_bytes(res, 0, 1);
+                *res = sift_pg_base::zero::FromZeros::new_zeroed();
                 rcx
             })?;
             let _outer_mem = MemTrackerGuard { old, mem: mem_ptr };

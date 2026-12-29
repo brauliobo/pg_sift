@@ -1,7 +1,7 @@
 use crate::f2::storage::common::{host_palloc, host_pfree};
 #[cfg(feature = "host-pg")]
 use crate::f2::storage::tier::obj::SiftTierPartRefC;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::{SIFT_PART_FLAG_HAS_TIME0, SIFT_PART_FLAG_HAS_TIME1};
 use sift_f2_tier::policy::{PartMeta, TtlVerdict, classify_ttl, plan_ttl};
 #[cfg(feature = "host-pg")]
@@ -136,7 +136,7 @@ pub unsafe fn sift_ttl_plan(
         let metas: Vec<PartMeta> = if count == 0 || parts.is_null() {
             Vec::new()
         } else {
-            slice::from_raw_parts(parts, count)
+            sift_pg_base::guard::opt_slice(parts, count)
                 .iter()
                 .map(|d| desc_to_part_meta(d, slot))
                 .collect()

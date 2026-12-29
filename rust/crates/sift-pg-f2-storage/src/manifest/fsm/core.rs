@@ -1,5 +1,5 @@
 use crate::manifest::{CSiftExtent, CSiftFsmSlabTableHdr, CSiftTailCoarse, page_mut, page_ref};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_fsm::coalesce::{coalesce_extents, cut_into_classes, release_guard_check_batch};
 use sift_f2_fsm::pages::{FsmListPage, FsmRootPage};
@@ -70,7 +70,7 @@ pub(crate) unsafe fn sift_fsm_queue_summarize(p: *mut u8) {
         let flags = ptr::read_unaligned(p.add(4).cast::<u16>());
         let nentries = ptr::read_unaligned(p.add(12).cast::<u32>()) as usize;
         let ext_base = p.add(24).cast::<SiftFsmExtent>();
-        let exts = slice::from_raw_parts(ext_base, nentries);
+        let exts = sift_pg_base::guard::opt_slice(ext_base, nentries);
         let (pad, min_xid) = summarize_queue_extents(exts);
         ptr::write_unaligned(p.add(20).cast::<u32>(), pad);
         if (flags & SIFT_FSM_PAGE_DIRECTORY) != 0 {
@@ -112,7 +112,7 @@ pub unsafe fn sift_rs_fsm_release_guard_check_batch(
             "sift_rs_fsm_release_guard_check_batch: ext pointer must not be null",
         ));
     }
-    let slice = unsafe { slice::from_raw_parts(ext, n as usize) };
+    let slice = unsafe { sift_pg_base::guard::opt_slice(ext, n as usize) };
     let mut ranges = Vec::with_capacity(slice.len());
     for e in slice {
         if e.nblocks == 0 {
@@ -150,7 +150,7 @@ pub unsafe fn sift_rs_fsm_coalesce_and_cut(
                     "sift_rs_fsm_coalesce_and_cut: in_ext must not be null",
                 ));
             }
-            let src = slice::from_raw_parts(in_ext, n);
+            let src = sift_pg_base::guard::opt_slice(in_ext, n);
             let mut ranges = Vec::with_capacity(n);
             for e in src {
                 if e.nblocks > 0 {

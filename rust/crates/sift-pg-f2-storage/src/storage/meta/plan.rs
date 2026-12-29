@@ -4,7 +4,7 @@ use crate::f2::storage::abi::base::{
 };
 use core::cell::{Cell, RefCell};
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_f2_manifest::wire::{SiftColMetaPageData, SiftMetaInlineHeader};
@@ -500,7 +500,7 @@ pub unsafe extern "C" fn sift_col_meta_tail_apply(
         sift_f2d_meta_common_fields(m, &mut major, &mut minor, &mut compat);
         if !wire.is_null() && syn_bytes > 0 && base_end + syn_bytes <= SIFT_PAGE_PAYLOAD {
             if crc_from > 0 && syn_bytes >= crc_from {
-                let crc = crc32c(slice::from_raw_parts(
+                let crc = crc32c(sift_pg_base::guard::opt_slice(
                     wire.add(crc_from),
                     syn_bytes - crc_from,
                 ));
@@ -508,11 +508,11 @@ pub unsafe extern "C" fn sift_col_meta_tail_apply(
             }
             ptr::copy_nonoverlapping(wire, m.add(base_end), syn_bytes);
             if prev_size > base_end + syn_bytes {
-                ptr::write_bytes(
+                sift_pg_base::guard::opt_slice_mut(
                     m.add(base_end + syn_bytes),
-                    0,
                     prev_size - (base_end + syn_bytes),
-                );
+                )
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             }
             compat = (compat & !clear_mask) | set_flag;
             if set_flag == SIFT_F24_PLANNER_COST_SYNOPSIS && minor < SIFT_F2_FMT_2_4 {
@@ -524,7 +524,8 @@ pub unsafe extern "C" fn sift_col_meta_tail_apply(
         }
         compat &= !set_flag;
         if prev_size > base_end {
-            ptr::write_bytes(m.add(base_end), 0, prev_size - base_end);
+            sift_pg_base::guard::opt_slice_mut(m.add(base_end), prev_size - base_end)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         }
         sift_f2d_meta_set_common(m, minor, compat);
         sift_f2d_meta_seal(page, base_end);

@@ -1,5 +1,5 @@
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 pub const SIFT_MSTATS_MAGIC: u32 = 0x3254_534D; // "MST2"
 pub const SIFT_MSTATS_VERSION: u16 = 1;
 pub(crate) use sift_pg_col::host::types::mix64;
@@ -116,7 +116,7 @@ pub unsafe extern "C" fn sift_mstats_hash_bytes(p: *const c_void, len: u32) -> u
     let bytes = if len == 0 || p.is_null() {
         &[][..]
     } else {
-        unsafe { slice::from_raw_parts(p.cast::<u8>(), len as usize) }
+        unsafe { sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize) }
     };
     let mut h = 0xCBF2_9CE4_8422_2325u64;
     for &b in bytes {
@@ -396,10 +396,10 @@ fn merged_rows_le(srcs: &[SiftMStatsHistSrc], rest: bool, kept: &[u64], x: i64) 
         let mut r = 0.0f64;
         for s in srcs {
             let nb = usize::from(s.nb);
-            let fences = slice::from_raw_parts(s.fences, nb + 1);
+            let fences = sift_pg_base::guard::opt_slice(s.fences, nb + 1);
             r += s.weight * s.rows * hist_range(fences, nb, i64::MIN, x);
             if !s.mcvs.is_null() && s.n_mcv > 0 {
-                let mcvs = slice::from_raw_parts(s.mcvs, s.n_mcv as usize);
+                let mcvs = sift_pg_base::guard::opt_slice(s.mcvs, s.n_mcv as usize);
                 for m in mcvs {
                     if (m.val_or_hash as i64) <= x && hist_point(s, m.val_or_hash, rest, kept) {
                         r += s.weight * (m.count as f64);
@@ -430,7 +430,7 @@ pub unsafe fn sift_mstats_merge_hists(
         let kept_slice = if n_kept <= 0 || kept.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(kept, n_kept as usize)
+            sift_pg_base::guard::opt_slice(kept, n_kept as usize)
         };
         let all_rest = srcs.iter().all(|s| s.rest);
         *rest = all_rest;
@@ -439,12 +439,12 @@ pub unsafe fn sift_mstats_merge_hists(
         let mut total = 0.0f64;
         for s in srcs {
             let nb = usize::from(s.nb);
-            let fences = slice::from_raw_parts(s.fences, nb + 1);
+            let fences = sift_pg_base::guard::opt_slice(s.fences, nb + 1);
             lo = lo.min(fences[0]);
             hi = hi.max(fences[nb]);
             total += s.weight * s.rows;
             if !s.mcvs.is_null() && s.n_mcv > 0 {
-                let mcvs = slice::from_raw_parts(s.mcvs, s.n_mcv as usize);
+                let mcvs = sift_pg_base::guard::opt_slice(s.mcvs, s.n_mcv as usize);
                 for m in mcvs {
                     if hist_point(s, m.val_or_hash, all_rest, kept_slice) {
                         let v = m.val_or_hash as i64;

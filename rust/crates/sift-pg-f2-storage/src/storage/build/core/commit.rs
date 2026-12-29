@@ -94,7 +94,7 @@ unsafe fn range_free(out: *mut CBuildRangeOut, dsa: *mut PgDsaArea) -> Result<()
                 scope_free((*out).dels_ref as *mut u8);
             }
         }
-        ptr::write_bytes(out, 0, 1);
+        *out = sift_pg_base::zero::FromZeros::new_zeroed();
         Ok(())
     }
 }

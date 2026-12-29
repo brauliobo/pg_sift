@@ -2,7 +2,7 @@ use crate::c::{CAbiHost, sift_host_alloc, sift_host_free};
 use crate::f2::storage::codec::core::export_vec_buf;
 use crate::guard::opt_slice;
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_cube::list_cube::{
     ListCubeBuilder, ListCubeReader, SiftScopeListCubeCell, SiftScopeListCubeGroup,
@@ -253,8 +253,8 @@ pub(crate) unsafe fn sift_rs_slc_merge(
                 return Ok(());
             }
             let (sp, sl) = (
-                slice::from_raw_parts(secs, nsrc as usize),
-                slice::from_raw_parts(lens, nsrc as usize),
+                sift_pg_base::guard::opt_slice(secs, nsrc as usize),
+                sift_pg_base::guard::opt_slice(lens, nsrc as usize),
             );
             let mut slices: Vec<&[u8]> = Vec::with_capacity(nsrc as usize);
             for (&p, &l) in sp.iter().zip(sl.iter()) {

@@ -27,7 +27,7 @@ use crate::shred::{
 };
 use core::ffi::{c_char, c_int};
 use core::mem::MaybeUninit;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::granule_algo::{bitmap_rank_set, fsst_live_decode_cap, invert_bits};
 use sift_host::SiftError;
@@ -188,8 +188,8 @@ fn row_hit(o: &mut StrOp, s: *const c_char, len: u32) -> Result<bool, SiftError>
                 return Ok(false);
             }
             let (a, b) = (
-                slice::from_raw_parts(s.cast::<u8>(), len as usize),
-                slice::from_raw_parts(o.lit.cast::<u8>(), len as usize),
+                sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize),
+                sift_pg_base::guard::opt_slice(o.lit.cast::<u8>(), len as usize),
             );
             return Ok(a != b);
         }
@@ -349,7 +349,8 @@ fn fsst_live(
                 return Err(e);
             }
         };
-        ptr::write_bytes(dense, 0, words);
+        sift_pg_base::guard::opt_slice_mut(dense, words)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let (mut at, mut next) = (0u64, 0u32);
         let res: Result<(), SiftError> = (|| {
             for w in 0..words {

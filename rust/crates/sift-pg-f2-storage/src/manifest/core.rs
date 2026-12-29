@@ -1,7 +1,6 @@
 use super::{page_mut, require_rel};
 use crate::c::CAbiHost;
 use crate::f2::manifest::pg_io::{BUFFER_LOCK_SHARE, PgBuf};
-use core::slice;
 use sift_abi::HostRel;
 use sift_f2_manifest::bounds::{BoundBytes, SIFT_BOUND_BYTES, bound_contains, bound_overlaps};
 use sift_f2_manifest::check::check_manifest_directory_with_meta;
@@ -78,7 +77,7 @@ pub(crate) unsafe fn sift_rs_partlist_format_page(
         let slice = if nparts <= 0 || parts.is_null() {
             &[][..]
         } else {
-            slice::from_raw_parts(parts, nparts as usize)
+            sift_pg_base::guard::opt_slice(parts, nparts as usize)
         };
         let anc = anchor.as_ref();
         format_partlist_checkpoint_page(

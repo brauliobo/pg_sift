@@ -60,7 +60,13 @@ fn grow_zero(
         rb_repalloc_huge(*arr, bytes)?
     };
     if newn > oldn {
-        unsafe { ptr::write_bytes(grown.cast::<u8>().add(oldn * esz), 0, (newn - oldn) * esz) };
+        unsafe {
+            sift_pg_base::guard::opt_slice_mut(
+                grown.cast::<u8>().add(oldn * esz),
+                (newn - oldn) * esz,
+            )
+            .fill(0)
+        };
     }
     *arr = grown;
     Ok(())
@@ -79,7 +85,7 @@ fn grow_huge_ptr<T>(
         rb_repalloc_huge((*arr).cast(), bytes)?
     };
     if zero && bytes > 0 {
-        unsafe { ptr::write_bytes(grown.cast::<u8>(), 0, bytes) };
+        unsafe { sift_pg_base::guard::opt_slice_mut(grown.cast::<u8>(), bytes).fill(0) };
     }
     *arr = grown.cast::<T>();
     Ok(())
@@ -104,7 +110,7 @@ fn build_groups(rb: &mut CRowBuf) -> Result<(), SiftError> {
                 *rb.child_off.add(gi + 1) += 1;
             }
         }
-        let offsets = core::slice::from_raw_parts_mut(rb.child_off, rb.ngroups as usize + 1);
+        let offsets = sift_pg_base::guard::opt_slice_mut(rb.child_off, rb.ngroups as usize + 1);
         let mut sum = 0;
         for offset in offsets.iter_mut().skip(1) {
             sum += *offset;
@@ -436,7 +442,8 @@ pub(crate) fn pack_row_key(
 ) -> Result<(), SiftError> {
     unsafe {
         if spec.nsort == 0 {
-            ptr::write_bytes(key, 0, SIFT_BOUND_BYTES);
+            sift_pg_base::guard::opt_slice_mut(key, SIFT_BOUND_BYTES)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             return Ok(());
         }
         let mut b: SiftBound = FromZeros::new_zeroed();

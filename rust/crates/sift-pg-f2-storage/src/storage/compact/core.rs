@@ -7,7 +7,7 @@ use crate::f2::storage::compact::runner::f2cv_op;
 use crate::f2::storage::meta::ttl::{sift_ttl_classify, sift_ttl_plan};
 use core::cmp::Reverse;
 use core::ffi::c_int;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_PART_EXT_REMOTE;
 use sift_f2_compact::drop::drop_cutoff_units;
 use sift_f2_compact::hybrid::{HybClassItem, hyb_class_close};
@@ -97,10 +97,10 @@ pub(crate) unsafe fn sift_drop_plan(
         let (plan_r, tally_r, parts_s) = (
             &*plan,
             &mut *tally,
-            slice::from_raw_parts(parts, np as usize),
+            sift_pg_base::guard::opt_slice(parts, np as usize),
         );
         let drop_gens = if plan_r.ndrop > 0 && !plan_r.drop_gens.is_null() {
-            slice::from_raw_parts(plan_r.drop_gens, plan_r.ndrop as usize)
+            sift_pg_base::guard::opt_slice(plan_r.drop_gens, plan_r.ndrop as usize)
         } else {
             &[]
         };
@@ -147,7 +147,7 @@ pub unsafe extern "C" fn sift_hyb_class_close(items: *mut SiftHybClassItem, n: u
         return;
     }
     let kb_len = usize::from(kb).min(SIFT_BOUND_BYTES);
-    let c_items = unsafe { slice::from_raw_parts_mut(items, n) };
+    let c_items = unsafe { sift_pg_base::guard::opt_slice_mut(items, n) };
     let mut r_items: Vec<HybClassItem> = c_items
         .iter()
         .map(|it| HybClassItem {
@@ -209,8 +209,8 @@ pub unsafe fn sift_compact_merge_begin(
         }
         if cnt > 0 && !at.is_null() {
             let (at_s, bound_s) = (
-                slice::from_raw_parts(at, cnt),
-                slice::from_raw_parts_mut(bound, cnt),
+                sift_pg_base::guard::opt_slice(at, cnt),
+                sift_pg_base::guard::opt_slice_mut(bound, cnt),
             );
             for i in 0..cnt {
                 bound_s[i] = (*at_s[i]).key_lo;
@@ -235,8 +235,8 @@ pub unsafe fn sift_compact_merge_next(m: *const SiftCompactMerge) -> c_int {
             return -1;
         }
         let (done, bound) = (
-            slice::from_raw_parts(mr.done, cnt),
-            slice::from_raw_parts(mr.bound, cnt),
+            sift_pg_base::guard::opt_slice(mr.done, cnt),
+            sift_pg_base::guard::opt_slice(mr.bound, cnt),
         );
         let mut least: Option<usize> = None;
         for i in 0..cnt {
@@ -273,7 +273,7 @@ pub(crate) unsafe fn sift_compact_merge_read(
         }
         let (b, keys) = (
             &mut *mr.bound.add(i as usize),
-            slice::from_raw_parts(rbr.keys, rbr.n as usize),
+            sift_pg_base::guard::opt_slice(rbr.keys, rbr.n as usize),
         );
         for k in keys {
             if *k > *b {
@@ -299,7 +299,7 @@ pub(crate) unsafe fn sift_compact_merge_under(
         }
         let (b, keys) = (
             &*mr.bound.add(next as usize),
-            slice::from_raw_parts(rbr.keys, rbr.n as usize),
+            sift_pg_base::guard::opt_slice(rbr.keys, rbr.n as usize),
         );
         keys.iter().any(|k| *k > *b)
     }
@@ -314,8 +314,8 @@ pub unsafe fn sift_compact_key_order(at: *const *const SiftPartDesc, n: c_int) -
         }
         if cnt > 0 && !at.is_null() {
             let (at_s, ord) = (
-                slice::from_raw_parts(at, cnt),
-                slice::from_raw_parts_mut(out, cnt),
+                sift_pg_base::guard::opt_slice(at, cnt),
+                sift_pg_base::guard::opt_slice_mut(out, cnt),
             );
             for (i, slot) in ord.iter_mut().enumerate() {
                 *slot = i as i32;
@@ -411,8 +411,8 @@ pub unsafe fn sift_compact_group_l0(
             return true;
         }
         let (gens, parts_s) = (
-            slice::from_raw_parts(gr.gens, gn),
-            slice::from_raw_parts(parts, pn),
+            sift_pg_base::guard::opt_slice(gr.gens, gn),
+            sift_pg_base::guard::opt_slice(parts, pn),
         );
         for &g in gens {
             for p in parts_s {
@@ -512,7 +512,7 @@ pub unsafe fn sift_compact_l0_pressure(
     let slice_e = if cnt == 0 || entries.is_null() {
         &[][..]
     } else {
-        unsafe { slice::from_raw_parts(entries, cnt) }
+        unsafe { sift_pg_base::guard::opt_slice(entries, cnt) }
     };
     let mut best: Option<&SiftPartitionEntry> = None;
     for e in slice_e {

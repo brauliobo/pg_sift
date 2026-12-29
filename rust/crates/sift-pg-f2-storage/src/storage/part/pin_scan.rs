@@ -8,7 +8,7 @@ use crate::f2::storage::abi::base::{
 };
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftPart};
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_LE,
     SIFT_COL_CMP_LT, SIFT_COLS_F4, SIFT_COLS_F8, SIFT_COLS_INT, SIFT_COLS_STR, SIFT_COLT_BOOL,
@@ -64,7 +64,7 @@ fn pred_short_noncontainer_str(pred: &CColPred) -> bool {
     if pred.nvals <= 0 || pred.vals.is_null() {
         return false;
     }
-    let vals = unsafe { slice::from_raw_parts(pred.vals, pred.nvals as usize) };
+    let vals = unsafe { sift_pg_base::guard::opt_slice(pred.vals, pred.nvals as usize) };
     for v in vals {
         if v.len >= SIFT_SHRED_DEFAULT_TEXT {
             return false;
@@ -150,7 +150,7 @@ pub unsafe extern "C" fn sift_f2_exc_has(
     if ex.is_null() || nex <= 0 {
         return false;
     }
-    let slice = unsafe { slice::from_raw_parts(ex, nex as usize) };
+    let slice = unsafe { sift_pg_base::guard::opt_slice(ex, nex as usize) };
     exc_find_idx(slice, g, col).is_some()
 }
 pub unsafe fn sift_rs_f2_scan_pin(
@@ -215,7 +215,7 @@ pub unsafe fn sift_rs_f2_exc_blocks_pred(
             *out_blocks = false;
             return Ok(());
         }
-        let eslice = slice::from_raw_parts(ex, nex as usize);
+        let eslice = sift_pg_base::guard::opt_slice(ex, nex as usize);
         let Some(idx) = exc_find_idx(eslice, g, col) else {
             *out_blocks = false;
             return Ok(());
@@ -395,7 +395,7 @@ pub unsafe fn sift_rs_f2_exc_has_wide_blob(
             return Ok(());
         }
         let nex = (len as usize) / core::mem::size_of::<CVariantExcSummary>();
-        let eslice = slice::from_raw_parts(raw.cast::<CVariantExcSummary>(), nex);
+        let eslice = sift_pg_base::guard::opt_slice(raw.cast::<CVariantExcSummary>(), nex);
         let mut gdir = ptr::null_mut();
         let mut found = false;
         let mut res_err: Option<sift_host::SiftError> = None;
@@ -577,7 +577,7 @@ pub unsafe fn sift_rs_f2_pin_range_zone(
             *out_ptr = ptr::null();
             return Ok(());
         }
-        let rzs = slice::from_raw_parts(rz_ptr, n as usize);
+        let rzs = sift_pg_base::guard::opt_slice(rz_ptr, n as usize);
         let found = rzs
             .binary_search_by(|z| z.granule.cmp(&g).then_with(|| z.col.cmp(&col)))
             .ok()

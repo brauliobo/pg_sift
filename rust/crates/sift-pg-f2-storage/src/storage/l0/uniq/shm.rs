@@ -65,7 +65,7 @@ unsafe extern "C" fn uniq_init(raw: *mut c_void) {
     let u = base_of(raw.cast());
     let zero_len = core::mem::offset_of!(UniqShm, slot);
     unsafe {
-        ptr::write_bytes(u.cast::<u8>(), 0, zero_len);
+        sift_pg_base::guard::opt_slice_mut(u.cast::<u8>(), zero_len).fill(0);
         let tr = sift_r3_uniq_tranche_new(c"SiftUniqReg".as_ptr());
         (*u).tranche = tr;
         for i in 0..SIFT_UNIQ_SHM_STRIPES {

@@ -377,7 +377,7 @@ pub(super) unsafe fn wr_probe_index_parts_rs(
                             crate::f2::storage::l0::ops::slab::append::sift_r3_l0_slab_read_full(rel, (*e).part_id, l0_head, rbg.0.cast(), spec, ptr::null_mut(), crate::f2::storage::l0::ops::slab::append::SiftR3L0SlabReadFullArgs { tid: 0, want_cols: ptr::null(), pages: ptr::null_mut(), npages: ptr::null_mut(), out: output, err: eb })
                         })?;
                         let nr = (*rbg.0).n.max(0) as usize;
-                        tids.extend_from_slice(core::slice::from_raw_parts((*rbg.0).tid, nr));
+                        tids.extend_from_slice(sift_pg_base::guard::opt_slice((*rbg.0).tid, nr));
                     }
                     wr_check_tids_cb(cb, cb_state, &tids, &mut dead, probe_l0)?;
                     dead.drain_pending(env.probe.as_mut())?;

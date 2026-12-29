@@ -9,7 +9,7 @@ use crate::f2::storage::tier::io::{CTierBackend, CTierObjInfo, CTierRangeGet};
 use crate::f2::storage::tier::upload::cstr_str;
 use core::ffi::{CStr, c_char, c_int, c_long, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_f2_tier::crypto::EMPTY_SHA256_HEX;
 use sift_f2_tier::s3::{S3Config, S3RangeResponse, S3RequestBuilder, retryable_http_status};
@@ -619,7 +619,7 @@ pub(crate) unsafe fn sift_rs_s3_get_batch(
             rc_out.write(SIFT_TIER_OK);
             return Ok(());
         }
-        let items = slice::from_raw_parts(gets, nu);
+        let items = sift_pg_base::guard::opt_slice(gets, nu);
         let mut reqs = [CCurlReq::default(); SIFT_TIER_FETCH_BATCH];
         let mut preps: Vec<PreparedReq> = Vec::with_capacity(nu);
         for (i, g) in items.iter().enumerate() {

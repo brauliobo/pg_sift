@@ -12,7 +12,7 @@ use crate::f2::storage::abi::structs::{
 use crate::f2::storage::common::oom_err;
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
     SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL,
@@ -289,7 +289,7 @@ pub unsafe fn sift_rs_f2_key_set(
 ) -> SiftStatus {
     unsafe {
         crate::guard::run_ffi(err, || {
-            ptr::write_bytes(ks, 0, 1);
+            *ks = sift_pg_base::zero::FromZeros::new_zeroed();
             let spec = (f.cast::<u8>().add(136)).cast::<u8>();
             let sig = sift_f2_spec_key_sig(spec.cast());
             let mut tgen = 0u64;
@@ -299,7 +299,7 @@ pub unsafe fn sift_rs_f2_key_set(
             let pslice = if npreds <= 0 || preds.is_null() {
                 &[]
             } else {
-                slice::from_raw_parts(preds, npreds as usize)
+                sift_pg_base::guard::opt_slice(preds, npreds as usize)
             };
             let ok = key_ranges(f.cast(), pslice, ksr);
             if ok && ksr.trusted_gen != 0 {
@@ -406,7 +406,7 @@ pub unsafe fn sift_f2_key_partitions(
         let rr = &*range;
         if rr.has_hi {
             let last = sift_f2d_mf_leaf_search(entries, n, rr.hi.as_ptr());
-            let key_lo = slice::from_raw_parts(
+            let key_lo = sift_pg_base::guard::opt_slice(
                 entries.cast::<u8>().add((last as usize) * 192 + 8),
                 SIFT_BOUND_BYTES,
             );
@@ -419,8 +419,8 @@ pub unsafe fn sift_f2_key_range_meets(d: *const u8, k: *const CF2KeyRange) -> bo
     let (kr, d_lo, d_hi) = unsafe {
         (
             &*k,
-            slice::from_raw_parts(d.add(80), SIFT_BOUND_BYTES),
-            slice::from_raw_parts(d.add(120), SIFT_BOUND_BYTES),
+            sift_pg_base::guard::opt_slice(d.add(80), SIFT_BOUND_BYTES),
+            sift_pg_base::guard::opt_slice(d.add(120), SIFT_BOUND_BYTES),
         )
     };
     !(kr.has_lo && d_hi < &kr.lo[..]) && !(kr.has_hi && d_lo >= &kr.hi[..])
@@ -433,10 +433,10 @@ fn prefix_before(v: i64, flags: u32, key: &[u8]) -> bool {
 unsafe fn part_meets_list(d: *const u8, ks: &CF2KeySet) -> bool {
     unsafe {
         let (vals, d_lo) = (
-            slice::from_raw_parts(ks.extra.in_vals, ks.n_in_vals as usize),
-            slice::from_raw_parts(d.add(80), SIFT_BOUND_BYTES),
+            sift_pg_base::guard::opt_slice(ks.extra.in_vals, ks.n_in_vals as usize),
+            sift_pg_base::guard::opt_slice(d.add(80), SIFT_BOUND_BYTES),
         );
-        let d_hi = slice::from_raw_parts(d.add(120), SIFT_BOUND_BYTES);
+        let d_hi = sift_pg_base::guard::opt_slice(d.add(120), SIFT_BOUND_BYTES);
         let lo = vals.partition_point(|&v| prefix_before(v, ks.flags, d_lo));
         if lo == vals.len() {
             return false;
@@ -495,7 +495,7 @@ pub unsafe fn sift_f2_key_range_plan(
             kind: c_int,
             nranges: c_int,
         }
-        ptr::write_bytes(plan.cast::<u8>(), 0, 1368);
+        sift_pg_base::guard::opt_slice_mut(plan.cast::<u8>(), 1368).fill(0);
         ptr::write_unaligned(
             plan.cast::<CKeyPlanHead>(),
             CKeyPlanHead {

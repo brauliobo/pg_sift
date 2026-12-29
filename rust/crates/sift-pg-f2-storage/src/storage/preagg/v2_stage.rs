@@ -16,7 +16,7 @@ use crate::host::{sift_r3_memctx_delete, sift_r3_memctx_switch};
 use core::cmp::Ordering;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::SiftErrBuf;
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD};
 use sift_f2_preagg::compact::pack_granule;
@@ -207,7 +207,8 @@ pub(crate) fn build_seal_impl(b: &mut CPreaggBuild, ng: u32) -> Result<(), SiftE
                     );
                     let bytes = u64::from(f1 - f0) * csize;
                     if bytes > 0 {
-                        let slice_b = slice::from_raw_parts(tail_cells(b, k, f0), bytes as usize);
+                        let slice_b =
+                            sift_pg_base::guard::opt_slice(tail_cells(b, k, f0), bytes as usize);
                         stage_run_impl(b.stage_alg, &mut b.staged[k], slice_b)?;
                     }
                     b.staged_at[k].add((g + 1) as usize).write(b.staged[k].len);
@@ -475,7 +476,8 @@ pub unsafe fn sift_rs_preagg_v2_finish_ng(
                     let n = *bld.first[k].add((g + 1) as usize) - *bld.first[k].add(g as usize);
                     if n > 0 {
                         let cells_ptr = build_granule_cells_impl(bld, k, g, &mut scratch)?;
-                        let cells_s = slice::from_raw_parts_mut(cells_ptr, (n as usize) * csize);
+                        let cells_s =
+                            sift_pg_base::guard::opt_slice_mut(cells_ptr, (n as usize) * csize);
                         if !bld.rank.is_null() {
                             rank_granule(bld, k, cells_s, n as usize);
                         }

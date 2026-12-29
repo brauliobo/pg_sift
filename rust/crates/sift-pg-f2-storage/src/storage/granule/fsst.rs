@@ -8,9 +8,9 @@ use crate::f2::storage::abi::granule::{
 use crate::f2::storage::common::{corrupt_err, err_from_buf, oom_err};
 use crate::f2::storage::granule::codes::sift_granule_part_dict;
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 #[cfg(feature = "testing")]
 use core::sync::atomic::{AtomicU64, Ordering};
-use core::{ptr, slice};
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
@@ -102,7 +102,7 @@ fn chunk_open_impl(c: &CChunk, f: &mut CFsstChunk) -> Result<bool, sift_host::Si
                 ));
             }
             let idx_ptr = body.add(cat as usize).cast::<u32>();
-            let idx = slice::from_raw_parts(idx_ptr, count as usize);
+            let idx = sift_pg_base::guard::opt_slice(idx_ptr, count as usize);
             if idx[0] != SIFT_FSST_CHECKPOINT_MAGIC {
                 return Err(corrupt_err(
                     "sift: the string checkpoints of a chunk are damaged",
@@ -418,12 +418,12 @@ pub(crate) unsafe fn sift_rs_fsst_chunk_select(
             let idx_slice = if cnt == 0 {
                 &[]
             } else {
-                slice::from_raw_parts(idx, cnt)
+                sift_pg_base::guard::opt_slice(idx, cnt)
             };
             let len_slice = if cnt == 0 {
                 &mut []
             } else {
-                slice::from_raw_parts_mut(len, cnt)
+                sift_pg_base::guard::opt_slice_mut(len, cnt)
             };
             let mut start = vec![0u32; cnt];
             selected_offsets(fr, cr.nnonnull as u32, idx_slice, &mut start, len_slice)?;

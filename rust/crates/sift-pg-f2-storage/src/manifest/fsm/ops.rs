@@ -4,7 +4,7 @@ use crate::manifest::{
     CSiftExtent, CSiftFsmSlabTableHdr, in_slice, page_mut, page_ref, req_ref, require_rel,
     write_out_slice,
 };
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_fsm::pages::{FsmChainPage, FsmListPage, FsmRootPage};
 use sift_f2_fsm::slab::{
@@ -77,7 +77,7 @@ unsafe fn slab_table_slice<'a>(
             let base = t
                 .byte_add(core::mem::size_of::<CSiftFsmSlabTableHdr>())
                 .cast::<SiftFsmSlab>();
-            slice::from_raw_parts(base, hdr.nslabs as usize)
+            sift_pg_base::guard::opt_slice(base, hdr.nslabs as usize)
         };
         Some((hdr, slabs))
     }

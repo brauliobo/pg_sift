@@ -191,11 +191,11 @@ fn page_init_payload(pg: *mut c_char) {
     unsafe {
         let hdr = &mut *pg.cast::<CPgPageHdr>();
         let special = hdr.pd_special as usize;
-        ptr::write_bytes(
+        sift_pg_base::guard::opt_slice_mut(
             pg.cast::<u8>().add(SIFT_L0_PAGE_DATA_OFFSET),
-            0,
             special - SIFT_L0_PAGE_DATA_OFFSET,
-        );
+        )
+        .fill(0);
         hdr.pd_lower = SIFT_L0_PAGE_DATA_OFFSET as u16;
     }
 }

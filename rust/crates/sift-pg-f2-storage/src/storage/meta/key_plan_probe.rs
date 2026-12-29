@@ -6,7 +6,7 @@ use crate::f2::storage::meta::key_plan::{
     bound_succ, plan_range, plan_ranges_mut,
 };
 use core::cmp::Ordering;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_wire::key_marks::enc::{
     SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEYCOL_DESC, SiftKeyCol, SiftKeySpec,
 };
@@ -241,7 +241,10 @@ pub unsafe fn sift_key_plan_overlaps(
             return pl.state == SIFT_KEY_PLAN_FULL;
         }
         let kb = usize::from(key_bytes);
-        let (lo_s, hi_s) = (slice::from_raw_parts(lo, kb), slice::from_raw_parts(hi, kb));
+        let (lo_s, hi_s) = (
+            sift_pg_base::guard::opt_slice(lo, kb),
+            sift_pg_base::guard::opt_slice(hi, kb),
+        );
         let count = if !pl.lead.is_null() {
             u64::from((*pl.lead).nvals) * (pl.n as u64)
         } else {

@@ -94,7 +94,7 @@ pub(crate) unsafe fn in_slice<'a, T>(
             "{label}: pointer must not be null"
         )));
     }
-    Ok(unsafe { core::slice::from_raw_parts(ptr, n) })
+    Ok(unsafe { sift_pg_base::guard::opt_slice(ptr, n) })
 }
 pub(crate) unsafe fn write_out_slice<T: Copy>(
     items: &[T],

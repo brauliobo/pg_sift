@@ -255,7 +255,7 @@ pub unsafe fn sift_rs_f2_tid_dir_granules(
             return Ok(());
         }
         let dr = &*d;
-        let entries = slice::from_raw_parts(dr.entry, dr.n as usize);
+        let entries = sift_pg_base::guard::opt_slice(dr.entry, dr.n as usize);
         let lo = entries.partition_point(|&e| (e >> GRANULE_BITS) < tid);
         let mut hi = lo;
         while hi < entries.len() && (entries[hi] >> GRANULE_BITS) == tid {

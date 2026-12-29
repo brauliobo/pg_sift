@@ -479,7 +479,7 @@ pub(crate) unsafe fn sift_r3_diff_update_try(
 ) -> Result<(), SiftError> {
     unsafe {
         let env = &*env_ptr;
-        ptr::write_bytes(res, 0, 1);
+        *res = sift_pg_base::zero::FromZeros::new_zeroed();
         let mut ov = [0usize; INDEX_MAX_KEYS];
         let mut nv = [0usize; INDEX_MAX_KEYS];
         let mut on = [false; INDEX_MAX_KEYS];

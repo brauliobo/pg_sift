@@ -200,13 +200,9 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
                     } else if og.spilled && !hx.spill_file.is_null() {
                         let data_len = og.gd.data_len as usize;
                         let mut eb = sift_abi::SiftErrBuf::default();
-                        let buf = sift_f2d_alloc_huge(
-                            ptr::null_mut(),
-                            data_len.max(1),
-                            false,
-                            &mut eb,
-                        )
-                        .cast::<c_char>();
+                        let buf =
+                            sift_f2d_alloc_huge(ptr::null_mut(), data_len.max(1), false, &mut eb)
+                                .cast::<c_char>();
                         if data_len > 0 {
                             let (fileno, foff) =
                                 sift_f2_compact::hybrid_ops::HybridSpillCursor::seek_pos(
@@ -257,7 +253,11 @@ pub(crate) unsafe extern "C" fn hyb_fill_cb(arg: *mut c_void, off: u64, n: u64, 
                 );
             }
             if st.zero_len > 0 {
-                ptr::write_bytes(out_b.add(st.out_off + st.copy_len), 0, st.zero_len);
+                sift_pg_base::guard::opt_slice_mut(
+                    out_b.add(st.out_off + st.copy_len),
+                    st.zero_len,
+                )
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             }
         }
         if !steps.is_null() {
@@ -337,8 +337,10 @@ pub(crate) unsafe fn part_key_bounds(
     hi: *mut u8,
 ) {
     unsafe {
-        ptr::write_bytes(lo, 0, SIFT_BOUND_BYTES);
-        ptr::write_bytes(hi, 0, SIFT_BOUND_BYTES);
+        sift_pg_base::guard::opt_slice_mut(lo, SIFT_BOUND_BYTES)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
+        sift_pg_base::guard::opt_slice_mut(hi, SIFT_BOUND_BYTES)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         if spec_int_keys((*hx).spec) == 0 || ng == 0 {
             return;
         }
@@ -349,7 +351,7 @@ pub(crate) unsafe fn part_key_bounds(
         let mut g = 1u32;
         while g < ng && kr.phi == first.plo {
             granule_range(hx, grans.add(g as usize), &mut kr);
-            let lo_sl = core::slice::from_raw_parts(lo, SIFT_BOUND_BYTES);
+            let lo_sl = sift_pg_base::guard::opt_slice(lo, SIFT_BOUND_BYTES);
             if kr.lo.as_slice() < lo_sl {
                 ptr::copy_nonoverlapping(kr.lo.as_ptr(), lo, SIFT_BOUND_BYTES);
             }
@@ -362,7 +364,7 @@ pub(crate) unsafe fn part_key_bounds(
         let mut g2 = ng - 1;
         while g2 > 0 && kr.plo == last.phi {
             granule_range(hx, grans.add((g2 - 1) as usize), &mut kr);
-            let hi_sl = core::slice::from_raw_parts(hi, SIFT_BOUND_BYTES);
+            let hi_sl = sift_pg_base::guard::opt_slice(hi, SIFT_BOUND_BYTES);
             if kr.hi.as_slice() > hi_sl {
                 ptr::copy_nonoverlapping(kr.hi.as_ptr(), hi, SIFT_BOUND_BYTES);
             }
@@ -406,8 +408,8 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
             let mut tmp = [0u8; SIFT_KEY_BYTES_MAX];
             for r in 1..(*rb).n {
                 sift_hybrid_row_key_bytes(hx, rb, r, tmp.as_mut_ptr(), ptr::null_mut());
-                let lo_sl = core::slice::from_raw_parts(lo, kb);
-                let hi_sl = core::slice::from_raw_parts(hi, kb);
+                let lo_sl = sift_pg_base::guard::opt_slice(lo, kb);
+                let hi_sl = sift_pg_base::guard::opt_slice(hi, kb);
                 if &tmp[..kb] < lo_sl {
                     ptr::copy_nonoverlapping(tmp.as_ptr(), lo, kb);
                 }
@@ -416,7 +418,7 @@ pub unsafe fn sift_hybrid_granule_key_bounds(
                 }
             }
         } else {
-            ptr::write_bytes(hi, 0xFF, kb);
+            sift_pg_base::guard::opt_slice_mut(hi, kb).fill(0xFF);
         }
         sift_rowbuf_free(rb.cast());
         pg_free(want);

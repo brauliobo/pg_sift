@@ -217,7 +217,7 @@ fn put_group_cell(dst: &mut &mut [u8], kind: u32, c: &CSiftCell) -> Option<()> {
     put_bytes(dst, &len.to_ne_bytes())?;
     if len != 0 {
         let slot = dst.split_off_mut(..len as usize)?;
-        slot.copy_from_slice(unsafe { core::slice::from_raw_parts(data.cast(), slot.len()) });
+        slot.copy_from_slice(unsafe { sift_pg_base::guard::opt_slice(data.cast(), slot.len()) });
     }
     Some(())
 }
@@ -242,7 +242,7 @@ pub(crate) unsafe fn sift_cdi_encode_group(
                 continue;
             }
             let cells = if pcol >= 0 {
-                let pc = newc.get_unchecked(pcol as usize);
+                let pc = newc.get(pcol as usize)?;
                 let count = if pc.isnull { 0 } else { pc.i as u32 };
                 sift_pg_base::guard::opt_slice(elements, count as usize)
             } else {

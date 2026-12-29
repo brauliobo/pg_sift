@@ -6,7 +6,7 @@ use crate::host::sift_scope_key_cube_mask_stored;
 #[cfg(all(feature = "host-pg", feature = "testing"))]
 use crate::host::sift_scope_key_dayrange_cube_stored;
 use core::ffi::c_char;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_wire::meas_mask::get_varint;
 #[cfg(feature = "host-pg")]
 use sift_f2_wire::meas_mask::put_varint_vec;
@@ -137,7 +137,7 @@ pub unsafe fn sift_tstride_build(
         let nulls = if time_null.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(time_null, nrows as usize))
+            Some(sift_pg_base::guard::opt_slice(time_null, nrows as usize))
         };
         for s in 0..ns {
             let mut t = SiftTimeStrideC {
@@ -242,7 +242,7 @@ pub unsafe extern "C" fn sift_tstride_write(
             offs.push(body.len() as u32);
             let ns = *nstrides.add(g);
             if ns > 0 {
-                let st_slice = slice::from_raw_parts(*strides.add(g), ns as usize);
+                let st_slice = sift_pg_base::guard::opt_slice(*strides.add(g), ns as usize);
                 encode_tstride_block(&mut body, st_slice);
             }
         }
@@ -350,7 +350,7 @@ pub unsafe extern "C" fn sift_tstride_read(
         if p.is_null() || out.is_null() || n.is_null() || len < 8 {
             return false;
         }
-        let bytes = slice::from_raw_parts(p.cast::<u8>(), len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(p.cast::<u8>(), len as usize);
         let ng = u32::from_le_bytes(bytes[0..4].try_into().unwrap_or([0; 4]));
         let data_len = u32::from_le_bytes(bytes[4..8].try_into().unwrap_or([0; 4]));
         let data_off = (8u64 + (u64::from(ng) + 1) * 4).div_ceil(8) * 8;

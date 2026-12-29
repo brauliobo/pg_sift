@@ -165,7 +165,7 @@ pub fn href_verify(pg: *const c_char) -> Option<&'static core::ffi::CStr> {
             return Some(c"the open page has a checksum or lacks SIFT_L0_SLAB_NOCRC_OPEN");
         }
         let rptr = sl.add(1).cast::<CL0HeapRef>();
-        for r in core::slice::from_raw_parts(rptr, prows as usize) {
+        for r in sift_pg_base::guard::opt_slice(rptr, prows as usize) {
             if r.ctid.ip_posid == 0
                 || (r.flags & !(SIFT_L0_HREF_MIDTXN | SIFT_L0_HREF_UPDATE_NEW)) != 0
             {
@@ -181,7 +181,7 @@ pub unsafe fn sift_l0_href_fxid(xid: u32) -> u64 {
 pub unsafe fn sift_l0_href_format(pg: *mut c_char, prev: u32, chain_pages: u16, chain_rows: u32) {
     unsafe {
         let sl = sift_r3_pf_page_data(pg).cast::<L0SlabPageHeader>();
-        ptr::write_bytes(sl, 0, 1);
+        *sl = Default::default();
         (*sl).magic = SIFT_L0_SLAB_MAGIC;
         (*sl).flags = SIFT_L0_SLAB_REV | SIFT_L0_SLAB_HEAPREF | SIFT_L0_SLAB_NOCRC_OPEN;
         (*sl).link_blk = prev;

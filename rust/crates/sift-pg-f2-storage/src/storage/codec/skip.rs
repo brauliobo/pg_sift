@@ -1,7 +1,6 @@
 use crate::f2::storage::codec::core::export_vec_buf;
 use crate::f2::storage::common::corrupt_data;
 use core::ffi::c_int;
-use core::slice;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_granule::{
     SKIP_DESC_EXPLICIT, SKIP_GRAN_NONE, SKIP_MAGIC, SKIP_VERSION, SkipColDesc, SkipIndexHeader,
@@ -40,9 +39,9 @@ pub(crate) unsafe fn sift_rs_skip_join(
             }
             let n_parts = n as usize;
             let (sec_ptrs, lens, ngs) = (
-                slice::from_raw_parts(secs, n_parts),
-                slice::from_raw_parts(sec_lens, n_parts),
-                slice::from_raw_parts(ngranules, n_parts),
+                sift_pg_base::guard::opt_slice(secs, n_parts),
+                sift_pg_base::guard::opt_slice(sec_lens, n_parts),
+                sift_pg_base::guard::opt_slice(ngranules, n_parts),
             );
             let (mut total_ng, mut any) = (0u64, false);
             let mut readers: Vec<Option<(&[u8], SkipIndexReader<'_>)>> =
@@ -55,7 +54,7 @@ pub(crate) unsafe fn sift_rs_skip_join(
                     continue;
                 }
                 any = true;
-                let bytes = slice::from_raw_parts(sec_ptrs[i], lens[i] as usize);
+                let bytes = sift_pg_base::guard::opt_slice(sec_ptrs[i], lens[i] as usize);
                 let r = SkipIndexReader::open(bytes, ncols as usize, ngs[i])?;
                 for d in r.descriptors() {
                     let seq = keys.len() as u32;

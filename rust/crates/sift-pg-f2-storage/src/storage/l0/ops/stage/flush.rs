@@ -243,7 +243,8 @@ pub unsafe fn sift_r3_stage_flush_deletes(
                     sift_pg_base::pg::error::check_status(rc_lp, &eb)?;
                 }
                 let ep = e_buf.as_ptr().cast::<u8>();
-                let (e_pid, e_lo, e_hi) = (*ep.cast::<u64>(), ep.add(8), ep.add(48));
+                let (e_pid, e_lo, e_hi) =
+                    (ep.cast::<u64>().read_unaligned(), ep.add(8), ep.add(48));
                 let (mut from2, mut to2, mut nupd2) = (i, i, 0);
                 let _ = crate::guard::run_ffi(ptr::null_mut(), || {
                     sift_rs_stage_find_del_run(

@@ -48,7 +48,8 @@ fn uniq_shard_of(loc: &CRelFileLocator, id: &CUniqPartId) -> usize {
 unsafe extern "C" fn uniq_pool_init(ptr_raw: *mut c_void) {
     let u = ptr_raw.cast::<UniqBloomPool>();
     unsafe {
-        ptr::write_bytes(u.cast::<u8>(), 0, core::mem::size_of::<UniqBloomPool>());
+        sift_pg_base::guard::opt_slice_mut(u.cast::<u8>(), core::mem::size_of::<UniqBloomPool>())
+            .fill(0);
         let tr = sift_r3_uniq_tranche_new(c"SiftUniqBloom".as_ptr());
         (*u).tranche = tr;
         (*u).clock.store(0, Ordering::Relaxed);

@@ -74,7 +74,10 @@ pub(super) fn build_str_codec(
             for (&sp, &sl) in m.str_p.iter().zip(m.str_len.iter()) {
                 sizes.push(sl as usize);
                 if sl > 0 {
-                    sbuf.extend_from_slice(slice::from_raw_parts(sp.cast::<u8>(), sl as usize));
+                    sbuf.extend_from_slice(sift_pg_base::guard::opt_slice(
+                        sp.cast::<u8>(),
+                        sl as usize,
+                    ));
                 }
             }
             let zlen = sift_r3_p1_zstd_train_dict(
@@ -99,7 +102,7 @@ pub(super) fn build_str_codec(
                             break;
                         }
                         if sl > 0 {
-                            raw.extend_from_slice(slice::from_raw_parts(
+                            raw.extend_from_slice(sift_pg_base::guard::opt_slice(
                                 sp.cast::<u8>(),
                                 sl as usize,
                             ));

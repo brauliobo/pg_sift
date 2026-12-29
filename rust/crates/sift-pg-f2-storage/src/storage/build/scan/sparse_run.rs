@@ -300,8 +300,7 @@ pub(crate) unsafe fn sift_rs_scan_deferred_load_leaves(
                         sift_scan_pg_gran_stat(d.s, GSTAT_BYTES_DEC, bdec);
                     }
                     any_decoded = true;
-                    decoded_bloom |=
-                        crate::manifest::col_delta::cd_att_bit((leaf + 1) as i16);
+                    decoded_bloom |= crate::manifest::col_delta::cd_att_bit((leaf + 1) as i16);
                 } else if mop.b1 && (*d.views.add(lu)).xpay.is_null() {
                     super::op_dispatch_ops::scan_decode_view(
                         d.schema, d.v, d.views, leaf, d.n, false, true, rows_ptr, nrows,

@@ -2,7 +2,7 @@
 use crate::c::CAbiHost;
 use crate::f2::storage::common::corrupt_data;
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcAlg, CcKind, CcMode, CcPolicy, encode_chunk, encode_strs};
 const PREFIX_MAX: usize = 31;
@@ -101,7 +101,8 @@ pub(crate) unsafe fn sift_prefix_format(
             return 0;
         }
         let pfx = &*cx;
-        let dst = slice::from_raw_parts_mut(out.cast::<u8>(), PREFIX_MAX + PREFIX_DIGITS + 1);
+        let dst =
+            sift_pg_base::guard::opt_slice_mut(out.cast::<u8>(), PREFIX_MAX + PREFIX_DIGITS + 1);
         format_prefix(pfx, v, dst) as u32
     }
 }
@@ -120,7 +121,7 @@ pub(crate) unsafe fn sift_prefix_typed(
         let bytes = if len == 0 {
             &[][..]
         } else {
-            slice::from_raw_parts(s.cast::<u8>(), len as usize)
+            sift_pg_base::guard::opt_slice(s.cast::<u8>(), len as usize)
         };
         if let Some(val) = typed_prefix(pfx, bytes, tag) {
             *v = val;
@@ -214,8 +215,8 @@ unsafe fn promo_row_slices<'a>(
         (
             sift_pg_base::guard::opt_slice(s, nrows),
             sift_pg_base::guard::opt_slice(slen, nrows),
-            (!isnull.is_null()).then(|| slice::from_raw_parts(isnull, nrows)),
-            (!tag.is_null()).then(|| slice::from_raw_parts(tag, nrows)),
+            (!isnull.is_null()).then(|| sift_pg_base::guard::opt_slice(isnull, nrows)),
+            (!tag.is_null()).then(|| sift_pg_base::guard::opt_slice(tag, nrows)),
         )
     }
 }
@@ -294,8 +295,8 @@ pub(crate) unsafe fn sift_rs_promo_prefix_infer(
         let alt = if dict_n > 0 && !dict_p.is_null() && !dict_len.is_null() {
             let dn = dict_n as usize;
             let (dp, dl) = (
-                slice::from_raw_parts(dict_p, dn),
-                slice::from_raw_parts(dict_len, dn),
+                sift_pg_base::guard::opt_slice(dict_p, dn),
+                sift_pg_base::guard::opt_slice(dict_len, dn),
             );
             let mut codes: Vec<i64> = Vec::with_capacity(ns);
             for i in 0..nrows {
@@ -344,7 +345,7 @@ pub(crate) unsafe fn sift_rs_prefix_get_head(
                     "sift: a prefixed chunk is shorter than its prefix",
                 ));
             }
-            let raw = slice::from_raw_parts(b, avail);
+            let raw = sift_pg_base::guard::opt_slice(b, avail);
             let plen = usize::from(raw[0]);
             let min_digits = raw[1];
             let need = 8 + ((plen + 7) & !7);

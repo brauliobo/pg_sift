@@ -13,7 +13,7 @@ use crate::f2::storage::common::corrupt_err;
 use crate::f2::storage::compact::dict::CDictEnc;
 use crate::f2::storage::part::prune::{CF2KeySet, sift_f2_nan_passes};
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::col::{
     SIFT_COL_CMP_EQ, SIFT_COL_CMP_GE, SIFT_COL_CMP_GT, SIFT_COL_CMP_IN, SIFT_COL_CMP_ISNULL,
     SIFT_COL_CMP_LE, SIFT_COL_CMP_LT, SIFT_COL_CMP_NOTNULL, SIFT_COL_CMP_PREFIX,
@@ -172,7 +172,8 @@ pub unsafe extern "C" fn sift_f2_store_rel(s: *const u8) -> CSiftF2Rel {
 }
 pub unsafe fn sift_rs_f2_store_rel(s: *const u8, out: *mut u8) {
     unsafe {
-        ptr::write_bytes(out, 0, core::mem::size_of::<CSiftF2Rel>());
+        sift_pg_base::guard::opt_slice_mut(out, core::mem::size_of::<CSiftF2Rel>())
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let sr = &*s.cast::<CSiftF2Store>();
         let or = &mut *out.cast::<CSiftF2Rel>();
         or.ncols = sr.ncols;
@@ -219,7 +220,11 @@ pub unsafe fn sift_f2_marks_cell_val(c: *const CColIn, row: c_int) -> CKeyVal {
 }
 fn has_unorderable(c: &CColIn, nrows: usize) -> bool {
     unsafe {
-        if !c.tag.is_null() && slice::from_raw_parts(c.tag, nrows).iter().any(|&t| t != 0) {
+        if !c.tag.is_null()
+            && sift_pg_base::guard::opt_slice(c.tag, nrows)
+                .iter()
+                .any(|&t| t != 0)
+        {
             return true;
         }
         if c.kind == (SIFT_CELL_F8 as i32) {
@@ -458,7 +463,8 @@ pub unsafe extern "C" fn sift_f2_key_marks_add_granule(
             {
                 sr.prev_str[k].clear();
                 if lv.len > 0 && !lv.p.is_null() {
-                    sr.prev_str[k].extend_from_slice(slice::from_raw_parts(lv.p, lv.len as usize));
+                    sr.prev_str[k]
+                        .extend_from_slice(sift_pg_base::guard::opt_slice(lv.p, lv.len as usize));
                 }
                 sr.prev[k].p = sr.prev_str[k].as_ptr();
             }
@@ -541,7 +547,7 @@ pub unsafe extern "C" fn sift_f2_key_plan(
 ) {
     unsafe {
         let plan_p = plan.cast::<CSiftKeyPlan>();
-        ptr::write_bytes(plan_p, 0, 1);
+        *plan_p = sift_pg_base::zero::FromZeros::new_zeroed();
         (*plan_p).state = SIFT_KEY_PLAN_FULL;
         let mut spec = CKeySpec::default();
         if !sift_f2_rel_key_spec(f, &mut spec) {
@@ -554,7 +560,7 @@ pub unsafe extern "C" fn sift_f2_key_plan(
         let pslice = if npreds <= 0 || preds.is_null() {
             &[]
         } else {
-            slice::from_raw_parts(preds, npreds as usize)
+            sift_pg_base::guard::opt_slice(preds, npreds as usize)
         };
         let mut total = 0usize;
         let lead_col = if !scols.is_null() {

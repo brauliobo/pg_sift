@@ -302,7 +302,7 @@ pub unsafe fn sift_r3_stage_dead(
                 n += 1;
             }
         }
-        core::slice::from_raw_parts_mut(dead, n).sort_unstable();
+        sift_pg_base::guard::opt_slice_mut(dead, n).sort_unstable();
         *n_out = n as i32;
         *out = dead;
         Ok(())

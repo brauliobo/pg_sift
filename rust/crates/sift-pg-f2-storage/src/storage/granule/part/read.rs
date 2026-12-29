@@ -673,7 +673,7 @@ pub unsafe fn sift_part_granule_head_ok(
 ) -> bool {
     let (magic, nrows, nchunks) = unsafe {
         (
-            *rec.cast::<u32>(),
+            rec.cast::<u32>().read_unaligned(),
             rec.add(4).cast::<u16>().read_unaligned(),
             rec.add(6).cast::<u16>().read_unaligned(),
         )

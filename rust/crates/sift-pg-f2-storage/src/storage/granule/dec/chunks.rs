@@ -437,8 +437,8 @@ pub(crate) fn chunk_ints_sel_impl(
                 return Ok(());
             }
             let (idxs, dst) = (
-                slice::from_raw_parts(idx, count),
-                slice::from_raw_parts_mut(out, count),
+                sift_pg_base::guard::opt_slice(idx, count),
+                sift_pg_base::guard::opt_slice_mut(out, count),
             );
             return cc.decode_sel(idxs, dst);
         }
@@ -541,9 +541,9 @@ pub(crate) fn chunk_f8_sel_impl(
                     return Ok(());
                 }
                 let (body, idxs, dst) = (
-                    slice::from_raw_parts(c.body.cast::<u8>(), c.body_len as usize),
-                    slice::from_raw_parts(idx, count),
-                    slice::from_raw_parts_mut(out, count),
+                    sift_pg_base::guard::opt_slice(c.body.cast::<u8>(), c.body_len as usize),
+                    sift_pg_base::guard::opt_slice(idx, count),
+                    sift_pg_base::guard::opt_slice_mut(out, count),
                 );
                 let rd = sift_codec::AlpRd::open(body, c.nnonnull as u32)?;
                 rd.decode_sel(idxs, dst)

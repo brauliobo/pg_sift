@@ -26,7 +26,7 @@ use crate::host::sift_preagg_read_stats;
 use core::cell::Cell;
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_preagg::soa::prune::{SoaSkipPlan, soa_plan_blocks};
 use sift_f2_preagg::wire::{DimKind, SIFT_PREAGG_MAX_DIMS};
 use sift_host::SiftError;
@@ -462,7 +462,7 @@ pub(super) fn gran_read_stored(
                             &peek[..plen]
                         } else {
                             // `read_planned_soa_blocks` does not touch `scratch.0.dbuf`.
-                            slice::from_raw_parts(scratch.0.dbuf.as_ptr(), dbuf_len)
+                            sift_pg_base::guard::opt_slice(scratch.0.dbuf.as_ptr(), dbuf_len)
                         };
                         read_planned_soa_blocks(
                             ReadPlannedSoaArgs {

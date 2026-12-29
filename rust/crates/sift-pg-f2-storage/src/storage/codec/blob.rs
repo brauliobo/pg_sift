@@ -8,7 +8,7 @@ use crate::host::{
     sift_colz_available, sift_colz_bound, sift_colz_compress_zdict, sift_colz_decompress_zdict,
 };
 use core::ffi::{c_char, c_int};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{
     CC_MAXROWS, CC_STRS_MAGIC, CC_UPGRADE_HINT, CC_VERSION, CcPolicy, CcScan, decode_bits,
@@ -152,7 +152,7 @@ pub unsafe fn sift_rs_cc_encode_strs(
         let offsets: Vec<u32> = if n == 0 {
             vec![0u32]
         } else {
-            (slice::from_raw_parts(off, n as usize + 1)).to_vec()
+            (sift_pg_base::guard::opt_slice(off, n as usize + 1)).to_vec()
         };
         let base_off = offsets[0] as usize;
         let end_off = offsets[n as usize] as usize;
@@ -208,7 +208,7 @@ pub unsafe fn sift_rs_cc_strs_bytes(
     if blob.is_null() || ((blob as usize) & 7) != 0 {
         return Err(corrupt_data("invalid column chunk: bad string list header"));
     }
-    let raw = unsafe { slice::from_raw_parts(blob, len) };
+    let raw = unsafe { sift_pg_base::guard::opt_slice(blob, len) };
     let total = strs_total_bytes(raw, n)?;
     if u64::from(total) + 1 > PG_MAX_ALLOC_SIZE as u64 {
         return Err(corrupt_data("invalid column chunk: bad string list sizes"));
@@ -229,7 +229,7 @@ pub unsafe fn sift_rs_cc_decode_strs_into(
         if blob.is_null() || ((blob as usize) & 7) != 0 || len < 24 || (len & 7) != 0 {
             return Err(corrupt_data("invalid column chunk: bad string list header"));
         }
-        let raw = slice::from_raw_parts(blob, len);
+        let raw = sift_pg_base::guard::opt_slice(blob, len);
         if read_u32_le(raw, 0)? != CC_STRS_HDR_WORD {
             return Err(corrupt_data("invalid column chunk: bad string list header"));
         }
@@ -333,12 +333,12 @@ pub unsafe fn sift_rs_cc_decode_bits(
             if blob.is_null() || ((blob as usize) & 7) != 0 {
                 return Err(corrupt_data("invalid column chunk: bad bit vector header"));
             }
-            let raw = slice::from_raw_parts(blob, len);
+            let raw = sift_pg_base::guard::opt_slice(blob, len);
             let nw = (nbits as usize).div_ceil(64);
             let dst = if nw == 0 {
                 &mut [][..]
             } else {
-                slice::from_raw_parts_mut(words, nw)
+                sift_pg_base::guard::opt_slice_mut(words, nw)
             };
             decode_bits(raw, nbits, dst, &CAbiHost)
         })

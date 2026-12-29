@@ -4,7 +4,6 @@ use crate::f2::storage::preagg::types::{
     SiftPreaggCubeDesc, SiftPreaggReadSpec, read_spec_to_rust,
 };
 use core::ffi::c_int;
-use core::slice;
 use sift_f2_preagg::soa::codec::{decode_u64, encode_u64, put_bitmap};
 use sift_f2_preagg::soa::prune::soa_try_skip;
 use sift_f2_preagg::spec::cube_dims_subset;
@@ -14,7 +13,7 @@ unsafe fn req_bytes<'a>(ptr: *const u8, len: usize) -> Option<&'a [u8]> {
     } else if ptr.is_null() {
         None
     } else {
-        Some(unsafe { slice::from_raw_parts(ptr, len) })
+        Some(unsafe { sift_pg_base::guard::opt_slice(ptr, len) })
     }
 }
 pub unsafe fn sift_preagg_cube_find_dim(
@@ -95,7 +94,7 @@ pub unsafe extern "C" fn sift_soa_put_bitmap(flags: *const u8, n: u32, out: *mut
         if n == 0 || flags.is_null() || out.is_null() {
             return;
         }
-        let flag_slice = slice::from_raw_parts(flags, n);
+        let flag_slice = sift_pg_base::guard::opt_slice(flags, n);
         let mut tmp = Vec::with_capacity(n.div_ceil(8));
         put_bitmap(flag_slice, &mut tmp);
         let _ = part_buf_append(&mut *out, &tmp);
@@ -113,7 +112,7 @@ pub unsafe extern "C" fn sift_soa_encode_u64(
         if n == 0 || vals.is_null() || out.is_null() {
             return 0;
         }
-        let src = slice::from_raw_parts(vals, n);
+        let src = sift_pg_base::guard::opt_slice(vals, n);
         let mut tmp = Vec::new();
         let codec = encode_u64(src, is_signed, allow_exc, &mut tmp);
         {
@@ -141,7 +140,7 @@ pub unsafe extern "C" fn sift_soa_decode_u64(
         if n == 0 {
             return decode_u64(codec, src, 0, is_signed, &mut []);
         }
-        let dst = slice::from_raw_parts_mut(out, n);
+        let dst = sift_pg_base::guard::opt_slice_mut(out, n);
         decode_u64(codec, src, n, is_signed, dst)
     }
 }

@@ -491,7 +491,7 @@ pub(crate) unsafe fn check_part_impl(
             let gres = (|| -> Result<u16, SiftError> {
                 let want_n = (part.hdr.ncols as usize).max(1);
                 let want = pg_alloc_cur(want_n, false)?;
-                ptr::write_bytes(want, 1, want_n);
+                sift_pg_base::guard::opt_slice_mut(want, want_n).fill(1);
                 let mut gd = CGranuleDesc::default();
                 let mut gv: CGranuleView = FromZeros::new_zeroed();
                 let mut tids = ptr::null_mut();

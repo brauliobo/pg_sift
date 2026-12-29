@@ -468,7 +468,7 @@ pub unsafe fn sift_r3_gbuf_single_row(
             let rec_ptr = scope_alloc(rec_bytes.len(), false)?.cast::<c_char>();
             opt_slice_mut(rec_ptr.cast::<u8>(), rec_bytes.len()).copy_from_slice(&rec_bytes);
             *gb.rec() = rec_ptr;
-            ptr::write_bytes(gb.view(), 0, 1);
+            *gb.view() = sift_pg_base::zero::FromZeros::new_zeroed();
             let v = &mut *gb.view();
             v.rec = rec_ptr;
             v.len = rec_bytes.len() as u32;

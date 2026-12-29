@@ -30,9 +30,11 @@ pub(super) fn skip_stream_ensure_gcap(s: &mut CSkipStreamCol, need: u32) -> Resu
             scope_alloc(new_c, false)?.cast()
         };
         if old_c > 0 {
-            ptr::write_bytes(s.plen.add(old_c), 0, new_c - old_c);
+            sift_pg_base::guard::opt_slice_mut(s.plen.add(old_c), new_c - old_c)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         }
-        ptr::write_bytes(s.flags.add(old_c), SIFT_SKIP_GRAN_NONE, new_c - old_c);
+        sift_pg_base::guard::opt_slice_mut(s.flags.add(old_c), new_c - old_c)
+            .fill(SIFT_SKIP_GRAN_NONE);
         s.gcap = need;
         Ok(())
     }

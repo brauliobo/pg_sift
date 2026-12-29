@@ -25,11 +25,11 @@ pub(super) fn eval_cf_cc_live_stats(
         }
         let total_w = ((n as usize).div_ceil(512)) * 8;
         let used_w = (n as usize).div_ceil(64);
-        let out = slice::from_raw_parts_mut(dense, total_w);
+        let out = sift_pg_base::guard::opt_slice_mut(dense, total_w);
         let live_s = if live.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(live, used_w))
+            Some(sift_pg_base::guard::opt_slice(live, used_w))
         };
         let mut st = CfStats::default();
         let res = filter_cc_live(
@@ -336,7 +336,8 @@ pub(super) fn dict_dense(
                         if dict_eval_matches(cc_rs, dc, live, nn, live_nn, dense)?
                             == SIFT_CFILT_ALL_FALSE
                         {
-                            ptr::write_bytes(dense, 0, SIFT_CFILT_DENSE_WORDS);
+                            sift_pg_base::guard::opt_slice_mut(dense, SIFT_CFILT_DENSE_WORDS)
+                                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                         }
                         Ok(SIFT_CFILT_BITS)
                     }

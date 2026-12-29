@@ -10,8 +10,8 @@ use crate::f2::storage::common::{
     corrupt_data_err, corrupt_err, err_from_buf, oom_err, unsupported_err,
 };
 use core::ffi::{c_char, c_int, c_void};
+use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
-use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_part::tid::{
     SIFT_TID_HASH_FLAG_RPACK, SIFT_TID_HASH_MAGIC, SIFT_TID_HASH_MIN_ROWS, SIFT_TID_HASH_V2_LOAD,
@@ -98,7 +98,7 @@ pub unsafe fn sift_tid_hash_alloc(
             nrows: nrows as u32,
         };
         ptr::write(hdr, h);
-        ptr::write_bytes(hdr.add(1).cast::<u8>(), 0, start_bytes as usize);
+        sift_pg_base::guard::opt_slice_mut(hdr.add(1).cast::<u8>(), start_bytes as usize).fill(0);
         hdr
     }
 }
@@ -132,8 +132,8 @@ pub unsafe extern "C" fn sift_tid_hash_build(
         let nb = 1u32 << h.log2_buckets;
         let (start, tids, gs) = (
             hdr.add(1).cast::<u32>(),
-            slice::from_raw_parts(tids_ptr, nrows as usize),
-            slice::from_raw_parts(gstart, (ng + 1) as usize),
+            sift_pg_base::guard::opt_slice(tids_ptr, nrows as usize),
+            sift_pg_base::guard::opt_slice(gstart, (ng + 1) as usize),
         );
         for &tid in tids {
             let b = tid_hash_bucket(tid, h.log2_buckets) as usize;
@@ -241,7 +241,7 @@ pub unsafe extern "C" fn sift_tid_hash_build_add(b: *mut CTidHashBuild, tids: *c
         let (log2_b, start, ts) = (
             (*br.hdr).log2_buckets,
             br.hdr.add(1).cast::<u32>(),
-            slice::from_raw_parts(tids, n as usize),
+            sift_pg_base::guard::opt_slice(tids, n as usize),
         );
         for &tid in ts {
             let p = br.pos as usize;
@@ -269,7 +269,7 @@ pub unsafe extern "C" fn sift_tid_hash_build_end(
         let gslice = if ng == 0 {
             &[]
         } else {
-            slice::from_raw_parts(dir, ng as usize)
+            sift_pg_base::guard::opt_slice(dir, ng as usize)
         };
         let is_v3 = h.version == SIFT_TID_HASH_VER_V3;
         let slots_base = start.add((nb + 1) as usize).cast::<u8>();

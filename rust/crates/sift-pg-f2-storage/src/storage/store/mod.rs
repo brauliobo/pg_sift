@@ -611,7 +611,8 @@ pub unsafe fn sift_f2_store_pack_row(
                     st.relid,
                 )
             };
-            ptr::write_bytes(cells, 0, ncols);
+            sift_pg_base::guard::opt_slice_mut(cells, ncols)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             let packers = crate::guard::opt_slice(packers_ptr, npackers);
             for pk in packers {
                 let attr = pk.attr as usize;
@@ -629,7 +630,8 @@ pub unsafe fn sift_f2_store_pack_row(
                 }
             }
             if !elem.is_null() {
-                ptr::write_bytes(elem, 0, ncols);
+                sift_pg_base::guard::opt_slice_mut(elem, ncols)
+                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             }
             if has_paths {
                 if elem.is_null() && has_groups {

@@ -3,7 +3,7 @@ use crate::f2::storage::abi::PG_MAX_ALLOC_SIZE;
 use crate::f2::storage::common::{host_palloc, host_repalloc};
 use crate::f2::storage::meta::key_enc::{SiftKeyValC, sift_key_enc_val, sift_key_val_cmp};
 use core::cmp::Ordering;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_wire::key_marks::enc::{
     SIFT_KEY_BYTES_MAX, SIFT_KEY_COLS_MAX, SIFT_KEY_VALUE_TAG, SIFT_KEYCOL_DESC, SiftKeyCol,
     SiftKeyKind, SiftKeySpec,
@@ -217,8 +217,8 @@ unsafe fn starts_with(v: &SiftKeyValC, pfx: &SiftKeyValC) -> bool {
             return true;
         }
         let (vs, ps) = (
-            slice::from_raw_parts(vr.p, pr.len as usize),
-            slice::from_raw_parts(pr.p, pr.len as usize),
+            sift_pg_base::guard::opt_slice(vr.p, pr.len as usize),
+            sift_pg_base::guard::opt_slice(pr.p, pr.len as usize),
         );
         vs == ps
     }

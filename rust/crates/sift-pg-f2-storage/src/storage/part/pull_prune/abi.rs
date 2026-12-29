@@ -201,3 +201,4 @@ const _: () = assert!(core::mem::size_of::<CSiftArrayLayout>() == 32);
 const _: () = assert!(core::mem::size_of::<CSiftColPrune>() == 104);
 const _: () = assert!(core::mem::size_of::<CSiftLazyGranule>() == 104);
 const _: () = assert!(core::mem::size_of::<CSiftF2PullPrune>() == 3616);
+sift_pg_base::from_zeros!(CSiftF2PullPrune);

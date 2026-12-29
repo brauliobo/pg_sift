@@ -94,7 +94,7 @@ pub unsafe extern "C" fn sift_f2s3_jrnl_shm_init_rs(ptr: *mut c_void) {
     unsafe {
         sift_f2s3_jrnl_visit(24, 1);
         let t = align_up_64(ptr);
-        ptr::write_bytes(t.cast::<u8>(), 0, size_of::<SiftJrnlShmTable>());
+        sift_pg_base::guard::opt_slice_mut(t.cast::<u8>(), size_of::<SiftJrnlShmTable>()).fill(0);
     }
 }
 fn jrnl_shm_slot(loc: &CRelFileLocator) -> *mut SiftJrnlShmSlot {

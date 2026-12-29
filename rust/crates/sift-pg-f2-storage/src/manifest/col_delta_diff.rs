@@ -5,7 +5,7 @@ use crate::f2::manifest::col_delta_types::{
     CSiftCell, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_COL_DELTA_MAX_PAYLOAD,
 };
 use core::ffi::{c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostMemCtx;
 use sift_pg_base::guard::{opt_slice, write_slice};
 const SIFT_F2_DIFF_MAX_LEAVES: usize = 9;
@@ -62,8 +62,8 @@ pub(crate) fn sift_f2_att_diff(
                 } else if att.attlen > 0 {
                     let len = att.attlen as usize;
                     let (oa, na) = (
-                        slice::from_raw_parts(ov as *const u8, len),
-                        slice::from_raw_parts(nv as *const u8, len),
+                        sift_pg_base::guard::opt_slice(ov as *const u8, len),
+                        sift_pg_base::guard::opt_slice(nv as *const u8, len),
                     );
                     oa == na
                 } else if att.attlen == -1 {
@@ -106,7 +106,8 @@ fn cell_same(kind: u32, a: &CSiftCell, b: &CSiftCell) -> bool {
             if len == 0 {
                 return true;
             }
-            return slice::from_raw_parts(a.xp, len) == slice::from_raw_parts(b.xp, len);
+            return sift_pg_base::guard::opt_slice(a.xp, len)
+                == sift_pg_base::guard::opt_slice(b.xp, len);
         }
         if a.isnull {
             return true;
@@ -124,7 +125,7 @@ fn cell_same(kind: u32, a: &CSiftCell, b: &CSiftCell) -> bool {
         if len == 0 {
             return true;
         }
-        slice::from_raw_parts(a.s, len) == slice::from_raw_parts(b.s, len)
+        sift_pg_base::guard::opt_slice(a.s, len) == sift_pg_base::guard::opt_slice(b.s, len)
     }
 }
 unsafe fn sift_f2_leaf_diff(
@@ -158,19 +159,17 @@ unsafe fn sift_f2_leaf_diff(
             }
             if p >= 0 {
                 let g = p as usize;
-                let (ng, og, group_kind) = (
-                    newc.get_unchecked(g),
-                    oldc.get_unchecked(g),
-                    *kinds.get_unchecked(g),
-                );
+                let (Some(ng), Some(og), Some(&group_kind)) =
+                    (newc.get(g), oldc.get(g), kinds.get(g))
+                else {
+                    res.rejected = true;
+                    continue;
+                };
                 let n = if ng.isnull { 0 } else { ng.i };
                 let same_len = cell_same(group_kind, og, ng);
                 let mut same_elems = true;
                 if same_len && n > 0 {
-                    let (old, new) = (
-                        slice::from_raw_parts(oe, n as usize),
-                        slice::from_raw_parts(ne, n as usize),
-                    );
+                    let (old, new) = (opt_slice(oe, n as usize), opt_slice(ne, n as usize));
                     same_elems = old.iter().zip(new).all(|(a, b)| cell_same(kind, a, b));
                 }
                 if !same_len || !same_elems {
@@ -313,18 +312,18 @@ pub(crate) unsafe fn sift_rs_diff_finish_shred(
         }
         out.key_changed = key_cols.iter().any(|&key| {
             let c = usize::from(key);
-            *want.get_unchecked(c)
-                && !cell_same(
-                    *kinds.get_unchecked(c),
-                    oc.get_unchecked(c),
-                    nc.get_unchecked(c),
-                )
+            want.get(c).copied().unwrap_or(false)
+                && kinds
+                    .get(c)
+                    .zip(oc.get(c))
+                    .zip(nc.get(c))
+                    .is_some_and(|((&kind, o), n)| !cell_same(kind, o, n))
         });
         for i in 0..out.leaves.nchanged as usize {
             let lf = out.leaves.leaf[i] as usize;
             if !out.leaves.group_replace[i]
                 && !out.leaves.cell[i].isnull
-                && *kinds.get_unchecked(lf) == SIFT_CELL_STR
+                && kinds.get(lf).copied() == Some(SIFT_CELL_STR)
             {
                 let slen = out.leaves.cell[i].slen as usize;
                 let dst = try_alloc(out_cx, slen.max(1), false, false)?;

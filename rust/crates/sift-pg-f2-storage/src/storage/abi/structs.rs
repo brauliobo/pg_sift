@@ -472,3 +472,4 @@ pub struct CSiftByteRange {
     pub len: u32,
     pub dst_off: u32,
 }
+sift_pg_base::from_zeros!(CStageColView);

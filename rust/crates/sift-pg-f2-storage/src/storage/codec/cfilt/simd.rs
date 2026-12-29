@@ -1,5 +1,4 @@
 use crate::f2::storage::codec::kern::CSiftCpu;
-use core::slice;
 use core::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 #[cfg(all(not(feature = "simd-none"), target_arch = "x86_64"))]
 use sift_abi::{SIFT_CPU_AVX2, SIFT_CPU_AVX512, SIFT_SIMD_AVX2, SIFT_SIMD_AVX512};
@@ -73,8 +72,8 @@ unsafe extern "C" fn cf_range_w8_scalar(p: *const u8, n: u32, a: u8, span: u8, o
     }
     let (src, dst) = unsafe {
         (
-            slice::from_raw_parts(p, n as usize),
-            slice::from_raw_parts_mut(out, nw),
+            sift_pg_base::guard::opt_slice(p, n as usize),
+            sift_pg_base::guard::opt_slice_mut(out, nw),
         )
     };
     for (w, slot) in dst.iter_mut().enumerate() {

@@ -363,7 +363,7 @@ pub(super) unsafe fn sift_f2s3_loc_ordinal_try(
             )?;
             if dead {
                 crate::f2::storage::l0::gbuf::gbuf::sift_f2_gbuf_unref(gb);
-                core::ptr::write_bytes(loc, 0, 1);
+                *loc = sift_pg_base::zero::FromZeros::new_zeroed();
             }
         }
         drop(pg);

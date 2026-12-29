@@ -1,7 +1,7 @@
 use crate::f2::storage::abi::{INVALID_BLOCK_NUMBER, SiftPartDesc};
 use crate::f2::storage::common::{read_u32_le, read_u64_le};
 use core::ffi::{c_char, c_int, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_derived::proj::{
     ProjColumn, ProjHostVis, ProjKey, ProjLink, ProjOverlay, ProjServe, ProjServeIn, ProjSpec,
     ProjVisIn, ProjWhy, SIFT_PROJ_MAX_COLS, proj_link_of, proj_spec_uses, proj_vis_class,
@@ -176,7 +176,7 @@ pub unsafe fn sift_proj_link_of(p: *const SiftProjParts, src_gen: u64) -> *const
         if pr.nlinks <= 0 || pr.links.is_null() {
             return ptr::null();
         }
-        let links = slice::from_raw_parts(pr.links, pr.nlinks as usize);
+        let links = sift_pg_base::guard::opt_slice(pr.links, pr.nlinks as usize);
         proj_link_of(links, src_gen).map_or(ptr::null(), ptr::from_ref)
     }
 }
@@ -260,7 +260,7 @@ pub unsafe fn sift_proj_spec_uses(
         let r_cols: Vec<ProjColumn> = if cr.col.is_null() {
             vec![ProjColumn::default(); ncols]
         } else {
-            slice::from_raw_parts(cr.col, ncols)
+            sift_pg_base::guard::opt_slice(cr.col, ncols)
                 .iter()
                 .map(|c| ProjColumn {
                     name: String::new(),
@@ -346,7 +346,7 @@ pub unsafe extern "C" fn sift_deps_pool_parse(
             return c"the lookup dependencies string pool bounds are invalid".as_ptr();
         };
         let total = trailer_off.saturating_add(16);
-        let buf = slice::from_raw_parts(sec.cast::<u8>(), total as usize);
+        let buf = sift_pg_base::guard::opt_slice(sec.cast::<u8>(), total as usize);
         let toff = trailer_off as usize;
         let pool_off = read_u64_le(buf, toff);
         let pool_len = read_u64_le(buf, toff + 8);
@@ -477,7 +477,7 @@ pub unsafe extern "C" fn sift_deps_ref_iter_next(
             out_len: [u32::MAX; 2],
         };
         let rem_len = (it_r.end as usize) - (it_r.ptr as usize);
-        let rem = slice::from_raw_parts(it_r.ptr, rem_len);
+        let rem = sift_pg_base::guard::opt_slice(it_r.ptr, rem_len);
         if it_r.pooled {
             let mut pos = 0usize;
             crate::host::f2c_phase_visit(36);
@@ -582,7 +582,7 @@ pub unsafe fn sift_deps_pooled_refs_validate(
     if refs_ptr.is_null() {
         return c"a pooled lookup dependencies ref record is truncated".as_ptr();
     }
-    let buf = unsafe { slice::from_raw_parts(refs_ptr.cast::<u8>(), len) };
+    let buf = unsafe { sift_pg_base::guard::opt_slice(refs_ptr.cast::<u8>(), len) };
     let mut pos = 0usize;
     while pos < buf.len() {
         crate::host::f2c_phase_visit(36);

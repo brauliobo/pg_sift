@@ -222,7 +222,8 @@ pub(super) unsafe fn subgran_prune_rows(
                         tcol, pr.pred, pr.npred, &mut ruse, &mut lo, &mut hi,
                     );
                     if !sat {
-                        ptr::write_bytes(rows, 0, SIFT_CFILT_WORDS);
+                        sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
+                            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                         return Ok(false);
                     }
                     if ruse {
@@ -235,7 +236,8 @@ pub(super) unsafe fn subgran_prune_rows(
                         let mut wins = Vec::new();
                         if zone_test_time_windows(tcol, z, &mut wins) {
                             if wins.is_empty() {
-                                ptr::write_bytes(rows, 0, SIFT_CFILT_WORDS);
+                                sift_pg_base::guard::opt_slice_mut(rows, SIFT_CFILT_WORDS)
+                                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                                 return Ok(false);
                             }
                             zt_times.push(wins);
@@ -413,7 +415,8 @@ pub(super) unsafe fn eval_two_range_cfilt(
         let res = (|| -> Result<Option<bool>, sift_host::SiftError> {
             let nw = (nrows as usize).div_ceil(64);
             if ({ (*c.ref_).flags } & SIFT_CHUNK_ALL_NULL) != 0 {
-                ptr::write_bytes(zmask, 0, nw);
+                sift_pg_base::guard::opt_slice_mut(zmask, nw)
+                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 return Ok(Some(false));
             }
             if !c.validity.is_null() {
@@ -431,7 +434,8 @@ pub(super) unsafe fn eval_two_range_cfilt(
                     if hit {
                         ptr::copy_nonoverlapping(rows, zmask, nw);
                     } else {
-                        ptr::write_bytes(zmask, 0, nw);
+                        sift_pg_base::guard::opt_slice_mut(zmask, nw)
+                            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                     }
                     Ok(Some(hit))
                 }

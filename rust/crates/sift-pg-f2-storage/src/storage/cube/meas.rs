@@ -1,6 +1,6 @@
 use crate::f2::storage::codec::core::export_vec_buf;
 use core::ffi::c_char;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_cube::map_meas::{
     SiftScopeBaseBins, SiftScopeMapMeasure, SiftScopeMapMeasures, base_bins_of, decode_base_bins,
     decode_map_meas, encode_base_bins, encode_map_meas,
@@ -87,7 +87,8 @@ pub struct CListMeasures {
     pub entry: [CListMeasure; LIST_MAX],
 }
 fn c_str_bytes(arr: &[c_char]) -> &[u8] {
-    let raw: &[u8] = unsafe { slice::from_raw_parts(arr.as_ptr().cast::<u8>(), arr.len()) };
+    let raw: &[u8] =
+        unsafe { sift_pg_base::guard::opt_slice(arr.as_ptr().cast::<u8>(), arr.len()) };
     let len = raw.iter().position(|&b| b == 0).unwrap_or(raw.len());
     &raw[..len]
 }
@@ -137,7 +138,7 @@ pub(crate) unsafe fn sift_rs_scope_map_meas_read(
         if maps.is_null() || bytes.is_null() {
             return false;
         }
-        let raw = slice::from_raw_parts(bytes, len as usize);
+        let raw = sift_pg_base::guard::opt_slice(bytes, len as usize);
         let Ok(decoded) = decode_map_meas(raw) else {
             return false;
         };
@@ -183,7 +184,7 @@ pub unsafe fn sift_scope_base_bins_of(
         let cuts_opt: Option<&[[f64; 2]]> = if bin_cut.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(bin_cut, MEAS_CAP))
+            Some(sift_pg_base::guard::opt_slice(bin_cut, MEAS_CAP))
         };
         let res = base_bins_of(SiftMeasMask::from(bin_meas), cuts_opt, rust_maps.as_ref());
         ptr::write(
@@ -228,7 +229,7 @@ pub(crate) unsafe fn sift_rs_scope_base_bins_read(
         (
             &mut *bins,
             &mut *maps,
-            slice::from_raw_parts(bytes, len as usize),
+            sift_pg_base::guard::opt_slice(bytes, len as usize),
         )
     };
     let mut rust_maps = maps_from_c(dst_maps);
@@ -301,7 +302,7 @@ pub(crate) unsafe fn sift_rs_scope_list_meas_read(
             &mut *lists,
             &mut *maps,
             &*base_bins,
-            slice::from_raw_parts(bytes, len as usize),
+            sift_pg_base::guard::opt_slice(bytes, len as usize),
         )
     };
     dst_lists.n = 0;

@@ -14,8 +14,8 @@ fn same_key_val(kind: i32, a: &CKeyVal, b: &CKeyVal) -> bool {
         if a.len == 0 {
             return true;
         }
-        let sa = unsafe { slice::from_raw_parts(a.p, a.len as usize) };
-        let sb = unsafe { slice::from_raw_parts(b.p, b.len as usize) };
+        let sa = unsafe { sift_pg_base::guard::opt_slice(a.p, a.len as usize) };
+        let sb = unsafe { sift_pg_base::guard::opt_slice(b.p, b.len as usize) };
         sa == sb
     } else if kind == (SIFT_CELL_INT as i32) {
         a.i == b.i

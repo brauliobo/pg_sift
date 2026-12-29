@@ -210,7 +210,7 @@ pub unsafe extern "C" fn sift_rs_cd_host_key_leaf(
         }
         let (st, want) = (
             &*s,
-            core::slice::from_raw_parts(key.cast::<u8>(), len as usize),
+            sift_pg_base::guard::opt_slice(key.cast::<u8>(), len as usize),
         );
         for c in 0..st.ncols.max(0) as usize {
             if *st.key_leaf.add(c)
@@ -218,7 +218,8 @@ pub unsafe extern "C" fn sift_rs_cd_host_key_leaf(
                 && (*st.key_len.add(c) as usize) == want.len()
             {
                 let kp = *st.key_name.add(c);
-                if !kp.is_null() && core::slice::from_raw_parts(kp.cast::<u8>(), want.len()) == want
+                if !kp.is_null()
+                    && sift_pg_base::guard::opt_slice(kp.cast::<u8>(), want.len()) == want
                 {
                     return c as c_int;
                 }

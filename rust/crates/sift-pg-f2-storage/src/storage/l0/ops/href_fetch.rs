@@ -227,7 +227,7 @@ pub unsafe fn sift_r3_href_resolve(
         let slice = if n == 0 || refs.is_null() {
             &[]
         } else {
-            core::slice::from_raw_parts(refs, n as usize)
+            sift_pg_base::guard::opt_slice(refs, n as usize)
         };
         *out = href_resolve_direct(
             slice,

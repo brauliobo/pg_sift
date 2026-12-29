@@ -25,7 +25,7 @@ use crate::f2::storage::test_sql::requests;
 use crate::host::SiftDerivedLedger;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::HostRel;
 use sift_abi::format::{SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
@@ -200,7 +200,7 @@ fn first_scope_part(rel: *mut HostRel) -> Result<*mut CSiftPart, SiftError> {
     c.call()?;
     let n = c.count as usize;
     if n > 0 && !c.scopes.is_null() {
-        let refs = unsafe { slice::from_raw_parts(c.scopes.cast::<CScopeRef>(), n) };
+        let refs = unsafe { sift_pg_base::guard::opt_slice(c.scopes.cast::<CScopeRef>(), n) };
         for r in refs {
             if (r.flags & F2T_SCOPEREF_HELD) != 0 && r.header_blk != INVALID_BLOCK_NUMBER {
                 return part_open_rs(rel, r.header_blk, r.meta_gen, 0);
@@ -223,7 +223,7 @@ unsafe extern "C" fn first_wide_block_cb(
     unsafe {
         let r = ptr::read_unaligned(bytes.cast::<CTblBlobRefHead>());
         if r.nextents > 0 {
-            *arg.cast::<u32>() = r.ext0_start;
+            arg.cast::<u32>().write_unaligned(r.ext0_start);
             return true;
         }
     }
@@ -359,12 +359,12 @@ pub fn sql_check_legacy_delvec(fcinfo: *mut sift_abi::HostCallInfo) -> Result<Sq
                 let fr = (first_row as u16).to_ne_bytes();
                 ptr::copy_nonoverlapping(fr.as_ptr(), base.add(gran.payload_off as usize), 2);
             }
-            let body = slice::from_raw_parts(base.add(12), (hdr.stream_len - 12) as usize);
+            let body = sift_pg_base::guard::opt_slice(base.add(12), (hdr.stream_len - 12) as usize);
             hdr.crc32c = crc32c(body);
             if !keep {
                 entry.len = u64::from(hdr.stream_len);
             }
-            entry.crc32c = crc32c(slice::from_raw_parts(base, entry.len as usize));
+            entry.crc32c = crc32c(sift_pg_base::guard::opt_slice(base, entry.len as usize));
         }
         if let Some(dp) = dpin {
             dp.finish(true, true, None, false)?;

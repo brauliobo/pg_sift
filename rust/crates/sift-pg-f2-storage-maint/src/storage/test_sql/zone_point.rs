@@ -21,7 +21,7 @@ use crate::f2::storage::test_sql::host::{
 use crate::f2::storage::test_sql::requests;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::{offset_of, size_of};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_GRANULE_ROWS;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_part::point_dir::{PointCol, PointHdr};
@@ -94,7 +94,7 @@ fn col_rel_schema(rel: *mut HostRel) -> Result<&'static CF2tColSchema, SiftError
 fn leaf_of(schema: &CF2tColSchema, label: &str) -> Result<usize, SiftError> {
     let n = schema.ncols as usize;
     if n > 0 && !schema.cols.is_null() {
-        let cols = unsafe { slice::from_raw_parts(schema.cols, n) };
+        let cols = unsafe { sift_pg_base::guard::opt_slice(schema.cols, n) };
         for (i, d) in cols.iter().enumerate() {
             if col_def_label(d) == label {
                 return Ok(i);
@@ -391,7 +391,7 @@ fn check_point_col(blob: &[u8], pc: &PointCol, cols: &[CSiftColIn], gstart: &[i3
                     } else {
                         let sp = *c.s.add(row);
                         let sl = *c.slen.add(row) as usize;
-                        pt_hash_bytes(slice::from_raw_parts(sp.cast::<u8>(), sl))
+                        pt_hash_bytes(sift_pg_base::guard::opt_slice(sp.cast::<u8>(), sl))
                     };
                     h = if i == 0 { x } else { pt_hash_combine(h, x) };
                 }

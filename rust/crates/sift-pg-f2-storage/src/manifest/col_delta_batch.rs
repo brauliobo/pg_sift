@@ -13,7 +13,7 @@ pub use super::col_delta_types::{
 };
 use core::ffi::c_char;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_manifest::col_delta::{
     SIFT_CD_ATT_TID_REMAP, SiftColDeltaColHdr, SiftColDeltaEntryHdr, cd_att_bit, cd_tid_bit,
 };
@@ -529,7 +529,7 @@ fn str_again(r: &CSiftColDeltaRun, row: &DecodedRow, k: usize) -> bool {
     if len == 0 {
         return true;
     }
-    let rhs = unsafe { slice::from_raw_parts(row.s[k], len) };
+    let rhs = unsafe { sift_pg_base::guard::opt_slice(row.s[k], len) };
     &r.rows[off..off + len] == rhs
 }
 fn batch_bytes(r: &CSiftColDeltaRun, extra: usize) -> usize {
@@ -607,7 +607,7 @@ fn run_put(r: &mut CSiftColDeltaRun, rec: *const u8, row: &DecodedRow) {
                     r.prev_soff[k] = pos as i32;
                     r.prev_slen[k] = row.slen[k];
                     if slen > 0 {
-                        let src = slice::from_raw_parts(row.s[k], slen);
+                        let src = sift_pg_base::guard::opt_slice(row.s[k], slen);
                         r.rows[pos..pos + slen].copy_from_slice(src);
                         pos += slen;
                     }
@@ -649,7 +649,8 @@ unsafe fn run_take(r: &mut CSiftColDeltaRun, out: *mut u8) -> u32 {
         let total = batch_bytes(r, 0);
         h.rec_bytes = total as u16;
         {
-            ptr::write_bytes(out, 0, total);
+            sift_pg_base::guard::opt_slice_mut(out, total)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             let mut p = out;
             ptr::write_unaligned(p.cast::<SiftColDeltaEntryHdr>(), h);
             p = p.add(size_of::<SiftColDeltaEntryHdr>());

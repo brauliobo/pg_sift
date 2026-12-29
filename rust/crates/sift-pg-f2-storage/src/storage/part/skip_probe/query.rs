@@ -60,7 +60,7 @@ pub unsafe fn sift_rs_skip_query(
                     if hashes.is_null() {
                         return Err(oom_err());
                     }
-                    let vals = slice::from_raw_parts(pr.vals, nv);
+                    let vals = sift_pg_base::guard::opt_slice(pr.vals, nv);
                     for (j, v) in vals.iter().enumerate() {
                         *hashes.add(j) = skip_hash_i64(v.v_bits as i64);
                     }
@@ -95,13 +95,13 @@ pub unsafe fn sift_rs_skip_query(
                 if hashes.is_null() {
                     return Err(oom_err());
                 }
-                let vals = slice::from_raw_parts(pr.vals, nv);
+                let vals = sift_pg_base::guard::opt_slice(pr.vals, nv);
                 for (j, v) in vals.iter().enumerate() {
                     let sptr = v.v_bits as usize as *const u8;
                     let sbytes = if v.len == 0 || sptr.is_null() {
                         &[]
                     } else {
-                        slice::from_raw_parts(sptr, v.len as usize)
+                        sift_pg_base::guard::opt_slice(sptr, v.len as usize)
                     };
                     *hashes.add(j) = skip_hash_bytes(sbytes);
                 }
@@ -128,7 +128,7 @@ pub unsafe fn sift_rs_skip_query(
                 let sbytes = if v0.len == 0 || sptr.is_null() {
                     &[]
                 } else {
-                    slice::from_raw_parts(sptr, v0.len as usize)
+                    sift_pg_base::guard::opt_slice(sptr, v0.len as usize)
                 };
                 qr.ntri = windows(
                     sbytes,
@@ -141,7 +141,7 @@ pub unsafe fn sift_rs_skip_query(
             }
         }
         if qr.nhashes > 1 {
-            let hs = slice::from_raw_parts_mut(qr.hashes, qr.nhashes as usize);
+            let hs = sift_pg_base::guard::opt_slice_mut(qr.hashes, qr.nhashes as usize);
             hs.sort_unstable();
         }
         if qr.ent[1..=SKIP_NKINDS].iter().any(|&e| e >= 0) {

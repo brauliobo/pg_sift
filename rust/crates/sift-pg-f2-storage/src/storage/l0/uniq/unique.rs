@@ -116,7 +116,10 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
         let del_at = *del_at_ptr;
         if del_at < ndels {
             let dels = *cp.add(248).cast::<*const u8>();
-            let del_row = *dels.add((del_at as usize) * 12).cast::<u32>();
+            let del_row = dels
+                .add((del_at as usize) * 12)
+                .cast::<u32>()
+                .read_unaligned();
             if del_row == row {
                 *del_at_ptr = del_at + 1;
                 return Ok(());
@@ -163,15 +166,16 @@ pub unsafe fn sift_r3_f2_unique_order_visit(
                     )?;
                 } else {
                     let sp = *v.add(40).cast::<*const *const u8>();
-                    let sbytes = core::slice::from_raw_parts(*sp.add(row as usize), len as usize);
+                    let sbytes =
+                        sift_pg_base::guard::opt_slice(*sp.add(row as usize), len as usize);
                     buf_push(&mut u.cur_ptr, &mut u.cur_len, &mut u.cur_cap, sbytes)?;
                 }
             }
         }
         if !u.prev_ptr.is_null()
             && u.cur_len == u.prev_len
-            && core::slice::from_raw_parts(u.cur_ptr, u.cur_len)
-                == core::slice::from_raw_parts(u.prev_ptr, u.prev_len)
+            && sift_pg_base::guard::opt_slice(u.cur_ptr, u.cur_len)
+                == sift_pg_base::guard::opt_slice(u.prev_ptr, u.prev_len)
         {
             sift_r3_uniq_order_violation_try(u.heap, u.index, u.f, u.cur_ptr)?;
         }

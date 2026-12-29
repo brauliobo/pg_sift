@@ -7,7 +7,6 @@ use core::ffi::{CStr, c_char};
 use core::fmt::Write as _;
 #[cfg(feature = "host-pg")]
 use core::ptr;
-use core::slice;
 
 /// C-ABI mirror of `SiftF2Codecs` in `src/core/f2/ffi.h`.
 #[repr(C)]
@@ -81,7 +80,7 @@ unsafe fn write_cstr_buf(buf: *mut c_char, len: usize, text: &str) -> *const c_c
     let copy_len = bytes.len().min(len - 1);
     // SAFETY: `buf` has `len` writable bytes and `copy_len < len`.
     unsafe {
-        let out = slice::from_raw_parts_mut(buf.cast::<u8>(), len);
+        let out = sift_pg_base::guard::opt_slice_mut(buf.cast::<u8>(), len);
         out[..copy_len].copy_from_slice(&bytes[..copy_len]);
         out[copy_len] = 0;
     }

@@ -310,7 +310,7 @@ pub unsafe fn sift_r3_part_stream_begin(
             *w.skip_tab_gen() = scope_alloc(SKIP_TAB_N * 4, true)?.cast();
             let sidx_bytes = (nc as usize) * (SIFT_SKIP_NKINDS + 1) * 4;
             let sidx = scope_alloc(sidx_bytes, false)?.cast::<u8>();
-            ptr::write_bytes(sidx, 0xFF, sidx_bytes);
+            sift_pg_base::guard::opt_slice_mut(sidx, sidx_bytes).fill(0xFF);
             *w.skip_sidx() = sidx.cast();
             if exp_trigram {
                 *w.skip_tri_tab() = scope_alloc(32768 * 4, true)?.cast();

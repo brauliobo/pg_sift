@@ -553,13 +553,18 @@ fn spec_value(v: &CSiftVec, i: u32) -> i64 {
         if v.vtype as u32 == SVEC_BOOL {
             i64::from(*v.data.cast::<u8>().add(i as usize))
         } else {
-            *v.data.cast::<i64>().add(i as usize)
+            v.data.cast::<i64>().add(i as usize).read_unaligned()
         }
     }
 }
 #[inline]
 fn child_int(es: &CSiftF2ElemStream, c: usize, e: u32) -> (bool, i64) {
-    let v = unsafe { *es.child_data[c].cast::<i64>().add(e as usize) };
+    let v = unsafe {
+        es.child_data[c]
+            .cast::<i64>()
+            .add(e as usize)
+            .read_unaligned()
+    };
     (bit_at(es.child_valid[c], e), v)
 }
 fn dict_str(d: &CSiftGranuleDict, code: u32) -> String {

@@ -19,7 +19,7 @@ use crate::storage::store::types::{
     SIFT_PREAGG_MAX_MEAS, SOURCE_ATTRIBUTE, SOURCE_ELEMENT, StoreMcxtGuard, run_store,
 };
 use core::ffi::c_int;
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_f2_part::store::cover::{PreaggPartRows, PreaggQuery, preagg_answered};
 use sift_f2_part::store::ops::{
@@ -27,6 +27,7 @@ use sift_f2_part::store::ops::{
     scale_preagg_stored_read_pages,
 };
 use sift_host::SiftError;
+use sift_pg_base::zero::FromZeros;
 fn agg_class(typid: u32) -> Result<c_int, SiftError> {
     let op_class = crate::storage::store::op_dispatch::agg_class(typid);
     Ok(op_class)
@@ -545,12 +546,12 @@ fn synopsis_has_preagg(
     Ok(op_found || !op_has_info)
 }
 fn extract_spec(spec: *const sift_abi::handles::SiftAggSpec) -> Result<CSpecPreaggInfo, SiftError> {
-    let mut info = MaybeUninit::<CSpecPreaggInfo>::zeroed();
+    let mut info = CSpecPreaggInfo::new_zeroed();
     crate::storage::store::op_spec::extract_spec_info(
         spec.cast_mut().cast(),
-        info.as_mut_ptr().cast(),
+        (&raw mut info).cast(),
     );
-    Ok(unsafe { info.assume_init() })
+    Ok(info)
 }
 fn preagg_uses_scope_summary(
     spec: *const sift_abi::handles::SiftAggSpec,

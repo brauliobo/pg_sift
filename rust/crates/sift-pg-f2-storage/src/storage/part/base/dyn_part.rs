@@ -139,7 +139,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                     let rc = sift_host_check_interrupts(&mut eb);
                     sift_pg_base::pg::error::check_status(rc, &eb)?;
                     let gd = gdir.add(g);
-                    let doff = *gd.cast::<u64>();
+                    let doff = gd.cast::<u64>().read_unaligned();
                     let dlen = gd_data_len(gd);
                     let rec_ptr: *const c_char = if let Some(fill) = gran_sec.fill {
                         if gbuf.len() < dlen as usize {

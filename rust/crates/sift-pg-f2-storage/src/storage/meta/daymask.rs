@@ -3,7 +3,7 @@ use crate::f2::storage::common::{
     collect_c_blobs, host_palloc, host_palloc_copy, host_pfree, host_repalloc,
 };
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_f2_wire::daymask::{
     Daymask, DaymaskBuilder, SIFT_DAYMASK_FLAG_USEC, SiftDaymaskGran, SiftDaymaskHdr,
     concat_daymasks,
@@ -155,16 +155,16 @@ pub unsafe extern "C" fn sift_daymask_add_granule(
                 single.add_granule_slices(&[], None, None);
             } else {
                 let n = nrows as usize;
-                let vals = slice::from_raw_parts(c.i, n);
+                let vals = sift_pg_base::guard::opt_slice(c.i, n);
                 let isnull = if c.isnull.is_null() {
                     None
                 } else {
-                    Some(slice::from_raw_parts(c.isnull, n))
+                    Some(sift_pg_base::guard::opt_slice(c.isnull, n))
                 };
                 let tags = if c.tag.is_null() {
                     None
                 } else {
-                    Some(slice::from_raw_parts(c.tag, n))
+                    Some(sift_pg_base::guard::opt_slice(c.tag, n))
                 };
                 single.add_granule_slices(vals, isnull, tags);
             }
@@ -301,7 +301,7 @@ pub unsafe fn sift_daymask_open(
         if blob.is_null() || (len as usize) < SiftDaymaskHdr::WIRE_SIZE {
             return c"the time daymask section is shorter than its header".as_ptr();
         }
-        let bytes = slice::from_raw_parts(blob.cast::<u8>(), len as usize);
+        let bytes = sift_pg_base::guard::opt_slice(blob.cast::<u8>(), len as usize);
         match Daymask::open(bytes, ngranules) {
             Ok(parsed) => {
                 let base = blob.cast::<u8>();
@@ -335,7 +335,7 @@ pub unsafe fn sift_daymask_verify(blob: *const u8, len: u64, ngranules: u32) -> 
     if blob.is_null() || (len as usize) < SiftDaymaskHdr::WIRE_SIZE {
         return c"the time daymask section is shorter than its header".as_ptr();
     }
-    let bytes = unsafe { slice::from_raw_parts(blob.cast::<u8>(), len as usize) };
+    let bytes = unsafe { sift_pg_base::guard::opt_slice(blob.cast::<u8>(), len as usize) };
     match Daymask::verify(bytes, ngranules) {
         Ok(_) => ptr::null(),
         Err(e) => {
@@ -387,7 +387,8 @@ pub unsafe fn sift_daymask_overlaps(
         let expected_payload = grans_base.add(gbytes);
         if d.payload == expected_payload {
             let total = SiftDaymaskHdr::WIRE_SIZE + gbytes + (d.payload_len as usize);
-            let blob = slice::from_raw_parts(grans_base.sub(SiftDaymaskHdr::WIRE_SIZE), total);
+            let blob =
+                sift_pg_base::guard::opt_slice(grans_base.sub(SiftDaymaskHdr::WIRE_SIZE), total);
             if let Ok(parsed) = Daymask::open(blob, d.ngranules) {
                 return parsed.overlaps(g, lo_val, hi_val);
             }
@@ -412,7 +413,7 @@ pub unsafe fn sift_daymask_overlaps(
         let _ = hdr.encode(&mut synthetic[..SiftDaymaskHdr::WIRE_SIZE]);
         let _ = e.encode(&mut synthetic[SiftDaymaskHdr::WIRE_SIZE..]);
         if d.payload_len > 0 && !d.payload.is_null() {
-            let p = slice::from_raw_parts(d.payload, d.payload_len as usize);
+            let p = sift_pg_base::guard::opt_slice(d.payload, d.payload_len as usize);
             synthetic.extend_from_slice(p);
         }
         Daymask::open(&synthetic, 1).map_or(true, |parsed| parsed.overlaps(0, lo_val, hi_val))

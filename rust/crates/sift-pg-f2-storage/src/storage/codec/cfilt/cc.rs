@@ -1,7 +1,6 @@
 use crate::f2::storage::codec::cfilt::types::{SiftCfTest, test_to_rust};
 use crate::f2::storage::codec::core::{RsCcHandle, bit_words, col_nwords};
 use crate::f2::storage::common::corrupt_data;
-use core::slice;
 use sift_granule::cfilt::{CfResult, filter_cc_live, set_i64_keys};
 #[inline]
 fn fill_ones(dst: &mut [u64], n: u32) {
@@ -39,11 +38,11 @@ pub(crate) unsafe fn sift_rs_cf_cc_filter_live(
         }
         let total_w = col_nwords(n);
         let used_w = bit_words(n);
-        let out = slice::from_raw_parts_mut(dense, total_w);
+        let out = sift_pg_base::guard::opt_slice_mut(dense, total_w);
         let live_s = if live.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(live, used_w))
+            Some(sift_pg_base::guard::opt_slice(live, used_w))
         };
         let res = filter_cc_live(&handle.chunk, &test, live_s, &mut out[..used_w], None)?;
         match res {
@@ -89,16 +88,16 @@ pub unsafe fn sift_cf_set_i64_keys(
         }
         let total_w = col_nwords(nn);
         let used_w = bit_words(nn);
-        let dst = slice::from_raw_parts_mut(out, total_w);
+        let dst = sift_pg_base::guard::opt_slice_mut(out, total_w);
         if keys.is_null() || set.is_empty() || nset == 0 {
             dst.fill(0);
             return;
         }
-        let (key_s, set_s) = (slice::from_raw_parts(keys, nn as usize), set);
+        let (key_s, set_s) = (sift_pg_base::guard::opt_slice(keys, nn as usize), set);
         let live_s = if live.is_null() {
             None
         } else {
-            Some(slice::from_raw_parts(live, used_w))
+            Some(sift_pg_base::guard::opt_slice(live, used_w))
         };
         set_i64_keys(key_s, set_s, live_s, &mut dst[..used_w]);
         if used_w < total_w {

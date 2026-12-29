@@ -23,7 +23,7 @@ use crate::f2::storage::test_sql::requests;
 use crate::host::{sift_meta_memo_inval, sift_rs_vis_begin, sift_vis_end};
 use core::ffi::c_int;
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
 use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_wire::caps::{SIFT_F24_PLANNER_COST_SYNOPSIS, SIFT_KNOWN_COMPAT_MASK};
@@ -101,11 +101,11 @@ pub fn sql_source_pages(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, S
                 return Err(err_msg("match the captured part list"));
             }
             let eq = unsafe {
-                let a = slice::from_raw_parts(
+                let a = sift_pg_base::guard::opt_slice(
                     expected[count..].as_ptr().cast::<u8>(),
                     pn * size_of::<CSiftPartDesc>(),
                 );
-                let b = slice::from_raw_parts(
+                let b = sift_pg_base::guard::opt_slice(
                     page.parts.as_ptr().cast::<u8>(),
                     pn * size_of::<CSiftPartDesc>(),
                 );
@@ -204,7 +204,7 @@ pub fn sql_f23_part_meta(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, 
                 let cnt = (len as usize) / size_of::<CVariantExcSummary>();
                 nex = cnt as i32;
                 if cnt > 0 {
-                    let exs = slice::from_raw_parts(ptr.cast::<CVariantExcSummary>(), cnt);
+                    let exs = sift_pg_base::guard::opt_slice(ptr.cast::<CVariantExcSummary>(), cnt);
                     for ex in exs {
                         if (ex.class_flags & F2T_EXC_CLS_VALID) != 0 {
                             nvalid += 1;
@@ -361,7 +361,7 @@ pub fn sql_f2_vers(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftEr
         let vs = part_section_rs(part, SiftSectionTag::SecVers as u16);
         let (ng, mut single) = ((*part).hdr.ngranules as usize, 0i32);
         if ng > 0 && !dir.is_null() {
-            let ds = slice::from_raw_parts(dir, ng);
+            let ds = sift_pg_base::guard::opt_slice(dir, ng);
             for g in ds {
                 if (g.flags & SIFT_GDESC_SINGLE_XACT) != 0 {
                     single += 1;

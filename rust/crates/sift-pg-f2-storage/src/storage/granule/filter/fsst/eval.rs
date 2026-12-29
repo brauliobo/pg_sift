@@ -99,7 +99,8 @@ pub(super) fn key_exists_rows(c: &CChunk, out_mask: *mut u64) -> c_int {
             if kp.npresent == nrows {
                 return SIFT_CFILT_ALL_TRUE;
             }
-            ptr::write_bytes(out_mask, 0, nw);
+            sift_pg_base::guard::opt_slice_mut(out_mask, nw)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             let payload = (kp as *const crate::f2::storage::abi::granule_gp::CKeyPresentHdr).add(1);
             if kp.mode == SIFT_KP_BITMAP {
                 ptr::copy_nonoverlapping(
@@ -116,7 +117,7 @@ pub(super) fn key_exists_rows(c: &CChunk, out_mask: *mut u64) -> c_int {
                     }
                 }
             } else {
-                ptr::write_bytes(out_mask.cast::<u8>(), 0xFF, nw * 8);
+                sift_pg_base::guard::opt_slice_mut(out_mask.cast::<u8>(), nw * 8).fill(0xFF);
                 let rows = payload.cast::<u16>();
                 for i in 0..kp.count as usize {
                     let r = (*rows.add(i)) as u32;

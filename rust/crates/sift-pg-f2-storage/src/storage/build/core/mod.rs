@@ -344,3 +344,4 @@ pub unsafe fn shared_preagg_plan(shared: *const CBuildSharedCodecs) -> *const c_
 pub unsafe fn shared_dictsec(shared: *const CBuildSharedCodecs) -> (bool, CPartBuf) {
     unsafe { ((*shared).has_dictsec, (*shared).dictsec) }
 }
+sift_pg_base::from_zeros!(CBuildRangeOut);

@@ -91,13 +91,14 @@ pub(super) use crate::host::{
     sift_host_lookup_schema_date_col,
 };
 use core::ffi::{c_char, c_int, c_void};
-use core::mem::{MaybeUninit, size_of};
+use core::mem::size_of;
 use core::ptr;
 use sift_f2_derived::lookup::make_lookup_spec;
 use sift_f2_part::lookup::SIFT_DERIVED_LEAF_BASE;
 use sift_f2_part::lookup::cache::{GranuleRefDeduper, lookup_bloom_union};
 use sift_f2_part::lookup::decl::remap_derived_cube_leaves;
 use sift_f2_part::lookup::dict::LookupDictBuilder;
+use sift_pg_base::zero::FromZeros;
 pub(super) const DERIVED_ELEMENT_BYTES: u64 = 128;
 pub(super) const DERIVED_ROW_SLACK: u64 = 2u64 << 20;
 pub(super) use crate::abi::{ACCESS_SHARE_LOCK, NO_LOCK};
@@ -219,9 +220,8 @@ unsafe fn init_build_struct(
     ncols: c_int,
 ) -> *mut SiftDerivedListBuild {
     unsafe {
-        let mut meta = MaybeUninit::<CLookupCacheMeta>::zeroed();
-        sift_host_lookup_cache_meta(cache, meta.as_mut_ptr());
-        let meta = meta.assume_init();
+        let mut meta = CLookupCacheMeta::new_zeroed();
+        sift_host_lookup_cache_meta(cache, &raw mut meta);
         let b = host_alloc_bytes(size_of::<SiftDerivedListBuild>(), true)
             .cast::<SiftDerivedListBuild>();
         (*b).cx = cx;
@@ -374,7 +374,7 @@ pub unsafe fn sift_derived_list_use_cubes(b: *mut SiftDerivedListBuild, pp: *con
         return;
     }
     unsafe {
-        let mut plan = MaybeUninit::<SiftPreaggPlan>::zeroed().assume_init();
+        let mut plan = SiftPreaggPlan::new_zeroed();
         plan.ncubes = c_int::from((*pp).hdr.ncubes);
         plan.ncols = (*b).ncols + c_int::from((*b).h.n_out);
         plan.exempt = (1u64 << plan.ncubes) - 1;
@@ -699,7 +699,7 @@ pub unsafe fn sift_derived_list_remap_granule(
             );
         }
         let old = MemoryContextSwitchTo((*b).granule);
-        let mut refs = MaybeUninit::<LookupRefs>::zeroed().assume_init();
+        let mut refs = LookupRefs::new_zeroed();
         if !(*b).deps_writer.is_null() {
             refs_init(&mut refs, (*b).granule);
         }

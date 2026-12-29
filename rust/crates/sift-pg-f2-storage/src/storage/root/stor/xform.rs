@@ -377,7 +377,7 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_init_try(
             let fm = stor_mcxt_alloc_zero(cx, (nkeys as usize) * 128)?;
             (*pgc).fmgr_buf = fm;
             let info = &mut *out_info;
-            ptr::write_bytes(info, 0, 1);
+            *info = sift_pg_base::zero::FromZeros::new_zeroed();
             info.nkey_cols = nkeys;
             info.nulls_not_distinct = ri.width != 0;
             let colls = ri.snapshot.cast::<u32>();
@@ -464,3 +464,4 @@ pub(crate) unsafe fn sift_f2d_uniq_filter_pg_hash_try(
         st
     }
 }
+sift_pg_base::from_zeros!(UniqFilterPgInfo);

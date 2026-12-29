@@ -2,7 +2,7 @@ use crate::c::CAbiHost;
 use crate::codec_policy::SiftCcPolicy;
 use crate::f2::storage::common::corrupt_data;
 use core::ffi::c_void;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_codec::{CcChunk, CcInfo, CcKind, CcPolicy, encode_chunk};
 use sift_host::SiftError;
@@ -95,12 +95,12 @@ pub unsafe fn sift_rs_cc_encode(
         } else if keys.is_null() {
             return Err(SiftError::invalid("sift_cc_encode: null keys pointer"));
         } else {
-            slice::from_raw_parts(keys, n as usize)
+            sift_pg_base::guard::opt_slice(keys, n as usize)
         };
         let null_slice = if nulls.is_null() || n == 0 {
             None
         } else {
-            Some(slice::from_raw_parts(nulls, bit_words(n)))
+            Some(sift_pg_base::guard::opt_slice(nulls, bit_words(n)))
         };
         let policy = if pol.is_null() {
             CcPolicy::auto()
@@ -135,7 +135,7 @@ pub unsafe fn sift_rs_cc_open(
                     "invalid column chunk: bad header or misaligned blob",
                 ));
             }
-            let raw: &'static [u8] = slice::from_raw_parts(blob, len);
+            let raw: &'static [u8] = sift_pg_base::guard::opt_slice(blob, len);
             let chunk = if check_nrows {
                 CcChunk::open_rows(raw, verify, nrows, &CAbiHost)?
             } else {
@@ -186,7 +186,8 @@ pub unsafe fn sift_rs_cc_decode(
     if n == 0 {
         return Ok(());
     }
-    h.chunk.decode(unsafe { slice::from_raw_parts_mut(dst, n) })
+    h.chunk
+        .decode(unsafe { sift_pg_base::guard::opt_slice_mut(dst, n) })
 }
 pub unsafe fn sift_rs_cc_decode_head(
     p: *const c_void,
@@ -199,7 +200,7 @@ pub unsafe fn sift_rs_cc_decode_head(
         return Ok(());
     }
     h.chunk
-        .decode_head(w, unsafe { slice::from_raw_parts_mut(dst, count) })
+        .decode_head(w, unsafe { sift_pg_base::guard::opt_slice_mut(dst, count) })
 }
 pub unsafe fn sift_rs_cc_decode_u32(
     p: *const c_void,
@@ -211,7 +212,8 @@ pub unsafe fn sift_rs_cc_decode_u32(
         if n == 0 {
             return Ok(());
         }
-        h.chunk.decode_u32(slice::from_raw_parts_mut(dst, n))
+        h.chunk
+            .decode_u32(sift_pg_base::guard::opt_slice_mut(dst, n))
     }
 }
 pub unsafe fn sift_rs_cc_decode_f8(
@@ -224,7 +226,8 @@ pub unsafe fn sift_rs_cc_decode_f8(
         if n == 0 {
             return Ok(());
         }
-        h.chunk.decode_f8(slice::from_raw_parts_mut(dst, n))
+        h.chunk
+            .decode_f8(sift_pg_base::guard::opt_slice_mut(dst, n))
     }
 }
 pub unsafe fn sift_rs_cc_decode_off32(
@@ -238,7 +241,7 @@ pub unsafe fn sift_rs_cc_decode_off32(
         let fits = if n == 0 {
             h.chunk.is_off32()
         } else {
-            let out = slice::from_raw_parts_mut(dst, n);
+            let out = sift_pg_base::guard::opt_slice_mut(dst, n);
             h.chunk.decode_off32(out)?
         };
         sift_pg_base::guard::write_opt(fits_out, fits);
@@ -260,8 +263,9 @@ pub unsafe fn sift_rs_cc_decode_range(
         }
         return Ok(());
     }
-    h.chunk
-        .decode_range(start, unsafe { slice::from_raw_parts_mut(dst, n as usize) })
+    h.chunk.decode_range(start, unsafe {
+        sift_pg_base::guard::opt_slice_mut(dst, n as usize)
+    })
 }
 pub unsafe fn sift_rs_cc_decode_sel(
     p: *const c_void,
@@ -275,8 +279,8 @@ pub unsafe fn sift_rs_cc_decode_sel(
             return Ok(());
         }
         let (idxs, out) = (
-            slice::from_raw_parts(idx, m as usize),
-            slice::from_raw_parts_mut(dst, m as usize),
+            sift_pg_base::guard::opt_slice(idx, m as usize),
+            sift_pg_base::guard::opt_slice_mut(dst, m as usize),
         );
         h.chunk.decode_sel(idxs, out)
     }
@@ -310,8 +314,8 @@ unsafe fn run_cc_filter_live(
         }
         let total_w = col_nwords(n);
         let used_w = bit_words(n);
-        let out = slice::from_raw_parts_mut(bits, total_w);
-        let live_s = (!live.is_null()).then(|| slice::from_raw_parts(live, used_w));
+        let out = sift_pg_base::guard::opt_slice_mut(bits, total_w);
+        let live_s = (!live.is_null()).then(|| sift_pg_base::guard::opt_slice(live, used_w));
         f(h, live_s, &mut out[..used_w])?;
         if used_w < total_w {
             out[used_w..].fill(0);
@@ -359,7 +363,7 @@ pub unsafe fn sift_rs_cc_sum(
     let bit_s = if bits.is_null() || n == 0 {
         None
     } else {
-        Some(unsafe { slice::from_raw_parts(bits, bit_words(n)) })
+        Some(unsafe { sift_pg_base::guard::opt_slice(bits, bit_words(n)) })
     };
     let (cnt, sum) = h.chunk.sum(bit_s)?;
     *sum_out = sum;

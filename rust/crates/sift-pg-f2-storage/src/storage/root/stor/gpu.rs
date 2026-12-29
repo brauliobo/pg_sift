@@ -105,7 +105,7 @@ pub unsafe fn sift_r3_gpu_init_stringinfo(si: *mut c_void) {
         r.context = si.cast();
         let mut eb = SiftErrBuf::zero();
         if { r.open(&mut eb) } != SiftStatus::Ok {
-            ptr::write_bytes(si.cast::<u8>(), 0, 24);
+            sift_pg_base::guard::opt_slice_mut(si.cast::<u8>(), 24).fill(0);
         }
     }
 }
@@ -114,14 +114,22 @@ pub unsafe fn sift_r3_gpu_query_view(q_raw: *const c_void, out: *mut CR3GpuQuery
         let q = &*q_raw.cast::<CSiftGpuQueryFull>();
         let rel = q.rel;
         let Ok(store) = store_open_impl(rel) else {
-            ptr::write_bytes(out, 0, 1);
+            sift_pg_base::guard::opt_slice_mut(
+                out.cast::<u8>(),
+                core::mem::size_of::<CR3GpuQueryView>(),
+            )
+            .fill(0);
             return;
         };
         let s0 = stor_store_info(store.cast(), 0);
         let kinds = s0.kinds.cast::<i32>();
         let hints = s0.columns.cast::<u8>();
         let o = &mut *out;
-        ptr::write_bytes(o, 0, 1);
+        sift_pg_base::guard::opt_slice_mut(
+            (o as *mut CR3GpuQueryView).cast::<u8>(),
+            core::mem::size_of::<CR3GpuQueryView>(),
+        )
+        .fill(0);
         o.rel = rel;
         o.heap = q.heap;
         o.store = store.cast();
@@ -507,7 +515,7 @@ pub unsafe fn sift_r3_gpu_plan_part_begin(
         let idx = part_idx as usize;
         let e = plan_partitions(w.view).add(idx * SIZEOF_PARTITION_ENTRY);
         let tv = plan_tails(w.view).add(idx * SIZEOF_PART_TAIL_VIEW);
-        let part_id = *e.cast::<u64>();
+        let part_id = e.cast::<u64>().read_unaligned();
         let pd_head = u32::from_ne_bytes(*(tv.add(48).cast::<[u8; 4]>()));
         let q = &*w.q;
         let mut pr = ColumnProjection {
@@ -624,7 +632,7 @@ pub unsafe fn sift_r3_gpu_admit_part_pg(
             let idx = part_idx as usize;
             let e = plan_partitions(w.view).add(idx * SIZEOF_PARTITION_ENTRY);
             let tv = plan_tails(w.view).add(idx * SIZEOF_PART_TAIL_VIEW);
-            let part_id = *e.cast::<u64>();
+            let part_id = e.cast::<u64>().read_unaligned();
             if w.has_vm {
                 let sd = &*d.cast::<crate::f2::storage::abi::structs::CSiftPartDesc>();
                 let tid_min = sd.tid_min;

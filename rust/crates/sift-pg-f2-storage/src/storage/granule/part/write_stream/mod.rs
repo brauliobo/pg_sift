@@ -90,13 +90,14 @@ fn stream_grow(w: &mut CPartRowsWriter, need: c_int) -> Result<(), SiftError> {
         w.tstride_off = w.tstride_off_buf.data.cast();
         w.zones_rm = w.zones_rm_buf.data.cast();
         let add = (ncap - w.gcap) as usize;
-        ptr::write_bytes(w.tix.add(w.gcap as usize), 0, add);
+        sift_pg_base::guard::opt_slice_mut(w.tix.add(w.gcap as usize), add)
+            .fill(Default::default());
         if w.nc > 0 {
-            ptr::write_bytes(
+            sift_pg_base::guard::opt_slice_mut(
                 w.zones_rm.add((w.gcap as usize) * (w.nc as usize)),
-                0,
                 add * (w.nc as usize),
-            );
+            )
+            .fill(Default::default());
         }
         w.gcap = ncap;
         Ok(())

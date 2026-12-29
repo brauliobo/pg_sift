@@ -79,7 +79,7 @@ fn decode_list_len_blob(c: &CChunk, nb: usize, out: &mut [i64]) -> Result<(), Si
                 "invalid column chunk: bad header or misaligned blob",
             ));
         }
-        let raw = slice::from_raw_parts(blob, len as usize);
+        let raw = sift_pg_base::guard::opt_slice(blob, len as usize);
         let chunk = CcChunk::open_rows(raw, false, c.nnonnull as u32, &CAbiHost)?;
         chunk.decode(out)
     }
@@ -191,7 +191,8 @@ pub(super) fn granule_array_layout_valid_impl(
 
             let mut acc = 0u32;
             if (flags & SIFT_CHUNK_ALL_NULL) != 0 {
-                ptr::write_bytes(buf, 0, total_u32);
+                sift_pg_base::guard::opt_slice_mut(buf, total_u32)
+                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             } else {
                 let res = {
                     let dv = if doc_valid.is_null() {
@@ -225,8 +226,8 @@ pub(super) fn granule_array_layout_valid_impl(
             ptr::copy_nonoverlapping(c.body.cast::<u8>().add(4), hdr_nelems.as_mut_ptr(), 4);
             let stored_nelems = u32::from_ne_bytes(hdr_nelems);
             let (stored_blocks, got_blocks) = (
-                slice::from_raw_parts(c.body.cast::<u8>().add(8), nb * 4),
-                slice::from_raw_parts(blocks.cast::<u8>(), nb * 4),
+                sift_pg_base::guard::opt_slice(c.body.cast::<u8>().add(8), nb * 4),
+                sift_pg_base::guard::opt_slice(blocks.cast::<u8>(), nb * 4),
             );
             if stored_nelems != acc || stored_blocks != got_blocks {
                 scope_free(buf);
@@ -291,7 +292,7 @@ pub(super) fn vec_cursor_open_key_present_impl(
 ) -> Result<(), SiftError> {
     // SAFETY: pointer, alignment, and lifetime invariants are upheld by the surrounding bounds checks.
     unsafe {
-        ptr::write_bytes(cur as *mut CGranVecCursor, 0, 1);
+        *(cur as *mut CGranVecCursor) = sift_pg_base::zero::FromZeros::new_zeroed();
         cur.cx = sift_r3_mcxt_current().cast();
         let hdr = &*v.hdr;
         if col < 0 || col + 1 >= i32::from(hdr.nchunks) {
@@ -368,9 +369,14 @@ pub(super) fn vec_cursor_key_present_impl(
                     cur.keyp_idx
                 };
                 let mut hi = kp.count as u32;
-                ptr::write_bytes(out_mask, 0, SIFT_VEC_WORDS);
+                sift_pg_base::guard::opt_slice_mut(out_mask, SIFT_VEC_WORDS)
+                    .fill(sift_pg_base::zero::FromZeros::new_zeroed());
                 if kp.mode != SIFT_KP_ARRAY16 {
-                    ptr::write_bytes(out_mask.cast::<u8>(), 0xFF, ((nrows >> 6) as usize) * 8);
+                    sift_pg_base::guard::opt_slice_mut(
+                        out_mask.cast::<u8>(),
+                        ((nrows >> 6) as usize) * 8,
+                    )
+                    .fill(0xFF);
                     if (nrows & 63) != 0 {
                         *out_mask.add((nrows >> 6) as usize) = (1u64 << (nrows & 63)) - 1;
                     }
@@ -451,7 +457,7 @@ pub unsafe fn sift_granule_dict_materialize_range(
                 let cd = (*codes.add(eu)) as usize;
                 *out.add(eu) = *dict_sv.add(cd);
             } else {
-                ptr::write_bytes(out.add(eu), 0, 1);
+                *(out.add(eu)) = Default::default();
             }
         }
         vr.vtype = SVEC_STRVIEW as i32;

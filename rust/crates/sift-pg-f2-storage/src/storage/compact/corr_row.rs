@@ -2,7 +2,7 @@ use crate::c::sift_host_realloc;
 use crate::f2::storage::abi::base::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, pg_alloc};
 use crate::f2::storage::abi::structs::CSiftRowBuf;
 use core::ffi::{c_char, c_void};
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf};
 use sift_pg_base::pg::frame::pg_result;
 const SIFT_TRANSFORM_CORR_CAP: u32 = 2_097_152;
@@ -186,7 +186,8 @@ fn push_corr_record(
             sift_pg_base::guard::write_slice(dst.add(8 + vals.len() * 16), strs.as_ref());
         }
         if stride > total {
-            ptr::write_bytes(dst.add(total as usize), 0, (stride - total) as usize);
+            sift_pg_base::guard::opt_slice_mut(dst.add(total as usize), (stride - total) as usize)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         }
         buf.payload_len += stride;
         *buf.corrs.add(buf.ncorrs as usize) = CTransformCorrection {
@@ -341,7 +342,10 @@ unsafe fn emit_row_from_rb(
                         v.val = strs.len() as i64;
                         if len > 0 {
                             let sp = (*(*sv.add(c)).add(idx)).cast::<u8>();
-                            strs.extend_from_slice(slice::from_raw_parts(sp, len as usize));
+                            strs.extend_from_slice(sift_pg_base::guard::opt_slice(
+                                sp,
+                                len as usize,
+                            ));
                         }
                     } else {
                         v.val = *(*iv.add(c)).add(idx);
@@ -427,7 +431,7 @@ pub unsafe fn sift_rs_corr_row_init(
     cx: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        ptr::write_bytes(buf, 0, 1);
+        *buf = sift_pg_base::zero::FromZeros::new_zeroed();
         let use_cx = if !cx.is_null() {
             cx
         } else {
@@ -506,7 +510,7 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
         let nel_p = (*one.cast::<CSiftRowBuf>()).nelem.cast_const();
         let kinds = sift_pg_base::guard::opt_slice(kinds_p, ncols).to_vec();
         let parent = if !par_p.is_null() {
-            Some(slice::from_raw_parts(par_p, ncols).to_vec())
+            Some(sift_pg_base::guard::opt_slice(par_p, ncols).to_vec())
         } else {
             None
         };
@@ -515,7 +519,7 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
             for (c, slot) in estart.iter_mut().enumerate() {
                 let ep = *est_p.add(c);
                 if !ep.is_null() {
-                    *slot = Some(slice::from_raw_parts(ep, n + 1).to_vec());
+                    *slot = Some(sift_pg_base::guard::opt_slice(ep, n + 1).to_vec());
                 }
             }
         }
@@ -527,7 +531,7 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
             if estart[c].is_some() {
                 let nlc = *nl.add(c);
                 if !nlc.is_null() {
-                    isnull[c] = Some(slice::from_raw_parts(nlc, n).to_vec());
+                    isnull[c] = Some(sift_pg_base::guard::opt_slice(nlc, n).to_vec());
                 }
                 continue;
             }
@@ -544,21 +548,24 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
                 continue;
             }
             let nlc = *nl.add(c);
-            let nl_vec = slice::from_raw_parts(nlc, cnt).to_vec();
+            let nl_vec = sift_pg_base::guard::opt_slice(nlc, cnt).to_vec();
             if kinds[c] == (SIFT_CELL_F8 as i32) {
-                let fslice = slice::from_raw_parts(*fv.add(c), cnt);
+                let fslice = sift_pg_base::guard::opt_slice(*fv.add(c), cnt);
                 f_cols[c] = fslice.iter().map(|x| x.to_bits()).collect();
             } else if kinds[c] == (SIFT_CELL_STR as i32) {
                 let (sslice, lslice) = (
-                    slice::from_raw_parts(*sv.add(c), cnt),
-                    slice::from_raw_parts(*slv.add(c), cnt),
+                    sift_pg_base::guard::opt_slice(*sv.add(c), cnt),
+                    sift_pg_base::guard::opt_slice(*slv.add(c), cnt),
                 );
                 let mut v = Vec::with_capacity(cnt);
                 for r in 0..cnt {
                     if !nl_vec[r] && lslice[r] > 0 {
                         v.push(
-                            slice::from_raw_parts(sslice[r].cast::<u8>(), lslice[r] as usize)
-                                .to_vec(),
+                            sift_pg_base::guard::opt_slice(
+                                sslice[r].cast::<u8>(),
+                                lslice[r] as usize,
+                            )
+                            .to_vec(),
                         );
                     } else {
                         v.push(Vec::new());
@@ -566,7 +573,7 @@ pub unsafe fn sift_corr_row_snapshot_before_fold(
                 }
                 s_cols[c] = v;
             } else {
-                i_cols[c] = slice::from_raw_parts(*iv.add(c), cnt).to_vec();
+                i_cols[c] = sift_pg_base::guard::opt_slice(*iv.add(c), cnt).to_vec();
             }
             isnull[c] = Some(nl_vec);
         }
@@ -617,7 +624,7 @@ unsafe fn val_changed(
             if alen == 0 {
                 return false;
             }
-            let abytes = slice::from_raw_parts((*asv.add(ib)).cast::<u8>(), alen);
+            let abytes = sift_pg_base::guard::opt_slice((*asv.add(ib)).cast::<u8>(), alen);
             return snap.s_cols[c][ia].as_slice() != abytes;
         }
         let ai = *ar.i.add(c);

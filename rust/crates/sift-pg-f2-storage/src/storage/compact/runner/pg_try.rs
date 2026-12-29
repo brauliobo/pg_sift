@@ -246,7 +246,7 @@ pub(crate) unsafe fn part_zones_time_bounds(
                 let zp = base.add(idx * 24);
                 let zflags = zp.add(20).cast::<u32>().read_unaligned();
                 if (zflags & SIFT_ZONE_NONE) == 0 {
-                    let zmin = *zp.cast::<i64>();
+                    let zmin = zp.cast::<i64>().read_unaligned();
                     let zmax = zp.add(8).cast::<i64>().read_unaligned();
                     *tmin.add(s) = (*tmin.add(s)).min(zmin);
                     *tmax.add(s) = (*tmax.add(s)).max(zmax);
@@ -316,25 +316,24 @@ where
     }
     struct State<R, F> {
         f: F,
-        out: core::mem::MaybeUninit<R>,
+        out: Option<R>,
     }
     unsafe extern "C" fn tramp<R: Copy, F: Copy + FnOnce() -> R>(arg: *mut c_void) {
         let st = unsafe { &mut *arg.cast::<State<R, F>>() };
         let func = st.f;
-        st.out.write(func());
+        st.out = Some(func());
     }
-    let mut state = State {
-        f,
-        out: core::mem::MaybeUninit::uninit(),
-    };
+    let mut state = State { f, out: None };
     unsafe {
         sift_pg_base::guard::call_try_raw(
             sift_f2c_call_try,
             tramp::<R, F>,
             (&raw mut state).cast(),
         )?;
-        Ok(state.out.assume_init())
     }
+    state
+        .out
+        .ok_or_else(|| SiftError::invalid("pg_try trampoline did not produce a value"))
 }
 #[inline]
 pub fn pg_try_void<F: Copy + FnOnce()>(f: F) -> Result<(), SiftError> {

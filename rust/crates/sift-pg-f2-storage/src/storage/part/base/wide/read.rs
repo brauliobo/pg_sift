@@ -74,7 +74,10 @@ pub(crate) fn wide_read_ranges_impl(
         let gi = unsafe { &*wp.granules.add(lo as usize) };
         let rel_lo = (off - gi.virt_off) as u32;
         let rel_hi = (off + len - gi.virt_off) as u32;
-        unsafe { ptr::write_bytes(dst_base.add(r.dst_off as usize), 0, len as usize) };
+        unsafe {
+            sift_pg_base::guard::opt_slice_mut(dst_base.add(r.dst_off as usize), len as usize)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed())
+        };
         if rel_lo < gi.hdr_len {
             let h_hi = rel_hi.min(gi.hdr_len);
             pieces.push((

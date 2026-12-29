@@ -150,7 +150,8 @@ pub unsafe fn sift_rs_granule_tags(
                 sift_rs_granule_chunk_len(v, col, &mut len)?;
                 len
             };
-            ptr::write_bytes(tag, 0, n.max(0) as usize);
+            sift_pg_base::guard::opt_slice_mut(tag, n.max(0) as usize)
+                .fill(sift_pg_base::zero::FromZeros::new_zeroed());
             *n_out = n;
             return Ok(());
         }
@@ -158,10 +159,11 @@ pub unsafe fn sift_rs_granule_tags(
         sift_f2d_gran_chunk_open_try(v, col + 1, &raw mut c)?;
         let cr = &mut c;
         let n = cr.nrows;
-        ptr::write_bytes(tag, 0, n.max(0) as usize);
+        sift_pg_base::guard::opt_slice_mut(tag, n.max(0) as usize)
+            .fill(sift_pg_base::zero::FromZeros::new_zeroed());
         if !cr.exc.is_null() {
             let nent = usize::from((*cr.exc).n_entries);
-            let ents = slice::from_raw_parts(exc_entries(cr.exc), nent);
+            let ents = sift_pg_base::guard::opt_slice(exc_entries(cr.exc), nent);
             for e in ents {
                 *tag.add(usize::from(e.row_idx)) = e.reserved;
             }
@@ -177,7 +179,7 @@ pub unsafe fn sift_rs_exc_reader_open(
     er: *mut CExcReader,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        ptr::write_bytes(er, 0, 1);
+        *er = sift_pg_base::zero::FromZeros::new_zeroed();
         let vr = &*v;
         check_col(vr, col)?;
         let cref = &*chunks_ptr(vr.hdr).add((col + 1) as usize);
@@ -270,7 +272,7 @@ pub unsafe fn sift_rs_granule_exc_payload_in(
             }
             let nent = usize::from(hr.n_entries);
             let ents_ptr = exc_entries(h);
-            let ents = slice::from_raw_parts(ents_ptr, nent + 1);
+            let ents = sift_pg_base::guard::opt_slice(ents_ptr, nent + 1);
             let pos = ents[..nent].partition_point(|e| c_int::from(e.row_idx) < row);
             if pos >= nent || c_int::from(ents[pos].row_idx) != row {
                 return Ok(());

@@ -402,11 +402,11 @@ fn tid_htab_build(st: *mut HostTransactionStage) -> Result<(), SiftError> {
         };
         let ht: *mut CStageTidSlot = rb_alloc_typed(st_cx(st), cap as usize, false)?;
         {
-            ptr::write_bytes(
+            sift_pg_base::guard::opt_slice_mut(
                 ht.cast::<u8>(),
-                0xFF,
                 (cap as usize) * core::mem::size_of::<CStageTidSlot>(),
-            );
+            )
+            .fill(0xFF);
             *st_tid_htab_slot(st) = ht;
             *st_tid_htab_mask_mut(st) = cap - 1;
             *st_tid_htab_used_mut(st) = 0;

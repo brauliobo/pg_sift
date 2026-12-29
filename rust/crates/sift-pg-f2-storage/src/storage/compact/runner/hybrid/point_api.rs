@@ -258,7 +258,8 @@ pub(crate) unsafe fn hyb_point_col_collect_try(
                         ch_open[i] = true;
                         let flags = (*chs[i].r#ref).flags;
                         if (flags & SIFT_CHUNK_ALL_NULL) != 0 {
-                            ptr::write_bytes(nulls[i], 1, gr_rows as usize);
+                            sift_pg_base::guard::opt_slice_mut(nulls[i], gr_rows as usize)
+                                .fill(true);
                         } else {
                             if (flags & SIFT_CHUNK_ALL_VALID) == 0 && !chs[i].validity.is_null() {
                                 for r in 0..gr_rows as usize {

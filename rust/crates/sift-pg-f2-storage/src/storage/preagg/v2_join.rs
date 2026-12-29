@@ -26,7 +26,7 @@ use crate::host::{SiftPreaggSecHdr, SiftPreaggSketchSpec, sift_preagg_v2_assembl
 use crate::host::{sift_preagg_copy_sketches, sift_preagg_same_cube, sift_preagg_v2_cells_fit};
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
-use core::{ptr, slice};
+use core::ptr;
 use sift_abi::format::SIFT_PDIM_DICT32;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_f2_preagg::wire::{
@@ -285,7 +285,7 @@ pub(crate) unsafe fn sift_rs_preagg_v2_put_granule_cells(
         if bytes > 0 {
             let _ = part_buf_append(
                 &mut bld.cells[k],
-                slice::from_raw_parts(cells.cast::<u8>(), bytes as usize),
+                sift_pg_base::guard::opt_slice(cells.cast::<u8>(), bytes as usize),
             );
         }
         let b_ref = &*bld.budget;
@@ -331,7 +331,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
         if nu == 0 {
             return Ok(());
         }
-        let parts = slice::from_raw_parts(src, nu);
+        let parts = sift_pg_base::guard::opt_slice(src, nu);
         let mut ng = 0u32;
         for &p in parts {
             let png = p
@@ -372,7 +372,7 @@ pub unsafe fn sift_rs_preagg_v2_join(
                     sift_pg_base::guard::free_opt(sec_ptr);
                     return Err(corrupt("its size"));
                 }
-                let sec_s = slice::from_raw_parts(sec_ptr, slen as usize);
+                let sec_s = sift_pg_base::guard::opt_slice(sec_ptr, slen as usize);
                 let layout = wire_layout_buf(sec_s);
                 let hdr: SiftPreaggSecHdr = ptr::read_unaligned(sec_s.as_ptr().cast());
                 let step = (|| -> Result<bool, SiftError> {
