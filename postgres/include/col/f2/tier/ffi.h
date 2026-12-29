@@ -466,7 +466,7 @@ sift_scope_spill_flush(SiftScopeSpill *s)
 		packed = palloc(cap);
 		const int	level = codec != SIFT_CC_ALG_ZSTD ? 1
 						  : (s->wlen <= BLCKSZ ? 1
-							 : (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) <= (Size) 4096 * 1024 ? 12 : 1));
+							 : (sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, 1, 1) <= (Size) 2048 * 1024 ? 12 : 1));
 		const Size	clen = sift_colz_compress(codec, level, src, s->wlen, packed, cap);
 		if (clen > 0 && clen < bytes)
 		{
