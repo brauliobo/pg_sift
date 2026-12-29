@@ -76,6 +76,7 @@ CREATE TEMP TABLE samples(
   extra int,
   raw int,
   stored int,
+  stored_summary int,
   route text,
   kept int,
   total int,
@@ -138,6 +139,7 @@ BEGIN
     absent, added,
     (g->>'Scanned')::int,
     (g->>'Answered From Stored Aggregates')::int,
+    coalesce((node->>'Stored Summaries Read')::int, 0),
     node->>'Scope Route',
     (node->>'Scope Granules Kept')::int,
     (node->>'Scope Granules Total')::int,
@@ -220,15 +222,17 @@ BEGIN
 
   WITH checks AS (
     SELECT s.tag, 'cube work' AS issue,
-      ((s.tag = 'group_roll' AND s.misses = 1 AND s.touches <= r.touches + 16) OR
-       (s.tag = 'group_cal' AND ((s.misses = 1 AND s.touches <= r.touches + 16) OR
-                                 (s.misses = 0 AND s.stored = 8 AND s.raw = 0 AND s.touches <= r.touches + 24 AND s.touches < s.pg_touches)))) AND
-      s.raw + s.stored = r.raw AND r.raw = 8 AS ok
+      (s.tag = 'group_roll' AND s.misses = 1 AND s.touches <= r.touches + 16 AND
+       s.raw + s.stored = r.raw AND r.raw = 8) OR
+      (s.tag = 'group_cal' AND s.stored_summary = 1 AND r.stored_summary = 1 AND
+       coalesce(s.raw, 0) = 0 AND coalesce(s.stored, 0) = 0 AND s.misses = 0 AND s.touches < s.pg_touches) AS ok
     FROM samples s JOIN samples r ON r.tag = 'raw_' || s.tag
     WHERE s.tag IN ('group_cal', 'group_roll')
     UNION ALL
     SELECT tag, 'compact coverage',
-      stored = 8 AND raw = 0 AND misses = 0 AND touches < pg_touches
+      ((tag = 'compact_group_cal' AND stored_summary = 1 AND coalesce(stored, 0) = 0 AND coalesce(raw, 0) = 0) OR
+       (tag = 'compact_group_roll' AND stored = 8 AND raw = 0)) AND
+      misses = 0 AND touches < pg_touches
     FROM samples WHERE tag LIKE 'compact_%'
     UNION ALL
     -- by_month touches 61-65 vs raw 18 on F2.3, or 34 with F2.5 PAG2 micro-blocks on cal_arm
@@ -258,6 +262,7 @@ END$$;
 SELECT tag, n, missing, extra, misses,
        coalesce(raw, 0) AS raw,
        coalesce(stored, 0) AS stored,
+       stored_summary,
        native_path
 FROM samples ORDER BY tag;
 

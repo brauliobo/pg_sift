@@ -572,6 +572,36 @@ unsafe fn walk_outer_expr(
     Ok(true)
 }
 
+fn two_level_summary_covered(cand: &CScopePlan) -> Result<bool, SiftError> {
+    if cand.spec.summary_oid == 0 || cand.ops.is_null() {
+        return Ok(true);
+    }
+    let pa = crate::plan::host::client::field_pointer(
+        cand.ops.cast::<c_void>(),
+        crate::plan::host::fields::FD_SIFTSTOREOPS_PREAGG,
+    )
+    .cast::<sift_pg_base::abi::pg_types::SiftPreaggOps>();
+    if pa.is_null() {
+        return Ok(true);
+    }
+    unsafe {
+        let mut route: sift_pg_agg_exec::shared::plan::scope_route_cache::CSiftAggScopeRoute =
+            MaybeUninit::zeroed().assume_init();
+        let mut dummy_key: u8 = 0;
+        route.keys = (&raw mut dummy_key).cast();
+        route.summary_oid = cand.spec.summary_oid;
+        let mut spec: sift_pg_agg_exec::abi::spec::CSiftAggSpec =
+            MaybeUninit::zeroed().assume_init();
+        spec.relid = cand.spec.relid;
+        spec.is_table = cand.spec.is_table;
+        spec.nparts = -1;
+        spec.route = (&raw mut route).cast();
+        let f = (*pa).stored_share;
+        let share = sift_pg_base::pg::pg_try_call(|| f((&raw const spec).cast()))?;
+        Ok(share >= 0.95)
+    }
+}
+
 unsafe fn try_two_level_pair(
     tc: &TryAuxCtx,
     subroot: *mut sift_abi::HostPlannerInfo,
@@ -727,6 +757,9 @@ unsafe fn try_two_level_pair(
                     }
                 }
                 if !out_ok || cand.spec.naggs == 0 {
+                    continue;
+                }
+                if !two_level_summary_covered(&cand)? {
                     continue;
                 }
                 cand.root = tc.root;

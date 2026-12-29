@@ -264,18 +264,46 @@ pub unsafe fn list_cube_run(
                 return Ok(false);
             };
             let pfg = pf_groups[gi];
+            let mut val_nn_null_mask = 0u8;
             for f in 0..usize::from(sp.lc_nfilters) {
                 let lf = sp.lc_filters[f];
                 if lf.op == SLC_FLT_VAL_NOT_NULL {
                     let vidx = usize::from(lf.str_idx);
-                    if vidx >= 2 || pfg.val_has_null[vidx] != 0 {
+                    if vidx >= 2 {
                         st.inexact = true;
                         st.fallback =
                             c"list cube per-fact value column contains NULLs".as_ptr();
                         return Ok(false);
                     }
+                    if pfg.val_has_null[vidx] != 0 {
+                        val_nn_null_mask |= 1u8 << vidx;
+                    }
                 } else if lf.is_where != 0 && lf.str_idx < 3 {
                     pf_str_mask |= 1u8 << lf.str_idx;
+                }
+            }
+            if val_nn_null_mask != 0 {
+                // PfBuilder skips NULL val[v] elements in val_fact_{count,sum,min,max,bins}
+                // and element-level val_count[v], so those are exact for a single
+                // `val[v] IS NOT NULL` predicate even when val_has_null[v] != 0.
+                // fact_count, distinct_member, and other value columns are not.
+                let single_v = if val_nn_null_mask.count_ones() == 1 {
+                    Some(val_nn_null_mask.trailing_zeros() as i32)
+                } else {
+                    None
+                };
+                let all_exact = single_v.is_some_and(|v| {
+                    aggs.iter().all(|a| {
+                        a.attno == LC_ATT_PF_VAL_BASE + v
+                            || (a.attno >= LC_ATT_PF_BIN_BASE + v * 32
+                                && a.attno < LC_ATT_PF_BIN_BASE + (v + 1) * 32)
+                            || a.attno == LC_ATT_ELEM_VAL_NN_BASE + v
+                    })
+                });
+                if !all_exact {
+                    st.inexact = true;
+                    st.fallback = c"list cube per-fact value column contains NULLs".as_ptr();
+                    return Ok(false);
                 }
             }
             for &gs in &sp.lc_group_str[..usize::from(sp.lc_ngroup_strs)] {

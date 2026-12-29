@@ -66,16 +66,16 @@ BEGIN
   END IF;
 END $$;
 COMMIT;
-SELECT relation, kind, segments, rows, util_pct, b_per_row, structure
+SELECT relation, kind, segments, rows, round(util_pct, 1) AS util_pct, b_per_row, structure
 FROM sift.indexes
 WHERE kind IN ('sift_col', 'sift_preagg', 'sift_scope')
 ORDER BY relation::text;
               relation               |    kind     | segments | rows | util_pct | b_per_row |         structure         
 -------------------------------------+-------------+----------+------+----------+-----------+---------------------------
- facts_col                           | sift_col    |        1 | 2000 |   100.00 |     40.96 | L0:0 L1:0 L2:1 (1 partns)
- mem1_entity_id_scope_a_sift_journal | sift_col    |        1 |   50 |   100.00 |   1146.88 | 1 segs, 1 units (F1)
- preagg_day                          | sift_preagg |          | 2000 |    91.69 |     40.96 | 
- scope_a_idx                         | sift_scope  |          | 2000 |    83.22 |     40.96 | 
+ facts_col                           | sift_col    |        1 | 2000 |    100.0 |     40.96 | L0:0 L1:0 L2:1 (1 partns)
+ mem1_entity_id_scope_a_sift_journal | sift_col    |        1 |   50 |    100.0 |   1146.88 | 1 segs, 1 units (F1)
+ preagg_day                          | sift_preagg |          | 2000 |     91.7 |     40.96 | 
+ scope_a_idx                         | sift_scope  |          | 2000 |     75.4 |     40.96 | 
 (4 rows)
 
 DO $$

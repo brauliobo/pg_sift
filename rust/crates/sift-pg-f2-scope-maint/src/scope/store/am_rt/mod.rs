@@ -617,7 +617,7 @@ pub unsafe fn sift_scope_am_stored_share(base: *mut u8, summary: *mut sift_abi::
                 && header.derived_state == SIFT_DERIVED_READY
         }
     };
-    let covered = if has_syn {
+    let covered = if has_syn && unsafe { sift_scope_am_links_base_rows(summary) } {
         u64::from_ne_bytes(syn[88..96].try_into().unwrap_or([0; 8]))
     } else {
         meta.total_rows

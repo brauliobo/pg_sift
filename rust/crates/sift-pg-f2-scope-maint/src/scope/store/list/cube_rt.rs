@@ -44,7 +44,7 @@ use sift_abi::col::{
     SIFT_COLS_STR, SIFT_COLT_FLOAT4, SIFT_COLT_FLOAT8, SIFT_COLT_INT2, SIFT_COLT_INT8,
 };
 use sift_abi::{SiftErrBuf, SiftStatus};
-use sift_f2_cube::shape::scope_day_of;
+use sift_f2_cube::shape::{scope_day_of, scope_month_of};
 use sift_pg_base::guard::opt_slice;
 unsafe fn tags_exact_or_invalidate(
     v: &CGranuleView,
@@ -174,6 +174,7 @@ unsafe fn slc_scan_grp(
     ex: *const u8,
     ksid: u32,
     ksn: u32,
+    day_bucketed: bool,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
         let mut pp = -1i32;
@@ -289,7 +290,11 @@ unsafe fn slc_scan_grp(
             if e0 == e1 || mn[r] || tn[r] || (!ex.is_null() && *ex.add(r) != 0) {
                 continue;
             }
-            let day = scope_day_of(scale_time(tm[r], t_unit));
+            let time_b = if day_bucketed {
+                scope_day_of(scale_time(tm[r], t_unit))
+            } else {
+                scope_month_of(scale_time(tm[r], t_unit))
+            };
             elem_strs.clear();
             elem_vals.clear();
             for e in e0..e1 {
@@ -340,7 +345,7 @@ unsafe fn slc_scan_grp(
                     err,
                     sift_rs_f2a_spm_key_of(p.pm.cast(), ord, &mut sk)
                 ));
-                sift_rs_slc_builder_add_fact(lcb, gi, sk, mem[r], day, &elem_strs, &elem_vals);
+                sift_rs_slc_builder_add_fact(lcb, gi, sk, mem[r], time_b, &elem_strs, &elem_vals);
             }
         }
         SiftStatus::Ok
@@ -374,9 +379,14 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
             opt_slice(groups.as_ptr().cast::<CListCubeGroup>(), ng as usize),
             ng,
         );
-        sift_rs_slc_builder_set_day_bucketed(lcb, true);
         let cfg_init = &*scan.cfg.cast::<CScopeCfgFull>();
-        if !cfg_init.list_meas.is_null() {
+        let has_list_meas = !cfg_init.list_meas.is_null()
+            && (*cfg_init
+                .list_meas
+                .cast::<crate::scope::store::list::meas_exec::CSiftScopeListMeasures>())
+            .n > 0;
+        sift_rs_slc_builder_set_day_bucketed(lcb, has_list_meas);
+        if has_list_meas {
             let lists = &*cfg_init
                 .list_meas
                 .cast::<crate::scope::store::list::meas_exec::CSiftScopeListMeasures>();
@@ -592,6 +602,7 @@ pub(crate) unsafe fn sift_f2b_hook_list_cube_attach_run(
                                             rows.excluded,
                                             ksid,
                                             ksn,
+                                            has_list_meas,
                                         ),
                                     );
                                     if status != SiftStatus::Ok {

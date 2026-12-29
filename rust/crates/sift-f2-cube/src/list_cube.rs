@@ -500,9 +500,10 @@ impl ListCubeBuilder {
             }
             sids.push(str_id);
         }
-        if !self
-            .pf
-            .add_fact(group_idx, nstr, nval, scope_key, member_id, day, &sids, elem_vals)
+        if self.day_bucketed
+            && !self
+                .pf
+                .add_fact(group_idx, nstr, nval, scope_key, member_id, day, &sids, elem_vals)
         {
             self.groups[g_idx].complete = 0;
         }

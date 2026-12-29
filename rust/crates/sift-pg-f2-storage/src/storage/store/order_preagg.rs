@@ -700,7 +700,12 @@ pub unsafe extern "C" fn sift_rs_preagg_stored_share(
 ) -> f64 {
     run_store(ptr::null_mut(), 0.0, || {
         let sp = extract_spec(spec.cast())?;
-        if preagg_uses_scope_summary(spec.cast(), &sp)? {
+        let scope_direct = sp.has_route
+            && sp.route_has_keys
+            && sp.route_summary_oid != 0
+            && !sp.has_ext
+            && sp.nparts < 0;
+        if scope_direct || preagg_uses_scope_summary(spec.cast(), &sp)? {
             let base = pg_open_rel(sp.relid)?;
             let res = match pg_open_rel(sp.route_summary_oid) {
                 Ok(sum) => {

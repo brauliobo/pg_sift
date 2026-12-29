@@ -71,7 +71,7 @@ BEGIN
 END $$;
 COMMIT;
 
-SELECT relation, kind, segments, rows, util_pct, b_per_row, structure
+SELECT relation, kind, segments, rows, round(util_pct, 1) AS util_pct, b_per_row, structure
 FROM sift.indexes
 WHERE kind IN ('sift_col', 'sift_preagg', 'sift_scope')
 ORDER BY relation::text;

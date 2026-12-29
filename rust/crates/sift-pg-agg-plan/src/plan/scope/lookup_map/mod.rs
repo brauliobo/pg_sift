@@ -413,7 +413,7 @@ fn add_lookup_rel(
     }
     if lr.nkeys == 0
         || (!lookup_unique_covered(lrel, &lr)?
-            && f64::from_bits(scope_pg::relation_size(lrel)?[0]) > 4096.0)
+            && (map_rel.is_null() || f64::from_bits(scope_pg::relation_size(lrel)?[0]) > 4096.0))
     {
         return Ok(false);
     }
