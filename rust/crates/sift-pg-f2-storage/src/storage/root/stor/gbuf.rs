@@ -491,7 +491,7 @@ pub unsafe fn sift_r3_gb_pin_build_try(
                     let ng = part_ngranules(part.cast());
                     let mut tmin = u64::MAX;
                     let mut tmax = 0u64;
-                    for gd in { sift_pg_base::guard::opt_slice(gdir, ng as usize) } {
+                    for gd in sift_pg_base::guard::opt_slice(gdir, ng as usize) {
                         tmin = tmin.min(gd.tid_min);
                         tmax = tmax.max(gd.tid_max);
                     }

@@ -91,7 +91,7 @@ pub unsafe fn sift_f2d_compact_drop_cols_wide_try(
                 return Ok(());
             }
             let gv = &*v;
-            let ncols = i32::from({ (*gv.hdr).nchunks }) - 1;
+            let ncols = i32::from((*gv.hdr).nchunks) - 1;
             let mut drop_flags = vec![true; ncols.max(1) as usize];
             let remap_ncols = *(remap.cast::<c_int>());
             let remap_phys = *(remap.byte_add(8).cast::<*const i16>());

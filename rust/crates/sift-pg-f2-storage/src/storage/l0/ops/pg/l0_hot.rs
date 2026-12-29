@@ -253,9 +253,9 @@ pub(super) unsafe extern "C" fn rs_add_flush_stamp(ctx: *mut c_void, _blk: u32, 
     unsafe {
         let st = &mut *ctx.cast::<DirFlushStamp>();
         let p = pg.cast::<u8>();
-        let lsn_hi = u64::from({ *p.cast::<u32>() });
-        let lsn_lo = u64::from({ *p.add(4).cast::<u32>() });
-        let pd_lower = u64::from({ *p.add(12).cast::<u16>() });
+        let lsn_hi = u64::from(*p.cast::<u32>());
+        let lsn_lo = u64::from(*p.add(4).cast::<u32>());
+        let pd_lower = u64::from(*p.add(12).cast::<u16>());
         let ptype = crate::f2::storage::part::base::format_abi::sift_r3_pf_page_opaque_type(pg);
         st.lsn = st.lsn.wrapping_add((lsn_hi << 32) | lsn_lo);
         st.used = st.used.wrapping_add(pd_lower);

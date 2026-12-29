@@ -262,7 +262,7 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
             };
             let sl = br.rows.cast::<u8>().add(24);
             let flags = *sl.add(4).cast::<u16>();
-            let cp = u32::from({ *sl.add(18).cast::<u16>() });
+            let cp = u32::from(*sl.add(18).cast::<u16>());
             let cr = *sl.add(20).cast::<u32>();
             {
                 bl_unlock_rel_buf(br.detail)
@@ -278,7 +278,7 @@ pub unsafe fn sift_r3_l0h_seal_if_full_try(
                     br.flush_result()?
                 };
                 let sl2 = br.rows.cast::<u8>().add(24);
-                let cp2 = u32::from({ *sl2.add(18).cast::<u16>() });
+                let cp2 = u32::from(*sl2.add(18).cast::<u16>());
                 let cr2 = *sl2.add(20).cast::<u32>();
                 if cr2 >= hard_rows || cp2 >= hard_pages {
                     let mut x = [0u8; 80];
