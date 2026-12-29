@@ -11,6 +11,7 @@ use crate::preagg::elem_month::CSiftF2GranOffer;
 use crate::source::pred::CColView;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
+use sift_abi::agg::SIFT_VEC_WORDS;
 use sift_abi::ffi::CSiftArrayLayout;
 use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_agg_exec::{CSiftGranuleDict, CSiftVec};
@@ -24,6 +25,7 @@ use sift_pg_col::gran::tramps::{
     sift_granule_array_layout_valid, sift_granule_exc_payload, sift_granule_str_codes_runs,
     sift_granule_tids, sift_granule_tids_head, sift_lazy_granule_load, sift_vec_cursor_open,
 };
+use sift_pg_f2_storage::consts::{SIFT_MASK_ALL_ONE, SIFT_MASK_BITS};
 use sift_pg_f2_storage::manifest::col_delta_overlay::{CSiftColDeltaGranMap, CSiftColDeltaPartMap};
 use sift_pg_f2_storage::manifest::fm_entry::{sift_cdi_patch_granule, sift_cdi_remap_tids};
 use sift_pg_f2_storage::manifest::mf::rt_tail::sift_plan_hydrated_get;
@@ -644,11 +646,15 @@ pub unsafe fn sift_f2as_pg_vec_cursor_key_present(
     let _ = unsafe {
         try_pg_err(err, || {
             let ms = sift_vec_cursor_key_present(cur.cast(), off, cnt, bits_out);
-            if ms != 2 {
+            if ms != SIFT_MASK_BITS as i32 {
                 ptr::write_bytes(
-                    bits_out.cast::<u8>(),
-                    if ms == 1 { 0xff } else { 0 },
-                    16 * size_of::<u64>(),
+                    bits_out,
+                    if ms == SIFT_MASK_ALL_ONE as i32 {
+                        0xff
+                    } else {
+                        0
+                    },
+                    SIFT_VEC_WORDS,
                 );
             }
         })
