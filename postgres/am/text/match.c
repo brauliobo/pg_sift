@@ -503,9 +503,6 @@ BM25_REQUEST_BEGIN(bm25_pg_explain_scan, Bm25PgExplainScan)
 			.buffers = es->analyze
 		};
 BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_fill_slot, Bm25PgFillSlot)
-		a->slot = bm25a_csc_fill_slot(a->scan, (float4) a->score, (float4) a->max_score);
-BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_scan_expression, Bm25PgScanExpression)
 		CScanPg *h = a->scan;
 		ExprContext *ec = h->node->ss.ps.ps_ExprContext;
@@ -891,9 +888,6 @@ BM25_REQUEST_BEGIN(bm25_pg_make_scan, Bm25PgMakeScan)
 			.custom_private = list_make2(a->scan, a->output),
 			.methods = &sift_fallback_plan_methods};
 		a->root = &cs->scan.plan;
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_set_expressions, Bm25PgSetExpressions)
-		((CustomScan *) a->scan)->custom_exprs = list_make5(a->keys, a->queries, a->weights, a->filters, a->scores);
 BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_cost_scan, Bm25PgCostScan)
 		RelOptInfo *rel = a->relation;

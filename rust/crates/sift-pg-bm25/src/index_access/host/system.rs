@@ -121,6 +121,17 @@ unsafe extern "C" {
     static work_mem: c_int;
     fn GetDatabaseEncoding() -> c_int;
     fn tbm_add_page(tbm: *mut sift_abi::handles::TIDBitmap, pageno: u32);
+    fn tbm_add_tuples(
+        tbm: *mut sift_abi::handles::TIDBitmap,
+        tids: *const [u16; 3],
+        ntids: c_int,
+        recheck: bool,
+    );
+    fn RelationGetIndexScan(
+        index: *mut HostRel,
+        nkeys: c_int,
+        norderbys: c_int,
+    ) -> *mut sift_pg_base::sys::IndexScanDescData;
 }
 use crate::pg::externs::{get_rel_name, index_close, table_close};
 use crate::pg::server::cstring_to_text_with_len;
@@ -149,17 +160,19 @@ pub(crate) unsafe fn bm25a_mcxt_create_try(
     out: *mut *mut HostMemCtx,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = requests::CreateContext {
-        tracked,
-        parent: parent.cast(),
-        name: name.cast_mut().cast(),
-        ..Default::default()
-    };
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok && !out.is_null() {
-        unsafe { *out = a.context.cast() };
+    // SAFETY: `parent` and `name` are valid PG inputs; `guarded_status` catches any PG error.
+    unsafe {
+        crate::index_access::guarded_status(err, || {
+            let cx = if tracked {
+                crate::bm25::sift_mem_allocset_create(parent, name)
+            } else {
+                crate::pg::server::AllocSetContextCreateInternal(parent, name, 0, 1024, 8192)
+            };
+            if !out.is_null() {
+                *out = cx;
+            }
+        })
     }
-    st
 }
 pub(crate) use crate::pg::externs::MemoryContextMemAllocated as bm25a_mcxt_mem_allocated;
 pub(crate) use crate::pg::externs::MemoryContextSetParent as bm25a_mcxt_set_parent;
@@ -277,11 +290,8 @@ pub(crate) fn bm25a_test_phase_gate_try(phase: c_int) -> Result<(), SiftError> {
     Ok(())
 }
 pub(crate) unsafe fn bm25a_rel_name(rel: *mut HostRel) -> *const c_char {
-    let a = requests::RelationName {
-        relation: rel.cast(),
-        ..Default::default()
-    };
-    unsafe { a.invoke_infallible().name.cast() }
+    // SAFETY: `rel` is a live `Relation`.
+    unsafe { crate::pg::externs::sift_r3_host_rel_name(rel) }
 }
 pub(crate) fn bm25a_rel_oid_name_try(oid: u32) -> Result<*const c_char, SiftError> {
     guarded_call(|| unsafe { get_rel_name(oid).cast_const() })
@@ -308,33 +318,43 @@ pub(crate) unsafe fn bm25a_vis_nblocks_try(
 pub(crate) unsafe fn bm25a_rel_nblocks_try(rel: *mut HostRel) -> Result<u32, SiftError> {
     guarded_call(|| unsafe { RelationGetNumberOfBlocksInFork(rel, 0) })
 }
+#[inline]
+pub(crate) unsafe fn varlena_slice(t: *const u8) -> (*const u8, usize) {
+    // SAFETY: `t` points to a detoasted/unpacked PostgreSQL varlena (`VARDATA_ANY`/`VARSIZE_ANY_EXHDR`).
+    unsafe {
+        let b0 = *t;
+        if (b0 & 1) != 0 {
+            (t.add(1), usize::from(b0 >> 1).saturating_sub(1))
+        } else {
+            let sz = (t.cast::<u32>().read() >> 2) as usize;
+            (t.add(4), sz.saturating_sub(4))
+        }
+    }
+}
 pub(crate) unsafe fn bm25a_text_slice(
     t: *mut c_void,
     ptr_out: &mut *const u8,
     len_out: &mut c_int,
 ) {
-    let a = requests::TextData {
-        text: t.cast(),
-        ..Default::default()
-    };
-    let r = unsafe { a.invoke_infallible() };
-    *ptr_out = r.data.cast();
-    *len_out = r.length as c_int;
+    // SAFETY: `t` is a live unpacked `text *`.
+    let (p, n) = unsafe { varlena_slice(t.cast()) };
+    *ptr_out = p;
+    *len_out = n as c_int;
 }
 pub(crate) unsafe fn bm25a_datum_detoast_text_try(
     d: u64,
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = requests::TextDatum {
-        datum: d,
-        ..Default::default()
-    };
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok && !out.is_null() {
-        unsafe { *out = a.text.cast() };
+    // SAFETY: `d` is a valid text Datum; `pg_detoast_datum_packed` runs inside `guarded_status`.
+    unsafe {
+        crate::index_access::guarded_status(err, || {
+            let t = crate::pg::server::pg_detoast_datum_packed(d as usize as *mut c_void);
+            if !out.is_null() {
+                *out = t;
+            }
+        })
     }
-    st
 }
 pub(crate) unsafe fn bm25a_cstring_to_text_try(
     s: *const u8,
@@ -342,22 +362,22 @@ pub(crate) unsafe fn bm25a_cstring_to_text_try(
     out: *mut *mut c_void,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    if !s.is_null() {
-        return unsafe {
-            crate::index_access::guarded_status(err, || {
-                *out = cstring_to_text_with_len(s.cast(), len).cast();
-            })
-        };
+    // SAFETY: Allocates a `text` in `CurrentMemoryContext` inside `guarded_status`.
+    unsafe {
+        crate::index_access::guarded_status(err, || {
+            let t: *mut u8 = if !s.is_null() {
+                cstring_to_text_with_len(s.cast(), len).cast()
+            } else {
+                let total = 4 + (len as usize);
+                let p = crate::pg::server::MemoryContextAlloc(crate::pg::mcxt_current(), total);
+                p.cast::<u32>().write((total as u32) << 2);
+                p
+            };
+            if !out.is_null() {
+                *out = t.cast();
+            }
+        })
     }
-    let mut a = requests::MakeText {
-        length: i64::from(len),
-        ..Default::default()
-    };
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok && !out.is_null() {
-        unsafe { *out = a.text.cast() };
-    }
-    st
 }
 pub(crate) unsafe fn bm25a_analyzer_cfg_from_index_try(
     index: *mut HostRel,
@@ -417,33 +437,33 @@ pub(crate) unsafe fn bm25a_am_scan_alloc_try(
     opaque: *mut c_void,
     out_scan: &mut *mut c_void,
 ) -> Result<(), SiftError> {
-    let request = requests::BeginScan {
-        keys: i64::from(nkeys),
-        order_bys: i64::from(norderbys),
-        index: index.cast(),
-        opaque: opaque.cast(),
-        ..Default::default()
-    };
-    let a = unsafe { request.invoke() }?;
-    *out_scan = a.scan.cast();
-    Ok(())
+    // SAFETY: `index` is a live `Relation`; `RelationGetIndexScan` runs inside `guarded_call`.
+    guarded_call(|| unsafe {
+        let sc = RelationGetIndexScan(index, nkeys, norderbys);
+        sift_pg_base::sys::pg_set_iscan_opaque(sc, opaque.cast());
+        *out_scan = sc.cast();
+    })
 }
 pub(crate) unsafe fn bm25a_am_scan_opaque(scan: *mut sift_abi::HostIndexScan) -> *mut c_void {
-    let a = requests::ScanOpaque {
-        scan: scan.cast(),
-        ..Default::default()
-    };
-    unsafe { a.invoke_infallible().opaque }
+    // SAFETY: `scan` is a live `IndexScanDesc`.
+    unsafe { sift_pg_base::sys::pg_iscan_opaque(scan.cast()).cast() }
 }
 pub(crate) unsafe fn bm25a_am_scan_copy_keys(
     scan: *mut sift_abi::HostIndexScan,
     keys: *const c_void,
 ) {
-    let a = requests::CopyKeys {
-        scan: scan.cast(),
-        keys: keys.cast_mut().cast(),
-    };
-    unsafe { a.invoke_infallible() };
+    // SAFETY: `scan` is a live `IndexScanDesc` and `keys` has `numberOfKeys` `ScanKeyData` items.
+    unsafe {
+        let n = sift_pg_base::sys::pg_iscan_nkeys(scan.cast());
+        if !keys.is_null() && n > 0 {
+            let dst = sift_pg_base::sys::pg_iscan_key_data(scan.cast()).cast::<u8>();
+            ptr::copy_nonoverlapping(
+                keys.cast::<u8>(),
+                dst,
+                (n as usize) * sift_pg_base::sys::pg_layout().size_scankeydata,
+            );
+        }
+    }
 }
 pub(crate) unsafe fn bm25a_am_scan_meta(
     scan: *mut sift_abi::HostIndexScan,
@@ -452,35 +472,41 @@ pub(crate) unsafe fn bm25a_am_scan_meta(
     keys_out: &mut *const c_void,
     nkeys_out: &mut c_int,
 ) {
-    let a = requests::ScanInfo {
-        scan: scan.cast(),
-        ..Default::default()
-    };
-    let r = unsafe { a.invoke_infallible() };
-    *index_out = r.index.cast();
-    *heap_out = r.heap.cast();
-    *keys_out = r.keys.cast();
-    *nkeys_out = r.count as c_int;
+    let sc = scan.cast::<sift_pg_base::sys::IndexScanDescData>();
+    // SAFETY: `scan` is a live `IndexScanDesc`.
+    unsafe {
+        *index_out = sift_pg_base::sys::pg_iscan_index_rel(sc).cast();
+        *heap_out = sift_pg_base::sys::pg_iscan_heap_rel(sc).cast();
+        *keys_out = sift_pg_base::sys::pg_iscan_key_data(sc).cast();
+        *nkeys_out = sift_pg_base::sys::pg_iscan_nkeys(sc);
+    }
 }
 pub(crate) unsafe fn bm25a_am_scan_get_key(
     keys: *const c_void,
     idx: c_int,
     out: *mut Bm25aScanKey,
 ) {
-    let a = requests::ScanKey {
-        position: i64::from(idx),
-        keys: keys.cast_mut().cast(),
-        key: out.cast(),
-    };
-    unsafe { a.invoke_infallible() };
+    // SAFETY: `keys` points to a valid `ScanKeyData` array and `idx` is in bounds.
+    unsafe {
+        let sk = keys
+            .byte_add((idx as usize) * sift_pg_base::sys::pg_layout().size_scankeydata)
+            .cast::<sift_pg_base::sys::ScanKeyData>();
+        *out = Bm25aScanKey {
+            attno: sift_pg_base::sys::pg_skey_attno(sk),
+            strategy: sift_pg_base::sys::pg_skey_strategy(sk),
+            is_null: (sift_pg_base::sys::pg_skey_flags(sk) & 1) != 0,
+            arg: sift_pg_base::sys::pg_skey_argument(sk) as u64,
+        };
+    }
 }
 pub(crate) unsafe fn bm25a_am_scan_set_tid(scan: *mut sift_abi::HostIndexScan, blk: u32, off: u16) {
-    let a = requests::SetTid {
-        block: u64::from(blk),
-        offset: u64::from(off),
-        scan: scan.cast(),
-    };
-    unsafe { a.invoke_infallible() };
+    // SAFETY: `scan` is a live `IndexScanDesc`; `iscan_heaptid` is `ItemPointerData` (`[u16; 3]`).
+    unsafe {
+        scan.byte_add(sift_pg_base::sys::pg_layout().iscan_heaptid)
+            .cast::<[u16; 3]>()
+            .write([(blk >> 16) as u16, (blk & 0xFFFF) as u16, off]);
+        sift_pg_base::sys::pg_set_iscan_recheck(scan.cast(), false);
+    }
 }
 pub(crate) unsafe fn bm25a_am_tbm_add_tuples_try(
     tbm: *mut sift_abi::handles::TIDBitmap,
@@ -489,17 +515,16 @@ pub(crate) unsafe fn bm25a_am_tbm_add_tuples_try(
     n: c_int,
     recheck: bool,
 ) -> Result<(), SiftError> {
-    unsafe {
-        requests::AddTuples {
-            recheck,
-            count: i64::from(n),
-            block: u64::from(blk),
-            bitmap: tbm.cast(),
-            offsets: offs.cast_mut().cast(),
-        }
-        .invoke()
-    }?;
-    Ok(())
+    let mut tids = [[0u16; 3]; 291];
+    let count = (n.max(0) as usize).min(tids.len());
+    let hi = (blk >> 16) as u16;
+    let lo = (blk & 0xFFFF) as u16;
+    for (i, tid) in tids.iter_mut().take(count).enumerate() {
+        // SAFETY: `offs` has `n` valid `u16` offset numbers.
+        *tid = [hi, lo, unsafe { *offs.add(i) }];
+    }
+    // SAFETY: `tbm` is a live `TIDBitmap`; `tbm_add_tuples` runs inside `guarded_call`.
+    guarded_call(|| unsafe { tbm_add_tuples(tbm, tids.as_ptr(), count as c_int, recheck) })
 }
 pub(crate) unsafe fn bm25a_am_tbm_add_page_try(
     tbm: *mut sift_abi::handles::TIDBitmap,

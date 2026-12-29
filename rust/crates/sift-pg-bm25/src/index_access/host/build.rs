@@ -205,16 +205,24 @@ pub(crate) unsafe fn bm25a_build_check_heap_try(heap: *mut HostRel) -> Result<()
     Ok(())
 }
 pub(crate) unsafe fn bm25a_build_heap_reltuples(heap: *mut HostRel) -> f64 {
-    let a = sift_pg_base::req!(requests::HeapTuples; heap: heap.cast());
-    unsafe { a.invoke_infallible().tuples }
+    // SAFETY: `heap` is a live `Relation`.
+    unsafe {
+        f64::from(sift_pg_base::sys::pg_pg_class_tuples(
+            sift_pg_base::sys::pg_relation_class(heap.cast()),
+        ))
+    }
 }
 pub(crate) unsafe fn bm25a_build_index_info_par_workers(info: *mut sift_abi::PgIndexInfo) -> c_int {
-    let a = sift_pg_base::req!(requests::BuildInfo; info: info.cast());
-    unsafe { a.invoke_infallible().workers as c_int }
+    // SAFETY: `info` is a live `IndexInfo`.
+    unsafe { sift_pg_base::sys::pg_iinfo_parallel_workers(info.cast()) }
 }
 pub(crate) unsafe fn bm25a_build_index_info_concurrent(info: *mut sift_abi::PgIndexInfo) -> bool {
-    let a = sift_pg_base::req!(requests::BuildInfo; info: info.cast());
-    unsafe { a.invoke_infallible().concurrent }
+    // SAFETY: `info` is a live `IndexInfo`.
+    unsafe {
+        info.byte_add(sift_pg_base::sys::pg_layout().index_concurrent)
+            .cast::<bool>()
+            .read()
+    }
 }
 pub(crate) fn bm25a_build_progress_mem(scan_bytes: usize, budget: usize, spills: u64) {
     crate::bm25::sift_progress_build_mem(scan_bytes as u64, budget as u64, spills);
@@ -347,8 +355,25 @@ pub(crate) unsafe fn bm25a_build_analyzer_set_budget(an: *mut c_void, budget: us
     unsafe { crate::analyze::sift_analyzer_set_build_budget(an.cast(), budget) };
 }
 pub(crate) unsafe fn bm25a_build_key_space(index: *mut HostRel) -> usize {
-    let a = sift_pg_base::req!(requests::KeySpace; index: index.cast());
-    unsafe { a.invoke_infallible().bytes as usize }
+    // SAFETY: `index` is a live index `Relation` with valid `rd_index` and `rd_att`.
+    unsafe {
+        let rel = index.cast::<sift_pg_base::sys::RelationData>();
+        let nkey =
+            sift_pg_base::sys::pg_pg_index_nkeyatts(sift_pg_base::sys::pg_relation_index(rel));
+        let desc = sift_pg_base::sys::pg_relation_desc(rel);
+        for i in 0..(nkey.max(0) as usize) {
+            let attr = sift_pg_base::sys::pg_tupdesc_full_attr(desc, i);
+            let mut typmod = 0i32;
+            let ty = sift_pg_base::pg::externs::getBaseTypeAndTypmod(
+                sift_pg_base::sys::pg_att_type(attr),
+                &raw mut typmod,
+            );
+            if ty == 3802 {
+                return 256 * 1024;
+            }
+        }
+        12 * 8192
+    }
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) unsafe fn bm25a_build_doc_sizes_try(
@@ -390,9 +415,13 @@ pub(crate) fn bm25a_build_result_alloc_try(
     heap_tuples: f64,
     index_tuples: f64,
 ) -> Result<*mut c_void, SiftError> {
-    let request = sift_pg_base::req!(requests::BuildResult; heap_tuples, index_tuples);
-    let a = unsafe { request.invoke() }?;
-    Ok(a.result.cast())
+    // SAFETY: `IndexBuildResult` is `{ double heap_tuples; double index_tuples; }`.
+    guarded_call(|| unsafe {
+        let p = crate::pg::server::MemoryContextAllocZero(crate::pg::mcxt_current(), 16)
+            .cast::<[f64; 2]>();
+        p.write([heap_tuples, index_tuples]);
+        p.cast()
+    })
 }
 pub(crate) fn bm25a_build_merge_limits(
     budget: usize,

@@ -1,10 +1,11 @@
-use core::ffi::c_void;
+use core::ffi::{c_int, c_void};
 use sift_abi::{
     HostCallInfo, HostIndexOptInfo, HostMemCtx, HostMemTracker, HostPlannerInfo, HostRel,
     HostRelOptInfo, HostSnap, HostWriteTarget, PgBitmapset, PgErrorData, PgList, PgNode,
     SiftErrBuf, SiftStatus,
 };
 use sift_host::SiftError;
+use sift_pg_base::{pg, sys};
 macro_rules! record {
     ($name:ident, $($field:ident: $ty:ty),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, Default)]
@@ -87,23 +88,95 @@ guarded!(
     ) -> i64
 );
 leaf!(bool_arg(fcinfo: *mut HostCallInfo) -> bool);
-guarded!(filter_page(filter: *mut c_void, arg: *mut c_void, data: *mut c_void, count: i64) -> bool);
+pub(crate) fn filter_page(
+    filter: *mut c_void,
+    arg: *mut c_void,
+    data: *mut c_void,
+    count: i64,
+) -> Result<bool, SiftError> {
+    // SAFETY: Caller passes a valid `SiftWbufPageFilter` function pointer and page buffer.
+    unsafe {
+        pg::pg_try_call(|| {
+            let f: unsafe extern "C" fn(*mut u8, *mut u8, c_int) -> bool =
+                *(&raw const filter).cast();
+            f(arg.cast(), data.cast(), count as c_int)
+        })
+    }
+}
 record!(WbufOptions, options: *mut c_void, narrow: bool, positions: bool, fields: bool);
 leaf!(wbuf_options(index: *mut HostRel) -> WbufOptions);
 record!(WbufLimit, limit: u64, unique: bool);
 leaf!(wbuf_limit(index: *mut HostRel) -> WbufLimit);
-guarded!(wbuf_cache(index: *mut HostRel, size: u64) -> *mut c_void);
+pub(crate) fn wbuf_cache(index: *mut HostRel, size: u64) -> Result<*mut c_void, SiftError> {
+    // SAFETY: `index` is a live `Relation`; `rd_amcache` and `rd_indexcxt` offsets come from `pg_layout`.
+    unsafe {
+        let slot = index
+            .byte_add(sys::pg_layout().relation_cache)
+            .cast::<*mut u8>();
+        let cur = slot.read();
+        if !cur.is_null() {
+            return Ok(cur.cast());
+        }
+        pg::pg_try_call(|| {
+            let cx = sys::pg_relation_indexcxt(index.cast());
+            let alloc = pg::server::MemoryContextAllocZero(cx, size as usize);
+            slot.write(alloc);
+            alloc.cast()
+        })
+    }
+}
 record!(BufferPage, page: *mut c_void, data: *mut c_void, used: u64);
-leaf!(buffer_page(buffer: i64) -> BufferPage);
-leaf!(set_used(page: *mut c_void, used: u64) -> ());
+pub(crate) fn buffer_page(buffer: i64) -> BufferPage {
+    unsafe extern "C" {
+        fn sift_peek_pg_page(out: *mut *mut u8, buf: i64);
+    }
+    let mut page = core::ptr::null_mut();
+    // SAFETY: `buffer` is a valid pinned PostgreSQL buffer.
+    unsafe {
+        sift_peek_pg_page(&raw mut page, buffer);
+        let pv = page_view(page.cast());
+        BufferPage {
+            page: page.cast(),
+            data: pv.data,
+            used: pv.used,
+        }
+    }
+}
+pub(crate) fn set_used(page: *mut c_void, used: u64) {
+    // SAFETY: `page` is a writable PostgreSQL page header.
+    unsafe {
+        sys::pg_set_page_hdr_lower(
+            page.cast(),
+            (sift_pg_base::abi::consts::SIFT_PAGE_DATA_OFFSET + used as usize) as u16,
+        );
+    }
+}
 record!(EditPage, edit: *mut c_void, page: *mut c_void, data: *mut c_void, used: u64);
 guarded!(edit_page(format: u64, buffer: i64) -> EditPage);
 record!(PageView, data: *mut c_void, used: u64);
-leaf!(page_view(page: *mut c_void) -> PageView);
+pub(crate) fn page_view(page: *mut c_void) -> PageView {
+    // SAFETY: `page` is a live PostgreSQL page with initialized `pd_lower`.
+    unsafe {
+        let off = sift_pg_base::abi::consts::SIFT_PAGE_DATA_OFFSET;
+        let lower = u64::from(sys::pg_page_hdr_lower(page.cast()));
+        PageView {
+            data: page.byte_add(off),
+            used: lower.wrapping_sub(off as u64),
+        }
+    }
+}
 record!(InsertInfo, cache: *mut c_void, context: *mut HostMemCtx, amcache: *mut HostMemCtx, index_context: *mut HostMemCtx, relid: u64, unique: bool, positions: bool, narrow: bool, speculating: bool);
 leaf!(insert_info(index: *mut HostRel, info: *mut c_void) -> InsertInfo);
 leaf!(set_insert_cache(info: *mut c_void, cache: *mut c_void) -> ());
-leaf!(set_index_cache(index: *mut HostRel, cache: *mut c_void) -> ());
+pub(crate) fn set_index_cache(index: *mut HostRel, cache: *mut c_void) {
+    // SAFETY: `index` is a live `Relation` and `relation_cache` is the offset of `rd_amcache`.
+    unsafe {
+        index
+            .byte_add(sys::pg_layout().relation_cache)
+            .cast::<*mut u8>()
+            .write(cache.cast());
+    }
+}
 checked!(heap_committed(relation: *mut HostRel, tid: *mut c_void) -> bool);
 checked!(alloc_doc_keys(context: *mut HostMemCtx) -> *mut c_void);
 leaf!(insert_cache(info: *mut c_void) -> *mut c_void);
@@ -120,16 +193,44 @@ record!(WorkerConnect, start: i64, relid: u64, stay: bool);
 guarded!(worker_connect(arg: u64, kind: i64) -> WorkerConnect);
 checked!(worker_tracker(context: *mut c_void, budget: u64) -> *mut HostMemTracker);
 checked!(record_failure(index: *mut HostRel, error: *mut PgErrorData));
-guarded!(warn_index(index: *mut HostRel, error: *mut PgErrorData));
-checked!(
-    warn_failure(
-        kind: *mut c_void,
-        name: *mut c_void,
+unsafe extern "C" {
+    fn bm25_pg_warn_failure(
+        kind: *const u8,
+        name: *const u8,
         index: *mut HostRel,
         error: *mut PgErrorData,
         damaged: bool,
-    )
-);
+        err: *mut SiftErrBuf,
+    ) -> SiftStatus;
+}
+pub(crate) fn warn_index(index: *mut HostRel, error: *mut PgErrorData) -> Result<(), SiftError> {
+    // SAFETY: `index` is a live `Relation` and `error` is a live `ErrorData`.
+    unsafe {
+        let name = pg::externs::sift_r3_host_rel_name(index);
+        host_status!(
+            bm25_pg_warn_failure,
+            c"sift".as_ptr().cast(),
+            name.cast(),
+            index,
+            error,
+            false
+        )
+    }
+}
+pub(crate) fn warn_failure(
+    kind: *mut c_void,
+    name: *mut c_void,
+    index: *mut HostRel,
+    error: *mut PgErrorData,
+    damaged: bool,
+) {
+    // SAFETY: Caller supplies valid C strings and live PG handles.
+    unsafe {
+        crate::query_api::checked_call(|eb| {
+            bm25_pg_warn_failure(kind.cast(), name.cast(), index, error, damaged, eb)
+        });
+    }
+}
 checked!(
     run_subxact(
         index: *mut HostRel,
@@ -139,10 +240,38 @@ checked!(
     ) -> *mut PgErrorData
 );
 record!(WorkerLimits, workers: i64, restricted: bool);
-leaf!(worker_limits() -> WorkerLimits);
-leaf!(range_bytes() -> i64);
+pub(crate) fn worker_limits() -> WorkerLimits {
+    unsafe extern "C" {
+        static max_parallel_maintenance_workers: core::ffi::c_int;
+    }
+    // SAFETY: Reading PostgreSQL GUC and non-throwing backend state helpers.
+    unsafe {
+        WorkerLimits {
+            workers: i64::from(max_parallel_maintenance_workers),
+            restricted: sift_pg_base::pg::externs::sift_in_vacuum()
+                || sift_pg_base::pg::externs::sift_xid_unassignable(),
+        }
+    }
+}
+pub(crate) fn range_bytes() -> i64 {
+    #[cfg(feature = "testing")]
+    {
+        unsafe extern "C" {
+            static sift_test_range_bytes: core::ffi::c_int;
+        }
+        // SAFETY: Reading test knob global in testing build.
+        unsafe { i64::from(sift_test_range_bytes) }
+    }
+    #[cfg(not(feature = "testing"))]
+    {
+        0
+    }
+}
 #[cfg(feature = "testing")]
-checked!(watch_memory(context: *mut HostMemCtx));
+pub(crate) fn watch_memory(context: *mut HostMemCtx) {
+    // SAFETY: `context` is a live `MemoryContext`.
+    unsafe { crate::planner_maintenance::exports_plan::mem_watch(context) };
+}
 checked!(inner_tracker(context: *mut c_void, budget: u64) -> *mut HostMemTracker);
 record!(WorkerBegin, shared: *mut c_void, index: *mut HostRel);
 checked!(worker_begin(worker: *mut c_void, toc: *mut c_void, segment: *mut c_void) -> WorkerBegin);
@@ -181,20 +310,143 @@ leaf!(queue_limits(index: *mut HostRel, queue: *mut c_void) -> QueueLimits);
 checked!(warn_exhausted(index: *mut HostRel, bytes: u64, count: i64, total: i64));
 record!(OpenClaim, index: *mut HostRel, generation: u64);
 guarded!(open_claim(call_info: *mut HostCallInfo) -> OpenClaim);
-leaf!(list_len(list: *mut PgList) -> usize);
-leaf!(list_nth(list: *mut PgList, pos: usize) -> *mut PgNode);
-leaf!(list_nth_int(list: *mut c_void, pos: usize) -> i32);
-leaf!(list_nth_oid(list: *mut PgList, pos: usize) -> u32);
-leaf!(list_set_nth(list: *mut PgList, pos: usize, value: *mut PgNode) -> ());
-leaf!(list_set_nth_int(list: *mut c_void, pos: usize, value: i32) -> ());
-guarded!(make_set(data: *mut c_void, count: i64) -> *mut PgNode);
+pub(crate) fn list_len(list: *mut PgList) -> usize {
+    // SAFETY: `list` is NIL or a live PostgreSQL `List`.
+    unsafe { sift_pg_base::pg::list_len(list) }
+}
+pub(crate) fn list_nth(list: *mut PgList, pos: usize) -> *mut PgNode {
+    // SAFETY: `list` is NIL or a live pointer `List`.
+    unsafe { sift_pg_base::pg::list_nth::<PgNode>(list, pos).unwrap_or(core::ptr::null_mut()) }
+}
+pub(crate) fn list_nth_int(list: *mut c_void, pos: usize) -> i32 {
+    // SAFETY: `list` is NIL or a live `T_IntList`.
+    unsafe { sift_pg_base::pg::list_nth_int(list.cast(), pos).unwrap_or(0) }
+}
+pub(crate) fn list_nth_oid(list: *mut PgList, pos: usize) -> u32 {
+    // SAFETY: `list` is NIL or a live `T_OidList`.
+    unsafe { sift_pg_base::pg::list_nth_oid(list, pos).unwrap_or(0) }
+}
+pub(crate) fn list_set_nth(list: *mut PgList, pos: usize, value: *mut PgNode) {
+    // SAFETY: `list` is a live writable pointer `List`.
+    unsafe {
+        if let Some(cell) = sift_pg_base::sys::pg_list_nth_cell(list.cast(), pos) {
+            cell.byte_add(sift_pg_base::sys::pg_layout().cell_ptr)
+                .cast::<*mut PgNode>()
+                .write(value);
+        }
+    }
+}
+pub(crate) fn list_set_nth_int(list: *mut c_void, pos: usize, value: i32) {
+    // SAFETY: `list` is a live writable `T_IntList`.
+    unsafe {
+        if let Some(cell) = sift_pg_base::sys::pg_list_nth_cell(list.cast(), pos) {
+            cell.byte_add(sift_pg_base::sys::pg_layout().cell_int)
+                .cast::<i32>()
+                .write(value);
+        }
+    }
+}
+pub(crate) fn make_set(data: *mut c_void, count: i64) -> Result<*mut PgNode, SiftError> {
+    unsafe extern "C" {
+        fn bm25_make_bytea(p: *const u8, n: usize) -> *mut u8;
+    }
+    // SAFETY: `data` points to `count` `i64` elements when `count > 0`; PG calls run inside `pg_try_call`.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            let datum = if count != 0 {
+                bm25_make_bytea(data.cast(), (count as usize) * core::mem::size_of::<i64>()) as u64
+            } else {
+                0
+            };
+            sift_pg_base::pg::server::makeConst(
+                sift_abi::pg::BYTEAOID,
+                -1,
+                0,
+                -1,
+                datum,
+                count == 0,
+                false,
+            )
+            .cast()
+        })
+    }
+}
 record!(Catalog, am: u32, match_op: u32, match_func: u32, match_idx_func: u32, score_func: u32, max_score_func: u32);
 guarded!(catalog() -> Catalog);
 record!(Settings, filter_pushdown: i32, work_mem: i32, max_parallel_workers_per_gather: i32, cpu_operator_cost: f64, cpu_tuple_cost: f64, random_page_cost: f64, seq_page_cost: f64, parallel_setup_cost: f64, enable_scan: bool, parallel_scan: bool, rls_scores: bool, enable_bitmapscan: bool);
-leaf!(settings() -> Settings);
-guarded!(semi_bad(node: *mut PgNode) -> bool);
+pub(crate) fn settings() -> Settings {
+    unsafe extern "C" {
+        static sift_filter_pushdown: core::ffi::c_int;
+        static cpu_operator_cost: f64;
+        static cpu_tuple_cost: f64;
+        static random_page_cost: f64;
+        static seq_page_cost: f64;
+        static parallel_setup_cost: f64;
+        static sift_enable_scan: bool;
+        static sift_parallel_scan: bool;
+        static sift_rls_scores: bool;
+        static enable_bitmapscan: bool;
+    }
+    // SAFETY: Reading PostgreSQL and sift GUC globals on the backend thread.
+    unsafe {
+        Settings {
+            filter_pushdown: sift_filter_pushdown,
+            work_mem: sift_pg_base::pg::externs::work_mem,
+            max_parallel_workers_per_gather:
+                sift_pg_base::pg::externs::max_parallel_workers_per_gather,
+            cpu_operator_cost,
+            cpu_tuple_cost,
+            random_page_cost,
+            seq_page_cost,
+            parallel_setup_cost,
+            enable_scan: sift_enable_scan,
+            parallel_scan: sift_parallel_scan,
+            rls_scores: sift_rls_scores,
+            enable_bitmapscan,
+        }
+    }
+}
+pub(crate) fn semi_bad(node: *mut PgNode) -> Result<bool, SiftError> {
+    unsafe extern "C" fn walker(n: *mut sift_pg_base::sys::Node, ctx: *mut u8) -> bool {
+        if n.is_null() {
+            return false;
+        }
+        // SAFETY: `n` is a live PostgreSQL `Node`.
+        unsafe {
+            let tag = sift_pg_base::sys::pg_node_tag(n);
+            let lay = sift_pg_base::sys::pg_layout();
+            if tag == lay.t_sublink || tag == lay.t_subplan || tag == lay.t_param {
+                return true;
+            }
+            sift_pg_base::pg::externs::expression_tree_walker_impl(n, walker, ctx)
+        }
+    }
+    // SAFETY: `node` is a live PostgreSQL `Node`; PG walker calls run inside `pg_try_call`.
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| {
+            sift_pg_base::pg::server::contain_volatile_functions(node)
+                || walker(node.cast(), core::ptr::null_mut())
+        })
+    }
+}
 record!(RelInfo, restricts: *mut PgList, indexes: *mut PgList, joins: *mut PgList, eclasses: *mut PgBitmapset, parents: *mut PgBitmapset, lateral: *mut c_void, relids: *mut PgBitmapset, kind: i64, relid: u64);
-leaf!(rel_info(rel: *mut HostRelOptInfo) -> RelInfo);
+pub(crate) fn rel_info(rel: *mut HostRelOptInfo) -> RelInfo {
+    let r = rel.cast::<sift_pg_base::sys::RelOptInfo>();
+    // SAFETY: `rel` is a live PostgreSQL `RelOptInfo`.
+    unsafe {
+        RelInfo {
+            restricts: sift_pg_base::sys::pg_relopt_baserestrictinfo(r).cast(),
+            indexes: sift_pg_base::sys::pg_relopt_indexlist(r).cast(),
+            joins: sift_pg_base::sys::pg_relopt_joininfo(r).cast(),
+            eclasses: sift_pg_base::sys::pg_relopt_eclass_indexes(r).cast(),
+            parents: sift_pg_base::sys::pg_relopt_top_parent_relids(r).cast(),
+            lateral: sift_pg_base::sys::pg_relopt_lateral_relids(r).cast(),
+            relids: sift_pg_base::sys::pg_relopt_relids(r).cast(),
+            kind: i64::from(sift_pg_base::sys::pg_relopt_reloptkind(r)),
+            relid: u64::from(sift_pg_base::sys::pg_relopt_relid(r)),
+        }
+    }
+}
 record!(RelStats, parent: *mut c_void, kind: i64, workers: i64, pages: u64, tuples: f64, visible: f64, rows: f64, parallel: bool);
 leaf!(rel_stats(rel: *mut HostRelOptInfo) -> RelStats);
 record!(RelPaths, paths: *mut PgList, partial: *mut PgList);

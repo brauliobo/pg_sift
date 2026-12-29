@@ -40,24 +40,12 @@ macro_rules! request {
         }
     };
 }
-request!(CreateContext, bm25_pg_create_context, tracked: bool, parent: *mut sift_abi::HostMemCtx, name: *mut core::ffi::c_char, context: *mut sift_abi::HostMemCtx);
 request!(ReportError, bm25_pg_report_error, code: i64, message: *mut core::ffi::c_char, detail: *mut core::ffi::c_char, hint: *mut core::ffi::c_char);
 request!(Limit, bm25_pg_limit, kind: i64, value: u64);
 request!(TestSetting, bm25_pg_test_setting, setting: i64);
 request!(ResourceId, bm25_pg_resource_id, resource: i64);
 request!(VisitPhase, bm25_pg_visit_phase, phase: i64);
-request!(RelationName, bm25_pg_relation_name, relation: *mut sift_abi::HostRel, name: *mut core::ffi::c_char);
 request!(IndexInfo, bm25_pg_index_info, relation: *mut sift_abi::HostRel, info: *mut sift_abi::PgIndexInfo);
-request!(TextData, bm25_pg_text_data, length: i64, text: *mut u8, data: *mut u8);
-request!(TextDatum, bm25_pg_text_datum, text: *mut u8, datum: u64);
-request!(MakeText, bm25_pg_make_text, length: i64, data: *mut u8, text: *mut u8);
-request!(BeginScan, bm25_pg_begin_scan, keys: i64, order_bys: i64, index: *mut sift_abi::HostRel, opaque: *mut c_void, scan: *mut u8);
-request!(ScanOpaque, bm25_pg_scan_opaque, scan: *mut u8, opaque: *mut c_void);
-request!(CopyKeys, bm25_pg_copy_keys, scan: *mut u8, keys: *mut u8);
-request!(ScanInfo, bm25_pg_scan_info, count: i64, scan: *mut u8, index: *mut sift_abi::HostRel, heap: *mut sift_abi::HostRel, keys: *mut u8);
-request!(ScanKey, bm25_pg_scan_key, position: i64, keys: *mut u8, key: *mut u8);
-request!(SetTid, bm25_pg_set_tid, scan: *mut u8, block: u64, offset: u64);
-request!(AddTuples, bm25_pg_add_tuples, recheck: bool, count: i64, bitmap: *mut u8, offsets: *mut u8, block: u64);
 request!(CountScan, bm25_pg_count_scan, scan: *mut u8, index: *mut sift_abi::HostRel);
 request!(IndexFlags, bm25_pg_index_flags, state: *mut u8, flags: u64, relid: u64);
 request!(RegConfig, bm25_pg_reg_config, valid: bool, name: *mut core::ffi::c_char, oid: u64);
@@ -84,23 +72,15 @@ request!(TextKeys, bm25_pg_text_keys, state: *mut u8, values: *mut u64, nulls: *
 request!(FetchOrder, bm25_pg_fetch_order, state: *mut u8, block: u64, offset: u64, order: u64);
 request!(StoreText, bm25_pg_store_text, unread: bool, has_key: bool, state: *mut u8, text: *mut u8, position: u64, key: u64, size: u64);
 request!(InspectDatum, bm25_pg_inspect_datum, info: *mut sift_abi::PgIndexInfo, datum: u64);
-request!(ToastSlice, bm25_pg_toast_slice, size: i64, offset: i64, length: i64, relation: *mut sift_abi::HostRel, buffer: *mut u8, output: *mut u8, value_id: u64);
 request!(OutputKind, bm25_pg_output_kind, column: i64, kind: i64, keys: *mut u8);
 request!(NumericText, bm25_pg_numeric_text, length: i64, data: *mut u8, text: *mut u8);
-request!(ChunkSpace, bm25_pg_chunk_space, pointer: *mut c_void, size: u64);
-request!(SortPut, bm25_pg_sort_put, sort: *mut u8, data: *mut u8, length: u64);
-request!(SortGet, bm25_pg_sort_get, found: bool, cursor: bool, sort: *mut u8, data: *mut u8, length: u64);
 request!(CheckHeap, bm25_pg_check_heap, heap: *mut sift_abi::HostRel);
-request!(HeapTuples, bm25_pg_heap_tuples, tuples: f64, heap: *mut sift_abi::HostRel);
-request!(BuildInfo, bm25_pg_build_info, concurrent: bool, workers: i64, info: *mut sift_abi::PgIndexInfo);
 #[cfg(feature = "testing")]
 request!(BuildProgress, bm25_pg_build_progress, phase: i64);
 request!(BuildNotice, bm25_pg_build_notice, message: *mut core::ffi::c_char);
-request!(KeySpace, bm25_pg_key_space, index: *mut sift_abi::HostRel, bytes: u64);
 request!(DocumentSizes, bm25_pg_document_sizes, external: bool, count: i64, index: *mut sift_abi::HostRel, keys: *mut u8, values: *mut u64, nulls: *mut bool, sizes: *mut u8, columns: *mut u8, output: *mut u8);
 request!(BuildOptions, bm25_pg_build_options, index: *mut sift_abi::HostRel, options: *mut u8);
 request!(PublishDirectory, bm25_pg_publish_directory, count: i64, index: *mut sift_abi::HostRel, segments: *mut u8);
-request!(BuildResult, bm25_pg_build_result, heap_tuples: f64, index_tuples: f64, result: *mut u8);
 request!(RunHome, bm25_pg_run_home, worker: i64, context: *mut sift_abi::HostMemCtx, fileset: *mut u8, home: *mut c_void, shared: *mut u8, budget: u64);
 request!(InitParallel, bm25_pg_init_parallel, concurrent: bool, leader_participates: bool, heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel, leader: *mut u8, layout: *mut c_void, shared: *mut u8, scan: *mut u8, fileset: *mut u8, budget: u64);
 request!(ParallelSize, bm25_pg_parallel_size, heap: *mut sift_abi::HostRel, leader: *mut u8, size: u64, offset: u64);
@@ -122,7 +102,6 @@ request!(InitScan, bm25_pg_init_scan, flags: i64, count: i64, limit: i64, node: 
 request!(InspectScan, bm25_pg_inspect_scan, flag: bool, scan: *mut u8, node: *mut sift_abi::PgNode, context: *mut sift_abi::HostMemCtx, temporary: *mut c_void, index: *mut sift_abi::HostRel, heap: *mut sift_abi::HostRel, slot: *mut sift_abi::HostSlot);
 request!(Rescan, bm25_pg_rescan, scan: *mut u8, state: *mut u8);
 request!(ExplainScan, bm25_pg_explain_scan, verbose: bool, analyze: bool, costs: bool, buffers: bool, kind: i64, count: i64, limit: i64, keys: i64, rows: i64, mode: i64, node: *mut sift_abi::PgNode, scan: *mut u8, state: *mut u8, explain: *mut c_void, info: *mut sift_abi::PgIndexInfo, value: u64);
-request!(FillSlot, bm25_pg_fill_slot, score: f64, max_score: f64, scan: *mut u8, slot: *mut sift_abi::HostSlot);
 request!(ScanExpression, bm25_pg_scan_expression, valid: bool, matched: bool, score: f64, max_score: f64, action: i64, scan: *mut u8, result: *mut u8);
 request!(CountSlot, bm25_pg_count_slot, found: bool, index: i64, count: i64, scan: *mut u8, counts: *mut u8, slot: *mut sift_abi::HostSlot);
 request!(CountTuples, bm25_pg_count_tuples, count: i64, scan: *mut u8);
@@ -141,7 +120,6 @@ request!(PlanClauses, bm25_pg_plan_clauses, capacity: i64, count: i64, root: *mu
 request!(InspectClause, bm25_pg_inspect_clause, valid: bool, flag: bool, index: i64, kind: i64, relation: *mut sift_abi::HostRel, clauses: *mut c_void, document: *mut c_void, query: *mut core::ffi::c_char, expression: *mut sift_abi::PgNode, args: *mut u8, output: *mut u8, oid: u64);
 request!(ScoreReferences, bm25_pg_score_references, count: i64, root: *mut sift_abi::HostPlannerInfo, relation: *mut sift_abi::HostRel, target: *mut sift_abi::PgNode, expressions: *mut c_void, refs: *mut c_void, output: *mut u8, node: *mut sift_abi::PgNode);
 request!(MakeScan, bm25_pg_make_scan, root: *mut sift_abi::HostPlannerInfo, relation: *mut sift_abi::HostRel, target: *mut sift_abi::PgNode, clauses: *mut c_void, expressions: *mut c_void, scan: *mut u8, output: *mut u8);
-request!(SetExpressions, bm25_pg_set_expressions, scan: *mut u8, keys: *mut u8, queries: *mut c_void, weights: *mut u8, filters: *mut c_void, scores: *mut u8);
 request!(CostScan, bm25_pg_cost_scan, total_cost: f64, tuples: f64, rows: f64, operator_cost: f64, root: *mut sift_abi::HostPlannerInfo, relation: *mut sift_abi::HostRel, tuple_cost_bits: u64);
 request!(PublishPath, bm25_pg_publish_path, startup: f64, total: f64, relation: *mut sift_abi::HostRel);
 request!(ProbeBegin, bm25_pg_probe_begin, copy_slot: bool, heap: *mut sift_abi::HostRel, index: *mut sift_abi::HostRel, info: *mut sift_abi::PgIndexInfo, estate: *mut c_void, slot: *mut sift_abi::HostSlot, fetch: *mut c_void, keys: *mut u8);

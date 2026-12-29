@@ -628,16 +628,12 @@ pub(crate) unsafe fn fb_plan_build_rs(
                 scan: any_l.cast(),
                 output: ixs.cast(),
             };
-            check_st(mk.call(&mut eb), &eb);
-            let mut mk2 = requests::SetExpressions {
-                scan: (mk.root).cast(),
-                keys: ds.cast(),
-                queries: qs.cast(),
-                weights: sec.cast(),
-                filters: pln.cast(),
-                scores: cuts.cast(),
-            };
-            check_st(mk2.call(&mut eb), &eb);
+            check_st(mk.call(&mut eb), &mut eb);
+            let mut exprs = ptr::null_mut();
+            for p in [ds.cast(), qs.cast(), sec.cast(), pln.cast(), cuts.cast()] {
+                exprs = crate::pg::server::lappend(exprs, p);
+            }
+            sift_pg_base::sys::pg_set_cscan_custom_exprs(mk.root.cast(), exprs.cast());
             *out_plan = mk.root.cast();
         })
     }

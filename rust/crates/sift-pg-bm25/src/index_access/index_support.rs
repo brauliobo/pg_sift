@@ -565,9 +565,8 @@ pub(crate) unsafe fn build_par_enter_setup_rs(
     unsafe {
         guarded_call(|| {
             let mut eb = SiftErrBuf::zero();
-            let mut c0 = sift_pg_base::req!(requests::BuildInfo; info: info.cast());
-            check_st(c0.call(&mut eb), &eb);
-            let concurrent = c0.concurrent;
+            let concurrent =
+                crate::index_access::host::build::bm25a_build_index_info_concurrent(info.cast());
             let ldr = sift_par_enter(concurrent);
             let mut sz_a = requests::PartitionSize {
                 ..Default::default()
@@ -629,10 +628,8 @@ pub(crate) unsafe fn extract_key_outfn_rs(
             let old = crate::host::pg_mcxt_switch(sc);
             let s = OutputFunctionCall(a.output.cast(), val as usize);
             let _ = crate::host::pg_mcxt_switch(old);
-            let mut sp = sift_pg_base::req!(requests::ChunkSpace; pointer: s.cast());
-            check_st(sp.call(&mut eb), &eb);
             *out_cstr = s;
-            *space_out = sp.size as usize;
+            *space_out = crate::pg::server::GetMemoryChunkSpace(s.cast());
             *scratch_out = sc;
         })
     }

@@ -111,18 +111,17 @@ pub(crate) unsafe fn bm25a_doccursor_next_datum_try(
     ok_out: &mut bool,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = requests::SortGet {
-        ..Default::default()
-    };
-    a.sort = c.cast();
-    a.cursor = true;
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok {
-        *payload_out = a.data.cast();
-        *plen_out = a.length as usize;
-        *ok_out = a.found;
+    // SAFETY: `c` is a live `CDocCursor` whose `sort` field is a live `Tuplesortstate`.
+    unsafe {
+        let sort = (*c.cast::<CDocCursor>()).sort;
+        crate::index_access::host::ranges::bm25a_extract_tsort_bytea_get_try(
+            sort,
+            payload_out,
+            plen_out,
+            ok_out,
+            err,
+        )
     }
-    st
 }
 pub(crate) unsafe fn bm25a_doccursor_meta(
     c: *mut CDocCursor,

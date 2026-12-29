@@ -248,6 +248,7 @@ void * sift_bm25_mcxt_switch(void *cx) { return MemoryContextSwitchTo((MemoryCon
 	extern SiftStatus name args; \
 	SiftStatus name args { SiftStatus status = SIFT_STATUS_OK; R3_TRY_BEGIN();
 #define BM25_RUNTIME_END R3_TRY_END(err, status); return status; }
+#if defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 BM25_RUNTIME_LEAF(sift_host_context_reset, (MemoryContext cx, SiftErrBuf *err)) {
 	MemoryContextReset(cx);
 } BM25_RUNTIME_END
@@ -257,15 +258,9 @@ BM25_RUNTIME_LEAF(sift_host_context_delete, (MemoryContext cx, SiftErrBuf *err))
 BM25_RUNTIME_LEAF(sift_host_chunk_context, (void *ptr, MemoryContext *out, SiftErrBuf *err)) {
 	*out = GetMemoryChunkContext(ptr);
 } BM25_RUNTIME_END
-#if defined(SIFT_TESTING) || defined(SIFT_HOST_SQLITE) || defined(SIFT_HOST_MARIADB)
 BM25_RUNTIME_LEAF(sift_host_context_allocated, (MemoryContext cx, Size *out, SiftErrBuf *err)) {
-#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
-	*out = MemoryContextMemAllocated(cx, true);
-#else
 	*out = 0;
-#endif
 } BM25_RUNTIME_END
-#endif
 BM25_RUNTIME_LEAF(sift_host_chunk_space, (void *ptr, Size *out, SiftErrBuf *err)) {
 #ifdef SIFT_TESTING
 	*out = GetMemoryChunkSpace(ptr);
@@ -277,7 +272,14 @@ BM25_RUNTIME_LEAF(sift_bm25_pg_free, (void *arg_p0, SiftErrBuf *err)) {
 	if (arg_p0 != NULL)
 		pfree(arg_p0);
 } BM25_RUNTIME_END
-#if !defined(SIFT_HOST_SQLITE) && !defined(SIFT_HOST_MARIADB)
+BM25_RUNTIME_LEAF(sift_host_stack_check, (SiftErrBuf *err)) {
+	check_stack_depth();
+} BM25_RUNTIME_END
+BM25_RUNTIME_LEAF(sift_bm25_pg_text, (void **arg_p1, void *arg_p0, int64 *arg_i0, SiftErrBuf *err)) {
+	(*arg_p1) = VARDATA_ANY((const text *) arg_p0);
+	(*arg_i0) = VARSIZE_ANY_EXHDR((const text *) arg_p0);
+} BM25_RUNTIME_END
+#else
 BM25_RUNTIME_LEAF(sift_host_postings_limit, (Size live, Size bytes, Size limit, SiftErrBuf *err)) {
 	ereport(ERROR, (errcode(ERRCODE_INSUFFICIENT_RESOURCES),
 					errmsg("maintenance_work_mem is too low for the sift build postings"),
@@ -285,18 +287,11 @@ BM25_RUNTIME_LEAF(sift_host_postings_limit, (Size live, Size bytes, Size limit, 
 					errhint("Raise maintenance_work_mem.")));
 } BM25_RUNTIME_END
 #endif
-BM25_RUNTIME_LEAF(sift_host_stack_check, (SiftErrBuf *err)) {
-	check_stack_depth();
-} BM25_RUNTIME_END
 BM25_RUNTIME_LEAF(sift_host_memory_sample, (SiftErrBuf *err)) {
 #ifdef SIFT_TESTING
 	extern void mem_sample(void);
 	mem_sample();
 #endif
-} BM25_RUNTIME_END
-BM25_RUNTIME_LEAF(sift_bm25_pg_text, (void **arg_p1, void *arg_p0, int64 *arg_i0, SiftErrBuf *err)) {
-	(*arg_p1) = VARDATA_ANY((const text *) arg_p0);
-	(*arg_i0) = VARSIZE_ANY_EXHDR((const text *) arg_p0);
 } BM25_RUNTIME_END
 BM25_RUNTIME_LEAF(sift_bm25_pg_float, (double arg_f0, void *arg_p0, SiftErrBuf *err)) {
 	float_to_shortest_decimal_buf((float4) arg_f0, (char *) arg_p0);

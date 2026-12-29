@@ -9,6 +9,23 @@ use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 unsafe extern "C" {
     fn tuplesort_rescan(state: *mut sift_abi::handles::Tuplesortstate);
+    fn tuplesort_putdatum(state: *mut sift_abi::handles::Tuplesortstate, val: usize, is_null: bool);
+    fn tuplesort_getdatum(
+        state: *mut sift_abi::handles::Tuplesortstate,
+        forward: bool,
+        copy: bool,
+        val: *mut usize,
+        is_null: *mut bool,
+        abbrev: *mut usize,
+    ) -> bool;
+    fn table_relation_fetch_toast_slice(
+        toastrel: *mut HostRel,
+        valueid: u32,
+        attrsize: c_int,
+        sliceoffset: c_int,
+        slicelength: c_int,
+        result: *mut u8,
+    );
 }
 pub(crate) unsafe fn bm25a_extract_inspect_datum(val: u64, out: *mut Bm25aVarlenaInfo) {
     let a = requests::InspectDatum {
@@ -26,19 +43,11 @@ pub(crate) unsafe fn bm25a_extract_toast_slice_try(
     slice_buf: *mut c_void,
     dst: *mut u8,
 ) -> Result<(), SiftError> {
-    unsafe {
-        requests::ToastSlice {
-            size: i64::from(total_len),
-            offset: i64::from(off),
-            length: i64::from(take),
-            value_id: u64::from(valueid),
-            relation: rel.cast(),
-            buffer: slice_buf.cast(),
-            output: dst.cast(),
-        }
-        .invoke()
-    }?;
-    Ok(())
+    // SAFETY: Caller supplies valid toast relation, scratch varlena `slice_buf`, and `dst` of `take` bytes.
+    guarded_call(|| unsafe {
+        table_relation_fetch_toast_slice(rel, valueid, total_len, off, take, slice_buf.cast());
+        core::ptr::copy_nonoverlapping(slice_buf.cast::<u8>().add(4), dst, take as usize);
+    })
 }
 pub(crate) unsafe fn bm25a_extract_buffile_create_try(
     out_f: &mut *mut sift_abi::HostBufFile,
@@ -80,12 +89,17 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_put_try(
     len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = requests::SortPut {
-        length: len as u64,
-        sort: sort.cast(),
-        data: raw.cast_mut().cast(),
-    };
-    unsafe { a.call(err) }
+    // SAFETY: Packs `raw[..len]` into a temporary `bytea` and feeds `tuplesort_putdatum` inside `guarded_status`.
+    unsafe {
+        crate::index_access::guarded_status(err, || {
+            let total = 4 + len;
+            let b = crate::pg::server::MemoryContextAlloc(crate::pg::mcxt_current(), total);
+            b.cast::<u32>().write((total as u32) << 2);
+            core::ptr::copy_nonoverlapping(raw, b.add(4), len);
+            tuplesort_putdatum(sort, b as usize, false);
+            crate::pg::externs::pfree(b);
+        })
+    }
 }
 pub(crate) unsafe fn bm25a_extract_tsort_bytea_perform_try(
     sort: *mut sift_abi::handles::Tuplesortstate,
@@ -109,16 +123,27 @@ pub(crate) unsafe fn bm25a_extract_tsort_bytea_get_try(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let mut a = sift_pg_base::req!(requests::SortGet; sort: sort.cast());
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok {
-        unsafe {
-            *ptr_out = a.data.cast();
-            *len_out = a.length as usize;
-            *ok_out = a.found;
-        }
+    // SAFETY: `sort` is a live `Tuplesortstate`; `tuplesort_getdatum` runs inside `guarded_status`.
+    unsafe {
+        crate::index_access::guarded_status(err, || {
+            let mut v = 0usize;
+            let mut isn = false;
+            let found = tuplesort_getdatum(
+                sort,
+                true,
+                false,
+                &raw mut v,
+                &raw mut isn,
+                core::ptr::null_mut(),
+            );
+            *ok_out = found;
+            if found {
+                let (p, n) = crate::index_access::host::system::varlena_slice(v as *const u8);
+                *ptr_out = p;
+                *len_out = n;
+            }
+        })
     }
-    st
 }
 pub(crate) use crate::planner_maintenance::pg_syms::tuplesort_end as bm25a_extract_tsort_end;
 pub(crate) unsafe fn bm25a_ranges_info(shared: *const c_void, out: *mut Bm25aRangesInfo) {

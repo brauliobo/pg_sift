@@ -131,9 +131,6 @@ static void rwait(SiftBuildShared *sh, int kind, int arg) {
 	ConditionVariableCancelSleep();
 }
 
-BM25_REQUEST_BEGIN(bm25_pg_create_context, Bm25PgCreateContext)
-		a->context = a->tracked ? sift_mem_allocset_create(a->parent, a->name) : AllocSetContextCreateInternal(a->parent, a->name, ALLOCSET_SMALL_SIZES);
-BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_report_error, Bm25PgReportError)
 		static const int cs[] = {ERRCODE_INTERNAL_ERROR,		  ERRCODE_FEATURE_NOT_SUPPORTED,
 								 ERRCODE_INVALID_PARAMETER_VALUE, ERRCODE_PROGRAM_LIMIT_EXCEEDED,
@@ -201,9 +198,6 @@ BM25_REQUEST_BEGIN(bm25_pg_visit_phase, Bm25PgVisitPhase)
 		if (a->phase == 5)
 		TEST_PHASE_GATE(SIFT_TEST_PHASE_BM25_ATTR_SOURCE);
 BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_relation_name, Bm25PgRelationName)
-		a->name = (void *) RelationGetRelationName((Relation) a->relation);
-BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_index_info, Bm25PgIndexInfo)
 		Relation r = a->relation;
 		const SiftOptions *opt = (r->rd_index && r->rd_rel->relam) ? sift_index_options(r) : NULL;
@@ -227,50 +221,6 @@ BM25_REQUEST_BEGIN(bm25_pg_index_info, Bm25PgIndexInfo)
 										   opt ? (float4) opt->k1 : 0,
 										   opt ? (float4) opt->b : 0}
 						: (Bm25aIndexInfo){.relid = RelationGetRelid(r), .relkind = (uint8) r->rd_rel->relkind};
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_text_data, Bm25PgTextData)
-		*a = (Bm25PgTextData){.text = a->text, .data = VARDATA_ANY((text *) a->text), .length = VARSIZE_ANY_EXHDR((text *) a->text)};
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_text_datum, Bm25PgTextDatum)
-		a->text = DatumGetTextPP((Datum) a->datum);
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_make_text, Bm25PgMakeText)
-		text *t = a->data ? cstring_to_text_with_len(a->data, (int) a->length) : palloc(VARHDRSZ + (Size) a->length);
-		if (!a->data)
-			SET_VARSIZE(t, VARHDRSZ + (Size) a->length);
-		a->text = t;
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_begin_scan, Bm25PgBeginScan)
-		IndexScanDesc sc = RelationGetIndexScan(a->index, (int) a->keys, (int) a->order_bys);
-		sc->opaque = a->opaque;
-		a->scan = sc;
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_scan_opaque, Bm25PgScanOpaque)
-		a->opaque = ((IndexScanDesc) a->scan)->opaque;
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_copy_keys, Bm25PgCopyKeys)
-		if (a->keys != NULL && ((IndexScanDesc) a->scan)->numberOfKeys > 0)
-		memcpy(((IndexScanDesc) a->scan)->keyData, a->keys, ((IndexScanDesc) a->scan)->numberOfKeys * sizeof(ScanKeyData));
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_scan_info, Bm25PgScanInfo)
-		*a = (Bm25PgScanInfo){.scan = a->scan, .index = ((IndexScanDesc) a->scan)->indexRelation, .heap = ((IndexScanDesc) a->scan)->heapRelation, .keys = ((IndexScanDesc) a->scan)->keyData, .count = ((IndexScanDesc) a->scan)->numberOfKeys};
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_scan_key, Bm25PgScanKey)
-		*(Bm25aScanKey *) a->key =
-			(Bm25aScanKey){((const ScanKeyData *) a->keys)[a->position].sk_attno,
-						   ((const ScanKeyData *) a->keys)[a->position].sk_strategy,
-						   (((const ScanKeyData *) a->keys)[a->position].sk_flags & SK_ISNULL) != 0,
-						   ((const ScanKeyData *) a->keys)[a->position].sk_argument};
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_set_tid, Bm25PgSetTid)
-		ItemPointerSet(&((IndexScanDesc) a->scan)->xs_heaptid, (BlockNumber) a->block, (OffsetNumber) a->offset);
-		((IndexScanDesc) a->scan)->xs_recheck = false;
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_add_tuples, Bm25PgAddTuples)
-		ItemPointerData tids[MaxHeapTuplesPerPage];
-		for (int i = 0; i < (int) a->count; i++)
-			ItemPointerSet(&tids[i], (BlockNumber) a->block, ((const uint16 *) a->offsets)[i]);
-		tbm_add_tuples(a->bitmap, tids, (int) a->count, a->recheck);
 BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_count_scan, Bm25PgCountScan)
 		pgstat_count_index_scan(((IndexScanDesc) a->scan)->indexRelation);
@@ -570,10 +520,6 @@ BM25_REQUEST_BEGIN(bm25_pg_inspect_datum, Bm25PgInspectDatum)
 		else
 			o->data_ptr = (const uint8 *) VARDATA_ANY(t);
 BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_toast_slice, Bm25PgToastSlice)
-		table_relation_fetch_toast_slice(a->relation, (Oid) a->value_id, (int) a->size, (int) a->offset, (int) a->length, a->buffer);
-		memcpy(a->output, VARDATA((struct varlena *) a->buffer), (int) a->length);
-BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_output_kind, Bm25PgOutputKind)
 		Oid fn = ((const SiftDocKeys *) a->keys)->out[a->column].fn_oid;
 		a->kind = (!OidIsValid(fn) || fn == F_TEXTOUT || fn == F_VARCHAROUT) ? 0 : fn == F_JSONB_OUT ? 1 : fn == F_TSVECTOROUT ? 2 : 3;
@@ -583,34 +529,10 @@ BM25_REQUEST_BEGIN(bm25_pg_numeric_text, Bm25PgNumericText)
 		a->text = DatumGetCString(DirectFunctionCall1(numeric_out, NumericGetDatum(num)));
 		pfree(num);
 BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_chunk_space, Bm25PgChunkSpace)
-		a->size = GetMemoryChunkSpace(a->pointer);
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_sort_put, Bm25PgSortPut)
-		bytea *b = palloc(VARHDRSZ + (Size) a->length);
-		SET_VARSIZE(b, VARHDRSZ + (Size) a->length);
-		memcpy(VARDATA(b), a->data, (Size) a->length);
-		tuplesort_putdatum(a->sort, PointerGetDatum(b), false);
-		pfree(b);
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_sort_get, Bm25PgSortGet)
-		Datum v;
-		bool isn;
-		a->found = tuplesort_getdatum(a->cursor ? ((DocCursor *) a->sort)->sort : a->sort, true, false, &v, &isn, NULL);
-		if (a->found)
-			*a = (Bm25PgSortGet){.sort = a->sort, .data = VARDATA_ANY(DatumGetPointer(v)), .length = VARSIZE_ANY_EXHDR(DatumGetPointer(v)), .found = true};
-BM25_REQUEST_END
 
 BM25_REQUEST_BEGIN(bm25_pg_check_heap, Bm25PgCheckHeap)
 		if (((Relation) a->heap)->rd_tableam != GetHeapamTableAmRoutine() && !sift_tbl_is_table(a->heap))
 		ereport(ERROR, (errcode(ERRCODE_FEATURE_NOT_SUPPORTED), errmsg("sift indexes require a heap or sift_table table"), errhint("Index a heap table, or copy the rows into one with CREATE TABLE ... AS SELECT.")));
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_heap_tuples, Bm25PgHeapTuples)
-		a->tuples = ((Relation) a->heap)->rd_rel->reltuples;
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_build_info, Bm25PgBuildInfo)
-		a->workers = ((IndexInfo *) a->info)->ii_ParallelWorkers;
-		a->concurrent = ((IndexInfo *) a->info)->ii_Concurrent;
 BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_build_progress, Bm25PgBuildProgress)
 		#ifdef SIFT_TESTING
@@ -626,12 +548,6 @@ BM25_REQUEST_BEGIN(bm25_pg_build_progress, Bm25PgBuildProgress)
 BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_build_notice, Bm25PgBuildNotice)
 		ereport(NOTICE, (errmsg("%s", (const char *) a->message)));
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_key_space, Bm25PgKeySpace)
-		a->bytes = 12 * BLCKSZ;
-		for (int i = 0; i < IndexRelationGetNumberOfKeyAttributes((Relation) a->index); i++)
-			if (getBaseType(TupleDescAttr(RelationGetDescr((Relation) a->index), i)->atttypid) == JSONBOID)
-				a->bytes = 256 * 1024;
 BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_document_sizes, Bm25PgDocumentSizes)
 		Relation idx = a->index;
@@ -665,9 +581,6 @@ BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_publish_directory, Bm25PgPublishDirectory)
 		sift_progress_build_phase("publish", 0);
 		sift_dir_update(a->index, &(SiftDirChange) {.fn = publish_dir_cb, .arg = a, .nadd = (int) a->count, .extra = InvalidBuffer});
-BM25_REQUEST_END
-BM25_REQUEST_BEGIN(bm25_pg_build_result, Bm25PgBuildResult)
-		*(IndexBuildResult *) (a->result = palloc0(sizeof(IndexBuildResult))) = (IndexBuildResult) {.heap_tuples = a->heap_tuples, .index_tuples = a->index_tuples};
 BM25_REQUEST_END
 BM25_REQUEST_BEGIN(bm25_pg_run_home, Bm25PgRunHome)
 		RunHome *h = MemoryContextAllocZero(a->context, sizeof(RunHome));

@@ -83,14 +83,20 @@ pub(crate) unsafe fn host_try_out<T>(
         st
     }
 }
+#[cfg(not(feature = "host-pg"))]
 sift_pg_base::pg_leaf!(ContextReset, sift_host_context_reset, call(err: *mut SiftErrBuf) -> SiftStatus, in cx: *mut HostMemCtx);
+#[cfg(not(feature = "host-pg"))]
 sift_pg_base::pg_leaf!(ContextDelete, sift_host_context_delete, call(err: *mut SiftErrBuf) -> SiftStatus, in cx: *mut HostMemCtx);
+#[cfg(not(feature = "host-pg"))]
 sift_pg_base::pg_leaf!(ChunkContext, sift_host_chunk_context, call(err: *mut SiftErrBuf) -> SiftStatus, in ptr: *mut c_void, out context: *mut HostMemCtx);
-#[cfg(feature = "testing")]
+#[cfg(all(feature = "testing", not(feature = "host-pg")))]
 sift_pg_base::pg_leaf!(ContextAllocated, sift_host_context_allocated, call(err: *mut SiftErrBuf) -> SiftStatus, in cx: *mut HostMemCtx, out bytes: usize);
+#[cfg(not(feature = "host-pg"))]
 sift_pg_base::pg_leaf!(ChunkSpace, sift_host_chunk_space, call(err: *mut SiftErrBuf) -> SiftStatus, in ptr: *mut c_void, out bytes: usize);
+#[cfg(not(feature = "host-pg"))]
 sift_pg_base::pg_leaf!(Bm25Free, sift_bm25_pg_free, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void);
 sift_pg_base::pg_leaf!(Bm25Budget, sift_bm25_pg_budget, call(err: *mut SiftErrBuf) -> SiftStatus, in u0: u64, in p0: *mut HostMemCtx, in u2: u64, in u1: u64);
+#[cfg(not(feature = "host-pg"))]
 sift_pg_base::pg_leaf!(
     StackCheck,
     sift_host_stack_check,
@@ -101,6 +107,7 @@ sift_pg_base::pg_leaf!(
     sift_host_memory_sample,
     call(err: *mut SiftErrBuf) -> SiftStatus,
 );
+#[cfg(not(feature = "host-pg"))]
 sift_pg_base::pg_leaf!(Bm25Text, sift_bm25_pg_text, call(err: *mut SiftErrBuf) -> SiftStatus, out p1: *mut core::ffi::c_char, in p0: *mut c_void, out i0: i64);
 sift_pg_base::pg_leaf!(Bm25Float, sift_bm25_pg_float, call(err: *mut SiftErrBuf) -> SiftStatus, in f0: f64, in p0: *mut core::ffi::c_char);
 sift_pg_base::pg_leaf!(Bm25Regex, sift_bm25_pg_regex, call(err: *mut SiftErrBuf) -> SiftStatus, in i0: i64, out i1: i64, in p0: *mut c_void, out p1: *mut c_void, out i2: i64, out b1: bool, in p2: *mut core::ffi::c_char, in u0: u64, out b0: bool, out i3: i64);
@@ -157,55 +164,104 @@ sift_pg_base::pg_extern! {
 }
 #[inline]
 pub(crate) unsafe fn pg_mcxt_reset(cx: *mut HostMemCtx) {
+    #[cfg(feature = "host-pg")]
+    // SAFETY: `cx` is a live `MemoryContext` or null.
+    unsafe {
+        sift_pg_base::pg::mcxt::mcxt_reset(cx)
+    };
+    #[cfg(not(feature = "host-pg"))]
     let _ = unsafe { ContextReset { cx }.run() };
 }
 #[inline]
 pub(crate) unsafe fn pg_mcxt_delete(cx: *mut HostMemCtx) {
+    #[cfg(feature = "host-pg")]
+    // SAFETY: `cx` is a live `MemoryContext` or null.
+    unsafe {
+        sift_pg_base::pg::mcxt::mcxt_delete(cx)
+    };
+    #[cfg(not(feature = "host-pg"))]
     let _ = unsafe { ContextDelete { cx }.run() };
 }
 #[inline]
 pub(crate) unsafe fn pg_chunk_mcxt(ptr: *mut u8) -> *mut HostMemCtx {
+    #[cfg(feature = "host-pg")]
+    // SAFETY: `ptr` is a palloc'd chunk.
+    unsafe {
+        sift_pg_base::pg::externs::sift_r3_host_mcxt_chunk_ctx(ptr)
+    }
+    #[cfg(not(feature = "host-pg"))]
     unsafe {
         ChunkContext {
             ptr: ptr.cast(),
             ..Default::default()
         }
         .run()
+        .context
     }
-    .context
 }
 #[cfg(feature = "testing")]
 #[inline]
 pub(crate) unsafe fn pg_mcxt_allocated(cx: *mut HostMemCtx) -> usize {
+    #[cfg(feature = "host-pg")]
+    // SAFETY: `cx` is a live `MemoryContext` or null.
+    unsafe {
+        sift_pg_base::pg::mcxt::mcxt_allocated(cx, true)
+    }
+    #[cfg(not(feature = "host-pg"))]
     unsafe {
         ContextAllocated {
             cx,
             ..Default::default()
         }
         .run()
+        .bytes
     }
-    .bytes
 }
 #[inline]
 pub(crate) unsafe fn pg_mem_chunk_space(ptr: *mut u8) -> usize {
+    #[cfg(all(feature = "host-pg", feature = "testing"))]
+    // SAFETY: `ptr` is a palloc'd chunk.
+    unsafe {
+        sift_pg_base::pg::server::GetMemoryChunkSpace(ptr.cast())
+    }
+    #[cfg(all(feature = "host-pg", not(feature = "testing")))]
+    {
+        let _ = ptr;
+        0
+    }
+    #[cfg(not(feature = "host-pg"))]
     unsafe {
         ChunkSpace {
             ptr: ptr.cast(),
             ..Default::default()
         }
         .run()
+        .bytes
     }
-    .bytes
 }
 #[inline]
 pub(crate) unsafe fn pg_pfree<T>(ptr: *mut T) {
     if !ptr.is_null() {
+        #[cfg(feature = "host-pg")]
+        // SAFETY: `ptr` is a non-null palloc'd pointer.
+        unsafe {
+            sift_pg_base::pg::externs::pfree(ptr.cast())
+        };
+        #[cfg(not(feature = "host-pg"))]
         let _ = unsafe { crate::dispatch::Bm25Free { p0: ptr.cast() }.run() };
     }
 }
 #[inline]
 pub(crate) unsafe fn pg_check_stack(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::dispatch::StackCheck {}.call(err) }
+    #[cfg(feature = "host-pg")]
+    // SAFETY: Runs `check_stack_depth()` inside a single PG_TRY frame.
+    unsafe {
+        crate::index_access::guarded_status(err, || sift_pg_base::pg::externs::check_stack_depth())
+    }
+    #[cfg(not(feature = "host-pg"))]
+    unsafe {
+        crate::dispatch::StackCheck {}.call(err)
+    }
 }
 #[inline]
 pub(crate) fn pg_mem_sample() {
@@ -218,10 +274,20 @@ pub(crate) unsafe fn pos_text_slice(
     ptr_out: *mut *const c_char,
     len_out: *mut c_int,
 ) {
-    let c = unsafe { pg_leaf!(crate::dispatch::Bm25Text; p0: doc.cast_mut()).run() };
+    #[cfg(feature = "host-pg")]
+    // SAFETY: `doc` is a live unpacked `text *`; `ptr_out` and `len_out` are valid out-pointers.
     unsafe {
-        *ptr_out = c.p1.cast();
-        *len_out = c.i0 as i32;
+        let (p, n) = crate::index_access::host::system::varlena_slice(doc.cast());
+        *ptr_out = p.cast();
+        *len_out = n as c_int;
+    }
+    #[cfg(not(feature = "host-pg"))]
+    {
+        let c = unsafe { pg_leaf!(crate::dispatch::Bm25Text; p0: doc.cast_mut()).run() };
+        unsafe {
+            *ptr_out = c.p1.cast();
+            *len_out = c.i0 as i32;
+        }
     }
 }
 #[inline]

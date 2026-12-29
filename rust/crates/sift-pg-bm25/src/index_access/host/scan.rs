@@ -11,6 +11,7 @@ pub(crate) struct CScanPg {
     _private: [u8; 0],
 }
 unsafe extern "C" {
+    fn bm25a_csc_fill_slot(h: *mut CScanPg, sc: f32, max_sc: f32) -> *mut sift_abi::HostSlot;
     pub(crate) fn bm25a_cscan_exec_leaf_try(
         node: *mut sift_abi::PgNode,
         indexoid: u32,
@@ -63,9 +64,10 @@ pub(crate) unsafe fn bm25a_cscan_fill_slot_try(
     score: f32,
     max_score: f32,
 ) -> Result<*mut c_void, SiftError> {
-    let request = sift_pg_base::req!(requests::FillSlot; score: f64::from(score), max_score: f64::from(max_score), scan: pg_handles.cast());
-    let a = unsafe { request.invoke() }?;
-    Ok(a.slot.cast())
+    // SAFETY: `pg_handles` is the head of a live `CScanPg`; `bm25a_csc_fill_slot` runs inside `guarded_call`.
+    crate::index_access::guarded_call(|| unsafe {
+        bm25a_csc_fill_slot(pg_handles.cast(), score, max_score).cast()
+    })
 }
 pub(crate) unsafe fn bm25a_cscan_count_slot_try(
     pg_handles: *mut crate::index_access::scan_exec::CScanHead,

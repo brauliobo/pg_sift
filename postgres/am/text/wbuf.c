@@ -114,7 +114,6 @@ static bool stamp_failure_tramp(SiftMetaPageData *meta, void *arg) {
 static void warn_failure_msg(const char *kind, const char *name, Relation index, ErrorData *err) {
 	ereport(WARNING, (errcode(err->sqlerrcode), errmsg("%s index \"%s\": maintenance failed: %s", kind, name, err->message), errdetail("It is retried later, after a growing delay."), index ? errhint("Inspect SELECT * FROM sift.health(%s); or retry with SELECT sift.merge(%s);", quote_literal_cstr(sift_index_ident(index)), quote_literal_cstr(sift_index_ident(index))) : 0));
 }
-static bool semi_bad_walker(Node *n, void *c) { return n && (IsA(n, SubLink) || IsA(n, SubPlan) || IsA(n, Param) || expression_tree_walker(n, semi_bad_walker, c)); }
 #define BM25_TRY(name, args) \
  extern SiftStatus name args; \
  SiftStatus name args { SiftStatus status; SIFT_HOST_TRY(err, status)
@@ -315,7 +314,6 @@ BM25_TRY(bm25_pg_lane_delete, (Relation index, const SiftSegEntry *entry, void *
 							 bm25_wbuf_flag_doc_cb, state, (IndexBulkDeleteCallback) callback, arg, stats);
 }
 BM25_END BM25_LEAF(bool, bm25_pg_bool_arg, (FunctionCallInfo fcinfo)) { return DatumGetBool(fcinfo->args[0].value); }
-BM25_TRY(bm25_pg_filter_page, (void *filter, void *arg, void *data, int64 count, bool *result, SiftErrBuf *err)) { *result = ((SiftWbufPageFilter) filter) (arg, data, (int) count); } BM25_END
 typedef struct {
 	void *options;
 	bool narrow;
@@ -335,19 +333,6 @@ BM25_LEAF(WbufLimit, bm25_pg_wbuf_limit, (Relation index)) {
 	Relation idx = index;
 	return (WbufLimit){.limit = sift_index_options(idx)->write_buffer_limit, .unique = idx->rd_index->indisunique};
 }
-BM25_TRY(bm25_pg_wbuf_cache, (Relation index, uint64 size, void **result, SiftErrBuf *err)) {
-	Relation idx = index;
-		if (sift_pg_relation_cache(idx) == NULL)
-			sift_pg_set_relation_cache(idx, MemoryContextAllocZero(idx->rd_indexcxt, (Size) size));
-		*result = sift_pg_relation_cache(idx);
-} BM25_END
-typedef struct {
-	void *page;
-	void *data;
-	uint64 used;
-} BufferPage;
-BM25_LEAF(BufferPage, bm25_pg_buffer_page, (int64 buffer)) { return (BufferPage) {.page = BufferGetPage((Buffer) buffer), .data = SiftPageGetData(BufferGetPage((Buffer) buffer)), .used = SiftPageGetUsed(BufferGetPage((Buffer) buffer))}; }
-BM25_LEAF(void, bm25_pg_set_used, (Page page, uint64 used)) { SiftPageSetUsed(page, (Size) used); }
 typedef struct {
 	void *edit;
 	void *page;
@@ -360,11 +345,6 @@ BM25_TRY(bm25_pg_edit_page, (uint64 format, int64 buffer, EditPage *result, Sift
 		sift_page_edit_extra(&pg_b_ed, SIFT_PAGE_DATA_OFFSET + sizeof(SiftWbufWideHeaderData), sizeof(SiftWbufFieldHeaderData) - sizeof(SiftWbufWideHeaderData));
 	*result = (EditPage) {.edit = &pg_b_ed, .page = pg_b_ed.page, .data = SiftPageGetData(pg_b_ed.page), .used = SiftPageGetUsed(pg_b_ed.page)};
 } BM25_END
-typedef struct {
-	void *data;
-	uint64 used;
-} PageView;
-BM25_LEAF(PageView, bm25_pg_page_view, (Page page)) { return (PageView) {.data = SiftPageGetData(page), .used = SiftPageGetUsed(page)}; }
 typedef struct {
 	void *cache;
 	void *context;
@@ -390,7 +370,6 @@ BM25_LEAF(InsertInfo, bm25_pg_insert_info, (Relation index, IndexInfo *info)) {
 						.speculating = pg_b_speculating > 0};
 }
 BM25_LEAF(void, bm25_pg_set_insert_cache, (IndexInfo *info, void *cache)) { info->ii_AmCache = cache; }
-BM25_LEAF(void, bm25_pg_set_index_cache, (Relation index, void *cache)) { sift_pg_set_relation_cache(index, cache); }
 BM25_TRY(bm25_pg_heap_committed, (Relation relation, ItemPointer tid, bool *result, SiftErrBuf *err)) {
 	Relation heap = relation;
 	if (heap->rd_rel->relam != HEAP_TABLE_AM_OID)
@@ -440,7 +419,6 @@ BM25_TRY(bm25_pg_record_failure, (Relation index, ErrorData *error, SiftErrBuf *
 	if (((const ErrorData *) error)->sqlerrcode != ERRCODE_CONFIGURATION_LIMIT_EXCEEDED)
 		sift_maint_schedule_f1_retry(index, fn.next_retry);
 } BM25_END
-BM25_TRY(bm25_pg_warn_index, (Relation index, ErrorData *error, SiftErrBuf *err)) { warn_failure_msg("sift", RelationGetRelationName(index), index, error); } BM25_END
 BM25_TRY(bm25_pg_warn_failure, (const char *kind, const char *name, Relation index, ErrorData *error, bool damaged, SiftErrBuf *err)) {
 	if (damaged)
 		ereport(WARNING, (errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), errmsg("%s index \"%s\" is quarantined; maintenance stopped", (const char *) kind, (const char *) name), index ? errhint("Queries and maintenance run without it. Rebuild online: REINDEX INDEX CONCURRENTLY %s;", sift_index_ident(index)) : 0));
@@ -452,15 +430,6 @@ BM25_TRY(bm25_pg_run_subxact, (Relation index, SiftWriteTarget *writer, void *ca
 	*result = sift_run_in_subxact(run_step_tramp, step, NULL, NULL, SIFT_SUBXACT_CATCH_CANCEL);
 }
 BM25_END
-typedef struct {
-	int64 workers;
-	bool restricted;
-} WorkerLimits;
-BM25_LEAF(WorkerLimits, bm25_pg_worker_limits, (void)) { return (WorkerLimits) {.workers = max_parallel_maintenance_workers, .restricted = sift_in_vacuum() || sift_xid_unassignable()}; }
-BM25_LEAF(int64, bm25_pg_range_bytes, (void)) { return TEST_KNOB(sift_test_range_bytes, 0); }
-#ifdef SIFT_TESTING
-BM25_TRY(bm25_pg_watch_memory, (MemoryContext context, SiftErrBuf *err)) { mem_watch(context); } BM25_END
-#endif
 BM25_TRY(bm25_pg_inner_tracker, (MemoryContext context, uint64 budget, void **result, SiftErrBuf *err)) {
 	sift_mem_init_sub(&pg_b_mt_inner, "bm25_merge", context, false, (Size) budget);
 #ifdef SIFT_TESTING
@@ -616,17 +585,6 @@ BM25_TRY(bm25_pg_open_claim, (FunctionCallInfo fcinfo, OpenClaim *result, SiftEr
 	*result = (OpenClaim){.index = index_open(sift_rel_must_exist(PG_GETARG_OID(0)), RowExclusiveLock),
 						  .generation = (uint64) PG_GETARG_INT64(1)};
 }
-BM25_END BM25_LEAF(Size, bm25_pg_list_len, (List *list)) { return list_length(list); }
-BM25_LEAF(void *, bm25_pg_list_nth, (List *list, Size pos)) { return list_nth(list, (int) pos); }
-BM25_LEAF(int32, bm25_pg_list_nth_int, (List *list, Size pos)) { return list_nth_int(list, (int) pos); }
-BM25_LEAF(Oid, bm25_pg_list_nth_oid, (List *list, Size pos)) { return list_nth_oid(list, (int) pos); }
-BM25_LEAF(void, bm25_pg_list_set_nth, (List *list, Size pos, void *value)) { lfirst(list_nth_cell(list, (int) pos)) = value; }
-BM25_LEAF(void, bm25_pg_list_set_nth_int, (List *list, Size pos, int32 value)) { lfirst_int(list_nth_cell(list, (int) pos)) = (int) value; }
-BM25_TRY(bm25_pg_make_set, (void *data, int64 count, void **result, SiftErrBuf *err)) {
-	*result = makeConst(BYTEAOID, -1, InvalidOid, -1,
-						count ? PointerGetDatum(bm25_make_bytea(data, (Size) count * sizeof(int64))) : (Datum) 0,
-						count == 0, false);
-}
 BM25_END
 typedef struct {
 	Oid am;
@@ -646,58 +604,6 @@ BM25_TRY(bm25_pg_catalog, (Catalog * result, SiftErrBuf *err)) {
 						.max_score_func = cat->max_score_func};
 }
 BM25_END
-typedef struct {
-	int32 filter_pushdown;
-	int32 work_mem;
-	int32 max_parallel_workers_per_gather;
-	double cpu_operator_cost;
-	double cpu_tuple_cost;
-	double random_page_cost;
-	double seq_page_cost;
-	double parallel_setup_cost;
-	bool enable_scan;
-	bool parallel_scan;
-	bool rls_scores;
-	bool enable_bitmapscan;
-} Settings;
-BM25_LEAF(Settings, bm25_pg_settings, (void) ) {
-	return (Settings){.filter_pushdown = sift_filter_pushdown,
-					  .work_mem = work_mem,
-					  .max_parallel_workers_per_gather = max_parallel_workers_per_gather,
-					  .cpu_operator_cost = cpu_operator_cost,
-					  .cpu_tuple_cost = cpu_tuple_cost,
-					  .random_page_cost = random_page_cost,
-					  .seq_page_cost = seq_page_cost,
-					  .parallel_setup_cost = parallel_setup_cost,
-					  .enable_scan = sift_enable_scan,
-					  .parallel_scan = sift_parallel_scan,
-					  .rls_scores = sift_rls_scores,
-					  .enable_bitmapscan = enable_bitmapscan};
-}
-BM25_TRY(bm25_pg_semi_bad, (Node *node, bool *result, SiftErrBuf *err)) { *result = contain_volatile_functions(node) || semi_bad_walker(node, NULL); } BM25_END
-typedef struct {
-	void *restricts;
-	void *indexes;
-	void *joins;
-	void *eclasses;
-	void *parents;
-	void *lateral;
-	void *relids;
-	int64 kind;
-	uint64 relid;
-} RelInfo;
-BM25_LEAF(RelInfo, bm25_pg_rel_info, (RelOptInfo * rel)) {
-	RelOptInfo *r = rel;
-	return (RelInfo){.restricts = r->baserestrictinfo,
-					 .indexes = r->indexlist,
-					 .joins = r->joininfo,
-					 .eclasses = r->eclass_indexes,
-					 .parents = r->top_parent_relids,
-					 .lateral = r->lateral_relids,
-					 .relids = r->relids,
-					 .kind = r->reloptkind,
-					 .relid = r->relid};
-}
 static void stage_flush_all(void) { bm25_flush_stages(); }
 static bool plan_on_conflict(const Plan *p) { return p != NULL && IsA(p, ModifyTable) && ((const ModifyTable *) p)->onConflictAction != ONCONFLICT_NONE; }
 static bool stmt_speculates(const PlannedStmt *ps) {
