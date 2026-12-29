@@ -12,8 +12,9 @@ use crate::f2::storage::tier::policy::{
     CSiftTierPolicy, CSiftTierPolicyRow, CSiftTtlPolicy, CTierPgOp, ERRCODE_LOCK_NOT_AVAIL,
     ERRCODE_NOT_NULL, ERRCODE_PREREQ_STATE, ERRCODE_SYSTEM_ERROR, PG_ERROR, POLICY_DATETIME_RANGE,
     POLICY_INSUFFICIENT_PRIVILEGE, POLICY_INVALID_PARAMETER, POLICY_UNSUPPORTED,
-    WRONG_OBJECT_SQLSTATE, pg_ereport, policy_row_by_relid, sift_tier_backend, sift_tier_cache,
-    sift_tier_time_slot, tier_op, tier_policy_by_id_impl, tier_raise_err, tier_refs_impl,
+    WRONG_OBJECT_SQLSTATE, pg_ereport, pg_info, pg_info_rel, policy_row_by_relid,
+    sift_tier_backend, sift_tier_cache, sift_tier_time_slot, tier_op, tier_policy_by_id_impl,
+    tier_raise_err, tier_refs_impl,
 };
 use crate::f2::storage::tier::prefetch::CTierVia;
 use crate::f2::storage::tier::remote::sift_tier_remote_close;
@@ -57,74 +58,58 @@ impl Drop for TierRelCloseGuard {
     }
 }
 pub(crate) fn rel_name(rel: *mut sift_abi::HostRel) -> String {
-    unsafe {
-        let mut info = CTierPgOp {
-            rel,
-            ..Default::default()
-        };
-        crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut info);
-        if info.s0.is_null() {
-            String::new()
-        } else {
-            CStr::from_ptr(info.s0).to_string_lossy().into_owned()
-        }
+    let info = pg_info_rel(1, rel);
+    if info.s0.is_null() {
+        String::new()
+    } else {
+        unsafe { CStr::from_ptr(info.s0) }
+            .to_string_lossy()
+            .into_owned()
     }
 }
 fn open_f2_rel(relid: u32, any_of: u64, fn_name: &str) -> Result<TierRelCloseGuard, SiftError> {
-    unsafe {
-        let fnc = CString::new(fn_name).unwrap_or_default();
-        let mut op = CTierPgOp {
-            n0: 0,
-            s0: fnc.as_ptr(),
-            u0: u64::from(relid),
-            u1: any_of,
-            ..Default::default()
-        };
-        tier_op(22, &mut op)?;
-        let guard = TierRelCloseGuard {
-            rel: op.rel,
-            lockmode: POLICY_NO_LOCK,
-        };
-        let mut ri = CTierPgOp {
-            rel: op.rel,
-            ..Default::default()
-        };
-        crate::f2::storage::tier::policy::sift_tier_pg_info(1, &mut ri);
-        let rname = if ri.s0.is_null() {
-            String::new()
-        } else {
-            CStr::from_ptr(ri.s0).to_string_lossy().into_owned()
-        };
-        if !ri.b1 && !ri.b2 {
-            pg_ereport(
-                PG_ERROR,
-                WRONG_OBJECT_SQLSTATE,
-                &format!("\"{rname}\" is not a sift_table or a sift_col index"),
-                None,
-            )?;
-        }
-        if op.n1 != SIFT_FORMAT2_MAJOR {
-            let hint = if ri.b1 {
-                None
-            } else {
-                Some(format!("Run sift.upgrade_table(\"{rname}\")."))
-            };
-            pg_ereport(
-                PG_ERROR,
-                POLICY_UNSUPPORTED,
-                &format!(
-                    "\"{rname}\" is a Format 1 relation: object storage tiering and TTL need Format 2.0"
-                ),
-                hint.as_deref(),
-            )?;
-        }
-        Ok(guard)
+    let fnc = CString::new(fn_name).unwrap_or_default();
+    let mut op = CTierPgOp {
+        n0: 0,
+        s0: fnc.as_ptr(),
+        u0: u64::from(relid),
+        u1: any_of,
+        ..Default::default()
+    };
+    tier_op(22, &mut op)?;
+    let guard = TierRelCloseGuard {
+        rel: op.rel,
+        lockmode: POLICY_NO_LOCK,
+    };
+    let ri = pg_info_rel(1, op.rel);
+    let rname = rel_name(op.rel);
+    if !ri.b1 && !ri.b2 {
+        pg_ereport(
+            PG_ERROR,
+            WRONG_OBJECT_SQLSTATE,
+            &format!("\"{rname}\" is not a sift_table or a sift_col index"),
+            None,
+        )?;
     }
+    if op.n1 != SIFT_FORMAT2_MAJOR {
+        let hint = if ri.b1 {
+            None
+        } else {
+            Some(format!("Run sift.upgrade_table(\"{rname}\")."))
+        };
+        pg_ereport(
+            PG_ERROR,
+            POLICY_UNSUPPORTED,
+            &format!(
+                "\"{rname}\" is a Format 1 relation: object storage tiering and TTL need Format 2.0"
+            ),
+            hint.as_deref(),
+        )?;
+    }
+    Ok(guard)
 }
 fn require_superuser(what: &str) -> Result<(), SiftError> {
-    let mut gi = CTierPgOp::default();
-    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(0, &mut gi) };
-    if !gi.b0 {
+    if !pg_info(0).b0 {
         pg_ereport(
             PG_ERROR,
             POLICY_INSUFFICIENT_PRIVILEGE,

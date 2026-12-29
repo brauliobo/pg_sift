@@ -1,26 +1,21 @@
-use super::prims::{
-    sift_f2s3_connect_build_journal_try, sift_f2s3_connect_each_parent_try,
-    sift_f2s3_connect_resolve_prelude_try,
-};
+use super::prims::{connect_build_journal, connect_each_parent, connect_resolve_prelude};
 use crate::f2::storage::common::pg_rs_call;
 use crate::guard::run_ffi;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 unsafe fn connect_resolve_impl(heap: *mut HostRel, index: *mut HostRel) -> Result<(), SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
-        let mut is_ric = false;
-        sift_f2s3_connect_resolve_prelude_try(heap, index, &mut is_ric)?;
-        if is_ric {
-            sift_f2s3_connect_each_parent_try(heap, index, 1)?;
+        if connect_resolve_prelude(heap, index)? {
+            connect_each_parent(heap, index, 1)?;
         } else {
             for pass in [0, 2] {
-                sift_f2s3_connect_each_parent_try(heap, index, pass)?;
+                connect_each_parent(heap, index, pass)?;
             }
         }
-        let st = crate::f2::storage::root::leaf::f2r_resolve(heap, index.cast(), &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        Ok(())
+        sift_pg_base::host_result!(crate::f2::storage::root::leaf::f2r_resolve(
+            heap,
+            index.cast()
+        ))
     }
 }
 pub unsafe extern "C" fn sift_f2_connect_resolve(heap: *mut HostRel, index: *mut HostRel) {
@@ -34,11 +29,8 @@ pub unsafe extern "C" fn sift_f2_connect_build(heap: *mut HostRel, index: *mut H
     unsafe {
         pg_rs_call(index, |eb| {
             run_ffi(eb, || {
-                let mut is_ric = false;
-                sift_f2s3_connect_build_journal_try(heap, index, &mut is_ric)?;
-                let pass = if is_ric { 1 } else { 3 };
-                sift_f2s3_connect_each_parent_try(heap, index, pass)?;
-                Ok(())
+                let is_ric = connect_build_journal(heap, index)?;
+                connect_each_parent(heap, index, if is_ric { 1 } else { 3 })
             })
         });
     }
@@ -48,8 +40,7 @@ pub unsafe extern "C" fn sift_f2_connect_alter(heap: *mut HostRel, index: *mut H
         pg_rs_call(index, |eb| {
             run_ffi(eb, || {
                 connect_resolve_impl(heap, index)?;
-                sift_f2s3_connect_each_parent_try(heap, index, 3)?;
-                Ok(())
+                connect_each_parent(heap, index, 3)
             })
         });
     }

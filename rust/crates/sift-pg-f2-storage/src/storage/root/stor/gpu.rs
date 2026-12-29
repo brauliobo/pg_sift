@@ -88,16 +88,12 @@ struct PlanWalk {
 use crate::f2::storage::abi::base::CColPred;
 #[inline]
 fn col_op_of(cmp: c_int) -> c_int {
-    if cmp == SCMP_EQ {
-        SIFT_COL_CMP_EQ as c_int
-    } else if cmp == SCMP_LT {
-        SIFT_COL_CMP_LT as c_int
-    } else if cmp == SCMP_LE {
-        SIFT_COL_CMP_LE as c_int
-    } else if cmp == SCMP_GT {
-        SIFT_COL_CMP_GT as c_int
-    } else {
-        SIFT_COL_CMP_GE as c_int
+    match cmp {
+        SCMP_EQ => SIFT_COL_CMP_EQ as c_int,
+        SCMP_LT => SIFT_COL_CMP_LT as c_int,
+        SCMP_LE => SIFT_COL_CMP_LE as c_int,
+        SCMP_GT => SIFT_COL_CMP_GT as c_int,
+        _ => SIFT_COL_CMP_GE as c_int,
     }
 }
 pub unsafe fn sift_r3_gpu_init_stringinfo(si: *mut c_void) {

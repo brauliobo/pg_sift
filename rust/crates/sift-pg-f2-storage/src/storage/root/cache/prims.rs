@@ -7,8 +7,8 @@ use crate::f2::storage::root::tail::prims::sift_f2s3_tail_mcxt_alloc_in_try;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CSiftManifestScopeRef;
-use sift_abi::{HostRel, SiftStatus};
 use sift_pg_base::pg::frame::global as pg_global;
 #[repr(C)]
 pub(crate) struct PlanPreaggHdr {
@@ -22,23 +22,23 @@ pub(crate) struct PlanPreaggHdr {
     cubes: *mut u8,
     cov: [f64; SIFT_PREAGG_MAX_CUBES],
 }
-pub(super) unsafe fn sift_f2s3_cache_env(rel: *mut HostRel, out: &mut F2CacheEnv) {
+pub(super) unsafe fn cache_env(rel: *mut HostRel) -> F2CacheEnv {
     let mut c = leaf::RootCacheEnv::default();
     unsafe {
         crate::f2::storage::common::pg_rs_call(rel, |eb| leaf::f2r_cache_env(rel, &mut c, eb));
-        *out = F2CacheEnv {
-            locator: crate::f2::storage::abi::base::CRelFileLocator {
-                spc_oid: c.spc_oid,
-                db_oid: c.db_oid,
-                rel_number: c.rel_number,
-            },
-            is_unique: c.is_unique,
-            stress: c.stress,
-            inval: c.inval,
-            cid: c.cid,
-            memo_cx: c.memo_cx,
-            plan_id: c.plan_id,
-        };
+    }
+    F2CacheEnv {
+        locator: crate::f2::storage::abi::base::CRelFileLocator {
+            spc_oid: c.spc_oid,
+            db_oid: c.db_oid,
+            rel_number: c.rel_number,
+        },
+        is_unique: c.is_unique,
+        stress: c.stress,
+        inval: c.inval,
+        cid: c.cid,
+        memo_cx: c.memo_cx,
+        plan_id: c.plan_id,
     }
 }
 pub(super) use leaf::f2r_cache_init as sift_f2s3_cache_init_cx_try;
@@ -84,32 +84,23 @@ pub(super) unsafe fn sift_f2s3_cache_read_dir_try(
         Ok(())
     }
 }
-pub(super) unsafe fn sift_f2s3_cache_meta_shm_try(
+pub(super) unsafe fn cache_meta_shm(
     rel: *mut HostRel,
-    out: *mut CShmIndexMeta,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<CShmIndexMeta, sift_host::SiftError> {
     unsafe {
         let m = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?;
-        *out = crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(rel, &m);
-        Ok(())
+        Ok(crate::f2::storage::root::rel::meta_api::sift_col_meta_shm(
+            rel, &m,
+        ))
     }
 }
 pub(super) fn sift_f2s3_cache_scope_map_sizeof() -> usize {
     unsafe { leaf::f2r_scope_map_size() }
 }
-pub(super) unsafe fn sift_f2s3_cache_scope_map_key(
-    m: *const c_void,
-    loaded: &mut bool,
-    ord: &mut u16,
-    meta_gen: &mut u64,
-) {
+pub(super) unsafe fn cache_scope_map_key(m: *const c_void) -> leaf::RootScopeMapKey {
     let mut c = leaf::RootScopeMapKey::default();
-    unsafe {
-        leaf::f2r_scope_map_key(m, &mut c);
-        *loaded = c.loaded;
-        *ord = c.ord;
-        *meta_gen = c.meta_gen;
-    }
+    unsafe { leaf::f2r_scope_map_key(m, &mut c) };
+    c
 }
 
 pub(super) unsafe fn sift_f2s3_cache_scope_map_read(
@@ -204,16 +195,13 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
     cov_loaded: u64,
     cov: *const f64,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| unsafe {
-        let sc = leaf::f2r_cube_size();
-        let cube_sz = sc;
+    unsafe {
+        let cube_sz = leaf::f2r_cube_size();
         let old = (*s).preagg.cast::<PlanPreaggHdr>();
         let nc = ncubes.clamp(0, SIFT_PREAGG_MAX_CUBES as c_int);
         let total = size_of::<PlanPreaggHdr>() + (nc as usize) * cube_sz;
         let mut raw = ptr::null_mut();
-        sift_pg_base::try_status!(crate::guard::run_ffi(err, || {
-            sift_f2s3_tail_mcxt_alloc_in_try((*s).cx.cast(), total, true, &mut raw)
-        }));
+        sift_f2s3_tail_mcxt_alloc_in_try((*s).cx.cast(), total, true, &mut raw)?;
         let pa = raw.cast::<PlanPreaggHdr>();
         (*pa).part_gen = part_gen;
         (*pa).header_blk = header_blk;
@@ -230,17 +218,14 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
         }
         if !phys.is_null() && nphys > 0 {
             let mut prow = ptr::null_mut();
-            let st2 = crate::guard::run_ffi(err, || {
-                sift_f2s3_tail_mcxt_alloc_in_try(
-                    (*s).cx.cast(),
-                    (nphys as usize) * size_of::<i16>(),
-                    false,
-                    &mut prow,
-                )
-            });
-            if st2 != SiftStatus::Ok {
+            if let Err(e) = sift_f2s3_tail_mcxt_alloc_in_try(
+                (*s).cx.cast(),
+                (nphys as usize) * size_of::<i16>(),
+                false,
+                &mut prow,
+            ) {
                 pg_free(raw);
-                return st2;
+                return Err(e);
             }
             ptr::copy_nonoverlapping(phys, prow.cast::<i16>(), nphys as usize);
             (*pa).nphys = nphys;
@@ -250,8 +235,8 @@ pub(super) unsafe fn sift_f2s3_cache_preagg_put_try(
         if !old.is_null() {
             sift_f2s3_cache_preagg_free(old.cast());
         }
-        SiftStatus::Ok
-    })
+        Ok(())
+    }
 }
 pub(super) unsafe fn sift_f2s3_cache_preagg_set_cov(
     pa: *mut PlanPreaggHdr,

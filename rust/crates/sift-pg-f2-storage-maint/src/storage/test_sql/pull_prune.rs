@@ -123,15 +123,14 @@ fn bit_at(m: *const u64, i: u32) -> bool {
     ((w >> (i & 63)) & 1) != 0
 }
 fn count_bits(words: &[u64], n: u32) -> i64 {
-    let mut total = 0i64;
     let full = (n / 64) as usize;
-    for &w in &words[..full] {
-        total += i64::from(w.count_ones());
-    }
+    let mut total: i64 = words[..full]
+        .iter()
+        .map(|w| i64::from(w.count_ones()))
+        .sum();
     let rem = n & 63;
     if rem != 0 {
-        let mask = (1u64 << rem) - 1;
-        total += i64::from((words[full] & mask).count_ones());
+        total += i64::from((words[full] & ((1u64 << rem) - 1)).count_ones());
     }
     total
 }

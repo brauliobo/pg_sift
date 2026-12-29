@@ -8,6 +8,14 @@ use sift_host::SiftError;
 pub(super) fn count_only(spec: *mut sift_abi::handles::SiftAggSpec) -> Result<bool, SiftError> {
     unsafe { pg_try(move || crate::host::sift_agg_spec_count_only(spec.cast())) }
 }
+#[inline]
+unsafe fn preagg_key(
+    store: *mut sift_pg_table::types::CSiftF2Store,
+    part: *const CSiftPartDesc,
+) -> (u64, u32, u32, c_int) {
+    let (st, d) = unsafe { (&*store, &*part) };
+    (d.part_gen, d.header_blk, st.schema_hash, st.ncols)
+}
 pub(super) fn cached_preagg(
     plan: *mut sift_abi::handles::Plan,
     store: *mut sift_pg_table::types::CSiftF2Store,
@@ -15,13 +23,10 @@ pub(super) fn cached_preagg(
 ) -> Result<(bool, c_int, *mut c_void, *mut c_void, *mut c_void, u64), SiftError> {
     unsafe {
         pg_try(move || {
-            let mut loaded: u64 = 0;
-            let mut count: c_int = 0;
-            let st = &*store;
-            let d = &*part;
-            let (pgen, hblk, sh, nc) = (d.part_gen, d.header_blk, st.schema_hash, st.ncols);
+            let (pgen, hblk, sh, nc) = preagg_key(store, part);
+            let (mut loaded, mut count) = (0u64, 0 as c_int);
             let (mut cubes, mut phys, mut cov) = (ptr::null(), ptr::null(), ptr::null());
-            let found: bool = crate::f2::storage::root::cache::views::sift_plan_preagg_get(
+            let found = crate::f2::storage::root::cache::views::sift_plan_preagg_get(
                 plan.cast(),
                 pgen,
                 hblk,
@@ -33,10 +38,14 @@ pub(super) fn cached_preagg(
                 &mut loaded,
                 &mut cov,
             );
-            let descs = cubes.cast_mut();
-            let physical: *mut c_void = phys.cast_mut().cast();
-            let coverage: *mut c_void = cov.cast_mut().cast();
-            (found, count, descs, physical, coverage, loaded)
+            (
+                found,
+                count,
+                cubes.cast_mut(),
+                phys.cast_mut().cast(),
+                cov.cast_mut().cast(),
+                loaded,
+            )
         })
     }
 }
@@ -53,9 +62,7 @@ pub(super) fn cache_preagg(
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
-            let st = &*store;
-            let d = &*part;
-            let (pgen, hblk, sh, nc) = (d.part_gen, d.header_blk, st.schema_hash, st.ncols);
+            let (pgen, hblk, sh, nc) = preagg_key(store, part);
             crate::f2::storage::root::cache::views::sift_plan_preagg_put(
                 plan.cast(),
                 pgen,
@@ -80,9 +87,7 @@ pub(super) fn set_coverage(
 ) -> Result<(), SiftError> {
     unsafe {
         pg_try(move || {
-            let st = &*store;
-            let d = &*part.cast::<CSiftPartDesc>();
-            let (pgen, hblk, sh) = (d.part_gen, d.header_blk, st.schema_hash);
+            let (pgen, hblk, sh, _) = preagg_key(store, part.cast());
             crate::f2::storage::root::cache::views::sift_plan_preagg_set_cov(
                 plan.cast(),
                 pgen,
@@ -110,7 +115,6 @@ pub(super) fn read_preagg(
     unsafe {
         pg_try(move || {
             let sec = crate::f2::storage::part::base::read::sift_part_section(part, SEC_PREAGG);
-            let exists: bool = !sec.is_null();
             if !sec.is_null() && !dst.is_null() {
                 crate::f2::storage::part::base::api::sift_part_read_section_bytes(
                     rel,
@@ -121,7 +125,7 @@ pub(super) fn read_preagg(
                     dst.cast(),
                 );
             }
-            exists
+            !sec.is_null()
         })
     }
 }
@@ -132,13 +136,12 @@ pub(super) fn has_preagg(
     unsafe {
         pg_try(move || {
             let mut known = false;
-            let found: bool = if plan.is_null() {
+            let found = if plan.is_null() {
                 crate::host::sift_col_plan_synopsis_has_preagg_meta(rel, &mut known)
             } else {
                 crate::host::sift_col_plan_synopsis_has_preagg(rel, plan.cast(), &mut known)
             };
-            let has_info: bool = known;
-            (found, has_info)
+            (found, known)
         })
     }
 }

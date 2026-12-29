@@ -109,20 +109,26 @@ fn constant_view(
         let fs = alloc_typed::<f64>(kind as u32 == SIFT_CELL_F8, gcx, n)?;
         let ss = alloc_typed::<*const c_char>(kind as u32 == SIFT_CELL_STR, gcx, n)?;
         let lens = alloc_typed::<u32>(kind as u32 == SIFT_CELL_STR, gcx, n)?;
+        let isnull_s = sift_pg_base::guard::opt_slice_mut(isnull, n);
+        let tags_s = sift_pg_base::guard::opt_slice_mut(tags, n);
+        let ints_s = sift_pg_base::guard::opt_slice_mut(ints, n);
+        let fs_s = sift_pg_base::guard::opt_slice_mut(fs, n);
+        let ss_s = sift_pg_base::guard::opt_slice_mut(ss, n);
+        let lens_s = sift_pg_base::guard::opt_slice_mut(lens, n);
         for r in selected_rows(rows, n) {
-            isnull.add(r).write(missing.isnull);
-            if !tags.is_null() {
-                tags.add(r).write(missing.tag);
+            isnull_s[r] = missing.isnull;
+            if !tags_s.is_empty() {
+                tags_s[r] = missing.tag;
             }
-            if !ints.is_null() {
-                ints.add(r).write(missing.i);
+            if !ints_s.is_empty() {
+                ints_s[r] = missing.i;
             }
-            if !fs.is_null() {
-                fs.add(r).write(missing.f);
+            if !fs_s.is_empty() {
+                fs_s[r] = missing.f;
             }
-            if !ss.is_null() {
-                ss.add(r).write(missing.s);
-                lens.add(r).write(missing.slen);
+            if !ss_s.is_empty() {
+                ss_s[r] = missing.s;
+                lens_s[r] = missing.slen;
             }
         }
         if has_cd {
@@ -143,32 +149,31 @@ fn constant_view(
                     continue;
                 }
                 let is_n = (pf.flags & SIFT_CDCOL_IS_NULL) != 0;
-                isnull.add(r).write(is_n);
-                if !tags.is_null() {
-                    let tg = if (pf.flags & SIFT_CDCOL_HAS_TAG) != 0 {
+                isnull_s[r] = is_n;
+                if !tags_s.is_empty() {
+                    tags_s[r] = if (pf.flags & SIFT_CDCOL_HAS_TAG) != 0 {
                         pf.tag
                     } else {
                         0
                     };
-                    tags.add(r).write(tg);
                 }
-                if !ints.is_null() {
-                    ints.add(r).write(if is_n { 0 } else { pf.val_bits as i64 });
+                if !ints_s.is_empty() {
+                    ints_s[r] = if is_n { 0 } else { pf.val_bits as i64 };
                 }
-                if !fs.is_null() {
-                    fs.add(r).write(if is_n {
+                if !fs_s.is_empty() {
+                    fs_s[r] = if is_n {
                         0.0
                     } else {
                         f64::from_bits(pf.val_bits)
-                    });
+                    };
                 }
-                if !ss.is_null() {
-                    ss.add(r).write(if is_n {
+                if !ss_s.is_empty() {
+                    ss_s[r] = if is_n {
                         ptr::null()
                     } else {
                         pf.val_bits as usize as *const c_char
-                    });
-                    lens.add(r).write(if is_n { 0 } else { u32::from(pf.vlen) });
+                    };
+                    lens_s[r] = if is_n { 0 } else { u32::from(pf.vlen) };
                 }
             }
         }

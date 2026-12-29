@@ -4,14 +4,13 @@ use crate::f2::manifest::col_delta_types::{
 use crate::manifest::SIFT_FIB64;
 use crate::manifest::col_delta::*;
 use crate::manifest::{
-    err_from_buf_u32, internal_err, sift_r3_current_mcxt, sift_r3_gen_mcxt_create_try,
-    sift_r3_mcxt_delete, sift_r3_mcxt_reset, sift_r3_pfree, sift_r3_top_xact_mcxt, try_alloc,
-    try_realloc,
+    internal_err, sift_r3_current_mcxt, sift_r3_gen_mcxt_create_try, sift_r3_mcxt_delete,
+    sift_r3_mcxt_reset, sift_r3_pfree, sift_r3_top_xact_mcxt, try_alloc, try_realloc,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::{HostMemCtx, SiftErrBuf};
+use sift_abi::HostMemCtx;
 use sift_f2_manifest::bounds::SIFT_BOUND_BYTES;
 use sift_f2_manifest::col_delta::SiftColDeltaEntryHdr;
 use sift_host::SiftError;
@@ -208,16 +207,10 @@ unsafe fn stage_add_inner(
         ptr::copy_nonoverlapping(key_lo, it.key_lo.as_mut_ptr(), SIFT_BOUND_BYTES);
         it.subxid = subxid;
         if st.records.is_null() {
-            let mut eb = SiftErrBuf::default();
-            let rcx = sift_r3_gen_mcxt_create_try(
+            st.records = sift_r3_gen_mcxt_create_try(
                 sift_r3_top_xact_mcxt(),
                 c"sift staged column delta records".as_ptr(),
-                &mut eb,
-            );
-            if rcx.is_null() {
-                return Err(err_from_buf_u32(eb.status, &eb));
-            }
-            st.records = rcx;
+            )?;
         }
         let rbuf = try_alloc(st.records, h.rec_bytes as usize, false, false)?;
         ptr::copy_nonoverlapping(rec, rbuf, h.rec_bytes as usize);

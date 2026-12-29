@@ -66,8 +66,8 @@ pub(super) struct CScatteredInArg {
 }
 sift_pg_base::from_zeros!(CScatteredInArg);
 use super::prims::{
-    sift_f2s3_cost_count_parts_try, sift_f2s3_cost_def_fields, sift_f2s3_cost_finish_close,
-    sift_f2s3_cost_native_order_cols_try, sift_f2s3_cost_pages_fetched, sift_f2s3_cost_visit,
+    cost_count_parts, cost_def_fields, cost_finish_close, cost_native_order_cols,
+    cost_pages_fetched, cost_visit,
 };
 #[inline]
 fn cost_clamp(v: f64, lo: f64, hi: f64) -> f64 {
@@ -93,10 +93,7 @@ unsafe fn cost_part_count(
         }
         let mut ps = CPlanPartStats::default();
         if !sift_plan_cache_nparts(rel, version, &mut ps) {
-            let mut ents = ptr::null_mut();
-            let mut nents: c_int = 0;
-            let _eb = SiftErrBuf::default();
-            sift_f2s3_cost_count_parts_try(rel, &mut ents, &mut nents, &mut ps)?;
+            let (ents, nents) = cost_count_parts(rel, &mut ps)?;
             if nents > 0 && !ents.is_null() {
                 for e in opt_slice(ents, nents as usize) {
                     let l1 = if (e.flags & SIFT_PARTENTRY_L1_COUNT_BIT) != 0 {
@@ -169,7 +166,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                         ps.tails,
                         inp.has_epoch,
                     );
-                    sift_f2s3_cost_visit();
+                    cost_visit();
                     let mut f_mark = inp.f_mark;
                     if inp.nkey > 0 && in_arg.has_in && !in_arg.has_eq {
                         let mut max_runs = in_arg.max_nonconst_runs;
@@ -230,7 +227,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                     let mut out: AmCostOut = compute_am_cost(&cp);
                     if loop_count > 1.0 {
                         let pages = (out.bytes_read / 8192.0).max(1.0);
-                        let fetched = sift_f2s3_cost_pages_fetched(
+                        let fetched = cost_pages_fetched(
                             root,
                             path.cast(),
                             pages * loop_count,
@@ -254,7 +251,7 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                             .min(1.0);
                         let plan = point_cost_plan(rows, inp.sel, inp.lookups, share, *index_pages);
                         let io_reuse = if loop_count > 1.0 {
-                            let fetched = sift_f2s3_cost_pages_fetched(
+                            let fetched = cost_pages_fetched(
                                 root,
                                 path.cast(),
                                 plan.read * loop_count,
@@ -276,38 +273,24 @@ pub unsafe extern "C" fn sift_f2_amcostestimate(
                     }
                     Ok(())
                 })();
-                sift_f2s3_cost_finish_close(rel);
+                cost_finish_close(rel);
                 cres
             })
         });
     }
 }
 pub unsafe fn sift_f2_integer_leaf(d: *const c_void) -> bool {
-    let (mut col_type, mut path_empty, mut lane, mut kind) = (0u8, false, 0u8, 0u8);
-    let mut flags = 0u16;
-    unsafe {
-        sift_f2s3_cost_def_fields(
-            d,
-            &mut col_type,
-            &mut path_empty,
-            &mut lane,
-            &mut kind,
-            &mut flags,
-        )
-    };
-    is_integer_leaf(col_type, path_empty, lane, kind, flags)
+    let f = unsafe { cost_def_fields(d) };
+    is_integer_leaf(f.col_type, f.path_empty, f.lane, f.kind, f.flags)
 }
 pub unsafe extern "C" fn sift_f2_native_order_matches(index: *mut HostRel) -> bool {
     unsafe {
         crate::f2::storage::common::pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
                 let mut cols: [NativeOrderCol; 3] = [FromZeros::new_zeroed(); 3];
-                let mut nk: c_int = 0;
-                let mut elig = false;
-                let _ceb = SiftErrBuf::default();
-                sift_f2s3_cost_native_order_cols_try(index, cols.as_mut_ptr(), &mut nk, &mut elig)?;
-                let n = usize::try_from(nk).unwrap_or(0).min(cols.len());
-                *out = elig && native_order_cols_match(&cols[..n]);
+                let no = cost_native_order_cols(index, cols.as_mut_ptr())?;
+                let n = usize::try_from(no.nkeys).unwrap_or(0).min(cols.len());
+                *out = no.eligible && native_order_cols_match(&cols[..n]);
                 Ok(())
             })
         })

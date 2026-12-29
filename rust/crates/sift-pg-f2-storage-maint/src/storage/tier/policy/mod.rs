@@ -116,6 +116,19 @@ pub unsafe extern "C" fn sift_rs_tier_policies_evict_all_cb(_ctx: *mut c_void) {
 pub unsafe extern "C" fn sift_rs_tier_policies_inval_cb(_hashvalue: u32) {
     POLICY_SESSION.with(|s| s.borrow_mut().note_invalidation());
 }
+pub(crate) fn pg_info(kind: c_int) -> CTierPgOp {
+    let mut gi = CTierPgOp::default();
+    unsafe { sift_tier_pg_info(kind, &mut gi) };
+    gi
+}
+pub(crate) fn pg_info_rel(kind: c_int, rel: *mut sift_abi::HostRel) -> CTierPgOp {
+    let mut gi = CTierPgOp {
+        rel,
+        ..Default::default()
+    };
+    unsafe { sift_tier_pg_info(kind, &mut gi) };
+    gi
+}
 fn ensure_policy_cx() -> Result<*mut sift_abi::HostMemCtx, SiftError> {
     let cur = POLICY_CX.with(Cell::get);
     if cur != 0 {

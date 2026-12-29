@@ -619,22 +619,12 @@ pub unsafe extern "C" fn sift_f2r_sql_rs(
                     let heap = c.heap;
                     let allow_rearm = c.allow_rearm;
                     let ts = c.ts;
-                    let mut step: c_int = 0;
-                    let sr = call_host(|eb| {
-                        super::track_prims::sift_f2s3_trk_seal_step_try(
-                            idx.cast(),
-                            allow_rearm,
-                            true,
-                            ts,
-                            &mut step,
-                            eb,
-                        )
-                    });
+                    let sr = super::track_prims::trk_seal_step(idx.cast(), allow_rearm, true, ts);
                     leaf::f2r_index_close(idx.cast(), true);
                     if !heap.is_null() {
                         leaf::f2r_close_heap(heap);
                     }
-                    sr?;
+                    let step = sr?;
                     let name = match step {
                         2 => c"busy",
                         0 => c"done",

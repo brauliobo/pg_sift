@@ -46,10 +46,9 @@ pub(crate) unsafe fn sift_r3_palloc_try(
     bytes: usize,
     zero: bool,
     huge: bool,
-    err: &mut SiftErrBuf,
-) -> *mut u8 {
+) -> Result<*mut u8, sift_host::SiftError> {
     let flags = (if zero { 0x04 } else { 0 }) | (if huge { 0x01 } else { 0 });
-    match unsafe {
+    unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             let cx = if cx.is_null() {
                 sift_pg_base::pg::externs::CurrentMemoryContext
@@ -58,12 +57,6 @@ pub(crate) unsafe fn sift_r3_palloc_try(
             };
             sift_pg_base::pg::externs::MemoryContextAllocExtended(cx, bytes, flags)
         })
-    } {
-        Ok(p) => p,
-        Err(e) => {
-            let _ = crate::guard::write_err_buf(err, &e);
-            ptr::null_mut()
-        }
     }
 }
 #[inline]
@@ -71,15 +64,10 @@ pub(crate) unsafe fn sift_r3_repalloc_try(
     ptr_val: *mut u8,
     bytes: usize,
     huge: bool,
-    err: &mut SiftErrBuf,
-) -> *mut u8 {
+) -> Result<*mut u8, sift_host::SiftError> {
     let mut a = pg_leaf!(Cf2Resize; p0: ptr_val, u0: bytes as u64, b0: huge);
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok {
-        a.p1
-    } else {
-        ptr::null_mut()
-    }
+    sift_pg_base::guard::call_host(|err| unsafe { a.call(err) })?;
+    Ok(a.p1)
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_pfree<T>(ptr_val: *mut T) {
@@ -97,10 +85,9 @@ pub(crate) fn sift_r3_top_xact_mcxt() -> *mut HostMemCtx {
 pub(crate) unsafe fn sift_r3_gen_mcxt_create_try(
     parent: *mut HostMemCtx,
     name: *const c_char,
-    err: &mut SiftErrBuf,
-) -> *mut HostMemCtx {
+) -> Result<*mut HostMemCtx, sift_host::SiftError> {
     const GEN_BLOCK_BYTES: usize = 64 * 1024;
-    match unsafe {
+    unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             GenerationContextCreate(
                 parent,
@@ -110,12 +97,6 @@ pub(crate) unsafe fn sift_r3_gen_mcxt_create_try(
                 GEN_BLOCK_BYTES,
             )
         })
-    } {
-        Ok(p) => p,
-        Err(e) => {
-            let _ = write_err_buf(err, &e);
-            ptr::null_mut()
-        }
     }
 }
 #[inline]
@@ -139,12 +120,9 @@ pub(crate) fn sift_r3_col_delta_enabled() -> bool {
 pub(crate) unsafe fn sift_r3_cd_writer_dir_data_head_try(
     w: *const c_void,
     dir_head: u32,
-    out_blk: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    *out_blk =
-        unsafe { sift_pg_base::pg::pg_try_call(|| ((*wr).dir_data_head)((*wr).ctx, dir_head))? };
-    Ok(())
+    unsafe { sift_pg_base::pg::pg_try_call(|| ((*wr).dir_data_head)((*wr).ctx, dir_head)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_cd_writer_commit_anchor_try(
@@ -161,10 +139,9 @@ pub(crate) unsafe fn sift_r3_cd_writer_append_head_try(
     dir_head: u32,
     b: *mut CSiftColDeltaBatch,
     next: u64,
-    out_ok: &mut bool,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<bool, sift_host::SiftError> {
     let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    *out_ok = unsafe {
+    unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             ((*wr).append_head)(
                 (*wr).ctx,
@@ -173,32 +150,25 @@ pub(crate) unsafe fn sift_r3_cd_writer_append_head_try(
                 b.cast(),
                 sift_pg_core::sys::common::CFullTransactionId { value: next },
             )
-        })?
-    };
-    Ok(())
+        })
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_cd_writer_reserve_gens_try(
     w: *const c_void,
     n: u32,
-    out_gen: &mut u64,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u64, sift_host::SiftError> {
     let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    *out_gen = unsafe { sift_pg_base::pg::pg_try_call(|| ((*wr).reserve_gens)((*wr).ctx, n))? };
-    Ok(())
+    unsafe { sift_pg_base::pg::pg_try_call(|| ((*wr).reserve_gens)((*wr).ctx, n)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_cd_writer_dir_promote_try(
     w: *const c_void,
     data_head: u32,
     npages: c_int,
-    out_blk: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    *out_blk = unsafe {
-        sift_pg_base::pg::pg_try_call(|| ((*wr).dir_promote)((*wr).ctx, data_head, npages))?
-    };
-    Ok(())
+    unsafe { sift_pg_base::pg::pg_try_call(|| ((*wr).dir_promote)((*wr).ctx, data_head, npages)) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_cd_writer_new_page_try(
@@ -207,13 +177,11 @@ pub(crate) unsafe fn sift_r3_cd_writer_new_page_try(
     prev: u32,
     depth: u16,
     pgen: u64,
-    out_blk: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    *out_blk = unsafe {
-        sift_pg_base::pg::pg_try_call(|| ((*wr).new_page)((*wr).ctx, b.cast(), prev, depth, pgen))?
-    };
-    Ok(())
+    unsafe {
+        sift_pg_base::pg::pg_try_call(|| ((*wr).new_page)((*wr).ctx, b.cast(), prev, depth, pgen))
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_cd_writer_dir_add_try(
@@ -222,32 +190,22 @@ pub(crate) unsafe fn sift_r3_cd_writer_dir_add_try(
     blks: *const u32,
     parts: *const CSiftColDeltaBatch,
     n: c_int,
-    out_blk: &mut u32,
-) -> Result<(), sift_host::SiftError> {
+) -> Result<u32, sift_host::SiftError> {
     let wr = w.cast::<sift_pg_table::leaf::cd_disk::CSiftColDeltaWriter>();
-    *out_blk = unsafe {
+    unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             ((*wr).dir_add)((*wr).ctx, dir_head, blks, parts.cast(), n)
-        })?
-    };
-    Ok(())
+        })
+    }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_cd_reader_read_try(
     reader: *const c_void,
     blk: u32,
     dst: *mut u8,
-    out_why: &mut *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<*const c_char, sift_host::SiftError> {
     let r = reader.cast::<sift_pg_table::cd::dir_cov_pg::CSiftColDeltaPageReader>();
-    match unsafe { sift_pg_base::pg::pg_try_call(|| ((*r).read)((*r).ctx, blk, dst.cast())) } {
-        Ok(why) => {
-            *out_why = why;
-            SiftStatus::Ok
-        }
-        Err(e) => write_err_buf(err, &e),
-    }
+    unsafe { sift_pg_base::pg::pg_try_call(|| ((*r).read)((*r).ctx, blk, dst.cast())) }
 }
 #[inline]
 pub(crate) unsafe fn sift_r3_cddir_chain_read_try(

@@ -28,23 +28,10 @@ pub struct CW14VacOp {
     pub cp0: *const c_void,
     pub p0: *mut c_void,
 }
+sift_pg_base::from_zeros!(CW14VacOp);
 impl Default for CW14VacOp {
     fn default() -> Self {
-        Self {
-            u0: 0,
-            u1: 0,
-            u2: 0,
-            i64_0: 0,
-            i0: 0,
-            i1: 0,
-            u32_0: 0,
-            b0: false,
-            b1: false,
-            b2: false,
-            u8_0: 0,
-            cp0: ptr::null(),
-            p0: ptr::null_mut(),
-        }
+        FromZeros::new_zeroed()
     }
 }
 pub use crate::storage::compact::runner::vac::maint_api::{

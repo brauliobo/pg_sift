@@ -21,9 +21,7 @@ struct ClustPart {
     part_id: u32,
     ngranules: u32,
 }
-use super::prims::{
-    sift_f2s3_cluster_collect_try, sift_f2s3_cluster_pin_unhold, sift_f2s3_cluster_pin_zones_try,
-};
+use super::prims::{cluster_collect, cluster_pin_unhold, cluster_pin_zones};
 use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
 struct CollectState {
     items: Vec<ClustPart>,
@@ -81,8 +79,7 @@ unsafe fn col_clustering_inner(
             units: 0,
             err: None,
         };
-        let mut ncols: c_int = 0;
-        sift_f2s3_cluster_collect_try(index, collect_part_cb, (&raw mut state).cast(), &mut ncols)?;
+        let ncols = cluster_collect(index, collect_part_cb, (&raw mut state).cast())?;
         if let Some(e) = state.err.take() {
             return Err(e);
         }
@@ -96,21 +93,8 @@ unsafe fn col_clustering_inner(
             let mut nbad = 0i64;
             if scored {
                 for item in &state.items {
-                    let (mut pin, mut zones_ptr, mut exc_ptr) =
-                        (ptr::null_mut(), ptr::null(), ptr::null());
-                    let mut nexc: c_int = 0;
-                    let mut gdir_ptr = ptr::null();
-                    sift_f2s3_cluster_pin_zones_try(
-                        index,
-                        &item.desc,
-                        item.part_id,
-                        c,
-                        &mut pin,
-                        &mut zones_ptr,
-                        &mut exc_ptr,
-                        &mut nexc,
-                        &mut gdir_ptr,
-                    )?;
+                    let (pin, zones_ptr, exc_ptr, nexc, gdir_ptr) =
+                        cluster_pin_zones(index, &item.desc, item.part_id, c)?;
                     if zones_ptr.is_null() {
                         nbad += i64::from(item.ngranules);
                     } else {
@@ -132,7 +116,7 @@ unsafe fn col_clustering_inner(
                             }
                         }
                     }
-                    sift_f2s3_cluster_pin_unhold(pin);
+                    cluster_pin_unhold(pin);
                 }
             }
             let za_ptr = if za.is_empty() {

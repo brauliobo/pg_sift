@@ -30,8 +30,8 @@ sift_pg_base::pg_backend_local! {
     static PENDING_SEALS: RefCell<(Vec<PendingTrackSeal>, bool)> = const { RefCell::new((Vec::new(), false)) };
 }
 use super::prims::{
-    sift_f2s3_meta_maybe_24_info_try, sift_f2s3_meta_read_direct_try, sift_f2s3_meta_reg_seal_xact,
-    sift_f2s3_meta_rel_id, sift_f2s3_meta_run_seal_one_try, sift_f2s3_meta_upgrade_apply_try,
+    meta_maybe_24_info, meta_reg_seal_xact, meta_run_seal_one, sift_f2s3_meta_read_direct_try,
+    sift_f2s3_meta_rel_id, sift_f2s3_meta_upgrade_apply_try,
 };
 #[inline]
 const fn meta_size(m: &SiftColMetaPageData) -> usize {
@@ -162,9 +162,7 @@ pub unsafe extern "C" fn sift_col_meta_preagg_extrema(rel: *mut HostRel) -> bool
         pg_rs_call_out(rel, false, |out, eb| {
             run_ffi(eb, || {
                 let mut m: SiftColMetaPageData = FromZeros::new_zeroed();
-                let mut ceb = SiftErrBuf::default();
-                let st = sift_f2s3_meta_read_direct_try(rel, &mut m, &mut ceb);
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                sift_pg_base::host_result!(sift_f2s3_meta_read_direct_try(rel, &mut m))?;
                 *out = (m.common.ro_compat_flags & SIFT_ROCOMPAT_PREAGG_EXTREMA) != 0;
                 Ok(())
             })
@@ -216,10 +214,8 @@ pub unsafe extern "C" fn sift_col_meta_maybe_upgrade_24(rel: *mut HostRel) {
     unsafe {
         pg_rs_call(rel, |eb| {
             run_ffi(eb, || {
-                let (mut elig, mut minor) = (false, 0u16);
-                let _ceb = SiftErrBuf::default();
-                sift_f2s3_meta_maybe_24_info_try(rel, &mut elig, &mut minor)?;
-                if elig && minor >= SIFT_F2_FMT_2_1 && minor < SIFT_F2_FMT_2_4 {
+                let info = meta_maybe_24_info(rel)?;
+                if info.eligible && info.minor >= SIFT_F2_FMT_2_1 && info.minor < SIFT_F2_FMT_2_4 {
                     sift_f2s3_meta_upgrade_apply_try(rel, SIFT_F2_FMT_2_4, 0)?;
                 }
                 Ok(())
@@ -234,15 +230,8 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
             unsafe {
                 pg_global::call(|eb| {
                     run_ffi(eb, || {
-                        let (mut has_top, mut keep) = (true, false);
                         for (idx, p) in items.iter().enumerate() {
-                            sift_f2s3_meta_run_seal_one_try(
-                                p.index,
-                                p.witness,
-                                p.reindex,
-                                &mut has_top,
-                                &mut keep,
-                            )?;
+                            let (has_top, keep) = meta_run_seal_one(p.index, p.witness, p.reindex)?;
                             if !has_top {
                                 PENDING_SEALS.with(|c| {
                                     c.borrow_mut().0.extend_from_slice(&items[idx..]);
@@ -271,7 +260,7 @@ pub unsafe extern "C" fn sift_f2s3_meta_seal_xact_cb_rs(event: c_int) {
         }
     });
     if should_unreg {
-        sift_f2s3_meta_reg_seal_xact(true);
+        meta_reg_seal_xact(true);
     }
 }
 pub unsafe fn sift_f2_track_defer_seal(index: *mut HostRel, witness: u32, reindex: bool) {
@@ -291,6 +280,6 @@ pub unsafe fn sift_f2_track_defer_seal(index: *mut HostRel, witness: u32, reinde
         }
     });
     if need_reg {
-        sift_f2s3_meta_reg_seal_xact(false);
+        meta_reg_seal_xact(false);
     }
 }

@@ -99,12 +99,10 @@ impl OwnerRewriteHost for RsOwnerRewriteHost<'_> {
     }
     fn alloc_and_write_owner_node(&self, img: &[u8; BLCKSZ], _gen: u64) -> Result<u32, SiftError> {
         let blk = self.created.borrow_mut().stage_block(self.rel, true)?;
-        let (mut p0, mut w0) = (0u64, 0u64);
-        sift_mf_pg_usage(&mut p0, &mut w0);
+        let (_, w0) = sift_mf_pg_usage();
         write_image_inner(self.rel, blk, img)?;
-        let (mut p1, mut w1) = (0u64, 0u64);
+        let (_, w1) = sift_mf_pg_usage();
         unsafe {
-            sift_mf_pg_usage(&mut p1, &mut w1);
             sift_owner_stats.node_wal += w1.saturating_sub(w0);
         }
         Ok(blk)
@@ -757,13 +755,11 @@ pub(crate) fn batch_publish_inner(b: *mut c_void, committed: *mut bool) -> Resul
                 }
                 for k in 0..nvecs {
                     let (mut vblk, mut vlen) = (0u32, 0u32);
-                    if sift_rs_mf_batch_vector_at(b.cast(), k, &mut vblk, &mut vlen) {
-                        let mut cur_len = 0u32;
-                        sift_mf_pg_dv_stream_len_try(rel.cast(), vblk, &mut cur_len)?;
-                        if cur_len != vlen {
-                            ch.conflict = true;
-                            return Ok(());
-                        }
+                    if sift_rs_mf_batch_vector_at(b.cast(), k, &mut vblk, &mut vlen)
+                        && sift_mf_pg_dv_stream_len_try(rel.cast(), vblk)? != vlen
+                    {
+                        ch.conflict = true;
+                        return Ok(());
                     }
                 }
                 sift_mf_refresh_hot_active(&mut b_after);

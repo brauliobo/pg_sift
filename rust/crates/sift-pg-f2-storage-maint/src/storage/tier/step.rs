@@ -73,19 +73,13 @@ pub(crate) fn warn_store(what: &str, err: &SiftTierErrC) {
     let _ = pg_ereport(PG_WARNING, 0, &format!("sift: {what}: {msg}"), None);
 }
 pub(crate) fn my_db_oid() -> u32 {
-    let mut gi = CTierPgOp::default();
-    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(0, &mut gi) };
-    gi.u0 as u32
+    crate::f2::storage::tier::policy::pg_info(0).u0 as u32
 }
 pub(crate) fn current_ts() -> i64 {
-    let mut gi = CTierPgOp::default();
-    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(0, &mut gi) };
-    gi.i0
+    crate::f2::storage::tier::policy::pg_info(0).i0
 }
 fn format_version() -> c_int {
-    let mut gi = CTierPgOp::default();
-    unsafe { crate::f2::storage::tier::policy::sift_tier_pg_info(0, &mut gi) };
-    gi.n0
+    crate::f2::storage::tier::policy::pg_info(0).n0
 }
 pub(crate) fn crash_or_gate(kind: c_int) {
     let mut op = CTierPgOp {

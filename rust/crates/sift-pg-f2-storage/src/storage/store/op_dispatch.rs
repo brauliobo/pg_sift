@@ -27,38 +27,11 @@ pub(super) unsafe fn pin_slot_attach(
     slot: *mut *mut CSiftF2PartPin,
 ) {
     unsafe {
-        sift_pg_base::guard::write_opt(slot, pin);
-        (*s).pin = pin;
-        (*s).slot = slot;
-        if pin.is_null() {
-            return;
-        }
-        let head = (&raw mut (*pin).holds).cast::<CDlistNode>();
-        if (*head).next.is_null() {
-            (*head).prev = head;
-            (*head).next = head;
-        }
-        let node = &raw mut (*s).node;
-        (*node).next = head;
-        (*node).prev = (*head).prev;
-        (*(*head).prev).next = node;
-        (*head).prev = node;
-    }
+        crate::f2::storage::root::stor::gbuf::pin_slot_attach(pin.cast(), s.cast(), slot.cast())
+    };
 }
 pub(super) unsafe fn pin_slot_detach(s: *mut CSiftF2PinSlot) {
-    unsafe {
-        if (*s).pin.is_null() {
-            return;
-        }
-        let node = &raw mut (*s).node;
-        (*(*node).prev).next = (*node).next;
-        (*(*node).next).prev = (*node).prev;
-        if !(*s).slot.is_null() {
-            *(*s).slot = ptr::null_mut();
-        }
-        (*s).pin = ptr::null_mut();
-        (*s).slot = ptr::null_mut();
-    }
+    unsafe { crate::f2::storage::root::stor::gbuf::pin_slot_detach(s.cast()) };
 }
 use sift_abi::pg::BOOLOID as PG_BOOLOID;
 const PG_INT8OID: u32 = 20;

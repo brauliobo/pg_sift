@@ -1,4 +1,4 @@
-use crate::f2::storage::root::dml::track_prims::sift_f2s3_trk_swap_witness_try;
+use crate::f2::storage::root::dml::track_prims::trk_swap_witness;
 use crate::f2::storage::root::dml::write::sift_f2s3_write_set_cic_scope_rs;
 use crate::f2::storage::root::journal::prims::{
     CJrnlXactInfo, sift_f2s3_jrnl_raise_trim_try, sift_f2s3_jrnl_xid_info_try,
@@ -111,17 +111,11 @@ pub(super) unsafe fn wr_ambulkdelete_rs(
                 )
             })?;
             let cs = hearing;
-            let mut sw_ok = false;
-            let (mut w0, mut w1) = (0u32, 0u32);
-            if origin != 0 {
-                host_result!(sift_f2s3_trk_swap_witness_try(
-                    heaprel.cast(),
-                    irel.cast(),
-                    &mut w0,
-                    &mut w1,
-                    &mut sw_ok
-                ))?;
-            }
+            let (sw_ok, w0, w1) = if origin != 0 {
+                trk_swap_witness(heaprel.cast(), irel.cast())?
+            } else {
+                (false, 0, 0)
+            };
             if origin != 0 && sw_ok && w0 == w1 {
                 witness = w0;
                 seal = cs;

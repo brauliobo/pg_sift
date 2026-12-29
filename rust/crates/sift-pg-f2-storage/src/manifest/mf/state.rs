@@ -35,19 +35,16 @@ impl MfCreated {
         }
     }
     pub fn alloc_page(&mut self, rel: *mut HostRel) -> Result<u32, SiftError> {
-        let mut blk = INVALID_BLOCK_NUMBER;
-        let mut ok = false;
-        unsafe { sift_mf_pg_take_preferred_page_try(rel, &mut blk, &mut ok) }?;
-        if !ok {
-            blk = alloc_meta_page_top_inner(rel)?;
-        }
+        let blk = match unsafe { sift_mf_pg_take_preferred_page_try(rel) }? {
+            Some(blk) => blk,
+            None => alloc_meta_page_top_inner(rel)?,
+        };
         self.blks.push(blk);
         Ok(blk)
     }
     pub fn stage_block(&mut self, rel: *mut HostRel, preferred: bool) -> Result<u32, SiftError> {
         unsafe {
-            let (mut p0, mut w0) = (0u64, 0u64);
-            sift_mf_pg_usage(&mut p0, &mut w0);
+            let (p0, w0) = sift_mf_pg_usage();
             if self.staged.is_null() {
                 host_result!(sift_mf_pg_spool_op_try(
                     0,
@@ -57,16 +54,15 @@ impl MfCreated {
                     ptr::null_mut()
                 ))?;
             }
-            let mut blk = INVALID_BLOCK_NUMBER;
-            let mut ok = false;
-            if preferred {
-                sift_mf_pg_take_preferred_page_try(rel, &mut blk, &mut ok)?;
-            }
-            if !ok {
-                blk = alloc_meta_page_top_inner(rel)?;
-            }
-            let (mut p1, mut w1) = (0u64, 0u64);
-            sift_mf_pg_usage(&mut p1, &mut w1);
+            let blk = if preferred {
+                match sift_mf_pg_take_preferred_page_try(rel)? {
+                    Some(blk) => blk,
+                    None => alloc_meta_page_top_inner(rel)?,
+                }
+            } else {
+                alloc_meta_page_top_inner(rel)?
+            };
+            let (p1, w1) = sift_mf_pg_usage();
             sift_owner_stats.alloc_pages += p1.saturating_sub(p0);
             sift_owner_stats.alloc_wal += w1.saturating_sub(w0);
             self.pending = blk;

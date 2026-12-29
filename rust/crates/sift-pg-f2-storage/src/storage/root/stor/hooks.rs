@@ -34,11 +34,7 @@ pub unsafe fn sift_f2d_alloc_huge(
         value: bytes as u64,
         ..StorageAccess::new(0, i32::from(zero), cx.cast())
     };
-    if unsafe { r.access(err) } == SiftStatus::Ok {
-        r.context.cast()
-    } else {
-        ptr::null_mut()
-    }
+    unsafe { r.access_ctx_ptr(err) }
 }
 pub unsafe fn sift_f2d_repalloc_huge(
     p: *mut c_void,
@@ -49,11 +45,7 @@ pub unsafe fn sift_f2d_repalloc_huge(
         value: bytes as u64,
         ..StorageAccess::new(1, 0, p.cast())
     };
-    if unsafe { r.access(err) } == SiftStatus::Ok {
-        r.context.cast()
-    } else {
-        ptr::null_mut()
-    }
+    unsafe { r.access_ctx_ptr(err) }
 }
 pub fn sift_f2d_top_xact_mcxt() -> *mut HostMemCtx {
     stor_globals().relation.cast()
@@ -67,11 +59,7 @@ pub unsafe fn sift_f2d_mcxt_create(
         context: name.cast_mut().cast(),
         ..StorageAccess::new(2, 0, parent.cast())
     };
-    if unsafe { r.access(err) } == SiftStatus::Ok {
-        r.result.cast()
-    } else {
-        ptr::null_mut()
-    }
+    unsafe { r.access_ptr(err) }
 }
 pub unsafe fn sift_f2d_mcxt_create_exact(
     parent: *mut HostMemCtx,
@@ -82,11 +70,7 @@ pub unsafe fn sift_f2d_mcxt_create_exact(
         context: name.cast_mut().cast(),
         ..StorageAccess::new(2, 1, parent.cast())
     };
-    if unsafe { r.access(err) } == SiftStatus::Ok {
-        r.result.cast()
-    } else {
-        ptr::null_mut()
-    }
+    unsafe { r.access_ptr(err) }
 }
 pub unsafe fn sift_f2d_pglz_compress(src: *const c_char, slen: i32, dst: *mut c_char) -> i32 {
     let mut r = StorageMetadata {

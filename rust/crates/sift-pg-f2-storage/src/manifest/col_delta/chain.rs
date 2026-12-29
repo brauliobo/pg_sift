@@ -321,9 +321,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         let mut data_head = if fresh || !indexed {
             anchor.delta_head_blkno
         } else {
-            let mut dh = INVALID_BLOCK_NUMBER;
-            sift_r3_cd_writer_dir_data_head_try(w, anchor.delta_head_blkno, &mut dh)?;
-            dh
+            sift_r3_cd_writer_dir_data_head_try(w, anchor.delta_head_blkno)?
         };
         if fresh || leaves {
             flags = if leaves {
@@ -339,14 +337,12 @@ pub unsafe fn sift_rs_col_delta_chain_append(
             }
         }
         if !fresh {
-            let mut ok = false;
             let dir_head = if indexed {
                 anchor.delta_head_blkno
             } else {
                 INVALID_BLOCK_NUMBER
             };
-            sift_r3_cd_writer_append_head_try(w, data_head, dir_head, batch, next, &mut ok)?;
-            if ok {
+            if sift_r3_cd_writer_append_head_try(w, data_head, dir_head, batch, next)? {
                 anchor.max_xid = fxid_max(anchor.max_xid, bmax);
             }
         }
@@ -363,7 +359,7 @@ pub unsafe fn sift_rs_col_delta_chain_append(
         let mut blks: Vec<u32> = Vec::new();
         let mut added: Vec<CSiftColDeltaBatch> = Vec::new();
         if npages > 0 {
-            sift_r3_cd_writer_reserve_gens_try(w, npages, &mut pgen)?;
+            pgen = sift_r3_cd_writer_reserve_gens_try(w, npages)?;
             blks.reserve(npages as usize);
             added.reserve(npages as usize);
         }
@@ -373,28 +369,14 @@ pub unsafe fn sift_rs_col_delta_chain_append(
             off += part.nbytes;
             remaining -= u32::from(part.nentries);
             if !indexed && anchor.npages >= SIFT_CDDIR_FLAT_PAGES {
-                let mut new_dir = INVALID_BLOCK_NUMBER;
-                sift_r3_cd_writer_dir_promote_try(
-                    w,
-                    data_head,
-                    c_int::from(anchor.npages),
-                    &mut new_dir,
-                )?;
-                anchor.delta_head_blkno = new_dir;
+                anchor.delta_head_blkno =
+                    sift_r3_cd_writer_dir_promote_try(w, data_head, c_int::from(anchor.npages))?;
                 anchor.flags |= SIFT_CDLA_INDEXED_DIR;
                 indexed = true;
             }
-            let mut new_blk = INVALID_BLOCK_NUMBER;
-            sift_r3_cd_writer_new_page_try(
-                w,
-                &part,
-                data_head,
-                anchor.npages + 1,
-                pgen,
-                &mut new_blk,
-            )?;
+            data_head =
+                sift_r3_cd_writer_new_page_try(w, &part, data_head, anchor.npages + 1, pgen)?;
             pgen += 1;
-            data_head = new_blk;
             if indexed {
                 blks.push(data_head);
                 part.bytes = ptr::null_mut();
@@ -407,16 +389,13 @@ pub unsafe fn sift_rs_col_delta_chain_append(
             anchor.max_xid = fxid_max(anchor.max_xid, bmax);
         }
         if !added.is_empty() {
-            let mut new_dir = INVALID_BLOCK_NUMBER;
-            sift_r3_cd_writer_dir_add_try(
+            anchor.delta_head_blkno = sift_r3_cd_writer_dir_add_try(
                 w,
                 anchor.delta_head_blkno,
                 blks.as_ptr(),
                 added.as_ptr(),
                 added.len() as i32,
-                &mut new_dir,
             )?;
-            anchor.delta_head_blkno = new_dir;
         }
         if npages > 0 {
             sift_r3_cd_writer_commit_anchor_try(w, anchor)?;
@@ -484,11 +463,13 @@ pub unsafe fn sift_rs_col_delta_chain_read_pruned(
                 }
                 *chain.blks.add(i) = blk;
                 let dst = chain.arena.add(i * BLCKSZ);
-                let st = sift_r3_cd_reader_read_try(reader, blk, dst, &mut w, &mut eb);
-                if st != SiftStatus::Ok {
-                    sift_col_delta_chain_free(chain);
-                    return Err(err_from_buf(st, &eb));
-                }
+                w = match sift_r3_cd_reader_read_try(reader, blk, dst) {
+                    Ok(why) => why,
+                    Err(e) => {
+                        sift_col_delta_chain_free(chain);
+                        return Err(e);
+                    }
+                };
                 if w.is_null() {
                     w = sift_col_delta_page_check(dst);
                 }

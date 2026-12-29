@@ -280,14 +280,9 @@ pub(crate) unsafe fn try_alloc(
     zero: bool,
     huge: bool,
 ) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let p = unsafe { sift_r3_palloc_try(cx, bytes.max(1), zero, huge, &mut eb) };
+    let p = unsafe { sift_r3_palloc_try(cx, bytes.max(1), zero, huge) }?;
     if p.is_null() {
-        return Err(if eb.status != SiftStatus::Ok as u32 {
-            err_from_buf_u32(eb.status, &eb)
-        } else {
-            oom_err()
-        });
+        return Err(oom_err());
     }
     Ok(p)
 }
@@ -297,14 +292,9 @@ pub(crate) unsafe fn try_realloc(
     bytes: usize,
     huge: bool,
 ) -> Result<*mut u8, SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let p = unsafe { sift_r3_repalloc_try(ptr, bytes.max(1), huge, &mut eb) };
+    let p = unsafe { sift_r3_repalloc_try(ptr, bytes.max(1), huge) }?;
     if p.is_null() {
-        return Err(if eb.status != SiftStatus::Ok as u32 {
-            err_from_buf_u32(eb.status, &eb)
-        } else {
-            oom_err()
-        });
+        return Err(oom_err());
     }
     Ok(p)
 }

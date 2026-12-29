@@ -149,13 +149,10 @@ unsafe fn load_snap(
                     let mut old_ords = vec![0u16; nsm];
                     let mut old_gens = vec![0u64; nsm];
                     for k in 0..nsm {
-                        let m = sr.scope_maps.byte_add(k * elem_sz);
-                        sift_f2s3_cache_scope_map_key(
-                            m,
-                            &mut old_loaded[k],
-                            &mut old_ords[k],
-                            &mut old_gens[k],
-                        );
+                        let c = cache_scope_map_key(sr.scope_maps.byte_add(k * elem_sz));
+                        old_loaded[k] = c.loaded;
+                        old_ords[k] = c.ord;
+                        old_gens[k] = c.meta_gen;
                     }
                     let sc_sl = opt_slice(scopes, ns);
                     let new_ords: Vec<u16> = sc_sl.iter().map(|r| r.scope_ord).collect();

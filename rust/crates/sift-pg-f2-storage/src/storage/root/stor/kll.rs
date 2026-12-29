@@ -11,7 +11,6 @@ use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule_gp::{sift_r3_mcxt_current, sift_r3_mcxt_switch};
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::build::du::{UniqueIndex, res_to_status, reset_mcxt, unit_to_status};
-use crate::f2::storage::common::pg_rs_call_out;
 use crate::f2::storage::l0::del::pend::stamp::sift_pend_del_read;
 use crate::f2::storage::l0::ops::slab::sift_l0_slab_read;
 use crate::f2::storage::l0::ops::stage_exports::sift_stage_has_pending;
@@ -21,8 +20,8 @@ use crate::f2::storage::part::base::format_exports::sift_r3_part_open_desc;
 use crate::f2::storage::part::vis::sift_vis_part_inserts_settled;
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::{
-    ColumnProjection, StorageAccess, StorageMetadata, StoreLayout, sql_err, stor_mcxt_create,
-    stor_mcxt_delete, stor_rel_att, stor_rel_info,
+    ColumnProjection, StorageAccess, StorageMetadata, StoreLayout, pg_rs_call_result, sql_err,
+    stor_mcxt_create, stor_mcxt_delete, stor_rel_att, stor_rel_info,
 };
 use crate::host::{
     CR3KllTarget, CSiftF2KllSec, CXidCache, sift_f2_kll_load, sift_f2_kll_merge_col,
@@ -48,96 +47,85 @@ pub unsafe extern "C" fn sift_rs_approx_quantile_sql(
         "sift.approx_quantiles"
     };
     unsafe {
-        pg_rs_call_out(ptr::null_mut(), 0usize, |ret, eb| {
-            let res = (|| -> Result<usize, SiftError> {
-                let mut fr = StorageAccess {
-                    kind: 10,
-                    ..Default::default()
-                };
-                fr.count = i32::from(scalar);
-                fr.relation = fcinfo.cast();
-                fr.access_result()?;
-                let nmask = fr.result_code;
-                for (bit, arg_name) in
-                    [(0, "rel"), (1, "col"), (2, if scalar { "p" } else { "ps" })]
-                {
-                    if (nmask & (1 << bit)) != 0 {
-                        return Err(sql_err(
-                            b"22004",
-                            format!("{fn_name}: {arg_name} cannot be NULL"),
-                            "",
-                            "",
-                        ));
-                    }
+        pg_rs_call_result(ptr::null_mut(), 0usize, || {
+            let mut fr = StorageAccess {
+                kind: 10,
+                count: i32::from(scalar),
+                relation: fcinfo.cast(),
+                ..Default::default()
+            };
+            fr.access_result()?;
+            let nmask = fr.result_code;
+            for (bit, arg_name) in [(0, "rel"), (1, "col"), (2, if scalar { "p" } else { "ps" })] {
+                if (nmask & (1 << bit)) != 0 {
+                    return Err(sql_err(
+                        b"22004",
+                        format!("{fn_name}: {arg_name} cannot be NULL"),
+                        "",
+                        "",
+                    ));
                 }
-                let relid = fr.oid;
-                let col_cstr = fr.context.cast::<c_char>();
-                let where_cstr = fr.result.cast::<c_char>();
-                let ps_datum = fr.value as usize;
-                let ps_vec: Vec<f64> = if scalar {
-                    vec![fr.rows_estimate]
-                } else {
-                    let mut ar = StorageAccess {
-                        value: fr.value,
-                        ..StorageAccess::new(10, 1, fcinfo.cast())
-                    };
-                    ar.access_result()?;
-                    if ar.result_code != 0 {
-                        return Err(sql_err(
-                            b"22004",
-                            format!("{fn_name}: ps must be a one-dimensional array without NULL"),
-                            "",
-                            "",
-                        ));
-                    }
-                    let n = ar.count.max(0) as usize;
-                    let elems = ar.context.cast::<u64>();
-                    let mut v = Vec::with_capacity(n);
-                    for i in 0..n {
-                        v.push(f64::from_bits(*elems.add(i)));
-                    }
-                    v
-                };
-                let np = ps_vec.len() as u32;
-                let mut out_vals = vec![0.0f64; ps_vec.len().max(1)];
-                let mut exact: usize = 0;
-                let mut mode: c_int = 0;
-                sift_rs_approx_quantile(sift_pg_col::f2::kll_sql::SiftRsApproxQuantileArgs {
-                    relid,
-                    col: col_cstr,
-                    ps: ps_vec.as_ptr(),
-                    np,
-                    where_sql: where_cstr,
-                    scalar,
-                    ps_datum,
-                    out_vals: out_vals.as_mut_ptr(),
-                    exact_out: &mut exact,
-                    mode_out: &mut mode,
-                })?;
-                if mode == 0 {
-                    let mut nr = StorageAccess::new(10, 3, fcinfo.cast());
-                    nr.access_result()?;
-                    return Ok(0);
-                }
-                if mode == 2 {
-                    return Ok(exact);
-                }
-                if scalar {
-                    return Ok(out_vals[0].to_bits() as usize);
-                }
-                let mut cr = StorageAccess {
-                    result_code: np as i32,
-                    context: (out_vals.as_ptr().cast_mut()).cast(),
-                    ..StorageAccess::new(10, 2, fcinfo.cast())
-                };
-                cr.access_result()?;
-                Ok(cr.value as usize)
-            })();
-            let (v, st) = res_to_status(res, eb);
-            if let Some(d) = v {
-                *ret = d;
             }
-            st
+            let relid = fr.oid;
+            let col_cstr = fr.context.cast::<c_char>();
+            let where_cstr = fr.result.cast::<c_char>();
+            let ps_datum = fr.value as usize;
+            let ps_vec: Vec<f64> = if scalar {
+                vec![fr.rows_estimate]
+            } else {
+                let mut ar = StorageAccess {
+                    value: fr.value,
+                    ..StorageAccess::new(10, 1, fcinfo.cast())
+                };
+                ar.access_result()?;
+                if ar.result_code != 0 {
+                    return Err(sql_err(
+                        b"22004",
+                        format!("{fn_name}: ps must be a one-dimensional array without NULL"),
+                        "",
+                        "",
+                    ));
+                }
+                let n = ar.count.max(0) as usize;
+                sift_pg_base::guard::opt_slice(ar.context.cast::<u64>(), n)
+                    .iter()
+                    .map(|&bits| f64::from_bits(bits))
+                    .collect()
+            };
+            let np = ps_vec.len() as u32;
+            let mut out_vals = vec![0.0f64; ps_vec.len().max(1)];
+            let mut exact: usize = 0;
+            let mut mode: c_int = 0;
+            sift_rs_approx_quantile(sift_pg_col::f2::kll_sql::SiftRsApproxQuantileArgs {
+                relid,
+                col: col_cstr,
+                ps: ps_vec.as_ptr(),
+                np,
+                where_sql: where_cstr,
+                scalar,
+                ps_datum,
+                out_vals: out_vals.as_mut_ptr(),
+                exact_out: &mut exact,
+                mode_out: &mut mode,
+            })?;
+            if mode == 0 {
+                let mut nr = StorageAccess::new(10, 3, fcinfo.cast());
+                nr.access_result()?;
+                return Ok(0);
+            }
+            if mode == 2 {
+                return Ok(exact);
+            }
+            if scalar {
+                return Ok(out_vals[0].to_bits() as usize);
+            }
+            let mut cr = StorageAccess {
+                result_code: np as i32,
+                context: (out_vals.as_ptr().cast_mut()).cast(),
+                ..StorageAccess::new(10, 2, fcinfo.cast())
+            };
+            cr.access_result()?;
+            Ok(cr.value as usize)
         })
     }
 }

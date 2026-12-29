@@ -97,10 +97,13 @@ pub(crate) unsafe fn xlog_root_inner(
 ) -> Result<*mut u8, SiftError> {
     unsafe {
         let xr = &*x;
-        for i in 0..xr.n.max(0) as usize {
-            if sift_f2_pg_buf_blkno(xr.buf[i]) == SIFT_FSM_BLKNO {
-                return Ok(xr.page[i].cast());
-            }
+        let n = xr.n.max(0) as usize;
+        if let Some((_, &page)) = xr.buf[..n]
+            .iter()
+            .zip(&xr.page[..n])
+            .find(|&(&b, _)| sift_f2_pg_buf_blkno(b) == SIFT_FSM_BLKNO)
+        {
+            return Ok(page.cast());
         }
         let buf = read_root_inner(rel, BUFFER_LOCK_EXCLUSIVE)?;
         let (mut page, raw_buf) = (ptr::null_mut(), buf.buf);

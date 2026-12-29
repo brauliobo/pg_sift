@@ -5,8 +5,7 @@ use crate::f2::storage::source_root::{
 };
 use crate::guard::run_ffi;
 use core::ffi::{CStr, c_char, c_int, c_void};
-use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use std::collections::HashSet;
 const F2_AUTO_SAMPLE: u32 = 4096;
@@ -51,9 +50,8 @@ impl Default for CAutoCandInfo {
 }
 pub type SampleVisitFn = unsafe extern "C" fn(*mut c_void, c_int, *mut c_void) -> bool;
 use super::prims::{
-    sift_f2s3_order_auto_prelude_try, sift_f2s3_order_cands_try, sift_f2s3_order_collect_try,
-    sift_f2s3_order_sample_vals_try, sift_f2s3_order_scan_ctx_try, sift_f2s3_order_visit_range_try,
-    sift_f2s3_order_visit_stored_try,
+    order_auto_prelude, order_cands, order_scan_close, order_scan_open, order_visit_range,
+    sift_f2s3_order_collect_try, sift_f2s3_order_sample_vals_try, sift_f2s3_order_visit_stored_try,
 };
 pub unsafe extern "C" fn sift_col_sample_visit(
     heap: *mut HostRel,
@@ -65,15 +63,12 @@ pub unsafe extern "C" fn sift_col_sample_visit(
         pg_rs_call(heap, |eb| {
             run_ffi(eb, || {
                 let s = &*sample;
-                let mut ceb = SiftErrBuf::default();
                 if !s.rows.is_null() {
-                    let st = sift_f2s3_order_visit_stored_try(heap, sample, visit, arg, &mut ceb);
-                    sift_pg_base::pg::error::check_status(st, &ceb)?;
-                    return Ok(());
+                    return sift_pg_base::host_result!(sift_f2s3_order_visit_stored_try(
+                        heap, sample, visit, arg
+                    ));
                 }
-                let (mut snap, mut slot) = (ptr::null_mut(), ptr::null_mut());
-                let st = sift_f2s3_order_scan_ctx_try(heap, true, &mut snap, &mut slot, &mut ceb);
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                let scan = order_scan_open(heap)?;
                 let rres = (|| -> Result<(), SiftError> {
                     let ranges = s.nranges;
                     let mut seen: c_int = 0;
@@ -98,22 +93,22 @@ pub unsafe extern "C" fn sift_col_sample_visit(
                             &mut len,
                         );
                         let limit = s.capacity.min(seen + quota);
-                        sift_f2s3_order_visit_range_try(
+                        seen = order_visit_range(
                             heap,
-                            snap.cast(),
-                            slot.cast(),
+                            scan.snap.cast(),
+                            scan.slot.cast(),
                             start,
                             len,
                             i,
                             limit,
-                            &mut seen,
+                            seen,
                             visit,
                             arg,
                         )?;
                     }
                     Ok(())
                 })();
-                let _ = sift_f2s3_order_scan_ctx_try(heap, false, &mut snap, &mut slot, &mut ceb);
+                order_scan_close(scan);
                 rres
             })
         });
@@ -138,26 +133,12 @@ pub unsafe extern "C" fn sift_f2_resolve_auto(
     unsafe {
         pg_rs_call_out(index, 0u32, |out, eb| {
             run_ffi(eb, || {
-                let mut ceb = SiftErrBuf::default();
-                let (mut need_sample, mut paths_pending) = (false, false);
-                sift_f2s3_order_auto_prelude_try(
-                    heap,
-                    index,
-                    sample,
-                    &mut need_sample,
-                    &mut paths_pending,
-                )?;
+                let prelude = order_auto_prelude(heap, index, sample)?;
+                let paths_pending = prelude.paths_pending;
                 let mut deferred = false;
-                if need_sample {
+                if prelude.pending {
                     let mut cands = [CAutoCandInfo::default(); 32];
-                    let mut nc: c_int = 0;
-                    sift_f2s3_order_cands_try(
-                        heap,
-                        index,
-                        cands.as_mut_ptr(),
-                        cands.len() as c_int,
-                        &mut nc,
-                    )?;
+                    let nc = order_cands(heap, index, cands.as_mut_ptr(), cands.len() as c_int)?;
                     let ncu = usize::try_from(nc).unwrap_or(0);
                     let rows = u32::try_from((*sample).nrows)
                         .unwrap_or(0)
@@ -168,7 +149,7 @@ pub unsafe extern "C" fn sift_f2_resolve_auto(
                         let total = (rows as usize) * ncu;
                         let mut vals = vec![0i64; total];
                         let mut nulls = vec![true; total];
-                        let st = sift_f2s3_order_sample_vals_try(
+                        sift_pg_base::host_result!(sift_f2s3_order_sample_vals_try(
                             heap,
                             sample,
                             hatts.as_ptr(),
@@ -176,9 +157,7 @@ pub unsafe extern "C" fn sift_f2_resolve_auto(
                             rows,
                             vals.as_mut_ptr(),
                             nulls.as_mut_ptr(),
-                            &mut ceb,
-                        );
-                        sift_pg_base::pg::error::check_status(st, &ceb)?;
+                        ))?;
                         for (ci, c) in cands[..ncu].iter().enumerate() {
                             let mut seen = HashSet::new();
                             let mut nn = 0u32;
@@ -228,14 +207,14 @@ pub unsafe extern "C" fn sift_f2_resolve_auto(
                             0
                         };
                         let t_hatt = if tm >= 0 { cands[tm as usize].hatt } else { 0 };
-                        let st = crate::f2::storage::root::leaf::f2r_set_key_order(
-                            heap,
-                            index.cast(),
-                            e_hatt,
-                            t_hatt,
-                            &mut ceb,
-                        );
-                        sift_pg_base::pg::error::check_status(st, &ceb)?;
+                        sift_pg_base::host_result!(
+                            crate::f2::storage::root::leaf::f2r_set_key_order(
+                                heap,
+                                index.cast(),
+                                e_hatt,
+                                t_hatt,
+                            )
+                        )?;
                     }
                 }
                 let _ = CStr::from_bytes_with_nul;

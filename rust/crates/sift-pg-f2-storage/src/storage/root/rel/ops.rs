@@ -4,10 +4,11 @@ use crate::abi::{
 };
 use crate::f2::storage::abi::consts::SIFT_META_FLAG_QUARANTINED;
 use crate::f2::storage::common::{pg_rs_call, pg_rs_call_out, unsupported_err};
+use crate::f2::storage::root::leaf;
 use crate::guard::run_ffi;
 use core::cell::RefCell;
 use core::ffi::{c_char, c_int, c_void};
-use sift_abi::{HostRel, SiftErrBuf};
+use sift_abi::HostRel;
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::global as pg_global;
 #[derive(Copy, Clone)]
@@ -21,13 +22,12 @@ sift_pg_base::pg_backend_local! {
     static PENDING_HASHES: RefCell<Vec<PendingHash>> = const { RefCell::new(Vec::new()) };
 }
 use crate::storage::root::rel::prims::{
-    sift_f2s3_relops_alter_check_try, sift_f2s3_relops_cur_ids, sift_f2s3_relops_hook_try,
-    sift_f2s3_relops_init_rel_try, sift_f2s3_relops_inval_try, sift_f2s3_relops_max_leaves,
-    sift_f2s3_relops_rekey_hash_try, sift_f2s3_relops_stored_meta_try,
-    sift_f2s3_relops_take_leaves_try, sift_f2s3_relops_write_hash_try,
+    relops_cur_ids, relops_hook, relops_rekey_hash, relops_stored_meta, relops_take_leaves,
+    relops_write_hash, sift_f2s3_relops_alter_check_try, sift_f2s3_relops_init_rel_try,
+    sift_f2s3_relops_inval_try,
 };
 pub extern "C" fn sift_f2_max_leaves() -> c_int {
-    sift_f2s3_relops_max_leaves()
+    unsafe { leaf::f2r_max_leaves() }
 }
 pub unsafe extern "C" fn sift_f2_init_rel(
     index: *mut HostRel,
@@ -76,7 +76,7 @@ pub unsafe extern "C" fn sift_f2s3_relops_xact_cb_rs(event: c_int) {
                         if p.superseded_by != 0 || done.contains(&p.index) {
                             continue;
                         }
-                        sift_f2s3_relops_write_hash_try(p.index, p.hash)?;
+                        relops_write_hash(p.index, p.hash)?;
                         done.push(p.index);
                     }
                     Ok(())
@@ -115,25 +115,22 @@ pub unsafe extern "C" fn sift_f2s3_relops_subxact_cb_rs(
     });
 }
 pub unsafe extern "C" fn sift_f2_schema_hash_forget(index: *mut HostRel) {
-    let (mut relid, mut subid) = (0u32, 0u32);
-    unsafe { sift_f2s3_relops_cur_ids(index, &mut relid, &mut subid) };
+    let ids = unsafe { relops_cur_ids(index) };
     PENDING_HASHES.with(|c| {
         for p in c.borrow_mut().iter_mut() {
-            if p.index == relid && p.superseded_by == 0 {
-                p.superseded_by = subid;
+            if p.index == ids.relid && p.superseded_by == 0 {
+                p.superseded_by = ids.subid;
             }
         }
     });
 }
 unsafe fn defer_schema_hash(index: *mut HostRel, hash: u32) -> Result<(), SiftError> {
-    let (mut relid, mut subid) = (0u32, 0u32);
-    let _eb = SiftErrBuf::default();
-    unsafe { sift_f2s3_relops_hook_try(index, &mut relid, &mut subid) }?;
+    let h = unsafe { relops_hook(index) }?;
     PENDING_HASHES.with(|c| {
         c.borrow_mut().push(PendingHash {
-            index: relid,
+            index: h.relid,
             hash,
-            subid,
+            subid: h.subid,
             superseded_by: 0,
         });
     });
@@ -147,20 +144,10 @@ pub unsafe extern "C" fn sift_f2_stored_layout(
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
-                let (mut has, mut relid, mut meta_hash) = (false, 0u32, 0u32);
-                let mut state_flags = 0u32;
-                let _ceb = SiftErrBuf::default();
-                sift_f2s3_relops_stored_meta_try(
-                    index,
-                    &mut has,
-                    &mut relid,
-                    &mut meta_hash,
-                    &mut state_flags,
-                )?;
-                if !has {
+                let Some((relid, meta_hash, state_flags)) = relops_stored_meta(index)? else {
                     *out = false;
                     return Ok(());
-                }
+                };
                 let pending = PENDING_HASHES.with(|c| {
                     c.borrow()
                         .iter()
@@ -191,21 +178,12 @@ pub unsafe extern "C" fn sift_f2_rekey_layout(
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
-                let (mut before_hash, mut schema_hash) = (0u32, 0u32);
-                let _ceb = SiftErrBuf::default();
-                sift_f2s3_relops_rekey_hash_try(
-                    schema.cast(),
-                    attno,
-                    from,
-                    to,
-                    &mut before_hash,
-                    &mut schema_hash,
-                )?;
-                if before_hash != hash {
+                let h = relops_rekey_hash(schema.cast(), attno, from, to)?;
+                if h.renamed != hash {
                     *out = false;
                     return Ok(());
                 }
-                defer_schema_hash(index, schema_hash)?;
+                defer_schema_hash(index, h.original)?;
                 *out = true;
                 Ok(())
             })
@@ -216,16 +194,13 @@ pub unsafe extern "C" fn sift_f2_take_leaves(index: *mut HostRel) -> bool {
     unsafe {
         pg_rs_call_out(index, false, |out, eb| {
             run_ffi(eb, || {
-                let (mut holds, mut schema_hash) = (false, 0u32);
-                let mut ceb = SiftErrBuf::default();
-                sift_f2s3_relops_take_leaves_try(index, &mut holds, &mut schema_hash)?;
-                if holds {
+                let sh = relops_take_leaves(index)?;
+                if sh.holds_rows {
                     *out = false;
                     return Ok(());
                 }
-                defer_schema_hash(index, schema_hash)?;
-                let st = sift_f2s3_relops_inval_try(index, &mut ceb);
-                sift_pg_base::pg::error::check_status(st, &ceb)?;
+                defer_schema_hash(index, sh.hash)?;
+                sift_pg_base::host_result!(sift_f2s3_relops_inval_try(index))?;
                 *out = true;
                 Ok(())
             })

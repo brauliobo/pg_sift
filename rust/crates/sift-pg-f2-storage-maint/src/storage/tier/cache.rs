@@ -81,17 +81,10 @@ pub struct CFcEvicted {
     pub _pad: u32,
 }
 const _: () = assert!(size_of::<CFcEvicted>() == 512);
+sift_pg_base::from_zeros!(CFcEvicted);
 impl Default for CFcEvicted {
     fn default() -> Self {
-        Self {
-            dir: [0; 480],
-            hash_hi: 0,
-            hash_lo: 0,
-            idx: 0,
-            bytes: 0,
-            seg_id: 0,
-            _pad: 0,
-        }
+        sift_pg_base::zero::FromZeros::new_zeroed()
     }
 }
 pub(crate) struct TierCacheHost {

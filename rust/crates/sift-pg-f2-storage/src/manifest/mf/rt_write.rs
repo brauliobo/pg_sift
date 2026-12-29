@@ -118,12 +118,10 @@ fn stage_batch(
     created: &mut MfCreated,
 ) -> Result<(), SiftError> {
     let blk = created.stage_block(rel, false)?;
-    let (mut p0, mut w0) = (0u64, 0u64);
-    sift_mf_pg_usage(&mut p0, &mut w0);
+    let (p0, w0) = sift_mf_pg_usage();
     stage_batch_inner(rel, b, blk)?;
     unsafe {
-        let (mut p1, mut w1) = (0u64, 0u64);
-        sift_mf_pg_usage(&mut p1, &mut w1);
+        let (p1, w1) = sift_mf_pg_usage();
         sift_owner_stats.queue_pages += p1.saturating_sub(p0);
         sift_owner_stats.queue_wal += w1.saturating_sub(w0);
         sift_owner_stats.staged += 1;
@@ -288,8 +286,7 @@ pub(crate) fn mf_publish_inner(
         if ch.owners.is_some() {
             if !sift_f2_pg_struct_epoch_attach() && publish.0.lock.is_null() {
                 publish.acquire(rel, true)?;
-                let mut w = 0u64;
-                sift_mf_pg_usage(&mut locked_start, &mut w);
+                locked_start = sift_mf_pg_usage().0;
             }
             if !prepare_owners_inner(rel, t, ch, created)? {
                 sift_owner_stats.conflicts += 1;
@@ -354,8 +351,7 @@ pub(crate) fn mf_publish_inner(
         if publish.0.lock.is_null() {
             publish.acquire(rel, true)?;
             if ch.owners.is_some() {
-                let mut w = 0u64;
-                sift_mf_pg_usage(&mut locked_start, &mut w);
+                locked_start = sift_mf_pg_usage().0;
             }
         }
         let (p_used, s_used) = {
@@ -437,20 +433,15 @@ pub(crate) fn mf_publish_inner(
         meta_seal_buf(&mut *p0.cast::<[u8; BLCKSZ]>(), sz);
         let r = ch.retire.as_deref_mut().expect("retire initialized");
         if r.payload.count > 0 || r.structural.count > 0 {
-            let (mut p_b, mut w_b) = (0u64, 0u64);
-            sift_mf_pg_usage(&mut p_b, &mut w_b);
+            let (p_b, w_b) = sift_mf_pg_usage();
             attach_batches_inner(rel, &mut x.raw, r, sx)?;
-            {
-                let (mut p_a, mut w_a) = (0u64, 0u64);
-                sift_mf_pg_usage(&mut p_a, &mut w_a);
-                sift_owner_stats.queue_pages += p_a.saturating_sub(p_b);
-                sift_owner_stats.queue_wal += w_a.saturating_sub(w_b);
-            }
+            let (p_a, w_a) = sift_mf_pg_usage();
+            sift_owner_stats.queue_pages += p_a.saturating_sub(p_b);
+            sift_owner_stats.queue_wal += w_a.saturating_sub(w_b);
         }
         x.finish()?;
         if ch.owners.is_some() {
-            let (mut p_a, mut w_a) = (0u64, 0u64);
-            sift_mf_pg_usage(&mut p_a, &mut w_a);
+            let (p_a, _) = sift_mf_pg_usage();
             sift_owner_stats.publications += 1;
             sift_owner_stats.retired += r.packed;
             sift_owner_stats.locked_pages += p_a.saturating_sub(locked_start);

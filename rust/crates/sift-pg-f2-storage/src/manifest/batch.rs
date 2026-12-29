@@ -20,12 +20,10 @@ pub struct ManifestBatchHandle {
 }
 impl ManifestBatchHandle {
     fn alloc_blk(&mut self) -> Result<u32, SiftError> {
-        let mut blk = BlockNo::INVALID.as_u32();
-        let mut ok = false;
-        unsafe { sift_mf_pg_take_preferred_page_try(self.rel, &mut blk, &mut ok) }?;
-        if !ok {
-            blk = alloc_meta_page_top_inner(self.rel)?;
-        }
+        let blk = match unsafe { sift_mf_pg_take_preferred_page_try(self.rel) }? {
+            Some(blk) => blk,
+            None => alloc_meta_page_top_inner(self.rel)?,
+        };
         self.pending = blk;
         self.state.created.push(blk);
         self.pending = BlockNo::INVALID.as_u32();

@@ -43,9 +43,8 @@ struct PackBin {
     n: usize,
 }
 use super::prims::{
-    sift_f2s3_pack_commit_batch_try, sift_f2s3_pack_due_try, sift_f2s3_pack_item_len_try,
-    sift_f2s3_pack_meta_compat_try, sift_f2s3_pack_read_packable_try,
-    sift_f2s3_pack_rehome_tail_commit_try, sift_f2s3_pack_stage_pace_try, sift_f2s3_pack_visit,
+    pack_item_len, pack_read_packable, pack_rehome_tail_commit, sift_f2s3_pack_commit_batch_try,
+    sift_f2s3_pack_stage_pace_try, sift_f2s3_pack_visit,
 };
 #[derive(Copy, Clone, Debug)]
 pub(super) struct PackGroupC {
@@ -105,9 +104,7 @@ unsafe fn survey_part(
     d: &CSiftPartDesc,
     cands: &mut Vec<PackCand>,
 ) -> Result<(), SiftError> {
-    let mut len = 0u32;
-    let _eb = SiftErrBuf::default();
-    unsafe { sift_f2s3_pack_item_len_try(rel, d, e.part_id as u32, &mut len) }?;
+    let len = unsafe { pack_item_len(rel, d, e.part_id as u32) }?;
     if len == 0 {
         return Ok(());
     }
@@ -128,9 +125,7 @@ unsafe fn survey_part(
 }
 unsafe fn survey(rel: *mut HostRel) -> Result<Vec<PackCand>, SiftError> {
     unsafe {
-        let mut ents = ptr::null_mut();
-        let mut nents: c_int = 0;
-        sift_f2s3_pack_read_packable_try(rel, &mut ents, &mut nents)?;
+        let (ents, nents) = pack_read_packable(rel)?;
         let mut cands = Vec::with_capacity(64);
         let res = super::walk_entry_parts(rel, ents, nents, c"sift pack survey", |e, d| {
             survey_part(rel, e, d, &mut cands)
@@ -281,9 +276,7 @@ pub unsafe extern "C" fn sift_compact_pack_tails(rel: *mut HostRel) -> c_int {
                 let st = sift_f2_pg_horizon_vac_begin_try(rel, &mut ceb);
                 sift_pg_base::pg::error::check_status(st, &ceb)?;
                 let res = (|| -> Result<c_int, SiftError> {
-                    let mut due = false;
-                    sift_f2s3_pack_due_try(rel, &mut due)?;
-                    if !due {
+                    if !crate::f2::manifest::mf::rt_read::manifest_pack_due_inner(rel)? {
                         return Ok(0);
                     }
                     let mut cands = survey(rel)?;
@@ -318,9 +311,10 @@ pub(crate) unsafe fn rehome_packed_try(
     t: *const CTail,
 ) -> Result<(), SiftError> {
     unsafe {
-        let mut compat = 0u64;
         let mut ceb = SiftErrBuf::default();
-        sift_f2s3_pack_meta_compat_try(rel, &mut compat)?;
+        let compat = crate::f2::storage::root::rel::meta_ops::read_meta_inner(rel)?
+            .common
+            .compat_flags;
         if (compat & SIFT_COMPAT_PACK_OWNERS) == 0 {
             return Ok(());
         }
@@ -407,7 +401,7 @@ pub(crate) unsafe fn rehome_packed_try(
                         sift_host_free(mr.entries);
                     }
                     if path_hi >= from {
-                        sift_f2s3_pack_rehome_tail_commit_try(rel, e)?;
+                        pack_rehome_tail_commit(rel, e)?;
                     }
                 }
             }

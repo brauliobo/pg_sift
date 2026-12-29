@@ -34,9 +34,7 @@ pub struct VacReadGuard {
 }
 impl VacReadGuard {
     pub unsafe fn begin(rel: *mut HostRel) -> Result<Self, SiftError> {
-        let mut eb = SiftErrBuf::default();
-        let st = unsafe { sift_f2_pg_horizon_vac_begin_try(rel, &mut eb) };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        unsafe { sift_pg_base::host_result!(sift_f2_pg_horizon_vac_begin_try(rel)) }?;
         Ok(Self { rel })
     }
 }
@@ -53,10 +51,11 @@ pub struct PartChangeLockGuard {
 impl PartChangeLockGuard {
     pub unsafe fn acquire(rel: *mut HostRel, part_id: u64) -> Result<Self, SiftError> {
         let mut got = false;
-        let mut eb = SiftErrBuf::default();
-        let st =
-            unsafe { sift_r3_l0_part_lock_acquire_try(rel, part_id, 0, false, &mut got, &mut eb) };
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        unsafe {
+            sift_pg_base::host_result!(sift_r3_l0_part_lock_acquire_try(
+                rel, part_id, 0, false, &mut got
+            ))
+        }?;
         Ok(Self { rel, part_id })
     }
 }
@@ -76,11 +75,8 @@ pub unsafe fn mf_read_parts(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
 ) -> Result<(*mut CPartDesc, c_int), SiftError> {
-    let mut out = ptr::null_mut();
-    let mut np: c_int = 0;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2_pg_mf_read_parts_try(rel, e, &mut out, &mut np, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
+    let (mut out, mut np) = (ptr::null_mut(), 0);
+    unsafe { sift_pg_base::host_result!(sift_f2_pg_mf_read_parts_try(rel, e, &mut out, &mut np)) }?;
     Ok((out, np))
 }
 pub unsafe fn mf_read_range(
@@ -88,13 +84,9 @@ pub unsafe fn mf_read_range(
     lo: *const u8,
     hi: *const u8,
 ) -> Result<CSiftManifestRead, SiftError> {
-    unsafe {
-        let mut out: CSiftManifestRead = FromZeros::new_zeroed();
-        let mut eb = SiftErrBuf::default();
-        let st = sift_f2_pg_mf_read_range_try(rel, lo, hi, &mut out, &mut eb);
-        sift_pg_base::pg::error::check_status(st, &eb)?;
-        Ok(out)
-    }
+    sift_pg_base::guard::host_out(FromZeros::new_zeroed(), |out, eb| unsafe {
+        sift_f2_pg_mf_read_range_try(rel, lo, hi, out, eb)
+    })
 }
 pub unsafe fn mf_find_entry(
     rel: *mut HostRel,
@@ -103,36 +95,27 @@ pub unsafe fn mf_find_entry(
 ) -> Result<Option<CSiftPartitionEntry>, SiftError> {
     unsafe {
         let mut entry: CSiftPartitionEntry = FromZeros::new_zeroed();
-        let mut found = false;
-        let mut eb = SiftErrBuf::default();
-        let st = sift_r3_del_manifest_find_entry_try(
-            rel,
-            part_id,
-            key_lo,
-            (&raw mut entry).cast(),
-            &mut found,
-            &mut eb,
-        );
-        sift_pg_base::pg::error::check_status(st, &eb)?;
+        let found = sift_pg_base::guard::host_out(false, |out, eb| {
+            sift_r3_del_manifest_find_entry_try(
+                rel,
+                part_id,
+                key_lo,
+                (&raw mut entry).cast(),
+                out,
+                eb,
+            )
+        })?;
         Ok(found.then_some(entry))
     }
 }
 pub fn vac_delay_point() -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2_pg_vac_delay_point_try(&mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    Ok(())
+    unsafe { sift_pg_base::host_result!(sift_f2_pg_vac_delay_point_try()) }
 }
 pub fn pace_pay() -> Result<(), SiftError> {
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_r3_l0_pace_pay_try(&mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    Ok(())
+    unsafe { sift_pg_base::host_result!(sift_r3_l0_pace_pay_try()) }
 }
 pub unsafe fn meta_manifest_version(rel: *mut HostRel) -> Result<u64, SiftError> {
-    let mut ver = 0u64;
-    let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2_pg_meta_manifest_version_try(rel, &mut ver, &mut eb) };
-    sift_pg_base::pg::error::check_status(st, &eb)?;
-    Ok(ver)
+    sift_pg_base::guard::host_out(0, |ver, eb| unsafe {
+        sift_f2_pg_meta_manifest_version_try(rel, ver, eb)
+    })
 }

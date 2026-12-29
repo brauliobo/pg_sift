@@ -148,6 +148,20 @@ impl StorageAccess {
     pub unsafe fn access_result(&mut self) -> Result<(), SiftError> {
         crate::guard::call_host(|err| unsafe { self.access(err) })
     }
+    pub unsafe fn access_ptr<T>(&mut self, err: *mut SiftErrBuf) -> *mut T {
+        if unsafe { self.access(err) } == SiftStatus::Ok {
+            self.result.cast()
+        } else {
+            core::ptr::null_mut()
+        }
+    }
+    pub unsafe fn access_ctx_ptr<T>(&mut self, err: *mut SiftErrBuf) -> *mut T {
+        if unsafe { self.access(err) } == SiftStatus::Ok {
+            self.context.cast()
+        } else {
+            core::ptr::null_mut()
+        }
+    }
     pub unsafe fn open(&mut self, err: *mut SiftErrBuf) -> SiftStatus {
         unsafe { sift_pg_f2_stor_op2(self, err) }
     }
@@ -162,6 +176,20 @@ impl StorageAccess {
                 sift_pg_f2_stor_op1(self, err)
             }
         }
+    }
+}
+pub(crate) unsafe fn pg_rs_call_result<T>(
+    rel: *mut HostRel,
+    default: T,
+    f: impl FnOnce() -> Result<T, SiftError>,
+) -> T {
+    unsafe {
+        crate::f2::storage::common::pg_rs_call_out(rel, default, |out, eb| {
+            crate::guard::run_ffi(eb, || {
+                *out = f()?;
+                Ok(())
+            })
+        })
     }
 }
 #[repr(C)]

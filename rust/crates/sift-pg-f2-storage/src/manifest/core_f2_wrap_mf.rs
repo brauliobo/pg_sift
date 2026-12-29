@@ -89,12 +89,13 @@ pub(crate) unsafe fn sift_mf_pg_split_unlock(rel: *mut HostRel, excl: bool) {
     };
 }
 #[inline]
-pub(crate) fn sift_mf_pg_usage(out_pages: &mut u64, out_wal: &mut u64) {
+pub(crate) fn sift_mf_pg_usage() -> (u64, u64) {
     unsafe {
-        *out_pages = (sift_pg_base::pg::externs::pgBufferUsage.shared_blks_hit
-            + sift_pg_base::pg::externs::pgBufferUsage.shared_blks_read)
-            as u64;
-        *out_wal = sift_pg_base::pg::externs::pgWalUsage.wal_bytes;
+        (
+            (sift_pg_base::pg::externs::pgBufferUsage.shared_blks_hit
+                + sift_pg_base::pg::externs::pgBufferUsage.shared_blks_read) as u64,
+            sift_pg_base::pg::externs::pgWalUsage.wal_bytes,
+        )
     }
 }
 #[inline]
@@ -119,36 +120,22 @@ pub(crate) unsafe fn sift_mf_pg_part_appends(rel: *mut HostRel, part_id: u32) ->
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_take_preferred_page_try(
     rel: *mut HostRel,
-    out_blk: &mut u32,
-    out_ok: &mut bool,
-) -> Result<(), SiftError> {
+) -> Result<Option<u32>, SiftError> {
     let mut blk = 0u32;
-    match unsafe {
+    let ok = unsafe {
         sift_pg_base::pg::pg_try_call(|| {
             crate::f2::storage::part::preferred::sift_part_take_preferred_page(rel, &mut blk)
         })
-    } {
-        Ok(ok) => {
-            *out_ok = ok;
-            if ok {
-                *out_blk = blk;
-            }
-            Ok(())
-        }
-        Err(e) => {
-            *out_ok = false;
-            Err(e)
-        }
-    }
+    }?;
+    Ok(ok.then_some(blk))
 }
 #[inline]
 pub(crate) unsafe fn sift_mf_pg_dv_stream_len_try(
     rel: *mut HostRel,
     blk: u32,
-    out_len: &mut u32,
-) -> Result<(), SiftError> {
+) -> Result<u32, SiftError> {
     unsafe {
-        sift_pg_base::pg::pg_try_out(out_len, 0, || {
+        sift_pg_base::pg::pg_try_call(|| {
             crate::f2::storage::l0::delvec::api::sift_dv_stream_len(rel, blk)
         })
     }

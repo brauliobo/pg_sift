@@ -57,44 +57,21 @@ const _: () = assert!(size_of::<CSiftTidIndexEntry>() == 24);
 const _: () = assert!(size_of::<CSiftByteRange>() == 16);
 const _: () = assert!(size_of::<CSiftTidHashHdr>() == 16);
 const _: () = assert!(size_of::<CSiftGranuleDesc>() == 64);
-unsafe fn sift_r3_vac_vm_info(vm: *const c_void, out_all_dirty: &mut bool, out_nheap: &mut u32) {
+unsafe fn vac_vm_info(vm: *const c_void) -> (bool, u32) {
     let ds = unsafe { &*vm.cast::<crate::f2::storage::compact::vacuum_vm::CVmDirtySet>() };
-    (*out_all_dirty, *out_nheap) = (ds.all_dirty, ds.nheap_blocks);
+    (ds.all_dirty, ds.nheap_blocks)
 }
 fn sift_r3_vac_maint_budget(div: c_int) -> usize {
     crate::host::sift_mem_budget_bytes(sift_pg_base::pg::BudgetKind::MAINT_MEM.as_raw(), div, 1)
 }
-unsafe fn sift_r3_vac_vm_dirty_collect_try(
-    vm: *const c_void,
-    lo: u32,
-    hi: u32,
-    out_blks: *mut u32,
-    max_blks: c_int,
-    out_n: &mut c_int,
-) -> Result<(), SiftError> {
-    let n = unsafe {
-        crate::f2::storage::compact::vacuum_vm::sift_vm_dirty_collect(
-            vm.cast(),
-            lo,
-            hi,
-            out_blks,
-            max_blks,
-        )
-    };
-    *out_n = n;
-    Ok(())
-}
-
-unsafe fn sift_r3_vac_open_part_masks_try(
+unsafe fn vac_open_part_masks(
     rel: *mut HostRel,
     e: *const c_void,
     d: *const c_void,
     part_p: *mut *mut sift_pg_col::host::types::CSiftPart,
     dir_p: *mut *mut CSiftGranuleDesc,
     masks_p: *mut *const c_void,
-    out_ngranules: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<u32, SiftError> {
     use crate::f2::storage::abi::structs::CSiftPartitionEntry;
     use crate::f2::storage::granule::part::read_exports::sift_r3_part_granule_dir;
     use crate::f2::storage::l0::delvec::sift_r3_dv_read_masks;
@@ -102,27 +79,18 @@ unsafe fn sift_r3_vac_open_part_masks_try(
     unsafe {
         if (*part_p).is_null() {
             let pid = (*e.cast::<CSiftPartitionEntry>()).part_id as u32;
-            sift_pg_base::try_status!(sift_r3_part_open_desc(rel, d.cast(), pid, part_p, err));
-            let mut gdir = ptr::null_mut();
-            sift_pg_base::try_status!(sift_r3_part_granule_dir(
-                rel,
-                (*part_p).cast_const(),
-                &mut gdir,
-                err
-            ));
-            *dir_p = gdir.cast();
+            host_result!(sift_r3_part_open_desc(rel, d.cast(), pid, part_p))?;
+            *dir_p = sift_pg_base::guard::host_out(ptr::null_mut(), |gdir, err| {
+                sift_r3_part_granule_dir(rel, (*part_p).cast_const(), gdir, err)
+            })?
+            .cast();
         }
         let ng = (*(*part_p)).hdr.ngranules;
         let mut masks = ptr::null_mut();
-        sift_pg_base::try_status!(crate::guard::run_ffi(err, || {
-            sift_r3_dv_read_masks(rel, d.cast(), (*dir_p).cast(), ng, &mut masks)
-        }));
-        (*masks_p, *out_ngranules) = (masks.cast(), ng);
+        sift_r3_dv_read_masks(rel, d.cast(), (*dir_p).cast(), ng, &mut masks)?;
+        *masks_p = masks.cast();
+        Ok(ng)
     }
-    SiftStatus::Ok
-}
-fn sift_r3_vac_part_ngranules(part: &sift_pg_col::host::types::CSiftPart) -> u32 {
-    part.hdr.ngranules
 }
 unsafe fn sift_r3_vac_dv_mask_has(masks: *const c_void, granule_id: u32, row: u16) -> bool {
     unsafe {
@@ -135,9 +103,9 @@ unsafe fn sift_r3_vac_dv_mask_has(masks: *const c_void, granule_id: u32, row: u1
         !m.bits.is_null() && (*m.bits.add((row >> 6) as usize) & (1u64 << (row & 63))) != 0
     }
 }
-unsafe fn sift_r3_vac_part_desc_info(d: *const c_void, pg: &mut u64, dv: &mut u32, nr: &mut u64) {
+unsafe fn vac_part_desc_info(d: *const c_void) -> (u64, u32, u64) {
     let desc = unsafe { &*d.cast::<crate::f2::storage::abi::base::CPartDesc>() };
-    (*pg, *dv, *nr) = (desc.part_gen, desc.dv_blk, desc.nrows);
+    (desc.part_gen, desc.dv_blk, desc.nrows)
 }
 
 unsafe fn sift_r3_vac_tid_hash_setup_try(
@@ -223,8 +191,7 @@ pub(crate) unsafe fn sift_vac_sparse_granule_hits(
         if t.is_null() {
             return true;
         }
-        let (mut part_gen, mut dv_blk, mut nrows) = (0u64, 0u32, 0u64);
-        sift_r3_vac_part_desc_info(d, &mut part_gen, &mut dv_blk, &mut nrows);
+        let (part_gen, _, _) = vac_part_desc_info(d);
         if !rm.is_null() && sift_cd_remap_granule_in_dirty(rm, part_gen, g, vm) {
             return true;
         }
@@ -274,8 +241,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
         *out_tids = ptr::null_mut();
         *out_ntids = 0;
         *out_ok = false;
-        let (mut all_dirty, mut nheap) = (false, 0u32);
-        sift_r3_vac_vm_info(vm, &mut all_dirty, &mut nheap);
+        let (all_dirty, nheap) = vac_vm_info(vm);
         if all_dirty || nheap == 0 {
             return Ok(());
         }
@@ -285,16 +251,14 @@ pub(crate) unsafe fn sift_rs_vac_sparse_collect(
                 .min((dirty_budget / size_of::<u32>()).max(64)),
         );
         let mut dirty_blks = vec![0u32; max_dirty.max(1)];
-        let mut ndirty_i: c_int = 0;
         let mut eb = SiftErrBuf::default();
-        sift_r3_vac_vm_dirty_collect_try(
-            vm,
+        let ndirty_i = crate::f2::storage::compact::vacuum_vm::sift_vm_dirty_collect(
+            vm.cast(),
             0,
             nheap - 1,
             dirty_blks.as_mut_ptr(),
             max_dirty as i32,
-            &mut ndirty_i,
-        )?;
+        );
         if ndirty_i < 0 {
             return Ok(());
         }
@@ -417,8 +381,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
         if rm.is_null() || sparse_ntids <= 0 {
             return Ok(());
         }
-        let (mut part_gen, mut dv_blk, mut nrows) = (0u64, INVALID_BLOCK_NUMBER, 0u64);
-        sift_r3_vac_part_desc_info(d, &mut part_gen, &mut dv_blk, &mut nrows);
+        let (part_gen, dv_blk, _) = vac_part_desc_info(d);
         let mut cur = CSiftCdRemapCursor {
             rm: ptr::null(),
             pos: 0,
@@ -434,15 +397,11 @@ pub(crate) unsafe fn sift_rs_vac_sparse_remaps(
             }
             if dv_blk != INVALID_BLOCK_NUMBER {
                 let ngranules = if (*masks_p).is_null() {
-                    let ng = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                        sift_r3_vac_open_part_masks_try(
-                            rel, e, d, part_p, dir_p, masks_p, output, eb,
-                        )
-                    })?;
+                    let ng = vac_open_part_masks(rel, e, d, part_p, dir_p, masks_p)?;
                     SPARSE_REMAP_DV_READS.fetch_add(1, Ordering::Relaxed);
                     ng
                 } else {
-                    sift_r3_vac_part_ngranules(&**part_p)
+                    (**part_p).hdr.ngranules
                 };
                 if m.granule_id >= ngranules
                     || m.row >= (*(*dir_p).add(m.granule_id as usize)).nrows
@@ -506,8 +465,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
     probes_done: *mut u64,
 ) -> Result<(), SiftError> {
     unsafe {
-        let (mut part_gen, mut dv_blk, mut nrows) = (0u64, 0u32, 0u64);
-        sift_r3_vac_part_desc_info(d, &mut part_gen, &mut dv_blk, &mut nrows);
+        let (part_gen, _, nrows) = vac_part_desc_info(d);
         let (mut se_off, mut se_flags, mut inline_payload) = (0u64, 0u32, ptr::null());
         let mut hdr = CSiftTidHashHdr {
             magic: 0,
@@ -526,7 +484,7 @@ pub(crate) unsafe fn sift_rs_vac_sparse_probe_hash(
             &mut inline_payload,
             &mut hdr,
         )?;
-        let ngranules = sift_r3_vac_part_ngranules(&*part);
+        let ngranules = (*part).hdr.ngranules;
         let slot_bytes: u64 = if hdr.version == SIFT_TID_HASH_VER_V3 {
             size_of::<CSiftTidHashSlotV3>() as u64
         } else {

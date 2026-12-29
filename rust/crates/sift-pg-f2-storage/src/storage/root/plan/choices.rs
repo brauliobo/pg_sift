@@ -12,8 +12,8 @@ use crate::guard::{opt_slice, run_ffi};
 use core::ffi::{CStr, c_char, c_int};
 use core::mem::zeroed;
 use core::ptr;
+use sift_abi::SiftErrBuf;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
 const ENC_SLOTS: usize = 27;
@@ -138,8 +138,8 @@ struct Tally {
     cols: Vec<ColTally>,
 }
 use super::prims::{
-    sift_f2s3_choices_col_label_try, sift_f2s3_choices_l0_has_try, sift_f2s3_choices_put_row_try,
-    sift_f2s3_choices_read_gran_try, sift_f2s3_choices_rel_info_try,
+    choices_l0_has, choices_read_gran, choices_rel_info, sift_f2s3_choices_col_label_try,
+    sift_f2s3_choices_put_row_try,
 };
 use crate::f2::storage::root::check::prims::sift_f2s3_chk_part_open_try;
 fn cstr_bytes(s: &str) -> Vec<u8> {
@@ -188,19 +188,8 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
         pg_rs_call(rel, |eb| {
             run_ffi(eb, || {
                 let mut ceb = SiftErrBuf::default();
-                let mut ncols: c_int = 0;
-                let (mut nblocks, mut state_flags) = (0u32, 0u32);
-                let mut ntier: c_int = 0;
-                let mut remote_only: c_int = 0;
-                sift_f2s3_choices_rel_info_try(
-                    rel,
-                    is_index,
-                    &mut ncols,
-                    &mut nblocks,
-                    &mut state_flags,
-                    &mut ntier,
-                    &mut remote_only,
-                )?;
+                let (ncols, nblocks, state_flags, ntier, remote_only) =
+                    choices_rel_info(rel, is_index)?;
                 let mut t = Tally::default();
                 if is_index {
                     t.cols = vec![ColTally::default(); usize::try_from(ncols).unwrap_or(0)];
@@ -217,17 +206,13 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                     let nmr = usize::try_from(mr.n).unwrap_or(0);
                     let entries = opt_slice(mr.entries, nmr);
                     for ent in entries {
-                        let mut has_l0 = false;
-                        let st = sift_f2s3_choices_l0_has_try(
-                            rel,
-                            ptr::from_ref(ent).cast(),
-                            &mut has_l0,
-                            &mut ceb,
-                        );
-                        if let Err(err) = check_eb(st, &ceb) {
-                            pg_free(mr.entries);
-                            return Err(err);
-                        }
+                        let has_l0 = match choices_l0_has(rel, ptr::from_ref(ent).cast()) {
+                            Ok(v) => v,
+                            Err(err) => {
+                                pg_free(mr.entries);
+                                return Err(err);
+                            }
+                        };
                         if has_l0 {
                             t.slab_partitions += 1;
                         }
@@ -284,10 +269,8 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                     let old = sift_f2s3_chk_mcxt_switch(gcx);
                                     let mut gd: CGranuleDesc = zeroed();
                                     let mut v: CGranuleView = zeroed();
-                                    let st = sift_f2s3_choices_read_gran_try(
-                                        rel, part, g, &mut gd, &mut v, &mut ceb,
-                                    );
-                                    if st == SiftStatus::Ok {
+                                    let gr = choices_read_gran(rel, part, g, &mut gd, &mut v);
+                                    if gr.is_ok() {
                                         let nch = usize::from((*v.hdr).nchunks).saturating_sub(1);
                                         let limit = nch.min(t.cols.len());
                                         let chunks = v.hdr.add(1).cast::<CChunkRef>();
@@ -302,7 +285,7 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                                     }
                                     sift_f2s3_chk_mcxt_switch(old);
                                     pg_mcxt_reset(gcx);
-                                    sift_pg_base::pg::error::check_status(st, &ceb)?;
+                                    gr?;
                                 }
                             }
                         }
