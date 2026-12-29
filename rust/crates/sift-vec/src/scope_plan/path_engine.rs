@@ -143,6 +143,7 @@ pub struct ReadPriceIn {
     pub topk: bool,
     pub want_dist_days: bool,
     pub dist_day_members: f64,
+    pub dist_day_periods: i32,
 }
 
 /// Pure safe-Rust summary read costing matching `sift_agg_scope_read_price`.
@@ -157,7 +158,11 @@ pub fn read_price_compute(i: ReadPriceIn) -> (f64, f64) {
         // Partial-month COUNT(DISTINCT member) runs `range_fill_dsets`, probing
         // `entity_month` day-presence per candidate member (capped at 512).
         let cands = i.dist_day_members.clamp(1.0, SCOPE_DIST_DAY_MAX_CANDS);
-        let periods = f64::from(i.nperiods.max(1));
+        let periods = f64::from(if i.dist_day_periods > 0 {
+            i.dist_day_periods
+        } else {
+            i.nperiods.max(1)
+        });
         let probe_pages = (cands * SCOPE_DIST_DAY_PAGES_PER_ENT).min(i.sum_pages.max(1.0)) * periods;
         let probe_page_cost = page.max(i.random_page_cost * 0.25);
         let probe_cpu = cands * SCOPE_DIST_DAY_CPU_OPS_PER_ENT * i.cpu_operator_cost * periods;

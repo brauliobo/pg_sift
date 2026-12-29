@@ -404,6 +404,7 @@ fn read_price_partial_month_distinct_costing() {
         topk: false,
         want_dist_days: false,
         dist_day_members: 0.0,
+        dist_day_periods: 0,
     };
     let (st, cal_tot) = read_price_compute(base);
     assert_eq!(st, 0.0);

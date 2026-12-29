@@ -446,12 +446,12 @@ pub unsafe fn sift_rs_col_meta_read_tail_inline(
                     return false;
                 };
                 if !slot.has_meta
-                    || (!tail_buf.is_null() && !slot.has_tail)
+                    || (!tail_buf.is_null() && (!slot.has_tail || slot.tail_len > tail_cap))
                     || (!inline_entries.is_null() && !slot.has_inline)
                 {
                     return false;
                 }
-                if !tail_buf.is_null() && slot.tail_len > 0 && slot.tail_len <= tail_cap {
+                if !tail_buf.is_null() && slot.tail_len > 0 {
                     ptr::copy_nonoverlapping(slot.tail.as_ptr(), tail_buf, slot.tail_len);
                     sift_pg_base::guard::write_opt(tail_len_out, slot.tail_len);
                 } else {

@@ -637,9 +637,19 @@ pub fn read_price(p: &CScopePlan) -> Result<(f64, f64), SiftError> {
     } else {
         0.0
     };
-    let want_dist_days = p.has_distinct_agg
-        && p.spec.ranged
-        && !unsafe { crate::plan::scope::window::sift_agg_scope_windows_whole_units(p) };
+    // Only member COUNT(DISTINCT) (not fact-PK count folded to COUNT(*) or dim distinct)
+    // triggers `range_fill_dsets`, and only for windows with partial calendar-month bounds.
+    let has_member_distinct = unsafe {
+        sift_pg_base::guard::opt_slice(p.spec.agg, p.spec.naggs.max(0) as usize)
+    }
+    .iter()
+    .any(|a| a.kind == sift_abi::agg::SAGG_COUNT_DISTINCT && a.fclause != 1024);
+    let dist_day_periods = if has_member_distinct && p.spec.ranged {
+        unsafe { crate::plan::scope::window::sift_agg_scope_partial_month_periods(p) }
+    } else {
+        0
+    };
+    let want_dist_days = dist_day_periods > 0;
     let dist_day_members = if want_dist_days {
         if !p.pairs.is_null() {
             f64::from_bits(scope_pg::relation_size(p.pairs.cast())?[0]).max(1.0) / nkeys.max(1.0)
@@ -668,5 +678,6 @@ pub fn read_price(p: &CScopePlan) -> Result<(f64, f64), SiftError> {
         topk: p.spec.topk,
         want_dist_days,
         dist_day_members,
+        dist_day_periods,
     }))
 }

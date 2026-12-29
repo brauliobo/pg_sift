@@ -738,27 +738,24 @@ const fn const_bound_to_ts(coltype: u32, b: &WindowBoundItem, upper: bool) -> Bo
     BoundTs::known(base_ts + if plus1 { 1 } else { 0 }, false)
 }
 
-/// Checks whether all period windows align to whole month boundaries (`window.c::sift_agg_scope_windows_whole_units`).
-pub fn windows_whole_units(
+/// Counts period windows whose known bounds do not align to whole calendar-month boundaries.
+pub fn windows_partial_month_count(
     ranged: bool,
-    grain: u8,
     nperiods: usize,
     nlo: usize,
     nhi: usize,
     time_type: u32,
     lo_bounds: &[WindowBoundItem],
     hi_bounds: &[WindowBoundItem],
-) -> bool {
+) -> usize {
     if !ranged {
-        return true;
-    }
-    if grain != GRAIN_MONTH && grain != GRAIN_QUARTER && grain != GRAIN_YEAR {
-        return false;
+        return 0;
     }
     let np = nperiods.max(1);
     if lo_bounds.len() < np * nlo || hi_bounds.len() < np * nhi {
-        return false;
+        return np;
     }
+    let mut partial = 0usize;
     for pi in 0..np {
         let mut lo = i64::MIN;
         let mut hi = i64::MAX;
@@ -803,10 +800,30 @@ pub fn windows_whole_units(
         if (lo_known && has_lo && !ts_is_month_start(lo))
             || (hi_known && !hi_max && !ts_is_month_start(hi))
         {
-            return false;
+            partial += 1;
         }
     }
-    true
+    partial
+}
+
+/// Checks whether all period windows align to whole month boundaries (`window.c::sift_agg_scope_windows_whole_units`).
+pub fn windows_whole_units(
+    ranged: bool,
+    grain: u8,
+    nperiods: usize,
+    nlo: usize,
+    nhi: usize,
+    time_type: u32,
+    lo_bounds: &[WindowBoundItem],
+    hi_bounds: &[WindowBoundItem],
+) -> bool {
+    if !ranged {
+        return true;
+    }
+    if grain != GRAIN_MONTH && grain != GRAIN_QUARTER && grain != GRAIN_YEAR {
+        return false;
+    }
+    windows_partial_month_count(ranged, nperiods, nlo, nhi, time_type, lo_bounds, hi_bounds) == 0
 }
 
 /// Validates and classifies a `date_trunc` month-group expression (`window.c::sift_agg_scope_month_group`).

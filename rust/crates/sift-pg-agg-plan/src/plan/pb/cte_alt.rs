@@ -29,17 +29,11 @@ fn stmt_has_dominated_sift_agg(stmt: *const PgNode) -> Result<bool, SiftError> {
     }
     let mut found = false;
     crate::plan::cte::tree::stmt_walk(stmt.cast_mut(), &mut |p, _| {
-        if node_tag(p) == super::PB_TAG_CUSTOM_SCAN {
-            if super::misc_plan::plan_arm_rs(p) == 3 {
+        if node_tag(p) == super::PB_TAG_CUSTOM_SCAN && super::misc_plan::has_agg_spec_rs(p) {
+            let da = backend::sift_range::derived_sources(p)?;
+            if da.preagg != 0 || da.list_preagg != 0 {
                 found = true;
                 return Ok(crate::plan::cte::tree::PlanWalkAct::Stop);
-            }
-            if super::misc_plan::has_agg_spec_rs(p) {
-                let da = backend::sift_range::derived_sources(p)?;
-                if da.preagg != 0 || da.list_preagg != 0 || da.summary != 0 {
-                    found = true;
-                    return Ok(crate::plan::cte::tree::PlanWalkAct::Stop);
-                }
             }
         }
         Ok(crate::plan::cte::tree::PlanWalkAct::Continue)
