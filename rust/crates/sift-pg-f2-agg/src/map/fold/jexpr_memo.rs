@@ -70,7 +70,6 @@ unsafe fn hash_inputs(ins: &[*const CSiftVec], r: usize) -> u64 {
     h
 }
 
-#[inline]
 unsafe fn inputs_equal(ins: &[*const CSiftVec], a: usize, b: usize) -> bool {
     for &vp in ins {
         let v = unsafe { &*vp };
@@ -93,7 +92,13 @@ unsafe fn inputs_equal(ins: &[*const CSiftVec], a: usize, b: usize) -> bool {
             SVEC_STRVIEW => unsafe {
                 let sa = &*v.data.cast::<CSiftStrView>().add(a);
                 let sb = &*v.data.cast::<CSiftStrView>().add(b);
-                sa.len == sb.len && sa.as_bytes() == sb.as_bytes()
+                if sa.len != sb.len {
+                    false
+                } else {
+                    let ba = sa.as_bytes();
+                    let bb = sb.as_bytes();
+                    ba.as_ptr() == bb.as_ptr() || ba == bb
+                }
             },
             _ => false,
         };
@@ -105,12 +110,43 @@ unsafe fn inputs_equal(ins: &[*const CSiftVec], a: usize, b: usize) -> bool {
 }
 
 #[inline]
+unsafe fn copy_elem(data: *mut u8, src: usize, r: usize, w: usize) {
+    unsafe {
+        match w {
+            8 => {
+                let p = data.cast::<u64>();
+                *p.add(r) = *p.add(src);
+            }
+            16 => {
+                let p = data.cast::<[u64; 2]>();
+                *p.add(r) = *p.add(src);
+            }
+            4 => {
+                let p = data.cast::<u32>();
+                *p.add(r) = *p.add(src);
+            }
+            _ => ptr::copy_nonoverlapping(data.add(src * w), data.add(r * w), w),
+        }
+    }
+}
+
 unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16]) {
     if out.data.is_null() {
         return;
     }
     let w = sift_gather_width(out.r#type);
     let data = out.data.cast::<u8>();
+    let fast_valid = (out.all_valid || out.valid.is_null()) && out.nan.is_null();
+    if bs.all_active && fast_valid {
+        let n = usize::from(bs.n_raw);
+        for (r, &ds) in dup_src[..n].iter().enumerate() {
+            let src = usize::from(ds);
+            if src != r {
+                unsafe { copy_elem(data, src, r, w) };
+            }
+        }
+        return;
+    }
     let nw = usize::from(bs.n_raw).div_ceil(64);
     for wi in 0..nw {
         let mut bits = bs.mask[wi];
@@ -128,10 +164,10 @@ unsafe fn scatter_out_vec(out: &mut CSiftVec, bs: &CSiftBatchSel, dup_src: &[u16
                     let sv = ((*out.valid.add(src >> 6) >> (src & 63)) & 1) != 0;
                     if sv {
                         *out.valid.add(r >> 6) |= 1u64 << (r & 63);
-                        ptr::copy_nonoverlapping(data.add(src * w), data.add(r * w), w);
+                        copy_elem(data, src, r, w);
                     }
                 } else {
-                    ptr::copy_nonoverlapping(data.add(src * w), data.add(r * w), w);
+                    copy_elem(data, src, r, w);
                 }
                 if !out.nan.is_null() {
                     let sn = ((*out.nan.add(src >> 6) >> (src & 63)) & 1) != 0;
@@ -199,7 +235,7 @@ pub(super) unsafe fn eval_jexpr_memo_rs(
                 let mut tab_raw = [core::mem::MaybeUninit::<u16>::uninit(); 4096];
                 let tab =
                     core::slice::from_raw_parts_mut(tab_raw.as_mut_ptr().cast::<u16>(), cap);
-                tab.fill(JEXPR_MEMO_EMPTY);
+                let mut tab_init = false;
                 let mut dup_src_raw = [core::mem::MaybeUninit::<u16>::uninit(); VEC_LEN];
                 let dup_src = core::slice::from_raw_parts_mut(
                     dup_src_raw.as_mut_ptr().cast::<u16>(),
@@ -210,29 +246,62 @@ pub(super) unsafe fn eval_jexpr_memo_rs(
                 let mut uniq_count = 0u16;
                 let mut has_dups = false;
                 let in_slice = &ins[..nin];
-                for wi in 0..nw {
-                    let mut bits = bsr.mask[wi];
-                    let base = wi << 6;
-                    while bits != 0 {
-                        let tz = bits.trailing_zeros() as usize;
-                        bits &= bits - 1;
-                        let r = base + tz;
-                        let mut pos = (hash_inputs(in_slice, r) as usize) & mask;
-                        loop {
-                            let cur = tab[pos];
-                            if cur == JEXPR_MEMO_EMPTY {
-                                tab[pos] = r as u16;
-                                dup_src[r] = r as u16;
-                                uniq_bs.mask[wi] |= 1u64 << tz;
-                                uniq_count += 1;
-                                break;
-                            }
-                            if inputs_equal(in_slice, usize::from(cur), r) {
-                                dup_src[r] = cur;
-                                has_dups = true;
-                                break;
-                            }
-                            pos = (pos + 1) & mask;
+                let mut prev_r = 0usize;
+                let mut prev_src = JEXPR_MEMO_EMPTY;
+                let mut visit = |r: usize| {
+                    if prev_src != JEXPR_MEMO_EMPTY && inputs_equal(in_slice, prev_r, r) {
+                        dup_src[r] = prev_src;
+                        has_dups = true;
+                        return;
+                    }
+                    if !tab_init {
+                        if prev_src == JEXPR_MEMO_EMPTY {
+                            dup_src[r] = r as u16;
+                            uniq_bs.mask[r >> 6] |= 1u64 << (r & 63);
+                            uniq_count = 1;
+                            prev_r = r;
+                            prev_src = r as u16;
+                            return;
+                        }
+                        tab.fill(JEXPR_MEMO_EMPTY);
+                        tab_init = true;
+                        let first_pos = (hash_inputs(in_slice, prev_r) as usize) & mask;
+                        tab[first_pos] = prev_src;
+                    }
+                    let mut pos = (hash_inputs(in_slice, r) as usize) & mask;
+                    loop {
+                        let cur = tab[pos];
+                        if cur == JEXPR_MEMO_EMPTY {
+                            tab[pos] = r as u16;
+                            dup_src[r] = r as u16;
+                            uniq_bs.mask[r >> 6] |= 1u64 << (r & 63);
+                            uniq_count += 1;
+                            prev_r = r;
+                            prev_src = r as u16;
+                            break;
+                        }
+                        if inputs_equal(in_slice, usize::from(cur), r) {
+                            dup_src[r] = cur;
+                            has_dups = true;
+                            prev_r = r;
+                            prev_src = cur;
+                            break;
+                        }
+                        pos = (pos + 1) & mask;
+                    }
+                };
+                if bsr.all_active {
+                    for r in 0..usize::from(bsr.n_raw) {
+                        visit(r);
+                    }
+                } else {
+                    for wi in 0..nw {
+                        let mut bits = bsr.mask[wi];
+                        let base = wi << 6;
+                        while bits != 0 {
+                            let tz = bits.trailing_zeros() as usize;
+                            bits &= bits - 1;
+                            visit(base + tz);
                         }
                     }
                 }

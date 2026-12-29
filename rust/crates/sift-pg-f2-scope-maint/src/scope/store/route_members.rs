@@ -120,7 +120,7 @@ fn wire_get_var_slow(mut cur: *const u8, end: *const u8, b0: u8) -> (*const u8, 
     }
 }
 #[inline(always)]
-fn wire_get_var(cur: *const u8, end: *const u8) -> (*const u8, u64, bool) {
+pub(super) fn wire_get_var(cur: *const u8, end: *const u8) -> (*const u8, u64, bool) {
     unsafe {
         if cur >= end {
             return (cur, 0, true);
@@ -157,7 +157,7 @@ fn wire_get_var(cur: *const u8, end: *const u8) -> (*const u8, u64, bool) {
     }
 }
 #[inline(always)]
-fn wire_skip_var(cur: *const u8, end: *const u8) -> (*const u8, bool) {
+pub(super) fn wire_skip_var(cur: *const u8, end: *const u8) -> (*const u8, bool) {
     unsafe {
         if cur >= end {
             return (cur, true);
@@ -497,7 +497,7 @@ pub(crate) fn sift_rs_f2b_pck2_cursor_lookup(
     *count_out = cnt;
     Ok(())
 }
-fn copy_slice_to_pg<T: Copy>(src: &[T], min_elems: usize) -> Result<*mut T, SiftError> {
+pub(super) fn copy_slice_to_pg<T: Copy>(src: &[T], min_elems: usize) -> Result<*mut T, SiftError> {
     let n = src.len().max(min_elems);
     let dst = host_palloc(n * size_of::<T>(), false)?.cast::<T>();
     unsafe { sift_pg_base::guard::write_slice(dst, src.as_ref()) };
@@ -513,6 +513,44 @@ fn read_i64_le(s: *const CSiftScopeSection, off: u64) -> Result<i64, SiftError> 
     let mut b = [0u8; 8];
     read_sec(s, off, &mut b)?;
     Ok(i64::from_le_bytes(b))
+}
+pub(super) unsafe fn finish_route_members_keys(
+    keys_vec: &mut Vec<i64>,
+    keyless_vec: &[i64],
+    multi_offs: &[u32],
+    multi_cnts: &[u32],
+    multi_keys: &[i64],
+    keys_out: &mut *mut i64,
+    nkeys_out: &mut u32,
+    multi_out: *mut CSiftScopeMultiKeyList,
+    keyless_out: &mut *mut i64,
+    nkeyless_out: &mut u32,
+) -> Result<(), SiftError> {
+    unsafe {
+        keys_vec.sort_unstable();
+        keys_vec.dedup();
+        let kbuf = copy_slice_to_pg(keys_vec, 1)?;
+        let klbuf = copy_slice_to_pg(keyless_vec, 1)?;
+        *keys_out = kbuf;
+        *nkeys_out = keys_vec.len() as u32;
+        *keyless_out = klbuf;
+        *nkeyless_out = keyless_vec.len() as u32;
+        if !multi_offs.is_empty() {
+            let obuf = copy_slice_to_pg(multi_offs, 1)?;
+            let cbuf = copy_slice_to_pg(multi_cnts, 1)?;
+            let mkbuf = copy_slice_to_pg(multi_keys, 1)?;
+            *multi_out = CSiftScopeMultiKeyList {
+                keys: mkbuf,
+                offs: obuf,
+                cnts: cbuf,
+                nmulti: multi_offs.len() as u32,
+                nkeys: multi_keys.len() as u32,
+                cap_keys: multi_keys.len() as u32,
+                pad: 0,
+            };
+        }
+        Ok(())
+    }
 }
 pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
     m: *const c_void,
@@ -716,29 +754,18 @@ pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
             (*keys_out, *nkeys_out, *keyless_out, *nkeyless_out) = (kbuf, 0, klbuf, nmembers);
             return Ok(());
         }
-        keys_vec.sort_unstable();
-        keys_vec.dedup();
-        let kbuf = copy_slice_to_pg(&keys_vec, 1)?;
-        let klbuf = copy_slice_to_pg(&keyless_vec, 1)?;
-        *keys_out = kbuf;
-        *nkeys_out = keys_vec.len() as u32;
-        *keyless_out = klbuf;
-        *nkeyless_out = keyless_vec.len() as u32;
-        if !multi_offs.is_empty() {
-            let obuf = copy_slice_to_pg(&multi_offs, 1)?;
-            let cbuf = copy_slice_to_pg(&multi_cnts, 1)?;
-            let mkbuf = copy_slice_to_pg(&multi_keys, 1)?;
-            *multi_out = CSiftScopeMultiKeyList {
-                keys: mkbuf,
-                offs: obuf,
-                cnts: cbuf,
-                nmulti: multi_offs.len() as u32,
-                nkeys: multi_keys.len() as u32,
-                cap_keys: multi_keys.len() as u32,
-                pad: 0,
-            };
-        }
-        Ok(())
+        finish_route_members_keys(
+            &mut keys_vec,
+            &keyless_vec,
+            &multi_offs,
+            &multi_cnts,
+            &multi_keys,
+            keys_out,
+            nkeys_out,
+            multi_out,
+            keyless_out,
+            nkeyless_out,
+        )
     }
 }
 fn fetch_rmask_one(

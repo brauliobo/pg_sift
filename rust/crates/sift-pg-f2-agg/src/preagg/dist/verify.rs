@@ -256,6 +256,88 @@ pub unsafe fn sift_agg_preagg_elem_bind_fdims(
         true
     }
 }
+#[cold]
+unsafe fn elem_cell_vq_passes(
+    cd: *const CSiftPreaggCubeDesc,
+    dicts: *const CSiftKeyDict,
+    grp: *const CSiftPreaggGroupHdr,
+    eb: *const CSiftPreaggElemBind,
+    use_vq_cells: bool,
+) -> bool {
+    unsafe {
+        let (cdr, gr, ebr) = (&*cd, &*grp, &*eb);
+        let vqr = &*ebr.vq;
+        let nexcl = vqr.nexcl;
+        if nexcl > 0 {
+            for k in 0..(nexcl as usize).min(SIFT_PREAGG_VQUAL_MAX_SPANS) {
+                let d = ebr.excl_dim[k];
+                if d >= 0 {
+                    let ps = if ebr.excl_psets.is_null() {
+                        ptr::null_mut()
+                    } else {
+                        ebr.excl_psets.add(k)
+                    };
+                    if !dim_passes_inner(cd, dicts, grp, d, &vqr.excl[k], ps) {
+                        return false;
+                    }
+                }
+            }
+        }
+        let ndpred = vqr.ndpred.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize;
+        if ndpred > 0 {
+            let mut_eb = &mut *eb.cast_mut();
+            if mut_eb.dpred_masks.is_null() {
+                mut_eb.dpred_masks = host_alloc_in(
+                    ptr::null_mut(),
+                    ndpred * size_of::<CSiftPreaggDictMask>(),
+                    8,
+                    true,
+                )
+                .cast::<CSiftPreaggDictMask>();
+                if mut_eb.dpred_masks.is_null() {
+                    return false;
+                }
+            }
+            for k in 0..ndpred {
+                let d = ebr.dpred_dim[k];
+                if d < 0 {
+                    continue;
+                }
+                let du = d as usize;
+                let mask = &mut *mut_eb.dpred_masks.add(k);
+                let dict_ptr = &raw const (*dicts.add(du)).d;
+                if mask.dict != dict_ptr {
+                    sift_agg_preagg_dpred_eval_mask(&vqr.dpred[k], dict_ptr, mask, ptr::null_mut());
+                }
+                if ((gr.dim_null_mask >> du) & 1) != 0 {
+                    if !mask.null_pass {
+                        return false;
+                    }
+                } else {
+                    let dn = (*dict_ptr).n;
+                    let key = gr.keys[du];
+                    if (key as u64) >= u64::from(dn.min(mask.n)) || mask.bits.is_null() {
+                        return false;
+                    }
+                    let code = key as u32;
+                    let word = *mask.bits.add((code >> 6) as usize);
+                    if ((word >> (code & 63)) & 1) == 0 {
+                        return false;
+                    }
+                }
+            }
+        }
+        if use_vq_cells {
+            if ebr.vq_month_dim < 0 || ((gr.dim_null_mask >> (ebr.vq_month_dim as u32)) & 1) != 0 {
+                return false;
+            }
+            if vqual_cell_verdict(vqr, cdr, gr, ebr.vq_month_dim) != ZoneVerdict::ZAll {
+                return false;
+            }
+        }
+        true
+    }
+}
 pub(crate) unsafe fn elem_cell_passes_inner(
     o: *const CSiftF2GranOffer,
     preds: *const SiftColPred,
@@ -280,8 +362,7 @@ pub(crate) unsafe fn elem_cell_passes_inner(
             if fc == 0 {
                 return false;
             }
-        }
-        if !is_per_fact && key_dim >= 0 && ((gr.dim_null_mask >> (key_dim as u32)) & 1) != 0 {
+        } else if key_dim >= 0 && ((gr.dim_null_mask >> (key_dim as u32)) & 1) != 0 {
             return false;
         }
         if pbr.nf_dim >= 0 {
@@ -290,16 +371,19 @@ pub(crate) unsafe fn elem_cell_passes_inner(
                 return false;
             }
         }
-        for i in 0..ebr.nfdims.clamp(0, SIFT_STAR_MAX_DIMS as c_int) as usize {
-            let fd = ebr.fdim_cube[i];
-            if fd < 0 || ((gr.dim_null_mask >> (fd as u32)) & 1) != 0 {
-                return false;
-            }
-            let fdim = (*ebr.fdims.add(i)).dim;
-            if fdim.is_null()
-                || !crate::abi_readers::star_dim_has(fdim.cast(), gr.keys[fd as usize])
-            {
-                return false;
+        let nfdims = ebr.nfdims;
+        if nfdims > 0 {
+            for i in 0..(nfdims as usize).min(SIFT_STAR_MAX_DIMS) {
+                let fd = ebr.fdim_cube[i];
+                if fd < 0 || ((gr.dim_null_mask >> (fd as u32)) & 1) != 0 {
+                    return false;
+                }
+                let fdim = (*ebr.fdims.add(i)).dim;
+                if fdim.is_null()
+                    || !crate::abi_readers::star_dim_has(fdim.cast(), gr.keys[fd as usize])
+                {
+                    return false;
+                }
             }
         }
         if npred > 0 && !cell_preds_pass_inner(o, preds, npred, cd, dicts, grp, ebr.pred_dim, psets)
@@ -307,79 +391,7 @@ pub(crate) unsafe fn elem_cell_passes_inner(
             return false;
         }
         if !ebr.vq.is_null() {
-            let vqr = &*ebr.vq;
-            for k in 0..vqr.nexcl.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize {
-                let d = ebr.excl_dim[k];
-                if d >= 0 {
-                    let ps = if ebr.excl_psets.is_null() {
-                        ptr::null_mut()
-                    } else {
-                        ebr.excl_psets.add(k)
-                    };
-                    if !dim_passes_inner(cd, dicts, grp, d, &vqr.excl[k], ps) {
-                        return false;
-                    }
-                }
-            }
-            let ndpred = vqr.ndpred.clamp(0, SIFT_PREAGG_VQUAL_MAX_SPANS as c_int) as usize;
-            if ndpred > 0 {
-                let mut_eb = &mut *eb.cast_mut();
-                if mut_eb.dpred_masks.is_null() {
-                    mut_eb.dpred_masks = host_alloc_in(
-                        ptr::null_mut(),
-                        ndpred * size_of::<CSiftPreaggDictMask>(),
-                        8,
-                        true,
-                    )
-                    .cast::<CSiftPreaggDictMask>();
-                    if mut_eb.dpred_masks.is_null() {
-                        return false;
-                    }
-                }
-                for k in 0..ndpred {
-                    let d = ebr.dpred_dim[k];
-                    if d < 0 {
-                        continue;
-                    }
-                    let du = d as usize;
-                    let mask = &mut *mut_eb.dpred_masks.add(k);
-                    let dict_ptr = &raw const (*dicts.add(du)).d;
-                    if mask.dict != dict_ptr {
-                        sift_agg_preagg_dpred_eval_mask(
-                            &vqr.dpred[k],
-                            dict_ptr,
-                            mask,
-                            ptr::null_mut(),
-                        );
-                    }
-                    if ((gr.dim_null_mask >> du) & 1) != 0 {
-                        if !mask.null_pass {
-                            return false;
-                        }
-                    } else {
-                        let dn = (*dict_ptr).n;
-                        let key = gr.keys[du];
-                        if (key as u64) >= u64::from(dn.min(mask.n)) || mask.bits.is_null() {
-                            return false;
-                        }
-                        let code = key as u32;
-                        let word = *mask.bits.add((code >> 6) as usize);
-                        if ((word >> (code & 63)) & 1) == 0 {
-                            return false;
-                        }
-                    }
-                }
-            }
-            if use_vq_cells {
-                if ebr.vq_month_dim < 0
-                    || ((gr.dim_null_mask >> (ebr.vq_month_dim as u32)) & 1) != 0
-                {
-                    return false;
-                }
-                if vqual_cell_verdict(vqr, cdr, gr, ebr.vq_month_dim) != ZoneVerdict::ZAll {
-                    return false;
-                }
-            }
+            return elem_cell_vq_passes(cd, dicts, grp, eb, use_vq_cells);
         }
         true
     }
@@ -408,10 +420,11 @@ pub unsafe fn sift_agg_preagg_elem_verify_cells(
         }
         let (cdr, granr, ebr) = (&*cd, &*gran, &*eb);
         let csize = cdr.cell_size();
-        let base = granr.cells.cast::<u8>();
+        let mut grp_ptr = granr.cells.cast::<u8>();
         let mut last_ok_cal_key: Option<i64> = None;
-        for c in 0..granr.ncells as usize {
-            let grp = base.add(c * csize).cast::<CSiftPreaggGroupHdr>();
+        for _ in 0..granr.ncells as usize {
+            let grp = grp_ptr.cast::<CSiftPreaggGroupHdr>();
+            grp_ptr = grp_ptr.add(csize);
             let empty = (*grp).row_count == 0;
             if empty
                 || !elem_cell_passes_inner(

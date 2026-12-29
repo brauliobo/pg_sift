@@ -54,7 +54,9 @@ use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::pg::frame::pg_rs_call;
 use sift_pg_base::zero::FromZeros;
 mod member_router;
+mod pck2_cache;
 pub use self::member_router::*;
+use self::pck2_cache::Pck2Cache;
 pub(super) const ROUTE_META_CACHE_SLOTS: usize = 8;
 pub(super) use crate::f2::consts::{SIFT_SMETA_CODED_MEM, SIFT_SMETA_NULL_FILTERED};
 pub(super) use crate::f2::scope::common::{
@@ -72,6 +74,8 @@ pub(super) struct RouteMetaSlot {
     _pad1: u32,
     meta: SiftScopeMetaC,
     reader: *mut c_void,
+    pck2_cache: *mut Pck2Cache,
+    pck2_cache_tried: bool,
 }
 sift_pg_base::from_zeros!(RouteMetaSlot);
 pub(super) use crate::f2::scope::store::members_scan_rt::CColVal;
@@ -145,6 +149,9 @@ sift_pg_base::pg_backend_local! {
 pub(super) unsafe extern "C" fn route_slot_release(s: *mut SiftCacheSlot) {
     let slot = unsafe { &mut *s.cast::<RouteMetaSlot>() };
     unsafe {
+        if !slot.pck2_cache.is_null() {
+            drop(Box::from_raw(slot.pck2_cache));
+        }
         sift_scope_meta_close(&mut slot.meta);
         sift_rs_f2b_route_reader_free(slot.reader.cast());
         if !slot.slot.cx.is_null() {
@@ -535,6 +542,31 @@ pub(super) unsafe fn named_parts_open(
         ptr::null_mut()
     }
 }
+unsafe fn with_slot_pck2_cache(
+    slot: *mut RouteMetaSlot,
+    f: impl FnOnce(&mut Pck2Cache) -> Result<(), sift_host::SiftError>,
+) -> Result<bool, sift_host::SiftError> {
+    unsafe {
+        if slot.is_null() {
+            return Ok(false);
+        }
+        let s = &mut *slot;
+        if !s.pck2_cache_tried {
+            s.pck2_cache_tried = true;
+            if s.meta.pair_ckpt_v2.len > 0 {
+                if let Some(cache) = Pck2Cache::open((&raw const s.meta.pair_ckpt_v2).cast())? {
+                    s.pck2_cache = Box::into_raw(Box::new(cache));
+                }
+            }
+        }
+        if s.pck2_cache.is_null() {
+            Ok(false)
+        } else {
+            f(&mut *s.pck2_cache)?;
+            Ok(true)
+        }
+    }
+}
 pub(super) unsafe fn with_scope_meta(
     storage_ptr: *const CSiftScopeStorage,
     ord: i32,
@@ -545,6 +577,7 @@ pub(super) unsafe fn with_scope_meta(
         *const CSiftScopeStorage,
         *mut CF2Store,
         *const CPlanSnapshot,
+        *mut RouteMetaSlot,
         *const SiftScopeMetaC,
     ),
 ) {
@@ -586,7 +619,7 @@ pub(super) unsafe fn with_scope_meta(
             slot = route_meta_acquire(summary.cast(), &*sref, &mut local_slot, &mut pin);
         }
         if !slot.is_null() && sift_f2s_schema_matches(store, &(*slot).meta) {
-            cb(storage_ptr, store, plan_raw.cast(), &(*slot).meta);
+            cb(storage_ptr, store, plan_raw.cast(), slot, &(*slot).meta);
         }
         route_meta_release(slot, pin);
         if summary != rel.cast() {

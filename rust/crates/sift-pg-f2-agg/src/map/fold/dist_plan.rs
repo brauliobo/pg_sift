@@ -1,18 +1,24 @@
 use super::{
     DIST_SRC_DIM, DIST_SRC_LIST, DIST_SRC_NONE, DIST_SRC_ZONE_CONST, SAGG_C_I32,
     SIFT_PAG_DIST_LIST_MAX, SIFT_PAG_DIST_PACKED_MAX, SIFT_PAG_NBINS, SIFT_PDIST_EMPTY,
-    SIFT_PDIST_MODE_MASK, SPILL_MEMORY_CLASS, SVEC_I32, SVEC_I64, SVEC_STRVIEW, batch_reset_impl,
-    dist_read_one_rs, dist_values_buf_rs, emit_cells_impl, fold_cell_one_impl, map_cell_weight,
-    sift_agg_map_dim_kdim_first, sift_agg_map_dim_kdim_next, sift_agg_map_dim_ldim_first,
-    sift_agg_map_dim_ldim_next, sift_agg_scope_spec_scalable, sift_pg_map_chunk_cx,
-    sift_pg_map_dist_batch_read,
+    SIFT_PDIST_MODE_MASK, SIFT_PSCOPE_NONE, SPILL_MEMORY_CLASS, SVEC_I32, SVEC_I64, SVEC_STRVIEW,
+    batch_reset_impl, dist_read_one_rs, dist_values_buf_rs, emit_cells_impl, fold_cell_one_impl,
+    sift_agg_map_cell_notnull, sift_agg_map_dim_kdim_first, sift_agg_map_dim_kdim_next,
+    sift_agg_map_dim_ldim_first, sift_agg_map_dim_ldim_next, sift_agg_preagg_mapped_masks_pass,
+    sift_agg_scope_spec_scalable, sift_pg_map_chunk_cx, sift_pg_map_dist_batch_read,
 };
 use crate::common::{err_failed, host_alloc_in, host_realloc_ptr};
 use crate::map::abi::{CMapCellPlan, CMapPreagg, budget_try_reserve, zone_const};
 use crate::preagg::cells::CSiftPreaggMeasure;
-use crate::preagg::elem_month::{CSiftF2GranOffer, CSiftPreaggCubeDesc};
+use crate::preagg::dist::verify::elem_cell_passes_inner;
+use crate::preagg::elem_month::{
+    CSiftF2GranOffer, CSiftPreaggCubeDesc, SIFT_PDIM_DICT32, SIFT_PREAGG_MAX_DIMS,
+};
+use crate::preagg::elem_where::sift_agg_preagg_elem_where_passes;
 use crate::preagg::live::{CLiveDistRef, CLiveGran};
-use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
+use crate::preagg::scope::{
+    CSiftKeyDict, CSiftPreaggGroupHdr, sift_agg_preagg_scope_cell_mult,
+};
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf};
@@ -94,37 +100,210 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
         let key_eq_exact = mr.pb.key_eq_exact;
         let key_eq_dim = mr.pb.key_dim as usize;
         let key_eq_code = i64::from(mr.pb.key_eq_code);
+        let has_list_ext = !mr.list_ext.is_null();
+        let nn_dim = mr.pb.nn_dim;
+        let nn_meas = mr.pb.nn_meas;
+        let has_scope = mr.pb.scope.mode != SIFT_PSCOPE_NONE && !mr.pb.scope.weights.is_null();
+        let scope_dim = mr.pb.scope.scope_dim;
+        let scope_can_cache = has_scope
+            && scope_dim >= 0
+            && (scope_dim as usize) < SIFT_PREAGG_MAX_DIMS
+            && (*cd).dim_kind[scope_dim as usize] != SIFT_PDIM_DICT32;
+        let elem_fast_only = !mr.pb.is_per_fact
+            && mr.pb.pbind.nf_dim < 0
+            && mr.pb.eb.nfdims <= 0
+            && ranges.remaining <= 0
+            && mr.pb.eb.vq.is_null();
+        let key_dim = mr.pb.key_dim;
+        let ldim_dim = if has_ldim {
+            mr.pb.db.req[mr.dim_ctx.ldim_req as usize].dim
+        } else {
+            -1
+        };
+        let ldim_const_row = if has_ldim && ldim_dim < 0 {
+            let dr = sift_agg_map_dim_ldim_first(m, gr.cells.cast());
+            if dr == 0 {
+                if !pl.moff.is_null() {
+                    *pl.moff = 0;
+                }
+                return true;
+            }
+            dr
+        } else {
+            0
+        };
+        let use_month_cells = mr.use_month_cells;
+        let rmd = mr.pb.eb.range_month_dim;
+        let kdim_attr_dim = if has_kdim && mr.dim_ctx.kdim_attr_key >= 0 {
+            mr.pb.db.req[mr.dim_ctx.kdim_req as usize].dim
+        } else {
+            -1
+        };
+        let mut scope_cached = false;
+        let mut last_scope_key = 0i64;
+        let mut last_scope_w = 0u32;
+        let mut ldim_cached = false;
+        let mut last_ldim_key = 0i64;
+        let mut last_ldim_row = 0u32;
+        let mut month_cached = false;
+        let mut last_month_key = 0i64;
+        let mut last_month_ok = false;
+        let mut last_cmatch = 0u32;
+        let mut kdim_cache: [(i64, i64, u32); 256] = [(0, 0, u32::MAX); 256];
         let mut kept = 0usize;
+        let mut grp_ptr = gr.cells;
         for c in 0..gr.ncells {
-            let grp = gr
-                .cells
-                .add((c as usize) * csize)
-                .cast::<CSiftPreaggGroupHdr>();
-            if (*grp).row_count == 0
+            let grp = grp_ptr.cast::<CSiftPreaggGroupHdr>();
+            grp_ptr = grp_ptr.add(csize);
+            let gr_ref = &*grp;
+            if gr_ref.row_count == 0
                 || (key_eq_exact
-                    && ((((*grp).dim_null_mask >> key_eq_dim) & 1) != 0
-                        || (*grp).keys[key_eq_dim] != key_eq_code))
-                || !ranges.passes(&*grp)
+                    && (((gr_ref.dim_null_mask >> key_eq_dim) & 1) != 0
+                        || gr_ref.keys[key_eq_dim] != key_eq_code))
+                || !ranges.passes(gr_ref)
             {
                 continue;
             }
-            let w = map_cell_weight(m, o, cd, grp, ranges.remaining);
+            if has_list_ext {
+                let nn = (*mr.list_ext).mapped_notnull_elem_mask;
+                let nm = (*mr.list_ext).mapped_null_elem_mask;
+                if !sift_agg_preagg_mapped_masks_pass(mr.pb.cdim.as_ptr(), nn, nm, grp) {
+                    continue;
+                }
+                if !mr.mapped_eev.is_null()
+                    && !sift_agg_preagg_elem_where_passes(
+                        grp,
+                        mr.pb.cdim.as_ptr(),
+                        mr.pb.dict.as_ptr(),
+                        mr.ev.as_ptr(),
+                        mr.mapped_eev,
+                        mr.mapped_eev_cols,
+                    )
+                {
+                    continue;
+                }
+            }
+            if nn_dim >= 0 {
+                if ((gr_ref.dim_null_mask >> (nn_dim as u32)) & 1) != 0 {
+                    continue;
+                }
+            } else if nn_meas >= 0 && !sift_agg_map_cell_notnull(&mr.pb, cd, grp) {
+                continue;
+            }
+            let w = if !has_scope {
+                1u32
+            } else if scope_can_cache {
+                let sd = scope_dim as usize;
+                if ((gr_ref.dim_null_mask >> sd) & 1) != 0 {
+                    continue;
+                }
+                let sk = gr_ref.keys[sd];
+                if scope_cached && sk == last_scope_key {
+                    last_scope_w
+                } else {
+                    let nw = sift_agg_preagg_scope_cell_mult(
+                        ptr::addr_of!(mr.pb.scope),
+                        cd,
+                        mr.pb.dict.as_ptr(),
+                        grp,
+                    );
+                    scope_cached = true;
+                    last_scope_key = sk;
+                    last_scope_w = nw;
+                    nw
+                }
+            } else {
+                sift_agg_preagg_scope_cell_mult(
+                    ptr::addr_of!(mr.pb.scope),
+                    cd,
+                    mr.pb.dict.as_ptr(),
+                    grp,
+                )
+            };
             if w == 0 {
+                continue;
+            }
+            if elem_fast_only {
+                if key_dim >= 0 && ((gr_ref.dim_null_mask >> (key_dim as u32)) & 1) != 0 {
+                    continue;
+                }
+            } else if !elem_cell_passes_inner(
+                o,
+                (*mr.u).ps.pred,
+                ranges.remaining,
+                cd,
+                mr.pb.dict.as_ptr(),
+                grp,
+                ptr::addr_of!(mr.pb.pbind).cast(),
+                ptr::addr_of!(mr.pb.eb).cast(),
+                mr.psets.cast(),
+                key_dim,
+                mr.pb.is_per_fact,
+                mr.use_vq_cells,
+            ) {
                 continue;
             }
             if w > 1 && !scalable {
                 return false;
             }
-            let mut dr = 0u32;
-            if has_ldim {
-                dr = sift_agg_map_dim_ldim_first(m, grp);
-                if dr == 0 {
+            let dr = if !has_ldim {
+                0u32
+            } else if ldim_dim < 0 {
+                ldim_const_row
+            } else {
+                let ld = ldim_dim as usize;
+                if ((gr_ref.dim_null_mask >> ld) & 1) != 0 {
                     continue;
                 }
-            }
-            if mr.use_month_cells {
+                let lk = gr_ref.keys[ld];
+                let r = if ldim_cached && lk == last_ldim_key {
+                    last_ldim_row
+                } else {
+                    let nr = sift_agg_map_dim_ldim_first(m, grp);
+                    ldim_cached = true;
+                    last_ldim_key = lk;
+                    last_ldim_row = nr;
+                    nr
+                };
+                if r == 0 {
+                    continue;
+                }
+                r
+            };
+            if use_month_cells {
                 let mut cmatch = 1u32;
-                if !crate::map::dim::sift_agg_map_cell_month_matches(m, cd, grp, &mut cmatch) {
+                if rmd >= 0 {
+                    let rd = rmd as usize;
+                    if ((gr_ref.dim_null_mask >> rd) & 1) != 0 {
+                        continue;
+                    }
+                    let mk = gr_ref.keys[rd];
+                    if month_cached && mk == last_month_key {
+                        if !last_month_ok {
+                            continue;
+                        }
+                        cmatch = last_cmatch;
+                    } else {
+                        let ok = crate::map::dim::sift_agg_map_cell_month_matches(
+                            m,
+                            cd,
+                            grp,
+                            &mut cmatch,
+                        );
+                        month_cached = true;
+                        last_month_key = mk;
+                        last_month_ok = ok;
+                        last_cmatch = cmatch;
+                        if !ok {
+                            continue;
+                        }
+                    }
+                } else if !crate::map::dim::sift_agg_map_cell_month_matches(
+                    m,
+                    cd,
+                    grp,
+                    &mut cmatch,
+                ) {
                     continue;
                 }
                 if mlen + cmatch > mcap {
@@ -164,7 +343,33 @@ pub(crate) unsafe fn map_build_cell_plan_rs(
                 *pl.ldim_first.add(idx) = dr;
             }
             if has_kdim {
-                *kdim_first.add(idx) = sift_agg_map_dim_kdim_first(m, grp);
+                let kr = if key_dim < 0 || ((gr_ref.dim_null_mask >> (key_dim as u32)) & 1) != 0 {
+                    0u32
+                } else if kdim_attr_dim >= 0
+                    && ((gr_ref.dim_null_mask >> (kdim_attr_dim as u32)) & 1) != 0
+                {
+                    0u32
+                } else {
+                    let kv = gr_ref.keys[key_dim as usize];
+                    let av = if kdim_attr_dim >= 0 {
+                        gr_ref.keys[kdim_attr_dim as usize]
+                    } else {
+                        0
+                    };
+                    let slot = ((kv as u64)
+                        ^ (av as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15))
+                        as usize
+                        & 255;
+                    let entry = kdim_cache[slot];
+                    if entry.2 != u32::MAX && entry.0 == kv && entry.1 == av {
+                        entry.2
+                    } else {
+                        let r = sift_agg_map_dim_kdim_first(m, grp);
+                        kdim_cache[slot] = (kv, av, r);
+                        r
+                    }
+                };
+                *kdim_first.add(idx) = kr;
             }
             *pl.cells.add(idx) = c;
             kept += 1;
