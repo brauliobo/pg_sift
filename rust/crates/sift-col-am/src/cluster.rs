@@ -53,18 +53,7 @@ fn cmp_f64_c(a: f64, b: f64) -> Ordering {
 }
 
 fn count_below(a: &[f64], v: f64, inclusive: bool) -> i64 {
-    let mut lo = 0usize;
-    let mut hi = a.len();
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let below = if inclusive { a[mid] <= v } else { a[mid] < v };
-        if below {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo as i64
+    a.partition_point(|&x| if inclusive { x <= v } else { x < v }) as i64
 }
 
 fn order_correlation(p: &mut [Probe]) -> Option<f64> {

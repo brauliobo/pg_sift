@@ -482,18 +482,14 @@ pub struct InferredListMeasure {
     pub enums: Vec<PackedListEnum>,
 }
 
-/// Infers all list measures from P1 shared codec summaries (`sift_f2s_lists_from_p1`).
-pub fn infer_lists_from_p1(
+fn infer_lists_with<E>(
     has_parent: bool,
     base_nmeas: usize,
     cols: &[ListColMeta],
-    p1_cols: &[P1ListColSummary],
-) -> Option<Vec<InferredListMeasure>> {
+    mut collect_cands: impl FnMut(usize, i32) -> Result<Vec<EnumCandSet>, E>,
+) -> Result<Vec<InferredListMeasure>, E> {
     if !lists_possible(has_parent, base_nmeas, cols) {
-        return Some(Vec::new());
-    }
-    if p1_cols.len() != cols.len() {
-        return None;
+        return Ok(Vec::new());
     }
     let mut cur_nmeas = base_nmeas;
     let mut out = Vec::new();
@@ -510,31 +506,8 @@ pub fn infer_lists_from_p1(
         let parent = col.parent;
         let avg_slot = cur_nmeas as u16;
         let cnt_slot = (cur_nmeas + 1) as u16;
+        let mut cands = collect_cands(v, parent)?;
         cur_nmeas += 2;
-        let mut cands: Vec<EnumCandSet> = Vec::new();
-        for e in 0..cols.len() {
-            if cands.len() >= 16 {
-                break;
-            }
-            if !list_enum_leaf_ok(cols, parent, e) {
-                continue;
-            }
-            let kc = &p1_cols[e];
-            if kc.dict_overflow
-                || kc.active_vals.is_empty()
-                || kc.active_vals.len() > LIST_ENUM_SLOTS_MAX
-            {
-                continue;
-            }
-            let exact = !kc.has_exc && !p1_cols[parent as usize].has_exc && !p1_cols[v].has_exc;
-            let mut ec = EnumCandSet::new(e as u16, exact);
-            for val in &kc.active_vals {
-                ec.add(val);
-            }
-            if !ec.bad && !ec.vals.is_empty() {
-                cands.push(ec);
-            }
-        }
         let (enums, enum_complete_mask) = pack_enum_candidates(&mut cands, cur_nmeas, cnt_slot);
         cur_nmeas += enums.len();
         out.push(InferredListMeasure {
@@ -552,6 +525,47 @@ pub fn infer_lists_from_p1(
             enums,
         });
     }
+    Ok(out)
+}
+
+/// Infers all list measures from P1 shared codec summaries (`sift_f2s_lists_from_p1`).
+pub fn infer_lists_from_p1(
+    has_parent: bool,
+    base_nmeas: usize,
+    cols: &[ListColMeta],
+    p1_cols: &[P1ListColSummary],
+) -> Option<Vec<InferredListMeasure>> {
+    if !lists_possible(has_parent, base_nmeas, cols) {
+        return Some(Vec::new());
+    }
+    if p1_cols.len() != cols.len() {
+        return None;
+    }
+    let Ok(out) =
+        infer_lists_with::<core::convert::Infallible>(has_parent, base_nmeas, cols, |v, parent| {
+            let mut cands = Vec::new();
+            for (e, kc) in p1_cols.iter().enumerate() {
+                if cands.len() >= 16 {
+                    break;
+                }
+                if !list_enum_leaf_ok(cols, parent, e)
+                    || kc.dict_overflow
+                    || kc.active_vals.is_empty()
+                    || kc.active_vals.len() > LIST_ENUM_SLOTS_MAX
+                {
+                    continue;
+                }
+                let exact = !kc.has_exc && !p1_cols[parent as usize].has_exc && !p1_cols[v].has_exc;
+                let mut ec = EnumCandSet::new(e as u16, exact);
+                for val in &kc.active_vals {
+                    ec.add(val);
+                }
+                if !ec.bad && !ec.vals.is_empty() {
+                    cands.push(ec);
+                }
+            }
+            Ok(cands)
+        });
     Some(out)
 }
 
@@ -577,55 +591,17 @@ pub fn infer_lists_from_parts<H: ListInferHost>(
     nparts: u32,
     cols: &[ListColMeta],
 ) -> Result<Vec<InferredListMeasure>, H::Error> {
-    if !lists_possible(has_parent, base_nmeas, cols) {
-        return Ok(Vec::new());
-    }
-    let mut cur_nmeas = base_nmeas;
-    let mut out = Vec::new();
-    for (v, col) in cols.iter().enumerate() {
-        if out.len() >= LIST_MAX {
-            break;
-        }
-        if !list_selected(cols, v) {
-            continue;
-        }
-        if cur_nmeas + 2 > SIFT_SCOPE_MEAS_CAP as usize {
-            break;
-        }
-        let parent = col.parent;
-        let avg_slot = cur_nmeas as u16;
-        let cnt_slot = (cur_nmeas + 1) as u16;
-        let mut cands: Vec<EnumCandSet> = Vec::new();
-        for e in 0..cols.len() {
-            if cands.len() >= 16 {
-                break;
-            }
-            if list_enum_leaf_ok(cols, parent, e) {
-                cands.push(EnumCandSet::new(e as u16, true));
-            }
-        }
+    infer_lists_with(has_parent, base_nmeas, cols, |v, parent| {
+        let mut cands: Vec<EnumCandSet> = (0..cols.len())
+            .filter(|&e| list_enum_leaf_ok(cols, parent, e))
+            .take(16)
+            .map(|e| EnumCandSet::new(e as u16, true))
+            .collect();
         for si in 0..nparts {
             host.scan_part_enums(si, parent as u16, v as u16, &mut cands)?;
         }
-        cur_nmeas += 2;
-        let (enums, enum_complete_mask) = pack_enum_candidates(&mut cands, cur_nmeas, cnt_slot);
-        cur_nmeas += enums.len();
-        out.push(InferredListMeasure {
-            parent_leaf: parent as u16,
-            val_leaf: v as u16,
-            avg_slot,
-            cnt_slot,
-            has_bins: col.has_cut,
-            bin_cut: if col.has_cut {
-                [col.bin_cut[0].to_bits(), col.bin_cut[1].to_bits()]
-            } else {
-                [0, 0]
-            },
-            enum_complete_mask,
-            enums,
-        });
-    }
-    Ok(out)
+        Ok(cands)
+    })
 }
 
 /// Computes the exact unique enum leaf list and per-enum leaf index map for

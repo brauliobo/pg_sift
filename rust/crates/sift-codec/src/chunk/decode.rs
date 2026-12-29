@@ -106,43 +106,18 @@ pub(super) fn read_dbyte_quad<const B: usize>(chunks: &[[u8; B]; 4]) -> [u32; 4]
     }
 }
 
-fn dbyte_prefix_u32_w<const B: usize>(
+#[inline]
+fn dbyte_prefix_w<T, const B: usize>(
     words: &[u8],
-    mut run: u32,
-    add: u32,
-    dst: &mut [u32],
-) -> u32 {
+    mut run: u64,
+    add: u64,
+    dst: &mut [T],
+    mut store: impl FnMut(u64) -> T,
+) -> u64 {
     let (chunks, _) = words.as_chunks::<B>();
     let n = dst.len().min(chunks.len());
     let (in_q, in_r) = chunks[..n].as_chunks::<4>();
     let (out_q, out_r) = dst[..n].as_chunks_mut::<4>();
-    for (out, q) in out_q.iter_mut().zip(in_q) {
-        let d = read_dbyte_quad(q);
-        let s0 = d[0].wrapping_add(add);
-        let s1 = d[1].wrapping_add(add);
-        let s2 = d[2].wrapping_add(add);
-        let s3 = d[3].wrapping_add(add);
-        let p01 = s0.wrapping_add(s1);
-        let p23 = s2.wrapping_add(s3);
-        let r1 = run.wrapping_add(p01);
-        out[0] = run.wrapping_add(s0);
-        out[1] = r1;
-        out[2] = r1.wrapping_add(s2);
-        run = run.wrapping_add(p01.wrapping_add(p23));
-        out[3] = run;
-    }
-    for (out, c) in out_r.iter_mut().zip(in_r) {
-        run = run.wrapping_add(read_dbyte_one(c).wrapping_add(add));
-        *out = run;
-    }
-    run
-}
-
-fn dbyte_prefix_i64_w<const B: usize>(words: &[u8], mut run: u64, add: u64, tail: &mut [i64]) {
-    let (chunks, _) = words.as_chunks::<B>();
-    let n = tail.len().min(chunks.len());
-    let (in_q, in_r) = chunks[..n].as_chunks::<4>();
-    let (out_q, out_r) = tail[..n].as_chunks_mut::<4>();
     for (out, q) in out_q.iter_mut().zip(in_q) {
         let d = read_dbyte_quad(q);
         let s0 = u64::from(d[0]).wrapping_add(add);
@@ -152,26 +127,39 @@ fn dbyte_prefix_i64_w<const B: usize>(words: &[u8], mut run: u64, add: u64, tail
         let p01 = s0.wrapping_add(s1);
         let p23 = s2.wrapping_add(s3);
         let r1 = run.wrapping_add(p01);
-        out[0] = run.wrapping_add(s0) as i64;
-        out[1] = r1 as i64;
-        out[2] = r1.wrapping_add(s2) as i64;
+        out[0] = store(run.wrapping_add(s0));
+        out[1] = store(r1);
+        out[2] = store(r1.wrapping_add(s2));
         run = run.wrapping_add(p01.wrapping_add(p23));
-        out[3] = run as i64;
+        out[3] = store(run);
     }
     for (out, c) in out_r.iter_mut().zip(in_r) {
         run = run.wrapping_add(u64::from(read_dbyte_one(c)).wrapping_add(add));
-        *out = run as i64;
+        *out = store(run);
+    }
+    run
+}
+
+#[inline]
+fn dbyte_prefix_dispatch<T>(
+    words: &[u8],
+    b: u8,
+    run: u64,
+    add: u64,
+    dst: &mut [T],
+    store: impl FnMut(u64) -> T,
+) -> u64 {
+    match b {
+        1 => dbyte_prefix_w::<T, 1>(words, run, add, dst, store),
+        2 => dbyte_prefix_w::<T, 2>(words, run, add, dst, store),
+        3 => dbyte_prefix_w::<T, 3>(words, run, add, dst, store),
+        _ => dbyte_prefix_w::<T, 4>(words, run, add, dst, store),
     }
 }
 
 #[inline]
 pub(super) fn dbyte_prefix_u32(words: &[u8], b: u8, run: u32, add: u32, dst: &mut [u32]) -> u32 {
-    match b {
-        1 => dbyte_prefix_u32_w::<1>(words, run, add, dst),
-        2 => dbyte_prefix_u32_w::<2>(words, run, add, dst),
-        3 => dbyte_prefix_u32_w::<3>(words, run, add, dst),
-        _ => dbyte_prefix_u32_w::<4>(words, run, add, dst),
-    }
+    dbyte_prefix_dispatch(words, b, u64::from(run), u64::from(add), dst, |r| r as u32) as u32
 }
 
 fn dbyte_prefix_i64(words: &[u8], b: u8, first: i64, add: i64, dst: &mut [i64]) {
@@ -179,14 +167,14 @@ fn dbyte_prefix_i64(words: &[u8], b: u8, first: i64, add: i64, dst: &mut [i64]) 
         return;
     };
     *head = first;
-    let rest = &words[usize::from(b)..];
-    let (run, add_u) = (first as u64, add as u64);
-    match b {
-        1 => dbyte_prefix_i64_w::<1>(rest, run, add_u, tail),
-        2 => dbyte_prefix_i64_w::<2>(rest, run, add_u, tail),
-        3 => dbyte_prefix_i64_w::<3>(rest, run, add_u, tail),
-        _ => dbyte_prefix_i64_w::<4>(rest, run, add_u, tail),
-    }
+    dbyte_prefix_dispatch(
+        &words[usize::from(b)..],
+        b,
+        first as u64,
+        add as u64,
+        tail,
+        |r| r as i64,
+    );
 }
 
 #[inline]

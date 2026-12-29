@@ -13,24 +13,62 @@ use crate::dyn_jsonb::{
 };
 use crate::hash::crc32c;
 
+struct Writer<'a>(&'a mut Vec<u8>);
+
+impl Writer<'_> {
+    #[inline]
+    fn u8(&mut self, v: u8) {
+        self.0.push(v);
+    }
+    #[inline]
+    fn u16(&mut self, v: u16) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    #[inline]
+    fn i16(&mut self, v: i16) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    #[inline]
+    fn u32(&mut self, v: u32) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    #[inline]
+    fn u64(&mut self, v: u64) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    #[inline]
+    fn i64(&mut self, v: i64) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+    #[inline]
+    fn f64(&mut self, v: f64) {
+        self.0.extend_from_slice(&v.to_le_bytes());
+    }
+}
+
 impl DynZone {
     pub(crate) fn write_le(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.imin.to_le_bytes());
-        out.extend_from_slice(&self.imax.to_le_bytes());
-        out.extend_from_slice(&self.fmin.to_le_bytes());
-        out.extend_from_slice(&self.fmax.to_le_bytes());
-        out.extend_from_slice(&self.bloom.to_le_bytes());
-        out.extend_from_slice(&self.str_min_len.to_le_bytes());
-        out.extend_from_slice(&self.str_max_len.to_le_bytes());
-        out.extend_from_slice(&self.n_present.to_le_bytes());
-        out.extend_from_slice(&self.n_null.to_le_bytes());
-        out.extend_from_slice(&self.n_int.to_le_bytes());
-        out.extend_from_slice(&self.n_float.to_le_bytes());
-        out.extend_from_slice(&self.n_str.to_le_bytes());
-        out.extend_from_slice(&self.n_blob.to_le_bytes());
-        out.extend_from_slice(&self.type_mask.to_le_bytes());
-        out.extend_from_slice(&self.flags.to_le_bytes());
-        out.extend_from_slice(&self.pad.to_le_bytes());
+        let mut w = Writer(out);
+        w.i64(self.imin);
+        w.i64(self.imax);
+        w.f64(self.fmin);
+        w.f64(self.fmax);
+        w.u64(self.bloom);
+        for v in [
+            self.str_min_len,
+            self.str_max_len,
+            self.n_present,
+            self.n_null,
+            self.n_int,
+            self.n_float,
+            self.n_str,
+            self.n_blob,
+        ] {
+            w.u32(v);
+        }
+        w.u16(self.type_mask);
+        w.u16(self.flags);
+        w.u32(self.pad);
     }
 
     pub(crate) fn read_le(r: &mut Reader<'_>) -> Result<Self, SiftError> {
@@ -57,13 +95,14 @@ impl DynZone {
 
 impl DynVariantSlot {
     pub(crate) fn write_le(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.row.to_le_bytes());
-        out.push(self.tag as u8);
-        out.push(self.b);
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&self.val_u64.to_le_bytes());
-        out.extend_from_slice(&self.val_len.to_le_bytes());
-        out.extend_from_slice(&0u32.to_le_bytes());
+        let mut w = Writer(out);
+        w.u32(self.row);
+        w.u8(self.tag as u8);
+        w.u8(self.b);
+        w.u16(0);
+        w.u64(self.val_u64);
+        w.u32(self.val_len);
+        w.u32(0);
     }
 
     pub(crate) fn read_le(r: &mut Reader<'_>) -> Result<Self, SiftError> {
@@ -101,15 +140,16 @@ fn read_dyn_val_fields(
 
 impl DynResEntry {
     pub(crate) fn write_le(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.key_off.to_le_bytes());
-        out.extend_from_slice(&self.key_len.to_le_bytes());
-        out.push(self.tag as u8);
-        out.push(self.b);
-        out.extend_from_slice(&0u16.to_le_bytes());
-        out.extend_from_slice(&0u32.to_le_bytes());
-        out.extend_from_slice(&self.val_u64.to_le_bytes());
-        out.extend_from_slice(&self.val_len.to_le_bytes());
-        out.extend_from_slice(&0u32.to_le_bytes());
+        let mut w = Writer(out);
+        w.u32(self.key_off);
+        w.u32(self.key_len);
+        w.u8(self.tag as u8);
+        w.u8(self.b);
+        w.u16(0);
+        w.u32(0);
+        w.u64(self.val_u64);
+        w.u32(self.val_len);
+        w.u32(0);
     }
 
     pub(crate) fn read_le(r: &mut Reader<'_>) -> Result<Self, SiftError> {
@@ -188,9 +228,10 @@ impl DynPart {
         let crc = crc32c(&payload);
 
         let mut out = Vec::with_capacity(DYN_WIRE_HDR_SIZE + payload.len());
-        out.extend_from_slice(&SIFT_DYN_MAGIC.to_le_bytes());
-        out.extend_from_slice(&SIFT_DYN_VERSION.to_le_bytes());
-        out.extend_from_slice(&final_flags.to_le_bytes());
+        let mut w = Writer(&mut out);
+        w.u32(SIFT_DYN_MAGIC);
+        w.u16(SIFT_DYN_VERSION);
+        w.u16(final_flags);
         for v in [
             self.stats.nrows,
             self.stats.ngranules,
@@ -199,7 +240,7 @@ impl DynPart {
             self.subcols.len() as u32,
             self.stats.n_distinct_keys,
         ] {
-            out.extend_from_slice(&v.to_le_bytes());
+            w.u32(v);
         }
         let zlen = |n: usize| if zones_only { 0u64 } else { n as u64 };
         for v in [
@@ -209,13 +250,13 @@ impl DynPart {
             zlen(self.res_entries.len()),
             self.stats.raw_input_bytes,
         ] {
-            out.extend_from_slice(&v.to_le_bytes());
+            w.u64(v);
         }
         for v in [self.stats.mixed_type_subcols, self.stats.blob_values, crc] {
-            out.extend_from_slice(&v.to_le_bytes());
+            w.u32(v);
         }
-        out.extend_from_slice(&self.jsonb_att.to_le_bytes());
-        out.extend_from_slice(&0u16.to_le_bytes());
+        w.i16(self.jsonb_att);
+        w.u16(0);
         debug_assert_eq!(out.len(), DYN_WIRE_HDR_SIZE);
         out.extend_from_slice(&payload);
         out

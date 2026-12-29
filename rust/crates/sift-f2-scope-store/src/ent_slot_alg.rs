@@ -225,21 +225,14 @@ pub fn bisect_slot_range(
 /// Extracts all row ordinals belonging to granule `g` from sorted packed `(g << 16) | row` entries.
 pub fn extract_replaced_granule_rows(replaced: &[u64], g: u32, out: &mut [u16]) -> usize {
     let g64 = u64::from(g);
-    let mut lo = 0usize;
-    let mut hi = replaced.len();
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if (replaced[mid] >> 16) < g64 {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
+    let lo = replaced.partition_point(|&entry| (entry >> 16) < g64);
     let mut n = 0usize;
-    while lo < replaced.len() && (replaced[lo] >> 16) == g64 && n < out.len() {
-        out[n] = replaced[lo] as u16;
+    for &entry in replaced[lo..].iter().take_while(|&&e| (e >> 16) == g64) {
+        if n >= out.len() {
+            break;
+        }
+        out[n] = entry as u16;
         n += 1;
-        lo += 1;
     }
     n
 }

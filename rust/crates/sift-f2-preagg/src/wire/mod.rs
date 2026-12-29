@@ -197,22 +197,17 @@ impl<'a> Span<'a> {
 
     #[inline]
     pub fn read_u16_le(&mut self) -> Option<u16> {
-        let s = self.take(2)?;
-        Some(u16::from_le_bytes([s[0], s[1]]))
+        Some(sift_abi::bytes::u16_at(self.take(2)?, 0))
     }
 
     #[inline]
     pub(crate) fn read_u32_le(&mut self) -> Option<u32> {
-        let s = self.take(4)?;
-        Some(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+        Some(sift_abi::bytes::u32_at(self.take(4)?, 0))
     }
 
     #[inline]
     pub fn read_u64_le(&mut self) -> Option<u64> {
-        let s = self.take(8)?;
-        Some(u64::from_le_bytes([
-            s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7],
-        ]))
+        Some(sift_abi::bytes::u64_at(self.take(8)?, 0))
     }
 
     #[inline]

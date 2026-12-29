@@ -202,7 +202,12 @@ where
 
 /// Whether `sift_rs_f2b_am_build` should refresh `old` instead of discarding it.
 #[inline]
-pub const fn should_refresh_old(has_old: bool, building: bool, step_cap: u64, workers: i32) -> bool {
+pub const fn should_refresh_old(
+    has_old: bool,
+    building: bool,
+    step_cap: u64,
+    workers: i32,
+) -> bool {
     has_old && !(building && step_cap == 0 && workers > 0)
 }
 

@@ -111,7 +111,7 @@ fn period_dim_ok<H: JoinHost>(
     if col == 0 || dim < 0 {
         return Ok(None);
     }
-    let role = h.pg(AggJoinOp::ShapeRole as u32, sh, col, 0)?[0] as i32;
+    let role = h.pg_op(AggJoinOp::ShapeRole, sh, col, 0)?[0] as i32;
     if role != ROLE_FACT {
         return Ok(None);
     }
@@ -120,7 +120,7 @@ fn period_dim_ok<H: JoinHost>(
     if pm == 0 || d.nkeys != 0 {
         return Ok(None);
     }
-    let ri_fl = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[1];
+    let ri_fl = h.rinfo_info(ri)?[1];
     let is_pushed_down = ((ri_fl >> 2) & 1) != 0;
     if !clause_level_ok(is_pushed_down, d.mode) {
         return Ok(None);
@@ -129,97 +129,82 @@ fn period_dim_ok<H: JoinHost>(
 }
 
 pub fn place_period<H: JoinHost>(h: &H, sh: u64, ri: u64) -> Result<bool, H::Error> {
-    let clause = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
+    let clause = h.rinfo_clause(ri)?;
     if h.node_tag(clause)? != NTAG_OPEXPR {
         return Ok(false);
     }
-    let oi = h.pg(AggJoinOp::OpexprInfo as u32, clause, 0, 0)?;
+    let oi = h.pg_op(AggJoinOp::OpexprInfo, clause, 0, 0)?;
     let opno = oi[0] as u32;
     let holds = opno == OID_RANGE_CONTAINS_ELEM_OP;
     if !holds && opno != OID_RANGE_ELEM_CONTAINED_OP {
         return Ok(false);
     }
-    let col = h.pg(
-        AggJoinOp::PlainVar as u32,
-        if holds { oi[3] } else { oi[2] },
-        0,
-        0,
-    )?[0];
-    let range = h.pg(
-        AggJoinOp::PlainVar as u32,
-        if holds { oi[2] } else { oi[3] },
-        0,
-        0,
-    )?[0];
+    let col = h.pg_op(AggJoinOp::PlainVar, if holds { oi[3] } else { oi[2] }, 0, 0)?[0];
+    let range = h.pg_op(AggJoinOp::PlainVar, if holds { oi[2] } else { oi[3] }, 0, 0)?[0];
     if range == 0 {
         return Ok(false);
     }
-    let rdim = h.pg(AggJoinOp::ShapeRole as u32, sh, range, 0)?[0] as i32;
+    let rdim = h.pg_op(AggJoinOp::ShapeRole, sh, range, 0)?[0] as i32;
     let Some((dim, pm)) = period_dim_ok(h, sh, ri, col, rdim)? else {
         return Ok(false);
     };
-    let col_ty = (h.pg(AggJoinOp::VarInfo as u32, col, 0, 0)?[1] & 0xffff_ffff) as u32;
-    let rng_ty = (h.pg(AggJoinOp::VarInfo as u32, range, 0, 0)?[1] & 0xffff_ffff) as u32;
+    let col_ty = (h.pg_op(AggJoinOp::VarInfo, col, 0, 0)?[1] & 0xffff_ffff) as u32;
+    let rng_ty = (h.pg_op(AggJoinOp::VarInfo, range, 0, 0)?[1] & 0xffff_ffff) as u32;
     if range_of(col_ty).0 != rng_ty {
         return Ok(false);
     }
-    let _ = h.ext(
+    let _ = h.ext_u64(
         PER_EXT_SET_PERIOD,
         sh,
         ri,
         dim as i32,
         &[pm as u64, col, range, 0],
-        &[],
-        &mut [],
     )?;
     Ok(true)
 }
 
 fn bound_raises<H: JoinHost>(h: &H, root: u64, rel: u64, of: u64) -> Result<bool, H::Error> {
     if root == 0 {
-        return Ok(h.pg(AggJoinOp::ExprRaisesAfter as u32, 0, of, 0)?[0] != 0);
+        return Ok(h.pg_op(AggJoinOp::ExprRaisesAfter, 0, of, 0)?[0] != 0);
     }
     let mut quals = 0u64;
     if rel != 0 {
-        let r = h.pg(AggJoinOp::RelInfo as u32, rel, 0, 0)?;
+        let r = h.pg_op(AggJoinOp::RelInfo, rel, 0, 0)?;
         let kind = (r[0] & 0xff) as u32;
         let bri = r[2];
-        if kind == RELOPT_KIND_BASEREL && h.pg(AggJoinOp::RinfosRaise as u32, root, bri, 0)?[0] == 0
-        {
-            quals = h.ext(PER_EXT_EXTRACT_QUALS, bri, 0, 0, &[], &[], &mut [])?[0];
+        if kind == RELOPT_KIND_BASEREL && !h.rinfos_raise(root, bri)? {
+            quals = h.ext0(PER_EXT_EXTRACT_QUALS, bri, 0, 0)?[0];
         }
     }
     if quals != 0 {
-        return Ok(h.ext(PER_EXT_EXTRACT_QUALS, root, of, 1, &[quals], &[], &mut [])?[0] != 0);
+        return Ok(h.ext_u64(PER_EXT_EXTRACT_QUALS, root, of, 1, &[quals])?[0] != 0);
     }
-    Ok(h.pg(AggJoinOp::ExprRaisesAfter as u32, root, of, 0)?[0] != 0)
+    Ok(h.pg_op(AggJoinOp::ExprRaisesAfter, root, of, 0)?[0] != 0)
 }
 
 fn bound_dim<H: JoinHost>(h: &H, root: u64, sh: u64, of: u64) -> Result<i32, H::Error> {
-    let v = h.pg(AggJoinOp::PlainVar as u32, of, 0, 0)?[0];
+    let v = h.pg_op(AggJoinOp::PlainVar, of, 0, 0)?[0];
     if v != 0 {
-        let lvl = (h.pg(AggJoinOp::VarInfo as u32, v, 0, 0)?[1] >> 32) as u32;
+        let lvl = (h.pg_op(AggJoinOp::VarInfo, v, 0, 0)?[1] >> 32) as u32;
         return Ok(if lvl == 0 {
-            h.pg(AggJoinOp::ShapeRole as u32, sh, v, 0)?[0] as i32
+            h.pg_op(AggJoinOp::ShapeRole, sh, v, 0)?[0] as i32
         } else {
             -1
         });
     }
-    if h.pg(AggJoinOp::ContainVolatile as u32, of, 0, 0)?[0] != 0
-        || h.pg(AggJoinOp::PgexprPlanOk as u32, 0, of, 0)?[0] == 0
-    {
+    if h.contain_volatile(of)? || h.pg_op(AggJoinOp::PgexprPlanOk, 0, of, 0)?[0] == 0 {
         return Ok(-1);
     }
-    let vars_list = h.ext(PER_EXT_PULL_VARS, of, 0, 0, &[], &[], &mut [])?[0];
+    let vars_list = h.ext0(PER_EXT_PULL_VARS, of, 0, 0)?[0];
     let vars = h.list_ptrs(vars_list)?;
     if vars.is_empty() {
         return Ok(-1);
     }
     let mut dim: i32 = -1;
     for rv in vars {
-        let lvl = (h.pg(AggJoinOp::VarInfo as u32, rv, 0, 0)?[1] >> 32) as u32;
+        let lvl = (h.pg_op(AggJoinOp::VarInfo, rv, 0, 0)?[1] >> 32) as u32;
         let r = if lvl == 0 {
-            h.pg(AggJoinOp::ShapeRole as u32, sh, rv, 0)?[0] as i32
+            h.pg_op(AggJoinOp::ShapeRole, sh, rv, 0)?[0] as i32
         } else {
             -1
         };
@@ -227,7 +212,7 @@ fn bound_dim<H: JoinHost>(h: &H, root: u64, sh: u64, of: u64) -> Result<i32, H::
             return Ok(-1);
         }
         let d_rel = h.shape_dim(sh, r as usize)?.rel_ptr;
-        if d_rel != 0 && h.ext(PER_EXT_IN_TARGET, d_rel, rv, 0, &[], &[], &mut [])?[0] == 0 {
+        if d_rel != 0 && h.ext0(PER_EXT_IN_TARGET, d_rel, rv, 0)?[0] == 0 {
             return Ok(-1);
         }
         dim = r;
@@ -240,30 +225,29 @@ fn bound_dim<H: JoinHost>(h: &H, root: u64, sh: u64, of: u64) -> Result<i32, H::
 }
 
 fn bound_of<H: JoinHost>(h: &H, root: u64, sh: u64, ri: u64) -> Result<Option<Bound>, H::Error> {
-    let clause = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
+    let clause = h.rinfo_clause(ri)?;
     if h.node_tag(clause)? != NTAG_OPEXPR {
         return Ok(None);
     }
-    let oi = h.pg(AggJoinOp::OpexprInfo as u32, clause, 0, 0)?;
+    let oi = h.pg_op(AggJoinOp::OpexprInfo, clause, 0, 0)?;
     if (oi[1] & 0xffff_ffff) != 2 {
         return Ok(None);
     }
     let opno = oi[0] as u32;
     let l = oi[2];
     let r = oi[3];
-    let lc = h.pg(AggJoinOp::PlainVar as u32, l, 0, 0)?[0];
-    let rc = h.pg(AggJoinOp::PlainVar as u32, r, 0, 0)?[0];
-    let (col, of, commuted) = if rc != 0
-        && (h.pg(AggJoinOp::ShapeRole as u32, sh, rc, 0)?[0] as i32) == ROLE_FACT
-    {
-        (rc, if lc != 0 { lc } else { l }, true)
-    } else if lc != 0 && (h.pg(AggJoinOp::ShapeRole as u32, sh, lc, 0)?[0] as i32) == ROLE_FACT {
-        (lc, if rc != 0 { rc } else { r }, false)
-    } else {
-        return Ok(None);
-    };
-    let col_ty = (h.pg(AggJoinOp::VarInfo as u32, col, 0, 0)?[1] & 0xffff_ffff) as u32;
-    let of_ty = h.pg(AggJoinOp::ExprType as u32, of, 0, 0)?[0] as u32;
+    let lc = h.pg_op(AggJoinOp::PlainVar, l, 0, 0)?[0];
+    let rc = h.pg_op(AggJoinOp::PlainVar, r, 0, 0)?[0];
+    let (col, of, commuted) =
+        if rc != 0 && (h.pg_op(AggJoinOp::ShapeRole, sh, rc, 0)?[0] as i32) == ROLE_FACT {
+            (rc, if lc != 0 { lc } else { l }, true)
+        } else if lc != 0 && (h.pg_op(AggJoinOp::ShapeRole, sh, lc, 0)?[0] as i32) == ROLE_FACT {
+            (lc, if rc != 0 { rc } else { r }, false)
+        } else {
+            return Ok(None);
+        };
+    let col_ty = (h.pg_op(AggJoinOp::VarInfo, col, 0, 0)?[1] & 0xffff_ffff) as u32;
+    let of_ty = h.expr_type(of)?;
     if col_ty != of_ty || range_of(col_ty).0 == 0 {
         return Ok(None);
     }
@@ -271,8 +255,8 @@ fn bound_of<H: JoinHost>(h: &H, root: u64, sh: u64, ri: u64) -> Result<Option<Bo
     if dim < 0 {
         return Ok(None);
     }
-    let strat = h.pg(
-        AggJoinOp::BtreeStrategy as u32,
+    let strat = h.pg_op(
+        AggJoinOp::BtreeStrategy,
         opno as u64,
         col_ty as u64,
         if commuted { 1 } else { 0 },
@@ -307,14 +291,11 @@ pub fn place_bound<H: JoinHost>(h: &H, root: u64, sh: u64, ri: u64) -> Result<bo
     if existing != 0 {
         return Ok(false);
     }
-    let _ = h.ext(
+    let _ = h.ext0(
         PER_EXT_SET_BOUND,
         sh,
         ri,
         (dim as i32) | (if b.upper { 1 << 16 } else { 0 }),
-        &[],
-        &[],
-        &mut [],
     )?;
     Ok(true)
 }
@@ -339,28 +320,24 @@ fn try_pair_bounds<H: JoinHost>(
     }
     let (range_oid, ctor_oid) = range_of(lo.col_type);
     let flags_bits = (if lo.inc { 1 } else { 0 }) | (if hi.inc { 2 } else { 0 });
-    let kexpr = h.ext(
+    let kexpr = h.ext_u64(
         PER_EXT_BUILD_BOUNDS_RANGE,
         lo.of,
         hi.of,
         flags_bits,
         &[lo.col_type as u64, range_oid as u64, ctor_oid as u64],
-        &[],
-        &mut [],
     )?[0];
-    if h.pg(AggJoinOp::PgexprPlanOk as u32, 0, kexpr, 0)?[0] == 0 {
+    if h.pg_op(AggJoinOp::PgexprPlanOk, 0, kexpr, 0)?[0] == 0 {
         return Ok(false);
     }
     let first_rel = h.bms_read(d.rels_bms)?.first_member().unwrap_or(0);
     let pm = period_mode(d.mode);
-    let _ = h.ext(
+    let _ = h.ext_u64(
         PER_EXT_SET_PERIOD,
         sh,
         0,
         dim as i32,
         &[pm as u64, lo.col, first_rel as u64, kexpr],
-        &[],
-        &mut [],
     )?;
     Ok(true)
 }
@@ -390,10 +367,8 @@ pub fn make_periods<H: JoinHost>(
         let d = h.shape_dim(sh, i)?;
         let b0 = d.bound0_ri;
         let b1 = h.shape_dim_key(sh, i, 0)?.bound1_ri;
-        let b0_not_pushed =
-            b0 != 0 && ((h.pg(AggJoinOp::RinfoInfo as u32, b0, 0, 0)?[1] >> 2) & 1) == 0;
-        let b1_not_pushed =
-            b1 != 0 && ((h.pg(AggJoinOp::RinfoInfo as u32, b1, 0, 0)?[1] >> 2) & 1) == 0;
+        let b0_not_pushed = b0 != 0 && ((h.rinfo_info(b0)?[1] >> 2) & 1) == 0;
+        let b1_not_pushed = b1 != 0 && ((h.rinfo_info(b1)?[1] >> 2) & 1) == 0;
         let has_on = d.on_list != 0 || b0_not_pushed || b1_not_pushed;
 
         let mut range = 0u64;
@@ -402,7 +377,7 @@ pub fn make_periods<H: JoinHost>(
             range = d.range_ri;
             on_items = h.list_ptrs(d.on_list)?;
             let em = equi_mode(d.mode);
-            let _ = h.ext(PER_EXT_UNPERIOD, sh, em as u64, i as i32, &[], &[], &mut [])?;
+            let _ = h.ext0(PER_EXT_UNPERIOD, sh, em as u64, i as i32)?;
         }
         let mut lo = b0;
         let mut hi = b1;
@@ -410,22 +385,14 @@ pub fn make_periods<H: JoinHost>(
             lo = 0;
             hi = 0;
         }
-        let _ = h.ext(
-            PER_EXT_CLEAR_DIM_PERIOD_REFS,
-            sh,
-            0,
-            i as i32,
-            &[],
-            &[],
-            &mut [],
-        )?;
+        let _ = h.ext0(PER_EXT_CLEAR_DIM_PERIOD_REFS, sh, 0, i as i32)?;
         for ri in on_items {
-            if h.ext(PER_EXT_CALL_PLACE, root, sh, 0, &[ri], &[], &mut [])?[0] == 0 {
+            if h.ext_u64(PER_EXT_CALL_PLACE, root, sh, 0, &[ri])?[0] == 0 {
                 return Ok(false);
             }
         }
         for ri in [range, lo, hi] {
-            if ri != 0 && h.ext(PER_EXT_CALL_PLACE, root, sh, 0, &[ri], &[], &mut [])?[0] == 0 {
+            if ri != 0 && h.ext_u64(PER_EXT_CALL_PLACE, root, sh, 0, &[ri])?[0] == 0 {
                 return Ok(false);
             }
         }

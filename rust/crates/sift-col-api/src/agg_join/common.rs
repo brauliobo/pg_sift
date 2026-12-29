@@ -77,7 +77,7 @@ pub fn key_types_agree<H: JoinHost>(
     inputcollid: u32,
 ) -> Result<bool, H::Error> {
     if is_text_oid(ftype) && is_text_oid(dtype) {
-        return Ok(h.pg(AggJoinOp::TextBytesEqual as u32, inputcollid as u64, 0, 0)?[0] != 0);
+        return Ok(h.pg_op(AggJoinOp::TextBytesEqual, inputcollid as u64, 0, 0)?[0] != 0);
     }
     if is_int_oid(ftype) {
         return Ok(is_int_oid(dtype));
@@ -97,34 +97,34 @@ pub fn key_types_agree<H: JoinHost>(
     ) {
         return Ok(true);
     }
-    Ok(h.pg(AggJoinOp::ImageKeyType as u32, ftype as u64, 0, 0)?[0] != 0)
+    Ok(h.pg_op(AggJoinOp::ImageKeyType, ftype as u64, 0, 0)?[0] != 0)
 }
 
 pub fn key_type_ok<H: JoinHost>(h: &H, typid: u32) -> Result<bool, H::Error> {
-    let cls = h.pg(AggJoinOp::SiftClass as u32, typid as u64, 0, 0)?[0] as u32;
+    let cls = h.pg_op(AggJoinOp::SiftClass, typid as u64, 0, 0)?[0] as u32;
     if matches!(cls, CLS_I32 | CLS_I64 | CLS_F64 | CLS_BOOL | CLS_TEXT) {
         return Ok(true);
     }
-    Ok(h.pg(AggJoinOp::ImageKeyType as u32, typid as u64, 0, 0)?[0] != 0)
+    Ok(h.pg_op(AggJoinOp::ImageKeyType, typid as u64, 0, 0)?[0] != 0)
 }
 
 pub fn ec_equates<H: JoinHost>(h: &H, ec: u64) -> Result<bool, H::Error> {
-    let info = h.ext(CMN_EXT_EC_INFO, ec, 0, 0, &[], &[], &mut [])?;
+    let info = h.ext0(CMN_EXT_EC_INFO, ec, 0, 0)?;
     Ok(info[0] > 1)
 }
 
 pub fn std_ec_ops<H: JoinHost>(h: &H, ec: u64) -> Result<bool, H::Error> {
-    let info = h.ext(CMN_EXT_EC_INFO, ec, 1, 0, &[], &[], &mut [])?;
+    let info = h.ext0(CMN_EXT_EC_INFO, ec, 1, 0)?;
     let opfs = h.list_oids(info[0])?;
     if !opfs.iter().any(|&opf| opf < FIRST_NORMAL_OID) {
         return Ok(false);
     }
     for ri in h.list_ptrs(info[1])? {
-        let clause = h.pg(crate::agg_join::host::AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
+        let clause = h.rinfo_clause(ri)?;
         if h.node_tag(clause)? != NTAG_OPEXPR {
             return Ok(false);
         }
-        let opno = h.pg(AggJoinOp::OpexprInfo as u32, clause, 0, 0)?[0] as u32;
+        let opno = h.opexpr_info(clause)?.opno;
         if opno >= FIRST_NORMAL_OID {
             return Ok(false);
         }
@@ -136,14 +136,13 @@ pub fn join_for_clauses<H: JoinHost>(h: &H, root: u64, base_bms: u64) -> Result<
     let base = h.bms_read(base_bms)?;
     let mut seen: HashSet<u64> = HashSet::new();
     for r in base.members() {
-        let rel = h.pg(AggJoinOp::RootRel as u32, root, 0, r as i32)?[0];
+        let rel = h.root_rel(root, r as i32)?;
         if rel == 0 {
             continue;
         }
-        let jlist = h.pg(AggJoinOp::RelsJoininfo as u32, rel, 0, 0)?[0];
+        let jlist = h.pg_op(AggJoinOp::RelsJoininfo, rel, 0, 0)?[0];
         for ri in h.list_ptrs(jlist)? {
-            if seen.insert(ri) && h.ext(CMN_EXT_FOR_CLAUSE_CB, ri, 0, 0, &[], &[], &mut [])?[0] == 0
-            {
+            if seen.insert(ri) && h.ext0(CMN_EXT_FOR_CLAUSE_CB, ri, 0, 0)?[0] == 0 {
                 return Ok(false);
             }
         }
@@ -156,10 +155,10 @@ pub fn join_key_op<H: JoinHost>(
     ri: u64,
     want_null_safe: bool,
 ) -> Result<(u64, bool), H::Error> {
-    let clause = h.pg(crate::agg_join::host::AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
+    let clause = h.rinfo_clause(ri)?;
     let tag = h.node_tag(clause)?;
     let (ns, op) = if want_null_safe && tag == NTAG_NOT {
-        let arg = h.pg(AggJoinOp::BoolArgs as u32, clause, 0, 0)?[0];
+        let arg = h.pg_op(AggJoinOp::BoolArgs, clause, 0, 0)?[0];
         if h.node_tag(arg)? == NTAG_DISTINCT {
             (true, arg)
         } else {
@@ -171,15 +170,15 @@ pub fn join_key_op<H: JoinHost>(
     if tag != NTAG_OPEXPR && !ns {
         return Ok((0, ns));
     }
-    let oi = h.pg(AggJoinOp::OpexprInfo as u32, op, 0, 0)?;
+    let oi = h.pg_op(AggJoinOp::OpexprInfo, op, 0, 0)?;
     let opno = oi[0] as u32;
     let nargs = (oi[1] & 0xffff_ffff) as u32;
     if nargs != 2 || opno >= FIRST_NORMAL_OID {
         return Ok((0, ns));
     }
-    let lt = h.pg(AggJoinOp::ExprType as u32, oi[2], 0, 0)?[0] as u32;
-    let rt = h.pg(AggJoinOp::ExprType as u32, oi[3], 0, 0)?[0] as u32;
-    let j = h.pg(AggJoinOp::OpJoinable as u32, opno as u64, lt as u64, 0)?;
+    let lt = h.expr_type(oi[2])?;
+    let rt = h.expr_type(oi[3])?;
+    let j = h.pg_op(AggJoinOp::OpJoinable, opno as u64, lt as u64, 0)?;
     let hashable = j[0] != 0;
     let mergeable = j[1] != 0;
     if hashable || (date_ts_pair(lt, rt) && mergeable) {
@@ -195,26 +194,16 @@ fn reads_volatile<H: JoinHost>(
     rel: u64,
     limited: &mut bool,
 ) -> Result<bool, H::Error> {
-    let r = h.pg(AggJoinOp::RelInfo as u32, rel, 0, 0)?;
+    let r = h.pg_op(AggJoinOp::RelInfo, rel, 0, 0)?;
     let rtekind = ((r[0] >> 8) & 0xff) as u32;
-    if h.pg(AggJoinOp::ContainVolatile as u32, r[2], 0, 0)?[0] != 0
-        || h.pg(AggJoinOp::ContainVolatile as u32, r[3], 0, 0)?[0] != 0
-    {
+    if h.contain_volatile(r[2])? || h.contain_volatile(r[3])? {
         return Ok(true);
     }
     if matches!(
         rtekind,
         RTE_KIND_FUNCTION | RTE_KIND_VALUES | RTE_KIND_SUBQUERY
     ) {
-        let vs = h.ext(
-            CMN_EXT_REL_VOL_SOURCE,
-            root,
-            rel,
-            rtekind as i32,
-            &[],
-            &[],
-            &mut [],
-        )?;
+        let vs = h.ext0(CMN_EXT_REL_VOL_SOURCE, root, rel, rtekind as i32)?;
         if vs[1] != 0 {
             *limited = true;
         }
@@ -229,7 +218,7 @@ fn base_rel_readable<H: JoinHost>(
     rel: u64,
     limited: &mut bool,
 ) -> Result<bool, H::Error> {
-    let r = h.pg(AggJoinOp::RelInfo as u32, rel, 0, 0)?;
+    let r = h.pg_op(AggJoinOp::RelInfo, rel, 0, 0)?;
     let rtekind = ((r[0] >> 8) & 0xff) as u32;
     if !matches!(
         rtekind,
@@ -246,7 +235,7 @@ pub fn dim_rel_readable_lim<H: JoinHost>(
     rel: u64,
     limited: &mut bool,
 ) -> Result<bool, H::Error> {
-    let r = h.pg(AggJoinOp::RelInfo as u32, rel, 0, 0)?;
+    let r = h.pg_op(AggJoinOp::RelInfo, rel, 0, 0)?;
     let fl = r[0];
     let reloptkind = (fl & 0xff) as u32;
     let has_lat = ((fl >> 16) & 1) != 0;
@@ -263,7 +252,7 @@ pub fn dim_rel_readable_lim<H: JoinHost>(
     }
     let relids = h.bms_read(r[1])?;
     for id in relids.members() {
-        let br = h.pg(AggJoinOp::RootRel as u32, root, 0, id as i32)?[0];
+        let br = h.root_rel(root, id as i32)?;
         if br != 0 && !base_rel_readable(h, root, br, limited)? {
             return Ok(false);
         }
@@ -287,11 +276,11 @@ fn resolve_dim_key_span<H: JoinHost>(
         if cur == 0 || v == 0 {
             return Ok(None);
         }
-        let step = h.ext(CMN_EXT_RESOLVE_STEP, cur, v, depth, &[], &[], &mut [])?;
+        let step = h.ext0(CMN_EXT_RESOLVE_STEP, cur, v, depth)?;
         match step[0] {
             1 => {
                 // Reached RTE_RELATION
-                let span = h.ext(CMN_EXT_STAT_INT_SPAN, cur, v, 0, &[], &[], &mut [])?;
+                let span = h.ext0(CMN_EXT_STAT_INT_SPAN, cur, v, 0)?;
                 if span[0] != 0 {
                     return Ok(Some((span[1] as i64, span[2] as i64, depth == 0)));
                 }
@@ -318,7 +307,7 @@ pub fn dim_dense_bytes<H: JoinHost>(
     ftype: u32,
     budget: u64,
 ) -> Result<(f64, f64, bool), H::Error> {
-    let r = h.pg(AggJoinOp::RelInfo as u32, rel, 1, 0)?;
+    let r = h.pg_op(AggJoinOp::RelInfo, rel, 1, 0)?;
     let rows = f64::from_bits(r[0]);
     let width = r[1] as i32;
     let reloptkind = r[2] as u32;
@@ -336,7 +325,7 @@ pub fn dim_dense_bytes<H: JoinHost>(
         && dvar != 0
         && h.node_tag(dvar)? == NTAG_VAR
     {
-        let vi = h.pg(AggJoinOp::VarInfo as u32, dvar, 0, 0)?;
+        let vi = h.pg_op(AggJoinOp::VarInfo, dvar, 0, 0)?;
         let d_attno = (vi[0] >> 32) as i32;
         let d_type = (vi[1] & 0xffff_ffff) as u32;
         if d_attno > 0
@@ -350,7 +339,7 @@ pub fn dim_dense_bytes<H: JoinHost>(
     }
 
     if span > 0.0 {
-        let vi = h.pg(AggJoinOp::VarInfo as u32, dvar, 0, 0)?;
+        let vi = h.pg_op(AggJoinOp::VarInfo, dvar, 0, 0)?;
         let d_varno = (vi[0] & 0xffff_ffff) as u32;
         let d_attno = (vi[0] >> 32) as i32;
         let d_type = (vi[1] & 0xffff_ffff) as u32;
@@ -360,12 +349,12 @@ pub fn dim_dense_bytes<H: JoinHost>(
                 break;
             }
             if h.node_tag(n)? == NTAG_VAR {
-                let nvi = h.pg(AggJoinOp::VarInfo as u32, n, 0, 0)?;
+                let nvi = h.pg_op(AggJoinOp::VarInfo, n, 0, 0)?;
                 if (nvi[0] & 0xffff_ffff) as u32 == d_varno && (nvi[0] >> 32) as i32 == d_attno {
                     continue;
                 }
             }
-            let et = h.pg(AggJoinOp::ExprType as u32, n, 0, 0)?[0] as u32;
+            let et = h.expr_type(n)?;
             ptypes.push(et as i32);
         }
         let uargs = [
@@ -399,12 +388,12 @@ pub fn dim_dense_bytes<H: JoinHost>(
 }
 
 pub fn dim_rel_ok<H: JoinHost>(h: &H, root: u64, rel: u64, ndims: i32) -> Result<bool, H::Error> {
-    let budget = h.ext(CMN_EXT_STAR_BUDGET, 0, 0, ndims, &[], &[], &mut [])?[0];
+    let budget = h.ext0(CMN_EXT_STAR_BUDGET, 0, 0, ndims)?[0];
     let mut limited = false;
     if !dim_rel_readable_lim(h, root, rel, &mut limited)? {
         return Ok(false);
     }
-    let r = h.pg(AggJoinOp::RelInfo as u32, rel, 1, 0)?;
+    let r = h.pg_op(AggJoinOp::RelInfo, rel, 1, 0)?;
     let hb = dim_hash_bytes_calc(f64::from_bits(r[0]), r[1] as i32);
     Ok(hb * (if limited { 2.0 } else { 1.0 }) <= budget as f64)
 }
@@ -429,14 +418,14 @@ pub fn dim_rel_passes<H: JoinHost>(
 }
 
 pub fn in_target<H: JoinHost>(h: &H, rel: u64, v: u64) -> Result<bool, H::Error> {
-    let vi = h.pg(AggJoinOp::VarInfo as u32, v, 0, 0)?;
+    let vi = h.pg_op(AggJoinOp::VarInfo, v, 0, 0)?;
     let varno = (vi[0] & 0xffff_ffff) as u32;
     let varattno = (vi[0] >> 32) as i32;
-    let exprs = h.pg(AggJoinOp::RelInfo as u32, rel, 1, 0)?[3];
+    let exprs = h.pg_op(AggJoinOp::RelInfo, rel, 1, 0)?[3];
     for n in h.list_ptrs(exprs)? {
-        let pv = h.pg(AggJoinOp::PlainVar as u32, n, 0, 0)?[0];
+        let pv = h.pg_op(AggJoinOp::PlainVar, n, 0, 0)?[0];
         if pv != 0 {
-            let tvi = h.pg(AggJoinOp::VarInfo as u32, pv, 0, 0)?;
+            let tvi = h.pg_op(AggJoinOp::VarInfo, pv, 0, 0)?;
             if (tvi[0] >> 32) as i32 == varattno && (tvi[0] & 0xffff_ffff) as u32 == varno {
                 return Ok(true);
             }

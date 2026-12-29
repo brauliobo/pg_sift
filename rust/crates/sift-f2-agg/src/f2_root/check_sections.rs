@@ -135,48 +135,10 @@ pub(super) use sift_abi::bytes::range_within;
 
 pub(super) use sift_abi::align::align8_u64 as align8;
 
-#[inline]
-pub(super) fn read_u16(b: &[u8], off: usize) -> u16 {
-    u16::from_ne_bytes([b[off], b[off + 1]])
-}
-
-#[inline]
-pub(super) fn read_u32(b: &[u8], off: usize) -> u32 {
-    u32::from_ne_bytes([b[off], b[off + 1], b[off + 2], b[off + 3]])
-}
-
-#[inline]
-pub(super) fn read_u64(b: &[u8], off: usize) -> u64 {
-    u64::from_ne_bytes([
-        b[off],
-        b[off + 1],
-        b[off + 2],
-        b[off + 3],
-        b[off + 4],
-        b[off + 5],
-        b[off + 6],
-        b[off + 7],
-    ])
-}
-
-#[inline]
-pub(super) fn read_i64(b: &[u8], off: usize) -> i64 {
-    i64::from_ne_bytes([
-        b[off],
-        b[off + 1],
-        b[off + 2],
-        b[off + 3],
-        b[off + 4],
-        b[off + 5],
-        b[off + 6],
-        b[off + 7],
-    ])
-}
-
-#[inline]
-pub(super) fn read_f64(b: &[u8], off: usize) -> f64 {
-    f64::from_bits(read_u64(b, off))
-}
+pub(super) use sift_f2_wire::le::{
+    f64_at as read_f64, i64_at as read_i64, u16_at as read_u16, u32_at as read_u32,
+    u64_at as read_u64,
+};
 
 #[inline]
 pub(super) fn dict_strings(p: &AuxPartView<'_>, col: u16) -> u32 {

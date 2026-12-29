@@ -175,46 +175,23 @@ pub struct RemotePartHeader {
     pub hdr_crc32c: u32,
 }
 
+sift_f2_wire::impl_seq_wire_codec!(tier RemotePartHeader, 64, {
+    magic,
+    version,
+    hdr_size,
+    flags,
+    header_len,
+    part_gen,
+    part_id,
+    nranges,
+    stream_len,
+    footer_off,
+    total_len,
+    image_crc32c,
+    hdr_crc32c,
+});
+
 impl RemotePartHeader {
-    pub const WIRE_SIZE: usize = 64;
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u16_at(dst, 4, self.version);
-        le::put_u16_at(dst, 6, self.hdr_size);
-        le::put_u32_at(dst, 8, self.flags);
-        le::put_u32_at(dst, 12, self.header_len);
-        le::put_u64_at(dst, 16, self.part_gen);
-        le::put_u32_at(dst, 24, self.part_id);
-        le::put_u32_at(dst, 28, self.nranges);
-        le::put_u64_at(dst, 32, self.stream_len);
-        le::put_u64_at(dst, 40, self.footer_off);
-        le::put_u64_at(dst, 48, self.total_len);
-        le::put_u32_at(dst, 56, self.image_crc32c);
-        le::put_u32_at(dst, 60, self.hdr_crc32c);
-    }
-
-    pub fn decode(src: &[u8]) -> TierResult<Self> {
-        if src.len() < Self::WIRE_SIZE {
-            return Err(TierError::corrupt("RemotePartHeader truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(src, 0),
-            version: le::u16_at(src, 4),
-            hdr_size: le::u16_at(src, 6),
-            flags: le::u32_at(src, 8),
-            header_len: le::u32_at(src, 12),
-            part_gen: le::u64_at(src, 16),
-            part_id: le::u32_at(src, 24),
-            nranges: le::u32_at(src, 28),
-            stream_len: le::u64_at(src, 32),
-            footer_off: le::u64_at(src, 40),
-            total_len: le::u64_at(src, 48),
-            image_crc32c: le::u32_at(src, 56),
-            hdr_crc32c: le::u32_at(src, 60),
-        })
-    }
-
     /// Computes header CRC32C with `hdr_crc32c` zeroed.
     pub fn compute_crc(&self) -> u32 {
         let mut raw = [0u8; Self::WIRE_SIZE];
@@ -235,27 +212,15 @@ pub struct RemoteRange {
     pub crc32c: u32,
 }
 
+sift_f2_wire::impl_seq_wire_codec!(tier_infallible RemoteRange, 24, {
+    col,
+    granule,
+    off,
+    len,
+    crc32c,
+});
+
 impl RemoteRange {
-    pub const WIRE_SIZE: usize = 24;
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u32_at(dst, 0, self.col);
-        le::put_u32_at(dst, 4, self.granule);
-        le::put_u64_at(dst, 8, self.off);
-        le::put_u32_at(dst, 16, self.len);
-        le::put_u32_at(dst, 20, self.crc32c);
-    }
-
-    pub fn decode(src: &[u8]) -> Self {
-        Self {
-            col: le::u32_at(src, 0),
-            granule: le::u32_at(src, 4),
-            off: le::u64_at(src, 8),
-            len: le::u32_at(src, 16),
-            crc32c: le::u32_at(src, 20),
-        }
-    }
-
     #[inline]
     pub const fn end(&self) -> u64 {
         self.off + self.len as u64
@@ -271,28 +236,12 @@ pub struct RemoteFooter {
     pub pad: u32,
 }
 
-impl RemoteFooter {
-    pub const WIRE_SIZE: usize = 16;
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u32_at(dst, 4, self.nranges);
-        le::put_u32_at(dst, 8, self.table_crc32c);
-        le::put_u32_at(dst, 12, self.pad);
-    }
-
-    pub fn decode(src: &[u8]) -> TierResult<Self> {
-        if src.len() < Self::WIRE_SIZE {
-            return Err(TierError::corrupt("RemoteFooter truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(src, 0),
-            nranges: le::u32_at(src, 4),
-            table_crc32c: le::u32_at(src, 8),
-            pad: le::u32_at(src, 12),
-        })
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(tier RemoteFooter, 16, {
+    magic,
+    nranges,
+    table_crc32c,
+    pad,
+});
 
 /// 32-byte v2 hierarchical index entry (`SiftRemoteIdxEntry`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -304,27 +253,13 @@ pub struct RemoteIdxEntry {
     pub blk_crc32c: u32,
 }
 
-impl RemoteIdxEntry {
-    pub const WIRE_SIZE: usize = 32;
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u64_at(dst, 0, self.first_off);
-        le::put_u64_at(dst, 8, self.last_end);
-        le::put_u64_at(dst, 16, self.blk_off);
-        le::put_u32_at(dst, 24, self.blk_len);
-        le::put_u32_at(dst, 28, self.blk_crc32c);
-    }
-
-    pub fn decode(src: &[u8]) -> Self {
-        Self {
-            first_off: le::u64_at(src, 0),
-            last_end: le::u64_at(src, 8),
-            blk_off: le::u64_at(src, 16),
-            blk_len: le::u32_at(src, 24),
-            blk_crc32c: le::u32_at(src, 28),
-        }
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(tier_infallible RemoteIdxEntry, 32, {
+    first_off,
+    last_end,
+    blk_off,
+    blk_len,
+    blk_crc32c,
+});
 
 /// 16-byte v2 index block header (`SiftRemoteIdxBlockHdr`, magic `"SF2I"`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -336,30 +271,13 @@ pub struct RemoteIdxBlockHdr {
     pub payload_crc32c: u32,
 }
 
-impl RemoteIdxBlockHdr {
-    pub const WIRE_SIZE: usize = 16;
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u16_at(dst, 4, self.level);
-        le::put_u16_at(dst, 6, self.pad);
-        le::put_u32_at(dst, 8, self.nentries);
-        le::put_u32_at(dst, 12, self.payload_crc32c);
-    }
-
-    pub fn decode(src: &[u8]) -> TierResult<Self> {
-        if src.len() < Self::WIRE_SIZE {
-            return Err(TierError::corrupt("RemoteIdxBlockHdr truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(src, 0),
-            level: le::u16_at(src, 4),
-            pad: le::u16_at(src, 6),
-            nentries: le::u32_at(src, 8),
-            payload_crc32c: le::u32_at(src, 12),
-        })
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(tier RemoteIdxBlockHdr, 16, {
+    magic,
+    level,
+    pad,
+    nentries,
+    payload_crc32c,
+});
 
 /// 32-byte v2 root metadata header (`SiftRemoteRootMeta`, magic `"SFR2"`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -373,34 +291,15 @@ pub struct RemoteRootMeta {
     pub idx_len: u64,
 }
 
-impl RemoteRootMeta {
-    pub const WIRE_SIZE: usize = 32;
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u16_at(dst, 4, self.index_levels);
-        le::put_u16_at(dst, 6, self.pad);
-        le::put_u32_at(dst, 8, self.nentries);
-        le::put_u32_at(dst, 12, self.entries_crc32c);
-        le::put_u64_at(dst, 16, self.idx_off);
-        le::put_u64_at(dst, 24, self.idx_len);
-    }
-
-    pub fn decode(src: &[u8]) -> TierResult<Self> {
-        if src.len() < Self::WIRE_SIZE {
-            return Err(TierError::corrupt("RemoteRootMeta truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(src, 0),
-            index_levels: le::u16_at(src, 4),
-            pad: le::u16_at(src, 6),
-            nentries: le::u32_at(src, 8),
-            entries_crc32c: le::u32_at(src, 12),
-            idx_off: le::u64_at(src, 16),
-            idx_len: le::u64_at(src, 24),
-        })
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(tier RemoteRootMeta, 32, {
+    magic,
+    index_levels,
+    pad,
+    nentries,
+    entries_crc32c,
+    idx_off,
+    idx_len,
+});
 
 /// 32-byte v2 object trailer (`SiftRemoteTrailerV2`, magic `"SF2T"`).
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
@@ -413,32 +312,14 @@ pub struct RemoteTrailerV2 {
     pub total_len: u64,
 }
 
-impl RemoteTrailerV2 {
-    pub const WIRE_SIZE: usize = 32;
-
-    pub fn encode(&self, dst: &mut [u8]) {
-        le::put_u32_at(dst, 0, self.magic);
-        le::put_u32_at(dst, 4, self.version);
-        le::put_u64_at(dst, 8, self.root_off);
-        le::put_u32_at(dst, 16, self.root_len);
-        le::put_u32_at(dst, 20, self.root_crc32c);
-        le::put_u64_at(dst, 24, self.total_len);
-    }
-
-    pub fn decode(src: &[u8]) -> TierResult<Self> {
-        if src.len() < Self::WIRE_SIZE {
-            return Err(TierError::corrupt("RemoteTrailerV2 truncated"));
-        }
-        Ok(Self {
-            magic: le::u32_at(src, 0),
-            version: le::u32_at(src, 4),
-            root_off: le::u64_at(src, 8),
-            root_len: le::u32_at(src, 16),
-            root_crc32c: le::u32_at(src, 20),
-            total_len: le::u64_at(src, 24),
-        })
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(tier RemoteTrailerV2, 32, {
+    magic,
+    version,
+    root_off,
+    root_len,
+    root_crc32c,
+    total_len,
+});
 
 // ---------------------------------------------------------------------------
 // Object key formatting, validation & parsing

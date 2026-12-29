@@ -184,7 +184,7 @@ impl PartDesc {
     }
 }
 
-crate::wire_io::impl_le_codec!(PartDesc, PartDesc::WIRE_SIZE, {
+sift_f2_wire::impl_seq_wire_codec!(PartDesc, PartDesc::WIRE_SIZE, {
     part_gen,
     level,
     ext_flags,

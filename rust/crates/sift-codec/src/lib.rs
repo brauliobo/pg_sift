@@ -149,28 +149,17 @@ pub(crate) fn put_i64_le(out: &mut Vec<u8>, x: i64) {
 
 #[inline]
 pub(crate) fn read_u16_le(buf: &[u8], off: usize) -> Result<u16, SiftError> {
-    let slice = buf
-        .get(off..off + 2)
-        .ok_or_else(|| corrupt("truncated u16"))?;
-    Ok(u16::from_le_bytes([slice[0], slice[1]]))
+    sift_abi::bytes::try_u16_at(buf, off).ok_or_else(|| corrupt("truncated u16"))
 }
 
 #[inline]
 pub(crate) fn read_u32_le(buf: &[u8], off: usize) -> Result<u32, SiftError> {
-    let slice = buf
-        .get(off..off + 4)
-        .ok_or_else(|| corrupt("truncated u32"))?;
-    Ok(u32::from_le_bytes([slice[0], slice[1], slice[2], slice[3]]))
+    sift_abi::bytes::try_u32_at(buf, off).ok_or_else(|| corrupt("truncated u32"))
 }
 
 #[inline]
 pub(crate) fn read_i64_le(buf: &[u8], off: usize) -> Result<i64, SiftError> {
-    let slice = buf
-        .get(off..off + 8)
-        .ok_or_else(|| corrupt("truncated i64"))?;
-    Ok(i64::from_le_bytes([
-        slice[0], slice[1], slice[2], slice[3], slice[4], slice[5], slice[6], slice[7],
-    ]))
+    sift_abi::bytes::try_i64_at(buf, off).ok_or_else(|| corrupt("truncated i64"))
 }
 
 #[inline]

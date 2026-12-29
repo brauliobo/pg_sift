@@ -1,6 +1,6 @@
 //! Shared host callback contract, relation-id sets, and constants for `agg/join` planning.
 
-use std::collections::BTreeSet;
+pub use super::rel_set::RelSet;
 
 pub const OID_INT4RANGE: u32 = 3904;
 pub(crate) const OID_TSRANGE: u32 = 3908;
@@ -342,191 +342,6 @@ pub const fn join_keeps_side(jt: i32, outer: bool) -> bool {
     }
 }
 
-/// Pure-Rust relation-id set mirroring PostgreSQL's `Relids` (`Bitmapset`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RelSet {
-    low: [u64; 4],
-    high: BTreeSet<u32>,
-}
-
-impl RelSet {
-    pub fn empty() -> Self {
-        Self::default()
-    }
-
-    pub fn singleton(id: u32) -> Self {
-        let mut s = Self::empty();
-        s.insert(id);
-        s
-    }
-
-    #[inline]
-    pub fn insert(&mut self, id: u32) {
-        if id < 256 {
-            self.low[(id >> 6) as usize] |= 1u64 << (id & 63);
-        } else {
-            self.high.insert(id);
-        }
-    }
-
-    #[inline]
-    pub fn remove(&mut self, id: u32) {
-        if id < 256 {
-            self.low[(id >> 6) as usize] &= !(1u64 << (id & 63));
-        } else {
-            self.high.remove(&id);
-        }
-    }
-
-    #[inline]
-    pub fn contains(&self, id: u32) -> bool {
-        if id < 256 {
-            ((self.low[(id >> 6) as usize] >> (id & 63)) & 1) != 0
-        } else {
-            self.high.contains(&id)
-        }
-    }
-
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.low == [0; 4] && self.high.is_empty()
-    }
-
-    pub fn len(&self) -> usize {
-        let mut n = self.high.len();
-        for w in self.low {
-            n += w.count_ones() as usize;
-        }
-        n
-    }
-
-    pub fn is_singleton(&self) -> bool {
-        self.len() == 1
-    }
-
-    pub fn singleton_member(&self) -> Option<u32> {
-        if !self.is_singleton() {
-            return None;
-        }
-        self.first_member()
-    }
-
-    pub(crate) fn first_member(&self) -> Option<u32> {
-        for (i, &w) in self.low.iter().enumerate() {
-            if w != 0 {
-                return Some((i as u32) * 64 + w.trailing_zeros());
-            }
-        }
-        self.high.iter().next().copied()
-    }
-
-    pub(crate) fn union_with(&mut self, other: &Self) {
-        for i in 0..4 {
-            self.low[i] |= other.low[i];
-        }
-        self.high.extend(other.high.iter().copied());
-    }
-
-    pub(crate) fn del_members(&mut self, other: &Self) {
-        for i in 0..4 {
-            self.low[i] &= !other.low[i];
-        }
-        for id in &other.high {
-            self.high.remove(id);
-        }
-    }
-
-    pub fn intersect(&self, other: &Self) -> Self {
-        let mut out = Self::empty();
-        for i in 0..4 {
-            out.low[i] = self.low[i] & other.low[i];
-        }
-        for &id in &self.high {
-            if other.high.contains(&id) {
-                out.high.insert(id);
-            }
-        }
-        out
-    }
-
-    pub fn difference(&self, other: &Self) -> Self {
-        let mut out = self.clone();
-        out.del_members(other);
-        out
-    }
-
-    #[inline]
-    pub fn from_words(words: &[usize]) -> Self {
-        let mut out = Self::empty();
-        let n = words.len().min(4);
-        let mut i = 0;
-        while i < n {
-            out.low[i] = words[i] as u64;
-            i += 1;
-        }
-        if words.len() > 4 {
-            for (wi, &word) in words[4..].iter().enumerate() {
-                let mut w = word as u64;
-                let base = ((wi + 4) as u32) * 64;
-                while w != 0 {
-                    let tz = w.trailing_zeros();
-                    out.high.insert(base + tz);
-                    w &= w - 1;
-                }
-            }
-        }
-        out
-    }
-
-    #[inline]
-    pub fn overlaps(&self, other: &Self) -> bool {
-        if ((self.low[0] & other.low[0])
-            | (self.low[1] & other.low[1])
-            | (self.low[2] & other.low[2])
-            | (self.low[3] & other.low[3]))
-            != 0
-        {
-            return true;
-        }
-        if self.high.is_empty() || other.high.is_empty() {
-            return false;
-        }
-        self.high.iter().any(|id| other.high.contains(id))
-    }
-
-    #[inline]
-    pub fn is_subset(&self, other: &Self) -> bool {
-        if ((self.low[0] & !other.low[0])
-            | (self.low[1] & !other.low[1])
-            | (self.low[2] & !other.low[2])
-            | (self.low[3] & !other.low[3]))
-            != 0
-        {
-            return false;
-        }
-        if self.high.is_empty() {
-            return true;
-        }
-        self.high.iter().all(|id| other.high.contains(id))
-    }
-
-    pub fn members(&self) -> sift_host::StackVec<u32, 16> {
-        let mut out = sift_host::StackVec::with_capacity(self.len());
-        for (i, &word) in self.low.iter().enumerate() {
-            let mut w = word;
-            while w != 0 {
-                let tz = w.trailing_zeros();
-                out.push((i as u32) * 64 + tz);
-                w &= w - 1;
-            }
-        }
-        for &id in &self.high {
-            out.push(id);
-        }
-        out
-    }
-}
-
 /// Safe host trait implemented by `sift-ffi` (`PgJoinCallbackHost`) and unit-test mocks.
 pub trait JoinHost {
     type Error;
@@ -747,6 +562,129 @@ pub trait JoinHost {
             bound1_ri: r2[2],
         })
     }
+
+    #[inline]
+    fn pg_op(&self, op: AggJoinOp, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
+        self.pg(op as u32, a, b, c)
+    }
+
+    #[inline]
+    fn ext0(&self, op: u32, a: u64, b: u64, c: i32) -> Result<[u64; 4], Self::Error> {
+        self.ext(op, a, b, c, &[], &[], &mut [])
+    }
+
+    #[inline]
+    fn ext_u64(
+        &self,
+        op: u32,
+        a: u64,
+        b: u64,
+        c: i32,
+        in_u64: &[u64],
+    ) -> Result<[u64; 4], Self::Error> {
+        self.ext(op, a, b, c, in_u64, &[], &mut [])
+    }
+
+    #[inline]
+    fn var_info(&self, var: u64) -> Result<VarInfo, Self::Error> {
+        let r = self.pg_op(AggJoinOp::VarInfo, var, 0, 0)?;
+        Ok(VarInfo {
+            varno: (r[0] & 0xffff_ffff) as u32,
+            attno: (r[0] >> 32) as i32,
+            ty: (r[1] & 0xffff_ffff) as u32,
+            levelsup: (r[1] >> 32) as u32,
+        })
+    }
+
+    #[inline]
+    fn var_has_nulling(&self, var: u64) -> Result<bool, Self::Error> {
+        Ok(self.pg_op(AggJoinOp::VarInfo, var, 1, 0)?[0] != 0)
+    }
+
+    #[inline]
+    fn opexpr_info(&self, e: u64) -> Result<OpexprInfo, Self::Error> {
+        let r = self.pg_op(AggJoinOp::OpexprInfo, e, 0, 0)?;
+        Ok(OpexprInfo {
+            opno: r[0] as u32,
+            nargs: (r[1] & 0xffff_ffff) as u32,
+            coll: (r[1] >> 32) as u32,
+            arg0: r[2],
+            arg1: r[3],
+        })
+    }
+
+    #[inline]
+    fn rinfo_info(&self, ri: u64) -> Result<[u64; 4], Self::Error> {
+        self.pg_op(AggJoinOp::RinfoInfo, ri, 0, 0)
+    }
+
+    #[inline]
+    fn rinfo_clause(&self, ri: u64) -> Result<u64, Self::Error> {
+        Ok(self.pg_op(AggJoinOp::RinfoInfo, ri, 0, 0)?[0])
+    }
+
+    #[inline]
+    fn strip_relabel(&self, e: u64) -> Result<u64, Self::Error> {
+        Ok(self.pg_op(AggJoinOp::StripRelabel, e, 0, 0)?[0])
+    }
+
+    #[inline]
+    fn contain_volatile(&self, e: u64) -> Result<bool, Self::Error> {
+        Ok(self.pg_op(AggJoinOp::ContainVolatile, e, 0, 0)?[0] != 0)
+    }
+
+    #[inline]
+    fn expr_type(&self, e: u64) -> Result<u32, Self::Error> {
+        Ok(self.pg_op(AggJoinOp::ExprType, e, 0, 0)?[0] as u32)
+    }
+
+    #[inline]
+    fn rinfos_raise(&self, root: u64, rinfos: u64) -> Result<bool, Self::Error> {
+        Ok(self.pg_op(AggJoinOp::RinfosRaise, root, rinfos, 0)?[0] != 0)
+    }
+
+    #[inline]
+    fn expr_raises(&self, root: u64, expr: u64) -> Result<bool, Self::Error> {
+        Ok(self.pg_op(AggJoinOp::ExprRaises, root, expr, 0)?[0] != 0)
+    }
+
+    #[inline]
+    fn path_children(&self, p: u64) -> Result<[u64; 4], Self::Error> {
+        self.pg_op(AggJoinOp::PathChildren, p, 0, 0)
+    }
+
+    #[inline]
+    fn path_has_custom(&self, p: u64, opaque_only: bool) -> Result<bool, Self::Error> {
+        Ok(self.pg_op(AggJoinOp::PathHasCustom, p, u64::from(opaque_only), 0)?[0] != 0)
+    }
+
+    #[inline]
+    fn root_rel(&self, root: u64, r: i32) -> Result<u64, Self::Error> {
+        Ok(self.pg_op(AggJoinOp::RootRel, root, 0, r)?[0])
+    }
+
+    #[inline]
+    fn walk_expr_children(&self, e: u64) -> Result<sift_host::StackVec<u64, 16>, Self::Error> {
+        let ch = self.pg_op(AggJoinOp::WalkExprChildren, e, 0, 0)?[0];
+        self.list_ptrs(ch)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct VarInfo {
+    pub varno: u32,
+    pub attno: i32,
+    pub ty: u32,
+    pub levelsup: u32,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct OpexprInfo {
+    pub opno: u32,
+    pub nargs: u32,
+    pub coll: u32,
+    pub arg0: u64,
+    pub arg1: u64,
 }
 
 /// Scans `pathlist` skipping custom paths, returning `(cheapest_total, cheapest_startup, sorted)`.
@@ -762,12 +700,11 @@ where
     let mut total = 0u64;
     let mut startup = 0u64;
     let mut sorted = Vec::new();
-    let custom_mode = u64::from(opaque_only);
     for p in h.list_ptrs(pathlist)? {
-        if h.pg(AggJoinOp::PathHasCustom as u32, p, custom_mode, 0)?[0] != 0 {
+        if h.path_has_custom(p, opaque_only)? {
             continue;
         }
-        if total == 0 || (h.pg(AggJoinOp::ComparePathCosts as u32, p, total, 0)?[0] as i64) < 0 {
+        if total == 0 || (h.pg_op(AggJoinOp::ComparePathCosts, p, total, 0)?[0] as i64) < 0 {
             total = p;
         }
         if startup == 0 || cmp_startup(h, p, startup)? < 0 {
@@ -793,12 +730,9 @@ pub(crate) fn finish_fractional_paths<H: JoinHost, F>(
 where
     F: FnMut(&H, u64, u64) -> Result<i64, H::Error>,
 {
-    let custom_mode = u64::from(opaque_only);
     let mut part = 0u64;
     for p in h.list_ptrs(pathlist)? {
-        if h.pg(AggJoinOp::PathHasCustom as u32, p, custom_mode, 0)?[0] == 0
-            && (part == 0 || cmp_frac(h, p, part)? < 0)
-        {
+        if !h.path_has_custom(p, opaque_only)? && (part == 0 || cmp_frac(h, p, part)? < 0) {
             part = p;
         }
     }

@@ -38,14 +38,14 @@ pub(crate) const ER_EXT_RS_PROBE_KEY_FIRST: u32 = 306;
 pub(crate) const ER_EXT_ARM_META: u32 = 307;
 
 pub fn own_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Error> {
-    let om = h.ext(ER_EXT_OWN_PATHS_META, root, out, 0, &[], &[], &mut [])?;
+    let om = h.ext0(ER_EXT_OWN_PATHS_META, root, out, 0)?;
     let pathlist = om[0];
     let has_limit = om[1] != 0;
     let frac = f64::from_bits(om[2]);
 
     let (total, startup, sorted) =
         crate::agg_join::host::scan_best_paths(h, pathlist, true, |host, a, b| {
-            Ok(host.ext(ER_EXT_OWN_PATHS_META, a, b, 1, &[], &[], &mut [])?[0] as i64)
+            Ok(host.ext0(ER_EXT_OWN_PATHS_META, a, b, 1)?[0] as i64)
         })?;
     if total == 0 {
         return Ok(0);
@@ -56,8 +56,7 @@ pub fn own_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Erro
         res.extend(sorted);
         return h.list_make_ptrs(&res);
     }
-    let total_rows =
-        f64::from_bits(h.ext(ER_EXT_OWN_PATHS_META, total, 0, 2, &[], &[], &mut [])?[0]);
+    let total_rows = f64::from_bits(h.ext0(ER_EXT_OWN_PATHS_META, total, 0, 2)?[0]);
     let eff_frac = if frac >= 1.0 && total_rows > 0.0 {
         (frac / total_rows).min(1.0)
     } else {
@@ -71,15 +70,7 @@ pub fn own_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Erro
         startup,
         sorted,
         |host, a, b| {
-            Ok(host.ext(
-                ER_EXT_OWN_PATHS_META,
-                a,
-                b,
-                3,
-                &[eff_frac.to_bits()],
-                &[],
-                &mut [],
-            )?[0] as i64)
+            Ok(host.ext_u64(ER_EXT_OWN_PATHS_META, a, b, 3, &[eff_frac.to_bits()])?[0] as i64)
         },
     )
 }
@@ -95,13 +86,13 @@ fn join_outer_keys_non_null<H: JoinHost>(
     if clauses.is_empty() {
         return Ok(false);
     }
-    let vnn = h.pg(AggJoinOp::DimNonEmpty as u32, root, o_rels_bms, 0)?[0] != 0;
+    let vnn = h.pg_op(AggJoinOp::DimNonEmpty, root, o_rels_bms, 0)?[0] != 0;
     for ri in clauses {
-        let cl = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
+        let cl = h.rinfo_clause(ri)?;
         if h.node_tag(cl)? != NTAG_OPEXPR {
             return Ok(false);
         }
-        let oi = h.pg(AggJoinOp::OpexprInfo as u32, cl, 0, 0)?;
+        let oi = h.pg_op(AggJoinOp::OpexprInfo, cl, 0, 0)?;
         if (oi[1] & 0xffff_ffff) != 2 {
             return Ok(false);
         }
@@ -118,27 +109,16 @@ fn join_outer_keys_non_null<H: JoinHost>(
         } else {
             return Ok(false);
         };
-        if h.pg(AggJoinOp::ExprRaises as u32, root, da, 0)?[0] != 0 {
+        if h.expr_raises(root, da)? {
             return Ok(false);
         }
-        let stripped = h.pg(AggJoinOp::StripRelabel as u32, da, 0, 0)?[0];
+        let stripped = h.strip_relabel(da)?;
         let att_nn = if stripped != 0 && h.node_tag(stripped)? == crate::agg_join::host::NTAG_VAR {
-            h.ext(ER_EXT_OUTER_KEY_NN, root, stripped, 0, &[], &[], &mut [])?[0] != 0
+            h.ext0(ER_EXT_OUTER_KEY_NN, root, stripped, 0)?[0] != 0
         } else {
             false
         };
-        if !att_nn
-            && !(vnn
-                && h.ext(
-                    ER_EXT_OUTER_KEY_NN,
-                    root,
-                    da,
-                    1,
-                    &[o_rels_bms],
-                    &[],
-                    &mut [],
-                )?[0]
-                    != 0)
+        if !att_nn && !(vnn && h.ext_u64(ER_EXT_OUTER_KEY_NN, root, da, 1, &[o_rels_bms])?[0] != 0)
         {
             return Ok(false);
         }
@@ -169,7 +149,7 @@ fn extract_spine<H: JoinHost>(
             continue;
         }
         if matches!(pi.tag, PTAG_NEST | PTAG_HASH | PTAG_MERGE) {
-            let ch = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?;
+            let ch = h.path_children(p)?;
             let or = h.path_rels(ch[0])?;
             let outer = or.contains(fact);
             let s = if outer { ch[0] } else { ch[1] };
@@ -183,19 +163,17 @@ fn extract_spine<H: JoinHost>(
                 PTAG_HASH => 1,
                 _ => 2,
             };
-            let ji = h.pg(AggJoinOp::PathJoinInfo as u32, p, 0, 0)?;
+            let ji = h.pg_op(AggJoinOp::PathJoinInfo, p, 0, 0)?;
             let jt = (ji[0] & 0xffff_ffff) as i32;
             let ko = join_keeps_side(jt, !outer);
             let ks = join_keeps_side(jt, outer);
             let hko = join_keeps_side(jt, true);
-            let sm = h.ext(
+            let sm = h.ext_u64(
                 ER_EXT_SPINE_JOIN_META,
                 p,
                 s,
                 (jk as i32) | ((fact as i32) << 8),
                 &[o],
-                &[],
-                &mut [],
             )?;
             let sfl = sm[0];
             let of = jk != 1 || (sfl & 1) != 0;
@@ -210,15 +188,14 @@ fn extract_spine<H: JoinHost>(
             let spi = h.path_info(s)?;
             let opi = h.path_info(o)?;
             let o_rels = h.path_rels(o)?;
-            let o_rels_bms = h.pg(crate::agg_join::host::AggJoinOp::PathRelids as u32, o, 0, 0)?[0];
+            let o_rels_bms = h.pg_op(crate::agg_join::host::AggJoinOp::PathRelids, o, 0, 0)?[0];
 
             let (ne, ar) = if !for_probe && !opi.has_param_info {
-                let ne_v =
-                    h.ext(ER_EXT_OUTER_KEY_NN, root, p, 2, &[o_rels_bms], &[], &mut [])?[0] != 0;
+                let ne_v = h.ext_u64(ER_EXT_OUTER_KEY_NN, root, p, 2, &[o_rels_bms])?[0] != 0;
                 let ar_v = !ne_v
                     && !outer
                     && of
-                    && h.pg(AggJoinOp::DimNonEmpty as u32, root, o_rels_bms, 1)?[0] != 0;
+                    && h.pg_op(AggJoinOp::DimNonEmpty, root, o_rels_bms, 1)?[0] != 0;
                 (ne_v, ar_v)
             } else {
                 (false, false)
@@ -299,7 +276,7 @@ pub fn empty_reads_of<H: JoinHost>(
     let reg = h.list_ptrs(paths_list)?;
     let mut par = Vec::new();
     for p in h.list_ptrs(partial_list)? {
-        if h.pg(AggJoinOp::PathHasCustom as u32, p, 1, 0)?[0] == 0 {
+        if !h.path_has_custom(p, true)? {
             par.push(p);
         }
     }
@@ -343,7 +320,7 @@ pub fn empty_reads_of<H: JoinHost>(
     } else {
         0
     };
-    if reads == EMPTY_FIRST && h.ext(ER_EXT_SUBPLAN_META, root, 0, 0, &[], &[], &mut [])?[0] != 0 {
+    if reads == EMPTY_FIRST && h.ext0(ER_EXT_SUBPLAN_META, root, 0, 0)?[0] != 0 {
         return Ok((EMPTY_UNKNOWN, 0, 0));
     }
     Ok((reads, none_bms, pres_bms))
@@ -368,7 +345,7 @@ fn path_probe_key_first<H: JoinHost>(
         return path_probe_key_first(h, root, inp, fact, dim_rels);
     }
     if pi.tag == PTAG_APPEND || pi.tag == PTAG_MERGE_APPEND {
-        let subs = h.list_ptrs(h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?[0])?;
+        let subs = h.list_ptrs(h.path_children(p)?[0])?;
         if subs.is_empty() {
             return Ok(false);
         }
@@ -380,7 +357,7 @@ fn path_probe_key_first<H: JoinHost>(
         return Ok(true);
     }
     if matches!(pi.tag, PTAG_NEST | PTAG_HASH | PTAG_MERGE) {
-        let ch = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?;
+        let ch = h.path_children(p)?;
         let outer = ch[0];
         let inner = ch[1];
         let or = h.path_rels(outer)?;
@@ -405,25 +382,16 @@ fn path_probe_key_first<H: JoinHost>(
             let mut in_p = inner;
             let in_pi = h.path_info(in_p)?;
             if in_pi.tag == PTAG_MEMOIZE
-                && h.ext(ER_EXT_RS_PROBE_KEY_FIRST, root, in_p, 1, &[], &[], &mut [])?[0] != 0
+                && h.ext0(ER_EXT_RS_PROBE_KEY_FIRST, root, in_p, 1)?[0] != 0
             {
                 in_p = in_pi.subpath_or_list;
             }
             let in_pi2 = h.path_info(in_p)?;
             if in_pi2.tag == PTAG_INDEX && in_pi2.has_param_info {
-                nest_ok = h.ext(
-                    ER_EXT_RS_PROBE_KEY_FIRST,
-                    root,
-                    in_p,
-                    2,
-                    &[fact as u64],
-                    &[],
-                    &mut [],
-                )?[0]
-                    != 0;
-            } else if !in_pi2.has_param_info {
                 nest_ok =
-                    h.ext(ER_EXT_RS_PROBE_KEY_FIRST, root, p, 3, &[in_p], &[], &mut [])?[0] != 0;
+                    h.ext_u64(ER_EXT_RS_PROBE_KEY_FIRST, root, in_p, 2, &[fact as u64])?[0] != 0;
+            } else if !in_pi2.has_param_info {
+                nest_ok = h.ext_u64(ER_EXT_RS_PROBE_KEY_FIRST, root, p, 3, &[in_p])?[0] != 0;
             }
         }
         let base_flags = u32::from(fo)
@@ -436,14 +404,12 @@ fn path_probe_key_first<H: JoinHost>(
             | (u32::from(ir.overlaps(dim_rels)) << 11)
             | (u32::from(ir.contains(fact) && dim_rels.is_subset(&ir)) << 12)
             | (u32::from(or.overlaps(dim_rels)) << 13);
-        let act = h.ext(
+        let act = h.ext_u64(
             ER_EXT_RS_PROBE_KEY_FIRST,
             root,
             p,
             0,
             &[jk as u64, base_flags as u64],
-            &[],
-            &mut [],
         )?[0] as i32;
         return match act {
             1 => Ok(true),
@@ -463,22 +429,19 @@ pub fn probe_key_first<H: JoinHost>(
     dim_rels_bms: u64,
 ) -> Result<bool, H::Error> {
     let dim_rels = h.bms_read(dim_rels_bms)?;
-    let paths = h.list_ptrs(h.pg(AggJoinOp::OwnPaths as u32, root, out, 0)?[0])?;
+    let paths = h.list_ptrs(h.pg_op(AggJoinOp::OwnPaths, root, out, 0)?[0])?;
     if paths.is_empty() {
         return Ok(false);
     }
     for p in paths {
-        if h.pg(AggJoinOp::PathHasCustom as u32, p, 0, 0)?[0] != 0
-            || !path_probe_key_first(h, root, p, fact, &dim_rels)?
-        {
+        if h.path_has_custom(p, false)? || !path_probe_key_first(h, root, p, fact, &dim_rels)? {
             return Ok(false);
         }
     }
-    let par_list = h.ext(ER_EXT_OWN_PATHS_META, out, 0, 4, &[], &[], &mut [])?[0];
+    let par_list = h.ext0(ER_EXT_OWN_PATHS_META, out, 0, 4)?[0];
     for p in h.list_ptrs(par_list)? {
-        if h.pg(AggJoinOp::PathHasCustom as u32, p, 1, 0)?[0] == 0
-            && (h.pg(AggJoinOp::PathHasCustom as u32, p, 0, 0)?[0] != 0
-                || !path_probe_key_first(h, root, p, fact, &dim_rels)?)
+        if !h.path_has_custom(p, true)?
+            && (h.path_has_custom(p, false)? || !path_probe_key_first(h, root, p, fact, &dim_rels)?)
         {
             return Ok(false);
         }
@@ -499,7 +462,7 @@ pub(crate) fn uncond_contains_equal<H: JoinHost>(
     }
     match h.node_tag(node)? {
         NTAG_DISTINCT | NTAG_OPEXPR | NTAG_FUNCEXPR => {
-            let args = h.ext(ER_EXT_ARM_META, node, 0, 0, &[], &[], &mut [])?[0];
+            let args = h.ext0(ER_EXT_ARM_META, node, 0, 0)?[0];
             for a in h.list_ptrs(args)? {
                 if uncond_contains_equal(h, a, needle)? {
                     return Ok(true);
@@ -508,15 +471,15 @@ pub(crate) fn uncond_contains_equal<H: JoinHost>(
             Ok(false)
         }
         NTAG_NOT => {
-            let arg = h.pg(AggJoinOp::BoolArgs as u32, node, 0, 0)?[0];
+            let arg = h.pg_op(AggJoinOp::BoolArgs, node, 0, 0)?[0];
             uncond_contains_equal(h, arg, needle)
         }
         NTAG_RELABEL | NTAG_COERCE_IO => {
-            let arg = h.ext(ER_EXT_ARM_META, node, 0, 1, &[], &[], &mut [])?[0];
+            let arg = h.ext0(ER_EXT_ARM_META, node, 0, 1)?[0];
             uncond_contains_equal(h, arg, needle)
         }
         NTAG_AND | NTAG_OR => {
-            let args = h.pg(AggJoinOp::BoolArgs as u32, node, 1, 0)?[0];
+            let args = h.pg_op(AggJoinOp::BoolArgs, node, 1, 0)?[0];
             let list = h.list_ptrs(args)?;
             if let Some(&first) = list.first() {
                 uncond_contains_equal(h, first, needle)
@@ -526,7 +489,7 @@ pub(crate) fn uncond_contains_equal<H: JoinHost>(
         }
         _ => {
             // Handle BooleanTest
-            let bt_arg = h.ext(ER_EXT_ARM_META, node, 0, 2, &[], &[], &mut [])?[0];
+            let bt_arg = h.ext0(ER_EXT_ARM_META, node, 0, 2)?[0];
             if bt_arg != 0 {
                 uncond_contains_equal(h, bt_arg, needle)
             } else {
@@ -542,7 +505,7 @@ pub fn arm_case_covered<H: JoinHost>(
     cx: u64,
     rcx: u64,
 ) -> Result<bool, H::Error> {
-    let cm = h.ext(ER_EXT_ARM_META, root, cx, 3, &[rcx], &[], &mut [])?;
+    let cm = h.ext_u64(ER_EXT_ARM_META, root, cx, 3, &[rcx])?;
     if cm[0] == 0 {
         return Ok(false);
     }
@@ -551,22 +514,19 @@ pub fn arm_case_covered<H: JoinHost>(
     if c_args.len() != r_args.len() || c_args.is_empty() {
         return Ok(false);
     }
-    let w0 = h.ext(ER_EXT_ARM_META, c_args[0], r_args[0], 4, &[], &[], &mut [])?;
-    if !h.pg_equal(w0[0], w0[1])? || h.pg(AggJoinOp::ExprRaises as u32, root, w0[2], 0)?[0] != 0 {
+    let w0 = h.ext0(ER_EXT_ARM_META, c_args[0], r_args[0], 4)?;
+    if !h.pg_equal(w0[0], w0[1])? || h.expr_raises(root, w0[2])? {
         return Ok(false);
     }
     for (&ca, &ra) in c_args.iter().zip(r_args.iter()).skip(1) {
-        let wi = h.ext(ER_EXT_ARM_META, ca, ra, 4, &[], &[], &mut [])?;
-        if h.pg(AggJoinOp::ExprRaises as u32, root, wi[2], 0)?[0] != 0
-            && !uncond_contains_equal(h, wi[3], wi[2])?
-        {
+        let wi = h.ext0(ER_EXT_ARM_META, ca, ra, 4)?;
+        if h.expr_raises(root, wi[2])? && !uncond_contains_equal(h, wi[3], wi[2])? {
             return Ok(false);
         }
     }
     let def_c = cm[3];
-    let def_r = h.ext(ER_EXT_ARM_META, rcx, 0, 5, &[], &[], &mut [])?[0];
-    Ok(h.pg(AggJoinOp::ExprRaises as u32, root, def_c, 0)?[0] == 0
-        || uncond_contains_equal(h, def_r, def_c)?)
+    let def_r = h.ext0(ER_EXT_ARM_META, rcx, 0, 5)?[0];
+    Ok(!h.expr_raises(root, def_c)? || uncond_contains_equal(h, def_r, def_c)?)
 }
 
 pub fn dim_mask_eval<H: JoinHost>(
@@ -611,10 +571,10 @@ pub fn dim_null_skip_mask<H: JoinHost>(
 ) -> Result<u32, H::Error> {
     let hdr = h.shape_hdr(sh)?;
     let paths = own_paths(h, root, out)?;
-    let par = h.ext(ER_EXT_OWN_PATHS_META, out, 0, 5, &[], &[], &mut [])?[0];
+    let par = h.ext0(ER_EXT_OWN_PATHS_META, out, 0, 5)?[0];
     let elem_rels = if hdr.elem_ptr != 0 {
-        h.pg(
-            crate::agg_join::host::AggJoinOp::RelInfo as u32,
+        h.pg_op(
+            crate::agg_join::host::AggJoinOp::RelInfo,
             hdr.elem_ptr,
             0,
             0,
@@ -670,12 +630,12 @@ pub fn lateral_arm_post_join_safe<H: JoinHost>(
         return Ok(false);
     }
     let ri0 = h.list_ptrs(hdr.resid_list)?[0];
-    let rc = h.pg(AggJoinOp::RinfoInfo as u32, ri0, 0, 0)?[0];
+    let rc = h.rinfo_clause(ri0)?;
     if h.node_tag(rc)? != NTAG_CASE {
         return Ok(false);
     }
-    if h.ext(ER_EXT_ARM_META, plan, rc, 6, &[], &[], &mut [])?[0] == 0 {
+    if h.ext0(ER_EXT_ARM_META, plan, rc, 6)?[0] == 0 {
         return Ok(false);
     }
-    Ok(h.ext(ER_EXT_ARM_META, root, rc, 7, &[], &[], &mut [])?[0] == 0)
+    Ok(h.ext0(ER_EXT_ARM_META, root, rc, 7)?[0] == 0)
 }

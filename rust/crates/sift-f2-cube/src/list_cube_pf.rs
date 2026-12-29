@@ -255,8 +255,11 @@ impl PfBuilder {
         let pf_grp = self.groups[gi];
 
         // Scratch per-fact grouping buffer (typically 1..8 entries).
-        let mut local: Vec<([i32; SIFT_SLC_MAX_STR], [u32; SIFT_SLC_MAX_VAL], [f64; SIFT_SLC_MAX_VAL])> =
-            Vec::with_capacity(elem_str_ids.len().min(16));
+        let mut local: Vec<(
+            [i32; SIFT_SLC_MAX_STR],
+            [u32; SIFT_SLC_MAX_VAL],
+            [f64; SIFT_SLC_MAX_VAL],
+        )> = Vec::with_capacity(elem_str_ids.len().min(16));
 
         for &mask in masks {
             local.clear();
@@ -380,7 +383,12 @@ impl PfBuilder {
         let mut kept: Vec<(SlcPfCellKey, SlcPfCellAcc)> = self
             .cells
             .into_iter()
-            .filter(|(k, _)| kept_groups.get(usize::from(k.group_idx)).copied().unwrap_or(false))
+            .filter(|(k, _)| {
+                kept_groups
+                    .get(usize::from(k.group_idx))
+                    .copied()
+                    .unwrap_or(false)
+            })
             .collect();
         sift_host::sort::sort_by_key(&mut kept[..], |a| a.0);
 
@@ -439,7 +447,13 @@ impl PfBuilder {
                 };
                 cell.encode(&mut raw);
             }
-            kdir.push(append_key_payload(&raw, sk, (j - i) as u32, host, &mut payload));
+            kdir.push(append_key_payload(
+                &raw,
+                sk,
+                (j - i) as u32,
+                host,
+                &mut payload,
+            ));
             i = j;
         }
 
@@ -496,12 +510,16 @@ impl<'a> PfReader<'a> {
         let key_dir_off = groups_off + usize::from(ngroups) * SLPF_GROUP_SIZE;
         let payload_off = key_dir_off + (nkeys as usize) * SLC_KEY_ENTRY_SIZE;
         if payload_off > end_off {
-            return Err(SiftError::corrupt_data("SLPF offsets exceed section length"));
+            return Err(SiftError::corrupt_data(
+                "SLPF offsets exceed section length",
+            ));
         }
         let mut groups = Vec::with_capacity(usize::from(ngroups));
         for g in 0..usize::from(ngroups) {
             let at = groups_off + g * SLPF_GROUP_SIZE;
-            groups.push(SiftScopeListCubePfGroup::decode(&bytes[at..at + SLPF_GROUP_SIZE])?);
+            groups.push(SiftScopeListCubePfGroup::decode(
+                &bytes[at..at + SLPF_GROUP_SIZE],
+            )?);
         }
         Ok(Self {
             bytes,

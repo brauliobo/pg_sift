@@ -256,69 +256,32 @@ impl Default for SiftFsmMetaPageData {
     }
 }
 
+sift_f2_wire::impl_seq_wire_codec!(
+    custom SiftFsmMetaPageData,
+    size = SIFT_FSM_META_SIZE,
+    trunc = "FSM root header truncated",
+    detail = true,
+    short = "FSM root header destination too short",
+    {
+        magic,
+        version,
+        window_first,
+        window_target,
+        crc32c,
+        pool_lo,
+        class_head,
+        class_free_extents,
+        swept_start,
+        meta_free_count,
+        quarantine_head,
+        quarantine_tail,
+        quarantine_extents,
+        pool_mask,
+        quarantine_blocks,
+    }
+);
+
 impl SiftFsmMetaPageData {
-    pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
-        if buf.len() < SIFT_FSM_META_SIZE {
-            return Err(
-                SiftError::corrupt_index("FSM root header truncated").with_detail(format!(
-                    "need {SIFT_FSM_META_SIZE} bytes, got {}",
-                    buf.len()
-                )),
-            );
-        }
-        let mut class_head = [0u32; SIFT_FSM_NCLASSES];
-        let mut class_free_extents = [0u32; SIFT_FSM_NCLASSES];
-        for (i, slot) in class_head.iter_mut().enumerate() {
-            *slot = le_u32(buf, 16 + i * 4);
-        }
-        for (i, slot) in class_free_extents.iter_mut().enumerate() {
-            *slot = le_u32(buf, 60 + i * 4);
-        }
-        Ok(Self {
-            magic: le_u32(buf, 0),
-            version: le_u16(buf, 4),
-            window_first: buf[6],
-            window_target: buf[7],
-            crc32c: le_u32(buf, 8),
-            pool_lo: le_u32(buf, 12),
-            class_head,
-            class_free_extents,
-            swept_start: le_u32(buf, 104),
-            meta_free_count: le_u32(buf, 108),
-            quarantine_head: le_u32(buf, 112),
-            quarantine_tail: le_u32(buf, 116),
-            quarantine_extents: le_u32(buf, 120),
-            pool_mask: le_u32(buf, 124),
-            quarantine_blocks: le_u64(buf, 128),
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
-        if dst.len() < SIFT_FSM_META_SIZE {
-            return Err(SiftError::invalid("FSM root header destination too short"));
-        }
-        put_le_u32(dst, 0, self.magic);
-        put_le_u16(dst, 4, self.version);
-        dst[6] = self.window_first;
-        dst[7] = self.window_target;
-        put_le_u32(dst, 8, self.crc32c);
-        put_le_u32(dst, 12, self.pool_lo);
-        for (i, &h) in self.class_head.iter().enumerate() {
-            put_le_u32(dst, 16 + i * 4, h);
-        }
-        for (i, &c) in self.class_free_extents.iter().enumerate() {
-            put_le_u32(dst, 60 + i * 4, c);
-        }
-        put_le_u32(dst, 104, self.swept_start);
-        put_le_u32(dst, 108, self.meta_free_count);
-        put_le_u32(dst, 112, self.quarantine_head);
-        put_le_u32(dst, 116, self.quarantine_tail);
-        put_le_u32(dst, 120, self.quarantine_extents);
-        put_le_u32(dst, 124, self.pool_mask);
-        put_le_u64(dst, 128, self.quarantine_blocks);
-        Ok(())
-    }
-
     /// Total free blocks across all 11 size classes (`sift_fsm_root_reusable`).
     #[inline]
     pub fn reusable_blocks(&self) -> u64 {
@@ -339,40 +302,14 @@ pub struct SiftFsmSlab {
     pub free: [u64; (SIFT_FSM_META_SLAB as usize) / 64],
 }
 
-impl SiftFsmSlab {
-    pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
-        if buf.len() < SIFT_FSM_SLAB_SIZE {
-            return Err(
-                SiftError::corrupt_index("SiftFsmSlab truncated").with_detail(format!(
-                    "need {SIFT_FSM_SLAB_SIZE} bytes, got {}",
-                    buf.len()
-                )),
-            );
-        }
-        Ok(Self {
-            start: le_u32(buf, 0),
-            nblocks: le_u32(buf, 4),
-            free: [
-                le_u64(buf, 8),
-                le_u64(buf, 16),
-                le_u64(buf, 24),
-                le_u64(buf, 32),
-            ],
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
-        if dst.len() < SIFT_FSM_SLAB_SIZE {
-            return Err(SiftError::invalid("SiftFsmSlab destination too short"));
-        }
-        put_le_u32(dst, 0, self.start);
-        put_le_u32(dst, 4, self.nblocks);
-        for (i, &w) in self.free.iter().enumerate() {
-            put_le_u64(dst, 8 + i * 8, w);
-        }
-        Ok(())
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(
+    custom SiftFsmSlab,
+    size = SIFT_FSM_SLAB_SIZE,
+    trunc = "SiftFsmSlab truncated",
+    detail = true,
+    short = "SiftFsmSlab destination too short",
+    { start, nblocks, free }
+);
 
 /// 24-byte root v2 summary trailer at payload offset 8120 (`SiftFsmRootV2`).
 #[repr(C)]
@@ -393,30 +330,14 @@ impl Default for SiftFsmRootV2 {
     }
 }
 
-impl SiftFsmRootV2 {
-    pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
-        if buf.len() < SIFT_FSM_ROOT_V2_SIZE {
-            return Err(SiftError::corrupt_index("SiftFsmRootV2 trailer truncated"));
-        }
-        Ok(Self {
-            quarantine_min_safexid: le_u64(buf, 0),
-            quarantine_min_count: le_u32(buf, 8),
-            window_prev: [le_u32(buf, 12), le_u32(buf, 16), le_u32(buf, 20)],
-        })
-    }
-
-    pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
-        if dst.len() < SIFT_FSM_ROOT_V2_SIZE {
-            return Err(SiftError::invalid("SiftFsmRootV2 destination too short"));
-        }
-        put_le_u64(dst, 0, self.quarantine_min_safexid);
-        put_le_u32(dst, 8, self.quarantine_min_count);
-        put_le_u32(dst, 12, self.window_prev[0]);
-        put_le_u32(dst, 16, self.window_prev[1]);
-        put_le_u32(dst, 20, self.window_prev[2]);
-        Ok(())
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(
+    custom SiftFsmRootV2,
+    size = SIFT_FSM_ROOT_V2_SIZE,
+    trunc = "SiftFsmRootV2 trailer truncated",
+    detail = false,
+    short = "SiftFsmRootV2 destination too short",
+    { quarantine_min_safexid, quarantine_min_count, window_prev }
+);
 
 /// 32-byte structural reclaim queue trailer at payload offset 8088 (`SiftFsmStructQueue`).
 #[repr(C)]
@@ -443,48 +364,13 @@ impl Default for SiftFsmStructQueue {
     }
 }
 
-macro_rules! fsm_wire_codec {
-    (
-        $ty:ty,
-        size = $size:expr,
-        trunc = $trunc:expr,
-        short = $short:expr,
-        fields = [ $( $field:ident : $get:ident / $put:ident => $off:expr ),* $(,)? ]
-    ) => {
-        impl $ty {
-            pub fn decode(buf: &[u8]) -> Result<Self, SiftError> {
-                if buf.len() < $size {
-                    return Err(SiftError::corrupt_index($trunc.to_owned()));
-                }
-                Ok(Self {
-                    $( $field: $get(buf, $off), )*
-                })
-            }
-
-            pub fn encode(&self, dst: &mut [u8]) -> Result<(), SiftError> {
-                if dst.len() < $size {
-                    return Err(SiftError::invalid($short.to_owned()));
-                }
-                $( $put(dst, $off, self.$field); )*
-                Ok(())
-            }
-        }
-    };
-}
-
-fsm_wire_codec!(
-    SiftFsmStructQueue,
+sift_f2_wire::impl_seq_wire_codec!(
+    custom SiftFsmStructQueue,
     size = SIFT_FSM_STRUCT_QUEUE_SIZE,
     trunc = "SiftFsmStructQueue trailer truncated",
+    detail = false,
     short = "SiftFsmStructQueue destination too short",
-    fields = [
-        struct_epoch: le_u64 / put_le_u64 => 0,
-        head: le_u32 / put_le_u32 => 8,
-        tail: le_u32 / put_le_u32 => 12,
-        extents: le_u32 / put_le_u32 => 16,
-        reserved: le_u32 / put_le_u32 => 20,
-        blocks: le_u64 / put_le_u64 => 24,
-    ]
+    { struct_epoch, head, tail, extents, reserved, blocks }
 );
 
 /// 16-byte structural replay fence trailer at payload offset 8072 (`SiftFsmStructFence`).
@@ -495,15 +381,13 @@ pub struct SiftFsmStructFence {
     pub lsn: u64,
 }
 
-fsm_wire_codec!(
-    SiftFsmStructFence,
+sift_f2_wire::impl_seq_wire_codec!(
+    custom SiftFsmStructFence,
     size = SIFT_FSM_STRUCT_FENCE_BYTES,
     trunc = "SiftFsmStructFence trailer truncated",
+    detail = false,
     short = "SiftFsmStructFence destination too short",
-    fields = [
-        epoch: le_u64 / put_le_u64 => 0,
-        lsn: le_u64 / put_le_u64 => 8,
-    ]
+    { epoch, lsn }
 );
 
 /// 16-byte extent entry on `SIFT_PT_FSM_PAGE` pages (`SiftFsmExtent`).
@@ -527,16 +411,13 @@ impl SiftFsmExtent {
     }
 }
 
-fsm_wire_codec!(
-    SiftFsmExtent,
+sift_f2_wire::impl_seq_wire_codec!(
+    custom SiftFsmExtent,
     size = SIFT_FSM_EXTENT_SIZE,
     trunc = "SiftFsmExtent truncated",
+    detail = false,
     short = "SiftFsmExtent destination too short",
-    fields = [
-        start: le_u32 / put_le_u32 => 0,
-        nblocks: le_u32 / put_le_u32 => 4,
-        fence: le_u64 / put_le_u64 => 8,
-    ]
+    { start, nblocks, fence }
 );
 
 /// 40-byte skew-binary queue directory trailer (`SiftQueueDirectory` in `int.h`).
@@ -568,21 +449,22 @@ impl Default for SiftQueueDirectory {
     }
 }
 
-fsm_wire_codec!(
-    SiftQueueDirectory,
+sift_f2_wire::impl_seq_wire_codec!(
+    custom SiftQueueDirectory,
     size = SIFT_QUEUE_DIRECTORY_SIZE,
     trunc = "SiftQueueDirectory truncated",
+    detail = false,
     short = "SiftQueueDirectory destination too short",
-    fields = [
-        min_safexid: le_u64 / put_le_u64 => 0,
-        children_min: le_u64 / put_le_u64 => 8,
-        children_count: le_u32 / put_le_u32 => 16,
-        rank: le_u32 / put_le_u32 => 20,
-        right: le_u32 / put_le_u32 => 24,
-        after: le_u32 / put_le_u32 => 28,
-        repair_tree: le_u32 / put_le_u32 => 32,
-        repair_path: le_u32 / put_le_u32 => 36,
-    ]
+    {
+        min_safexid,
+        children_min,
+        children_count,
+        rank,
+        right,
+        after,
+        repair_tree,
+        repair_path,
+    }
 );
 
 /// 24-byte `SiftFsmPageData` header (excluding flexible `ext[]` array).
@@ -600,20 +482,13 @@ pub(crate) struct SiftFsmPageHeader {
     pub pad: u32,
 }
 
-fsm_wire_codec!(
-    SiftFsmPageHeader,
+sift_f2_wire::impl_seq_wire_codec!(
+    custom SiftFsmPageHeader,
     size = SIFT_FSM_PAGE_HDR_SIZE,
     trunc = "SiftFsmPageData header truncated",
+    detail = false,
     short = "SiftFsmPageData header destination too short",
-    fields = [
-        magic: le_u32 / put_le_u32 => 0,
-        flags: le_u16 / put_le_u16 => 4,
-        size_class: le_u16 / put_le_u16 => 6,
-        crc32c: le_u32 / put_le_u32 => 8,
-        nentries: le_u32 / put_le_u32 => 12,
-        next_blk: le_u32 / put_le_u32 => 16,
-        pad: le_u32 / put_le_u32 => 20,
-    ]
+    { magic, flags, size_class, crc32c, nentries, next_blk, pad }
 );
 
 impl SiftFsmPageHeader {
@@ -650,18 +525,13 @@ pub(crate) struct SiftFsmChainHeader {
     pub pad2: u32,
 }
 
-fsm_wire_codec!(
-    SiftFsmChainHeader,
+sift_f2_wire::impl_seq_wire_codec!(
+    custom SiftFsmChainHeader,
     size = SIFT_FSM_CHAIN_HDR_SIZE,
     trunc = "SiftFsmChainPageData header truncated",
+    detail = false,
     short = "SiftFsmChainPageData header destination too short",
-    fields = [
-        magic: le_u32 / put_le_u32 => 0,
-        flags: le_u16 / put_le_u16 => 4,
-        pad: le_u16 / put_le_u16 => 6,
-        crc32c: le_u32 / put_le_u32 => 8,
-        pad2: le_u32 / put_le_u32 => 12,
-    ]
+    { magic, flags, pad, crc32c, pad2 }
 );
 
 pub(crate) fn validate_slab_bounds(slab: &SiftFsmSlab) -> Result<(), SiftError> {
@@ -675,41 +545,10 @@ pub(crate) fn validate_slab_bounds(slab: &SiftFsmSlab) -> Result<(), SiftError> 
     Ok(())
 }
 
-pub(crate) use sift_abi::bytes::{u16_at as le_u16, u32_at as le_u32, u64_at as le_u64};
-
-#[inline]
-pub(crate) fn le_i64(buf: &[u8], off: usize) -> i64 {
-    i64::from_le_bytes([
-        buf[off],
-        buf[off + 1],
-        buf[off + 2],
-        buf[off + 3],
-        buf[off + 4],
-        buf[off + 5],
-        buf[off + 6],
-        buf[off + 7],
-    ])
-}
-
-#[inline]
-pub(crate) fn put_le_u16(buf: &mut [u8], off: usize, v: u16) {
-    buf[off..off + 2].copy_from_slice(&v.to_le_bytes());
-}
-
-#[inline]
-pub(crate) fn put_le_u32(buf: &mut [u8], off: usize, v: u32) {
-    buf[off..off + 4].copy_from_slice(&v.to_le_bytes());
-}
-
-#[inline]
-pub(crate) fn put_le_u64(buf: &mut [u8], off: usize, v: u64) {
-    buf[off..off + 8].copy_from_slice(&v.to_le_bytes());
-}
-
-#[inline]
-pub(crate) fn put_le_i64(buf: &mut [u8], off: usize, v: i64) {
-    buf[off..off + 8].copy_from_slice(&v.to_le_bytes());
-}
+pub(crate) use sift_f2_wire::le::{
+    i64_at as le_i64, put_i64_at as put_le_i64, put_u16_at as put_le_u16, put_u32_at as put_le_u32,
+    put_u64_at as put_le_u64, u16_at as le_u16, u32_at as le_u32, u64_at as le_u64,
+};
 
 // Compile-time C ABI parity assertions matching every `StaticAssertDecl` in `fsm.h` & `int.h`.
 const _: () = assert!(SIFT_RS_BLCKSZ == BLCKSZ);

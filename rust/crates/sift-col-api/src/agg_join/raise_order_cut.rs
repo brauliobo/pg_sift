@@ -33,12 +33,12 @@ pub(crate) fn nulled_var<H: JoinHost>(h: &H, n: u64) -> Result<bool, H::Error> {
         return Ok(false);
     }
     if h.node_tag(n)? == NTAG_VAR {
-        let has_nulling = h.pg(AggJoinOp::VarInfo as u32, n, 1, 0)?[0] != 0;
+        let has_nulling = h.var_has_nulling(n)?;
         if has_nulling {
             return Ok(true);
         }
     }
-    let ch = h.pg(AggJoinOp::WalkExprChildren as u32, n, 0, 0)?[0];
+    let ch = h.pg_op(AggJoinOp::WalkExprChildren, n, 0, 0)?[0];
     for c in h.list_ptrs(ch)? {
         if nulled_var(h, c)? {
             return Ok(true);
@@ -58,8 +58,8 @@ fn memoize_probe_safe<H: JoinHost>(
         return Ok(false);
     }
     let hdr = h.shape_hdr(sh)?;
-    let fact_bri = h.pg(super::host::AggJoinOp::RelInfo as u32, hdr.fact_ptr, 0, 0)?[2];
-    let mm = h.ext(RO_EXT_MEMOIZE_PARAMS, mp, 0, 0, &[], &[], &mut [])?;
+    let fact_bri = h.pg_op(super::host::AggJoinOp::RelInfo, hdr.fact_ptr, 0, 0)?[2];
+    let mm = h.ext0(RO_EXT_MEMOIZE_PARAMS, mp, 0, 0)?;
     let param_exprs = mm[0];
     let sub_parent_rels_bms = mm[1];
     let mut ok = hdr.elem_ptr == 0
@@ -67,14 +67,14 @@ fn memoize_probe_safe<H: JoinHost>(
         && hdr.test_dims_list == 0
         && hdr.resid_list == 0
         && !cut.contains(hdr.fact_relid)
-        && h.pg(AggJoinOp::RinfosRaise as u32, root, fact_bri, 0)?[0] == 0
+        && !h.rinfos_raise(root, fact_bri)?
         && sub_parent_rels_bms != 0;
     if !ok {
         return Ok(false);
     }
     let sub_rels = h.bms_read(sub_parent_rels_bms)?;
     for pe in h.list_ptrs(param_exprs)? {
-        if ok && h.pg(AggJoinOp::ExprRaises as u32, root, pe, 0)?[0] != 0 {
+        if ok && h.expr_raises(root, pe)? {
             ok = false;
             for d in 0..hdr.nd {
                 if ok {
@@ -118,10 +118,8 @@ fn path_param_rels<H: JoinHost>(
         RelSet::empty()
     };
     if pi.tag == PTAG_MEMOIZE {
-        let pexprs = h.ext(RO_EXT_MEMOIZE_PARAMS, p, 0, 0, &[], &[], &mut [])?[0];
-        if h.pg(AggJoinOp::ExprRaises as u32, root, pexprs, 0)?[0] != 0
-            && !memoize_probe_safe(h, root, sh, cut, p)?
-        {
+        let pexprs = h.ext0(RO_EXT_MEMOIZE_PARAMS, p, 0, 0)?[0];
+        if h.expr_raises(root, pexprs)? && !memoize_probe_safe(h, root, sh, cut, p)? {
             *memoize_raises = true;
         }
         rels.union_with(&path_param_rels(
@@ -141,11 +139,11 @@ fn path_param_rels<H: JoinHost>(
         return Ok(rels);
     }
     if pi.tag == PTAG_APPEND || pi.tag == PTAG_MERGE_APPEND {
-        for sub in h.list_ptrs(h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?[0])? {
+        for sub in h.list_ptrs(h.path_children(p)?[0])? {
             rels.union_with(&path_param_rels(h, root, sh, cut, sub, memoize_raises)?);
         }
     } else if matches!(pi.tag, PTAG_NEST | PTAG_HASH | PTAG_MERGE) {
-        let ch = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?;
+        let ch = h.path_children(p)?;
         rels.union_with(&path_param_rels(h, root, sh, cut, ch[0], memoize_raises)?);
         rels.union_with(&path_param_rels(h, root, sh, cut, ch[1], memoize_raises)?);
     }
@@ -161,22 +159,22 @@ pub(crate) fn out_param_rels<H: JoinHost>(
 ) -> Result<(RelSet, bool, bool), H::Error> {
     let mut memoize_raises = false;
     if out == 0 {
-        let all = h.bms_read(h.pg(AggJoinOp::RootInfo as u32, root, 0, 0)?[0])?;
+        let all = h.bms_read(h.pg_op(AggJoinOp::RootInfo, root, 0, 0)?[0])?;
         return Ok((all, false, true));
     }
-    let om = h.ext(RO_EXT_OUT_PATHS_META, out, 0, 0, &[], &[], &mut [])?;
+    let om = h.ext0(RO_EXT_OUT_PATHS_META, out, 0, 0)?;
     let mut rels = RelSet::empty();
     let mut seen = false;
     for list in [om[0], om[1]] {
         for p in h.list_ptrs(list)? {
-            if h.pg(AggJoinOp::PathHasCustom as u32, p, 1, 0)?[0] == 0 {
+            if !h.path_has_custom(p, true)? {
                 rels.union_with(&path_param_rels(h, root, sh, cut, p, &mut memoize_raises)?);
                 seen = true;
             }
         }
     }
     if !seen {
-        let all = h.bms_read(h.pg(AggJoinOp::RootInfo as u32, root, 0, 0)?[0])?;
+        let all = h.bms_read(h.pg_op(AggJoinOp::RootInfo, root, 0, 0)?[0])?;
         return Ok((all, memoize_raises, true));
     }
     Ok((rels, memoize_raises, false))
@@ -186,15 +184,15 @@ fn index_key<H: JoinHost>(h: &H, root: u64, param_rels: &RelSet, e: u64) -> Resu
     if param_rels.is_empty() || nulled_var(h, e)? {
         return Ok(false);
     }
-    let arr_size = h.pg(AggJoinOp::RootInfo as u32, root, 0, 0)?[1] as i32;
+    let arr_size = h.pg_op(AggJoinOp::RootInfo, root, 0, 0)?[1] as i32;
     for r in 1..arr_size {
-        let rel = h.pg(AggJoinOp::RootRel as u32, root, 0, r)?[0];
+        let rel = h.root_rel(root, r)?;
         if rel == 0 {
             continue;
         }
-        let rids_bms = h.pg(super::host::AggJoinOp::RelInfo as u32, rel, 3, 0)?[0];
+        let rids_bms = h.pg_op(super::host::AggJoinOp::RelInfo, rel, 3, 0)?[0];
         if h.bms_read(rids_bms)?.overlaps(param_rels)
-            && h.ext(RO_EXT_ROW_COMPARE_ARGS, root, rel, 1, &[e], &[], &mut [])?[0] != 0
+            && h.ext_u64(RO_EXT_ROW_COMPARE_ARGS, root, rel, 1, &[e])?[0] != 0
         {
             return Ok(true);
         }
@@ -223,24 +221,24 @@ pub(crate) fn index_comparison<H: JoinHost>(
 ) -> Result<bool, H::Error> {
     match h.node_tag(e)? {
         NTAG_OPEXPR => {
-            let oi = h.pg(AggJoinOp::OpexprInfo as u32, e, 0, 0)?;
+            let oi = h.pg_op(AggJoinOp::OpexprInfo, e, 0, 0)?;
             if (oi[1] & 0xffff_ffff) != 2 {
                 return Ok(false);
             }
             Ok(index_key(h, root, param_rels, oi[2])? || index_key(h, root, param_rels, oi[3])?)
         }
         NTAG_SCALAR_ARRAY_OP => {
-            let arg0 = h.pg(AggJoinOp::BoolArgs as u32, e, 0, 0)?[0];
+            let arg0 = h.pg_op(AggJoinOp::BoolArgs, e, 0, 0)?[0];
             index_key(h, root, param_rels, arg0)
         }
         NTAG_ROWCOMPARE => {
-            let rc = h.ext(RO_EXT_ROW_COMPARE_ARGS, e, 0, 0, &[], &[], &mut [])?;
+            let rc = h.ext0(RO_EXT_ROW_COMPARE_ARGS, e, 0, 0)?;
             Ok(any_index_key(h, root, param_rels, rc[0])?
                 || any_index_key(h, root, param_rels, rc[1])?)
         }
         NTAG_AND | NTAG_OR => {
             let mut cmp = false;
-            let args_list = h.pg(AggJoinOp::BoolArgs as u32, e, 1, 0)?[0];
+            let args_list = h.pg_op(AggJoinOp::BoolArgs, e, 1, 0)?[0];
             for a in h.list_ptrs(args_list)? {
                 cmp |= index_comparison(h, root, param_rels, a)?;
             }
@@ -251,13 +249,7 @@ pub(crate) fn index_comparison<H: JoinHost>(
 }
 
 pub(crate) fn join_side_whole<H: JoinHost>(h: &H, p: u64, outer: bool) -> Result<bool, H::Error> {
-    Ok(h.pg(
-        AggJoinOp::JoinSideWhole as u32,
-        p,
-        if outer { 1 } else { 0 },
-        0,
-    )?[0]
-        != 0)
+    Ok(h.pg_op(AggJoinOp::JoinSideWhole, p, if outer { 1 } else { 0 }, 0)?[0] != 0)
 }
 
 pub(crate) fn cut_rels_of_path<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<RelSet, H::Error> {
@@ -274,13 +266,13 @@ pub(crate) fn cut_rels_of_path<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<
     }
     if pi.tag == PTAG_APPEND || pi.tag == PTAG_MERGE_APPEND {
         let mut cut = RelSet::empty();
-        for sub in h.list_ptrs(h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?[0])? {
+        for sub in h.list_ptrs(h.path_children(p)?[0])? {
             cut.union_with(&cut_rels_of_path(h, root, sub)?);
         }
         return Ok(cut);
     }
     if matches!(pi.tag, PTAG_NEST | PTAG_HASH | PTAG_MERGE) {
-        let ch = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?;
+        let ch = h.path_children(p)?;
         let mut out = if join_side_whole(h, p, true)? {
             cut_rels_of_path(h, root, ch[0])?
         } else {
@@ -295,16 +287,16 @@ pub(crate) fn cut_rels_of_path<H: JoinHost>(h: &H, root: u64, p: u64) -> Result<
         return Ok(out);
     }
     if pi.is_upper_rel {
-        h.bms_read(h.pg(AggJoinOp::RootInfo as u32, root, 0, 0)?[0])
+        h.bms_read(h.pg_op(AggJoinOp::RootInfo, root, 0, 0)?[0])
     } else {
         h.path_rels(p)
     }
 }
 
 pub fn join_cut_rels<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<RelSet, H::Error> {
-    let paths = h.list_ptrs(h.pg(AggJoinOp::OwnPaths as u32, root, out, 0)?[0])?;
+    let paths = h.list_ptrs(h.pg_op(AggJoinOp::OwnPaths, root, out, 0)?[0])?;
     if paths.is_empty() {
-        return h.bms_read(h.pg(AggJoinOp::RootInfo as u32, root, 0, 0)?[0]);
+        return h.bms_read(h.pg_op(AggJoinOp::RootInfo, root, 0, 0)?[0]);
     }
     let mut cut = RelSet::empty();
     for p in paths {
@@ -319,7 +311,7 @@ pub(crate) fn star_filter_covers_cut<H: JoinHost>(
     sh: u64,
 ) -> Result<Option<RelSet>, H::Error> {
     let hdr = h.shape_hdr(sh)?;
-    let meta = h.ext(RO_EXT_STAR_FILTER_META, plan, sh, 0, &[], &[], &mut [])?;
+    let meta = h.ext0(RO_EXT_STAR_FILTER_META, plan, sh, 0)?;
     let x_present = (meta[0] & 1) != 0;
     let elem_semi = ((meta[0] >> 1) & 1) != 0;
     let has_x_resid = ((meta[0] >> 2) & 1) != 0;
@@ -329,7 +321,7 @@ pub(crate) fn star_filter_covers_cut<H: JoinHost>(
     }
     if has_x_resid {
         for ri in h.list_ptrs(hdr.resid_list)? {
-            let cl = h.bms_read(h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[2])?;
+            let cl = h.bms_read(h.rinfo_info(ri)?[2])?;
             if hdr.elem_ptr == 0 || !cl.contains(hdr.elem_relid) {
                 return Ok(None);
             }
@@ -337,15 +329,7 @@ pub(crate) fn star_filter_covers_cut<H: JoinHost>(
     }
     let mut rels = RelSet::empty();
     for d in 0..limit_d {
-        let dm = h.ext(
-            RO_EXT_STAR_FILTER_META,
-            plan,
-            sh,
-            (d + 1) as i32,
-            &[],
-            &[],
-            &mut [],
-        )?;
+        let dm = h.ext0(RO_EXT_STAR_FILTER_META, plan, sh, (d + 1) as i32)?;
         let mode = dm[0] as u32;
         if mode != JM_INNER_EQUI && mode != JM_SEMI_EQUI {
             continue;
@@ -389,7 +373,7 @@ fn fact_cut_params<H: JoinHost>(
         );
     }
     if pi.tag == PTAG_APPEND || pi.tag == PTAG_MERGE_APPEND {
-        for sub in h.list_ptrs(h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?[0])? {
+        for sub in h.list_ptrs(h.path_children(p)?[0])? {
             if !fact_cut_params(
                 h,
                 root,
@@ -427,10 +411,10 @@ fn fact_cut_params<H: JoinHost>(
         return Ok(true);
     }
     if matches!(pi.tag, PTAG_NEST | PTAG_HASH | PTAG_MERGE) {
-        let ch = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?;
+        let ch = h.path_children(p)?;
         let outer = ch[0];
         let inner = ch[1];
-        let ji = h.pg(AggJoinOp::PathJoinInfo as u32, p, 0, 0)?;
+        let ji = h.pg_op(AggJoinOp::PathJoinInfo, p, 0, 0)?;
         let jt = (ji[0] & 0xffff_ffff) as i32;
         let outer_has_fact = h.path_rels(outer)?.contains(fact_relid);
         let inner_has_fact = h.path_rels(inner)?.contains(fact_relid);
@@ -483,16 +467,14 @@ fn sorted_beaten<H: JoinHost>(
     s: u64,
     winners: &[u64],
 ) -> Result<bool, H::Error> {
-    let unused = h.ext(RO_EXT_SORTED_META, root, s, 0, &[], &[], &mut [])?[0] != 0;
+    let unused = h.ext0(RO_EXT_SORTED_META, root, s, 0)?[0] != 0;
     for &q in winners {
-        if h.ext(
+        if h.ext_u64(
             RO_EXT_SORTED_META,
             root,
             out,
             if unused { 2 } else { 1 },
             &[s, q],
-            &[],
-            &mut [],
         )?[0]
             != 0
         {
@@ -517,14 +499,14 @@ fn path_sorts_all<H: JoinHost>(h: &H, mut p: u64) -> Result<bool, H::Error> {
 }
 
 fn limit_sorts_all<H: JoinHost>(h: &H, root: u64, paths: &[u64]) -> Result<bool, H::Error> {
-    if h.ext(RO_EXT_LIMIT_META, root, 0, 0, &[], &[], &mut [])?[0] == 0 {
+    if h.ext0(RO_EXT_LIMIT_META, root, 0, 0)?[0] == 0 {
         return Ok(false);
     }
     for &p in paths {
         if path_sorts_all(h, p)? {
             continue;
         }
-        if h.ext(RO_EXT_LIMIT_META, root, p, 1, &[], &[], &mut [])?[0] != 0 {
+        if h.ext0(RO_EXT_LIMIT_META, root, p, 1)?[0] != 0 {
             return Ok(false);
         }
     }
@@ -538,7 +520,7 @@ pub(crate) fn cut_param_rels_match<H: JoinHost>(
     sh: u64,
     sf_rels: &RelSet,
 ) -> Result<bool, H::Error> {
-    let paths = h.list_ptrs(h.pg(AggJoinOp::OwnPaths as u32, root, out, 0)?[0])?;
+    let paths = h.list_ptrs(h.pg_op(AggJoinOp::OwnPaths, root, out, 0)?[0])?;
     if paths.is_empty() || sf_rels.is_empty() {
         return Ok(false);
     }
@@ -570,7 +552,7 @@ pub(crate) fn cut_param_rels_match<H: JoinHost>(
             param.push(path);
         }
     }
-    let lm = h.ext(RO_EXT_LIMIT_META, root, 0, 2, &[], &[], &mut [])?;
+    let lm = h.ext0(RO_EXT_LIMIT_META, root, 0, 2)?;
     let has_limit = lm[0] != 0;
     let has_any_pk = lm[1] != 0;
     if !unparam.is_empty() && has_limit && !limit_sorts_all(h, root, &unparam)? {
@@ -593,7 +575,7 @@ pub(crate) fn unparam_cut_safe<H: JoinHost>(
     fact_relid: u32,
     elem_rels_bms: u64,
 ) -> Result<Option<(u32, u64)>, H::Error> {
-    let paths = h.list_ptrs(h.pg(AggJoinOp::OwnPaths as u32, root, out, 0)?[0])?;
+    let paths = h.list_ptrs(h.pg_op(AggJoinOp::OwnPaths, root, out, 0)?[0])?;
     if paths.is_empty() || cut_rels_of_path(h, root, paths[0])?.contains(fact_relid) {
         return Ok(None);
     }
@@ -606,7 +588,7 @@ pub(crate) fn unparam_cut_safe<H: JoinHost>(
             cut_paths.push(p);
         }
     }
-    let has_limit = h.ext(RO_EXT_LIMIT_META, root, 0, 2, &[], &[], &mut [])?[0] != 0;
+    let has_limit = h.ext0(RO_EXT_LIMIT_META, root, 0, 2)?[0] != 0;
     if has_limit && !limit_sorts_all(h, root, &cut_paths)? {
         return Ok(None);
     }
@@ -615,7 +597,7 @@ pub(crate) fn unparam_cut_safe<H: JoinHost>(
             return Ok(None);
         }
     }
-    let om = h.ext(RO_EXT_OUT_PATHS_META, out, 0, 0, &[], &[], &mut [])?;
+    let om = h.ext0(RO_EXT_OUT_PATHS_META, out, 0, 0)?;
     let consider_par = om[2] != 0;
     let par_list = om[1];
     let mut cheapest_par = 0u64;
@@ -623,9 +605,9 @@ pub(crate) fn unparam_cut_safe<H: JoinHost>(
         let mut par_u = Vec::new();
         let mut par_cut = Vec::new();
         for p in h.list_ptrs(par_list)? {
-            if h.pg(AggJoinOp::PathHasCustom as u32, p, 1, 0)?[0] == 0 {
+            if !h.path_has_custom(p, true)? {
                 if cheapest_par == 0
-                    || (h.pg(AggJoinOp::ComparePathCosts as u32, p, cheapest_par, 0)?[0] as i64) < 0
+                    || (h.pg_op(AggJoinOp::ComparePathCosts, p, cheapest_par, 0)?[0] as i64) < 0
                 {
                     cheapest_par = p;
                 }
@@ -649,14 +631,12 @@ pub(crate) fn unparam_cut_safe<H: JoinHost>(
         }
     }
     let unparam_list = h.list_make_ptrs(&unparam)?;
-    let r = h.ext(
+    let r = h.ext_u64(
         RO_EXT_EMPTY_PATHS_DIMS,
         root,
         unparam_list,
         fact_relid as i32,
         &[cheapest_par, elem_rels_bms],
-        &[],
-        &mut [],
     )?;
     Ok(Some((r[0] as u32, r[1])))
 }

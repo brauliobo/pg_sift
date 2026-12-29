@@ -221,20 +221,18 @@ pub fn slab_table_find(slabs: &[SiftFsmSlab], blk: BlockNo) -> Option<usize> {
     {
         return Some(0);
     }
-    let mut lo = 1usize;
-    let mut hi = slabs.len();
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let s = &slabs[mid];
+    let tail = slabs.get(1..)?;
+    tail.binary_search_by(|s| {
         if raw < s.start {
-            hi = mid;
+            core::cmp::Ordering::Greater
         } else if raw >= s.start.saturating_add(s.nblocks) {
-            lo = mid + 1;
+            core::cmp::Ordering::Less
         } else {
-            return Some(mid);
+            core::cmp::Ordering::Equal
         }
-    }
-    None
+    })
+    .ok()
+    .map(|i| i + 1)
 }
 
 /// Finds a slab (after index 0) ending exactly at `end` (`sift_fsm_slab_ending_at`).
@@ -382,20 +380,22 @@ impl SlabDirectory {
     /// `O(log S)` binary search for the sorted slab index containing `blk`.
     pub fn find(&self, root: &FsmRootPage, blk: BlockNo) -> Option<usize> {
         let raw = blk.as_u32();
-        let mut lo = 0usize;
-        let mut hi = self.index.len();
-        while lo < hi {
-            let mid = lo + (hi - lo) / 2;
-            let s = self.slab_at(root, mid);
-            if raw < s.start {
-                hi = mid;
-            } else if raw >= s.start.saturating_add(s.nblocks) {
-                lo = mid + 1;
-            } else {
-                return Some(mid);
-            }
-        }
-        None
+        self.index
+            .binary_search_by(|entry| {
+                let s = if entry.page_idx == 0 {
+                    &root.slabs[entry.slab_idx]
+                } else {
+                    &self.chain_pages[entry.page_idx - 1].slabs[entry.slab_idx]
+                };
+                if raw < s.start {
+                    core::cmp::Ordering::Greater
+                } else if raw >= s.start.saturating_add(s.nblocks) {
+                    core::cmp::Ordering::Less
+                } else {
+                    core::cmp::Ordering::Equal
+                }
+            })
+            .ok()
     }
 
     fn update_slab_block(

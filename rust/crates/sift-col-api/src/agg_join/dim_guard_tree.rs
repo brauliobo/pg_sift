@@ -49,27 +49,17 @@ fn strict_clauses_cover_dim<H: JoinHost>(
     }
     let mut masks = Vec::with_capacity(clauses.len());
     for ri in clauses {
-        if h.ext(
-            DG_EXT_STRICT_COVER_CALL,
-            ri,
-            0,
-            i32::from(hash),
-            &[],
-            &[],
-            &mut [],
-        )?[0]
-            == 0
-        {
+        if h.ext0(DG_EXT_STRICT_COVER_CALL, ri, 0, i32::from(hash))?[0] == 0 {
             return Ok(false);
         }
         let Some((da, _)) = split_dim_op_args(h, root, ri, &gd.rels)? else {
             return Ok(false);
         };
-        let stripped = h.pg(AggJoinOp::StripRelabel as u32, da, 0, 0)?[0];
+        let stripped = h.strip_relabel(da)?;
         let mut m = 0i32;
         for (k, &key) in gd.keys.iter().enumerate() {
             if ((gd.null_safe >> k) & 1) == 0 && key != 0 {
-                let sk = h.pg(AggJoinOp::StripRelabel as u32, key, 0, 0)?[0];
+                let sk = h.strip_relabel(key)?;
                 if h.pg_equal(stripped, sk)? {
                     m |= 1 << k;
                 }
@@ -175,7 +165,7 @@ fn quiet_guard_dim<H: JoinHost>(
                 break;
             }
             if ((gd.null_safe >> k) & 1) == 0 {
-                let s = h.pg(AggJoinOp::StripRelabel as u32, key, 0, 0)?[0];
+                let s = h.strip_relabel(key)?;
                 keys_var = s != 0 && h.node_tag(s)? == NTAG_VAR;
             }
         }
@@ -198,14 +188,12 @@ fn flatten_guard_path<H: JoinHost>(h: &H, cx: &mut GuardCtx, mut p: u64) -> Resu
         if h.path_info(p)?.has_param_info {
             return Ok(-1);
         }
-        let wb = h.ext(
+        let wb = h.ext_u64(
             DG_EXT_GUARD_TREE_META,
             cx.root,
             p,
             4,
             &[u64::from(b0), u64::from(b1)],
-            &[],
-            &mut [],
         )?;
         b0 = wb[0] != 0;
         b1 = wb[1] != 0;
@@ -225,15 +213,15 @@ fn flatten_guard_path<H: JoinHost>(h: &H, cx: &mut GuardCtx, mut p: u64) -> Resu
     };
     if pi.is_scan {
         let tgt = h.path_rels(p)? == cx.dim_rels;
-        let sb = tgt && h.ext(DG_EXT_GUARD_TREE_META, cx.root, p, 5, &[], &[], &mut [])?[0] != 0;
+        let sb = tgt && h.ext0(DG_EXT_GUARD_TREE_META, cx.root, p, 5)?[0] != 0;
         n.flags |= 1 | (u32::from(tgt) << 5) | (u32::from(sb) << 6);
     } else if matches!(pi.tag, PTAG_NEST | PTAG_HASH | PTAG_MERGE) {
         let is_nest = pi.tag == PTAG_NEST;
         let is_hash = pi.tag == PTAG_HASH;
-        let ch = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?;
+        let ch = h.path_children(p)?;
         let outer = ch[0];
         let inner = ch[1];
-        let ji = h.pg(AggJoinOp::PathJoinInfo as u32, p, 0, 0)?;
+        let ji = h.pg_op(AggJoinOp::PathJoinInfo, p, 0, 0)?;
         let jt = (ji[0] & 0xffff_ffff) as i32;
         let inner_unique = (ji[0] >> 32) != 0;
         let jri = ji[1];
@@ -247,7 +235,7 @@ fn flatten_guard_path<H: JoinHost>(h: &H, cx: &mut GuardCtx, mut p: u64) -> Resu
         } else {
             0
         };
-        let jm = h.ext(DG_EXT_GUARD_TREE_META, p, 0, kind_code, &[], &[], &mut [])?;
+        let jm = h.ext0(DG_EXT_GUARD_TREE_META, p, 0, kind_code)?;
         let clauses = jm[0];
         let hof = is_hash && jm[1] != 0;
         let mso = !is_nest && !is_hash && jm[1] != 0;
@@ -264,23 +252,10 @@ fn flatten_guard_path<H: JoinHost>(h: &H, cx: &mut GuardCtx, mut p: u64) -> Resu
             4
         }) | (u32::from(ko) << 7)
             | (u32::from(ki) << 8);
-        if need_any
-            && h.ext(
-                DG_EXT_GUARD_TREE_META,
-                cx.root,
-                inner,
-                3,
-                &[jri],
-                &[],
-                &mut [],
-            )?[0]
-                != 0
-        {
+        if need_any && h.ext_u64(DG_EXT_GUARD_TREE_META, cx.root, inner, 3, &[jri])?[0] != 0 {
             n.flags |= 1 << 10;
         }
-        if (is_nest || (is_hash && !hof))
-            && h.pg(AggJoinOp::RinfosRaise as u32, cx.root, jri, 0)?[0] != 0
-        {
+        if (is_nest || (is_hash && !hof)) && h.rinfos_raise(cx.root, jri)? {
             n.flags |= 1 << 11;
         }
         if is_nest {
@@ -334,7 +309,7 @@ fn eval_dim_guards<H: JoinHost>(
     let mut cand_raises = Vec::with_capacity(nd);
     for (j, gd) in dims.iter().enumerate() {
         cand_raises.push(
-            j < eff_nmain && h.pg(AggJoinOp::DimQualsRaise as u32, root, gd.rels_bms, 0)?[0] != 0,
+            j < eff_nmain && h.pg_op(AggJoinOp::DimQualsRaise, root, gd.rels_bms, 0)?[0] != 0,
         );
     }
     let mut cx = GuardCtx {
@@ -349,7 +324,7 @@ fn eval_dim_guards<H: JoinHost>(
     for p in paths {
         roots.push(flatten_guard_path(h, &mut cx, p)?);
     }
-    let need_blk = h.ext(DG_EXT_GUARD_TREE_META, root, 0, 6, &[], &[], &mut [])?[0] != 0;
+    let need_blk = h.ext0(DG_EXT_GUARD_TREE_META, root, 0, 6)?[0] != 0;
     let mut node_u64 = Vec::with_capacity(cx.nodes.len() * 2);
     for n in &cx.nodes {
         node_u64.push((n.flags as u64) | ((n.outer_idx as u32 as u64) << 32));
@@ -395,30 +370,12 @@ pub fn raw_dim_guards<H: JoinHost>(
 ) -> Result<(bool, u32, u32), H::Error> {
     let mut dims = Vec::with_capacity(nd);
     for i in 0..nd {
-        let gm = h.ext(
-            DG_EXT_GUARD_TREE_META,
-            dims_ptr,
-            0,
-            100 + i as i32,
-            &[],
-            &[],
-            &mut [],
-        )?;
+        let gm = h.ext0(DG_EXT_GUARD_TREE_META, dims_ptr, 0, 100 + i as i32)?;
         let rels_bms = gm[0];
         let nkeys = ((gm[1] >> 16) & 0xff) as usize;
         let mut keys = Vec::with_capacity(nkeys);
         for k in 0..nkeys {
-            keys.push(
-                h.ext(
-                    DG_EXT_GUARD_TREE_META,
-                    dims_ptr,
-                    k as u64,
-                    200 + i as i32,
-                    &[],
-                    &[],
-                    &mut [],
-                )?[0],
-            );
+            keys.push(h.ext0(DG_EXT_GUARD_TREE_META, dims_ptr, k as u64, 200 + i as i32)?[0]);
         }
         dims.push(GuardDimInfo {
             rels: h.bms_read(rels_bms)?,

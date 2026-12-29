@@ -12,6 +12,7 @@ pub mod daymask;
 pub mod epoch_wire;
 pub mod key_journal;
 pub mod key_marks;
+pub mod le;
 pub mod meas_mask;
 pub mod page;
 pub mod rdep;
@@ -23,196 +24,132 @@ pub mod tail_pass;
 pub mod tail_plan;
 pub mod transform_log;
 
-pub(crate) mod le {
-    pub(crate) use sift_abi::bytes::{
-        i16_at, i32_at, i64_at, put_i16_at, put_i32_at, put_i64_at, put_u16_at, put_u32_at,
-        put_u64_at, u16_at, u32_at, u64_at,
+/// Generates sequential little-endian `decode`/`encode` methods for fixed-size wire structs.
+#[macro_export]
+macro_rules! impl_seq_wire_codec {
+    ($ty:ident, $size:expr, { $($field:ident),* $(,)? }) => {
+        impl $ty {
+            pub fn decode(bytes: &[u8]) -> Result<Self, sift_host::SiftError> {
+                let mut r = $crate::le::WireReader::new(bytes, $size, stringify!($ty))?;
+                Ok(Self {
+                    $($field: r.read()?,)*
+                })
+            }
+
+            pub fn encode(&self, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {
+                let mut w = $crate::le::WireWriter::new(dst, $size, stringify!($ty))?;
+                $(w.write(&self.$field)?;)*
+                Ok(())
+            }
+        }
     };
+    (infallible_encode $ty:ident, $size:expr, { $($field:ident),* $(,)? }) => {
+        impl $ty {
+            pub fn decode(bytes: &[u8]) -> Result<Self, sift_host::SiftError> {
+                let mut r = $crate::le::WireReader::new(bytes, $size, stringify!($ty))?;
+                Ok(Self {
+                    $($field: r.read()?,)*
+                })
+            }
 
-    #[inline]
-    pub(crate) fn f32_at(buf: &[u8], off: usize) -> f32 {
-        f32::from_bits(u32_at(buf, off))
-    }
-
-    #[inline]
-    pub(crate) fn f64_at(buf: &[u8], off: usize) -> f64 {
-        f64::from_bits(u64_at(buf, off))
-    }
-
-    #[inline]
-    pub(crate) fn put_f32_at(buf: &mut [u8], off: usize, v: f32) {
-        put_u32_at(buf, off, v.to_bits());
-    }
-
-    #[inline]
-    pub(crate) fn put_f64_at(buf: &mut [u8], off: usize, v: f64) {
-        put_u64_at(buf, off, v.to_bits());
-    }
-
-    pub(crate) trait WireCodec: Sized {
-        const WIRE_SIZE: usize;
-        fn decode_wire(bytes: &[u8]) -> Result<Self, sift_host::SiftError>;
-        fn encode_wire(&self, dst: &mut [u8]) -> Result<(), sift_host::SiftError>;
-    }
-
-    pub(crate) trait WireField: Sized {
-        fn read_wire(buf: &[u8], off: usize) -> Result<Self, sift_host::SiftError>;
-        fn write_wire(&self, dst: &mut [u8], off: usize) -> Result<(), sift_host::SiftError>;
-    }
-
-    impl WireField for u8 {
-        #[inline]
-        fn read_wire(buf: &[u8], off: usize) -> Result<Self, sift_host::SiftError> {
-            Ok(buf[off])
+            pub fn encode(&self, dst: &mut [u8]) {
+                let mut w = $crate::le::WireWriter::raw(dst);
+                $(let _ = w.write(&self.$field);)*
+            }
         }
-        #[inline]
-        fn write_wire(&self, dst: &mut [u8], off: usize) -> Result<(), sift_host::SiftError> {
-            dst[off] = *self;
-            Ok(())
-        }
-    }
+    };
+    (
+        custom $ty:ident,
+        size = $size:expr,
+        trunc = $trunc:expr,
+        detail = $det:expr,
+        short = $short:expr,
+        { $($field:ident),* $(,)? }
+    ) => {
+        impl $ty {
+            pub fn decode(buf: &[u8]) -> Result<Self, sift_host::SiftError> {
+                let mut r = $crate::le::WireReader::new_with_detail(buf, $size, $trunc, $det)?;
+                Ok(Self {
+                    $($field: r.read()?,)*
+                })
+            }
 
-    macro_rules! impl_scalar_wire_field {
-        ($($ty:ty => $get:ident, $put:ident;)*) => {
-            $(
-                impl WireField for $ty {
-                    #[inline]
-                    fn read_wire(buf: &[u8], off: usize) -> Result<Self, sift_host::SiftError> {
-                        Ok($get(buf, off))
-                    }
-                    #[inline]
-                    fn write_wire(&self, dst: &mut [u8], off: usize) -> Result<(), sift_host::SiftError> {
-                        $put(dst, off, *self);
-                        Ok(())
-                    }
+            pub fn encode(&self, dst: &mut [u8]) -> Result<(), sift_host::SiftError> {
+                let mut w = $crate::le::WireWriter::new_msg(dst, $size, $short)?;
+                $(w.write(&self.$field)?;)*
+                Ok(())
+            }
+        }
+    };
+    (vec_encode $ty:ident, $size:expr, { $($body:tt)* }) => {
+        impl $ty {
+            pub fn encode(&self, out: &mut Vec<u8>) {
+                let start = out.len();
+                out.resize(start + $size, 0);
+                let mut w = $crate::le::WireWriter::raw(&mut out[start..]);
+                $crate::impl_seq_wire_codec!(@write self, w; $($body)*);
+            }
+
+            pub fn decode(bytes: &[u8]) -> Result<Self, sift_host::SiftError> {
+                let mut r = $crate::le::WireReader::new_data(bytes, $size, stringify!($ty))?;
+                $crate::impl_seq_wire_codec!(@read r, []; $($body)*)
+            }
+        }
+    };
+    (@write $self:ident, $w:ident;) => {};
+    (@write $self:ident, $w:ident; pad($n:expr) $(, $($rest:tt)*)?) => {
+        $w.pad_zero($n);
+        $crate::impl_seq_wire_codec!(@write $self, $w; $($($rest)*)?);
+    };
+    (@write $self:ident, $w:ident; $field:ident $(, $($rest:tt)*)?) => {
+        let _ = $w.write(&$self.$field);
+        $crate::impl_seq_wire_codec!(@write $self, $w; $($($rest)*)?);
+    };
+    (@read $r:ident, [$($acc:ident,)*];) => {
+        Ok(Self { $($acc,)* })
+    };
+    (@read $r:ident, [$($acc:ident,)*]; pad($n:expr) $(, $($rest:tt)*)?) => {{
+        $r.skip($n);
+        $crate::impl_seq_wire_codec!(@read $r, [$($acc,)*]; $($($rest)*)?)
+    }};
+    (@read $r:ident, [$($acc:ident,)*]; $field:ident $(, $($rest:tt)*)?) => {{
+        let $field = $r.read()?;
+        $crate::impl_seq_wire_codec!(@read $r, [$($acc,)* $field,]; $($($rest)*)?)
+    }};
+    (tier $ty:ident, $size:expr, { $($field:ident),* $(,)? }) => {
+        impl $ty {
+            pub const WIRE_SIZE: usize = $size;
+
+            pub fn encode(&self, dst: &mut [u8]) {
+                let mut w = $crate::le::WireWriter::raw(dst);
+                $(let _ = w.write(&self.$field);)*
+            }
+
+            pub fn decode(src: &[u8]) -> crate::TierResult<Self> {
+                let mut r = $crate::le::WireReader::new(src, Self::WIRE_SIZE, stringify!($ty))?;
+                Ok(Self {
+                    $($field: r.read()?,)*
+                })
+            }
+        }
+    };
+    (tier_infallible $ty:ident, $size:expr, { $($field:ident),* $(,)? }) => {
+        impl $ty {
+            pub const WIRE_SIZE: usize = $size;
+
+            pub fn encode(&self, dst: &mut [u8]) {
+                let mut w = $crate::le::WireWriter::raw(dst);
+                $(let _ = w.write(&self.$field);)*
+            }
+
+            pub fn decode(src: &[u8]) -> Self {
+                let mut r = $crate::le::WireReader::raw(src);
+                Self {
+                    $($field: r.read().unwrap(),)*
                 }
-            )*
-        };
-    }
-
-    impl_scalar_wire_field! {
-        u16 => u16_at, put_u16_at;
-        i16 => i16_at, put_i16_at;
-        u32 => u32_at, put_u32_at;
-        i32 => i32_at, put_i32_at;
-        u64 => u64_at, put_u64_at;
-        i64 => i64_at, put_i64_at;
-        f32 => f32_at, put_f32_at;
-        f64 => f64_at, put_f64_at;
-    }
-
-    impl<const N: usize> WireField for [u8; N] {
-        #[inline]
-        fn read_wire(buf: &[u8], off: usize) -> Result<Self, sift_host::SiftError> {
-            let mut out = [0u8; N];
-            out.copy_from_slice(&buf[off..off + N]);
-            Ok(out)
-        }
-        #[inline]
-        fn write_wire(&self, dst: &mut [u8], off: usize) -> Result<(), sift_host::SiftError> {
-            dst[off..off + N].copy_from_slice(self);
-            Ok(())
-        }
-    }
-
-    impl<const N: usize> WireField for [u16; N] {
-        #[inline]
-        fn read_wire(buf: &[u8], off: usize) -> Result<Self, sift_host::SiftError> {
-            let mut out = [0u16; N];
-            for (i, slot) in out.iter_mut().enumerate() {
-                *slot = u16_at(buf, off + i * 2);
             }
-            Ok(out)
         }
-        #[inline]
-        fn write_wire(&self, dst: &mut [u8], off: usize) -> Result<(), sift_host::SiftError> {
-            for (i, &v) in self.iter().enumerate() {
-                put_u16_at(dst, off + i * 2, v);
-            }
-            Ok(())
-        }
-    }
-
-    impl<T: WireCodec + Copy + Default, const N: usize> WireField for [T; N] {
-        #[inline]
-        fn read_wire(buf: &[u8], off: usize) -> Result<Self, sift_host::SiftError> {
-            let mut out = [T::default(); N];
-            for (i, slot) in out.iter_mut().enumerate() {
-                *slot = T::decode_wire(&buf[off + i * T::WIRE_SIZE..])?;
-            }
-            Ok(out)
-        }
-        #[inline]
-        fn write_wire(&self, dst: &mut [u8], off: usize) -> Result<(), sift_host::SiftError> {
-            for (i, item) in self.iter().enumerate() {
-                item.encode_wire(&mut dst[off + i * T::WIRE_SIZE..])?;
-            }
-            Ok(())
-        }
-    }
-
-    #[inline]
-    pub(crate) fn check_decode_len(
-        bytes: &[u8],
-        need: usize,
-        msg: &str,
-        with_detail: bool,
-    ) -> Result<(), sift_host::SiftError> {
-        if bytes.len() < need {
-            return Err(sift_host::SiftError::new(
-                sift_host::SiftErrorKind::CorruptIndex {
-                    msg: msg.to_owned(),
-                    detail: if with_detail {
-                        format!("need {need} bytes, got {}", bytes.len())
-                    } else {
-                        String::new()
-                    },
-                },
-            ));
-        }
-        Ok(())
-    }
-
-    #[inline]
-    pub(crate) fn check_encode_len(
-        dst: &[u8],
-        need: usize,
-        msg: &str,
-    ) -> Result<(), sift_host::SiftError> {
-        if dst.len() < need {
-            return Err(sift_host::SiftError::new(
-                sift_host::SiftErrorKind::InvalidParam {
-                    msg: msg.to_owned(),
-                },
-            ));
-        }
-        Ok(())
-    }
-
-    pub(crate) fn encode_slice<T: WireCodec>(
-        items: &[T],
-        dst: &mut [u8],
-        at: &mut usize,
-    ) -> Result<(), sift_host::SiftError> {
-        for item in items {
-            item.encode_wire(&mut dst[*at..])?;
-            *at += T::WIRE_SIZE;
-        }
-        Ok(())
-    }
-
-    pub(crate) fn decode_vec<T: WireCodec>(
-        src: &[u8],
-        at: &mut usize,
-        count: usize,
-    ) -> Result<Vec<T>, sift_host::SiftError> {
-        let mut out = Vec::with_capacity(count);
-        for _ in 0..count {
-            out.push(T::decode_wire(&src[*at..])?);
-            *at += T::WIRE_SIZE;
-        }
-        Ok(out)
-    }
+    };
 }
 
 macro_rules! impl_wire_codec {

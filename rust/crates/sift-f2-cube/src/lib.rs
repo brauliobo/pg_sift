@@ -54,25 +54,7 @@ mod wire_cur;
 
 pub use sift_f2_wire::meas_mask::{SIFT_SCOPE_MEAS_CAP, SIFT_SCOPE_MEAS_WORDS, SiftMeasMask};
 
-pub(crate) mod le {
-    pub(crate) use sift_abi::bytes::{i32_at, i64_at, u16_at, u32_at, u64_at};
-
-    #[inline]
-    pub(crate) fn f64_at(buf: &[u8], off: usize) -> f64 {
-        f64::from_bits(u64_at(buf, off))
-    }
-
-    #[inline]
-    pub(crate) fn check_len<'a>(
-        bytes: &'a [u8],
-        min: usize,
-        what: &str,
-    ) -> Result<&'a [u8], sift_host::SiftError> {
-        bytes
-            .get(..min)
-            .ok_or_else(|| sift_host::SiftError::corrupt_data(format!("truncated {what}")))
-    }
-}
+pub(crate) use sift_f2_wire::le;
 
 pub(crate) mod lz4 {
     use sift_host::{Host, SiftError};

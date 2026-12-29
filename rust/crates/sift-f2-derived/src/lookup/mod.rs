@@ -89,7 +89,11 @@ pub const fn lookup_route_rdep_budget(budget: u64, n_leaf_payloads: usize) -> u6
         SIFT_LOOKUP_ROUTE_RDEP_FLOOR_CAP
     };
     let capped_need = if need < ceiling { need } else { ceiling };
-    let chosen = if base > capped_need { base } else { capped_need };
+    let chosen = if base > capped_need {
+        base
+    } else {
+        capped_need
+    };
     if chosen < SIFT_LOOKUP_ROUTE_RDEP_HARD_MAX {
         chosen
     } else {
@@ -255,7 +259,7 @@ impl LookupDepsHdr {
     pub const WIRE_SIZE: usize = 32;
 }
 
-crate::wire_io::impl_le_codec!(LookupDepsHdr, LookupDepsHdr::WIRE_SIZE, {
+sift_f2_wire::impl_seq_wire_codec!(LookupDepsHdr, LookupDepsHdr::WIRE_SIZE, {
     magic,
     version,
     flags,
@@ -290,7 +294,7 @@ impl LookupDepsSlot {
     pub const WIRE_SIZE: usize = 64;
 }
 
-crate::wire_io::impl_le_codec!(LookupDepsSlot, LookupDepsSlot::WIRE_SIZE, {
+sift_f2_wire::impl_seq_wire_codec!(LookupDepsSlot, LookupDepsSlot::WIRE_SIZE, {
     fk_min,
     fk_max,
     fk_bloom,

@@ -47,17 +47,7 @@ pub fn range_span(
 }
 
 fn count_hi_below(ranges: &[SiftRange], cand: &[u32], c: usize, lo: &SiftBound) -> usize {
-    let mut a = 0usize;
-    let mut b = c;
-    while a < b {
-        let mid = a + (b - a) / 2;
-        if ranges[cand[mid] as usize].hi.cmp_bytes(lo) < 0 {
-            a = mid + 1;
-        } else {
-            b = mid;
-        }
-    }
-    a
+    cand[..c].partition_point(|&idx| ranges[idx as usize].hi.cmp_bytes(lo) < 0)
 }
 
 /// Weighted interval scheduling: returns the maximum-weight subset of strictly apart

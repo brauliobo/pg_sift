@@ -659,18 +659,9 @@ pub fn stage_del_hash_probe(
 pub fn stage_find_split_perm(
     keys: &[[u8; SIFT_BOUND_BYTES]],
     perm: &[i32],
-    mut lo: usize,
-    mut hi: usize,
+    lo: usize,
+    hi: usize,
     bound: &[u8; SIFT_BOUND_BYTES],
 ) -> usize {
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let r = perm[mid] as usize;
-        if keys[r].as_slice() < bound.as_slice() {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+    lo + perm[lo..hi].partition_point(|&r| keys[r as usize].as_slice() < bound.as_slice())
 }

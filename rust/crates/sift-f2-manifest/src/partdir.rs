@@ -32,32 +32,15 @@ pub(crate) enum PartDirPage {
 
 /// Binary searches leaf entries for the last entry with `key_lo <= key` (`sift_mf_leaf_search`).
 pub fn leaf_search(entries: &[SiftPartitionEntry], key: &BoundBytes) -> usize {
-    let mut lo = 0usize;
-    let mut hi = entries.len();
-    while hi - lo > 1 {
-        let mid = lo + (hi - lo) / 2;
-        if bound_cmp(&entries[mid].key_lo, key) != Ordering::Greater {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+    entries
+        .partition_point(|e| bound_cmp(&e.key_lo, key) != Ordering::Greater)
+        .saturating_sub(1)
 }
 
 /// Binary searches interior keys for the last key with `key_lo <= key` (`sift_mf_int_search`).
 pub fn int_search(keys: &[SiftPartDirKey], key: &BoundBytes) -> usize {
-    let mut lo = 0usize;
-    let mut hi = keys.len();
-    while hi - lo > 1 {
-        let mid = lo + (hi - lo) / 2;
-        if bound_cmp(&keys[mid].key_lo, key) != Ordering::Greater {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+    keys.partition_point(|k| bound_cmp(&k.key_lo, key) != Ordering::Greater)
+        .saturating_sub(1)
 }
 
 /// Computes `SiftPartDirPageData.pack_count - 1` sum over a leaf's entries.

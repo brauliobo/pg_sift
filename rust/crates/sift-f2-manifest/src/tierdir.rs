@@ -595,17 +595,8 @@ pub const fn tier_grace_us(max_standby_streaming_delay_ms: i32) -> i64 {
 
 /// Binary searches interior `TierDir` keys for the last key with `min_gen <= pgen`.
 pub fn tier_int_route(keys: &[SiftTierDirKey], pgen: u64) -> usize {
-    let mut lo = 0usize;
-    let mut hi = keys.len();
-    while hi - lo > 1 {
-        let mid = lo + (hi - lo) / 2;
-        if keys[mid].min_gen <= pgen {
-            lo = mid;
-        } else {
-            hi = mid;
-        }
-    }
-    lo
+    keys.partition_point(|k| k.min_gen <= pgen)
+        .saturating_sub(1)
 }
 
 /// Merges sorted `(part_gen, is_drop, tref)` operations into a leaf's sorted refs,

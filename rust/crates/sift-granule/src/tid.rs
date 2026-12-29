@@ -172,9 +172,10 @@ fn put_seq_delta<H: Host>(
 ) -> Result<(), SiftError> {
     let mut v = Vec::with_capacity(blk.len());
     v.push(i64::from(blk[0]));
-    for i in 1..blk.len() {
-        v.push(zigzag(i64::from(blk[i]) - i64::from(blk[i - 1])) as i64);
-    }
+    v.extend(
+        blk.windows(2)
+            .map(|w| zigzag(i64::from(w[1]) - i64::from(w[0])) as i64),
+    );
     cc_blob_put_ints(out, &v, opt, host)
 }
 
@@ -210,22 +211,22 @@ fn put_pfor_mini(out: &mut Vec<u8>, blk: &[u32]) -> u32 {
     let mut patches = Vec::new();
     let mut npatches = 0u32;
 
-    for m in 0..nmb {
+    for (m, chunk) in blk.chunks(TID_MINI).enumerate() {
         let from = m * TID_MINI;
-        let cnt = TID_MINI.min(n - from);
-        let lo = blk[from..from + cnt].iter().copied().min().unwrap_or(0);
+        let cnt = chunk.len();
+        let lo = chunk.iter().copied().min().unwrap_or(0);
         let mut v = [0u32; TID_MINI];
-        for i in 0..cnt {
-            v[i] = blk[from + i] - lo;
+        for (dst, &val) in v.iter_mut().zip(chunk) {
+            *dst = val - lo;
         }
         let w = frame_width(&v, cnt);
         bases.push(lo);
         widths.push(w);
-        for i in 0..cnt {
-            if bits_for(u64::from(v[i])) > u32::from(w) {
+        for (i, (slot, &val)) in v[..cnt].iter_mut().zip(chunk).enumerate() {
+            if bits_for(u64::from(*slot)) > u32::from(w) {
                 put_u16_le(&mut patches, (from + i) as u16);
-                put_u32_le(&mut patches, blk[from + i]);
-                v[i] = 0;
+                put_u32_le(&mut patches, val);
+                *slot = 0;
                 npatches += 1;
             }
         }

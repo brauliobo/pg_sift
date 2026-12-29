@@ -45,42 +45,19 @@ pub struct SiftScopeListCubeGroup {
     pub val_is_float: [u8; SIFT_SLC_MAX_VAL],
 }
 
+sift_f2_wire::impl_seq_wire_codec!(vec_encode SiftScopeListCubeGroup, SLC_GROUP_SIZE, {
+    parent_leaf,
+    nstr,
+    nval,
+    complete,
+    pad(3),
+    str_leaf,
+    val_leaf,
+    val_is_float,
+    pad(2),
+});
+
 impl SiftScopeListCubeGroup {
-    pub fn encode(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.parent_leaf.to_le_bytes());
-        out.push(self.nstr);
-        out.push(self.nval);
-        out.push(self.complete);
-        out.extend_from_slice(&[0u8; 3]);
-        for s in self.str_leaf {
-            out.extend_from_slice(&s.to_le_bytes());
-        }
-        for v in self.val_leaf {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        out.extend_from_slice(&self.val_is_float);
-        out.extend_from_slice(&[0u8; 2]);
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        if bytes.len() < SLC_GROUP_SIZE {
-            return Err(SiftError::corrupt_data("truncated SiftScopeListCubeGroup"));
-        }
-        Ok(Self {
-            parent_leaf: le::u16_at(bytes, 0),
-            nstr: bytes[2],
-            nval: bytes[3],
-            complete: bytes[4],
-            str_leaf: [
-                le::u16_at(bytes, 8),
-                le::u16_at(bytes, 10),
-                le::u16_at(bytes, 12),
-            ],
-            val_leaf: [le::u16_at(bytes, 14), le::u16_at(bytes, 16)],
-            val_is_float: [bytes[18], bytes[19]],
-        })
-    }
-
     #[inline]
     pub(crate) fn schema_matches(&self, other: &Self) -> bool {
         self.parent_leaf == other.parent_leaf
@@ -106,41 +83,20 @@ pub struct SiftScopeListCubeHdr {
     pub payload_off: u64,
 }
 
-impl SiftScopeListCubeHdr {
-    pub fn encode(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.magic.to_le_bytes());
-        out.extend_from_slice(&self.version.to_le_bytes());
-        out.extend_from_slice(&self.ngroups.to_le_bytes());
-        out.extend_from_slice(&self.nkeys.to_le_bytes());
-        out.extend_from_slice(&self.nstrings.to_le_bytes());
-        out.extend_from_slice(&self.flags.to_le_bytes());
-        out.extend_from_slice(&0u32.to_le_bytes());
-        out.extend_from_slice(&self.groups_off.to_le_bytes());
-        out.extend_from_slice(&self.dict_off.to_le_bytes());
-        out.extend_from_slice(&self.dict_bytes.to_le_bytes());
-        out.extend_from_slice(&self.key_dir_off.to_le_bytes());
-        out.extend_from_slice(&self.payload_off.to_le_bytes());
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        if bytes.len() < SLC_HDR_SIZE {
-            return Err(SiftError::corrupt_data("truncated SiftScopeListCubeHdr"));
-        }
-        Ok(Self {
-            magic: le::u32_at(bytes, 0),
-            version: le::u16_at(bytes, 4),
-            ngroups: le::u16_at(bytes, 6),
-            nkeys: le::u32_at(bytes, 8),
-            nstrings: le::u32_at(bytes, 12),
-            flags: le::u32_at(bytes, 16),
-            groups_off: le::u64_at(bytes, 24),
-            dict_off: le::u64_at(bytes, 32),
-            dict_bytes: le::u64_at(bytes, 40),
-            key_dir_off: le::u64_at(bytes, 48),
-            payload_off: le::u64_at(bytes, 56),
-        })
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(vec_encode SiftScopeListCubeHdr, SLC_HDR_SIZE, {
+    magic,
+    version,
+    ngroups,
+    nkeys,
+    nstrings,
+    flags,
+    pad(4),
+    groups_off,
+    dict_off,
+    dict_bytes,
+    key_dir_off,
+    payload_off,
+});
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct SiftScopeListCubeKeyEntry {
@@ -152,28 +108,14 @@ pub struct SiftScopeListCubeKeyEntry {
     pub flags: u32,
 }
 
-impl SiftScopeListCubeKeyEntry {
-    pub fn encode(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.scope_key.to_le_bytes());
-        out.extend_from_slice(&self.off.to_le_bytes());
-        out.extend_from_slice(&self.comp_len.to_le_bytes());
-        out.extend_from_slice(&self.raw_len.to_le_bytes());
-        out.extend_from_slice(&self.ncells.to_le_bytes());
-        out.extend_from_slice(&self.flags.to_le_bytes());
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        let b = le::check_len(bytes, SLC_KEY_ENTRY_SIZE, "SiftScopeListCubeKeyEntry")?;
-        Ok(Self {
-            scope_key: le::i64_at(b, 0),
-            off: le::u64_at(b, 8),
-            comp_len: le::u32_at(b, 16),
-            raw_len: le::u32_at(b, 20),
-            ncells: le::u32_at(b, 24),
-            flags: le::u32_at(b, 28),
-        })
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(vec_encode SiftScopeListCubeKeyEntry, SLC_KEY_ENTRY_SIZE, {
+    scope_key,
+    off,
+    comp_len,
+    raw_len,
+    ncells,
+    flags,
+});
 
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct SiftScopeListCubeCell {
@@ -187,50 +129,18 @@ pub struct SiftScopeListCubeCell {
     pub val_max: [f64; SIFT_SLC_MAX_VAL],
 }
 
-impl SiftScopeListCubeCell {
-    pub fn encode(&self, out: &mut Vec<u8>) {
-        out.push(self.group_idx);
-        out.extend_from_slice(&[0u8; 3]);
-        out.extend_from_slice(&self.month.to_le_bytes());
-        for s in self.str_id {
-            out.extend_from_slice(&s.to_le_bytes());
-        }
-        out.extend_from_slice(&[0u8; 4]); // 8-byte alignment padding before elem_count
-        out.extend_from_slice(&self.elem_count.to_le_bytes());
-        for c in self.val_count {
-            out.extend_from_slice(&c.to_le_bytes());
-        }
-        for v in self.val_sum {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        for v in self.val_min {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-        for v in self.val_max {
-            out.extend_from_slice(&v.to_le_bytes());
-        }
-    }
-
-    pub fn decode(bytes: &[u8]) -> Result<Self, SiftError> {
-        if bytes.len() < SLC_CELL_SIZE {
-            return Err(SiftError::corrupt_data("truncated SiftScopeListCubeCell"));
-        }
-        Ok(Self {
-            group_idx: bytes[0],
-            month: le::i32_at(bytes, 4),
-            str_id: [
-                le::i32_at(bytes, 8),
-                le::i32_at(bytes, 12),
-                le::i32_at(bytes, 16),
-            ],
-            elem_count: le::u64_at(bytes, 24),
-            val_count: [le::u64_at(bytes, 32), le::u64_at(bytes, 40)],
-            val_sum: [le::f64_at(bytes, 48), le::f64_at(bytes, 56)],
-            val_min: [le::f64_at(bytes, 64), le::f64_at(bytes, 72)],
-            val_max: [le::f64_at(bytes, 80), le::f64_at(bytes, 88)],
-        })
-    }
-}
+sift_f2_wire::impl_seq_wire_codec!(vec_encode SiftScopeListCubeCell, SLC_CELL_SIZE, {
+    group_idx,
+    pad(3),
+    month,
+    str_id,
+    pad(4),
+    elem_count,
+    val_count,
+    val_sum,
+    val_min,
+    val_max,
+});
 
 // ---------------------------------------------------------------------------
 // Builder (`sift_slc_builder_*`)
@@ -487,7 +397,12 @@ impl ListCubeBuilder {
             }
             let entry = self.cells.entry(key).or_default();
             entry.elem_count += 1;
-            for (v, val_opt) in vals.iter().copied().enumerate().take(nval.min(SIFT_SLC_MAX_VAL)) {
+            for (v, val_opt) in vals
+                .iter()
+                .copied()
+                .enumerate()
+                .take(nval.min(SIFT_SLC_MAX_VAL))
+            {
                 let Some(val) = val_opt else {
                     self.pf.note_val_null(group_idx, v);
                     continue;
@@ -501,9 +416,9 @@ impl ListCubeBuilder {
             sids.push(str_id);
         }
         if self.day_bucketed
-            && !self
-                .pf
-                .add_fact(group_idx, nstr, nval, scope_key, member_id, day, &sids, elem_vals)
+            && !self.pf.add_fact(
+                group_idx, nstr, nval, scope_key, member_id, day, &sids, elem_vals,
+            )
         {
             self.groups[g_idx].complete = 0;
         }
@@ -956,9 +871,7 @@ pub fn merge_list_cubes(
                 builder.merge_cell(cell.group_idx, ke.scope_key, time_b, mapped, cell);
             }
         }
-        if all_pf
-            && let Some(ref pf) = r.pf
-        {
+        if all_pf && let Some(ref pf) = r.pf {
             for ki in 0..pf.nkeys {
                 let ke = pf.key_entry(ki)?;
                 let Some(pk) = pf.read_key(ke.scope_key, host)? else {

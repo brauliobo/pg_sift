@@ -452,28 +452,11 @@ fn int_holds(q: &SkipQuery<'_>, v: i64) -> bool {
 
 /// Binary-searches `nd` little-endian `u64` hashes stored contiguously in `sorted`.
 pub fn hash_in_sorted_bytes(sorted: &[u8], nd: usize, target: u64) -> bool {
-    let mut lo = 0usize;
-    let mut hi = nd;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let off = mid * 8;
-        let v = u64::from_le_bytes([
-            sorted[off],
-            sorted[off + 1],
-            sorted[off + 2],
-            sorted[off + 3],
-            sorted[off + 4],
-            sorted[off + 5],
-            sorted[off + 6],
-            sorted[off + 7],
-        ]);
-        match v.cmp(&target) {
-            std::cmp::Ordering::Equal => return true,
-            std::cmp::Ordering::Less => lo = mid + 1,
-            std::cmp::Ordering::Greater => hi = mid,
-        }
-    }
-    false
+    sorted[..nd * 8]
+        .as_chunks::<8>()
+        .0
+        .binary_search_by_key(&target, |&c| u64::from_le_bytes(c))
+        .is_ok()
 }
 
 fn verdict_of(any: bool, all: bool, no_nulls: bool) -> SkipVerdict {

@@ -230,15 +230,21 @@ impl LeafStorage {
         )
     }
 
-    fn read_meta(&self, idx: usize) -> (u8, Option<Box<[u8]>>) {
-        let (tags, xpay) = match self {
+    #[inline]
+    fn meta(&self) -> (&Option<Vec<u8>>, &Option<Vec<Option<Box<[u8]>>>>) {
+        match self {
             Self::Int { tags, xpay, .. }
             | Self::Float { tags, xpay, .. }
             | Self::Bytes { tags, xpay, .. } => (tags, xpay),
-        };
-        let tag = tags.as_ref().map_or(0, |t| t[idx]);
-        let xp = xpay.as_ref().and_then(|x| x[idx].clone());
-        (tag, xp)
+        }
+    }
+
+    fn read_meta(&self, idx: usize) -> (u8, Option<Box<[u8]>>) {
+        let (tags, xpay) = self.meta();
+        (
+            tags.as_ref().map_or(0, |t| t[idx]),
+            xpay.as_ref().and_then(|x| x[idx].clone()),
+        )
     }
 
     /// Reads slot `idx` as a [`TypedCell`].
@@ -251,27 +257,35 @@ impl LeafStorage {
         }
         let (tag, xpay) = self.read_meta(idx);
         Ok(match self {
-            Self::Int { vals, nulls, .. } if nulls[idx] => TypedCell::Null { tag, xpay },
-            Self::Int { vals, .. } => TypedCell::Int {
+            Self::Int { vals, nulls, .. } if !nulls[idx] => TypedCell::Int {
                 val: vals[idx],
                 tag,
                 xpay,
             },
-            Self::Float { nulls, .. } if nulls[idx] => TypedCell::Null { tag, xpay },
-            Self::Float { vals, .. } => TypedCell::Float {
+            Self::Float { vals, nulls, .. } if !nulls[idx] => TypedCell::Float {
                 val: vals[idx],
                 tag,
                 xpay,
             },
             Self::Bytes { vals, .. } => match &vals[idx] {
-                None => TypedCell::Null { tag, xpay },
                 Some(b) => TypedCell::Bytes {
                     val: b.clone(),
                     tag,
                     xpay,
                 },
+                None => TypedCell::Null { tag, xpay },
             },
+            _ => TypedCell::Null { tag, xpay },
         })
+    }
+
+    #[inline]
+    fn meta_mut(&mut self) -> (&mut Option<Vec<u8>>, &mut Option<Vec<Option<Box<[u8]>>>>) {
+        match self {
+            Self::Int { tags, xpay, .. }
+            | Self::Float { tags, xpay, .. }
+            | Self::Bytes { tags, xpay, .. } => (tags, xpay),
+        }
     }
 
     /// Safely writes `cell` into `idx`, lazily allocating `tags`/`xpay` synchronized
@@ -293,30 +307,14 @@ impl LeafStorage {
         let tag = cell.tag();
         let new_xpay = cell.xpay().map(|b| b.to_vec().into_boxed_slice());
 
-        let (tags, xpay) = match self {
-            Self::Int {
-                vals,
-                nulls,
-                tags,
-                xpay,
-            } => {
-                set_nullable(vals, nulls, idx, cell.into_int(), 0);
-                (tags, xpay)
+        match self {
+            Self::Int { vals, nulls, .. } => set_nullable(vals, nulls, idx, cell.into_int(), 0),
+            Self::Float { vals, nulls, .. } => {
+                set_nullable(vals, nulls, idx, cell.into_float(), 0.0)
             }
-            Self::Float {
-                vals,
-                nulls,
-                tags,
-                xpay,
-            } => {
-                set_nullable(vals, nulls, idx, cell.into_float(), 0.0);
-                (tags, xpay)
-            }
-            Self::Bytes { vals, tags, xpay } => {
-                vals[idx] = cell.into_bytes();
-                (tags, xpay)
-            }
-        };
+            Self::Bytes { vals, .. } => vals[idx] = cell.into_bytes(),
+        }
+        let (tags, xpay) = self.meta_mut();
         write_meta(len, idx, tag, new_xpay, tags, xpay);
         Ok(())
     }
@@ -326,59 +324,32 @@ impl LeafStorage {
     pub fn splice_nulls(&mut self, off: usize, old_cnt: usize, new_cnt: usize) {
         let range = off..off + old_cnt;
         match self {
-            Self::Int {
-                vals,
-                nulls,
-                tags,
-                xpay,
-            } => {
-                vals.splice(range.clone(), core::iter::repeat_n(0i64, new_cnt));
-                nulls.splice(range.clone(), core::iter::repeat_n(true, new_cnt));
-                splice_meta(range, new_cnt, tags, xpay);
+            Self::Int { vals, nulls, .. } => {
+                splice_nullable(vals, nulls, range.clone(), new_cnt, 0i64);
             }
-            Self::Float {
-                vals,
-                nulls,
-                tags,
-                xpay,
-            } => {
-                vals.splice(range.clone(), core::iter::repeat_n(0.0f64, new_cnt));
-                nulls.splice(range.clone(), core::iter::repeat_n(true, new_cnt));
-                splice_meta(range, new_cnt, tags, xpay);
+            Self::Float { vals, nulls, .. } => {
+                splice_nullable(vals, nulls, range.clone(), new_cnt, 0.0f64);
             }
-            Self::Bytes { vals, tags, xpay } => {
+            Self::Bytes { vals, .. } => {
                 vals.splice(range.clone(), core::iter::repeat_n(None, new_cnt));
-                splice_meta(range, new_cnt, tags, xpay);
             }
         }
+        let (tags, xpay) = self.meta_mut();
+        splice_meta(range, new_cnt, tags, xpay);
     }
 
     /// Asserts internal length invariants.
     pub fn assert_invariants(&self) {
         let len = self.len();
-        match self {
-            Self::Int {
-                nulls, tags, xpay, ..
-            }
-            | Self::Float {
-                nulls, tags, xpay, ..
-            } => {
-                assert_eq!(nulls.len(), len);
-                if let Some(t) = tags {
-                    assert_eq!(t.len(), len);
-                }
-                if let Some(x) = xpay {
-                    assert_eq!(x.len(), len);
-                }
-            }
-            Self::Bytes { tags, xpay, .. } => {
-                if let Some(t) = tags {
-                    assert_eq!(t.len(), len);
-                }
-                if let Some(x) = xpay {
-                    assert_eq!(x.len(), len);
-                }
-            }
+        if let Self::Int { nulls, .. } | Self::Float { nulls, .. } = self {
+            assert_eq!(nulls.len(), len);
+        }
+        let (tags, xpay) = self.meta();
+        if let Some(t) = tags {
+            assert_eq!(t.len(), len);
+        }
+        if let Some(x) = xpay {
+            assert_eq!(x.len(), len);
         }
     }
 }
@@ -387,6 +358,18 @@ impl LeafStorage {
 fn set_nullable<T: Copy>(vals: &mut [T], nulls: &mut [bool], idx: usize, val: Option<T>, zero: T) {
     nulls[idx] = val.is_none();
     vals[idx] = val.unwrap_or(zero);
+}
+
+#[inline]
+fn splice_nullable<T: Clone>(
+    vals: &mut Vec<T>,
+    nulls: &mut Vec<bool>,
+    range: core::ops::Range<usize>,
+    new_cnt: usize,
+    zero: T,
+) {
+    vals.splice(range.clone(), core::iter::repeat_n(zero, new_cnt));
+    nulls.splice(range, core::iter::repeat_n(true, new_cnt));
 }
 
 fn write_meta(

@@ -70,6 +70,13 @@ fn emit_forbit(out: &mut Vec<u8>, v: &[i64], base: i64, w: u32, sc: &mut EncScra
     emit_words(out, n, w, sc);
 }
 
+#[inline]
+fn emit_forbyte_w<const W: usize>(dst: &mut [u8], v: &[i64], base_u: u64) {
+    for (d, &val) in dst.chunks_exact_mut(W).zip(v.iter()) {
+        d.copy_from_slice(&(val as u64).wrapping_sub(base_u).to_le_bytes()[..W]);
+    }
+}
+
 pub(super) fn emit_forbyte(out: &mut Vec<u8>, v: &[i64], base: i64, b: u32) {
     let bw = b as usize;
     let n = v.len();
@@ -82,40 +89,14 @@ pub(super) fn emit_forbyte(out: &mut Vec<u8>, v: &[i64], base: i64, b: u32) {
     let dst = &mut out[start..start + n * bw];
     let base_u = base as u64;
     match bw {
-        1 => {
-            for (d, &val) in dst.iter_mut().zip(v.iter()) {
-                *d = (val as u64).wrapping_sub(base_u) as u8;
-            }
-        }
-        2 => {
-            for (d, &val) in dst.chunks_exact_mut(2).zip(v.iter()) {
-                let x = ((val as u64).wrapping_sub(base_u) as u16).to_le_bytes();
-                d[0] = x[0];
-                d[1] = x[1];
-            }
-        }
-        3 => {
-            for (d, &val) in dst.chunks_exact_mut(3).zip(v.iter()) {
-                let x = ((val as u64).wrapping_sub(base_u) as u32).to_le_bytes();
-                d[0] = x[0];
-                d[1] = x[1];
-                d[2] = x[2];
-            }
-        }
-        4 => {
-            for (d, &val) in dst.chunks_exact_mut(4).zip(v.iter()) {
-                d.copy_from_slice(&((val as u64).wrapping_sub(base_u) as u32).to_le_bytes());
-            }
-        }
-        8 => {
-            for (d, &val) in dst.chunks_exact_mut(8).zip(v.iter()) {
-                d.copy_from_slice(&(val as u64).wrapping_sub(base_u).to_le_bytes());
-            }
-        }
+        1 => emit_forbyte_w::<1>(dst, v, base_u),
+        2 => emit_forbyte_w::<2>(dst, v, base_u),
+        3 => emit_forbyte_w::<3>(dst, v, base_u),
+        4 => emit_forbyte_w::<4>(dst, v, base_u),
+        8 => emit_forbyte_w::<8>(dst, v, base_u),
         _ => {
             for (d, &val) in dst.chunks_exact_mut(bw).zip(v.iter()) {
-                let x = (val as u64).wrapping_sub(base_u).to_le_bytes();
-                d.copy_from_slice(&x[..bw]);
+                d.copy_from_slice(&(val as u64).wrapping_sub(base_u).to_le_bytes()[..bw]);
             }
         }
     }
@@ -132,10 +113,8 @@ fn emit_delta(out: &mut Vec<u8>, v: &[i64], st: &CcStats, w: u32, sc: &mut EncSc
     put_head(out, CcTag::Delta, w as u8, 0);
     put_i64_le(out, v[0]);
     put_i64_le(out, st.dmin);
-    let mut i = 1024usize;
-    while i < v.len() {
+    for i in (1024..v.len()).step_by(1024) {
         put_i64_le(out, v[i]);
-        i += 1024;
     }
     emit_words(out, n, w, sc);
 }
@@ -186,23 +165,14 @@ fn alp_build<H: Host>(
         CC_ALP_EMAX_F4
     };
     let step = if n > 64 { n / 64 } else { 1 };
-    let mut nsample = 0u32;
-    let mut i = 0;
-    while i < n {
-        nsample += 1;
-        i += step;
-    }
+    let nsample = (0..n).step_by(step).count() as u32;
     let mut best_ok = 0u32;
     let mut best_e = 0usize;
     for e in 0..=emax {
-        let mut cnt = 0u32;
-        let mut idx = 0;
-        while idx < n {
-            if alp_digit(kind, keys[idx], e).is_some() {
-                cnt += 1;
-            }
-            idx += step;
-        }
+        let cnt = (0..n)
+            .step_by(step)
+            .filter(|&idx| alp_digit(kind, keys[idx], e).is_some())
+            .count() as u32;
         if cnt > best_ok {
             best_ok = cnt;
             best_e = e;

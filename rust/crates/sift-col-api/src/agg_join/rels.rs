@@ -94,7 +94,7 @@ pub fn test_try_fact_calls(reset: bool) -> i64 {
 fn ensure_root<H: JoinHost>(h: &H, root: u64) -> Result<(), H::Error> {
     let need_reset = PLAN_RELS.with(|cell| cell.borrow().root != root);
     if need_reset {
-        let _ = h.ext(RELS_EXT_REGISTER_RESET, root, 0, 0, &[], &[], &mut [])?;
+        let _ = h.ext0(RELS_EXT_REGISTER_RESET, root, 0, 0)?;
         PLAN_RELS.with(|cell| cell.borrow_mut().reset_for(root));
     }
     Ok(())
@@ -113,8 +113,8 @@ pub(crate) fn search_quals_raise<H: JoinHost>(h: &H, root: u64) -> Result<bool, 
     if let Some(v) = cached {
         return Ok(v);
     }
-    let all_bms = h.pg(AggJoinOp::RootInfo as u32, root, 0, 0)?[0];
-    let raises = h.pg(AggJoinOp::DimQualsRaise as u32, root, all_bms, 0)?[0] != 0;
+    let all_bms = h.pg_op(AggJoinOp::RootInfo, root, 0, 0)?[0];
+    let raises = h.pg_op(AggJoinOp::DimQualsRaise, root, all_bms, 0)?[0] != 0;
     PLAN_RELS.with(|cell| {
         let mut st = cell.borrow_mut();
         if st.root == root {
@@ -158,15 +158,7 @@ pub fn path_raises_store<H: JoinHost>(
 }
 
 fn decide_rel<H: JoinHost>(h: &H, root: u64, rel_ptr: u64) -> Result<(), H::Error> {
-    let info = h.ext(
-        RELS_EXT_DECIDE_REL_INFO,
-        root,
-        rel_ptr,
-        0,
-        &[],
-        &[],
-        &mut [],
-    )?;
+    let info = h.ext0(RELS_EXT_DECIDE_REL_INFO, root, rel_ptr, 0)?;
     let relid = (info[0] & 0xffff_ffff) as u32;
     let mut owner = ((info[0] >> 32) & 1) != 0;
     let sifted = ((info[0] >> 33) & 1) != 0;
@@ -174,15 +166,7 @@ fn decide_rel<H: JoinHost>(h: &H, root: u64, rel_ptr: u64) -> Result<(), H::Erro
     if !owner && live_parts_bms != 0 {
         let parts = h.bms_read(live_parts_bms)?;
         for part in parts.members() {
-            let child = h.ext(
-                RELS_EXT_DECIDE_REL_INFO,
-                root,
-                rel_ptr,
-                (part + 1) as i32,
-                &[],
-                &[],
-                &mut [],
-            )?;
+            let child = h.ext0(RELS_EXT_DECIDE_REL_INFO, root, rel_ptr, (part + 1) as i32)?;
             let child_ptr = child[0];
             let child_relid = child[1] as u32;
             let already = PLAN_RELS.with(|c| c.borrow().decided.contains(child_relid));
@@ -214,12 +198,12 @@ fn is_decidable<H: JoinHost>(h: &H, rel_ptr: u64) -> Result<bool, H::Error> {
     if rel_ptr == 0 {
         return Ok(false);
     }
-    let reloptkind = (h.pg(AggJoinOp::RelInfo as u32, rel_ptr, 0, 0)?[0] & 0xff) as u32;
+    let reloptkind = (h.pg_op(AggJoinOp::RelInfo, rel_ptr, 0, 0)?[0] & 0xff) as u32;
     Ok(reloptkind == RELOPT_KIND_BASEREL || reloptkind == RELOPT_KIND_OTHER_MEMBER_REL)
 }
 
 pub fn rels_have_index<H: JoinHost>(h: &H, root: u64, relids_bms: u64) -> Result<bool, H::Error> {
-    let ready = h.ext(RELS_EXT_DB_STORE_READY, 0, 0, 0, &[], &[], &mut [])?;
+    let ready = h.ext0(RELS_EXT_DB_STORE_READY, 0, 0, 0)?;
     if ready[0] == 0 || ready[1] == 0 {
         return Ok(false);
     }
@@ -236,7 +220,7 @@ pub fn rels_have_index<H: JoinHost>(h: &H, root: u64, relids_bms: u64) -> Result
     for id in relids.members() {
         let already = PLAN_RELS.with(|c| c.borrow().decided.contains(id));
         if !already {
-            let r = h.pg(AggJoinOp::RootRel as u32, root, 0, id as i32)?[0];
+            let r = h.root_rel(root, id as i32)?;
             if is_decidable(h, r)? {
                 decide_rel(h, root, r)?;
             }
@@ -246,16 +230,16 @@ pub fn rels_have_index<H: JoinHost>(h: &H, root: u64, relids_bms: u64) -> Result
 }
 
 pub fn query_touches_sift<H: JoinHost>(h: &H, root: u64) -> Result<bool, H::Error> {
-    let ready = h.ext(RELS_EXT_DB_STORE_READY, 0, 0, 0, &[], &[], &mut [])?;
+    let ready = h.ext0(RELS_EXT_DB_STORE_READY, 0, 0, 0)?;
     if ready[0] == 0 {
         return Ok(false);
     }
     ensure_root(h, root)?;
-    let arr_size = h.pg(AggJoinOp::RootInfo as u32, root, 0, 0)?[1] as i32;
+    let arr_size = h.pg_op(AggJoinOp::RootInfo, root, 0, 0)?[1] as i32;
     for i in 1..arr_size {
         let already = PLAN_RELS.with(|c| c.borrow().decided.contains(i as u32));
         if !already {
-            let r = h.pg(AggJoinOp::RootRel as u32, root, 0, i)?[0];
+            let r = h.root_rel(root, i)?;
             if is_decidable(h, r)? {
                 decide_rel(h, root, r)?;
             }
@@ -271,11 +255,11 @@ pub fn child_resno<H: JoinHost>(
     varattno: i32,
 ) -> Result<i32, H::Error> {
     for te in h.list_ptrs(tlist)? {
-        let info = h.ext(RELS_EXT_TLIST_EXPR, te, 0, 0, &[], &[], &mut [])?;
+        let info = h.ext0(RELS_EXT_TLIST_EXPR, te, 0, 0)?;
         let expr = info[0];
         let resno = info[1] as i32;
         if h.node_tag(expr)? == NTAG_VAR {
-            let vi = h.pg(AggJoinOp::VarInfo as u32, expr, 0, 0)?;
+            let vi = h.pg_op(AggJoinOp::VarInfo, expr, 0, 0)?;
             if (vi[0] & 0xffff_ffff) as u32 == varno && (vi[0] >> 32) as i32 == varattno {
                 return Ok(resno);
             }
@@ -292,7 +276,7 @@ pub fn target_has<H: JoinHost>(
 ) -> Result<bool, H::Error> {
     for e in h.list_ptrs(target_exprs)? {
         if h.node_tag(e)? == NTAG_VAR {
-            let vi = h.pg(AggJoinOp::VarInfo as u32, e, 0, 0)?;
+            let vi = h.pg_op(AggJoinOp::VarInfo, e, 0, 0)?;
             if (vi[0] & 0xffff_ffff) as u32 == varno && (vi[0] >> 32) as i32 == varattno {
                 return Ok(true);
             }
@@ -367,16 +351,7 @@ pub fn relids_have_volatile_rte<H: JoinHost>(
     relids_bms: u64,
 ) -> Result<bool, H::Error> {
     relids_have_volatile_cached(h, root, relids_bms, false, |host, rti| {
-        Ok(host.ext(
-            RELS_EXT_VOL_RTE_CHECK,
-            root,
-            0,
-            rti as i32,
-            &[],
-            &[],
-            &mut [],
-        )?[0]
-            != 0)
+        Ok(host.ext0(RELS_EXT_VOL_RTE_CHECK, root, 0, rti as i32)?[0] != 0)
     })
 }
 
@@ -386,12 +361,12 @@ pub fn relids_have_volatile_quals<H: JoinHost>(
     relids_bms: u64,
 ) -> Result<bool, H::Error> {
     relids_have_volatile_cached(h, root, relids_bms, true, |host, rti| {
-        let r = host.pg(AggJoinOp::RootRel as u32, root, 0, rti as i32)?[0];
+        let r = host.root_rel(root, rti as i32)?;
         if r == 0 {
             return Ok(false);
         }
-        let bri = host.pg(AggJoinOp::RelInfo as u32, r, 0, 0)?[2];
-        Ok(bri != 0 && host.pg(AggJoinOp::ContainVolatile as u32, bri, 0, 0)?[0] != 0)
+        let bri = host.pg_op(AggJoinOp::RelInfo, r, 0, 0)?[2];
+        Ok(bri != 0 && host.contain_volatile(bri)?)
     })
 }
 
@@ -407,7 +382,7 @@ fn expr_vars_in_targets<H: JoinHost>(
     }
     match h.node_tag(n)? {
         NTAG_VAR => {
-            let vi = h.pg(AggJoinOp::VarInfo as u32, n, 0, 0)?;
+            let vi = h.pg_op(AggJoinOp::VarInfo, n, 0, 0)?;
             let varno = (vi[0] & 0xffff_ffff) as u32;
             let varattno = (vi[0] >> 32) as i32;
             let level = (vi[1] >> 32) as u32;
@@ -421,12 +396,12 @@ fn expr_vars_in_targets<H: JoinHost>(
         }
         NTAG_SUBLINK | NTAG_SUBPLAN | NTAG_PHV => Ok(false),
         NTAG_PARAM => {
-            let pk = h.pg(AggJoinOp::ParamInfo as u32, n, 0, 0)?[0] as u32;
+            let pk = h.pg_op(AggJoinOp::ParamInfo, n, 0, 0)?[0] as u32;
             // PARAM_EXEC == 1
             Ok(pk != 1)
         }
         _ => {
-            let children_list = h.pg(AggJoinOp::WalkExprChildren as u32, n, 0, 0)?[0];
+            let children_list = h.pg_op(AggJoinOp::WalkExprChildren, n, 0, 0)?[0];
             for ch in h.list_ptrs(children_list)? {
                 if !expr_vars_in_targets(h, ch, ot_exprs, it_exprs, allow_inner)? {
                     return Ok(false);
@@ -447,7 +422,7 @@ pub(crate) fn join_expr_in_targets<H: JoinHost>(
     if n == 0 {
         return Ok(true);
     }
-    if h.pg(AggJoinOp::ContainVolatile as u32, n, 0, 0)?[0] != 0 {
+    if h.contain_volatile(n)? {
         return Ok(false);
     }
     expr_vars_in_targets(h, n, ot_exprs, it_exprs, allow_inner)
@@ -456,19 +431,18 @@ pub(crate) fn join_expr_in_targets<H: JoinHost>(
 pub fn batch_path_rows<H: JoinHost>(h: &H, path: u64) -> Result<f64, H::Error> {
     let pi = h.path_info(path)?;
     if pi.tag == PTAG_CUSTOM {
-        let info = h.ext(RELS_EXT_BATCH_PATH_INFO, path, 0, 0, &[], &[], &mut [])?;
+        let info = h.ext0(RELS_EXT_BATCH_PATH_INFO, path, 0, 0)?;
         return Ok(f64::from_bits(info[0]));
     }
     if pi.tag == PTAG_SUBQUERY {
-        let info = h.ext(RELS_EXT_BATCH_PATH_INFO, path, 1, 0, &[], &[], &mut [])?;
+        let info = h.ext0(RELS_EXT_BATCH_PATH_INFO, path, 1, 0)?;
         if info[0] == 0 {
             return Ok(0.0);
         }
         let sub = info[1];
         let path_rows = f64::from_bits(info[2]);
         let exprs = h.list_ptrs(info[3])?;
-        let sub_exprs_n =
-            h.ext(RELS_EXT_BATCH_PATH_INFO, sub, 2, 0, &[], &[], &mut [])?[0] as usize;
+        let sub_exprs_n = h.ext0(RELS_EXT_BATCH_PATH_INFO, sub, 2, 0)?[0] as usize;
         if exprs.len() != sub_exprs_n {
             return Ok(0.0);
         }
@@ -476,7 +450,7 @@ pub fn batch_path_rows<H: JoinHost>(h: &H, path: u64) -> Result<f64, H::Error> {
             if h.node_tag(e)? != NTAG_VAR {
                 return Ok(0.0);
             }
-            let attno = (h.pg(AggJoinOp::VarInfo as u32, e, 0, 0)?[0] >> 32) as i32;
+            let attno = h.var_info(e)?.attno;
             if attno != (i as i32) + 1 {
                 return Ok(0.0);
             }
@@ -484,10 +458,9 @@ pub fn batch_path_rows<H: JoinHost>(h: &H, path: u64) -> Result<f64, H::Error> {
         return Ok(path_rows.min(batch_path_rows(h, sub)?));
     }
     if pi.tag == PTAG_APPEND && !pi.parallel_aware {
-        let path_rows =
-            f64::from_bits(h.ext(RELS_EXT_BATCH_PATH_INFO, path, 3, 0, &[], &[], &mut [])?[0]);
+        let path_rows = f64::from_bits(h.ext0(RELS_EXT_BATCH_PATH_INFO, path, 3, 0)?[0]);
         let mut rows = 0.0f64;
-        for sub in h.list_ptrs(h.pg(AggJoinOp::PathChildren as u32, path, 0, 0)?[0])? {
+        for sub in h.list_ptrs(h.path_children(path)?[0])? {
             rows += batch_path_rows(h, sub)?;
         }
         return Ok(rows.min(path_rows));
@@ -501,7 +474,7 @@ pub fn collect_lateral<H: JoinHost>(
     base_bms: u64,
     topk: bool,
 ) -> Result<(u64, u64), H::Error> {
-    let has_lat = h.pg(AggJoinOp::RootInfo as u32, root, 1, 0)?[0] != 0;
+    let has_lat = h.pg_op(AggJoinOp::RootInfo, root, 1, 0)?[0] != 0;
     if !has_lat {
         return Ok((0, 0));
     }
@@ -509,11 +482,11 @@ pub fn collect_lateral<H: JoinHost>(
     let mut lat_fns = RelSet::empty();
     let mut lat_non_subq = RelSet::empty();
     for r in base.members() {
-        let rel = h.pg(AggJoinOp::RootRel as u32, root, 0, r as i32)?[0];
+        let rel = h.root_rel(root, r as i32)?;
         if rel == 0 {
             continue;
         }
-        let info = h.pg(AggJoinOp::RelInfo as u32, rel, 2, 0)?;
+        let info = h.pg_op(AggJoinOp::RelInfo, rel, 2, 0)?;
         let lat_bms = info[0];
         if lat_bms == 0 {
             continue;
@@ -544,11 +517,11 @@ pub fn fact_needs_elem<H: JoinHost>(
         if e == fact_relid {
             continue;
         }
-        let erel = h.pg(AggJoinOp::RootRel as u32, root, 0, e as i32)?[0];
+        let erel = h.root_rel(root, e as i32)?;
         if erel == 0 {
             continue;
         }
-        let lat_bms = h.pg(AggJoinOp::RelInfo as u32, erel, 2, 0)?[0];
+        let lat_bms = h.pg_op(AggJoinOp::RelInfo, erel, 2, 0)?[0];
         if h.bms_read(lat_bms)?.contains(fact_relid) {
             return Ok(true);
         }

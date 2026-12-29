@@ -673,20 +673,18 @@ impl SlabMemoCache {
 
 /// Binary searches sorted chain `SlabAddress` entries for `blk` (`slab_owner` in `chain.c`).
 pub fn find_slab_owner_in_addrs(addrs: &[SlabAddress], blk: u32) -> Option<u32> {
-    let mut lo = 0usize;
-    let mut hi = addrs.len();
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let a = &addrs[mid];
-        if blk < a.start {
-            hi = mid;
-        } else if blk >= a.end {
-            lo = mid + 1;
-        } else {
-            return Some(a.owner);
-        }
-    }
-    None
+    let idx = addrs
+        .binary_search_by(|a| {
+            if blk < a.start {
+                core::cmp::Ordering::Greater
+            } else if blk >= a.end {
+                core::cmp::Ordering::Less
+            } else {
+                core::cmp::Ordering::Equal
+            }
+        })
+        .ok()?;
+    Some(addrs[idx].owner)
 }
 
 /// Stamps `retire_epoch = fence` on every live entry of a detached release page, validates

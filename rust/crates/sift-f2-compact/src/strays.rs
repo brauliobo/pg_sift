@@ -135,24 +135,21 @@ pub(crate) fn match_hosts_sweep<P: CompactPartView>(
             .then_with(|| parts[y.part_idx].key_hi().cmp(parts[x.part_idx].key_hi()))
             .then_with(|| y.is_host.cmp(&x.is_host))
     });
-    let mut start = 0usize;
-    while start < v.len() {
-        let mut end = start;
-        let ep0 = v[start].epoch;
-        let cold0 = parts[v[start].part_idx].is_cold();
-        while end < v.len() && v[end].epoch == ep0 && parts[v[end].part_idx].is_cold() == cold0 {
-            v[end].rank = end - start + 1;
-            end += 1;
+    for group in v.chunk_by_mut(|a, b| {
+        a.epoch == b.epoch && parts[a.part_idx].is_cold() == parts[b.part_idx].is_cold()
+    }) {
+        for (i, item) in group.iter_mut().enumerate() {
+            item.rank = i + 1;
         }
-        let span = end - start;
+        let span = group.len();
         let mut tree: Vec<Option<usize>> = vec![None; span];
-        sift_host::sort::sort_by(&mut v[start..end], &mut |x, y| {
+        sift_host::sort::sort_by(group, &mut |x, y| {
             parts[x.part_idx]
                 .key_lo()
                 .cmp(parts[y.part_idx].key_lo())
                 .then_with(|| y.is_host.cmp(&x.is_host))
         });
-        for item in &v[start..end] {
+        for item in group.iter() {
             let idx = item.part_idx;
             if item.is_host {
                 let mut j = item.rank;
@@ -168,7 +165,6 @@ pub(crate) fn match_hosts_sweep<P: CompactPartView>(
                 }
             }
         }
-        start = end;
     }
 }
 

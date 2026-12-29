@@ -93,53 +93,33 @@ impl OrphanHints {
         self.life as u32
     }
 
-    /// Records that an error path may have left orphan extents in `loc` (`sift_fsm_note_orphans`).
-    pub fn note_orphans(&self, loc: RelLocator) {
-        let (tag, idx0) = loc.tag_and_slot();
-
-        // First probe for existing slot matching `tag`.
+    fn try_note_orphans(&self, tag: u64, idx0: usize, claim_empty: bool) -> bool {
         for k in 0..ORPHAN_HINT_PROBES {
             let slot = &self.slots[(idx0 + k) % ORPHAN_HINTS_SLOTS];
             let mut cur = slot.load(Ordering::Acquire);
-            while (cur & ORPHAN_TAG_MASK) == tag {
-                let next = if (cur & ORPHAN_CNT_MASK) < ORPHAN_CNT_MASK {
-                    cur + 1
-                } else {
-                    cur
-                };
-                if next == cur {
-                    return;
-                }
-                match slot.compare_exchange_weak(cur, next, Ordering::AcqRel, Ordering::Acquire) {
-                    Ok(_) => return,
-                    Err(actual) => cur = actual,
-                }
-            }
-        }
-
-        // Second probe to claim an empty slot (or matching tag inserted concurrently).
-        for k in 0..ORPHAN_HINT_PROBES {
-            let slot = &self.slots[(idx0 + k) % ORPHAN_HINTS_SLOTS];
-            let mut cur = slot.load(Ordering::Acquire);
-            while cur == 0 || (cur & ORPHAN_TAG_MASK) == tag {
+            while (claim_empty && cur == 0) || (cur & ORPHAN_TAG_MASK) == tag {
                 let next = if cur == 0 {
                     tag | 1
                 } else if (cur & ORPHAN_CNT_MASK) < ORPHAN_CNT_MASK {
                     cur + 1
                 } else {
-                    cur
+                    return true;
                 };
-                if next == cur {
-                    return;
-                }
                 match slot.compare_exchange_weak(cur, next, Ordering::AcqRel, Ordering::Acquire) {
-                    Ok(_) => return,
+                    Ok(_) => return true,
                     Err(actual) => cur = actual,
                 }
             }
         }
+        false
+    }
 
-        self.overflow.fetch_add(1, Ordering::AcqRel);
+    /// Records that an error path may have left orphan extents in `loc` (`sift_fsm_note_orphans`).
+    pub fn note_orphans(&self, loc: RelLocator) {
+        let (tag, idx0) = loc.tag_and_slot();
+        if !self.try_note_orphans(tag, idx0, false) && !self.try_note_orphans(tag, idx0, true) {
+            self.overflow.fetch_add(1, Ordering::AcqRel);
+        }
     }
 
     pub fn read(&self, loc: RelLocator) -> OrphanHintSnapshot {

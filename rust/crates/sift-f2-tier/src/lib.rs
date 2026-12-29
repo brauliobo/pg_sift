@@ -163,8 +163,4 @@ impl From<SiftError> for TierError {
 /// Convenience result alias for `sift-f2-tier`.
 pub(crate) type TierResult<T> = Result<T, TierError>;
 
-pub(crate) mod le {
-    pub(crate) use sift_abi::bytes::{
-        i64_at, put_i64_at, put_u16_at, put_u32_at, put_u64_at, u16_at, u32_at, u64_at,
-    };
-}
+pub(crate) use sift_f2_wire::le;

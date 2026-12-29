@@ -73,53 +73,45 @@ pub(crate) fn clear_tail(bits: &mut [u64], n: u32) {
 /// Sets bits `[0, n)` to 1 and clears any tail bits in the last word.
 #[inline]
 pub(crate) fn set_ones(bits: &mut [u64], n: u32) {
-    let nw = bit_words(n);
-    for w in bits.iter_mut().take(nw) {
-        *w = u64::MAX;
-    }
+    let nw = bit_words(n).min(bits.len());
+    bits[..nw].fill(u64::MAX);
     clear_tail(bits, n);
 }
 
 /// Zeroes all `bit_words(n)` words in `bits`.
 #[inline]
 pub(crate) fn set_zeros(bits: &mut [u64], n: u32) {
-    let nw = bit_words(n);
-    for w in bits.iter_mut().take(nw) {
-        *w = 0;
+    let nw = bit_words(n).min(bits.len());
+    bits[..nw].fill(0);
+}
+
+#[inline]
+fn for_each_bit_window(mut from: u32, to: u32, mut f: impl FnMut(usize, u64)) {
+    while from < to {
+        let w = (from / 64) as usize;
+        let lo = from % 64;
+        let cnt = (to - from).min(64 - lo);
+        let m = if cnt == 64 {
+            u64::MAX
+        } else {
+            ((1u64 << cnt) - 1) << lo
+        };
+        f(w, m);
+        from += cnt;
     }
 }
 
 /// Sets bits `[from, to)` in `bits`.
-pub(crate) fn set_range(bits: &mut [u64], mut from: u32, to: u32) {
-    while from < to {
-        let w = (from / 64) as usize;
-        let lo = from % 64;
-        let cnt = (to - from).min(64 - lo);
-        let m = if cnt == 64 {
-            u64::MAX
-        } else {
-            ((1u64 << cnt) - 1) << lo
-        };
-        bits[w] |= m;
-        from += cnt;
-    }
+pub(crate) fn set_range(bits: &mut [u64], from: u32, to: u32) {
+    for_each_bit_window(from, to, |w, m| bits[w] |= m);
 }
 
 /// Counts set bits in `[from, to)`.
-pub(crate) fn count_range(bits: &[u64], mut from: u32, to: u32) -> u64 {
+pub(crate) fn count_range(bits: &[u64], from: u32, to: u32) -> u64 {
     let mut c = 0u64;
-    while from < to {
-        let w = (from / 64) as usize;
-        let lo = from % 64;
-        let cnt = (to - from).min(64 - lo);
-        let m = if cnt == 64 {
-            u64::MAX
-        } else {
-            ((1u64 << cnt) - 1) << lo
-        };
+    for_each_bit_window(from, to, |w, m| {
         c += u64::from((bits[w] & m).count_ones());
-        from += cnt;
-    }
+    });
     c
 }
 
@@ -237,8 +229,14 @@ fn for_each_byte_row(
     }
 }
 
-/// Zero-allocation vertical 32-lane bit-unpacker directly into `dst[..n]` (`u32`).
-pub(crate) fn unpack32_bytes_u32(src_bytes: &[u8], w: u32, base: u32, dst: &mut [u32]) {
+#[inline]
+fn unpack32_bytes_map<T: Copy>(
+    src_bytes: &[u8],
+    w: u32,
+    base: T,
+    dst: &mut [T],
+    mut f: impl FnMut(u32) -> T,
+) {
     let n = dst.len();
     if n == 0 {
         return;
@@ -249,30 +247,57 @@ pub(crate) fn unpack32_bytes_u32(src_bytes: &[u8], w: u32, base: u32, dst: &mut 
     }
     for_each_byte_row(src_bytes, w, rows_for(n as u32), |r, vals| {
         let off = r * 32;
-        let end = (off + 32).min(n);
-        for (d, &v) in dst[off..end].iter_mut().zip(vals.iter()) {
-            *d = base.wrapping_add(v);
+        for (d, &v) in dst[off..(off + 32).min(n)].iter_mut().zip(vals.iter()) {
+            *d = f(v);
         }
     });
 }
 
-/// Zero-allocation vertical 32-lane bit-unpacker directly into `dst[..n]` (`i64`).
-pub(crate) fn unpack32_bytes_i64(src_bytes: &[u8], w: u32, base: i64, dst: &mut [i64]) {
+#[inline]
+fn unpack32_bytes_delta_map<T: Copy>(
+    src_bytes: &[u8],
+    w: u32,
+    first: u64,
+    add: u64,
+    dst: &mut [T],
+    mut store: impl FnMut(u64) -> T,
+) {
     let n = dst.len();
-    if n == 0 {
+    let Some((head, tail)) = dst.split_first_mut() else {
         return;
-    }
+    };
+    let mut run = first;
+    *head = store(first);
     if w == 0 {
-        dst.fill(base);
+        for d in tail.iter_mut() {
+            run = run.wrapping_add(add);
+            *d = store(run);
+        }
         return;
     }
-    let base_u = base as u64;
     for_each_byte_row(src_bytes, w, rows_for(n as u32), |r, vals| {
         let off = r * 32;
-        let end = (off + 32).min(n);
-        for (d, &v) in dst[off..end].iter_mut().zip(vals.iter()) {
-            *d = base_u.wrapping_add(u64::from(v)) as i64;
+        let skip = usize::from(r == 0);
+        for (d, &v) in dst[off + skip..(off + 32).min(n)]
+            .iter_mut()
+            .zip(vals[skip..].iter())
+        {
+            run = run.wrapping_add(u64::from(v)).wrapping_add(add);
+            *d = store(run);
         }
+    });
+}
+
+/// Zero-allocation vertical 32-lane bit-unpacker directly into `dst[..n]` (`u32`).
+pub(crate) fn unpack32_bytes_u32(src_bytes: &[u8], w: u32, base: u32, dst: &mut [u32]) {
+    unpack32_bytes_map(src_bytes, w, base, dst, |v| base.wrapping_add(v));
+}
+
+/// Zero-allocation vertical 32-lane bit-unpacker directly into `dst[..n]` (`i64`).
+pub(crate) fn unpack32_bytes_i64(src_bytes: &[u8], w: u32, base: i64, dst: &mut [i64]) {
+    let base_u = base as u64;
+    unpack32_bytes_map(src_bytes, w, base, dst, |v| {
+        base_u.wrapping_add(u64::from(v)) as i64
     });
 }
 
@@ -284,27 +309,8 @@ pub(crate) fn unpack32_bytes_delta_u32(
     add: u32,
     dst: &mut [u32],
 ) {
-    let n = dst.len();
-    let Some((head, tail)) = dst.split_first_mut() else {
-        return;
-    };
-    let mut run = first;
-    *head = first;
-    if w == 0 {
-        for d in tail.iter_mut() {
-            run = run.wrapping_add(add);
-            *d = run;
-        }
-        return;
-    }
-    for_each_byte_row(src_bytes, w, rows_for(n as u32), |r, vals| {
-        let off = r * 32;
-        let skip = usize::from(r == 0);
-        let end = (off + 32).min(n);
-        for (d, &v) in dst[off + skip..end].iter_mut().zip(vals[skip..].iter()) {
-            run = run.wrapping_add(v).wrapping_add(add);
-            *d = run;
-        }
+    unpack32_bytes_delta_map(src_bytes, w, u64::from(first), u64::from(add), dst, |r| {
+        r as u32
     });
 }
 
@@ -316,29 +322,7 @@ pub(crate) fn unpack32_bytes_delta_i64(
     add: i64,
     dst: &mut [i64],
 ) {
-    let n = dst.len();
-    let Some((head, tail)) = dst.split_first_mut() else {
-        return;
-    };
-    let mut run = first as u64;
-    let add_u = add as u64;
-    *head = first;
-    if w == 0 {
-        for d in tail.iter_mut() {
-            run = run.wrapping_add(add_u);
-            *d = run as i64;
-        }
-        return;
-    }
-    for_each_byte_row(src_bytes, w, rows_for(n as u32), |r, vals| {
-        let off = r * 32;
-        let skip = usize::from(r == 0);
-        let end = (off + 32).min(n);
-        for (d, &v) in dst[off + skip..end].iter_mut().zip(vals[skip..].iter()) {
-            run = run.wrapping_add(u64::from(v)).wrapping_add(add_u);
-            *d = run as i64;
-        }
-    });
+    unpack32_bytes_delta_map(src_bytes, w, first as u64, add as u64, dst, |r| r as i64);
 }
 
 /// Zero-allocation fused vertical bit-unpack + 64-bit prefix sum + signed range filter.
@@ -702,60 +686,44 @@ pub(crate) fn f8_from_keys(keys: &[i64], dst: &mut [f64]) {
     }
 }
 
-/// Unsigned range check on byte-aligned `u8` stream (`sift_cc_range_u8_scalar`).
-pub(crate) fn range_u8(src: &[u8], n: u32, lo: u64, span: u64, bits: &mut [u64]) {
-    let l = lo as u8;
-    let s = span as u8;
-    let nw = bit_words(n);
-    for (w, out) in bits.iter_mut().take(nw).enumerate() {
-        let start = w * 64;
-        let end = (n as usize).min(start + 64);
+#[inline]
+fn range_le_bytes<const W: usize>(src: &[u8], n: u32, lo: u64, span: u64, bits: &mut [u64]) {
+    let mask = if W == 8 {
+        u64::MAX
+    } else {
+        (1u64 << (W * 8)) - 1
+    };
+    let (l, s) = (lo & mask, span & mask);
+    for (chunk64, out) in src[..(n as usize) * W].chunks(64 * W).zip(bits) {
         let mut m = 0u64;
-        for (bit, &v) in src[start..end].iter().enumerate() {
-            if v.wrapping_sub(l) <= s {
+        for (bit, c) in chunk64.chunks_exact(W).enumerate() {
+            let v = match W {
+                1 => u64::from(c[0]),
+                2 => u64::from(u16::from_le_bytes([c[0], c[1]])),
+                4 => u64::from(u32::from_le_bytes([c[0], c[1], c[2], c[3]])),
+                _ => u64::from_le_bytes(c.try_into().unwrap()),
+            };
+            if v.wrapping_sub(l) & mask <= s {
                 m |= 1u64 << bit;
             }
         }
         *out = m;
     }
+}
+
+/// Unsigned range check on byte-aligned `u8` stream (`sift_cc_range_u8_scalar`).
+pub(crate) fn range_u8(src: &[u8], n: u32, lo: u64, span: u64, bits: &mut [u64]) {
+    range_le_bytes::<1>(src, n, lo, span, bits);
 }
 
 /// Unsigned range check on LE `u16` byte stream (`sift_cc_range_u16_scalar`).
 pub(crate) fn range_u16_bytes(src: &[u8], n: u32, lo: u64, span: u64, bits: &mut [u64]) {
-    let l = lo as u16;
-    let s = span as u16;
-    let nw = bit_words(n);
-    for (w, out) in bits.iter_mut().take(nw).enumerate() {
-        let start = w * 64;
-        let end = (n as usize).min(start + 64);
-        let mut m = 0u64;
-        for (bit, chunk) in src[start * 2..end * 2].chunks_exact(2).enumerate() {
-            let v = u16::from_le_bytes([chunk[0], chunk[1]]);
-            if v.wrapping_sub(l) <= s {
-                m |= 1u64 << bit;
-            }
-        }
-        *out = m;
-    }
+    range_le_bytes::<2>(src, n, lo, span, bits);
 }
 
 /// Unsigned range check on LE `u32` byte stream (`sift_cc_range_u32_scalar`).
 pub(crate) fn range_u32_bytes(src: &[u8], n: u32, lo: u64, span: u64, bits: &mut [u64]) {
-    let l = lo as u32;
-    let s = span as u32;
-    let nw = bit_words(n);
-    for (w, out) in bits.iter_mut().take(nw).enumerate() {
-        let start = w * 64;
-        let end = (n as usize).min(start + 64);
-        let mut m = 0u64;
-        for (bit, chunk) in src[start * 4..end * 4].chunks_exact(4).enumerate() {
-            let v = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
-            if v.wrapping_sub(l) <= s {
-                m |= 1u64 << bit;
-            }
-        }
-        *out = m;
-    }
+    range_le_bytes::<4>(src, n, lo, span, bits);
 }
 
 /// Unsigned range check on `&[u32]` slice.
@@ -779,34 +747,16 @@ pub(crate) fn range_u32(src: &[u32], lo: u32, span: u32, bits: &mut [u64]) {
 
 /// Unsigned range check on LE `u64` byte stream (`sift_cc_range_u64_scalar`).
 pub(crate) fn range_u64_bytes(src: &[u8], n: u32, lo: u64, span: u64, bits: &mut [u64]) {
-    let nw = bit_words(n);
-    for (w, out) in bits.iter_mut().take(nw).enumerate() {
-        let start = w * 64;
-        let end = (n as usize).min(start + 64);
-        let mut m = 0u64;
-        for (bit, chunk) in src[start * 8..end * 8].chunks_exact(8).enumerate() {
-            let v = u64::from_le_bytes([
-                chunk[0], chunk[1], chunk[2], chunk[3], chunk[4], chunk[5], chunk[6], chunk[7],
-            ]);
-            if v.wrapping_sub(lo) <= span {
-                m |= 1u64 << bit;
-            }
-        }
-        *out = m;
-    }
+    range_le_bytes::<8>(src, n, lo, span, bits);
 }
 
 /// Signed/wrapping `i64` range check on `&[i64]` slice (`range[3]` in `filter.c`).
 pub(crate) fn range_i64(src: &[i64], lo: i64, hi: i64, bits: &mut [u64]) {
     let l = lo as u64;
     let span = (hi as u64).wrapping_sub(l);
-    let n = src.len() as u32;
-    let nw = bit_words(n);
-    for (w, out) in bits.iter_mut().take(nw).enumerate() {
-        let start = w * 64;
-        let end = src.len().min(start + 64);
+    for (chunk64, out) in src.chunks(64).zip(bits) {
         let mut m = 0u64;
-        for (bit, &v) in src[start..end].iter().enumerate() {
+        for (bit, &v) in chunk64.iter().enumerate() {
             if (v as u64).wrapping_sub(l) <= span {
                 m |= 1u64 << bit;
             }

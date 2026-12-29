@@ -393,20 +393,17 @@ pub fn build_slab_dir_index(
 
 /// Binary searches sorted `(start, nblocks)` slab ranges for `blk` (`chain.c:sift_fsm_dir_find`).
 pub fn find_slab_in_sorted(ranges: &[(u32, u32)], blk: u32) -> Option<usize> {
-    let mut lo = 0usize;
-    let mut hi = ranges.len();
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let (start, nblocks) = ranges[mid];
-        if blk < start {
-            hi = mid;
-        } else if blk >= start.saturating_add(nblocks) {
-            lo = mid + 1;
-        } else {
-            return Some(mid);
-        }
-    }
-    None
+    ranges
+        .binary_search_by(|&(start, nblocks)| {
+            if blk < start {
+                core::cmp::Ordering::Greater
+            } else if blk >= start.saturating_add(nblocks) {
+                core::cmp::Ordering::Less
+            } else {
+                core::cmp::Ordering::Equal
+            }
+        })
+        .ok()
 }
 
 /// Extracts all contiguous free-block runs `(start, nblocks)` from `slab` (`block_walk.c:walk_allocator`).

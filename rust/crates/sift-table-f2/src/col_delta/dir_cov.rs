@@ -224,26 +224,10 @@ pub fn cov_find_exact<T: CdCovItem>(
     word_no: u32,
     page_ord: u16,
 ) -> Option<usize> {
-    let mut lo = 0usize;
-    let mut hi = cov.len();
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        let c = cov[mid];
-        if (c.part_gen(), c.word_no(), c.page_ordinal()) < (part_gen, word_no, page_ord) {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    if lo < cov.len()
-        && cov[lo].part_gen() == part_gen
-        && cov[lo].word_no() == word_no
-        && cov[lo].page_ordinal() == page_ord
-    {
-        Some(lo)
-    } else {
-        None
-    }
+    cov.binary_search_by_key(&(part_gen, word_no, page_ord), |c| {
+        (c.part_gen(), c.word_no(), c.page_ordinal())
+    })
+    .ok()
 }
 
 /// Finds the contiguous range of items matching `part_gen` in sorted `cov`.

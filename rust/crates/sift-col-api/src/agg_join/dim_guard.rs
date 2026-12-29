@@ -49,34 +49,23 @@ pub(crate) struct GuardDimInfo {
 }
 
 pub fn guard_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Error> {
-    let gm = h.ext(DG_EXT_GUARD_PATHS_META, root, out, 0, &[], &[], &mut [])?;
+    let gm = h.ext0(DG_EXT_GUARD_PATHS_META, root, out, 0)?;
     let pathlist = gm[0];
     let has_limit = gm[1] != 0;
     let enable_sort = gm[2] != 0;
 
     let (total, startup, mut sorted) = scan_best_paths(h, pathlist, false, |host, a, b| {
-        Ok(host.ext(DG_EXT_GUARD_PATHS_META, a, b, 1, &[], &[], &mut [])?[0] as i64)
+        Ok(host.ext0(DG_EXT_GUARD_PATHS_META, a, b, 1)?[0] as i64)
     })?;
     if total == 0 {
         return Ok(0);
     }
     if !has_limit {
         if enable_sort && !sorted.is_empty() {
-            let sort_cost_bits =
-                h.ext(DG_EXT_GUARD_PATHS_META, root, total, 2, &[], &[], &mut [])?[0];
+            let sort_cost_bits = h.ext0(DG_EXT_GUARD_PATHS_META, root, total, 2)?[0];
             let mut keep = Vec::new();
             for p in sorted {
-                if h.ext(
-                    DG_EXT_GUARD_PATHS_META,
-                    p,
-                    total,
-                    3,
-                    &[sort_cost_bits],
-                    &[],
-                    &mut [],
-                )?[0]
-                    != 0
-                {
+                if h.ext_u64(DG_EXT_GUARD_PATHS_META, p, total, 3, &[sort_cost_bits])?[0] != 0 {
                     keep.push(p);
                 }
             }
@@ -87,9 +76,9 @@ pub fn guard_paths<H: JoinHost>(h: &H, root: u64, out: u64) -> Result<u64, H::Er
         res.extend(sorted);
         return h.list_make_ptrs(&res);
     }
-    let frac_bits = h.ext(DG_EXT_GUARD_PATHS_META, root, total, 4, &[], &[], &mut [])?[0];
+    let frac_bits = h.ext0(DG_EXT_GUARD_PATHS_META, root, total, 4)?[0];
     finish_fractional_paths(h, pathlist, false, total, startup, sorted, |host, a, b| {
-        Ok(host.ext(DG_EXT_GUARD_PATHS_META, a, b, 5, &[frac_bits], &[], &mut [])?[0] as i64)
+        Ok(host.ext_u64(DG_EXT_GUARD_PATHS_META, a, b, 5, &[frac_bits])?[0] as i64)
     })
 }
 
@@ -98,14 +87,12 @@ fn const_non_null<H: JoinHost>(h: &H, n: u64) -> Result<bool, H::Error> {
         return Ok(false);
     }
     if h.node_tag(n)? == NTAG_CONST {
-        return Ok(h.ext(DG_EXT_FOLD_CONST, n, 0, 0, &[], &[], &mut [])?[0] != 0);
+        return Ok(h.ext0(DG_EXT_FOLD_CONST, n, 0, 0)?[0] != 0);
     }
-    if h.pg(AggJoinOp::ContainVar as u32, n, 0, 0)?[0] != 0
-        || h.pg(AggJoinOp::ContainVolatile as u32, n, 0, 0)?[0] != 0
-    {
+    if h.pg_op(AggJoinOp::ContainVar, n, 0, 0)?[0] != 0 || h.contain_volatile(n)? {
         return Ok(false);
     }
-    Ok(h.ext(DG_EXT_FOLD_CONST, n, 1, 0, &[], &[], &mut [])?[0] != 0)
+    Ok(h.ext0(DG_EXT_FOLD_CONST, n, 1, 0)?[0] != 0)
 }
 
 fn row_non_null<H: JoinHost>(h: &H, row: u64) -> Result<bool, H::Error> {
@@ -142,15 +129,7 @@ fn query_values_src<H: JoinHost>(
     need_any_row: bool,
     src: &mut ValuesSrc,
 ) -> Result<bool, H::Error> {
-    let qm = h.ext(
-        DG_EXT_VALUES_META,
-        q,
-        0,
-        src.queries.len() as i32,
-        &[],
-        &[],
-        &mut [],
-    )?;
+    let qm = h.ext0(DG_EXT_VALUES_META, q, 0, src.queries.len() as i32)?;
     if qm[0] == 0 {
         return Ok(false);
     }
@@ -189,15 +168,7 @@ fn values_src_of<H: JoinHost>(
     let Some(rti) = rels.singleton_member() else {
         return Ok(false);
     };
-    let rm = h.ext(
-        DG_EXT_VALUES_META,
-        root,
-        0,
-        -(rti as i32) - 1,
-        &[],
-        &[],
-        &mut [],
-    )?;
+    let rm = h.ext0(DG_EXT_VALUES_META, root, 0, -(rti as i32) - 1)?;
     let kind = rm[0] as u32;
     let payload = rm[1];
     *src = ValuesSrc {
@@ -228,7 +199,7 @@ pub fn dim_provably_non_empty<H: JoinHost>(
         let _ = values_src_of(h, root, &rels, true, &mut src)?;
     }
     if !ok && let Some(&last_q) = src.queries.last() {
-        let sm = h.ext(DG_EXT_VALUES_META, last_q, 1, 0, &[], &[], &mut [])?;
+        let sm = h.ext0(DG_EXT_VALUES_META, last_q, 1, 0)?;
         let series_ok = sm[0] != 0;
         let expr = sm[1];
         ok = series_ok
@@ -236,7 +207,7 @@ pub fn dim_provably_non_empty<H: JoinHost>(
                 || (expr != 0 && (h.node_tag(expr)? == NTAG_VAR || const_non_null(h, expr)?)));
     }
     if !ok && let Some(rti) = rels.singleton_member() {
-        ok = h.ext(DG_EXT_VALUES_META, root, 2, rti as i32, &[], &[], &mut [])?[0] != 0;
+        ok = h.ext0(DG_EXT_VALUES_META, root, 2, rti as i32)?[0] != 0;
     }
     Ok(ok)
 }
@@ -247,22 +218,22 @@ pub fn dim_expr_non_null<H: JoinHost>(
     expr: u64,
     dim_rels: &RelSet,
 ) -> Result<bool, H::Error> {
-    let s = h.pg(AggJoinOp::StripRelabel as u32, expr, 0, 0)?[0];
+    let s = h.strip_relabel(expr)?;
     if s == 0 {
         return Ok(false);
     }
     match h.node_tag(s)? {
-        NTAG_CONST => Ok(h.ext(DG_EXT_FOLD_CONST, s, 0, 0, &[], &[], &mut [])?[0] != 0),
+        NTAG_CONST => Ok(h.ext0(DG_EXT_FOLD_CONST, s, 0, 0)?[0] != 0),
         NTAG_VAR => {
-            let vi = h.pg(AggJoinOp::VarInfo as u32, s, 0, 0)?;
+            let vi = h.pg_op(AggJoinOp::VarInfo, s, 0, 0)?;
             let varno = (vi[0] & 0xffff_ffff) as u32;
             let attno = (vi[0] >> 32) as i32;
             let lvl = (vi[1] >> 32) as u32;
-            let has_nulling = h.pg(AggJoinOp::VarInfo as u32, s, 1, 0)?[0] != 0;
+            let has_nulling = h.var_has_nulling(s)?;
             Ok(lvl == 0 && attno > 0 && !has_nulling && dim_rels.contains(varno))
         }
         NTAG_FUNCEXPR => {
-            let fm = h.ext(DG_EXT_EXPR_META, s, 0, 0, &[], &[], &mut [])?;
+            let fm = h.ext0(DG_EXT_EXPR_META, s, 0, 0)?;
             let kind = fm[0] as u8;
             if kind == 2 {
                 dim_expr_non_null(h, _root, fm[1], dim_rels)
@@ -270,7 +241,7 @@ pub fn dim_expr_non_null<H: JoinHost>(
                 Ok(kind == 1)
             }
         }
-        _ => Ok(h.ext(DG_EXT_EXPR_META, s, 1, 0, &[], &[], &mut [])?[0] != 0),
+        _ => Ok(h.ext0(DG_EXT_EXPR_META, s, 1, 0)?[0] != 0),
     }
 }
 
@@ -280,7 +251,7 @@ pub fn eq_builtin_nonraising<H: JoinHost>(
     ri: u64,
     op: u64,
 ) -> Result<bool, H::Error> {
-    let m = h.ext(DG_EXT_EQ_BUILTIN_META, root, ri, 0, &[op], &[], &mut [])?;
+    let m = h.ext_u64(DG_EXT_EQ_BUILTIN_META, root, ri, 0, &[op])?;
     if m[0] == 0 {
         return Ok(false);
     }
@@ -289,16 +260,7 @@ pub fn eq_builtin_nonraising<H: JoinHost>(
     let rt = m[3];
     for opf in h.list_oids(mlist)? {
         if opf >= FIRST_NORMAL_OID
-            || h.ext(
-                DG_EXT_EQ_BUILTIN_META,
-                opf as u64,
-                lt,
-                1,
-                &[rt],
-                &[],
-                &mut [],
-            )?[0]
-                != 0
+            || h.ext_u64(DG_EXT_EQ_BUILTIN_META, opf as u64, lt, 1, &[rt])?[0] != 0
         {
             return Ok(false);
         }
@@ -312,11 +274,11 @@ pub(crate) fn split_dim_op_args<H: JoinHost>(
     ri: u64,
     o_rels: &RelSet,
 ) -> Result<Option<(u64, u64)>, H::Error> {
-    let cl = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
+    let cl = h.rinfo_clause(ri)?;
     if h.node_tag(cl)? != NTAG_OPEXPR {
         return Ok(None);
     }
-    let oi = h.pg(AggJoinOp::OpexprInfo as u32, cl, 0, 0)?;
+    let oi = h.pg_op(AggJoinOp::OpexprInfo, cl, 0, 0)?;
     if (oi[1] & 0xffff_ffff) != 2 {
         return Ok(None);
     }
@@ -332,11 +294,11 @@ pub(crate) fn split_dim_op_args<H: JoinHost>(
 }
 
 fn bare_dim_var<H: JoinHost>(h: &H, n: u64, o_rels: &RelSet) -> Result<bool, H::Error> {
-    let s = h.pg(AggJoinOp::StripRelabel as u32, n, 0, 0)?[0];
+    let s = h.strip_relabel(n)?;
     if s == 0 || h.node_tag(s)? != NTAG_VAR {
         return Ok(false);
     }
-    let vi = h.pg(AggJoinOp::VarInfo as u32, s, 0, 0)?;
+    let vi = h.pg_op(AggJoinOp::VarInfo, s, 0, 0)?;
     Ok((vi[1] >> 32) == 0 && o_rels.contains((vi[0] & 0xffff_ffff) as u32))
 }
 
@@ -355,15 +317,15 @@ fn nest_dim_provably_non_empty<H: JoinHost>(
     let mut bfl: Vec<u8> = Vec::new();
 
     for ri in h.list_ptrs(jri_list)? {
-        let cl_rels = h.bms_read(h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[2])?;
+        let cl_rels = h.bms_read(h.rinfo_info(ri)?[2])?;
         if !cl_rels.overlaps(o_rels) {
             continue;
         }
         let Some((dim_arg, fact_arg)) = split_dim_op_args(h, root, ri, o_rels)? else {
             return Ok(false);
         };
-        let cl = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
-        let oi = h.pg(AggJoinOp::OpexprInfo as u32, cl, 0, 0)?;
+        let cl = h.rinfo_clause(ri)?;
+        let oi = h.pg_op(AggJoinOp::OpexprInfo, cl, 0, 0)?;
         let opno = oi[0] as u32;
         if opno == OID_RANGE_ELEM_CONTAINED_OP || opno == OID_RANGE_CONTAINS_ELEM_OP {
             if !bare_dim_var(h, dim_arg, o_rels)? {
@@ -372,21 +334,17 @@ fn nest_dim_provably_non_empty<H: JoinHost>(
             range_exprs.push(dim_arg);
             continue;
         }
-        let ftype = h.pg(AggJoinOp::ExprType as u32, fact_arg, 0, 0)?[0] as u32;
-        let dtype = h.pg(AggJoinOp::ExprType as u32, dim_arg, 0, 0)?[0] as u32;
-        let bf = h.ext(
+        let ftype = h.expr_type(fact_arg)?;
+        let dtype = h.expr_type(dim_arg)?;
+        let bf = h.ext_u64(
             DG_EXT_NEST_META,
             opno as u64,
             ftype as u64,
             i32::from(dim_arg == oi[2]),
             &[dtype as u64],
-            &[],
-            &mut [],
         )?[0] as i64;
         if bf >= 0 {
-            if dim_args.len() >= 8
-                || h.pg(AggJoinOp::ContainVolatile as u32, dim_arg, 0, 0)?[0] != 0
-            {
+            if dim_args.len() >= 8 || h.contain_volatile(dim_arg)? {
                 return Ok(false);
             }
             let mut grp = dim_args.len() as u32;
@@ -491,14 +449,11 @@ pub fn join_dim_provably_non_empty<H: JoinHost>(
     }
     let pi = h.path_info(jp)?;
     if pi.tag == PTAG_HASH || pi.tag == PTAG_MERGE {
-        let cl_list = h.ext(
+        let cl_list = h.ext0(
             DG_EXT_GUARD_TREE_META,
             jp,
             0,
             if pi.tag == PTAG_HASH { 1 } else { 2 },
-            &[],
-            &[],
-            &mut [],
         )?[0];
         let clauses = h.list_ptrs(cl_list)?;
         if clauses.is_empty() {
@@ -517,7 +472,7 @@ pub fn join_dim_provably_non_empty<H: JoinHost>(
     if pi.tag != PTAG_NEST {
         return Ok(false);
     }
-    let jri = h.pg(AggJoinOp::PathJoinInfo as u32, jp, 0, 0)?[1];
+    let jri = h.pg_op(AggJoinOp::PathJoinInfo, jp, 0, 0)?[1];
     nest_dim_provably_non_empty(h, root, jri, &src, &o_rels)
 }
 
@@ -525,22 +480,12 @@ pub(crate) fn load_join_dim_info<H: JoinHost>(
     h: &H,
     jd_ptr: u64,
 ) -> Result<GuardDimInfo, H::Error> {
-    let gm = h.ext(DG_EXT_GUARD_TREE_META, jd_ptr, 0, 300, &[], &[], &mut [])?;
+    let gm = h.ext0(DG_EXT_GUARD_TREE_META, jd_ptr, 0, 300)?;
     let rels_bms = gm[0];
     let nkeys = ((gm[1] >> 16) & 0xff) as usize;
     let mut keys = Vec::with_capacity(nkeys);
     for k in 0..nkeys {
-        keys.push(
-            h.ext(
-                DG_EXT_GUARD_TREE_META,
-                jd_ptr,
-                k as u64,
-                301,
-                &[],
-                &[],
-                &mut [],
-            )?[0],
-        );
+        keys.push(h.ext0(DG_EXT_GUARD_TREE_META, jd_ptr, k as u64, 301)?[0]);
     }
     Ok(GuardDimInfo {
         rels: h.bms_read(rels_bms)?,

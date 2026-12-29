@@ -20,7 +20,9 @@ use crate::wire::{
 pub(crate) fn count_bitmap_skip(sp: &mut Span<'_>, n: usize) -> Option<usize> {
     let src = sp.take(n.div_ceil(8))?;
     let (full, rem_bits) = (n >> 6, n & 63);
-    let mut np = (0..full).map(|w| load_le_u64(src, w * 8).count_ones() as usize).sum::<usize>();
+    let mut np = (0..full)
+        .map(|w| load_le_u64(src, w * 8).count_ones() as usize)
+        .sum::<usize>();
     if rem_bits > 0 {
         np += (load_le_u64_partial(&src[full * 8..]) & ((1u64 << rem_bits) - 1)).count_ones()
             as usize;
@@ -40,17 +42,23 @@ pub(crate) fn bitmap_count_and_select_ranks(
     let src = sp.take(n.div_ceil(8))?;
     out_si.clear();
     out_p.clear();
-    if n == 0 { return Some(0); }
+    if n == 0 {
+        return Some(0);
+    }
     out_si.reserve(sel.len());
     out_p.reserve(sel.len());
     let (full, rem_bits, mut np, mut si, sel_len) = (n >> 6, n & 63, 0u32, 0usize, sel.len());
     for w_idx in 0..full + usize::from(rem_bits > 0) {
-        let w = if w_idx < full { load_le_u64(src, w_idx * 8) } else {
+        let w = if w_idx < full {
+            load_le_u64(src, w_idx * 8)
+        } else {
             load_le_u64_partial(&src[full * 8..]) & ((1u64 << rem_bits) - 1)
         };
         let word_end = ((w_idx + 1) << 6).min(n);
         if w == 0 {
-            while si < sel_len && (sel[si] as usize) < word_end { si += 1; }
+            while si < sel_len && (sel[si] as usize) < word_end {
+                si += 1;
+            }
             continue;
         }
         if si >= sel_len || (sel[si] as usize) >= word_end {
@@ -76,11 +84,20 @@ pub(crate) fn bitmap_count_and_select_ranks(
             } else if delta > 1 {
                 let mask = (1u64 << delta) - 1;
                 let chunk = rem & mask;
-                rank += if chunk == 0 { 0 } else if chunk == mask { delta as u32 } else { chunk.count_ones() };
+                rank += if chunk == 0 {
+                    0
+                } else if chunk == mask {
+                    delta as u32
+                } else {
+                    chunk.count_ones()
+                };
                 rem >>= delta;
             }
             prev = local;
-            if (rem & 1) != 0 { out_si.push(si as u32); out_p.push(rank); }
+            if (rem & 1) != 0 {
+                out_si.push(si as u32);
+                out_p.push(rank);
+            }
             si += 1;
         }
         np = rank + if rem == 0 { 0 } else { rem.count_ones() };
@@ -96,33 +113,59 @@ pub(crate) fn peek_sub_vec_const(sp: &mut Span<'_>, is_signed: bool) -> Option<O
         sp.take(1)?;
         return Some(Some(0));
     }
-    if codec != SIFT_SOA_CODEC_CONST { return Some(None); }
+    if codec != SIFT_SOA_CODEC_CONST {
+        return Some(None);
+    }
     sp.take(1)?;
     let len = sp.read_varint32()? as usize;
     let mut sub = Span::new(sp.take(len)?);
     let v = sub.read_varint()?;
-    sub.is_empty().then_some(Some(if is_signed { unzigzag(v) as u64 } else { v }))
+    sub.is_empty()
+        .then_some(Some(if is_signed { unzigzag(v) as u64 } else { v }))
 }
 
-pub(crate) fn get_sub_vec_sparse(sp: &mut Span<'_>, n: usize, is_signed: bool, sel: &[u32], out: &mut [u64]) -> bool {
-    let Some(codec) = sp.read_u8() else { return false };
+pub(crate) fn get_sub_vec_sparse(
+    sp: &mut Span<'_>,
+    n: usize,
+    is_signed: bool,
+    sel: &[u32],
+    out: &mut [u64],
+) -> bool {
+    let Some(codec) = sp.read_u8() else {
+        return false;
+    };
     if codec == SIFT_SOA_CODEC_OMIT {
-        if out.len() < sel.len() { return false; }
+        if out.len() < sel.len() {
+            return false;
+        }
         out[..sel.len()].fill(0);
         return true;
     }
-    let Some(data) = sp.read_varint32().and_then(|len| sp.take(len as usize)) else { return false };
+    let Some(data) = sp.read_varint32().and_then(|len| sp.take(len as usize)) else {
+        return false;
+    };
     decode_u64_sparse(codec, data, n, is_signed, sel, out)
 }
 
 const F8_INV_POW2: [f64; 11] = [
-    1.0, 0.5, 0.25, 0.125, 0.0625, 0.03125, 0.015625, 0.0078125, 0.00390625, 0.001953125,
+    1.0,
+    0.5,
+    0.25,
+    0.125,
+    0.0625,
+    0.03125,
+    0.015625,
+    0.0078125,
+    0.00390625,
+    0.001953125,
     0.0009765625,
 ];
 
 #[inline(always)]
 fn ensure_len<T: Clone + Default>(v: &mut Vec<T>, n: usize) {
-    if v.len() < n { v.resize(n, T::default()); }
+    if v.len() < n {
+        v.resize(n, T::default());
+    }
 }
 
 /// Reusable scratch buffers for zero-allocation columnar float decoding across SoA blocks.
@@ -268,42 +311,42 @@ impl F8Decoded<'_> {
 }
 
 #[inline(always)]
+fn convert_i64_to_f64_inner<const SCALED: bool>(src: &[u64], scale: f64, out: &mut [f64]) {
+    let conv = |v: u64| {
+        let f = (v as i64) as f64;
+        if SCALED { f * scale } else { f }
+    };
+    let (sc, sr) = src.as_chunks::<4>();
+    let (oc, or) = out.as_chunks_mut::<4>();
+    for (o, c) in oc.iter_mut().zip(sc) {
+        o[0] = conv(c[0]);
+        o[1] = conv(c[1]);
+        o[2] = conv(c[2]);
+        o[3] = conv(c[3]);
+    }
+    for (o, &v) in or.iter_mut().zip(sr) {
+        *o = conv(v);
+    }
+}
+
+#[inline(always)]
 fn convert_i64_to_f64(src: &[u64], shift: usize, out: &mut [f64]) {
     if shift == 0 {
-        let (sc, sr) = src.as_chunks::<4>();
-        let (oc, or) = out.as_chunks_mut::<4>();
-        for (o, c) in oc.iter_mut().zip(sc) {
-            o[0] = (c[0] as i64) as f64;
-            o[1] = (c[1] as i64) as f64;
-            o[2] = (c[2] as i64) as f64;
-            o[3] = (c[3] as i64) as f64;
-        }
-        for (o, &v) in or.iter_mut().zip(sr) {
-            *o = (v as i64) as f64;
-        }
+        convert_i64_to_f64_inner::<false>(src, 1.0, out);
     } else {
-        let scale = F8_INV_POW2[shift];
-        let (sc, sr) = src.as_chunks::<4>();
-        let (oc, or) = out.as_chunks_mut::<4>();
-        for (o, c) in oc.iter_mut().zip(sc) {
-            o[0] = ((c[0] as i64) as f64) * scale;
-            o[1] = ((c[1] as i64) as f64) * scale;
-            o[2] = ((c[2] as i64) as f64) * scale;
-            o[3] = ((c[3] as i64) as f64) * scale;
-        }
-        for (o, &v) in or.iter_mut().zip(sr) {
-            *o = ((v as i64) as f64) * scale;
-        }
+        convert_i64_to_f64_inner::<true>(src, F8_INV_POW2[shift], out);
     }
 }
 
-fn unpack_f8_vec_opt<'a>(
+fn unpack_f8_vec_impl<'a>(
     sp: &mut Span<'_>,
     n: usize,
+    sel: Option<&[u32]>,
     buf: &'a mut Vec<f64>,
     iv: &mut Vec<u64>,
 ) -> Option<F8Decoded<'a>> {
     let tag = sp.read_u8()?;
+    let out_len = sel.map_or(n, |s| s.len());
     match tag {
         SIFT_SOA_F8_OMIT => Some(F8Decoded::Const(0.0)),
         SIFT_SOA_F8_CONST => Some(F8Decoded::Const(sp.read_f64_le()?)),
@@ -317,74 +360,41 @@ fn unpack_f8_vec_opt<'a>(
             } else {
                 0
             };
-            ensure_len(iv, n);
-            if !get_sub_vec(sp, n, true, &mut iv[..n]) {
-                return None;
-            }
-            ensure_len(buf, n);
-            convert_i64_to_f64(&iv[..n], shift, &mut buf[..n]);
-            Some(F8Decoded::Slice(&buf[..n]))
-        }
-        SIFT_SOA_F8_RAW => {
-            let raw = sp.take(n * 8)?;
-            ensure_len(buf, n);
-            let out = &mut buf[..n];
-            let (rc, rr) = raw.as_chunks::<32>();
-            let (oc, or) = out.as_chunks_mut::<4>();
-            for (o, c) in oc.iter_mut().zip(rc) {
-                o[0] = f64::from_bits(u64::from_le_bytes(c[0..8].try_into().unwrap()));
-                o[1] = f64::from_bits(u64::from_le_bytes(c[8..16].try_into().unwrap()));
-                o[2] = f64::from_bits(u64::from_le_bytes(c[16..24].try_into().unwrap()));
-                o[3] = f64::from_bits(u64::from_le_bytes(c[24..32].try_into().unwrap()));
-            }
-            for (slot, c) in or.iter_mut().zip(rr.chunks_exact(8)) {
-                *slot = f64::from_bits(u64::from_le_bytes(c[..8].try_into().unwrap()));
-            }
-            Some(F8Decoded::Slice(&buf[..n]))
-        }
-        _ => None,
-    }
-}
-
-fn unpack_f8_vec_sparse<'a>(
-    sp: &mut Span<'_>,
-    n: usize,
-    sel: &[u32],
-    buf: &'a mut Vec<f64>,
-    iv: &mut Vec<u64>,
-) -> Option<F8Decoded<'a>> {
-    let tag = sp.read_u8()?;
-    match tag {
-        SIFT_SOA_F8_OMIT => Some(F8Decoded::Const(0.0)),
-        SIFT_SOA_F8_CONST => Some(F8Decoded::Const(sp.read_f64_le()?)),
-        SIFT_SOA_F8_INT64 | SIFT_SOA_F8_SCALED_I64 => {
-            let shift = if tag == SIFT_SOA_F8_SCALED_I64 {
-                let s = sp.read_u8()?;
-                if s == 0 || s > SIFT_SOA_F8_SCALE_SHIFTS {
-                    return None;
-                }
-                usize::from(s)
-            } else {
-                0
+            ensure_len(iv, out_len);
+            let ok = match sel {
+                Some(s) => get_sub_vec_sparse(sp, n, true, s, &mut iv[..out_len]),
+                None => get_sub_vec(sp, n, true, &mut iv[..out_len]),
             };
-            let k = sel.len();
-            ensure_len(iv, k);
-            if !get_sub_vec_sparse(sp, n, true, sel, &mut iv[..k]) {
+            if !ok {
                 return None;
             }
-            ensure_len(buf, k);
-            convert_i64_to_f64(&iv[..k], shift, &mut buf[..k]);
-            Some(F8Decoded::Slice(&buf[..k]))
+            ensure_len(buf, out_len);
+            convert_i64_to_f64(&iv[..out_len], shift, &mut buf[..out_len]);
+            Some(F8Decoded::Slice(&buf[..out_len]))
         }
         SIFT_SOA_F8_RAW => {
             let raw = sp.take(n * 8)?;
-            let k = sel.len();
-            ensure_len(buf, k);
-            for (slot, &idx) in buf[..k].iter_mut().zip(sel) {
-                let p = idx as usize * 8;
-                *slot = f64::from_bits(u64::from_le_bytes(raw[p..p + 8].try_into().unwrap()));
+            ensure_len(buf, out_len);
+            let out = &mut buf[..out_len];
+            if let Some(s) = sel {
+                for (slot, &idx) in out.iter_mut().zip(s) {
+                    let p = idx as usize * 8;
+                    *slot = f64::from_bits(u64::from_le_bytes(raw[p..p + 8].try_into().unwrap()));
+                }
+            } else {
+                let (rc, rr) = raw.as_chunks::<32>();
+                let (oc, or) = out.as_chunks_mut::<4>();
+                for (o, c) in oc.iter_mut().zip(rc) {
+                    o[0] = f64::from_bits(u64::from_le_bytes(c[0..8].try_into().unwrap()));
+                    o[1] = f64::from_bits(u64::from_le_bytes(c[8..16].try_into().unwrap()));
+                    o[2] = f64::from_bits(u64::from_le_bytes(c[16..24].try_into().unwrap()));
+                    o[3] = f64::from_bits(u64::from_le_bytes(c[24..32].try_into().unwrap()));
+                }
+                for (slot, c) in or.iter_mut().zip(rr.chunks_exact(8)) {
+                    *slot = f64::from_bits(u64::from_le_bytes(c[..8].try_into().unwrap()));
+                }
             }
-            Some(F8Decoded::Slice(&buf[..k]))
+            Some(F8Decoded::Slice(&buf[..out_len]))
         }
         _ => None,
     }
@@ -553,19 +563,16 @@ pub(crate) fn unpack_float_payload_scratch(
     if np == 0 {
         return (fflags & (SIFT_SOA_FMEAS_HAS_SUM_LO | SIFT_SOA_FMEAS_HAS_EXTREMA)) == 0;
     }
-    let Some(sum_hi) = unpack_f8_vec_opt(sp, np, &mut sc.sum_hi, &mut sc.iv) else {
+    let Some(sum_hi) = unpack_f8_vec_impl(sp, np, None, &mut sc.sum_hi, &mut sc.iv) else {
         return false;
     };
     let has_lo = (fflags & SIFT_SOA_FMEAS_HAS_SUM_LO) != 0;
     let lo_vals = if has_lo {
         ensure_len(&mut sc.lo_bm, np);
-        let Some(cnt) = get_bitmap_counted(sp, np, &mut sc.lo_bm[..np]) else {
+        let Some(cnt) = get_bitmap_counted(sp, np, &mut sc.lo_bm[..np]).filter(|&c| c > 0) else {
             return false;
         };
-        if cnt == 0 {
-            return false;
-        }
-        let Some(v) = unpack_f8_vec_opt(sp, cnt, &mut sc.lo_vals, &mut sc.iv) else {
+        let Some(v) = unpack_f8_vec_impl(sp, cnt, None, &mut sc.lo_vals, &mut sc.iv) else {
             return false;
         };
         v
@@ -580,21 +587,19 @@ pub(crate) fn unpack_float_payload_scratch(
             np
         } else {
             ensure_len(&mut sc.ns_bm, np);
-            let Some(cnt) = get_bitmap_counted(sp, np, &mut sc.ns_bm[..np]) else {
+            let Some(cnt) = get_bitmap_counted(sp, np, &mut sc.ns_bm[..np]).filter(|&c| c > 0)
+            else {
                 return false;
             };
-            if cnt == 0 {
-                return false;
-            }
             cnt
         };
-        let Some(mn) = unpack_f8_vec_opt(sp, n_ns, &mut sc.mins, &mut sc.iv) else {
+        let Some(mn) = unpack_f8_vec_impl(sp, n_ns, None, &mut sc.mins, &mut sc.iv) else {
             return false;
         };
         let mx = if max_eq_min {
             mn
         } else {
-            let Some(m) = unpack_f8_vec_opt(sp, n_ns, &mut sc.maxs, &mut sc.iv) else {
+            let Some(m) = unpack_f8_vec_impl(sp, n_ns, None, &mut sc.maxs, &mut sc.iv) else {
                 return false;
             };
             m
@@ -606,46 +611,32 @@ pub(crate) fn unpack_float_payload_scratch(
 
     if all_present && !has_lo {
         if !has_ext {
-            match sum_hi {
-                F8Decoded::Const(hi) => {
-                    for pm in &mut dst[..n] {
-                        pm.set_float_parts(hi, 0.0, hi, hi);
-                    }
-                }
-                F8Decoded::Slice(sl) => {
-                    for (pm, &hi) in dst[..n].iter_mut().zip(sl) {
-                        pm.set_float_parts(hi, 0.0, hi, hi);
-                    }
-                }
+            for (i, pm) in dst[..n].iter_mut().enumerate() {
+                let hi = sum_hi.get(i);
+                pm.set_float_parts(hi, 0.0, hi, hi);
             }
             return true;
         }
         if all_ns {
-            if max_eq_min {
-                for (i, pm) in dst[..n].iter_mut().enumerate() {
-                    let hi = sum_hi.get(i);
-                    let mn = mins.get(i);
-                    pm.set_float_parts(hi, 0.0, mn, mn);
-                }
-            } else {
-                for (i, pm) in dst[..n].iter_mut().enumerate() {
-                    pm.set_float_parts(sum_hi.get(i), 0.0, mins.get(i), maxs.get(i));
-                }
+            for (i, pm) in dst[..n].iter_mut().enumerate() {
+                let mn = mins.get(i);
+                let mx = if max_eq_min { mn } else { maxs.get(i) };
+                pm.set_float_parts(sum_hi.get(i), 0.0, mn, mx);
             }
             return true;
         }
-        let ns_bm = &sc.ns_bm[..np];
         let mut nsp = 0usize;
-        for (i, (pm, &ns)) in dst[..n].iter_mut().zip(ns_bm).enumerate() {
+        for (i, (pm, &ns)) in dst[..n].iter_mut().zip(&sc.ns_bm[..np]).enumerate() {
             let hi = sum_hi.get(i);
-            if ns != 0 {
+            let (mn, mx) = if ns != 0 {
                 let mn = mins.get(nsp);
                 let mx = if max_eq_min { mn } else { maxs.get(nsp) };
                 nsp += 1;
-                pm.set_float_parts(hi, 0.0, mn, mx);
+                (mn, mx)
             } else {
-                pm.set_float_parts(hi, 0.0, hi, hi);
-            }
+                (hi, hi)
+            };
+            pm.set_float_parts(hi, 0.0, mn, mx);
         }
         return true;
     }
@@ -712,6 +703,26 @@ fn skip_f8_vec(sp: &mut Span<'_>, n: usize) -> bool {
     }
 }
 
+fn skip_float_payload(sp: &mut Span<'_>, fflags: u8, np: usize) -> Option<()> {
+    skip_f8_vec(sp, np).then_some(())?;
+    if (fflags & SIFT_SOA_FMEAS_HAS_SUM_LO) != 0 {
+        let n_lo = count_bitmap_skip(sp, np)?;
+        (n_lo > 0 && skip_f8_vec(sp, n_lo)).then_some(())?;
+    }
+    if (fflags & SIFT_SOA_FMEAS_HAS_EXTREMA) != 0 {
+        let n_ns = if (fflags & SIFT_SOA_FMEAS_ALL_NON_SING) != 0 {
+            np
+        } else {
+            count_bitmap_skip(sp, np)?
+        };
+        (n_ns > 0 && skip_f8_vec(sp, n_ns)).then_some(())?;
+        if (fflags & SIFT_SOA_FMEAS_MIN_IS_MAX) == 0 {
+            skip_f8_vec(sp, n_ns).then_some(())?;
+        }
+    }
+    Some(())
+}
+
 /// Skips a columnar float measure stream without decoding values, validating framing.
 pub(crate) fn skip_float_meas(sp: &mut Span<'_>, n: usize, _bm_sc: &mut Vec<u8>) -> bool {
     skip_float_meas_inner(sp, n).is_some()
@@ -742,23 +753,7 @@ fn skip_float_meas_inner(sp: &mut Span<'_>, n: usize) -> Option<()> {
         return ((fflags & (SIFT_SOA_FMEAS_HAS_SUM_LO | SIFT_SOA_FMEAS_HAS_EXTREMA)) == 0)
             .then_some(());
     }
-    skip_f8_vec(sp, np).then_some(())?;
-    if (fflags & SIFT_SOA_FMEAS_HAS_SUM_LO) != 0 {
-        let n_lo = count_bitmap_skip(sp, np)?;
-        (n_lo > 0 && skip_f8_vec(sp, n_lo)).then_some(())?;
-    }
-    if (fflags & SIFT_SOA_FMEAS_HAS_EXTREMA) != 0 {
-        let n_ns = if (fflags & SIFT_SOA_FMEAS_ALL_NON_SING) != 0 {
-            np
-        } else {
-            count_bitmap_skip(sp, np)?
-        };
-        (n_ns > 0 && skip_f8_vec(sp, n_ns)).then_some(())?;
-        if (fflags & SIFT_SOA_FMEAS_MIN_IS_MAX) == 0 {
-            skip_f8_vec(sp, n_ns).then_some(())?;
-        }
-    }
-    Some(())
+    skip_float_payload(sp, fflags, np)
 }
 
 /// Unpacks a columnar float measure stream reusing caller scratch buffers.
@@ -806,7 +801,8 @@ pub(crate) fn unpack_float_meas_sparse_scratch(
     sc: &mut FloatDecodeScratch,
 ) -> bool {
     let mut sp = Span::new(data);
-    unpack_float_meas_sparse_span(&mut sp, n, Some(rows), rows_sparse, sel, dst, sc) && sp.is_empty()
+    unpack_float_meas_sparse_span(&mut sp, n, Some(rows), rows_sparse, sel, dst, sc)
+        && sp.is_empty()
 }
 
 /// Span-advancing variant of [`unpack_float_meas_sparse_scratch`] for embedded float
@@ -854,7 +850,10 @@ fn unpack_float_meas_sparse_inner(
             if r.len() < n {
                 return None;
             }
-            sc.cnt[..k].iter_mut().zip(sel).for_each(|(s, &idx)| *s = r[idx as usize]);
+            sc.cnt[..k]
+                .iter_mut()
+                .zip(sel)
+                .for_each(|(s, &idx)| *s = r[idx as usize]);
         }
     } else if !get_sub_vec_sparse(sp, n, false, sel, &mut sc.cnt[..k]) {
         return None;
@@ -863,7 +862,12 @@ fn unpack_float_meas_sparse_inner(
         return None;
     }
     for ((slot, &c), &f) in dst.iter_mut().zip(&sc.cnt[..k]).zip(&sc.flg[..k]) {
-        *slot = PreaggMeasure { count_nonnull: c, flags: f as u32, scale_or_special: 0, words: [0; 4] };
+        *slot = PreaggMeasure {
+            count_nonnull: c,
+            flags: f as u32,
+            scale_or_special: 0,
+            words: [0; 4],
+        };
     }
     if (mflags & SIFT_SOA_MEAS_SPLIT_EXTREMA) != 0 {
         if !get_sub_vec_sparse(sp, n, false, sel, &mut sc.cnt[..k])
@@ -886,7 +890,9 @@ fn unpack_float_meas_sparse_inner(
         if !get_sub_vec_sparse(sp, n, false, sel, &mut sc.iv[..k]) {
             return None;
         }
-        dst.iter_mut().zip(&sc.iv[..k]).for_each(|(slot, &v)| slot.scale_or_special = v as u32);
+        dst.iter_mut()
+            .zip(&sc.iv[..k])
+            .for_each(|(slot, &v)| slot.scale_or_special = v as u32);
     }
     let fflags = validate_float_fflags(sp)?;
     let all_present = (fflags & SIFT_SOA_FMEAS_ALL_PRESENT) != 0;
@@ -902,29 +908,18 @@ fn unpack_float_meas_sparse_inner(
         bitmap_count_and_select_ranks(sp, n, sel, &mut sc.sel_si, &mut sc.sel_p)?
     };
     if np == 0 {
-        return ((fflags & (SIFT_SOA_FMEAS_HAS_SUM_LO | SIFT_SOA_FMEAS_HAS_EXTREMA)) == 0).then_some(());
+        return ((fflags & (SIFT_SOA_FMEAS_HAS_SUM_LO | SIFT_SOA_FMEAS_HAS_EXTREMA)) == 0)
+            .then_some(());
     }
     let has_lo = (fflags & SIFT_SOA_FMEAS_HAS_SUM_LO) != 0;
     let has_ext = (fflags & SIFT_SOA_FMEAS_HAS_EXTREMA) != 0;
     let all_ns = (fflags & SIFT_SOA_FMEAS_ALL_NON_SING) != 0;
     let max_eq_min = (fflags & SIFT_SOA_FMEAS_MIN_IS_MAX) != 0;
     if sc.sel_p.is_empty() {
-        skip_f8_vec(sp, np).then_some(())?;
-        if has_lo {
-            let n_lo = count_bitmap_skip(sp, np)?;
-            (n_lo > 0 && skip_f8_vec(sp, n_lo)).then_some(())?;
-        }
-        if has_ext {
-            let n_ns = if all_ns { np } else { count_bitmap_skip(sp, np)? };
-            (n_ns > 0 && skip_f8_vec(sp, n_ns)).then_some(())?;
-            if !max_eq_min {
-                skip_f8_vec(sp, n_ns).then_some(())?;
-            }
-        }
-        return Some(());
+        return skip_float_payload(sp, fflags, np);
     }
 
-    let sum_hi = unpack_f8_vec_sparse(sp, np, &sc.sel_p, &mut sc.sum_hi, &mut sc.iv)?;
+    let sum_hi = unpack_f8_vec_impl(sp, np, Some(&sc.sel_p), &mut sc.sum_hi, &mut sc.iv)?;
     let lo_vals = if has_lo {
         let n_lo = bitmap_count_and_select_ranks(sp, np, &sc.sel_p, &mut sc.lo_si, &mut sc.lo_p)?;
         if n_lo == 0 {
@@ -934,7 +929,7 @@ fn unpack_float_meas_sparse_inner(
             skip_f8_vec(sp, n_lo).then_some(())?;
             F8Decoded::Const(0.0)
         } else {
-            unpack_f8_vec_sparse(sp, n_lo, &sc.lo_p, &mut sc.lo_vals, &mut sc.iv)?
+            unpack_f8_vec_impl(sp, n_lo, Some(&sc.lo_p), &mut sc.lo_vals, &mut sc.iv)?
         }
     } else {
         sc.lo_si.clear();
@@ -944,7 +939,8 @@ fn unpack_float_meas_sparse_inner(
         let (n_ns, ns_sel_is_all) = if all_ns {
             (np, true)
         } else {
-            let cnt = bitmap_count_and_select_ranks(sp, np, &sc.sel_p, &mut sc.ns_si, &mut sc.ns_p)?;
+            let cnt =
+                bitmap_count_and_select_ranks(sp, np, &sc.sel_p, &mut sc.ns_si, &mut sc.ns_p)?;
             (cnt > 0).then_some((cnt, false))?
         };
         let ns_sel: &[u32] = if ns_sel_is_all { &sc.sel_p } else { &sc.ns_p };
@@ -952,11 +948,11 @@ fn unpack_float_meas_sparse_inner(
             (skip_f8_vec(sp, n_ns) && (max_eq_min || skip_f8_vec(sp, n_ns))).then_some(())?;
             (F8Decoded::Const(0.0), F8Decoded::Const(0.0))
         } else {
-            let mn = unpack_f8_vec_sparse(sp, n_ns, ns_sel, &mut sc.mins, &mut sc.iv)?;
+            let mn = unpack_f8_vec_impl(sp, n_ns, Some(ns_sel), &mut sc.mins, &mut sc.iv)?;
             let mx = if max_eq_min {
                 mn
             } else {
-                unpack_f8_vec_sparse(sp, n_ns, ns_sel, &mut sc.maxs, &mut sc.iv)?
+                unpack_f8_vec_impl(sp, n_ns, Some(ns_sel), &mut sc.maxs, &mut sc.iv)?
             };
             (mn, mx)
         }
@@ -990,7 +986,12 @@ fn unpack_float_meas_sparse_inner(
     Some(())
 }
 
-pub fn unpack_float_meas(sp: &mut Span<'_>, n: usize, rows: Option<&[u64]>, dst: &mut [PreaggMeasure]) -> bool {
+pub fn unpack_float_meas(
+    sp: &mut Span<'_>,
+    n: usize,
+    rows: Option<&[u64]>,
+    dst: &mut [PreaggMeasure],
+) -> bool {
     let mut sc = FloatDecodeScratch::default();
     unpack_float_meas_scratch(sp, n, rows, dst, &mut sc)
 }

@@ -478,20 +478,10 @@ pub(super) fn plan_v4_layout<R: DerivedRecReader, P: DerivedRecReader, C: Lz4Cod
             leaves[0].packed = Some(bytes2);
         } else {
             let mid = n / 2;
-            let (_, left_bytes) = pack_raw_records_scratch(
-                scratch,
-                &slice[..mid],
-                V4_LEAF_PAYLOAD,
-                allow_lz4,
-                lz4,
-            )?;
-            let (_, right_bytes) = pack_raw_records_scratch(
-                scratch,
-                &slice[mid..],
-                V4_LEAF_PAYLOAD,
-                allow_lz4,
-                lz4,
-            )?;
+            let (_, left_bytes) =
+                pack_raw_records_scratch(scratch, &slice[..mid], V4_LEAF_PAYLOAD, allow_lz4, lz4)?;
+            let (_, right_bytes) =
+                pack_raw_records_scratch(scratch, &slice[mid..], V4_LEAF_PAYLOAD, allow_lz4, lz4)?;
             leaves = vec![
                 PlannedV4Leaf {
                     end: mid as i32,

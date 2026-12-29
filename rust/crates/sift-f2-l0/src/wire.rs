@@ -77,46 +77,30 @@ pub use sift_abi::varint::unzigzag;
 /// Appends an unsigned LEB128 varint matching `sift_col_put_varint`.
 pub use sift_abi::varint::put_varint;
 
+pub(crate) use sift_abi::bytes::{
+    put_u16_at as put_u16, put_u32_at as put_u32, put_u64_at as put_u64,
+};
+
 #[inline]
 pub(crate) fn read_u16(buf: &[u8], off: usize) -> Result<u16, SiftError> {
-    let s = buf.get(off..off + 2).ok_or_else(|| {
+    sift_abi::bytes::try_u16_at(buf, off).ok_or_else(|| {
         SiftError::corrupt_data("sift: truncated u16")
             .with_detail(format!("off={off}, len={}", buf.len()))
-    })?;
-    Ok(u16::from_le_bytes([s[0], s[1]]))
+    })
 }
 
 #[inline]
 pub(crate) fn read_u32(buf: &[u8], off: usize) -> Result<u32, SiftError> {
-    let s = buf.get(off..off + 4).ok_or_else(|| {
+    sift_abi::bytes::try_u32_at(buf, off).ok_or_else(|| {
         SiftError::corrupt_data("sift: truncated u32")
             .with_detail(format!("off={off}, len={}", buf.len()))
-    })?;
-    Ok(u32::from_le_bytes([s[0], s[1], s[2], s[3]]))
+    })
 }
 
 #[inline]
 pub(crate) fn read_u64(buf: &[u8], off: usize) -> Result<u64, SiftError> {
-    let s = buf.get(off..off + 8).ok_or_else(|| {
+    sift_abi::bytes::try_u64_at(buf, off).ok_or_else(|| {
         SiftError::corrupt_data("sift: truncated u64")
             .with_detail(format!("off={off}, len={}", buf.len()))
-    })?;
-    Ok(u64::from_le_bytes([
-        s[0], s[1], s[2], s[3], s[4], s[5], s[6], s[7],
-    ]))
-}
-
-#[inline]
-pub(crate) fn put_u16(buf: &mut [u8], off: usize, v: u16) {
-    buf[off..off + 2].copy_from_slice(&v.to_le_bytes());
-}
-
-#[inline]
-pub(crate) fn put_u32(buf: &mut [u8], off: usize, v: u32) {
-    buf[off..off + 4].copy_from_slice(&v.to_le_bytes());
-}
-
-#[inline]
-pub(crate) fn put_u64(buf: &mut [u8], off: usize, v: u64) {
-    buf[off..off + 8].copy_from_slice(&v.to_le_bytes());
+    })
 }

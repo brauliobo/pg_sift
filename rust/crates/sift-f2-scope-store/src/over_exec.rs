@@ -72,25 +72,9 @@ pub fn compute_run_first(members: &[i64]) -> Vec<u32> {
 /// Binary-searches member runs for `member`, returning the run index if present.
 #[inline]
 pub fn find_member_run(members: &[i64], run_first: &[u32], member: i64) -> Option<u32> {
-    if run_first.len() <= 1 {
-        return None;
-    }
-    let nruns = run_first.len() - 1;
-    let mut lo = 0usize;
-    let mut hi = nruns;
-    while lo < hi {
-        let mid = lo + (hi - lo) / 2;
-        if members[run_first[mid] as usize] < member {
-            lo = mid + 1;
-        } else {
-            hi = mid;
-        }
-    }
-    if lo < nruns && members[run_first[lo] as usize] == member {
-        Some(lo as u32)
-    } else {
-        None
-    }
+    let runs = run_first.get(..run_first.len().saturating_sub(1))?;
+    let lo = runs.partition_point(|&first| members[first as usize] < member);
+    (lo < runs.len() && members[runs[lo] as usize] == member).then_some(lo as u32)
 }
 
 /// Collects the runs belonging to `key` under current pairs: base inverted-index runs

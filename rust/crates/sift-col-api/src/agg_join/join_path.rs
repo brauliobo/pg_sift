@@ -143,7 +143,7 @@ fn gathers_sift_groups<H: JoinHost>(h: &H, mut p: u64) -> Result<bool, H::Error>
         return Ok(false);
     }
     if h.path_info(p)?.tag == PTAG_SUBQUERY {
-        p = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?[0];
+        p = h.path_children(p)?[0];
     }
     while p != 0 && h.path_info(p)?.tag == PTAG_PROJ {
         p = h.path_whole_input(p)?;
@@ -160,7 +160,7 @@ fn gathers_sift_groups<H: JoinHost>(h: &H, mut p: u64) -> Result<bool, H::Error>
     if worker == 0 || h.path_info(worker)?.tag != PTAG_CUSTOM {
         return Ok(false);
     }
-    Ok(h.ext(JP_EXT_PATH_GATHER_CHECK, worker, 0, 0, &[], &[], &mut [])?[0] != 0)
+    Ok(h.ext0(JP_EXT_PATH_GATHER_CHECK, worker, 0, 0)?[0] != 0)
 }
 
 pub(crate) fn direct_vec_child<H: JoinHost>(h: &H, mut p: u64) -> Result<bool, H::Error> {
@@ -173,7 +173,7 @@ pub(crate) fn direct_vec_child<H: JoinHost>(h: &H, mut p: u64) -> Result<bool, H
     if p == 0 || h.path_info(p)?.tag != PTAG_CUSTOM {
         return Ok(false);
     }
-    Ok(h.ext(JP_EXT_PATH_GATHER_CHECK, p, 1, 0, &[], &[], &mut [])?[0] != 0)
+    Ok(h.ext0(JP_EXT_PATH_GATHER_CHECK, p, 1, 0)?[0] != 0)
 }
 
 pub fn materialize_inner<H: JoinHost>(
@@ -185,15 +185,7 @@ pub fn materialize_inner<H: JoinHost>(
     jointype: i32,
     extra: u64,
 ) -> Result<(), H::Error> {
-    let gate = h.ext(
-        JP_EXT_MAT_NEST_STEP,
-        joinrel,
-        innerrel,
-        0,
-        &[extra],
-        &[],
-        &mut [],
-    )?;
+    let gate = h.ext_u64(JP_EXT_MAT_NEST_STEP, joinrel, innerrel, 0, &[extra])?;
     if gate[0] == 0 {
         return Ok(());
     }
@@ -217,15 +209,10 @@ pub fn materialize_inner<H: JoinHost>(
         if pi.tag != PTAG_NEST {
             continue;
         }
-        let ch = h.pg(AggJoinOp::PathChildren as u32, path, 0, 0)?;
+        let ch = h.path_children(path)?;
         let op = ch[0];
         let ip = ch[1];
-        let ji = h.pg(
-            crate::agg_join::host::AggJoinOp::PathJoinInfo as u32,
-            path,
-            0,
-            0,
-        )?;
+        let ji = h.pg_op(crate::agg_join::host::AggJoinOp::PathJoinInfo, path, 0, 0)?;
         let jt = (ji[0] & 0xffff_ffff) as i32;
         let iu = (ji[0] >> 32) != 0;
         let opi = h.path_info(op)?;
@@ -267,9 +254,9 @@ fn resolvable<H: JoinHost>(
     post: &[u64],
 ) -> Result<bool, H::Error> {
     let allow_inner = jtype != GJ_SEMI && jtype != GJ_ANTI;
-    let ot = h.ext(JP_EXT_PATH_TARGET_EXPRS, op, 0, 0, &[], &[], &mut [])?[0];
-    let it = h.ext(JP_EXT_PATH_TARGET_EXPRS, ip, 0, 0, &[], &[], &mut [])?[0];
-    let jt = h.ext(JP_EXT_PATH_TARGET_EXPRS, joinrel, 1, 0, &[], &[], &mut [])?[0];
+    let ot = h.ext0(JP_EXT_PATH_TARGET_EXPRS, op, 0, 0)?[0];
+    let it = h.ext0(JP_EXT_PATH_TARGET_EXPRS, ip, 0, 0)?[0];
+    let jt = h.ext0(JP_EXT_PATH_TARGET_EXPRS, joinrel, 1, 0)?[0];
     let jexprs = h.list_ptrs(jt)?;
     if h.list_len(ot)? > PIPE_MAX_COLS
         || h.list_len(it)? > PIPE_MAX_COLS
@@ -281,7 +268,7 @@ fn resolvable<H: JoinHost>(
         if h.node_tag(e)? != NTAG_VAR {
             return Ok(false);
         }
-        let vi = h.pg(AggJoinOp::VarInfo as u32, e, 0, 0)?;
+        let vi = h.pg_op(AggJoinOp::VarInfo, e, 0, 0)?;
         let varno = (vi[0] & 0xffff_ffff) as u32;
         let varattno = (vi[0] >> 32) as i32;
         let lvl = (vi[1] >> 32) as u32;
@@ -327,14 +314,12 @@ pub fn join_paths<H: JoinHost>(
     extra: u64,
 ) -> Result<(), H::Error> {
     let stype = shape_type(jointype);
-    let gate = h.ext(
+    let gate = h.ext_u64(
         JP_EXT_JOIN_PATHS_GATE,
         root,
         joinrel,
         jointype,
         &[outerrel, innerrel, extra, stype as u64],
-        &[],
-        &mut [],
     )?;
     if gate[0] == 0 {
         return Ok(());
@@ -343,22 +328,10 @@ pub fn join_paths<H: JoinHost>(
     let ip = gate[2];
     let restrictlist = gate[3];
 
-    let outer_rels = h.bms_read(
-        h.pg(
-            crate::agg_join::host::AggJoinOp::RelInfo as u32,
-            outerrel,
-            0,
-            0,
-        )?[1],
-    )?;
-    let inner_rels = h.bms_read(
-        h.pg(
-            crate::agg_join::host::AggJoinOp::RelInfo as u32,
-            innerrel,
-            0,
-            0,
-        )?[1],
-    )?;
+    let outer_rels =
+        h.bms_read(h.pg_op(crate::agg_join::host::AggJoinOp::RelInfo, outerrel, 0, 0)?[1])?;
+    let inner_rels =
+        h.bms_read(h.pg_op(crate::agg_join::host::AggJoinOp::RelInfo, innerrel, 0, 0)?[1])?;
 
     let mut okeys = Vec::new();
     let mut ikeys = Vec::new();
@@ -368,15 +341,7 @@ pub fn join_paths<H: JoinHost>(
     let mut nother = 0i32;
 
     for ri in h.list_ptrs(restrictlist)? {
-        let rm = h.ext(
-            JP_EXT_RINFO_JOIN_RELIDS,
-            ri,
-            joinrel,
-            jointype,
-            &[],
-            &[],
-            &mut [],
-        )?;
+        let rm = h.ext0(JP_EXT_RINFO_JOIN_RELIDS, ri, joinrel, jointype)?;
         let clause = rm[0];
         let is_pushed_outer = (rm[1] & 1) != 0;
         let hash_op = (rm[1] >> 32) as u32;
@@ -397,7 +362,7 @@ pub fn join_paths<H: JoinHost>(
             resid.push(clause);
             continue;
         }
-        let oi = h.pg(AggJoinOp::OpexprInfo as u32, clause, 0, 0)?;
+        let oi = h.pg_op(AggJoinOp::OpexprInfo, clause, 0, 0)?;
         let opno = oi[0] as u32;
         let nargs = (oi[1] & 0xffff_ffff) as u32;
         let coll = (oi[1] >> 32) as u32;
@@ -415,25 +380,14 @@ pub fn join_paths<H: JoinHost>(
             resid.push(clause);
             continue;
         };
-        let l_ok = h.pg(AggJoinOp::ContainVolatile as u32, l, 0, 0)?[0] == 0
-            && h.ext(JP_EXT_CHECK_SUBLINK, l, 0, 0, &[], &[], &mut [])?[0] == 0;
-        let r_ok = h.pg(AggJoinOp::ContainVolatile as u32, r, 0, 0)?[0] == 0
-            && h.ext(JP_EXT_CHECK_SUBLINK, r, 0, 0, &[], &[], &mut [])?[0] == 0;
-        let lt = h.pg(AggJoinOp::ExprType as u32, l, 0, 0)?[0] as u32;
-        let rt = h.pg(AggJoinOp::ExprType as u32, r, 0, 0)?[0] as u32;
+        let l_ok = !h.contain_volatile(l)? && h.ext0(JP_EXT_CHECK_SUBLINK, l, 0, 0)?[0] == 0;
+        let r_ok = !h.contain_volatile(r)? && h.ext0(JP_EXT_CHECK_SUBLINK, r, 0, 0)?[0] == 0;
+        let lt = h.expr_type(l)?;
+        let rt = h.expr_type(r)?;
         let pair_ok = l_ok
             && r_ok
             && key_family(lt) == key_family(rt)
-            && h.ext(
-                JP_EXT_KEY_PAIR_CHECK,
-                lt as u64,
-                rt as u64,
-                coll as i32,
-                &[],
-                &[],
-                &mut [],
-            )?[0]
-                != 0;
+            && h.ext0(JP_EXT_KEY_PAIR_CHECK, lt as u64, rt as u64, coll as i32)?[0] != 0;
         if !pair_ok {
             nother += 1;
             resid.push(clause);
@@ -444,14 +398,12 @@ pub fn join_paths<H: JoinHost>(
         nequi += 1;
     }
 
-    let sc = h.ext(
+    let sc = h.ext_u64(
         JP_EXT_JOIN_SHAPE_CHECK,
         root,
         joinrel,
         stype as i32,
         &[op, ip, restrictlist, nequi as u64, nother as u64],
-        &[],
-        &mut [],
     )?;
     if sc[0] == 0 {
         return Ok(());
@@ -490,15 +442,7 @@ pub fn join_paths<H: JoinHost>(
     }
 
     if can_parallel && matches!(jtype, GJ_INNER | GJ_LEFT | GJ_SEMI | GJ_ANTI) {
-        let pc = h.ext(
-            JP_EXT_PAR_CANDIDATE,
-            outerrel,
-            innerrel,
-            0,
-            &[op, ip],
-            &[],
-            &mut [],
-        )?;
+        let pc = h.ext_u64(JP_EXT_PAR_CANDIDATE, outerrel, innerrel, 0, &[op, ip])?;
         let pop = pc[0];
         let pip = pc[1];
         let pworkers = pc[2] as i32;

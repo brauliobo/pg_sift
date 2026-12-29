@@ -106,10 +106,10 @@ fn is_elem_sub_rels(ir: &RelSet, sc: &TdShapeCache) -> bool {
 }
 
 fn test_dim_may_raise<H: JoinHost>(h: &H, root: u64, sh: u64, td: u64) -> Result<bool, H::Error> {
-    let info = h.ext(TD_EXT_TD_INFO, td, 0, 0, &[], &[], &mut [])?;
+    let info = h.ext0(TD_EXT_TD_INFO, td, 0, 0)?;
     let arr = info[0];
     let fn_kind = info[1] as u32;
-    if h.pg(AggJoinOp::ExprRaises as u32, root, arr, 0)?[0] != 0 {
+    if h.expr_raises(root, arr)? {
         return Ok(true);
     }
     if fn_kind == ELEM_UNNEST {
@@ -120,7 +120,7 @@ fn test_dim_may_raise<H: JoinHost>(h: &H, root: u64, sh: u64, td: u64) -> Result
         ELEM_EACH | ELEM_EACH_TEXT | ELEM_OBJECT_KEYS => 2,
         _ => return Ok(true),
     };
-    Ok(h.ext(TD_EXT_JSONB_TYPEOF, root, sh, want, &[arr], &[], &mut [])?[0] == 0)
+    Ok(h.ext_u64(TD_EXT_JSONB_TYPEOF, root, sh, want, &[arr])?[0] == 0)
 }
 
 fn clean_rels_of<H: JoinHost>(h: &H, p: u64, sc: &TdShapeCache) -> Result<RelSet, H::Error> {
@@ -139,12 +139,12 @@ fn rinfo_list_member<H: JoinHost>(h: &H, rinfos: u64, target: u64) -> Result<boo
     if rinfos == 0 {
         return Ok(false);
     }
-    let tgt_cl = h.pg(AggJoinOp::RinfoInfo as u32, target, 0, 0)?[0];
+    let tgt_cl = h.rinfo_clause(target)?;
     for r in h.list_ptrs(rinfos)? {
         if r == target {
             return Ok(true);
         }
-        let rcl = h.pg(AggJoinOp::RinfoInfo as u32, r, 0, 0)?[0];
+        let rcl = h.rinfo_clause(r)?;
         if h.pg_equal(rcl, tgt_cl)? {
             return Ok(true);
         }
@@ -231,12 +231,7 @@ fn walk_td_path<H: JoinHost>(
     }
     if pi.is_scan {
         if pi.parent == sc.fact_ptr {
-            let bri = h.pg(
-                crate::agg_join::host::AggJoinOp::RelInfo as u32,
-                pi.parent,
-                0,
-                0,
-            )?[2];
+            let bri = h.pg_op(crate::agg_join::host::AggJoinOp::RelInfo, pi.parent, 0, 0)?[2];
             w.found = rinfo_list_member(h, bri, ri)?;
         }
         if pi.has_param_info {
@@ -265,7 +260,7 @@ fn walk_td_path<H: JoinHost>(
     }
     if pi.tag == PTAG_APPEND || pi.tag == PTAG_MERGE_APPEND {
         let mut first = true;
-        for sub in h.list_ptrs(h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?[0])? {
+        for sub in h.list_ptrs(h.path_children(p)?[0])? {
             let sw = walk_td_path(h, root, sub, sh, ri, sc)?;
             w.merge_from(&sw);
             if first {
@@ -282,10 +277,10 @@ fn walk_td_path<H: JoinHost>(
         return Ok(w);
     }
     if matches!(pi.tag, PTAG_NEST | PTAG_HASH | PTAG_MERGE) {
-        let ch = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?;
+        let ch = h.path_children(p)?;
         let outer = ch[0];
         let inner = ch[1];
-        let ji = h.pg(AggJoinOp::PathJoinInfo as u32, p, 0, 0)?;
+        let ji = h.pg_op(AggJoinOp::PathJoinInfo, p, 0, 0)?;
         let jt = (ji[0] & 0xffff_ffff) as i32;
         let jri = ji[1];
         let wo = walk_td_path(h, root, outer, sh, ri, sc)?;
@@ -398,7 +393,7 @@ fn dim_depends_on<H: JoinHost>(
         }
     }
     for ri in h.list_ptrs(jd.on_list)? {
-        let cl = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[2];
+        let cl = h.rinfo_info(ri)?[2];
         if h.bms_read(cl)?.overlaps(rels) {
             return Ok(true);
         }
@@ -407,7 +402,7 @@ fn dim_depends_on<H: JoinHost>(
 }
 
 fn td_paths<H: JoinHost>(h: &H, root: u64, upper: u64, out: u64) -> Result<Vec<u64>, H::Error> {
-    let meta = h.ext(TD_EXT_UPPER_OUT_PATHS, root, upper, 0, &[out], &[], &mut [])?;
+    let meta = h.ext_u64(TD_EXT_UPPER_OUT_PATHS, root, upper, 0, &[out])?;
     let no_limit = meta[0] != 0;
     let upper_pl = meta[1];
     let upper_par = meta[2];
@@ -415,7 +410,7 @@ fn td_paths<H: JoinHost>(h: &H, root: u64, upper: u64, out: u64) -> Result<Vec<u
     if upper != 0 && no_limit {
         let mut kept = h.list_ptrs(upper_pl)?;
         for p in h.list_ptrs(upper_par)? {
-            if h.pg(AggJoinOp::PathHasCustom as u32, p, 0, 0)?[0] == 0 {
+            if !h.path_has_custom(p, false)? {
                 kept.push(p);
             }
         }
@@ -423,10 +418,10 @@ fn td_paths<H: JoinHost>(h: &H, root: u64, upper: u64, out: u64) -> Result<Vec<u
             return Ok(kept.to_vec());
         }
     }
-    let gp_list = h.pg(AggJoinOp::GuardPaths as u32, root, out, 0)?[0];
+    let gp_list = h.pg_op(AggJoinOp::GuardPaths, root, out, 0)?[0];
     let mut kept = h.list_ptrs(gp_list)?;
     for p in h.list_ptrs(out_par)? {
-        if h.pg(AggJoinOp::PathHasCustom as u32, p, 0, 0)?[0] == 0 {
+        if !h.path_has_custom(p, false)? {
             kept.push(p);
         }
     }
@@ -441,11 +436,11 @@ fn build_shape_cache<H: JoinHost>(h: &H, root: u64, sh: u64) -> Result<TdShapeCa
     } else {
         RelSet::empty()
     };
-    let oj_bms = h.pg(AggJoinOp::RootInfo as u32, root, 2, 0)?[0];
+    let oj_bms = h.pg_op(AggJoinOp::RootInfo, root, 2, 0)?[0];
     let outer_join_rels = h.bms_read(oj_bms)?;
     let mut non_elem_resid = Vec::new();
     for sri in h.list_ptrs(hdr.resid_list)? {
-        let cl_bms = h.pg(AggJoinOp::RinfoInfo as u32, sri, 0, 0)?[2];
+        let cl_bms = h.rinfo_info(sri)?[2];
         if hdr.elem_relid == 0 || !h.bms_read(cl_bms)?.contains(hdr.elem_relid) {
             non_elem_resid.push(sri);
         }
@@ -469,7 +464,7 @@ fn build_shape_cache<H: JoinHost>(h: &H, root: u64, sh: u64) -> Result<TdShapeCa
                 if dep {
                     break;
                 }
-                let cl = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[2];
+                let cl = h.rinfo_info(ri)?[2];
                 dep = h.bms_read(cl)?.contains(hdr.elem_relid);
             }
             if dep {
@@ -512,7 +507,7 @@ fn preserved_exists_order<H: JoinHost>(
         }
     }
     let paths = td_paths(h, root, upper, out)?;
-    let pe_meta = h.ext(TD_EXT_UPPER_OUT_PATHS, root, upper, 1, &[], &[], &mut [])?;
+    let pe_meta = h.ext0(TD_EXT_UPPER_OUT_PATHS, root, upper, 1)?;
     let gate_ok = pe_meta[0] != 0;
     let can_pick_cheapest = pe_meta[1] != 0;
     let upper_pl = pe_meta[2];
@@ -534,9 +529,9 @@ fn preserved_exists_order<H: JoinHost>(
     let mut cheapest = 0u64;
     if can_pick_cheapest {
         for path in h.list_ptrs(upper_pl)? {
-            if h.pg(AggJoinOp::PathHasCustom as u32, path, 0, 0)?[0] == 0
+            if !h.path_has_custom(path, false)?
                 && (cheapest == 0
-                    || (h.pg(AggJoinOp::ComparePathCosts as u32, path, cheapest, 0)?[0] as i64) < 0)
+                    || (h.pg_op(AggJoinOp::ComparePathCosts, path, cheapest, 0)?[0] as i64) < 0)
             {
                 cheapest = path;
             }
@@ -546,8 +541,7 @@ fn preserved_exists_order<H: JoinHost>(
     let mut skip_empty = false;
     let mut skip_nulls = false;
     for path in paths {
-        if cheapest != 0
-            && (h.pg(AggJoinOp::ComparePathCosts as u32, path, cheapest, 0)?[0] as i64) > 0
+        if cheapest != 0 && (h.pg_op(AggJoinOp::ComparePathCosts, path, cheapest, 0)?[0] as i64) > 0
         {
             continue;
         }
@@ -575,14 +569,12 @@ fn preserved_exists_order<H: JoinHost>(
     } else {
         0
     };
-    let _ = h.ext(
+    let _ = h.ext_u64(
         TD_EXT_COMMIT,
         sh,
         0,
         0,
         &[td_empty_none as u64, td_empty_any_row as u64],
-        &[],
-        &mut [],
     )?;
     Ok(seen)
 }
@@ -593,7 +585,7 @@ pub fn preserved_exists_reads<H: JoinHost>(
     sh: u64,
     fact_raises: bool,
 ) -> Result<bool, H::Error> {
-    let r = h.ext(TD_EXT_PRESERVED_READS, plan, sh, 0, &[], &[], &mut [])?;
+    let r = h.ext0(TD_EXT_PRESERVED_READS, plan, sh, 0)?;
     let td_empty_none = r[0] as u32;
     let td_empty_any_row = r[1] as u32;
     let empty_reads = if td_empty_none != 0 {
@@ -602,7 +594,7 @@ pub fn preserved_exists_reads<H: JoinHost>(
         EMPTY_ALL
     };
     let dim_null_skips_fact = td_empty_none & !td_empty_any_row;
-    let _ = h.ext(
+    let _ = h.ext_u64(
         TD_EXT_PRESERVED_READS,
         plan,
         sh,
@@ -612,8 +604,6 @@ pub fn preserved_exists_reads<H: JoinHost>(
             td_empty_none as u64,
             dim_null_skips_fact as u64,
         ],
-        &[],
-        &mut [],
     )?;
     Ok(fact_raises)
 }
@@ -641,13 +631,13 @@ pub fn prep_test_dim<H: JoinHost>(
     sh: u64,
 ) -> Result<(bool, bool), H::Error> {
     let hdr = h.shape_hdr(sh)?;
-    let _ = h.ext(TD_EXT_COMMIT, sh, 0, 1, &[hdr.nmain as u64], &[], &mut [])?;
+    let _ = h.ext_u64(TD_EXT_COMMIT, sh, 0, 1, &[hdr.nmain as u64])?;
     let sc = build_shape_cache(h, root, sh)?;
 
     if hdr.preserved_exists {
         let ok = preserved_exists_order(h, root, upper, out, sh, &sc)?;
         if !ok {
-            let _ = h.ext(TD_EXT_COMMIT, sh, 0, 2, &[], &[], &mut [])?;
+            let _ = h.ext0(TD_EXT_COMMIT, sh, 0, 2)?;
         }
         return Ok((ok, false));
     }
@@ -656,13 +646,13 @@ pub fn prep_test_dim<H: JoinHost>(
     }
     let mut raising_tds: Vec<(u64, u64, u64, u64)> = Vec::new();
     for tdi in h.list_ptrs(hdr.test_dims_list)? {
-        let _ = h.ext(TD_EXT_TD_INFO, tdi, hdr.nmain as u64, 1, &[], &[], &mut [])?;
-        let ti = h.ext(TD_EXT_TD_INFO, tdi, 0, 2, &[], &[], &mut [])?;
+        let _ = h.ext0(TD_EXT_TD_INFO, tdi, hdr.nmain as u64, 1)?;
+        let ti = h.ext0(TD_EXT_TD_INFO, tdi, 0, 2)?;
         let ri = ti[0];
         let resid = ti[1];
         let elem_quals = ti[2];
         if ri != 0 && test_dim_may_raise(h, root, sh, tdi)? {
-            let req_bms = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[3];
+            let req_bms = h.rinfo_info(ri)?[3];
             if !h.bms_read(req_bms)?.is_subset(&sc.fact_rels) {
                 raising_tds.push((tdi, ri, resid, elem_quals));
             }
@@ -673,7 +663,7 @@ pub fn prep_test_dim<H: JoinHost>(
     }
     let paths = td_paths(h, root, upper, out)?;
     if paths.is_empty() || raising_tds.len() > MAX_XTESTS {
-        let _ = h.ext(TD_EXT_COMMIT, sh, 0, 2, &[], &[], &mut [])?;
+        let _ = h.ext0(TD_EXT_COMMIT, sh, 0, 2)?;
         return Ok((false, false));
     }
 
@@ -701,7 +691,7 @@ pub fn prep_test_dim<H: JoinHost>(
         for &path in &paths {
             let w = walk_td_path(h, root, path, sh, ri, &sc)?;
             if !w.found || !w.ppi_outer.is_empty() || (w.unsafe_walk && hdr.split_semi) {
-                let _ = h.ext(TD_EXT_COMMIT, sh, 0, 2, &[], &[], &mut [])?;
+                let _ = h.ext0(TD_EXT_COMMIT, sh, 0, 2)?;
                 return Ok((false, false));
             }
             has_unsafe |= w.unsafe_walk;
@@ -732,7 +722,7 @@ pub fn prep_test_dim<H: JoinHost>(
             }
         }
 
-        let td_req_rels = h.bms_read(h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[3])?;
+        let td_req_rels = h.bms_read(h.rinfo_info(ri)?[3])?;
         for (d, jd) in dims_meta.iter().enumerate().take(hdr.nmain) {
             let dr = &sc.main_dim_rels[d];
             let ov_below = dr.overlaps(&ts.below);
@@ -742,13 +732,13 @@ pub fn prep_test_dim<H: JoinHost>(
 
             if drops && ov_below && ov_above {
                 let need_split = !hdr.split_semi && !dr.is_subset(&ts.below);
-                let _ = h.ext(TD_EXT_COMMIT, sh, 0, 2, &[], &[], &mut [])?;
+                let _ = h.ext0(TD_EXT_COMMIT, sh, 0, 2)?;
                 return Ok((false, need_split));
             }
             if ov_below && !ov_above {
                 ts.pre_mask |= 1u32 << d;
             } else if td_req {
-                let _ = h.ext(TD_EXT_COMMIT, sh, 0, 2, &[], &[], &mut [])?;
+                let _ = h.ext0(TD_EXT_COMMIT, sh, 0, 2)?;
                 return Ok((false, false));
             } else {
                 post_rels.union_with(dr);
@@ -756,7 +746,7 @@ pub fn prep_test_dim<H: JoinHost>(
             }
         }
         if has_unsafe {
-            let _ = h.ext(TD_EXT_COMMIT, sh, 0, 2, &[], &[], &mut [])?;
+            let _ = h.ext0(TD_EXT_COMMIT, sh, 0, 2)?;
             return Ok((false, false));
         }
         ts.has_post_drop |= !ts.res_above.is_empty();
@@ -769,24 +759,24 @@ pub fn prep_test_dim<H: JoinHost>(
             || multi_empty_none
             || ts.empty_none.overlaps(&ts.empty_all)
             || !ts.empty_none.is_subset(&post_rels)
-            || h.pg(AggJoinOp::RinfosRaise as u32, root, td_resid, 0)?[0] != 0
-            || h.pg(AggJoinOp::RinfosRaise as u32, root, td_elem_quals, 0)?[0] != 0
+            || h.rinfos_raise(root, td_resid)?
+            || h.rinfos_raise(root, td_elem_quals)?
         {
-            let _ = h.ext(TD_EXT_COMMIT, sh, 0, 2, &[], &[], &mut [])?;
+            let _ = h.ext0(TD_EXT_COMMIT, sh, 0, 2)?;
             return Ok((false, false));
         }
         for (d, jd) in dims_meta.iter().enumerate().take(hdr.nmain) {
             let dr = &sc.main_dim_rels[d];
             let in_pre = ((ts.pre_mask >> d) & 1) != 0;
             if in_pre && (star_preserves_dim(jd.mode) || jd.closing) {
-                let _ = h.ext(TD_EXT_COMMIT, sh, 0, 2, &[], &[], &mut [])?;
+                let _ = h.ext0(TD_EXT_COMMIT, sh, 0, 2)?;
                 return Ok((false, false));
             }
             if !in_pre
                 && dr.overlaps(&ts.empty_none)
                 && (!dr.is_subset(&ts.empty_none) || !star_emptied_by_dim(jd.mode))
             {
-                let _ = h.ext(TD_EXT_COMMIT, sh, 0, 2, &[], &[], &mut [])?;
+                let _ = h.ext0(TD_EXT_COMMIT, sh, 0, 2)?;
                 return Ok((false, false));
             }
         }
@@ -832,7 +822,7 @@ pub fn prep_test_dim<H: JoinHost>(
         &mut io_buf,
     )?;
     if sr[0] == 0 {
-        let _ = h.ext(TD_EXT_COMMIT, sh, 0, 2, &[], &[], &mut [])?;
+        let _ = h.ext0(TD_EXT_COMMIT, sh, 0, 2)?;
         return Ok((false, false));
     }
     let min_stage = sr[1] as i32;
@@ -859,14 +849,14 @@ pub fn prep_test_dim<H: JoinHost>(
             fact_pre.union_with(&sc.outer_join_rels);
         }
         for &sri in &sc.non_elem_resid {
-            let cl = h.bms_read(h.pg(AggJoinOp::RinfoInfo as u32, sri, 0, 0)?[2])?;
+            let cl = h.bms_read(h.rinfo_info(sri)?[2])?;
             let in_pre = cl.is_subset(&fact_pre);
             if (ts.res_above.contains(&sri) && in_pre) || (ts.res_below.contains(&sri) && !in_pre) {
-                let _ = h.ext(TD_EXT_COMMIT, sh, 0, 2, &[], &[], &mut [])?;
+                let _ = h.ext0(TD_EXT_COMMIT, sh, 0, 2)?;
                 return Ok((false, false));
             }
         }
-        let _ = h.ext(TD_EXT_TD_INFO, ts.td, ts.stage as u64, 1, &[], &[], &mut [])?;
+        let _ = h.ext0(TD_EXT_TD_INFO, ts.td, ts.stage as u64, 1)?;
     }
 
     let mut td_empty_none = 0u32;

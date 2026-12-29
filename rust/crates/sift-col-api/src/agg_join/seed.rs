@@ -77,7 +77,7 @@ fn values_rte_of<H: JoinHost>(
     let Some(rti) = h.bms_read(jd.rels_bms)?.singleton_member() else {
         return Ok(None);
     };
-    let info = h.ext(SD_EXT_VALUES_RTE, root, rti as u64, 0, &[], &[], &mut [])?;
+    let info = h.ext0(SD_EXT_VALUES_RTE, root, rti as u64, 0)?;
     let rtekind = info[0] as u32;
     let vlist = info[1];
     let nrows = info[2] as usize;
@@ -104,37 +104,27 @@ fn values_period_disjoint<H: JoinHost>(
         return Ok(true);
     }
     let dk = h.shape_dim_key(sh, d, 0)?;
-    let key_vi = h.pg(AggJoinOp::VarInfo as u32, dk.key_var, 0, 0)?;
+    let key_vi = h.pg_op(AggJoinOp::VarInfo, dk.key_var, 0, 0)?;
     let key_att = (key_vi[0] >> 32) as i32;
     let key_ty = (key_vi[1] & 0xffff_ffff) as u32;
-    let tc = h.ext(
-        SD_EXT_VALUES_RANGE_EVAL,
-        key_ty as u64,
-        0,
-        0,
-        &[],
-        &[],
-        &mut [],
-    )?[0];
+    let tc = h.ext0(SD_EXT_VALUES_RANGE_EVAL, key_ty as u64, 0, 0)?[0];
     if tc == 0 {
         return Ok(false);
     }
     if dk.kexpr != 0
-        && (h.pg(AggJoinOp::ContainVolatile as u32, dk.kexpr, 0, 0)?[0] != 0
-            || h.pg(AggJoinOp::PgexprPlanOk as u32, 0, dk.kexpr, 0)?[0] == 0)
+        && (h.contain_volatile(dk.kexpr)?
+            || h.pg_op(AggJoinOp::PgexprPlanOk, 0, dk.kexpr, 0)?[0] == 0)
     {
         return Ok(false);
     }
     let mut ranges: Vec<u64> = Vec::new();
     for row in h.list_ptrs(vlist)? {
-        let ev = h.ext(
+        let ev = h.ext_u64(
             SD_EXT_VALUES_RANGE_EVAL,
             root,
             row,
             1,
             &[rti as u64, dk.kexpr, key_att as u64],
-            &[],
-            &mut [],
         )?;
         match ev[0] {
             1 => continue, // NULL or empty range
@@ -153,7 +143,7 @@ fn values_period_disjoint<H: JoinHost>(
             if cmp_err.is_some() {
                 return Ordering::Equal;
             }
-            match h.ext(SD_EXT_RANGE_CMP_OVERLAP, tc, a, 0, &[b], &[], &mut []) {
+            match h.ext_u64(SD_EXT_RANGE_CMP_OVERLAP, tc, a, 0, &[b]) {
                 Ok(r) => (r[0] as i64).cmp(&0),
                 Err(e) => {
                     cmp_err = Some(e);
@@ -192,15 +182,7 @@ fn values_equi_unique<H: JoinHost>(h: &H, root: u64, sh: u64, d: usize) -> Resul
     if dk.kexpr != 0 || dk.null_safe || dk.kopno == 0 {
         return Ok(false);
     }
-    let meta = h.ext(
-        SD_EXT_VALUES_EQUI_EVAL,
-        dk.kopno as u64,
-        dk.kcoll as u64,
-        0,
-        &[],
-        &[],
-        &mut [],
-    )?;
+    let meta = h.ext0(SD_EXT_VALUES_EQUI_EVAL, dk.kopno as u64, dk.kcoll as u64, 0)?;
     let coll_det = meta[0] != 0;
     let eq_fn = meta[1];
     if !coll_det || eq_fn == 0 {
@@ -212,23 +194,21 @@ fn values_equi_unique<H: JoinHost>(h: &H, root: u64, sh: u64, d: usize) -> Resul
     if nrows <= 1 {
         return Ok(true);
     }
-    let att = (h.pg(AggJoinOp::VarInfo as u32, dk.key_var, 0, 0)?[0] >> 32) as i32;
+    let att = h.var_info(dk.key_var)?.attno;
     let mut vals: Vec<u64> = Vec::new();
     for row in h.list_ptrs(vlist)? {
-        let cell = h.ext(SD_EXT_VALUES_EQUI_EVAL, row, 0, att, &[], &[], &mut [])?;
+        let cell = h.ext0(SD_EXT_VALUES_EQUI_EVAL, row, 0, att)?;
         match cell[0] {
             1 => continue, // NULL
             2 => {
                 let dval = cell[1];
                 for &prev in &vals {
-                    if h.ext(
+                    if h.ext_u64(
                         SD_EXT_VALUES_EQUI_EVAL,
                         eq_fn,
                         dk.kcoll as u64,
                         -1,
                         &[prev, dval],
-                        &[],
-                        &mut [],
                     )?[0]
                         != 0
                     {
@@ -276,14 +256,12 @@ pub fn seed_dims<H: JoinHost>(
     allow_tests: bool,
 ) -> Result<bool, H::Error> {
     let hdr = h.shape_hdr(sh)?;
-    let init = h.ext(
+    let init = h.ext_u64(
         SD_EXT_INIT_EXT,
         plan,
         sh,
         if allow_tests { 1 } else { 0 },
         &[extra],
-        &[],
-        &mut [],
     )?;
     if init[0] == 0 {
         return Ok(false);
@@ -294,14 +272,14 @@ pub fn seed_dims<H: JoinHost>(
     }
     let mut ext_no_fanout = true;
     let mut ext_on_keeps_fact = false;
-    let budget = h.ext(SD_EXT_STAR_BUDGET, 0, 0, hdr.nd as i32, &[], &[], &mut [])?[0];
+    let budget = h.ext0(SD_EXT_STAR_BUDGET, 0, 0, hdr.nd as i32)?[0];
 
     for d in 0..hdr.nd {
         let jd = h.shape_dim(sh, d)?;
         let jd_rels = h.bms_read(jd.rels_bms)?;
         let is_singleton = jd_rels.is_singleton();
         let unique_keys = if jd.key_relid != 0 {
-            h.ext(SD_EXT_UNIQUE_ON_KEYS, root, sh, d as i32, &[], &[], &mut [])?[0] != 0
+            h.ext0(SD_EXT_UNIQUE_ON_KEYS, root, sh, d as i32)?[0] != 0
         } else {
             false
         };
@@ -328,7 +306,7 @@ pub fn seed_dims<H: JoinHost>(
         let mut ftype0 = 0u32;
         for k in 0..jd.nkeys {
             let dk = h.shape_dim_key(sh, d, k)?;
-            let kvi = h.pg(AggJoinOp::VarInfo as u32, dk.key_var, 0, 0)?;
+            let kvi = h.pg_op(AggJoinOp::VarInfo, dk.key_var, 0, 0)?;
             let kvarno = (kvi[0] & 0xffff_ffff) as u32;
             let kattno = (kvi[0] >> 32) as i32;
             let ktype = (kvi[1] & 0xffff_ffff) as u32;
@@ -344,19 +322,18 @@ pub fn seed_dims<H: JoinHost>(
                     return Ok(false);
                 }
                 for vr in h.list_ptrs(sk[1])? {
-                    let att = (h.pg(AggJoinOp::VarInfo as u32, vr, 0, 0)?[0] >> 32) as i32;
-                    let col_info =
-                        h.ext(SD_EXT_SEED_KEY_EXPR, plan, 0, -(att + 1), &[], &[], &mut [])?;
+                    let att = h.var_info(vr)?.attno;
+                    let col_info = h.ext0(SD_EXT_SEED_KEY_EXPR, plan, 0, -(att + 1))?;
                     let bad = if col_info[0] as u32 == SRC_DIM {
                         !dim_payload_ok(&dim_modes, col_info[1] as i32, d as i32)
                     } else {
-                        h.pg(AggJoinOp::SiftClass as u32, col_info[2], 0, 0)?[0] as u32 == CLS_NONE
+                        h.pg_op(AggJoinOp::SiftClass, col_info[2], 0, 0)?[0] as u32 == CLS_NONE
                     };
                     if bad {
                         return Ok(false);
                     }
                 }
-                let fty = h.pg(AggJoinOp::ExprType as u32, dk.probe, 0, 0)?[0] as u32;
+                let fty = h.expr_type(dk.probe)?;
                 if k == 0 {
                     ftype0 = fty;
                 }
@@ -391,14 +368,12 @@ pub fn seed_dims<H: JoinHost>(
             }
             let kres = if dk.kexpr != 0 { dk.kpos } else { 0 };
             let eff_kvarno = if is_singleton { 0 } else { kvarno };
-            let _ = h.ext(
+            let _ = h.ext_u64(
                 SD_EXT_DIM_COMMIT,
                 plan,
                 0,
                 ((d as i32) << 8) | (k as i32),
                 &[ktype as u64, kres as u64, kattno as u64, eff_kvarno as u64],
-                &[],
-                &mut [],
             )?;
         }
 
@@ -426,25 +401,20 @@ pub fn seed_dims<H: JoinHost>(
             | (if at_most_one { 4 } else { 0 })
             | (if sparse { 8 } else { 0 })
             | ((null_safe_mask as u64) << 16);
-        let _ = h.ext(
+        let _ = h.ext_u64(
             SD_EXT_DIM_COMMIT,
             plan,
             jd.rel_ptr,
             -(d as i32) - 1,
             &[jd.mode as u64, jd.nkeys as u64, dim_flags, span.to_bits()],
-            &[],
-            &mut [],
         )?;
     }
 
-    let ok = h.ext(
+    let ok = h.ext0(
         SD_EXT_FINISH_SEED,
         plan,
         sh,
         (if ext_no_fanout { 1 } else { 0 }) | (if ext_on_keeps_fact { 2 } else { 0 }),
-        &[],
-        &[],
-        &mut [],
     )?[0]
         != 0;
     Ok(ok)
@@ -461,12 +431,12 @@ fn rcol_in_expr<H: JoinHost>(h: &H, n: u64, attno: i32) -> Result<bool, H::Error
         return Ok(false);
     }
     if h.node_tag(n)? == NTAG_VAR {
-        let va = (h.pg(AggJoinOp::VarInfo as u32, n, 0, 0)?[0] >> 32) as i32;
+        let va = h.var_info(n)?.attno;
         if va == attno {
             return Ok(true);
         }
     }
-    let ch = h.pg(AggJoinOp::WalkExprChildren as u32, n, 0, 0)?[0];
+    let ch = h.pg_op(AggJoinOp::WalkExprChildren, n, 0, 0)?[0];
     for c in h.list_ptrs(ch)? {
         if rcol_in_expr(h, c, attno)? {
             return Ok(true);
@@ -476,7 +446,7 @@ fn rcol_in_expr<H: JoinHost>(h: &H, n: u64, attno: i32) -> Result<bool, H::Error
 }
 
 pub fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Error> {
-    let info = h.ext(SD_EXT_SPEC_EXT_INFO, plan, 0, 0, &[], &[], &mut [])?;
+    let info = h.ext0(SD_EXT_SPEC_EXT_INFO, plan, 0, 0)?;
     let x = info[0];
     if x == 0 {
         return Ok(0);
@@ -494,7 +464,7 @@ pub fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Erro
 
     let out_rel = info[2];
     let fact_rel = info[3];
-    let info2 = h.ext(SD_EXT_SPEC_EXT_INFO, plan, 0, 1, &[], &[], &mut [])?;
+    let info2 = h.ext0(SD_EXT_SPEC_EXT_INFO, plan, 0, 1)?;
     let fact_relid = (info2[0] & 0xffff_ffff) as u32;
     let fact_bri = info2[1];
     let elem_rels = info2[2];
@@ -503,7 +473,7 @@ pub fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Erro
     if !elem_semi && !has_test_dims {
         nmain = ndims;
     }
-    let quals_first = h.pg(AggJoinOp::RinfosRaise as u32, root, fact_bri, 0)?[0] != 0;
+    let quals_first = h.rinfos_raise(root, fact_bri)?;
     let empty_reads = if elem_semi && nmain == 0 {
         if quals_first || elem_fn != ELEM_UNNEST || has_elem_array {
             EMPTY_ALL
@@ -511,14 +481,12 @@ pub fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Erro
             EMPTY_NONE
         }
     } else if quals_first && nmain > 0 {
-        h.ext(
+        h.ext_u64(
             SD_EXT_SPEC_EXT_INFO,
             root,
             out_rel,
             2,
             &[fact_relid as u64, elem_rels],
-            &[],
-            &mut [],
         )?[0] as u32
     } else {
         EMPTY_NONE
@@ -530,9 +498,9 @@ pub fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Erro
             if skip_td_late && d >= nmain {
                 continue;
             }
-            let nk = h.ext(SD_EXT_LATE_CHECK, x, 0, d, &[], &[], &mut [])?[0] as i32;
+            let nk = h.ext0(SD_EXT_LATE_CHECK, x, 0, d)?[0] as i32;
             for k in 0..nk {
-                if h.ext(SD_EXT_LATE_CHECK, x, 1, (d << 8) | k, &[], &[], &mut [])?[0] != 0 {
+                if h.ext0(SD_EXT_LATE_CHECK, x, 1, (d << 8) | k)?[0] != 0 {
                     key_raises = true;
                     break 'dim_loop;
                 }
@@ -541,7 +509,7 @@ pub fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Erro
     }
     if !key_raises {
         for i in 0..nrcol {
-            let rc = h.ext(SD_EXT_LATE_CHECK, x, 2, i, &[], &[], &mut [])?;
+            let rc = h.ext0(SD_EXT_LATE_CHECK, x, 2, i)?;
             let jleaf = (rc[0] & 0xffff_ffff) as i32;
             let jmember = (rc[0] >> 32) as i32;
             let typid = (rc[1] & 0xffff_ffff) as u32;
@@ -559,14 +527,12 @@ pub fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Erro
     }
 
     let probe_empty = if key_raises && ndims > 0 {
-        h.ext(
+        h.ext_u64(
             SD_EXT_SPEC_EXT_INFO,
             root,
             out_rel,
             3,
             &[fact_relid as u64, elem_rels],
-            &[],
-            &mut [],
         )?[0] as u32
     } else {
         EMPTY_NONE
@@ -585,7 +551,7 @@ pub fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Erro
     if empty_reads == EMPTY_FIRST {
         commit_flags |= 8;
     }
-    let _ = h.ext(
+    let _ = h.ext_u64(
         SD_EXT_SPEC_EXT_INFO,
         plan,
         fact_rel,
@@ -596,8 +562,6 @@ pub fn spec_ext<H: JoinHost>(h: &H, plan: u64, root: u64) -> Result<u64, H::Erro
             empty_reads as u64,
             probe_empty as u64,
         ],
-        &[],
-        &mut [],
     )?;
     Ok(x)
 }

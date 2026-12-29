@@ -29,7 +29,7 @@ pub(crate) const CP_EXT_ADJUST_PROBE: u32 = 142;
 pub(crate) const CP_EXT_RINFO_EQ_META: u32 = 143;
 
 fn join_eq_rinfo<H: JoinHost>(h: &H, ri: u64) -> Result<bool, H::Error> {
-    let r = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?;
+    let r = h.rinfo_info(ri)?;
     let clause = r[0];
     let fl = r[1];
     let can_join = (fl & 1) != 0;
@@ -37,29 +37,19 @@ fn join_eq_rinfo<H: JoinHost>(h: &H, ri: u64) -> Result<bool, H::Error> {
     if !can_join || !has_hash_or_merge || h.node_tag(clause)? != NTAG_OPEXPR {
         return Ok(false);
     }
-    let oi = h.pg(AggJoinOp::OpexprInfo as u32, clause, 0, 0)?;
+    let oi = h.pg_op(AggJoinOp::OpexprInfo, clause, 0, 0)?;
     Ok((oi[1] & 0xffff_ffff) == 2)
 }
 
 fn opno_matches_ri<H: JoinHost>(h: &H, opno: u32, ri: u64) -> Result<bool, H::Error> {
-    let clause = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
-    let ri_opno = h.pg(AggJoinOp::OpexprInfo as u32, clause, 0, 0)?[0] as u32;
+    let clause = h.rinfo_clause(ri)?;
+    let ri_opno = h.opexpr_info(clause)?.opno;
     if ri_opno == opno {
         return Ok(true);
     }
-    let mlist = h.ext(CP_EXT_RINFO_EQ_META, ri, 0, 0, &[], &[], &mut [])?[1];
+    let mlist = h.ext0(CP_EXT_RINFO_EQ_META, ri, 0, 0)?[1];
     for opf in h.list_oids(mlist)? {
-        if h.ext(
-            CP_EXT_ACT_IN_OPFAMILY,
-            opno as u64,
-            opf as u64,
-            0,
-            &[],
-            &[],
-            &mut [],
-        )?[0]
-            != 0
-        {
+        if h.ext0(CP_EXT_ACT_IN_OPFAMILY, opno as u64, opf as u64, 0)?[0] != 0 {
             return Ok(true);
         }
     }
@@ -67,17 +57,17 @@ fn opno_matches_ri<H: JoinHost>(h: &H, opno: u32, ri: u64) -> Result<bool, H::Er
 }
 
 fn eq_ops_compatible<H: JoinHost>(h: &H, a: u64, b: u64) -> Result<bool, H::Error> {
-    let ca = h.pg(AggJoinOp::RinfoInfo as u32, a, 0, 0)?[0];
-    let cb = h.pg(AggJoinOp::RinfoInfo as u32, b, 0, 0)?[0];
-    let oa = h.pg(AggJoinOp::OpexprInfo as u32, ca, 0, 0)?;
-    let ob = h.pg(AggJoinOp::OpexprInfo as u32, cb, 0, 0)?;
+    let ca = h.rinfo_clause(a)?;
+    let cb = h.rinfo_clause(b)?;
+    let oa = h.pg_op(AggJoinOp::OpexprInfo, ca, 0, 0)?;
+    let ob = h.pg_op(AggJoinOp::OpexprInfo, cb, 0, 0)?;
     let coll_a = (oa[1] >> 32) as u32;
     let coll_b = (ob[1] >> 32) as u32;
     if coll_a != coll_b {
         return Ok(false);
     }
-    let ma = h.ext(CP_EXT_RINFO_EQ_META, a, 0, 0, &[], &[], &mut [])?;
-    let mb = h.ext(CP_EXT_RINFO_EQ_META, b, 0, 0, &[], &[], &mut [])?;
+    let ma = h.ext0(CP_EXT_RINFO_EQ_META, a, 0, 0)?;
+    let mb = h.ext0(CP_EXT_RINFO_EQ_META, b, 0, 0)?;
     if (ma[0] != 0 && ma[0] == mb[0]) || (oa[0] as u32) == (ob[0] as u32) {
         return Ok(true);
     }
@@ -90,7 +80,7 @@ fn param_scan_enforced_rinfos<H: JoinHost>(h: &H, p: u64) -> Result<Vec<u64>, H:
     let pi = h.path_info(p)?;
     match pi.tag {
         PTAG_INDEX => {
-            let ic_list = h.ext(CP_EXT_INDEX_CLAUSES, p, 0, 0, &[], &[], &mut [])?[0];
+            let ic_list = h.ext0(CP_EXT_INDEX_CLAUSES, p, 0, 0)?[0];
             Ok(h.list_ptrs(ic_list)?.to_vec())
         }
         PTAG_BITMAP_HEAP => param_scan_enforced_rinfos(h, pi.subpath_or_list),
@@ -133,9 +123,9 @@ fn outer_join_info<H: JoinHost>(
         return Ok(());
     }
     if matches!(pi.tag, PTAG_NEST | PTAG_HASH | PTAG_MERGE) {
-        let ji = h.pg(AggJoinOp::PathJoinInfo as u32, p, 0, 0)?;
+        let ji = h.pg_op(AggJoinOp::PathJoinInfo, p, 0, 0)?;
         let jt = (ji[0] & 0xffff_ffff) as i32;
-        let ch = h.pg(AggJoinOp::PathChildren as u32, p, 0, 0)?;
+        let ch = h.path_children(p)?;
         let outer = ch[0];
         let inner = ch[1];
         match jt {
@@ -174,35 +164,27 @@ fn dim_key_enforced<H: JoinHost>(
     }
     let pi = h.path_info(scan)?;
     let raw_probe = if pi.parent_other_member {
-        h.ext(
-            CP_EXT_ADJUST_PROBE,
-            root,
-            scan,
-            0,
-            &[dk.probe],
-            &[],
-            &mut [],
-        )?[0]
+        h.ext_u64(CP_EXT_ADJUST_PROBE, root, scan, 0, &[dk.probe])?[0]
     } else {
         dk.probe
     };
-    let fact_probe = h.pg(AggJoinOp::StripRelabel as u32, raw_probe, 0, 0)?[0];
-    let target = h.pg(AggJoinOp::StripRelabel as u32, dk.key_var, 0, 0)?[0];
+    let fact_probe = h.strip_relabel(raw_probe)?;
+    let target = h.strip_relabel(dk.key_var)?;
     let mut eqs: Vec<(u64, u64)> = Vec::new();
 
     for &ri in enforced {
         if !join_eq_rinfo(h, ri)? {
             continue;
         }
-        let clause = h.pg(AggJoinOp::RinfoInfo as u32, ri, 0, 0)?[0];
-        let oi = h.pg(AggJoinOp::OpexprInfo as u32, clause, 0, 0)?;
+        let clause = h.rinfo_clause(ri)?;
+        let oi = h.pg_op(AggJoinOp::OpexprInfo, clause, 0, 0)?;
         let opno = oi[0] as u32;
         let coll = (oi[1] >> 32) as u32;
         if (dk.kcoll != 0 && coll != dk.kcoll) || !opno_matches_ri(h, dk.kopno, ri)? {
             continue;
         }
-        let l = h.pg(AggJoinOp::StripRelabel as u32, oi[2], 0, 0)?[0];
-        let r = h.pg(AggJoinOp::StripRelabel as u32, oi[3], 0, 0)?[0];
+        let l = h.strip_relabel(oi[2])?;
+        let r = h.strip_relabel(oi[3])?;
         let other = if h.pg_equal(l, fact_probe)? {
             r
         } else if h.pg_equal(r, fact_probe)? {
@@ -213,7 +195,7 @@ fn dim_key_enforced<H: JoinHost>(
         if !h.pull_varnos(root, other)?.is_subset(frame_req) {
             continue;
         }
-        let parent_ec = h.ext(CP_EXT_RINFO_EQ_META, ri, 0, 0, &[], &[], &mut [])?[0];
+        let parent_ec = h.ext0(CP_EXT_RINFO_EQ_META, ri, 0, 0)?[0];
         if h.pg_equal(other, target)?
             && (opno == dk.kopno || (parent_ec != 0 && jd_rels.is_subset(frame_req)))
         {
@@ -230,10 +212,10 @@ fn dim_key_enforced<H: JoinHost>(
             if !join_eq_rinfo(h, jri)? {
                 continue;
             }
-            let jclause = h.pg(AggJoinOp::RinfoInfo as u32, jri, 0, 0)?[0];
-            let joi = h.pg(AggJoinOp::OpexprInfo as u32, jclause, 0, 0)?;
-            let jl = h.pg(AggJoinOp::StripRelabel as u32, joi[2], 0, 0)?[0];
-            let jr = h.pg(AggJoinOp::StripRelabel as u32, joi[3], 0, 0)?[0];
+            let jclause = h.rinfo_clause(jri)?;
+            let joi = h.pg_op(AggJoinOp::OpexprInfo, jclause, 0, 0)?;
+            let jl = h.strip_relabel(joi[2])?;
+            let jr = h.strip_relabel(joi[3])?;
             for &(en_node, en_seed) in &eqs {
                 let next = if h.pg_equal(jl, en_node)? {
                     jr

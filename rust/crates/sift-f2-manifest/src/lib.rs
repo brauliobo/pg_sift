@@ -19,7 +19,7 @@ pub mod edit;
 pub mod inspect;
 pub mod io;
 pub mod journal;
-pub mod le;
+pub use sift_f2_wire::le;
 pub mod manifest;
 pub mod meta;
 pub mod owners;
