@@ -22,10 +22,6 @@ pub(crate) use crate::f2::scope::leaf::plan::{
 use crate::scope::exec::run::abi::{CScopeStateTail, ScopeView};
 pub use crate::scope::exec::run::cube::*;
 pub use crate::scope::exec::run::pg_ops::*;
-pub(crate) use crate::scope::leaf::custom_scan::{
-    F2sPgDatumOpArgs, F2sPgMergeOpArgs, F2sPgMergeSortIoArgs, F2sPgTzOpArgs,
-};
-pub(crate) use crate::scope::leaf::entity_probe::BindIndexQualsArgs;
 use crate::shared::SiftScopeShapeC;
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -176,16 +172,16 @@ pub unsafe fn list_str(l: *const c_void, idx: i32) -> (*const c_char, u32) {
 }
 pub unsafe fn list_int_pair(l: *const c_void, idx: i32) -> (i32, i32) {
     unsafe {
-        let pair = { list_nth(l.cast(), idx) };
+        let pair = list_nth(l.cast(), idx);
         if { node_view(pair.cast(), false).kind } != 8 {
             return (
                 pg_list_nth_int(pair.cast(), 0),
                 pg_list_nth_int(pair.cast(), 1),
             );
         }
-        let integer = |i| primitive::IntVal::new(list_nth(pair.cast(), i).cast());
-        let first = { integer(0).query().index0 };
-        let (status, second) = { integer(1).with_status(ptr::null_mut()) };
+        let integer = |i| primitive::IntVal::new({ list_nth(pair.cast(), i).cast() });
+        let first = integer(0).query().index0;
+        let (status, second) = integer(1).with_status(ptr::null_mut());
         (first, if status.is_ok() { second.index0 } else { 0 })
     }
 }
@@ -243,17 +239,16 @@ unsafe fn child_run(
     err: *mut SiftErrBuf,
 ) -> Result<*mut c_void, SiftStatus> {
     unsafe {
-        let estate = { *child.cast::<*mut c_void>().add(2) };
-        let (status, query) =
-            { leaf::preaggregate::EsQueryCxt::new(estate.cast()).with_status(err) };
+        let estate = *child.cast::<*mut c_void>().add(2);
+        let (status, query) = leaf::preaggregate::EsQueryCxt::new(estate.cast()).with_status(err);
         crate::check_status(status)?;
-        let old = { pg_mcxt_switch(query.arg0.cast()) };
+        let old = pg_mcxt_switch(query.arg0.cast());
         let (status, slot) = if rescan {
-            let status = { leaf::custom_scan::ExecReScan::new(child.cast()).call(err) };
+            let status = leaf::custom_scan::ExecReScan::new(child.cast()).call(err);
             (status, child)
         } else {
             let (status, next) =
-                { leaf::custom_scan::ExecProcNode::new(child.cast()).with_status(err) };
+                leaf::custom_scan::ExecProcNode::new(child.cast()).with_status(err);
             (
                 status,
                 if next.flag0 {
@@ -435,20 +430,7 @@ pub unsafe fn cstring_to_text(
     err: *mut SiftErrBuf,
 ) -> Result<Datum, SiftStatus> {
     let mut out = 0usize;
-    let st = unsafe {
-        f2s_pg_datum_op(crate::scope::leaf::custom_scan::F2sPgDatumOpArgs {
-            op: 7,
-            fval: 0.0,
-            lo: 0,
-            hi: 0,
-            i0: len,
-            i1: 0,
-            k0: 0,
-            s,
-            out: &mut out,
-            err,
-        })
-    };
+    let st = unsafe { f2s_pg_datum_op(7, 0.0, 0, 0, len, 0, 0, s, &mut out, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -460,17 +442,17 @@ pub unsafe fn tz_is_utc() -> bool {
     let mut oi = 0i32;
     let mut eb = SiftErrBuf::uninit_header();
     unsafe {
-        let _ = f2s_pg_tz_op(crate::scope::leaf::custom_scan::F2sPgTzOpArgs {
-            op: -1,
-            a_in: 0,
-            b_in: 0,
-            c_in: 0,
-            o0: ptr::null_mut(),
-            o1: ptr::null_mut(),
-            o2: ptr::null_mut(),
-            oi: &mut oi,
-            err: eb.as_mut_ptr(),
-        });
+        let _ = f2s_pg_tz_op(
+            -1,
+            0,
+            0,
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut oi,
+            eb.as_mut_ptr(),
+        );
     }
     oi != 0
 }

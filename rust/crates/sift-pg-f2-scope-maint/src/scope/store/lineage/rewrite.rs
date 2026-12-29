@@ -2,7 +2,6 @@ use crate::scope::store::CSiftScopeSection;
 use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_pg_base::host_result;
 const LINEAGE_COPY_CHUNK: usize = 32768;
 use crate::f2::consts::SIFT_ENT_ROUTE_PARTS_MAGIC;
 #[repr(C)]
@@ -101,14 +100,16 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
         let mut base_len = 0u64;
         let mut has_parts = false;
         let hdr_size = sift_pg_base::guard::host_out(0u64, |output, eb| {
-            sift_f2b_hook_ent_route_rewrite_hdr(
-                out,
-                old_sec,
-                new_max_gen,
-                &mut base_len,
-                &mut has_parts,
-                output,
+            crate::status_of(
                 eb,
+                sift_f2b_hook_ent_route_rewrite_hdr(
+                    out,
+                    old_sec,
+                    new_max_gen,
+                    &mut base_len,
+                    &mut has_parts,
+                    output,
+                ),
             )
         })?;
         if hdr_size == 0 {
@@ -141,9 +142,9 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
             match new_gens.binary_search(&mg) {
                 Ok(idx) => old_to_new.push(idx as u32),
                 Err(_) => {
-                    return sift_pg_base::host_result!(sift_f2b_hook_ent_route_invariant(
-                        c"handoff ent_route: resolved part_gen missing".as_ptr()
-                    ));
+                    return sift_f2b_hook_ent_route_invariant(
+                        c"handoff ent_route: resolved part_gen missing".as_ptr(),
+                    );
                 }
             }
         }
@@ -151,9 +152,9 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
         let mut triples: Vec<CSiftEntRoutePartTriple> = read_typed_vec(old_sec, triples_off, nent)?;
         for t in &mut triples {
             if t.part_idx >= ph.nparts {
-                return sift_pg_base::host_result!(sift_f2b_hook_ent_route_invariant(
-                    c"handoff ent_route: part_idx out of range".as_ptr()
-                ));
+                return sift_f2b_hook_ent_route_invariant(
+                    c"handoff ent_route: part_idx out of range".as_ptr(),
+                );
             }
             t.part_idx = old_to_new[t.part_idx as usize];
         }
@@ -168,7 +169,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_rewrite_ent_route(
         crate::scope::store::scope_write_slice(out, &[out_ph])?;
         crate::scope::store::scope_write_slice(out, &new_gens)?;
         crate::scope::store::scope_write_slice(out, &triples)?;
-        host_result!(sift_f2b_hook_scope_write_pad(out))
+        sift_f2b_hook_scope_write_pad(out)
     }
 }
 pub(crate) use crate::scope::store::handoff_rt::sift_f2b_hook_handoff_build_object_run as sift_rs_f2b_handoff_build_object;

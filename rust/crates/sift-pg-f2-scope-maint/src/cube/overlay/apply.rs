@@ -11,13 +11,19 @@ unsafe fn parts_clean(
         let mut prev = 0u64;
         for j in 0..r.l1_count {
             let mut nd = SiftScopeL1NodeC::default();
-            crate::check_status(sift_f2a_scope_node_at(m, r.l1_first + j, &mut nd, err))?;
+            crate::check_status(crate::status_of(
+                err,
+                sift_f2a_scope_node_at(m, r.l1_first + j, &mut nd),
+            ))?;
             let clean = for_each_node_part_gen(m, &nd, err, |_, gen_val| {
                 if gen_val == prev {
                     return Ok(true);
                 }
                 let mut dirty = false;
-                crate::check_status(sift_f2a_ent_part_dirty(e, gen_val, &mut dirty, &mut *err))?;
+                crate::check_status(crate::status_of(
+                    &mut *err,
+                    sift_f2a_ent_part_dirty(e, gen_val, &mut dirty),
+                ))?;
                 if dirty {
                     return Ok(false);
                 }
@@ -31,50 +37,26 @@ unsafe fn parts_clean(
         Ok(true)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsF2aScopeOverlayKeyCubeArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub m: *const crate::cube::abi::SiftScopeMetaC,
-    pub r: *const SiftScopeL2RootC,
-    pub shape: SiftScopeShapeC,
-    pub q: &'a0 SiftScopeQueryNeedsC,
-    pub e: *const sift_abi::HostScopeEntity,
-    pub ed: &'a1 SiftScopeEditC,
-    pub out: *mut SiftScopeCubeAccC,
-    pub exact: &'a2 mut bool,
-    pub have_out: &'a3 mut bool,
-    pub err: &'a4 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
-    SiftRsF2aScopeOverlayKeyCubeArgs {
-        m,
-        r,
-        shape,
-        q,
-        e,
-        ed,
-        out,
-        exact,
-        have_out,
-        err,
-    }: SiftRsF2aScopeOverlayKeyCubeArgs<'_, '_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    r: *const SiftScopeL2RootC,
+    shape: SiftScopeShapeC,
+    q: &SiftScopeQueryNeedsC,
+    e: *const sift_abi::HostScopeEntity,
+    ed: &SiftScopeEditC,
+    out: *mut SiftScopeCubeAccC,
+    exact: &mut bool,
+    have_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let (qr, edr) = (q, &*ed);
         *exact = true;
         if edr.nchanged == 0 {
             if !r.is_null() {
                 let (mut stats, mut has) = (SiftScopeDeltaStatsC::default(), false);
-                let st = sift_f2a_scope_cube_live(
-                    crate::cube::delta::patch::SiftRsF2aScopeCubeLiveArgs {
-                        m,
-                        r,
-                        q: qr,
-                        e,
-                        out,
-                        st_in: &mut stats,
-                        has_out: &mut has,
-                        err,
-                    },
+                let st = crate::status_of(
+                    err,
+                    sift_f2a_scope_cube_live(m, r, qr, e, out, &mut stats, &mut has),
                 );
                 if st.is_ok() {
                     *exact = !stats.aborted;
@@ -82,7 +64,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
                 }
                 return st;
             }
-            crate::try_status!(scube_init_inner(out, shape, err));
+            crate::try_status!(crate::status_of(err, scube_init_inner(out, shape)));
             sift_scube_free(out);
             *have_out = false;
             return SiftStatus::Ok;
@@ -103,24 +85,28 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
         if try_patch {
             let mut have = false;
             if !r.is_null() {
-                crate::try_status!(sift_f2a_scope_key_gross_cube(m, r, qr, out, &mut have, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_f2a_scope_key_gross_cube(m, r, qr, out, &mut have)
+                ));
             }
             if !have {
-                crate::try_status!(scube_init_inner(out, shape, err));
+                crate::try_status!(crate::status_of(err, scube_init_inner(out, shape)));
             }
             let mut patch_res = 0u32;
-            let st =
-                sift_f2a_scope_cube_patch(crate::cube::delta::patch::SiftRsF2aScopeCubePatchArgs {
-                    acc: out,
-                    q: qr,
+            let st = crate::status_of(
+                err,
+                sift_f2a_scope_cube_patch(
+                    out,
+                    qr,
                     e,
-                    added: edr.added,
-                    nadded: edr.nadded,
-                    removed: edr.removed,
-                    nremoved: edr.nremoved,
-                    rc_out: &mut patch_res,
-                    err,
-                });
+                    edr.added,
+                    edr.nadded,
+                    edr.removed,
+                    edr.nremoved,
+                    &mut patch_res,
+                ),
+            );
             if !st.is_ok() {
                 sift_scube_free(out);
                 return st;
@@ -140,18 +126,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
         sift_f2a_meta_overlay_info(m, &mut meta_flags, &mut slot_cut);
         let ex = sift_pg_base::try_status!(
             value,
-            nodes_cube(crate::cube::overlay::NodesCubeArgs {
-                m,
-                meta_flags,
-                slot_cut,
-                r,
-                shape,
-                q: qr,
-                e,
-                ed: edr,
-                out,
-                err
-            })
+            nodes_cube(m, meta_flags, slot_cut, r, shape, qr, e, edr, out, err)
         );
         let has = (*out).row_count > 0;
         if !has {
@@ -160,7 +135,7 @@ pub unsafe fn sift_rs_f2a_scope_overlay_key_cube(
         *exact = ex;
         *have_out = has;
         SiftStatus::Ok
-    }
+    })
 }
 unsafe fn strides_overlap(
     e: *const sift_abi::HostScopeEntity,
@@ -170,7 +145,10 @@ unsafe fn strides_overlap(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let (mut st_ptr, mut n) = (ptr::null(), 0u32);
-        crate::check_status(sift_f2a_ent_strides(e, gidx, &mut st_ptr, &mut n, err))?;
+        crate::check_status(crate::status_of(
+            err,
+            sift_f2a_ent_strides(e, gidx, &mut st_ptr, &mut n),
+        ))?;
         if n == 0 {
             return Ok(true);
         }
@@ -192,7 +170,10 @@ unsafe fn span_granules(
 ) -> Result<Vec<u32>, SiftStatus> {
     unsafe {
         let mut ng = 0u32;
-        crate::check_status(sift_f2a_monthmap_ngranules(m, r, &mut ng, err))?;
+        crate::check_status(crate::status_of(
+            err,
+            sift_f2a_monthmap_ngranules(m, r, &mut ng),
+        ))?;
         let cap = ng.max(1);
         let mut ords = vec![0u32; cap as usize];
         let mut held = vec![0u8; nrefs as usize];
@@ -200,7 +181,10 @@ unsafe fn span_granules(
         let mo_hi = span_last_month(span);
         for mo in mo_lo..=mo_hi {
             let mut k = 0u32;
-            let st = sift_f2a_monthmap_granules(m, r, mo, ords.as_mut_ptr(), cap, &mut k, err);
+            let st = crate::status_of(
+                err,
+                sift_f2a_monthmap_granules(m, r, mo, ords.as_mut_ptr(), cap, &mut k),
+            );
             st.into_result()?;
             for &o in &ords[..k as usize] {
                 held[o as usize] = 1;
@@ -215,52 +199,32 @@ unsafe fn span_granules(
         Ok(want)
     }
 }
-struct KeyGranulesSliceArgs<'a0, 'a1, 'a2, 'a3> {
+unsafe fn key_granules_slice(
     m: *const crate::cube::abi::SiftScopeMetaC,
     meta_flags: u32,
     slot_cut: *const [f64; 2],
-    r: &'a0 SiftScopeL2RootC,
+    r: &SiftScopeL2RootC,
     q: *const SiftScopeQueryNeedsC,
     e: *const sift_abi::HostScopeEntity,
-    span: &'a1 SiftScopeSpanC,
-    skip: &'a2 [i64],
+    span: &SiftScopeSpanC,
+    skip: &[i64],
     acc: *mut SiftScopeCubeAccC,
-    err: &'a3 mut SiftErrBuf,
-}
-unsafe fn key_granules_slice(
-    KeyGranulesSliceArgs {
-        m,
-        meta_flags,
-        slot_cut,
-        r,
-        q,
-        e,
-        span,
-        skip,
-        acc,
-        err,
-    }: KeyGranulesSliceArgs<'_, '_, '_, '_>,
+    err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     unsafe {
         let mut nrefs = 0u32;
-        crate::check_status(sift_f2a_scope_key_refs(
-            m,
-            r,
-            ptr::null_mut(),
-            &mut nrefs,
+        crate::check_status(crate::status_of(
             err,
+            sift_f2a_scope_key_refs(m, r, ptr::null_mut(), &mut nrefs),
         ))?;
         if nrefs == 0 {
             return Ok(0);
         }
         let mut refs = vec![SiftScopeGranRefC::default(); nrefs as usize];
         let mut got = 0u32;
-        crate::check_status(sift_f2a_scope_key_refs(
-            m,
-            r,
-            refs.as_mut_ptr(),
-            &mut got,
+        crate::check_status(crate::status_of(
             err,
+            sift_f2a_scope_key_refs(m, r, refs.as_mut_ptr(), &mut got),
         ))?;
         let want = span_granules(m, r, span, nrefs, err)?;
         let unfilt = if q.is_null() {
@@ -288,8 +252,9 @@ unsafe fn key_granules_slice(
                 &mut rows
             };
             let (mut dead, mut map) = (ptr::null(), ptr::null());
-            crate::check_status(sift_f2a_ent_granule_rows(
-                e, gidx, rows, &mut dead, &mut map, err,
+            crate::check_status(crate::status_of(
+                err,
+                sift_f2a_ent_granule_rows(e, gidx, rows, &mut dead, &mut map),
             ))?;
             let rows = rows.as_rows();
             read += 1;
@@ -310,45 +275,34 @@ unsafe fn key_granules_slice(
                     continue;
                 }
                 let mut owns = false;
-                crate::check_status(sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns, err))?;
+                crate::check_status(crate::status_of(
+                    err,
+                    sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns),
+                ))?;
                 if owns {
-                    crate::check_status(scube_add_row_inner(acc, rows, i, map, slot_cut, err))?;
+                    crate::check_status(crate::status_of(
+                        err,
+                        scube_add_row_inner(acc, rows, i, map, slot_cut),
+                    ))?;
                 }
             }
         }
         Ok(read)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsF2aScopeOverlaySliceArgs<'a0, 'a1> {
-    pub m: *const crate::cube::abi::SiftScopeMetaC,
-    pub r: *const SiftScopeL2RootC,
-    pub key: i64,
-    pub q: *const SiftScopeQueryNeedsC,
-    pub e: *const sift_abi::HostScopeEntity,
-    pub changed: *const i64,
-    pub nchanged: u32,
-    pub span: SiftScopeSpanC,
-    pub acc: *mut SiftScopeCubeAccC,
-    pub read_out: &'a0 mut u32,
-    pub err: &'a1 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_f2a_scope_overlay_slice(
-    SiftRsF2aScopeOverlaySliceArgs {
-        m,
-        r,
-        key,
-        q,
-        e,
-        changed,
-        nchanged,
-        span,
-        acc,
-        read_out,
-        err,
-    }: SiftRsF2aScopeOverlaySliceArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
+    m: *const crate::cube::abi::SiftScopeMetaC,
+    r: *const SiftScopeL2RootC,
+    key: i64,
+    q: *const SiftScopeQueryNeedsC,
+    e: *const sift_abi::HostScopeEntity,
+    changed: *const i64,
+    nchanged: u32,
+    span: SiftScopeSpanC,
+    acc: *mut SiftScopeCubeAccC,
+    read_out: &mut u32,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         if span.all {
             return set_err(
                 err,
@@ -363,7 +317,10 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
         let mut own = Vec::with_capacity(nchanged as usize);
         for &mem in sift_pg_base::guard::opt_slice(changed, nchanged.max(0) as usize) {
             let mut owns = false;
-            crate::try_status!(sift_f2a_ent_owns(e, mem, key, &mut owns, err));
+            crate::try_status!(crate::status_of(
+                err,
+                sift_f2a_ent_owns(e, mem, key, &mut owns)
+            ));
             if owns {
                 own.push(mem);
             }
@@ -373,21 +330,12 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
         sift_f2a_meta_overlay_info(m, &mut meta_flags, &mut slot_cut);
         let mut read = 0u32;
         if !r.is_null() {
-            read = match key_granules_slice(KeyGranulesSliceArgs {
-                m,
-                meta_flags,
-                slot_cut,
-                r: &*r,
-                q,
-                e,
-                span: &span,
-                skip: &own,
-                acc,
-                err,
-            }) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
+            read =
+                match key_granules_slice(m, meta_flags, slot_cut, &*r, q, e, &span, &own, acc, err)
+                {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
         }
         if !own.is_empty() {
             let (cubes, has) =
@@ -395,24 +343,23 @@ pub unsafe fn sift_rs_f2a_scope_overlay_slice(
                     Ok(v) => v,
                     Err(st) => return st,
                 };
-            crate::try_status!(merge_and_free_cubes(acc, cubes, &has[..own.len()], err));
+            crate::try_status!(crate::status_of(
+                err,
+                merge_and_free_cubes(acc, cubes, &has[..own.len()])
+            ));
         }
         let mut added: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let mut has_added = false;
-        crate::try_status!(sift_f2a_ent_added_cube(
-            e,
-            key,
-            span,
-            &raw mut added,
-            &mut has_added,
-            err
+        crate::try_status!(crate::status_of(
+            err,
+            sift_f2a_ent_added_cube(e, key, span, &raw mut added, &mut has_added)
         ));
         if has_added {
-            let mst = scube_merge_inner(acc, &added, ptr::null(), err);
+            let mst = crate::status_of(err, scube_merge_inner(acc, &added, ptr::null()));
             sift_scube_free(&mut added);
             crate::try_status!(mst);
         }
         *read_out = read;
         SiftStatus::Ok
-    }
+    })
 }

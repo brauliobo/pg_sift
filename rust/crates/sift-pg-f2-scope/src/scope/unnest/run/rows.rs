@@ -129,9 +129,8 @@ pub(crate) unsafe fn pre_vet_add(
     key: &CScanKeyData,
     allow_null: bool,
     next_group: &mut c_int,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let first_leaf = *r.first.add(key.sk_attno as usize);
         if (key.sk_flags & UN_SK_SEARCHNULL) != 0 {
             pre_vet_add_isnull(u, r, first_leaf);
@@ -141,14 +140,16 @@ pub(crate) unsafe fn pre_vet_add(
         let mut td = ptr::null_mut();
         let mut hdrless = false;
         let mut natts = 0i32;
-        crate::try_status!(u_pg_rel_meta(
-            u.host.cast(),
-            &mut store,
-            false,
-            &mut td,
-            &mut hdrless,
-            &mut natts,
+        crate::try_status!(crate::status_of(
             err,
+            u_pg_rel_meta(
+                u.host.cast(),
+                &mut store,
+                false,
+                &mut td,
+                &mut hdrless,
+                &mut natts
+            )
         ));
         let sch = &*r.schema;
         let mut ck = make_col_keys(sch, r.first, td, false, false);
@@ -271,7 +272,7 @@ pub(crate) unsafe fn pre_vet_add(
             u.pre_vet.npred += 1;
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) fn restrict_pre_vet(u: &mut CUnRun, b: &CSiftF2ExtBatch) -> bool {
     unsafe {
@@ -372,9 +373,8 @@ pub(crate) unsafe fn star_filter(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     keep_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (nd, p_ndims) = {
             let (p, x) = (&*u.pipe, &*u.x);
             let nd = if x.elem.semi { p.ndims } else { x.td_after };
@@ -422,14 +422,13 @@ pub(crate) unsafe fn star_filter(
         }
         *keep_out = count_active_bits(&u.bs.mask, usize::from(b.n)) != 0;
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) unsafe fn star_parent_left(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         if u.bs.n_active == 0 {
             return SiftStatus::Ok;
         }
@@ -456,14 +455,13 @@ pub(crate) unsafe fn star_parent_left(
             u.parent_match_mask |= 1u32 << d;
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) unsafe fn restrict_quals(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
     active_out: &mut u16,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut heap = [0u64; VEC_WORDS];
         let mut cardinality = [0i64; VEC_LEN + UN_VEC_PAD / size_of::<i64>()];
@@ -484,14 +482,14 @@ pub(crate) unsafe fn restrict_quals(
                     u.bqv[i] = *u.fv.add(u.bqcol[i] as usize);
                 }
             }
-            crate::try_status!(u_pg_bq_filter(u.bq, &mut u.bs, err));
+            u_pg_bq_filter(u.bq, &mut u.bs)?;
         }
         let final_act = merge_heap_mask(&mut u.bs.mask, &heap, usize::from(b.n));
         u.bs.n_active = final_act;
         u.bs.all_active = final_act == u.bs.n_raw;
         u.bs.has_sel = false;
         *active_out = final_act;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(crate) fn drop_failed(u: &mut CUnRun, n: usize) -> bool {
@@ -545,8 +543,8 @@ unsafe extern "C" fn bq_col_cb(arg: *mut c_void, c: *const CSiftAggInCol) -> *co
         &u.bqv[idx]
     }
 }
-pub(crate) unsafe fn setup_bq(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
+pub(crate) unsafe fn setup_bq(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         if ((*u.spec).vqual).is_null() {
             return SiftStatus::Ok;
         }
@@ -556,9 +554,12 @@ pub(crate) unsafe fn setup_bq(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErrBu
             err,
             st: SiftStatus::Ok,
         };
-        crate::try_status!(u_pg_bq_open(u, bq_col_cb, (&raw mut cb).cast(), err));
+        crate::try_status!(crate::status_of(
+            err,
+            u_pg_bq_open(u, bq_col_cb, (&raw mut cb).cast())
+        ));
         cb.st
-    }
+    })
 }
 pub(crate) unsafe fn scope_filter(
     u: &mut CUnRun,

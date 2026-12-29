@@ -6,18 +6,13 @@ pub unsafe fn sift_rs_f2a_scope_gidx_part(
     part_gen: *mut u64,
     granule_id: *mut u32,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mr = &*m;
         if is_native_v3(mr) {
-            return sift_rs_f2a_v3_gidx_part(
-                m,
-                u64::from(gidx),
-                part_gen,
-                granule_id,
-                found_out,
+            return crate::status_of(
                 err,
+                sift_rs_f2a_v3_gidx_part(m, u64::from(gidx), part_gen, granule_id, found_out),
             );
         }
         let (mut lo, mut hi) = (0u32, mr.hdr.nparts);
@@ -50,19 +45,21 @@ pub unsafe fn sift_rs_f2a_scope_gidx_part(
         *granule_id = gidx - part.base_granule_idx;
         *found_out = true;
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_scope_node_refs(
     m: *const SiftScopeMetaC,
     n: *const SiftScopeL1NodeC,
     out: *mut SiftScopeGranRefC,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (mr, nr) = (&*m, &*n);
         let mut ref_off = 0u64;
-        crate::try_status!(sift_rs_f2a_scope_l1_base(m, n, &mut ref_off, err));
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2a_scope_l1_base(m, n, &mut ref_off)
+        ));
         let (owned, view) = match crate::f2::cube::bytes_view(
             ptr::from_ref(&mr.l1),
             ref_off,
@@ -103,7 +100,7 @@ pub unsafe fn sift_rs_f2a_scope_node_refs(
         }
         *n_out = u32::from(nr.nrefs);
         SiftStatus::Ok
-    }
+    })
 }
 pub(super) unsafe fn find_overlay_root(
     mr: &SiftScopeMetaC,
@@ -116,20 +113,22 @@ pub(super) unsafe fn find_overlay_root(
     }
     let mut ov = ptr::null();
     crate::check_status(unsafe {
-        sift_rs_f2a_scope_l2_find_ord(
-            &*mr.delta_overlay,
-            scope_key,
-            scratch,
-            ptr::null_mut(),
-            &mut ov,
+        crate::status_of(
             err,
+            sift_rs_f2a_scope_l2_find_ord(
+                &*mr.delta_overlay,
+                scope_key,
+                scratch,
+                ptr::null_mut(),
+                &mut ov,
+            ),
         )
     })?;
     Ok((!ov.is_null()).then_some(ov))
 }
-struct ReadMonthCubeFromArgs<'a0> {
+unsafe fn read_month_cube_from(
     m: *const SiftScopeMetaC,
-    sec: &'a0 SiftScopeSectionC,
+    sec: &SiftScopeSectionC,
     dir_off: u64,
     nmonths: u32,
     cbase: u64,
@@ -137,56 +136,45 @@ struct ReadMonthCubeFromArgs<'a0> {
     need: SiftScopeNeedMaskC,
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-}
-unsafe fn read_month_cube_from(
-    ReadMonthCubeFromArgs {
-        m,
-        sec,
-        dir_off,
-        nmonths,
-        cbase,
-        month,
-        need,
-        out,
-        ok_out,
-        err,
-    }: ReadMonthCubeFromArgs<'_>,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mut c = SiftScopeMonthCellC::default();
         match month_cell(sec, dir_off, nmonths, month, &mut c, err) {
-            Ok(true) => sift_rs_f2a_scube_read_ext(SiftRsF2aScubeReadExtArgs {
-                m,
-                s: ptr::from_ref(sec),
-                off: cbase + u64::from(c.cube_off),
-                len: c.cube_len,
-                need,
-                a: out,
-                ok_out,
+            Ok(true) => crate::status_of(
                 err,
-            }),
+                sift_rs_f2a_scube_read_ext(
+                    m,
+                    ptr::from_ref(sec),
+                    cbase + u64::from(c.cube_off),
+                    c.cube_len,
+                    need,
+                    out,
+                    ok_out,
+                ),
+            ),
             Ok(false) => {
                 *ok_out = false;
                 SiftStatus::Ok
             }
             Err(st) => st,
         }
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_scope_key_refs(
     m: *const SiftScopeMetaC,
     r: &SiftScopeL2RootC,
     out: *mut SiftScopeGranRefC,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (mr, rr) = (&*m, r);
         let mut dr = SiftScopeL2RootC::default();
         match find_overlay_root(mr, rr.scope_key, &mut dr, err) {
             Ok(Some(ov)) => {
-                return sift_rs_f2a_scope_key_refs(mr.delta_overlay, &*ov, out, n_out, err);
+                return crate::status_of(
+                    err,
+                    sift_rs_f2a_scope_key_refs(mr.delta_overlay, &*ov, out, n_out),
+                );
             }
             Ok(None) => {}
             Err(st) => return st,
@@ -208,19 +196,16 @@ pub unsafe fn sift_rs_f2a_scope_key_refs(
             }
             if !out.is_null() {
                 let mut nr = 0u32;
-                crate::try_status!(sift_rs_f2a_scope_node_refs(
-                    m,
-                    nd,
-                    out.add(n as usize),
-                    &mut nr,
-                    err
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_rs_f2a_scope_node_refs(m, nd, out.add(n as usize), &mut nr)
                 ));
             }
             n += u64::from(nd.nrefs);
         }
         *n_out = n as u32;
         SiftStatus::Ok
-    }
+    })
 }
 pub fn sift_bloom_blocks(members: u32) -> u32 {
     ((members.wrapping_mul(10).wrapping_add(255)) / 256).max(1)
@@ -263,12 +248,14 @@ unsafe fn sorted_list_has(
         let mid = lo + (n - lo) / 2;
         let mut v = 0i64;
         crate::check_status(unsafe {
-            sift_f2a_bytes_read(
-                ptr::from_ref(s),
-                off + u64::from(mid) * 8,
-                8,
-                ptr::from_mut(&mut v).cast(),
+            crate::status_of(
                 err,
+                sift_f2a_bytes_read(
+                    ptr::from_ref(s),
+                    off + u64::from(mid) * 8,
+                    8,
+                    ptr::from_mut(&mut v).cast(),
+                ),
             )
         })?;
         if v == member {
@@ -287,9 +274,8 @@ pub unsafe fn sift_rs_f2a_scope_node_has_member(
     n: *const SiftScopeL1NodeC,
     member: i64,
     has_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (mr, nr) = (&*m, &*n);
         if member < nr.member_lo || member > nr.member_hi {
             *has_out = false;
@@ -301,7 +287,10 @@ pub unsafe fn sift_rs_f2a_scope_node_has_member(
         }
         let boff = if (nr.flags & SIFT_L1_REL_OFF) != 0 {
             let mut base = 0u64;
-            crate::try_status!(sift_rs_f2a_scope_l1_base(m, n, &mut base, err));
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_scope_l1_base(m, n, &mut base)
+            ));
             base + u64::from(nr.bloom_off)
         } else {
             u64::from(nr.bloom_off)
@@ -317,12 +306,14 @@ pub unsafe fn sift_rs_f2a_scope_node_has_member(
             let h = sift_f2a_member_hash(member);
             let blk_idx = (h >> 32) % u64::from(nr.bloom_len / 32);
             let mut bits = [0u8; 32];
-            crate::try_status!(sift_f2a_bytes_read(
-                ptr::from_ref(&mr.l1),
-                boff + blk_idx * 32,
-                32,
-                bits.as_mut_ptr().cast(),
+            crate::try_status!(crate::status_of(
                 err,
+                sift_f2a_bytes_read(
+                    ptr::from_ref(&mr.l1),
+                    boff + blk_idx * 32,
+                    32,
+                    bits.as_mut_ptr().cast()
+                )
             ));
             *has_out = bloom_block_has(&bits, h);
             return SiftStatus::Ok;
@@ -341,7 +332,7 @@ pub unsafe fn sift_rs_f2a_scope_node_has_member(
             }
             Err(st) => st,
         }
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_scope_node_hits_any(
     m: *const SiftScopeMetaC,
@@ -349,18 +340,17 @@ pub unsafe fn sift_rs_f2a_scope_node_hits_any(
     sorted: &[i64],
     nm: u32,
     hit_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let nr = &*n;
         if nm == 0 {
             *hit_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let vals = sorted;
         if vals[vals.len() - 1] < nr.member_lo || vals[0] > nr.member_hi {
             *hit_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (mut lo, mut hi) = (0usize, vals.len());
         while lo < hi {
@@ -373,21 +363,19 @@ pub unsafe fn sift_rs_f2a_scope_node_hits_any(
         }
         if nr.bloom_len == 0 {
             *hit_out = lo < vals.len() && vals[lo] <= nr.member_hi;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         while lo < vals.len() && vals[lo] <= nr.member_hi {
             let mut has = false;
-            crate::try_status!(sift_rs_f2a_scope_node_has_member(
-                m, n, vals[lo], &mut has, err
-            ));
+            sift_rs_f2a_scope_node_has_member(m, n, vals[lo], &mut has)?;
             if has {
                 *hit_out = true;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             lo += 1;
         }
         *hit_out = false;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 unsafe fn month_cell(
@@ -402,12 +390,14 @@ unsafe fn month_cell(
     while lo < hi {
         let mid = lo + (hi - lo) / 2;
         crate::check_status(unsafe {
-            sift_f2a_bytes_read(
-                ptr::from_ref(s),
-                off + u64::from(mid) * (size_of::<SiftScopeMonthCellC>() as u64),
-                size_of::<SiftScopeMonthCellC>() as u64,
-                ptr::from_mut(cell).cast(),
+            crate::status_of(
                 err,
+                sift_f2a_bytes_read(
+                    ptr::from_ref(s),
+                    off + u64::from(mid) * (size_of::<SiftScopeMonthCellC>() as u64),
+                    size_of::<SiftScopeMonthCellC>() as u64,
+                    ptr::from_mut(cell).cast(),
+                ),
             )
         })?;
         if cell.month_id == month {
@@ -428,21 +418,22 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
     need: SiftScopeNeedMaskC,
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (mr, rr) = (&*m, &*r);
         let mut dr = SiftScopeL2RootC::default();
         match find_overlay_root(mr, rr.scope_key, &mut dr, err) {
             Ok(Some(ov)) => {
-                return sift_rs_f2a_scope_key_cube_mask_stored(
-                    mr.delta_overlay,
-                    ov,
-                    month,
-                    need,
-                    out,
-                    ok_out,
+                return crate::status_of(
                     err,
+                    sift_rs_f2a_scope_key_cube_mask_stored(
+                        mr.delta_overlay,
+                        ov,
+                        month,
+                        need,
+                        out,
+                        ok_out,
+                    ),
                 );
             }
             Ok(None) => {}
@@ -450,18 +441,21 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
         }
         if (rr.flags & SIFT_L2_PART_LOCAL) != 0 {
             let mut ord = u32::MAX;
-            crate::try_status!(sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord, err));
-            return sift_f2a_v3_key_cube_needs(
-                crate::cube::native_v3_read::SiftRsF2aV3KeyCubeNeedsArgs {
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord)
+            ));
+            return crate::status_of(
+                err,
+                sift_f2a_v3_key_cube_needs(
                     m,
-                    key_ord: ord,
+                    ord,
                     month,
-                    distinct: need.distinct,
-                    dim_bins: need.dim_bins,
+                    need.distinct,
+                    need.dim_bins,
                     out,
                     ok_out,
-                    err,
-                },
+                ),
             );
         }
         let base = if (rr.flags & SIFT_L2_REL_OFF) != 0 {
@@ -480,30 +474,34 @@ pub unsafe fn sift_rs_f2a_scope_key_cube_mask_stored(
             } else {
                 u64::from(rr.all_cube_off)
             };
-            return sift_rs_f2a_scube_read_ext(SiftRsF2aScubeReadExtArgs {
-                m,
-                s: ptr::from_ref(&mr.l2),
-                off,
-                len: rr.all_cube_len,
-                need,
-                a: out,
-                ok_out,
+            return crate::status_of(
                 err,
-            });
+                sift_rs_f2a_scube_read_ext(
+                    m,
+                    ptr::from_ref(&mr.l2),
+                    off,
+                    rr.all_cube_len,
+                    need,
+                    out,
+                    ok_out,
+                ),
+            );
         }
-        read_month_cube_from(ReadMonthCubeFromArgs {
-            m,
-            sec: &mr.l2,
-            dir_off: base + u64::from(rr.month_dir_off),
-            nmonths: u32::from(rr.nmonths),
-            cbase,
-            month,
-            need,
-            out,
-            ok_out,
+        crate::status_of(
             err,
-        })
-    }
+            read_month_cube_from(
+                m,
+                &mr.l2,
+                base + u64::from(rr.month_dir_off),
+                u32::from(rr.nmonths),
+                cbase,
+                month,
+                need,
+                out,
+                ok_out,
+            ),
+        )
+    })
 }
 pub unsafe fn sift_rs_f2a_scope_key_cube(
     m: *const SiftScopeMetaC,
@@ -511,38 +509,26 @@ pub unsafe fn sift_rs_f2a_scope_key_cube(
     month: i32,
     out: *mut SiftScopeCubeAccC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_f2a_scope_key_cube_mask(m, r, month, need_all(), out, ok_out, err) }
-}
-#[derive(Debug)]
-pub struct SiftRsF2aScopeNodeCubeNeedsStoredArgs<'a0> {
-    pub m: *const SiftScopeMetaC,
-    pub n: *const SiftScopeL1NodeC,
-    pub month: i32,
-    pub distinct: bool,
-    pub dim_bins: bool,
-    pub out: *mut SiftScopeCubeAccC,
-    pub ok_out: *mut bool,
-    pub err: &'a0 mut SiftErrBuf,
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_f2a_scope_key_cube_mask(m, r, month, need_all(), out, ok_out) }
 }
 pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
-    SiftRsF2aScopeNodeCubeNeedsStoredArgs {
-        m,
-        n,
-        month,
-        distinct,
-        dim_bins,
-        out,
-        ok_out,
-        err,
-    }: SiftRsF2aScopeNodeCubeNeedsStoredArgs<'_>,
-) -> SiftStatus {
-    unsafe {
+    m: *const SiftScopeMetaC,
+    n: *const SiftScopeL1NodeC,
+    month: i32,
+    distinct: bool,
+    dim_bins: bool,
+    out: *mut SiftScopeCubeAccC,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let (mr, nr) = (&*m, &*n);
         let mut l1b = 0u64;
         if (nr.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 {
-            crate::try_status!(sift_rs_f2a_scope_l1_base(m, n, &mut l1b, err));
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_scope_l1_base(m, n, &mut l1b)
+            ));
         }
         let base = if (nr.flags & SIFT_L1_REL_OFF) != 0 {
             l1b
@@ -555,16 +541,18 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
             0
         };
         if month == SIFT_SCOPE_NO_MONTH {
-            return sift_rs_f2a_scube_read_ext(SiftRsF2aScubeReadExtArgs {
-                m,
-                s: ptr::from_ref(&mr.l1),
-                off: base + u64::from(nr.all_cube_off),
-                len: nr.all_cube_len,
-                need: legacy_need(distinct, dim_bins),
-                a: out,
-                ok_out,
+            return crate::status_of(
                 err,
-            });
+                sift_rs_f2a_scube_read_ext(
+                    m,
+                    ptr::from_ref(&mr.l1),
+                    base + u64::from(nr.all_cube_off),
+                    nr.all_cube_len,
+                    legacy_need(distinct, dim_bins),
+                    out,
+                    ok_out,
+                ),
+            );
         }
         if (nr.flags & SIFT_L1_MONTHS_FROM_DAYS) != 0 {
             if nr.day_len == 0
@@ -576,20 +564,25 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
             let mut days: SiftScopeDayTableC = FromZeros::new_zeroed();
             sift_sday_init(&raw mut days);
             let (mut owned, mut dbytes) = (ptr::null_mut(), ptr::null());
-            let st = sift_f2a_bytes_view(
-                ptr::from_ref(&mr.l1),
-                base + u64::from(nr.day_off),
-                u64::from(nr.day_len),
-                &mut owned,
-                &mut dbytes,
+            let st = crate::status_of(
                 err,
+                sift_f2a_bytes_view(
+                    ptr::from_ref(&mr.l1),
+                    base + u64::from(nr.day_off),
+                    u64::from(nr.day_len),
+                    &mut owned,
+                    &mut dbytes,
+                ),
             );
             if !st.is_ok() {
                 sift_sday_free(&mut days);
                 return st;
             }
             let mut ok = false;
-            let st = sift_rs_f2a_l1_days_read(dbytes, nr.day_len, &mut days, &mut ok, err);
+            let st = crate::status_of(
+                err,
+                sift_rs_f2a_l1_days_read(dbytes, nr.day_len, &mut days, &mut ok),
+            );
             pfree(owned);
             if !st.is_ok() || !ok {
                 sift_sday_free(&mut days);
@@ -599,7 +592,10 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
             }
             let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
             sift_smonth_init(&raw mut months);
-            let st = sift_rs_f2a_smonth_from_days(&mut months, days.shape, &days, err);
+            let st = crate::status_of(
+                err,
+                sift_rs_f2a_smonth_from_days(&mut months, days.shape, &days),
+            );
             sift_sday_free(&mut days);
             if !st.is_ok() {
                 sift_smonth_free(&mut months);
@@ -619,17 +615,19 @@ pub unsafe fn sift_rs_f2a_scope_node_cube_needs_stored(
             *ok_out = found;
             return SiftStatus::Ok;
         }
-        read_month_cube_from(ReadMonthCubeFromArgs {
-            m,
-            sec: &mr.l1,
-            dir_off: base + u64::from(nr.month_dir_off),
-            nmonths: u32::from(nr.nmonths),
-            cbase,
-            month,
-            need: legacy_need(distinct, dim_bins),
-            out,
-            ok_out,
+        crate::status_of(
             err,
-        })
-    }
+            read_month_cube_from(
+                m,
+                &mr.l1,
+                base + u64::from(nr.month_dir_off),
+                u32::from(nr.nmonths),
+                cbase,
+                month,
+                legacy_need(distinct, dim_bins),
+                out,
+                ok_out,
+            ),
+        )
+    })
 }

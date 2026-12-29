@@ -18,54 +18,36 @@ pub(crate) use crate::f2::cube::ent_month_read::sift_rs_f2a_em_find_entity as si
 pub(crate) unsafe fn sift_f2a_em_flush_frame(
     f: *mut sift_abi::HostBufFile,
     frame: &mut StringInfoDataC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_flush_frame(f.cast(), frame, err)
-    }
+    })
 }
 pub(crate) use crate::f2::cube::ent_month::finish::sift_rs_f2a_em_get as sift_f2a_em_get;
 pub(crate) use crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_merge_slot as sift_f2a_em_merge_slot;
 pub(crate) use crate::f2::cube::ent_month_read::cursor::sift_em_presence_done as sift_f2a_em_presence_done;
 pub(crate) use crate::f2::cube::ent_month_read::sift_rs_f2a_em_open_sec_hdr as sift_f2a_em_open_sec_hdr;
-pub(crate) struct SiftF2aEmReadCubePresenceArgs<'a0, 'a1> {
-    pub(crate) meta: *const c_void,
-    pub(crate) hdr: *const SiftScopeEntityMonthHeaderC,
-    pub(crate) e: *const SiftScopeEntityMonthEntryC,
-    pub(crate) meas_mask: SiftMeasMaskC,
-    pub(crate) whole_month: bool,
-    pub(crate) any_row: &'a0 mut bool,
-    pub(crate) present: *mut SiftMeasMaskC,
-    pub(crate) skip: *mut SiftMeasMaskC,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
 #[inline]
 pub(crate) unsafe fn sift_f2a_em_read_cube_presence(
-    SiftF2aEmReadCubePresenceArgs {
-        meta,
-        hdr,
-        e,
-        meas_mask,
-        whole_month,
-        any_row,
-        present,
-        skip,
-        err,
-    }: SiftF2aEmReadCubePresenceArgs<'_, '_>,
-) -> SiftStatus {
+    meta: *const c_void,
+    hdr: *const SiftScopeEntityMonthHeaderC,
+    e: *const SiftScopeEntityMonthEntryC,
+    meas_mask: SiftMeasMaskC,
+    whole_month: bool,
+    any_row: &mut bool,
+    present: *mut SiftMeasMaskC,
+    skip: *mut SiftMeasMaskC,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::cube::ent_month_read::cursor::sift_rs_f2a_em_read_cube_presence(
-            crate::f2::cube::ent_month_read::cursor::SiftRsF2aEmReadCubePresenceArgs {
-                m: meta.cast(),
-                hdr,
-                e,
-                meas_mask,
-                require_rows: whole_month,
-                any_io: any_row,
-                present_io: present,
-                skip_io: skip,
-                err,
-            },
+            meta.cast(),
+            hdr,
+            e,
+            meas_mask,
+            whole_month,
+            any_row,
+            present,
+            skip,
         )
     }
 }
@@ -79,8 +61,7 @@ pub(crate) unsafe fn sift_f2a_emit_begin_section(
     nsec: &mut u32,
     tag: u16,
     off_out: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::cube::emit::sections::sift_rs_f2a_emit_begin_section(
             out,
@@ -88,7 +69,6 @@ pub(crate) unsafe fn sift_f2a_emit_begin_section(
             nsec,
             tag,
             off_out,
-            err,
         )
     }
 }
@@ -113,7 +93,12 @@ pub(crate) unsafe extern "C" fn sift_f2a_mpost_check(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::f2::cube::mpost_read::sift_rs_f2a_mpost_check(sec, ok_out, err) }
+    unsafe {
+        crate::status_of(
+            err,
+            crate::f2::cube::mpost_read::sift_rs_f2a_mpost_check(sec, ok_out),
+        )
+    }
 }
 #[inline]
 pub(crate) unsafe extern "C" fn sift_f2a_pck2_check(
@@ -121,7 +106,12 @@ pub(crate) unsafe extern "C" fn sift_f2a_pck2_check(
     ok_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    unsafe { crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_check(sec, ok_out, &mut *err) }
+    unsafe {
+        crate::status_of(
+            &mut *err,
+            crate::f2::cube::pair_ckpt::sift_rs_f2a_pck2_check(sec, ok_out),
+        )
+    }
 }
 pub(crate) use crate::f2::cube::emit::sift_rs_f2a_put_refs as sift_f2a_put_refs;
 pub(crate) use crate::f2::cube::evict::fold::sift_rs_f2a_sbld_l1_materialize as sift_f2a_sbld_l1_materialize;

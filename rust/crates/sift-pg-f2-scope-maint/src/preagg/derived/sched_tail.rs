@@ -76,29 +76,16 @@ pub struct SiftScheduleRunPlanC {
     pub use_sort: bool,
     pub pad: u8,
 }
-pub(crate) struct SiftDerivedSchedulePlanRunArgs<'a0> {
-    pub(crate) nparts: c_int,
-    pub(crate) split: u64,
-    pub(crate) planned: c_int,
-    pub(crate) more: bool,
-    pub(crate) locked: bool,
-    pub(crate) in_parallel: bool,
-    pub(crate) unordered: bool,
-    pub(crate) has_whole: bool,
-    pub(crate) out: &'a0 mut SiftScheduleRunPlanC,
-}
 pub(crate) fn sift_derived_schedule_plan_run(
-    SiftDerivedSchedulePlanRunArgs {
-        nparts,
-        split,
-        planned,
-        more,
-        locked,
-        in_parallel,
-        unordered,
-        has_whole,
-        out,
-    }: SiftDerivedSchedulePlanRunArgs<'_>,
+    nparts: c_int,
+    split: u64,
+    planned: c_int,
+    more: bool,
+    locked: bool,
+    in_parallel: bool,
+    unordered: bool,
+    has_whole: bool,
+    out: &mut SiftScheduleRunPlanC,
 ) {
     let p = plan_schedule_run(PlanScheduleRunArgs {
         nparts,
@@ -164,27 +151,15 @@ pub struct SiftIdleTailCandC {
     pub is_live_part: bool,
     pub pad: [u8; 2],
 }
-pub(crate) struct SiftDerivedPlanIdleTailCandsArgs<'a0, 'a1, 'a2> {
-    pub(crate) cands: &'a0 [SiftIdleTailCandC],
-    pub(crate) ncands: c_int,
-    pub(crate) live_part_tail_blocks: u64,
-    pub(crate) cut_io: &'a1 mut u32,
-    pub(crate) hw: u32,
-    pub(crate) min_blocks: u32,
-    pub(crate) kept_idx_out: *mut c_int,
-    pub(crate) nkept_out: &'a2 mut c_int,
-}
 pub(crate) unsafe fn sift_derived_plan_idle_tail_cands(
-    SiftDerivedPlanIdleTailCandsArgs {
-        cands,
-        ncands,
-        live_part_tail_blocks,
-        cut_io,
-        hw,
-        min_blocks,
-        kept_idx_out,
-        nkept_out,
-    }: SiftDerivedPlanIdleTailCandsArgs<'_, '_, '_>,
+    cands: &[SiftIdleTailCandC],
+    ncands: c_int,
+    live_part_tail_blocks: u64,
+    cut_io: &mut u32,
+    hw: u32,
+    min_blocks: u32,
+    kept_idx_out: *mut c_int,
+    nkept_out: &mut c_int,
 ) -> bool {
     unsafe {
         let _n = ncands.max(0) as usize;
@@ -244,27 +219,15 @@ pub(crate) fn sift_derived_live_tail_part_owns_hw(
         ptype, hw, is_packed, is_remote, stream_hi, header_blk, pages,
     )
 }
-pub(crate) struct SiftDerivedPrecheckTailPinnedArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) derived_state: u8,
-    pub(crate) dir_blocks: &'a0 [u32],
-    pub(crate) rec_gens: &'a1 [u64],
-    pub(crate) rec_hdrs: &'a2 [u32],
-    pub(crate) nrecs: c_int,
-    pub(crate) cut: u32,
-    pub(crate) check_idx_out: *mut c_int,
-    pub(crate) ncheck_out: &'a3 mut c_int,
-}
 pub(crate) unsafe fn sift_derived_precheck_tail_pinned(
-    SiftDerivedPrecheckTailPinnedArgs {
-        derived_state,
-        dir_blocks,
-        rec_gens,
-        rec_hdrs,
-        nrecs,
-        cut,
-        check_idx_out,
-        ncheck_out,
-    }: SiftDerivedPrecheckTailPinnedArgs<'_, '_, '_, '_>,
+    derived_state: u8,
+    dir_blocks: &[u32],
+    rec_gens: &[u64],
+    rec_hdrs: &[u32],
+    nrecs: c_int,
+    cut: u32,
+    check_idx_out: *mut c_int,
+    ncheck_out: &mut c_int,
 ) -> bool {
     unsafe {
         let _nr = nrecs.max(0) as usize;

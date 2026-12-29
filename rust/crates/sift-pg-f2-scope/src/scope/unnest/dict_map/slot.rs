@@ -1,4 +1,4 @@
-use super::{CopyCellArgs, UnDictMapState, copy_cell, resolve_todo_all, use_dict_inner};
+use super::{UnDictMapState, copy_cell, resolve_todo_all, use_dict_inner};
 use crate::f2::scope::unnest::par::UnParSlotFull;
 use crate::f2::scope::unnest::run::abi::*;
 use crate::shared::{CSiftF2ElemStream, CSiftF2ExtBatch};
@@ -43,9 +43,8 @@ pub(crate) unsafe fn dict_fill_slot_inner(
     sl: &mut UnParSlotFull,
     first: u32,
     nelems: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         sl.serial_only = false;
         sl.has_dict = false;
         sl.dict_dim_mask = 0;
@@ -79,7 +78,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
         let dm = &mut *u.dict_map.cast::<UnDictMapState>();
         let dict = (*es).child_dict[0];
         let mut ok = false;
-        crate::try_status!(use_dict_inner(u, dm, dict, &mut ok, err));
+        crate::try_status!(crate::status_of(err, use_dict_inner(u, dm, dict, &mut ok)));
         if !ok {
             return SiftStatus::Ok;
         }
@@ -209,13 +208,16 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 dm.todo[ntodo] = code;
                 ntodo += 1;
                 if ntodo == VEC_LEN {
-                    crate::try_status!(resolve_todo_all(u, dm, ntodo as u32, err));
+                    crate::try_status!(crate::status_of(
+                        err,
+                        resolve_todo_all(u, dm, ntodo as u32)
+                    ));
                     ntodo = 0;
                 }
             }
         }
         if ntodo > 0 {
-            crate::try_status!(resolve_todo_all(u, dm, ntodo as u32, err));
+            crate::try_status!(crate::status_of(err, resolve_todo_all(u, dm, ntodo as u32)));
         }
         let words = cap.div_ceil(64) + 1;
         for k in 0..nderive {
@@ -226,17 +228,19 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 ptr::copy_nonoverlapping(dr.valid, sl.drv_valid[k], words);
                 for c in 0..cap {
                     if ((*dr.valid.add(c >> 6) >> (c & 63)) & 1) != 0 {
-                        crate::try_status!(copy_cell(CopyCellArgs {
-                            cx: sl.base.strings.cast(),
-                            t: dr.vtype,
-                            typlen: dr.typlen,
-                            typbyval: dr.typbyval,
-                            da: (sl.drv_data[k]).cast(),
-                            di: c,
-                            sa: dr.data.cast(),
-                            si: c,
-                            err
-                        }));
+                        crate::try_status!(crate::status_of(
+                            err,
+                            copy_cell(
+                                sl.base.strings.cast(),
+                                dr.vtype,
+                                dr.typlen,
+                                dr.typbyval,
+                                (sl.drv_data[k]).cast(),
+                                c,
+                                dr.data.cast(),
+                                c
+                            )
+                        ));
                     }
                 }
             }
@@ -256,17 +260,19 @@ pub(crate) unsafe fn dict_fill_slot_inner(
                 ptr::copy_nonoverlapping(dd.kexpr_valid, sl.kexpr[d].valid, words);
                 for c in 0..cap {
                     if ((*dd.kexpr_valid.add(c >> 6) >> (c & 63)) & 1) != 0 {
-                        crate::try_status!(copy_cell(CopyCellArgs {
-                            cx: sl.base.strings.cast(),
-                            t: dd.dim_ktype,
-                            typlen: dd.dim_ktyplen,
-                            typbyval: dd.dim_ktypbyval,
-                            da: (sl.kexpr[d].data).cast(),
-                            di: c,
-                            sa: dd.kexpr_data.cast(),
-                            si: c,
-                            err
-                        }));
+                        crate::try_status!(crate::status_of(
+                            err,
+                            copy_cell(
+                                sl.base.strings.cast(),
+                                dd.dim_ktype,
+                                dd.dim_ktyplen,
+                                dd.dim_ktypbyval,
+                                (sl.kexpr[d].data).cast(),
+                                c,
+                                dd.kexpr_data.cast(),
+                                c
+                            )
+                        ));
                     }
                 }
             }
@@ -277,7 +283,7 @@ pub(crate) unsafe fn dict_fill_slot_inner(
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) fn dict_drv_active(u: &CUnRun, k: usize) -> bool {
     unsafe {

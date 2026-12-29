@@ -1,30 +1,16 @@
 use super::*;
 use sift_abi::handles::SiftPart;
-pub(crate) struct SiftPreaggCondBuildFromSecArgs<'a0> {
-    pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    pub(crate) input: *const c_void,
-    pub(crate) dicts: *const *const SiftDictEnc,
-    pub(crate) dir: *const CSiftGranuleDesc,
-    pub(crate) pag_sec: *const c_void,
-    pub(crate) pag_len: u64,
-    pub(crate) first_gran: u32,
-    pub(crate) ng: u32,
-    pub(crate) by_granule: bool,
-    pub(crate) len_out: &'a0 mut u64,
-}
 pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
-    SiftPreaggCondBuildFromSecArgs {
-        spec,
-        input,
-        dicts,
-        dir,
-        pag_sec,
-        pag_len,
-        first_gran,
-        ng,
-        by_granule,
-        len_out,
-    }: SiftPreaggCondBuildFromSecArgs<'_>,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    input: *const c_void,
+    dicts: *const *const SiftDictEnc,
+    dir: *const CSiftGranuleDesc,
+    pag_sec: *const c_void,
+    pag_len: u64,
+    first_gran: u32,
+    ng: u32,
+    by_granule: bool,
+    len_out: &mut u64,
 ) -> *mut c_void {
     unsafe {
         *len_out = 0;
@@ -116,34 +102,34 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
                     gran_ncells[k] = nc;
                 }
             }
-            if sift_preagg_read_granule(SiftPreaggReadGranuleArgs {
+            if sift_preagg_read_granule(
                 input,
-                spec: spec.cast(),
+                spec.cast(),
                 g,
-                gd: dir.add(g as usize),
+                dir.add(g as usize),
                 want,
                 phys_want,
-                pred_want: ptr::null(),
-                pred_phys: ptr::null(),
+                ptr::null(),
+                ptr::null(),
                 dicts,
-                images: ptr::null_mut(),
+                ptr::null_mut(),
                 cols,
-                selection: &mut selected,
-                nrows_out: &mut nrows,
-            }) && nrows > 0
+                &mut selected,
+                &mut nrows,
+            ) && nrows > 0
             {
-                sift_preagg_cond_build_add_granule(SiftPreaggCondBuildAddGranuleArgs {
+                sift_preagg_cond_build_add_granule(
                     cb,
-                    g: tgt_g,
-                    cubes: cubes.as_ptr(),
-                    ncubes: ncubes as c_int,
+                    tgt_g,
+                    cubes.as_ptr(),
+                    ncubes as c_int,
                     cols,
                     nrows,
                     dicts,
                     selected,
-                    gran_cells: gran_cells.as_ptr(),
-                    gran_ncells: gran_ncells.as_ptr(),
-                });
+                    gran_cells.as_ptr(),
+                    gran_ncells.as_ptr(),
+                );
             }
             MemoryContextSwitchTo(outer.cast());
             MemoryContextReset(gran_cx.cast());
@@ -156,39 +142,21 @@ pub(crate) unsafe fn sift_preagg_cond_build_from_sec(
         out_buf
     }
 }
-pub(crate) struct SiftPreaggF24AppendSectionsArgs<'a0, 'a1> {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    pub(crate) input: *const c_void,
-    pub(crate) dicts: *const *const SiftDictEnc,
-    pub(crate) dir: *const CSiftGranuleDesc,
-    pub(crate) pag_sec: &'a0 CSecInput,
-    pub(crate) link_flags: u32,
-    pub(crate) first_gran: u32,
-    pub(crate) ng: u32,
-    pub(crate) cube_elems: *const u64,
-    pub(crate) member_rows: u64,
-    pub(crate) sections: *mut CSecInput,
-    pub(crate) nsections: &'a1 mut c_int,
-    pub(crate) max_sections: c_int,
-}
 pub(crate) unsafe fn sift_preagg_f24_append_sections(
-    SiftPreaggF24AppendSectionsArgs {
-        index,
-        spec,
-        input,
-        dicts,
-        dir,
-        pag_sec,
-        link_flags,
-        first_gran,
-        ng,
-        cube_elems,
-        member_rows,
-        sections,
-        nsections,
-        max_sections,
-    }: SiftPreaggF24AppendSectionsArgs<'_, '_>,
+    index: *mut sift_abi::HostRel,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    input: *const c_void,
+    dicts: *const *const SiftDictEnc,
+    dir: *const CSiftGranuleDesc,
+    pag_sec: &CSecInput,
+    link_flags: u32,
+    first_gran: u32,
+    ng: u32,
+    cube_elems: *const u64,
+    member_rows: u64,
+    sections: *mut CSecInput,
+    nsections: &mut c_int,
+    max_sections: c_int,
 ) {
     unsafe {
         if pag_sec.data.is_null()
@@ -217,17 +185,17 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
         }
         let pred_hash = sift_preagg_family_predicate_hash((*cspec).predicate);
         let mut fm_len = 0u64;
-        let fm_data = sift_preagg_family_meta_serialize(SiftPreaggFamilyMetaSerializeArgs {
-            pag_sec: pag_sec.data.cast(),
-            pag_len: pag_sec.len,
-            grain: (*cspec).granularity as u8,
+        let fm_data = sift_preagg_family_meta_serialize(
+            pag_sec.data.cast(),
+            pag_sec.len,
+            (*cspec).granularity as u8,
             dict_domains,
-            predicate_hash: pred_hash,
-            ncond_preds: (*cspec).ncond_streams as u16,
+            pred_hash,
+            (*cspec).ncond_streams as u16,
             cube_elems,
             member_rows,
-            len_out: &mut fm_len,
-        });
+            &mut fm_len,
+        );
         if !fm_data.is_null() && *nsections < max_sections {
             sift_preagg_family_meta_ensure_compat(index);
             let idx = *nsections as usize;
@@ -245,18 +213,18 @@ pub(crate) unsafe fn sift_preagg_f24_append_sections(
             && *nsections < max_sections
         {
             let mut cs_len = 0u64;
-            let cs_data = sift_preagg_cond_build_from_sec(SiftPreaggCondBuildFromSecArgs {
+            let cs_data = sift_preagg_cond_build_from_sec(
                 spec,
                 input,
                 dicts,
                 dir,
-                pag_sec: pag_sec.data.cast(),
-                pag_len: pag_sec.len,
+                pag_sec.data.cast(),
+                pag_sec.len,
                 first_gran,
                 ng,
-                by_granule: (*cspec).granularity == SIFT_PREAGG_GRANULE as i32,
-                len_out: &mut cs_len,
-            });
+                (*cspec).granularity == SIFT_PREAGG_GRANULE as i32,
+                &mut cs_len,
+            );
             if !cs_data.is_null() {
                 sift_preagg_family_meta_ensure_compat(index);
                 let idx = *nsections as usize;

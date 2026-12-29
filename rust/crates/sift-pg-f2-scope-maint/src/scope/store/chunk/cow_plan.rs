@@ -13,7 +13,6 @@ use core::ptr;
 use sift_abi::HostRel;
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 const SIFT_SCOPE_COW_TAGS: usize = (SEC_SCOPE_COW_MM - SEC_SCOPE_COW_CHUNK + 1) as usize;
 use crate::f2::scope::common::SIFT_SCOPE_COW_TARGET_PACKED;
 const SIFT_SCOPE_COW_PART_LIVE_DENOM: u64 = 2;
@@ -151,14 +150,7 @@ fn copy_local(
     let mut buf = [0u8; BLCKSZ];
     while from < to {
         let n = (to - from).min(BLCKSZ as u64);
-        unsafe {
-            sift_pg_base::host_result!(sift_f2b_hook_cow_plan_read_packed(
-                packed.cast(),
-                from,
-                n,
-                buf.as_mut_ptr()
-            ))
-        }?;
+        unsafe { sift_f2b_hook_cow_plan_read_packed(packed.cast(), from, n, buf.as_mut_ptr()) }?;
         unsafe { crate::scope::store::write_scope_data(local.cast(), buf.as_ptr().cast(), n) }?;
         from += n;
     }
@@ -168,50 +160,33 @@ fn span_crc(packed: *const c_void, base_off: u64, len: u64) -> Result<u32, SiftE
     unsafe {
         let mut buf = vec![0u8; (len as usize).clamp(1, 64 * 1024)];
         if len <= buf.len() as u64 {
-            host_result!(sift_f2b_hook_cow_plan_read_packed(
-                packed.cast(),
-                base_off,
-                len,
-                buf.as_mut_ptr()
-            ))?;
+            sift_f2b_hook_cow_plan_read_packed(packed.cast(), base_off, len, buf.as_mut_ptr())?;
             return Ok(crc32c(&buf[..len as usize]));
         }
         let mut full = vec![0u8; len as usize];
         let mut off = 0u64;
         while off < len {
             let n = (len - off).min(BLCKSZ as u64);
-            host_result!(sift_f2b_hook_cow_plan_read_packed(
+            sift_f2b_hook_cow_plan_read_packed(
                 packed.cast(),
                 base_off + off,
                 n,
-                full[off as usize..].as_mut_ptr()
-            ))?;
+                full[off as usize..].as_mut_ptr(),
+            )?;
             off += n;
         }
         Ok(crc32c(&full))
     }
 }
-pub(crate) struct SiftRsF2bCowPlanArgs<'a0, 'a1, 'a2> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) packed: *const c_void,
-    pub(crate) old: *mut c_void,
-    pub(crate) spans_ptr: &'a0 [CScopeCowSpan],
-    pub(crate) nspans: i32,
-    pub(crate) local: *mut c_void,
-    pub(crate) cost_out: &'a1 mut u64,
-    pub(crate) dir_out: &'a2 mut *mut CScopeCowDir,
-}
 pub(crate) unsafe fn sift_rs_f2b_cow_plan(
-    SiftRsF2bCowPlanArgs {
-        rel,
-        packed,
-        old,
-        spans_ptr,
-        nspans,
-        local,
-        cost_out,
-        dir_out,
-    }: SiftRsF2bCowPlanArgs<'_, '_, '_>,
+    rel: *mut HostRel,
+    packed: *const c_void,
+    old: *mut c_void,
+    spans_ptr: &[CScopeCowSpan],
+    nspans: i32,
+    local: *mut c_void,
+    cost_out: &mut u64,
+    dir_out: &mut *mut CScopeCowDir,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let n = nspans.max(0) as usize;
@@ -279,13 +254,13 @@ pub(crate) unsafe fn sift_rs_f2b_cow_plan(
                     let prev = &prior_spans[p];
                     let mut matched = false;
                     if prev.tag == s.tag && prev.len == s.len && prev.crc == s.crc {
-                        host_result!(sift_f2b_hook_cow_same_payload(
+                        sift_f2b_hook_cow_same_payload(
                             old.cast(),
                             prev,
                             packed,
                             in_s.off,
-                            &mut matched
-                        ))?;
+                            &mut matched,
+                        )?;
                     }
                     if matched {
                         s.part_gen = prev.part_gen;
@@ -364,20 +339,20 @@ pub(crate) unsafe fn sift_rs_f2b_cow_write_from(
             vec![ptr::null_mut(); src_spans.len()];
         cow_dir_batches_exec(&src_spans, &write, |tag, idxs, blen| {
             sift_pg_base::guard::call_host(|__err| {
-                sift_f2b_hook_cow_flush_batch(
-                    crate::scope::store::cow::rt::SiftF2bHookCowFlushBatchArgs {
+                crate::status_of(
+                    __err,
+                    sift_f2b_hook_cow_flush_batch(
                         rel,
                         build,
                         packed,
                         src_dir,
-                        parts_cache: parts_cache.as_mut_ptr(),
+                        parts_cache.as_mut_ptr(),
                         dir,
                         tag,
-                        idxs: idxs.as_ptr(),
-                        nb: idxs.len() as u32,
-                        len: blen,
-                        err: __err,
-                    },
+                        idxs.as_ptr(),
+                        idxs.len() as u32,
+                        blen,
+                    ),
                 )
             })
         })
@@ -399,7 +374,10 @@ pub(crate) unsafe fn sift_rs_f2b_cow_needs_repack(
     unsafe {
         let (mut dir, mut cx) = (ptr::null(), ptr::null_mut());
         let prev = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, output, eb)
+            crate::status_of(
+                eb,
+                sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, output),
+            )
         })?;
         let need = if dir.is_null() {
             false
@@ -421,7 +399,10 @@ pub(crate) unsafe fn sift_rs_f2b_cow_dead_bytes(
     unsafe {
         let (mut dir, mut cx) = (ptr::null(), ptr::null_mut());
         let prev = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, output, eb)
+            crate::status_of(
+                eb,
+                sift_f2b_hook_cow_root_open_dir(rel, root, &mut dir, &mut cx, output),
+            )
         })?;
         let (dead, total) = if dir.is_null() {
             (0, 0)
@@ -443,7 +424,10 @@ pub(crate) unsafe fn sift_rs_f2b_cow_repack(
     done_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let done = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_f2b_hook_cow_repack_run(rel, build, root, publication_cost, started, output, eb)
+        crate::status_of(
+            eb,
+            sift_f2b_hook_cow_repack_run(rel, build, root, publication_cost, started, output),
+        )
     })?;
     *done_out = done;
     Ok(())

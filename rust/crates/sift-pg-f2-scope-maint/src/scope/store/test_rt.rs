@@ -1,7 +1,7 @@
 #![cfg(feature = "testing")]
 use super::INVALID_BLOCK_NUMBER;
 use super::absorb_rt::sift_pg_f2_store_open;
-use super::build_rt::{SiftScopeStorageBuildArgs, sift_scope_storage_build};
+use super::build_rt::sift_scope_storage_build;
 use super::ent_cb_rt::sift_f2s_entity;
 use super::ent_rt::sift_f2s_parts_new;
 use super::named_parts::sift_f2s_named_parts;
@@ -29,9 +29,9 @@ use crate::f2::cube::route_api::object::{
     sift_scope_meta_close, sift_scope_slice_cube,
 };
 use crate::f2::cube::route_api::{
-    SiftScopeLatestRingArgs, sift_scope_latest_ring, sift_scope_monthmap_bucket_granules,
-    sift_scope_monthmap_buckets, sift_scope_monthmap_ngranules, sift_scope_monthmap_nmonths,
-    sift_scope_topk_get, sift_scope_topk_get_ring,
+    sift_scope_latest_ring, sift_scope_monthmap_bucket_granules, sift_scope_monthmap_buckets,
+    sift_scope_monthmap_ngranules, sift_scope_monthmap_nmonths, sift_scope_topk_get,
+    sift_scope_topk_get_ring,
 };
 use crate::f2::cube::topk::{sift_scope_ring_partial, sift_scope_ring_present};
 use crate::f2::scope::common::{SIFT_L2_HAS_MONTHMAP, SIFT_L2_REL_OFF, SIFT_SCOPE_NO_MONTH};
@@ -91,7 +91,10 @@ fn si_append(d: &mut StringInfoDataC, bytes: &[u8]) {
     if !bytes.is_empty() {
         unsafe {
             pg_global::call(|eb| {
-                sift_pg_w6a_si_append(d, bytes.as_ptr().cast(), bytes.len() as i32, eb)
+                crate::status_of(
+                    eb,
+                    sift_pg_w6a_si_append(d, bytes.as_ptr().cast(), bytes.len() as i32),
+                )
             })
         };
     }
@@ -242,7 +245,7 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *m
     unsafe {
         let m = &*m_ptr;
         let mut d: StringInfoDataC = core::mem::zeroed();
-        pg_global::call(|eb| sift_pg_stringinfo_init((&raw mut d).cast(), eb));
+        pg_global::call(|eb| crate::status_of(eb, sift_pg_stringinfo_init((&raw mut d).cast())));
         let flags = m.hdr.flags
             & !(SIFT_SMETA_OFF64
                 | SIFT_SMETA_L0_OFF64
@@ -268,7 +271,9 @@ pub(crate) unsafe fn sift_rs_f2b_test_digest(m_ptr: &SiftScopeMetaC, hex_out: *m
                 si_append(&mut d, &buf);
             }
         }
-        pg_global::call(|eb| sift_pg_w6a_md5_hex(d.data, d.len as usize, hex_out, eb));
+        pg_global::call(|eb| {
+            crate::status_of(eb, sift_pg_w6a_md5_hex(d.data, d.len as usize, hex_out))
+        });
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(
@@ -329,27 +334,15 @@ pub(crate) unsafe fn sift_rs_f2b_test_info_fmt(
     );
     si_append(&mut *out, s.as_bytes());
 }
-pub(crate) struct SiftRsF2bTestStorageArgs<'a0, 'a1, 'a2> {
-    pub(crate) storage_ptr: *const CScopeStorageFull,
-    pub(crate) fact: *mut sift_abi::HostRel,
-    pub(crate) options_ptr: &'a0 CScopeOptions,
-    pub(crate) pairs: *mut SiftScopePairMapC,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) do_build: bool,
-    pub(crate) out: &'a1 mut StringInfoDataC,
-    pub(crate) err_msg_out: &'a2 mut *const c_char,
-}
 pub(crate) unsafe fn sift_rs_f2b_test_storage(
-    SiftRsF2bTestStorageArgs {
-        storage_ptr,
-        fact,
-        options_ptr,
-        pairs,
-        snap,
-        do_build,
-        out,
-        err_msg_out,
-    }: SiftRsF2bTestStorageArgs<'_, '_, '_>,
+    storage_ptr: *const CScopeStorageFull,
+    fact: *mut sift_abi::HostRel,
+    options_ptr: &CScopeOptions,
+    pairs: *mut SiftScopePairMapC,
+    snap: *mut sift_abi::HostSnap,
+    do_build: bool,
+    out: &mut StringInfoDataC,
+    err_msg_out: &mut *const c_char,
 ) -> bool {
     unsafe {
         let storage = &*storage_ptr;
@@ -362,7 +355,10 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
             };
             let mut parts: CManifestRead = core::mem::zeroed();
             pg_rs_call(storage.base.cast(), |eb| {
-                sift_pg_manifest_read_range(storage.base.cast(), &mut parts, eb)
+                crate::status_of(
+                    eb,
+                    sift_pg_manifest_read_range(storage.base.cast(), &mut parts),
+                )
             });
             let (store, mut cfg) = open_store_and_cfg(&storage, options_ptr);
             cfg.owner = sift_scope_am_owner(storage_ptr).cast();
@@ -373,10 +369,8 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                 &cfg,
                 &parts,
                 pairs,
-                SiftScopeStorageBuildArgs {
-                    snap,
-                    summary: ptr::null_mut(),
-                },
+                snap,
+                ptr::null_mut(),
             );
             if !sift_scope_storage_publish(storage_ptr.cast(), &mut built, &expected) {
                 *err_msg_out = c"scope storage test could not publish the cube".as_ptr();
@@ -462,10 +456,16 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
             let mut plan = ptr::null();
             let (store, mut cfg) = open_store_and_cfg(&storage, options_ptr);
             pg_rs_call(storage.base.cast(), |eb| {
-                sift_pg_w4_plan_cache_get(storage.base.cast(), &mut plan, eb)
+                crate::status_of(
+                    eb,
+                    sift_pg_w4_plan_cache_get(storage.base.cast(), &mut plan),
+                )
             });
             pg_rs_call(storage.base.cast(), |eb| {
-                sift_pg_w6a_plan_ensure_hydrated(storage.base.cast(), &mut plan, eb)
+                crate::status_of(
+                    eb,
+                    sift_pg_w6a_plan_ensure_hydrated(storage.base.cast(), &mut plan),
+                )
             });
             {
                 sift_f2s_cfg_rings_of(&mut cfg, store.cast(), &meta);
@@ -537,17 +537,17 @@ pub(crate) unsafe fn sift_rs_f2b_test_storage(
                 let mut extra_sum = 0i64;
                 let mut read_ring = |ring: u32, buf: &mut [SiftScopeNewestC; 6]| -> u32 {
                     {
-                        sift_scope_latest_ring(SiftScopeLatestRingArgs {
-                            m: &meta,
-                            r: &*root,
+                        sift_scope_latest_ring(
+                            &meta,
+                            &*root,
                             ring,
-                            n: 6,
-                            filtered: true,
-                            e: (&raw const entity).cast(),
-                            out: buf.as_mut_ptr(),
-                            from_ring: &mut from_ring,
-                            tie_at_cut: ptr::null_mut(),
-                        })
+                            6,
+                            true,
+                            (&raw const entity).cast(),
+                            buf.as_mut_ptr(),
+                            &mut from_ring,
+                            ptr::null_mut(),
+                        )
                     }
                 };
                 let n0 = read_ring(0, &mut newest);
@@ -705,7 +705,7 @@ unsafe fn open_store_and_cfg(
     let mut cfg: CScopeCfgFull = unsafe { core::mem::zeroed() };
     unsafe {
         pg_rs_call(storage.base.cast(), |eb| {
-            sift_pg_f2_store_open(storage.base.cast(), &mut store, eb)
+            crate::status_of(eb, sift_pg_f2_store_open(storage.base.cast(), &mut store))
         });
         let _ = sift_f2s_cfg_options(
             storage.base.cast(),

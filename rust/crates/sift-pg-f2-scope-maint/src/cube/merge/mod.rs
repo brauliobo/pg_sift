@@ -3,11 +3,10 @@ use crate::f2::cube::abi::{
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_TOPK_RINGS_CAP, SIFT_SMETA_DICT64, SIFT_SMETA_EM_DAY_MASKS,
     SIFT_SMETA_ENTITY_MONTH, SIFT_SMETA_L0_OFF64, SIFT_SMETA_L1_OFF64, SIFT_SMETA_LIST_CUBE,
     SIFT_SMETA_NATIVE_V3, SIFT_SMETA_OFF64, SIFT_SMETA_PART_ALIGNED, SIFT_SMETA_TOPK_WIDE,
-    SIFT_TOPK_COMPACT_GRANS, SiftEmitC, SiftF2aMergeCallKeysFnArgs, SiftF2aMergeSpecInfoArgs,
-    SiftJoinSrcC, SiftPartContribWriterC, SiftScopeExclFooterC, SiftScopeExclKeyC,
-    SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC, SiftScopeL2RootC,
-    SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePoolC, SiftScopeSectionC, SiftScopeWriteC,
-    StringInfoDataC, sift_f2a_allocset_exact_create, sift_f2a_bytes_read,
+    SIFT_TOPK_COMPACT_GRANS, SiftEmitC, SiftJoinSrcC, SiftPartContribWriterC, SiftScopeExclFooterC,
+    SiftScopeExclKeyC, SiftScopeGranRefC, SiftScopeL0SliceEntryC, SiftScopeL1NodeC,
+    SiftScopeL2RootC, SiftScopeMergeJobC, SiftScopeMetaC, SiftScopePoolC, SiftScopeSectionC,
+    SiftScopeWriteC, StringInfoDataC, sift_f2a_allocset_exact_create, sift_f2a_bytes_read,
     sift_f2a_mcxt_delete_release, sift_f2a_mcxt_mem_allocated, sift_f2a_mcxt_reset,
     sift_f2a_mcxt_switch, sift_f2a_merge_call_keys_fn, sift_f2a_merge_call_months_fn,
     sift_f2a_merge_entries_cb, sift_f2a_merge_sec_win_cb, sift_f2a_merge_sliced_ref_cb,
@@ -23,9 +22,7 @@ use crate::f2::cube::emit_stream::{
     sift_rs_f2a_emit_stream_finish,
 };
 use crate::f2::cube::ent_month_read::{sift_rs_f2a_em_merge_sections, sift_rs_f2a_em_nentries};
-use crate::f2::cube::join::{
-    SiftRsF2aJoinKeyStreamArgs, sift_rs_f2a_join_key_stream, sift_rs_f2a_join_rec_copy_stream,
-};
+use crate::f2::cube::join::{sift_rs_f2a_join_key_stream, sift_rs_f2a_join_rec_copy_stream};
 use crate::f2::cube::join_coal::sift_rs_f2a_join_key_has_coalescible;
 use crate::f2::cube::mpost_read::sift_rs_f2a_mpost_merge_sources;
 use crate::f2::cube::pairmap::spm_key_of_res;
@@ -42,8 +39,7 @@ use core::ptr;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 pub(crate) mod serial;
 pub(crate) use serial::{
-    SiftRsF2aScopeMergeKeyRangeArgs, sift_rs_f2a_merge_keys_serial,
-    sift_rs_f2a_scope_merge_key_range, sift_rs_f2a_scope_merge_with,
+    sift_rs_f2a_merge_keys_serial, sift_rs_f2a_scope_merge_key_range, sift_rs_f2a_scope_merge_with,
 };
 const LAYOUT_FLAGS: u32 = SIFT_SMETA_TOPK_WIDE
     | SIFT_SMETA_OFF64
@@ -63,23 +59,24 @@ pub(crate) unsafe fn scope_root_at(
     m: *const SiftScopeMetaC,
     idx: u32,
     out: &mut SiftScopeL2RootC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mr = &*m;
         let rsz = size_of::<SiftScopeL2RootC>() as u64;
         if !mr.roots.is_null() {
             *out = *mr.roots.add(idx as usize);
             return SiftStatus::Ok;
         }
-        sift_f2a_bytes_read(
-            ptr::from_ref(&mr.l2),
-            mr.roots_off + u64::from(idx) * rsz,
-            rsz,
-            ptr::from_mut(out).cast(),
+        crate::status_of(
             err,
+            sift_f2a_bytes_read(
+                ptr::from_ref(&mr.l2),
+                mr.roots_off + u64::from(idx) * rsz,
+                rsz,
+                ptr::from_mut(out).cast(),
+            ),
         )
-    }
+    })
 }
 #[inline]
 unsafe fn merge_sample_peak(job: &SiftScopeMergeJobC, root_cx: *mut HostMemCtx) {
@@ -104,9 +101,8 @@ pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
     off: u64,
     mut len: u64,
     dst: *mut SiftScopeL0SliceEntryC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let l0 = {
             sift_f2a_phase_visit_merge(0);
             &mut *arg
@@ -129,12 +125,14 @@ pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
                 l0.source += 1;
                 continue;
             }
-            crate::try_status!(sift_f2a_bytes_read(
-                ptr::from_ref(&m.l0),
-                m.slices_off + u64::from(i) * esz,
-                u64::from(take) * esz,
-                e.cast(),
+            crate::try_status!(crate::status_of(
                 err,
+                sift_f2a_bytes_read(
+                    ptr::from_ref(&m.l0),
+                    m.slices_off + u64::from(i) * esz,
+                    u64::from(take) * esz,
+                    e.cast()
+                )
             ));
             for j in 0..take {
                 let ej = &mut *e.add(j as usize);
@@ -160,7 +158,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_entries_read(
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
 unsafe fn merge_slices(
     job: &SiftScopeMergeJobC,
@@ -193,21 +191,25 @@ unsafe fn merge_slices(
                 let mut hi = [0u32; 64];
                 let take = 64u32.min(m.hdr.nl0_slices - pos);
                 crate::try_status!(sift_host_check_interrupts(err));
-                crate::try_status!(sift_f2a_bytes_read(
-                    ptr::from_ref(&m.l0),
-                    m.slices_off + u64::from(pos) * esz,
-                    u64::from(take) * esz,
-                    batch.as_mut_ptr().cast(),
+                crate::try_status!(crate::status_of(
                     err,
+                    sift_f2a_bytes_read(
+                        ptr::from_ref(&m.l0),
+                        m.slices_off + u64::from(pos) * esz,
+                        u64::from(take) * esz,
+                        batch.as_mut_ptr().cast()
+                    )
                 ));
                 if m.l0_off64 {
                     let hi_off = m.slices_off + u64::from(m.hdr.nl0_slices) * esz;
-                    crate::try_status!(sift_f2a_bytes_read(
-                        ptr::from_ref(&m.l0),
-                        hi_off + u64::from(pos) * 4,
-                        u64::from(take) * 4,
-                        hi.as_mut_ptr().cast(),
+                    crate::try_status!(crate::status_of(
                         err,
+                        sift_f2a_bytes_read(
+                            ptr::from_ref(&m.l0),
+                            hi_off + u64::from(pos) * 4,
+                            u64::from(take) * 4,
+                            hi.as_mut_ptr().cast()
+                        )
                     ));
                 }
                 for j in 0..(take as usize) {
@@ -220,7 +222,10 @@ unsafe fn merge_slices(
                         continue;
                     }
                     if off != start + bytes {
-                        crate::try_status!(stream_l0_run(out, m, start, bytes, err));
+                        crate::try_status!(crate::status_of(
+                            err,
+                            stream_l0_run(out, m, start, bytes)
+                        ));
                         start = off;
                         bytes = 0;
                     }
@@ -228,7 +233,7 @@ unsafe fn merge_slices(
                 }
                 pos += take;
             }
-            crate::try_status!(stream_l0_run(out, m, start, bytes, err));
+            crate::try_status!(crate::status_of(err, stream_l0_run(out, m, start, bytes)));
         }
         SiftStatus::Ok
     }
@@ -238,19 +243,25 @@ fn stream_l0_run(
     m: &SiftScopeMetaC,
     start: u64,
     bytes: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    if bytes == 0 {
-        return SiftStatus::Ok;
-    }
-    if start + bytes > m.slices_off {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope merge: level-0 pool extends into its directory",
-        );
-    }
-    unsafe { sift_rs_f2a_scope_stream_range(out, &m.l0, start, bytes, err) }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        if bytes == 0 {
+            return SiftStatus::Ok;
+        }
+        if start + bytes > m.slices_off {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope merge: level-0 pool extends into its directory",
+            );
+        }
+        unsafe {
+            crate::status_of(
+                err,
+                sift_rs_f2a_scope_stream_range(out, &m.l0, start, bytes),
+            )
+        }
+    })
 }
 pub unsafe fn sift_rs_f2a_merge_sliced_ref(
     arg: *mut c_void,
@@ -265,22 +276,23 @@ unsafe fn find_first_root_ge(
     m: &SiftScopeMetaC,
     target: i64,
     pos_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let (nkeys, mut rbuf) = ((*m).hdr.nkeys, SiftScopeL2RootC::default());
-    let lo = match crate::f2::cube::lower_bound_u32(nkeys, |mid| {
-        let st = unsafe { scope_root_at(m, mid, &mut rbuf, err) };
-        if st.is_ok() {
-            Ok(rbuf.scope_key < target)
-        } else {
-            Err(st)
-        }
-    }) {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    *pos_out = lo;
-    SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let (nkeys, mut rbuf) = ((*m).hdr.nkeys, SiftScopeL2RootC::default());
+        let lo = match crate::f2::cube::lower_bound_u32(nkeys, |mid| {
+            let st = unsafe { crate::status_of(err, scope_root_at(m, mid, &mut rbuf)) };
+            if st.is_ok() {
+                Ok(rbuf.scope_key < target)
+            } else {
+                Err(st)
+            }
+        }) {
+            Ok(v) => v,
+            Err(st) => return st,
+        };
+        *pos_out = lo;
+        SiftStatus::Ok
+    })
 }
 /* ---- Sequential read windows for stream-backed sections ---- */
 pub(crate) struct MergeSecWin {
@@ -348,9 +360,8 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
     abs_off: u64,
     len: u64,
     dst: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let w = {
             sift_f2a_phase_visit_merge(2);
             &mut *arg
@@ -363,7 +374,7 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
             || len > w.max_end - abs_off
             || len > MERGE_SEC_WIN_BYTES
         {
-            return sift_f2a_sec_call_read(&w.orig, abs_off, len, dst, err);
+            return crate::status_of(err, sift_f2a_sec_call_read(&w.orig, abs_off, len, dst));
         }
         if !w.buf.is_empty()
             && abs_off >= w.win_off
@@ -385,12 +396,14 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
         }
         w.win_off = new_off;
         w.win_len = MERGE_SEC_WIN_BYTES.min(w.max_end - new_off) as u32;
-        let st = sift_f2a_sec_call_read(
-            &w.orig,
-            w.win_off,
-            u64::from(w.win_len),
-            w.buf.as_mut_ptr().cast(),
+        let st = crate::status_of(
             err,
+            sift_f2a_sec_call_read(
+                &w.orig,
+                w.win_off,
+                u64::from(w.win_len),
+                w.buf.as_mut_ptr().cast(),
+            ),
         );
         if !st.is_ok() {
             w.win_len = 0;
@@ -399,49 +412,58 @@ pub(crate) unsafe fn sift_rs_f2a_merge_sec_win_read(
         let start = (abs_off - w.win_off) as usize;
         ptr::copy_nonoverlapping(w.buf.as_ptr().add(start), dst.cast::<u8>(), len as usize);
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) unsafe fn sift_rs_f2a_merge_win_l1_read(
     arg: *mut MergeSrcWin,
     off: u64,
     len: u64,
     dst: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let sw = {
             sift_f2a_phase_visit_merge(3);
             &mut *arg
         };
         if off < sw.nodes_abs {
-            sift_f2a_sec_call_read(&sw.l1_nodes.orig, off, len, dst, err)
+            crate::status_of(
+                err,
+                sift_f2a_sec_call_read(&sw.l1_nodes.orig, off, len, dst),
+            )
         } else if !sw.has_l1_hi || off < sw.hi_abs {
-            sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.l1_nodes), off, len, dst, err)
+            crate::status_of(
+                err,
+                sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.l1_nodes), off, len, dst),
+            )
         } else {
-            sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.l1_hi), off, len, dst, err)
+            crate::status_of(
+                err,
+                sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.l1_hi), off, len, dst),
+            )
         }
-    }
+    })
 }
 pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
     arg: *mut MergeSrcWin,
     off: u64,
     len: u64,
     dst: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let sw = {
             sift_f2a_phase_visit_merge(4);
             &mut *arg
         };
         let fsz = size_of::<SiftScopeExclFooterC>() as u64;
         if !sw.has_excl_ft && off == sw.excl_ft_abs && len == fsz {
-            crate::try_status!(sift_f2a_sec_call_read(
-                &sw.excl_keys.orig,
-                off,
-                len,
-                ptr::from_mut(&mut sw.excl_ft).cast(),
+            crate::try_status!(crate::status_of(
                 err,
+                sift_f2a_sec_call_read(
+                    &sw.excl_keys.orig,
+                    off,
+                    len,
+                    ptr::from_mut(&mut sw.excl_ft).cast()
+                )
             ));
             let kbytes = u64::from(sw.excl_ft.nkeys) * (size_of::<SiftScopeExclKeyC>() as u64);
             if sw.excl_ft.keys_off <= sw.excl_keys.orig.len
@@ -466,8 +488,11 @@ pub(crate) unsafe fn sift_rs_f2a_merge_win_excl_read(
             );
             return SiftStatus::Ok;
         }
-        sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.excl_keys), off, len, dst, err)
-    }
+        crate::status_of(
+            err,
+            sift_rs_f2a_merge_sec_win_read(ptr::from_mut(&mut sw.excl_keys), off, len, dst),
+        )
+    })
 }
 unsafe fn merge_win_setup(m: &mut SiftScopeMetaC, sw: *mut MergeSrcWin) {
     let swr = unsafe { &mut *sw };

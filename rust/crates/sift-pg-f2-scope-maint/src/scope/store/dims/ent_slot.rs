@@ -34,10 +34,6 @@ pub(crate) unsafe fn sift_rs_f2b_decode_int_dim(
         );
     }
 }
-pub(crate) struct SiftRsF2bDecodeDictCodedArgs {
-    pub(crate) nsel: u32,
-    pub(crate) out: *mut i64,
-}
 pub(crate) unsafe fn sift_rs_f2b_decode_dict_coded(
     codes: *const u32,
     nulls: *const bool,
@@ -45,7 +41,8 @@ pub(crate) unsafe fn sift_rs_f2b_decode_dict_coded(
     cmap: *const i64,
     ndict: u32,
     at: *const u16,
-    SiftRsF2bDecodeDictCodedArgs { nsel, out }: SiftRsF2bDecodeDictCodedArgs,
+    nsel: u32,
+    out: *mut i64,
 ) {
     if nsel == 0 {
         return;
@@ -100,31 +97,17 @@ pub(crate) unsafe fn sift_rs_f2b_match_flag_bits(
         match_flag_bits(target, &flags[..nf_u])
     }
 }
-pub(crate) struct SiftRsF2bDecodeArrFlagsCodedArgs {
-    pub(crate) eoff: *const u32,
-    pub(crate) nr: u32,
-    pub(crate) codes: *const u32,
-    pub(crate) cnull: *const bool,
-    pub(crate) ne: u32,
-    pub(crate) fbit: *const u8,
-    pub(crate) ndict: u32,
-    pub(crate) at: *const u16,
-    pub(crate) nsel: u32,
-    pub(crate) out: *mut i64,
-}
 pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_coded(
-    SiftRsF2bDecodeArrFlagsCodedArgs {
-        eoff,
-        nr,
-        codes,
-        cnull,
-        ne,
-        fbit,
-        ndict,
-        at,
-        nsel,
-        out,
-    }: SiftRsF2bDecodeArrFlagsCodedArgs,
+    eoff: *const u32,
+    nr: u32,
+    codes: *const u32,
+    cnull: *const bool,
+    ne: u32,
+    fbit: *const u8,
+    ndict: u32,
+    at: *const u16,
+    nsel: u32,
+    out: *mut i64,
 ) {
     if nsel == 0 {
         return;
@@ -140,27 +123,15 @@ pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_coded(
         );
     }
 }
-pub(crate) struct SiftRsF2bDecodeArrFlagsCellsArgs<'a0, 'a1> {
-    pub(crate) eoff: &'a0 [u32],
-    pub(crate) cells: &'a1 [CSiftStrCell],
-    pub(crate) fstr: *const *const u8,
-    pub(crate) flen: *const u32,
-    pub(crate) nf: u8,
-    pub(crate) at: *const u16,
-    pub(crate) nsel: u32,
-    pub(crate) out: *mut i64,
-}
 pub(crate) unsafe fn sift_rs_f2b_decode_arr_flags_cells(
-    SiftRsF2bDecodeArrFlagsCellsArgs {
-        eoff,
-        cells,
-        fstr,
-        flen,
-        nf,
-        at,
-        nsel,
-        out,
-    }: SiftRsF2bDecodeArrFlagsCellsArgs<'_, '_>,
+    eoff: &[u32],
+    cells: &[CSiftStrCell],
+    fstr: *const *const u8,
+    flen: *const u32,
+    nf: u8,
+    at: *const u16,
+    nsel: u32,
+    out: *mut i64,
 ) {
     if nsel == 0 {
         return;
@@ -348,31 +319,17 @@ pub(crate) fn sift_rs_f2b_leaf_shape_step(
     a.present = cur.present;
     a.absent = cur.absent;
 }
-pub(crate) struct SiftRsF2bSlotBisectArgs<'a0, 'a1> {
-    pub(crate) slots_base: *const u8,
-    pub(crate) slot_stride: usize,
-    pub(crate) base_off: usize,
-    pub(crate) ng_off: usize,
-    pub(crate) phys_first_off: usize,
-    pub(crate) slot_order: *const i32,
-    pub(crate) n: u32,
-    pub(crate) gidx: u32,
-    pub(crate) slot_idx_out: &'a0 mut u32,
-    pub(crate) phys_g_out: &'a1 mut u32,
-}
 pub(crate) unsafe fn sift_rs_f2b_slot_bisect(
-    SiftRsF2bSlotBisectArgs {
-        slots_base,
-        slot_stride,
-        base_off,
-        ng_off,
-        phys_first_off,
-        slot_order,
-        n,
-        gidx,
-        slot_idx_out,
-        phys_g_out,
-    }: SiftRsF2bSlotBisectArgs<'_, '_>,
+    slots_base: *const u8,
+    slot_stride: usize,
+    base_off: usize,
+    ng_off: usize,
+    phys_first_off: usize,
+    slot_order: *const i32,
+    n: u32,
+    gidx: u32,
+    slot_idx_out: &mut u32,
+    phys_g_out: &mut u32,
 ) -> bool {
     unsafe {
         if n == 0 || slots_base.is_null() {

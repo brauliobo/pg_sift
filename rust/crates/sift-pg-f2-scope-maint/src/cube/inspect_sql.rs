@@ -11,9 +11,8 @@ unsafe fn inspect_row(
     base: *mut u8,
     sref: &SiftManifestScopeRef,
     section_sizes: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let mut m = MaybeUninit::<SiftScopeMetaC>::zeroed();
         let mut a_value0: u64 = Default::default();
         let mut a_value1: u64 = Default::default();
@@ -35,13 +34,13 @@ unsafe fn inspect_row(
         let mm_null = a_flag0;
         let mut topk_keys = 0i32;
         if !section_sizes {
-            let st_k = {
+            let st_k = crate::status_of(
+                err,
                 super::delta::patch::sift_rs_f2a_inspect_roots_with_ring(
                     m.as_ptr(),
                     &mut topk_keys,
-                    err,
-                )
-            };
+                ),
+            );
             if st_k != SiftStatus::Ok {
                 {
                     super::route_api::object::sift_scope_meta_close(m.as_mut_ptr())
@@ -65,7 +64,7 @@ unsafe fn inspect_row(
                 err,
             )
         }
-    }
+    })
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
@@ -109,13 +108,15 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
             let base_rel = ba_ptr3;
             vac_began = !base_rel.is_null();
             if res == SiftStatus::Ok && ba_flag0 {
-                res = inspect_row(
-                    rsi.cast(),
-                    rel.cast(),
-                    base_rel.cast(),
-                    &sref,
-                    section_sizes,
+                res = crate::status_of(
                     &mut *err,
+                    inspect_row(
+                        rsi.cast(),
+                        rel.cast(),
+                        base_rel.cast(),
+                        &sref,
+                        section_sizes,
+                    ),
                 );
             }
         } else if kind == 2 {
@@ -132,13 +133,15 @@ pub unsafe extern "C" fn sift_rs_f2a_scope_inspect(
                 let nref = ra_number1 as usize;
                 for &sref in sift_pg_base::guard::opt_slice(refs, nref) {
                     if (sref.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
-                        res = inspect_row(
-                            rsi.cast(),
-                            rel.cast(),
-                            ptr::null_mut(),
-                            &sref,
-                            section_sizes,
+                        res = crate::status_of(
                             &mut *err,
+                            inspect_row(
+                                rsi.cast(),
+                                rel.cast(),
+                                ptr::null_mut(),
+                                &sref,
+                                section_sizes,
+                            ),
                         );
                         if res != SiftStatus::Ok {
                             break;
@@ -173,11 +176,11 @@ pub unsafe extern "C" fn sift_rs_f2a_remap_gidx(
 ) -> u32 {
     unsafe {
         let lo = crate::f2::cube::abi::pg::f2a_lower_bound(nruns, gidx, |m| {
-            let r = { *runs.add(m as usize) };
+            let r = *runs.add(m as usize);
             r.new_base + r.ngranules
         });
         if lo < nruns {
-            let r = { *runs.add(lo as usize) };
+            let r = *runs.add(lo as usize);
             if gidx >= r.new_base && gidx < r.new_base + r.ngranules {
                 {
                     *out_ok = true
@@ -201,13 +204,13 @@ pub unsafe extern "C" fn sift_rs_f2a_remap_mmask_step(
 ) -> u32 {
     unsafe {
         let lo = crate::f2::cube::abi::pg::f2a_lower_bound(nruns, abs_pos, |m| {
-            let r = { *runs.add(m as usize) };
+            let r = *runs.add(m as usize);
             r.new_base + r.ngranules
         });
         if lo >= nruns {
             return 0;
         }
-        let r = { *runs.add(lo as usize) };
+        let r = *runs.add(lo as usize);
         {
             *old_first_out = r.old_base + (abs_pos - r.new_base)
         };

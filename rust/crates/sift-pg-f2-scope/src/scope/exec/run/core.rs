@@ -64,7 +64,7 @@ pub unsafe fn scope_key_code(
     err: &mut SiftErrBuf,
 ) -> Result<i64, SiftStatus> {
     let mut out = 0i64;
-    let st = unsafe { encode_scope_key(typid, km, d, &mut out, err) };
+    let st = unsafe { crate::status_of(err, encode_scope_key(typid, km, d, &mut out)) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -78,34 +78,22 @@ pub unsafe fn scope_key_datum(
     err: &mut SiftErrBuf,
 ) -> Result<Datum, SiftStatus> {
     let mut out = 0usize;
-    let st = unsafe { decode_scope_key(typid, km, code, &mut out, err) };
+    let st = unsafe { crate::status_of(err, decode_scope_key(typid, km, code, &mut out)) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
         Ok(out)
     }
 }
-struct PrepareSetArgs<'a0, 'a1> {
+unsafe fn prepare_set(
     ps: *mut u8,
     expr: *mut u8,
     ec: *mut u8,
     sc: *const sift_abi::HostScope,
     funcid: Oid,
     collid: Oid,
-    set: &'a0 mut SiftScopeDimSetC,
-    err: &'a1 mut SiftErrBuf,
-}
-unsafe fn prepare_set(
-    PrepareSetArgs {
-        ps,
-        expr,
-        ec,
-        sc,
-        funcid,
-        collid,
-        set,
-        err,
-    }: PrepareSetArgs<'_, '_>,
+    set: &mut SiftScopeDimSetC,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let (arr, isnull, _) = init_and_eval_expr(ps.cast(), expr.cast(), ec.cast(), err)?;
@@ -219,16 +207,16 @@ pub unsafe fn dim_sets_prepare(
             let expr = unsafe { list_nth(cm.expr_list.cast(), layout.expr_dim_sets.0 + idx) };
             let fe = unsafe { &mut *dx.filters.add(f) };
             unsafe {
-                prepare_set(PrepareSetArgs {
-                    ps: cm.ps.cast(),
-                    expr: expr.cast(),
-                    ec: cm.ec.cast(),
+                prepare_set(
+                    cm.ps.cast(),
+                    expr.cast(),
+                    cm.ec.cast(),
                     sc,
-                    funcid: flt.funcid,
-                    collid: flt.collid,
-                    set: &mut fe.set,
+                    flt.funcid,
+                    flt.collid,
+                    &mut fe.set,
                     err,
-                })?;
+                )?;
             }
         }
     }
@@ -299,13 +287,15 @@ pub unsafe fn meta_topk_in_reach_impl(
             }
             let mut ring = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
             let mut rk = 0u32;
-            crate::check_status(crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring(
-                meta,
-                r,
-                0,
-                ring.as_mut_ptr(),
-                &mut rk,
+            crate::check_status(crate::status_of(
                 err,
+                crate::f2::cube::topk::sift_rs_f2a_scope_topk_get_ring(
+                    meta,
+                    r,
+                    0,
+                    ring.as_mut_ptr(),
+                    &mut rk,
+                ),
             ))?;
             if rk == 0
                 || ring[(rk - 1) as usize].time <= hi
@@ -314,21 +304,24 @@ pub unsafe fn meta_topk_in_reach_impl(
                 continue;
             }
             let mut nb = 0u32;
-            crate::check_status(crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_nmonths(
-                meta, &*r, &mut nb, err,
+            crate::check_status(crate::status_of(
+                err,
+                crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_nmonths(meta, &*r, &mut nb),
             ))?;
             if nb == 0 {
                 continue;
             }
             let mut bk = vec![SiftScopeMonthBucketC::default(); nb as usize];
             let mut got_nb = 0u32;
-            crate::check_status(crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_buckets(
-                meta,
-                &*r,
-                bk.as_mut_ptr(),
-                nb,
-                &mut got_nb,
+            crate::check_status(crate::status_of(
                 err,
+                crate::f2::cube::topk::sift_rs_f2a_scope_monthmap_buckets(
+                    meta,
+                    &*r,
+                    bk.as_mut_ptr(),
+                    nb,
+                    &mut got_nb,
+                ),
             ))?;
             let mut rows_above = 0u64;
             for b in &bk[..(got_nb as usize)] {
@@ -336,7 +329,8 @@ pub unsafe fn meta_topk_in_reach_impl(
                     break;
                 }
                 let (mut mc, mut has) = (SiftScopeCubeAccC::default(), false);
-                crate::check_status(
+                crate::check_status(crate::status_of(
+                    err,
                     crate::f2::cube::object::sift_rs_f2a_scope_key_cube_mask_stored(
                         meta,
                         r,
@@ -344,9 +338,8 @@ pub unsafe fn meta_topk_in_reach_impl(
                         SiftScopeNeedMaskC::default(),
                         &raw mut mc,
                         &mut has,
-                        err,
                     ),
-                )?;
+                ))?;
                 if !has {
                     continue;
                 }
@@ -417,19 +410,21 @@ unsafe fn members_covered_impl(
             let owner = if !summary.is_null() { summary } else { base };
             let is_tbl = rel_info(base).0;
             let (mut live, mut nlive, mut got_live) = (ptr::null_mut(), 0i32, false);
-            ret_st = f2s_pg_live_key_members(crate::scope::leaf::plan::F2sPgLiveKeyMembersArgs {
-                base: base.cast(),
-                owner: owner.cast(),
-                is_table: is_tbl,
-                ord,
-                snap: ptr::null_mut(),
-                km: ptr::null_mut(),
-                key,
-                out: &mut live,
-                nout: &mut nlive,
-                ok_out: &mut got_live,
+            ret_st = crate::status_of(
                 err,
-            });
+                f2s_pg_live_key_members(
+                    base.cast(),
+                    owner.cast(),
+                    is_tbl,
+                    ord,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    key,
+                    &mut live,
+                    &mut nlive,
+                    &mut got_live,
+                ),
+            );
             if ret_st == SiftStatus::Ok && got_live {
                 let lsl = crate::guard::opt_slice(live, nlive as usize);
                 let vsl = crate::guard::opt_slice(vals, nvals as usize);
@@ -468,34 +463,18 @@ pub unsafe extern "C" fn sift_f2_scope_members_covered(
     }
     ok
 }
-#[derive(Debug)]
-pub struct VerifyMemberCoverArgs<'a0, 'a1, 'a2, 'a3> {
-    pub css: *mut sift_abi::PgCustomScanState,
-    pub sp: &'a0 CScopeSpec,
-    pub base: *mut u8,
-    pub sc: *const sift_abi::HostScope,
-    pub km: *mut u8,
-    pub snap: *mut sift_abi::HostSnap,
-    pub member_cover: *mut u8,
-    pub member_cover_type: Oid,
-    pub keys: &'a1 [i64],
-    pub fallback: &'a2 mut *const c_char,
-    pub err: &'a3 mut SiftErrBuf,
-}
 pub unsafe fn verify_member_cover(
-    VerifyMemberCoverArgs {
-        css,
-        sp,
-        base,
-        sc,
-        km,
-        snap,
-        member_cover,
-        member_cover_type,
-        keys,
-        fallback,
-        err,
-    }: VerifyMemberCoverArgs<'_, '_, '_, '_>,
+    css: *mut sift_abi::PgCustomScanState,
+    sp: &CScopeSpec,
+    base: *mut u8,
+    sc: *const sift_abi::HostScope,
+    km: *mut u8,
+    snap: *mut sift_abi::HostSnap,
+    member_cover: *mut u8,
+    member_cover_type: Oid,
+    keys: &[i64],
+    fallback: &mut *const c_char,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if !sp.has_member_cover && !sp.has_member_rel && !sp.has_cover_probe {
@@ -525,19 +504,19 @@ pub unsafe fn verify_member_cover(
                 return Ok(false);
             }
             let mut leg_match = false;
-            let st = f2s_pg_entity_op(crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
-                sc: ptr::null_mut(),
-                op: EntityOp::CoverLegs,
-                a0: i64::from(sp.ord),
-                a1: 0,
-                span: sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL,
-                p0: owner.cast(),
-                p1: (&raw mut pr).cast(),
-                p2: ptr::null_mut(),
-                u_out: ptr::null_mut(),
-                b_out: &mut leg_match,
+            let st = f2s_pg_entity_op(
+                ptr::null_mut(),
+                EntityOp::CoverLegs,
+                i64::from(sp.ord),
+                0,
+                sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL,
+                owner.cast(),
+                (&raw mut pr).cast(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut leg_match,
                 err,
-            });
+            );
             if st != SiftStatus::Ok {
                 crate::host::sift_agg_scope_union_probe_close(&mut pr);
                 return Err(st);
@@ -601,20 +580,19 @@ pub unsafe fn verify_member_cover(
                         let mut stack = [0i64; 64];
                         let mut vals: *mut i64 = ptr::null_mut();
                         let mut nvals_u = 0u32;
-                        let st =
-                            f2s_pg_entity_op(crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
-                                sc: ptr::null_mut(),
-                                op: EntityOp::CoverValues,
-                                a0: d as i64,
-                                a1: member_cover_type,
-                                span: sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL,
-                                p0: stack.as_mut_ptr().cast(),
-                                p1: (64usize as *mut c_void).cast(),
-                                p2: (&raw mut vals).cast(),
-                                u_out: &mut nvals_u,
-                                b_out: ptr::null_mut(),
-                                err,
-                            });
+                        let st = f2s_pg_entity_op(
+                            ptr::null_mut(),
+                            EntityOp::CoverValues,
+                            d as i64,
+                            member_cover_type,
+                            sift_f2_agg::scope::exec_ext::ScopeSpanC::ALL,
+                            stack.as_mut_ptr().cast(),
+                            (64usize as *mut c_void).cast(),
+                            (&raw mut vals).cast(),
+                            &mut nvals_u,
+                            ptr::null_mut(),
+                            err,
+                        );
                         if st != SiftStatus::Ok {
                             if !vals.is_null() && vals != stack.as_mut_ptr() {
                                 pg_pfree(vals);
@@ -734,19 +712,21 @@ unsafe fn fetch_live_key_members(
 ) -> Result<(*mut i64, i32, bool), SiftStatus> {
     unsafe {
         let (mut live, mut nlive, mut got) = (ptr::null_mut::<i64>(), 0i32, false);
-        let st = f2s_pg_live_key_members(crate::scope::leaf::plan::F2sPgLiveKeyMembersArgs {
-            base,
-            owner,
-            is_table: sp.is_table,
-            ord: sp.ord,
-            snap,
-            km,
-            key,
-            out: &mut live,
-            nout: &mut nlive,
-            ok_out: &mut got,
+        let st = crate::status_of(
             err,
-        });
+            f2s_pg_live_key_members(
+                base,
+                owner,
+                sp.is_table,
+                sp.ord,
+                snap,
+                km,
+                key,
+                &mut live,
+                &mut nlive,
+                &mut got,
+            ),
+        );
         if st != SiftStatus::Ok {
             pg_pfree(live);
             return Err(st);

@@ -3,9 +3,8 @@ pub unsafe fn sift_rs_f2a_sbld_emit(
     b: *mut crate::cube::abi::RustScopeBuild,
     out: *mut StringInfoDataC,
     output: *mut SiftScopeWriteC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let v = bld_view(&mut *b);
         let em_pool = crate::f2::cube::palloc_in(v.run_cx, size_of::<SiftScopePoolC>(), true)
             .cast::<SiftScopePoolC>();
@@ -23,25 +22,26 @@ pub unsafe fn sift_rs_f2a_sbld_emit(
             sift_scope_build_abort(b);
         }
         status
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_scope_build_end(
     b: *mut crate::cube::abi::RustScopeBuild,
     out: *mut StringInfoDataC,
     stats: *mut sift_abi::HostScopeBuildStats,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (v, sp) = {
             let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
             (v, sp)
         };
-        crate::try_status!(if *v.nruns == 0 {
-            sift_rs_f2a_sbld_emit(b, out, sp.output, err)
-        } else {
-            sift_rs_f2a_sbld_runs_end(b, out, err)
-        });
+        crate::call_host_ptr(|err| {
+            if *v.nruns == 0 {
+                crate::status_of(err, sift_rs_f2a_sbld_emit(b, out, sp.output))
+            } else {
+                crate::status_of(err, sift_rs_f2a_sbld_runs_end(b, out))
+            }
+        })?;
         let pb = *v.pool_budget_ptr;
         if !pb.is_null() && (*pb).live_cx == v.mcxt {
             (*pb).live_cx = ptr::null_mut();
@@ -50,6 +50,6 @@ pub unsafe fn sift_rs_f2a_scope_build_end(
         sift_f2a_bld_stats_copy(b, stats);
         *v.closed = true;
         sift_f2a_mcxt_delete(v.mcxt);
-        SiftStatus::Ok
+        Ok(())
     }
 }

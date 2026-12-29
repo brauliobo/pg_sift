@@ -4,12 +4,12 @@ use crate::f2::scope::store::delta::serve::CSiftScopeQueryNeeds;
 use crate::scope::exec::run::abi::{CSiftScopeDimExec, CSiftScopeDimExt};
 use crate::scope::exec::run::core::{bucket_ok, date_utc_bucket_safe, switch_cx};
 use crate::scope::exec::run::dim_fetch::dim_input_datum;
-use crate::scope::exec::run::exec::{EmitRowExtArgs, add_row, emit_row, emit_row_ext};
+use crate::scope::exec::run::exec::{add_row, emit_row, emit_row_ext};
 use crate::scope::exec::run::pg::{
-    F2sPgMergeOpArgs, F2sPgMergeSortIoArgs, PV_MAP_DIM, PV_MERGE_SORT, cmp2_c_coll, datum_copy,
-    eq2_coll, f2s_pg_merge_op, f2s_pg_merge_sort_io, f2s_pg_phase_visit, hash1_coll, list_int_pair,
-    pg_alloc, pg_mcxt_create, pg_mcxt_delete, pg_mcxt_reset, scope_view, scube_distinct,
-    scube_dset_append, scube_free, scube_init, scube_merge,
+    PV_MAP_DIM, PV_MERGE_SORT, cmp2_c_coll, datum_copy, eq2_coll, f2s_pg_merge_op,
+    f2s_pg_merge_sort_io, f2s_pg_phase_visit, hash1_coll, list_int_pair, pg_alloc, pg_mcxt_create,
+    pg_mcxt_delete, pg_mcxt_reset, scope_view, scube_distinct, scube_dset_append, scube_free,
+    scube_init, scube_merge,
 };
 use crate::scope::exec::run::time_member::{key_months, read_non_month_grain};
 use crate::shared::{CScopeSpec, SiftScopeCubeAccC, SiftScopeShapeC};
@@ -105,9 +105,8 @@ pub(crate) unsafe fn pg_scope_scratch_enter(
     name: *const c_char,
     cx_out: &mut *mut HostMemCtx,
     old_out: &mut *mut HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         match pg_mcxt_create(ptr::null_mut(), name, err) {
             Ok(cx) => {
                 *old_out = switch_cx(cx).cast();
@@ -116,7 +115,7 @@ pub(crate) unsafe fn pg_scope_scratch_enter(
             }
             Err(st) => st,
         }
-    }
+    })
 }
 #[inline]
 pub(crate) unsafe fn pg_scope_scratch_leave(cx: *mut HostMemCtx, old: *mut u8) {
@@ -132,8 +131,7 @@ pub(crate) unsafe fn pg_merge_ctx_new(
     key_byval: &mut bool,
     budget: &mut usize,
     ctx_out: &mut *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         f2s_pg_merge_op(
             ctx_out,
@@ -142,29 +140,26 @@ pub(crate) unsafe fn pg_merge_ctx_new(
             key_type,
             key_len,
             key_byval,
-            F2sPgMergeOpArgs {
-                p_out: ptr::null_mut(),
-                sz_out: budget,
-                err,
-            },
+            ptr::null_mut(),
+            budget,
         )
     }
 }
 pub(crate) unsafe fn pg_merge_ctx_free(mut ptr: *mut u8) {
     let mut eb = SiftErrBuf::uninit_header();
     let _ = unsafe {
-        f2s_pg_merge_op(
-            &mut ptr,
-            0,
-            false,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            F2sPgMergeOpArgs {
-                p_out: ptr::null_mut(),
-                sz_out: ptr::null_mut(),
-                err: eb.as_mut_ptr(),
-            },
+        crate::status_of(
+            eb.as_mut_ptr(),
+            f2s_pg_merge_op(
+                &mut ptr,
+                0,
+                false,
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+            ),
         )
     };
 }
@@ -172,18 +167,18 @@ unsafe fn merge_ctx_ptrs(mut ptr: *mut u8) -> [*mut u8; 3] {
     let mut out = [ptr::null_mut(); 3];
     let mut eb = SiftErrBuf::uninit_header();
     let _ = unsafe {
-        f2s_pg_merge_op(
-            &mut ptr,
-            1,
-            false,
-            0,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            F2sPgMergeOpArgs {
-                p_out: out.as_mut_ptr(),
-                sz_out: ptr::null_mut(),
-                err: eb.as_mut_ptr(),
-            },
+        crate::status_of(
+            eb.as_mut_ptr(),
+            f2s_pg_merge_op(
+                &mut ptr,
+                1,
+                false,
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                out.as_mut_ptr(),
+                ptr::null_mut(),
+            ),
         )
     };
     out
@@ -195,9 +190,8 @@ pub(crate) unsafe fn pg_merge_copy_key(
     key_len: i16,
     out: &mut Datum,
     bytes_out: &mut usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let ps = merge_ctx_ptrs(ptr);
         let old = switch_cx(if in_grp { ps[1].cast() } else { ps[0].cast() });
         let res = datum_copy(key, false, key_len, err);
@@ -210,16 +204,15 @@ pub(crate) unsafe fn pg_merge_copy_key(
             }
             Err(st) => st,
         }
-    }
+    })
 }
 pub(crate) unsafe fn pg_merge_cmp_key(
     ptr: *mut u8,
     a: Datum,
     b: Datum,
     cmp_out: &mut i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let cmp_fn = merge_ctx_ptrs(ptr)[2];
         if cmp_fn.is_null() {
             *cmp_out = 0;
@@ -232,14 +225,13 @@ pub(crate) unsafe fn pg_merge_cmp_key(
             }
             Err(st) => st,
         }
-    }
+    })
 }
 pub(crate) unsafe fn pg_merge_sort_begin(
     mut ptr: *mut u8,
     has_key: bool,
     key_type: Oid,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         f2s_pg_merge_op(
             &mut ptr,
@@ -248,11 +240,8 @@ pub(crate) unsafe fn pg_merge_sort_begin(
             key_type,
             ptr::null_mut(),
             ptr::null_mut(),
-            F2sPgMergeOpArgs {
-                p_out: ptr::null_mut(),
-                sz_out: ptr::null_mut(),
-                err,
-            },
+            ptr::null_mut(),
+            ptr::null_mut(),
         )
     }
 }
@@ -263,24 +252,22 @@ pub(crate) unsafe fn pg_merge_sort_put(
     mut month: i32,
     mut pay: *const u8,
     mut pay_len: usize,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut got = false;
     unsafe {
-        f2s_pg_merge_sort_io(F2sPgMergeSortIoArgs {
-            ptr_in: ptr.cast(),
-            is_put: true,
+        f2s_pg_merge_sort_io(
+            ptr.cast(),
+            true,
             has_key,
-            key_io: &mut key,
-            mo_io: &mut month,
-            pay_io: &mut pay,
-            pay_len_io: &mut pay_len,
-            got_out: &mut got,
-            err,
-        })
+            &mut key,
+            &mut month,
+            &mut pay,
+            &mut pay_len,
+            &mut got,
+        )
     }
 }
-pub(crate) unsafe fn pg_merge_sort_perform(mut ptr: *mut u8, err: &mut SiftErrBuf) -> SiftStatus {
+pub(crate) unsafe fn pg_merge_sort_perform(mut ptr: *mut u8) -> Result<(), sift_host::SiftError> {
     unsafe {
         f2s_pg_merge_op(
             &mut ptr,
@@ -289,48 +276,31 @@ pub(crate) unsafe fn pg_merge_sort_perform(mut ptr: *mut u8, err: &mut SiftErrBu
             0,
             ptr::null_mut(),
             ptr::null_mut(),
-            F2sPgMergeOpArgs {
-                p_out: ptr::null_mut(),
-                sz_out: ptr::null_mut(),
-                err,
-            },
+            ptr::null_mut(),
+            ptr::null_mut(),
         )
     }
 }
-pub(crate) struct PgMergeSortNextArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(crate) ptr: *mut u8,
-    pub(crate) has_key: bool,
-    pub(crate) key_out: &'a0 mut Datum,
-    pub(crate) mo_out: &'a1 mut i32,
-    pub(crate) pay_out: &'a2 mut *const u8,
-    pub(crate) pay_len: &'a3 mut usize,
-    pub(crate) got_out: &'a4 mut bool,
-    pub(crate) err: &'a5 mut SiftErrBuf,
-}
 pub(crate) unsafe fn pg_merge_sort_next(
-    PgMergeSortNextArgs {
-        ptr,
-        has_key,
-        key_out,
-        mo_out,
-        pay_out,
-        pay_len,
-        got_out,
-        err,
-    }: PgMergeSortNextArgs<'_, '_, '_, '_, '_, '_>,
-) -> SiftStatus {
+    ptr: *mut u8,
+    has_key: bool,
+    key_out: &mut Datum,
+    mo_out: &mut i32,
+    pay_out: &mut *const u8,
+    pay_len: &mut usize,
+    got_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        f2s_pg_merge_sort_io(F2sPgMergeSortIoArgs {
-            ptr_in: ptr.cast(),
-            is_put: false,
+        f2s_pg_merge_sort_io(
+            ptr.cast(),
+            false,
             has_key,
-            key_io: key_out,
-            mo_io: mo_out,
-            pay_io: pay_out,
-            pay_len_io: pay_len,
+            key_out,
+            mo_out,
+            pay_out,
+            pay_len,
             got_out,
-            err,
-        })
+        )
     }
 }
 pub(crate) unsafe fn pg_merge_reset_buf(ptr: *mut u8) {
@@ -350,9 +320,8 @@ pub(crate) unsafe fn pg_merge_scube_distinct(
     d: u32,
     n_out: &mut u32,
     ids_out: &mut *const i64,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|_err| unsafe {
         let n = scube_distinct(cube, d);
         {
             *n_out = n;
@@ -360,61 +329,45 @@ pub(crate) unsafe fn pg_merge_scube_distinct(
             *ids_out = if ds.is_null() { ptr::null() } else { (*ds).ids };
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) unsafe fn pg_merge_scube_init(
     dst: &mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    match unsafe { scube_init(dst, shape, err) } {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| match unsafe { scube_init(dst, shape, err) } {
         Ok(()) => SiftStatus::Ok,
         Err(st) => st,
-    }
+    })
 }
 pub(crate) unsafe fn pg_merge_scube_dset_append(
     dst: *mut SiftScopeCubeAccC,
     d: u32,
     ids: *const i64,
     n: u32,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe { scube_dset_append(dst, d, ids, n) };
-    SiftStatus::Ok
+    Ok(())
 }
 pub(crate) unsafe fn pg_merge_scube_merge(
     dst: &mut SiftScopeCubeAccC,
     src: &SiftScopeCubeAccC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    match unsafe { scube_merge(dst, src, err) } {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| match unsafe { scube_merge(dst, src, err) } {
         Ok(()) => SiftStatus::Ok,
         Err(st) => st,
-    }
-}
-pub(crate) struct PgMergeEmitCbArgs<'a0, 'a1> {
-    pub(crate) emit_fn: *const u8,
-    pub(crate) arg: *mut PgCustomScanState,
-    pub(crate) key: Datum,
-    pub(crate) month: i32,
-    pub(crate) cube: &'a0 mut SiftScopeCubeAccC,
-    pub(crate) nkeys_out: *mut i64,
-    pub(crate) nkeys: i64,
-    pub(crate) err: &'a1 mut SiftErrBuf,
+    })
 }
 pub(crate) unsafe fn pg_merge_emit_cb(
-    PgMergeEmitCbArgs {
-        emit_fn,
-        arg,
-        key,
-        month,
-        cube,
-        nkeys_out,
-        nkeys,
-        err,
-    }: PgMergeEmitCbArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
+    emit_fn: *const u8,
+    arg: *mut PgCustomScanState,
+    key: Datum,
+    month: i32,
+    cube: &mut SiftScopeCubeAccC,
+    nkeys_out: *mut i64,
+    nkeys: i64,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         sift_pg_base::guard::write_opt(nkeys_out, nkeys);
         let res = if emit_fn as usize == 1 {
             add_row(arg, cube, key as i64, month, err)
@@ -426,7 +379,7 @@ pub(crate) unsafe fn pg_merge_emit_cb(
             Ok(()) => SiftStatus::Ok,
             Err(st) => st,
         }
-    }
+    })
 }
 pub(crate) unsafe fn pg_scope_pk_table_view(
     ext_p: *const CSiftScopeDimExt,
@@ -478,31 +431,17 @@ pub(crate) unsafe fn pg_scope_dim_group_meta(
         };
     }
 }
-pub(crate) struct PgScopeEvalDerivedDimArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) sc: *const HostScope,
-    pub(crate) ext: &'a0 CSiftScopeDimExt,
-    pub(crate) slot: i32,
-    pub(crate) keys: *const i64,
-    pub(crate) dim_slot: *const i32,
-    pub(crate) val_out: &'a1 mut Datum,
-    pub(crate) null_out: &'a2 mut bool,
-    pub(crate) inexact: &'a3 mut bool,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn pg_scope_eval_derived_dim(
-    PgScopeEvalDerivedDimArgs {
-        sc,
-        ext,
-        slot,
-        keys,
-        dim_slot,
-        val_out,
-        null_out,
-        inexact,
-        err,
-    }: PgScopeEvalDerivedDimArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    sc: *const HostScope,
+    ext: &CSiftScopeDimExt,
+    slot: i32,
+    keys: *const i64,
+    dim_slot: *const i32,
+    val_out: &mut Datum,
+    null_out: &mut bool,
+    inexact: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mut ds = [-1i32; SIFT_SCOPE_DIMS_CAP];
         ds.copy_from_slice(slice::from_raw_parts(dim_slot, SIFT_SCOPE_DIMS_CAP));
         let mut inex = *inexact;
@@ -516,7 +455,7 @@ pub(crate) unsafe fn pg_scope_eval_derived_dim(
             }
             Err(st) => st,
         }
-    }
+    })
 }
 pub(crate) unsafe fn pg_scope_dim_group_datum(
     sp_p: *const CScopeSpec,
@@ -525,9 +464,8 @@ pub(crate) unsafe fn pg_scope_dim_group_datum(
     gkey: i64,
     v: &mut Datum,
     n: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let dg = &*(*sp_p).dim_groups.add(s as usize);
         match dim_input_datum(sc, dg.dim, dg.r#type, gkey, err) {
             Ok((dv, dn)) => {
@@ -537,16 +475,15 @@ pub(crate) unsafe fn pg_scope_dim_group_datum(
             }
             Err(st) => st,
         }
-    }
+    })
 }
 pub(crate) unsafe fn pg_scope_ext_group_hash(
     ext: *const CSiftScopeDimExt,
     s: i32,
     val: Datum,
     out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let g = &*(*ext).groups.add(s as usize);
         match hash1_coll(g.hash.cast(), g.coll, val, err) {
             Ok(h) => {
@@ -555,7 +492,7 @@ pub(crate) unsafe fn pg_scope_ext_group_hash(
             }
             Err(st) => st,
         }
-    }
+    })
 }
 pub(crate) unsafe fn pg_scope_ext_group_eq(
     ext: *const CSiftScopeDimExt,
@@ -563,9 +500,8 @@ pub(crate) unsafe fn pg_scope_ext_group_eq(
     a: Datum,
     b: Datum,
     out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let g = &*(*ext).groups.add(s as usize);
         match eq2_coll(g.eq.cast(), g.coll, a, b, err) {
             Ok(eq) => {
@@ -574,97 +510,53 @@ pub(crate) unsafe fn pg_scope_ext_group_eq(
             }
             Err(st) => st,
         }
-    }
-}
-pub(crate) struct PgScopeEmitRowExtArgs<'a0> {
-    pub(crate) sp_p: *const CScopeSpec,
-    pub(crate) sc: *const HostScope,
-    pub(crate) ext_p: *const CSiftScopeDimExt,
-    pub(crate) shape: SiftScopeShapeC,
-    pub(crate) key: Datum,
-    pub(crate) bucket: i32,
-    pub(crate) grain: u32,
-    pub(crate) gkey: i64,
-    pub(crate) ov: *const Datum,
-    pub(crate) on: *const bool,
-    pub(crate) has_rows: bool,
-    pub(crate) aggs: *const ScopeAggAccC,
-    pub(crate) _emit_fn: *const u8,
-    pub(crate) arg: *mut PgCustomScanState,
-    pub(crate) err: &'a0 mut SiftErrBuf,
+    })
 }
 pub(crate) unsafe fn pg_scope_emit_row_ext(
-    PgScopeEmitRowExtArgs {
-        sp_p,
-        sc,
-        ext_p,
-        shape,
-        key,
-        bucket,
-        grain,
-        gkey,
-        ov,
-        on,
-        has_rows,
-        aggs,
-        _emit_fn,
-        arg,
-        err,
-    }: PgScopeEmitRowExtArgs<'_>,
-) -> SiftStatus {
-    unsafe {
+    sp_p: *const CScopeSpec,
+    sc: *const HostScope,
+    ext_p: *const CSiftScopeDimExt,
+    shape: SiftScopeShapeC,
+    key: Datum,
+    bucket: i32,
+    grain: u32,
+    gkey: i64,
+    ov: *const Datum,
+    on: *const bool,
+    has_rows: bool,
+    aggs: *const ScopeAggAccC,
+    _emit_fn: *const u8,
+    arg: *mut PgCustomScanState,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let sp = &*sp_p;
         let ext = ext_p.as_ref();
         let ov_sl = crate::guard::opt_slice(ov, sp.ngroup_dims.max(0) as usize);
         let on_sl = crate::guard::opt_slice(on, sp.ngroup_dims.max(0) as usize);
         let aggs_sl = crate::guard::opt_slice(aggs, sp.naggs.max(0) as usize);
-        let args = EmitRowExtArgs {
-            bucket,
-            grain,
-            gkey,
-            ov: ov_sl,
-            on: on_sl,
-            has_rows,
-            aggs: aggs_sl,
-            err,
-        };
-        match emit_row_ext(arg, sp, sc, ext, shape, key, args) {
+
+        match emit_row_ext(
+            arg, sp, sc, ext, shape, key, bucket, grain, gkey, ov_sl, on_sl, has_rows, aggs_sl, err,
+        ) {
             Ok(()) => SiftStatus::Ok,
             Err(st) => st,
         }
-    }
-}
-pub(crate) struct PgScopeReadNonMonthGrainArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) sc: *mut HostScope,
-    pub(crate) sp_p: *const CScopeSpec,
-    pub(crate) grain: u32,
-    pub(crate) root: *const sift_abi::HostPlannerInfo,
-    pub(crate) key: i64,
-    pub(crate) q: *const CSiftScopeQueryNeeds,
-    pub(crate) w: &'a0 ScopeMonthWindowC,
-    pub(crate) _add_row_fn: *const u8,
-    pub(crate) add_arg: *mut PgCustomScanState,
-    pub(crate) inexact: &'a1 mut bool,
-    pub(crate) ok_out: &'a2 mut bool,
-    pub(crate) err: &'a3 mut SiftErrBuf,
+    })
 }
 pub(crate) unsafe fn pg_scope_read_non_month_grain(
-    PgScopeReadNonMonthGrainArgs {
-        sc,
-        sp_p,
-        grain,
-        root,
-        key,
-        q,
-        w,
-        _add_row_fn,
-        add_arg,
-        inexact,
-        ok_out,
-        err,
-    }: PgScopeReadNonMonthGrainArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    sc: *mut HostScope,
+    sp_p: *const CScopeSpec,
+    grain: u32,
+    root: *const sift_abi::HostPlannerInfo,
+    key: i64,
+    q: *const CSiftScopeQueryNeeds,
+    w: &ScopeMonthWindowC,
+    _add_row_fn: *const u8,
+    add_arg: *mut PgCustomScanState,
+    inexact: &mut bool,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let mut cb = |c: &SiftScopeCubeAccC, k: i64, bk: i32, eb: &mut sift_abi::SiftErrBuf| {
             add_row(add_arg, c, k, bk, eb)
         };
@@ -690,61 +582,49 @@ pub(crate) unsafe fn pg_scope_read_non_month_grain(
             }
             Err(st) => st,
         }
-    }
-}
-pub(crate) struct PgScopeKeyMonthsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) sc: *mut HostScope,
-    pub(crate) root: *const sift_abi::HostPlannerInfo,
-    pub(crate) key: i64,
-    pub(crate) q: *const CSiftScopeQueryNeeds,
-    pub(crate) w: *const ScopeMonthWindowC,
-    pub(crate) m_out: &'a0 mut *mut i32,
-    pub(crate) nm_out: &'a1 mut u32,
-    pub(crate) inexact: &'a2 mut bool,
-    pub(crate) err: &'a3 mut SiftErrBuf,
+    })
 }
 pub(crate) unsafe fn pg_scope_key_months(
-    PgScopeKeyMonthsArgs {
-        sc,
-        root,
-        key,
-        q,
-        w,
-        m_out,
-        nm_out,
-        inexact,
-        err,
-    }: PgScopeKeyMonthsArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
-    let mut inex = { *inexact };
-    let res = unsafe { key_months(sc, root.cast(), key, &*q, w.as_ref(), &mut inex, err) };
-    {
-        *inexact |= inex
-    };
-    match res {
-        Ok(ms) => {
-            if ms.is_empty() {
-                {
-                    *m_out = ptr::null_mut();
-                    *nm_out = 0;
-                }
-                SiftStatus::Ok
-            } else {
-                match unsafe { pg_alloc(ms.len() * core::mem::size_of::<i32>(), false, err) } {
-                    Ok(buf) => {
-                        unsafe {
-                            sift_pg_base::guard::write_slice(buf.cast::<i32>(), ms.as_ref());
-                            *m_out = buf.cast();
-                            *nm_out = ms.len() as u32;
-                        }
-                        SiftStatus::Ok
+    sc: *mut HostScope,
+    root: *const sift_abi::HostPlannerInfo,
+    key: i64,
+    q: *const CSiftScopeQueryNeeds,
+    w: *const ScopeMonthWindowC,
+    m_out: &mut *mut i32,
+    nm_out: &mut u32,
+    inexact: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut inex = *inexact;
+        let res = unsafe { key_months(sc, root.cast(), key, &*q, w.as_ref(), &mut inex, err) };
+        {
+            *inexact |= inex
+        };
+        match res {
+            Ok(ms) => {
+                if ms.is_empty() {
+                    {
+                        *m_out = ptr::null_mut();
+                        *nm_out = 0;
                     }
-                    Err(st) => st,
+                    SiftStatus::Ok
+                } else {
+                    match unsafe { pg_alloc(ms.len() * core::mem::size_of::<i32>(), false, err) } {
+                        Ok(buf) => {
+                            unsafe {
+                                sift_pg_base::guard::write_slice(buf.cast::<i32>(), ms.as_ref());
+                                *m_out = buf.cast();
+                                *nm_out = ms.len() as u32;
+                            }
+                            SiftStatus::Ok
+                        }
+                        Err(st) => st,
+                    }
                 }
             }
+            Err(st) => st,
         }
-        Err(st) => st,
-    }
+    })
 }
 pub unsafe fn eval_derived_dim(
     sc: *const HostScope,

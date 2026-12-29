@@ -7,16 +7,14 @@ use crate::f2::consts::{
 use crate::f2::scope::common::SIFT_SCOPE_COW_TARGET_PACKED;
 use crate::host::sift_colz_compress;
 use crate::scope::store::chunk::pack::{
-    PackStreamChunksArgs, SIFT_SCOPE_DERIVED_LEVEL, choose_nchunks, estimate_packed, hot_chunks,
-    pack_single_blob, pack_stream_chunks, sift_f2b_hook_write_stopped, stream_level, write_chunk,
+    SIFT_SCOPE_DERIVED_LEVEL, choose_nchunks, estimate_packed, hot_chunks, pack_single_blob,
+    pack_stream_chunks, sift_f2b_hook_write_stopped, stream_level, write_chunk,
 };
 use crate::scope::store::chunk::part::{
-    SiftRsF2bPartitionStreamExArgs, SiftRsF2bReadFooterMetaArgs, sift_rs_f2b_partition_stream_ex,
-    sift_rs_f2b_preserve_stream, sift_rs_f2b_read_footer_meta,
+    sift_rs_f2b_partition_stream_ex, sift_rs_f2b_preserve_stream, sift_rs_f2b_read_footer_meta,
 };
 use crate::scope::store::chunk::part_pack::{
-    SiftRsF2bFillChunkKeysArgs, sift_f2b_hook_write_mark, sift_rs_f2b_fill_chunk_keys,
-    sift_scope_preserve_stream_direct,
+    sift_f2b_hook_write_mark, sift_rs_f2b_fill_chunk_keys, sift_scope_preserve_stream_direct,
 };
 use crate::scope::store::chunk::part_plan::{CScopeKeyLayout, CScopeStreamSeg, CSiftScopeSecEntry};
 use crate::scope::store::chunk::planes_io::{le_u16, le_u32, le_u64, sift_rs_f2b_plane_spans};
@@ -54,12 +52,9 @@ unsafe extern "C" fn read_cold_cb(arg: *mut c_void, off: u64, len: u64, dst: *mu
         let lo = off.max(mm.raw_off);
         let hi = (off + len).min(mm.raw_off + mm.raw_len);
         let mut eb = SiftErrBuf::default();
-        let _ = crate::scope::store::pg_leaf::sift_f2b_hook_bytes_read(
-            src.raw,
-            off,
-            len,
-            dst.cast(),
+        let _ = crate::status_of(
             &mut eb,
+            crate::scope::store::pg_leaf::sift_f2b_hook_bytes_read(src.raw, off, len, dst.cast()),
         );
         if hi > lo {
             ptr::write_bytes(
@@ -207,16 +202,9 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
             }
             if e.tag == SEC_SCOPE_L1 {
                 let (mut nr, mut ro, mut pl, mut o64, mut ok) = (0u32, 0u64, 0u64, false, false);
-                sift_rs_f2b_read_footer_meta(SiftRsF2bReadFooterMetaArgs {
-                    obj: raw_obj,
-                    e,
-                    rec_size: 104,
-                    nrec: &mut nr,
-                    recs_off: &mut ro,
-                    pool_len: &mut pl,
-                    off64: &mut o64,
-                    ok_out: &mut ok,
-                })?;
+                sift_rs_f2b_read_footer_meta(
+                    raw_obj, e, 104, &mut nr, &mut ro, &mut pl, &mut o64, &mut ok,
+                )?;
                 if ok {
                     kl.l1_descs_base = ro;
                     kl.l1_nnodes = nr;
@@ -228,16 +216,16 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                 cold_end = e.off;
                 have_cold_end = true;
                 let (mut nr, mut ro, mut pl, mut ok) = (0u32, 0u64, 0u64, false);
-                sift_rs_f2b_read_footer_meta(SiftRsF2bReadFooterMetaArgs {
-                    obj: raw_obj,
+                sift_rs_f2b_read_footer_meta(
+                    raw_obj,
                     e,
-                    rec_size: 104,
-                    nrec: &mut nr,
-                    recs_off: &mut ro,
-                    pool_len: &mut pl,
-                    off64: ptr::null_mut(),
-                    ok_out: &mut ok,
-                })?;
+                    104,
+                    &mut nr,
+                    &mut ro,
+                    &mut pl,
+                    ptr::null_mut(),
+                    &mut ok,
+                )?;
                 if ok {
                     kl.l2_roots_base = ro;
                 }
@@ -442,19 +430,19 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                                  segs: &mut [CScopeStreamSeg],
                                  nsegs: &mut u16|
          -> Result<(), SiftError> {
-            sift_rs_f2b_partition_stream_ex(SiftRsF2bPartitionStreamExArgs {
-                kl_ptr: &raw const kl,
-                dir_ptr: opt_slice(dir.as_ptr(), (nsec as u32) as usize),
-                _nsec: nsec as u32,
-                stream_start: lo,
-                stream_end: hi,
+            sift_rs_f2b_partition_stream_ex(
+                &raw const kl,
+                opt_slice(dir.as_ptr(), (nsec as u32) as usize),
+                nsec as u32,
+                lo,
+                hi,
                 target,
-                max_raw: cap,
-                stable: stable_cow,
+                cap,
+                stable_cow,
                 split_footers,
-                segs_ptr: segs.as_mut_ptr(),
-                nsegs_out: nsegs,
-            })?;
+                segs.as_mut_ptr(),
+                nsegs,
+            )?;
             if stable_cow && old_has_ext_or_cow {
                 let cur = *nsegs;
                 sift_rs_f2b_preserve_stream(
@@ -512,19 +500,19 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
             };
             usize::from(nchunks)
         ];
-        sift_rs_f2b_fill_chunk_keys(SiftRsF2bFillChunkKeysArgs {
+        sift_rs_f2b_fill_chunk_keys(
             raw_obj,
-            kl_ptr: &raw const kl,
-            old_ctree: old_ctree.cast(),
+            &raw const kl,
+            old_ctree.cast(),
             stable_cow,
-            direct: direct_hot && direct_cold,
-            hot_segs_ptr: hot_segs.as_ptr(),
+            direct_hot && direct_cold,
+            hot_segs.as_ptr(),
             nhot_segs,
-            cold_segs_ptr: cold_segs.as_ptr(),
+            cold_segs.as_ptr(),
             ncold_segs,
-            chunks_ptr: chunks.as_mut_ptr(),
+            chunks.as_mut_ptr(),
             nchunks,
-        })?;
+        )?;
         cth.nchunks = nchunks;
         cth.raw_total_len = raw_len;
         let hdr_off = out_len_of(out);
@@ -710,56 +698,50 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_pack_impl(
                 } else {
                     stream_level(data_len)
                 };
-                if !pack_stream_chunks(PackStreamChunksArgs {
-                    raw_obj: src_obj,
+                if !pack_stream_chunks(
+                    src_obj,
                     out,
                     segs,
-                    hot_segs: hot_slice,
+                    hot_slice,
                     nchunks,
-                    stream_end: end_off,
+                    end_off,
                     cold_end,
-                    spans: spans_s,
-                    level: lvl,
+                    spans_s,
+                    lvl,
                     is_hot,
                     old_ctree,
                     old_compact,
                     chunk_dirty,
-                    chunks: &mut chunks,
-                    patches: &mut patches,
-                })? {
+                    &mut chunks,
+                    &mut patches,
+                )? {
                     crate::scope::store::chunk::pack_tail::free_patches(&mut patches);
                     return Ok(());
                 }
             }
         }
-        let tail_args = crate::scope::store::chunk::pack_tail::PackTailArgs {
+        if !crate::scope::store::chunk::pack_tail::pack_tail_and_patch(
             raw_obj,
             out,
             old_ctree,
-            dir: &dir[..nsec],
+            &dir[..nsec],
             spans_s,
-            chunks: &chunks,
+            &chunks,
             has_mark,
             has_mark_reused,
-            route_start,
-            route_raw_len,
-            em_start,
-            em_raw_len,
-            em_sec_len,
-            pair_data,
-            dict_start,
-            dict_raw_len,
-            hdr_off,
-            chunks_off,
-            em_meta_off,
-            dict_meta_off,
-            monthmap_meta,
-            dset_meta_off,
-            lazy_meta_off,
-            opt_dir_meta_off,
-        };
-        if !crate::scope::store::chunk::pack_tail::pack_tail_and_patch(
-            &tail_args,
+            (route_start, route_raw_len),
+            (em_start, em_raw_len, em_sec_len, pair_data),
+            (dict_start, dict_raw_len),
+            [
+                hdr_off,
+                chunks_off,
+                em_meta_off,
+                dict_meta_off,
+                monthmap_meta,
+                dset_meta_off,
+                lazy_meta_off,
+                opt_dir_meta_off,
+            ],
             &mut cth,
             &mut dset_rng,
             &mut lazy_rng,

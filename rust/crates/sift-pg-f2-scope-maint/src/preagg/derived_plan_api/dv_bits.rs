@@ -37,12 +37,10 @@ use crate::f2::preagg::common::{
     SIFT_DREBUILD_DICT_OR_META, SIFT_DREBUILD_DV, SIFT_DREBUILD_UNSETTLED_DV,
 };
 use crate::f2::preagg::derived_run::{
-    SiftHostDerivedDvDiffPrepArgs, SiftHostDerivedDvOpenPackedArgs,
-    SiftHostDerivedDvPredExcludedArgs, sift_host_derived_dv_dicts_match,
-    sift_host_derived_dv_dicts_need_dpart, sift_host_derived_dv_diff_prep,
-    sift_host_derived_dv_gran_ndead, sift_host_derived_dv_open_cd_part,
-    sift_host_derived_dv_open_packed, sift_host_derived_dv_pred_end,
-    sift_host_derived_dv_pred_excluded,
+    sift_host_derived_dv_dicts_match, sift_host_derived_dv_dicts_need_dpart,
+    sift_host_derived_dv_diff_prep, sift_host_derived_dv_gran_ndead,
+    sift_host_derived_dv_open_cd_part, sift_host_derived_dv_open_packed,
+    sift_host_derived_dv_pred_end, sift_host_derived_dv_pred_excluded,
 };
 use crate::host::{host_alloc_bytes, sift_dv_granule_equal};
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedRecord, SiftDerivedSourcePart};
@@ -221,7 +219,7 @@ unsafe fn dv_cache_get(
         e
     }
 }
-struct DiffDvInnerArgs<'a0> {
+unsafe fn diff_dv_inner(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base: *const u8,
@@ -233,23 +231,7 @@ struct DiffDvInnerArgs<'a0> {
     ng: u32,
     by_granule: bool,
     dirty_bits: *mut u64,
-    reasons: &'a0 mut u16,
-}
-unsafe fn diff_dv_inner(
-    DiffDvInnerArgs {
-        heap,
-        index,
-        base,
-        spec,
-        source,
-        previous,
-        bpart,
-        dir,
-        ng,
-        by_granule,
-        dirty_bits,
-        reasons,
-    }: DiffDvInnerArgs<'_>,
+    reasons: &mut u16,
 ) {
     unsafe {
         let desc = &(*source).part;
@@ -258,17 +240,17 @@ unsafe fn diff_dv_inner(
         let (mut remap, mut dicts, mut local, mut has_pred) =
             (ptr::null(), ptr::null(), ptr::null(), false);
         let (mut bpart_ng, mut bpart_nrows) = (0u32, 0u64);
-        sift_host_derived_dv_diff_prep(SiftHostDerivedDvDiffPrepArgs {
-            base: base.cast(),
+        sift_host_derived_dv_diff_prep(
+            base.cast(),
             bpart,
             spec,
-            remap_out: &mut remap,
-            dicts_out: &mut dicts,
-            local_out: &mut local,
-            has_pred_out: &mut has_pred,
-            bpart_ng_out: &mut bpart_ng,
-            bpart_nrows_out: &mut bpart_nrows,
-        });
+            &mut remap,
+            &mut dicts,
+            &mut local,
+            &mut has_pred,
+            &mut bpart_ng,
+            &mut bpart_nrows,
+        );
         let cur_dv = if has_dv && !unsettled {
             let grows =
                 host_alloc_bytes((ng.max(1) as usize) * size_of::<u16>(), false).cast::<u16>();
@@ -299,16 +281,16 @@ unsafe fn diff_dv_inner(
             {
                 if by_granule {
                     let ce = dv_cache_get(&mut cache, &mut cache_len, &mut cache_cap, index, first);
-                    prior_dv = sift_host_derived_dv_open_packed(SiftHostDerivedDvOpenPackedArgs {
+                    prior_dv = sift_host_derived_dv_open_packed(
                         index,
-                        r: first,
-                        dpart: (*ce).dpart,
-                        use_dpart_hdr: false,
+                        first,
+                        (*ce).dpart,
+                        false,
                         bpart_ng,
                         bpart_nrows,
                         dir,
-                        base_gran: 0,
-                    });
+                        0,
+                    );
                 } else {
                     prior_dv = sift_host_derived_dv_open_cd_part(index, first, dir, ng);
                 }
@@ -420,16 +402,16 @@ unsafe fn diff_dv_inner(
                 }
                 if !(*ce).dv_loaded {
                     let base_gran = r.granule - record_slice_offset(&r);
-                    (*ce).dv = sift_host_derived_dv_open_packed(SiftHostDerivedDvOpenPackedArgs {
+                    (*ce).dv = sift_host_derived_dv_open_packed(
                         index,
-                        r: &r,
-                        dpart: (*ce).dpart,
-                        use_dpart_hdr: true,
-                        bpart_ng: 0,
-                        bpart_nrows: 0,
+                        &r,
+                        (*ce).dpart,
+                        true,
+                        0,
+                        0,
                         dir,
                         base_gran,
-                    });
+                    );
                     (*ce).dv_loaded = true;
                 }
                 (*ce).dv
@@ -450,20 +432,19 @@ unsafe fn diff_dv_inner(
                 ) {
                     dv_clean = false;
                     if !unsettled && has_pred && !cur_dv.is_null() && !heap.is_null() {
-                        dv_clean =
-                            sift_host_derived_dv_pred_excluded(SiftHostDerivedDvPredExcludedArgs {
-                                heap: heap,
-                                base: base,
-                                bpart: bpart,
-                                remap: remap,
-                                spec: spec,
-                                pred_state: &mut pred_state,
-                                gdesc: dir.add(g as usize),
-                                g: g,
-                                reuse_dv: reuse_dv,
-                                reuse_g: if batch_dv { pslot } else { g },
-                                cur_dv: cur_dv.cast(),
-                            });
+                        dv_clean = sift_host_derived_dv_pred_excluded(
+                            heap,
+                            base,
+                            bpart,
+                            remap,
+                            spec,
+                            &mut pred_state,
+                            dir.add(g as usize),
+                            g,
+                            reuse_dv,
+                            if batch_dv { pslot } else { g },
+                            cur_dv.cast(),
+                        );
                     }
                 }
                 if !dv_clean {
@@ -489,47 +470,25 @@ unsafe fn diff_dv_inner(
         }
     }
 }
-pub(super) struct DiffPreaggDvBitsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(super) heap: *mut sift_abi::HostRel,
-    pub(super) index: *mut sift_abi::HostRel,
-    pub(super) base: *const u8,
-    pub(super) preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    pub(super) source: *const SiftDerivedSourcePart,
-    pub(super) previous: *const SiftDerivedLedger,
-    pub(super) plan: *const sift_abi::handles::Plan,
-    pub(super) ng: u32,
-    pub(super) g_start: u32,
-    pub(super) by_granule: bool,
-    pub(super) base_current: bool,
-    pub(super) has_batch_cd: bool,
-    pub(super) dirty_bits: *mut u64,
-    pub(super) reasons: *mut u16,
-    pub(super) dg_out: &'a0 mut u32,
-    pub(super) cand_rows_out: &'a1 mut u64,
-    pub(super) cand_bytes_out: &'a2 mut u64,
-    pub(super) budget: &'a3 mut SiftPlanBudget,
-}
 pub(super) unsafe fn diff_preagg_dv_bits(
-    DiffPreaggDvBitsArgs {
-        heap,
-        index,
-        base,
-        preagg,
-        source,
-        previous,
-        plan,
-        ng,
-        g_start,
-        by_granule,
-        base_current,
-        has_batch_cd,
-        dirty_bits,
-        reasons,
-        dg_out,
-        cand_rows_out,
-        cand_bytes_out,
-        budget,
-    }: DiffPreaggDvBitsArgs<'_, '_, '_, '_>,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    base: *const u8,
+    preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    source: *const SiftDerivedSourcePart,
+    previous: *const SiftDerivedLedger,
+    plan: *const sift_abi::handles::Plan,
+    ng: u32,
+    g_start: u32,
+    by_granule: bool,
+    base_current: bool,
+    has_batch_cd: bool,
+    dirty_bits: *mut u64,
+    reasons: *mut u16,
+    dg_out: &mut u32,
+    cand_rows_out: &mut u64,
+    cand_bytes_out: &mut u64,
+    budget: &mut SiftPlanBudget,
 ) {
     unsafe {
         let base_rel = sift_host_derived_base_rel(base.cast());
@@ -540,11 +499,11 @@ pub(super) unsafe fn diff_preagg_dv_bits(
             u64::from(ng) * (size_of::<CSiftGranuleDesc>() as u64) + (BLCKSZ as u64),
         );
         if !base_current {
-            diff_dv_inner(DiffDvInnerArgs {
+            diff_dv_inner(
                 heap,
                 index,
                 base,
-                spec: preagg,
+                preagg,
                 source,
                 previous,
                 bpart,
@@ -552,8 +511,8 @@ pub(super) unsafe fn diff_preagg_dv_bits(
                 ng,
                 by_granule,
                 dirty_bits,
-                reasons: &mut *(reasons),
-            });
+                &mut *(reasons),
+            );
             if (*source).patched || has_batch_cd {
                 if sift_preagg_cd_dirty_granules(
                     index, base, preagg, plan, previous, source, dirty_bits,

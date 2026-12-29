@@ -15,7 +15,12 @@ pub unsafe fn scube_init(
     shape: SiftScopeShapeC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_init(dst, *&raw const shape, err) };
+    let st = unsafe {
+        crate::status_of(
+            err,
+            crate::f2::cube::cube::sift_rs_f2a_scube_init(dst, *&raw const shape),
+        )
+    };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -38,7 +43,12 @@ pub unsafe fn scube_merge(
     src: *const SiftScopeCubeAccC,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_merge(dst, src, ptr::null(), err) };
+    let st = unsafe {
+        crate::status_of(
+            err,
+            crate::f2::cube::cube::sift_rs_f2a_scube_merge(dst, src, ptr::null()),
+        )
+    };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -64,23 +74,15 @@ pub unsafe fn scube_take_out(
 ) -> Result<bool, SiftStatus> {
     let mut tok = false;
     let st = unsafe {
-        crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out(acc, sub, q.cast(), &mut tok, err)
+        crate::status_of(
+            err,
+            crate::f2::cube::delta::sift_rs_f2a_scope_cube_take_out(acc, sub, q.cast(), &mut tok),
+        )
     };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
         Ok(tok)
-    }
-}
-#[derive(Debug)]
-pub struct SmonthAddRowArgs {
-    pub cut: *const [f64; 2],
-    pub err: *mut SiftErrBuf,
-}
-impl SmonthAddRowArgs {
-    #[inline(always)]
-    pub fn new(cut: *const [f64; 2], err: *mut SiftErrBuf) -> Self {
-        Self { cut, err }
     }
 }
 
@@ -91,19 +93,19 @@ pub unsafe fn smonth_add_row(
     rows: *const SiftScopeRowsC,
     idx: u32,
     dmap: *const SiftScopeDictMapC,
-    SmonthAddRowArgs { cut, err }: SmonthAddRowArgs,
+    cut: *const [f64; 2],
+    err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         let mut mc_ptr = ptr::null_mut();
-        crate::check_status(crate::f2::cube::cube::sift_rs_f2a_smonth_get(
-            mt,
-            mo,
-            *&raw const sh,
-            &mut mc_ptr,
+        crate::check_status(crate::status_of(
             err,
+            crate::f2::cube::cube::sift_rs_f2a_smonth_get(mt, mo, *&raw const sh, &mut mc_ptr),
         ))?;
-        let st =
-            crate::f2::cube::cube::sift_rs_f2a_scube_add_row(mc_ptr, rows, idx, dmap, cut, err);
+        let st = crate::status_of(
+            err,
+            crate::f2::cube::cube::sift_rs_f2a_scube_add_row(mc_ptr, rows, idx, dmap, cut),
+        );
         if st != SiftStatus::Ok {
             Err(st)
         } else {
@@ -119,8 +121,12 @@ pub unsafe fn scube_add_row_checked(
     cut: *const [f64; 2],
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st =
-        unsafe { crate::f2::cube::cube::sift_rs_f2a_scube_add_row(dst, rows, idx, dmap, cut, err) };
+    let st = unsafe {
+        crate::status_of(
+            err,
+            crate::f2::cube::cube::sift_rs_f2a_scube_add_row(dst, rows, idx, dmap, cut),
+        )
+    };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -135,8 +141,11 @@ pub unsafe fn scope_months_live_vec(
 ) -> Result<Vec<i32>, SiftStatus> {
     unsafe {
         let (mut m_ptr, mut nm) = (ptr::null_mut::<i32>(), 0u32);
-        crate::check_status(crate::f2::cube::delta::sift_rs_f2a_scope_months_live(
-            meta, root, entity, &mut m_ptr, &mut nm, err,
+        crate::check_status(crate::status_of(
+            err,
+            crate::f2::cube::delta::sift_rs_f2a_scope_months_live(
+                meta, root, entity, &mut m_ptr, &mut nm,
+            ),
         ))?;
         let out = (crate::guard::opt_slice(m_ptr, nm as usize)).to_vec();
         pg_pfree(m_ptr);
@@ -154,18 +163,18 @@ pub unsafe fn scope_overlay_classify_checked(
 ) -> Result<SiftScopeEditC, SiftStatus> {
     unsafe {
         let mut ed = SiftScopeEditC::default();
-        let st = crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
-            crate::f2::cube::overlay::SiftRsF2aScopeOverlayClassifyArgs {
-                m: meta,
-                r: root,
+        let st = crate::status_of(
+            err,
+            crate::f2::cube::overlay::sift_rs_f2a_scope_overlay_classify(
+                meta,
+                root,
                 key,
-                e: entity,
+                entity,
                 changed,
-                kept: ptr::null(),
-                n: nchanged,
-                out: &mut ed,
-                err,
-            },
+                ptr::null(),
+                nchanged,
+                &mut ed,
+            ),
         );
         if st != SiftStatus::Ok {
             Err(st)
@@ -184,7 +193,10 @@ pub unsafe fn scope_root_ordinal_checked(
     }
     let mut ord = u32::MAX;
     let st = unsafe {
-        crate::f2::cube::object::sift_rs_f2a_scope_root_ordinal(&*meta, root, &mut ord, err)
+        crate::status_of(
+            err,
+            crate::f2::cube::object::sift_rs_f2a_scope_root_ordinal(&*meta, root, &mut ord),
+        )
     };
     if st != SiftStatus::Ok {
         Err(st)
@@ -203,12 +215,18 @@ pub unsafe fn scope_excl_cube_checked(
     unsafe {
         let mut got = false;
         let st = if is_year {
-            crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube(
-                meta, key_ord, mo_or_yr, false, out, &mut got, err,
+            crate::status_of(
+                err,
+                crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_year_cube(
+                    meta, key_ord, mo_or_yr, false, out, &mut got,
+                ),
             )
         } else {
-            crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube(
-                meta, key_ord, mo_or_yr, false, out, &mut got, err,
+            crate::status_of(
+                err,
+                crate::f2::cube::object_excl::sift_rs_f2a_scope_excl_cube(
+                    meta, key_ord, mo_or_yr, false, out, &mut got,
+                ),
             )
         };
         if st != SiftStatus::Ok {
@@ -226,13 +244,15 @@ pub unsafe fn scope_dict_get_raw(
     unsafe {
         let (mut len, mut owned, mut s_ptr) =
             (0u32, ptr::null_mut::<c_char>(), ptr::null::<c_char>());
-        let st = crate::f2::cube::sdict::sift_rs_f2a_scope_dict_get(
-            meta.cast(),
-            code,
-            &mut len,
-            &mut owned,
-            &mut s_ptr,
+        let st = crate::status_of(
             err,
+            crate::f2::cube::sdict::sift_rs_f2a_scope_dict_get(
+                meta.cast(),
+                code,
+                &mut len,
+                &mut owned,
+                &mut s_ptr,
+            ),
         );
         if st != SiftStatus::Ok {
             pg_pfree(owned);
@@ -267,7 +287,10 @@ pub unsafe fn scope_dict_find(
 ) -> Result<i64, SiftStatus> {
     let mut code = -1i64;
     let st = unsafe {
-        crate::f2::cube::sdict::sift_rs_f2a_scope_dict_find(meta.cast(), s, len, &mut code, err)
+        crate::status_of(
+            err,
+            crate::f2::cube::sdict::sift_rs_f2a_scope_dict_find(meta.cast(), s, len, &mut code),
+        )
     };
     if st != SiftStatus::Ok {
         Err(st)
@@ -280,8 +303,12 @@ pub unsafe fn scope_dict_count(
     err: &mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     let mut n = 0u32;
-    let st =
-        unsafe { crate::f2::cube::sdict::sift_rs_f2a_scope_dict_count(meta.cast(), &mut n, err) };
+    let st = unsafe {
+        crate::status_of(
+            err,
+            crate::f2::cube::sdict::sift_rs_f2a_scope_dict_count(meta.cast(), &mut n),
+        )
+    };
     if st != SiftStatus::Ok { Err(st) } else { Ok(n) }
 }
 pub unsafe fn scope_key_cube(
@@ -340,46 +367,32 @@ pub unsafe fn scope_window_cube(
         Ok(got)
     }
 }
-#[derive(Debug)]
-pub struct ScopeEntityMonthCubeArgs {
-    pub meta: *const SiftScopeMetaC,
-    pub eid: i64,
-    pub mo_lo: i32,
-    pub mo_hi: i32,
-    pub include_live: bool,
-    pub include_excl: bool,
-    pub shape: SiftScopeShapeC,
-    pub out: *mut SiftScopeCubeAccC,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn scope_entity_month_cube(
-    ScopeEntityMonthCubeArgs {
-        meta,
-        eid,
-        mo_lo,
-        mo_hi,
-        include_live,
-        include_excl,
-        shape,
-        out,
-        err,
-    }: ScopeEntityMonthCubeArgs,
+    meta: *const SiftScopeMetaC,
+    eid: i64,
+    mo_lo: i32,
+    mo_hi: i32,
+    include_live: bool,
+    include_excl: bool,
+    shape: SiftScopeShapeC,
+    out: *mut SiftScopeCubeAccC,
+    err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut got = false;
     let st = unsafe {
-        crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_month_cube(
-            crate::f2::cube::ent_month_read::SiftRsF2aScopeEntityMonthCubeArgs {
-                m: meta,
-                entity_id: eid,
-                month_lo: mo_lo,
-                month_hi: mo_hi,
+        crate::status_of(
+            err,
+            crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_month_cube(
+                meta,
+                eid,
+                mo_lo,
+                mo_hi,
                 include_live,
                 include_excl,
-                _shape: *&raw const shape,
+                *&raw const shape,
                 out,
-                ok_out: &mut got,
-                err,
-            },
+                &mut got,
+            ),
         )
     };
     if st != SiftStatus::Ok {
@@ -397,7 +410,8 @@ pub unsafe fn scope_entity_months_vec(
     unsafe {
         let mut mbuf = [0i32; 512];
         let mut ngot = 0u32;
-        crate::check_status(
+        crate::check_status(crate::status_of(
+            err,
             crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_months(
                 meta,
                 eid,
@@ -405,18 +419,16 @@ pub unsafe fn scope_entity_months_vec(
                 incl_excl,
                 mbuf.as_mut_ptr(),
                 mbuf.len() as u32,
-                crate::f2::cube::ent_month_read::SiftRsF2aScopeEntityMonthsArgs {
-                    n_out: &mut ngot,
-                    err,
-                },
+                &mut ngot,
             ),
-        )?;
+        ))?;
         if (ngot as usize) <= mbuf.len() {
             return Ok(mbuf[..ngot as usize].to_vec());
         }
         let mut big = vec![0i32; ngot as usize];
         let mut g2 = 0u32;
-        crate::check_status(
+        crate::check_status(crate::status_of(
+            err,
             crate::f2::cube::ent_month_read::sift_rs_f2a_scope_entity_months(
                 meta,
                 eid,
@@ -424,12 +436,9 @@ pub unsafe fn scope_entity_months_vec(
                 incl_excl,
                 big.as_mut_ptr(),
                 ngot,
-                crate::f2::cube::ent_month_read::SiftRsF2aScopeEntityMonthsArgs {
-                    n_out: &mut g2,
-                    err,
-                },
+                &mut g2,
             ),
-        )?;
+        ))?;
         big.truncate(g2 as usize);
         Ok(big)
     }
@@ -442,13 +451,15 @@ pub unsafe fn scope_l2_find(
 ) -> Result<*const SiftScopeL2RootC, SiftStatus> {
     let mut out = ptr::null();
     let st = unsafe {
-        crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
-            meta,
-            key,
-            scratch,
-            ptr::null_mut(),
-            &mut out,
+        crate::status_of(
             err,
+            crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
+                meta,
+                key,
+                scratch,
+                ptr::null_mut(),
+                &mut out,
+            ),
         )
     };
     if st != SiftStatus::Ok {
@@ -463,7 +474,12 @@ pub unsafe fn scope_root_at(
     scratch: *mut SiftScopeL2RootC,
     err: *mut SiftErrBuf,
 ) -> Result<*const SiftScopeL2RootC, SiftStatus> {
-    let st = unsafe { crate::f2::cube::abi::sift_f2a_scope_root_at(meta, ord, scratch, err) };
+    let st = unsafe {
+        crate::status_of(
+            err,
+            crate::f2::cube::abi::sift_f2a_scope_root_at(meta, ord, scratch),
+        )
+    };
     if st != SiftStatus::Ok {
         Err(st)
     } else {

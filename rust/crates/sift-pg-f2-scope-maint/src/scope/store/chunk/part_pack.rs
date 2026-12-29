@@ -24,7 +24,6 @@ use sift_f2_scope_store::chunk_wire::{
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CScopeOptSubEntry {
@@ -42,28 +41,15 @@ use crate::scope::store::pg_leaf::{
 pub(crate) use crate::scope::store::pg_leaf::{
     sift_f2b_hook_ctree_route_opt_info, sift_f2b_hook_write_mark,
 };
-#[derive(Debug)]
-pub struct SiftScopeL1ExactDeltaArgs<'a0> {
-    pub to: *mut u8,
-    pub from: *const u8,
-    pub off: u64,
-    pub len: u32,
-    pub cold_end: u64,
-    pub spans_ptr: &'a0 [CScopePlaneSpan],
-    pub nspans: u32,
-    pub put: bool,
-}
 pub unsafe fn sift_scope_l1_exact_delta(
-    SiftScopeL1ExactDeltaArgs {
-        to,
-        from,
-        off,
-        len,
-        cold_end,
-        spans_ptr,
-        nspans,
-        put,
-    }: SiftScopeL1ExactDeltaArgs<'_>,
+    to: *mut u8,
+    from: *const u8,
+    off: u64,
+    len: u32,
+    cold_end: u64,
+    spans_ptr: &[CScopePlaneSpan],
+    nspans: u32,
+    put: bool,
 ) -> bool {
     unsafe {
         if to.is_null() || from.is_null() || spans_ptr.is_empty() || nspans == 0 {
@@ -189,42 +175,24 @@ pub(crate) unsafe fn sift_rs_f2b_lz4_pack(
         } else {
             (raw, len_usize as i32)
         };
-        host_result!(sift_f2b_hook_stringinfo_init_set(out, src_ptr, src_len))
+        sift_f2b_hook_stringinfo_init_set(out, src_ptr, src_len)
     }
 }
-pub(crate) struct SiftScopeChunkNextReusableKeysArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) obj: *const CSiftScopeSection,
-    pub(crate) old: *const c_void,
-    pub(crate) hot: bool,
-    pub(crate) ref_i: &'a0 mut u32,
-    pub(crate) chunk_k: &'a1 mut u16,
-    pub(crate) selected: *const bool,
-    pub(crate) cursor: u64,
-    pub(crate) limit: u64,
-    pub(crate) skip_empty: bool,
-    pub(crate) k_out: &'a2 mut u16,
-    pub(crate) len_out: &'a3 mut u64,
-    pub(crate) dst_out: &'a4 mut u64,
-    pub(crate) key_first_out: *mut u32,
-    pub(crate) key_count_out: *mut u32,
-}
 pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
-    SiftScopeChunkNextReusableKeysArgs {
-        obj,
-        old,
-        hot,
-        ref_i,
-        chunk_k,
-        selected,
-        cursor,
-        limit,
-        skip_empty,
-        k_out,
-        len_out,
-        dst_out,
-        key_first_out,
-        key_count_out,
-    }: SiftScopeChunkNextReusableKeysArgs<'_, '_, '_, '_, '_>,
+    obj: *const CSiftScopeSection,
+    old: *const c_void,
+    hot: bool,
+    ref_i: &mut u32,
+    chunk_k: &mut u16,
+    selected: *const bool,
+    cursor: u64,
+    limit: u64,
+    skip_empty: bool,
+    k_out: &mut u16,
+    len_out: &mut u64,
+    dst_out: &mut u64,
+    key_first_out: *mut u32,
+    key_count_out: *mut u32,
 ) -> bool {
     unsafe {
         let (mut refs_raw, mut nrefs, mut start_ptr) = (ptr::null(), 0u32, ptr::null());
@@ -297,27 +265,15 @@ pub(crate) unsafe fn sift_scope_chunk_next_reusable_keys(
         false
     }
 }
-pub(crate) struct SiftRsF2bOptPrepareSubArgs<'a0, 'a1, 'a2> {
-    pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
-    pub(crate) base_off: u64,
-    pub(crate) ent: *mut CScopeOptSubEntry,
-    pub(crate) raw_obj: *const CSiftScopeSection,
-    pub(crate) raw_off: u64,
-    pub(crate) raw_buf: &'a0 mut *mut u8,
-    pub(crate) raw_cap: &'a1 mut usize,
-    pub(crate) crc_out: &'a2 mut u32,
-}
 pub(crate) unsafe fn sift_rs_f2b_opt_prepare_sub(
-    SiftRsF2bOptPrepareSubArgs {
-        out,
-        base_off,
-        ent,
-        raw_obj,
-        raw_off,
-        raw_buf,
-        raw_cap,
-        crc_out,
-    }: SiftRsF2bOptPrepareSubArgs<'_, '_, '_>,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    base_off: u64,
+    ent: *mut CScopeOptSubEntry,
+    raw_obj: *const CSiftScopeSection,
+    raw_off: u64,
+    raw_buf: &mut *mut u8,
+    raw_cap: &mut usize,
+    crc_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (e, cap_ref, buf_ref) = (&mut *ent, &mut *raw_cap, &mut *raw_buf);
@@ -455,22 +411,22 @@ pub unsafe fn sift_scope_preserve_stream_direct(
         let (mut k, mut len, mut dst) = (0u16, 0u64, 0u64);
         let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
         loop {
-            let found = sift_scope_chunk_next_reusable_keys(SiftScopeChunkNextReusableKeysArgs {
+            let found = sift_scope_chunk_next_reusable_keys(
                 obj,
                 old,
                 hot,
-                ref_i: &mut ref_i,
-                chunk_k: &mut chunk_k,
-                selected: selected.as_ptr(),
+                &mut ref_i,
+                &mut chunk_k,
+                selected.as_ptr(),
                 cursor,
-                limit: stream_end,
-                skip_empty: true,
-                k_out: &mut k,
-                len_out: &mut len,
-                dst_out: &mut dst,
-                key_first_out: ptr::null_mut(),
-                key_count_out: ptr::null_mut(),
-            });
+                stream_end,
+                true,
+                &mut k,
+                &mut len,
+                &mut dst,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            );
             if !found {
                 break;
             }
@@ -532,33 +488,18 @@ pub unsafe fn sift_scope_preserve_stream_direct(
         n as u16
     }
 }
-pub(crate) struct SiftRsF2bFillChunkKeysArgs {
-    pub(crate) raw_obj: *const CSiftScopeSection,
-    pub(crate) kl_ptr: *const CScopeKeyLayout,
-    pub(crate) old_ctree: *const c_void,
-    pub(crate) stable_cow: bool,
-    pub(crate) direct: bool,
-    pub(crate) hot_segs_ptr: *const CScopeStreamSeg,
-    pub(crate) nhot_segs: u16,
-    pub(crate) cold_segs_ptr: *const CScopeStreamSeg,
-    pub(crate) ncold_segs: u16,
-    pub(crate) chunks_ptr: *mut CScopeKeyRangeChunk,
-    pub(crate) nchunks: u16,
-}
 pub(crate) unsafe fn sift_rs_f2b_fill_chunk_keys(
-    SiftRsF2bFillChunkKeysArgs {
-        raw_obj,
-        kl_ptr,
-        old_ctree,
-        stable_cow,
-        direct,
-        hot_segs_ptr,
-        nhot_segs,
-        cold_segs_ptr,
-        ncold_segs,
-        chunks_ptr,
-        nchunks,
-    }: SiftRsF2bFillChunkKeysArgs,
+    raw_obj: *const CSiftScopeSection,
+    kl_ptr: *const CScopeKeyLayout,
+    old_ctree: *const c_void,
+    stable_cow: bool,
+    direct: bool,
+    hot_segs_ptr: *const CScopeStreamSeg,
+    nhot_segs: u16,
+    cold_segs_ptr: *const CScopeStreamSeg,
+    ncold_segs: u16,
+    chunks_ptr: *mut CScopeKeyRangeChunk,
+    nchunks: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let kl = *kl_ptr;

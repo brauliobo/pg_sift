@@ -12,7 +12,6 @@ use core::{ptr, slice};
 use sift_abi::SiftErrBuf;
 use sift_f2_cube::shape::{scope_month_end, scope_month_first, scope_month_of};
 use sift_f2_scope_store::delta_plan::dv_match_prefix_granule;
-use sift_pg_base::host_result;
 pub const SIFT_GONE_MANY: i32 = 2;
 use crate::f2::consts::SIFT_TIER_FETCH_BATCH;
 pub use crate::f2::scope::common::SIFT_GONE_ABORT;
@@ -22,7 +21,6 @@ struct GoneGran {
     rows: Vec<u16>,
 }
 use crate::scope::store::query_rt::{
-    SiftF2bHookDvApplyGranuleArgs, SiftF2bHookGoneMaterializeGranArgs, SiftF2bHookGoneStateArgs,
     sift_f2b_hook_dv_apply_granule, sift_f2b_hook_dv_entry_rows, sift_f2b_hook_dv_gran_id,
     sift_f2b_hook_dv_info, sift_f2b_hook_gone_begin, sift_f2b_hook_gone_cacheable,
     sift_f2b_hook_gone_excl_keys, sift_f2b_hook_gone_mark_clean,
@@ -72,7 +70,10 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
             let g = sift_f2b_hook_dv_gran_id(dv.cast(), d);
             let mut rows_ptr = ptr::null();
             let ng = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                sift_f2b_hook_granule_gone(p, s, g, &mut rows_ptr, output, eb)
+                crate::status_of(
+                    eb,
+                    sift_f2b_hook_granule_gone(p, s, g, &mut rows_ptr, output),
+                )
             })?;
             let row_slice = if rows_ptr.is_null() || ng == 0 {
                 &[][..]
@@ -92,20 +93,22 @@ pub unsafe fn sift_rs_f2b_decode_dv_granules(
                 (*sift_scope_xs.as_ptr()).dv_rows_decoded += missing.len() as u64;
             }
             sift_pg_base::guard::call_host(|__err| {
-                sift_f2b_hook_dv_apply_granule(SiftF2bHookDvApplyGranuleArgs {
-                    p_ptr: p,
-                    s_ptr: s,
-                    g,
-                    need,
-                    prefix,
-                    rows: rows_ptr,
-                    ng,
-                    matches: matches.as_ptr(),
-                    missing: missing.as_ptr(),
-                    nmissing: missing.len() as u32,
-                    out_ptr: out.cast(),
-                    err: __err,
-                })
+                crate::status_of(
+                    __err,
+                    sift_f2b_hook_dv_apply_granule(
+                        p,
+                        s,
+                        g,
+                        need,
+                        prefix,
+                        rows_ptr,
+                        ng,
+                        matches.as_ptr(),
+                        missing.as_ptr(),
+                        missing.len() as u32,
+                        out.cast(),
+                    ),
+                )
             })?;
         }
         Ok(())
@@ -126,7 +129,9 @@ fn gone_open(
     unsafe {
         let (nparts, max_rows, mask) = sift_pg_base::guard::host_out(
             (0i32, 0u64, ptr::null()),
-            |(nparts, max_rows, mask), eb| sift_f2b_hook_gone_begin(p, nparts, max_rows, mask, eb),
+            |(nparts, max_rows, mask), eb| {
+                crate::status_of(eb, sift_f2b_hook_gone_begin(p, nparts, max_rows, mask))
+            },
         )?;
         let mut grans: Vec<GoneGran> = Vec::new();
         let mut total = 0u32;
@@ -137,11 +142,14 @@ fn gone_open(
             }
             if i % SIFT_TIER_FETCH_BATCH as i32 == 0 {
                 let end = nparts.min(i + SIFT_TIER_FETCH_BATCH as i32);
-                host_result!(sift_f2b_hook_gone_prime_batch(p, i, end, mask))?;
+                sift_f2b_hook_gone_prime_batch(p, i, end, mask)?;
             }
             let mut g_arr = ptr::null_mut();
             let ng = sift_pg_base::guard::host_out(0u32, |output, eb| {
-                sift_f2b_hook_gone_slot_granules(p, i, mask.cast(), &mut g_arr, output, eb)
+                crate::status_of(
+                    eb,
+                    sift_f2b_hook_gone_slot_granules(p, i, mask.cast(), &mut g_arr, output),
+                )
             })?;
             if ng == 0 {
                 continue;
@@ -151,13 +159,7 @@ fn gone_open(
                 let g = *g_arr.add(k);
                 let mut rows_ptr = ptr::null();
                 let mut n = 0u32;
-                let r_str = sift_pg_base::host_result!(sift_f2b_hook_granule_gone(
-                    p,
-                    slot_ptr,
-                    g,
-                    &mut rows_ptr,
-                    &mut n
-                ));
+                let r_str = sift_f2b_hook_granule_gone(p, slot_ptr, g, &mut rows_ptr, &mut n);
                 if let Err(e) = r_str {
                     host_pfree(g_arr as *mut u8);
                     return Err(e);
@@ -183,49 +185,40 @@ fn gone_open(
         let mut page = ptr::null_mut();
         let mut old_cx = ptr::null_mut();
         if ok && !grans.is_empty() {
-            host_result!(sift_f2b_hook_gone_materialize_begin(
-                p,
-                total,
-                &mut rowset,
-                &mut page,
-                &mut old_cx
-            ))?;
+            sift_f2b_hook_gone_materialize_begin(p, total, &mut rowset, &mut page, &mut old_cx)?;
             for gr in &grans {
                 let r_x = sift_pg_base::guard::call_host(|__err| {
-                    sift_f2b_hook_gone_materialize_gran(SiftF2bHookGoneMaterializeGranArgs {
-                        p_ptr: p,
-                        rowset,
-                        page: page.cast(),
-                        slot_idx: gr.slot_idx,
-                        g: gr.g,
-                        rows: gr.rows.as_ptr(),
-                        n: gr.rows.len() as u32,
-                        err: __err,
-                    })
+                    crate::status_of(
+                        __err,
+                        sift_f2b_hook_gone_materialize_gran(
+                            p,
+                            rowset,
+                            page.cast(),
+                            gr.slot_idx,
+                            gr.g,
+                            gr.rows.as_ptr(),
+                            gr.rows.len() as u32,
+                        ),
+                    )
                 });
                 if let Err(e) = r_x {
                     let mut eb = SiftErrBuf::uninit_header();
-                    let _ = sift_f2b_hook_gone_materialize_end(
-                        p,
-                        ptr::null_mut(),
-                        page.cast(),
-                        old_cx,
-                        false,
-                        0,
+                    let _ = crate::status_of(
                         eb.as_mut_ptr(),
+                        sift_f2b_hook_gone_materialize_end(
+                            p,
+                            ptr::null_mut(),
+                            page.cast(),
+                            old_cx,
+                            false,
+                            0,
+                        ),
                     );
                     return Err(e);
                 }
             }
         }
-        sift_pg_base::host_result!(sift_f2b_hook_gone_materialize_end(
-            p,
-            rowset,
-            page.cast(),
-            old_cx,
-            ok,
-            grans.len() as u32
-        ))
+        sift_f2b_hook_gone_materialize_end(p, rowset, page.cast(), old_cx, ok, grans.len() as u32)
     }
 }
 #[derive(Copy, Clone, Default)]
@@ -241,16 +234,16 @@ struct GoneState {
 fn read_gone_state(p: *const crate::scope::store::structs::CScopeParts) -> GoneState {
     let mut s = GoneState::default();
     unsafe {
-        sift_f2b_hook_gone_state(SiftF2bHookGoneStateArgs {
-            p: &*p,
-            ad: &mut s.any_dirty,
-            gr: &mut s.gone_read,
-            gm: &mut s.gone_many,
-            hg: &mut s.has_gone,
-            nse: &mut s.need_summary_excl,
-            gl: &mut s.gone_loaded,
-            gs: &mut s.gone_span,
-        });
+        sift_f2b_hook_gone_state(
+            &*p,
+            &mut s.any_dirty,
+            &mut s.gone_read,
+            &mut s.gone_many,
+            &mut s.has_gone,
+            &mut s.need_summary_excl,
+            &mut s.gone_loaded,
+            &mut s.gone_span,
+        );
     }
     s
 }
@@ -304,14 +297,16 @@ fn cache_has_key_span(
         let (mut has_meta, mut key_found, mut nmonths, mut months) =
             (false, false, 0u32, ptr::null_mut::<i32>());
         crate::scope::store::call_eb(|eb| {
-            sift_f2b_hook_gone_meta_key_months(
-                &*p,
-                key,
-                &mut has_meta,
-                &mut key_found,
-                &mut nmonths,
-                &mut months,
+            crate::status_of(
                 eb,
+                sift_f2b_hook_gone_meta_key_months(
+                    &*p,
+                    key,
+                    &mut has_meta,
+                    &mut key_found,
+                    &mut nmonths,
+                    &mut months,
+                ),
             )
         })?;
         if !has_meta {
@@ -353,7 +348,10 @@ fn cache_covers_exclusions(
         }
         let (mut nkeys, mut keys) = (0u32, ptr::null_mut());
         let ok_list = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_f2b_hook_gone_excl_keys(&*p, &mut nkeys, &mut keys, output, eb)
+            crate::status_of(
+                eb,
+                sift_f2b_hook_gone_excl_keys(&*p, &mut nkeys, &mut keys, output),
+            )
         })?;
         if !ok_list {
             host_pfree(keys as *mut u8);
@@ -427,7 +425,10 @@ pub unsafe fn sift_rs_f2b_gone_sink(
     unsafe {
         if !read_gone_state(p).gone_read {
             let dv_ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_f2b_hook_dv_delta_sink(p, scope_key, span, sink, output, eb)
+                crate::status_of(
+                    eb,
+                    sift_f2b_hook_dv_delta_sink(p, scope_key, span, sink, output),
+                )
             })?;
             if dv_ok {
                 return Ok(SIFT_GONE_ROWS);

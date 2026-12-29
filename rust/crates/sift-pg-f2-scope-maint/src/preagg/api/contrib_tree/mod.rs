@@ -24,8 +24,6 @@ use crate::f2::preagg::api::build_idx::sift_dicts_section;
 mod build;
 use super::super::contrib_cd::{
     SiftContribBucketC, SiftContribDiffPlanC, SiftPreaggContribChildC, SiftPreaggKeyBoundC,
-    SiftRsPreaggContribDiffChildrenArgs, SiftRsPreaggContribPlanBucketsArgs,
-    SiftRsPreaggContribPrevMatchesArgs, SiftRsPreaggContribSerializeArgs,
     sift_rs_preagg_contrib_budget_ok, sift_rs_preagg_contrib_children_hash,
     sift_rs_preagg_contrib_decode_children, sift_rs_preagg_contrib_diff_children,
     sift_rs_preagg_contrib_plan_buckets, sift_rs_preagg_contrib_prev_matches,
@@ -289,35 +287,19 @@ unsafe fn merge_contrib_parts(
         true
     }
 }
-pub(crate) struct BuildContribNodeArgs<'a0> {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) si: &'a0 CContribSpecInfo,
-    pub(crate) previous: *const SiftDerivedLedger,
-    pub(crate) build: *mut SiftDerivedBuildPrefix,
-    pub(crate) guard: *mut sift_abi::HostBuildGuard,
-    pub(crate) level: u32,
-    pub(crate) ordinal: u32,
-    pub(crate) is_root: bool,
-    pub(crate) children: *const ContribNodeRef,
-    pub(crate) nchildren: c_int,
-    pub(crate) prev_match: *const SiftDerivedRecord,
-    pub(crate) out_node: *mut ContribNodeRef,
-}
 unsafe fn build_contrib_node(
-    BuildContribNodeArgs {
-        index,
-        si,
-        previous,
-        build,
-        guard,
-        level,
-        ordinal,
-        is_root,
-        children,
-        nchildren,
-        prev_match,
-        out_node,
-    }: BuildContribNodeArgs<'_>,
+    index: *mut sift_abi::HostRel,
+    si: &CContribSpecInfo,
+    previous: *const SiftDerivedLedger,
+    build: *mut SiftDerivedBuildPrefix,
+    guard: *mut sift_abi::HostBuildGuard,
+    level: u32,
+    ordinal: u32,
+    is_root: bool,
+    children: *const ContribNodeRef,
+    nchildren: c_int,
+    prev_match: *const SiftDerivedRecord,
+    out_node: *mut ContribNodeRef,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_MERGE_OPENED_PARTS);
     unsafe {
@@ -407,16 +389,16 @@ unsafe fn build_contrib_node(
                 }
                 let mut dp = SiftContribDiffPlanC::default();
                 pg_global::result(|| {
-                    sift_rs_preagg_contrib_diff_children(SiftRsPreaggContribDiffChildrenArgs {
-                        prior_ids: opt_slice(pids.as_ptr(), pn.max(0) as usize),
-                        prior_gens: opt_slice(pgens.as_ptr(), pn.max(0) as usize),
-                        nprior: pn,
-                        cur_ids: opt_slice(cur_ids.as_ptr(), nchildren.max(0) as usize),
-                        cur_gens: opt_slice(cur_gens.as_ptr(), nchildren.max(0) as usize),
-                        ncur: nchildren,
+                    sift_rs_preagg_contrib_diff_children(
+                        opt_slice(pids.as_ptr(), pn.max(0) as usize),
+                        opt_slice(pgens.as_ptr(), pn.max(0) as usize),
+                        pn,
+                        opt_slice(cur_ids.as_ptr(), nchildren.max(0) as usize),
+                        opt_slice(cur_gens.as_ptr(), nchildren.max(0) as usize),
+                        nchildren,
                         stream_caps,
-                        out_plan: &mut dp,
-                    })
+                        &mut dp,
+                    )
                 });
                 if dp.mode == 1 {
                     let mut mparts = [ptr::null::<u8>(); SIFT_CONTRIB_FANOUT + 1];
@@ -574,24 +556,24 @@ unsafe fn build_contrib_node(
             let mut key_hi = SiftPreaggKeyBoundC::default();
             let (mut contrib_data, mut contrib_len) = (ptr::null_mut(), 0u64);
             pg_global::result(|| {
-                sift_rs_preagg_contrib_serialize(SiftRsPreaggContribSerializeArgs {
+                sift_rs_preagg_contrib_serialize(
                     level,
                     logical_id,
-                    derived_gen: pgen,
-                    block_ref: INVALID_BLOCK_NUMBER,
-                    nbytes: 0,
-                    ncubes: si.ncubes as u32,
-                    nmeasures: si.cube0_nmeasures as u32,
+                    pgen,
+                    INVALID_BLOCK_NUMBER,
+                    0,
+                    si.ncubes as u32,
+                    si.cube0_nmeasures as u32,
                     cube_mask,
                     stream_caps,
-                    meas_caps: si.meas_flags,
-                    key_lo: &key_lo,
-                    key_hi: &key_hi,
-                    children: opt_slice(cdesc.as_ptr(), nchildren.max(0) as usize),
+                    si.meas_flags,
+                    &key_lo,
+                    &key_hi,
+                    opt_slice(cdesc.as_ptr(), nchildren.max(0) as usize),
                     nchildren,
-                    out_data: &mut contrib_data,
-                    out_len: &mut contrib_len,
-                })
+                    &mut contrib_data,
+                    &mut contrib_len,
+                )
             });
             sec[nsections as usize] = CSecInput {
                 tag: sift_f2_wire::tags::SiftSectionTag::SecPreaggContrib as u16,

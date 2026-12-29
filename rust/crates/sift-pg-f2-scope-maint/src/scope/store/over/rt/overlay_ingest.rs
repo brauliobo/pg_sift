@@ -13,17 +13,14 @@ use crate::scope::store::ent_rt::sift_f2s_decode_cols;
 use crate::scope::store::mem_repl_rt::sift_f2s_replacements;
 use crate::scope::store::over::core::{CSiftMeasMask, sift_f2s_pend_need_mask, span_empty};
 use crate::scope::store::over::delta_rt::{
-    SiftF2sAddedSlabCachedArgs, sift_f2s_added_part_cached, sift_f2s_added_slab_cached,
-    sift_f2s_cache_added_part,
+    sift_f2s_added_part_cached, sift_f2s_added_slab_cached, sift_f2s_cache_added_part,
 };
 use crate::scope::store::over::exec::{
-    SiftRsF2bFilterAddedGranuleArgs, SiftRsF2bSlabBoundsMeetsSpanArgs,
     sift_rs_f2b_filter_added_granule, sift_rs_f2b_live_granule_rows,
     sift_rs_f2b_slab_bounds_meets_span, sift_rs_f2b_span_meets_scaled,
 };
 use crate::scope::store::over::rowset::{
-    SiftRsF2bEntryMeetsSpanArgs, SiftRsF2bRowsetPutRowsArgs, sift_rs_f2b_entry_meets_span,
-    sift_rs_f2b_rowset_put_rows,
+    sift_rs_f2b_entry_meets_span, sift_rs_f2b_rowset_put_rows,
 };
 use crate::scope::store::pg::sift_pg_w4_xs_fallback;
 use crate::scope::store::pg_leaf::sift_pg_mcxt_switch;
@@ -124,23 +121,23 @@ pub(crate) unsafe fn added_part_granule(
                 return SiftStatus::ErrOom;
             }
             crate::guard::run_ffi(eb, || {
-                sift_rs_f2b_filter_added_granule(SiftRsF2bFilterAddedGranuleArgs {
-                    members: opt_slice(r.member, r.n as usize),
-                    member_null: opt_slice(r.member_null, r.n as usize),
-                    excluded: r.excluded,
-                    live: if ngone > 0 {
+                sift_rs_f2b_filter_added_granule(
+                    opt_slice(r.member, r.n as usize),
+                    opt_slice(r.member_null, r.n as usize),
+                    r.excluded,
+                    if ngone > 0 {
                         live.as_ptr()
                     } else {
                         ptr::null()
                     },
-                    nrows: r.n,
-                    filter_keys: only_keys,
-                    owns_cb: Some(over_owns_any_cb),
-                    owns_arg: p_ptr.cast(),
-                    members_out: members,
-                    rows_out: rows.as_mut_ptr(),
-                    n_out: &mut n,
-                })
+                    r.n,
+                    only_keys,
+                    Some(over_owns_any_cb),
+                    p_ptr.cast(),
+                    members,
+                    rows.as_mut_ptr(),
+                    &mut n,
+                )
             })
         });
         let _ = sift_pg_mcxt_switch(old);
@@ -184,17 +181,17 @@ pub(crate) unsafe fn added_part_granule(
         selected.member_null = mn;
         let _ = sift_pg_mcxt_switch(old);
         sift_f2s_rowset_room(a_ptr, n);
-        sift_rs_f2b_rowset_put_rows(SiftRsF2bRowsetPutRowsArgs {
-            a: a_ptr.cast(),
-            r: (&raw const selected).cast(),
-            rows_arr: rows.as_ptr(),
+        sift_rs_f2b_rowset_put_rows(
+            a_ptr.cast(),
+            (&raw const selected).cast(),
+            rows.as_ptr(),
             n,
-            single_i: 0,
-            single_row: 0,
-            nrings: sc.nrings.max(0) as u32,
-            ndims: sc.shape.ndims,
-            nmeas: sc.shape.nmeas,
-        });
+            0,
+            0,
+            sc.nrings.max(0) as u32,
+            sc.shape.ndims,
+            sc.shape.nmeas,
+        );
     }
     let _ = gr;
     true
@@ -209,7 +206,10 @@ pub(crate) unsafe fn add_unnamed_slot(
         let mut part = ptr::null_mut();
         let ng = if (*d).ngranules == 0 {
             pg_rs_call((*p_ptr).rel, |eb| {
-                sift_pg_w5a_part_open_desc((*p_ptr).rel, d, part_id as u32, &mut part, eb)
+                crate::status_of(
+                    eb,
+                    sift_pg_w5a_part_open_desc((*p_ptr).rel, d, part_id as u32, &mut part),
+                )
             });
             (*part).hdr.ngranules
         } else {
@@ -270,7 +270,9 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
             mask: 0,
             _pad: 0,
         };
-        pg_rs_call((*p_ptr).rel, |eb| sift_pg_meta_map(m_ptr, &mut named, eb));
+        pg_rs_call((*p_ptr).rel, |eb| {
+            crate::status_of(eb, sift_pg_meta_map(m_ptr, &mut named))
+        });
         for (k, pl) in opt_slice(plan.partlists, plan.npartitions.max(0) as usize)
             .iter()
             .enumerate()
@@ -357,7 +359,7 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
             ptr::null()
         };
         let read_slab = *parts_field::<*mut bool>(p_ptr, OFF_PARTS_READ_SLAB);
-        let px_part = { *parts_field::<*mut *const c_void>(p_ptr, OFF_PARTS_PX_PART) };
+        let px_part = *parts_field::<*mut *const c_void>(p_ptr, OFF_PARTS_PX_PART);
         let px_built = *parts_field::<*mut bool>(p_ptr, OFF_PARTS_PX_BUILT);
         let (mut npend, mut eligible, mut rows, mut ok) =
             (u64::from(p.bridge_rows), 0u64, 0u64, true);
@@ -379,58 +381,60 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
                         ptr::null()
                     },
                 )
-                && sift_rs_f2b_slab_bounds_meets_span(SiftRsF2bSlabBoundsMeetsSpanArgs {
-                    span: p.added_span,
-                    time_leaf: sc.time_leaf,
-                    time_unit: sc.time_unit,
-                    time_col0: tc0 as i16,
-                    time_col1: tc1 as i16,
-                    l0_flags: tail.l0_bounds.flags,
-                    has_time0_flag: SIFT_L0B_HAS_TIME0,
-                    has_time1_flag: SIFT_L0B_HAS_TIME1,
-                    time_min0: tail.l0_bounds.time_min[0],
-                    time_max0: tail.l0_bounds.time_max[0],
-                    time_min1: tail.l0_bounds.time_min[1],
-                    time_max1: tail.l0_bounds.time_max[1],
-                });
+                && sift_rs_f2b_slab_bounds_meets_span(
+                    p.added_span,
+                    sc.time_leaf,
+                    sc.time_unit,
+                    tc0 as i16,
+                    tc1 as i16,
+                    tail.l0_bounds.flags,
+                    SIFT_L0B_HAS_TIME0,
+                    SIFT_L0B_HAS_TIME1,
+                    tail.l0_bounds.time_min[0],
+                    tail.l0_bounds.time_max[0],
+                    tail.l0_bounds.time_min[1],
+                    tail.l0_bounds.time_max[1],
+                );
             *read_slab.add(k) = sl_ok;
             let cd_flags = *(p.tails.add(k).byte_add(76).cast::<u16>());
             wanted[k] = keys_ok
                 && (wanted[k] || tail.has_col_delta)
-                && sift_rs_f2b_entry_meets_span(SiftRsF2bEntryMeetsSpanArgs {
-                    span: p.added_span,
-                    time_leaf: sc.time_leaf,
-                    time_unit: sc.time_unit,
-                    time_col0: tc0 as i16,
-                    time_col1: tc1 as i16,
-                    entry_flags: e.flags,
-                    has_time0_flag: SIFT_PARTENTRY_HAS_TIME0,
-                    has_time1_flag: SIFT_PARTENTRY_HAS_TIME1,
-                    dirty_time0_flag: OVERLAY_DIRTY_TIME0,
-                    dirty_time1_flag: OVERLAY_DIRTY_TIME1,
-                    time_min0: e.time_min[0],
-                    time_max0: e.time_max[0],
-                    time_min1: e.time_min[1],
-                    time_max1: e.time_max[1],
-                    has_col_delta: tail.has_col_delta,
-                    cd_flags: u32::from(cd_flags),
-                });
+                && sift_rs_f2b_entry_meets_span(
+                    p.added_span,
+                    sc.time_leaf,
+                    sc.time_unit,
+                    tc0 as i16,
+                    tc1 as i16,
+                    e.flags,
+                    SIFT_PARTENTRY_HAS_TIME0,
+                    SIFT_PARTENTRY_HAS_TIME1,
+                    OVERLAY_DIRTY_TIME0,
+                    OVERLAY_DIRTY_TIME1,
+                    e.time_min[0],
+                    e.time_max[0],
+                    e.time_min[1],
+                    e.time_max[1],
+                    tail.has_col_delta,
+                    u32::from(cd_flags),
+                );
             if !wanted[k] && !sl_ok {
                 continue;
             }
             let (mut dead, mut ndead) = (ptr::null_mut::<u64>(), 0i32);
             let mut idx = ptr::null();
             pg_rs_call(p.rel, |eb| {
-                crate::try_status!(sift_pg_w5a_pending_dead_head(
-                    p.rel,
-                    e.part_id,
-                    tail.pd_head,
-                    p.snap,
-                    &mut dead,
-                    &mut ndead,
+                crate::try_status!(crate::status_of(
                     eb,
+                    sift_pg_w5a_pending_dead_head(
+                        p.rel,
+                        e.part_id,
+                        tail.pd_head,
+                        p.snap,
+                        &mut dead,
+                        &mut ndead
+                    )
                 ));
-                let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx, eb);
+                let rs = crate::status_of(eb, sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx));
                 sift_pg_base::guard::free_opt(dead);
                 rs
             });
@@ -494,7 +498,10 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
                     pg_rs_call(p.rel, |eb| {
                         let gcx = sift_pg_base::try_status!(value, reset_parts_gcx(p_ptr, eb));
                         let old = sift_pg_mcxt_switch(gcx);
-                        let rs = sift_pg_w5a_part_read_vers(p.rel, part, dir, g, &mut vers, eb);
+                        let rs = crate::status_of(
+                            eb,
+                            sift_pg_w5a_part_read_vers(p.rel, part, dir, g, &mut vers),
+                        );
                         let _ = sift_pg_mcxt_switch(old);
                         rs
                     });
@@ -630,16 +637,16 @@ pub(crate) unsafe fn sift_f2s_overlay_open(
             if !*read_slab.add(k) {
                 continue;
             }
-            aok = sift_f2s_added_slab_cached(SiftF2sAddedSlabCachedArgs {
-                a_ptr: &mut a,
+            aok = sift_f2s_added_slab_cached(
+                &mut a,
                 p_ptr,
-                e_ptr: mr.entries.add(k),
-                tv_ptr: p.tails.add(k),
-                px: *px_part.add(k),
-                cx: p_cx,
-                rows: &mut rows,
-                max_rows: cap,
-            });
+                mr.entries.add(k),
+                p.tails.add(k),
+                *px_part.add(k),
+                p_cx,
+                &mut rows,
+                cap,
+            );
         }
         if aok && !a.is_null() && (*a).n > 0 {
             sift_f2s_rowset_finish(p_ptr, a);

@@ -36,39 +36,21 @@ pub(crate) unsafe fn sift_host_derived_test_track_retired(
         Ok(())
     });
 }
-pub(crate) struct SiftHostTestListEmitCellArgs {
-    pub(crate) rsi: *mut sift_abi::handles::ReturnSetInfo,
-    pub(crate) p0: *const c_char,
-    pub(crate) l0: u32,
-    pub(crate) n0: bool,
-    pub(crate) p1: *const c_char,
-    pub(crate) l1: u32,
-    pub(crate) n1: bool,
-    pub(crate) fact_cnt: i64,
-    pub(crate) has_meas: bool,
-    pub(crate) fsum: f64,
-    pub(crate) has_bins: bool,
-    pub(crate) bins: *const u32,
-    pub(crate) current: bool,
-    pub(crate) is_enum: bool,
-}
 pub(crate) unsafe fn sift_host_test_list_emit_cell(
-    SiftHostTestListEmitCellArgs {
-        rsi,
-        p0,
-        l0,
-        n0,
-        p1,
-        l1,
-        n1,
-        fact_cnt,
-        has_meas,
-        fsum,
-        has_bins,
-        bins,
-        current,
-        is_enum,
-    }: SiftHostTestListEmitCellArgs,
+    rsi: *mut sift_abi::handles::ReturnSetInfo,
+    p0: *const c_char,
+    l0: u32,
+    n0: bool,
+    p1: *const c_char,
+    l1: u32,
+    n1: bool,
+    fact_cnt: i64,
+    has_meas: bool,
+    fsum: f64,
+    has_bins: bool,
+    bins: *const u32,
+    current: bool,
+    is_enum: bool,
 ) {
     pg_call(|| {
         let mut v = [0u64; 7];

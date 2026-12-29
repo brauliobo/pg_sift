@@ -270,9 +270,8 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
     off: u64,
     len: u32,
     dst_opt: *mut SiftOptWritersC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (mut h, mut hlen) = (SiftScopeCubeHeaderC::default(), 0u32);
         let hdr_ok = sift_pg_base::try_status!(
             value,
@@ -299,7 +298,10 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
                 let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
                 match scube_read_ext_inner(src, sec, off, len, all_need, &raw mut c, err) {
                     Ok(true) => {
-                        status = scube_write_ex_vec(out, &c, dst_opt, SIFT_EXT_TOP2_MIN_ROWS, err);
+                        status = crate::status_of(
+                            err,
+                            scube_write_ex_vec(out, &c, dst_opt, SIFT_EXT_TOP2_MIN_ROWS),
+                        );
                         sift_scube_free(&mut c);
                     }
                     Ok(false) => {
@@ -316,7 +318,7 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
             let mut c: SiftScopeCubeAccC = FromZeros::new_zeroed();
             match scube_read_ext_inner(src, sec, off, len, all_need, &raw mut c, err) {
                 Ok(true) => {
-                    status = scube_write_ex_vec(out, &c, ptr::null_mut(), 2, err);
+                    status = crate::status_of(err, scube_write_ex_vec(out, &c, ptr::null_mut(), 2));
                     sift_scube_free(&mut c);
                 }
                 Ok(false) => {
@@ -357,28 +359,32 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
                     out.extend_from_slice(&gmask.to_ne_bytes());
                     let dopt = &mut *dst_opt;
                     if (h.flags & SIFT_SCUBE_EXTERNAL_DSETS) != 0 && dmask != 0 {
-                        status = rebind_one_opt_frame(RebindOneOptFrameArgs {
-                            src,
-                            magic: SIFT_OPT_STREAM_MAGIC_DSET,
-                            ord: dord as u32,
-                            is_dset: true,
-                            dst_stream: &mut dopt.dset,
-                            out,
-                            missing_msg: "scope opt rebind: missing dset frame",
+                        status = crate::status_of(
                             err,
-                        });
+                            rebind_one_opt_frame(
+                                src,
+                                SIFT_OPT_STREAM_MAGIC_DSET,
+                                dord as u32,
+                                true,
+                                &mut dopt.dset,
+                                out,
+                                "scope opt rebind: missing dset frame",
+                            ),
+                        );
                     }
                     if status.is_ok() && (h.flags & SIFT_SCUBE_EXTERNAL_GROUPS) != 0 && gmask != 0 {
-                        status = rebind_one_opt_frame(RebindOneOptFrameArgs {
-                            src,
-                            magic: SIFT_OPT_STREAM_MAGIC_GROUP,
-                            ord: gord as u32,
-                            is_dset: false,
-                            dst_stream: &mut dopt.group,
-                            out,
-                            missing_msg: "scope opt rebind: missing group frame",
+                        status = crate::status_of(
                             err,
-                        });
+                            rebind_one_opt_frame(
+                                src,
+                                SIFT_OPT_STREAM_MAGIC_GROUP,
+                                gord as u32,
+                                false,
+                                &mut dopt.group,
+                                out,
+                                "scope opt rebind: missing group frame",
+                            ),
+                        );
                     }
                 } else {
                     status = set_err(
@@ -393,42 +399,22 @@ pub(crate) unsafe fn opt_rebind_cube_vec(
             pfree(owned);
         }
         status
-    }
+    })
 }
-struct RebindOneOptFrameArgs<'a0, 'a1, 'a2> {
+unsafe fn rebind_one_opt_frame(
     src: *const crate::cube::abi::SiftScopeMetaC,
     magic: u32,
     ord: u32,
     is_dset: bool,
-    dst_stream: &'a0 mut SiftOptStreamWriterC,
-    out: &'a1 mut Vec<u8>,
-    missing_msg: &'a2 str,
-    err: *mut SiftErrBuf,
-}
-unsafe fn rebind_one_opt_frame(
-    RebindOneOptFrameArgs {
-        src,
-        magic,
-        ord,
-        is_dset,
-        dst_stream,
-        out,
-        missing_msg,
-        err,
-    }: RebindOneOptFrameArgs<'_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    dst_stream: &mut SiftOptStreamWriterC,
+    out: &mut Vec<u8>,
+    missing_msg: &str,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (mut fbuf, mut flen) = (ptr::null_mut(), 0u32);
-        match opt_stream_read_frame_inner(OptStreamReadFrameInnerArgs {
-            m: src,
-            expect_magic: magic,
-            ordinal: ord,
-            is_dset,
-            count_stats: false,
-            buf_out: &mut fbuf,
-            len_out: &mut flen,
-            err,
-        }) {
+        match opt_stream_read_frame_inner(
+            src, magic, ord, is_dset, false, &mut fbuf, &mut flen, err,
+        ) {
             Ok(true) => {
                 let fsl = if flen == 0 {
                     &[][..]
@@ -448,7 +434,7 @@ unsafe fn rebind_one_opt_frame(
             Ok(false) => set_err(err, SiftStatus::ErrInvariant, missing_msg),
             Err(e) => e,
         }
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_opt_rebind_cube(
     out: *mut c_void,
@@ -457,58 +443,41 @@ pub unsafe fn sift_rs_f2a_opt_rebind_cube(
     off: u64,
     len: u32,
     dst_opt: *mut SiftOptWritersC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mut buf = Vec::new();
-        crate::try_status!(opt_rebind_cube_vec(
-            &mut buf, src, sec, off, len, dst_opt, err
+        crate::try_status!(crate::status_of(
+            err,
+            opt_rebind_cube_vec(&mut buf, src, sec, off, len, dst_opt)
         ));
         si_append(out, &buf, err)
-    }
-}
-#[derive(Debug)]
-pub struct SiftRsF2aOptRebindMonthsArgs<'a0, 'a1> {
-    pub src: *const crate::cube::abi::SiftScopeMetaC,
-    pub sec: *const crate::cube::abi::SiftScopeSectionC,
-    pub dir_abs: u64,
-    pub nmonths: u32,
-    pub cbase: u64,
-    pub orig_all_abs: u64,
-    pub orig_all_len: u32,
-    pub new_all_rel: u32,
-    pub new_all_len: u32,
-    pub opt: *mut SiftOptWritersC,
-    pub blk: *mut c_void,
-    pub mdir_rel_out: &'a0 mut u32,
-    pub err: &'a1 mut SiftErrBuf,
+    })
 }
 pub unsafe fn sift_rs_f2a_opt_rebind_months(
-    SiftRsF2aOptRebindMonthsArgs {
-        src,
-        sec,
-        dir_abs,
-        nmonths,
-        cbase,
-        orig_all_abs,
-        orig_all_len,
-        new_all_rel,
-        new_all_len,
-        opt,
-        blk,
-        mdir_rel_out,
-        err,
-    }: SiftRsF2aOptRebindMonthsArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
+    src: *const crate::cube::abi::SiftScopeMetaC,
+    sec: *const crate::cube::abi::SiftScopeSectionC,
+    dir_abs: u64,
+    nmonths: u32,
+    cbase: u64,
+    orig_all_abs: u64,
+    orig_all_len: u32,
+    new_all_rel: u32,
+    new_all_len: u32,
+    opt: *mut SiftOptWritersC,
+    blk: *mut c_void,
+    mdir_rel_out: &mut u32,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let mut cells = vec![SiftScopeMonthCellC::default(); nmonths as usize];
         if nmonths > 0 {
-            crate::try_status!(sift_f2a_bytes_read(
-                sec,
-                dir_abs,
-                u64::from(nmonths) * (size_of::<SiftScopeMonthCellC>() as u64),
-                cells.as_mut_ptr().cast(),
+            crate::try_status!(crate::status_of(
                 err,
+                sift_f2a_bytes_read(
+                    sec,
+                    dir_abs,
+                    u64::from(nmonths) * (size_of::<SiftScopeMonthCellC>() as u64),
+                    cells.as_mut_ptr().cast()
+                )
             ));
         }
         let mut cur_len = crate::c::sift_host_stringinfo_len(blk.cast()) as u32;
@@ -525,14 +494,16 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
             let cat = cur_len;
             let before = out_buf.len();
             if cell.cube_len > 0 {
-                crate::try_status!(opt_rebind_cube_vec(
-                    &mut out_buf,
-                    src,
-                    sec,
-                    cbase + u64::from(cell.cube_off),
-                    cell.cube_len,
-                    opt,
+                crate::try_status!(crate::status_of(
                     err,
+                    opt_rebind_cube_vec(
+                        &mut out_buf,
+                        src,
+                        sec,
+                        cbase + u64::from(cell.cube_off),
+                        cell.cube_len,
+                        opt
+                    )
                 ));
             }
             let wrote = (out_buf.len() - before) as u32;
@@ -553,5 +524,5 @@ pub unsafe fn sift_rs_f2a_opt_rebind_months(
             *mdir_rel_out = mdir_rel;
         }
         st
-    }
+    })
 }

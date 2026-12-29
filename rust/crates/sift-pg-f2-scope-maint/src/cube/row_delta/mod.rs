@@ -17,13 +17,11 @@ use crate::f2::cube::cube::{
 use crate::f2::cube::cubewire::sift_rs_f2a_scube_write;
 use crate::f2::cube::dayblock::sift_sday_free;
 use crate::f2::cube::dirty::{
-    SiftRsF2aScopeRepairL2FromL1Args, sift_rs_f2a_scope_load_l2_state,
-    sift_rs_f2a_scope_repair_l2_from_l1, sift_rs_f2a_scope_sub_state_init,
-    sift_scope_sub_state_free, sub_loss_any_group,
+    sift_rs_f2a_scope_load_l2_state, sift_rs_f2a_scope_repair_l2_from_l1,
+    sift_rs_f2a_scope_sub_state_init, sift_scope_sub_state_free, sub_loss_any_group,
 };
 use crate::f2::cube::dirty_sub::{
-    SiftRsF2aScopePatchNodeArgs, SiftRsF2aScopeSubGranIntoArgs, sift_rs_f2a_scope_fold_row,
-    sift_rs_f2a_scope_patch_node, sift_rs_f2a_scope_sub_gran_into,
+    sift_rs_f2a_scope_fold_row, sift_rs_f2a_scope_patch_node, sift_rs_f2a_scope_sub_gran_into,
 };
 use crate::f2::cube::object::sift_rs_f2a_scope_node_refs;
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_owns_key;
@@ -48,16 +46,16 @@ pub(super) unsafe fn load_node_refs_and_pid(
     unsafe {
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
         let mut nr = 0u32;
-        crate::check_status(sift_rs_f2a_scope_node_refs(
-            old,
-            nd,
-            refs.as_mut_ptr(),
-            &mut nr,
+        crate::check_status(crate::status_of(
             err,
+            sift_rs_f2a_scope_node_refs(old, nd, refs.as_mut_ptr(), &mut nr),
         ))?;
         let mut pid = 0u64;
         if !psub.is_null() {
-            crate::check_status(sift_f2a_scope_node_part_id(old, nd, &mut pid, err))?;
+            crate::check_status(crate::status_of(
+                err,
+                sift_f2a_scope_node_part_id(old, nd, &mut pid),
+            ))?;
         }
         Ok((refs, nr, pid))
     }
@@ -69,70 +67,54 @@ pub(super) unsafe fn init_sub_state_plain(
 ) -> Result<SiftKeySubStateC, SiftStatus> {
     unsafe {
         let mut st_out = SiftKeySubStateC::default();
-        let st =
-            sift_rs_f2a_scope_sub_state_init(&raw mut st_out, shape, has_time, false, false, err);
+        let st = crate::status_of(
+            err,
+            sift_rs_f2a_scope_sub_state_init(&raw mut st_out, shape, has_time, false, false),
+        );
         if st.is_ok() { Ok(st_out) } else { Err(st) }
     }
 }
-pub(super) struct ApplyNodePatchAndSubArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
-    pub(super) old: *const SiftScopeMetaC,
-    pub(super) nd: &'a0 SiftScopeL1NodeC,
-    pub(super) l2: *mut SiftKeySubStateC,
-    pub(super) psub: *mut c_void,
-    pub(super) pid: u64,
-    pub(super) l2_l1_sh: SiftScopeShapeC,
-    pub(super) l2_has_time: bool,
-    pub(super) grans: &'a1 mut [SiftKeySubStateC],
-    pub(super) gives: Option<&'a2 mut [SiftKeySubStateC]>,
-    pub(super) refs_override: *const SiftScopeGranRefC,
-    pub(super) loss: &'a3 mut [SiftScopeSubLossC; 4],
-    pub(super) time_lost: &'a4 mut [bool; 4],
-    pub(super) patched: *mut SiftKeyNodeRecC,
-    pub(super) status: &'a5 mut SiftStatus,
-    pub(super) ok: &'a6 mut bool,
-    pub(super) err: &'a7 mut SiftErrBuf,
-}
 pub(super) unsafe fn apply_node_patch_and_sub(
-    ApplyNodePatchAndSubArgs {
-        old,
-        nd,
-        l2,
-        psub,
-        pid,
-        l2_l1_sh,
-        l2_has_time,
-        grans,
-        gives,
-        refs_override,
-        loss,
-        time_lost,
-        patched,
-        status,
-        ok,
-        err,
-    }: ApplyNodePatchAndSubArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
+    old: *const SiftScopeMetaC,
+    nd: &SiftScopeL1NodeC,
+    l2: *mut SiftKeySubStateC,
+    psub: *mut c_void,
+    pid: u64,
+    l2_l1_sh: SiftScopeShapeC,
+    l2_has_time: bool,
+    grans: &mut [SiftKeySubStateC],
+    gives: Option<&mut [SiftKeySubStateC]>,
+    refs_override: *const SiftScopeGranRefC,
+    loss: &mut [SiftScopeSubLossC; 4],
+    time_lost: &mut [bool; 4],
+    patched: *mut SiftKeyNodeRecC,
+    status: &mut SiftStatus,
+    ok: &mut bool,
+    err: &mut SiftErrBuf,
 ) {
     unsafe {
         let ng = grans.len();
         let gives_ptr = gives.as_ref().map_or(ptr::null(), |g| g.as_ptr());
         if status.is_ok() && *ok && ng > 0 {
             let (mut widened, mut pok) = (false, false);
-            *status = sift_rs_f2a_scope_patch_node(SiftRsF2aScopePatchNodeArgs {
-                old,
-                nd,
-                dirty_mask: 0,
-                grans: grans.as_ptr(),
-                ngrans: ng as u32,
-                adds: gives_ptr,
-                ref_overrides: refs_override,
-                l1_sh: l2_l1_sh,
-                has_time: l2_has_time,
-                dual_excl: false,
-                out: patched,
-                time_widened: &mut widened,
-                ok_out: &mut pok,
+            *status = crate::status_of(
                 err,
-            });
+                sift_rs_f2a_scope_patch_node(
+                    old,
+                    nd,
+                    0,
+                    grans.as_ptr(),
+                    ng as u32,
+                    gives_ptr,
+                    refs_override,
+                    l2_l1_sh,
+                    l2_has_time,
+                    false,
+                    patched,
+                    &mut widened,
+                    &mut pok,
+                ),
+            );
             if status.is_ok() {
                 *ok = pok && !widened;
             }
@@ -140,15 +122,20 @@ pub(super) unsafe fn apply_node_patch_and_sub(
         if status.is_ok() && *ok && !psub.is_null() && ng > 0 {
             if !gives_ptr.is_null() {
                 let mut aok = false;
-                *status = sift_rs_f2a_psub_add_many(psub, pid, gives_ptr, ng as u32, &mut aok, err);
+                *status = crate::status_of(
+                    err,
+                    sift_rs_f2a_psub_add_many(psub, pid, gives_ptr, ng as u32, &mut aok),
+                );
                 if status.is_ok() && !aok {
                     *ok = false;
                 }
             }
             if status.is_ok() && *ok {
                 let mut sok = false;
-                *status =
-                    sift_rs_f2a_psub_sub_many(psub, pid, grans.as_ptr(), ng as u32, &mut sok, err);
+                *status = crate::status_of(
+                    err,
+                    sift_rs_f2a_psub_sub_many(psub, pid, grans.as_ptr(), ng as u32, &mut sok),
+                );
                 if status.is_ok() {
                     *ok = sok;
                 }
@@ -162,25 +149,16 @@ pub(super) unsafe fn apply_node_patch_and_sub(
                 && status.is_ok()
                 && *ok
             {
-                *status = sift_rs_f2a_scope_add_gran_into(&mut *l2, &gv[i], err);
+                *status = crate::status_of(err, sift_rs_f2a_scope_add_gran_into(&mut *l2, &gv[i]));
             }
             if status.is_ok() && *ok {
                 let mut sok = false;
-                *status = sift_rs_f2a_scope_sub_gran_into(SiftRsF2aScopeSubGranIntoArgs {
-                    l2,
-                    g: &*g,
-                    loss_all: l0,
-                    time_all: t0,
-                    loss_mo: l1,
-                    time_mo: t1,
-                    loss_day: l2_l,
-                    time_day: t2,
-                    loss_ex: l3,
-                    time_ex: t3,
-                    sub_days: true,
-                    ok_out: &mut sok,
+                *status = crate::status_of(
                     err,
-                });
+                    sift_rs_f2a_scope_sub_gran_into(
+                        l2, &*g, l0, t0, l1, t1, l2_l, t2, l3, t3, true, &mut sok,
+                    ),
+                );
                 if status.is_ok() {
                     *ok = sok;
                 }
@@ -194,7 +172,6 @@ pub(super) unsafe fn apply_node_patch_and_sub(
 }
 pub(crate) mod patch;
 pub(crate) use patch::{
-    SiftRsF2aScopePatchMembershipArgs, SiftRsF2aScopeTakeRowsArgs,
     sift_rs_f2a_scope_patch_membership, sift_rs_f2a_scope_take_rows, sift_scope_slice_swaps,
 };
 #[inline]
@@ -239,21 +216,25 @@ impl Delta {
             }
             let mut taken: SiftKeySubStateC = FromZeros::new_zeroed();
             let mut live: SiftKeySubStateC = FromZeros::new_zeroed();
-            crate::check_status(sift_rs_f2a_scope_sub_state_init(
-                &raw mut taken,
-                self.shape,
-                self.has_time,
-                false,
-                false,
+            crate::check_status(crate::status_of(
                 err,
+                sift_rs_f2a_scope_sub_state_init(
+                    &raw mut taken,
+                    self.shape,
+                    self.has_time,
+                    false,
+                    false,
+                ),
             ))?;
-            let st = sift_rs_f2a_scope_sub_state_init(
-                &raw mut live,
-                self.shape,
-                self.has_time,
-                false,
-                false,
+            let st = crate::status_of(
                 err,
+                sift_rs_f2a_scope_sub_state_init(
+                    &raw mut live,
+                    self.shape,
+                    self.has_time,
+                    false,
+                    false,
+                ),
             );
             if !st.is_ok() {
                 sift_scope_sub_state_free(&raw mut taken);
@@ -352,17 +333,21 @@ unsafe fn fold_granule(
         sift_f2a_phase_visit_row_delta(2);
         let caller_cx = sift_host_current_mcxt();
         let mut gran_cx = ptr::null_mut();
-        crate::try_status!(sift_f2a_allocset_exact_create(
-            caller_cx,
-            c"scope take rows granule".as_ptr(),
-            &mut gran_cx,
+        crate::try_status!(crate::status_of(
             err,
+            sift_f2a_allocset_exact_create(
+                caller_cx,
+                c"scope take rows granule".as_ptr(),
+                &mut gran_cx
+            )
         ));
         let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
         let rows = &mut rows;
         let mut map = ptr::null();
-        let st =
-            sift_f2a_gran_source_rows(src, gref.global_granule_idx, gran_cx, rows, &mut map, err);
+        let st = crate::status_of(
+            err,
+            sift_f2a_gran_source_rows(src, gref.global_granule_idx, gran_cx, rows, &mut map),
+        );
         if !st.is_ok() {
             sift_f2a_mcxt_delete(gran_cx);
             return st;
@@ -388,7 +373,8 @@ unsafe fn fold_granule(
             if !pure {
                 let mem = *rb.member.add(ri);
                 let mut owns = false;
-                status = sift_rs_f2a_spm_owns_key(dl.pm, mem, dl.key, &mut owns, err);
+                status =
+                    crate::status_of(err, sift_rs_f2a_spm_owns_key(dl.pm, mem, dl.key, &mut owns));
                 if !status.is_ok() {
                     break;
                 }
@@ -397,7 +383,10 @@ unsafe fn fold_granule(
                 }
             }
             for i in 0..f.ninto {
-                status = sift_rs_f2a_scope_fold_row(f.into[i], rb, r, map, dl.bin_cut, false, err);
+                status = crate::status_of(
+                    err,
+                    sift_rs_f2a_scope_fold_row(f.into[i], rb, r, map, dl.bin_cut, false),
+                );
                 if !status.is_ok() {
                     break;
                 }
@@ -406,14 +395,18 @@ unsafe fn fold_granule(
                 break;
             }
             if !f.slice.is_null() {
-                status = scube_add_row_inner(f.slice, rb, r, map, dl.bin_cut, err);
+                status =
+                    crate::status_of(err, scube_add_row_inner(f.slice, rb, r, map, dl.bin_cut));
                 if !status.is_ok() {
                     break;
                 }
             }
             let row_tag = (u64::from(gref.global_granule_idx) << 16) | u64::from(r);
             if !f.give.is_null() && dl.rows[f.taken_from..].binary_search(&row_tag).is_ok() {
-                status = sift_rs_f2a_scope_fold_row(f.give, rb, r, map, dl.bin_cut, false, err);
+                status = crate::status_of(
+                    err,
+                    sift_rs_f2a_scope_fold_row(f.give, rb, r, map, dl.bin_cut, false),
+                );
                 if !status.is_ok() {
                     break;
                 }
@@ -432,11 +425,13 @@ unsafe fn put_slice_swap(
     slice_id: u32,
     gidx: u32,
     cube: *const SiftScopeCubeAccC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let mut sb = crate::f2::cube::stringinfo_new(1024);
-        let st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), cube, err);
+        let st = crate::status_of(
+            err,
+            sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), cube),
+        );
         if !st.is_ok() {
             pfree(sb.data);
             return st;
@@ -456,7 +451,7 @@ unsafe fn put_slice_swap(
             bytes: sb.data,
         });
         SiftStatus::Ok
-    }
+    })
 }
 unsafe fn swap_slice(
     dl: &mut Delta,
@@ -469,7 +464,10 @@ unsafe fn swap_slice(
         let keeps = (*cube).row_count > 0;
         let mut st = SiftStatus::Ok;
         if keeps {
-            st = put_slice_swap(dl, gref.slice_id, gref.global_granule_idx, cube, err);
+            st = crate::status_of(
+                err,
+                put_slice_swap(dl, gref.slice_id, gref.global_granule_idx, cube),
+            );
         }
         sift_scube_free(cube);
         st.into_result()?;
@@ -489,37 +487,20 @@ fn keep_moved(dl: &mut Delta, from: usize) {
     dl.rows.truncate(w);
     dl.moved.clear();
 }
-pub(crate) struct TakeNodeArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7> {
-    pub(crate) dl: &'a0 mut Delta,
-    pub(crate) old: *const SiftScopeMetaC,
-    pub(crate) nd: &'a1 SiftScopeL1NodeC,
-    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
-    pub(crate) taken: &'a2 [u32],
-    pub(crate) live: &'a3 [u32],
-    pub(crate) l2: *mut SiftKeySubStateC,
-    pub(crate) psub: *mut c_void,
-    pub(crate) patched: *mut SiftKeyNodeRecC,
-    pub(crate) found: &'a4 mut u32,
-    pub(crate) loss: &'a5 mut [SiftScopeSubLossC; 4],
-    pub(crate) time_lost: &'a6 mut [bool; 4],
-    pub(crate) err: &'a7 mut SiftErrBuf,
-}
 unsafe fn take_node(
-    TakeNodeArgs {
-        dl,
-        old,
-        nd,
-        src,
-        taken,
-        live,
-        l2,
-        psub,
-        patched,
-        found,
-        loss,
-        time_lost,
-        err,
-    }: TakeNodeArgs<'_, '_, '_, '_, '_, '_, '_, '_>,
+    dl: &mut Delta,
+    old: *const SiftScopeMetaC,
+    nd: &SiftScopeL1NodeC,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    taken: &[u32],
+    live: &[u32],
+    l2: *mut SiftKeySubStateC,
+    psub: *mut c_void,
+    patched: *mut SiftKeyNodeRecC,
+    found: &mut u32,
+    loss: &mut [SiftScopeSubLossC; 4],
+    time_lost: &mut [bool; 4],
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         sift_f2a_phase_visit_row_delta(6);
@@ -595,7 +576,7 @@ unsafe fn take_node(
             }
             let mut slice: SiftScopeCubeAccC = FromZeros::new_zeroed();
             if sliced {
-                status = scube_init_inner(&raw mut slice, dl.spec_shape, err);
+                status = crate::status_of(err, scube_init_inner(&raw mut slice, dl.spec_shape));
                 if !status.is_ok() {
                     break;
                 }
@@ -649,7 +630,7 @@ unsafe fn take_node(
                 }
             }
         }
-        apply_node_patch_and_sub(ApplyNodePatchAndSubArgs {
+        apply_node_patch_and_sub(
             old,
             nd,
             l2,
@@ -657,16 +638,16 @@ unsafe fn take_node(
             pid,
             l2_l1_sh,
             l2_has_time,
-            grans: &mut grans,
-            gives: Some(&mut gives),
-            refs_override: ptr::null(),
+            &mut grans,
+            Some(&mut gives),
+            ptr::null(),
             loss,
             time_lost,
             patched,
-            status: &mut status,
-            ok: &mut ok,
+            &mut status,
+            &mut ok,
             err,
-        });
+        );
         status.into_result()?;
         Ok(ok)
     }

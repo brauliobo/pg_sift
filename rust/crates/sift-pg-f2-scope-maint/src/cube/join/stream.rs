@@ -1,45 +1,24 @@
-use super::monthmap::{DecodeNodeBlockArgs, decode_node_block, join_monthmap, join_rings};
+use super::monthmap::{decode_node_block, join_monthmap, join_rings};
 use super::*;
 use sift_pg_base::zero::FromZeros;
-struct CoalesceRunArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
+unsafe fn coalesce_run(
     spec_shape: SiftScopeShapeC,
     spec_flags: u32,
-    ns: &'a0 [NodeSrc],
+    ns: &[NodeSrc],
     start: usize,
-    src: &'a1 [SiftJoinSrcC],
+    src: &[SiftJoinSrcC],
     ref_fn: *const c_void,
     ref_arg: *mut c_void,
-    cur: &'a2 mut NodeLoaded,
-    next: &'a3 mut NodeLoaded,
-    out: &'a4 mut SiftKeyNodeRecC,
+    cur: &mut NodeLoaded,
+    next: &mut NodeLoaded,
+    out: &mut SiftKeyNodeRecC,
     all: *mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
     l2_days: *mut SiftScopeDayTableC,
-    rec: &'a5 mut SiftKeyRecC,
-    end_k_out: &'a6 mut usize,
-    err: *mut SiftErrBuf,
-}
-unsafe fn coalesce_run(
-    CoalesceRunArgs {
-        spec_shape,
-        spec_flags,
-        ns,
-        start,
-        src,
-        ref_fn,
-        ref_arg,
-        cur,
-        next,
-        out,
-        all,
-        months,
-        l2_days,
-        rec,
-        end_k_out,
-        err,
-    }: CoalesceRunArgs<'_, '_, '_, '_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    rec: &mut SiftKeyRecC,
+    end_k_out: &mut usize,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mut refs = [SiftScopeGranRefC::default(); SIFT_SCOPE_L1_CAP];
         let (mut nrefs, mut mode) = (0u32, SIFT_COAL_MEM_RANGE);
         let mut cmembers: *mut i64 = ptr::null_mut();
@@ -54,7 +33,10 @@ unsafe fn coalesce_run(
         };
         ptr::write_bytes(out, 0, 1);
         let mut c_all = SiftScopeCubeAccC::default();
-        crate::try_status!(scube_init_inner(&raw mut c_all, l1_sh, err));
+        crate::try_status!(crate::status_of(
+            err,
+            scube_init_inner(&raw mut c_all, l1_sh)
+        ));
         let mut c_months = SiftScopeMonthTableC::default();
         let mut c_days = SiftScopeDayTableC::default();
         sift_smonth_init(&raw mut c_months);
@@ -80,47 +62,49 @@ unsafe fn coalesce_run(
                 out.node.member_hi = nd.member_hi;
             }
             sum_members += u64::from(nd.member_count);
-            status = sift_rs_f2a_join_coal_fold_members(
-                nd,
-                cur.blk,
-                cur.blk_len,
-                k == start,
-                &mut mode,
-                &mut cmembers,
-                SiftRsF2aJoinCoalFoldMembersArgs::new(
+            status = crate::status_of(
+                err,
+                sift_rs_f2a_join_coal_fold_members(
+                    nd,
+                    cur.blk,
+                    cur.blk_len,
+                    k == start,
+                    &mut mode,
+                    &mut cmembers,
                     &mut ncmembers,
                     &mut cmembers_cap,
                     &mut cbloom,
                     &mut cbloom_len,
                     &mut cbloom_members,
-                    err,
                 ),
             );
             if !status.is_ok() {
                 break;
             }
-            status = decode_node_block(DecodeNodeBlockArgs {
-                spec_shape,
-                spec_flags,
-                meta: ns[k].meta,
-                nd,
-                blk: cur.blk,
-                blk_len: cur.blk_len,
-                all: if l1_meas { ptr::null_mut() } else { all },
-                months: if l1_meas { ptr::null_mut() } else { months },
-                days: if l1_meas { ptr::null_mut() } else { l2_days },
-                excl: if l1_meas {
-                    ptr::null_mut()
-                } else {
-                    &mut rec.excl
-                },
-                c_shape: l1_sh,
-                c_all: &raw mut c_all,
-                c_months: &raw mut c_months,
-                c_days: &raw mut c_days,
-                c_excl: &mut c_excl,
+            status = crate::status_of(
                 err,
-            });
+                decode_node_block(
+                    spec_shape,
+                    spec_flags,
+                    ns[k].meta,
+                    nd,
+                    cur.blk,
+                    cur.blk_len,
+                    if l1_meas { ptr::null_mut() } else { all },
+                    if l1_meas { ptr::null_mut() } else { months },
+                    if l1_meas { ptr::null_mut() } else { l2_days },
+                    if l1_meas {
+                        ptr::null_mut()
+                    } else {
+                        &mut rec.excl
+                    },
+                    l1_sh,
+                    &raw mut c_all,
+                    &raw mut c_months,
+                    &raw mut c_days,
+                    &mut c_excl,
+                ),
+            );
             if !status.is_ok() {
                 break;
             }
@@ -157,14 +141,16 @@ unsafe fn coalesce_run(
                         < next.refs[0].global_granule_idx;
                     if fits && !meta_ok {
                         let mut bfits = false;
-                        status = sift_rs_f2a_join_bloom_union_fits(
-                            cbloom,
-                            cbloom_len,
-                            &ns[k + 1].nd,
-                            next.blk,
-                            next.blk_len,
-                            &mut bfits,
+                        status = crate::status_of(
                             err,
+                            sift_rs_f2a_join_bloom_union_fits(
+                                cbloom,
+                                cbloom_len,
+                                &ns[k + 1].nd,
+                                next.blk,
+                                next.blk_len,
+                                &mut bfits,
+                            ),
                         );
                         if !status.is_ok() {
                             break;
@@ -201,24 +187,24 @@ unsafe fn coalesce_run(
             } else {
                 (ptr::null(), ptr::null(), ptr::null())
             };
-            status = crate::f2::cube::build_end::coalesce::encode_coalesced_l1(
-                crate::f2::cube::build_end::coalesce::EncodeCoalescedL1Args {
-                    blk: &mut blk,
-                    d: &mut out.node,
-                    refs: refs.as_ptr(),
+            status = crate::status_of(
+                err,
+                crate::f2::cube::build_end::coalesce::encode_coalesced_l1(
+                    &mut blk,
+                    &mut out.node,
+                    refs.as_ptr(),
                     nrefs,
                     mode,
                     cmembers,
                     ncmembers,
-                    bloom: cbloom,
-                    bloom_len: cbloom_len,
-                    c_all: &raw const c_all,
-                    c_months: &raw const c_months,
-                    c_days: &raw const c_days,
+                    cbloom,
+                    cbloom_len,
+                    &raw const c_all,
+                    &raw const c_months,
+                    &raw const c_days,
                     excl,
-                    top2_min: None,
-                    err,
-                },
+                    None,
+                ),
             );
             if status.is_ok() {
                 out.block = blk.data;
@@ -237,43 +223,24 @@ unsafe fn coalesce_run(
         }
         *end_k_out = k;
         status
-    }
-}
-pub(crate) struct SiftRsF2aJoinKeyStreamArgs<'a0, 'a1> {
-    pub(crate) st: *mut SiftEmitStreamState,
-    pub(crate) spec: &'a0 crate::cube::abi::SiftScopeBuildSpecC,
-    pub(crate) key: i64,
-    pub(crate) src_ptr: *const SiftJoinSrcC,
-    pub(crate) nsrc: u32,
-    pub(crate) depth: *const u32,
-    pub(crate) nrings: u32,
-    pub(crate) wide: bool,
-    pub(crate) coalesce_nodes: bool,
-    pub(crate) allow_part_local: bool,
-    pub(crate) ref_fn: *const c_void,
-    pub(crate) ref_arg: *mut c_void,
-    pub(crate) emitted_out: &'a1 mut bool,
-    pub(crate) err: *mut SiftErrBuf,
+    })
 }
 pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
-    SiftRsF2aJoinKeyStreamArgs {
-        st,
-        spec,
-        key,
-        src_ptr,
-        nsrc,
-        depth,
-        nrings,
-        wide,
-        coalesce_nodes,
-        allow_part_local,
-        ref_fn,
-        ref_arg,
-        emitted_out,
-        err,
-    }: SiftRsF2aJoinKeyStreamArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
+    st: *mut SiftEmitStreamState,
+    spec: &crate::cube::abi::SiftScopeBuildSpecC,
+    key: i64,
+    src_ptr: *const SiftJoinSrcC,
+    nsrc: u32,
+    depth: *const u32,
+    nrings: u32,
+    wide: bool,
+    coalesce_nodes: bool,
+    allow_part_local: bool,
+    ref_fn: *const c_void,
+    ref_arg: *mut c_void,
+    emitted_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         sift_f2a_phase_visit_join(0);
         *emitted_out = false;
         let mut spec_shape: SiftScopeShapeC = FromZeros::new_zeroed();
@@ -311,11 +278,9 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     continue;
                 }
                 let mut stored = SiftScopeL1NodeC::default();
-                crate::try_status!(sift_f2a_scope_node_at(
-                    s.meta,
-                    rr.l1_first + i,
-                    &mut stored,
-                    err
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_f2a_scope_node_at(s.meta, rr.l1_first + i, &mut stored)
                 ));
                 let nd = if !s.patched_nodes.is_null() {
                     let pn = &*s.patched_nodes.add(i as usize);
@@ -324,8 +289,9 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     stored
                 };
                 let mut pid = 0u64;
-                crate::try_status!(sift_rs_f2a_scope_node_part_id(
-                    s.meta, &stored, &mut pid, err
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_rs_f2a_scope_node_part_id(s.meta, &stored, &mut pid)
                 ));
                 ns.push(NodeSrc {
                     meta: s.meta,
@@ -345,8 +311,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 .then_with(|| a.origin.cmp(&b.origin))
                 .then_with(|| a.idx.cmp(&b.idx))
         });
-        let src0_part_aligned = !src[0].meta.is_null()
-            && ((*src[0].meta).hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0;
+        let src0_part_aligned =
+            !src[0].meta.is_null() && ((*src[0].meta).hdr.flags & SIFT_SMETA_PART_ALIGNED) != 0;
         let part_local = sift_f2_cube::part_local::compute_part_local(
             allow_part_local,
             l1_meas,
@@ -381,7 +347,10 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         let mut all = SiftScopeCubeAccC::default();
         let all_inited = clean_part_local_meta.is_none();
         if all_inited {
-            crate::try_status!(scube_init_inner(&raw mut all, spec_shape, err));
+            crate::try_status!(crate::status_of(
+                err,
+                scube_init_inner(&raw mut all, spec_shape)
+            ));
         }
         let mut months: SiftScopeMonthTableC = FromZeros::new_zeroed();
         sift_smonth_init(&raw mut months);
@@ -394,22 +363,24 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
         }
         let mut status = SiftStatus::Ok;
         if l1_meas && clean_part_local_meta.is_none() {
-            status = sift_rs_f2a_join_merge_l2_sources(SiftRsF2aJoinMergeL2SourcesArgs {
-                spec,
-                src: src_ptr,
-                nsrc,
-                all: &raw mut all,
-                months: &raw mut months,
-                days: rec.l2_days,
-                excl: &mut rec.excl,
+            status = crate::status_of(
                 err,
-            });
+                sift_rs_f2a_join_merge_l2_sources(
+                    spec,
+                    src_ptr,
+                    nsrc,
+                    &raw mut all,
+                    &raw mut months,
+                    rec.l2_days,
+                    &mut rec.excl,
+                ),
+            );
         }
         let mut cur = NodeLoaded::new();
         let mut next = NodeLoaded::new();
         let (mut out_nnodes, mut members) = (0u32, 0u64);
         if status.is_ok() {
-            status = sift_rs_f2a_emit_stream_key_begin(&mut *st, err);
+            status = crate::status_of(err, sift_rs_f2a_emit_stream_key_begin(&mut *st));
         }
         let mut i = 0usize;
         let indep = independent_slices(spec_flags, spec_time_leaf);
@@ -450,7 +421,7 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     &ns[i + 1].nd,
                 );
             if can_coal || bloom_start {
-                status = ensure_refs(&mut cur, &ns[i], s, ref_fn, ref_arg, err);
+                status = crate::status_of(err, ensure_refs(&mut cur, &ns[i], s, ref_fn, ref_arg));
                 if !status.is_ok() {
                     break;
                 }
@@ -470,16 +441,18 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     < next.refs[0].global_granule_idx;
                 if ord_ok && !can_coal {
                     let mut bfit = false;
-                    status = sift_rs_f2a_join_bloom_nodes_fit(SiftRsF2aJoinBloomNodesFitArgs {
-                        ar: &ns[i].nd,
-                        ablk: cur.blk,
-                        ablk_len: cur.blk_len,
-                        b: &ns[i + 1].nd,
-                        bblk: next.blk,
-                        bblk_len: next.blk_len,
-                        ok_out: &mut bfit,
+                    status = crate::status_of(
                         err,
-                    });
+                        sift_rs_f2a_join_bloom_nodes_fit(
+                            &ns[i].nd,
+                            cur.blk,
+                            cur.blk_len,
+                            &ns[i + 1].nd,
+                            next.blk,
+                            next.blk_len,
+                            &mut bfit,
+                        ),
+                    );
                     if !status.is_ok() {
                         break;
                     }
@@ -492,24 +465,26 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             let nr = &mut nr;
             if can_coal {
                 let mut next_i = i;
-                status = coalesce_run(CoalesceRunArgs {
-                    spec_shape,
-                    spec_flags,
-                    ns: &ns,
-                    start: i,
-                    src,
-                    ref_fn,
-                    ref_arg,
-                    cur: &mut cur,
-                    next: &mut next,
-                    out: nr,
-                    all: &raw mut all,
-                    months: &raw mut months,
-                    l2_days: rec.l2_days,
-                    rec,
-                    end_k_out: &mut next_i,
+                status = crate::status_of(
                     err,
-                });
+                    coalesce_run(
+                        spec_shape,
+                        spec_flags,
+                        &ns,
+                        i,
+                        src,
+                        ref_fn,
+                        ref_arg,
+                        &mut cur,
+                        &mut next,
+                        nr,
+                        &raw mut all,
+                        &raw mut months,
+                        rec.l2_days,
+                        rec,
+                        &mut next_i,
+                    ),
+                );
                 i = next_i;
             } else {
                 nr.node = ns[i].nd;
@@ -517,40 +492,48 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 if patched {
                     nr.block = cur.blk;
                 } else {
-                    status =
-                        sift_rs_f2a_scope_l1_base(ns[i].meta, &ns[i].nd, &mut nr.block_off, err);
+                    status = crate::status_of(
+                        err,
+                        sift_rs_f2a_scope_l1_base(ns[i].meta, &ns[i].nd, &mut nr.block_off),
+                    );
                     nr.from = ns[i].meta.cast::<c_void>();
                 }
                 if status.is_ok() && src_needs_ref_rewrite(s, &ns[i].nd, ref_fn) {
-                    status = ensure_refs(&mut cur, &ns[i], s, ref_fn, ref_arg, err);
+                    status =
+                        crate::status_of(err, ensure_refs(&mut cur, &ns[i], s, ref_fn, ref_arg));
                     if status.is_ok() {
-                        status = rewrite_node_refs_buf(nr, cur.blk, cur.blk_len, &cur.refs, err);
+                        status = crate::status_of(
+                            err,
+                            rewrite_node_refs_buf(nr, cur.blk, cur.blk_len, &cur.refs),
+                        );
                     }
                 }
                 if status.is_ok() && !l1_meas {
-                    status = decode_node_block(DecodeNodeBlockArgs {
-                        spec_shape,
-                        spec_flags,
-                        meta: ns[i].meta,
-                        nd: &ns[i].nd,
-                        blk: cur.blk,
-                        blk_len: cur.blk_len,
-                        all: &raw mut all,
-                        months: &raw mut months,
-                        days: rec.l2_days,
-                        excl: &mut rec.excl,
-                        c_shape: spec_shape,
-                        c_all: ptr::null_mut(),
-                        c_months: ptr::null_mut(),
-                        c_days: ptr::null_mut(),
-                        c_excl: ptr::null_mut(),
+                    status = crate::status_of(
                         err,
-                    });
+                        decode_node_block(
+                            spec_shape,
+                            spec_flags,
+                            ns[i].meta,
+                            &ns[i].nd,
+                            cur.blk,
+                            cur.blk_len,
+                            &raw mut all,
+                            &raw mut months,
+                            rec.l2_days,
+                            &mut rec.excl,
+                            spec_shape,
+                            ptr::null_mut(),
+                            ptr::null_mut(),
+                            ptr::null_mut(),
+                            ptr::null_mut(),
+                        ),
+                    );
                 }
                 i += 1;
             }
             if status.is_ok() {
-                status = sift_rs_f2a_emit_stream_l1_node(st, nr, err);
+                status = crate::status_of(err, sift_rs_f2a_emit_stream_l1_node(st, nr));
             }
             if !nr.block.is_null() && (!patched || nr.block != cur.blk) {
                 pfree(nr.block.cast_mut());
@@ -559,11 +542,13 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             members += u64::from(nr.node.member_count);
         }
         if status.is_ok() && !rec.excl.is_null() {
-            status = sift_rs_f2a_syear_from_months(
-                &mut (*rec.excl).years,
-                spec_shape,
-                &(*rec.excl).months,
+            status = crate::status_of(
                 err,
+                sift_rs_f2a_syear_from_months(
+                    &mut (*rec.excl).years,
+                    spec_shape,
+                    &(*rec.excl).months,
+                ),
             );
         }
         if status.is_ok() {
@@ -613,14 +598,16 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                     cursor: 0,
                 };
                 let opt = sift_emit_stream_opt(st);
-                status = sift_rs_f2a_l2_block_ex(
-                    &mut l2,
-                    &mut rec.root,
-                    &raw const all,
-                    &raw const months,
-                    opt,
-                    top2_min,
+                status = crate::status_of(
                     err,
+                    sift_rs_f2a_l2_block_ex(
+                        &mut l2,
+                        &mut rec.root,
+                        &raw const all,
+                        &raw const months,
+                        opt,
+                        top2_min,
+                    ),
                 );
                 if status.is_ok() {
                     rec.l2block = l2.data;
@@ -634,19 +621,21 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
                 }
             }
             if status.is_ok() {
-                status = join_rings(src, nrings, depth, wide, rec, err);
+                status = crate::status_of(err, join_rings(src, nrings, depth, wide, rec));
             }
             if status.is_ok() {
-                status = join_monthmap(src, &ns, mo_r.n, rec, err);
+                status = crate::status_of(err, join_monthmap(src, &ns, mo_r.n, rec));
             }
             if status.is_ok() && !part_local && mo_r.n > 1 {
                 rec.l2_years =
                     palloc(size_of::<SiftScopeYearTableC>(), true).cast::<SiftScopeYearTableC>();
-                status =
-                    sift_rs_f2a_syear_from_months(rec.l2_years, spec_shape, &raw const months, err);
+                status = crate::status_of(
+                    err,
+                    sift_rs_f2a_syear_from_months(rec.l2_years, spec_shape, &raw const months),
+                );
             }
             if status.is_ok() {
-                status = sift_rs_f2a_emit_stream_key_finish(st, rec, err);
+                status = crate::status_of(err, sift_rs_f2a_emit_stream_key_finish(st, rec));
             }
         }
         sift_key_rec_free(rec, false);
@@ -658,5 +647,5 @@ pub(crate) unsafe fn sift_rs_f2a_join_key_stream(
             *emitted_out = true;
         }
         status
-    }
+    })
 }

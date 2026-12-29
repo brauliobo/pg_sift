@@ -125,17 +125,19 @@ unsafe fn raw_pool_init(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     p: *mut SiftScopePoolC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let pool_limit = sbld_pool_limit(v, sp);
         let fan = merge_fan_in(v, sp);
-        let st = sift_rs_f2a_scpool_init_blk(p, v.run_cx, pool_limit, RUN_POOL_BLK, fan, err);
+        let st = crate::status_of(
+            err,
+            sift_rs_f2a_scpool_init_blk(p, v.run_cx, pool_limit, RUN_POOL_BLK, fan),
+        );
         if st.is_ok() {
             sift_scpool_attach_budget(p, *v.pool_budget_ptr);
         }
         st
-    }
+    })
 }
 #[inline]
 fn raw_pool_at(v: &SiftBuildViewC, idx: u32) -> *mut SiftScopePoolC {
@@ -143,8 +145,7 @@ fn raw_pool_at(v: &SiftBuildViewC, idx: u32) -> *mut SiftScopePoolC {
 }
 pub unsafe fn sift_rs_f2a_sbld_state_begin(
     b: *mut crate::cube::abi::RustScopeBuild,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (v, sp) = {
             let v = bld_view(&mut *b);
@@ -175,30 +176,18 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
             }
         }
         let pool_limit = sbld_pool_limit(&v, &sp);
-        crate::try_status!(sift_rs_f2a_scpool_init_blk(
-            v.l0pool,
-            v.run_cx,
-            pool_limit,
-            SIFT_SCOPE_SPILL_BLK,
-            1,
-            err
-        ));
-        crate::try_status!(sift_rs_f2a_scpool_init_entries(
-            v.entries_pool,
-            v.run_cx,
-            err
-        ));
+        sift_rs_f2a_scpool_init_blk(v.l0pool, v.run_cx, pool_limit, SIFT_SCOPE_SPILL_BLK, 1)?;
+        sift_rs_f2a_scpool_init_entries(v.entries_pool, v.run_cx)?;
         if sift_f2a_temp_file_limit() == 0 {
             (*v.entries_pool).limit = (*v.budget as u64).max((*v.entries_pool).limit);
         }
-        crate::try_status!(sift_rs_f2a_scpool_init_blk(
+        sift_rs_f2a_scpool_init_blk(
             v.l1pool,
             v.run_cx,
             pool_limit,
             SIFT_SCOPE_SPILL_BLK,
             SIFT_SCOPE_SPILL_SLOTS,
-            err,
-        ));
+        )?;
         {
             let pb = *v.pool_budget_ptr;
             sift_scpool_attach_budget(v.l0pool, pb);
@@ -206,32 +195,21 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
             sift_scpool_attach_budget(v.l1pool, pb);
         }
         if (sp.flags & SIFT_SMETA_CLUSTERED) != 0 {
-            crate::try_status!(sift_rs_f2a_homes_init(
-                v.homes,
-                v.run_cx,
-                (*v.pool_budget_ptr).cast::<c_void>(),
-                err,
-            ));
+            sift_rs_f2a_homes_init(v.homes, v.run_cx, (*v.pool_budget_ptr).cast::<c_void>())?;
         }
         if sp.key_shard_id == 0 {
-            crate::try_status!(sift_rs_f2a_mpost_init(
-                v.mpost,
-                v.run_cx,
-                *v.pool_budget_ptr,
-                err
-            ));
+            sift_rs_f2a_mpost_init(v.mpost, v.run_cx, *v.pool_budget_ptr)?;
         }
         if (sp.flags & SIFT_SMETA_ENTITY_MONTH) != 0 {
             let mut em = ptr::null_mut();
-            crate::try_status!(sift_rs_f2a_em_begin(
+            sift_rs_f2a_em_begin(
                 v.run_cx,
                 sp.shape,
                 sp.bin_cut_ptr,
                 (*v.room) / 8,
                 sp.nrows,
                 &mut em,
-                err,
-            ));
+            )?;
             *v.em_ptr = em;
             if !sp.em_dropped.is_null() {
                 sift_em_share(&mut *em, sp.em_dropped, sp.em_hll);
@@ -240,9 +218,9 @@ pub unsafe fn sift_rs_f2a_sbld_state_begin(
                 sift_em_set_shard(em, sp.key_shard_id, sp.key_shard_n);
             }
         }
-        crate::try_status!(raw_pool_init(&v, &sp, v.raw0, err));
+        raw_pool_init(&v, &sp, v.raw0)?;
         sift_f2a_bld_register_run_cb(b);
-        sift_rs_f2a_sbld_run_begin(b, err)
+        sift_rs_f2a_sbld_run_begin(b)
     }
 }
 pub unsafe fn sift_rs_f2a_scope_build_em_live(b: *const crate::cube::abi::RustScopeBuild) -> bool {
@@ -256,12 +234,11 @@ pub unsafe fn sift_rs_f2a_scope_build_em_live(b: *const crate::cube::abi::RustSc
 }
 pub unsafe fn sift_rs_f2a_sbld_run_begin(
     b: *mut crate::cube::abi::RustScopeBuild,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let v = bld_view(&mut *b);
         let old = sift_f2a_mcxt_switch(v.acc_cx);
-        let st = sift_f2a_bld_run_init_pg(b, err);
+        let st = crate::status_of(err, sift_f2a_bld_run_init_pg(b));
         if st.is_ok() {
             *v.nactive = 0;
             *v.capkeys = KEYS_INIT;
@@ -282,7 +259,7 @@ pub unsafe fn sift_rs_f2a_sbld_run_begin(
         }
         sift_f2a_mcxt_switch(old);
         st
-    }
+    })
 }
 fn keys_grow(v: &SiftBuildViewC) {
     unsafe {
@@ -317,8 +294,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_new(
     b: *const crate::cube::abi::RustScopeBuild,
     ord: u32,
     out: &mut *mut KeyAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (v, sp) = {
             let v = bld_view(&mut *b.cast_mut());
@@ -327,7 +303,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_new(
         };
         let nrings = (*v.nrings) as usize;
         let (ring_order, mut sk) = (*v.ring_order_ptr, 0i64);
-        crate::try_status!(spm_key_of_res(&*v.pm, ord, &mut sk, err));
+        spm_key_of_res(&*v.pm, ord, &mut sk)?;
         let k = palloc(size_of::<KeyAccC>(), true).cast::<KeyAccC>();
         let ring = palloc(size_of::<SiftTopKHeapC>() * nrings, true).cast::<SiftTopKHeapC>();
         for q in 0..nrings {
@@ -346,26 +322,21 @@ pub unsafe fn sift_rs_f2a_sbld_key_new(
         (*k).ord = ord;
         (*k).scope_key = sk;
         (*k).spill_file = -1;
-        crate::try_status!(scube_init_group_inner(
-            &mut (*k).l1_all,
-            sbld_l1_shape(&sp),
-            err
-        ));
-        crate::try_status!(scube_init_group_inner(&mut (*k).l2_all, sp.shape, err));
+        scube_init_group_inner(&mut (*k).l1_all, sbld_l1_shape(&sp))?;
+        scube_init_group_inner(&mut (*k).l2_all, sp.shape)?;
         sift_smonth_init(&mut (*k).l1_months);
         sift_smonth_init(&mut (*k).l2_months);
         sift_sday_init(&mut (*k).l1_days);
         sift_sday_init(&mut (*k).l2_days);
         *out = k;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_key_acc(
     b: *mut crate::cube::abi::RustScopeBuild,
     ord: u32,
     out: &mut *mut KeyAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (v, sp) = {
             let v = bld_view(&mut *b);
@@ -373,18 +344,16 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
             (v, sp)
         };
         let (mut idx, mut found) = (*v.nactive, false);
-        crate::try_status!(sift_f2a_bld_key_index_insert(
-            b, ord, &mut idx, &mut found, err
-        ));
+        sift_f2a_bld_key_index_insert(b, ord, &mut idx, &mut found)?;
         if found {
             *out = *(*v.keys_ptr).add(idx as usize);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if *v.nactive == *v.capkeys {
             keys_grow(&v);
         }
         let mut k = ptr::null_mut();
-        crate::try_status!(sift_rs_f2a_sbld_key_new(b, ord, &mut k, err));
+        sift_rs_f2a_sbld_key_new(b, ord, &mut k)?;
         *v.nactive = idx + 1;
         *(*v.keys_ptr).add(idx as usize) = k;
         (*k).idx = idx;
@@ -392,7 +361,7 @@ pub unsafe fn sift_rs_f2a_sbld_key_acc(
             (*k).l2_from_l1 = true;
         }
         *out = k;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_scope_ring_depth(
@@ -462,9 +431,8 @@ pub unsafe fn sift_rs_f2a_scope_build_reports_granule(
 }
 pub unsafe fn sift_rs_f2a_sbld_cut_if_full(
     b: *mut crate::cube::abi::RustScopeBuild,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (v, sp) = {
             let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
@@ -482,16 +450,19 @@ pub unsafe fn sift_rs_f2a_sbld_cut_if_full(
             return SiftStatus::Ok;
         }
         let mut over = false;
-        crate::try_status!(sift_rs_f2a_sbld_evict_if_over(b, &mut over, err));
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2a_sbld_evict_if_over(b, &mut over)
+        ));
         let hard = sbld_hard_cap(b, &v, &sp);
         let cut = over
             || (sift_f2a_mcxt_mem_allocated(v.mcxt, true) > hard
                 && sift_f2a_mcxt_mem_allocated(v.acc_cx, true) >= (hard / 2).min(512 * 1024));
         if cut {
-            return sift_rs_f2a_sbld_run_cut(b, err);
+            return crate::status_of(err, sift_rs_f2a_sbld_run_cut(b));
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_sbld_runs_allowed(_b: &crate::cube::abi::RustScopeBuild) -> bool {
     unsafe { sift_f2a_temp_file_limit() != 0 }
@@ -499,5 +470,5 @@ pub unsafe fn sift_rs_f2a_sbld_runs_allowed(_b: &crate::cube::abi::RustScopeBuil
 /* ---- Key record serialization & folding ---- */
 pub(crate) mod codec;
 pub(crate) mod merge;
-use codec::{FoldKeyArgs, FoldKeyBodyArgs, fold_key, fold_key_body, put_key, rd_bytes};
+use codec::{fold_key, fold_key_body, put_key, rd_bytes};
 pub use merge::*;

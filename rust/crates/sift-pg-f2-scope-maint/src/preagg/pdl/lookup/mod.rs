@@ -83,7 +83,6 @@ pub(super) struct EntityFullEntry {
     key: i64,
     attr: *const c_void,
 }
-#[repr(C)]
 pub(crate) struct OldLookupDeps {
     table: [u32; 2],
     fact: u32,
@@ -450,27 +449,15 @@ pub(super) fn rel_loc_eq(loc: [u32; 3], rel: *const sift_abi::HostRel) -> bool {
         && loc[1] == sift_pdl_database(rel.cast())
         && loc[2] == sift_pdl_rel_number(rel.cast())
 }
-pub(super) struct UnchangedRelArgs {
-    pub(super) heap_oid: u32,
-    pub(super) jrnl_oid: u32,
-    pub(super) heap_loc: [u32; 3],
-    pub(super) jrnl_loc: [u32; 3],
-    pub(super) stamp: *const SiftConnStamp,
-    pub(super) snap: *mut sift_abi::HostSnap,
-    pub(super) attrs: u64,
-    pub(super) lookup_dlp: *const SiftDerivedListPart,
-}
 pub(super) fn unchanged_rel(
-    UnchangedRelArgs {
-        heap_oid,
-        jrnl_oid,
-        heap_loc,
-        jrnl_loc,
-        stamp,
-        snap,
-        attrs,
-        lookup_dlp,
-    }: UnchangedRelArgs,
+    heap_oid: u32,
+    jrnl_oid: u32,
+    heap_loc: [u32; 3],
+    jrnl_loc: [u32; 3],
+    stamp: *const SiftConnStamp,
+    snap: *mut sift_abi::HostSnap,
+    attrs: u64,
+    lookup_dlp: *const SiftDerivedListPart,
 ) -> Result<bool, SiftError> {
     let l1 = sift_pdl_pg_conditional_lock_relation_oid(u64::from(heap_oid), PDL_ACCESS_SHARE_LOCK)?;
     if l1 == 0 {

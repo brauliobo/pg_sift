@@ -4,7 +4,7 @@ use core::ptr;
 
 use crate::cube::abi::*;
 use crate::f2::cube::abi::pg::{cube, cube_reads};
-use crate::f2::cube::{palloc, set_err};
+use crate::f2::cube::palloc;
 use crate::host::{
     sift_mem_end, sift_mem_init_sub, sift_mem_shared_pressure, sift_mem_used,
     sift_progress_build_mem, sift_progress_build_phase, sift_progress_build_rows,
@@ -14,14 +14,13 @@ use crate::host::{
 #[inline]
 pub unsafe fn sift_f2a_rjob_alloc(
     out: &mut *mut crate::cube::abi::RustRefreshJob,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let p = unsafe { palloc(core::mem::size_of::<RustRefreshJob>(), true) };
     if p.is_null() {
-        return set_err(err, SiftStatus::ErrOom, "rjob palloc failed");
+        return Err(crate::err_of(SiftStatus::ErrOom, "rjob palloc failed"));
     }
     *out = p.cast();
-    SiftStatus::Ok
+    Ok(())
 }
 
 #[inline]
@@ -115,54 +114,28 @@ pub unsafe fn sift_f2a_rjob_flush_stats(
     }
 }
 
-#[derive(Debug)]
-pub struct SiftF2aRjobInitFieldsArgs {
-    pub job: *mut RustRefreshJob,
-    pub old: *const SiftScopeMetaC,
-    pub spec: *const crate::cube::abi::SiftScopeBuildSpecC,
-    pub sub: *mut SiftScopePairMapC,
-    pub pairs: *const SiftScopePairMapC,
-    pub plans: *mut SiftCubeKeyPlanC,
-    pub nplans: u32,
-    pub parts: *mut SiftScopePartMapEntryC,
-    pub part_ids: *mut u64,
-    pub part_phys_first: *mut u32,
-    pub dirty_part_ids: *mut u64,
-    pub ndirty_part_ids: u32,
-    pub nparts: u32,
-    pub total_granules: u32,
-    pub max_part_gen: u64,
-    pub all_lo: u32,
-    pub all_hi: u32,
-    pub pass: *const u32,
-    pub npass: u32,
-    pub retired_gens: *const u64,
-    pub nretired_gens: u32,
-}
 pub unsafe fn sift_f2a_rjob_init_fields(
-    SiftF2aRjobInitFieldsArgs {
-        job,
-        old,
-        spec,
-        sub,
-        pairs,
-        plans,
-        nplans,
-        parts,
-        part_ids,
-        part_phys_first,
-        dirty_part_ids,
-        ndirty_part_ids,
-        nparts,
-        total_granules,
-        max_part_gen,
-        all_lo,
-        all_hi,
-        pass,
-        npass,
-        retired_gens,
-        nretired_gens,
-    }: SiftF2aRjobInitFieldsArgs,
+    job: *mut RustRefreshJob,
+    old: *const SiftScopeMetaC,
+    spec: *const crate::cube::abi::SiftScopeBuildSpecC,
+    sub: *mut SiftScopePairMapC,
+    pairs: *const SiftScopePairMapC,
+    plans: *mut SiftCubeKeyPlanC,
+    nplans: u32,
+    parts: *mut SiftScopePartMapEntryC,
+    part_ids: *mut u64,
+    part_phys_first: *mut u32,
+    dirty_part_ids: *mut u64,
+    ndirty_part_ids: u32,
+    nparts: u32,
+    total_granules: u32,
+    max_part_gen: u64,
+    all_lo: u32,
+    all_hi: u32,
+    pass: *const u32,
+    npass: u32,
+    retired_gens: *const u64,
+    nretired_gens: u32,
 ) {
     unsafe {
         let j = &mut *job;
@@ -197,26 +170,27 @@ pub unsafe fn sift_f2a_refresh_rebuild_cost(
     cost_granules: u64,
     live: u64,
     rebuild_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a_flag0: bool = Default::default();
-    unsafe {
-        {
-            let status = cube::sift_pg_cube_rebuild_cost(
-                spec.cast_mut().cast(),
-                keys.cast_mut().cast(),
-                cost_granules,
-                live,
-                nkeys,
-                &raw mut a_flag0,
-                err,
-            );
-            if status == sift_abi::SiftStatus::Ok {
-                *rebuild_out = a_flag0;
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut a_flag0: bool = Default::default();
+        unsafe {
+            {
+                let status = cube::sift_pg_cube_rebuild_cost(
+                    spec.cast_mut().cast(),
+                    keys.cast_mut().cast(),
+                    cost_granules,
+                    live,
+                    nkeys,
+                    &raw mut a_flag0,
+                    err,
+                );
+                if status == sift_abi::SiftStatus::Ok {
+                    *rebuild_out = a_flag0;
+                }
+                status
             }
-            status
         }
-    }
+    })
 }
 
 #[inline]
@@ -239,9 +213,8 @@ pub unsafe fn sift_f2a_refresh_walk_touched(
     lo: u32,
     hi: u32,
     ctx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         cube::sift_pg_cube_pck2_walk_touched(
             pm.cast_mut().cast(),
             src.cast_mut().cast(),
@@ -251,53 +224,41 @@ pub unsafe fn sift_f2a_refresh_walk_touched(
             true,
             err,
         )
-    }
+    })
 }
 
-#[derive(Debug)]
-pub struct SiftF2aGranSourceMemberMaskArgs<'a0> {
-    pub src: *const crate::cube::abi::SiftScopeGranSourceC,
-    pub members: *const i64,
-    pub nmembers: u32,
-    pub base: u32,
-    pub ng: u32,
-    pub keep: *mut bool,
-    pub has_cb_out: &'a0 mut bool,
-    pub err: *mut SiftErrBuf,
-}
 #[inline]
 pub unsafe fn sift_f2a_gran_source_member_mask(
-    SiftF2aGranSourceMemberMaskArgs {
-        src,
-        members,
-        nmembers,
-        base,
-        ng,
-        keep,
-        has_cb_out,
-        err,
-    }: SiftF2aGranSourceMemberMaskArgs<'_>,
-) -> SiftStatus {
-    let mut a_flag0: bool = Default::default();
-    unsafe {
-        {
-            let status = cube::sift_pg_cube_memory_context_switch_to_12_5(
-                src.cast_mut().cast(),
-                members.cast_mut().cast(),
-                core::ptr::null_mut(),
-                keep.cast(),
-                nmembers,
-                base,
-                ng,
-                &raw mut a_flag0,
-                err,
-            );
-            if status == sift_abi::SiftStatus::Ok {
-                *has_cb_out = a_flag0;
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    members: *const i64,
+    nmembers: u32,
+    base: u32,
+    ng: u32,
+    keep: *mut bool,
+    has_cb_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut a_flag0: bool = Default::default();
+        unsafe {
+            {
+                let status = cube::sift_pg_cube_memory_context_switch_to_12_5(
+                    src.cast_mut().cast(),
+                    members.cast_mut().cast(),
+                    core::ptr::null_mut(),
+                    keep.cast(),
+                    nmembers,
+                    base,
+                    ng,
+                    &raw mut a_flag0,
+                    err,
+                );
+                if status == sift_abi::SiftStatus::Ok {
+                    *has_cb_out = a_flag0;
+                }
+                status
             }
-            status
         }
-    }
+    })
 }
 
 #[inline]
@@ -318,17 +279,15 @@ pub unsafe fn sift_f2a_bld_alloc_build(
     pm: *mut SiftScopePairMapC,
     budget: u64,
     out_b: *mut *mut crate::cube::abi::RustScopeBuild,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let spec = &*vspec;
         let mut cx = ptr::null_mut();
-        crate::try_status!(sift_f2a_allocset_create(
+        sift_f2a_allocset_create(
             crate::host::sift_r3_current_mcxt(),
             c"scope summary build".as_ptr(),
             &mut cx,
-            err,
-        ));
+        )?;
         let mut pa_ptr1 = core::ptr::null_mut();
         cube_reads::sift_pg_cube_read_memory_context_get_parent(cx.cast(), &raw mut pa_ptr1);
         let out_cx = pa_ptr1.cast::<HostMemCtx>();
@@ -336,7 +295,10 @@ pub unsafe fn sift_f2a_bld_alloc_build(
         let b = palloc(core::mem::size_of::<RustScopeBuild>(), true).cast::<RustScopeBuild>();
         sift_f2a_mcxt_switch(old);
         if b.is_null() {
-            return set_err(err, SiftStatus::ErrOom, "RustScopeBuild palloc failed");
+            return Err(crate::err_of(
+                SiftStatus::ErrOom,
+                "RustScopeBuild palloc failed",
+            ));
         }
         let br = &mut *b;
         br.mcxt = cx;
@@ -352,26 +314,23 @@ pub unsafe fn sift_f2a_bld_alloc_build(
             br.budget,
         );
         br.mem.parent = spec.envelope;
-        crate::try_status!(crate::host::sift_host_mcxt_register_cb(
-            cx,
-            crate::f2::cube::build_time::sift_scope_build_reset_cb,
-            b.cast(),
-            err,
-        ));
+        crate::call_host_ptr(|err| {
+            crate::host::sift_host_mcxt_register_cb(
+                cx,
+                crate::f2::cube::build_time::sift_scope_build_reset_cb,
+                b.cast(),
+                err,
+            )
+        })?;
         for (slot, label) in [
             (&mut br.gran_cx, c"scope summary build granule"),
             (&mut br.run_cx, c"scope summary build run"),
             (&mut br.acc_cx, c"scope summary build keys"),
         ] {
-            crate::try_status!(sift_f2a_allocset_exact_create(
-                cx,
-                label.as_ptr(),
-                slot,
-                err
-            ));
+            sift_f2a_allocset_exact_create(cx, label.as_ptr(), slot)?;
         }
         *out_b = b;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 
@@ -407,9 +366,8 @@ pub unsafe fn sift_f2a_bld_register_key_cb(
 
 pub unsafe fn sift_f2a_bld_run_init_pg(
     vb: *mut RustScopeBuild,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let b = &mut *vb;
         let st = b.key_index.init(b.acc_cx, 128, err);
         if st != SiftStatus::Ok {
@@ -430,7 +388,7 @@ pub unsafe fn sift_f2a_bld_run_init_pg(
             b.excl_cx = a_ptr2.cast();
         }
         st2
-    }
+    })
 }
 
 #[inline]
@@ -439,13 +397,12 @@ pub unsafe fn sift_f2a_bld_key_index_insert(
     ord: u32,
     idx_io: *mut u32,
     found_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let b = &mut *vb;
         b.key_index
             .insert(b.acc_cx, ord, &mut *idx_io, &mut *found_out, err)
-    }
+    })
 }
 
 #[inline]
@@ -664,29 +621,30 @@ pub unsafe fn sift_f2a_bld_src_tail_ring(
     max: u32,
     out: *mut SiftScopeTailC,
     nt_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a_number2: u32 = 0;
-    unsafe {
-        {
-            let status = cube::sift_pg_cube_memory_context_switch_to_12_4(
-                src.cast_mut().cast(),
-                out.cast(),
-                Default::default(),
-                gidx,
-                &raw mut a_number2,
-                ring,
-                max,
-                err,
-            );
-            if status == sift_abi::SiftStatus::Ok {
-                *nt_out = a_number2;
-            } else {
-                *nt_out = 0;
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut a_number2: u32 = 0;
+        unsafe {
+            {
+                let status = cube::sift_pg_cube_memory_context_switch_to_12_4(
+                    src.cast_mut().cast(),
+                    out.cast(),
+                    Default::default(),
+                    gidx,
+                    &raw mut a_number2,
+                    ring,
+                    max,
+                    err,
+                );
+                if status == sift_abi::SiftStatus::Ok {
+                    *nt_out = a_number2;
+                } else {
+                    *nt_out = 0;
+                }
+                status
             }
-            status
         }
-    }
+    })
 }
 
 #[inline]

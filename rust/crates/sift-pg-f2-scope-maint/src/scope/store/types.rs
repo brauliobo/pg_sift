@@ -1,16 +1,8 @@
 use crate::f2::cube::abi::SiftScopePoolC;
-pub(crate) use crate::scope::store::pg::bridge::scan::{
-    SiftPgBridgeCoverageArgs, SiftPgScanPartsNewArgs,
-};
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::gate_scope_lookup;
-pub(crate) use crate::scope::store::pg::memory_context::SiftPgPartWriteScopeArgs;
-pub(crate) use crate::scope::store::pg::part_manifest::{
-    SiftPgDerivedTailTakeExtentsArgs, SiftPgManifestCommitScopesArgs, SiftPgPartMoveTailGuardedArgs,
-};
 #[cfg(feature = "testing")]
 pub(crate) use crate::scope::store::pg::sift_pg_scan_pair_fold;
-pub(crate) use crate::scope::store::pg::store_metadata::SiftPgReadinessEnvArgs;
 pub(crate) use crate::scope::store::pg::{
     gate_build_scan, gate_scope, gate_scope_deltas, gate_scope_handoff, gate_scope_handoff_end,
     gate_scope_next, sift_pg_base_readiness_eval, sift_pg_bridge_coverage, sift_pg_buffile_close,
@@ -315,7 +307,7 @@ pub(crate) unsafe fn enter_temp_mcxt_vac(
     err: &mut SiftErrBuf,
 ) -> Result<(*mut sift_abi::HostMemCtx, *mut sift_abi::HostMemCtx), SiftStatus> {
     let (cx, old) = unsafe { crate::scope::store::pg_leaf::enter_temp_mcxt(name, err)? };
-    let st = unsafe { sift_pg_horizon_vac_begin(rel, err) };
+    let st = unsafe { crate::status_of(err, sift_pg_horizon_vac_begin(rel)) };
     if st != SiftStatus::Ok {
         let _ = unsafe { crate::scope::store::pg_leaf::sift_pg_mcxt_switch(old.cast()) };
         let _ = unsafe { crate::scope::store::pg_leaf::sift_host_pg_mcxt_delete(cx.cast(), err) };

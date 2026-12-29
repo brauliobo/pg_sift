@@ -6,9 +6,6 @@ use crate::scope::store::chunk::cow::{
 };
 use crate::scope::store::chunk::tree_types::CScopeChunkReader;
 use crate::scope::store::cow::root::sift_rs_f2b_scope_extent_read;
-pub(crate) use crate::scope::store::pg::memory_context::SiftPgPartWriteOneArgs;
-pub(crate) use crate::scope::store::pg::part_manifest::SiftPgColMetaTailApplyArgs;
-pub(crate) use crate::scope::store::pg::phase_stats::SiftPgRelAndStoreMetaArgs;
 pub(crate) use crate::scope::store::pg::{
     count_cow_bytes, count_cow_spans_deduplicated, count_cow_spans_reused,
     count_member_cubes_reencoded, count_member_spans_rebuilt, count_member_spans_reused,
@@ -36,7 +33,6 @@ use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::ffi::{CRelFileLocator, CSiftSecDirEntry};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::host_result;
 use std::ffi::CString;
 /// Exact C ABI layout of `SiftPartHeaderData` prefix up to `nrows`.
 #[repr(C)]
@@ -165,9 +161,8 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_read(
     off: u64,
     len: u64,
     dst: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         if len == 0 {
             return SiftStatus::Ok;
         }
@@ -176,8 +171,11 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_read(
             ptr::copy_nonoverlapping(s.p.add(off as usize), dst.cast::<u8>(), len as usize);
             return SiftStatus::Ok;
         }
-        sift_pg_call_sec_read(s.read, s.arg, s.off + off, len, dst.cast(), err)
-    }
+        crate::status_of(
+            err,
+            sift_pg_call_sec_read(s.read, s.arg, s.off + off, len, dst.cast()),
+        )
+    })
 }
 pub(crate) unsafe fn sift_f2b_hook_bytes_view(
     s: &CSiftScopeSection,
@@ -185,9 +183,8 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_view(
     len: u64,
     owned_out: &mut *mut u8,
     view_out: &mut *const u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *owned_out = ptr::null_mut();
         if !s.p.is_null() {
             *view_out = s.p.add(off as usize);
@@ -201,36 +198,31 @@ pub(crate) unsafe fn sift_f2b_hook_bytes_view(
         if buf.is_null() {
             return SiftStatus::ErrOom;
         }
-        crate::try_status!(sift_pg_call_sec_read(
-            s.read,
-            s.arg,
-            s.off + off,
-            len,
-            buf.cast(),
-            err
+        crate::try_status!(crate::status_of(
+            err,
+            sift_pg_call_sec_read(s.read, s.arg, s.off + off, len, buf.cast())
         ));
         *owned_out = buf;
         *view_out = buf;
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) unsafe fn sift_f2b_hook_scope_write(
     out: *mut SiftScopeWriteC,
     data: *const u8,
     len: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         if len == 0 {
             return SiftStatus::Ok;
         }
         let w = &mut *out;
-        let st = sift_pg_call_write_append(w.append, w.arg, data, len, err);
+        let st = crate::status_of(err, sift_pg_call_write_append(w.append, w.arg, data, len));
         if st == SiftStatus::Ok {
             w.len += len;
         }
         st
-    }
+    })
 }
 pub(crate) unsafe fn sift_f2b_hook_write_meta(
     out: *const SiftScopeWriteC,
@@ -264,7 +256,9 @@ pub(crate) unsafe fn sift_f2b_hook_write_mark(
         if w.mark.is_null() {
             return Ok(());
         }
-        crate::pg::pg_try(|err| sift_pg_call_write_mark(w.mark, w.arg, off, len, tag, err))
+        crate::pg::pg_try(|err| {
+            crate::status_of(err, sift_pg_call_write_mark(w.mark, w.arg, off, len, tag))
+        })
     }
 }
 pub(crate) unsafe fn sift_f2b_hook_write_mark_reused(
@@ -273,28 +267,32 @@ pub(crate) unsafe fn sift_f2b_hook_write_mark_reused(
     len: u64,
     tag: u16,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *ok_out = false;
         let w = out;
         if w.mark_reused.is_null() {
             return SiftStatus::Ok;
         }
-        sift_pg_call_write_mark_reused(w.mark_reused, w.arg, old_off, len, tag, ok_out, err)
-    }
+        crate::status_of(
+            err,
+            sift_pg_call_write_mark_reused(w.mark_reused, w.arg, old_off, len, tag, ok_out),
+        )
+    })
 }
 pub(crate) unsafe fn sift_f2b_hook_write_at_or_si(
     out: *mut SiftScopeWriteC,
     off: u64,
     data: *const u8,
     len: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let w = &*out;
         if !w.write_at.is_null() {
-            return sift_pg_call_write_at(w.write_at, w.arg, off, data, len, err);
+            return crate::status_of(
+                err,
+                sift_pg_call_write_at(w.write_at, w.arg, off, data, len),
+            );
         }
         if w.read.is_null() {
             let si = &*w.arg.cast::<StringInfoDataC>();
@@ -305,7 +303,7 @@ pub(crate) unsafe fn sift_f2b_hook_write_at_or_si(
             );
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) unsafe fn ctree_packed_read(
     reader: *mut c_void,
@@ -313,16 +311,15 @@ pub(crate) unsafe fn ctree_packed_read(
     len: u64,
     dst: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_f2b_hook_ctree_packed_read(reader, off, len, dst)) }
+    unsafe { sift_f2b_hook_ctree_packed_read(reader, off, len, dst) }
 }
 pub(crate) unsafe fn sift_f2b_hook_ctree_packed_read(
     r_ptr: *mut c_void,
     off: u64,
     len: u64,
     dst: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let r = &*r_ptr.cast::<CScopeChunkReader>();
         #[cfg(feature = "testing")]
         if len > 0 {
@@ -337,21 +334,26 @@ pub(crate) unsafe fn sift_f2b_hook_ctree_packed_read(
                 .packed_read_blocks += blocks as i64;
         }
         if !r.cow.is_null() {
-            return sift_rs_f2b_cow_read(r_ptr.cast(), off, len, dst, err);
+            return crate::status_of(err, sift_rs_f2b_cow_read(r_ptr.cast(), off, len, dst));
         }
         if (off & SIFT_SCOPE_EXTENT_BIT) != 0 {
-            return sift_rs_f2b_scope_extent_read(r_ptr.cast(), off, len, dst, err);
+            return crate::status_of(
+                err,
+                sift_rs_f2b_scope_extent_read(r_ptr.cast(), off, len, dst),
+            );
         }
-        sift_pg_part_read_sec_bytes(
-            r.rel,
-            r.part,
-            r.sec.cast::<CSiftSecDirEntry>(),
-            u64::from(r.root_prefix) + off,
-            len,
-            dst,
+        crate::status_of(
             err,
+            sift_pg_part_read_sec_bytes(
+                r.rel,
+                r.part,
+                r.sec.cast::<CSiftSecDirEntry>(),
+                u64::from(r.root_prefix) + off,
+                len,
+                dst,
+            ),
         )
-    }
+    })
 }
 pub(crate) unsafe fn sift_f2b_hook_ctree_has_cow(r: *const CScopeChunkReader) -> bool {
     !r.is_null() && unsafe { !(*r).cow.is_null() }
@@ -377,13 +379,14 @@ pub(crate) unsafe fn sift_f2b_hook_cow_has_range(
     len: u64,
     tag: u16,
     ok_out: &mut bool,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let cow = (*r).cow;
-        *ok_out = !cow.is_null() && sift_scope_cow_has_range(cow, off, len, tag);
-    }
-    SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|_err| {
+        unsafe {
+            let cow = (*r).cow;
+            *ok_out = !cow.is_null() && sift_scope_cow_has_range(cow, off, len, tag);
+        }
+        SiftStatus::Ok
+    })
 }
 pub(crate) unsafe fn sift_f2b_hook_part_gen(part: *const PartHdrPrefix) -> u64 {
     unsafe { (*part).part_gen }

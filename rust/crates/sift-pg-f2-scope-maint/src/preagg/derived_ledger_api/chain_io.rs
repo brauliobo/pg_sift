@@ -100,8 +100,7 @@ use super::dir::{
     sift_host_derived_corrupt_blk, sift_spool_rewind, sift_spool_write,
 };
 use super::epochs::{
-    SiftDerivedDirWriteArgs, sift_derived_dir_write, sift_rs_derived_retire_records,
-    sift_rs_derived_retirement_diff_build,
+    sift_derived_dir_write, sift_rs_derived_retire_records, sift_rs_derived_retirement_diff_build,
 };
 use super::{CDerivedOutput, sift_derived_record_cmp};
 use crate::abi::consts::SIFT_PAGE_DATA_OFFSET;
@@ -116,7 +115,6 @@ use crate::host::{
 };
 use crate::preagg::derived::abi::{SiftDerivedLedger, SiftDerivedLinkHeader, SiftDerivedRecord};
 use crate::preagg::derived::ledger::{
-    SiftRsDerivedCheckLegacyLinkHeaderArgs, SiftRsDerivedLedgerPublishMetaArgs,
     sift_rs_derived_check_legacy_link_header, sift_rs_derived_ledger_publish_meta,
 };
 use crate::preagg::derived::v4::sift_derived_dir_wants_v4;
@@ -250,16 +248,16 @@ unsafe fn check_legacy_header(
             .cast::<CDerivedLinkPageHdr>();
         let (hdr, mut ok) = (&*p, false);
         pg_global::result(|| {
-            sift_rs_derived_check_legacy_link_header(SiftRsDerivedCheckLegacyLinkHeaderArgs {
-                page_used: page_used(page) as usize,
-                link_header_size: LINK_HEADER_SIZE,
-                legacy_record_bytes: LEGACY_RECORD_BYTES,
-                link_cap: LINK_CAP,
-                n: hdr.n,
-                derived_state: hdr.header.derived_state,
-                link_mode: hdr.header.link_mode,
-                out_ok: &mut ok,
-            })
+            sift_rs_derived_check_legacy_link_header(
+                page_used(page) as usize,
+                LINK_HEADER_SIZE,
+                LEGACY_RECORD_BYTES,
+                LINK_CAP,
+                hdr.n,
+                hdr.header.derived_state,
+                hdr.header.link_mode,
+                &mut ok,
+            )
         });
         if !ok {
             sift_host_derived_corrupt_blk(
@@ -567,16 +565,16 @@ unsafe fn ledger_write_body(arg: *mut c_void) {
         let has_diag = v3 && l.has_diag && sift_f24_ext_write_allowed();
         c.diff = sift_rs_derived_retirement_diff_build(ledger, previous);
         let blk = if directory {
-            sift_derived_dir_write(SiftDerivedDirWriteArgs {
+            sift_derived_dir_write(
                 index,
                 ledger,
                 previous,
                 pgen,
-                guard: c.guard,
-                blocks: &mut blocks,
-                nblocks: &mut nblocks,
-                below: c.below,
-            })
+                c.guard,
+                &mut blocks,
+                &mut nblocks,
+                c.below,
+            )
         } else {
             let mut w = LegacyLedgerWrite {
                 ledger,
@@ -663,25 +661,25 @@ unsafe fn ledger_write_body(arg: *mut c_void) {
         let has_contrib = ledger_has_flag(&*ledger, SIFT_DERIVED_CONTRIB_NODE);
         let f25_ok = sift_f25_write_allowed();
         pg_global::result(|| {
-            sift_rs_derived_ledger_publish_meta(SiftRsDerivedLedgerPublishMetaArgs {
-                compat_flags: &mut meta.compat_flags,
-                ro_compat_flags: &mut meta.ro_compat_flags,
-                format_minor: &mut meta.format_minor,
+            sift_rs_derived_ledger_publish_meta(
+                &mut meta.compat_flags,
+                &mut meta.ro_compat_flags,
+                &mut meta.format_minor,
                 directory,
                 v3,
                 v4,
                 has_diag,
                 has_lookup_refs,
                 has_slices,
-                has_contrib_node: has_contrib,
-                link_mode: l.header.link_mode,
-                corr_ack_seq: l.corr_ack_seq,
-                next_slice_id: l.next_slice_id,
-                links_base_rows: l.links_base_rows,
-                scope_absorbed: l.scope_absorbed,
-                f25_write_allowed: f25_ok,
-                f24_write_allowed: f24_ok,
-            })
+                has_contrib,
+                l.header.link_mode,
+                l.corr_ack_seq,
+                l.next_slice_id,
+                l.links_base_rows,
+                l.scope_absorbed,
+                f25_ok,
+                f24_ok,
+            )
         });
         meta.derived_link_blk = blk;
         meta.nderived_links = l.n as u32;

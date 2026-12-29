@@ -285,27 +285,15 @@ pub(crate) unsafe fn sift_rs_derived_read_epochs_io(
         Ok(())
     }
 }
-pub(crate) struct SiftRsDerivedReadEpochTreeIoArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) host: &'a0 SiftDerivedIoHostC,
-    pub(crate) mark: &'a1 SiftDerivedWatermark,
-    pub(crate) levels: u16,
-    pub(crate) expected_pages: u32,
-    pub(crate) check: *const SiftDerivedEpoch,
-    pub(crate) ledger: *mut SiftDerivedLedger,
-    pub(crate) same_out: &'a2 mut bool,
-    pub(crate) pages_read_out: &'a3 mut u64,
-}
 pub(crate) unsafe fn sift_rs_derived_read_epoch_tree_io(
-    SiftRsDerivedReadEpochTreeIoArgs {
-        host,
-        mark,
-        levels,
-        expected_pages,
-        check,
-        ledger,
-        same_out,
-        pages_read_out,
-    }: SiftRsDerivedReadEpochTreeIoArgs<'_, '_, '_, '_>,
+    host: &SiftDerivedIoHostC,
+    mark: &SiftDerivedWatermark,
+    levels: u16,
+    expected_pages: u32,
+    check: *const SiftDerivedEpoch,
+    ledger: *mut SiftDerivedLedger,
+    same_out: &mut bool,
+    pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, wm, chk) = prepare_epoch_read(host, mark, check);
@@ -357,29 +345,16 @@ unsafe fn copy_blocks_out(blocks: &[u32], blocks_out: &mut *mut u32, nblocks_out
         *nblocks_out = blocks.len() as i32;
     }
 }
-pub(crate) struct SiftRsDerivedV4DirWriteStreamArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) host: &'a0 SiftDerivedIoHostC,
-    pub(crate) ledger: *const SiftDerivedLedger,
-    pub(crate) stream_ctx: *mut c_void,
-    pub(crate) stream_next: SiftRecNextTryFn,
-    pub(crate) generation: u64,
-    pub(crate) allow_lz4: bool,
-    pub(crate) blocks_out: &'a1 mut *mut u32,
-    pub(crate) nblocks_out: &'a2 mut c_int,
-    pub(crate) root_out: &'a3 mut u32,
-}
 pub(crate) unsafe fn sift_rs_derived_v4_dir_write_stream(
-    SiftRsDerivedV4DirWriteStreamArgs {
-        host,
-        ledger,
-        stream_ctx,
-        stream_next,
-        generation,
-        allow_lz4,
-        blocks_out,
-        nblocks_out,
-        root_out,
-    }: SiftRsDerivedV4DirWriteStreamArgs<'_, '_, '_, '_>,
+    host: &SiftDerivedIoHostC,
+    ledger: *const SiftDerivedLedger,
+    stream_ctx: *mut c_void,
+    stream_next: SiftRecNextTryFn,
+    generation: u64,
+    allow_lz4: bool,
+    blocks_out: &mut *mut u32,
+    nblocks_out: &mut c_int,
+    root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, led, epochs, ext_ok) = {
@@ -416,45 +391,24 @@ unsafe fn prepare_dir_write_base(
         (CPageHost(*host), led, ep, format_24_ext_write_allowed(), rb)
     }
 }
-pub(crate) struct SiftRsDerivedV4DirWriteCowArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(crate) host: &'a0 SiftDerivedIoHostC,
-    pub(crate) ledger: &'a1 SiftDerivedLedger,
-    pub(crate) previous: *const SiftDerivedLedger,
-    pub(crate) cur_ctx: *mut c_void,
-    pub(crate) cur_get: SiftRecGetTryFn,
-    pub(crate) prev_ctx: *mut c_void,
-    pub(crate) prev_get: Option<SiftRecGetTryFn>,
-    pub(crate) validate_only: bool,
-    pub(crate) root_branches: *const DerivedBranchEntry,
-    pub(crate) nroot_branches: c_int,
-    pub(crate) generation: u64,
-    pub(crate) below: u32,
-    pub(crate) allow_lz4: bool,
-    pub(crate) blocks_out: &'a2 mut *mut u32,
-    pub(crate) nblocks_out: &'a3 mut c_int,
-    pub(crate) reused_out: &'a4 mut u64,
-    pub(crate) root_out: &'a5 mut u32,
-}
 pub(crate) unsafe fn sift_rs_derived_v4_dir_write_cow(
-    SiftRsDerivedV4DirWriteCowArgs {
-        host,
-        ledger,
-        previous,
-        cur_ctx,
-        cur_get,
-        prev_ctx,
-        prev_get,
-        validate_only,
-        root_branches,
-        nroot_branches,
-        generation,
-        below,
-        allow_lz4,
-        blocks_out,
-        nblocks_out,
-        reused_out,
-        root_out,
-    }: SiftRsDerivedV4DirWriteCowArgs<'_, '_, '_, '_, '_, '_>,
+    host: &SiftDerivedIoHostC,
+    ledger: &SiftDerivedLedger,
+    previous: *const SiftDerivedLedger,
+    cur_ctx: *mut c_void,
+    cur_get: SiftRecGetTryFn,
+    prev_ctx: *mut c_void,
+    prev_get: Option<SiftRecGetTryFn>,
+    validate_only: bool,
+    root_branches: *const DerivedBranchEntry,
+    nroot_branches: c_int,
+    generation: u64,
+    below: u32,
+    allow_lz4: bool,
+    blocks_out: &mut *mut u32,
+    nblocks_out: &mut c_int,
+    reused_out: &mut u64,
+    root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, led, epochs, ext_ok, rb_vec) =
@@ -580,51 +534,27 @@ pub(crate) unsafe fn sift_rs_derived_dir_touched_pages(
     *out_touched = touched;
     Ok(())
 }
-pub(crate) struct SiftRsDerivedV2V3DirWriteArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(crate) host: &'a0 SiftDerivedIoHostC,
-    pub(crate) ledger: &'a1 SiftDerivedLedger,
-    pub(crate) previous: *const SiftDerivedLedger,
-    pub(crate) cur_ctx: *mut c_void,
-    pub(crate) cur_get: SiftRecGetTryFn,
-    pub(crate) stream_ctx: *mut c_void,
-    pub(crate) stream_next: Option<SiftRecNextTryFn>,
-    pub(crate) prev_ctx: *mut c_void,
-    pub(crate) prev_get: Option<SiftRecGetTryFn>,
-    pub(crate) v3: bool,
-    pub(crate) legacy_21: bool,
-    pub(crate) validate_only: bool,
-    pub(crate) root_branches: *const DerivedBranchEntry,
-    pub(crate) nroot_branches: c_int,
-    pub(crate) generation: u64,
-    pub(crate) below: u32,
-    pub(crate) blocks_out: &'a2 mut *mut u32,
-    pub(crate) nblocks_out: &'a3 mut c_int,
-    pub(crate) reused_out: &'a4 mut u64,
-    pub(crate) root_out: &'a5 mut u32,
-}
 pub(crate) unsafe fn sift_rs_derived_v2_v3_dir_write(
-    SiftRsDerivedV2V3DirWriteArgs {
-        host,
-        ledger,
-        previous,
-        cur_ctx,
-        cur_get,
-        stream_ctx,
-        stream_next,
-        prev_ctx,
-        prev_get,
-        v3,
-        legacy_21,
-        validate_only,
-        root_branches,
-        nroot_branches,
-        generation,
-        below,
-        blocks_out,
-        nblocks_out,
-        reused_out,
-        root_out,
-    }: SiftRsDerivedV2V3DirWriteArgs<'_, '_, '_, '_, '_, '_>,
+    host: &SiftDerivedIoHostC,
+    ledger: &SiftDerivedLedger,
+    previous: *const SiftDerivedLedger,
+    cur_ctx: *mut c_void,
+    cur_get: SiftRecGetTryFn,
+    stream_ctx: *mut c_void,
+    stream_next: Option<SiftRecNextTryFn>,
+    prev_ctx: *mut c_void,
+    prev_get: Option<SiftRecGetTryFn>,
+    v3: bool,
+    legacy_21: bool,
+    validate_only: bool,
+    root_branches: *const DerivedBranchEntry,
+    nroot_branches: c_int,
+    generation: u64,
+    below: u32,
+    blocks_out: &mut *mut u32,
+    nblocks_out: &mut c_int,
+    reused_out: &mut u64,
+    root_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, led, epochs, ext_ok, rb_vec) =

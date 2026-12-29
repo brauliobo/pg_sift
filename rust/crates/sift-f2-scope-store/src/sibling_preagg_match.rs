@@ -203,30 +203,17 @@ pub fn match_sibling_preagg_cube(
     })
 }
 
-#[derive(Debug)]
-pub struct CmpSiblingCandArgs {
-    pub a_gran: u8,
-    pub a_bytes: u64,
-    pub a_nblocks: u32,
-    pub a_ndims: u32,
-    pub b_gran: u8,
-    pub b_bytes: u64,
-    pub b_nblocks: u32,
-    pub b_ndims: u32,
-}
 /// Candidate ranking comparator mirroring `cmp_cand` in `sibling_preagg.c`.
 #[inline]
 pub fn cmp_sibling_cand(
-    CmpSiblingCandArgs {
-        a_gran,
-        a_bytes,
-        a_nblocks,
-        a_ndims,
-        b_gran,
-        b_bytes,
-        b_nblocks,
-        b_ndims,
-    }: CmpSiblingCandArgs,
+    a_gran: u8,
+    a_bytes: u64,
+    a_nblocks: u32,
+    a_ndims: u32,
+    b_gran: u8,
+    b_bytes: u64,
+    b_nblocks: u32,
+    b_ndims: u32,
 ) -> Ordering {
     if a_gran != b_gran {
         return if a_gran == PREAGG_PART {

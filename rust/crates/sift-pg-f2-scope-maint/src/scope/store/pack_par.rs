@@ -16,7 +16,6 @@ use sift_f2_scope_store::chunk_wire::{SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_SUB_PLA
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 pub(crate) const SIFT_SCOPE_PACK_WINDOW_MAX: usize = 64 << 20;
 pub(crate) use super::pg_leaf::{
     sift_f2b_hook_log_pub_live, sift_pg_pack_budget as sift_f2b_hook_pack_budget,
@@ -133,12 +132,7 @@ impl PackQueue {
                 unsafe { loop_cb::<F>(0, arg) };
             } else {
                 unsafe {
-                    host_result!(sift_f2b_hook_par_pool_run(
-                        nthreads,
-                        loop_cb::<F>,
-                        stop_cb::<F>,
-                        arg
-                    ))?;
+                    sift_f2b_hook_par_pool_run(nthreads, loop_cb::<F>, stop_cb::<F>, arg)?;
                 }
             }
             crate::pg::check_interrupts()?;
@@ -267,29 +261,16 @@ pub(crate) fn run_pack_window(w: &PackWindow, nthreads: i32) -> Result<(), SiftE
             .run(w.nsub, nthreads, |thread, i| pack_one(w, thread, i))
     }
 }
-pub(crate) struct EmitSubArgs {
-    pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
-    pub(crate) base_off: u64,
-    pub(crate) old_ctree: *mut CScopeChunkReader,
-    pub(crate) old_off: u64,
-    pub(crate) src: *const u8,
-    pub(crate) fallback_buf: *mut u8,
-    pub(crate) take: u32,
-    pub(crate) flags: u32,
-    pub(crate) crc: u32,
-}
 pub(crate) fn emit_sub(
-    EmitSubArgs {
-        out,
-        base_off,
-        old_ctree,
-        old_off,
-        src,
-        fallback_buf,
-        take,
-        flags,
-        crc,
-    }: EmitSubArgs,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    base_off: u64,
+    old_ctree: *mut CScopeChunkReader,
+    old_off: u64,
+    src: *const u8,
+    fallback_buf: *mut u8,
+    take: u32,
+    flags: u32,
+    crc: u32,
 ) -> Result<CScopeSubChunk, SiftError> {
     let (mut sub_abs_off, mut has_mark, mut has_mark_reused, mut _rr) = (0u64, false, false, false);
     unsafe {
@@ -338,31 +319,17 @@ pub(crate) fn emit_sub(
         crc,
     })
 }
-pub(crate) struct PackSubsCoreArgs<'a0> {
-    pub(crate) raw_obj: *const CSiftScopeSection,
-    pub(crate) start: u64,
-    pub(crate) raw_len: u64,
-    pub(crate) spans: *const CScopePlaneSpan,
-    pub(crate) nspans: u32,
-    pub(crate) level: i32,
-    pub(crate) vec_out: Option<&'a0 mut Vec<u8>>,
-    pub(crate) wr_out: *mut crate::cube::abi::SiftScopeWriteC,
-    pub(crate) raw_crc_out: *mut u32,
-    pub(crate) patch: *mut CScopeSubIndexPatch,
-}
 pub(crate) fn pack_subs_core(
-    PackSubsCoreArgs {
-        raw_obj,
-        start,
-        raw_len,
-        spans,
-        nspans,
-        level,
-        mut vec_out,
-        wr_out,
-        raw_crc_out,
-        patch,
-    }: PackSubsCoreArgs<'_>,
+    raw_obj: *const CSiftScopeSection,
+    start: u64,
+    raw_len: u64,
+    spans: *const CScopePlaneSpan,
+    nspans: u32,
+    level: i32,
+    mut vec_out: Option<&mut Vec<u8>>,
+    wr_out: *mut crate::cube::abi::SiftScopeWriteC,
+    raw_crc_out: *mut u32,
+    patch: *mut CScopeSubIndexPatch,
 ) -> Result<u64, SiftError> {
     unsafe {
         let chunk_b = SIFT_SCOPE_CHUNK_BYTES as u64;
@@ -533,44 +500,30 @@ pub(crate) fn pack_subs_core(
         Ok(si_len)
     }
 }
-pub(crate) struct SiftRsF2bPackSubsToArgs<'a0, 'a1> {
-    pub(crate) raw_obj: *const CSiftScopeSection,
-    pub(crate) start: u64,
-    pub(crate) raw_len: u64,
-    pub(crate) spans: *const CScopePlaneSpan,
-    pub(crate) nspans: u32,
-    pub(crate) level: i32,
-    pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
-    pub(crate) raw_crc_out: *mut u32,
-    pub(crate) patch: &'a0 mut CScopeSubIndexPatch,
-    pub(crate) plen_out: &'a1 mut u64,
-}
 pub(crate) fn sift_rs_f2b_pack_subs_to(
-    SiftRsF2bPackSubsToArgs {
+    raw_obj: *const CSiftScopeSection,
+    start: u64,
+    raw_len: u64,
+    spans: *const CScopePlaneSpan,
+    nspans: u32,
+    level: i32,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    raw_crc_out: *mut u32,
+    patch: &mut CScopeSubIndexPatch,
+    plen_out: &mut u64,
+) -> Result<(), sift_host::SiftError> {
+    let plen = pack_subs_core(
         raw_obj,
         start,
         raw_len,
         spans,
         nspans,
         level,
+        None,
         out,
         raw_crc_out,
         patch,
-        plen_out,
-    }: SiftRsF2bPackSubsToArgs<'_, '_>,
-) -> Result<(), sift_host::SiftError> {
-    let plen = pack_subs_core(PackSubsCoreArgs {
-        raw_obj,
-        start,
-        raw_len,
-        spans,
-        nspans,
-        level,
-        vec_out: None,
-        wr_out: out,
-        raw_crc_out,
-        patch,
-    })?;
+    )?;
     *plen_out = plen;
     Ok(())
 }

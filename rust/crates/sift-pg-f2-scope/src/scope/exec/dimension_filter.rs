@@ -8,43 +8,29 @@ use sift_f2_agg::scope::merge_lookup::{
     eval_dim_filter_cell, fmix64, scope_col_decode,
 };
 use sift_f2_cube::shape::SIFT_SCOPE_DIMS_CAP;
-struct MatchDimCellCheckInexArgs<'a0, 'a1, 'a2> {
+fn match_dim_cell_check_inex(
     sp: *const sift_abi::handles::SiftAggSpec,
     sc: *mut HostScope,
     dx: *const c_void,
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     keys: *const i64,
-    dim_slot: &'a0 [i32; SIFT_SCOPE_DIMS_CAP],
-    inexact: &'a1 mut bool,
-    err: &'a2 mut SiftErrBuf,
-}
-fn match_dim_cell_check_inex(
-    MatchDimCellCheckInexArgs {
+    dim_slot: &[i32; SIFT_SCOPE_DIMS_CAP],
+    inexact: &mut bool,
+    err: &mut SiftErrBuf,
+) -> Result<Option<bool>, SiftStatus> {
+    let mut inex = false;
+    let matched = crate::f2::scope::exec::map_dim::match_and_resolve_dim_cell(
         sp,
         sc,
         dx,
         ext,
         keys,
         dim_slot,
-        inexact,
+        false,
+        &mut [],
+        &mut [],
+        &mut inex,
         err,
-    }: MatchDimCellCheckInexArgs<'_, '_, '_>,
-) -> Result<Option<bool>, SiftStatus> {
-    let mut inex = false;
-    let matched = crate::f2::scope::exec::map_dim::match_and_resolve_dim_cell(
-        crate::f2::scope::exec::map_dim::MatchAndResolveDimCellArgs {
-            sp,
-            sc,
-            dx,
-            ext,
-            keys,
-            dim_slot,
-            resolve_out: false,
-            rvals: &mut [],
-            rnulls: &mut [],
-            inexact: &mut inex,
-            err,
-        },
     )?;
     if inex {
         *inexact = true;
@@ -172,30 +158,16 @@ pub unsafe fn sift_f2_scope_ext_cell_matches(
         true
     }
 }
-#[derive(Debug)]
-pub struct SiftF2ScopeExtFilterMatchesArgs<'a0> {
-    pub sp: *const sift_abi::handles::SiftAggSpec,
-    pub sc: *const HostScope,
-    pub dx: *const c_void,
-    pub ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    pub j: i32,
-    pub fc: i32,
-    pub keys: *const i64,
-    pub dim_slot: *const i32,
-    pub inexact: &'a0 mut bool,
-}
 pub unsafe fn sift_f2_scope_ext_filter_matches(
-    SiftF2ScopeExtFilterMatchesArgs {
-        sp,
-        sc,
-        dx,
-        ext,
-        j,
-        fc,
-        keys,
-        dim_slot,
-        inexact,
-    }: SiftF2ScopeExtFilterMatchesArgs<'_>,
+    sp: *const sift_abi::handles::SiftAggSpec,
+    sc: *const HostScope,
+    dx: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
+    j: i32,
+    fc: i32,
+    keys: *const i64,
+    dim_slot: *const i32,
+    inexact: &mut bool,
 ) -> bool {
     unsafe {
         let mut info = ScopeSpecInfo::default();
@@ -226,33 +198,17 @@ pub unsafe fn sift_f2_scope_ext_filter_matches(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsScopeResolveDimOutArgs<'a0, 'a1> {
-    pub sp: *const sift_abi::handles::SiftAggSpec,
-    pub sc: *const HostScope,
-    pub ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    pub keys: *const i64,
-    pub dim_slot: *const i32,
-    pub rvals: *mut Datum,
-    pub rnulls: *mut bool,
-    pub inexact: &'a0 mut bool,
-    pub ok_out: &'a1 mut bool,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_scope_resolve_dim_out(
-    SiftRsScopeResolveDimOutArgs {
-        sp,
-        sc,
-        ext,
-        keys,
-        dim_slot,
-        rvals,
-        rnulls,
-        inexact,
-        ok_out,
-        err,
-    }: SiftRsScopeResolveDimOutArgs<'_, '_>,
-) -> SiftStatus {
+    sp: *const sift_abi::handles::SiftAggSpec,
+    sc: *const HostScope,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
+    keys: *const i64,
+    dim_slot: *const i32,
+    rvals: *mut Datum,
+    rnulls: *mut bool,
+    inexact: &mut bool,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp.cast(), sc, &mut info);
@@ -264,36 +220,27 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
             let mut val: Datum = 0;
             let mut isnull = false;
             if gm.join == -2 {
-                crate::try_status!(pg_scope_eval_derived_dim(PgScopeEvalDerivedDimArgs {
+                pg_scope_eval_derived_dim(
                     sc,
-                    ext: &*ext,
-                    slot: s,
+                    &*ext,
+                    s,
                     keys,
                     dim_slot,
-                    val_out: &mut val,
-                    null_out: &mut isnull,
+                    &mut val,
+                    &mut isnull,
                     inexact,
-                    err
-                }));
+                )?;
                 if *inexact {
                     *ok_out = false;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
             } else if gm.join < 0 {
                 if gm.is_dict && dv == SIFT_SCOPE_DIM_DICT_UNSEEN {
                     *inexact = true;
                     *ok_out = false;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
-                crate::try_status!(pg_scope_dim_group_datum(
-                    sp.cast(),
-                    sc,
-                    s,
-                    dv,
-                    &mut val,
-                    &mut isnull,
-                    err
-                ));
+                pg_scope_dim_group_datum(sp.cast(), sc, s, dv, &mut val, &mut isnull)?;
             } else {
                 let attr_idx = gm.attr - 2;
                 let found = dv != SIFT_SCOPE_DIM_NULL
@@ -308,7 +255,7 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
                 if !found {
                     if !gm.left_join {
                         *ok_out = false;
-                        return SiftStatus::Ok;
+                        return Ok(());
                     }
                     val = gm.null_val;
                     isnull = gm.null_isnull;
@@ -318,19 +265,8 @@ pub unsafe fn sift_rs_scope_resolve_dim_out(
             *rnulls.add(s as usize) = isnull;
         }
         *ok_out = true;
-        SiftStatus::Ok
+        Ok(())
     }
-}
-pub(crate) struct ExtAccumulateAggsArgs<'a0, 'a1, 'a2> {
-    pub(crate) keys: *const i64,
-    pub(crate) dim_slot: *const i32,
-    pub(crate) cnt: u64,
-    pub(crate) gm: *const SiftScopeGroupMC,
-    pub(crate) ge: *const SiftScopeGroupExtC,
-    pub(crate) gb: *const SiftScopeGroupBinsC,
-    pub(crate) aggs_out: &'a0 mut [ScopeAggAccC],
-    pub(crate) has_rows: &'a1 mut bool,
-    pub(crate) inexact: &'a2 mut bool,
 }
 pub(crate) fn ext_accumulate_aggs(
     sp: *const sift_abi::handles::SiftAggSpec,
@@ -339,33 +275,23 @@ pub(crate) fn ext_accumulate_aggs(
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     aggs_desc: &[ScopeAggDesc],
     shape: SiftScopeShapeC,
-    ExtAccumulateAggsArgs {
-        keys,
-        dim_slot,
-        cnt,
-        gm,
-        ge,
-        gb,
-        aggs_out,
-        has_rows,
-        inexact,
-    }: ExtAccumulateAggsArgs<'_, '_, '_>,
+    keys: *const i64,
+    dim_slot: *const i32,
+    cnt: u64,
+    gm: *const SiftScopeGroupMC,
+    ge: *const SiftScopeGroupExtC,
+    gb: *const SiftScopeGroupBinsC,
+    aggs_out: &mut [ScopeAggAccC],
+    has_rows: &mut bool,
+    inexact: &mut bool,
 ) {
     *has_rows = true;
     for (j, a) in aggs_desc.iter().enumerate() {
         if a.fclause != 0 {
             let matched = unsafe {
-                sift_f2_scope_ext_filter_matches(SiftF2ScopeExtFilterMatchesArgs {
-                    sp,
-                    sc,
-                    dx,
-                    ext,
-                    j: j as i32,
-                    fc: a.fclause,
-                    keys,
-                    dim_slot,
-                    inexact,
-                })
+                sift_f2_scope_ext_filter_matches(
+                    sp, sc, dx, ext, j as i32, a.fclause, keys, dim_slot, inexact,
+                )
             };
             if *inexact {
                 return;
@@ -376,17 +302,7 @@ pub(crate) fn ext_accumulate_aggs(
         }
         let (m_nn, m_sum, m_sum_f, is_float, ext_mm, bin_cnt) =
             crate::f2::scope::exec::map_dim::extract_dim_group_meas(
-                crate::f2::scope::exec::map_dim::ExtractDimGroupMeasArgs {
-                    shape,
-                    gm,
-                    ge,
-                    gb,
-                    use_att: a.attno,
-                    cnt,
-                    kind: a.kind,
-                    fclause: a.fclause,
-                    incl_nulls_for_bins: true,
-                },
+                shape, gm, ge, gb, a.attno, cnt, a.kind, a.fclause, true,
             );
         let mut st: ScopeAggAccState = aggs_out[j].to_state();
         let agg = ScopeAggregate {
@@ -443,27 +359,15 @@ fn find_or_insert_i64(
     ht[h as usize] = (idx + 1) as u32;
     idx
 }
-struct FindOrInsertExtArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
+fn find_or_insert_ext(
     ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
     ngroup_key_dims: usize,
-    buckets: &'a0 mut Vec<ExtBucket>,
-    ht: &'a1 mut [u32],
-    vals: &'a2 [Datum],
-    nulls: &'a3 [bool],
+    buckets: &mut Vec<ExtBucket>,
+    ht: &mut [u32],
+    vals: &[Datum],
+    nulls: &[bool],
     naggs: usize,
-    err: &'a4 mut SiftErrBuf,
-}
-fn find_or_insert_ext(
-    FindOrInsertExtArgs {
-        ext,
-        ngroup_key_dims,
-        buckets,
-        ht,
-        vals,
-        nulls,
-        naggs,
-        err,
-    }: FindOrInsertExtArgs<'_, '_, '_, '_, '_>,
+    err: &mut SiftErrBuf,
 ) -> Result<usize, SiftStatus> {
     let hash = crate::f2::scope::exec::map_dim::hash_group_datums(
         ext,
@@ -502,56 +406,28 @@ fn find_or_insert_ext(
     ht[h as usize] = (idx + 1) as u32;
     Ok(idx)
 }
-#[derive(Debug)]
-pub struct SiftRsScopeDimEmitCommonArgs<'a0, 'a1> {
-    pub sp: *const sift_abi::handles::SiftAggSpec,
-    pub sc: *mut HostScope,
-    pub dx: *const c_void,
-    pub ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    pub cube: *const SiftScopeCubeAccC,
-    pub key: Datum,
-    pub bucket: i32,
-    pub grain: u32,
-    pub emit_fn: *const c_void,
-    pub arg: *mut sift_abi::PgCustomScanState,
-    pub inexact: &'a0 mut bool,
-    pub err: &'a1 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_scope_dim_emit_common(
-    SiftRsScopeDimEmitCommonArgs {
-        sp,
-        sc,
-        dx,
-        ext,
-        cube,
-        key,
-        bucket,
-        grain,
-        emit_fn,
-        arg,
-        inexact,
-        err,
-    }: SiftRsScopeDimEmitCommonArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
+    sp: *const sift_abi::handles::SiftAggSpec,
+    sc: *mut HostScope,
+    dx: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
+    cube: *const SiftScopeCubeAccC,
+    key: Datum,
+    bucket: i32,
+    grain: u32,
+    emit_fn: *const c_void,
+    arg: *mut sift_abi::PgCustomScanState,
+    inexact: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp.cast(), sc, &mut info);
         if info.map_each {
-            return crate::f2::scope::exec::map_dim::sift_rs_scope_map_dim_emit(
-                crate::f2::scope::exec::map_dim::SiftRsScopeMapDimEmitArgs {
-                    sp,
-                    sc,
-                    dx,
-                    ext,
-                    cube,
-                    key,
-                    bucket,
-                    grain,
-                    emit_fn,
-                    arg,
-                    inexact,
-                    err,
-                },
+            return crate::status_of(
+                err,
+                crate::f2::scope::exec::map_dim::sift_rs_scope_map_dim_emit(
+                    sp, sc, dx, ext, cube, key, bucket, grain, emit_fn, arg, inexact,
+                ),
             );
         }
         let c = &*cube;
@@ -564,23 +440,25 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
         if c.row_count == 0 {
             if is_scalar_no_dim {
                 let zero_aggs = vec![ScopeAggAccC::default(); naggs.max(1)];
-                return pg_scope_emit_row_ext(PgScopeEmitRowExtArgs {
-                    sp_p: sp.cast(),
-                    sc,
-                    ext_p: ext,
-                    shape: c.shape,
-                    key,
-                    bucket,
-                    grain,
-                    gkey: 0,
-                    ov: ptr::null(),
-                    on: ptr::null(),
-                    has_rows: false,
-                    aggs: zero_aggs.as_ptr(),
-                    _emit_fn: emit_fn.cast(),
-                    arg,
+                return crate::status_of(
                     err,
-                });
+                    pg_scope_emit_row_ext(
+                        sp.cast(),
+                        sc,
+                        ext,
+                        c.shape,
+                        key,
+                        bucket,
+                        grain,
+                        0,
+                        ptr::null(),
+                        ptr::null(),
+                        false,
+                        zero_aggs.as_ptr(),
+                        emit_fn.cast(),
+                        arg,
+                    ),
+                );
             }
             return SiftStatus::Ok;
         }
@@ -605,16 +483,16 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 if rv.cnt == 0 {
                     continue;
                 }
-                let matched = match match_dim_cell_check_inex(MatchDimCellCheckInexArgs {
+                let matched = match match_dim_cell_check_inex(
                     sp,
                     sc,
                     dx,
                     ext,
-                    keys: rv.keys,
-                    dim_slot: &dim_slot,
-                    inexact: &mut *inexact,
+                    rv.keys,
+                    &dim_slot,
+                    &mut *inexact,
                     err,
-                }) {
+                ) {
                     Ok(Some(v)) => v,
                     Ok(None) => return SiftStatus::Ok,
                     Err(st) => return st,
@@ -622,41 +500,49 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 if !matched {
                     continue;
                 }
-                let args = ExtAccumulateAggsArgs {
-                    keys: rv.keys,
-                    dim_slot: dim_slot.as_ptr(),
-                    cnt: rv.cnt,
-                    gm: rv.gm,
-                    ge: rv.ge,
-                    gb: rv.gb,
-                    aggs_out: &mut single_aggs,
-                    has_rows: &mut single_has_rows,
-                    inexact: &mut inex,
-                };
-                ext_accumulate_aggs(sp, sc, dx, ext, &aggs_desc, c.shape, args);
+
+                ext_accumulate_aggs(
+                    sp,
+                    sc,
+                    dx,
+                    ext,
+                    &aggs_desc,
+                    c.shape,
+                    rv.keys,
+                    dim_slot.as_ptr(),
+                    rv.cnt,
+                    rv.gm,
+                    rv.ge,
+                    rv.gb,
+                    &mut single_aggs,
+                    &mut single_has_rows,
+                    &mut inex,
+                );
                 if inex {
                     *inexact = true;
                     return SiftStatus::Ok;
                 }
             }
             if single_has_rows || is_scalar_no_dim {
-                return pg_scope_emit_row_ext(PgScopeEmitRowExtArgs {
-                    sp_p: sp.cast(),
-                    sc,
-                    ext_p: ext,
-                    shape: c.shape,
-                    key,
-                    bucket,
-                    grain,
-                    gkey: 0,
-                    ov: ptr::null(),
-                    on: ptr::null(),
-                    has_rows: single_has_rows,
-                    aggs: single_aggs.as_ptr(),
-                    _emit_fn: emit_fn.cast(),
-                    arg,
+                return crate::status_of(
                     err,
-                });
+                    pg_scope_emit_row_ext(
+                        sp.cast(),
+                        sc,
+                        ext,
+                        c.shape,
+                        key,
+                        bucket,
+                        grain,
+                        0,
+                        ptr::null(),
+                        ptr::null(),
+                        single_has_rows,
+                        single_aggs.as_ptr(),
+                        emit_fn.cast(),
+                        arg,
+                    ),
+                );
             }
             return SiftStatus::Ok;
         }
@@ -693,16 +579,16 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 }
             }
             let b_idx = if ext.is_null() {
-                match match_dim_cell_check_inex(MatchDimCellCheckInexArgs {
+                match match_dim_cell_check_inex(
                     sp,
                     sc,
                     dx,
                     ext,
-                    keys: rv.keys,
-                    dim_slot: &dim_slot,
-                    inexact: &mut *inexact,
+                    rv.keys,
+                    &dim_slot,
+                    &mut *inexact,
                     err,
-                }) {
+                ) {
                     Ok(Some(true)) => {}
                     Ok(Some(false)) => continue,
                     Ok(None) => return SiftStatus::Ok,
@@ -713,19 +599,17 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 find_or_insert_i64(&mut buckets, &mut ht, gkey, naggs)
             } else {
                 let ok = match crate::f2::scope::exec::map_dim::match_and_resolve_dim_cell(
-                    crate::f2::scope::exec::map_dim::MatchAndResolveDimCellArgs {
-                        sp,
-                        sc,
-                        dx,
-                        ext,
-                        keys: rv.keys,
-                        dim_slot: &dim_slot,
-                        resolve_out: true,
-                        rvals: &mut rvals,
-                        rnulls: &mut rnulls,
-                        inexact: &mut inex,
-                        err,
-                    },
+                    sp,
+                    sc,
+                    dx,
+                    ext,
+                    rv.keys,
+                    &dim_slot,
+                    true,
+                    &mut rvals,
+                    &mut rnulls,
+                    &mut inex,
+                    err,
                 ) {
                     Ok(v) => v,
                     Err(st) => return st,
@@ -737,16 +621,16 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 if !ok {
                     continue;
                 }
-                match find_or_insert_ext(FindOrInsertExtArgs {
+                match find_or_insert_ext(
                     ext,
-                    ngroup_key_dims: info.ngroup_key_dims as usize,
-                    buckets: &mut buckets,
-                    ht: &mut ht,
-                    vals: &rvals,
-                    nulls: &rnulls,
+                    info.ngroup_key_dims as usize,
+                    &mut buckets,
+                    &mut ht,
+                    &rvals,
+                    &rnulls,
                     naggs,
                     err,
-                }) {
+                ) {
                     Ok(idx) => idx,
                     Err(st) => return st,
                 }
@@ -759,17 +643,15 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
                 ext,
                 &aggs_desc,
                 c.shape,
-                ExtAccumulateAggsArgs {
-                    keys: rv.keys,
-                    dim_slot: dim_slot.as_ptr(),
-                    cnt: rv.cnt,
-                    gm: rv.gm,
-                    ge: rv.ge,
-                    gb: rv.gb,
-                    aggs_out: &mut b.aggs,
-                    has_rows: &mut b.has_rows,
-                    inexact: &mut inex,
-                },
+                rv.keys,
+                dim_slot.as_ptr(),
+                rv.cnt,
+                rv.gm,
+                rv.ge,
+                rv.gb,
+                &mut b.aggs,
+                &mut b.has_rows,
+                &mut inex,
             );
             if inex {
                 *inexact = true;
@@ -790,23 +672,25 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             } else {
                 b.out_nulls.as_ptr()
             };
-            crate::try_status!(pg_scope_emit_row_ext(PgScopeEmitRowExtArgs {
-                sp_p: sp.cast(),
-                sc,
-                ext_p: ext,
-                shape: c.shape,
-                key,
-                bucket,
-                grain,
-                gkey: b.gkey,
-                ov: ov_ptr,
-                on: on_ptr,
-                has_rows: b.has_rows,
-                aggs: b.aggs.as_ptr(),
-                _emit_fn: emit_fn.cast(),
-                arg,
-                err
-            }));
+            crate::try_status!(crate::status_of(
+                err,
+                pg_scope_emit_row_ext(
+                    sp.cast(),
+                    sc,
+                    ext,
+                    c.shape,
+                    key,
+                    bucket,
+                    grain,
+                    b.gkey,
+                    ov_ptr,
+                    on_ptr,
+                    b.has_rows,
+                    b.aggs.as_ptr(),
+                    emit_fn.cast(),
+                    arg
+                )
+            ));
         }
         let _ = (
             SCOPE_COL_KEY,
@@ -820,5 +704,5 @@ pub unsafe fn sift_rs_scope_dim_emit_common(
             SAGG_COUNT_DISTINCT,
         );
         SiftStatus::Ok
-    }
+    })
 }

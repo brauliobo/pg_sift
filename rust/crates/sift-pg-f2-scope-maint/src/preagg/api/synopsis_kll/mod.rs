@@ -18,16 +18,15 @@ use super::super::derived_ledger_api::{
     sift_derived_granule_record, sift_derived_record,
 };
 use super::super::meta::{
-    SiftPreaggFamilyMeta, SiftPreaggFamilyMetaSerializeArgs, sift_preagg_family_meta_accum,
-    sift_preagg_family_meta_decode, sift_preagg_family_meta_scale,
-    sift_preagg_family_meta_serialize,
+    SiftPreaggFamilyMeta, sift_preagg_family_meta_accum, sift_preagg_family_meta_decode,
+    sift_preagg_family_meta_scale, sift_preagg_family_meta_serialize,
 };
 use super::super::overlay::{
     sift_preagg_quantile_global_covers, sift_preagg_quantile_granules, sift_preagg_quantile_record,
     sift_preagg_quantile_sketch_column,
 };
 use super::super::soa_read::{sift_preagg_soa_gran_inspect, sift_preagg_soa_gran_lead_keys};
-use super::super::spec::{SiftRsPreaggSynopsisMayCarryArgs, sift_rs_preagg_synopsis_may_carry};
+use super::super::spec::sift_rs_preagg_synopsis_may_carry;
 use super::CPreaggSoaSample;
 use super::engine_v2::{
     sift_preagg_dist_span_read, sift_preagg_gran_read, sift_preagg_part_open,
@@ -215,29 +214,16 @@ pub unsafe extern "C" fn sift_preagg_sample_soa_cube(
         out
     }
 }
-struct CollectSampleRecordsArgs<'a0, 'a1, 'a2> {
+unsafe fn collect_sample_records(
     index: *mut sift_abi::HostRel,
     ledger: *const SiftDerivedLedger,
     root_blk: u32,
     root_gen: u64,
     dir_flags: u64,
     samples: *mut SiftDerivedRecord,
-    nsamples_out: &'a0 mut c_int,
-    total_parts_out: &'a1 mut u32,
-    is_global_out: &'a2 mut bool,
-}
-unsafe fn collect_sample_records(
-    CollectSampleRecordsArgs {
-        index,
-        ledger,
-        root_blk,
-        root_gen,
-        dir_flags,
-        samples,
-        nsamples_out,
-        total_parts_out,
-        is_global_out,
-    }: CollectSampleRecordsArgs<'_, '_, '_>,
+    nsamples_out: &mut c_int,
+    total_parts_out: &mut u32,
+    is_global_out: &mut bool,
 ) -> bool {
     unsafe {
         let lr = &*ledger;
@@ -384,17 +370,17 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                 }
             }
             pg_global::result(|| {
-                sift_rs_preagg_synopsis_may_carry(SiftRsPreaggSynopsisMayCarryArgs {
-                    ledger_n: lr.n,
+                sift_rs_preagg_synopsis_may_carry(
+                    lr.n,
                     has_cur,
-                    cur_base_relnum: cur.hdr.link_hdr.base_relnumber,
-                    led_base_relnum: lr.header.base_relnumber,
-                    cur_spec_hash: cur.hdr.link_hdr.spec_hash,
-                    led_spec_hash: lr.header.spec_hash,
-                    prev_bytes: cur.hdr.link_hdr.total_derived_bytes,
-                    cur_bytes: lr.header.total_derived_bytes,
-                    out_ok: &mut may_carry,
-                })
+                    cur.hdr.link_hdr.base_relnumber,
+                    lr.header.base_relnumber,
+                    cur.hdr.link_hdr.spec_hash,
+                    lr.header.spec_hash,
+                    cur.hdr.link_hdr.total_derived_bytes,
+                    lr.header.total_derived_bytes,
+                    &mut may_carry,
+                )
             });
             if may_carry {
                 *out = cur;
@@ -410,17 +396,17 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
         let mut nsamples = 0;
         let mut total_parts = 0u32;
         let mut is_global = false;
-        if collect_sample_records(CollectSampleRecordsArgs {
+        if collect_sample_records(
             index,
             ledger,
             root_blk,
             root_gen,
             dir_flags,
-            samples: samples.as_mut_ptr(),
-            nsamples_out: &mut nsamples,
-            total_parts_out: &mut total_parts,
-            is_global_out: &mut is_global,
-        }) {
+            samples.as_mut_ptr(),
+            &mut nsamples,
+            &mut total_parts,
+            &mut is_global,
+        ) {
             let part_id = sift_derived_part_id(index);
             let mut fm = MaybeUninit::<SiftPreaggFamilyMeta>::zeroed().assume_init();
             let mut fm_sampled = 0u32;
@@ -463,18 +449,17 @@ pub(crate) unsafe fn sift_preagg_cost_synopsis_build(
                     );
                     if !pag_raw.is_null() {
                         let mut fm_len = 0u64;
-                        let fm_raw =
-                            sift_preagg_family_meta_serialize(SiftPreaggFamilyMetaSerializeArgs {
-                                pag_sec: pag_raw,
-                                pag_len,
-                                grain: SIFT_PREAGG_GLOBAL as u8,
-                                dict_domains: 0,
-                                predicate_hash: 0,
-                                ncond_preds: 0,
-                                cube_elems: ptr::null(),
-                                member_rows: 0,
-                                len_out: &mut fm_len,
-                            });
+                        let fm_raw = sift_preagg_family_meta_serialize(
+                            pag_raw,
+                            pag_len,
+                            SIFT_PREAGG_GLOBAL as u8,
+                            0,
+                            0,
+                            0,
+                            ptr::null(),
+                            0,
+                            &mut fm_len,
+                        );
                         got_pm = !fm_raw.is_null()
                             && sift_preagg_family_meta_decode(fm_raw, fm_len, &mut pm);
                     }

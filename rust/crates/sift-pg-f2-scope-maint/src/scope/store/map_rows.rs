@@ -5,7 +5,6 @@ use super::map_cells::{
     sift_f2s_map_local_codes,
 };
 use super::maps_rt::{
-    SiftF2bHookMapDecodeGroupPrepArgs, SiftF2bHookMapParentPhysArgs, SiftF2bHookMapRowsMetaArgs,
     sift_f2b_hook_map_decode_group_prep, sift_f2b_hook_map_decode_val_col,
     sift_f2b_hook_map_parent_phys, sift_f2b_hook_map_rows_meta,
     sift_f2b_hook_map_slab_check_complete, sift_f2b_hook_map_slab_check_exact,
@@ -18,7 +17,6 @@ use core::ffi::{CStr, c_char, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::col::SIFT_COLTAG_JNULL;
-use sift_pg_base::host_result;
 pub(crate) unsafe fn sift_scope_dict_code(
     n: u32,
     off: *const u32,
@@ -66,19 +64,21 @@ fn read_parent_phys(
         has_phys: false,
     };
     super::call_eb(|eb| unsafe {
-        sift_f2b_hook_map_parent_phys(SiftF2bHookMapParentPhysArgs {
-            p_ptr: p,
-            s_ptr: s,
-            m_ptr: m,
-            v_ptr: v.cast(),
-            par_out: &mut r.parent,
-            g_out: &mut r.granule,
-            k_out: &mut r.key,
-            val_out: &mut r.val,
-            pd_out: &mut r.is_pd,
-            hp_out: &mut r.has_phys,
-            err: eb,
-        })
+        crate::status_of(
+            eb,
+            sift_f2b_hook_map_parent_phys(
+                p,
+                s,
+                m,
+                v.cast(),
+                &mut r.parent,
+                &mut r.granule,
+                &mut r.key,
+                &mut r.val,
+                &mut r.is_pd,
+                &mut r.has_phys,
+            ),
+        )
     })?;
     Ok(r)
 }
@@ -91,18 +91,18 @@ fn read_map_rows_meta(
     let (mut fm, mut pm) = (CSiftMeasMask::ZERO, CSiftMeasMask::ZERO);
     let (mut rn, mut tu) = (0u32, 1i64);
     unsafe {
-        sift_f2b_hook_map_rows_meta(SiftF2bHookMapRowsMetaArgs {
-            p: &*p,
-            r_ptr: r.cast(),
-            nm: &mut nmaps,
-            ent: &mut entries,
-            fm: &mut fm,
-            rn: &mut rn,
-            bm: &mut bm,
-            pm: &mut pm,
-            tl: &mut tl,
-            tu: &mut tu,
-        });
+        sift_f2b_hook_map_rows_meta(
+            &*p,
+            r.cast(),
+            &mut nmaps,
+            &mut entries,
+            &mut fm,
+            &mut rn,
+            &mut bm,
+            &mut pm,
+            &mut tl,
+            &mut tu,
+        );
     }
     (nmaps, entries, fm, rn)
 }
@@ -199,23 +199,25 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                 gcx_gen: 0,
             };
             let part_dispatch = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                sift_f2b_hook_map_decode_group_prep(SiftF2bHookMapDecodeGroupPrepArgs {
-                    _p_ptr: p,
-                    s_ptr: s.cast(),
-                    v_ptr: v.cast(),
-                    parent,
-                    key,
-                    eoff_o: &mut eoff,
-                    ne_o: &mut ne,
-                    hc: &mut has_codes,
-                    ipd: &mut is_part_dict,
-                    code_o: &mut code_arr,
-                    kn_o: &mut key_null,
-                    keys_o: &mut keys_arr,
-                    gd: &mut gdict,
-                    pd: output,
-                    err: eb,
-                })
+                crate::status_of(
+                    eb,
+                    sift_f2b_hook_map_decode_group_prep(
+                        p,
+                        s.cast(),
+                        v.cast(),
+                        parent,
+                        key,
+                        &mut eoff,
+                        &mut ne,
+                        &mut has_codes,
+                        &mut is_part_dict,
+                        &mut code_arr,
+                        &mut key_null,
+                        &mut keys_arr,
+                        &mut gdict,
+                        output,
+                    ),
+                )
             })?;
             if ne == 0 {
                 continue;
@@ -237,13 +239,13 @@ pub(crate) unsafe fn sift_rs_f2b_maps_decode(
                 let val_col = proj[slot].val;
                 let values = host_palloc((ne as usize) * size_of::<i64>(), false)? as *mut i64;
                 let nulls = host_palloc((ne as usize) * size_of::<bool>(), false)? as *mut bool;
-                host_result!(sift_f2b_hook_map_decode_val_col(
+                sift_f2b_hook_map_decode_val_col(
                     v,
                     val_col,
                     float_meas.test(slot as u32),
                     values,
-                    nulls
-                ))?;
+                    nulls,
+                )?;
                 for j in rem.iter() {
                     let ju = j as usize;
                     if proj[ju].val == val_col {

@@ -93,64 +93,50 @@ pub(crate) unsafe fn pg_alloc_pair_copy<A: Copy, B: Copy>(
     a_out: *mut *mut A,
     b_out: *mut *mut B,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let pa = match unsafe { pg_alloc_copy(a, err) } {
-        Ok(p) => p,
-        Err(st) => return st,
-    };
-    let pb = match unsafe { pg_alloc_copy(b, err) } {
-        Ok(p) => p,
-        Err(st) => {
-            unsafe { crate::c::sift_host_free(pa) };
-            return st;
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let pa = match unsafe { pg_alloc_copy(a, err) } {
+            Ok(p) => p,
+            Err(st) => return st,
+        };
+        let pb = match unsafe { pg_alloc_copy(b, err) } {
+            Ok(p) => p,
+            Err(st) => {
+                unsafe { crate::c::sift_host_free(pa) };
+                return st;
+            }
+        };
+        unsafe {
+            *a_out = pa;
+            *b_out = pb;
+            *n_out = a.len() as u32;
         }
-    };
-    unsafe {
-        *a_out = pa;
-        *b_out = pb;
-        *n_out = a.len() as u32;
-    }
-    SiftStatus::Ok
+        SiftStatus::Ok
+    })
 }
 #[inline]
 pub(crate) unsafe fn pg_cd_iter_init(
     it: &mut [u64; 9],
     gm: *const c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         host_try_copy(err, || {
             crate::host::sift_col_delta_patches_all(it.as_mut_ptr().cast(), gm.cast());
         })
-    }
-}
-pub(crate) struct PgOpenKeymapRelArgs {
-    pub(crate) sub: u64,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) ix: *mut sift_abi::HostRel,
-    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
-    pub(crate) second_att: bool,
-    pub(crate) write: bool,
-    pub(crate) out: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(crate) oid_out: *mut u32,
-    pub(crate) err: *mut SiftErrBuf,
+    })
 }
 #[inline]
 pub(crate) unsafe fn pg_open_keymap_rel(
-    PgOpenKeymapRelArgs {
-        sub,
-        heap,
-        ix,
-        spec,
-        second_att,
-        write,
-        out,
-        oid_out,
-        err,
-    }: PgOpenKeymapRelArgs,
-) -> SiftStatus {
-    unsafe {
+    sub: u64,
+    heap: *mut HostRel,
+    ix: *mut sift_abi::HostRel,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    second_att: bool,
+    write: bool,
+    out: *mut *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    oid_out: *mut u32,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         *out = ptr::null_mut();
         let mut a_i1: i64 = 0;
         let mut a_i2: i64 = 0;
@@ -197,7 +183,7 @@ pub(crate) unsafe fn pg_open_keymap_rel(
         }
         crate::scope::store::pg::phase_stats::sift_pg_w4_table_close_nolock(rel.cast());
         st2
-    }
+    })
 }
 #[inline]
 pub(crate) unsafe fn pg_copy_val<T>(val: &T, dst: *mut u8) {
@@ -214,9 +200,8 @@ pub(crate) unsafe fn pg_copy_slice_out<T: Copy>(
     src: &[T],
     ptr_out: *mut *mut T,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         if src.is_empty() {
             return SiftStatus::Ok;
         }
@@ -224,7 +209,7 @@ pub(crate) unsafe fn pg_copy_slice_out<T: Copy>(
         *ptr_out = out;
         *n_out = src.len() as u32;
         SiftStatus::Ok
-    }
+    })
 }
 #[inline]
 pub(crate) unsafe fn pg_mcxt_enter(

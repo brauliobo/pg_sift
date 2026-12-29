@@ -22,23 +22,19 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::emit::{scope_l2_base, sift_block_end};
 use crate::f2::cube::emit_stream::{
-    SiftEmitStreamState, SiftRsF2aEmitStreamShardBeginArgs, sift_emit_stream_abort,
-    sift_emit_stream_opt, sift_emit_stream_set_budget, sift_emit_stream_share_room,
-    sift_emit_stream_stitch_info, sift_rs_f2a_emit_stream_shard_begin,
+    SiftEmitStreamState, sift_emit_stream_abort, sift_emit_stream_opt, sift_emit_stream_set_budget,
+    sift_emit_stream_share_room, sift_emit_stream_stitch_info, sift_rs_f2a_emit_stream_shard_begin,
     sift_rs_f2a_emit_stream_shard_finish, sift_rs_f2a_emit_stream_stitch_l1_desc,
     sift_rs_f2a_emit_stream_stitch_root,
 };
 use crate::f2::cube::ent_month_read::{
-    SiftRsF2aEmMergeRangeBudgetArgs, sift_rs_f2a_em_merge_range_budget, sift_rs_f2a_em_out_finish,
-    sift_rs_f2a_em_out_free, sift_rs_f2a_em_out_init, sift_rs_f2a_em_split, sift_rs_f2a_em_stitch,
+    sift_rs_f2a_em_merge_range_budget, sift_rs_f2a_em_out_finish, sift_rs_f2a_em_out_free,
+    sift_rs_f2a_em_out_init, sift_rs_f2a_em_split, sift_rs_f2a_em_stitch,
 };
 use crate::f2::cube::merge::{
-    SiftRsF2aScopeMergeKeyRangeArgs, scope_root_at, sift_rs_f2a_scope_merge_key_range,
-    sift_rs_f2a_scope_merge_with,
+    scope_root_at, sift_rs_f2a_scope_merge_key_range, sift_rs_f2a_scope_merge_with,
 };
-use crate::f2::cube::opt_stream::{
-    SiftRsF2aOptRebindMonthsArgs, sift_rs_f2a_opt_rebind_cube, sift_rs_f2a_opt_rebind_months,
-};
+use crate::f2::cube::opt_stream::{sift_rs_f2a_opt_rebind_cube, sift_rs_f2a_opt_rebind_months};
 use crate::f2::cube::pairmap::spm_key_of_res;
 use crate::f2::cube::pool::sift_rs_f2a_scpool_append;
 use crate::f2::cube::topk::sift_rings_bytes;
@@ -99,20 +95,26 @@ unsafe fn shard_copy_to_write(
     mut len: u64,
     dst: *mut crate::cube::abi::SiftScopeWriteC,
     buf: &mut [u8],
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let cap = buf.len() as u64;
-    while len > 0 {
-        let take = cap.min(len);
-        crate::try_status!(unsafe { sift_host_check_interrupts(err) });
-        crate::try_status!(unsafe {
-            sift_f2a_handoff_read(hr, off, take, buf.as_mut_ptr().cast(), err)
-        });
-        crate::try_status!(unsafe { sift_f2a_scope_write(dst, buf.as_ptr().cast(), take, err) });
-        off += take;
-        len -= take;
-    }
-    SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let cap = buf.len() as u64;
+        while len > 0 {
+            let take = cap.min(len);
+            crate::try_status!(unsafe { sift_host_check_interrupts(err) });
+            crate::try_status!(unsafe {
+                crate::status_of(
+                    err,
+                    sift_f2a_handoff_read(hr, off, take, buf.as_mut_ptr().cast()),
+                )
+            });
+            crate::try_status!(unsafe {
+                crate::status_of(err, sift_f2a_scope_write(dst, buf.as_ptr().cast(), take))
+            });
+            off += take;
+            len -= take;
+        }
+        SiftStatus::Ok
+    })
 }
 unsafe fn key_weight(
     job: &SiftScopeMergeJobC,
@@ -120,17 +122,16 @@ unsafe fn key_weight(
     cursor: &mut [u32],
     rbuf: &mut [SiftScopeL2RootC],
     w_out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut key = 0i64;
-        crate::try_status!(spm_key_of_res(&*job.pm, o, &mut key, err));
+        spm_key_of_res(&*job.pm, o, &mut key)?;
         let (mut w, mut nhave) = (0u64, 0u32);
         for s in 0..(job.nsrc as usize) {
             let m = (*job.src.add(s)).meta;
             let nkeys = (*m).hdr.nkeys;
             if cursor[s] < nkeys {
-                crate::try_status!(scope_root_at(m, cursor[s], &mut rbuf[s], err));
+                scope_root_at(m, cursor[s], &mut rbuf[s])?;
                 if rbuf[s].scope_key == key {
                     w += u64::from(rbuf[s].l1_count.max(1)) + u64::from(rbuf[s].nmonths);
                     nhave += 1;
@@ -139,7 +140,7 @@ unsafe fn key_weight(
             }
         }
         *w_out = if nhave > 1 { 4 * w } else { w };
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
@@ -147,8 +148,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
     np: i32,
     plan: *mut SiftScopeParMergePlanC,
     ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pr = {
             ptr::write_bytes(plan, 0, 1);
@@ -156,7 +156,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
             &mut *plan
         };
         if np < 2 || job.is_null() {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let jr = &*job;
         if jr.pm.is_null()
@@ -164,7 +164,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
             || jr.nsrc == 0
             || (jr.nsrc as usize) > SIFT_SCOPE_PAR_MERGE_MAX_SRC
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (mut total_l0, mut total_l1) = (0u64, 0u64);
         for s in 0..(jr.nsrc as usize) {
@@ -174,7 +174,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
             total_l1 += u64::from(m.hdr.nl1_nodes);
         }
         if total_l0 >= u64::from(SIFT_SCOPE_INLINE_SCAN) {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (m0, nkeys, total_grans) = (
             &*(*jr.src).meta,
@@ -191,24 +191,23 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         let max_items = (SIFT_SCOPE_PAR_MERGE_MAX_ITEMS as u32).min(nkeys);
         let target_items = max_items.min(12 * (np as u32));
         sift_f2a_par_plan_next_order_init(plan);
-        crate::try_status!(sift_rs_f2a_em_split(
+        sift_rs_f2a_em_split(
             job.cast(),
             pr.em_cuts.as_mut_ptr(),
             (np as u32).min(jr.nsrc),
             &mut pr.em_ranges,
-            err,
-        ));
+        )?;
         if target_items < 2 || total_l1 < 64 {
             *ok_out = pr.em_ranges > 0;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut cursor = [0u32; SIFT_SCOPE_PAR_MERGE_MAX_SRC];
         let mut rbuf = [SiftScopeL2RootC::default(); SIFT_SCOPE_PAR_MERGE_MAX_SRC];
         let mut total_w = 0u64;
         for o in 0..nkeys {
-            crate::try_status!(sift_host_check_interrupts(err));
+            sift_pg_base::guard::call_host(|err| sift_host_check_interrupts(err))?;
             let mut w = 0u64;
-            crate::try_status!(key_weight(jr, o, &mut cursor, &mut rbuf, &mut w, err));
+            key_weight(jr, o, &mut cursor, &mut rbuf, &mut w)?;
             total_w += w;
         }
         cursor.fill(0);
@@ -222,9 +221,9 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
                 1
             };
             let target_w = rem_w.div_ceil(rem_slots).max(1);
-            crate::try_status!(sift_host_check_interrupts(err));
+            sift_pg_base::guard::call_host(|err| sift_host_check_interrupts(err))?;
             let mut w = 0u64;
-            crate::try_status!(key_weight(jr, o, &mut cursor, &mut rbuf, &mut w, err));
+            key_weight(jr, o, &mut cursor, &mut rbuf, &mut w)?;
             rem_w = rem_w.saturating_sub(w);
             if w > heavy_thresh {
                 if o > cur_lo
@@ -295,7 +294,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
         }
         if active_items < 2 {
             *ok_out = pr.em_ranges > 0;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         pr.nitems = nitems;
         pr.active_items = active_items;
@@ -310,7 +309,7 @@ pub unsafe fn sift_rs_f2a_scope_par_merge_plan(
             pr.order[i] = v;
         }
         *ok_out = true;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_scope_par_merge_set_handoff(
@@ -365,16 +364,18 @@ unsafe fn merge_members(
         } else {
             ptr::from_ref(&plan.em_cuts[(range + 1) as usize])
         };
-        sift_rs_f2a_em_merge_range_budget(SiftRsF2aEmMergeRangeBudgetArgs {
-            secs: secs.as_ptr(),
-            nsecs: job.nsrc,
-            lo,
-            hi,
-            out: wr,
-            pool_limit,
-            budget,
+        crate::status_of(
             err,
-        })
+            sift_rs_f2a_em_merge_range_budget(
+                secs.as_ptr(),
+                job.nsrc,
+                lo,
+                hi,
+                wr,
+                pool_limit,
+                budget,
+            ),
+        )
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
@@ -383,9 +384,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
     fs: *mut sift_abi::PgSharedFileSet,
     prefix: *const c_char,
     shm: *mut c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let (jr, pr, m0) = (&*job, &mut *plan, &*(*(*job).src).meta);
         let has_time = m0.hdr.time_leaf >= 0;
         let has_excl = (m0.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0;
@@ -395,11 +395,9 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
         sift_f2a_par_worker_budgets(job, &mut part_budget, &mut shard_lim, &mut spec_pb);
         let cur_cx = sift_host_current_mcxt();
         let mut wcx = ptr::null_mut();
-        crate::try_status!(sift_f2a_allocset_exact_create(
-            cur_cx,
-            c"scope par merge worker".as_ptr(),
-            &mut wcx,
-            err
+        crate::try_status!(crate::status_of(
+            err,
+            sift_f2a_allocset_exact_create(cur_cx, c"scope par merge worker".as_ptr(), &mut wcx)
         ));
         let mut local_budget = crate::f2::cube::new_pool_budget(part_budget, wcx);
         let pb = if !spec_pb.is_null() {
@@ -446,14 +444,16 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
             } else {
                 (ptr::null_mut(), 0)
             };
-            let mut item_st = sift_f2a_handoff_writer_init(
-                hw.as_mut_ptr().cast(),
-                slot_shm,
-                slot_cap,
-                fs,
-                name.as_ptr().cast::<c_char>(),
-                wcx,
+            let mut item_st = crate::status_of(
                 err,
+                sift_f2a_handoff_writer_init(
+                    hw.as_mut_ptr().cast(),
+                    slot_shm,
+                    slot_cap,
+                    fs,
+                    name.as_ptr().cast::<c_char>(),
+                    wcx,
+                ),
             );
             if item_st.is_ok() {
                 let mut wr = crate::f2::cube::writer_with_append(hw_cb, hw.as_mut_ptr().cast(), 0);
@@ -461,38 +461,42 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                     item_st = merge_members(jr, pr, idx - pr.nitems, &mut wr, shard_lim, pb, err);
                 } else {
                     let it = pr.items[idx as usize];
-                    item_st =
-                        sift_rs_f2a_emit_stream_shard_begin(SiftRsF2aEmitStreamShardBeginArgs {
-                            l1_out: &mut wr,
-                            wide: pr.wide,
-                            nrings: pr.nrings,
+                    item_st = crate::status_of(
+                        err,
+                        sift_rs_f2a_emit_stream_shard_begin(
+                            &mut wr,
+                            pr.wide,
+                            pr.nrings,
                             has_time,
                             has_excl,
-                            pool_limit: shard_lim,
-                            st_out: &mut st_ptr,
-                            err,
-                        });
+                            shard_lim,
+                            &mut st_ptr,
+                        ),
+                    );
                     if item_st.is_ok() {
                         sift_emit_stream_set_budget(&mut *st_ptr, pb);
                         sift_emit_stream_share_room(&mut *st_ptr, part_budget as u64);
-                        item_st =
-                            sift_rs_f2a_scope_merge_key_range(SiftRsF2aScopeMergeKeyRangeArgs {
-                                job: &*job,
-                                slice_base: pr.slice_base.as_ptr(),
-                                depth: pr.depth.as_ptr(),
-                                nrings: pr.nrings,
-                                wide: pr.wide,
-                                key_lo: it.key_lo,
-                                key_hi: it.key_hi,
-                                st: st_ptr,
-                                root_cx: wcx,
-                                err,
-                            });
+                        item_st = crate::status_of(
+                            err,
+                            sift_rs_f2a_scope_merge_key_range(
+                                &*job,
+                                pr.slice_base.as_ptr(),
+                                pr.depth.as_ptr(),
+                                pr.nrings,
+                                pr.wide,
+                                it.key_lo,
+                                it.key_hi,
+                                st_ptr,
+                                wcx,
+                            ),
+                        );
                     }
                     if item_st.is_ok() {
                         let mut ft = SiftParShardFooterC::default();
-                        item_st =
-                            sift_rs_f2a_emit_stream_shard_finish(st_ptr, &mut wr, &mut ft, err);
+                        item_st = crate::status_of(
+                            err,
+                            sift_rs_f2a_emit_stream_shard_finish(st_ptr, &mut wr, &mut ft),
+                        );
                         if item_st.is_ok() {
                             st_ptr = ptr::null_mut();
                         }
@@ -500,7 +504,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
                 }
                 if item_st.is_ok() {
                     let mut hlen = SiftHandoffLenC::default();
-                    item_st = sift_f2a_handoff_finish(hw.as_mut_ptr().cast(), &mut hlen, err);
+                    item_st = crate::status_of(
+                        err,
+                        sift_f2a_handoff_finish(hw.as_mut_ptr().cast(), &mut hlen),
+                    );
                     if item_st.is_ok() {
                         if slot >= 0 && hlen.shm_len == 0 {
                             sift_f2a_par_plan_slot_release(plan, slot);
@@ -525,7 +532,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
             sift_f2a_mcxt_switch(old);
             sift_f2a_mcxt_reset_release(wcx);
             if is_key_item && !jr.range_done.is_null() {
-                status = sift_f2a_merge_job_range_done(job, err);
+                status = crate::status_of(err, sift_f2a_merge_job_range_done(job));
                 if !status.is_ok() {
                     break;
                 }
@@ -533,5 +540,5 @@ pub(crate) unsafe fn sift_rs_f2a_scope_par_merge_worker(
         }
         sift_f2a_mcxt_delete_release(wcx);
         status
-    }
+    })
 }

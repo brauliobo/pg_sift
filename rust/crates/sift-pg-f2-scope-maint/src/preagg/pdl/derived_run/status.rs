@@ -25,9 +25,9 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
 ) {
     unsafe {
         pg_call(|| {
-            let mut meta = { core::mem::zeroed::<CColMetaPageData>() };
+            let mut meta = core::mem::zeroed::<CColMetaPageData>();
             sift_pdl_pg_col_meta_read(index.cast(), (&raw mut meta).cast())?;
-            let st = { crate::host::sift_f2_inspect_free(index) };
+            let st = crate::host::sift_f2_inspect_free(index);
             let mut ctx = StatusSubCtx {
                 kind: 4,
                 check_lag: sift_pdl_check_lag(row) != 0,
@@ -69,7 +69,7 @@ pub(crate) unsafe fn sift_host_derived_status_run_pg(
             let mut due_str: *const c_char = ptr::null();
             let mut derived_lag: *const c_char = ptr::null();
             if !e.is_null() {
-                let _ = { crate::host::sift_damage_caught(e) };
+                let _ = crate::host::sift_damage_caught(e);
                 let fn_a = sift_pdl_pg_psprintf(
                     e.cast(),
                     u64::from(meta.format_major),

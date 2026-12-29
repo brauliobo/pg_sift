@@ -1,7 +1,6 @@
 use super::super::range_finish_api::sift_preagg_spec_mark_inputs;
 use super::super::spec::{
-    SiftRsPreaggBuildGroupingSetCubesArgs, sift_rs_preagg_build_grouping_set_cubes,
-    sift_rs_preagg_per_fact_rollups,
+    sift_rs_preagg_build_grouping_set_cubes, sift_rs_preagg_per_fact_rollups,
 };
 use super::abi::{CColDef, CColSchema, CDerivedBase, CListLookupSource, CPreaggIndexSpec};
 use crate::f2::consts::{SIFT_PSTREAM_ADDITIVE, SIFT_PSTREAM_EXTREMA, SIFT_PSTREAM_MERGE_ONLY};
@@ -194,34 +193,18 @@ fn add_distinct(s: &mut CPreaggIndexSpec, schema: &CColSchema, leaf: c_int) -> b
         true
     }
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggSpecFinalizeBodyArgs {
-    pub s: *mut CPreaggIndexSpec,
-    pub index: *mut sift_abi::HostRel,
-    pub base: *const CDerivedBase,
-    pub schema: *const CColSchema,
-    pub d_paths: *const CPreaggPathSpec,
-    pub paths: *const CPreaggPaths,
-    pub has_measures_opt: bool,
-    pub include_leaves: *const c_int,
-    pub ninclude: c_int,
-    pub elem_dims: *const c_int,
-    pub nelem_dims: c_int,
-}
 pub unsafe fn sift_rs_preagg_spec_finalize_body(
-    SiftRsPreaggSpecFinalizeBodyArgs {
-        s,
-        index,
-        base,
-        schema,
-        d_paths,
-        paths,
-        has_measures_opt,
-        include_leaves,
-        ninclude,
-        elem_dims,
-        nelem_dims,
-    }: SiftRsPreaggSpecFinalizeBodyArgs,
+    s: *mut CPreaggIndexSpec,
+    index: *mut sift_abi::HostRel,
+    base: *const CDerivedBase,
+    schema: *const CColSchema,
+    d_paths: *const CPreaggPathSpec,
+    paths: *const CPreaggPaths,
+    has_measures_opt: bool,
+    include_leaves: *const c_int,
+    ninclude: c_int,
+    elem_dims: *const c_int,
+    nelem_dims: c_int,
 ) -> *const c_char {
     unsafe {
         let s = &mut *s;
@@ -390,28 +373,15 @@ pub unsafe fn sift_rs_preagg_spec_finalize_body(
         ptr::null()
     }
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggSpecApplyGroupingSetsArgs {
-    pub s: *mut CPreaggIndexSpec,
-    pub schema: *const CColSchema,
-    pub d_paths: *const CPreaggPathSpec,
-    pub paths: *const CPreaggPaths,
-    pub nbase_dims: c_int,
-    pub set_ndims: *const c_int,
-    pub set_idx: *const c_int,
-    pub nsets: c_int,
-}
 pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
-    SiftRsPreaggSpecApplyGroupingSetsArgs {
-        s,
-        schema,
-        d_paths,
-        paths,
-        nbase_dims,
-        set_ndims,
-        set_idx,
-        nsets,
-    }: SiftRsPreaggSpecApplyGroupingSetsArgs,
+    s: *mut CPreaggIndexSpec,
+    schema: *const CColSchema,
+    d_paths: *const CPreaggPathSpec,
+    paths: *const CPreaggPaths,
+    nbase_dims: c_int,
+    set_ndims: *const c_int,
+    set_idx: *const c_int,
+    nsets: c_int,
 ) -> *const c_char {
     unsafe {
         let s = &mut *s;
@@ -432,18 +402,18 @@ pub unsafe fn sift_rs_preagg_spec_apply_grouping_sets(
         }
         let mut why = ptr::null();
         pg_global::result(|| {
-            sift_rs_preagg_build_grouping_set_cubes(SiftRsPreaggBuildGroupingSetCubesArgs {
-                tmpl: &tmpl,
+            sift_rs_preagg_build_grouping_set_cubes(
+                &tmpl,
                 nbase_dims,
-                set_ndims: opt_slice(set_ndims, nsets.max(0) as usize),
-                set_base_idx: set_idx,
+                opt_slice(set_ndims, nsets.max(0) as usize),
+                set_idx,
                 nsets,
-                dist_leaves: dist_leaves.as_ptr(),
-                dist_kinds: dist_kinds.as_ptr(),
+                dist_leaves.as_ptr(),
+                dist_kinds.as_ptr(),
                 ndist,
-                out_cubes: s.plan.cube.as_mut_ptr(),
-                why_out: &mut why,
-            })
+                s.plan.cube.as_mut_ptr(),
+                &mut why,
+            )
         });
         if !why.is_null() {
             return why;

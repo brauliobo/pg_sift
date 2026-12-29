@@ -1,9 +1,7 @@
 use super::super::INVALID_BLOCK_NUMBER;
 use super::super::pg_leaf::sift_pg_mcxt_switch;
 use super::super::query_rt::sift_pg_over_slot_of;
-use super::super::sibling_preagg::{
-    PreaggGranWireFfi, SiftRsF2bPreaggDecodeGranArgs, sift_rs_f2b_preagg_decode_gran,
-};
+use super::super::sibling_preagg::{PreaggGranWireFfi, sift_rs_f2b_preagg_decode_gran};
 use super::super::structs::{CScopeParts, CScopeSlot};
 use super::*;
 use crate::f2::cube::abi::SiftScopePreaggCellC;
@@ -13,9 +11,7 @@ use crate::scope::store::cfg::structs::{
 };
 use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_over_slot_part};
 use crate::scope::store::dims::decode_rt::sift_f2s_dim_canon_str;
-use crate::scope::store::list::lineage::{
-    SiftRsF2bPreaggStepGranArgs, sift_rs_f2b_preagg_step_gran,
-};
+use crate::scope::store::list::lineage::sift_rs_f2b_preagg_step_gran;
 use crate::scope::store::pg::sift_pg_w4_derived_granule_span;
 use crate::scope::store::pg::{
     sift_pg_w4_derived_is_slice, sift_pg_w4_derived_payload_slot, sift_pg_w4_pag_cell_size,
@@ -36,19 +32,15 @@ pub(super) unsafe fn leaf_direct_exact(
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut ph = -1i32;
-        crate::check_status(sift_pg_slot_phys_direct(
-            p,
-            s.cast(),
-            leaf,
-            false,
-            &mut ph,
+        crate::check_status(crate::status_of(
             err,
+            sift_pg_slot_phys_direct(p, s.cast(), leaf, false, &mut ph),
         ))?;
         if ph != leaf {
             return Ok(false);
         }
         let mut ex = false;
-        let rs = sift_pg_slot_leaf_exact(p, s.cast(), leaf, &mut ex, err);
+        let rs = crate::status_of(err, sift_pg_slot_leaf_exact(p, s.cast(), leaf, &mut ex));
         if rs != SiftStatus::Ok {
             Err(rs)
         } else {
@@ -94,27 +86,15 @@ pub(super) struct PreaggDimMaps {
     code: [Vec<i64>; SIFT_SCOPE_DIMS_CAP],
     key_to_slot: Vec<i16>,
 }
-pub(super) struct LoadDimMapsArgs<'a0, 'a1, 'a2> {
-    pub(super) p: *mut CScopeParts,
-    pub(super) s: *mut CScopeSlot,
-    pub(super) sp: &'a0 CSiblingPreagg,
-    pub(super) index: *mut HostRel,
-    pub(super) ppart: *mut sift_pg_col::host::types::CSiftPart,
-    pub(super) cd: &'a1 CPreaggCubeFull,
-    pub(super) cand: &'a2 SiblingPreaggCand,
-    pub(super) err: *mut SiftErrBuf,
-}
 pub(super) unsafe fn load_dim_maps(
-    LoadDimMapsArgs {
-        p,
-        s,
-        sp,
-        index,
-        ppart,
-        cd,
-        cand,
-        err,
-    }: LoadDimMapsArgs<'_, '_, '_>,
+    p: *mut CScopeParts,
+    s: *mut CScopeSlot,
+    sp: &CSiblingPreagg,
+    index: *mut HostRel,
+    ppart: *mut sift_pg_col::host::types::CSiftPart,
+    cd: &CPreaggCubeFull,
+    cand: &SiblingPreaggCand,
+    err: *mut SiftErrBuf,
 ) -> Result<Option<PreaggDimMaps>, SiftStatus> {
     unsafe {
         let sc = &*(*p).sc.cast::<CScopeCfgFull>();
@@ -127,19 +107,20 @@ pub(super) unsafe fn load_dim_maps(
                          base_part: &mut *mut sift_pg_col::host::types::CSiftPart|
          -> Result<*const CPartDict, SiftStatus> {
             let mut dict = ptr::null();
-            crate::check_status(sift_pg_part_dict_load(
-                index, ppart, leaf, &mut dict, &mut *err,
+            crate::check_status(crate::status_of(
+                &mut *err,
+                sift_pg_part_dict_load(index, ppart, leaf, &mut dict),
             ))?;
             if dict.is_null() {
                 if base_part.is_null() {
-                    crate::check_status(sift_pg_over_slot_part(p, s, base_part, &mut *err))?;
+                    crate::check_status(crate::status_of(
+                        &mut *err,
+                        sift_pg_over_slot_part(p, s, base_part),
+                    ))?;
                 }
-                crate::check_status(sift_pg_part_dict_load(
-                    (*p).rel,
-                    *base_part,
-                    leaf,
-                    &mut dict,
+                crate::check_status(crate::status_of(
                     &mut *err,
+                    sift_pg_part_dict_load((*p).rel, *base_part, leaf, &mut dict),
                 ))?;
             }
             Ok(dict)
@@ -200,27 +181,15 @@ pub(super) struct PreaggRecSpan {
     phys_g0: u32,
     ngrans: u32,
 }
-pub(super) struct CollectPartRecordsArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(super) stored: &'a0 mut CPreaggStored,
-    pub(super) desc: &'a1 CSiftPartDesc,
-    pub(super) phys_lo: u32,
-    pub(super) phys_hi: u32,
-    pub(super) whole_part: bool,
-    pub(super) recs: &'a2 mut Vec<PreaggRecSpan>,
-    pub(super) preagg_bytes_out: &'a3 mut u64,
-    pub(super) err: &'a4 mut SiftErrBuf,
-}
 pub(super) unsafe fn collect_part_records(
-    CollectPartRecordsArgs {
-        stored,
-        desc,
-        phys_lo,
-        phys_hi,
-        whole_part,
-        recs,
-        preagg_bytes_out,
-        err,
-    }: CollectPartRecordsArgs<'_, '_, '_, '_, '_>,
+    stored: &mut CPreaggStored,
+    desc: &CSiftPartDesc,
+    phys_lo: u32,
+    phys_hi: u32,
+    whole_part: bool,
+    recs: &mut Vec<PreaggRecSpan>,
+    preagg_bytes_out: &mut u64,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         recs.clear();
@@ -232,7 +201,10 @@ pub(super) unsafe fn collect_part_records(
                 return Ok(false);
             }
             let mut rec_p: *const CDerivedRecord = ptr::null();
-            crate::check_status(sift_pg_w4_preagg_stored_part(stored, desc, &mut rec_p, err))?;
+            crate::check_status(crate::status_of(
+                err,
+                sift_pg_w4_preagg_stored_part(stored, desc, &mut rec_p),
+            ))?;
             if rec_p.is_null() {
                 return Ok(false);
             }
@@ -254,12 +226,9 @@ pub(super) unsafe fn collect_part_records(
         let (mut g, mut bytes) = (phys_lo, 0u64);
         while g < phys_hi {
             let mut rec_p: *const CDerivedRecord = ptr::null();
-            crate::check_status(sift_pg_w4_preagg_gran_rec(
-                stored,
-                desc.part_gen,
-                g,
-                &mut rec_p,
+            crate::check_status(crate::status_of(
                 err,
+                sift_pg_w4_preagg_gran_rec(stored, desc.part_gen, g, &mut rec_p),
             ))?;
             if rec_p.is_null() {
                 return Ok(false);
@@ -272,17 +241,17 @@ pub(super) unsafe fn collect_part_records(
                 && rec.link.src_ndead == 0
                 && (rec.link.link_flags & (SIFT_DERIVED_BATCH_CD | SIFT_DERIVED_SRC_PATCHED)) == 0
                 && recs.len() < SIFT_SCOPE_L1_CAP
-                && sift_rs_f2b_preagg_step_gran(SiftRsF2bPreaggStepGranArgs {
+                && sift_rs_f2b_preagg_step_gran(
                     g,
                     phys_hi,
-                    desc_ngranules: desc.ngranules,
-                    rec_granule: rec.granule,
-                    rec_span: sift_pg_w4_derived_granule_span(rec_p),
-                    rec_nbytes: rec.part.nbytes,
-                    rec_part_ngranules: rec.part.ngranules,
-                    take_out: &mut take,
-                    bytes_out: &mut step_bytes,
-                });
+                    desc.ngranules,
+                    rec.granule,
+                    sift_pg_w4_derived_granule_span(rec_p),
+                    rec.part.nbytes,
+                    rec.part.ngranules,
+                    &mut take,
+                    &mut step_bytes,
+                );
             if !ok {
                 return Ok(false);
             }
@@ -322,7 +291,10 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
         let mut handled = false;
         pg_rs_call(p.rel, |eb| {
             let (mut s_raw, mut g0) = (ptr::null_mut(), 0u32);
-            let rs = sift_pg_over_slot_of(p_ptr, base_gidx, &mut s_raw, &mut g0, eb);
+            let rs = crate::status_of(
+                eb,
+                sift_pg_over_slot_of(p_ptr, base_gidx, &mut s_raw, &mut g0),
+            );
             if rs != SiftStatus::Ok || s_raw.is_null() {
                 return rs;
             }
@@ -363,16 +335,16 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
             for i in 0..sp.ncands as usize {
                 let cand = &mut *sp.cands.add(i);
                 let mut preagg_bytes = 0u64;
-                let got = match collect_part_records(CollectPartRecordsArgs {
-                    stored: &mut cand.stored,
-                    desc: &s.d,
+                let got = match collect_part_records(
+                    &mut cand.stored,
+                    &s.d,
                     phys_lo,
                     phys_hi,
                     whole_part,
-                    recs: &mut recs,
-                    preagg_bytes_out: &mut preagg_bytes,
-                    err: eb,
-                }) {
+                    &mut recs,
+                    &mut preagg_bytes,
+                    eb,
+                ) {
                     Ok(v) => v,
                     Err(st) => return st,
                 };
@@ -389,17 +361,19 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                     let use_rollup = (!whole_part || sliced)
                         && (rs_rec.rec.link.link_flags & SIFT_DERIVED_PART_PARTIALS) != 0;
                     let (mut ppart, mut pp_ptr) = (ptr::null_mut(), ptr::null_mut::<CPreaggPart>());
-                    let rs = sift_pg_w4_preagg_open_part_sec(
-                        cand.stored.index,
-                        (&raw const rs_rec.rec.part).cast(),
-                        if use_rollup {
-                            SEC_PREAGG_ROLLUP
-                        } else {
-                            SEC_PREAGG
-                        },
-                        &mut ppart,
-                        &mut pp_ptr,
+                    let rs = crate::status_of(
                         eb,
+                        sift_pg_w4_preagg_open_part_sec(
+                            cand.stored.index,
+                            (&raw const rs_rec.rec.part).cast(),
+                            if use_rollup {
+                                SEC_PREAGG_ROLLUP
+                            } else {
+                                SEC_PREAGG
+                            },
+                            &mut ppart,
+                            &mut pp_ptr,
+                        ),
                     );
                     if rs != SiftStatus::Ok {
                         err_st = rs;
@@ -431,16 +405,16 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                         ok = false;
                         break;
                     }
-                    let dmaps = match load_dim_maps(LoadDimMapsArgs {
-                        p: p_ptr,
-                        s: s_ptr,
+                    let dmaps = match load_dim_maps(
+                        p_ptr,
+                        s_ptr,
                         sp,
-                        index: cand.stored.index,
+                        cand.stored.index,
                         ppart,
-                        cd: &pp.cube[ci],
+                        &pp.cube[ci],
                         cand,
-                        err: eb,
-                    }) {
+                        eb,
+                    ) {
                         Ok(Some(dm)) => dm,
                         Ok(None) => {
                             ok = false;
@@ -487,13 +461,15 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                     };
                     for g in rg0..rg1 {
                         let mut gran = CPreaggGran::default();
-                        let rs = sift_pg_w4_preagg_gran_read(
-                            cand.stored.index,
-                            pp_ptr,
-                            cand.cube,
-                            g,
-                            &mut gran,
+                        let rs = crate::status_of(
                             eb,
+                            sift_pg_w4_preagg_gran_read(
+                                cand.stored.index,
+                                pp_ptr,
+                                cand.cube,
+                                g,
+                                &mut gran,
+                            ),
                         );
                         if rs != SiftStatus::Ok {
                             err_st = rs;
@@ -506,22 +482,22 @@ pub(crate) unsafe extern "C" fn sift_f2s_part_preagg(
                             break;
                         }
                         let rs = crate::guard::run_ffi(eb, || {
-                            sift_rs_f2b_preagg_decode_gran(SiftRsF2bPreaggDecodeGranArgs {
-                                raw_cells: gran.cells.cast(),
-                                ncells: gran.ncells,
-                                w: &mut wire,
-                                dim_codes: dc_ptrs.as_ptr(),
-                                dim_lens: dc_lens.as_ptr(),
-                                key_to_slot: if dmaps.key_to_slot.is_empty() {
+                            sift_rs_f2b_preagg_decode_gran(
+                                gran.cells.cast(),
+                                gran.ncells,
+                                &mut wire,
+                                dc_ptrs.as_ptr(),
+                                dc_lens.as_ptr(),
+                                if dmaps.key_to_slot.is_empty() {
                                     ptr::null()
                                 } else {
                                     dmaps.key_to_slot.as_ptr()
                                 },
-                                key_n: dmaps.key_to_slot.len() as u32,
-                                ok_out: &mut dec_ok,
-                                cells_out: &mut cells_p,
-                                ncells_out: &mut ncells,
-                            })
+                                dmaps.key_to_slot.len() as u32,
+                                &mut dec_ok,
+                                &mut cells_p,
+                                &mut ncells,
+                            )
                         });
                         if rs != SiftStatus::Ok {
                             err_st = rs;

@@ -42,11 +42,11 @@ use super::super::derived_ledger_api::{
     sift_derived_append, sift_derived_get, sift_derived_record,
 };
 use super::abi::{CDerivedBase, CPart, CPreaggIndexSpec, CTransformPreaggCorrs};
-use super::cd_stamp::{SiftPreaggCdFoldedMatchesArgs, sift_preagg_cd_folded_matches};
+use super::cd_stamp::sift_preagg_cd_folded_matches;
 use super::contrib_tree::sift_preagg_record_mergeable;
 use super::delta_merge::sift_preagg_plan_keeps_fact_lists;
-use super::merge_exec::{MergeOpenedPartsArgs, merge_opened_parts};
-use super::merge_relink::{RelinkOrLookupMergeArgs, relink_or_lookup_merge};
+use super::merge_exec::merge_opened_parts;
+use super::merge_relink::relink_or_lookup_merge;
 use super::merge_runs::{
     sift_merge_sources_sliced, sift_merge_try_col_lineage_carry, sift_preagg_read_run,
 };
@@ -135,21 +135,21 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
                 && (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS
                 && sift_merge_sources_sliced(&lin, previous));
         if use_relink {
-            let ok = relink_or_lookup_merge(RelinkOrLookupMergeArgs {
+            let ok = relink_or_lookup_merge(
                 heap,
                 index,
-                base: cbase,
+                cbase,
                 spec,
                 src,
                 part,
-                lin: &lin,
+                &lin,
                 folded_gs,
                 relevant_fold,
-                corrs_buf: &corrs_buf,
+                &corrs_buf,
                 have_corrs,
                 previous,
                 build,
-            });
+            );
             if ok && have_corrs && corrs_max_seq > (*build).ledger.corr_ack_seq {
                 (*build).ledger.corr_ack_seq = corrs_max_seq;
             }
@@ -184,32 +184,32 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
                 sift_transform_preagg_corrs_free(&mut corrs_buf);
                 return false;
             }
-            if !sift_preagg_cd_folded_matches(SiftPreaggCdFoldedMatchesArgs {
+            if !sift_preagg_cd_folded_matches(
                 index,
-                r: m,
-                s: (s as *const crate::shared::CSiftCompactLineageSrc).cast(),
-                src_gran_base: slot_base,
-                start_g: 0,
-                span: s.ngranules,
+                m,
+                (s as *const crate::shared::CSiftCompactLineageSrc).cast(),
+                slot_base,
+                0,
+                s.ngranules,
                 folded_gs,
-                att_bloom: (*spec).att_bloom,
+                (*spec).att_bloom,
                 relevant_fold,
-                dv_aligned: false,
-            }) {
+                false,
+            ) {
                 let dv_miss = (*m).link.src_dv_gen != s.dv_gen || (*m).link.src_ndead != s.ndead;
                 let cd_miss = relevant_fold
-                    && !sift_preagg_cd_folded_matches(SiftPreaggCdFoldedMatchesArgs {
+                    && !sift_preagg_cd_folded_matches(
                         index,
-                        r: m,
-                        s: (s as *const crate::shared::CSiftCompactLineageSrc).cast(),
-                        src_gran_base: slot_base,
-                        start_g: 0,
-                        span: s.ngranules,
+                        m,
+                        (s as *const crate::shared::CSiftCompactLineageSrc).cast(),
+                        slot_base,
+                        0,
+                        s.ngranules,
                         folded_gs,
-                        att_bloom: (*spec).att_bloom,
+                        (*spec).att_bloom,
                         relevant_fold,
-                        dv_aligned: true,
-                    });
+                        true,
+                    );
                 if !have_corrs
                     || !corrs_complete
                     || ((*m).link.flags & (SIFT_DERIVED_SRC_PATCHED | SIFT_DERIVED_UNSETTLED_DV))
@@ -267,24 +267,24 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         if rows != desc.nrows
             || (any_base_ref && !all_base_ref)
             || (want_pp && keeps_facts && !keep_pp)
-            || !merge_opened_parts(MergeOpenedPartsArgs {
-                index: index,
-                base: cbase,
-                base_part: part,
-                lin: &lin,
-                base_dict_ref: all_base_ref,
-                spec: spec,
-                src_parts: src_parts,
-                src_nrows: src_nrows,
-                n: n as c_int,
-                corrs: if any_corr { &corrs_buf } else { ptr::null() },
-                corr_filters: if any_corr { filters } else { ptr::null() },
-                ncorr_filters: if any_corr { n as c_int } else { 0 },
-                rollup_tags: if keep_pp { rollup_tags } else { ptr::null() },
-                out: &mut record,
-                build: build,
-                runs: ptr::null_mut(),
-            })
+            || !merge_opened_parts(
+                index,
+                cbase,
+                part,
+                &lin,
+                all_base_ref,
+                spec,
+                src_parts,
+                src_nrows,
+                n as c_int,
+                if any_corr { &corrs_buf } else { ptr::null() },
+                if any_corr { filters } else { ptr::null() },
+                if any_corr { n as c_int } else { 0 },
+                if keep_pp { rollup_tags } else { ptr::null() },
+                &mut record,
+                build,
+                ptr::null_mut(),
+            )
         {
             sift_transform_preagg_corrs_free(&mut corrs_buf);
             return false;
@@ -302,28 +302,15 @@ pub unsafe extern "C" fn sift_preagg_index_merge(
         true
     }
 }
-#[derive(Debug)]
-pub struct SiftPreaggGlobalMergeArgs<'a0> {
-    pub index: *mut sift_abi::HostRel,
-    pub spec: *const CPreaggIndexSpec,
-    pub build: *mut SiftDerivedBuildPrefix,
-    pub prior: *const SiftDerivedRecord,
-    pub adjusted: *const sift_pg_col::host::types::CSiftPart,
-    pub count: c_int,
-    pub largest: u64,
-    pub record: &'a0 mut SiftDerivedRecord,
-}
 pub unsafe fn sift_preagg_global_merge(
-    SiftPreaggGlobalMergeArgs {
-        index,
-        spec,
-        build,
-        prior,
-        adjusted,
-        mut count,
-        mut largest,
-        record,
-    }: SiftPreaggGlobalMergeArgs<'_>,
+    index: *mut sift_abi::HostRel,
+    spec: *const CPreaggIndexSpec,
+    build: *mut SiftDerivedBuildPrefix,
+    prior: *const SiftDerivedRecord,
+    adjusted: *const sift_pg_col::host::types::CSiftPart,
+    mut count: c_int,
+    mut largest: u64,
+    record: &mut SiftDerivedRecord,
 ) -> bool {
     unsafe {
         const RUN_CAP: c_int = 16;
@@ -413,24 +400,24 @@ pub unsafe fn sift_preagg_global_merge(
                 };
                 if ok {
                     sift_host_preagg_mem_commit(batch.cast(), charge);
-                    ok = merge_opened_parts(MergeOpenedPartsArgs {
+                    ok = merge_opened_parts(
                         index,
-                        base: ptr::null(),
-                        base_part: ptr::null(),
-                        lin: ptr::null(),
-                        base_dict_ref: false,
-                        spec: cspec,
-                        src_parts: parts.as_ptr().cast(),
-                        src_nrows: rows.as_ptr(),
+                        ptr::null(),
+                        ptr::null(),
+                        ptr::null(),
+                        false,
+                        cspec,
+                        parts.as_ptr().cast(),
+                        rows.as_ptr(),
                         n,
-                        corrs: ptr::null(),
-                        corr_filters: ptr::null(),
-                        ncorr_filters: 0,
-                        rollup_tags: ptr::null(),
-                        out: record,
+                        ptr::null(),
+                        ptr::null(),
+                        0,
+                        ptr::null(),
+                        record,
                         build,
-                        runs: next.cast(),
-                    });
+                        next.cast(),
+                    );
                 }
                 if !next.is_null() {
                     let delta = sift_spool_len(next) - before;

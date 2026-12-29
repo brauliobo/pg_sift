@@ -88,27 +88,15 @@ pub(crate) unsafe fn sift_derived_lag_text(
         true
     }
 }
-pub(crate) struct SiftDerivedMaintDueArgs<'a0> {
-    pub(crate) state: u8,
-    pub(crate) lagging: bool,
-    pub(crate) scope: bool,
-    pub(crate) reusable_blocks: u64,
-    pub(crate) high_water: i64,
-    pub(crate) rel_blocks: i64,
-    pub(crate) tail_blocks: i64,
-    pub(crate) dirty: &'a0 SiftDerivedDirty,
-}
 pub(crate) fn sift_derived_maint_due(
-    SiftDerivedMaintDueArgs {
-        state,
-        lagging,
-        scope,
-        reusable_blocks,
-        high_water,
-        rel_blocks,
-        tail_blocks,
-        dirty,
-    }: SiftDerivedMaintDueArgs<'_>,
+    state: u8,
+    lagging: bool,
+    scope: bool,
+    reusable_blocks: u64,
+    high_water: i64,
+    rel_blocks: i64,
+    tail_blocks: i64,
+    dirty: &SiftDerivedDirty,
 ) -> *const c_char {
     let input = DueInput {
         state,

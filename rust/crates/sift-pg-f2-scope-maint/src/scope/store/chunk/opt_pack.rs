@@ -74,13 +74,15 @@ fn try_mark_opt_reused(
         }
         let mut ok = false;
         crate::scope::store::call_eb(|eb| {
-            sift_f2b_hook_write_mark_reused(
-                &*out,
-                old_blob_off + oe.blob_off,
-                u64::from(clen),
-                SEC_SCOPE_COW_CHUNK,
-                &mut ok,
+            crate::status_of(
                 eb,
+                sift_f2b_hook_write_mark_reused(
+                    &*out,
+                    old_blob_off + oe.blob_off,
+                    u64::from(clen),
+                    SEC_SCOPE_COW_CHUNK,
+                    &mut ok,
+                ),
             )
         })?;
         if ok {
@@ -134,31 +136,17 @@ pub(crate) fn finish_opt_entries(
     crate::scope::store::scope_write_slice(out, ents)?;
     crate::scope::store::scope_write_bytes(out, &cnt.to_le_bytes())
 }
-pub(crate) struct SiftRsF2bPackRouteSubsArgs {
-    pub(crate) raw_obj: *const CSiftScopeSection,
-    pub(crate) dir_ptr: *const CSiftScopeSecEntry,
-    pub(crate) nsec: u32,
-    pub(crate) route_start: u64,
-    pub(crate) route_raw_len: u64,
-    pub(crate) level: i32,
-    pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
-    pub(crate) old_ctree: *mut c_void,
-    pub(crate) out_off: *mut u64,
-    pub(crate) bytes_out: *mut u64,
-}
 pub(crate) unsafe fn sift_rs_f2b_pack_route_subs(
-    SiftRsF2bPackRouteSubsArgs {
-        raw_obj,
-        dir_ptr,
-        nsec,
-        route_start,
-        route_raw_len,
-        level,
-        out,
-        old_ctree,
-        out_off,
-        bytes_out,
-    }: SiftRsF2bPackRouteSubsArgs,
+    raw_obj: *const CSiftScopeSection,
+    dir_ptr: *const CSiftScopeSecEntry,
+    nsec: u32,
+    route_start: u64,
+    route_raw_len: u64,
+    level: i32,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    old_ctree: *mut c_void,
+    out_off: *mut u64,
+    bytes_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (base_off, _, has_mark_reused, _) = crate::scope::store::scope_write_meta(out);
@@ -368,17 +356,15 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_dir(
                 }
                 let mut copied = false;
                 crate::scope::store::pack_par_opt::sift_rs_f2b_opt_copy_old_sub(
-                    crate::scope::store::pack_par_opt::SiftRsF2bOptCopyOldSubArgs {
-                        old_ctree: old_ctree.cast(),
-                        out,
-                        ent,
-                        old_ent: oe,
-                        old_blob_off,
-                        old_blob_len,
-                        comp_buf: &mut copy_buf,
-                        comp_cap: &mut copy_cap,
-                        ok_out: &mut copied,
-                    },
+                    old_ctree.cast(),
+                    out,
+                    ent,
+                    oe,
+                    old_blob_off,
+                    old_blob_len,
+                    &mut copy_buf,
+                    &mut copy_cap,
+                    &mut copied,
                 )?;
                 reused = copied;
             }

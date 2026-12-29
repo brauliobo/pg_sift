@@ -1,7 +1,7 @@
 use super::impact_members::CSiftScopeImpactPlan;
 use sift_f2_scope_store::hooks_exec::{
-    ApplyPairImpactArgs, ComputeBaseImpactArgs, ImpactPartInfo, InputSliceSummary,
-    apply_pair_impact, compute_base_impact, input_slice_accum_part, plan_input_slice_take,
+    ImpactPartInfo, InputSliceSummary, apply_pair_impact, compute_base_impact,
+    input_slice_accum_part, plan_input_slice_take,
 };
 /// FFI mirror of `ImpactPartInfo`.
 #[repr(C)]
@@ -30,31 +30,17 @@ pub struct InputSliceAccC {
     pub multi_part_ids: bool,
     pub pad: [u8; 7],
 }
-pub(crate) struct SiftRsF2bImpactBaseArgs<'a0, 'a1, 'a2> {
-    pub(crate) all_added: &'a0 [u64],
-    pub(crate) dirty_added: &'a1 [u64],
-    pub(crate) parts: &'a2 [ImpactPartInfoC],
-    pub(crate) have_handoff: bool,
-    pub(crate) nretired: u32,
-    pub(crate) any_col_delta: bool,
-    pub(crate) meta_part_dir_len: u64,
-    pub(crate) meta_hdr_bytes: u64,
-    pub(crate) ledger_first_nbytes: u64,
-    pub(crate) out: *mut CSiftScopeImpactPlan,
-}
 pub(crate) unsafe fn sift_rs_f2b_impact_base(
-    SiftRsF2bImpactBaseArgs {
-        all_added,
-        dirty_added,
-        parts,
-        have_handoff,
-        nretired,
-        any_col_delta,
-        meta_part_dir_len,
-        meta_hdr_bytes,
-        ledger_first_nbytes,
-        out,
-    }: SiftRsF2bImpactBaseArgs<'_, '_, '_>,
+    all_added: &[u64],
+    dirty_added: &[u64],
+    parts: &[ImpactPartInfoC],
+    have_handoff: bool,
+    nretired: u32,
+    any_col_delta: bool,
+    meta_part_dir_len: u64,
+    meta_hdr_bytes: u64,
+    ledger_first_nbytes: u64,
+    out: *mut CSiftScopeImpactPlan,
 ) {
     unsafe {
         let (all_sl, dirty_sl, p_sl) = (all_added, dirty_added, parts);
@@ -83,17 +69,17 @@ pub(crate) unsafe fn sift_rs_f2b_impact_base(
                 },
             )
             .collect();
-        let res = compute_base_impact(ComputeBaseImpactArgs {
-            all_added_gens: all_sl,
-            dirty_added_gens: dirty_sl,
-            parts: &infos,
+        let res = compute_base_impact(
+            all_sl,
+            dirty_sl,
+            &infos,
             have_handoff,
             nretired,
             any_col_delta,
             meta_part_dir_len,
             meta_hdr_bytes,
             ledger_first_nbytes,
-        });
+        );
         let o = &mut *out;
         o.dirty_parts += res.dirty_parts;
         o.dirty_granules += res.dirty_granules;
@@ -102,31 +88,17 @@ pub(crate) unsafe fn sift_rs_f2b_impact_base(
         o.metadata_only_handoff |= res.metadata_only_handoff;
     }
 }
-pub(crate) struct SiftRsF2bImpactPairArgs<'a0> {
-    pub(crate) out: &'a0 mut CSiftScopeImpactPlan,
-    pub(crate) kind: u8,
-    pub(crate) changed_n: u32,
-    pub(crate) ocr_nchunks: u32,
-    pub(crate) marked_dirty_chunks: u32,
-    pub(crate) marked_est_bytes: u64,
-    pub(crate) ndirty_keys: u32,
-    pub(crate) meta_nkeys: u32,
-    pub(crate) total_linked_rows: u64,
-    pub(crate) total_derived_bytes: u64,
-}
 pub(crate) fn sift_rs_f2b_impact_pair(
-    SiftRsF2bImpactPairArgs {
-        out,
-        kind,
-        changed_n,
-        ocr_nchunks,
-        marked_dirty_chunks,
-        marked_est_bytes,
-        ndirty_keys,
-        meta_nkeys,
-        total_linked_rows,
-        total_derived_bytes,
-    }: SiftRsF2bImpactPairArgs<'_>,
+    out: &mut CSiftScopeImpactPlan,
+    kind: u8,
+    changed_n: u32,
+    ocr_nchunks: u32,
+    marked_dirty_chunks: u32,
+    marked_est_bytes: u64,
+    ndirty_keys: u32,
+    meta_nkeys: u32,
+    total_linked_rows: u64,
+    total_derived_bytes: u64,
 ) {
     let o = &mut *out;
     o.pairs_dirty = true;
@@ -134,10 +106,10 @@ pub(crate) fn sift_rs_f2b_impact_pair(
     if kind != 0 {
         o.changed_members = changed_n;
     }
-    let (tc, dc, dg, dr, eb) = apply_pair_impact(ApplyPairImpactArgs {
-        cur_dirty_granules: o.dirty_granules,
-        cur_dirty_rows: o.dirty_rows,
-        cur_est_bytes: o.est_rewrite_bytes,
+    let (tc, dc, dg, dr, eb) = apply_pair_impact(
+        o.dirty_granules,
+        o.dirty_rows,
+        o.est_rewrite_bytes,
         kind,
         changed_n,
         ocr_nchunks,
@@ -147,7 +119,7 @@ pub(crate) fn sift_rs_f2b_impact_pair(
         meta_nkeys,
         total_linked_rows,
         total_derived_bytes,
-    });
+    );
     if tc > 0 {
         o.total_chunks = tc;
     }

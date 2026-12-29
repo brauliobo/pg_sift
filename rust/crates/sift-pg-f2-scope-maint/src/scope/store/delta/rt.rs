@@ -10,13 +10,11 @@ pub(crate) use crate::pg::externs::sift_host_pg_mcxt_reset;
 use crate::scope::store::caches::CGonePartsKey;
 use crate::scope::store::over::core::CSiftMeasMask;
 pub(crate) use crate::scope::store::pg::{
-    SiftPgF2KeySetBoundsArgs, SiftPgF2KeySetInArgs, SiftPgOverCachedSlabCellsArgs,
-    SiftPgOverLiveCubeLookupArgs, SiftPgTidHashFindBatchArgs, sift_pg_cache_create_cx,
-    sift_pg_call_added_cube, sift_pg_f2_key_set_bounds, sift_pg_f2_key_set_in,
-    sift_pg_f2_rel_key_info, sift_pg_mcxt_of, sift_pg_over_cached_slab_cells,
-    sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store, sift_pg_over_pairs_get,
-    sift_pg_over_slot_part, sift_pg_probe_env, sift_pg_probe_register_syscache,
-    sift_pg_rowbuf_copy_cells, sift_pg_tid_hash_find_batch,
+    sift_pg_cache_create_cx, sift_pg_call_added_cube, sift_pg_f2_key_set_bounds,
+    sift_pg_f2_key_set_in, sift_pg_f2_rel_key_info, sift_pg_mcxt_of,
+    sift_pg_over_cached_slab_cells, sift_pg_over_live_cube_lookup, sift_pg_over_live_cube_store,
+    sift_pg_over_pairs_get, sift_pg_over_slot_part, sift_pg_probe_env,
+    sift_pg_probe_register_syscache, sift_pg_rowbuf_copy_cells, sift_pg_tid_hash_find_batch,
 };
 use crate::scope::store::pg_leaf::{
     sift_pg_mcxt_switch, sift_pg_part_section, sift_pg_rel_locator_hash,
@@ -189,7 +187,7 @@ unsafe fn alloc_cache_blob(
         return Ok(None);
     }
     let mut cx = ptr::null_mut();
-    crate::check_status(unsafe { sift_pg_cache_create_cx(name, &mut cx, err) })?;
+    crate::check_status(unsafe { crate::status_of(err, sift_pg_cache_create_cx(name, &mut cx)) })?;
     let raw = unsafe { crate::f2::scope::store::common::host_alloc_in(cx, sz, true, err) };
     if raw.is_null() {
         return Err(SiftStatus::ErrOom);
@@ -296,7 +294,10 @@ pub(crate) unsafe fn sift_f2b_hook_live_cube_copy_in(
     }
     let mut cx = ptr::null_mut();
     let st = unsafe {
-        sift_pg_cache_create_cx(c"sift cache scope live cube".as_ptr(), &mut cx, &mut *err)
+        crate::status_of(
+            &mut *err,
+            sift_pg_cache_create_cx(c"sift cache scope live cube".as_ptr(), &mut cx),
+        )
     };
     sift_pg_base::try_status!(st);
     let mut c_ptr: *mut c_void = ptr::null_mut();
@@ -341,18 +342,24 @@ pub(crate) unsafe fn sift_f2b_hook_scube_copy_in_cx(
     cube: *const c_void,
     cx_out: &mut *mut HostMemCtx,
     copy_out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut cx = ptr::null_mut();
-    let st = unsafe { sift_pg_cache_create_cx(c"sift cache scope cube".as_ptr(), &mut cx, err) };
-    sift_pg_base::try_status!(st);
-    let copy = match unsafe { copy_cube_in_cx(cx, cube, err) } {
-        Ok(p) => p,
-        Err(st) => return st,
-    };
-    *cx_out = cx;
-    *copy_out = copy;
-    SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut cx = ptr::null_mut();
+        let st = unsafe {
+            crate::status_of(
+                err,
+                sift_pg_cache_create_cx(c"sift cache scope cube".as_ptr(), &mut cx),
+            )
+        };
+        sift_pg_base::try_status!(st);
+        let copy = match unsafe { copy_cube_in_cx(cx, cube, err) } {
+            Ok(p) => p,
+            Err(st) => return st,
+        };
+        *cx_out = cx;
+        *copy_out = copy;
+        SiftStatus::Ok
+    })
 }
 /* ---- 2. tid_memo & gone_parts_key ---- */
 pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
@@ -370,59 +377,50 @@ pub(crate) unsafe fn sift_f2b_hook_tid_slot_info(
         *ng_out = s.ng;
     }
 }
-pub(crate) struct SiftF2bHookTidResolveArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) p_ptr: *mut crate::scope::store::structs::CScopeParts,
-    pub(crate) s_ptr: *mut CScopeSlot,
-    pub(crate) miss: *const u64,
-    pub(crate) nmiss: u32,
-    pub(crate) hits_tid_out: &'a0 mut *mut u64,
-    pub(crate) hits_gran_out: &'a1 mut *mut u32,
-    pub(crate) nhits_out: &'a2 mut u32,
-    pub(crate) ok_out: &'a3 mut bool,
-    pub(crate) err: &'a4 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_f2b_hook_tid_resolve(
-    SiftF2bHookTidResolveArgs {
-        p_ptr,
-        s_ptr,
-        miss,
-        nmiss,
-        hits_tid_out,
-        hits_gran_out,
-        nhits_out,
-        ok_out,
-        err,
-    }: SiftF2bHookTidResolveArgs<'_, '_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    p_ptr: *mut crate::scope::store::structs::CScopeParts,
+    s_ptr: *mut CScopeSlot,
+    miss: *const u64,
+    nmiss: u32,
+    hits_tid_out: &mut *mut u64,
+    hits_gran_out: &mut *mut u32,
+    nhits_out: &mut u32,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *ok_out = false;
         *hits_tid_out = ptr::null_mut();
         *hits_gran_out = ptr::null_mut();
         *nhits_out = 0;
         let mut part = ptr::null_mut();
-        crate::try_status!(sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part, err));
+        crate::try_status!(crate::status_of(
+            err,
+            sift_pg_over_slot_part(p_ptr, s_ptr.cast(), &mut part)
+        ));
         let (p, s) = (&*p_ptr, &*s_ptr.cast::<CScopeSlot>());
         if sift_pg_part_section(part, SEC_TID_HASH).is_null()
             || u64::from(nmiss) * 2 >= u64::from(s.ng)
         {
             return SiftStatus::Ok;
         }
-        let st = sift_pg_tid_hash_find_batch(SiftPgTidHashFindBatchArgs {
-            rel: p.rel,
-            part,
-            nrows: s.d.nrows,
-            miss,
-            nmiss,
-            ht_out: hits_tid_out,
-            hg_out: hits_gran_out,
-            n_out: nhits_out,
+        let st = crate::status_of(
             err,
-        });
+            sift_pg_tid_hash_find_batch(
+                p.rel,
+                part,
+                s.d.nrows,
+                miss,
+                nmiss,
+                hits_tid_out,
+                hits_gran_out,
+                nhits_out,
+            ),
+        );
         if st == SiftStatus::Ok {
             *ok_out = true;
         }
         st
-    }
+    })
 }
 pub(crate) unsafe fn sift_f2b_hook_gone_parts_key(p_ptr: &CScopeParts, out: &mut CGonePartsKey) {
     let p = p_ptr;

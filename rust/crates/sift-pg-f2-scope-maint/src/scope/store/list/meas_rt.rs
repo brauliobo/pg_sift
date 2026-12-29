@@ -18,7 +18,7 @@ use crate::scope::store::list::meas_exec::{
 use crate::scope::store::map_cells::CSiftStrCell;
 use crate::scope::store::over::core::CSiftMeasMask;
 pub(crate) use crate::scope::store::pg::sift_pg_w4_cursor_part;
-use crate::scope::store::pg::{SiftPgW4GranuleElemsArgs, sift_pg_w4_granule_elems};
+use crate::scope::store::pg::sift_pg_w4_granule_elems;
 pub(crate) use crate::scope::store::pg::{
     sift_pg_w4_granule_tags, sift_pg_w4_path_granule_exact, sift_pg_w4_slot_exc,
 };
@@ -308,7 +308,12 @@ pub(crate) unsafe fn phys_direct(
     err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     let mut ph = -1i32;
-    let rs = unsafe { sift_pg_slot_phys_direct(p, s.cast(), leaf, true, &mut ph, err) };
+    let rs = unsafe {
+        crate::status_of(
+            err,
+            sift_pg_slot_phys_direct(p, s.cast(), leaf, true, &mut ph),
+        )
+    };
     if rs != SiftStatus::Ok {
         Err(rs)
     } else {
@@ -330,15 +335,16 @@ unsafe extern "C" fn list_scan_part_cb(
 ) -> SiftStatus {
     unsafe {
         let mut p_ptr = ptr::null_mut();
-        crate::try_status!(sift_pg_w4_cursor_part(
-            ctx.cast(),
-            si,
-            &mut p_ptr,
-            &mut *err
+        crate::try_status!(crate::status_of(
+            &mut *err,
+            sift_pg_w4_cursor_part(ctx.cast(), si, &mut p_ptr)
         ));
         let p = &*p_ptr;
         let (s, mut part) = (p.s, ptr::null_mut());
-        crate::try_status!(sift_pg_over_slot_part(p_ptr, s, &mut part, &mut *err));
+        crate::try_status!(crate::status_of(
+            &mut *err,
+            sift_pg_over_slot_part(p_ptr, s, &mut part)
+        ));
         let pphys =
             sift_pg_base::try_status!(value, phys_direct(p_ptr, s, i32::from(parent), &mut *err));
         let vphys =
@@ -346,19 +352,13 @@ unsafe extern "C" fn list_scan_part_cb(
         let mut pv_exact = pphys >= 0 && vphys >= 0;
         if pv_exact {
             let (mut pe, mut ve) = (false, false);
-            crate::try_status!(sift_pg_slot_leaf_exact(
-                p_ptr,
-                s.cast(),
-                pphys,
-                &mut pe,
-                &mut *err
+            crate::try_status!(crate::status_of(
+                &mut *err,
+                sift_pg_slot_leaf_exact(p_ptr, s.cast(), pphys, &mut pe)
             ));
-            crate::try_status!(sift_pg_slot_leaf_exact(
-                p_ptr,
-                s.cast(),
-                vphys,
-                &mut ve,
-                &mut *err
+            crate::try_status!(crate::status_of(
+                &mut *err,
+                sift_pg_slot_leaf_exact(p_ptr, s.cast(), vphys, &mut ve)
             ));
             pv_exact = pe && ve;
         }
@@ -381,14 +381,18 @@ unsafe extern "C" fn list_scan_part_cb(
                 continue;
             }
             let mut e_exact = false;
-            let rs = sift_pg_slot_leaf_exact(p_ptr, s.cast(), ephys, &mut e_exact, &mut *err);
+            let rs = crate::status_of(
+                &mut *err,
+                sift_pg_slot_leaf_exact(p_ptr, s.cast(), ephys, &mut e_exact),
+            );
             sift_pg_base::try_status!(rs);
             if !pv_exact || !e_exact {
                 *cand_exact.add(ci as usize) = false;
             }
             let mut dict = ptr::null();
-            crate::try_status!(sift_pg_part_dict_load(
-                p.rel, part, ephys, &mut dict, &mut *err
+            crate::try_status!(crate::status_of(
+                &mut *err,
+                sift_pg_part_dict_load(p.rel, part, ephys, &mut dict)
             ));
             if !dict.is_null() {
                 let d = &*dict;
@@ -416,17 +420,19 @@ unsafe extern "C" fn list_scan_part_cb(
                 for off in 0..ng {
                     let old_cx = sift_pg_mcxt_switch(cx);
                     let (mut cells, mut n) = (ptr::null_mut::<CSiftStrCell>(), 0u32);
-                    let rs = sift_pg_w4_granule_elems(SiftPgW4GranuleElemsArgs {
-                        rel: p.rel,
-                        part,
-                        g: pf + off,
-                        want: want.as_ptr(),
-                        parent: pphys,
-                        child: ephys,
-                        out: &mut cells,
-                        n_out: &mut n,
-                        err: &mut *err,
-                    });
+                    let rs = crate::status_of(
+                        &mut *err,
+                        sift_pg_w4_granule_elems(
+                            p.rel,
+                            part,
+                            pf + off,
+                            want.as_ptr(),
+                            pphys,
+                            ephys,
+                            &mut cells,
+                            &mut n,
+                        ),
+                    );
                     if rs == SiftStatus::Ok {
                         for cell in opt_slice(cells, n as usize) {
                             if !cell.isnull {

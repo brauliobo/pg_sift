@@ -306,36 +306,20 @@ pub const fn rowset_next_cap(cur_n: u32, cur_cap: u32, extra: u32) -> Option<u32
     Some(if need > doubled { need } else { doubled })
 }
 
-#[derive(Debug)]
-pub struct SpanMeetsEntryBoundsArgs {
-    pub span: SpanBounds,
-    pub time_leaf: i32,
-    pub time_unit: i64,
-    pub time_cols: [i16; 2],
-    pub entry_flags: u32,
-    pub has_time_flags: [u32; 2],
-    pub dirty_time_flags: [u32; 2],
-    pub time_min: [i64; 2],
-    pub time_max: [i64; 2],
-    pub has_col_delta: bool,
-    pub cd_flags: u32,
-}
 /// Checks whether a partition entry's time bounds overlap `span`, accounting for
 /// dirty column-delta time flags (`entry_meets_span` in `over.c`).
 pub fn span_meets_entry_bounds(
-    SpanMeetsEntryBoundsArgs {
-        span,
-        time_leaf,
-        time_unit,
-        time_cols,
-        entry_flags,
-        has_time_flags,
-        dirty_time_flags,
-        time_min,
-        time_max,
-        has_col_delta,
-        cd_flags,
-    }: SpanMeetsEntryBoundsArgs,
+    span: SpanBounds,
+    time_leaf: i32,
+    time_unit: i64,
+    time_cols: [i16; 2],
+    entry_flags: u32,
+    has_time_flags: [u32; 2],
+    dirty_time_flags: [u32; 2],
+    time_min: [i64; 2],
+    time_max: [i64; 2],
+    has_col_delta: bool,
+    cd_flags: u32,
 ) -> bool {
     if span.all || time_leaf < 0 {
         return true;
@@ -410,30 +394,17 @@ pub fn collect_unique_sorted_nonnull_i64(vals: &[i64], nulls: &[bool]) -> Vec<i6
     out
 }
 
-#[derive(Debug)]
-pub struct SlabBoundsMeetsSpanArgs {
-    pub span: SpanBounds,
-    pub time_leaf: i32,
-    pub time_unit: i64,
-    pub time_cols: [i16; 2],
-    pub l0_flags: u32,
-    pub has_time_flags: [u32; 2],
-    pub time_min: [i64; 2],
-    pub time_max: [i64; 2],
-}
 /// Checks whether a partition's L0 slab bounds meet `span` (`slab_meets_span` in `over.c`).
 #[inline]
 pub fn slab_bounds_meets_span(
-    SlabBoundsMeetsSpanArgs {
-        span,
-        time_leaf,
-        time_unit,
-        time_cols,
-        l0_flags,
-        has_time_flags,
-        time_min,
-        time_max,
-    }: SlabBoundsMeetsSpanArgs,
+    span: SpanBounds,
+    time_leaf: i32,
+    time_unit: i64,
+    time_cols: [i16; 2],
+    l0_flags: u32,
+    has_time_flags: [u32; 2],
+    time_min: [i64; 2],
+    time_max: [i64; 2],
 ) -> bool {
     if span.all || time_leaf < 0 || l0_flags == 0 {
         return true;

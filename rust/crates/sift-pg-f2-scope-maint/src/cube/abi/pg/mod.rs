@@ -42,13 +42,14 @@ pub(crate) unsafe fn f2a_fit_cube_if_ok(
     out: *mut crate::cube::abi::SiftScopeCubeAccC,
     ok_out: *mut bool,
     st: SiftStatus,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    if st == SiftStatus::Ok && unsafe { *ok_out } {
-        unsafe { crate::cube::abi::sift_f2a_scope_meta_fit(meta, out, err) }
-    } else {
-        st
-    }
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        if st == SiftStatus::Ok && unsafe { *ok_out } {
+            unsafe { crate::status_of(err, crate::cube::abi::sift_f2a_scope_meta_fit(meta, out)) }
+        } else {
+            st
+        }
+    })
 }
 #[inline]
 pub(crate) fn f2a_lower_bound(len: u32, key: u32, end_at: impl Fn(u32) -> u32) -> u32 {

@@ -20,7 +20,7 @@ pub(super) fn run_schedule(
         let heap = rel_oid((*p).heap.cast());
         let index = rel_oid((*p).index.cast());
         let workers = rp.workers;
-        let bytes = { sift_rs_derived_sched_window_bytes(workers) };
+        let bytes = sift_rs_derived_sched_window_bytes(workers);
         let asz = sift_pdl_pg_spool_arena_size(CLAIM_BYTES as u64)?;
         let arena_sz = asz as usize;
         let mut ldr: *mut c_void = ptr::null_mut();
@@ -263,17 +263,17 @@ pub(crate) unsafe fn sift_derived_schedule(
                 let walk_ver = *(walk_buf.as_ptr().cast::<u8>().add(32).cast::<u64>());
                 let meta_ok = sift_pdl_pg_buffer_is_valid(walk_rel)?;
                 let mut rp = SiftScheduleRunPlanC::default();
-                sift_derived_schedule_plan_run(SiftDerivedSchedulePlanRunArgs {
-                    nparts: (*s).vst.nparts,
-                    split: (*s).vst.split,
+                sift_derived_schedule_plan_run(
+                    (*s).vst.nparts,
+                    (*s).vst.split,
                     planned,
                     more,
-                    locked: meta_ok != 0,
-                    in_parallel: sift_pdl_parallel_mode() != 0,
-                    unordered: (*s).vst.unordered,
-                    has_whole: !(*s).whole.is_null(),
-                    out: &mut rp,
-                });
+                    meta_ok != 0,
+                    sift_pdl_parallel_mode() != 0,
+                    (*s).vst.unordered,
+                    !(*s).whole.is_null(),
+                    &mut rp,
+                );
                 scheduled = rp.scheduled;
                 if scheduled {
                     (*build).ledger.header.derived_state = rp.derived_state;

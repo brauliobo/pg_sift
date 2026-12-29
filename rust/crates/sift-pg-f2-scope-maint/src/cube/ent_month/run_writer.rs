@@ -4,27 +4,24 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
     a: *mut SiftEntityMonthAccC,
     dst_slot: *mut c_char,
     src_slot: *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let ar = &mut *a;
         let mut cube = SiftScopeCubeAccC::default();
         let mut leaf = [core::mem::MaybeUninit::new(<SiftScopeLeafAggC as FromZeros>::new_zeroed());
             SIFT_SCOPE_MEAS_CAP as usize];
-        crate::try_status!(em_slot_to_cube(
-            ar,
-            src_slot,
-            &raw mut cube,
-            leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>(),
+        crate::try_status!(crate::status_of(
             err,
+            em_slot_to_cube(
+                ar,
+                src_slot,
+                &raw mut cube,
+                leaf.as_mut_ptr().cast::<SiftScopeLeafAggC>()
+            )
         ));
-        crate::try_status!(em_slot_add_cube(
-            ar,
-            dst_slot,
-            &cube,
-            ptr::null(),
-            false,
+        crate::try_status!(crate::status_of(
             err,
+            em_slot_add_cube(ar, dst_slot, &cube, ptr::null(), false)
         ));
         sift_em_dm_merge_slot(
             &mut *dst_slot.cast::<EmSlotHdrC>(),
@@ -40,14 +37,13 @@ pub unsafe fn sift_rs_f2a_em_merge_slot(
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_em_rehash(
     a: *mut SiftEntityMonthAccC,
     cap: u32,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|_err| unsafe {
         let ar = &mut *a;
         let sz = (cap as usize) * size_of::<u32>();
         {
@@ -71,7 +67,7 @@ pub unsafe fn sift_rs_f2a_em_rehash(
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
 fn em_shape(s: SiftScopeShapeC) -> SiftScopeShapeC {
     SiftScopeShapeC {
@@ -93,8 +89,7 @@ pub unsafe fn sift_rs_f2a_em_begin(
     budget: usize,
     nrows: u64,
     out: *mut *mut SiftEntityMonthAccC,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let a_ptr =
             palloc_in(mcxt, size_of::<SiftEntityMonthAccC>(), true).cast::<SiftEntityMonthAccC>();
@@ -143,7 +138,7 @@ pub unsafe fn sift_rs_f2a_em_begin(
         a.nparts = if tfl != 0 && np >= 2 { np } else { 0 };
         a.part_bits = a.nparts.max(1).next_power_of_two().trailing_zeros();
         *out = a_ptr;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_em_share(a: &mut SiftEntityMonthAccC, flag: *mut u32, hll: *mut u8) {
@@ -296,9 +291,8 @@ pub unsafe fn sift_rs_f2a_em_flush_frame(
 pub unsafe fn sift_rs_f2a_em_frame_next(
     f: *mut HostBufFile,
     in_f: *mut EmFrameInC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         crate::try_status!(sift_host_check_interrupts(err));
         let mut fh = EmFrameHdr::default();
         crate::try_status!(sift_host_buffile_read_exact(
@@ -353,7 +347,7 @@ pub unsafe fn sift_rs_f2a_em_frame_next(
         inf.pos = 0;
         inf.len = fh.raw_len;
         SiftStatus::Ok
-    }
+    })
 }
 pub(super) struct EmRunWriter {
     pub(super) run: EmSpillRunC,
@@ -403,20 +397,21 @@ impl EmRunWriter {
             if !self.cb.data.is_null() {
                 *self.cb.data = 0;
             }
-            crate::try_status!(sift_rs_f2a_scube_write(
-                ptr::from_mut(&mut self.cb).cast(),
-                cube,
-                err
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_scube_write(ptr::from_mut(&mut self.cb).cast(), cube)
             ));
             let clen = self.cb.len as u32;
             let mut dm_tag = 0u8;
             if !dm.is_null() {
-                crate::try_status!(sift_rs_f2a_em_dm_encode(
-                    dm,
-                    u32::from(cube.shape.nmeas),
-                    ptr::from_mut(&mut self.cb).cast(),
-                    &mut dm_tag,
+                crate::try_status!(crate::status_of(
                     err,
+                    sift_rs_f2a_em_dm_encode(
+                        dm,
+                        u32::from(cube.shape.nmeas),
+                        ptr::from_mut(&mut self.cb).cast(),
+                        &mut dm_tag
+                    )
                 ));
             }
             let dm_bytes = ((self.cb.len as u32) - clen) as u16;

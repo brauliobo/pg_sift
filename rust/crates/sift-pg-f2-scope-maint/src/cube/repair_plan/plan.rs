@@ -15,7 +15,10 @@ unsafe fn sub_months_dsets_exact(
                 ..Default::default()
             };
             let me = &mut *months.e.add(i);
-            let st = sub_cube_dsets_exact(&mut me.cube, gone, me.month_id, part_id, &mut ml, err);
+            let st = crate::status_of(
+                err,
+                sub_cube_dsets_exact(&mut me.cube, gone, me.month_id, part_id, &mut ml),
+            );
             st.into_result()?;
             rem |= ml.dsets;
         }
@@ -29,17 +32,12 @@ pub unsafe fn sift_rs_f2a_scope_sub_dsets_exact(
     loss_all: *mut SiftScopeSubLossC,
     loss_mo: *mut SiftScopeSubLossC,
     loss_ex: *mut SiftScopeSubLossC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let (sr, la, lm, le) = (&mut *st_in, &mut *loss_all, &mut *loss_mo, &mut *loss_ex);
-        crate::try_status!(sub_cube_dsets_exact(
-            &mut sr.all,
-            gone,
-            SIFT_SCOPE_NO_MONTH,
-            part_id,
-            la,
-            err
+        crate::try_status!(crate::status_of(
+            err,
+            sub_cube_dsets_exact(&mut sr.all, gone, SIFT_SCOPE_NO_MONTH, part_id, la)
         ));
         if sr.has_time && lm.dsets != 0 {
             lm.dsets = match sub_months_dsets_exact(&mut sr.months, gone, part_id, lm.dsets, err) {
@@ -53,13 +51,9 @@ pub unsafe fn sift_rs_f2a_scope_sub_dsets_exact(
                 dsets: le.dsets,
                 ..Default::default()
             };
-            crate::try_status!(sub_cube_dsets_exact(
-                &mut ex.all,
-                gone,
-                SIFT_SCOPE_NO_MONTH,
-                part_id,
-                &mut el,
+            crate::try_status!(crate::status_of(
                 err,
+                sub_cube_dsets_exact(&mut ex.all, gone, SIFT_SCOPE_NO_MONTH, part_id, &mut el)
             ));
             let mut rem = el.dsets;
             if sr.has_time {
@@ -71,7 +65,7 @@ pub unsafe fn sift_rs_f2a_scope_sub_dsets_exact(
             le.dsets = rem;
         }
         SiftStatus::Ok
-    }
+    })
 }
 struct PartSubEntry {
     part_id: u64,
@@ -106,9 +100,8 @@ pub unsafe fn sift_rs_f2a_psub_begin(
     ord: u32,
     l2: &SiftKeySubStateC,
     out: &mut *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let (pr, l2r) = {
             *out = ptr::null_mut();
             (p, l2)
@@ -136,7 +129,7 @@ pub unsafe fn sift_rs_f2a_psub_begin(
         });
         *out = Box::into_raw(ctx).cast::<c_void>();
         SiftStatus::Ok
-    }
+    })
 }
 unsafe fn psub_find_or_load(
     ctx: &mut PartSubCtx,
@@ -168,16 +161,18 @@ unsafe fn psub_find_or_load(
         }
         for i in ctx.lo..ctx.hi {
             let (mut ep, mut cube_off, mut cube_len) = (0u64, 0u64, 0u32);
-            let st = sift_rs_f2a_v3_contrib_entry_at(SiftRsF2aV3ContribEntryAtArgs {
-                m: ctx.old,
-                is_v3: ctx.is_v3,
-                dir_off: ctx.dir_off,
-                idx: i,
-                part_id: &mut ep,
-                cube_off: &mut cube_off,
-                cube_len: &mut cube_len,
+            let st = crate::status_of(
                 err,
-            });
+                sift_rs_f2a_v3_contrib_entry_at(
+                    ctx.old,
+                    ctx.is_v3,
+                    ctx.dir_off,
+                    i,
+                    &mut ep,
+                    &mut cube_off,
+                    &mut cube_len,
+                ),
+            );
             st.into_result()?;
             if ep != pid {
                 continue;
@@ -186,22 +181,26 @@ unsafe fn psub_find_or_load(
             if cube_off > bsec.len || u64::from(cube_len) > bsec.len - cube_off {
                 return Ok(None);
             }
-            crate::check_status(sift_rs_f2a_scope_sub_state_init(
-                &mut entry.st,
-                ctx.shape,
-                ctx.has_time,
-                ctx.dual_excl,
-                ctx.null_filt,
+            crate::check_status(crate::status_of(
                 &mut *err,
+                sift_rs_f2a_scope_sub_state_init(
+                    &mut entry.st,
+                    ctx.shape,
+                    ctx.has_time,
+                    ctx.dual_excl,
+                    ctx.null_filt,
+                ),
             ))?;
             let (mut owned, mut bytes) = (ptr::null_mut(), ptr::null());
-            let st = sift_f2a_bytes_view(
-                ctx.blob_sec,
-                cube_off,
-                u64::from(cube_len),
-                &mut owned,
-                &mut bytes,
+            let st = crate::status_of(
                 err,
+                sift_f2a_bytes_view(
+                    ctx.blob_sec,
+                    cube_off,
+                    u64::from(cube_len),
+                    &mut owned,
+                    &mut bytes,
+                ),
             );
             if !st.is_ok() {
                 sift_scope_sub_state_free(&mut entry.st);
@@ -217,19 +216,21 @@ unsafe fn psub_find_or_load(
                 entry.has_days = bhdr.days_len > 0;
             }
             let mut ok = false;
-            let st = sift_rs_f2a_pcontrib_fold_blob(SiftRsF2aPcontribFoldBlobArgs {
-                bytes,
-                len: cube_len,
-                shape: ctx.shape,
-                has_time: ctx.has_time,
-                dual_excl: ctx.dual_excl,
-                all: &mut entry.st.all,
-                months: &mut entry.st.months,
-                days: &mut entry.st.days,
-                excl: &mut entry.st.excl,
-                ok_out: &mut ok,
+            let st = crate::status_of(
                 err,
-            });
+                sift_rs_f2a_pcontrib_fold_blob(
+                    bytes,
+                    cube_len,
+                    ctx.shape,
+                    ctx.has_time,
+                    ctx.dual_excl,
+                    &mut entry.st.all,
+                    &mut entry.st.months,
+                    &mut entry.st.days,
+                    &mut entry.st.excl,
+                    &mut ok,
+                ),
+            );
             pfree(owned);
             if !st.is_ok() || !ok {
                 sift_scope_sub_state_free(&mut entry.st);
@@ -283,28 +284,27 @@ pub unsafe fn sift_rs_f2a_psub_sub_many(
     grans: *const SiftKeySubStateC,
     ng: u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         psub_with_entry(ctx_v.cast(), pid, ng, &mut *(ok_out), err, |e| {
             for i in 0..(ng as usize) {
                 let mut sok = false;
-                crate::check_status(sift_rs_f2a_scope_sub_gran_into(
-                    SiftRsF2aScopeSubGranIntoArgs {
-                        l2: &mut e.st,
-                        g: &*grans.add(i),
-                        loss_all: &mut e.loss_all,
-                        time_all: &mut e.time_all,
-                        loss_mo: &mut e.loss_mo,
-                        time_mo: &mut e.time_mo,
-                        loss_day: &mut e.loss_day,
-                        time_day: &mut e.time_day,
-                        loss_ex: &mut e.loss_ex,
-                        time_ex: &mut e.time_ex,
-                        sub_days: e.has_days,
-                        ok_out: &mut sok,
-                        err: &mut *err,
-                    },
+                crate::check_status(crate::status_of(
+                    &mut *err,
+                    sift_rs_f2a_scope_sub_gran_into(
+                        &mut e.st,
+                        &*grans.add(i),
+                        &mut e.loss_all,
+                        &mut e.time_all,
+                        &mut e.loss_mo,
+                        &mut e.time_mo,
+                        &mut e.loss_day,
+                        &mut e.time_day,
+                        &mut e.loss_ex,
+                        &mut e.time_ex,
+                        e.has_days,
+                        &mut sok,
+                    ),
                 ))?;
                 if !sok {
                     return Ok(false);
@@ -312,36 +312,34 @@ pub unsafe fn sift_rs_f2a_psub_sub_many(
             }
             Ok(true)
         })
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_psub_sub(
     ctx_v: *mut c_void,
     pid: u64,
     g: *const SiftKeySubStateC,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_f2a_psub_sub_many(ctx_v, pid, g, 1, ok_out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_f2a_psub_sub_many(ctx_v, pid, g, 1, ok_out) }
 }
 pub unsafe fn sift_rs_f2a_scope_add_gran_into(
     dr: &mut SiftKeySubStateC,
     gr: &SiftKeySubStateC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let st = scube_merge_inner(&mut dr.all, &gr.all, ptr::null(), err);
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
+        let st = crate::status_of(err, scube_merge_inner(&mut dr.all, &gr.all, ptr::null()));
         if !st.is_ok() || !dr.has_time {
             return st;
         }
-        crate::try_status!(sift_rs_f2a_smonth_merge(
-            &mut dr.months,
-            dr.shape,
-            &gr.months,
-            ptr::null(),
-            err
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2a_smonth_merge(&mut dr.months, dr.shape, &gr.months, ptr::null())
         ));
-        sift_rs_f2a_sday_merge(&mut dr.days, dr.shape, &gr.days, ptr::null(), err)
-    }
+        crate::status_of(
+            err,
+            sift_rs_f2a_sday_merge(&mut dr.days, dr.shape, &gr.days, ptr::null()),
+        )
+    })
 }
 pub unsafe fn sift_rs_f2a_psub_add_many(
     ctx_v: *mut c_void,
@@ -349,21 +347,19 @@ pub unsafe fn sift_rs_f2a_psub_add_many(
     adds: *const SiftKeySubStateC,
     n: u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         sift_f2a_phase_visit_repair_plan();
         psub_with_entry(ctx_v.cast(), pid, n, &mut *(ok_out), err, |e| {
             for i in 0..(n as usize) {
-                crate::check_status(sift_rs_f2a_scope_add_gran_into(
-                    &mut e.st,
-                    &*adds.add(i),
+                crate::check_status(crate::status_of(
                     &mut *err,
+                    sift_rs_f2a_scope_add_gran_into(&mut e.st, &*adds.add(i)),
                 ))?;
             }
             Ok(true)
         })
-    }
+    })
 }
 fn psub_has_loss(e: &PartSubEntry) -> bool {
     e.time_all
@@ -381,9 +377,8 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
     l2: *const SiftKeySubStateC,
     p: *mut SiftCubeKeyPlanC,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         if ctx_v.is_null() {
             *ok_out = true;
             return SiftStatus::Ok;
@@ -400,14 +395,16 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
             rparts_vec.push(e.part_id);
             if e.loaded {
                 if !gone.is_null() {
-                    let st = sift_rs_f2a_scope_sub_dsets_exact(
-                        &mut e.st,
-                        gone,
-                        e.part_id,
-                        &mut e.loss_all,
-                        &mut e.loss_mo,
-                        &mut e.loss_ex,
+                    let st = crate::status_of(
                         err,
+                        sift_rs_f2a_scope_sub_dsets_exact(
+                            &mut e.st,
+                            gone,
+                            e.part_id,
+                            &mut e.loss_all,
+                            &mut e.loss_mo,
+                            &mut e.loss_ex,
+                        ),
                     );
                     if !st.is_ok() {
                         for pc in &patched_vec {
@@ -465,20 +462,22 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
             } else {
                 (ptr::null(), ptr::null(), ptr::null())
             };
-            let st = sift_rs_f2a_pcontrib_encode(SiftRsF2aPcontribEncodeArgs {
-                all: &st_ref.all,
-                months: if ctx.has_time {
-                    &st_ref.months
-                } else {
-                    ptr::null()
-                },
-                days: if has_days { &st_ref.days } else { ptr::null() },
-                excl_all: ex_all,
-                excl_months: ex_mo,
-                excl_days: ex_day,
-                out: ptr::from_mut(&mut buf).cast::<c_void>(),
+            let st = crate::status_of(
                 err,
-            });
+                sift_rs_f2a_pcontrib_encode(
+                    &st_ref.all,
+                    if ctx.has_time {
+                        &st_ref.months
+                    } else {
+                        ptr::null()
+                    },
+                    if has_days { &st_ref.days } else { ptr::null() },
+                    ex_all,
+                    ex_mo,
+                    ex_day,
+                    ptr::from_mut(&mut buf).cast::<c_void>(),
+                ),
+            );
             if !st.is_ok() {
                 pfree(buf.data);
                 for pc in &patched_vec {
@@ -511,7 +510,7 @@ pub(crate) unsafe fn sift_rs_f2a_psub_finish(
         }
         *ok_out = true;
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) unsafe fn sift_psub_free(ctx_v: *mut PartSubCtx) {
     unsafe {

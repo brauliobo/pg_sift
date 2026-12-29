@@ -5,9 +5,7 @@ use core::ffi::CStr;
 
 use sift_f2_cube::SiftMeasMask as MeasMask;
 
-use crate::build_scope_alg::{
-    ComputeScopeOpenMasksArgs, ScopeOpenMasks, compute_scope_open_masks, select_rollup_mask,
-};
+use crate::build_scope_alg::{ScopeOpenMasks, compute_scope_open_masks, select_rollup_mask};
 
 #[derive(Copy, Clone, Debug)]
 pub struct OpenRequest {
@@ -208,18 +206,18 @@ fn select_measures<H: ScopeOpenHost>(
     nmeas: u32,
 ) -> Step<(ScopeOpenMasks, u16), H::Error> {
     let inputs = host.mask_inputs();
-    let masks = compute_scope_open_masks(ComputeScopeOpenMasksArgs {
-        live: req.live,
+    let masks = compute_scope_open_masks(
+        req.live,
         nmeas,
-        base_nmeas: inputs.base_measures,
-        requested: req.measures,
-        cfg_path_meas: inputs.path_meas,
-        cfg_list_slot_mask: inputs.list_slots,
-        cfg_float_meas: inputs.float_meas,
-        cfg_bin_meas: inputs.bin_meas,
-        has_base_bins: inputs.base_bins.is_some(),
-        meta_base_bins: inputs.base_bins.unwrap_or(MeasMask::ZERO),
-    });
+        inputs.base_measures,
+        req.measures,
+        inputs.path_meas,
+        inputs.list_slots,
+        inputs.float_meas,
+        inputs.bin_meas,
+        inputs.base_bins.is_some(),
+        inputs.base_bins.unwrap_or(MeasMask::ZERO),
+    );
     if !masks.valid || !host.maps_match()? {
         return refuse(c"requested measures are missing from the summary");
     }

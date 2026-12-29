@@ -260,16 +260,16 @@ unsafe extern "C" fn src_cube(arg: *mut c_void, gidx: u32, c: *mut CScopeGranCub
                         0
                     };
                     (*last_r).want_filter = p.excl_leaf >= 0;
-                    decode_sel(crate::scope::store::ent_rt::DecodeSelArgs {
+                    decode_sel(
                         p_ptr,
-                        s_ptr: s,
+                        s,
                         g,
-                        at: ptr::null(),
-                        nat: 0,
-                        need: SIFT_F2S_NEED_ALL,
-                        dflags: DEC_BATCH | DEC_REUSE_MEMBER,
-                        r_ptr: last_r,
-                    });
+                        ptr::null(),
+                        0,
+                        SIFT_F2S_NEED_ALL,
+                        DEC_BATCH | DEC_REUSE_MEMBER,
+                        last_r,
+                    );
                 });
                 *last_g = gidx;
                 *last_v = p.view;
@@ -325,16 +325,16 @@ unsafe extern "C" fn src_rows(
         let mut g = 0u32;
         let s = sift_f2s_slot_of(p_ptr, gidx, &mut g);
         with_reset_gcx(p_ptr, || {
-            decode_sel(crate::scope::store::ent_rt::DecodeSelArgs {
+            decode_sel(
                 p_ptr,
-                s_ptr: s,
+                s,
                 g,
-                at: ptr::null(),
-                nat: 0,
-                need: SIFT_F2S_NEED_ALL,
-                dflags: DEC_BATCH | DEC_REUSE_MEMBER | DEC_MEMBER_FIRST,
-                r_ptr: r,
-            });
+                ptr::null(),
+                0,
+                SIFT_F2S_NEED_ALL,
+                DEC_BATCH | DEC_REUSE_MEMBER | DEC_MEMBER_FIRST,
+                r,
+            );
         });
         *map = ptr::null();
     }
@@ -362,16 +362,16 @@ unsafe extern "C" fn src_tail_ring(
             {
                 r = *last_r;
             } else {
-                decode_sel(crate::scope::store::ent_rt::DecodeSelArgs {
+                decode_sel(
                     p_ptr,
-                    s_ptr: s,
+                    s,
                     g,
-                    at: ptr::null(),
-                    nat: 0,
-                    need: if ring == 0 { SIFT_F2S_NEED_TIME } else { 0 },
-                    dflags: 0,
-                    r_ptr: &mut r,
-                });
+                    ptr::null(),
+                    0,
+                    if ring == 0 { SIFT_F2S_NEED_TIME } else { 0 },
+                    0,
+                    &mut r,
+                );
             }
             let (vals, nulls) = if ring == 0 {
                 (r.time, r.time_null)
@@ -404,7 +404,10 @@ pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut 
         if (z.flags & SIFT_ZONE_NONE) == 0 && z.nnull == 0 && z.lo_bits == z.hi_bits {
             let (mut key, mut multi) = (0i64, false);
             pg_rs_call(p.rel, |eb| {
-                sift_rs_f2a_spm_primary_key(pm, z.lo_bits as i64, &mut multi, &mut key, eb)
+                crate::status_of(
+                    eb,
+                    sift_rs_f2a_spm_primary_key(pm, z.lo_bits as i64, &mut multi, &mut key),
+                )
             });
             *out = CEntHome {
                 entity_id: z.lo_bits as i64,
@@ -417,16 +420,16 @@ pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut 
         if !*has_m || *mem_g != gidx {
             let mut r: CScopeRowsFull = core::mem::zeroed();
             with_reset_child_cx(p_ptr, OFF_PARTS_MEM_CX, c"sift scope member", || {
-                decode_sel(crate::scope::store::ent_rt::DecodeSelArgs {
+                decode_sel(
                     p_ptr,
-                    s_ptr: s,
+                    s,
                     g,
-                    at: ptr::null(),
-                    nat: 0,
-                    need: SIFT_F2S_NEED_MEMBER,
-                    dflags: if !p.build.is_null() { DEC_BATCH } else { 0 },
-                    r_ptr: &mut r,
-                });
+                    ptr::null(),
+                    0,
+                    SIFT_F2S_NEED_MEMBER,
+                    if !p.build.is_null() { DEC_BATCH } else { 0 },
+                    &mut r,
+                );
             });
             *has_m = !r.member.is_null();
             *mem_g = gidx;
@@ -445,8 +448,9 @@ pub(crate) unsafe extern "C" fn src_runs(arg: *mut c_void, gidx: u32, out: *mut 
         pg_rs_call(p.rel, |eb| {
             for i in 0..n as usize {
                 let (mut key, mut multi) = (0i64, false);
-                crate::try_status!(sift_rs_f2a_spm_primary_key(
-                    pm, m_buf[i], &mut multi, &mut key, eb
+                crate::try_status!(crate::status_of(
+                    eb,
+                    sift_rs_f2a_spm_primary_key(pm, m_buf[i], &mut multi, &mut key)
                 ));
                 *out.add(i) = CEntHome {
                     entity_id: m_buf[i],
@@ -501,7 +505,10 @@ unsafe extern "C" fn ent_old_owns(
         }
         let mut res = false;
         pg_rs_call(p.rel, |eb| {
-            sift_rs_f2a_spm_owns_key(p.pm_object.cast(), member, key, &mut res, eb)
+            crate::status_of(
+                eb,
+                sift_rs_f2a_spm_owns_key(p.pm_object.cast(), member, key, &mut res),
+            )
         });
         *owns = res;
         true
@@ -520,35 +527,39 @@ pub(crate) unsafe extern "C" fn ent_owns_count(
         let pm = &*pm_ptr;
         if pm.probe.is_null() && pm.base.is_null() {
             return sift_rs_f2b_ent_owns_count_mem(
-                crate::scope::store::dims::slot_ent::SiftRsF2bEntOwnsCountMemArgs {
-                    member_ids: sift_pg_base::guard::opt_slice(pm.member_ids, pm.nmembers as usize),
-                    nmembers: pm.nmembers,
-                    offsets: sift_pg_base::guard::opt_slice(pm.offsets, pm.nmembers as usize + 1),
-                    key_ordinals: sift_pg_base::guard::opt_slice(
-                        pm.key_ordinals,
-                        pm.npairs as usize,
-                    ),
-                    scope_keys: sift_pg_base::guard::opt_slice(pm.scope_keys, pm.nkeys as usize),
-                    member,
-                    keys: sift_pg_base::guard::opt_slice(keys, nkeys as usize),
-                    nkeys,
-                    semi,
-                },
+                sift_pg_base::guard::opt_slice(pm.member_ids, pm.nmembers as usize),
+                pm.nmembers,
+                sift_pg_base::guard::opt_slice(pm.offsets, pm.nmembers as usize + 1),
+                sift_pg_base::guard::opt_slice(pm.key_ordinals, pm.npairs as usize),
+                sift_pg_base::guard::opt_slice(pm.scope_keys, pm.nkeys as usize),
+                member,
+                sift_pg_base::guard::opt_slice(keys, nkeys as usize),
+                nkeys,
+                semi,
             );
         }
         let mut owners = 0u32;
         pg_rs_call((*p_ptr).rel, |eb| {
             let mut it: SiftScopeOwnersC = core::mem::zeroed();
-            crate::try_status!(sift_rs_f2a_spm_owners(pm_ptr, member, &mut it, eb));
+            crate::try_status!(crate::status_of(
+                eb,
+                sift_rs_f2a_spm_owners(pm_ptr, member, &mut it)
+            ));
             if it.end - it.pos <= u64::from(nkeys) {
                 while !(semi && owners > 0) {
                     let (mut ord, mut has) = (0u32, false);
-                    crate::try_status!(sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has, eb));
+                    crate::try_status!(crate::status_of(
+                        eb,
+                        sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has)
+                    ));
                     if !has {
                         break;
                     }
                     let mut k = 0i64;
-                    crate::try_status!(sift_rs_f2a_spm_key_of(pm_ptr, ord, &mut k, eb));
+                    crate::try_status!(crate::status_of(
+                        eb,
+                        sift_rs_f2a_spm_key_of(pm_ptr, ord, &mut k)
+                    ));
                     if sift_rs_f2b_i64_in_sorted(
                         sift_pg_base::guard::opt_slice(keys, nkeys as usize),
                         k,
@@ -562,12 +573,9 @@ pub(crate) unsafe extern "C" fn ent_owns_count(
                         break;
                     }
                     let mut hit = false;
-                    crate::try_status!(sift_rs_f2a_spm_owns_key(
-                        pm_ptr,
-                        member,
-                        *keys.add(j),
-                        &mut hit,
-                        eb
+                    crate::try_status!(crate::status_of(
+                        eb,
+                        sift_rs_f2a_spm_owns_key(pm_ptr, member, *keys.add(j), &mut hit)
                     ));
                     if hit {
                         owners += 1;

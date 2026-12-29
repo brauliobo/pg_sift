@@ -12,8 +12,8 @@ use crate::f2::scope::exec::core::SiftScopeDimSetC;
 use crate::f2::scope::exec::run::abi::{CScopeMemberArrays, CSiftF2ScopeCfg};
 use crate::f2::scope::exec::run::core::int_key_of;
 use crate::f2::scope::exec::run::pg::{
-    BindIndexQualsArgs, bind_index_quals, clause_text_equality, deconstruct_array_raw,
-    dimension_predicates_match, excluded_column_supported, list_len, list_nth, scope_member_set,
+    bind_index_quals, clause_text_equality, deconstruct_array_raw, dimension_predicates_match,
+    excluded_column_supported, list_len, list_nth, scope_member_set,
     sift_f2e_pg_collation_deterministic, two_star_dim, tz_is_utc,
 };
 use crate::host::agg_class_of_oid;
@@ -208,14 +208,16 @@ pub(super) unsafe fn check_inner_joins_common(
                             let mut peq = false;
                             let oa = (*dim.rng_ord.add(a as usize)) as i32;
                             let ob = (*dim.rng_ord.add(b as usize)) as i32;
-                            crate::check_status(dimension_predicates_match(
-                                t.rdim.cast_mut().cast(),
-                                ptr::null_mut(),
-                                oa,
-                                ob,
-                                i64::from(mask),
-                                &mut peq,
+                            crate::check_status(crate::status_of(
                                 err,
+                                dimension_predicates_match(
+                                    t.rdim.cast_mut().cast(),
+                                    ptr::null_mut(),
+                                    oa,
+                                    ob,
+                                    i64::from(mask),
+                                    &mut peq,
+                                ),
                             ))?;
                             if peq {
                                 return Ok(false);
@@ -395,13 +397,15 @@ pub(super) unsafe fn bind_list_and_aggs(
                         return Ok(false);
                     }
                     let (mut sp_bytes, mut sp_len, mut cl_ok) = (ptr::null_mut(), 0i64, false);
-                    crate::check_status(clause_text_equality(
-                        tp.inner_spec.cast_mut().cast(),
-                        ext.agg_fclause[j],
-                        &mut sp_bytes,
-                        &mut sp_len,
-                        &mut cl_ok,
+                    crate::check_status(crate::status_of(
                         err,
+                        clause_text_equality(
+                            tp.inner_spec.cast_mut().cast(),
+                            ext.agg_fclause[j],
+                            &mut sp_bytes,
+                            &mut sp_len,
+                            &mut cl_ok,
+                        ),
                     ))?;
                     if !cl_ok {
                         return Ok(false);
@@ -502,16 +506,18 @@ pub(super) unsafe fn bind_quals_and_dims(
     let mut npred_i = 0i64;
     let mut ok_q = false;
     crate::check_status(unsafe {
-        bind_index_quals(BindIndexQualsArgs {
-            a0: tp.index.cast(),
-            b0: heap.cast(),
-            d0: tp.inner_spec.cast_mut().cast(),
-            i0: nkeys,
-            p_out: p_arr.as_mut_ptr().cast(),
-            i_out: &mut npred_i,
-            b_out: &mut ok_q,
+        crate::status_of(
             err,
-        })
+            bind_index_quals(
+                tp.index.cast(),
+                heap.cast(),
+                tp.inner_spec.cast_mut().cast(),
+                nkeys,
+                p_arr.as_mut_ptr().cast(),
+                &mut npred_i,
+                &mut ok_q,
+            ),
+        )
     })?;
     if !ok_q {
         return Ok(false);
@@ -535,15 +541,17 @@ pub(super) unsafe fn bind_quals_and_dims(
             let attno = i32::from(unsafe { (*cols.add(pr.col as usize)).attno });
             let mut ex_ok = false;
             crate::check_status(unsafe {
-                excluded_column_supported(
-                    tp.index.cast(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    tp.ord,
-                    attno,
-                    &mut ex_ok,
+                crate::status_of(
                     err,
+                    excluded_column_supported(
+                        tp.index.cast(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        tp.ord,
+                        attno,
+                        &mut ex_ok,
+                    ),
                 )
             })?;
             if ex_ok {
@@ -668,11 +676,9 @@ pub(super) unsafe fn scope_members_match(
             member: ptr::null_mut(),
             nkeys: ptr::null_mut(),
         };
-        crate::check_status(scope_member_set(
-            sc.cast_mut(),
-            (&raw mut members).cast(),
-            key,
+        crate::check_status(crate::status_of(
             err,
+            scope_member_set(sc.cast_mut(), (&raw mut members).cast(), key),
         ))?;
         if members.member.is_null() || members.n != dim.nexact {
             return Ok(false);

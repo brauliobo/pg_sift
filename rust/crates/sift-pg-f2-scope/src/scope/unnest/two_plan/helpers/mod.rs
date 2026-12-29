@@ -1,11 +1,5 @@
 //! Pure-Rust replacements for all former `pg_two_outer_*` and `pg_two_par_*` C hooks.
 
-mod args;
-use args::{BuildKvecsArgs, MergeIntoArgs};
-pub(crate) use args::{
-    PgTwoParCallSerialArgs, PgTwoParEmitResultArgs, PgTwoParEvalFiltersArgs, TwoOuterEmitTableArgs,
-    TwoOuterFillOutputsArgs, TwoParEvalFiltersArgs,
-};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
@@ -180,17 +174,15 @@ impl OuterOutputs {
 
 #[inline(always)]
 pub(crate) unsafe fn two_outer_fill_outputs(
-    TwoOuterFillOutputsArgs {
-        p_raw: _p_raw,
-        arm_idx: _arm_idx,
-        words,
-        row,
-        dw,
-        kv,
-        av,
-        av_valid,
-        out,
-    }: TwoOuterFillOutputsArgs<'_, '_>,
+    _p_raw: &StreamOuterPlan,
+    _arm_idx: u8,
+    words: *const *mut CSiftVec,
+    row: u16,
+    dw: *const i64,
+    kv: u32,
+    av: *const CStreamParValue,
+    av_valid: u32,
+    out: &mut OuterOutputs,
 ) {
     let vals_ptr = out.values.as_mut_ptr();
     let nulls_ptr = out.nulls.as_mut_ptr();
@@ -240,18 +232,16 @@ pub(crate) fn two_outer_fsum_add(acc: &mut CAggAcc, v: Datum, nan_op: u32) {
 }
 
 unsafe fn build_kvecs(
-    BuildKvecsArgs {
-        p,
-        groups,
-        gidx,
-        n,
-        codes,
-        kvecs,
-        kptrs,
-        storage,
-        kvalid,
-        err,
-    }: BuildKvecsArgs<'_, '_, '_, '_, '_, '_, '_>,
+    p: &StreamOuterPlan,
+    groups: &[StreamOuterGroup],
+    gidx: Option<&[u16]>,
+    n: usize,
+    codes: *const u8,
+    kvecs: &mut [CSiftVec; SIFT_AGG_MAX_KEYS],
+    kptrs: &mut [*mut c_void; SIFT_AGG_MAX_KEYS],
+    storage: &mut [core::mem::MaybeUninit<CSiftStrView>],
+    kvalid: &mut [[u64; VEC_WORDS]; SIFT_AGG_MAX_KEYS],
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -355,7 +345,8 @@ unsafe fn build_kvecs(
                                 let d = sift_agg_genkeys_datum(codes.cast(), c_int::from(src), w);
                                 let mut ptr = ptr::null();
                                 let mut len = 0u32;
-                                let st = t_pg_detoast_str(d, &mut ptr, &mut len, err);
+                                let st =
+                                    crate::status_of(err, t_pg_detoast_str(d, &mut ptr, &mut len));
                                 st.into_result()?;
                                 let view = make_str_view(ptr.cast::<u8>(), len);
                                 codes_seen[slot] = w;
@@ -440,34 +431,32 @@ impl OuterKvecScratch {
 
     unsafe fn merge_into(
         &mut self,
-        MergeIntoArgs {
-            p,
-            fold,
-            groups,
-            gidx,
-            n,
-            codes,
-            acc,
-            dist_agg,
-            dv,
-            cells,
-            err,
-        }: MergeIntoArgs<'_, '_, '_>,
+        p: &StreamOuterPlan,
+        fold: *mut u8,
+        groups: &[StreamOuterGroup],
+        gidx: Option<&[u16]>,
+        n: usize,
+        codes: *const u8,
+        acc: *const u8,
+        dist_agg: c_int,
+        dv: *mut u8,
+        cells: u64,
+        err: *mut SiftErrBuf,
     ) -> SiftStatus {
         // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
         unsafe {
-            crate::try_status!(build_kvecs(BuildKvecsArgs {
+            crate::try_status!(build_kvecs(
                 p,
                 groups,
                 gidx,
                 n,
                 codes,
-                kvecs: &mut self.kvecs,
-                kptrs: &mut self.kptrs,
-                storage: &mut self.storage,
-                kvalid: &mut self.kvalid,
+                &mut self.kvecs,
+                &mut self.kptrs,
+                &mut self.storage,
+                &mut self.kvalid,
                 err
-            }));
+            ));
 
             sift_rs_two_fold_merge_vecs(SiftRsTwoFoldMergeVecsArgs {
                 f: fold.cast(),
@@ -490,97 +479,100 @@ pub(crate) unsafe fn two_outer_emit_table(
     codes: *const u8,
     groups: &[StreamOuterGroup],
     acc: &[CAggAcc],
-    TwoOuterEmitTableArgs { cells, values, err }: TwoOuterEmitTableArgs<'_>,
-) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        if groups.is_empty() {
-            return SiftStatus::Ok;
-        }
-        let p = &*p_raw;
-        let s = &*(*p.plan).outer;
-        let nkeys = s.nkeys.max(0) as usize;
-        if scratch
-            .as_ref()
-            .is_none_or(|sc| sc.storage.len() < nkeys * VEC_LEN)
-        {
-            *scratch = Some(Box::new(OuterKvecScratch::new(nkeys)));
-        }
-        let sc = scratch.as_mut().unwrap_or_else(|| unreachable!());
-        crate::try_status!(sc.merge_into(MergeIntoArgs {
-            p,
-            fold,
-            groups,
-            gidx: None,
-            n: groups.len(),
-            codes,
-            acc: acc.as_ptr().cast(),
-            dist_agg: -1,
-            dv: ptr::null_mut(),
-            cells: u64::from(cells),
-            err
-        }));
-        if values.is_empty() {
-            return SiftStatus::Ok;
-        }
-        let mut m = p.distinct;
-        let mut dbuf_i64 = [core::mem::MaybeUninit::<i64>::uninit(); VEC_LEN];
-        let mut dbuf_i32 = [core::mem::MaybeUninit::<i32>::uninit(); VEC_LEN];
-        let mut gidx = [core::mem::MaybeUninit::<u16>::uninit(); VEC_LEN];
-        let nvalues = values.len();
-        let single_dist = p.distinct.count_ones() == 1;
-        let gidx_ptr = gidx.as_mut_ptr().cast::<u16>();
-        let d32_ptr = dbuf_i32.as_mut_ptr().cast::<i32>();
-        let d64_ptr = dbuf_i64.as_mut_ptr().cast::<i64>();
-        while m != 0 {
-            let j = m.trailing_zeros() as usize;
-            m &= m - 1;
-            let dt = (*s.agg.add(j)).arg.typid;
-            let dvt = vec_type_of_oid(dt);
-            let is_i32 = dvt == SVEC_I32;
-            let mut n = 0usize;
-            for (i, d) in values.iter().enumerate() {
-                if single_dist || usize::from(d.agg) == j {
-                    *gidx_ptr.add(n) = d.group;
-                    let w = outer_datum_word(dt, d.value);
-                    if is_i32 {
-                        *d32_ptr.add(n) = w as i32;
-                    } else {
-                        *d64_ptr.add(n) = w;
+    cells: u32,
+    values: &[StreamOuterDistinct],
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
+            if groups.is_empty() {
+                return SiftStatus::Ok;
+            }
+            let p = &*p_raw;
+            let s = &*(*p.plan).outer;
+            let nkeys = s.nkeys.max(0) as usize;
+            if scratch
+                .as_ref()
+                .is_none_or(|sc| sc.storage.len() < nkeys * VEC_LEN)
+            {
+                *scratch = Some(Box::new(OuterKvecScratch::new(nkeys)));
+            }
+            let sc = scratch.as_mut().unwrap_or_else(|| unreachable!());
+            crate::try_status!(sc.merge_into(
+                p,
+                fold,
+                groups,
+                None,
+                groups.len(),
+                codes,
+                acc.as_ptr().cast(),
+                -1,
+                ptr::null_mut(),
+                u64::from(cells),
+                err
+            ));
+            if values.is_empty() {
+                return SiftStatus::Ok;
+            }
+            let mut m = p.distinct;
+            let mut dbuf_i64 = [core::mem::MaybeUninit::<i64>::uninit(); VEC_LEN];
+            let mut dbuf_i32 = [core::mem::MaybeUninit::<i32>::uninit(); VEC_LEN];
+            let mut gidx = [core::mem::MaybeUninit::<u16>::uninit(); VEC_LEN];
+            let nvalues = values.len();
+            let single_dist = p.distinct.count_ones() == 1;
+            let gidx_ptr = gidx.as_mut_ptr().cast::<u16>();
+            let d32_ptr = dbuf_i32.as_mut_ptr().cast::<i32>();
+            let d64_ptr = dbuf_i64.as_mut_ptr().cast::<i64>();
+            while m != 0 {
+                let j = m.trailing_zeros() as usize;
+                m &= m - 1;
+                let dt = (*s.agg.add(j)).arg.typid;
+                let dvt = vec_type_of_oid(dt);
+                let is_i32 = dvt == SVEC_I32;
+                let mut n = 0usize;
+                for (i, d) in values.iter().enumerate() {
+                    if single_dist || usize::from(d.agg) == j {
+                        *gidx_ptr.add(n) = d.group;
+                        let w = outer_datum_word(dt, d.value);
+                        if is_i32 {
+                            *d32_ptr.add(n) = w as i32;
+                        } else {
+                            *d64_ptr.add(n) = w;
+                        }
+                        n += 1;
                     }
-                    n += 1;
-                }
-                if n > 0 && (n == VEC_LEN || i + 1 == nvalues) {
-                    let mut dv = CSiftVec::default();
-                    dv.data = if is_i32 {
-                        d32_ptr.cast()
-                    } else {
-                        d64_ptr.cast()
-                    };
-                    dv.len = n as u16;
-                    dv.all_valid = true;
-                    dv.dense = true;
-                    dv.r#type = dvt;
-                    let gidx_init = core::slice::from_raw_parts(gidx_ptr, n);
-                    crate::try_status!(sc.merge_into(MergeIntoArgs {
-                        p,
-                        fold,
-                        groups,
-                        gidx: Some(gidx_init),
-                        n,
-                        codes,
-                        acc: ptr::null(),
-                        dist_agg: j as i32,
-                        dv: (&raw mut dv).cast(),
-                        cells: 0,
-                        err
-                    }));
-                    n = 0;
+                    if n > 0 && (n == VEC_LEN || i + 1 == nvalues) {
+                        let mut dv = CSiftVec::default();
+                        dv.data = if is_i32 {
+                            d32_ptr.cast()
+                        } else {
+                            d64_ptr.cast()
+                        };
+                        dv.len = n as u16;
+                        dv.all_valid = true;
+                        dv.dense = true;
+                        dv.r#type = dvt;
+                        let gidx_init = core::slice::from_raw_parts(gidx_ptr, n);
+                        crate::try_status!(sc.merge_into(
+                            p,
+                            fold,
+                            groups,
+                            Some(gidx_init),
+                            n,
+                            codes,
+                            ptr::null(),
+                            j as i32,
+                            (&raw mut dv).cast(),
+                            0,
+                            err
+                        ));
+                        n = 0;
+                    }
                 }
             }
+            SiftStatus::Ok
         }
-        SiftStatus::Ok
-    }
+    })
 }
 
 pub(crate) unsafe fn two_outer_mark_spine(p_raw: *const StreamOuterPlan, matched: &[u64]) {
@@ -748,21 +740,19 @@ pub(crate) fn two_par_finalize(
 }
 
 pub(crate) unsafe fn two_par_eval_filters(
-    TwoParEvalFiltersArgs {
-        plan_raw,
-        bs_raw,
-        args,
-        keep_out,
-        nraw_out,
-        rows_out,
-        fstart_out,
-        fid_out,
-        fvalid_out,
-        coded,
-        keys,
-        n_out,
-        nf_out,
-    }: TwoParEvalFiltersArgs<'_, '_, '_>,
+    plan_raw: *const StreamPlan,
+    bs_raw: *const CSiftBatchSel,
+    args: *const *mut CSiftVec,
+    keep_out: *mut u64,
+    nraw_out: &mut u16,
+    rows_out: *mut u16,
+    fstart_out: *mut u16,
+    fid_out: *mut i64,
+    fvalid_out: *mut bool,
+    coded: u32,
+    keys: *const *mut CSiftVec,
+    n_out: &mut u16,
+    nf_out: &mut u16,
 ) {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
@@ -838,76 +828,70 @@ pub(crate) unsafe fn two_par_eval_filters(
 pub(crate) unsafe fn pg_two_par_clone_outer_plan(
     outer_plan: *const u8,
     out: &mut *mut c_void,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = crate::f2::scope::unnest::two_plan::helpers::two_par_clone_outer_plan(
             &*outer_plan.cast::<StreamOuterPlan>(),
         )
     };
-    SiftStatus::Ok
+    Ok(())
 }
 pub(crate) unsafe fn pg_two_par_fold_partials(
     fold: *mut u8,
     disjoint: u32,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe { crate::f2::scope::unnest::two_plan::helpers::two_par_fold_partials(fold, disjoint) };
-    SiftStatus::Ok
+    Ok(())
 }
 pub(crate) unsafe fn pg_two_par_pool_start(
     threads: i32,
     work_fn: unsafe extern "C" fn(i32, *mut c_void),
     stop_fn: unsafe extern "C" fn(*mut c_void),
     arg: *mut c_void,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         crate::f2::scope::unnest::two_plan::helpers::two_par_pool_start(
             threads, work_fn, stop_fn, arg,
         )
     };
-    SiftStatus::Ok
+    Ok(())
 }
 
 pub(crate) unsafe fn pg_two_par_eval_filters(
-    PgTwoParEvalFiltersArgs {
-        plan,
-        bs,
-        args,
-        keep_out,
-        nraw_out,
-        rows_out,
-        fstart_out,
-        fid_out,
-        fvalid_out,
-        coded,
-        keys,
-        n_out,
-        nf_out,
-        _err,
-    }: PgTwoParEvalFiltersArgs<'_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
-        crate::f2::scope::unnest::two_plan::helpers::two_par_eval_filters(
-            crate::f2::scope::unnest::two_plan::helpers::TwoParEvalFiltersArgs {
-                plan_raw: plan.cast(),
-                bs_raw: bs.cast(),
+    plan: *const u8,
+    bs: *const u8,
+    args: *const *mut CSiftVec,
+    keep_out: *mut u64,
+    nraw_out: &mut u16,
+    rows_out: *mut u16,
+    fstart_out: *mut u16,
+    fid_out: *mut i64,
+    fvalid_out: *mut bool,
+    coded: u32,
+    keys: *const *mut CSiftVec,
+    n_out: &mut u16,
+    nf_out: &mut u16,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|_err| {
+        unsafe {
+            crate::f2::scope::unnest::two_plan::helpers::two_par_eval_filters(
+                plan.cast(),
+                bs.cast(),
                 args,
                 keep_out,
-                nraw_out: &mut *nraw_out,
+                &mut *nraw_out,
                 rows_out,
                 fstart_out,
                 fid_out,
                 fvalid_out,
                 coded,
                 keys,
-                n_out: &mut *n_out,
-                nf_out: &mut *nf_out,
-            },
-        );
-    }
-    SiftStatus::Ok
+                &mut *n_out,
+                &mut *nf_out,
+            );
+        }
+        SiftStatus::Ok
+    })
 }
 pub(crate) fn pg_two_par_finalize(
     acc: &[CAggAcc],
@@ -926,67 +910,79 @@ pub(crate) fn pg_two_par_finalize(
     );
 }
 pub(crate) unsafe fn pg_two_par_emit_result(
-    PgTwoParEmitResultArgs {
-        emit_cb,
-        emit_words_cb,
-        arg,
-        naggs,
-        averages,
-        is_words,
-        arm,
-        row,
-        keys_vecs,
-        words,
-        key_valid,
-        agg_vals,
-        agg_valid,
-        _err,
-    }: PgTwoParEmitResultArgs,
-) -> SiftStatus {
-    let mut agg = [0usize; crate::f2::scope::unnest::two_plan::STREAM_MAX_AGGS];
-    for j in 0..(naggs.max(0) as usize) {
-        agg[j] = if ((averages >> j) & 1) != 0 {
-            unsafe { (*agg_vals.add(j)).avg.to_bits() as usize }
+    emit_cb: unsafe extern "C" fn(
+        *mut c_void,
+        i32,
+        u16,
+        *const *mut CSiftVec,
+        u32,
+        *const usize,
+        u32,
+    ),
+    emit_words_cb: unsafe fn(*mut c_void, i32, *const i64, u32, *const usize, u32),
+    arg: *mut c_void,
+    naggs: i32,
+    averages: u32,
+    is_words: bool,
+    arm: i32,
+    row: u16,
+    keys_vecs: *const *mut CSiftVec,
+    words: *const i64,
+    key_valid: u32,
+    agg_vals: *const CStreamParValue,
+    agg_valid: u32,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|_err| {
+        let mut agg = [0usize; crate::f2::scope::unnest::two_plan::STREAM_MAX_AGGS];
+        for j in 0..(naggs.max(0) as usize) {
+            agg[j] = if ((averages >> j) & 1) != 0 {
+                unsafe { (*agg_vals.add(j)).avg.to_bits() as usize }
+            } else {
+                unsafe { (*agg_vals.add(j)).count as usize }
+            };
+        }
+        if is_words {
+            unsafe { emit_words_cb(arg, arm, words, key_valid, agg.as_ptr(), agg_valid) };
         } else {
-            unsafe { (*agg_vals.add(j)).count as usize }
-        };
-    }
-    if is_words {
-        unsafe { emit_words_cb(arg, arm, words, key_valid, agg.as_ptr(), agg_valid) };
-    } else {
-        unsafe { emit_cb(arg, arm, row, keys_vecs, key_valid, agg.as_ptr(), agg_valid) };
-    }
-    SiftStatus::Ok
+            unsafe { emit_cb(arg, arm, row, keys_vecs, key_valid, agg.as_ptr(), agg_valid) };
+        }
+        SiftStatus::Ok
+    })
 }
 pub(crate) unsafe fn pg_two_par_call_serial(
-    PgTwoParCallSerialArgs {
-        serial_cb,
-        finish_fact_cb,
-        arg,
-        nraw,
-        rows,
-        first,
-        end,
-        keys,
-        args,
-        keep,
-        do_finish,
-        rejected,
-        _err,
-    }: PgTwoParCallSerialArgs,
-) -> SiftStatus {
-    let mut fs: crate::shared::CSiftBatchSel = FromZeros::new_zeroed();
-    fs.n_raw = nraw;
-    fs.n_active = end - first;
-    fs.has_sel = true;
-    for i in first..end {
-        let r = unsafe { *rows.add(usize::from(i)) };
-        fs.sel[usize::from(i - first)] = r;
-        fs.mask[usize::from(r >> 6)] |= 1u64 << (r & 63);
-    }
-    unsafe { serial_cb(arg, (&raw const fs).cast(), keys, args, keep.cast()) };
-    if do_finish && !unsafe { *rejected } {
-        unsafe { finish_fact_cb(arg) };
-    }
-    SiftStatus::Ok
+    serial_cb: unsafe fn(
+        *mut c_void,
+        *const c_void,
+        *const *mut CSiftVec,
+        *const *mut CSiftVec,
+        *const [u64; VEC_WORDS],
+    ),
+    finish_fact_cb: unsafe fn(*mut c_void),
+    arg: *mut c_void,
+    nraw: u16,
+    rows: *const u16,
+    first: u16,
+    end: u16,
+    keys: *const *mut CSiftVec,
+    args: *const *mut CSiftVec,
+    keep: *const u64,
+    do_finish: bool,
+    rejected: *const bool,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|_err| {
+        let mut fs: crate::shared::CSiftBatchSel = FromZeros::new_zeroed();
+        fs.n_raw = nraw;
+        fs.n_active = end - first;
+        fs.has_sel = true;
+        for i in first..end {
+            let r = unsafe { *rows.add(usize::from(i)) };
+            fs.sel[usize::from(i - first)] = r;
+            fs.mask[usize::from(r >> 6)] |= 1u64 << (r & 63);
+        }
+        unsafe { serial_cb(arg, (&raw const fs).cast(), keys, args, keep.cast()) };
+        if do_finish && !unsafe { *rejected } {
+            unsafe { finish_fact_cb(arg) };
+        }
+        SiftStatus::Ok
+    })
 }

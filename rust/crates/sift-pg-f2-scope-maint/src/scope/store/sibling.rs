@@ -7,12 +7,12 @@ use core::mem::size_of;
 use core::ptr;
 use sift_f2_cube::SiftMeasMask;
 use sift_f2_scope_store::scope_journal::{
-    MergeTwoPathChangedArgs, PendingJournalState, is_managed_journal_comment,
-    journal_worker_range_start, merge_two_path_changed, order_and_group_journals_by_heap,
-    order_dedup_start_journals, plan_journal_fill, scope_floor_lineage_changed,
+    PendingJournalState, is_managed_journal_comment, journal_worker_range_start,
+    merge_two_path_changed, order_and_group_journals_by_heap, order_dedup_start_journals,
+    plan_journal_fill, scope_floor_lineage_changed,
 };
 use sift_f2_scope_store::sibling_preagg_match::{
-    CmpSiblingCandArgs, PreaggCubeDescInput, ScopeMapMeasCheck, ScopeMatchTarget, cmp_sibling_cand,
+    PreaggCubeDescInput, ScopeMapMeasCheck, ScopeMatchTarget, cmp_sibling_cand,
     match_sibling_preagg_cube,
 };
 /* ---- 1. sibling_preagg.c FFI ---- */
@@ -122,38 +122,19 @@ pub(crate) fn sift_rs_f2b_sibling_match_cube(
     }
     Ok(())
 }
-pub(crate) struct SiftRsF2bSiblingCmpCandArgs {
-    pub(crate) a_gran: u8,
-    pub(crate) a_bytes: u64,
-    pub(crate) a_nblocks: u32,
-    pub(crate) a_ndims: u32,
-    pub(crate) b_gran: u8,
-    pub(crate) b_bytes: u64,
-    pub(crate) b_nblocks: u32,
-    pub(crate) b_ndims: u32,
-}
 pub(crate) fn sift_rs_f2b_sibling_cmp_cand(
-    SiftRsF2bSiblingCmpCandArgs {
-        a_gran,
-        a_bytes,
-        a_nblocks,
-        a_ndims,
-        b_gran,
-        b_bytes,
-        b_nblocks,
-        b_ndims,
-    }: SiftRsF2bSiblingCmpCandArgs,
+    a_gran: u8,
+    a_bytes: u64,
+    a_nblocks: u32,
+    a_ndims: u32,
+    b_gran: u8,
+    b_bytes: u64,
+    b_nblocks: u32,
+    b_ndims: u32,
 ) -> i32 {
-    match cmp_sibling_cand(CmpSiblingCandArgs {
-        a_gran,
-        a_bytes,
-        a_nblocks,
-        a_ndims,
-        b_gran,
-        b_bytes,
-        b_nblocks,
-        b_ndims,
-    }) {
+    match cmp_sibling_cand(
+        a_gran, a_bytes, a_nblocks, a_ndims, b_gran, b_bytes, b_nblocks, b_ndims,
+    ) {
         core::cmp::Ordering::Less => -1,
         core::cmp::Ordering::Equal => 0,
         core::cmp::Ordering::Greater => 1,
@@ -202,17 +183,17 @@ pub unsafe fn sift_rs_f2b_journal_merge_two_path(
     }: SiftRsF2bJournalMergeTwoPathArgs,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let merged = merge_two_path_changed(MergeTwoPathChangedArgs {
-            k0_keys: opt_slice(k0_keys, k0_n as usize),
-            k0_kept: opt_slice(k0_kept, k0_n as usize),
-            k0_added: opt_slice(k0_added, k0_n as usize),
-            k2_keys: opt_slice(k2_keys, k2_n as usize),
-            k2_kept: opt_slice(k2_kept, k2_n as usize),
-            k2_added: opt_slice(k2_added, k2_n as usize),
-            grouped_members: opt_slice(grouped, ngrouped as usize),
+        let merged = merge_two_path_changed(
+            opt_slice(k0_keys, k0_n as usize),
+            opt_slice(k0_kept, k0_n as usize),
+            opt_slice(k0_added, k0_n as usize),
+            opt_slice(k2_keys, k2_n as usize),
+            opt_slice(k2_kept, k2_n as usize),
+            opt_slice(k2_added, k2_n as usize),
+            opt_slice(grouped, ngrouped as usize),
             cap,
             via_added,
-        });
+        );
         let Some(res) = merged else {
             *overflow_out = true;
             return Ok(());

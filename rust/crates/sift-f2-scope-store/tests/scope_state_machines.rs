@@ -13,9 +13,8 @@ use sift_f2_scope_store::lineage::{
     SIFT_LINEAGE_F_PURE,
 };
 use sift_f2_scope_store::lineage_handoff::{
-    GranuleRelocTracker, HandoffEventInput, HandoffGranMap, HandoffPartSlot,
-    PlanHandoffMapCoreArgs, V3GenRun, adjust_v3_pdir_offsets,
-    coalesce_v3_part_runs, event_pure_for_scope, plan_handoff_map_core,
+    GranuleRelocTracker, HandoffEventInput, HandoffGranMap, HandoffPartSlot, V3GenRun,
+    adjust_v3_pdir_offsets, coalesce_v3_part_runs, event_pure_for_scope, plan_handoff_map_core,
 };
 
 #[test]
@@ -159,17 +158,17 @@ fn lineage_handoff_reloc_contiguous_and_v3_coalesce() {
         ],
         maps_hold: true,
     };
-    let plan = plan_handoff_map_core(PlanHandoffMapCoreArgs {
-        old_parts: &old_parts,
-        old_owners: Some(&[7, 7, 7]),
-        orig_total_g: 6,
-        orig_max_gen: 3,
-        retired: &[1, 3],
-        added_gens: &[10, 99],
-        events: &[ev],
-        read_bloom: 0,
-        allow_extra: true,
-    })
+    let plan = plan_handoff_map_core(
+        &old_parts,
+        Some(&[7, 7, 7]),
+        6,
+        3,
+        &[1, 3],
+        &[10, 99],
+        &[ev],
+        0,
+        true,
+    )
     .expect("relocated handoff succeeds with allow_extra");
     assert!(plan.any_remapped);
     assert_eq!(plan.new_total_g, 10);

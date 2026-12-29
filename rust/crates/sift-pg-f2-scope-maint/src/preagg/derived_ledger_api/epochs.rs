@@ -24,8 +24,7 @@ use crate::preagg::derived::abi::{
 };
 use crate::preagg::derived::epochs::{SiftDerivedEpoch, SiftDerivedWatermark};
 use crate::preagg::derived::io::{
-    SiftRecGetTryFn, SiftRecNextTryFn, SiftRsDerivedReadEpochTreeIoArgs,
-    SiftRsDerivedV2V3DirWriteArgs, err_from_buf, sift_rs_derived_dir_touched_pages,
+    SiftRecGetTryFn, SiftRecNextTryFn, err_from_buf, sift_rs_derived_dir_touched_pages,
     sift_rs_derived_read_epoch_tree_io, sift_rs_derived_read_epochs_io,
     sift_rs_derived_v2_v3_dir_write,
 };
@@ -34,7 +33,7 @@ use crate::preagg::derived::io_read::{
 };
 use crate::preagg::derived::ops::SiftExtentC;
 use crate::preagg::derived::v4::sift_derived_dir_wants_v4;
-use crate::preagg::derived::v4_api::{SiftDerivedV4DirWriteArgs, sift_derived_v4_dir_write};
+use crate::preagg::derived::v4_api::sift_derived_v4_dir_write;
 use core::ffi::{c_int, c_void};
 use core::mem::MaybeUninit;
 use core::mem::size_of;
@@ -90,16 +89,16 @@ pub(crate) unsafe fn derived_read_epoch_tree(
 ) -> bool {
     unsafe {
         read_epochs(index, |host, same, pages_read| {
-            sift_rs_derived_read_epoch_tree_io(SiftRsDerivedReadEpochTreeIoArgs {
-                host: &*host,
+            sift_rs_derived_read_epoch_tree_io(
+                &*host,
                 mark,
                 levels,
                 expected_pages,
                 check,
                 ledger,
-                same_out: same,
-                pages_read_out: pages_read,
-            })
+                same,
+                pages_read,
+            )
         })
     }
 }
@@ -634,27 +633,15 @@ pub(crate) unsafe fn derived_dir_touched_pages(
         touched
     }
 }
-pub(crate) struct SiftDerivedDirWriteArgs<'a0, 'a1> {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) ledger: *const SiftDerivedLedger,
-    pub(crate) previous: *const SiftDerivedLedger,
-    pub(crate) pgen: u64,
-    pub(crate) guard: *mut c_void,
-    pub(crate) blocks: &'a0 mut *mut u32,
-    pub(crate) nblocks: &'a1 mut c_int,
-    pub(crate) below: u32,
-}
 pub(crate) unsafe fn sift_derived_dir_write(
-    SiftDerivedDirWriteArgs {
-        index,
-        ledger,
-        previous,
-        pgen,
-        guard,
-        blocks,
-        nblocks,
-        below,
-    }: SiftDerivedDirWriteArgs<'_, '_>,
+    index: *mut sift_abi::HostRel,
+    ledger: *const SiftDerivedLedger,
+    previous: *const SiftDerivedLedger,
+    pgen: u64,
+    guard: *mut c_void,
+    blocks: &mut *mut u32,
+    nblocks: &mut c_int,
+    below: u32,
 ) -> u32 {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_DER_DIR_WRITE);
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_LAYOUT);
@@ -682,16 +669,9 @@ pub(crate) unsafe fn sift_derived_dir_write(
         #[cfg(not(feature = "testing"))]
         let (v4, v3, legacy_21) = (want_v4, true, false);
         if v4 {
-            return sift_derived_v4_dir_write(SiftDerivedV4DirWriteArgs {
-                index,
-                ledger,
-                previous,
-                generation: pgen,
-                guard,
-                blocks,
-                nblocks,
-                below,
-            });
+            return sift_derived_v4_dir_write(
+                index, ledger, previous, pgen, guard, blocks, nblocks, below,
+            );
         }
         let mut io = MaybeUninit::<SiftDerivedPgIoCtxC>::zeroed();
         let host = sift_derived_io_host_make(io.as_mut_ptr(), index, guard.cast());
@@ -759,28 +739,28 @@ pub(crate) unsafe fn sift_derived_dir_write(
             Some(sift_derived_rec_get_try)
         };
         crate::pg_result(index, || {
-            sift_rs_derived_v2_v3_dir_write(SiftRsDerivedV2V3DirWriteArgs {
-                host: &host,
-                ledger: &*ledger,
+            sift_rs_derived_v2_v3_dir_write(
+                &host,
+                &*ledger,
                 previous,
-                cur_ctx: ledger.cast_mut().cast(),
-                cur_get: get_fn,
+                ledger.cast_mut().cast(),
+                get_fn,
                 stream_ctx,
                 stream_next,
-                prev_ctx: previous.cast_mut().cast(),
+                previous.cast_mut().cast(),
                 prev_get,
                 v3,
                 legacy_21,
-                validate_only: validate,
+                validate,
                 root_branches,
-                nroot_branches: nroot,
-                generation: pgen,
+                nroot,
+                pgen,
                 below,
-                blocks_out: blocks,
-                nblocks_out: nblocks,
-                reused_out: &mut reused,
-                root_out: &mut root,
-            })
+                blocks,
+                nblocks,
+                &mut reused,
+                &mut root,
+            )
         });
         sift_pg_base::guard::free_opt(root_branches);
         #[cfg(feature = "testing")]

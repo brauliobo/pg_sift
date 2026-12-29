@@ -215,33 +215,19 @@ fn event_handoff_valid(ev: &HandoffEventInput, read_bloom: u64) -> bool {
         && ev.maps_hold
 }
 
-#[derive(Debug)]
-pub struct PlanHandoffMapCoreArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub old_parts: &'a0 [HandoffPartSlot],
-    pub old_owners: Option<&'a1 [u64]>,
-    pub orig_total_g: u64,
-    pub orig_max_gen: u64,
-    pub retired: &'a2 [u64],
-    pub added_gens: &'a3 [u64],
-    pub events: &'a4 [HandoffEventInput],
-    pub read_bloom: u64,
-    pub allow_extra: bool,
-}
 /// Plans a metadata-only partmap handoff over `old_parts` and `events`.
 ///
 /// Mirrors `plan_handoff_map` in `src/col/f2/scope/lineage_handoff.c`.
 pub fn plan_handoff_map_core(
-    PlanHandoffMapCoreArgs {
-        old_parts,
-        old_owners,
-        orig_total_g,
-        orig_max_gen,
-        retired,
-        added_gens,
-        events,
-        read_bloom,
-        allow_extra,
-    }: PlanHandoffMapCoreArgs<'_, '_, '_, '_, '_>,
+    old_parts: &[HandoffPartSlot],
+    old_owners: Option<&[u64]>,
+    orig_total_g: u64,
+    orig_max_gen: u64,
+    retired: &[u64],
+    added_gens: &[u64],
+    events: &[HandoffEventInput],
+    read_bloom: u64,
+    allow_extra: bool,
 ) -> Option<HandoffMapPlanOutput> {
     let mut parts = old_parts.to_vec();
     let mut owners = old_owners.map(|o| o.to_vec());
@@ -467,18 +453,6 @@ pub struct V3HandoffRunsOutput {
     pub old_aff_live: u64,
 }
 
-#[derive(Debug)]
-pub struct PlanHandoffV3RunsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub aff_part_ids: &'a0 [u64],
-    pub aff_ranges: &'a1 [(usize, usize)],
-    pub runs: &'a2 mut [V3GenRun],
-    pub orig_max_gen: u64,
-    pub retired: &'a3 [u64],
-    pub added_gens: &'a4 [u64],
-    pub events: &'a5 [HandoffEventInput],
-    pub read_bloom: u64,
-    pub allow_extra: bool,
-}
 /// Replays lineage events directly onto V3 affected-partition generation runs in
 /// `#![forbid(unsafe_code)]` Rust.
 ///
@@ -487,17 +461,15 @@ pub struct PlanHandoffV3RunsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
 /// fall back to `sift_f2s_lineage_plan_remap` (note `runs` may be mutated in-place
 /// only on `Some` — on `None`, caller receives unmodified `runs`!).
 pub fn plan_handoff_v3_runs(
-    PlanHandoffV3RunsArgs {
-        aff_part_ids,
-        aff_ranges,
-        runs,
-        orig_max_gen,
-        retired,
-        added_gens,
-        events,
-        read_bloom,
-        allow_extra,
-    }: PlanHandoffV3RunsArgs<'_, '_, '_, '_, '_, '_>,
+    aff_part_ids: &[u64],
+    aff_ranges: &[(usize, usize)],
+    runs: &mut [V3GenRun],
+    orig_max_gen: u64,
+    retired: &[u64],
+    added_gens: &[u64],
+    events: &[HandoffEventInput],
+    read_bloom: u64,
+    allow_extra: bool,
 ) -> Option<V3HandoffRunsOutput> {
     let mut work = runs.to_vec();
     let nruns = work.len();

@@ -1,6 +1,6 @@
 use super::*;
 use sift_pg_base::zero::FromZeros;
-struct EmitStreamAllocInitArgs {
+unsafe fn emit_stream_alloc_init(
     parent: *mut HostMemCtx,
     wide: bool,
     nrings: u32,
@@ -10,27 +10,12 @@ struct EmitStreamAllocInitArgs {
     use_opt: bool,
     pool_limit: u64,
     err: *mut SiftErrBuf,
-}
-unsafe fn emit_stream_alloc_init(
-    EmitStreamAllocInitArgs {
-        parent,
-        wide,
-        nrings,
-        has_time,
-        has_excl,
-        shard_mode,
-        use_opt,
-        pool_limit,
-        err,
-    }: EmitStreamAllocInitArgs,
 ) -> Result<*mut SiftEmitStreamState, SiftStatus> {
     unsafe {
         let mut mcxt = ptr::null_mut();
-        crate::check_status(sift_f2a_allocset_exact_create(
-            parent,
-            c"scope emit stream".as_ptr(),
-            &mut mcxt,
+        crate::check_status(crate::status_of(
             err,
+            sift_f2a_allocset_exact_create(parent, c"scope emit stream".as_ptr(), &mut mcxt),
         ))?;
         sift_f2a_mcxt_switch(mcxt);
         let tfl = sift_f2a_temp_file_limit();
@@ -63,7 +48,7 @@ unsafe fn emit_stream_alloc_init(
             b
         };
         let raw = Box::into_raw(b);
-        let st = sift_f2a_emit_stream_register_reset(mcxt, raw.cast(), err);
+        let st = crate::status_of(err, sift_f2a_emit_stream_register_reset(mcxt, raw.cast()));
         if !st.is_ok() {
             {
                 let _ = Box::from_raw(raw);
@@ -79,13 +64,9 @@ unsafe fn emit_stream_alloc_init(
         )]|
          -> SiftStatus {
             for &(pool, wr, flag) in items.iter() {
-                crate::try_status!(init_pool(
-                    pool,
-                    wr.map(|w| &mut *w),
-                    &mut *flag,
-                    mcxt,
-                    cap,
-                    err
+                crate::try_status!(crate::status_of(
+                    err,
+                    init_pool(pool, wr.map(|w| &mut *w), &mut *flag, mcxt, cap)
                 ));
             }
             SiftStatus::Ok
@@ -195,9 +176,8 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
     pool_limit: u64,
     parent: *mut HostMemCtx,
     st_out: &mut *mut SiftEmitStreamState,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (caller, emr) = (sift_host_current_mcxt(), &*em);
         let use_opt = !emr.legacy_f2
             && !emr.no_opt_streams
@@ -205,17 +185,17 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
                 || emr.nrollups_meta > 0
                 || (emr.hdr.flags & SIFT_SMETA_DSETS) != 0);
         let nrings = sift_hdr_rings(&emr.hdr);
-        let raw = match emit_stream_alloc_init(EmitStreamAllocInitArgs {
+        let raw = match emit_stream_alloc_init(
             parent,
-            wide: emr.hdr.total_granules > u64::from(SIFT_TOPK_COMPACT_GRANS),
+            emr.hdr.total_granules > u64::from(SIFT_TOPK_COMPACT_GRANS),
             nrings,
-            has_time: emr.hdr.time_leaf >= 0,
-            has_excl: (emr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
-            shard_mode: false,
+            emr.hdr.time_leaf >= 0,
+            (emr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0,
+            false,
             use_opt,
             pool_limit,
             err,
-        }) {
+        ) {
             Ok(p) => p,
             Err(st) => {
                 sift_f2a_mcxt_switch(caller);
@@ -257,22 +237,26 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         s.excl_wr.borrow = bfn;
         sift_f2a_mcxt_switch(caller);
         let st = {
-            let r = sift_rs_f2a_emit_l0_section(
-                s.out,
-                s.dir.as_mut_ptr(),
-                &mut s.nsec,
-                em,
-                &mut s.l0_off64,
+            let r = crate::status_of(
                 err,
-            );
-            if r.is_ok() {
-                sift_rs_f2a_emit_begin_section(
+                sift_rs_f2a_emit_l0_section(
                     s.out,
                     s.dir.as_mut_ptr(),
                     &mut s.nsec,
-                    SEC_SCOPE_L1,
-                    &mut s.l1_start,
+                    em,
+                    &mut s.l0_off64,
+                ),
+            );
+            if r.is_ok() {
+                crate::status_of(
                     err,
+                    sift_rs_f2a_emit_begin_section(
+                        s.out,
+                        s.dir.as_mut_ptr(),
+                        &mut s.nsec,
+                        SEC_SCOPE_L1,
+                        &mut s.l1_start,
+                    ),
                 )
             } else {
                 r
@@ -284,43 +268,22 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_begin(
         }
         *st_out = raw;
         SiftStatus::Ok
-    }
-}
-pub(crate) struct SiftRsF2aEmitStreamShardBeginArgs<'a0, 'a1, 'a2> {
-    pub(crate) l1_out: &'a0 mut SiftScopeWriteC,
-    pub(crate) wide: bool,
-    pub(crate) nrings: u32,
-    pub(crate) has_time: bool,
-    pub(crate) has_excl: bool,
-    pub(crate) pool_limit: u64,
-    pub(crate) st_out: &'a1 mut *mut SiftEmitStreamState,
-    pub(crate) err: &'a2 mut SiftErrBuf,
+    })
 }
 pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
-    SiftRsF2aEmitStreamShardBeginArgs {
-        l1_out,
-        wide,
-        nrings,
-        has_time,
-        has_excl,
-        pool_limit,
-        st_out,
-        err,
-    }: SiftRsF2aEmitStreamShardBeginArgs<'_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    l1_out: &mut SiftScopeWriteC,
+    wide: bool,
+    nrings: u32,
+    has_time: bool,
+    has_excl: bool,
+    pool_limit: u64,
+    st_out: &mut *mut SiftEmitStreamState,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let caller = sift_host_current_mcxt();
-        let raw = match emit_stream_alloc_init(EmitStreamAllocInitArgs {
-            parent: caller,
-            wide,
-            nrings,
-            has_time,
-            has_excl,
-            shard_mode: true,
-            use_opt: false,
-            pool_limit,
-            err,
-        }) {
+        let raw = match emit_stream_alloc_init(
+            caller, wide, nrings, has_time, has_excl, true, false, pool_limit, err,
+        ) {
             Ok(p) => p,
             Err(st) => {
                 sift_f2a_mcxt_switch(caller);
@@ -332,27 +295,22 @@ pub(crate) unsafe fn sift_rs_f2a_emit_stream_shard_begin(
         sift_f2a_mcxt_switch(caller);
         *st_out = raw;
         SiftStatus::Ok
-    }
+    })
 }
 unsafe fn stream_put_ring_as(
     out: *mut StringInfoDataC,
     rec: &SiftKeyRecC,
     wide: bool,
     nrings: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         for r in 0..nrings {
             let mut e = [SiftScopeNewestC::default(); SIFT_SCOPE_TOPK_CAP];
             let mut n = sift_ring_count(&rec.root, r);
             if !rec.from.is_null() {
-                crate::try_status!(sift_rs_f2a_scope_topk_get_ring(
-                    rec.from,
-                    &rec.root,
-                    r,
-                    e.as_mut_ptr(),
-                    &mut n,
-                    err
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_rs_f2a_scope_topk_get_ring(rec.from, &rec.root, r, e.as_mut_ptr(), &mut n)
                 ));
             } else {
                 let start = sift_ring_start(&rec.root, r, rec.topk_wide);
@@ -374,25 +332,21 @@ unsafe fn stream_put_ring_as(
                 order: ptr::null(),
             };
             let mut _wlen = 0u32;
-            crate::try_status!(sift_rs_f2a_topk_write(
-                &h,
-                wide,
-                out.cast(),
-                &mut _wlen,
-                err
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_topk_write(&h, wide, out.cast(), &mut _wlen)
             ));
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub(super) unsafe fn stream_pack_topk_block(
     out: *mut StringInfoDataC,
     start: u64,
     legacy: bool,
     packed_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         *packed_out = false;
         let or = &mut *out;
         let raw_len = (or.len as u64) - start;
@@ -427,13 +381,12 @@ pub(super) unsafe fn stream_pack_topk_block(
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub(super) unsafe fn stream_topk_flush_block(
     s: &mut SiftEmitStreamState,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let old = sift_f2a_mcxt_switch(s.mcxt);
         s.topk_dir.push(SiftScopeTopKBlock64C {
             raw_off: s.topk_raw,
@@ -441,13 +394,18 @@ pub(super) unsafe fn stream_topk_flush_block(
         });
         s.topk_raw += s.topk_blk.len as u64;
         let mut _packed = false;
-        let mut st = stream_pack_topk_block(&mut s.topk_blk, 0, false, &mut _packed, err);
+        let mut st = crate::status_of(
+            err,
+            stream_pack_topk_block(&mut s.topk_blk, 0, false, &mut _packed),
+        );
         if st.is_ok() {
-            st = sift_rs_f2a_scpool_append(
-                &mut s.topk_pool,
-                s.topk_blk.data.cast(),
-                s.topk_blk.len as u64,
+            st = crate::status_of(
                 err,
+                sift_rs_f2a_scpool_append(
+                    &mut s.topk_pool,
+                    s.topk_blk.data.cast(),
+                    s.topk_blk.len as u64,
+                ),
             );
         }
         s.topk_blk.len = 0;
@@ -458,17 +416,19 @@ pub(super) unsafe fn stream_topk_flush_block(
         s.topk_blk_keys = 0;
         sift_f2a_mcxt_switch(old);
         st
-    }
+    })
 }
 pub(super) unsafe fn stream_topk_append_raw(
     s: &mut SiftEmitStreamState,
     rec: &SiftKeyRecC,
     bytes: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         if rec.topk_wide != s.wide {
-            return stream_put_ring_as(&mut s.topk_blk, rec, s.wide, s.nrings, err);
+            return crate::status_of(
+                err,
+                stream_put_ring_as(&mut s.topk_blk, rec, s.wide, s.nrings),
+            );
         }
         if !rec.from.is_null() {
             if bytes == 0 {
@@ -477,12 +437,14 @@ pub(super) unsafe fn stream_topk_append_raw(
             let fm = &*rec.from;
             let off = scope_ring_offset(&rec.root);
             let mut tmp = vec![0u8; bytes as usize];
-            crate::try_status!(sift_f2a_bytes_read(
-                ptr::from_ref(&fm.topk),
-                off,
-                u64::from(bytes),
-                tmp.as_mut_ptr().cast(),
+            crate::try_status!(crate::status_of(
                 err,
+                sift_f2a_bytes_read(
+                    ptr::from_ref(&fm.topk),
+                    off,
+                    u64::from(bytes),
+                    tmp.as_mut_ptr().cast()
+                )
             ));
             return si_append(ptr::from_mut(&mut s.topk_blk).cast(), &tmp, err);
         }
@@ -491,5 +453,5 @@ pub(super) unsafe fn stream_topk_append_raw(
             return si_append(ptr::from_mut(&mut s.topk_blk).cast(), sl, err);
         }
         SiftStatus::Ok
-    }
+    })
 }

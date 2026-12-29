@@ -1,7 +1,7 @@
 use super::abi::{
     CScopeTopkDim, SCOPE_COL_HEAP, SCOPE_COL_KEY, SCOPE_TOPK_MAX, SIFT_SMETA_NULL_FILTERED,
 };
-use super::topk::{TopnMultiArgs, cell_datum, convert_int_fk, rel_schema_first, topn_multi};
+use super::topk::{cell_datum, convert_int_fk, rel_schema_first, topn_multi};
 use crate::f2::scope::common::Datum;
 use crate::scope::exec::run::core::scope_key_datum;
 use crate::scope::exec::run::pg::{
@@ -36,46 +36,24 @@ unsafe fn copy_slot_col(
         }
     }
 }
-#[derive(Debug)]
-pub struct TopkRunArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9, 'a10> {
-    pub css: *mut sift_abi::PgCustomScanState,
-    pub sp_in: &'a0 CScopeSpec,
-    pub scan_spec: &'a1 CSiftAggSpec,
-    pub rel: *mut HostRel,
-    pub sc: *mut sift_abi::HostScope,
-    pub km: *mut c_void,
-    pub limit_expr: *mut c_void,
-    pub offset_expr: *mut c_void,
-    pub w: &'a2 ScopeMonthWindowC,
-    pub keys: &'a3 [i64],
-    pub vals_out: &'a4 mut *mut *mut Datum,
-    pub nulls_out: &'a5 mut *mut *mut bool,
-    pub nrows_out: &'a6 mut i32,
-    pub cap_out: &'a7 mut i32,
-    pub heap_fetches: &'a8 mut u64,
-    pub fallback: &'a9 mut *const c_char,
-    pub err: &'a10 mut SiftErrBuf,
-}
 pub unsafe fn topk_run(
-    TopkRunArgs {
-        css,
-        sp_in,
-        scan_spec,
-        rel,
-        sc,
-        km,
-        limit_expr,
-        offset_expr,
-        w,
-        keys,
-        vals_out,
-        nulls_out,
-        nrows_out,
-        cap_out,
-        heap_fetches,
-        fallback,
-        err,
-    }: TopkRunArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    css: *mut sift_abi::PgCustomScanState,
+    sp_in: &CScopeSpec,
+    scan_spec: &CSiftAggSpec,
+    rel: *mut HostRel,
+    sc: *mut sift_abi::HostScope,
+    km: *mut c_void,
+    limit_expr: *mut c_void,
+    offset_expr: *mut c_void,
+    w: &ScopeMonthWindowC,
+    keys: &[i64],
+    vals_out: &mut *mut *mut Datum,
+    nulls_out: &mut *mut *mut bool,
+    nrows_out: &mut i32,
+    cap_out: &mut i32,
+    heap_fetches: &mut u64,
+    fallback: &mut *const c_char,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let mut sp = *sp_in;
@@ -166,16 +144,8 @@ pub unsafe fn topk_run(
         } else {
             0
         };
-        let Some((cells, row_keys)) = topn_multi(TopnMultiArgs {
-            sc,
-            sp: &sp,
-            w,
-            keys,
-            tie_leaf,
-            leaves: &leaves,
-            why: fallback,
-            err,
-        })?
+        let Some((cells, row_keys)) =
+            topn_multi(sc, &sp, w, keys, tie_leaf, &leaves, fallback, err)?
         else {
             return Ok(false);
         };

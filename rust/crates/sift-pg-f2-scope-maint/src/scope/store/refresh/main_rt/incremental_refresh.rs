@@ -2,43 +2,46 @@ use super::*;
 use crate::f2::scope::store::common::mcxt_create_switch;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
-pub(crate) struct RefreshIncrementalArgs<'a0, 'a1, 'a2> {
-    pub(crate) storage: &'a0 CScopeStorageFull,
-    pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) store: *mut CF2Store,
-    pub(crate) base: *const CScopeCfgFull,
-    pub(crate) mr: *const CManifestRead,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) old_in: &'a1 mut SiftScopeMetaC,
-    pub(crate) mode: i32,
-    pub(crate) cap: u64,
-    pub(crate) allow_v3_skip: bool,
-    pub(crate) frontier: u64,
-    pub(crate) partial_out: *mut bool,
-    pub(crate) held_out: *mut bool,
-    pub(crate) out_ref: &'a2 mut CSiftManifestScopeRef,
-    pub(crate) summary: *mut SiftPartDesc,
-    pub(crate) fallback_reason_out: *mut *const c_char,
+unsafe fn take_scope_stamps(
+    owner: *mut sift_abi::HostRel,
+    ord: i32,
+    snap: *mut sift_abi::HostSnap,
+    fresh_stamps: &mut [[u8; 16]; 3],
+) -> i32 {
+    let mut why = 0i32;
+    unsafe {
+        pg_rs_call(owner.cast(), |eb| {
+            crate::status_of(
+                eb,
+                sift_pg_w6a_scope_take(
+                    owner.cast(),
+                    ord,
+                    snap,
+                    fresh_stamps.as_mut_ptr().cast(),
+                    &mut why,
+                ),
+            )
+        });
+    }
+    why
 }
 pub(crate) unsafe fn refresh_incremental(
-    RefreshIncrementalArgs {
-        storage,
-        heap,
-        store,
-        base,
-        mr,
-        snap,
-        old_in,
-        mode,
-        cap,
-        allow_v3_skip,
-        frontier,
-        partial_out,
-        held_out,
-        out_ref,
-        summary,
-        fallback_reason_out,
-    }: RefreshIncrementalArgs<'_, '_, '_>,
+    storage: &CScopeStorageFull,
+    heap: *mut sift_abi::HostRel,
+    store: *mut CF2Store,
+    base: *const CScopeCfgFull,
+    mr: *const CManifestRead,
+    snap: *mut sift_abi::HostSnap,
+    old_in: &mut SiftScopeMetaC,
+    mode: i32,
+    cap: u64,
+    allow_v3_skip: bool,
+    frontier: u64,
+    partial_out: *mut bool,
+    held_out: *mut bool,
+    out_ref: &mut CSiftManifestScopeRef,
+    summary: *mut SiftPartDesc,
+    fallback_reason_out: *mut *const c_char,
 ) -> bool {
     unsafe {
         let rel = storage.base;
@@ -74,20 +77,18 @@ pub(crate) unsafe fn refresh_incremental(
                 && sift_f2s_map_cuts_match(base.cast(), (&raw const (*old).map_meas).cast());
             let bkts_ok = lists_ok && sift_f2s_lists_buckets_match(&*store, base, &*old);
             if !sift_f2_scope_store::refresh_exec::refresh_schema_compatible(
-                sift_f2_scope_store::refresh_exec::RefreshSchemaCompatibleArgs {
-                    schema_hash_eq: hash_eq,
-                    base_bins_ok: bins_ok,
-                    maps_ok,
-                    lists_ok,
-                    stored_measures: stored_m,
-                    cfg_nmeas: cfg.shape.nmeas,
-                    map_cuts_ok: cuts_ok,
-                    lists_buckets_ok: bkts_ok,
-                    old_has_dsets: ((*old).hdr.flags & SIFT_SMETA_DSETS) != 0,
-                    cfg_ndsets: cfg.shape.ndsets,
-                    old_dset_filter: sift_scope_dset_filter_meas(&*old),
-                    cfg_dset_filter: cfg.dset_filter_meas,
-                },
+                hash_eq,
+                bins_ok,
+                maps_ok,
+                lists_ok,
+                stored_m,
+                cfg.shape.nmeas,
+                cuts_ok,
+                bkts_ok,
+                ((*old).hdr.flags & SIFT_SMETA_DSETS) != 0,
+                cfg.shape.ndsets,
+                sift_scope_dset_filter_meas(&*old),
+                cfg.dset_filter_meas,
             ) {
                 note_fallback_reason(fallback_reason_out, c"schema_mismatch".as_ptr());
                 return false;
@@ -117,18 +118,18 @@ pub(crate) unsafe fn refresh_incremental(
             *held_out = true;
         }
         let ord = (*base).ord;
-        if !sift_f2s_refresh_edits(SiftF2sRefreshEditsArgs {
-            rel: owner.cast(),
+        if !sift_f2s_refresh_edits(
+            owner.cast(),
             ord,
-            m: old,
+            old,
             snap,
-            cap: member_cap,
-            changed: &mut changed,
-            edits: &mut edits,
-            allow_write: true,
-            fb: &mut pair_fallback,
-            journal_lagged: &mut journal_lagged,
-        }) {
+            member_cap,
+            &mut changed,
+            &mut edits,
+            true,
+            &mut pair_fallback,
+            &mut journal_lagged,
+        ) {
             let mut ckpt_reason = ptr::null();
             let mn = (*mr).n.max(0) as usize;
             let mut ebytes = vec![0u64; mn.max(1)];
@@ -139,21 +140,21 @@ pub(crate) unsafe fn refresh_incremental(
                 opt_slice(ebytes.as_ptr(), (mn as u32) as usize),
                 cap,
             );
-            if !sift_f2s_checkpoint_diff_pairs(SiftF2sCheckpointDiffPairsArgs {
-                storage: core::ptr::from_ref(storage).cast(),
+            if !sift_f2s_checkpoint_diff_pairs(
+                core::ptr::from_ref(storage).cast(),
                 heap,
-                store: store.cast(),
-                cfg: (&raw mut cfg).cast(),
+                store.cast(),
+                (&raw mut cfg).cast(),
                 snap,
-                old: old.cast(),
-                rb: (&raw mut rbudget).cast(),
-                live_rows: diff.kept_rows + diff.added_rows,
+                old.cast(),
+                (&raw mut rbudget).cast(),
+                diff.kept_rows + diff.added_rows,
                 rebuild_steps,
-                changed: (&raw mut changed).cast(),
-                edits_out: (&raw mut edits).cast(),
-                ranged: &mut ranged,
-                fallback_reason_out: &mut ckpt_reason,
-            }) {
+                (&raw mut changed).cast(),
+                (&raw mut edits).cast(),
+                &mut ranged,
+                &mut ckpt_reason,
+            ) {
                 sift_f2s_range_resume_clear(owner, ord);
                 note_fallback_reason(
                     fallback_reason_out,
@@ -166,18 +167,8 @@ pub(crate) unsafe fn refresh_incremental(
                 return false;
             }
             if !ranged {
-                let mut why = 0i32;
-                pg_rs_call(owner.cast(), |eb| {
-                    sift_pg_w6a_scope_take(
-                        owner.cast(),
-                        ord,
-                        snap,
-                        fresh_stamps.as_mut_ptr().cast(),
-                        &mut why,
-                        eb,
-                    )
-                });
-                can_restamp = why == SIFT_CONN_OK;
+                can_restamp =
+                    take_scope_stamps(owner, ord, snap, &mut fresh_stamps) == SIFT_CONN_OK;
             }
         } else if !edits.is_null()
             && (*edits).npairs > sift_f2s_refresh_pair_cap((&raw const rbudget).cast())
@@ -187,17 +178,7 @@ pub(crate) unsafe fn refresh_incremental(
             note_fallback_reason(fallback_reason_out, c"journal_unavailable".as_ptr());
             return false;
         } else if changed.n == 0 && journal_lagged && !ranged {
-            let mut why = 0i32;
-            pg_rs_call(owner.cast(), |eb| {
-                sift_pg_w6a_scope_take(
-                    owner.cast(),
-                    ord,
-                    snap,
-                    fresh_stamps.as_mut_ptr().cast(),
-                    &mut why,
-                    eb,
-                )
-            });
+            let why = take_scope_stamps(owner, ord, snap, &mut fresh_stamps);
             if why == SIFT_CONN_OK {
                 let nj = sift_pg_scope_njournals(sift_pg_scope_spec_at(owner.cast(), ord).cast())
                     .clamp(0, 3) as usize;
@@ -222,16 +203,16 @@ pub(crate) unsafe fn refresh_incremental(
                 return true;
             }
             if can_restamp
-                && refresh_restamp_only(RefreshRestampOnlyArgs {
+                && refresh_restamp_only(
                     storage,
-                    owner: owner.cast(),
+                    owner.cast(),
                     ord,
-                    old: &*old,
-                    fresh_stamps: &fresh_stamps,
-                    rbudget: &mut rbudget,
+                    &*old,
+                    &fresh_stamps,
+                    &mut rbudget,
                     out_ref,
                     summary,
-                })
+                )
             {
                 free_pair_maps(pairs, edits);
                 return true;
@@ -351,24 +332,24 @@ pub(crate) unsafe fn refresh_incremental(
         } else if ranged && !partial_out.is_null() {
             *partial_out = true;
         }
-        if !refresh_write_budgeted(RefreshWriteBudgetedArgs {
+        if !refresh_write_budgeted(
             storage,
             heap,
             store,
-            of_old: &cfg,
+            &cfg,
             mr,
-            snap: snap.cast(),
-            old: &mut *old,
-            diff: &diff,
-            changed: &mut changed,
+            snap.cast(),
+            &mut *old,
+            &diff,
+            &mut changed,
             pairs,
             out_ref,
             summary,
-            rb_in: &mut rbudget,
-            remapped_compaction: composed,
+            &mut rbudget,
+            composed,
             ranged,
             fallback_reason_out,
-        }) {
+        ) {
             handoff_cleanup(composed, &mut hplan, &mut handed_off);
             note_fallback_reason(fallback_reason_out, c"write_fallback".as_ptr());
             return false;
@@ -406,31 +387,17 @@ pub(crate) fn cap_maint_reader_lru(m: &mut SiftScopeMetaC) {
         );
     }
 }
-pub(crate) struct SiftScopeStorageRefreshArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) storage: &'a0 CScopeStorageFull,
-    pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) store: *mut CF2Store,
-    pub(crate) cfg: &'a1 CScopeCfgFull,
-    pub(crate) mr: &'a2 CManifestRead,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) summary: &'a3 mut SiftPartDesc,
-    pub(crate) cap: u64,
-    pub(crate) building: bool,
-    pub(crate) frontier: u64,
-}
 pub(crate) unsafe fn sift_scope_storage_refresh(
-    SiftScopeStorageRefreshArgs {
-        storage,
-        heap,
-        store,
-        cfg,
-        mr,
-        snap,
-        summary,
-        cap,
-        building,
-        frontier,
-    }: SiftScopeStorageRefreshArgs<'_, '_, '_, '_>,
+    storage: &CScopeStorageFull,
+    heap: *mut sift_abi::HostRel,
+    store: *mut CF2Store,
+    cfg: &CScopeCfgFull,
+    mr: &CManifestRead,
+    snap: *mut sift_abi::HostSnap,
+    summary: &mut SiftPartDesc,
+    cap: u64,
+    building: bool,
+    frontier: u64,
 ) -> i32 {
     unsafe {
         let (cx, parent) = mcxt_create_switch(
@@ -466,27 +433,27 @@ pub(crate) unsafe fn sift_scope_storage_refresh(
         );
         cap_maint_reader_lru(&mut old);
         let patched = !sift_pg_w6a_maint_step_lock_waiter()
-            && refresh_incremental(RefreshIncrementalArgs {
+            && refresh_incremental(
                 storage,
                 heap,
                 store,
-                base: cfg,
+                cfg,
                 mr,
                 snap,
-                old_in: &mut old,
+                &mut old,
                 mode,
-                cap: sift_f2_scope_store::refresh_exec::compute_storage_refresh_cap(
+                sift_f2_scope_store::refresh_exec::compute_storage_refresh_cap(
                     cap,
                     storage.publication_cost,
                 ),
-                allow_v3_skip: !building,
+                !building,
                 frontier,
-                partial_out: &mut partial,
-                held_out: &mut held,
-                out_ref: &mut out_ref,
+                &mut partial,
+                &mut held,
+                &mut out_ref,
                 summary,
-                fallback_reason_out: &mut fallback_reason,
-            });
+                &mut fallback_reason,
+            );
         sift_scope_meta_close(&mut old);
         let _ = sift_pg_w6b_mem_used(&mut mem);
         sift_pg_w6b_mem_end(&mut mem);
@@ -538,24 +505,24 @@ pub(crate) unsafe fn refresh_one(
             return rebuild_full(heap, rel, store, base, mr, snap);
         }
         cap_maint_reader_lru(&mut old);
-        let patched = refresh_incremental(RefreshIncrementalArgs {
-            storage: &storage,
+        let patched = refresh_incremental(
+            &storage,
             heap,
             store,
             base,
             mr,
             snap,
-            old_in: &mut old,
+            &mut old,
             mode,
-            cap: 0,
-            allow_v3_skip: true,
-            frontier: 0,
-            partial_out: ptr::null_mut(),
-            held_out: ptr::null_mut(),
-            out_ref: &mut out_ref,
-            summary: ptr::null_mut(),
-            fallback_reason_out: ptr::null_mut(),
-        });
+            0,
+            true,
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            &mut out_ref,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
         if !patched
             && old.hdr.schema_hash == u64::from((*(*store).schema).hash)
             && !cfg.explicit_rings
@@ -613,7 +580,9 @@ unsafe fn refresh_stale_for_test(
 pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBuilderFn) -> i32 {
     unsafe {
         let mut store = ptr::null_mut();
-        pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut store, eb));
+        pg_rs_call(rel, |eb| {
+            crate::status_of(eb, sift_pg_f2_store_open(rel, &mut store))
+        });
         let nscope = sift_f2s_nscopes(store).min(crate::abi::consts::SIFT_SCOPE_MAX as i32);
         if nscope <= 0 {
             return 0;
@@ -623,7 +592,7 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
         } else {
             let mut h = ptr::null_mut();
             pg_rs_call(rel, |eb| {
-                sift_pg_w6b_table_open_fact_nowait(rel, &mut h, eb)
+                crate::status_of(eb, sift_pg_w6b_table_open_fact_nowait(rel, &mut h))
             });
             if h.is_null() {
                 return 0;
@@ -646,9 +615,11 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             let mut no_snap = false;
             let mut snap: *mut sift_abi::HostSnap = ptr::null_mut();
             pg_rs_call(rel, |eb| sift_host_check_interrupts(eb));
-            pg_rs_call(rel, |eb| sift_pg_w6b_fsm_reclaim(rel, eb));
+            pg_rs_call(rel, |eb| crate::status_of(eb, sift_pg_w6b_fsm_reclaim(rel)));
             let bridge_pin = sift_f2s_bridge_build_begin(rel);
-            pg_rs_call(rel, |eb| sift_pg_w4_horizon_begin(rel, eb));
+            pg_rs_call(rel, |eb| {
+                crate::status_of(eb, sift_pg_w4_horizon_begin(rel))
+            });
             for s in 0..nscope {
                 needs_refresh[s as usize] =
                     sift_f2s_ready(rel, store.cast(), s) && !sift_f2_scope_current(rel, s);
@@ -659,13 +630,15 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             let mut got_mr = false;
             if stale > 0 {
                 pg_rs_call(rel, |eb| {
-                    sift_pg_w6b_try_settled_manifest(
-                        rel,
-                        store.cast(),
-                        budget,
-                        &mut mr,
-                        &mut got_mr,
+                    crate::status_of(
                         eb,
+                        sift_pg_w6b_try_settled_manifest(
+                            rel,
+                            store.cast(),
+                            budget,
+                            &mut mr,
+                            &mut got_mr,
+                        ),
                     )
                 });
             }
@@ -676,7 +649,9 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                 } else {
                     let expect_all = sift_f2s_expect_refs(rel, nscope);
                     if !keystores_ensured {
-                        pg_rs_call(rel, |eb| sift_pg_w6b_scope_keystores(heap, rel, eb));
+                        pg_rs_call(rel, |eb| {
+                            crate::status_of(eb, sift_pg_w6b_scope_keystores(heap, rel))
+                        });
                         keystores_ensured = true;
                     }
                     for s in 0..nscope {
@@ -688,11 +663,13 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                         }
                         let mut sc = CScopeCfgFull::default();
                         sift_pg_w6b_maint_stage(SCOPE_REFRESH_PHASE, s, nscope);
-                        pg_rs_call(rel, |eb| sift_pg_w6b_vacuum_delay_point(eb));
+                        pg_rs_call(rel, |eb| {
+                            crate::status_of(eb, sift_pg_w6b_vacuum_delay_point())
+                        });
                         sift_f2s_cfg(rel, store, s, (&raw mut sc).cast());
                         let built =
                             sift_f2s_build_scratch(build, heap, rel, store.cast(), &sc, &mr, snap);
-                        pg_rs_call(rel, |eb| sift_pg_w6b_pace_pay(eb));
+                        pg_rs_call(rel, |eb| crate::status_of(eb, sift_pg_w6b_pace_pay()));
                         if (built.flags & SIFT_SCOPEREF_ACTIVE) != 0 {
                             expect[n_built] = *expect_all.add(s as usize);
                             news[n_built] = built;
@@ -718,7 +695,9 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
                 if !mr.entries.is_null() {
                     sift_host_free(mr.entries.cast_mut());
                 }
-                pg_rs_call(rel, |eb| sift_pg_w6b_maint_request_refresh(rel, eb));
+                pg_rs_call(rel, |eb| {
+                    crate::status_of(eb, sift_pg_w6b_maint_request_refresh(rel))
+                });
                 break;
             }
             #[cfg(feature = "testing")]
@@ -748,7 +727,9 @@ pub(crate) unsafe fn refresh_scopes(rel: *mut sift_abi::HostRel, build: ScopeBui
             attempt += 1;
         }
         if attempt == 16 || sift_pg_w6b_is_autovacuum() && sift_pg_w6b_maint_step_spent(budget) {
-            pg_rs_call(rel, |eb| sift_pg_w6b_maint_request_refresh(rel, eb));
+            pg_rs_call(rel, |eb| {
+                crate::status_of(eb, sift_pg_w6b_maint_request_refresh(rel))
+            });
         }
         sift_f2s_bridge_prune(rel);
         if heap != rel {

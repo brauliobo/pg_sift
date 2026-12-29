@@ -208,7 +208,7 @@ pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
             if !c.dict_overflow && dn > 0 && dn <= 4 {
                 for i in 0..dn {
                     if freqs[i] > 0 {
-                        let bytes = { opt_slice(strs[i].cast::<u8>(), lens[i] as usize) };
+                        let bytes = opt_slice(strs[i].cast::<u8>(), lens[i] as usize);
                         active.push(bytes.to_vec());
                     }
                 }
@@ -219,7 +219,7 @@ pub(crate) unsafe fn sift_rs_f2b_lists_from_p1(
                 active_vals: active,
             });
         }
-        let dst = { &mut *lists_out };
+        let dst = &mut *lists_out;
         dst.n = 0;
         match infer_lists_from_p1(has_parent, usize::from(base_nmeas), &cs, &p1) {
             Some(items) => {
@@ -323,9 +323,9 @@ pub(crate) unsafe fn sift_rs_f2b_list_plan_decode_enums(
         let slots: Vec<u16> = lm.enums[..ne].iter().map(|e| e.slot).collect();
         let mask = list_mask.to_wire();
         let (uniq, map) = plan_decode_enum_leaves(&leaves, &slots, mask);
-        let u_dst = { opt_slice_mut(unique_out, LIST_ENUM_MAX) };
+        let u_dst = opt_slice_mut(unique_out, LIST_ENUM_MAX);
         u_dst[..uniq.len()].copy_from_slice(&uniq);
-        let m_dst = { opt_slice_mut(el_of_enum_out, LIST_ENUM_MAX) };
+        let m_dst = opt_slice_mut(el_of_enum_out, LIST_ENUM_MAX);
         m_dst[..map.len()].copy_from_slice(&map);
         *nel_out = uniq.len() as i32;
     }

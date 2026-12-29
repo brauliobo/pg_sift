@@ -2,7 +2,7 @@ use super::*;
 use crate::preagg::api::abi::{CDerivedBase, CPreaggIndexSpec};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
-struct CdCheckRecordGranulesArgs {
+unsafe fn cd_check_record_granules(
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
@@ -12,19 +12,6 @@ struct CdCheckRecordGranulesArgs {
     ng: u32,
     dirty_bits: *mut u64,
     stop_first: bool,
-}
-unsafe fn cd_check_record_granules(
-    CdCheckRecordGranulesArgs {
-        index,
-        base,
-        spec,
-        record,
-        cd_map,
-        start,
-        ng,
-        dirty_bits,
-        stop_first,
-    }: CdCheckRecordGranulesArgs,
 ) -> u32 {
     unsafe {
         let cspec = spec;
@@ -86,42 +73,29 @@ pub(crate) unsafe fn sift_preagg_cd_record_current(
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_RECORD_CURRENT);
     unsafe {
-        cd_check_record_granules(CdCheckRecordGranulesArgs {
+        cd_check_record_granules(
             index,
-            base: base.cast(),
+            base.cast(),
             spec,
             record,
             cd_map,
             start,
             ng,
-            dirty_bits: ptr::null_mut(),
-            stop_first: true,
-        }) == 0
+            ptr::null_mut(),
+            true,
+        ) == 0
     }
 }
-struct CdWalkSourceArgs<'a0> {
+unsafe fn cd_walk_source(
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     plan: *const sift_abi::handles::Plan,
     ledger: *const SiftDerivedLedger,
-    source: &'a0 SiftDerivedSourcePart,
+    source: &SiftDerivedSourcePart,
     dirty_bits: *mut u64,
     stop_first: bool,
     ok_out: *mut bool,
-}
-unsafe fn cd_walk_source(
-    CdWalkSourceArgs {
-        index,
-        base,
-        spec,
-        plan,
-        ledger,
-        source,
-        dirty_bits,
-        stop_first,
-        ok_out,
-    }: CdWalkSourceArgs<'_>,
 ) -> u32 {
     unsafe {
         let att_bloom = (*spec).att_bloom;
@@ -163,17 +137,9 @@ unsafe fn cd_walk_source(
                     break;
                 }
             } else {
-                dirty += cd_check_record_granules(CdCheckRecordGranulesArgs {
-                    index,
-                    base,
-                    spec,
-                    record: &item,
-                    cd_map,
-                    start,
-                    ng,
-                    dirty_bits,
-                    stop_first: false,
-                });
+                dirty += cd_check_record_granules(
+                    index, base, spec, &item, cd_map, start, ng, dirty_bits, false,
+                );
             }
             if !by_granule {
                 break;
@@ -199,17 +165,17 @@ pub(crate) unsafe fn sift_preagg_cd_source_current(
     }
     let mut ok = false;
     unsafe {
-        let _ = cd_walk_source(CdWalkSourceArgs {
+        let _ = cd_walk_source(
             index,
-            base: base.cast(),
+            base.cast(),
             spec,
             plan,
             ledger,
-            source: &*(source),
-            dirty_bits: ptr::null_mut(),
-            stop_first: true,
-            ok_out: &mut ok,
-        });
+            &*(source),
+            ptr::null_mut(),
+            true,
+            &mut ok,
+        );
     }
     ok
 }
@@ -227,42 +193,29 @@ pub(crate) unsafe fn sift_preagg_cd_dirty_granules(
         if base.is_null() || spec.is_null() || plan.is_null() {
             return (*source).part.ngranules.max(1);
         }
-        cd_walk_source(CdWalkSourceArgs {
+        cd_walk_source(
             index,
-            base: base.cast(),
+            base.cast(),
             spec,
             plan,
             ledger,
-            source: &*(source),
+            &*(source),
             dirty_bits,
-            stop_first: false,
-            ok_out: ptr::null_mut(),
-        })
+            false,
+            ptr::null_mut(),
+        )
     }
 }
-pub(crate) struct SiftPreaggRollupPartialsArgs<'a0> {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) spec: *const CPreaggIndexSpec,
-    pub(crate) dicts: *const *const SiftDictEnc,
-    pub(crate) ng: u32,
-    pub(crate) rows: u64,
-    pub(crate) granule_rows: u32,
-    pub(crate) level: u8,
-    pub(crate) partials: CSecInput,
-    pub(crate) out_len: &'a0 mut u64,
-}
 pub(crate) unsafe fn sift_preagg_rollup_partials(
-    SiftPreaggRollupPartialsArgs {
-        index,
-        spec,
-        dicts,
-        ng,
-        rows,
-        granule_rows,
-        level,
-        partials,
-        out_len,
-    }: SiftPreaggRollupPartialsArgs<'_>,
+    index: *mut sift_abi::HostRel,
+    spec: *const CPreaggIndexSpec,
+    dicts: *const *const SiftDictEnc,
+    ng: u32,
+    rows: u64,
+    granule_rows: u32,
+    level: u8,
+    partials: CSecInput,
+    out_len: &mut u64,
 ) -> *mut c_void {
     unsafe {
         *out_len = 0;
@@ -378,37 +331,20 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
         all_same
     }
 }
-pub(crate) struct SiftPreaggImageDeletesPreservedArgs {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) old_rec: *const SiftDerivedRecord,
-    pub(crate) part: *const sift_pg_col::host::types::CSiftPart,
-    pub(crate) old: *const super::super::abi::CDv,
-    pub(crate) base_g: u32,
-    pub(crate) dv: *const c_void,
-    pub(crate) base: *const super::super::abi::CDerivedBase,
-    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
-    pub(crate) cd_map: *const c_void,
-    pub(crate) local_dicts: *const sift_abi::PgBitmapset,
-    pub(crate) pred_attrs: *const sift_abi::PgBitmapset,
-    pub(crate) start: u32,
-    pub(crate) stop: u32,
-}
 pub(crate) unsafe fn sift_preagg_image_deletes_preserved(
-    SiftPreaggImageDeletesPreservedArgs {
-        index,
-        old_rec,
-        part,
-        old,
-        base_g,
-        dv,
-        base,
-        spec,
-        cd_map,
-        local_dicts,
-        pred_attrs,
-        start,
-        stop,
-    }: SiftPreaggImageDeletesPreservedArgs,
+    index: *mut sift_abi::HostRel,
+    old_rec: *const SiftDerivedRecord,
+    part: *const sift_pg_col::host::types::CSiftPart,
+    old: *const super::super::abi::CDv,
+    base_g: u32,
+    dv: *const c_void,
+    base: *const super::super::abi::CDerivedBase,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    cd_map: *const c_void,
+    local_dicts: *const sift_abi::PgBitmapset,
+    pred_attrs: *const sift_abi::PgBitmapset,
+    start: u32,
+    stop: u32,
 ) -> bool {
     crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_IMAGE_DELETES);
     unsafe {

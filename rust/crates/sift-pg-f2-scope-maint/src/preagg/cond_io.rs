@@ -224,31 +224,17 @@ pub(crate) unsafe fn sift_preagg_cond_build_begin(
         cb
     }
 }
-pub(crate) struct SiftPreaggCondBuildAddGranuleArgs {
-    pub(crate) cb: *mut SiftPreaggCondBuild,
-    pub(crate) g: u32,
-    pub(crate) cubes: *const SiftPreaggCubeDesc,
-    pub(crate) ncubes: c_int,
-    pub(crate) cols: *const SiftColIn,
-    pub(crate) nrows: c_int,
-    pub(crate) dicts: *const *const SiftDictEnc,
-    pub(crate) selected: *const bool,
-    pub(crate) gran_cells: *const *const c_void,
-    pub(crate) gran_ncells: *const u32,
-}
 pub(crate) unsafe fn sift_preagg_cond_build_add_granule(
-    SiftPreaggCondBuildAddGranuleArgs {
-        cb,
-        g,
-        cubes,
-        ncubes,
-        cols,
-        nrows,
-        dicts,
-        selected,
-        gran_cells,
-        gran_ncells,
-    }: SiftPreaggCondBuildAddGranuleArgs,
+    cb: *mut SiftPreaggCondBuild,
+    g: u32,
+    cubes: *const SiftPreaggCubeDesc,
+    ncubes: c_int,
+    cols: *const SiftColIn,
+    nrows: c_int,
+    dicts: *const *const SiftDictEnc,
+    selected: *const bool,
+    gran_cells: *const *const c_void,
+    gran_ncells: *const u32,
 ) {
     unsafe {
         if cb.is_null() || nrows <= 0 {

@@ -13,34 +13,20 @@ pub struct MergedChangedMembers {
     pub added: Vec<bool>,
 }
 
-#[derive(Debug)]
-pub struct MergeTwoPathChangedArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub k0_keys: &'a0 [i64],
-    pub k0_kept: &'a1 [bool],
-    pub k0_added: &'a2 [bool],
-    pub k2_keys: &'a3 [i64],
-    pub k2_kept: &'a4 [bool],
-    pub k2_added: &'a5 [bool],
-    pub grouped_members: &'a6 [i64],
-    pub cap: u32,
-    pub via_added: bool,
-}
 /// Merges sorted `(k0, k2)` journal changed-key sets with `grouped_members` under
 /// budget `cap`, returning `None` if unique changed members exceed `cap`.
 ///
 /// Mirrors `journals_changed` in `src/col/scope/journal.c`.
 pub fn merge_two_path_changed(
-    MergeTwoPathChangedArgs {
-        k0_keys,
-        k0_kept,
-        k0_added,
-        k2_keys,
-        k2_kept,
-        k2_added,
-        grouped_members,
-        cap,
-        via_added,
-    }: MergeTwoPathChangedArgs<'_, '_, '_, '_, '_, '_, '_>,
+    k0_keys: &[i64],
+    k0_kept: &[bool],
+    k0_added: &[bool],
+    k2_keys: &[i64],
+    k2_kept: &[bool],
+    k2_added: &[bool],
+    grouped_members: &[i64],
+    cap: u32,
+    via_added: bool,
 ) -> Option<MergedChangedMembers> {
     let mut seen: HashSet<i64> = HashSet::with_capacity(
         (k0_keys.len() + k2_keys.len() + grouped_members.len()).min(cap as usize),

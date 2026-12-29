@@ -399,29 +399,16 @@ pub(crate) unsafe fn sift_preagg_v2_remap_images(
     }
     fits
 }
-pub(crate) struct SiftPreaggV2CopyGranuleArgs {
-    pub(crate) b: *mut CPreaggBuild,
-    pub(crate) rel: *mut sift_abi::HostRel,
-    pub(crate) src: *const CPreaggPart,
-    pub(crate) sec: *const c_char,
-    pub(crate) from: u32,
-    pub(crate) to: u32,
-    pub(crate) gd: *const sift_abi::ffi::CSiftGranuleDesc,
-    pub(crate) map_key: Option<unsafe fn(*mut c_void, c_int, *mut i64) -> bool>,
-    pub(crate) arg: *mut c_void,
-}
 pub(crate) unsafe fn sift_preagg_v2_copy_granule(
-    SiftPreaggV2CopyGranuleArgs {
-        b,
-        rel,
-        src,
-        sec,
-        from,
-        to,
-        gd,
-        map_key,
-        arg,
-    }: SiftPreaggV2CopyGranuleArgs,
+    b: *mut CPreaggBuild,
+    rel: *mut sift_abi::HostRel,
+    src: *const CPreaggPart,
+    sec: *const c_char,
+    from: u32,
+    to: u32,
+    gd: *const sift_abi::ffi::CSiftGranuleDesc,
+    map_key: Option<unsafe fn(*mut c_void, c_int, *mut i64) -> bool>,
+    arg: *mut c_void,
 ) -> bool {
     let mut ok = false;
     unsafe {

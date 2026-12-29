@@ -274,10 +274,12 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
             pair
         } else {
             let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_f2b_hook_cache_create_cx_in_current(
-                    c"sift cache scope exclusions".as_ptr(),
-                    output,
+                crate::status_of(
                     eb,
+                    sift_f2b_hook_cache_create_cx_in_current(
+                        c"sift cache scope exclusions".as_ptr(),
+                        output,
+                    ),
                 )
             })?;
             let xbytes = sift_snap_vis_bytes(pk.snap);
@@ -333,11 +335,7 @@ pub(crate) unsafe fn sift_rs_f2b_gone_cache_put(
             pair
         };
         if !cube.is_null() {
-            sift_pg_base::host_result!(sift_f2b_hook_scube_copy_in_cx(
-                cube,
-                &mut cube_cx,
-                &mut cube_copy
-            ))?;
+            sift_f2b_hook_scube_copy_in_cx(cube, &mut cube_cx, &mut cube_copy)?;
             if !cube_cx.is_null() {
                 sift_cache_adopt_in(cube_cx, slot_cx);
             }
@@ -537,31 +535,17 @@ pub extern "C" fn sift_rs_f2b_probe_cache_inval(hash: u32) {
         });
     });
 }
-pub(crate) struct SiftRsF2bProbeCacheGetArgs<'a0, 'a1, 'a2> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) ix: *mut c_void,
-    pub(crate) a_att: i16,
-    pub(crate) b_att: i16,
-    pub(crate) key: i64,
-    pub(crate) snap: *const HostSnap,
-    pub(crate) vals_out: &'a0 mut *const i64,
-    pub(crate) n_out: &'a1 mut u32,
-    pub(crate) pin_out: *mut *mut c_void,
-    pub(crate) hit_out: &'a2 mut bool,
-}
 pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
-    SiftRsF2bProbeCacheGetArgs {
-        rel,
-        ix,
-        a_att,
-        b_att,
-        key,
-        snap,
-        vals_out,
-        n_out,
-        pin_out,
-        hit_out,
-    }: SiftRsF2bProbeCacheGetArgs<'_, '_, '_>,
+    rel: *mut HostRel,
+    ix: *mut c_void,
+    a_att: i16,
+    b_att: i16,
+    key: i64,
+    snap: *const HostSnap,
+    vals_out: &mut *const i64,
+    n_out: &mut u32,
+    pin_out: *mut *mut c_void,
+    hit_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if sift_cache_limit_bytes() == 0 {
@@ -616,27 +600,15 @@ pub(crate) unsafe fn sift_rs_f2b_probe_cache_get(
         Ok(())
     }
 }
-pub(crate) struct SiftF2sProbeCachePutArgs {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) ix: *mut sift_abi::HostRel,
-    pub(crate) a_att: i16,
-    pub(crate) b_att: i16,
-    pub(crate) key: i64,
-    pub(crate) snap: *const HostSnap,
-    pub(crate) vals: *const i64,
-    pub(crate) n: u32,
-}
 pub(crate) unsafe fn sift_f2s_probe_cache_put(
-    SiftF2sProbeCachePutArgs {
-        rel,
-        ix,
-        a_att,
-        b_att,
-        key,
-        snap,
-        vals,
-        n,
-    }: SiftF2sProbeCachePutArgs,
+    rel: *mut HostRel,
+    ix: *mut sift_abi::HostRel,
+    a_att: i16,
+    b_att: i16,
+    key: i64,
+    snap: *const HostSnap,
+    vals: *const i64,
+    n: u32,
 ) {
     unsafe {
         let mut env = CProbeEnv::default();

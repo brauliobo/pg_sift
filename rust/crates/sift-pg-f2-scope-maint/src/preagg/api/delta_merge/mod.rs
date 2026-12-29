@@ -14,14 +14,11 @@ pub(crate) unsafe fn sift_part_in_memory(
 }
 use super::super::corr::{SiftContribPatchInputC, sift_rs_preagg_contrib_patch_sections};
 use super::super::delta::{
-    SiftDeltaRowValsC, SiftPreaggReadsC, SiftRsPreaggV2RepatchExecArgs,
-    SiftRsPreaggV2SubtractExecArgs, SiftStrCellC, sift_rs_preagg_v2_repatch_exec,
+    SiftDeltaRowValsC, SiftPreaggReadsC, SiftStrCellC, sift_rs_preagg_v2_repatch_exec,
     sift_rs_preagg_v2_subtract_cols, sift_rs_preagg_v2_subtract_exec,
 };
 use super::super::fresh::sift_rs_preagg_normalize_dim;
-use super::super::merge::{
-    SiftRsPreaggPackSubtractedCellsArgs, sift_rs_preagg_pack_subtracted_cells,
-};
+use super::super::merge::sift_rs_preagg_pack_subtracted_cells;
 use super::super::ops::SiftPartDictC;
 use super::super::plan::SiftPreaggPlan;
 use super::super::soa_pack::sift_preagg_v2_assemble;
@@ -38,9 +35,8 @@ pub(super) use crate::f2::preagg::common::{
     SIFT_PMEAS_F4, SIFT_PMEAS_INT64, SIFT_PREAGG_GRANULE,
 };
 pub(super) use crate::f2::preagg::part::{
-    PreaggPatchPointsArgs, part_buf_append as sift_part_buf_append,
-    pg_memctx_switch as MemoryContextSwitchTo, preagg_patch_points as sift_preagg_patch_points,
-    sift_host_stat_add as sift_stat_add,
+    part_buf_append as sift_part_buf_append, pg_memctx_switch as MemoryContextSwitchTo,
+    preagg_patch_points as sift_preagg_patch_points, sift_host_stat_add as sift_stat_add,
 };
 use crate::host::{host_alloc_bytes, sift_granule_part_dict, sift_part_section};
 use crate::preagg::derived::abi::SiftDerivedRecord;
@@ -181,27 +177,15 @@ unsafe fn gather_rows<T: Copy>(rows: &[u32], src: *const T, len: usize, dst: *mu
         *slot = values[row as usize];
     }
 }
-struct ReadElemColArgs<'a0> {
+unsafe fn read_elem_col(
     v: *const sift_pg_col::host::types::CGranuleView,
     col: c_int,
-    rows: &'a0 [u32],
+    rows: &[u32],
     kind: u32,
     iout: *mut i64,
     fout: *mut f64,
     isnull: *mut bool,
     sout: *mut SiftStrCellC,
-}
-unsafe fn read_elem_col(
-    ReadElemColArgs {
-        v,
-        col,
-        rows,
-        kind,
-        iout,
-        fout,
-        isnull,
-        sout,
-    }: ReadElemColArgs<'_>,
 ) -> bool {
     unsafe {
         let Some(&last) = rows.last() else {
@@ -254,37 +238,20 @@ unsafe fn read_elem_col(
         true
     }
 }
-pub(crate) struct ReadColPointsArgs {
-    pub(crate) v: *const sift_pg_col::host::types::CGranuleView,
-    pub(crate) reads: *const SiftPreaggReadsC,
-    pub(crate) leaf: c_int,
-    pub(crate) is_elem: bool,
-    pub(crate) rows: *const u16,
-    pub(crate) nrows: u16,
-    pub(crate) erows: *const u32,
-    pub(crate) nerows: u32,
-    pub(crate) kind: u32,
-    pub(crate) iout: *mut i64,
-    pub(crate) fout: *mut f64,
-    pub(crate) isnull: *mut bool,
-    pub(crate) sout: *mut SiftStrCellC,
-}
 unsafe fn read_col_points(
-    ReadColPointsArgs {
-        v,
-        reads,
-        leaf,
-        is_elem,
-        rows,
-        nrows,
-        erows,
-        nerows,
-        kind,
-        iout,
-        fout,
-        isnull,
-        sout,
-    }: ReadColPointsArgs,
+    v: *const sift_pg_col::host::types::CGranuleView,
+    reads: *const SiftPreaggReadsC,
+    leaf: c_int,
+    is_elem: bool,
+    rows: *const u16,
+    nrows: u16,
+    erows: *const u32,
+    nerows: u32,
+    kind: u32,
+    iout: *mut i64,
+    fout: *mut f64,
+    isnull: *mut bool,
+    sout: *mut SiftStrCellC,
 ) -> bool {
     unsafe {
         let count = if is_elem { nerows } else { u32::from(nrows) };
@@ -292,16 +259,16 @@ unsafe fn read_col_points(
             return true;
         }
         if is_elem {
-            return read_elem_col(ReadElemColArgs {
+            return read_elem_col(
                 v,
-                col: leaf,
-                rows: core::slice::from_raw_parts(erows, nerows as usize),
+                leaf,
+                core::slice::from_raw_parts(erows, nerows as usize),
                 kind,
                 iout,
                 fout,
                 isnull,
                 sout,
-            });
+            );
         }
         if kind == SIFT_CELL_INT {
             sift_granule_point_ints(v, leaf, rows, nrows, iout, isnull);
@@ -315,16 +282,16 @@ unsafe fn read_col_points(
         } else {
             fout.cast()
         };
-        sift_preagg_patch_points(PreaggPatchPointsArgs {
-            gm: (*reads).prior_patch,
+        sift_preagg_patch_points(
+            (*reads).prior_patch,
             leaf,
             rows,
-            n: nrows,
-            want: kind as u8,
-            vals: val_ptr,
-            nulls: isnull,
-            strs: sout,
-        })
+            nrows,
+            kind as u8,
+            val_ptr,
+            isnull,
+            sout,
+        )
     }
 }
 pub(super) struct PointReadCtx {
@@ -348,21 +315,21 @@ pub(super) unsafe fn read_int_points(
         let nb = host_alloc_bytes(cap, false).cast::<bool>();
         *iout = ib;
         *isnull = nb;
-        read_col_points(ReadColPointsArgs {
-            v: ctx.v,
-            reads: ctx.reads,
+        read_col_points(
+            ctx.v,
+            ctx.reads,
             leaf,
             is_elem,
-            rows: ctx.rows,
-            nrows: ctx.nrows,
-            erows: ctx.erows,
-            nerows: ctx.nerows,
-            kind: SIFT_CELL_INT,
-            iout: ib,
-            fout: ptr::null_mut(),
-            isnull: nb,
-            sout: ptr::null_mut(),
-        })
+            ctx.rows,
+            ctx.nrows,
+            ctx.erows,
+            ctx.nerows,
+            SIFT_CELL_INT,
+            ib,
+            ptr::null_mut(),
+            nb,
+            ptr::null_mut(),
+        )
     }
 }
 pub(crate) unsafe fn sift_preagg_v2_subtract_cols(
@@ -421,20 +388,18 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
             let (mut offsets, mut offsets_len) = (ptr::null(), 0u32);
             if elements && (cdr.ndims > 0 || cdr.nmeasures > 0) {
                 if !super::exec_read::delta_elem_layout_exec(
-                    super::exec_read::DeltaElemLayoutExecArgs {
-                        cd,
-                        v,
-                        rows,
-                        nrows,
-                        edim: edim.as_mut_ptr(),
-                        emeas: emeas.as_mut_ptr(),
-                        edist: edist.as_mut_ptr(),
-                        eenum: &mut eenum,
-                        erows_out: &mut erows,
-                        nerows_out: &mut nerows,
-                        offsets_out: &mut offsets,
-                        offsets_len_out: &mut offsets_len,
-                    },
+                    cd,
+                    v,
+                    rows,
+                    nrows,
+                    edim.as_mut_ptr(),
+                    emeas.as_mut_ptr(),
+                    edist.as_mut_ptr(),
+                    &mut eenum,
+                    &mut erows,
+                    &mut nerows,
+                    &mut offsets,
+                    &mut offsets_len,
                 ) {
                     break 'work;
                 }
@@ -447,20 +412,9 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
                 len: 0,
                 cap: 0,
             };
-            if !read_rows(ReadRowsArgs {
-                cd,
-                v,
-                rows,
-                nrows,
-                erows,
-                nerows,
-                edim: &edim,
-                emeas: &emeas,
-                edist: &edist,
-                eenum,
-                reads,
-                rv: &mut rv,
-            }) {
+            if !read_rows(
+                cd, v, rows, nrows, erows, nerows, &edim, &emeas, &edist, eenum, reads, &mut rv,
+            ) {
                 break 'work;
             }
             if ncells > 0 {
@@ -475,28 +429,28 @@ pub unsafe extern "C" fn sift_preagg_v2_subtract(
                 gran,
             };
             crate::pg_result((*gran).rel, || {
-                sift_rs_preagg_v2_subtract_exec(SiftRsPreaggV2SubtractExecArgs {
-                    cd: &*cd,
-                    cells_raw: work,
+                sift_rs_preagg_v2_subtract_exec(
+                    &*cd,
+                    work,
                     ncells,
-                    dist_base: (*gran).dist.len as u32,
-                    out_patch_dist: &mut patch_dist,
-                    rv_c: &rv,
+                    (*gran).dist.len as u32,
+                    &mut patch_dist,
+                    &rv,
                     rows,
                     nrows,
                     nerows,
-                    elem_offsets: offsets,
-                    elem_offsets_len: offsets_len,
-                    edim: edim.as_ptr(),
-                    emeas: emeas.as_ptr(),
-                    edist: edist.as_ptr(),
+                    offsets,
+                    offsets_len,
+                    edim.as_ptr(),
+                    emeas.as_ptr(),
+                    edist.as_ptr(),
                     eenum,
                     reads,
-                    dist_read: Some(sift_preagg_dist_read_try),
-                    dist_free: Some(sift_preagg_pfree_cb),
-                    dist_ctx: (&raw mut io).cast(),
-                    out_ok: &mut ok,
-                })
+                    Some(sift_preagg_dist_read_try),
+                    Some(sift_preagg_pfree_cb),
+                    (&raw mut io).cast(),
+                    &mut ok,
+                )
             });
             if ok {
                 if patch_dist.len > 0 {
@@ -552,20 +506,20 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
         let edist = [false; SIFT_PREAGG_MAX_DIST];
         let mut reads = SiftPreaggReadsC::default();
         reads.meas = 1u32 << (m as u32);
-        if !read_rows(ReadRowsArgs {
+        if !read_rows(
             cd,
             v,
             rows,
             nrows,
-            erows: ptr::null(),
-            nerows: 0,
-            edim: &edim,
-            emeas: &emeas,
-            edist: &edist,
-            eenum: false,
-            reads: &reads,
-            rv: &mut rv,
-        }) {
+            ptr::null(),
+            0,
+            &edim,
+            &emeas,
+            &edist,
+            false,
+            &reads,
+            &mut rv,
+        ) {
             return false;
         }
         if ncells > 0 {
@@ -577,17 +531,9 @@ pub unsafe extern "C" fn sift_preagg_v2_repatch(
         }
         let mut ok = false;
         pg_global::result(|| {
-            sift_rs_preagg_v2_repatch_exec(SiftRsPreaggV2RepatchExecArgs {
-                cd: &*cd,
-                cells_raw: work,
-                ncells,
-                rv_c: &rv,
-                m,
-                values,
-                isnull,
-                nrows,
-                out_ok: &mut ok,
-            })
+            sift_rs_preagg_v2_repatch_exec(
+                &*cd, work, ncells, &rv, m, values, isnull, nrows, &mut ok,
+            )
         });
         if ok && ncells > 0 {
             ptr::copy_nonoverlapping(
@@ -612,27 +558,15 @@ pub(crate) fn sift_preagg_plan_keeps_fact_lists(plan: &SiftPreaggPlan) -> bool {
     }
     false
 }
-pub(crate) struct SiftPreaggDvSubtractSectionArgs<'a0> {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base_rel: *mut sift_abi::HostRel,
-    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
-    pub(crate) target: *const SiftDerivedRecord,
-    pub(crate) deltas: *const CPreaggDvPart,
-    pub(crate) ndeltas: c_int,
-    pub(crate) sec: *mut CSecInput,
-    pub(crate) nsections: &'a0 mut c_int,
-}
 pub(crate) unsafe fn sift_preagg_dv_subtract_section(
-    SiftPreaggDvSubtractSectionArgs {
-        index,
-        base_rel,
-        spec,
-        target,
-        deltas,
-        ndeltas,
-        sec,
-        nsections,
-    }: SiftPreaggDvSubtractSectionArgs<'_>,
+    index: *mut sift_abi::HostRel,
+    base_rel: *mut sift_abi::HostRel,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    target: *const SiftDerivedRecord,
+    deltas: *const CPreaggDvPart,
+    ndeltas: c_int,
+    sec: *mut CSecInput,
+    nsections: &mut c_int,
 ) -> bool {
     unsafe {
         let outer = sift_f2c_current_mem_ctx().cast::<u8>();
@@ -756,19 +690,17 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                     }
                     MemoryContextSwitchTo(gran_cx.cast());
                     let ok = super::exec_read::gran_open_and_subtract_exec(
-                        super::exec_read::GranOpenAndSubtractExecArgs {
-                            base_rel,
-                            bpart: bpart.cast(),
-                            gd: bdir.add(gr.granule as usize),
-                            g: gr.granule,
-                            want,
-                            cd,
-                            grans,
-                            reads: reads.cast(),
-                            ncubes,
-                            rows: gr.rows,
-                            nrows: gr.nrows,
-                        },
+                        base_rel,
+                        bpart.cast(),
+                        bdir.add(gr.granule as usize),
+                        gr.granule,
+                        want,
+                        cd,
+                        grans,
+                        reads.cast(),
+                        ncubes,
+                        gr.rows,
+                        gr.nrows,
                     );
                     MemoryContextSwitchTo(work_cx.cast());
                     MemoryContextReset(gran_cx.cast());
@@ -784,18 +716,18 @@ pub(crate) unsafe fn sift_preagg_dv_subtract_section(
                 };
                 let (mut nlive, mut ok) = (0u32, false);
                 crate::pg_result(index, || {
-                    sift_rs_preagg_pack_subtracted_cells(SiftRsPreaggPackSubtractedCellsArgs {
-                        cd: cd.add(k),
-                        cells_raw: (*grans.add(k)).cells.cast(),
-                        ncells: (*grans.add(k)).ncells,
-                        dist_read: sift_preagg_dist_read_try,
-                        free_fn: sift_preagg_pfree_cb,
-                        io_ctx: (&raw mut io).cast(),
-                        cells_out: cells_buf.add(k),
-                        dist_out: &mut dist_buf,
-                        nlive_out: &mut nlive,
-                        ok_out: &mut ok,
-                    })
+                    sift_rs_preagg_pack_subtracted_cells(
+                        cd.add(k),
+                        (*grans.add(k)).cells.cast(),
+                        (*grans.add(k)).ncells,
+                        sift_preagg_dist_read_try,
+                        sift_preagg_pfree_cb,
+                        (&raw mut io).cast(),
+                        cells_buf.add(k),
+                        &mut dist_buf,
+                        &mut nlive,
+                        &mut ok,
+                    )
                 });
                 if !ok {
                     return false;

@@ -80,35 +80,36 @@ pub(super) unsafe fn sift_pg_w5b_plan_hydrated_get(
     rel: *mut HostRel,
     cx: *mut HostMemCtx,
     out: &mut *const c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_pg_w5b_plan_get(rel, cx, true, out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_pg_w5b_plan_get(rel, cx, true, out) }
 }
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_bridge_pin(
     p: *mut CScopeParts,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            super::bridge_skip::sift_rs_f2b_bridge_pin(p.cast(), cx, (*p).rel)
-        })
-    }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
+        unsafe {
+            crate::guard::run_ffi(err, || {
+                super::bridge_skip::sift_rs_f2b_bridge_pin(p.cast(), cx, (*p).rel)
+            })
+        }
+    })
 }
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_bridge_mark_repl(
     p: *mut CScopeParts,
     gens: *const u64,
     n: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            super::bridge_skip::sift_rs_f2b_bridge_mark_replacements(p.cast(), cx, gens, n)
-        })
-    }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
+        unsafe {
+            crate::guard::run_ffi(err, || {
+                super::bridge_skip::sift_rs_f2b_bridge_mark_replacements(p.cast(), cx, gens, n)
+            })
+        }
+    })
 }
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_bridge_mark_unnamed(
@@ -116,29 +117,29 @@ pub(super) unsafe fn sift_pg_w5b_bridge_mark_unnamed(
     d: *const SiftPartDesc,
     part_id: u64,
     dead: *const c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
-    unsafe {
-        crate::guard::run_ffi(err, || {
-            super::bridge_skip::sift_rs_f2b_bridge_mark_unnamed(
-                p.cast(),
-                cx,
-                d.cast(),
-                (*d).part_gen,
-                part_id,
-                dead,
-            )
-        })
-    }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let cx = unsafe { crate::scope::store::delta::rt::sift_pg_mcxt_of(p) };
+        unsafe {
+            crate::guard::run_ffi(err, || {
+                super::bridge_skip::sift_rs_f2b_bridge_mark_unnamed(
+                    p.cast(),
+                    cx,
+                    d.cast(),
+                    (*d).part_gen,
+                    part_id,
+                    dead,
+                )
+            })
+        }
+    })
 }
 #[inline]
 pub(super) unsafe fn sift_pg_w5b_bridge_unpin(
     p: *mut CScopeParts,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe { super::bridge_skip::sift_f2s_bridge_unpin(p.cast()) };
-    SiftStatus::Ok
+    Ok(())
 }
 use crate::f2::cube::api_io::sift_v3_part_phys_first_at;
 #[inline]
@@ -159,28 +160,16 @@ unsafe fn sift_scope_dirty_fast(
         )
     }
 }
-pub(crate) struct SiftScopeRmaskBuildArgs {
-    pub(crate) m: *const SiftScopeMetaC,
-    pub(crate) keys: *const i64,
-    pub(crate) nkeys: u32,
-    pub(crate) changed: *const i64,
-    pub(crate) nchanged: u32,
-    pub(crate) src: *const crate::cube::abi::SiftScopeGranSourceC,
-    pub(crate) span: *const CSiftScopeSpan,
-    pub(crate) mask: *mut SiftScopeReadMaskC,
-}
 #[inline]
 unsafe fn sift_scope_rmask_build(
-    SiftScopeRmaskBuildArgs {
-        m,
-        keys,
-        nkeys,
-        changed,
-        nchanged,
-        src,
-        span,
-        mask,
-    }: SiftScopeRmaskBuildArgs,
+    m: *const SiftScopeMetaC,
+    keys: *const i64,
+    nkeys: u32,
+    changed: *const i64,
+    nchanged: u32,
+    src: *const crate::cube::abi::SiftScopeGranSourceC,
+    span: *const CSiftScopeSpan,
+    mask: *mut SiftScopeReadMaskC,
 ) {
     unsafe {
         crate::f2::cube::api_build::sift_scope_rmask_build(
@@ -202,7 +191,7 @@ pub(crate) unsafe fn sift_f2s_close_reader(sc: &mut CScopeHandle) {
             let pm = (*p).pm.cast::<SiftScopePairMapC>();
             if !pm.is_null() && !((*pm).probe).is_null() {
                 let mut eb = SiftErrBuf::default();
-                let _ = sift_rs_f2a_spm_free(pm, &mut eb);
+                let _ = crate::status_of(&mut eb, sift_rs_f2a_spm_free(pm));
             }
         }
         sift_scope_meta_close(&mut sc.meta);
@@ -499,7 +488,7 @@ pub(crate) unsafe fn sift_f2b_open_manifest_moved(
 ) -> SiftStatus {
     unsafe {
         let (o, mut ver) = (&*o_ptr, 0u64);
-        let rs = sift_pg_w5b_col_meta_manifest_ver(o.rel, &mut ver, &mut *e);
+        let rs = crate::status_of(&mut *e, sift_pg_w5b_col_meta_manifest_ver(o.rel, &mut ver));
         if rs == SiftStatus::Ok {
             *moved = ver != (*o.plan).manifest_version;
         }
@@ -512,14 +501,16 @@ pub(crate) unsafe fn sift_f2b_open_request_refresh(
 ) -> SiftStatus {
     unsafe {
         let o = &*o_ptr;
-        sift_pg_w5b_refresh_for_edits(
-            if o.owner != o.rel.cast() {
-                o.owner.cast()
-            } else {
-                o.rel
-            },
-            true,
+        crate::status_of(
             &mut *e,
+            sift_pg_w5b_refresh_for_edits(
+                if o.owner != o.rel.cast() {
+                    o.owner.cast()
+                } else {
+                    o.rel
+                },
+                true,
+            ),
         )
     }
 }

@@ -154,7 +154,7 @@ pub(crate) unsafe fn sift_host_preagg_cd_load_part(
             if !tv.has_col_delta {
                 return Ok(ptr::null_mut());
             }
-            let snap = { crate::host::sift_vacuum_maint_snap(true) };
+            let snap = crate::host::sift_vacuum_maint_snap(true);
             if snap.is_null() {
                 return Ok(ptr::null_mut());
             }

@@ -67,20 +67,21 @@ pub(crate) unsafe fn ixscan_next_row(
 pub(crate) unsafe fn keymap_hold_opt(
     km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
     hold: bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    if km.is_null() {
-        return SiftStatus::Ok;
-    }
-    unsafe {
-        host_try_copy(err, || {
-            if hold {
-                crate::host::sift_keymap_hold(km);
-            } else {
-                crate::host::sift_keymap_release(km);
-            }
-        })
-    }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        if km.is_null() {
+            return SiftStatus::Ok;
+        }
+        unsafe {
+            host_try_copy(err, || {
+                if hold {
+                    crate::host::sift_keymap_hold(km);
+                } else {
+                    crate::host::sift_keymap_release(km);
+                }
+            })
+        }
+    })
 }
 impl ProberState {
     pub(crate) unsafe fn init(
@@ -106,20 +107,18 @@ impl ProberState {
             let mut cid = 0u32;
             let mut scid = 0u32;
             crate::scope::store::pg::phase_stats::sift_pg_readiness_env(
-                crate::scope::store::pg::phase_stats::SiftPgReadinessEnvArgs {
-                    base: rel.cast(),
-                    sum: ptr::null_mut(),
-                    snap,
-                    ser: &mut ser,
-                    mvcc: &mut mvcc,
-                    hm: &mut hm,
-                    ep: &mut ep,
-                    bo: &mut bo,
-                    so: &mut so,
-                    inv: &mut inv,
-                    cid: &mut cid,
-                    scid: &mut scid,
-                },
+                rel.cast(),
+                ptr::null_mut(),
+                snap,
+                &mut ser,
+                &mut mvcc,
+                &mut hm,
+                &mut ep,
+                &mut bo,
+                &mut so,
+                &mut inv,
+                &mut cid,
+                &mut scid,
             );
             let mut pr = Self {
                 scan: [0u64; 10],
@@ -160,18 +159,18 @@ impl ProberState {
                 );
                 return Err(st2);
             }
-            crate::check_status(keymap_hold_opt(mb, true, &mut *err))?;
-            let st4 = keymap_hold_opt(ma, true, &mut *err);
+            crate::check_status(crate::status_of(&mut *err, keymap_hold_opt(mb, true)))?;
+            let st4 = crate::status_of(&mut *err, keymap_hold_opt(ma, true));
             if st4 != SiftStatus::Ok {
-                let _ = keymap_hold_opt(mb, false, &mut *err);
+                let _ = crate::status_of(&mut *err, keymap_hold_opt(mb, false));
                 return Err(st4);
             }
             Ok(pr)
         }
     }
     pub(crate) unsafe fn end(&mut self, err: *mut SiftErrBuf) {
-        let _ = unsafe { keymap_hold_opt(self.ma, false, &mut *err) };
-        let _ = unsafe { keymap_hold_opt(self.mb, false, &mut *err) };
+        let _ = unsafe { crate::status_of(&mut *err, keymap_hold_opt(self.ma, false)) };
+        let _ = unsafe { crate::status_of(&mut *err, keymap_hold_opt(self.mb, false)) };
         let _ = unsafe {
             crate::scope::store::pg::storage::sift_f2s_pg_ixscan_end(
                 self.scan.as_mut_ptr().cast(),
@@ -196,17 +195,15 @@ impl ProberState {
                 let mut got = false;
                 crate::try_status!(host_try_copy(err, || {
                     got = crate::scope::store::cow::api::sift_f2s_probe_cache_get(
-                        crate::scope::store::cow::api::SiftF2sProbeCacheGetArgs {
-                            rel: self.rel,
-                            ix: self.ix.cast(),
-                            a_att: self.a.attnum,
-                            b_att: self.b.attnum,
-                            key,
-                            snap: self.snap,
-                            vals: &mut hit,
-                            n: &mut nhit,
-                            pin: (&raw mut pin).cast(),
-                        },
+                        self.rel,
+                        self.ix.cast(),
+                        self.a.attnum,
+                        self.b.attnum,
+                        key,
+                        self.snap,
+                        &mut hit,
+                        &mut nhit,
+                        (&raw mut pin).cast(),
                     );
                 }));
                 if got {
@@ -313,16 +310,14 @@ impl ProberState {
                 let len_c = self.collected.len() as u32;
                 let st_p = host_try_copy(err, || {
                     crate::scope::store::over::probe_cache::sift_f2s_probe_cache_put(
-                        crate::scope::store::over::probe_cache::SiftF2sProbeCachePutArgs {
-                            rel: self.rel,
-                            ix: self.ix.cast(),
-                            a_att: self.a.attnum,
-                            b_att: self.b.attnum,
-                            key,
-                            snap: self.snap,
-                            vals: ptr_c,
-                            n: len_c,
-                        },
+                        self.rel,
+                        self.ix.cast(),
+                        self.a.attnum,
+                        self.b.attnum,
+                        key,
+                        self.snap,
+                        ptr_c,
+                        len_c,
                     );
                 });
                 if st_p != SiftStatus::Ok {
@@ -350,205 +345,177 @@ pub(crate) unsafe fn filter_allows(filter: *const i64, nfilter: u32, code: i64) 
     slice.binary_search(&code).is_ok()
 }
 /* ---- Scan Pairs / Probe Keys / Probe Via / Journal Probe / Ed One Hop ---- */
-pub(crate) struct SiftPgW5bScanPairsArgs<'a0, 'a1> {
-    pub(crate) btree: u32,
-    pub(crate) rel: *mut HostRel,
-    pub(crate) a_att: i16,
-    pub(crate) ma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(crate) b_att: i16,
-    pub(crate) mb: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(crate) snap: *mut HostSnap,
-    pub(crate) out: *mut ScopeSpool,
-    pub(crate) read: *mut CMemberRead,
-    pub(crate) out_io: &'a0 mut *mut ScopeSpool,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_pg_w5b_scan_pairs(
-    SiftPgW5bScanPairsArgs {
-        btree,
-        rel,
-        a_att,
-        ma,
-        b_att,
-        mb,
-        snap,
-        mut out,
-        read,
-        out_io,
-        err,
-    }: SiftPgW5bScanPairsArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
-        let mut ix = ptr::null_mut();
-        let st = sift_pg_w6b_index_open_share(btree, &mut ix, err);
-        sift_pg_base::try_status!(st);
-        let ta = rel_attr_meta(rel, a_att).typid;
-        let tb = rel_attr_meta(rel, b_att).typid;
-        let mut ka_p1 = core::ptr::null_mut();
-        let _ =
-            crate::scope::store::pg::reads::sift_f2s_pg_rel_indkey_find(ix.cast(), &raw mut ka_p1);
-        let ind0 = *ka_p1.cast::<i16>();
-        let indopt0 = crate::scope::store::pg::reads::sift_f2s_pg_w5b_scan_pairs(0, ix.cast());
-        if out.is_null() && (ind0 != a_att || (indopt0 & 1) != 0) {
-            let st_sp = host_try_copy(err, || {
-                out = crate::scope::store::cow::api::sift_scope_spool_new(
-                    (&raw mut (*read).mem).cast(),
-                    0, // SIFT_RUN_READ
-                );
-            });
-            if st_sp != SiftStatus::Ok {
-                sift_pg_w4_index_close_nolock(ix);
-                return st_sp;
-            }
-        }
-        let st_h1 = keymap_hold_opt(ma, true, err);
-        if st_h1 != SiftStatus::Ok {
-            sift_pg_w4_index_close_nolock(ix);
-            return st_h1;
-        }
-        let st_h2 = keymap_hold_opt(mb, true, err);
-        if st_h2 != SiftStatus::Ok {
-            let _ = keymap_hold_opt(ma, false, err);
-            sift_pg_w4_index_close_nolock(ix);
-            return st_h2;
-        }
-        let mut scan = [0u64; 10];
-        let mut ret_st = crate::scope::store::pg::storage::sift_f2s_pg_ixscan_init2(
-            0,
-            i64::from(a_att),
-            i64::from(b_att),
-            scan.as_mut_ptr().cast(),
-            rel.cast(),
-            ix.cast(),
-            snap,
-            err,
-        );
-        if ret_st == SiftStatus::Ok {
-            ret_st = crate::scope::store::pg::storage::sift_f2s_pg_ixscan_rescan(
-                scan.as_mut_ptr().cast(),
-                core::ptr::null_mut(),
-                err,
+    btree: u32,
+    rel: *mut HostRel,
+    a_att: i16,
+    ma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    b_att: i16,
+    mb: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut HostSnap,
+    mut out: *mut ScopeSpool,
+    read: *mut CMemberRead,
+    out_io: &mut *mut ScopeSpool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        unsafe {
+            let mut ix = ptr::null_mut();
+            let st = crate::status_of(err, sift_pg_w6b_index_open_share(btree, &mut ix));
+            sift_pg_base::try_status!(st);
+            let ta = rel_attr_meta(rel, a_att).typid;
+            let tb = rel_attr_meta(rel, b_att).typid;
+            let mut ka_p1 = core::ptr::null_mut();
+            let _ = crate::scope::store::pg::reads::sift_f2s_pg_rel_indkey_find(
+                ix.cast(),
+                &raw mut ka_p1,
             );
-        }
-        #[cfg(feature = "testing")]
-        let mut visits = 0u64;
-        while ret_st == SiftStatus::Ok {
-            let row = match ixscan_next_checked(scan.as_mut_ptr().cast(), err) {
-                Ok(Some(r)) => r,
-                Ok(None) => break,
-                Err(st) => {
-                    ret_st = st;
-                    break;
-                }
-            };
-            #[cfg(feature = "testing")]
-            {
-                visits += 1;
-            }
-            let (x, na, y, nb) = row;
-            if na || nb {
-                continue;
-            }
-            let code_b = match ixscan_key_code(tb, mb, y, err) {
-                Ok(v) => v,
-                Err(st) => {
-                    ret_st = st;
-                    break;
-                }
-            };
-            let mut matched: *const i64 = ptr::null();
-            if !read.is_null() {
-                matched =
-                    crate::scope::store::impact_members::sift_f2s_selected_key(read.cast(), code_b);
-                if matched.is_null() {
-                    continue;
-                }
-            }
-            let code_a = match ixscan_key_code(ta, ma, x, err) {
-                Ok(v) => v,
-                Err(st) => {
-                    ret_st = st;
-                    break;
-                }
-            };
-            if !out.is_null() {
-                ret_st = host_try_copy(err, || {
-                    crate::scope::store::cow::api::sift_scope_spool_put(out, code_a, code_b);
-                });
-            } else {
-                let mut cont = true;
-                ret_st = host_try_copy(err, || {
-                    cont = crate::scope::store::io_api::sift_f2s_member_add(
-                        read.cast(),
-                        code_a,
-                        matched,
+            let ind0 = *ka_p1.cast::<i16>();
+            let indopt0 = crate::scope::store::pg::reads::sift_f2s_pg_w5b_scan_pairs(0, ix.cast());
+            if out.is_null() && (ind0 != a_att || (indopt0 & 1) != 0) {
+                let st_sp = host_try_copy(err, || {
+                    out = crate::scope::store::cow::api::sift_scope_spool_new(
+                        (&raw mut (*read).mem).cast(),
+                        0, // SIFT_RUN_READ
                     );
                 });
-                if ret_st == SiftStatus::Ok && !cont {
-                    break;
+                if st_sp != SiftStatus::Ok {
+                    sift_pg_w4_index_close_nolock(ix);
+                    return st_sp;
                 }
             }
-        }
-        let _ = keymap_hold_opt(mb, false, err);
-        let _ = keymap_hold_opt(ma, false, err);
-        if ret_st == SiftStatus::Ok && !read.is_null() {
-            let mut ma_u_u1: u64 = 0;
-            let _ = crate::scope::store::pg::access::sift_f2s_pg_mem_used_fuse_par_merge_worker(
-                (&raw mut (*read).mem).cast(),
-                &raw mut ma_u_u1,
+            let st_h1 = crate::status_of(err, keymap_hold_opt(ma, true));
+            if st_h1 != SiftStatus::Ok {
+                sift_pg_w4_index_close_nolock(ix);
+                return st_h1;
+            }
+            let st_h2 = crate::status_of(err, keymap_hold_opt(mb, true));
+            if st_h2 != SiftStatus::Ok {
+                let _ = crate::status_of(err, keymap_hold_opt(ma, false));
+                sift_pg_w4_index_close_nolock(ix);
+                return st_h2;
+            }
+            let mut scan = [0u64; 10];
+            let mut ret_st = crate::scope::store::pg::storage::sift_f2s_pg_ixscan_init2(
+                0,
+                i64::from(a_att),
+                i64::from(b_att),
+                scan.as_mut_ptr().cast(),
+                rel.cast(),
+                ix.cast(),
+                snap,
                 err,
             );
+            if ret_st == SiftStatus::Ok {
+                ret_st = crate::scope::store::pg::storage::sift_f2s_pg_ixscan_rescan(
+                    scan.as_mut_ptr().cast(),
+                    core::ptr::null_mut(),
+                    err,
+                );
+            }
+            #[cfg(feature = "testing")]
+            let mut visits = 0u64;
+            while ret_st == SiftStatus::Ok {
+                let row = match ixscan_next_checked(scan.as_mut_ptr().cast(), err) {
+                    Ok(Some(r)) => r,
+                    Ok(None) => break,
+                    Err(st) => {
+                        ret_st = st;
+                        break;
+                    }
+                };
+                #[cfg(feature = "testing")]
+                {
+                    visits += 1;
+                }
+                let (x, na, y, nb) = row;
+                if na || nb {
+                    continue;
+                }
+                let code_b = match ixscan_key_code(tb, mb, y, err) {
+                    Ok(v) => v,
+                    Err(st) => {
+                        ret_st = st;
+                        break;
+                    }
+                };
+                let mut matched: *const i64 = ptr::null();
+                if !read.is_null() {
+                    matched = crate::scope::store::impact_members::sift_f2s_selected_key(
+                        read.cast(),
+                        code_b,
+                    );
+                    if matched.is_null() {
+                        continue;
+                    }
+                }
+                let code_a = match ixscan_key_code(ta, ma, x, err) {
+                    Ok(v) => v,
+                    Err(st) => {
+                        ret_st = st;
+                        break;
+                    }
+                };
+                if !out.is_null() {
+                    ret_st = host_try_copy(err, || {
+                        crate::scope::store::cow::api::sift_scope_spool_put(out, code_a, code_b);
+                    });
+                } else {
+                    let mut cont = true;
+                    ret_st = host_try_copy(err, || {
+                        cont = crate::scope::store::io_api::sift_f2s_member_add(
+                            read.cast(),
+                            code_a,
+                            matched,
+                        );
+                    });
+                    if ret_st == SiftStatus::Ok && !cont {
+                        break;
+                    }
+                }
+            }
+            let _ = crate::status_of(err, keymap_hold_opt(mb, false));
+            let _ = crate::status_of(err, keymap_hold_opt(ma, false));
+            if ret_st == SiftStatus::Ok && !read.is_null() {
+                let mut ma_u_u1: u64 = 0;
+                let _ = crate::scope::store::pg::access::sift_f2s_pg_mem_used_fuse_par_merge_worker(
+                    (&raw mut (*read).mem).cast(),
+                    &raw mut ma_u_u1,
+                    err,
+                );
+            }
+            let _ = crate::scope::store::pg::storage::sift_f2s_pg_ixscan_end(
+                scan.as_mut_ptr().cast(),
+                err,
+            );
+            sift_pg_w4_index_close_nolock(ix);
+            #[cfg(feature = "testing")]
+            crate::scope::store::pg_leaf::debug1_str(&format!(
+                "scope pair source: visits={visits}"
+            ));
+            *out_io = out;
+            ret_st
         }
-        let _ =
-            crate::scope::store::pg::storage::sift_f2s_pg_ixscan_end(scan.as_mut_ptr().cast(), err);
-        sift_pg_w4_index_close_nolock(ix);
-        #[cfg(feature = "testing")]
-        crate::scope::store::pg_leaf::debug1_str(&format!("scope pair source: visits={visits}"));
-        *out_io = out;
-        ret_st
-    }
-}
-pub(crate) struct SiftPgW5bProbeKeysArgs<'a0, 'a1> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) ix: *mut c_void,
-    pub(crate) a_att: i16,
-    pub(crate) b_att: i16,
-    pub(crate) ma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(crate) mb: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(crate) snap: *mut HostSnap,
-    pub(crate) keys: *const i64,
-    pub(crate) nkeys: u32,
-    pub(crate) pairs: *mut ScopeSpool,
-    pub(crate) filter: *const i64,
-    pub(crate) nfilter: u32,
-    pub(crate) reverse: bool,
-    pub(crate) mem: *mut u8,
-    pub(crate) batch: bool,
-    pub(crate) visits_out: &'a0 mut u64,
-    pub(crate) err: &'a1 mut SiftErrBuf,
+    })
 }
 pub(crate) unsafe fn sift_pg_w5b_probe_keys(
-    SiftPgW5bProbeKeysArgs {
-        rel,
-        ix,
-        a_att,
-        b_att,
-        ma,
-        mb,
-        snap,
-        keys,
-        nkeys,
-        pairs,
-        filter,
-        nfilter,
-        reverse,
-        mem,
-        batch,
-        visits_out,
-        err,
-    }: SiftPgW5bProbeKeysArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
+    rel: *mut HostRel,
+    ix: *mut c_void,
+    a_att: i16,
+    b_att: i16,
+    ma: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    mb: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    snap: *mut HostSnap,
+    keys: *const i64,
+    nkeys: u32,
+    pairs: *mut ScopeSpool,
+    filter: *const i64,
+    nfilter: u32,
+    reverse: bool,
+    mem: *mut u8,
+    batch: bool,
+    visits_out: &mut u64,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let mut pr = sift_pg_base::try_status!(
             value,
             ProberState::init(rel, ix.cast(), a_att, b_att, ma, mb, snap, err)
@@ -676,5 +643,5 @@ pub(crate) unsafe fn sift_pg_w5b_probe_keys(
         pr.end(err);
         *visits_out = pr.visits;
         st
-    }
+    })
 }

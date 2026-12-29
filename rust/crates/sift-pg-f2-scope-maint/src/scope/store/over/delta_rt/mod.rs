@@ -19,21 +19,19 @@ use crate::scope::store::over::exec::{
     sift_rs_f2b_cached_slab_count, sift_rs_f2b_slab_meas_null, sift_rs_f2b_slab_path_exact,
 };
 use crate::scope::store::over::rowset::{
-    SiftRsF2bRowsetAppendCachedSlabArgs, sift_rs_f2b_rowset_append_cached_slab,
-    sift_rs_f2b_rowset_copy_cached_part, sift_rs_f2b_rowset_to_cache_entry,
-    sift_rs_f2b_slab_entry_alloc, sift_rs_f2b_slab_entry_free,
+    sift_rs_f2b_rowset_append_cached_slab, sift_rs_f2b_rowset_copy_cached_part,
+    sift_rs_f2b_rowset_to_cache_entry, sift_rs_f2b_slab_entry_alloc, sift_rs_f2b_slab_entry_free,
 };
 use crate::scope::store::over::rt::{sift_f2s_added_slab_rows, sift_f2s_rowset_new};
 use crate::scope::store::pg::sift_pg_w4_xs_fallback;
 use crate::scope::store::query_rt::{sift_pg_vis_part_inserts_settled, sift_pg_vis_snap_xmin};
 use crate::scope::store::slot_abi::{
     CCachedSlabRef, CChainStamp, CScopeRowSetFull, CScopeSlotFull, OFF_PARTS_LIST_MEAS,
-    OFF_PARTS_NEED_COMPLETE_MAPS, OFF_PARTS_XC, SiftPgW5aL0SlabReadArgs, parts_field,
-    scale_time_i64, sift_pg_w5a_dv_stamp, sift_pg_w5a_f2_rel_hash, sift_pg_w5a_in_xact_xid,
-    sift_pg_w5a_l0_slab_read, sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_pdel_idx_has,
-    sift_pg_w5a_pend_del_stamp, sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new,
-    sift_pg_w5a_rowbuf_reparent, sift_pg_w5a_snap_is_mvcc, sift_pg_w5a_vis_inserted_cached,
-    sift_pg_w5a_xs_bypass,
+    OFF_PARTS_NEED_COMPLETE_MAPS, OFF_PARTS_XC, parts_field, scale_time_i64, sift_pg_w5a_dv_stamp,
+    sift_pg_w5a_f2_rel_hash, sift_pg_w5a_in_xact_xid, sift_pg_w5a_l0_slab_read,
+    sift_pg_w5a_l0_slab_stamp, sift_pg_w5a_pdel_idx_has, sift_pg_w5a_pend_del_stamp,
+    sift_pg_w5a_rowbuf_free, sift_pg_w5a_rowbuf_new, sift_pg_w5a_rowbuf_reparent,
+    sift_pg_w5a_snap_is_mvcc, sift_pg_w5a_vis_inserted_cached, sift_pg_w5a_xs_bypass,
 };
 use crate::scope::store::structs::{CScopeParts, CScopeSlabCacheEntry, CScopeSlot};
 use crate::scope::store::types::sift_pg_rel_locator_copy;
@@ -95,7 +93,7 @@ pub(crate) unsafe fn slot_dv_stamp(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSl
             let mut st = CChainStamp::default();
             unsafe {
                 pg_rs_call((*p_ptr).rel, |eb| {
-                    sift_pg_w5a_dv_stamp((*p_ptr).rel, s.d.dv_blk, &mut st, eb)
+                    crate::status_of(eb, sift_pg_w5a_dv_stamp((*p_ptr).rel, s.d.dv_blk, &mut st))
                 })
             };
             s.dv_stamp = st;
@@ -373,9 +371,9 @@ pub(crate) unsafe fn cache_slab_entry(
             if !sc.mem.is_null() {
                 sift_f2s_mem_hold(sc.mem.cast());
             }
-            let rb_xmin = { *rb_ptr.byte_add(32).cast::<*const u32>() };
-            let rb_cmin = { *rb_ptr.byte_add(40).cast::<*const u32>() };
-            let rb_tid = { *rb_ptr.byte_add(24).cast::<*const u64>() };
+            let rb_xmin = *rb_ptr.byte_add(32).cast::<*const u32>();
+            let rb_cmin = *rb_ptr.byte_add(40).cast::<*const u32>();
+            let rb_tid = *rb_ptr.byte_add(24).cast::<*const u64>();
             let xc = parts_field::<c_void>(p_ptr, OFF_PARTS_XC);
             let float_mm = CSiftMeasMask {
                 w: sc.shape.float_meas.w,
@@ -462,27 +460,15 @@ pub(crate) unsafe fn slab_owns_any_cb(
     unsafe { *owns_out = sift_f2s_owns_any(p, member, (*p).fkeys, (*p).nfkeys) };
     SiftStatus::Ok
 }
-pub(crate) struct SiftF2sAddedSlabCachedArgs<'a0, 'a1> {
-    pub(crate) a_ptr: &'a0 mut *mut CScopeRowSetFull,
-    pub(crate) p_ptr: *mut CScopeParts,
-    pub(crate) e_ptr: *const CSiftPartitionEntry,
-    pub(crate) tv_ptr: *const CSiftPartTailView,
-    pub(crate) px: *const c_void,
-    pub(crate) cx: *mut sift_abi::HostMemCtx,
-    pub(crate) rows: &'a1 mut u64,
-    pub(crate) max_rows: u64,
-}
 pub(crate) unsafe fn sift_f2s_added_slab_cached(
-    SiftF2sAddedSlabCachedArgs {
-        a_ptr,
-        p_ptr,
-        e_ptr,
-        tv_ptr,
-        px,
-        cx,
-        rows,
-        max_rows,
-    }: SiftF2sAddedSlabCachedArgs<'_, '_>,
+    a_ptr: &mut *mut CScopeRowSetFull,
+    p_ptr: *mut CScopeParts,
+    e_ptr: *const CSiftPartitionEntry,
+    tv_ptr: *const CSiftPartTailView,
+    px: *const c_void,
+    cx: *mut sift_abi::HostMemCtx,
+    rows: &mut u64,
+    max_rows: u64,
 ) -> bool {
     unsafe {
         let p = &*p_ptr;
@@ -503,11 +489,15 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
         if can_cache {
             let (mut st, mut pd) = (CChainStamp::default(), CChainStamp::default());
             pg_rs_call(p.rel, |eb| {
-                crate::try_status!(sift_pg_w5a_l0_slab_stamp(
-                    p.rel, e.part_id, tv.l0_head, &mut st, eb
+                crate::try_status!(crate::status_of(
+                    eb,
+                    sift_pg_w5a_l0_slab_stamp(p.rel, e.part_id, tv.l0_head, &mut st)
                 ));
                 if tv.pd_head != INVALID_BLOCK_NUMBER {
-                    return sift_pg_w5a_pend_del_stamp(p.rel, e.part_id, tv.pd_head, &mut pd, eb);
+                    return crate::status_of(
+                        eb,
+                        sift_pg_w5a_pend_del_stamp(p.rel, e.part_id, tv.pd_head, &mut pd),
+                    );
                 }
                 SiftStatus::Ok
             });
@@ -601,19 +591,17 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
                                 let (cidx, before) = (a.ncslabs, a.n);
                                 crate::pg_result(p.rel, || {
                                     sift_rs_f2b_rowset_append_cached_slab(
-                                        SiftRsF2bRowsetAppendCachedSlabArgs {
-                                            a: (*a_ptr).cast(),
-                                            c: cached.cast(),
-                                            cidx,
-                                            matched: matched as u32,
-                                            span: p.added_span,
-                                            owns_cb: Some(slab_owns_any_cb),
-                                            owns_arg: p_ptr.cast(),
-                                            has_time: sc.time_leaf >= 0,
-                                            nrings: sc.nrings.max(0) as u32,
-                                            ndims: sc.shape.ndims,
-                                            nmeas: sc.shape.nmeas,
-                                        },
+                                        (*a_ptr).cast(),
+                                        cached.cast(),
+                                        cidx,
+                                        matched as u32,
+                                        p.added_span,
+                                        Some(slab_owns_any_cb),
+                                        p_ptr.cast(),
+                                        sc.time_leaf >= 0,
+                                        sc.nrings.max(0) as u32,
+                                        sc.shape.ndims,
+                                        sc.shape.nmeas,
                                     )
                                 });
                                 if a.n > before {
@@ -640,17 +628,22 @@ pub(crate) unsafe fn sift_f2s_added_slab_cached(
         }
         let (mut rb, mut href) = (ptr::null_mut(), false);
         pg_rs_call(p.rel, |eb| {
-            crate::try_status!(sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb, eb));
-            sift_pg_w5a_l0_slab_read(SiftPgW5aL0SlabReadArgs {
-                rel: p.rel,
-                part_id: e.part_id,
-                head: tv.l0_head,
-                rb,
-                store: p.store.cast(),
-                snap: p.snap,
-                href_out: &mut href,
-                err: eb,
-            })
+            crate::try_status!(crate::status_of(
+                eb,
+                sift_pg_w5a_rowbuf_new(p.store.cast(), &mut rb)
+            ));
+            crate::status_of(
+                eb,
+                sift_pg_w5a_l0_slab_read(
+                    p.rel,
+                    e.part_id,
+                    tv.l0_head,
+                    rb,
+                    p.store.cast(),
+                    p.snap,
+                    &mut href,
+                ),
+            )
         });
         if can_cache {
             cache_slab_entry(p_ptr, px, rb, &key, href, settled, settled_after);

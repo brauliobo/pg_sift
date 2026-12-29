@@ -3,14 +3,14 @@ use crate::f2::cube::abi::{
     KeyAccC, SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_L1_CAP, SIFT_SCOPE_NO_MONTH,
     SIFT_SCOPE_PURE_GRANULE, SIFT_SCOPE_RDIMS_CAP, SIFT_SLA_BINS, SIFT_SMETA_CLUSTERED_11,
     SIFT_SMETA_CLUSTERED_PP, SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_MULTISET, SIFT_SMETA_NULL_FILTERED,
-    SiftF2aSbldPreaggInfoArgs, SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDimC,
-    SiftScopeGranCubeC, SiftScopeGranHeadC, SiftScopeMonthTableC, SiftScopePairMapC,
-    SiftScopePreaggCellC, SiftScopeShapeC, SiftScopeZoneC, sift_f2a_mcxt_reset,
-    sift_f2a_mcxt_switch, sift_f2a_sbld_preagg_call, sift_f2a_sbld_preagg_em_add,
-    sift_f2a_sbld_preagg_finish_part, sift_f2a_sbld_preagg_fold_key, sift_f2a_sbld_preagg_head,
-    sift_f2a_sbld_preagg_info, sift_f2a_sbld_preagg_key_acc, sift_f2a_sbld_preagg_mask_info,
-    sift_f2a_sbld_preagg_mpost_note, sift_f2a_sbld_preagg_part_switch,
-    sift_f2a_sbld_preagg_prepare_part, sift_f2a_sbld_preagg_ref_append,
+    SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDimC, SiftScopeGranCubeC, SiftScopeGranHeadC,
+    SiftScopeMonthTableC, SiftScopePairMapC, SiftScopePreaggCellC, SiftScopeShapeC, SiftScopeZoneC,
+    sift_f2a_mcxt_reset, sift_f2a_mcxt_switch, sift_f2a_sbld_preagg_call,
+    sift_f2a_sbld_preagg_em_add, sift_f2a_sbld_preagg_finish_part, sift_f2a_sbld_preagg_fold_key,
+    sift_f2a_sbld_preagg_head, sift_f2a_sbld_preagg_info, sift_f2a_sbld_preagg_key_acc,
+    sift_f2a_sbld_preagg_mask_info, sift_f2a_sbld_preagg_mpost_note,
+    sift_f2a_sbld_preagg_part_switch, sift_f2a_sbld_preagg_prepare_part,
+    sift_f2a_sbld_preagg_ref_append,
 };
 use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::cube::{
@@ -22,7 +22,7 @@ use crate::f2::cube::dayblock::{
 };
 use crate::f2::cube::dim::sift_sdim_group_for;
 use crate::f2::cube::dirty::{mm_test, sift_scube_set_time};
-use crate::f2::cube::extrema::{ExtMerge2Args, ext_merge2, rec_cnt_mut, shape_bin_ord};
+use crate::f2::cube::extrema::{ext_merge2, rec_cnt_mut, shape_bin_ord};
 use crate::f2::cube::heap::sift_topk_invalidate;
 use crate::f2::cube::pairmap::{spm_next_res, spm_owners_res};
 use crate::f2::cube::set_err;
@@ -97,7 +97,7 @@ fn key_takes_part(ctx: &PreaggPartCtx, ord: u32) -> bool {
         lo < end && { *ctx.mask_gidx.add(lo as usize) == ctx.base_gidx }
     }
 }
-struct MaskAlignsPartArgs {
+unsafe fn mask_aligns_part(
     has_mask: bool,
     all_lo: u32,
     all_hi: u32,
@@ -106,18 +106,6 @@ struct MaskAlignsPartArgs {
     nkeys: u32,
     base_gidx: u32,
     ngranules: u32,
-}
-unsafe fn mask_aligns_part(
-    MaskAlignsPartArgs {
-        has_mask,
-        all_lo,
-        all_hi,
-        off,
-        gidx,
-        nkeys,
-        base_gidx,
-        ngranules,
-    }: MaskAlignsPartArgs,
 ) -> bool {
     unsafe {
         if !has_mask {
@@ -185,18 +173,16 @@ fn fill_cell_group(
                     true,
                     &mut ge_m.min,
                     &mut ge_m.max,
-                    ExtMerge2Args {
-                        dmin_c: &mut ge_m.min_cnt,
-                        dmax_c: &mut ge_m.max_cnt,
-                        dmin2_p: &mut ge_m.min2_pack,
-                        dmax2_p: &mut ge_m.max2_pack,
-                        smin: la.min,
-                        smax: la.max,
-                        smin_c: 0,
-                        smax_c: 0,
-                        smin2_p: 0,
-                        smax2_p: 0,
-                    },
+                    &mut ge_m.min_cnt,
+                    &mut ge_m.max_cnt,
+                    &mut ge_m.min2_pack,
+                    &mut ge_m.max2_pack,
+                    la.min,
+                    la.max,
+                    0,
+                    0,
+                    0,
+                    0,
                 );
             }
             gm_m.nn += nn;
@@ -293,22 +279,26 @@ pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
             let day_id = sift_scope_day_of(cr.time);
             sift_smonth_clear(&mut ctx.cell_months);
             sift_sday_clear(&mut ctx.cell_days);
-            let mut st = sift_rs_f2a_smonth_merge_cube(
-                &mut ctx.cell_months,
-                ctx.shape,
-                month_id,
-                &ctx.cell_cube,
-                ptr::null(),
+            let mut st = crate::status_of(
                 &mut ctx.err,
-            );
-            if st.is_ok() {
-                st = sift_rs_f2a_sday_merge_cube(
-                    &mut ctx.cell_days,
+                sift_rs_f2a_smonth_merge_cube(
+                    &mut ctx.cell_months,
                     ctx.shape,
-                    day_id,
+                    month_id,
                     &ctx.cell_cube,
                     ptr::null(),
+                ),
+            );
+            if st.is_ok() {
+                st = crate::status_of(
                     &mut ctx.err,
+                    sift_rs_f2a_sday_merge_cube(
+                        &mut ctx.cell_days,
+                        ctx.shape,
+                        day_id,
+                        &ctx.cell_cube,
+                        ptr::null(),
+                    ),
                 );
             }
             if !st.is_ok() {
@@ -326,8 +316,10 @@ pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
             } else {
                 SIFT_SCOPE_NO_MONTH
             };
-            let st =
-                sift_f2a_sbld_preagg_em_add(ctx.b, cr.member, em_mo, &ctx.cell_cube, &mut ctx.err);
+            let st = crate::status_of(
+                &mut ctx.err,
+                sift_f2a_sbld_preagg_em_add(ctx.b, cr.member, em_mo, &ctx.cell_cube),
+            );
             if !st.is_ok() {
                 ctx.status = st;
                 sift_f2a_mcxt_switch(prev_cx);
@@ -335,7 +327,7 @@ pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
             }
         }
         let mut owners = crate::f2::cube::empty_owners();
-        let st = spm_owners_res(ctx.pm, cr.member, &mut owners, &mut ctx.err);
+        let st = crate::status_of(&mut ctx.err, spm_owners_res(ctx.pm, cr.member, &mut owners));
         if !st.is_ok() {
             ctx.status = st;
             sift_f2a_mcxt_switch(prev_cx);
@@ -344,7 +336,7 @@ pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
         let mut ord = 0u32;
         loop {
             let mut more = false;
-            let st = spm_next_res(&mut owners, &mut ord, &mut more, &mut ctx.err);
+            let st = crate::status_of(&mut ctx.err, spm_next_res(&mut owners, &mut ord, &mut more));
             if !st.is_ok() {
                 ctx.status = st;
                 break;
@@ -356,7 +348,10 @@ pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
                 continue;
             }
             let mut k = ptr::null_mut();
-            let st = sift_f2a_sbld_preagg_key_acc(ctx.b, ord, &mut k, &mut ctx.err);
+            let st = crate::status_of(
+                &mut ctx.err,
+                sift_f2a_sbld_preagg_key_acc(ctx.b, ord, &mut k),
+            );
             if !st.is_ok() {
                 ctx.status = st;
                 break;
@@ -374,13 +369,14 @@ pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
             };
             let kr = &mut *k;
             if added {
-                let st = sift_f2a_sbld_preagg_part_switch(ctx.b, k, &mut ctx.err);
+                let st = crate::status_of(&mut ctx.err, sift_f2a_sbld_preagg_part_switch(ctx.b, k));
                 if !st.is_ok() {
                     ctx.status = st;
                     break;
                 }
                 if kr.nrefs > 0 {
-                    let st = sift_rs_f2a_sbld_flush_l1(ctx.b, k, false, &mut ctx.err);
+                    let st =
+                        crate::status_of(&mut ctx.err, sift_rs_f2a_sbld_flush_l1(ctx.b, k, false));
                     if !st.is_ok() {
                         ctx.status = st;
                         break;
@@ -390,13 +386,9 @@ pub unsafe extern "C" fn sift_f2a_preagg_emit_cell(
                     sift_topk_invalidate(&mut *kr.ring.add(q));
                 }
             }
-            let st = sift_f2a_sbld_preagg_fold_key(
-                ctx.b,
-                k,
-                &gc,
-                cr.member,
-                !kr.members_unknown,
+            let st = crate::status_of(
                 &mut ctx.err,
+                sift_f2a_sbld_preagg_fold_key(ctx.b, k, &gc, cr.member, !kr.members_unknown),
             );
             if !st.is_ok() {
                 ctx.status = st;
@@ -436,9 +428,8 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
     base_gidx: u32,
     ngranules: u32,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         *ok_out = false;
         if ngranules == 0 || (ngranules as usize) > SIFT_SCOPE_L1_CAP {
             return SiftStatus::Ok;
@@ -449,25 +440,25 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
         let (mut row_filter, mut key_shard_n, mut key_shard_id) = (false, 0u32, 0u32);
         let (mut nrings, mut pm, mut acc_cx) = (1u32, ptr::null(), ptr::null_mut());
         let (mut gran_cx, mut dset_filter_meas, mut em_live) = (ptr::null_mut(), -1i32, false);
-        sift_f2a_sbld_preagg_info(SiftF2aSbldPreaggInfoArgs {
-            b_v: b,
-            src_v: src,
-            has_part_preagg: &mut has_part_preagg,
-            flags: &mut flags,
-            shape: &mut shape,
-            time_leaf: &mut time_leaf,
-            has_list_meas: &mut has_list_meas,
-            store_l0: &mut store_l0,
-            row_filter: &mut row_filter,
-            key_shard_n: &mut key_shard_n,
-            key_shard_id: &mut key_shard_id,
-            nrings: &mut nrings,
-            pm: &mut pm,
-            acc_cx: &mut acc_cx,
-            gran_cx: &mut gran_cx,
-            dset_filter_meas: &mut dset_filter_meas,
-            em_live: &mut em_live,
-        });
+        sift_f2a_sbld_preagg_info(
+            b,
+            src,
+            &mut has_part_preagg,
+            &mut flags,
+            &mut shape,
+            &mut time_leaf,
+            &mut has_list_meas,
+            &mut store_l0,
+            &mut row_filter,
+            &mut key_shard_n,
+            &mut key_shard_id,
+            &mut nrings,
+            &mut pm,
+            &mut acc_cx,
+            &mut gran_cx,
+            &mut dset_filter_meas,
+            &mut em_live,
+        );
         if !has_part_preagg {
             return SiftStatus::Ok;
         }
@@ -494,16 +485,16 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             &mut mask_gidx,
         );
         let nkeys = (*pm).nkeys;
-        if !mask_aligns_part(MaskAlignsPartArgs {
+        if !mask_aligns_part(
             has_mask,
-            all_lo: mask_all_lo,
-            all_hi: mask_all_hi,
-            off: mask_off,
-            gidx: mask_gidx,
+            mask_all_lo,
+            mask_all_hi,
+            mask_off,
+            mask_gidx,
             nkeys,
             base_gidx,
             ngranules,
-        }) {
+        ) {
             return SiftStatus::Ok;
         }
         let caller_cx = sift_f2a_mcxt_switch(acc_cx);
@@ -516,14 +507,17 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
         sift_f2a_sbld_preagg_prepare_part(&mut *b, caller_cx, base_gidx);
         let mut heads = [SiftScopeGranHeadC::default(); SIFT_SCOPE_L1_CAP];
         for (g, head) in heads.iter_mut().take(ngranules as usize).enumerate() {
-            let st = sift_f2a_sbld_preagg_head(b, src, base_gidx + (g as u32), head, err);
+            let st = crate::status_of(
+                err,
+                sift_f2a_sbld_preagg_head(b, src, base_gidx + (g as u32), head),
+            );
             if !st.is_ok() {
-                sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
+                crate::status_of(err, sift_f2a_sbld_preagg_finish_part(b, 0, false));
                 sift_f2a_mcxt_switch(caller_cx);
                 return st;
             }
             if head.nabsorbed != 0 {
-                sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
+                crate::status_of(err, sift_f2a_sbld_preagg_finish_part(b, 0, false));
                 sift_f2a_mcxt_switch(caller_cx);
                 return SiftStatus::Ok;
             }
@@ -534,10 +528,10 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
         let mut cell_cube: SiftScopeCubeAccC = FromZeros::new_zeroed();
         let mut cell_months: SiftScopeMonthTableC = FromZeros::new_zeroed();
         let mut cell_days: SiftScopeDayTableC = FromZeros::new_zeroed();
-        let st = scube_init_inner(&raw mut cell_cube, shape, err);
+        let st = crate::status_of(err, scube_init_inner(&raw mut cell_cube, shape));
         if !st.is_ok() {
             sift_f2a_mcxt_switch(old_g);
-            sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
+            crate::status_of(err, sift_f2a_sbld_preagg_finish_part(b, 0, false));
             sift_f2a_mcxt_switch(caller_cx);
             return st;
         }
@@ -571,20 +565,22 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             status: SiftStatus::Ok,
         };
         let mut ok = false;
-        let st = sift_f2a_sbld_preagg_call(
-            b,
-            src,
-            base_gidx,
-            ngranules,
-            ptr::from_mut(&mut ctx).cast(),
-            &mut ok,
+        let st = crate::status_of(
             err,
+            sift_f2a_sbld_preagg_call(
+                b,
+                src,
+                base_gidx,
+                ngranules,
+                ptr::from_mut(&mut ctx).cast(),
+                &mut ok,
+            ),
         );
         sift_scube_free(&mut ctx.cell_cube);
         sift_smonth_free(&mut ctx.cell_months);
         sift_sday_free(&mut ctx.cell_days);
         if !st.is_ok() {
-            sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
+            crate::status_of(err, sift_f2a_sbld_preagg_finish_part(b, 0, false));
             sift_f2a_mcxt_switch(caller_cx);
             return st;
         }
@@ -592,13 +588,13 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
             if !err.is_null() {
                 *err = ctx.err;
             }
-            sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
+            crate::status_of(err, sift_f2a_sbld_preagg_finish_part(b, 0, false));
             sift_f2a_mcxt_switch(caller_cx);
             return ctx.status;
         }
         if !ok {
             if !ctx.touched.is_empty() {
-                sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
+                crate::status_of(err, sift_f2a_sbld_preagg_finish_part(b, 0, false));
                 sift_f2a_mcxt_switch(caller_cx);
                 return set_err(
                     err,
@@ -606,23 +602,26 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
                     "scope preagg part: part_preagg returned false after emitting cells",
                 );
             }
-            sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
+            crate::status_of(err, sift_f2a_sbld_preagg_finish_part(b, 0, false));
             sift_f2a_mcxt_switch(caller_cx);
             return SiftStatus::Ok;
         }
         for (g, head) in heads.iter().take(ngranules as usize).enumerate() {
-            let st = sift_f2a_sbld_preagg_mpost_note(&mut *b, base_gidx + (g as u32), head, err);
+            let st = crate::status_of(
+                err,
+                sift_f2a_sbld_preagg_mpost_note(&mut *b, base_gidx + (g as u32), head),
+            );
             if !st.is_ok() {
-                sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
+                crate::status_of(err, sift_f2a_sbld_preagg_finish_part(b, 0, false));
                 sift_f2a_mcxt_switch(caller_cx);
                 return st;
             }
         }
         for tk in &ctx.touched {
             let mut k = ptr::null_mut();
-            let st = sift_f2a_sbld_preagg_key_acc(b, tk.ord, &mut k, err);
+            let st = crate::status_of(err, sift_f2a_sbld_preagg_key_acc(b, tk.ord, &mut k));
             if !st.is_ok() {
-                sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
+                crate::status_of(err, sift_f2a_sbld_preagg_finish_part(b, 0, false));
                 sift_f2a_mcxt_switch(caller_cx);
                 return st;
             }
@@ -657,9 +656,15 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
                     };
                     for &mo in &tk.months {
                         if !has_tz || (mo >= mo_lo && mo <= mo_hi) {
-                            let st = sift_rs_f2a_mmap_add(&mut kr.mmap, mo, kr.narrivals, err);
+                            let st = crate::status_of(
+                                err,
+                                sift_rs_f2a_mmap_add(&mut kr.mmap, mo, kr.narrivals),
+                            );
                             if !st.is_ok() {
-                                sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
+                                crate::status_of(
+                                    err,
+                                    sift_f2a_sbld_preagg_finish_part(b, 0, false),
+                                );
                                 sift_f2a_mcxt_switch(caller_cx);
                                 return st;
                             }
@@ -679,24 +684,27 @@ pub unsafe fn sift_rs_f2a_scope_build_try_preagg_part(
                 sift_f2a_sbld_preagg_ref_append(&mut *k, base_gidx + (g as u32), slice);
             }
             if kr.nrefs > 0 {
-                let st = sift_rs_f2a_sbld_flush_l1(b, k, false, err);
+                let st = crate::status_of(err, sift_rs_f2a_sbld_flush_l1(b, k, false));
                 if !st.is_ok() {
-                    sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
+                    crate::status_of(err, sift_f2a_sbld_preagg_finish_part(b, 0, false));
                     sift_f2a_mcxt_switch(caller_cx);
                     return st;
                 }
             }
-            let st = crate::f2::cube::abi::sift_f2a_sbld_preagg_account(&mut *b, k, err);
+            let st = crate::status_of(
+                err,
+                crate::f2::cube::abi::sift_f2a_sbld_preagg_account(&mut *b, k),
+            );
             if !st.is_ok() {
-                sift_f2a_sbld_preagg_finish_part(b, 0, false, err);
+                crate::status_of(err, sift_f2a_sbld_preagg_finish_part(b, 0, false));
                 sift_f2a_mcxt_switch(caller_cx);
                 return st;
             }
         }
-        let st = sift_f2a_sbld_preagg_finish_part(b, ngranules, true, err);
+        let st = crate::status_of(err, sift_f2a_sbld_preagg_finish_part(b, ngranules, true));
         sift_f2a_mcxt_switch(caller_cx);
         crate::try_status!(st);
         *ok_out = true;
         SiftStatus::Ok
-    }
+    })
 }

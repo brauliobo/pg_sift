@@ -229,8 +229,8 @@ pub const SPM_MIN: core::ffi::c_int = 4;
 pub const STR_POOL_BYTES: usize = 16 << 20;
 pub const UNCOMMITTED_GUARD_BYTES: usize = 1400;
 pub use crate::abi::pg_types::PgMemoryContextCallback as PgMcxtCallback;
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
+#[repr(C)]
 pub struct SiftDerivedPgIoCtxC {
     pub index: *mut sift_abi::HostRel,
     pub guard: *mut core::ffi::c_void,

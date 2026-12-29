@@ -59,9 +59,7 @@ use crate::preagg::derived_ledger_api::epochs::{
 };
 use crate::preagg::derived_maint_api::inspect::CInspectMetaInfo;
 use crate::preagg::derived_maint_api::step::CStepOpen;
-use crate::preagg::derived_maint_api::tail::{
-    SiftRsDerivedMoveTailAttemptsArgs, sift_rs_derived_move_tail_attempts,
-};
+use crate::preagg::derived_maint_api::tail::sift_rs_derived_move_tail_attempts;
 use core::ffi::{c_char, c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -140,19 +138,19 @@ struct MoveTailCtx {
 unsafe fn move_tail_body(arg: *mut c_void) {
     unsafe {
         let c = &mut *arg.cast::<MoveTailCtx>();
-        c.moved = sift_rs_derived_move_tail_attempts(SiftRsDerivedMoveTailAttemptsArgs {
-            index: c.index,
-            previous: c.previous,
-            next: c.next,
-            parts: c.parts.cast_mut(),
-            nparts: c.nparts,
-            cut: c.cut,
-            span_cut: c.span_cut,
-            hw: c.hw,
-            max_dir: c.max_dir,
-            reusable: c.reusable,
-            guard: c.guard,
-        });
+        c.moved = sift_rs_derived_move_tail_attempts(
+            c.index,
+            c.previous,
+            c.next,
+            c.parts.cast_mut(),
+            c.nparts,
+            c.cut,
+            c.span_cut,
+            c.hw,
+            c.max_dir,
+            c.reusable,
+            c.guard,
+        );
     }
 }
 unsafe fn move_tail_catch(arg: *mut c_void) {
@@ -161,34 +159,18 @@ unsafe fn move_tail_catch(arg: *mut c_void) {
         let _ = sift_fsm_meta_move_set(c.prev_meta.cast());
     }
 }
-#[derive(Debug)]
-pub struct SiftHostDerivedTryMoveTailLoopArgs<'a0> {
-    pub index: *mut sift_abi::HostRel,
-    pub previous: *const SiftDerivedLedger,
-    pub next: &'a0 mut SiftDerivedLedger,
-    pub parts: *const *const sift_pg_col::host::types::CSiftPart,
-    pub nparts: c_int,
-    pub cut: u32,
-    pub span_cut: u32,
-    pub hw: u32,
-    pub max_dir: u32,
-    pub reusable: u64,
-    pub guard: *mut sift_abi::HostBuildGuard,
-}
 pub unsafe fn sift_host_derived_try_move_tail_loop(
-    SiftHostDerivedTryMoveTailLoopArgs {
-        index,
-        previous,
-        next,
-        parts,
-        nparts,
-        cut,
-        span_cut,
-        hw,
-        max_dir,
-        reusable,
-        guard,
-    }: SiftHostDerivedTryMoveTailLoopArgs<'_>,
+    index: *mut sift_abi::HostRel,
+    previous: *const SiftDerivedLedger,
+    next: &mut SiftDerivedLedger,
+    parts: *const *const sift_pg_col::host::types::CSiftPart,
+    nparts: c_int,
+    cut: u32,
+    span_cut: u32,
+    hw: u32,
+    max_dir: u32,
+    reusable: u64,
+    guard: *mut sift_abi::HostBuildGuard,
 ) -> bool {
     unsafe {
         let prev_meta = sift_fsm_meta_move_set(index);
@@ -494,48 +476,25 @@ pub unsafe fn sift_host_derived_scope_snapshot_begin(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftHostDerivedRefreshFinishObsArgs {
-    pub index: *mut sift_abi::HostRel,
-    pub base_rel: *mut sift_abi::HostRel,
-    pub _info: *const c_void,
-    pub populate: bool,
-    pub changed: bool,
-    pub is_scope: bool,
-    pub step_done: bool,
-    pub step_active_run: bool,
-    pub derived_state: u8,
-    pub synced_ver: u64,
-    pub written_bytes: u64,
-    pub reused_batches: u64,
-    pub rebuilt_batches: u64,
-    pub eff_trigger: c_int,
-    pub start_ts: i64,
-    pub bridge_pin: c_int,
-    pub has_io: bool,
-    pub io_snap: *const c_void,
-}
 pub unsafe fn sift_host_derived_refresh_finish_obs(
-    SiftHostDerivedRefreshFinishObsArgs {
-        index,
-        base_rel,
-        _info,
-        populate,
-        changed,
-        is_scope,
-        step_done,
-        step_active_run,
-        derived_state,
-        synced_ver,
-        written_bytes,
-        reused_batches,
-        rebuilt_batches,
-        eff_trigger,
-        start_ts,
-        bridge_pin,
-        has_io,
-        io_snap,
-    }: SiftHostDerivedRefreshFinishObsArgs,
+    index: *mut sift_abi::HostRel,
+    base_rel: *mut sift_abi::HostRel,
+    _info: *const c_void,
+    populate: bool,
+    changed: bool,
+    is_scope: bool,
+    step_done: bool,
+    step_active_run: bool,
+    derived_state: u8,
+    synced_ver: u64,
+    written_bytes: u64,
+    reused_batches: u64,
+    rebuilt_batches: u64,
+    eff_trigger: c_int,
+    start_ts: i64,
+    bridge_pin: c_int,
+    has_io: bool,
+    io_snap: *const c_void,
 ) {
     unsafe {
         sift_host_derived_log_io_debug(has_io, io_snap);
@@ -616,30 +575,16 @@ pub unsafe fn sift_host_derived_wants_restart_close(
         UnlockRelationOid(heapoid, ACCESS_SHARE_LOCK);
     }
 }
-#[derive(Debug)]
-pub struct SiftHostDerivedStepCloseArgs<'a0, 'a1> {
-    pub open: &'a0 CStepOpen,
-    pub base_buf: *mut c_void,
-    pub step: c_int,
-    pub start_ts: i64,
-    pub wal_before: u64,
-    pub fresh_tail: bool,
-    pub have_meta_after: bool,
-    pub meta_after_buf: *const CColMetaPageData,
-    pub blocks_after_out: &'a1 mut u32,
-}
 pub unsafe fn sift_host_derived_step_close(
-    SiftHostDerivedStepCloseArgs {
-        open,
-        base_buf,
-        step,
-        start_ts,
-        wal_before,
-        fresh_tail,
-        have_meta_after,
-        meta_after_buf,
-        blocks_after_out,
-    }: SiftHostDerivedStepCloseArgs<'_, '_>,
+    open: &CStepOpen,
+    base_buf: *mut c_void,
+    step: c_int,
+    start_ts: i64,
+    wal_before: u64,
+    fresh_tail: bool,
+    have_meta_after: bool,
+    meta_after_buf: *const CColMetaPageData,
+    blocks_after_out: &mut u32,
 ) {
     unsafe {
         let o = &*open;

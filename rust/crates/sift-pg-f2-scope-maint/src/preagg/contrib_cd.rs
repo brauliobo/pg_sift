@@ -50,8 +50,8 @@ pub struct SiftContribBucketC {
     pub len: c_int,
     pub prev_idx: c_int,
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
+#[repr(C)]
 pub struct SiftContribDiffPlanC {
     pub mode: c_int,
     pub nretired: c_int,
@@ -126,44 +126,23 @@ pub fn sift_rs_preagg_contrib_children_hash(
     *out_hash = contrib_children_hash(&pairs);
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggContribSerializeArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub level: u32,
-    pub logical_id: u64,
-    pub derived_gen: u64,
-    pub block_ref: u32,
-    pub nbytes: u32,
-    pub ncubes: u32,
-    pub nmeasures: u32,
-    pub cube_mask: u32,
-    pub stream_caps: u32,
-    pub meas_caps: *const u32,
-    pub key_lo: &'a0 SiftPreaggKeyBoundC,
-    pub key_hi: &'a1 SiftPreaggKeyBoundC,
-    pub children: &'a2 [SiftPreaggContribChildC],
-    pub nchildren: c_int,
-    pub out_data: &'a3 mut *mut c_void,
-    pub out_len: &'a4 mut u64,
-}
 pub unsafe fn sift_rs_preagg_contrib_serialize(
-    SiftRsPreaggContribSerializeArgs {
-        level,
-        logical_id,
-        derived_gen,
-        block_ref,
-        nbytes,
-        ncubes,
-        nmeasures,
-        cube_mask,
-        stream_caps,
-        meas_caps,
-        key_lo,
-        key_hi,
-        children,
-        nchildren,
-        out_data,
-        out_len,
-    }: SiftRsPreaggContribSerializeArgs<'_, '_, '_, '_, '_>,
+    level: u32,
+    logical_id: u64,
+    derived_gen: u64,
+    block_ref: u32,
+    nbytes: u32,
+    ncubes: u32,
+    nmeasures: u32,
+    cube_mask: u32,
+    stream_caps: u32,
+    meas_caps: *const u32,
+    key_lo: &SiftPreaggKeyBoundC,
+    key_hi: &SiftPreaggKeyBoundC,
+    children: &[SiftPreaggContribChildC],
+    nchildren: c_int,
+    out_data: &mut *mut c_void,
+    out_len: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let _nc = nchildren.max(0) as usize;
@@ -249,28 +228,15 @@ pub unsafe fn sift_rs_preagg_contrib_decode_children(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggContribDiffChildrenArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub prior_ids: &'a0 [u64],
-    pub prior_gens: &'a1 [u64],
-    pub nprior: c_int,
-    pub cur_ids: &'a2 [u64],
-    pub cur_gens: &'a3 [u64],
-    pub ncur: c_int,
-    pub stream_caps: u32,
-    pub out_plan: &'a4 mut SiftContribDiffPlanC,
-}
 pub fn sift_rs_preagg_contrib_diff_children(
-    SiftRsPreaggContribDiffChildrenArgs {
-        prior_ids,
-        prior_gens,
-        nprior,
-        cur_ids,
-        cur_gens,
-        ncur,
-        stream_caps,
-        out_plan,
-    }: SiftRsPreaggContribDiffChildrenArgs<'_, '_, '_, '_, '_>,
+    prior_ids: &[u64],
+    prior_gens: &[u64],
+    nprior: c_int,
+    cur_ids: &[u64],
+    cur_gens: &[u64],
+    ncur: c_int,
+    stream_caps: u32,
+    out_plan: &mut SiftContribDiffPlanC,
 ) -> Result<(), sift_host::SiftError> {
     let _np = nprior.max(0) as usize;
     let _nc = ncur.max(0) as usize;
@@ -315,30 +281,16 @@ pub fn sift_rs_preagg_contrib_diff_children(
     *out_plan = plan;
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggContribPlanBucketsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub cur_lo: &'a0 [u64],
-    pub cur_hi: &'a1 [u64],
-    pub ncur: c_int,
-    pub prev_hi: &'a2 [u64],
-    pub nprev: c_int,
-    pub has_prev_root_at_lvl: bool,
-    pub out_buckets: *mut SiftContribBucketC,
-    pub cap: c_int,
-    pub out_nbuckets: &'a3 mut c_int,
-}
 pub unsafe fn sift_rs_preagg_contrib_plan_buckets(
-    SiftRsPreaggContribPlanBucketsArgs {
-        cur_lo,
-        cur_hi,
-        ncur,
-        prev_hi,
-        nprev,
-        has_prev_root_at_lvl,
-        out_buckets,
-        cap,
-        out_nbuckets,
-    }: SiftRsPreaggContribPlanBucketsArgs<'_, '_, '_, '_>,
+    cur_lo: &[u64],
+    cur_hi: &[u64],
+    ncur: c_int,
+    prev_hi: &[u64],
+    nprev: c_int,
+    has_prev_root_at_lvl: bool,
+    out_buckets: *mut SiftContribBucketC,
+    cap: c_int,
+    out_nbuckets: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let _nc = ncur.max(0) as usize;
@@ -364,32 +316,17 @@ pub unsafe fn sift_rs_preagg_contrib_plan_buckets(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggContribPrevMatchesArgs<'a0, 'a1, 'a2> {
-    pub prev_nchildren: u32,
-    pub prev_lo: u64,
-    pub prev_hi: u64,
-    pub prev_chash: u64,
-    pub src_gens: &'a0 [u64],
-    pub derived_gens: &'a1 [u64],
-    pub n: c_int,
-    pub cur_lo: u64,
-    pub cur_hi: u64,
-    pub out_match: &'a2 mut bool,
-}
 pub fn sift_rs_preagg_contrib_prev_matches(
-    SiftRsPreaggContribPrevMatchesArgs {
-        prev_nchildren,
-        prev_lo,
-        prev_hi,
-        prev_chash,
-        src_gens,
-        derived_gens,
-        n,
-        cur_lo,
-        cur_hi,
-        out_match,
-    }: SiftRsPreaggContribPrevMatchesArgs<'_, '_, '_>,
+    prev_nchildren: u32,
+    prev_lo: u64,
+    prev_hi: u64,
+    prev_chash: u64,
+    src_gens: &[u64],
+    derived_gens: &[u64],
+    n: c_int,
+    cur_lo: u64,
+    cur_hi: u64,
+    out_match: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let _nu = n.max(0) as usize;
     let pairs: Vec<(u64, u64)> = src_gens
@@ -490,28 +427,15 @@ pub unsafe fn sift_rs_preagg_cd_upgrade_legacy(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggCdBuildEntriesArgs<'a0, 'a1> {
-    pub digests: *const SiftPreaggCdDigestC,
-    pub dv_ndead: *const u32,
-    pub dv_gen: u64,
-    pub dv_settled: bool,
-    pub ng: u32,
-    pub out_entries: *mut SiftGranuleStateC,
-    pub out_count: &'a0 mut u32,
-    pub out_has_delta: &'a1 mut bool,
-}
 pub unsafe fn sift_rs_preagg_cd_build_entries(
-    SiftRsPreaggCdBuildEntriesArgs {
-        digests,
-        dv_ndead,
-        dv_gen,
-        dv_settled,
-        ng,
-        out_entries,
-        out_count,
-        out_has_delta,
-    }: SiftRsPreaggCdBuildEntriesArgs<'_, '_>,
+    digests: *const SiftPreaggCdDigestC,
+    dv_ndead: *const u32,
+    dv_gen: u64,
+    dv_settled: bool,
+    ng: u32,
+    out_entries: *mut SiftGranuleStateC,
+    out_count: &mut u32,
+    out_has_delta: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let ngu = ng as usize;
@@ -553,42 +477,22 @@ pub unsafe fn sift_rs_preagg_cd_build_entries(
         Ok(())
     }
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggCdFoldedHeaderCheckArgs<'a0> {
-    pub payload_id: u64,
-    pub rec_flags: u32,
-    pub rec_is_slice: bool,
-    pub logical_start: u32,
-    pub range_len: u32,
-    pub start_g: u32,
-    pub span: u32,
-    pub rec_dv_gen: u64,
-    pub rec_ndead: u32,
-    pub src_dv_gen: u64,
-    pub src_ndead: u32,
-    pub relevant_fold: bool,
-    pub dv_aligned: bool,
-    pub has_folded_gs: bool,
-    pub out_verdict: &'a0 mut c_int,
-}
 pub fn sift_rs_preagg_cd_folded_header_check(
-    SiftRsPreaggCdFoldedHeaderCheckArgs {
-        payload_id,
-        rec_flags,
-        rec_is_slice,
-        logical_start,
-        range_len,
-        start_g,
-        span,
-        rec_dv_gen,
-        rec_ndead,
-        src_dv_gen,
-        src_ndead,
-        relevant_fold,
-        dv_aligned,
-        has_folded_gs,
-        out_verdict,
-    }: SiftRsPreaggCdFoldedHeaderCheckArgs<'_>,
+    payload_id: u64,
+    rec_flags: u32,
+    rec_is_slice: bool,
+    logical_start: u32,
+    range_len: u32,
+    start_g: u32,
+    span: u32,
+    rec_dv_gen: u64,
+    rec_ndead: u32,
+    src_dv_gen: u64,
+    src_ndead: u32,
+    relevant_fold: bool,
+    dv_aligned: bool,
+    has_folded_gs: bool,
+    out_verdict: &mut c_int,
 ) -> Result<(), sift_host::SiftError> {
     let v = cd_folded_header_check(CdFoldedHeaderCheckArgs {
         payload_id,
@@ -613,34 +517,18 @@ pub fn sift_rs_preagg_cd_folded_header_check(
     };
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggCdFoldedGranMatchesArgs<'a0> {
-    pub f_has: bool,
-    pub f_flags: u16,
-    pub f_delta_cut: u64,
-    pub fh0: u64,
-    pub fh1: u64,
-    pub a_has: bool,
-    pub a_flags: u16,
-    pub a_delta_cut: u64,
-    pub ah0: u64,
-    pub ah1: u64,
-    pub out_ok: &'a0 mut bool,
-}
 pub fn sift_rs_preagg_cd_folded_gran_matches(
-    SiftRsPreaggCdFoldedGranMatchesArgs {
-        f_has,
-        f_flags,
-        f_delta_cut,
-        fh0,
-        fh1,
-        a_has,
-        a_flags,
-        a_delta_cut,
-        ah0,
-        ah1,
-        out_ok,
-    }: SiftRsPreaggCdFoldedGranMatchesArgs<'_>,
+    f_has: bool,
+    f_flags: u16,
+    f_delta_cut: u64,
+    fh0: u64,
+    fh1: u64,
+    a_has: bool,
+    a_flags: u16,
+    a_delta_cut: u64,
+    ah0: u64,
+    ah1: u64,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     *out_ok = cd_folded_gran_matches(CdFoldedGranMatchesArgs {
         f_has,

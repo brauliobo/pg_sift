@@ -89,7 +89,7 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
                     } else {
                         ptr::null()
                     };
-                    sift_host_test_list_emit_cell(SiftHostTestListEmitCellArgs {
+                    sift_host_test_list_emit_cell(
                         rsi,
                         p0,
                         l0,
@@ -98,13 +98,13 @@ pub unsafe fn sift_rs_test_derived_list_report_part(
                         l1,
                         n1,
                         fact_cnt,
-                        has_meas: has_bm,
+                        has_bm,
                         fsum,
-                        has_bins: has_bm,
-                        bins: bins_ptr,
+                        has_bm,
+                        bins_ptr,
                         current,
-                        is_enum: (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0,
-                    });
+                        (cd.flags & SIFT_PCUBE_ELEM_ENUM) != 0,
+                    );
                 }
                 if !gran.cells.is_null() {
                     host_free(gran.cells);

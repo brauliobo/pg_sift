@@ -228,32 +228,17 @@ pub unsafe fn sift_rs_preagg_merge_emit_groups(
     }
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggPackSubtractedCellsArgs<'a0, 'a1, 'a2> {
-    pub cd: *mut SiftPreaggCubeDesc,
-    pub cells_raw: *const u8,
-    pub ncells: u32,
-    pub dist_read: SiftDistReadTryFn,
-    pub free_fn: SiftFreeFn,
-    pub io_ctx: *mut c_void,
-    pub cells_out: *mut SiftPartBuf,
-    pub dist_out: &'a0 mut SiftPartBuf,
-    pub nlive_out: &'a1 mut u32,
-    pub ok_out: &'a2 mut bool,
-}
 pub unsafe fn sift_rs_preagg_pack_subtracted_cells(
-    SiftRsPreaggPackSubtractedCellsArgs {
-        cd,
-        cells_raw,
-        ncells,
-        dist_read,
-        free_fn,
-        io_ctx,
-        cells_out,
-        dist_out,
-        nlive_out,
-        ok_out,
-    }: SiftRsPreaggPackSubtractedCellsArgs<'_, '_, '_>,
+    cd: *mut SiftPreaggCubeDesc,
+    cells_raw: *const u8,
+    ncells: u32,
+    dist_read: SiftDistReadTryFn,
+    free_fn: SiftFreeFn,
+    io_ctx: *mut c_void,
+    cells_out: *mut SiftPartBuf,
+    dist_out: &mut SiftPartBuf,
+    nlive_out: &mut u32,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (cd_r, dist_base) = (*cd, dist_out.len as u32);
@@ -347,8 +332,17 @@ pub type SiftRunFindRecFn = unsafe fn(
 pub type SiftRunDvAlignFn = unsafe fn(*mut c_void, u32, *mut bool, *mut SiftErrBuf) -> SiftStatus;
 pub type SiftRunLookupSlotFn =
     unsafe fn(*mut c_void, *const c_void, u32, *mut c_int, *mut SiftErrBuf) -> SiftStatus;
-pub type SiftRunCdFoldedFn =
-    unsafe fn(crate::preagg::api::merge_relink::RunCdFoldedTryArgs) -> SiftStatus;
+pub type SiftRunCdFoldedFn = unsafe fn(
+    *mut c_void,
+    *const c_void,
+    u32,
+    u32,
+    u32,
+    u32,
+    bool,
+    *mut bool,
+    *mut SiftErrBuf,
+) -> SiftStatus;
 pub type SiftRunDictRemapFn =
     unsafe fn(*mut c_void, u32, *mut bool, *mut bool, *mut SiftErrBuf) -> SiftStatus;
 struct CMergeRunHost {
@@ -419,17 +413,17 @@ impl MergeRunHost for CMergeRunHost {
         let mut ok = false;
         let mut eb = SiftErrBuf::default();
         let rc = unsafe {
-            (self.cd_folded)(crate::preagg::api::merge_relink::RunCdFoldedTryArgs {
-                arg: self.ctx,
-                rec: self.recs[rec_slot],
+            (self.cd_folded)(
+                self.ctx,
+                self.recs[rec_slot],
                 si,
                 src_base,
                 sg,
                 span,
                 dv_aligned,
-                ok: &mut ok,
-                err: &mut eb,
-            })
+                &mut ok,
+                &mut eb,
+            )
         };
         rc.into_result().map_err(|err| err_from_buf(err, &eb))?;
         Ok(ok)
@@ -451,54 +445,28 @@ fn lineage_source(s: &SiftCompactLineageSrcC) -> LineageSrcMeta {
         ngranules: s.ngranules,
     }
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggBuildGranRunsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub sources: &'a0 [SiftCompactLineageSrcC],
-    pub gmap: &'a1 [SiftCompactLineageGranC],
-    pub ng: u32,
-    pub gran_att_bloom: *const u64,
-    pub folded_flags: *const u16,
-    pub nfolded: u32,
-    pub has_lookup: bool,
-    pub has_corrs_complete: bool,
-    pub relevant_fold: bool,
-    pub spec_att_bloom: u64,
-    pub write_ceiling: c_int,
-    pub find_rec: SiftRunFindRecFn,
-    pub dv_align: SiftRunDvAlignFn,
-    pub lookup_slot: SiftRunLookupSlotFn,
-    pub cd_folded: SiftRunCdFoldedFn,
-    pub dict_remap: SiftRunDictRemapFn,
-    pub cb_ctx: *mut c_void,
-    pub runs_out: *mut SiftPlannedGranRunC,
-    pub runs_cap: u32,
-    pub nruns_out: &'a2 mut c_int,
-    pub any_rewrite_out: &'a3 mut bool,
-}
 pub unsafe fn sift_rs_preagg_build_gran_runs(
-    SiftRsPreaggBuildGranRunsArgs {
-        sources,
-        gmap,
-        ng,
-        gran_att_bloom,
-        folded_flags,
-        nfolded,
-        has_lookup,
-        has_corrs_complete,
-        relevant_fold,
-        spec_att_bloom,
-        write_ceiling,
-        find_rec,
-        dv_align,
-        lookup_slot,
-        cd_folded,
-        dict_remap,
-        cb_ctx,
-        runs_out,
-        runs_cap,
-        nruns_out,
-        any_rewrite_out,
-    }: SiftRsPreaggBuildGranRunsArgs<'_, '_, '_, '_>,
+    sources: &[SiftCompactLineageSrcC],
+    gmap: &[SiftCompactLineageGranC],
+    ng: u32,
+    gran_att_bloom: *const u64,
+    folded_flags: *const u16,
+    nfolded: u32,
+    has_lookup: bool,
+    has_corrs_complete: bool,
+    relevant_fold: bool,
+    spec_att_bloom: u64,
+    write_ceiling: c_int,
+    find_rec: SiftRunFindRecFn,
+    dv_align: SiftRunDvAlignFn,
+    lookup_slot: SiftRunLookupSlotFn,
+    cd_folded: SiftRunCdFoldedFn,
+    dict_remap: SiftRunDictRemapFn,
+    cb_ctx: *mut c_void,
+    runs_out: *mut SiftPlannedGranRunC,
+    runs_cap: u32,
+    nruns_out: &mut c_int,
+    any_rewrite_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (src_vec, gmap_vec, bloom_opt, folded_opt) = {

@@ -281,8 +281,8 @@ pub struct EmOutC {
 }
 sift_pg_base::from_zeros!(EmOutC);
 /// C-ABI mirror of `EmSpillRun`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
+#[repr(C)]
 pub struct EmSpillRunC {
     pub f: *mut sift_abi::HostBufFile,
     pub n: u64,

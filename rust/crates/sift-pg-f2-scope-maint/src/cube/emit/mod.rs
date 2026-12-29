@@ -49,11 +49,11 @@ pub mod sections;
 pub(crate) mod tail;
 pub(crate) use object_out::sift_rs_f2a_emit_l2_root;
 pub(crate) use sections::{
-    SiftRsF2aEmitBlockArgs, SiftRsF2aEmitL1NodeArgs, sift_emit_end_section, sift_emit_parts,
-    sift_emit_relocate_l1_node, sift_rs_f2a_emit_begin_section, sift_rs_f2a_emit_block,
-    sift_rs_f2a_emit_l0_section, sift_rs_f2a_emit_l1_node, sift_rs_f2a_scope_stream_range,
+    sift_emit_end_section, sift_emit_parts, sift_emit_relocate_l1_node,
+    sift_rs_f2a_emit_begin_section, sift_rs_f2a_emit_block, sift_rs_f2a_emit_l0_section,
+    sift_rs_f2a_emit_l1_node, sift_rs_f2a_scope_stream_range,
 };
-pub(crate) use tail::{SiftRsF2aEmitTailSectionsArgs, sift_rs_f2a_emit_tail_sections};
+pub(crate) use tail::sift_rs_f2a_emit_tail_sections;
 const L0_EMIT_BATCH: usize = 64;
 const L0_UNTIMED_BYTES: usize = 16;
 #[inline]
@@ -122,28 +122,28 @@ pub unsafe fn sift_rs_f2a_scope_shift_u32(
     delta: i64,
     what: *const c_char,
     out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let w = if what.is_null() {
-        "scope"
-    } else {
-        unsafe { CStr::from_ptr(what) }.to_str().unwrap_or("scope")
-    };
-    match shift_u32_checked(off, delta, w, err) {
-        Ok(v) => {
-            *out = v;
-            SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let w = if what.is_null() {
+            "scope"
+        } else {
+            unsafe { CStr::from_ptr(what) }.to_str().unwrap_or("scope")
+        };
+        match shift_u32_checked(off, delta, w, err) {
+            Ok(v) => {
+                *out = v;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
-    }
+    })
 }
 #[cfg_attr(not(feature = "testing"), allow(dead_code))]
 pub unsafe fn sift_rs_f2a_sdict_write(
     dr: &SiftScopeDictC,
     out: *mut StringInfoDataC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let mut off = 0u64;
         for i in 0..dr.n {
             let l = u64::from(*dr.len.add(i as usize));
@@ -177,34 +177,37 @@ pub unsafe fn sift_rs_f2a_sdict_write(
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_sdict_write_stream(
     out: *mut SiftScopeWriteC,
     d: *const SiftScopeDictC,
     wide: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (dr, mut total) = (&*d, 0u64);
         for i in 0..dr.n {
             total += u64::from(*dr.len.add(i as usize));
         }
         let is_wide = total > u64::from(u32::MAX);
         *wide = is_wide;
-        crate::try_status!(sift_f2a_scope_write(
-            out,
-            ptr::from_ref(&dr.n).cast(),
-            4,
-            err
+        crate::try_status!(crate::status_of(
+            err,
+            sift_f2a_scope_write(out, ptr::from_ref(&dr.n).cast(), 4)
         ));
         let mut off = 0u64;
         for i in 0..=dr.n {
             let st = if is_wide {
-                sift_f2a_scope_write(out, ptr::from_ref(&off).cast(), 8, err)
+                crate::status_of(
+                    err,
+                    sift_f2a_scope_write(out, ptr::from_ref(&off).cast(), 8),
+                )
             } else {
                 let o32 = off as u32;
-                sift_f2a_scope_write(out, ptr::from_ref(&o32).cast(), 4, err)
+                crate::status_of(
+                    err,
+                    sift_f2a_scope_write(out, ptr::from_ref(&o32).cast(), 4),
+                )
             };
             crate::try_status!(st);
             if i < dr.n {
@@ -217,14 +220,17 @@ pub unsafe fn sift_rs_f2a_sdict_write_stream(
                 u64::from(*dr.len.add(i as usize)),
             );
             if sl > 0 {
-                crate::try_status!(sift_f2a_scope_write(out, sp.cast(), sl, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_f2a_scope_write(out, sp.cast(), sl)
+                ));
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
-fn rebase_cells(cells: &mut [u8], nmonths: u32, delta: i64, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
+fn rebase_cells(cells: &mut [u8], nmonths: u32, delta: i64) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let csz = size_of::<SiftScopeMonthCellC>();
         for i in 0..(nmonths as usize) {
             let mut c = SiftScopeMonthCellC::default();
@@ -244,15 +250,14 @@ fn rebase_cells(cells: &mut [u8], nmonths: u32, delta: i64, err: *mut SiftErrBuf
             );
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_put_refs(
     out: *mut StringInfoDataC,
     refs: *const SiftScopeGranRefC,
     n: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mut buf = Vec::with_capacity((n as usize) * 8);
         let mut prev = 0i64;
         for i in 0..n {
@@ -264,7 +269,7 @@ pub unsafe fn sift_rs_f2a_put_refs(
             prev = g;
         }
         si_append(out.cast(), &buf, err)
-    }
+    })
 }
 pub unsafe fn sift_scope_months_cover(months: &SiftScopeMonthTableC, rows: u64) -> bool {
     unsafe {
@@ -275,28 +280,15 @@ pub unsafe fn sift_scope_months_cover(months: &SiftScopeMonthTableC, rows: u64) 
         in_months == rows
     }
 }
-pub(crate) struct SiftRsF2aScopeWriteMonthsExArgs {
-    pub(crate) blk: *mut StringInfoDataC,
-    pub(crate) months: *const SiftScopeMonthTableC,
-    pub(crate) all_off: u32,
-    pub(crate) all_len: u32,
-    pub(crate) opt: *mut SiftOptWritersC,
-    pub(crate) top2_min_rows: u32,
-    pub(crate) dir_out: *mut u32,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
-    SiftRsF2aScopeWriteMonthsExArgs {
-        blk,
-        months,
-        all_off,
-        all_len,
-        opt,
-        top2_min_rows,
-        dir_out,
-        err,
-    }: SiftRsF2aScopeWriteMonthsExArgs,
-) -> SiftStatus {
+    blk: *mut StringInfoDataC,
+    months: *const SiftScopeMonthTableC,
+    all_off: u32,
+    all_len: u32,
+    opt: *mut SiftOptWritersC,
+    top2_min_rows: u32,
+    dir_out: *mut u32,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (br, mt) = {
             sift_f2a_phase_visit_emit(0);
@@ -306,13 +298,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
         for i in 0..mt.n {
             let mut at = br.len as u32;
             let me = &*mt.e.add(i as usize);
-            crate::try_status!(sift_rs_f2a_scube_write_ex(
-                blk.cast(),
-                &me.cube,
-                opt,
-                top2_min_rows,
-                err
-            ));
+            sift_rs_f2a_scube_write_ex(blk.cast(), &me.cube, opt, top2_min_rows)?;
             let len = (br.len as u32) - at;
             if opt.is_null() && mt.n == 1 && len == all_len {
                 let same = core::slice::from_raw_parts(
@@ -339,19 +325,18 @@ pub(crate) unsafe fn sift_rs_f2a_scope_write_months_ex(
                 cells.as_ptr().cast::<u8>(),
                 cells.len() * size_of::<SiftScopeMonthCellC>(),
             );
-            crate::try_status!(si_append(blk.cast(), bytes, err));
+            crate::call_host_ptr(|err| si_append(blk.cast(), bytes, err))?;
         }
         *dir_out = dir;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 unsafe fn same_cube_inline(
     a: *const SiftScopeCubeAccC,
     b: *const SiftScopeCubeAccC,
     eq_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         *eq_out = false;
         let (ar, br) = (&*a, &*b);
         if ar.row_count != br.row_count || ar.has_time != br.has_time {
@@ -371,9 +356,15 @@ unsafe fn same_cube_inline(
             maxlen: 1024,
             cursor: 0,
         };
-        let mut st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sa).cast(), a, err);
+        let mut st = crate::status_of(
+            err,
+            sift_rs_f2a_scube_write(ptr::from_mut(&mut sa).cast(), a),
+        );
         if st.is_ok() {
-            st = sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), b, err);
+            st = crate::status_of(
+                err,
+                sift_rs_f2a_scube_write(ptr::from_mut(&mut sb).cast(), b),
+            );
         }
         if st.is_ok() && sa.len == sb.len {
             *eq_out = core::slice::from_raw_parts(sa.data.cast::<u8>(), sa.len as usize)
@@ -382,7 +373,7 @@ unsafe fn same_cube_inline(
         pfree(sa.data);
         pfree(sb.data);
         st
-    }
+    })
 }
 pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
     blk: *mut StringInfoDataC,
@@ -391,17 +382,13 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
     months: *const SiftScopeMonthTableC,
     opt: *mut SiftOptWritersC,
     top2_min_rows: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (br, rr, mt) = (&mut *blk, &mut *root, &*months);
         rr.all_cube_off = br.len as u32;
-        crate::try_status!(sift_rs_f2a_scube_write_ex(
-            blk.cast(),
-            all,
-            opt,
-            top2_min_rows,
-            err
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2a_scube_write_ex(blk.cast(), all, opt, top2_min_rows)
         ));
         rr.all_cube_len = (br.len as u32) - rr.all_cube_off;
         sift_smonth_sort(months);
@@ -422,7 +409,10 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
         if mt.n > 0 {
             let mut reuse_all = false;
             if !opt.is_null() && mt.n == 1 {
-                crate::try_status!(same_cube_inline(all, &(*mt.e).cube, &mut reuse_all, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    same_cube_inline(all, &(*mt.e).cube, &mut reuse_all)
+                ));
             }
             if reuse_all {
                 let mid = (*mt.e).month_id;
@@ -438,32 +428,33 @@ pub(crate) unsafe fn sift_rs_f2a_l2_block_ex(
                 );
                 return si_append(blk.cast(), bytes, err);
             }
-            return sift_rs_f2a_scope_write_months_ex(SiftRsF2aScopeWriteMonthsExArgs {
-                blk,
-                months,
-                all_off: rr.all_cube_off,
-                all_len: rr.all_cube_len,
-                opt,
-                top2_min_rows,
-                dir_out: &mut rr.month_dir_off,
+            return crate::status_of(
                 err,
-            });
+                sift_rs_f2a_scope_write_months_ex(
+                    blk,
+                    months,
+                    rr.all_cube_off,
+                    rr.all_cube_len,
+                    opt,
+                    top2_min_rows,
+                    &mut rr.month_dir_off,
+                ),
+            );
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_scope_write_flat(
     arg: *mut c_void,
     bytes: *const u8,
     n: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         sift_f2a_phase_visit_emit(1);
         if n == 0 {
             return SiftStatus::Ok;
         }
         let sl = core::slice::from_raw_parts(bytes.cast::<u8>(), n as usize);
         si_append(arg, sl, err)
-    }
+    })
 }

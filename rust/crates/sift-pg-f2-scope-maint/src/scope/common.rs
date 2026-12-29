@@ -186,7 +186,6 @@ pub struct CSiftScopeListCubeGroup {
     pub val_is_float: [u8; SIFT_SLC_MAX_VAL],
     pub pad2: [u8; 2],
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct ScopeSpecInfo {
     pub ncols: i32,

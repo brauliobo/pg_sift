@@ -1,6 +1,5 @@
 use super::*;
 use crate::scope::store::Phase;
-use crate::scope::store::pg::delta_keys::SiftPgW6bParLaunchArgs;
 use sift_pg_base::zero::FromZeros;
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_f2b_par_worker_exit_cb() {
@@ -61,7 +60,7 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
         } else {
             let mut b = ptr::null_mut();
             pg_rs_call(w.index, |eb| {
-                sift_pg_w6b_index_open_share(base_oid, &mut b, eb)
+                crate::status_of(eb, sift_pg_w6b_index_open_share(base_oid, &mut b))
             });
             b
         };
@@ -117,11 +116,13 @@ pub unsafe extern "C" fn sift_rs_f2b_par_worker_entry(
                 let old = sift_host_current_mcxt();
                 let mut mcx = ptr::null_mut();
                 pg_rs_call(w.index, |eb| {
-                    sift_pg_w6b_mcxt_exact_create(
-                        old,
-                        c"sift scope parallel merge worker".as_ptr(),
-                        &mut mcx,
+                    crate::status_of(
                         eb,
+                        sift_pg_w6b_mcxt_exact_create(
+                            old,
+                            c"sift scope parallel merge worker".as_ptr(),
+                            &mut mcx,
+                        ),
                     )
                 });
                 let mut mem = CMemTracker::default();
@@ -202,7 +203,7 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
         let old = sift_pg_mcxt_switch(sift_pg_w6b_top_xact_mcxt());
         let mut ldr_raw = ptr::null_mut();
         pg_rs_call(par.storage.summaries.cast(), |eb| {
-            sift_pg_w6b_par_enter(&mut ldr_raw, eb)
+            crate::status_of(eb, sift_pg_w6b_par_enter(&mut ldr_raw))
         });
         let ldr = ldr_raw.cast::<CParLeader>();
         let mut header: ParShared = ptr::read(hdr);
@@ -211,14 +212,16 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
         let mut setup_ok = false;
         let parts_sz = size_of::<CHandoffLen>() * (par.nworkers + 1) as usize;
         pg_rs_call(par.storage.summaries.cast(), |eb| {
-            sift_pg_w6b_par_setup(
-                ldr.cast(),
-                par.nworkers,
-                size,
-                parts_sz,
-                par.snap,
-                &mut setup_ok,
+            crate::status_of(
                 eb,
+                sift_pg_w6b_par_setup(
+                    ldr.cast(),
+                    par.nworkers,
+                    size,
+                    parts_sz,
+                    par.snap,
+                    &mut setup_ok,
+                ),
             )
         });
         if !setup_ok {
@@ -274,16 +277,18 @@ pub(super) unsafe fn launch(par: &mut CF2ScopePar, hdr: &ParShared) -> bool {
         };
         let (mut launched, mut launch_ok) = (0i32, false);
         pg_rs_call(par.storage.summaries.cast(), |e| {
-            sift_pg_w6b_par_launch(SiftPgW6bParLaunchArgs {
-                ldr: ldr.cast(),
-                label,
-                idx: par.storage.summaries.cast(),
-                nworkers: par.nworkers,
-                phase: (*pool).phase.as_mut_ptr().cast(),
-                launched_out: &mut launched,
-                ok_out: &mut launch_ok,
-                err: e,
-            })
+            crate::status_of(
+                e,
+                sift_pg_w6b_par_launch(
+                    ldr.cast(),
+                    label,
+                    par.storage.summaries.cast(),
+                    par.nworkers,
+                    (*pool).phase.as_mut_ptr().cast(),
+                    &mut launched,
+                    &mut launch_ok,
+                ),
+            )
         });
         if !launch_ok {
             return false;
@@ -522,11 +527,13 @@ pub(crate) unsafe fn sift_f2s_par_build(
             let cur = sift_host_current_mcxt();
             let mut mcx = ptr::null_mut();
             pg_rs_call(par.storage.summaries.cast(), |eb| {
-                sift_pg_w6b_mcxt_exact_create(
-                    cur,
-                    c"sift scope parallel merge".as_ptr(),
-                    &mut mcx,
+                crate::status_of(
                     eb,
+                    sift_pg_w6b_mcxt_exact_create(
+                        cur,
+                        c"sift scope parallel merge".as_ptr(),
+                        &mut mcx,
+                    ),
                 )
             });
             let mut mem = CMemTracker::default();

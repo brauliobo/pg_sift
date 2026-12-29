@@ -183,7 +183,7 @@ pub(crate) unsafe fn scope_node_at_val(
     err: &mut SiftErrBuf,
 ) -> Result<abi::SiftScopeL1NodeC, SiftStatus> {
     let mut nd = abi::SiftScopeL1NodeC::default();
-    let st = unsafe { abi::sift_f2a_scope_node_at(m, idx, &mut nd, err) };
+    let st = unsafe { crate::status_of(err, abi::sift_f2a_scope_node_at(m, idx, &mut nd)) };
     if st.is_ok() { Ok(nd) } else { Err(st) }
 }
 #[inline]
@@ -197,20 +197,24 @@ pub(crate) unsafe fn resolve_root_ord(
         return Ok(cached_ord);
     }
     let mut ord = u32::MAX;
-    let st = unsafe { object::sift_rs_f2a_scope_root_ordinal(&*m, root, &mut ord, err) };
+    let st = unsafe {
+        crate::status_of(
+            err,
+            object::sift_rs_f2a_scope_root_ordinal(&*m, root, &mut ord),
+        )
+    };
     if st.is_ok() { Ok(ord) } else { Err(st) }
 }
 pub(crate) unsafe fn ensure_key_excl(
     ex: *mut *mut abi::SiftKeyExclC,
     shape: abi::SiftScopeShapeC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         if !(*ex).is_null() {
             return SiftStatus::Ok;
         }
         let p = palloc(core::mem::size_of::<abi::SiftKeyExclC>(), true).cast::<abi::SiftKeyExclC>();
-        let st = cube::scube_init_inner(&mut (*p).all, shape, err);
+        let st = crate::status_of(err, cube::scube_init_inner(&mut (*p).all, shape));
         if !st.is_ok() {
             pfree(p);
             return st;
@@ -219,7 +223,7 @@ pub(crate) unsafe fn ensure_key_excl(
         dayblock::sift_sday_init(&mut (*p).days);
         *ex = p;
         SiftStatus::Ok
-    }
+    })
 }
 #[inline]
 pub(crate) unsafe fn free_excl_tables(
@@ -246,7 +250,12 @@ pub(crate) unsafe fn create_temp_mcxt(
 ) -> Result<*mut HostMemCtx, SiftStatus> {
     let caller_cx = crate::host::sift_host_current_mcxt();
     let mut cx = ptr::null_mut();
-    let st = unsafe { abi::sift_f2a_allocset_exact_create(caller_cx, name, &mut cx, err) };
+    let st = unsafe {
+        crate::status_of(
+            err,
+            abi::sift_f2a_allocset_exact_create(caller_cx, name, &mut cx),
+        )
+    };
     if st.is_ok() { Ok(cx) } else { Err(st) }
 }
 #[inline]
@@ -298,16 +307,17 @@ pub(crate) unsafe fn finish_cb_status(
     st: SiftStatus,
     cb_st: SiftStatus,
     cb_err: &SiftErrBuf,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::try_status!(st);
-    if !cb_st.is_ok() {
-        if !err.is_null() {
-            unsafe { *err = *cb_err };
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        crate::try_status!(st);
+        if !cb_st.is_ok() {
+            if !err.is_null() {
+                unsafe { *err = *cb_err };
+            }
+            return cb_st;
         }
-        return cb_st;
-    }
-    SiftStatus::Ok
+        SiftStatus::Ok
+    })
 }
 #[inline]
 pub(crate) unsafe fn write_ok_status(
@@ -328,27 +338,28 @@ pub(crate) fn decode_gran_refs(
     nrefs: u32,
     out: &mut [abi::SiftScopeGranRefC],
     err_msg: &str,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut c = wire::WireCurC::from_raw(p, len as usize);
-    let mut prev = 0i64;
-    for (idx, slot) in out.iter_mut().take(nrefs as usize).enumerate() {
-        let g = c.get_var();
-        let slice = (c.get_var() as u32).wrapping_sub(1);
-        prev = if idx == 0 {
-            wire::wire_unzig(g)
-        } else {
-            prev + wire::wire_unzig(g)
-        };
-        *slot = abi::SiftScopeGranRefC {
-            global_granule_idx: prev as u32,
-            slice_id: slice,
-        };
-    }
-    if c.bad {
-        return set_err(err, SiftStatus::ErrInvariant, err_msg);
-    }
-    SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut c = wire::WireCurC::from_raw(p, len as usize);
+        let mut prev = 0i64;
+        for (idx, slot) in out.iter_mut().take(nrefs as usize).enumerate() {
+            let g = c.get_var();
+            let slice = (c.get_var() as u32).wrapping_sub(1);
+            prev = if idx == 0 {
+                wire::wire_unzig(g)
+            } else {
+                prev + wire::wire_unzig(g)
+            };
+            *slot = abi::SiftScopeGranRefC {
+                global_granule_idx: prev as u32,
+                slice_id: slice,
+            };
+        }
+        if c.bad {
+            return set_err(err, SiftStatus::ErrInvariant, err_msg);
+        }
+        SiftStatus::Ok
+    })
 }
 #[inline]
 pub(crate) unsafe fn read_pod_at<T: Default>(
@@ -460,12 +471,11 @@ pub(crate) unsafe fn write_sec_footer_st(
     cnt: u32,
     flags: u32,
     pool_len: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let f: [u32; 2] = [cnt, flags];
-        crate::try_status!(write_pod_st(out, &f, err));
-        write_pod_st(out, &pool_len, err)
+        write_pod_st(out, &f)?;
+        write_pod_st(out, &pool_len)
     }
 }
 #[inline]
@@ -481,15 +491,13 @@ pub(crate) unsafe fn read_pod_into<T>(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     off: u64,
     out: &mut T,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         abi::sift_f2a_bytes_read(
             sec,
             off,
             core::mem::size_of::<T>() as u64,
             ptr::from_mut(out).cast(),
-            err,
         )
     }
 }
@@ -497,14 +505,12 @@ pub(crate) unsafe fn read_pod_into<T>(
 pub(crate) unsafe fn write_pod_st<T>(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     val: &T,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         abi::sift_f2a_scope_write(
             out,
             ptr::from_ref(val).cast(),
             core::mem::size_of::<T>() as u64,
-            err,
         )
     }
 }
@@ -512,24 +518,21 @@ pub(crate) unsafe fn write_pod_st<T>(
 pub(crate) unsafe fn write_bytes_st(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     bytes: &[u8],
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { abi::sift_f2a_scope_write(out, bytes.as_ptr().cast(), bytes.len() as u64, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { abi::sift_f2a_scope_write(out, bytes.as_ptr().cast(), bytes.len() as u64) }
 }
 #[inline]
 pub(crate) unsafe fn pool_read_into<T>(
     pool_ptr: *mut c_void,
     pos: u64,
     out: &mut T,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         pool::sift_rs_f2a_scpool_read(
             pool_ptr.cast(),
             pos,
             core::mem::size_of::<T>() as u64,
             ptr::from_mut(out).cast(),
-            err,
         )
     }
 }
@@ -551,7 +554,7 @@ pub(crate) unsafe fn read_bytes(
     dst: *mut u8,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe { abi::sift_f2a_bytes_read(sec, off, len, dst, err) };
+    let st = unsafe { crate::status_of(err, abi::sift_f2a_bytes_read(sec, off, len, dst)) };
     if st.is_ok() { Ok(()) } else { Err(st) }
 }
 #[inline]
@@ -580,7 +583,12 @@ pub(crate) unsafe fn bytes_view(
     err: *mut SiftErrBuf,
 ) -> Result<(*mut core::ffi::c_char, *const core::ffi::c_char), SiftStatus> {
     let (mut owned, mut bytes) = (ptr::null_mut(), ptr::null());
-    let st = unsafe { abi::sift_f2a_bytes_view(sec, off, len, &mut owned, &mut bytes, err) };
+    let st = unsafe {
+        crate::status_of(
+            err,
+            abi::sift_f2a_bytes_view(sec, off, len, &mut owned, &mut bytes),
+        )
+    };
     if st.is_ok() {
         Ok((owned, bytes))
     } else {

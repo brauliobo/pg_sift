@@ -99,8 +99,8 @@ pub struct CPreaggIndexArg {
     pub nparts: c_int,
     pub dim: c_int,
 }
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
+#[repr(C)]
 pub struct CExclTally {
     pub granules: c_int,
     pub with_excl: c_int,

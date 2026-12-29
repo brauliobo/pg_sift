@@ -26,12 +26,11 @@ use crate::scope::store::ops_api::{sift_f2s_mem_hold, sift_f2s_mem_release, sift
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::over::delta_rt::sift_f2s_slab_meas_null;
 use crate::scope::store::over::exec::{
-    SiftRsF2bAddedMonthsArgs, SiftRsF2bKeyRunsArgs, sift_rs_f2b_added_months, sift_rs_f2b_key_runs,
-    sift_rs_f2b_rowset_run_of, sift_rs_f2b_slab_row_in_span,
+    sift_rs_f2b_added_months, sift_rs_f2b_key_runs, sift_rs_f2b_rowset_run_of,
+    sift_rs_f2b_slab_row_in_span,
 };
 use crate::scope::store::over::rowset::{
-    SiftRsF2bRowsetPutRowsArgs, sift_rs_f2b_rowset_finish_cols, sift_rs_f2b_rowset_put_rows,
-    sift_rs_f2b_rowset_room,
+    sift_rs_f2b_rowset_finish_cols, sift_rs_f2b_rowset_put_rows, sift_rs_f2b_rowset_room,
 };
 use crate::scope::store::pg_leaf::sift_pg_mcxt_switch;
 use crate::scope::store::query_rt::sift_pg_vis_snap_xmin;
@@ -80,23 +79,27 @@ pub(crate) unsafe fn slot_tix(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) -
         let (mut raw, mut len) = (ptr::null_mut(), 0u64);
         unsafe {
             pg_rs_call((*p_ptr).rel, |eb| {
-                let rs = sift_pg_w5a_part_read_section(
-                    (*p_ptr).rel,
-                    part,
-                    SEC_TID_INDEX,
-                    &mut raw,
-                    &mut len,
+                let rs = crate::status_of(
                     eb,
+                    sift_pg_w5a_part_read_section(
+                        (*p_ptr).rel,
+                        part,
+                        SEC_TID_INDEX,
+                        &mut raw,
+                        &mut len,
+                    ),
                 );
                 let _ = sift_pg_mcxt_switch(old);
                 sift_pg_base::try_status!(rs);
                 let phdr = &(*part).hdr;
                 if raw.is_null() || len != u64::from(phdr.ngranules) * 24 {
-                    return sift_pg_w5a_seg_corrupt(
-                        (*p_ptr).rel,
-                        phdr.part_gen,
-                        c"The part has no usable TID index.".as_ptr(),
+                    return crate::status_of(
                         eb,
+                        sift_pg_w5a_seg_corrupt(
+                            (*p_ptr).rel,
+                            phdr.part_gen,
+                            c"The part has no usable TID index.".as_ptr(),
+                        ),
                     );
                 }
                 SiftStatus::Ok
@@ -124,17 +127,20 @@ pub(crate) unsafe fn slot_px(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot) ->
             let mut idx = ptr::null();
             unsafe {
                 pg_rs_call(p.rel, |eb| {
-                    crate::try_status!(sift_pg_w5a_pending_dead_head(
-                        p.rel,
-                        s.part_id,
-                        (*p.tails.add(k)).pd_head,
-                        p.snap,
-                        &mut dead,
-                        &mut ndead,
+                    crate::try_status!(crate::status_of(
                         eb,
+                        sift_pg_w5a_pending_dead_head(
+                            p.rel,
+                            s.part_id,
+                            (*p.tails.add(k)).pd_head,
+                            p.snap,
+                            &mut dead,
+                            &mut ndead
+                        )
                     ));
                     let old = sift_pg_mcxt_switch(sift_pg_mcxt_of(p_ptr));
-                    let rs = sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx, eb);
+                    let rs =
+                        crate::status_of(eb, sift_pg_w5a_pdel_idx_chain(dead, ndead, &mut idx));
                     let _ = sift_pg_mcxt_switch(old);
                     sift_pg_base::guard::free_opt(dead);
                     rs
@@ -180,13 +186,17 @@ pub(crate) unsafe fn sift_f2s_unseen_rows(
                         slot_tix(p_ptr, s_ptr).add(g as usize).cast(),
                     );
                 if hit {
-                    crate::try_status!(sift_pg_w5a_cdi_read_tids(
-                        p.rel, part, dir, g, gm, &mut tids, eb
+                    crate::try_status!(crate::status_of(
+                        eb,
+                        sift_pg_w5a_cdi_read_tids(p.rel, part, dir, g, gm, &mut tids)
                     ));
                 }
             }
             if !sift_pg_w5a_vis_granule_inserts_settled(&s.d, dir.add(g as usize), xmin) {
-                return sift_pg_w5a_part_read_vers(p.rel, part, dir, g, &mut vers, eb);
+                return crate::status_of(
+                    eb,
+                    sift_pg_w5a_part_read_vers(p.rel, part, dir, g, &mut vers),
+                );
             }
             SiftStatus::Ok
         });
@@ -285,17 +295,17 @@ pub(crate) unsafe fn sift_f2s_rowset_append(
             }
         }
         let sc = &*a.sc;
-        sift_rs_f2b_rowset_put_rows(SiftRsF2bRowsetPutRowsArgs {
-            a: a_ptr.cast(),
-            r: r_ptr.cast(),
-            rows_arr: ptr::null(),
-            n: 1,
-            single_i: i,
-            single_row: row,
-            nrings: sc.nrings.max(0) as u32,
-            ndims: sc.shape.ndims,
-            nmeas: sc.shape.nmeas,
-        });
+        sift_rs_f2b_rowset_put_rows(
+            a_ptr.cast(),
+            r_ptr.cast(),
+            ptr::null(),
+            1,
+            i,
+            row,
+            sc.nrings.max(0) as u32,
+            sc.shape.ndims,
+            sc.shape.nmeas,
+        );
     }
 }
 pub(crate) unsafe fn sift_f2s_added_slab_rows(
@@ -305,40 +315,17 @@ pub(crate) unsafe fn sift_f2s_added_slab_rows(
     px: *const c_void,
     buf: u32,
 ) {
-    unsafe {
-        sift_f2s_added_rows(SiftF2sAddedRowsArgs {
-            a_ptr: a,
-            p_ptr: p,
-            rb_ptr: rb,
-            px,
-            buf,
-            g: 0,
-            rows: ptr::null(),
-            n: (*rb).n.max(0) as u32,
-        })
-    };
-}
-pub(crate) struct SiftF2sAddedRowsArgs {
-    pub(crate) a_ptr: *mut CScopeRowSetFull,
-    pub(crate) p_ptr: *mut CScopeParts,
-    pub(crate) rb_ptr: *const CRowBuf,
-    pub(crate) px: *const c_void,
-    pub(crate) buf: u32,
-    pub(crate) g: u32,
-    pub(crate) rows: *const u16,
-    pub(crate) n: u32,
+    unsafe { sift_f2s_added_rows(a, p, rb, px, buf, 0, ptr::null(), (*rb).n.max(0) as u32) };
 }
 pub(crate) unsafe fn sift_f2s_added_rows(
-    SiftF2sAddedRowsArgs {
-        a_ptr,
-        p_ptr,
-        rb_ptr,
-        px,
-        buf,
-        g,
-        rows,
-        n,
-    }: SiftF2sAddedRowsArgs,
+    a_ptr: *mut CScopeRowSetFull,
+    p_ptr: *mut CScopeParts,
+    rb_ptr: *const CRowBuf,
+    px: *const c_void,
+    buf: u32,
+    g: u32,
+    rows: *const u16,
+    n: u32,
 ) {
     unsafe {
         Phase::AddedRows.visit();
@@ -348,9 +335,9 @@ pub(crate) unsafe fn sift_f2s_added_rows(
         if !sc.mem.is_null() {
             sift_f2s_mem_hold(sc.mem.cast());
         }
-        let rb_xmin = { *rb_ptr.byte_add(32).cast::<*const u32>() };
-        let rb_cmin = { *rb_ptr.byte_add(40).cast::<*const u32>() };
-        let rb_tid = { *rb_ptr.byte_add(24).cast::<*const u64>() };
+        let rb_xmin = *rb_ptr.byte_add(32).cast::<*const u32>();
+        let rb_cmin = *rb_ptr.byte_add(40).cast::<*const u32>();
+        let rb_tid = *rb_ptr.byte_add(24).cast::<*const u64>();
         let xc = parts_field::<c_void>(p_ptr, OFF_PARTS_XC);
         let bm = base_measures_of(sc).max(0) as usize;
         let float_mm = CSiftMeasMask {
@@ -549,21 +536,21 @@ pub unsafe extern "C" fn sift_f2s_key_runs(
         };
         let mut runs = ptr::null_mut();
         crate::pg_result(p.rel, || {
-            sift_rs_f2b_key_runs(SiftRsF2bKeyRunsArgs {
-                key_val: opt_slice(a.key_val, a.nkeys as usize),
-                key_off: a.key_off,
-                nkeys: a.nkeys,
-                key_run: opt_slice(a.key_run, nkr as usize),
-                members: opt_slice(a.member, a.n as usize),
-                run_first: a.run_first,
-                nruns: a.nruns,
-                pair_changed: opt_slice(p.pair_changed, p.npair_changed as usize),
+            sift_rs_f2b_key_runs(
+                opt_slice(a.key_val, a.nkeys as usize),
+                a.key_off,
+                a.nkeys,
+                opt_slice(a.key_run, nkr as usize),
+                opt_slice(a.member, a.n as usize),
+                a.run_first,
+                a.nruns,
+                opt_slice(p.pair_changed, p.npair_changed as usize),
                 key,
-                owns_cb: over_owns_cb,
-                owns_arg: p_ptr.cast(),
-                runs_out: &mut runs,
-                n_out: n,
-            })
+                over_owns_cb,
+                p_ptr.cast(),
+                &mut runs,
+                n,
+            )
         });
         runs
     }
@@ -597,17 +584,17 @@ pub(crate) unsafe extern "C" fn sift_f2s_added_months(
         let runs = sift_f2s_key_runs(p_ptr, a_ptr, scope_key, &mut nruns);
         let (mut all, mut n) = (ptr::null_mut::<i32>(), 0u32);
         crate::pg_result((*p_ptr).rel, || {
-            sift_rs_f2b_added_months(SiftRsF2bAddedMonthsArgs {
+            sift_rs_f2b_added_months(
                 runs,
-                nruns_sel: nruns,
-                run_first: a.run_first,
-                nruns_total: a.nruns,
-                time: a.time,
-                time_null: a.time_null,
-                nrows: a.n,
-                months_out: &mut all,
-                n_out: &mut n,
-            })
+                nruns,
+                a.run_first,
+                a.nruns,
+                a.time,
+                a.time_null,
+                a.n,
+                &mut all,
+                &mut n,
+            )
         });
         sift_pg_base::guard::free_opt(runs);
         *months = all;
@@ -646,7 +633,10 @@ pub(crate) unsafe fn sift_f2s_prime_slots(
         }
         if n > 1 {
             pg_rs_call(p.rel, |eb| {
-                sift_pg_w5a_tier_host_prime(p.rel, parts.as_ptr(), n as i32, eb)
+                crate::status_of(
+                    eb,
+                    sift_pg_w5a_tier_host_prime(p.rel, parts.as_ptr(), n as i32),
+                )
             });
         }
     }

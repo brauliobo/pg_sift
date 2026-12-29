@@ -170,7 +170,7 @@ pub(crate) unsafe fn sift_f2s_slot_dirty(
     let mut r = false;
     unsafe {
         crate::pg_status(parts_rel(p.cast()).cast(), |eb| {
-            sift_rs_f2b_slot_dirty(p, s.cast(), &mut r, eb)
+            crate::status_of(eb, sift_rs_f2b_slot_dirty(p, s.cast(), &mut r))
         })
     };
     r

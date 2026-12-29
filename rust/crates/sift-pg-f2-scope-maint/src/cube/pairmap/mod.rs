@@ -1,9 +1,9 @@
 use crate::f2::cube::abi::{
-    SIFT_SCOPE_UNASSIGNED_KEY, SiftF2aProbeMetaArgs, SiftScopeDirtyC, SiftScopeMemberKeyC,
-    SiftScopeMemberSpanC, SiftScopeOwnersC, SiftScopePairMapC, sift_f2a_probe_bump_lookups,
-    sift_f2a_probe_close, sift_f2a_probe_key_at, sift_f2a_probe_lookup_member,
-    sift_f2a_probe_lower_bound, sift_f2a_probe_member_at, sift_f2a_probe_meta,
-    sift_f2a_probe_ordinal_at, sift_f2a_probe_range_hits,
+    SIFT_SCOPE_UNASSIGNED_KEY, SiftScopeDirtyC, SiftScopeMemberKeyC, SiftScopeMemberSpanC,
+    SiftScopeOwnersC, SiftScopePairMapC, sift_f2a_probe_bump_lookups, sift_f2a_probe_close,
+    sift_f2a_probe_key_at, sift_f2a_probe_lookup_member, sift_f2a_probe_lower_bound,
+    sift_f2a_probe_member_at, sift_f2a_probe_meta, sift_f2a_probe_ordinal_at,
+    sift_f2a_probe_range_hits,
 };
 use crate::f2::cube::{palloc, palloc_huge, pfree};
 use core::cmp::Ordering;
@@ -65,12 +65,15 @@ pub(super) unsafe fn spm_iter_next_key(
 ) -> Result<Option<i64>, SiftStatus> {
     let (mut ord, mut more) = (0u32, false);
     unsafe {
-        crate::check_status(diff::spm_next_res(it, &mut ord, &mut more, err))?;
+        crate::check_status(crate::status_of(
+            err,
+            diff::spm_next_res(it, &mut ord, &mut more),
+        ))?;
         if !more {
             return Ok(None);
         }
         let mut kv = 0i64;
-        crate::check_status(spm_key_of_res(pmr, ord, &mut kv, err))?;
+        crate::check_status(crate::status_of(err, spm_key_of_res(pmr, ord, &mut kv)))?;
         Ok(Some(kv))
     }
 }
@@ -82,7 +85,7 @@ pub(crate) unsafe fn for_each_owner_key(
 ) -> SiftStatus {
     unsafe {
         let mut it = crate::f2::cube::empty_owners();
-        crate::try_status!(spm_owners_res(pm, member, &mut it, err));
+        crate::try_status!(crate::status_of(err, spm_owners_res(pm, member, &mut it)));
         let pmr = &*pm;
         loop {
             let kv = match spm_iter_next_key(pmr, &mut it, &mut *err) {
@@ -116,17 +119,17 @@ pub(super) unsafe fn probe_meta(probe: *const c_void) -> ProbeMeta {
         has_range_hits: false,
     };
     unsafe {
-        sift_f2a_probe_meta(SiftF2aProbeMetaArgs {
+        sift_f2a_probe_meta(
             probe,
-            nsingle: &mut m.nsingle,
-            repeat: &mut m.repeat,
-            has_multi: &mut m.has_multi,
-            lazy_keys: &mut m.lazy_keys,
-            first_multi: &mut m.first_multi,
-            has_lower_bound: &mut m.has_lower_bound,
-            has_lookup_member: &mut m.has_lookup_member,
-            has_range_hits: &mut m.has_range_hits,
-        });
+            &mut m.nsingle,
+            &mut m.repeat,
+            &mut m.has_multi,
+            &mut m.lazy_keys,
+            &mut m.first_multi,
+            &mut m.has_lower_bound,
+            &mut m.has_lookup_member,
+            &mut m.has_range_hits,
+        );
     }
     m
 }
@@ -167,8 +170,7 @@ pub unsafe fn sift_rs_f2a_spm_probed_subset(
     keys: *const i64,
     nkeys: u32,
     out: &mut *mut SiftScopePairMapC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (pmr, key_slice, meta) = {
             let pmr = pm;
@@ -185,7 +187,7 @@ pub unsafe fn sift_rs_f2a_spm_probed_subset(
         } else {
             for &k in key_slice {
                 let mut ord = -1i32;
-                crate::try_status!(spm_key_ordinal_res(pmr, k, &mut ord, err));
+                spm_key_ordinal_res(pmr, k, &mut ord)?;
                 if ord >= 0 {
                     kept.push(k);
                 }
@@ -202,75 +204,72 @@ pub unsafe fn sift_rs_f2a_spm_probed_subset(
         sift_pg_base::guard::write_slice(sub.scope_keys, kept.as_ref());
         sub.nkeys = kept.len() as u32;
         *out = sub_ptr;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(crate) unsafe fn spm_member_at_res(
     pm: &SiftScopePairMapC,
     pos: u32,
     out: &mut SiftScopeMemberSpanC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    if !pm.probe.is_null() {
-        return unsafe { sift_f2a_probe_member_at(pm.probe, pos, out, err) };
-    }
-    let sp = csr_view(pm).member_at(pos);
-    *out = SiftScopeMemberSpanC {
-        id: sp.id,
-        first: sp.first,
-        end: sp.end,
-    };
-    SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        if !pm.probe.is_null() {
+            return unsafe { crate::status_of(err, sift_f2a_probe_member_at(pm.probe, pos, out)) };
+        }
+        let sp = csr_view(pm).member_at(pos);
+        *out = SiftScopeMemberSpanC {
+            id: sp.id,
+            first: sp.first,
+            end: sp.end,
+        };
+        SiftStatus::Ok
+    })
 }
 pub unsafe fn sift_rs_f2a_spm_member_at(
     pm: &SiftScopePairMapC,
     pos: u32,
     out: &mut SiftScopeMemberSpanC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { spm_member_at_res(pm, pos, out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { spm_member_at_res(pm, pos, out) }
 }
 pub(crate) unsafe fn spm_ordinal_at_res(
     pm: &SiftScopePairMapC,
     pos: u64,
     out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if !pm.probe.is_null() {
-            return sift_f2a_probe_ordinal_at(pm.probe, pos, out, err);
+            return sift_f2a_probe_ordinal_at(pm.probe, pos, out);
         }
         *out = *pm.key_ordinals.add(pos as usize);
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_spm_ordinal_at(
     pm: &SiftScopePairMapC,
     pos: u64,
     out: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { spm_ordinal_at_res(pm, pos, &mut *out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { spm_ordinal_at_res(pm, pos, &mut *out) }
 }
 pub(crate) unsafe fn spm_member_lower_bound_res(
     pm: &SiftScopePairMapC,
     member: i64,
     out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if pm.probe.is_null() {
             *out = csr_view(pm).member_lower_bound(member);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if probe_meta(pm.probe).has_lower_bound {
-            return sift_f2a_probe_lower_bound(pm.probe, member, out, err);
+            return sift_f2a_probe_lower_bound(pm.probe, member, out);
         }
         let (mut lo, mut hi) = (0u32, pm.nmembers);
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let mut sp = SiftScopeMemberSpanC::default();
-            crate::try_status!(spm_member_at_res(pm, mid, &mut sp, err));
+            spm_member_at_res(pm, mid, &mut sp)?;
             if sp.id < member {
                 lo = mid + 1;
             } else {
@@ -278,27 +277,25 @@ pub(crate) unsafe fn spm_member_lower_bound_res(
             }
         }
         *out = lo;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_spm_member_lower_bound(
     pm: &SiftScopePairMapC,
     member: i64,
     out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { spm_member_lower_bound_res(pm, member, &mut *out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { spm_member_lower_bound_res(pm, member, &mut *out) }
 }
 pub(crate) unsafe fn spm_key_of_res(
     pm: &SiftScopePairMapC,
     ord: u32,
     out: &mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         if !pm.base.is_null() {
             if ord < pm.base_nkeys {
-                return spm_key_of_res(&*pm.base, ord, out, err);
+                return crate::status_of(err, spm_key_of_res(&*pm.base, ord, out));
             }
             *out = *pm.extra_keys.add((ord - pm.base_nkeys) as usize);
             return SiftStatus::Ok;
@@ -307,63 +304,60 @@ pub(crate) unsafe fn spm_key_of_res(
             *out = *pm.scope_keys.add(ord as usize);
             return SiftStatus::Ok;
         }
-        sift_f2a_probe_key_at(pm.probe, ord, out, err)
-    }
+        crate::status_of(err, sift_f2a_probe_key_at(pm.probe, ord, out))
+    })
 }
 pub unsafe fn sift_rs_f2a_spm_key_of(
     pm: *const SiftScopePairMapC,
     ord: u32,
     out: *mut i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { spm_key_of_res(&*pm, ord, &mut *out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { spm_key_of_res(&*pm, ord, &mut *out) }
 }
 pub(crate) unsafe fn spm_key_ordinal_res(
     pm: &SiftScopePairMapC,
     key: i64,
     out: &mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if pm.base.is_null() && !pm.scope_keys.is_null() {
             let ks = slice::from_raw_parts(pm.scope_keys, pm.nkeys as usize);
             *out = ks.binary_search(&key).map_or(-1, |i| i as i32);
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (mut lo, mut hi) = (0u32, pm.nkeys);
         if !pm.base.is_null() {
             let mut ord = -1i32;
-            crate::try_status!(spm_key_ordinal_res(&*pm.base, key, &mut ord, err));
+            spm_key_ordinal_res(&*pm.base, key, &mut ord)?;
             if ord >= 0 {
                 *out = ord;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             lo = pm.base_nkeys;
         }
         while lo < hi {
             let mid = lo + (hi - lo) / 2;
             let mut k = 0i64;
-            crate::try_status!(spm_key_of_res(pm, mid, &mut k, err));
+            spm_key_of_res(pm, mid, &mut k)?;
             match k.cmp(&key) {
                 Ordering::Equal => {
                     *out = mid as i32;
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 Ordering::Less => lo = mid + 1,
                 Ordering::Greater => hi = mid,
             }
         }
         *out = -1;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_spm_key_ordinal(
     pm: &SiftScopePairMapC,
     key: i64,
     out: &mut i32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { spm_key_ordinal_res(pm, key, &mut *out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { spm_key_ordinal_res(pm, key, &mut *out) }
 }
 pub unsafe fn sift_rs_f2a_spm_patched(
     pm: *const SiftScopePairMapC,
@@ -372,8 +366,7 @@ pub unsafe fn sift_rs_f2a_spm_patched(
     now: *const SiftScopeMemberKeyC,
     nnow: u32,
     out: *mut *mut SiftScopePairMapC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (pmr, now_slice) = {
             let pmr = &*pm;
@@ -387,7 +380,7 @@ pub unsafe fn sift_rs_f2a_spm_patched(
         let mut extra_vec = Vec::new();
         for entry in now_slice {
             let mut ord = -1i32;
-            crate::try_status!(spm_key_ordinal_res(pmr, entry.key, &mut ord, err));
+            spm_key_ordinal_res(pmr, entry.key, &mut ord)?;
             if ord < 0 {
                 extra_vec.push(entry.key);
             }
@@ -401,7 +394,7 @@ pub unsafe fn sift_rs_f2a_spm_patched(
                 offsets.push(k as u64);
             }
             let mut ord = -1i32;
-            crate::try_status!(spm_key_ordinal_res(pmr, cur.key, &mut ord, err));
+            spm_key_ordinal_res(pmr, cur.key, &mut ord)?;
             let final_ord = if ord >= 0 {
                 ord as u32
             } else {
@@ -432,44 +425,45 @@ pub unsafe fn sift_rs_f2a_spm_patched(
         om.key_ordinals = palloc(key_ordinals.len().max(1) * size_of::<u32>(), false).cast::<u32>();
         sift_pg_base::guard::write_slice(om.key_ordinals, key_ordinals.as_ref());
         *out = out_ptr;
-        SiftStatus::Ok
+        Ok(())
     }
 }
-pub unsafe fn sift_rs_f2a_spm_free(pm: *mut SiftScopePairMapC, err: &mut SiftErrBuf) -> SiftStatus {
-    if pm.is_null() {
-        return SiftStatus::Ok;
-    }
-    unsafe {
-        let pmr = &mut *pm;
-        if !pmr.probe.is_null() {
-            let mut st = SiftStatus::Ok;
-            if pmr.scope_keys.is_null() {
-                st = sift_f2a_probe_close(pmr.probe, err);
+pub unsafe fn sift_rs_f2a_spm_free(pm: *mut SiftScopePairMapC) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        if pm.is_null() {
+            return SiftStatus::Ok;
+        }
+        unsafe {
+            let pmr = &mut *pm;
+            if !pmr.probe.is_null() {
+                let mut st = SiftStatus::Ok;
+                if pmr.scope_keys.is_null() {
+                    st = crate::status_of(err, sift_f2a_probe_close(pmr.probe));
+                } else {
+                    pfree(pmr.scope_keys);
+                }
+                pfree(pm);
+                return st;
+            }
+            pfree(pmr.member_ids);
+            pfree(pmr.offsets);
+            pfree(pmr.key_ordinals);
+            if !pmr.base.is_null() {
+                pfree(pmr.tomb_members);
+                pfree(pmr.extra_keys);
             } else {
                 pfree(pmr.scope_keys);
             }
             pfree(pm);
-            return st;
         }
-        pfree(pmr.member_ids);
-        pfree(pmr.offsets);
-        pfree(pmr.key_ordinals);
-        if !pmr.base.is_null() {
-            pfree(pmr.tomb_members);
-            pfree(pmr.extra_keys);
-        } else {
-            pfree(pmr.scope_keys);
-        }
-        pfree(pm);
-    }
-    SiftStatus::Ok
+        SiftStatus::Ok
+    })
 }
 pub(crate) unsafe fn spm_owners_res(
     pm: *const SiftScopePairMapC,
     member: i64,
     out: &mut SiftScopeOwnersC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let pmr = &*pm;
         if !pmr.base.is_null() {
@@ -479,7 +473,7 @@ pub(crate) unsafe fn spm_owners_res(
                 slice::from_raw_parts(pmr.tomb_members, pmr.ntomb as usize)
             };
             if tomb.binary_search(&member).is_err() {
-                return spm_owners_res(pmr.base, member, out, err);
+                return spm_owners_res(pmr.base, member, out);
             }
         }
         if !pmr.probe.is_null() {
@@ -489,9 +483,7 @@ pub(crate) unsafe fn spm_owners_res(
             };
             if has_lookup {
                 let (mut first, mut end, mut found) = (0u64, 0u64, false);
-                crate::try_status!(sift_f2a_probe_lookup_member(
-                    pmr.probe, member, &mut first, &mut end, &mut found, err,
-                ));
+                sift_f2a_probe_lookup_member(pmr.probe, member, &mut first, &mut end, &mut found)?;
                 *out = if found {
                     SiftScopeOwnersC {
                         pm,
@@ -501,17 +493,17 @@ pub(crate) unsafe fn spm_owners_res(
                 } else {
                     crate::f2::cube::empty_owners()
                 };
-                return SiftStatus::Ok;
+                return Ok(());
             }
         }
         let mut at = 0u32;
-        crate::try_status!(spm_member_lower_bound_res(pmr, member, &mut at, err));
+        spm_member_lower_bound_res(pmr, member, &mut at)?;
         if at == pmr.nmembers {
             *out = crate::f2::cube::empty_owners();
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut span = SiftScopeMemberSpanC::default();
-        crate::try_status!(spm_member_at_res(pmr, at, &mut span, err));
+        spm_member_at_res(pmr, at, &mut span)?;
         *out = if span.id == member {
             SiftScopeOwnersC {
                 pm,
@@ -521,6 +513,6 @@ pub(crate) unsafe fn spm_owners_res(
         } else {
             crate::f2::cube::empty_owners()
         };
-        SiftStatus::Ok
+        Ok(())
     }
 }

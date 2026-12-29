@@ -291,31 +291,17 @@ pub(crate) fn meas_cmp_raw(is_float: bool, x: i64, y: i64) -> Ordering {
     }
 }
 
-pub(crate) struct ExtMergeSide2RawArgs<'a0, 'a1, 'a2> {
-    pub(crate) is_float: bool,
-    pub(crate) dir: i32,
-    pub(crate) dst_single: bool,
-    pub(crate) src_single: bool,
-    pub(crate) d1: &'a0 mut i64,
-    pub(crate) dc1: &'a1 mut u32,
-    pub(crate) dp2: &'a2 mut u32,
-    pub(crate) s1: i64,
-    pub(crate) sc1: u32,
-    pub(crate) sp2: u32,
-}
 pub(crate) fn ext_merge_side2_raw(
-    ExtMergeSide2RawArgs {
-        is_float,
-        dir,
-        dst_single,
-        src_single,
-        d1,
-        dc1,
-        dp2,
-        s1,
-        sc1,
-        sp2,
-    }: ExtMergeSide2RawArgs<'_, '_, '_>,
+    is_float: bool,
+    dir: i32,
+    dst_single: bool,
+    src_single: bool,
+    d1: &mut i64,
+    dc1: &mut u32,
+    dp2: &mut u32,
+    s1: i64,
+    sc1: u32,
+    sp2: u32,
 ) {
     let c = dir * cmp_i32(meas_cmp_raw(is_float, s1, *d1));
     if is_float {
@@ -391,42 +377,22 @@ pub(crate) fn ext_merge_side2_raw(
     }
 }
 
-#[derive(Debug)]
-pub struct ExtMerge2RawArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub is_float: bool,
-    pub dst_has: bool,
-    pub src_has: bool,
-    pub dmin: &'a0 mut i64,
-    pub dmax: &'a1 mut i64,
-    pub dmin_c: &'a2 mut u32,
-    pub dmax_c: &'a3 mut u32,
-    pub dmin2_p: &'a4 mut u32,
-    pub dmax2_p: &'a5 mut u32,
-    pub smin: i64,
-    pub smax: i64,
-    pub smin_c: u32,
-    pub smax_c: u32,
-    pub smin2_p: u32,
-    pub smax2_p: u32,
-}
 pub fn ext_merge2_raw(
-    ExtMerge2RawArgs {
-        is_float,
-        dst_has,
-        src_has,
-        dmin,
-        dmax,
-        dmin_c,
-        dmax_c,
-        dmin2_p,
-        dmax2_p,
-        smin,
-        smax,
-        smin_c,
-        smax_c,
-        smin2_p,
-        smax2_p,
-    }: ExtMerge2RawArgs<'_, '_, '_, '_, '_, '_>,
+    is_float: bool,
+    dst_has: bool,
+    src_has: bool,
+    dmin: &mut i64,
+    dmax: &mut i64,
+    dmin_c: &mut u32,
+    dmax_c: &mut u32,
+    dmin2_p: &mut u32,
+    dmax2_p: &mut u32,
+    smin: i64,
+    smax: i64,
+    smin_c: u32,
+    smax_c: u32,
+    smin2_p: u32,
+    smax2_p: u32,
 ) {
     if !src_has {
         return;
@@ -442,43 +408,12 @@ pub fn ext_merge2_raw(
     }
     let dst_single = meas_cmp_raw(is_float, *dmin, *dmax) == Ordering::Equal;
     let src_single = meas_cmp_raw(is_float, smin, smax) == Ordering::Equal;
-    ext_merge_side2_raw(ExtMergeSide2RawArgs {
-        is_float,
-        dir: -1,
-        dst_single,
-        src_single,
-        d1: dmin,
-        dc1: dmin_c,
-        dp2: dmin2_p,
-        s1: smin,
-        sc1: smin_c,
-        sp2: smin2_p,
-    });
-    ext_merge_side2_raw(ExtMergeSide2RawArgs {
-        is_float,
-        dir: 1,
-        dst_single,
-        src_single,
-        d1: dmax,
-        dc1: dmax_c,
-        dp2: dmax2_p,
-        s1: smax,
-        sc1: smax_c,
-        sp2: smax2_p,
-    });
-}
-
-#[derive(Debug)]
-pub struct ExtAddOne2RawArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub is_float: bool,
-    pub first: bool,
-    pub v: i64,
-    pub dmin: &'a0 mut i64,
-    pub dmax: &'a1 mut i64,
-    pub dmin_c: &'a2 mut u32,
-    pub dmax_c: &'a3 mut u32,
-    pub dmin2_p: &'a4 mut u32,
-    pub dmax2_p: &'a5 mut u32,
+    ext_merge_side2_raw(
+        is_float, -1, dst_single, src_single, dmin, dmin_c, dmin2_p, smin, smin_c, smin2_p,
+    );
+    ext_merge_side2_raw(
+        is_float, 1, dst_single, src_single, dmax, dmax_c, dmax2_p, smax, smax_c, smax2_p,
+    );
 }
 
 #[inline]
@@ -552,17 +487,15 @@ fn ext_add_one_int_side<const IS_MAX: bool>(
 
 #[inline]
 pub fn ext_add_one2_raw(
-    ExtAddOne2RawArgs {
-        is_float,
-        first,
-        v,
-        dmin,
-        dmax,
-        dmin_c,
-        dmax_c,
-        dmin2_p,
-        dmax2_p,
-    }: ExtAddOne2RawArgs<'_, '_, '_, '_, '_, '_>,
+    is_float: bool,
+    first: bool,
+    v: i64,
+    dmin: &mut i64,
+    dmax: &mut i64,
+    dmin_c: &mut u32,
+    dmax_c: &mut u32,
+    dmin2_p: &mut u32,
+    dmax2_p: &mut u32,
 ) {
     if first {
         (*dmin, *dmax, *dmin_c, *dmax_c, *dmin2_p, *dmax2_p) = (v, v, 1, 1, 0, 0);
@@ -617,29 +550,6 @@ impl TimeAcc {
     }
 }
 
-#[derive(Debug)]
-pub struct TimeMergeArgs {
-    pub shas: bool,
-    pub smin: i64,
-    pub smax: i64,
-    pub snn: u64,
-    pub smin_c: u64,
-    pub smax_c: u64,
-}
-impl TimeMergeArgs {
-    #[inline(always)]
-    pub fn new(shas: bool, smin: i64, smax: i64, snn: u64, smin_c: u64, smax_c: u64) -> Self {
-        Self {
-            shas,
-            smin,
-            smax,
-            snn,
-            smin_c,
-            smax_c,
-        }
-    }
-}
-
 pub fn time_merge(
     has_time: &mut bool,
     tmin: &mut i64,
@@ -647,14 +557,12 @@ pub fn time_merge(
     tnn: &mut u64,
     tmin_c: &mut u64,
     tmax_c: &mut u64,
-    TimeMergeArgs {
-        shas,
-        smin,
-        smax,
-        snn,
-        smin_c,
-        smax_c,
-    }: TimeMergeArgs,
+    shas: bool,
+    smin: i64,
+    smax: i64,
+    snn: u64,
+    smin_c: u64,
+    smax_c: u64,
 ) {
     let mut dst = TimeAcc {
         has: *has_time,

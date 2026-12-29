@@ -4,9 +4,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::lineage_handoff::{
-    HandoffEventInput, HandoffMapPlanOutput, HandoffPartSlot, PlanHandoffMapCoreArgs,
-    PlanHandoffV3RunsArgs, V3GenRun, adjust_v3_pdir_offsets, coalesce_v3_part_runs,
-    plan_handoff_map_core, plan_handoff_v3_runs,
+    HandoffEventInput, HandoffMapPlanOutput, HandoffPartSlot, V3GenRun, adjust_v3_pdir_offsets,
+    coalesce_v3_part_runs, plan_handoff_map_core, plan_handoff_v3_runs,
 };
 
 /// Wire size of `ScopeRootV3` (64 bytes).
@@ -332,18 +331,17 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
         .map(|r| u64::from(r.granule_count))
         .sum();
 
-    let (mut emit_runs, emit_cnts, max_gen, extra) = if let Some(v3out) =
-        plan_handoff_v3_runs(PlanHandoffV3RunsArgs {
-            aff_part_ids: &aff_pids,
-            aff_ranges: &aff_ranges,
-            runs: &mut runs,
-            orig_max_gen: old_max_gen,
-            retired,
-            added_gens,
-            events,
-            read_bloom,
-            allow_extra,
-        }) {
+    let (mut emit_runs, emit_cnts, max_gen, extra) = if let Some(v3out) = plan_handoff_v3_runs(
+        &aff_pids,
+        &aff_ranges,
+        &mut runs,
+        old_max_gen,
+        retired,
+        added_gens,
+        events,
+        read_bloom,
+        allow_extra,
+    ) {
         (
             runs,
             None,
@@ -479,33 +477,18 @@ pub fn execute_plan_handoff_v3<H: V3HandoffHost>(
     }))
 }
 
-#[derive(Debug)]
-pub struct ExecutePlanHandoffMapArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub old_partmap_bytes: &'a0 [u8],
-    pub old_owner_bytes: Option<&'a1 [u8]>,
-    pub nparts: u32,
-    pub orig_total_g: u64,
-    pub orig_max_gen: u64,
-    pub retired: &'a2 [u64],
-    pub added_gens: &'a3 [u64],
-    pub events: &'a4 [HandoffEventInput],
-    pub read_bloom: u64,
-    pub allow_extra: bool,
-}
 /// Convenience wrapper for legacy (non-V3) map handoff over raw decoded byte buffers.
 pub fn execute_plan_handoff_map(
-    ExecutePlanHandoffMapArgs {
-        old_partmap_bytes,
-        old_owner_bytes,
-        nparts,
-        orig_total_g,
-        orig_max_gen,
-        retired,
-        added_gens,
-        events,
-        read_bloom,
-        allow_extra,
-    }: ExecutePlanHandoffMapArgs<'_, '_, '_, '_, '_>,
+    old_partmap_bytes: &[u8],
+    old_owner_bytes: Option<&[u8]>,
+    nparts: u32,
+    orig_total_g: u64,
+    orig_max_gen: u64,
+    retired: &[u64],
+    added_gens: &[u64],
+    events: &[HandoffEventInput],
+    read_bloom: u64,
+    allow_extra: bool,
 ) -> Option<HandoffMapPlanOutput> {
     let np = nparts as usize;
     if old_partmap_bytes.len() < np * 16 {
@@ -531,9 +514,9 @@ pub fn execute_plan_handoff_map(
         _ => None,
     };
     let _ = HashMap::<u64, usize>::new;
-    plan_handoff_map_core(PlanHandoffMapCoreArgs {
-        old_parts: &old_parts,
-        old_owners: old_owners.as_deref(),
+    plan_handoff_map_core(
+        &old_parts,
+        old_owners.as_deref(),
         orig_total_g,
         orig_max_gen,
         retired,
@@ -541,5 +524,5 @@ pub fn execute_plan_handoff_map(
         events,
         read_bloom,
         allow_extra,
-    })
+    )
 }

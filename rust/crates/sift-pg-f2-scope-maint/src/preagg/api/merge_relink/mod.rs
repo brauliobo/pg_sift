@@ -1,6 +1,4 @@
-use super::super::corr::{
-    SiftPreaggApplyCorrectionsArgs, SiftPreaggCorrFilterC, sift_preagg_apply_corrections,
-};
+use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
 use super::super::derived_ledger_api::{
     record_is_slice, sift_derived_append, sift_derived_granule_record,
 };
@@ -12,21 +10,17 @@ use super::abi::{
     apply_lookup_cert, derived_build_guard_ptr, preagg_batch_target, record_payload_range,
     record_payload_slot, record_range_contains,
 };
-use super::build_idx::{SiftPreaggBuildRangeArgs, sift_dicts_section, sift_preagg_build_range};
+use super::build_idx::{sift_dicts_section, sift_preagg_build_range};
 use super::build_read::sift_preagg_index_dictionary;
-use super::cd_stamp::{
-    SiftPreaggCdFoldedMatchesArgs, sift_preagg_cd_folded_matches, sift_preagg_dv_source_aligned,
-};
+use super::cd_stamp::{sift_preagg_cd_folded_matches, sift_preagg_dv_source_aligned};
 use super::engine_v2::sift_preagg_part_open_section;
-use super::merge_exec::{
-    MergeLookupPartBuildExecArgs, PreaggMergeInput, merge_lookup_part_build_exec, merge_remap_code,
-};
+use super::merge_exec::{PreaggMergeInput, merge_lookup_part_build_exec, merge_remap_code};
 use super::merge_parts::{sift_preagg_merge_parts, sift_preagg_union_part_dicts};
 use super::merge_runs::{
-    CMergeGranRun, CMergeLookupPlan, RunBuildCbCtx, SiftMergeBuildGranRunsArgs,
-    SiftMergeGranCleanArgs, sift_merge_build_gran_runs, sift_merge_emit_carried_run,
-    sift_merge_gran_clean, sift_merge_lineage_gmap, sift_merge_lookup_check_slot,
-    sift_merge_lookup_headers_match, sift_merge_lookup_plan_begin, sift_merge_lookup_plan_end,
+    CMergeGranRun, CMergeLookupPlan, RunBuildCbCtx, sift_merge_build_gran_runs,
+    sift_merge_emit_carried_run, sift_merge_gran_clean, sift_merge_lineage_gmap,
+    sift_merge_lookup_check_slot, sift_merge_lookup_headers_match, sift_merge_lookup_plan_begin,
+    sift_merge_lookup_plan_end,
 };
 use crate::f2::consts::{
     SIFT_DERIVED_BATCH_DV, SIFT_DERIVED_GRANULE_PAYLOAD, SIFT_DERIVED_LOOKUP_STAMPS,
@@ -214,44 +208,30 @@ unsafe extern "C" fn cd_folded_thunk(raw: *mut c_void) {
         let call = &mut *raw.cast::<CdFoldedCall>();
         let c = &*call.c;
         let spec = c.spec.cast::<CPreaggIndexSpec>();
-        call.ok = sift_preagg_cd_folded_matches(SiftPreaggCdFoldedMatchesArgs {
-            index: c.index,
-            r: call.rec.cast(),
-            s: (*c.lin).sources.add(call.si as usize).cast(),
-            src_gran_base: call.src_base,
-            start_g: call.sg,
-            span: call.span,
-            folded_gs: c.folded_gs,
-            att_bloom: (*spec).att_bloom,
-            relevant_fold: c.relevant_fold,
-            dv_aligned: call.dv_aligned,
-        });
+        call.ok = sift_preagg_cd_folded_matches(
+            c.index,
+            call.rec.cast(),
+            (*c.lin).sources.add(call.si as usize).cast(),
+            call.src_base,
+            call.sg,
+            call.span,
+            c.folded_gs,
+            (*spec).att_bloom,
+            c.relevant_fold,
+            call.dv_aligned,
+        );
     }
 }
-#[derive(Debug)]
-pub struct RunCdFoldedTryArgs {
-    pub arg: *mut c_void,
-    pub rec: *const c_void,
-    pub si: u32,
-    pub src_base: u32,
-    pub sg: u32,
-    pub span: u32,
-    pub dv_aligned: bool,
-    pub ok: *mut bool,
-    pub err: *mut SiftErrBuf,
-}
 pub(super) unsafe fn run_cd_folded_try(
-    RunCdFoldedTryArgs {
-        arg,
-        rec,
-        si,
-        src_base,
-        sg,
-        span,
-        dv_aligned,
-        ok,
-        err,
-    }: RunCdFoldedTryArgs,
+    arg: *mut c_void,
+    rec: *const c_void,
+    si: u32,
+    src_base: u32,
+    sg: u32,
+    span: u32,
+    dv_aligned: bool,
+    ok: *mut bool,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         *ok = false;
@@ -361,7 +341,7 @@ unsafe fn open_list_merge_payload(
             && (p == 0 || sift_merge_lookup_headers_match(*(*srcs).dlps, dlp))
     }
 }
-struct OpenListMergeSourcesArgs<'a0, 'a1, 'a2> {
+unsafe fn open_list_merge_sources(
     index: *mut HostRel,
     lin: *const CSiftCompactLineageView,
     lgmap: *const CSiftCompactLineageGran,
@@ -371,27 +351,10 @@ struct OpenListMergeSourcesArgs<'a0, 'a1, 'a2> {
     relevant_fold: bool,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
-    srcs: &'a0 mut CMergeLookupSources,
+    srcs: &mut CMergeLookupSources,
     gstate: *mut c_int,
-    all_base_ref: &'a1 mut bool,
-    any_base_ref: &'a2 mut bool,
-}
-unsafe fn open_list_merge_sources(
-    OpenListMergeSourcesArgs {
-        index,
-        lin,
-        lgmap,
-        ng,
-        folded_gs,
-        att_bloom,
-        relevant_fold,
-        previous,
-        build,
-        srcs,
-        gstate,
-        all_base_ref,
-        any_base_ref,
-    }: OpenListMergeSourcesArgs<'_, '_, '_>,
+    all_base_ref: &mut bool,
+    any_base_ref: &mut bool,
 ) -> bool {
     unsafe {
         let ns = (*lin).hdr.nsources as usize;
@@ -451,19 +414,19 @@ unsafe fn open_list_merge_sources(
             let cur_p = ((*srcs).n - 1) as usize;
             let r = *(*srcs).recs.add(cur_p);
             let dv_miss = (*r).link.src_dv_gen != src.dv_gen || (*r).link.src_ndead != src.ndead;
-            if !sift_merge_gran_clean(SiftMergeGranCleanArgs {
+            if !sift_merge_gran_clean(
                 index,
                 r,
-                src: core::ptr::from_ref(src).cast(),
-                gmap: lgmap,
-                out_gran: g,
-                src_base: *src_gran_base.add(si as usize),
-                src_gran: sg,
+                core::ptr::from_ref(src).cast(),
+                lgmap,
+                g,
+                *src_gran_base.add(si as usize),
+                sg,
                 folded_gs,
                 att_bloom,
                 relevant_fold,
                 dv_miss,
-            }) {
+            ) {
                 *gstate.add(g as usize) = SIFT_MLU_DIRTY;
                 continue;
             }
@@ -479,33 +442,18 @@ unsafe fn open_list_merge_sources(
         any_clean
     }
 }
-pub(crate) struct MergeLookupPartsArgs {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) base: *const CDerivedBase,
-    pub(crate) spec: *const CPreaggIndexSpec,
-    pub(crate) src: *const SiftDerivedSourcePart,
-    pub(crate) base_part: *const CPart,
-    pub(crate) lin: *const CSiftCompactLineageView,
-    pub(crate) folded_gs: *const c_void,
-    pub(crate) relevant_fold: bool,
-    pub(crate) previous: *const SiftDerivedLedger,
-    pub(crate) build: *mut SiftDerivedBuildPrefix,
-}
 unsafe fn merge_lookup_parts(
-    MergeLookupPartsArgs {
-        heap,
-        index,
-        base,
-        spec,
-        src,
-        base_part,
-        lin,
-        folded_gs,
-        relevant_fold,
-        previous,
-        build,
-    }: MergeLookupPartsArgs,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    base: *const CDerivedBase,
+    spec: *const CPreaggIndexSpec,
+    src: *const SiftDerivedSourcePart,
+    base_part: *const CPart,
+    lin: *const CSiftCompactLineageView,
+    folded_gs: *const c_void,
+    relevant_fold: bool,
+    previous: *const SiftDerivedLedger,
+    build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
     unsafe {
         sift_f2c_phase_visit(63);
@@ -519,21 +467,21 @@ unsafe fn merge_lookup_parts(
         let mut lplan = <CMergeLookupPlan as FromZeros>::new_zeroed();
         let (mut all_base_ref, mut any_base_ref, mut ok) = (true, false, false);
         sift_merge_lookup_plan_begin(&mut lplan, index, spec.cast(), previous, build);
-        if open_list_merge_sources(OpenListMergeSourcesArgs {
+        if open_list_merge_sources(
             index,
             lin,
-            lgmap: gmap,
+            gmap,
             ng,
             folded_gs,
-            att_bloom: (*spec).att_bloom,
+            (*spec).att_bloom,
             relevant_fold,
             previous,
             build,
-            srcs: &mut srcs,
+            &mut srcs,
             gstate,
-            all_base_ref: &mut all_base_ref,
-            any_base_ref: &mut any_base_ref,
-        }) && !(any_base_ref && !all_base_ref)
+            &mut all_base_ref,
+            &mut any_base_ref,
+        ) && !(any_base_ref && !all_base_ref)
         {
             let mut usable = true;
             for g in 0..(ng as usize) {
@@ -554,7 +502,7 @@ unsafe fn merge_lookup_parts(
                 }
             }
             if usable {
-                ok = merge_lookup_part_build_exec(MergeLookupPartBuildExecArgs {
+                ok = merge_lookup_part_build_exec(
                     heap,
                     index,
                     base,
@@ -562,11 +510,11 @@ unsafe fn merge_lookup_parts(
                     src,
                     base_part,
                     lin,
-                    srcs: &srcs,
+                    &srcs,
                     gstate,
                     all_base_ref,
                     build,
-                });
+                );
             }
         }
         sift_merge_lookup_plan_end(&mut lplan);

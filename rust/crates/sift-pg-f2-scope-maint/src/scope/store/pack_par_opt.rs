@@ -1,6 +1,6 @@
 use super::pack_par::{
-    EmitSubArgs, PackQueue, PackWindow, PackedSub, SIFT_CC_ALG_ZSTD, emit_sub, pack_slots,
-    par_raw_read, run_pack_window, sift_f2b_hook_pack_threads,
+    PackQueue, PackWindow, PackedSub, SIFT_CC_ALG_ZSTD, emit_sub, pack_slots, par_raw_read,
+    run_pack_window, sift_f2b_hook_pack_threads,
 };
 use super::{
     CScopePlaneSpan, CSiftScopeSection, MAX_ALLOC_SIZE, SEC_SCOPE_COW_CHUNK, SIFT_SCOPE_EXTENT_BIT,
@@ -11,8 +11,8 @@ use crate::f2::consts::{
     SIFT_OPT_DIR_MAGIC, SIFT_OPT_STREAM_MAGIC_DSET, SIFT_OPT_STREAM_VER, SIFT_OPT_STREAM_VER_V2,
 };
 use crate::scope::store::chunk::part_pack::{
-    CScopeOptSubEntry, SiftRsF2bOptPrepareSubArgs, sift_rs_f2b_opt_compress_sub,
-    sift_rs_f2b_opt_prepare_sub, sift_rs_f2b_opt_read_old_ents,
+    CScopeOptSubEntry, sift_rs_f2b_opt_compress_sub, sift_rs_f2b_opt_prepare_sub,
+    sift_rs_f2b_opt_read_old_ents,
 };
 use crate::scope::store::chunk::planes_io::{
     le_u16, le_u32, le_u64, sift_f2b_hook_write_add_len, sift_f2b_hook_write_mark_reused,
@@ -67,41 +67,22 @@ fn spans_match_range(
     }
     true
 }
-pub(crate) struct SiftRsF2bPackOrReuseSubsArgs {
-    pub(crate) raw_obj: *const CSiftScopeSection,
-    pub(crate) start: u64,
-    pub(crate) raw_len: u64,
-    pub(crate) spans_ptr: *const CScopePlaneSpan,
-    pub(crate) nspans: u32,
-    pub(crate) level: i32,
-    pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
-    pub(crate) old_ctree: *mut CScopeChunkReader,
-    pub(crate) old_blob_off: u64,
-    pub(crate) old_blob_len: u64,
-    pub(crate) old_raw_off: u64,
-    pub(crate) old_raw_len: u64,
-    pub(crate) new_blob_off: *mut u64,
-    pub(crate) patch: *mut CScopeSubIndexPatch,
-    pub(crate) bytes_out: *mut u64,
-}
 pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
-    SiftRsF2bPackOrReuseSubsArgs {
-        raw_obj,
-        start,
-        raw_len,
-        spans_ptr,
-        nspans,
-        level,
-        out,
-        old_ctree,
-        old_blob_off,
-        old_blob_len,
-        old_raw_off,
-        old_raw_len,
-        new_blob_off,
-        patch,
-        bytes_out,
-    }: SiftRsF2bPackOrReuseSubsArgs,
+    raw_obj: *const CSiftScopeSection,
+    start: u64,
+    raw_len: u64,
+    spans_ptr: *const CScopePlaneSpan,
+    nspans: u32,
+    level: i32,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    old_ctree: *mut CScopeChunkReader,
+    old_blob_off: u64,
+    old_blob_len: u64,
+    old_raw_off: u64,
+    old_raw_len: u64,
+    new_blob_off: *mut u64,
+    patch: *mut CScopeSubIndexPatch,
+    bytes_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (base_off, _, _, ref_reused) = super::scope_write_meta(out);
@@ -255,34 +236,34 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
                 let gi = (first as usize) + i;
                 if sub.reused {
                     let old_flags = old_idx[gi].len & SIFT_SCOPE_SUB_PLANES;
-                    new_idx[gi] = emit_sub(EmitSubArgs {
+                    new_idx[gi] = emit_sub(
                         out,
                         base_off,
                         old_ctree,
-                        old_off: old_blob_off + old_idx[gi].off,
-                        src: ptr::null(),
-                        fallback_buf: slots[i * cap..].as_mut_ptr(),
-                        take: sub.clen,
-                        flags: old_flags,
-                        crc: sub.crc,
-                    })?;
+                        old_blob_off + old_idx[gi].off,
+                        ptr::null(),
+                        slots[i * cap..].as_mut_ptr(),
+                        sub.clen,
+                        old_flags,
+                        sub.crc,
+                    )?;
                 } else {
                     let payload = sub.payload(i, &slots, cap, &raw);
-                    new_idx[gi] = emit_sub(EmitSubArgs {
+                    new_idx[gi] = emit_sub(
                         out,
                         base_off,
-                        old_ctree: ptr::null_mut(),
-                        old_off: 0,
-                        src: payload.as_ptr(),
-                        fallback_buf: ptr::null_mut(),
-                        take: payload.len() as u32,
-                        flags: if sub.clen != 0 && sub.planes {
+                        ptr::null_mut(),
+                        0,
+                        payload.as_ptr(),
+                        ptr::null_mut(),
+                        payload.len() as u32,
+                        if sub.clen != 0 && sub.planes {
                             SIFT_SCOPE_SUB_PLANES
                         } else {
                             0
                         },
-                        crc: sub.crc,
-                    })?;
+                        sub.crc,
+                    )?;
                 }
             }
             first += wsubs;
@@ -298,29 +279,16 @@ pub(crate) unsafe fn sift_rs_f2b_pack_or_reuse_subs(
         Ok(())
     }
 }
-pub(crate) struct SiftRsF2bOptCopyOldSubArgs<'a0, 'a1, 'a2> {
-    pub(crate) old_ctree: *mut CScopeChunkReader,
-    pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
-    pub(crate) ent: *mut CScopeOptSubEntry,
-    pub(crate) old_ent: *const CScopeOptSubEntry,
-    pub(crate) old_blob_off: u64,
-    pub(crate) old_blob_len: u64,
-    pub(crate) comp_buf: &'a0 mut *mut u8,
-    pub(crate) comp_cap: &'a1 mut usize,
-    pub(crate) ok_out: &'a2 mut bool,
-}
 pub(crate) unsafe fn sift_rs_f2b_opt_copy_old_sub(
-    SiftRsF2bOptCopyOldSubArgs {
-        old_ctree,
-        out,
-        ent,
-        old_ent,
-        old_blob_off,
-        old_blob_len,
-        comp_buf,
-        comp_cap,
-        ok_out,
-    }: SiftRsF2bOptCopyOldSubArgs<'_, '_, '_>,
+    old_ctree: *mut CScopeChunkReader,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    ent: *mut CScopeOptSubEntry,
+    old_ent: *const CScopeOptSubEntry,
+    old_blob_off: u64,
+    old_blob_len: u64,
+    comp_buf: &mut *mut u8,
+    comp_cap: &mut usize,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let oe = *old_ent;
@@ -377,13 +345,15 @@ fn opt_try_cow_reuse(
             return Ok(false);
         }
         let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_f2b_hook_write_mark_reused(
-                &*out,
-                old_blob_off + old_ent.blob_off,
-                u64::from(clen),
-                SEC_SCOPE_COW_CHUNK,
-                output,
+            crate::status_of(
                 eb,
+                sift_f2b_hook_write_mark_reused(
+                    &*out,
+                    old_blob_off + old_ent.blob_off,
+                    u64::from(clen),
+                    SEC_SCOPE_COW_CHUNK,
+                    output,
+                ),
             )
         })?;
         if !ok {
@@ -396,41 +366,22 @@ fn opt_try_cow_reuse(
         Ok(true)
     }
 }
-pub(crate) struct SiftRsF2bPackOptSubsArgs {
-    pub(crate) raw_obj: *const CSiftScopeSection,
-    pub(crate) start: u64,
-    pub(crate) raw_len: u64,
-    pub(crate) opt_dir_ptr: *const CScopePackedRange,
-    pub(crate) expect_magic: u32,
-    pub(crate) level: i32,
-    pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
-    pub(crate) old_ctree: *mut CScopeChunkReader,
-    pub(crate) old_blob_off: u64,
-    pub(crate) old_blob_len: u64,
-    pub(crate) old_raw_off: u64,
-    pub(crate) old_raw_len: u64,
-    pub(crate) new_blob_off: *mut u64,
-    pub(crate) patch: *mut CScopeSubIndexPatch,
-    pub(crate) bytes_out: *mut u64,
-}
 pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
-    SiftRsF2bPackOptSubsArgs {
-        raw_obj,
-        start,
-        raw_len,
-        opt_dir_ptr,
-        expect_magic,
-        level,
-        out,
-        old_ctree,
-        old_blob_off,
-        old_blob_len,
-        old_raw_off,
-        old_raw_len,
-        new_blob_off,
-        patch,
-        bytes_out,
-    }: SiftRsF2bPackOptSubsArgs,
+    raw_obj: *const CSiftScopeSection,
+    start: u64,
+    raw_len: u64,
+    opt_dir_ptr: *const CScopePackedRange,
+    expect_magic: u32,
+    level: i32,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    old_ctree: *mut CScopeChunkReader,
+    old_blob_off: u64,
+    old_blob_len: u64,
+    old_raw_off: u64,
+    old_raw_len: u64,
+    new_blob_off: *mut u64,
+    patch: *mut CScopeSubIndexPatch,
+    bytes_out: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut base_off, mut has_mark, mut has_mark_reused, mut _rr) =
@@ -451,12 +402,12 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
         let mut eb = SiftErrBuf::default();
         let fallback = |eb: &mut SiftErrBuf| -> Result<(), SiftError> {
             let st = crate::guard::run_ffi(eb, || {
-                sift_rs_f2b_pack_or_reuse_subs(SiftRsF2bPackOrReuseSubsArgs {
+                sift_rs_f2b_pack_or_reuse_subs(
                     raw_obj,
                     start,
                     raw_len,
-                    spans_ptr: ptr::null(),
-                    nspans: 0,
+                    ptr::null(),
+                    0,
                     level,
                     out,
                     old_ctree,
@@ -467,7 +418,7 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
                     new_blob_off,
                     patch,
                     bytes_out,
-                })
+                )
             });
             status_to_err(st, eb)
         };
@@ -597,16 +548,16 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
                 }
             }
             let mut crc = 0u32;
-            sift_rs_f2b_opt_prepare_sub(SiftRsF2bOptPrepareSubArgs {
+            sift_rs_f2b_opt_prepare_sub(
                 out,
                 base_off,
                 ent,
                 raw_obj,
-                raw_off: start + ent.raw_off,
-                raw_buf: &mut raw_buf,
-                raw_cap: &mut raw_cap,
-                crc_out: &mut crc,
-            })?;
+                start + ent.raw_off,
+                &mut raw_buf,
+                &mut raw_cap,
+                &mut crc,
+            )?;
             let mut reused = false;
             if let Some(&oe) = old_ents.get(i)
                 && oe.raw_len == rlen
@@ -615,17 +566,17 @@ pub(crate) unsafe fn sift_rs_f2b_pack_opt_subs(
                 if opt_try_cow_reuse(out, base_off, ent, oe, old_blob_off, old_blob_len)? {
                     continue;
                 }
-                sift_rs_f2b_opt_copy_old_sub(SiftRsF2bOptCopyOldSubArgs {
+                sift_rs_f2b_opt_copy_old_sub(
                     old_ctree,
                     out,
                     ent,
-                    old_ent: &raw const oe,
+                    &raw const oe,
                     old_blob_off,
                     old_blob_len,
-                    comp_buf: &mut comp_buf,
-                    comp_cap: &mut comp_cap,
-                    ok_out: &mut reused,
-                })?;
+                    &mut comp_buf,
+                    &mut comp_cap,
+                    &mut reused,
+                )?;
             }
             if !reused {
                 sift_rs_f2b_opt_compress_sub(

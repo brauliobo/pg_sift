@@ -2,10 +2,9 @@ use super::host_palloc;
 use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
-use sift_pg_base::host_result;
 use std::cell::RefCell;
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
+#[repr(C)]
 pub struct CSiftBridgeUnnamed {
     pub desc: [u8; 312],
     pub part_id: u64,
@@ -156,7 +155,7 @@ fn ensure_entry(owner: *const c_void, cx: *mut HostMemCtx) -> Result<(), sift_ho
     if exists {
         return Ok(());
     }
-    unsafe { host_result!(sift_f2b_hook_bridge_register_mcxt(cx, owner)) }?;
+    unsafe { sift_f2b_hook_bridge_register_mcxt(cx, owner) }?;
     SKIP_LIST.with(|cell| {
         cell.borrow_mut().push(BridgeSkipEntry {
             owner: key,
@@ -200,7 +199,7 @@ pub(crate) unsafe fn sift_rs_f2b_bridge_pin(
     }
     let mut lock_rel = 0u64;
     let subxid = sift_pg_base::guard::host_out(0u32, |output, eb| unsafe {
-        sift_f2b_hook_bridge_pin_rel(rel, &mut lock_rel, output, eb)
+        crate::status_of(eb, sift_f2b_hook_bridge_pin_rel(rel, &mut lock_rel, output))
     })?;
     SKIP_LIST.with(|cell| {
         if let Some(e) = cell.borrow_mut().iter_mut().find(|e| e.owner == key) {

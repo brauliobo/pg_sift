@@ -366,32 +366,18 @@ pub fn lineage_check_has_folded(
     (found, rows)
 }
 
-#[derive(Debug)]
-pub struct LineageEvalRetiredLosslessArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
-    pub retired: &'a0 [u64],
-    pub added: &'a1 [u64],
-    pub xform_flags: &'a2 [u32],
-    pub xform_srcs: &'a3 [&'a4 [u64]],
-    pub xform_bad_mask: u32,
-    pub legacy_flags: &'a5 [u32],
-    pub legacy_olds: &'a6 [&'a7 [u64]],
-    pub legacy_news: &'a8 [&'a9 [u64]],
-    pub legacy_bad_mask: u32,
-}
 /// Evaluates whether every retired generation is losslessly covered by added
 /// transform events and/or legacy lineage events (`sift_f2b_hook_lineage_retired_lossless_run`).
 pub fn lineage_eval_retired_lossless(
-    LineageEvalRetiredLosslessArgs {
-        retired,
-        added,
-        xform_flags,
-        xform_srcs,
-        xform_bad_mask,
-        legacy_flags,
-        legacy_olds,
-        legacy_news,
-        legacy_bad_mask,
-    }: LineageEvalRetiredLosslessArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    retired: &[u64],
+    added: &[u64],
+    xform_flags: &[u32],
+    xform_srcs: &[&[u64]],
+    xform_bad_mask: u32,
+    legacy_flags: &[u32],
+    legacy_olds: &[&[u64]],
+    legacy_news: &[&[u64]],
+    legacy_bad_mask: u32,
 ) -> bool {
     let mut nd: HashSet<u64> = retired.iter().copied().collect();
     let mut cov: HashSet<u64> = HashSet::with_capacity(nd.len());
@@ -566,31 +552,17 @@ fn derived_dirty_rows(prior: u64, affected: u64, unknown_dead: bool) -> u64 {
     }
 }
 
-#[derive(Debug)]
-pub struct ComputeBaseImpactArgs<'a0, 'a1, 'a2> {
-    pub all_added_gens: &'a0 [u64],
-    pub dirty_added_gens: &'a1 [u64],
-    pub parts: &'a2 [ImpactPartInfo],
-    pub have_handoff: bool,
-    pub nretired: u32,
-    pub any_col_delta: bool,
-    pub meta_part_dir_len: u64,
-    pub meta_hdr_bytes: u64,
-    pub ledger_first_nbytes: u64,
-}
 /// Pure safe Rust replacement for `f2b_plan_base_impact` set accounting and fallback rules.
 pub fn compute_base_impact(
-    ComputeBaseImpactArgs {
-        all_added_gens,
-        dirty_added_gens,
-        parts,
-        have_handoff,
-        nretired,
-        any_col_delta,
-        meta_part_dir_len,
-        meta_hdr_bytes,
-        ledger_first_nbytes,
-    }: ComputeBaseImpactArgs<'_, '_, '_>,
+    all_added_gens: &[u64],
+    dirty_added_gens: &[u64],
+    parts: &[ImpactPartInfo],
+    have_handoff: bool,
+    nretired: u32,
+    any_col_delta: bool,
+    meta_part_dir_len: u64,
+    meta_hdr_bytes: u64,
+    ledger_first_nbytes: u64,
 ) -> BaseImpactOut {
     let all_set: HashSet<u64> = all_added_gens.iter().copied().collect();
     let dirty_set: HashSet<u64> = dirty_added_gens.iter().copied().collect();
@@ -636,37 +608,20 @@ pub fn compute_base_impact(
     out
 }
 
-#[derive(Debug)]
-pub struct ApplyPairImpactArgs {
-    pub cur_dirty_granules: u64,
-    pub cur_dirty_rows: u64,
-    pub cur_est_bytes: u64,
-    pub kind: u8,
-    pub changed_n: u32,
-    pub ocr_nchunks: u32,
-    pub marked_dirty_chunks: u32,
-    pub marked_est_bytes: u64,
-    pub ndirty_keys: u32,
-    pub meta_nkeys: u32,
-    pub total_linked_rows: u64,
-    pub total_derived_bytes: u64,
-}
 /// Applies pair-edit impact onto an existing impact estimate (`sift_f2b_hook_impact_plan_run`).
 pub fn apply_pair_impact(
-    ApplyPairImpactArgs {
-        cur_dirty_granules,
-        cur_dirty_rows,
-        cur_est_bytes,
-        kind,
-        changed_n,
-        ocr_nchunks,
-        marked_dirty_chunks,
-        marked_est_bytes,
-        ndirty_keys,
-        meta_nkeys,
-        total_linked_rows,
-        total_derived_bytes,
-    }: ApplyPairImpactArgs,
+    cur_dirty_granules: u64,
+    cur_dirty_rows: u64,
+    cur_est_bytes: u64,
+    kind: u8,
+    changed_n: u32,
+    ocr_nchunks: u32,
+    marked_dirty_chunks: u32,
+    marked_est_bytes: u64,
+    ndirty_keys: u32,
+    meta_nkeys: u32,
+    total_linked_rows: u64,
+    total_derived_bytes: u64,
 ) -> (u32, u32, u64, u64, u64) {
     // returns (total_chunks, dirty_chunks, dirty_granules, dirty_rows, est_rewrite_bytes)
     let mk = u64::from(meta_nkeys.max(1));

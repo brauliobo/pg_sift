@@ -23,7 +23,7 @@ use crate::scope::store::cfg::api::sift_f2s_predicate_want;
 use crate::scope::store::cfg::structs::{CChunkRef, CGranuleView, CScopeCfgFull};
 use crate::scope::store::delta::api::sift_f2s_slot_dirty;
 use crate::scope::store::delta::rt::{sift_host_pg_mcxt_reset, sift_pg_mcxt_of};
-use crate::scope::store::dims::ent_slot::{SiftRsF2bSlotBisectArgs, sift_rs_f2b_slot_bisect};
+use crate::scope::store::dims::ent_slot::sift_rs_f2b_slot_bisect;
 use crate::scope::store::lineage::api::sift_f2s_lazy_slot_load;
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
 use crate::scope::store::pg::sift_pg_w4_granule_open_part;
@@ -53,18 +53,18 @@ pub(crate) unsafe fn sift_f2s_slot_of(
 ) -> *mut CScopeSlot {
     unsafe {
         let (p, mut idx) = (&*p_ptr, 0u32);
-        let found = sift_rs_f2b_slot_bisect(SiftRsF2bSlotBisectArgs {
-            slots_base: p.s.cast(),
-            slot_stride: size_of::<CScopeSlot>(),
-            base_off: offset_of!(CScopeSlot, base),
-            ng_off: offset_of!(CScopeSlot, ng),
-            phys_first_off: offset_of!(CScopeSlot, phys_first),
-            slot_order: if p.lazy_v3 { p.slot_order } else { ptr::null() },
-            n: p.n.max(0) as u32,
+        let found = sift_rs_f2b_slot_bisect(
+            p.s.cast(),
+            size_of::<CScopeSlot>(),
+            offset_of!(CScopeSlot, base),
+            offset_of!(CScopeSlot, ng),
+            offset_of!(CScopeSlot, phys_first),
+            if p.lazy_v3 { p.slot_order } else { ptr::null() },
+            p.n.max(0) as u32,
             gidx,
-            slot_idx_out: &mut idx,
-            phys_g_out: g,
-        });
+            &mut idx,
+            g,
+        );
         if found {
             p.s.add(idx as usize)
         } else {
@@ -174,13 +174,15 @@ pub(crate) unsafe fn sift_f2s_slot_exc(
             let part = slot_part_open(p_ptr, s_ptr);
             let (mut raw, mut len) = (ptr::null_mut(), 0u64);
             pg_rs_call((*p_ptr).rel, |eb| {
-                sift_pg_w5a_part_read_section(
-                    (*p_ptr).rel,
-                    part,
-                    SEC_VARIANT_EXC,
-                    &mut raw,
-                    &mut len,
+                crate::status_of(
                     eb,
+                    sift_pg_w5a_part_read_section(
+                        (*p_ptr).rel,
+                        part,
+                        SEC_VARIANT_EXC,
+                        &mut raw,
+                        &mut len,
+                    ),
                 )
             });
             s.exc = raw.cast();
@@ -263,28 +265,23 @@ unsafe fn read_headers(p_ptr: *mut CScopeParts, s_ptr: *mut CScopeSlot, g: u32, 
             };
             crate::try_status!(sift_host_pg_mcxt_reset(cx, eb));
             let Ok(n) = count else {
-                return sift_pg_w5a_corrupt(
-                    p.rel,
-                    c"Granule of the scope base lies outside its section.".as_ptr(),
+                return crate::status_of(
                     eb,
+                    sift_pg_w5a_corrupt(
+                        p.rel,
+                        c"Granule of the scope base lies outside its section.".as_ptr(),
+                    ),
                 );
             };
             let mut hdrs = ptr::null_mut();
-            crate::try_status!(sift_pg_w5a_batch_alloc(
-                &*p_ptr,
-                cx,
-                (n as usize) * (hdrlen as usize),
-                &mut hdrs,
-                eb
+            crate::try_status!(crate::status_of(
+                eb,
+                sift_pg_w5a_batch_alloc(&*p_ptr, cx, (n as usize) * (hdrlen as usize), &mut hdrs)
             ));
             *parts_field::<*mut c_char>(p_ptr, OFF_PARTS_BATCH_HEADERS) = hdrs;
-            crate::try_status!(sift_pg_w5a_part_read_ranges(
-                p.rel,
-                s.part,
-                ranges.as_ptr(),
-                n as i32,
-                hdrs,
-                eb
+            crate::try_status!(crate::status_of(
+                eb,
+                sift_pg_w5a_part_read_ranges(p.rel, s.part, ranges.as_ptr(), n as i32, hdrs)
             ));
             #[cfg(feature = "testing")]
             {
@@ -334,13 +331,18 @@ pub(crate) unsafe fn sift_f2s_build_view(
         let mut gv: CGranuleView = FromZeros::new_zeroed();
         pg_rs_call(p.rel, |eb| {
             if !sift_pg_w5a_part_granule_head_ok(s.part, rec, &gd) {
-                return sift_pg_w5a_corrupt(
-                    p.rel,
-                    c"Granule of the scope base does not start with its header.".as_ptr(),
+                return crate::status_of(
                     eb,
+                    sift_pg_w5a_corrupt(
+                        p.rel,
+                        c"Granule of the scope base does not start with its header.".as_ptr(),
+                    ),
                 );
             }
-            sift_pg_w4_granule_open_part(p.rel, s.part, rec, gd.data_len, &gd, &mut gv, eb)
+            crate::status_of(
+                eb,
+                sift_pg_w4_granule_open_part(p.rel, s.part, rec, gd.data_len, &gd, &mut gv),
+            )
         });
         #[cfg(feature = "testing")]
         {
@@ -417,16 +419,19 @@ pub(crate) unsafe fn sift_f2s_project(
                     .collect();
                 let cur_cx = super::pg_leaf::sift_host_current_mcxt();
                 let mut buf = ptr::null_mut();
-                crate::try_status!(sift_pg_w5a_batch_alloc(
-                    &*p_ptr, cur_cx, bytes, &mut buf, eb
+                crate::try_status!(crate::status_of(
+                    eb,
+                    sift_pg_w5a_batch_alloc(&*p_ptr, cur_cx, bytes, &mut buf)
                 ));
-                crate::try_status!(sift_pg_w5a_part_read_ranges(
-                    p.rel,
-                    s.part,
-                    ranges.as_ptr(),
-                    ranges.len() as i32,
-                    buf,
-                    eb
+                crate::try_status!(crate::status_of(
+                    eb,
+                    sift_pg_w5a_part_read_ranges(
+                        p.rel,
+                        s.part,
+                        ranges.as_ptr(),
+                        ranges.len() as i32,
+                        buf
+                    )
                 ));
                 for r in planned {
                     #[cfg(feature = "testing")]
@@ -464,9 +469,12 @@ pub(crate) unsafe fn sift_f2s_member_owned(p: &CScopeParts, member: i64) -> bool
         let mut has = false;
         pg_rs_call(p.rel, |eb| {
             let mut it = SiftScopeOwnersC::default();
-            crate::try_status!(sift_rs_f2a_spm_owners(p.pm.cast(), member, &mut it, eb));
+            crate::try_status!(crate::status_of(
+                eb,
+                sift_rs_f2a_spm_owners(p.pm.cast(), member, &mut it)
+            ));
             let mut ord = 0u32;
-            sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has, eb)
+            crate::status_of(eb, sift_rs_f2a_spm_next(&mut it, &mut ord, &mut has))
         });
         has
     }
@@ -497,12 +505,18 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
                 have = true;
                 prev = m;
                 let mut it = SiftScopeOwnersC::default();
-                crate::try_status!(sift_rs_f2a_spm_owners(p.pm.cast(), m, &mut it, eb));
+                crate::try_status!(crate::status_of(
+                    eb,
+                    sift_rs_f2a_spm_owners(p.pm.cast(), m, &mut it)
+                ));
                 let orig = it;
                 let mut ok = it.pos < it.end;
                 if ok && !pm.probe.is_null() && !pm.scope_keys.is_null() {
                     let mut ord = 0u32;
-                    crate::try_status!(sift_rs_f2a_spm_next(&mut it, &mut ord, &mut ok, eb));
+                    crate::try_status!(crate::status_of(
+                        eb,
+                        sift_rs_f2a_spm_next(&mut it, &mut ord, &mut ok)
+                    ));
                 }
                 if ok {
                     let lookup_null = pm.probe.is_null()
@@ -530,29 +544,16 @@ pub(crate) unsafe fn sift_f2s_members_any_owned(
         found
     }
 }
-pub(crate) struct SiftF2sViewOpenArgs {
-    pub(crate) gv_ptr: *mut CGranViewWrap,
-    pub(crate) p_ptr: *mut CScopeParts,
-    pub(crate) s_ptr: *mut CScopeSlot,
-    pub(crate) g: u32,
-    pub(crate) want: *mut bool,
-    pub(crate) batch: bool,
-    pub(crate) member_first: bool,
-    pub(crate) member_phys: i32,
-    pub(crate) excl_phys: i32,
-}
 pub(crate) unsafe fn sift_f2s_view_open(
-    SiftF2sViewOpenArgs {
-        gv_ptr,
-        p_ptr,
-        s_ptr,
-        g,
-        want,
-        batch,
-        member_first,
-        member_phys,
-        excl_phys,
-    }: SiftF2sViewOpenArgs,
+    gv_ptr: *mut CGranViewWrap,
+    p_ptr: *mut CScopeParts,
+    s_ptr: *mut CScopeSlot,
+    g: u32,
+    want: *mut bool,
+    batch: bool,
+    member_first: bool,
+    member_phys: i32,
+    excl_phys: i32,
 ) {
     unsafe {
         let part = slot_part_open(p_ptr, s_ptr);
@@ -594,14 +595,16 @@ pub(crate) unsafe fn sift_f2s_view_open(
             }
             let rec = sift_f2s_slot_granule_cols(p_ptr, s_ptr, g, want, &mut gv.gd);
             pg_rs_call((*p_ptr).rel, |eb| {
-                sift_pg_w4_granule_open_part(
-                    (*p_ptr).rel,
-                    part,
-                    rec,
-                    gv.gd.data_len,
-                    &gv.gd,
-                    &mut gv.v,
+                crate::status_of(
                     eb,
+                    sift_pg_w4_granule_open_part(
+                        (*p_ptr).rel,
+                        part,
+                        rec,
+                        gv.gd.data_len,
+                        &gv.gd,
+                        &mut gv.v,
+                    ),
                 )
             });
             gv.projected_all = true;
@@ -652,12 +655,14 @@ pub(crate) unsafe fn sift_f2s_slot_granule_cols(
         *gd_out = gd;
         let mut rec = ptr::null_mut();
         pg_rs_call((*p_ptr).rel, |eb| {
-            crate::try_status!(sift_pg_w5a_mcxt_alloc_huge(
-                gd.data_len as usize,
-                &mut rec,
-                eb
+            crate::try_status!(crate::status_of(
+                eb,
+                sift_pg_w5a_mcxt_alloc_huge(gd.data_len as usize, &mut rec)
             ));
-            sift_pg_w5a_part_read_granule_into((*p_ptr).rel, part, g, want, &gd, rec.cast(), eb)
+            crate::status_of(
+                eb,
+                sift_pg_w5a_part_read_granule_into((*p_ptr).rel, part, g, want, &gd, rec.cast()),
+            )
         });
         rec.cast()
     }

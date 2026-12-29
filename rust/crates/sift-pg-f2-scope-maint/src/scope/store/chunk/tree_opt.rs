@@ -1,9 +1,9 @@
 use crate::c::{sift_host_lz4_decompress, sift_host_zstd_decompress};
 use crate::scope::store::chunk::part_pack::CScopeOptSubEntry;
 use crate::scope::store::chunk::tree_read::{
-    ReaderSubReadArgs, SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, cx_alloc, hot_put, packed_read,
-    part_gen_of, read_em_ranges, reader_cached, reader_compact_read, reader_hot_hdr_read,
-    reader_sub_read, scope_sub_is_reused, seg_corrupt, sift_f2b_hook_colz_require,
+    SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD, cx_alloc, hot_put, packed_read, part_gen_of, read_em_ranges,
+    reader_cached, reader_compact_read, reader_hot_hdr_read, reader_sub_read, scope_sub_is_reused,
+    seg_corrupt, sift_f2b_hook_colz_require,
 };
 use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopeOptCache, CScopeOptSubSlot, CScopePackedRange,
@@ -20,13 +20,12 @@ use crate::scope::store::{
 use core::ffi::{CStr, c_void};
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftErrBuf;
 use sift_f2_scope_store::chunk_wire::{
     SIFT_SCOPE_CHUNK_BYTES, SIFT_SCOPE_OPT_DIR_BLK, SIFT_SCOPE_OPT_RAW_BIT, SIFT_SCOPE_OPT_VAR_BIT,
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 #[inline]
 fn opt_blob_has(b: CScopePackedRange, off: u64) -> bool {
     b.raw_len > 0 && off >= b.raw_off && off < b.raw_off + b.raw_len
@@ -121,39 +120,21 @@ fn opt_index_read(
         Ok(())
     }
 }
-struct OptLruReadSubArgs<'a0, 'a1> {
-    r: &'a0 mut CScopeChunkReader,
+fn opt_lru_read_sub(
+    r: &mut CScopeChunkReader,
     slot: usize,
     b: CScopePackedRange,
     sid: u32,
     idx: u32,
     e: CScopeOptSubEntry,
     alg: i32,
-    what: &'a1 CStr,
+    what: &CStr,
     can_hot: bool,
     check_crc: bool,
     count_stats: bool,
     in_off: u32,
     n: u32,
     out: *mut u8,
-}
-fn opt_lru_read_sub(
-    OptLruReadSubArgs {
-        r,
-        slot,
-        b,
-        sid,
-        idx,
-        e,
-        alg,
-        what,
-        can_hot,
-        check_crc,
-        count_stats,
-        in_off,
-        n,
-        out,
-    }: OptLruReadSubArgs<'_, '_>,
 ) -> Result<(), SiftError> {
     unsafe {
         let mut victim_idx = 0usize;
@@ -213,7 +194,7 @@ fn opt_lru_read_sub(
             let mut cbuf = vec![0u8; (clen as usize).max(1)];
             packed_read(r, b.blob_off + e.blob_off, &mut cbuf[..clen as usize])?;
             let mut eb = SiftErrBuf::default();
-            host_result!(sift_f2b_hook_colz_require(alg, what.as_ptr()))?;
+            sift_f2b_hook_colz_require(alg, what.as_ptr())?;
             crate::try_status!(if alg == i32::from(SIFT_CC_ALG_ZSTD) {
                 sift_host_zstd_decompress(
                     cbuf.as_ptr(),
@@ -306,8 +287,18 @@ fn opt_blob_read(
         let use_planes = sid == SIFT_SCOPE_STREAM_ROUTE;
         let pbase = if use_planes { r.route_start } else { 0 };
         {
-            let __a = ReaderSubReadArgs::new(use_planes, off - b.raw_off, take, dst);
-            reader_sub_read(r, sid, b.blob_off, b.blob_len, b.raw_len, pbase, __a)
+            reader_sub_read(
+                r,
+                sid,
+                b.blob_off,
+                b.blob_len,
+                b.raw_len,
+                pbase,
+                use_planes,
+                off - b.raw_off,
+                take,
+                dst,
+            )
         }?;
         return Ok(take);
     }
@@ -337,22 +328,22 @@ fn opt_blob_read(
         }
         let in_off = (pos - e.raw_off) as u32;
         let n = rem.min(u64::from(e.raw_len - in_off)) as u32;
-        opt_lru_read_sub(OptLruReadSubArgs {
+        opt_lru_read_sub(
             r,
             slot,
             b,
             sid,
-            idx: fidx,
+            fidx,
             e,
-            alg: i32::from(SIFT_CC_ALG_ZSTD),
-            what: c"scope opt sub-chunk",
-            can_hot: (e.raw_len as usize) <= SIFT_SCOPE_CHUNK_BYTES,
-            check_crc: false,
-            count_stats: true,
+            i32::from(SIFT_CC_ALG_ZSTD),
+            c"scope opt sub-chunk",
+            (e.raw_len as usize) <= SIFT_SCOPE_CHUNK_BYTES,
+            false,
+            true,
             in_off,
             n,
             out,
-        })?;
+        )?;
         pos += u64::from(n);
         out = unsafe { out.add(n as usize) };
         rem -= u64::from(n);
@@ -391,22 +382,22 @@ fn opt_dir_read(
             return seg_corrupt(r, c"Invalid scope opt_dir block entry.").map(|()| 0);
         }
         let n = rem.min(u64::from(e.raw_len - in_off)) as u32;
-        opt_lru_read_sub(OptLruReadSubArgs {
+        opt_lru_read_sub(
             r,
             slot,
             b,
-            sid: SIFT_SCOPE_STREAM_OPT_DIR,
+            SIFT_SCOPE_STREAM_OPT_DIR,
             idx,
             e,
-            alg: i32::from(SIFT_CC_ALG_LZ4),
-            what: c"scope opt_dir block",
-            can_hot: true,
-            check_crc: true,
-            count_stats: false,
+            i32::from(SIFT_CC_ALG_LZ4),
+            c"scope opt_dir block",
+            true,
+            true,
+            false,
             in_off,
             n,
             out,
-        })?;
+        )?;
         pos += u64::from(n);
         out = unsafe { out.add(n as usize) };
         rem -= u64::from(n);
@@ -460,16 +451,6 @@ fn em_span_ok(s: CScopeEmSpan, cubes: u64, packed: u64) -> bool {
         s.raw_len == s.encoded_len
     }
 }
-struct ReadPlainAuxArgs {
-    take: u64,
-    dst: *mut u8,
-}
-impl ReadPlainAuxArgs {
-    #[inline(always)]
-    fn new(take: u64, dst: *mut u8) -> Self {
-        Self { take, dst }
-    }
-}
 
 fn read_plain_aux(
     r: &mut CScopeChunkReader,
@@ -478,20 +459,21 @@ fn read_plain_aux(
     blob_len: u64,
     raw_len: u64,
     loc: u64,
-    ReadPlainAuxArgs { take, dst }: ReadPlainAuxArgs,
+    take: u64,
+    dst: *mut u8,
 ) -> Result<(), SiftError> {
     {
-        let __a = ReaderSubReadArgs::new(false, loc, take, dst);
-        reader_sub_read(r, stream_id, blob_off, blob_len, raw_len, 0, __a)
+        reader_sub_read(
+            r, stream_id, blob_off, blob_len, raw_len, 0, false, loc, take, dst,
+        )
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_ctree_read_em_dir(
     r_ptr: *mut CScopeChunkReader,
     packed_len: u64,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let _f = || {
             let r = &mut *r_ptr;
             *ok_out = false;
@@ -525,7 +507,7 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_read_em_dir(
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
-    }
+    })
 }
 pub(crate) unsafe fn sift_rs_f2b_ctree_read(
     r_ptr: *mut CScopeChunkReader,
@@ -693,7 +675,8 @@ unsafe fn read_plain_aux_range(
         bo_bl.1,
         start_end.1 - start_end.0,
         off_take.0 - start_end.0,
-        ReadPlainAuxArgs::new(off_take.1, dst),
+        off_take.1,
+        dst,
     )
 }
 
@@ -713,6 +696,9 @@ unsafe fn read_chunk_plane(
         u64::from(off_len_raw.1),
         u64::from(off_len_raw.2),
         pbase_local.0,
-        ReaderSubReadArgs::new(true, pbase_local.1, take, dst),
+        true,
+        pbase_local.1,
+        take,
+        dst,
     )
 }

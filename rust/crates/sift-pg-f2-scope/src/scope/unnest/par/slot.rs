@@ -101,27 +101,15 @@ impl fmt::Debug for UnParSlotFull {
         f.debug_struct("UnParSlotFull").finish_non_exhaustive()
     }
 }
-pub(super) struct FillSlotElemVecArgs<'a0> {
-    pub(super) sl: &'a0 mut UnParSlotFull,
-    pub(super) c: usize,
-    pub(super) src: *const u8,
-    pub(super) first: usize,
-    pub(super) nelems: usize,
-    pub(super) width: usize,
-    pub(super) type_id: u32,
-    pub(super) dict_ptr: *const c_void,
-}
 pub(super) unsafe fn fill_slot_elem_vec(
-    FillSlotElemVecArgs {
-        sl,
-        c,
-        src,
-        first,
-        nelems,
-        width,
-        type_id,
-        dict_ptr,
-    }: FillSlotElemVecArgs<'_>,
+    sl: &mut UnParSlotFull,
+    c: usize,
+    src: *const u8,
+    first: usize,
+    nelems: usize,
+    width: usize,
+    type_id: u32,
+    dict_ptr: *const c_void,
 ) {
     let (vtype, w) = if !dict_ptr.is_null() {
         (SVEC_DICT32, size_of::<u32>())

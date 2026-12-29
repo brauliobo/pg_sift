@@ -16,17 +16,17 @@ use crate::c::sift_host_alloc;
 use crate::f2::cube::abi::{SiftScopeMetaC, SiftScopePairMapC};
 use crate::f2::cube::pairmap::sift_rs_f2a_spm_free;
 use crate::f2::cube::route_api::object::sift_scope_meta_close;
-use crate::scope::store::build_cur::{SiftRsF2bSnapshotSameArgs, sift_rs_f2b_snapshot_same};
+use crate::scope::store::build_cur::sift_rs_f2b_snapshot_same;
 use crate::scope::store::cfg::api::sift_f2s_cfg;
 use crate::scope::store::cfg::maps::{sift_f2s_map_cuts_match, sift_f2s_supported};
 use crate::scope::store::cfg::structs::{CF2Store, CScopeCfgFull};
 use crate::scope::store::cow::api::sift_f2_scope_open_ref;
-use crate::scope::store::lineage::api::{SiftF2sCheckpointDiffArgs, sift_f2s_checkpoint_diff};
+use crate::scope::store::lineage::api::sift_f2s_checkpoint_diff;
 use crate::scope::store::list::meas_rt::sift_f2s_lists_buckets_match;
 use crate::scope::store::pg::sift_pg_w5b_derived_lock_inputs;
 use crate::scope::store::pg::{
-    SiftPgW5bSnapFieldsArgs, sift_pg_w5b_maint_snap, sift_pg_w5b_mcxt_reg_cb,
-    sift_pg_w5b_rel_is_scope_am, sift_pg_w5b_scope_changed, sift_pg_w5b_scope_tables_lock_nowait,
+    sift_pg_w5b_maint_snap, sift_pg_w5b_mcxt_reg_cb, sift_pg_w5b_rel_is_scope_am,
+    sift_pg_w5b_scope_changed, sift_pg_w5b_scope_tables_lock_nowait,
     sift_pg_w5b_scope_tables_unlock, sift_pg_w5b_snap_fields,
 };
 use crate::scope::store::refresh::budget::sift_f2s_refresh_member_cap;
@@ -94,24 +94,24 @@ pub(super) unsafe fn delta_of(
             return ptr::null_mut();
         }
         let (xmin, xmax, curcid, xcnt, subxcnt, subovf, xip, subxip) = read_snap_fields(snap);
-        if sift_rs_f2b_snapshot_same(SiftRsF2bSnapshotSameArgs {
-            a_xmin: d.xmin,
-            a_xmax: d.xmax,
-            a_curcid: d.curcid,
-            a_suboverflowed: d.suboverflowed,
-            a_xip: d.xip,
-            a_xcnt: d.xcnt,
-            a_subxip: d.subxip,
-            a_subxcnt: d.subxcnt,
-            b_xmin: xmin,
-            b_xmax: xmax,
-            b_curcid: curcid,
-            b_suboverflowed: subovf,
-            b_xip: xip,
-            b_xcnt: xcnt,
-            b_subxip: subxip,
-            b_subxcnt: subxcnt,
-        }) {
+        if sift_rs_f2b_snapshot_same(
+            d.xmin,
+            d.xmax,
+            d.curcid,
+            d.suboverflowed,
+            d.xip,
+            d.xcnt,
+            d.subxip,
+            d.subxcnt,
+            xmin,
+            xmax,
+            curcid,
+            subovf,
+            xip,
+            xcnt,
+            subxip,
+            subxcnt,
+        ) {
             d_ptr
         } else {
             ptr::null_mut()
@@ -202,52 +202,37 @@ pub(super) unsafe fn delta_park(
             d.subxip = sc;
             d.written = written;
             journal_stamps(rel, ord, m, &mut d.stamp);
-            sift_pg_w5b_mcxt_reg_cb(cx, delta_forget, d_ptr.cast(), eb)
+            crate::status_of(eb, sift_pg_w5b_mcxt_reg_cb(cx, delta_forget, d_ptr.cast()))
         });
         PARKED.with(|p| p.set(d_ptr));
         d_ptr
     }
 }
-pub(super) struct RefreshEditsReadArgs<'a0, 'a1, 'a2> {
-    pub(super) rel: *mut HostRel,
-    pub(super) ord: i32,
-    pub(super) m: *const SiftScopeMetaC,
-    pub(super) snap: *mut sift_abi::HostSnap,
-    pub(super) cap: u32,
-    pub(super) changed: *mut CConnKeysFull,
-    pub(super) edits: &'a0 mut *mut SiftScopePairMapC,
-    pub(super) allow_write: bool,
-    pub(super) fb: *mut *const c_char,
-    pub(super) why_out: &'a1 mut i32,
-    pub(super) nraw_out: &'a2 mut u32,
-}
 pub(super) unsafe fn refresh_edits_read(
-    RefreshEditsReadArgs {
-        rel,
-        ord,
-        m,
-        snap,
-        cap,
-        changed,
-        edits,
-        allow_write,
-        fb,
-        why_out,
-        nraw_out,
-    }: RefreshEditsReadArgs<'_, '_, '_>,
+    rel: *mut HostRel,
+    ord: i32,
+    m: *const SiftScopeMetaC,
+    snap: *mut sift_abi::HostSnap,
+    cap: u32,
+    changed: *mut CConnKeysFull,
+    edits: &mut *mut SiftScopePairMapC,
+    allow_write: bool,
+    fb: *mut *const c_char,
+    why_out: &mut i32,
+    nraw_out: &mut u32,
 ) -> bool {
     unsafe {
-        *why_out = pair_changes(PairChangesArgs {
+        *why_out = pair_changes(
             rel,
             ord,
             m,
             snap,
             cap,
-            keys: ptr::null(),
-            nkeys: 0,
-            km: ptr::null_mut(),
+            ptr::null(),
+            0,
+            ptr::null_mut(),
             changed,
-        });
+        );
         *nraw_out = (*changed).n;
         if *why_out != SIFT_CONN_OK {
             return false;
@@ -263,7 +248,10 @@ pub(super) unsafe fn refresh_edits_read(
             let mut st = [0u8; 48];
             let mut tw = 0i32;
             pg_rs_call(rel, |eb| {
-                sift_pg_w5b_scope_take(rel, ord, snap, st.as_mut_ptr(), &mut tw, eb)
+                crate::status_of(
+                    eb,
+                    sift_pg_w5b_scope_take(rel, ord, snap, st.as_mut_ptr(), &mut tw),
+                )
             });
             if tw == SIFT_CONN_OK {
                 let mut loc = CRelFileLocator::default();
@@ -274,31 +262,17 @@ pub(super) unsafe fn refresh_edits_read(
         true
     }
 }
-pub(crate) struct SiftF2sRefreshEditsArgs<'a0, 'a1> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) ord: i32,
-    pub(crate) m: *const SiftScopeMetaC,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) cap: u32,
-    pub(crate) changed: &'a0 mut CConnKeysFull,
-    pub(crate) edits: &'a1 mut *mut SiftScopePairMapC,
-    pub(crate) allow_write: bool,
-    pub(crate) fb: *mut *const c_char,
-    pub(crate) journal_lagged: *mut bool,
-}
 pub(crate) unsafe fn sift_f2s_refresh_edits(
-    SiftF2sRefreshEditsArgs {
-        rel,
-        ord,
-        m,
-        snap,
-        cap,
-        changed,
-        edits,
-        allow_write,
-        fb,
-        journal_lagged,
-    }: SiftF2sRefreshEditsArgs<'_, '_>,
+    rel: *mut HostRel,
+    ord: i32,
+    m: *const SiftScopeMetaC,
+    snap: *mut sift_abi::HostSnap,
+    cap: u32,
+    changed: &mut CConnKeysFull,
+    edits: &mut *mut SiftScopePairMapC,
+    allow_write: bool,
+    fb: *mut *const c_char,
+    journal_lagged: *mut bool,
 ) -> bool {
     unsafe {
         sift_pg_base::guard::write_opt(fb, ptr::null());
@@ -323,7 +297,7 @@ pub(crate) unsafe fn sift_f2s_refresh_edits(
         };
         if !hit {
             let (mut why, mut nraw) = (0i32, 0u32);
-            let ok = refresh_edits_read(RefreshEditsReadArgs {
+            let ok = refresh_edits_read(
                 rel,
                 ord,
                 m,
@@ -333,9 +307,9 @@ pub(crate) unsafe fn sift_f2s_refresh_edits(
                 edits,
                 allow_write,
                 fb,
-                why_out: &mut why,
-                nraw_out: &mut nraw,
-            });
+                &mut why,
+                &mut nraw,
+            );
             sift_pg_base::guard::write_opt(journal_lagged, wm_ahead || nraw > 0);
             return ok;
         }
@@ -390,19 +364,19 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
         let mut changed = CConnKeysFull::default();
         let (mut edits, mut fb) = (ptr::null_mut::<SiftScopePairMapC>(), ptr::null::<c_char>());
         let (mut why, mut nraw) = (0i32, 0u32);
-        let ok = refresh_edits_read(RefreshEditsReadArgs {
+        let ok = refresh_edits_read(
             rel,
             ord,
             m,
             snap,
             cap,
-            changed: &mut changed,
-            edits: &mut edits,
-            allow_write: for_refresh,
-            fb: &mut fb,
-            why_out: &mut why,
-            nraw_out: &mut nraw,
-        });
+            &mut changed,
+            &mut edits,
+            for_refresh,
+            &mut fb,
+            &mut why,
+            &mut nraw,
+        );
         let current = ok && changed.n == 0;
         let _ = sift_pg_mcxt_switch(old_cx.cast());
         sift_pg_base::guard::write_opt(journal_lagged, wm_ahead || nraw > 0);
@@ -418,7 +392,7 @@ pub(crate) unsafe fn sift_f2s_pair_journals_current(
         }
         if !edits.is_null() {
             let mut eb = SiftErrBuf::default();
-            let _ = sift_rs_f2a_spm_free(edits, &mut eb);
+            let _ = crate::status_of(&mut eb, sift_rs_f2a_spm_free(edits));
         }
         sift_pg_w5b_conn_keys_free(&mut changed);
         current
@@ -441,16 +415,16 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changed(
         };
         let mut diff: CCkptDiffWire = FromZeros::new_zeroed();
         let cap = sift_f2s_refresh_member_cap(ptr::null());
-        let exact = sift_f2s_checkpoint_diff(SiftF2sCheckpointDiffArgs {
+        let exact = sift_f2s_checkpoint_diff(
             heap,
             owner,
-            cfg: cfg_ptr.cast(),
+            cfg_ptr.cast(),
             snap,
-            old: old.cast(),
-            write: !d_ptr.is_null(),
-            limit: cap,
-            out: (&raw mut diff).cast(),
-        });
+            old.cast(),
+            !d_ptr.is_null(),
+            cap,
+            (&raw mut diff).cast(),
+        );
         let diff_n = *(&raw const diff.raw).byte_add(24).cast::<u32>();
         let changed = !exact || diff_n > 0;
         if !d_ptr.is_null() {
@@ -487,16 +461,16 @@ pub(crate) unsafe fn sift_f2s_checkpoint_changes(
         };
         if d_ptr.is_null() || { (*d_ptr).ckpt.cx.is_null() } {
             let cap = sift_f2s_refresh_member_cap(ptr::null());
-            return sift_f2s_checkpoint_diff(SiftF2sCheckpointDiffArgs {
+            return sift_f2s_checkpoint_diff(
                 heap,
                 owner,
-                cfg: cfg_ptr.cast(),
+                cfg_ptr.cast(),
                 snap,
-                old: old.cast(),
-                write: true,
-                limit: cap,
-                out: out.cast(),
-            });
+                old.cast(),
+                true,
+                cap,
+                out.cast(),
+            );
         }
         let d = &mut *d_ptr;
         sift_pg_w5b_mcxt_reparent(d.ckpt.cx, sift_host_current_mcxt());
@@ -517,7 +491,10 @@ pub(crate) unsafe fn sift_f2s_range_resume_record(
         let mut why = -1i32;
         let ok = part_gen != 0 && after_member < i64::MAX && {
             pg_rs_call(owner.cast(), |eb| {
-                sift_pg_w5b_scope_take(owner.cast(), ord, snap, st.as_mut_ptr(), &mut why, eb)
+                crate::status_of(
+                    eb,
+                    sift_pg_w5b_scope_take(owner.cast(), ord, snap, st.as_mut_ptr(), &mut why),
+                )
             });
             why == SIFT_CONN_OK
         };
@@ -556,18 +533,20 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
         let mut why = 0i32;
         {
             pg_rs_call(owner.cast(), |eb| {
-                sift_pg_w5b_scope_changed(
-                    owner.cast(),
-                    ord,
-                    st.as_ptr(),
-                    snap,
-                    1,
-                    ptr::null(),
-                    0,
-                    ptr::null_mut(),
-                    &mut probe,
-                    &mut why,
+                crate::status_of(
                     eb,
+                    sift_pg_w5b_scope_changed(
+                        owner.cast(),
+                        ord,
+                        st.as_ptr(),
+                        snap,
+                        1,
+                        ptr::null(),
+                        0,
+                        ptr::null_mut(),
+                        &mut probe,
+                        &mut why,
+                    ),
                 )
             });
             let unchanged = why == SIFT_CONN_OK && probe.n == 0;
@@ -584,7 +563,7 @@ pub(crate) unsafe fn sift_f2s_range_resume_start(
 pub(crate) use super::super::scope_open_rt::schema_matches_store as sift_f2s_schema_matches;
 pub unsafe extern "C" fn sift_f2s_fresh_snapshot() -> *mut sift_abi::HostSnap {
     let mut snap = ptr::null_mut();
-    unsafe { pg_global::call(|eb| sift_pg_w5b_maint_snap(true, &mut snap, eb)) };
+    unsafe { pg_global::call(|eb| crate::status_of(eb, sift_pg_w5b_maint_snap(true, &mut snap))) };
     snap
 }
 pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> bool {
@@ -594,18 +573,20 @@ pub unsafe extern "C" fn sift_f2_scope_current(rel: *mut HostRel, ord: i32) -> b
             return false;
         }
         let mut store_raw = ptr::null_mut();
-        pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut store_raw, eb));
+        pg_rs_call(rel, |eb| {
+            crate::status_of(eb, sift_pg_f2_store_open(rel, &mut store_raw))
+        });
         let store = store_raw.cast::<CF2Store>();
         let mut ok = false;
         pg_rs_call(rel, |eb| {
-            let s1 = sift_pg_w4_horizon_begin(rel, eb);
+            let s1 = crate::status_of(eb, sift_pg_w4_horizon_begin(rel));
             if s1 != SiftStatus::Ok {
                 sift_pg_w5b_unreg_snap(snap);
                 return s1;
             }
             if sift_f2s_supported(rel.cast(), store_raw, ord) {
                 let mut plan_raw = ptr::null();
-                let s2 = sift_pg_w4_plan_cache_get(rel, &mut plan_raw, eb);
+                let s2 = crate::status_of(eb, sift_pg_w4_plan_cache_get(rel, &mut plan_raw));
                 if s2 != SiftStatus::Ok {
                     sift_pg_w5b_unreg_snap(snap);
                     sift_pg_w4_horizon_end(rel);
@@ -649,7 +630,10 @@ pub(crate) unsafe fn sift_f2s_scope_tables_lock_nowait(
     let mut locked = false;
     unsafe {
         pg_rs_call(rel, |eb| {
-            sift_pg_w5b_scope_tables_lock_nowait(rel, ord, locks, &mut locked, eb)
+            crate::status_of(
+                eb,
+                sift_pg_w5b_scope_tables_lock_nowait(rel, ord, locks, &mut locked),
+            )
         })
     };
     locked
@@ -662,7 +646,10 @@ pub(crate) unsafe fn sift_derived_lock_inputs(
     let mut locked = false;
     unsafe {
         pg_rs_call(index, |eb| {
-            sift_pg_w5b_derived_lock_inputs(heap, index, locks, &mut locked, eb)
+            crate::status_of(
+                eb,
+                sift_pg_w5b_derived_lock_inputs(heap, index, locks, &mut locked),
+            )
         })
     };
     locked
@@ -705,11 +692,9 @@ unsafe fn read_snap_fields(
             &mut curcid,
             &mut xcnt,
             &mut subxcnt,
-            SiftPgW5bSnapFieldsArgs {
-                subovf: &mut subovf,
-                xip: &mut xip,
-                subxip: &mut subxip,
-            },
+            &mut subovf,
+            &mut xip,
+            &mut subxip,
         );
     }
     (xmin, xmax, curcid, xcnt, subxcnt, subovf, xip, subxip)

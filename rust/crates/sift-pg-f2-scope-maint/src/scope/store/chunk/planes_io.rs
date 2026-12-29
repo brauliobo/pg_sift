@@ -8,7 +8,6 @@ use crate::scope::store::{
 use core::ffi::c_void;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 const L0_SLICE_ENTRY_SIZE: u32 = 32;
 use crate::f2::consts::{L1_NODE_SIZE, L2_ROOT_SIZE};
 const TOPK_ENTRY_SIZE: u32 = 12;
@@ -271,12 +270,14 @@ pub(crate) unsafe fn sift_rs_f2b_copy_reused_chunk(
         count_reused_payload(u64::from(old_len));
         let read_packed = |off_p: u64, dst_b: &mut [u8]| -> Result<(), SiftError> {
             crate::scope::store::call_eb(|eb| {
-                sift_f2b_hook_ctree_packed_read(
-                    old,
-                    off_p,
-                    dst_b.len() as u64,
-                    dst_b.as_mut_ptr().cast(),
+                crate::status_of(
                     eb,
+                    sift_f2b_hook_ctree_packed_read(
+                        old,
+                        off_p,
+                        dst_b.len() as u64,
+                        dst_b.as_mut_ptr().cast(),
+                    ),
                 )
             })
         };
@@ -312,7 +313,7 @@ pub unsafe fn sift_rs_f2b_ctree_verify(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let _f = || host_result!(sift_f2b_hook_ctree_verify_part(rel, part));
+        let _f = || sift_f2b_hook_ctree_verify_part(rel, part);
         crate::guard::run_ffi(err, _f)
     }
 }

@@ -136,8 +136,10 @@ unsafe fn build_end_emit(
         };
         sift_f2a_mcxt_switch(v.out_cx);
         let mut st = ptr::null_mut();
-        let status_begin =
-            sift_rs_f2a_emit_stream_begin(out, output, em, pool_limit, v.run_cx, &mut st, err);
+        let status_begin = crate::status_of(
+            err,
+            sift_rs_f2a_emit_stream_begin(out, output, em, pool_limit, v.run_cx, &mut st),
+        );
         sift_f2a_mcxt_switch(v.run_cx);
         if !status_begin.is_ok() {
             sift_f2a_mcxt_switch(old_cx);
@@ -160,8 +162,10 @@ unsafe fn build_end_emit(
             } else {
                 ((*v.budget) as u64) / 4
             });
-            let st_em =
-                sift_rs_f2a_scpool_init_blk(em_pool, v.run_cx, em_lim, BLCKSZ as u32, 1, err);
+            let st_em = crate::status_of(
+                err,
+                sift_rs_f2a_scpool_init_blk(em_pool, v.run_cx, em_lim, BLCKSZ as u32, 1),
+            );
             if !st_em.is_ok() {
                 sift_f2a_mcxt_switch(old_cx);
                 return st_em;
@@ -170,14 +174,17 @@ unsafe fn build_end_emit(
             sift_scpool_attach_budget(em_pool, *v.pool_budget_ptr);
             let mut em_wr = crate::f2::cube::pool_append_writer(em_pool);
             let mut em_ok = false;
-            let st_fin = sift_rs_f2a_em_finish(em_acc, ptr::from_mut(&mut em_wr), &mut em_ok, err);
+            let st_fin = crate::status_of(
+                err,
+                sift_rs_f2a_em_finish(em_acc, ptr::from_mut(&mut em_wr), &mut em_ok),
+            );
             *v.em_ptr = ptr::null_mut();
             if !st_fin.is_ok() {
                 sift_f2a_mcxt_switch(old_cx);
                 return st_fin;
             }
             if em_ok {
-                let st_seal = sift_rs_f2a_scpool_seal(em_pool, err);
+                let st_seal = crate::status_of(err, sift_rs_f2a_scpool_seal(em_pool));
                 if !st_seal.is_ok() {
                     sift_f2a_mcxt_switch(old_cx);
                     return st_seal;
@@ -194,8 +201,10 @@ unsafe fn build_end_emit(
         }
         let mut out_pcw = SiftPartContribWriterC::default();
         let l1_lim = (*v.l1pool).limit;
-        let st_pc =
-            sift_rs_f2a_sbld_pcontrib_prepare(b, &raw mut out_pcw, l1_lim.min(pool_limit), err);
+        let st_pc = crate::status_of(
+            err,
+            sift_rs_f2a_sbld_pcontrib_prepare(b, &raw mut out_pcw, l1_lim.min(pool_limit)),
+        );
         if !st_pc.is_ok() {
             sift_f2a_mcxt_switch(old_cx);
             return st_pc;
@@ -219,13 +228,13 @@ unsafe fn build_end_emit(
                 sift_host::sort::sort_unstable_by(&mut ns[..], &mut |a, b| node_ord(a, b));
             }
         }
-        let st_s1 = sift_rs_f2a_scpool_seal(v.l1pool, err);
+        let st_s1 = crate::status_of(err, sift_rs_f2a_scpool_seal(v.l1pool));
         if !st_s1.is_ok() {
             sift_f2a_mcxt_switch(old_cx);
             return st_s1;
         }
         if *v.spills_open {
-            let st_sp = sift_rs_f2a_scpool_seal(v.spills, err);
+            let st_sp = crate::status_of(err, sift_rs_f2a_scpool_seal(v.spills));
             if !st_sp.is_ok() {
                 sift_f2a_mcxt_switch(old_cx);
                 return st_sp;
@@ -234,11 +243,9 @@ unsafe fn build_end_emit(
         let l1_sec = sift_scpool_section(v.l1pool);
         update_stream_room(b, &sp, &mut *st);
         let mut key_cx = ptr::null_mut();
-        let st_kcx = sift_f2a_allocset_exact_create(
-            v.run_cx,
-            c"scope build end key".as_ptr(),
-            &mut key_cx,
+        let st_kcx = crate::status_of(
             err,
+            sift_f2a_allocset_exact_create(v.run_cx, c"scope build end key".as_ptr(), &mut key_cx),
         );
         if !st_kcx.is_ok() {
             sift_f2a_mcxt_switch(old_cx);
@@ -252,7 +259,7 @@ unsafe fn build_end_emit(
         }
         let mut raw = ptr::null_mut();
         if nruns > 0 {
-            let st_ro = sift_rs_f2a_sbld_raw_open(b, &mut raw, err);
+            let st_ro = crate::status_of(err, sift_rs_f2a_sbld_raw_open(b, &mut raw));
             if !st_ro.is_ok() {
                 sift_f2a_mcxt_delete_release(key_cx);
                 sift_f2a_mcxt_switch(old_cx);
@@ -272,18 +279,20 @@ unsafe fn build_end_emit(
             let mut k = ptr::null_mut();
             let mut ev_nodes = zero_sec;
             let mut ev_n = 0u32;
-            status = end_next_key(crate::cube::build_end::coalesce::EndNextKeyArgs {
-                b,
-                v: &v,
-                raw,
-                l1_sec: &l1_sec,
-                ki,
-                n: &mut n,
-                nodes: &mut ev_nodes,
-                nnodes: &mut ev_n,
-                k_out: &mut k,
+            status = crate::status_of(
                 err,
-            });
+                end_next_key(
+                    b,
+                    &v,
+                    raw,
+                    &l1_sec,
+                    ki,
+                    &mut n,
+                    &mut ev_nodes,
+                    &mut ev_n,
+                    &mut k,
+                ),
+            );
             if !status.is_ok() || k.is_null() {
                 sift_f2a_mcxt_switch(prev_cx);
                 break;
@@ -302,12 +311,18 @@ unsafe fn build_end_emit(
             let mut mm = StringInfoDataC::default();
             let mut l2 = StringInfoDataC::default();
             let mut slot = StringInfoDataC::default();
-            status = settle_key(&sp, k, err);
+            status = crate::status_of(err, settle_key(&sp, k));
             if status.is_ok() && (*k).l2_from_l1 {
-                status = sift_rs_f2a_sbld_l2_from_nodes(b, k, &l1_sec, &ev_nodes, ev_n, err);
+                status = crate::status_of(
+                    err,
+                    sift_rs_f2a_sbld_l2_from_nodes(b, k, &l1_sec, &ev_nodes, ev_n),
+                );
             }
             if status.is_ok() && (*k).spill_file >= 0 {
-                status = sift_rs_f2a_sbld_unspill(b, k, &l1_sec, &ev_nodes, ev_n, err);
+                status = crate::status_of(
+                    err,
+                    sift_rs_f2a_sbld_unspill(b, k, &l1_sec, &ev_nodes, ev_n),
+                );
             }
             if status.is_ok() {
                 sift_scsort_init(
@@ -320,15 +335,12 @@ unsafe fn build_end_emit(
                 );
                 if (*k).nrefs > 0 {
                     has_final = true;
-                    status = sift_rs_f2a_sbld_encode_l1_node(
-                        b,
-                        k,
-                        &raw mut final_node,
-                        &mut final_blk,
+                    status = crate::status_of(
                         err,
+                        sift_rs_f2a_sbld_encode_l1_node(b, k, &raw mut final_node, &mut final_blk),
                     );
                     if status.is_ok() {
-                        status = sift_rs_f2a_sbld_fold_l1_to_l2(b, k, err);
+                        status = crate::status_of(err, sift_rs_f2a_sbld_fold_l1_to_l2(b, k));
                     }
                     if status.is_ok() {
                         sift_sbld_release_open_l1(k);
@@ -337,95 +349,93 @@ unsafe fn build_end_emit(
             }
             let mut pc_folded = false;
             if status.is_ok() {
-                status = sift_rs_f2a_sbld_pcontrib_fold_key(
-                    b,
-                    k,
-                    &raw mut out_pcw,
-                    ki,
-                    &mut pc_folded,
+                status = crate::status_of(
                     err,
+                    sift_rs_f2a_sbld_pcontrib_fold_key(b, k, &raw mut out_pcw, ki, &mut pc_folded),
                 );
             }
             let part_local =
                 pc_folded && !sp.partial && !sp.legacy_f2 && (*v.end_time_order).n == 0;
             if status.is_ok() {
-                status = sift_rs_f2a_sbld_time_cut(b, k, true, err);
+                status = crate::status_of(err, sift_rs_f2a_sbld_time_cut(b, k, true));
             }
             let raw_n = ev_n + u32::from(has_final);
             if status.is_ok() {
-                status = sift_rs_f2a_emit_stream_key_begin(&mut *st, err);
+                status = crate::status_of(err, sift_rs_f2a_emit_stream_key_begin(&mut *st));
             }
             if status.is_ok() {
                 if evictions > 0 && raw_n > 1 {
                     let mut mtotal = 0u64;
-                    status = emit_key_nodes_coalesced_stream(
-                        crate::cube::build_end::coalesce::EmitKeyNodesCoalescedStreamArgs {
-                            v: &v,
-                            sp: &sp,
+                    status = crate::status_of(
+                        err,
+                        emit_key_nodes_coalesced_stream(
+                            &v,
+                            &sp,
                             st,
-                            l1_sec: &l1_sec,
-                            ev_nodes: &ev_nodes,
+                            &l1_sec,
+                            &ev_nodes,
                             ev_n,
-                            final_node: if has_final {
+                            if has_final {
                                 (&raw const final_node)
                             } else {
                                 ptr::null()
                             },
-                            final_blk: if has_final { &final_blk } else { ptr::null() },
+                            if has_final { &final_blk } else { ptr::null() },
                             pool_limit,
                             remap,
-                            out_nnodes: &mut rec.nnodes,
-                            out_final: &mut final_g,
-                            out_member_total: &mut mtotal,
-                            err,
-                        },
+                            &mut rec.nnodes,
+                            &mut final_g,
+                            &mut mtotal,
+                        ),
                     );
                     rec.root.member_count = mtotal.min(u64::from(u32::MAX)) as u32;
                 } else {
                     let mut pending = has_final;
                     for j in 0..ev_n {
                         let mut node: NodeRecC = FromZeros::new_zeroed();
-                        status = raw_node_at(&ev_nodes, ev_n, ptr::null(), j, &mut node, err);
+                        status = crate::status_of(
+                            err,
+                            raw_node_at(&ev_nodes, ev_n, ptr::null(), j, &mut node),
+                        );
                         if !status.is_ok() {
                             break;
                         }
                         if pending && node_ord(&node, &final_node) != Ordering::Less {
-                            status = emit_node_direct(
-                                st,
-                                &l1_sec,
-                                &final_node,
-                                final_blk.data.cast_const(),
-                                remap,
-                                &mut final_g,
+                            status = crate::status_of(
                                 err,
+                                emit_node_direct(
+                                    st,
+                                    &l1_sec,
+                                    &final_node,
+                                    final_blk.data.cast_const(),
+                                    remap,
+                                    &mut final_g,
+                                ),
                             );
                             pending = false;
                             if !status.is_ok() {
                                 break;
                             }
                         }
-                        status = emit_node_direct(
-                            st,
-                            &l1_sec,
-                            &node,
-                            ptr::null(),
-                            remap,
-                            &mut final_g,
+                        status = crate::status_of(
                             err,
+                            emit_node_direct(st, &l1_sec, &node, ptr::null(), remap, &mut final_g),
                         );
                         if !status.is_ok() {
                             break;
                         }
                     }
                     if status.is_ok() && pending {
-                        status = emit_node_direct(
-                            st,
-                            &l1_sec,
-                            &final_node,
-                            final_blk.data.cast_const(),
-                            remap,
-                            &mut final_g,
+                        status = crate::status_of(
                             err,
+                            emit_node_direct(
+                                st,
+                                &l1_sec,
+                                &final_node,
+                                final_blk.data.cast_const(),
+                                remap,
+                                &mut final_g,
+                            ),
                         );
                     }
                     rec.nnodes = raw_n;
@@ -475,25 +485,25 @@ unsafe fn build_end_emit(
                             ext_top2_key_min(kr.l2_all.row_count)
                         };
                         strinfo_init(&mut l2);
-                        status = sift_rs_f2a_l2_block_ex(
-                            &mut l2,
-                            &mut rec.root,
-                            &kr.l2_all,
-                            &kr.l2_months,
-                            sift_emit_stream_opt(st),
-                            top2_min,
+                        status = crate::status_of(
                             err,
+                            sift_rs_f2a_l2_block_ex(
+                                &mut l2,
+                                &mut rec.root,
+                                &kr.l2_all,
+                                &kr.l2_months,
+                                sift_emit_stream_opt(st),
+                                top2_min,
+                            ),
                         );
                         rec.l2block = l2.data.cast_const();
                         rec.l2block_len = l2.len as u32;
                     }
                     if status.is_ok() && has_time {
                         if kr.l2_months.n > 1 {
-                            status = sift_rs_f2a_syear_from_months(
-                                l2_years,
-                                sp.shape,
-                                &kr.l2_months,
+                            status = crate::status_of(
                                 err,
+                                sift_rs_f2a_syear_from_months(l2_years, sp.shape, &kr.l2_months),
                             );
                         }
                         rec.l2_years = l2_years;
@@ -505,11 +515,9 @@ unsafe fn build_end_emit(
                     excl_rec.all = er.all;
                     excl_rec.months = er.months;
                     excl_rec.days = er.days;
-                    status = sift_rs_f2a_syear_from_months(
-                        &mut excl_rec.years,
-                        sp.shape,
-                        &er.months,
+                    status = crate::status_of(
                         err,
+                        sift_rs_f2a_syear_from_months(&mut excl_rec.years, sp.shape, &er.months),
                     );
                     rec.excl = excl_rec;
                 }
@@ -520,14 +528,16 @@ unsafe fn build_end_emit(
                     }
                     if any {
                         strinfo_init(&mut slot);
-                        status = sift_rs_f2a_rings_write(
-                            kr.ring,
-                            nrings,
-                            0,
-                            wide,
-                            ptr::from_mut(&mut slot).cast::<c_void>(),
-                            &mut rec.root,
+                        status = crate::status_of(
                             err,
+                            sift_rs_f2a_rings_write(
+                                kr.ring,
+                                nrings,
+                                0,
+                                wide,
+                                ptr::from_mut(&mut slot).cast::<c_void>(),
+                                &mut rec.root,
+                            ),
                         );
                         if status.is_ok() && !rec.excl.is_null() {
                             sift_rings_excl_masks(
@@ -544,19 +554,24 @@ unsafe fn build_end_emit(
                     }
                 }
                 if status.is_ok() && (*v.end_time_order).n > 0 {
-                    status = sift_rs_f2a_sbld_time_emit(b, st.cast::<c_void>(), k, rec, err);
+                    status = crate::status_of(
+                        err,
+                        sift_rs_f2a_sbld_time_emit(b, st.cast::<c_void>(), k, rec),
+                    );
                 }
                 if status.is_ok() && mmap_stored(&kr.mmap, final_g, u32::from(rec.root.nmonths)) {
                     let mut ranges = zero_sec;
-                    status = sift_rs_f2a_scsort_finish(remap, &mut ranges, err);
+                    status = crate::status_of(err, sift_rs_f2a_scsort_finish(remap, &mut ranges));
                     if status.is_ok() {
                         strinfo_init(&mut mm);
-                        status = sift_rs_f2a_mmap_write(
-                            &mut kr.mmap,
-                            kr.narrivals,
-                            &ranges,
-                            ptr::from_mut(&mut mm).cast::<c_void>(),
+                        status = crate::status_of(
                             err,
+                            sift_rs_f2a_mmap_write(
+                                &mut kr.mmap,
+                                kr.narrivals,
+                                &ranges,
+                                ptr::from_mut(&mut mm).cast::<c_void>(),
+                            ),
                         );
                     }
                     rec.monthmap = mm.data.cast_const();
@@ -576,7 +591,7 @@ unsafe fn build_end_emit(
                     update_stream_room(b, &sp, &mut *st);
                 }
                 if status.is_ok() {
-                    status = sift_rs_f2a_emit_stream_key_finish(st, rec, err);
+                    status = crate::status_of(err, sift_rs_f2a_emit_stream_key_finish(st, rec));
                 }
                 if status.is_ok() && !sp.partial {
                     crate::host::sift_progress_build_unit();
@@ -635,7 +650,10 @@ unsafe fn build_end_emit(
         *v.keys_ptr = ptr::null_mut();
         let homes_parts = (*v.homes).parts.as_mut_ptr().cast::<SiftScopeSortC>();
         if (*homes_parts).n > 0 {
-            status = sift_rs_f2a_scsort_finish(homes_parts, &mut em.route_parts, err);
+            status = crate::status_of(
+                err,
+                sift_rs_f2a_scsort_finish(homes_parts, &mut em.route_parts),
+            );
             if !status.is_ok() {
                 sift_f2a_mcxt_switch(old_cx);
                 return status;
@@ -654,14 +672,16 @@ unsafe fn build_end_emit(
             em.part_phys_first = *v.part_phys_first_ptr;
         }
         if out_pcw.inited {
-            status = sift_rs_f2a_pcw_finish(
-                &raw mut out_pcw,
-                sp.shape,
-                has_time,
-                (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0,
-                true,
-                &mut em.part_contrib,
+            status = crate::status_of(
                 err,
+                sift_rs_f2a_pcw_finish(
+                    &raw mut out_pcw,
+                    sp.shape,
+                    has_time,
+                    (sp.flags & SIFT_SMETA_DUAL_EXCL) != 0,
+                    true,
+                    &mut em.part_contrib,
+                ),
             );
             if !status.is_ok() {
                 sift_f2a_mcxt_switch(old_cx);
@@ -671,7 +691,10 @@ unsafe fn build_end_emit(
         let mut mp_pool: SiftScopePoolC = FromZeros::new_zeroed();
         let mp_active = (*v.mpost).active;
         if mp_active {
-            status = sift_rs_f2a_scpool_init(&raw mut mp_pool, v.run_cx, l1_lim, err);
+            status = crate::status_of(
+                err,
+                sift_rs_f2a_scpool_init(&raw mut mp_pool, v.run_cx, l1_lim),
+            );
             if status.is_ok() {
                 sift_scpool_attach_budget(&raw mut mp_pool, *v.pool_budget_ptr);
                 let pids = if *v.has_part_ids {
@@ -679,16 +702,18 @@ unsafe fn build_end_emit(
                 } else {
                     ptr::null()
                 };
-                status = sift_rs_f2a_mpost_finish_source(SiftRsF2aMpostFinishSourceArgs {
-                    a: v.mpost,
-                    src: sp.source.cast(),
-                    parts: *v.parts_ptr,
-                    part_ids: pids,
-                    nparts: *v.nparts,
-                    out_pool: &raw mut mp_pool,
-                    out_sec: &mut em.member_postings,
+                status = crate::status_of(
                     err,
-                });
+                    sift_rs_f2a_mpost_finish_source(
+                        v.mpost,
+                        sp.source.cast(),
+                        *v.parts_ptr,
+                        pids,
+                        *v.nparts,
+                        &raw mut mp_pool,
+                        &mut em.member_postings,
+                    ),
+                );
             }
             if !status.is_ok() {
                 sift_f2a_mcxt_switch(old_cx);
@@ -696,15 +721,15 @@ unsafe fn build_end_emit(
             }
         }
         sift_f2a_mcxt_switch(v.out_cx);
-        status = sift_rs_f2a_emit_stream_finish(st, em, err);
+        status = crate::status_of(err, sift_rs_f2a_emit_stream_finish(st, em));
         let mut eb_c = SiftErrBuf::default();
         if mp_active {
             sift_scpool_close(&raw mut mp_pool);
         }
-        let _ = sift_rs_f2a_pcw_close(&raw mut out_pcw, &mut eb_c);
-        let _ = sift_rs_f2a_pcw_close(v.pcw, &mut eb_c);
+        let _ = crate::status_of(&mut eb_c, sift_rs_f2a_pcw_close(&raw mut out_pcw));
+        let _ = crate::status_of(&mut eb_c, sift_rs_f2a_pcw_close(v.pcw));
         sift_scsort_close(homes_parts);
-        let _ = sift_rs_f2a_mpost_close(v.mpost, &mut eb_c);
+        let _ = crate::status_of(&mut eb_c, sift_rs_f2a_mpost_close(v.mpost));
         if status.is_ok() {
             *stp = ptr::null_mut();
         }

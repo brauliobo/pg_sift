@@ -171,9 +171,8 @@ pub(crate) fn sparse_write_day_vec(
     dt: &SiftScopeDayTableC,
     idx: u32,
     vf: u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (mut toff, mut an) = (0u64, true);
         if !day_is_singleton(dt, idx, Some(&mut toff), Some(&mut an)) {
             if (vf & SP_ALL_SINGLETON) != 0 {
@@ -185,7 +184,7 @@ pub(crate) fn sparse_write_day_vec(
             }
             put_u8(out, 1);
             let mut cb = Vec::new();
-            crate::try_status!(sday_write_cube_vec(dt, idx, &mut cb, err));
+            crate::try_status!(crate::status_of(err, sday_write_cube_vec(dt, idx, &mut cb)));
             put_var(out, cb.len() as u64);
             out.extend_from_slice(&cb);
             return SiftStatus::Ok;
@@ -237,7 +236,7 @@ pub(crate) fn sparse_write_day_vec(
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) fn sparse_read_header_inner(
     c: &mut WireCurC,
@@ -338,7 +337,7 @@ pub(crate) unsafe fn sparse_read_day_inner(
         }
         if want {
             let ts = dstart + (toff as i64);
-            crate::check_status(scube_init_inner(cube_out, *sh, err))?;
+            crate::check_status(crate::status_of(err, scube_init_inner(cube_out, *sh)))?;
             let cr = &mut *cube_out;
             cr.row_count = 1;
             cr.has_time = true;
@@ -420,6 +419,5 @@ pub(crate) unsafe fn sparse_read_day_inner(
 pub(crate) mod key_lz4;
 pub use key_lz4::*;
 pub(crate) use key_lz4::{
-    SparseKeyWalkInnerArgs, lz4_wrap_read_ex_inner, lz4_wrap_write_alg_vec, sparse_key_walk_inner,
-    sparse_merge_day_inner,
+    lz4_wrap_read_ex_inner, lz4_wrap_write_alg_vec, sparse_key_walk_inner, sparse_merge_day_inner,
 };

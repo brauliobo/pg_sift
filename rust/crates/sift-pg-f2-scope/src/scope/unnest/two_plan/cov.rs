@@ -49,9 +49,8 @@ pub(crate) unsafe fn ts_can_add_inner(
     cand_id: i32,
     cx: *mut HostMemCtx,
     ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *ok_out = false;
         let n = if arms.is_null() {
             0
@@ -89,7 +88,10 @@ pub(crate) unsafe fn ts_can_add_inner(
             let node = sift_r3_pg_list_nth(arms, a as i32);
             let id_att = u_pg_list_nth_int(id_attnos, a as i32);
             let mut aok = false;
-            st = two_stream_arm_inner(&mut plan.arms[a], node.cast(), id_att, natts, &mut aok, err);
+            st = crate::status_of(
+                err,
+                two_stream_arm_inner(&mut plan.arms[a], node.cast(), id_att, natts, &mut aok),
+            );
             if st != SiftStatus::Ok || !aok {
                 ok = false;
                 break;
@@ -103,13 +105,15 @@ pub(crate) unsafe fn ts_can_add_inner(
         }
         if st == SiftStatus::Ok && ok {
             let mut cok = false;
-            st = two_stream_arm_inner(
-                &mut plan.arms[n as usize],
-                cand.cast(),
-                cand_id,
-                natts,
-                &mut cok,
+            st = crate::status_of(
                 err,
+                two_stream_arm_inner(
+                    &mut plan.arms[n as usize],
+                    cand.cast(),
+                    cand_id,
+                    natts,
+                    &mut cok,
+                ),
             );
             if st == SiftStatus::Ok && cok {
                 if stream_rank(&*(*plan.arms[n as usize].state).spec)
@@ -126,50 +130,39 @@ pub(crate) unsafe fn ts_can_add_inner(
         MemoryContextDelete(pcx);
         *ok_out = st == SiftStatus::Ok && ok;
         st
-    }
-}
-pub(crate) struct TsCovInnerArgs<'a0> {
-    pub(crate) spec: *const c_void,
-    pub(crate) inputs: *mut c_void,
-    pub(crate) arms: *mut PgList,
-    pub(crate) id_attnos: *mut PgList,
-    pub(crate) dim: *mut c_void,
-    pub(crate) spine: *mut c_void,
-    pub(crate) fold_cx: *mut PgExprContext,
-    pub(crate) hash_cx: *mut PgExprContext,
-    pub(crate) cx: *mut HostMemCtx,
-    pub(crate) desc: *mut c_void,
-    pub(crate) shared_hash: *mut c_void,
-    pub(crate) existing_fold: *mut c_void,
-    pub(crate) cov: *const c_void,
-    pub(crate) streamed: *mut i32,
-    pub(crate) scan_fn:
-        unsafe fn(crate::scope::unnest::two::stream_cb::StreamScanEntryArgs) -> SiftStatus,
-    pub(crate) fold_out: *mut *mut c_void,
-    pub(crate) err: &'a0 mut SiftErrBuf,
+    })
 }
 pub(crate) unsafe fn ts_cov_inner(
-    TsCovInnerArgs {
-        spec,
-        inputs,
-        arms,
-        id_attnos,
-        dim,
-        spine,
-        fold_cx,
-        hash_cx,
-        cx,
-        desc,
-        shared_hash,
-        existing_fold,
-        cov,
-        streamed,
-        scan_fn,
-        fold_out,
-        err,
-    }: TsCovInnerArgs<'_>,
-) -> SiftStatus {
-    unsafe {
+    spec: *const c_void,
+    inputs: *mut c_void,
+    arms: *mut PgList,
+    id_attnos: *mut PgList,
+    dim: *mut c_void,
+    spine: *mut c_void,
+    fold_cx: *mut PgExprContext,
+    hash_cx: *mut PgExprContext,
+    cx: *mut HostMemCtx,
+    desc: *mut c_void,
+    shared_hash: *mut c_void,
+    existing_fold: *mut c_void,
+    cov: *const c_void,
+    streamed: *mut i32,
+    scan_fn: unsafe fn(
+        *const c_void,
+        *mut sift_abi::handles::TwoFold,
+        *const c_void,
+        *mut sift_abi::handles::TwoHash,
+        *mut c_void,
+        *const PgList,
+        *const sift_abi::handles::SiftTwoCoverage,
+        bool,
+        *mut HostMemCtx,
+        *mut bool,
+        *mut SiftErrBuf,
+    ) -> SiftStatus,
+    fold_out: *mut *mut c_void,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *fold_out = ptr::null_mut();
         let n = if arms.is_null() {
             0
@@ -203,7 +196,10 @@ pub(crate) unsafe fn ts_cov_inner(
             let node = sift_r3_pg_list_nth(arms, a as i32);
             let id_att = u_pg_list_nth_int(id_attnos, a as i32);
             let mut aok = false;
-            st = two_stream_arm_inner(&mut plan.arms[a], node.cast(), id_att, natts, &mut aok, err);
+            st = crate::status_of(
+                err,
+                two_stream_arm_inner(&mut plan.arms[a], node.cast(), id_att, natts, &mut aok),
+            );
             if st != SiftStatus::Ok {
                 break;
             }
@@ -228,7 +224,7 @@ pub(crate) unsafe fn ts_cov_inner(
             && two_stream_match_inner(&mut plan)
             && (cov.is_null() || plan.arms.len() == n as usize)
         {
-            st = t_pg_fold_direct_inputs(inputs, natts, &mut d_inputs, err);
+            st = crate::status_of(err, t_pg_fold_direct_inputs(inputs, natts, &mut d_inputs));
             if st == SiftStatus::Ok && !d_inputs.is_null() {
                 let prefer_lazy = sift_f2_agg::two_preagg::cohort::stream_cov_prefer_lazy_star(
                     !cov.is_null(),
@@ -239,7 +235,7 @@ pub(crate) unsafe fn ts_cov_inner(
                 if !(*b_ast).star.is_null() {
                     opened[bi] = (*b_ast).star;
                     let mut rok = false;
-                    st = t_pg_star_open_route(b_ast, prefer_lazy, &mut rok, err);
+                    st = crate::status_of(err, t_pg_star_open_route(b_ast, prefer_lazy, &mut rok));
                     if st == SiftStatus::Ok && !rok {
                         plan.arms.clear();
                     }
@@ -251,7 +247,10 @@ pub(crate) unsafe fn ts_cov_inner(
                         if a != bi && !(*ast).star.is_null() {
                             opened[a] = (*ast).star;
                             let mut rok = false;
-                            st = t_pg_star_open_route(ast, prefer_lazy, &mut rok, err);
+                            st = crate::status_of(
+                                err,
+                                t_pg_star_open_route(ast, prefer_lazy, &mut rok),
+                            );
                             if st != SiftStatus::Ok {
                                 break;
                             }
@@ -271,7 +270,7 @@ pub(crate) unsafe fn ts_cov_inner(
                     && (cov.is_null() || plan.arms.len() == n as usize)
                     && plan.base_idx < plan.arms.len()
                 {
-                    st = two_stream_bind_inner(&mut plan, &mut bind_ok, err);
+                    st = crate::status_of(err, two_stream_bind_inner(&mut plan, &mut bind_ok));
                 }
                 if st == SiftStatus::Ok && bind_ok {
                     if hash.is_null() && !spine.is_null() {
@@ -288,47 +287,49 @@ pub(crate) unsafe fn ts_cov_inner(
                         hash = h_out.cast();
                     }
                     if st == SiftStatus::Ok && !hash.is_null() {
-                        st = t_pg_slot_ops(
-                            ad,
-                            ptr::null_mut(),
-                            3,
-                            &mut probe,
-                            ptr::null_mut(),
-                            ptr::null_mut(),
+                        st = crate::status_of(
                             err,
+                            t_pg_slot_ops(
+                                ad,
+                                ptr::null_mut(),
+                                3,
+                                &mut probe,
+                                ptr::null_mut(),
+                                ptr::null_mut(),
+                            ),
                         );
                     }
                     if st == SiftStatus::Ok
                         && (hash.is_null() || !sift_two_hash_spilled(hash.cast()))
                     {
                         if fold.is_null() {
-                            st = t_pg_fold_new(
-                                spec.cast(),
-                                inputs,
-                                fold_cx.cast(),
-                                pcx,
-                                desc.cast(),
-                                &mut fold,
+                            st = crate::status_of(
                                 err,
+                                t_pg_fold_new(
+                                    spec.cast(),
+                                    inputs,
+                                    fold_cx.cast(),
+                                    pcx,
+                                    desc.cast(),
+                                    &mut fold,
+                                ),
                             );
                         }
                         if st == SiftStatus::Ok {
                             let mut scan_ok = false;
                             let complete = existing_fold.is_null() && plan.arms.len() == n as usize;
                             st = scan_fn(
-                                crate::scope::unnest::two::stream_cb::StreamScanEntryArgs {
-                                    plan: (&raw const plan).cast(),
-                                    fold,
-                                    inputs: d_inputs,
-                                    spine: hash,
-                                    probe,
-                                    spine_keys: spine_keys.cast(),
-                                    cov,
-                                    complete,
-                                    cx: pcx,
-                                    ok_out: &mut scan_ok,
-                                    err,
-                                },
+                                (&raw const plan).cast(),
+                                fold.cast(),
+                                d_inputs,
+                                hash.cast(),
+                                probe,
+                                spine_keys.cast(),
+                                cov.cast(),
+                                complete,
+                                pcx,
+                                &mut scan_ok,
+                                err,
                             );
                             if st == SiftStatus::Ok && scan_ok {
                                 close_stars(&mut opened);
@@ -379,14 +380,16 @@ pub(crate) unsafe fn ts_cov_inner(
         }
         if !probe.is_null() {
             let mut mk = ptr::null_mut();
-            let _ = t_pg_slot_ops(
-                ptr::null_mut(),
-                probe,
-                2,
-                &mut mk,
-                ptr::null_mut(),
-                ptr::null_mut(),
+            let _ = crate::status_of(
                 err,
+                t_pg_slot_ops(
+                    ptr::null_mut(),
+                    probe,
+                    2,
+                    &mut mk,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                ),
             );
         }
         close_stars(&mut opened);
@@ -395,7 +398,7 @@ pub(crate) unsafe fn ts_cov_inner(
             sift_agg_group_free(grp);
         }
         if st == SiftStatus::Ok && !ok && shared_hash.is_null() && !hash.is_null() {
-            st = t_pg_spine_rescan(spine, err);
+            st = crate::status_of(err, t_pg_spine_rescan(spine));
         }
         if ok {
             *streamed = plan.arms.len() as i32;
@@ -406,5 +409,5 @@ pub(crate) unsafe fn ts_cov_inner(
         }
         *fold_out = if ok { fold } else { ptr::null_mut() };
         st
-    }
+    })
 }

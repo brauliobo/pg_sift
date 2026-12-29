@@ -121,16 +121,16 @@ pub(super) fn eval_lookup_btree(
         }
         let np = cand.nprobe as usize;
         if !r.qual.is_null()
-            && match_const_scankey(MatchConstScankeyArgs {
+            && match_const_scankey(
                 idx,
-                col: i,
-                att: a,
-                expr: expr.cast(),
-                qual: r.qual,
-                sk: cand.sk[np].as_mut_ptr().cast(),
-                clen: &mut cand.const_len[np],
-                cbyval: &mut cand.const_byval[np],
-            })?
+                i,
+                a,
+                expr.cast(),
+                r.qual,
+                cand.sk[np].as_mut_ptr().cast(),
+                &mut cand.const_len[np],
+                &mut cand.const_byval[np],
+            )?
         {
             cand.dyn_k[np] = -1;
             cand.nprobe += 1;

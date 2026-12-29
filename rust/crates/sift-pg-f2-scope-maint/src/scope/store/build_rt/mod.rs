@@ -14,7 +14,7 @@ pub(super) use super::ent_cb_rt::{sift_f2s_source, src_runs};
 pub(super) use super::ent_rt::sift_f2s_parts_exact;
 pub(super) use super::io_api::sift_f2s_unnamed_written;
 pub(super) use super::ops_api::{
-    SiftF2sListCubeAttachArgs, sift_f2s_list_cube_attach, sift_f2s_mem_open, sift_f2s_part_shape,
+    sift_f2s_list_cube_attach, sift_f2s_mem_open, sift_f2s_part_shape,
     sift_f2s_refresh_budget_attach,
 };
 pub(super) use super::pack_open::CSiftManifestScopeRef;
@@ -27,11 +27,10 @@ pub(super) use super::scope_open_rt::sift_f2s_storage_cfg;
 pub(super) use super::slot_abi::{CScopeSlotFull, sift_pg_w5a_corrupt, sift_pg_w5a_part_section};
 pub(super) use super::slot_meta_rt::{sift_f2s_slot_gdesc, sift_f2s_slot_zone};
 pub(super) use super::storage_api::{
-    SiftF2sWriteObjectArgs, sift_f2s_build_pairs, sift_f2s_capture, sift_f2s_commit_scopes,
-    sift_f2s_commit_scopes_cas, sift_f2s_cursor_begin_pass, sift_f2s_cursor_close,
-    sift_f2s_cursor_find, sift_f2s_cursor_part, sift_f2s_key_map, sift_f2s_obj_append,
-    sift_f2s_obj_close, sift_f2s_reserve_publication, sift_f2s_scan, sift_f2s_write_object,
-    sift_f2s_write_summary,
+    sift_f2s_build_pairs, sift_f2s_capture, sift_f2s_commit_scopes, sift_f2s_commit_scopes_cas,
+    sift_f2s_cursor_begin_pass, sift_f2s_cursor_close, sift_f2s_cursor_find, sift_f2s_cursor_part,
+    sift_f2s_key_map, sift_f2s_obj_append, sift_f2s_obj_close, sift_f2s_reserve_publication,
+    sift_f2s_scan, sift_f2s_write_object, sift_f2s_write_summary,
 };
 pub(super) use super::structs::CScopeParts;
 pub(super) use super::{INVALID_BLOCK_NUMBER, SEC_SCOPE_HDR};
@@ -185,7 +184,10 @@ pub(crate) unsafe fn sift_f2s_spec_init(
             let mut why = 0i32;
             let nj = sift_pg_scope_njournals(sc.spec.cast()).clamp(0, 3) as usize;
             pg_rs_call(rel, |eb| {
-                sift_pg_w6a_scope_take(rel, sc.ord, snap, stamp.as_mut_ptr().cast(), &mut why, eb)
+                crate::status_of(
+                    eb,
+                    sift_pg_w6a_scope_take(rel, sc.ord, snap, stamp.as_mut_ptr().cast(), &mut why),
+                )
             });
             if why != SIFT_CONN_OK {
                 let xmin = *(snap.byte_add(4).cast::<u32>());
@@ -496,11 +498,17 @@ pub(crate) unsafe fn sift_f2s_prepare_table_build(
             publication_cost: 0,
         };
         let mut cfg = CScopeCfgFull::default();
-        pg_rs_call(heap, |eb| sift_pg_f2_store_open(heap, &mut store, eb));
-        pg_rs_call(heap, |eb| sift_pg_w6b_tbl_flush_and_fold(heap, false, eb));
+        pg_rs_call(heap, |eb| {
+            crate::status_of(eb, sift_pg_f2_store_open(heap, &mut store))
+        });
+        pg_rs_call(heap, |eb| {
+            crate::status_of(eb, sift_pg_w6b_tbl_flush_and_fold(heap, false))
+        });
         sift_f2s_storage_cfg((&raw const storage).cast(), store.cast(), 0, &mut cfg);
         if !sift_f2s_table_deltas_clear(heap, store.cast(), &cfg) {
-            pg_rs_call(heap, |eb| sift_pg_w6b_tbl_flush_and_fold(heap, true, eb));
+            pg_rs_call(heap, |eb| {
+                crate::status_of(eb, sift_pg_w6b_tbl_flush_and_fold(heap, true))
+            });
         }
     }
 }
@@ -694,17 +702,17 @@ pub(super) fn build_serial(
             sift_scope_build_abort(b);
         } else {
             let mut lc_buf: StringInfoDataC = FromZeros::new_zeroed();
-            sift_f2s_list_cube_attach(SiftF2sListCubeAttachArgs {
-                scan: core::ptr::from_mut(scan).cast(),
+            sift_f2s_list_cube_attach(
+                core::ptr::from_mut(scan).cast(),
                 b,
-                legacy_f2: spec.legacy_f2,
+                spec.legacy_f2,
                 excl_leaf,
-                first: 0,
-                end: granules,
-                key_shard_id: 0,
-                key_shard_n: 0,
-                buf: (&raw mut lc_buf).cast(),
-            });
+                0,
+                granules,
+                0,
+                0,
+                (&raw mut lc_buf).cast(),
+            );
             if (*scan.cfg.cast::<CScopeCfgFull>()).report_progress {
                 sift_pg_w6b_progress_phase(SIFT_F2_PHASE_SCOPE);
             }

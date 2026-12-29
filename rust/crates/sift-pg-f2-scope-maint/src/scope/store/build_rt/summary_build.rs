@@ -1,27 +1,15 @@
 use super::*;
 use crate::f2::scope::store::common::mcxt_create_switch;
 use sift_pg_base::zero::FromZeros;
-pub(super) struct BuildSummaryPartsArgs<'a0, 'a1, 'a2> {
-    pub(super) storage: &'a0 CScopeStorageFull,
-    pub(super) scan: &'a1 mut CScopeCursor,
-    pub(super) cfg: &'a2 mut CScopeCfgFull,
-    pub(super) par: *mut CF2ScopePar,
-    pub(super) keep_pairs: bool,
-    pub(super) flags: u32,
-    pub(super) summary: *mut SiftPartDesc,
-    pub(super) envelope: *mut CMemTracker,
-}
 pub(super) unsafe fn build_summary_parts(
-    BuildSummaryPartsArgs {
-        storage,
-        scan,
-        cfg,
-        par,
-        keep_pairs,
-        flags,
-        summary,
-        envelope,
-    }: BuildSummaryPartsArgs<'_, '_, '_>,
+    storage: &CScopeStorageFull,
+    scan: &mut CScopeCursor,
+    cfg: &mut CScopeCfgFull,
+    par: *mut CF2ScopePar,
+    keep_pairs: bool,
+    flags: u32,
+    summary: *mut SiftPartDesc,
+    envelope: *mut CMemTracker,
 ) -> CSiftManifestScopeRef {
     unsafe {
         let rel = storage.summaries;
@@ -198,19 +186,19 @@ pub(super) unsafe fn build_summary_parts(
         }
         with_refreshes(|r| r.reread_granules += i64::from((*scan.input).granules));
         sift_pg_w6b_progress_build_phase(c"write".as_ptr(), 1);
-        let built_ref = sift_f2s_write_object(SiftF2sWriteObjectArgs {
-            storage: core::ptr::from_ref(storage).cast(),
-            ord: cfg.ord,
-            obj: out.as_mut_ptr().cast(),
-            gen_id: 0,
-            nkeys: (*pm).nkeys,
-            smeta_flags: spec.flags,
-            old_ctree: ptr::null_mut(),
-            chunk_dirty: ptr::null(),
-            prebuilt: keep_pairs,
-            part: summary.cast(),
+        let built_ref = sift_f2s_write_object(
+            core::ptr::from_ref(storage).cast(),
+            cfg.ord,
+            out.as_mut_ptr().cast(),
+            0,
+            (*pm).nkeys,
+            spec.flags,
+            ptr::null_mut(),
+            ptr::null(),
+            keep_pairs,
+            summary.cast(),
             started,
-        });
+        );
         crate::host::sift_progress_build_count(1, 1);
         if parallel && cfg.report_progress {
             sift_pg_w6b_progress_incr_part_done(scan.heap);
@@ -218,31 +206,17 @@ pub(super) unsafe fn build_summary_parts(
         built_ref
     }
 }
-pub(super) struct BuildStorageSummaryArgs<'a0, 'a1> {
-    pub(super) storage: &'a0 CScopeStorageFull,
-    pub(super) heap: *mut sift_abi::HostRel,
-    pub(super) store: *mut CF2Store,
-    pub(super) cfg: &'a1 mut CScopeCfgFull,
-    pub(super) mr: *const CManifestRead,
-    pub(super) pairs: *mut SiftScopePairMapC,
-    pub(super) snap: *mut sift_abi::HostSnap,
-    pub(super) keep_pairs: bool,
-    pub(super) flags: u32,
-    pub(super) summary: *mut SiftPartDesc,
-}
 pub(super) unsafe fn build_storage_summary(
-    BuildStorageSummaryArgs {
-        storage,
-        heap,
-        store,
-        cfg,
-        mr,
-        mut pairs,
-        snap,
-        keep_pairs,
-        flags,
-        summary,
-    }: BuildStorageSummaryArgs<'_, '_>,
+    storage: &CScopeStorageFull,
+    heap: *mut sift_abi::HostRel,
+    store: *mut CF2Store,
+    cfg: &mut CScopeCfgFull,
+    mr: *const CManifestRead,
+    mut pairs: *mut SiftScopePairMapC,
+    snap: *mut sift_abi::HostSnap,
+    keep_pairs: bool,
+    flags: u32,
+    summary: *mut SiftPartDesc,
 ) -> CSiftManifestScopeRef {
     unsafe {
         let owner = sift_scope_am_owner(storage);
@@ -314,16 +288,16 @@ pub(super) unsafe fn build_storage_summary(
             0
         };
         let par = sift_f2s_par_begin(storage, heap, cfg, pairs, scan.input, snap, sort_bytes);
-        let built_ref = build_summary_parts(BuildSummaryPartsArgs {
+        let built_ref = build_summary_parts(
             storage,
-            scan: &mut scan,
+            &mut scan,
             cfg,
             par,
             keep_pairs,
             flags,
             summary,
-            envelope: &mut envelope,
-        });
+            &mut envelope,
+        );
         sift_f2s_par_end(par);
         if load_pairs {
             spm_free(pairs);
@@ -336,10 +310,6 @@ pub(super) unsafe fn build_storage_summary(
         built_ref
     }
 }
-pub(crate) struct SiftScopeStorageBuildArgs {
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) summary: *mut SiftPartDesc,
-}
 pub(crate) unsafe fn sift_scope_storage_build(
     storage_ptr: *const CScopeStorageFull,
     fact: *mut sift_abi::HostRel,
@@ -347,7 +317,8 @@ pub(crate) unsafe fn sift_scope_storage_build(
     base: &CScopeCfgFull,
     parts: &CManifestRead,
     pairs: *mut SiftScopePairMapC,
-    SiftScopeStorageBuildArgs { snap, summary }: SiftScopeStorageBuildArgs,
+    snap: *mut sift_abi::HostSnap,
+    summary: *mut SiftPartDesc,
 ) -> CSiftManifestScopeRef {
     unsafe {
         let storage = &*storage_ptr;
@@ -359,18 +330,18 @@ pub(crate) unsafe fn sift_scope_storage_build(
         if prog {
             sift_pg_w6b_progress_build(storage.summaries.cast(), c"scan".as_ptr());
         }
-        let built_ref = build_storage_summary(BuildStorageSummaryArgs {
+        let built_ref = build_storage_summary(
             storage,
-            heap: fact.cast(),
+            fact.cast(),
             store,
-            cfg: &mut cfg,
-            mr: parts,
+            &mut cfg,
+            parts,
             pairs,
             snap,
-            keep_pairs: false,
-            flags: 0,
+            false,
+            0,
             summary,
-        });
+        );
         if prog {
             crate::host::sift_progress_build_end();
         }
@@ -409,18 +380,18 @@ unsafe fn build_one_summary(
             publication_cost: 0,
         };
         let mut cfg: CScopeCfgFull = ptr::read(base);
-        build_storage_summary(BuildStorageSummaryArgs {
-            storage: &storage,
+        build_storage_summary(
+            &storage,
             heap,
             store,
-            cfg: &mut cfg,
+            &mut cfg,
             mr,
-            pairs: ptr::null_mut(),
+            ptr::null_mut(),
             snap,
-            keep_pairs: prebuild,
-            flags: SIFT_SMETA_L2_ONLY,
-            summary: ptr::null_mut(),
-        })
+            prebuild,
+            SIFT_SMETA_L2_ONLY,
+            ptr::null_mut(),
+        )
     }
 }
 unsafe fn prebuild_one(
@@ -462,17 +433,22 @@ pub(super) unsafe fn load_live_ref(
         let mut meta: SiftColMetaPageData = FromZeros::new_zeroed();
         let (mut tlen, mut refs, mut n) = (0usize, ptr::null_mut(), 0i32);
         pg_rs_call(rel, |eb| {
-            sift_pg_col_meta_read_tail(
-                rel,
-                ptr::null_mut(),
-                0,
-                &mut tlen,
-                (&raw mut meta).cast(),
+            crate::status_of(
                 eb,
+                sift_pg_col_meta_read_tail(
+                    rel,
+                    ptr::null_mut(),
+                    0,
+                    &mut tlen,
+                    (&raw mut meta).cast(),
+                ),
             )
         });
         pg_rs_call(rel, |eb| {
-            sift_pg_w6b_manifest_read_scopes(rel, &meta, &mut refs, &mut n, eb)
+            crate::status_of(
+                eb,
+                sift_pg_w6b_manifest_read_scopes(rel, &meta, &mut refs, &mut n),
+            )
         });
         let mut found = false;
         for &r in sift_pg_base::guard::opt_slice(refs, n.max(0) as usize) {
@@ -491,7 +467,9 @@ pub(super) unsafe fn load_live_ref(
 pub unsafe extern "C" fn sift_f2_scope_pending(rel: *mut sift_abi::HostRel, done: u32) -> bool {
     unsafe {
         let mut store = ptr::null_mut();
-        pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut store, eb));
+        pg_rs_call(rel, |eb| {
+            crate::status_of(eb, sift_pg_f2_store_open(rel, &mut store))
+        });
         let nscope = sift_f2s_nscopes(store);
         for s in 0..nscope {
             if (done & (1u32 << s)) == 0 && sift_f2s_supported(rel.cast(), store, s) {
@@ -513,11 +491,15 @@ pub(super) unsafe fn build_all(
         let mut store = ptr::null_mut();
         let mut mr: CManifestRead = FromZeros::new_zeroed();
         let mut snap = ptr::null_mut();
-        pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut store, eb));
         pg_rs_call(rel, |eb| {
-            sift_pg_w6b_settled_manifest(rel, store.cast(), &mut mr, eb)
+            crate::status_of(eb, sift_pg_f2_store_open(rel, &mut store))
         });
-        pg_rs_call(rel, |eb| sift_pg_w6b_latest_snapshot(&mut snap, eb));
+        pg_rs_call(rel, |eb| {
+            crate::status_of(eb, sift_pg_w6b_settled_manifest(rel, store.cast(), &mut mr))
+        });
+        pg_rs_call(rel, |eb| {
+            crate::status_of(eb, sift_pg_w6b_latest_snapshot(&mut snap))
+        });
         let nscope = sift_f2s_nscopes(store);
         let mut refs: Vec<CSiftManifestScopeRef> = Vec::with_capacity(nscope.max(1) as usize);
         let mut committed = false;
@@ -612,14 +594,20 @@ unsafe extern "C" fn copy_summary(arg: *mut c_void, off: u64, len: u64, out: *mu
         let copy = &mut *arg.cast::<CScopeCopy>();
         let sec = &*copy.sec;
         pg_rs_call(copy.rel, |eb| {
-            sift_pg_part_read_sec_bytes(copy.rel, copy.part, copy.sec, off, len, out.cast(), eb)
+            crate::status_of(
+                eb,
+                sift_pg_part_read_sec_bytes(copy.rel, copy.part, copy.sec, off, len, out.cast()),
+            )
         });
         copy.crc = sift_pg_w6b_crc32c_step(copy.crc, out.cast(), len as usize, false, false);
         if off + len == sec.len {
             copy.crc = sift_pg_w6b_crc32c_step(copy.crc, ptr::null(), 0, false, true);
             if (sec.flags & SIFT_SEC_FLAG_NO_CRC) == 0 && copy.crc != sec.crc32c {
                 pg_rs_call(copy.rel, |eb| {
-                    sift_pg_w5a_corrupt(copy.rel, c"Scope section checksum mismatch.".as_ptr(), eb)
+                    crate::status_of(
+                        eb,
+                        sift_pg_w5a_corrupt(copy.rel, c"Scope section checksum mismatch.".as_ptr()),
+                    )
                 });
             }
         }
@@ -629,11 +617,16 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
     unsafe {
         let mut expect = CSiftManifestScopeRef::default();
         let (mut moved_ref, mut moved) = (CSiftManifestScopeRef::default(), false);
-        pg_rs_call(rel, |eb| sift_pg_w4_horizon_begin(rel, eb));
+        pg_rs_call(rel, |eb| {
+            crate::status_of(eb, sift_pg_w4_horizon_begin(rel))
+        });
         if load_live_ref(rel, ord, &mut expect) {
             let mut part = ptr::null_mut();
             pg_rs_call(rel, |eb| {
-                sift_pg_w5b_part_open(rel, expect.header_blk, expect.meta_gen, &mut part, eb)
+                crate::status_of(
+                    eb,
+                    sift_pg_w5b_part_open(rel, expect.header_blk, expect.meta_gen, &mut part),
+                )
             });
             let mut sec = sift_pg_w5a_part_section(part, SEC_SCOPE_HDR);
             if sec.is_null() {
@@ -642,7 +635,10 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
             if sec.is_null() {
                 sift_pg_w4_horizon_end(rel);
                 pg_rs_call(rel, |eb| {
-                    sift_pg_w5a_corrupt(rel, c"Missing scope section.".as_ptr(), eb)
+                    crate::status_of(
+                        eb,
+                        sift_pg_w5a_corrupt(rel, c"Missing scope section.".as_ptr()),
+                    )
                 });
             }
             let s = &*sec;
@@ -664,7 +660,16 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
             if (s.flags & SIFT_SEC_FLAG_INLINE) != 0 {
                 let mut data = ptr::null_mut();
                 pg_rs_call(rel, |eb| {
-                    sift_pg_w6b_part_read_sec_alloc(rel, part, s.tag, &mut input.len, &mut data, eb)
+                    crate::status_of(
+                        eb,
+                        sift_pg_w6b_part_read_sec_alloc(
+                            rel,
+                            part,
+                            s.tag,
+                            &mut input.len,
+                            &mut data,
+                        ),
+                    )
                 });
                 input.data = data.cast();
             } else {
@@ -675,7 +680,7 @@ pub unsafe extern "C" fn sift_f2_scope_move(rel: *mut sift_abi::HostRel, ord: i3
             }
             let mut new_gen = 0u64;
             pg_rs_call(rel, |eb| {
-                sift_pg_w6b_manifest_new_gen(rel, 1, &mut new_gen, eb)
+                crate::status_of(eb, sift_pg_w6b_manifest_new_gen(rel, 1, &mut new_gen))
             });
             let nrows = (*(part.byte_add(32).cast::<u64>())) as u32;
             moved_ref = sift_f2s_write_summary(
@@ -707,17 +712,25 @@ pub unsafe extern "C" fn sift_f2_scope_move_tail(
         let mut cur = CSiftManifestScopeRef::default();
         let mut mv: CPartMove = FromZeros::new_zeroed();
         let mut moved = false;
-        pg_rs_call(rel, |eb| sift_pg_w4_horizon_begin(rel, eb));
+        pg_rs_call(rel, |eb| {
+            crate::status_of(eb, sift_pg_w4_horizon_begin(rel))
+        });
         if load_live_ref(rel, ord, &mut cur) && cur.meta_gen == gen_val && cur.header_blk == header
         {
             let mut part = ptr::null_mut();
             pg_rs_call(rel, |eb| {
-                sift_pg_w5b_part_open(rel, cur.header_blk, cur.meta_gen, &mut part, eb)
+                crate::status_of(
+                    eb,
+                    sift_pg_w5b_part_open(rel, cur.header_blk, cur.meta_gen, &mut part),
+                )
             });
             if !sift_pg_w6b_part_is_packed_or_remote(part) {
                 sift_f2s_unnamed_written(rel);
                 pg_rs_call(rel, |eb| {
-                    sift_pg_w6b_part_move_tail(rel, part, cut, to, nto, &mut mv, eb)
+                    crate::status_of(
+                        eb,
+                        sift_pg_w6b_part_move_tail(rel, part, cut, to, nto, &mut mv),
+                    )
                 });
                 moved = true;
             }
@@ -725,7 +738,9 @@ pub unsafe extern "C" fn sift_f2_scope_move_tail(
         sift_pg_w4_horizon_end(rel);
         if !moved {
             if nto > 0 {
-                pg_rs_call(rel, |eb| sift_pg_w6a_fsm_release(rel, to, nto, eb));
+                pg_rs_call(rel, |eb| {
+                    crate::status_of(eb, sift_pg_w6a_fsm_release(rel, to, nto))
+                });
             }
             return false;
         }
@@ -733,22 +748,26 @@ pub unsafe extern "C" fn sift_f2_scope_move_tail(
         upd.header_blk = mv.header_blk;
         let mut applied = false;
         pg_rs_call(rel, |eb| {
-            sift_pg_w6b_commit_scope_move(
-                rel,
-                &upd,
-                &cur,
-                mv.freed.cast(),
-                mv.nfreed,
-                &mut applied,
+            crate::status_of(
                 eb,
+                sift_pg_w6b_commit_scope_move(
+                    rel,
+                    &upd,
+                    &cur,
+                    mv.freed.cast(),
+                    mv.nfreed,
+                    &mut applied,
+                ),
             )
         });
         if !applied {
             pg_rs_call(rel, |eb| {
-                sift_pg_w6a_fsm_release(rel, mv.made.cast(), mv.nmade, eb)
+                crate::status_of(eb, sift_pg_w6a_fsm_release(rel, mv.made.cast(), mv.nmade))
             });
         } else if (cur.flags & SIFT_SCOPEREF_LINEAGE) != 0 {
-            pg_rs_call(rel, |eb| sift_pg_w6b_transform_repoint(rel, &cur, &upd, eb));
+            pg_rs_call(rel, |eb| {
+                crate::status_of(eb, sift_pg_w6b_transform_repoint(rel, &cur, &upd))
+            });
         }
         sift_f2s_unnamed_named(rel);
         applied

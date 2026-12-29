@@ -36,8 +36,8 @@ use crate::preagg::api::abi::{
 };
 use crate::preagg::api::am::sift_preagg_packed_dv;
 use crate::preagg::api::build_read::{
-    SiftPreaggDvDiffExcludedArgs, sift_preagg_dv_diff_excluded, sift_preagg_part_dicts,
-    sift_preagg_physical_columns, sift_preagg_want_predicate,
+    sift_preagg_dv_diff_excluded, sift_preagg_part_dicts, sift_preagg_physical_columns,
+    sift_preagg_want_predicate,
 };
 use crate::preagg::api::cd_stamp::{sift_preagg_cd_part_dv, sift_preagg_dicts_match};
 use crate::preagg::api::engine_v2::{sift_preagg_gran_read, sift_preagg_part_open};
@@ -247,30 +247,17 @@ pub(crate) unsafe fn sift_host_derived_ops_refresh_needed(
         }
     }
 }
-pub(crate) struct SiftHostDerivedOpsCallBuildArgs {
-    pub(crate) ops: *const CDerivedOps,
-    pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const u8,
-    pub(crate) old: *const SiftDerivedLedger,
-    pub(crate) plan: *const sift_abi::handles::Plan,
-    pub(crate) build: *mut c_void,
-    pub(crate) info: *const sift_abi::PgIndexInfo,
-    pub(crate) cap: u64,
-}
 #[inline]
 pub(crate) unsafe fn sift_host_derived_ops_call_build(
-    SiftHostDerivedOpsCallBuildArgs {
-        ops,
-        heap,
-        index,
-        base,
-        old,
-        plan,
-        build,
-        info,
-        cap,
-    }: SiftHostDerivedOpsCallBuildArgs,
+    ops: *const CDerivedOps,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    base: *const u8,
+    old: *const SiftDerivedLedger,
+    plan: *const sift_abi::handles::Plan,
+    build: *mut c_void,
+    info: *const sift_abi::PgIndexInfo,
+    cap: u64,
 ) -> c_int {
     unsafe {
         let f = (*ops).build.unwrap_unchecked();
@@ -286,28 +273,16 @@ pub(crate) unsafe fn sift_host_derived_ops_call_build(
         )
     }
 }
-pub(crate) struct SiftHostDerivedOpsMergeOrBuildArgs {
-    pub(crate) ops: *const CDerivedOps,
-    pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const u8,
-    pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    pub(crate) s: *const SiftDerivedSourcePart,
-    pub(crate) previous: *const SiftDerivedLedger,
-    pub(crate) build: *mut c_void,
-}
 #[inline]
 pub(crate) unsafe fn sift_host_derived_ops_merge_or_build(
-    SiftHostDerivedOpsMergeOrBuildArgs {
-        ops,
-        heap,
-        index,
-        base,
-        spec,
-        s,
-        previous,
-        build,
-    }: SiftHostDerivedOpsMergeOrBuildArgs,
+    ops: *const CDerivedOps,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    base: *const u8,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    s: *const SiftDerivedSourcePart,
+    previous: *const SiftDerivedLedger,
+    build: *mut c_void,
 ) -> bool {
     unsafe {
         let o = &*ops;
@@ -337,31 +312,17 @@ pub(crate) unsafe fn sift_host_derived_ops_merge_or_build(
         merged
     }
 }
-pub(crate) struct SiftHostDerivedOpsBuildOrMergeOneArgs {
-    pub(crate) ops: *const CDerivedOps,
-    pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const u8,
-    pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    pub(crate) s: *const SiftDerivedSourcePart,
-    pub(crate) previous: *const SiftDerivedLedger,
-    pub(crate) build: *mut SiftDerivedBuildPrefix,
-    pub(crate) dirty_bits: *const u64,
-    pub(crate) building: bool,
-}
 pub(crate) unsafe fn sift_host_derived_ops_build_or_merge_one(
-    SiftHostDerivedOpsBuildOrMergeOneArgs {
-        ops,
-        heap,
-        index,
-        base,
-        spec,
-        s,
-        previous,
-        build,
-        dirty_bits,
-        building,
-    }: SiftHostDerivedOpsBuildOrMergeOneArgs,
+    ops: *const CDerivedOps,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    base: *const u8,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    s: *const SiftDerivedSourcePart,
+    previous: *const SiftDerivedLedger,
+    build: *mut SiftDerivedBuildPrefix,
+    dirty_bits: *const u64,
+    building: bool,
 ) -> bool {
     unsafe {
         let bp = build;

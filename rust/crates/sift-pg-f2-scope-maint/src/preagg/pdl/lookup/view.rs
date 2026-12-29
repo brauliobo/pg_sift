@@ -11,7 +11,7 @@ pub(crate) fn derived_cache_prepare_view_rs(
             return Ok(view);
         }
     }
-    let mut snap = { crate::host::sift_vacuum_maint_snap(false) };
+    let mut snap = crate::host::sift_vacuum_maint_snap(false);
     if snap.is_null() {
         return Ok(view);
     }
@@ -453,36 +453,36 @@ pub(crate) unsafe fn sift_host_lookup_mvcc_lock(
         f2c_phase_visit(160);
         let h = unsafe { &*(&raw const (*dlp).hdr).cast::<CPdlDerivedListHdr>() };
         let ent_attrs = journal_attr(h.entity_pk_attnum) | journal_attr(h.entity_attr_attnum);
-        if !unchanged_rel(UnchangedRelArgs {
-            heap_oid: h.entity_relid,
-            jrnl_oid: h.entity_jrnl_oid,
-            heap_loc: h.entity_rel_loc,
-            jrnl_loc: h.entity_jrnl_loc,
-            stamp: if dependent {
+        if !unchanged_rel(
+            h.entity_relid,
+            h.entity_jrnl_oid,
+            h.entity_rel_loc,
+            h.entity_jrnl_loc,
+            if dependent {
                 &h.entity_stamp
             } else {
                 ptr::null()
             },
-            snap: snap,
-            attrs: ent_attrs,
-            lookup_dlp: ptr::null(),
-        })? {
+            snap,
+            ent_attrs,
+            ptr::null(),
+        )? {
             return Ok(false);
         }
-        if unchanged_rel(UnchangedRelArgs {
-            heap_oid: h.lookup_relid,
-            jrnl_oid: h.lookup_jrnl_oid,
-            heap_loc: h.lookup_rel_loc,
-            jrnl_loc: h.lookup_jrnl_loc,
-            stamp: if dependent {
+        if unchanged_rel(
+            h.lookup_relid,
+            h.lookup_jrnl_oid,
+            h.lookup_rel_loc,
+            h.lookup_jrnl_loc,
+            if dependent {
                 &h.lookup_stamp
             } else {
                 ptr::null()
             },
-            snap: snap,
-            attrs: 0,
-            lookup_dlp: dlp,
-        })? {
+            snap,
+            0,
+            dlp,
+        )? {
             return Ok(true);
         }
         sift_pdl_pg_unlock_relation_oid(u64::from(h.entity_jrnl_oid), PDL_ACCESS_SHARE_LOCK)?;

@@ -51,8 +51,8 @@ pub const SIFT_SCUBE_KNOWN: u16 = SIFT_SCUBE_LZ4
     | SIFT_SCUBE_COMPACT
     | SIFT_SCUBE_EXTREMA_TOP2;
 pub const SIFT_SCUBE_LZ4_MIN: usize = 256;
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
+#[repr(C)]
 pub struct WireCurC {
     pub p: *const c_char,
     pub end: *const c_char,
@@ -217,16 +217,18 @@ pub fn scope_inner_lz4() -> bool {
     }
 }
 #[inline]
-pub fn require_lz4(err: *mut SiftErrBuf) -> SiftStatus {
-    if unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) } {
-        SiftStatus::Ok
-    } else {
-        set_err(
-            err,
-            SiftStatus::ErrUnsupported,
-            "pg_sift was built without lz4 support",
-        )
-    }
+pub fn require_lz4() -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        if unsafe { sift_host_colz_available(SIFT_CC_ALG_LZ4) } {
+            SiftStatus::Ok
+        } else {
+            set_err(
+                err,
+                SiftStatus::ErrUnsupported,
+                "pg_sift was built without lz4 support",
+            )
+        }
+    })
 }
 pub fn lz4_try_compress(src: &[u8]) -> Option<Vec<u8>> {
     unsafe {

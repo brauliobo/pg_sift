@@ -110,8 +110,8 @@ pub struct SiftPreaggRouteInput {
     pub uncovered_preds: i32,
 }
 /// C-ABI mirror of `SiftPreaggPart` in `src/col/f2/preagg/v2_read.h`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
+#[repr(C)]
 pub struct SiftPreaggPartView {
     pub part: *const c_void,
     pub hdr: SiftPreaggSecHdr,
@@ -348,29 +348,16 @@ pub(crate) unsafe fn sift_preagg_cube_state_caps(
     };
     sift_f2_preagg::spec::cube_state_caps(&rcd, pag_flags, ncond_streams)
 }
-pub(crate) struct SiftPreaggFamilyMetaSerializeArgs<'a0> {
-    pub(crate) pag_sec: *const c_void,
-    pub(crate) pag_len: u64,
-    pub(crate) grain: u8,
-    pub(crate) dict_domains: u16,
-    pub(crate) predicate_hash: u64,
-    pub(crate) ncond_preds: u16,
-    pub(crate) cube_elems: *const u64,
-    pub(crate) member_rows: u64,
-    pub(crate) len_out: &'a0 mut u64,
-}
 pub(crate) unsafe fn sift_preagg_family_meta_serialize(
-    SiftPreaggFamilyMetaSerializeArgs {
-        pag_sec,
-        pag_len,
-        grain,
-        dict_domains,
-        predicate_hash,
-        ncond_preds,
-        cube_elems,
-        member_rows,
-        len_out,
-    }: SiftPreaggFamilyMetaSerializeArgs<'_>,
+    pag_sec: *const c_void,
+    pag_len: u64,
+    grain: u8,
+    dict_domains: u16,
+    predicate_hash: u64,
+    ncond_preds: u16,
+    cube_elems: *const u64,
+    member_rows: u64,
+    len_out: &mut u64,
 ) -> *mut c_void {
     unsafe {
         let Some((raw, layout, hdr)) = parse_pag_sec_hdr(pag_sec, pag_len, len_out) else {

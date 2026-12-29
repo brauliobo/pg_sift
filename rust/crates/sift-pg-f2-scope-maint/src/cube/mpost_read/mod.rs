@@ -1,20 +1,19 @@
 use crate::f2::cube::abi::{
     SIFT_MPOST_BLOCK, SIFT_MPOST_HDR_RDEP, SIFT_MPOST_MAGIC, SIFT_MPOST_PART_BITMAP,
     SIFT_MPOST_PART_COARSE, SIFT_MPOST_V2_MAGIC, SIFT_MPOST_V2_VER, SIFT_MPOST_VER,
-    SiftF2aMergeJobMpostInfoArgs, SiftMemberPostBlockC, SiftMemberPostHdrC, SiftMemberPostPartC,
-    SiftMpostAccC, SiftMpostLayoutC, SiftMpostWriterC, SiftScopeMetaC, SiftScopePartMapEntryC,
-    SiftScopePoolBudgetC, SiftScopeSectionC, sift_f2a_bytes_read, sift_f2a_merge_job_mpost_info,
+    SiftMemberPostBlockC, SiftMemberPostHdrC, SiftMemberPostPartC, SiftMpostAccC, SiftMpostLayoutC,
+    SiftMpostWriterC, SiftScopeMetaC, SiftScopePartMapEntryC, SiftScopePoolBudgetC,
+    SiftScopeSectionC, sift_f2a_bytes_read, sift_f2a_merge_job_mpost_info,
     sift_f2a_mpost_call_hit_cb, sift_f2a_mpost_map_gidx, sift_f2a_mpost_rdep_lookup,
     sift_f2a_mpost_rdep_validate, sift_f2a_mpost_stat_add, sift_f2a_phase_visit_mpost_read,
     sift_f2a_refresh_job_mpost_info, sift_f2a_scpool_close, sift_f2a_scpool_init,
     sift_f2a_scpool_meta, sift_f2a_v3_copy_parts,
 };
 use crate::f2::cube::mpost::{
-    SiftRsF2aMpostFinishSourceArgs, collect_pids_vec, mw_push_block_inner, sift_mpost_build_layout,
-    sift_mpost_local_to_global, sift_mpost_note_coarse, sift_rs_f2a_mpost_close,
-    sift_rs_f2a_mpost_finish, sift_rs_f2a_mpost_finish_source, sift_rs_f2a_mpost_init,
-    sift_rs_f2a_mpost_mw_close, sift_rs_f2a_mpost_mw_init, sift_rs_f2a_mpost_mw_serialize,
-    sift_rs_f2a_mpost_note,
+    collect_pids_vec, mw_push_block_inner, sift_mpost_build_layout, sift_mpost_local_to_global,
+    sift_mpost_note_coarse, sift_rs_f2a_mpost_close, sift_rs_f2a_mpost_finish,
+    sift_rs_f2a_mpost_finish_source, sift_rs_f2a_mpost_init, sift_rs_f2a_mpost_mw_close,
+    sift_rs_f2a_mpost_mw_init, sift_rs_f2a_mpost_mw_serialize, sift_rs_f2a_mpost_note,
 };
 use crate::f2::cube::pfree;
 use crate::f2::cube::wire::WireCurC;
@@ -26,7 +25,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod lookup;
 pub(crate) mod merge;
 use crate::f2::cube::common::SIFT_SCOPE_POOL_INLINE;
-pub(crate) use lookup::{SiftRsF2aMpostLookupPartsArgs, sift_rs_f2a_mpost_lookup_parts};
+pub(crate) use lookup::sift_rs_f2a_mpost_lookup_parts;
 pub use merge::{sift_rs_f2a_mpost_merge_sources, sift_rs_f2a_mpost_refresh_merge};
 const SIFT_RDEP_DIR_HDR_SIZE: u64 = 32;
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -46,7 +45,10 @@ unsafe fn mpost_read_hdr(
         return Ok(false);
     }
     crate::check_status(unsafe {
-        sift_f2a_bytes_read(ptr::from_ref(s), 0, hsz, ptr::from_mut(h).cast(), err)
+        crate::status_of(
+            err,
+            sift_f2a_bytes_read(ptr::from_ref(s), 0, hsz, ptr::from_mut(h).cast()),
+        )
     })?;
     let valid_ver = (h.magic == SIFT_MPOST_MAGIC && h.version == SIFT_MPOST_VER)
         || (h.magic == SIFT_MPOST_V2_MAGIC && h.version == SIFT_MPOST_V2_VER);
@@ -327,9 +329,8 @@ unsafe fn mpost_validate_part(
 pub unsafe fn sift_rs_f2a_mpost_check(
     s: *const SiftScopeSectionC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let sr = {
             sift_f2a_phase_visit_mpost_read(1);
             *ok_out = false;
@@ -394,7 +395,7 @@ pub unsafe fn sift_rs_f2a_mpost_check(
         }
         *ok_out = true;
         SiftStatus::Ok
-    }
+    })
 }
 unsafe fn mpost_lookup_in_part(
     s: &SiftScopeSectionC,

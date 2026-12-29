@@ -2,7 +2,6 @@ use crate::scope::store::CRelFileLocator;
 use core::ffi::{CStr, c_char, c_void};
 use core::fmt::Write as _;
 use core::ptr;
-use sift_pg_base::host_result;
 use std::cell::RefCell;
 /* ---- unnamed.c ---- */
 const UNNAMED_MAX: usize = 8;
@@ -109,7 +108,7 @@ pub(crate) unsafe fn sift_rs_f2b_unnamed_written(
             None
         });
         if let Some(count) = overflow {
-            return sift_pg_base::host_result!(sift_f2b_hook_unnamed_invariant(count));
+            return sift_f2b_hook_unnamed_invariant(count);
         }
         Ok(())
     }
@@ -125,8 +124,8 @@ pub unsafe fn sift_f2s_unnamed_named(rel: *mut sift_abi::HostRel) {
     });
 }
 /* ---- xstats.c ---- */
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
+#[repr(C)]
 pub struct CSiftXsCache {
     pub hit: u64,
     pub miss: u64,
@@ -255,21 +254,21 @@ fn emit_u64(
     name: &CStr,
     val: u64,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_f2b_hook_xs_prop_u64(es.cast(), name.as_ptr(), val)) }
+    unsafe { sift_f2b_hook_xs_prop_u64(es.cast(), name.as_ptr(), val) }
 }
 fn emit_text(
     es: *mut sift_abi::PgExplainState,
     name: &CStr,
     val: *const c_char,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_f2b_hook_xs_prop_text(es.cast(), name.as_ptr(), val)) }
+    unsafe { sift_f2b_hook_xs_prop_text(es.cast(), name.as_ptr(), val) }
 }
 fn emit_group(
     es: *mut sift_abi::PgExplainState,
     name: &CStr,
     open: bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_f2b_hook_xs_group(es.cast(), name.as_ptr(), open)) }
+    unsafe { sift_f2b_hook_xs_group(es.cast(), name.as_ptr(), open) }
 }
 fn emit_cache_structured(
     es: *mut sift_abi::PgExplainState,

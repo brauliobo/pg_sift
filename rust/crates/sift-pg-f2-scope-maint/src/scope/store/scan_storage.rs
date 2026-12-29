@@ -4,7 +4,7 @@ use crate::f2::consts::{SIFT_SCOPE_READY, SIFT_SCOPE_SERIALIZABLE, SIFT_SCOPE_SN
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 pub use sift_pg_f2_storage::host::CSiftScopeStorage;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -33,7 +33,7 @@ sift_pg_base::pg_backend_local! {
     });
 }
 use super::storage_rt::{
-    SiftF2bHookReadinessEnvArgs, sift_f2b_hook_base_readiness, sift_f2b_hook_commit_scopes_cas_run,
+    sift_f2b_hook_base_readiness, sift_f2b_hook_commit_scopes_cas_run,
     sift_f2b_hook_commit_scopes_run, sift_f2b_hook_cursor_source,
     sift_f2b_hook_read_manifest_scopes, sift_f2b_hook_readiness_env,
     sift_f2b_hook_readiness_eval_uncached, sift_f2b_hook_release_made_quiet,
@@ -61,19 +61,17 @@ pub(crate) unsafe fn sift_rs_f2b_storage_open(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let sref = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            sift_f2b_hook_storage_ref_run(storage, ptr::null(), ord, output, eb)
+            crate::status_of(
+                eb,
+                sift_f2b_hook_storage_ref_run(storage, ptr::null(), ord, output),
+            )
         })?;
         if sref.is_null() {
             *ok_out = false;
             return Ok(());
         }
         let summaries = (*storage).summaries;
-        sift_pg_base::host_result!(sift_f2b_hook_storage_open_ref(
-            summaries.cast(),
-            sref,
-            meta,
-            flags
-        ))?;
+        sift_f2b_hook_storage_open_ref(summaries.cast(), sref, meta, flags)?;
         *ok_out = true;
         Ok(())
     }
@@ -84,14 +82,13 @@ pub(crate) unsafe fn sift_rs_f2b_storage_publish(
     sref: *mut CSiftManifestScopeRef,
     expected: *const CSiftManifestScopeRef,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let summaries = storage.summaries;
         crate::guard::run_ffi(err, || {
             sift_rs_f2b_commit_scopes_cas(summaries.cast(), sref, expected, 1, ok_out)
         })
-    }
+    })
 }
 pub(crate) use super::storage_rt::sift_f2b_hook_write_sections_run as sift_rs_f2b_write_sections;
 pub(crate) unsafe fn sift_rs_f2b_expect_refs(
@@ -102,7 +99,10 @@ pub(crate) unsafe fn sift_rs_f2b_expect_refs(
     unsafe {
         let mut old = ptr::null_mut();
         let n = sift_pg_base::guard::host_out(0i32, |output, eb| {
-            sift_f2b_hook_read_manifest_scopes(rel, &mut old, output, eb)
+            crate::status_of(
+                eb,
+                sift_f2b_hook_read_manifest_scopes(rel, &mut old, output),
+            )
         })?;
         let alloc_n = nscope.max(1) as usize;
         let cur = host_palloc(alloc_n * size_of::<CSiftManifestScopeRef>(), true)?
@@ -131,15 +131,7 @@ pub(crate) unsafe fn sift_rs_f2b_commit_scopes(
         *released_out = false;
         return Ok(());
     }
-    unsafe {
-        sift_pg_base::host_result!(sift_f2b_hook_commit_scopes_run(
-            rel,
-            refs,
-            nrefs,
-            committed,
-            released_out
-        ))
-    }
+    unsafe { sift_f2b_hook_commit_scopes_run(rel, refs, nrefs, committed, released_out) }
 }
 pub unsafe fn sift_f2s_release_made_quiet(
     rel: *mut HostRel,
@@ -163,13 +155,7 @@ pub(crate) unsafe fn sift_rs_f2b_commit_scopes_cas(
             *applied_out = true;
             return Ok(());
         }
-        sift_pg_base::host_result!(sift_f2b_hook_commit_scopes_cas_run(
-            rel,
-            refs,
-            expect,
-            nrefs,
-            applied_out
-        ))
+        sift_f2b_hook_commit_scopes_cas_run(rel, refs, expect, nrefs, applied_out)
     }
 }
 fn readiness_memo_eval(
@@ -181,20 +167,20 @@ fn readiness_memo_eval(
     let (mut epoch, mut inval) = (0u64, 0u64);
     let (mut base_oid, mut sum_oid, mut cid, mut snap_cid) = (0u32, 0u32, 0u32, 0u32);
     unsafe {
-        sift_f2b_hook_readiness_env(SiftF2bHookReadinessEnvArgs {
+        sift_f2b_hook_readiness_env(
             base,
-            sum: summary.cast(),
-            snap: snap.cast(),
-            ser: &mut is_ser,
-            mvcc: &mut is_mvcc,
-            hm: &mut has_memo,
-            ep: &mut epoch,
-            bo: &mut base_oid,
-            so: &mut sum_oid,
-            inv: &mut inval,
-            cid: &mut cid,
-            scid: &mut snap_cid,
-        });
+            summary.cast(),
+            snap.cast(),
+            &mut is_ser,
+            &mut is_mvcc,
+            &mut has_memo,
+            &mut epoch,
+            &mut base_oid,
+            &mut sum_oid,
+            &mut inval,
+            &mut cid,
+            &mut snap_cid,
+        );
     }
     let key = ReadinessKey {
         base_oid,
@@ -221,7 +207,10 @@ fn readiness_memo_eval(
         }
     }
     let status = sift_pg_base::guard::host_out(SIFT_SCOPE_READY, |output, eb| unsafe {
-        sift_f2b_hook_readiness_eval_uncached(base, summary.cast(), snap.cast(), output, eb)
+        crate::status_of(
+            eb,
+            sift_f2b_hook_readiness_eval_uncached(base, summary.cast(), snap.cast(), output),
+        )
     })?;
     if has_memo {
         READINESS_MEMO.with(|cell| {
@@ -252,20 +241,20 @@ pub(crate) unsafe fn sift_rs_f2b_readiness_memo(
     let (mut epoch, mut inval) = (0u64, 0u64);
     let (mut bo, mut so, mut cid, mut scid) = (0u32, 0u32, 0u32, 0u32);
     unsafe {
-        sift_f2b_hook_readiness_env(SiftF2bHookReadinessEnvArgs {
-            base: rel,
-            sum: ptr::null_mut(),
-            snap: snap.cast(),
-            ser: &mut is_ser,
-            mvcc: &mut is_mvcc,
-            hm: &mut has_memo,
-            ep: &mut epoch,
-            bo: &mut bo,
-            so: &mut so,
-            inv: &mut inval,
-            cid: &mut cid,
-            scid: &mut scid,
-        });
+        sift_f2b_hook_readiness_env(
+            rel,
+            ptr::null_mut(),
+            snap.cast(),
+            &mut is_ser,
+            &mut is_mvcc,
+            &mut has_memo,
+            &mut epoch,
+            &mut bo,
+            &mut so,
+            &mut inval,
+            &mut cid,
+            &mut scid,
+        );
     }
     let status = if is_ser {
         SIFT_SCOPE_SERIALIZABLE

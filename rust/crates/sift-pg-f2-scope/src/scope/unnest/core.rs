@@ -268,34 +268,18 @@ fn eval_conj_chunk_ffi(
         }
     }
 }
-#[derive(Debug)]
-pub struct SiftRsXtestEvalItemArgs {
-    pub ptr: *mut XTestEngine,
-    pub k: i32,
-    pub ev: *const CSiftVec,
-    pub nev: i32,
-    pub offsets_in: *const u32,
-    pub n_parents: u32,
-    pub held: *const u64,
-    pub doc_valid: *const u64,
-    pub yes_out: *mut u64,
-    pub known_out: *mut u64,
-    pub elems_tested_out: *mut u64,
-}
 pub unsafe fn sift_rs_xtest_eval_item(
-    SiftRsXtestEvalItemArgs {
-        ptr,
-        k,
-        ev,
-        nev,
-        offsets_in,
-        n_parents,
-        held,
-        doc_valid,
-        yes_out,
-        known_out,
-        elems_tested_out,
-    }: SiftRsXtestEvalItemArgs,
+    ptr: *mut XTestEngine,
+    k: i32,
+    ev: *const CSiftVec,
+    nev: i32,
+    offsets_in: *const u32,
+    n_parents: u32,
+    held: *const u64,
+    doc_valid: *const u64,
+    yes_out: *mut u64,
+    known_out: *mut u64,
+    elems_tested_out: *mut u64,
 ) -> bool {
     unsafe {
         if ptr.is_null()

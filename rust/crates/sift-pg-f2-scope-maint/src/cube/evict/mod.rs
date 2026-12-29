@@ -18,15 +18,14 @@ use crate::f2::cube::build_l1::sift_rs_f2a_sbld_flush_l1;
 use crate::f2::cube::build_run::{sift_rs_f2a_sbld_cut_if_full, sift_rs_f2a_sbld_runs_allowed};
 use crate::f2::cube::build_time::sift_rs_f2a_sbld_time_cut;
 use crate::f2::cube::cube::{
-    SiftRsF2aSmonthAddRowsArgs, scube_add_row_inner, scube_init_group_inner, scube_init_inner,
-    sift_rs_f2a_scube_add_rows, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_add_rows,
-    sift_rs_f2a_smonth_get, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
-    sift_scope_month_of, sift_scube_bytes, sift_scube_free, sift_smonth_bytes, sift_smonth_free,
-    sift_smonth_init, sift_smonth_sort,
+    scube_add_row_inner, scube_init_group_inner, scube_init_inner, sift_rs_f2a_scube_add_rows,
+    sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_add_rows, sift_rs_f2a_smonth_get,
+    sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube, sift_scope_month_of, sift_scube_bytes,
+    sift_scube_free, sift_smonth_bytes, sift_smonth_free, sift_smonth_init, sift_smonth_sort,
 };
 use crate::f2::cube::cubewire::{sift_rs_f2a_scube_read_bytes, sift_rs_f2a_scube_write};
 use crate::f2::cube::dayblock::{
-    SiftRsF2aSdayAddRowsArgs, sift_day_time_ok, sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold,
+    sift_day_time_ok, sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_fold,
     sift_rs_f2a_scube_merge_leaves, sift_rs_f2a_sday_add_rows, sift_rs_f2a_sday_merge,
     sift_scope_day_start, sift_scope_month_start, sift_sday_bytes, sift_sday_free, sift_sday_init,
 };
@@ -46,8 +45,8 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 pub(crate) mod fold;
 pub(crate) mod unspill;
 pub use fold::{
-    SiftRsF2aSbldFoldMembersArgs, sift_rs_f2a_sbld_cut_excl_rows, sift_rs_f2a_sbld_fold_gran_cube,
-    sift_rs_f2a_sbld_fold_members, sift_rs_f2a_sbld_free_member_folds,
+    sift_rs_f2a_sbld_cut_excl_rows, sift_rs_f2a_sbld_fold_gran_cube, sift_rs_f2a_sbld_fold_members,
+    sift_rs_f2a_sbld_free_member_folds,
 };
 pub use unspill::{
     sift_rs_f2a_sbld_drop_l2_run, sift_rs_f2a_sbld_enforce_budget, sift_rs_f2a_sbld_ensure_excl,
@@ -185,18 +184,9 @@ pub(crate) unsafe fn sbld_node_at(
     nodes: *const SiftScopeSectionC,
     idx: u32,
     out: &mut NodeRecC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let sz = size_of::<NodeRecC>() as u64;
-    unsafe {
-        sift_f2a_bytes_read(
-            nodes,
-            u64::from(idx) * sz,
-            sz,
-            ptr::from_mut(out).cast(),
-            err,
-        )
-    }
+    unsafe { sift_f2a_bytes_read(nodes, u64::from(idx) * sz, sz, ptr::from_mut(out).cast()) }
 }
 #[inline]
 pub(crate) fn put_varint(buf: &mut [u8], pos: &mut usize, mut v: u64) {
@@ -293,9 +283,8 @@ unsafe fn excl_acc_bytes(e: *const KeyExclAccC) -> usize {
 pub unsafe fn sift_rs_f2a_sbld_account(
     b: &mut crate::cube::abi::RustScopeBuild,
     k: *mut KeyAccC,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|_err| unsafe {
         let (v, kr) = (bld_view(b), &mut *k);
         let (base, open, l2m) = {
             let base = size_of::<KeyAccC>() + ring_bytes(&v, kr) + sift_scube_bytes(&kr.l2_all)
@@ -342,7 +331,7 @@ pub unsafe fn sift_rs_f2a_sbld_account(
             sift_mheap_remove(v.l2m_heap, kr.idx);
         }
         SiftStatus::Ok
-    }
+    })
 }
 /* ---- Spill & Unspill ---- */
 #[derive(Copy, Clone, Default)]
@@ -365,8 +354,7 @@ unsafe fn spill_head_write(
     pool: *mut crate::f2::cube::abi::SiftScopePoolC,
     h: &SpillHead,
     len_out: &mut usize,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut buf = [0u8; 1 + SPILL_HEAD_BYTES];
     let mut pos = 1usize;
     put_varint(
@@ -381,54 +369,60 @@ unsafe fn spill_head_write(
     put_varint(&mut buf, &mut pos, u64::from(h.comp_bytes));
     buf[0] = (pos - 1) as u8;
     *len_out = pos;
-    unsafe { sift_rs_f2a_scpool_append(pool, buf.as_ptr().cast(), pos as u64, err) }
+    unsafe { sift_rs_f2a_scpool_append(pool, buf.as_ptr().cast(), pos as u64) }
 }
 unsafe fn spill_head_read(
     pool: *mut crate::f2::cube::abi::SiftScopePoolC,
     pos: u64,
     h: &mut SpillHead,
     next_pos: &mut u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut len = 0u8;
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scpool_read(pool, pos, 1, ptr::from_mut(&mut len).cast(), err)
-    });
-    if usize::from(len) > SPILL_HEAD_BYTES {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope summary: invalid spill header length",
-        );
-    }
-    let mut buf = [0u8; SPILL_HEAD_BYTES];
-    crate::try_status!(unsafe {
-        sift_rs_f2a_scpool_read(pool, pos + 1, u64::from(len), buf.as_mut_ptr().cast(), err)
-    });
-    let mut c = WireSlice::new(&buf[..usize::from(len)]);
-    h.prev_file = (c.get_var() as i64 - 1) as i32;
-    h.prev_off = c.get_var() as i64;
-    h.nmonths = c.get_var() as u32;
-    h.nexcl_months = c.get_var() as u32;
-    h.raw_bytes = c.get_var() as u32;
-    h.comp_bytes = c.get_var() as u32;
-    if c.bad || c.pos != c.data.len() {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope summary: damaged spill header",
-        );
-    }
-    *next_pos = pos + 1 + u64::from(len);
-    SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut len = 0u8;
+        crate::try_status!(unsafe {
+            crate::status_of(
+                err,
+                sift_rs_f2a_scpool_read(pool, pos, 1, ptr::from_mut(&mut len).cast()),
+            )
+        });
+        if usize::from(len) > SPILL_HEAD_BYTES {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope summary: invalid spill header length",
+            );
+        }
+        let mut buf = [0u8; SPILL_HEAD_BYTES];
+        crate::try_status!(unsafe {
+            crate::status_of(
+                err,
+                sift_rs_f2a_scpool_read(pool, pos + 1, u64::from(len), buf.as_mut_ptr().cast()),
+            )
+        });
+        let mut c = WireSlice::new(&buf[..usize::from(len)]);
+        h.prev_file = (c.get_var() as i64 - 1) as i32;
+        h.prev_off = c.get_var() as i64;
+        h.nmonths = c.get_var() as u32;
+        h.nexcl_months = c.get_var() as u32;
+        h.raw_bytes = c.get_var() as u32;
+        h.comp_bytes = c.get_var() as u32;
+        if c.bad || c.pos != c.data.len() {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope summary: damaged spill header",
+            );
+        }
+        *next_pos = pos + 1 + u64::from(len);
+        SiftStatus::Ok
+    })
 }
 unsafe fn unspill_months(
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     k: *mut KeyAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (spills_open, kr) = (*v.spills_open, &mut *k);
         if !spills_open || kr.spill_file < 0 {
             return set_err(
@@ -439,12 +433,9 @@ unsafe fn unspill_months(
         }
         let mut h = SpillHead::default();
         let mut pos = 0u64;
-        crate::try_status!(spill_head_read(
-            v.spills,
-            kr.spill_off as u64,
-            &mut h,
-            &mut pos,
-            err
+        crate::try_status!(crate::status_of(
+            err,
+            spill_head_read(v.spills, kr.spill_off as u64, &mut h, &mut pos)
         ));
         if h.nexcl_months > 0 && kr.excl.is_null() {
             return set_err(
@@ -457,21 +448,15 @@ unsafe fn unspill_months(
         let mut dir = vec![0u32; ntotal * 2];
         let mut cubes = vec![0u8; h.raw_bytes as usize];
         let dir_bytes = (ntotal * 2 * 4) as u64;
-        crate::try_status!(sift_rs_f2a_scpool_read(
-            v.spills,
-            pos,
-            dir_bytes,
-            dir.as_mut_ptr().cast(),
+        crate::try_status!(crate::status_of(
             err,
+            sift_rs_f2a_scpool_read(v.spills, pos, dir_bytes, dir.as_mut_ptr().cast())
         ));
         pos += dir_bytes;
         let read_spill = |dst: &mut [u8]| -> SiftStatus {
-            sift_rs_f2a_scpool_read(
-                v.spills,
-                pos,
-                dst.len() as u64,
-                dst.as_mut_ptr().cast(),
+            crate::status_of(
                 err,
+                sift_rs_f2a_scpool_read(v.spills, pos, dst.len() as u64, dst.as_mut_ptr().cast()),
             )
         };
         if h.comp_bytes > 0 {
@@ -503,26 +488,30 @@ unsafe fn unspill_months(
                 let clen = dir[2 * i + 1];
                 let mut cube = SiftScopeCubeAccC::default();
                 let mut ok = false;
-                crate::try_status!(sift_rs_f2a_scube_read_bytes(
-                    cubes.as_ptr().add(off).cast::<c_char>(),
-                    clen,
-                    &raw mut cube,
-                    true,
-                    true,
-                    &mut ok,
+                crate::try_status!(crate::status_of(
                     err,
+                    sift_rs_f2a_scube_read_bytes(
+                        cubes.as_ptr().add(off).cast::<c_char>(),
+                        clen,
+                        &raw mut cube,
+                        true,
+                        true,
+                        &mut ok
+                    )
                 ));
                 if !ok {
                     return set_err(err, SiftStatus::ErrInvariant, msg);
                 }
                 let st = {
-                    let st = sift_rs_f2a_smonth_merge_cube(
-                        dst,
-                        sp.shape,
-                        dir[2 * i] as i32,
-                        &raw const cube,
-                        ptr::null(),
+                    let st = crate::status_of(
                         err,
+                        sift_rs_f2a_smonth_merge_cube(
+                            dst,
+                            sp.shape,
+                            dir[2 * i] as i32,
+                            &raw const cube,
+                            ptr::null(),
+                        ),
                     );
                     sift_scube_free(&raw mut cube);
                     st
@@ -548,7 +537,7 @@ unsafe fn unspill_months(
         kr.spill_file = h.prev_file;
         kr.spill_off = h.prev_off;
         SiftStatus::Ok
-    }
+    })
 }
 unsafe fn read_spill_subblock(
     sec: *const SiftScopeSectionC,
@@ -581,9 +570,8 @@ unsafe fn read_spill_node_days(
     nd: &NodeRecC,
     days: *mut SiftScopeDayTableC,
     excl_days: *mut SiftScopeDayTableC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let d = &nd.d;
         crate::try_status!(read_spill_subblock(
             sec,
@@ -591,7 +579,7 @@ unsafe fn read_spill_node_days(
             d.day_len,
             "scope build: damaged spilled L1 day block",
             err,
-            |bytes, ok| sift_rs_f2a_l1_days_read(bytes, d.day_len, days, ok, err),
+            |bytes, ok| crate::status_of(err, sift_rs_f2a_l1_days_read(bytes, d.day_len, days, ok)),
         ));
         read_spill_subblock(
             sec,
@@ -600,16 +588,18 @@ unsafe fn read_spill_node_days(
             "scope build: damaged spilled L1 excl block",
             err,
             |bytes, ok| {
-                sift_rs_f2a_l1_excl_fold(
-                    bytes,
-                    d.excl_len,
-                    ptr::null_mut(),
-                    ptr::null_mut(),
-                    excl_days,
-                    ok,
+                crate::status_of(
                     err,
+                    sift_rs_f2a_l1_excl_fold(
+                        bytes,
+                        d.excl_len,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        excl_days,
+                        ok,
+                    ),
                 )
             },
         )
-    }
+    })
 }

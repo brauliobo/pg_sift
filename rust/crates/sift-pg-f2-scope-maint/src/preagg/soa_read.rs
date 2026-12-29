@@ -101,39 +101,18 @@ unsafe fn parse_wire_slice<'a>(wire: *const c_void, wlen: u64) -> Option<&'a [u8
     let len = usize::try_from(wlen).ok()?;
     Some(unsafe { slice::from_raw_parts(wire.cast::<u8>(), len) })
 }
-struct FinishEmptyOrBudgetArgs<'a0> {
+unsafe fn finish_empty_or_budget(
     budget_exceeded: bool,
     pruned_all: bool,
     ncells: usize,
     raw_ptr: *mut u8,
     spec: *const SiftPreaggReadSpec,
     cells_out: *mut *mut c_void,
-    ncells_out: &'a0 mut u32,
+    ncells_out: &mut u32,
     pruned_all_out: *mut bool,
-    #[cfg(feature = "testing")]
-    blocks_decoded: u32,
-    #[cfg(feature = "testing")]
-    blocks_pruned: u32,
-    #[cfg(feature = "testing")]
-    stream_bytes_decoded: u64,
-}
-unsafe fn finish_empty_or_budget(
-    FinishEmptyOrBudgetArgs {
-        budget_exceeded,
-        pruned_all,
-        ncells,
-        raw_ptr,
-        spec,
-        cells_out,
-        ncells_out,
-        pruned_all_out,
-        #[cfg(feature = "testing")]
-        blocks_decoded,
-        #[cfg(feature = "testing")]
-        blocks_pruned,
-        #[cfg(feature = "testing")]
-        stream_bytes_decoded,
-    }: FinishEmptyOrBudgetArgs<'_>,
+    #[cfg(feature = "testing")] blocks_decoded: u32,
+    #[cfg(feature = "testing")] blocks_pruned: u32,
+    #[cfg(feature = "testing")] stream_bytes_decoded: u64,
 ) -> bool {
     unsafe {
         if budget_exceeded {
@@ -282,22 +261,22 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
                 }
                 return false;
             };
-            if finish_empty_or_budget(FinishEmptyOrBudgetArgs {
-                budget_exceeded: res.budget_exceeded,
-                pruned_all: res.pruned_all,
-                ncells: res.ncells,
+            if finish_empty_or_budget(
+                res.budget_exceeded,
+                res.pruned_all,
+                res.ncells,
                 raw_ptr,
                 spec,
                 cells_out,
-                ncells_out: &mut *(ncells_out),
+                &mut *(ncells_out),
                 pruned_all_out,
                 #[cfg(feature = "testing")]
-                blocks_decoded: res.stats.blocks_decoded,
+                res.stats.blocks_decoded,
                 #[cfg(feature = "testing")]
-                blocks_pruned: res.stats.blocks_pruned,
+                res.stats.blocks_pruned,
                 #[cfg(feature = "testing")]
-                stream_bytes_decoded: res.stats.stream_bytes_decoded,
-            }) {
+                res.stats.stream_bytes_decoded,
+            ) {
                 return true;
             }
             if !cells_out.is_null() {
@@ -317,22 +296,22 @@ pub unsafe extern "C" fn sift_preagg_soa_gran_unpack_projected(
             else {
                 return false;
             };
-            if finish_empty_or_budget(FinishEmptyOrBudgetArgs {
-                budget_exceeded: res.budget_exceeded,
-                pruned_all: res.pruned_all,
-                ncells: res.ncells,
-                raw_ptr: ptr::null_mut(),
+            if finish_empty_or_budget(
+                res.budget_exceeded,
+                res.pruned_all,
+                res.ncells,
+                ptr::null_mut(),
                 spec,
                 cells_out,
-                ncells_out: &mut *(ncells_out),
+                &mut *(ncells_out),
                 pruned_all_out,
                 #[cfg(feature = "testing")]
-                blocks_decoded: res.stats.blocks_decoded,
+                res.stats.blocks_decoded,
                 #[cfg(feature = "testing")]
-                blocks_pruned: res.stats.blocks_pruned,
+                res.stats.blocks_pruned,
                 #[cfg(feature = "testing")]
-                stream_bytes_decoded: res.stats.stream_bytes_decoded,
-            }) {
+                res.stats.stream_bytes_decoded,
+            ) {
                 return true;
             }
             let out_g = &mut *soa_out;

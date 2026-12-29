@@ -44,10 +44,12 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
         let mut summary = ptr::null_mut();
         {
             pg_rs_call(base.cast(), |eb| {
-                crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
-                    soid,
-                    &mut summary,
+                crate::status_of(
                     eb,
+                    crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
+                        soid,
+                        &mut summary,
+                    ),
                 )
             })
         };
@@ -67,7 +69,10 @@ pub(super) unsafe fn test_scope_totals(fcinfo: *mut HostCallInfo) -> usize {
         };
         {
             pg_rs_call(base.cast(), |eb| {
-                crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(base.cast(), eb)
+                crate::status_of(
+                    eb,
+                    crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(base.cast()),
+                )
             })
         };
         let stg = CScopeStorageFull {
@@ -131,24 +136,34 @@ pub(super) unsafe fn test_stale_chunk_move(fcinfo: *mut HostCallInfo) -> usize {
         let mut index = ptr::null_mut();
         {
             pg_rs_call(ptr::null_mut(), |eb| {
-                crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
-                    oid, &mut index, eb,
+                crate::status_of(
+                    eb,
+                    crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
+                        oid, &mut index,
+                    ),
                 )
             })
         };
         let mut plan = ptr::null();
         {
             pg_rs_call(index, |eb| {
-                crate::scope::store::pg::part_manifest::sift_pg_plan_cache_get(index, &mut plan, eb)
+                crate::status_of(
+                    eb,
+                    crate::scope::store::pg::part_manifest::sift_pg_plan_cache_get(
+                        index, &mut plan,
+                    ),
+                )
             })
         };
         let sref = crate::scope::store::pack_open::sift_f2_scope_ref(plan, 0);
         if sref.is_null() {
             {
                 pg_rs_call(index, |eb| {
-                    crate::scope::store::pg::phase_stats::sift_pg_invariant_fail(
-                        c"the stale chunk move test needs a published scope".as_ptr(),
+                    crate::status_of(
                         eb,
+                        crate::scope::store::pg::phase_stats::sift_pg_invariant_fail(
+                            c"the stale chunk move test needs a published scope".as_ptr(),
+                        ),
                     )
                 });
             }
@@ -211,15 +226,20 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
         let foid = rel_must_exist(arg_oid(fcinfo, 2));
         {
             pg_rs_call(base.cast(), |eb| {
-                crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
-                    doid, &mut dest, eb,
+                crate::status_of(
+                    eb,
+                    crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
+                        doid, &mut dest,
+                    ),
                 )
             });
             pg_rs_call(base.cast(), |eb| {
-                crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
-                    foid,
-                    &mut filter,
+                crate::status_of(
                     eb,
+                    crate::scope::store::pg::part_manifest::sift_pg_w6b_index_open_share(
+                        foid,
+                        &mut filter,
+                    ),
                 )
             });
         }
@@ -258,24 +278,25 @@ pub(super) unsafe fn test_scope_storage(fcinfo: *mut HostCallInfo) -> usize {
         let mut err_msg = ptr::null();
         {
             pg_rs_call(base.cast(), |eb| {
-                sift_pg_stringinfo_init((&raw mut out).cast(), eb)
+                crate::status_of(eb, sift_pg_stringinfo_init((&raw mut out).cast()))
             });
             pg_rs_call(base.cast(), |eb| {
-                crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(base.cast(), eb)
+                crate::status_of(
+                    eb,
+                    crate::scope::store::pg::phase_stats::sift_pg_horizon_vac_begin(base.cast()),
+                )
             });
         }
-        let ok = {
-            sift_rs_f2b_test_storage(SiftRsF2bTestStorageArgs {
-                storage_ptr: &storage,
-                fact: fact.cast(),
-                options_ptr: &options,
-                pairs,
-                snap: active_snap(),
-                do_build: arg_bool(fcinfo, 7),
-                out: &mut out,
-                err_msg_out: &mut err_msg,
-            })
-        };
+        let ok = sift_rs_f2b_test_storage(
+            &storage,
+            fact.cast(),
+            &options,
+            pairs,
+            active_snap(),
+            arg_bool(fcinfo, 7),
+            &mut out,
+            &mut err_msg,
+        );
         {
             crate::f2::cube::api_io::sift_spm_free(pairs);
             let _ = crate::scope::store::pg::reads::sift_f2s_pg_horizon_vacuum_read_end(base);
@@ -447,7 +468,7 @@ pub(super) unsafe fn test_scope_info(fcinfo: *mut HostCallInfo) -> usize {
         let mut buf: StringInfoDataC = core::mem::zeroed();
         {
             pg_rs_call(rel.cast(), |eb| {
-                sift_pg_stringinfo_init((&raw mut buf).cast(), eb)
+                crate::status_of(eb, sift_pg_stringinfo_init((&raw mut buf).cast()))
             });
             sift_rs_f2b_test_info_fmt(sc, &mut buf);
             let t = text_with_length(buf.data.cast(), i64::from(buf.len));
@@ -486,6 +507,4 @@ pub(super) unsafe fn test_scope_map_keys(fcinfo: *mut HostCallInfo) -> usize {
     }
 }
 use crate::scope::store::rt::scope_root_at;
-use crate::scope::store::test_rt::{
-    SiftRsF2bTestStorageArgs, sift_rs_f2b_test_info_fmt, sift_rs_f2b_test_storage,
-};
+use crate::scope::store::test_rt::{sift_rs_f2b_test_info_fmt, sift_rs_f2b_test_storage};

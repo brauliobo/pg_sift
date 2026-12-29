@@ -5,18 +5,20 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
     keys: *mut i64,
     max: u32,
     n_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         sift_f2a_phase_visit_pck2(4);
         *n_out = 0;
         let (mut h, mut hok) = (SiftPairCkptV2HdrC::default(), false);
-        let st = sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut hok, err);
+        let st = crate::status_of(err, sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut hok));
         if !st.is_ok() || !hok || h.nblocks == 0 {
             return st;
         }
         let (mut bidx, mut blk, mut found) = (0u64, SiftPairBlockV2C::default(), false);
-        let st = sift_rs_f2a_pck2_find_block(s, &h, member, &mut bidx, &mut blk, &mut found, err);
+        let st = crate::status_of(
+            err,
+            sift_rs_f2a_pck2_find_block(s, &h, member, &mut bidx, &mut blk, &mut found),
+        );
         if !st.is_ok() || !found {
             return st;
         }
@@ -79,7 +81,7 @@ pub unsafe fn sift_rs_f2a_pck2_lookup(
         }
         pfree(owned);
         SiftStatus::Ok
-    }
+    })
 }
 /* ---- Streaming Iterators (Pck2Iter, SpmIter, RouteIter) ---- */
 struct Pck2IterState {
@@ -100,16 +102,21 @@ impl Pck2IterState {
     unsafe fn fetch_block(&mut self, idx: u64, err: &mut SiftErrBuf) -> SiftStatus {
         unsafe {
             sift_f2a_phase_visit_pck2(5);
-            crate::try_status!(pck2_read_block(self.s, &self.h, idx, &mut self.blk, err));
+            crate::try_status!(crate::status_of(
+                err,
+                pck2_read_block(self.s, &self.h, idx, &mut self.blk)
+            ));
             let dlen = self.blk.data_len as usize;
             self.buf.resize(dlen, 0);
             if dlen > 0 {
-                crate::try_status!(sift_f2a_bytes_read(
-                    self.s,
-                    self.h.data_off + self.blk.data_off,
-                    dlen as u64,
-                    (self.buf.as_mut_ptr().cast::<c_void>()).cast(),
+                crate::try_status!(crate::status_of(
                     err,
+                    sift_f2a_bytes_read(
+                        self.s,
+                        self.h.data_off + self.blk.data_off,
+                        dlen as u64,
+                        (self.buf.as_mut_ptr().cast::<c_void>()).cast()
+                    )
                 ));
             }
             self.cur_off = 0;
@@ -213,9 +220,8 @@ unsafe fn pck2_iter_open_opt(
     s: *const SiftScopeSectionC,
     start_member: Option<i64>,
     out: *mut *mut SiftPairIterC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let Some(h) = (match pck2_begin_open(s, 8, out, err) {
             Ok(v) => v,
             Err(st) => return st,
@@ -240,14 +246,16 @@ unsafe fn pck2_iter_open_opt(
             && st_box.h.nblocks > 0
         {
             let (mut bidx, mut found) = (0u64, false);
-            crate::try_status!(sift_rs_f2a_pck2_find_block(
-                s,
-                &st_box.h,
-                start_member,
-                &mut bidx,
-                ptr::null_mut(),
-                &mut found,
+            crate::try_status!(crate::status_of(
                 err,
+                sift_rs_f2a_pck2_find_block(
+                    s,
+                    &st_box.h,
+                    start_member,
+                    &mut bidx,
+                    ptr::null_mut(),
+                    &mut found
+                )
             ));
             if found {
                 st_box.blk_idx = bidx + 1;
@@ -280,27 +288,25 @@ unsafe fn pck2_iter_open_opt(
             }
         }
         let raw = Box::into_raw(st_box).cast::<c_void>();
-        let st = sift_f2a_pck2_make_iter(raw, out, err);
+        let st = crate::status_of(err, sift_f2a_pck2_make_iter(raw, out));
         if !st.is_ok() {
             drop(Box::from_raw(raw.cast::<Pck2IterState>()));
         }
         st
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_pck2_iter_open(
     s: *const SiftScopeSectionC,
     out: *mut *mut SiftPairIterC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pck2_iter_open_opt(s, None, out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { pck2_iter_open_opt(s, None, out) }
 }
 pub unsafe fn sift_rs_f2a_pck2_iter_open_from(
     s: *const SiftScopeSectionC,
     start_member: i64,
     out: *mut *mut SiftPairIterC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pck2_iter_open_opt(s, Some(start_member), out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { pck2_iter_open_opt(s, Some(start_member), out) }
 }
 struct SpmIterState {
     pm: *const SiftScopePairMapC,
@@ -327,21 +333,30 @@ pub unsafe extern "C" fn sift_rs_f2a_spm_iter_next(
             }
             let idx = it.m_idx;
             it.m_idx += 1;
-            crate::try_status!(spm_member_at_res(pmr, idx, &mut it.span, err));
+            crate::try_status!(crate::status_of(
+                err,
+                spm_member_at_res(pmr, idx, &mut it.span)
+            ));
             it.pos = it.span.first;
         }
         let p0 = it.pos;
         it.pos += 1;
         let mut ord0 = 0u32;
-        crate::try_status!(spm_ordinal_at_res(pmr, p0, &mut ord0, err));
+        crate::try_status!(crate::status_of(
+            err,
+            spm_ordinal_at_res(pmr, p0, &mut ord0)
+        ));
         let mut k = 0i64;
-        crate::try_status!(spm_key_of_res(pmr, ord0, &mut k, err));
+        crate::try_status!(crate::status_of(err, spm_key_of_res(pmr, ord0, &mut k)));
         let mut mult = 1u64;
         while it.pos < it.span.end {
             let mut ord = 0u32;
-            crate::try_status!(spm_ordinal_at_res(pmr, it.pos, &mut ord, err));
+            crate::try_status!(crate::status_of(
+                err,
+                spm_ordinal_at_res(pmr, it.pos, &mut ord)
+            ));
             let mut nk = 0i64;
-            crate::try_status!(spm_key_of_res(pmr, ord, &mut nk, err));
+            crate::try_status!(crate::status_of(err, spm_key_of_res(pmr, ord, &mut nk)));
             if nk != k {
                 break;
             }
@@ -366,9 +381,8 @@ pub unsafe fn sift_rs_f2a_spm_iter_close(arg: *mut c_void) {
 pub unsafe fn sift_rs_f2a_spm_iter_open(
     pm: *const SiftScopePairMapC,
     out: *mut *mut SiftPairIterC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         sift_f2a_phase_visit_pck2(11);
         let st_box = Box::new(SpmIterState {
             pm,
@@ -377,23 +391,25 @@ pub unsafe fn sift_rs_f2a_spm_iter_open(
             pos: 0,
         });
         let raw = Box::into_raw(st_box).cast::<c_void>();
-        let st = sift_f2a_pck2_make_spm_iter(raw, out, err);
+        let st = crate::status_of(err, sift_f2a_pck2_make_spm_iter(raw, out));
         if !st.is_ok() {
             drop(Box::from_raw(raw.cast::<SpmIterState>()));
         }
         st
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_spm_iter_open_from(
     pm: *const SiftScopePairMapC,
     start_member: i64,
     out: *mut *mut SiftPairIterC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         sift_f2a_phase_visit_pck2(11);
         let mut lb = 0u32;
-        crate::try_status!(spm_member_lower_bound_res(&*pm, start_member, &mut lb, err));
+        crate::try_status!(crate::status_of(
+            err,
+            spm_member_lower_bound_res(&*pm, start_member, &mut lb)
+        ));
         let st_box = Box::new(SpmIterState {
             pm,
             m_idx: lb,
@@ -401,12 +417,12 @@ pub unsafe fn sift_rs_f2a_spm_iter_open_from(
             pos: 0,
         });
         let raw = Box::into_raw(st_box).cast::<c_void>();
-        let st = sift_f2a_pck2_make_spm_iter(raw, out, err);
+        let st = crate::status_of(err, sift_f2a_pck2_make_spm_iter(raw, out));
         if !st.is_ok() {
             drop(Box::from_raw(raw.cast::<SpmIterState>()));
         }
         st
-    }
+    })
 }
 pub(super) struct RouteIterState {
     pub(super) v: SiftRouteViewC,

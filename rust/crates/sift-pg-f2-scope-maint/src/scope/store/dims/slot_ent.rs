@@ -7,10 +7,10 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::dims_slot_ent_exec::{
-    DecodeSelInput, DimColMeta, EntColumns, MarkProjectWantBaseArgs, check_single_day_time_zone,
-    dim_needs_zones, dim_reads_leaf, ent_owns_count_mem, invert_nulls_to_excluded,
-    mark_project_want_base, plan_decode_sel, scan_ring_entries, scan_stride_entries,
-    select_granule_cube_rows, validate_explicit_dim_list,
+    DecodeSelInput, DimColMeta, EntColumns, check_single_day_time_zone, dim_needs_zones,
+    dim_reads_leaf, ent_owns_count_mem, invert_nulls_to_excluded, mark_project_want_base,
+    plan_decode_sel, scan_ring_entries, scan_stride_entries, select_granule_cube_rows,
+    validate_explicit_dim_list,
 };
 use sift_f2_scope_store::over_exec::scale_time;
 use sift_host::SiftError;
@@ -83,29 +83,16 @@ pub(crate) fn sift_rs_f2b_dims_validate_explicit(
     let metas: Vec<DimColMeta> = raw_cols.iter().map(to_dim_meta).collect();
     validate_explicit_dim_list(&metas, leaves)
 }
-pub(crate) struct SiftRsF2bSingleDayTimeArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) zflags: u32,
-    pub(crate) nnull: u32,
-    pub(crate) zmin: i64,
-    pub(crate) zmax: i64,
-    pub(crate) time_unit: i64,
-    pub(crate) tmin_out: &'a0 mut i64,
-    pub(crate) tmax_out: &'a1 mut i64,
-    pub(crate) day_out: &'a2 mut i32,
-    pub(crate) month_out: &'a3 mut i32,
-}
 pub(crate) fn sift_rs_f2b_single_day_time(
-    SiftRsF2bSingleDayTimeArgs {
-        zflags,
-        nnull,
-        zmin,
-        zmax,
-        time_unit,
-        tmin_out,
-        tmax_out,
-        day_out,
-        month_out,
-    }: SiftRsF2bSingleDayTimeArgs<'_, '_, '_, '_>,
+    zflags: u32,
+    nnull: u32,
+    zmin: i64,
+    zmax: i64,
+    time_unit: i64,
+    tmin_out: &mut i64,
+    tmax_out: &mut i64,
+    day_out: &mut i32,
+    month_out: &mut i32,
 ) -> bool {
     let Some((tmin, tmax, day, month)) =
         check_single_day_time_zone(zflags, nnull, zmin, zmax, time_unit)
@@ -118,35 +105,19 @@ pub(crate) fn sift_rs_f2b_single_day_time(
     *month_out = month;
     true
 }
-pub(crate) struct SiftRsF2bProjectWantBaseArgs<'a0, 'a1> {
-    pub(crate) want: &'a0 mut [bool],
-    pub(crate) member_leaf: i32,
-    pub(crate) time_leaf: i32,
-    pub(crate) excl_phys: i32,
-    pub(crate) need_member: bool,
-    pub(crate) need_time: bool,
-    pub(crate) need_meas: bool,
-    pub(crate) meas_mask: SiftMeasMaskC,
-    pub(crate) base_meas_leaves: *const i32,
-    pub(crate) nbase_meas: u32,
-    pub(crate) ring_leaves: &'a1 [i32],
-    pub(crate) want_extra: u8,
-}
 pub(crate) unsafe fn sift_rs_f2b_project_want_base(
-    SiftRsF2bProjectWantBaseArgs {
-        want,
-        member_leaf,
-        time_leaf,
-        excl_phys,
-        need_member,
-        need_time,
-        need_meas,
-        meas_mask,
-        base_meas_leaves,
-        nbase_meas,
-        ring_leaves,
-        want_extra,
-    }: SiftRsF2bProjectWantBaseArgs<'_, '_>,
+    want: &mut [bool],
+    member_leaf: i32,
+    time_leaf: i32,
+    excl_phys: i32,
+    need_member: bool,
+    need_time: bool,
+    need_meas: bool,
+    meas_mask: SiftMeasMaskC,
+    base_meas_leaves: *const i32,
+    nbase_meas: u32,
+    ring_leaves: &[i32],
+    want_extra: u8,
 ) {
     let (w, bml, rl) = unsafe {
         (
@@ -155,19 +126,19 @@ pub(crate) unsafe fn sift_rs_f2b_project_want_base(
             ring_leaves,
         )
     };
-    mark_project_want_base(MarkProjectWantBaseArgs {
-        want: w,
+    mark_project_want_base(
+        w,
         member_leaf,
         time_leaf,
         excl_phys,
         need_member,
         need_time,
         need_meas,
-        meas_mask: meas_mask.to_wire(),
-        base_meas_leaves: bml,
-        ring_leaves: rl,
+        meas_mask.to_wire(),
+        bml,
+        rl,
         want_extra,
-    });
+    );
 }
 pub type EntOwnsFn = unsafe fn(
     arg: *mut c_void,
@@ -225,43 +196,23 @@ unsafe fn ent_columns<'a>(
         }
     }
 }
-pub(crate) struct SiftRsF2bEntScanStrideArgs<'a0> {
-    pub(crate) gidx: u32,
-    pub(crate) stride: u32,
-    pub(crate) impure: bool,
-    pub(crate) key: i64,
-    pub(crate) n: u32,
-    pub(crate) times: *const i64,
-    pub(crate) time_null: *const u8,
-    pub(crate) excluded: *const u8,
-    pub(crate) dead: *const u16,
-    pub(crate) ndead: u32,
-    pub(crate) members: *const i64,
-    pub(crate) member_null: *const u8,
-    pub(crate) owns_cb: EntOwnsFn,
-    pub(crate) owns_arg: *mut c_void,
-    pub(crate) out: *mut CSiftScopeNewest,
-    pub(crate) n_out: &'a0 mut u32,
-}
 pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
-    SiftRsF2bEntScanStrideArgs {
-        gidx,
-        stride,
-        impure,
-        key,
-        n,
-        times,
-        time_null,
-        excluded,
-        dead,
-        ndead,
-        members,
-        member_null,
-        owns_cb,
-        owns_arg,
-        out,
-        n_out,
-    }: SiftRsF2bEntScanStrideArgs<'_>,
+    gidx: u32,
+    stride: u32,
+    impure: bool,
+    key: i64,
+    n: u32,
+    times: *const i64,
+    time_null: *const u8,
+    excluded: *const u8,
+    dead: *const u16,
+    ndead: u32,
+    members: *const i64,
+    member_null: *const u8,
+    owns_cb: EntOwnsFn,
+    owns_arg: *mut c_void,
+    out: *mut CSiftScopeNewest,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cols = ent_columns(
@@ -281,45 +232,24 @@ pub(crate) unsafe fn sift_rs_f2b_ent_scan_stride(
         Ok(())
     }
 }
-pub(crate) struct SiftRsF2bEntScanRingArgs<'a0> {
-    pub(crate) gidx: u32,
-    pub(crate) impure: bool,
-    pub(crate) key: i64,
-    pub(crate) lo: i64,
-    pub(crate) hi: i64,
-    pub(crate) n: u32,
-    pub(crate) vals: *const i64,
-    pub(crate) val_null: *const u8,
-    pub(crate) excluded: *const u8,
-    pub(crate) gone: *const u16,
-    pub(crate) ngone: u32,
-    pub(crate) members: *const i64,
-    pub(crate) member_null: *const u8,
-    pub(crate) owns_cb: EntOwnsFn,
-    pub(crate) owns_arg: *mut c_void,
-    pub(crate) out: *mut CSiftScopeNewest,
-    pub(crate) n_out: &'a0 mut u32,
-}
 pub(crate) unsafe fn sift_rs_f2b_ent_scan_ring(
-    SiftRsF2bEntScanRingArgs {
-        gidx,
-        impure,
-        key,
-        lo,
-        hi,
-        n,
-        vals,
-        val_null,
-        excluded,
-        gone,
-        ngone,
-        members,
-        member_null,
-        owns_cb,
-        owns_arg,
-        out,
-        n_out,
-    }: SiftRsF2bEntScanRingArgs<'_>,
+    gidx: u32,
+    impure: bool,
+    key: i64,
+    lo: i64,
+    hi: i64,
+    n: u32,
+    vals: *const i64,
+    val_null: *const u8,
+    excluded: *const u8,
+    gone: *const u16,
+    ngone: u32,
+    members: *const i64,
+    member_null: *const u8,
+    owns_cb: EntOwnsFn,
+    owns_arg: *mut c_void,
+    out: *mut CSiftScopeNewest,
+    n_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cols = ent_columns(
@@ -510,29 +440,16 @@ pub(crate) fn sift_rs_f2b_invert_nulls(enl: &[u8], n: u32, out: &mut [u8]) {
     let (s, d) = (enl, out);
     invert_nulls_to_excluded(s, d);
 }
-pub(crate) struct SiftRsF2bEntOwnsCountMemArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) member_ids: &'a0 [i64],
-    pub(crate) nmembers: u32,
-    pub(crate) offsets: &'a1 [u64],
-    pub(crate) key_ordinals: &'a2 [u32],
-    pub(crate) scope_keys: &'a3 [i64],
-    pub(crate) member: i64,
-    pub(crate) keys: &'a4 [i64],
-    pub(crate) nkeys: u32,
-    pub(crate) semi: bool,
-}
 pub(crate) fn sift_rs_f2b_ent_owns_count_mem(
-    SiftRsF2bEntOwnsCountMemArgs {
-        member_ids,
-        nmembers,
-        offsets,
-        key_ordinals,
-        scope_keys,
-        member,
-        keys,
-        nkeys,
-        semi,
-    }: SiftRsF2bEntOwnsCountMemArgs<'_, '_, '_, '_, '_>,
+    member_ids: &[i64],
+    nmembers: u32,
+    offsets: &[u64],
+    key_ordinals: &[u32],
+    scope_keys: &[i64],
+    member: i64,
+    keys: &[i64],
+    nkeys: u32,
+    semi: bool,
 ) -> u32 {
     if nmembers == 0 || nkeys == 0 {
         return 0;

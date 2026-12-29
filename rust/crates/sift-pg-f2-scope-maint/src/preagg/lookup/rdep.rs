@@ -172,7 +172,7 @@ pub(crate) unsafe fn sift_derived_list_view_pack(view: *const c_void, buf: *mut 
             .add(VIEW_OFF_HEADER)
             .cast::<SiftDerivedListHdr>()
             .read();
-        let probe_ptr = { base.add(VIEW_OFF_PROBE).cast::<*const u8>().read() };
+        let probe_ptr = base.add(VIEW_OFF_PROBE).cast::<*const u8>().read();
         let (probe_bytes, where_ptr, where_bytes) = view_probe_and_where(base);
         let meta = ViewPackMeta {
             stamps,

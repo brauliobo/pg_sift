@@ -297,10 +297,8 @@ unsafe fn bounded_shift(
                 &mut sl,
                 &mut im,
                 &mut id,
-                UPgConstExtractArgs {
-                    it: &mut it,
-                    fin: &mut fin,
-                },
+                &mut it,
+                &mut fin,
             );
             return date_range_safe(dim, base, im, id, it, fin);
         }
@@ -427,16 +425,7 @@ pub(crate) unsafe fn two_stream_date_key(
     let (mut sp, mut slen, mut im, mut id, mut it, mut fin) = (ptr::null(), 0, 0, 0, 0, false);
     unsafe {
         u_pg_const_extract(
-            u_node,
-            0,
-            &mut sp,
-            &mut slen,
-            &mut im,
-            &mut id,
-            UPgConstExtractArgs {
-                it: &mut it,
-                fin: &mut fin,
-            },
+            u_node, 0, &mut sp, &mut slen, &mut im, &mut id, &mut it, &mut fin,
         );
         if !(sift_rs_two_stream_trunc_unit_ok(
             opt_slice(sp.cast::<u8>(), slen as usize),
@@ -737,9 +726,8 @@ pub(crate) unsafe fn two_stream_arm_inner(
     id_attno: i32,
     nout: i32,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         u_pg_phase_visit(4);
         *ok_out = false;
         if id_attno <= 0 || id_attno > nout || t_pg_node_natts(node.cast(), ptr::null_mut()) != nout
@@ -820,8 +808,8 @@ pub(crate) unsafe fn two_stream_arm_inner(
         {
             return SiftStatus::Ok;
         }
-        t_pg_unique_id(&*src, id.attno, id.typid, ok_out, err)
-    }
+        crate::status_of(err, t_pg_unique_id(&*src, id.attno, id.typid, ok_out))
+    })
 }
 pub(crate) fn two_stream_match_inner(plan: &mut StreamPlan) -> bool {
     unsafe {

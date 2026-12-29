@@ -103,41 +103,22 @@ fn alloc_copy_slice<T: Copy>(src: &[T], min_one: bool) -> *mut T {
         p
     }
 }
-pub(crate) struct SiftRsDerivedDirReadIoArgs<'a0, 'a1, 'a2> {
-    pub(crate) host: &'a0 SiftDerivedIoHostC,
-    pub(crate) root_blk: u32,
-    pub(crate) root_gen: u64,
-    pub(crate) nrecords: u32,
-    pub(crate) packed: bool,
-    pub(crate) slices: bool,
-    pub(crate) expect_v3: bool,
-    pub(crate) expect_v4: bool,
-    pub(crate) header_only: bool,
-    pub(crate) first_out: *mut SiftDerivedRecord,
-    pub(crate) sink_ctx: *mut c_void,
-    pub(crate) sink_put: Option<SiftRecPutTryFn>,
-    pub(crate) ledger: *mut SiftDerivedLedger,
-    pub(crate) pages_read_out: &'a1 mut u64,
-    pub(crate) epoch_pages_read_out: &'a2 mut u64,
-}
 pub(crate) unsafe fn sift_rs_derived_dir_read_io(
-    SiftRsDerivedDirReadIoArgs {
-        host,
-        root_blk,
-        root_gen,
-        nrecords,
-        packed,
-        slices,
-        expect_v3,
-        expect_v4,
-        header_only,
-        first_out,
-        sink_ctx,
-        sink_put,
-        ledger,
-        pages_read_out,
-        epoch_pages_read_out,
-    }: SiftRsDerivedDirReadIoArgs<'_, '_, '_>,
+    host: &SiftDerivedIoHostC,
+    root_blk: u32,
+    root_gen: u64,
+    nrecords: u32,
+    packed: bool,
+    slices: bool,
+    expect_v3: bool,
+    expect_v4: bool,
+    header_only: bool,
+    first_out: *mut SiftDerivedRecord,
+    sink_ctx: *mut c_void,
+    sink_put: Option<SiftRecPutTryFn>,
+    ledger: *mut SiftDerivedLedger,
+    pages_read_out: &mut u64,
+    epoch_pages_read_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, rec_ptr) = (CPageHost(*host), (*ledger).records);
@@ -214,41 +195,22 @@ pub struct SiftCursorNodeOutC {
     pub _pad1: [u8; 7],
     pub epoch_pages_read: u64,
 }
-pub(crate) struct SiftRsDerivedCursorReadNodeIoArgs<'a0, 'a1> {
-    pub(crate) host: &'a0 SiftDerivedIoHostC,
-    pub(crate) blk: u32,
-    pub(crate) root_gen: u64,
-    pub(crate) shape: *mut DirShape,
-    pub(crate) ledger: *mut SiftDerivedLedger,
-    pub(crate) packed: bool,
-    pub(crate) slices: bool,
-    pub(crate) level: c_int,
-    pub(crate) at: c_int,
-    pub(crate) wanted_gen: u64,
-    pub(crate) wanted_granule: u32,
-    pub(crate) v3_branch_out: *mut DerivedBranchEntry,
-    pub(crate) v2_branch_out: *mut u32,
-    pub(crate) leaf_out: *mut SiftDerivedRecord,
-    pub(crate) node_out: &'a1 mut SiftCursorNodeOutC,
-}
 pub(crate) unsafe fn sift_rs_derived_cursor_read_node_io(
-    SiftRsDerivedCursorReadNodeIoArgs {
-        host,
-        blk,
-        root_gen,
-        shape,
-        ledger,
-        packed,
-        slices,
-        level,
-        at,
-        wanted_gen,
-        wanted_granule,
-        v3_branch_out,
-        v2_branch_out,
-        leaf_out,
-        node_out,
-    }: SiftRsDerivedCursorReadNodeIoArgs<'_, '_>,
+    host: &SiftDerivedIoHostC,
+    blk: u32,
+    root_gen: u64,
+    shape: *mut DirShape,
+    ledger: *mut SiftDerivedLedger,
+    packed: bool,
+    slices: bool,
+    level: c_int,
+    at: c_int,
+    wanted_gen: u64,
+    wanted_granule: u32,
+    v3_branch_out: *mut DerivedBranchEntry,
+    v2_branch_out: *mut u32,
+    leaf_out: *mut SiftDerivedRecord,
+    node_out: &mut SiftCursorNodeOutC,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut h, sh, lm) = (CPageHost(*host), *shape, (*ledger).header.link_mode);
@@ -465,8 +427,8 @@ pub(crate) unsafe fn sift_rs_derived_retirement_diff_io(
     };
     retirement_diff_io(&mut cur_r, cur_n, &mut prev_r, prev_n, lm, &mut sink)
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
+#[repr(C)]
 pub struct SiftFinishSourceOutC {
     pub add_scanned_bytes: u64,
     pub add_written_bytes: u64,
@@ -495,41 +457,22 @@ impl From<sift_f2_derived::host_io::ledger_queries::FinishSourceOutcome> for Sif
         }
     }
 }
-pub(crate) struct SiftRsDerivedFinishSourceArgs<'a0> {
-    pub(crate) is_preagg: bool,
-    pub(crate) link_mode: u8,
-    pub(crate) src_gen: u64,
-    pub(crate) src_nbytes: u64,
-    pub(crate) src_ngranules: u32,
-    pub(crate) has_old: bool,
-    pub(crate) delta_bytes: u64,
-    pub(crate) delta_written: u64,
-    pub(crate) before_scanned: u64,
-    pub(crate) cur_scanned: u64,
-    pub(crate) merged: bool,
-    pub(crate) build_yielded: bool,
-    pub(crate) yield_granule: u32,
-    pub(crate) budget_hit: bool,
-    pub(crate) out: &'a0 mut SiftFinishSourceOutC,
-}
 pub(crate) fn sift_rs_derived_finish_source(
-    SiftRsDerivedFinishSourceArgs {
-        is_preagg,
-        link_mode,
-        src_gen,
-        src_nbytes,
-        src_ngranules,
-        has_old,
-        delta_bytes,
-        delta_written,
-        before_scanned,
-        cur_scanned,
-        merged,
-        build_yielded,
-        yield_granule,
-        budget_hit,
-        out,
-    }: SiftRsDerivedFinishSourceArgs<'_>,
+    is_preagg: bool,
+    link_mode: u8,
+    src_gen: u64,
+    src_nbytes: u64,
+    src_ngranules: u32,
+    has_old: bool,
+    delta_bytes: u64,
+    delta_written: u64,
+    before_scanned: u64,
+    cur_scanned: u64,
+    merged: bool,
+    build_yielded: bool,
+    yield_granule: u32,
+    budget_hit: bool,
+    out: &mut SiftFinishSourceOutC,
 ) -> Result<(), sift_host::SiftError> {
     let r = compute_finish_source(ComputeFinishSourceArgs {
         is_preagg,
@@ -567,35 +510,19 @@ pub(crate) unsafe fn sift_rs_derived_unsettled_carry_ok(
     *out_ok = ok;
     Ok(())
 }
-pub(crate) struct SiftRsDerivedReclaimPreCoarseArgs<'a0, 'a1, 'a2> {
-    pub(crate) blocks: u32,
-    pub(crate) is_preagg: bool,
-    pub(crate) reusable: u64,
-    pub(crate) quarantine: u64,
-    pub(crate) struct_pending: u64,
-    pub(crate) total: u64,
-    pub(crate) min_blocks: u64,
-    pub(crate) pre_bloat_pct: u64,
-    pub(crate) free_pct: u64,
-    pub(crate) clean_out: &'a0 mut bool,
-    pub(crate) need_bloat_out: &'a1 mut bool,
-    pub(crate) q_bloat_out: &'a2 mut bool,
-}
 pub(crate) fn sift_rs_derived_reclaim_pre_coarse(
-    SiftRsDerivedReclaimPreCoarseArgs {
-        blocks,
-        is_preagg,
-        reusable,
-        quarantine,
-        struct_pending,
-        total,
-        min_blocks,
-        pre_bloat_pct,
-        free_pct,
-        clean_out,
-        need_bloat_out,
-        q_bloat_out,
-    }: SiftRsDerivedReclaimPreCoarseArgs<'_, '_, '_>,
+    blocks: u32,
+    is_preagg: bool,
+    reusable: u64,
+    quarantine: u64,
+    struct_pending: u64,
+    total: u64,
+    min_blocks: u64,
+    pre_bloat_pct: u64,
+    free_pct: u64,
+    clean_out: &mut bool,
+    need_bloat_out: &mut bool,
+    q_bloat_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let (c, nb, qb) = eval_reclaim_pre_coarse(EvalReclaimPreCoarseArgs {
         blocks,
@@ -624,33 +551,18 @@ pub(crate) fn sift_rs_derived_is_fresh_tail(
     *out_fresh = is_fresh_tail(nblocks, blocks_before, high_water, post_free, min_blocks);
     Ok(())
 }
-pub(crate) struct SiftRsDerivedEvalTailCutArgs<'a0, 'a1> {
-    pub(crate) eff_hw: u32,
-    pub(crate) reusable: u64,
-    pub(crate) avail2: u64,
-    pub(crate) top: u32,
-    pub(crate) rehome_cut: u32,
-    pub(crate) min_blocks: u64,
-    pub(crate) pieces_pct: u64,
-    pub(crate) free_pct: u64,
-    pub(crate) move_blocks: u64,
-    pub(crate) cut_out: &'a0 mut u32,
-    pub(crate) ok_out: &'a1 mut bool,
-}
 pub(crate) fn sift_rs_derived_eval_tail_cut(
-    SiftRsDerivedEvalTailCutArgs {
-        eff_hw,
-        reusable,
-        avail2,
-        top,
-        rehome_cut,
-        min_blocks,
-        pieces_pct,
-        free_pct,
-        move_blocks,
-        cut_out,
-        ok_out,
-    }: SiftRsDerivedEvalTailCutArgs<'_, '_>,
+    eff_hw: u32,
+    reusable: u64,
+    avail2: u64,
+    top: u32,
+    rehome_cut: u32,
+    min_blocks: u64,
+    pieces_pct: u64,
+    free_pct: u64,
+    move_blocks: u64,
+    cut_out: &mut u32,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let res = eval_tail_cut_final(EvalTailCutFinalArgs {
         eff_hw,
@@ -673,29 +585,16 @@ pub(crate) fn sift_rs_derived_eval_tail_cut(
     }
     Ok(())
 }
-pub(crate) struct SiftRsDerivedFullPartDirtyRowsArgs<'a0, 'a1> {
-    pub(crate) has_old: bool,
-    pub(crate) src_nrows: u64,
-    pub(crate) src_ndead: u64,
-    pub(crate) old_ndead: u64,
-    pub(crate) lookup_dirty_granules: u32,
-    pub(crate) rebuild_reasons: u16,
-    pub(crate) patched: bool,
-    pub(crate) dirty_rows_out: &'a0 mut u64,
-    pub(crate) reasons_out: &'a1 mut u16,
-}
 pub(crate) fn sift_rs_derived_full_part_dirty_rows(
-    SiftRsDerivedFullPartDirtyRowsArgs {
-        has_old,
-        src_nrows,
-        src_ndead,
-        old_ndead,
-        lookup_dirty_granules,
-        rebuild_reasons,
-        patched,
-        dirty_rows_out,
-        reasons_out,
-    }: SiftRsDerivedFullPartDirtyRowsArgs<'_, '_>,
+    has_old: bool,
+    src_nrows: u64,
+    src_ndead: u64,
+    old_ndead: u64,
+    lookup_dirty_granules: u32,
+    rebuild_reasons: u16,
+    patched: bool,
+    dirty_rows_out: &mut u64,
+    reasons_out: &mut u16,
 ) -> Result<(), sift_host::SiftError> {
     let (dr, r) = compute_full_part_dirty_rows(
         has_old,

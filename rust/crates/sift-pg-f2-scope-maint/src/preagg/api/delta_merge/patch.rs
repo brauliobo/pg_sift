@@ -1,35 +1,19 @@
 use super::*;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::pg::frame::global as pg_global;
-pub(super) struct ReadRowsArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(super) cd: *const SiftPreaggCubeDesc,
-    pub(super) v: *const sift_pg_col::host::types::CGranuleView,
-    pub(super) rows: *const u16,
-    pub(super) nrows: u16,
-    pub(super) erows: *const u32,
-    pub(super) nerows: u32,
-    pub(super) edim: &'a0 [bool; SIFT_PREAGG_MAX_DIMS],
-    pub(super) emeas: &'a1 [bool; SIFT_PREAGG_MAX_MEAS],
-    pub(super) edist: &'a2 [bool; SIFT_PREAGG_MAX_DIST],
-    pub(super) eenum: bool,
-    pub(super) reads: *const SiftPreaggReadsC,
-    pub(super) rv: &'a3 mut SiftDeltaRowValsC,
-}
 pub(super) unsafe fn read_rows(
-    ReadRowsArgs {
-        cd,
-        v,
-        rows,
-        nrows,
-        erows,
-        nerows,
-        edim,
-        emeas,
-        edist,
-        eenum,
-        reads,
-        rv,
-    }: ReadRowsArgs<'_, '_, '_, '_>,
+    cd: *const SiftPreaggCubeDesc,
+    v: *const sift_pg_col::host::types::CGranuleView,
+    rows: *const u16,
+    nrows: u16,
+    erows: *const u32,
+    nerows: u32,
+    edim: &[bool; SIFT_PREAGG_MAX_DIMS],
+    emeas: &[bool; SIFT_PREAGG_MAX_MEAS],
+    edist: &[bool; SIFT_PREAGG_MAX_DIST],
+    eenum: bool,
+    reads: *const SiftPreaggReadsC,
+    rv: &mut SiftDeltaRowValsC,
 ) -> bool {
     unsafe {
         let (cdr, rr) = (&*cd, &*reads);
@@ -83,21 +67,21 @@ pub(super) unsafe fn read_rows(
                 let dstr_buf =
                     host_alloc_bytes(cap * size_of::<SiftStrCellC>(), false).cast::<SiftStrCellC>();
                 (*rv).dstr[d] = dstr_buf;
-                if !read_col_points(crate::preagg::api::delta_merge::ReadColPointsArgs {
+                if !read_col_points(
                     v,
                     reads,
                     leaf,
-                    is_elem: edim[d],
+                    edim[d],
                     rows,
                     nrows,
                     erows,
                     nerows,
-                    kind: SIFT_CELL_STR,
-                    iout: ptr::null_mut(),
-                    fout: ptr::null_mut(),
-                    isnull: ptr::null_mut(),
-                    sout: dstr_buf,
-                }) {
+                    SIFT_CELL_STR,
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    ptr::null_mut(),
+                    dstr_buf,
+                ) {
                     return false;
                 }
             }
@@ -117,21 +101,21 @@ pub(super) unsafe fn read_rows(
             } else {
                 (*rv).ival[m] = host_alloc_bytes(cap * size_of::<i64>(), false).cast::<i64>();
             }
-            if !read_col_points(crate::preagg::api::delta_merge::ReadColPointsArgs {
+            if !read_col_points(
                 v,
                 reads,
-                leaf: c_int::from(cdr.meas_leaf[m]),
-                is_elem: emeas[m],
+                c_int::from(cdr.meas_leaf[m]),
+                emeas[m],
                 rows,
                 nrows,
                 erows,
                 nerows,
-                kind: if is_f { SIFT_CELL_F8 } else { SIFT_CELL_INT },
-                iout: (*rv).ival[m].cast_mut(),
-                fout: (*rv).fval[m].cast_mut(),
-                isnull: (*rv).mnull[m].cast_mut(),
-                sout: ptr::null_mut(),
-            }) {
+                if is_f { SIFT_CELL_F8 } else { SIFT_CELL_INT },
+                (*rv).ival[m].cast_mut(),
+                (*rv).fval[m].cast_mut(),
+                (*rv).mnull[m].cast_mut(),
+                ptr::null_mut(),
+            ) {
                 return false;
             }
         }
@@ -163,21 +147,21 @@ pub(super) unsafe fn read_rows(
             let enum_buf =
                 host_alloc_bytes(cap * size_of::<SiftStrCellC>(), false).cast::<SiftStrCellC>();
             (*rv).enum_str = enum_buf;
-            if !read_col_points(crate::preagg::api::delta_merge::ReadColPointsArgs {
+            if !read_col_points(
                 v,
                 reads,
-                leaf: c_int::from(cdr.enum_leaf),
-                is_elem: eenum,
+                c_int::from(cdr.enum_leaf),
+                eenum,
                 rows,
                 nrows,
                 erows,
                 nerows,
-                kind: SIFT_CELL_STR,
-                iout: ptr::null_mut(),
-                fout: ptr::null_mut(),
-                isnull: ptr::null_mut(),
-                sout: enum_buf,
-            }) {
+                SIFT_CELL_STR,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                enum_buf,
+            ) {
                 return false;
             }
         }

@@ -34,9 +34,8 @@ pub unsafe fn sift_rs_f2a_smonth_from_days(
     months: *mut SiftScopeMonthTableC,
     shape: SiftScopeShapeC,
     days: *const SiftScopeDayTableC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let cshape = SiftScopeShapeC {
             nmeas: shape.nmeas,
             float_meas: shape.float_meas,
@@ -49,25 +48,20 @@ pub unsafe fn sift_rs_f2a_smonth_from_days(
             let mut leaf = [SiftScopeLeafAggC::default(); SIFT_SCOPE_MEAS_CAP as usize];
             let acc = day_entry_as_cube(dr, de, cshape, &mut leaf);
             let mid = scope_month_of(sift_scope_day_start(de.day_id));
-            crate::try_status!(sift_rs_f2a_smonth_merge_cube(
-                months,
-                cshape,
-                mid,
-                &acc,
-                ptr::null(),
-                err
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_smonth_merge_cube(months, cshape, mid, &acc, ptr::null())
             ));
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_syear_from_months(
     y: *mut SiftScopeYearTableC,
     shape: SiftScopeShapeC,
     months: *const SiftScopeMonthTableC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         ptr::write_bytes(y, 0, 1);
         sift_smonth_sort(months);
         let (yr_tbl, mr) = (&mut *y, &*months);
@@ -85,14 +79,20 @@ pub unsafe fn sift_rs_f2a_syear_from_months(
                 }
                 let ent = &mut *yr_tbl.e.add(yr_tbl.n as usize);
                 ent.year = yr;
-                crate::try_status!(scube_init_inner(&mut ent.cube, shape, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    scube_init_inner(&mut ent.cube, shape)
+                ));
                 yr_tbl.n += 1;
             }
             let dst_cube = ptr::addr_of_mut!((*yr_tbl.e.add((yr_tbl.n - 1) as usize)).cube);
-            crate::try_status!(scube_merge_inner(dst_cube, &me.cube, ptr::null(), err));
+            crate::try_status!(crate::status_of(
+                err,
+                scube_merge_inner(dst_cube, &me.cube, ptr::null())
+            ));
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_syear_free(y: *mut SiftScopeYearTableC) {
     unsafe {
@@ -108,8 +108,7 @@ pub(crate) fn sday_write_cube_vec(
     t: &SiftScopeDayTableC,
     idx: u32,
     out: &mut Vec<u8>,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let de = &*t.e.add(idx as usize);
         let nm = usize::from(t.shape.nmeas);
@@ -137,56 +136,47 @@ pub(crate) fn sday_write_cube_vec(
             (*p).time_max_cnt = u64::from(de.time_max_cnt);
             acc
         };
-        scube_write_ex_vec(out, &acc, ptr::null_mut(), SIFT_EXT_TOP2_MIN_ROWS, err)
+        scube_write_ex_vec(out, &acc, ptr::null_mut(), SIFT_EXT_TOP2_MIN_ROWS)
     }
 }
 pub unsafe fn sift_rs_f2a_sday_write_cube(
     t: *const SiftScopeDayTableC,
     idx: u32,
     out: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mut buf = Vec::new();
-        crate::try_status!(sday_write_cube_vec(&*t, idx, &mut buf, err));
+        crate::try_status!(crate::status_of(
+            err,
+            sday_write_cube_vec(&*t, idx, &mut buf)
+        ));
         si_append(out, &buf, err)
-    }
-}
-pub(crate) struct DayblockPackMonthVecArgs<'a0, 'a1, 'a2> {
-    pub(crate) key_ord: u32,
-    pub(crate) month_id: i32,
-    pub(crate) dtr: &'a0 SiftScopeDayTableC,
-    pub(crate) start: u32,
-    pub(crate) nentries: u32,
-    pub(crate) out_off: u64,
-    pub(crate) out_bytes: &'a1 mut Vec<u8>,
-    pub(crate) entry: &'a2 mut SiftScopeDayBlockEntryC,
-    pub(crate) err: *mut SiftErrBuf,
+    })
 }
 pub(crate) fn dayblock_pack_month_vec(
-    DayblockPackMonthVecArgs {
-        key_ord,
-        month_id,
-        dtr,
-        start,
-        nentries,
-        out_off,
-        out_bytes,
-        entry,
-        err,
-    }: DayblockPackMonthVecArgs<'_, '_, '_>,
-) -> SiftStatus {
+    key_ord: u32,
+    month_id: i32,
+    dtr: &SiftScopeDayTableC,
+    start: u32,
+    nentries: u32,
+    out_off: u64,
+    out_bytes: &mut Vec<u8>,
+    entry: &mut SiftScopeDayBlockEntryC,
+) -> Result<(), sift_host::SiftError> {
     let mstart_day = sift_scope_day_of(sift_scope_month_start(month_id));
     let (mut dense_raw, mut mask) = (Vec::new(), 0u32);
     for i in 0..nentries {
         let de = unsafe { &*dtr.e.add((start + i) as usize) };
         let d = de.day_id - mstart_day;
         if !(0..31).contains(&d) {
-            return set_err(err, SiftStatus::ErrInvariant, "dayblock: day outside month");
+            return Err(crate::err_of(
+                SiftStatus::ErrInvariant,
+                "dayblock: day outside month",
+            ));
         }
         mask |= 1u32 << (d as u32);
         let mut cb = Vec::new();
-        crate::try_status!(sday_write_cube_vec(dtr, start + i, &mut cb, err));
+        sday_write_cube_vec(dtr, start + i, &mut cb)?;
         put_var(&mut dense_raw, cb.len() as u64);
         dense_raw.extend_from_slice(&cb);
     }
@@ -203,7 +193,7 @@ pub(crate) fn dayblock_pack_month_vec(
         let vf = sparse_analyze_inner(dtr, start, nentries);
         sparse_write_header_vec(&mut sp_raw, &dtr.shape, vf);
         for i in 0..nentries {
-            crate::try_status!(sparse_write_day_vec(&mut sp_raw, dtr, start + i, vf, err));
+            sparse_write_day_vec(&mut sp_raw, dtr, start + i, vf)?;
         }
         sp_packed = if sp_raw.len() >= 128 && scope_inner_lz4() {
             lz4_try_compress(&sp_raw)
@@ -250,19 +240,7 @@ pub(crate) fn dayblock_pack_month_vec(
         pad: [0; 3],
     };
     out_bytes.extend_from_slice(stored_bytes);
-    SiftStatus::Ok
-}
-#[derive(Debug)]
-pub struct SiftRsF2aDayblockPackMonthArgs {
-    pub base: u64,
-    pub entry: *mut SiftScopeDayBlockEntryC,
-    pub err: *mut SiftErrBuf,
-}
-impl SiftRsF2aDayblockPackMonthArgs {
-    #[inline(always)]
-    pub fn new(base: u64, entry: *mut SiftScopeDayBlockEntryC, err: *mut SiftErrBuf) -> Self {
-        Self { base, entry, err }
-    }
+    Ok(())
 }
 
 pub unsafe fn sift_rs_f2a_dayblock_pack_month(
@@ -272,23 +250,23 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_month(
     start: u32,
     nentries: u32,
     out: *mut crate::cube::abi::SiftScopeWriteC,
-    SiftRsF2aDayblockPackMonthArgs { base, entry, err }: SiftRsF2aDayblockPackMonthArgs,
-) -> SiftStatus {
+    base: u64,
+    entry: *mut SiftScopeDayBlockEntryC,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let cur_len = sift_f2a_write_len(out);
         let mut buf = Vec::new();
-        crate::try_status!(dayblock_pack_month_vec(DayblockPackMonthVecArgs {
+        dayblock_pack_month_vec(
             key_ord,
             month_id,
-            dtr: &*dt,
+            &*dt,
             start,
             nentries,
-            out_off: cur_len - base,
-            out_bytes: &mut buf,
-            entry: &mut *entry,
-            err
-        }));
-        crate::f2::cube::write_bytes_st(out, &buf, err)
+            cur_len - base,
+            &mut buf,
+            &mut *entry,
+        )?;
+        crate::f2::cube::write_bytes_st(out, &buf)
     }
 }
 pub(crate) unsafe fn dayblock_raw_inner<'a>(
@@ -313,7 +291,7 @@ pub(crate) unsafe fn dayblock_raw_inner<'a>(
         {
             return Ok(None);
         }
-        crate::check_status(require_lz4(err))?;
+        crate::check_status(crate::status_of(err, require_lz4()))?;
         raw_vec.resize(entry.raw_len as usize, 0);
         let src = slice::from_raw_parts(bytes.cast::<u8>(), entry.len as usize);
         if lz4_decompress_exact(src, raw_vec.as_mut_slice()) {
@@ -335,7 +313,7 @@ pub(crate) unsafe fn dayblock_put_inner(
                 sift_scube_free(c);
                 return Ok(false);
             }
-            let st = scube_merge_inner(out, c, ptr::null(), err);
+            let st = crate::status_of(err, scube_merge_inner(out, c, ptr::null()));
             sift_scube_free(c);
             st.into_result()?;
         } else {

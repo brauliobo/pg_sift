@@ -48,3 +48,37 @@ pub fn nullable_mut<T>(values: &mut [T]) -> *mut T {
 pub fn check_status(status: sift_abi::SiftStatus) -> Result<(), sift_abi::SiftStatus> {
     if status.is_ok() { Ok(()) } else { Err(status) }
 }
+#[cfg(feature = "host-pg")]
+#[inline]
+pub fn call_host_ptr(
+    f: impl FnOnce(*mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
+) -> Result<(), sift_host::SiftError> {
+    guard::call_host(|eb| f(eb))
+}
+#[cfg(feature = "host-pg")]
+#[inline]
+pub fn status_of(
+    err: *mut sift_abi::SiftErrBuf,
+    res: Result<(), sift_host::SiftError>,
+) -> sift_abi::SiftStatus {
+    match res {
+        Ok(()) => sift_abi::SiftStatus::Ok,
+        Err(e) => unsafe { guard::write_error(err, &e) },
+    }
+}
+#[cfg(feature = "host-pg")]
+#[cold]
+#[inline(never)]
+pub fn err_of(status: sift_abi::SiftStatus, msg: &str) -> sift_host::SiftError {
+    let mut eb = sift_abi::SiftErrBuf::default();
+    eb.set(status, msg, "", "");
+    guard::err_from_buf(status, &eb)
+}
+#[cfg(feature = "host-pg")]
+#[cold]
+#[inline(never)]
+pub fn err_of_hint(status: sift_abi::SiftStatus, msg: &str, hint: &str) -> sift_host::SiftError {
+    let mut eb = sift_abi::SiftErrBuf::default();
+    eb.set(status, msg, "", hint);
+    guard::err_from_buf(status, &eb)
+}

@@ -86,8 +86,8 @@ pub struct CPreaggSoaSample {
     pub lead_keys: u32,
 }
 /// C-ABI mirror of `SiftContribTreeOut` (`src/col/f2/journal.h`, 24 bytes).
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
+#[repr(C)]
 pub struct CContribTreeOut {
     pub nodes: *mut crate::preagg::derived::abi::SiftDerivedRecord,
     pub carried: *mut bool,

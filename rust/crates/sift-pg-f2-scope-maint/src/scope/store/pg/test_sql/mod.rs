@@ -32,8 +32,8 @@ pub(super) const ERRCODE_DATATYPE_MISMATCH: i32 = 0x0400_8084;
 pub(super) const TEST_INTERNAL_ERROR: i32 =
     sift_pg_base::abi::consts::ERRCODE_INTERNAL_ERROR as i32;
 /// Exact C ABI mirror of `SiftScopeProjEmTestStats` (40 bytes).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
+#[repr(C)]
 pub struct CScopeProjEmTestStats {
     pub non_member_payload_decodes: i64,
     pub member_first_skips: i64,
@@ -80,11 +80,10 @@ pub(crate) unsafe fn sift_pg_w6a_md5_hex(
     data: *const c_char,
     len: usize,
     hex_out: *mut c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         sift_pg_scope_test_pg_md5_hash(data.cast_mut().cast(), hex_out.cast(), len as u64, err)
-    }
+    })
 }
 pub unsafe extern "C" fn sift_rs_f2b_scope_note(mode: *const c_char, built: bool) {
     let (mut df, mut dp, mut dc) = (0i32, 0i32, 0i32);
@@ -792,9 +791,8 @@ pub(super) unsafe fn test_v3_info(fcinfo: *mut sift_abi::HostCallInfo) -> usize 
             let base_oid = ba_u2 as u32;
             let mut op = false;
             if base_oid != 0 {
-                let base = {
-                    open_test_relation(rel.cast(), base_oid, storage::sift_f2s_pg_relation_open)
-                };
+                let base =
+                    open_test_relation(rel.cast(), base_oid, storage::sift_f2s_pg_relation_open);
                 let stg = CScopeStorageFull {
                     base: base.cast(),
                     summaries: rel.cast(),

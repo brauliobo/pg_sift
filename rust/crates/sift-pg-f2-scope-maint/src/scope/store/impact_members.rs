@@ -1,11 +1,9 @@
 use super::{MAX_ALLOC_SIZE, host_palloc};
-use crate::scope::store::pg::lin::derived::SiftPgKeyMembersRunArgs;
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::HostRel;
 use sift_f2_scope_store::chunk_wire::SIFT_SCOPE_CTREE_MAX_CHUNKS;
-use sift_pg_base::host_result;
 use std::sync::atomic::{AtomicU64, Ordering};
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -87,9 +85,7 @@ use super::dj_rt::sift_pg_scope_key_datum as sift_f2b_hook_scope_key_datum;
 use super::dj_rt::sift_pg_spool_read_row as sift_f2b_hook_spool_read_row;
 use super::dj_rt::sift_pg_spool_rewind as sift_f2b_hook_spool_rewind;
 use super::dj_rt::sift_pg_spool_write_row as sift_f2b_hook_spool_write_row;
-use super::dj_rt::{
-    SiftF2bHookImpactPlanRunArgs, sift_f2b_hook_impact_plan_run, sift_f2b_hook_ocr_key_chunks,
-};
+use super::dj_rt::{sift_f2b_hook_impact_plan_run, sift_f2b_hook_ocr_key_chunks};
 use super::pg_leaf::sift_f2b_hook_log_dirty_chunks;
 pub(crate) fn sift_f2s_sorted_members(v: &mut [i64], n: u32) -> u32 {
     if n == 0 || v.is_empty() {
@@ -231,16 +227,18 @@ pub(crate) unsafe fn sift_rs_f2b_am_plan_impact(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_f2b_hook_impact_plan_run(SiftF2bHookImpactPlanRunArgs {
-            _heap: heap.cast(),
-            base: base.cast(),
-            index: index.cast(),
-            ledger_ptr: ledger.cast(),
-            plan: plan.cast(),
-            out,
-            ok_out: output,
-            err: eb,
-        })
+        crate::status_of(
+            eb,
+            sift_f2b_hook_impact_plan_run(
+                heap.cast(),
+                base.cast(),
+                index.cast(),
+                ledger.cast(),
+                plan.cast(),
+                out,
+                output,
+            ),
+        )
     })?;
     *ok_out = ok;
     Ok(())
@@ -318,7 +316,7 @@ pub(crate) unsafe fn sift_rs_f2b_member_add(
             return Ok(());
         }
         if r.last.weight > 0 {
-            host_result!(sift_f2b_hook_spool_write_row(r.rows, &raw const r.last))?;
+            sift_f2b_hook_spool_write_row(r.rows, &raw const r.last)?;
         }
         let group = if r.by_key {
             (key_ptr.offset_from(r.keys)) as u32
@@ -350,7 +348,7 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
         let per_row = size_of::<usize>() + if weighted { size_of::<u32>() } else { 0 };
         let bytes = (r.total as usize).saturating_mul(per_row);
         if r.total <= r.limit {
-            host_result!(sift_f2b_hook_spool_write_row(r.rows, &raw const r.last))?;
+            sift_f2b_hook_spool_write_row(r.rows, &raw const r.last)?;
         }
         let over_mem = sift_f2b_hook_mem_would_exceed((&raw mut r.mem).cast(), bytes);
         if r.total > r.limit || bytes > MAX_ALLOC_SIZE || over_mem {
@@ -368,14 +366,17 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
                 m.n = 0;
             }
         }
-        host_result!(sift_f2b_hook_spool_rewind(r.rows))?;
+        sift_f2b_hook_spool_rewind(r.rows)?;
         for _ in 0..r.total {
             crate::pg::check_interrupts()?;
             let row = sift_pg_base::guard::host_out(CSiftF2MemberRow::default(), |output, eb| {
-                sift_f2b_hook_spool_read_row(r.rows, output, eb)
+                crate::status_of(eb, sift_f2b_hook_spool_read_row(r.rows, output))
             })?;
             let d = sift_pg_base::guard::host_out(0usize, |output, eb| {
-                sift_f2b_hook_scope_key_datum(member_type, r.map, row.id, output, eb)
+                crate::status_of(
+                    eb,
+                    sift_f2b_hook_scope_key_datum(member_type, r.map, row.id, output),
+                )
             })?;
             {
                 let m = &mut *r.out.add(row.group as usize);
@@ -389,50 +390,37 @@ pub(crate) unsafe fn sift_rs_f2b_member_finish(
         Ok(())
     }
 }
-pub(crate) struct SiftRsF2bKeyMembersArgs<'a0> {
-    pub(crate) heap: *mut HostRel,
-    pub(crate) index: *mut HostRel,
-    pub(crate) summary: *mut c_void,
-    pub(crate) ord: i32,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(crate) keys: *const i64,
-    pub(crate) nkeys: u32,
-    pub(crate) member_type: u32,
-    pub(crate) by_key: bool,
-    pub(crate) out: *mut CScopeMemberArrays,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_rs_f2b_key_members(
-    SiftRsF2bKeyMembersArgs {
-        heap,
-        index,
-        summary,
-        ord,
-        snap,
-        km,
-        keys,
-        nkeys,
-        member_type,
-        by_key,
-        out,
-        err,
-    }: SiftRsF2bKeyMembersArgs<'_>,
-) -> SiftStatus {
-    super::run_eb(err, |eb| unsafe {
-        sift_f2b_hook_key_members_exec(SiftPgKeyMembersRunArgs {
-            heap,
-            index,
-            summary,
-            ord,
-            snap,
-            km,
-            keys,
-            nkeys,
-            member_type,
-            by_key,
-            out,
-            err: eb,
+    heap: *mut HostRel,
+    index: *mut HostRel,
+    summary: *mut c_void,
+    ord: i32,
+    snap: *mut sift_abi::HostSnap,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    keys: *const i64,
+    nkeys: u32,
+    member_type: u32,
+    by_key: bool,
+    out: *mut CScopeMemberArrays,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        super::run_eb(err, |eb| unsafe {
+            crate::status_of(
+                eb,
+                sift_f2b_hook_key_members_exec(
+                    heap,
+                    index,
+                    summary,
+                    ord,
+                    snap,
+                    km,
+                    keys,
+                    nkeys,
+                    member_type,
+                    by_key,
+                    out,
+                ),
+            )
         })
     })
 }

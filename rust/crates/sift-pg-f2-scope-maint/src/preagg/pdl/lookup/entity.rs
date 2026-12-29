@@ -15,7 +15,7 @@ pub(crate) unsafe fn sift_host_lookup_fill_dirty_view(
         let (rv, hv) = unsafe { (&*r, &*h.cast::<CPdlDerivedListHdr>()) };
         let ent_attrs = journal_attr(hv.entity_pk_attnum) | journal_attr(hv.entity_attr_attnum);
         let spec_sig =
-            { sift_lookup_spec_sig(hv.lk_attr_attnum, hv.lk_key_attnum[0], hv.lk_key_attnum[1]) };
+            sift_lookup_spec_sig(hv.lk_attr_attnum, hv.lk_key_attnum[0], hv.lk_key_attnum[1]);
         let spec64 = kj_make_spec(hv.lk_attr_attnum, hv.lk_key_attnum[0], hv.lk_key_attnum[1]);
         let jk = sift_pdl_pg_f2_journal_key(rv.heap[0], rv.journal[0])?;
         let ev =

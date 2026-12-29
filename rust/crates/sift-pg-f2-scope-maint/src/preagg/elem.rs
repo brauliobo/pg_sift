@@ -147,27 +147,15 @@ fn add_bins(dc: Option<&SiftPreaggDecl>, cd: &mut SiftPreaggCubeDesc) {
         }
     }
 }
-pub(crate) struct AddCubeGroupArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) rows: &'a0 SiftRows,
-    pub(crate) plan: &'a1 mut SiftPreaggPlan,
-    pub(crate) flags: u8,
-    pub(crate) group1: u16,
-    pub(crate) dims: &'a2 [c_int],
-    pub(crate) dkind: &'a3 [u8],
-    pub(crate) groups: u32,
-    pub(crate) dist: &'a4 [c_int],
-}
 pub(crate) fn add_cube_group(
-    AddCubeGroupArgs {
-        rows,
-        plan,
-        flags,
-        group1,
-        dims,
-        dkind,
-        groups,
-        dist,
-    }: AddCubeGroupArgs<'_, '_, '_, '_, '_>,
+    rows: &SiftRows,
+    plan: &mut SiftPreaggPlan,
+    flags: u8,
+    group1: u16,
+    dims: &[c_int],
+    dkind: &[u8],
+    groups: u32,
+    dist: &[c_int],
 ) {
     unsafe {
         debug_assert!((plan.ncubes as usize) < SIFT_PREAGG_MAX_CUBES);
@@ -229,16 +217,7 @@ fn add_cube(
     dist: &[c_int],
 ) {
     let g1 = unsafe { (*rows.cols.add(dims[dims.len() - 1] as usize)).group1 };
-    add_cube_group(AddCubeGroupArgs {
-        rows,
-        plan,
-        flags,
-        group1: g1,
-        dims,
-        dkind,
-        groups,
-        dist,
-    });
+    add_cube_group(rows, plan, flags, g1, dims, dkind, groups, dist);
 }
 pub(crate) unsafe fn joint_fits_group(
     rows: &SiftRows,
@@ -679,27 +658,15 @@ pub(crate) fn cube_exists_group(
     }
     false
 }
-pub(crate) struct AddMapRowCubeArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) rows: &'a0 SiftRows,
-    pub(crate) dicts: *const *const SiftDictEnc,
-    pub(crate) plan: &'a1 mut SiftPreaggPlan,
-    pub(crate) row_first: usize,
-    pub(crate) row_last: usize,
-    pub(crate) rank: &'a2 [u32],
-    pub(crate) cube_idx: usize,
-    pub(crate) dist: &'a3 [c_int],
-}
 pub(crate) unsafe fn add_map_row_cube(
-    AddMapRowCubeArgs {
-        rows,
-        dicts,
-        plan,
-        row_first,
-        row_last,
-        rank,
-        cube_idx,
-        dist,
-    }: AddMapRowCubeArgs<'_, '_, '_, '_>,
+    rows: &SiftRows,
+    dicts: *const *const SiftDictEnc,
+    plan: &mut SiftPreaggPlan,
+    row_first: usize,
+    row_last: usize,
+    rank: &[u32],
+    cube_idx: usize,
+    dist: &[c_int],
 ) {
     unsafe {
         let elem = plan.cube[cube_idx];

@@ -3,7 +3,6 @@ use crate::scope::store::host_palloc;
 use core::ffi::{c_char, c_void};
 use core::mem::{size_of, size_of_val};
 use core::{ptr, slice};
-use sift_pg_base::host_result;
 const SIFT_F2S_DIM_STR_MAX: u32 = 63;
 const SIFT_F2S_DIM_CELL_BUDGET: u32 = 128;
 const SIFT_F2S_ROLLUP_MAX_PROD: u64 = 128;
@@ -246,14 +245,17 @@ pub(crate) fn dim_vec_add_impl(
                 host_palloc(bytes, false)? as *mut CSiftDimStrItem
             } else {
                 let np = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                    sift_f2b_hook_dim_repalloc((v.items as *mut u8).cast(), bytes, output, eb)
+                    crate::status_of(
+                        eb,
+                        sift_f2b_hook_dim_repalloc((v.items as *mut u8).cast(), bytes, output),
+                    )
                 })?;
                 np as *mut CSiftDimStrItem
             };
             v.cap = next;
         }
         if !seen.is_null() {
-            host_result!(sift_f2b_hook_cdict_intern(seen, s, len))?;
+            sift_f2b_hook_cdict_intern(seen, s, len)?;
         }
         let buf = host_palloc(len as usize + 1, false)? as *mut u8;
         if len > 0 {
@@ -425,7 +427,7 @@ pub(crate) unsafe fn sift_rs_f2b_dims_finalize(
                         c.flag_len[b],
                     );
                     if code < 0 {
-                        return sift_pg_base::host_result!(sift_f2b_hook_dims_flag_invariant());
+                        return sift_f2b_hook_dims_flag_invariant();
                     }
                     c.desc.flag_codes[b] = code as u32;
                 }

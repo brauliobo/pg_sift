@@ -6,8 +6,8 @@ use crate::scope::store::cow::rt::{
 };
 use core::ffi::c_void;
 use core::{ptr, slice};
+use sift_abi::HostRel;
 pub use sift_abi::ffi::CSiftManifestScopeRef;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 pub(crate) unsafe fn sift_f2_scope_ref(
     plan: *const sift_abi::handles::Plan,
     ord: i32,
@@ -33,11 +33,12 @@ pub(crate) unsafe fn sift_f2_scope_ref(
 pub(crate) unsafe fn sift_rs_f2b_scope_file_seek(
     file: *mut sift_abi::HostBufFile,
     off: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let fileno = (off / (1u64 << 30)) as i32;
-    let offset = (off % (1u64 << 30)) as i64;
-    unsafe { sift_host_buffile_seek(file, fileno, offset, 0, err) }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let fileno = (off / (1u64 << 30)) as i32;
+        let offset = (off % (1u64 << 30)) as i64;
+        unsafe { sift_host_buffile_seek(file, fileno, offset, 0, err) }
+    })
 }
 pub(crate) unsafe fn sift_rs_f2b_scope_file_read(
     file: *mut sift_abi::HostBufFile,
@@ -45,7 +46,7 @@ pub(crate) unsafe fn sift_rs_f2b_scope_file_read(
     len: u64,
     out: *mut u8,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { sift_pg_base::host_result!(sift_rs_f2b_scope_file_seek(file, off)) }?;
+    unsafe { sift_rs_f2b_scope_file_seek(file, off) }?;
     if len > 0 {
         unsafe { sift_pg_base::c::buffile_read_exact(file, out, len as usize) }?;
     }
@@ -59,7 +60,10 @@ pub(crate) unsafe fn sift_rs_f2b_scope_open_part(
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_f2b_hook_scope_open_part_run(rel, part, m.cast(), flags, output, eb)
+        crate::status_of(
+            eb,
+            sift_f2b_hook_scope_open_part_run(rel, part, m.cast(), flags, output),
+        )
     })?;
     *ok_out = ok;
     Ok(())
@@ -71,14 +75,18 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_open(
     m: *mut c_void,
     flags: u32,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let _f = || {
-        let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-            sift_f2b_hook_ctree_open_run(rel, part, m.cast(), flags, output, eb)
-        })?;
-        *ok_out = ok;
-        Ok(())
-    };
-    unsafe { crate::guard::run_ffi(err, _f) }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let _f = || {
+            let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
+                crate::status_of(
+                    eb,
+                    sift_f2b_hook_ctree_open_run(rel, part, m.cast(), flags, output),
+                )
+            })?;
+            *ok_out = ok;
+            Ok(())
+        };
+        unsafe { crate::guard::run_ffi(err, _f) }
+    })
 }

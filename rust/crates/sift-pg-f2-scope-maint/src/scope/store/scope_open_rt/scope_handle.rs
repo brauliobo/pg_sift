@@ -1,9 +1,7 @@
 #![allow(private_interfaces)]
 use super::super::caches::CSiftScopeSpan;
 use super::super::cur_twohop::sift_rs_f2b_layout_apply_base_bins;
-use super::super::io_api::{
-    SiftScopePlanSynopsisFillLayoutArgs, sift_scope_plan_synopsis_fill_layout,
-};
+use super::super::io_api::sift_scope_plan_synopsis_fill_layout;
 use super::super::ops_api::sift_f2s_list_cube_layout;
 use super::super::pg_leaf::sift_host_pg_mcxt_delete;
 use super::super::scan_storage::CSiftScopeStorage;
@@ -23,9 +21,9 @@ use crate::scope::store::cow::api::sift_f2_scope_open_ref;
 use crate::scope::store::lineage::api::sift_f2s_dims_layout;
 use crate::scope::store::over::core::{CSiftMeasMask, SIFT_SCOPE_MEAS_CAP};
 use crate::scope::store::pg::{
-    SiftPgW4PlanMapPutArgs, sift_pg_w4_close_reader, sift_pg_w4_index_close_nolock,
-    sift_pg_w4_plan_map_put, sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock,
-    sift_pg_w4_try_index_open, sift_pg_w4_xs_fallback,
+    sift_pg_w4_close_reader, sift_pg_w4_index_close_nolock, sift_pg_w4_plan_map_put,
+    sift_pg_w4_rel_close_nolock, sift_pg_w4_table_close_nolock, sift_pg_w4_try_index_open,
+    sift_pg_w4_xs_fallback,
 };
 use core::mem::size_of;
 use core::ptr;
@@ -42,7 +40,7 @@ pub unsafe extern "C" fn sift_f2_scope_close(sc: *mut CScopeHandle) {
         let (heap, rel) = ((*sc).heap, (*sc).rel);
         let own_heap = heap != rel;
         {
-            pg_rs_call(rel, |eb| sift_pg_w4_close_reader(sc, eb));
+            pg_rs_call(rel, |eb| crate::status_of(eb, sift_pg_w4_close_reader(sc)));
             let summary = (*sc).summary;
             if !summary.is_null() {
                 sift_pg_w4_horizon_end(summary.cast());
@@ -114,46 +112,46 @@ pub unsafe fn sift_f2_scope_layout_storage(
         let (mut has_base_bins, mut summary_gen, mut topk, mut rings) =
             (false, 0u64, 0i32, ptr::null_mut());
         let mut have_meta = if owner != rel.cast() {
-            sift_scope_plan_synopsis_fill_layout(SiftScopePlanSynopsisFillLayoutArgs {
-                rel: rel.cast(),
-                owner: owner.cast(),
-                store: store_ptr.cast(),
-                time_leaf: sc.time_leaf,
-                dims_layout: (&raw mut dims_layout).cast(),
-                has_base_bins: &mut has_base_bins,
-                base_bins: (&raw mut base_bins).cast(),
-                summary_gen: &mut summary_gen,
-                topk: &mut topk,
-                rings: &mut rings,
-            })
+            sift_scope_plan_synopsis_fill_layout(
+                rel.cast(),
+                owner.cast(),
+                store_ptr.cast(),
+                sc.time_leaf,
+                (&raw mut dims_layout).cast(),
+                &mut has_base_bins,
+                (&raw mut base_bins).cast(),
+                &mut summary_gen,
+                &mut topk,
+                &mut rings,
+            )
         } else {
             false
         };
         if !have_meta {
             let (mut plan, mut owner_plan) = (ptr::null::<u8>(), ptr::null::<u8>());
             pg_rs_call(rel.cast(), |eb| {
-                sift_pg_w4_plan_cache_get(rel.cast(), &mut plan, eb)
+                crate::status_of(eb, sift_pg_w4_plan_cache_get(rel.cast(), &mut plan))
             });
             if owner == rel.cast() {
                 owner_plan = plan;
             } else {
                 pg_rs_call(owner.cast(), |eb| {
-                    sift_pg_w4_plan_cache_get(owner.cast(), &mut owner_plan, eb)
+                    crate::status_of(eb, sift_pg_w4_plan_cache_get(owner.cast(), &mut owner_plan))
                 });
             }
             let sref = sift_scope_storage_ref(storage_ptr, plan.cast(), ord);
             if !sref.is_null() {
                 let (mut schema_hash, meta_gen) = (0u32, (*sref).meta_gen);
-                if sift_plan_scope_map_get(SiftPlanScopeMapGetArgs {
-                    plan: owner_plan.cast(),
+                if sift_plan_scope_map_get(
+                    owner_plan.cast(),
                     ord,
                     meta_gen,
-                    hash_out: &mut schema_hash,
-                    maps_out: &mut cached_maps,
-                    lay_out: &mut dims_layout,
-                    has_bb_out: &mut has_base_bins,
-                    bb_out: &mut base_bins,
-                }) {
+                    &mut schema_hash,
+                    &mut cached_maps,
+                    &mut dims_layout,
+                    &mut has_base_bins,
+                    &mut base_bins,
+                ) {
                     have_meta = true;
                     if !sift_pg_store_is_table(store_ptr.cast())
                         || schema_hash == (*store.schema).hash
@@ -182,19 +180,20 @@ pub unsafe fn sift_f2_scope_layout_storage(
                     }
                 } else {
                     pg_rs_call(owner.cast(), |eb| {
-                        crate::try_status!(sift_pg_w4_horizon_begin(owner.cast(), eb));
+                        crate::try_status!(crate::status_of(
+                            eb,
+                            sift_pg_w4_horizon_begin(owner.cast())
+                        ));
                         let st = (|| -> SiftStatus {
-                            crate::try_status!(sift_pg_w4_plan_cache_get(
-                                rel.cast(),
-                                &mut plan,
-                                eb
+                            crate::try_status!(crate::status_of(
+                                eb,
+                                sift_pg_w4_plan_cache_get(rel.cast(), &mut plan)
                             ));
                             owner_plan = plan;
                             if owner != rel.cast() {
-                                crate::try_status!(sift_pg_w4_plan_cache_get(
-                                    owner.cast(),
-                                    &mut owner_plan,
-                                    eb
+                                crate::try_status!(crate::status_of(
+                                    eb,
+                                    sift_pg_w4_plan_cache_get(owner.cast(), &mut owner_plan)
                                 ));
                             }
                             let sref2 = sift_scope_storage_ref(storage_ptr, plan.cast(), ord);
@@ -250,11 +249,13 @@ pub unsafe fn sift_f2_scope_layout_storage(
                                     topk = sc.topk;
                                     let cols = (*store.schema).cols;
                                     let mut add_ring = |leaf: i32| -> SiftStatus {
-                                        sift_pg_w4_bms_add_member(
-                                            rings.cast(),
-                                            i32::from((*cols.add(leaf as usize)).attno),
-                                            &mut rings,
+                                        crate::status_of(
                                             eb,
+                                            sift_pg_w4_bms_add_member(
+                                                rings.cast(),
+                                                i32::from((*cols.add(leaf as usize)).attno),
+                                                &mut rings,
+                                            ),
                                         )
                                     };
                                     if sc.nrings > 0 {
@@ -274,17 +275,19 @@ pub unsafe fn sift_f2_scope_layout_storage(
                                     dims_layout.ring_cols = rings;
                                 }
                             }
-                            let sp = sift_pg_w4_plan_map_put(SiftPgW4PlanMapPutArgs {
-                                plan: owner_plan.cast(),
-                                ord,
-                                meta_gen: (*sref2).meta_gen,
-                                hash: meta.hdr.schema_hash as u32,
-                                maps: (&raw const meta.map_meas).cast(),
-                                lay: &dims_layout,
-                                has_bb: has_base_bins,
-                                bb: &base_bins,
-                                err: eb,
-                            });
+                            let sp = crate::status_of(
+                                eb,
+                                sift_pg_w4_plan_map_put(
+                                    owner_plan.cast(),
+                                    ord,
+                                    (*sref2).meta_gen,
+                                    meta.hdr.schema_hash as u32,
+                                    (&raw const meta.map_meas).cast(),
+                                    &dims_layout,
+                                    has_base_bins,
+                                    &base_bins,
+                                ),
+                            );
                             sift_scope_meta_close(&mut meta);
                             sp
                         })();
@@ -390,7 +393,7 @@ pub unsafe extern "C" fn sift_f2_scope_plan_keymap(
         let mut summary = rel;
         if summary_oid != INVALID_OID {
             pg_rs_call(rel, |eb| {
-                sift_pg_w4_try_index_open(summary_oid, &mut summary, eb)
+                crate::status_of(eb, sift_pg_w4_try_index_open(summary_oid, &mut summary))
             });
         }
         if summary.is_null() {
@@ -426,7 +429,7 @@ pub unsafe extern "C" fn sift_f2_scope_open_plan(
         let mut summary = rel;
         if summary_oid != INVALID_OID {
             pg_rs_call(rel, |eb| {
-                sift_pg_w4_try_index_open(summary_oid, &mut summary, eb)
+                crate::status_of(eb, sift_pg_w4_try_index_open(summary_oid, &mut summary))
             });
         }
         if summary.is_null() {

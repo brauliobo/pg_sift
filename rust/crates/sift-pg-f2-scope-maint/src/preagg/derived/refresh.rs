@@ -12,8 +12,8 @@ use sift_f2_derived::orchestrate::{
 };
 use sift_f2_wire::epoch_wire::SiftDerivedResumeCursor as WireResume;
 /// C-ABI mirror of `SiftDerivedPreReclaim` in `src/col/f2/derived/derived.h`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
+#[repr(C)]
 pub struct SiftDerivedPreReclaim {
     pub clean: bool,
     pub bloated: bool,
@@ -63,29 +63,16 @@ pub(crate) unsafe fn sift_derived_parallel_admission(
 pub(crate) fn sift_derived_run_carried(run: &mut SiftDerivedRun, disp: u8, outside_window: bool) {
     run.carried(disp, outside_window);
 }
-pub(crate) struct SiftDerivedRunResumeArgs<'a0, 'a1, 'a2> {
-    pub(crate) run: &'a0 SiftDerivedRun,
-    pub(crate) budget_deferred: bool,
-    pub(crate) last_planned_gen: u64,
-    pub(crate) target_gen: u64,
-    pub(crate) cursor: &'a1 SiftDerivedResumeCursor,
-    pub(crate) next: &'a2 SiftDerivedResumeCursor,
-    pub(crate) candidate_granules: u64,
-    pub(crate) granules_read: u64,
-    pub(crate) ledger: *mut SiftDerivedLedger,
-}
 pub(crate) unsafe fn sift_derived_run_resume(
-    SiftDerivedRunResumeArgs {
-        run,
-        budget_deferred,
-        last_planned_gen,
-        target_gen,
-        cursor,
-        next,
-        candidate_granules,
-        granules_read,
-        ledger,
-    }: SiftDerivedRunResumeArgs<'_, '_, '_>,
+    run: &SiftDerivedRun,
+    budget_deferred: bool,
+    last_planned_gen: u64,
+    target_gen: u64,
+    cursor: &SiftDerivedResumeCursor,
+    next: &SiftDerivedResumeCursor,
+    candidate_granules: u64,
+    granules_read: u64,
+    ledger: *mut SiftDerivedLedger,
 ) {
     let (run, cursor, next, ledger) = unsafe { (&*run, *cursor, *next, &mut *ledger) };
     let found = compute_refresh_resume(ComputeRefreshResumeArgs {
@@ -204,29 +191,16 @@ pub(crate) unsafe fn sift_derived_reclaim_floor(
 pub(crate) fn sift_derived_effective_trigger(step_active: bool, trigger: c_int) -> c_int {
     effective_refresh_trigger(step_active, trigger as u32) as i32
 }
-pub(crate) struct SiftDerivedStepPostRefreshArgs<'a0, 'a1> {
-    pub(crate) has_res: bool,
-    pub(crate) is_preagg: bool,
-    pub(crate) changed: bool,
-    pub(crate) payload_unchanged: bool,
-    pub(crate) step_done: bool,
-    pub(crate) pre: *const SiftDerivedPreReclaim,
-    pub(crate) blocks_not_grown: bool,
-    pub(crate) carry_tail_out: &'a0 mut bool,
-    pub(crate) check_fresh_out: &'a1 mut bool,
-}
 pub(crate) unsafe fn sift_derived_step_post_refresh(
-    SiftDerivedStepPostRefreshArgs {
-        has_res,
-        is_preagg,
-        changed,
-        payload_unchanged,
-        step_done,
-        pre,
-        blocks_not_grown,
-        carry_tail_out,
-        check_fresh_out,
-    }: SiftDerivedStepPostRefreshArgs<'_, '_>,
+    has_res: bool,
+    is_preagg: bool,
+    changed: bool,
+    payload_unchanged: bool,
+    step_done: bool,
+    pre: *const SiftDerivedPreReclaim,
+    blocks_not_grown: bool,
+    carry_tail_out: &mut bool,
+    check_fresh_out: &mut bool,
 ) {
     let res = eval_step_post_refresh(
         has_res,

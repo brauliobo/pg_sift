@@ -1,30 +1,16 @@
 use super::*;
 use sift_pg_base::zero::FromZeros;
-pub(crate) struct PcontribFoldBlobInnerArgs {
-    pub(crate) bytes: *const c_char,
-    pub(crate) len: u32,
-    pub(crate) shape: SiftScopeShapeC,
-    pub(crate) has_time: bool,
-    pub(crate) dual_excl: bool,
-    pub(crate) all: *mut SiftScopeCubeAccC,
-    pub(crate) months: *mut SiftScopeMonthTableC,
-    pub(crate) days: *mut SiftScopeDayTableC,
-    pub(crate) excl: *mut *mut SiftKeyExclC,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn pcontrib_fold_blob_inner(
-    PcontribFoldBlobInnerArgs {
-        bytes,
-        len,
-        shape,
-        has_time,
-        dual_excl,
-        all,
-        months,
-        days,
-        excl,
-        err,
-    }: PcontribFoldBlobInnerArgs,
+    bytes: *const c_char,
+    len: u32,
+    shape: SiftScopeShapeC,
+    has_time: bool,
+    dual_excl: bool,
+    all: *mut SiftScopeCubeAccC,
+    months: *mut SiftScopeMonthTableC,
+    days: *mut SiftScopeDayTableC,
+    excl: *mut *mut SiftKeyExclC,
+    err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let hsz_min = size_of::<SiftScopePartContribBlobHdrC>();
@@ -57,7 +43,7 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
             if !ok {
                 return Ok(false);
             }
-            let st = scube_merge_inner(all, &c, ptr::null(), err);
+            let st = crate::status_of(err, scube_merge_inner(all, &c, ptr::null()));
             sift_scube_free(&mut c);
             st.into_result()?;
             pos += hdr.all_len as usize;
@@ -86,12 +72,9 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
         if hdr.days_len > 0 {
             if has_time && !days.is_null() {
                 let mut dok = false;
-                crate::check_status(sift_rs_f2a_l1_days_read(
-                    bytes.add(pos),
-                    hdr.days_len,
-                    days,
-                    &mut dok,
+                crate::check_status(crate::status_of(
                     err,
+                    sift_rs_f2a_l1_days_read(bytes.add(pos), hdr.days_len, days, &mut dok),
                 ))?;
                 if !dok {
                     return Ok(false);
@@ -100,7 +83,10 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
             pos += hdr.days_len as usize;
         }
         if hdr.excl_len > 0 && dual_excl && !excl.is_null() {
-            crate::check_status(crate::cube::ensure_key_excl(excl, shape, err))?;
+            crate::check_status(crate::status_of(
+                err,
+                crate::cube::ensure_key_excl(excl, shape),
+            ))?;
             let ex = &mut **excl;
             let mut ea: SiftScopeCubeAccC = FromZeros::new_zeroed();
             let eok = l1_excl_fold_inner(
@@ -114,62 +100,38 @@ pub(crate) unsafe fn pcontrib_fold_blob_inner(
             if !eok {
                 return Ok(false);
             }
-            let st = scube_merge_inner(&mut ex.all, &ea, ptr::null(), err);
+            let st = crate::status_of(err, scube_merge_inner(&mut ex.all, &ea, ptr::null()));
             sift_scube_free(&mut ea);
             st.into_result()?;
         }
         Ok(true)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsF2aPcontribFoldBlobArgs<'a0, 'a1> {
-    pub bytes: *const c_char,
-    pub len: u32,
-    pub shape: SiftScopeShapeC,
-    pub has_time: bool,
-    pub dual_excl: bool,
-    pub all: *mut SiftScopeCubeAccC,
-    pub months: *mut SiftScopeMonthTableC,
-    pub days: *mut SiftScopeDayTableC,
-    pub excl: &'a0 mut *mut SiftKeyExclC,
-    pub ok_out: &'a1 mut bool,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_f2a_pcontrib_fold_blob(
-    SiftRsF2aPcontribFoldBlobArgs {
-        bytes,
-        len,
-        shape,
-        has_time,
-        dual_excl,
-        all,
-        months,
-        days,
-        excl,
-        ok_out,
-        err,
-    }: SiftRsF2aPcontribFoldBlobArgs<'_, '_>,
-) -> SiftStatus {
-    match unsafe {
-        pcontrib_fold_blob_inner(PcontribFoldBlobInnerArgs {
-            bytes,
-            len,
-            shape,
-            has_time,
-            dual_excl,
-            all,
-            months,
-            days,
-            excl,
-            err,
-        })
-    } {
-        Ok(ok) => {
-            *ok_out = ok;
-            SiftStatus::Ok
+    bytes: *const c_char,
+    len: u32,
+    shape: SiftScopeShapeC,
+    has_time: bool,
+    dual_excl: bool,
+    all: *mut SiftScopeCubeAccC,
+    months: *mut SiftScopeMonthTableC,
+    days: *mut SiftScopeDayTableC,
+    excl: &mut *mut SiftKeyExclC,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        match unsafe {
+            pcontrib_fold_blob_inner(
+                bytes, len, shape, has_time, dual_excl, all, months, days, excl, err,
+            )
+        } {
+            Ok(ok) => {
+                *ok_out = ok;
+                SiftStatus::Ok
+            }
+            Err(st) => st,
         }
-        Err(st) => st,
-    }
+    })
 }
 pub(crate) unsafe fn pcontrib_read_hdr_inner(
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -193,9 +155,8 @@ pub unsafe fn sift_rs_f2a_pcontrib_read_hdr(
     sec: *const crate::cube::abi::SiftScopeSectionC,
     hdr: *mut SiftScopePartContribHdrC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         match pcontrib_read_hdr_inner(sec, &mut *hdr, err) {
             Ok(ok) => {
                 *ok_out = ok;
@@ -203,7 +164,7 @@ pub unsafe fn sift_rs_f2a_pcontrib_read_hdr(
             }
             Err(st) => st,
         }
-    }
+    })
 }
 pub(crate) unsafe fn pcontrib_key_range_inner(
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -211,9 +172,8 @@ pub(crate) unsafe fn pcontrib_key_range_inner(
     key_ord: u32,
     lo_out: &mut u32,
     hi_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let e_sz = size_of::<SiftScopePartContribEntryC>() as u64;
         let mut lo = match crate::f2::cube::lower_bound_u32(hdr.nentries, |mid| {
             let e: SiftScopePartContribEntryC =
@@ -237,7 +197,7 @@ pub(crate) unsafe fn pcontrib_key_range_inner(
         }
         *hi_out = lo;
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_pcontrib_key_range(
     sec: *const crate::cube::abi::SiftScopeSectionC,
@@ -245,9 +205,8 @@ pub unsafe fn sift_rs_f2a_pcontrib_key_range(
     key_ord: u32,
     lo_out: &mut u32,
     hi_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { pcontrib_key_range_inner(sec, hdr, key_ord, &mut *lo_out, &mut *hi_out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { pcontrib_key_range_inner(sec, hdr, key_ord, &mut *lo_out, &mut *hi_out) }
 }
 #[derive(Default)]
 pub(crate) struct ColdTables {
@@ -300,17 +259,17 @@ pub(crate) unsafe fn load_cold_opts(
         crate::f2::cube::abi::sift_f2a_phase_visit_pcontrib(14);
         let (mut blob_sec, mut dir_off, mut is_v3, mut lo) = (ptr::null(), 0u64, false, 0u32);
         let mut hi = 0u32;
-        crate::check_status(v3_contrib_span_inner(
-            crate::cube::native_v3_read::query::SiftRsF2aV3ContribSpanArgs {
-                m: old,
-                ord: old_ord,
-                blob_sec: &mut blob_sec,
-                dir_off: &mut dir_off,
-                is_v3: &mut is_v3,
-                lo: &mut lo,
-                hi: &mut hi,
-                err,
-            },
+        crate::check_status(crate::status_of(
+            err,
+            v3_contrib_span_inner(
+                old,
+                old_ord,
+                &mut blob_sec,
+                &mut dir_off,
+                &mut is_v3,
+                &mut lo,
+                &mut hi,
+            ),
         ))?;
         let source = crate::cube::dirty::repair::ColdSource {
             old,
@@ -330,7 +289,10 @@ pub(crate) unsafe fn load_cold_opts(
                 }
             } else {
                 let mut pid = 0u64;
-                crate::check_status(sift_rs_f2a_pcontrib_single_part_id(old, r, &mut pid, err))?;
+                crate::check_status(crate::status_of(
+                    err,
+                    sift_rs_f2a_pcontrib_single_part_id(old, r, &mut pid),
+                ))?;
                 if pid == 0 || dirty.binary_search(&pid).is_ok() {
                     return Ok(Some(tables));
                 }
@@ -343,13 +305,15 @@ pub(crate) unsafe fn load_cold_opts(
                 };
                 *buf_data = 0;
                 let mut ok = false;
-                let st = sift_rs_f2a_pcontrib_encode_l2(
-                    old,
-                    r,
-                    old_ord,
-                    ptr::from_mut(&mut si).cast(),
-                    &mut ok,
+                let st = crate::status_of(
                     err,
+                    sift_rs_f2a_pcontrib_encode_l2(
+                        old,
+                        r,
+                        old_ord,
+                        ptr::from_mut(&mut si).cast(),
+                        &mut ok,
+                    ),
                 );
                 buf_data = si.data;
                 if !st.is_ok() {
@@ -362,18 +326,18 @@ pub(crate) unsafe fn load_cold_opts(
                         pfree(buf_data);
                         return Err(st);
                     }
-                    let fres = pcontrib_fold_blob_inner(PcontribFoldBlobInnerArgs {
-                        bytes: buf_data,
-                        len: si.len as u32,
+                    let fres = pcontrib_fold_blob_inner(
+                        buf_data,
+                        si.len as u32,
                         shape,
                         has_time,
-                        dual_excl: dual,
-                        all: tables.all,
-                        months: tables.months,
-                        days: tables.days,
-                        excl: &mut tables.excl,
+                        dual,
+                        tables.all,
+                        tables.months,
+                        tables.days,
+                        &mut tables.excl,
                         err,
-                    });
+                    );
                     pfree(buf_data);
                     ok = fres?;
                 } else {
@@ -392,17 +356,17 @@ pub(crate) unsafe fn load_cold_opts(
             let bh_sz = size_of::<SiftScopePartContribBlobHdrC>();
             for i in lo..hi {
                 let (mut part_id, mut cube_off, mut cube_len) = (0u64, 0u64, 0u32);
-                crate::check_status(v3_contrib_entry_at_inner(
-                    crate::cube::native_v3_read::query::SiftRsF2aV3ContribEntryAtArgs {
-                        m: old,
+                crate::check_status(crate::status_of(
+                    err,
+                    v3_contrib_entry_at_inner(
+                        old,
                         is_v3,
                         dir_off,
-                        idx: i,
-                        part_id: &mut part_id,
-                        cube_off: &mut cube_off,
-                        cube_len: &mut cube_len,
-                        err,
-                    },
+                        i,
+                        &mut part_id,
+                        &mut cube_off,
+                        &mut cube_len,
+                    ),
                 ))?;
                 if dirty.binary_search(&part_id).is_ok() {
                     continue;
@@ -424,18 +388,18 @@ pub(crate) unsafe fn load_cold_opts(
                         any_blob_days = true;
                     }
                 }
-                let fres = pcontrib_fold_blob_inner(PcontribFoldBlobInnerArgs {
+                let fres = pcontrib_fold_blob_inner(
                     bytes,
-                    len: cube_len,
+                    cube_len,
                     shape,
                     has_time,
-                    dual_excl: dual,
-                    all: tables.all,
-                    months: tables.months,
-                    days: tables.days,
-                    excl: &mut tables.excl,
+                    dual,
+                    tables.all,
+                    tables.months,
+                    tables.days,
+                    &mut tables.excl,
                     err,
-                });
+                );
                 if !owned.is_null() {
                     pfree(owned);
                 }

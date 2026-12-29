@@ -78,93 +78,100 @@ pub(crate) unsafe fn relation_store_shape(
     p0: *mut *mut u8,
     p1: *mut *mut u8,
     p2: *mut *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = leaf::primitives::F2StoreOpen::new(rel.cast(), f0);
-    crate::try_status!(unsafe { a.call(err) });
-    let sc = unsafe { &*a.arg1.cast::<crate::shared::SiftColSchema>() };
-    unsafe {
-        *p0 = sc.cols.cast();
-        *p1 = a.arg2.cast();
-    }
-    if !p2.is_null() {
-        if f0 {
-            unsafe { *p2 = ptr::null_mut() };
-        } else {
-            let mut rm = leaf::primitives::RelationGetDescr::new(rel.cast());
-            unsafe {
-                rm.call(err);
-                *p2 = rm.arg3.cast();
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut a = leaf::primitives::F2StoreOpen::new(rel.cast(), f0);
+        crate::try_status!(unsafe { a.call(err) });
+        let sc = unsafe { &*a.arg1.cast::<crate::shared::SiftColSchema>() };
+        unsafe {
+            *p0 = sc.cols.cast();
+            *p1 = a.arg2.cast();
+        }
+        if !p2.is_null() {
+            if f0 {
+                unsafe { *p2 = ptr::null_mut() };
+            } else {
+                let mut rm = leaf::primitives::RelationGetDescr::new(rel.cast());
+                unsafe {
+                    rm.call(err);
+                    *p2 = rm.arg3.cast();
+                }
             }
         }
-    }
-    SiftStatus::Ok
+        SiftStatus::Ok
+    })
 }
 pub(crate) unsafe fn encode_scope_key(
     oid: u32,
     km: *mut u8,
     d: Datum,
     k_out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = leaf::custom_scan::ScopeKeyCode::new(oid, km.cast(), d as u64);
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok {
-        unsafe { *k_out = a.number0 };
-    }
-    st
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut a = leaf::custom_scan::ScopeKeyCode::new(oid, km.cast(), d as u64);
+        let st = unsafe { a.call(err) };
+        if st == SiftStatus::Ok {
+            unsafe { *k_out = a.number0 };
+        }
+        st
+    })
 }
 pub(crate) unsafe fn decode_scope_key(
     oid: u32,
     km: *mut u8,
     k: i64,
     d_out: *mut Datum,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = leaf::custom_scan::ScopeKeyDatum::new(oid, km.cast(), k);
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok {
-        unsafe { *d_out = a.value0 as usize };
-    }
-    st
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut a = leaf::custom_scan::ScopeKeyDatum::new(oid, km.cast(), k);
+        let st = unsafe { a.call(err) };
+        if st == SiftStatus::Ok {
+            unsafe { *d_out = a.value0 as usize };
+        }
+        st
+    })
 }
 pub(crate) unsafe fn plan_keymap(
     oid: u32,
     rel: *mut HostRel,
     ord: i32,
     p0: *mut *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = leaf::custom_scan::F2ScopePlanKeymap::new(oid, ord, rel.cast());
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok {
-        unsafe { *p0 = a.arg0.cast() };
-    }
-    st
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut a = leaf::custom_scan::F2ScopePlanKeymap::new(oid, ord, rel.cast());
+        let st = unsafe { a.call(err) };
+        if st == SiftStatus::Ok {
+            unsafe { *p0 = a.arg0.cast() };
+        }
+        st
+    })
 }
-pub(crate) unsafe fn release_relation(rel: *mut HostRel, err: *mut SiftErrBuf) -> SiftStatus {
-    let mut a = leaf::primitives::PgstatCountIndexScan::default();
-    a.arg0 = rel.cast();
-    unsafe { a.call(err) }
+pub(crate) unsafe fn release_relation(rel: *mut HostRel) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut a = leaf::primitives::PgstatCountIndexScan::default();
+        a.arg0 = rel.cast();
+        unsafe { a.call(err) }
+    })
 }
 pub(crate) unsafe fn repeatable_read_state(
     p0: *mut *mut u8,
     k_out: *mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a = leaf::custom_scan::EsSnapshot::default();
-    let mut env = leaf::primitives::Catalog231::new(1);
-    unsafe { env.call(err) };
-    if !env.flag1 {
-        unsafe { *k_out = 0 };
-        return SiftStatus::Ok;
-    }
-    a.arg0 = unsafe { (*p0).cast() };
-    let st = unsafe { a.call(err) };
-    if st == SiftStatus::Ok {
-        unsafe { *k_out = i64::from(a.flag0) };
-    }
-    st
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut a = leaf::custom_scan::EsSnapshot::default();
+        let mut env = leaf::primitives::Catalog231::new(1);
+        unsafe { env.call(err) };
+        if !env.flag1 {
+            unsafe { *k_out = 0 };
+            return SiftStatus::Ok;
+        }
+        a.arg0 = unsafe { (*p0).cast() };
+        let st = unsafe { a.call(err) };
+        if st == SiftStatus::Ok {
+            unsafe { *k_out = i64::from(a.flag0) };
+        }
+        st
+    })
 }
 
 #[repr(C)]
@@ -179,100 +186,85 @@ pub(crate) unsafe fn f2s_pg_derived_init(
     de: *mut u8,
     dd: *mut CSiftScopeDerivedDim,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut iv: F2sVarFind = unsafe { zeroed() };
-    let mut w = leaf::custom_scan::F2SFindVarWalk::new(de.cast(), (&raw mut iv).cast());
-    crate::try_status!(unsafe { w.call(err) });
-    let ok = !iv.bad && iv.ninputs > 0;
-    *ok_out = ok;
-    if !ok {
-        return SiftStatus::Ok;
-    }
-    let mut td = leaf::custom_scan::CreateTemplateTupleDesc::new(iv.max_dim + 1);
-    let st = unsafe { td.call(err) };
-    sift_pg_base::try_status!(st);
-    let desc = td.arg0;
-    for a_idx in 0..=iv.max_dim {
-        let mut e = leaf::custom_scan::TupleDescInitEntry::new(INT4OID, a_idx + 1, -1, desc);
-        let _ = unsafe { e.call(err) };
-    }
-    for i in 0..iv.ninputs as usize {
-        let inp = iv.inputs[i];
-        let att = inp.dim + 1;
-        let mut e =
-            leaf::custom_scan::TupleDescInitEntry::new(inp.in_type, att, inp.in_typmod, desc);
-        let _ = unsafe { e.call(err) };
-        if inp.in_collid != 0 {
-            let mut co =
-                leaf::custom_scan::TupleDescInitEntryCollation::new(inp.in_collid, att, desc);
-            let _ = unsafe { co.call(err) };
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut iv: F2sVarFind = unsafe { zeroed() };
+        let mut w = leaf::custom_scan::F2SFindVarWalk::new(de.cast(), (&raw mut iv).cast());
+        crate::try_status!(unsafe { w.call(err) });
+        let ok = !iv.bad && iv.ninputs > 0;
+        *ok_out = ok;
+        if !ok {
+            return SiftStatus::Ok;
         }
-    }
-    let _ = unsafe { leaf::custom_scan::TupdescFinalize::new(desc).with_status(err) };
-    let (st, sl) =
-        unsafe { leaf::custom_scan::MakeSingleTupleTableSlot::new(desc).with_status(err) };
-    sift_pg_base::try_status!(st);
-    let mut m = leaf::custom_scan::Spec::new(css.cast());
-    unsafe { m.call(err) };
-    let ps = m.arg6;
-    let estate = unsafe { *ps.cast::<*mut u8>().add(2) };
-    let mut ec = leaf::custom_scan::CreateStandaloneExprContext {
-        arg0: estate.cast(),
-        ..Default::default()
-    };
-    crate::try_status!(unsafe { ec.call(err) });
-    let mut se = leaf::custom_scan::EcxtScantuple::new(ec.arg0.cast(), sl.arg0.cast());
-    unsafe { se.call(err) };
-    let mut ie = leaf::custom_scan::ExecInitExpr::new(de.cast(), ps);
-    crate::try_status!(unsafe { ie.call(err) });
-    let in_bytes = (iv.ninputs as usize) * size_of::<CSiftScopeDerivedInput>();
-    let in_buf = unsafe { pg_mcxt_alloc(ptr::null_mut(), in_bytes, 0, false, err) };
-    if in_buf.is_null() {
-        return SiftStatus::ErrOom;
-    }
-    unsafe {
-        ptr::copy_nonoverlapping(iv.inputs.as_ptr(), in_buf.cast(), iv.ninputs as usize);
-        *dd = CSiftScopeDerivedDim {
-            state: ie.arg0.cast(),
-            slot: sl.arg0.cast(),
-            ectx: ec.arg0.cast(),
-            ninputs: iv.ninputs,
-            inputs: in_buf.cast(),
+        let mut td = leaf::custom_scan::CreateTemplateTupleDesc::new(iv.max_dim + 1);
+        let st = unsafe { td.call(err) };
+        sift_pg_base::try_status!(st);
+        let desc = td.arg0;
+        for a_idx in 0..=iv.max_dim {
+            let mut e = leaf::custom_scan::TupleDescInitEntry::new(INT4OID, a_idx + 1, -1, desc);
+            let _ = unsafe { e.call(err) };
+        }
+        for i in 0..iv.ninputs as usize {
+            let inp = iv.inputs[i];
+            let att = inp.dim + 1;
+            let mut e =
+                leaf::custom_scan::TupleDescInitEntry::new(inp.in_type, att, inp.in_typmod, desc);
+            let _ = unsafe { e.call(err) };
+            if inp.in_collid != 0 {
+                let mut co =
+                    leaf::custom_scan::TupleDescInitEntryCollation::new(inp.in_collid, att, desc);
+                let _ = unsafe { co.call(err) };
+            }
+        }
+        let _ = unsafe { leaf::custom_scan::TupdescFinalize::new(desc).with_status(err) };
+        let (st, sl) =
+            unsafe { leaf::custom_scan::MakeSingleTupleTableSlot::new(desc).with_status(err) };
+        sift_pg_base::try_status!(st);
+        let mut m = leaf::custom_scan::Spec::new(css.cast());
+        unsafe { m.call(err) };
+        let ps = m.arg6;
+        let estate = unsafe { *ps.cast::<*mut u8>().add(2) };
+        let mut ec = leaf::custom_scan::CreateStandaloneExprContext {
+            arg0: estate.cast(),
+            ..Default::default()
         };
-    }
-    SiftStatus::Ok
+        crate::try_status!(unsafe { ec.call(err) });
+        let mut se = leaf::custom_scan::EcxtScantuple::new(ec.arg0.cast(), sl.arg0.cast());
+        unsafe { se.call(err) };
+        let mut ie = leaf::custom_scan::ExecInitExpr::new(de.cast(), ps);
+        crate::try_status!(unsafe { ie.call(err) });
+        let in_bytes = (iv.ninputs as usize) * size_of::<CSiftScopeDerivedInput>();
+        let in_buf = unsafe { pg_mcxt_alloc(ptr::null_mut(), in_bytes, 0, false, err) };
+        if in_buf.is_null() {
+            return SiftStatus::ErrOom;
+        }
+        unsafe {
+            ptr::copy_nonoverlapping(iv.inputs.as_ptr(), in_buf.cast(), iv.ninputs as usize);
+            *dd = CSiftScopeDerivedDim {
+                state: ie.arg0.cast(),
+                slot: sl.arg0.cast(),
+                ectx: ec.arg0.cast(),
+                ninputs: iv.ninputs,
+                inputs: in_buf.cast(),
+            };
+        }
+        SiftStatus::Ok
+    })
 }
 use crate::f2::scope::store::impact_members::{CSiftF2MemberRead, CSiftF2MemberRow};
-pub(crate) struct F2sPgLiveKeyMembersArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) base: *mut u8,
-    pub(crate) owner: *mut u8,
-    pub(crate) is_table: bool,
-    pub(crate) ord: i32,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) km: *mut u8,
-    pub(crate) key: i64,
-    pub(crate) out: &'a0 mut *mut i64,
-    pub(crate) nout: &'a1 mut i32,
-    pub(crate) ok_out: &'a2 mut bool,
-    pub(crate) err: &'a3 mut SiftErrBuf,
-}
 pub(crate) unsafe fn f2s_pg_live_key_members(
-    F2sPgLiveKeyMembersArgs {
-        base,
-        owner,
-        is_table,
-        ord,
-        snap,
-        km,
-        key,
-        out,
-        nout,
-        ok_out,
-        err,
-    }: F2sPgLiveKeyMembersArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    base: *mut u8,
+    owner: *mut u8,
+    is_table: bool,
+    ord: i32,
+    snap: *mut sift_abi::HostSnap,
+    km: *mut u8,
+    key: i64,
+    out: &mut *mut i64,
+    nout: &mut i32,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *out = ptr::null_mut();
         *nout = 0;
         *ok_out = false;
@@ -422,5 +414,5 @@ pub(crate) unsafe fn f2s_pg_live_key_members(
             .query();
         }
         st
-    }
+    })
 }

@@ -1,24 +1,18 @@
-use super::super::corr::{
-    SiftPreaggApplyCorrectionsArgs, SiftPreaggCorrFilterC, sift_preagg_apply_corrections,
-};
+use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
 use super::super::derived_ledger_api::sift_derived_append;
 use super::super::distinct::SiftDictEnc;
 use super::super::merge::SiftPreaggMergeDictsC;
 use super::super::ops::sift_rs_preagg_compose_dict_remap;
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
-use super::super::spec::{
-    SiftRsPreaggScanCorrMissingDictsArgs, sift_rs_preagg_build_dict_remap,
-    sift_rs_preagg_scan_corr_missing_dicts,
-};
+use super::super::spec::{sift_rs_preagg_build_dict_remap, sift_rs_preagg_scan_corr_missing_dicts};
 use super::CPreaggMergePart;
 use super::abi::{
     CDerivedBase, CDerivedPredicate, CMergeLookupSources, CPart, CPreaggIndexSpec,
     CPreaggPartInput, CTransformPreaggCorrs, derived_build_guard_ptr, record_payload_slot,
 };
 use super::build_read::{
-    SiftPreaggReadGranuleArgs, sift_preagg_index_dictionary, sift_preagg_physical_columns,
-    sift_preagg_read_granule,
+    sift_preagg_index_dictionary, sift_preagg_physical_columns, sift_preagg_read_granule,
 };
 use super::engine_v2::{sift_preagg_part_open, sift_preagg_part_open_section};
 use super::merge_parts::{sift_preagg_merge_parts, sift_preagg_union_part_dicts};
@@ -66,7 +60,6 @@ pub(super) struct PreaggMergeInput {
     pub codes: *mut *const u32,
     pub derived_codes: [*const u32; 2],
 }
-#[repr(C)]
 struct CorrDictExtendCtx {
     spec: *const CPreaggIndexSpec,
     dicts: *mut *mut SiftDictEnc,
@@ -272,17 +265,17 @@ unsafe fn extend_dicts_with_corrs(
         }
         let mut ok = false;
         pg_global::result(|| {
-            sift_rs_preagg_scan_corr_missing_dicts(SiftRsPreaggScanCorrMissingDictsArgs {
-                corrs: opt_slice((*corrs).corrs.cast(), (*corrs).ncorrs as usize),
-                payload: (*corrs).payload,
-                payload_bytes: (*corrs).payload_bytes,
-                dicts: opt_slice(dicts.cast(), (*spec).plan.ncols.max(0) as usize),
-                is_dict_leaf: opt_slice(is_dict, (*spec).plan.ncols.max(0) as usize),
-                ncols: (*spec).plan.ncols,
-                intern_cb: corr_intern_cb,
-                cb_ctx: (&raw mut ctx).cast(),
-                out_ok: &mut ok,
-            })
+            sift_rs_preagg_scan_corr_missing_dicts(
+                opt_slice((*corrs).corrs.cast(), (*corrs).ncorrs as usize),
+                (*corrs).payload,
+                (*corrs).payload_bytes,
+                opt_slice(dicts.cast(), (*spec).plan.ncols.max(0) as usize),
+                opt_slice(is_dict, (*spec).plan.ncols.max(0) as usize),
+                (*spec).plan.ncols,
+                corr_intern_cb,
+                (&raw mut ctx).cast(),
+                &mut ok,
+            )
         });
         sift_host_free(is_dict);
         if !ok {
@@ -341,43 +334,23 @@ unsafe fn extend_dicts_with_corrs(
         true
     }
 }
-pub(crate) struct MergeOpenedPartsArgs {
-    pub(crate) index: *mut HostRel,
-    pub(crate) base: *const CDerivedBase,
-    pub(crate) base_part: *const CPart,
-    pub(crate) lin: *const CSiftCompactLineageView,
-    pub(crate) base_dict_ref: bool,
-    pub(crate) spec: *const CPreaggIndexSpec,
-    pub(crate) src_parts: *const *const sift_pg_col::host::types::CSiftPart,
-    pub(crate) src_nrows: *const u64,
-    pub(crate) n: c_int,
-    pub(crate) corrs: *const CTransformPreaggCorrs,
-    pub(crate) corr_filters: *const SiftPreaggCorrFilterC,
-    pub(crate) ncorr_filters: c_int,
-    pub(crate) rollup_tags: *const u16,
-    pub(crate) out: *mut SiftDerivedRecord,
-    pub(crate) build: *mut SiftDerivedBuildPrefix,
-    pub(crate) runs: *mut c_void,
-}
 pub(super) unsafe fn merge_opened_parts(
-    MergeOpenedPartsArgs {
-        index,
-        base,
-        base_part,
-        lin,
-        base_dict_ref,
-        spec,
-        src_parts,
-        src_nrows,
-        n,
-        corrs,
-        corr_filters,
-        ncorr_filters,
-        rollup_tags,
-        out,
-        build,
-        runs,
-    }: MergeOpenedPartsArgs,
+    index: *mut HostRel,
+    base: *const CDerivedBase,
+    base_part: *const CPart,
+    lin: *const CSiftCompactLineageView,
+    base_dict_ref: bool,
+    spec: *const CPreaggIndexSpec,
+    src_parts: *const *const sift_pg_col::host::types::CSiftPart,
+    src_nrows: *const u64,
+    n: c_int,
+    corrs: *const CTransformPreaggCorrs,
+    corr_filters: *const SiftPreaggCorrFilterC,
+    ncorr_filters: c_int,
+    rollup_tags: *const u16,
+    out: *mut SiftDerivedRecord,
+    build: *mut SiftDerivedBuildPrefix,
+    runs: *mut c_void,
 ) -> bool {
     unsafe {
         let (nu, ncols) = (n as usize, (*spec).plan.ncols as usize);
@@ -486,21 +459,21 @@ pub(super) unsafe fn merge_opened_parts(
         pin.ngranules = sec[0].data.byte_add(8).cast::<u32>().read();
         if ncorr_filters > 0 && !corrs.is_null() {
             let (mut corr_pa, mut corr_len) = (ptr::null_mut(), 0u64);
-            if !sift_preagg_apply_corrections(SiftPreaggApplyCorrectionsArgs {
-                _index: index.cast(),
-                spec: spec.cast(),
-                pa_data: sec[0].data.cast(),
-                pa_len: sec[0].len,
-                dicts: dictionaries.base,
-                ncols: (*spec).plan.ncols,
-                ngranules: pin.ngranules,
-                by_granule: false,
-                corrs: corrs.cast(),
-                filters: corr_filters,
-                nfilters: ncorr_filters,
-                out_data: &mut corr_pa,
-                out_len: &mut corr_len,
-            }) {
+            if !sift_preagg_apply_corrections(
+                index.cast(),
+                spec.cast(),
+                sec[0].data.cast(),
+                sec[0].len,
+                dictionaries.base,
+                (*spec).plan.ncols,
+                pin.ngranules,
+                false,
+                corrs.cast(),
+                corr_filters,
+                ncorr_filters,
+                &mut corr_pa,
+                &mut corr_len,
+            ) {
                 return false;
             }
             sec[0].data = corr_pa.cast();
@@ -543,21 +516,21 @@ pub(super) unsafe fn merge_opened_parts(
             if ncorr_filters > 0 && !corrs.is_null() {
                 let (mut cr, mut cl) = (ptr::null_mut(), 0u64);
                 let rng = rdata.byte_add(8).cast::<u32>().read();
-                if !sift_preagg_apply_corrections(SiftPreaggApplyCorrectionsArgs {
-                    _index: index.cast(),
-                    spec: spec.cast(),
-                    pa_data: rdata,
-                    pa_len: rlen,
-                    dicts: dictionaries.base,
-                    ncols: (*spec).plan.ncols,
-                    ngranules: rng,
-                    by_granule: true,
-                    corrs: corrs.cast(),
-                    filters: corr_filters,
-                    nfilters: ncorr_filters,
-                    out_data: &mut cr,
-                    out_len: &mut cl,
-                }) {
+                if !sift_preagg_apply_corrections(
+                    index.cast(),
+                    spec.cast(),
+                    rdata,
+                    rlen,
+                    dictionaries.base,
+                    (*spec).plan.ncols,
+                    rng,
+                    true,
+                    corrs.cast(),
+                    corr_filters,
+                    ncorr_filters,
+                    &mut cr,
+                    &mut cl,
+                ) {
                     return false;
                 }
                 rdata = cr;

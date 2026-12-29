@@ -2,17 +2,19 @@ use super::*;
 pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
     arg: *mut CowOverlayState,
     out: *mut crate::cube::abi::SiftScopeWriteC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let p = &*arg;
         if p.changed.is_empty() {
-            return sift_f2a_scope_stream_range(out, ptr::from_ref(&p.sec), 0, p.sec.len, err);
+            return crate::status_of(
+                err,
+                sift_f2a_scope_stream_range(out, ptr::from_ref(&p.sec), 0, p.sec.len),
+            );
         }
         if p.h.nblocks == 0 {
             if !p.edits.is_null() {
                 if (*p.edits).nmembers > 0 {
-                    return sift_rs_f2a_pck2_write_pairs(out, p.edits, err);
+                    return crate::status_of(err, sift_rs_f2a_pck2_write_pairs(out, p.edits));
                 }
             }
             let hsz = size_of::<SiftPairCkptV2HdrC>() as u64;
@@ -26,21 +28,17 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 blocks_off: hsz,
                 data_off: hsz,
             };
-            crate::try_status!(sift_f2a_scope_write(
-                out,
-                ptr::from_ref(&hdr).cast(),
-                hsz,
-                err
+            crate::try_status!(crate::status_of(
+                err,
+                sift_f2a_scope_write(out, ptr::from_ref(&hdr).cast(), hsz)
             ));
-            return sift_f2a_scope_write_pad(out, err);
+            return crate::status_of(err, sift_f2a_scope_write_pad(out));
         }
         let mut pool = [0u64; 184];
         let mcxt = sift_host_current_mcxt();
-        crate::try_status!(sift_f2a_scpool_init(
-            pool.as_mut_ptr().cast(),
-            mcxt,
-            SIFT_SCOPE_POOL_INLINE,
+        crate::try_status!(crate::status_of(
             err,
+            sift_f2a_scpool_init(pool.as_mut_ptr().cast(), mcxt, SIFT_SCOPE_POOL_INLINE)
         ));
         let mut stage = SiftPck2StageC::default_empty();
         let mut dec = CowBlockBuf::new();
@@ -59,12 +57,12 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             let mut blk = SiftPairBlockV2C::default();
             let mut next_blk = SiftPairBlockV2C::default();
             let has_next = b + 1 < p.h.nblocks;
-            status = pck2_read_block(&p.sec, &p.h, b, &mut blk, err);
+            status = crate::status_of(err, pck2_read_block(&p.sec, &p.h, b, &mut blk));
             if !status.is_ok() {
                 break;
             }
             if has_next {
-                status = pck2_read_block(&p.sec, &p.h, b + 1, &mut next_blk, err);
+                status = crate::status_of(err, pck2_read_block(&p.sec, &p.h, b + 1, &mut next_blk));
                 if !status.is_ok() {
                     break;
                 }
@@ -79,12 +77,14 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 let mut out_blk = blk;
                 out_blk.data_off = sift_f2a_scpool_len((pool.as_ptr()).cast());
                 if blk.data_len > 0 {
-                    status = sift_f2a_scpool_append_section(
-                        pool.as_mut_ptr().cast(),
-                        ptr::from_ref(&p.sec).cast(),
-                        p.h.data_off + blk.data_off,
-                        u64::from(blk.data_len),
+                    status = crate::status_of(
                         err,
+                        sift_f2a_scpool_append_section(
+                            pool.as_mut_ptr().cast(),
+                            ptr::from_ref(&p.sec).cast(),
+                            p.h.data_off + blk.data_off,
+                            u64::from(blk.data_len),
+                        ),
                     );
                     if !status.is_ok() {
                         break;
@@ -105,7 +105,7 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 nblocks += 1;
                 continue;
             }
-            status = cow_decode_block(&p.sec, &p.h, b, &mut raw, &mut dec, err);
+            status = crate::status_of(err, cow_decode_block(&p.sec, &p.h, b, &mut raw, &mut dec));
             if !status.is_ok() {
                 break;
             }
@@ -116,40 +116,41 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
                 {
                     let r0 = dec.run_off[oi] as usize;
                     let r1 = dec.run_off[oi + 1] as usize;
-                    status =
-                        cow_stage_emit_member(crate::cube::pair_ckpt_cow::CowStageEmitMemberArgs {
-                            st: &mut stage,
-                            member: dec.members[oi],
-                            keys: &dec.keys[r0..r1],
-                            mults: &dec.mults[r0..r1],
-                            pool: pool.as_mut_ptr().cast(),
-                            blocks: &mut blocks,
-                            nblocks: &mut nblocks,
-                            bcap: &mut bcap,
-                            any_mult: &mut any_mult,
-                            new_members: &mut new_mem,
-                            new_pairs: &mut new_pairs,
-                            err,
-                        });
+                    status = crate::status_of(
+                        err,
+                        cow_stage_emit_member(
+                            &mut stage,
+                            dec.members[oi],
+                            &dec.keys[r0..r1],
+                            &dec.mults[r0..r1],
+                            pool.as_mut_ptr().cast(),
+                            &mut blocks,
+                            &mut nblocks,
+                            &mut bcap,
+                            &mut any_mult,
+                            &mut new_mem,
+                            &mut new_pairs,
+                        ),
+                    );
                     oi += 1;
                 } else {
                     let replace = oi < (dec.nmembers as usize) && dec.members[oi] == p.changed[cj];
-                    status = cow_emit_edited_member(
-                        crate::cube::pair_ckpt_cow::CowEmitEditedMemberArgs {
+                    status = crate::status_of(
+                        err,
+                        cow_emit_edited_member(
                             p,
-                            member: p.changed[cj],
-                            st: &mut stage,
-                            pool: pool.as_mut_ptr().cast(),
-                            blocks: &mut blocks,
-                            nblocks: &mut nblocks,
-                            bcap: &mut bcap,
-                            any_mult: &mut any_mult,
-                            ek: &mut ek,
-                            em: &mut em,
-                            new_members: &mut new_mem,
-                            new_pairs: &mut new_pairs,
-                            err,
-                        },
+                            p.changed[cj],
+                            &mut stage,
+                            pool.as_mut_ptr().cast(),
+                            &mut blocks,
+                            &mut nblocks,
+                            &mut bcap,
+                            &mut any_mult,
+                            &mut ek,
+                            &mut em,
+                            &mut new_mem,
+                            &mut new_pairs,
+                        ),
                     );
                     if replace {
                         oi += 1;
@@ -163,14 +164,16 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
             if !status.is_ok() {
                 break;
             }
-            status = crate::f2::cube::pair_ckpt::pck2_stage_flush_pool(
-                &mut stage,
-                pool.as_mut_ptr().cast(),
-                &mut blocks,
-                &mut nblocks,
-                &mut bcap,
-                &mut any_mult,
+            status = crate::status_of(
                 err,
+                crate::f2::cube::pair_ckpt::pck2_stage_flush_pool(
+                    &mut stage,
+                    pool.as_mut_ptr().cast(),
+                    &mut blocks,
+                    &mut nblocks,
+                    &mut bcap,
+                    &mut any_mult,
+                ),
             );
             if !status.is_ok() {
                 break;
@@ -181,37 +184,38 @@ pub(crate) unsafe fn sift_rs_f2a_cow_write_pck2(
         }
         let final_members = ((p.h.nmembers as i64) + delta_members) as u64;
         let final_pairs = ((p.h.npairs as i64) + delta_pairs) as u64;
-        crate::f2::cube::pair_ckpt::pck2_finish_and_cleanup(
-            crate::f2::cube::pair_ckpt::Pck2FinishAndCleanupArgs {
+        crate::status_of(
+            err,
+            crate::f2::cube::pair_ckpt::pck2_finish_and_cleanup(
                 status,
                 out,
-                total_members: final_members,
-                total_pairs: final_pairs,
+                final_members,
+                final_pairs,
                 any_mult,
                 blocks,
                 nblocks,
-                stage_keys: stage.keys,
-                stage_mults: stage.mults,
-                pool: pool.as_mut_ptr().cast(),
-                err,
-            },
+                stage.keys,
+                stage.mults,
+                pool.as_mut_ptr().cast(),
+            ),
         )
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_cow_materialize(
     arg: *mut CowOverlayState,
     out: *mut *mut SiftScopePairMapC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let p = &mut *arg.cast::<CowOverlayState>();
         if !p.has_mat {
             let oldcx = sift_f2a_mcxt_switch(p.mcxt);
-            let st = sift_f2a_scpool_init(
-                p.mat_pool.as_mut_ptr().cast(),
-                p.mcxt,
-                SIFT_SCOPE_POOL_INLINE,
+            let st = crate::status_of(
                 err,
+                sift_f2a_scpool_init(
+                    p.mat_pool.as_mut_ptr().cast(),
+                    p.mcxt,
+                    SIFT_SCOPE_POOL_INLINE,
+                ),
             );
             if !st.is_ok() {
                 sift_f2a_mcxt_switch(oldcx);
@@ -219,7 +223,10 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
             }
             let mut sw = [0u64; 11];
             sift_f2a_scpool_write_init((sw.as_mut_ptr()).cast(), p.mat_pool.as_mut_ptr().cast());
-            let st = sift_rs_f2a_cow_write_pck2(arg.cast(), sw.as_mut_ptr().cast(), err);
+            let st = crate::status_of(
+                err,
+                sift_rs_f2a_cow_write_pck2(arg.cast(), sw.as_mut_ptr().cast()),
+            );
             if !st.is_ok() {
                 sift_f2a_mcxt_switch(oldcx);
                 return st;
@@ -228,18 +235,21 @@ pub unsafe fn sift_rs_f2a_cow_materialize(
             p.has_mat = true;
             sift_f2a_mcxt_switch(oldcx);
         }
-        sift_rs_f2a_pck2_pairmap(&p.mat_sec, out, err)
-    }
+        crate::status_of(err, sift_rs_f2a_pck2_pairmap(&p.mat_sec, out))
+    })
 }
 pub(crate) unsafe fn sift_rs_f2a_cow_close(arg: *mut CowOverlayState) {
     unsafe {
         let mut p = Box::from_raw(arg);
         let mut eb = SiftErrBuf::default();
         if p.has_mat {
-            let _ = sift_f2a_scpool_close(p.mat_pool.as_mut_ptr().cast(), false, &mut eb);
+            let _ = crate::status_of(
+                &mut eb,
+                sift_f2a_scpool_close(p.mat_pool.as_mut_ptr().cast(), false),
+            );
         }
         if !p.edits.is_null() {
-            let _ = sift_rs_f2a_spm_free(p.edits, &mut eb);
+            let _ = crate::status_of(&mut eb, sift_rs_f2a_spm_free(p.edits));
         }
     }
 }
@@ -250,12 +260,11 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
     nchanged: u32,
     hint_nkeys: u32,
     out: *mut *mut SiftScopePairMapC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *out = ptr::null_mut();
         let (mut h, mut ok) = (SiftPairCkptV2HdrC::default(), false);
-        let st = sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut ok, err);
+        let st = crate::status_of(err, sift_rs_f2a_pck2_read_hdr(s, &mut h, &mut ok));
         if !st.is_ok() || !ok {
             return st;
         }
@@ -285,12 +294,15 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_overlay_pairmap(
             has_mat: false,
         });
         let raw = Box::into_raw(state).cast();
-        let st = sift_f2a_cow_init_probe(raw, h.nmembers as u32, nkeys, h.npairs, repeat, out, err);
+        let st = crate::status_of(
+            err,
+            sift_f2a_cow_init_probe(raw, h.nmembers as u32, nkeys, h.npairs, repeat, out),
+        );
         if !st.is_ok() {
             drop(Box::from_raw(raw.cast::<CowOverlayState>()));
         }
         st
-    }
+    })
 }
 /* ---- Touched-key discovery & node entity collection ---- */
 struct TouchedSet {
@@ -335,8 +347,14 @@ unsafe fn collect_cow_touched_keys(
     };
     let ts_ptr = ptr::from_mut(&mut ts).cast();
     let st = unsafe {
-        let w = sift_f2a_cow_walk_touched(pm, src, lo, hi, ts_ptr, &mut *err);
-        crate::f2::cube::finish_cb_status(w, ts.status, &ts.err, err)
+        let w = crate::status_of(
+            &mut *err,
+            sift_f2a_cow_walk_touched(pm, src, lo, hi, ts_ptr),
+        );
+        crate::status_of(
+            err,
+            crate::f2::cube::finish_cb_status(w, ts.status, &ts.err),
+        )
     };
     if st.is_ok() {
         Ok(ts.seen.into_iter().collect())
@@ -351,9 +369,8 @@ pub unsafe fn sift_rs_f2a_pck2_keys_touched(
     hi: u32,
     n: &mut u32,
     keys_out: &mut *mut i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *n = 0;
         if lo >= hi {
             *keys_out = palloc(size_of::<i64>(), false).cast::<i64>();
@@ -367,7 +384,7 @@ pub unsafe fn sift_rs_f2a_pck2_keys_touched(
         *keys_out = out_p;
         *n = keys.len() as u32;
         SiftStatus::Ok
-    }
+    })
 }
 struct NodeEntCtx {
     old: *const SiftScopeMetaC,
@@ -392,7 +409,10 @@ pub unsafe extern "C" fn sift_f2a_cow_node_ent_cb(ctx: *mut c_void, member: i64,
         c.have_last = true;
         c.last = member;
         let mut has = false;
-        let st = sift_rs_f2a_scope_node_has_member(c.old, c.nd, member, &mut has, &mut c.err);
+        let st = crate::status_of(
+            &mut c.err,
+            sift_rs_f2a_scope_node_has_member(c.old, c.nd, member, &mut has),
+        );
         if !st.is_ok() {
             c.status = st;
             return;
@@ -416,9 +436,8 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
     ents: &mut *mut i64,
     n: &mut u32,
     cap: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (ndr, pmr) = (&*nd, &*pm);
         let mut c = NodeEntCtx {
             old,
@@ -432,13 +451,15 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
             err: SiftErrBuf::default(),
         };
         let mut used_lazy = false;
-        crate::try_status!(sift_f2a_cow_probe_scan_range(
-            pm,
-            ndr.member_lo,
-            ndr.member_hi,
-            ptr::from_mut(&mut c).cast(),
-            &mut used_lazy,
+        crate::try_status!(crate::status_of(
             &mut *err,
+            sift_f2a_cow_probe_scan_range(
+                pm,
+                ndr.member_lo,
+                ndr.member_hi,
+                ptr::from_mut(&mut c).cast(),
+                &mut used_lazy
+            )
         ));
         if used_lazy {
             if !c.status.is_ok() {
@@ -451,7 +472,10 @@ pub unsafe fn sift_rs_f2a_pck2_collect_node_ents(
         }
         for_each_member_span_in_range(pmr, ndr.member_lo, ndr.member_hi, err, |sp| {
             sift_f2a_cow_node_ent_cb(ptr::from_mut(&mut c).cast(), sp.id, 0);
-            crate::f2::cube::finish_cb_status(SiftStatus::Ok, c.status, &c.err, err)
+            crate::status_of(
+                err,
+                crate::f2::cube::finish_cb_status(SiftStatus::Ok, c.status, &c.err),
+            )
         })
-    }
+    })
 }

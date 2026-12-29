@@ -4,8 +4,8 @@ use crate::scope::store::unnamed::CParBgPolicyEnv;
 use crate::shared::CSiftPartTailView;
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::{CRelFileLocator, CSiftExtent, CSiftManifestScopeRef};
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::abi::sift_types::CSiftPartDesc;
 pub(crate) unsafe fn sift_pg_part_swap_read_page(
     part: *mut sift_pg_col::host::types::CSiftPart,
@@ -333,35 +333,19 @@ pub(crate) unsafe fn sift_pg_par_bg_env(
         )
     };
 }
-pub(crate) struct SiftPgReadinessEnvArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8> {
-    pub(crate) base: *mut sift_abi::HostRel,
-    pub(crate) sum: *mut c_void,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) ser: &'a0 mut bool,
-    pub(crate) mvcc: &'a1 mut bool,
-    pub(crate) hm: &'a2 mut bool,
-    pub(crate) ep: &'a3 mut u64,
-    pub(crate) bo: &'a4 mut u32,
-    pub(crate) so: &'a5 mut u32,
-    pub(crate) inv: &'a6 mut u64,
-    pub(crate) cid: &'a7 mut u32,
-    pub(crate) scid: &'a8 mut u32,
-}
 pub(crate) unsafe fn sift_pg_readiness_env(
-    SiftPgReadinessEnvArgs {
-        base,
-        sum,
-        snap,
-        ser,
-        mvcc,
-        hm,
-        ep,
-        bo,
-        so,
-        inv,
-        cid,
-        scid,
-    }: SiftPgReadinessEnvArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    base: *mut sift_abi::HostRel,
+    sum: *mut c_void,
+    snap: *mut sift_abi::HostSnap,
+    ser: &mut bool,
+    mvcc: &mut bool,
+    hm: &mut bool,
+    ep: &mut u64,
+    bo: &mut u32,
+    so: &mut u32,
+    inv: &mut u64,
+    cid: &mut u32,
+    scid: &mut u32,
 ) {
     let mut a_u1: u64 = 0;
     let mut a_u2: u64 = 0;
@@ -603,106 +587,100 @@ pub(crate) unsafe fn sift_pg_seg_corrupt(
     rel: *mut HostRel,
     part_gen: u64,
     msg: *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_seg_corrupt(
             ((rel as *const u8).cast_mut()).cast(),
             msg.cast_mut().cast(),
             part_gen,
             err,
         )
-    }
+    })
 }
 pub(crate) unsafe fn sift_pg_corrupt(
     rel: *mut HostRel,
     msg: *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_corrupt(
             ((rel as *const u8).cast_mut()).cast(),
             msg.cast_mut().cast(),
             err,
         )
-    }
+    })
 }
 pub(crate) unsafe fn sift_pg_damage_other_data(
     msg: *const c_char,
     hint: *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_damage_other_data(
             msg.cast_mut().cast(),
             hint.cast_mut().cast(),
             err,
         )
-    }
+    })
 }
 pub(crate) unsafe fn sift_pg_invariant_fail(
     msg: *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_invariant_fail(
             msg.cast_mut().cast(),
             err,
         )
-    }
+    })
 }
 pub(crate) unsafe fn sift_pg_bad_opt_err(
     opt: *const c_char,
     val: *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_bad_opt_err(
             opt.cast_mut().cast(),
             val.cast_mut().cast(),
             err,
         )
-    }
+    })
 }
 pub(crate) unsafe fn sift_pg_unsupported_member_err(
     key_name: *const c_char,
     is_table: bool,
     rel: *mut HostRel,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_unsupported_member_err(
             key_name.cast_mut().cast(),
             ((rel as *const u8).cast_mut()).cast(),
             u64::from(is_table),
             err,
         )
-    }
+    })
 }
 pub(crate) unsafe fn sift_pg_limit_exceeded_err(
     msg: *const c_char,
     detail: *const c_char,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_limit_exceeded_err(
             msg.cast_mut().cast(),
             detail.cast_mut().cast(),
             err,
         )
-    }
+    })
 }
-pub(crate) unsafe fn sift_pg_w4_unsupported_dims_err(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::scope::store::pg::access::sift_f2s_pg_error_w4_unsupported_dims_err(err) }
+pub(crate) unsafe fn sift_pg_w4_unsupported_dims_err() -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        crate::scope::store::pg::access::sift_f2s_pg_error_w4_unsupported_dims_err(err)
+    })
 }
 pub(crate) unsafe fn sift_pg_w5b_open_stale_err(
     rel: *mut HostRel,
     ord: i32,
     state: u8,
     missing: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_w5b_open_stale_err(
             i64::from(ord),
             ((rel as *const u8).cast_mut()).cast(),
@@ -710,40 +688,53 @@ pub(crate) unsafe fn sift_pg_w5b_open_stale_err(
             missing,
             err,
         )
-    }
+    })
 }
 pub(crate) unsafe fn sift_pg_w6a_err_budget_small(
     budget: u64,
     pub_cost: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_error_w6a_err_budget_small(
             budget, pub_cost, err,
         )
-    }
+    })
 }
-pub(crate) unsafe fn gate_scope(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_scope(err) }
+pub(crate) unsafe fn gate_scope() -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        crate::scope::store::pg::access::sift_f2s_pg_gate_scope(err)
+    })
 }
 #[cfg(feature = "testing")]
-pub(crate) unsafe fn gate_scope_lookup(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_scope_lookup(err) }
+pub(crate) unsafe fn gate_scope_lookup() -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        crate::scope::store::pg::access::sift_f2s_pg_gate_scope_lookup(err)
+    })
 }
-pub(crate) unsafe fn gate_scope_handoff(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_scope_handoff(err) }
+pub(crate) unsafe fn gate_scope_handoff() -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        crate::scope::store::pg::access::sift_f2s_pg_gate_scope_handoff(err)
+    })
 }
-pub(crate) unsafe fn gate_scope_handoff_end(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_scope_handoff_end(err) }
+pub(crate) unsafe fn gate_scope_handoff_end() -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        crate::scope::store::pg::access::sift_f2s_pg_gate_scope_handoff_end(err)
+    })
 }
-pub(crate) unsafe fn gate_scope_next(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_scope_next(err) }
+pub(crate) unsafe fn gate_scope_next() -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        crate::scope::store::pg::access::sift_f2s_pg_gate_scope_next(err)
+    })
 }
-pub(crate) unsafe fn gate_build_scan(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_build_scan(err) }
+pub(crate) unsafe fn gate_build_scan() -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        crate::scope::store::pg::access::sift_f2s_pg_gate_build_scan(err)
+    })
 }
-pub(crate) unsafe fn gate_scope_deltas(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { crate::scope::store::pg::access::sift_f2s_pg_gate_scope_deltas(err) }
+pub(crate) unsafe fn gate_scope_deltas() -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        crate::scope::store::pg::access::sift_f2s_pg_gate_scope_deltas(err)
+    })
 }
 
 pub(crate) unsafe fn sift_pg_call_sec_read_raw(
@@ -752,9 +743,8 @@ pub(crate) unsafe fn sift_pg_call_sec_read_raw(
     off: u64,
     len: u64,
     dst: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_call_sec_read_raw(
             f.cast_mut(),
             arg,
@@ -763,7 +753,7 @@ pub(crate) unsafe fn sift_pg_call_sec_read_raw(
             len,
             err,
         )
-    }
+    })
 }
 pub(crate) unsafe fn sift_pg_call_sec_read(
     f: Option<unsafe extern "C" fn(*mut c_void, u64, u64, *mut c_void)>,
@@ -771,21 +761,19 @@ pub(crate) unsafe fn sift_pg_call_sec_read(
     off: u64,
     len: u64,
     dst: *mut u8,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let fp = f.map_or(ptr::null(), |g| {
         core::ptr::with_exposed_provenance(g as usize)
     });
-    unsafe { sift_pg_call_sec_read_raw(fp, arg, off, len, dst.cast(), err) }
+    unsafe { sift_pg_call_sec_read_raw(fp, arg, off, len, dst.cast()) }
 }
 pub(crate) unsafe fn sift_pg_call_write_append(
     f: *const c_void,
     arg: *mut c_void,
     data: *const u8,
     len: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_call_write_append(
             f.cast_mut(),
             arg,
@@ -793,7 +781,7 @@ pub(crate) unsafe fn sift_pg_call_write_append(
             len,
             err,
         )
-    }
+    })
 }
 pub(crate) unsafe fn sift_pg_call_write_at(
     f: *const c_void,
@@ -801,9 +789,8 @@ pub(crate) unsafe fn sift_pg_call_write_at(
     off: u64,
     data: *const u8,
     len: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_call_write_at(
             f.cast_mut(),
             arg,
@@ -812,7 +799,7 @@ pub(crate) unsafe fn sift_pg_call_write_at(
             len,
             err,
         )
-    }
+    })
 }
 pub(crate) unsafe fn sift_pg_call_write_mark(
     f: *const c_void,
@@ -820,9 +807,8 @@ pub(crate) unsafe fn sift_pg_call_write_mark(
     off: u64,
     len: u64,
     tag: u16,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         crate::scope::store::pg::access::sift_f2s_pg_call_write_mark(
             f.cast_mut(),
             arg,
@@ -831,7 +817,7 @@ pub(crate) unsafe fn sift_pg_call_write_mark(
             u64::from(tag),
             err,
         )
-    }
+    })
 }
 pub(crate) unsafe fn sift_pg_call_write_mark_reused(
     f: *const c_void,
@@ -840,23 +826,23 @@ pub(crate) unsafe fn sift_pg_call_write_mark_reused(
     len: u64,
     tag: u16,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a_u4: u64 = 0;
-    unsafe {
-        *ok_out = false;
-        let st = crate::scope::store::pg::access::sift_f2s_pg_call_write_mark_reused(
-            f.cast_mut(),
-            arg,
-            old_off,
-            len,
-            u64::from(tag),
-            &raw mut a_u4,
-            err,
-        );
-        *ok_out = a_u4 != 0;
-        st
-    }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut a_u4: u64 = 0;
+        unsafe {
+            let st = crate::scope::store::pg::access::sift_f2s_pg_call_write_mark_reused(
+                f.cast_mut(),
+                arg,
+                old_off,
+                len,
+                u64::from(tag),
+                &raw mut a_u4,
+                err,
+            );
+            *ok_out = a_u4 != 0;
+            st
+        }
+    })
 }
 pub(crate) unsafe fn sift_pg_call_added_cube(
     fn_ptr: *const c_void,
@@ -865,35 +851,36 @@ pub(crate) unsafe fn sift_pg_call_added_cube(
     span: CSiftScopeSpan,
     out: *mut c_void,
     has_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a_u1: u64 = 0;
-    unsafe {
-        *has_out = false;
-        let st = crate::scope::store::pg::access::sift_f2s_pg_call_added_cube(
-            key,
-            fn_ptr.cast_mut(),
-            arg.cast(),
-            (&raw const span).cast_mut().cast(),
-            out.cast(),
-            &raw mut a_u1,
-            err,
-        );
-        *has_out = a_u1 != 0;
-        st
-    }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut a_u1: u64 = 0;
+        unsafe {
+            let st = crate::scope::store::pg::access::sift_f2s_pg_call_added_cube(
+                key,
+                fn_ptr.cast_mut(),
+                arg.cast(),
+                (&raw const span).cast_mut().cast(),
+                out.cast(),
+                &raw mut a_u1,
+                err,
+            );
+            *has_out = a_u1 != 0;
+            st
+        }
+    })
 }
 pub unsafe fn sift_pg_call_entity_owns(
     sc: *mut sift_abi::HostScope,
     code: i64,
     key: i64,
     owns: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a_u1: u64 = 0;
-    let st = unsafe {
-        crate::scope::store::pg::access::sift_f2s_pg_owns(code, key, sc, &raw mut a_u1, err)
-    };
-    *owns = a_u1 != 0;
-    st
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut a_u1: u64 = 0;
+        let st = unsafe {
+            crate::scope::store::pg::access::sift_f2s_pg_owns(code, key, sc, &raw mut a_u1, err)
+        };
+        *owns = a_u1 != 0;
+        st
+    })
 }

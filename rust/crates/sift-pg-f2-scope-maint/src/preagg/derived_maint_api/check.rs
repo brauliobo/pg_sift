@@ -29,7 +29,7 @@ use crate::f2::preagg::common::{
 };
 use crate::f2::preagg::derived::abi::SiftDerivedLedger;
 use crate::f2::preagg::derived::check::{
-    SiftDerivedPlanDvCheckExtentArgs, sift_derived_granules_agree, sift_derived_packed_dv_src_gens,
+    sift_derived_granules_agree, sift_derived_packed_dv_src_gens,
     sift_derived_plan_dv_check_extent, sift_derived_source_extent, sift_derived_totals_agree,
 };
 use crate::f2::preagg::derived::maintenance::{
@@ -208,20 +208,20 @@ unsafe extern "C" fn check_storage_cb(arg: *mut c_void) {
                         );
                     }
                     let (mut ngranules, mut nrows, mut base_ng) = (0u32, 0u64, 0u32);
-                    sift_derived_plan_dv_check_extent(SiftDerivedPlanDvCheckExtentArgs {
-                        batch_dv: is_batch_dv,
-                        has_delvec_sec: has_dv_sec,
+                    sift_derived_plan_dv_check_extent(
+                        is_batch_dv,
+                        has_dv_sec,
                         dv_base_matches,
-                        part_ngranules: part_ng,
+                        part_ng,
                         part_nrows,
-                        rec_span: record_granule_span(r),
-                        rest_granules: rest,
+                        record_granule_span(r),
+                        rest,
                         rest_rows,
-                        full_source_granules: full_ng,
-                        ngranules_out: &mut ngranules,
-                        nrows_out: &mut nrows,
-                        base_ng_out: &mut base_ng,
-                    });
+                        full_ng,
+                        &mut ngranules,
+                        &mut nrows,
+                        &mut base_ng,
+                    );
                     let mut dir: *const c_void = ptr::null();
                     if has_dv_sec {
                         if !dv_info.has_rel {

@@ -37,42 +37,17 @@ pub(crate) unsafe fn scube_read_slice(
         )
     }
 }
-#[derive(Debug)]
-pub struct SiftRsF2aScubeReadNeedsArgs {
-    pub s: *const crate::cube::abi::SiftScopeSectionC,
-    pub off: u64,
-    pub len: u32,
-    pub distinct: bool,
-    pub dim_bins: bool,
-    pub a: *mut SiftScopeCubeAccC,
-    pub ok_out: *mut bool,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_f2a_scube_read_needs(
-    SiftRsF2aScubeReadNeedsArgs {
-        s,
-        off,
-        len,
-        distinct,
-        dim_bins,
-        a,
-        ok_out,
-        err,
-    }: SiftRsF2aScubeReadNeedsArgs,
-) -> SiftStatus {
+    s: *const crate::cube::abi::SiftScopeSectionC,
+    off: u64,
+    len: u32,
+    distinct: bool,
+    dim_bins: bool,
+    a: *mut SiftScopeCubeAccC,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
     let need = need_with_flags(distinct, dim_bins);
-    unsafe {
-        sift_rs_f2a_scube_read_ext(SiftRsF2aScubeReadExtArgs {
-            m: ptr::null(),
-            s,
-            off,
-            len,
-            need,
-            a,
-            ok_out,
-            err,
-        })
-    }
+    unsafe { sift_rs_f2a_scube_read_ext(ptr::null(), s, off, len, need, a, ok_out) }
 }
 #[cfg(feature = "host-pg")]
 pub unsafe extern "C" fn sift_scube_read(
@@ -82,7 +57,7 @@ pub unsafe extern "C" fn sift_scube_read(
 ) -> bool {
     unsafe {
         pg_global::call_out(false, |out, eb| {
-            sift_rs_f2a_scube_read_bytes(p, len, a, true, true, out, eb)
+            crate::status_of(eb, sift_rs_f2a_scube_read_bytes(p, len, a, true, true, out))
         })
     }
 }
@@ -93,9 +68,8 @@ pub unsafe fn sift_rs_f2a_scube_read_bytes(
     distinct: bool,
     dim_bins: bool,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let sl = if len == 0 {
             &[][..]
         } else {
@@ -108,7 +82,7 @@ pub unsafe fn sift_rs_f2a_scube_read_bytes(
             }
             Err(st) => st,
         }
-    }
+    })
 }
 fn get_leaf_nn(
     p: *const c_char,
@@ -173,32 +147,17 @@ fn get_leaf_nn(
         !c.bad
     }
 }
-#[derive(Debug)]
-pub struct SiftRsF2aScubeReadLeafNnArgs<'a0, 'a1, 'a2, 'a3> {
-    pub p: *const c_char,
-    pub len: u32,
-    pub meas_mask: SiftMeasMaskC,
-    pub row_count_out: &'a0 mut u64,
-    pub nnull_out: *mut u64,
-    pub zflags_out: *mut u16,
-    pub nmeas_out: &'a1 mut u16,
-    pub ok_out: &'a2 mut bool,
-    pub err: &'a3 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
-    SiftRsF2aScubeReadLeafNnArgs {
-        p,
-        len,
-        meas_mask,
-        row_count_out,
-        nnull_out,
-        zflags_out,
-        nmeas_out,
-        ok_out,
-        err,
-    }: SiftRsF2aScubeReadLeafNnArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    p: *const c_char,
+    len: u32,
+    meas_mask: SiftMeasMaskC,
+    row_count_out: &mut u64,
+    nnull_out: *mut u64,
+    zflags_out: *mut u16,
+    nmeas_out: &mut u16,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let sec = SiftScopeSectionC {
             p,
             len: u64::from(len),
@@ -235,7 +194,7 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
             *ok_out = false;
             return SiftStatus::Ok;
         }
-        crate::try_status!(require_lz4(err));
+        crate::try_status!(crate::status_of(err, require_lz4()));
         let mut raw = vec![0u8; h.raw_len as usize];
         let src = slice::from_raw_parts(p.add(hlen as usize).cast::<u8>(), h.comp_len as usize);
         let ok = lz4_decompress_exact(src, &mut raw)
@@ -249,14 +208,13 @@ pub unsafe fn sift_rs_f2a_scube_read_leaf_nn(
             );
         *ok_out = ok;
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_scube_dump(
     out: *mut c_void,
     a: *const SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let ar = &*a;
         if ar.partial {
             return set_err(
@@ -325,7 +283,7 @@ pub unsafe fn sift_rs_f2a_scube_dump(
             }
         }
         si_append(out, &buf, err)
-    }
+    })
 }
 fn raw_take<'a>(c: &mut WireCurC, n: usize) -> Option<&'a [u8]> {
     unsafe {
@@ -349,16 +307,15 @@ pub unsafe fn sift_rs_f2a_scube_undump(
     len: u32,
     a: *mut SiftScopeCubeAccC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut c = WireCurC::from_raw(p, len as usize);
         let mut shape = SiftScopeShapeC::default();
         if !raw_take_pod(&mut c, &mut shape) {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
-        crate::try_status!(scube_init_group_inner(a, shape, err));
+        scube_init_group_inner(a, shape)?;
         let ar = &mut *a;
         let mut ok = raw_take_pod(&mut c, &mut ar.row_count)
             && raw_take_pod(&mut c, &mut ar.time_min)
@@ -445,6 +402,6 @@ pub unsafe fn sift_rs_f2a_scube_undump(
             }
         }
         *ok_out = ok && c.p == c.end;
-        SiftStatus::Ok
+        Ok(())
     }
 }

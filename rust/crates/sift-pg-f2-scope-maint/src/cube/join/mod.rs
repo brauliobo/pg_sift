@@ -17,7 +17,7 @@ use crate::f2::cube::cube::{
     scube_init_inner, sift_rs_f2a_scube_merge, sift_rs_f2a_smonth_merge,
     sift_rs_f2a_smonth_merge_cube, sift_scube_free, sift_smonth_free, sift_smonth_init,
 };
-use crate::f2::cube::cubewire::{SiftRsF2aScubeReadExtArgs, sift_rs_f2a_scube_read_ext};
+use crate::f2::cube::cubewire::sift_rs_f2a_scube_read_ext;
 use crate::f2::cube::dayblock::{
     sift_rs_f2a_l1_days_read, sift_rs_f2a_l1_excl_read, sift_rs_f2a_sday_merge,
     sift_rs_f2a_smonth_from_days, sift_rs_f2a_syear_from_months, sift_sday_free, sift_sday_init,
@@ -33,11 +33,9 @@ use crate::f2::cube::emit_stream::{
 };
 use crate::f2::cube::heap::{sift_topk_offer_excl, sift_topk_release};
 use crate::f2::cube::join_coal::{
-    SiftRsF2aJoinBloomNodesFitArgs, SiftRsF2aJoinCoalFoldMembersArgs,
-    SiftRsF2aJoinMergeL2SourcesArgs, sift_join_bloom_pair_candidate, sift_join_coalescible_pair,
-    sift_join_coalescible_state, sift_rs_f2a_join_bloom_nodes_fit,
-    sift_rs_f2a_join_bloom_union_fits, sift_rs_f2a_join_coal_fold_members,
-    sift_rs_f2a_join_merge_l2_sources,
+    sift_join_bloom_pair_candidate, sift_join_coalescible_pair, sift_join_coalescible_state,
+    sift_rs_f2a_join_bloom_nodes_fit, sift_rs_f2a_join_bloom_union_fits,
+    sift_rs_f2a_join_coal_fold_members, sift_rs_f2a_join_merge_l2_sources,
 };
 use crate::f2::cube::object::{
     sift_rs_f2a_scope_l1_base, sift_rs_f2a_scope_node_refs, sift_rs_f2a_scope_root_ordinal,
@@ -60,7 +58,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::zero::FromZeros;
 pub(crate) mod monthmap;
 pub(crate) mod stream;
-pub(crate) use stream::{SiftRsF2aJoinKeyStreamArgs, sift_rs_f2a_join_key_stream};
+pub(crate) use stream::sift_rs_f2a_join_key_stream;
 const NO_ORD: u32 = u32::MAX;
 use crate::f2::cube::common::{SIFT_COAL_MEM_BLOOM, SIFT_COAL_MEM_EXACT, SIFT_COAL_MEM_RANGE};
 #[inline]
@@ -106,100 +104,92 @@ fn decode_refs_buf(
     len: u32,
     nrefs: u32,
     out: &mut [SiftScopeGranRefC],
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::f2::cube::decode_gran_refs(p, len, nrefs, out, "scope join: a damaged ref list", err)
+) -> Result<(), sift_host::SiftError> {
+    crate::f2::cube::decode_gran_refs(p, len, nrefs, out, "scope join: a damaged ref list")
 }
 unsafe fn finish_node_refs(
     nr: &mut SiftKeyNodeRecC,
     blk: &StringInfoDataC,
     old_len: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let copy = blk.data;
-    let shift = i64::from(blk.len) - i64::from(nr.block_len);
-    let base = if (nr.node.flags & SIFT_L1_REL_OFF) != 0 {
-        0
-    } else {
-        nr.node.ref_off
-    };
-    let cbase = if (nr.node.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 {
-        0
-    } else {
-        base
-    };
-    nr.node.ref_len = (blk.len as u32) - (nr.block_len - old_len);
-    if nr.node.bloom_len > 0 {
-        nr.node.bloom_off =
-            match shift_u32_checked(nr.node.bloom_off - base, shift, "scope level-1 bloom", err) {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let copy = blk.data;
+        let shift = i64::from(blk.len) - i64::from(nr.block_len);
+        let base = if (nr.node.flags & SIFT_L1_REL_OFF) != 0 {
+            0
+        } else {
+            nr.node.ref_off
+        };
+        let cbase = if (nr.node.flags & (SIFT_L1_REL_OFF | SIFT_L1_CELL_REL)) != 0 {
+            0
+        } else {
+            base
+        };
+        nr.node.ref_len = (blk.len as u32) - (nr.block_len - old_len);
+        let shift_rel = |off: u32, rel_base: u32, what: &str| {
+            shift_u32_checked(off - rel_base, shift, what, err)
+        };
+        if nr.node.bloom_len > 0 {
+            nr.node.bloom_off = match shift_rel(nr.node.bloom_off, base, "scope level-1 bloom") {
                 Ok(v) => v,
                 Err(st) => return st,
             };
-    }
-    nr.node.all_cube_off = match shift_u32_checked(
-        nr.node.all_cube_off - base,
-        shift,
-        "scope level-1 cube",
-        err,
-    ) {
-        Ok(v) => v,
-        Err(st) => return st,
-    };
-    if nr.node.nmonths > 0 {
-        nr.node.month_dir_off = match shift_u32_checked(
-            nr.node.month_dir_off - base,
-            shift,
-            "scope level-1 month directory",
-            err,
-        ) {
+        }
+        nr.node.all_cube_off = match shift_rel(nr.node.all_cube_off, base, "scope level-1 cube") {
             Ok(v) => v,
             Err(st) => return st,
         };
-        let csz = size_of::<SiftScopeMonthCellC>();
-        for i in 0..usize::from(nr.node.nmonths) {
-            let mut c = SiftScopeMonthCellC::default();
-            let at = unsafe { copy.add((nr.node.month_dir_off as usize) + i * csz) };
-            unsafe {
-                ptr::copy_nonoverlapping(at.cast::<u8>(), ptr::from_mut(&mut c).cast::<u8>(), csz)
-            };
-            c.cube_off =
-                match shift_u32_checked(c.cube_off - cbase, shift, "scope level-1 month cube", err)
-                {
+        if nr.node.nmonths > 0 {
+            nr.node.month_dir_off =
+                match shift_rel(nr.node.month_dir_off, base, "scope level-1 month directory") {
                     Ok(v) => v,
                     Err(st) => return st,
                 };
-            unsafe {
-                ptr::copy_nonoverlapping(ptr::from_ref(&c).cast::<u8>(), at.cast::<u8>(), csz)
+            let csz = size_of::<SiftScopeMonthCellC>();
+            for i in 0..usize::from(nr.node.nmonths) {
+                let mut c = SiftScopeMonthCellC::default();
+                let at = unsafe { copy.add((nr.node.month_dir_off as usize) + i * csz) };
+                unsafe {
+                    ptr::copy_nonoverlapping(
+                        at.cast::<u8>(),
+                        ptr::from_mut(&mut c).cast::<u8>(),
+                        csz,
+                    )
+                };
+                c.cube_off = match shift_rel(c.cube_off, cbase, "scope level-1 month cube") {
+                    Ok(v) => v,
+                    Err(st) => return st,
+                };
+                unsafe {
+                    ptr::copy_nonoverlapping(ptr::from_ref(&c).cast::<u8>(), at.cast::<u8>(), csz)
+                };
+            }
+        }
+        if nr.node.day_len > 0 {
+            nr.node.day_off = match shift_rel(nr.node.day_off, base, "scope level-1 days") {
+                Ok(v) => v,
+                Err(st) => return st,
             };
         }
-    }
-    if nr.node.day_len > 0 {
-        nr.node.day_off =
-            match shift_u32_checked(nr.node.day_off - base, shift, "scope level-1 days", err) {
+        if nr.node.excl_len > 0 {
+            nr.node.excl_off = match shift_rel(nr.node.excl_off, base, "scope level-1 excl") {
                 Ok(v) => v,
                 Err(st) => return st,
             };
-    }
-    if nr.node.excl_len > 0 {
-        nr.node.excl_off =
-            match shift_u32_checked(nr.node.excl_off - base, shift, "scope level-1 excl", err) {
-                Ok(v) => v,
-                Err(st) => return st,
-            };
-    }
-    nr.node.flags |= SIFT_L1_REL_OFF | SIFT_L1_CELL_REL;
-    nr.block = copy;
-    nr.block_len = blk.len as u32;
-    SiftStatus::Ok
+        }
+        nr.node.flags |= SIFT_L1_REL_OFF | SIFT_L1_CELL_REL;
+        nr.block = copy;
+        nr.block_len = blk.len as u32;
+        SiftStatus::Ok
+    })
 }
 unsafe fn rewrite_node_refs_buf(
     nr: &mut SiftKeyNodeRecC,
     src_blk: *const c_char,
     src_len: u32,
     refs: &[SiftScopeGranRefC],
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let old_len = nr.node.ref_len;
         let mut blk =
             sift_pg_base::try_status!(value, encode_refs_si(refs, u32::from(nr.node.nrefs), err));
@@ -213,12 +203,12 @@ unsafe fn rewrite_node_refs_buf(
                 return st;
             }
         }
-        let st = finish_node_refs(nr, &blk, old_len, err);
+        let st = crate::status_of(err, finish_node_refs(nr, &blk, old_len));
         if !st.is_ok() {
             pfree(blk.data);
         }
         st
-    }
+    })
 }
 unsafe fn encode_refs_si(
     refs: &[SiftScopeGranRefC],
@@ -227,7 +217,7 @@ unsafe fn encode_refs_si(
 ) -> Result<StringInfoDataC, SiftStatus> {
     unsafe {
         let mut blk = crate::f2::cube::stringinfo_new(1024);
-        let st = sift_rs_f2a_put_refs(&mut blk, refs.as_ptr(), nrefs, err);
+        let st = crate::status_of(err, sift_rs_f2a_put_refs(&mut blk, refs.as_ptr(), nrefs));
         if !st.is_ok() {
             pfree(blk.data);
             return Err(st);
@@ -239,34 +229,35 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
     nr: *mut SiftKeyNodeRecC,
     fn_ptr: *const c_void,
     arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let nrr = &mut *nr;
         let old_len = nrr.node.ref_len;
         let nrefs = nrr.node.nrefs as usize;
         let mut refs = vec![SiftScopeGranRefC::default(); nrefs.max(1)];
         if !nrr.block.is_null() {
-            crate::try_status!(decode_refs_buf(
-                nrr.block,
-                old_len,
-                u32::from(nrr.node.nrefs),
-                &mut refs,
+            crate::try_status!(crate::status_of(
                 err,
+                decode_refs_buf(nrr.block, old_len, u32::from(nrr.node.nrefs), &mut refs)
             ));
         } else {
             let mut _got = 0u32;
-            crate::try_status!(sift_rs_f2a_scope_node_refs(
-                nrr.from.cast::<SiftScopeMetaC>(),
-                &nrr.node,
-                refs.as_mut_ptr(),
-                &mut _got,
+            crate::try_status!(crate::status_of(
                 err,
+                sift_rs_f2a_scope_node_refs(
+                    nrr.from.cast::<SiftScopeMetaC>(),
+                    &nrr.node,
+                    refs.as_mut_ptr(),
+                    &mut _got
+                )
             ));
         }
         for rf in refs.iter_mut().take(nrefs) {
             let mut out_r = *rf;
-            crate::try_status!(sift_f2a_join_call_ref_fn(fn_ptr, arg, *rf, &mut out_r, err));
+            crate::try_status!(crate::status_of(
+                err,
+                sift_f2a_join_call_ref_fn(fn_ptr, arg, *rf, &mut out_r)
+            ));
             *rf = out_r;
         }
         let mut blk =
@@ -282,12 +273,14 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
             } else {
                 let fm = &*nrr.from.cast::<SiftScopeMetaC>();
                 let mut tmp = vec![0u8; tail_len];
-                let s1 = sift_f2a_bytes_read(
-                    ptr::from_ref(&fm.l1),
-                    nrr.block_off + u64::from(old_len),
-                    tail_len as u64,
-                    tmp.as_mut_ptr().cast(),
+                let s1 = crate::status_of(
                     err,
+                    sift_f2a_bytes_read(
+                        ptr::from_ref(&fm.l1),
+                        nrr.block_off + u64::from(old_len),
+                        tail_len as u64,
+                        tmp.as_mut_ptr().cast(),
+                    ),
                 );
                 if s1.is_ok() {
                     si_append(ptr::from_mut(&mut blk).cast(), &tmp, err)
@@ -300,12 +293,12 @@ pub unsafe fn sift_rs_f2a_join_node_refs(
                 return st;
             }
         }
-        let st = finish_node_refs(nrr, &blk, old_len, err);
+        let st = crate::status_of(err, finish_node_refs(nrr, &blk, old_len));
         if !st.is_ok() {
             pfree(blk.data);
         }
         st
-    }
+    })
 }
 pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
     st: *mut SiftEmitStreamState,
@@ -314,9 +307,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
     root: *const SiftScopeL2RootC,
     ref_fn: *const c_void,
     ref_arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (mr, rr) = (&*m, &*root);
         if mr.topk_packed {
             return set_err(
@@ -343,11 +335,17 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
                 "scope join: level-2 block length overflows",
             );
         }
-        crate::try_status!(sift_rs_f2a_emit_stream_key_begin(&mut *st, err));
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2a_emit_stream_key_begin(&mut *st)
+        ));
         for i in 0..rr.l1_count {
             crate::try_status!(sift_host_check_interrupts(err));
             let mut nd = SiftScopeL1NodeC::default();
-            crate::try_status!(sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd, err));
+            crate::try_status!(crate::status_of(
+                err,
+                sift_f2a_scope_node_at(m, rr.l1_first + i, &mut nd)
+            ));
             let old_base = if (nd.flags & SIFT_L1_REL_OFF) != 0 {
                 0
             } else {
@@ -362,7 +360,10 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
                 );
             }
             let mut blk_off = 0u64;
-            crate::try_status!(sift_rs_f2a_scope_l1_base(m, &nd, &mut blk_off, err));
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_scope_l1_base(m, &nd, &mut blk_off)
+            ));
             let mut nr = SiftKeyNodeRecC {
                 node: nd,
                 block: ptr::null(),
@@ -375,9 +376,12 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
                 sec: ptr::null(),
             };
             if !ref_fn.is_null() && (nr.node.flags & SIFT_L1_HAS_IMPURE) != 0 {
-                crate::try_status!(sift_rs_f2a_join_node_refs(&mut nr, ref_fn, ref_arg, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_rs_f2a_join_node_refs(&mut nr, ref_fn, ref_arg)
+                ));
             }
-            let res = sift_rs_f2a_emit_stream_l1_node(st, &nr, err);
+            let res = crate::status_of(err, sift_rs_f2a_emit_stream_l1_node(st, &nr));
             pfree(nr.block.cast_mut());
             crate::try_status!(res);
         }
@@ -392,8 +396,8 @@ pub(crate) unsafe fn sift_rs_f2a_join_rec_copy_stream(
             (*p).l2block_off = rr.all_cube_off;
             &mut rec
         };
-        sift_rs_f2a_emit_stream_key_finish(st, rec, err)
-    }
+        crate::status_of(err, sift_rs_f2a_emit_stream_key_finish(st, rec))
+    })
 }
 /* ---- Multi-source streaming key join ---- */
 #[derive(Copy, Clone)]
@@ -432,50 +436,51 @@ unsafe fn ensure_refs(
     s: &SiftJoinSrcC,
     ref_fn: *const c_void,
     ref_arg: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    if nl.refs_decoded {
-        return SiftStatus::Ok;
-    }
-    if ns.nd.ref_len > nl.blk_len {
-        return set_err(
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        if nl.refs_decoded {
+            return SiftStatus::Ok;
+        }
+        if ns.nd.ref_len > nl.blk_len {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope join: level-1 ref range outside block",
+            );
+        }
+        crate::try_status!(crate::status_of(
             err,
-            SiftStatus::ErrInvariant,
-            "scope join: level-1 ref range outside block",
-        );
-    }
-    crate::try_status!(decode_refs_buf(
-        nl.blk,
-        ns.nd.ref_len,
-        u32::from(ns.nd.nrefs),
-        &mut nl.refs,
-        err,
-    ));
-    nl.nrefs = u32::from(ns.nd.nrefs);
-    for q in 0..(nl.nrefs as usize) {
-        let mut rf = nl.refs[q];
-        rf.global_granule_idx = unsafe {
-            sift_f2a_src_map_gidx(
-                s.part_gidx_map.cast::<u32>(),
-                s.npart_gidx_map,
-                s.gidx_shift,
-                rf.global_granule_idx,
-            )
-        };
-        if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
-            rf.slice_id += s.slice_base;
+            decode_refs_buf(nl.blk, ns.nd.ref_len, u32::from(ns.nd.nrefs), &mut nl.refs)
+        ));
+        nl.nrefs = u32::from(ns.nd.nrefs);
+        for q in 0..(nl.nrefs as usize) {
+            let mut rf = nl.refs[q];
+            rf.global_granule_idx = unsafe {
+                sift_f2a_src_map_gidx(
+                    s.part_gidx_map.cast::<u32>(),
+                    s.npart_gidx_map,
+                    s.gidx_shift,
+                    rf.global_granule_idx,
+                )
+            };
+            if rf.slice_id < SIFT_SCOPE_INLINE_SCAN {
+                rf.slice_id += s.slice_base;
+            }
+            if !ref_fn.is_null() {
+                let mut mapped = rf;
+                crate::try_status!(unsafe {
+                    crate::status_of(
+                        err,
+                        sift_f2a_join_call_ref_fn(ref_fn, ref_arg, rf, &mut mapped),
+                    )
+                });
+                rf = mapped;
+            }
+            nl.refs[q] = rf;
         }
-        if !ref_fn.is_null() {
-            let mut mapped = rf;
-            crate::try_status!(unsafe {
-                sift_f2a_join_call_ref_fn(ref_fn, ref_arg, rf, &mut mapped, err)
-            });
-            rf = mapped;
-        }
-        nl.refs[q] = rf;
-    }
-    nl.refs_decoded = true;
-    SiftStatus::Ok
+        nl.refs_decoded = true;
+        SiftStatus::Ok
+    })
 }
 unsafe fn load_node(
     nl: &mut NodeLoaded,
@@ -504,7 +509,10 @@ unsafe fn load_node(
                 nd.ref_off
             };
             let mut blk_off = 0u64;
-            crate::try_status!(sift_rs_f2a_scope_l1_base(ns.meta, nd, &mut blk_off, err));
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_scope_l1_base(ns.meta, nd, &mut blk_off)
+            ));
             let bend = sift_block_end(&*nd);
             if bend < u64::from(old_base) || bend - u64::from(old_base) > u64::from(u32::MAX) {
                 return set_err(
@@ -529,12 +537,14 @@ unsafe fn load_node(
                     nl.buf.resize((blen as usize).max(4096), 0);
                 }
                 if blen > 0 {
-                    crate::try_status!(sift_f2a_bytes_read(
-                        ptr::from_ref(l1_sec),
-                        blk_off,
-                        u64::from(blen),
-                        nl.buf.as_mut_ptr().cast(),
+                    crate::try_status!(crate::status_of(
                         err,
+                        sift_f2a_bytes_read(
+                            ptr::from_ref(l1_sec),
+                            blk_off,
+                            u64::from(blen),
+                            nl.buf.as_mut_ptr().cast()
+                        )
                     ));
                 }
                 nl.blk = nl.buf.as_ptr().cast::<c_char>();
@@ -544,7 +554,7 @@ unsafe fn load_node(
         nl.refs_decoded = false;
         nl.valid = true;
         if need_refs {
-            return ensure_refs(nl, ns, s, ref_fn, ref_arg, err);
+            return crate::status_of(err, ensure_refs(nl, ns, s, ref_fn, ref_arg));
         }
         SiftStatus::Ok
     }

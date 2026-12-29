@@ -43,7 +43,6 @@ pub(super) const SIFT_BRIDGE_STRIPE_BUILDS: usize = 8;
 pub(super) const SIFT_BRIDGE_CONSUMER_SLOTS: usize = 16;
 pub(super) const SIFT_BRIDGE_WAIT_ITERS: i32 = 50;
 pub(super) const SIFT_BRIDGE_WAIT_MS: i32 = 10;
-#[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct BridgeBuild {
     in_use: bool,
@@ -52,8 +51,8 @@ pub(super) struct BridgeBuild {
     locator: CRelFileLocator,
     since_serial: u64,
 }
-#[repr(C)]
 #[derive(Copy, Clone)]
+#[repr(C)]
 pub(super) struct BridgeConsumer {
     in_use: bool,
     owner_pid: i32,
@@ -62,7 +61,6 @@ pub(super) struct BridgeConsumer {
     index_oid: u32,
     snap_version: u64,
 }
-#[repr(C)]
 #[derive(Copy, Clone)]
 pub(super) struct BridgeEntry {
     in_use: bool,
@@ -81,7 +79,6 @@ pub(super) struct BridgeEntry {
     new_gens: [u64; SIFT_BRIDGE_MAX_NEW],
     new_dv_sigs: [u64; SIFT_BRIDGE_MAX_NEW],
 }
-#[repr(C)]
 pub(super) struct BridgeStripeState {
     serial: u64,
     entries: [BridgeEntry; SIFT_BRIDGE_STRIPE_SLOTS],
@@ -125,7 +122,10 @@ pub(super) fn bridge_get(create: bool) -> *mut BridgeShmState {
     let mut ptr_out = ptr::null_mut();
     unsafe {
         pg_global::call(|eb| {
-            sift_pg_w6a_bridge_shm(create, size_of::<BridgeShmState>(), &mut ptr_out, eb)
+            crate::status_of(
+                eb,
+                sift_pg_w6a_bridge_shm(create, size_of::<BridgeShmState>(), &mut ptr_out),
+            )
         });
     }
     ptr_out.cast()
@@ -252,15 +252,17 @@ pub(super) unsafe fn bridge_input_extents(
             let (mut dvext, mut ndv, mut blocks, mut nblocks) =
                 (ptr::null_mut(), 0i32, ptr::null_mut(), 0i32);
             let mut eb = SiftErrBuf::default();
-            let st = sift_pg_w6a_bridge_part_extents(
-                rel,
-                part_id,
-                desc,
-                &mut dvext,
-                &mut ndv,
-                &mut blocks,
-                &mut nblocks,
+            let st = crate::status_of(
                 &mut eb,
+                sift_pg_w6a_bridge_part_extents(
+                    rel,
+                    part_id,
+                    desc,
+                    &mut dvext,
+                    &mut ndv,
+                    &mut blocks,
+                    &mut nblocks,
+                ),
             );
             {
                 let _ = sift_pg_mcxt_switch(old);
@@ -279,17 +281,17 @@ pub(super) unsafe fn bridge_input_extents(
             if ok {
                 for &e in opt_slice(blocks, nblocks.max(0) as usize) {
                     pg_rs_call(rel, |e2| {
-                        sift_pg_w6a_ext_vec_add(ext, e.start, e.nblocks, e2)
+                        crate::status_of(e2, sift_pg_w6a_ext_vec_add(ext, e.start, e.nblocks))
                     });
                 }
                 if (desc.flags & SIFT_PART_FLAG_PACKED_SLOT as u16) != 0 {
                     pg_rs_call(rel, |e2| {
-                        sift_pg_w6a_ext_vec_add(ext, desc.header_blk, 1, e2)
+                        crate::status_of(e2, sift_pg_w6a_ext_vec_add(ext, desc.header_blk, 1))
                     });
                 }
                 for &e in opt_slice(dvext, ndv.max(0) as usize) {
                     pg_rs_call(rel, |e2| {
-                        sift_pg_w6a_ext_vec_add(ext, e.start, e.nblocks, e2)
+                        crate::status_of(e2, sift_pg_w6a_ext_vec_add(ext, e.start, e.nblocks))
                     });
                 }
             }
@@ -339,7 +341,7 @@ pub unsafe fn sift_f2s_bridge_begin(
             let mut slen = 0u32;
             if out_d.dv_blk != INVALID_BLOCK_NUMBER {
                 pg_rs_call(rel, |eb| {
-                    sift_pg_w6a_dv_stream_len(rel, out_d.dv_blk, &mut slen, eb)
+                    crate::status_of(eb, sift_pg_w6a_dv_stream_len(rel, out_d.dv_blk, &mut slen))
                 });
             }
             new_sigs[i] = part_dv_sig(out_d, slen);
@@ -460,7 +462,15 @@ pub unsafe extern "C" fn sift_f2s_bridge_needed(rel: *mut HostRel) -> bool {
     unsafe {
         let (mut is_col_or_tbl, mut is_scoped, mut has_deps) = (false, false, false);
         pg_rs_call(rel, |eb| {
-            sift_pg_w6a_bridge_rel_flags(rel, &mut is_col_or_tbl, &mut is_scoped, &mut has_deps, eb)
+            crate::status_of(
+                eb,
+                sift_pg_w6a_bridge_rel_flags(
+                    rel,
+                    &mut is_col_or_tbl,
+                    &mut is_scoped,
+                    &mut has_deps,
+                ),
+            )
         });
         if !is_col_or_tbl {
             return false;
@@ -620,7 +630,11 @@ pub unsafe fn sift_f2s_bridge_prune(rel: *mut HostRel) {
     let (cx, old) = unsafe {
         crate::f2::scope::store::common::mcxt_create_switch(rel, c"sift scope bridge refs", false)
     };
-    unsafe { pg_rs_call(rel, |eb| sift_pg_horizon_vac_begin(rel, eb)) };
+    unsafe {
+        pg_rs_call(rel, |eb| {
+            crate::status_of(eb, sift_pg_horizon_vac_begin(rel))
+        })
+    };
     let all_read =
         unsafe { sift_f2s_foreach_summary(rel, Some(mark_summary_cb), inputs.as_mut_ptr().cast()) };
     if all_read {

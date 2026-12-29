@@ -204,37 +204,20 @@ fn copy_vec_to_host(bytes: &[u8]) -> *mut c_void {
         p.cast()
     }
 }
-pub(crate) struct SiftPreaggApplyCorrectionsArgs<'a0, 'a1> {
-    pub(crate) _index: *mut sift_abi::HostRel,
-    pub(crate) spec: *const CPreaggIndexSpec,
-    pub(crate) pa_data: *const c_void,
-    pub(crate) pa_len: u64,
-    pub(crate) dicts: *const *const SiftDictEnc,
-    pub(crate) ncols: c_int,
-    pub(crate) ngranules: u32,
-    pub(crate) by_granule: bool,
-    pub(crate) corrs: *const CSiftTransformPreaggCorrs,
-    pub(crate) filters: *const SiftPreaggCorrFilterC,
-    pub(crate) nfilters: c_int,
-    pub(crate) out_data: &'a0 mut *mut c_void,
-    pub(crate) out_len: &'a1 mut u64,
-}
 pub(crate) unsafe fn sift_preagg_apply_corrections(
-    SiftPreaggApplyCorrectionsArgs {
-        _index,
-        spec,
-        pa_data,
-        pa_len,
-        dicts,
-        ncols,
-        ngranules,
-        by_granule,
-        corrs,
-        filters,
-        nfilters,
-        out_data,
-        out_len,
-    }: SiftPreaggApplyCorrectionsArgs<'_, '_>,
+    _index: *mut sift_abi::HostRel,
+    spec: *const CPreaggIndexSpec,
+    pa_data: *const c_void,
+    pa_len: u64,
+    dicts: *const *const SiftDictEnc,
+    ncols: c_int,
+    ngranules: u32,
+    by_granule: bool,
+    corrs: *const CSiftTransformPreaggCorrs,
+    filters: *const SiftPreaggCorrFilterC,
+    nfilters: c_int,
+    out_data: &mut *mut c_void,
+    out_len: &mut u64,
 ) -> bool {
     unsafe {
         let group_leaf: c_int = {
@@ -253,56 +236,40 @@ pub(crate) unsafe fn sift_preagg_apply_corrections(
         }
         let mut ok = false;
         pg_global::result(|| {
-            sift_rs_preagg_apply_corrections(SiftRsPreaggApplyCorrectionsArgs {
-                pa_data: opt_slice(pa_data.cast::<u8>(), pa_len as usize),
+            sift_rs_preagg_apply_corrections(
+                opt_slice(pa_data.cast::<u8>(), pa_len as usize),
                 group_leaf,
                 dicts,
                 ncols,
                 ngranules,
                 by_granule,
-                corrs: opt_slice(
+                opt_slice(
                     cr.corrs.cast::<SiftTransformCorrectionC>(),
                     cr.ncorrs as usize,
                 ),
-                payload: opt_slice(cr.payload, cr.payload_bytes as usize),
-                filters: opt_slice(filters, nfilters.max(0) as usize),
+                opt_slice(cr.payload, cr.payload_bytes as usize),
+                opt_slice(filters, nfilters.max(0) as usize),
                 out_data,
                 out_len,
-                out_ok: &mut ok,
-            })
+                &mut ok,
+            )
         });
         ok
     }
 }
-pub(crate) struct SiftRsPreaggApplyCorrectionsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub(crate) pa_data: &'a0 [u8],
-    pub(crate) group_leaf: c_int,
-    pub(crate) dicts: *const *const SiftDictEnc,
-    pub(crate) ncols: c_int,
-    pub(crate) ngranules: u32,
-    pub(crate) by_granule: bool,
-    pub(crate) corrs: &'a1 [SiftTransformCorrectionC],
-    pub(crate) payload: &'a2 [u8],
-    pub(crate) filters: &'a3 [SiftPreaggCorrFilterC],
-    pub(crate) out_data: &'a4 mut *mut c_void,
-    pub(crate) out_len: &'a5 mut u64,
-    pub(crate) out_ok: &'a6 mut bool,
-}
 pub(crate) unsafe fn sift_rs_preagg_apply_corrections(
-    SiftRsPreaggApplyCorrectionsArgs {
-        pa_data,
-        group_leaf,
-        dicts,
-        ncols,
-        ngranules,
-        by_granule,
-        corrs,
-        payload,
-        filters,
-        out_data,
-        out_len,
-        out_ok,
-    }: SiftRsPreaggApplyCorrectionsArgs<'_, '_, '_, '_, '_, '_, '_>,
+    pa_data: &[u8],
+    group_leaf: c_int,
+    dicts: *const *const SiftDictEnc,
+    ncols: c_int,
+    ngranules: u32,
+    by_granule: bool,
+    corrs: &[SiftTransformCorrectionC],
+    payload: &[u8],
+    filters: &[SiftPreaggCorrFilterC],
+    out_data: &mut *mut c_void,
+    out_len: &mut u64,
+    out_ok: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (pa_sl, corr_sl, pay_sl, flt_sl, od, ol, ok_p) = (

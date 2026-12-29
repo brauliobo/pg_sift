@@ -1,19 +1,19 @@
 use crate::f2::scope::common::Datum;
 use crate::f2::scope::unnest::two_plan::helpers::{
-    OuterKvecScratch, OuterOutputs, TwoOuterEmitTableArgs, TwoOuterFillOutputsArgs,
-    two_cov_batch_view, two_outer_direct_val, two_outer_emit_table, two_outer_fill_outputs,
-    two_outer_fsum_add, two_outer_mark_spine, two_outer_plan_meta, two_outer_spine_probe,
+    OuterKvecScratch, OuterOutputs, two_cov_batch_view, two_outer_direct_val, two_outer_emit_table,
+    two_outer_fill_outputs, two_outer_fsum_add, two_outer_mark_spine, two_outer_plan_meta,
+    two_outer_spine_probe,
 };
 use crate::f2::scope::unnest::two_plan::spine::{
-    TwoStreamOuterPlanBuildArgs, outer_datum_word, two_stream_outer_plan_build, two_stream_word,
+    outer_datum_word, two_stream_outer_plan_build, two_stream_word,
 };
 use crate::f2::scope::unnest::two_plan::{StreamOuterPlan, StreamPlan};
 use crate::shared::{CSiftStrView, CSiftVec};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
+use sift_abi::SiftStatus;
 use sift_abi::agg::SVEC_I32;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_agg::unnest::parallel_streams::{
     ApplyTwoCovDatesArgs, apply_two_cov_dates, outer_distinct_hash, outer_key_hash_words,
 };
@@ -91,8 +91,8 @@ pub struct COuterPlanMeta {
     pub lit_sv: *const CSiftStrView,
     pub lit_datum: *const Datum,
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
+#[repr(C)]
 pub struct CTwoCovBatchView {
     pub active: bool,
     pub whole_skip: bool,
@@ -160,16 +160,6 @@ fn i128_acc_add(acc: &mut CAggAcc, x: i64) {
     let next = cur.wrapping_add(i128::from(x)) as u128;
     acc.v0 = next as u64;
     acc.v1 = (next >> 64) as i64;
-}
-struct AddCommonArgs {
-    arm_idx: u8,
-    words: *const *mut CSiftVec,
-    row: u16,
-    direct_words: *const i64,
-    key_valid: u32,
-    agg_vals: *const CStreamParValue,
-    agg_valid: u32,
-    fact: u16,
 }
 impl StreamOuterBatchState {
     fn reset_active(&mut self) {
@@ -325,16 +315,14 @@ impl StreamOuterBatchState {
     }
     fn add_common(
         &mut self,
-        AddCommonArgs {
-            arm_idx,
-            words,
-            row,
-            direct_words,
-            key_valid,
-            agg_vals,
-            agg_valid,
-            fact,
-        }: AddCommonArgs,
+        arm_idx: u8,
+        words: *const *mut CSiftVec,
+        row: u16,
+        direct_words: *const i64,
+        key_valid: u32,
+        agg_vals: *const CStreamParValue,
+        agg_valid: u32,
+        fact: u16,
     ) {
         unsafe {
             if self.full {
@@ -409,17 +397,17 @@ impl StreamOuterBatchState {
                 prefetch_t0(self.acc.as_ptr().add(group * naggs).cast());
                 prefetch_t0(self.groups.as_ptr().add(group).cast());
             }
-            two_outer_fill_outputs(TwoOuterFillOutputsArgs {
-                p_raw: &*self.plan_ptr.cast::<StreamOuterPlan>(),
+            two_outer_fill_outputs(
+                &*self.plan_ptr.cast::<StreamOuterPlan>(),
                 arm_idx,
                 words,
                 row,
-                dw: direct_words,
-                kv: key_valid,
-                av: agg_vals,
-                av_valid: agg_valid,
-                out: self.outputs.get_unchecked_mut(a),
-            });
+                direct_words,
+                key_valid,
+                agg_vals,
+                agg_valid,
+                self.outputs.get_unchecked_mut(a),
+            );
             let distinct_mask = self.meta.distinct;
             let disjoint_mask = self.meta.disjoint;
             if distinct_mask != 0
@@ -656,16 +644,16 @@ pub unsafe fn sift_two_stream_outer_add(
     fact: u16,
 ) {
     let (st, r) = unsafe { (&mut *b, row) };
-    st.add_common(AddCommonArgs {
-        arm_idx: r.arm,
+    st.add_common(
+        r.arm,
         words,
-        row: r.row,
-        direct_words: ptr::null(),
-        key_valid: r.key_valid,
-        agg_vals: r.agg.as_ptr(),
-        agg_valid: r.agg_valid,
+        r.row,
+        ptr::null(),
+        r.key_valid,
+        r.agg.as_ptr(),
+        r.agg_valid,
         fact,
-    });
+    );
 }
 pub unsafe fn sift_two_stream_outer_add_words(
     b: *mut StreamOuterBatchState,
@@ -673,57 +661,32 @@ pub unsafe fn sift_two_stream_outer_add_words(
     fact: u16,
 ) {
     let st = unsafe { &mut *b };
-    st.add_common(AddCommonArgs {
-        arm_idx: r.arm,
-        words: ptr::null(),
-        row: 0,
-        direct_words: r.key.as_ptr(),
-        key_valid: r.key_valid,
-        agg_vals: r.agg.as_ptr(),
-        agg_valid: r.agg_valid,
+    st.add_common(
+        r.arm,
+        ptr::null(),
+        0,
+        r.key.as_ptr(),
+        r.key_valid,
+        r.agg.as_ptr(),
+        r.agg_valid,
         fact,
-    });
-}
-#[derive(Debug)]
-pub struct SiftRsTwoStreamOuterPlanArgs<'a0, 'a1> {
-    pub out: &'a0 mut Option<StreamOuterPlan>,
-    pub plan: &'a1 StreamPlan,
-    pub inputs: *const c_void,
-    pub fold: *mut c_void,
-    pub spine: *mut c_void,
-    pub spine_keys: *const sift_abi::PgList,
-    pub codes: *mut c_void,
-    pub coded: u32,
-    pub disjoint: bool,
-    pub err: *mut SiftErrBuf,
+    );
 }
 pub unsafe fn sift_rs_two_stream_outer_plan(
-    SiftRsTwoStreamOuterPlanArgs {
-        out,
-        plan,
-        inputs,
-        fold,
-        spine,
-        spine_keys,
-        codes,
-        coded,
-        disjoint,
-        err,
-    }: SiftRsTwoStreamOuterPlanArgs<'_, '_>,
-) -> SiftStatus {
+    out: &mut Option<StreamOuterPlan>,
+    plan: &StreamPlan,
+    inputs: *const c_void,
+    fold: *mut c_void,
+    spine: *mut c_void,
+    spine_keys: *const sift_abi::PgList,
+    codes: *mut c_void,
+    coded: u32,
+    disjoint: bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
-        two_stream_outer_plan_build(TwoStreamOuterPlanBuildArgs {
-            plan,
-            inputs,
-            fold,
-            spine,
-            spine_keys,
-            codes,
-            coded,
-            disjoint,
-            out_opt: out,
-            err,
-        })
+        two_stream_outer_plan_build(
+            plan, inputs, fold, spine, spine_keys, codes, coded, disjoint, out,
+        )
     }
 }
 pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
@@ -732,9 +695,8 @@ pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
     b: *const StreamOuterBatchState,
     codes: *const c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let st = &*b;
         if st.full {
             *ok_out = false;
@@ -744,14 +706,18 @@ pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
             two_outer_mark_spine(st.plan_ptr.cast(), &st.spine_matched);
         }
         let mut emit = |groups, acc, cells, values| {
-            two_outer_emit_table(
-                scratch,
-                fold.cast(),
-                st.plan_ptr.cast(),
-                codes.cast(),
-                groups,
-                acc,
-                TwoOuterEmitTableArgs { cells, values, err },
+            crate::status_of(
+                err,
+                two_outer_emit_table(
+                    scratch,
+                    fold.cast(),
+                    st.plan_ptr.cast(),
+                    codes.cast(),
+                    groups,
+                    acc,
+                    cells,
+                    values,
+                ),
             )
         };
         for seg in &st.segs[..st.sealed] {
@@ -760,7 +726,7 @@ pub(crate) unsafe fn sift_rs_two_stream_outer_emit(
         crate::try_status!(emit(&st.groups, &st.acc, st.cells, &st.values));
         *ok_out = true;
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_f2_unnest_apply_two_cov_mask(
     u: *mut c_void,

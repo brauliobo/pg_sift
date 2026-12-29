@@ -136,12 +136,14 @@ impl RoutePartCur {
             self.id_buf_lo = idx;
             self.id_buf_n = (ROUTE_CUR_BATCH as u32).min(self.v.h.nentities - idx);
             crate::check_status(unsafe {
-                sift_f2a_bytes_read(
-                    self.v.s,
-                    self.v.ids + u64::from(idx) * 8,
-                    u64::from(self.id_buf_n) * 8,
-                    self.id_buf.as_mut_ptr().cast(),
+                crate::status_of(
                     err,
+                    sift_f2a_bytes_read(
+                        self.v.s,
+                        self.v.ids + u64::from(idx) * 8,
+                        u64::from(self.id_buf_n) * 8,
+                        self.id_buf.as_mut_ptr().cast(),
+                    ),
                 )
             })?;
         }
@@ -154,12 +156,14 @@ impl RoutePartCur {
                 let rlen = (*self.raw).len;
                 if self.raw_pos < rlen {
                     let rsz = size_of::<SiftEntRoutePartRecC>() as u64;
-                    crate::try_status!(sift_f2a_bytes_read(
-                        self.raw,
-                        self.raw_pos,
-                        rsz,
-                        ptr::from_mut(&mut self.cur).cast(),
+                    crate::try_status!(crate::status_of(
                         err,
+                        sift_f2a_bytes_read(
+                            self.raw,
+                            self.raw_pos,
+                            rsz,
+                            ptr::from_mut(&mut self.cur).cast()
+                        )
                     ));
                     self.raw_pos += rsz;
                     self.valid = true;
@@ -175,12 +179,14 @@ impl RoutePartCur {
                     if self.tr_pos >= self.tr_buf_lo + self.tr_buf_n {
                         self.tr_buf_lo = self.tr_pos;
                         self.tr_buf_n = (ROUTE_CUR_BATCH as u32).min(self.tr_total - self.tr_pos);
-                        crate::try_status!(sift_f2a_bytes_read(
-                            self.v.s,
-                            self.tr_off + u64::from(self.tr_buf_lo) * tsz,
-                            u64::from(self.tr_buf_n) * tsz,
-                            self.tr_buf.as_mut_ptr().cast(),
+                        crate::try_status!(crate::status_of(
                             err,
+                            sift_f2a_bytes_read(
+                                self.v.s,
+                                self.tr_off + u64::from(self.tr_buf_lo) * tsz,
+                                u64::from(self.tr_buf_n) * tsz,
+                                self.tr_buf.as_mut_ptr().cast()
+                            )
                         ));
                     }
                     let tr = self.tr_buf[(self.tr_pos - self.tr_buf_lo) as usize];
@@ -214,13 +220,15 @@ impl RoutePartCur {
                     }
                     let cnt = loop {
                         let mut cnt = 0u32;
-                        crate::try_status!(ent_route_view_homes_inner(
-                            &self.v,
-                            self.ent_pos,
-                            self.home_buf.as_mut_ptr(),
-                            self.home_buf.len() as u32,
-                            &mut cnt,
+                        crate::try_status!(crate::status_of(
                             err,
+                            ent_route_view_homes_inner(
+                                &self.v,
+                                self.ent_pos,
+                                self.home_buf.as_mut_ptr(),
+                                self.home_buf.len() as u32,
+                                &mut cnt
+                            )
                         ));
                         if (cnt as usize) <= self.home_buf.len() {
                             break cnt;
@@ -270,33 +278,34 @@ impl RoutePartCur {
                 let tail_off = sift_ent_route_base_len(&self.v.h);
                 let mut ph = SiftEntRoutePartsHdrC::default();
                 let ph_sz = size_of::<SiftEntRoutePartsHdrC>() as u64;
-                crate::try_status!(sift_f2a_bytes_read(
-                    sec,
-                    tail_off,
-                    ph_sz,
-                    ptr::from_mut(&mut ph).cast(),
+                crate::try_status!(crate::status_of(
                     err,
+                    sift_f2a_bytes_read(sec, tail_off, ph_sz, ptr::from_mut(&mut ph).cast())
                 ));
                 self.tr_total = ph.nentries;
                 self.tr_off = tail_off + ph_sz + u64::from(ph.nparts) * 8;
                 self.pgens = vec![0u64; ph.nparts as usize];
                 self.keys = vec![0i64; self.v.h.nhome_keys as usize];
                 if ph.nparts > 0 {
-                    crate::try_status!(sift_f2a_bytes_read(
-                        sec,
-                        tail_off + ph_sz,
-                        u64::from(ph.nparts) * 8,
-                        self.pgens.as_mut_ptr().cast(),
+                    crate::try_status!(crate::status_of(
                         err,
+                        sift_f2a_bytes_read(
+                            sec,
+                            tail_off + ph_sz,
+                            u64::from(ph.nparts) * 8,
+                            self.pgens.as_mut_ptr().cast()
+                        )
                     ));
                 }
                 if self.v.h.nhome_keys > 0 {
-                    crate::try_status!(sift_f2a_bytes_read(
-                        sec,
-                        self.v.keys,
-                        u64::from(self.v.h.nhome_keys) * 8,
-                        self.keys.as_mut_ptr().cast(),
+                    crate::try_status!(crate::status_of(
                         err,
+                        sift_f2a_bytes_read(
+                            sec,
+                            self.v.keys,
+                            u64::from(self.v.h.nhome_keys) * 8,
+                            self.keys.as_mut_ptr().cast()
+                        )
                     ));
                 }
                 if !ret_sorted.is_empty() && ph.nparts > 0 {
@@ -371,8 +380,7 @@ unsafe fn kway_next(
 unsafe fn write_empty_route_parts(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     max_part_gen: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let hd = SiftEntRouteHeaderC {
             magic: SIFT_ENT_ROUTE_MAGIC,
@@ -390,8 +398,8 @@ unsafe fn write_empty_route_parts(
             nentries: 0,
             pad: 0,
         };
-        crate::try_status!(crate::f2::cube::write_pod_st(out, &hd, err));
-        crate::try_status!(crate::f2::cube::write_pod_st(out, &ph, err));
-        sift_f2a_scope_write_pad(out, err)
+        crate::f2::cube::write_pod_st(out, &hd)?;
+        crate::f2::cube::write_pod_st(out, &ph)?;
+        sift_f2a_scope_write_pad(out)
     }
 }

@@ -75,8 +75,8 @@ pub struct CScopeCfg {
     pub _rest1: [u8; 15],
 }
 /// Exact C ABI mirror of `SiftF2ScopeSpanMask` (48 bytes).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
+#[repr(C)]
 pub(crate) struct CScopeSpanMask {
     pub span: CSiftScopeSpan,
     pub mask: SiftScopeReadMaskC,

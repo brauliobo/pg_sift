@@ -108,7 +108,10 @@ pub(crate) fn table_tuple_hash(
         } else {
             let mut hv = 0u32;
             crate::check_status(unsafe {
-                pg_lookup_text_hash(pg_ctx.cast(), tbl.key_coll[j], tk[j], &mut hv, err)
+                crate::status_of(
+                    err,
+                    pg_lookup_text_hash(pg_ctx.cast(), tbl.key_coll[j], tk[j], &mut hv),
+                )
             })?;
             hv
         };
@@ -137,13 +140,15 @@ pub(crate) fn table_tuple_eq(
         } else {
             let mut eq = false;
             crate::check_status(unsafe {
-                pg_lookup_text_eq(
-                    pg_ctx.cast(),
-                    tbl.key_coll[j],
-                    tbl.tkeys[base + j],
-                    tk[j],
-                    &mut eq,
+                crate::status_of(
                     err,
+                    pg_lookup_text_eq(
+                        pg_ctx.cast(),
+                        tbl.key_coll[j],
+                        tbl.tkeys[base + j],
+                        tk[j],
+                        &mut eq,
+                    ),
                 )
             })?;
             if !eq {
@@ -153,29 +158,16 @@ pub(crate) fn table_tuple_eq(
     }
     Ok(true)
 }
-struct TableInsertArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pg_ctx: *const c_void,
-    tbl: &'a0 mut LookupTable,
-    used_bytes: &'a1 mut usize,
-    budget: usize,
-    ik: &'a2 [i64],
-    tk: &'a3 [Datum],
-    vals: &'a4 [Datum],
-    nulls: &'a5 [bool],
-    err: &'a6 mut SiftErrBuf,
-}
 fn table_insert(
-    TableInsertArgs {
-        pg_ctx,
-        tbl,
-        used_bytes,
-        budget,
-        ik,
-        tk,
-        vals,
-        nulls,
-        err,
-    }: TableInsertArgs<'_, '_, '_, '_, '_, '_, '_>,
+    pg_ctx: *const c_void,
+    tbl: &mut LookupTable,
+    used_bytes: &mut usize,
+    budget: usize,
+    ik: &[i64],
+    tk: &[Datum],
+    vals: &[Datum],
+    nulls: &[bool],
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let (nk, no) = (tbl.nkeys, tbl.nout);
     if tbl.nrows * 2 >= tbl.cap {
@@ -262,20 +254,16 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
     sp: *const sift_abi::handles::SiftAggSpec,
     out: &mut *mut c_void,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         sift_f2_scope_lookup_free(out);
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp.cast(), ptr::null(), &mut info);
         let mut budget = 0usize;
         let mut pg_ctx = ptr::null_mut();
-        crate::try_status!(pg_lookup_ctx_new(
-            css,
-            sp.cast(),
-            &mut budget,
-            &mut pg_ctx,
-            err
+        crate::try_status!(crate::status_of(
+            err,
+            pg_lookup_ctx_new(css, sp.cast(), &mut budget, &mut pg_ctx)
         ));
         let nlookups = info.nlookups.max(0) as usize;
         let nlg = info.nlookup_groups.max(0) as usize;
@@ -285,8 +273,10 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         let mut map_key_datums = vec![0usize; if info.map_each { nmap } else { 0 }];
         if info.map_each && nmap > 0 {
             used_bytes += nmap * size_of::<Datum>();
-            let st =
-                pg_lookup_map_keys_init(pg_ctx.cast(), sp.cast(), map_key_datums.as_mut_ptr(), err);
+            let st = crate::status_of(
+                err,
+                pg_lookup_map_keys_init(pg_ctx.cast(), sp.cast(), map_key_datums.as_mut_ptr()),
+            );
             if st != SiftStatus::Ok {
                 pg_lookup_ctx_free(pg_ctx.cast());
                 return st;
@@ -307,8 +297,10 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             }
             used_bytes += init_bytes;
             let mut tbl_ok = false;
-            let st =
-                pg_lookup_begin_table(pg_ctx.cast(), css, sp.cast(), k as i32, &mut tbl_ok, err);
+            let st = crate::status_of(
+                err,
+                pg_lookup_begin_table(pg_ctx.cast(), css, sp.cast(), k as i32, &mut tbl_ok),
+            );
             if st != SiftStatus::Ok {
                 pg_lookup_ctx_free(pg_ctx.cast());
                 return st;
@@ -345,21 +337,23 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                     return st;
                 }
                 let mut row_st = 0i32;
-                let st = pg_lookup_next_row(PgLookupNextRowArgs {
-                    ptr: pg_ctx.cast(),
-                    sp_p: sp.cast(),
-                    k: k as i32,
-                    map_keys: mk_ptr,
-                    nmap: nmap as i32,
-                    ik: ik.as_mut_ptr(),
-                    tk: tk.as_mut_ptr(),
-                    ov: crate::nullable_mut(&mut ov),
-                    on: crate::nullable_mut(&mut on),
-                    used_bytes: &mut used_bytes,
-                    budget,
-                    status_out: &mut row_st,
+                let st = crate::status_of(
                     err,
-                });
+                    pg_lookup_next_row(
+                        pg_ctx.cast(),
+                        sp.cast(),
+                        k as i32,
+                        mk_ptr,
+                        nmap as i32,
+                        ik.as_mut_ptr(),
+                        tk.as_mut_ptr(),
+                        crate::nullable_mut(&mut ov),
+                        crate::nullable_mut(&mut on),
+                        &mut used_bytes,
+                        budget,
+                        &mut row_st,
+                    ),
+                );
                 if st != SiftStatus::Ok {
                     pg_lookup_ctx_free(pg_ctx.cast());
                     return st;
@@ -372,17 +366,17 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
                             failed = true;
                             break;
                         }
-                        match table_insert(TableInsertArgs {
+                        match table_insert(
                             pg_ctx,
-                            tbl: &mut tbl,
-                            used_bytes: &mut used_bytes,
+                            &mut tbl,
+                            &mut used_bytes,
                             budget,
-                            ik: &ik,
-                            tk: &tk,
-                            vals: &ov,
-                            nulls: &on,
+                            &ik,
+                            &tk,
+                            &ov,
+                            &on,
                             err,
-                        }) {
+                        ) {
                             Ok(true) => {}
                             Ok(false) => {
                                 failed = true;
@@ -419,14 +413,16 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         let mut group_null_val = vec![0usize; nlg];
         let mut group_null_isnull = vec![false; nlg];
         let mut grp_ok = false;
-        let st = pg_lookup_init_groups(
-            pg_ctx.cast(),
-            css,
-            sp.cast(),
-            crate::nullable_mut(&mut group_null_val),
-            crate::nullable_mut(&mut group_null_isnull),
-            &mut grp_ok,
+        let st = crate::status_of(
             err,
+            pg_lookup_init_groups(
+                pg_ctx.cast(),
+                css,
+                sp.cast(),
+                crate::nullable_mut(&mut group_null_val),
+                crate::nullable_mut(&mut group_null_isnull),
+                &mut grp_ok,
+            ),
         );
         if st != SiftStatus::Ok {
             pg_lookup_ctx_free(pg_ctx.cast());
@@ -448,16 +444,18 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
             let mut mv = vec![0usize; nmap];
             let mut mn = vec![false; nmap];
             for ms in 0..nmap {
-                let st = pg_lookup_eval_map_null(PgLookupEvalMapNullArgs {
-                    ptr: pg_ctx.cast(),
-                    css,
-                    _sp: sp.cast(),
-                    s: s as i32,
-                    _ms: ms as i32,
-                    v_out: &mut mv[ms],
-                    n_out: &mut mn[ms],
+                let st = crate::status_of(
                     err,
-                });
+                    pg_lookup_eval_map_null(
+                        pg_ctx.cast(),
+                        css,
+                        sp.cast(),
+                        s as i32,
+                        ms as i32,
+                        &mut mv[ms],
+                        &mut mn[ms],
+                    ),
+                );
                 if st != SiftStatus::Ok {
                     pg_lookup_ctx_free(pg_ctx.cast());
                     return st;
@@ -479,5 +477,5 @@ pub unsafe fn sift_rs_scope_lookup_prepare(
         *out = Box::into_raw(state).cast();
         *ok_out = true;
         SiftStatus::Ok
-    }
+    })
 }

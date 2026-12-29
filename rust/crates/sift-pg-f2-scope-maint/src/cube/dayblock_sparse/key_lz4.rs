@@ -21,7 +21,7 @@ pub(crate) unsafe fn sparse_merge_day_inner(
             c.bad = true;
             return Ok(false);
         }
-        let st = sday_merge_cube_inner(dst, cube.shape, day_id, &cube, err);
+        let st = crate::status_of(err, sday_merge_cube_inner(dst, cube.shape, day_id, &cube));
         sift_scube_free(&mut cube);
         st.into_result()?;
         Ok(true)
@@ -33,18 +33,17 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
     out_buf: *mut u8,
     entry: &mut SiftScopeDayBlockEntryC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let force_dense = sift_test_scope_force_dense.load(core::sync::atomic::Ordering::Relaxed);
         if force_dense || dt.is_null() {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let dtr = &*dt;
         if dtr.n == 0 {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (first_day, last_day) = ((*dtr.e).day_id, (*dtr.e.add((dtr.n - 1) as usize)).day_id);
         let first_mid = scope_month_of(sift_scope_day_start(first_day));
@@ -52,7 +51,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
         let span = i64::from(last_mid) - i64::from(first_mid);
         if span < 0 || span > i64::from(u32::MAX) {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let (mut nmonths, mut k) = (0u32, 0u32);
         while k < dtr.n {
@@ -69,7 +68,7 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
         }
         if nmonths <= 1 {
             *ok_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let vf = sparse_analyze_inner(dtr, 0, dtr.n);
         let mut raw = Vec::new();
@@ -87,7 +86,10 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
                 }
                 let d = dj - mstart;
                 if !(0..31).contains(&d) {
-                    return set_err(err, SiftStatus::ErrInvariant, "dayblock: day outside month");
+                    return Err(crate::err_of(
+                        SiftStatus::ErrInvariant,
+                        "dayblock: day outside month",
+                    ));
                 }
                 mask |= 1u32 << (d as u32);
                 j += 1;
@@ -97,11 +99,11 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
             }
             put_var(&mut raw, u64::from(mask));
             for kk in i..j {
-                crate::try_status!(sparse_write_day_vec(&mut raw, dtr, kk, vf, err));
+                sparse_write_day_vec(&mut raw, dtr, kk, vf)?;
             }
             if raw.len() > SIFT_DAYBLOCK_KEY_PACK_MAX_RAW {
                 *ok_out = false;
-                return SiftStatus::Ok;
+                return Ok(());
             }
             prev_mid = mid;
             i = j;
@@ -125,9 +127,9 @@ pub unsafe fn sift_rs_f2a_dayblock_pack_key(
             flags: SIFT_DAYBLOCK_KEY_PACK | if is_lz4 { SIFT_DAYBLOCK_LZ4 } else { 0 },
             pad: [0; 3],
         };
-        crate::try_status!(si_append(out_buf.cast(), stored_bytes, err));
+        crate::call_host_ptr(|err| si_append(out_buf.cast(), stored_bytes, err))?;
         *ok_out = true;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 fn sparse_read_key_month_hdr(
@@ -170,29 +172,16 @@ fn sparse_key_open(
     *cur_mid = i64::from(entry.month_id);
     true
 }
-pub(crate) struct SparseKeyWalkInnerArgs<'a0> {
-    pub(crate) bytes: *const c_char,
-    pub(crate) entry: &'a0 SiftScopeDayBlockEntryC,
-    pub(crate) lo_day: i32,
-    pub(crate) hi_day: i32,
-    pub(crate) out: *mut SiftScopeCubeAccC,
-    pub(crate) any: *mut bool,
-    pub(crate) per_day: bool,
-    pub(crate) dst: *mut SiftScopeDayTableC,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sparse_key_walk_inner(
-    SparseKeyWalkInnerArgs {
-        bytes,
-        entry,
-        lo_day,
-        hi_day,
-        out,
-        any,
-        per_day,
-        dst,
-        err,
-    }: SparseKeyWalkInnerArgs<'_>,
+    bytes: *const c_char,
+    entry: &SiftScopeDayBlockEntryC,
+    lo_day: i32,
+    hi_day: i32,
+    out: *mut SiftScopeCubeAccC,
+    any: *mut bool,
+    per_day: bool,
+    dst: *mut SiftScopeDayTableC,
+    err: *mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if (entry.flags & !SIFT_DAYBLOCK_KNOWN) != 0 || (entry.flags & SIFT_DAYBLOCK_KEY_PACK) == 0
@@ -236,16 +225,14 @@ pub(crate) unsafe fn sparse_key_walk_inner(
                             0
                         };
                         if !crate::f2::cube::dayblock::unpack::sparse_read_and_put_day(
-                            crate::f2::cube::dayblock::unpack::SparseReadAndPutDayArgs {
-                                c: &mut c,
-                                sh: &sh,
-                                vf,
-                                day_id,
-                                want,
-                                out_slot: out.add(at),
-                                any_slot: any.add(at),
-                                err,
-                            },
+                            &mut c,
+                            &sh,
+                            vf,
+                            day_id,
+                            want,
+                            out.add(at),
+                            any.add(at),
+                            err,
                         )? {
                             break;
                         }
@@ -256,52 +243,26 @@ pub(crate) unsafe fn sparse_key_walk_inner(
         Ok(!c.bad && c.p == c.end)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsF2aDayblockSparseKeyWalkArgs<'a0, 'a1> {
-    pub bytes: *const c_char,
-    pub entry: &'a0 SiftScopeDayBlockEntryC,
-    pub lo_day: i32,
-    pub hi_day: i32,
-    pub out: *mut SiftScopeCubeAccC,
-    pub any: *mut bool,
-    pub per_day: bool,
-    pub dst: *mut SiftScopeDayTableC,
-    pub ok_out: *mut bool,
-    pub err: &'a1 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_f2a_dayblock_sparse_key_walk(
-    SiftRsF2aDayblockSparseKeyWalkArgs {
-        bytes,
-        entry,
-        lo_day,
-        hi_day,
-        out,
-        any,
-        per_day,
-        dst,
-        ok_out,
-        err,
-    }: SiftRsF2aDayblockSparseKeyWalkArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
-        match sparse_key_walk_inner(SparseKeyWalkInnerArgs {
-            bytes,
-            entry: &*entry,
-            lo_day,
-            hi_day,
-            out,
-            any,
-            per_day,
-            dst,
-            err,
-        }) {
+    bytes: *const c_char,
+    entry: &SiftScopeDayBlockEntryC,
+    lo_day: i32,
+    hi_day: i32,
+    out: *mut SiftScopeCubeAccC,
+    any: *mut bool,
+    per_day: bool,
+    dst: *mut SiftScopeDayTableC,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
+        match sparse_key_walk_inner(bytes, &*entry, lo_day, hi_day, out, any, per_day, dst, err) {
             Ok(ok) => {
                 *ok_out = ok;
                 SiftStatus::Ok
             }
             Err(st) => st,
         }
-    }
+    })
 }
 pub(crate) fn lz4_wrap_write_alg_vec(raw: &[u8], alg_base: u8, out: &mut Vec<u8>) {
     let packed = if raw.len() >= 128 && scope_inner_lz4() {
@@ -345,7 +306,7 @@ pub(crate) unsafe fn lz4_wrap_read_ex_inner(
             return Ok(false);
         }
         sift_pg_base::guard::write_opt(is_sparse, alg == 3);
-        crate::check_status(require_lz4(err))?;
+        crate::check_status(crate::status_of(err, require_lz4()))?;
         let mut rlen_bytes = [0u8; 4];
         ptr::copy_nonoverlapping(bytes.add(1).cast::<u8>(), rlen_bytes.as_mut_ptr(), 4);
         let rlen = u32::from_ne_bytes(rlen_bytes);

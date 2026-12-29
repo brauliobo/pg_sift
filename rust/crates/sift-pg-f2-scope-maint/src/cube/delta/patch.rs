@@ -1,41 +1,20 @@
 use super::*;
-pub(crate) struct SiftRsF2aScopeCubeLiveArgs<'a0> {
-    pub(crate) m: *const SiftScopeMetaC,
-    pub(crate) r: *const SiftScopeL2RootC,
-    pub(crate) q: *const SiftScopeQueryNeedsC,
-    pub(crate) e: *const sift_abi::HostScopeEntity,
-    pub(crate) out: *mut SiftScopeCubeAccC,
-    pub(crate) st_in: *mut SiftScopeDeltaStatsC,
-    pub(crate) has_out: *mut bool,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
-    SiftRsF2aScopeCubeLiveArgs {
-        m,
-        r,
-        q,
-        e,
-        out,
-        st_in,
-        has_out,
-        err,
-    }: SiftRsF2aScopeCubeLiveArgs<'_>,
-) -> SiftStatus {
-    unsafe {
+    m: *const SiftScopeMetaC,
+    r: *const SiftScopeL2RootC,
+    q: *const SiftScopeQueryNeedsC,
+    e: *const sift_abi::HostScopeEntity,
+    out: *mut SiftScopeCubeAccC,
+    st_in: *mut SiftScopeDeltaStatsC,
+    has_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let mut local = SiftScopeDeltaStatsC::default();
         let st_ptr = if st_in.is_null() { &mut local } else { st_in };
         let mut have = false;
-        crate::try_status!(sift_rs_f2a_scope_object_cube_live(
-            SiftRsF2aScopeObjectCubeLiveArgs {
-                m,
-                r,
-                q,
-                e,
-                out,
-                st_out: st_ptr,
-                has_out: &mut have,
-                err
-            }
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2a_scope_object_cube_live(m, r, q, e, out, st_ptr, &mut have)
         ));
         if (*st_ptr).aborted {
             *has_out = false;
@@ -44,13 +23,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
         let (rr, qr) = (&*r, &*q);
         let mut added = SiftScopeCubeAccC::default();
         let mut has_added = false;
-        let st = sift_f2a_ent_added_cube(
-            e,
-            rr.scope_key,
-            span_month(qr.month),
-            &raw mut added,
-            &mut has_added,
+        let st = crate::status_of(
             err,
+            sift_f2a_ent_added_cube(
+                e,
+                rr.scope_key,
+                span_month(qr.month),
+                &raw mut added,
+                &mut has_added,
+            ),
         );
         if !st.is_ok() {
             if have {
@@ -63,7 +44,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
             return SiftStatus::Ok;
         }
         if have {
-            let st = scube_merge_inner(out, &raw const added, ptr::null(), err);
+            let st = crate::status_of(err, scube_merge_inner(out, &raw const added, ptr::null()));
             sift_scube_free(&raw mut added);
             if !st.is_ok() {
                 sift_scube_free(out);
@@ -74,7 +55,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_live(
         }
         *has_out = true;
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_scope_months_live(
     m: *const SiftScopeMetaC,
@@ -82,38 +63,40 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
     e: *const sift_abi::HostScopeEntity,
     months: &mut *mut i32,
     n_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let (mr, rr) = (&*m, &*r);
         let mut nm = 0u32;
-        crate::try_status!(sift_rs_f2a_scope_monthmap_nmonths(m, &*r, &mut nm, err));
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2a_scope_monthmap_nmonths(m, &*r, &mut nm)
+        ));
         let (mut more, mut nmore) = (ptr::null(), 0u32);
-        crate::try_status!(sift_f2a_ent_added_months(
-            e,
-            rr.scope_key,
-            &mut more,
-            &mut nmore,
-            err
+        crate::try_status!(crate::status_of(
+            err,
+            sift_f2a_ent_added_months(e, rr.scope_key, &mut more, &mut nmore)
         ));
         let (mut excl_m, mut nexcl) = (ptr::null_mut(), 0u32);
         if (mr.hdr.flags & SIFT_SMETA_DUAL_EXCL) != 0 && mr.excl.len > 0 {
             let mut ord = u32::MAX;
-            crate::try_status!(sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord, err));
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_scope_root_ordinal(&*m, r, &mut ord)
+            ));
             if ord != u32::MAX {
-                crate::try_status!(sift_rs_f2a_scope_excl_months(
-                    m,
-                    ord,
-                    &mut excl_m,
-                    &mut nexcl,
-                    err
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_rs_f2a_scope_excl_months(m, ord, &mut excl_m, &mut nexcl)
                 ));
             }
         }
         let mut bk = vec![SiftScopeMonthBucketC::default(); (nm as usize).max(1)];
         if nm > 0 {
             let mut got = 0u32;
-            let st = sift_rs_f2a_scope_monthmap_buckets(m, &*r, bk.as_mut_ptr(), nm, &mut got, err);
+            let st = crate::status_of(
+                err,
+                sift_rs_f2a_scope_monthmap_buckets(m, &*r, bk.as_mut_ptr(), nm, &mut got),
+            );
             if !st.is_ok() {
                 pfree(excl_m);
                 return st;
@@ -138,33 +121,19 @@ pub unsafe fn sift_rs_f2a_scope_months_live(
         *months = out_p;
         *n_out = v.len() as u32;
         SiftStatus::Ok
-    }
-}
-pub(crate) struct SiftRsF2aScopeCubePatchArgs<'a0, 'a1> {
-    pub(crate) acc: *mut SiftScopeCubeAccC,
-    pub(crate) q: *const SiftScopeQueryNeedsC,
-    pub(crate) e: *const sift_abi::HostScopeEntity,
-    pub(crate) added: *const i64,
-    pub(crate) nadded: u32,
-    pub(crate) removed: *const i64,
-    pub(crate) nremoved: u32,
-    pub(crate) rc_out: &'a0 mut u32,
-    pub(crate) err: &'a1 mut SiftErrBuf,
+    })
 }
 pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
-    SiftRsF2aScopeCubePatchArgs {
-        acc,
-        q,
-        e,
-        added,
-        nadded,
-        removed,
-        nremoved,
-        rc_out,
-        err,
-    }: SiftRsF2aScopeCubePatchArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
+    acc: *mut SiftScopeCubeAccC,
+    q: *const SiftScopeQueryNeedsC,
+    e: *const sift_abi::HostScopeEntity,
+    added: *const i64,
+    nadded: u32,
+    removed: *const i64,
+    nremoved: u32,
+    rc_out: &mut u32,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         if nadded + nremoved > SIFT_SCOPE_PATCH_MEMBERS {
             return set_err(
                 err,
@@ -202,7 +171,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
             let at = all.partition_point(|&v| v < rm);
             if at < n && has[at] {
                 let mut ok = false;
-                let st = sift_rs_f2a_scope_cube_take_out(acc, cubes.add(at), q, &mut ok, err);
+                let st = crate::status_of(
+                    err,
+                    sift_rs_f2a_scope_cube_take_out(acc, cubes.add(at), q, &mut ok),
+                );
                 if !st.is_ok() {
                     status = st;
                     break;
@@ -216,7 +188,8 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
             for &ad in add_s {
                 let at = all.partition_point(|&v| v < ad);
                 if at < n && has[at] {
-                    let st = scube_merge_inner(acc, cubes.add(at), ptr::null(), err);
+                    let st =
+                        crate::status_of(err, scube_merge_inner(acc, cubes.add(at), ptr::null()));
                     if !st.is_ok() {
                         status = st;
                         break;
@@ -228,7 +201,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_cube_patch(
         crate::try_status!(status);
         *rc_out = rc;
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) unsafe fn fetch_member_cubes(
     e: *const sift_abi::HostScopeEntity,
@@ -242,14 +215,16 @@ pub(crate) unsafe fn fetch_member_cubes(
             palloc(n.max(1) * size_of::<SiftScopeCubeAccC>(), false).cast::<SiftScopeCubeAccC>();
         let mut has = vec![false; n.max(1)];
         if n > 0 {
-            let st = sift_f2a_ent_member_cubes(
-                e,
-                ids.as_ptr(),
-                n as u32,
-                month,
-                cubes,
-                has.as_mut_ptr(),
+            let st = crate::status_of(
                 err,
+                sift_f2a_ent_member_cubes(
+                    e,
+                    ids.as_ptr(),
+                    n as u32,
+                    month,
+                    cubes,
+                    has.as_mut_ptr(),
+                ),
             );
             if !st.is_ok() {
                 pfree(cubes);
@@ -272,20 +247,17 @@ unsafe fn free_member_cubes(cubes: *mut SiftScopeCubeAccC, has: &[bool], n: usiz
 pub(crate) unsafe fn sift_rs_f2a_inspect_roots_with_ring(
     m: *const SiftScopeMetaC,
     out: &mut i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mr, mut n) = (&*m, 0i32);
         for k in 0..mr.hdr.nkeys {
             let mut root = SiftScopeL2RootC::default();
-            crate::try_status!(crate::f2::cube::abi::sift_f2a_scope_root_at(
-                m, k, &mut root, err
-            ));
+            crate::f2::cube::abi::sift_f2a_scope_root_at(m, k, &mut root)?;
             if root.topk_count > 0 {
                 n += 1;
             }
         }
         *out = n;
-        SiftStatus::Ok
+        Ok(())
     }
 }

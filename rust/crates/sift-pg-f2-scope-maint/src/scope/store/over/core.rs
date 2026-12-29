@@ -10,7 +10,6 @@ use sift_f2_cube::shape::scope_day_of;
 use sift_f2_scope_store::delta_plan::{
     SpanBounds, build_key_run_index, collect_htab_tids, sorted_granules_hit,
 };
-use sift_pg_base::host_result;
 pub use sift_pg_f2_storage::host::CSiftMeasMask;
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -112,14 +111,16 @@ pub unsafe fn sift_rs_f2b_rowset_index(
         let (mut nruns, mut run_first, mut member, mut pm) =
             (0u32, ptr::null(), ptr::null(), ptr::null_mut());
         crate::scope::store::call_eb(|eb| {
-            sift_f2b_hook_rowset_index_prep(
-                p.cast(),
-                a.cast(),
-                &mut nruns,
-                &mut run_first,
-                &mut member,
-                &mut pm,
+            crate::status_of(
                 eb,
+                sift_f2b_hook_rowset_index_prep(
+                    p.cast(),
+                    a.cast(),
+                    &mut nruns,
+                    &mut run_first,
+                    &mut member,
+                    &mut pm,
+                ),
             )
         })?;
         if nruns == 0 {
@@ -150,7 +151,10 @@ pub unsafe fn sift_rs_f2b_rowset_index(
         let key_off = host_palloc((nkeys as usize + 1) * size_of::<u32>(), false)? as *mut u32;
         let mut key_run_raw = ptr::null_mut();
         crate::scope::store::call_eb(|eb| {
-            sift_f2b_hook_pairs_array(n as u64, size_of::<u32>(), &mut key_run_raw, eb)
+            crate::status_of(
+                eb,
+                sift_f2b_hook_pairs_array(n as u64, size_of::<u32>(), &mut key_run_raw),
+            )
         })?;
         let key_run = key_run_raw as *mut u32;
         if !idx.key_val.is_empty() {
@@ -232,7 +236,7 @@ pub(crate) unsafe fn sift_rs_f2b_sink_add(
         } else {
             let at = i64::from(scope_day_of(t)) - i64::from(sink.d_lo);
             if at < 0 || at >= i64::from(sink.nd) {
-                return sift_pg_base::host_result!(sift_f2b_hook_sink_day_invariant(at, sink.nd));
+                return sift_f2b_hook_sink_day_invariant(at, sink.nd);
             }
             let slot = sink.day.add(at as usize);
             let mut cur = *slot;
@@ -243,7 +247,7 @@ pub(crate) unsafe fn sift_rs_f2b_sink_add(
             }
             cur
         };
-        host_result!(sift_f2b_hook_scube_add_row(c, r, i, sink.bin_cut))
+        sift_f2b_hook_scube_add_row(c, r, i, sink.bin_cut)
     }
 }
 pub fn sift_f2s_sink_take(sink: &mut CSiftF2sSink, d: i32) -> *mut c_void {
@@ -303,7 +307,7 @@ pub unsafe fn sift_rs_f2b_rowset_sink(
     unsafe {
         let (nruns, runs) =
             sift_pg_base::guard::host_out((0u32, ptr::null_mut()), |(nruns, runs), eb| {
-                sift_f2b_hook_key_runs(p, a, scope_key, nruns, runs, eb)
+                crate::status_of(eb, sift_f2b_hook_key_runs(p, a, scope_key, nruns, runs))
             })?;
         let res = (crate::guard::opt_slice(runs, nruns as usize))
             .iter()
@@ -333,7 +337,10 @@ pub unsafe fn sift_rs_f2b_slot_pending(
             return Ok(());
         }
         let raw = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-            sift_f2b_hook_mcxt_alloc_of(p, size_of::<CSiftPendDelIndex>(), false, output, eb)
+            crate::status_of(
+                eb,
+                sift_f2b_hook_mcxt_alloc_of(p, size_of::<CSiftPendDelIndex>(), false, output),
+            )
         })?;
         {
             let (b, pend) = (&*bridge, &*pending);
@@ -406,12 +413,14 @@ pub unsafe fn sift_rs_f2b_px_may_hit(
                 }
             }
             let mut eb = SiftErrBuf::default();
-            let st = sift_f2b_hook_px_build_granules(
-                p,
-                s.cast(),
-                crate::nullable_mut(&mut tids),
-                tids.len() as u32,
+            let st = crate::status_of(
                 &mut eb,
+                sift_f2b_hook_px_build_granules(
+                    p,
+                    s.cast(),
+                    crate::nullable_mut(&mut tids),
+                    tids.len() as u32,
+                ),
             );
             status_to_err(st, &eb)?;
             sift_f2b_hook_px_slot_state(
@@ -448,6 +457,6 @@ pub unsafe fn sift_rs_f2b_keys_mask(
             *out = found;
             return Ok(());
         }
-        host_result!(sift_f2b_hook_keys_mask_fill(p, slot_idx, span, out))
+        sift_f2b_hook_keys_mask_fill(p, slot_idx, span, out)
     }
 }

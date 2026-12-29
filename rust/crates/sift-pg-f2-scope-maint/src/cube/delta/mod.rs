@@ -4,16 +4,16 @@ use crate::f2::cube::abi::{
     SIFT_SCOPE_DELTA_GRAN_PCT, SIFT_SCOPE_DELTA_NODE_MAX, SIFT_SCOPE_DELTA_ROOT_MAX,
     SIFT_SCOPE_INLINE_SCAN, SIFT_SCOPE_NO_MONTH, SIFT_SCOPE_PATCH_MEMBERS, SIFT_SCOPE_PURE_GRANULE,
     SIFT_SMETA_DUAL_EXCL, SIFT_SMETA_L1_MEAS_ONLY, SIFT_SMETA_NULL_FILTERED, SIFT_SUB_BOUNDS,
-    SIFT_SUB_DSETS, SIFT_SUB_FLOAT, SiftF2aScopeNodeCubeNeedsArgs, SiftMeasMaskC,
-    SiftScopeCubeAccC, SiftScopeDayTableC, SiftScopeDeltaStatsC, SiftScopeDictMapC,
-    SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthBucketC,
-    SiftScopeMonthTableC, SiftScopeNeedMaskC, SiftScopeQueryNeedsC, SiftScopeRowsFullC,
-    SiftScopeShapeC, SiftScopeSpanC, sift_f2a_bytes_view, sift_f2a_derived_classify_leaf_full,
-    sift_f2a_ent_added_cube, sift_f2a_ent_added_months, sift_f2a_ent_any_dirty,
-    sift_f2a_ent_dead_count, sift_f2a_ent_dead_rows, sift_f2a_ent_gone_cube,
-    sift_f2a_ent_granule_cube, sift_f2a_ent_granule_rows, sift_f2a_ent_member_cubes,
-    sift_f2a_ent_owns, sift_f2a_ent_part_dirty, sift_f2a_scope_excl_cube_mask,
-    sift_f2a_scope_key_cube_mask, sift_f2a_scope_node_cube_needs, sift_f2a_scope_slice_cube_needs,
+    SIFT_SUB_DSETS, SIFT_SUB_FLOAT, SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeDayTableC,
+    SiftScopeDeltaStatsC, SiftScopeDictMapC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC,
+    SiftScopeMetaC, SiftScopeMonthBucketC, SiftScopeMonthTableC, SiftScopeNeedMaskC,
+    SiftScopeQueryNeedsC, SiftScopeRowsFullC, SiftScopeShapeC, SiftScopeSpanC, sift_f2a_bytes_view,
+    sift_f2a_derived_classify_leaf_full, sift_f2a_ent_added_cube, sift_f2a_ent_added_months,
+    sift_f2a_ent_any_dirty, sift_f2a_ent_dead_count, sift_f2a_ent_dead_rows,
+    sift_f2a_ent_gone_cube, sift_f2a_ent_granule_cube, sift_f2a_ent_granule_rows,
+    sift_f2a_ent_member_cubes, sift_f2a_ent_owns, sift_f2a_ent_part_dirty,
+    sift_f2a_scope_excl_cube_mask, sift_f2a_scope_key_cube_mask, sift_f2a_scope_node_cube_needs,
+    sift_f2a_scope_slice_cube_needs,
 };
 use crate::f2::cube::common::{SIFT_COV_DIRECT, SIFT_PATCH_OK};
 use crate::f2::cube::cube::{
@@ -84,7 +84,10 @@ unsafe fn read_slice_cube_opt(
 ) -> Result<Option<SiftScopeCubeAccC>, SiftStatus> {
     unsafe {
         crate::f2::cube::read_init_opt(|out, ok| {
-            sift_f2a_scope_slice_cube_needs(m, slice_id, q.distinct, q.dim_bins, out, ok, err)
+            crate::status_of(
+                err,
+                sift_f2a_scope_slice_cube_needs(m, slice_id, q.distinct, q.dim_bins, out, ok),
+            )
         })
     }
 }
@@ -144,42 +147,27 @@ unsafe fn fold_gran_cube(
     dst: *mut SiftScopeCubeAccC,
     src: *const SiftScopeCubeAccC,
     map: *const SiftScopeDictMapC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let dsh = (*dst).shape;
         if dsh.ndims == 0 && dsh.nrollups == 0 && dsh.ndsets == 0 {
-            sift_rs_f2a_scube_merge_leaves(dst, src, err)
+            crate::status_of(err, sift_rs_f2a_scube_merge_leaves(dst, src))
         } else {
-            scube_merge_inner(dst, src, map, err)
+            crate::status_of(err, scube_merge_inner(dst, src, map))
         }
-    }
+    })
 }
-struct RowsCubeArgs<'a0, 'a1, 'a2, 'a3> {
+unsafe fn rows_cube(
     m: *const SiftScopeMetaC,
-    r: &'a0 SiftScopeL2RootC,
-    gref: &'a1 SiftScopeGranRefC,
-    q: &'a2 SiftScopeQueryNeedsC,
+    r: &SiftScopeL2RootC,
+    gref: &SiftScopeGranRefC,
+    q: &SiftScopeQueryNeedsC,
     e: *const HostScopeEntity,
     mode: RowMode,
     shape: SiftScopeShapeC,
     out: *mut SiftScopeCubeAccC,
-    err: &'a3 mut SiftErrBuf,
-}
-unsafe fn rows_cube(
-    RowsCubeArgs {
-        m,
-        r,
-        gref,
-        q,
-        e,
-        mode,
-        shape,
-        out,
-        err,
-    }: RowsCubeArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let (mr, month) = (&*m, q.month);
         let impure = gref.slice_id != SIFT_SCOPE_PURE_GRANULE;
         let mut rows: SiftScopeRowsFullC = FromZeros::new_zeroed();
@@ -194,11 +182,17 @@ unsafe fn rows_cube(
         };
         let (mut dead, mut map) = (ptr::null(), ptr::null());
         crate::try_status!(if mode == RowMode::Dead {
-            sift_f2a_ent_dead_rows(e, gref.global_granule_idx, rows, &mut map, err)
+            crate::status_of(
+                err,
+                sift_f2a_ent_dead_rows(e, gref.global_granule_idx, rows, &mut map),
+            )
         } else {
-            sift_f2a_ent_granule_rows(e, gref.global_granule_idx, rows, &mut dead, &mut map, err)
+            crate::status_of(
+                err,
+                sift_f2a_ent_granule_rows(e, gref.global_granule_idx, rows, &mut dead, &mut map),
+            )
         });
-        crate::try_status!(scube_init_inner(out, shape, err));
+        crate::try_status!(crate::status_of(err, scube_init_inner(out, shape)));
         let slot_cut = meta_slot_cut(mr);
         let rb = rows.as_rows();
         for i in 0..rb.n {
@@ -234,7 +228,7 @@ unsafe fn rows_cube(
                 }
                 let mem = *rb.member.add(idx);
                 let mut owns = false;
-                let st = sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns, err);
+                let st = crate::status_of(err, sift_f2a_ent_owns(e, mem, r.scope_key, &mut owns));
                 if !st.is_ok() {
                     sift_scube_free(out);
                     return st;
@@ -243,77 +237,63 @@ unsafe fn rows_cube(
                     continue;
                 }
             }
-            let st = scube_add_row_inner(out, rb, i, map, slot_cut, err);
+            let st = crate::status_of(err, scube_add_row_inner(out, rb, i, map, slot_cut));
             if !st.is_ok() {
                 sift_scube_free(out);
                 return st;
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_scope_cube_take_out(
     acc: *mut SiftScopeCubeAccC,
     sub: *const SiftScopeCubeAccC,
     q: *const SiftScopeQueryNeedsC,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let qr = &*q;
         let need = query_need_mask(qr);
         let mut loss = crate::f2::cube::abi::SiftScopeSubLossC::default();
         let mut mask = 0u32;
-        crate::try_status!(sift_rs_f2a_scube_sub_tracked(
-            acc, sub, need, &mut loss, &mut mask, err
-        ));
+        sift_rs_f2a_scube_sub_tracked(acc, sub, need, &mut loss, &mut mask)?;
         *ok_out = sub_ok(mask, qr);
-        SiftStatus::Ok
+        Ok(())
     }
 }
-struct GranuleGrossArgs<'a0, 'a1, 'a2, 'a3> {
+unsafe fn granule_gross(
     m: *const SiftScopeMetaC,
-    r: &'a0 SiftScopeL2RootC,
-    gref: &'a1 SiftScopeGranRefC,
-    q: &'a2 SiftScopeQueryNeedsC,
+    r: &SiftScopeL2RootC,
+    gref: &SiftScopeGranRefC,
+    q: &SiftScopeQueryNeedsC,
     e: *const HostScopeEntity,
     shape: SiftScopeShapeC,
     out: *mut SiftScopeCubeAccC,
-    err: &'a3 mut SiftErrBuf,
-}
-unsafe fn granule_gross(
-    GranuleGrossArgs {
-        m,
-        r,
-        gref,
-        q,
-        e,
-        shape,
-        out,
-        err,
-    }: GranuleGrossArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let month = q.month;
         if gref.slice_id == SIFT_SCOPE_PURE_GRANULE {
-            crate::try_status!(scube_init_inner(out, shape, err));
+            crate::try_status!(crate::status_of(err, scube_init_inner(out, shape)));
             let mut c = SiftScopeCubeAccC::default();
             let (mut map, mut ok) = (ptr::null(), false);
-            let st = sift_f2a_ent_granule_cube(
-                e,
-                gref.global_granule_idx,
-                month,
-                &raw mut c,
-                &mut map,
-                &mut ok,
+            let st = crate::status_of(
                 err,
+                sift_f2a_ent_granule_cube(
+                    e,
+                    gref.global_granule_idx,
+                    month,
+                    &raw mut c,
+                    &mut map,
+                    &mut ok,
+                ),
             );
             if !st.is_ok() {
                 sift_scube_free(out);
                 return st;
             }
             if ok {
-                let st = fold_gran_cube(out, &raw const c, map, err);
+                let st = crate::status_of(err, fold_gran_cube(out, &raw const c, map));
                 sift_scube_free(&raw mut c);
                 if !st.is_ok() {
                     sift_scube_free(out);
@@ -332,12 +312,12 @@ unsafe fn granule_gross(
                     && shape.ndsets == 0
                     && (csh.ndims > 0 || csh.nrollups > 0 || csh.ndsets > 0)
                 {
-                    let st = scube_init_inner(out, shape, err);
+                    let st = crate::status_of(err, scube_init_inner(out, shape));
                     if !st.is_ok() {
                         sift_scube_free(&mut c);
                         return st;
                     }
-                    let st = sift_rs_f2a_scube_merge_leaves(out, &c, err);
+                    let st = crate::status_of(err, sift_rs_f2a_scube_merge_leaves(out, &c));
                     sift_scube_free(&mut c);
                     return st;
                 }
@@ -345,66 +325,31 @@ unsafe fn granule_gross(
                 return SiftStatus::Ok;
             }
         }
-        rows_cube(RowsCubeArgs {
-            m,
-            r,
-            gref,
-            q,
-            e,
-            mode: RowMode::All,
-            shape,
-            out,
-            err,
-        })
-    }
-}
-struct ReplaceGranuleArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    acc: *mut SiftScopeCubeAccC,
-    m: *const SiftScopeMetaC,
-    r: &'a0 SiftScopeL2RootC,
-    gref: &'a1 SiftScopeGranRefC,
-    q: &'a2 SiftScopeQueryNeedsC,
-    e: *const HostScopeEntity,
-    st_out: &'a3 mut SiftScopeDeltaStatsC,
-    err: &'a4 mut SiftErrBuf,
+        crate::status_of(err, rows_cube(m, r, gref, q, e, RowMode::All, shape, out))
+    })
 }
 unsafe fn replace_granule(
-    ReplaceGranuleArgs {
-        acc,
-        m,
-        r,
-        gref,
-        q,
-        e,
-        st_out,
-        err,
-    }: ReplaceGranuleArgs<'_, '_, '_, '_, '_>,
+    acc: *mut SiftScopeCubeAccC,
+    m: *const SiftScopeMetaC,
+    r: &SiftScopeL2RootC,
+    gref: &SiftScopeGranRefC,
+    q: &SiftScopeQueryNeedsC,
+    e: *const HostScopeEntity,
+    st_out: &mut SiftScopeDeltaStatsC,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let shape = (*acc).shape;
         let mut gross = SiftScopeCubeAccC::default();
         let mut live = SiftScopeCubeAccC::default();
-        crate::check_status(granule_gross(GranuleGrossArgs {
-            m,
-            r,
-            gref,
-            q,
-            e,
-            shape,
-            out: &raw mut gross,
+        crate::check_status(crate::status_of(
             err,
-        }))?;
-        let st = rows_cube(RowsCubeArgs {
-            m,
-            r,
-            gref,
-            q,
-            e,
-            mode: RowMode::Live,
-            shape,
-            out: &raw mut live,
+            granule_gross(m, r, gref, q, e, shape, &raw mut gross),
+        ))?;
+        let st = crate::status_of(
             err,
-        });
+            rows_cube(m, r, gref, q, e, RowMode::Live, shape, &raw mut live),
+        );
         if !st.is_ok() {
             sift_scube_free(&raw mut gross);
             return Err(st);
@@ -412,7 +357,10 @@ unsafe fn replace_granule(
         let mut work = SiftScopeCubeAccC::default();
         sift_scube_copy(&raw mut work, acc);
         let mut ok = false;
-        let st = sift_rs_f2a_scope_cube_take_out(&raw mut work, &raw const gross, q, &mut ok, err);
+        let st = crate::status_of(
+            err,
+            sift_rs_f2a_scope_cube_take_out(&raw mut work, &raw const gross, q, &mut ok),
+        );
         if !st.is_ok() {
             sift_scube_free(&raw mut work);
             sift_scube_free(&raw mut gross);
@@ -420,7 +368,10 @@ unsafe fn replace_granule(
             return Err(st);
         }
         if ok {
-            let st = scube_merge_inner(&raw mut work, &raw const live, ptr::null(), err);
+            let st = crate::status_of(
+                err,
+                scube_merge_inner(&raw mut work, &raw const live, ptr::null()),
+            );
             if !st.is_ok() {
                 sift_scube_free(&raw mut work);
                 sift_scube_free(&raw mut gross);
@@ -438,31 +389,17 @@ unsafe fn replace_granule(
         Ok(ok)
     }
 }
-pub(crate) struct ApplyDeadArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) acc: *mut SiftScopeCubeAccC,
-    pub(crate) m: *const SiftScopeMetaC,
-    pub(crate) r: &'a0 SiftScopeL2RootC,
-    pub(crate) gref: &'a1 SiftScopeGranRefC,
-    pub(crate) ndead: u32,
-    pub(crate) nrows: u32,
-    pub(crate) q: &'a2 SiftScopeQueryNeedsC,
-    pub(crate) e: *const HostScopeEntity,
-    pub(crate) st_out: &'a3 mut SiftScopeDeltaStatsC,
-    pub(crate) err: &'a4 mut SiftErrBuf,
-}
 unsafe fn apply_dead(
-    ApplyDeadArgs {
-        acc,
-        m,
-        r,
-        gref,
-        ndead,
-        nrows,
-        q,
-        e,
-        st_out,
-        err,
-    }: ApplyDeadArgs<'_, '_, '_, '_, '_>,
+    acc: *mut SiftScopeCubeAccC,
+    m: *const SiftScopeMetaC,
+    r: &SiftScopeL2RootC,
+    gref: &SiftScopeGranRefC,
+    ndead: u32,
+    nrows: u32,
+    q: &SiftScopeQueryNeedsC,
+    e: *const HostScopeEntity,
+    st_out: &mut SiftScopeDeltaStatsC,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         let cov = sift_f2a_derived_classify_leaf_full(
@@ -476,34 +413,21 @@ unsafe fn apply_dead(
             return Ok(true);
         }
         if cov == SIFT_COV_REFOLD {
-            return replace_granule(ReplaceGranuleArgs {
-                acc,
-                m,
-                r,
-                gref,
-                q,
-                e,
-                st_out,
-                err,
-            });
+            return replace_granule(acc, m, r, gref, q, e, st_out, err);
         }
         let shape = (*acc).shape;
         let mut dead = SiftScopeCubeAccC::default();
-        crate::check_status(rows_cube(RowsCubeArgs {
-            m,
-            r,
-            gref,
-            q,
-            e,
-            mode: RowMode::Dead,
-            shape,
-            out: &raw mut dead,
+        crate::check_status(crate::status_of(
             err,
-        }))?;
+            rows_cube(m, r, gref, q, e, RowMode::Dead, shape, &raw mut dead),
+        ))?;
         let dead_rc = dead.row_count;
         let mut ok = true;
         if dead_rc > 0 {
-            let st = sift_rs_f2a_scope_cube_take_out(acc, &raw const dead, q, &mut ok, err);
+            let st = crate::status_of(
+                err,
+                sift_rs_f2a_scope_cube_take_out(acc, &raw const dead, q, &mut ok),
+            );
             if !st.is_ok() {
                 sift_scube_free(&raw mut dead);
                 return Err(st);
@@ -514,53 +438,38 @@ unsafe fn apply_dead(
         Ok(ok)
     }
 }
-pub(crate) struct GranuleContributionArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) m: *const SiftScopeMetaC,
-    pub(crate) r: &'a0 SiftScopeL2RootC,
-    pub(crate) gref: &'a1 SiftScopeGranRefC,
-    pub(crate) ndead: u32,
-    pub(crate) q: &'a2 SiftScopeQueryNeedsC,
-    pub(crate) e: *const HostScopeEntity,
-    pub(crate) shape: SiftScopeShapeC,
-    pub(crate) acc: *mut SiftScopeCubeAccC,
-    pub(crate) st_out: &'a3 mut SiftScopeDeltaStatsC,
-    pub(crate) err: &'a4 mut SiftErrBuf,
-}
 unsafe fn granule_contribution(
-    GranuleContributionArgs {
-        m,
-        r,
-        gref,
-        ndead,
-        q,
-        e,
-        shape,
-        acc,
-        st_out,
-        err,
-    }: GranuleContributionArgs<'_, '_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    m: *const SiftScopeMetaC,
+    r: &SiftScopeL2RootC,
+    gref: &SiftScopeGranRefC,
+    ndead: u32,
+    q: &SiftScopeQueryNeedsC,
+    e: *const HostScopeEntity,
+    shape: SiftScopeShapeC,
+    acc: *mut SiftScopeCubeAccC,
+    st_out: &mut SiftScopeDeltaStatsC,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let month = q.month;
         let pure = gref.slice_id == SIFT_SCOPE_PURE_GRANULE;
         if ndead == 0 && pure {
             let mut c = SiftScopeCubeAccC::default();
             let (mut map, mut ok, mut has_cb) = (ptr::null(), false, false);
-            crate::try_status!(crate::f2::cube::abi::sift_f2a_ent_granule_cube_opt(
-                crate::f2::cube::abi::SiftF2aEntGranuleCubeOptArgs {
+            crate::try_status!(crate::status_of(
+                err,
+                crate::f2::cube::abi::sift_f2a_ent_granule_cube_opt(
                     e,
-                    gidx: gref.global_granule_idx,
+                    gref.global_granule_idx,
                     month,
-                    out: &raw mut c,
-                    map_out: &mut map,
-                    has_cb_out: &mut has_cb,
-                    ok_out: &mut ok,
-                    err
-                }
+                    &raw mut c,
+                    &mut map,
+                    &mut has_cb,
+                    &mut ok
+                )
             ));
             if has_cb {
                 if ok {
-                    let st = fold_gran_cube(acc, &raw const c, map, err);
+                    let st = crate::status_of(err, fold_gran_cube(acc, &raw const c, map));
                     sift_scube_free(&raw mut c);
                     return st;
                 }
@@ -572,7 +481,7 @@ unsafe fn granule_contribution(
                 sift_pg_base::try_status!(value, read_slice_cube_opt(m, gref.slice_id, q, err));
             if let Some(mut c) = slice_opt {
                 if month == SIFT_SCOPE_NO_MONTH {
-                    let st = fold_gran_cube(acc, &c, ptr::null(), err);
+                    let st = crate::status_of(err, fold_gran_cube(acc, &c, ptr::null()));
                     sift_scube_free(&mut c);
                     return st;
                 }
@@ -591,7 +500,7 @@ unsafe fn granule_contribution(
                     && (r.flags & SIFT_L2_NULL_TIME_KNOWN) != 0
                     && (r.flags & SIFT_L2_HAS_NULL_TIME) == 0
                 {
-                    let st = fold_gran_cube(acc, &c, ptr::null(), err);
+                    let st = crate::status_of(err, fold_gran_cube(acc, &c, ptr::null()));
                     sift_scube_free(&mut c);
                     return st;
                 }
@@ -599,22 +508,15 @@ unsafe fn granule_contribution(
             }
         }
         let mut c = SiftScopeCubeAccC::default();
-        crate::try_status!(rows_cube(RowsCubeArgs {
-            m,
-            r,
-            gref,
-            q,
-            e,
-            mode: RowMode::Live,
-            shape,
-            out: &raw mut c,
-            err
-        }));
+        crate::try_status!(crate::status_of(
+            err,
+            rows_cube(m, r, gref, q, e, RowMode::Live, shape, &raw mut c)
+        ));
         st_out.granule_scans += 1;
-        let st = scube_merge_inner(acc, &raw const c, ptr::null(), err);
+        let st = crate::status_of(err, scube_merge_inner(acc, &raw const c, ptr::null()));
         sift_scube_free(&raw mut c);
         st
-    }
+    })
 }
 pub(crate) mod live;
 pub(crate) mod patch;

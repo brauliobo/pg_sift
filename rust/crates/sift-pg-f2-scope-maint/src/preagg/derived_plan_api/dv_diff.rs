@@ -1,7 +1,7 @@
 use super::super::derived_ledger_api::{
     record_granule_span, sift_derived_lower, sift_derived_next_record, sift_derived_record,
 };
-use super::dv_bits::{DiffPreaggDvBitsArgs, check_part_lineage, diff_preagg_dv_bits};
+use super::dv_bits::{check_part_lineage, diff_preagg_dv_bits};
 use super::{
     CDerivedDirtyPlan, CPlanSpecMeta, MemoryContextDelete, MemoryContextSwitchTo,
     derived_records_unsettled_carry_ok, derived_source_checked, sift_f2c_current_mem_ctx,
@@ -15,15 +15,12 @@ use crate::f2::preagg::derived_run::sift_host_derived_step_budget_spent;
 use crate::host::{
     SiftLookupPlanPartArgs, host_alloc_bytes, sift_lookup_plan_part, sift_maint_step_active,
 };
-use crate::preagg::api::am::{SiftPreaggValidateLookupArgs, sift_preagg_validate_lookup};
+use crate::preagg::api::am::sift_preagg_validate_lookup;
 use crate::preagg::derived::abi::{
     SiftDerivedLedger, SiftDerivedPartPlan, SiftDerivedRecord, SiftDerivedResumeCursor,
     SiftDerivedSourcePart,
 };
-use crate::preagg::derived::io_read::{
-    SiftRsDerivedFullPartDirtyRowsArgs, sift_rs_derived_full_part_dirty_rows,
-};
-use crate::preagg::derived_plan_api::DerivedSourceCheckedArgs;
+use crate::preagg::derived::io_read::sift_rs_derived_full_part_dirty_rows;
 use crate::preagg::lookup::route::{SiftPlanBudget, sift_plan_budget_charge};
 use crate::shared::{CDerivedListBuildView, CLookupPartImpact, CLookupPlanCtx};
 use core::ffi::{c_int, c_void};
@@ -113,17 +110,17 @@ unsafe fn plan_set_full_part(
         };
         let (mut dr, mut rr) = (0u64, (*pp).rebuild_reasons);
         pg_global::result(|| {
-            sift_rs_derived_full_part_dirty_rows(SiftRsDerivedFullPartDirtyRowsArgs {
-                has_old: !old.is_null(),
-                src_nrows: (*source).part.nrows,
-                src_ndead: (*source).part.ndead,
-                old_ndead: u64::from(old_ndead),
-                lookup_dirty_granules: (*pp).lookup_dirty_granules,
-                rebuild_reasons: rr,
-                patched: (*source).patched,
-                dirty_rows_out: &mut dr,
-                reasons_out: &mut rr,
-            })
+            sift_rs_derived_full_part_dirty_rows(
+                !old.is_null(),
+                (*source).part.nrows,
+                (*source).part.ndead,
+                u64::from(old_ndead),
+                (*pp).lookup_dirty_granules,
+                rr,
+                (*source).patched,
+                &mut dr,
+                &mut rr,
+            )
         });
         (*pp).dirty_rows = dr;
         (*pp).rebuild_reasons = rr;
@@ -132,20 +129,20 @@ unsafe fn plan_set_full_part(
         (*pp).est_rewrite_bytes = (*source).part.nbytes;
     }
 }
-struct PlanOnePartArgs<'a0, 'a1, 'a2> {
+unsafe fn plan_one_part(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base: *const u8,
     ops: *const c_void,
     skip_check_src: bool,
     preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    sm: &'a0 CPlanSpecMeta,
+    sm: &CPlanSpecMeta,
     previous: *const SiftDerivedLedger,
     plan: *const sift_abi::handles::Plan,
     lookup_view: *mut CDerivedListBuildView,
     verdict: *mut c_void,
     lctx: *mut CLookupPlanCtx,
-    budget: &'a1 mut SiftPlanBudget,
+    budget: &mut SiftPlanBudget,
     source: *const SiftDerivedSourcePart,
     allow_reuse: bool,
     for_health: bool,
@@ -154,33 +151,7 @@ struct PlanOnePartArgs<'a0, 'a1, 'a2> {
     cursor: SiftDerivedResumeCursor,
     defer_by_cursor: bool,
     pp: *mut SiftDerivedPartPlan,
-    matched_gens: &'a2 mut c_int,
-}
-unsafe fn plan_one_part(
-    PlanOnePartArgs {
-        heap,
-        index,
-        base,
-        ops,
-        skip_check_src,
-        preagg,
-        sm,
-        previous,
-        plan,
-        lookup_view,
-        verdict,
-        lctx,
-        budget,
-        source,
-        allow_reuse,
-        for_health,
-        note_stats,
-        by_granule,
-        cursor,
-        defer_by_cursor,
-        pp,
-        matched_gens,
-    }: PlanOnePartArgs<'_, '_, '_>,
+    matched_gens: &mut c_int,
 ) {
     unsafe {
         let sr = &*source;
@@ -252,19 +223,19 @@ unsafe fn plan_one_part(
         if !lookup_view.is_null() && !preagg.is_null() && !old.is_null() && covered && allow_reuse {
             dirty_bits = host_alloc_bytes((nwords as usize) * size_of::<u64>(), true).cast::<u64>();
             let mut limpact = CLookupPartImpact::default();
-            lookup_current = sift_preagg_validate_lookup(SiftPreaggValidateLookupArgs {
+            lookup_current = sift_preagg_validate_lookup(
                 index,
                 base,
-                spec: preagg,
+                preagg,
                 source,
-                ledger: previous,
+                previous,
                 lookup_view,
                 verdict,
                 lctx,
                 note_stats,
                 dirty_bits,
-                impact: &mut limpact,
-            });
+                &mut limpact,
+            );
             (*pp).lookup_kinds = limpact.kinds;
             if !lookup_current {
                 (*pp).lookup_dirty_granules = limpact.dirty_granules;
@@ -334,7 +305,7 @@ unsafe fn plan_one_part(
             let has_bcd = part_has_batch_cd(previous, pgen);
             MemoryContextSwitchTo(tmp.cast());
             let (mut dg, mut cand_rows, mut cand_bytes) = (0u32, 0u64, 0u64);
-            diff_preagg_dv_bits(DiffPreaggDvBitsArgs {
+            diff_preagg_dv_bits(
                 heap,
                 index,
                 base,
@@ -346,14 +317,14 @@ unsafe fn plan_one_part(
                 g_start,
                 by_granule,
                 base_current,
-                has_batch_cd: has_bcd,
+                has_bcd,
                 dirty_bits,
-                reasons: &raw mut (*pp).rebuild_reasons,
-                dg_out: &mut dg,
-                cand_rows_out: &mut cand_rows,
-                cand_bytes_out: &mut cand_bytes,
+                &raw mut (*pp).rebuild_reasons,
+                &mut dg,
+                &mut cand_rows,
+                &mut cand_bytes,
                 budget,
-            });
+            );
             MemoryContextSwitchTo(outer.cast());
             MemoryContextDelete(tmp.cast());
             if dg == 0 && g_start == 0 {
@@ -470,7 +441,7 @@ unsafe fn plan_budget_full(
         sift_maint_step_active() && sift_host_derived_step_budget_spent()
     }
 }
-struct PlanDeferBudgetPartArgs<'a0> {
+unsafe fn plan_defer_budget_part(
     index: *mut sift_abi::HostRel,
     base: *const u8,
     ops: *const c_void,
@@ -484,25 +455,7 @@ struct PlanDeferBudgetPartArgs<'a0> {
     allow_reuse: bool,
     pp: *mut SiftDerivedPartPlan,
     out: *mut CDerivedDirtyPlan,
-    matched_gens: &'a0 mut c_int,
-}
-unsafe fn plan_defer_budget_part(
-    PlanDeferBudgetPartArgs {
-        index,
-        base,
-        ops,
-        skip_check_src,
-        preagg,
-        previous,
-        plan,
-        lookup_view,
-        lctx,
-        source,
-        allow_reuse,
-        pp,
-        out,
-        matched_gens,
-    }: PlanDeferBudgetPartArgs<'_>,
+    matched_gens: &mut c_int,
 ) -> bool {
     unsafe {
         let sr = &*source;
@@ -559,68 +512,38 @@ unsafe fn plan_defer_budget_part(
         true
     }
 }
-pub(super) struct PlanStepPartArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(super) heap: *mut sift_abi::HostRel,
-    pub(super) index: *mut sift_abi::HostRel,
-    pub(super) base: *const u8,
-    pub(super) ops: *const c_void,
-    pub(super) skip_check_src: bool,
-    pub(super) preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    pub(super) sm: &'a0 CPlanSpecMeta,
-    pub(super) previous: *const SiftDerivedLedger,
-    pub(super) plan: *const sift_abi::handles::Plan,
-    pub(super) lookup_view: *mut CDerivedListBuildView,
-    pub(super) verdict: *mut c_void,
-    pub(super) lctx: &'a1 mut CLookupPlanCtx,
-    pub(super) budget: &'a2 mut SiftPlanBudget,
-    pub(super) source: *const SiftDerivedSourcePart,
-    pub(super) allow_reuse: bool,
-    pub(super) for_health: bool,
-    pub(super) note_stats: bool,
-    pub(super) by_granule: bool,
-    pub(super) cursor: SiftDerivedResumeCursor,
-    pub(super) scan_cap: u64,
-    pub(super) before: bool,
-    pub(super) after: bool,
-    pub(super) pp: *mut SiftDerivedPartPlan,
-    pub(super) out: *mut CDerivedDirtyPlan,
-    pub(super) matched_gens: &'a3 mut c_int,
-    pub(super) in_window_done: &'a4 mut c_int,
-}
 pub(super) unsafe fn plan_step_part(
-    PlanStepPartArgs {
-        heap,
-        index,
-        base,
-        ops,
-        skip_check_src,
-        preagg,
-        sm,
-        previous,
-        plan,
-        lookup_view,
-        verdict,
-        lctx,
-        budget,
-        source,
-        allow_reuse,
-        for_health,
-        note_stats,
-        by_granule,
-        cursor,
-        scan_cap,
-        before,
-        after,
-        pp,
-        out,
-        matched_gens,
-        in_window_done,
-    }: PlanStepPartArgs<'_, '_, '_, '_, '_>,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    base: *const u8,
+    ops: *const c_void,
+    skip_check_src: bool,
+    preagg: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    sm: &CPlanSpecMeta,
+    previous: *const SiftDerivedLedger,
+    plan: *const sift_abi::handles::Plan,
+    lookup_view: *mut CDerivedListBuildView,
+    verdict: *mut c_void,
+    lctx: &mut CLookupPlanCtx,
+    budget: &mut SiftPlanBudget,
+    source: *const SiftDerivedSourcePart,
+    allow_reuse: bool,
+    for_health: bool,
+    note_stats: bool,
+    by_granule: bool,
+    cursor: SiftDerivedResumeCursor,
+    scan_cap: u64,
+    before: bool,
+    after: bool,
+    pp: *mut SiftDerivedPartPlan,
+    out: *mut CDerivedDirtyPlan,
+    matched_gens: &mut c_int,
+    in_window_done: &mut c_int,
 ) {
     unsafe {
         if !before && !after && plan_budget_full(out, budget, scan_cap, for_health, *in_window_done)
         {
-            if plan_defer_budget_part(PlanDeferBudgetPartArgs {
+            if plan_defer_budget_part(
                 index,
                 base,
                 ops,
@@ -635,12 +558,12 @@ pub(super) unsafe fn plan_step_part(
                 pp,
                 out,
                 matched_gens,
-            }) {
+            ) {
                 (*out).plan_budget_deferred = true;
             }
             return;
         }
-        plan_one_part(PlanOnePartArgs {
+        plan_one_part(
             heap,
             index,
             base,
@@ -660,10 +583,10 @@ pub(super) unsafe fn plan_step_part(
             note_stats,
             by_granule,
             cursor,
-            defer_by_cursor: before || after,
+            before || after,
             pp,
             matched_gens,
-        });
+        );
         if !before && !after {
             *in_window_done += 1;
             (*out).last_planned_gen = (*source).part.part_gen;
@@ -692,7 +615,9 @@ unsafe fn check_source_current(
             src.0,
             src.1,
             src.2,
-            DerivedSourceCheckedArgs::new(rel.1.cast(), spec.0, spec.1),
+            rel.1.cast(),
+            spec.0,
+            spec.1,
         )
     }
 }

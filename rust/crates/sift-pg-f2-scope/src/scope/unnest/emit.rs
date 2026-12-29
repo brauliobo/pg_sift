@@ -24,7 +24,10 @@ pub(crate) unsafe fn emit_pairs_inner(
     unsafe {
         if !elems.is_null() && { (*elems).r#type } == SVEC_DICT32 {
             let mut handled = false;
-            crate::try_status!(dict_emit_pairs_inner(u, fact, elems, m, &mut handled, err));
+            crate::try_status!(crate::status_of(
+                err,
+                dict_emit_pairs_inner(u, fact, elems, m, &mut handled)
+            ));
             if handled {
                 return SiftStatus::Ok;
             }
@@ -45,43 +48,40 @@ pub(crate) unsafe fn emit_pairs_inner(
                 }
                 pipe.pre_match[d] = u.parent_match_out[d];
             }
-            let st = u_pg_un_emit_op(&mut u.em, 0, fact, elems, m, 0, err);
+            let st = crate::status_of(err, u_pg_un_emit_op(&mut u.em, 0, fact, elems, m, 0));
             pipe.pre_mask = 0;
             return st;
         }
-        u_pg_un_emit_op(&mut u.em, 0, fact, elems, m, 0, err)
+        crate::status_of(err, u_pg_un_emit_op(&mut u.em, 0, fact, elems, m, 0))
     }
 }
 pub(crate) unsafe fn heap_flush_inner(
     u: &mut CUnRun,
     fact: *const CSiftVec,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut dummy = 0u32;
     unsafe {
-        u_pg_pair_buf_op(UPgPairBufOpArgs {
-            buf: u.hb.as_mut_ptr().cast(),
-            em: &u.em,
+        u_pg_pair_buf_op(
+            u.hb.as_mut_ptr().cast(),
+            &u.em,
             fact,
-            ev: ptr::null(),
-            keep: ptr::null(),
-            nel: 0,
-            row: 0,
-            k: 0,
-            late: ptr::null(),
-            op: 0,
-            cnt_out: &mut dummy,
-            err,
-        })
+            ptr::null(),
+            ptr::null(),
+            0,
+            0,
+            0,
+            ptr::null(),
+            0,
+            &mut dummy,
+        )
     }
 }
 unsafe fn heap_row_kept(
     u: &mut CUnRun,
     tid: u64,
     kept_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mut found = false;
         crate::try_status!(sift_f2agg_unnest_qual(u, tid, &mut found, kept_out, err));
         {
@@ -91,7 +91,7 @@ unsafe fn heap_row_kept(
             u.reread_gran = gr;
         }
         SiftStatus::Ok
-    }
+    })
 }
 unsafe extern "C" fn heap_read_trampoline(
     u: *mut CUnRun,
@@ -102,9 +102,9 @@ unsafe extern "C" fn heap_read_trampoline(
     unsafe {
         let ur = &mut *u;
         if p < ur.ncols {
-            member_heap_col(ur, p as usize, row, err)
+            crate::status_of(err, member_heap_col(ur, p as usize, row))
         } else if ((ur.raised[(row >> 6) as usize] >> (row & 63)) & 1) != 0 {
-            json_raise_col(ur, (p - ur.ncols) as usize, row, err)
+            crate::status_of(err, json_raise_col(ur, (p - ur.ncols) as usize, row))
         } else {
             SiftStatus::Ok
         }
@@ -115,8 +115,7 @@ unsafe fn held_row_reads(
     row: u32,
     read_out: &mut Vec<*mut c_void>,
     any_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let nc = u.ncols as usize;
     read_out.clear();
     read_out.resize(nc + 1, ptr::null_mut());
@@ -126,25 +125,27 @@ unsafe fn held_row_reads(
             continue;
         }
         let mut ed = ptr::null_mut();
-        crate::try_status!(unsafe {
-            u_pg_try_col_read(u, p as i32, row, heap_read_trampoline, &mut ed, err)
-        });
+        crate::call_host_ptr(|err| unsafe {
+            crate::status_of(
+                err,
+                u_pg_try_col_read(u, p as i32, row, heap_read_trampoline, &mut ed),
+            )
+        })?;
         if !ed.is_null() {
             read_out[p % nc] = ed;
             any = true;
         }
     }
     *any_out = any;
-    SiftStatus::Ok
+    Ok(())
 }
 unsafe fn heap_next_chunk(
     u: &mut CUnRun,
     h: &mut CUHeapIter,
     ev: &mut [CSiftVec; UN_XELEM_COLS],
     n_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         sift_mem_used(u.rmt.as_mut_ptr().cast());
         MemoryContextReset(u.ccx);
         if let Err(st) = check_interrupts(err) {
@@ -184,37 +185,26 @@ unsafe fn heap_next_chunk(
             ev[0].valid = vp.cast();
         }
         let mut n = 0u32;
-        crate::try_status!(u_pg_heap_next(u, h, ev.as_mut_ptr(), &mut n, err));
+        crate::try_status!(crate::status_of(
+            err,
+            u_pg_heap_next(u, h, ev.as_mut_ptr(), &mut n)
+        ));
         h.done = (n as usize) < VEC_LEN;
         *n_out = n;
         SiftStatus::Ok
-    }
+    })
 }
-struct HeapChunksArgs<'a0, 'a1, 'a2, 'a3> {
-    u: &'a0 mut CUnRun,
+unsafe fn heap_chunks(
+    u: &mut CUnRun,
     fact: *const CSiftVec,
     row: u32,
     read: *const *mut c_void,
     count: bool,
-    ev: &'a1 mut [CSiftVec; UN_XELEM_COLS],
-    kept_out: &'a2 mut u32,
-    ok_out: &'a3 mut bool,
-    err: *mut SiftErrBuf,
-}
-unsafe fn heap_chunks(
-    HeapChunksArgs {
-        u,
-        fact,
-        row,
-        read,
-        count,
-        ev,
-        kept_out,
-        ok_out,
-        err,
-    }: HeapChunksArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    ev: &mut [CSiftVec; UN_XELEM_COLS],
+    kept_out: &mut u32,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         *kept_out = 0;
         for c in 0..(u.nel as usize) {
             ev[c].r#type = u.st[0].etype[c];
@@ -227,7 +217,10 @@ unsafe fn heap_chunks(
             _pad: [0; 7],
         };
         let mut ferr = ptr::null_mut();
-        crate::try_status!(u_pg_heap_open(u, 0, &mut h, catch_err, &mut ferr, err));
+        crate::try_status!(crate::status_of(
+            err,
+            u_pg_heap_open(u, 0, &mut h, catch_err, &mut ferr)
+        ));
         if !ferr.is_null() {
             if !u.stream_rejected.is_null() {
                 {
@@ -237,23 +230,16 @@ unsafe fn heap_chunks(
                 *ok_out = false;
                 return SiftStatus::Ok;
             }
-            crate::try_status!(heap_flush_inner(u, fact, err));
+            crate::try_status!(crate::status_of(err, heap_flush_inner(u, fact)));
             let kind = if (*u.x).elem.semi {
                 UN_FN_EXISTS
             } else {
                 UN_FN_JOIN
             };
-            crate::try_status!(u_pg_emit_late(UPgEmitLateArgs {
-                u,
-                fact,
-                ev: ev.as_ptr(),
-                row,
-                read,
-                ferr,
-                kind,
-                estg: -2,
-                err
-            }));
+            crate::try_status!(crate::status_of(
+                err,
+                u_pg_emit_late(u, fact, ev.as_ptr(), row, read, ferr, kind, -2)
+            ));
             *ok_out = false;
             return SiftStatus::Ok;
         }
@@ -261,13 +247,16 @@ unsafe fn heap_chunks(
         let mut st: SiftStatus;
         loop {
             let mut nel = 0u32;
-            st = heap_next_chunk(u, &mut h, ev, &mut nel, err);
+            st = crate::status_of(err, heap_next_chunk(u, &mut h, ev, &mut nel));
             if st != SiftStatus::Ok || nel == 0 {
                 break;
             }
             let mut keep = ptr::null();
             let mut late: *mut *mut c_void = ptr::null_mut();
-            st = u_pg_heap_late_keep(u, ev.as_mut_ptr(), nel, &mut keep, &mut late, err);
+            st = crate::status_of(
+                err,
+                u_pg_heap_late_keep(u, ev.as_mut_ptr(), nel, &mut keep, &mut late),
+            );
             if st != SiftStatus::Ok {
                 break;
             }
@@ -279,20 +268,22 @@ unsafe fn heap_chunks(
                 }
             } else {
                 let mut added = 0u32;
-                st = u_pg_pair_buf_op(UPgPairBufOpArgs {
-                    buf: u.hb.as_mut_ptr().cast(),
-                    em: &u.em,
-                    fact,
-                    ev: ev.as_ptr(),
-                    keep,
-                    nel,
-                    row,
-                    k: 0,
-                    late,
-                    op: 2,
-                    cnt_out: &mut added,
+                st = crate::status_of(
                     err,
-                });
+                    u_pg_pair_buf_op(
+                        u.hb.as_mut_ptr().cast(),
+                        &u.em,
+                        fact,
+                        ev.as_ptr(),
+                        keep,
+                        nel,
+                        row,
+                        0,
+                        late,
+                        2,
+                        &mut added,
+                    ),
+                );
                 if st != SiftStatus::Ok {
                     break;
                 }
@@ -303,58 +294,57 @@ unsafe fn heap_chunks(
         crate::try_status!(st);
         *ok_out = true;
         SiftStatus::Ok
-    }
+    })
 }
 #[inline]
 unsafe fn pair_buf_push_none(
     u: &mut CUnRun,
     fact: *const CSiftVec,
     row: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     let mut dummy = 0u32;
     unsafe {
-        u_pg_pair_buf_op(UPgPairBufOpArgs {
-            buf: u.hb.as_mut_ptr().cast(),
-            em: &u.em,
+        u_pg_pair_buf_op(
+            u.hb.as_mut_ptr().cast(),
+            &u.em,
             fact,
-            ev: ptr::null(),
-            keep: ptr::null(),
-            nel: 0,
+            ptr::null(),
+            ptr::null(),
+            0,
             row,
-            k: UN_GATHER_NONE,
-            late: ptr::null(),
-            op: 1,
-            cnt_out: &mut dummy,
-            err,
-        })
+            UN_GATHER_NONE,
+            ptr::null(),
+            1,
+            &mut dummy,
+        )
     }
 }
 unsafe fn heap_emit(
     u: &mut CUnRun,
     fact: *const CSiftVec,
     row: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mut ev: [CSiftVec; UN_XELEM_COLS] = FromZeros::new_zeroed();
         let (mut kept, mut ok) = (0u32, false);
-        crate::try_status!(heap_chunks(HeapChunksArgs {
-            u,
-            fact,
-            row,
-            read: ptr::null(),
-            count: false,
-            ev: &mut ev,
-            kept_out: &mut kept,
-            ok_out: &mut ok,
-            err
-        }));
+        crate::try_status!(crate::status_of(
+            err,
+            heap_chunks(
+                u,
+                fact,
+                row,
+                ptr::null(),
+                false,
+                &mut ev,
+                &mut kept,
+                &mut ok
+            )
+        ));
         if ok && (*u.x).elem.left && kept == 0 {
-            crate::try_status!(pair_buf_push_none(u, fact, row, err));
+            crate::try_status!(crate::status_of(err, pair_buf_push_none(u, fact, row)));
         }
         SiftStatus::Ok
-    }
+    })
 }
 struct HeapRowCb {
     u: *mut CUnRun,
@@ -368,11 +358,11 @@ unsafe extern "C" fn heap_row_run_cb(arg: *mut c_void, err: *mut SiftErrBuf) -> 
         let hr = &mut *arg.cast::<HeapRowCb>();
         let u = &mut *hr.u;
         hr.st = if !hr.whole {
-            let s1 = heap_emit(u, hr.fact, hr.row, err);
+            let s1 = crate::status_of(err, heap_emit(u, hr.fact, hr.row));
             if s1 != SiftStatus::Ok {
                 s1
             } else {
-                heap_flush_inner(u, hr.fact, err)
+                crate::status_of(err, heap_flush_inner(u, hr.fact))
             }
         } else {
             *u.pidx = hr.row;
@@ -388,30 +378,22 @@ unsafe fn heap_pairs(
     row: u32,
     read: *const *mut c_void,
     whole: bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         if read.is_null() {
             if whole {
-                return pair_buf_push_none(u, fact, row, err);
+                return crate::status_of(err, pair_buf_push_none(u, fact, row));
             }
-            return heap_emit(u, fact, row, err);
+            return crate::status_of(err, heap_emit(u, fact, row));
         }
-        crate::try_status!(heap_flush_inner(u, fact, err));
+        crate::try_status!(crate::status_of(err, heap_flush_inner(u, fact)));
         let mut ev: [CSiftVec; UN_XELEM_COLS] = FromZeros::new_zeroed();
         let (mut kept, mut ok) = (0u32, whole);
         if !whole {
-            crate::try_status!(heap_chunks(HeapChunksArgs {
-                u,
-                fact,
-                row,
-                read,
-                count: true,
-                ev: &mut ev,
-                kept_out: &mut kept,
-                ok_out: &mut ok,
-                err
-            }));
+            crate::try_status!(crate::status_of(
+                err,
+                heap_chunks(u, fact, row, read, true, &mut ev, &mut kept, &mut ok)
+            ));
         }
         let left = (*u.x).elem.left;
         if whole || (ok && (kept > 0 || left)) {
@@ -441,14 +423,9 @@ unsafe fn heap_pairs(
                 st: SiftStatus::Ok,
             };
             if lje || sift_agg_gate_reads(&g) {
-                crate::try_status!(u_pg_pipe_gated(
-                    u,
-                    &mut g,
-                    read,
-                    lje,
-                    heap_row_run_cb,
-                    (&raw mut hr).cast(),
+                crate::try_status!(crate::status_of(
                     err,
+                    u_pg_pipe_gated(u, &mut g, read, lje, heap_row_run_cb, (&raw mut hr).cast())
                 ));
                 crate::try_status!(hr.st);
             }
@@ -456,41 +433,42 @@ unsafe fn heap_pairs(
             if !g.raise_groups {
                 let mut g2: crate::shared::CSiftAggPipeGate = FromZeros::new_zeroed();
                 g2.derive_on = on.as_ptr();
-                crate::try_status!(u_pg_pipe_gated(
-                    u,
-                    &mut g2,
-                    ptr::null(),
-                    false,
-                    heap_row_run_cb,
-                    (&raw mut hr).cast(),
+                crate::try_status!(crate::status_of(
                     err,
+                    u_pg_pipe_gated(
+                        u,
+                        &mut g2,
+                        ptr::null(),
+                        false,
+                        heap_row_run_cb,
+                        (&raw mut hr).cast()
+                    )
                 ));
                 crate::try_status!(hr.st);
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) unsafe fn emit_heap_row_inner(
     u: &mut CUnRun,
     fact: *const CSiftVec,
     tid: u64,
     row: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let rmt_root = un_rmt_root_cx(u);
         let old = u_pg_mcxt_ctx(rmt_root, 2);
         let mut kept = false;
-        let mut st = heap_row_kept(u, tid, &mut kept, err);
+        let mut st = crate::status_of(err, heap_row_kept(u, tid, &mut kept));
         if st == SiftStatus::Ok && kept {
             let rt = (*u.x).row_tests;
             if rt {
                 for p in 0..(2 * u.ncols as usize) {
                     st = if p < u.ncols as usize {
-                        member_heap_col(u, p, row, err)
+                        crate::status_of(err, member_heap_col(u, p, row))
                     } else if ((u.raised[(row >> 6) as usize] >> (row & 63)) & 1) != 0 {
-                        json_raise_col(u, p - u.ncols as usize, row, err)
+                        crate::status_of(err, json_raise_col(u, p - u.ncols as usize, row))
                     } else {
                         SiftStatus::Ok
                     };
@@ -499,22 +477,22 @@ pub(crate) unsafe fn emit_heap_row_inner(
                     }
                 }
                 if st == SiftStatus::Ok {
-                    st = heap_pairs(u, fact, row, ptr::null(), false, err);
+                    st = crate::status_of(err, heap_pairs(u, fact, row, ptr::null(), false));
                 }
             } else {
                 let mut reads: Vec<*mut c_void> = Vec::new();
                 let mut any = false;
-                st = held_row_reads(u, row, &mut reads, &mut any, err);
+                st = crate::status_of(err, held_row_reads(u, row, &mut reads, &mut any));
                 if st == SiftStatus::Ok {
                     let rp = if any { reads.as_ptr() } else { ptr::null() };
-                    st = heap_pairs(u, fact, row, rp, false, err);
+                    st = crate::status_of(err, heap_pairs(u, fact, row, rp, false));
                 }
             }
         }
         u_pg_mcxt_ctx(old, 2);
         MemoryContextResetOnly(rmt_root);
         st
-    }
+    })
 }
 #[inline]
 fn need_met(xt: &crate::shared::CSiftAggXTest, yes: bool, known: bool) -> bool {
@@ -527,29 +505,16 @@ fn need_met(xt: &crate::shared::CSiftAggXTest, yes: bool, known: bool) -> bool {
             !yes
         }
 }
-struct HeapFlagsArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    u: &'a0 mut CUnRun,
+unsafe fn heap_flags(
+    u: &mut CUnRun,
     row: u32,
     is_where: bool,
-    yes: &'a1 mut [bool; UN_XTESTS],
-    known: &'a2 mut [bool; UN_XTESTS],
-    ferr: &'a3 mut *mut c_void,
-    err_stage: &'a4 mut c_int,
-    groups_out: &'a5 mut bool,
+    yes: &mut [bool; UN_XTESTS],
+    known: &mut [bool; UN_XTESTS],
+    ferr: &mut *mut c_void,
+    err_stage: &mut c_int,
+    groups_out: &mut bool,
     err: *mut SiftErrBuf,
-}
-unsafe fn heap_flags(
-    HeapFlagsArgs {
-        u,
-        row,
-        is_where,
-        yes,
-        known,
-        ferr,
-        err_stage,
-        groups_out,
-        err,
-    }: HeapFlagsArgs<'_, '_, '_, '_, '_, '_>,
 ) -> SiftStatus {
     unsafe {
         *groups_out = false;
@@ -571,17 +536,19 @@ unsafe fn heap_flags(
             yes[k] = false;
             if !u.heap_test[k].is_null() {
                 let (mut ok_v, mut iv, mut fv) = (false, 0i64, 0.0f64);
-                crate::try_status!(u_pg_heap_val(UPgHeapValArgs {
-                    es: u.heap_test[k].cast(),
-                    ec: u.econtext.cast(),
-                    slot: ptr::null_mut(),
-                    att: 0,
-                    t: 0,
-                    valid_out: &mut ok_v,
-                    iout: &mut iv,
-                    fout: &mut fv,
-                    err
-                }));
+                crate::try_status!(crate::status_of(
+                    err,
+                    u_pg_heap_val(
+                        u.heap_test[k].cast(),
+                        u.econtext.cast(),
+                        ptr::null_mut(),
+                        0,
+                        0,
+                        &mut ok_v,
+                        &mut iv,
+                        &mut fv
+                    )
+                ));
                 known[k] = ok_v;
                 yes[k] = ok_v && iv != 0;
                 if is_where && !need_met(xt, yes[k], known[k]) {
@@ -594,17 +561,19 @@ unsafe fn heap_flags(
             for c in 0..(xt.ncmps.max(0) as usize) {
                 let t = xt.cmp[c].outer_type;
                 let mut ok_v = false;
-                crate::try_status!(u_pg_heap_val(UPgHeapValArgs {
-                    es: ptr::null_mut(),
-                    ec: ptr::null_mut(),
-                    slot: vet_slot.cast(),
-                    att: u.outer_att[k * UN_XCMPS + c],
-                    t,
-                    valid_out: &mut ok_v,
-                    iout: &mut cell_i[k][c],
-                    fout: &mut cell_f[k][c],
-                    err
-                }));
+                crate::try_status!(crate::status_of(
+                    err,
+                    u_pg_heap_val(
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        vet_slot.cast(),
+                        u.outer_att[k * UN_XCMPS + c],
+                        t,
+                        &mut ok_v,
+                        &mut cell_i[k][c],
+                        &mut cell_f[k][c]
+                    )
+                ));
                 valid[k][c] = u64::from(ok_v);
                 let mut ov = CSiftVec::default();
                 ov.data = if t == UN_OID_FLOAT8 {
@@ -641,10 +610,16 @@ unsafe fn heap_flags(
                 _pad: [0; 7],
             };
             let catch = !is_where || joined;
-            crate::try_status!(u_pg_heap_open(u, s as i32, &mut h, catch, ferr, err));
+            crate::try_status!(crate::status_of(
+                err,
+                u_pg_heap_open(u, s as i32, &mut h, catch, ferr)
+            ));
             while ferr.is_null() {
                 let mut nel = 0u32;
-                crate::try_status!(heap_next_chunk(u, &mut h, &mut ev, &mut nel, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    heap_next_chunk(u, &mut h, &mut ev, &mut nel)
+                ));
                 if nel == 0 {
                     break;
                 }
@@ -662,13 +637,9 @@ unsafe fn heap_flags(
                     if lp.is_null() {
                         return status_from_err(err);
                     }
-                    crate::try_status!(u_pg_recfn_values(
-                        u.st[s].rec,
-                        u.ccx,
-                        ev.as_mut_ptr(),
-                        nel,
-                        lp,
-                        err
+                    crate::try_status!(crate::status_of(
+                        err,
+                        u_pg_recfn_values(u.st[s].rec, u.ccx, ev.as_mut_ptr(), nel, lp)
                     ));
                     lp
                 } else {
@@ -679,20 +650,22 @@ unsafe fn heap_flags(
                         break;
                     }
                     if elems[k] && x.test[k].stream == s as i32 && !yes[k] {
-                        crate::try_status!(u_pg_row_test_one(UPgRowTestOneArgs {
-                            tests: u.tests,
-                            k: k as i32,
-                            ev: ev.as_ptr(),
-                            nel,
-                            outer: outer[k].as_ptr(),
-                            fv: u.fv,
-                            row,
-                            late,
-                            catch_err: catch,
-                            ferr,
-                            yes_out: &mut yes[k],
-                            err
-                        }));
+                        crate::try_status!(crate::status_of(
+                            err,
+                            u_pg_row_test_one(
+                                u.tests,
+                                k as i32,
+                                ev.as_ptr(),
+                                nel,
+                                outer[k].as_ptr(),
+                                u.fv,
+                                row,
+                                late,
+                                catch,
+                                ferr,
+                                &mut yes[k]
+                            )
+                        ));
                     }
                 }
             }
@@ -732,9 +705,8 @@ pub(crate) unsafe fn emit_test_heap_row_inner(
     u: &mut CUnRun,
     tid: u64,
     row: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let rmt_root = un_rmt_root_cx(u);
         let old = u_pg_mcxt_ctx(rmt_root, 2);
         let mut yes = [false; UN_XTESTS];
@@ -742,22 +714,14 @@ pub(crate) unsafe fn emit_test_heap_row_inner(
         let (mut kept, mut groups, mut ferr, mut estg) = (false, false, ptr::null_mut(), -1i32);
         let mut reads: Vec<*mut c_void> = Vec::new();
         let mut any_read = false;
-        let mut st = heap_row_kept(u, tid, &mut kept, err);
+        let mut st = crate::status_of(err, heap_row_kept(u, tid, &mut kept));
         let nt = u.ntests.max(0) as usize;
         let x = &*u.x;
         if st == SiftStatus::Ok && kept {
             let mut ig = false;
-            st = heap_flags(HeapFlagsArgs {
-                u,
-                row,
-                is_where: true,
-                yes: &mut yes,
-                known: &mut known,
-                ferr: &mut ferr,
-                err_stage: &mut estg,
-                groups_out: &mut ig,
-                err,
-            });
+            st = heap_flags(
+                u, row, true, &mut yes, &mut known, &mut ferr, &mut estg, &mut ig, err,
+            );
         }
         if st == SiftStatus::Ok && kept && ferr.is_null() {
             for k in 0..nt {
@@ -768,20 +732,20 @@ pub(crate) unsafe fn emit_test_heap_row_inner(
             }
         }
         if st == SiftStatus::Ok && kept && ferr.is_null() {
-            st = heap_flags(HeapFlagsArgs {
+            st = heap_flags(
                 u,
                 row,
-                is_where: false,
-                yes: &mut yes,
-                known: &mut known,
-                ferr: &mut ferr,
-                err_stage: &mut estg,
-                groups_out: &mut groups,
+                false,
+                &mut yes,
+                &mut known,
+                &mut ferr,
+                &mut estg,
+                &mut groups,
                 err,
-            });
+            );
         }
         if st == SiftStatus::Ok && kept {
-            st = held_row_reads(u, row, &mut reads, &mut any_read, err);
+            st = crate::status_of(err, held_row_reads(u, row, &mut reads, &mut any_read));
         }
         let read_p = if any_read {
             reads.as_ptr()
@@ -796,12 +760,14 @@ pub(crate) unsafe fn emit_test_heap_row_inner(
                 if none[c].r#type == SVEC_DATUM {
                     none[c].typid = el0.col_type[c];
                     let mut al: core::ffi::c_char = 0;
-                    st = u_pg_type_meta(
-                        none[c].typid,
-                        &mut none[c].typlen,
-                        &mut none[c].typbyval,
-                        &mut al,
+                    st = crate::status_of(
                         err,
+                        u_pg_type_meta(
+                            none[c].typid,
+                            &mut none[c].typlen,
+                            &mut none[c].typbyval,
+                            &mut al,
+                        ),
                     );
                     if st != SiftStatus::Ok {
                         break;
@@ -810,17 +776,10 @@ pub(crate) unsafe fn emit_test_heap_row_inner(
             }
             if st == SiftStatus::Ok {
                 let kind = if groups { UN_FN_GROUPS } else { UN_FN_EXISTS };
-                st = u_pg_emit_late(UPgEmitLateArgs {
-                    u,
-                    fact: u.fv,
-                    ev: none.as_ptr(),
-                    row,
-                    read: read_p,
-                    ferr,
-                    kind,
-                    estg,
+                st = crate::status_of(
                     err,
-                });
+                    u_pg_emit_late(u, u.fv, none.as_ptr(), row, read_p, ferr, kind, estg),
+                );
             }
             kept = false;
         }
@@ -830,10 +789,10 @@ pub(crate) unsafe fn emit_test_heap_row_inner(
                 let kv = u64::from(!x.test[k].nullable || known[k]);
                 *u.flag_valid[k].add((row >> 6) as usize) |= kv << (row & 63);
             }
-            st = heap_pairs(u, u.fv, row, read_p, x.row_tests, err);
+            st = crate::status_of(err, heap_pairs(u, u.fv, row, read_p, x.row_tests));
         }
         u_pg_mcxt_ctx(old, 2);
         MemoryContextResetOnly(rmt_root);
         st
-    }
+    })
 }

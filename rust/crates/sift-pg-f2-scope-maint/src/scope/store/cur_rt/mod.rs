@@ -41,8 +41,8 @@ use crate::scope::store::types::{CGenMap, sift_pg_rel_locator_copy};
 use core::ffi::{c_char, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::CRelFileLocator;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::pg_rs_call;
@@ -86,9 +86,8 @@ pub(super) unsafe fn sift_pg_w5b_scope_take(
     snap: *mut sift_abi::HostSnap,
     st: *mut u8,
     why_out: &mut i32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_pg_w6a_scope_take(rel, ord, snap, st.cast(), why_out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_pg_w6a_scope_take(rel, ord, snap, st.cast(), why_out) }
 }
 use super::pack_open::sift_f2_scope_ref as sift_pg_w4_scope_ref;
 use sift_pg_plan_cache_get as sift_pg_w4_plan_cache_get;
@@ -121,7 +120,10 @@ pub(super) unsafe fn object_flagged(
     let (mut refs, mut n) = (ptr::null_mut::<CSiftManifestScopeRef>(), 0i32);
     unsafe {
         pg_rs_call(rel, |eb| {
-            crate::scope::store::types::sift_pg_manifest_read_scopes(rel, &mut refs, &mut n, eb)
+            crate::status_of(
+                eb,
+                crate::scope::store::types::sift_pg_manifest_read_scopes(rel, &mut refs, &mut n),
+            )
         })
     };
     for r in unsafe { opt_slice(refs, n.max(0) as usize) } {
@@ -289,7 +291,10 @@ pub(crate) unsafe fn sift_f2s_table_deltas_clear(
         let bloom = sift_f2s_read_bloom(rel, store, cfg, ptr::null());
         let mut clear = false;
         pg_rs_call(rel, |eb| {
-            sift_pg_w5b_deltas_clear_ex(rel, 0, bloom, false, &mut clear, eb)
+            crate::status_of(
+                eb,
+                sift_pg_w5b_deltas_clear_ex(rel, 0, bloom, false, &mut clear),
+            )
         });
         clear
     }
@@ -305,7 +310,10 @@ pub(crate) unsafe fn sift_f2s_cfg_deltas_clear(
         let bloom = sift_f2s_read_bloom(rel, store, cfg, layout);
         let mut clear = false;
         pg_rs_call(rel, |eb| {
-            sift_pg_w5b_deltas_clear_ex(rel, version, bloom, true, &mut clear, eb)
+            crate::status_of(
+                eb,
+                sift_pg_w5b_deltas_clear_ex(rel, version, bloom, true, &mut clear),
+            )
         });
         clear
     }
@@ -318,7 +326,9 @@ pub(crate) unsafe fn sift_f2s_deltas_clear(
 ) -> bool {
     unsafe {
         let mut plan = ptr::null();
-        pg_rs_call(rel, |eb| sift_pg_w4_plan_cache_get(rel, &mut plan, eb));
+        pg_rs_call(rel, |eb| {
+            crate::status_of(eb, sift_pg_w4_plan_cache_get(rel, &mut plan))
+        });
         let mut l: CScopeLayoutFull = core::mem::zeroed();
         let layout = if !sift_pg_w4_scope_ref(plan, ord).is_null()
             && sift_f2_scope_layout(rel, ord, &mut l)
@@ -345,7 +355,10 @@ pub(crate) unsafe fn sift_f2s_route_deltas_clear(
         );
         let mut clear = false;
         pg_rs_call(rel, |eb| {
-            sift_pg_w5b_deltas_clear_ex(rel, version, bloom, true, &mut clear, eb)
+            crate::status_of(
+                eb,
+                sift_pg_w5b_deltas_clear_ex(rel, version, bloom, true, &mut clear),
+            )
         });
         clear
     }
@@ -361,9 +374,15 @@ pub(crate) unsafe fn sift_f2s_delta_only(
     let mut snap = ptr::null_mut();
     unsafe {
         pg_rs_call(base.cast(), |eb| {
-            crate::try_status!(sift_pg_f2_store_open(base, &mut store_raw, eb));
-            crate::try_status!(sift_pg_w5b_maint_snap(false, &mut snap, eb));
-            sift_pg_w5b_plan_ensure_inputs(base, &mut plan, eb)
+            crate::try_status!(crate::status_of(
+                eb,
+                sift_pg_f2_store_open(base, &mut store_raw)
+            ));
+            crate::try_status!(crate::status_of(
+                eb,
+                sift_pg_w5b_maint_snap(false, &mut snap)
+            ));
+            crate::status_of(eb, sift_pg_w5b_plan_ensure_inputs(base, &mut plan))
         });
     }
     let pl = unsafe { &*plan };
@@ -429,29 +448,16 @@ pub(super) unsafe fn journal_stamps(
         );
     }
 }
-pub(super) struct PairChangesArgs {
-    pub(super) rel: *mut HostRel,
-    pub(super) ord: i32,
-    pub(super) m: *const SiftScopeMetaC,
-    pub(super) snap: *mut sift_abi::HostSnap,
-    pub(super) cap: u32,
-    pub(super) keys: *const i64,
-    pub(super) nkeys: u32,
-    pub(super) km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
-    pub(super) changed: *mut CConnKeysFull,
-}
 pub(super) unsafe fn pair_changes(
-    PairChangesArgs {
-        rel,
-        ord,
-        m,
-        snap,
-        cap,
-        keys,
-        nkeys,
-        km,
-        changed,
-    }: PairChangesArgs,
+    rel: *mut HostRel,
+    ord: i32,
+    m: *const SiftScopeMetaC,
+    snap: *mut sift_abi::HostSnap,
+    cap: u32,
+    keys: *const i64,
+    nkeys: u32,
+    km: *mut sift_pg_base::abi::engine::CSiftKeyMap,
+    changed: *mut CConnKeysFull,
 ) -> i32 {
     unsafe {
         let mut stamp = [0u8; 48];
@@ -459,18 +465,20 @@ pub(super) unsafe fn pair_changes(
         let tags = !sift_pg_w5b_scope_stamp_key_of(rel, ord);
         let mut why = 0i32;
         pg_rs_call(rel, |eb| {
-            sift_pg_w5b_scope_changed(
-                rel,
-                ord,
-                stamp.as_ptr(),
-                snap,
-                cap,
-                if nkeys > 0 && tags { keys } else { ptr::null() },
-                nkeys,
-                km,
-                changed,
-                &mut why,
+            crate::status_of(
                 eb,
+                sift_pg_w5b_scope_changed(
+                    rel,
+                    ord,
+                    stamp.as_ptr(),
+                    snap,
+                    cap,
+                    if nkeys > 0 && tags { keys } else { ptr::null() },
+                    nkeys,
+                    km,
+                    changed,
+                    &mut why,
+                ),
             )
         });
         why
@@ -490,17 +498,17 @@ pub(crate) unsafe fn sift_f2s_all_pair_edits(
             p.rel.cast()
         };
         let mut ch = CConnKeysFull::default();
-        if pair_changes(PairChangesArgs {
-            rel: rel.cast(),
-            ord: sc.ord,
-            m: p.meta,
-            snap: p.snap,
-            cap: SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
-            keys: ptr::null(),
-            nkeys: 0,
-            km: ptr::null_mut(),
-            changed: &mut ch,
-        }) != SIFT_CONN_OK
+        if pair_changes(
+            rel.cast(),
+            sc.ord,
+            p.meta,
+            p.snap,
+            SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
+            ptr::null(),
+            0,
+            ptr::null_mut(),
+            &mut ch,
+        ) != SIFT_CONN_OK
         {
             return false;
         }
@@ -538,17 +546,17 @@ pub unsafe fn sift_f2s_pair_edits(
         *out = ptr::null_mut();
         *nout = 0;
         let mut ch = CConnKeysFull::default();
-        let why = pair_changes(PairChangesArgs {
+        let why = pair_changes(
             rel,
             ord,
             m,
             snap,
-            cap: SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
+            SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
             keys,
             nkeys,
             km,
-            changed: &mut ch,
-        });
+            &mut ch,
+        );
         if why != SIFT_CONN_OK {
             sift_pg_w4_xs_fallback(if why == SIFT_CONN_OVERFLOW {
                 c"pair edit limit exceeded".as_ptr()
@@ -556,7 +564,9 @@ pub unsafe fn sift_f2s_pair_edits(
                 crate::host::sift_conn_why_name(why)
             });
             if why == SIFT_CONN_OVERFLOW {
-                pg_rs_call(rel, |eb| sift_pg_w5b_refresh_for_edits(rel, false, eb));
+                pg_rs_call(rel, |eb| {
+                    crate::status_of(eb, sift_pg_w5b_refresh_for_edits(rel, false))
+                });
             }
             return false;
         }
@@ -567,7 +577,9 @@ pub unsafe fn sift_f2s_pair_edits(
             {
                 return true;
             }
-            pg_rs_call(rel, |eb| sift_pg_w5b_refresh_for_edits(rel, false, eb));
+            pg_rs_call(rel, |eb| {
+                crate::status_of(eb, sift_pg_w5b_refresh_for_edits(rel, false))
+            });
         }
         if n > 0 && sift_pg_pairs_multiset(rel.cast(), sift_pg_scope_spec_at(rel, ord).cast()) {
             return false;
@@ -621,18 +633,20 @@ pub unsafe fn sift_f2s_pairs_unchanged_stamps(
             stamp.as_mut_ptr(),
         );
         pg_rs_call(rel, |eb| {
-            sift_pg_w5b_scope_changed(
-                rel,
-                ord,
-                stamp.as_ptr(),
-                snap,
-                SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
-                ptr::null(),
-                0,
-                ptr::null_mut(),
-                &mut ch,
-                &mut why,
+            crate::status_of(
                 eb,
+                sift_pg_w5b_scope_changed(
+                    rel,
+                    ord,
+                    stamp.as_ptr(),
+                    snap,
+                    SIFT_SCOPE_OVERLAY_MAX_PAIR_EDITS,
+                    ptr::null(),
+                    0,
+                    ptr::null_mut(),
+                    &mut ch,
+                    &mut why,
+                ),
             )
         });
     }
@@ -652,27 +666,15 @@ pub(super) unsafe fn set_fb(
     ));
     ptr::null_mut()
 }
-pub(crate) struct SiftF2sChangedPairsOpenArgs {
-    pub(crate) owner: *mut sift_abi::HostRel,
-    pub(crate) heap: *mut HostRel,
-    pub(crate) ord: i32,
-    pub(crate) old_ptr: *const SiftScopeMetaC,
-    pub(crate) snap: *mut sift_abi::HostSnap,
-    pub(crate) ch_ptr: *mut CConnKeysFull,
-    pub(crate) allow_write: bool,
-    pub(crate) fb: *mut *const c_char,
-}
 pub(crate) unsafe fn sift_f2s_changed_pairs_open(
-    SiftF2sChangedPairsOpenArgs {
-        owner,
-        heap,
-        ord,
-        old_ptr,
-        snap,
-        ch_ptr,
-        allow_write,
-        fb,
-    }: SiftF2sChangedPairsOpenArgs,
+    owner: *mut sift_abi::HostRel,
+    heap: *mut HostRel,
+    ord: i32,
+    old_ptr: *const SiftScopeMetaC,
+    snap: *mut sift_abi::HostSnap,
+    ch_ptr: *mut CConnKeysFull,
+    allow_write: bool,
+    fb: *mut *const c_char,
 ) -> *mut SiftScopePairMapC {
     unsafe {
         sift_pg_base::guard::write_opt(fb, ptr::null());
@@ -770,18 +772,10 @@ pub(crate) unsafe fn sift_f2s_changed_pairs(
         }
         let mut heap = ptr::null_mut();
         pg_rs_call(owner.cast(), |eb| {
-            sift_pg_w4_table_open_fact(owner.cast(), &mut heap, eb)
+            crate::status_of(eb, sift_pg_w4_table_open_fact(owner.cast(), &mut heap))
         });
-        let edits = sift_f2s_changed_pairs_open(SiftF2sChangedPairsOpenArgs {
-            owner,
-            heap,
-            ord,
-            old_ptr: old,
-            snap,
-            ch_ptr: changed,
-            allow_write,
-            fb,
-        });
+        let edits =
+            sift_f2s_changed_pairs_open(owner, heap, ord, old, snap, changed, allow_write, fb);
         sift_pg_w4_table_close_nolock(heap);
         edits
     }

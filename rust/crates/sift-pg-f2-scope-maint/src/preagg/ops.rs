@@ -33,8 +33,8 @@ pub struct SiftPreaggRangeC {
     pub buffer_offset: u64,
 }
 const _: () = assert!(size_of::<SiftPreaggRangeC>() == 48);
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
+#[repr(C)]
 pub struct SiftWriteRangesPlanC {
     pub whole_ngranules: u32,
     pub whole_flags: u32,

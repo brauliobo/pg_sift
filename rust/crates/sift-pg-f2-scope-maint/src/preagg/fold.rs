@@ -143,44 +143,23 @@ unsafe fn borrow_cols<'a>(cols: *const SiftColIn, ncols: usize, nrows: usize) ->
         out
     }
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggV2CubeGranuleArgs<'a0, 'a1, 'a2> {
-    pub cd: *const SiftPreaggCubeDesc,
-    pub sketches: *const SiftPreaggSketchSpec,
-    pub cols: *const SiftColIn,
-    pub ncols: c_int,
-    pub nrows: c_int,
-    pub dicts: *const *const SiftDictEnc,
-    pub selected: *const bool,
-    pub plan: &'a0 SiftPreaggPlan,
-    pub budget: *mut CPreaggBudget,
-    pub nan_next: *const u8,
-    pub cells: *mut SiftPartBuf,
-    pub dist: *mut SiftPartBuf,
-    pub ncells_out: *mut u32,
-    pub cflags_out: *mut u8,
-    pub probes_out: &'a1 mut u64,
-    pub ok_out: &'a2 mut bool,
-}
 pub unsafe fn sift_rs_preagg_v2_cube_granule(
-    SiftRsPreaggV2CubeGranuleArgs {
-        cd,
-        sketches,
-        cols,
-        ncols,
-        nrows,
-        dicts,
-        selected,
-        plan,
-        budget,
-        nan_next,
-        cells,
-        dist,
-        ncells_out,
-        cflags_out,
-        probes_out,
-        ok_out,
-    }: SiftRsPreaggV2CubeGranuleArgs<'_, '_, '_>,
+    cd: *const SiftPreaggCubeDesc,
+    sketches: *const SiftPreaggSketchSpec,
+    cols: *const SiftColIn,
+    ncols: c_int,
+    nrows: c_int,
+    dicts: *const *const SiftDictEnc,
+    selected: *const bool,
+    plan: &SiftPreaggPlan,
+    budget: *mut CPreaggBudget,
+    nan_next: *const u8,
+    cells: *mut SiftPartBuf,
+    dist: *mut SiftPartBuf,
+    ncells_out: *mut u32,
+    cflags_out: *mut u8,
+    probes_out: &mut u64,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (cd_r, sk_r, cols_r, dict_storage, sel_opt, opts, unfolded, slack, dist_base) = {
@@ -345,28 +324,15 @@ unsafe fn with_stream_inputs<R>(
         .collect();
     f(&cols_r, &dict_views, sel_opt, nr)
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggStreamBeginGranuleArgs<'a0> {
-    pub handle: *mut StreamFoldState,
-    pub cols: *const SiftColIn,
-    pub ncols: c_int,
-    pub nrows: c_int,
-    pub dicts: *const *const SiftDictEnc,
-    pub selected: *const bool,
-    pub member_rows_out: *mut u64,
-    pub ok_out: &'a0 mut bool,
-}
 pub unsafe fn sift_rs_preagg_stream_begin_granule(
-    SiftRsPreaggStreamBeginGranuleArgs {
-        handle,
-        cols,
-        ncols,
-        nrows,
-        dicts,
-        selected,
-        member_rows_out,
-        ok_out,
-    }: SiftRsPreaggStreamBeginGranuleArgs<'_>,
+    handle: *mut StreamFoldState,
+    cols: *const SiftColIn,
+    ncols: c_int,
+    nrows: c_int,
+    dicts: *const *const SiftDictEnc,
+    selected: *const bool,
+    member_rows_out: *mut u64,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let st = &mut *handle;
@@ -378,38 +344,20 @@ pub unsafe fn sift_rs_preagg_stream_begin_granule(
     }
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggStreamFoldRowsArgs<'a0, 'a1, 'a2> {
-    pub handle: *mut StreamFoldState,
-    pub cols: *const SiftColIn,
-    pub ncols: c_int,
-    pub start_row: c_int,
-    pub nrows: c_int,
-    pub dicts: *const *const SiftDictEnc,
-    pub selected: *const bool,
-    pub cap: u64,
-    pub can_spill: bool,
-    pub rows_out: *mut u64,
-    pub next_row_out: &'a0 mut c_int,
-    pub status_out: &'a1 mut c_int,
-    pub probes_out: &'a2 mut u64,
-}
 pub unsafe fn sift_rs_preagg_stream_fold_rows(
-    SiftRsPreaggStreamFoldRowsArgs {
-        handle,
-        cols,
-        ncols,
-        start_row,
-        nrows,
-        dicts,
-        selected,
-        cap,
-        can_spill,
-        rows_out,
-        next_row_out,
-        status_out,
-        probes_out,
-    }: SiftRsPreaggStreamFoldRowsArgs<'_, '_, '_>,
+    handle: *mut StreamFoldState,
+    cols: *const SiftColIn,
+    ncols: c_int,
+    start_row: c_int,
+    nrows: c_int,
+    dicts: *const *const SiftDictEnc,
+    selected: *const bool,
+    cap: u64,
+    can_spill: bool,
+    rows_out: *mut u64,
+    next_row_out: &mut c_int,
+    status_out: &mut c_int,
+    probes_out: &mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let st = &mut *handle;
@@ -446,30 +394,16 @@ pub unsafe fn sift_rs_preagg_stream_end_granule(
     }
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggStreamEmitRunArgs {
-    pub handle: *mut StreamFoldState,
-    pub ncubes: c_int,
-    pub budget: *mut CPreaggBudget,
-    pub cells_bufs: *mut SiftPartBuf,
-    pub dist_buf: *mut SiftPartBuf,
-    pub first_ncells_out: *mut u32,
-    pub cube_flags_out: *mut u8,
-    pub cube_elems_out: *mut u64,
-    pub reset_after: bool,
-}
 pub unsafe fn sift_rs_preagg_stream_emit_run(
-    SiftRsPreaggStreamEmitRunArgs {
-        handle,
-        ncubes,
-        budget,
-        cells_bufs,
-        dist_buf,
-        first_ncells_out,
-        cube_flags_out,
-        cube_elems_out,
-        reset_after,
-    }: SiftRsPreaggStreamEmitRunArgs,
+    handle: *mut StreamFoldState,
+    ncubes: c_int,
+    budget: *mut CPreaggBudget,
+    cells_bufs: *mut SiftPartBuf,
+    dist_buf: *mut SiftPartBuf,
+    first_ncells_out: *mut u32,
+    cube_flags_out: *mut u8,
+    cube_elems_out: *mut u64,
+    reset_after: bool,
 ) -> Result<(), sift_host::SiftError> {
     let nc = ncubes.max(0) as usize;
     unsafe {
@@ -567,32 +501,17 @@ pub unsafe fn sift_rs_preagg_image_intern(
     }
     Ok(())
 }
-#[derive(Debug)]
-pub struct SiftRsPreaggImageCodesArgs<'a0, 'a1, 'a2> {
-    pub handle: *mut PreaggImageSet,
-    pub leaf: c_int,
-    pub c: &'a0 SiftColIn,
-    pub nrows: c_int,
-    pub selected: *const bool,
-    pub strip_header: bool,
-    pub dict: *const SiftDictEnc,
-    pub codes_out: &'a1 mut [u32],
-    pub prov_out: *mut SiftDictEnc,
-    pub ok_out: &'a2 mut bool,
-}
 pub unsafe fn sift_rs_preagg_image_codes(
-    SiftRsPreaggImageCodesArgs {
-        handle,
-        leaf,
-        c,
-        nrows,
-        selected,
-        strip_header,
-        dict,
-        codes_out,
-        prov_out,
-        ok_out,
-    }: SiftRsPreaggImageCodesArgs<'_, '_, '_>,
+    handle: *mut PreaggImageSet,
+    leaf: c_int,
+    c: &SiftColIn,
+    nrows: c_int,
+    selected: *const bool,
+    strip_header: bool,
+    dict: *const SiftDictEnc,
+    codes_out: &mut [u32],
+    prov_out: *mut SiftDictEnc,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let nr = nrows.max(0) as usize;
     unsafe {

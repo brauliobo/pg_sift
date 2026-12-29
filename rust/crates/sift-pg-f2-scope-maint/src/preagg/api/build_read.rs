@@ -1,7 +1,4 @@
-use super::super::delta::{
-    SiftRsPreaggDvGranuleNewlyDeadArgs, sift_rs_preagg_dv_granule_newly_dead,
-    sift_rs_preagg_physical_columns,
-};
+use super::super::delta::{sift_rs_preagg_dv_granule_newly_dead, sift_rs_preagg_physical_columns};
 use super::super::distinct::SiftDictEnc;
 use super::super::ops::SiftPartDictC;
 use super::super::plan::SiftColIn;
@@ -146,43 +143,30 @@ pub(crate) unsafe fn sift_preagg_dv_granule_newly_dead(
         let (c_rows, c_ndead) = get(cur_dv, g);
         let mut ok = false;
         pg_global::result(|| {
-            sift_rs_preagg_dv_granule_newly_dead(SiftRsPreaggDvGranuleNewlyDeadArgs {
-                prior_rows: opt_slice(p_rows, p_ndead.max(0) as usize),
-                cur_rows: opt_slice(c_rows, c_ndead.max(0) as usize),
+            sift_rs_preagg_dv_granule_newly_dead(
+                opt_slice(p_rows, p_ndead.max(0) as usize),
+                opt_slice(c_rows, c_ndead.max(0) as usize),
                 nrows,
-                dead_max: SIFT_PREAGG_DEAD_MAX as c_int,
-                dead_pct: SIFT_PREAGG_DEAD_PCT as u32,
-                diff_buf: opt_slice_mut(diff_buf, (SIFT_PREAGG_DEAD_MAX as c_int).max(0) as usize),
+                SIFT_PREAGG_DEAD_MAX as c_int,
+                SIFT_PREAGG_DEAD_PCT as u32,
+                opt_slice_mut(diff_buf, (SIFT_PREAGG_DEAD_MAX as c_int).max(0) as usize),
                 ndiff_out,
-                out_ok: &mut ok,
-            })
+                &mut ok,
+            )
         });
         ok
     }
 }
-pub(crate) struct SiftPreaggDvDiffExcludedArgs {
-    pub(crate) input: *const super::abi::CPreaggPartInput,
-    pub(crate) gd: *const CSiftGranuleDesc,
-    pub(crate) g: u32,
-    pub(crate) prior_dv: *const c_void,
-    pub(crate) prior_slot: u32,
-    pub(crate) cur_dv: *const c_void,
-    pub(crate) pred_want: *const bool,
-    pub(crate) pred_phys: *const bool,
-    pub(crate) gran_cx: *mut sift_abi::HostMemCtx,
-}
 pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
-    SiftPreaggDvDiffExcludedArgs {
-        input,
-        gd,
-        g,
-        prior_dv,
-        prior_slot,
-        cur_dv,
-        pred_want,
-        pred_phys,
-        gran_cx,
-    }: SiftPreaggDvDiffExcludedArgs,
+    input: *const super::abi::CPreaggPartInput,
+    gd: *const CSiftGranuleDesc,
+    g: u32,
+    prior_dv: *const c_void,
+    prior_slot: u32,
+    cur_dv: *const c_void,
+    pred_want: *const bool,
+    pred_phys: *const bool,
+    gran_cx: *mut sift_abi::HostMemCtx,
 ) -> bool {
     unsafe {
         let inp = &*input;
@@ -209,16 +193,16 @@ pub(crate) unsafe fn sift_preagg_dv_diff_excluded(
         pred_in.dv = ptr::null();
         let store_ncols = (*(*inp.base).store).spec.ncols;
         let mut selected = ptr::null();
-        let read_ok = read_granule_pred_sel(ReadGranulePredSelArgs {
+        let read_ok = read_granule_pred_sel(
             gran_cx,
-            input: (&raw const pred_in).cast(),
+            (&raw const pred_in).cast(),
             store_ncols,
             g,
             gd,
             pred_want,
             pred_phys,
-            selected_out: &mut selected,
-        });
+            &mut selected,
+        );
         let mut any_pass = false;
         if read_ok {
             for r in 0..(ndiff as usize) {
@@ -255,42 +239,25 @@ unsafe fn rem_want_cb(
         });
     }
 }
-pub(crate) struct SiftPreaggReadGranuleArgs<'a0> {
-    pub(crate) input: *const c_void,
-    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
-    pub(crate) g: u32,
-    pub(crate) gd: *const CSiftGranuleDesc,
-    pub(crate) want: *const bool,
-    pub(crate) phys_want: *const bool,
-    pub(crate) pred_want: *const bool,
-    pub(crate) pred_phys: *const bool,
-    pub(crate) dicts: *const *const SiftDictEnc,
-    pub(crate) images: *mut CPreaggImage,
-    pub(crate) cols: *mut SiftColIn,
-    pub(crate) selection: &'a0 mut *const bool,
-    pub(crate) nrows_out: *mut c_int,
-}
 pub(crate) unsafe fn sift_preagg_read_granule(
-    SiftPreaggReadGranuleArgs {
-        input,
-        spec,
-        g,
-        gd,
-        want,
-        phys_want,
-        pred_want,
-        pred_phys,
-        dicts,
-        images,
-        cols,
-        selection,
-        nrows_out,
-    }: SiftPreaggReadGranuleArgs<'_>,
+    input: *const c_void,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    g: u32,
+    gd: *const CSiftGranuleDesc,
+    want: *const bool,
+    phys_want: *const bool,
+    pred_want: *const bool,
+    pred_phys: *const bool,
+    dicts: *const *const SiftDictEnc,
+    images: *mut CPreaggImage,
+    cols: *mut SiftColIn,
+    selection: &mut *const bool,
+    nrows_out: *mut c_int,
 ) -> bool {
     unsafe {
-        super::exec_read::read_granule_exec(super::exec_read::ReadGranuleExecArgs {
-            input: input.cast(),
-            spec: spec.cast(),
+        super::exec_read::read_granule_exec(
+            input.cast(),
+            spec.cast(),
             g,
             gd,
             want,
@@ -298,12 +265,12 @@ pub(crate) unsafe fn sift_preagg_read_granule(
             pred_want,
             pred_phys,
             dicts,
-            images: images.cast(),
-            cols: cols.cast(),
+            images.cast(),
+            cols.cast(),
             selection,
             nrows_out,
             rem_want_cb,
-        })
+        )
     }
 }
 pub(crate) unsafe fn sift_preagg_index_dictionary(
@@ -366,39 +333,21 @@ pub(crate) unsafe fn sift_preagg_part_dicts(
         local.cast()
     }
 }
-pub(crate) struct SiftPreaggAddGranuleArgs {
-    pub(crate) pa: *mut CPreaggBuild,
-    pub(crate) stream: *mut CPreaggStream,
-    pub(crate) lookup: *mut c_void,
-    pub(crate) g: u32,
-    pub(crate) slot: u32,
-    pub(crate) gd: *const CSiftGranuleDesc,
-    pub(crate) input: *const super::abi::CPreaggPartInput,
-    pub(crate) spec: *const sift_abi::handles::SiftAggSpec,
-    pub(crate) want: *const bool,
-    pub(crate) phys_want: *const bool,
-    pub(crate) pred_want: *const bool,
-    pub(crate) pred_phys: *const bool,
-    pub(crate) dicts: *const *const SiftDictEnc,
-    pub(crate) images: *mut CPreaggImage,
-}
 pub(crate) unsafe fn sift_preagg_add_granule(
-    SiftPreaggAddGranuleArgs {
-        pa,
-        stream,
-        lookup,
-        g,
-        slot,
-        gd,
-        input,
-        spec,
-        want,
-        phys_want,
-        pred_want,
-        pred_phys,
-        dicts,
-        images,
-    }: SiftPreaggAddGranuleArgs,
+    pa: *mut CPreaggBuild,
+    stream: *mut CPreaggStream,
+    lookup: *mut c_void,
+    g: u32,
+    slot: u32,
+    gd: *const CSiftGranuleDesc,
+    input: *const super::abi::CPreaggPartInput,
+    spec: *const sift_abi::handles::SiftAggSpec,
+    want: *const bool,
+    phys_want: *const bool,
+    pred_want: *const bool,
+    pred_phys: *const bool,
+    dicts: *const *const SiftDictEnc,
+    images: *mut CPreaggImage,
 ) -> bool {
     unsafe {
         let store_ncols = (*(*(*input).base).store).spec.ncols;
@@ -409,8 +358,8 @@ pub(crate) unsafe fn sift_preagg_add_granule(
         .cast::<SiftColIn>();
         let mut selected = ptr::null();
         let mut nrows = c_int::from((*gd).nrows);
-        if sift_preagg_read_granule(SiftPreaggReadGranuleArgs {
-            input: input.cast(),
+        if sift_preagg_read_granule(
+            input.cast(),
             spec,
             g,
             gd,
@@ -421,9 +370,9 @@ pub(crate) unsafe fn sift_preagg_add_granule(
             dicts,
             images,
             cols,
-            selection: &mut selected,
-            nrows_out: &mut nrows,
-        }) {
+            &mut selected,
+            &mut nrows,
+        ) {
             if !lookup.is_null() {
                 return sift_derived_list_add(
                     lookup.cast(),
@@ -463,27 +412,15 @@ pub(crate) unsafe fn sift_preagg_add_granule(
         false
     }
 }
-pub(super) struct ReadGranulePredSelArgs<'a0> {
-    pub(super) gran_cx: *mut sift_abi::HostMemCtx,
-    pub(super) input: *const c_void,
-    pub(super) store_ncols: c_int,
-    pub(super) g: u32,
-    pub(super) gd: *const CSiftGranuleDesc,
-    pub(super) pred_want: *const bool,
-    pub(super) pred_phys: *const bool,
-    pub(super) selected_out: &'a0 mut *const bool,
-}
 pub(super) unsafe fn read_granule_pred_sel(
-    ReadGranulePredSelArgs {
-        gran_cx,
-        input,
-        store_ncols,
-        g,
-        gd,
-        pred_want,
-        pred_phys,
-        selected_out,
-    }: ReadGranulePredSelArgs<'_>,
+    gran_cx: *mut sift_abi::HostMemCtx,
+    input: *const c_void,
+    store_ncols: c_int,
+    g: u32,
+    gd: *const CSiftGranuleDesc,
+    pred_want: *const bool,
+    pred_phys: *const bool,
+    selected_out: &mut *const bool,
 ) -> bool {
     unsafe {
         let outer = MemoryContextSwitchTo(gran_cx);
@@ -492,21 +429,21 @@ pub(super) unsafe fn read_granule_pred_sel(
             false,
         )
         .cast::<SiftColIn>();
-        let ok = sift_preagg_read_granule(SiftPreaggReadGranuleArgs {
+        let ok = sift_preagg_read_granule(
             input,
-            spec: ptr::null(),
+            ptr::null(),
             g,
             gd,
-            want: pred_want,
-            phys_want: pred_phys,
-            pred_want: ptr::null(),
-            pred_phys: ptr::null(),
-            dicts: ptr::null(),
-            images: ptr::null_mut(),
+            pred_want,
+            pred_phys,
+            ptr::null(),
+            ptr::null(),
+            ptr::null(),
+            ptr::null_mut(),
             cols,
-            selection: selected_out,
-            nrows_out: ptr::null_mut(),
-        });
+            selected_out,
+            ptr::null_mut(),
+        );
         MemoryContextSwitchTo(outer);
         ok
     }

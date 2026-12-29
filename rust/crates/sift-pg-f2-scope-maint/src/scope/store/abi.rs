@@ -8,8 +8,8 @@ use crate::scope::store::list::meas_exec::CSiftScopeListMeasures;
 use crate::shared::SiftPartDesc;
 use core::ffi::{c_char, c_void};
 use core::mem::{offset_of, size_of};
-#[repr(C)]
 #[derive(Copy, Clone, Default, Debug)]
+#[repr(C)]
 pub struct CScopeStampImage {
     pub raw: [u8; 24],
 }
@@ -110,8 +110,8 @@ pub struct CDerivedLinkHeader {
     pub total_derived_bytes: u64,
 }
 /// C ABI mirror of `SiftDerivedLinkEntry` (32 bytes).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
+#[repr(C)]
 pub struct CDerivedLinkEntry {
     pub src_gen: u64,
     pub derived_gen: u64,

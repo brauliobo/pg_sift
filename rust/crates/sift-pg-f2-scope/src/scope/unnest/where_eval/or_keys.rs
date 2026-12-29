@@ -5,8 +5,8 @@ use crate::shared::{CSiftColSchema, SiftColPred};
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::SiftStatus;
 use sift_abi::col::SIFT_COL_CMP_IN;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_core::sys::root::col::abi::SiftColValue;
 pub(super) unsafe fn eval_rhs_node(
     es: *mut sift_abi::PgExplainState,
@@ -15,9 +15,8 @@ pub(super) unsafe fn eval_rhs_node(
     val: &mut usize,
     isnull: &mut bool,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         *ok_out = false;
         let mut ni = CUNodeInfo::default();
         u_pg_node_unpack(rhs, true, &mut ni);
@@ -29,39 +28,26 @@ pub(super) unsafe fn eval_rhs_node(
             return SiftStatus::Ok;
         }
         if ni.kind == UN_NODE_PARAM && !es.is_null() {
-            return u_pg_eval_param(es, rhs, typid, val, isnull, ok_out, err);
+            return crate::status_of(err, u_pg_eval_param(es, rhs, typid, val, isnull, ok_out));
         }
         SiftStatus::Ok
-    }
-}
-pub(super) struct WhereKeyArgs<'a0, 'a1> {
-    pub(super) host: *mut c_void,
-    pub(super) store: *const sift_pg_table::types::CSiftF2Store,
-    pub(super) es: *mut sift_abi::PgExplainState,
-    pub(super) q: *const c_void,
-    pub(super) bq: bool,
-    pub(super) k: &'a0 mut CScanKeyData,
-    pub(super) ok_out: &'a1 mut bool,
-    pub(super) err: *mut SiftErrBuf,
+    })
 }
 pub(super) unsafe fn where_key(
-    WhereKeyArgs {
-        host,
-        store,
-        es,
-        q,
-        bq,
-        k,
-        ok_out,
-        err,
-    }: WhereKeyArgs<'_, '_>,
-) -> SiftStatus {
+    host: *mut c_void,
+    store: *const sift_pg_table::types::CSiftF2Store,
+    es: *mut sift_abi::PgExplainState,
+    q: *const c_void,
+    bq: bool,
+    k: &mut CScanKeyData,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
     *ok_out = false;
     let mut qi = CUNodeInfo::default();
     unsafe { u_pg_node_unpack(q, false, &mut qi) };
     if qi.kind == UN_NODE_NULLTEST {
         if qi.b1 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut arg_i = CUNodeInfo::default();
         unsafe { u_pg_node_unpack(qi.p1, true, &mut arg_i) };
@@ -69,11 +55,11 @@ pub(super) unsafe fn where_key(
             || (bq && (arg_i.i1 != UN_BQ_RELID || !arg_i.b1))
             || arg_i.i2 < 1
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let att = unsafe { u_pg_att_map(host, store, arg_i.i2, bq) };
         if att == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         *k = unsafe { core::mem::zeroed() };
         k.sk_attno = att;
@@ -84,14 +70,14 @@ pub(super) unsafe fn where_key(
                 UN_SK_SEARCHNOTNULL
             };
         *ok_out = true;
-        return SiftStatus::Ok;
+        return Ok(());
     }
     let saop = qi.kind == UN_NODE_SAOP;
     if !saop && qi.kind != UN_NODE_OPEXPR {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     if (saop && !qi.b1) || qi.i1 != 2 {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     let mut opno = qi.oid;
     let coll = if saop { qi.oid2 } else { qi.i2 as u32 };
@@ -123,20 +109,14 @@ pub(super) unsafe fn where_key(
         if ratt != 0 {
             let mut comm = 0u32;
             let mut ig = 0i32;
-            crate::try_status!(unsafe {
-                u_pg_op_strategy(UPgOpStrategyArgs {
-                    host,
-                    store,
-                    att: ratt,
-                    opno,
-                    text_def: false,
-                    comm_out: &mut comm,
-                    strat_out: &mut ig,
+            crate::call_host_ptr(|err| unsafe {
+                crate::status_of(
                     err,
-                })
-            });
+                    u_pg_op_strategy(host, store, ratt, opno, false, &mut comm, &mut ig),
+                )
+            })?;
             if comm == 0 {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             opno = comm;
             rhs = a0;
@@ -144,33 +124,30 @@ pub(super) unsafe fn where_key(
         }
     }
     if att == 0 {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     let mut rt = 0u32;
     let mut rv = 0usize;
     let mut rn = false;
     let mut rhs_ok = false;
-    crate::try_status!(unsafe {
-        eval_rhs_node(es, rhs, &mut rt, &mut rv, &mut rn, &mut rhs_ok, err)
-    });
+    crate::call_host_ptr(|err| unsafe {
+        crate::status_of(
+            err,
+            eval_rhs_node(es, rhs, &mut rt, &mut rv, &mut rn, &mut rhs_ok),
+        )
+    })?;
     if !rhs_ok {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     let mut strat = 0i32;
-    crate::try_status!(unsafe {
-        u_pg_op_strategy(UPgOpStrategyArgs {
-            host,
-            store,
-            att,
-            opno,
-            text_def: false,
-            comm_out: ptr::null_mut(),
-            strat_out: &mut strat,
+    crate::call_host_ptr(|err| unsafe {
+        crate::status_of(
             err,
-        })
-    });
+            u_pg_op_strategy(host, store, att, opno, false, ptr::null_mut(), &mut strat),
+        )
+    })?;
     if strat == 0 {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     *k = unsafe { core::mem::zeroed() };
     k.sk_attno = att;
@@ -182,22 +159,24 @@ pub(super) unsafe fn where_key(
     if bq && (k.sk_flags & UN_SK_SEARCHARRAY) != 0 && (k.sk_flags & UN_SK_ISNULL) == 0 {
         let mut nitems = 0i32;
         let (mut et, mut vp, mut np, mut ao, mut at) = (0, ptr::null_mut(), ptr::null_mut(), 0, 0);
-        crate::try_status!(unsafe {
-            u_pg_where_array_ops(UPgWhereArrayOpsArgs {
-                mode: 2,
-                arr_in: rv,
-                elemtype: 0,
-                vals_in: ptr::null_mut(),
-                nvals_in: 0,
-                et_out: &mut et,
-                vals_out: &mut vp,
-                nulls_out: &mut np,
-                n_out: &mut nitems,
-                arr_out: &mut ao,
-                at_out: &mut at,
+        crate::call_host_ptr(|err| unsafe {
+            crate::status_of(
                 err,
-            })
-        });
+                u_pg_where_array_ops(
+                    2,
+                    rv,
+                    0,
+                    ptr::null_mut(),
+                    0,
+                    &mut et,
+                    &mut vp,
+                    &mut np,
+                    &mut nitems,
+                    &mut ao,
+                    &mut at,
+                ),
+            )
+        })?;
         let (mut wm_kb, mut hm, mut ef) = (0, 0, false);
         u_pg_globals(&mut wm_kb, &mut hm, &mut ef);
         let pv_lim = unsafe {
@@ -205,11 +184,11 @@ pub(super) unsafe fn where_key(
         } as usize;
         let mem_lim = ((wm_kb as usize) * 1024 / 4) / size_of::<SiftColValue>();
         if (nitems as usize) > pv_lim.min(mem_lim) {
-            return SiftStatus::Ok;
+            return Ok(());
         }
     }
     *ok_out = true;
-    SiftStatus::Ok
+    Ok(())
 }
 unsafe fn flatten_bool(
     n: *const c_void,
@@ -241,31 +220,6 @@ struct OrAttr {
     active: bool,
     allow_null: bool,
 }
-pub(super) struct WhereOrKeysArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(super) allow_null: Option<&'a0 mut [bool; INDEX_MAX_KEYS]>,
-    pub(super) empty_out: &'a1 mut bool,
-    pub(super) exact_out: Option<&'a2 mut bool>,
-    pub(super) nout_out: &'a3 mut usize,
-    pub(super) err: *mut SiftErrBuf,
-}
-impl<'a0, 'a1, 'a2, 'a3> WhereOrKeysArgs<'a0, 'a1, 'a2, 'a3> {
-    #[inline(always)]
-    pub(super) fn new(
-        allow_null: Option<&'a0 mut [bool; INDEX_MAX_KEYS]>,
-        empty_out: &'a1 mut bool,
-        exact_out: Option<&'a2 mut bool>,
-        nout_out: &'a3 mut usize,
-        err: *mut SiftErrBuf,
-    ) -> Self {
-        Self {
-            allow_null,
-            empty_out,
-            exact_out,
-            nout_out,
-            err,
-        }
-    }
-}
 
 pub(super) unsafe fn where_or_keys(
     host: *mut c_void,
@@ -274,14 +228,11 @@ pub(super) unsafe fn where_or_keys(
     or_expr: *const c_void,
     bq: bool,
     out: &mut [CScanKeyData; INDEX_MAX_KEYS],
-    WhereOrKeysArgs {
-        mut allow_null,
-        empty_out,
-        mut exact_out,
-        nout_out,
-        err,
-    }: WhereOrKeysArgs<'_, '_, '_, '_>,
-) -> SiftStatus {
+    mut allow_null: Option<&mut [bool; INDEX_MAX_KEYS]>,
+    empty_out: &mut bool,
+    mut exact_out: Option<&mut bool>,
+    nout_out: &mut usize,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         *empty_out = false;
         *nout_out = 0;
@@ -290,15 +241,14 @@ pub(super) unsafe fn where_or_keys(
         }
         let mut store_io = store;
         let mut natts = 0i32;
-        crate::try_status!(u_pg_rel_meta(
+        u_pg_rel_meta(
             host,
             &mut store_io,
             false,
             ptr::null_mut(),
             ptr::null_mut(),
             &mut natts,
-            err,
-        ));
+        )?;
         let lim = crate::c::sift_host_limit_get(c"point_values".as_ptr(), SIFT_POINT_MAX_VALUES)
             .max(1) as usize;
         let mut oi = CUNodeInfo::default();
@@ -308,11 +258,11 @@ pub(super) unsafe fn where_or_keys(
             || oi.p1.is_null()
             || t_pg_node_pred(or_expr, ptr::null(), 7)
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut arms: Vec<*const c_void> = Vec::new();
         if !flatten_bool(or_expr, UN_BOOL_OR, &mut arms, lim) {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let na = natts as usize;
         let mut cands: Vec<OrAttr> = vec![OrAttr::default(); na];
@@ -348,16 +298,7 @@ pub(super) unsafe fn where_or_keys(
                     }
                     let mut k: CScanKeyData = core::mem::zeroed();
                     let mut wk_ok = false;
-                    crate::try_status!(where_key(WhereKeyArgs {
-                        host,
-                        store,
-                        es,
-                        q: t,
-                        bq,
-                        k: &mut k,
-                        ok_out: &mut wk_ok,
-                        err
-                    }));
+                    where_key(host, store, es, t, bq, &mut k, &mut wk_ok)?;
                     if !wk_ok {
                         a_safe = false;
                         a_exact = false;
@@ -389,20 +330,19 @@ pub(super) unsafe fn where_or_keys(
                         let mut nl_p = ptr::null_mut();
                         let mut n_el = 0i32;
                         let (mut ao, mut at) = (0usize, 0u32);
-                        crate::try_status!(u_pg_where_array_ops(UPgWhereArrayOpsArgs {
-                            mode: 0,
-                            arr_in: k.sk_argument,
-                            elemtype: 0,
-                            vals_in: ptr::null_mut(),
-                            nvals_in: 0,
-                            et_out: &mut et,
-                            vals_out: &mut el_p,
-                            nulls_out: &mut nl_p,
-                            n_out: &mut n_el,
-                            arr_out: &mut ao,
-                            at_out: &mut at,
-                            err
-                        }));
+                        u_pg_where_array_ops(
+                            0,
+                            k.sk_argument,
+                            0,
+                            ptr::null_mut(),
+                            0,
+                            &mut et,
+                            &mut el_p,
+                            &mut nl_p,
+                            &mut n_el,
+                            &mut ao,
+                            &mut at,
+                        )?;
                         let mut vals = Vec::new();
                         for j in 0..(n_el.max(0) as usize) {
                             if !*nl_p.add(j) {
@@ -484,13 +424,13 @@ pub(super) unsafe fn where_or_keys(
                     any = true;
                 }
                 if !any {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
             }
         }
         if !have {
             *empty_out = all_es;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut nout = 0usize;
         for (i, c) in cands.iter_mut().enumerate() {
@@ -530,20 +470,19 @@ pub(super) unsafe fn where_or_keys(
                 let mut arr_d = 0usize;
                 let mut at = 0u32;
                 let (mut et, mut vp, mut np, mut no) = (0, ptr::null_mut(), ptr::null_mut(), 0);
-                crate::try_status!(u_pg_where_array_ops(UPgWhereArrayOpsArgs {
-                    mode: 1,
-                    arr_in: 0,
-                    elemtype: c.elemtype,
-                    vals_in: c.vals.as_mut_ptr(),
-                    nvals_in: c.vals.len() as c_int,
-                    et_out: &mut et,
-                    vals_out: &mut vp,
-                    nulls_out: &mut np,
-                    n_out: &mut no,
-                    arr_out: &mut arr_d,
-                    at_out: &mut at,
-                    err
-                }));
+                u_pg_where_array_ops(
+                    1,
+                    0,
+                    c.elemtype,
+                    c.vals.as_mut_ptr(),
+                    c.vals.len() as c_int,
+                    &mut et,
+                    &mut vp,
+                    &mut np,
+                    &mut no,
+                    &mut arr_d,
+                    &mut at,
+                )?;
                 if at == 0 {
                     continue;
                 }
@@ -565,36 +504,38 @@ pub(super) unsafe fn where_or_keys(
             *ex = all_ex && nout == 1;
         }
         *nout_out = nout;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(super) unsafe fn or_empty_zone(
     sch: &CSiftColSchema,
     out: *mut CSiftColPrune,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    for (i, d) in unsafe { sift_pg_base::guard::opt_slice(sch.cols, sch.ncols as usize) }
-        .iter()
-        .enumerate()
-    {
-        let is_wide = d.r#type == UN_COLT_NUMERIC && d.scale > 18;
-        if d.parent < 0 && d.lane == 0 && d.store == UN_COLS_INT && !is_wide {
-            let p = match unsafe { pg_alloc_slice::<SiftColPred>(ptr::null_mut(), 1, true, err) } {
-                Ok(p) => p,
-                Err(st) => return st,
-            };
-            unsafe {
-                (*p).col = i as c_int;
-                (*p).op = SIFT_COL_CMP_IN;
-                *out = core::mem::zeroed();
-                (*out).preds = p.cast();
-                (*out).npreds = 1;
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        for (i, d) in unsafe { sift_pg_base::guard::opt_slice(sch.cols, sch.ncols as usize) }
+            .iter()
+            .enumerate()
+        {
+            let is_wide = d.r#type == UN_COLT_NUMERIC && d.scale > 18;
+            if d.parent < 0 && d.lane == 0 && d.store == UN_COLS_INT && !is_wide {
+                let p =
+                    match unsafe { pg_alloc_slice::<SiftColPred>(ptr::null_mut(), 1, true, err) } {
+                        Ok(p) => p,
+                        Err(st) => return st,
+                    };
+                unsafe {
+                    (*p).col = i as c_int;
+                    (*p).op = SIFT_COL_CMP_IN;
+                    *out = core::mem::zeroed();
+                    (*out).preds = p.cast();
+                    (*out).npreds = 1;
+                }
+                *ok_out = true;
+                return SiftStatus::Ok;
             }
-            *ok_out = true;
-            return SiftStatus::Ok;
         }
-    }
-    *ok_out = false;
-    SiftStatus::Ok
+        *ok_out = false;
+        SiftStatus::Ok
+    })
 }

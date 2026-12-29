@@ -1,38 +1,17 @@
-use sift_f2_cube::shape::{ExtAddOne2RawArgs, ExtMerge2RawArgs, ext_add_one2_raw, ext_merge2_raw};
+use sift_f2_cube::shape::{ext_add_one2_raw, ext_merge2_raw};
 
 fn assert_add_one_matches_merge(is_float: bool, seq: &[i64]) {
     let (mut a_min, mut a_max, mut a_mc, mut a_xc, mut a_m2, mut a_x2) = (0, 0, 0, 0, 0, 0);
     let (mut b_min, mut b_max, mut b_mc, mut b_xc, mut b_m2, mut b_x2) = (0, 0, 0, 0, 0, 0);
     for (idx, &v) in seq.iter().enumerate() {
         let first = idx == 0;
-        ext_add_one2_raw(ExtAddOne2RawArgs {
-            is_float,
-            first,
-            v,
-            dmin: &mut a_min,
-            dmax: &mut a_max,
-            dmin_c: &mut a_mc,
-            dmax_c: &mut a_xc,
-            dmin2_p: &mut a_m2,
-            dmax2_p: &mut a_x2,
-        });
-        ext_merge2_raw(ExtMerge2RawArgs {
-            is_float,
-            dst_has: !first,
-            src_has: true,
-            dmin: &mut b_min,
-            dmax: &mut b_max,
-            dmin_c: &mut b_mc,
-            dmax_c: &mut b_xc,
-            dmin2_p: &mut b_m2,
-            dmax2_p: &mut b_x2,
-            smin: v,
-            smax: v,
-            smin_c: 1,
-            smax_c: 1,
-            smin2_p: 0,
-            smax2_p: 0,
-        });
+        ext_add_one2_raw(
+            is_float, first, v, &mut a_min, &mut a_max, &mut a_mc, &mut a_xc, &mut a_m2, &mut a_x2,
+        );
+        ext_merge2_raw(
+            is_float, !first, true, &mut b_min, &mut b_max, &mut b_mc, &mut b_xc, &mut b_m2,
+            &mut b_x2, v, v, 1, 1, 0, 0,
+        );
         assert_eq!(
             (a_min, a_max, a_mc, a_xc, a_m2, a_x2),
             (b_min, b_max, b_mc, b_xc, b_m2, b_x2),

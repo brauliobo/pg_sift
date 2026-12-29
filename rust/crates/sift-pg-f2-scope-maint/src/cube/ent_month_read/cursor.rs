@@ -1,87 +1,59 @@
 use super::*;
-struct EmNextEntryArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    m: &'a0 SiftScopeMetaC,
-    hdr: &'a1 SiftScopeEntityMonthHeaderC,
-    at: &'a2 mut u32,
+unsafe fn em_next_entry(
+    m: &SiftScopeMetaC,
+    hdr: &SiftScopeEntityMonthHeaderC,
+    at: &mut u32,
     entity_id: i64,
     include_live: bool,
     include_excl: bool,
     month_lo: i32,
     month_hi: i32,
-    e: &'a3 mut SiftScopeEntityMonthEntryC,
-    found_out: &'a4 mut bool,
-    err: *mut SiftErrBuf,
-}
-unsafe fn em_next_entry(
-    EmNextEntryArgs {
-        m,
-        hdr,
-        at,
-        entity_id,
-        include_live,
-        include_excl,
-        month_lo,
-        month_hi,
-        e,
-        found_out,
-        err,
-    }: EmNextEntryArgs<'_, '_, '_, '_, '_>,
-) -> SiftStatus {
-    *found_out = false;
-    let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
-    while *at < hdr.nentries {
-        crate::try_status!(unsafe {
-            sift_f2a_bytes_read(
-                ptr::from_ref(&m.entity_month),
-                hdr.entries_off + u64::from(*at) * esz,
-                esz,
-                ptr::from_mut(e).cast(),
-                err,
-            )
-        });
-        *at += 1;
-        if e.entity_id != entity_id {
+    e: &mut SiftScopeEntityMonthEntryC,
+    found_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        *found_out = false;
+        let esz = size_of::<SiftScopeEntityMonthEntryC>() as u64;
+        while *at < hdr.nentries {
+            crate::try_status!(unsafe {
+                crate::status_of(
+                    err,
+                    sift_f2a_bytes_read(
+                        ptr::from_ref(&m.entity_month),
+                        hdr.entries_off + u64::from(*at) * esz,
+                        esz,
+                        ptr::from_mut(e).cast(),
+                    ),
+                )
+            });
+            *at += 1;
+            if e.entity_id != entity_id {
+                return SiftStatus::Ok;
+            }
+            if (e.is_excl == 0 && !include_live) || (e.is_excl != 0 && !include_excl) {
+                continue;
+            }
+            if month_lo != SIFT_SCOPE_NO_MONTH && (e.month_id < month_lo || e.month_id > month_hi) {
+                continue;
+            }
+            *found_out = true;
             return SiftStatus::Ok;
         }
-        if (e.is_excl == 0 && !include_live) || (e.is_excl != 0 && !include_excl) {
-            continue;
-        }
-        if month_lo != SIFT_SCOPE_NO_MONTH && (e.month_id < month_lo || e.month_id > month_hi) {
-            continue;
-        }
-        *found_out = true;
-        return SiftStatus::Ok;
-    }
-    SiftStatus::Ok
-}
-#[derive(Debug)]
-pub struct SiftRsF2aScopeEntityMonthCubeArgs {
-    pub m: *const SiftScopeMetaC,
-    pub entity_id: i64,
-    pub month_lo: i32,
-    pub month_hi: i32,
-    pub include_live: bool,
-    pub include_excl: bool,
-    pub _shape: SiftScopeShapeC,
-    pub out: *mut SiftScopeCubeAccC,
-    pub ok_out: *mut bool,
-    pub err: *mut SiftErrBuf,
+        SiftStatus::Ok
+    })
 }
 pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
-    SiftRsF2aScopeEntityMonthCubeArgs {
-        m,
-        entity_id,
-        month_lo,
-        month_hi,
-        include_live,
-        include_excl,
-        _shape,
-        out,
-        ok_out,
-        err,
-    }: SiftRsF2aScopeEntityMonthCubeArgs,
-) -> SiftStatus {
-    unsafe {
+    m: *const SiftScopeMetaC,
+    entity_id: i64,
+    month_lo: i32,
+    month_hi: i32,
+    include_live: bool,
+    include_excl: bool,
+    _shape: SiftScopeShapeC,
+    out: *mut SiftScopeCubeAccC,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mr = {
             *ok_out = false;
             &*m
@@ -111,8 +83,11 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
                 )?;
                 let mut c = SiftScopeCubeAccC::default();
                 let mut rok = false;
-                let st = sift_rs_f2a_scube_read_bytes(
-                    bytes, e.cube_len, &raw mut c, true, true, &mut rok, err,
+                let st = crate::status_of(
+                    err,
+                    sift_rs_f2a_scube_read_bytes(
+                        bytes, e.cube_len, &raw mut c, true, true, &mut rok,
+                    ),
                 );
                 pfree(owned);
                 st.into_result()?;
@@ -121,7 +96,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
                         *out = c;
                         any = true;
                     } else {
-                        crate::check_status(em_merge_cube(out, &raw mut c, err))?;
+                        crate::check_status(crate::status_of(err, em_merge_cube(out, &raw mut c)))?;
                     }
                 }
                 Ok(true)
@@ -134,37 +109,23 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_cube(
             return st;
         }
         if any {
-            crate::try_status!(sift_f2a_scope_meta_fit(m, out, err));
+            crate::try_status!(crate::status_of(err, sift_f2a_scope_meta_fit(m, out)));
         }
         *ok_out = any;
         SiftStatus::Ok
-    }
-}
-pub(crate) struct SiftRsF2aEmReadCubePresenceArgs<'a0, 'a1> {
-    pub(crate) m: *const SiftScopeMetaC,
-    pub(crate) hdr: *const SiftScopeEntityMonthHeaderC,
-    pub(crate) e: *const SiftScopeEntityMonthEntryC,
-    pub(crate) meas_mask: SiftMeasMaskC,
-    pub(crate) require_rows: bool,
-    pub(crate) any_io: &'a0 mut bool,
-    pub(crate) present_io: *mut SiftMeasMaskC,
-    pub(crate) skip_io: *mut SiftMeasMaskC,
-    pub(crate) err: &'a1 mut SiftErrBuf,
+    })
 }
 pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
-    SiftRsF2aEmReadCubePresenceArgs {
-        m,
-        hdr,
-        e,
-        meas_mask,
-        require_rows,
-        any_io,
-        present_io,
-        skip_io,
-        err,
-    }: SiftRsF2aEmReadCubePresenceArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
+    m: *const SiftScopeMetaC,
+    hdr: *const SiftScopeEntityMonthHeaderC,
+    e: *const SiftScopeEntityMonthEntryC,
+    meas_mask: SiftMeasMaskC,
+    require_rows: bool,
+    any_io: &mut bool,
+    present_io: *mut SiftMeasMaskC,
+    skip_io: *mut SiftMeasMaskC,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let (mr, hr, er) = (&*m, &*hdr, &*e);
         if !bytes_fit(
             &mr.entity_month,
@@ -178,23 +139,27 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
         let bytes: *const c_char = if !mr.entity_month.p.is_null() {
             mr.entity_month.p.add((hr.cubes_off + er.cube_off) as usize)
         } else if (er.cube_len as usize) <= cbuf.len() {
-            crate::try_status!(sift_f2a_bytes_read(
-                ptr::from_ref(&mr.entity_month),
-                hr.cubes_off + er.cube_off,
-                u64::from(er.cube_len),
-                cbuf.as_mut_ptr().cast(),
+            crate::try_status!(crate::status_of(
                 err,
+                sift_f2a_bytes_read(
+                    ptr::from_ref(&mr.entity_month),
+                    hr.cubes_off + er.cube_off,
+                    u64::from(er.cube_len),
+                    cbuf.as_mut_ptr().cast()
+                )
             ));
             cbuf.as_ptr().cast::<c_char>()
         } else {
             let mut p = ptr::null();
-            crate::try_status!(sift_f2a_bytes_view(
-                ptr::from_ref(&mr.entity_month),
-                hr.cubes_off + er.cube_off,
-                u64::from(er.cube_len),
-                &mut owned,
-                &mut p,
+            crate::try_status!(crate::status_of(
                 err,
+                sift_f2a_bytes_view(
+                    ptr::from_ref(&mr.entity_month),
+                    hr.cubes_off + er.cube_off,
+                    u64::from(er.cube_len),
+                    &mut owned,
+                    &mut p
+                )
             ));
             p
         };
@@ -203,17 +168,19 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
         let mut zflags = [0u16; SIFT_SCOPE_MEAS_CAP as usize];
         let mut nmeas = 0u16;
         let mut ok = false;
-        let st = sift_rs_f2a_scube_read_leaf_nn(SiftRsF2aScubeReadLeafNnArgs {
-            p: bytes,
-            len: er.cube_len,
-            meas_mask,
-            row_count_out: &mut row_count,
-            nnull_out: nnull.as_mut_ptr(),
-            zflags_out: zflags.as_mut_ptr(),
-            nmeas_out: &mut nmeas,
-            ok_out: &mut ok,
+        let st = crate::status_of(
             err,
-        });
+            sift_rs_f2a_scube_read_leaf_nn(
+                bytes,
+                er.cube_len,
+                meas_mask,
+                &mut row_count,
+                nnull.as_mut_ptr(),
+                zflags.as_mut_ptr(),
+                &mut nmeas,
+                &mut ok,
+            ),
+        );
         pfree(owned);
         crate::try_status!(st);
         if ok && (!require_rows || row_count > 0) {
@@ -241,7 +208,7 @@ pub(crate) unsafe fn sift_rs_f2a_em_read_cube_presence(
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_em_presence_done(
     present: SiftMeasMaskC,
@@ -274,31 +241,41 @@ unsafe fn for_each_em_entry(
 ) -> SiftStatus {
     let mut hdr = SiftScopeEntityMonthHeaderC::default();
     let mut hok = false;
-    let st = unsafe { sift_rs_f2a_em_open_sec_hdr(&mr.entity_month, &mut hdr, &mut hok, err) };
+    let st = unsafe {
+        crate::status_of(
+            err,
+            sift_rs_f2a_em_open_sec_hdr(&mr.entity_month, &mut hdr, &mut hok),
+        )
+    };
     if !st.is_ok() || !hok {
         return st;
     }
     let mut at = 0u32;
     crate::try_status!(unsafe {
-        sift_rs_f2a_em_find_entity(&mr.entity_month, &hdr, entity_id, &mut at, err)
+        crate::status_of(
+            err,
+            sift_rs_f2a_em_find_entity(&mr.entity_month, &hdr, entity_id, &mut at),
+        )
     });
     let mut e = SiftScopeEntityMonthEntryC::default();
     loop {
         let mut found = false;
         crate::try_status!(unsafe {
-            em_next_entry(EmNextEntryArgs {
-                m: mr,
-                hdr: &hdr,
-                at: &mut at,
-                entity_id,
-                include_live,
-                include_excl,
-                month_lo,
-                month_hi,
-                e: &mut e,
-                found_out: &mut found,
+            crate::status_of(
                 err,
-            })
+                em_next_entry(
+                    mr,
+                    &hdr,
+                    &mut at,
+                    entity_id,
+                    include_live,
+                    include_excl,
+                    month_lo,
+                    month_hi,
+                    &mut e,
+                    &mut found,
+                ),
+            )
         });
         if !found {
             break;
@@ -311,40 +288,21 @@ unsafe fn for_each_em_entry(
     }
     SiftStatus::Ok
 }
-#[derive(Debug)]
-pub struct SiftRsF2aScopeEntityMonthPresenceArgs {
-    pub m: *const SiftScopeMetaC,
-    pub entity_id: i64,
-    pub month_lo: i32,
-    pub month_hi: i32,
-    pub include_live: bool,
-    pub include_excl: bool,
-    pub meas_mask: SiftMeasMaskC,
-    pub grp_masks: *const SiftMeasMaskC,
-    pub ngrps: i32,
-    pub present_mask_out: *mut SiftMeasMaskC,
-    pub skip_mask_out: *mut SiftMeasMaskC,
-    pub any_out: *mut bool,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_f2a_scope_entity_month_presence(
-    SiftRsF2aScopeEntityMonthPresenceArgs {
-        m,
-        entity_id,
-        month_lo,
-        month_hi,
-        include_live,
-        include_excl,
-        meas_mask,
-        grp_masks,
-        ngrps,
-        present_mask_out,
-        skip_mask_out,
-        any_out,
-        err,
-    }: SiftRsF2aScopeEntityMonthPresenceArgs,
-) -> SiftStatus {
-    unsafe {
+    m: *const SiftScopeMetaC,
+    entity_id: i64,
+    month_lo: i32,
+    month_hi: i32,
+    include_live: bool,
+    include_excl: bool,
+    meas_mask: SiftMeasMaskC,
+    grp_masks: *const SiftMeasMaskC,
+    ngrps: i32,
+    present_mask_out: *mut SiftMeasMaskC,
+    skip_mask_out: *mut SiftMeasMaskC,
+    any_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mr = {
             *present_mask_out = mm_zero();
             *skip_mask_out = mm_zero();
@@ -363,18 +321,18 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_presence(
             month_hi,
             err,
             |hdr, e| {
-                crate::check_status(sift_rs_f2a_em_read_cube_presence(
-                    SiftRsF2aEmReadCubePresenceArgs {
+                crate::check_status(crate::status_of(
+                    &mut *err,
+                    sift_rs_f2a_em_read_cube_presence(
                         m,
                         hdr,
                         e,
                         meas_mask,
-                        require_rows: false,
-                        any_io: &mut any,
-                        present_io: &mut present,
-                        skip_io: &mut skip,
-                        err: &mut *err,
-                    },
+                        false,
+                        &mut any,
+                        &mut present,
+                        &mut skip,
+                    ),
                 ))?;
                 if mm_any(mm_and(skip, meas_mask))
                     || sift_em_presence_done(present, meas_mask, grp_masks, ngrps)
@@ -389,12 +347,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_month_presence(
         *skip_mask_out = skip;
         *any_out = any;
         SiftStatus::Ok
-    }
-}
-#[derive(Debug)]
-pub struct SiftRsF2aScopeEntityMonthsArgs<'a1> {
-    pub n_out: &'a1 mut u32,
-    pub err: *mut SiftErrBuf,
+    })
 }
 pub unsafe fn sift_rs_f2a_scope_entity_months(
     m: &SiftScopeMetaC,
@@ -403,9 +356,9 @@ pub unsafe fn sift_rs_f2a_scope_entity_months(
     include_excl: bool,
     months: *mut i32,
     max: u32,
-    SiftRsF2aScopeEntityMonthsArgs { n_out, err }: SiftRsF2aScopeEntityMonthsArgs<'_>,
-) -> SiftStatus {
-    unsafe {
+    n_out: &mut u32,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mr = {
             *n_out = 0;
             m
@@ -434,7 +387,7 @@ pub unsafe fn sift_rs_f2a_scope_entity_months(
         crate::try_status!(st);
         *n_out = n;
         SiftStatus::Ok
-    }
+    })
 }
 /* ---- Streaming k-way section cursor, split, stitch, and merge ---- */
 pub(super) struct EmSecCur {
@@ -480,12 +433,14 @@ impl EmSecCur {
                 + u64::from(self.hdr.nentries) * (size_of::<SiftScopeEntityMonthEntryC>() as u64);
             self.part_ids.resize(self.hdr.npart_ids as usize, 0);
             return unsafe {
-                sift_f2a_bytes_read(
-                    self.sec,
-                    off,
-                    u64::from(self.hdr.npart_ids) * (size_of::<u64>() as u64),
-                    self.part_ids.as_mut_ptr().cast(),
+                crate::status_of(
                     err,
+                    sift_f2a_bytes_read(
+                        self.sec,
+                        off,
+                        u64::from(self.hdr.npart_ids) * (size_of::<u64>() as u64),
+                        self.part_ids.as_mut_ptr().cast(),
+                    ),
                 )
             };
         }
@@ -498,12 +453,14 @@ impl EmSecCur {
             while self.pos < self.hdr.nentries {
                 if self.buf_at >= self.buf_n {
                     let take = (EM_SEC_BATCH as u32).min(self.hdr.nentries - self.pos);
-                    crate::try_status!(sift_f2a_bytes_read(
-                        self.sec,
-                        self.hdr.entries_off + u64::from(self.pos) * esz,
-                        u64::from(take) * esz,
-                        self.buf.as_mut_ptr().cast(),
+                    crate::try_status!(crate::status_of(
                         err,
+                        sift_f2a_bytes_read(
+                            self.sec,
+                            self.hdr.entries_off + u64::from(self.pos) * esz,
+                            u64::from(take) * esz,
+                            self.buf.as_mut_ptr().cast()
+                        )
                     ));
                     self.buf_at = 0;
                     self.buf_n = take as usize;

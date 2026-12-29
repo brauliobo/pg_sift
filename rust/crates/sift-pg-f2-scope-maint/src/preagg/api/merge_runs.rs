@@ -3,16 +3,13 @@ use super::super::derived_ledger_api::{
     sift_derived_lower, sift_derived_next_record, sift_derived_record,
 };
 use super::super::merge::{
-    SiftCompactLineageSrcC, SiftPlannedGranRunC, SiftRsPreaggBuildGranRunsArgs,
-    sift_rs_preagg_build_gran_runs,
+    SiftCompactLineageSrcC, SiftPlannedGranRunC, sift_rs_preagg_build_gran_runs,
 };
 use super::super::ops::{SiftCompactLineageGranC, sift_rs_preagg_validate_col_lineage_grans};
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
 use super::super::spec::sift_rs_preagg_build_concat_gmap;
-use super::cd_stamp::{
-    SiftPreaggCdFoldedMatchesArgs, sift_preagg_cd_folded_matches, sift_preagg_dv_source_aligned,
-};
+use super::cd_stamp::{sift_preagg_cd_folded_matches, sift_preagg_dv_source_aligned};
 use crate::c::sift_host_free;
 use crate::f2::consts::SIFT_DERIVED_BATCH_DV;
 use crate::f2::preagg::api::am::{sift_f2c_current_mem_ctx, sift_part_open_desc};
@@ -83,7 +80,6 @@ pub struct CMergeGranRun {
     pub dirty: bool,
     pub _pad0: [u8; 2],
 }
-#[repr(C)]
 pub(super) struct RunBuildCbCtx {
     pub index: *mut sift_abi::HostRel,
     pub spec: *const c_void,
@@ -124,50 +120,34 @@ pub unsafe fn sift_merge_gran_dv_clean(
         )
     }
 }
-#[derive(Debug)]
-pub struct SiftMergeGranCleanArgs {
-    pub index: *mut sift_abi::HostRel,
-    pub r: *const SiftDerivedRecord,
-    pub src: *const SiftCompactLineageSrcC,
-    pub gmap: *const CSiftCompactLineageGran,
-    pub out_gran: u32,
-    pub src_base: u32,
-    pub src_gran: u32,
-    pub folded_gs: *const c_void,
-    pub att_bloom: u64,
-    pub relevant_fold: bool,
-    pub dv_miss: bool,
-}
 pub unsafe fn sift_merge_gran_clean(
-    SiftMergeGranCleanArgs {
-        index,
-        r,
-        src,
-        gmap,
-        out_gran,
-        src_base,
-        src_gran,
-        folded_gs,
-        att_bloom,
-        relevant_fold,
-        dv_miss,
-    }: SiftMergeGranCleanArgs,
+    index: *mut sift_abi::HostRel,
+    r: *const SiftDerivedRecord,
+    src: *const SiftCompactLineageSrcC,
+    gmap: *const CSiftCompactLineageGran,
+    out_gran: u32,
+    src_base: u32,
+    src_gran: u32,
+    folded_gs: *const c_void,
+    att_bloom: u64,
+    relevant_fold: bool,
+    dv_miss: bool,
 ) -> bool {
     unsafe {
         (!dv_miss
             || sift_merge_gran_dv_clean(r, gmap, out_gran, folded_gs.cast(), src_base + src_gran))
-            && sift_preagg_cd_folded_matches(SiftPreaggCdFoldedMatchesArgs {
+            && sift_preagg_cd_folded_matches(
                 index,
                 r,
-                s: src,
-                src_gran_base: src_base,
-                start_g: src_gran,
-                span: 1,
+                src,
+                src_base,
+                src_gran,
+                1,
                 folded_gs,
                 att_bloom,
                 relevant_fold,
-                dv_aligned: true,
-            })
+                true,
+            )
     }
 }
 pub unsafe fn sift_merge_sources_sliced(
@@ -189,38 +169,20 @@ pub unsafe fn sift_merge_sources_sliced(
         false
     }
 }
-#[derive(Debug)]
-pub struct SiftMergeBuildGranRunsArgs<'a0, 'a1> {
-    pub index: *mut sift_abi::HostRel,
-    pub spec: *const super::abi::CPreaggIndexSpec,
-    pub lin: *const CSiftCompactLineageView,
-    pub gmap: *const CSiftCompactLineageGran,
-    pub ng: u32,
-    pub ns: u32,
-    pub folded_gs: *const super::abi::CGranuleStateSec,
-    pub relevant_fold: bool,
-    pub corrs: *const super::abi::CTransformPreaggCorrs,
-    pub previous: *const SiftDerivedLedger,
-    pub lplan: &'a0 mut CMergeLookupPlan,
-    pub runs: *mut CMergeGranRun,
-    pub any_rewrite_out: &'a1 mut bool,
-}
 pub unsafe fn sift_merge_build_gran_runs(
-    SiftMergeBuildGranRunsArgs {
-        index,
-        spec,
-        lin,
-        gmap,
-        ng,
-        ns,
-        folded_gs,
-        relevant_fold,
-        corrs,
-        previous,
-        lplan,
-        runs,
-        any_rewrite_out,
-    }: SiftMergeBuildGranRunsArgs<'_, '_>,
+    index: *mut sift_abi::HostRel,
+    spec: *const super::abi::CPreaggIndexSpec,
+    lin: *const CSiftCompactLineageView,
+    gmap: *const CSiftCompactLineageGran,
+    ng: u32,
+    ns: u32,
+    folded_gs: *const super::abi::CGranuleStateSec,
+    relevant_fold: bool,
+    corrs: *const super::abi::CTransformPreaggCorrs,
+    previous: *const SiftDerivedLedger,
+    lplan: &mut CMergeLookupPlan,
+    runs: *mut CMergeGranRun,
+    any_rewrite_out: &mut bool,
 ) -> c_int {
     unsafe {
         let cspec = spec;
@@ -256,29 +218,29 @@ pub unsafe fn sift_merge_build_gran_runs(
         let mut any_rw = false;
         let corrs_complete = !corrs.is_null() && (*corrs).complete;
         crate::pg_result(index, || {
-            sift_rs_preagg_build_gran_runs(SiftRsPreaggBuildGranRunsArgs {
-                sources: opt_slice((*lin).sources.cast(), ns as usize),
-                gmap: opt_slice(gmap.cast(), ng as usize),
+            sift_rs_preagg_build_gran_runs(
+                opt_slice((*lin).sources.cast(), ns as usize),
+                opt_slice(gmap.cast(), ng as usize),
                 ng,
-                gran_att_bloom: (*lin).gran_att_bloom,
+                (*lin).gran_att_bloom,
                 folded_flags,
                 nfolded,
                 has_lookup,
-                has_corrs_complete: corrs_complete,
+                corrs_complete,
                 relevant_fold,
-                spec_att_bloom: att_bloom,
-                write_ceiling: sift_format_write_ceiling,
-                find_rec: super::merge_relink::run_find_rec_try,
-                dv_align: super::merge_relink::run_dv_align_try,
-                lookup_slot: super::merge_relink::run_lookup_slot_try,
-                cd_folded: super::merge_relink::run_cd_folded_try,
-                dict_remap: super::merge_relink::run_dict_remap_try,
-                cb_ctx: (&raw mut cb).cast(),
-                runs_out: planned,
-                runs_cap: ng,
-                nruns_out: &mut nruns,
-                any_rewrite_out: &mut any_rw,
-            })
+                att_bloom,
+                sift_format_write_ceiling,
+                super::merge_relink::run_find_rec_try,
+                super::merge_relink::run_dv_align_try,
+                super::merge_relink::run_lookup_slot_try,
+                super::merge_relink::run_cd_folded_try,
+                super::merge_relink::run_dict_remap_try,
+                (&raw mut cb).cast(),
+                planned,
+                ng,
+                &mut nruns,
+                &mut any_rw,
+            )
         });
         for i in 0..(nruns.max(0) as usize) {
             let pl = &*planned.add(i);

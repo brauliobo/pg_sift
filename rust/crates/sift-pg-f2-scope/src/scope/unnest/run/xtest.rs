@@ -1,13 +1,11 @@
 use crate::f2::scope::unnest::core::{
-    SiftRsXtestAddConjArgs, SiftRsXtestEvalItemArgs, sift_rs_unnest_active_elem_range,
-    sift_rs_xtest_add_conj, sift_rs_xtest_drop, sift_rs_xtest_eval_item, sift_rs_xtest_item_begin,
+    SiftRsXtestAddConjArgs, sift_rs_unnest_active_elem_range, sift_rs_xtest_add_conj,
+    sift_rs_xtest_drop, sift_rs_xtest_eval_item, sift_rs_xtest_item_begin,
     sift_rs_xtest_item_commit, sift_rs_xtest_nactive, sift_rs_xtest_new,
 };
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::path_recheck;
-use crate::f2::scope::unnest::run::{
-    UnnestMaterializeDictInnerArgs, elem_vecs, unnest_materialize_dict_inner,
-};
+use crate::f2::scope::unnest::run::{elem_vecs, unnest_materialize_dict_inner};
 use crate::host::sift_f2_pull_stats;
 use crate::shared::{CSiftAggStreamIn, CSiftF2ElemStream, CSiftF2ExtBatch, CSiftVec};
 use core::ffi::{c_char, c_int, c_void};
@@ -110,16 +108,7 @@ unsafe fn parse_elem_cmp(q: *const c_void, st: &CUnStream, allow_kind: bool) -> 
             let (mut sp, mut slen) = (ptr::null(), 0u32);
             let (mut m, mut d, mut t, mut fin) = (0, 0, 0, false);
             u_pg_const_extract(
-                c_node,
-                0,
-                &mut sp,
-                &mut slen,
-                &mut m,
-                &mut d,
-                UPgConstExtractArgs {
-                    it: &mut t,
-                    fin: &mut fin,
-                },
+                c_node, 0, &mut sp, &mut slen, &mut m, &mut d, &mut t, &mut fin,
             );
             return Some(ParsedConj {
                 vcol: col,
@@ -340,19 +329,19 @@ pub(crate) fn xtest_eval_inner(
         for k in 0..xt.ntests {
             let st = &in_arr[xt.stream[k]];
             let offs = (*st.lay).offsets;
-            let ok = sift_rs_xtest_eval_item(SiftRsXtestEvalItemArgs {
-                ptr: xt.rs.cast(),
-                k: k as i32,
-                ev: st.ev,
-                nev: UN_XELEM_COLS as i32,
-                offsets_in: offs,
-                n_parents: u32::from(b.n),
-                held: u.held.as_ptr(),
-                doc_valid: st.doc_valid,
-                yes_out: u.yes[k].as_mut_ptr(),
-                known_out: u.known[k].as_mut_ptr(),
-                elems_tested_out: &raw mut (*u.stats).xtest_elems_tested,
-            });
+            let ok = sift_rs_xtest_eval_item(
+                xt.rs.cast(),
+                k as i32,
+                st.ev,
+                UN_XELEM_COLS as i32,
+                offs,
+                u32::from(b.n),
+                u.held.as_ptr(),
+                st.doc_valid,
+                u.yes[k].as_mut_ptr(),
+                u.known[k].as_mut_ptr(),
+                &raw mut (*u.stats).xtest_elems_tested,
+            );
             if ok {
                 handled |= 1u32 << k;
             }
@@ -396,17 +385,17 @@ pub(crate) unsafe fn xtest_materialize_rem(
             for pc in 0..nchild {
                 let c = u.st[s].child_slot[pc] as usize;
                 if ev[s][c].r#type == SVEC_DICT32 {
-                    crate::try_status!(unnest_materialize_dict_inner(
-                        UnnestMaterializeDictInnerArgs {
+                    crate::try_status!(crate::status_of(
+                        err,
+                        unnest_materialize_dict_inner(
                             u,
-                            s: s as i32,
-                            c: c as i32,
+                            s as i32,
+                            c as i32,
                             es,
                             lo,
                             hi,
-                            v: &mut ev[s][c],
-                            err
-                        }
+                            &mut ev[s][c]
+                        )
                     ));
                 }
             }
@@ -417,9 +406,8 @@ pub(crate) unsafe fn xtest_materialize_rem(
 pub(crate) unsafe fn decide_tests(
     u: &mut CUnRun,
     b: &CSiftF2ExtBatch,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let words = (b.n as usize).div_ceil(64);
         MemoryContextReset(u.bcx);
         u.held.fill(0);
@@ -448,7 +436,10 @@ pub(crate) unsafe fn decide_tests(
             let rem = ((1u32 << nt) - 1) & !handled;
             if rem != 0 {
                 crate::try_status!(xtest_materialize_rem(u, b, &mut ev, rem, err));
-                crate::try_status!(u_pg_row_tests_eval(u, in_arr.as_ptr(), rem, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    u_pg_row_tests_eval(u, in_arr.as_ptr(), rem)
+                ));
             }
             let x = &*u.x;
             for k in 0..nt {
@@ -502,5 +493,5 @@ pub(crate) unsafe fn decide_tests(
             }
         }
         SiftStatus::Ok
-    }
+    })
 }

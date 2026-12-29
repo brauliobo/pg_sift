@@ -4,8 +4,7 @@ use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::{count_grans, sift_f2_unnest_close};
 use crate::f2::scope::unnest::run::rows::xtest_open_inner;
 use crate::f2::scope::unnest::run::{
-    UnnestOpenRunInnerArgs, unnest_batch_inner, unnest_open_run_inner, unnest_pull_begin_inner,
-    unnest_pull_end_inner,
+    unnest_batch_inner, unnest_open_run_inner, unnest_pull_begin_inner, unnest_pull_end_inner,
 };
 use crate::host::{
     desc_part_gen, sift_r3_rs_pull_begin, sift_r3_rs_pull_end, sift_r3_rs_pull_next,
@@ -367,45 +366,52 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
                 first: ptr::null(),
                 key_leaf: ptr::null(),
             };
-            crate::try_status!(u_pg_host_leaves(index.cast(), false, &mut lv, err));
+            crate::try_status!(crate::status_of(
+                err,
+                u_pg_host_leaves(index.cast(), false, &mut lv)
+            ));
             sch = lv.schema;
         }
         let mut first_shared: c_int = -1;
         for i in 0..n {
             let (mut keys, mut nkeys) = (ptr::null_mut(), 0i32);
             if !arms_sl[i].star.is_null() && !index.is_null() {
-                crate::try_status!(u_pg_star_scan_keys(UPgStarScanKeysArgs {
-                    star: arms_sl[i].star.cast(),
-                    index,
-                    base: ptr::null_mut(),
-                    nbase: 0,
-                    max_vals: SIFT_POINT_MAX_VALUES as i32,
-                    out: &mut keys,
-                    n_out: &mut nkeys,
-                    err
-                }));
+                crate::try_status!(crate::status_of(
+                    err,
+                    u_pg_star_scan_keys(
+                        arms_sl[i].star.cast(),
+                        index,
+                        ptr::null_mut(),
+                        0,
+                        SIFT_POINT_MAX_VALUES as i32,
+                        &mut keys,
+                        &mut nkeys
+                    )
+                ));
             }
             let ui = &mut *u_arr.add(i);
-            crate::try_status!(unnest_open_run_inner(UnnestOpenRunInnerArgs {
-                u: ui,
-                spec_p: arms_sl[i].spec,
-                g: arms_sl[i].group.cast(),
-                rows: ptr::null_mut(),
-                heap,
-                index,
-                keys,
-                nkeys,
-                snap,
-                stats: arms_sl[i].stats,
-                star: arms_sl[i].star.cast(),
-                err
-            }));
+            crate::try_status!(crate::status_of(
+                err,
+                unnest_open_run_inner(
+                    ui,
+                    arms_sl[i].spec,
+                    arms_sl[i].group.cast(),
+                    ptr::null_mut(),
+                    heap,
+                    index,
+                    keys,
+                    nkeys,
+                    snap,
+                    arms_sl[i].stats,
+                    arms_sl[i].star.cast()
+                )
+            ));
             if ui.where_empty {
                 *alone.add(i) = true;
                 continue;
             }
             xtest_open_inner(ui);
-            crate::try_status!(u_pg_map_begin(ui, &mut maps[i], err));
+            crate::try_status!(crate::status_of(err, u_pg_map_begin(ui, &mut maps[i])));
             if first_shared < 0 && ui.ps.npred > 0 && !ui.ps.pred.is_null() {
                 sh.preds =
                     slice::from_raw_parts(ui.ps.pred.cast::<SiftColPred>(), ui.ps.npred as usize)
@@ -555,7 +561,7 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
                     out_b.col = opt_ptr(&mi.col);
                     out_b.masks = opt_ptr(&mi.masks);
                     out_b.elem = opt_ptr(&mi.elem).cast();
-                    crate::try_status!(unnest_batch_inner(ui, &out_b, err));
+                    crate::try_status!(crate::status_of(err, unnest_batch_inner(ui, &out_b)));
                 }
             }
             let zero = CUnPullStats::default();
@@ -565,7 +571,10 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
         for i in 0..n {
             let ui = &mut *u_arr.add(i);
             if *alone.add(i) && !ui.where_empty {
-                crate::try_status!(unnest_pull_begin_inner(ui, maps[i], snap, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    unnest_pull_begin_inner(ui, maps[i], snap)
+                ));
                 loop {
                     let mut b_ptr = ptr::null();
                     crate::try_status!(sift_r3_rs_pull_next(ui.pull, &mut b_ptr, err));
@@ -575,12 +584,12 @@ pub unsafe extern "C" fn sift_rs_agg_unnest_run_arms(
                     if let Err(ist) = check_interrupts(err) {
                         return ist;
                     }
-                    crate::try_status!(unnest_batch_inner(ui, &*b_ptr, err));
+                    crate::try_status!(crate::status_of(err, unnest_batch_inner(ui, &*b_ptr)));
                 }
-                crate::try_status!(unnest_pull_end_inner(ui, err));
+                crate::try_status!(crate::status_of(err, unnest_pull_end_inner(ui)));
             }
             if !maps[i].is_null() {
-                crate::try_status!(u_pg_map_end(maps[i], err));
+                crate::try_status!(crate::status_of(err, u_pg_map_end(maps[i])));
             }
             sift_f2_unnest_close(core::ptr::from_mut(ui).cast());
         }

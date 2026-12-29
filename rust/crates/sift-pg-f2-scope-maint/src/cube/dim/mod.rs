@@ -6,9 +6,9 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::cube::{scube_group_merge_inner, scube_group_sub_inner};
 use crate::f2::cube::extrema::{
-    ExtAddOne2Args, bin_idx, dim_key_checked, dim_rec, ext_add_one2, i128_from_a8, i128_to_a8,
-    leaf_flags, mm_and, mm_andnot, mm_any, mm_low_bits, mm_or, mm_test, rec_bins_mut, rec_cnt_mut,
-    rec_ext_mut, rec_key, rec_m_mut, rec_size, shape_bin_ord, shape_nbins,
+    bin_idx, dim_key_checked, dim_rec, ext_add_one2, i128_from_a8, i128_to_a8, leaf_flags, mm_and,
+    mm_andnot, mm_any, mm_low_bits, mm_or, mm_test, rec_bins_mut, rec_cnt_mut, rec_ext_mut,
+    rec_key, rec_m_mut, rec_size, shape_bin_ord, shape_nbins,
 };
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err, set_err_hint};
 use core::cmp::Ordering;
@@ -338,13 +338,15 @@ pub(crate) unsafe fn sdim_sub_checked(
     sd: *mut SiftScopeDimC,
     ext_loss: &mut SiftMeasMaskC,
     flt_loss: &mut SiftMeasMaskC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         sdim_sub_with(&a.shape, dd, sd, err, |drec, srec, nk| {
-            scube_group_sub_inner(a, drec, srec, nk, ext_loss, flt_loss, err)
+            crate::status_of(
+                err,
+                scube_group_sub_inner(a, drec, srec, nk, ext_loss, flt_loss),
+            )
         })
-    }
+    })
 }
 pub(crate) mod idix_widen;
 pub(crate) use idix_widen::scube_widen_inner;

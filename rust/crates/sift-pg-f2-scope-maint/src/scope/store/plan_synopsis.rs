@@ -16,8 +16,8 @@ use sift_f2_wire::synopses::{
 };
 const SCOPE_SYN_CRC_FROM: usize = 16;
 pub use sift_pg_f2_storage::host::CScopePlanSynopsis;
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
+#[repr(C)]
 pub struct CPlanSynopsisBuildRaw {
     pub eligible: bool,
     pub ready: bool,
@@ -66,8 +66,8 @@ pub struct CPlanSynopsisKeyRow {
 }
 use super::pg_leaf::sift_pg_syn_page_meta_ok as sift_f2b_hook_syn_page_meta_ok;
 use super::syn_rt::{
-    SynFillLayoutApplyArgs, syn_apply as sift_f2b_hook_syn_apply,
-    syn_collect as sift_f2b_hook_syn_collect, syn_crc_ok as sift_f2b_hook_syn_crc_ok,
+    syn_apply as sift_f2b_hook_syn_apply, syn_collect as sift_f2b_hook_syn_collect,
+    syn_crc_ok as sift_f2b_hook_syn_crc_ok,
     syn_fill_layout_apply as sift_f2b_hook_syn_fill_layout_apply,
     syn_links_match as sift_f2b_hook_syn_links_match,
     syn_tail_check as sift_f2b_hook_syn_tail_check,
@@ -176,11 +176,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_build(
     unsafe {
         ptr::write_bytes(out, 0, 1);
         let mut raw = core::mem::MaybeUninit::<CPlanSynopsisBuildRaw>::zeroed();
-        sift_pg_base::host_result!(sift_f2b_hook_syn_collect(
-            index,
-            ledger.cast(),
-            raw.as_mut_ptr()
-        ))?;
+        sift_f2b_hook_syn_collect(index, ledger.cast(), raw.as_mut_ptr())?;
         let raw = raw.assume_init();
         if !raw.eligible {
             *ok_out = false;
@@ -315,14 +311,7 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_apply(
             && page_ok
             && usize::from(ntop) <= SIFT_SCOPE_SYNOPSIS_MAX_HOT_KEYS;
         let syn_bytes = if valid { synopsis_bytes(ntop) } else { 0 };
-        sift_pg_base::host_result!(sift_f2b_hook_syn_apply(
-            page,
-            syn,
-            syn_bytes,
-            valid,
-            12,
-            SCOPE_SYN_CRC_FROM
-        ))
+        sift_f2b_hook_syn_apply(page, syn, syn_bytes, valid, 12, SCOPE_SYN_CRC_FROM)
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_read_meta(
@@ -334,13 +323,15 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_read_meta(
     unsafe {
         let mut raw_syn = core::mem::MaybeUninit::<CScopePlanSynopsis>::zeroed();
         let tlen = sift_pg_base::guard::host_out(0usize, |output, eb| {
-            super::pg_leaf::sift_pg_col_meta_read_tail(
-                index,
-                raw_syn.as_mut_ptr().cast(),
-                size_of::<CScopePlanSynopsis>(),
-                output,
-                meta_out,
+            crate::status_of(
                 eb,
+                super::pg_leaf::sift_pg_col_meta_read_tail(
+                    index,
+                    raw_syn.as_mut_ptr().cast(),
+                    size_of::<CScopePlanSynopsis>(),
+                    output,
+                    meta_out,
+                ),
             )
         })?;
         let ok = if !syn_out.is_null() && tlen > 0 {
@@ -352,33 +343,18 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_read_meta(
         Ok(())
     }
 }
-pub(crate) struct SiftRsF2bPlanSynopsisFillLayoutArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) rel: *mut sift_abi::HostRel,
-    pub(crate) owner: *mut c_void,
-    pub(crate) store: *const sift_abi::handles::SiftF2Store,
-    pub(crate) time_leaf: i32,
-    pub(crate) dims_layout: *mut c_void,
-    pub(crate) has_base_bins: &'a0 mut bool,
-    pub(crate) base_bins: *mut c_void,
-    pub(crate) summary_gen: &'a1 mut u64,
-    pub(crate) topk: &'a2 mut i32,
-    pub(crate) rings: &'a3 mut *mut c_void,
-    pub(crate) ok_out: &'a4 mut bool,
-}
 pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
-    SiftRsF2bPlanSynopsisFillLayoutArgs {
-        rel,
-        owner,
-        store,
-        time_leaf,
-        dims_layout,
-        has_base_bins,
-        base_bins,
-        summary_gen,
-        topk,
-        rings,
-        ok_out,
-    }: SiftRsF2bPlanSynopsisFillLayoutArgs<'_, '_, '_, '_, '_>,
+    rel: *mut sift_abi::HostRel,
+    owner: *mut c_void,
+    store: *const sift_abi::handles::SiftF2Store,
+    time_leaf: i32,
+    dims_layout: *mut c_void,
+    has_base_bins: &mut bool,
+    base_bins: *mut c_void,
+    summary_gen: &mut u64,
+    topk: &mut i32,
+    rings: &mut *mut c_void,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut syn = core::mem::MaybeUninit::<CScopePlanSynopsis>::zeroed();
@@ -400,21 +376,23 @@ pub(crate) unsafe fn sift_rs_f2b_plan_synopsis_fill_layout(
             return Ok(());
         }
         let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-            sift_f2b_hook_syn_fill_layout_apply(SynFillLayoutApplyArgs {
-                rel,
-                _owner: owner,
-                store,
-                time_leaf,
-                syn_ptr: &raw const syn,
-                dims_layout_ptr: dims_layout.cast(),
-                has_base_bins,
-                base_bins_ptr: base_bins.cast(),
-                summary_gen,
-                topk,
-                rings,
-                ok_out: output,
-                err: eb,
-            })
+            crate::status_of(
+                eb,
+                sift_f2b_hook_syn_fill_layout_apply(
+                    rel,
+                    owner,
+                    store,
+                    time_leaf,
+                    &raw const syn,
+                    dims_layout.cast(),
+                    has_base_bins,
+                    base_bins.cast(),
+                    summary_gen,
+                    topk,
+                    rings,
+                    output,
+                ),
+            )
         })?;
         *ok_out = ok;
         Ok(())

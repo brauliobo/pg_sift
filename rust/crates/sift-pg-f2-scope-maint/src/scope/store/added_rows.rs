@@ -26,13 +26,10 @@ const _: () = assert!(size_of::<CSiftF2ScopeAdded>() == 24);
 use super::query_rt::sift_f2b_hook_added_rowset;
 use super::query_rt::sift_pg_over_owns_any_fkeys as sift_f2b_hook_owns_any_fkeys;
 use crate::scope::store::delta::rt::{
-    SiftF2bHookAddedCellsGroupArgs, SiftF2bHookAddedKeysetInfoArgs,
-    SiftF2bHookAddedKeysetMemberApplyArgs, SiftF2bHookAddedKeysetTimeArgs,
-    SiftF2bHookAddedTopRingInfoArgs, sift_f2b_hook_added_cells_group,
-    sift_f2b_hook_added_keys_info, sift_f2b_hook_added_keyset_info,
-    sift_f2b_hook_added_keyset_member_apply, sift_f2b_hook_added_keyset_member_pm,
-    sift_f2b_hook_added_keyset_time, sift_f2b_hook_added_run_time_null,
-    sift_f2b_hook_added_top_ring_info,
+    sift_f2b_hook_added_cells_group, sift_f2b_hook_added_keys_info,
+    sift_f2b_hook_added_keyset_info, sift_f2b_hook_added_keyset_member_apply,
+    sift_f2b_hook_added_keyset_member_pm, sift_f2b_hook_added_keyset_time,
+    sift_f2b_hook_added_run_time_null, sift_f2b_hook_added_top_ring_info,
 };
 /* ---- 1. added_keys.c ---- */
 pub unsafe fn sift_rs_f2b_added_keyset(
@@ -49,17 +46,17 @@ pub unsafe fn sift_rs_f2b_added_keyset(
         let (mut nkey, mut key_col0, mut time_leaf, mut member_leaf) = (0i32, -1i32, -1i32, -1i32);
         let (mut time_unit, mut added_span) = (1i64, CSiftScopeSpan::default());
         let mut can_member_prune = false;
-        sift_f2b_hook_added_keyset_info(SiftF2bHookAddedKeysetInfoArgs {
-            p_ptr: p.cast(),
-            f: f.cast(),
-            nk: &mut nkey,
-            kc0: &mut key_col0,
-            tl: &mut time_leaf,
-            tu: &mut time_unit,
-            ml: &mut member_leaf,
-            sp: &mut added_span,
-            cmp: &mut can_member_prune,
-        });
+        sift_f2b_hook_added_keyset_info(
+            p.cast(),
+            f.cast(),
+            &mut nkey,
+            &mut key_col0,
+            &mut time_leaf,
+            &mut time_unit,
+            &mut member_leaf,
+            &mut added_span,
+            &mut can_member_prune,
+        );
         if nkey == 0 {
             return Ok(());
         }
@@ -93,18 +90,20 @@ pub unsafe fn sift_rs_f2b_added_keyset(
                 return Ok(());
             }
             let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_f2b_hook_added_keyset_time(SiftF2bHookAddedKeysetTimeArgs {
-                    p_ptr: p.cast(),
-                    f: f.cast(),
-                    tl: time_leaf,
-                    hlo: has_lo,
-                    lo: lo_val,
-                    hhi: has_hi,
-                    hi: hi_val,
-                    ks: ks.cast(),
-                    ok: output,
-                    err: eb,
-                })
+                crate::status_of(
+                    eb,
+                    sift_f2b_hook_added_keyset_time(
+                        p.cast(),
+                        f.cast(),
+                        time_leaf,
+                        has_lo,
+                        lo_val,
+                        has_hi,
+                        hi_val,
+                        ks.cast(),
+                        output,
+                    ),
+                )
             })?;
             if !ok {
                 *empty = true;
@@ -115,7 +114,10 @@ pub unsafe fn sift_rs_f2b_added_keyset(
         if can_member_prune {
             let mut nmembers = 0u32;
             let member_ids = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-                sift_f2b_hook_added_keyset_member_pm(p.cast(), mr, &mut nmembers, output, eb)
+                crate::status_of(
+                    eb,
+                    sift_f2b_hook_added_keyset_member_pm(p.cast(), mr, &mut nmembers, output),
+                )
             })?;
             if member_ids.is_null() {
                 return Ok(());
@@ -126,7 +128,7 @@ pub unsafe fn sift_rs_f2b_added_keyset(
             let mut hi = i64::MIN;
             for &m in sift_pg_base::guard::opt_slice(member_ids, nmembers as usize) {
                 let owns = sift_pg_base::guard::host_out(false, |output, eb| {
-                    sift_f2b_hook_owns_any_fkeys(p.cast(), m, output, eb)
+                    crate::status_of(eb, sift_f2b_hook_owns_any_fkeys(p.cast(), m, output))
                 })?;
                 if !owns {
                     continue;
@@ -141,19 +143,21 @@ pub unsafe fn sift_rs_f2b_added_keyset(
             let mut any = false;
             if own_n > 0 {
                 sift_pg_base::guard::call_host(|__err| {
-                    sift_f2b_hook_added_keyset_member_apply(SiftF2bHookAddedKeysetMemberApplyArgs {
-                        p_ptr: p.cast(),
-                        f: f.cast(),
-                        ml: member_leaf,
-                        use_in: own_n <= SIFT_F2S_OWN_IN_MAX,
-                        vals: vals.as_ptr(),
-                        nvals: vals.len() as u32,
-                        lo,
-                        hi,
-                        ks: ks.cast(),
-                        any: &mut any,
-                        err: __err,
-                    })
+                    crate::status_of(
+                        __err,
+                        sift_f2b_hook_added_keyset_member_apply(
+                            p.cast(),
+                            f.cast(),
+                            member_leaf,
+                            own_n <= SIFT_F2S_OWN_IN_MAX,
+                            vals.as_ptr(),
+                            vals.len() as u32,
+                            lo,
+                            hi,
+                            ks.cast(),
+                            &mut any,
+                        ),
+                    )
                 })?;
             }
             *empty = !any;
@@ -208,7 +212,7 @@ pub unsafe fn sift_rs_f2b_added_null_time(
         }
         let (nruns, runs) =
             sift_pg_base::guard::host_out((0u32, ptr::null_mut()), |(nruns, runs), eb| {
-                sift_f2b_hook_key_runs(p, added, key, nruns, runs, eb)
+                crate::status_of(eb, sift_f2b_hook_key_runs(p, added, key, nruns, runs))
             })?;
         let mut has_null = false;
         for &run in sift_pg_base::guard::opt_slice(runs, nruns as usize) {
@@ -259,9 +263,8 @@ pub unsafe fn sift_rs_f2b_added_keys(
     sc: *const HostScope,
     keys: &mut *mut i64,
     n_out: &mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let _f = || {
             *keys = ptr::null_mut();
             *n_out = 0;
@@ -297,30 +300,17 @@ pub unsafe fn sift_rs_f2b_added_keys(
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
-    }
-}
-#[derive(Debug)]
-pub struct SiftRsF2bAddedTopRingArgs<'a0, 'a1> {
-    pub sc: *const HostScope,
-    pub key: i64,
-    pub ring: i32,
-    pub n: u32,
-    pub lo: i64,
-    pub hi: i64,
-    pub out: &'a0 mut *mut CSiftF2ScopeAdded,
-    pub count_out: &'a1 mut u32,
+    })
 }
 pub unsafe fn sift_rs_f2b_added_top_ring(
-    SiftRsF2bAddedTopRingArgs {
-        sc,
-        key,
-        ring,
-        n,
-        lo,
-        hi,
-        out,
-        count_out,
-    }: SiftRsF2bAddedTopRingArgs<'_, '_>,
+    sc: *const HostScope,
+    key: i64,
+    ring: i32,
+    n: u32,
+    lo: i64,
+    hi: i64,
+    out: &mut *mut CSiftF2ScopeAdded,
+    count_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         *out = ptr::null_mut();
@@ -339,17 +329,17 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
             ptr::null(),
             ptr::null(),
         );
-        sift_f2b_hook_added_top_ring_info(SiftF2bHookAddedTopRingInfoArgs {
-            p: &*p,
+        sift_f2b_hook_added_top_ring_info(
+            &*p,
             ring,
-            nr: &mut nrings,
-            v: &mut val,
-            vn: &mut vnull,
-            rf: &mut run_first,
-            src: &mut src,
-            g: &mut g,
-            row: &mut row,
-        });
+            &mut nrings,
+            &mut val,
+            &mut vnull,
+            &mut run_first,
+            &mut src,
+            &mut g,
+            &mut row,
+        );
         if ring < 0 || (ring > 0 && ring >= nrings) {
             *count_out = u32::MAX;
             return Ok(());
@@ -359,7 +349,7 @@ pub unsafe fn sift_rs_f2b_added_top_ring(
         }
         let (nruns, runs) =
             sift_pg_base::guard::host_out((0u32, ptr::null_mut()), |(nruns, runs), eb| {
-                sift_f2b_hook_key_runs(p, a, key, nruns, runs, eb)
+                crate::status_of(eb, sift_f2b_hook_key_runs(p, a, key, nruns, runs))
             })?;
         let cap_n = n as usize;
         let mut heap: Vec<i64> = Vec::with_capacity(cap_n);
@@ -467,19 +457,21 @@ pub unsafe fn sift_rs_f2b_added_cells(
                 }
                 e += 1;
             }
-            let st2 = sift_f2b_hook_added_cells_group(SiftF2bHookAddedCellsGroupArgs {
-                p_ptr: p,
-                cx,
-                out_cx,
-                grp: order.as_ptr().add(k),
-                cnt: (e - k) as i32,
-                rows,
-                as_rows: as_rows.as_ptr(),
-                leaves,
-                nl: nleaves,
-                cells,
-                err: &mut eb,
-            });
+            let st2 = crate::status_of(
+                &mut eb,
+                sift_f2b_hook_added_cells_group(
+                    p,
+                    cx,
+                    out_cx,
+                    order.as_ptr().add(k),
+                    (e - k) as i32,
+                    rows,
+                    as_rows.as_ptr(),
+                    leaves,
+                    nleaves,
+                    cells,
+                ),
+            );
             if st2 != SiftStatus::Ok {
                 res = status_to_err(st2, &eb);
                 break;

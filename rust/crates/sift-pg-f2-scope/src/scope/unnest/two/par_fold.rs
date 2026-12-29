@@ -322,7 +322,6 @@ pub(crate) struct StreamParState {
 unsafe impl Sync for StreamParState {}
 unsafe impl Send for StreamParState {}
 pub(crate) use crate::f2::scope::unnest::two_plan::helpers::{
-    PgTwoParCallSerialArgs, PgTwoParEmitResultArgs, PgTwoParEvalFiltersArgs,
     pg_two_par_call_serial, pg_two_par_clone_outer_plan, pg_two_par_emit_result,
     pg_two_par_eval_filters, pg_two_par_finalize, pg_two_par_fold_partials, pg_two_par_pool_start,
     two_par_plan_info,

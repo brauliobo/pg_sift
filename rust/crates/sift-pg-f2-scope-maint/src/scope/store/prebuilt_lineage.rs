@@ -5,7 +5,6 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
 use sift_abi::{HostRel, SiftErrBuf};
-use sift_pg_base::host_result;
 const SIFT_CRC32C_POLY: u32 = 0x82F6_3B78;
 const SIFT_LINEAGE_MAGIC: u32 = 1_397_509_703;
 const SIFT_LINEAGE_VERSION: u16 = 1;
@@ -153,7 +152,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_fold_add(
             let cap = SIFT_LINEAGE_MAX_FOLDED.min(32u32.max(b.cap * 2));
             let bytes = (cap as usize) * size_of::<CSiftLineageFoldedRow>();
             let new_rows = sift_pg_base::guard::host_out(ptr::null_mut(), |output, eb| {
-                sift_f2b_hook_fold_buf_grow(b.cx, b.rows, bytes, output, eb)
+                crate::status_of(eb, sift_f2b_hook_fold_buf_grow(b.cx, b.rows, bytes, output))
             })?;
             b.rows = new_rows;
             b.cap = cap;
@@ -343,7 +342,7 @@ pub unsafe fn sift_rs_f2b_lineage_read(
     log: *mut CSiftLineageLog,
     ok_out: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    unsafe { host_result!(sift_f2b_hook_lineage_read_run(rel, log, ok_out)) }
+    unsafe { sift_f2b_hook_lineage_read_run(rel, log, ok_out) }
 }
 pub(crate) use crate::scope::store::lineage::rt::{
     sift_f2b_hook_lineage_attach_run as sift_rs_f2b_lineage_attach_run,
@@ -356,7 +355,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_abort(
     if prep.is_null() {
         return Ok(());
     }
-    unsafe { host_result!(sift_f2b_hook_lineage_abort_run(rel, prep)) }
+    unsafe { sift_f2b_hook_lineage_abort_run(rel, prep) }
 }
 pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
     rel: *mut HostRel,
@@ -371,14 +370,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_has_folded(
         return Ok(());
     }
     unsafe {
-        host_result!(sift_f2b_hook_lineage_has_folded_run(
-            rel,
-            retired,
-            nretired,
-            deltas_only,
-            rows,
-            folded_out
-        ))
+        sift_f2b_hook_lineage_has_folded_run(rel, retired, nretired, deltas_only, rows, folded_out)
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_lineage_retired_lossless(
@@ -397,9 +389,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_retired_lossless(
             *ok_out = false;
             return Ok(());
         }
-        sift_pg_base::host_result!(sift_f2b_hook_lineage_retired_lossless_run(
-            rel, diff, parts, ok_out
-        ))
+        sift_f2b_hook_lineage_retired_lossless_run(rel, diff, parts, ok_out)
     }
 }
 pub(crate) use crate::scope::store::lineage::rt::{
@@ -411,7 +401,7 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_prune(
     rel: *mut HostRel,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2b_hook_lineage_prune_run(rel, &mut eb) };
+    let st = unsafe { crate::status_of(&mut eb, sift_f2b_hook_lineage_prune_run(rel)) };
     let _ = slice::from_raw_parts::<u8>;
     status_to_err(st, &eb)
 }

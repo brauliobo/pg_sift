@@ -26,8 +26,7 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
             ) {
                 return Ok(false);
             }
-            let share =
-                { crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1) };
+            let share = crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
             let at = sift_derived_par_dirty_layout(
                 n as u32,
                 record_cap,
@@ -76,23 +75,23 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                     );
                     (*sh).refresh_heap = heapoid;
                     (*sh).has_files = false;
-                    sift_rs_derived_par_init_shared(SiftRsDerivedParInitSharedArgs {
+                    sift_rs_derived_par_init_shared(
                         sh,
-                        base_oid: rel_oid((*base).rel.cast()),
+                        rel_oid((*base).rel.cast()),
                         n,
-                        nranges: 0,
-                        ndirty: (*split).ndirty,
-                        npriors: (*split).npriors,
-                        range_bytes: 0,
-                        budget: share as u64,
+                        0,
+                        (*split).ndirty,
+                        (*split).npriors,
+                        0,
+                        share as u64,
                         record_cap,
                         has_patched,
-                        creating: false,
+                        false,
                         previous,
                         build,
                         lookup_view,
                         view_bytes,
-                    });
+                    );
                     ptr::copy_nonoverlapping(parts, base_p.cast(), n as usize);
                     ptr::copy_nonoverlapping((*split).dirty, dirty, (*split).ndirty as usize);
                     if (*split).npriors > 0 {
@@ -110,18 +109,16 @@ pub(crate) unsafe fn sift_host_derived_launch_dirty_ranges(
                         let mut eb = sift_abi::SiftErrBuf::default();
                         let st = sift_pg_f2_storage::host::host_try_unit(&mut eb, || {
                             sift_rs_derived_par_build_dirty_ranges(
-                                SiftRsDerivedParBuildDirtyRangesArgs {
-                                    sh,
-                                    parts,
-                                    dirty,
-                                    priors,
-                                    heap,
-                                    index,
-                                    base,
-                                    spec,
-                                    build,
-                                    records: ptr::null_mut(),
-                                },
+                                sh,
+                                parts,
+                                dirty,
+                                priors,
+                                heap,
+                                index,
+                                base,
+                                spec,
+                                build,
+                                ptr::null_mut(),
                             );
                         });
                         (*build).budget = saved_budget;

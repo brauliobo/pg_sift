@@ -100,29 +100,16 @@ pub(crate) unsafe fn sift_host_derived_tail_coarse(
         *coarse_out = sift_fsm_tail_coarse(index, hw, nblocks);
     }
 }
-pub(crate) struct SiftHostDerivedRelocateBatchExecArgs {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) previous: *const SiftDerivedLedger,
-    pub(crate) next: *mut SiftDerivedLedger,
-    pub(crate) parts: *const *const sift_pg_col::host::types::CSiftPart,
-    pub(crate) nparts: c_int,
-    pub(crate) cut: u32,
-    pub(crate) to: *const SiftExtentC,
-    pub(crate) nto: c_int,
-    pub(crate) guard: *mut sift_abi::HostBuildGuard,
-}
 pub(crate) unsafe fn sift_host_derived_relocate_batch_exec(
-    SiftHostDerivedRelocateBatchExecArgs {
-        index,
-        previous,
-        next,
-        parts,
-        nparts,
-        cut,
-        to,
-        nto,
-        guard,
-    }: SiftHostDerivedRelocateBatchExecArgs,
+    index: *mut sift_abi::HostRel,
+    previous: *const SiftDerivedLedger,
+    next: *mut SiftDerivedLedger,
+    parts: *const *const sift_pg_col::host::types::CSiftPart,
+    nparts: c_int,
+    cut: u32,
+    to: *const SiftExtentC,
+    nto: c_int,
+    guard: *mut sift_abi::HostBuildGuard,
 ) {
     unsafe {
         let np = nparts.max(0) as usize;
@@ -445,29 +432,16 @@ pub(crate) unsafe fn sift_host_derived_dv_gran_ndead(dv: *const c_void, g: u32) 
         if !dg.is_null() { (*dg).ndead as u32 } else { 0 }
     }
 }
-pub(crate) struct SiftHostDerivedDvDiffPrepArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(crate) base: *const CDerivedBase,
-    pub(crate) bpart: *mut sift_pg_col::host::types::CSiftPart,
-    pub(crate) spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
-    pub(crate) remap_out: &'a0 mut *const c_void,
-    pub(crate) dicts_out: &'a1 mut *const c_void,
-    pub(crate) local_out: &'a2 mut *const c_void,
-    pub(crate) has_pred_out: &'a3 mut bool,
-    pub(crate) bpart_ng_out: &'a4 mut u32,
-    pub(crate) bpart_nrows_out: &'a5 mut u64,
-}
 pub(crate) unsafe fn sift_host_derived_dv_diff_prep(
-    SiftHostDerivedDvDiffPrepArgs {
-        base,
-        bpart,
-        spec,
-        remap_out,
-        dicts_out,
-        local_out,
-        has_pred_out,
-        bpart_ng_out,
-        bpart_nrows_out,
-    }: SiftHostDerivedDvDiffPrepArgs<'_, '_, '_, '_, '_, '_>,
+    base: *const CDerivedBase,
+    bpart: *mut sift_pg_col::host::types::CSiftPart,
+    spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
+    remap_out: &mut *const c_void,
+    dicts_out: &mut *const c_void,
+    local_out: &mut *const c_void,
+    has_pred_out: &mut bool,
+    bpart_ng_out: &mut u32,
+    bpart_nrows_out: &mut u64,
 ) {
     unsafe {
         let b = base;
@@ -526,28 +500,16 @@ pub(crate) unsafe fn sift_host_derived_dv_dicts_match(
 ) -> bool {
     unsafe { sift_preagg_dicts_match(index, r, dpart, spec, local.cast(), dicts.cast()) }
 }
-pub(crate) struct SiftHostDerivedDvOpenPackedArgs {
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) r: *const SiftDerivedRecord,
-    pub(crate) dpart: *mut sift_pg_col::host::types::CSiftPart,
-    pub(crate) use_dpart_hdr: bool,
-    pub(crate) bpart_ng: u32,
-    pub(crate) bpart_nrows: u64,
-    pub(crate) dir: *const CSiftGranuleDesc,
-    pub(crate) base_gran: u32,
-}
 #[inline]
 pub(crate) unsafe fn sift_host_derived_dv_open_packed(
-    SiftHostDerivedDvOpenPackedArgs {
-        index,
-        r,
-        dpart,
-        use_dpart_hdr,
-        bpart_ng,
-        bpart_nrows,
-        dir,
-        base_gran,
-    }: SiftHostDerivedDvOpenPackedArgs,
+    index: *mut sift_abi::HostRel,
+    r: *const SiftDerivedRecord,
+    dpart: *mut sift_pg_col::host::types::CSiftPart,
+    use_dpart_hdr: bool,
+    bpart_ng: u32,
+    bpart_nrows: u64,
+    dir: *const CSiftGranuleDesc,
+    base_gran: u32,
 ) -> *const c_void {
     unsafe {
         let dp = dpart.cast::<CPart>();
@@ -573,33 +535,18 @@ pub(crate) unsafe fn sift_host_derived_dv_open_cd_part(
 ) -> *const c_void {
     unsafe { sift_preagg_cd_part_dv(index, r, dir, ng) }
 }
-pub(crate) struct SiftHostDerivedDvPredExcludedArgs<'a0> {
-    pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) base: *const u8,
-    pub(crate) bpart: *mut sift_pg_col::host::types::CSiftPart,
-    pub(crate) remap: *const c_void,
-    pub(crate) spec: *const CPreaggIndexSpec,
-    pub(crate) pred_state: &'a0 mut *mut c_void,
-    pub(crate) gdesc: *const CSiftGranuleDesc,
-    pub(crate) g: u32,
-    pub(crate) reuse_dv: *const c_void,
-    pub(crate) reuse_g: u32,
-    pub(crate) cur_dv: *const c_void,
-}
 pub(crate) unsafe fn sift_host_derived_dv_pred_excluded(
-    SiftHostDerivedDvPredExcludedArgs {
-        heap,
-        base,
-        bpart,
-        remap,
-        spec,
-        pred_state,
-        gdesc,
-        g,
-        reuse_dv,
-        reuse_g,
-        cur_dv,
-    }: SiftHostDerivedDvPredExcludedArgs<'_>,
+    heap: *mut sift_abi::HostRel,
+    base: *const u8,
+    bpart: *mut sift_pg_col::host::types::CSiftPart,
+    remap: *const c_void,
+    spec: *const CPreaggIndexSpec,
+    pred_state: &mut *mut c_void,
+    gdesc: *const CSiftGranuleDesc,
+    g: u32,
+    reuse_dv: *const c_void,
+    reuse_g: u32,
+    cur_dv: *const c_void,
 ) -> bool {
     unsafe {
         let mut st = (*pred_state).cast::<DvPredState>();
@@ -626,17 +573,17 @@ pub(crate) unsafe fn sift_host_derived_dv_pred_excluded(
             .cast();
             *pred_state = st.cast();
         }
-        sift_preagg_dv_diff_excluded(SiftPreaggDvDiffExcludedArgs {
-            input: (&raw const (*st).input).cast(),
-            gd: gdesc,
+        sift_preagg_dv_diff_excluded(
+            (&raw const (*st).input).cast(),
+            gdesc,
             g,
-            prior_dv: reuse_dv,
-            prior_slot: reuse_g,
+            reuse_dv,
+            reuse_g,
             cur_dv,
-            pred_want: (*st).want,
-            pred_phys: (*st).phys,
-            gran_cx: (*st).gran_cx,
-        })
+            (*st).want,
+            (*st).phys,
+            (*st).gran_cx,
+        )
     }
 }
 pub(crate) unsafe fn sift_host_derived_dv_pred_end(pred_state: *mut DvPredState) {

@@ -46,9 +46,8 @@ pub struct CDimInfer {
 const _: () = assert!(size_of::<CDimPart>() == 24);
 const _: () = assert!(size_of::<CDimInfer>() == 56);
 use crate::scope::store::dims::rt::{
-    SiftF2bDimSampleArgs, sift_f2b_dim_granule, sift_f2b_dim_nparts, sift_f2b_dim_part,
-    sift_f2b_dim_sample, sift_f2b_dim_seen_begin, sift_f2b_dim_seen_end, sift_f2b_dim_stats,
-    sift_f2b_dim_stored_str,
+    sift_f2b_dim_granule, sift_f2b_dim_nparts, sift_f2b_dim_part, sift_f2b_dim_sample,
+    sift_f2b_dim_seen_begin, sift_f2b_dim_seen_end, sift_f2b_dim_stats, sift_f2b_dim_stored_str,
 };
 pub(super) struct HostStrVec {
     pub vec: CSiftDimStrVec,
@@ -102,15 +101,7 @@ impl DimStrRows<HostStrVec> for HostRows {
         unsafe { sift_f2b_dim_nparts(self.reader.cast()) }
     }
     fn open_part(&mut self, part: u32, leaf: u32, is_child: bool) -> Result<DimPart, SiftError> {
-        unsafe {
-            sift_pg_base::host_result!(sift_f2b_dim_part(
-                self.reader.cast(),
-                part,
-                leaf,
-                is_child,
-                &mut self.part
-            ))
-        }?;
+        unsafe { sift_f2b_dim_part(self.reader.cast(), part, leaf, is_child, &mut self.part) }?;
         let len = self.part.len;
         Ok(match self.part.state {
             DIM_PART_SKIP => DimPart::Skip,
@@ -134,7 +125,10 @@ impl DimStrRows<HostStrVec> for HostRows {
     }
     fn add_stored(&mut self, code: u32, sink: &mut HostStrVec) -> Result<bool, SiftError> {
         let (s, len) = sift_pg_base::guard::host_out((ptr::null(), 0), |(s, len), eb| unsafe {
-            sift_f2b_dim_stored_str(self.reader.cast(), code, s, len, eb)
+            crate::status_of(
+                eb,
+                sift_f2b_dim_stored_str(self.reader.cast(), code, s, len),
+            )
         })?;
         sink.add(unsafe { opt_slice(s, len as usize) }, false)
     }
@@ -146,7 +140,10 @@ impl DimStrRows<HostStrVec> for HostRows {
     ) -> Result<bool, SiftError> {
         unsafe {
             let (cells, n) = sift_pg_base::guard::host_out((ptr::null(), 0), |(cells, n), eb| {
-                sift_f2b_dim_granule(self.reader.cast(), granule, cells, n, eb)
+                crate::status_of(
+                    eb,
+                    sift_f2b_dim_granule(self.reader.cast(), granule, cells, n),
+                )
             })?;
             for cell in opt_slice(cells, n as usize) {
                 if !cell.isnull {
@@ -193,16 +190,18 @@ impl DimInferHost for HostInfer<'_> {
         unsafe {
             let (mut vals, mut nulls, mut n) = (ptr::null(), ptr::null(), 0);
             let readable = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_f2b_dim_sample(SiftF2bDimSampleArgs {
-                    r_ptr: self.rows.reader.cast(),
-                    sample,
-                    leaf,
-                    vals: &mut vals,
-                    nulls: &mut nulls,
-                    n: &mut n,
-                    readable: output,
-                    err: eb,
-                })
+                crate::status_of(
+                    eb,
+                    sift_f2b_dim_sample(
+                        self.rows.reader.cast(),
+                        sample,
+                        leaf,
+                        &mut vals,
+                        &mut nulls,
+                        &mut n,
+                        output,
+                    ),
+                )
             })?;
             let (vals, nulls) = (opt_slice(vals, n as usize), opt_slice(nulls, n as usize));
             out.extend(
@@ -224,10 +223,7 @@ impl DimInferHost for HostInfer<'_> {
         vec: &mut HostStrVec,
     ) -> Result<bool, SiftError> {
         unsafe {
-            sift_pg_base::host_result!(sift_f2b_dim_seen_begin(
-                self.rows.reader.cast(),
-                &mut vec.seen
-            ))?;
+            sift_f2b_dim_seen_begin(self.rows.reader.cast(), &mut vec.seen)?;
             let ok = scan_str_dim(&mut self.rows, vec, leaf, is_child);
             vec.seen = ptr::null_mut();
             sift_f2b_dim_seen_end(self.rows.reader.cast());

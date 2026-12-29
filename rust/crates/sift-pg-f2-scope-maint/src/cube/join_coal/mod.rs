@@ -1,14 +1,13 @@
 use crate::f2::cube::abi::{
     SIFT_L1_FULL_SHAPE, SIFT_L1_HAS_BLOOM, SIFT_L1_HAS_MONTHS, SIFT_L1_MONTHS_FROM_DAYS,
     SIFT_L1_REL_OFF, SIFT_L2_CELL_REL, SIFT_L2_PART_LOCAL, SIFT_L2_REL_OFF, SIFT_SCOPE_L1_CAP,
-    SIFT_SCOPE_NO_MONTH, SIFT_SMETA_DUAL_EXCL, SiftF2aScopeWriteMonthsExArgs, SiftJoinSrcC,
-    SiftKeyExclC, SiftScopeCubeAccC, SiftScopeDayBlockEntryC, SiftScopeDayTableC,
-    SiftScopeExclFooterC, SiftScopeExclKeyC, SiftScopeExclMonthCellC, SiftScopeGranRefC,
-    SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC, SiftScopeMonthCellC, SiftScopeMonthTableC,
-    SiftScopeSectionC, SiftScopeShapeC, StringInfoDataC, sift_f2a_bytes_read,
-    sift_f2a_l2_month_dir_off, sift_f2a_phase_visit_join_coal, sift_f2a_put_refs,
-    sift_f2a_scope_key_cube, sift_f2a_scope_node_at, sift_f2a_scope_write_months_ex,
-    sift_f2a_spec_join_info,
+    SIFT_SCOPE_NO_MONTH, SIFT_SMETA_DUAL_EXCL, SiftJoinSrcC, SiftKeyExclC, SiftScopeCubeAccC,
+    SiftScopeDayBlockEntryC, SiftScopeDayTableC, SiftScopeExclFooterC, SiftScopeExclKeyC,
+    SiftScopeExclMonthCellC, SiftScopeGranRefC, SiftScopeL1NodeC, SiftScopeL2RootC, SiftScopeMetaC,
+    SiftScopeMonthCellC, SiftScopeMonthTableC, SiftScopeSectionC, SiftScopeShapeC, StringInfoDataC,
+    sift_f2a_bytes_read, sift_f2a_l2_month_dir_off, sift_f2a_phase_visit_join_coal,
+    sift_f2a_put_refs, sift_f2a_scope_key_cube, sift_f2a_scope_node_at,
+    sift_f2a_scope_write_months_ex, sift_f2a_spec_join_info,
 };
 use crate::f2::cube::cube::{
     scube_merge_inner, shape_equal_ref, sift_rs_f2a_smonth_merge, sift_rs_f2a_smonth_merge_cube,
@@ -33,7 +32,7 @@ use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_base::guard::opt_slice;
 pub(crate) mod merge_l2;
 use crate::f2::consts::SIFT_SCOPE_L1_MIN;
-pub(crate) use merge_l2::{SiftRsF2aJoinMergeL2SourcesArgs, sift_rs_f2a_join_merge_l2_sources};
+pub(crate) use merge_l2::sift_rs_f2a_join_merge_l2_sources;
 const SIFT_SCOPE_EXACT_MEMBERS: u32 = 32;
 const L1_JOIN_MEMBERS_CAP: u32 = 4096;
 use crate::f2::cube::build_end::ext_top2_key_min;
@@ -86,45 +85,24 @@ fn bloom_est_members(set_bits: u64, bloom_len: u32) -> u64 {
     }
     (-((total as f64) / 8.0) * (1.0 - (set_bits as f64) / (total as f64)).ln() + 0.5) as u64
 }
-pub(crate) struct SiftRsF2aL1EncodeFullExArgs {
-    pub(crate) blk: *mut StringInfoDataC,
-    pub(crate) d: *mut SiftScopeL1NodeC,
-    pub(crate) refs: *const SiftScopeGranRefC,
-    pub(crate) nrefs: u32,
-    pub(crate) members: *const i64,
-    pub(crate) nmembers: u32,
-    pub(crate) raw_bloom: *const c_char,
-    pub(crate) raw_bloom_len: u32,
-    pub(crate) all: *const SiftScopeCubeAccC,
-    pub(crate) months: *const SiftScopeMonthTableC,
-    pub(crate) days: *const SiftScopeDayTableC,
-    pub(crate) excl_all: *const SiftScopeCubeAccC,
-    pub(crate) excl_months: *const SiftScopeMonthTableC,
-    pub(crate) excl_days: *const SiftScopeDayTableC,
-    pub(crate) top2_min_rows: u32,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
-    SiftRsF2aL1EncodeFullExArgs {
-        blk,
-        d,
-        refs,
-        nrefs,
-        members,
-        nmembers,
-        raw_bloom,
-        raw_bloom_len,
-        all,
-        months,
-        days,
-        excl_all,
-        excl_months,
-        excl_days,
-        top2_min_rows,
-        err,
-    }: SiftRsF2aL1EncodeFullExArgs,
-) -> SiftStatus {
-    unsafe {
+    blk: *mut StringInfoDataC,
+    d: *mut SiftScopeL1NodeC,
+    refs: *const SiftScopeGranRefC,
+    nrefs: u32,
+    members: *const i64,
+    nmembers: u32,
+    raw_bloom: *const c_char,
+    raw_bloom_len: u32,
+    all: *const SiftScopeCubeAccC,
+    months: *const SiftScopeMonthTableC,
+    days: *const SiftScopeDayTableC,
+    excl_all: *const SiftScopeCubeAccC,
+    excl_months: *const SiftScopeMonthTableC,
+    excl_days: *const SiftScopeDayTableC,
+    top2_min_rows: u32,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         sift_f2a_phase_visit_join_coal(1);
         let (blkr, dr, ar, mr) = (&mut *blk, &mut *d, &*all, &*months);
         dr.nrefs = nrefs as u16;
@@ -132,7 +110,7 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
         dr.time_min = if ar.has_time { ar.time_min } else { 0 };
         dr.time_max = if ar.has_time { ar.time_max } else { 0 };
         dr.ref_off = blkr.len as u32;
-        crate::try_status!(sift_f2a_put_refs(blk, refs, nrefs, err));
+        crate::try_status!(crate::status_of(err, sift_f2a_put_refs(blk, refs, nrefs)));
         dr.ref_len = (blkr.len as u32) - dr.ref_off;
         if !members.is_null() && nmembers > 0 {
             dr.member_count = nmembers;
@@ -169,12 +147,9 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
             dr.flags |= SIFT_L1_HAS_BLOOM;
         }
         dr.all_cube_off = blkr.len as u32;
-        crate::try_status!(sift_rs_f2a_scube_write_ex(
-            blk.cast(),
-            all,
-            ptr::null_mut(),
-            top2_min_rows,
+        crate::try_status!(crate::status_of(
             err,
+            sift_rs_f2a_scube_write_ex(blk.cast(), all, ptr::null_mut(), top2_min_rows)
         ));
         dr.all_cube_len = (blkr.len as u32) - dr.all_cube_off;
         if mr.n > u32::from(u16::MAX) {
@@ -224,17 +199,17 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
             if dr.nmonths > 0 {
                 dr.flags |= SIFT_L1_HAS_MONTHS;
                 let mut mdoff = 0u32;
-                crate::try_status!(sift_f2a_scope_write_months_ex(
-                    SiftF2aScopeWriteMonthsExArgs {
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_f2a_scope_write_months_ex(
                         blk,
                         months,
-                        all_off: dr.all_cube_off,
-                        all_len: dr.all_cube_len,
-                        opt: ptr::null_mut(),
+                        dr.all_cube_off,
+                        dr.all_cube_len,
+                        ptr::null_mut(),
                         top2_min_rows,
-                        off_out: &mut mdoff,
-                        err
-                    }
+                        &mut mdoff
+                    )
                 ));
                 dr.month_dir_off = mdoff;
             }
@@ -242,63 +217,43 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full_ex(
         if !days.is_null() {
             if (*days).n > 0 {
                 dr.day_off = blkr.len as u32;
-                crate::try_status!(sift_rs_f2a_l1_days_write(days, blk.cast(), err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_rs_f2a_l1_days_write(days, blk.cast())
+                ));
                 dr.day_len = (blkr.len as u32) - dr.day_off;
             }
         }
         if !excl_all.is_null() {
             dr.excl_off = blkr.len as u32;
-            crate::try_status!(sift_rs_f2a_l1_excl_write(
-                excl_all,
-                excl_months,
-                excl_days,
-                blk.cast(),
-                err
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_l1_excl_write(excl_all, excl_months, excl_days, blk.cast())
             ));
             dr.excl_len = (blkr.len as u32) - dr.excl_off;
         }
         SiftStatus::Ok
-    }
-}
-pub(crate) struct SiftRsF2aL1EncodeFullArgs {
-    pub(crate) blk: *mut StringInfoDataC,
-    pub(crate) d: *mut SiftScopeL1NodeC,
-    pub(crate) refs: *const SiftScopeGranRefC,
-    pub(crate) nrefs: u32,
-    pub(crate) members: *const i64,
-    pub(crate) nmembers: u32,
-    pub(crate) raw_bloom: *const c_char,
-    pub(crate) raw_bloom_len: u32,
-    pub(crate) all: *const SiftScopeCubeAccC,
-    pub(crate) months: *const SiftScopeMonthTableC,
-    pub(crate) days: *const SiftScopeDayTableC,
-    pub(crate) excl_all: *const SiftScopeCubeAccC,
-    pub(crate) excl_months: *const SiftScopeMonthTableC,
-    pub(crate) excl_days: *const SiftScopeDayTableC,
-    pub(crate) err: *mut SiftErrBuf,
+    })
 }
 pub(crate) unsafe fn sift_rs_f2a_l1_encode_full(
-    SiftRsF2aL1EncodeFullArgs {
-        blk,
-        d,
-        refs,
-        nrefs,
-        members,
-        nmembers,
-        raw_bloom,
-        raw_bloom_len,
-        all,
-        months,
-        days,
-        excl_all,
-        excl_months,
-        excl_days,
-        err,
-    }: SiftRsF2aL1EncodeFullArgs,
-) -> SiftStatus {
+    blk: *mut StringInfoDataC,
+    d: *mut SiftScopeL1NodeC,
+    refs: *const SiftScopeGranRefC,
+    nrefs: u32,
+    members: *const i64,
+    nmembers: u32,
+    raw_bloom: *const c_char,
+    raw_bloom_len: u32,
+    all: *const SiftScopeCubeAccC,
+    months: *const SiftScopeMonthTableC,
+    days: *const SiftScopeDayTableC,
+    excl_all: *const SiftScopeCubeAccC,
+    excl_months: *const SiftScopeMonthTableC,
+    excl_days: *const SiftScopeDayTableC,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rc = (*all).row_count;
-        sift_rs_f2a_l1_encode_full_ex(SiftRsF2aL1EncodeFullExArgs {
+        sift_rs_f2a_l1_encode_full_ex(
             blk,
             d,
             refs,
@@ -313,9 +268,8 @@ pub(crate) unsafe fn sift_rs_f2a_l1_encode_full(
             excl_all,
             excl_months,
             excl_days,
-            top2_min_rows: ext_top2_key_min(rc),
-            err,
-        })
+            ext_top2_key_min(rc),
+        )
     }
 }
 pub fn sift_join_coalescible_state(
@@ -402,9 +356,8 @@ pub unsafe fn sift_rs_f2a_join_bloom_union_fits(
     blk: *const c_char,
     blk_len: u32,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 {
             0
         } else {
@@ -427,66 +380,55 @@ pub unsafe fn sift_rs_f2a_join_bloom_union_fits(
         let pop = bloom_popcount(cbloom, blk.add((ndr.bloom_off - base) as usize), cbloom_len);
         *ok_out = bloom_pop_fits(pop, cbloom_len);
         SiftStatus::Ok
-    }
-}
-#[derive(Debug)]
-pub struct SiftRsF2aJoinBloomNodesFitArgs<'a0, 'a1, 'a2> {
-    pub ar: &'a0 SiftScopeL1NodeC,
-    pub ablk: *const c_char,
-    pub ablk_len: u32,
-    pub b: &'a1 SiftScopeL1NodeC,
-    pub bblk: *const c_char,
-    pub bblk_len: u32,
-    pub ok_out: &'a2 mut bool,
-    pub err: *mut SiftErrBuf,
+    })
 }
 pub unsafe fn sift_rs_f2a_join_bloom_nodes_fit(
-    SiftRsF2aJoinBloomNodesFitArgs {
-        ar,
-        ablk,
-        ablk_len,
-        b,
-        bblk,
-        bblk_len,
-        ok_out,
-        err,
-    }: SiftRsF2aJoinBloomNodesFitArgs<'_, '_, '_>,
-) -> SiftStatus {
-    let abase = if (ar.flags & SIFT_L1_REL_OFF) != 0 {
-        0
-    } else {
-        ar.ref_off
-    };
-    if node_mem_mode(ar) != SIFT_COAL_MEM_BLOOM {
-        *ok_out = false;
-        return SiftStatus::Ok;
-    }
-    if !block_fits(abase, ablk_len, ar.bloom_off, ar.bloom_len) {
-        return set_err(
-            err,
-            SiftStatus::ErrInvariant,
-            "scope join: level-1 member filter outside block",
-        );
-    }
-    unsafe {
-        sift_rs_f2a_join_bloom_union_fits(
-            ablk.add((ar.bloom_off - abase) as usize),
-            ar.bloom_len,
-            b,
-            bblk,
-            bblk_len,
-            ok_out,
-            err,
-        )
-    }
+    ar: &SiftScopeL1NodeC,
+    ablk: *const c_char,
+    ablk_len: u32,
+    b: &SiftScopeL1NodeC,
+    bblk: *const c_char,
+    bblk_len: u32,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let abase = if (ar.flags & SIFT_L1_REL_OFF) != 0 {
+            0
+        } else {
+            ar.ref_off
+        };
+        if node_mem_mode(ar) != SIFT_COAL_MEM_BLOOM {
+            *ok_out = false;
+            return SiftStatus::Ok;
+        }
+        if !block_fits(abase, ablk_len, ar.bloom_off, ar.bloom_len) {
+            return set_err(
+                err,
+                SiftStatus::ErrInvariant,
+                "scope join: level-1 member filter outside block",
+            );
+        }
+        unsafe {
+            crate::status_of(
+                err,
+                sift_rs_f2a_join_bloom_union_fits(
+                    ablk.add((ar.bloom_off - abase) as usize),
+                    ar.bloom_len,
+                    b,
+                    bblk,
+                    bblk_len,
+                    ok_out,
+                ),
+            )
+        }
+    })
 }
 pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
     m: *const SiftScopeMetaC,
     root: *const SiftScopeL2RootC,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *ok_out = false;
         if root.is_null() {
             return SiftStatus::Ok;
@@ -496,15 +438,27 @@ pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
             return SiftStatus::Ok;
         }
         let mut prev = SiftScopeL1NodeC::default();
-        crate::try_status!(sift_f2a_scope_node_at(m, rr.l1_first, &mut prev, err));
+        crate::try_status!(crate::status_of(
+            err,
+            sift_f2a_scope_node_at(m, rr.l1_first, &mut prev)
+        ));
         for i in 1..rr.l1_count {
             let mut cur = SiftScopeL1NodeC::default();
-            crate::try_status!(sift_f2a_scope_node_at(m, rr.l1_first + i, &mut cur, err));
+            crate::try_status!(crate::status_of(
+                err,
+                sift_f2a_scope_node_at(m, rr.l1_first + i, &mut cur)
+            ));
             if sift_join_coalescible_pair(&prev, &cur) {
                 let mut p0 = 0u64;
                 let mut p1 = 0u64;
-                crate::try_status!(sift_rs_f2a_scope_node_part_id(m, &prev, &mut p0, err));
-                crate::try_status!(sift_rs_f2a_scope_node_part_id(m, &cur, &mut p1, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_rs_f2a_scope_node_part_id(m, &prev, &mut p0)
+                ));
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_rs_f2a_scope_node_part_id(m, &cur, &mut p1)
+                ));
                 if p0 == p1 {
                     *ok_out = true;
                     return SiftStatus::Ok;
@@ -513,35 +467,7 @@ pub unsafe fn sift_rs_f2a_join_key_has_coalescible(
             prev = cur;
         }
         SiftStatus::Ok
-    }
-}
-pub(crate) struct SiftRsF2aJoinCoalFoldMembersArgs<'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub(crate) ncmembers: &'a2 mut u32,
-    pub(crate) cmembers_cap: &'a3 mut u32,
-    pub(crate) cbloom: &'a4 mut *mut c_char,
-    pub(crate) cbloom_len: &'a5 mut u32,
-    pub(crate) cbloom_members: &'a6 mut u64,
-    pub(crate) err: *mut SiftErrBuf,
-}
-impl<'a2, 'a3, 'a4, 'a5, 'a6> SiftRsF2aJoinCoalFoldMembersArgs<'a2, 'a3, 'a4, 'a5, 'a6> {
-    #[inline(always)]
-    pub(crate) fn new(
-        ncmembers: &'a2 mut u32,
-        cmembers_cap: &'a3 mut u32,
-        cbloom: &'a4 mut *mut c_char,
-        cbloom_len: &'a5 mut u32,
-        cbloom_members: &'a6 mut u64,
-        err: *mut SiftErrBuf,
-    ) -> Self {
-        Self {
-            ncmembers,
-            cmembers_cap,
-            cbloom,
-            cbloom_len,
-            cbloom_members,
-            err,
-        }
-    }
+    })
 }
 
 pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
@@ -551,16 +477,13 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
     first: bool,
     mode: &mut u32,
     cmembers: &mut *mut i64,
-    SiftRsF2aJoinCoalFoldMembersArgs {
-        ncmembers,
-        cmembers_cap,
-        cbloom,
-        cbloom_len,
-        cbloom_members,
-        err,
-    }: SiftRsF2aJoinCoalFoldMembersArgs<'_, '_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    ncmembers: &mut u32,
+    cmembers_cap: &mut u32,
+    cbloom: &mut *mut c_char,
+    cbloom_len: &mut u32,
+    cbloom_members: &mut u64,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (ndr, mr) = (&*nd, &mut *mode);
         let nmode = node_mem_mode(ndr);
         let old_base = if (ndr.flags & SIFT_L1_REL_OFF) != 0 {
@@ -699,5 +622,5 @@ pub(crate) unsafe fn sift_rs_f2a_join_coal_fold_members(
             }
         }
         SiftStatus::Ok
-    }
+    })
 }

@@ -5,21 +5,19 @@ use crate::f2::preagg::derived::abi::{
     SiftPreaggSplitOut,
 };
 use crate::f2::preagg::derived::par::{
-    SiftDerivedParBuildShapeArgs, sift_derived_order_ledger, sift_derived_par_build_bytes,
-    sift_derived_par_build_shape, sift_derived_par_dirty_layout, sift_derived_par_dirty_record_cap,
+    sift_derived_order_ledger, sift_derived_par_build_bytes, sift_derived_par_build_shape,
+    sift_derived_par_dirty_layout, sift_derived_par_dirty_record_cap,
 };
 use crate::f2::preagg::derived::sched_tail::{
-    SiftDerivedSchedulePlanRunArgs, SiftScheduleRunPlanC, sift_derived_schedule_plan_run,
+    SiftScheduleRunPlanC, sift_derived_schedule_plan_run,
 };
 use crate::f2::preagg::derived_ledger_api::sift_derived_append;
 use crate::f2::preagg::derived_plan_api::par_exec::{
-    DerivedParallelC, SiftRsDerivedParBuildDirtyRangesArgs, SiftRsDerivedParBuildPartsArgs,
-    SiftRsDerivedParInitSharedArgs, sift_rs_derived_par_build_dirty_ranges,
-    sift_rs_derived_par_build_parts, sift_rs_derived_par_collect_parts,
-    sift_rs_derived_par_collect_ranges, sift_rs_derived_par_collect_shared,
-    sift_rs_derived_par_init_shared, sift_rs_derived_par_leader_range, sift_rs_derived_par_sh_size,
-    sift_rs_derived_par_worker_exec, sift_rs_derived_par_worker_finish,
-    sift_rs_derived_par_zero_ranges,
+    DerivedParallelC, sift_rs_derived_par_build_dirty_ranges, sift_rs_derived_par_build_parts,
+    sift_rs_derived_par_collect_parts, sift_rs_derived_par_collect_ranges,
+    sift_rs_derived_par_collect_shared, sift_rs_derived_par_init_shared,
+    sift_rs_derived_par_leader_range, sift_rs_derived_par_sh_size, sift_rs_derived_par_worker_exec,
+    sift_rs_derived_par_worker_finish, sift_rs_derived_par_zero_ranges,
 };
 use crate::f2::preagg::derived_plan_api::sched_exec::{
     CClaimWindow, CParticipant, CSchedule, sift_rs_derived_sched_dispatch,
@@ -215,7 +213,7 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(
             let w_buf = palloc_pg(w_sz.max(128), true)?;
             let build = palloc_pg(size_of::<SiftDerivedBuildPrefix>() + 1400, true)?
                 .cast::<SiftDerivedBuildPrefix>();
-            let sh_sz = { sift_rs_derived_par_sh_size() };
+            let sh_sz = sift_rs_derived_par_sh_size();
             let _ = sift_pdl_pg_par_worker_begin(w_buf, toc)?;
             let mut wf = [0u64; 6];
             sift_pdl_worker(w_buf, wf.as_mut_ptr().cast());
@@ -409,16 +407,16 @@ pub(crate) unsafe fn sift_derived_parallel_build(
             let mut shape = SiftDerivedBuildShape::default();
             let ok_shape = sift_pdl_parallel_mode() == 0
                 && (lookup_view.is_null() || !snapshot.is_null())
-                && sift_derived_par_build_shape(SiftDerivedParBuildShapeArgs {
+                && sift_derived_par_build_shape(
                     parts,
                     n,
-                    requested: nworkers,
-                    preagg: !preagg.is_null(),
-                    granular: !preagg.is_null() && (*preagg).granularity == PDL_PREAGG_GRANULE,
-                    lookup: !preagg.is_null() && !(*preagg).lookup.decl.is_null(),
-                    dict_leaves: !preagg.is_null() && !(*preagg).dict_leaves.is_null(),
-                    shape: &mut shape,
-                });
+                    nworkers,
+                    !preagg.is_null(),
+                    !preagg.is_null() && (*preagg).granularity == PDL_PREAGG_GRANULE,
+                    !preagg.is_null() && !(*preagg).lookup.decl.is_null(),
+                    !preagg.is_null() && !(*preagg).dict_leaves.is_null(),
+                    &mut shape,
+                );
             if !ok_shape {
                 return Ok(false);
             }
@@ -427,8 +425,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                 let sn = sift_pdl_pg_active_snapshot_set()?;
                 snapshot = sn.cast();
             }
-            let share =
-                { crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1) };
+            let share = crate::host::sift_mem_budget_bytes(SIFT_BUDGET_MAINT_MEM, nworkers + 1, 1);
             let mut range_bytes = 0u64;
             let shared_bytes = sift_derived_par_build_bytes(
                 &shape,
@@ -466,23 +463,23 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                     );
                     (*sh).refresh_heap = if refresh { heapoid } else { 0 };
                     (*sh).has_files = shape.record_cap == 0;
-                    sift_rs_derived_par_init_shared(SiftRsDerivedParInitSharedArgs {
+                    sift_rs_derived_par_init_shared(
                         sh,
-                        base_oid: rel_oid((*base).rel.cast()),
+                        rel_oid((*base).rel.cast()),
                         n,
-                        nranges: shape.nranges,
-                        ndirty: 0,
-                        npriors: 0,
-                        range_bytes: range_bytes as usize,
-                        budget: share as u64,
-                        record_cap: shape.record_cap,
-                        has_patched: false,
-                        creating: !refresh,
-                        previous: ptr::null(),
+                        shape.nranges,
+                        0,
+                        0,
+                        range_bytes as usize,
+                        share as u64,
+                        shape.record_cap,
+                        false,
+                        !refresh,
+                        ptr::null(),
                         build,
                         lookup_view,
                         view_bytes,
-                    });
+                    );
                     if (*sh).has_files {
                         let _ = sift_pdl_pg_shared_file_set_init(
                             (&raw mut (*sh).files).cast(),
@@ -502,7 +499,7 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                                     sh, ldr_parts, heap, index, base, preagg, build,
                                 );
                             } else {
-                                sift_rs_derived_par_build_parts(SiftRsDerivedParBuildPartsArgs {
+                                sift_rs_derived_par_build_parts(
                                     sh,
                                     parts,
                                     heap,
@@ -510,8 +507,8 @@ pub(crate) unsafe fn sift_derived_parallel_build(
                                     base,
                                     spec,
                                     build,
-                                    records: ptr::null_mut(),
-                                });
+                                    ptr::null_mut(),
+                                );
                             }
                         });
                         sift_pg_base::pg::error::check_status(st, &eb)?;

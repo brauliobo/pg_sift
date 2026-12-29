@@ -21,14 +21,12 @@ use crate::f2::cube::abi::{
 };
 use crate::f2::cube::dayblock::{sift_sday_free, sift_syear_free};
 use crate::f2::cube::dayblock_emit::{
-    SiftRsF2aEmitDayblocksKeyArgs, SiftRsF2aEmitExclKeyArgs, SiftRsF2aEmitYearsKeyArgs,
     sift_rs_f2a_emit_dayblocks_key, sift_rs_f2a_emit_excl_key, sift_rs_f2a_emit_years_key,
 };
 use crate::f2::cube::emit::{
-    SiftRsF2aEmitL1NodeArgs, SiftRsF2aEmitTailSectionsArgs, scope_monthmap_offset,
-    sift_emit_end_section, sift_rs_f2a_emit_begin_section, sift_rs_f2a_emit_l0_section,
-    sift_rs_f2a_emit_l1_node, sift_rs_f2a_emit_l2_root, sift_rs_f2a_emit_tail_sections,
-    sift_rs_f2a_scope_stream_range,
+    scope_monthmap_offset, sift_emit_end_section, sift_rs_f2a_emit_begin_section,
+    sift_rs_f2a_emit_l0_section, sift_rs_f2a_emit_l1_node, sift_rs_f2a_emit_l2_root,
+    sift_rs_f2a_emit_tail_sections, sift_rs_f2a_scope_stream_range,
 };
 use crate::f2::cube::heap::sift_rs_f2a_topk_write;
 use crate::f2::cube::opt_stream::{
@@ -59,10 +57,7 @@ pub use finish::{
     sift_rs_f2a_emit_stream_finish, sift_rs_f2a_emit_stream_shard_finish,
     sift_rs_f2a_emit_stream_stitch_root,
 };
-pub(crate) use init::{
-    SiftRsF2aEmitStreamShardBeginArgs, sift_rs_f2a_emit_stream_begin,
-    sift_rs_f2a_emit_stream_shard_begin,
-};
+pub(crate) use init::{sift_rs_f2a_emit_stream_begin, sift_rs_f2a_emit_stream_shard_begin};
 use sift_abi::format::{SIFT_CC_ALG_LZ4, SIFT_CC_ALG_ZSTD};
 pub use topk::{
     sift_rs_f2a_emit_stream_key_begin, sift_rs_f2a_emit_stream_key_finish,
@@ -244,23 +239,23 @@ unsafe fn init_pool(
     flag: &mut bool,
     mcxt: *mut HostMemCtx,
     limit: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    crate::try_status!(unsafe { sift_rs_f2a_scpool_init(p, mcxt, limit, err) });
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        crate::status_of(err, sift_rs_f2a_scpool_init(p, mcxt, limit))
+    })?;
     if let Some(w) = wr {
         *w = zero_write();
         w.append = sift_f2a_scpool_write_cb_fn();
         w.arg = p.cast();
     }
     *flag = true;
-    SiftStatus::Ok
+    Ok(())
 }
 pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
     out: *mut SiftScopeWriteC,
     p: *mut SiftScopePoolC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let pr = &mut *p;
         let st = if pr.nrefs > 0 {
             let sec = SiftScopeSectionC {
@@ -270,36 +265,37 @@ pub unsafe fn sift_rs_f2a_scpool_stream_and_close(
                 read: sift_f2a_scpool_read_fn(),
                 arg: p.cast(),
             };
-            sift_rs_f2a_scope_stream_range(out, &sec, 0, pr.len, err)
+            crate::status_of(err, sift_rs_f2a_scope_stream_range(out, &sec, 0, pr.len))
         } else if pr.spill.file.is_null() {
             if pr.len > 0 {
-                sift_f2a_scope_write(out, pr.bytes.data.cast(), pr.len, err)
+                crate::status_of(err, sift_f2a_scope_write(out, pr.bytes.data.cast(), pr.len))
             } else {
                 SiftStatus::Ok
             }
         } else {
-            sift_f2a_spill_stream_to_write(out, &mut pr.spill, err)
+            crate::status_of(err, sift_f2a_spill_stream_to_write(out, &mut pr.spill))
         };
         if st.is_ok() {
             sift_scpool_close(p);
         }
         st
-    }
+    })
 }
 unsafe fn stream_and_close_pool(
     out: *mut SiftScopeWriteC,
     p: *mut SiftScopePoolC,
     flag: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    if !*flag {
-        return SiftStatus::Ok;
-    }
-    let st = unsafe { sift_rs_f2a_scpool_stream_and_close(out, p, err) };
-    if st.is_ok() {
-        *flag = false;
-    }
-    st
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        if !*flag {
+            return SiftStatus::Ok;
+        }
+        let st = unsafe { crate::status_of(err, sift_rs_f2a_scpool_stream_and_close(out, p)) };
+        if st.is_ok() {
+            *flag = false;
+        }
+        st
+    })
 }
 pub unsafe fn sift_emit_stream_mem_used(st: &SiftEmitStreamState) -> u64 {
     unsafe { sift_f2a_mcxt_mem_allocated(st.mcxt, true) as u64 }
@@ -389,7 +385,7 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_stream_reset_cb(arg: *mut c_void) {
         b.close_all_pools(true);
         if !b.opt.is_null() {
             let mut eb = SiftErrBuf::default();
-            let _ = sift_rs_f2a_opt_writers_close(&mut *b.opt, true, &mut eb);
+            let _ = crate::status_of(&mut eb, sift_rs_f2a_opt_writers_close(&mut *b.opt, true));
         }
     }
 }
@@ -411,7 +407,7 @@ unsafe fn stream_close(st: *mut SiftEmitStreamState, unwind: bool) {
         b.close_all_pools(unwind);
         if !b.opt.is_null() {
             let mut eb = SiftErrBuf::default();
-            let _ = sift_rs_f2a_opt_writers_close(&mut *b.opt, unwind, &mut eb);
+            let _ = crate::status_of(&mut eb, sift_rs_f2a_opt_writers_close(&mut *b.opt, unwind));
         }
         sift_f2a_mcxt_delete(b.mcxt);
     }

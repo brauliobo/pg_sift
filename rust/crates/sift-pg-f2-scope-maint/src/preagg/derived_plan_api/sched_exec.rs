@@ -68,9 +68,7 @@ unsafe fn sift_source_close(cur: *mut CSourceCursor) {
 }
 use crate::c::sift_host_free;
 use crate::f2::preagg::api::abi::{CDerivedBase, CPart, CPreaggIndexSpec};
-use crate::f2::preagg::api::build_idx::{
-    SiftPreaggBuildRangeArgs, sift_preagg_build_range, sift_preagg_index_part,
-};
+use crate::f2::preagg::api::build_idx::{sift_preagg_build_range, sift_preagg_index_part};
 use crate::f2::preagg::derived::abi::{
     SiftDerivedBuildPrefix, SiftDerivedRecord, SiftDerivedSourcePart,
 };
@@ -287,17 +285,17 @@ pub unsafe fn sift_rs_derived_sched_execute_claims(p: *mut CParticipant) {
                     b,
                 );
             } else {
-                sift_preagg_build_range(SiftPreaggBuildRangeArgs {
-                    heap: (*p).heap,
-                    index: (*p).index,
-                    base: (*p).base.cast(),
-                    source: src,
-                    spec: (*p).spec.cast(),
-                    first: claim.first,
-                    end: claim.end,
-                    build: b,
-                    sink: ptr::null(),
-                });
+                sift_preagg_build_range(
+                    (*p).heap,
+                    (*p).index,
+                    (*p).base.cast(),
+                    src,
+                    (*p).spec.cast(),
+                    claim.first,
+                    claim.end,
+                    b,
+                    ptr::null(),
+                );
             }
             claim.rows = (*b).base_rows_rescanned;
             claim.reads = (*b).granules_read;

@@ -5,8 +5,8 @@ use crate::shared::{SiftCI128A8, SiftMeasMaskC, SiftScopeLeafAggC};
 use core::mem::size_of;
 use core::ptr;
 use sift_f2_scope_store::sibling_preagg_exec::{
-    DecodedLeafAgg, PreaggGranWireCfg, SCOPE_DIMS_CAP, SCOPE_MEAS_CAP, SiblingScopeEligibleArgs,
-    decode_preagg_gran_cells, decode_preagg_group_measures, sibling_scope_eligible,
+    DecodedLeafAgg, PreaggGranWireCfg, SCOPE_DIMS_CAP, SCOPE_MEAS_CAP, decode_preagg_gran_cells,
+    decode_preagg_group_measures, sibling_scope_eligible,
 };
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
@@ -76,31 +76,17 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_measures_to_leaves(
     }
     Ok(())
 }
-pub(crate) struct SiftRsF2bPreaggDecodeGranArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) raw_cells: *const u8,
-    pub(crate) ncells: u32,
-    pub(crate) w: &'a0 PreaggGranWireFfi,
-    pub(crate) dim_codes: *const *const i64,
-    pub(crate) dim_lens: *const u32,
-    pub(crate) key_to_slot: *const i16,
-    pub(crate) key_n: u32,
-    pub(crate) ok_out: &'a1 mut bool,
-    pub(crate) cells_out: &'a2 mut *mut SiftScopePreaggCellC,
-    pub(crate) ncells_out: &'a3 mut u32,
-}
 pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
-    SiftRsF2bPreaggDecodeGranArgs {
-        raw_cells,
-        ncells,
-        w,
-        dim_codes,
-        dim_lens,
-        key_to_slot,
-        key_n,
-        ok_out,
-        cells_out,
-        ncells_out,
-    }: SiftRsF2bPreaggDecodeGranArgs<'_, '_, '_, '_>,
+    raw_cells: *const u8,
+    ncells: u32,
+    w: &PreaggGranWireFfi,
+    dim_codes: *const *const i64,
+    dim_lens: *const u32,
+    key_to_slot: *const i16,
+    key_n: u32,
+    ok_out: &mut bool,
+    cells_out: &mut *mut SiftScopePreaggCellC,
+    ncells_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let total_bytes = (ncells as usize).saturating_mul(w.cell_size as usize);
     let raw = unsafe { opt_slice(raw_cells, total_bytes) };
@@ -163,51 +149,27 @@ pub(crate) unsafe fn sift_rs_f2b_preagg_decode_gran(
     *ncells_out = decoded.len() as u32;
     Ok(())
 }
-pub(crate) struct SiftRsF2bSiblingScopeEligibleArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub(crate) excl_leaf: i32,
-    pub(crate) has_mem: bool,
-    pub(crate) ndsets: u8,
-    pub(crate) nlist_meas: u16,
-    pub(crate) path_meas: SiftMeasMaskC,
-    pub(crate) bin_meas: SiftMeasMaskC,
-    pub(crate) scope_nmeas: u16,
-    pub(crate) dim_kinds: *const u8,
-    pub(crate) ndims: u16,
-    pub(crate) ncols: i32,
-    pub(crate) col_parents: &'a0 [i32],
-    pub(crate) map_val_leaves: *const u16,
-    pub(crate) map_key_leaves: *const u16,
-    pub(crate) map_slots: *const u16,
-    pub(crate) nmaps: u16,
-    pub(crate) has_maps_out: &'a1 mut bool,
-    pub(crate) map_group_out: &'a2 mut i32,
-    pub(crate) map_key_out: &'a3 mut i32,
-    pub(crate) map_val_out: &'a4 mut i32,
-    pub(crate) map_mask_out: &'a5 mut SiftMeasMaskC,
-}
 pub(crate) unsafe fn sift_rs_f2b_sibling_scope_eligible(
-    SiftRsF2bSiblingScopeEligibleArgs {
-        excl_leaf,
-        has_mem,
-        ndsets,
-        nlist_meas,
-        path_meas,
-        bin_meas,
-        scope_nmeas,
-        dim_kinds,
-        ndims,
-        ncols,
-        col_parents,
-        map_val_leaves,
-        map_key_leaves,
-        map_slots,
-        nmaps,
-        has_maps_out,
-        map_group_out,
-        map_key_out,
-        map_val_out,
-        map_mask_out,
-    }: SiftRsF2bSiblingScopeEligibleArgs<'_, '_, '_, '_, '_, '_>,
+    excl_leaf: i32,
+    has_mem: bool,
+    ndsets: u8,
+    nlist_meas: u16,
+    path_meas: SiftMeasMaskC,
+    bin_meas: SiftMeasMaskC,
+    scope_nmeas: u16,
+    dim_kinds: *const u8,
+    ndims: u16,
+    ncols: i32,
+    col_parents: &[i32],
+    map_val_leaves: *const u16,
+    map_key_leaves: *const u16,
+    map_slots: *const u16,
+    nmaps: u16,
+    has_maps_out: &mut bool,
+    map_group_out: &mut i32,
+    map_key_out: &mut i32,
+    map_val_out: &mut i32,
+    map_mask_out: &mut SiftMeasMaskC,
 ) -> bool {
     let (dk, cp, mvl, mkl, ms) = unsafe {
         (
@@ -218,21 +180,21 @@ pub(crate) unsafe fn sift_rs_f2b_sibling_scope_eligible(
             opt_slice(map_slots, usize::from(nmaps)),
         )
     };
-    let Some((has_maps, mg, mk, mv, mask)) = sibling_scope_eligible(SiblingScopeEligibleArgs {
+    let Some((has_maps, mg, mk, mv, mask)) = sibling_scope_eligible(
         excl_leaf,
         has_mem,
         ndsets,
         nlist_meas,
-        path_meas: path_meas.to_wire(),
-        bin_meas: bin_meas.to_wire(),
+        path_meas.to_wire(),
+        bin_meas.to_wire(),
         scope_nmeas,
-        dim_kinds: dk,
+        dk,
         ncols,
-        col_parents: cp,
-        map_val_leaves: mvl,
-        map_key_leaves: mkl,
-        map_slots: ms,
-    }) else {
+        cp,
+        mvl,
+        mkl,
+        ms,
+    ) else {
         return false;
     };
     *has_maps_out = has_maps;

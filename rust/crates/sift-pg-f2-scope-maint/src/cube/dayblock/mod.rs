@@ -12,12 +12,12 @@ use crate::f2::cube::cube::{
 };
 use crate::f2::cube::cubewire::{scube_read_slice, scube_write_ex_vec};
 use crate::f2::cube::dayblock_sparse::{
-    SparseKeyWalkInnerArgs, lz4_wrap_read_ex_inner, lz4_wrap_write_alg_vec, sparse_analyze_inner,
-    sparse_key_walk_inner, sparse_merge_day_inner, sparse_read_day_inner, sparse_read_header_inner,
-    sparse_write_day_vec, sparse_write_header_vec,
+    lz4_wrap_read_ex_inner, lz4_wrap_write_alg_vec, sparse_analyze_inner, sparse_key_walk_inner,
+    sparse_merge_day_inner, sparse_read_day_inner, sparse_read_header_inner, sparse_write_day_vec,
+    sparse_write_header_vec,
 };
 use crate::f2::cube::extrema::{
-    TimeMergeArgs, leaf_add_val, leaf_merge, mm_eq, mm_test, time_add_one, time_merge,
+    leaf_add_val, leaf_merge, mm_eq, mm_test, time_add_one, time_merge,
 };
 use crate::f2::cube::wire::{
     SIFT_EXT_TOP2_MIN_ROWS, WireCurC, lz4_decompress_exact, lz4_try_compress, put_var, require_lz4,
@@ -262,11 +262,6 @@ unsafe fn sday_add_leaf_row(
         de.row_count += 1;
     }
 }
-#[derive(Debug)]
-pub struct SiftRsF2aSdayAddRowsArgs {
-    pub bin_cut: *const [f64; 2],
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_f2a_sday_add_rows(
     t: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
@@ -274,9 +269,9 @@ pub unsafe fn sift_rs_f2a_sday_add_rows(
     sel: *const u32,
     nsel: u32,
     _map: *const SiftScopeDictMapC,
-    SiftRsF2aSdayAddRowsArgs { bin_cut, err }: SiftRsF2aSdayAddRowsArgs,
-) -> SiftStatus {
-    unsafe {
+    bin_cut: *const [f64; 2],
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let rr = r;
         crate::f2::cube::for_each_timed_row(r, sel, nsel, |row, ts| {
             if !sift_day_time_ok(ts) {
@@ -287,11 +282,11 @@ pub unsafe fn sift_rs_f2a_sday_add_rows(
             sday_add_leaf_row(&*t, &mut *de, rr, row, bin_cut);
             SiftStatus::Ok
         })
-    }
+    })
 }
-struct SdayMergeLeavesArgs<'a0, 'a1> {
-    t: &'a0 SiftScopeDayTableC,
-    de: &'a1 mut SiftScopeDayEntryC,
+unsafe fn sday_merge_leaves(
+    t: &SiftScopeDayTableC,
+    de: &mut SiftScopeDayEntryC,
     src_rows: u64,
     src_has_time: bool,
     src_tmin: i64,
@@ -299,23 +294,8 @@ struct SdayMergeLeavesArgs<'a0, 'a1> {
     src_tnn: u64,
     src_tmin_c: u64,
     src_tmax_c: u64,
-    src_leaf: *const SiftScopeLeafAggC,
+    mut src_leaf: *const SiftScopeLeafAggC,
     src_nmeas: u32,
-}
-unsafe fn sday_merge_leaves(
-    SdayMergeLeavesArgs {
-        t,
-        de,
-        src_rows,
-        src_has_time,
-        src_tmin,
-        src_tmax,
-        src_tnn,
-        src_tmin_c,
-        src_tmax_c,
-        mut src_leaf,
-        src_nmeas,
-    }: SdayMergeLeavesArgs<'_, '_>,
 ) {
     unsafe {
         let nm = usize::from(t.shape.nmeas);
@@ -346,7 +326,12 @@ unsafe fn sday_merge_leaves(
                 &mut tnn,
                 &mut tlo,
                 &mut thi,
-                TimeMergeArgs::new(true, src_tmin, src_tmax, src_tnn, src_tmin_c, src_tmax_c),
+                true,
+                src_tmin,
+                src_tmax,
+                src_tnn,
+                src_tmin_c,
+                src_tmax_c,
             );
             de.time_nn = if tnn <= u64::from(u32::MAX) {
                 tnn as u32
@@ -372,33 +357,34 @@ pub(crate) unsafe fn sday_merge_cube_inner(
     shape: SiftScopeShapeC,
     day_id: i32,
     src: &SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let pick_sh = if src.shape.nmeas > shape.nmeas {
-        src.shape
-    } else {
-        shape
-    };
-    let de = match unsafe { sday_slot(t, day_id, pick_sh, err) } {
-        Ok(p) => p,
-        Err(st) => return st,
-    };
-    unsafe {
-        sday_merge_leaves(SdayMergeLeavesArgs {
-            t: &*t,
-            de: &mut *de,
-            src_rows: src.row_count,
-            src_has_time: src.has_time,
-            src_tmin: src.time_min,
-            src_tmax: src.time_max,
-            src_tnn: src.time_nn,
-            src_tmin_c: src.time_min_cnt,
-            src_tmax_c: src.time_max_cnt,
-            src_leaf: src.leaf,
-            src_nmeas: u32::from(src.shape.nmeas),
-        });
-    }
-    SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let pick_sh = if src.shape.nmeas > shape.nmeas {
+            src.shape
+        } else {
+            shape
+        };
+        let de = match unsafe { sday_slot(t, day_id, pick_sh, err) } {
+            Ok(p) => p,
+            Err(st) => return st,
+        };
+        unsafe {
+            sday_merge_leaves(
+                &*t,
+                &mut *de,
+                src.row_count,
+                src.has_time,
+                src.time_min,
+                src.time_max,
+                src.time_nn,
+                src.time_min_cnt,
+                src.time_max_cnt,
+                src.leaf,
+                u32::from(src.shape.nmeas),
+            );
+        }
+        SiftStatus::Ok
+    })
 }
 pub unsafe fn sift_rs_f2a_sday_merge_cube(
     t: *mut SiftScopeDayTableC,
@@ -406,18 +392,16 @@ pub unsafe fn sift_rs_f2a_sday_merge_cube(
     day_id: i32,
     src: &SiftScopeCubeAccC,
     _map: *const SiftScopeDictMapC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sday_merge_cube_inner(t, shape, day_id, src, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sday_merge_cube_inner(t, shape, day_id, src) }
 }
 pub unsafe fn sift_rs_f2a_sday_merge(
     dst: *mut SiftScopeDayTableC,
     shape: SiftScopeShapeC,
     src: *const SiftScopeDayTableC,
     _map: *const SiftScopeDictMapC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let sr = &*src;
         let snm = usize::from(sr.shape.nmeas);
         for se in sift_pg_base::guard::opt_slice(sr.e, sr.n.max(0) as usize) {
@@ -432,22 +416,22 @@ pub unsafe fn sift_rs_f2a_sday_merge(
             } else {
                 ptr::null()
             };
-            sday_merge_leaves(SdayMergeLeavesArgs {
-                t: &*dst,
-                de: &mut *de,
-                src_rows: se.row_count,
-                src_has_time: se.has_time,
-                src_tmin: se.time_min,
-                src_tmax: se.time_max,
-                src_tnn: u64::from(se.time_nn),
-                src_tmin_c: u64::from(se.time_min_cnt),
-                src_tmax_c: u64::from(se.time_max_cnt),
-                src_leaf: sl,
-                src_nmeas: u32::from(sr.shape.nmeas),
-            });
+            sday_merge_leaves(
+                &*dst,
+                &mut *de,
+                se.row_count,
+                se.has_time,
+                se.time_min,
+                se.time_max,
+                u64::from(se.time_nn),
+                u64::from(se.time_min_cnt),
+                u64::from(se.time_max_cnt),
+                sl,
+                u32::from(sr.shape.nmeas),
+            );
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub fn sift_sday_bytes(t: &SiftScopeDayTableC) -> usize {
     let tr = &*t;
@@ -457,8 +441,7 @@ pub(crate) mod pack;
 pub(crate) mod unpack;
 pub use pack::*;
 pub(crate) use pack::{
-    DayblockPackMonthVecArgs, dayblock_pack_month_vec, dayblock_put_inner, dayblock_raw_inner,
-    sday_write_cube_vec,
+    dayblock_pack_month_vec, dayblock_put_inner, dayblock_raw_inner, sday_write_cube_vec,
 };
 pub(crate) use unpack::l1_excl_fold_inner;
 pub use unpack::*;

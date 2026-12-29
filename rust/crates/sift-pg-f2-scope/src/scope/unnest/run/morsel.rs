@@ -1,8 +1,6 @@
 use crate::f2::scope::unnest::run::abi::*;
 use crate::f2::scope::unnest::run::cols::{count_grans, sift_f2_unnest_close};
-use crate::f2::scope::unnest::run::{
-    UnnestOpenRunInnerArgs, unnest_batch_inner, unnest_open_run_inner,
-};
+use crate::f2::scope::unnest::run::{unnest_batch_inner, unnest_open_run_inner};
 use crate::host::sift_rs_map_preagg_try_granule as sift_rs_mc_try_granule;
 use crate::host::{
     sift_f2_pull_stats, sift_f2_staged_index, sift_r3_rs_pull_begin_units, sift_r3_rs_pull_end,
@@ -38,7 +36,7 @@ unsafe extern "C" fn um_try_granule(
         if !p.map_tried {
             let old = u_pg_mcxt_ctx(p.cx, 2);
             p.map_tried = true;
-            let st = u_pg_map_begin(&mut p.u, &mut p.map, err);
+            let st = crate::status_of(err, u_pg_map_begin(&mut p.u, &mut p.map));
             u_pg_mcxt_ctx(old, 2);
             if st != SiftStatus::Ok {
                 return false;
@@ -92,20 +90,22 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_begin(
         p.heap = heap;
         p.index = index;
         p.err = ptr::null_mut();
-        let st = unnest_open_run_inner(UnnestOpenRunInnerArgs {
-            u: &mut p.u,
-            spec_p: spec,
-            g: ptr::null_mut(),
-            rows: ptr::null_mut(),
-            heap,
-            index,
-            keys,
-            nkeys,
-            snap,
-            stats,
-            star: star.cast(),
+        let st = crate::status_of(
             err,
-        });
+            unnest_open_run_inner(
+                &mut p.u,
+                spec,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                heap,
+                index,
+                keys,
+                nkeys,
+                snap,
+                stats,
+                star.cast(),
+            ),
+        );
         u_pg_mcxt_ctx(old, 2);
         if st != SiftStatus::Ok {
             MemoryContextDelete(cx);
@@ -144,17 +144,19 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_plan(
             }
             return SiftStatus::Ok;
         }
-        u_pg_par_plan_scan(UPgParPlanScanArgs {
-            heap: p.heap,
-            index: p.index,
-            snap: p.u.snap,
-            r: router.cast(),
-            bytes,
-            emit,
-            arg,
-            out,
-            err: &mut *err,
-        })
+        crate::status_of(
+            &mut *err,
+            u_pg_par_plan_scan(
+                p.heap,
+                p.index,
+                p.u.snap,
+                router.cast(),
+                bytes,
+                emit,
+                arg,
+                out,
+            ),
+        )
     }
 }
 pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
@@ -176,11 +178,9 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_start(
         }
         let lk = if is_stream {
             let mut out = ptr::null();
-            crate::try_status!(u_pg_pdel_lookup(
-                lookup.unwrap_unchecked(),
-                arg,
-                &mut out,
-                &mut *err
+            crate::try_status!(crate::status_of(
+                &mut *err,
+                u_pg_pdel_lookup(lookup.unwrap_unchecked(), arg, &mut out)
             ));
             out
         } else {
@@ -216,7 +216,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_run(
                 if st != SiftStatus::Ok || b.is_null() {
                     break;
                 }
-                st = unnest_batch_inner(&mut p.u, &*b, err);
+                st = crate::status_of(err, unnest_batch_inner(&mut p.u, &*b));
                 if st != SiftStatus::Ok {
                     break;
                 }
@@ -239,7 +239,7 @@ pub unsafe extern "C" fn sift_rs_unnest_morsel_end(
             let _ = sift_r3_rs_pull_end(p.u.pull, err);
         }
         if !p.map.is_null() {
-            let _ = u_pg_map_end(p.map, err);
+            let _ = crate::status_of(err, u_pg_map_end(p.map));
         }
         let cx = p.cx;
         sift_f2_unnest_close((&raw mut p.u).cast());

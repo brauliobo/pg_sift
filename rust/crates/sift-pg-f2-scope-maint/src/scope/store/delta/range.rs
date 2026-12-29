@@ -1,15 +1,13 @@
 use crate::scope::store::caches::CSiftScopeSpan;
 use crate::scope::store::delta::rt::{
-    SiftF2bHookDeltaEmDayPresenceArgs, SiftF2bHookDeltaRangeMetaInfoArgs,
-    SiftF2bHookDeltaReadPeriodCubeArgs, sift_f2b_hook_delta_dset_cand_ids,
-    sift_f2b_hook_delta_em_day_presence, sift_f2b_hook_delta_find_root_ord,
-    sift_f2b_hook_delta_range_meta_info, sift_f2b_hook_delta_read_period_cube,
+    sift_f2b_hook_delta_dset_cand_ids, sift_f2b_hook_delta_em_day_presence,
+    sift_f2b_hook_delta_find_root_ord, sift_f2b_hook_delta_range_meta_info,
+    sift_f2b_hook_delta_read_period_cube,
 };
 use crate::scope::store::delta::serve::{
-    CSiftScopeQueryNeeds, CubeBuf, RangeBoundsArgs, RangeCubeDimsArgs, fold_into, key_cube_impl,
-    query_need_mask, range_bounds, range_cube_dims, sift_f2b_hook_delta_added_cube_span,
-    sift_f2b_hook_delta_take_out, sift_f2b_hook_scube_flatten_leaves, sift_f2b_hook_scube_merge,
-    slice_cube_impl,
+    CSiftScopeQueryNeeds, CubeBuf, fold_into, key_cube_impl, query_need_mask, range_bounds,
+    range_cube_dims, sift_f2b_hook_delta_added_cube_span, sift_f2b_hook_delta_take_out,
+    sift_f2b_hook_scube_flatten_leaves, sift_f2b_hook_scube_merge, slice_cube_impl,
 };
 use crate::scope::store::hot_cache::CSiftScopeNeedMask;
 use crate::scope::store::over::core::{CSiftMeasMask, sift_f2b_hook_scube_free};
@@ -26,7 +24,7 @@ use sift_abi::{HostScope, SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_plan::{
     RangeDayBounds, RangePeriodStep, decompose_range_periods, distinct_candidate_months,
 };
-struct RangeFillDsetsArgs {
+fn range_fill_dsets(
     sc: *mut HostScope,
     root_buf: *const c_void,
     found_root: bool,
@@ -36,19 +34,6 @@ struct RangeFillDsetsArgs {
     w_dlo: i32,
     w_dhi: i32,
     out: *mut c_void,
-}
-fn range_fill_dsets(
-    RangeFillDsetsArgs {
-        sc,
-        root_buf,
-        found_root,
-        key_ord,
-        has_excl,
-        unfiltered_excl,
-        w_dlo,
-        w_dhi,
-        out,
-    }: RangeFillDsetsArgs,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if !found_root {
@@ -66,20 +51,22 @@ fn range_fill_dsets(
         for &mo in &months {
             let mut c = CubeBuf::default();
             let mut has_c = false;
-            let st = sift_f2b_hook_delta_read_period_cube(SiftF2bHookDeltaReadPeriodCubeArgs {
-                sc_ptr: sc.cast(),
-                kind: 1,
-                rb: root_buf.cast(),
-                ord: key_ord,
-                a: mo,
-                b: 0,
-                need: dneed,
-                ue: unfiltered_excl,
-                hex: has_excl,
-                out_ptr: (c.as_mut_ptr()).cast(),
-                have: &mut has_c,
-                err: &mut eb,
-            });
+            let st = crate::status_of(
+                &mut eb,
+                sift_f2b_hook_delta_read_period_cube(
+                    sc.cast(),
+                    1,
+                    root_buf.cast(),
+                    key_ord,
+                    mo,
+                    0,
+                    dneed,
+                    unfiltered_excl,
+                    has_excl,
+                    (c.as_mut_ptr()).cast(),
+                    &mut has_c,
+                ),
+            );
             if st != SiftStatus::Ok {
                 if have_cand {
                     sift_f2b_hook_scube_free(cand.as_mut_ptr());
@@ -93,8 +80,10 @@ fn range_fill_dsets(
                 cand = c;
                 have_cand = true;
             } else {
-                let stm =
-                    sift_f2b_hook_scube_merge(cand.as_mut_ptr().cast(), c.as_ptr().cast(), &mut eb);
+                let stm = crate::status_of(
+                    &mut eb,
+                    sift_f2b_hook_scube_merge(cand.as_mut_ptr().cast(), c.as_ptr().cast()),
+                );
                 sift_f2b_hook_scube_free(c.as_mut_ptr());
                 if stm != SiftStatus::Ok {
                     sift_f2b_hook_scube_free(cand.as_mut_ptr());
@@ -136,19 +125,21 @@ fn range_fill_dsets(
             let ent_id = *ids.add(ei);
             let (mut any_row, mut unknown) = (false, false);
             let (mut present, mut skip) = (CSiftMeasMask::ZERO, CSiftMeasMask::ZERO);
-            let stp = sift_f2b_hook_delta_em_day_presence(SiftF2bHookDeltaEmDayPresenceArgs {
-                sc_ptr: sc.cast(),
-                eid: ent_id,
-                d0: w_dlo,
-                d1: w_dhi,
-                ue: unfiltered_excl,
-                mm: meas_mask,
-                ar: &mut any_row,
-                pr: &mut present,
-                sk: &mut skip,
-                un: &mut unknown,
-                err: &mut eb,
-            });
+            let stp = crate::status_of(
+                &mut eb,
+                sift_f2b_hook_delta_em_day_presence(
+                    sc.cast(),
+                    ent_id,
+                    w_dlo,
+                    w_dhi,
+                    unfiltered_excl,
+                    meas_mask,
+                    &mut any_row,
+                    &mut present,
+                    &mut skip,
+                    &mut unknown,
+                ),
+            );
             if stp != SiftStatus::Ok {
                 sift_f2b_hook_scube_free(cand.as_mut_ptr());
                 status_to_err(stp, &eb)?;
@@ -158,13 +149,15 @@ fn range_fill_dsets(
                 return Ok(false);
             }
             if any_row {
-                let sta0 = sift_f2b_hook_scube_dset_append(out, 0, ent_id, &mut eb);
+                let sta0 =
+                    crate::status_of(&mut eb, sift_f2b_hook_scube_dset_append(out, 0, ent_id));
                 if sta0 != SiftStatus::Ok {
                     sift_f2b_hook_scube_free(cand.as_mut_ptr());
                     status_to_err(sta0, &eb)?;
                 }
                 if d1m >= 0 && present.test(d1m as u32) {
-                    let sta1 = sift_f2b_hook_scube_dset_append(out, 1, ent_id, &mut eb);
+                    let sta1 =
+                        crate::status_of(&mut eb, sift_f2b_hook_scube_dset_append(out, 1, ent_id));
                     if sta1 != SiftStatus::Ok {
                         sift_f2b_hook_scube_free(cand.as_mut_ptr());
                         status_to_err(sta1, &eb)?;
@@ -194,31 +187,17 @@ pub(crate) fn fold_checked(
     }
     Ok(())
 }
-pub(crate) struct RangeCubeImplArgs<'a0, 'a1> {
-    pub(crate) sc: *mut HostScope,
-    pub(crate) key: i64,
-    pub(crate) q: &'a0 CSiftScopeQueryNeeds,
-    pub(crate) ranged: bool,
-    pub(crate) has_lo: bool,
-    pub(crate) hi_max: bool,
-    pub(crate) lo: i64,
-    pub(crate) hi: i64,
-    pub(crate) out: *mut c_void,
-    pub(crate) served: &'a1 mut bool,
-}
 pub(crate) fn range_cube_impl(
-    RangeCubeImplArgs {
-        sc,
-        key,
-        q,
-        ranged,
-        has_lo,
-        hi_max,
-        lo,
-        hi,
-        out,
-        served,
-    }: RangeCubeImplArgs<'_, '_>,
+    sc: *mut HostScope,
+    key: i64,
+    q: &CSiftScopeQueryNeeds,
+    ranged: bool,
+    has_lo: bool,
+    hi_max: bool,
+    lo: i64,
+    hi: i64,
+    out: *mut c_void,
+    served: &mut bool,
 ) -> Result<bool, sift_host::SiftError> {
     unsafe {
         let mut unfiltered_excl = false;
@@ -231,19 +210,19 @@ pub(crate) fn range_cube_impl(
         let mut has_l2_year = false;
         let mut has_excl = false;
         let mut has_added_cb = false;
-        sift_f2b_hook_delta_range_meta_info(SiftF2bHookDeltaRangeMetaInfoArgs {
-            sc_ptr: sc.cast(),
-            ue: &mut unfiltered_excl,
-            tl: &mut time_leaf,
-            hdb: &mut has_dayblocks,
-            wdd: &mut want_dist_days_elig,
-            nch: &mut nchanged,
-            nse: &mut need_summary_excl,
-            ad: &mut any_dirty,
-            hly: &mut has_l2_year,
-            hex: &mut has_excl,
-            ha: &mut has_added_cb,
-        });
+        sift_f2b_hook_delta_range_meta_info(
+            sc.cast(),
+            &mut unfiltered_excl,
+            &mut time_leaf,
+            &mut has_dayblocks,
+            &mut want_dist_days_elig,
+            &mut nchanged,
+            &mut need_summary_excl,
+            &mut any_dirty,
+            &mut has_l2_year,
+            &mut has_excl,
+            &mut has_added_cb,
+        );
         let mut qq = *q;
         qq.unfiltered_excl = unfiltered_excl;
         if !ranged {
@@ -257,17 +236,7 @@ pub(crate) fn range_cube_impl(
                 *served = false;
                 return Ok(false);
             }
-            return range_cube_dims(RangeCubeDimsArgs {
-                sc,
-                key,
-                qq,
-                has_lo,
-                hi_max,
-                lo,
-                hi,
-                out,
-                served,
-            });
+            return range_cube_dims(sc, key, qq, has_lo, hi_max, lo, hi, out, served);
         }
         let want_dist_days = q.distinct && want_dist_days_elig;
         if (q.distinct && !want_dist_days)
@@ -298,27 +267,21 @@ pub(crate) fn range_cube_impl(
         let mut root_buf = [0u64; 16];
         let (found_root, key_ord) =
             sift_pg_base::guard::host_out((false, 0u32), |(found_root, key_ord), eb| {
-                sift_f2b_hook_delta_find_root_ord(
-                    sc.cast(),
-                    key,
-                    found_root,
-                    key_ord,
-                    root_buf.as_mut_ptr().cast(),
+                crate::status_of(
                     eb,
+                    sift_f2b_hook_delta_find_root_ord(
+                        sc.cast(),
+                        key,
+                        found_root,
+                        key_ord,
+                        root_buf.as_mut_ptr().cast(),
+                    ),
                 )
             })?;
         let (mut c_lo, mut c_hi) = (lo, hi);
-        if !range_bounds(RangeBoundsArgs {
-            sc,
-            key,
-            qq,
-            has_lo,
-            hi_max,
-            months: false,
-            lo: &mut c_lo,
-            hi: &mut c_hi,
-            served,
-        })? {
+        if !range_bounds(
+            sc, key, qq, has_lo, hi_max, false, &mut c_lo, &mut c_hi, served,
+        )? {
             return Ok(false);
         }
         let bounds = RangeDayBounds::from_timestamps(c_lo, c_hi);
@@ -375,20 +338,22 @@ pub(crate) fn range_cube_impl(
                     let mut c = CubeBuf::default();
                     let mut has_c = false;
                     let res = crate::scope::store::call_eb(|eb| {
-                        sift_f2b_hook_delta_read_period_cube(SiftF2bHookDeltaReadPeriodCubeArgs {
-                            sc_ptr: sc.cast(),
-                            kind,
-                            rb: root_buf.as_ptr().cast(),
-                            ord: key_ord,
-                            a,
-                            b,
-                            need,
-                            ue: qq.unfiltered_excl,
-                            hex: has_excl,
-                            out_ptr: (c.as_mut_ptr()).cast(),
-                            have: &mut has_c,
-                            err: eb,
-                        })
+                        crate::status_of(
+                            eb,
+                            sift_f2b_hook_delta_read_period_cube(
+                                sc.cast(),
+                                kind,
+                                root_buf.as_ptr().cast(),
+                                key_ord,
+                                a,
+                                b,
+                                need,
+                                qq.unfiltered_excl,
+                                has_excl,
+                                (c.as_mut_ptr()).cast(),
+                                &mut has_c,
+                            ),
+                        )
                     });
                     fold_checked(out, &mut have, res, has_c, &mut c)?;
                 }
@@ -417,12 +382,7 @@ pub(crate) fn range_cube_impl(
                 if wg == SIFT_GONE_ROWS {
                     sift_f2b_hook_scube_flatten_leaves(gone.as_mut_ptr());
                     let mut ok = false;
-                    let r_sub = sift_pg_base::host_result!(sift_f2b_hook_delta_take_out(
-                        out,
-                        gone.as_ptr(),
-                        &qq,
-                        &mut ok
-                    ));
+                    let r_sub = sift_f2b_hook_delta_take_out(out, gone.as_ptr(), &qq, &mut ok);
                     sift_f2b_hook_scube_free(gone.as_mut_ptr());
                     r_sub?;
                     if !ok {
@@ -443,13 +403,15 @@ pub(crate) fn range_cube_impl(
                 };
                 let mut has_a = false;
                 let res_a = crate::scope::store::call_eb(|eb| {
-                    sift_f2b_hook_delta_added_cube_span(
-                        sc.cast(),
-                        key,
-                        wspan,
-                        added.as_mut_ptr(),
-                        &mut has_a,
+                    crate::status_of(
                         eb,
+                        sift_f2b_hook_delta_added_cube_span(
+                            sc.cast(),
+                            key,
+                            wspan,
+                            added.as_mut_ptr(),
+                            &mut has_a,
+                        ),
                     )
                 });
                 fold_checked(out, &mut have, res_a, has_a, &mut added)?;
@@ -470,17 +432,17 @@ pub(crate) fn range_cube_impl(
         if have {
             if sift_f2b_hook_scube_row_count(out.cast()) > 0 {
                 if want_dist_days
-                    && !range_fill_dsets(RangeFillDsetsArgs {
+                    && !range_fill_dsets(
                         sc,
-                        root_buf: root_buf.as_ptr().cast(),
+                        root_buf.as_ptr().cast(),
                         found_root,
                         key_ord,
                         has_excl,
-                        unfiltered_excl: qq.unfiltered_excl,
+                        qq.unfiltered_excl,
                         w_dlo,
                         w_dhi,
                         out,
-                    })?
+                    )?
                 {
                     sift_f2b_hook_scube_free(out);
                     *served = false;
@@ -495,48 +457,21 @@ pub(crate) fn range_cube_impl(
         Ok(false)
     }
 }
-#[derive(Debug)]
-pub struct SiftRsF2bScopeRangeCubeArgs<'a0, 'a1, 'a2> {
-    pub sc: *mut HostScope,
-    pub key: i64,
-    pub qv: &'a0 CSiftScopeQueryNeeds,
-    pub ranged: bool,
-    pub has_lo: bool,
-    pub hi_max: bool,
-    pub lo: i64,
-    pub hi: i64,
-    pub out: *mut c_void,
-    pub served: &'a1 mut bool,
-    pub has_out: &'a2 mut bool,
-}
 pub fn sift_rs_f2b_scope_range_cube(
-    SiftRsF2bScopeRangeCubeArgs {
-        sc,
-        key,
-        qv,
-        ranged,
-        has_lo,
-        hi_max,
-        lo,
-        hi,
-        out,
-        served,
-        has_out,
-    }: SiftRsF2bScopeRangeCubeArgs<'_, '_, '_>,
+    sc: *mut HostScope,
+    key: i64,
+    qv: &CSiftScopeQueryNeeds,
+    ranged: bool,
+    has_lo: bool,
+    hi_max: bool,
+    lo: i64,
+    hi: i64,
+    out: *mut c_void,
+    served: &mut bool,
+    has_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     let mut sv = false;
-    let has = range_cube_impl(RangeCubeImplArgs {
-        sc,
-        key,
-        q: qv,
-        ranged,
-        has_lo,
-        hi_max,
-        lo,
-        hi,
-        out,
-        served: &mut sv,
-    })?;
+    let has = range_cube_impl(sc, key, qv, ranged, has_lo, hi_max, lo, hi, out, &mut sv)?;
     *served = sv;
     *has_out = has;
     Ok(())

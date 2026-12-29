@@ -160,19 +160,20 @@ fn note_push(
     v: &mut Vec<SiftScopeMemberKeyC>,
     key: i64,
     member: i64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let max_entries = PG_MAX_ALLOC_SIZE / size_of::<SiftScopeMemberKeyC>();
-    if v.len() >= max_entries {
-        return set_err_hint(
-            err,
-            SiftStatus::ErrLimit,
-            "too many edited scope memberships",
-            "Reduce the number of scope keys per member.",
-        );
-    }
-    v.push(SiftScopeMemberKeyC { member, key });
-    SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let max_entries = PG_MAX_ALLOC_SIZE / size_of::<SiftScopeMemberKeyC>();
+        if v.len() >= max_entries {
+            return set_err_hint(
+                err,
+                SiftStatus::ErrLimit,
+                "too many edited scope memberships",
+                "Reduce the number of scope keys per member.",
+            );
+        }
+        v.push(SiftScopeMemberKeyC { member, key });
+        SiftStatus::Ok
+    })
 }
 unsafe fn note_pair_changes(
     old: *const SiftScopeMetaC,
@@ -180,41 +181,49 @@ unsafe fn note_pair_changes(
     member: i64,
     exact_mult: bool,
     c: &mut Vec<SiftScopeMemberKeyC>,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let oldr = &*old;
         let keys = sift_pg_base::try_status!(value, load_member_keys_vec(old, member, err));
         let keys: &[i64] = &keys;
         let mut it = crate::f2::cube::empty_owners();
-        crate::try_status!(spm_owners_res(pm, member, &mut it, err));
+        crate::try_status!(crate::status_of(err, spm_owners_res(pm, member, &mut it)));
         let (mut ord, mut more) = (0u32, false);
-        crate::try_status!(spm_next_res(&mut it, &mut ord, &mut more, err));
+        crate::try_status!(crate::status_of(
+            err,
+            spm_next_res(&mut it, &mut ord, &mut more)
+        ));
         let (pmr, mut i) = (&*pm, 0usize);
         while i < keys.len() || more {
             let now = if more {
                 let mut kv = 0i64;
-                crate::try_status!(spm_key_of_res(pmr, ord, &mut kv, err));
+                crate::try_status!(crate::status_of(err, spm_key_of_res(pmr, ord, &mut kv)));
                 kv
             } else {
                 0
             };
             if i == keys.len() || (more && now < keys[i]) {
-                crate::try_status!(note_push(c, now, member, err));
-                crate::try_status!(spm_next_res(&mut it, &mut ord, &mut more, err));
+                crate::try_status!(crate::status_of(err, note_push(c, now, member)));
+                crate::try_status!(crate::status_of(
+                    err,
+                    spm_next_res(&mut it, &mut ord, &mut more)
+                ));
             } else if !more || keys[i] < now {
-                crate::try_status!(note_push(c, keys[i], member, err));
+                crate::try_status!(crate::status_of(err, note_push(c, keys[i], member)));
                 i += 1;
             } else {
                 if !exact_mult && (oldr.hdr.flags & SIFT_SMETA_MULTISET) != 0 {
-                    crate::try_status!(note_push(c, now, member, err));
+                    crate::try_status!(crate::status_of(err, note_push(c, now, member)));
                 }
                 i += 1;
-                crate::try_status!(spm_next_res(&mut it, &mut ord, &mut more, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    spm_next_res(&mut it, &mut ord, &mut more)
+                ));
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) unsafe fn view_l1_node_span(
     old: *const SiftScopeMetaC,
@@ -225,7 +234,10 @@ pub(crate) unsafe fn view_l1_node_span(
 ) -> Result<(*mut c_char, *const c_char), SiftStatus> {
     unsafe {
         let mut l1b = 0u64;
-        crate::check_status(sift_rs_f2a_scope_l1_base(old, nd, &mut l1b, err))?;
+        crate::check_status(crate::status_of(
+            err,
+            sift_rs_f2a_scope_l1_base(old, nd, &mut l1b),
+        ))?;
         crate::f2::cube::bytes_view(
             ptr::from_ref(&(*old).l1),
             l1b + u64::from(rel_off),
@@ -242,26 +254,18 @@ pub(crate) unsafe fn load_member_keys_vec(
     unsafe {
         let mut local = [0i64; 16];
         let mut n = 0u32;
-        crate::check_status(sift_rs_f2a_scope_member_keys(
-            old.cast(),
-            member,
-            local.as_mut_ptr(),
-            16,
-            &mut n,
+        crate::check_status(crate::status_of(
             err,
+            sift_rs_f2a_scope_member_keys(old.cast(), member, local.as_mut_ptr(), 16, &mut n),
         ))?;
         if n <= 16 {
             return Ok(local[..n as usize].to_vec());
         }
         let mut big = vec![0i64; n as usize];
         let mut dummy = 0u32;
-        crate::check_status(sift_rs_f2a_scope_member_keys(
-            old.cast(),
-            member,
-            big.as_mut_ptr(),
-            n,
-            &mut dummy,
+        crate::check_status(crate::status_of(
             err,
+            sift_rs_f2a_scope_member_keys(old.cast(), member, big.as_mut_ptr(), n, &mut dummy),
         ))?;
         Ok(big)
     }
@@ -275,7 +279,7 @@ unsafe fn note_owners(
     unsafe {
         sift_f2a_phase_visit_dirty(0);
         crate::f2::cube::pairmap::for_each_owner_key(pm, member, err, |key| {
-            note_push(c, key, member, &mut *err)
+            crate::status_of(&mut *err, note_push(c, key, member))
         })
     }
 }
@@ -305,8 +309,7 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
     n: u32,
     off: &mut *mut u32,
     res_out: &mut *mut u32,
-    _err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_dirty(3);
         let hr = &*held;
@@ -339,7 +342,7 @@ pub unsafe fn sift_rs_f2a_scope_held_granules(
         }
         *off = off_p;
         *res_out = out;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 fn take_key(v: &[SiftScopeMemberKeyC], i: &mut usize, key: i64, out: *mut i64) -> u32 {
@@ -358,33 +361,18 @@ fn take_key(v: &[SiftScopeMemberKeyC], i: &mut usize, key: i64, out: *mut i64) -
         n
     }
 }
-pub(crate) struct SiftRsF2aScopeDirtyRowsArgs<'a0> {
-    pub(crate) old: *const SiftScopeMetaC,
-    pub(crate) pm: *mut SiftScopePairMapC,
-    pub(crate) members: *const i64,
-    pub(crate) nm: u32,
-    pub(crate) held: *const SiftScopeRowHitC,
-    pub(crate) nh: u32,
-    pub(crate) whole: bool,
-    pub(crate) out: *mut *mut SiftScopeDirtyC,
-    pub(crate) n_out: *mut u32,
-    pub(crate) err: &'a0 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
-    SiftRsF2aScopeDirtyRowsArgs {
-        old,
-        pm,
-        members,
-        nm,
-        held,
-        nh,
-        whole,
-        out,
-        n_out,
-        err,
-    }: SiftRsF2aScopeDirtyRowsArgs<'_>,
-) -> SiftStatus {
-    unsafe {
+    old: *const SiftScopeMetaC,
+    pm: *mut SiftScopePairMapC,
+    members: *const i64,
+    nm: u32,
+    held: *const SiftScopeRowHitC,
+    nh: u32,
+    whole: bool,
+    out: *mut *mut SiftScopeDirtyC,
+    n_out: *mut u32,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         sift_f2a_phase_visit_dirty(6);
         let oldr = &*old;
         let mut sorted = if nm > 0 && !members.is_null() {
@@ -398,18 +386,23 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         sift_f2a_phase_visit_dirty(1);
         if oldr.pair_ckpt_v2.len > 0 || oldr.member_keys.len > 0 {
             let mut exact_mult = false;
-            crate::try_status!(sift_rs_f2a_scope_member_keys_exact(
-                old.cast(),
-                &mut exact_mult,
-                err
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_scope_member_keys_exact(old.cast(), &mut exact_mult)
             ));
             for &m_id in &sorted {
-                crate::try_status!(note_pair_changes(old, pm, m_id, exact_mult, &mut c, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    note_pair_changes(old, pm, m_id, exact_mult, &mut c)
+                ));
             }
         } else {
             for k in 0..oldr.hdr.nkeys {
                 let mut root = SiftScopeL2RootC::default();
-                crate::try_status!(sift_f2a_scope_root_at(old, k, &mut root, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_f2a_scope_root_at(old, k, &mut root)
+                ));
                 for v in 0..root.l1_count {
                     let nd1 = match crate::f2::cube::scope_node_at_val(old, root.l1_first + v, err)
                     {
@@ -419,11 +412,15 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
                     let mut j = sorted.partition_point(|&x| x < nd1.member_lo);
                     while j < sorted.len() && sorted[j] <= nd1.member_hi {
                         let mut has = false;
-                        crate::try_status!(sift_rs_f2a_scope_node_has_member(
-                            old, &nd1, sorted[j], &mut has, err
+                        crate::try_status!(crate::status_of(
+                            err,
+                            sift_rs_f2a_scope_node_has_member(old, &nd1, sorted[j], &mut has)
                         ));
                         if has {
-                            crate::try_status!(note_push(&mut c, root.scope_key, sorted[j], err));
+                            crate::try_status!(crate::status_of(
+                                err,
+                                note_push(&mut c, root.scope_key, sorted[j])
+                            ));
                         }
                         j += 1;
                     }
@@ -443,7 +440,10 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         }
         if whole {
             for item in &h {
-                crate::try_status!(note_push(&mut c, item.key, item.member, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    note_push(&mut c, item.key, item.member)
+                ));
             }
         }
         sift_f2a_phase_visit_dirty(5);
@@ -485,7 +485,7 @@ pub(crate) unsafe fn sift_rs_f2a_scope_dirty_rows(
         *out = dd;
         *n_out = nd as u32;
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) unsafe fn key_excl_free(e: &mut *mut SiftKeyExclC) {
     if !(*e).is_null() {

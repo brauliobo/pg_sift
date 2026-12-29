@@ -36,7 +36,7 @@ pub unsafe fn sift_plan_budget_charge(budget: *mut SiftPlanBudget, bytes: u64) -
         return false;
     };
     b.spent = b.spent.wrapping_add(bytes);
-    let step_hit = { sift_maint_step_active() && sift_maint_step_spent(sift_f2_step_budget()) };
+    let step_hit = sift_maint_step_active() && sift_maint_step_spent(sift_f2_step_budget());
     if (b.cap > 0 && b.spent >= b.cap) || step_hit {
         b.exhausted = true;
     }

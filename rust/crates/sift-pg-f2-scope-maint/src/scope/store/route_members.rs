@@ -12,8 +12,8 @@ use crate::f2::consts::{
     SIFT_PCK2_BLK_HAS_MULT, SIFT_PCK2_BLK_SINGLETON,
 };
 use crate::f2::scope::common::SIFT_ENT_ROUTE_HAS_PARTS;
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
+#[repr(C)]
 pub struct CSiftPairCkptV2Hdr {
     pub magic: u32,
     pub version: u16,
@@ -274,13 +274,15 @@ fn pck2_load_block(c: &mut CSiftScopePck2Cursor, bidx: u64) -> Result<(), SiftEr
         c.bidx = bidx;
         let mut owned = ptr::null_mut();
         let view = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            sift_f2b_hook_bytes_view(
-                &*c.s,
-                c.h.data_off + c.blk.data_off,
-                u64::from(c.blk.data_len),
-                &mut owned,
-                output,
+            crate::status_of(
                 eb,
+                sift_f2b_hook_bytes_view(
+                    &*c.s,
+                    c.h.data_off + c.blk.data_off,
+                    u64::from(c.blk.data_len),
+                    &mut owned,
+                    output,
+                ),
             )
         })?;
         c.owned = owned;
@@ -466,7 +468,7 @@ pub(crate) unsafe fn sift_rs_f2b_pck2_cursor_open(
         let slen = if s.is_null() { 0 } else { (*s).len };
         if slen > 0 {
             let ok = sift_pg_base::guard::host_out(false, |output, eb| {
-                sift_f2b_hook_pck2_read_hdr(s, &mut cur.h, output, eb)
+                crate::status_of(eb, sift_f2b_hook_pck2_read_hdr(s, &mut cur.h, output))
             })?;
             cur.valid = ok && cur.h.nblocks > 0;
         }
@@ -512,27 +514,15 @@ fn read_i64_le(s: *const CSiftScopeSection, off: u64) -> Result<i64, SiftError> 
     read_sec(s, off, &mut b)?;
     Ok(i64::from_le_bytes(b))
 }
-pub(crate) struct SiftRsF2bRouteMembersKeysArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) m: *const c_void,
-    pub(crate) members_ptr: &'a0 [i64],
-    pub(crate) nmembers: u32,
-    pub(crate) keys_out: &'a1 mut *mut i64,
-    pub(crate) nkeys_out: &'a2 mut u32,
-    pub(crate) multi_out: *mut CSiftScopeMultiKeyList,
-    pub(crate) keyless_out: &'a3 mut *mut i64,
-    pub(crate) nkeyless_out: &'a4 mut u32,
-}
 pub(crate) unsafe fn sift_rs_f2b_route_members_keys(
-    SiftRsF2bRouteMembersKeysArgs {
-        m,
-        members_ptr,
-        nmembers,
-        keys_out,
-        nkeys_out,
-        multi_out,
-        keyless_out,
-        nkeyless_out,
-    }: SiftRsF2bRouteMembersKeysArgs<'_, '_, '_, '_, '_>,
+    m: *const c_void,
+    members_ptr: &[i64],
+    nmembers: u32,
+    keys_out: &mut *mut i64,
+    nkeys_out: &mut u32,
+    multi_out: *mut CSiftScopeMultiKeyList,
+    keyless_out: &mut *mut i64,
+    nkeyless_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (mut s_ptr, mut pck2_ptr) = (ptr::null(), ptr::null());
@@ -756,7 +746,7 @@ fn fetch_rmask_one(
     key: i64,
 ) -> Result<CSiftScopeReadMask, SiftError> {
     sift_pg_base::guard::host_out(CSiftScopeReadMask::default(), |output, eb| unsafe {
-        sift_f2b_hook_rmask_member_one(m, key, output, eb)
+        crate::status_of(eb, sift_f2b_hook_rmask_member_one(m, key, output))
     })
 }
 pub(crate) unsafe fn sift_rs_f2b_member_mask_multi(

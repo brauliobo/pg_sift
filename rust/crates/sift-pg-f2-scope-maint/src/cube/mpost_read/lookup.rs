@@ -60,35 +60,19 @@ pub unsafe fn sift_f2a_mpost_rdep_part_cb(arg: *mut c_void, pi: u32) {
         }
     }
 }
-pub(crate) struct SiftRsF2aMpostLookupPartsArgs<'a0, 'a1> {
-    pub(crate) old: &'a0 SiftScopeMetaC,
-    pub(crate) parts: *const SiftScopePartMapEntryC,
-    pub(crate) part_ids: *const u64,
-    pub(crate) nparts: u32,
-    pub(crate) sorted_members: *const i64,
-    pub(crate) nmembers: u32,
-    pub(crate) covered: *mut bool,
-    pub(crate) cb: *const c_void,
-    pub(crate) cb_arg: *mut c_void,
-    pub(crate) ok_out: *mut bool,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
 pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
-    SiftRsF2aMpostLookupPartsArgs {
-        old,
-        parts,
-        part_ids,
-        nparts,
-        sorted_members,
-        nmembers,
-        covered,
-        cb,
-        cb_arg,
-        ok_out,
-        err,
-    }: SiftRsF2aMpostLookupPartsArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
+    old: &SiftScopeMetaC,
+    parts: *const SiftScopePartMapEntryC,
+    part_ids: *const u64,
+    nparts: u32,
+    sorted_members: *const i64,
+    nmembers: u32,
+    covered: *mut bool,
+    cb: *const c_void,
+    cb_arg: *mut c_void,
+    ok_out: *mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let oldr = {
             sift_f2a_phase_visit_mpost_read(3);
             *ok_out = true;
@@ -155,12 +139,14 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 if !ok {
                     break;
                 }
-                status = sift_f2a_bytes_read(
-                    ptr::from_ref(&oldr.member_postings),
-                    h.parts_off + (pi as u64) * psz,
-                    psz,
-                    ptr::from_mut(&mut phdrs[pi]).cast(),
+                status = crate::status_of(
                     err,
+                    sift_f2a_bytes_read(
+                        ptr::from_ref(&oldr.member_postings),
+                        h.parts_off + (pi as u64) * psz,
+                        psz,
+                        ptr::from_mut(&mut phdrs[pi]).cast(),
+                    ),
                 );
                 if !status.is_ok() {
                     break;
@@ -232,12 +218,14 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                         break;
                     }
                     rctx.member = mem;
-                    let st = sift_f2a_mpost_rdep_lookup(
-                        rdep_raw,
-                        u64::from(h.reserved),
-                        mem,
-                        ptr::from_mut(&mut rctx).cast(),
+                    let st = crate::status_of(
                         err,
+                        sift_f2a_mpost_rdep_lookup(
+                            rdep_raw,
+                            u64::from(h.reserved),
+                            mem,
+                            ptr::from_mut(&mut rctx).cast(),
+                        ),
                     );
                     if !st.is_ok() {
                         status = st;
@@ -360,12 +348,15 @@ pub(crate) unsafe fn sift_rs_f2a_mpost_lookup_parts(
                 }
             }
             for &(mem, gidx) in &hits {
-                crate::try_status!(sift_f2a_mpost_call_hit_cb(cb, cb_arg, mem, gidx, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_f2a_mpost_call_hit_cb(cb, cb_arg, mem, gidx)
+                ));
             }
         }
         *ok_out = ok;
         SiftStatus::Ok
-    }
+    })
 }
 pub(super) unsafe fn mw_copy_part_verbatim(
     w: &mut SiftMpostWriterC,
@@ -390,13 +381,15 @@ pub(super) unsafe fn mw_copy_part_verbatim(
                     mpost_read_block_desc(src, sh, u64::from(sp.block_first + b), err)
                 );
                 if let Err(st) = mpost_with_block_view(src, sh, &sb, err, |raw| {
-                    let st = mw_push_block_inner(
-                        w,
-                        sb.first_member,
-                        raw.cast::<u8>(),
-                        sb.data_len,
-                        sb.nmembers,
+                    let st = crate::status_of(
                         err,
+                        mw_push_block_inner(
+                            w,
+                            sb.first_member,
+                            raw.cast::<u8>(),
+                            sb.data_len,
+                            sb.nmembers,
+                        ),
                     );
                     if st.is_ok() { Ok(()) } else { Err(st) }
                 }) {
@@ -471,7 +464,10 @@ pub(super) unsafe fn decode_part_to_acc(
                     if !msrc.is_null() {
                         gidx = sift_f2a_mpost_map_gidx(msrc.cast(), gidx);
                     }
-                    status = sift_rs_f2a_mpost_note(acc, sp.part_id, cur_mem, gidx, err);
+                    status = crate::status_of(
+                        err,
+                        sift_rs_f2a_mpost_note(acc, sp.part_id, cur_mem, gidx),
+                    );
                     if !status.is_ok() {
                         break;
                     }

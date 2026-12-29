@@ -7,11 +7,6 @@ use crate::f2::cube::abi::{
 use crate::scope::store::cfg::structs::{CGranuleView, CRowBuf, CScopeCfgFull};
 use crate::scope::store::list::meas_rt::CVariantExcSummary;
 use crate::scope::store::over::core::CSiftMeasMask;
-pub(crate) use crate::scope::store::pg::bridge::SiftPgW5aReadMaskArgs;
-pub(crate) use crate::scope::store::pg::delta_keys::{
-    SiftPgW5aCdiSnapshotMapArgs, SiftPgW5aL0SlabReadArgs,
-};
-pub(crate) use crate::scope::store::pg::granule_reads::SiftPgW5aPartReadNonnullRowsArgs;
 pub(crate) use crate::scope::store::pg::{
     count_member_first_skip, sift_pg_w5a_batch_alloc, sift_pg_w5a_batch_room,
     sift_pg_w5a_build_col_map, sift_pg_w5a_cdi_changes, sift_pg_w5a_cdi_gran_remaps,
@@ -406,9 +401,8 @@ pub(crate) unsafe fn sift_pg_w5a_part_open_desc(
     d: *const CSiftPartDesc,
     part_id: u32,
     out: &mut *mut sift_pg_col::host::types::CSiftPart,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_pg_part_open_desc(rel, d.cast(), part_id, out, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_pg_part_open_desc(rel, d.cast(), part_id, out) }
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w5a_part_read_section(
@@ -417,9 +411,8 @@ pub(crate) unsafe fn sift_pg_w5a_part_read_section(
     tag: u16,
     out: *mut *mut c_void,
     len_out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_pg_part_read_sec(rel, part, tag, len_out, out.cast(), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_pg_part_read_sec(rel, part, tag, len_out, out.cast()) }
 }
 pub(crate) use crate::f2::scope::store::pg_leaf::sift_pg_part_section as sift_pg_w5a_part_section;
 #[inline]
@@ -539,7 +532,10 @@ pub(crate) unsafe fn slot_part_open(
         let mut part = core::ptr::null_mut();
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call((*p_ptr).rel, |eb| {
-                sift_pg_w5a_part_open_desc((*p_ptr).rel, &s.d, s.part_id as u32, &mut part, eb)
+                crate::status_of(
+                    eb,
+                    sift_pg_w5a_part_open_desc((*p_ptr).rel, &s.d, s.part_id as u32, &mut part),
+                )
             });
             let _ = super::pg_leaf::sift_pg_mcxt_switch(old);
         }

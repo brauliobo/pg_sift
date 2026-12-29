@@ -3,20 +3,19 @@ use crate::f2::scope::common::{
     read_spec_info, scope_rec_size, scope_rec_view,
 };
 use crate::f2::scope::exec::dimension_filter::{
-    SiftRsScopeResolveDimOutArgs, sift_f2_scope_ext_cell_matches, sift_rs_scope_resolve_dim_out,
+    sift_f2_scope_ext_cell_matches, sift_rs_scope_resolve_dim_out,
 };
 use crate::f2::scope::exec::lookup_dist::{
-    AccumulateDimMemberDistArgs, FindOrAddBucketArgs, ResolveAllLookupsArgs, accumulate_cube_slot,
-    accumulate_dim_member_dist, find_or_add_bucket, lookup_dim_slots_ok, resolve_all_lookups,
+    accumulate_cube_slot, accumulate_dim_member_dist, find_or_add_bucket, lookup_dim_slots_ok,
+    resolve_all_lookups,
 };
 use crate::f2::scope::exec::lookup_prep::{
-    LookupAccum, LookupBucket, LookupJoinSpec, LookupState, PgLookupEmitBucketArgs,
-    PgScopeReadMemberCbArgs, SIFT_SCOPE_LAYOUT_MEAS, pg_lookup_emit_bucket, pg_lookup_emit_zero,
-    pg_scope_bucket_ok, pg_scope_ext_lookup_ptr, pg_scope_read_member_cb, pg_scope_set_fallback,
-    pg_scope_work_mem_half,
+    LookupAccum, LookupBucket, LookupJoinSpec, LookupState, SIFT_SCOPE_LAYOUT_MEAS,
+    pg_lookup_emit_bucket, pg_lookup_emit_zero, pg_scope_bucket_ok, pg_scope_ext_lookup_ptr,
+    pg_scope_read_member_cb, pg_scope_set_fallback, pg_scope_work_mem_half,
 };
 use crate::f2::scope::exec::map_each::{
-    SiftF2ScopeMapDimAccArgs, sift_f2_scope_build_slot_groups, sift_f2_scope_map_dim_acc,
+    sift_f2_scope_build_slot_groups, sift_f2_scope_map_dim_acc,
 };
 use crate::shared::{SiftMeasMaskC, SiftScopeCubeAccC, SiftScopeShapeC};
 use core::ffi::c_void;
@@ -133,19 +132,19 @@ impl LookupAccum {
     ) -> Result<Option<usize>, SiftStatus> {
         let mut lvals = core::mem::take(&mut self.lvals);
         let mut lnulls = core::mem::take(&mut self.lnulls);
-        let ok = resolve_all_lookups(ResolveAllLookupsArgs {
+        let ok = resolve_all_lookups(
             ls,
-            lookup_specs: &self.lookup_specs,
+            &self.lookup_specs,
             sc,
-            dim_keys: keys,
+            keys,
             dim_slot,
             member_id,
             map_slot,
-            lvals: &mut lvals,
-            lnulls: &mut lnulls,
+            &mut lvals,
+            &mut lnulls,
             inexact,
             err,
-        });
+        );
         self.lvals = lvals;
         self.lnulls = lnulls;
         if !ok? {
@@ -155,22 +154,10 @@ impl LookupAccum {
         let dnulls = core::mem::take(&mut self.dnulls);
         let lvals = core::mem::take(&mut self.lvals);
         let lnulls = core::mem::take(&mut self.lnulls);
-        let b_res = find_or_add_bucket(FindOrAddBucketArgs {
-            info,
-            ext,
-            ls,
-            acc: self,
-            map_grp: mgrp,
-            bucket,
-            member_id,
-            dvals: &dvals,
-            dnulls: &dnulls,
-            lvals: &lvals,
-            lnulls: &lnulls,
-            create: true,
-            inexact,
-            err,
-        });
+        let b_res = find_or_add_bucket(
+            info, ext, ls, self, mgrp, bucket, member_id, &dvals, &dnulls, &lvals, &lnulls, true,
+            inexact, err,
+        );
         self.dvals = dvals;
         self.dnulls = dnulls;
         self.lvals = lvals;
@@ -228,39 +215,39 @@ impl LookupAccum {
             b.map_gen = map_gen;
         }
         unsafe {
-            sift_f2_scope_map_dim_acc(SiftF2ScopeMapDimAccArgs {
+            sift_f2_scope_map_dim_acc(
                 sp,
                 sc,
                 dx,
                 ext,
                 shape,
-                keys: rv.keys,
-                dim_slot: dim_slot.as_ptr(),
-                cnt: rv.cnt,
-                gm: rv.gm,
-                ge: rv.ge,
-                gb: rv.gb,
+                rv.keys,
+                dim_slot.as_ptr(),
+                rv.cnt,
+                rv.gm,
+                rv.ge,
+                rv.gb,
                 attno,
-                aggs: b.aggs.as_mut_ptr(),
-                has_rows: &mut b.has_rows,
+                b.aggs.as_mut_ptr(),
+                &mut b.has_rows,
                 inexact,
-            });
+            );
         }
         if !*inexact && member_seq > 0 && self.has_dist {
-            accumulate_dim_member_dist(AccumulateDimMemberDistArgs {
+            accumulate_dim_member_dist(
                 sp,
-                aggs_desc: &self.aggs_desc,
+                &self.aggs_desc,
                 sc,
                 dx,
                 ext,
-                keys: rv.keys,
-                dim_slot: dim_slot.as_ptr(),
-                gm: rv.gm,
+                rv.keys,
+                dim_slot.as_ptr(),
+                rv.gm,
                 attno,
                 member_seq,
                 b,
                 inexact,
-            });
+            );
         }
         Ok(())
     }
@@ -335,19 +322,19 @@ impl LookupAccum {
                     }
                     if info.ngroup_dims > 0 {
                         let mut ok_dim = false;
-                        crate::check_status(sift_rs_scope_resolve_dim_out(
-                            SiftRsScopeResolveDimOutArgs {
+                        crate::check_status(crate::status_of(
+                            err,
+                            sift_rs_scope_resolve_dim_out(
                                 sp,
                                 sc,
                                 ext,
-                                keys: rv.keys,
-                                dim_slot: dim_slot.as_ptr(),
-                                rvals: self.dvals.as_mut_ptr(),
-                                rnulls: self.dnulls.as_mut_ptr(),
+                                rv.keys,
+                                dim_slot.as_ptr(),
+                                self.dvals.as_mut_ptr(),
+                                self.dnulls.as_mut_ptr(),
                                 inexact,
-                                ok_out: &mut ok_dim,
-                                err,
-                            },
+                                &mut ok_dim,
+                            ),
                         ))?;
                         if *inexact {
                             return Ok(());
@@ -481,7 +468,10 @@ impl LookupAccum {
         unsafe {
             if self.buckets.is_empty() {
                 if crate::f2::scope::exec::run::abi::spec_is_scalar(sp.cast()) {
-                    return pg_lookup_emit_zero(sp.cast(), self.key, emit_fn, arg, err);
+                    return crate::status_of(
+                        err,
+                        pg_lookup_emit_zero(sp.cast(), self.key, emit_fn, arg),
+                    );
                 }
                 return SiftStatus::Ok;
             }
@@ -489,25 +479,25 @@ impl LookupAccum {
                 if !b.has_rows {
                     continue;
                 }
-                crate::try_status!(pg_lookup_emit_bucket(
-                    sp.cast(),
-                    ext,
-                    self.key,
-                    self.grain,
-                    self.float_meas,
-                    self.grp_rep[b.map_grp as usize],
-                    PgLookupEmitBucketArgs {
-                        bucket: b.bucket,
-                        member_id: b.member_id,
-                        dv: opt_ptr(&b.dvals),
-                        dn: opt_ptr(&b.dnulls),
-                        lv: opt_ptr(&b.lvals),
-                        ln: opt_ptr(&b.lnulls),
-                        aggs: b.aggs.as_ptr(),
-                        _emit_fn: emit_fn,
-                        arg: arg,
-                        err: err,
-                    },
+                crate::try_status!(crate::status_of(
+                    err,
+                    pg_lookup_emit_bucket(
+                        sp.cast(),
+                        ext,
+                        self.key,
+                        self.grain,
+                        self.float_meas,
+                        self.grp_rep[b.map_grp as usize],
+                        b.bucket,
+                        b.member_id,
+                        opt_ptr(&b.dvals),
+                        opt_ptr(&b.dnulls),
+                        opt_ptr(&b.lvals),
+                        opt_ptr(&b.lnulls),
+                        b.aggs.as_ptr(),
+                        emit_fn,
+                        arg
+                    )
                 ));
             }
             SiftStatus::Ok
@@ -522,64 +512,48 @@ fn opt_ptr<T>(v: &[T]) -> *const T {
         v.as_ptr()
     }
 }
-#[derive(Debug)]
-pub struct SiftRsScopeLookupEmitArgs<'a0, 'a1> {
-    pub sp: *const sift_abi::handles::SiftAggSpec,
-    pub sc: *mut HostScope,
-    pub dx: *const c_void,
-    pub ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    pub cube: *const SiftScopeCubeAccC,
-    pub key: Datum,
-    pub bucket: i32,
-    pub grain: u32,
-    pub emit_fn: *const c_void,
-    pub arg: *mut PgCustomScanState,
-    pub inexact: &'a0 mut bool,
-    pub err: &'a1 mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_scope_lookup_emit(
-    SiftRsScopeLookupEmitArgs {
-        sp,
-        sc,
-        dx,
-        ext,
-        cube,
-        key,
-        bucket,
-        grain,
-        emit_fn,
-        arg,
-        inexact,
-        err,
-    }: SiftRsScopeLookupEmitArgs<'_, '_>,
-) -> SiftStatus {
-    let mut info = ScopeSpecInfo::default();
-    unsafe { read_spec_info(sp.cast(), sc, &mut info) };
-    let mut inex = false;
-    let Some(mut acc) = LookupAccum::new(sp.cast(), &info, ext, key, grain, &mut inex) else {
-        *inexact = inex;
-        return SiftStatus::Ok;
-    };
-    if let Err(st) = acc.add_cube(
-        sp, &info, sc, dx, ext, cube, 0, bucket, false, &mut inex, err,
-    ) {
-        return st;
-    }
-    if inex {
-        *inexact = true;
-        return SiftStatus::Ok;
-    }
-    if acc.has_dist && !acc.buckets.is_empty() {
-        match acc.count_distinct(sp, &info, sc, dx, ext, cube, bucket, grain, &mut inex, err) {
-            Ok(true) => {}
-            Ok(false) => {
-                *inexact = inex;
-                return SiftStatus::Ok;
-            }
-            Err(st) => return st,
+    sp: *const sift_abi::handles::SiftAggSpec,
+    sc: *mut HostScope,
+    dx: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
+    cube: *const SiftScopeCubeAccC,
+    key: Datum,
+    bucket: i32,
+    grain: u32,
+    emit_fn: *const c_void,
+    arg: *mut PgCustomScanState,
+    inexact: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut info = ScopeSpecInfo::default();
+        unsafe { read_spec_info(sp.cast(), sc, &mut info) };
+        let mut inex = false;
+        let Some(mut acc) = LookupAccum::new(sp.cast(), &info, ext, key, grain, &mut inex) else {
+            *inexact = inex;
+            return SiftStatus::Ok;
+        };
+        if let Err(st) = acc.add_cube(
+            sp, &info, sc, dx, ext, cube, 0, bucket, false, &mut inex, err,
+        ) {
+            return st;
         }
-    }
-    acc.emit_all(sp, ext, emit_fn, arg, err)
+        if inex {
+            *inexact = true;
+            return SiftStatus::Ok;
+        }
+        if acc.has_dist && !acc.buckets.is_empty() {
+            match acc.count_distinct(sp, &info, sc, dx, ext, cube, bucket, grain, &mut inex, err) {
+                Ok(true) => {}
+                Ok(false) => {
+                    *inexact = inex;
+                    return SiftStatus::Ok;
+                }
+                Err(st) => return st,
+            }
+        }
+        acc.emit_all(sp, ext, emit_fn, arg, err)
+    })
 }
 struct MemberLookupCbCtx {
     sp: *const c_void,
@@ -634,46 +608,24 @@ unsafe extern "C" fn member_lookup_trampoline(
         *ctx.inexact = inex;
     }
 }
-#[derive(Debug)]
-pub struct SiftRsScopeLookupReadMemberArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub sc: *mut HostScope,
-    pub sp: *const sift_abi::handles::SiftAggSpec,
-    pub dx: *const c_void,
-    pub ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
-    pub grain: u32,
-    pub w: &'a0 ScopeMonthWindowC,
-    pub key: i64,
-    pub kdatum: Datum,
-    pub nkeys: u32,
-    pub emit_fn: *const c_void,
-    pub emit_arg: *mut PgCustomScanState,
-    pub keys_read: &'a1 mut u64,
-    pub inexact: &'a2 mut bool,
-    pub fallback: &'a3 mut *const core::ffi::c_char,
-    pub ok_out: &'a4 mut bool,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_scope_lookup_read_member(
-    SiftRsScopeLookupReadMemberArgs {
-        sc,
-        sp,
-        dx,
-        ext,
-        grain,
-        w,
-        key,
-        kdatum,
-        nkeys,
-        emit_fn,
-        emit_arg,
-        keys_read,
-        inexact,
-        fallback,
-        ok_out,
-        err,
-    }: SiftRsScopeLookupReadMemberArgs<'_, '_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    sc: *mut HostScope,
+    sp: *const sift_abi::handles::SiftAggSpec,
+    dx: *const c_void,
+    ext: *const crate::scope::exec::run::abi::CSiftScopeDimExt,
+    grain: u32,
+    w: &ScopeMonthWindowC,
+    key: i64,
+    kdatum: Datum,
+    nkeys: u32,
+    emit_fn: *const c_void,
+    emit_arg: *mut PgCustomScanState,
+    keys_read: &mut u64,
+    inexact: &mut bool,
+    fallback: &mut *const core::ffi::c_char,
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mut info = ScopeSpecInfo::default();
         read_spec_info(sp.cast(), sc, &mut info);
         let mut inex = false;
@@ -698,20 +650,22 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
                 cb_status: SiftStatus::Ok,
             };
             let mut read_ok = false;
-            crate::try_status!(pg_scope_read_member_cb(PgScopeReadMemberCbArgs {
-                sc,
-                sp: sp.cast(),
-                grain,
-                w,
-                key,
-                cb_fn: member_lookup_trampoline,
-                cb_arg: (&raw mut ctx).cast(),
-                keys_read,
-                inexact,
-                fallback,
-                ok_out: &mut read_ok,
-                err
-            }));
+            crate::try_status!(crate::status_of(
+                err,
+                pg_scope_read_member_cb(
+                    sc,
+                    sp.cast(),
+                    grain,
+                    w,
+                    key,
+                    member_lookup_trampoline,
+                    (&raw mut ctx).cast(),
+                    keys_read,
+                    inexact,
+                    fallback,
+                    &mut read_ok
+                )
+            ));
             if ctx.cb_status != SiftStatus::Ok {
                 return ctx.cb_status;
             }
@@ -727,5 +681,5 @@ pub unsafe fn sift_rs_scope_lookup_read_member(
         crate::try_status!(acc.emit_all(sp, ext, emit_fn, emit_arg, err));
         *ok_out = !*inexact;
         SiftStatus::Ok
-    }
+    })
 }

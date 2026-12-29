@@ -5,9 +5,7 @@ use crate::f2::scope::common::{
     SIFT_F24_SMP2, SIFT_F25_SCOPE_OPT_SPLIT, SIFT_SCOPE_COW_TARGET_PACKED, SIFT_SCOPE_CTREE_VER,
     SIFT_SCOPE_CTREE_VER_OPT_SPLIT, SIFT_SEC_FLAG_REQUIRED, SIFT_SMETA_NATIVE_V3,
 };
-use crate::scope::store::chunk::cow::{
-    CScopeCowDir, CScopeCowSpan, SiftRsF2bCowCopySpansArgs, sift_rs_f2b_cow_copy_spans,
-};
+use crate::scope::store::chunk::cow::{CScopeCowDir, CScopeCowSpan, sift_rs_f2b_cow_copy_spans};
 use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopeChunkTreeHdr, CScopePackedRange,
 };
@@ -111,7 +109,7 @@ impl PackedOut {
     }
     pub(crate) unsafe fn close(&mut self, unwind: bool, err: *mut SiftErrBuf) {
         if !self.file.is_null() {
-            let _ = unsafe { sift_pg_buffile_close(&mut self.file, unwind, err) };
+            let _ = unsafe { crate::status_of(err, sift_pg_buffile_close(&mut self.file, unwind)) };
         }
         self.bytes.clear();
         self.bytes.shrink_to_fit();
@@ -191,20 +189,20 @@ pub(crate) unsafe extern "C" fn pmark_reused_cb(
     let mut ok = false;
     unsafe {
         pg_global::result(|| {
-            sift_rs_f2b_cow_copy_spans(SiftRsF2bCowCopySpansArgs {
-                prior: o.prior,
-                old_off: oo,
+            sift_rs_f2b_cow_copy_spans(
+                o.prior,
+                oo,
                 len,
                 tag,
-                new_off: o.phys_len + o.borrowed_total,
-                spans_p: &mut o.spans,
-                borrowed_p: &mut o.span_borrowed,
-                nspans_p: &mut o.nspans,
-                cap_p: &mut o.cap,
-                borrowed_total: &mut o.borrowed_total,
-                mcxt: o.mcxt,
-                ok_out: &mut ok,
-            })
+                o.phys_len + o.borrowed_total,
+                &mut o.spans,
+                &mut o.span_borrowed,
+                &mut o.nspans,
+                &mut o.cap,
+                &mut o.borrowed_total,
+                o.mcxt,
+                &mut ok,
+            )
         });
     }
     ok
@@ -216,13 +214,18 @@ pub(crate) unsafe extern "C" fn pappend_cb(arg: *mut c_void, bs: *const c_void, 
             if o.file.is_null()
                 && (len > o.limit || (o.bytes.len() as u64) > o.limit.saturating_sub(len))
             {
-                crate::try_status!(sift_pg_buffile_create_temp(o.mcxt, &mut o.file, eb));
+                crate::try_status!(crate::status_of(
+                    eb,
+                    sift_pg_buffile_create_temp(o.mcxt, &mut o.file)
+                ));
                 if !o.bytes.is_empty() {
-                    crate::try_status!(sift_pg_buffile_write(
-                        o.file,
-                        o.bytes.as_ptr().cast(),
-                        o.bytes.len() as u64,
+                    crate::try_status!(crate::status_of(
                         eb,
+                        sift_pg_buffile_write(
+                            o.file,
+                            o.bytes.as_ptr().cast(),
+                            o.bytes.len() as u64
+                        )
                     ));
                     o.bytes.clear();
                     o.bytes.shrink_to_fit();
@@ -231,10 +234,16 @@ pub(crate) unsafe extern "C" fn pappend_cb(arg: *mut c_void, bs: *const c_void, 
             }
             if !o.file.is_null() {
                 if !o.file_at_end {
-                    crate::try_status!(sift_rs_f2b_scope_file_seek(o.file, o.phys_len, eb));
+                    crate::try_status!(crate::status_of(
+                        eb,
+                        sift_rs_f2b_scope_file_seek(o.file, o.phys_len)
+                    ));
                     o.file_at_end = true;
                 }
-                crate::try_status!(sift_pg_buffile_write(o.file, bs.cast(), len, eb));
+                crate::try_status!(crate::status_of(
+                    eb,
+                    sift_pg_buffile_write(o.file, bs.cast(), len)
+                ));
             } else if len > 0 {
                 o.bytes
                     .extend_from_slice(slice::from_raw_parts(bs.cast::<u8>(), len as usize));
@@ -274,8 +283,11 @@ pub(crate) unsafe extern "C" fn pwrite_at_cb(
         o.file_at_end = false;
         unsafe {
             pg_global::call(|eb| {
-                crate::try_status!(sift_rs_f2b_scope_file_seek(o.file, ph, eb));
-                sift_pg_buffile_write(o.file, bs.cast(), n, eb)
+                crate::try_status!(crate::status_of(
+                    eb,
+                    sift_rs_f2b_scope_file_seek(o.file, ph)
+                ));
+                crate::status_of(eb, sift_pg_buffile_write(o.file, bs.cast(), n))
             });
         }
     } else if n > 0 {
@@ -326,46 +338,47 @@ unsafe fn ne_cost(rel: *mut HostRel, off: u64, len: u64) -> u64 {
 pub(crate) unsafe fn enable_meas_only(
     rel: *mut HostRel,
     fl: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    let mut add = if (fl & SIFT_SMETA_L1_MEAS_ONLY) != 0 {
-        SIFT_F21_L1_MEAS_ONLY
-    } else {
-        0
-    };
-    if unsafe { sift_pg_rel_nblocks(rel) } == 0 || !unsafe { sift_pg_meta_is_f2(rel) } {
-        return SiftStatus::Ok;
-    }
-    let (mut _is_sc, mut mn, mut _ext, mut _f25) = (false, 0u16, false, false);
-    unsafe { sift_pg_col_meta_caps(rel, &mut _is_sc, &mut mn, &mut _ext, &mut _f25) };
-    if (fl & SIFT_SMETA_NATIVE_V3) != 0 {
-        add |= SIFT_F23_SCOPE_NATIVE;
-    }
-    if mn >= SIFT_F2_FMT_2_3 || (add & SIFT_F23_SCOPE_NATIVE) != 0 {
-        let nm = if mn >= SIFT_F2_FMT_2_4 {
-            SIFT_F2_FMT_2_4
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        let mut add = if (fl & SIFT_SMETA_L1_MEAS_ONLY) != 0 {
+            SIFT_F21_L1_MEAS_ONLY
         } else {
-            SIFT_F2_FMT_2_3
+            0
         };
-        add |= SIFT_F23_PAIR_JOURNAL
-            | if mn >= SIFT_F2_FMT_2_4 {
-                SIFT_F24_SMP2
+        if unsafe { sift_pg_rel_nblocks(rel) } == 0 || !unsafe { sift_pg_meta_is_f2(rel) } {
+            return SiftStatus::Ok;
+        }
+        let (mut _is_sc, mut mn, mut _ext, mut _f25) = (false, 0u16, false, false);
+        unsafe { sift_pg_col_meta_caps(rel, &mut _is_sc, &mut mn, &mut _ext, &mut _f25) };
+        if (fl & SIFT_SMETA_NATIVE_V3) != 0 {
+            add |= SIFT_F23_SCOPE_NATIVE;
+        }
+        if mn >= SIFT_F2_FMT_2_3 || (add & SIFT_F23_SCOPE_NATIVE) != 0 {
+            let nm = if mn >= SIFT_F2_FMT_2_4 {
+                SIFT_F2_FMT_2_4
             } else {
-                0
+                SIFT_F2_FMT_2_3
             };
-        if mn < nm || (unsafe { sift_pg_col_meta_compat_flags(rel) } & add) != add {
-            unsafe { sift_pg_col_meta_upgrade_minor(rel, nm, add, err) };
+            add |= SIFT_F23_PAIR_JOURNAL
+                | if mn >= SIFT_F2_FMT_2_4 {
+                    SIFT_F24_SMP2
+                } else {
+                    0
+                };
+            if mn < nm || (unsafe { sift_pg_col_meta_compat_flags(rel) } & add) != add {
+                unsafe { sift_pg_col_meta_upgrade_minor(rel, nm, add, err) };
+                if err.status != SiftStatus::Ok as u32 {
+                    return SiftStatus::ErrCorruptIndex;
+                }
+            }
+        } else if add != 0 && (unsafe { sift_pg_col_meta_compat_flags(rel) } & add) != add {
+            unsafe { sift_pg_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add, err) };
             if err.status != SiftStatus::Ok as u32 {
                 return SiftStatus::ErrCorruptIndex;
             }
         }
-    } else if add != 0 && (unsafe { sift_pg_col_meta_compat_flags(rel) } & add) != add {
-        unsafe { sift_pg_col_meta_upgrade_minor(rel, SIFT_F2_FMT_2_1, add, err) };
-        if err.status != SiftStatus::Ok as u32 {
-            return SiftStatus::ErrCorruptIndex;
-        }
-    }
-    SiftStatus::Ok
+        SiftStatus::Ok
+    })
 }
 pub(crate) unsafe fn read_root_hdr(
     rel: *mut HostRel,
@@ -377,51 +390,49 @@ pub(crate) unsafe fn read_root_hdr(
     unsafe {
         let (part, se) = (&*part_ptr, &*sec);
         if se.len < size_of::<RootHdr>() as u64 {
-            return Err(sift_pg_seg_corrupt(
-                rel,
-                part.hdr.part_gen,
-                c"Truncated scope root.".as_ptr(),
+            return Err(crate::status_of(
                 err,
+                sift_pg_seg_corrupt(rel, part.hdr.part_gen, c"Truncated scope root.".as_ptr()),
             ));
         }
         let mut h = RootHdr::default();
-        crate::check_status(sift_pg_part_read_sec_bytes(
-            rel,
-            part_ptr,
-            sec,
-            0,
-            size_of::<RootHdr>() as u64,
-            (&raw mut h).cast(),
+        crate::check_status(crate::status_of(
             err,
+            sift_pg_part_read_sec_bytes(
+                rel,
+                part_ptr,
+                sec,
+                0,
+                size_of::<RootHdr>() as u64,
+                (&raw mut h).cast(),
+            ),
         ))?;
         let rc = sift_f2_scope_store::hooks_exec2::cow_validate_root_hdr(
-            sift_f2_scope_store::hooks_exec2::CowValidateRootHdrArgs {
-                magic: h.magic,
-                expected_magic: F2B_ROOT_MAGIC,
-                nextents: h.nextents,
-                min_ext: 5,
-                max_ext: 2 * SIFT_SCOPE_CTREE_MAX_CHUNKS as u32 + 6,
-                first_gen: h.first_gen,
-                owner_gen: h.owner_gen,
-                hdr_bytes: size_of::<RootHdr>() as u64,
-                ext_bytes: size_of::<CScopeChunkExtent>() as u64,
-                sec_len: se.len,
-            },
+            h.magic,
+            F2B_ROOT_MAGIC,
+            h.nextents,
+            5,
+            2 * SIFT_SCOPE_CTREE_MAX_CHUNKS as u32 + 6,
+            h.first_gen,
+            h.owner_gen,
+            size_of::<RootHdr>() as u64,
+            size_of::<CScopeChunkExtent>() as u64,
+            se.len,
         );
         if rc == 1 {
-            return Err(sift_pg_seg_corrupt(
-                rel,
-                part.hdr.part_gen,
-                c"Invalid scope root.".as_ptr(),
+            return Err(crate::status_of(
                 err,
+                sift_pg_seg_corrupt(rel, part.hdr.part_gen, c"Invalid scope root.".as_ptr()),
             ));
         }
         if rc == 2 {
-            return Err(sift_pg_seg_corrupt(
-                rel,
-                part.hdr.part_gen,
-                c"Truncated scope extent directory.".as_ptr(),
+            return Err(crate::status_of(
                 err,
+                sift_pg_seg_corrupt(
+                    rel,
+                    part.hdr.part_gen,
+                    c"Truncated scope extent directory.".as_ptr(),
+                ),
             ));
         }
         let len = (h.nextents as usize) * size_of::<CScopeChunkExtent>();
@@ -430,14 +441,16 @@ pub(crate) unsafe fn read_root_hdr(
         if ex.is_null() {
             return Err(SiftStatus::ErrOom);
         }
-        let st = sift_pg_part_read_sec_bytes(
-            rel,
-            part_ptr,
-            sec,
-            size_of::<RootHdr>() as u64,
-            len as u64,
-            ex.cast(),
+        let st = crate::status_of(
             err,
+            sift_pg_part_read_sec_bytes(
+                rel,
+                part_ptr,
+                sec,
+                size_of::<RootHdr>() as u64,
+                len as u64,
+                ex.cast(),
+            ),
         );
         if st != SiftStatus::Ok {
             sift_host_free(ex);
@@ -445,11 +458,13 @@ pub(crate) unsafe fn read_root_hdr(
         }
         if sift_rs_f2b_cow_root_crc(h.owner_gen, h.first_gen, ex, h.nextents) != h.crc {
             sift_host_free(ex);
-            return Err(sift_pg_seg_corrupt(
-                rel,
-                part.hdr.part_gen,
-                c"Scope extent directory checksum mismatch.".as_ptr(),
+            return Err(crate::status_of(
                 err,
+                sift_pg_seg_corrupt(
+                    rel,
+                    part.hdr.part_gen,
+                    c"Scope extent directory checksum mismatch.".as_ptr(),
+                ),
             ));
         }
         *out = ex;
@@ -476,7 +491,7 @@ unsafe fn note_part_blocks(p: &CSiftPart) {
     }
     count_extent_bytes(b * (BLCKSZ as u64));
 }
-struct StoreExtentArgs<'a0, 'a1> {
+unsafe fn store_extent(
     rel: *mut HostRel,
     ord: i32,
     gen_base: u64,
@@ -484,25 +499,10 @@ struct StoreExtentArgs<'a0, 'a1> {
     ex: *mut CScopeChunkExtent,
     pk: *const CScopeWrite,
     old_ptr: *const CScopeChunkReader,
-    off: &'a0 mut u64,
+    off: &mut u64,
     len: u64,
-    err: &'a1 mut SiftErrBuf,
-}
-unsafe fn store_extent(
-    StoreExtentArgs {
-        rel,
-        ord,
-        gen_base,
-        sl,
-        ex,
-        pk,
-        old_ptr,
-        off,
-        len,
-        err,
-    }: StoreExtentArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         if len == 0 {
             *off = 0;
             return SiftStatus::Ok;
@@ -514,7 +514,10 @@ unsafe fn store_extent(
                 pv < o.nextents && (*o.extents.add(pv as usize)).len == len
             };
             if !ok {
-                return sift_pg_invariant_fail(c"invalid scope chunk reuse".as_ptr(), err);
+                return crate::status_of(
+                    err,
+                    sift_pg_invariant_fail(c"invalid scope chunk reuse".as_ptr()),
+                );
             }
             let src = *(*old_ptr).extents.add(pv as usize);
             *ex.add(sl as usize) = CScopeChunkExtent {
@@ -561,22 +564,25 @@ unsafe fn store_extent(
                 sec.fill = None;
             }
             let mut rf = CSiftManifestScopeRef::default();
-            let st = sift_rs_f2b_write_sections(
-                crate::scope::store::storage_rt::SiftF2bHookWriteSectionsRunArgs {
+            let st = crate::status_of(
+                err,
+                sift_rs_f2b_write_sections(
                     rel,
                     ord,
-                    sec: &raw const sec,
-                    nsec: 1,
-                    gen_id: gen_base + u64::from(sl),
-                    nkeys: 0,
-                    part: ptr::null_mut(),
-                    out: &mut rf,
-                    err,
-                },
+                    &raw const sec,
+                    1,
+                    gen_base + u64::from(sl),
+                    0,
+                    ptr::null_mut(),
+                    &mut rf,
+                ),
             );
             let mut pt = ptr::null_mut();
             let st = if st == SiftStatus::Ok {
-                sift_pg_part_open(rel, rf.header_blk, rf.meta_gen, 0, &mut pt, err)
+                crate::status_of(
+                    err,
+                    sift_pg_part_open(rel, rf.header_blk, rf.meta_gen, 0, &mut pt),
+                )
             } else {
                 st
             };
@@ -601,7 +607,7 @@ unsafe fn store_extent(
         }
         *off = SIFT_SCOPE_EXTENT_BIT | (u64::from(sl) << 32);
         SiftStatus::Ok
-    }
+    })
 }
 #[repr(C)]
 struct RootOut {
@@ -651,37 +657,20 @@ unsafe extern "C" fn fill_root_cb(
         }
     }
 }
-pub(crate) struct WriteRootObjectArgs<'a0, 'a1> {
-    pub(crate) rel: *mut HostRel,
-    pub(crate) ord: i32,
-    pub(crate) pk: &'a0 CScopeWrite,
-    pub(crate) old: *const CScopeChunkReader,
-    pub(crate) gen_id: u64,
-    pub(crate) nk: u32,
-    pub(crate) fl: u32,
-    pub(crate) pt: *mut c_void,
-    pub(crate) st_t: u64,
-    pub(crate) tree: CScopeChunkTreeHdr,
-    pub(crate) ref_out: *mut CSiftManifestScopeRef,
-    pub(crate) err: &'a1 mut SiftErrBuf,
-}
 pub(crate) unsafe fn write_root_object(
-    WriteRootObjectArgs {
-        rel,
-        ord,
-        pk,
-        old,
-        mut gen_id,
-        nk,
-        fl,
-        pt,
-        st_t,
-        mut tree,
-        ref_out,
-        err,
-    }: WriteRootObjectArgs<'_, '_>,
-) -> SiftStatus {
-    unsafe {
+    rel: *mut HostRel,
+    ord: i32,
+    pk: &CScopeWrite,
+    old: *const CScopeChunkReader,
+    mut gen_id: u64,
+    nk: u32,
+    fl: u32,
+    pt: *mut c_void,
+    st_t: u64,
+    mut tree: CScopeChunkTreeHdr,
+    ref_out: *mut CSiftManifestScopeRef,
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let nch = usize::from(tree.nchunks);
         let mut chs = vec![<CScopeKeyRangeChunk as FromZeros>::new_zeroed(); nch];
         let aat = tree.chunks_off
@@ -750,16 +739,17 @@ pub(crate) unsafe fn write_root_object(
                 return SiftStatus::Ok;
             }
         }
-        crate::try_status!(enable_meas_only(rel, fl, err));
+        crate::try_status!(crate::status_of(err, enable_meas_only(rel, fl)));
         if gen_id == 0 {
-            crate::try_status!(sift_pg_manifest_new_gen(rel, 1, &mut gen_id, err));
+            crate::try_status!(crate::status_of(
+                err,
+                sift_pg_manifest_new_gen(rel, 1, &mut gen_id)
+            ));
         }
         rt.hdr.owner_gen = gen_id;
-        sift_pg_base::try_status!(sift_pg_manifest_new_gen(
-            rel,
-            u64::from(nextents),
-            &mut rt.hdr.first_gen,
-            err
+        sift_pg_base::try_status!(crate::status_of(
+            err,
+            sift_pg_manifest_new_gen(rel, u64::from(nextents), &mut rt.hdr.first_gen)
         ));
         let mut exts = vec![CScopeChunkExtent::default(); nextents as usize];
         rt.exts = exts.as_mut_ptr();
@@ -775,30 +765,34 @@ pub(crate) unsafe fn write_root_object(
         }
         for (c, ch) in chs.iter_mut().enumerate() {
             let cu = c as u32;
-            crate::try_status!(store_extent(StoreExtentArgs {
-                rel,
-                ord,
-                gen_base: rt.hdr.first_gen,
-                sl: 2 * cu,
-                ex: rt.exts,
-                pk,
-                old_ptr: old,
-                off: &mut ch.hot_off,
-                len: u64::from(ch.hot_len),
-                err
-            }));
-            crate::try_status!(store_extent(StoreExtentArgs {
-                rel,
-                ord,
-                gen_base: rt.hdr.first_gen,
-                sl: 2 * cu + 1,
-                ex: rt.exts,
-                pk,
-                old_ptr: old,
-                off: &mut ch.cold_off,
-                len: u64::from(ch.cold_len),
-                err
-            }));
+            crate::try_status!(crate::status_of(
+                err,
+                store_extent(
+                    rel,
+                    ord,
+                    rt.hdr.first_gen,
+                    2 * cu,
+                    rt.exts,
+                    pk,
+                    old,
+                    &mut ch.hot_off,
+                    u64::from(ch.hot_len)
+                )
+            ));
+            crate::try_status!(crate::status_of(
+                err,
+                store_extent(
+                    rel,
+                    ord,
+                    rt.hdr.first_gen,
+                    2 * cu + 1,
+                    rt.exts,
+                    pk,
+                    old,
+                    &mut ch.cold_off,
+                    u64::from(ch.cold_len)
+                )
+            ));
         }
         wfn(
             pk_arg,
@@ -808,47 +802,53 @@ pub(crate) unsafe fn write_root_object(
         );
         for (i, a) in aux.iter_mut().enumerate() {
             let alen = a[1];
-            crate::try_status!(store_extent(StoreExtentArgs {
-                rel,
-                ord,
-                gen_base: rt.hdr.first_gen,
-                sl: 2 * (nch as u32) + (i as u32),
-                ex: rt.exts,
-                pk,
-                old_ptr: old,
-                off: &mut a[0],
-                len: alen,
-                err
-            }));
+            crate::try_status!(crate::status_of(
+                err,
+                store_extent(
+                    rel,
+                    ord,
+                    rt.hdr.first_gen,
+                    2 * (nch as u32) + (i as u32),
+                    rt.exts,
+                    pk,
+                    old,
+                    &mut a[0],
+                    alen
+                )
+            ));
             wfn(pk_arg, aat + (i as u64) * 24, a.as_ptr().cast(), 16);
         }
         let rlen = tree.reserved[1];
-        crate::try_status!(store_extent(StoreExtentArgs {
-            rel,
-            ord,
-            gen_base: rt.hdr.first_gen,
-            sl: 2 * (nch as u32) + 2,
-            ex: rt.exts,
-            pk,
-            old_ptr: old,
-            off: &mut tree.reserved[0],
-            len: rlen,
-            err
-        }));
+        crate::try_status!(crate::status_of(
+            err,
+            store_extent(
+                rel,
+                ord,
+                rt.hdr.first_gen,
+                2 * (nch as u32) + 2,
+                rt.exts,
+                pk,
+                old,
+                &mut tree.reserved[0],
+                rlen
+            )
+        ));
         if nopt > 0 {
             for (i, o) in orng.iter_mut().take(nopt).enumerate() {
-                crate::try_status!(store_extent(StoreExtentArgs {
-                    rel,
-                    ord,
-                    gen_base: rt.hdr.first_gen,
-                    sl: 2 * (nch as u32) + 3 + (i as u32),
-                    ex: rt.exts,
-                    pk,
-                    old_ptr: old,
-                    off: &mut o.blob_off,
-                    len: o.blob_len,
-                    err
-                }));
+                crate::try_status!(crate::status_of(
+                    err,
+                    store_extent(
+                        rel,
+                        ord,
+                        rt.hdr.first_gen,
+                        2 * (nch as u32) + 3 + (i as u32),
+                        rt.exts,
+                        pk,
+                        old,
+                        &mut o.blob_off,
+                        o.blob_len
+                    )
+                ));
             }
             wfn(
                 pk_arg,
@@ -884,29 +884,23 @@ pub(crate) unsafe fn write_root_object(
             (&raw mut rt).cast(),
         );
         let mut rf = CSiftManifestScopeRef::default();
-        crate::try_status!(sift_rs_f2b_write_sections(
-            crate::scope::store::storage_rt::SiftF2bHookWriteSectionsRunArgs {
-                rel,
-                ord,
-                sec: &raw const sec,
-                nsec: 1,
-                gen_id,
-                nkeys: nk,
-                part: pt.cast(),
-                out: &mut rf,
-                err
-            }
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2b_write_sections(rel, ord, &raw const sec, 1, gen_id, nk, pt.cast(), &mut rf)
         ));
         #[cfg(feature = "testing")]
         {
             count_root_payload(sec_len);
             let mut op = ptr::null_mut();
-            if sift_pg_part_open(rel, rf.header_blk, rf.meta_gen, 0, &mut op, err) == SiftStatus::Ok
+            if crate::status_of(
+                err,
+                sift_pg_part_open(rel, rf.header_blk, rf.meta_gen, 0, &mut op),
+            ) == SiftStatus::Ok
             {
                 note_part_blocks(&*op);
             }
         }
         *ref_out = rf;
         SiftStatus::Ok
-    }
+    })
 }

@@ -218,35 +218,19 @@ pub(crate) unsafe fn sift_derived_packed_dv_src_gens(
         gens.len() as i32
     }
 }
-pub(crate) struct SiftDerivedPlanDvCheckExtentArgs<'a0, 'a1, 'a2> {
-    pub(crate) batch_dv: bool,
-    pub(crate) has_delvec_sec: bool,
-    pub(crate) dv_base_matches: bool,
-    pub(crate) part_ngranules: u32,
-    pub(crate) part_nrows: u64,
-    pub(crate) rec_span: u32,
-    pub(crate) rest_granules: u32,
-    pub(crate) rest_rows: u64,
-    pub(crate) full_source_granules: u32,
-    pub(crate) ngranules_out: &'a0 mut u32,
-    pub(crate) nrows_out: &'a1 mut u64,
-    pub(crate) base_ng_out: &'a2 mut u32,
-}
 pub(crate) fn sift_derived_plan_dv_check_extent(
-    SiftDerivedPlanDvCheckExtentArgs {
-        batch_dv,
-        has_delvec_sec,
-        dv_base_matches,
-        part_ngranules,
-        part_nrows,
-        rec_span,
-        rest_granules,
-        rest_rows,
-        full_source_granules,
-        ngranules_out,
-        nrows_out,
-        base_ng_out,
-    }: SiftDerivedPlanDvCheckExtentArgs<'_, '_, '_>,
+    batch_dv: bool,
+    has_delvec_sec: bool,
+    dv_base_matches: bool,
+    part_ngranules: u32,
+    part_nrows: u64,
+    rec_span: u32,
+    rest_granules: u32,
+    rest_rows: u64,
+    full_source_granules: u32,
+    ngranules_out: &mut u32,
+    nrows_out: &mut u64,
+    base_ng_out: &mut u32,
 ) {
     let e = plan_dv_check_extent(PlanDvCheckExtentArgs {
         batch_dv,

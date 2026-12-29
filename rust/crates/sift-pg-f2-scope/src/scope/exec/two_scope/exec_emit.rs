@@ -365,41 +365,22 @@ unsafe fn build_probe_slot(
     unsafe { switch_cx(old.cast()) };
     res
 }
-struct EmitOneTargetArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9> {
-    tp: &'a0 TwoScopePlan,
+unsafe fn emit_one_target(
+    tp: &TwoScopePlan,
     sc: *const sift_abi::HostScope,
     outer_group: *mut c_void,
-    g: &'a1 TwoEmitGroupC,
-    ids: &'a2 [i64],
-    kv_buf: &'a3 mut [CSiftVec],
-    keyvec: &'a4 mut [*mut CSiftVec],
-    spine_expr: &'a5 [*mut c_void],
+    g: &TwoEmitGroupC,
+    ids: &[i64],
+    kv_buf: &mut [CSiftVec],
+    keyvec: &mut [*mut CSiftVec],
+    spine_expr: &[*mut c_void],
     sp: *mut sift_abi::handles::SiftAggSpec,
     spine_cx: *mut sift_abi::HostMemCtx,
-    dv: &'a6 mut CSiftVec,
-    argvec: &'a7 mut [*mut CSiftVec],
-    acc: &'a8 [AggAccC],
+    dv: &mut CSiftVec,
+    argvec: &mut [*mut CSiftVec],
+    acc: &[AggAccC],
     batch_cx: *mut sift_abi::HostMemCtx,
-    err: &'a9 mut SiftErrBuf,
-}
-unsafe fn emit_one_target(
-    EmitOneTargetArgs {
-        tp,
-        sc,
-        outer_group,
-        g,
-        ids,
-        kv_buf,
-        keyvec,
-        spine_expr,
-        sp,
-        spine_cx,
-        dv,
-        argvec,
-        acc,
-        batch_cx,
-        err,
-    }: EmitOneTargetArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    err: &mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
     unsafe {
         f2s_pg_phase_visit(PV_TWO_TARGET);
@@ -413,13 +394,15 @@ unsafe fn emit_one_target(
                 *kv_buf[i].valid = 0;
                 kv_buf[i].len = 1;
                 if kp.kind == STWO_KEY_SPINE && !sp.is_null() {
-                    crate::check_status(spine_key_value(
-                        spine_cx.cast(),
-                        sp.cast(),
-                        spine_expr[i].cast(),
-                        (&raw mut kv_buf[i]).cast(),
-                        ktype as i32,
+                    crate::check_status(crate::status_of(
                         err,
+                        spine_key_value(
+                            spine_cx.cast(),
+                            sp.cast(),
+                            spine_expr[i].cast(),
+                            (&raw mut kv_buf[i]).cast(),
+                            ktype as i32,
+                        ),
                     ))?;
                 } else if kp.kind == STWO_KEY_CONST {
                     let (_, _, c_val, c_null) =
@@ -447,13 +430,15 @@ unsafe fn emit_one_target(
         bs.all_active = true;
         bs.mask[0] = 1;
         let upd_res = if g.neids == 0 {
-            let st = fold_group_batch(
-                outer_group.cast(),
-                (&raw mut bs).cast(),
-                keyvec.as_mut_ptr().cast(),
-                acc.as_ptr().cast_mut().cast(),
-                0,
+            let st = crate::status_of(
                 err,
+                fold_group_batch(
+                    outer_group.cast(),
+                    (&raw mut bs).cast(),
+                    keyvec.as_mut_ptr().cast(),
+                    acc.as_ptr().cast_mut().cast(),
+                    0,
+                ),
             );
             if st != SiftStatus::Ok {
                 Err(st)
@@ -498,13 +483,15 @@ unsafe fn emit_one_target(
                         *dv.data.cast::<i64>().add(idx) = id;
                     }
                 }
-                let st = fold_distinct_batch(
-                    outer_group.cast(),
-                    (&raw mut dbs).cast(),
-                    keyvec.as_mut_ptr().cast(),
-                    argvec.as_mut_ptr().cast(),
-                    j as i32,
+                let st = crate::status_of(
                     err,
+                    fold_distinct_batch(
+                        outer_group.cast(),
+                        (&raw mut dbs).cast(),
+                        keyvec.as_mut_ptr().cast(),
+                        argvec.as_mut_ptr().cast(),
+                        j as i32,
+                    ),
                 );
                 argvec[j] = ptr::null_mut();
                 if st != SiftStatus::Ok {
@@ -609,11 +596,13 @@ pub unsafe fn two_scope_emit_groups(
         let mut probe_slot = ptr::null_mut();
         let mut spine_cx = ptr::null_mut();
         if !spine_hash.is_null() {
-            probe_slot = out_pointer(|out| make_tuple_slot(arm_desc.cast(), out, err))?;
-            spine_cx = match out_pointer(|out| make_expression_context(out, err)) {
+            probe_slot =
+                out_pointer(|out| crate::status_of(err, make_tuple_slot(arm_desc.cast(), out)))?;
+            spine_cx = match out_pointer(|out| crate::status_of(err, make_expression_context(out)))
+            {
                 Ok(c) => c,
                 Err(st) => {
-                    let _ = drop_tuple_slot(probe_slot, err);
+                    let _ = crate::status_of(err, drop_tuple_slot(probe_slot));
                     return Err(st);
                 }
             };
@@ -622,7 +611,7 @@ pub unsafe fn two_scope_emit_groups(
             Ok(cx) => cx,
             Err(st) => {
                 if !probe_slot.is_null() {
-                    let _ = drop_tuple_slot(probe_slot, err);
+                    let _ = crate::status_of(err, drop_tuple_slot(probe_slot));
                 }
                 if !spine_cx.is_null() {
                     let _ = free_expression_context(spine_cx, err);
@@ -692,7 +681,10 @@ pub unsafe fn two_scope_emit_groups(
                     ret_st = s;
                     break;
                 }
-                let st = spine_next_group(spine_hash.cast(), probe_slot, 0, ptr::null_mut(), err);
+                let st = crate::status_of(
+                    err,
+                    spine_next_group(spine_hash.cast(), probe_slot, 0, ptr::null_mut()),
+                );
                 if st != SiftStatus::Ok {
                     ret_st = st;
                     break;
@@ -708,23 +700,23 @@ pub unsafe fn two_scope_emit_groups(
                     if sp.is_null() {
                         break;
                     }
-                    if let Err(s) = emit_one_target(EmitOneTargetArgs {
+                    if let Err(s) = emit_one_target(
                         tp,
                         sc,
                         outer_group,
-                        g: &g,
-                        ids: &ids,
-                        kv_buf: &mut kv_buf,
-                        keyvec: &mut keyvec,
-                        spine_expr: &spine_expr,
-                        sp: sp.cast(),
-                        spine_cx: spine_cx.cast(),
-                        dv: &mut dv,
-                        argvec: &mut argvec,
-                        acc: &acc,
+                        &g,
+                        &ids,
+                        &mut kv_buf,
+                        &mut keyvec,
+                        &spine_expr,
+                        sp.cast(),
+                        spine_cx.cast(),
+                        &mut dv,
+                        &mut argvec,
+                        &acc,
                         batch_cx,
                         err,
-                    }) {
+                    ) {
                         ret_st = s;
                         break;
                     }
@@ -732,29 +724,29 @@ pub unsafe fn two_scope_emit_groups(
                 if ret_st != SiftStatus::Ok {
                     break;
                 }
-            } else if let Err(s) = emit_one_target(EmitOneTargetArgs {
+            } else if let Err(s) = emit_one_target(
                 tp,
                 sc,
                 outer_group,
-                g: &g,
-                ids: &ids,
-                kv_buf: &mut kv_buf,
-                keyvec: &mut keyvec,
-                spine_expr: &spine_expr,
-                sp: ptr::null_mut(),
-                spine_cx: ptr::null_mut(),
-                dv: &mut dv,
-                argvec: &mut argvec,
-                acc: &acc,
+                &g,
+                &ids,
+                &mut kv_buf,
+                &mut keyvec,
+                &spine_expr,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                &mut dv,
+                &mut argvec,
+                &acc,
                 batch_cx,
                 err,
-            }) {
+            ) {
                 ret_st = s;
                 break;
             }
         }
         if !probe_slot.is_null() {
-            let _ = drop_tuple_slot(probe_slot, err);
+            let _ = crate::status_of(err, drop_tuple_slot(probe_slot));
         }
         if !spine_cx.is_null() {
             let _ = free_expression_context(spine_cx, err);

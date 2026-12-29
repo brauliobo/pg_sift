@@ -8,16 +8,14 @@ use crate::scope::store::chunk::tree_types::{
 use crate::scope::store::lineage::remap::CSiftScopeGenSwap;
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::ctree_flip_exec::{
-    CtreeChunkWire, CtreeHdrWire, FastFlipBuildRewritePrefixArgs, FastFlipInplaceSpanArgs,
-    KEY_RANGE_CHUNK_BYTES, PLANE_SPAN_BYTES, PackedRangeWire, fast_flip_build_rewrite_prefix,
-    fast_flip_find_meta_hdr_in_hraw, fast_flip_inplace_span, handoff_gen_stays,
-    mpost_extract_v3_partmap, parse_ctree_directory, validate_ctree_hdr_prefix,
+    CtreeChunkWire, CtreeHdrWire, KEY_RANGE_CHUNK_BYTES, PLANE_SPAN_BYTES, PackedRangeWire,
+    fast_flip_build_rewrite_prefix, fast_flip_find_meta_hdr_in_hraw, fast_flip_inplace_span,
+    handoff_gen_stays, mpost_extract_v3_partmap, parse_ctree_directory, validate_ctree_hdr_prefix,
 };
 /// Exact C ABI mirror of `F2bFlipSpan` (24 bytes) in `f2b_pg_hooks12_ext.c`.
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
+#[repr(C)]
 pub struct CF2bFlipSpan {
     pub dst: u64,
     pub src: u64,
@@ -109,9 +107,8 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_populate_reader(
     packed_len: u64,
     has_cow: bool,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let _f = || {
             let reader = &mut *r;
             let hdr_wire = to_hdr_wire(&reader.hdr);
@@ -169,47 +166,34 @@ pub(crate) unsafe fn sift_rs_f2b_ctree_populate_reader(
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
-    }
-}
-pub(crate) struct SiftRsF2bFastFlipInplaceCheckArgs<'a0, 'a1> {
-    pub(crate) r: &'a0 CScopeChunkReader,
-    pub(crate) sec_off: u64,
-    pub(crate) sec_len: u64,
-    pub(crate) sec_inline: bool,
-    pub(crate) part_inline: bool,
-    pub(crate) total_extents: u32,
-    pub(crate) stream_bytes: u64,
-    pub(crate) new_len: u32,
-    pub(crate) hsp_out: &'a1 mut u64,
+    })
 }
 pub(crate) unsafe fn sift_rs_f2b_fast_flip_inplace_check(
-    SiftRsF2bFastFlipInplaceCheckArgs {
-        r,
-        sec_off,
-        sec_len,
-        sec_inline,
-        part_inline,
-        total_extents,
-        stream_bytes,
-        new_len,
-        hsp_out,
-    }: SiftRsF2bFastFlipInplaceCheckArgs<'_, '_>,
+    r: &CScopeChunkReader,
+    sec_off: u64,
+    sec_len: u64,
+    sec_inline: bool,
+    part_inline: bool,
+    total_extents: u32,
+    stream_bytes: u64,
+    new_len: u32,
+    hsp_out: &mut u64,
 ) -> bool {
     unsafe {
         let reader = r;
         let hdr = to_hdr_wire(&reader.hdr);
         let c_chunks = opt_slice(reader.chunks, usize::from(reader.hdr.nchunks));
         let chunks: Vec<CtreeChunkWire> = c_chunks.iter().map(to_chunk_wire).collect();
-        let Some(hsp) = fast_flip_inplace_span(FastFlipInplaceSpanArgs {
-            hdr: &hdr,
-            chunks: &chunks,
-            em_off: reader.em_off,
-            em_len: reader.em_len,
-            dict_off: reader.dict_off,
-            dict_len: reader.dict_len,
-            dset: to_pr_wire(&reader.dset_stream),
-            lazy: to_pr_wire(&reader.lazy_groups),
-            opt_dir: to_pr_wire(&reader.opt_dir),
+        let Some(hsp) = fast_flip_inplace_span(
+            &hdr,
+            &chunks,
+            reader.em_off,
+            reader.em_len,
+            reader.dict_off,
+            reader.dict_len,
+            to_pr_wire(&reader.dset_stream),
+            to_pr_wire(&reader.lazy_groups),
+            to_pr_wire(&reader.opt_dir),
             sec_off,
             sec_len,
             sec_inline,
@@ -217,7 +201,7 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_inplace_check(
             total_extents,
             stream_bytes,
             new_len,
-        }) else {
+        ) else {
             return false;
         };
         *hsp_out = hsp;
@@ -246,29 +230,16 @@ pub(crate) fn sift_rs_f2b_fast_flip_find_hdr(
     *off_out = off as u64;
     true
 }
-pub(crate) struct SiftRsF2bFastFlipBuildPlanArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(crate) r: *const CScopeChunkReader,
-    pub(crate) hlz4_len: u32,
-    pub(crate) new_hot_hdr_crc: u32,
-    pub(crate) pfx_out: &'a0 mut *mut u8,
-    pub(crate) pfx_len_out: &'a1 mut u64,
-    pub(crate) spans_out: *mut CF2bFlipSpan,
-    pub(crate) nspans_out: &'a2 mut i32,
-    pub(crate) total_pos_out: &'a3 mut u64,
-    pub(crate) ok_out: &'a4 mut bool,
-}
 pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
-    SiftRsF2bFastFlipBuildPlanArgs {
-        r,
-        hlz4_len,
-        new_hot_hdr_crc,
-        pfx_out,
-        pfx_len_out,
-        spans_out,
-        nspans_out,
-        total_pos_out,
-        ok_out,
-    }: SiftRsF2bFastFlipBuildPlanArgs<'_, '_, '_, '_, '_>,
+    r: *const CScopeChunkReader,
+    hlz4_len: u32,
+    new_hot_hdr_crc: u32,
+    pfx_out: &mut *mut u8,
+    pfx_len_out: &mut u64,
+    spans_out: *mut CF2bFlipSpan,
+    nspans_out: &mut i32,
+    total_pos_out: &mut u64,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let reader = &*r;
@@ -291,21 +262,19 @@ pub(crate) unsafe fn sift_rs_f2b_fast_flip_build_plan(
             &chunks,
             reader.cold_end,
             reader.hot_hdr_start,
-            FastFlipBuildRewritePrefixArgs {
-                route_start: reader.route_start,
-                tail_start: reader.tail_start,
-                em_start: reader.em_start,
-                em_off: reader.em_off,
-                em_len: reader.em_len,
-                dict_start: reader.dict_start,
-                dict_off: reader.dict_off,
-                dict_len: reader.dict_len,
-                dr,
-                lr,
-                orng,
-                hlz4_len,
-                new_hot_hdr_crc,
-            },
+            reader.route_start,
+            reader.tail_start,
+            reader.em_start,
+            reader.em_off,
+            reader.em_len,
+            reader.dict_start,
+            reader.dict_off,
+            reader.dict_len,
+            dr,
+            lr,
+            orng,
+            hlz4_len,
+            new_hot_hdr_crc,
         ) else {
             *ok_out = false;
             return Ok(());

@@ -3,9 +3,8 @@ use crate::abi::consts::{DT_NOBEGIN, DT_NOEND, END_TIMESTAMP, MIN_TIMESTAMP};
 use crate::f2::scope::common::{DATEVAL_NOBEGIN, DATEVAL_NOEND, Datum, Oid};
 use crate::scope::exec::run::core::{scope_key_code, sort_dedup_key_idx};
 use crate::scope::exec::run::pg::{
-    F2sPgDatumOpArgs, F2sPgTzOpArgs, child_next, datum_copy, deconstruct_array_raw, eq2_coll,
-    eval_expr, f2s_pg_datum_op, f2s_pg_tz_op, hash1_coll, list_len, list_nth, pg_alloc, slot_col,
-    type_ops, tz_is_utc,
+    child_next, datum_copy, deconstruct_array_raw, eq2_coll, eval_expr, f2s_pg_datum_op,
+    f2s_pg_tz_op, hash1_coll, list_len, list_nth, pg_alloc, slot_col, type_ops, tz_is_utc,
 };
 use crate::shared::CScopeSpec;
 use core::ffi::c_void;
@@ -39,28 +38,15 @@ pub struct ScopeKeyListOut {
     pub kr_vals: Vec<*mut Datum>,
     pub kr_nulls: Vec<*mut bool>,
 }
-#[derive(Debug)]
-pub struct ScopeKeyListArgs<'a0> {
-    pub key_es: *mut c_void,
-    pub key_type: Oid,
-    pub array: bool,
-    pub rel_ps: *mut c_void,
-    pub km: *mut c_void,
-    pub ec: *mut c_void,
-    pub n_group_cols: i32,
-    pub err: &'a0 mut SiftErrBuf,
-}
 pub unsafe fn scope_key_list(
-    ScopeKeyListArgs {
-        key_es,
-        key_type,
-        array,
-        rel_ps,
-        km,
-        ec,
-        n_group_cols,
-        err,
-    }: ScopeKeyListArgs<'_>,
+    key_es: *mut c_void,
+    key_type: Oid,
+    array: bool,
+    rel_ps: *mut c_void,
+    km: *mut c_void,
+    ec: *mut c_void,
+    n_group_cols: i32,
+    err: &mut SiftErrBuf,
 ) -> Result<Option<ScopeKeyListOut>, SiftStatus> {
     unsafe {
         let mut named: Vec<i64> = Vec::new();
@@ -262,19 +248,7 @@ unsafe fn tz_op_call(
     err: *mut SiftErrBuf,
 ) -> Result<(i64, i64, i64, i32), SiftStatus> {
     let (mut o0, mut o1, mut o2, mut oi) = (o0_in, 0i64, 0i64, 0i32);
-    let st = unsafe {
-        f2s_pg_tz_op(F2sPgTzOpArgs {
-            op,
-            a_in: a,
-            b_in: b,
-            c_in: c,
-            o0: &mut o0,
-            o1: &mut o1,
-            o2: &mut o2,
-            oi: &mut oi,
-            err,
-        })
-    };
+    let st = unsafe { f2s_pg_tz_op(op, a, b, c, &mut o0, &mut o1, &mut o2, &mut oi, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -314,29 +288,16 @@ fn finish_conv_bound(
     let (v, val, clr) = eval_tz_to_ts_dst(t, 1, 0, 0, 0, strat, upper);
     finish_dst_bound(v, val, clr, out, hi_max)
 }
-struct EvalBoundArgs<'a0, 'a1, 'a2> {
+unsafe fn eval_bound(
     ec: *mut c_void,
     coltype: Oid,
     e: *mut c_void,
     btype: Oid,
-    strat: i32,
+    mut strat: i32,
     upper: bool,
-    out: &'a0 mut i64,
-    hi_max: Option<&'a1 mut bool>,
-    err: &'a2 mut SiftErrBuf,
-}
-unsafe fn eval_bound(
-    EvalBoundArgs {
-        ec,
-        coltype,
-        e,
-        btype,
-        mut strat,
-        upper,
-        out,
-        hi_max,
-        err,
-    }: EvalBoundArgs<'_, '_, '_>,
+    out: &mut i64,
+    hi_max: Option<&mut bool>,
+    err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     unsafe {
         if (strat & UTC_ONLY_BOUND) != 0 {
@@ -500,18 +461,18 @@ pub unsafe fn bucket_datum(
             } else {
                 (14, start)
             };
-            f2s_pg_datum_op(F2sPgDatumOpArgs {
+            f2s_pg_datum_op(
                 op,
-                fval: 0.0,
-                lo: 0,
-                hi: arg,
-                i0: sp.shift_months,
-                i1: sp.shift_days,
-                k0: sp.shift_time,
-                s: ptr::null(),
-                out: &mut out,
+                0.0,
+                0,
+                arg,
+                sp.shift_months,
+                sp.shift_days,
+                sp.shift_time,
+                ptr::null(),
+                &mut out,
                 err,
-            })
+            )
         } else if sp.month_type == DATEOID {
             let d = if start == DT_NOBEGIN {
                 DATEVAL_NOBEGIN
@@ -529,18 +490,7 @@ pub unsafe fn bucket_datum(
             } else {
                 (start / USECS_PER_DAY) as i32
             };
-            f2s_pg_datum_op(F2sPgDatumOpArgs {
-                op: 8,
-                fval: 0.0,
-                lo: 0,
-                hi: i64::from(d),
-                i0: 0,
-                i1: 0,
-                k0: 0,
-                s: ptr::null(),
-                out: &mut out,
-                err,
-            })
+            f2s_pg_datum_op(8, 0.0, 0, i64::from(d), 0, 0, 0, ptr::null(), &mut out, err)
         } else {
             return Ok(start as Datum);
         };
@@ -585,28 +535,15 @@ pub unsafe fn date_utc_bucket_safe(
         Ok(ovf0 == 0 && ovf1 == 0 && check_date_utc_bucket_safe(grain, bucket, t0, t1))
     }
 }
-#[derive(Debug)]
-pub struct MonthWindowArgs<'a0, 'a1, 'a2> {
-    pub ec: *mut c_void,
-    pub spec: &'a0 CScopeSpec,
-    pub lo: *const *mut c_void,
-    pub lo_type: *const Oid,
-    pub hi: *const *mut c_void,
-    pub hi_type: *const Oid,
-    pub w: &'a1 mut ScopeMonthWindowC,
-    pub err: &'a2 mut SiftErrBuf,
-}
 pub unsafe fn month_window(
-    MonthWindowArgs {
-        ec,
-        spec,
-        lo,
-        lo_type,
-        hi,
-        hi_type,
-        w,
-        err,
-    }: MonthWindowArgs<'_, '_, '_>,
+    ec: *mut c_void,
+    spec: &CScopeSpec,
+    lo: *const *mut c_void,
+    lo_type: *const Oid,
+    hi: *const *mut c_void,
+    hi_type: *const Oid,
+    w: &mut ScopeMonthWindowC,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         *w = ScopeMonthWindowC {
@@ -626,17 +563,17 @@ pub unsafe fn month_window(
         for i in 0..(spec.nlo.max(0) as usize) {
             let mut v = 0i64;
             let strat = *spec.bound_strat.add(i);
-            let bv = eval_bound(EvalBoundArgs {
+            let bv = eval_bound(
                 ec,
-                coltype: spec.time_type,
-                e: *lo.add(i),
-                btype: *lo_type.add(i),
+                spec.time_type,
+                *lo.add(i),
+                *lo_type.add(i),
                 strat,
-                upper: false,
-                out: &mut v,
-                hi_max: None,
+                false,
+                &mut v,
+                None,
                 err,
-            })?;
+            )?;
             if bv == BOUND_FALLBACK {
                 return Ok(false);
             }
@@ -649,17 +586,17 @@ pub unsafe fn month_window(
         for i in 0..(spec.nhi.max(0) as usize) {
             let (mut v, mut hm) = (0i64, false);
             let strat = *spec.bound_strat.add(spec.nlo as usize + i);
-            let bv = eval_bound(EvalBoundArgs {
+            let bv = eval_bound(
                 ec,
-                coltype: spec.time_type,
-                e: *hi.add(i),
-                btype: *hi_type.add(i),
+                spec.time_type,
+                *hi.add(i),
+                *hi_type.add(i),
                 strat,
-                upper: true,
-                out: &mut v,
-                hi_max: Some(&mut hm),
+                true,
+                &mut v,
+                Some(&mut hm),
                 err,
-            })?;
+            )?;
             if bv == BOUND_FALLBACK {
                 return Ok(false);
             }

@@ -4,7 +4,6 @@ use crate::scope::store::lineage::remap::{CScopeGenerationRunV3, CSiftScopeGenSw
 use core::ffi::c_char;
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::lineage_handoff::{HandoffMapPlanOutput, V3GenRunLike};
 use sift_f2_scope_store::list_meas::compute_elem_offsets;
 use sift_f2_scope_store::slot_dims::{
@@ -100,9 +99,8 @@ pub(crate) unsafe fn sift_rs_f2b_list_elem_offsets(
     len_null: *const bool,
     nr: u32,
     eoff_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         {
             let _f = || {
                 {
@@ -115,7 +113,7 @@ pub(crate) unsafe fn sift_rs_f2b_list_elem_offsets(
             };
             sift_pg_base::guard::run_ffi(err, _f)
         }
-    }
+    })
 }
 /* ---- 3. slot.c & dims.c FFI ---- */
 pub(crate) unsafe fn sift_rs_f2b_gen_map_put(

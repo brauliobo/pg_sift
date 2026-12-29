@@ -1,7 +1,6 @@
 pub(crate) use crate::f2::preagg::api::abi::CColSchema;
 pub(crate) use crate::scope::store::pg::{
-    SiftPgDecodeColsArgs, SiftPgViewOpenProjectArgs, sift_pg_bad_opt_err,
-    sift_pg_build_set_list_cube, sift_pg_col_value_lanes, sift_pg_decode_cols,
+    sift_pg_bad_opt_err, sift_pg_build_set_list_cube, sift_pg_col_value_lanes, sift_pg_decode_cols,
     sift_pg_f2_delta_attnum, sift_pg_granule_f8, sift_pg_granule_ints, sift_pg_granule_read_open,
     sift_pg_granule_str_codes, sift_pg_granule_strs, sift_pg_granule_tags_exact,
     sift_pg_list_append_int, sift_pg_list_append_ptr, sift_pg_list_has_int, sift_pg_list_has_str,

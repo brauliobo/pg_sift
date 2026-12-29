@@ -90,7 +90,12 @@ pub unsafe fn push_row_raw(
     n: &mut [bool],
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe { store_result_row(st_ptr, v.as_mut_ptr(), n.as_mut_ptr(), err) };
+    let st = unsafe {
+        crate::status_of(
+            err,
+            store_result_row(st_ptr, v.as_mut_ptr(), n.as_mut_ptr()),
+        )
+    };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -107,16 +112,18 @@ pub unsafe fn btree_open(
 ) -> Result<(*mut u8, u32, bool), SiftStatus> {
     let (mut bctx, mut ktype, mut ok) = (ptr::null_mut(), 0u32, false);
     let st = unsafe {
-        btree_cursor_open(crate::scope::leaf::entity_probe::BtreeCursorOpenArgs {
-            ctx_io: &mut bctx,
-            uix_oid: oid,
-            f0: is_table,
-            snap,
-            p0: rel.cast(),
-            oid_out: &mut ktype,
-            b_out: &mut ok,
+        crate::status_of(
             err,
-        })
+            btree_cursor_open(
+                &mut bctx,
+                oid,
+                is_table,
+                snap,
+                rel.cast(),
+                &mut ktype,
+                &mut ok,
+            ),
+        )
     };
     if st != SiftStatus::Ok {
         Err(st)
@@ -133,7 +140,10 @@ pub unsafe fn btree_eq_col(
 ) -> Result<bool, SiftStatus> {
     let mut eq = false;
     let st = unsafe {
-        btree_cursor_matches(cd, slot, (att as isize as *mut c_void).cast(), &mut eq, err)
+        crate::status_of(
+            err,
+            btree_cursor_matches(cd, slot, (att as isize as *mut c_void).cast(), &mut eq),
+        )
     };
     if st != SiftStatus::Ok {
         Err(st)
@@ -148,7 +158,12 @@ pub unsafe fn btree_probe(
     err: &mut SiftErrBuf,
 ) -> Result<(*mut u8, bool), SiftStatus> {
     let (mut slot, mut hit) = (ptr::null_mut::<c_void>(), false);
-    let st = unsafe { btree_cursor_probe(bctx, kdat, (&raw mut slot).cast(), &mut hit, err) };
+    let st = unsafe {
+        crate::status_of(
+            err,
+            btree_cursor_probe(bctx, kdat, (&raw mut slot).cast(), &mut hit),
+        )
+    };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -165,14 +180,9 @@ pub unsafe fn btree_eval(
 ) -> Result<(Datum, bool), SiftStatus> {
     let (mut val, mut isnull) = (0usize, false);
     let st = unsafe {
-        btree_cursor_eval(
-            bctx,
-            use_slot,
-            ec,
-            es,
-            (&raw mut val).cast(),
-            &mut isnull,
+        crate::status_of(
             err,
+            btree_cursor_eval(bctx, use_slot, ec, es, (&raw mut val).cast(), &mut isnull),
         )
     };
     if st != SiftStatus::Ok {
@@ -204,7 +214,7 @@ pub unsafe fn two_slot_op(
     k0: i64,
     err: *mut SiftErrBuf,
 ) -> Result<(), SiftStatus> {
-    let st = unsafe { slot_step(slot.cast(), i0, i1, k0, err) };
+    let st = unsafe { crate::status_of(err, slot_step(slot.cast(), i0, i1, k0)) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -216,7 +226,7 @@ pub unsafe fn two_store_of(
     index: *mut HostRel,
     err: &mut SiftErrBuf,
 ) -> Result<*mut u8, SiftStatus> {
-    unsafe { out_pointer(|out| index_store_pointer(index.cast(), out, err)) }
+    unsafe { out_pointer(|out| crate::status_of(err, index_store_pointer(index.cast(), out))) }
 }
 #[inline]
 pub unsafe fn two_star_dim(
@@ -224,14 +234,18 @@ pub unsafe fn two_star_dim(
     d: i32,
     err: &mut SiftErrBuf,
 ) -> Result<*mut u8, SiftStatus> {
-    unsafe { out_pointer(|out| star_dimension_pointer(star, d, out, err)) }
+    unsafe { out_pointer(|out| crate::status_of(err, star_dimension_pointer(star, d, out))) }
 }
 #[inline]
 pub unsafe fn two_spine_next(
     spine_hash: *mut u8,
     err: &mut SiftErrBuf,
 ) -> Result<*mut u8, SiftStatus> {
-    unsafe { out_pointer(|out| spine_next_group(spine_hash, ptr::null_mut(), 1, out, err)) }
+    unsafe {
+        out_pointer(|out| {
+            crate::status_of(err, spine_next_group(spine_hash, ptr::null_mut(), 1, out))
+        })
+    }
 }
 #[inline]
 pub unsafe fn two_base_type_ex(
@@ -260,7 +274,8 @@ pub unsafe fn two_cfg_meta_op(
     err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     let mut ok = false;
-    let st = unsafe { storage_read_step(cfg, store, meta, subop, 0, &mut ok, err) };
+    let st =
+        unsafe { crate::status_of(err, storage_read_step(cfg, store, meta, subop, 0, &mut ok)) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -275,14 +290,16 @@ pub unsafe fn two_const_unpack(
     let (mut c_val, mut c_null, mut c_type, mut is_c, mut ke) =
         (0usize, true, 0i64, false, ptr::null_mut());
     let st = unsafe {
-        constant_fields(
-            expr.cast_mut(),
-            (&raw mut c_val).cast(),
-            (&raw mut c_null).cast(),
-            &mut ke,
-            &mut c_type,
-            &mut is_c,
+        crate::status_of(
             err,
+            constant_fields(
+                expr.cast_mut(),
+                (&raw mut c_val).cast(),
+                (&raw mut c_null).cast(),
+                &mut ke,
+                &mut c_type,
+                &mut is_c,
+            ),
         )
     };
     if st != SiftStatus::Ok {
@@ -296,19 +313,19 @@ pub unsafe fn scope_need(sc: *mut HostScope) -> CSiftScopeNeedMask {
     let mut mask = CSiftScopeNeedMask::default();
     let mut eb = SiftErrBuf::uninit_header();
     unsafe {
-        let _ = f2s_pg_entity_op(crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
+        let _ = f2s_pg_entity_op(
             sc,
-            op: EntityOp::MeasureMask,
-            a0: 0,
-            a1: 0,
-            span: ScopeSpanC::ALL,
-            p0: (&raw mut mask).cast(),
-            p1: ptr::null_mut(),
-            p2: ptr::null_mut(),
-            u_out: ptr::null_mut(),
-            b_out: ptr::null_mut(),
-            err: eb.as_mut_ptr(),
-        });
+            EntityOp::MeasureMask,
+            0,
+            0,
+            ScopeSpanC::ALL,
+            (&raw mut mask).cast(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+            eb.as_mut_ptr(),
+        );
     }
     mask
 }
@@ -317,19 +334,19 @@ pub unsafe fn scope_close(sc: *mut HostScope) {
     if !sc.is_null() {
         let mut eb = SiftErrBuf::uninit_header();
         unsafe {
-            let _ = f2s_pg_entity_op(crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
+            let _ = f2s_pg_entity_op(
                 sc,
-                op: EntityOp::Close,
-                a0: 0,
-                a1: 0,
-                span: ScopeSpanC::ALL,
-                p0: ptr::null_mut(),
-                p1: ptr::null_mut(),
-                p2: ptr::null_mut(),
-                u_out: ptr::null_mut(),
-                b_out: ptr::null_mut(),
-                err: eb.as_mut_ptr(),
-            });
+                EntityOp::Close,
+                0,
+                0,
+                ScopeSpanC::ALL,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                eb.as_mut_ptr(),
+            );
         }
     }
 }
@@ -345,19 +362,19 @@ unsafe fn scope_open_entity_op(
 ) -> Result<*mut HostScope, SiftStatus> {
     let mut out_sc = ptr::null_mut::<c_void>();
     let st = unsafe {
-        f2s_pg_entity_op(crate::scope::leaf::entity_probe::F2sPgEntityOpArgs {
-            sc: ptr::null_mut(),
+        f2s_pg_entity_op(
+            ptr::null_mut(),
             op,
-            a0: flags,
-            a1: nkeys,
+            flags,
+            nkeys,
             span,
-            p0: args.as_mut_ptr().cast(),
-            p1: keys.cast_mut().cast(),
-            p2: (&raw mut out_sc).cast(),
-            u_out: ptr::null_mut(),
-            b_out: ptr::null_mut(),
+            args.as_mut_ptr().cast(),
+            keys.cast_mut().cast(),
+            (&raw mut out_sc).cast(),
+            ptr::null_mut(),
+            ptr::null_mut(),
             err,
-        })
+        )
     };
     if st != SiftStatus::Ok {
         Err(st)
@@ -365,34 +382,18 @@ unsafe fn scope_open_entity_op(
         Ok(out_sc.cast())
     }
 }
-#[derive(Debug)]
-pub struct ScopeOpenPlanArgs<'a0> {
-    pub rel: *mut HostRel,
-    pub sp: *const u8,
-    pub km: *mut u8,
-    pub snap: *mut HostSnap,
-    pub span: ScopeSpanC,
-    pub keys: *const i64,
-    pub nkeys: u32,
-    pub measures: SiftMeasMaskC,
-    pub need_dist: bool,
-    pub want_dim_bins: bool,
-    pub err: &'a0 mut SiftErrBuf,
-}
 pub unsafe fn scope_open_plan(
-    ScopeOpenPlanArgs {
-        rel,
-        sp,
-        km,
-        snap,
-        span,
-        keys,
-        nkeys,
-        measures,
-        need_dist,
-        want_dim_bins,
-        err,
-    }: ScopeOpenPlanArgs<'_>,
+    rel: *mut HostRel,
+    sp: *const u8,
+    km: *mut u8,
+    snap: *mut HostSnap,
+    span: ScopeSpanC,
+    keys: *const i64,
+    nkeys: u32,
+    measures: SiftMeasMaskC,
+    need_dist: bool,
+    want_dim_bins: bool,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut HostScope, SiftStatus> {
     let mut meas = measures;
     let mut args = [
@@ -405,34 +406,18 @@ pub unsafe fn scope_open_plan(
     let flags = i64::from(need_dist) | (i64::from(want_dim_bins) << 1);
     unsafe { scope_open_entity_op(EntityOp::Open, flags, nkeys, span, &mut args, keys, err) }
 }
-#[derive(Debug)]
-pub struct ScopeOpenStorageArgs<'a0, 'a1> {
-    pub storage: *const CSiftScopeStorage,
-    pub ord: i32,
-    pub snap: *mut HostSnap,
-    pub excl_col: i32,
-    pub keys: &'a0 i64,
-    pub nkeys: u32,
-    pub measures: SiftMeasMaskC,
-    pub dim_mask: u32,
-    pub need_dist: bool,
-    pub need_bins: bool,
-    pub err: &'a1 mut SiftErrBuf,
-}
 pub unsafe fn scope_open_storage(
-    ScopeOpenStorageArgs {
-        storage,
-        ord,
-        snap,
-        excl_col,
-        keys,
-        nkeys,
-        measures,
-        dim_mask,
-        need_dist,
-        need_bins,
-        err,
-    }: ScopeOpenStorageArgs<'_, '_>,
+    storage: *const CSiftScopeStorage,
+    ord: i32,
+    snap: *mut HostSnap,
+    excl_col: i32,
+    keys: &i64,
+    nkeys: u32,
+    measures: SiftMeasMaskC,
+    dim_mask: u32,
+    need_dist: bool,
+    need_bins: bool,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut HostScope, SiftStatus> {
     let mut meas = measures;
     let mut args = [
@@ -457,28 +442,15 @@ pub unsafe fn scope_open_storage(
         )
     }
 }
-#[derive(Debug)]
-pub struct ScopeOpenSummaryArgs<'a0> {
-    pub rel: *mut HostRel,
-    pub sp: *const u8,
-    pub km: *mut u8,
-    pub snap: *mut HostSnap,
-    pub span: ScopeSpanC,
-    pub keys: *const i64,
-    pub nkeys: u32,
-    pub err: &'a0 mut SiftErrBuf,
-}
 pub unsafe fn scope_open_summary(
-    ScopeOpenSummaryArgs {
-        rel,
-        sp,
-        km,
-        snap,
-        span,
-        keys,
-        nkeys,
-        err,
-    }: ScopeOpenSummaryArgs<'_>,
+    rel: *mut HostRel,
+    sp: *const u8,
+    km: *mut u8,
+    snap: *mut HostSnap,
+    span: ScopeSpanC,
+    keys: *const i64,
+    nkeys: u32,
+    err: &mut SiftErrBuf,
 ) -> Result<*mut HostScope, SiftStatus> {
     unsafe {
         let (info, aggs) = crate::f2::scope::exec::merge::read_scope_agg_items(sp.cast());
@@ -498,7 +470,7 @@ pub unsafe fn scope_open_summary(
         let need_dist = super::abi::spec_has_agg_kind(sp.cast(), true)
             || info.by_member
             || info.has_member_lookup;
-        scope_open_plan(ScopeOpenPlanArgs {
+        scope_open_plan(
             rel,
             sp,
             km,
@@ -506,10 +478,10 @@ pub unsafe fn scope_open_summary(
             span,
             keys,
             nkeys,
-            measures: SiftMeasMaskC::from_wire(measures),
+            SiftMeasMaskC::from_wire(measures),
             need_dist,
             want_dim_bins,
             err,
-        })
+        )
     }
 }

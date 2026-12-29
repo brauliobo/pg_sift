@@ -1,6 +1,6 @@
 use crate::cube::abi::*;
 use crate::f2::cube::abi::pg::{cube, cube_reads};
-use crate::f2::cube::{palloc, set_err};
+use crate::f2::cube::palloc;
 use crate::host::sift_mem_end;
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
@@ -15,31 +15,17 @@ pub fn sift_f2a_sbld_evict_l1_info(
         *time_leaf = br.spec.time_leaf;
     }
 }
-#[derive(Debug)]
-pub struct SiftF2aSbldL1InfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub b: *mut RustScopeBuild,
-    pub shape: *mut SiftScopeShapeC,
-    pub time_leaf: &'a0 mut i16,
-    pub l1_meas_only: &'a1 mut bool,
-    pub l1_full_shape: &'a2 mut bool,
-    pub no_opt_streams: &'a3 mut bool,
-    pub acc_cx: &'a4 mut *mut HostMemCtx,
-    pub acc_limit: &'a5 mut usize,
-    pub l1pool: &'a6 mut *mut crate::cube::abi::SiftScopePoolC,
-}
 #[inline]
 pub unsafe fn sift_f2a_sbld_l1_info(
-    SiftF2aSbldL1InfoArgs {
-        b,
-        shape,
-        time_leaf,
-        l1_meas_only,
-        l1_full_shape,
-        no_opt_streams,
-        acc_cx,
-        acc_limit,
-        l1pool,
-    }: SiftF2aSbldL1InfoArgs<'_, '_, '_, '_, '_, '_, '_>,
+    b: *mut RustScopeBuild,
+    shape: *mut SiftScopeShapeC,
+    time_leaf: &mut i16,
+    l1_meas_only: &mut bool,
+    l1_full_shape: &mut bool,
+    no_opt_streams: &mut bool,
+    acc_cx: &mut *mut HostMemCtx,
+    acc_limit: &mut usize,
+    l1pool: &mut *mut crate::cube::abi::SiftScopePoolC,
 ) {
     unsafe {
         let br = &mut *b;
@@ -60,8 +46,7 @@ pub fn sift_f2a_sbld_bump_l1_flushes(b: &mut RustScopeBuild) {
 pub unsafe fn sift_f2a_sbld_append_node(
     br: &mut RustScopeBuild,
     n: &NodeRecC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if br.nnodes == br.capnodes {
             let new_cap = if br.capnodes == 0 {
@@ -76,24 +61,19 @@ pub unsafe fn sift_f2a_sbld_append_node(
                 crate::f2::cube::repalloc_huge(br.nodes.cast(), bytes)
             };
             if ptr_new.is_null() {
-                return set_err(err, SiftStatus::ErrOom, "nodes palloc failed");
+                return Err(crate::err_of(SiftStatus::ErrOom, "nodes palloc failed"));
             }
             br.nodes = ptr_new.cast();
             br.capnodes = new_cap;
         }
         *br.nodes.add(br.nnodes as usize) = *n;
         br.nnodes += 1;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 #[inline]
 pub unsafe fn sift_f2a_mcxt_mem_allocated(cx: *mut HostMemCtx, recurse: bool) -> usize {
     unsafe { MemoryContextMemAllocated(cx, recurse) }
-}
-#[derive(Debug)]
-pub struct SiftF2aSbldTimeInfoArgs<'a5, 'a6> {
-    pub directory: &'a5 mut *mut crate::cube::abi::SiftScopePoolC,
-    pub block: &'a6 mut *mut crate::cube::abi::SiftScopePoolC,
 }
 #[inline]
 pub unsafe fn sift_f2a_sbld_time_info(
@@ -103,7 +83,8 @@ pub unsafe fn sift_f2a_sbld_time_info(
     pool_budget: &mut *mut c_void,
     order: &mut *mut c_void,
     cubes: &mut *mut crate::cube::abi::SiftScopePoolC,
-    SiftF2aSbldTimeInfoArgs { directory, block }: SiftF2aSbldTimeInfoArgs<'_, '_>,
+    directory: &mut *mut crate::cube::abi::SiftScopePoolC,
+    block: &mut *mut crate::cube::abi::SiftScopePoolC,
 ) {
     unsafe {
         let br = &mut *b;
@@ -203,62 +184,24 @@ pub unsafe fn sift_f2a_sbld_build_close_files(b_v: *mut crate::cube::abi::RustSc
         sift_mem_end(&raw mut b.mem);
     }
 }
-#[derive(Debug)]
-pub struct SiftF2aSbldPreaggInfoArgs<
-    'a0,
-    'a1,
-    'a2,
-    'a3,
-    'a4,
-    'a5,
-    'a6,
-    'a7,
-    'a8,
-    'a9,
-    'a10,
-    'a11,
-    'a12,
-    'a13,
-    'a14,
-> {
-    pub b_v: *mut RustScopeBuild,
-    pub src_v: *const SiftScopeGranSourceC,
-    pub has_part_preagg: &'a0 mut bool,
-    pub flags: &'a1 mut u32,
-    pub shape: &'a2 mut SiftScopeShapeC,
-    pub time_leaf: &'a3 mut i16,
-    pub has_list_meas: &'a4 mut bool,
-    pub store_l0: &'a5 mut bool,
-    pub row_filter: &'a6 mut bool,
-    pub key_shard_n: &'a7 mut u32,
-    pub key_shard_id: &'a8 mut u32,
-    pub nrings: &'a9 mut u32,
-    pub pm: &'a10 mut *const SiftScopePairMapC,
-    pub acc_cx: &'a11 mut *mut HostMemCtx,
-    pub gran_cx: &'a12 mut *mut HostMemCtx,
-    pub dset_filter_meas: &'a13 mut i32,
-    pub em_live: &'a14 mut bool,
-}
 pub unsafe fn sift_f2a_sbld_preagg_info(
-    SiftF2aSbldPreaggInfoArgs {
-        b_v,
-        src_v,
-        has_part_preagg,
-        flags,
-        shape,
-        time_leaf,
-        has_list_meas,
-        store_l0,
-        row_filter,
-        key_shard_n,
-        key_shard_id,
-        nrings,
-        pm,
-        acc_cx,
-        gran_cx,
-        dset_filter_meas,
-        em_live,
-    }: SiftF2aSbldPreaggInfoArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
+    b_v: *mut RustScopeBuild,
+    src_v: *const SiftScopeGranSourceC,
+    has_part_preagg: &mut bool,
+    flags: &mut u32,
+    shape: &mut SiftScopeShapeC,
+    time_leaf: &mut i16,
+    has_list_meas: &mut bool,
+    store_l0: &mut bool,
+    row_filter: &mut bool,
+    key_shard_n: &mut u32,
+    key_shard_id: &mut u32,
+    nrings: &mut u32,
+    pm: &mut *const SiftScopePairMapC,
+    acc_cx: &mut *mut HostMemCtx,
+    gran_cx: &mut *mut HostMemCtx,
+    dset_filter_meas: &mut i32,
+    em_live: &mut bool,
 ) {
     unsafe {
         let b = &*b_v;
@@ -312,9 +255,8 @@ pub unsafe fn sift_f2a_sbld_preagg_head(
     src_v: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     head: *mut SiftScopeGranHeadC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         cube::sift_pg_cube_memory_context_switch_to(
             src_v.cast_mut().cast(),
             head.cast(),
@@ -322,7 +264,7 @@ pub unsafe fn sift_f2a_sbld_preagg_head(
             gidx,
             err,
         )
-    }
+    })
 }
 #[inline]
 pub unsafe fn sift_f2a_sbld_preagg_call(
@@ -332,24 +274,25 @@ pub unsafe fn sift_f2a_sbld_preagg_call(
     ngranules: u32,
     ctx: *mut c_void,
     ok_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a_flag0: bool = Default::default();
-    let st = unsafe {
-        cube::sift_pg_cube_memory_context_switch_to_12_6(
-            src_v.cast_mut().cast(),
-            (*b_v).caller.cast(),
-            ctx,
-            base_gidx,
-            ngranules,
-            &raw mut a_flag0,
-            err,
-        )
-    };
-    if st == SiftStatus::Ok {
-        *ok_out = a_flag0;
-    }
-    st
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut a_flag0: bool = Default::default();
+        let st = unsafe {
+            cube::sift_pg_cube_memory_context_switch_to_12_6(
+                src_v.cast_mut().cast(),
+                (*b_v).caller.cast(),
+                ctx,
+                base_gidx,
+                ngranules,
+                &raw mut a_flag0,
+                err,
+            )
+        };
+        if st == SiftStatus::Ok {
+            *ok_out = a_flag0;
+        }
+        st
+    })
 }
 #[inline]
 pub fn sift_f2a_spec_join_info(
@@ -370,34 +313,24 @@ pub unsafe fn sift_f2a_pcw_pools_create(
     budget: *mut SiftScopePoolBudgetC,
     own_cx_out: *mut *mut HostMemCtx,
     p_out: *mut *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut own_cx = ptr::null_mut();
-        crate::try_status!(sift_f2a_allocset_exact_create(
-            cx,
-            c"scope pcontrib".as_ptr(),
-            &mut own_cx,
-            err
-        ));
+        sift_f2a_allocset_exact_create(cx, c"scope pcontrib".as_ptr(), &mut own_cx)?;
         let old = sift_f2a_mcxt_switch(own_cx);
         let p = palloc(core::mem::size_of::<RustPcwPools>(), true).cast::<RustPcwPools>();
         sift_f2a_mcxt_switch(old);
         if p.is_null() {
-            return set_err(err, SiftStatus::ErrOom, "pcw_pools palloc failed");
+            return Err(crate::err_of(SiftStatus::ErrOom, "pcw_pools palloc failed"));
         }
-        crate::try_status!(crate::host::sift_host_mcxt_register_cb(
-            own_cx,
-            pcw_pools_reset_cb,
-            p.cast(),
-            err
-        ));
-        crate::try_status!(crate::f2::cube::pool::sift_rs_f2a_scpool_init(
+        crate::call_host_ptr(|err| {
+            crate::host::sift_host_mcxt_register_cb(own_cx, pcw_pools_reset_cb, p.cast(), err)
+        })?;
+        crate::f2::cube::pool::sift_rs_f2a_scpool_init(
             &raw mut (*p).blob_pool,
             own_cx,
             pool_inline,
-            err,
-        ));
+        )?;
         crate::f2::cube::pool::sift_scpool_attach_budget(&raw mut (*p).blob_pool, budget);
         crate::f2::cube::pool::sort::sift_scsort_init(
             &raw mut (*p).entry_sort,
@@ -409,7 +342,7 @@ pub unsafe fn sift_f2a_pcw_pools_create(
         );
         *own_cx_out = own_cx;
         *p_out = p.cast();
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_f2a_pcw_pools_abort(p_v: *mut RustPcwPools) {
@@ -436,92 +369,27 @@ pub unsafe fn sift_f2a_pcw_pools_fields(
         *sort_budget = p.entry_sort.budget.cast();
     }
 }
-#[derive(Debug)]
-pub struct SiftF2aSbldPcontribInfoArgs<
-    'a0,
-    'a1,
-    'a2,
-    'a3,
-    'a4,
-    'a5,
-    'a6,
-    'a7,
-    'a8,
-    'a9,
-    'a10,
-    'a11,
-    'a12,
-    'a13,
-    'a14,
-    'a15,
-    'a16,
-    'a17,
-    'a18,
-> {
-    pub b_v: *mut RustScopeBuild,
-    pub track: &'a0 mut bool,
-    pub has_part_ids: &'a1 mut bool,
-    pub l1_full_shape: &'a2 mut bool,
-    pub cur_part_id: &'a3 mut u64,
-    pub cur_part_gen: &'a4 mut u64,
-    pub shape: &'a5 mut SiftScopeShapeC,
-    pub time_leaf: &'a6 mut i16,
-    pub flags: &'a7 mut u32,
-    pub run_cx: &'a8 mut *mut HostMemCtx,
-    pub acc_cx: &'a9 mut *mut HostMemCtx,
-    pub l1pool_limit: &'a10 mut u64,
-    pub pool_budget: &'a11 mut *mut SiftScopePoolBudgetC,
-    pub pcw: &'a12 mut *mut SiftPartContribWriterC,
-    pub pcw_sec: &'a13 mut *mut SiftScopeSectionC,
-    pub pcw_hdr: &'a14 mut *mut SiftScopePartContribHdrC,
-    pub pcw_ready: &'a15 mut bool,
-    pub nruns: &'a16 mut u32,
-    pub nactive: &'a17 mut u32,
-    pub keys: &'a18 mut *mut *mut KeyAccC,
-}
 pub unsafe fn sift_f2a_sbld_pcontrib_info(
-    SiftF2aSbldPcontribInfoArgs {
-        b_v,
-        track,
-        has_part_ids,
-        l1_full_shape,
-        cur_part_id,
-        cur_part_gen,
-        shape,
-        time_leaf,
-        flags,
-        run_cx,
-        acc_cx,
-        l1pool_limit,
-        pool_budget,
-        pcw,
-        pcw_sec,
-        pcw_hdr,
-        pcw_ready,
-        nruns,
-        nactive,
-        keys,
-    }: SiftF2aSbldPcontribInfoArgs<
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-        '_,
-    >,
+    b_v: *mut RustScopeBuild,
+    track: &mut bool,
+    has_part_ids: &mut bool,
+    l1_full_shape: &mut bool,
+    cur_part_id: &mut u64,
+    cur_part_gen: &mut u64,
+    shape: &mut SiftScopeShapeC,
+    time_leaf: &mut i16,
+    flags: &mut u32,
+    run_cx: &mut *mut HostMemCtx,
+    acc_cx: &mut *mut HostMemCtx,
+    l1pool_limit: &mut u64,
+    pool_budget: &mut *mut SiftScopePoolBudgetC,
+    pcw: &mut *mut SiftPartContribWriterC,
+    pcw_sec: &mut *mut SiftScopeSectionC,
+    pcw_hdr: &mut *mut SiftScopePartContribHdrC,
+    pcw_ready: &mut bool,
+    nruns: &mut u32,
+    nactive: &mut u32,
+    keys: &mut *mut *mut KeyAccC,
 ) {
     unsafe {
         let b = &mut *b_v;
@@ -563,29 +431,15 @@ pub fn sift_f2a_sbld_pcontrib_set_ready(
         b.pcw_ready = ready;
     }
 }
-#[derive(Debug)]
-pub struct SiftF2aMergeJobPcontribInfoArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    pub job_v: *const SiftScopeMergeJobC,
-    pub nsrc: &'a0 mut u32,
-    pub metas_out: &'a1 mut *const *const SiftScopeMetaC,
-    pub shape: *mut SiftScopeShapeC,
-    pub time_leaf: &'a2 mut i16,
-    pub has_multi: &'a3 mut bool,
-    pub pool_budget: &'a4 mut *mut SiftScopePoolBudgetC,
-    pub err: &'a5 mut SiftErrBuf,
-}
 pub unsafe fn sift_f2a_merge_job_pcontrib_info(
-    SiftF2aMergeJobPcontribInfoArgs {
-        job_v,
-        nsrc,
-        metas_out,
-        shape,
-        time_leaf,
-        has_multi,
-        pool_budget,
-        err,
-    }: SiftF2aMergeJobPcontribInfoArgs<'_, '_, '_, '_, '_, '_>,
-) -> SiftStatus {
+    job_v: *const SiftScopeMergeJobC,
+    nsrc: &mut u32,
+    metas_out: &mut *const *const SiftScopeMetaC,
+    shape: *mut SiftScopeShapeC,
+    time_leaf: &mut i16,
+    has_multi: &mut bool,
+    pool_budget: &mut *mut SiftScopePoolBudgetC,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let job = &*job_v;
         let sp = &*job.spec;
@@ -597,7 +451,7 @@ pub unsafe fn sift_f2a_merge_job_pcontrib_info(
             || (!sp.source.is_null() && (*sp.source).multi_part_ids);
         *pool_budget = sp.pool_budget;
         if job.nsrc == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let arr = palloc(
             (job.nsrc as usize) * core::mem::size_of::<*const SiftScopeMetaC>(),
@@ -605,13 +459,13 @@ pub unsafe fn sift_f2a_merge_job_pcontrib_info(
         )
         .cast::<*const SiftScopeMetaC>();
         if arr.is_null() {
-            return set_err(err, SiftStatus::ErrOom, "palloc failed");
+            return Err(crate::err_of(SiftStatus::ErrOom, "palloc failed"));
         }
         for i in 0..job.nsrc as usize {
             *arr.add(i) = (*job.src.add(i)).meta;
         }
         *metas_out = arr.cast_const();
-        SiftStatus::Ok
+        Ok(())
     }
 }
 #[inline]

@@ -13,11 +13,11 @@ use crate::f2::cube::dim::{
     sift_sdim_release, sift_sdim_search, sift_sdim_sort,
 };
 use crate::f2::cube::extrema::{
-    TimeMergeArgs, TimeSubArgs, dim_key_checked, dim_rec, dset_full_has, dset_mark_overflow,
-    dset_norm, i128_from_a8, i128_to_a8, leaf_add_val, leaf_at, leaf_bin_sub, leaf_flags,
-    leaf_merge, mm_and, mm_andnot, mm_any, mm_eq, mm_low_bits, mm_or, mm_popcount, mm_set, mm_test,
-    need_group_mask, rec_bins_mut, rec_cnt_mut, rec_ext_mut, rec_key, rec_m_mut, rec_size,
-    shape_bin_ord, time_add_one, time_merge, time_sub,
+    dim_key_checked, dim_rec, dset_full_has, dset_mark_overflow, dset_norm, i128_from_a8,
+    i128_to_a8, leaf_add_val, leaf_at, leaf_bin_sub, leaf_flags, leaf_merge, mm_and, mm_andnot,
+    mm_any, mm_eq, mm_low_bits, mm_or, mm_popcount, mm_set, mm_test, need_group_mask, rec_bins_mut,
+    rec_cnt_mut, rec_ext_mut, rec_key, rec_m_mut, rec_size, shape_bin_ord, time_add_one,
+    time_merge, time_sub,
 };
 use crate::f2::cube::{palloc, pfree, repalloc_or_alloc, set_err};
 use crate::host::sift_dset_filter_cube_row;
@@ -226,33 +226,30 @@ pub(crate) unsafe fn init_cube(
     let bytes = usize::from(shape.nmeas) * size_of::<SiftScopeLeafAggC>();
     unsafe { init_view(a, shape, palloc(bytes, false).cast()) }
 }
-unsafe fn init_status(result: Result<(), SiftError>, err: *mut SiftErrBuf) -> SiftStatus {
-    match result {
+unsafe fn init_status(result: Result<(), SiftError>) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| match result {
         Ok(()) => SiftStatus::Ok,
         Err(e) => unsafe { crate::guard::write_error(err, &e) },
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_scube_init_group(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { init_status(init_group(a, shape), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { init_status(init_group(a, shape)) }
 }
 pub unsafe fn sift_rs_f2a_scube_view(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
     leaf: *mut SiftScopeLeafAggC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { init_status(init_view(a, shape, leaf), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { init_status(init_view(a, shape, leaf)) }
 }
 pub unsafe fn sift_rs_f2a_scube_init(
     a: *mut SiftScopeCubeAccC,
     shape: SiftScopeShapeC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { init_status(init_cube(a, shape), err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { init_status(init_cube(a, shape)) }
 }
 pub(crate) use self::{
     sift_rs_f2a_scube_init as scube_init_inner,
@@ -417,12 +414,12 @@ pub(crate) unsafe fn sift_scube_clear(a: *mut SiftScopeCubeAccC) {
                 pfree(ar.leaf);
             }
             {
-                let _ = scube_init_group_inner(a, shape, &mut eb);
+                let _ = crate::status_of(&mut eb, scube_init_group_inner(a, shape));
             }
         } else {
             let leaf = ar.leaf;
             {
-                let _ = scube_view_inner(a, shape, leaf, &mut eb);
+                let _ = crate::status_of(&mut eb, scube_view_inner(a, shape, leaf));
             }
         }
         for (i, d) in keep[..ndall].iter().enumerate() {

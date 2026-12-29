@@ -55,8 +55,8 @@ pub struct CSiftScopeFilterExec {
     pub set: SiftScopeDimSetC,
 }
 /// C-ABI mirror of `SiftScopeDimExec` (`src/col/f2/agg/ffi.h`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
+#[repr(C)]
 pub struct CSiftScopeDimExec {
     pub joins: *mut CSiftScopeJoinKeys,
     pub filters: *mut CSiftScopeFilterExec,
@@ -109,8 +109,8 @@ pub struct CSiftScopeDerivedDim {
     pub inputs: *mut CSiftScopeDerivedInput,
 }
 /// C-ABI mirror of `SiftScopeDimExt` (`src/col/f2/agg/ffi.h`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
+#[repr(C)]
 pub struct CSiftScopeDimExt {
     pub use_ext: bool,
     pub joins: *mut CSiftScopeJoinExt,

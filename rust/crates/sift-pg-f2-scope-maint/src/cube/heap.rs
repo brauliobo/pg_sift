@@ -4,7 +4,7 @@ use crate::f2::cube::{palloc, pfree, regrow_in, repalloc_or_alloc, set_err};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::{ptr, slice};
-use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, SiftStatus};
 use sift_f2_cube::heap_alg::{
     MaxHeapView, TopKEntry, TopKNewest, TopKOrderView, newest_cmp, topk_depth, topk_encode_wire,
     topk_excl_mask, topk_insert_sift_up, topk_offer_full, topk_truncated, topk_wants,
@@ -95,18 +95,15 @@ pub unsafe fn sift_mheap_free(h: *mut SiftMaxHeapC) {
         pfree((*h).pos);
     }
 }
-pub unsafe fn sift_mheap_set(h: *mut SiftMaxHeapC, k: u32) {
+unsafe fn with_mheap_view(h: *mut SiftMaxHeapC, f: impl FnOnce(&mut MaxHeapView<'_>)) {
     if h.is_null() {
         return;
     }
-    let (hr, size, ord, pos) = unsafe {
-        let hr = &mut *h;
-        let cap = hr.cap as usize;
-        let size = slice::from_raw_parts(hr.size, cap);
-        let ord = slice::from_raw_parts_mut(hr.ord, cap);
-        let pos = slice::from_raw_parts_mut(hr.pos, cap);
-        (hr, size, ord, pos)
-    };
+    let hr = unsafe { &mut *h };
+    let cap = hr.cap as usize;
+    let size = unsafe { sift_pg_base::guard::opt_slice(hr.size, cap) };
+    let ord = unsafe { sift_pg_base::guard::opt_slice_mut(hr.ord, cap) };
+    let pos = unsafe { sift_pg_base::guard::opt_slice_mut(hr.pos, cap) };
     let mut view = MaxHeapView {
         n: hr.n,
         cmps: hr.cmps,
@@ -114,32 +111,15 @@ pub unsafe fn sift_mheap_set(h: *mut SiftMaxHeapC, k: u32) {
         ord,
         pos,
     };
-    view.set(k);
+    f(&mut view);
     hr.n = view.n;
     hr.cmps = view.cmps;
 }
+pub unsafe fn sift_mheap_set(h: *mut SiftMaxHeapC, k: u32) {
+    unsafe { with_mheap_view(h, |v| v.set(k)) };
+}
 pub unsafe fn sift_mheap_remove(h: *mut SiftMaxHeapC, k: u32) {
-    if h.is_null() {
-        return;
-    }
-    let (hr, size, ord, pos) = unsafe {
-        let hr = &mut *h;
-        let cap = hr.cap as usize;
-        let size = slice::from_raw_parts(hr.size, cap);
-        let ord = slice::from_raw_parts_mut(hr.ord, cap);
-        let pos = slice::from_raw_parts_mut(hr.pos, cap);
-        (hr, size, ord, pos)
-    };
-    let mut view = MaxHeapView {
-        n: hr.n,
-        cmps: hr.cmps,
-        size,
-        ord,
-        pos,
-    };
-    view.remove(k);
-    hr.n = view.n;
-    hr.cmps = view.cmps;
+    unsafe { with_mheap_view(h, |v| v.remove(k)) };
 }
 pub unsafe fn sift_mheap_top(h: *const SiftMaxHeapC) -> u32 {
     if h.is_null() {
@@ -155,29 +135,30 @@ pub unsafe fn sift_rs_f2a_topk_order_add(
     cx: *mut HostMemCtx,
     base: u32,
     rank: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let or = &mut *o;
-        if or.nparts > 0 && *or.base.add(or.nparts as usize - 1) >= base {
-            return set_err(
-                err,
-                SiftStatus::ErrInvariant,
-                "scope ring: part at granule below the last",
-            );
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        unsafe {
+            let or = &mut *o;
+            if or.nparts > 0 && *or.base.add(or.nparts as usize - 1) >= base {
+                return set_err(
+                    err,
+                    SiftStatus::ErrInvariant,
+                    "scope ring: part at granule below the last",
+                );
+            }
+            if or.nparts == or.cap {
+                or.cap = (or.cap * 2).max(16);
+                let bytes = (or.cap as usize) * size_of::<u32>();
+                or.base = regrow_in(cx, or.base.cast::<u8>(), bytes).cast::<u32>();
+                or.rank = regrow_in(cx, or.rank.cast::<u8>(), bytes).cast::<u32>();
+            }
+            let idx = or.nparts as usize;
+            *or.base.add(idx) = base;
+            *or.rank.add(idx) = rank;
+            or.nparts += 1;
         }
-        if or.nparts == or.cap {
-            or.cap = (or.cap * 2).max(16);
-            let bytes = (or.cap as usize) * size_of::<u32>();
-            or.base = regrow_in(cx, or.base.cast::<u8>(), bytes).cast::<u32>();
-            or.rank = regrow_in(cx, or.rank.cast::<u8>(), bytes).cast::<u32>();
-        }
-        let idx = or.nparts as usize;
-        *or.base.add(idx) = base;
-        *or.rank.add(idx) = rank;
-        or.nparts += 1;
-    }
-    SiftStatus::Ok
+        SiftStatus::Ok
+    })
 }
 pub unsafe fn sift_topk_truncated(h: *const SiftTopKHeapC) -> bool {
     let hr = unsafe { &*h };
@@ -267,8 +248,7 @@ pub unsafe fn sift_rs_f2a_topk_write(
     wide: bool,
     out: *mut c_void,
     n_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (entries, total_n, ord) = {
             let hr = &*h;
@@ -281,17 +261,14 @@ pub unsafe fn sift_rs_f2a_topk_write(
         };
         let mut encoded = Vec::new();
         if let Err(msg) = topk_encode_wire(entries, ord, wide, &mut encoded) {
-            return set_err(err, SiftStatus::ErrInvariant, msg);
+            return Err(crate::err_of(SiftStatus::ErrInvariant, msg));
         }
         if !encoded.is_empty() {
-            crate::try_status!(sift_host_stringinfo_append(
-                out.cast(),
-                encoded.as_ptr(),
-                encoded.len(),
-                err
-            ));
+            crate::call_host_ptr(|err| {
+                sift_host_stringinfo_append(out.cast(), encoded.as_ptr(), encoded.len(), err)
+            })?;
         }
         *n_out = total_n;
-        SiftStatus::Ok
+        Ok(())
     }
 }

@@ -191,18 +191,14 @@ pub(super) unsafe fn read_section_into(
     len: u64,
     dst: *mut u8,
 ) -> Result<(), SiftError> {
-    crate::guard::call_host(|err| unsafe {
-        super::pg_leaf::sift_f2b_hook_bytes_read(obj, off, len, dst, err)
-    })
+    unsafe { super::pg_leaf::sift_f2b_hook_bytes_read(obj, off, len, dst) }
 }
 pub(super) unsafe fn write_scope_data(
     out: *mut crate::cube::abi::SiftScopeWriteC,
     data: *const u8,
     len: u64,
 ) -> Result<(), SiftError> {
-    crate::guard::call_host(|err| unsafe {
-        super::pg_leaf::sift_f2b_hook_scope_write(out, data, len, err)
-    })
+    unsafe { super::pg_leaf::sift_f2b_hook_scope_write(out, data, len) }
 }
 pub(crate) fn scope_write_bytes(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -236,7 +232,10 @@ pub(crate) fn create_temp_allocset(
 ) -> Result<(*mut HostMemCtx, *mut HostMemCtx), SiftError> {
     let (mut cx, mut out_cx) = (ptr::null_mut(), ptr::null_mut());
     call_eb(|eb| unsafe {
-        map_cells::sift_f2b_hook_allocset_create(name.as_ptr(), &mut cx, &mut out_cx, eb)
+        crate::status_of(
+            eb,
+            map_cells::sift_f2b_hook_allocset_create(name.as_ptr(), &mut cx, &mut out_cx),
+        )
     })?;
     Ok((cx, out_cx))
 }
@@ -253,8 +252,11 @@ pub(crate) fn scope_write_try_mark_reused(
     unsafe {
         let mut ok = false;
         call_eb(|eb| {
-            super::chunk::planes_io::sift_f2b_hook_write_mark_reused(
-                &*out, old_off, len, tag, &mut ok, eb,
+            crate::status_of(
+                eb,
+                super::chunk::planes_io::sift_f2b_hook_write_mark_reused(
+                    &*out, old_off, len, tag, &mut ok,
+                ),
             )
         })?;
         if ok {
@@ -449,8 +451,14 @@ pub(crate) unsafe fn horizon_begin_pair(rel: *mut HostRel, summary: *mut sift_ab
     if summary != rel.cast() {
         unsafe {
             sift_pg_base::pg::frame::pg_rs_call(rel, |eb| {
-                crate::try_status!(crate::scope::store::pg::sift_pg_horizon_vac_begin(rel, eb));
-                let s2 = crate::scope::store::pg::sift_pg_horizon_vac_begin(summary, eb);
+                crate::try_status!(crate::status_of(
+                    eb,
+                    crate::scope::store::pg::sift_pg_horizon_vac_begin(rel)
+                ));
+                let s2 = crate::status_of(
+                    eb,
+                    crate::scope::store::pg::sift_pg_horizon_vac_begin(summary),
+                );
                 if s2 != SiftStatus::Ok {
                     crate::host::sift_horizon_vacuum_read_end(rel);
                     return s2;

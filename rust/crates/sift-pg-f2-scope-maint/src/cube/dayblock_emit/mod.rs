@@ -8,8 +8,7 @@ use crate::f2::cube::abi::{
 use crate::f2::cube::cube::{scope_month_of, sift_smonth_sort};
 use crate::f2::cube::cubewire::scube_write_ex_vec;
 use crate::f2::cube::dayblock::{
-    DayblockPackMonthVecArgs, dayblock_pack_month_vec, sift_scope_day_start, sift_sday_sort,
-    sift_test_scope_force_dense,
+    dayblock_pack_month_vec, sift_scope_day_start, sift_sday_sort, sift_test_scope_force_dense,
 };
 use crate::f2::cube::dayblock_sparse::sift_rs_f2a_dayblock_pack_key;
 use crate::f2::cube::opt_stream::opt_rebind_cube_vec;
@@ -58,7 +57,10 @@ unsafe fn stream_cube(
 ) -> Result<u32, SiftStatus> {
     unsafe {
         let mut cb = Vec::new();
-        let st = scube_write_ex_vec(&mut cb, cube, opt, ext_top2_key_min(cube.row_count), err);
+        let st = crate::status_of(
+            err,
+            scube_write_ex_vec(&mut cb, cube, opt, ext_top2_key_min(cube.row_count)),
+        );
         if !st.is_ok() {
             return Err(st);
         }
@@ -90,17 +92,17 @@ unsafe fn copy_or_rebind_cube(
             (*opt).base_src == m
         };
         if can_stream {
-            crate::check_status(sift_f2a_scope_stream_range(
-                out,
-                sec,
-                off,
-                u64::from(len),
+            crate::check_status(crate::status_of(
                 err,
+                sift_f2a_scope_stream_range(out, sec, off, u64::from(len)),
             ))?;
             return Ok(len);
         }
         let mut cb = Vec::new();
-        crate::check_status(opt_rebind_cube_vec(&mut cb, m, sec, off, len, opt, err))?;
+        crate::check_status(crate::status_of(
+            err,
+            opt_rebind_cube_vec(&mut cb, m, sec, off, len, opt),
+        ))?;
         let out_len = cb.len() as u32;
         if out_len == len {
             let (owned, prev) = crate::f2::cube::bytes_view(sec, off, u64::from(len), err)?;
@@ -109,17 +111,17 @@ unsafe fn copy_or_rebind_cube(
                 pfree(owned);
             }
             if same {
-                crate::check_status(sift_f2a_scope_stream_range(
-                    out,
-                    sec,
-                    off,
-                    u64::from(len),
+                crate::check_status(crate::status_of(
                     err,
+                    sift_f2a_scope_stream_range(out, sec, off, u64::from(len)),
                 ))?;
                 return Ok(out_len);
             }
         }
-        let st = sift_f2a_scope_write(out, cb.as_ptr().cast(), u64::from(out_len), err);
+        let st = crate::status_of(
+            err,
+            sift_f2a_scope_write(out, cb.as_ptr().cast(), u64::from(out_len)),
+        );
         if !st.is_ok() {
             return Err(st);
         }
@@ -140,9 +142,17 @@ unsafe fn read_sec_footer(
     }
     let mut f = [0u32; 2];
     crate::check_status(unsafe {
-        sift_f2a_bytes_read(s, slen - 16, 8, f.as_mut_ptr().cast(), err)
+        crate::status_of(
+            err,
+            sift_f2a_bytes_read(s, slen - 16, 8, f.as_mut_ptr().cast()),
+        )
     })?;
-    let st = unsafe { sift_f2a_bytes_read(s, slen - 8, 8, ptr::from_mut(pool).cast(), err) };
+    let st = unsafe {
+        crate::status_of(
+            err,
+            sift_f2a_bytes_read(s, slen - 8, 8, ptr::from_mut(pool).cast()),
+        )
+    };
     if !st.is_ok() {
         return Err(st);
     }
@@ -168,12 +178,14 @@ unsafe fn first_of_key(
         let mid = lo + (hi - lo) / 2;
         let mut ko = 0u32;
         crate::check_status(unsafe {
-            sift_f2a_bytes_read(
-                s,
-                off + u64::from(mid) * size,
-                4,
-                ptr::from_mut(&mut ko).cast(),
+            crate::status_of(
                 err,
+                sift_f2a_bytes_read(
+                    s,
+                    off + u64::from(mid) * size,
+                    4,
+                    ptr::from_mut(&mut ko).cast(),
+                ),
             )
         })?;
         if ko < key_ord {
@@ -184,37 +196,20 @@ unsafe fn first_of_key(
     }
     Ok(lo)
 }
-pub(crate) struct CopyDayblockRunArgs {
-    pub(crate) s: *const crate::cube::abi::SiftScopeSectionC,
-    pub(crate) off: u64,
-    pub(crate) cnt: u32,
-    pub(crate) old_ord: u32,
-    pub(crate) new_ord: u32,
-    pub(crate) out: *mut crate::cube::abi::SiftScopeWriteC,
-    pub(crate) base: u64,
-    pub(crate) entries: *mut *mut SiftScopeDayBlockEntryC,
-    pub(crate) ne: *mut u32,
-    pub(crate) cap: *mut u32,
-    pub(crate) dir_mcxt: *mut HostMemCtx,
-    pub(crate) err: *mut SiftErrBuf,
-}
 unsafe fn copy_dayblock_run(
-    CopyDayblockRunArgs {
-        s,
-        off,
-        cnt,
-        old_ord,
-        new_ord,
-        out,
-        base,
-        entries,
-        ne,
-        cap,
-        dir_mcxt,
-        err,
-    }: CopyDayblockRunArgs,
-) -> SiftStatus {
-    unsafe {
+    s: *const crate::cube::abi::SiftScopeSectionC,
+    off: u64,
+    cnt: u32,
+    old_ord: u32,
+    new_ord: u32,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    base: u64,
+    entries: *mut *mut SiftScopeDayBlockEntryC,
+    ne: *mut u32,
+    cap: *mut u32,
+    dir_mcxt: *mut HostMemCtx,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let e_sz = size_of::<SiftScopeDayBlockEntryC>() as u64;
         let start = sift_pg_base::try_status!(value, first_of_key(s, off, cnt, e_sz, old_ord, err));
         for i in start..cnt {
@@ -227,21 +222,21 @@ unsafe fn copy_dayblock_run(
                 break;
             }
             let at = sift_f2a_write_len(out) - base;
-            crate::try_status!(sift_f2a_scope_stream_range(
-                out,
-                s,
-                e.off,
-                u64::from(e.len),
-                err
+            crate::try_status!(crate::status_of(
+                err,
+                sift_f2a_scope_stream_range(out, s, e.off, u64::from(e.len))
             ));
             e.key_ord = new_ord;
             e.off = at;
-            crate::try_status!(excl::dir_push(dir_mcxt, entries, ne, cap, 64, e, err));
+            crate::try_status!(crate::status_of(
+                err,
+                excl::dir_push(dir_mcxt, entries, ne, cap, 64, e)
+            ));
         }
         SiftStatus::Ok
-    }
+    })
 }
-struct CopyYearFromMetaArgs {
+unsafe fn copy_year_from_meta(
     m: *const crate::cube::abi::SiftScopeMetaC,
     old_ord: u32,
     new_ord: u32,
@@ -252,24 +247,8 @@ struct CopyYearFromMetaArgs {
     cap: *mut u32,
     dir_mcxt: *mut HostMemCtx,
     opt: *mut SiftOptWritersC,
-    err: *mut SiftErrBuf,
-}
-unsafe fn copy_year_from_meta(
-    CopyYearFromMetaArgs {
-        m,
-        old_ord,
-        new_ord,
-        out,
-        base,
-        cells,
-        nc,
-        cap,
-        dir_mcxt,
-        opt,
-        err,
-    }: CopyYearFromMetaArgs,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (mut l2_year, mut dayblocks, mut excl) = (ptr::null(), ptr::null(), ptr::null());
         sift_f2a_meta_dayblock_emit_secs(m, &mut l2_year, &mut dayblocks, &mut excl);
         if sift_f2a_section_len(l2_year) == 0 {
@@ -315,46 +294,33 @@ unsafe fn copy_year_from_meta(
                 cube_len: clen,
                 pad: 0,
             };
-            crate::try_status!(excl::dir_push(dir_mcxt, cells, nc, cap, 64, yc, err));
+            crate::try_status!(crate::status_of(
+                err,
+                excl::dir_push(dir_mcxt, cells, nc, cap, 64, yc)
+            ));
         }
         SiftStatus::Ok
-    }
-}
-#[derive(Debug)]
-pub struct SiftRsF2aEmitYearsKeyArgs {
-    pub key_ord: u32,
-    pub r: *const SiftKeyRecC,
-    pub out: *mut crate::cube::abi::SiftScopeWriteC,
-    pub base: u64,
-    pub cells: *mut *mut SiftScopeYearCellC,
-    pub nc: *mut u32,
-    pub cap: *mut u32,
-    pub dir_mcxt: *mut HostMemCtx,
-    pub opt: *mut SiftOptWritersC,
-    pub err: *mut SiftErrBuf,
+    })
 }
 pub unsafe fn sift_rs_f2a_emit_years_key(
-    SiftRsF2aEmitYearsKeyArgs {
-        key_ord,
-        r,
-        out,
-        base,
-        cells,
-        nc,
-        cap,
-        dir_mcxt,
-        opt,
-        err,
-    }: SiftRsF2aEmitYearsKeyArgs,
-) -> SiftStatus {
+    key_ord: u32,
+    r: *const SiftKeyRecC,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    base: u64,
+    cells: *mut *mut SiftScopeYearCellC,
+    nc: *mut u32,
+    cap: *mut u32,
+    dir_mcxt: *mut HostMemCtx,
+    opt: *mut SiftOptWritersC,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rr = &*r;
         if rr.l2_years.is_null() {
             if !rr.from.is_null() && rr.root.nmonths > 1 {
-                return copy_year_from_meta(CopyYearFromMetaArgs {
-                    m: rr.from,
-                    old_ord: rr.from_ord,
-                    new_ord: key_ord,
+                return copy_year_from_meta(
+                    rr.from,
+                    rr.from_ord,
+                    key_ord,
                     out,
                     base,
                     cells,
@@ -362,25 +328,12 @@ pub unsafe fn sift_rs_f2a_emit_years_key(
                     cap,
                     dir_mcxt,
                     opt,
-                    err,
-                });
+                );
             }
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let yt = &*rr.l2_years;
-        excl::emit_year_table_cells(excl::EmitYearTableCellsArgs {
-            key_ord,
-            yt,
-            out,
-            base,
-            cells,
-            nc,
-            cap,
-            init_cap: 64,
-            dir_mcxt,
-            opt,
-            err,
-        })
+        excl::emit_year_table_cells(key_ord, yt, out, base, cells, nc, cap, 64, dir_mcxt, opt)
     }
 }
 unsafe fn write_dir_tail<T>(
@@ -388,11 +341,10 @@ unsafe fn write_dir_tail<T>(
     base: u64,
     dir: *mut T,
     n: u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let f = [n, 0u32];
-        let st = sift_f2a_scope_write_pad(out, err);
+        let st = crate::status_of(err, sift_f2a_scope_write_pad(out));
         if !st.is_ok() {
             pfree(dir);
             return st;
@@ -400,17 +352,23 @@ unsafe fn write_dir_tail<T>(
         let pool = sift_f2a_write_len(out) - base;
         let mut st = SiftStatus::Ok;
         if n > 0 {
-            st = sift_f2a_scope_write(out, dir.cast(), u64::from(n) * (size_of::<T>() as u64), err);
+            st = crate::status_of(
+                err,
+                sift_f2a_scope_write(out, dir.cast(), u64::from(n) * (size_of::<T>() as u64)),
+            );
         }
         if st.is_ok() {
-            st = sift_f2a_scope_write(out, f.as_ptr().cast(), 8, err);
+            st = crate::status_of(err, sift_f2a_scope_write(out, f.as_ptr().cast(), 8));
         }
         if st.is_ok() {
-            st = sift_f2a_scope_write(out, ptr::from_ref(&pool).cast(), 8, err);
+            st = crate::status_of(
+                err,
+                sift_f2a_scope_write(out, ptr::from_ref(&pool).cast(), 8),
+            );
         }
         pfree(dir);
         st
-    }
+    })
 }
 unsafe fn emit_dir_section<T>(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -429,7 +387,7 @@ unsafe fn emit_dir_section<T>(
                 return st;
             }
         }
-        write_dir_tail(out, base, dir, n, &mut *err)
+        crate::status_of(&mut *err, write_dir_tail(out, base, dir, n))
     }
 }
 pub unsafe extern "C" fn sift_rs_f2a_emit_years(
@@ -440,25 +398,27 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_years(
 ) -> SiftStatus {
     unsafe {
         emit_dir_section::<SiftScopeYearCellC>(out, nrecs, err, |i, base, dir, n, cap, mcxt| {
-            sift_rs_f2a_emit_years_key(SiftRsF2aEmitYearsKeyArgs {
-                key_ord: i,
-                r: recs.add(i as usize),
-                out,
-                base,
-                cells: dir,
-                nc: n,
-                cap,
-                dir_mcxt: mcxt,
-                opt: ptr::null_mut(),
+            crate::status_of(
                 err,
-            })
+                sift_rs_f2a_emit_years_key(
+                    i,
+                    recs.add(i as usize),
+                    out,
+                    base,
+                    dir,
+                    n,
+                    cap,
+                    mcxt,
+                    ptr::null_mut(),
+                ),
+            )
         })
     }
 }
 pub(crate) mod days;
 pub(crate) mod excl;
+use days::pack_day_table;
 pub use days::*;
-use days::{PackDayTableArgs, pack_day_table};
 pub use excl::*;
 unsafe fn write_scope_bytes(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -466,7 +426,12 @@ unsafe fn write_scope_bytes(
     err: *mut SiftErrBuf,
 ) -> Result<u32, SiftStatus> {
     let len = data.len() as u32;
-    let st = unsafe { sift_f2a_scope_write(out, data.as_ptr().cast(), u64::from(len), err) };
+    let st = unsafe {
+        crate::status_of(
+            err,
+            sift_f2a_scope_write(out, data.as_ptr().cast(), u64::from(len)),
+        )
+    };
     if !st.is_ok() {
         return Err(st);
     }

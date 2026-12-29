@@ -51,8 +51,8 @@ pub(crate) struct CacheKind {
 }
 pub use sift_pg_f2_storage::host::CSiftScopeSpan;
 const _: () = assert!(size_of::<CSiftScopeSpan>() == 24);
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
+#[repr(C)]
 pub struct CGonePartsKey {
     pub locator: CRelFileLocator,
     pub summary: CRelFileLocator,
@@ -115,15 +115,13 @@ pub use crate::host::{
     sift_cache_cx_bytes, sift_r3_cache_delete_context as sift_cache_delete_context,
     sift_r3_uniq_cache_limit_bytes as sift_cache_limit_bytes,
 };
-use crate::scope::store::delta::rt::{
-    SiftF2bHookTidResolveArgs, sift_f2b_hook_tid_resolve, sift_f2b_hook_tid_slot_info,
-};
 pub(crate) use crate::scope::store::delta::rt::{
     sift_f2b_hook_gone_parts_key, sift_f2b_hook_scube_copy_in_cx,
     sift_pg_cache_create_cx as sift_f2b_hook_cache_create_cx_in_current,
     sift_pg_probe_env as sift_f2b_hook_probe_env,
     sift_pg_probe_register_syscache as sift_f2b_hook_probe_register_syscache,
 };
+use crate::scope::store::delta::rt::{sift_f2b_hook_tid_resolve, sift_f2b_hook_tid_slot_info};
 /* ---- 1. tid_memo.c ---- */
 struct MemoState {
     registered: bool,
@@ -221,10 +219,8 @@ pub(crate) fn register_once(
             Some(evict_all),
             Some(bytes),
             counts,
-            super::hot_cache::RegisterPinCacheKindArgs {
-                ctx: ptr::null_mut(),
-                invalidator: invalidate,
-            },
+            ptr::null_mut(),
+            invalidate,
         );
     }
 }
@@ -341,17 +337,19 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
             let mut nhits = 0u32;
             let mut resolved = false;
             let mut eb = SiftErrBuf::default();
-            let st = sift_f2b_hook_tid_resolve(SiftF2bHookTidResolveArgs {
-                p_ptr: p,
-                s_ptr: s.cast(),
-                miss: miss.as_ptr(),
-                nmiss: miss.len() as u32,
-                hits_tid_out: &mut h_tids,
-                hits_gran_out: &mut h_grans,
-                nhits_out: &mut nhits,
-                ok_out: &mut resolved,
-                err: &mut eb,
-            });
+            let st = crate::status_of(
+                &mut eb,
+                sift_f2b_hook_tid_resolve(
+                    p,
+                    s.cast(),
+                    miss.as_ptr(),
+                    miss.len() as u32,
+                    &mut h_tids,
+                    &mut h_grans,
+                    &mut nhits,
+                    &mut resolved,
+                ),
+            );
             if let Err(e) = status_to_err(st, &eb) {
                 if !pin.is_null() {
                     sift_pin_cache_unpin(pin);
@@ -399,10 +397,12 @@ pub(crate) unsafe fn sift_rs_f2b_tid_granules(
                     memo_ensure_registered();
                     if sift_cache_room(bytes) {
                         let mut cx: *mut HostMemCtx = ptr::null_mut();
-                        let cst = sift_f2b_hook_cache_create_cx_in_current(
-                            c"sift cache scope tid memo".as_ptr(),
-                            &mut cx,
+                        let cst = crate::status_of(
                             &mut eb,
+                            sift_f2b_hook_cache_create_cx_in_current(
+                                c"sift cache scope tid memo".as_ptr(),
+                                &mut cx,
+                            ),
                         );
                         if cst == SiftStatus::Ok && !cx.is_null() {
                             let kept =

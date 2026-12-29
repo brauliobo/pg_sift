@@ -1,7 +1,7 @@
 use super::decl::{SiftPreaggDecl, sift_preagg_cube_declared, sift_preagg_decl_distinct};
 use super::distinct::SiftDictEnc;
 use super::elem::add_tier_cubes;
-use super::elem_map::{SiftPagAddMapRowCubesArgs, sift_pag_add_map_row_cubes};
+use super::elem_map::sift_pag_add_map_row_cubes;
 pub use crate::abi::consts::{SIFT_CHINT_AUTO, SIFT_CHINT_BOOL, SIFT_CHINT_F4, SIFT_CHINT_NUM64};
 pub use crate::f2::consts::SIFT_PREAGG_V2_MAX_DIST;
 pub use crate::f2::consts::{
@@ -569,17 +569,17 @@ unsafe fn plan_rows(
                 ci[usize::from(plan.cube[k].dim_leaf[0])].card + 1
             };
         }
-        sift_pag_add_map_row_cubes(SiftPagAddMapRowCubesArgs {
-            r: rows,
+        sift_pag_add_map_row_cubes(
+            rows,
             dicts,
-            pl: plan,
+            plan,
             row_first,
             row_last,
-            rank_s: &map_rank[..row_last.max(0) as usize],
-            cdims: &dims,
-            ckinds: &kinds[..dims.len()],
-            dist_s: dist,
-        });
+            &map_rank[..row_last.max(0) as usize],
+            &dims,
+            &kinds[..dims.len()],
+            dist,
+        );
         for k in 0..(plan.ncubes.max(0) as usize) {
             if sift_preagg_cube_declared(rows.preagg_decl, &plan.cube[k]) {
                 plan.exempt |= 1u64 << k;

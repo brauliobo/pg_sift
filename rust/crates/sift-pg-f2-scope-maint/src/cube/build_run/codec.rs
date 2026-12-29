@@ -22,41 +22,39 @@ unsafe fn put_u32(out: *mut StringInfoDataC, v: u32) {
 unsafe fn put_cube(
     out: *mut StringInfoDataC,
     c: *const SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mut at = 0u32;
         len_open(out, &mut at);
-        let st = sift_rs_f2a_scube_dump(out.cast(), c, err);
+        let st = crate::status_of(err, sift_rs_f2a_scube_dump(out.cast(), c));
         if st.is_ok() {
             len_close(&mut *(out), at);
         }
         st
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_key_tables_put(
     out: *mut StringInfoDataC,
     all: *const SiftScopeCubeAccC,
     months: *const SiftScopeMonthTableC,
     days: *const SiftScopeDayTableC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::try_status!(put_cube(out, all, err));
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        crate::try_status!(crate::status_of(err, put_cube(out, all)));
         let mr = &*months;
         put_u32(out, mr.n);
         for entry in opt_slice(mr.e, mr.n as usize) {
             put_u32(out, entry.month_id as u32);
-            crate::try_status!(put_cube(out, &entry.cube, err));
+            crate::try_status!(crate::status_of(err, put_cube(out, &entry.cube)));
         }
         let mut at = 0u32;
         len_open(out, &mut at);
-        let st = sift_rs_f2a_l1_days_write(days, out.cast(), err);
+        let st = crate::status_of(err, sift_rs_f2a_l1_days_write(days, out.cast()));
         if st.is_ok() {
             len_close(&mut *(out), at);
         }
         st
-    }
+    })
 }
 unsafe fn put_rings(out: *mut StringInfoDataC, ring: &[SiftTopKHeapC]) {
     unsafe {
@@ -119,17 +117,15 @@ pub(super) unsafe fn put_key(
         if !extra.is_null() {
             strinfo_append(out, extra.cast(), size_of::<NodeRecC>());
         }
-        crate::try_status!(sift_rs_f2a_key_tables_put(
-            out,
-            &kr.l2_all,
-            &kr.l2_months,
-            &kr.l2_days,
-            err
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2a_key_tables_put(out, &kr.l2_all, &kr.l2_months, &kr.l2_days)
         ));
         if !kr.excl.is_null() {
             let er = &*kr.excl;
-            crate::try_status!(sift_rs_f2a_key_tables_put(
-                out, &er.all, &er.months, &er.days, err
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_key_tables_put(out, &er.all, &er.months, &er.days)
             ));
         }
         put_rings(out, opt_slice(kr.ring, (*v.nrings) as usize));
@@ -171,9 +167,8 @@ unsafe fn rd_blob(
     r: &mut RawRd,
     ptr_out: &mut *const c_char,
     len_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mut len = 0u32;
         crate::try_status!(rd_u32(r, &mut len, err));
         let rem = r.end.offset_from(r.p) as usize;
@@ -188,7 +183,7 @@ unsafe fn rd_blob(
         *len_out = len;
         r.p = r.p.add(len as usize);
         SiftStatus::Ok
-    }
+    })
 }
 unsafe fn rd_and_merge_cube(
     r: &mut RawRd,
@@ -198,10 +193,13 @@ unsafe fn rd_and_merge_cube(
 ) -> SiftStatus {
     unsafe {
         let (mut p, mut len) = (ptr::null(), 0u32);
-        crate::try_status!(rd_blob(r, &mut p, &mut len, err));
+        crate::try_status!(crate::status_of(err, rd_blob(r, &mut p, &mut len)));
         let mut c = SiftScopeCubeAccC::default();
         let mut ok = false;
-        crate::try_status!(sift_rs_f2a_scube_undump(p, len, &raw mut c, &mut ok, err));
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2a_scube_undump(p, len, &raw mut c, &mut ok)
+        ));
         if !ok {
             return set_err(err, SiftStatus::ErrInvariant, err_msg);
         }
@@ -213,13 +211,12 @@ unsafe fn rd_and_merge_cube(
 unsafe fn fold_cube(
     r: &mut RawRd,
     dst: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         rd_and_merge_cube(r, "scope build: a damaged cube in a run record", err, |c| {
-            sift_rs_f2a_scube_merge(dst, c, ptr::null(), err)
+            crate::status_of(err, sift_rs_f2a_scube_merge(dst, c, ptr::null()))
         })
-    }
+    })
 }
 unsafe fn fold_tables(
     shape: SiftScopeShapeC,
@@ -227,10 +224,9 @@ unsafe fn fold_tables(
     all: *mut SiftScopeCubeAccC,
     months: *mut SiftScopeMonthTableC,
     days: *mut SiftScopeDayTableC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        crate::try_status!(fold_cube(r, all, err));
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        crate::try_status!(crate::status_of(err, fold_cube(r, all)));
         let mut nmonths = 0u32;
         crate::try_status!(rd_u32(r, &mut nmonths, err));
         for _ in 0..nmonths {
@@ -241,14 +237,20 @@ unsafe fn fold_tables(
                 "scope build: a damaged month cube in a run record",
                 err,
                 |c| {
-                    sift_rs_f2a_smonth_merge_cube(months, shape, mo_u as i32, c, ptr::null(), err)
+                    crate::status_of(
+                        err,
+                        sift_rs_f2a_smonth_merge_cube(months, shape, mo_u as i32, c, ptr::null()),
+                    )
                 },
             ));
         }
         let (mut p, mut len) = (ptr::null(), 0u32);
-        crate::try_status!(rd_blob(r, &mut p, &mut len, err));
+        crate::try_status!(crate::status_of(err, rd_blob(r, &mut p, &mut len)));
         let mut ok = false;
-        crate::try_status!(sift_rs_f2a_l1_days_read(p, len, days, &mut ok, err));
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2a_l1_days_read(p, len, days, &mut ok)
+        ));
         if !ok {
             return set_err(
                 err,
@@ -257,50 +259,35 @@ unsafe fn fold_tables(
             );
         }
         SiftStatus::Ok
-    }
-}
-#[derive(Debug)]
-pub struct SiftRsF2aKeyTablesFoldArgs<'a0> {
-    pub p: *const c_char,
-    pub end: *const c_char,
-    pub shape: SiftScopeShapeC,
-    pub all: *mut SiftScopeCubeAccC,
-    pub months: *mut SiftScopeMonthTableC,
-    pub days: *mut SiftScopeDayTableC,
-    pub next_out: &'a0 mut *const c_char,
-    pub err: *mut SiftErrBuf,
+    })
 }
 pub unsafe fn sift_rs_f2a_key_tables_fold(
-    SiftRsF2aKeyTablesFoldArgs {
-        p,
-        end,
-        shape,
-        all,
-        months,
-        days,
-        next_out,
-        err,
-    }: SiftRsF2aKeyTablesFoldArgs<'_>,
-) -> SiftStatus {
-    unsafe {
+    p: *const c_char,
+    end: *const c_char,
+    shape: SiftScopeShapeC,
+    all: *mut SiftScopeCubeAccC,
+    months: *mut SiftScopeMonthTableC,
+    days: *mut SiftScopeDayTableC,
+    next_out: &mut *const c_char,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mut r = RawRd {
             p: p.cast::<u8>(),
             end: end.cast::<u8>(),
         };
-        let st = fold_tables(shape, &mut r, all, months, days, err);
+        let st = crate::status_of(err, fold_tables(shape, &mut r, all, months, days));
         if st.is_ok() {
             *next_out = r.p.cast::<c_char>();
         }
         st
-    }
+    })
 }
 unsafe fn fold_rings(
     v: &SiftBuildViewC,
     r: &mut RawRd,
     k: &mut KeyAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let nrings = (*v.nrings) as usize;
         for q in 0..nrings {
             let (mut n, mut dropped, mut excl_bits) = (0u32, 0u8, 0u64);
@@ -327,15 +314,15 @@ unsafe fn fold_rings(
             (*rq).dropped |= dropped != 0;
         }
         SiftStatus::Ok
-    }
+    })
 }
 unsafe fn rd_u32_val(r: &mut RawRd, err: *mut SiftErrBuf) -> Result<u32, SiftStatus> {
     let mut v = 0u32;
     let st = unsafe { rd_u32(r, &mut v, err) };
     if st.is_ok() { Ok(v) } else { Err(st) }
 }
-unsafe fn fold_mmap(r: &mut RawRd, k: *mut KeyAccC, base: u32, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
+unsafe fn fold_mmap(r: &mut RawRd, k: *mut KeyAccC, base: u32) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let n = sift_pg_base::try_status!(value, rd_u32_val(r, err));
         for _ in 0..n {
             let (mo_u, nord) = sift_pg_base::try_status!(
@@ -344,40 +331,25 @@ unsafe fn fold_mmap(r: &mut RawRd, k: *mut KeyAccC, base: u32, err: *mut SiftErr
             );
             for _ in 0..nord {
                 let o = sift_pg_base::try_status!(value, rd_u32_val(r, err));
-                crate::try_status!(sift_rs_f2a_mmap_add(
-                    &mut (*k).mmap,
-                    mo_u as i32,
-                    base + o,
-                    err
+                crate::try_status!(crate::status_of(
+                    err,
+                    sift_rs_f2a_mmap_add(&mut (*k).mmap, mo_u as i32, base + o)
                 ));
             }
         }
         SiftStatus::Ok
-    }
-}
-pub(super) struct FoldKeyBodyArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    pub(super) b: *mut crate::cube::abi::RustScopeBuild,
-    pub(super) v: &'a0 SiftBuildViewC,
-    pub(super) sp: &'a1 SiftBuildSpecSnapC,
-    pub(super) k: *mut KeyAccC,
-    pub(super) r: &'a2 mut RawRd,
-    pub(super) rk: &'a3 RawKey,
-    pub(super) run_nodes_out: &'a4 mut SiftScopeSectionC,
-    pub(super) err: *mut SiftErrBuf,
+    })
 }
 pub(super) unsafe fn fold_key_body(
-    FoldKeyBodyArgs {
-        b,
-        v,
-        sp,
-        k,
-        r,
-        rk,
-        run_nodes_out,
-        err,
-    }: FoldKeyBodyArgs<'_, '_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    b: *mut crate::cube::abi::RustScopeBuild,
+    v: &SiftBuildViewC,
+    sp: &SiftBuildSpecSnapC,
+    k: *mut KeyAccC,
+    r: &mut RawRd,
+    rk: &RawKey,
+    run_nodes_out: &mut SiftScopeSectionC,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let rn_len = u64::from(rk.nnodes) * (size_of::<NodeRecC>() as u64);
         let rem = r.end.offset_from(r.p) as u64;
         if rn_len > rem {
@@ -395,25 +367,30 @@ pub(super) unsafe fn fold_key_body(
             arg: ptr::null_mut(),
         };
         r.p = r.p.add(rn_len as usize);
-        let mut st = fold_tables(
-            sp.shape,
-            r,
-            &mut (*k).l2_all,
-            &mut (*k).l2_months,
-            &mut (*k).l2_days,
+        let mut st = crate::status_of(
             err,
+            fold_tables(
+                sp.shape,
+                r,
+                &mut (*k).l2_all,
+                &mut (*k).l2_months,
+                &mut (*k).l2_days,
+            ),
         );
         if st.is_ok() && rk.has_excl {
-            st = sift_rs_f2a_sbld_ensure_excl(b, k, err);
+            st = crate::status_of(err, sift_rs_f2a_sbld_ensure_excl(b, k));
             if st.is_ok() {
                 let ex = &mut *(*k).excl;
-                st = fold_tables(sp.shape, r, &mut ex.all, &mut ex.months, &mut ex.days, err);
+                st = crate::status_of(
+                    err,
+                    fold_tables(sp.shape, r, &mut ex.all, &mut ex.months, &mut ex.days),
+                );
             }
         }
         crate::try_status!(st);
-        crate::try_status!(fold_rings(v, r, &mut *(k), err));
+        crate::try_status!(crate::status_of(err, fold_rings(v, r, &mut *(k))));
         let narr = (*k).narrivals;
-        crate::try_status!(fold_mmap(r, k, narr, err));
+        crate::try_status!(crate::status_of(err, fold_mmap(r, k, narr)));
         if r.p != r.end {
             return set_err(
                 err,
@@ -424,29 +401,17 @@ pub(super) unsafe fn fold_key_body(
         (*k).member_total += rk.member_total;
         (*k).has_null_time |= rk.has_null_time;
         SiftStatus::Ok
-    }
-}
-pub(super) struct FoldKeyArgs<'a0, 'a1, 'a2> {
-    pub(super) b: *mut crate::cube::abi::RustScopeBuild,
-    pub(super) v: &'a0 SiftBuildViewC,
-    pub(super) sp: &'a1 SiftBuildSpecSnapC,
-    pub(super) k: *mut KeyAccC,
-    pub(super) r: &'a2 mut RawRd,
-    pub(super) l1_sec: *const SiftScopeSectionC,
-    pub(super) nodes: *mut SiftScopePoolC,
-    pub(super) err: *mut SiftErrBuf,
+    })
 }
 pub(super) unsafe fn fold_key(
-    FoldKeyArgs {
-        b,
-        v,
-        sp,
-        k,
-        r,
-        l1_sec,
-        nodes,
-        err,
-    }: FoldKeyArgs<'_, '_, '_>,
+    b: *mut crate::cube::abi::RustScopeBuild,
+    v: &SiftBuildViewC,
+    sp: &SiftBuildSpecSnapC,
+    k: *mut KeyAccC,
+    r: &mut RawRd,
+    l1_sec: *const SiftScopeSectionC,
+    nodes: *mut SiftScopePoolC,
+    err: *mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
         sift_f2a_bld_phase_visit(1);
@@ -458,39 +423,40 @@ pub(super) unsafe fn fold_key(
             err
         ));
         let mut run_nodes = crate::f2::cube::empty_section();
-        crate::try_status!(fold_key_body(FoldKeyBodyArgs {
-            b,
-            v,
-            sp,
-            k,
-            r,
-            rk: &rk,
-            run_nodes_out: &mut run_nodes,
-            err
-        }));
+        crate::try_status!(crate::status_of(
+            err,
+            fold_key_body(b, v, sp, k, r, &rk, &mut run_nodes)
+        ));
         if rk.spill_file >= 0 {
             (*k).spill_file = rk.spill_file;
             (*k).spill_off = rk.spill_off;
             (*k).spill_arrival = rk.spill_arrival;
-            crate::try_status!(sift_rs_f2a_sbld_unspill(
-                b, k, l1_sec, &run_nodes, rk.nnodes, err
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_sbld_unspill(b, k, l1_sec, &run_nodes, rk.nnodes)
             ));
         }
         if rk.l2_from_l1 {
-            crate::try_status!(sift_rs_f2a_sbld_l2_from_nodes(
-                b, k, &*l1_sec, &run_nodes, rk.nnodes, err
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_sbld_l2_from_nodes(b, k, &*l1_sec, &run_nodes, rk.nnodes)
             ));
         }
         let narr = (*k).narrivals;
         for j in 0..rk.nnodes {
             let mut node: NodeRecC = FromZeros::new_zeroed();
-            crate::try_status!(sbld_node_at(&run_nodes, j, &mut node, err));
-            node.first_arrival += narr;
-            crate::try_status!(sift_rs_f2a_scpool_append(
-                nodes,
-                ptr::from_ref(&node).cast(),
-                size_of::<NodeRecC>() as u64,
+            crate::try_status!(crate::status_of(
                 err,
+                sbld_node_at(&run_nodes, j, &mut node)
+            ));
+            node.first_arrival += narr;
+            crate::try_status!(crate::status_of(
+                err,
+                sift_rs_f2a_scpool_append(
+                    nodes,
+                    ptr::from_ref(&node).cast(),
+                    size_of::<NodeRecC>() as u64
+                )
             ));
         }
         (*k).narrivals += rk.narrivals;

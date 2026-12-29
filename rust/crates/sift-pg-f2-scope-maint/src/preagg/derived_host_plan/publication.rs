@@ -34,29 +34,16 @@ pub(crate) unsafe fn sift_host_derived_plan_has_col_delta(
         ncd > 0
     }
 }
-pub(crate) struct SiftHostDerivedL1PartsCurrentPgArgs {
-    pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const CDerivedBase,
-    pub(crate) ops: *const CDerivedOps,
-    pub(crate) ledger: *const SiftDerivedLedger,
-    pub(crate) plan: *const CPlanSnapshot,
-    pub(crate) sync_stamps: bool,
-    pub(crate) unchanged: *const c_void,
-    pub(crate) prev_gens: c_int,
-}
 pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
-    SiftHostDerivedL1PartsCurrentPgArgs {
-        heap,
-        index,
-        base,
-        ops,
-        ledger,
-        plan,
-        sync_stamps,
-        unchanged,
-        prev_gens,
-    }: SiftHostDerivedL1PartsCurrentPgArgs,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    base: *const CDerivedBase,
+    ops: *const CDerivedOps,
+    ledger: *const SiftDerivedLedger,
+    plan: *const CPlanSnapshot,
+    sync_stamps: bool,
+    unchanged: *const c_void,
+    prev_gens: c_int,
 ) -> bool {
     unsafe {
         let o = &*ops;
@@ -103,17 +90,17 @@ pub(crate) unsafe fn sift_host_derived_l1_parts_current_pg(
                     bloom,
                     vis.as_mut_ptr().cast(),
                 );
-                if !sift_derived_source_current(SiftDerivedSourceCurrentArgs {
+                if !sift_derived_source_current(
                     index,
-                    base: base.cast(),
-                    ops: ops.cast(),
+                    base.cast(),
+                    ops.cast(),
                     ledger,
-                    source: &src,
+                    &src,
                     old,
-                    cd_base: base.cast(),
-                    plan: plan.cast(),
+                    base.cast(),
+                    plan.cast(),
                     spec,
-                }) {
+                ) {
                     return false;
                 }
             }

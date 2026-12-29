@@ -1,7 +1,7 @@
 #![allow(clippy::too_many_arguments, clippy::missing_safety_doc)]
 use crate::cube::abi::*;
 use crate::f2::cube::abi::pg::{cube, cube_reads};
-use crate::f2::cube::{palloc, set_err, stringinfo_new};
+use crate::f2::cube::{palloc, stringinfo_new};
 use core::ptr;
 #[inline]
 pub unsafe fn sift_f2a_mpost_close_files(a: *mut SiftMpostAccC, close_file: *const c_void) {
@@ -26,23 +26,24 @@ pub unsafe fn sift_f2a_gran_source_runs_opt(
     caller: *mut HostMemCtx,
     has_cb: *mut bool,
     n_out: *mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a_number2: u32 = Default::default();
-    let mut a_flag0: bool = Default::default();
-    let st = unsafe {
-        cube::sift_pg_cube_memory_context_switch_to_12_3(
-            src.cast_mut().cast(),
-            out.cast(),
-            caller.cast(),
-            gidx,
-            &raw mut a_number2,
-            &raw mut a_flag0,
-            err,
-        )
-    };
-    unsafe { (*has_cb, *n_out) = (a_flag0, if st == SiftStatus::Ok { a_number2 } else { 0 }) };
-    st
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut a_number2: u32 = Default::default();
+        let mut a_flag0: bool = Default::default();
+        let st = unsafe {
+            cube::sift_pg_cube_memory_context_switch_to_12_3(
+                src.cast_mut().cast(),
+                out.cast(),
+                caller.cast(),
+                gidx,
+                &raw mut a_number2,
+                &raw mut a_flag0,
+                err,
+            )
+        };
+        unsafe { (*has_cb, *n_out) = (a_flag0, if st == SiftStatus::Ok { a_number2 } else { 0 }) };
+        st
+    })
 }
 #[inline]
 pub unsafe fn sift_f2a_mpost_write_v2() -> bool {
@@ -70,47 +71,42 @@ pub unsafe fn sift_f2a_mpost_collect_source_parts(
     owners_out: *mut *mut u64,
     nparts_out: *mut u32,
     has_src_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         *parts_out = ptr::null_mut();
         *owners_out = ptr::null_mut();
         *nparts_out = 0;
         if src_v.is_null() {
             *has_src_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let src = &*src_v;
         *has_src_out = src.nparts > 0;
         if src.nparts == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut pbuf = stringinfo_new(256);
         let mut pw = crate::f2::cube::empty_write();
         pw.append = f2a_cb_ptr(2);
         pw.arg = (&raw mut pbuf).cast();
-        crate::try_status!(cube::sift_pg_cube_write(
-            src_v.cast_mut().cast(),
-            (&raw mut pw).cast(),
-            err
-        ));
+        crate::call_host_ptr(|err| {
+            cube::sift_pg_cube_write(src_v.cast_mut().cast(), (&raw mut pw).cast(), err)
+        })?;
         let mut obuf_data: *mut c_char = ptr::null_mut();
         if !src.write_owners.is_null() {
             let mut obuf = stringinfo_new(256);
             let mut ow = crate::f2::cube::empty_write();
             ow.append = f2a_cb_ptr(2);
             ow.arg = (&raw mut obuf).cast();
-            crate::try_status!(cube::sift_pg_cube_write_owners(
-                src_v.cast_mut().cast(),
-                (&raw mut ow).cast(),
-                err
-            ));
+            crate::call_host_ptr(|err| {
+                cube::sift_pg_cube_write_owners(src_v.cast_mut().cast(), (&raw mut ow).cast(), err)
+            })?;
             obuf_data = obuf.data;
         }
         *parts_out = pbuf.data.cast();
         *owners_out = obuf_data.cast();
         *nparts_out = src.nparts;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 #[inline]
@@ -123,20 +119,21 @@ pub unsafe fn sift_f2a_mpost_rdep_lookup(
     len: u64,
     member: i64,
     ctx: *mut c_void,
-    _err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        let _ = crate::host::sift_rdep_lookup_i64(
-            raw.cast(),
-            len,
-            sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER,
-            0,
-            member,
-            Some(crate::f2::cube::mpost_read::lookup::sift_f2a_mpost_rdep_part_cb),
-            ctx,
-        );
-    }
-    SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|_err| {
+        unsafe {
+            let _ = crate::host::sift_rdep_lookup_i64(
+                raw.cast(),
+                len,
+                sift_f2_part::SIFT_RDEP_DOMAIN_SCOPE_MEMBER,
+                0,
+                member,
+                Some(crate::f2::cube::mpost_read::lookup::sift_f2a_mpost_rdep_part_cb),
+                ctx,
+            );
+        }
+        SiftStatus::Ok
+    })
 }
 #[inline]
 pub unsafe fn sift_f2a_mpost_stat_add(postings: u64, slices: u64) {
@@ -156,9 +153,10 @@ pub unsafe fn sift_f2a_mpost_call_hit_cb(
     cb_arg: *mut c_void,
     member: i64,
     gidx: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { cube::sift_pg_cube_sift_mpost_hit_cb(cb.cast_mut(), cb_arg, member, gidx, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        cube::sift_pg_cube_sift_mpost_hit_cb(cb.cast_mut(), cb_arg, member, gidx, err)
+    })
 }
 #[inline]
 pub unsafe fn sift_f2a_mpost_map_gidx(msrc: *const SiftScopeMergeSrcC, gidx: u32) -> u32 {
@@ -167,33 +165,17 @@ pub unsafe fn sift_f2a_mpost_map_gidx(msrc: *const SiftScopeMergeSrcC, gidx: u32
         sift_f2a_src_map_gidx(m.part_gidx_map.cast(), m.npart_gidx_map, m.gidx_shift, gidx)
     }
 }
-#[derive(Debug)]
-pub struct SiftF2aMergeJobMpostInfoArgs {
-    pub job_v: *const SiftScopeMergeJobC,
-    pub nsrc: *mut u32,
-    pub srcs_out: *mut *const *const c_void,
-    pub metas_out: *mut *const *const SiftScopeMetaC,
-    pub part_source: *mut *const c_void,
-    pub has_part_source: *mut bool,
-    pub parts: *mut *const SiftScopePartMapEntryC,
-    pub part_ids: *mut *const u64,
-    pub nparts: *mut u32,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_f2a_merge_job_mpost_info(
-    SiftF2aMergeJobMpostInfoArgs {
-        job_v,
-        nsrc,
-        srcs_out,
-        metas_out,
-        part_source,
-        has_part_source,
-        parts,
-        part_ids,
-        nparts,
-        err,
-    }: SiftF2aMergeJobMpostInfoArgs,
-) -> SiftStatus {
+    job_v: *const SiftScopeMergeJobC,
+    nsrc: *mut u32,
+    srcs_out: *mut *const *const c_void,
+    metas_out: *mut *const *const SiftScopeMetaC,
+    part_source: *mut *const c_void,
+    has_part_source: *mut bool,
+    parts: *mut *const SiftScopePartMapEntryC,
+    part_ids: *mut *const u64,
+    nparts: *mut u32,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let job = &*job_v;
         let sp = &*job.spec;
@@ -206,14 +188,14 @@ pub unsafe fn sift_f2a_merge_job_mpost_info(
         *part_ids = job.part_ids;
         *nparts = job.nparts;
         if job.nsrc == 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let n = job.nsrc as usize;
         let sarr = palloc(n * core::mem::size_of::<*const c_void>(), false).cast::<*const c_void>();
         let marr = palloc(n * core::mem::size_of::<*const SiftScopeMetaC>(), false)
             .cast::<*const SiftScopeMetaC>();
         if sarr.is_null() || marr.is_null() {
-            return set_err(err, SiftStatus::ErrOom, "palloc failed");
+            return Err(crate::err_of(SiftStatus::ErrOom, "palloc failed"));
         }
         for i in 0..n {
             *sarr.add(i) = job.src.add(i).cast();
@@ -221,7 +203,7 @@ pub unsafe fn sift_f2a_merge_job_mpost_info(
         }
         *srcs_out = sarr.cast_const();
         *metas_out = marr.cast_const();
-        SiftStatus::Ok
+        Ok(())
     }
 }
 #[inline]
@@ -243,19 +225,23 @@ pub unsafe fn sift_f2a_pair_iter_next(
     it: *mut SiftPairIterC,
     out: *mut SiftPairRunC,
     has_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a_flag0: bool = Default::default();
-    let st =
-        unsafe { cube::sift_pg_cube_pair_iter_next(it.cast(), out.cast(), &raw mut a_flag0, err) };
-    if st == SiftStatus::Ok {
-        unsafe { *has_out = a_flag0 };
-    }
-    st
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut a_flag0: bool = Default::default();
+        let st = unsafe {
+            cube::sift_pg_cube_pair_iter_next(it.cast(), out.cast(), &raw mut a_flag0, err)
+        };
+        if st == SiftStatus::Ok {
+            unsafe { *has_out = a_flag0 };
+        }
+        st
+    })
 }
 #[inline]
-pub unsafe fn sift_f2a_pair_iter_close(it: *mut SiftPairIterC, err: &mut SiftErrBuf) -> SiftStatus {
-    unsafe { cube::sift_pg_cube_pair_iter_close(it.cast(), err) }
+pub unsafe fn sift_f2a_pair_iter_close(it: *mut SiftPairIterC) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
+        cube::sift_pg_cube_pair_iter_close(it.cast(), err)
+    })
 }
 #[inline]
 pub unsafe fn sift_f2a_pair_diff_cb(
@@ -265,9 +251,8 @@ pub unsafe fn sift_f2a_pair_diff_cb(
     key: i64,
     old_mult: u64,
     new_mult: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         cube::sift_pg_cube_sift_pair_diff_cb(
             cb.cast_mut(),
             cb_arg,
@@ -277,23 +262,24 @@ pub unsafe fn sift_f2a_pair_diff_cb(
             new_mult,
             err,
         )
-    }
+    })
 }
 #[inline]
 pub unsafe fn sift_f2a_pck2_probe_write(
     pm: *const SiftScopePairMapC,
     out: *mut crate::cube::abi::SiftScopeWriteC,
     handled_out: &mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a_flag0: bool = Default::default();
-    let st = unsafe {
-        cube::sift_pg_cube_write_pck2((*pm).probe.cast(), out.cast(), &raw mut a_flag0, err)
-    };
-    if st == SiftStatus::Ok {
-        *handled_out = a_flag0;
-    }
-    st
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut a_flag0: bool = Default::default();
+        let st = unsafe {
+            cube::sift_pg_cube_write_pck2((*pm).probe.cast(), out.cast(), &raw mut a_flag0, err)
+        };
+        if st == SiftStatus::Ok {
+            *handled_out = a_flag0;
+        }
+        st
+    })
 }
 #[inline]
 pub unsafe fn sift_f2a_cow_call_scan_cb(
@@ -301,9 +287,10 @@ pub unsafe fn sift_f2a_cow_call_scan_cb(
     ctx: *mut c_void,
     member: i64,
     key: i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { cube::sift_pg_cube_value_15_5(cb.cast_mut(), ctx, member, key, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        cube::sift_pg_cube_value_15_5(cb.cast_mut(), ctx, member, key, err)
+    })
 }
 #[inline]
 pub unsafe fn sift_f2a_cow_walk_touched(
@@ -312,9 +299,8 @@ pub unsafe fn sift_f2a_cow_walk_touched(
     lo: u32,
     hi: u32,
     ts_ctx: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         cube::sift_pg_cube_pck2_walk_touched(
             pm.cast_mut().cast(),
             src.cast_mut().cast(),
@@ -324,7 +310,7 @@ pub unsafe fn sift_f2a_cow_walk_touched(
             false,
             err,
         )
-    }
+    })
 }
 #[inline]
 pub unsafe fn sift_f2a_cow_probe_scan_range(
@@ -333,16 +319,17 @@ pub unsafe fn sift_f2a_cow_probe_scan_range(
     hi: i64,
     ctx: *mut c_void,
     used_lazy_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let mut a_flag0: bool = Default::default();
-    let st = unsafe {
-        cube::sift_pg_cube_scan_range((*pm).probe.cast(), ctx, lo, hi, &raw mut a_flag0, err)
-    };
-    if st == SiftStatus::Ok {
-        unsafe { *used_lazy_out = a_flag0 };
-    }
-    st
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let mut a_flag0: bool = Default::default();
+        let st = unsafe {
+            cube::sift_pg_cube_scan_range((*pm).probe.cast(), ctx, lo, hi, &raw mut a_flag0, err)
+        };
+        if st == SiftStatus::Ok {
+            unsafe { *used_lazy_out = a_flag0 };
+        }
+        st
+    })
 }
 #[inline]
 pub unsafe extern "C" fn sift_f2a_buffile_close_slot(fp: *mut *mut sift_abi::HostBufFile) {
@@ -363,9 +350,8 @@ pub unsafe fn sift_f2a_gran_source_rows_direct(
     gidx: u32,
     rows: *mut SiftScopeRowsFullC,
     map_out: *mut *const SiftScopeDictMapC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         cube::sift_pg_cube_memory_context_switch_to_12_2(
             src.cast_mut().cast(),
             rows.cast(),
@@ -374,7 +360,7 @@ pub unsafe fn sift_f2a_gran_source_rows_direct(
             gidx,
             err,
         )
-    }
+    })
 }
 #[inline]
 pub unsafe fn sift_f2a_em_default_pool_limit() -> u64 {
@@ -386,9 +372,10 @@ pub unsafe fn sift_f2a_em_default_pool_limit() -> u64 {
 pub unsafe fn sift_f2a_scope_meta_fit(
     m: *const SiftScopeMetaC,
     out: *mut SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { cube::sift_pg_cube_scope_meta_fit(m.cast_mut().cast(), out.cast(), err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        cube::sift_pg_cube_scope_meta_fit(m.cast_mut().cast(), out.cast(), err)
+    })
 }
 #[inline]
 pub unsafe fn sift_f2a_pool_dir_transition_log(p: *const SiftScopePoolC) {
@@ -433,9 +420,10 @@ pub unsafe fn sift_f2a_spill_append(
     s: *mut SiftScopeSpillC,
     data: *const u8,
     len: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { cube::sift_pg_cube_scope_spill_append(s.cast(), data.cast_mut().cast(), len, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        cube::sift_pg_cube_scope_spill_append(s.cast(), data.cast_mut().cast(), len, err)
+    })
 }
 #[inline]
 pub unsafe fn sift_f2a_spill_read(
@@ -443,21 +431,21 @@ pub unsafe fn sift_f2a_spill_read(
     off: u64,
     len: u64,
     dst: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { cube::sift_pg_cube_scope_spill_read(s.cast(), dst.cast(), off, len, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        cube::sift_pg_cube_scope_spill_read(s.cast(), dst.cast(), off, len, err)
+    })
 }
 #[inline]
 pub unsafe fn sift_f2a_spill_seek(
     s: *mut SiftScopeSpillC,
     off: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { cube::sift_pg_cube_scope_spill_seek(s.cast(), off, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_scope_spill_seek(s.cast(), off, err) })
 }
 #[inline]
-pub unsafe fn sift_f2a_spill_seal(s: *mut SiftScopeSpillC, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { cube::sift_pg_cube_scope_spill_seal(s.cast(), err) }
+pub unsafe fn sift_f2a_spill_seal(s: *mut SiftScopeSpillC) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_scope_spill_seal(s.cast(), err) })
 }
 #[inline]
 pub unsafe fn sift_f2a_spill_free(s: *mut SiftScopeSpillC) {
@@ -469,11 +457,10 @@ pub unsafe fn sift_f2a_spill_copy_block(
     src: *mut SiftScopeSpillC,
     blk_idx: u32,
     buf: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         cube::sift_pg_cube_scope_spill_window(dst.cast(), src.cast(), buf.cast(), blk_idx, err)
-    }
+    })
 }
 #[inline]
 pub unsafe fn sift_f2a_sec_call_read(
@@ -481,9 +468,10 @@ pub unsafe fn sift_f2a_sec_call_read(
     off: u64,
     len: u64,
     dst: *mut u8,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { cube::sift_pg_cube_read(sec.cast_mut().cast(), dst.cast(), off, len, err) }
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
+        cube::sift_pg_cube_read(sec.cast_mut().cast(), dst.cast(), off, len, err)
+    })
 }
 #[inline]
 pub unsafe extern "C" fn sift_f2a_buffile_close_unwind_slot(fp: *mut *mut sift_abi::HostBufFile) {
@@ -496,8 +484,8 @@ pub unsafe fn sift_f2a_em_budget_limit(budget: usize) -> usize {
     a_value0 as usize
 }
 #[inline]
-pub unsafe fn sift_f2a_em_gate(err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe { cube::sift_pg_cube_sift_f2_gate(err) }
+pub unsafe fn sift_f2a_em_gate() -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe { cube::sift_pg_cube_sift_f2_gate(err) })
 }
 #[inline]
 pub unsafe fn sift_f2a_em_spill_debug_log(f: *mut sift_abi::HostBufFile, n: u64) {
@@ -522,9 +510,8 @@ pub unsafe fn sift_f2a_gran_source_cube_direct(
     src: *const crate::cube::abi::SiftScopeGranSourceC,
     gidx: u32,
     out: *mut SiftScopeGranCubeC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         cube::sift_pg_cube_memory_context_switch_to_12_1(
             src.cast_mut().cast(),
             out.cast(),
@@ -532,5 +519,5 @@ pub unsafe fn sift_f2a_gran_source_cube_direct(
             gidx,
             err,
         )
-    }
+    })
 }

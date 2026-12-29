@@ -62,11 +62,10 @@ use crate::scope::store::cow::root::sift_f2s_obj_limit;
 use crate::scope::store::over::rt::sift_f2s_overlay_rows;
 use crate::scope::store::pg_leaf::sift_pg_mcxt_allocated as sift_f2b_hook_mcxt_allocated;
 use crate::scope::store::refresh::rt::{
-    SiftF2bHookInputSliceBudgetRunArgs, sift_f2b_hook_budget_attach,
-    sift_f2b_hook_budget_bind_spec, sift_f2b_hook_budget_limit_or_members,
-    sift_f2b_hook_budget_log_slice, sift_f2b_hook_budget_member_cap_env,
-    sift_f2b_hook_budget_pair_cap_base, sift_f2b_hook_input_slice_budget_run,
-    sift_f2b_hook_temp_file_limit,
+    sift_f2b_hook_budget_attach, sift_f2b_hook_budget_bind_spec,
+    sift_f2b_hook_budget_limit_or_members, sift_f2b_hook_budget_log_slice,
+    sift_f2b_hook_budget_member_cap_env, sift_f2b_hook_budget_pair_cap_base,
+    sift_f2b_hook_input_slice_budget_run, sift_f2b_hook_temp_file_limit,
 };
 /* ---- 1. refresh_diff.c ---- */
 #[inline]
@@ -256,11 +255,7 @@ pub(crate) unsafe fn sift_rs_f2b_refresh_budget_attach(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let b = &mut *rb;
-        sift_pg_base::host_result!(sift_f2b_hook_budget_attach(
-            obj.cast(),
-            b.pool_limit,
-            &raw mut b.pool_budget
-        ))
+        sift_f2b_hook_budget_attach(obj.cast(), b.pool_limit, &raw mut b.pool_budget)
     }
 }
 pub(crate) unsafe fn sift_f2s_refresh_cap_diff(diff: *mut CSiftF2PartDiff, cap: u64) -> bool {
@@ -332,16 +327,18 @@ pub(crate) unsafe fn sift_rs_f2b_input_slice_budget(
             return Ok(());
         }
         sift_pg_base::guard::call_host(|__err| {
-            sift_f2b_hook_input_slice_budget_run(SiftF2bHookInputSliceBudgetRunArgs {
-                rel,
-                full: full.cast(),
-                mr: mr.cast(),
-                cap,
-                partial_out,
-                total_out,
-                out_ptr,
-                err: __err,
-            })
+            crate::status_of(
+                __err,
+                sift_f2b_hook_input_slice_budget_run(
+                    rel,
+                    full.cast(),
+                    mr.cast(),
+                    cap,
+                    partial_out,
+                    total_out,
+                    out_ptr,
+                ),
+            )
         })
     }
 }

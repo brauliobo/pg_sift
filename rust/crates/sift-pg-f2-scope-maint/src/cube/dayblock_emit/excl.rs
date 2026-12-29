@@ -6,67 +6,43 @@ pub(super) unsafe fn dir_push<T>(
     cap: *mut u32,
     init_cap: u32,
     val: T,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
-        if *n == *cap {
-            match dir_grow_huge(dir_mcxt, *arr, &mut *cap, init_cap, err) {
-                Ok(p) => *arr = p,
-                Err(st) => return st,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        unsafe {
+            if *n == *cap {
+                match dir_grow_huge(dir_mcxt, *arr, &mut *cap, init_cap, err) {
+                    Ok(p) => *arr = p,
+                    Err(st) => return st,
+                }
             }
+            *(*arr).add(*n as usize) = val;
+            *n += 1;
         }
-        *(*arr).add(*n as usize) = val;
-        *n += 1;
-    }
-    SiftStatus::Ok
+        SiftStatus::Ok
+    })
 }
-struct CopyExclFromMetaArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
+unsafe fn copy_excl_from_meta(
     m: *const crate::cube::abi::SiftScopeMetaC,
     old_ord: u32,
     new_ord: u32,
     out: *mut crate::cube::abi::SiftScopeWriteC,
     base: u64,
-    keys: &'a0 mut *mut SiftScopeExclKeyC,
-    nk: &'a1 mut u32,
-    ck: &'a2 mut u32,
+    keys: &mut *mut SiftScopeExclKeyC,
+    nk: &mut u32,
+    ck: &mut u32,
     years: *mut *mut SiftScopeYearCellC,
     ny: *mut u32,
     cy: *mut u32,
     months: *mut *mut SiftScopeExclMonthCellC,
     nm: *mut u32,
     cm: *mut u32,
-    dbs: &'a3 mut *mut SiftScopeDayBlockEntryC,
-    ndb: &'a4 mut u32,
-    cdb: &'a5 mut u32,
+    dbs: &mut *mut SiftScopeDayBlockEntryC,
+    ndb: &mut u32,
+    cdb: &mut u32,
     dir_mcxt: *mut HostMemCtx,
     opt: *mut SiftOptWritersC,
-    err: *mut SiftErrBuf,
-}
-unsafe fn copy_excl_from_meta(
-    CopyExclFromMetaArgs {
-        m,
-        old_ord,
-        new_ord,
-        out,
-        base,
-        keys,
-        nk,
-        ck,
-        years,
-        ny,
-        cy,
-        months,
-        nm,
-        cm,
-        dbs,
-        ndb,
-        cdb,
-        dir_mcxt,
-        opt,
-        err,
-    }: CopyExclFromMetaArgs<'_, '_, '_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (mut l2_year, mut dayblocks, mut excl) = (ptr::null(), ptr::null(), ptr::null());
         sift_f2a_meta_dayblock_emit_secs(m, &mut l2_year, &mut dayblocks, &mut excl);
         let Some((slen, ft)) =
@@ -141,24 +117,24 @@ unsafe fn copy_excl_from_meta(
         crate::try_status!(st);
         ek.month_dir_off = m_base;
         ek.key_ord = new_ord;
-        crate::try_status!(copy_dayblock_run(
-            crate::cube::dayblock_emit::CopyDayblockRunArgs {
-                s: excl,
-                off: ft.dayblocks_off,
-                cnt: ft.ndayblocks,
+        crate::try_status!(crate::status_of(
+            err,
+            copy_dayblock_run(
+                excl,
+                ft.dayblocks_off,
+                ft.ndayblocks,
                 old_ord,
                 new_ord,
                 out,
                 base,
-                entries: dbs,
-                ne: ndb,
-                cap: cdb,
-                dir_mcxt,
-                err
-            }
+                dbs,
+                ndb,
+                cdb,
+                dir_mcxt
+            )
         ));
-        dir_push(dir_mcxt, keys, nk, ck, 32, ek, err)
-    }
+        crate::status_of(err, dir_push(dir_mcxt, keys, nk, ck, 32, ek))
+    })
 }
 struct ExclCopyCtx {
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -195,41 +171,28 @@ impl ExclCopyCtx {
             };
             set_cube(&mut cell, at, new_len);
             crate::try_status!(unsafe {
-                dir_push(self.dir_mcxt, cells, n, cap, init_cap, cell, self.err)
+                crate::status_of(
+                    self.err,
+                    dir_push(self.dir_mcxt, cells, n, cap, init_cap, cell),
+                )
             });
         }
         SiftStatus::Ok
     }
 }
-pub(super) struct EmitYearTableCellsArgs<'a0> {
-    pub(super) key_ord: u32,
-    pub(super) yt: &'a0 crate::f2::cube::abi::SiftScopeYearTableC,
-    pub(super) out: *mut crate::cube::abi::SiftScopeWriteC,
-    pub(super) base: u64,
-    pub(super) cells: *mut *mut SiftScopeYearCellC,
-    pub(super) nc: *mut u32,
-    pub(super) cap: *mut u32,
-    pub(super) init_cap: u32,
-    pub(super) dir_mcxt: *mut HostMemCtx,
-    pub(super) opt: *mut SiftOptWritersC,
-    pub(super) err: *mut SiftErrBuf,
-}
 pub(super) unsafe fn emit_year_table_cells(
-    EmitYearTableCellsArgs {
-        key_ord,
-        yt,
-        out,
-        base,
-        cells,
-        nc,
-        cap,
-        init_cap,
-        dir_mcxt,
-        opt,
-        err,
-    }: EmitYearTableCellsArgs<'_>,
-) -> SiftStatus {
-    unsafe {
+    key_ord: u32,
+    yt: &crate::f2::cube::abi::SiftScopeYearTableC,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    base: u64,
+    cells: *mut *mut SiftScopeYearCellC,
+    nc: *mut u32,
+    cap: *mut u32,
+    init_cap: u32,
+    dir_mcxt: *mut HostMemCtx,
+    opt: *mut SiftOptWritersC,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         for ye in sift_pg_base::guard::opt_slice(yt.e, yt.n.max(0) as usize) {
             let (at, clen) =
                 sift_pg_base::try_status!(value, stream_cube_at(out, base, &ye.cube, opt, err));
@@ -240,10 +203,13 @@ pub(super) unsafe fn emit_year_table_cells(
                 cube_len: clen,
                 pad: 0,
             };
-            crate::try_status!(dir_push(dir_mcxt, cells, nc, cap, init_cap, cell, err));
+            crate::try_status!(crate::status_of(
+                err,
+                dir_push(dir_mcxt, cells, nc, cap, init_cap, cell)
+            ));
         }
         SiftStatus::Ok
-    }
+    })
 }
 unsafe fn stream_cube_at(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -258,76 +224,53 @@ unsafe fn stream_cube_at(
         Ok((at, clen))
     }
 }
-#[derive(Debug)]
-pub struct SiftRsF2aEmitExclKeyArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6, 'a7, 'a8, 'a9, 'a10, 'a11> {
-    pub key_ord: u32,
-    pub r: *const SiftKeyRecC,
-    pub out: *mut crate::cube::abi::SiftScopeWriteC,
-    pub base: u64,
-    pub keys: &'a0 mut *mut SiftScopeExclKeyC,
-    pub nk: &'a1 mut u32,
-    pub ck: &'a2 mut u32,
-    pub years: &'a3 mut *mut SiftScopeYearCellC,
-    pub ny: &'a4 mut u32,
-    pub cy: &'a5 mut u32,
-    pub months: &'a6 mut *mut SiftScopeExclMonthCellC,
-    pub nm: &'a7 mut u32,
-    pub cm: &'a8 mut u32,
-    pub dbs: &'a9 mut *mut SiftScopeDayBlockEntryC,
-    pub ndb: &'a10 mut u32,
-    pub cdb: &'a11 mut u32,
-    pub dir_mcxt: *mut HostMemCtx,
-    pub opt: *mut SiftOptWritersC,
-    pub err: *mut SiftErrBuf,
-}
 pub unsafe fn sift_rs_f2a_emit_excl_key(
-    SiftRsF2aEmitExclKeyArgs {
-        key_ord,
-        r,
-        out,
-        base,
-        keys,
-        nk,
-        ck,
-        years,
-        ny,
-        cy,
-        months,
-        nm,
-        cm,
-        dbs,
-        ndb,
-        cdb,
-        dir_mcxt,
-        opt,
-        err,
-    }: SiftRsF2aEmitExclKeyArgs<'_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_, '_>,
-) -> SiftStatus {
-    unsafe {
+    key_ord: u32,
+    r: *const SiftKeyRecC,
+    out: *mut crate::cube::abi::SiftScopeWriteC,
+    base: u64,
+    keys: &mut *mut SiftScopeExclKeyC,
+    nk: &mut u32,
+    ck: &mut u32,
+    years: &mut *mut SiftScopeYearCellC,
+    ny: &mut u32,
+    cy: &mut u32,
+    months: &mut *mut SiftScopeExclMonthCellC,
+    nm: &mut u32,
+    cm: &mut u32,
+    dbs: &mut *mut SiftScopeDayBlockEntryC,
+    ndb: &mut u32,
+    cdb: &mut u32,
+    dir_mcxt: *mut HostMemCtx,
+    opt: *mut SiftOptWritersC,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let rr = &*r;
         if rr.excl.is_null() && !rr.from.is_null() {
-            return copy_excl_from_meta(CopyExclFromMetaArgs {
-                m: rr.from,
-                old_ord: rr.from_ord,
-                new_ord: key_ord,
-                out,
-                base,
-                keys,
-                nk,
-                ck,
-                years,
-                ny,
-                cy,
-                months,
-                nm,
-                cm,
-                dbs,
-                ndb,
-                cdb,
-                dir_mcxt,
-                opt,
+            return crate::status_of(
                 err,
-            });
+                copy_excl_from_meta(
+                    rr.from,
+                    rr.from_ord,
+                    key_ord,
+                    out,
+                    base,
+                    keys,
+                    nk,
+                    ck,
+                    years,
+                    ny,
+                    cy,
+                    months,
+                    nm,
+                    cm,
+                    dbs,
+                    ndb,
+                    cdb,
+                    dir_mcxt,
+                    opt,
+                ),
+            );
         }
         if rr.excl.is_null() {
             return SiftStatus::Ok;
@@ -350,7 +293,7 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
                 return SiftStatus::Ok;
             }
             ek.ring_excl_mask = ex.ring_excl_mask;
-            return dir_push(dir_mcxt, keys, nk, ck, 32, ek, err);
+            return crate::status_of(err, dir_push(dir_mcxt, keys, nk, ck, 32, ek));
         }
         if ex.years.n > u32::from(u16::MAX) {
             return set_err_hint(
@@ -375,19 +318,12 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
         };
         ek.year_dir_off = *ny;
         ek.nyears = ex.years.n as u16;
-        crate::try_status!(emit_year_table_cells(EmitYearTableCellsArgs {
-            key_ord,
-            yt: &ex.years,
-            out,
-            base,
-            cells: years,
-            nc: ny,
-            cap: cy,
-            init_cap: 32,
-            dir_mcxt,
-            opt,
-            err
-        }));
+        crate::try_status!(crate::status_of(
+            err,
+            emit_year_table_cells(
+                key_ord, &ex.years, out, base, years, ny, cy, 32, dir_mcxt, opt
+            )
+        ));
         sift_smonth_sort(&ex.months);
         ek.month_dir_off = *nm;
         ek.nmonths = ex.months.n as u16;
@@ -399,22 +335,18 @@ pub unsafe fn sift_rs_f2a_emit_excl_key(
                 cube_len: clen,
                 cube_off: at,
             };
-            crate::try_status!(dir_push(dir_mcxt, months, nm, cm, 64, cell, err));
+            crate::try_status!(crate::status_of(
+                err,
+                dir_push(dir_mcxt, months, nm, cm, 64, cell)
+            ));
         }
-        crate::try_status!(pack_day_table(PackDayTableArgs {
-            key_ord,
-            dt: &ex.days,
-            out,
-            base,
-            entries: dbs,
-            ne: ndb,
-            cap: cdb,
-            dir_mcxt,
-            err
-        }));
+        crate::try_status!(crate::status_of(
+            err,
+            pack_day_table(key_ord, &ex.days, out, base, dbs, ndb, cdb, dir_mcxt)
+        ));
         ek.ring_excl_mask = ex.ring_excl_mask;
-        dir_push(dir_mcxt, keys, nk, ck, 32, ek, err)
-    }
+        crate::status_of(err, dir_push(dir_mcxt, keys, nk, ck, 32, ek))
+    })
 }
 pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
     out: *mut crate::cube::abi::SiftScopeWriteC,
@@ -433,27 +365,29 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
         let (mut ndb, mut cdb) = (0u32, 0u32);
         let mut st = SiftStatus::Ok;
         for i in 0..nrecs {
-            st = sift_rs_f2a_emit_excl_key(SiftRsF2aEmitExclKeyArgs {
-                key_ord: i,
-                r: recs.add(i as usize),
-                out,
-                base,
-                keys: &mut keys,
-                nk: &mut nk,
-                ck: &mut ck,
-                years: &mut years,
-                ny: &mut ny,
-                cy: &mut cy,
-                months: &mut months,
-                nm: &mut nm,
-                cm: &mut cm,
-                dbs: &mut dbs,
-                ndb: &mut ndb,
-                cdb: &mut cdb,
-                dir_mcxt: mcxt,
-                opt: ptr::null_mut(),
+            st = crate::status_of(
                 err,
-            });
+                sift_rs_f2a_emit_excl_key(
+                    i,
+                    recs.add(i as usize),
+                    out,
+                    base,
+                    &mut keys,
+                    &mut nk,
+                    &mut ck,
+                    &mut years,
+                    &mut ny,
+                    &mut cy,
+                    &mut months,
+                    &mut nm,
+                    &mut cm,
+                    &mut dbs,
+                    &mut ndb,
+                    &mut cdb,
+                    mcxt,
+                    ptr::null_mut(),
+                ),
+            );
             if !st.is_ok() {
                 break;
             }
@@ -482,23 +416,23 @@ pub unsafe extern "C" fn sift_rs_f2a_emit_excl(
                 dir_tab!(dbs, ndb, SiftScopeDayBlockEntryC, &mut ft.dayblocks_off),
             ];
             for (data, bytes, off_slot) in tables {
-                st = sift_f2a_scope_write_pad(out, err);
+                st = crate::status_of(err, sift_f2a_scope_write_pad(out));
                 if !st.is_ok() {
                     break;
                 }
                 *off_slot = sift_f2a_write_len(out) - base;
                 if bytes > 0 {
-                    st = sift_f2a_scope_write(out, data.cast(), bytes, err);
+                    st = crate::status_of(err, sift_f2a_scope_write(out, data.cast(), bytes));
                     if !st.is_ok() {
                         break;
                     }
                 }
             }
             if st.is_ok() {
-                st = sift_f2a_scope_write_pad(out, err);
+                st = crate::status_of(err, sift_f2a_scope_write_pad(out));
             }
             if st.is_ok() {
-                st = crate::f2::cube::write_pod_st(out, &ft, err);
+                st = crate::status_of(err, crate::f2::cube::write_pod_st(out, &ft));
             }
         }
         pfree(keys);

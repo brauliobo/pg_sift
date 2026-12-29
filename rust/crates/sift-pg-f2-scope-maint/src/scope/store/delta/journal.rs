@@ -4,9 +4,9 @@ use crate::c::{
 };
 use crate::host::sift_colz_compress;
 use crate::scope::store::dj_rt::{
-    SiftF2bHookDjWriteCommitArgs, sift_f2b_hook_dj_corrupt, sift_f2b_hook_dj_open_attach,
-    sift_f2b_hook_dj_read_sec, sift_f2b_hook_dj_sec_info, sift_f2b_hook_dj_verify_finish,
-    sift_f2b_hook_dj_write_base_info, sift_f2b_hook_dj_write_commit,
+    sift_f2b_hook_dj_corrupt, sift_f2b_hook_dj_open_attach, sift_f2b_hook_dj_read_sec,
+    sift_f2b_hook_dj_sec_info, sift_f2b_hook_dj_verify_finish, sift_f2b_hook_dj_write_base_info,
+    sift_f2b_hook_dj_write_commit,
 };
 use crate::scope::store::{
     CScopeDeltaJournalHdr, INVALID_BLOCK_NUMBER, MAX_ALLOC_SIZE, host_palloc, host_pfree,
@@ -23,7 +23,6 @@ use sift_f2_scope_store::delta_journal::{
 };
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
-use sift_pg_base::host_result;
 fn read_dj_hdr_inner(
     rel: *mut HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
@@ -35,13 +34,13 @@ fn read_dj_hdr_inner(
         if !has_sec || sec_len < size_of::<CScopeDeltaJournalHdr>() as u64 {
             return Ok(false);
         }
-        host_result!(sift_f2b_hook_dj_read_sec(
+        sift_f2b_hook_dj_read_sec(
             rel,
             part,
             0,
             size_of::<CScopeDeltaJournalHdr>() as u64,
-            core::ptr::from_mut(out).cast()
-        ))?;
+            core::ptr::from_mut(out).cast(),
+        )?;
         let valid = out.magic == SIFT_SCOPE_DELTA_MAGIC
             && out.version == SIFT_SCOPE_DELTA_VER
             && (out.flags & !(SIFT_SCOPE_DJ_LZ4 | SIFT_SCOPE_DJ_ZSTD)) == 0
@@ -71,22 +70,26 @@ fn decode_dj_payload_palloc(
                 i32::from(SIFT_CC_ALG_LZ4)
             };
             let mut comp = vec![0u8; (hdr.comp_len as usize).max(1)];
-            let st = sift_f2b_hook_dj_read_sec(
-                rel,
-                part,
-                hdr_sz,
-                u64::from(hdr.comp_len),
-                comp.as_mut_ptr().cast(),
+            let st = crate::status_of(
                 &mut eb,
+                sift_f2b_hook_dj_read_sec(
+                    rel,
+                    part,
+                    hdr_sz,
+                    u64::from(hdr.comp_len),
+                    comp.as_mut_ptr().cast(),
+                ),
             );
             if let Err(e) = status_to_err(st, &eb) {
                 host_pfree(raw_ptr);
                 return Err(e);
             }
-            let rst = crate::scope::store::chunk::tree_read::sift_f2b_hook_colz_require(
-                alg,
-                c"scope delta journal".as_ptr(),
+            let rst = crate::status_of(
                 &mut eb,
+                crate::scope::store::chunk::tree_read::sift_f2b_hook_colz_require(
+                    alg,
+                    c"scope delta journal".as_ptr(),
+                ),
             );
             if let Err(e) = status_to_err(rst, &eb) {
                 host_pfree(raw_ptr);
@@ -118,13 +121,15 @@ fn decode_dj_payload_palloc(
                 host_pfree(raw_ptr);
                 return Ok(ptr::null_mut());
             }
-            let st = sift_f2b_hook_dj_read_sec(
-                rel,
-                part,
-                hdr_sz,
-                u64::from(hdr.raw_len),
-                raw_ptr.cast(),
+            let st = crate::status_of(
                 &mut eb,
+                sift_f2b_hook_dj_read_sec(
+                    rel,
+                    part,
+                    hdr_sz,
+                    u64::from(hdr.raw_len),
+                    raw_ptr.cast(),
+                ),
             );
             if let Err(e) = status_to_err(st, &eb) {
                 host_pfree(raw_ptr);
@@ -168,7 +173,10 @@ pub(crate) unsafe fn sift_rs_f2b_dj_open(
         return Ok(());
     }
     let ok = sift_pg_base::guard::host_out(false, |output, eb| unsafe {
-        sift_f2b_hook_dj_open_attach(rel, &raw const hdr, raw, m.cast(), flags, output, eb)
+        crate::status_of(
+            eb,
+            sift_f2b_hook_dj_open_attach(rel, &raw const hdr, raw, m.cast(), flags, output),
+        )
     })?;
     *ok_out = ok;
     Ok(())
@@ -180,57 +188,36 @@ pub(crate) unsafe fn sift_rs_f2b_dj_verify(
     unsafe {
         let mut hdr = CScopeDeltaJournalHdr::default();
         if !read_dj_hdr_inner(rel, part, &mut hdr)? {
-            return sift_pg_base::host_result!(sift_f2b_hook_dj_corrupt(
+            return sift_f2b_hook_dj_corrupt(
                 rel,
                 part.cast(),
-                c"Invalid scope delta journal header.".as_ptr()
-            ));
+                c"Invalid scope delta journal header.".as_ptr(),
+            );
         }
         let raw = decode_dj_payload_palloc(rel, part, &hdr)?;
         if raw.is_null() {
-            return sift_pg_base::host_result!(sift_f2b_hook_dj_corrupt(
+            return sift_f2b_hook_dj_corrupt(
                 rel,
                 part.cast(),
-                c"Damaged scope delta journal payload.".as_ptr()
-            ));
+                c"Damaged scope delta journal payload.".as_ptr(),
+            );
         }
-        sift_pg_base::host_result!(sift_f2b_hook_dj_verify_finish(
-            rel,
-            part.cast(),
-            &raw const hdr,
-            raw
-        ))
+        sift_f2b_hook_dj_verify_finish(rel, part.cast(), &raw const hdr, raw)
     }
 }
-pub(crate) struct SiftRsF2bDjWriteArgs<'a0> {
-    pub(crate) storage: *const c_void,
-    pub(crate) ord: i32,
-    pub(crate) old: *const c_void,
-    pub(crate) raw: *const u8,
-    pub(crate) raw_len: u32,
-    pub(crate) nkeys: u32,
-    pub(crate) part_gen: u64,
-    pub(crate) total_nkeys: u32,
-    pub(crate) ref_out: *mut c_void,
-    pub(crate) summary: *mut c_void,
-    pub(crate) started: u64,
-    pub(crate) wrote_out: &'a0 mut bool,
-}
 pub(crate) unsafe fn sift_rs_f2b_dj_write(
-    SiftRsF2bDjWriteArgs {
-        storage,
-        ord,
-        old,
-        raw,
-        raw_len,
-        nkeys,
-        part_gen,
-        total_nkeys,
-        ref_out,
-        summary,
-        started,
-        wrote_out,
-    }: SiftRsF2bDjWriteArgs<'_>,
+    storage: *const c_void,
+    ord: i32,
+    old: *const c_void,
+    raw: *const u8,
+    raw_len: u32,
+    nkeys: u32,
+    part_gen: u64,
+    total_nkeys: u32,
+    ref_out: *mut c_void,
+    summary: *mut c_void,
+    started: u64,
+    wrote_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         if raw.is_null() || raw_len == 0 {
@@ -323,18 +310,20 @@ pub(crate) unsafe fn sift_rs_f2b_dj_write(
         buf.extend_from_slice(hdr_bytes);
         buf.extend_from_slice(payload);
         sift_pg_base::guard::call_host(|__err| {
-            sift_f2b_hook_dj_write_commit(SiftF2bHookDjWriteCommitArgs {
-                storage_ptr: storage.cast(),
-                ord,
-                buf: buf.as_ptr(),
-                sec_len,
-                gen_id: part_gen,
-                total_nkeys,
-                ref_out: ref_out.cast(),
-                summary: summary.cast(),
-                started,
-                err: __err,
-            })
+            crate::status_of(
+                __err,
+                sift_f2b_hook_dj_write_commit(
+                    storage.cast(),
+                    ord,
+                    buf.as_ptr(),
+                    sec_len,
+                    part_gen,
+                    total_nkeys,
+                    ref_out.cast(),
+                    summary.cast(),
+                    started,
+                ),
+            )
         })?;
         *wrote_out = true;
         Ok(())

@@ -28,7 +28,7 @@ struct TestBuildReq {
     peak_bytes_out: *mut u64,
     runs_out: *mut u32,
 }
-fn sift_f2a_test_build_object(req: &mut TestBuildReq, err: &mut SiftErrBuf) -> SiftStatus {
+fn sift_f2a_test_build_object(req: &mut TestBuildReq) -> Result<(), sift_host::SiftError> {
     unsafe {
         let r = &*req;
         let mut spec: crate::f2::cube::abi::SiftScopeBuildSpecC = FromZeros::new_zeroed();
@@ -43,50 +43,36 @@ fn sift_f2a_test_build_object(req: &mut TestBuildReq, err: &mut SiftErrBuf) -> S
         src.head = ((r.head_fn as usize) as *const u8).cast();
         src.rows = ((r.rows_fn as usize) as *const u8).cast();
         let mut b = ptr::null_mut();
-        crate::try_status!(crate::f2::cube::build::sift_rs_f2a_scope_build_begin(
-            (&raw const spec),
-            r.pm,
-            &mut b,
-            err,
-        ));
+        crate::f2::cube::build::sift_rs_f2a_scope_build_begin((&raw const spec), r.pm, &mut b)?;
         for p in 0..r.nparts {
             let mut pb = 0u32;
-            crate::try_status!(
-                crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
-                    &mut *b,
-                    u64::from(p) + 1,
-                    r.granules_per_part,
-                    u64::from(p) + 1,
-                    &mut pb,
-                    err,
-                )
-            );
+            crate::f2::cube::build::sift_rs_f2a_scope_build_add_part_owned(
+                &mut *b,
+                u64::from(p) + 1,
+                r.granules_per_part,
+                u64::from(p) + 1,
+                &mut pb,
+            )?;
         }
         let total = r.nparts * r.granules_per_part;
         for g in 0..total {
-            crate::try_status!(
-                crate::f2::cube::build::pass::sift_rs_f2a_scope_build_on_granule(
-                    b,
-                    (&raw const src),
-                    g,
-                    err,
-                )
-            );
-        }
-        crate::try_status!(
-            crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(
+            crate::f2::cube::build::pass::sift_rs_f2a_scope_build_on_granule(
                 b,
-                r.out_buf,
-                stats.as_mut_ptr().cast(),
-                err,
-            )
-        );
+                (&raw const src),
+                g,
+            )?;
+        }
+        crate::f2::cube::build_end::emit::exports::sift_rs_f2a_scope_build_end(
+            b,
+            r.out_buf,
+            stats.as_mut_ptr().cast(),
+        )?;
         *r.evictions_out = stats[9];
         *r.l1_flushes_out = stats[8];
         *r.spilled_keys_out = stats[10];
         *r.peak_bytes_out = stats[12];
         *r.runs_out = stats[13] as u32;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 struct SynthGran {
@@ -262,7 +248,7 @@ fn build_and_verify(
             peak_bytes_out: &raw mut peak_bytes,
             runs_out: &raw mut runs,
         };
-        let st = sift_f2a_test_build_object(&mut req, &mut eb);
+        let st = crate::status_of(&mut eb, sift_f2a_test_build_object(&mut req));
         t.chk(
             st == SiftStatus::Ok && out_buf.len > 0,
             "world build failed",
@@ -273,25 +259,29 @@ fn build_and_verify(
             obj_sec.p = out_buf.data.cast_const();
             obj_sec.len = out_buf.len as u64;
             let mut ok_open = false;
-            let st_o = crate::f2::cube::object::meta::sift_rs_f2a_scope_meta_open_range(
-                &mut meta,
-                &obj_sec,
-                0,
-                &mut ok_open,
+            let st_o = crate::status_of(
                 &mut eb,
+                crate::f2::cube::object::meta::sift_rs_f2a_scope_meta_open_range(
+                    &mut meta,
+                    &obj_sec,
+                    0,
+                    &mut ok_open,
+                ),
             );
             t.chk(st_o == SiftStatus::Ok && ok_open, "world meta open");
             if ok_open {
                 for (k, exp_cnt, exp_sum) in w.key_totals() {
                     let mut root = SiftScopeL2RootC::default();
                     let mut ptr_out = ptr::null();
-                    let st_f = crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
-                        &meta,
-                        k,
-                        &mut root,
-                        ptr::null_mut(),
-                        &mut ptr_out,
+                    let st_f = crate::status_of(
                         &mut eb,
+                        crate::f2::cube::object::sift_rs_f2a_scope_l2_find_ord(
+                            &meta,
+                            k,
+                            &mut root,
+                            ptr::null_mut(),
+                            &mut ptr_out,
+                        ),
                     );
                     t.chk(
                         st_f == SiftStatus::Ok && !ptr_out.is_null(),
@@ -300,13 +290,15 @@ fn build_and_verify(
                     if !ptr_out.is_null() {
                         let mut acc = SiftScopeCubeAccC::default();
                         let mut ok_c = false;
-                        let st_c = crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube(
-                            &meta,
-                            ptr_out,
-                            crate::f2::cube::abi::SIFT_SCOPE_NO_MONTH,
-                            &mut acc,
-                            &mut ok_c,
+                        let st_c = crate::status_of(
                             &mut eb,
+                            crate::f2::cube::object::gidx::sift_rs_f2a_scope_key_cube(
+                                &meta,
+                                ptr_out,
+                                crate::f2::cube::abi::SIFT_SCOPE_NO_MONTH,
+                                &mut acc,
+                                &mut ok_c,
+                            ),
                         );
                         let sum_ok =
                             ok_c && !acc.leaf.is_null() && (*acc.leaf).sum.lo as i64 == exp_sum;
@@ -317,14 +309,16 @@ fn build_and_verify(
                     }
                 }
                 {
-                    let _ =
-                        crate::f2::cube::object::sift_rs_f2a_scope_meta_close(&mut meta, &mut eb);
+                    let _ = crate::status_of(
+                        &mut eb,
+                        crate::f2::cube::object::sift_rs_f2a_scope_meta_close(&mut meta),
+                    );
                 }
             }
         }
         {
             pfree(out_buf.data);
-            let _ = crate::f2::cube::pairmap::sift_rs_f2a_spm_free(pm, &mut eb);
+            let _ = crate::status_of(&mut eb, crate::f2::cube::pairmap::sift_rs_f2a_spm_free(pm));
         }
         (evictions, l1_flushes, spilled_keys, peak_bytes, runs)
     }
@@ -438,14 +432,16 @@ pub(super) fn run_world_scenario(scenario: &str, t: &mut TCheck) {
             let mut shape = SiftScopeShapeC::default();
             shape.nmeas = 1;
             let mut em_acc = ptr::null_mut();
-            let st_b = crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(
-                ptr::null_mut(),
-                shape,
-                ptr::null(),
-                0,
-                0,
-                &mut em_acc,
+            let st_b = crate::status_of(
                 &mut eb,
+                crate::f2::cube::ent_month::run_writer::sift_rs_f2a_em_begin(
+                    ptr::null_mut(),
+                    shape,
+                    ptr::null(),
+                    0,
+                    0,
+                    &mut em_acc,
+                ),
             );
             t.chk(
                 st_b == SiftStatus::Ok && !em_acc.is_null(),
@@ -457,19 +453,22 @@ pub(super) fn run_world_scenario(scenario: &str, t: &mut TCheck) {
                 wr.append = crate::f2::cube::abi::sift_f2a_scope_write_flat_fn();
                 wr.arg = (&raw mut sec_buf).cast();
                 let mut wrote = false;
-                let st_f = crate::f2::cube::ent_month::finish::sift_rs_f2a_em_finish(
-                    em_acc,
-                    (&raw mut wr),
-                    &mut wrote,
+                let st_f = crate::status_of(
                     &mut eb,
+                    crate::f2::cube::ent_month::finish::sift_rs_f2a_em_finish(
+                        em_acc,
+                        (&raw mut wr),
+                        &mut wrote,
+                    ),
                 );
                 t.chk(st_f == SiftStatus::Ok, "compact_em em_finish");
                 let mut sec: SiftScopeSectionC = empty_section();
                 sec.p = sec_buf.data.cast_const();
                 sec.len = sec_buf.len as u64;
                 let mut nent = 0u32;
-                let _ = crate::f2::cube::ent_month_read::sift_rs_f2a_em_nentries(
-                    &sec, &mut nent, &mut eb,
+                let _ = crate::status_of(
+                    &mut eb,
+                    crate::f2::cube::ent_month_read::sift_rs_f2a_em_nentries(&sec, &mut nent),
                 );
                 pfree(sec_buf.data);
             }

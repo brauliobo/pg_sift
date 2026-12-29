@@ -18,8 +18,8 @@ use crate::host::{
 use crate::shared::{CSiftTwoGranCov, CSiftVec};
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
+use sift_abi::SiftStatus;
 use sift_abi::agg::{SVEC_I32, SVEC_I64};
-use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_agg_vexpr::group::{Acc, fsum_add, fsum_combine};
 use sift_f2_agg::unnest::two_stream_exec::{
     is_outer_fixed_type, is_outer_int_type, spine_ht_insert, spine_ht_probe,
@@ -159,14 +159,15 @@ fn scale_pow2(mut x: f64, mut exp: i32) -> f64 {
 pub(crate) unsafe fn fsum_value_acc(
     a: &CAggAcc,
     val_out: &mut f64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let sum = fsum_value_unchecked_acc(a);
-    if sum.is_infinite() && (fsum_flags_acc(a) & (FSUM_PINF | FSUM_NINF)) == 0 {
-        return unsafe { u_pg_float_overflow(err) };
-    }
-    *val_out = sum;
-    SiftStatus::Ok
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let sum = fsum_value_unchecked_acc(a);
+        if sum.is_infinite() && (fsum_flags_acc(a) & (FSUM_PINF | FSUM_NINF)) == 0 {
+            return unsafe { crate::status_of(err, u_pg_float_overflow()) };
+        }
+        *val_out = sum;
+        SiftStatus::Ok
+    })
 }
 #[inline]
 pub(crate) fn outer_datum_word(t: u32, d: usize) -> i64 {
@@ -236,14 +237,16 @@ pub(crate) unsafe fn outer_add_lit(
     t: u32,
     d: usize,
     word_out: &mut i64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let is_str = t == UN_OID_TEXT || t == UN_OID_VARCHAR;
         let mut sv = crate::shared::CSiftStrView::empty();
         if is_str {
             let (mut ptr, mut len) = (ptr::null(), 0u32);
-            crate::try_status!(t_pg_detoast_str(d, &mut ptr, &mut len, err));
+            crate::try_status!(crate::status_of(
+                err,
+                t_pg_detoast_str(d, &mut ptr, &mut len)
+            ));
             let bytes = slice::from_raw_parts(ptr.cast::<u8>(), len as usize);
             for (i, existing) in out.lit_sv.iter().enumerate() {
                 if existing.len == len && existing.as_bytes() == bytes {
@@ -269,47 +272,28 @@ pub(crate) unsafe fn outer_add_lit(
             sv = make_str_view(copy.cast::<u8>(), len);
         }
         let mut copied = 0usize;
-        crate::try_status!(u_pg_datum_copy(
-            ptr::null_mut(),
-            d,
-            false,
-            -1,
-            &mut copied,
-            err
+        crate::try_status!(crate::status_of(
+            err,
+            u_pg_datum_copy(ptr::null_mut(), d, false, -1, &mut copied)
         ));
         let idx = out.lit_sv.len();
         out.lit_sv.push(sv);
         out.lit_datum.push(copied);
         *word_out = -((idx as i64) + 1);
         SiftStatus::Ok
-    }
+    })
 }
-struct SpineBuildArgs<'a0, 'a1, 'a2> {
-    out: &'a0 mut StreamOuterPlan,
-    plan: &'a1 StreamPlan,
+unsafe fn spine_build(
+    out: &mut StreamOuterPlan,
+    plan: &StreamPlan,
     inputs: *const c_void,
     fold: *mut c_void,
     spine: *mut c_void,
     spine_keys: *const sift_abi::PgList,
     codes: *mut c_void,
     coded: u32,
-    ok_out: &'a2 mut bool,
-    err: *mut SiftErrBuf,
-}
-unsafe fn spine_build(
-    SpineBuildArgs {
-        out,
-        plan,
-        inputs,
-        fold,
-        spine,
-        spine_keys,
-        codes,
-        coded,
-        ok_out,
-        err,
-    }: SpineBuildArgs<'_, '_, '_>,
-) -> SiftStatus {
+    ok_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
         let spec = &*plan.outer;
@@ -328,7 +312,7 @@ unsafe fn spine_build(
             || nskeys != sift_two_hash_nkeys(spine.cast())
             || nrows64 > i64::from(u32::MAX / 2)
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let nsk = nskeys as usize;
         let nrows = nrows64 as u32;
@@ -369,7 +353,7 @@ unsafe fn spine_build(
                     8,
                 );
             if !fixed && !is_str {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             if sift_two_hash_null_safe(spine.cast(), s as c_int) {
                 sm.null_safe |= 1u32 << s;
@@ -390,13 +374,13 @@ unsafe fn spine_build(
                 } else {
                     let arm_nkeys = (*(*arm.state).spec).nkeys;
                     if o.slot < 0 || o.slot >= arm_nkeys {
-                        return SiftStatus::Ok;
+                        return Ok(());
                     }
                     let j = arm.key[o.slot as usize];
                     let bk = &*base.key.add(j as usize);
                     if fixed {
                         if !is_outer_fixed_type(bk.typid) {
-                            return SiftStatus::Ok;
+                            return Ok(());
                         }
                     } else {
                         if bk.typid != ct
@@ -409,7 +393,7 @@ unsafe fn spine_build(
                             )
                             || (var_key[s] >= 0 && var_key[s] != j)
                         {
-                            return SiftStatus::Ok;
+                            return Ok(());
                         }
                         var_key[s] = j;
                         sm.coded_keys |= 1u32 << s;
@@ -423,21 +407,14 @@ unsafe fn spine_build(
                         let mut ci = CUNodeInfo::default();
                         u_pg_node_unpack(arm.out[att].constant.cast(), false, &mut ci);
                         if var_key[s] >= 0 {
-                            crate::try_status!(t_pg_genkeys_intern(
+                            t_pg_genkeys_intern(
                                 codes,
                                 var_key[s],
                                 ci.val,
                                 &mut sm.src_const[a][s],
-                                err,
-                            ));
+                            )?;
                         } else {
-                            crate::try_status!(outer_add_lit(
-                                out,
-                                ct,
-                                ci.val,
-                                &mut sm.src_const[a][s],
-                                err
-                            ));
+                            outer_add_lit(out, ct, ci.val, &mut sm.src_const[a][s])?;
                         }
                     }
                 }
@@ -481,21 +458,14 @@ unsafe fn spine_build(
                         if is_outer_fixed_type(st) {
                             sm.join_keys[jbase + s] = outer_datum_word(st, rk);
                         } else if var_key[s] >= 0 {
-                            crate::try_status!(t_pg_genkeys_intern(
+                            t_pg_genkeys_intern(
                                 codes,
                                 var_key[s],
                                 rk,
                                 &mut sm.join_keys[jbase + s],
-                                err,
-                            ));
+                            )?;
                         } else {
-                            crate::try_status!(outer_add_lit(
-                                out,
-                                st,
-                                rk,
-                                &mut sm.join_keys[jbase + s],
-                                err
-                            ));
+                            outer_add_lit(out, st, rk, &mut sm.join_keys[jbase + s])?;
                         }
                         jv |= 1u32 << s;
                     }
@@ -516,22 +486,24 @@ unsafe fn spine_build(
                         let sk = &*spec.key.add(k);
                         let mut d = 0usize;
                         let mut nonnull = false;
-                        crate::try_status!(sift_rs_two_fold_eval_spine(
-                            fold.cast(),
-                            inputs.cast(),
-                            sk.attno - 1,
-                            slot.cast(),
-                            &mut d,
-                            &mut nonnull,
-                            err,
-                        ));
+                        crate::call_host_ptr(|err| {
+                            sift_rs_two_fold_eval_spine(
+                                fold.cast(),
+                                inputs.cast(),
+                                sk.attno - 1,
+                                slot.cast(),
+                                &mut d,
+                                &mut nonnull,
+                                err,
+                            )
+                        })?;
                         if nonnull {
                             sm.proj_valid[r as usize] |= 1u32 << ps;
                             let dst = &mut sm.proj_keys[(r as usize) * sm.nproj + (ps as usize)];
                             if is_outer_fixed_type(sk.typid) {
                                 *dst = outer_datum_word(sk.typid, d);
                             } else {
-                                crate::try_status!(outer_add_lit(out, sk.typid, d, dst, err));
+                                outer_add_lit(out, sk.typid, d, dst)?;
                             }
                         }
                     }
@@ -541,7 +513,7 @@ unsafe fn spine_build(
         out.spine = Some(sm);
         out.spine_hash = spine;
         *ok_out = true;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(crate) unsafe fn spine_probe(
@@ -601,32 +573,17 @@ pub(crate) unsafe fn spine_probe(
         )
     }
 }
-pub(crate) struct TwoStreamOuterPlanBuildArgs<'a0, 'a1> {
-    pub(crate) plan: &'a0 StreamPlan,
-    pub(crate) inputs: *const c_void,
-    pub(crate) fold: *mut c_void,
-    pub(crate) spine: *mut c_void,
-    pub(crate) spine_keys: *const sift_abi::PgList,
-    pub(crate) codes: *mut c_void,
-    pub(crate) coded: u32,
-    pub(crate) disjoint: bool,
-    pub(crate) out_opt: &'a1 mut Option<StreamOuterPlan>,
-    pub(crate) err: *mut SiftErrBuf,
-}
 pub(crate) unsafe fn two_stream_outer_plan_build(
-    TwoStreamOuterPlanBuildArgs {
-        plan,
-        inputs,
-        fold,
-        spine,
-        spine_keys,
-        codes,
-        coded,
-        disjoint,
-        out_opt,
-        err,
-    }: TwoStreamOuterPlanBuildArgs<'_, '_>,
-) -> SiftStatus {
+    plan: &StreamPlan,
+    inputs: *const c_void,
+    fold: *mut c_void,
+    spine: *mut c_void,
+    spine_keys: *const sift_abi::PgList,
+    codes: *mut c_void,
+    coded: u32,
+    disjoint: bool,
+    out_opt: &mut Option<StreamOuterPlan>,
+) -> Result<(), sift_host::SiftError> {
     *out_opt = None;
     let spec = unsafe { &*plan.outer };
     let base = plan.base_spec();
@@ -636,7 +593,7 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
         || spec.nfilters != 0
         || !unsafe { sift_rs_two_fold_empty(fold.cast()) }
     {
-        return SiftStatus::Ok;
+        return Ok(());
     }
     let mut out = StreamOuterPlan {
         plan: plan as *const StreamPlan,
@@ -676,7 +633,7 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
             && t != UN_OID_VARCHAR
             && t != UN_OID_JSONB)
         {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if t == UN_OID_TEXT || t == UN_OID_VARCHAR {
             out.strings |= 1u32 << k;
@@ -685,7 +642,7 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
         }
         if unsafe { sift_rs_two_fold_direct_spine(inputs.cast(), att) } {
             if spine.is_null() {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             out.spine_keys |= 1u32 << k;
             for a in 0..plan.arms.len() {
@@ -702,7 +659,9 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
                 if is_outer_fixed_type(t) {
                     w = outer_datum_word(t, ci.val);
                 } else {
-                    crate::try_status!(unsafe { outer_add_lit(&mut out, t, ci.val, &mut w, err) });
+                    crate::call_host_ptr(|err| unsafe {
+                        crate::status_of(err, outer_add_lit(&mut out, t, ci.val, &mut w))
+                    })?;
                 }
             }
             for a in 0..plan.arms.len() {
@@ -717,7 +676,7 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
         }
         let input = unsafe { sift_rs_two_fold_direct_attno(inputs.cast(), att, true) } - 1;
         if input < 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut source = -1i32;
         let mut has_var = false;
@@ -732,14 +691,16 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
                     continue;
                 }
                 if ci.oid != t && !(is_outer_int_type(ci.oid) && is_outer_int_type(t)) {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 out.key[a][k] = STREAM_OUTER_KEY_CONST;
                 if is_outer_fixed_type(t) {
                     out.const_word[a][k] = outer_datum_word(ci.oid, ci.val);
                 } else {
                     let mut cw = 0i64;
-                    crate::try_status!(unsafe { outer_add_lit(&mut out, t, ci.val, &mut cw, err) });
+                    crate::call_host_ptr(|err| unsafe {
+                        crate::status_of(err, outer_add_lit(&mut out, t, ci.val, &mut cw))
+                    })?;
                     out.const_word[a][k] = cw;
                 }
                 has_const = true;
@@ -747,11 +708,11 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
             }
             let arm_nkeys = unsafe { (*(*arm.state).spec).nkeys };
             if v.slot >= arm_nkeys {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let j = arm.key[v.slot as usize];
             if (source >= 0 && source != j) || unsafe { (*base.key.add(j as usize)).typid } != t {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             source = j;
             out.key[a][k] = j as i8;
@@ -764,22 +725,16 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
     }
     if !spine.is_null() {
         let mut sp_ok = false;
-        crate::try_status!(unsafe {
-            spine_build(SpineBuildArgs {
-                out: &mut out,
-                plan,
-                inputs,
-                fold,
-                spine,
-                spine_keys,
-                codes,
-                coded,
-                ok_out: &mut sp_ok,
+        crate::call_host_ptr(|err| unsafe {
+            crate::status_of(
                 err,
-            })
-        });
+                spine_build(
+                    &mut out, plan, inputs, fold, spine, spine_keys, codes, coded, &mut sp_ok,
+                ),
+            )
+        })?;
         if !sp_ok {
-            return SiftStatus::Ok;
+            return Ok(());
         }
     }
     for (j, a) in unsafe { sift_pg_base::guard::opt_slice(spec.agg, spec.naggs as usize) }
@@ -793,11 +748,11 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
         }
         let attno = unsafe { sift_rs_two_fold_direct_attno(inputs.cast(), a.arg.attno - 1, false) };
         if attno < 0 {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         if a.kind == sift_abi::agg::SAGG_COUNT_DISTINCT {
             if a.nxcols != 0 || !is_outer_int_type(a.arg.typid) {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             let mut fact_id = disjoint && !mixed_nonfixed_const && attno > 0;
             for arm in &plan.arms {
@@ -815,11 +770,11 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
             if a.arg.typid == UN_OID_FLOAT8 {
                 out.f64_mask |= bit;
             } else if !is_outer_int_type(a.arg.typid) {
-                return SiftStatus::Ok;
+                return Ok(());
             }
             out.sums |= bit;
         } else if a.kind != sift_abi::agg::SAGG_COUNT {
-            return SiftStatus::Ok;
+            return Ok(());
         }
     }
     for j in 0..(base.naggs as usize) {
@@ -828,7 +783,7 @@ pub(crate) unsafe fn two_stream_outer_plan_build(
         }
     }
     *out_opt = Some(out);
-    SiftStatus::Ok
+    Ok(())
 }
 #[inline]
 fn two_cov_hash(part_gen: u64, granule: u32) -> u32 {

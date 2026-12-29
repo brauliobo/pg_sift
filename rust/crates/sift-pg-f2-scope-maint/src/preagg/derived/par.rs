@@ -47,27 +47,15 @@ pub(crate) fn sift_derived_par_dirty_record_cap(
     *cap = found.unwrap_or(0);
     found.is_some()
 }
-pub(crate) struct SiftDerivedParBuildShapeArgs<'a0> {
-    pub(crate) parts: *const SiftDerivedSourcePart,
-    pub(crate) n: c_int,
-    pub(crate) requested: c_int,
-    pub(crate) preagg: bool,
-    pub(crate) granular: bool,
-    pub(crate) lookup: bool,
-    pub(crate) dict_leaves: bool,
-    pub(crate) shape: &'a0 mut SiftDerivedBuildShape,
-}
 pub(crate) unsafe fn sift_derived_par_build_shape(
-    SiftDerivedParBuildShapeArgs {
-        parts,
-        n,
-        requested,
-        preagg,
-        granular,
-        lookup,
-        dict_leaves,
-        shape,
-    }: SiftDerivedParBuildShapeArgs<'_>,
+    parts: *const SiftDerivedSourcePart,
+    n: c_int,
+    requested: c_int,
+    preagg: bool,
+    granular: bool,
+    lookup: bool,
+    dict_leaves: bool,
+    shape: &mut SiftDerivedBuildShape,
 ) -> bool {
     let parts = unsafe { opt_slice(parts, n.max(0) as usize) };
     let spec = BuildSpec {

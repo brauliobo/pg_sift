@@ -1,16 +1,4 @@
 use super::*;
-pub(crate) struct ExtMerge2Args<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) dmin_c: &'a0 mut u32,
-    pub(crate) dmax_c: &'a1 mut u32,
-    pub(crate) dmin2_p: &'a2 mut u32,
-    pub(crate) dmax2_p: &'a3 mut u32,
-    pub(crate) smin: i64,
-    pub(crate) smax: i64,
-    pub(crate) smin_c: u32,
-    pub(crate) smax_c: u32,
-    pub(crate) smin2_p: u32,
-    pub(crate) smax2_p: u32,
-}
 #[inline]
 pub(crate) fn ext_merge2(
     s: &SiftScopeShapeC,
@@ -19,7 +7,23 @@ pub(crate) fn ext_merge2(
     src_has: bool,
     dmin: &mut i64,
     dmax: &mut i64,
-    ExtMerge2Args {
+    dmin_c: &mut u32,
+    dmax_c: &mut u32,
+    dmin2_p: &mut u32,
+    dmax2_p: &mut u32,
+    smin: i64,
+    smax: i64,
+    smin_c: u32,
+    smax_c: u32,
+    smin2_p: u32,
+    smax2_p: u32,
+) {
+    sift_f2_cube::shape::ext_merge2_raw(
+        mm_test(s.float_meas, m),
+        dst_has,
+        src_has,
+        dmin,
+        dmax,
         dmin_c,
         dmax_c,
         dmin2_p,
@@ -30,43 +34,23 @@ pub(crate) fn ext_merge2(
         smax_c,
         smin2_p,
         smax2_p,
-    }: ExtMerge2Args<'_, '_, '_, '_>,
-) {
-    sift_f2_cube::shape::ext_merge2_raw(sift_f2_cube::shape::ExtMerge2RawArgs {
-        is_float: mm_test(s.float_meas, m),
-        dst_has: dst_has,
-        src_has: src_has,
-        dmin: dmin,
-        dmax: dmax,
-        dmin_c: dmin_c,
-        dmax_c: dmax_c,
-        dmin2_p: dmin2_p,
-        dmax2_p: dmax2_p,
-        smin: smin,
-        smax: smax,
-        smin_c: smin_c,
-        smax_c: smax_c,
-        smin2_p: smin2_p,
-        smax2_p: smax2_p,
-    });
-}
-pub(crate) struct ExtAddOne2Args<'a0, 'a1, 'a2, 'a3, 'a4, 'a5, 'a6> {
-    pub(crate) s: &'a0 SiftScopeShapeC,
-    pub(crate) m: u32,
-    pub(crate) first: bool,
-    pub(crate) v: i64,
-    pub(crate) minp: &'a1 mut i64,
-    pub(crate) maxp: &'a2 mut i64,
-    pub(crate) min_c: &'a3 mut u32,
-    pub(crate) max_c: &'a4 mut u32,
-    pub(crate) min2_p: &'a5 mut u32,
-    pub(crate) max2_p: &'a6 mut u32,
+    );
 }
 #[inline]
 pub(crate) fn ext_add_one2(
-    ExtAddOne2Args {
-        s,
-        m,
+    s: &SiftScopeShapeC,
+    m: u32,
+    first: bool,
+    v: i64,
+    minp: &mut i64,
+    maxp: &mut i64,
+    min_c: &mut u32,
+    max_c: &mut u32,
+    min2_p: &mut u32,
+    max2_p: &mut u32,
+) {
+    sift_f2_cube::shape::ext_add_one2_raw(
+        mm_test(s.float_meas, m),
         first,
         v,
         minp,
@@ -75,45 +59,19 @@ pub(crate) fn ext_add_one2(
         max_c,
         min2_p,
         max2_p,
-    }: ExtAddOne2Args<'_, '_, '_, '_, '_, '_, '_>,
-) {
-    sift_f2_cube::shape::ext_add_one2_raw(sift_f2_cube::shape::ExtAddOne2RawArgs {
-        is_float: mm_test(s.float_meas, m),
-        first,
-        v,
-        dmin: minp,
-        dmax: maxp,
-        dmin_c: min_c,
-        dmax_c: max_c,
-        dmin2_p: min2_p,
-        dmax2_p: max2_p,
-    });
+    );
 }
-struct ExtSubSide2Args<'a0, 'a1, 'a2, 'a3> {
-    s: &'a0 SiftScopeShapeC,
+fn ext_sub_side2(
+    s: &SiftScopeShapeC,
     m: u32,
     dir: i32,
-    d1: &'a1 mut i64,
-    dc1: &'a2 mut u32,
-    dp2: &'a3 mut u32,
+    d1: &mut i64,
+    dc1: &mut u32,
+    dp2: &mut u32,
     s1: i64,
     sc1: u32,
     sp2: u32,
     s_other: i64,
-}
-fn ext_sub_side2(
-    ExtSubSide2Args {
-        s,
-        m,
-        dir,
-        d1,
-        dc1,
-        dp2,
-        s1,
-        sc1,
-        sp2,
-        s_other,
-    }: ExtSubSide2Args<'_, '_, '_, '_>,
 ) -> bool {
     let is_flt = mm_test(s.float_meas, m);
     let c = dir * meas_cmp_shape(s, m, s1, *d1);
@@ -226,18 +184,6 @@ fn ext_sub_side2(
     *dp2 = 0;
     true
 }
-pub(crate) struct ExtSub2Args<'a3, 'a4, 'a5, 'a6> {
-    pub(crate) dmin_c: &'a3 mut u32,
-    pub(crate) dmax_c: &'a4 mut u32,
-    pub(crate) dmin2_p: &'a5 mut u32,
-    pub(crate) dmax2_p: &'a6 mut u32,
-    pub(crate) smin: i64,
-    pub(crate) smax: i64,
-    pub(crate) smin_c: u32,
-    pub(crate) smax_c: u32,
-    pub(crate) smin2_p: u32,
-    pub(crate) smax2_p: u32,
-}
 pub(crate) fn ext_sub2(
     s: &SiftScopeShapeC,
     m: u32,
@@ -245,18 +191,16 @@ pub(crate) fn ext_sub2(
     rem_nn: u64,
     dmin: &mut i64,
     dmax: &mut i64,
-    ExtSub2Args {
-        dmin_c,
-        dmax_c,
-        dmin2_p,
-        dmax2_p,
-        smin,
-        smax,
-        smin_c,
-        smax_c,
-        smin2_p,
-        smax2_p,
-    }: ExtSub2Args<'_, '_, '_, '_>,
+    dmin_c: &mut u32,
+    dmax_c: &mut u32,
+    dmin2_p: &mut u32,
+    dmax2_p: &mut u32,
+    smin: i64,
+    smax: i64,
+    smin_c: u32,
+    smax_c: u32,
+    smin2_p: u32,
+    smax2_p: u32,
 ) -> bool {
     if !src_has {
         return false;
@@ -270,33 +214,11 @@ pub(crate) fn ext_sub2(
         *dmax2_p = 0;
         return false;
     }
-    let l1 = ext_sub_side2(ExtSubSide2Args {
-        s,
-        m,
-        dir: -1,
-        d1: dmin,
-        dc1: dmin_c,
-        dp2: dmin2_p,
-        s1: smin,
-        sc1: smin_c,
-        sp2: smin2_p,
-        s_other: smax,
-    });
-    let l2 = ext_sub_side2(ExtSubSide2Args {
-        s,
-        m,
-        dir: 1,
-        d1: dmax,
-        dc1: dmax_c,
-        dp2: dmax2_p,
-        s1: smax,
-        sc1: smax_c,
-        sp2: smax2_p,
-        s_other: smin,
-    });
+    let l1 = ext_sub_side2(s, m, -1, dmin, dmin_c, dmin2_p, smin, smin_c, smin2_p, smax);
+    let l2 = ext_sub_side2(s, m, 1, dmax, dmax_c, dmax2_p, smax, smax_c, smax2_p, smin);
     l1 || l2
 }
-pub(crate) use sift_f2_cube::shape::{TimeMergeArgs, time_merge};
+pub(crate) use sift_f2_cube::shape::time_merge;
 pub(crate) fn time_add_one(
     has_time: &mut bool,
     tmin: &mut i64,
@@ -307,23 +229,8 @@ pub(crate) fn time_add_one(
     t: i64,
 ) {
     time_merge(
-        has_time,
-        tmin,
-        tmax,
-        tnn,
-        tmin_c,
-        tmax_c,
-        TimeMergeArgs::new(true, t, t, 1, 1, 1),
+        has_time, tmin, tmax, tnn, tmin_c, tmax_c, true, t, t, 1, 1, 1,
     );
-}
-pub(crate) struct TimeSubArgs {
-    pub(crate) shas: bool,
-    pub(crate) smin: i64,
-    pub(crate) smax: i64,
-    pub(crate) snn: u64,
-    pub(crate) smin_c: u64,
-    pub(crate) smax_c: u64,
-    pub(crate) rem_rows: u64,
 }
 pub(crate) fn time_sub(
     has_time: &mut bool,
@@ -332,15 +239,13 @@ pub(crate) fn time_sub(
     tnn: &mut u64,
     tmin_c: &mut u64,
     tmax_c: &mut u64,
-    TimeSubArgs {
-        shas,
-        smin,
-        smax,
-        snn,
-        smin_c,
-        smax_c,
-        rem_rows,
-    }: TimeSubArgs,
+    shas: bool,
+    smin: i64,
+    smax: i64,
+    snn: u64,
+    smin_c: u64,
+    smax_c: u64,
+    rem_rows: u64,
 ) -> bool {
     if !shas || !*has_time {
         return false;
@@ -380,18 +285,18 @@ pub(crate) fn leaf_add_val(
             l.zflags |= SIFT_SLA_SUMSQ_OVF;
         }
     }
-    ext_add_one2(ExtAddOne2Args {
-        s: sh,
+    ext_add_one2(
+        sh,
         m,
         first,
         v,
-        minp: &mut l.min,
-        maxp: &mut l.max,
-        min_c: &mut l.min_cnt,
-        max_c: &mut l.max_cnt,
-        min2_p: &mut l.min2_pack,
-        max2_p: &mut l.max2_pack,
-    });
+        &mut l.min,
+        &mut l.max,
+        &mut l.min_cnt,
+        &mut l.max_cnt,
+        &mut l.min2_pack,
+        &mut l.max2_pack,
+    );
     shape_bin_add(sh, bin_cut, l, m, v);
 }
 pub(crate) fn leaf_merge(
@@ -579,18 +484,16 @@ pub(crate) fn ext_sub2_rec(
         d_nn,
         &mut dex.min,
         &mut dex.max,
-        ExtSub2Args {
-            dmin_c: &mut dex.min_cnt,
-            dmax_c: &mut dex.max_cnt,
-            dmin2_p: &mut dex.min2_pack,
-            dmax2_p: &mut dex.max2_pack,
-            smin: sex.min,
-            smax: sex.max,
-            smin_c: sex.min_cnt,
-            smax_c: sex.max_cnt,
-            smin2_p: sex.min2_pack,
-            smax2_p: sex.max2_pack,
-        },
+        &mut dex.min_cnt,
+        &mut dex.max_cnt,
+        &mut dex.min2_pack,
+        &mut dex.max2_pack,
+        sex.min,
+        sex.max,
+        sex.min_cnt,
+        sex.max_cnt,
+        sex.min2_pack,
+        sex.max2_pack,
     )
 }
 
@@ -605,19 +508,25 @@ fn ext_merge2_leaf(
 ) {
     let (smin, smax, smin_c, smax_c, smin2_p, smax2_p) =
         (o.min, o.max, o.min_cnt, o.max_cnt, o.min2_pack, o.max2_pack);
-    let a = ExtMerge2Args {
-        dmin_c: &mut l.min_cnt,
-        dmax_c: &mut l.max_cnt,
-        dmin2_p: &mut l.min2_pack,
-        dmax2_p: &mut l.max2_pack,
+
+    ext_merge2(
+        s,
+        m,
+        dst_has,
+        src_has,
+        &mut l.min,
+        &mut l.max,
+        &mut l.min_cnt,
+        &mut l.max_cnt,
+        &mut l.min2_pack,
+        &mut l.max2_pack,
         smin,
         smax,
         smin_c,
         smax_c,
         smin2_p,
         smax2_p,
-    };
-    ext_merge2(s, m, dst_has, src_has, &mut l.min, &mut l.max, a);
+    );
 }
 
 #[inline]
@@ -643,7 +552,14 @@ pub(crate) fn ext_sub2_leaf(
         &mut dex.min2_pack,
         &mut dex.max2_pack,
     );
-    let a = ExtSub2Args {
+
+    ext_sub2(
+        s,
+        m,
+        has_s,
+        d_nn,
+        &mut dex.min,
+        &mut dex.max,
         dmin_c,
         dmax_c,
         dmin2_p,
@@ -654,6 +570,5 @@ pub(crate) fn ext_sub2_leaf(
         smax_c,
         smin2_p,
         smax2_p,
-    };
-    ext_sub2(s, m, has_s, d_nn, &mut dex.min, &mut dex.max, a)
+    )
 }

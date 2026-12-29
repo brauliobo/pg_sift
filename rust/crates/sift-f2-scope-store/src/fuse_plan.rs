@@ -212,37 +212,21 @@ pub fn fuse_spec_holds(c: &FuseSpecHoldCheck) -> bool {
         && c.dims_hold
 }
 
-#[derive(Debug)]
-pub struct FuseCanUsePhase3ShardsArgs<'a0, 'a1> {
-    pub has_sfs: bool,
-    pub has_dsa: bool,
-    pub phase3_ready: bool,
-    pub merge_active: bool,
-    pub merge_parts_valid: bool,
-    pub merge_nparts: u32,
-    pub nparts: u32,
-    pub nsrc: i32,
-    pub plan_nsrc: u32,
-    pub parts_bytes: &'a0 [u8],
-    pub merge_parts_bytes: &'a1 [u8],
-}
 /// Checks whether Phase 3 parallel scope-merge shards match the manifest parts
 /// (`merge_objects` in `build_fused.c`).
 #[inline]
 pub fn fuse_can_use_phase3_shards(
-    FuseCanUsePhase3ShardsArgs {
-        has_sfs,
-        has_dsa,
-        phase3_ready,
-        merge_active,
-        merge_parts_valid,
-        merge_nparts,
-        nparts,
-        nsrc,
-        plan_nsrc,
-        parts_bytes,
-        merge_parts_bytes,
-    }: FuseCanUsePhase3ShardsArgs<'_, '_>,
+    has_sfs: bool,
+    has_dsa: bool,
+    phase3_ready: bool,
+    merge_active: bool,
+    merge_parts_valid: bool,
+    merge_nparts: u32,
+    nparts: u32,
+    nsrc: i32,
+    plan_nsrc: u32,
+    parts_bytes: &[u8],
+    merge_parts_bytes: &[u8],
 ) -> bool {
     has_sfs
         && has_dsa

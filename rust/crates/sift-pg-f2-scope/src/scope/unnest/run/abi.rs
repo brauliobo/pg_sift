@@ -390,8 +390,8 @@ const _: () = {
     assert!(offset_of!(CUnRun, two_cov) == 49192);
     assert!(offset_of!(CUnRun, cov_cache_entry) == 49224);
 };
-#[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
+#[repr(C)]
 pub struct CUNodeInfo {
     pub kind: c_int,
     pub oid: u32,
@@ -711,14 +711,16 @@ pub unsafe fn pg_rel_meta_query(
 > {
     let (mut td, mut hdrless, mut natts) = (core::ptr::null_mut(), false, 0i32);
     crate::check_status(unsafe {
-        u_pg_rel_meta(
-            host,
-            &mut store,
-            open_store,
-            &mut td,
-            &mut hdrless,
-            &mut natts,
+        crate::status_of(
             err,
+            u_pg_rel_meta(
+                host,
+                &mut store,
+                open_store,
+                &mut td,
+                &mut hdrless,
+                &mut natts,
+            ),
         )
     })?;
     Ok((store, td, hdrless, natts))

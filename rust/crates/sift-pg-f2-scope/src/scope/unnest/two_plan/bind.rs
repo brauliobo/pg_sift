@@ -7,7 +7,7 @@ use crate::host::{agg_col_same, sift_star_dense_next, sift_star_probe_key};
 use crate::shared::{CSiftAggExt, CSiftAggPipe, CSiftAggSpec, CSiftStarDim};
 use core::ffi::{c_int, c_void};
 use core::{ptr, slice};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 use sift_f2_agg::unnest::two_stream_exec::build_rollup_dag;
 use sift_pg_base::abi::consts_shared::SSC_STR;
 struct SameColCtx<'a> {
@@ -211,21 +211,25 @@ fn same_dim_keys(a: &CSiftStarDim, b: &CSiftStarDim) -> bool {
                 return false;
             }
             let w = (a.dcap as usize).div_ceil(64);
-            let sa = slice::from_raw_parts(a.dhas, w);
-            let sb = slice::from_raw_parts(b.dhas, w);
+            let sa = sift_pg_base::guard::opt_slice(a.dhas, w);
+            let sb = sift_pg_base::guard::opt_slice(b.dhas, w);
             return sa == sb;
         }
         if star_period(x.mode) {
             if x.lo_inc != y.lo_inc || x.hi_inc != y.hi_inc {
                 return false;
             }
-            return slice::from_raw_parts(a.period_ok, n) == slice::from_raw_parts(b.period_ok, n)
-                && slice::from_raw_parts(a.lo, n) == slice::from_raw_parts(b.lo, n)
-                && slice::from_raw_parts(a.hi, n) == slice::from_raw_parts(b.hi, n);
+            return sift_pg_base::guard::opt_slice(a.period_ok, n)
+                == sift_pg_base::guard::opt_slice(b.period_ok, n)
+                && sift_pg_base::guard::opt_slice(a.lo, n)
+                    == sift_pg_base::guard::opt_slice(b.lo, n)
+                && sift_pg_base::guard::opt_slice(a.hi, n)
+                    == sift_pg_base::guard::opt_slice(b.hi, n);
         }
         for k in 0..(x.nkeys as usize) {
             if x.kcls[k] != y.kcls[k]
-                || slice::from_raw_parts(a.null[k], n) != slice::from_raw_parts(b.null[k], n)
+                || sift_pg_base::guard::opt_slice(a.null[k], n)
+                    != sift_pg_base::guard::opt_slice(b.null[k], n)
             {
                 return false;
             }
@@ -350,9 +354,8 @@ unsafe fn bind_arm(
     plan: &mut StreamPlan,
     arm_idx: usize,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         *ok_out = false;
         let is_base = arm_idx == plan.base_idx;
         let base_state = plan.arms[plan.base_idx].state;
@@ -365,10 +368,16 @@ unsafe fn bind_arm(
         let mut bp: CSiftAggPipe = core::mem::zeroed();
         let (a_star, b_star) = ((*arm_state).star, (*base_state).star);
         if !a_star.is_null() {
-            crate::try_status!(u_pg_star_attach(a_star, &mut ap, false, err));
+            crate::try_status!(crate::status_of(
+                err,
+                u_pg_star_attach(a_star, &mut ap, false)
+            ));
         }
         if !b_star.is_null() {
-            crate::try_status!(u_pg_star_attach(b_star, &mut bp, false, err));
+            crate::try_status!(crate::status_of(
+                err,
+                u_pg_star_attach(b_star, &mut bp, false)
+            ));
         }
         let ynd = y.ndims.max(0) as usize;
         let xnd = x.ndims.max(0) as usize;
@@ -629,19 +638,18 @@ unsafe fn bind_arm(
         let res_ptr = plan.resid;
         *ok_out = same_resid(&plan.arms[arm_idx], bspec, common.cast(), res_ptr);
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) unsafe fn two_stream_bind_inner(
     plan: &mut StreamPlan,
     ok_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         *ok_out = false;
         let (bi, mut b_ok) = (plan.base_idx, false);
-        crate::try_status!(bind_arm(plan, bi, &mut b_ok, err));
+        bind_arm(plan, bi, &mut b_ok)?;
         if !b_ok {
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut narms = plan.arms.len();
         for a in 0..narms {
@@ -649,12 +657,12 @@ pub(crate) unsafe fn two_stream_bind_inner(
                 continue;
             }
             let mut a_ok = false;
-            crate::try_status!(bind_arm(plan, a, &mut a_ok, err));
+            bind_arm(plan, a, &mut a_ok)?;
             if !a_ok {
                 narms = a;
                 plan.arms.truncate(a);
                 if a < 2 || bi >= a {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
                 break;
             }
@@ -665,15 +673,9 @@ pub(crate) unsafe fn two_stream_bind_inner(
             if fc > 0 {
                 let fl = sift_r3_pg_list_nth(base.filter.cast(), fc - 1);
                 let mut cb_ok = false;
-                crate::try_status!(u_pg_clause_bind(
-                    fl.cast(),
-                    base,
-                    &mut plan.filter[a],
-                    &mut cb_ok,
-                    err
-                ));
+                u_pg_clause_bind(fl.cast(), base, &mut plan.filter[a], &mut cb_ok)?;
                 if !cb_ok {
-                    return SiftStatus::Ok;
+                    return Ok(());
                 }
             }
         }
@@ -690,6 +692,6 @@ pub(crate) unsafe fn two_stream_bind_inner(
         plan.nroots = dag.nroots;
         plan.nchildren = dag.nchildren;
         *ok_out = true;
-        SiftStatus::Ok
+        Ok(())
     }
 }

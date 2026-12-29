@@ -1,11 +1,10 @@
-pub(crate) mod args;
 use super::abi::{
     CSiftScopeDerivedDim, CSiftScopeDimExec, CSiftScopeDimExt, CSiftScopeDimGroupExec,
     CSiftScopeFilterExec, CSiftScopeJoinExt, CSiftScopeJoinKeys, SCOPE_FCLAUSE_DIM_EQ_INT,
     SCOPE_FCLAUSE_DIM_EQ_STR, SCOPE_FCLAUSE_DIM_TAG_MASK, SCOPE_FCLAUSE_DIST_NOTNULL, SDFLT_EQ_STR,
     SIFT_SCOPE_DIM_EXT_MAX_KEYS, SIFT_SCOPE_DIM_JOIN_MAX_KEYS, flat_need,
 };
-use super::time_member::{DistCheckArgs, dist_check};
+use super::time_member::dist_check;
 use crate::f2::cube::abi::SiftScopeL2RootC;
 use crate::f2::scope::common::{
     Datum, Oid, ScopeAggAccC, check_interrupts, ci128_to_i128, scope_rec_size,
@@ -16,14 +15,12 @@ use crate::host::agg_class_of_oid;
 use crate::host::fmix64 as c_fmix64;
 use crate::scope::exec::run::core::{dim_sets_prepare, sort_dedup_key_idx};
 use crate::scope::exec::run::pg::{
-    F2sPgDatumOpArgs, child_next, child_rescan, css_meta, datum_copy, f2s_pg_datum_op,
-    f2s_pg_derived_init, init_and_eval_expr, list_int_pair, list_len, list_nth, list_str, pg_alloc,
-    scope_dict_find, scope_dict_text, scope_key_cube, scope_view, scope_window_cube,
-    scube_distinct, scube_flatten_leaves, scube_free, scube_merge, slot_col, type_ops,
+    child_next, child_rescan, css_meta, datum_copy, f2s_pg_datum_op, f2s_pg_derived_init,
+    init_and_eval_expr, list_int_pair, list_len, list_nth, list_str, pg_alloc, scope_dict_find,
+    scope_dict_text, scope_key_cube, scope_view, scope_window_cube, scube_distinct,
+    scube_flatten_leaves, scube_free, scube_merge, slot_col, type_ops,
 };
 use crate::shared::{CScopeSpec, ExecCSiftAggCall as CSiftAggCall, SiftScopeCubeAccC};
-use args::PrepareOneDimJoinArgs;
-pub use args::{DimPrepareCommonArgs, ReadCubeArgs, ScopeColCheckArgs, WindowMonthCubeArgs};
 use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
@@ -76,16 +73,14 @@ pub fn dim_ext_needed(sp: &CScopeSpec) -> bool {
     }
 }
 unsafe fn prepare_one_dim_join(
-    PrepareOneDimJoinArgs {
-        dps,
-        sp,
-        keys_out,
-        nkeys_out,
-        ext,
-        join_idx,
-        retry_active,
-        err,
-    }: PrepareOneDimJoinArgs<'_, '_, '_, '_, '_>,
+    dps: *mut c_void,
+    sp: &CScopeSpec,
+    keys_out: &mut *mut i64,
+    nkeys_out: &mut i32,
+    ext: Option<&mut CSiftScopeDimExt>,
+    join_idx: usize,
+    retry_active: bool,
+    err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     unsafe {
         let is_ext = ext.is_some();
@@ -230,17 +225,15 @@ unsafe fn prepare_one_dim_join(
     }
 }
 pub unsafe fn dim_prepare_common(
-    DimPrepareCommonArgs {
-        css,
-        sp,
-        sc,
-        dx,
-        mut ext,
-        retry_active,
-        query_cx,
-        derived_cache,
-        err,
-    }: DimPrepareCommonArgs<'_, '_, '_, '_, '_>,
+    css: *mut sift_abi::PgCustomScanState,
+    sp: &CScopeSpec,
+    sc: *mut sift_abi::HostScope,
+    dx: &mut CSiftScopeDimExec,
+    mut ext: Option<&mut CSiftScopeDimExt>,
+    retry_active: bool,
+    query_cx: *mut sift_abi::HostMemCtx,
+    derived_cache: &mut *mut CSiftScopeDerivedDim,
+    err: &mut SiftErrBuf,
 ) -> Result<i32, SiftStatus> {
     unsafe {
         let cm = css_meta(css);
@@ -262,16 +255,16 @@ pub unsafe fn dim_prepare_common(
         for k in 0..ndj {
             let dps = list_nth(cm.ps_list.cast(), layout.ps_dim_joins.0 + k as i32);
             let jk = &mut *dx.joins.add(k);
-            let rc = prepare_one_dim_join(PrepareOneDimJoinArgs {
+            let rc = prepare_one_dim_join(
                 dps,
                 sp,
-                keys_out: &mut jk.keys,
-                nkeys_out: &mut jk.nkeys,
-                ext: ext.as_deref_mut(),
-                join_idx: k,
+                &mut jk.keys,
+                &mut jk.nkeys,
+                ext.as_deref_mut(),
+                k,
                 retry_active,
                 err,
-            })?;
+            )?;
             if rc <= 0 {
                 return Ok(rc);
             }
@@ -404,7 +397,10 @@ pub unsafe fn dim_prepare_common(
                         }
                         let de = list_nth(sp.dim_strs.cast(), dg.attr);
                         let mut one_ok = false;
-                        let st = f2s_pg_derived_init(css, de.cast(), arr.add(s), &mut one_ok, err);
+                        let st = crate::status_of(
+                            err,
+                            f2s_pg_derived_init(css, de.cast(), arr.add(s), &mut one_ok),
+                        );
                         if st != SiftStatus::Ok {
                             crate::scope::exec::run::core::switch_cx(old.cast());
                             return Err(st);
@@ -517,20 +513,7 @@ unsafe fn num_op(
     err: *mut SiftErrBuf,
 ) -> Result<Datum, SiftStatus> {
     let mut out = 0usize;
-    let st = unsafe {
-        f2s_pg_datum_op(F2sPgDatumOpArgs {
-            op,
-            fval,
-            lo,
-            hi,
-            i0,
-            i1: 0,
-            k0,
-            s: ptr::null(),
-            out: &mut out,
-            err,
-        })
-    };
+    let st = unsafe { f2s_pg_datum_op(op, fval, lo, hi, i0, 0, k0, ptr::null(), &mut out, err) };
     if st != SiftStatus::Ok {
         Err(st)
     } else {
@@ -720,19 +703,17 @@ pub unsafe fn dim_input_datum(
     Ok((d, false))
 }
 pub unsafe fn scope_col_check(
-    ScopeColCheckArgs {
-        sc,
-        sp,
-        w,
-        grain,
-        month,
-        a,
-        c,
-        dset1_meas,
-        dval_out,
-        is_dist,
-        err,
-    }: ScopeColCheckArgs<'_, '_, '_, '_, '_, '_>,
+    sc: *mut sift_abi::HostScope,
+    sp: &CScopeSpec,
+    w: *const ScopeMonthWindowC,
+    grain: u32,
+    month: i32,
+    a: &CSiftAggCall,
+    c: &SiftScopeCubeAccC,
+    dset1_meas: i32,
+    dval_out: &mut u64,
+    is_dist: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         *is_dist = false;
@@ -741,18 +722,7 @@ pub unsafe fn scope_col_check(
         }
         if a.kind == SAGG_COUNT_DISTINCT {
             *is_dist = true;
-            return dist_check(DistCheckArgs {
-                sc,
-                sp,
-                w,
-                grain,
-                month,
-                a,
-                c,
-                dset1_meas,
-                val_out: dval_out,
-                err,
-            });
+            return dist_check(sc, sp, w, grain, month, a, c, dset1_meas, dval_out, err);
         }
         if a.kind != SAGG_COUNT_STAR {
             let l = &*c.leaf.add(a.arg.attno as usize);
@@ -767,16 +737,14 @@ pub unsafe fn scope_col_check(
     }
 }
 pub unsafe fn window_month_cube(
-    WindowMonthCubeArgs {
-        sc,
-        key,
-        mut q,
-        w,
-        month,
-        out,
-        inexact,
-        err,
-    }: WindowMonthCubeArgs<'_, '_, '_>,
+    sc: *mut sift_abi::HostScope,
+    key: i64,
+    mut q: CSiftScopeQueryNeeds,
+    w: &ScopeMonthWindowC,
+    month: i32,
+    out: *mut SiftScopeCubeAccC,
+    inexact: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     unsafe {
         if w.ranged && !month_is_whole(w, month) {
@@ -803,16 +771,14 @@ pub unsafe fn window_month_cube(
     }
 }
 pub unsafe fn read_cube(
-    ReadCubeArgs {
-        sc,
-        root,
-        key,
-        q,
-        w,
-        out,
-        inexact,
-        err,
-    }: ReadCubeArgs<'_, '_, '_>,
+    sc: *mut sift_abi::HostScope,
+    root: *const SiftScopeL2RootC,
+    key: i64,
+    q: CSiftScopeQueryNeeds,
+    w: &ScopeMonthWindowC,
+    out: *mut SiftScopeCubeAccC,
+    inexact: &mut bool,
+    err: &mut SiftErrBuf,
 ) -> Result<bool, SiftStatus> {
     check_interrupts(err)?;
     if w.empty {
@@ -823,19 +789,17 @@ pub unsafe fn read_cube(
     let st = unsafe {
         crate::guard::run_ffi(err, || {
             crate::f2::scope::store::delta::range::sift_rs_f2b_scope_range_cube(
-                crate::f2::scope::store::delta::range::SiftRsF2bScopeRangeCubeArgs {
-                    sc,
-                    key,
-                    qv: &q,
-                    ranged: w.ranged,
-                    has_lo: w.has_lo,
-                    hi_max: w.hi_max,
-                    lo: w.lo,
-                    hi: w.hi,
-                    out: out.cast(),
-                    served: &mut served,
-                    has_out: &mut has,
-                },
+                sc,
+                key,
+                &q,
+                w.ranged,
+                w.has_lo,
+                w.hi_max,
+                w.lo,
+                w.hi,
+                out.cast(),
+                &mut served,
+                &mut has,
             )
         })
     };
@@ -909,18 +873,7 @@ pub unsafe fn read_cube(
         }
         let mut c = SiftScopeCubeAccC::default();
         let dst = if any { &mut c } else { out };
-        let got = match unsafe {
-            window_month_cube(WindowMonthCubeArgs {
-                sc,
-                key,
-                q,
-                w,
-                month: m,
-                out: dst,
-                inexact,
-                err,
-            })
-        } {
+        let got = match unsafe { window_month_cube(sc, key, q, w, m, dst, inexact, err) } {
             Ok(g) => g,
             Err(st) => {
                 if any {

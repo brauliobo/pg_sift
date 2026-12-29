@@ -48,8 +48,8 @@ pub struct TwoEmitGroupC {
     pub max_bits: i64,
 }
 sift_pg_base::from_zeros!(TwoEmitGroupC);
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
+#[repr(C)]
 pub struct TwoScopeDimFilterC {
     pub dim: i32,
     pub op: u32,
@@ -63,8 +63,8 @@ pub struct TwoScopeDimFilterC {
     pub set_missing: bool,
     pub set_empty: bool,
 }
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
+#[repr(C)]
 pub struct TwoScopeCollectDescC {
     pub avg_slot: i32,
     pub cnt_slot: i32,
@@ -196,32 +196,17 @@ pub unsafe fn sift_rs_two_scope_window_from_days(
     }
     unsafe { *out = window_from_days(*s, unit) };
 }
-#[derive(Debug)]
-pub struct SiftRsTwoScopeCollectDimGroupsArgs<'a0, 'a1> {
-    pub cube: *const SiftScopeCubeAccC,
-    pub sd: *const SiftScopeDimC,
-    pub nk: u32,
-    pub dim_slot: *const i32,
-    pub d: &'a0 TwoScopeCollectDescC,
-    pub filters: *const TwoScopeDimFilterC,
-    pub nfilters: i32,
-    pub out_groups: *mut TwoEmitGroupC,
-    pub ngroups_out: &'a1 mut u32,
-    pub handle_out: *mut *mut c_void,
-}
 pub unsafe fn sift_rs_two_scope_collect_dim_groups(
-    SiftRsTwoScopeCollectDimGroupsArgs {
-        cube,
-        sd,
-        nk,
-        dim_slot,
-        d,
-        filters,
-        nfilters,
-        out_groups,
-        ngroups_out,
-        handle_out,
-    }: SiftRsTwoScopeCollectDimGroupsArgs<'_, '_>,
+    cube: *const SiftScopeCubeAccC,
+    sd: *const SiftScopeDimC,
+    nk: u32,
+    dim_slot: *const i32,
+    d: &TwoScopeCollectDescC,
+    filters: *const TwoScopeDimFilterC,
+    nfilters: i32,
+    out_groups: *mut TwoEmitGroupC,
+    ngroups_out: &mut u32,
+    handle_out: *mut *mut c_void,
 ) -> bool {
     unsafe {
         if cube.is_null() || sd.is_null() || dim_slot.is_null() || out_groups.is_null() {
@@ -352,34 +337,18 @@ pub unsafe fn sift_rs_two_scope_collect_dim_groups(
         true
     }
 }
-#[derive(Debug)]
-pub struct SiftRsTwoScopeEntMonthMatchArgs<'a0, 'a1> {
-    pub handle: *mut TwoScopeCollectorHandle,
-    pub c: &'a0 SiftScopeCubeAccC,
-    pub esd: *const SiftScopeDimC,
-    pub enk: u32,
-    pub edim_slot: *const i32,
-    pub avg_slot: i32,
-    pub filters: *const TwoScopeDimFilterC,
-    pub nfilters: i32,
-    pub ei_plus_1: u32,
-    pub out_matched_idx: *mut u32,
-    pub nmatched_out: &'a1 mut u32,
-}
 pub unsafe fn sift_rs_two_scope_ent_month_match(
-    SiftRsTwoScopeEntMonthMatchArgs {
-        handle,
-        c,
-        esd,
-        enk,
-        edim_slot,
-        avg_slot,
-        filters,
-        nfilters,
-        ei_plus_1,
-        out_matched_idx,
-        nmatched_out,
-    }: SiftRsTwoScopeEntMonthMatchArgs<'_, '_>,
+    handle: *mut TwoScopeCollectorHandle,
+    c: &SiftScopeCubeAccC,
+    esd: *const SiftScopeDimC,
+    enk: u32,
+    edim_slot: *const i32,
+    avg_slot: i32,
+    filters: *const TwoScopeDimFilterC,
+    nfilters: i32,
+    ei_plus_1: u32,
+    out_matched_idx: *mut u32,
+    nmatched_out: &mut u32,
 ) -> bool {
     unsafe {
         if handle.is_null() || esd.is_null() || edim_slot.is_null() || out_matched_idx.is_null() {

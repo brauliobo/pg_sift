@@ -1,10 +1,7 @@
 use super::caches::CSiftScopeSpan;
 use super::host_palloc;
 pub(crate) use super::maps_rt::sift_f2b_hook_member_mask_run as sift_rs_f2b_member_mask;
-use super::maps_rt::{
-    SiftF2bHookSpanRowsDecodeRestArgs, SiftF2bHookSpanRowsDecodeTimeArgs,
-    sift_f2b_hook_span_rows_decode_rest, sift_f2b_hook_span_rows_decode_time,
-};
+use super::maps_rt::{sift_f2b_hook_span_rows_decode_rest, sift_f2b_hook_span_rows_decode_time};
 use crate::scope::store::over::core::span_has;
 use core::ffi::c_void;
 use core::mem::size_of;
@@ -23,17 +20,19 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
         let mut tn = 0u32;
         let mut t_time = ptr::null();
         let t_null = sift_pg_base::guard::host_out(ptr::null(), |output, eb| {
-            sift_f2b_hook_span_rows_decode_time(SiftF2bHookSpanRowsDecodeTimeArgs {
-                p_ptr: p,
-                s_ptr: s,
-                g,
-                r_ptr: r.cast(),
-                sp_out: &mut span,
-                tn: &mut tn,
-                tm: &mut t_time,
-                tnl: output,
-                err: eb,
-            })
+            crate::status_of(
+                eb,
+                sift_f2b_hook_span_rows_decode_time(
+                    p,
+                    s,
+                    g,
+                    r.cast(),
+                    &mut span,
+                    &mut tn,
+                    &mut t_time,
+                    output,
+                ),
+            )
         })?;
         let mut at: Vec<u16> = Vec::with_capacity(tn as usize);
         for (i, &tv) in sift_pg_base::guard::opt_slice(t_time, tn as usize)
@@ -47,17 +46,19 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
         }
         if at.is_empty() {
             return sift_pg_base::guard::call_host(|__err| {
-                sift_f2b_hook_span_rows_decode_rest(SiftF2bHookSpanRowsDecodeRestArgs {
-                    p_ptr: p,
-                    s_ptr: s,
-                    g,
-                    r_ptr: r.cast(),
-                    at: ptr::null(),
-                    n: 0,
-                    time: ptr::null_mut(),
-                    time_null: ptr::null_mut(),
-                    err: __err,
-                })
+                crate::status_of(
+                    __err,
+                    sift_f2b_hook_span_rows_decode_rest(
+                        p,
+                        s,
+                        g,
+                        r.cast(),
+                        ptr::null(),
+                        0,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                    ),
+                )
             });
         }
         let n = at.len();
@@ -81,17 +82,19 @@ pub(crate) unsafe fn sift_rs_f2b_span_rows(
             }
         }
         sift_pg_base::guard::call_host(|__err| {
-            sift_f2b_hook_span_rows_decode_rest(SiftF2bHookSpanRowsDecodeRestArgs {
-                p_ptr: p,
-                s_ptr: s,
-                g,
-                r_ptr: r.cast(),
-                at: at.as_ptr(),
-                n: n as u32,
-                time,
-                time_null,
-                err: __err,
-            })
+            crate::status_of(
+                __err,
+                sift_f2b_hook_span_rows_decode_rest(
+                    p,
+                    s,
+                    g,
+                    r.cast(),
+                    at.as_ptr(),
+                    n as u32,
+                    time,
+                    time_null,
+                ),
+            )
         })?;
         {
             *dead = flags as *const u8

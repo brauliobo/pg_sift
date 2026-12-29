@@ -122,7 +122,6 @@ pub(crate) struct HotHead {
     pub(crate) relhash: u32,
     pub(crate) has_relhash: bool,
 }
-#[repr(C)]
 #[derive(Clone, Copy)]
 pub(crate) struct HotVis {
     pub(crate) settled: bool,
@@ -497,10 +496,6 @@ unsafe extern "C" fn hot_invalidate_cb(hashvalue: u32) {
         });
     });
 }
-pub(crate) struct RegisterPinCacheKindArgs {
-    pub(crate) ctx: *mut c_void,
-    pub(crate) invalidator: Option<unsafe extern "C" fn(u32)>,
-}
 pub(crate) fn register_pin_cache_kind(
     name: &'static core::ffi::CStr,
     oldest: Option<unsafe extern "C" fn(*mut c_void) -> u64>,
@@ -508,7 +503,8 @@ pub(crate) fn register_pin_cache_kind(
     evict_all: Option<unsafe extern "C" fn(*mut c_void)>,
     bytes: Option<unsafe extern "C" fn(*mut c_void) -> usize>,
     counts: *mut c_void,
-    RegisterPinCacheKindArgs { ctx, invalidator }: RegisterPinCacheKindArgs,
+    ctx: *mut c_void,
+    invalidator: Option<unsafe extern "C" fn(u32)>,
 ) {
     let kind = Box::leak(Box::new(SiftCacheKind {
         name: name.as_ptr(),
@@ -543,10 +539,8 @@ pub(crate) fn ensure_hot_registered() {
             Some(hot_evict_all_cb),
             Some(hot_bytes_cb),
             counts,
-            RegisterPinCacheKindArgs {
-                ctx: ptr::null_mut(),
-                invalidator: Some(hot_invalidate_cb),
-            },
+            ptr::null_mut(),
+            Some(hot_invalidate_cb),
         );
     }
 }
@@ -733,10 +727,12 @@ pub(crate) unsafe fn sift_rs_f2b_hot_sub_put(
         }
         let mut eb = SiftErrBuf::default();
         let cx = sift_pg_base::guard::host_out(ptr::null_mut(), |cx, eb| {
-            sift_f2b_hook_cache_create_cx_in_current(
-                c"sift cache scope hot stream".as_ptr(),
-                cx,
+            crate::status_of(
                 eb,
+                sift_f2b_hook_cache_create_cx_in_current(
+                    c"sift cache scope hot stream".as_ptr(),
+                    cx,
+                ),
             )
         })?;
         let copy = sift_host_alloc(

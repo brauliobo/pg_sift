@@ -22,9 +22,9 @@ use crate::scope::store::cfg::structs::{
 use crate::scope::store::list::meas_exec::CSiftScopeListMeasures;
 use crate::scope::store::over::core::CSiftMeasMask;
 use crate::scope::store::pg::{
-    SiftPgW4ScopeOpenRawArgs, sift_pg_w4_pair_types, sift_pg_w4_readiness,
-    sift_pg_w4_scope_am_options, sift_pg_w4_scope_open_raw, sift_pg_w4_scope_ready_check,
-    sift_pg_w4_table_close_nolock, sift_pg_w4_table_open_fact, sift_pg_w4_xs_fallback,
+    sift_pg_w4_pair_types, sift_pg_w4_readiness, sift_pg_w4_scope_am_options,
+    sift_pg_w4_scope_open_raw, sift_pg_w4_scope_ready_check, sift_pg_w4_table_close_nolock,
+    sift_pg_w4_table_open_fact, sift_pg_w4_xs_fallback,
 };
 use crate::scope::store::rt::scope_root_at as sift_scope_root_at;
 use crate::scope::store::types::sift_pg_rel_locator_copy;
@@ -63,28 +63,16 @@ use crate::scope::store::types::sift_pg_plan_cache_get as sift_pg_w4_plan_cache_
 pub(super) unsafe fn sift_pg_w4_store_attr_leaves(store: *const CF2Store, col: i32) -> i32 {
     unsafe { crate::host::sift_f2_store_attr_leaves(store.cast(), col) }
 }
-pub(crate) struct SiftPlanScopeMapGetArgs {
-    pub(crate) plan: *const sift_abi::handles::SiftPlanSnapshot,
-    pub(crate) ord: i32,
-    pub(crate) meta_gen: u64,
-    pub(crate) hash_out: *mut u32,
-    pub(crate) maps_out: *mut CScopeMapMeasures,
-    pub(crate) lay_out: *mut CScopeLayoutFull,
-    pub(crate) has_bb_out: *mut bool,
-    pub(crate) bb_out: *mut SiftScopeBaseBinsC,
-}
 #[inline]
 unsafe fn sift_plan_scope_map_get(
-    SiftPlanScopeMapGetArgs {
-        plan,
-        ord,
-        meta_gen,
-        hash_out,
-        maps_out,
-        lay_out,
-        has_bb_out,
-        bb_out,
-    }: SiftPlanScopeMapGetArgs,
+    plan: *const sift_abi::handles::SiftPlanSnapshot,
+    ord: i32,
+    meta_gen: u64,
+    hash_out: *mut u32,
+    maps_out: *mut CScopeMapMeasures,
+    lay_out: *mut CScopeLayoutFull,
+    has_bb_out: *mut bool,
+    bb_out: *mut SiftScopeBaseBinsC,
 ) -> bool {
     unsafe {
         crate::host::sift_plan_scope_map_get(
@@ -102,7 +90,11 @@ unsafe fn sift_plan_scope_map_get(
 #[inline]
 pub(super) unsafe fn open_store(rel: *mut HostRel) -> *mut CF2Store {
     let mut st = ptr::null_mut();
-    unsafe { pg_rs_call(rel, |eb| sift_pg_f2_store_open(rel, &mut st, eb)) };
+    unsafe {
+        pg_rs_call(rel, |eb| {
+            crate::status_of(eb, sift_pg_f2_store_open(rel, &mut st))
+        })
+    };
     st.cast()
 }
 #[inline]
@@ -177,7 +169,9 @@ pub unsafe fn sift_f2_scope_reads_any(rel: *mut HostRel, leaves: *const i16, n: 
         let nsc = sift_f2s_nscopes(store.cast());
         let mut plan = ptr::null();
         if nsc > 0 {
-            pg_rs_call(rel, |eb| sift_pg_w4_plan_cache_get(rel, &mut plan, eb));
+            pg_rs_call(rel, |eb| {
+                crate::status_of(eb, sift_pg_w4_plan_cache_get(rel, &mut plan))
+            });
         }
         for ord in 0..nsc {
             if !sift_f2s_supported(rel.cast(), store.cast(), ord) {
@@ -211,7 +205,9 @@ pub unsafe fn sift_f2_scope_keymap(
 ) -> *mut sift_pg_base::abi::engine::CSiftKeyMap {
     let mut heap = ptr::null_mut();
     unsafe {
-        pg_rs_call(rel, |eb| sift_pg_w4_table_open_fact(rel, &mut heap, eb));
+        pg_rs_call(rel, |eb| {
+            crate::status_of(eb, sift_pg_w4_table_open_fact(rel, &mut heap))
+        });
         let spec = sift_pg_scope_spec_at(rel, ord);
         let km = sift_f2s_key_map(heap, rel, spec.cast(), false);
         if heap != rel {
@@ -228,7 +224,7 @@ pub(crate) unsafe fn sift_f2s_ready(rel: *mut HostRel, store: *const CF2Store, o
         }
         let mut res = false;
         pg_rs_call(rel, |eb| {
-            sift_pg_w4_scope_ready_check(rel, ord, &mut res, eb)
+            crate::status_of(eb, sift_pg_w4_scope_ready_check(rel, ord, &mut res))
         });
         res
     }
@@ -352,7 +348,10 @@ pub unsafe extern "C" fn sift_f2s_storage_cfg(
         let mut opts: CScopeOptions = unsafe { core::mem::zeroed() };
         unsafe {
             pg_rs_call(storage.summaries.cast(), |eb| {
-                sift_pg_w4_scope_am_options(storage.summaries.cast(), &mut opts, eb)
+                crate::status_of(
+                    eb,
+                    sift_pg_w4_scope_am_options(storage.summaries.cast(), &mut opts),
+                )
             });
             sift_f2s_cfg_options(
                 storage.base.cast(),
@@ -385,25 +384,27 @@ pub(crate) unsafe fn sift_f2_scope_open(
     let mut out = ptr::null_mut();
     unsafe {
         pg_rs_call(rel, |eb| {
-            sift_pg_w4_scope_open_raw(SiftPgW4ScopeOpenRawArgs {
-                storage: &st,
-                ord,
-                snap,
-                excl_col,
-                overlay: false,
-                keys: ptr::null(),
-                nkeys: 0,
-                km: ptr::null_mut(),
-                measures: CSiftMeasMask::default(),
-                dim_mask: u32::MAX,
-                maps: ptr::null(),
-                span,
-                distinct: false,
-                complete_maps: false,
-                dim_bins: true,
-                out: &mut out,
-                err: eb,
-            })
+            crate::status_of(
+                eb,
+                sift_pg_w4_scope_open_raw(
+                    &st,
+                    ord,
+                    snap,
+                    excl_col,
+                    false,
+                    ptr::null(),
+                    0,
+                    ptr::null_mut(),
+                    CSiftMeasMask::default(),
+                    u32::MAX,
+                    ptr::null(),
+                    span,
+                    false,
+                    false,
+                    true,
+                    &mut out,
+                ),
+            )
         });
     }
     out
@@ -430,7 +431,7 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
         let store = open_store(rel.cast());
         let mut readiness = 0i32;
         pg_rs_call(rel.cast(), |eb| {
-            sift_pg_w4_readiness(rel.cast(), snap, &mut readiness, eb)
+            crate::status_of(eb, sift_pg_w4_readiness(rel.cast(), snap, &mut readiness))
         });
         if readiness != 0
             || (summary == rel.cast() && !sift_f2s_supported(rel.cast(), store.cast(), ord))
@@ -449,31 +450,33 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
         let mut sc = ptr::null_mut();
         if summary != rel.cast() {
             pg_rs_call(rel.cast(), |eb| {
-                crate::try_status!(sift_pg_w4_horizon_begin(rel.cast(), eb));
-                let s2 = sift_pg_w4_horizon_begin(summary.cast(), eb);
+                crate::try_status!(crate::status_of(eb, sift_pg_w4_horizon_begin(rel.cast())));
+                let s2 = crate::status_of(eb, sift_pg_w4_horizon_begin(summary.cast()));
                 if s2 != SiftStatus::Ok {
                     sift_pg_w4_horizon_end(rel.cast());
                     return s2;
                 }
-                let s3 = sift_pg_w4_scope_open_raw(SiftPgW4ScopeOpenRawArgs {
-                    storage: storage_ptr,
-                    ord,
-                    snap,
-                    excl_col,
-                    overlay: true,
-                    keys,
-                    nkeys,
-                    km,
-                    measures,
-                    dim_mask,
-                    maps: maps.cast(),
-                    span,
-                    distinct,
-                    complete_maps,
-                    dim_bins,
-                    out: &mut sc,
-                    err: eb,
-                });
+                let s3 = crate::status_of(
+                    eb,
+                    sift_pg_w4_scope_open_raw(
+                        storage_ptr,
+                        ord,
+                        snap,
+                        excl_col,
+                        true,
+                        keys,
+                        nkeys,
+                        km,
+                        measures,
+                        dim_mask,
+                        maps.cast(),
+                        span,
+                        distinct,
+                        complete_maps,
+                        dim_bins,
+                        &mut sc,
+                    ),
+                );
                 if s3 != SiftStatus::Ok {
                     sift_pg_w4_horizon_end(summary.cast());
                     sift_pg_w4_horizon_end(rel.cast());
@@ -490,25 +493,27 @@ pub unsafe extern "C" fn sift_f2_scope_open_storage(
             return sc;
         }
         pg_rs_call(rel.cast(), |eb| {
-            sift_pg_w4_scope_open_raw(SiftPgW4ScopeOpenRawArgs {
-                storage: storage_ptr,
-                ord,
-                snap,
-                excl_col,
-                overlay: true,
-                keys,
-                nkeys,
-                km,
-                measures,
-                dim_mask,
-                maps: maps.cast(),
-                span,
-                distinct,
-                complete_maps,
-                dim_bins,
-                out: &mut sc,
-                err: eb,
-            })
+            crate::status_of(
+                eb,
+                sift_pg_w4_scope_open_raw(
+                    storage_ptr,
+                    ord,
+                    snap,
+                    excl_col,
+                    true,
+                    keys,
+                    nkeys,
+                    km,
+                    measures,
+                    dim_mask,
+                    maps.cast(),
+                    span,
+                    distinct,
+                    complete_maps,
+                    dim_bins,
+                    &mut sc,
+                ),
+            )
         });
         sc
     }

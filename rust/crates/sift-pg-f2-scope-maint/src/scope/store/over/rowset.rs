@@ -12,9 +12,9 @@ use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_f2_scope_store::delta_plan::SpanBounds;
 use sift_f2_scope_store::over_exec::{
-    SpanMeetsEntryBoundsArgs, collect_unique_sorted_nonnull_i64, compute_run_first,
-    match_cached_slab_tids, permute_column_in_place, probe_members_against_keys, rowset_next_cap,
-    rowset_sort_perm, span_meets_entry_bounds,
+    collect_unique_sorted_nonnull_i64, compute_run_first, match_cached_slab_tids,
+    permute_column_in_place, probe_members_against_keys, rowset_next_cap, rowset_sort_perm,
+    span_meets_entry_bounds,
 };
 use sift_host::SiftError;
 const SIFT_SCOPE_TOPK_EXTRA: usize = 3;
@@ -187,29 +187,16 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_room(
         usize::from(nmeas),
     )
 }
-pub(crate) struct SiftRsF2bRowsetPutRowsArgs {
-    pub(crate) a: *mut CSiftF2ScopeRowSet,
-    pub(crate) r: *const SiftScopeRowsFullC,
-    pub(crate) rows_arr: *const u16,
-    pub(crate) n: u32,
-    pub(crate) single_i: u32,
-    pub(crate) single_row: u32,
-    pub(crate) nrings: u32,
-    pub(crate) ndims: u16,
-    pub(crate) nmeas: u16,
-}
 pub(crate) unsafe fn sift_rs_f2b_rowset_put_rows(
-    SiftRsF2bRowsetPutRowsArgs {
-        a,
-        r,
-        rows_arr,
-        n,
-        single_i,
-        single_row,
-        nrings,
-        ndims,
-        nmeas,
-    }: SiftRsF2bRowsetPutRowsArgs,
+    a: *mut CSiftF2ScopeRowSet,
+    r: *const SiftScopeRowsFullC,
+    rows_arr: *const u16,
+    n: u32,
+    single_i: u32,
+    single_row: u32,
+    nrings: u32,
+    ndims: u16,
+    nmeas: u16,
 ) {
     unsafe {
         let rs = &mut *a;
@@ -245,18 +232,16 @@ pub(crate) unsafe fn sift_rs_f2b_rowset_put_rows(
                 }
             }
             crate::scope::store::dv_rt::copy_dims_meas_row(
-                crate::scope::store::dv_rt::CopyDimsMeasRowArgs {
-                    dst_dim: &rs.dim,
-                    dst_meas: &rs.meas,
-                    dst_meas_null: &rs.meas_null,
-                    k,
-                    src_dim: &src_r.dim,
-                    src_meas: &src_r.meas,
-                    src_meas_null: &src_r.meas_null,
-                    i,
-                    nd,
-                    nm,
-                },
+                &rs.dim,
+                &rs.meas,
+                &rs.meas_null,
+                k,
+                &src_r.dim,
+                &src_r.meas,
+                &src_r.meas_null,
+                i,
+                nd,
+                nm,
             );
             rs.n += 1;
         }
@@ -489,33 +474,18 @@ pub type SlabOwnsAnyFn = unsafe fn(
     owns_out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus;
-pub(crate) struct SiftRsF2bRowsetAppendCachedSlabArgs {
-    pub(crate) a: *mut CSiftF2ScopeRowSet,
-    pub(crate) c: *const CSiftSlabCacheEntry,
-    pub(crate) cidx: u32,
-    pub(crate) matched: u32,
-    pub(crate) span: CSiftScopeSpan,
-    pub(crate) owns_cb: Option<SlabOwnsAnyFn>,
-    pub(crate) owns_arg: *mut c_void,
-    pub(crate) has_time: bool,
-    pub(crate) nrings: u32,
-    pub(crate) ndims: u16,
-    pub(crate) nmeas: u16,
-}
 pub(crate) unsafe fn sift_rs_f2b_rowset_append_cached_slab(
-    SiftRsF2bRowsetAppendCachedSlabArgs {
-        a,
-        c,
-        cidx,
-        matched,
-        span,
-        owns_cb,
-        owns_arg,
-        has_time,
-        nrings,
-        ndims,
-        nmeas,
-    }: SiftRsF2bRowsetAppendCachedSlabArgs,
+    a: *mut CSiftF2ScopeRowSet,
+    c: *const CSiftSlabCacheEntry,
+    cidx: u32,
+    matched: u32,
+    span: CSiftScopeSpan,
+    owns_cb: Option<SlabOwnsAnyFn>,
+    owns_arg: *mut c_void,
+    has_time: bool,
+    nrings: u32,
+    ndims: u16,
+    nmeas: u16,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rs = &mut *a;
@@ -718,43 +688,23 @@ pub(crate) fn sift_rs_f2b_match_slab_tids(
         }
     }
 }
-pub(crate) struct SiftRsF2bEntryMeetsSpanArgs {
-    pub(crate) span: CSiftScopeSpan,
-    pub(crate) time_leaf: i32,
-    pub(crate) time_unit: i64,
-    pub(crate) time_col0: i16,
-    pub(crate) time_col1: i16,
-    pub(crate) entry_flags: u32,
-    pub(crate) has_time0_flag: u32,
-    pub(crate) has_time1_flag: u32,
-    pub(crate) dirty_time0_flag: u32,
-    pub(crate) dirty_time1_flag: u32,
-    pub(crate) time_min0: i64,
-    pub(crate) time_max0: i64,
-    pub(crate) time_min1: i64,
-    pub(crate) time_max1: i64,
-    pub(crate) has_col_delta: bool,
-    pub(crate) cd_flags: u32,
-}
 pub(crate) fn sift_rs_f2b_entry_meets_span(
-    SiftRsF2bEntryMeetsSpanArgs {
-        span,
-        time_leaf,
-        time_unit,
-        time_col0,
-        time_col1,
-        entry_flags,
-        has_time0_flag,
-        has_time1_flag,
-        dirty_time0_flag,
-        dirty_time1_flag,
-        time_min0,
-        time_max0,
-        time_min1,
-        time_max1,
-        has_col_delta,
-        cd_flags,
-    }: SiftRsF2bEntryMeetsSpanArgs,
+    span: CSiftScopeSpan,
+    time_leaf: i32,
+    time_unit: i64,
+    time_col0: i16,
+    time_col1: i16,
+    entry_flags: u32,
+    has_time0_flag: u32,
+    has_time1_flag: u32,
+    dirty_time0_flag: u32,
+    dirty_time1_flag: u32,
+    time_min0: i64,
+    time_max0: i64,
+    time_min1: i64,
+    time_max1: i64,
+    has_col_delta: bool,
+    cd_flags: u32,
 ) -> bool {
     let sb = SpanBounds {
         all: span.all,
@@ -762,19 +712,19 @@ pub(crate) fn sift_rs_f2b_entry_meets_span(
         lo: span.lo,
         hi: span.hi,
     };
-    span_meets_entry_bounds(SpanMeetsEntryBoundsArgs {
-        span: sb,
+    span_meets_entry_bounds(
+        sb,
         time_leaf,
         time_unit,
-        time_cols: [time_col0, time_col1],
+        [time_col0, time_col1],
         entry_flags,
-        has_time_flags: [has_time0_flag, has_time1_flag],
-        dirty_time_flags: [dirty_time0_flag, dirty_time1_flag],
-        time_min: [time_min0, time_min1],
-        time_max: [time_max0, time_max1],
+        [has_time0_flag, has_time1_flag],
+        [dirty_time0_flag, dirty_time1_flag],
+        [time_min0, time_min1],
+        [time_max0, time_max1],
         has_col_delta,
         cd_flags,
-    })
+    )
 }
 pub type RouteEditedOwnsFn = unsafe fn(
     ctx: *mut c_void,

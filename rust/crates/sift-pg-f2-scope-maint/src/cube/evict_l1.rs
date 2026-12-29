@@ -10,7 +10,7 @@ use crate::f2::cube::wire::{put_pod, put_var, si_append, wire_zig};
 use crate::f2::cube::{palloc, set_err};
 use core::ffi::c_char;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_abi::SiftStatus;
 const SIFT_L1_ROWBUF_FOLD: usize = 256 * 1024;
 use crate::f2::cube::common::SIFT_L1_ROWBUF_FOLD_SMALL;
 pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
@@ -20,9 +20,8 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
     sel: *const u32,
     nsel: u32,
     map: *const SiftScopeDictMapC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (mut sh, mut time_leaf) = (SiftScopeShapeC::default(), -1i16);
         sift_f2a_sbld_evict_l1_info(&*b, &mut sh, &mut time_leaf);
         let ht = time_leaf >= 0;
@@ -112,11 +111,9 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
                 let t = *rr.time.add(ri);
                 put_pod(&mut tmp, &t);
                 if ht {
-                    crate::try_status!(sift_rs_f2a_mmap_add(
-                        &mut kr.mmap,
-                        scope_month_of(t),
-                        kr.narrivals,
-                        err
+                    crate::try_status!(crate::status_of(
+                        err,
+                        sift_rs_f2a_mmap_add(&mut kr.mmap, scope_month_of(t), kr.narrivals)
                     ));
                 }
             }
@@ -161,8 +158,8 @@ pub unsafe fn sift_rs_f2a_sbld_l1_push_rows(
             SIFT_L1_ROWBUF_FOLD
         };
         if (kr.l1_rows.len as usize) >= fold_at {
-            return sift_f2a_sbld_l1_materialize(b, &mut *k, err);
+            return crate::status_of(err, sift_f2a_sbld_l1_materialize(b, &mut *k));
         }
         SiftStatus::Ok
-    }
+    })
 }

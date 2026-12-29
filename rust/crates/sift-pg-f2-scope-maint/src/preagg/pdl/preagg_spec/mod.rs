@@ -1,6 +1,5 @@
 use crate::f2::preagg::api::abi::{CColSchema, CDerivedBase, CPreaggIndexSpec};
 use crate::f2::preagg::api::spec_build::{
-    SiftRsPreaggSpecApplyGroupingSetsArgs, SiftRsPreaggSpecFinalizeBodyArgs,
     sift_rs_preagg_spec_add_dim, sift_rs_preagg_spec_apply_grouping_sets,
     sift_rs_preagg_spec_finalize_body, sift_rs_preagg_spec_measure_kind,
     sift_rs_preagg_spec_prepare_finish,

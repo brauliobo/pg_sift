@@ -3,7 +3,6 @@ use core::ffi::c_void;
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::pg::{INT2OID, INT4OID, INT8OID};
-use sift_abi::{SiftErrBuf, SiftStatus};
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Ord, PartialOrd)]
 pub struct CSiftPartGidxMap {
@@ -60,9 +59,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_parts_gen_map(
     nparts: u32,
     gm: *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    crate::guard::call_host(|eb| unsafe {
-        sift_f2b_hook_gen_map_init_put(gm.cast(), parts, nparts, eb)
-    })
+    unsafe { sift_f2b_hook_gen_map_init_put(gm.cast(), parts, nparts) }
 }
 pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
     m: *const crate::cube::abi::SiftScopeMetaC,
@@ -70,9 +67,8 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
     nparts: u32,
     gm: *const c_void,
     out: *mut CSiftScopeMergeSrc,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let _f = || {
             *out = CSiftScopeMergeSrc {
                 meta: m,
@@ -92,24 +88,18 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
             for j in 0..np {
                 let e = sift_pg_base::guard::host_out(
                     CSiftScopePartMapEntry::default(),
-                    |output, eb| sift_f2b_hook_meta_part_at(m, j, output, eb),
+                    |output, eb| crate::status_of(eb, sift_f2b_hook_meta_part_at(m, j, output)),
                 )?;
                 let mut idx = 0u32;
                 let found = e.part_gen != 0
                     && sift_f2b_hook_gen_map_find(gm, e.part_gen, &mut idx)
                     && idx < nparts;
                 if !found {
-                    return sift_pg_base::host_result!(sift_f2b_hook_fuse_part_missing_inv(
-                        e.part_gen,
-                        e.ngranules
-                    ));
+                    return sift_f2b_hook_fuse_part_missing_inv(e.part_gen, e.ngranules);
                 }
                 let pe = *parts.add(idx as usize);
                 if pe.ngranules != e.ngranules {
-                    return sift_pg_base::host_result!(sift_f2b_hook_fuse_part_missing_inv(
-                        e.part_gen,
-                        e.ngranules
-                    ));
+                    return sift_f2b_hook_fuse_part_missing_inv(e.part_gen, e.ngranules);
                 }
                 map.push(CSiftPartGidxMap {
                     local_base: e.base_granule_idx,
@@ -139,7 +129,7 @@ pub(crate) unsafe fn sift_rs_f2b_fuse_build_part_map(
             Ok(())
         };
         crate::guard::run_ffi(err, _f)
-    }
+    })
 }
 pub(crate) use super::fuse_rt::sift_f2b_hook_fuse_par_cleanup_run as sift_rs_f2b_fuse_par_cleanup;
 pub(crate) use super::fuse_rt::sift_f2b_hook_fuse_par_leader_run as sift_rs_f2b_fuse_par_leader;

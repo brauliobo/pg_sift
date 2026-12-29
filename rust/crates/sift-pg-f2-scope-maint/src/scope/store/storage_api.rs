@@ -14,11 +14,10 @@ use super::scan_storage::{
     sift_rs_f2b_storage_ref, sift_rs_f2b_write_sections,
 };
 use crate::scope::store::cow::root::{
-    CScopeChunkExtent, SiftRsF2bMoveChunkArgs, SiftRsF2bPublishBorrowedObjectArgs,
-    sift_rs_f2b_move_chunk, sift_rs_f2b_obj_append, sift_rs_f2b_obj_close, sift_rs_f2b_obj_init,
-    sift_rs_f2b_obj_read, sift_rs_f2b_publish_borrowed_object, sift_rs_f2b_reserve_publication,
-    sift_rs_f2b_scope_extent_open, sift_rs_f2b_scope_part_blocks, sift_rs_f2b_scope_root_read,
-    sift_rs_f2b_write_object,
+    CScopeChunkExtent, sift_rs_f2b_move_chunk, sift_rs_f2b_obj_append, sift_rs_f2b_obj_close,
+    sift_rs_f2b_obj_init, sift_rs_f2b_obj_read, sift_rs_f2b_publish_borrowed_object,
+    sift_rs_f2b_reserve_publication, sift_rs_f2b_scope_extent_open, sift_rs_f2b_scope_part_blocks,
+    sift_rs_f2b_scope_root_read, sift_rs_f2b_write_object,
 };
 use core::ffi::c_void;
 use core::ptr;
@@ -32,7 +31,7 @@ pub(crate) unsafe fn sift_f2s_object_pairs(
     unsafe {
         let rel = super::parts_rel(p.cast());
         crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_object_pairs(p, &mut ret_val, eb)
+            crate::status_of(eb, sift_rs_f2b_object_pairs(p, &mut ret_val))
         });
     }
     ret_val
@@ -46,7 +45,10 @@ pub(crate) unsafe fn sift_f2s_key_map(
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_status(index, |eb| {
-            sift_rs_f2b_key_map(heap, index.cast(), spec.cast(), write, &mut ret_val, eb)
+            crate::status_of(
+                eb,
+                sift_rs_f2b_key_map(heap, index.cast(), spec.cast(), write, &mut ret_val),
+            )
         });
     }
     ret_val
@@ -59,7 +61,10 @@ pub(crate) unsafe fn sift_f2s_pair_pages(
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_pair_pages(pairs, keys, multiset, &mut ret_val, eb)
+            crate::status_of(
+                eb,
+                sift_rs_f2b_pair_pages(pairs, keys, multiset, &mut ret_val),
+            )
         });
     }
     ret_val
@@ -74,7 +79,10 @@ pub(crate) unsafe fn sift_f2s_build_pairs(
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_status(index, |eb| {
-            sift_rs_f2b_build_pairs(heap, index.cast(), sc, snap, km, &mut ret_val, eb)
+            crate::status_of(
+                eb,
+                sift_rs_f2b_build_pairs(heap, index.cast(), sc, snap, km, &mut ret_val),
+            )
         });
     }
     ret_val
@@ -88,42 +96,21 @@ pub(crate) unsafe fn sift_f2s_fuse_parts_gen_map(
         pg_global::result(|| sift_rs_f2b_fuse_parts_gen_map(parts, nparts, gm));
     }
 }
-pub(crate) struct SiftF2sFuseSrcsOpenArgs {
-    pub(crate) h: *const c_void,
-    pub(crate) s: i32,
-    pub(crate) fs: *mut sift_abi::PgSharedFileSet,
-    pub(crate) local: *const *mut sift_abi::HostBufFile,
-    pub(crate) parts: *const CSiftScopePartMapEntry,
-    pub(crate) nparts: u32,
-    pub(crate) gm: *const c_void,
-    pub(crate) out: *mut c_void,
-}
 pub(crate) unsafe fn sift_f2s_fuse_srcs_open(
-    SiftF2sFuseSrcsOpenArgs {
-        h,
-        s,
-        fs,
-        local,
-        parts,
-        nparts,
-        gm,
-        out,
-    }: SiftF2sFuseSrcsOpenArgs,
+    h: *const c_void,
+    s: i32,
+    fs: *mut sift_abi::PgSharedFileSet,
+    local: *const *mut sift_abi::HostBufFile,
+    parts: *const CSiftScopePartMapEntry,
+    nparts: u32,
+    gm: *const c_void,
+    out: *mut c_void,
 ) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_fuse_srcs_open(
-                crate::scope::store::fuse_rt::SiftF2bHookFuseSrcsOpenRunArgs {
-                    h_ptr: h.cast(),
-                    s,
-                    fs,
-                    local,
-                    parts,
-                    nparts,
-                    gm,
-                    out_ptr: out.cast(),
-                    err: eb,
-                },
+            crate::status_of(
+                eb,
+                sift_rs_f2b_fuse_srcs_open(h.cast(), s, fs, local, parts, nparts, gm, out.cast()),
             )
         });
     }
@@ -134,7 +121,7 @@ pub(crate) unsafe fn sift_f2s_fuse_srcs_close(
 ) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_fuse_srcs_close(srcs.cast(), close_file, eb)
+            crate::status_of(eb, sift_rs_f2b_fuse_srcs_close(srcs.cast(), close_file))
         });
     }
 }
@@ -150,17 +137,17 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_par_leader(
     unsafe {
         let rel = super::fuse_index(fz.cast());
         crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_fuse_par_leader(
-                crate::scope::store::fuse_rt::SiftF2bHookFuseParLeaderRunArgs {
-                    fz_ptr: fz.cast(),
+            crate::status_of(
+                eb,
+                sift_rs_f2b_fuse_par_leader(
+                    fz.cast(),
                     sfs,
-                    dsa: dsa.cast(),
-                    ranges: ranges.cast(),
-                    rout: range_out.cast(),
+                    dsa.cast(),
+                    ranges.cast(),
+                    range_out.cast(),
                     nranges,
-                    conc: concurrent,
-                    err: eb,
-                },
+                    concurrent,
+                ),
             )
         });
     }
@@ -172,7 +159,10 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_par_worker(
 ) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_fuse_par_worker(fuse_shm.cast(), sfs, dsa.cast(), eb)
+            crate::status_of(
+                eb,
+                sift_rs_f2b_fuse_par_worker(fuse_shm.cast(), sfs, dsa.cast()),
+            )
         });
     }
 }
@@ -182,7 +172,10 @@ pub unsafe extern "C" fn sift_f2_scope_fuse_par_cleanup(
 ) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_fuse_par_cleanup(fuse_shm.cast(), dsa.cast(), eb)
+            crate::status_of(
+                eb,
+                sift_rs_f2b_fuse_par_cleanup(fuse_shm.cast(), dsa.cast()),
+            )
         });
     }
 }
@@ -193,7 +186,7 @@ pub(crate) unsafe fn sift_f2s_snapshot(
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_status(rel, |eb| {
-            sift_rs_f2b_snapshot(rel, version, &mut ret_val, eb)
+            crate::status_of(eb, sift_rs_f2b_snapshot(rel, version, &mut ret_val))
         });
     }
     ret_val
@@ -206,14 +199,16 @@ pub(crate) unsafe fn sift_f2s_capture(
     unsafe {
         let rel = super::cursor_rel(scan.cast());
         crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_capture(scan.cast(), mr.cast(), flags, eb)
+            crate::status_of(eb, sift_rs_f2b_capture(scan.cast(), mr.cast(), flags))
         });
     }
 }
 pub(crate) unsafe fn sift_f2s_cursor_close(scan: *mut sift_abi::HostIndexScan) {
     unsafe {
         let rel = super::cursor_rel(scan.cast());
-        crate::pg_status(rel.cast(), |eb| sift_rs_f2b_cursor_close(scan.cast(), eb));
+        crate::pg_status(rel.cast(), |eb| {
+            crate::status_of(eb, sift_rs_f2b_cursor_close(scan.cast()))
+        });
     }
 }
 pub(crate) unsafe fn sift_f2s_cursor_part(
@@ -224,7 +219,7 @@ pub(crate) unsafe fn sift_f2s_cursor_part(
     unsafe {
         let rel = super::cursor_rel(scan.cast());
         crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_cursor_part(scan.cast(), i, &mut ret_val, eb)
+            crate::status_of(eb, sift_rs_f2b_cursor_part(scan.cast(), i, &mut ret_val))
         });
     }
     ret_val
@@ -237,7 +232,7 @@ pub(crate) unsafe fn sift_f2s_cursor_find(
     unsafe {
         let rel = super::cursor_rel(scan.cast());
         crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_cursor_find(scan.cast(), g, &mut ret_val, eb)
+            crate::status_of(eb, sift_rs_f2b_cursor_find(scan.cast(), g, &mut ret_val))
         });
     }
     ret_val
@@ -246,7 +241,7 @@ pub(crate) unsafe fn sift_f2s_cursor_begin_pass(scan: *mut sift_abi::HostIndexSc
     unsafe {
         let rel = super::cursor_rel(scan.cast());
         crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_cursor_begin_pass(scan.cast(), eb)
+            crate::status_of(eb, sift_rs_f2b_cursor_begin_pass(scan.cast()))
         });
     }
 }
@@ -262,16 +257,10 @@ pub(crate) unsafe fn sift_f2s_scan(
     unsafe {
         let rel = super::cursor_rel(scan.cast());
         crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_scan(crate::scope::store::scan_rt::SiftF2bHookScanRunArgs {
-                scan_ptr: scan.cast(),
-                b,
-                excl_leaf,
-                dims,
-                first,
-                end,
-                mem: mem.cast(),
-                err: eb,
-            })
+            crate::status_of(
+                eb,
+                sift_rs_f2b_scan(scan.cast(), b, excl_leaf, dims, first, end, mem.cast()),
+            )
         });
     }
 }
@@ -284,7 +273,10 @@ pub(crate) unsafe fn sift_scope_storage_ref(
     unsafe {
         let rel = super::storage_summaries(storage);
         crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_storage_ref(storage, base, ord, &mut ret_val, eb)
+            crate::status_of(
+                eb,
+                sift_rs_f2b_storage_ref(storage, base, ord, &mut ret_val),
+            )
         });
     }
     ret_val
@@ -314,7 +306,10 @@ pub(crate) unsafe fn sift_scope_storage_publish(
     unsafe {
         let rel = super::storage_summaries(storage);
         pg_rs_call(rel.cast(), |eb| {
-            sift_rs_f2b_storage_publish(&*storage, sref, expected, &mut ret_val, eb)
+            crate::status_of(
+                eb,
+                sift_rs_f2b_storage_publish(&*storage, sref, expected, &mut ret_val),
+            )
         });
     }
     ret_val
@@ -330,18 +325,18 @@ pub unsafe fn sift_f2s_write_sections(
 ) -> CSiftManifestScopeRef {
     unsafe {
         call_sref_out(rel, |out, eb| {
-            sift_rs_f2b_write_sections(
-                crate::scope::store::storage_rt::SiftF2bHookWriteSectionsRunArgs {
+            crate::status_of(
+                eb,
+                sift_rs_f2b_write_sections(
                     rel,
                     ord,
-                    sec: sec.cast(),
+                    sec.cast(),
                     nsec,
                     gen_id,
                     nkeys,
-                    part: part.cast(),
+                    part.cast(),
                     out,
-                    err: eb,
-                },
+                ),
             )
         })
     }
@@ -432,13 +427,15 @@ pub unsafe extern "C" fn sift_scope_relocate_tail(
     let mut ret_val = false;
     unsafe {
         crate::pg_status(index, |eb| {
-            sift_rs_f2b_relocate_tail(
-                index.cast(),
-                previous,
-                guard,
-                skip_gen_from,
-                &mut ret_val,
+            crate::status_of(
                 eb,
+                sift_rs_f2b_relocate_tail(
+                    index.cast(),
+                    previous,
+                    guard,
+                    skip_gen_from,
+                    &mut ret_val,
+                ),
             )
         });
     }
@@ -447,17 +444,21 @@ pub unsafe extern "C" fn sift_scope_relocate_tail(
 pub(crate) unsafe fn sift_f2s_obj_init(obj: *mut c_void, limit: u64) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_obj_init(obj.cast(), limit, eb)
+            crate::status_of(eb, sift_rs_f2b_obj_init(obj.cast(), limit))
         });
     }
 }
 pub(crate) unsafe fn sift_f2s_obj_close(obj: *mut c_void) {
-    unsafe { crate::pg_status(ptr::null_mut(), |eb| sift_rs_f2b_obj_close(obj.cast(), eb)) };
+    unsafe {
+        crate::pg_status(ptr::null_mut(), |eb| {
+            crate::status_of(eb, sift_rs_f2b_obj_close(obj.cast()))
+        })
+    };
 }
 pub(crate) unsafe extern "C" fn sift_f2s_obj_append(arg: *mut c_void, bytes: *const u8, len: u64) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_obj_append(arg.cast(), bytes.cast(), len, eb)
+            crate::status_of(eb, sift_rs_f2b_obj_append(arg.cast(), bytes.cast(), len))
         });
     }
 }
@@ -469,7 +470,7 @@ pub(crate) unsafe extern "C" fn sift_f2s_obj_read(
 ) {
     unsafe {
         crate::pg_status(ptr::null_mut(), |eb| {
-            sift_rs_f2b_obj_read(arg.cast(), off, len, dst.cast(), eb)
+            crate::status_of(eb, sift_rs_f2b_obj_read(arg.cast(), off, len, dst.cast()))
         });
     }
 }
@@ -478,105 +479,82 @@ pub(crate) unsafe fn sift_f2s_reserve_publication(storage: *const c_void, starte
     unsafe {
         let rel = super::storage_summaries(storage.cast());
         crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_reserve_publication(storage.cast(), started, &mut ret_val, eb)
+            crate::status_of(
+                eb,
+                sift_rs_f2b_reserve_publication(storage.cast(), started, &mut ret_val),
+            )
         });
     }
     ret_val
 }
-pub(crate) struct SiftF2sWriteObjectArgs {
-    pub(crate) storage: *const c_void,
-    pub(crate) ord: i32,
-    pub(crate) obj: *mut c_void,
-    pub(crate) gen_id: u64,
-    pub(crate) nkeys: u32,
-    pub(crate) smeta_flags: u32,
-    pub(crate) old_ctree: *mut c_void,
-    pub(crate) chunk_dirty: *const bool,
-    pub(crate) prebuilt: bool,
-    pub(crate) part: *mut sift_abi::handles::SiftPart,
-    pub(crate) started: u64,
-}
 pub(crate) unsafe fn sift_f2s_write_object(
-    SiftF2sWriteObjectArgs {
-        storage,
-        ord,
-        obj,
-        gen_id,
-        nkeys,
-        smeta_flags,
-        old_ctree,
-        chunk_dirty,
-        prebuilt,
-        part,
-        started,
-    }: SiftF2sWriteObjectArgs,
+    storage: *const c_void,
+    ord: i32,
+    obj: *mut c_void,
+    gen_id: u64,
+    nkeys: u32,
+    smeta_flags: u32,
+    old_ctree: *mut c_void,
+    chunk_dirty: *const bool,
+    prebuilt: bool,
+    part: *mut sift_abi::handles::SiftPart,
+    started: u64,
 ) -> CSiftManifestScopeRef {
     let mut ret_val = CSiftManifestScopeRef::default();
     unsafe {
         let rel = super::storage_summaries(storage.cast());
         crate::pg_status(rel.cast(), |eb| {
-            sift_rs_f2b_write_object(
-                crate::scope::store::cow::root_rt::SiftF2bHookCowWriteObjectRunArgs {
-                    st_ptr: storage.cast(),
+            crate::status_of(
+                eb,
+                sift_rs_f2b_write_object(
+                    storage.cast(),
                     ord,
-                    obj_ptr: obj.cast(),
+                    obj.cast(),
                     gen_id,
-                    nk: nkeys,
-                    fl: smeta_flags,
-                    old_ptr: old_ctree.cast(),
-                    cd: chunk_dirty,
-                    preb: prebuilt,
-                    pt: part.cast(),
+                    nkeys,
+                    smeta_flags,
+                    old_ctree.cast(),
+                    chunk_dirty,
+                    prebuilt,
+                    part.cast(),
                     started,
-                    ref_out: &raw mut ret_val,
-                    err: eb,
-                },
+                    &raw mut ret_val,
+                ),
             )
         });
         ret_val
     }
 }
-pub(crate) struct SiftF2sPublishBorrowedObjectArgs {
-    pub(crate) storage: *const c_void,
-    pub(crate) ord: i32,
-    pub(crate) old: *const c_void,
-    pub(crate) out: *mut c_void,
-    pub(crate) smeta_flags: u32,
-    pub(crate) allow_borrow: bool,
-    pub(crate) sref: *mut CSiftManifestScopeRef,
-    pub(crate) summary: *mut c_void,
-    pub(crate) started: u64,
-}
 pub(crate) unsafe fn sift_f2s_publish_borrowed_object(
-    SiftF2sPublishBorrowedObjectArgs {
-        storage,
-        ord,
-        old,
-        out,
-        smeta_flags,
-        allow_borrow,
-        sref,
-        summary,
-        started,
-    }: SiftF2sPublishBorrowedObjectArgs,
+    storage: *const c_void,
+    ord: i32,
+    old: *const c_void,
+    out: *mut c_void,
+    smeta_flags: u32,
+    allow_borrow: bool,
+    sref: *mut CSiftManifestScopeRef,
+    summary: *mut c_void,
+    started: u64,
 ) -> bool {
     let mut ret_val = false;
     unsafe {
         let rel = super::storage_summaries(storage.cast());
         pg_rs_call(rel.cast(), |eb| {
-            sift_rs_f2b_publish_borrowed_object(SiftRsF2bPublishBorrowedObjectArgs {
-                storage,
-                ord,
-                old,
-                out,
-                smeta_flags,
-                allow_borrow,
-                sref,
-                summary,
-                started,
-                written_out: &mut ret_val,
-                err: eb,
-            })
+            crate::status_of(
+                eb,
+                sift_rs_f2b_publish_borrowed_object(
+                    storage,
+                    ord,
+                    old,
+                    out,
+                    smeta_flags,
+                    allow_borrow,
+                    sref,
+                    summary,
+                    started,
+                    &mut ret_val,
+                ),
+            )
         });
     }
     ret_val
@@ -591,7 +569,10 @@ pub unsafe extern "C" fn sift_scope_root_read(
     let mut ret_val = 0u32;
     unsafe {
         crate::pg_status(rel, |eb| {
-            sift_rs_f2b_scope_root_read(rel, part, sec.cast(), out, count, &mut ret_val, eb)
+            crate::status_of(
+                eb,
+                sift_rs_f2b_scope_root_read(rel, part, sec.cast(), out, count, &mut ret_val),
+            )
         });
     }
     ret_val
@@ -603,7 +584,7 @@ pub unsafe extern "C" fn sift_scope_extent_open(
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_status(rel, |eb| {
-            sift_rs_f2b_scope_extent_open(rel, ext, &mut ret_val, eb)
+            crate::status_of(eb, sift_rs_f2b_scope_extent_open(rel, ext, &mut ret_val))
         });
     }
     ret_val
@@ -623,20 +604,22 @@ pub unsafe extern "C" fn sift_f2_scope_move_chunk(
     let mut ret_val = false;
     unsafe {
         pg_rs_call(rel, |eb| {
-            sift_rs_f2b_move_chunk(SiftRsF2bMoveChunkArgs {
-                rel,
-                ord,
-                slot,
-                gen_id,
-                header,
-                cut,
-                to: to.cast(),
-                nto,
-                root_to: root_to.cast(),
-                nroot_to,
-                applied_out: &mut ret_val,
-                err: eb,
-            })
+            crate::status_of(
+                eb,
+                sift_rs_f2b_move_chunk(
+                    rel,
+                    ord,
+                    slot,
+                    gen_id,
+                    header,
+                    cut,
+                    to.cast(),
+                    nto,
+                    root_to.cast(),
+                    nroot_to,
+                    &mut ret_val,
+                ),
+            )
         });
     }
     ret_val
@@ -651,7 +634,10 @@ pub unsafe extern "C" fn sift_scope_part_blocks(
     let mut ret_val = ptr::null_mut();
     unsafe {
         crate::pg_status(rel, |eb| {
-            sift_rs_f2b_scope_part_blocks(rel, part, keep, owned_only, n, &mut ret_val, eb)
+            crate::status_of(
+                eb,
+                sift_rs_f2b_scope_part_blocks(rel, part, keep, owned_only, n, &mut ret_val),
+            )
         });
     }
     ret_val.cast()

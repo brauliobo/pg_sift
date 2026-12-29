@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostBufFile, HostMemCtx, PgSharedFileSet, SiftErrBuf};
 use sift_host::SiftError;
-use sift_pg_base::host_result; // "SLZ4"
+// "SLZ4"
 #[repr(C)]
 #[derive(Copy, Clone, Debug, Default)]
 pub struct CSiftHandoffLen {
@@ -78,7 +78,7 @@ pub(crate) unsafe fn sift_rs_f2b_lz4w_init(
     mcxt: *mut HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     let mut eb = SiftErrBuf::default();
-    let st = unsafe { sift_f2b_hook_spill_init(w, f, mcxt, &mut eb) };
+    let st = unsafe { crate::status_of(&mut eb, sift_f2b_hook_spill_init(w, f, mcxt)) };
     let _ = (
         SIFT_LZ4F_MAGIC,
         size_of::<SiftLz4Footer>(),
@@ -178,24 +178,16 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_write(
         let lz4_ptr = w.lz4.as_mut_ptr().cast::<u8>();
         let inline_dir = !sift_f2b_hook_handoff_has_offsets(lz4_ptr.cast());
         if w.file.is_null() {
-            host_result!(sift_f2b_hook_fs_create(w.mcxt, w.fs, w.name, &mut w.file))?;
-            host_result!(sift_f2b_hook_spill_init(lz4_ptr.cast(), w.file, w.mcxt))?;
+            sift_f2b_hook_fs_create(w.mcxt, w.fs, w.name, &mut w.file)?;
+            sift_f2b_hook_spill_init(lz4_ptr.cast(), w.file, w.mcxt)?;
             if w.shm_len > 0 {
                 sift_f2b_hook_spill_set_prefix(lz4_ptr.cast(), w.shm, w.shm_len);
-                host_result!(sift_f2b_hook_spill_append(
-                    lz4_ptr.cast(),
-                    w.shm.cast(),
-                    w.shm_len
-                ))?;
+                sift_f2b_hook_spill_append(lz4_ptr.cast(), w.shm.cast(), w.shm_len)?;
             }
         }
-        sift_pg_base::host_result!(sift_f2b_hook_spill_append(
-            lz4_ptr.cast(),
-            bytes.add(take as usize).cast(),
-            len - take
-        ))?;
+        sift_f2b_hook_spill_append(lz4_ptr.cast(), bytes.add(take as usize).cast(), len - take)?;
         if inline_dir && sift_f2b_hook_handoff_has_offsets(lz4_ptr.cast()) {
-            host_result!(crate::scope::store::types::gate_scope_handoff())?;
+            crate::scope::store::types::gate_scope_handoff()?;
         }
         Ok(())
     }
@@ -212,11 +204,8 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_finish(
         };
         if !w.file.is_null() {
             sift_f2b_hook_handoff_log_write(w.name, w.lz4.as_ptr().cast());
-            host_result!(sift_f2b_hook_spill_finish_lz4(
-                w.lz4.as_mut_ptr().cast(),
-                &mut res.disk_len
-            ))?;
-            host_result!(crate::scope::store::types::gate_scope_handoff_end())?;
+            sift_f2b_hook_spill_finish_lz4(w.lz4.as_mut_ptr().cast(), &mut res.disk_len)?;
+            crate::scope::store::types::gate_scope_handoff_end()?;
         }
         if !w.budget.is_null() && w.budget_held > 0 {
             let b = &mut *w.budget;
@@ -245,9 +234,9 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_reader_open(
         if len.disk_len == 0 {
             return Ok(());
         }
-        host_result!(sift_f2b_hook_fs_open(fs, name, &mut r.file))?;
+        sift_f2b_hook_fs_open(fs, name, &mut r.file)?;
         let lz4_ptr = r.lz4.as_mut_ptr().cast();
-        host_result!(sift_f2b_hook_spill_open_lz4(lz4_ptr, r.file, len.disk_len))?;
+        sift_f2b_hook_spill_open_lz4(lz4_ptr, r.file, len.disk_len)?;
         sift_f2b_hook_spill_set_prefix(lz4_ptr.cast(), shm, len.shm_len);
         sift_f2b_hook_handoff_log_read(r_ptr, name);
         let got_raw = sift_f2b_hook_spill_raw_len(lz4_ptr.cast());
@@ -272,12 +261,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_read(
             ptr::copy_nonoverlapping(r.shm.add(off as usize), dst.cast::<u8>(), len as usize);
             return Ok(());
         }
-        sift_pg_base::host_result!(sift_f2b_hook_spill_read(
-            r.lz4.as_mut_ptr().cast(),
-            off,
-            len,
-            dst.cast()
-        ))
+        sift_f2b_hook_spill_read(r.lz4.as_mut_ptr().cast(), off, len, dst.cast())
     }
 }
 pub(crate) unsafe fn sift_rs_f2b_handoff_reader_close(
@@ -288,7 +272,7 @@ pub(crate) unsafe fn sift_rs_f2b_handoff_reader_close(
         if !r.file.is_null() {
             sift_f2b_hook_handoff_log_consumed(r_ptr);
         }
-        host_result!(sift_f2b_hook_spill_free(r.lz4.as_mut_ptr().cast()))?;
+        sift_f2b_hook_spill_free(r.lz4.as_mut_ptr().cast())?;
         if !r.file.is_null() {
             sift_host_buffile_close(r.file);
             r.file = ptr::null_mut();

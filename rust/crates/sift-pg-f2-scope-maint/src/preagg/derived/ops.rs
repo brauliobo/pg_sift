@@ -172,31 +172,17 @@ pub(crate) fn sift_rs_derived_part_hi_block(
     *o = part_hi_block(header_blk, stream_hi, pages);
     Ok(())
 }
-pub(crate) struct SiftRsDerivedBatchMetaNeedArgs<'a0, 'a1, 'a2, 'a3> {
-    pub(crate) total_extents: &'a0 [u32],
-    pub(crate) extents_off: &'a1 [u32],
-    pub(crate) inline_meta_len: &'a2 [u32],
-    pub(crate) nparts: c_int,
-    pub(crate) dir_meta: u32,
-    pub(crate) nto: u32,
-    pub(crate) page_payload: u32,
-    pub(crate) extent_size: u32,
-    pub(crate) extlist_cap: u32,
-    pub(crate) out_meta: &'a3 mut u32,
-}
 pub(crate) fn sift_rs_derived_batch_meta_need(
-    SiftRsDerivedBatchMetaNeedArgs {
-        total_extents,
-        extents_off,
-        inline_meta_len,
-        nparts,
-        dir_meta,
-        nto,
-        page_payload,
-        extent_size,
-        extlist_cap,
-        out_meta,
-    }: SiftRsDerivedBatchMetaNeedArgs<'_, '_, '_, '_>,
+    total_extents: &[u32],
+    extents_off: &[u32],
+    inline_meta_len: &[u32],
+    nparts: c_int,
+    dir_meta: u32,
+    nto: u32,
+    page_payload: u32,
+    extent_size: u32,
+    extlist_cap: u32,
+    out_meta: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let _np = nparts.max(0) as usize;
     let (te, eo, im, om) = (total_extents, extents_off, inline_meta_len, &mut *out_meta);

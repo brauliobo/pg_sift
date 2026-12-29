@@ -9,11 +9,11 @@ use sift_f2_preagg::merge_plan::{
     plan_carried_run_coalesce,
 };
 use sift_pg_base::zero::FromZeros;
-struct RewriteGranuleRunArgs<'a0, 'a1, 'a2> {
+unsafe fn rewrite_granule_run(
     index: *mut sift_abi::HostRel,
-    base: &'a0 CDerivedBase,
+    base: &CDerivedBase,
     spec: *const CPreaggIndexSpec,
-    desc: &'a1 SiftPartDesc,
+    desc: &SiftPartDesc,
     base_part: *const CPart,
     dir: *const CSiftGranuleDesc,
     lin: *const CSiftCompactLineageView,
@@ -22,24 +22,7 @@ struct RewriteGranuleRunArgs<'a0, 'a1, 'a2> {
     run: *const CMergeGranRun,
     build: *mut SiftDerivedBuildPrefix,
     guard: *mut sift_abi::HostBuildGuard,
-    out_rec: &'a2 mut SiftDerivedRecord,
-}
-unsafe fn rewrite_granule_run(
-    RewriteGranuleRunArgs {
-        index,
-        base,
-        spec,
-        desc,
-        base_part,
-        dir,
-        lin,
-        previous,
-        corrs,
-        run,
-        build,
-        guard,
-        out_rec,
-    }: RewriteGranuleRunArgs<'_, '_, '_>,
+    out_rec: &mut SiftDerivedRecord,
 ) -> bool {
     unsafe {
         sift_f2c_phase_visit(64);
@@ -189,21 +172,21 @@ unsafe fn rewrite_granule_run(
                 let mut corr_pa = ptr::null_mut();
                 let mut corr_len = 0u64;
                 if !dlp.is_null()
-                    || !sift_preagg_apply_corrections(SiftPreaggApplyCorrectionsArgs {
-                        _index: index.cast(),
-                        spec: spec.cast(),
-                        pa_data: pa,
+                    || !sift_preagg_apply_corrections(
+                        index.cast(),
+                        spec.cast(),
+                        pa,
                         pa_len,
-                        dicts: dicts.base,
-                        ncols: (*spec).plan.ncols,
-                        ngranules: (*run).span,
-                        by_granule: true,
-                        corrs: corrs.cast(),
-                        filters: &flt,
-                        nfilters: 1,
-                        out_data: &mut corr_pa,
-                        out_len: &mut corr_len,
-                    })
+                        dicts.base,
+                        (*spec).plan.ncols,
+                        (*run).span,
+                        true,
+                        corrs.cast(),
+                        &flt,
+                        1,
+                        &mut corr_pa,
+                        &mut corr_len,
+                    )
                 {
                     break 'work;
                 }
@@ -396,7 +379,7 @@ unsafe fn rewrite_granule_run(
         ok
     }
 }
-struct FallbackCorrRunArgs {
+unsafe fn fallback_corr_run(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
@@ -411,41 +394,23 @@ struct FallbackCorrRunArgs {
     previous: *const SiftDerivedLedger,
     run: *const CMergeGranRun,
     build: *mut SiftDerivedBuildPrefix,
-}
-unsafe fn fallback_corr_run(
-    FallbackCorrRunArgs {
-        heap,
-        index,
-        base,
-        spec,
-        src_part,
-        base_part,
-        dir,
-        lin,
-        gmap,
-        folded_gs,
-        relevant_fold,
-        previous,
-        run,
-        build,
-    }: FallbackCorrRunArgs,
 ) {
     unsafe {
         let gm0 = &*gmap.add((*run).out_gran as usize);
         let (si, sg) = (gm0.src_idx, gm0.src_granule);
         let src = (*lin).sources.add(si as usize);
         if (*run).span <= 1 || (!relevant_fold && !(*run).apply_dv) {
-            sift_preagg_build_range(SiftPreaggBuildRangeArgs {
+            sift_preagg_build_range(
                 heap,
                 index,
-                base: base.cast(),
-                source: src_part,
-                spec: spec.cast(),
-                first: (*run).out_gran,
-                end: (*run).out_gran + (*run).span,
+                base.cast(),
+                src_part,
+                spec.cast(),
+                (*run).out_gran,
+                (*run).out_gran + (*run).span,
                 build,
-                sink: ptr::null(),
-            });
+                ptr::null(),
+            );
             return;
         }
         let mut src_base = 0u32;
@@ -454,34 +419,34 @@ unsafe fn fallback_corr_run(
         }
         let mut k = 0u32;
         while k < (*run).span {
-            let clean = sift_merge_gran_clean(SiftMergeGranCleanArgs {
+            let clean = sift_merge_gran_clean(
                 index,
-                r: &(*run).rec,
-                src: src.cast(),
+                &(*run).rec,
+                src.cast(),
                 gmap,
-                out_gran: (*run).out_gran + k,
+                (*run).out_gran + k,
                 src_base,
-                src_gran: sg + k,
+                sg + k,
                 folded_gs,
-                att_bloom: (*spec).att_bloom,
+                (*spec).att_bloom,
                 relevant_fold,
-                dv_miss: (*run).apply_dv,
-            });
+                (*run).apply_dv,
+            );
             let mut len = 1u32;
             while k + len < (*run).span
-                && sift_merge_gran_clean(SiftMergeGranCleanArgs {
+                && sift_merge_gran_clean(
                     index,
-                    r: &(*run).rec,
-                    src: src.cast(),
+                    &(*run).rec,
+                    src.cast(),
                     gmap,
-                    out_gran: (*run).out_gran + k + len,
+                    (*run).out_gran + k + len,
                     src_base,
-                    src_gran: sg + k + len,
+                    sg + k + len,
                     folded_gs,
-                    att_bloom: (*spec).att_bloom,
+                    (*spec).att_bloom,
                     relevant_fold,
-                    dv_miss: (*run).apply_dv,
-                }) == clean
+                    (*run).apply_dv,
+                ) == clean
             {
                 len += 1;
             }
@@ -494,36 +459,36 @@ unsafe fn fallback_corr_run(
             sub.apply_cd = false;
             let mut sub_rec = SiftDerivedRecord::default();
             if clean
-                && rewrite_granule_run(RewriteGranuleRunArgs {
+                && rewrite_granule_run(
                     index,
-                    base: &*(base),
+                    &*(base),
                     spec,
-                    desc: &(*src_part).part,
+                    &(*src_part).part,
                     base_part,
                     dir,
                     lin,
                     previous,
-                    corrs: ptr::null(),
-                    run: &sub,
+                    ptr::null(),
+                    &sub,
                     build,
-                    guard: derived_build_guard_ptr(build),
-                    out_rec: &mut sub_rec,
-                })
+                    derived_build_guard_ptr(build),
+                    &mut sub_rec,
+                )
             {
                 sift_derived_append(build.cast(), &sub_rec);
                 sift_derived_progress_copied(build, sub_rec.part.nrows);
             } else {
-                sift_preagg_build_range(SiftPreaggBuildRangeArgs {
+                sift_preagg_build_range(
                     heap,
                     index,
-                    base: base.cast(),
-                    source: src_part,
-                    spec: spec.cast(),
-                    first: sub.out_gran,
-                    end: sub.out_gran + len,
+                    base.cast(),
+                    src_part,
+                    spec.cast(),
+                    sub.out_gran,
+                    sub.out_gran + len,
                     build,
-                    sink: ptr::null(),
-                });
+                    ptr::null(),
+                );
             }
             k += len;
         }
@@ -550,7 +515,8 @@ unsafe extern "C" fn rewrite_stage_cb(
     unsafe {
         let ctx = &mut *arg.cast::<RewriteStageCtx>();
         let outer = sift_f2c_current_mem_ctx();
-        let scratch = sift_mem_allocset_create(outer.cast(), c"sift preagg relink rewrite".as_ptr());
+        let scratch =
+            sift_mem_allocset_create(outer.cast(), c"sift preagg relink rewrite".as_ptr());
         let mut ok = true;
         for i in 0..(ctx.nruns as usize) {
             let r = ctx.runs.add(i);
@@ -558,21 +524,21 @@ unsafe extern "C" fn rewrite_stage_cb(
                 sift_host_preagg_check_interrupts();
                 MemoryContextSwitchTo(scratch.cast());
                 let mut out_rec = (*r).out_rec;
-                let rw_ok = rewrite_granule_run(RewriteGranuleRunArgs {
-                    index: ctx.index,
-                    base: &*(ctx.base),
-                    spec: ctx.spec,
-                    desc: &*(ctx.desc),
-                    base_part: ctx.base_part,
-                    dir: ctx.dir,
-                    lin: ctx.lin,
-                    previous: ctx.previous,
-                    corrs: ctx.corrs,
-                    run: r,
-                    build: ctx.build,
-                    guard: stage_guard,
-                    out_rec: &mut out_rec,
-                });
+                let rw_ok = rewrite_granule_run(
+                    ctx.index,
+                    &*(ctx.base),
+                    ctx.spec,
+                    &*(ctx.desc),
+                    ctx.base_part,
+                    ctx.dir,
+                    ctx.lin,
+                    ctx.previous,
+                    ctx.corrs,
+                    r,
+                    ctx.build,
+                    stage_guard,
+                    &mut out_rec,
+                );
                 MemoryContextSwitchTo(outer.cast());
                 MemoryContextReset(scratch.cast());
                 if !rw_ok {
@@ -590,7 +556,7 @@ unsafe extern "C" fn rewrite_stage_cb(
         ok
     }
 }
-struct RelinkGranulesArgs {
+unsafe fn relink_granules(
     heap: *mut sift_abi::HostRel,
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
@@ -603,22 +569,6 @@ struct RelinkGranulesArgs {
     corrs: *const CTransformPreaggCorrs,
     previous: *const SiftDerivedLedger,
     build: *mut SiftDerivedBuildPrefix,
-}
-unsafe fn relink_granules(
-    RelinkGranulesArgs {
-        heap,
-        index,
-        base,
-        spec,
-        src_part,
-        base_part,
-        lin,
-        folded_gs,
-        relevant_fold,
-        corrs,
-        previous,
-        build,
-    }: RelinkGranulesArgs,
 ) -> bool {
     unsafe {
         sift_f2c_phase_visit(65);
@@ -635,21 +585,21 @@ unsafe fn relink_granules(
         let runs = host_alloc_bytes((ng as usize) * size_of::<CMergeGranRun>(), false)
             .cast::<CMergeGranRun>();
         let mut any_rewrite = false;
-        let nruns = sift_merge_build_gran_runs(SiftMergeBuildGranRunsArgs {
+        let nruns = sift_merge_build_gran_runs(
             index,
-            spec: spec.cast(),
+            spec.cast(),
             lin,
             gmap,
             ng,
             ns,
-            folded_gs: folded_gs.cast(),
+            folded_gs.cast(),
             relevant_fold,
-            corrs: corrs.cast(),
+            corrs.cast(),
             previous,
-            lplan: &mut lplan,
+            &mut lplan,
             runs,
-            any_rewrite_out: &mut any_rewrite,
-        });
+            &mut any_rewrite,
+        );
         sift_merge_lookup_plan_end(&mut lplan);
         if nruns < 0 {
             return false;
@@ -759,7 +709,7 @@ unsafe fn relink_granules(
                 (*build).scan_cap = 0;
                 (*build).no_yield = true;
                 if r.needs_corr {
-                    fallback_corr_run(FallbackCorrRunArgs {
+                    fallback_corr_run(
                         heap,
                         index,
                         base,
@@ -772,21 +722,21 @@ unsafe fn relink_granules(
                         folded_gs,
                         relevant_fold,
                         previous,
-                        run: r,
+                        r,
                         build,
-                    });
+                    );
                 } else {
-                    sift_preagg_build_range(SiftPreaggBuildRangeArgs {
+                    sift_preagg_build_range(
                         heap,
                         index,
-                        base: base.cast(),
-                        source: src_part,
-                        spec: spec.cast(),
-                        first: r.out_gran,
-                        end: r.out_gran + r.span,
+                        base.cast(),
+                        src_part,
+                        spec.cast(),
+                        r.out_gran,
+                        r.out_gran + r.span,
                         build,
-                        sink: ptr::null(),
-                    });
+                        ptr::null(),
+                    );
                 }
                 (*build).scan_cap = saved_cap;
                 (*build).no_yield = saved_no_yield;
@@ -811,71 +761,54 @@ unsafe fn relink_granules(
         true
     }
 }
-pub(crate) struct RelinkOrLookupMergeArgs<'a0, 'a1> {
-    pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const CDerivedBase,
-    pub(crate) spec: *const CPreaggIndexSpec,
-    pub(crate) src: *const SiftDerivedSourcePart,
-    pub(crate) part: *const CPart,
-    pub(crate) lin: &'a0 CSiftCompactLineageView,
-    pub(crate) folded_gs: *const c_void,
-    pub(crate) relevant_fold: bool,
-    pub(crate) corrs_buf: &'a1 CTransformPreaggCorrs,
-    pub(crate) have_corrs: bool,
-    pub(crate) previous: *const SiftDerivedLedger,
-    pub(crate) build: *mut SiftDerivedBuildPrefix,
-}
 pub(crate) unsafe fn relink_or_lookup_merge(
-    RelinkOrLookupMergeArgs {
-        heap,
-        index,
-        base,
-        spec,
-        src,
-        part,
-        lin,
-        folded_gs,
-        relevant_fold,
-        corrs_buf,
-        have_corrs,
-        previous,
-        build,
-    }: RelinkOrLookupMergeArgs<'_, '_>,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    base: *const CDerivedBase,
+    spec: *const CPreaggIndexSpec,
+    src: *const SiftDerivedSourcePart,
+    part: *const CPart,
+    lin: &CSiftCompactLineageView,
+    folded_gs: *const c_void,
+    relevant_fold: bool,
+    corrs_buf: &CTransformPreaggCorrs,
+    have_corrs: bool,
+    previous: *const SiftDerivedLedger,
+    build: *mut SiftDerivedBuildPrefix,
 ) -> bool {
     unsafe {
         let by_granule = (*spec).granularity == SIFT_PREAGG_GRANULE as i32;
         let mut ok = false;
         if by_granule || (*build).ledger.header.link_mode == SIFT_DERIVED_GRANULE_LINKS {
-            ok = relink_granules(RelinkGranulesArgs {
-                heap,
-                index,
-                base,
-                spec,
-                src_part: src,
-                base_part: part,
-                lin,
-                folded_gs,
-                relevant_fold,
-                corrs: if have_corrs { corrs_buf } else { ptr::null() },
-                previous,
-                build,
-            });
-        }
-        if !ok && !by_granule && !(*spec).lookup.decl.is_null() {
-            ok = merge_lookup_parts(crate::preagg::api::merge_relink::MergeLookupPartsArgs {
+            ok = relink_granules(
                 heap,
                 index,
                 base,
                 spec,
                 src,
-                base_part: part,
+                part,
+                lin,
+                folded_gs,
+                relevant_fold,
+                if have_corrs { corrs_buf } else { ptr::null() },
+                previous,
+                build,
+            );
+        }
+        if !ok && !by_granule && !(*spec).lookup.decl.is_null() {
+            ok = merge_lookup_parts(
+                heap,
+                index,
+                base,
+                spec,
+                src,
+                part,
                 lin,
                 folded_gs,
                 relevant_fold,
                 previous,
                 build,
-            });
+            );
             if ok {
                 sift_derived_progress_copied(build, (*src).part.nrows);
             }

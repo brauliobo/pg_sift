@@ -24,8 +24,8 @@ use crate::preagg::derived::abi::{
 use crate::preagg::derived::budget::{sift_derived_budget_hit, sift_derived_progress_carried};
 use crate::preagg::derived::io::SiftRecGetTryFn;
 use crate::preagg::derived::io_read::{
-    SiftFinishSourceOutC, SiftRsDerivedFinishSourceArgs, sift_rs_derived_finish_source,
-    sift_rs_derived_granule_pos_io, sift_rs_derived_ledgers_equal_io, sift_rs_derived_lower_io,
+    SiftFinishSourceOutC, sift_rs_derived_finish_source, sift_rs_derived_granule_pos_io,
+    sift_rs_derived_ledgers_equal_io, sift_rs_derived_lower_io,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
@@ -500,33 +500,18 @@ pub unsafe fn sift_derived_carry_records(
         }
     }
 }
-pub(crate) struct DerivedFinishSourceArgs<'a0, 'a1> {
-    pub(crate) ops: *const c_void,
-    pub(crate) s: *const SiftDerivedSourcePart,
-    pub(crate) previous: *const SiftDerivedLedger,
-    pub(crate) old: *const SiftDerivedRecord,
-    pub(crate) build: *mut SiftDerivedBuildPrefix,
-    pub(crate) before_bytes: u64,
-    pub(crate) before_scanned: u64,
-    pub(crate) merged: bool,
-    pub(crate) next_cursor: *mut SiftDerivedResumeCursor,
-    pub(crate) yielded: &'a0 mut bool,
-    pub(crate) more: &'a1 mut bool,
-}
 pub(crate) unsafe fn derived_finish_source(
-    DerivedFinishSourceArgs {
-        ops,
-        s,
-        previous,
-        old,
-        build,
-        before_bytes,
-        before_scanned,
-        merged,
-        next_cursor,
-        yielded,
-        more,
-    }: DerivedFinishSourceArgs<'_, '_>,
+    ops: *const c_void,
+    s: *const SiftDerivedSourcePart,
+    previous: *const SiftDerivedLedger,
+    old: *const SiftDerivedRecord,
+    build: *mut SiftDerivedBuildPrefix,
+    before_bytes: u64,
+    before_scanned: u64,
+    merged: bool,
+    next_cursor: *mut SiftDerivedResumeCursor,
+    yielded: &mut bool,
+    more: &mut bool,
 ) {
     unsafe {
         let delta_written = (*build).source_written_bytes;
@@ -535,23 +520,23 @@ pub(crate) unsafe fn derived_finish_source(
         let budget_hit = !(*build).yielded && sift_derived_budget_hit(build);
         let mut out = SiftFinishSourceOutC::default();
         pg_global::result(|| {
-            sift_rs_derived_finish_source(SiftRsDerivedFinishSourceArgs {
+            sift_rs_derived_finish_source(
                 is_preagg,
-                link_mode: (*build).ledger.header.link_mode,
-                src_gen: (*s).part.part_gen,
-                src_nbytes: (*s).part.nbytes,
-                src_ngranules: (*s).part.ngranules,
-                has_old: !old.is_null(),
-                delta_bytes: (*build).ledger.header.total_derived_bytes - before_bytes,
+                (*build).ledger.header.link_mode,
+                (*s).part.part_gen,
+                (*s).part.nbytes,
+                (*s).part.ngranules,
+                !old.is_null(),
+                (*build).ledger.header.total_derived_bytes - before_bytes,
                 delta_written,
                 before_scanned,
-                cur_scanned: (*build).scanned_bytes,
+                (*build).scanned_bytes,
                 merged,
-                build_yielded: (*build).yielded,
-                yield_granule: (*build).yield_granule,
+                (*build).yielded,
+                (*build).yield_granule,
                 budget_hit,
-                out: &mut out,
-            })
+                &mut out,
+            )
         });
         #[cfg(feature = "testing")]
         {

@@ -30,59 +30,31 @@ pub struct ListEnumLeafFfi {
     pub target_code: [i32; LIST_ENUM_MAX],
 }
 sift_pg_base::from_zeros!(ListEnumLeafFfi);
-pub(crate) struct SiftRsF2bListFoldGranuleArgs<'a0> {
-    pub(crate) nrows: u32,
-    pub(crate) at: *const u16,
-    pub(crate) eoff: *const u32,
-    pub(crate) nelem: u32,
-    pub(crate) ptags: *const u8,
-    pub(crate) vtags: *const u8,
-    pub(crate) vnull: *const bool,
-    pub(crate) is_float: bool,
-    pub(crate) fvals: *const f64,
-    pub(crate) ivals: *const i64,
-    pub(crate) el: &'a0 [ListEnumLeafFfi],
-    pub(crate) el_of_enum: *const i32,
-    pub(crate) enum_vals: *const *const c_char,
-    pub(crate) enum_lens: *const u32,
-    pub(crate) nenums: u32,
-    pub(crate) want_avg: bool,
-    pub(crate) want_cnt: bool,
-    pub(crate) want_enum: *const bool,
-    pub(crate) avg_meas: *mut i64,
-    pub(crate) avg_nl: *mut u8,
-    pub(crate) cnt_meas: *mut i64,
-    pub(crate) cnt_nl: *mut u8,
-    pub(crate) enum_meas: *const *mut i64,
-    pub(crate) enum_nl: *const *mut u8,
-}
 pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
-    SiftRsF2bListFoldGranuleArgs {
-        nrows,
-        at,
-        eoff,
-        nelem,
-        ptags,
-        vtags,
-        vnull,
-        is_float,
-        fvals,
-        ivals,
-        el,
-        el_of_enum,
-        enum_vals,
-        enum_lens,
-        nenums,
-        want_avg,
-        want_cnt,
-        want_enum,
-        avg_meas,
-        avg_nl,
-        cnt_meas,
-        cnt_nl,
-        enum_meas,
-        enum_nl,
-    }: SiftRsF2bListFoldGranuleArgs<'_>,
+    nrows: u32,
+    at: *const u16,
+    eoff: *const u32,
+    nelem: u32,
+    ptags: *const u8,
+    vtags: *const u8,
+    vnull: *const bool,
+    is_float: bool,
+    fvals: *const f64,
+    ivals: *const i64,
+    el: &[ListEnumLeafFfi],
+    el_of_enum: *const i32,
+    enum_vals: *const *const c_char,
+    enum_lens: *const u32,
+    nenums: u32,
+    want_avg: bool,
+    want_cnt: bool,
+    want_enum: *const bool,
+    avg_meas: *mut i64,
+    avg_nl: *mut u8,
+    cnt_meas: *mut i64,
+    cnt_nl: *mut u8,
+    enum_meas: *const *mut i64,
+    enum_nl: *const *mut u8,
 ) -> Result<(), sift_host::SiftError> {
     let (nr, ne) = (nrows as usize, nelem as usize);
     let nen = (nenums as usize).min(LIST_ENUM_MAX);
@@ -182,29 +154,16 @@ pub(crate) unsafe fn sift_rs_f2b_list_fold_granule(
     }
     Ok(())
 }
-pub(crate) struct SiftRsF2bListSlabExactArgs<'a0, 'a1> {
-    pub(crate) nrows: u32,
-    pub(crate) estart: &'a0 [u32],
-    pub(crate) ptags: *const u8,
-    pub(crate) vtags: *const u8,
-    pub(crate) vnull: *const bool,
-    pub(crate) is_float: bool,
-    pub(crate) fvals: *const f64,
-    pub(crate) row_ok: *const bool,
-    pub(crate) enum_tags: &'a1 [*const u8],
-}
 pub(crate) unsafe fn sift_rs_f2b_list_slab_exact(
-    SiftRsF2bListSlabExactArgs {
-        nrows,
-        estart,
-        ptags,
-        vtags,
-        vnull,
-        is_float,
-        fvals,
-        row_ok,
-        enum_tags,
-    }: SiftRsF2bListSlabExactArgs<'_, '_>,
+    nrows: u32,
+    estart: &[u32],
+    ptags: *const u8,
+    vtags: *const u8,
+    vnull: *const bool,
+    is_float: bool,
+    fvals: *const f64,
+    row_ok: *const bool,
+    enum_tags: &[*const u8],
 ) -> bool {
     let nr = nrows as usize;
     if nr == 0 || estart.is_empty() {
@@ -248,43 +207,23 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_exact(
         )
     }
 }
-pub(crate) struct SiftRsF2bListSlabRowArgs<'a0> {
-    pub(crate) e0: u32,
-    pub(crate) e1: u32,
-    pub(crate) vnull: *const bool,
-    pub(crate) vtags: *const u8,
-    pub(crate) is_float: bool,
-    pub(crate) fvals: *const f64,
-    pub(crate) ivals: *const i64,
-    pub(crate) kind: u8,
-    pub(crate) enum_tags: *const u8,
-    pub(crate) enum_null: *const bool,
-    pub(crate) enum_s: *const *const c_char,
-    pub(crate) enum_slen: *const u32,
-    pub(crate) target_val: &'a0 [c_char],
-    pub(crate) target_len: u32,
-    pub(crate) val_out: *mut i64,
-    pub(crate) isnull_out: *mut u8,
-}
 pub(crate) unsafe fn sift_rs_f2b_list_slab_row(
-    SiftRsF2bListSlabRowArgs {
-        e0,
-        e1,
-        vnull,
-        vtags,
-        is_float,
-        fvals,
-        ivals,
-        kind,
-        enum_tags,
-        enum_null,
-        enum_s,
-        enum_slen,
-        target_val,
-        target_len,
-        val_out,
-        isnull_out,
-    }: SiftRsF2bListSlabRowArgs<'_>,
+    e0: u32,
+    e1: u32,
+    vnull: *const bool,
+    vtags: *const u8,
+    is_float: bool,
+    fvals: *const f64,
+    ivals: *const i64,
+    kind: u8,
+    enum_tags: *const u8,
+    enum_null: *const bool,
+    enum_s: *const *const c_char,
+    enum_slen: *const u32,
+    target_val: &[c_char],
+    target_len: u32,
+    val_out: *mut i64,
+    isnull_out: *mut u8,
 ) {
     unsafe {
         let end = e1 as usize;
@@ -337,29 +276,16 @@ pub(crate) unsafe fn sift_rs_f2b_list_slab_row(
 }
 /* ---- 2. lineage_handoff.c V3 pure run replay ---- */
 /* ---- 3. sibling_preagg.c validation & map-granule assembly ---- */
-pub(crate) struct SiftRsF2bPreaggStepGranArgs<'a0, 'a1> {
-    pub(crate) g: u32,
-    pub(crate) phys_hi: u32,
-    pub(crate) desc_ngranules: u32,
-    pub(crate) rec_granule: u32,
-    pub(crate) rec_span: u32,
-    pub(crate) rec_nbytes: u64,
-    pub(crate) rec_part_ngranules: u32,
-    pub(crate) take_out: &'a0 mut u32,
-    pub(crate) bytes_out: &'a1 mut u64,
-}
 pub(crate) fn sift_rs_f2b_preagg_step_gran(
-    SiftRsF2bPreaggStepGranArgs {
-        g,
-        phys_hi,
-        desc_ngranules,
-        rec_granule,
-        rec_span,
-        rec_nbytes,
-        rec_part_ngranules,
-        take_out,
-        bytes_out,
-    }: SiftRsF2bPreaggStepGranArgs<'_, '_>,
+    g: u32,
+    phys_hi: u32,
+    desc_ngranules: u32,
+    rec_granule: u32,
+    rec_span: u32,
+    rec_nbytes: u64,
+    rec_part_ngranules: u32,
+    take_out: &mut u32,
+    bytes_out: &mut u64,
 ) -> bool {
     match step_preagg_gran_record(
         g,
@@ -379,29 +305,16 @@ pub(crate) fn sift_rs_f2b_preagg_step_gran(
     }
 }
 /* ---- 4. build_fused.c clustering ---- */
-pub(crate) struct SiftRsF2bFuseClusteringArgs<'a0> {
-    pub(crate) want_flags: u32,
-    pub(crate) member_leads_key: bool,
-    pub(crate) nmembers: u32,
-    pub(crate) nkeys: u32,
-    pub(crate) total_rows: u64,
-    pub(crate) gran_rows: u64,
-    pub(crate) first_key_cb: unsafe fn(*const c_void, u32, *mut i64, *mut SiftErrBuf) -> SiftStatus,
-    pub(crate) cb_arg: *const c_void,
-    pub(crate) flags_out: &'a0 mut u32,
-}
 pub(crate) unsafe fn sift_rs_f2b_fuse_clustering(
-    SiftRsF2bFuseClusteringArgs {
-        want_flags,
-        member_leads_key,
-        nmembers,
-        nkeys,
-        total_rows,
-        gran_rows,
-        first_key_cb,
-        cb_arg,
-        flags_out,
-    }: SiftRsF2bFuseClusteringArgs<'_>,
+    want_flags: u32,
+    member_leads_key: bool,
+    nmembers: u32,
+    nkeys: u32,
+    total_rows: u64,
+    gran_rows: u64,
+    first_key_cb: unsafe fn(*const c_void, u32, *mut i64, *mut SiftErrBuf) -> SiftStatus,
+    cb_arg: *const c_void,
+    flags_out: &mut u32,
 ) -> Result<(), sift_host::SiftError> {
     let flags = fuse_clustering_decide(
         want_flags,

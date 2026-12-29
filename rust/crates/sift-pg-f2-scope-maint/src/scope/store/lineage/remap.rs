@@ -127,49 +127,34 @@ fn find_first_gm(gms: &[EvGm], old_gen: u64, cur: u32) -> usize {
             || (x.gm.old_gen == old_gen && x.gm.old_granule + x.gm.ngranules <= cur)
     })
 }
-pub(crate) struct SiftRsF2bLineagePlanRemapArgs<'a0> {
-    pub(crate) old: *const c_void,
-    pub(crate) diff: *const CSiftF2PartDiff,
-    pub(crate) log: *const c_void,
-    pub(crate) aff: *mut c_void,
-    pub(crate) naff: u32,
-    pub(crate) _naff_runs: u32,
-    pub(crate) runs: *mut CScopeGenerationRunV3,
-    pub(crate) part_to_aff: *const c_void,
-    pub(crate) retired_set: *const c_void,
-    pub(crate) added_set: *const c_void,
-    pub(crate) read_bloom: u64,
-    pub(crate) out: *mut CSiftHandoffRemap,
-    pub(crate) ok_out: &'a0 mut bool,
-}
 pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
-    SiftRsF2bLineagePlanRemapArgs {
-        old,
-        diff,
-        log,
-        aff,
-        naff,
-        _naff_runs,
-        runs,
-        part_to_aff,
-        retired_set,
-        added_set,
-        read_bloom,
-        out,
-        ok_out,
-    }: SiftRsF2bLineagePlanRemapArgs<'_>,
+    old: *const c_void,
+    diff: *const CSiftF2PartDiff,
+    log: *const c_void,
+    aff: *mut c_void,
+    naff: u32,
+    _naff_runs: u32,
+    runs: *mut CScopeGenerationRunV3,
+    part_to_aff: *const c_void,
+    retired_set: *const c_void,
+    added_set: *const c_void,
+    read_bloom: u64,
+    out: *mut CSiftHandoffRemap,
+    ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut absorbed_buf = [0u64; 16]; // SiftScopeAbsorbed <= 128 bytes
         let mut max_gen = 0u64;
         let nevents = sift_pg_base::guard::host_out(0u32, |output, eb| {
-            sift_f2b_hook_lineage_plan_init(
-                old.cast(),
-                log.cast(),
-                absorbed_buf.as_mut_ptr().cast(),
-                &mut max_gen,
-                output,
+            crate::status_of(
                 eb,
+                sift_f2b_hook_lineage_plan_init(
+                    old.cast(),
+                    log.cast(),
+                    absorbed_buf.as_mut_ptr().cast(),
+                    &mut max_gen,
+                    output,
+                ),
             )
         })?;
         let absorbed_ptr = absorbed_buf.as_ptr();
@@ -179,14 +164,16 @@ pub(crate) unsafe fn sift_rs_f2b_lineage_plan_remap(
         for a in 0..naff {
             let (rcnt, local_off) =
                 sift_pg_base::guard::host_out((0u32, 0u32), |(rcnt, local_off), eb| {
-                    sift_f2b_hook_lineage_aff_read_runs(
-                        old.cast(),
-                        aff.cast(),
-                        a,
-                        runs,
-                        rcnt,
-                        local_off,
+                    crate::status_of(
                         eb,
+                        sift_f2b_hook_lineage_aff_read_runs(
+                            old.cast(),
+                            aff.cast(),
+                            a,
+                            runs,
+                            rcnt,
+                            local_off,
+                        ),
                     )
                 })?;
             let mut v = Vec::with_capacity(rcnt as usize);

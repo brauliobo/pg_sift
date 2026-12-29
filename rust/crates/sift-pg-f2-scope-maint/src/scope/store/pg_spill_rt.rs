@@ -6,7 +6,7 @@ use core::mem::size_of;
 use core::ptr;
 use std::ffi::CString;
 
-use sift_abi::{HostBufFile, HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_abi::{HostBufFile, HostMemCtx, SiftStatus};
 
 use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_write, sift_host_check_interrupts};
 
@@ -106,20 +106,22 @@ pub(crate) unsafe fn sift_f2b_hook_spill_init(
     w: *mut c_void,
     f: *mut HostBufFile,
     mcxt: *mut HostMemCtx,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `sift_pg_spill_op(op=0)`.
-    unsafe { spill_init(w, f, mcxt, err) }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        // SAFETY: delegates to `sift_pg_spill_op(op=0)`.
+        unsafe { spill_init(w, f, mcxt, err) }
+    })
 }
 
 pub(crate) unsafe fn sift_f2b_hook_spill_append(
     w: *mut c_void,
     bytes: *const c_void,
     len: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `sift_pg_spill_op(op=1)`.
-    unsafe { spill_append(w, bytes, len, err) }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        // SAFETY: delegates to `sift_pg_spill_op(op=1)`.
+        unsafe { spill_append(w, bytes, len, err) }
+    })
 }
 
 pub(crate) unsafe fn sift_f2b_hook_spill_read(
@@ -127,15 +129,18 @@ pub(crate) unsafe fn sift_f2b_hook_spill_read(
     off: u64,
     len: u64,
     dst: *mut c_void,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: delegates to `sift_pg_spill_op(op=5)`.
-    unsafe { spill_read(r, off, dst, len, err) }
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        // SAFETY: delegates to `sift_pg_spill_op(op=5)`.
+        unsafe { spill_read(r, off, dst, len, err) }
+    })
 }
 
-pub(crate) unsafe fn sift_f2b_hook_spill_free(w: *mut c_void, err: &mut SiftErrBuf) -> SiftStatus {
-    // SAFETY: delegates to `sift_pg_spill_op(op=6)`.
-    unsafe { spill_free(w, err) }
+pub(crate) unsafe fn sift_f2b_hook_spill_free(w: *mut c_void) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        // SAFETY: delegates to `sift_pg_spill_op(op=6)`.
+        unsafe { spill_free(w, err) }
+    })
 }
 
 unsafe fn lz4_write_col(
@@ -144,58 +149,56 @@ unsafe fn lz4_write_col(
     buf: *mut u8,
     cap: usize,
     mut left: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
-    unsafe {
-        if !spool.is_null() {
-            crate::try_status!(spill_position(w.cast(), spool, 0, err));
-        }
-        while left > 0 {
-            let n = (left as usize).min(cap);
-            crate::try_status!(sift_host_check_interrupts(err));
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| {
+        // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
+        unsafe {
             if !spool.is_null() {
-                crate::try_status!(sift_host_buffile_read_exact(spool, buf, n, err));
+                crate::try_status!(crate::status_of(err, spill_position(w.cast(), spool, 0)));
             }
-            crate::try_status!(sift_host_buffile_write((*w).file, buf, n, err));
-            left -= n as u64;
+            while left > 0 {
+                let n = (left as usize).min(cap);
+                crate::try_status!(sift_host_check_interrupts(err));
+                if !spool.is_null() {
+                    crate::try_status!(sift_host_buffile_read_exact(spool, buf, n, err));
+                }
+                crate::try_status!(sift_host_buffile_write((*w).file, buf, n, err));
+                left -= n as u64;
+            }
+            SiftStatus::Ok
         }
-        SiftStatus::Ok
-    }
+    })
 }
 
 pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
     w_ptr: *mut c_void,
     total_out: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let w = w_ptr.cast::<CSiftScopeSpill>();
-        crate::try_status!(spill_seal(w_ptr, err));
+        spill_seal(w_ptr)?;
         let sp = &mut *w;
         if sp.need_seek {
             let dlen = sp.disk_len;
-            crate::try_status!(spill_seek(w_ptr, dlen, err));
+            sift_pg_base::guard::call_host(|err| spill_seek(w_ptr, dlen, err))?;
         }
         if sp.nblks > 0 {
             let off_bytes = (u64::from(sp.nblks) + 1) * (size_of::<u64>() as u64);
-            crate::try_status!(lz4_write_col(
+            lz4_write_col(
                 w,
                 sp.offsets,
                 sp.blk_off.as_mut_ptr().cast::<u8>(),
                 size_of::<[u64; SIFT_SCOPE_SPILL_PAGE + 1]>(),
                 off_bytes,
-                err,
-            ));
-            crate::try_status!(lz4_write_col(
+            )?;
+            lz4_write_col(
                 w,
                 sp.flags,
                 sp.blk_lz4.as_mut_ptr(),
                 SIFT_SCOPE_SPILL_PAGE,
                 u64::from(sp.nblks),
-                err,
-            ));
+            )?;
         }
         let dir_off = sp.disk_len - sp.disk_len.min(sp.prefix_cap);
         let ft = Lz4Footer {
@@ -204,15 +207,17 @@ pub(crate) unsafe fn sift_f2b_hook_spill_finish_lz4(
             raw_len: sp.raw_len,
             dir_off,
         };
-        crate::try_status!(sift_host_buffile_write(
-            sp.file,
-            (&raw const ft).cast::<u8>(),
-            size_of::<Lz4Footer>(),
-            err,
-        ));
+        sift_pg_base::guard::call_host(|err| {
+            sift_host_buffile_write(
+                sp.file,
+                (&raw const ft).cast::<u8>(),
+                size_of::<Lz4Footer>(),
+                err,
+            )
+        })?;
         let dir_bytes = lz4_dir_bytes(sp.nblks);
         *total_out = ft.dir_off + dir_bytes + (size_of::<Lz4Footer>() as u64);
-        sift_f2b_hook_spill_free(w_ptr, err)
+        sift_f2b_hook_spill_free(w_ptr)
     }
 }
 
@@ -220,12 +225,11 @@ pub(crate) unsafe fn sift_f2b_hook_spill_open_lz4(
     r_ptr: *mut c_void,
     f: *mut HostBufFile,
     disk_len: u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     // SAFETY: caller upholds C-ABI pointer, alignment, and lifetime invariants.
     unsafe {
         let cur_cx = sift_host_current_mcxt();
-        crate::try_status!(sift_f2b_hook_spill_init(r_ptr, f, cur_cx, err));
+        sift_f2b_hook_spill_init(r_ptr, f, cur_cx)?;
         let ft_sz = size_of::<Lz4Footer>() as u64;
         if disk_len < ft_sz {
             let msg = format!("lz4file: truncated file ({disk_len} bytes)");
@@ -233,17 +237,13 @@ pub(crate) unsafe fn sift_f2b_hook_spill_open_lz4(
             return sift_pg_damage_other_data(
                 cmsg.as_ptr(),
                 c"Retry the scope build and check temporary storage.".as_ptr(),
-                err,
             );
         }
-        crate::try_status!(spill_seek(r_ptr, disk_len - ft_sz, err));
+        sift_pg_base::guard::call_host(|err| spill_seek(r_ptr, disk_len - ft_sz, err))?;
         let mut ft = Lz4Footer::default();
-        crate::try_status!(sift_host_buffile_read_exact(
-            f,
-            (&raw mut ft).cast::<u8>(),
-            size_of::<Lz4Footer>(),
-            err
-        ));
+        sift_pg_base::guard::call_host(|err| {
+            sift_host_buffile_read_exact(f, (&raw mut ft).cast::<u8>(), size_of::<Lz4Footer>(), err)
+        })?;
         let dir_bytes = lz4_dir_bytes(ft.nblks);
         let sp = &mut *r_ptr.cast::<CSiftScopeSpill>();
         let expect_nblks =
@@ -256,13 +256,12 @@ pub(crate) unsafe fn sift_f2b_hook_spill_open_lz4(
             return sift_pg_damage_other_data(
                 c"lz4file: bad footer".as_ptr(),
                 c"Retry the scope build and check temporary storage.".as_ptr(),
-                err,
             );
         }
         sp.nblks = ft.nblks;
         sp.raw_len = ft.raw_len;
         sp.disk_len = ft.dir_off;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 

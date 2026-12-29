@@ -4,20 +4,14 @@ unsafe fn append_raw_rec(
     pool: *mut SiftScopePoolC,
     ord: u32,
     rec: &StringInfoDataC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let h = RawHead {
             ord,
             len: rec.len as u32,
         };
-        crate::try_status!(sift_rs_f2a_scpool_append(
-            pool,
-            ptr::from_ref(&h).cast(),
-            size_of::<RawHead>() as u64,
-            err,
-        ));
-        sift_rs_f2a_scpool_append(pool, rec.data.cast(), rec.len as u64, err)
+        sift_rs_f2a_scpool_append(pool, ptr::from_ref(&h).cast(), size_of::<RawHead>() as u64)?;
+        sift_rs_f2a_scpool_append(pool, rec.data.cast(), rec.len as u64)
     }
 }
 #[inline]
@@ -37,11 +31,13 @@ unsafe fn run_write(
     unsafe {
         let old = sift_f2a_mcxt_switch(v.acc_cx);
         let mut flush_cx = ptr::null_mut();
-        let st = sift_f2a_allocset_exact_create(
-            v.acc_cx,
-            c"scope run write key".as_ptr(),
-            &mut flush_cx,
+        let st = crate::status_of(
             err,
+            sift_f2a_allocset_exact_create(
+                v.acc_cx,
+                c"scope run write key".as_ptr(),
+                &mut flush_cx,
+            ),
         );
         if !st.is_ok() {
             sift_f2a_mcxt_switch(old);
@@ -76,15 +72,20 @@ unsafe fn run_write(
             if (*k).nrefs > 0 {
                 let mut blk = StringInfoDataC::default();
                 *v.evictions += 1;
-                status = sift_rs_f2a_sbld_encode_l1_node(b, k, &raw mut extra, &mut blk, err);
+                status = crate::status_of(
+                    err,
+                    sift_rs_f2a_sbld_encode_l1_node(b, k, &raw mut extra, &mut blk),
+                );
                 if status.is_ok() {
                     let ex = &mut extra;
                     ex.block_off = (*v.l1pool).len;
-                    status =
-                        sift_rs_f2a_scpool_append(v.l1pool, blk.data.cast(), blk.len as u64, err);
+                    status = crate::status_of(
+                        err,
+                        sift_rs_f2a_scpool_append(v.l1pool, blk.data.cast(), blk.len as u64),
+                    );
                 }
                 if status.is_ok() {
-                    status = sift_rs_f2a_sbld_fold_l1_to_l2(b, k, err);
+                    status = crate::status_of(err, sift_rs_f2a_sbld_fold_l1_to_l2(b, k));
                 }
                 if status.is_ok() {
                     sift_sbld_release_open_l1(k);
@@ -93,7 +94,7 @@ unsafe fn run_write(
                 }
             }
             if status.is_ok() && track_pc && (*k).open_part_id != 0 {
-                status = sift_rs_f2a_sbld_pcontrib_flush_key(b, k, err);
+                status = crate::status_of(err, sift_rs_f2a_sbld_pcontrib_flush_key(b, k));
             }
             if status.is_ok() {
                 let has_l2m = (*k).l2_months.n > 0
@@ -101,7 +102,7 @@ unsafe fn run_write(
                     || (!(*k).excl.is_null()
                         && ((*(*k).excl).months.n > 0 || (*(*k).excl).days.n > 0));
                 if has_l2m {
-                    status = sift_rs_f2a_sbld_drop_l2_run(b, k, err);
+                    status = crate::status_of(err, sift_rs_f2a_sbld_drop_l2_run(b, k));
                 }
             }
             if status.is_ok() {
@@ -126,7 +127,7 @@ unsafe fn run_write(
                     err,
                 );
                 if status.is_ok() {
-                    status = append_raw_rec(pool, k_ord, &rec, err);
+                    status = crate::status_of(err, append_raw_rec(pool, k_ord, &rec));
                 }
             }
             sift_f2a_mcxt_reset(flush_cx);
@@ -164,9 +165,8 @@ unsafe fn run_write(
 }
 pub unsafe fn sift_rs_f2a_sbld_run_cut(
     b: *mut crate::cube::abi::RustScopeBuild,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (v, sp) = {
             let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
@@ -178,17 +178,20 @@ pub unsafe fn sift_rs_f2a_sbld_run_cut(
         };
         crate::try_status!(run_write(b, &v, &sp, err));
         sift_f2a_mcxt_reset_release(v.acc_cx);
-        let st = sift_rs_f2a_sbld_run_begin(b, err);
+        let st = crate::status_of(err, sift_rs_f2a_sbld_run_begin(b));
         if st.is_ok() {
             sift_rs_f2a_sbld_measure(b);
         }
         st
-    }
+    })
 }
 unsafe fn cursor_head(c: &mut RawCursors, i: usize, err: *mut SiftErrBuf) -> SiftStatus {
     if c.off[i] < c.end[i] {
         unsafe {
-            crate::f2::cube::read_pod_into(ptr::from_ref(&c.sec), c.off[i], &mut c.head[i], err)
+            crate::status_of(
+                err,
+                crate::f2::cube::read_pod_into(ptr::from_ref(&c.sec), c.off[i], &mut c.head[i]),
+            )
         }
     } else {
         c.head[i].ord = u32::MAX;
@@ -200,9 +203,8 @@ unsafe fn cursors_open(
     first: u32,
     n: u32,
     out: &mut RawCursors,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let pool = raw_pool_at(v, *v.raw_at);
         let sec = sift_scpool_section(pool);
         let nu = n as usize;
@@ -219,7 +221,7 @@ unsafe fn cursors_open(
             crate::try_status!(cursor_head(out, i, err));
         }
         SiftStatus::Ok
-    }
+    })
 }
 fn cursors_min(c: &RawCursors) -> Option<usize> {
     let mut at = None;
@@ -237,81 +239,53 @@ unsafe fn cursor_take(
     i: usize,
     owned: &mut *mut c_char,
     ptr_out: &mut *const c_char,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    let hsz = size_of::<RawHead>() as u64;
-    let len = u64::from(c.head[i].len);
-    let st = unsafe {
-        sift_f2a_bytes_view(
-            ptr::from_ref(&c.sec),
-            c.off[i] + hsz,
-            len,
-            owned,
-            ptr_out,
-            err,
-        )
-    };
-    if st.is_ok() {
-        c.off[i] += hsz + len;
-    }
-    st
-}
-struct FoldRawForMergeArgs<'a0, 'a1, 'a2, 'a3, 'a4> {
-    b: *mut crate::cube::abi::RustScopeBuild,
-    v: &'a0 SiftBuildViewC,
-    sp: &'a1 SiftBuildSpecSnapC,
-    k: *mut KeyAccC,
-    r: &'a2 mut RawRd,
-    nodes: &'a3 mut Vec<NodeRecC>,
-    folded_out: &'a4 mut bool,
-    err: *mut SiftErrBuf,
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        let hsz = size_of::<RawHead>() as u64;
+        let len = u64::from(c.head[i].len);
+        let st = unsafe {
+            crate::status_of(
+                err,
+                sift_f2a_bytes_view(ptr::from_ref(&c.sec), c.off[i] + hsz, len, owned, ptr_out),
+            )
+        };
+        if st.is_ok() {
+            c.off[i] += hsz + len;
+        }
+        st
+    })
 }
 unsafe fn fold_raw_for_merge(
-    FoldRawForMergeArgs {
-        b,
-        v,
-        sp,
-        k,
-        r,
-        nodes,
-        folded_out,
-        err,
-    }: FoldRawForMergeArgs<'_, '_, '_, '_, '_>,
-) -> SiftStatus {
+    b: *mut crate::cube::abi::RustScopeBuild,
+    v: &SiftBuildViewC,
+    sp: &SiftBuildSpecSnapC,
+    k: *mut KeyAccC,
+    r: &mut RawRd,
+    nodes: &mut Vec<NodeRecC>,
+    folded_out: &mut bool,
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut rk: RawKey = FromZeros::new_zeroed();
-        crate::try_status!(rd_bytes(
-            r,
-            (&raw mut rk).cast::<u8>(),
-            size_of::<RawKey>(),
-            err
-        ));
+        crate::call_host_ptr(|err| {
+            rd_bytes(r, (&raw mut rk).cast::<u8>(), size_of::<RawKey>(), err)
+        })?;
         if rk.spill_file >= 0 {
             *folded_out = false;
-            return SiftStatus::Ok;
+            return Ok(());
         }
         let mut run_nodes = crate::f2::cube::empty_section();
-        crate::try_status!(fold_key_body(FoldKeyBodyArgs {
-            b,
-            v,
-            sp,
-            k,
-            r,
-            rk: &rk,
-            run_nodes_out: &mut run_nodes,
-            err
-        }));
+        fold_key_body(b, v, sp, k, r, &rk, &mut run_nodes)?;
         (*k).l2_from_l1 |= rk.l2_from_l1;
         let narr = (*k).narrivals;
         for j in 0..rk.nnodes {
             let mut node: NodeRecC = FromZeros::new_zeroed();
-            crate::try_status!(sbld_node_at(&run_nodes, j, &mut node, err));
+            sbld_node_at(&run_nodes, j, &mut node)?;
             node.first_arrival += narr;
             nodes.push(node);
         }
         (*k).narrivals += rk.narrivals;
         *folded_out = true;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 unsafe fn emit_merged_key(
@@ -319,9 +293,8 @@ unsafe fn emit_merged_key(
     next: *mut SiftScopePoolC,
     k: *const KeyAccC,
     nodes: &[NodeRecC],
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mut rec = StringInfoDataC::default();
         strinfo_init(&mut rec);
         let nodes_ptr = if nodes.is_empty() {
@@ -339,30 +312,31 @@ unsafe fn emit_merged_key(
             err,
         );
         if status.is_ok() {
-            status = append_raw_rec(next, (*k).ord, &rec, err);
+            status = crate::status_of(err, append_raw_rec(next, (*k).ord, &rec));
         }
         pfree(rec.data);
         status
-    }
+    })
 }
 unsafe fn runs_merge_level(
     b: *mut crate::cube::abi::RustScopeBuild,
     v: &SiftBuildViewC,
     sp: &SiftBuildSpecSnapC,
     fan: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let cur_at = *v.raw_at;
         let next = raw_pool_at(v, 1 - cur_at);
         let mut merge_cx = ptr::null_mut();
-        crate::try_status!(sift_f2a_allocset_exact_create(
-            v.run_cx,
-            c"scope run merge key".as_ptr(),
-            &mut merge_cx,
+        crate::try_status!(crate::status_of(
             err,
+            sift_f2a_allocset_exact_create(
+                v.run_cx,
+                c"scope run merge key".as_ptr(),
+                &mut merge_cx
+            )
         ));
-        let st = raw_pool_init(v, sp, next, err);
+        let st = crate::status_of(err, raw_pool_init(v, sp, next));
         if !st.is_ok() {
             sift_f2a_mcxt_delete(merge_cx);
             return st;
@@ -378,7 +352,7 @@ unsafe fn runs_merge_level(
         let mut first = 0u32;
         while status.is_ok() && first < total_runs {
             let batch = fan.min(total_runs - first);
-            status = cursors_open(v, first, batch, &mut c, err);
+            status = crate::status_of(err, cursors_open(v, first, batch, &mut c));
             while status.is_ok() {
                 let Some(i) = cursors_min(&c) else { break };
                 let ord = c.head[i].ord;
@@ -388,8 +362,10 @@ unsafe fn runs_merge_level(
                     let rlen = (size_of::<RawHead>() as u64) + u64::from(h.len);
                     status = sift_host_check_interrupts(err);
                     if status.is_ok() {
-                        status =
-                            sift_rs_f2a_scpool_append_section(next, &c.sec, c.off[i], rlen, err);
+                        status = crate::status_of(
+                            err,
+                            sift_rs_f2a_scpool_append_section(next, &c.sec, c.off[i], rlen),
+                        );
                     }
                     if status.is_ok() {
                         c.off[i] += rlen;
@@ -404,12 +380,14 @@ unsafe fn runs_merge_level(
                             let h = c.head[j];
                             let off = c.off[j];
                             let (mut owned, mut p) = (ptr::null_mut(), ptr::null());
-                            status = cursor_take(&mut c, j, &mut owned, &mut p, err);
+                            status =
+                                crate::status_of(err, cursor_take(&mut c, j, &mut owned, &mut p));
                             if status.is_ok() {
                                 status = sift_host_check_interrupts(err);
                             }
                             if status.is_ok() && k.is_null() {
-                                status = sift_rs_f2a_sbld_key_new(b, ord, &mut k, err);
+                                status =
+                                    crate::status_of(err, sift_rs_f2a_sbld_key_new(b, ord, &mut k));
                             }
                             if status.is_ok() {
                                 let mut r = RawRd {
@@ -417,27 +395,35 @@ unsafe fn runs_merge_level(
                                     end: p.cast::<u8>().add(h.len as usize),
                                 };
                                 let mut folded = false;
-                                status = fold_raw_for_merge(FoldRawForMergeArgs {
-                                    b,
-                                    v,
-                                    sp,
-                                    k,
-                                    r: &mut r,
-                                    nodes: &mut nodes,
-                                    folded_out: &mut folded,
+                                status = crate::status_of(
                                     err,
-                                });
+                                    fold_raw_for_merge(
+                                        b,
+                                        v,
+                                        sp,
+                                        k,
+                                        &mut r,
+                                        &mut nodes,
+                                        &mut folded,
+                                    ),
+                                );
                                 if status.is_ok() && !folded {
                                     if (*k).narrivals > 0 || !nodes.is_empty() {
-                                        status = emit_merged_key(v, next, k, &nodes, err);
+                                        status = crate::status_of(
+                                            err,
+                                            emit_merged_key(v, next, k, &nodes),
+                                        );
                                         sift_f2a_mcxt_reset(merge_cx);
                                         k = ptr::null_mut();
                                         nodes.clear();
                                     }
                                     if status.is_ok() {
                                         let rlen = (size_of::<RawHead>() as u64) + u64::from(h.len);
-                                        status = sift_rs_f2a_scpool_append_section(
-                                            next, &c.sec, off, rlen, err,
+                                        status = crate::status_of(
+                                            err,
+                                            sift_rs_f2a_scpool_append_section(
+                                                next, &c.sec, off, rlen,
+                                            ),
                                         );
                                     }
                                 }
@@ -451,7 +437,7 @@ unsafe fn runs_merge_level(
                         }
                     }
                     if status.is_ok() && !k.is_null() && ((*k).narrivals > 0 || !nodes.is_empty()) {
-                        status = emit_merged_key(v, next, k, &nodes, err);
+                        status = crate::status_of(err, emit_merged_key(v, next, k, &nodes));
                     }
                     sift_f2a_mcxt_switch(old_cx);
                     sift_f2a_mcxt_reset(merge_cx);
@@ -471,16 +457,15 @@ unsafe fn runs_merge_level(
             sift_scpool_close(raw_pool_at(v, cur_at));
             *v.raw_at = 1 - cur_at;
             *v.nruns = nruns;
-            status = sift_rs_f2a_scpool_seal(next, err);
+            status = crate::status_of(err, sift_rs_f2a_scpool_seal(next));
         }
         status
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_sbld_runs_end(
     b: *mut crate::cube::abi::RustScopeBuild,
     out: *mut StringInfoDataC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (v, sp) = {
             let v = bld_view(&mut *b);
@@ -489,12 +474,12 @@ pub unsafe fn sift_rs_f2a_sbld_runs_end(
         };
         let fan = merge_fan_in(&v, &sp);
         if *v.nactive > 0 {
-            crate::try_status!(run_write(b, &v, &sp, err));
+            crate::call_host_ptr(|err| run_write(b, &v, &sp, err))?;
         }
         sift_f2a_mcxt_reset_release(v.acc_cx);
-        crate::try_status!(sift_rs_f2a_sbld_run_begin(b, err));
+        sift_rs_f2a_sbld_run_begin(b)?;
         let cur_pool = raw_pool_at(&v, *v.raw_at);
-        crate::try_status!(sift_rs_f2a_scpool_seal(cur_pool, err));
+        sift_rs_f2a_scpool_seal(cur_pool)?;
         let skip_merge = *v.nruns <= 128 && (*cur_pool).spill.disk_len <= (*v.budget as u64);
         if !sp.partial && !skip_merge && *v.nruns > fan {
             sift_f2a_bld_progress_phase(c"spill_merge".as_ptr(), u64::from(*v.nruns));
@@ -504,20 +489,19 @@ pub unsafe fn sift_rs_f2a_sbld_runs_end(
                 if *v.nruns <= fan {
                     break;
                 }
-                crate::try_status!(runs_merge_level(b, &v, &sp, fan, err));
+                runs_merge_level(b, &v, &sp, fan)?;
             }
         }
         let p = raw_pool_at(&v, *v.raw_at);
         let cap_slots = sift_scpool_read_slots((*v.env_cap / 4) as u64, (*p).spill.blk).max(2);
         (*p).spill.nslots = cap_slots.min((*v.nruns).min(fan).max(1));
-        sift_rs_f2a_sbld_emit(b, out, sp.output, err)
+        sift_rs_f2a_sbld_emit(b, out, sp.output)
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_raw_open(
     b: *const crate::cube::abi::RustScopeBuild,
     out: &mut *mut SiftSbldRawIterState,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let v = bld_view(&mut *b.cast_mut());
         let nruns = *v.nruns;
@@ -529,9 +513,9 @@ pub unsafe fn sift_rs_f2a_sbld_raw_open(
                 head: Vec::new(),
             },
         });
-        crate::try_status!(cursors_open(&v, 0, nruns, &mut state.c, err));
+        cursors_open(&v, 0, nruns, &mut state.c)?;
         *out = Box::into_raw(state);
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub unsafe fn sift_rs_f2a_sbld_raw_next(
@@ -541,9 +525,8 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
     nodes: *mut SiftScopeSectionC,
     nnodes: &mut u32,
     out: &mut *mut KeyAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (v, sp, itr) = {
             let v = bld_view(&mut *b);
             let sp = bld_spec(&v);
@@ -556,35 +539,35 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
         };
         let pool = v.end_nodes;
         let cur_cx = crate::host::sift_host_current_mcxt();
-        crate::try_status!(sift_rs_f2a_scpool_init_entries(pool, cur_cx, err));
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2a_scpool_init_entries(pool, cur_cx)
+        ));
         if sift_f2a_temp_file_limit() == 0 {
             (*pool).limit = *v.budget as u64;
         }
         sift_scpool_attach_budget(pool, *v.pool_budget_ptr);
         let ord = itr.c.head[first_i].ord;
         let mut k = ptr::null_mut();
-        crate::try_status!(sift_rs_f2a_sbld_key_new(b, ord, &mut k, err));
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2a_sbld_key_new(b, ord, &mut k)
+        ));
         for i in first_i..itr.c.head.len() {
             while itr.c.head[i].ord == ord {
                 let len = itr.c.head[i].len;
                 let (mut owned, mut p) = (ptr::null_mut(), ptr::null());
-                crate::try_status!(cursor_take(&mut itr.c, i, &mut owned, &mut p, err));
+                crate::try_status!(crate::status_of(
+                    err,
+                    cursor_take(&mut itr.c, i, &mut owned, &mut p)
+                ));
                 let mut r = RawRd {
                     p: p.cast::<u8>(),
                     end: p.cast::<u8>().add(len as usize),
                 };
-                let st = fold_key(FoldKeyArgs {
-                    b,
-                    v: &v,
-                    sp: &sp,
-                    k,
-                    r: &mut r,
-                    l1_sec,
-                    nodes: pool,
-                    err,
-                });
+                let st = fold_key(b, &v, &sp, k, &mut r, l1_sec, pool, err);
                 let st2 = if st.is_ok() {
-                    sift_rs_f2a_sbld_time_cut(b, k, false, err)
+                    crate::status_of(err, sift_rs_f2a_sbld_time_cut(b, k, false))
                 } else {
                     st
                 };
@@ -599,7 +582,7 @@ pub unsafe fn sift_rs_f2a_sbld_raw_next(
         *nnodes = ((*pool).len / (size_of::<NodeRecC>() as u64)) as u32;
         *out = k;
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_sbld_raw_close(it: *mut SiftSbldRawIterState) {
     if !it.is_null() {

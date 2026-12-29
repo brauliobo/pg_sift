@@ -16,11 +16,11 @@ use crate::f2::cube::extrema::{
     shape_bin_ord,
 };
 use crate::f2::cube::opt_stream::{
-    OptStreamReadFrameInnerArgs, opt_stream_append_inner, opt_stream_read_frame_inner,
-    put_dim_sparse_vec, put_dset_frame_vec, put_group_frame_vec, put_one_dset_vec,
-    sift_opt_dset_present_mask, sift_opt_get_dim_head, sift_opt_get_dim_meas_tail,
-    sift_opt_get_dim_sparse, sift_opt_get_dset_frame, sift_opt_get_extrema,
-    sift_opt_get_group_frame, sift_opt_get_one_dset, sift_opt_group_present_mask,
+    opt_stream_append_inner, opt_stream_read_frame_inner, put_dim_sparse_vec, put_dset_frame_vec,
+    put_group_frame_vec, put_one_dset_vec, sift_opt_dset_present_mask, sift_opt_get_dim_head,
+    sift_opt_get_dim_meas_tail, sift_opt_get_dim_sparse, sift_opt_get_dset_frame,
+    sift_opt_get_extrema, sift_opt_get_group_frame, sift_opt_get_one_dset,
+    sift_opt_group_present_mask,
 };
 use crate::f2::cube::wire::{
     SIFT_EXT_TOP2_MIN_ROWS, SIFT_EXT_WIRE_COUNTS, SIFT_EXT_WIRE_TOP2, SIFT_EXT_WIRE_TOP2_FULL,
@@ -232,16 +232,16 @@ fn put_payload(
             continue;
         }
         let l = leaf_at(a, m);
-        sift_f2_cube::wire::encode_leaf_body(sift_f2_cube::wire::EncodeLeafBodyArgs {
+        sift_f2_cube::wire::encode_leaf_body(
             out,
-            zflags: l.zflags,
-            nnull: l.nnull,
-            min: l.min,
-            max: l.max,
-            sum: i128_from_a8(l.sum),
-            sum_f: l.sum_f,
-            bin_n: &l.bin_n,
-        });
+            l.zflags,
+            l.nnull,
+            l.min,
+            l.max,
+            i128_from_a8(l.sum),
+            l.sum_f,
+            &l.bin_n,
+        );
     }
     if (ext_mode & SIFT_EXT_WIRE_COUNTS) != 0 {
         put_leaf_ext_counts(out, a);
@@ -265,9 +265,8 @@ pub(crate) unsafe fn scube_write_ex_vec(
     a: &SiftScopeCubeAccC,
     opt: *mut SiftOptWritersC,
     top2_min_rows: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         if a.partial {
             return set_err(
                 err,
@@ -427,35 +426,35 @@ pub(crate) unsafe fn scube_write_ex_vec(
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_scube_write_ex(
     out: *mut c_void,
     a: *const SiftScopeCubeAccC,
     opt: *mut SiftOptWritersC,
     top2_min_rows: u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let mut buf = Vec::new();
-        crate::try_status!(scube_write_ex_vec(&mut buf, &*a, opt, top2_min_rows, err));
+        crate::try_status!(crate::status_of(
+            err,
+            scube_write_ex_vec(&mut buf, &*a, opt, top2_min_rows)
+        ));
         si_append(out, &buf, err)
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_scube_write_opt(
     out: *mut c_void,
     a: *const SiftScopeCubeAccC,
     opt: *mut SiftOptWritersC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_f2a_scube_write_ex(out, a, opt, SIFT_EXT_TOP2_MIN_ROWS, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_f2a_scube_write_ex(out, a, opt, SIFT_EXT_TOP2_MIN_ROWS) }
 }
 pub unsafe fn sift_rs_f2a_scube_write(
     out: *mut c_void,
     a: *const SiftScopeCubeAccC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe { sift_rs_f2a_scube_write_ex(out, a, ptr::null_mut(), 2, err) }
+) -> Result<(), sift_host::SiftError> {
+    unsafe { sift_rs_f2a_scube_write_ex(out, a, ptr::null_mut(), 2) }
 }
 pub mod dump;
 pub(crate) mod read;

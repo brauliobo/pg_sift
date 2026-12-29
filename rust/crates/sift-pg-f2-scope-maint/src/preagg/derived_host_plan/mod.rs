@@ -10,8 +10,8 @@ use super::derived_ledger_api::retain::derived_epoch_add;
 use super::derived_ledger_api::sift_derived_record;
 use super::derived_maint_api::step::CRefreshMetaSnap;
 use super::derived_plan_api::{
-    CPlanSpecMeta, SiftDerivedDirtyPlanBuildArgs, SiftDerivedSourceCurrentArgs,
-    sift_derived_dirty_plan_build, sift_derived_dirty_plan_free, sift_derived_source_current,
+    CPlanSpecMeta, sift_derived_dirty_plan_build, sift_derived_dirty_plan_free,
+    sift_derived_source_current,
 };
 use crate::abi::consts::{SIFT_BUDGET_MAINT_MEM, SIFT_JOB_ROLLUP};
 use crate::c::sift_host_free;
@@ -323,29 +323,16 @@ pub(crate) unsafe fn sift_host_derived_scope_pairs_changed(
         sift_scope_am_pairs_changed_nowait(index, &one)
     }
 }
-pub(crate) struct SiftHostDerivedInspectCheckDirtyArgs<'a0, 'a1> {
-    pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) base: *const u8,
-    pub(crate) ledger: *const SiftDerivedLedger,
-    pub(crate) scope_root: *const SiftDerivedRecord,
-    pub(crate) state: u8,
-    pub(crate) dirty: &'a0 mut SiftDerivedDirty,
-    pub(crate) lplanner_buf: *mut CLookupPlanner,
-    pub(crate) spec_out: &'a1 mut *const c_void,
-}
 pub(crate) unsafe fn sift_host_derived_inspect_check_dirty(
-    SiftHostDerivedInspectCheckDirtyArgs {
-        heap,
-        index,
-        base,
-        ledger,
-        scope_root,
-        state,
-        dirty,
-        lplanner_buf,
-        spec_out,
-    }: SiftHostDerivedInspectCheckDirtyArgs<'_, '_>,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    base: *const u8,
+    ledger: *const SiftDerivedLedger,
+    scope_root: *const SiftDerivedRecord,
+    state: u8,
+    dirty: &mut SiftDerivedDirty,
+    lplanner_buf: *mut CLookupPlanner,
+    spec_out: &mut *const c_void,
 ) -> c_int {
     unsafe {
         let ops = sift_derived_ops(index);
@@ -432,29 +419,16 @@ unsafe fn add_base_parts_leaf(
         }
     }
 }
-pub(crate) struct SiftHostDerivedInspectDirtyExactArgs<'a0, 'a1> {
-    pub(crate) heap: *mut sift_abi::HostRel,
-    pub(crate) index: *mut sift_abi::HostRel,
-    pub(crate) binding: *const c_void,
-    pub(crate) full: &'a0 SiftDerivedLedger,
-    pub(crate) state: u8,
-    pub(crate) spec_in: *const CPreaggIndexSpec,
-    pub(crate) lplanner_buf: *mut CLookupPlanner,
-    pub(crate) dirty: &'a1 mut SiftDerivedDirty,
-    pub(crate) is_inc_check: unsafe fn(*const c_void, c_int, u64) -> bool,
-}
 pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
-    SiftHostDerivedInspectDirtyExactArgs {
-        heap,
-        index,
-        binding,
-        full,
-        state,
-        spec_in,
-        lplanner_buf,
-        dirty,
-        is_inc_check,
-    }: SiftHostDerivedInspectDirtyExactArgs<'_, '_>,
+    heap: *mut sift_abi::HostRel,
+    index: *mut sift_abi::HostRel,
+    binding: *const c_void,
+    full: &SiftDerivedLedger,
+    state: u8,
+    spec_in: *const CPreaggIndexSpec,
+    lplanner_buf: *mut CLookupPlanner,
+    dirty: &mut SiftDerivedDirty,
+    is_inc_check: unsafe fn(*const c_void, c_int, u64) -> bool,
 ) {
     unsafe {
         let ops = sift_derived_ops(index);
@@ -513,33 +487,33 @@ pub(crate) unsafe fn sift_host_derived_inspect_dirty_exact(
                     lp.cast(),
                 );
             }
-            sift_derived_dirty_plan_build(SiftDerivedDirtyPlanBuildArgs {
+            sift_derived_dirty_plan_build(
                 heap,
                 index,
-                base: binding.cast(),
-                ops: ops.cast(),
+                binding.cast(),
+                ops.cast(),
                 spec,
-                previous: prev,
-                plan: plan.cast(),
-                lookup_view: if (*lp).ready {
+                prev,
+                plan.cast(),
+                if (*lp).ready {
                     (&raw mut (*lp).view)
                 } else {
                     ptr::null_mut()
                 },
-                verdict: if (*lp).ready {
+                if (*lp).ready {
                     (*lp).verdict
                 } else {
                     (*full).verdict
                 },
-                sources: ptr::null(),
-                nsources: 0,
-                allow_reuse: state == SIFT_DERIVED_READY,
-                for_health: true,
-                note_stats: false,
-                cursor: SiftDerivedResumeCursor::default(),
-                scan_cap: 0,
-                out: &raw mut dplan,
-            });
+                ptr::null(),
+                0,
+                state == SIFT_DERIVED_READY,
+                true,
+                false,
+                SiftDerivedResumeCursor::default(),
+                0,
+                &raw mut dplan,
+            );
             (*dirty).dirty_parts = dplan.dirty_parts as i64;
             (*dirty).dirty_granules = dplan.candidate_granules as i64;
             (*dirty).dirty_rows = dplan.dirty_rows as i64;

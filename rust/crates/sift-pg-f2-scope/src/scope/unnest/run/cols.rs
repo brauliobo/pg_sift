@@ -111,11 +111,13 @@ pub(crate) fn presence_column(u: &mut CUnRun, i: usize, b: &CSiftF2ExtBatch) {
 pub(crate) use super::member::{
     grow_pg_array, json_column, json_raise_col, member_col, member_column, member_heap_col,
 };
-pub(crate) unsafe fn grow_cols(u: &mut CUnRun, err: *mut SiftErrBuf) -> SiftStatus {
-    if u.ncols < u.cols_cap {
-        return SiftStatus::Ok;
-    }
-    unsafe { grow_pg_array(&mut u.cols, &mut u.cols_cap, 16, err) }
+pub(crate) unsafe fn grow_cols(u: &mut CUnRun) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| {
+        if u.ncols < u.cols_cap {
+            return SiftStatus::Ok;
+        }
+        unsafe { grow_pg_array(&mut u.cols, &mut u.cols_cap, 16, err) }
+    })
 }
 fn leaf_of(r: &CUnLeaves, c: &CSiftAggCol) -> c_int {
     unsafe {
@@ -169,7 +171,7 @@ pub(crate) unsafe fn col_index(
                     return SiftStatus::Ok;
                 }
             }
-            crate::try_status!(grow_cols(u, err));
+            crate::try_status!(crate::status_of(err, grow_cols(u)));
             let idx = u.ncols;
             u.ncols += 1;
             u.nmasks += 1;
@@ -205,7 +207,7 @@ pub(crate) unsafe fn col_index(
                 return SiftStatus::Ok;
             }
         }
-        crate::try_status!(grow_cols(u, err));
+        crate::try_status!(crate::status_of(err, grow_cols(u)));
         let idx = u.ncols;
         u.ncols += 1;
         let d = &*sch.cols.add(leaf as usize);
@@ -286,8 +288,8 @@ unsafe fn add_col(
         SiftStatus::Ok
     }
 }
-pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErrBuf) -> SiftStatus {
-    unsafe {
+pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (spec, x) = (&*u.spec, &*u.x);
         for (i, k) in opt_slice(spec.key, spec.nkeys.max(0) as usize)
             .iter()
@@ -355,20 +357,17 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErr
         }
         if u.ntests > 0 {
             let mut cb_arg = ColsCbArg {
-                u: u as *mut CUnRun,
+                u,
                 r,
                 err,
                 st: SiftStatus::Ok,
             };
-            crate::try_status!(u_pg_row_tests_open(
-                u,
-                test_col_cb,
-                (&raw mut cb_arg).cast(),
-                err
-            ));
-            if cb_arg.st != SiftStatus::Ok {
-                return cb_arg.st;
-            }
+            let st = crate::status_of(
+                err,
+                u_pg_row_tests_open(u, test_col_cb, (&raw mut cb_arg).cast()),
+            );
+            crate::try_status!(st);
+            crate::try_status!(cb_arg.st);
         }
         if !spec.scope_weights.is_null() {
             let sw_col = &*spec.scope_weights.cast::<CSiftAggCol>();
@@ -405,7 +404,7 @@ pub(crate) unsafe fn setup_cols(u: &mut CUnRun, r: &CUnLeaves, err: *mut SiftErr
             }
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) fn count_grans(u: &CUnRun, since: &CUnPullStats) {
     let (now, st) = unsafe {

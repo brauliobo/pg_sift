@@ -6,9 +6,8 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     ok_out: *mut bool,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         sift_f2a_phase_visit_mpost_read(6);
         ptr::write_bytes(out_sec, 0, 1);
         *ok_out = true;
@@ -17,19 +16,19 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
         let mut metas: *const *const SiftScopeMetaC = ptr::null();
         let (mut part_source, mut has_part_source) = (ptr::null(), false);
         let (mut parts, mut part_ids, mut nparts) = (ptr::null(), ptr::null(), 0u32);
-        crate::try_status!(sift_f2a_merge_job_mpost_info(
-            SiftF2aMergeJobMpostInfoArgs {
-                job_v: job.cast(),
-                nsrc: &mut nsrc,
-                srcs_out: &mut srcs,
-                metas_out: &mut metas,
-                part_source: &mut part_source,
-                has_part_source: &mut has_part_source,
-                parts: &mut parts,
-                part_ids: &mut part_ids,
-                nparts: &mut nparts,
-                err
-            }
+        crate::try_status!(crate::status_of(
+            err,
+            sift_f2a_merge_job_mpost_info(
+                job.cast(),
+                &mut nsrc,
+                &mut srcs,
+                &mut metas,
+                &mut part_source,
+                &mut has_part_source,
+                &mut parts,
+                &mut part_ids,
+                &mut nparts
+            )
         ));
         let free_job_tmp = |srcs: *const *const c_void, metas: *const *const SiftScopeMetaC| {
             pfree(srcs.cast_mut());
@@ -58,7 +57,7 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
             live_cx: ptr::null_mut(),
         };
         let mcxt = sift_host_current_mcxt();
-        let st = sift_rs_f2a_mpost_init(&raw mut acc, mcxt, &mut budget, err);
+        let st = crate::status_of(err, sift_rs_f2a_mpost_init(&raw mut acc, mcxt, &mut budget));
         if !st.is_ok() {
             free_job_tmp(srcs, metas);
             return st;
@@ -77,7 +76,10 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                 continue;
             }
             let mut chk_ok = false;
-            status = sift_rs_f2a_mpost_check(&mr.member_postings, &mut chk_ok, err);
+            status = crate::status_of(
+                err,
+                sift_rs_f2a_mpost_check(&mr.member_postings, &mut chk_ok),
+            );
             if !status.is_ok() {
                 break;
             }
@@ -99,12 +101,9 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
             }
             let mut mp = vec![SiftScopePartMapEntryC::default(); mr.hdr.nparts as usize];
             let mut src_pids = vec![0u64; mr.hdr.nparts as usize];
-            status = sift_f2a_v3_copy_parts(
-                m,
-                mp.as_mut_ptr(),
-                src_pids.as_mut_ptr(),
-                ptr::null_mut(),
+            status = crate::status_of(
                 err,
+                sift_f2a_v3_copy_parts(m, mp.as_mut_ptr(), src_pids.as_mut_ptr(), ptr::null_mut()),
             );
             if !status.is_ok() {
                 break;
@@ -114,12 +113,14 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
                     break;
                 }
                 let mut sp = SiftMemberPostPartC::default();
-                status = sift_f2a_bytes_read(
-                    ptr::from_ref(&mr.member_postings),
-                    sh.parts_off + u64::from(pi) * psz,
-                    psz,
-                    (ptr::from_mut(&mut sp).cast::<c_void>()).cast(),
+                status = crate::status_of(
                     err,
+                    sift_f2a_bytes_read(
+                        ptr::from_ref(&mr.member_postings),
+                        sh.parts_off + u64::from(pi) * psz,
+                        psz,
+                        (ptr::from_mut(&mut sp).cast::<c_void>()).cast(),
+                    ),
                 );
                 if !status.is_ok() {
                     break;
@@ -148,24 +149,26 @@ pub unsafe fn sift_rs_f2a_mpost_merge_sources(
             }
         }
         if status.is_ok() && ok {
-            status = sift_rs_f2a_mpost_finish_source(SiftRsF2aMpostFinishSourceArgs {
-                a: acc,
-                src: part_source.cast(),
-                parts,
-                part_ids,
-                nparts,
-                out_pool,
-                out_sec,
+            status = crate::status_of(
                 err,
-            });
+                sift_rs_f2a_mpost_finish_source(
+                    acc,
+                    part_source.cast(),
+                    parts,
+                    part_ids,
+                    nparts,
+                    out_pool,
+                    out_sec,
+                ),
+            );
         }
         let mut eb_close = SiftErrBuf::default();
-        let _ = sift_rs_f2a_mpost_close(acc, &mut eb_close);
+        let _ = crate::status_of(&mut eb_close, sift_rs_f2a_mpost_close(acc));
         free_job_tmp(srcs, metas);
         crate::try_status!(status);
         *ok_out = ok;
         SiftStatus::Ok
-    }
+    })
 }
 unsafe fn decode_meta_part(
     m: *const SiftScopeMetaC,
@@ -182,12 +185,9 @@ unsafe fn decode_meta_part(
         };
         let mut parts = vec![SiftScopePartMapEntryC::default(); mr.hdr.nparts as usize];
         let mut pids = vec![0u64; mr.hdr.nparts as usize];
-        crate::check_status(sift_f2a_v3_copy_parts(
-            m,
-            parts.as_mut_ptr(),
-            pids.as_mut_ptr(),
-            ptr::null_mut(),
+        crate::check_status(crate::status_of(
             err,
+            sift_f2a_v3_copy_parts(m, parts.as_mut_ptr(), pids.as_mut_ptr(), ptr::null_mut()),
         ))?;
         let mut pl = SiftMpostLayoutC {
             part_id: 0,
@@ -211,9 +211,8 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
     out_pool: *mut crate::cube::abi::SiftScopePoolC,
     out_sec: *mut SiftScopeSectionC,
     ok_out: *mut bool,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (oldr, freshr) = {
             sift_f2a_phase_visit_mpost_read(8);
             ptr::write_bytes(out_sec, 0, 1);
@@ -226,7 +225,10 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
         let check_and_read_hdr =
             |sec: &SiftScopeSectionC, hdr: &mut SiftMemberPostHdrC| -> Result<bool, SiftStatus> {
                 let mut chk = false;
-                crate::check_status(sift_rs_f2a_mpost_check(sec, &mut chk, err))?;
+                crate::check_status(crate::status_of(
+                    err,
+                    sift_rs_f2a_mpost_check(sec, &mut chk),
+                ))?;
                 if !chk {
                     return Ok(false);
                 }
@@ -261,8 +263,9 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
         sift_f2a_scpool_meta(&*out_pool, &mut out_limit, &mut out_shared);
         let mut w: SiftMpostWriterC = FromZeros::new_zeroed();
         let mcxt = sift_host_current_mcxt();
-        crate::try_status!(sift_rs_f2a_mpost_mw_init(
-            &raw mut w, mcxt, out_limit, out_shared, err
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2a_mpost_mw_init(&raw mut w, mcxt, out_limit, out_shared)
         ));
         let w = &mut w;
         let psz = size_of::<SiftMemberPostPartC>() as u64;
@@ -358,7 +361,8 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                     limit: SIFT_SCOPE_POOL_INLINE,
                     live_cx: ptr::null_mut(),
                 };
-                status = sift_rs_f2a_mpost_init(&raw mut acc, mcxt, &mut budget, err);
+                status =
+                    crate::status_of(err, sift_rs_f2a_mpost_init(&raw mut acc, mcxt, &mut budget));
                 if status.is_ok() {
                     let acc = &mut acc;
                     if in_old {
@@ -375,22 +379,26 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                     }
                     if status.is_ok() && ok {
                         let mut tmp_pool = [0u64; 184];
-                        status = sift_f2a_scpool_init(
-                            tmp_pool.as_mut_ptr().cast::<c_void>(),
-                            mcxt,
-                            SIFT_SCOPE_POOL_INLINE,
+                        status = crate::status_of(
                             err,
+                            sift_f2a_scpool_init(
+                                tmp_pool.as_mut_ptr().cast::<c_void>(),
+                                mcxt,
+                                SIFT_SCOPE_POOL_INLINE,
+                            ),
                         );
                         if status.is_ok() {
                             let mut tmp_sec = crate::f2::cube::empty_section();
-                            status = sift_rs_f2a_mpost_finish(
-                                acc,
-                                parts,
-                                part_ids,
-                                nparts,
-                                tmp_pool.as_mut_ptr().cast(),
-                                &mut tmp_sec,
+                            status = crate::status_of(
                                 err,
+                                sift_rs_f2a_mpost_finish(
+                                    acc,
+                                    parts,
+                                    part_ids,
+                                    nparts,
+                                    tmp_pool.as_mut_ptr().cast(),
+                                    &mut tmp_sec,
+                                ),
                             );
                             if status.is_ok() && tmp_sec.len > 0 {
                                 let mut th = SiftMemberPostHdrC::default();
@@ -398,12 +406,15 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                                     Ok(true) => {
                                         for ti in 0..th.nparts {
                                             let mut tp = SiftMemberPostPartC::default();
-                                            status = sift_f2a_bytes_read(
-                                                ptr::from_ref(&tmp_sec),
-                                                th.parts_off + u64::from(ti) * psz,
-                                                psz,
-                                                (ptr::from_mut(&mut tp).cast::<c_void>()).cast(),
+                                            status = crate::status_of(
                                                 err,
+                                                sift_f2a_bytes_read(
+                                                    ptr::from_ref(&tmp_sec),
+                                                    th.parts_off + u64::from(ti) * psz,
+                                                    psz,
+                                                    (ptr::from_mut(&mut tp).cast::<c_void>())
+                                                        .cast(),
+                                                ),
                                             );
                                             if !status.is_ok() {
                                                 break;
@@ -427,26 +438,25 @@ pub unsafe fn sift_rs_f2a_mpost_refresh_merge(
                                 }
                             }
                             let mut eb_tp = SiftErrBuf::default();
-                            let _ = sift_f2a_scpool_close(
-                                tmp_pool.as_mut_ptr().cast(),
-                                false,
+                            let _ = crate::status_of(
                                 &mut eb_tp,
+                                sift_f2a_scpool_close(tmp_pool.as_mut_ptr().cast(), false),
                             );
                         }
                     }
                     let mut eb_ac = SiftErrBuf::default();
-                    let _ = sift_rs_f2a_mpost_close(acc, &mut eb_ac);
+                    let _ = crate::status_of(&mut eb_ac, sift_rs_f2a_mpost_close(acc));
                 }
             }
             pfree(new_pl.spans);
         }
         if status.is_ok() && ok && w.nparts > 0 {
-            status = sift_rs_f2a_mpost_mw_serialize(w, out_pool, out_sec, err);
+            status = crate::status_of(err, sift_rs_f2a_mpost_mw_serialize(w, out_pool, out_sec));
         }
         let mut eb_close = SiftErrBuf::default();
-        let _ = sift_rs_f2a_mpost_mw_close(w, &mut eb_close);
+        let _ = crate::status_of(&mut eb_close, sift_rs_f2a_mpost_mw_close(w));
         crate::try_status!(status);
         *ok_out = ok;
         SiftStatus::Ok
-    }
+    })
 }

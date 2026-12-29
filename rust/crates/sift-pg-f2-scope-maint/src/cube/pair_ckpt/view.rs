@@ -17,12 +17,14 @@ pub unsafe extern "C" fn sift_rs_f2a_route_iter_next(
                 return SiftStatus::Ok;
             }
             let idx = u64::from(it.m_idx);
-            crate::try_status!(sift_f2a_bytes_read(
-                it.v.s,
-                it.v.ids + idx * 8,
-                8,
-                (ptr::from_mut(&mut it.cur_mem).cast::<c_void>()).cast(),
+            crate::try_status!(crate::status_of(
                 err,
+                sift_f2a_bytes_read(
+                    it.v.s,
+                    it.v.ids + idx * 8,
+                    8,
+                    (ptr::from_mut(&mut it.cur_mem).cast::<c_void>()).cast()
+                )
             ));
             let r: u32 = match crate::f2::cube::read_pod(it.v.s, it.v.refs + idx * 4, err) {
                 Ok(v) => v,
@@ -75,9 +77,8 @@ pub unsafe fn sift_rs_f2a_route_iter_close(arg: *mut c_void) {
 pub unsafe fn sift_rs_f2a_ent_route_iter_open(
     s: &SiftScopeSectionC,
     out: *mut *mut SiftPairIterC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         sift_f2a_phase_visit_pck2(13);
         *out = ptr::null_mut();
         let mut v = SiftRouteViewC::default();
@@ -93,31 +94,30 @@ pub unsafe fn sift_rs_f2a_ent_route_iter_open(
             end: 0,
         });
         let raw = Box::into_raw(st_box).cast::<c_void>();
-        let st = sift_f2a_pck2_make_ent_route_iter(raw, out, err);
+        let st = crate::status_of(err, sift_f2a_pck2_make_ent_route_iter(raw, out));
         if !st.is_ok() {
             drop(Box::from_raw(raw.cast::<RouteIterState>()));
         }
         st
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_scope_member_iter_open(
     m: &SiftScopeMetaC,
     out: *mut *mut SiftPairIterC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let mr = {
             *out = ptr::null_mut();
             m
         };
         if mr.pair_ckpt_v2.len > 0 {
-            return sift_rs_f2a_pck2_iter_open(&mr.pair_ckpt_v2, out, err);
+            return crate::status_of(err, sift_rs_f2a_pck2_iter_open(&mr.pair_ckpt_v2, out));
         }
         if mr.member_keys.len > 0 {
-            return sift_rs_f2a_ent_route_iter_open(&mr.member_keys, out, err);
+            return crate::status_of(err, sift_rs_f2a_ent_route_iter_open(&mr.member_keys, out));
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_pair_iter_diff(
     old_it: *mut SiftPairIterC,
@@ -126,17 +126,16 @@ pub unsafe fn sift_rs_f2a_pair_iter_diff(
     cb_arg: *mut c_void,
     old_pairs: &mut u64,
     new_pairs: &mut u64,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         sift_f2a_phase_visit_pck2(14);
         let (mut a, mut b) = (SiftPairRunC::default(), SiftPairRunC::default());
         let (mut ha, mut hb) = (false, false);
         if !old_it.is_null() {
-            crate::try_status!(sift_f2a_pair_iter_next(old_it, &mut a, &mut ha, err));
+            sift_f2a_pair_iter_next(old_it, &mut a, &mut ha)?;
         }
         if !new_it.is_null() {
-            crate::try_status!(sift_f2a_pair_iter_next(new_it, &mut b, &mut hb, err));
+            sift_f2a_pair_iter_next(new_it, &mut b, &mut hb)?;
         }
         let (mut op, mut np) = (0u64, 0u64);
         while ha || hb {
@@ -150,34 +149,28 @@ pub unsafe fn sift_rs_f2a_pair_iter_diff(
             match cmp {
                 core::cmp::Ordering::Less => {
                     op += a.mult;
-                    crate::try_status!(sift_f2a_pair_diff_cb(
-                        cb, cb_arg, a.member, a.key, a.mult, 0, err
-                    ));
-                    crate::try_status!(sift_f2a_pair_iter_next(old_it, &mut a, &mut ha, err));
+                    sift_f2a_pair_diff_cb(cb, cb_arg, a.member, a.key, a.mult, 0)?;
+                    sift_f2a_pair_iter_next(old_it, &mut a, &mut ha)?;
                 }
                 core::cmp::Ordering::Greater => {
                     np += b.mult;
-                    crate::try_status!(sift_f2a_pair_diff_cb(
-                        cb, cb_arg, b.member, b.key, 0, b.mult, err
-                    ));
-                    crate::try_status!(sift_f2a_pair_iter_next(new_it, &mut b, &mut hb, err));
+                    sift_f2a_pair_diff_cb(cb, cb_arg, b.member, b.key, 0, b.mult)?;
+                    sift_f2a_pair_iter_next(new_it, &mut b, &mut hb)?;
                 }
                 core::cmp::Ordering::Equal => {
                     op += a.mult;
                     np += b.mult;
                     if a.mult != b.mult {
-                        crate::try_status!(sift_f2a_pair_diff_cb(
-                            cb, cb_arg, a.member, a.key, a.mult, b.mult, err
-                        ));
+                        sift_f2a_pair_diff_cb(cb, cb_arg, a.member, a.key, a.mult, b.mult)?;
                     }
-                    crate::try_status!(sift_f2a_pair_iter_next(old_it, &mut a, &mut ha, err));
-                    crate::try_status!(sift_f2a_pair_iter_next(new_it, &mut b, &mut hb, err));
+                    sift_f2a_pair_iter_next(old_it, &mut a, &mut ha)?;
+                    sift_f2a_pair_iter_next(new_it, &mut b, &mut hb)?;
                 }
             }
         }
         *old_pairs = op;
         *new_pairs = np;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 /* ---- Lazy 1-block-cached SiftScopePairMap view over PairCheckpointV2 ---- */
@@ -202,16 +195,21 @@ impl Pck2ProbeState {
             }
             sift_f2a_phase_visit_pck2(5);
             let mut blk = SiftPairBlockV2C::default();
-            crate::try_status!(pck2_read_block(self.s, &self.h, blk_idx, &mut blk, err));
+            crate::try_status!(crate::status_of(
+                err,
+                pck2_read_block(self.s, &self.h, blk_idx, &mut blk)
+            ));
             let dlen = blk.data_len as usize;
             self.raw_buf.resize(dlen, 0);
             if dlen > 0 {
-                crate::try_status!(sift_f2a_bytes_read(
-                    self.s,
-                    self.h.data_off + blk.data_off,
-                    dlen as u64,
-                    self.raw_buf.as_mut_ptr().cast::<c_void>().cast(),
+                crate::try_status!(crate::status_of(
                     err,
+                    sift_f2a_bytes_read(
+                        self.s,
+                        self.h.data_off + blk.data_off,
+                        dlen as u64,
+                        self.raw_buf.as_mut_ptr().cast::<c_void>().cast()
+                    )
                 ));
             }
             sift_f2a_phase_visit_pck2(15);
@@ -276,9 +274,8 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_lower_bound(
     arg: *mut Pck2ProbeState,
     member: i64,
     out: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let p = {
             sift_f2a_phase_visit_pck2(16);
             *out = 0;
@@ -294,14 +291,13 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_lower_bound(
         let mlo = p.cached_mem[..p.cached_nmem as usize].partition_point(|&m| m < member);
         *out = p.blk_mem_base[bidx as usize] + (mlo as u32);
         SiftStatus::Ok
-    }
+    })
 }
 pub(crate) unsafe fn sift_rs_f2a_pck2_probe_member_at(
     arg: *mut Pck2ProbeState,
     pos: u32,
     out: *mut SiftScopeMemberSpanC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = {
             sift_f2a_phase_visit_pck2(17);
@@ -317,22 +313,21 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_member_at(
             }
         }
         let bidx = lo as u64;
-        crate::try_status!(p.load_block(bidx, err));
+        sift_pg_base::guard::call_host(|err| p.load_block(bidx, err))?;
         let local = (pos - p.blk_mem_base[lo]) as usize;
         *out = SiftScopeMemberSpanC {
             id: p.cached_mem[local],
             first: (bidx << 32) | u64::from(p.cached_off[local]),
             end: (bidx << 32) | u64::from(p.cached_off[local + 1]),
         };
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_pck2_probe_ordinal_at(
     arg: *mut Pck2ProbeState,
     pos: u64,
     out: *mut u32,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let p = {
             sift_f2a_phase_visit_pck2(18);
@@ -340,9 +335,9 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_ordinal_at(
         };
         let bidx = pos >> 32;
         let off = (pos as u32) as usize;
-        crate::try_status!(p.load_block(bidx, err));
+        sift_pg_base::guard::call_host(|err| p.load_block(bidx, err))?;
         *out = p.cached_ords[off];
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(crate) unsafe fn sift_rs_f2a_pck2_probe_key_at(arg: *mut Pck2ProbeState, pos: u32) -> i64 {
@@ -361,9 +356,8 @@ pub(crate) unsafe fn sift_rs_f2a_pck2_probe_close(arg: *mut Pck2ProbeState) {
 pub unsafe fn sift_rs_f2a_pck2_pairmap(
     s: *const SiftScopeSectionC,
     out: *mut *mut SiftScopePairMapC,
-    err: &mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    sift_pg_base::guard::call_host(|err| unsafe {
         let Some(h) = (match pck2_begin_open(s, 21, out, err) {
             Ok(v) => v,
             Err(st) => return st,
@@ -374,13 +368,16 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
         let mut mem_base = 0u32;
         for i in 0..h.nblocks {
             let mut blk = SiftPairBlockV2C::default();
-            crate::try_status!(pck2_read_block(s, &h, i, &mut blk, err));
+            crate::try_status!(crate::status_of(err, pck2_read_block(s, &h, i, &mut blk)));
             blk_mem_base.push(mem_base);
             mem_base += u32::from(blk.nmembers);
         }
         blk_mem_base.push(mem_base);
         let mut it = ptr::null_mut();
-        crate::try_status!(sift_rs_f2a_pck2_iter_open(s, &mut it, err));
+        crate::try_status!(crate::status_of(
+            err,
+            sift_rs_f2a_pck2_iter_open(s, &mut it)
+        ));
         let mut seen: HashSet<i64> = HashSet::with_capacity(64);
         let (mut nsingle, mut has_multi, mut first_multi) = (0u32, false, 0i64);
         let (mut has_cur, mut cur_mem, mut cur_cnt) = (false, 0i64, 0u64);
@@ -417,7 +414,7 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
             }
         }
         let mut eb_c = SiftErrBuf::default();
-        let _ = sift_f2a_pair_iter_close(it, &mut eb_c);
+        let _ = crate::status_of(&mut eb_c, sift_f2a_pair_iter_close(it));
         crate::try_status!(status);
         let mut keys: Vec<i64> = seen.into_iter().collect();
         keys.sort_unstable();
@@ -437,23 +434,25 @@ pub unsafe fn sift_rs_f2a_pck2_pairmap(
             raw_buf: Vec::new(),
         });
         let raw = Box::into_raw(state).cast::<c_void>();
-        let st = sift_f2a_pck2_init_probe(SiftF2aPck2InitProbeArgs {
-            state: raw,
-            nmembers: h.nmembers as u32,
-            nkeys: nk,
-            npairs: h.npairs,
-            nsingle,
-            repeat: (h.flags & SIFT_PCK2_MULT) != 0,
-            has_multi,
-            first_multi,
-            out,
+        let st = crate::status_of(
             err,
-        });
+            sift_f2a_pck2_init_probe(
+                raw,
+                h.nmembers as u32,
+                nk,
+                h.npairs,
+                nsingle,
+                (h.flags & SIFT_PCK2_MULT) != 0,
+                has_multi,
+                first_multi,
+                out,
+            ),
+        );
         if !st.is_ok() {
             drop(Box::from_raw(raw.cast::<Pck2ProbeState>()));
         }
         let _ = sift_f2a_mcxt_switch;
         let _ = palloc;
         st
-    }
+    })
 }

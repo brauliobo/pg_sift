@@ -28,27 +28,15 @@ pub unsafe fn sift_rs_unnest_dict_scatter_keep(
         dict_scatter_keep(cs, v0, dict_n, dk, elem_lo as usize, hi, bk);
     }
 }
-pub(crate) struct ResolveCodesArgs<'a0, 'a1> {
-    pub(crate) eidx: *const u32,
-    pub(crate) codes: *const u32,
-    pub(crate) valid0: *const u64,
-    pub(crate) codes_out: &'a0 mut [u32],
-    pub(crate) e0_valid: *mut u64,
-    pub(crate) seen: *mut u8,
-    pub(crate) todo: &'a1 mut [u32],
-    pub(crate) dict_n: u32,
-}
 pub(crate) unsafe fn resolve_codes(
-    ResolveCodesArgs {
-        eidx,
-        codes,
-        valid0,
-        codes_out,
-        e0_valid,
-        seen,
-        todo,
-        dict_n,
-    }: ResolveCodesArgs<'_, '_>,
+    eidx: *const u32,
+    codes: *const u32,
+    valid0: *const u64,
+    codes_out: &mut [u32],
+    e0_valid: *mut u64,
+    seen: *mut u8,
+    todo: &mut [u32],
+    dict_n: u32,
 ) -> (u32, bool) {
     unsafe {
         if eidx.is_null() || codes.is_null() || seen.is_null() {

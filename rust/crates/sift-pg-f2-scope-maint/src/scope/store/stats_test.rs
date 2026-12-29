@@ -7,8 +7,8 @@ sift_pg_base::pg_backend_local! {
     static TELEMETRY: RefCell<ScopeTestTelemetry> = RefCell::new(ScopeTestTelemetry::default());
 }
 use sift_pg_base::guard::opt_cstr;
-#[repr(C)]
 #[derive(Debug)]
+#[repr(C)]
 pub struct CScopeBuildStatsIn {
     pub granules: u64,
     pub skipped: u64,

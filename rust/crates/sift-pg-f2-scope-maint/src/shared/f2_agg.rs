@@ -624,8 +624,8 @@ pub struct CSiftPreaggVqual {
 }
 pub use sift_pg_f2_storage::host::{CSiftF2GranOffer, CSiftPartDescHead};
 /// C-ABI mirror of `SiftKeyDict` (`src/agg/gen/gen.h`).
-#[repr(C)]
 #[derive(Copy, Clone, Debug)]
+#[repr(C)]
 pub struct CPreaggKeyDict {
     pub d: sift_pg_base::abi::sift_types::SiftGranuleDict,
     pub gen_id: u64,

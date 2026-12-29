@@ -3,10 +3,10 @@ use crate::f2::cube::abi::{
     SIFT_ENT_ROUTE_MULT, SIFT_ENT_ROUTE_MULTI, SIFT_ENT_ROUTE_PARTS_MAGIC, SIFT_ENT_ROUTE_VER,
     SIFT_GRANULE_ROW_BITS, SIFT_HOMES_LACK, SIFT_HOMES_OTHER, SIFT_SMETA_MULTISET, SiftEntHomeC,
     SiftEntRouteHeaderC, SiftEntRoutePartRecC, SiftEntRoutePartTripleC, SiftEntRoutePartsHdrC,
-    SiftF2aRouteInitProbeArgs, SiftHomeSetC, SiftRouteViewC, SiftScopeGranHeadC,
-    SiftScopeMemberSpanC, SiftScopePairMapC, SiftScopeSectionC, sift_f2a_bytes_read,
-    sift_f2a_gran_source_runs, sift_f2a_meta_route_info, sift_f2a_route_init_probe,
-    sift_f2a_scsort_init_route, sift_f2a_scsort_put, sift_f2a_section_len,
+    SiftHomeSetC, SiftRouteViewC, SiftScopeGranHeadC, SiftScopeMemberSpanC, SiftScopePairMapC,
+    SiftScopeSectionC, sift_f2a_bytes_read, sift_f2a_gran_source_runs, sift_f2a_meta_route_info,
+    sift_f2a_route_init_probe, sift_f2a_scsort_init_route, sift_f2a_scsort_put,
+    sift_f2a_section_len,
 };
 use crate::f2::cube::pairmap::{spm_next_res, spm_owners_res};
 use crate::f2::cube::{align8_u64, palloc_in, set_err};
@@ -35,8 +35,7 @@ pub unsafe fn sift_rs_f2a_homes_init(
     s: *mut SiftHomeSetC,
     mcxt: *mut HostMemCtx,
     budget: *mut c_void,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let runs = palloc_in(
             mcxt,
@@ -46,7 +45,7 @@ pub unsafe fn sift_rs_f2a_homes_init(
         .cast::<SiftEntHomeC>();
         let sr = &mut *s;
         sr.runs = runs;
-        sift_f2a_scsort_init_route(sr.parts.as_mut_ptr().cast(), mcxt, budget, err)
+        sift_f2a_scsort_init_route(sr.parts.as_mut_ptr().cast(), mcxt, budget)
     }
 }
 pub unsafe fn sift_rs_f2a_homes_runs(
@@ -55,9 +54,8 @@ pub unsafe fn sift_rs_f2a_homes_runs(
     gidx: u32,
     h: &SiftScopeGranHeadC,
     caller: *mut HostMemCtx,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let (sr, hr) = (s, &*h);
         if hr.member.has_min_max
             && hr.member.nnull == 0
@@ -74,8 +72,9 @@ pub unsafe fn sift_rs_f2a_homes_runs(
             return SiftStatus::Ok;
         }
         let mut nruns = 0u32;
-        crate::try_status!(sift_f2a_gran_source_runs(
-            src, gidx, sr.runs, caller, &mut nruns, err
+        crate::try_status!(crate::status_of(
+            err,
+            sift_f2a_gran_source_runs(src, gidx, sr.runs, caller, &mut nruns)
         ));
         sr.nruns = nruns;
         if sr.nruns > hr.nrows {
@@ -86,14 +85,13 @@ pub unsafe fn sift_rs_f2a_homes_runs(
             );
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_homes_keep_part(
     s: &mut SiftHomeSetC,
     part_gen: u64,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let sr = {
             crate::f2::cube::abi::sift_f2a_bld_phase_visit(8);
             &mut *s
@@ -104,32 +102,30 @@ pub unsafe fn sift_rs_f2a_homes_keep_part(
                 home: r.home,
                 part_gen,
             };
-            crate::try_status!(sift_f2a_scsort_put(
-                sr.parts.as_mut_ptr().cast(),
-                ptr::from_ref(&rec).cast(),
+            crate::try_status!(crate::status_of(
                 err,
+                sift_f2a_scsort_put(sr.parts.as_mut_ptr().cast(), ptr::from_ref(&rec).cast())
             ));
         }
         SiftStatus::Ok
-    }
+    })
 }
 pub unsafe fn sift_rs_f2a_homes_fit(
     s: &SiftHomeSetC,
     pm: *mut SiftScopePairMapC,
     ord: u32,
     fit_out: &mut u32,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         let (sr, mut fit) = (s, 0u32);
         for i in 0..sr.nruns {
             let ent = (*sr.runs.add(i as usize)).entity_id;
             let mut it = crate::f2::cube::empty_owners();
-            crate::try_status!(spm_owners_res(pm, ent, &mut it, err));
+            spm_owners_res(pm, ent, &mut it)?;
             let mut has = false;
             loop {
                 let (mut key, mut more) = (0u32, false);
-                crate::try_status!(spm_next_res(&mut it, &mut key, &mut more, err));
+                spm_next_res(&mut it, &mut key, &mut more)?;
                 if !more {
                     break;
                 }
@@ -144,7 +140,7 @@ pub unsafe fn sift_rs_f2a_homes_fit(
             }
         }
         *fit_out = fit;
-        SiftStatus::Ok
+        Ok(())
     }
 }
 pub(crate) fn sift_ent_route_base_len(hr: &SiftEntRouteHeaderC) -> u64 {
@@ -167,7 +163,10 @@ pub(crate) unsafe fn ent_route_view_open_inner(
         return Ok(false);
     }
     crate::check_status(unsafe {
-        sift_f2a_bytes_read(s, 0, hsz, ptr::from_mut(&mut v.h).cast(), err)
+        crate::status_of(
+            err,
+            sift_f2a_bytes_read(s, 0, hsz, ptr::from_mut(&mut v.h).cast()),
+        )
     })?;
     let known = SIFT_ENT_ROUTE_HAS_PARTS | SIFT_ENT_ROUTE_MULT | SIFT_ENT_ROUTE_EXACT;
     let expect_fences = u64::from(v.h.nentities).div_ceil(u64::from(SIFT_ENT_ROUTE_FENCE));
@@ -240,9 +239,8 @@ pub(crate) unsafe fn route_member_inner(
     v: &SiftRouteViewC,
     at: u32,
     out: &mut SiftScopeMemberSpanC,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    unsafe {
+) -> Result<(), sift_host::SiftError> {
+    crate::call_host_ptr(|err| unsafe {
         let ref_w = sift_pg_base::try_status!(value, get_u32(v.s, v.refs, at, err));
         let (mut first, mut count) = (v.refs / 4 + u64::from(at), 1u32);
         if (ref_w & SIFT_ENT_ROUTE_MULTI) != 0 {
@@ -275,5 +273,5 @@ pub(crate) unsafe fn route_member_inner(
             end: first + u64::from(count),
         };
         SiftStatus::Ok
-    }
+    })
 }

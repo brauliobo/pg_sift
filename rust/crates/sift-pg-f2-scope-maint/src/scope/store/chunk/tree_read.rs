@@ -2,7 +2,7 @@ use crate::c::{sift_host_alloc, sift_host_lz4_decompress, sift_host_zstd_decompr
 use crate::scope::store::chunk::cow::CScopeHotSubKey;
 use crate::scope::store::chunk::em::sift_scope_em_decode;
 use crate::scope::store::chunk::pack::sift_scope_chunk_planes;
-use crate::scope::store::chunk::part_pack::{SiftScopeL1ExactDeltaArgs, sift_scope_l1_exact_delta};
+use crate::scope::store::chunk::part_pack::sift_scope_l1_exact_delta;
 use crate::scope::store::chunk::tree_types::{
     CScopeChunkReader, CScopeSubChunk, SIFT_SCOPE_IDX_WIN_LEN, SIFT_SCOPE_IDX_WIN_SLOTS,
     SIFT_SCOPE_STREAM_COMPACT, SIFT_SCOPE_STREAM_EM_RANGE, SIFT_SCOPE_STREAM_HOT_HDR,
@@ -25,19 +25,12 @@ use sift_f2_scope_store::chunk_wire::{
 use sift_f2_wire::page::crc32c;
 use sift_host::SiftError;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::host_result;
 #[inline]
 pub(crate) fn part_gen_of(r: &CScopeChunkReader) -> u64 {
     unsafe { sift_f2b_hook_part_gen(r.part.cast()) }
 }
 pub(crate) fn seg_corrupt(r: &CScopeChunkReader, msg: &CStr) -> Result<(), SiftError> {
-    unsafe {
-        sift_pg_base::host_result!(sift_f2b_hook_cow_seg_corrupt(
-            r.rel,
-            part_gen_of(r),
-            msg.as_ptr()
-        ))
-    }
+    unsafe { sift_f2b_hook_cow_seg_corrupt(r.rel, part_gen_of(r), msg.as_ptr()) }
 }
 pub(crate) fn packed_read(
     r: &mut CScopeChunkReader,
@@ -164,10 +157,7 @@ pub(crate) fn reader_hot_hdr_read(
             let mut packed = vec![0u8; r.hdr.hot_hdr_len as usize];
             packed_read(r, u64::from(r.hdr.hot_hdr_off), &mut packed)?;
             let mut eb = SiftErrBuf::default();
-            host_result!(sift_f2b_hook_colz_require(
-                i32::from(SIFT_CC_ALG_LZ4),
-                c"scope hot header".as_ptr()
-            ))?;
+            sift_f2b_hook_colz_require(i32::from(SIFT_CC_ALG_LZ4), c"scope hot header".as_ptr())?;
             crate::try_status!(
             sift_host_lz4_decompress(
                 packed.as_ptr(),
@@ -328,33 +318,18 @@ fn lru_try_read(
     }
     (false, victim)
 }
-struct DecodeSubRawArgs<'a0, 'a1, 'a2, 'a3, 'a4, 'a5> {
-    r: &'a0 mut CScopeChunkReader,
+fn decode_sub_raw(
+    r: &mut CScopeChunkReader,
     blob_off: u64,
     sub: CScopeSubChunk,
     raw_len: u32,
     plane_off: u64,
     reused: bool,
-    label: &'a1 core::ffi::CStr,
-    corrupt_comp: &'a2 core::ffi::CStr,
-    corrupt_plane: &'a3 core::ffi::CStr,
-    corrupt_l1: &'a4 core::ffi::CStr,
-    corrupt_crc: &'a5 core::ffi::CStr,
-}
-fn decode_sub_raw(
-    DecodeSubRawArgs {
-        r,
-        blob_off,
-        sub,
-        raw_len,
-        plane_off,
-        reused,
-        label,
-        corrupt_comp,
-        corrupt_plane,
-        corrupt_l1,
-        corrupt_crc,
-    }: DecodeSubRawArgs<'_, '_, '_, '_, '_, '_>,
+    label: &core::ffi::CStr,
+    corrupt_comp: &core::ffi::CStr,
+    corrupt_plane: &core::ffi::CStr,
+    corrupt_l1: &core::ffi::CStr,
+    corrupt_crc: &core::ffi::CStr,
 ) -> Result<Vec<u8>, SiftError> {
     unsafe {
         let packed_len = sub.len & !SIFT_SCOPE_SUB_FLAGS;
@@ -367,7 +342,10 @@ fn decode_sub_raw(
             let mut packed = vec![0u8; packed_len as usize];
             packed_read(r, blob_off + sub.off, &mut packed)?;
             crate::scope::store::call_eb(|eb| {
-                sift_f2b_hook_colz_require(i32::from(SIFT_CC_ALG_ZSTD), label.as_ptr(), eb)
+                crate::status_of(
+                    eb,
+                    sift_f2b_hook_colz_require(i32::from(SIFT_CC_ALG_ZSTD), label.as_ptr()),
+                )
             })?;
             let mut eb = SiftErrBuf::default();
             let dst_st = sift_host_zstd_decompress(
@@ -408,16 +386,16 @@ fn decode_sub_raw(
                 }
             }
             if l1_delta {
-                let ok = sift_scope_l1_exact_delta(SiftScopeL1ExactDeltaArgs {
-                    to: raw.as_mut_ptr(),
-                    from: raw.as_ptr(),
-                    off: plane_off,
-                    len: raw_len,
-                    cold_end: r.cold_end,
-                    spans_ptr: opt_slice(r.spans.as_ptr(), r.nspans as usize),
-                    nspans: r.nspans,
-                    put: false,
-                });
+                let ok = sift_scope_l1_exact_delta(
+                    raw.as_mut_ptr(),
+                    raw.as_ptr(),
+                    plane_off,
+                    raw_len,
+                    r.cold_end,
+                    opt_slice(r.spans.as_ptr(), r.nspans as usize),
+                    r.nspans,
+                    false,
+                );
                 if !ok {
                     seg_corrupt(r, corrupt_l1)?;
                     return Ok(Vec::new());
@@ -431,23 +409,6 @@ fn decode_sub_raw(
         Ok(raw)
     }
 }
-pub(crate) struct ReaderSubReadArgs {
-    pub(crate) use_planes: bool,
-    pub(crate) local: u64,
-    pub(crate) len: u64,
-    pub(crate) dst: *mut u8,
-}
-impl ReaderSubReadArgs {
-    #[inline(always)]
-    pub(crate) fn new(use_planes: bool, local: u64, len: u64, dst: *mut u8) -> Self {
-        Self {
-            use_planes,
-            local,
-            len,
-            dst,
-        }
-    }
-}
 
 pub(crate) fn reader_sub_read(
     r: &mut CScopeChunkReader,
@@ -456,12 +417,10 @@ pub(crate) fn reader_sub_read(
     blob_len: u64,
     stream_raw_len: u64,
     plane_base_off: u64,
-    ReaderSubReadArgs {
-        use_planes,
-        mut local,
-        mut len,
-        mut dst,
-    }: ReaderSubReadArgs,
+    use_planes: bool,
+    mut local: u64,
+    mut len: u64,
+    mut dst: *mut u8,
 ) -> Result<(), SiftError> {
     unsafe {
         if len == 0 || stream_raw_len == 0 {
@@ -498,19 +457,19 @@ pub(crate) fn reader_sub_read(
                     {
                         return seg_corrupt(r, c"Invalid scope sub-chunk entry.");
                     }
-                    let raw = decode_sub_raw(DecodeSubRawArgs {
+                    let raw = decode_sub_raw(
                         r,
                         blob_off,
                         sub,
-                        raw_len: sub_raw_len,
-                        plane_off: plane_base_off + u64::from(sub_idx) * chunk_b,
+                        sub_raw_len,
+                        plane_base_off + u64::from(sub_idx) * chunk_b,
                         reused,
-                        label: c"scope sub-chunk",
-                        corrupt_comp: c"Invalid compressed scope sub-chunk.",
-                        corrupt_plane: c"Invalid scope sub-chunk plane layout.",
-                        corrupt_l1: c"Invalid scope sub-chunk L1 delta layout.",
-                        corrupt_crc: c"Scope sub-chunk checksum mismatch.",
-                    })?;
+                        c"scope sub-chunk",
+                        c"Invalid compressed scope sub-chunk.",
+                        c"Invalid scope sub-chunk plane layout.",
+                        c"Invalid scope sub-chunk L1 delta layout.",
+                        c"Scope sub-chunk checksum mismatch.",
+                    )?;
                     ptr::copy_nonoverlapping(raw.as_ptr().add(in_sub as usize), dst, take as usize);
                     let stored = !r.verify && !r.no_put && hot_put(&key, r.relhash, &raw)?;
                     if !stored {
@@ -591,19 +550,19 @@ pub(crate) fn reader_compact_read(
                     {
                         return seg_corrupt(r, c"Invalid compact scope sub-chunk.");
                     }
-                    let raw = decode_sub_raw(DecodeSubRawArgs {
+                    let raw = decode_sub_raw(
                         r,
-                        blob_off: ch.hot_off,
+                        ch.hot_off,
                         sub,
-                        raw_len: total_raw as u32,
-                        plane_off: 0,
-                        reused: false,
-                        label: c"compact scope blob",
-                        corrupt_comp: c"Invalid compressed compact scope blob.",
-                        corrupt_plane: c"Invalid compact scope plane layout.",
-                        corrupt_l1: c"Invalid compact scope L1 delta layout.",
-                        corrupt_crc: c"Compact scope checksum mismatch.",
-                    })?;
+                        total_raw as u32,
+                        0,
+                        false,
+                        c"compact scope blob",
+                        c"Invalid compressed compact scope blob.",
+                        c"Invalid compact scope plane layout.",
+                        c"Invalid compact scope L1 delta layout.",
+                        c"Compact scope checksum mismatch.",
+                    )?;
                     ptr::copy_nonoverlapping(raw.as_ptr().add(local as usize), dst, len as usize);
                     let mut si = 0u32;
                     while u64::from(si) * chunk_b < total_raw {
@@ -678,12 +637,10 @@ pub(crate) fn read_em_ranges(
                         u64::from(s.blob_len),
                         u64::from(s.encoded_len),
                         0,
-                        ReaderSubReadArgs {
-                            use_planes: false,
-                            local: 0,
-                            len: u64::from(s.encoded_len),
-                            dst: encoded.as_mut_ptr(),
-                        },
+                        false,
+                        0,
+                        u64::from(s.encoded_len),
+                        encoded.as_mut_ptr(),
                     )?;
                     if r.em_entries.is_null() {
                         r.em_entries = cx_alloc(r.cx, SIFT_SCOPE_CHUNK_BYTES)?;
@@ -708,12 +665,10 @@ pub(crate) fn read_em_ranges(
                     u64::from(s.blob_len),
                     u64::from(s.raw_len),
                     0,
-                    ReaderSubReadArgs {
-                        use_planes: false,
-                        local: u64::from(local),
-                        len: take,
-                        dst,
-                    },
+                    false,
+                    u64::from(local),
+                    take,
+                    dst,
                 )?;
             }
             off += take;

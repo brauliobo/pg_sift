@@ -56,9 +56,7 @@ unsafe fn sift_corr_row_init(
     unsafe { crate::host::sift_corr_row_init(corr, rel.cast(), cx) }
 }
 use super::super::contrib_cd::SiftPreaggCdDigestC;
-use super::super::corr::{
-    SiftPreaggApplyCorrectionsArgs, SiftPreaggCorrFilterC, sift_preagg_apply_corrections,
-};
+use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
 use super::super::distinct::SiftDictEnc;
 #[cfg(feature = "testing")]
 use super::super::sift_preagg_refresh_stats;
@@ -316,7 +314,7 @@ pub(super) unsafe fn cd_granule_digest_exec(
         }
     }
 }
-struct RowbufWriteCellValArgs {
+unsafe fn rowbuf_write_cell_val(
     rb: *mut CRowBuf,
     leaf_idx: u16,
     idx: u32,
@@ -328,21 +326,6 @@ struct RowbufWriteCellValArgs {
     fv: f64,
     s: *const c_char,
     slen: u32,
-}
-unsafe fn rowbuf_write_cell_val(
-    RowbufWriteCellValArgs {
-        rb,
-        leaf_idx,
-        idx,
-        arr_len,
-        kind,
-        isnull,
-        tag,
-        iv,
-        fv,
-        s,
-        slen,
-    }: RowbufWriteCellValArgs,
 ) {
     unsafe {
         let (li, iu) = (leaf_idx as usize, idx as usize);
@@ -514,19 +497,19 @@ unsafe extern "C" fn rowbuf_group_cell_cb(
             }
             (u32::from(g.row), (*rb).max as u32)
         };
-        rowbuf_write_cell_val(RowbufWriteCellValArgs {
+        rowbuf_write_cell_val(
             rb,
             leaf_idx,
             idx,
             arr_len,
-            kind: kind as i32,
-            isnull: (*cell).isnull,
-            tag: (*cell).tag,
-            iv: (*cell).i,
-            fv: (*cell).f,
-            s: (*cell).s,
-            slen: (*cell).slen,
-        });
+            kind as i32,
+            (*cell).isnull,
+            (*cell).tag,
+            (*cell).i,
+            (*cell).f,
+            (*cell).s,
+            (*cell).slen,
+        );
         let iu = idx as usize;
         if !(*cell).xp.is_null() {
             if (*(*rb).xpay.add(li)).is_null() {
@@ -626,19 +609,19 @@ pub(super) unsafe fn cd_apply_rowbuf_exec(
                 {
                     return false;
                 }
-                rowbuf_write_cell_val(RowbufWriteCellValArgs {
+                rowbuf_write_cell_val(
                     rb,
-                    leaf_idx: leaf as u16,
-                    idx: u32::from((*p).row_ordinal),
-                    arr_len: (*rb).max as u32,
-                    kind: *(*rb).kinds.add(li),
+                    leaf as u16,
+                    u32::from((*p).row_ordinal),
+                    (*rb).max as u32,
+                    *(*rb).kinds.add(li),
                     isnull,
-                    tag: (*p).tag,
-                    iv: (*p).val_bits as i64,
-                    fv: f64::from_bits((*p).val_bits),
-                    s: (*p).val_bits as usize as *const c_char,
-                    slen: u32::from((*p).vlen),
-                });
+                    (*p).tag,
+                    (*p).val_bits as i64,
+                    f64::from_bits((*p).val_bits),
+                    (*p).val_bits as usize as *const c_char,
+                    u32::from((*p).vlen),
+                );
             }
         }
         true
@@ -740,29 +723,16 @@ unsafe fn try_passthrough_dcode(
         true
     }
 }
-pub(crate) struct EncodeDictionariesArgs<'a0> {
-    pub(crate) input: *const CPreaggPartInput,
-    pub(crate) spec: *const CPreaggIndexSpec,
-    pub(crate) view: &'a0 CGranuleView,
-    pub(crate) dicts: *const *const SiftDictEnc,
-    pub(crate) images: *mut c_void,
-    pub(crate) passthrough: *const bool,
-    pub(crate) cols: *mut CColIn,
-    pub(crate) nrows: c_int,
-    pub(crate) selected: *const bool,
-}
 unsafe fn encode_dictionaries(
-    EncodeDictionariesArgs {
-        input,
-        spec,
-        view,
-        dicts,
-        images,
-        passthrough,
-        cols,
-        nrows,
-        selected,
-    }: EncodeDictionariesArgs<'_>,
+    input: *const CPreaggPartInput,
+    spec: *const CPreaggIndexSpec,
+    view: &CGranuleView,
+    dicts: *const *const SiftDictEnc,
+    images: *mut c_void,
+    passthrough: *const bool,
+    cols: *mut CColIn,
+    nrows: c_int,
+    selected: *const bool,
 ) -> bool {
     unsafe {
         let store = (*(*input).base).store;
