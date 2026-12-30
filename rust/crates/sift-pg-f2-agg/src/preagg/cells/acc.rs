@@ -7,7 +7,7 @@ use crate::preagg::filter::{
 };
 use crate::preagg::scope::{CSiftKeyDict, CSiftPreaggGroupHdr};
 use crate::source::totals::CAggAcc;
-use core::ffi::{c_char, c_int};
+use core::ffi::c_int;
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_abi::handles::{SiftAggPreagg, SiftPreaggGran};
@@ -15,10 +15,12 @@ use sift_abi::HostPreaggBlock;
 use sift_host::SiftError;
 use sift_f2_agg::preagg::{
     FloatMeasInput, IntMeasInput, MeasAccResult, dim_key_meas_acc, float_sum_overflowed,
-    strview_pack_inline, try_float_meas_acc, try_int_meas_acc, uuid_be_words,
+    try_float_meas_acc, try_int_meas_acc, uuid_be_words,
 };
+use sift_pg_agg_abi::svec_typed::SvecMut;
+use sift_pg_agg_exec::abi::vec::make_strview;
 use sift_pg_agg_exec::{
-    CSiftStrView, CSiftStrViewTail, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID,
+    CSiftGranuleDict, CSiftVec, SVEC_DICT32, SVEC_I64, SVEC_STRVIEW, SVEC_UUID,
 };
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_vec::VEC_LEN;
@@ -185,35 +187,36 @@ pub(super) unsafe fn cell_acc(
     }
 }
 #[inline]
-unsafe fn put_image(v: &mut CSiftVec, dict: *const CSiftKeyDict, key: i64, row: usize) {
+pub(crate) unsafe fn put_image(
+    v: &mut CSiftVec,
+    dict: &CSiftGranuleDict,
+    code: u32,
+    row: usize,
+) -> Result<(), SiftError> {
+    if code >= dict.n || dict.off.is_null() || dict.bytes.is_null() {
+        return Err(SiftError::invariant(
+            "invalid preaggregate dictionary entry",
+        ));
+    }
     unsafe {
-        let kd = &*dict;
-        let gd = &kd.d;
-        let code = dict_code(key, gd) as usize;
-        let off_sl = opt_slice(gd.off, code + 2);
-        let off = off_sl[code] as usize;
-        let len = (off_sl[code + 1] as usize) - off;
-        let image = gd.bytes.add(off).cast::<u8>();
-        let bytes = opt_slice(image, len);
-        if v.r#type == SVEC_UUID {
-            let dst_ptr: *mut MaybeUninit<[u64; 2]> = v.data.cast();
-            opt_slice_mut(dst_ptr, row + 1)[row].write(uuid_be_words(bytes));
-        } else {
-            let (prefix, tail, is_inline) = strview_pack_inline(bytes);
-            let sv = CSiftStrView {
-                len: len as u32,
-                prefix,
-                u: if is_inline {
-                    CSiftStrViewTail { tail }
-                } else {
-                    CSiftStrViewTail {
-                        ptr: image.cast::<c_char>(),
-                    }
-                },
-            };
-            let dst_ptr: *mut MaybeUninit<CSiftStrView> = v.data.cast();
-            opt_slice_mut(dst_ptr, row + 1)[row].write(sv);
+        let mut dst = SvecMut::from_raw(v.r#type, v.data, row + 1)?;
+        let i = code as usize;
+        let offsets = opt_slice(dict.off, i + 2);
+        let (start, end) = (offsets[i], offsets[i + 1]);
+        let bytes = opt_slice(
+            dict.bytes.add(start as usize).cast::<u8>(),
+            (end - start) as usize,
+        );
+        match dst {
+            SvecMut::Uuid(_) => {
+                dst.write_key(row, uuid_be_words(bytes))?;
+            }
+            SvecMut::StrView(xs) => {
+                xs[row].write(make_strview(bytes));
+            }
+            _ => return Err(SiftError::invariant("invalid dictionary image vector")),
         }
+        Ok(())
     }
 }
 pub(super) unsafe fn kb_reset(v: &CPreaggCellsView, pb: *const HostPreaggBlock) {
@@ -280,7 +283,8 @@ pub(super) unsafe fn kb_put(
                     opt_slice_mut(dp, r + 1)[r]
                         .write(dict_code(gr.keys[du], &opt_slice(v.dict, du + 1)[du].d));
                 } else if kt == SVEC_UUID || kt == SVEC_STRVIEW {
-                    put_image(&mut kb_vecs[i], v.dict.add(du), gr.keys[du], r);
+                    let dict = &opt_slice(v.dict, du + 1)[du].d;
+                    put_image(&mut kb_vecs[i], dict, dict_code(gr.keys[du], dict), r)?;
                 } else {
                     let val = if sift_f2e_pg_cells_has_bin_out(pa.cast(), i as i32)
                         && cd.dim_kind[du] == SIFT_PDIM_MONTH
@@ -482,7 +486,8 @@ pub(super) unsafe fn dist_put_val(
     unsafe {
         let r = *v.kb_n as usize;
         if kind == SIFT_PDIM_IMAGE32 {
-            put_image(&mut *(v.dvec), kd, val, r);
+            let dict = &(*kd).d;
+            put_image(&mut *v.dvec, dict, dict_code(val, dict), r)?;
         } else {
             sift_agg_preagg_dict_str_vec(v.dvec, kd, val, r as u32)?;
         }
@@ -519,11 +524,7 @@ pub(super) unsafe fn merge_dist(
         );
         kb_reset(v, pb);
         for (i, &cell) in opt_slice(cells, ncells.max(0) as usize).iter().enumerate() {
-            if sift_pg_base::c::sift_host_interrupt_pending() {
-                let _ = sift_pg_base::c::sift_host_check_interrupts(
-                    sift_abi::SiftErrBuf::uninit_header().as_mut_ptr(),
-                );
-            }
+            sift_pg_base::pg::error::check_interrupts()?;
             let grp = pag_group(cd, v.gran_cells, cell as u32);
             for &val in &sets.vals[i] {
                 dist_put_val(pa.cast_const(), pb, v, cd, kd, ai.dist_kind, val, grp)?;

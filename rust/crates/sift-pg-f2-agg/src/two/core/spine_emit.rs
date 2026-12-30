@@ -479,7 +479,7 @@ pub(crate) unsafe fn two_preagg_put_ext_keys(
                 ctx.rvec.as_mut_ptr(),
                 ctx.rvalid.as_mut_ptr(),
                 n,
-            );
+            )?;
         }
         Ok(())
     }

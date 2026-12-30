@@ -104,7 +104,7 @@ pub(crate) unsafe fn map_cell_dims_rs(
         }
         if mr.has_period_row {
             let rdim = (*(*mr.u).pipe).dim[mr.range_dim as usize];
-            crate::preagg::elem_month::plan::sift_agg_preagg_range_set_period_row(
+            let put = crate::preagg::elem_month::plan::sift_agg_preagg_range_set_period_row(
                 rdim,
                 mr.period_row,
                 mr.rpay.as_ptr(),
@@ -113,6 +113,9 @@ pub(crate) unsafe fn map_cell_dims_rs(
                 mr.rvalid.as_mut_ptr(),
                 n,
             );
+            if crate::common::result_to_status(err, put) != sift_abi::SiftStatus::Ok {
+                return;
+            }
         }
         crate::source::qual_dim::sift_r3_rs_map_dim_cell(m.cast(), grp.cast(), n, err);
     }

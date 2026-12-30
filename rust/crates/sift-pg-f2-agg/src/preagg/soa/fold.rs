@@ -18,10 +18,7 @@ use sift_abi::agg::{
     SAGG_AVG, SAGG_BOOL_AND, SAGG_BOOL_OR, SAGG_C_F64, SAGG_MAX, SAGG_MIN, SAGG_SUM,
 };
 use sift_abi::pg::NUMERICOID;
-use sift_pg_agg_exec::{
-    CSiftGranuleDict, CSiftStrView, CSiftStrViewTail, CSiftVec, SVEC_DICT32, SVEC_STRVIEW,
-    SVEC_UUID,
-};
+use sift_pg_agg_exec::{CSiftVec, SVEC_DICT32, SVEC_STRVIEW, SVEC_UUID};
 use sift_pg_base::guard::{opt_slice, opt_slice_mut};
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, ZoneVerdict};
 use sift_vec::{VEC_LEN, VEC_WORDS};
@@ -437,63 +434,19 @@ fn soa_eval_chunk_mask(
         cnt as u16
     }
 }
-fn soa_put_image(v: &CSiftVec, dict: &CSiftGranuleDict, raw_code: u32, row: usize) {
-    unsafe {
-        if raw_code >= dict.n || dict.off.is_null() || dict.bytes.is_null() {
-            return;
-        }
-        let cu = raw_code as usize;
-        let dict_off = opt_slice(dict.off, cu + 2);
-        let (off, end) = (dict_off[cu], dict_off[cu + 1]);
-        let img = dict.bytes.add(off as usize);
-        if v.r#type == SVEC_UUID {
-            let bytes = opt_slice(img.cast::<u8>(), 16);
-            let hi = u64::from_be_bytes([
-                bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-            ]);
-            let lo = u64::from_be_bytes([
-                bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14],
-                bytes[15],
-            ]);
-            let dst_ptr: *mut MaybeUninit<[u64; 2]> = v.data.cast();
-            opt_slice_mut(dst_ptr, row + 1)[row].write([hi, lo]);
-        } else {
-            let len = end - off;
-            let mut sv = CSiftStrView {
-                len,
-                prefix: [0; 4],
-                u: CSiftStrViewTail { offset: 0 },
-            };
-            if len > 0 {
-                if (len as usize) <= 12 {
-                    sift_pg_base::guard::copy_opt(
-                        img.cast::<u8>(),
-                        ptr::addr_of_mut!(sv.prefix).cast::<u8>(),
-                        len as usize,
-                    );
-                } else {
-                    sift_pg_base::guard::copy_opt(img.cast::<u8>(), sv.prefix.as_mut_ptr(), 4);
-                    sv.u = CSiftStrViewTail { ptr: img };
-                }
-            }
-            let dst_ptr: *mut MaybeUninit<CSiftStrView> = v.data.cast();
-            opt_slice_mut(dst_ptr, row + 1)[row].write(sv);
-        }
-    }
-}
 pub unsafe fn sift_agg_preagg_fold_soa(
     pa: *mut c_void,
     pb: *const sift_abi::HostPreaggBlock,
     o: *const CSiftF2GranOffer,
     soa: *const CSiftPreaggSoaGran,
-) -> bool {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if pa.is_null() || pb.is_null() || o.is_null() || soa.is_null() {
-            return false;
+            return Ok(false);
         }
         let (soar, or) = (&*soa, &*o);
         if soar.ncells == 0 {
-            return true;
+            return Ok(true);
         }
         let mut fv = CSoaFoldView {
             cd: ptr::null(),
@@ -516,7 +469,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
             has_bin_out: ptr::null(),
         };
         if !sift_f2e_pg_soa_fold_prepare(pa, pb, &mut fv) {
-            return false;
+            return Ok(false);
         }
         let cdr = &*fv.cd;
         let naggs = fv.naggs.max(0) as usize;
@@ -540,10 +493,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
         let total = soar.ncells as usize;
         for base in (0..total).step_by(VEC_LEN) {
             let chunk = (total - base).min(VEC_LEN);
-            let mut eb = sift_abi::SiftErrBuf::default();
-            if !sift_host_check_interrupts(&mut eb).is_ok() {
-                return false;
-            }
+            sift_pg_base::pg::error::pg_try(|eb| sift_host_check_interrupts(eb))?;
             let mut mask = [0u64; VEC_WORDS];
             let nout_u16 =
                 soa_eval_chunk_mask(&fv, cdr, or, soar, base, chunk, has_preds, &mut mask);
@@ -567,7 +517,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                         r,
                         &mut acc[nout * naggs..][..naggs],
                     ) {
-                        return false;
+                        return Ok(false);
                     }
                     sel[nout] = r as u32;
                     nout += 1;
@@ -653,7 +603,7 @@ pub unsafe fn sift_agg_preagg_fold_soa(
                     let dim_u32 = opt_slice(soar.dim_u32[du], total);
                     for (m, row) in selected {
                         if let Some(r) = row {
-                            soa_put_image(vec_i, dict, dim_u32[r], m);
+                            crate::preagg::cells::put_image(vec_i, dict, dim_u32[r], m)?;
                         }
                     }
                 } else {
@@ -680,6 +630,6 @@ pub unsafe fn sift_agg_preagg_fold_soa(
             }
             sift_f2e_pg_soa_finish_batch(pa, pb, fv.cd, fv.fold_acc, nout as u16, used_dict32);
         }
-        true
+        Ok(true)
     }
 }

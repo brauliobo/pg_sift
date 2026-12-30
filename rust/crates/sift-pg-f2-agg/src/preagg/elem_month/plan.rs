@@ -2,9 +2,12 @@ use super::*;
 use crate::common::host_alloc_in;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
-use core::mem::size_of;
+use core::mem::{MaybeUninit, size_of};
+use core::ops::Range;
 use core::ptr;
 use sift_abi::HostMemCtx;
+use sift_host::SiftError;
+use sift_pg_agg_abi::svec_typed::SvecMut;
 use sift_pg_agg_exec::{CSiftStrView, CSiftVec, SVEC_F64, SVEC_I64, SVEC_STRVIEW};
 use sift_pg_base::guard::opt_slice;
 use sift_pg_f2_storage::storage::l0::zone_verdict::{SiftColPred, SiftZone, ZoneVerdict};
@@ -415,24 +418,27 @@ unsafe fn range_gather(
     pay: c_int,
     dr: u32,
     v: &mut CSiftVec,
-    pos: usize,
-) -> bool {
+    rows: Range<usize>,
+) -> Result<bool, SiftError> {
     unsafe {
-        if v.r#type == SVEC_STRVIEW {
-            if let Some(sv) = star_gather_str_one(dim.cast(), pay, dr) {
-                *v.data.cast::<CSiftStrView>().add(pos) = sv;
-                true
-            } else {
-                *v.data.cast::<CSiftStrView>().add(pos) = CSiftStrView::empty();
-                false
+        Ok(match SvecMut::from_raw(v.r#type, v.data, rows.end)? {
+            SvecMut::StrView(xs) => {
+                let value = star_gather_str_one(dim.cast(), pay, dr);
+                xs[rows].fill(MaybeUninit::new(value.unwrap_or_else(CSiftStrView::empty)));
+                value.is_some()
             }
-        } else if let Some(val) = star_gather_bits_one(dim.cast(), pay, dr) {
-            core::ptr::write_unaligned(v.data.cast::<u64>().add(pos), val);
-            true
-        } else {
-            core::ptr::write_unaligned(v.data.cast::<u64>().add(pos), 0);
-            false
-        }
+            SvecMut::I64(xs) => {
+                let value = star_gather_bits_one(dim.cast(), pay, dr);
+                xs[rows].fill(MaybeUninit::new(value.unwrap_or_default() as i64));
+                value.is_some()
+            }
+            SvecMut::F64(xs) => {
+                let value = star_gather_bits_one(dim.cast(), pay, dr);
+                xs[rows].fill(MaybeUninit::new(value.unwrap_or_default()));
+                value.is_some()
+            }
+            _ => return Err(SiftError::invariant("invalid period vector")),
+        })
     }
 }
 pub(crate) unsafe fn sift_agg_preagg_range_set_period(
@@ -442,29 +448,14 @@ pub(crate) unsafe fn sift_agg_preagg_range_set_period(
     nkeys: c_int,
     rvec: *mut CSiftVec,
     rvalid: *mut *mut u64,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         for (i, &pay) in opt_slice(rpay, nkeys.max(0) as usize).iter().enumerate() {
             if pay < 0 {
                 continue;
             }
             let v = &mut *rvec.add(i);
-            let valid = range_gather(dim, pay, row + 1, v, 0);
-            if v.r#type == SVEC_STRVIEW {
-                let dst = {
-                    let ptr: *mut CSiftStrView = v.data.cast();
-                    sift_pg_base::guard::opt_slice_mut(ptr, VEC_LEN)
-                };
-                let v0 = dst[0];
-                dst[1..].fill(v0);
-            } else {
-                let dst = {
-                    let ptr: *mut u64 = v.data.cast();
-                    sift_pg_base::guard::opt_slice_mut(ptr, VEC_LEN)
-                };
-                let v0 = dst[0];
-                dst[1..].fill(v0);
-            }
+            let valid = range_gather(dim, pay, row + 1, v, 0..VEC_LEN)?;
             v.all_valid = valid;
             let rv = *rvalid.add(i);
             sift_pg_base::guard::opt_slice_mut(rv, VEC_WORDS).fill(if valid {
@@ -473,6 +464,7 @@ pub(crate) unsafe fn sift_agg_preagg_range_set_period(
                 0
             });
         }
+        Ok(())
     }
 }
 pub unsafe fn sift_agg_preagg_range_set_period_row(
@@ -483,7 +475,7 @@ pub unsafe fn sift_agg_preagg_range_set_period_row(
     rvec: *mut CSiftVec,
     rvalid: *mut *mut u64,
     pos: u32,
-) {
+) -> Result<(), SiftError> {
     unsafe {
         let p = pos as usize;
         for (i, &pay) in opt_slice(rpay, nkeys.max(0) as usize).iter().enumerate() {
@@ -491,9 +483,10 @@ pub unsafe fn sift_agg_preagg_range_set_period_row(
                 continue;
             }
             let v = &mut *rvec.add(i);
-            if range_gather(dim, pay, row + 1, v, p) {
+            if range_gather(dim, pay, row + 1, v, p..p + 1)? {
                 *(*rvalid.add(i)).add(p >> 6) |= 1u64 << (p & 63);
             }
         }
+        Ok(())
     }
 }

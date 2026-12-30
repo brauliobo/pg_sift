@@ -135,11 +135,7 @@ fn merge_dist_star(
         kb_reset(ctx.v, ctx.pb);
         for (m, &cell_val) in cell_idx.iter().enumerate().take(n as usize) {
             let ci = cell_val as usize;
-            if sift_pg_base::c::sift_host_interrupt_pending() {
-                let _ = sift_pg_base::c::sift_host_check_interrupts(
-                    sift_abi::SiftErrBuf::uninit_header().as_mut_ptr(),
-                );
-            }
+            sift_pg_base::pg::error::check_interrupts()?;
             let gcell = opt_slice(ctx.cells, ci + 1)[ci] as u32;
             let grp = pag_group(ctx.cd, ctx.v.gran_cells, gcell);
             for &val in &sets.vals[ci] {
@@ -404,7 +400,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
             return Ok(true);
         }
         if !v.gran_soa.is_null() {
-            return Ok(sift_agg_preagg_fold_soa(pa, pb, o, v.gran_soa.cast()));
+            return sift_agg_preagg_fold_soa(pa, pb, o, v.gran_soa.cast());
         }
         let cd = &*v.cd;
         let naggs = v.naggs;
@@ -420,11 +416,7 @@ pub(crate) unsafe fn sift_agg_preagg_fold_cells(
         let cells_sl = opt_slice_mut(cells_mu, need as usize);
         let mut ncells: c_int = 0;
         for c in 0..v.gran_ncells {
-            if sift_pg_base::c::sift_host_interrupt_pending() {
-                let _ = sift_pg_base::c::sift_host_check_interrupts(
-                    sift_abi::SiftErrBuf::uninit_header().as_mut_ptr(),
-                );
-            }
+            sift_pg_base::pg::error::check_interrupts()?;
             let grp = pag_group(cd, v.gran_cells, c);
             let gr = &*grp;
             if gr.row_count == 0 || !sift_agg_preagg_cell_passes(pb, v.cd, &*o, grp) {

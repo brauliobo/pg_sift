@@ -286,7 +286,7 @@ impl RsTwoFoldHost<'_> {
                         self.ctx.rvec.as_mut_ptr(),
                         self.ctx.rvalid.as_mut_ptr(),
                         n,
-                    );
+                    )?;
                 }
             }
             Ok(())

@@ -417,7 +417,7 @@ unsafe fn fold_with_ctx_rs(
             for p in 0..nmatch {
                 let pr = *match_rows.add(p as usize);
                 mr.period_row = pr;
-                crate::preagg::elem_month::plan::sift_agg_preagg_range_set_period(
+                let put = crate::preagg::elem_month::plan::sift_agg_preagg_range_set_period(
                     rdim,
                     pr,
                     mr.rpay.as_ptr(),
@@ -425,6 +425,9 @@ unsafe fn fold_with_ctx_rs(
                     mr.rvec.as_mut_ptr(),
                     mr.rvalid.as_mut_ptr(),
                 );
+                if crate::common::result_to_status(err, put) != sift_abi::SiftStatus::Ok {
+                    return;
+                }
                 crate::map::fold::map_fold_cells_rs(m, cd, gran, plan, err);
                 if err_failed(err) {
                     break;
