@@ -280,6 +280,7 @@ dependencies = [
  "sift-pg-base",
  "sift-pg-bm25",
  "sift-pg-col",
+ "sift-pg-core",
  "sift-pg-f1",
  "sift-pg-f2-agg",
  "sift-pg-f2-scope",

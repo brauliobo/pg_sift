@@ -1,3 +1,9 @@
+#![cfg(feature = "host-pg")]
+
+mod common;
+#[path = "common/try_call.rs"]
+mod try_call;
+
 use core::ffi::{c_char, c_void};
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -195,8 +201,8 @@ fn arena_compact_and_keytab() {
 
     // Test `SiftKeyTab` in arena mode.
     let sh = CSiftKeyShape { kw: 1, str_col: true, npay: 2 };
-    // SAFETY: zeroed `CSiftKeyTab`.
-    let mut kt: CSiftKeyTab = FromZeros::new_zeroed();
+    // SAFETY: integers, booleans and nullable pointers only.
+    let mut kt: CSiftKeyTab = unsafe { common::zeroed() };
     // SAFETY: initializes `kt` in `arena`.
     assert!(unsafe { sift_keytab_init(&mut kt, &mut arena, sh, false) });
     let w = [42u64];

@@ -1,4 +1,5 @@
 //! Live FFI integration tests (`col-api`, `table-*`, `f1-*`).
+#![cfg(feature = "host-pg")]
 
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;

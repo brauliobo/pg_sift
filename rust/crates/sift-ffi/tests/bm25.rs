@@ -5,6 +5,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use core::slice;
+use sift_pg_base::abi::consts_shared::SIFT_BLKS_PER_SB;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
@@ -147,7 +148,7 @@ unsafe extern "C" fn sift_bm25_pg_float(value: f64, output: *mut c_void, _err: *
 #[test]
 fn bm25_analyze_config_tokenize_doc_and_prefixes() {
     let mut cfg: SiftAnalyzerConfig = FromZeros::new_zeroed();
-    // SAFETY: valid uninit pointer passed to `sift_analyzer_config_default`.
+    // SAFETY: `cfg` is a valid record.
     unsafe { sift_analyzer_config_default(&raw mut cfg) };
     assert!(cfg.case_fold && cfg.accent_fold && cfg.stemmer == 0);
 
@@ -497,15 +498,15 @@ fn bm25_bmw128_live2_and_posblk_roundtrip() {
     }
 
     // Live2 BND2 checksum + apply_bounds
-    let entry = SiftLive2BoundEntryC { post_off: 4096, sb: 7, pad: 0, blk: [100; 16] };
-    let disk = [120u8; 16];
-    let mut out_blk = [0u8; 16];
+    let entry = SiftLive2BoundEntryC { post_off: 4096, sb: 7, pad: 0, blk: [100; SIFT_BLKS_PER_SB] };
+    let disk = [120u8; SIFT_BLKS_PER_SB];
+    let mut out_blk = [0u8; SIFT_BLKS_PER_SB];
     // SAFETY: valid stack structs.
     unsafe {
         let cksum = sift_live2_bounds_checksum(&entry, 1);
         assert_ne!(cksum, 0);
         assert!(sift_rs_live2_apply_bounds(&entry, 1, 4096, 7, disk.as_ptr(), out_blk.as_mut_ptr()));
-        assert_eq!(out_blk, [100u8; 16]);
+        assert_eq!(out_blk, [100u8; SIFT_BLKS_PER_SB]);
         assert!(!sift_rs_live2_apply_bounds(&entry, 1, 4096, 8, disk.as_ptr(), out_blk.as_mut_ptr()));
     }
 

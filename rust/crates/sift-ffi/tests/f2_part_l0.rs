@@ -1,3 +1,5 @@
+#![cfg(feature = "host-pg")]
+
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};

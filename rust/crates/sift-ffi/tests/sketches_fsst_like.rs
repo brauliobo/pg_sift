@@ -1,8 +1,9 @@
+mod common;
+
 use core::ffi::{c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{
@@ -213,7 +214,7 @@ fn kll_ffi_roundtrip_merge_section_and_spec() {
         assert_eq!(sift_kll_weight(a_ptr), 1000);
 
         let ps = [0.0, 0.5, 1.0];
-        let mut q = [0.0; 3];
+        let mut q = [0.0f64; 3];
         assert!(sift_kll_quantiles(a_ptr, ps.as_ptr(), 3, q.as_mut_ptr()));
         assert_eq!(q[0], 1.0);
         assert!((q[1] - 500.0).abs() <= 25.0);
@@ -293,12 +294,12 @@ fn kll_spec_parse_enforce_cap_parity() {
 #[test]
 fn fsst_ffi_train_encode_table_and_decode_roundtrip() {
     let raw: Vec<String> =
-        (0..128).map(|i| format!("https://hotel.example.com/reviews/property-{:03}/room-{}", i % 17, i)).collect();
+        (0..128).map(|i| format!("https://www.example.com/items/section-{:03}/entry-{}", i % 17, i)).collect();
     let ptrs: Vec<*const c_char> = raw.iter().map(|s| s.as_ptr().cast()).collect();
     let lens: Vec<u32> = raw.iter().map(|s| s.len() as u32).collect();
 
-    let mut tbl: SiftFsst = FromZeros::new_zeroed();
-    let mut tbl2: SiftFsst = FromZeros::new_zeroed();
+    // SAFETY: integers and nullable pointers only.
+    let [mut tbl, mut tbl2]: [SiftFsst; 2] = unsafe { common::zeroed() };
     let mut permille = 0u32;
     // SAFETY: valid pointers and sizes for FSST train/encode/table/decode.
     unsafe {
@@ -343,7 +344,7 @@ fn fsst_ffi_train_encode_table_and_decode_roundtrip() {
             assert_eq!(&out[outoff[i] as usize..outoff[i + 1] as usize], s.as_bytes());
         }
 
-        let pref = b"https://hotel.example.com/reviews/";
+        let pref = b"https://www.example.com/items/";
         let mut pbuf = vec![0u8; pref.len() * 2];
         let mut raw_len = 0u32;
         let plen =
@@ -413,9 +414,8 @@ fn check_bm25_kernel_table(k: &SiftKernels) {
         assert_eq!((k.and_count)(&ga, &gb), 8);
 
         let mut out_buf = [0u8; 256 * 64];
-        let mut go: SiftGrp = FromZeros::new_zeroed();
+        let mut go: SiftGrp = common::zeroed();
         (k.and2)(&ga, &gb, ptr::null(), &raw mut go, out_buf.as_mut_ptr());
-        let go = go.assume_init();
         assert_eq!(go.pages[0], 0b10101);
         assert_eq!((k.count_mask)(&go, ptr::null()), 8);
 

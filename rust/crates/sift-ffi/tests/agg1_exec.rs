@@ -1,4 +1,5 @@
 //! Unit tests for AGG1 live C-ABI cutover modules (`agg1_exec_ffi`).
+#![cfg(feature = "host-pg")]
 
 use core::ffi::CStr;
 use core::ptr;
@@ -136,7 +137,7 @@ fn win_carry_and_par_distinct_bits_or() {
     let mut vals = [0usize];
     let mut nulls = [false];
     // SAFETY: valid pointers.
-    assert!(!unsafe { sift_rs_win_carry_take(c, 42, vals.as_mut_ptr(), nulls.as_mut_ptr()) });
+    assert!(!unsafe { sift_rs_win_carry_take(c.cast(), 42, vals.as_mut_ptr(), nulls.as_mut_ptr()) });
     // SAFETY: frees handle created above.
     unsafe { sift_rs_win_carry_drop(c) };
 

@@ -1,7 +1,7 @@
+mod common;
+
 use core::ffi::c_void;
-use core::mem::MaybeUninit;
 use core::ptr;
-use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
 
 use sift_abi::{HostBufFile, HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
@@ -228,7 +228,8 @@ fn test_filter_adapt_ffi() {
         SiftConjunctInit { col: 2, barrier_group: 0, pass_prior: 0.1, cpu_ns_row: 1.0, io_bytes_row: 4.0 },
         SiftConjunctInit { col: 3, barrier_group: 1, pass_prior: 0.05, cpu_ns_row: 0.5, io_bytes_row: 1.0 },
     ];
-    let mut af: SiftAdaptiveFilter = FromZeros::new_zeroed();
+    // SAFETY: integers, floats, booleans and nullable pointers only.
+    let mut af: SiftAdaptiveFilter = unsafe { common::zeroed() };
     // SAFETY: all pointers reference valid stack/owned buffers for this test call.
     unsafe {
         sift_afilt_init(&raw mut af, init.as_ptr(), 3, false);
@@ -253,9 +254,8 @@ fn test_filter_adapt_ffi() {
 
 #[test]
 fn test_tdigest_ffi_roundtrip() {
-    let mut td1: SiftTDigest = FromZeros::new_zeroed();
-    let mut td2: SiftTDigest = FromZeros::new_zeroed();
-    let mut td3: SiftTDigest = FromZeros::new_zeroed();
+    // SAFETY: integers, floats, booleans and nullable pointers only.
+    let [mut td1, mut td2, mut td3]: [SiftTDigest; 3] = unsafe { common::zeroed() };
     // SAFETY: all pointers reference valid stack/owned buffers for this test call.
     unsafe {
         sift_tdigest_init(&raw mut td1, ptr::null_mut(), 100.0);

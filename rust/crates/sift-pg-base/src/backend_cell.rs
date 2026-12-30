@@ -2,10 +2,10 @@
 //!
 //! Production PostgreSQL backends are single-threaded processes: worker pthreads
 //! spawned by `sift_par_pool` never invoke PG planner, catalog, relcache, GUC,
-//! MemoryContext, or SQL-entry code. Under `host-pg` (without `testing`/`test`),
+//! MemoryContext, or SQL-entry code. Under `host-pg` (without `testing`),
 //! [`PgBackendCell`] and [`PgBackendLazy`] store backend state in direct static
 //! memory, eliminating dynamic TLS descriptor lookups, lazy TLS destructors,
-//! and `LocalKey::with` monomorphizations. Under `testing`, `test`, or
+//! and `LocalKey::with` monomorphizations. Under `testing` or
 //! non-`host-pg` (`host-embed`), [`crate::pg_backend_local!`] expands to
 //! `std::thread_local!` so multi-threaded unit tests and TSan stay race-free.
 
@@ -17,7 +17,7 @@ use core::fmt;
 #[repr(transparent)]
 pub struct PgBackendCell<T>(T);
 
-// SAFETY: Production PostgreSQL backends are single-threaded; `testing`, `test`,
+// SAFETY: Production PostgreSQL backends are single-threaded; `testing`
 // and `host-embed` builds expand `pg_backend_local!` to `std::thread_local!`.
 unsafe impl<T> Sync for PgBackendCell<T> {}
 
@@ -132,7 +132,7 @@ pub struct PgBackendLazy<T> {
     init: fn() -> T,
 }
 
-// SAFETY: Production PostgreSQL backends are single-threaded; `testing`, `test`,
+// SAFETY: Production PostgreSQL backends are single-threaded; `testing`
 // and `host-embed` builds expand `pg_backend_local!` to `std::thread_local!`.
 unsafe impl<T> Sync for PgBackendLazy<T> {}
 
@@ -256,17 +256,17 @@ impl<T: fmt::Debug> fmt::Debug for PgBackendLazy<T> {
 
 /// Type alias matching the static type produced by [`crate::pg_backend_local!`]
 /// for `const`-initialized entries (for helpers that accept `&'static` handles).
-#[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
+#[cfg(all(feature = "host-pg", not(feature = "testing")))]
 pub type PgBackendStatic<T> = PgBackendCell<T>;
 
 /// Type alias matching the static type produced by [`crate::pg_backend_local!`]
-/// for `const`-initialized entries under `testing`, `test`, or `host-embed`.
-#[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
+/// for `const`-initialized entries under `testing` or `host-embed`.
+#[cfg(any(not(feature = "host-pg"), feature = "testing"))]
 pub type PgBackendStatic<T> = std::thread::LocalKey<T>;
 
 /// Declares single-threaded PostgreSQL backend statics without TLS overhead in
 /// production `host-pg` builds, while falling back to `std::thread_local!` in
-/// `testing`, `test`, and `host-embed` builds.
+/// `testing` and `host-embed` builds.
 ///
 /// Only use for state strictly accessed on the PostgreSQL backend main thread;
 /// never use for state reachable from `sift_par_pool` worker pthreads, the
@@ -279,11 +279,11 @@ macro_rules! pg_backend_local {
         $vis:vis static $name:ident : $ty:ty = const { $init:expr };
         $($rest:tt)*
     ) => {
-        #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
+        #[cfg(all(feature = "host-pg", not(feature = "testing")))]
         $(#[$attr])*
         $vis static $name: $crate::backend_cell::PgBackendCell<$ty> =
             $crate::backend_cell::PgBackendCell::new($init);
-        #[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
+        #[cfg(any(not(feature = "host-pg"), feature = "testing"))]
         ::std::thread_local! {
             $(#[$attr])*
             $vis static $name: $ty = const { $init };
@@ -304,11 +304,11 @@ macro_rules! pg_backend_local {
         $vis:vis static $name:ident : $ty:ty = $init:expr;
         $($rest:tt)*
     ) => {
-        #[cfg(all(feature = "host-pg", not(feature = "testing"), not(test)))]
+        #[cfg(all(feature = "host-pg", not(feature = "testing")))]
         $(#[$attr])*
         $vis static $name: $crate::backend_cell::PgBackendLazy<$ty> =
             $crate::backend_cell::PgBackendLazy::new(|| $init);
-        #[cfg(any(not(feature = "host-pg"), feature = "testing", test))]
+        #[cfg(any(not(feature = "host-pg"), feature = "testing"))]
         ::std::thread_local! {
             $(#[$attr])*
             $vis static $name: $ty = $init;

@@ -1,8 +1,11 @@
+mod common;
+#[path = "common/try_call.rs"]
+mod try_call;
+
 use core::ffi::{CStr, c_char, c_void};
 use core::mem::MaybeUninit;
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc, realloc};
 
 use sift_abi::{HostMemCtx, HostMemTracker, SiftErrBuf, SiftStatus};
@@ -61,6 +64,22 @@ use sift_pg_f2_storage::storage::tier::obj::{
 use sift_pg_f2_storage::storage::tier::obj_parse::{
     sift_tier_obj_parse_header, sift_tier_obj_parse_tail, sift_tier_ranges_cover,
 };
+
+#[unsafe(no_mangle)]
+extern "C" fn sift_host_interrupt_pending() -> bool {
+    false
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn sift_ffi_frame_push(_frame: *mut c_void, _rel: *mut c_void) {}
+
+#[unsafe(no_mangle)]
+extern "C" fn sift_ffi_frame_pop(_frame: *mut c_void) {}
+
+#[unsafe(no_mangle)]
+extern "C" fn sift_pg_raise_status(_frame: *mut c_void, status: SiftStatus, _err: *const SiftErrBuf) -> ! {
+    panic!("the server would raise {status:?}")
+}
 
 #[unsafe(no_mangle)]
 pub extern "C" fn sift_host_mem_note_rust_delta(_delta_bytes: i64) {}
@@ -173,10 +192,10 @@ fn daymask_and_key_marks_and_plan_roundtrip() {
         let mut len1 = 0u64;
         let blob1 = sift_daymask_finish(b1, &mut len1);
         assert!(!blob1.is_null());
-        assert!(sift_daymask_verify(blob1, len1, 1).is_null());
+        assert!(sift_daymask_verify(blob1.cast(), len1, 1).is_null());
 
         let mut dm = MaybeUninit::<SiftDaymaskC>::uninit();
-        assert!(sift_daymask_open(blob1, len1, 1, dm.as_mut_ptr()).is_null());
+        assert!(sift_daymask_open(blob1.cast(), len1, 1, dm.as_mut_ptr()).is_null());
         let dm = dm.assume_init();
         assert!(sift_daymask_overlaps(&dm, 0, 102, 102));
         assert!(!sift_daymask_overlaps(&dm, 0, 103, 104));
@@ -186,7 +205,7 @@ fn daymask_and_key_marks_and_plan_roundtrip() {
         let mut clen = 0u64;
         let cblob = sift_daymask_concat(blobs.as_ptr(), lens.as_ptr(), 2, &mut clen);
         assert!(!cblob.is_null());
-        assert!(sift_daymask_verify(cblob, clen, 2).is_null());
+        assert!(sift_daymask_verify(cblob.cast(), clen, 2).is_null());
         sift_host_free(cblob);
         sift_host_free(blob1);
     }
@@ -221,10 +240,10 @@ fn daymask_and_key_marks_and_plan_roundtrip() {
         let mblob = sift_key_marks_finish(mb, &mut mlen);
         assert!(!mblob.is_null());
         assert!(sift_key_marks_verify(mblob, mlen, &spec, 2).is_null());
-        assert!(sift_key_marks_aux_bytes(mblob, mlen) < mlen);
+        assert!(sift_key_marks_aux_bytes(mblob.cast(), mlen) < mlen);
 
         let mut km = MaybeUninit::<SiftKeyMarksC>::uninit();
-        assert!(sift_key_marks_open(mblob, mlen, &spec, 2, km.as_mut_ptr()).is_null());
+        assert!(sift_key_marks_open(mblob.cast(), mlen, &spec, 2, km.as_mut_ptr()).is_null());
         let km = km.assume_init();
 
         let pred = SiftKeyPredC {
@@ -397,6 +416,7 @@ fn tier_obj_ttl_and_cube_helpers() {
         };
         let mut obj = MaybeUninit::<SiftTierObjC>::uninit();
         assert_eq!(sift_tier_obj_build(obj.as_mut_ptr(), &part_src, &mut err), 0);
+        let mut obj = obj.assume_init();
         let mut ocrc = 0u32;
         let mut osha = [0u8; 32];
         sift_tier_obj_digest(&mut obj, &mut ocrc, osha.as_mut_ptr());
@@ -412,7 +432,7 @@ fn tier_obj_ttl_and_cube_helpers() {
         sift_host_free(parsed_ranges.cast());
         sift_tier_obj_free(&mut obj);
 
-        let mut d_exp = core::mem::MaybeUninit::new(<SiftPartDescC as FromZeros>::new_zeroed()).assume_init();
+        let mut d_exp = common::zeroed::<SiftPartDescC>();
         d_exp.part_gen = 1;
         d_exp.flags = (1 << 9) | (1 << 7); // ALL_VISIBLE | HAS_TIME0
         d_exp.time_min[0] = 10;
@@ -434,7 +454,7 @@ fn tier_obj_ttl_and_cube_helpers() {
         assert_eq!((*plan).nkeep, 1);
         sift_ttl_plan_free(plan);
 
-        let mut maps = core::mem::MaybeUninit::new(<SiftScopeMapMeasuresC as FromZeros>::new_zeroed()).assume_init();
+        let mut maps = common::zeroed::<SiftScopeMapMeasuresC>();
         maps.n = 1;
         maps.entry[0] = SiftScopeMapMeasureC {
             slot: 7,

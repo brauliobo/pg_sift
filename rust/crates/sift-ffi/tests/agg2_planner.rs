@@ -1,5 +1,6 @@
 //! Integration tests for AGG2 live Rust planner, join, scope, star, unnest, and
 //! Time-bound cutover modules.
+#![cfg(feature = "host-pg")]
 
 use core::ffi::c_char;
 use core::ptr;

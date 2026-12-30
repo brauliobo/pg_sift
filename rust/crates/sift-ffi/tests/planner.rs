@@ -1,3 +1,5 @@
+#![cfg(feature = "host-pg")]
+
 use core::ffi::CStr;
 use sift_pg_base::guard::opt_slice;
 

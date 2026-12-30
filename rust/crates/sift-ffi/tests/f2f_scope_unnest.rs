@@ -1,3 +1,5 @@
+#![cfg(feature = "host-pg")]
+
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
@@ -130,7 +132,7 @@ fn ffi_two_scope_and_scope_core() {
         sift_rs_scope_lc_dict_find(2, opt_slice(offs.as_ptr(), 2 + 1), data.as_ptr(), opt_slice(b"xyz".as_ptr(), 3))
     };
     assert_eq!(found, 1);
-    let tab = sift_rs_scope_lc_table_new(1);
+    let tab = sift_rs_scope_lc_table_new(1).cast();
     let cell = LcCellC {
         group_idx: 0,
         pad: [0; 3],

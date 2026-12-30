@@ -1,5 +1,6 @@
 //! C-ABI FFI integration tests covering `sift-f2-fsm` and
 //! `sift-f2-manifest` live exports (`f2_fsm_manifest_ffi`).
+#![cfg(feature = "host-pg")]
 
 use core::mem::size_of;
 use core::ptr;

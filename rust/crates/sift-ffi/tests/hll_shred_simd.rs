@@ -114,8 +114,8 @@ fn hll_ffi_sparse_dense_merge_and_encode() {
     unsafe {
         sift_hll_init(a.as_mut_ptr(), ptr::null_mut());
         sift_hll_init(b.as_mut_ptr(), ptr::null_mut());
-        let a = &mut a;
-        let b = &mut b;
+        let a = a.assume_init_mut();
+        let b = b.assume_init_mut();
 
         assert_eq!(sift_hll_estimate(a), 0);
         for i in 0..5000i32 {

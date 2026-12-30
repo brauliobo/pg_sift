@@ -50,6 +50,7 @@ sift-f1-col.workspace = true
 sift-table-am.workspace = true
 
 [dev-dependencies]
+sift-pg-core.workspace = true
 sift-table-f2.workspace = true
 sift-vec.workspace = true
 sift-agg-exec.workspace = true

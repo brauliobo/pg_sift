@@ -1,9 +1,21 @@
 #![cfg(feature = "host-pg")]
 
+use core::ffi::c_void;
 use core::ptr;
 use sift_abi::{SiftErrBuf, SiftStatus};
 use sift_pg_f2_scope_maint::scope::store::route_rt::pck2_cache::Pck2Cache;
 use std::time::Instant;
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn sift_pg_try_call(
+    thunk: unsafe extern "C" fn(*mut c_void),
+    arg: *mut c_void,
+    _err: *mut SiftErrBuf,
+) -> SiftStatus {
+    // SAFETY: the caller passes a thunk with its own argument.
+    unsafe { thunk(arg) };
+    SiftStatus::Ok
+}
 
 #[unsafe(no_mangle)]
 extern "C" fn sift_host_interrupt_pending() -> bool {

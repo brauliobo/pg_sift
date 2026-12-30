@@ -1,4 +1,8 @@
-use core::ffi::{CStr, c_int, c_void};
+#![cfg(feature = "host-pg")]
+
+mod common;
+
+use core::ffi::{CStr, c_void};
 use core::ptr;
 use sift_pg_base::zero::FromZeros;
 use std::alloc::{Layout, alloc, alloc_zeroed, dealloc};
@@ -459,7 +463,7 @@ fn compact_drop_epoch_tiered_merge_and_hybrid_class_ffi() {
         assert!(sift_compact_group_l0(&p, 1, &grp, true, 0.25));
         assert!(sift_compact_drains_l0(&p, 1, &grp, 1, false, 0.25));
 
-        let mut sink = <SiftEpochSink as FromZeros>::new_zeroed();
+        let mut sink = common::zeroed::<SiftEpochSink>();
         sift_epoch_sink_init(&mut sink, ptr::null_mut(), 65536);
         let s0 = sift_epoch_sink_ensure(&mut sink, 10);
         let s1 = sift_epoch_sink_ensure(&mut sink, 10);

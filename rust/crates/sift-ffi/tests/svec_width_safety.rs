@@ -1,4 +1,5 @@
 //! Regression tests for narrow `CSiftVec` and `CSiftStarDim.dpay` element widths.
+#![cfg(feature = "host-pg")]
 
 use core::ptr;
 use sift_pg_agg_exec::abi::vec::CSiftBatchSel;
