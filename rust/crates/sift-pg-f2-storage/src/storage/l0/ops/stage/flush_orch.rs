@@ -1,4 +1,5 @@
 use crate::f2::consts::SIFT_L0_MICRO_MIN;
+use crate::f2::storage::abi::base::sift_f2d_mcxt_create;
 use crate::f2::storage::abi::base::{CColIn, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::consts::SIFT_L0_TO_L1_DIRECT_ROWS;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
@@ -8,6 +9,7 @@ use crate::f2::storage::build::compact_hooks::{
 };
 use crate::f2::storage::build::core::build::sift_r3_bld_manifest_new_gen_try;
 use crate::f2::storage::build::hooks::sift_f2d_granule_rows;
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{raw_slice, raw_slice_mut, scope_free};
 use crate::f2::storage::granule::part::write_abi::xid_is_normal;
 use crate::f2::storage::l0::del::del_manifest_find_entry;
@@ -28,8 +30,7 @@ use crate::f2::storage::l0::ops::{
     st_row_source, st_spec,
 };
 use crate::f2::storage::l0::rowbuf::{
-    sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete, sift_r3_rowbuf_cluster_ex, sift_r3_rowbuf_copy_row,
-    sift_r3_rowbuf_new_named, sift_rowbuf_rows,
+    sift_r3_rowbuf_cluster_ex, sift_r3_rowbuf_copy_row, sift_r3_rowbuf_new_named, sift_rowbuf_rows,
 };
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef, sift_r3_uniq_rel_locator};
 use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
@@ -78,7 +79,7 @@ impl ScratchTopCx {
         name: *const core::ffi::c_char,
     ) -> Result<Self, SiftError> {
         unsafe {
-            let sc = sift_r3_rb_ctx_create(parent, name)?;
+            let sc = sift_f2d_mcxt_create(parent, name)?;
             let _guard = sift_pg_base::pg::PgMcxtGuard::switch(sc);
             Ok(Self { _guard: Some(_guard), sc })
         }
@@ -90,7 +91,7 @@ impl Drop for ScratchTopCx {
         unsafe {
             let alloc = sift_r3_host_mcxt_allocated(self.sc, true);
             sift_r3_l0_mem_release_os(alloc);
-            sift_r3_rb_ctx_delete(self.sc);
+            pg_mcxt_delete(self.sc);
         }
     }
 }

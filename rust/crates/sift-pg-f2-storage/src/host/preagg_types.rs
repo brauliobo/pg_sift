@@ -60,7 +60,7 @@ pub struct CF2Store {
     pub _pad1: u32,
     pub scopes: *const CStoreScopeDecl,
     pub _mid4: [u8; 72],
-    pub spec: crate::f2::storage::l0::rowbuf::CPartSpec,
+    pub spec: crate::abi::sift_types::CSiftPartSpec,
     pub host_data: *mut c_void,
 }
 /// C-ABI mirror of `SiftListLookupSource` (`src/col/f2/ffi.h`, 32 bytes).

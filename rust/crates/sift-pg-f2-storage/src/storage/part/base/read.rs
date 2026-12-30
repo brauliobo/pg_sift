@@ -1,9 +1,9 @@
 use crate::f2::storage::abi::base::CExtent;
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{corrupt_err, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::sift_r3_gp_chunk_context;
 use crate::f2::storage::l0::gbuf::CByteRange;
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::part::base::wide::{wide_read_bytes_impl, wide_read_ranges_impl};
 use crate::f2::storage::part::base::{
     CBlockReq, CCopySlice, CSecDecoded, CSecDirEntry, SIFT_PAGE_PAYLOAD, SIFT_PART_FLAG_INLINE_STREAM,
@@ -89,7 +89,7 @@ fn read_stored_section(
 ) -> Result<*mut c_char, SiftError> {
     unsafe {
         let cx = sift_r3_mcxt_current();
-        let out = sift_r3_rb_alloc(cx, (s.len as usize).max(1), false, true)?;
+        let out = sift_f2d_alloc_huge(cx, (s.len as usize).max(1), false)?;
         if (s.flags & SIFT_SEC_FLAG_INLINE) != 0 {
             if s.len > 0 {
                 sift_pg_base::guard::copy_opt(
@@ -117,7 +117,7 @@ fn decoded_slot(
         let mut decoded = *slot;
         if decoded.is_null() {
             let bytes = (part_nsec(part) as usize).max(1) * core::mem::size_of::<CSecDecoded>();
-            let p = sift_r3_rb_alloc(cx.cast(), bytes, true, false)?;
+            let p = sift_f2d_alloc_huge(cx.cast(), bytes, true)?;
             decoded = p.cast();
             *slot = decoded;
         }
@@ -512,7 +512,7 @@ pub unsafe fn sift_r3_part_read_section_kept(
     out: &mut *mut c_void,
 ) -> Result<(), SiftError> {
     unsafe {
-        let kept = sift_r3_rb_alloc(cx, (len as usize).max(1), false, false)?;
+        let kept = sift_f2d_alloc_huge(cx, (len as usize).max(1), false)?;
         if let Err(e) = part_read_section_bytes_impl(rel, part, sec, off, len, kept.cast()) {
             scope_free(kept);
             return Err(e);

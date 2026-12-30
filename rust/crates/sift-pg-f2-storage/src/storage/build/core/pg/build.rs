@@ -1,3 +1,4 @@
+use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::f2::consts::{SIFT_BUILD_PART_FLOOR_BYTES, SIFT_BUILD_TARGET_PART_BYTES};
 use crate::f2::manifest::fsm::entry::sift_fsm_tail_shrink;
 use crate::f2::manifest::fsm::rt_release::{sift_fsm_cache_discard_rel, sift_fsm_reclaim};
@@ -19,7 +20,7 @@ use crate::f2::storage::codec::p1::CF2Rel;
 use crate::f2::storage::granule::part::write::{SiftR3PartWriteRowsArgs, sift_r3_part_write_rows};
 use crate::f2::storage::l0::gbuf::pin_cache::sift_f2_gbuf_forget;
 use crate::f2::storage::l0::ops::stage_exports::sift_r3_stage_discard;
-use crate::f2::storage::l0::rowbuf::{CCell, CPartSpec, CRowBuf, CRows};
+use crate::f2::storage::l0::rowbuf::{CRowBuf, CRows};
 use crate::f2::storage::l0::uniq::parts::sift_uniq_parts_forget;
 use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
 use crate::f2::storage::l0::uniq::slab::sift_uniq_slab_forget;
@@ -78,7 +79,7 @@ pub unsafe fn sift_r3_bld_part_write_rows_try(
 }
 pub unsafe fn sift_r3_bld_epoch_split_try(
     cut: *const u8,
-    spec: *const CPartSpec,
+    spec: *const CSiftPartSpec,
     rb: *mut CRowBuf,
     es: *mut CEpochSink,
     runcx: *mut c_void,
@@ -131,8 +132,8 @@ pub unsafe fn sift_r3_bld_f2_row_try(
     tid: *const c_void,
     values: *const c_void,
     isnull: *const bool,
-    cells: *mut CCell,
-    elem: *mut *mut CCell,
+    cells: *mut CSiftCell,
+    elem: *mut *mut CSiftCell,
     key: *mut u8,
     tid64_out: &mut u64,
 ) -> Result<(), SiftError> {
@@ -154,7 +155,7 @@ pub unsafe fn sift_r3_bld_f2_row_try(
 pub unsafe fn sift_r3_bld_f2_key_of_try(
     index: *mut HostRel,
     f: *const CF2Rel,
-    cells: *mut CCell,
+    cells: *mut CSiftCell,
     tid: *const c_void,
     values: *const c_void,
     isnull: *const bool,

@@ -31,7 +31,7 @@ pub(crate) unsafe fn bs_allocset_create(
     unsafe { crate::f2::storage::abi::base::sift_f2d_mcxt_create(parent, name) }
 }
 
-pub(crate) unsafe fn bs_rowbuf_new(spec: *const CPartSpec) -> Result<*mut CRowBuf, SiftError> {
+pub(crate) unsafe fn bs_rowbuf_new(spec: *const CSiftPartSpec) -> Result<*mut CRowBuf, SiftError> {
     unsafe {
         sift_pg_base::guard::host_out(ptr::null_mut(), |out, eb| {
             crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_new_named(spec, c"sift f2 rowbuf".as_ptr(), out, eb)

@@ -1,5 +1,6 @@
 use crate::f2::storage::abi::base::CPendDelRec;
 use crate::f2::storage::abi::consts::PART_LOCK_CHANGE;
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::xid_is_normal;
 use crate::f2::storage::l0::del::route_slab::{sift_r3_del_route, sift_r3_del_route_finish, sift_r3_del_route_range};
@@ -10,7 +11,6 @@ use crate::f2::storage::l0::ops::{
     CStageDel, CStagePart, sift_r3_l0_manifest_lock_part_try, sift_r3_l0_manifest_route_try,
     sift_r3_l0_part_lock_release, st_dels, st_dels_disordered_mut, st_ndels_mut, st_routing_mut, st_spec,
 };
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
 use crate::f2::storage::l0::uniq::{
     CRelFileLocator, sift_r3_uniq_cur_subxid, sift_r3_uniq_rel_locator, sift_r3_uniq_top_xact_cx,
 };
@@ -226,7 +226,7 @@ pub unsafe fn sift_r3_stage_flush_deletes(
         })();
         {
             drop(_mcxt);
-            sift_r3_rb_ctx_delete(sc.cast());
+            pg_mcxt_delete(sc.cast());
         }
         res?;
         *st_ndels_mut(st) = 0;

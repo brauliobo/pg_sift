@@ -1,5 +1,6 @@
 use crate::c::sift_host_colz_available;
 use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::granule::CChunkRef;
 use crate::f2::storage::abi::granule_gp::{SIFT_CC_ALG_ZSTD, SIFT_CHUNK_ELEMS, SIFT_CHUNK_GROUP_SHIFT};
 use crate::f2::storage::common::{corrupt_err, maxalign_u64, scope_alloc, scope_free, unsupported_err};
@@ -18,7 +19,6 @@ use crate::f2::storage::l0::gbuf::{
     CByteRange, CPinPtr, sift_r3_gb_cache_commit, sift_r3_gb_cache_resync_cx, sift_r3_gb_cache_room,
     sift_r3_gb_pin_uncache,
 };
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
@@ -27,8 +27,8 @@ use sift_pg_base::host_result;
 use sift_pg_base::zero::FromZeros;
 pub(super) const GRANULE_BATCH_BYTES: usize = 64 << 20;
 pub(super) use sift_abi::bytes::range_within;
-pub(super) fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool, huge: bool) -> Result<*mut u8, SiftError> {
-    unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, huge).map(|p| p.cast()) }
+pub(super) fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
+    unsafe { sift_f2d_alloc_huge(cx, bytes.max(1), zero).map(|p| p.cast()) }
 }
 fn str_chunks(
     rel: *mut HostRel,
@@ -118,7 +118,7 @@ pub(super) fn read_str_dict(
         if !pin.is_null() && dst == CPinPtr(pin.cast()).cx().cast() && !sift_r3_gb_cache_room(bytes) {
             sift_r3_gb_pin_uncache(pin.cast());
         }
-        let buf = alloc_in(dst, bytes, false, true)?.cast::<c_char>();
+        let buf = alloc_in(dst, bytes, false)?.cast::<c_char>();
         d.off = buf.cast::<u32>();
         d.bytes = buf.add(offsets);
         d.n = e.n;
@@ -156,7 +156,7 @@ pub(super) fn read_zstd_dict(
         if e.len != e.n as u64 || e.len < MIN_ZSTD_DICTIONARY_BYTES || e.len > SIFT_ZSTD_DICT_MAX_BYTES as u64 {
             return Err(corrupt_err(format!("The zstd dictionary of a column of the part has a length of {}.", e.len)));
         }
-        let zbytes = alloc_in(dst, e.len as usize, false, true)?.cast::<c_char>();
+        let zbytes = alloc_in(dst, e.len as usize, false)?.cast::<c_char>();
         sift_pg_base::guard::copy_opt(sec, zbytes.cast::<u8>(), e.len as usize);
         let mut ddict = ptr::null_mut();
         let st = sift_pg_base::host_result!(sift_r3_gp_zstd_create_ddict_try(dst.cast(), zbytes, e.len, &mut ddict));
@@ -203,9 +203,9 @@ pub(crate) fn part_dicts_impl(
             return Err(corrupt_err("The dictionaries of the part are shorter than their table.".to_string()));
         }
         let cx = sift_r3_gp_chunk_context(part.cast());
-        let out = alloc_in(cx.cast(), core::mem::size_of::<CPartDicts>(), true, false)?.cast::<CPartDicts>();
-        let dir = alloc_in(cx.cast(), (len as usize).max(1), false, false)?.cast::<CDictsEntry>();
-        let d = alloc_in(cx.cast(), (hdr[0].max(1) as usize) * core::mem::size_of::<CPartDict>(), true, false)?
+        let out = alloc_in(cx.cast(), core::mem::size_of::<CPartDicts>(), true)?.cast::<CPartDicts>();
+        let dir = alloc_in(cx.cast(), (len as usize).max(1), false)?.cast::<CDictsEntry>();
+        let d = alloc_in(cx.cast(), (hdr[0].max(1) as usize) * core::mem::size_of::<CPartDict>(), true)?
             .cast::<CPartDict>();
         sift_pg_base::host_result!(sift_r3_del_part_read_sec_bytes_try(rel, part, sec, 8, len, dir.cast()))?;
         let entries = sift_pg_base::guard::opt_slice(dir, hdr[0] as usize);
@@ -342,7 +342,7 @@ pub(crate) fn part_aux(part: *const sift_pg_col::host::types::CSiftPart) -> Resu
         let mut a = *slot;
         if a.is_null() {
             let cx = sift_r3_gp_chunk_context(part.cast());
-            a = alloc_in(cx.cast(), core::mem::size_of::<CPartAux>(), true, false)?.cast::<CPartAux>();
+            a = alloc_in(cx.cast(), core::mem::size_of::<CPartAux>(), true)?.cast::<CPartAux>();
             let aux = &mut *a;
             aux.cx = cx.cast();
             *slot = a;

@@ -84,7 +84,7 @@ pub(super) fn refresh(
             scope_free(f.covered);
         }
         let cbuf =
-            sift_r3_rb_alloc(f.cx, now.len().max(1) * core::mem::size_of::<Covered>(), false, false)?.cast::<Covered>();
+            sift_f2d_alloc_huge(f.cx, now.len().max(1) * core::mem::size_of::<Covered>(), false)?.cast::<Covered>();
         sift_pg_base::guard::write_slice(cbuf, now.as_ref());
         f.covered = cbuf;
         f.ncovered = now.len() as c_int;
@@ -103,7 +103,7 @@ pub(super) fn shallow_snapshot(
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let out = sift_r3_rb_alloc(cx, SIZEOF_PLAN_SNAPSHOT, false, false)?;
+        let out = sift_f2d_alloc_huge(cx, SIZEOF_PLAN_SNAPSHOT, false)?;
         sift_pg_base::guard::copy_opt(plan.cast::<u8>(), out.cast::<u8>(), SIZEOF_PLAN_SNAPSHOT);
         *plan_partlists_mut(out) = partlists;
         #[repr(C)]

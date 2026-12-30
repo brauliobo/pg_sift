@@ -1,4 +1,5 @@
 use crate::abi::consts::SIFT_F2_HOST_INDEX;
+use crate::abi::sift_types::CSiftPartSpec;
 use crate::c::sift_host_free;
 use crate::f2::consts::RELKIND_INDEX;
 use crate::f2::manifest::fsm::rt_release::release_inner;
@@ -11,7 +12,7 @@ use crate::f2::storage::build::bl::{BuildRuntime, StageRows, bl_dsm_fail, bl_pha
 use crate::f2::storage::common::scope_alloc;
 use crate::f2::storage::l0::ops::pg::l0::sift_r3_l0_stage_row_source_try;
 use crate::f2::storage::l0::ops::stage_exports::{sift_stage_bulk_budget, sift_stage_set_bulk};
-use crate::f2::storage::l0::rowbuf::{CPartSpec, CRowBuf};
+use crate::f2::storage::l0::rowbuf::CRowBuf;
 use crate::f2::storage::root::entry::sift_batch_flush_rows;
 use crate::f2::storage::root::stor::{
     PartitionTier, stor_globals, stor_mcxt_alloc_zero, stor_mcxt_create, stor_rel_info, stor_store_info,
@@ -118,7 +119,7 @@ unsafe fn clone_opt_slice<T: Copy>(src: *const T, n: usize) -> Result<*const T, 
 }
 pub unsafe fn sift_r3_stg_alloc_new_try(
     rel: *mut HostRel,
-    spec_raw: *const CPartSpec,
+    spec_raw: *const CSiftPartSpec,
     out: *mut *mut sift_abi::HostTransactionStage,
 ) -> Result<(), SiftError> {
     unsafe {
@@ -146,7 +147,7 @@ pub unsafe fn sift_r3_stg_alloc_new_try(
                 };
                 cl.flush_result()?;
                 let sp = &*spec_raw;
-                let dst = &mut *st.add(STG_SPEC).cast::<CPartSpec>();
+                let dst = &mut *st.add(STG_SPEC).cast::<CSiftPartSpec>();
                 let nc = sp.ncols.max(0) as usize;
                 let ns = sp.nsort.max(0) as usize;
                 dst.kinds = clone_opt_slice(sp.kinds, nc)?;

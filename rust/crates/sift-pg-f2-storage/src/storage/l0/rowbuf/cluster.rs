@@ -1,3 +1,4 @@
+use crate::abi::sift_types::CSiftPartSpec;
 use crate::c::{sift_host_hash_bytes, sift_host_hash_u32_ext};
 use crate::f2::storage::abi::base::CColIn;
 use crate::f2::storage::abi::granule::{CChunkOpts, CChunkRef, CStringInfoData};
@@ -7,7 +8,7 @@ use crate::f2::storage::abi::granule_gp::{
 use crate::f2::storage::common::col_f8_key;
 use crate::f2::storage::granule::enc::{chunk_put_impl, sb_free, sb_init};
 use crate::f2::storage::l0::rowbuf::{
-    CPartSpec, CRowBuf, SIFT_CHINT_ASTEXT, rowbuf_is_child, rowbuf_is_group, sift_r3_rb_chunk_put_tids_try,
+    CRowBuf, SIFT_CHINT_ASTEXT, rowbuf_is_child, rowbuf_is_group, sift_r3_rb_chunk_put_tids_try,
 };
 use crate::f2::storage::l0::rowbuf_reorder::sift_rowbuf_permute;
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_cmp_val;
@@ -29,7 +30,7 @@ use sift_pg_base::guard::opt_slice;
 
 pub(super) struct ClusterPlan<'a> {
     pub(super) rb: &'a CRowBuf,
-    pub(super) spec: &'a CPartSpec,
+    pub(super) spec: &'a CSiftPartSpec,
     pub(super) kind: ClusterKind,
     pub(super) ncols: usize,
     pub(super) g0: usize,
@@ -63,7 +64,7 @@ fn cell_cmp(rb: &CRowBuf, c: usize, r1: c_int, r2: c_int) -> Ordering {
     cmp_val(rb, c, r1, r2).cmp(&0)
 }
 
-fn same_group(rb: &CRowBuf, spec: &CPartSpec, r1: c_int, r2: c_int) -> bool {
+fn same_group(rb: &CRowBuf, spec: &CSiftPartSpec, r1: c_int, r2: c_int) -> bool {
     for &col in unsafe { opt_slice(spec.sort_cols, spec.nsort as usize) } {
         let col = usize::from(col);
         if !same_cell(rb, col, r1, r2) {
@@ -81,7 +82,7 @@ fn tid_cmp(rb: &CRowBuf, r1: c_int, r2: c_int) -> Ordering {
 
 struct RowBufView<'a> {
     rb: &'a CRowBuf,
-    spec: &'a CPartSpec,
+    spec: &'a CSiftPartSpec,
 }
 
 impl ClusterRows for RowBufView<'_> {
@@ -153,7 +154,7 @@ fn sample_ndv(rb: &CRowBuf, c: usize) -> c_int {
     ndv
 }
 
-fn clusterable(rb: &CRowBuf, spec: &CPartSpec, c: usize) -> bool {
+fn clusterable(rb: &CRowBuf, spec: &CSiftPartSpec, c: usize) -> bool {
     unsafe {
         if rowbuf_is_child(rb, c)
             || rowbuf_is_group(rb, c)
@@ -168,7 +169,7 @@ fn clusterable(rb: &CRowBuf, spec: &CPartSpec, c: usize) -> bool {
 
 pub(super) fn low_cardinality_cols(
     rb: &CRowBuf,
-    spec: &CPartSpec,
+    spec: &CSiftPartSpec,
     ndv_cap: c_int,
     cols: &mut [usize; SIFT_CLUSTER_MAX_COLS],
 ) -> usize {
@@ -229,7 +230,7 @@ fn sample_rank_scaled(rb: &CRowBuf, c: usize, r: usize, sample: &[i64], max_rank
     sample_rank_scaled_val(is_null, v, sample, max_rank)
 }
 
-pub(super) fn curve_cols(rb: &CRowBuf, spec: &CPartSpec, cols: &mut [usize; SIFT_CLUSTER_MAX_COLS]) -> bool {
+pub(super) fn curve_cols(rb: &CRowBuf, spec: &CSiftPartSpec, cols: &mut [usize; SIFT_CLUSTER_MAX_COLS]) -> bool {
     let mut k = 0;
     for pass in 0..2 {
         for c in 0..rb.ncols as usize {
@@ -274,7 +275,7 @@ pub(super) fn curve_positions(rb: &CRowBuf, cols: &[usize]) -> Vec<u32> {
 
 pub(super) fn morton_cols(
     rb: &CRowBuf,
-    spec: &CPartSpec,
+    spec: &CSiftPartSpec,
     orig_kinds: *const c_int,
     cols: &mut [usize; SIFT_CLUSTER_MAX_COLS],
 ) -> usize {
@@ -393,7 +394,7 @@ pub(super) fn measure_pruning(
 
 pub(super) fn measure_cols(
     rb: &CRowBuf,
-    spec: &CPartSpec,
+    spec: &CSiftPartSpec,
     cols: &[usize],
     perm: Option<&[c_int]>,
     off: usize,
@@ -481,7 +482,7 @@ pub(super) fn measure_cols(
     }
 }
 
-pub(super) fn group_stats(rb: &CRowBuf, spec: &CPartSpec) -> (usize, usize, usize, usize) {
+pub(super) fn group_stats(rb: &CRowBuf, spec: &CSiftPartSpec) -> (usize, usize, usize, usize) {
     compute_group_stats(rb.n as usize, |a, b| same_group(rb, spec, a, b))
 }
 

@@ -1,9 +1,9 @@
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::common::{corrupt_err, raw_slice, raw_slice_mut, scope_free};
 use crate::f2::storage::l0::ops::{
     sift_r3_l0_phase_visit, sift_stage_peek, sift_vis_deleted, st_cx, st_del_htab_cap_mut, st_del_htab_slot, st_dels,
     st_dels_disordered_mut, st_ndels_mut,
 };
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostRel, HostTransactionStage};
@@ -59,7 +59,7 @@ pub fn stage_del_index_reset_impl(st: *mut HostTransactionStage) -> Result<(), S
             *slot = ptr::null_mut();
         }
         if (*slot).is_null() {
-            *slot = sift_r3_rb_alloc(st_cx(st), (cap as usize) * 4, false, false)?.cast::<u32>();
+            *slot = sift_f2d_alloc_huge(st_cx(st), (cap as usize) * 4, false)?.cast::<u32>();
         }
         *st_del_htab_cap_mut(st) = cap;
     }

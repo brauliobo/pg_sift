@@ -3,7 +3,7 @@ use sift_pg_base::guard::opt_slice;
 use sift_pg_base::guard::opt_slice_mut;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_base::zero::FromZeros;
-pub(super) fn cursor_bytes(spec: &CPartSpec, s: &CStageSlice) -> usize {
+pub(super) fn cursor_bytes(spec: &CSiftPartSpec, s: &CStageSlice) -> usize {
     let rows = s.nrows.min(SIFT_STAGE_CHUNK_ROWS as u32);
     let raw = s.raw_len.min(SIFT_STAGE_CHUNK_TARGET_RAW);
     (raw as usize) + stage_chunk_scratch_impl(spec, rows, s.ndels.min(rows), raw) + BLCKSZ

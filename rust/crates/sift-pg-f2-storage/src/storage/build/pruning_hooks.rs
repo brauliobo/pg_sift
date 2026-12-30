@@ -198,7 +198,7 @@ impl TempCxGuard {
     unsafe fn new(parent: *mut HostMemCtx, name: *const core::ffi::c_char) -> Result<Self, sift_host::SiftError> {
         let old = unsafe { crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current() };
         let cx = unsafe {
-            crate::f2::storage::l0::rowbuf::rb_ctx_create_res(if parent.is_null() { old } else { parent }, name)?
+            crate::f2::storage::abi::base::sift_f2d_mcxt_create(if parent.is_null() { old } else { parent }, name)?
         };
         Ok(Self { cx })
     }
@@ -206,7 +206,7 @@ impl TempCxGuard {
 impl Drop for TempCxGuard {
     fn drop(&mut self) {
         unsafe {
-            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(self.cx);
+            crate::f2::storage::common::pg_mcxt_delete(self.cx);
         }
     }
 }
@@ -307,7 +307,7 @@ pub unsafe fn sift_f2d_check_objects_try(rel: *mut HostRel) -> Result<(), sift_h
                 sift_pg_base::host_result!(crate::host::sift_rs_f2b_ctree_verify(rel, part))?;
             }
             drop(_part_mcxt);
-            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(part_cx.cx);
+            crate::f2::storage::common::pg_mcxt_reset(part_cx.cx);
         }
         Ok(())
     }

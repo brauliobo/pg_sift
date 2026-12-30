@@ -1,3 +1,4 @@
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule::sift_f2d_gran_part_desc_crc;
 use crate::f2::storage::common::{corrupt_err, scope_alloc, scope_free};
@@ -11,7 +12,6 @@ use crate::f2::storage::l0::delvec::{
     sift_r3_dv_stream_untailed_try, sift_r3_dv_write_delta_try, sift_r3_dv_xid_fxid_at,
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_base_crc;
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::xid::fxid_older;
@@ -333,7 +333,7 @@ fn dv_prepare_delta_impl(
             h.crc32c = sift_dvd_base_crc(bytes.as_ptr().cast::<c_char>(), h.pad);
         }
         let hdr_off = 100usize; // offsetof(SiftDvAppend, data) == 100
-        let app = sift_r3_rb_alloc(cx, hdr_off + cov_bytes + tail.len(), false, false)?.cast::<CDvAppend>();
+        let app = sift_f2d_alloc_huge(cx, hdr_off + cov_bytes + tail.len(), false)?.cast::<CDvAppend>();
         let app_hdr = CDvAppend { header: h, cov, oldlen, has_cov: is_v2, _pad: [0; 3], cov_bytes: cov_bytes as u32 };
         {
             sift_pg_base::guard::copy_opt((&raw const app_hdr).cast::<u8>(), app.cast::<u8>(), hdr_off);

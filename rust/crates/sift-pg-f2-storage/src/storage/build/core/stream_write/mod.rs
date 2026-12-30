@@ -3,6 +3,7 @@ pub use self::exports::{
     sift_r3_part_stream_begin, sift_r3_part_stream_free, sift_r3_part_stream_push_cursor_row,
     sift_r3_part_stream_set_epoch,
 };
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_pg_base::guard::opt_slice;
@@ -41,10 +42,7 @@ use crate::f2::storage::common::{scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::{
     CGranuleSummaryState, SIFT_GDESC_HAS_PREAGG, SIFT_GDESC_PREAGG_SKIP, SIFT_PROMO_NONE,
 };
-use crate::f2::storage::l0::rowbuf::{
-    CRowBuf, CRows, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, rowbuf_is_child, sift_r3_rb_ctx_delete,
-    sift_r3_rb_ctx_reset,
-};
+use crate::f2::storage::l0::rowbuf::{CRowBuf, CRows, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, rowbuf_is_child};
 use crate::f2::storage::part::base::format_abi::payload_pages;
 use sift_host::SiftError;
 fn cursor_row_str_bytes(cur: &CStageSliceCursor, r: usize) -> u64 {
@@ -379,7 +377,7 @@ pub(crate) fn stream_flush_granule_impl(w: CStreamPtr) -> Result<(), SiftError> 
             }
             *w.ngranules() += 1;
             *w.total_rows() += cnt as u64;
-            sift_r3_rb_ctx_reset(*w.granule_cx());
+            pg_mcxt_reset(*w.granule_cx());
             for c in 0..=(nc as usize) {
                 buf_recycle((*w.chunk_bodies()).add(c))?;
             }

@@ -1,5 +1,6 @@
 mod exports;
 pub use self::exports::{sift_r3_part_stream_abort, sift_r3_part_stream_finish};
+use crate::f2::storage::abi::base::sift_f2d_repalloc_huge;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartBuf, CPartDesc, CPendDelRec};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::build::core::stream_write::stream_flush_granule_impl;
@@ -16,6 +17,7 @@ use crate::f2::storage::build::core::{
 use crate::f2::storage::build::stream::{
     sift_r3_saux_meta_minor, sift_r3_stream_point_finish, sift_r3_stream_skip_finish,
 };
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{host_realloc, maxalign_u64, scope_alloc, scope_alloc_huge, scope_free};
 use crate::f2::storage::granule::enc::sb_init;
 use crate::f2::storage::granule::part::write_abi::{
@@ -26,7 +28,7 @@ use crate::f2::storage::granule::part::write_abi::{
     SIFT_PART_FLAG_ALL_VISIBLE, SIFT_PART_FLAG_BUILT, SIFT_PART_FLAG_UNFROZEN, SIFT_PART_FLAG_UNKEYED,
     SIFT_SEC_FLAG_NO_CRC, SIFT_SEC_FLAG_REQUIRED,
 };
-use crate::f2::storage::l0::rowbuf::{SIFT_BOUND_BYTES, sift_r3_rb_ctx_delete, sift_r3_rb_repalloc_huge};
+use crate::f2::storage::l0::rowbuf::SIFT_BOUND_BYTES;
 use crate::f2::storage::part::base::CSecDirEntry;
 use crate::f2::storage::part::base::format_abi::payload_pages;
 use core::ffi::{c_int, c_void};
@@ -135,7 +137,7 @@ unsafe fn stream_pad8(w: CStreamPtr, finishing: bool, tail_pages: u64) -> Result
 }
 unsafe fn grow_huge(p: *mut c_void, old: usize, new: usize) -> Result<*mut c_void, SiftError> {
     unsafe {
-        let q = if !p.is_null() { sift_r3_rb_repalloc_huge(p, new)? } else { scope_alloc_huge(new)? };
+        let q = if !p.is_null() { sift_f2d_repalloc_huge(p, new)? } else { scope_alloc_huge(new)? };
         if new > old {
             sift_pg_base::guard::opt_slice_mut(q.cast::<u8>().add(old), new - old).fill(0);
         }

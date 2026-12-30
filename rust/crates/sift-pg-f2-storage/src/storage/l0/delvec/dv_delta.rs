@@ -1,3 +1,4 @@
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::common::{corrupt_err, raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::l0::delvec::{
@@ -8,7 +9,6 @@ use crate::f2::storage::l0::delvec::{
     dv_hdr_ver_ok, fxid_follows, fxid_is_valid, sift_r3_dv_ops_fxid, sift_r3_dv_read_page_lsn_try, xid_is_valid,
 };
 use crate::f2::storage::l0::delvec_wire::sift_dvd_check_stream;
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{CStr, c_char};
 use core::ptr;
 use sift_abi::HostRel;
@@ -357,7 +357,7 @@ pub(crate) fn dvd_deserialize_impl(
         let dv = scope_alloc(core::mem::size_of::<CDv>(), true)?.cast::<CDv>();
         let gcap = h.ndirty_granules.max(1) as usize;
         let cx = sift_r3_mcxt_current();
-        let gran = match sift_r3_rb_alloc(cx, gcap * core::mem::size_of::<CDvGran>(), true, true) {
+        let gran = match sift_f2d_alloc_huge(cx, gcap * core::mem::size_of::<CDvGran>(), true) {
             Ok(p) => p,
             Err(e) => {
                 scope_free(dv);

@@ -1,11 +1,11 @@
 use crate::abi::consts::{SEC_SCHEMA, SIFT_CDLA_INDEXED_DIR};
+use crate::abi::sift_types::CSiftCell;
 use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::storage::abi::base::{
     CColIn, SEC_GRANULES, SEC_ZONES, SIFT_SEC_FLAG_INLINE, SIFT_SEC_FLAG_REQUIRED, pg_free,
 };
 use crate::f2::storage::abi::structs::CSiftPartDesc;
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput};
-use crate::f2::storage::l0::rowbuf::CCell;
 use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
 use crate::f2::storage::l0::rowbuf::buf_granule::{RowBufGuard, sift_r3_rowbuf_add, sift_rowbuf_rows};
 use crate::f2::storage::test_sql::common::{
@@ -372,7 +372,7 @@ fn write_rows(
             let i = if reverse { n - 1 - j } else { j };
             let k = base + i64::from(i);
             let (mv, mn, dv, _dn, sv, sn) = gen_row(mode, k);
-            let mut cells: [CCell; F2_NCOLS] = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut cells: [CSiftCell; F2_NCOLS] = sift_pg_base::zero::FromZeros::new_zeroed();
             cells[0].i = k;
             cells[1].isnull = sn;
             cells[1].s = sv.as_ptr().cast();

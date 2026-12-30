@@ -1,9 +1,11 @@
+use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
+use crate::f2::storage::abi::base::{sift_f2d_alloc_huge, sift_f2d_repalloc_huge};
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT};
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{invalid_err, limit_err};
 use crate::f2::storage::l0::rowbuf::{
-    CCell, CPartSpec, CRowBuf, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, rowbuf_is_child, rowbuf_is_group, sift_r3_rb_alloc,
-    sift_r3_rb_ctx_create_exact, sift_r3_rb_ctx_delete, sift_r3_rb_elem_cap, sift_r3_rb_repalloc_huge,
-    sift_r3_rb_row_cap, sift_r3_rb_str_arena_copy, sift_r3_rb_str_arena_init, spec_int_keys,
+    CRowBuf, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, rowbuf_is_child, rowbuf_is_group, sift_r3_rb_ctx_create_exact,
+    sift_r3_rb_elem_cap, sift_r3_rb_row_cap, sift_r3_rb_str_arena_copy, sift_r3_rb_str_arena_init, spec_int_keys,
 };
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -18,14 +20,6 @@ use sift_pg_core::sys::root::range::{
 fn value_slot_bytes(kind: c_int) -> u32 {
     if kind == SIFT_CELL_INT as i32 || kind == SIFT_CELL_F8 as i32 { 10 } else { 14 }
 }
-#[inline]
-fn rb_alloc(cx: *mut HostMemCtx, bytes: usize, zero: bool, huge: bool) -> Result<*mut c_void, SiftError> {
-    unsafe { sift_r3_rb_alloc(cx, bytes, zero, huge) }
-}
-#[inline]
-fn rb_repalloc_huge(p: *mut c_void, bytes: usize) -> Result<*mut c_void, SiftError> {
-    unsafe { sift_r3_rb_repalloc_huge(p, bytes) }
-}
 fn grow_zero(
     cx: *mut HostMemCtx,
     arr: &mut *mut c_void,
@@ -34,7 +28,10 @@ fn grow_zero(
     newn: usize,
 ) -> Result<(), SiftError> {
     let bytes = newn * esz;
-    let grown = if arr.is_null() { rb_alloc(cx, bytes, false, true)? } else { rb_repalloc_huge(*arr, bytes)? };
+    // SAFETY: a chunk that is not null came from `cx`.
+    let grown = unsafe {
+        if arr.is_null() { sift_f2d_alloc_huge(cx, bytes, false)? } else { sift_f2d_repalloc_huge(*arr, bytes)? }
+    };
     if newn > oldn {
         unsafe { sift_pg_base::guard::opt_slice_mut(grown.cast::<u8>().add(oldn * esz), (newn - oldn) * esz).fill(0) };
     }
@@ -44,7 +41,14 @@ fn grow_zero(
 fn grow_huge_ptr<T>(cx: *mut HostMemCtx, arr: &mut *mut T, oldn: usize, newn: usize) -> Result<(), SiftError> {
     let bytes = newn * core::mem::size_of::<T>();
     let zero = arr.is_null() || oldn == 0;
-    let grown = if arr.is_null() { rb_alloc(cx, bytes, false, true)? } else { rb_repalloc_huge((*arr).cast(), bytes)? };
+    // SAFETY: a chunk that is not null came from `cx`.
+    let grown = unsafe {
+        if arr.is_null() {
+            sift_f2d_alloc_huge(cx, bytes, false)?
+        } else {
+            sift_f2d_repalloc_huge((*arr).cast(), bytes)?
+        }
+    };
     if zero && bytes > 0 {
         unsafe { sift_pg_base::guard::opt_slice_mut(grown.cast::<u8>(), bytes).fill(0) };
     }
@@ -55,9 +59,9 @@ fn build_groups(rb: &mut CRowBuf) -> Result<(), SiftError> {
     unsafe {
         let nc = rb.ncols as usize;
         let mut group_of = vec![-1i16; nc];
-        rb.groups = rb_alloc(rb.cx.cast(), nc * 2, false, false)?.cast::<i16>();
-        rb.child_off = rb_alloc(rb.cx.cast(), (nc + 1) * 2, true, false)?.cast::<i16>();
-        rb.children = rb_alloc(rb.cx.cast(), nc * 2, false, false)?.cast::<i16>();
+        rb.groups = sift_f2d_alloc_huge(rb.cx.cast(), nc * 2, false)?.cast::<i16>();
+        rb.child_off = sift_f2d_alloc_huge(rb.cx.cast(), (nc + 1) * 2, true)?.cast::<i16>();
+        rb.children = sift_f2d_alloc_huge(rb.cx.cast(), nc * 2, false)?.cast::<i16>();
         for (g, slot) in group_of.iter_mut().enumerate().take(nc) {
             if rowbuf_is_group(rb, g) {
                 *slot = rb.ngroups;
@@ -89,11 +93,11 @@ fn build_groups(rb: &mut CRowBuf) -> Result<(), SiftError> {
         Ok(())
     }
 }
-pub(crate) fn rowbuf_new_named_impl(spec: &CPartSpec, name: *const c_char) -> Result<*mut CRowBuf, SiftError> {
+pub(crate) fn rowbuf_new_named_impl(spec: &CSiftPartSpec, name: *const c_char) -> Result<*mut CRowBuf, SiftError> {
     unsafe {
         let cx = sift_r3_rb_ctx_create_exact(name)?;
         let res: Result<*mut CRowBuf, SiftError> = (|| {
-            let rb_ptr = rb_alloc(cx, core::mem::size_of::<CRowBuf>(), true, false)?.cast::<CRowBuf>();
+            let rb_ptr = sift_f2d_alloc_huge(cx, core::mem::size_of::<CRowBuf>(), true)?.cast::<CRowBuf>();
             let rb = &mut *rb_ptr;
             let ncols = spec.ncols;
             rb.cx = cx.cast();
@@ -105,7 +109,7 @@ pub(crate) fn rowbuf_new_named_impl(spec: &CPartSpec, name: *const c_char) -> Re
             }
             let nc = ncols as usize;
             let alloc_arr = |n: usize, elem_sz: usize, zero: bool| -> Result<*mut c_void, SiftError> {
-                rb_alloc(cx, n * elem_sz, zero, false)
+                sift_f2d_alloc_huge(cx, n * elem_sz, zero)
             };
             let ptr_sz = core::mem::size_of::<usize>();
             rb.kinds = alloc_arr(nc, 4, false)?.cast::<c_int>();
@@ -124,14 +128,14 @@ pub(crate) fn rowbuf_new_named_impl(spec: &CPartSpec, name: *const c_char) -> Re
             rb.subxid = alloc_arr(0, 1, false)?.cast();
             rb.keys = alloc_arr(0, 1, false)?.cast();
             if !spec.parent.is_null() {
-                rb.parent = rb_alloc(cx, nc * 2, false, false)?.cast::<i16>();
+                rb.parent = sift_f2d_alloc_huge(cx, nc * 2, false)?.cast::<i16>();
                 sift_pg_base::guard::copy_opt(spec.parent, rb.parent, nc);
-                rb.estart = rb_alloc(cx, nc * core::mem::size_of::<*mut u32>(), true, false)?.cast();
-                rb.nelem = rb_alloc(cx, nc * 4, true, false)?.cast();
-                rb.ecap = rb_alloc(cx, nc * 4, true, false)?.cast();
+                rb.estart = sift_f2d_alloc_huge(cx, nc * core::mem::size_of::<*mut u32>(), true)?.cast();
+                rb.nelem = sift_f2d_alloc_huge(cx, nc * 4, true)?.cast();
+                rb.ecap = sift_f2d_alloc_huge(cx, nc * 4, true)?.cast();
                 for &p in sift_pg_base::guard::opt_slice(rb.parent, nc) {
                     if p >= 0 {
-                        let es = rb_alloc(cx, 2 * 4, true, false)?.cast::<u32>();
+                        let es = sift_f2d_alloc_huge(cx, 2 * 4, true)?.cast::<u32>();
                         *rb.estart.add(p as usize) = es;
                     }
                 }
@@ -146,7 +150,7 @@ pub(crate) fn rowbuf_new_named_impl(spec: &CPartSpec, name: *const c_char) -> Re
             Ok(rb_ptr)
         })();
         if res.is_err() {
-            sift_r3_rb_ctx_delete(cx);
+            pg_mcxt_delete(cx);
         }
         res
     }
@@ -210,7 +214,7 @@ pub(super) fn reserve(rb: &mut CRowBuf, extra: c_int) -> Result<(), SiftError> {
             }
             grow_column(rb, c, oldmax, grown)?;
             if rowbuf_is_group(rb, c) {
-                let es = rb_repalloc_huge((*rb.estart.add(c)).cast(), (grown + 1) * 4)?;
+                let es = sift_f2d_repalloc_huge((*rb.estart.add(c)).cast(), (grown + 1) * 4)?;
                 *rb.estart.add(c) = es.cast::<u32>();
             }
         }
@@ -240,10 +244,10 @@ pub(super) fn reserve_elems(rb: &mut CRowBuf, c: usize, need: u64) -> Result<(),
 fn column_cap(rb: &CRowBuf, c: usize) -> usize {
     if rowbuf_is_child(rb, c) { unsafe { *rb.ecap.add(c) as usize } } else { rb.max as usize }
 }
-fn set_payload(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CCell) -> Result<(), SiftError> {
+fn set_payload(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CSiftCell) -> Result<(), SiftError> {
     unsafe {
         if cell.xplen > 0 {
-            let copy = rb_alloc(rb.cx.cast(), cell.xplen as usize, false, false)?.cast::<u8>();
+            let copy = sift_f2d_alloc_huge(rb.cx.cast(), cell.xplen as usize, false)?.cast::<u8>();
             if (*rb.xpay.add(c)).is_null() {
                 let cap = column_cap(rb, c);
                 let mut xp = ptr::null_mut();
@@ -264,7 +268,7 @@ fn set_payload(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CCell) -> Result<(
         Ok(())
     }
 }
-pub(super) fn set_cell(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CCell) -> Result<(), SiftError> {
+pub(super) fn set_cell(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CSiftCell) -> Result<(), SiftError> {
     unsafe {
         *(*rb.isnull.add(c)).add(idx) = cell.isnull;
         *(*rb.tag.add(c)).add(idx) = cell.tag;
@@ -289,10 +293,13 @@ pub(super) fn set_cell(rb: &mut CRowBuf, idx: usize, c: usize, cell: &CCell) -> 
         Ok(())
     }
 }
-pub(crate) fn rowbuf_cell_impl(rb: &CRowBuf, c: usize, idx: usize) -> CCell {
+pub(crate) fn rowbuf_cell_impl(rb: &CRowBuf, c: usize, idx: usize) -> CSiftCell {
     unsafe {
-        let mut cell =
-            CCell { isnull: *(*rb.isnull.add(c)).add(idx), tag: *(*rb.tag.add(c)).add(idx), ..CCell::default() };
+        let mut cell = CSiftCell {
+            isnull: *(*rb.isnull.add(c)).add(idx),
+            tag: *(*rb.tag.add(c)).add(idx),
+            ..CSiftCell::default()
+        };
         let kind = *rb.kinds.add(c);
         if kind == SIFT_CELL_INT as i32 {
             cell.i = *(*rb.i.add(c)).add(idx);
@@ -356,8 +363,8 @@ pub(super) fn group_end(rb: &mut CRowBuf, gi: usize, cnt: u32) {
     }
 }
 pub(crate) fn pack_row_key(
-    spec: &CPartSpec,
-    cells: *const CCell,
+    spec: &CSiftPartSpec,
+    cells: *const CSiftCell,
     tid: Option<u64>,
     key: *mut u8,
 ) -> Result<(), SiftError> {

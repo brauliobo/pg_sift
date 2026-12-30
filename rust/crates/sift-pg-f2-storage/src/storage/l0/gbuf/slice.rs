@@ -1,3 +1,4 @@
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
 use crate::f2::storage::common::{corrupt_err, maxalign_u64};
 use crate::f2::storage::granule::part::CLazyGranule;
@@ -8,7 +9,6 @@ use crate::f2::storage::l0::gbuf::{
     SIFT_PAGE_PAYLOAD, sift_r3_gb_granule_open_part_try, sift_r3_gb_part_read_bytes_no_page_try,
     sift_r3_gb_part_read_ranges_no_page_try,
 };
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::guard::call_host;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -28,7 +28,7 @@ fn slice_prefix_len(base: u64, hdrlen: u32, data_len: u32) -> u32 {
     hdrlen + ((data_len - hdrlen) as u64).min(rem_page) as u32
 }
 fn alloc_in(cx: *mut sift_abi::HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    Ok(unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, false)? }.cast())
+    Ok(unsafe { sift_f2d_alloc_huge(cx, bytes.max(1), zero)? }.cast())
 }
 fn read_slice_batch(
     rel: *mut HostRel,

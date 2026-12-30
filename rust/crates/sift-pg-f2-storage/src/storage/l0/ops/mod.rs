@@ -1,4 +1,5 @@
 pub use crate::f2::manifest::aux::sift_l0_bounds_contains;
+use crate::f2::storage::common::pg_mcxt_delete;
 pub use crate::f2::storage::part::vis::sift_vis_deleted;
 pub use crate::f2::storage::root::entry::sift_f2_spec_key_sig;
 pub use sift_abi::format::{SIFT_BOUND_BYTES, SIFT_PAGE_PAYLOAD};
@@ -316,7 +317,6 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
     use crate::f2::storage::codec::p1::{sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_release_os};
     use crate::f2::storage::l0::delvec::sift_r3_dv_alloc_scratch_cx;
     use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_new_named;
-    use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
     unsafe {
         let cur = sift_r3_mcxt_current();
         let cx = sift_r3_dv_alloc_scratch_cx(cur, c"sift l0 slab flush".as_ptr())?;
@@ -355,7 +355,7 @@ pub(crate) unsafe fn sift_r3_l0_slab_flush_cold_try(
         })();
         let freed = sift_r3_p1_ctx_mem_allocated(cx.cast());
         drop(_mcxt);
-        sift_r3_rb_ctx_delete(cx.cast());
+        pg_mcxt_delete(cx.cast());
         sift_r3_p1_mem_release_os(freed);
         res
     }

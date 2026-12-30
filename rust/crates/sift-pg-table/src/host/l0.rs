@@ -148,8 +148,6 @@ rs_try fn sift_r3_pin_open(
 rs_unsafe fn sift_r3_pin_tidx(rel: *mut HostRel,
     pin_p: *mut c_void,
     out: *mut *const c_void) -> Result<(), sift_host::SiftError>;
-rs_unsafe fn sift_r3_rb_ctx_delete(cx: *mut sift_abi::HostMemCtx);
-rs_unsafe fn sift_r3_rb_ctx_reset(cx: *mut sift_abi::HostMemCtx);
 rs_try fn sift_r3_row_key(
     spec: *const c_void,
     cells: *const c_void,

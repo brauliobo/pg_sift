@@ -525,7 +525,7 @@ pub unsafe fn sift_f2d_uniq_filter_begin_try(
             return Err(sift_host::SiftError::oom("out of memory", ""));
         }
         let scratch = if info.need_scratch {
-            crate::f2::storage::l0::rowbuf::rb_ctx_create_res(cx, c"sift uniq filter scratch".as_ptr())?
+            crate::f2::storage::abi::base::sift_f2d_mcxt_create(cx, c"sift uniq filter scratch".as_ptr())?
         } else {
             ptr::null_mut()
         };
@@ -611,11 +611,11 @@ pub unsafe fn sift_f2d_uniq_filter_add_cols_try(
                 br.nkeys += 1;
             }
             if !br.scratch.is_null() && ((r + 1) % 256) == 0 {
-                crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(br.scratch);
+                crate::f2::storage::common::pg_mcxt_reset(br.scratch);
             }
         }
         if !br.scratch.is_null() {
-            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(br.scratch);
+            crate::f2::storage::common::pg_mcxt_reset(br.scratch);
         }
         Ok(())
     }
@@ -627,7 +627,7 @@ pub unsafe fn sift_f2d_uniq_filter_finish(b: *mut UniqFilterBuild, len_out: *mut
             return ptr::null_mut();
         };
         if !br.scratch.is_null() {
-            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(br.scratch);
+            crate::f2::storage::common::pg_mcxt_delete(br.scratch);
         }
         if br.aborted {
             return ptr::null_mut();

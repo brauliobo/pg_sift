@@ -8,7 +8,7 @@ use sift_host::SiftError;
 
 fn try_morton_cluster(
     rb: &mut CRowBuf,
-    spec: &CPartSpec,
+    spec: &CSiftPartSpec,
     orig_kinds: *const c_int,
     g0: usize,
     e_avg: f64,
@@ -113,7 +113,7 @@ fn gate_note(gate: *mut CClusterGate, trial: bool, moved: bool) -> bool {
 }
 fn cluster_internal(
     rb: &mut CRowBuf,
-    spec: &CPartSpec,
+    spec: &CSiftPartSpec,
     tier: c_int,
     gate: *mut CClusterGate,
     orig_kinds: *const c_int,
@@ -186,7 +186,7 @@ fn cluster_internal(
         Ok(gate_note(gate, trial, moved))
     }
 }
-fn granule_key_range_impl(spec: &CPartSpec, v: &CGranuleView, out: &mut CGranuleKeyRange) -> Result<(), SiftError> {
+fn granule_key_range_impl(spec: &CSiftPartSpec, v: &CGranuleView, out: &mut CGranuleKeyRange) -> Result<(), SiftError> {
     unsafe {
         let nint = spec_int_keys(spec) as usize;
         let n = (*v.hdr).nrows as usize;
@@ -206,13 +206,13 @@ fn granule_key_range_impl(spec: &CPartSpec, v: &CGranuleView, out: &mut CGranule
             ints[k] = iv;
             nulls[k] = nv;
         }
-        let mut cells = vec![CCell::default(); (spec.ncols as usize).max(1)];
+        let mut cells = vec![CSiftCell::default(); (spec.ncols as usize).max(1)];
         let mut key = [0u8; SIFT_BOUND_BYTES];
         let mut prefix = [0u8; SIFT_BOUND_BYTES];
         for r in 0..n {
             for k in 0..nint {
                 let col = (*spec.sort_cols.add(k)) as usize;
-                cells[col] = CCell { isnull: nulls[k][r], i: ints[k][r], ..CCell::default() };
+                cells[col] = CSiftCell { isnull: nulls[k][r], i: ints[k][r], ..CSiftCell::default() };
             }
             pack_row_key(spec, cells.as_ptr(), Some(tids[r]), key.as_mut_ptr())?;
             pack_row_key(spec, cells.as_ptr(), None, prefix.as_mut_ptr())?;
@@ -235,7 +235,7 @@ fn granule_key_range_impl(spec: &CPartSpec, v: &CGranuleView, out: &mut CGranule
 
 pub unsafe fn sift_r3_rowbuf_cluster_ex(
     rb: *mut CRowBuf,
-    spec: *const CPartSpec,
+    spec: *const CSiftPartSpec,
     tier: c_int,
     gate: *mut CClusterGate,
     orig_kinds: *const c_int,
@@ -250,7 +250,7 @@ pub unsafe fn sift_r3_rowbuf_cluster_ex(
     }
 }
 pub fn sift_r3_granule_key_range(
-    spec: &CPartSpec,
+    spec: &CSiftPartSpec,
     v: &CGranuleView,
     out: &mut CGranuleKeyRange,
 ) -> Result<(), SiftError> {

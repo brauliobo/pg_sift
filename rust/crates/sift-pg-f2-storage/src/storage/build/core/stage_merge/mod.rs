@@ -3,6 +3,7 @@ pub use self::plan::{
     sift_r3_f2_stage_merge_fanin, sift_r3_f2_stage_merge_parallel, sift_r3_f2_stage_merge_partition,
     sift_r3_f2_stage_merge_serial, sift_r3_f2_stage_own_fds, sift_r3_f2_stage_reduce,
 };
+use crate::abi::sift_types::CSiftPartSpec;
 use crate::c::sift_host_limit_get;
 use crate::f2::storage::abi::base::CPartDesc;
 use crate::f2::storage::abi::granule::CStringInfoData;
@@ -43,9 +44,9 @@ use crate::f2::storage::build::stage_slice::CSliceStageDel;
 use crate::f2::storage::codec::p1::{
     sift_r3_p1_ctx_mem_allocated, sift_r3_p1_mem_delete_release, sift_r3_p1_mem_release_os,
 };
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{corrupt_err, host_realloc, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::sb_init;
-use crate::f2::storage::l0::rowbuf::{CPartSpec, sift_r3_rb_ctx_delete};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
@@ -80,7 +81,7 @@ unsafe fn open_batch_cursors(
     batch_cx: *mut HostMemCtx,
     batch: *const CStageSlice,
     k: c_int,
-    spec: *const CPartSpec,
+    spec: *const CSiftPartSpec,
     is_group_parent: *const bool,
     reduce: &[*mut HostBufFile; 2],
     reduce_out: *mut HostBufFile,
@@ -238,7 +239,7 @@ unsafe fn stage_merge_batch(
         let batch_cx = bs_allocset_create(merge_cx, c"sift f2 stage batch".as_ptr())?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(batch_cx);
         let validate = (*batch).keys_only;
-        let spec: *const CPartSpec = if validate { &st.key_spec } else { f2rel_spec(st.f) };
+        let spec: *const CSiftPartSpec = if validate { &st.key_spec } else { f2rel_spec(st.f) };
         let mut cursors: Vec<*mut CStageSliceCursor> = vec![ptr::null_mut(); k as usize];
         let mut handles: Vec<BatchSpillHandle> = Vec::with_capacity(k.max(1) as usize);
         let mut shared_comp = CStringInfoData { data: ptr::null_mut(), len: 0, maxlen: 0, cursor: 0, pad: 0 };
@@ -390,7 +391,7 @@ unsafe fn stage_merge_batch(
         }
         let batch_freed = sift_r3_p1_ctx_mem_allocated(batch_cx);
         drop(_mcxt);
-        sift_r3_rb_ctx_delete(batch_cx);
+        pg_mcxt_delete(batch_cx);
         sift_r3_p1_mem_release_os(batch_freed);
         body_res
     }

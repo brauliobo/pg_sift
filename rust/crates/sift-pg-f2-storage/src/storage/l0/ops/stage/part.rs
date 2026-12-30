@@ -1,3 +1,4 @@
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::common::{raw_slice, raw_slice_mut, scope_free};
 use crate::f2::storage::l0::ops::{
     CL0Bounds, CStageBy, CStagePart, SIFT_BOUND_BYTES, SIFT_BOUND_TID_MAX, SIFT_STAGE_HEAP_REFS, rb_mem_bytes, rb_n,
@@ -9,7 +10,6 @@ use crate::f2::storage::l0::ops::{
     st_cap_parts_mut, st_cx, st_dels, st_ndels_mut, st_ndropped_mut, st_nparts_mut, st_part_htab_mask_mut,
     st_part_htab_slot, st_parts_slot, st_routing_mut, st_row_source, st_spec, st_sub_max_mut, st_updates_slot,
 };
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, HostTransactionStage};
@@ -45,7 +45,7 @@ fn part_htab_rebuild(st: *mut HostTransactionStage) -> Result<(), SiftError> {
         }
         let cap = stage_part_htab_cap(nparts);
         let mask = cap - 1;
-        let ht = sift_r3_rb_alloc(st_cx(st), (cap as usize) * 4, true, false)?.cast::<u32>();
+        let ht = sift_f2d_alloc_huge(st_cx(st), (cap as usize) * 4, true)?.cast::<u32>();
         *slot = ht;
         *st_part_htab_mask_mut(st) = mask;
         let ht_s = raw_slice_mut(ht, cap as usize);

@@ -1,5 +1,6 @@
 use crate::c::sift_host_hash_bytes;
 use crate::codec_policy::SiftCcPolicy;
+use crate::f2::storage::abi::base::sift_f2d_mcxt_create;
 use crate::f2::storage::abi::base::{CColPromo, CPartBuf};
 use crate::f2::storage::abi::granule::{
     CStringInfoData, SIFT_DICT_KIND_FSST, SIFT_DICT_KIND_STR, SIFT_DICT_KIND_ZSTD, SIFT_FSST_SIZE,
@@ -17,7 +18,6 @@ use crate::f2::storage::codec::p1::{
 use crate::f2::storage::common::{invalid_err, raw_slice, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{cc_policy_tier_impl, sb_append, sb_append_raw, sb_init};
 use crate::f2::storage::granule::enc_str::dict_code_impl;
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_create;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostMemCtx;
@@ -117,7 +117,7 @@ pub(crate) unsafe fn rb_ctx_create_named(
     parent: *mut HostMemCtx,
     name: &core::ffi::CStr,
 ) -> Result<*mut HostMemCtx, SiftError> {
-    unsafe { sift_r3_rb_ctx_create(parent, name.as_ptr()) }
+    unsafe { sift_f2d_mcxt_create(parent, name.as_ptr()) }
 }
 pub(crate) unsafe fn rb_ctx_create_pair(
     parent: *mut HostMemCtx,

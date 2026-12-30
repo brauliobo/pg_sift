@@ -69,7 +69,7 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
             cur.scratch_buf = {
                 let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(core::ptr::from_ref(cur).cast()));
                 if !cur.scratch_buf.is_null() {
-                    sift_r3_rb_repalloc_huge(cur.scratch_buf.cast(), new_cap)?.cast::<c_char>()
+                    sift_f2d_repalloc_huge(cur.scratch_buf.cast(), new_cap)?.cast::<c_char>()
                 } else {
                     scope_alloc_huge(new_cap)?.cast::<c_char>()
                 }
@@ -173,7 +173,7 @@ pub(super) fn load_chunk(cur: &mut CStageSliceCursor) -> Result<bool, SiftError>
 pub(crate) unsafe fn stage_cursor_open_impl(
     merge_cx: *mut sift_abi::HostMemCtx,
     slice_ptr: *const CStageSlice,
-    spec: *const CPartSpec,
+    spec: *const CSiftPartSpec,
     is_group_parent: *const bool,
     io_cap: u32,
     mem_base: *const c_void,
@@ -313,12 +313,12 @@ pub(super) fn cursor_cmp_col(a: &CStageSliceCursor, ra: usize, b: &CStageSliceCu
         }
     }
 }
-pub(super) fn col_view_cell(cv: &CStageColView, kind: c_int, idx: usize) -> CCell {
+pub(super) fn col_view_cell(cv: &CStageColView, kind: c_int, idx: usize) -> CSiftCell {
     unsafe {
-        let mut cell = CCell {
+        let mut cell = CSiftCell {
             isnull: cv.all_null || (!cv.isnull.is_null() && *cv.isnull.add(idx)),
             tag: if !cv.tag.is_null() { *cv.tag.add(idx) } else { 0 },
-            ..CCell::default()
+            ..CSiftCell::default()
         };
         if !cell.isnull {
             if kind == SIFT_CELL_INT as i32 {
@@ -355,7 +355,7 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
             let nc = spec.ncols.max(1) as usize;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(cur_ptr.cast()));
             ext.emit_ncols = nc as i32;
-            ext.emit_cells = scope_alloc(nc * core::mem::size_of::<CCell>(), false)?.cast();
+            ext.emit_cells = scope_alloc(nc * core::mem::size_of::<CSiftCell>(), false)?.cast();
             ext.emit_elem = scope_alloc(nc * 8, true)?.cast();
             ext.emit_elem_buf = scope_alloc(nc * 8, true)?.cast();
             ext.emit_elem_cap = scope_alloc(nc * 4, true)?.cast();
@@ -376,14 +376,14 @@ pub(crate) unsafe fn stage_cursor_emit_impl(
                 } else {
                     if cnt as u32 > *ext.emit_elem_cap.add(c) {
                         let ncap = (cnt as u32).max(16).max((*ext.emit_elem_cap.add(c)).saturating_mul(2));
-                        let bytes = (ncap as usize) * core::mem::size_of::<CCell>();
+                        let bytes = (ncap as usize) * core::mem::size_of::<CSiftCell>();
                         let prev = *ext.emit_elem_buf.add(c);
                         *ext.emit_elem_buf.add(c) = {
                             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(sift_r3_st_chunk_cx(cur_ptr.cast()));
                             if !prev.is_null() {
-                                crate::f2::storage::common::host_realloc(prev.cast(), bytes)?.cast::<CCell>()
+                                crate::f2::storage::common::host_realloc(prev.cast(), bytes)?.cast::<CSiftCell>()
                             } else {
-                                scope_alloc(bytes, false)?.cast::<CCell>()
+                                scope_alloc(bytes, false)?.cast::<CSiftCell>()
                             }
                         };
                         *ext.emit_elem_cap.add(c) = ncap;

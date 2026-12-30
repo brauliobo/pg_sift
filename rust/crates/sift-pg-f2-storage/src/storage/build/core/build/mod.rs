@@ -1,3 +1,5 @@
+use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use sift_pg_base::zero::FromZeros;
 pub mod exports;
 mod run;
@@ -32,10 +34,7 @@ use crate::f2::storage::codec::p1::{
 };
 use crate::f2::storage::common::{MAX_ALLOC_SIZE, corrupt_err, host_realloc, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::SIFT_PART_FLAG_BUILT;
-use crate::f2::storage::l0::rowbuf::{
-    CCell, CPartSpec, CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, sift_r3_rb_ctx_delete,
-    sift_r3_rb_ctx_reset,
-};
+use crate::f2::storage::l0::rowbuf::{CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS};
 pub use crate::storage::build::core::build::exports::*;
 use core::ffi::{c_int, c_void};
 use core::ptr;
@@ -133,11 +132,11 @@ fn b_rb(b: CBuildPtr) -> *mut *mut CRowBuf {
     unsafe { b.field(304) }
 }
 #[inline]
-fn b_cells(b: CBuildPtr) -> *mut *mut CCell {
+fn b_cells(b: CBuildPtr) -> *mut *mut CSiftCell {
     unsafe { b.field(312) }
 }
 #[inline]
-fn b_elem(b: CBuildPtr) -> *mut *mut *mut CCell {
+fn b_elem(b: CBuildPtr) -> *mut *mut *mut CSiftCell {
     unsafe { b.field(320) }
 }
 #[inline]
@@ -232,7 +231,7 @@ pub fn sift_r3_bld_lwlock_release(lock: *mut c_void) {
 #[inline]
 pub unsafe fn sift_r3_bld_rowbuf_cluster_try(
     rb: *mut CRowBuf,
-    spec: *const CPartSpec,
+    spec: *const CSiftPartSpec,
     tier: c_int,
 ) -> Result<(), sift_host::SiftError> {
     let mut moved = false;
@@ -250,7 +249,7 @@ pub unsafe fn sift_r3_bld_rowbuf_cluster_try(
     }
 }
 #[inline]
-pub unsafe fn sift_r3_bld_rowbuf_sort_try(rb: *mut CRowBuf, spec: *const CPartSpec) -> Result<(), SiftError> {
+pub unsafe fn sift_r3_bld_rowbuf_sort_try(rb: *mut CRowBuf, spec: *const CSiftPartSpec) -> Result<(), SiftError> {
     unsafe { crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort(rb.cast(), spec.cast()) };
     Ok(())
 }
@@ -263,7 +262,7 @@ pub fn sift_r3_bld_progress_build_count(done: c_int, total: c_int) {
     crate::host::sift_progress_build_count(done as u64, total as u64);
 }
 #[inline]
-pub unsafe fn sift_r3_bld_row_key_prefix(spec: &CPartSpec, cells: *const CCell, out: *mut u8) {
+pub unsafe fn sift_r3_bld_row_key_prefix(spec: &CSiftPartSpec, cells: *const CSiftCell, out: *mut u8) {
     unsafe { crate::f2::storage::l0::rowbuf::api::sift_row_key_prefix(spec, cells, out) };
 }
 pub use crate::f2::storage::build::core::par::sift_r3_f2_build_par as sift_r3_bld_par_run_try;

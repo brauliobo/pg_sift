@@ -279,7 +279,7 @@ pub(crate) unsafe fn sift_preagg_index_dictionary(
 pub(crate) unsafe fn sift_preagg_part_dicts(
     rel: *mut sift_abi::HostRel,
     part: *const sift_pg_col::host::types::CSiftPart,
-    remap: *const super::abi::CColRemap,
+    remap: *const super::abi::CSiftColRemap,
     spec: *const crate::preagg::api::abi::CPreaggIndexSpec,
     dicts: *mut *const SiftDictEnc,
 ) -> *mut sift_abi::PgBitmapset {

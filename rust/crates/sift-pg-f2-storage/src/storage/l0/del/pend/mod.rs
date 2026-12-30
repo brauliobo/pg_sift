@@ -1,3 +1,4 @@
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use sift_abi::pg::BLCKSZ;
 pub mod stamp;
 use crate::f2::storage::abi::base::CPendDelRec;
@@ -10,7 +11,6 @@ use crate::f2::storage::l0::del::{
     sift_r3_del_global_vis_removable_fxid, sift_r3_del_page_get_used, sift_r3_del_pd_read_page_try,
 };
 use crate::f2::storage::l0::delvec::{CChainStamp, fxid_follows, fxid_is_valid, xid_is_normal};
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 pub use crate::storage::l0::del::pend::stamp::{
     SiftR3PendDelReadChainArgs, sift_pdel_idx_free, sift_pdel_idx_release, sift_r3_pdel_idx_build,
     sift_r3_pdel_idx_chain, sift_r3_pend_del_read_chain, sift_r3_pend_del_settleable, sift_r3_pend_del_stamp,
@@ -117,7 +117,7 @@ fn pd_decode(page: *const u8, out: &mut [CPendDelRec]) -> Option<usize> {
 pub(crate) fn alloc_huge(bytes: usize, zero: bool) -> Result<*mut c_void, SiftError> {
     unsafe {
         let cx = sift_r3_mcxt_current();
-        sift_r3_rb_alloc(cx, bytes.max(1), zero, true)
+        sift_f2d_alloc_huge(cx, bytes.max(1), zero)
     }
 }
 #[inline]

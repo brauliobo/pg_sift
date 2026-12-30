@@ -1,3 +1,4 @@
+use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 pub use crate::f2::consts::SIFT_STAGE_CHUNK_ROWS;
 use crate::f2::storage::abi::base::CPendDelRec;
 pub use crate::f2::storage::abi::consts::SIFT_EPOCH_NONE;
@@ -6,7 +7,7 @@ use crate::f2::storage::abi::granule_gp::SIFT_CELL_INT;
 use crate::f2::storage::build::core::{CBuildRange, CStageSliceCursor};
 use crate::f2::storage::build::stage_slice::{CSliceStageDel, CStageChunkHdr, CStageDelHash};
 use crate::f2::storage::codec::p1::CF2Rel;
-use crate::f2::storage::l0::rowbuf::{CCell, CPartSpec, CRowBuf};
+use crate::f2::storage::l0::rowbuf::CRowBuf;
 use core::ffi::{c_int, c_void};
 use core::sync::atomic::AtomicU32;
 use sift_abi::HostRel;
@@ -142,9 +143,9 @@ pub struct CStageScratchSlab {
 #[derive(Debug)]
 pub struct CStageSliceCursorExt {
     pub pub_: CStageSliceCursor,
-    pub emit_cells: *mut CCell,
-    pub emit_elem: *mut *mut CCell,
-    pub emit_elem_buf: *mut *mut CCell,
+    pub emit_cells: *mut CSiftCell,
+    pub emit_elem: *mut *mut CSiftCell,
+    pub emit_elem_buf: *mut *mut CSiftCell,
     pub emit_elem_cap: *mut u32,
     pub emit_ncols: c_int,
     pub _pad: u32,
@@ -170,7 +171,7 @@ pub struct CF2Stage {
     pub direct_spill: bool,
     pub keys_cover_order: bool,
     pub _pad2: [u8; 5],
-    pub key_spec: CPartSpec,
+    pub key_spec: CSiftPartSpec,
     pub key_kinds: [c_int; INDEX_MAX_KEYS],
     pub key_order: [u16; INDEX_MAX_KEYS],
     pub worker_id: c_int,
@@ -217,7 +218,7 @@ pub unsafe fn stage_set_cut_epoch_kind(st: &mut CF2Stage, kind: c_int) {
     unsafe { *st.cut.as_mut_ptr().add(20).cast::<c_int>() = kind };
 }
 #[inline]
-pub unsafe fn spec_int_keys(spec: &CPartSpec) -> c_int {
+pub unsafe fn spec_int_keys(spec: &CSiftPartSpec) -> c_int {
     unsafe {
         (0..spec.nsort)
             .take_while(|&n| *spec.kinds.add(*spec.sort_cols.add(n as usize) as usize) == SIFT_CELL_INT as i32)
@@ -259,11 +260,16 @@ pub unsafe fn sift_r3_st_rel_cut(f: *const CF2Rel, cut_out: *mut u8) {
     }
 }
 #[inline]
-pub unsafe fn sift_r3_st_epoch_cut_splits(cut: *const u8, spec: *const CPartSpec) -> bool {
+pub unsafe fn sift_r3_st_epoch_cut_splits(cut: *const u8, spec: *const CSiftPartSpec) -> bool {
     unsafe { crate::f2::storage::compact::epoch::sift_epoch_cut_splits(cut.cast(), spec.cast()) }
 }
 #[inline]
-pub unsafe fn sift_r3_st_epoch_of_row(cut: *const u8, spec: *const CPartSpec, rb: *const CRowBuf, row: c_int) -> i64 {
+pub unsafe fn sift_r3_st_epoch_of_row(
+    cut: *const u8,
+    spec: *const CSiftPartSpec,
+    rb: *const CRowBuf,
+    row: c_int,
+) -> i64 {
     unsafe { crate::f2::storage::compact::epoch::sift_epoch_of_row(cut.cast(), spec.cast(), rb.cast(), row) }
 }
 #[inline]
@@ -290,7 +296,7 @@ pub unsafe fn sift_r3_st_rowbuf_at_cap(rb: *const CRowBuf, extra: c_int) -> bool
     }
 }
 #[inline]
-pub unsafe fn sift_r3_st_rowbuf_sort_perm_try(rb: *const CRowBuf, spec: *const CPartSpec, perm: *mut c_int) {
+pub unsafe fn sift_r3_st_rowbuf_sort_perm_try(rb: *const CRowBuf, spec: *const CSiftPartSpec, perm: *mut c_int) {
     unsafe {
         crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort_perm(rb.cast(), spec.cast(), perm);
     }

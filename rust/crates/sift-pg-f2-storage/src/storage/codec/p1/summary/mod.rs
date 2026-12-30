@@ -14,11 +14,12 @@ use crate::f2::storage::codec::p1::{
     SIFT_P1_STR_SAMPLE_BYTES, SIFT_P1_STR_SAMPLES, fmix64, rowbuf_values, sift_r3_p1_ctx_mem_allocated,
     sift_r3_p1_mem_release_os,
 };
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{invalid_err, raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{sb_append, sb_append_raw, sb_init};
 use crate::f2::storage::l0::rowbuf::{
-    CRowBuf, FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, sift_r3_rb_ctx_delete, sift_r3_rowbuf_copy_row,
-    sift_r3_rowbuf_new_named, sift_rowbuf_free,
+    CRowBuf, FROZEN_TRANSACTION_ID, SIFT_CHINT_ASTEXT, sift_r3_rowbuf_copy_row, sift_r3_rowbuf_new_named,
+    sift_rowbuf_free,
 };
 use core::ffi::{c_char, c_void};
 use core::ptr;
@@ -223,7 +224,7 @@ fn p1_summary_begin_impl(f: &CF2Rel, budget: usize, seed: u64) -> Result<*mut CP
         })();
         drop(_mcxt);
         if res.is_err() {
-            sift_r3_rb_ctx_delete(cx);
+            pg_mcxt_delete(cx);
         }
         res
     }

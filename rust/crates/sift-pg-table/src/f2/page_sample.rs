@@ -1,4 +1,4 @@
-use crate::host::{sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset};
+use crate::host::{pg_mcxt_delete, pg_mcxt_reset};
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_pg_base::c::sift_host_free;
@@ -58,7 +58,7 @@ fn page_clear_rows(pg: &mut SiftTblF2PageRs) {
         for r in pg.rows.drain_all() {
             sift_f2_gbuf_unhold(r.gb.cast());
         }
-        sift_r3_rb_ctx_reset(pg.patch_cx);
+        pg_mcxt_reset(pg.patch_cx);
     }
 }
 pub unsafe fn sift_rs_pg_push_row(
@@ -109,7 +109,7 @@ pub unsafe fn sift_rs_tbl_f2_page_end(pg_ptr: *mut SiftTblF2PageRs) {
     page_clear_rows(&mut pg);
     let owner = pg.owner;
     drop(pg);
-    unsafe { sift_r3_rb_ctx_delete(owner.cast()) };
+    unsafe { pg_mcxt_delete(owner.cast()) };
 }
 fn page_load_impl(
     pg: &mut SiftTblF2PageRs,

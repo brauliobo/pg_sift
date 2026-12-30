@@ -1,5 +1,5 @@
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::common::scope_free;
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::l0::uniq::{
     CChainStamp, CItemPointerData, CL0HeapRef, CL0ShardDirData, CRelFileLocator, CUniqSlabKeyFn, INVALID_BLOCK_NUMBER,
     SIFT_L0_HEAPREF_CAP, SIFT_L0_SHARD_ABS_MAX, SIZEOF_PART_TAIL_VIEW, SIZEOF_PARTITION_ENTRY, SIZEOF_PLAN_SNAPSHOT,
@@ -101,7 +101,7 @@ fn tab_to_bloom(f: &mut SlabFilter) {
             f.full = true;
             return;
         }
-        let Ok(bloom) = sift_r3_rb_alloc(f.cx, (bblocks as usize) * SLAB_BLOOM_WORDS * 8, true, false) else {
+        let Ok(bloom) = sift_f2d_alloc_huge(f.cx, (bblocks as usize) * SLAB_BLOOM_WORDS * 8, true) else {
             f.full = true;
             return;
         };
@@ -128,7 +128,7 @@ fn tab_grow(f: &mut SlabFilter) {
             tab_to_bloom(f);
             return;
         }
-        let Ok(tab) = sift_r3_rb_alloc(f.cx, (nslots as usize) * 8, true, false) else {
+        let Ok(tab) = sift_f2d_alloc_huge(f.cx, (nslots as usize) * 8, true) else {
             tab_to_bloom(f);
             return;
         };
@@ -192,7 +192,7 @@ fn filter_reset(f: &mut SlabFilter) -> Result<(), SiftError> {
             if !f.tab.is_null() {
                 scope_free(f.tab);
             }
-            let tab = sift_r3_rb_alloc(f.cx, (SLAB_SLOTS_MIN as usize) * 8, true, false)?.cast::<u64>();
+            let tab = sift_f2d_alloc_huge(f.cx, (SLAB_SLOTS_MIN as usize) * 8, true)?.cast::<u64>();
             f.tab = tab;
             f.nslots = SLAB_SLOTS_MIN;
         } else {

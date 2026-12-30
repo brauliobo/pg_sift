@@ -44,7 +44,7 @@ pub unsafe fn sift_r3_part_read_nonnull_rows(
         if (r.flags & SIFT_CHUNK_COMPRESSED) != 0 {
             let cx = sift_r3_mcxt_current();
             let data_len = gd_data_len(gdesc);
-            let rec = alloc_in(cx, data_len as usize, false, true)?.cast::<c_char>();
+            let rec = alloc_in(cx, data_len as usize, false)?.cast::<c_char>();
             sift_pg_base::guard::copy_opt(hdr.as_ptr(), rec.cast::<u8>(), hdrlen as usize);
             sift_r3_gp_part_read_bytes_try(
                 rel,
@@ -90,7 +90,7 @@ pub(super) fn vers_before(
         let ng = part_ngranules(part) as usize;
         let a = &mut *part_aux(part)?;
         if a.vers_base.is_null() {
-            let vb = alloc_in(a.cx, (ng + 1) * 8, false, false)?.cast::<u64>();
+            let vb = alloc_in(a.cx, (ng + 1) * 8, false)?.cast::<u64>();
             let mut acc = 0u64;
             let slots = vb.cast::<core::mem::MaybeUninit<u64>>();
             let bases = sift_pg_base::guard::opt_slice_mut(slots, ng + 1);
@@ -165,7 +165,7 @@ pub unsafe fn sift_r3_part_read_vers(
                     return Err(corrupt_err(format!("{msg}.")));
                 }
                 let pal_bytes = (h.palette_n as u64) * 8;
-                let pal = alloc_in(a.cx, pal_bytes as usize, false, false)?.cast::<CRowVer>();
+                let pal = alloc_in(a.cx, pal_bytes as usize, false)?.cast::<CRowVer>();
                 crate::f2::storage::part::base::read::part_read_section_bytes_impl(
                     rel,
                     part,
@@ -281,7 +281,7 @@ pub unsafe fn sift_r3_part_read_tstride(
                     return Err(corrupt_err(format!("The time stride index of the part does not hold granule {i}.")));
                 }
             }
-            let kept_off = alloc_in(a.cx, off_len, false, false)?.cast::<u32>();
+            let kept_off = alloc_in(a.cx, off_len, false)?.cast::<u32>();
             sift_pg_base::guard::copy_opt(off.as_ptr(), kept_off, h.ngranules as usize + 1);
             a.tstride_data = data;
             a.tstride_ng = h.ngranules;

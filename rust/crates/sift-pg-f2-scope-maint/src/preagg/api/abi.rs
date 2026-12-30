@@ -49,7 +49,7 @@ const _: () = assert!(size_of::<CDerivedPredicate>() == 40);
 pub struct CPreaggPartInput {
     pub base: *const CDerivedBase,
     pub part: *const CPart,
-    pub remap: *const CColRemap,
+    pub remap: *const CSiftColRemap,
     pub predicate: *const CDerivedPredicate,
     pub dv: *const CDv,
     pub cd_map: *mut c_void,
@@ -117,17 +117,17 @@ pub struct CMergeLookupSources {
 }
 const _: () = assert!(size_of::<CMergeLookupSources>() == 48);
 /// C-ABI mirror of `SiftColRemap` (`src/col/f2/preagg/v2.h`, 40 bytes).
-pub use crate::shared::CSiftColRemap as CColRemap;
-const _: () = assert!(size_of::<CColRemap>() == 40);
+pub use crate::shared::CSiftColRemap;
+const _: () = assert!(size_of::<CSiftColRemap>() == 40);
 use sift_pg_table::leaf::CSiftF2HostOps;
 const _: () = assert!(size_of::<CSiftF2HostOps>() == 128);
 const _: () = assert!(offset_of!(CSiftF2HostOps, build_col_remap) == 104);
 /// C-ABI mirror of `SiftPartSpec` (`src/col/f2/meta.h`, 176 bytes).
-pub use crate::shared::CPartSpec;
-const _: () = assert!(size_of::<CPartSpec>() == 176);
-const _: () = assert!(offset_of!(CPartSpec, map_key) == 80);
-const _: () = assert!(offset_of!(CPartSpec, compress_alg) == 100);
-const _: () = assert!(offset_of!(CPartSpec, parent) == 104);
+pub use crate::shared::CSiftPartSpec;
+const _: () = assert!(size_of::<CSiftPartSpec>() == 176);
+const _: () = assert!(offset_of!(CSiftPartSpec, map_key) == 80);
+const _: () = assert!(offset_of!(CSiftPartSpec, compress_alg) == 100);
+const _: () = assert!(offset_of!(CSiftPartSpec, parent) == 104);
 pub use crate::shared::CColDef;
 const _: () = assert!(size_of::<CColDef>() == 40);
 const _: () = assert!(offset_of!(CColDef, parent) == 2);

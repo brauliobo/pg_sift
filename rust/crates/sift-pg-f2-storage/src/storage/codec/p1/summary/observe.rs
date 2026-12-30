@@ -278,7 +278,7 @@ pub unsafe extern "C" fn sift_p1_summary_free(sum: *mut CP1WorkerSummary) {
             sift_rowbuf_free(sum.preagg_rb);
             sum.preagg_rb = ptr::null_mut();
         }
-        sift_r3_rb_ctx_delete(sum.cx);
+        pg_mcxt_delete(sum.cx);
         sift_r3_p1_mem_release_os(freed);
     }
 }

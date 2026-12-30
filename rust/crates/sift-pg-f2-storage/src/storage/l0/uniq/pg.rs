@@ -6,9 +6,9 @@ use crate::f2::storage::abi::consts::SK_SEARCHNULL;
 pub(super) use crate::f2::storage::abi::consts::{BTEQUAL_STRATEGY, INDEX_MAX_KEYS, SK_ISNULL};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::du::{DeleteMetadata, UniqueIndex, reset_mcxt};
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::granule::part::part_ngranules;
 use crate::f2::storage::l0::gbuf::CPinPtr;
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
 use crate::f2::storage::l0::uniq::parts::sift_r3_uniq_parts_prune;
 use crate::f2::storage::l0::uniq::shm::{
     sift_r3_uniq_shm_probe, sift_uniq_key_add, sift_uniq_key_begin, sift_uniq_shm_release,
@@ -640,7 +640,7 @@ pub unsafe fn sift_r3_uniq_read_part_tags_try(
         let _ = UniqueIndex::new(9, 0, pin).publish_result();
 
         drop(_mcxt);
-        sift_r3_rb_ctx_delete(cx.cast());
+        pg_mcxt_delete(cx.cast());
 
         loop_res?;
         Ok((pt.n, room))

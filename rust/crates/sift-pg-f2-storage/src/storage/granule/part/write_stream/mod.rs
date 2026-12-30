@@ -3,6 +3,7 @@ pub(crate) use self::finish::{add_nonnull_sec, part_rows_writer_finish_impl};
 pub use self::finish::{
     sift_r3_part_rows_writer_append, sift_r3_part_rows_writer_finish, sift_r3_part_rows_writer_open,
 };
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::base::{CColIn, CGranuleDesc, CPartBuf, CPartDesc};
 use crate::f2::storage::abi::granule::{CGranuleIn, CStringInfoData};
 use crate::f2::storage::common::{invalid_err, scope_alloc, scope_free};
@@ -12,7 +13,6 @@ use crate::f2::storage::granule::part::write::{
     sift_granule_xid_bounds, sift_part_add_section, sift_part_compressible_bytes,
 };
 use crate::f2::storage::granule::part::write_abi::*;
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::c_int;
 use core::ptr;
 use sift_abi::{HostMemCtx, HostRel};
@@ -171,10 +171,10 @@ pub(crate) fn part_rows_writer_open_impl(
             crate::f2::storage::root::stor::hooks::sift_f2d_mcxt_create_exact(parent, name.as_ptr())
         };
         let cx = create_ctx(crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current(), c"sift part stream write")?;
-        let w_raw = match sift_r3_rb_alloc(cx, core::mem::size_of::<CPartRowsWriter>(), true, false) {
+        let w_raw = match sift_f2d_alloc_huge(cx, core::mem::size_of::<CPartRowsWriter>(), true) {
             Ok(p) => p,
             Err(e) => {
-                crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx);
+                crate::f2::storage::common::pg_mcxt_delete(cx);
                 return Err(e);
             }
         };
@@ -182,7 +182,7 @@ pub(crate) fn part_rows_writer_open_impl(
         let granule_cx = match create_ctx(cx, c"sift part stream granule encode") {
             Ok(g) => g,
             Err(e) => {
-                crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx);
+                crate::f2::storage::common::pg_mcxt_delete(cx);
                 return Err(e);
             }
         };
@@ -305,7 +305,7 @@ pub(crate) fn part_rows_writer_append_impl(w_ptr: *mut CPartRowsWriter, rows: &C
                 })?;
                 desc.flags |= SIFT_GDESC_HAS_PREAGG | if ok { 0 } else { SIFT_GDESC_PREAGG_SKIP };
             }
-            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset(w.granule_cx);
+            crate::f2::storage::common::pg_mcxt_reset(w.granule_cx);
             w.granule = CPartBuf { data: ptr::null_mut(), len: 0, cap: 0 };
             if !w.dl.is_null() {
                 sift_maint_stage(SIFT_PHASE_LOOKUP as u32, g as u64, w.ng as u64);

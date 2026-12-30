@@ -37,7 +37,6 @@ use crate::f2::storage::granule::part::write_abi::{
     SEC_RANGE_ZONES, SEC_SCHEMA, SEC_SCHEMA_DEFAULTS, SEC_SKIP_INDEX, SEC_TID_INDEX, SEC_TID_OFFSETS,
     SEC_UNIQUE_FILTER, SEC_VARIANT_EXC,
 };
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
 #[inline]
 fn relname_str(rel: *mut HostRel) -> String {
     unsafe {

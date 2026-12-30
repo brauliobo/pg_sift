@@ -325,7 +325,7 @@ pub unsafe fn sift_r3_f2_stage_close(st_ptr: *mut CF2Stage, unwind: bool) {
         }
         let freed = st.pool_used.max(sift_r3_p1_ctx_mem_allocated(st.cx));
         let cx = st.cx;
-        sift_r3_rb_ctx_delete(cx);
+        pg_mcxt_delete(cx);
         sift_r3_p1_mem_release_os(freed);
     }
 }

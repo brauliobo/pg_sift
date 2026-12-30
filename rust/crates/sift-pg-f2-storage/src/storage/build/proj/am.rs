@@ -2,10 +2,11 @@ use super::{
     ProjCursor, sift_proj_cursor_at_granule_end, sift_proj_cursor_close, sift_proj_cursor_max_window,
     sift_proj_cursor_release_buf, sift_r3_proj_rowbuf_free, sift_rs_proj_cursor_next,
 };
+use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::f2::storage::abi::granule_gp::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use crate::f2::storage::common::{raw_slice, scope_free, write_opt};
-use crate::f2::storage::l0::rowbuf::{CCell, FROZEN_TRANSACTION_ID};
-use crate::f2::storage::l0::rowbuf::{CPartSpec, rowbuf_new_named_impl};
+use crate::f2::storage::l0::rowbuf::FROZEN_TRANSACTION_ID;
+use crate::f2::storage::l0::rowbuf::rowbuf_new_named_impl;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -17,7 +18,7 @@ use sift_f2_l0::wire::SIFT_BOUND_BYTES;
 use sift_host::SiftError;
 use sift_pg_table::types::CRowBuf;
 const PROJ_PART_ID: u32 = 1;
-fn new_rows(layout: &CPartSpec) -> Result<*mut CRowBuf, SiftError> {
+fn new_rows(layout: &CSiftPartSpec) -> Result<*mut CRowBuf, SiftError> {
     rowbuf_new_named_impl(layout, c"sift f2 rowbuf".as_ptr())
 }
 unsafe fn sift_r3_pa_rowbuf_row(
@@ -26,7 +27,7 @@ unsafe fn sift_r3_pa_rowbuf_row(
     ncols: c_int,
     tid_out: &mut u64,
     key_out: *mut u8,
-    cells_out: *mut CCell,
+    cells_out: *mut CSiftCell,
 ) {
     let rbuf = unsafe { &*rb.cast::<crate::f2::storage::l0::rowbuf::CRowBuf>() };
     unsafe {
@@ -42,7 +43,7 @@ unsafe fn sift_r3_pa_rowbuf_add_try(
     tid: u64,
     xmin: u32,
     key: *const u8,
-    cells: *const CCell,
+    cells: *const CSiftCell,
 ) -> Result<(), sift_host::SiftError> {
     unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_add(rb.cast(), tid, xmin, 0, 0, key, cells, ptr::null()) }
 }
@@ -60,7 +61,7 @@ struct SpilledRun {
     pos: u64,
     tid: u64,
     key: [u8; SIFT_BOUND_BYTES],
-    cells: Vec<CCell>,
+    cells: Vec<CSiftCell>,
     str_bufs: Vec<Vec<u8>>,
 }
 impl SpilledRun {
@@ -89,7 +90,7 @@ fn spool_read(sp: *mut sift_abi::handles::SiftAggSpec, dst: &mut [u8]) -> Result
     }
     unsafe { sift_r3_pa_spool_read_try(sp, dst.as_mut_ptr().cast(), dst.len()) }
 }
-fn spool_write_cell(sp: *mut sift_abi::handles::SiftAggSpec, kind: c_int, cell: &CCell) -> Result<(), SiftError> {
+fn spool_write_cell(sp: *mut sift_abi::handles::SiftAggSpec, kind: c_int, cell: &CSiftCell) -> Result<(), SiftError> {
     unsafe {
         let hdr = proj_cell_hdr(cell.isnull, cell.tag);
         spool_write(sp, &[hdr])?;
@@ -144,7 +145,7 @@ fn run_read_row(run: &mut SpilledRun, kinds: &[c_int]) -> Result<bool, SiftError
     run.tid = u64::from_ne_bytes(tb);
     spool_read(run.spool.cast(), &mut run.key)?;
     for (c, &kind) in kinds.iter().enumerate() {
-        let mut cell = CCell::default();
+        let mut cell = CSiftCell::default();
         let mut hb = [0u8; 1];
         spool_read(run.spool.cast(), &mut hb)?;
         let (isnull, tag) = proj_cell_hdr_decode(hb[0]);
@@ -203,7 +204,7 @@ fn spill_run_impl(
         crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort((*rows).cast(), layout.cast());
         let n = (&**rows).n;
         let ncols = kinds.len();
-        let mut cells = vec![CCell::default(); ncols];
+        let mut cells = vec![CSiftCell::default(); ncols];
         let mut key = [0u8; SIFT_BOUND_BYTES];
         for r in 0..n {
             let mut tid = 0u64;
@@ -275,7 +276,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
         let mut part_writer = ptr::null_mut();
         let mut part_gen = 0u64;
         let mut where_exc = false;
-        let mut cells = vec![CCell::default(); kinds.len().max(1)];
+        let mut cells = vec![CSiftCell::default(); kinds.len().max(1)];
         let mut key = [0u8; SIFT_BOUND_BYTES];
         let run_res: Result<(), SiftError> = (|| {
             loop {
@@ -336,7 +337,7 @@ pub(crate) unsafe fn sift_rs_proj_write_part(
                 let nc = kinds.len();
                 let mut heap = Vec::with_capacity(runs.len());
                 for (i, run) in runs.iter_mut().enumerate() {
-                    run.cells = vec![CCell::default(); nc];
+                    run.cells = vec![CSiftCell::default(); nc];
                     run.str_bufs = vec![Vec::new(); nc];
                     sift_r3_pa_spool_rewind_try(run.spool.cast())?;
                     if run_read_row(run, &kinds)? {

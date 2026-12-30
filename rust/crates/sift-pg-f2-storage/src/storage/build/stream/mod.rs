@@ -1,3 +1,4 @@
+use crate::f2::storage::abi::base::{sift_f2d_alloc_huge, sift_f2d_repalloc_huge};
 pub use sift_abi::format::SIFT_F2_FMT_2_4;
 use sift_pg_base::zero::FromZeros;
 mod skip;
@@ -17,7 +18,6 @@ use crate::f2::storage::codec::p1::wire::shared_dict_code_impl;
 use crate::f2::storage::codec::p1::{CBuildSharedCodecs, CF2Rel};
 use crate::f2::storage::common::{err_from_buf, invalid_err, maxalign_u64, scope_alloc, scope_free, status_from_eb};
 use crate::f2::storage::granule::enc::sb_append_raw;
-use crate::f2::storage::l0::rowbuf::{sift_r3_rb_alloc, sift_r3_rb_repalloc_huge};
 use crate::f2::storage::meta::key_enc::sift_key_tuple_cmp;
 use crate::f2::storage::meta::key_marks::sift_key_marks_add;
 use crate::f2::storage::part::marks::{CKeyVal, sift_f2_marks_add_granule_sub, sift_f2_marks_cell_val};

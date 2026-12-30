@@ -5,12 +5,12 @@ pub use self::read::{
     sift_r3_wide_read_bytes, sift_wide_disk_bytes,
 };
 use crate::c::sift_host_colz_available;
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CC_ALG_LZ4, SIFT_CC_ALG_NONE, SIFT_CC_ALG_ZSTD, sift_colz_decompress, sift_r3_mcxt_current,
 };
 use crate::f2::storage::common::{corrupt_err, scope_alloc};
 use crate::f2::storage::l0::gbuf::CByteRange;
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::part::base::read::{part_read_phys_bytes_impl, sift_part_section};
 use crate::f2::storage::part::base::{
     CWideBlockDesc, CWideChunkLoc, CWideGranIdx, CWideIdxHdr, CWideMeta, CWideNonGranSeg, CWideStreamHdr,
@@ -51,7 +51,7 @@ fn stream_slot_of(stream_id: u32) -> usize {
     if stream_id == SIFT_WIDE_STREAM_HDR { 0 } else { stream_id as usize + 1 }
 }
 fn alloc_in(cx: *mut HostMemCtx, bytes: usize, zero: bool) -> Result<*mut u8, SiftError> {
-    unsafe { sift_r3_rb_alloc(cx, bytes.max(1), zero, false).map(|p| p.cast()) }
+    unsafe { sift_f2d_alloc_huge(cx, bytes.max(1), zero).map(|p| p.cast()) }
 }
 fn wide_load_stream_dir(
     rel: *mut HostRel,

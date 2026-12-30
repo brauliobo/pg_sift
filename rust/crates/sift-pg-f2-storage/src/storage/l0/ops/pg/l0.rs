@@ -1,3 +1,4 @@
+use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::manifest::common::CSiftPartTailView;
 use crate::f2::manifest::mf::rt_tail::part_tail_read_inner;
 use crate::f2::storage::abi::base::CPartDesc;
@@ -10,7 +11,7 @@ use crate::f2::storage::l0::ops::shard_dir::{CL0Flush, CL0PageIO, CL0ScanVisitor
 use crate::f2::storage::l0::ops::{
     CL0Bounds, CL0Totals, CXlL0Append, SIFT_COMB_HOT_EPOCHS, SIFT_COMB_HOT_STREAK, SIFT_L0_COMPACT_HDR,
 };
-use crate::f2::storage::l0::rowbuf::{CPartSpec, sift_r3_rowbuf_new_named};
+use crate::f2::storage::l0::rowbuf::sift_r3_rowbuf_new_named;
 use crate::f2::storage::l0::uniq::CL0HeapRef;
 use crate::f2::storage::root::stor::{PartitionTier, StoreLayout, stor_globals};
 use core::ffi::{c_char, c_int, c_void};
@@ -184,8 +185,8 @@ pub unsafe fn sift_r3_l0_rowbuf_new_try(
     empty_spec: bool,
 ) -> Result<*mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf, SiftError> {
     unsafe {
-        let z = <CPartSpec as sift_pg_base::zero::FromZeros>::new_zeroed();
-        let sp = if empty_spec { &raw const z } else { spec.cast::<CPartSpec>() };
+        let z = <CSiftPartSpec as sift_pg_base::zero::FromZeros>::new_zeroed();
+        let sp = if empty_spec { &raw const z } else { spec.cast::<CSiftPartSpec>() };
         let mut rb = ptr::null_mut();
         crate::guard::call_host(|err| sift_r3_rowbuf_new_named(sp, c"sift f2 rowbuf".as_ptr(), &mut rb, err))?;
         Ok(rb.cast())

@@ -45,7 +45,7 @@ pub unsafe fn sift_r3_f2_build_begin(
         let mut rcx = ptr::null_mut();
         sift_pg_base::host_result!(sift_r3_bld_small_allocset_try(b.cx(), c"sift f2 build row".as_ptr(), &mut rcx))?;
         *b_rowcxt(b) = rcx.cast();
-        *b_cells(b) = scope_alloc(((*f).ncols as usize) * core::mem::size_of::<CCell>(), true)?.cast();
+        *b_cells(b) = scope_alloc(((*f).ncols as usize) * core::mem::size_of::<CSiftCell>(), true)?.cast();
         *b_elem(b) = scope_alloc(((*f).ncols as usize) * 8, true)?.cast();
         *b_rb(b) = bs_rowbuf_new(spec)?;
         *b_runcx(b) = bs_allocset_create(b.cx(), c"sift f2 build run".as_ptr())?.cast();
@@ -176,10 +176,10 @@ pub unsafe fn sift_r3_f2_build_end(bs: *mut sift_abi::HostF2Build) -> Result<(),
         }
         if !(*b_runcx(b)).is_null() {
             freed += sift_r3_p1_ctx_mem_allocated((*b_runcx(b)).cast());
-            sift_r3_rb_ctx_delete((*b_runcx(b)).cast());
+            pg_mcxt_delete((*b_runcx(b)).cast());
         }
         if !(*b_rowcxt(b)).is_null() {
-            sift_r3_rb_ctx_delete((*b_rowcxt(b)).cast());
+            pg_mcxt_delete((*b_rowcxt(b)).cast());
         }
         sift_r3_p1_mem_release_os(freed);
         Ok(())

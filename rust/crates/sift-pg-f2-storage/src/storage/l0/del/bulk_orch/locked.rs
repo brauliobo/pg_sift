@@ -1,8 +1,8 @@
+use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::l0::del::bulk::sift_rs_del_apply_dv_delta;
 use crate::f2::storage::l0::del::route_slab::{sift_pend_del_wait_reason, sift_r3_del_slab_flush};
 use crate::f2::storage::l0::delvec::sift_r3_dv_extents_push;
 use crate::f2::storage::l0::ops::sift_r3_l0_manifest_lock_part_try;
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset;
 use crate::f2::storage::root::pg_prims::mf_read_parts;
 use crate::storage::l0::del::bulk_orch::api::*;
 use crate::storage::l0::del::bulk_orch::*;
@@ -202,7 +202,7 @@ pub(super) unsafe fn del_bulk_locked(
                 sift_r3_dv_extents_push(rel, d, &mut rel_ext, &mut nrel)?;
             }
             sift_r3_del_mem_used(mem);
-            sift_r3_rb_ctx_reset(pcx.cx);
+            pg_mcxt_reset(pcx.cx);
             Ok(hit.nm)
         })?;
         drop(rm_guard);

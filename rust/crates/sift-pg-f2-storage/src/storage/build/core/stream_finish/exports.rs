@@ -448,7 +448,7 @@ pub unsafe fn sift_r3_part_stream_finish(
                 false,
             )?;
             if !compressed.is_null() {
-                sift_r3_rb_ctx_delete(compressed);
+                pg_mcxt_delete(compressed);
             }
             crate::f2::storage::part::sec_comp::sift_rs_part_publish_caps(
                 *w.rel(),

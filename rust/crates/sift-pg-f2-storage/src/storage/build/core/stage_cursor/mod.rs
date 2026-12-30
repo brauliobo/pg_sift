@@ -2,7 +2,9 @@ pub mod exports;
 mod io;
 use self::io::{cursor_cmp_col, load_chunk};
 pub(crate) use self::io::{stage_cursor_close_impl, stage_cursor_emit_impl, stage_cursor_open_impl};
+use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::c::{sift_host_buffile_seek, sift_host_stringinfo_reset};
+use crate::f2::storage::abi::base::sift_f2d_repalloc_huge;
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::{SIFT_CC_ALG_NONE, SIFT_CELL_F8, SIFT_CELL_INT, sift_colz_decompress};
 use crate::f2::storage::build::core::stage_abi::{
@@ -17,9 +19,7 @@ use crate::f2::storage::build::core::stage_abi::{
 use crate::f2::storage::build::core::{CStageColView, CStageSliceCursor};
 use crate::f2::storage::build::stage_slice::{CSliceStageDel, CStageChunkHdr};
 use crate::f2::storage::common::{corrupt_err, host_realloc, maxalign, scope_alloc, scope_alloc_huge, scope_free};
-use crate::f2::storage::l0::rowbuf::{
-    CCell, CPartSpec, CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS, sift_r3_rb_repalloc_huge,
-};
+use crate::f2::storage::l0::rowbuf::{CRowBuf, FROZEN_TRANSACTION_ID, SIFT_BOUND_BYTES, SIFT_BOUND_COMPS};
 pub use crate::storage::build::core::stage_cursor::exports::*;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
@@ -28,7 +28,7 @@ use sift_pg_core::sys::root::range::{
     SiftBound, sift_bound_clear, sift_bound_pack, sift_bound_push_key_i64, sift_bound_push_key_null,
     sift_bound_push_tid,
 };
-pub(crate) fn stage_chunk_scratch_impl(spec: &CPartSpec, nrows: u32, ndels: u32, raw_len: u32) -> usize {
+pub(crate) fn stage_chunk_scratch_impl(spec: &CSiftPartSpec, nrows: u32, ndels: u32, raw_len: u32) -> usize {
     let (nc, nr, nd) = (spec.ncols as usize, nrows as usize, ndels as usize);
     maxalign(nc * core::mem::size_of::<CStageColView>())
         + maxalign(nr * SIFT_BOUND_BYTES)
@@ -41,7 +41,7 @@ pub(crate) fn stage_chunk_scratch_impl(spec: &CPartSpec, nrows: u32, ndels: u32,
 }
 pub(crate) unsafe fn stage_group_parents_impl(
     cx: *mut sift_abi::HostMemCtx,
-    spec: &CPartSpec,
+    spec: &CSiftPartSpec,
 ) -> Result<*mut bool, SiftError> {
     unsafe {
         let p = crate::f2::storage::common::mcxt_alloc(cx, spec.ncols.max(1) as usize, true)?;

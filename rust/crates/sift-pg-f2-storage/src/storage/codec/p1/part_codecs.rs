@@ -13,9 +13,10 @@ use crate::f2::storage::codec::p1::{
     CPartCodecs, SIFT_ZSTD_DICT_MIN_BYTES, SIFT_ZSTD_DICT_SAMPLE_CAP, SIFT_ZSTD_L2_LEVEL, sift_r3_p1_cdict_disown,
     sift_r3_p1_cdict_in, sift_r3_p1_zstd_compress_zdict, sift_r3_p1_zstd_train_dict,
 };
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{scope_alloc, scope_free};
 use crate::f2::storage::granule::enc::{sb_free, sb_init};
-use crate::f2::storage::l0::rowbuf::{CRows, SIFT_CHINT_ASTEXT, sift_r3_rb_ctx_delete};
+use crate::f2::storage::l0::rowbuf::{CRows, SIFT_CHINT_ASTEXT};
 use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_host::SiftError;
@@ -405,14 +406,14 @@ fn part_codecs_train_impl(
         })();
         drop(_mcxt);
         if res.is_err() {
-            sift_r3_rb_ctx_delete(cx);
+            pg_mcxt_delete(cx);
         }
         res
     }
 }
 pub unsafe fn sift_part_codecs_free(pc: *mut CPartCodecs) {
     if !pc.is_null() {
-        unsafe { sift_r3_rb_ctx_delete((*pc).cx.cast()) };
+        unsafe { pg_mcxt_delete((*pc).cx.cast()) };
     }
 }
 pub unsafe fn sift_r3_part_codecs_train(

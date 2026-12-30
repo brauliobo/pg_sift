@@ -2,6 +2,7 @@ use crate::c::sift_host_check_interrupts;
 pub use crate::f2::consts::SIFT_TID_HASH_MIN_ROWS;
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
 use crate::f2::manifest::col_delta_idx::remap::{sift_cd_remap_by_new, sift_cd_remap_supersedes};
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::base::{CGranuleDesc, CPendDelRec};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::codec::p1::fmix64;
@@ -11,7 +12,6 @@ use crate::f2::storage::l0::delvec::{
     CDvImage, CDvMark, CXidHorizonCacheBuf, SIFT_H_ABORTED, SIFT_H_COMMITTED_OLD, SIFT_H_RUNNING, sift_dv_image_dead,
     sift_r3_dv_horizon_init_try, sift_r3_dv_horizon_status_try, xid_is_normal,
 };
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -508,7 +508,7 @@ pub(crate) unsafe fn sift_r3_del_locate_with_cs(
         } else {
             let cx = sift_r3_mcxt_current();
             let bytes = mk.len() * core::mem::size_of::<CDvMark>();
-            let dst = sift_r3_rb_alloc(cx, bytes, false, true)?;
+            let dst = sift_f2d_alloc_huge(cx, bytes, false)?;
             sift_pg_base::guard::write_slice(dst.cast::<CDvMark>(), mk.as_ref());
             Ok((dst.cast(), mk.len() as i32))
         }

@@ -1,12 +1,13 @@
 use crate::f2::manifest::col_delta_idx::CSiftCdRemapMap;
+use crate::f2::storage::abi::base::sift_f2d_mcxt_create;
 use crate::f2::storage::abi::base::{CExtent, CPartDesc};
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::abi::structs::CSiftPartDesc;
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::l0::del::CPartTailViewBuf;
 use crate::f2::storage::l0::del::pend::sift_r3_pend_release_until_quiet;
 use crate::f2::storage::l0::delvec::SIFT_PART_FLAG_DV_SETTLED;
 use crate::f2::storage::l0::ops::sift_r3_l0_part_lock_release;
-use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete};
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -71,7 +72,7 @@ impl CxScopeGuard {
     }
     pub(super) unsafe fn create_inactive(name: *const c_char) -> Result<Self, SiftError> {
         let old = unsafe { sift_r3_mcxt_current() };
-        let cx = unsafe { sift_r3_rb_ctx_create(old, name)? };
+        let cx = unsafe { sift_f2d_mcxt_create(old, name)? };
         Ok(Self { guard: core::cell::Cell::new(None), old, cx })
     }
     pub(super) unsafe fn switch(&self) {
@@ -85,7 +86,7 @@ impl Drop for CxScopeGuard {
     fn drop(&mut self) {
         self.guard.set(None);
         unsafe {
-            sift_r3_rb_ctx_delete(self.cx);
+            pg_mcxt_delete(self.cx);
         }
     }
 }

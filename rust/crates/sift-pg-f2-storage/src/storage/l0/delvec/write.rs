@@ -1,3 +1,4 @@
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::abi::base::{CExtent, CGranuleDesc, CPartDesc};
 use crate::f2::storage::abi::granule::sift_f2d_gran_part_desc_crc;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
@@ -15,7 +16,6 @@ use crate::f2::storage::l0::delvec::{
     sift_r3_dv_meta_upgrade_v2, sift_r3_dv_ops_committed, sift_r3_dv_ops_fxid, sift_r3_dv_set_meta_try,
     sift_r3_dv_test_fail_replace, sift_r3_dv_write_fn_try,
 };
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use core::ffi::{c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::HostRel;
@@ -282,7 +282,7 @@ pub(crate) fn dvb_finish_impl(b: &mut CDvBuilder, dir: *const CGranuleDesc) -> R
         let size = total + if !dir.is_null() { (b.ngranules as u64) * 2 } else { 0 };
         check_stream_limit(size)?;
         let cx = sift_r3_mcxt_current();
-        let buf = sift_r3_rb_alloc(cx, size as usize, false, true)?.cast::<u8>();
+        let buf = sift_f2d_alloc_huge(cx, size as usize, false)?.cast::<u8>();
         sift_pg_base::guard::opt_slice_mut(buf, total as usize).fill(sift_pg_base::zero::FromZeros::new_zeroed());
         let dirty = buf.add((hdr_sz + cov_sz) as usize).cast::<u64>();
         let adj = (base - PAY_LEAD as u64) as u32;

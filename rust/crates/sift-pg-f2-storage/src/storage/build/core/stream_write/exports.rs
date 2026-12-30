@@ -308,7 +308,7 @@ pub unsafe fn sift_r3_part_stream_free(w_raw: *mut c_void) -> Result<(), SiftErr
             sift_r3_bs_rowbuf_free(*w.gbuf());
             *w.gbuf() = ptr::null_mut();
         }
-        sift_r3_rb_ctx_delete(*w.cx());
+        pg_mcxt_delete(*w.cx());
         sift_r3_p1_mem_release_os(freed);
         Ok(())
     }

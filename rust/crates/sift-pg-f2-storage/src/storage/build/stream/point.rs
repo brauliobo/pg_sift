@@ -235,9 +235,9 @@ fn stream_point_add_impl(w: &CStreamWriterPtr, g: u32, gcols: *const CColIn, cnt
                         unsafe {
                             let bytes = nc * core::mem::size_of::<T>();
                             let p = if !slot.is_null() {
-                                sift_r3_rb_repalloc_huge((*slot).cast(), bytes)?
+                                sift_f2d_repalloc_huge((*slot).cast(), bytes)?
                             } else {
-                                sift_r3_rb_alloc(cx, bytes, false, true)?
+                                sift_f2d_alloc_huge(cx, bytes, false)?
                             };
                             *slot = p.cast();
                             Ok(())

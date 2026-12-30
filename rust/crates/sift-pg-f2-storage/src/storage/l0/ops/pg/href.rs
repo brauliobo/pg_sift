@@ -1,3 +1,4 @@
+use crate::abi::sift_types::CSiftCell;
 use crate::f2::storage::abi::consts::{SIFT_H_ABORTED, SIFT_XSTAT_COMMITTED, SNAPSHOT_MVCC, XACT_ABORTED};
 use crate::f2::storage::build::bl::{BuildIndex, BuildRuntime, StageRows};
 use crate::f2::storage::build::du::unit_to_status;
@@ -5,7 +6,7 @@ use crate::f2::storage::build::metadata_hooks::sift_f2d_pdel_idx_has;
 use crate::f2::storage::l0::ops::href_fetch::{
     CHrefTuple, href_prefilter_direct, href_resolve_direct, sift_href_sort_dedup, sift_href_unique_blocks,
 };
-use crate::f2::storage::l0::rowbuf::{CCell, CRowBuf, sift_r3_rowbuf_add};
+use crate::f2::storage::l0::rowbuf::{CRowBuf, sift_r3_rowbuf_add};
 use crate::f2::storage::l0::uniq::{CItemPointerData, CL0HeapRef};
 use crate::f2::storage::root::rel::rel::sift_f2_rel;
 use crate::f2::storage::root::stor::{StorageAccess, StorageMetadata, stor_rel_info};
@@ -24,8 +25,8 @@ struct RsCurState {
     isnull: *mut bool,
     f: *const crate::f2::storage::abi::structs::CSiftF2Rel,
     rowcxt: *mut sift_abi::HostMemCtx,
-    cells: Vec<CCell>,
-    elem: Vec<*mut CCell>,
+    cells: Vec<CSiftCell>,
+    elem: Vec<*mut CSiftCell>,
     rb: *mut CRowBuf,
 }
 unsafe fn rs_cur_project(

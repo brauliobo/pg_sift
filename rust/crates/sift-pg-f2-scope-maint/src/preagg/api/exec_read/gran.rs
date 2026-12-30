@@ -81,7 +81,7 @@ unsafe fn decode_rowbuf_cols(
     input: &CPreaggPartInput,
     view: *const CGranuleView,
     gm: *const CColDeltaGranMap,
-    layout: *const CPartSpec,
+    layout: *const CSiftPartSpec,
     col_want: *const bool,
     nrows: u16,
     rb_out: *mut *mut CRowBuf,
@@ -94,7 +94,7 @@ unsafe fn decode_rowbuf_cols(
             return false;
         }
         if !cols_out.is_null() {
-            let _ = sift_rowbuf_rows(rb, cols_out, layout as *const CPartSpec);
+            let _ = sift_rowbuf_rows(rb, cols_out, layout as *const CSiftPartSpec);
         }
         sift_pg_base::guard::write_opt(rb_out, rb);
         true
@@ -106,7 +106,7 @@ unsafe fn eval_granule_selection(
     base: *const CDerivedBase,
     view: &CGranuleView,
     gm: *const CColDeltaGranMap,
-    layout: *const CPartSpec,
+    layout: *const CSiftPartSpec,
     want_mask: *const bool,
     dg: *const CDvGran,
     nrows: u16,

@@ -1,8 +1,9 @@
 mod refresh;
 pub(crate) use self::refresh::{sift_r3_uniq_parts_prune, sift_uniq_parts_forget, uniq_cache_alloc_ctx};
 use crate::f2::storage::abi::base::CPartDesc;
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
+use crate::f2::storage::common::pg_mcxt_reset;
 use crate::f2::storage::common::scope_free;
-use crate::f2::storage::l0::rowbuf::{sift_r3_rb_alloc, sift_r3_rb_ctx_reset};
 use crate::f2::storage::l0::uniq::persist::{sift_uniq_persist_store, uniq_persist_load_impl};
 use crate::f2::storage::l0::uniq::{
     CF2KeyRange, CF2KeySet, CPlanPartList, CRelFileLocator, CUniqFilterHdr, CUniqPartId, CUniqSlabKeyFn, SIFT_FIB64,
@@ -145,7 +146,7 @@ fn bloom_make(f: &PartsFilter, tags: &[u32], extra_bytes: usize) -> Result<Optio
         if !sift_r3_uniq_cache_room(bytes + extra_bytes) {
             return Ok(None);
         }
-        let words = sift_r3_rb_alloc(f.cx, bytes, true, false)?.cast::<u64>();
+        let words = sift_f2d_alloc_huge(f.cx, bytes, true)?.cast::<u64>();
         for &t in tags {
             uniq_bloom_put(words, nblocks, t);
         }
@@ -210,7 +211,7 @@ fn cover(
                     if !sift_r3_uniq_cache_room(bytes) {
                         oom = true;
                     } else {
-                        let b = match sift_r3_rb_alloc(f.cx, bytes, false, false) {
+                        let b = match sift_f2d_alloc_huge(f.cx, bytes, false) {
                             Ok(p) => p.cast::<u64>(),
                             Err(e) => {
                                 scope_free(raw);
@@ -265,7 +266,7 @@ fn cover(
         let tag_bytes = (ntags.max(1) as usize) * 4;
         let made = if fits { bloom_make(f, tslice, tag_bytes)? } else { None };
         if let Some((bloom, nblocks)) = made {
-            let tbuf = match sift_r3_rb_alloc(f.cx, tag_bytes, false, false) {
+            let tbuf = match sift_f2d_alloc_huge(f.cx, tag_bytes, false) {
                 Ok(p) => p.cast::<u32>(),
                 Err(e) => {
                     scope_free(bloom);
@@ -298,7 +299,7 @@ fn union_reset(f: &mut PartsFilter, blocks: u32, keep: &[Covered]) -> Result<usi
         if f.full {
             return Ok(0);
         }
-        let ubits = sift_r3_rb_alloc(f.cx, bytes, true, false)?.cast::<u64>();
+        let ubits = sift_f2d_alloc_huge(f.cx, bytes, true)?.cast::<u64>();
         f.ubits = ubits;
         f.ublocks = blocks;
         let cap = union_capacity(f);
@@ -332,10 +333,10 @@ fn build_rest_partlists(f: &mut PartsFilter, plan: *const sift_abi::handles::Pla
         if f.rest_cx.is_null() {
             f.rest_cx = sift_r3_uniq_cache_create_cx_try(c"sift cache unique part keys rest".as_ptr(), f.cx)?;
         } else {
-            sift_r3_rb_ctx_reset(f.rest_cx);
+            pg_mcxt_reset(f.rest_cx);
         }
         let np = plan_npartitions(plan.cast()) as usize;
-        let rpl = sift_r3_rb_alloc(f.rest_cx, np.max(1) * core::mem::size_of::<CPlanPartList>(), false, false)?
+        let rpl = sift_f2d_alloc_huge(f.rest_cx, np.max(1) * core::mem::size_of::<CPlanPartList>(), false)?
             .cast::<CPlanPartList>();
         f.rest_partlists = rpl;
         let mut all = true;

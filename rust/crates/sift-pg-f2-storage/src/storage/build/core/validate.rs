@@ -11,8 +11,8 @@ use crate::f2::storage::build::core::par::{
     sift_r3_par_wait_try, sift_r3_par_worker_begin_try, sift_r3_par_worker_end, sift_r3_par_worker_number,
 };
 use crate::f2::storage::codec::p1::sift_r3_p1_ctx_mem_allocated;
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{maxalign, scope_alloc, scope_free};
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use core::sync::atomic::{AtomicU64, Ordering};
@@ -313,7 +313,7 @@ unsafe fn validate_parallel(
         sift_r3_par_end(ldr);
         par_res?;
         sift_r3_val_cands_insert_end_try(ins, snapshot, &mut c)?;
-        sift_r3_rb_ctx_delete(c.cx);
+        pg_mcxt_delete(c.cx);
         Ok(launched)
     }
 }

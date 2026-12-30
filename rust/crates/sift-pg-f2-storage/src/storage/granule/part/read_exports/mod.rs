@@ -6,17 +6,18 @@ use super::read::*;
 use super::*;
 use crate::c::sift_host_check_interrupts;
 use crate::f2::storage::abi::base::CGranuleDesc;
+use crate::f2::storage::abi::base::sift_f2d_mcxt_create;
 use crate::f2::storage::abi::granule::{CChunkRef, CGranuleView};
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CHUNK_ALL_NULL, SIFT_CHUNK_ALL_VALID, SIFT_CHUNK_COMPRESSED, SIFT_CHUNK_ELEMS, sift_r3_mcxt_current,
 };
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::f2::storage::common::{corrupt_err, maxalign_u64, scope_alloc};
 use crate::f2::storage::granule::dec::{
     sift_r3_chunk_nonnull_rows, sift_r3_chunk_validity_len, sift_r3_granule_nonnull_rows,
 };
 use crate::f2::storage::l0::del::delete::{sift_r3_del_part_read_sec_try, sift_r3_del_part_section};
 use crate::f2::storage::l0::gbuf::CByteRange;
-use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_create, sift_r3_rb_ctx_delete};
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -70,7 +71,7 @@ pub unsafe fn sift_r3_part_dicts_verify(
             let e = &*dsr.dir.add(i);
             let kind = u16::from((*dsr.d.add(i)).kind);
             let parent = sift_r3_mcxt_current();
-            let cx = sift_r3_rb_ctx_create(parent, c"sift f2 check dictionary".as_ptr())?;
+            let cx = sift_f2d_mcxt_create(parent, c"sift f2 check dictionary".as_ptr())?;
             let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             let res = (|| -> Result<(), SiftError> {
                 let mut d = CPartDict {
@@ -117,7 +118,7 @@ pub unsafe fn sift_r3_part_dicts_verify(
                 Ok(())
             })();
             drop(_mcxt);
-            sift_r3_rb_ctx_delete(cx);
+            pg_mcxt_delete(cx);
             res?;
         }
         Ok(())
@@ -213,7 +214,7 @@ pub unsafe fn sift_r3_part_read_granule_cols(
             return Err(corrupt_err(format!("Granule {g} of the part is outside its section.")));
         }
         let cx = sift_r3_mcxt_current();
-        let rec = alloc_in(cx, gd_data_len(&d) as usize, false, true)?.cast::<c_char>();
+        let rec = alloc_in(cx, gd_data_len(&d) as usize, false)?.cast::<c_char>();
         read_granule_into_impl(rel, part, g, want, &d, rec)?;
         *desc = d;
         *out = rec;
@@ -232,7 +233,7 @@ pub unsafe fn sift_r3_lazy_granule_open_desc(
         let gs = sift_r3_del_part_section(part, SEC_GRANULES);
         lazy_granule_init(part, gs.cast(), g, gd, lg)?;
         let cx = sift_r3_mcxt_current();
-        lg.rec = alloc_in(cx, gd_data_len(gd) as usize, false, true)?.cast::<c_char>();
+        lg.rec = alloc_in(cx, gd_data_len(gd) as usize, false)?.cast::<c_char>();
         sift_r3_gp_part_read_bytes_try(rel, part, lg.base, lg.prefix_len as u64, lg.rec.cast())?;
         if !sift_part_granule_head_ok(lg.part.cast(), lg.rec, &lg.gd) {
             return Err(corrupt_err(format!("Granule {g} of the part does not start with its header.")));
@@ -263,7 +264,7 @@ pub unsafe fn sift_r3_lazy_granule_open_batch(
             let first_sz = maxalign_u64(gd_data_len(dir.add(g0 as usize)) as u64) as usize;
             if first_sz > GRANULE_BATCH_BYTES {
                 let b = &mut batch[from];
-                b.rec = alloc_in(cx, gd_data_len(dir.add(g0 as usize)) as usize, false, true)?.cast();
+                b.rec = alloc_in(cx, gd_data_len(dir.add(g0 as usize)) as usize, false)?.cast();
                 let r = CByteRange { off: b.base, len: b.prefix_len, dst_off: 0 };
                 host_result!(sift_r3_gp_part_read_ranges_try(rel, part, &r, 1, b.rec.cast(), SIFT_IOS_SELECTIVE))?;
                 if !sift_part_granule_head_ok(b.part.cast(), b.rec, &b.gd) {

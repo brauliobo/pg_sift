@@ -30,7 +30,7 @@ pub(crate) fn part_rows_writer_finish_impl(w_ptr: *mut CPartRowsWriter) -> Resul
             let batch = unsafe { rows.cast::<CRows>().as_ref() };
             let memory = w.single_memory;
             let zbytes = (w.nc.max(1) as usize) * (w.ng as usize) * core::mem::size_of::<CZone>();
-            let zraw = unsafe { sift_r3_rb_alloc(w.cx.cast(), zbytes.max(1), true, true)? };
+            let zraw = unsafe { sift_f2d_alloc_huge(w.cx.cast(), zbytes.max(1), true)? };
             let zones = zraw.cast::<CZone>();
             for g in 0..w.ng as usize {
                 for c in 0..w.nc as usize {
@@ -503,7 +503,7 @@ pub(crate) fn part_rows_writer_finish_impl(w_ptr: *mut CPartRowsWriter) -> Resul
     };
     let cx = w.cx;
     if res.is_ok() {
-        unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(cx.cast()) };
+        unsafe { crate::f2::storage::common::pg_mcxt_delete(cx.cast()) };
     }
     res.map(|()| desc)
 }

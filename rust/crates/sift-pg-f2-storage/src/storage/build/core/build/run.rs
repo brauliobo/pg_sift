@@ -89,7 +89,7 @@ pub(super) fn write_run(b: CBuildPtr) -> Result<(), SiftError> {
         })();
         let run_freed = sift_r3_p1_ctx_mem_allocated((*b_runcx(b)).cast());
         drop(_mcxt);
-        sift_r3_rb_ctx_reset((*b_runcx(b)).cast());
+        pg_mcxt_reset((*b_runcx(b)).cast());
         if let Err(e) = res {
             sift_r3_p1_mem_release_os(run_freed);
             return Err(e);
@@ -313,7 +313,7 @@ pub(super) unsafe fn build_ranges(
             Ok(())
         })();
         drop(_mcxt);
-        sift_r3_rb_ctx_delete(sample_cx);
+        pg_mcxt_delete(sample_cx);
         res
     }
 }
@@ -360,7 +360,7 @@ pub unsafe extern "C" fn sift_r3_build_cb(
                 add_ended(b, del)?;
             }
             push_shredded_row(b, *b_rb(b), tid64, xmin, cmin, &key)?;
-            sift_r3_rb_ctx_reset((*b_rowcxt(b)).cast());
+            pg_mcxt_reset((*b_rowcxt(b)).cast());
             *b_rows(b) += 1;
             sift_r3_bld_f2_progress_row(b_tick(b));
             if !(*b.stage()).is_null() {
@@ -448,7 +448,7 @@ pub unsafe extern "C" fn sift_r3_build_sample_row(
             spec.nsort = 1;
             sift_r3_bld_row_key_prefix(&spec, *b_cells(b), (*sample.split_keys.add(sample.n as usize)).as_mut_ptr());
             sample.n += 1;
-            sift_r3_rb_ctx_reset((*b_rowcxt(b)).cast());
+            pg_mcxt_reset((*b_rowcxt(b)).cast());
             Ok(())
         })
     }

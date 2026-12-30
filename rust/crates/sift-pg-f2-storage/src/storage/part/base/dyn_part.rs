@@ -3,9 +3,9 @@ use crate::f2::storage::abi::base::CGranuleDesc;
 use crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current;
 use crate::f2::storage::build::core::bs_allocset_create;
 use crate::f2::storage::common::scope_alloc;
+use crate::f2::storage::common::{pg_mcxt_delete, pg_mcxt_reset};
 use crate::f2::storage::granule::part::write_abi::{CPartIn, CSecInput, SEC_DICTS, SEC_GRANULE_DIR, SEC_GRANULES};
 use crate::f2::storage::granule::part::{gd_data_len, gd_nrows};
-use crate::f2::storage::l0::rowbuf::{sift_r3_rb_ctx_delete, sift_r3_rb_ctx_reset};
 use crate::f2::storage::part::base::format_abi::*;
 use crate::f2::storage::part::base::{CSecDirEntry, SIFT_SEC_FLAG_INLINE};
 use core::ffi::{c_char, c_int};
@@ -69,7 +69,7 @@ pub(crate) fn dyn_part_build_sec_impl(
         let row_cx = match bs_allocset_create(scratch, c"sift dyn part row".as_ptr()) {
             Ok(c) => c,
             Err(e) => {
-                sift_r3_rb_ctx_delete(scratch);
+                pg_mcxt_delete(scratch);
                 return Err(e);
             }
         };
@@ -83,7 +83,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                 Ok(p) => p,
                 Err(e) => {
                     drop(_mcxt);
-                    sift_r3_rb_ctx_delete(scratch);
+                    pg_mcxt_delete(scratch);
                     return Err(e);
                 }
             };
@@ -140,7 +140,7 @@ pub(crate) fn dyn_part_build_sec_impl(
                     } else {
                         gran_sec.data.cast::<c_char>().add(doff as usize)
                     };
-                    sift_r3_rb_ctx_reset(row_cx);
+                    pg_mcxt_reset(row_cx);
                     sift_r3_dyn_process_granule_try(
                         rel,
                         &probe,
@@ -165,7 +165,7 @@ pub(crate) fn dyn_part_build_sec_impl(
             loop_res
         })();
         drop(_mcxt);
-        sift_r3_rb_ctx_delete(scratch);
+        pg_mcxt_delete(scratch);
         res?;
         if wire.is_null() || wire_len == 0 {
             return Ok(false);

@@ -4,6 +4,7 @@ pub use self::tail::{
     sift_part_open, sift_r3_part_in_memory, sift_r3_part_move_tail_guarded, sift_r3_part_open, sift_r3_part_open_desc,
 };
 use super::*;
+use crate::f2::storage::common::pg_mcxt_delete;
 use sift_pg_base::pg::frame::pg_result_out;
 pub unsafe fn sift_part_inline_sections(secs: *mut CSecInput, nsec: c_int, extent_reserve_bytes: u64) {
     unsafe {
@@ -211,7 +212,7 @@ pub unsafe fn sift_r3_part_write(
             + (nsec as u32) * core::mem::size_of::<CSecDirEntry>() as u32;
         if (fixed + inline_bytes) as u64 > (SIFT_PAGE_PAYLOAD as u64) {
             if !compressed.is_null() {
-                sift_r3_rb_ctx_delete(compressed);
+                pg_mcxt_delete(compressed);
             }
             return Err(limit_err(
                 format!(
@@ -251,7 +252,7 @@ pub unsafe fn sift_r3_part_write(
             admitted = part_admit_impl(rel, &mut pin, npages, ninline)?;
             if !admitted {
                 if !compressed.is_null() {
-                    sift_r3_rb_ctx_delete(compressed);
+                    pg_mcxt_delete(compressed);
                 }
                 let mut d: CPartDesc = FromZeros::new_zeroed();
 
@@ -360,7 +361,7 @@ pub unsafe fn sift_r3_part_write(
             return Err(e);
         }
         if !compressed.is_null() {
-            sift_r3_rb_ctx_delete(compressed);
+            pg_mcxt_delete(compressed);
         }
         if !admitted {
             let mut d: CPartDesc = FromZeros::new_zeroed();

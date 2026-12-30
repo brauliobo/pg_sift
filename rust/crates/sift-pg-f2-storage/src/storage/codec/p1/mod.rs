@@ -3,10 +3,11 @@ pub mod merge;
 pub mod part_codecs;
 pub mod summary;
 pub mod wire;
+use crate::abi::sift_types::CSiftPartSpec;
 use crate::f2::storage::abi::base::{CColIn, CColPromo, CPartBuf};
 use crate::f2::storage::abi::granule::CStringInfoData;
 use crate::f2::storage::abi::granule_gp::CR3DictEnc;
-use crate::f2::storage::l0::rowbuf::{CPartSpec, CRowBuf, CRows};
+use crate::f2::storage::l0::rowbuf::{CRowBuf, CRows};
 use core::ffi::{c_char, c_int, c_void};
 pub use merge::*;
 pub use part_codecs::*;
@@ -181,7 +182,7 @@ pub struct CF2Rel {
     pub parent: *const i16,
     pub key_leaf: *const bool,
     pub _mid1: [u8; 64],
-    pub spec: CPartSpec,
+    pub spec: CSiftPartSpec,
 }
 const _: () = assert!(core::mem::size_of::<CDictsEntry>() == 24);
 const _: () = assert!(core::mem::size_of::<CPartCodecs>() == 48);

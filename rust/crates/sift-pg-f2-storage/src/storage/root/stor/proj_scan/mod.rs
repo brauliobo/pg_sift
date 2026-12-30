@@ -1,4 +1,5 @@
 pub(super) use crate::abi::consts::SIFT_PROJ_LAYOUT_MAX;
+use crate::abi::sift_types::{CSiftCell, CSiftPartSpec};
 use crate::c::sift_host_free;
 use crate::f2::manifest::fsm::release_guard::sift_rs_uncommitted_guard_track_part;
 use crate::f2::manifest::mf::rt_parts::new_gen_inner;
@@ -25,8 +26,7 @@ use crate::f2::storage::l0::delvec::dv_exports::{sift_dv_find, sift_dv_granule, 
 use crate::f2::storage::l0::rowbuf::buf_granule::{sift_r3_row_key, sift_r3_rowbuf_add_granule_ex};
 use crate::f2::storage::l0::rowbuf::cluster_run::sift_r3_rowbuf_cluster_ex;
 use crate::f2::storage::l0::rowbuf::{
-    CCell, CPartSpec, CRowBuf, sift_r3_rowbuf_add, sift_r3_rowbuf_new_named, sift_rowbuf_cell, sift_rowbuf_free,
-    sift_rowbuf_rows,
+    CRowBuf, sift_r3_rowbuf_add, sift_r3_rowbuf_new_named, sift_rowbuf_cell, sift_rowbuf_free, sift_rowbuf_rows,
 };
 use crate::f2::storage::l0::rowbuf_sort::sift_rowbuf_sort;
 use crate::f2::storage::meta::key_marks::{SiftKeyMarksC, sift_key_marks_open};
@@ -72,7 +72,10 @@ struct ProjIo {
     dgc: CDvCursor,
     rec: *mut u8,
 }
-unsafe fn rowbuf_new_in_cx(gcx: *mut sift_abi::HostMemCtx, spec: *const CPartSpec) -> Result<*mut CRowBuf, SiftError> {
+unsafe fn rowbuf_new_in_cx(
+    gcx: *mut sift_abi::HostMemCtx,
+    spec: *const CSiftPartSpec,
+) -> Result<*mut CRowBuf, SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(gcx);
         let mut rb = ptr::null_mut();
@@ -95,7 +98,7 @@ pub unsafe fn sift_r3_pa_flush_rows_try(
     unsafe {
         (|| -> Result<(), SiftError> {
             let layout = &*layout_ptr.cast::<CSiftProjPartSpec>();
-            let spec: *const CPartSpec = (&raw const layout.spec).cast();
+            let spec: *const CSiftPartSpec = (&raw const layout.spec).cast();
             let src_level = *source_ptr.cast::<u8>().add(8);
             let tier = if src_level >= SIFT_MAX_PART_LEVEL as u8 { SIFT_TIER_COLD_L2 } else { SIFT_TIER_WARM_L1 };
             let old = sift_r3_mcxt_current();
@@ -174,7 +177,7 @@ pub unsafe fn sift_r3_pa_write_setup_try(
             let layout = &*layout_ptr.cast::<CSiftProjPartSpec>();
             let s0 = stor_store_info(base.store.cast(), 0);
             let s1 = stor_store_info(base.store.cast(), 1);
-            let base_spec = s1.kinds.cast::<CPartSpec>();
+            let base_spec = s1.kinds.cast::<CSiftPartSpec>();
             let src = scope_alloc(size_of::<CPartDesc>(), false)?.cast::<CPartDesc>();
             *src = *part_ptr.cast::<CPartDesc>();
             if (u32::from((*src).flags) & SIFT_PART_FLAG_DV_SETTLED) == 0 {
@@ -272,7 +275,7 @@ pub unsafe fn sift_r3_pa_eval_row_try(
     where_exc_out: &mut bool,
     tid_out: &mut u64,
     key_out: *mut u8,
-    cells_out: *mut CCell,
+    cells_out: *mut CSiftCell,
 ) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
@@ -540,7 +543,7 @@ pub unsafe fn sift_r3_proj_open_granule_try(
 }
 unsafe fn proj_add_window(
     v: &CGranuleView,
-    spec: &CPartSpec,
+    spec: &CSiftPartSpec,
     want: *const bool,
     rb: *mut CRowBuf,
     lo: usize,
@@ -585,7 +588,7 @@ unsafe fn proj_add_window(
                     { sift_rs_granule_point_strs(v, col, rp, mp, cs[k].as_mut_ptr()) }?;
                 }
             }
-            let mut cells = vec![<CCell as sift_pg_base::zero::FromZeros>::new_zeroed(); nc];
+            let mut cells = vec![<CSiftCell as sift_pg_base::zero::FromZeros>::new_zeroed(); nc];
             let mut key = [0u8; 40];
             for j in 0..m {
                 for k in 0..nc {
@@ -594,7 +597,7 @@ unsafe fn proj_add_window(
                         cells[k].isnull = true;
                     } else {
                         let kind = ({ *spec.kinds.add(k) }) as u32;
-                        let mut c = <CCell as sift_pg_base::zero::FromZeros>::new_zeroed();
+                        let mut c = <CSiftCell as sift_pg_base::zero::FromZeros>::new_zeroed();
                         c.tag = ct[k][usize::from(rows[j])];
                         c.isnull = if kind == SIFT_CELL_STR { cs[k][j].isnull } else { cn[k][j] };
                         if kind == SIFT_CELL_STR {
@@ -637,7 +640,7 @@ unsafe fn proj_add_window(
 pub unsafe fn sift_r3_proj_load_slice_try(
     gcx: *mut sift_abi::HostMemCtx,
     io_ptr: *mut u8,
-    spec_ptr: *const CPartSpec,
+    spec_ptr: *const CSiftPartSpec,
     remap: *const u8,
     want: *const bool,
     lo: u16,
@@ -685,7 +688,7 @@ pub unsafe fn sift_r3_proj_load_whole_try(
 ) -> Result<(), SiftError> {
     unsafe {
         (|| -> Result<(), SiftError> {
-            let (io, spec) = (&mut *io_ptr.cast::<ProjIo>(), &*spec_ptr.cast::<CPartSpec>());
+            let (io, spec) = (&mut *io_ptr.cast::<ProjIo>(), &*spec_ptr.cast::<CSiftPartSpec>());
             let mut r0: c_int = 0;
             let mut r1: c_int = c_int::from(gn);
             if keyed {
@@ -747,7 +750,7 @@ pub unsafe fn sift_r3_proj_load_window_try(
 ) -> SiftStatus {
     unsafe {
         let res = (|| -> Result<(), SiftError> {
-            let (io, spec) = (&*io_ptr.cast::<ProjIo>(), &*spec_ptr.cast::<CPartSpec>());
+            let (io, spec) = (&*io_ptr.cast::<ProjIo>(), &*spec_ptr.cast::<CSiftPartSpec>());
             let rb = rowbuf_new_in_cx(gcx, spec)?;
             if use_point {
                 proj_add_window(&io.view, spec, want, rb, usize::from(lo), usize::from(hi))?;

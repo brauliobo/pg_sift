@@ -1,3 +1,4 @@
+use crate::abi::sift_types::CSiftCell;
 use crate::f2::storage::abi::base::{PG_MAX_ALLOC_SIZE, SIFT_CELL_F8, SIFT_CELL_INT, SIFT_GRANULE_ROWS};
 use crate::f2::storage::abi::consts::{SIFT_L0_BATCH_ROW_COMPACT, SIFT_L0_COMPACT_HDR};
 use crate::f2::storage::abi::structs::{CSiftPartSpec, CSiftRowBuf};
@@ -15,27 +16,10 @@ pub use sift_f2_l0::batch_wire::{
     BatchHeader, CELL_BYTES_MAX, CELL_NULL, CELL_TAGGED, CELL_VALUE, CELL_VALUE_TAGGED, cell_state_of, count_top_cols,
     get_varint, put_varint, rb_is_child, skip_cell_wire, take_slice, unzigzag, zigzag,
 };
-#[repr(C)]
-#[derive(Copy, Clone, Debug)]
-pub struct CCell {
-    pub isnull: bool,
-    pub tag: u8,
-    pub _pad0: [u8; 6],
-    pub i: i64,
-    pub f: f64,
-    pub s: *const c_char,
-    pub slen: u32,
-    pub _pad1: u32,
-    pub xp: *const c_char,
-    pub xplen: u32,
-    pub _pad2: u32,
-}
-sift_pg_base::from_zeros!(CCell);
-const _: () = assert!(core::mem::size_of::<CCell>() == 56);
 #[inline]
 unsafe fn sift_f2d_row_key(
     spec: *const sift_pg_base::abi::CSiftPartSpec,
-    cells: *const CCell,
+    cells: *const CSiftCell,
     tid: u64,
     key_out: *mut u8,
 ) {
@@ -47,10 +31,10 @@ use crate::f2::storage::build::granule_hooks::{
 use crate::f2::storage::build::hooks::sift_f2d_rowbuf_add_try;
 use crate::f2::storage::root::stor::{sift_f2d_make_strinfo_bytes_try, sift_f2d_phase_stage_decode};
 #[inline]
-fn cell_state(c: &CCell) -> u8 {
+fn cell_state(c: &CSiftCell) -> u8 {
     cell_state_of(c.isnull, c.tag)
 }
-fn rowbuf_cell(rb: &CSiftRowBuf, c: usize, idx: usize) -> CCell {
+fn rowbuf_cell(rb: &CSiftRowBuf, c: usize, idx: usize) -> CSiftCell {
     unsafe {
         let ncols = rb.ncols as usize;
         let (kind, nlc) = (opt_slice(rb.kinds, ncols)[c], opt_slice(rb.isnull, ncols)[c]);
@@ -65,7 +49,7 @@ fn rowbuf_cell(rb: &CSiftRowBuf, c: usize, idx: usize) -> CCell {
         } else {
             (ptr::null(), 0)
         };
-        let mut cell = CCell { isnull, tag, xp, xplen, ..CCell::default() };
+        let mut cell = CSiftCell { isnull, tag, xp, xplen, ..CSiftCell::default() };
         if !isnull {
             if kind == (SIFT_CELL_INT as i32) {
                 cell.i = *(opt_slice(rb.i, ncols)[c]).add(idx);
@@ -79,7 +63,7 @@ fn rowbuf_cell(rb: &CSiftRowBuf, c: usize, idx: usize) -> CCell {
         cell
     }
 }
-fn put_cell(buf: &mut Vec<u8>, kind: i32, c: &CCell) {
+fn put_cell(buf: &mut Vec<u8>, kind: i32, c: &CSiftCell) {
     unsafe {
         if c.tag != 0 {
             buf.push(c.tag);
@@ -107,11 +91,11 @@ fn put_cell(buf: &mut Vec<u8>, kind: i32, c: &CCell) {
         }
     }
 }
-fn get_cell(data: &[u8], pos: &mut usize, kind: i32, state: u8) -> Result<CCell, sift_host::SiftError> {
+fn get_cell(data: &[u8], pos: &mut usize, kind: i32, state: u8) -> Result<CSiftCell, sift_host::SiftError> {
     if state > CELL_VALUE_TAGGED {
         return Err(corrupt_err(format!("sift: a compact slab batch holds a cell of state {state}")));
     }
-    let mut c = CCell { isnull: state == CELL_NULL || state == CELL_TAGGED, ..CCell::default() };
+    let mut c = CSiftCell { isnull: state == CELL_NULL || state == CELL_TAGGED, ..CSiftCell::default() };
     if state == CELL_TAGGED || state == CELL_VALUE_TAGGED {
         c.tag = take_slice(data, pos, 1)?[0];
         let len = get_varint(data, pos)?;
@@ -327,9 +311,9 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
         let masklen = (2 * count_top_cols(parent, ncols)).div_ceil(8);
         let mut pos = 0usize;
         let mut tid = 0u64;
-        let mut cells = vec![CCell::default(); ncols.max(1)];
-        let mut elem_vecs: Vec<Vec<CCell>> = (0..ncols.max(1)).map(|_| Vec::new()).collect();
-        let mut elem_ptrs: Vec<*const CCell> = vec![ptr::null(); ncols.max(1)];
+        let mut cells = vec![CSiftCell::default(); ncols.max(1)];
+        let mut elem_vecs: Vec<Vec<CSiftCell>> = (0..ncols.max(1)).map(|_| Vec::new()).collect();
+        let mut elem_ptrs: Vec<*const CSiftCell> = vec![ptr::null(); ncols.max(1)];
         let mut key = [0u8; SIFT_BOUND_BYTES];
         for r in 0..usize::from(nrows) {
             read_compact_tid(data, &mut pos, &mut tid, r == 0)?;
@@ -338,7 +322,7 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
             }
             let mask = &data[pos..pos + masklen];
             pos += masklen;
-            cells.fill(CCell::default());
+            cells.fill(CSiftCell::default());
             elem_ptrs.fill(ptr::null());
             let mut k = 0usize;
             for (c, cell_slot) in cells.iter_mut().enumerate().take(ncols) {
@@ -389,7 +373,7 @@ pub unsafe fn sift_rs_l0_decode_batch_cols(
                     elem_ptrs[c] = elem_vecs[c].as_ptr();
                 }
                 if !need_grp {
-                    cells[g] = CCell { isnull: true, ..CCell::default() };
+                    cells[g] = CSiftCell { isnull: true, ..CSiftCell::default() };
                 }
             }
             if want == 0 || tid == want {

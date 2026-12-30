@@ -1,5 +1,5 @@
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
 use crate::f2::storage::common::scope_free;
-use crate::f2::storage::l0::rowbuf::sift_r3_rb_alloc;
 use crate::f2::storage::l0::uniq::{
     CRelFileLocator, CUniqPartId, sift_fmix64, sift_fold64, sift_r3_uniq_cache_room, sift_r3_uniq_dsm_try,
     sift_r3_uniq_lwlock_acq, sift_r3_uniq_lwlock_init, sift_r3_uniq_lwlock_rel, sift_r3_uniq_tranche_new,
@@ -114,7 +114,7 @@ pub(crate) fn uniq_persist_load_impl(
         if bytes == 0 || bytes > UNIQ_PERSIST_MAX_BYTES || !sift_r3_uniq_cache_room(bytes) {
             return Ok(false);
         }
-        let copy = sift_r3_rb_alloc(cx, bytes, false, false)?.cast::<u64>();
+        let copy = sift_f2d_alloc_huge(cx, bytes, false)?.cast::<u64>();
         sift_r3_uniq_lwlock_acq(sh.lock.as_mut_ptr().cast(), false);
         for s in &sh.slots {
             if slot_matches(s, loc, id) && uniq_bloom_bytes(s.nblocks) == bytes {

@@ -5,7 +5,7 @@ use crate::f2::storage::abi::granule::{CGranuleView, CStrCell};
 use crate::f2::storage::abi::granule_gp::{
     SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR, SIFT_CHINT_AUTO, SIFT_CHINT_LIST, sift_r3_mcxt_current,
 };
-use crate::f2::storage::common::invalid_err;
+use crate::f2::storage::common::{invalid_err, pg_mcxt_delete};
 use crate::f2::storage::granule::core::{
     exc_payload_one, sift_rs_granule_chunk_len, sift_rs_granule_dict_codes, sift_rs_granule_f8, sift_rs_granule_ints,
     sift_rs_granule_strs_range, sift_rs_granule_tags, sift_rs_granule_tids_head,
@@ -34,7 +34,7 @@ fn decode_column(
     from: c_int,
     to: c_int,
     code_map: *const CCodeMap,
-    remap: *const CColRemap,
+    remap: *const CSiftColRemap,
 ) -> Result<DecodedCol, SiftError> {
     unsafe {
         let mut len: c_int = 0;
@@ -108,7 +108,7 @@ fn store_decoded(
     for at in from..to {
         let au = at as usize;
         let rel = (at - from) as usize;
-        let mut cell = CCell { tag: d.tv[au], ..CCell::default() };
+        let mut cell = CSiftCell { tag: d.tv[au], ..CSiftCell::default() };
         if kind == SIFT_CELL_STR as i32 {
             cell.isnull = d.sv[rel].isnull;
             cell.s = d.sv[rel].p;
@@ -132,15 +132,15 @@ fn add_granule_rows(
     rb: &mut CRowBuf,
     v: &CGranuleView,
     vers: *const CRowVer,
-    spec: &CPartSpec,
+    spec: &CSiftPartSpec,
     code_map: *const CCodeMap,
-    remap: *const CColRemap,
+    remap: *const CSiftColRemap,
     r0: c_int,
     r1: c_int,
     want: *const bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        let null_cell = CCell { isnull: true, ..CCell::default() };
+        let null_cell = CSiftCell { isnull: true, ..CSiftCell::default() };
         if !remap.is_null() && (*remap).ncols != rb.ncols {
             return Err(invalid_err("a part is remapped only for a table, whose columns are those of the rows"));
         }
@@ -150,7 +150,7 @@ fn add_granule_rows(
             c"sift granule rows",
             c"sift granule column",
             true,
-            |cx| sift_r3_rb_ctx_delete(cx.cast()),
+            |cx| pg_mcxt_delete(cx.cast()),
         )?;
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
         let res: Result<(), SiftError> = (|| {
@@ -189,7 +189,7 @@ fn add_granule_rows(
                 let constant = pc < 0 || (!want.is_null() && !*want.add(c));
                 let _col_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(col_cx.cast());
                 if constant {
-                    let fill_c = if pc < 0 { &*(*remap).missing.cast::<CCell>().add(c) } else { &null_cell };
+                    let fill_c = if pc < 0 { &*(*remap).missing.cast::<CSiftCell>().add(c) } else { &null_cell };
                     for i in 0..cnt as usize {
                         set_cell(rb, base + i, c, fill_c)?;
                     }
@@ -237,7 +237,7 @@ fn add_granule_rows(
                     }
                     reserve_elems(rb, c, cur_nelem as u64 + total as u64)?;
                     if pc < 0 {
-                        let miss = &*(*remap).missing.cast::<CCell>().add(c);
+                        let miss = &*(*remap).missing.cast::<CSiftCell>().add(c);
                         for i in 0..total as usize {
                             set_cell(rb, cur_nelem as usize + i, c, miss)?;
                         }
@@ -254,7 +254,7 @@ fn add_granule_rows(
                 *rb.nelem.add(g) += total;
             }
             let _tmp_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(tmp.cast());
-            let mut cells = vec![CCell::default(); nc];
+            let mut cells = vec![CSiftCell::default(); nc];
             let (sort_cols, tids, keys) = (
                 opt_slice(spec.sort_cols, spec.nsort.max(0) as usize),
                 opt_slice(rb.tid.add(base), cnt.max(0) as usize),
@@ -278,7 +278,7 @@ fn add_granule_rows(
         res
     }
 }
-pub unsafe extern "C" fn sift_rowbuf_cell(rb: *const CRowBuf, c: c_int, idx: c_int) -> CCell {
+pub unsafe extern "C" fn sift_rowbuf_cell(rb: *const CRowBuf, c: c_int, idx: c_int) -> CSiftCell {
     rowbuf_cell_impl(unsafe { &*rb }, c as usize, idx as usize)
 }
 pub unsafe fn sift_rowbuf_set_tid(rb: *mut CRowBuf, r: c_int, tid: u64) {
@@ -294,7 +294,7 @@ pub unsafe fn sift_rowbuf_set_tid(rb: *mut CRowBuf, r: c_int, tid: u64) {
     }
 }
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn sift_rowbuf_rows(rb: *mut CRowBuf, cols: *mut CColIn, spec: *const CPartSpec) -> CRows {
+pub unsafe extern "C" fn sift_rowbuf_rows(rb: *mut CRowBuf, cols: *mut CColIn, spec: *const CSiftPartSpec) -> CRows {
     unsafe {
         let (rb, spec) = (&*rb, &*spec);
         for c in 0..rb.ncols as usize {
@@ -358,7 +358,7 @@ pub unsafe extern "C" fn sift_rowbuf_rows(rb: *mut CRowBuf, cols: *mut CColIn, s
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rowbuf_free(rb: *mut CRowBuf) {
     if !rb.is_null() {
-        unsafe { sift_r3_rb_ctx_delete((*rb).cx.cast()) };
+        unsafe { pg_mcxt_delete((*rb).cx.cast()) };
     }
 }
 #[derive(Debug)]
@@ -369,7 +369,7 @@ impl Drop for RowBufGuard {
     }
 }
 pub unsafe fn sift_r3_rowbuf_new_named(
-    spec: *const CPartSpec,
+    spec: *const CSiftPartSpec,
     name: *const c_char,
     out: *mut *mut CRowBuf,
     err: *mut SiftErrBuf,
@@ -398,8 +398,8 @@ pub unsafe fn sift_r3_rowbuf_add(
     cmin: u32,
     subxid: u32,
     key: *const u8,
-    cells: *const CCell,
-    elem: *const *const CCell,
+    cells: *const CSiftCell,
+    elem: *const *const CSiftCell,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let rb = &mut *rb;
@@ -470,8 +470,8 @@ pub unsafe fn sift_r3_rowbuf_copy_row(
     }
 }
 pub unsafe fn sift_r3_row_key(
-    spec: *const CPartSpec,
-    cells: *const CCell,
+    spec: *const CSiftPartSpec,
+    cells: *const CSiftCell,
     tid: u64,
     has_tid: bool,
     key: *mut u8,
@@ -489,9 +489,9 @@ pub unsafe fn sift_r3_rowbuf_add_granule_ex(
     rb: *mut CRowBuf,
     v: *const CGranuleView,
     vers: *const CRowVer,
-    spec: *const CPartSpec,
+    spec: *const CSiftPartSpec,
     code_map: *const CCodeMap,
-    remap: *const CColRemap,
+    remap: *const CSiftColRemap,
     r0: c_int,
     r1: c_int,
     want: *const bool,

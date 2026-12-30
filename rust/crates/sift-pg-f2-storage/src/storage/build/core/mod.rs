@@ -1,3 +1,4 @@
+use crate::abi::sift_types::CSiftPartSpec;
 pub use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PAGE_PAYLOAD};
 pub use sift_abi::pg::INVALID_BLOCK_NUMBER;
 pub mod externs;
@@ -34,7 +35,7 @@ pub use crate::f2::storage::abi::consts::SIFT_TIER_COLD_L2;
 use crate::f2::storage::abi::granule::CChunkRef;
 use crate::f2::storage::codec::p1::{CBuildSharedCodecs, CF2Rel};
 use crate::f2::storage::granule::part::write_abi::{CColPromo, CTidIndexEntry, CZone};
-use crate::f2::storage::l0::rowbuf::{CClusterGate, CPartSpec, CRowBuf, SIFT_BOUND_BYTES};
+use crate::f2::storage::l0::rowbuf::{CClusterGate, CRowBuf, SIFT_BOUND_BYTES};
 use core::ffi::{c_int, c_void};
 use sift_abi::HostRel;
 pub const SIFT_STREAM_EXTENT_BLKS: u32 = 1024;
@@ -282,7 +283,7 @@ impl CStreamPtr {
     );
 }
 #[inline]
-pub unsafe fn f2rel_spec(f: *const CF2Rel) -> *const CPartSpec {
+pub unsafe fn f2rel_spec(f: *const CF2Rel) -> *const CSiftPartSpec {
     unsafe { &raw const (*f).spec }
 }
 #[inline]

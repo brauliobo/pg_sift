@@ -107,8 +107,6 @@ pub(super) static TABLE: L0Host = L0Host {
     sift_r3_pin_granule_tids: crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_granule_tids,
     sift_r3_pin_open: crate::f2::storage::l0::gbuf::pin_cache::sift_r3_pin_open,
     sift_r3_pin_tidx: crate::f2::storage::l0::gbuf::gbuf::sift_r3_pin_tidx,
-    sift_r3_rb_ctx_delete: crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete,
-    sift_r3_rb_ctx_reset: crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_reset,
     sift_r3_row_key: |spec, cells, tid, has_tid, key, err| unsafe {
         crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_row_key(spec.cast(), cells.cast(), tid, has_tid, key, err)
     },

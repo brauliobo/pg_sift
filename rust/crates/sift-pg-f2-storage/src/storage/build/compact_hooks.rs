@@ -42,7 +42,7 @@ impl ScratchCx {
     pub(crate) unsafe fn enter(name: *const core::ffi::c_char) -> Result<Self, sift_host::SiftError> {
         unsafe {
             let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
-            let cx = crate::f2::storage::l0::rowbuf::rb_ctx_create_res(old, name)?;
+            let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(old, name)?;
             let _guard = sift_pg_base::pg::PgMcxtGuard::switch(cx);
             Ok(Self { _guard: Some(_guard), cx })
         }
@@ -52,7 +52,7 @@ impl Drop for ScratchCx {
     fn drop(&mut self) {
         self._guard.take();
         unsafe {
-            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(self.cx);
+            crate::f2::storage::common::pg_mcxt_delete(self.cx);
         }
     }
 }
@@ -176,7 +176,7 @@ pub unsafe fn sift_f2d_compact_ranges_begin_try(
             return Ok(());
         }
         let old = crate::f2::storage::abi::granule_gp::sift_r3_mcxt_current();
-        let cx = crate::f2::storage::l0::rowbuf::rb_ctx_create_res(old, c"sift compact key ranges".as_ptr())?;
+        let cx = crate::f2::storage::abi::base::sift_f2d_mcxt_create(old, c"sift compact key ranges".as_ptr())?;
         let mut range = Vec::with_capacity(n as usize);
         for _ in 0..n as usize {
             range.push(PartRangeEntry { marks: FromZeros::new_zeroed(), loaded: false });
@@ -198,7 +198,7 @@ pub unsafe fn sift_f2d_compact_ranges_end(ranges: *mut CompactRanges) {
     let Some(r) = (unsafe { sift_pg_base::guard::take_raw_box(ranges) }) else {
         return;
     };
-    unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(r.cx) };
+    unsafe { crate::f2::storage::common::pg_mcxt_delete(r.cx) };
 }
 unsafe fn range_part_marks<'a>(
     r: &'a mut CompactRanges,
@@ -239,7 +239,7 @@ unsafe fn range_part_marks<'a>(
                 Ok(())
             })();
             drop(_mcxt);
-            crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(part_cx);
+            crate::f2::storage::common::pg_mcxt_delete(part_cx);
             res?;
             r.range[idx].loaded = true;
         }

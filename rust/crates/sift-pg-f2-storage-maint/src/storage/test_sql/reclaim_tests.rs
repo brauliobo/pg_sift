@@ -1,3 +1,4 @@
+use crate::abi::sift_types::CSiftCell;
 use crate::f2::storage::abi::base::{CColPred, CColValue, CPartDesc, CPendDelRec, CVisStats, pg_free};
 use crate::f2::storage::abi::structs::{CSiftF2PartPin, CSiftF2Store};
 use crate::f2::storage::granule::core::sift_rs_granule_ints;
@@ -11,7 +12,6 @@ use crate::f2::storage::l0::ops::slab::{SiftR3L0SlabReadFullArgs, sift_r3_l0_sla
 use crate::f2::storage::l0::ops::stage_exports::{
     SiftR3StageAddArgs, sift_r3_stage_add, sift_r3_stage_flush, sift_r3_stage_get, sift_stage_rows,
 };
-use crate::f2::storage::l0::rowbuf::CCell;
 use crate::f2::storage::l0::rowbuf::api::sift_rowbuf_new;
 use crate::f2::storage::part::vis::sift_rs_part_count_visible;
 use crate::f2::storage::root::pg_prims::mf_read_range;
@@ -56,7 +56,7 @@ pub fn sql_f2_stage(fcinfo: *mut sift_abi::HostCallInfo) -> Result<SqlRet, SiftE
         while i >= 0 {
             let k = base + i64::from(i) * step;
             let (mv, _mn, dv, _dn, sv, _sn) = gen_row(0, k);
-            let mut cells: [CCell; 4] = sift_pg_base::zero::FromZeros::new_zeroed();
+            let mut cells: [CSiftCell; 4] = sift_pg_base::zero::FromZeros::new_zeroed();
             cells[0].i = k;
             cells[1].s = sv.as_ptr().cast();
             cells[1].slen = sv.len() as u32;

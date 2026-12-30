@@ -3,7 +3,7 @@ use sift_pg_base::pg::frame::global as pg_global;
 pub unsafe extern "C" fn sift_f2_stage_cursor_open(
     p_0: *mut sift_abi::HostMemCtx,
     p_1: *const CStageSlice,
-    p_2: *const CPartSpec,
+    p_2: *const CSiftPartSpec,
     p_3: *const bool,
     p_4: u32,
     p_5: *const c_void,
@@ -22,7 +22,7 @@ pub unsafe extern "C" fn sift_f2_stage_cursor_open(
 pub unsafe fn sift_r3_f2_stage_cursor_open(
     merge_cx: *mut sift_abi::HostMemCtx,
     slice: *const CStageSlice,
-    spec: *const CPartSpec,
+    spec: *const CSiftPartSpec,
     is_group_parent: *const bool,
     io_cap: u32,
     mem_base: *const c_void,

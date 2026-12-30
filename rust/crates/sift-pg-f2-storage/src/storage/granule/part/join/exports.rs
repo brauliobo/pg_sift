@@ -29,7 +29,7 @@ pub unsafe fn sift_r3_part_write_joined(
         let nc = part_ncols(s0) as u32;
         let cx = sift_r3_mcxt_current();
         let alloc_huge = |bytes: usize, zero: bool| -> Result<*mut c_void, SiftError> {
-            sift_r3_rb_alloc(cx, bytes.max(1), zero, true)
+            sift_f2d_alloc_huge(cx, bytes.max(1), zero)
         };
         let alloc_huge_t = |cnt: usize, zero: bool, elem_sz: usize| -> Result<*mut c_void, SiftError> {
             alloc_huge(cnt * elem_sz, zero)

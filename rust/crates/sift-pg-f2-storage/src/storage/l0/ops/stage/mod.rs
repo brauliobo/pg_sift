@@ -1,3 +1,6 @@
+use crate::abi::sift_types::CSiftPartSpec;
+use crate::f2::storage::abi::base::sift_f2d_alloc_huge;
+use crate::f2::storage::common::pg_mcxt_delete;
 use crate::guard::opt_slice;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
@@ -11,7 +14,7 @@ use sift_f2_l0::l0_stage_algo::{
 use sift_host::SiftError;
 use sift_pg_base::zero::FromZeros;
 pub(crate) unsafe fn rb_alloc_typed<T>(cx: *mut HostMemCtx, count: usize, zero: bool) -> Result<*mut T, SiftError> {
-    Ok(unsafe { sift_r3_rb_alloc(cx, count * core::mem::size_of::<T>(), zero, false)? }.cast::<T>())
+    Ok(unsafe { sift_f2d_alloc_huge(cx, count * core::mem::size_of::<T>(), zero)? }.cast::<T>())
 }
 use crate::f2::storage::common::{MAX_ALLOC_SIZE, raw_slice, raw_slice_mut, scope_alloc, scope_free};
 use crate::f2::storage::granule::part::write_abi::FROZEN_XID;
@@ -34,7 +37,6 @@ use crate::f2::storage::l0::ops::{
     st_nparts_mut, st_part_htab_mask_mut, st_part_htab_slot, st_parts_slot, st_row_source, st_spec, st_sub_max_mut,
     st_updates_slot,
 };
-use crate::f2::storage::l0::rowbuf::{sift_r3_rb_alloc, sift_r3_rb_ctx_delete};
 use crate::f2::storage::l0::uniq::shm::sift_uniq_shm_release;
 use crate::f2::storage::l0::uniq::{CRelFileLocator, sift_r3_uniq_rel_locator};
 const SIFT_STG_POINT_PROBES: u64 = 16;
@@ -56,7 +58,6 @@ sift_pg_base::pg_backend_local! {
     static STAGES_MEM: RefCell<u64> = const { RefCell::new(0) };
 }
 use crate::f2::manifest::aux::sift_l0_bounds_widen;
-use crate::f2::storage::l0::rowbuf::CPartSpec;
 use crate::f2::storage::l0::rowbuf::buf_granule::sift_r3_rowbuf_add;
 #[inline]
 unsafe fn same_bytes_opt(a: *const u8, b: *const u8, n: usize) -> bool {
@@ -68,9 +69,12 @@ unsafe fn same_bytes_opt(a: *const u8, b: *const u8, n: usize) -> bool {
     }
     unsafe { opt_slice(a, n) == opt_slice(b, n) }
 }
-pub(crate) unsafe fn same_part_spec(a_ptr: *const sift_pg_base::abi::CSiftPartSpec, b_ptr: *const CPartSpec) -> bool {
+pub(crate) unsafe fn same_part_spec(
+    a_ptr: *const sift_pg_base::abi::CSiftPartSpec,
+    b_ptr: *const CSiftPartSpec,
+) -> bool {
     unsafe {
-        let a = &*a_ptr.cast::<CPartSpec>();
+        let a = &*a_ptr.cast::<CSiftPartSpec>();
         let b = &*b_ptr;
         let nc = a.ncols.max(0) as usize;
         let ns = a.nsort.max(0) as usize;
@@ -311,7 +315,7 @@ fn drop_stage(st: *mut HostTransactionStage) -> Result<(), SiftError> {
             v.remove(pos);
         }
     });
-    unsafe { sift_r3_rb_ctx_delete(st_cx(st)) };
+    unsafe { pg_mcxt_delete(st_cx(st)) };
     STAGE_EPOCH.fetch_add(1, Ordering::Relaxed);
     Ok(())
 }
