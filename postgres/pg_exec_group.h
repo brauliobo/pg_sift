@@ -344,7 +344,6 @@ typedef struct SiftBuildParLayoutC
 {
 	Size participants, partitions, unique_offset, parts_offset, spool_offset, spool_budget, queue_offset, shared_size, budget, resident_budget;
 } SiftBuildParLayoutC;
-extern SiftStatus bm25a_rs_own_try(MemoryContext cx, void *p, void (*d) (void *), void **o, SiftErrBuf *e);
 extern SiftStatus bm25a_run_in_subxact_try(void (*cb) (void *), void *arg, bool *had_err, SiftErrBuf *e);
 extern Oid bm25a_rel_must_exist(Oid r);
 extern bool bm25a_relid_is_sift_table(Oid r);

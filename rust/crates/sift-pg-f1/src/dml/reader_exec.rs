@@ -133,7 +133,7 @@ pub(crate) unsafe extern "C" fn sift_f1_tbl_layout(
                 leaf: leaves,
             });
             let sv = crate::abi::F1SchemaView::from_ref(schema);
-            for (i, def) in sv.cols().iter().enumerate() {
+            for (i, def) in sv.cols().iter().take(nleaves).enumerate() {
                 let lf = &mut *leaves.add(i);
                 if def.attno > 0 && !def.path.is_null() && *def.path != 0 {
                     crate::dml::stor_direct::src_def_leaf(

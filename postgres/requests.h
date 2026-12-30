@@ -404,7 +404,6 @@ extern SiftStatus bm25_pg_inspect_scan(Bm25PgInspectScan *a, SiftErrBuf *err);
 
 extern void bm25a_build_storage(const void *shared, BuildStorage *out);
 
-extern SiftStatus bm25a_rs_own_try(MemoryContext cx, void *p, void (*d) (void *), void **o, SiftErrBuf *e);
 extern SiftStatus bm25a_run_in_subxact_try(void (*cb) (void *), void *arg, bool *had_err, SiftErrBuf *e);
 extern Oid bm25a_rel_must_exist(Oid r);
 extern bool bm25a_relid_is_sift_table(Oid r);

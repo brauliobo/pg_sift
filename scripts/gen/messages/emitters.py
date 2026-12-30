@@ -217,7 +217,7 @@ RUST_EMITTER_SPECS = (
 def rust_emitters():
     """Rust NOTICE/WARNING/INFO emitters moved out of C during the Rust cutover."""
     out, cache = [], {}
-    prog = 'rust/crates/sift-pg-runtime/src/crt/progress_sql.rs'
+    prog = 'rust/crates/sift-maint/src/progress_fmt.rs'
     if os.path.exists(os.path.join(ROOT, prog)):
         text = read(prog)
         for m in re.finditer(r'format!\(\s*"(sift: [^"]+)"', text):

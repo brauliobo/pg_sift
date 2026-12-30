@@ -472,7 +472,6 @@ SiftStatus sift_pg_f1_spill_gate(uint64 value, int64 nranges, SiftErrBuf *err) {
 	elog(DEBUG1, "sift_col merge: %llu rows in %d key ranges", (unsigned long long) value, (int) nranges));
 }
 SiftStatus sift_pg_f1_mem_allocset_create(void *parent, void *name, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_mem_allocset_create(parent, name)); }
-SiftStatus sift_pg_f1_rs_own(void *cx, void *ptr_v, void *drop_fn, void **out_result, SiftErrBuf *err) { CF_TRY(err, *out_result = (void *) sift_rs_own(cx, ptr_v, (void (*)(void *)) drop_fn)); }
 SiftStatus sift_pg_f1_memory_context_switch_to(void *cx, void *si, SiftErrBuf *err) {
 	CF_TRY(err, MemoryContext old = MemoryContextSwitchTo(cx);
 	initStringInfo(si);

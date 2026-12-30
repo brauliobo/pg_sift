@@ -63,7 +63,6 @@ Datum sift_attr_to_datum(Oid t, int64 v) { return t == BOOLOID ? BoolGetDatum(v 
 Oid bm25a_rel_must_exist(Oid r) { return sift_rel_must_exist(r); }
 bool bm25a_relid_is_sift_table(Oid r) { return sift_relid_is_sift_table(r); }
 
-SiftStatus bm25a_rs_own_try(MemoryContext cx, void *p, void (*d) (void *), void **o, SiftErrBuf *e) { PG_TRY_LEAF(e, *o = sift_rs_own(cx, p, d)); }
 void bm25a_ts_register_hooks(SyscacheCallbackFunction cb, uint64 (*o) (void *), bool (*ev) (void *), Size (*b) (void *)) {
 	static const int caches[] = {TSCONFIGOID, TSCONFIGMAP, TSDICTOID, TSPARSEROID, NAMESPACEOID};
 	(void) sift_cache_create_context("sift cache stem memos");
