@@ -10,38 +10,31 @@ pub(crate) unsafe fn sift_rs_unit_zone_from_granule(
     rows: u32,
     exc: bool,
 ) -> CSiftUnitZone {
-    unsafe {
-        let nnull = if z.is_null() { 0 } else { (*z).nnull.min(rows) };
-        let has_int_range = if z.is_null() {
-            false
-        } else {
-            ((*z).flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT)) == 0
-        };
-        let exact = !z.is_null() && !exc && (has_int_range || nnull == rows);
-        let vals = exact && nnull < rows;
-        let (min, max) = if vals {
-            ((*z).min_bits as i64, (*z).max_bits as i64)
-        } else {
-            (0, 0)
-        };
-        CSiftUnitZone {
-            min,
-            max,
-            rows,
-            nnull,
-            loose: 0,
-            lmin: 0,
-            lmax: 0,
-            exact,
-            vals,
-        }
+    unit_zone(unsafe { z.as_ref() }, rows, exc)
+}
+fn unit_zone(zone: Option<&SiftZone>, rows: u32, exc: bool) -> CSiftUnitZone {
+    let nnull = zone.map_or(0, |z| z.nnull.min(rows));
+    let exact = !exc
+        && zone.is_some_and(|z| z.flags & (SIFT_ZONE_NONE | SIFT_ZONE_FLOAT) == 0 || nnull == rows);
+    let values = zone.filter(|_| exact && nnull < rows);
+    CSiftUnitZone {
+        min: values.map_or(0, |z| z.min_bits as i64),
+        max: values.map_or(0, |z| z.max_bits as i64),
+        rows,
+        nnull,
+        loose: 0,
+        lmin: 0,
+        lmax: 0,
+        exact,
+        vals: values.is_some(),
     }
 }
 pub(crate) unsafe fn sift_rs_unit_zone_apply_patch(u: *mut CSiftUnitZone, flags: u8, val_i: i64) {
-    if u.is_null() {
-        return;
+    if let Some(zone) = unsafe { u.as_mut() } {
+        apply_patch(zone, flags, val_i);
     }
-    let ur = unsafe { &mut *u };
+}
+fn apply_patch(ur: &mut CSiftUnitZone, flags: u8, val_i: i64) {
     if !ur.exact {
         return;
     }
@@ -73,5 +66,10 @@ pub unsafe extern "C" fn sift_agg_scan_zones(
     if s.is_null() || plan.is_null() || out.is_null() {
         return false;
     }
-    unsafe { sift_f2e_pg_unit_zones_run(s.cast(), plan.cast(), attno, out.cast()).unwrap_or(false) }
+    unsafe {
+        sift_pg_base::pg::frame::global::result_out(false, |valid| {
+            *valid = sift_f2e_pg_unit_zones_run(s.cast(), plan.cast(), attno, out)?;
+            Ok(())
+        })
+    }
 }

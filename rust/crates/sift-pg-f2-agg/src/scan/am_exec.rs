@@ -41,7 +41,7 @@ const SIFT_PF_WINDOW_SPANS: usize = 5;
 const F2_SCAN_SIZE: usize = 5544;
 const F2_TBM_SINK_SIZE: usize = 49168;
 #[inline]
-unsafe fn scan_whole_parts(state: &ScanState) -> bool {
+fn scan_whole_parts(state: &ScanState) -> bool {
     state.npred == 0
         && state.bridge.is_null()
         && state.router.is_null()

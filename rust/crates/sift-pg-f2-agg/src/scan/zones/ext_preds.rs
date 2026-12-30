@@ -106,8 +106,8 @@ unsafe fn lookup_btree_op(
         .then_some((a.index0, a.oid0, a.oid1))
 }
 #[inline]
-unsafe fn rel_att(
-    in_p: *const CSiftAggInput,
+fn rel_att(
+    input: Option<&CSiftAggInput>,
     natts: c_int,
     varno: u32,
     varattno: i16,
@@ -120,14 +120,14 @@ unsafe fn rel_att(
     {
         return 0;
     }
-    if in_p.is_null() {
+    let Some(input) = input else {
         return if c_int::from(varattno) <= natts {
             c_int::from(varattno)
         } else {
             0
         };
-    }
-    let col = index_col(unsafe { &*in_p }, varattno);
+    };
+    let col = index_col(input, varattno);
     if col < 0 { 0 } else { col + 1 }
 }
 #[inline]
@@ -162,18 +162,10 @@ fn str_has_upper_or_high(bytes: &[u8]) -> (bool, bool) {
     (up, hi)
 }
 #[inline]
-fn json_leaf_def(schema: &SiftColSchema, attno: i16, leaf_out: &mut c_int) -> *const SiftColDef {
-    let lf = vatt_leaf(c_int::from(attno));
-    *leaf_out = lf;
-    if lf < 0 || lf >= schema.ncols {
-        return ptr::null();
-    }
-    let d = unsafe { &*schema.cols.add(lf as usize) };
-    if d.parent >= 0 || d.lane != 0 || col_def_is_wide(d) {
-        ptr::null()
-    } else {
-        d
-    }
+fn json_leaf_def(cols: &[SiftColDef], attno: i16) -> Option<(c_int, &SiftColDef)> {
+    let leaf = vatt_leaf(c_int::from(attno));
+    let d = cols.get(leaf as usize)?;
+    (d.parent < 0 && d.lane == 0 && !col_def_is_wide(d)).then_some((leaf, d))
 }
 unsafe fn extract_arr_pred<F>(
     d: u64,
@@ -239,7 +231,7 @@ unsafe fn extract_iin_pred(
         return false;
     }
     unsafe {
-        let att = rel_att(in_p, natts, ci.v_no[0], ci.v_att[0], ci.v_sup[0]);
+        let att = rel_att(in_p.as_ref(), natts, ci.v_no[0], ci.v_att[0], ci.v_sup[0]);
         let leaf = scalar_att_leaf(schema, first, att);
         if leaf < 0 || (*schema.cols.add(leaf as usize)).store != SIFT_COLS_STR {
             return false;
@@ -384,7 +376,7 @@ unsafe fn extract_column_pred(
     }
     unsafe {
         let att = rel_att(
-            in_p,
+            in_p.as_ref(),
             natts,
             ci.v_no[v_idx],
             ci.v_att[v_idx],
@@ -528,11 +520,11 @@ unsafe fn extract_json_leaf_pred(
             && !vatt_is_member(c_int::from(ci.v_att[idx]))
     };
     unsafe {
+        let cols = sift_pg_base::guard::opt_slice(schema.cols, schema.ncols.max(0) as usize);
         if (ci.kind == 4 || ci.kind == 5) && is_jvar(0) {
             let neg = ci.kind == 4;
             let leaf = vatt_leaf(c_int::from(ci.v_att[0]));
-            if leaf >= 0 && leaf < schema.ncols {
-                let d = &*schema.cols.add(leaf as usize);
+            if let Some(d) = cols.get(leaf as usize) {
                 if ci.v_ty[0] == BOOLOID
                     && c_int::from(ci.v_att[0]) - leaf == SIFT_AGG_JB_VATT
                     && d.store == SIFT_COLS_INT
@@ -560,10 +552,9 @@ unsafe fn extract_json_leaf_pred(
             if !is_jvar(0) {
                 return false;
             }
-            let mut leaf: c_int = 0;
-            if json_leaf_def(schema, ci.v_att[0], &mut leaf).is_null() {
+            let Some((leaf, _)) = json_leaf_def(cols, ci.v_att[0]) else {
                 return false;
-            }
+            };
             let base = c_int::from(ci.v_att[0]) - leaf;
             if !matches!(
                 base,
@@ -603,12 +594,9 @@ unsafe fn extract_json_leaf_pred(
         if opno == 0 {
             return false;
         }
-        let mut leaf: c_int = 0;
-        let d_ptr = json_leaf_def(schema, ci.v_att[v_idx], &mut leaf);
-        if d_ptr.is_null() {
+        let Some((leaf, d)) = json_leaf_def(cols, ci.v_att[v_idx]) else {
             return false;
-        }
-        let d = &*d_ptr;
+        };
         let base = c_int::from(ci.v_att[v_idx]) - leaf;
         let vtype = ci.v_ty[v_idx];
         let Some((strategy, _lt, _rt)) = lookup_btree_op(vtype, opno, !arr, &mut *err) else {
