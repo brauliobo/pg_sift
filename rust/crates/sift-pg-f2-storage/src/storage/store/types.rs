@@ -289,7 +289,11 @@ pub struct JpathKey {
     pub _pad1: u8,
     pub strict_leaf1: u16,
     pub _pad2: u16,
+    pub _pad3: u32,
 }
+const _: () = assert!(
+    offset_of!(JpathKey, _pad3) + core::mem::size_of::<u32>() == core::mem::size_of::<JpathKey>()
+);
 impl Default for JpathKey {
     fn default() -> Self {
         Self {
@@ -315,6 +319,7 @@ impl Default for JpathKey {
             _pad1: 0,
             strict_leaf1: 0,
             _pad2: 0,
+            _pad3: 0,
         }
     }
 }

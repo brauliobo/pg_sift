@@ -15,8 +15,10 @@ pub(crate) use sift_pg_base::guard::{call_host, host_out};
 #[inline(never)]
 pub(crate) fn raise_sift_err(e: sift_host::SiftError) -> ! {
     let mut eb = SiftErrBuf::default();
+    let st = e.status();
     e.write_to_buf(&mut eb);
-    unsafe { pg_raise_err(e.status(), &eb) }
+    drop(e);
+    unsafe { pg_raise_err(st, &eb) }
 }
 #[inline]
 pub(crate) fn unwrap_or_raise<T>(res: Result<T, sift_host::SiftError>) -> T {
