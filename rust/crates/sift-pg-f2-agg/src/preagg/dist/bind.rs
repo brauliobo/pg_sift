@@ -7,7 +7,6 @@ use crate::preagg::elem_month::{
     SIFT_PDIM_MONTH, SIFT_PREAGG_MAX_DIMS, cal_start_date_inner, pag_date_month, pag_floor_div, pag_month_first_day,
 };
 use crate::preagg::scope::CSiftPreaggGroupHdr;
-use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
@@ -58,51 +57,6 @@ pub fn sift_agg_preagg_cell_month(cd: &CSiftPreaggCubeDesc, grp: &CSiftPreaggGro
         pag_date_month(pag_floor_div(key, SIFT_DATEBIN_DAY) as i32)
     }
 }
-const CAL_VAL_CACHE_LEN: usize = 32;
-#[derive(Copy, Clone)]
-struct CalValCacheEntry {
-    key: i64,
-    stride: i64,
-    trunc_ts: i64,
-    d0: i32,
-    kind_ds: u8,
-    state: u8, // 0 = empty, 1 = None, 2 = non-finite, 3 = finite (`d0` valid)
-}
-impl CalValCacheEntry {
-    const fn empty() -> Self {
-        Self { key: 0, stride: 0, trunc_ts: 0, d0: 0, kind_ds: 0, state: 0 }
-    }
-}
-sift_pg_base::pg_backend_local! {
-    static CAL_VAL_CACHE: RefCell<[CalValCacheEntry; CAL_VAL_CACHE_LEN]> =
-        const { RefCell::new([CalValCacheEntry::empty(); CAL_VAL_CACHE_LEN]) };
-}
-#[inline(never)]
-fn cal_value_compute_and_cache(
-    slot: usize,
-    kind: u8,
-    kind_ds: u8,
-    key: i64,
-    stride: i64,
-    date_source: bool,
-) -> (u8, i64, i32) {
-    let ts_opt = if kind == SIFT_PDIM_MONTH {
-        calendar_date_ts(i64::from(pag_month_first_day(key as i32)))
-    } else if kind == SIFT_PDIM_INT64 && date_source {
-        calendar_date_ts(key)
-    } else {
-        Some(key)
-    };
-    let (state, trunc_ts, d0) = match ts_opt.and_then(|ts| sift_f2_preagg::spec::calendar_trunc_cached(ts, stride)) {
-        None => (1u8, 0i64, 0i32),
-        Some(t) if ts_finite(t) => (3u8, t, pag_floor_div(t, SIFT_DATEBIN_DAY) as i32),
-        Some(t) => (2u8, t, 0i32),
-    };
-    CAL_VAL_CACHE.with(|c| {
-        c.borrow_mut()[slot] = CalValCacheEntry { key, stride, trunc_ts, d0, kind_ds, state };
-    });
-    (state, trunc_ts, d0)
-}
 pub unsafe fn cal_value_inner(
     cd: *const CSiftPreaggCubeDesc,
     grp: *const CSiftPreaggGroupHdr,
@@ -125,25 +79,21 @@ pub unsafe fn cal_value_inner(
         if typid == 0 {
             typid = DATEOID;
         }
-        let kind_ds = kind | (u8::from(date_source) << 7);
-        let slot =
-            (((key as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (stride as u64) ^ u64::from(kind_ds)) >> 59) as usize;
-        let cached = CAL_VAL_CACHE.with(|c| {
-            let e = c.borrow()[slot];
-            (e.state != 0 && e.key == key && e.stride == stride && e.kind_ds == kind_ds)
-                .then_some((e.state, e.trunc_ts, e.d0))
-        });
-        let (state, trunc_ts, mut d0) = match cached {
-            Some(hit) => hit,
-            None => cal_value_compute_and_cache(slot, kind, kind_ds, key, stride, date_source),
+        let ts = if kind == SIFT_PDIM_MONTH {
+            calendar_date_ts(i64::from(pag_month_first_day(key as i32)))
+        } else if kind == SIFT_PDIM_INT64 && date_source {
+            calendar_date_ts(key)
+        } else {
+            Some(key)
         };
-        if state == 1 {
+        let Some(trunc_ts) = ts.and_then(|ts| sift_f2_preagg::spec::calendar_trunc_cached(ts, stride)) else {
             return false;
-        }
+        };
         if typid == DATEOID {
-            if state != 3 {
+            if !ts_finite(trunc_ts) {
                 return false;
             }
+            let mut d0 = pag_floor_div(trunc_ts, SIFT_DATEBIN_DAY) as i32;
             if check_tz {
                 let Some(checked) = cal_start_date_inner(d0, stride) else {
                     return false;

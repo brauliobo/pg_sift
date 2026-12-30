@@ -89,6 +89,13 @@ GROUP BY d.period, d.month
 $q$ AS rollup \gset
 SELECT pg_temp.check_rollup(:'rollup');
 SELECT pg_temp.check_rollup(replace(replace(:'rollup', ' + p.iv', ''), ' + iv', ''));
+SELECT pg_temp.check_rollup($q$
+SELECT month, kind, count(*), round(avg(score)::numeric, 6)
+FROM (SELECT f.id, f.token, date_trunc('month', f.event_date)::date AS month, e.kind, avg(e.score) AS score
+      FROM events f CROSS JOIN LATERAL jsonb_to_recordset(f.doc -> 'items') AS e(kind text, score float8)
+      GROUP BY f.id, f.token, date_trunc('month', f.event_date)::date, e.kind) s
+GROUP BY month, kind
+$q$);
 
 DROP TABLE events;
 
