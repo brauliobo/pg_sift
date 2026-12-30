@@ -26,8 +26,7 @@ use sift_host::SiftError;
 use sift_pg_base::abi::consts::JOIN_LEFT;
 use sift_vec::scope_plan::cube_dim_engine::lc_assign_group_slot;
 
-const ST_RTREF: u64 = 34;
-const ST_SETOP: u64 = 48;
+use super::two_level::{ST_RTREF, ST_SETOP};
 
 struct OuterAd {
     ad_rti: i32,

@@ -25,6 +25,7 @@ pub const SLC_FLT_NE: u8 = 1;
 pub const SLC_FLT_IS_NULL: u8 = 2;
 pub(crate) const SLC_FLT_IS_NOT_NULL: u8 = 3;
 pub const SLC_FLT_VAL_NOT_NULL: u8 = 4;
+pub const SLC_FLT_ROLLUP_ARM: u8 = 5;
 
 /// `LcAggDescC.attno` special encodings for per-fact and non-null element counts.
 pub const LC_ATT_PF_VAL_BASE: i32 = 200;

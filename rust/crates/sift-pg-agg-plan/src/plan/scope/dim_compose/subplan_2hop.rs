@@ -136,7 +136,7 @@ pub fn rewrite_lookup_subplans(root: *mut PgNode, expr: *mut PgNode) -> Result<*
     Ok(out)
 }
 
-const PG_CATALOG_NS: u32 = 11;
+use crate::plan::scope::periods::PG_CATALOG_NS;
 
 fn is_member_lateral_unnest(
     root: *mut PgNode,

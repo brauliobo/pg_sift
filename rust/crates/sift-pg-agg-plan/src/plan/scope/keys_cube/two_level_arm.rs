@@ -30,7 +30,7 @@ use crate::plan::scope::plan_path::{fact_attno, fact_ok, index_col, plan_pairs_g
 use core::ptr;
 use sift_host::SiftError;
 
-const RTE_KIND_RELATION: u64 = 5;
+use super::two_level::AP_RTE_RELATION;
 
 pub(super) struct DirectArmResult {
     pub(super) cand: CScopePlan,
@@ -111,7 +111,7 @@ pub(super) unsafe fn compile_direct_arm(
                     }
                     let rte = rte_fetch(subroot.cast(), er as u32)?;
                     let r0 = scope_pg::range_entry(rte)?;
-                    if (r0.0 & 0xF) == RTE_KIND_RELATION && (r0.0 & (16 | 32 | 256)) == 0 {
+                    if (r0.0 & 0xF) == AP_RTE_RELATION && (r0.0 & (16 | 32 | 256)) == 0 {
                         entity_rel = rel;
                         rem = bms_del(rem, er)?;
                         break;

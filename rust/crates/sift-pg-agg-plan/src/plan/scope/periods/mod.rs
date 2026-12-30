@@ -52,7 +52,7 @@ use sift_vec::scope_plan::periods_engine::{
 use sift_vec::scope_plan::rewrite_keyrels::run_try_key_rels;
 const OID_INTERVAL: u32 = 1186;
 use crate::plan::consts::{OID_DATERANGE, OID_JSONB, OID_TSRANGE, OID_TSTZRANGE};
-const PG_CATALOG_NS: u32 = 11;
+pub(crate) const PG_CATALOG_NS: u32 = 11;
 use crate::abi::consts::{
     F_DATE_TIMESTAMP, F_DATE_TIMESTAMPTZ, F_TIMESTAMP_DATE, F_TIMESTAMPTZ_DATE,
 };

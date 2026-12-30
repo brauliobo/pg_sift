@@ -89,6 +89,7 @@ SELECT
         ELSE jsonb_build_object('k1', 7.5, 'k2', 6.5)
     END,
     NULL::timestamp
+-- 100,000 rows exceed the 50k budget to overflow DIST_FALLBACK_MAX_MEMBERS in the large-scope entity_month dset path.
 FROM generate_series(1, 100000) g;
 VACUUM (FREEZE, ANALYZE) members, pairs, metric_map, facts;
 CREATE INDEX facts_col ON facts USING sift_col (

@@ -1,5 +1,7 @@
 use super::mm_test;
-use super::two_level::{InnerCol, ST_AGGREF, ST_OPEXPR, ST_VAR, addr_ptr, resolve_sub_var};
+use super::two_level::{
+    InnerCol, ST_AGGREF, ST_BOOLEXPR, ST_OPEXPR, ST_VAR, addr_ptr, resolve_sub_var,
+};
 use crate::guard::opt_slice_mut;
 use crate::plan::abi::scope::{CScopePlan, pg_regrow_array, plain_agg_col};
 use crate::plan::consts::OID_INT8;
@@ -11,8 +13,6 @@ use sift_abi::agg::{SAGG_AVG, SAGG_COUNT, SAGG_COUNT_DISTINCT, SAGG_MAX, SAGG_MI
 use sift_abi::pg::FLOAT8OID;
 use sift_host::SiftError;
 use sift_pg_agg_abi::acc::CSiftAggCall;
-
-const ST_BOOLEXPR: u64 = 7;
 
 const LC_ATT_PF_VAL_BASE: i32 = 200;
 const LC_ATT_PF_FACT_COUNT: i32 = 210;

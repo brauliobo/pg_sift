@@ -16,9 +16,7 @@ use core::ffi::c_int;
 use core::ptr;
 use sift_host::SiftError;
 
-const ST_RTREF: u64 = 34;
-const ST_SETOP: u64 = 48;
-const RTE_KIND_CTE: u64 = 3;
+use super::two_level::{AP_RTE_CTE, ST_RTREF, ST_SETOP};
 
 fn append_list_copy(base: u64, extra: u64) -> Result<u64, SiftError> {
     let mut out = 0u64;
@@ -158,7 +156,7 @@ pub(super) fn extract_union_period_rows(
         } else {
             addr_ptr(r0.1)
         }
-    } else if kind == RTE_KIND_CTE {
+    } else if kind == AP_RTE_CTE {
         cte_query(subroot, rte)?
     } else {
         return Ok(None);

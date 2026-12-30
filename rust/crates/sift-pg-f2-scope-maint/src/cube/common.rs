@@ -563,7 +563,7 @@ pub use crate::f2::consts::SIFT_COV_DIRECT;
 pub const SIFT_EMIT_STREAM_POOL_CAP: u64 = 2 * 1024 * 1024;
 pub const SIFT_ENT_MONTH_MIN_ROWS: u64 = 64;
 pub const SIFT_ENT_MONTH_MAP_MIN_ROWS: u64 = 16;
-pub const SIFT_ENT_MONTH_MAP_MULTIDIM_MIN_ROWS: u64 = 12;
+pub const SIFT_ENT_MONTH_MAP_MULTIDIM_MIN_ROWS: u64 = 20;
 pub const SIFT_ENT_MONTH_MAP_MULTIDIM_MAX_DIMS: u16 = 6;
 /// Minimum rows per `(entity, month)` slot before `SEC_SCOPE_ENTITY_MONTH` is
 /// dropped as sparse. Non-map scopes and wide builds (`ndims > 6`) keep the

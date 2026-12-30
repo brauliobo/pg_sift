@@ -1,4 +1,7 @@
-use super::two_level::{ST_NULLTEST, ST_VAR, addr_ptr, ptr_addr, query_plain_select_shape};
+use super::two_level::{
+    AP_RTE_CTE, AP_RTE_RELATION, ST_BOOLEXPR, ST_NULLTEST, ST_RTREF, ST_VAR, addr_ptr, ptr_addr,
+    query_plain_select_shape,
+};
 use crate::plan::abi::scope::{CScopePlan, CSiftScopeLeg, CSiftScopeOpsPrefix};
 use crate::plan::scope::keys_cube::keys::any_sublink_lhs;
 use crate::plan::scope::matching::pairs::{cte_query, joined_by_member};
@@ -11,12 +14,8 @@ use crate::plan::scope::union_probe::sift_agg_scope_match_union_probe;
 use core::ptr;
 use sift_host::SiftError;
 
-const RTE_KIND_CTE: u64 = 3;
-const RTE_KIND_RELATION: u64 = 5;
-const ST_BOOLEXPR: u64 = 7;
 const ST_SUBLINK: u64 = 8;
 const ST_LIST: u64 = 28;
-const ST_RTREF: u64 = 34;
 
 fn flatten_and_quals(q: u64, out: &mut Vec<u64>) -> Result<(), SiftError> {
     if q == 0 {
@@ -67,7 +66,7 @@ fn plain_single_rel_select(q: *mut sift_abi::PgNode) -> Result<Option<(i32, u32,
     }
     let rte: *mut sift_abi::PgNode = addr_ptr(list_nth(rtable, rti - 1)?);
     let r0 = scope_pg::range_entry(rte)?;
-    if (r0.0 & 0xF) != RTE_KIND_RELATION || (r0.0 & (16 | 32 | 64 | 256)) != 0 {
+    if (r0.0 & 0xF) != AP_RTE_RELATION || (r0.0 & (16 | 32 | 64 | 256)) != 0 {
         return Ok(None);
     }
     let oid = scope_pg::range_relation(rte)?.0 as u32;
@@ -115,7 +114,7 @@ pub(super) unsafe fn try_match_twoscope_mat_cte(
         let p_rti = scope_pg::relation_base(pl.pairs.cast())?.0 as u32;
         let p_rte = rte_fetch(pl.root.cast(), p_rti)?;
         let r0 = scope_pg::range_entry(p_rte)?;
-        if (r0.0 & 0xF) != RTE_KIND_CTE || (r0.0 & (16 | 32 | 64 | 256)) != 0 {
+        if (r0.0 & 0xF) != AP_RTE_CTE || (r0.0 & (16 | 32 | 64 | 256)) != 0 {
             return Ok(false);
         }
         let cte_q = cte_query(pl.root, p_rte)?;

@@ -16,9 +16,9 @@ use core::ptr;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts::{JOIN_LEFT, JOIN_SEMI};
 
+use super::two_level::AP_RTE_RELATION;
 const ST_FUNCEXPR: u64 = 4;
 const ST_CASEEXPR: u64 = 10;
-const RTE_KIND_RELATION: u64 = 5;
 
 #[derive(Copy, Clone)]
 pub(super) struct LookupRels {
@@ -137,7 +137,7 @@ pub(super) fn detect_lookup_rels(
         }
         let rte = rte_fetch(subroot.cast(), r as u32)?;
         let r0 = scope_pg::range_entry(rte)?;
-        if (r0.0 & 0xF) != RTE_KIND_RELATION || (r0.0 & (16 | 32 | 256)) != 0 {
+        if (r0.0 & 0xF) != AP_RTE_RELATION || (r0.0 & (16 | 32 | 256)) != 0 {
             continue;
         }
         if !entity_rel.is_null() {

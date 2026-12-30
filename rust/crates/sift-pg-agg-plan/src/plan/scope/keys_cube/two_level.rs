@@ -45,10 +45,13 @@ pub(super) const ST_CONST: u64 = 2;
 pub(super) const ST_OPEXPR: u64 = 3;
 pub(super) const ST_NULLTEST: u64 = 6;
 pub(super) const ST_AGGREF: u64 = 21;
+pub(super) const ST_SETOP: u64 = 48;
 pub(super) const RTE_KIND_SUBQUERY: u64 = 2;
+pub(super) const AP_RTE_CTE: u64 = 3;
+pub(super) const AP_RTE_RELATION: u64 = 5;
 
-pub(super) const SLC_FLT_VAL_NOT_NULL: u8 = 4;
-pub(super) const SLC_FLT_ROLLUP_ARM: u8 = 5;
+pub(super) use sift_f2_agg::scope::exec::{SLC_FLT_ROLLUP_ARM, SLC_FLT_VAL_NOT_NULL};
+pub(super) use sift_vec::scope_plan::{ST_BOOLEXPR, ST_RTREF};
 pub(super) const KIND_PERIOD: i32 = 4;
 
 #[inline]
