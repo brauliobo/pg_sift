@@ -8,6 +8,7 @@ pub mod gsets;
 pub mod list_cube_dim;
 pub mod list_cube_overlay;
 pub mod lookup;
+mod member_partial;
 pub mod member_read;
 pub mod pg;
 pub mod pg_ops;
