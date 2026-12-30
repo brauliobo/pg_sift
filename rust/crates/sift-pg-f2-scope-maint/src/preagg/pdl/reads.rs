@@ -1,6 +1,7 @@
 use core::ffi::{c_char, c_int, c_void};
 use sift_abi::{HostMemCtx, HostRel, HostSnap, PgBitmapset, PgIndexInfo, PgList, PgNode};
 use sift_pg_base::pg::{externs as pge, server as pgs};
+use sift_pg_f2_storage::host::CIndexVacuumInfo;
 use sift_pg_sys as sys;
 unsafe extern "C" {
     static sift_proj_derived_ops: c_void;
@@ -89,7 +90,9 @@ pg_read_fn!(sift_pdl_bms_has(p0: *const PgBitmapset, p1: usize) -> u64 => u64::f
 pg_read_fn!(sift_pdl_concurrent(p0: *const PgIndexInfo) -> u64 => u64::from(p0.cast::<u8>().byte_add(sys::pg_layout().index_concurrent).cast::<bool>().read()));
 pg_read_fn!(sift_pdl_workers(p0: *const PgIndexInfo) -> i32 => sys::pg_iinfo_parallel_workers(p0.cast()));
 read!(sift_pdl_set_workers(p0: *const PgIndexInfo, p1: usize) -> u64);
-read!(sift_pdl_vacuum_info(p0: *const c_void, p1: *mut u64) -> u64);
+pg_read_fn!(vacuum_rels(p0: *const CIndexVacuumInfo) -> (*mut HostRel, *mut HostRel) => ((*p0).index, (*p0).heaprel));
+pg_read_fn!(vacuum_reports_progress(p0: *const CIndexVacuumInfo) -> bool => (*p0).report_progress);
+pg_read_fn!(vacuum_analyze_only(p0: *const CIndexVacuumInfo) -> bool => (*p0).analyze_only);
 read!(sift_pdl_vacuum_result(p0: *const c_void, p1: *const u64) -> u64);
 read!(sift_pdl_build_result(p0: *const c_void, p1: usize) -> u64);
 read!(sift_pdl_ddl_stmt(p0: *const PgNode, p1: *mut u64) -> u64);

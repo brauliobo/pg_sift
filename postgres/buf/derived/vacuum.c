@@ -745,15 +745,6 @@ SiftStatus sift_f2s_pg_mem_allocset_create(void *p0, uint64 u1, uint64 u2, uint6
 	SIFT_HOST_CATCH();
 	return status;
 }
-uint64 sift_pdl_vacuum_info(const void *p0, const void *p1) {
-	uint64 *o = (uint64 *) p1;
-	const IndexVacuumInfo *vi = p0;
-	memcpy(o,
-		   (uint64[3]){(uintptr_t) vi->index, (uintptr_t) vi->heaprel,
-					   (vi->report_progress ? 1U : 0U) | (vi->analyze_only ? 2U : 0U)},
-		   24);
-	return 0;
-}
 uint64 sift_pdl_vacuum_result(const void *p0, const void *p1) {
 	uint64 *o = (uint64 *) p1;
 	IndexBulkDeleteResult *st = (IndexBulkDeleteResult *) p0;

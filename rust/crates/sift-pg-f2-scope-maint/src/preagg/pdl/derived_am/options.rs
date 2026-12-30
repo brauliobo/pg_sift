@@ -1,6 +1,7 @@
 use super::*;
 use core::ffi::c_void;
-use sift_abi::handles::{IndexBuildResult, IndexVacuumInfo};
+use sift_abi::handles::IndexBuildResult;
+use sift_pg_f2_storage::host::CIndexVacuumInfo;
 pub(crate) unsafe fn sift_derived_async_build(index: *mut sift_abi::HostRel) -> bool {
     derived_async_build_rs(index.cast())
 }
@@ -196,17 +197,12 @@ pub unsafe extern "C" fn sift_derived_refresh_now(heap: *mut sift_abi::HostRel, 
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_ambulkdelete(
-    info: *mut IndexVacuumInfo,
+    info: *mut CIndexVacuumInfo,
     stats: *mut sift_abi::handles::IndexBulkDeleteResult,
 ) -> *mut sift_abi::handles::IndexBulkDeleteResult {
     pg_call_val(|| {
-        let mut vi = [0u64; 3];
-        sift_pdl_vacuum_info(info.cast(), vi.as_mut_ptr().cast());
-        let [v0, v1, v2] = vi;
-        let index = v0 as *mut u8;
-        let heap = v1 as *mut u8;
-        let report_progress = (v2 & 1) != 0;
-        if report_progress {
+        let (index, heap) = vacuum_rels(info);
+        if vacuum_reports_progress(info) {
             let ops = derived_ops_rs(index.cast())?;
             let cs = sift_pdl_pg_concurrent_validation_start(heap.cast(), index.cast())?;
             let custom = cs != 0;
@@ -236,17 +232,12 @@ pub unsafe extern "C" fn sift_rs_pdl_ambulkdelete(
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_pdl_amvacuumcleanup(
-    info: *mut IndexVacuumInfo,
+    info: *mut CIndexVacuumInfo,
     mut stats: *mut sift_abi::handles::IndexBulkDeleteResult,
 ) -> *mut sift_abi::handles::IndexBulkDeleteResult {
     pg_call_val(|| {
-        let mut vi = [0u64; 3];
-        sift_pdl_vacuum_info(info.cast(), vi.as_mut_ptr().cast());
-        let [v0, v1, v2] = vi;
-        let index = v0 as *mut u8;
-        let heap = v1 as *mut u8;
-        let analyze_only = (v2 & 2) != 0;
-        if analyze_only {
+        let (index, heap) = vacuum_rels(info);
+        if vacuum_analyze_only(info) {
             return Ok(stats);
         }
         let sk = sift_pdl_pg_quarantine_skips(index.cast(), PDL_SKIP_VACUUM)?;
