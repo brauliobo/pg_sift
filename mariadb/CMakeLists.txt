@@ -72,12 +72,11 @@ set(SIFT_RS_LIB ${SIFT_CARGO_TARGET}/release/libsift_rs.a)
 file(GLOB_RECURSE SIFT_RS_SRCS
   ${ROOT}/rust/Cargo.toml
   ${ROOT}/rust/Cargo.lock
-  ${ROOT}/rust/.cargo/config.toml
   ${ROOT}/rust/crates/*/Cargo.toml
   ${ROOT}/rust/crates/*/src/*.rs)
 add_custom_command(
   OUTPUT ${SIFT_RS_LIB}
-  COMMAND ${CMAKE_COMMAND} -E env CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=${SIFT_CARGO_TARGET}
+  COMMAND ${CMAKE_COMMAND} -E env CARGO_NET_OFFLINE=true CARGO_TARGET_DIR=${SIFT_CARGO_TARGET} "RUSTFLAGS=$ENV{RUSTFLAGS}"
     cargo build --manifest-path ${ROOT}/rust/Cargo.toml -p sift-ffi --lib --locked
     --profile release --no-default-features --features host-embed
   DEPENDS ${SIFT_RS_SRCS}

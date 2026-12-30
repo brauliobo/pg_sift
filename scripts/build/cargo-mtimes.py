@@ -22,7 +22,6 @@ def tracked_files(root):
     for rel in (
         "rust/Cargo.toml",
         "rust/Cargo.lock",
-        "rust/.cargo/config.toml",
         "postgres/pg_sys_layout.inc",
     ):
         p = os.path.join(root, rel)

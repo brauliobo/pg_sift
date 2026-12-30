@@ -115,7 +115,7 @@ fetch_elasticsearch() { # nothing to download: the system package is the engine 
 # stripped binary stays in $ROOT/target/release
 fetch_xbench() {
   local tgt=$BUILD/xbench-target
-  (cd "$BENCH/xbench" && CARGO_TARGET_DIR=$tgt CARGO_INCREMENTAL=0 nice -n 19 cargo build --release -j "$JOBS" -q)
+  (cd "$BENCH/xbench" && CARGO_TARGET_DIR=$tgt CARGO_INCREMENTAL=0 RUSTFLAGS="${RUSTFLAGS:-}" nice -n 19 cargo build --release -j "$JOBS" -q)
   mkdir -p "$(dirname "$XBENCH")"
   install -s -m 755 "$tgt/release/xbench" "$XBENCH"
 }

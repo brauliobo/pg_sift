@@ -182,9 +182,9 @@ incremental_selftest() {
 	local ws=$1 repo lib value profile
 	unset CI CARGO_INCREMENTAL RUSTC_WRAPPER RUSTFLAGS CARGO_TARGET_DIR MAKEFLAGS SIFT_LTO SIFT_HARDEN
 	repo=$(cd "$here/../.." && pwd)
-	mkdir -p "$ws/scripts" "$ws/postgres" "$ws/rust/.cargo" "$ws/rust/crates/sift-ffi/src" "$ws/rust/crates/deep/src/a/b/c"
+	mkdir -p "$ws/scripts" "$ws/postgres" "$ws/rust/crates/sift-ffi/src" "$ws/rust/crates/deep/src/a/b/c"
 	cp -R "$here" "$ws/scripts/build"
-	cp "$repo/rust/.cargo/config.toml" "$ws/rust/.cargo/"
+	cp -R "$repo/.cargo" "$ws/"
 	{
 		printf '[workspace]\nresolver = "3"\nmembers = ["crates/deep", "crates/sift-ffi"]\n'
 		awk '/^\[/ { on = /^\[profile\.[a-z-]+\]/ } on' "$repo/rust/Cargo.toml"
