@@ -24,6 +24,7 @@ pub mod f1_store_abi_types;
 pub mod format;
 pub mod ident;
 pub mod journal;
+pub mod kll;
 pub mod schema;
 pub mod source;
 
