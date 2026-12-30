@@ -11,6 +11,7 @@ use crate::guard::{opt_slice, run_ffi};
 use core::ffi::{CStr, c_char, c_int};
 use core::ptr;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_agg::f2_root::order_choices::{SIFT_TIER_COLD_L2, SIFT_TIER_HOT_L0, SIFT_TIER_WARM_L1};
 use sift_f2_wire::root_plan_choices_records::{ColTally, ENC_SLOTS, SecRow, TIER_SLOTS, Tally};
 use sift_f2_wire::tags::SiftSectionTag;
 use sift_host::SiftError;
@@ -237,7 +238,9 @@ pub unsafe extern "C" fn sift_f2s3_index_choices_rs(
                 )?;
                 let tier_val = format!(
                     "hot level 0: {} parts, warm level 1: {}, cold level 2 and up: {}",
-                    t.tier[0], t.tier[1], t.tier[2]
+                    t.tier[SIFT_TIER_HOT_L0 as usize],
+                    t.tier[SIFT_TIER_WARM_L1 as usize],
+                    t.tier[SIFT_TIER_COLD_L2 as usize]
                 );
                 let part_bytes = format!("{} bytes", t.bytes);
                 emit_choice(

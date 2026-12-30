@@ -2,7 +2,7 @@
 
 pub const ENC_SLOTS: usize = 27;
 
-pub const TIER_SLOTS: usize = 3;
+pub const TIER_SLOTS: usize = sift_host::pg_consts_shared::SIFT_TIER_COLD_L2 as usize + 1;
 
 #[derive(Debug)]
 pub struct SecRow {

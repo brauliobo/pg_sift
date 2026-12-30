@@ -98,6 +98,9 @@ SELECT busy, dead_rows, promoted, merged, blocks_before = :ocf_blocks_before AS 
 	blocks_after = pg_relation_size('ocf_col') / current_setting('block_size')::int AS after_ok
 FROM sift.maintain('ocf_col');
 SELECT * FROM oc_report('ocf_col') \g (format=unaligned)
+SELECT value = (SELECT format('hot level 0: %s parts, warm level 1: %s, cold level 2 and up: %s', count(*) FILTER (WHERE level = 0),
+	count(*) FILTER (WHERE level = 1), count(*) FILTER (WHERE level >= 2)) FROM sift.parts('ocf_col')) AS tiers_by_level
+FROM sift.index_choices('ocf_col') WHERE choice = 'compression_tier';
 SELECT choice, value ~ '^[a-z0-9_]+ x[0-9]+' AS names_encodings, cost ~ '^[0-9]+ bytes$' AS has_cost FROM sift.index_choices('ocf_col') WHERE choice LIKE 'encoding(%' ORDER BY choice;
 CREATE INDEX ocf_keyed ON ocf USING sift_col (id, ts, v, n, t) WITH (key_order = 'ts');
 SELECT choice, value FROM sift.index_choices('ocf_keyed') WHERE choice IN ('key_order', 'layout') ORDER BY choice;

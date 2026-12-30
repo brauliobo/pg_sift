@@ -151,6 +151,14 @@ choice rows|address_index,column_stats,compression_tier,dictionaries,encoding,ke
 sections sum|true
 breakdown sum|true
 (4 rows)
+SELECT value = (SELECT format('hot level 0: %s parts, warm level 1: %s, cold level 2 and up: %s', count(*) FILTER (WHERE level = 0),
+	count(*) FILTER (WHERE level = 1), count(*) FILTER (WHERE level >= 2)) FROM sift.parts('ocf_col')) AS tiers_by_level
+FROM sift.index_choices('ocf_col') WHERE choice = 'compression_tier';
+ tiers_by_level 
+----------------
+ t
+(1 row)
+
 SELECT choice, value ~ '^[a-z0-9_]+ x[0-9]+' AS names_encodings, cost ~ '^[0-9]+ bytes$' AS has_cost FROM sift.index_choices('ocf_col') WHERE choice LIKE 'encoding(%' ORDER BY choice;
     choice     | names_encodings | has_cost 
 ---------------+-----------------+----------
