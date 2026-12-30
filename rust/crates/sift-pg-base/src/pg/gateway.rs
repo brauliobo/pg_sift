@@ -1,63 +1,20 @@
 //! Checked PostgreSQL C-API gateway returning `Result<..., SiftError>`.
 //!
 //! Consolidates non-throwing `MCXT_ALLOC_NO_OOM` allocation wrappers and
-//! `PG_TRY`-guarded relation/array helpers so downstream crates never call
+//! `PG_TRY`-guarded relation helpers so downstream crates never call
 //! throwing PG C functions without an explicit error boundary.
 
-use core::ffi::{c_char, c_int};
+use core::ffi::c_char;
 
-use sift_abi::handles::ArrayType;
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
 use sift_host::SiftError;
 
-use crate::abi::consts::{MCXT_ALLOC_HUGE, PG_MAX_ALLOC_SIZE};
-
-const PG_ALLOC_NO_OOM: c_int = 0x02;
-
 use super::error::err_from_buf;
-use super::externs;
-use super::mcxt::{mcxt_current, pg_alloc_cur, pg_alloc_in};
+use super::mcxt::{pg_alloc_cur, pg_alloc_in};
 use super::rel::PgRel;
 use super::server;
 use super::try_call::pg_try_call;
 use super::types::LockMode;
-
-/// Checked wrapper around PostgreSQL's `MemoryContextAllocExtended` that always
-/// forces `MCXT_ALLOC_NO_OOM` and validates `PG_MAX_ALLOC_SIZE` for non-huge
-/// allocations so PostgreSQL never `ereport(ERROR)` longjmps.
-///
-/// # Safety
-/// `cx` must be null or a valid PostgreSQL `MemoryContext`.
-#[inline]
-pub unsafe fn mcxt_alloc_extended_checked(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    flags: c_int,
-) -> Result<*mut u8, SiftError> {
-    let huge = (flags & MCXT_ALLOC_HUGE) != 0;
-    if !huge && bytes > PG_MAX_ALLOC_SIZE {
-        return Err(SiftError::oom(
-            "allocation exceeds MaxAllocSize",
-            "Reduce allocation size or use MCXT_ALLOC_HUGE.",
-        ));
-    }
-    let mcx = if cx.is_null() {
-        // SAFETY: backend thread has a valid `CurrentMemoryContext`.
-        unsafe { mcxt_current() }
-    } else {
-        cx
-    };
-    if mcx.is_null() {
-        return Err(SiftError::invariant("null MemoryContext"));
-    }
-    let sz = bytes.max(1);
-    // SAFETY: `mcx` is non-null, `MCXT_ALLOC_NO_OOM` is set, and non-huge `sz <= PG_MAX_ALLOC_SIZE`.
-    let ptr = unsafe { externs::MemoryContextAllocExtended(mcx, sz, flags | PG_ALLOC_NO_OOM) };
-    if ptr.is_null() {
-        return Err(SiftError::oom("out of memory", "Raise work_mem or reduce concurrent query memory."));
-    }
-    Ok(ptr)
-}
 
 /// Allocates `bytes` (at least 1) uninitialized bytes in `cx` (or
 /// `CurrentMemoryContext` when null) without `ereport(ERROR)`.
@@ -166,30 +123,6 @@ pub fn pstrdup_checked(s: &str) -> Result<*mut c_char, SiftError> {
     pstrdup_in_checked(core::ptr::null_mut(), s)
 }
 
-/// Opens table `relid` with `lockmode` inside `PG_TRY`, returning an RAII [`PgRel`].
-///
-/// # Safety
-/// Must be called on a PostgreSQL backend thread in a valid transaction state.
-#[inline]
-pub unsafe fn table_open_try(relid: u32, lockmode: LockMode) -> Result<PgRel, SiftError> {
-    // SAFETY: `table_open` is executed inside `pg_try_call` with no Rust `Drop` locals.
-    let raw = unsafe { pg_try_call(|| server::table_open(relid, lockmode.as_raw())) }?;
-    // SAFETY: `raw` was opened with `table_open(..., lockmode)`.
-    unsafe { PgRel::from_table(raw, lockmode.as_raw()) }.ok_or_else(|| SiftError::invariant("table_open returned null"))
-}
-
-/// Opens index `relid` with `lockmode` inside `PG_TRY`, returning an RAII [`PgRel`].
-///
-/// # Safety
-/// Must be called on a PostgreSQL backend thread in a valid transaction state.
-#[inline]
-pub unsafe fn index_open_try(relid: u32, lockmode: LockMode) -> Result<PgRel, SiftError> {
-    // SAFETY: `index_open` is executed inside `pg_try_call` with no Rust `Drop` locals.
-    let raw = unsafe { pg_try_call(|| server::index_open(relid, lockmode.as_raw())) }?;
-    // SAFETY: `raw` was opened with `index_open(..., lockmode)`.
-    unsafe { PgRel::from_index(raw, lockmode.as_raw()) }.ok_or_else(|| SiftError::invariant("index_open returned null"))
-}
-
 /// Opens relation `relid` with `lockmode` inside `PG_TRY`, returning an RAII [`PgRel`].
 ///
 /// # Safety
@@ -201,37 +134,4 @@ pub unsafe fn relation_open_try(relid: u32, lockmode: LockMode) -> Result<PgRel,
     // SAFETY: `raw` was opened with `relation_open(..., lockmode)`.
     unsafe { PgRel::from_relation(raw, lockmode.as_raw()) }
         .ok_or_else(|| SiftError::invariant("relation_open returned null"))
-}
-
-/// Calls PostgreSQL `construct_array` inside `PG_TRY`.
-///
-/// # Safety
-/// `elems` must be valid for `nelems` readable `Datum`s when `nelems > 0`, and
-/// `elmtype`/`elmlen`/`elmbyval`/`elmalign` must match the element type.
-#[inline]
-pub unsafe fn construct_array_try(
-    elems: *mut usize,
-    nelems: c_int,
-    elmtype: u32,
-    elmlen: c_int,
-    elmbyval: bool,
-    elmalign: c_char,
-) -> Result<*mut ArrayType, SiftError> {
-    // SAFETY: `construct_array` is executed inside `pg_try_call` with no Rust `Drop` locals.
-    unsafe { pg_try_call(|| externs::construct_array(elems, nelems, elmtype, elmlen, elmbyval, elmalign)) }
-}
-
-/// Calls PostgreSQL `construct_array_builtin` inside `PG_TRY`.
-///
-/// # Safety
-/// `elems` must be valid for `nelems` readable `Datum`s when `nelems > 0`, and
-/// `elmtype` must be a built-in type supported by `construct_array_builtin`.
-#[inline]
-pub unsafe fn construct_array_builtin_try(
-    elems: *mut usize,
-    nelems: c_int,
-    elmtype: u32,
-) -> Result<*mut u8, SiftError> {
-    // SAFETY: `construct_array_builtin` is executed inside `pg_try_call` with no Rust `Drop` locals.
-    unsafe { pg_try_call(|| externs::construct_array_builtin(elems, nelems, elmtype)) }
 }

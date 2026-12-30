@@ -340,7 +340,6 @@ unsafe extern "C" {
     pub fn op_volatile(opno: u32) -> c_char;
     pub fn func_strict(funcid: u32) -> bool;
     pub fn get_rel_tablespace(relid: u32) -> u32;
-    pub fn get_rel_persistence(relid: u32) -> c_char;
     pub fn get_attnum(relid: u32, attname: *const c_char) -> i16;
     pub fn get_atttype(relid: u32, attnum: i16) -> u32;
     pub(crate) fn SearchSysCache1(cache_id: c_int, key1: usize) -> *mut sift_abi::handles::HeapTupleData;
@@ -361,16 +360,13 @@ unsafe extern "C" {
     pub fn lookup_type_cache(type_id: u32, flags: c_int) -> *mut u8;
 
     // Direct PostgreSQL 17/18/19-portable List & Bitmapset symbols.
-    pub fn list_copy_deep(oldlist: *const sift_pg_sys::List) -> *mut sift_pg_sys::List;
     pub fn list_free_deep(list: *mut sift_pg_sys::List);
-    pub fn list_delete_int(list: *mut sift_pg_sys::List, datum: c_int) -> *mut sift_pg_sys::List;
     pub fn list_delete_oid(list: *mut sift_pg_sys::List, datum: u32) -> *mut sift_pg_sys::List;
     pub fn list_delete_nth_cell(list: *mut sift_pg_sys::List, n: c_int) -> *mut sift_pg_sys::List;
     pub fn list_member_int(list: *const sift_pg_sys::List, datum: c_int) -> bool;
     pub fn list_member_oid(list: *const sift_pg_sys::List, datum: u32) -> bool;
     pub fn list_member_ptr(list: *const sift_pg_sys::List, datum: *const u8) -> bool;
     pub fn list_append_unique_oid(list: *mut sift_pg_sys::List, datum: u32) -> *mut sift_pg_sys::List;
-    pub fn list_append_unique_int(list: *mut sift_pg_sys::List, datum: c_int) -> *mut sift_pg_sys::List;
     pub fn bms_add_members(
         a: *mut sift_pg_sys::Bitmapset,
         b: *const sift_pg_sys::Bitmapset,
@@ -402,23 +398,12 @@ unsafe extern "C" {
         walker: unsafe extern "C" fn(*mut sift_pg_sys::Node, *mut u8) -> bool,
         context: *mut u8,
     ) -> bool;
-    pub fn expression_tree_mutator_impl(
-        node: *mut sift_pg_sys::Node,
-        mutator: unsafe extern "C" fn(*mut sift_pg_sys::Node, *mut u8) -> *mut sift_pg_sys::Node,
-        context: *mut u8,
-    ) -> *mut sift_pg_sys::Node;
     pub fn query_tree_walker_impl(
         query: *mut sift_pg_sys::Query,
         walker: unsafe extern "C" fn(*mut sift_pg_sys::Node, *mut u8) -> bool,
         context: *mut u8,
         flags: c_int,
     ) -> bool;
-    pub fn query_tree_mutator_impl(
-        query: *mut sift_pg_sys::Query,
-        mutator: unsafe extern "C" fn(*mut sift_pg_sys::Node, *mut u8) -> *mut sift_pg_sys::Node,
-        context: *mut u8,
-        flags: c_int,
-    ) -> *mut sift_pg_sys::Query;
     pub fn eval_const_expressions(
         root: *mut sift_pg_sys::PlannerInfo,
         node: *mut sift_pg_sys::Node,
@@ -436,7 +421,6 @@ unsafe extern "C" {
     pub fn make_notclause(notclause: *mut sift_pg_sys::Expr) -> *mut sift_pg_sys::Expr;
     pub fn make_pathtarget_from_tlist(tlist: *mut sift_pg_sys::List) -> *mut sift_pg_sys::PathTarget;
     pub fn copy_pathtarget(src: *mut sift_pg_sys::PathTarget) -> *mut sift_pg_sys::PathTarget;
-    pub fn add_new_columns_to_pathtarget(target: *mut sift_pg_sys::PathTarget, exprs: *mut sift_pg_sys::List);
     pub fn find_base_rel(root: *mut sift_pg_sys::PlannerInfo, relid: c_int) -> *mut sift_pg_sys::RelOptInfo;
     pub fn find_join_rel(
         root: *mut sift_pg_sys::PlannerInfo,
@@ -452,8 +436,6 @@ unsafe extern "C" {
         mode: c_int,
         strategy: *mut BufferAccessStrategyData,
     ) -> c_int;
-    pub fn ConditionalLockBuffer(buffer: c_int) -> bool;
-    pub fn BufferGetTag(buffer: c_int, rlocator: *mut CRelFileLocator, forknum: *mut c_int, blknum: *mut u32);
     pub fn PageInit(page: *mut u8, page_size: usize, special_size: usize);
     pub fn PageGetFreeSpace(page: *const u8) -> usize;
     pub fn XLogBeginInsert();
@@ -463,18 +445,7 @@ unsafe extern "C" {
     pub fn XLogInsert(rmid: u8, info: u8) -> u64;
     pub fn XLogSetRecordFlags(flags: u8);
     pub fn check_stack_depth();
-    pub fn ExecStoreHeapTuple(
-        tuple: *mut sift_abi::handles::HeapTupleData,
-        slot: *mut sift_pg_sys::TupleTableSlot,
-        should_free: bool,
-    ) -> *mut sift_pg_sys::TupleTableSlot;
     pub(crate) fn slot_getsomeattrs_int(slot: *mut sift_pg_sys::TupleTableSlot, attnum: c_int);
-    pub fn pg_detoast_datum_copy(datum: *mut sift_abi::handles::Varlena) -> *mut sift_abi::handles::Varlena;
-    pub fn pg_detoast_datum_slice(
-        datum: *mut sift_abi::handles::Varlena,
-        first: i32,
-        count: i32,
-    ) -> *mut sift_abi::handles::Varlena;
     pub fn datumIsEqual(value1: usize, value2: usize, typ_by_val: bool, typ_len: c_int) -> bool;
     pub fn OidFunctionCall1Coll(function_id: u32, collation: u32, arg1: usize) -> usize;
     pub fn OidFunctionCall2Coll(function_id: u32, collation: u32, arg1: usize, arg2: usize) -> usize;

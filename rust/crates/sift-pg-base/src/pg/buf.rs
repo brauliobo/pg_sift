@@ -5,8 +5,6 @@ use core::ffi::c_int;
 use sift_abi::HostRel;
 use sift_pg_sys::{PageHeaderData, RelationData, pg_layout};
 
-use crate::abi::pg_types::CRelFileLocator;
-
 use super::externs;
 use super::server;
 
@@ -51,64 +49,6 @@ pub unsafe fn unlock_release_buffer(buf: i32) {
     }
     // SAFETY: Caller owns the buffer pin and lock.
     unsafe { externs::UnlockReleaseBuffer(buf as c_int) };
-}
-
-/// Acquires or releases a content lock on `buf` via `sift_pg_lock_buffer()` (PG 17/18/19-portable).
-///
-/// No-op for `InvalidBuffer`.
-///
-/// # Safety
-/// `buf` must be `InvalidBuffer` or a valid pinned buffer; `mode` must be `BUFFER_LOCK_*`.
-#[inline(always)]
-pub unsafe fn lock_buffer(buf: i32, mode: i32) {
-    if !buffer_is_valid(buf) {
-        return;
-    }
-    // SAFETY: Caller owns the buffer pin and supplies a valid lock mode.
-    unsafe { externs::sift_pg_lock_buffer(buf as c_int, mode as c_int) };
-}
-
-/// Attempts to acquire an exclusive lock on `buf` without blocking (`false` for `InvalidBuffer`).
-///
-/// # Safety
-/// `buf` must be `InvalidBuffer` or a valid pinned buffer.
-#[inline(always)]
-pub unsafe fn conditional_lock_buffer(buf: i32) -> bool {
-    if !buffer_is_valid(buf) {
-        return false;
-    }
-    // SAFETY: Caller owns the buffer pin.
-    unsafe { externs::ConditionalLockBuffer(buf as c_int) }
-}
-
-/// Returns the block number of a pinned buffer via `BufferGetBlockNumber()` (`InvalidBlockNumber` for `InvalidBuffer`).
-///
-/// # Safety
-/// `buf` must be `InvalidBuffer` or a valid pinned buffer.
-#[inline(always)]
-pub unsafe fn buffer_block_number(buf: i32) -> u32 {
-    if !buffer_is_valid(buf) {
-        return pg_layout().invalidblocknumber;
-    }
-    // SAFETY: Caller holds a pin on `buf`.
-    unsafe { externs::BufferGetBlockNumber(buf) }
-}
-
-/// Reads `(locator, forknum, blknum)` of a pinned buffer via `BufferGetTag()`.
-///
-/// # Safety
-/// `buf` must be `InvalidBuffer` or a valid pinned buffer.
-#[inline]
-pub unsafe fn buffer_tag(buf: i32) -> (CRelFileLocator, i32, u32) {
-    let mut locator = CRelFileLocator { spc_oid: 0, db_oid: 0, rel_number: 0 };
-    let mut fork: c_int = 0;
-    let mut blk: u32 = pg_layout().invalidblocknumber;
-    if !buffer_is_valid(buf) {
-        return (locator, fork, blk);
-    }
-    // SAFETY: All three out-parameters are valid stack locals.
-    unsafe { externs::BufferGetTag(buf as c_int, &raw mut locator, &raw mut fork, &raw mut blk) };
-    (locator, fork, blk)
 }
 
 /// Returns the number of blocks in `fork` of `rel` via `RelationGetNumberOfBlocksInFork()`.
