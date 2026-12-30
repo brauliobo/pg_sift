@@ -1,7 +1,8 @@
 use super::*;
+use crate::f2::preagg::dict::{dict_enc_strings, part_dict_strings};
 use crate::preagg::api::abi::{CDerivedBase, CPreaggIndexSpec};
-use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::global as pg_global;
+use sift_f2_preagg::cd_stamp::sorted_u16_subset;
+use sift_pg_f2_storage::host::SiftPartDictC;
 unsafe fn cd_check_record_granules(
     index: *mut sift_abi::HostRel,
     base: *const CDerivedBase,
@@ -36,8 +37,7 @@ unsafe fn cd_check_record_granules(
         for g in start..(start + ng) {
             let gm = if !cd_map.is_null() { sift_col_delta_gran_map(cd_map.cast(), g).cast() } else { ptr::null() };
             let cur = sift_preagg_cd_granule_digest(gm, att_bloom, inputs, store.cast());
-            let applied =
-                if !sec.is_null() { sift_preagg_cd_slot(sec, g - base_g) } else { SiftPreaggCdDigestC::default() };
+            let applied = if !sec.is_null() { sift_preagg_cd_slot(sec, g - base_g) } else { CdDigest::default() };
             if !cd_equal(cur, applied) {
                 dirty += 1;
                 if !dirty_bits.is_null() {
@@ -207,6 +207,14 @@ pub(crate) unsafe fn sift_preagg_cd_part_dv(
         .cast()
     }
 }
+unsafe fn same_dictionary(stored: *const SiftPartDictC, base: *const SiftDictEnc) -> bool {
+    unsafe {
+        match (stored.as_ref(), base.as_ref()) {
+            (Some(stored), Some(base)) => stored.n == base.n && part_dict_strings(stored) == dict_enc_strings(base),
+            (stored, base) => stored.is_none() && base.is_none(),
+        }
+    }
+}
 pub(crate) unsafe fn sift_preagg_dicts_match(
     index: *mut sift_abi::HostRel,
     old: *const SiftDerivedRecord,
@@ -231,9 +239,7 @@ pub(crate) unsafe fn sift_preagg_dicts_match(
             }
             let stored = sift_part_dict_load(index, part, leaf, SIFT_DICT_KIND_STR as i32);
             crate::f2::preagg::common::f2c_phase_visit(crate::f2::consts::F2C_PV_CD_SAME_DICT);
-            let mut same = false;
-            pg_global::result(|| sift_rs_preagg_same_dictionary(stored, *dicts.add(leaf as usize), &mut same));
-            if !same {
+            if !same_dictionary(stored, *dicts.add(leaf as usize)) {
                 all_same = false;
                 break;
             }
@@ -272,16 +278,10 @@ pub(crate) unsafe fn sift_preagg_image_deletes_preserved(
                 if bg.is_null() {
                     return false;
                 }
-                let mut sub_ok = false;
-                pg_global::result(|| {
-                    let bg = &*bg;
-                    sift_rs_preagg_sorted_u16_subset(
-                        opt_slice(dg.rows, dg.ndead.max(0) as usize),
-                        opt_slice(bg.rows, bg.ndead.max(0) as usize),
-                        &mut sub_ok,
-                    )
-                });
-                if !sub_ok {
+                let bg = &*bg;
+                let (old_rows, rows) =
+                    (opt_slice(dg.rows, dg.ndead.max(0) as usize), opt_slice(bg.rows, bg.ndead.max(0) as usize));
+                if !sorted_u16_subset(old_rows, rows) {
                     return false;
                 }
             }

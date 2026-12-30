@@ -168,7 +168,7 @@ pub(crate) unsafe fn sift_host_preagg_cd_prior_granule(
     att_bloom: u64,
     inputs: *const c_void,
     store: *const sift_abi::handles::SiftF2Store,
-    applied: crate::f2::preagg::contrib_cd::SiftPreaggCdDigestC,
+    applied: sift_f2_preagg::cd_stamp::CdDigest,
 ) -> *mut c_void {
     pg_call_val(|| {
         if applied.delta_cut == 0 || entry.is_null() || tail.is_null() || snap.is_null() || att_bloom == 0 {

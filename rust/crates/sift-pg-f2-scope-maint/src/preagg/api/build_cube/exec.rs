@@ -456,7 +456,7 @@ pub(crate) unsafe fn sift_preagg_build_cube_exec(
                         base_ref.store.cast(),
                     )
                 } else {
-                    SiftPreaggCdDigestC::default()
+                    CdDigest::default()
                 };
                 sift_host_preagg_check_interrupts();
                 if sift_maint_step_lock_waiter() {

@@ -1,7 +1,6 @@
 use super::*;
-use crate::f2::preagg::common::host_alloc_array;
+use sift_f2_preagg::contrib_tree::{ContribLevelBuckets, PriorNode, prev_node_matches_bucket, record_mergeable};
 use sift_pg_base::guard::opt_slice;
-use sift_pg_base::pg::frame::global as pg_global;
 unsafe fn tree_out_push(out: *mut CContribTreeOut, rec: &SiftDerivedRecord, carried: bool) {
     unsafe {
         let out = &mut *out;
@@ -19,36 +18,11 @@ unsafe fn tree_out_push(out: *mut CContribTreeOut, rec: &SiftDerivedRecord, carr
         out.nnodes += 1;
     }
 }
-unsafe fn prev_node_matches_bucket(prev: *const SiftDerivedRecord, children: *const ContribNodeRef, n: c_int) -> bool {
-    unsafe {
-        if prev.is_null() || !is_contrib_node(&*prev) {
-            return false;
-        }
-        let mut src_gens = [0u64; SIFT_CONTRIB_FANOUT];
-        let mut derived_gens = [0u64; SIFT_CONTRIB_FANOUT];
-        let nu = n as usize;
-        for (i, ch) in opt_slice(children, nu).iter().enumerate() {
-            src_gens[i] = ch.rec.link.src_gen;
-            derived_gens[i] = ch.rec.link.derived_gen;
-        }
-        let mut matched = false;
-        pg_global::result(|| {
-            let prev_ref = &*prev;
-            sift_rs_preagg_contrib_prev_matches(
-                contrib_node_nchildren(&*prev),
-                prev_ref.lookup_stamp[0].lineage,
-                prev_ref.lookup_stamp[1].lineage,
-                prev_ref.link.src_dv_gen,
-                opt_slice(src_gens.as_ptr(), n.max(0) as usize),
-                opt_slice(derived_gens.as_ptr(), n.max(0) as usize),
-                n,
-                (*children).src_gen_lo,
-                (*children.add(nu - 1)).src_gen_hi,
-                &mut matched,
-            )
-        });
-        matched
-    }
+fn is_current(prev: &SiftDerivedRecord, nodes: &[ContribNodeRef]) -> bool {
+    let [lo, hi] = [prev.lookup_stamp[0].lineage, prev.lookup_stamp[1].lineage];
+    let children = &node_children(nodes)[..nodes.len()];
+    is_contrib_node(prev)
+        && prev_node_matches_bucket(contrib_node_nchildren(prev), lo, hi, prev.link.src_dv_gen, children)
 }
 #[allow(clippy::too_many_arguments)]
 unsafe fn contrib_tree_try_body(
@@ -101,105 +75,64 @@ unsafe fn contrib_tree_try_body(
                 }
             }
         }
-        let mut cur = host_alloc_array::<ContribNodeRef>(nleaves as usize, true);
+        let mut cur = host_alloc_array::<ContribNodeRef>(nleaves as usize, false);
         for (i, &lv) in opt_slice(leaves, nleaves.max(0) as usize).iter().enumerate() {
-            (*cur.add(i)).rec = lv;
-            (*cur.add(i)).src_gen_lo = lv.link.src_gen;
-            (*cur.add(i)).src_gen_hi = lv.link.src_gen;
-            (*cur.add(i)).stream_caps = si.summary_flags | SIFT_PSTREAM_ADDITIVE;
+            let stream_caps = si.summary_flags | SIFT_PSTREAM_ADDITIVE;
+            let src_gens = (lv.link.src_gen, lv.link.src_gen);
+            cur.add(i).write(ContribNodeRef::new(lv, src_gens, stream_caps, Default::default()));
         }
         let mut ncur = nleaves;
         'levels: for lvl in 1..=CONTRIB_TREE_LEVELS {
-            let max_buckets =
-                (ncur + (SIFT_CONTRIB_FANOUT as i32) - 1) / (SIFT_CONTRIB_FANOUT as i32) + prev_cnt[lvl] + 1;
-            let cur_lo = host_alloc_array::<u64>(ncur as usize, false);
-            let cur_hi = host_alloc_array::<u64>(ncur as usize, false);
-            let prev_hi = if prev_cnt[lvl] > 0 {
-                host_alloc_array::<u64>(prev_cnt[lvl] as usize, false)
-            } else {
-                ptr::null_mut()
-            };
-            let buckets = host_alloc_array::<SiftContribBucketC>(max_buckets as usize, false);
-            let cur_s = sift_pg_base::guard::opt_slice(cur, ncur as usize);
-            for i in 0..(ncur as usize) {
-                cur_lo.add(i).write(cur_s[i].src_gen_lo);
-                cur_hi.add(i).write(cur_s[i].src_gen_hi);
+            let nodes = opt_slice(cur, ncur as usize);
+            let bounds = host_alloc_array::<(u64, u64)>(nodes.len(), false);
+            for (i, node) in nodes.iter().enumerate() {
+                bounds.add(i).write((node.child.src_gen_lo, node.child.src_gen_hi));
             }
-            for i in 0..(prev_cnt[lvl] as usize) {
-                prev_hi.add(i).write((*prev_lvl[lvl].add(i)).lookup_stamp[1].lineage);
+            let prior = opt_slice(prev_lvl[lvl].cast_const(), prev_cnt[lvl] as usize);
+            let prior_hi = host_alloc_array::<u64>(prior.len(), false);
+            for (i, rec) in prior.iter().enumerate() {
+                prior_hi.add(i).write(rec.lookup_stamp[1].lineage);
             }
-            let mut nbuckets: c_int = 0;
-            pg_global::result(|| {
-                sift_rs_preagg_contrib_plan_buckets(
-                    opt_slice(cur_lo, ncur.max(0) as usize),
-                    opt_slice(cur_hi, ncur.max(0) as usize),
-                    ncur,
-                    opt_slice(prev_hi, prev_cnt[lvl].max(0) as usize),
-                    prev_cnt[lvl],
-                    has_prev_root && contrib_node_level(&prev_root) == lvl as u32,
-                    buckets,
-                    max_buckets,
-                    &mut nbuckets,
-                )
-            });
-            let next = host_alloc_bytes((nbuckets.max(1) as usize) * size_of::<ContribNodeRef>(), true)
-                .cast::<ContribNodeRef>();
-            let buckets_s = sift_pg_base::guard::opt_slice(buckets, (nbuckets) as usize);
-            for b in 0..nbuckets {
-                let bk = &buckets_s[b as usize];
-                let is_root = nbuckets == 1;
-                let children = cur.add(bk.start as usize);
-                let nch = bk.len;
-                let pm = if bk.prev_idx == -2 {
-                    &raw const prev_root
-                } else if bk.prev_idx >= 0 {
-                    prev_lvl[lvl].add(bk.prev_idx as usize).cast_const()
-                } else {
-                    ptr::null()
+            let buckets = ContribLevelBuckets::new(
+                opt_slice(bounds, nodes.len()),
+                opt_slice(prior_hi, prior.len()),
+                has_prev_root && contrib_node_level(&prev_root) == lvl as u32,
+            );
+            let nbuckets = buckets.clone().count();
+            let is_root = nbuckets == 1;
+            let next = host_alloc_array::<ContribNodeRef>(nbuckets, false);
+            for (b, bucket) in buckets.enumerate() {
+                let children = &nodes[bucket.start..bucket.start + bucket.len];
+                let pm = match bucket.prior {
+                    PriorNode::None => None,
+                    PriorNode::Root => Some(&prev_root),
+                    PriorNode::At(i) => Some(&prior[i]),
                 };
                 sift_host_preagg_check_interrupts();
-                if prev_node_matches_bucket(pm, children, nch) {
-                    let mut kept = *pm;
-                    kept.link.src_gen =
+                let kept = pm.filter(|prev| is_current(prev, children));
+                let node = if let Some(kept) = kept {
+                    let mut rec = *kept;
+                    rec.link.src_gen =
                         if is_root { SIFT_DERIVED_GLOBAL_GEN } else { contrib_node_gen(lvl as u32, b as u32) };
-                    let nb = &mut *next.add(b as usize);
-                    nb.rec = kept;
-                    nb.src_gen_lo = (*children).src_gen_lo;
-                    nb.src_gen_hi = (*children.add((nch - 1) as usize)).src_gen_hi;
-                    nb.stream_caps = kept.granule;
-                    {
-                        let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer.cast());
-                        tree_out_push(out, &kept, true);
-                    }
+                    ContribNodeRef::new(rec, source_range(children), rec.granule, Default::default())
                 } else {
-                    if !build_contrib_node(
-                        index,
-                        si,
-                        previous,
-                        build,
-                        tree_guard.as_mut_ptr().cast(),
-                        lvl as u32,
-                        b as u32,
-                        is_root,
-                        children,
-                        nch,
-                        pm,
-                        next.add(b as usize),
-                    ) {
-                        break 'levels;
-                    }
-                    {
-                        let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer.cast());
-                        tree_out_push(out, &(*next.add(b as usize)).rec, false);
-                    }
-                }
+                    let (guard, prev) = (tree_guard.as_mut_ptr().cast(), pm.map_or(ptr::null(), ptr::from_ref));
+                    let (level, ordinal) = (lvl as u32, b as u32);
+                    let built =
+                        build_contrib_node(index, si, previous, build, guard, level, ordinal, is_root, children, prev);
+                    let Some(node) = built else { break 'levels };
+                    node
+                };
+                next.add(b).write(node);
+                let _outer = sift_pg_base::pg::PgMcxtGuard::switch(outer.cast());
+                tree_out_push(out, &node.rec, kept.is_some());
             }
-            if nbuckets == 1 {
+            if is_root {
                 *ok = true;
                 break 'levels;
             }
             cur = next;
-            ncur = nbuckets;
+            ncur = nbuckets as c_int;
         }
         drop(_mcxt);
         MemoryContextDelete(cx.cast());
@@ -232,7 +165,7 @@ pub(crate) unsafe fn sift_preagg_contrib_tree_build(
             _pad0: 0,
             summary_flags: cspec.stream_caps.summary_flags,
             _pad1: 0,
-            meas_flags: cspec.stream_caps.meas_flags.as_ptr(),
+            meas_flags: &raw const cspec.stream_caps.meas_flags,
             dict_leaves: cspec.dict_leaves.cast(),
             image_leaves: cspec.image_leaves.cast(),
         };
@@ -263,12 +196,8 @@ pub(crate) unsafe fn sift_preagg_record_mergeable(r: *const SiftDerivedRecord) -
     if r.is_null() {
         return false;
     }
-    let mut ok = false;
-    unsafe {
-        let r = &*r;
-        pg_global::result(|| sift_rs_preagg_record_mergeable(r.link.derived_gen, r.link.flags, &mut ok));
-    }
-    ok
+    let link = unsafe { &(*r).link };
+    record_mergeable(link.derived_gen, link.flags)
 }
 pub(crate) unsafe fn sift_preagg_mark_global_members(
     build: *mut SiftDerivedBuildPrefix,

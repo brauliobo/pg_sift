@@ -1,7 +1,6 @@
 #![forbid(unsafe_code)]
 
-//! Safe CoW Contribution Tree hashing, section codec, child diff planning, and
-//! fence-preserving level bucketing backing `src/col/f2/preagg/contrib_tree.c`.
+//! Contribution tree: hashing of child sets, section codec, child diff planning and fence-preserving level bucketing.
 
 use crate::freshness::{SIFT_DERIVED_BATCH_CD, SIFT_DERIVED_SRC_PATCHED};
 use crate::merge_plan::{SIFT_DERIVED_BASE_DICT_REF, SIFT_DERIVED_HAS_WHERE_EXC, SIFT_DERIVED_UNSETTLED_DV};
@@ -16,12 +15,12 @@ const SIFT_DERIVED_RETAINED: u32 = 1 << 10;
 
 pub(crate) use sift_abi::hash::splitmix64_mix as mix_u64;
 
-/// Deterministic child-set hash matching `contrib_children_hash` in `contrib_tree.c`.
-pub fn contrib_children_hash(pairs: &[(u64, u64)]) -> u64 {
-    let mut h = 0x9e37_79b9_7f4a_7c15u64 ^ (pairs.len() as u64);
-    for &(src_gen, derived_gen) in pairs {
-        h = mix_u64(h ^ mix_u64(src_gen));
-        h = mix_u64(h ^ mix_u64(derived_gen));
+/// Deterministic hash of the identities of a child set.
+pub fn contrib_children_hash(children: &[ContribChild]) -> u64 {
+    let mut h = 0x9e37_79b9_7f4a_7c15u64 ^ (children.len() as u64);
+    for ch in children {
+        h = mix_u64(h ^ mix_u64(ch.logical_id));
+        h = mix_u64(h ^ mix_u64(ch.derived_gen));
     }
     h
 }
@@ -46,15 +45,41 @@ pub struct ContribKeyBound {
     pub keys: [i64; SIFT_PREAGG_MAX_DIMS],
 }
 
-impl ContribKeyBound {
-    pub fn encode_into(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.dim_null_mask.to_le_bytes());
-        out.extend_from_slice(&self.ndims.to_le_bytes());
-        for &k in &self.keys {
-            out.extend_from_slice(&k.to_le_bytes());
+/// Writes fixed-size little-endian fields one after another.
+struct Fields<'a>(&'a mut [u8]);
+
+impl Fields<'_> {
+    fn put<const N: usize>(&mut self, bytes: [u8; N]) {
+        let (head, rest) = core::mem::take(&mut self.0).split_at_mut(N);
+        head.copy_from_slice(&bytes);
+        self.0 = rest;
+    }
+    fn u32(&mut self, v: u32) {
+        self.put(v.to_le_bytes());
+    }
+    fn u64(&mut self, v: u64) {
+        self.put(v.to_le_bytes());
+    }
+    fn key(&mut self, key: &ContribKeyBound) {
+        self.u32(key.dim_null_mask);
+        self.u32(key.ndims);
+        for k in key.keys {
+            self.put(k.to_le_bytes());
         }
     }
+    fn child(&mut self, ch: &ContribChild) {
+        for v in [ch.logical_id, ch.derived_gen, ch.src_gen_lo, ch.src_gen_hi] {
+            self.u64(v);
+        }
+        for v in [ch.block_ref, ch.stream_caps] {
+            self.u32(v);
+        }
+        self.key(&ch.key_lo);
+        self.key(&ch.key_hi);
+    }
+}
 
+impl ContribKeyBound {
     pub fn decode(raw: &[u8]) -> Option<Self> {
         if raw.len() < 136 {
             return None;
@@ -87,15 +112,8 @@ pub(crate) const CONTRIB_CHILD_WIRE_LEN: usize = 312;
 pub(crate) const CONTRIB_HDR_WIRE_LEN: usize = 424;
 
 impl ContribChild {
-    pub fn encode_into(&self, out: &mut Vec<u8>) {
-        out.extend_from_slice(&self.logical_id.to_le_bytes());
-        out.extend_from_slice(&self.derived_gen.to_le_bytes());
-        out.extend_from_slice(&self.src_gen_lo.to_le_bytes());
-        out.extend_from_slice(&self.src_gen_hi.to_le_bytes());
-        out.extend_from_slice(&self.block_ref.to_le_bytes());
-        out.extend_from_slice(&self.stream_caps.to_le_bytes());
-        self.key_lo.encode_into(out);
-        self.key_hi.encode_into(out);
+    const fn same_node(&self, other: &Self) -> bool {
+        self.logical_id == other.logical_id && self.derived_gen == other.derived_gen
     }
 
     pub fn decode(raw: &[u8]) -> Option<Self> {
@@ -116,7 +134,7 @@ impl ContribChild {
 }
 
 #[derive(Debug)]
-pub struct SerializeContribSecArgs<'a0, 'a1, 'a2, 'a3> {
+pub struct SerializeContribSecArgs<'a> {
     pub level: u32,
     pub logical_id: u64,
     pub derived_gen: u64,
@@ -126,12 +144,17 @@ pub struct SerializeContribSecArgs<'a0, 'a1, 'a2, 'a3> {
     pub nmeasures: u32,
     pub cube_mask: u32,
     pub stream_caps: u32,
-    pub meas_caps: &'a0 [u32; SIFT_PREAGG_MAX_MEAS],
-    pub key_lo: &'a1 ContribKeyBound,
-    pub key_hi: &'a2 ContribKeyBound,
-    pub children: &'a3 [ContribChild],
+    pub meas_caps: &'a [u32; SIFT_PREAGG_MAX_MEAS],
+    pub key_lo: &'a ContribKeyBound,
+    pub key_hi: &'a ContribKeyBound,
+    pub children: &'a [ContribChild],
 }
-/// Serializes `SEC_PREAGG_CONTRIB` (`SiftPreaggContribSecHdr` + `children`).
+/// Size of a contribution section with `nchildren` children.
+pub const fn contrib_sec_len(nchildren: usize) -> usize {
+    CONTRIB_HDR_WIRE_LEN + nchildren * CONTRIB_CHILD_WIRE_LEN
+}
+
+/// Serializes `SEC_PREAGG_CONTRIB` into `out`, which has [`contrib_sec_len`] bytes.
 pub fn serialize_contrib_sec(
     SerializeContribSecArgs {
         level,
@@ -147,46 +170,39 @@ pub fn serialize_contrib_sec(
         key_lo,
         key_hi,
         children,
-    }: SerializeContribSecArgs<'_, '_, '_, '_>,
-) -> Vec<u8> {
-    let total = CONTRIB_HDR_WIRE_LEN + children.len() * CONTRIB_CHILD_WIRE_LEN;
-    let mut out = Vec::with_capacity(total);
-    out.extend_from_slice(&SIFT_CONTRIB_META_MAGIC.to_le_bytes());
-    out.extend_from_slice(&SIFT_CONTRIB_META_VER.to_le_bytes());
-    out.extend_from_slice(&(SIFT_CONTRIB_FANOUT as u16).to_le_bytes());
-    out.extend_from_slice(&level.to_le_bytes());
-    out.extend_from_slice(&(children.len() as u32).to_le_bytes());
-    out.extend_from_slice(&ncubes.to_le_bytes());
-    out.extend_from_slice(&nmeasures.to_le_bytes());
-    out.extend_from_slice(&stream_caps.to_le_bytes());
-    for &mc in meas_caps {
-        out.extend_from_slice(&mc.to_le_bytes());
+    }: SerializeContribSecArgs<'_>,
+    out: &mut [u8],
+) {
+    let nchildren = children.len() as u32;
+    let mut out = Fields(out);
+    out.u32(SIFT_CONTRIB_META_MAGIC);
+    out.put(SIFT_CONTRIB_META_VER.to_le_bytes());
+    out.put((SIFT_CONTRIB_FANOUT as u16).to_le_bytes());
+    for v in [level, nchildren, ncubes, nmeasures, stream_caps] {
+        out.u32(v);
     }
-    // 4-byte alignment padding before `self: SiftPreaggContribDesc` (offset 92 -> 96)!
-    out.extend_from_slice(&0u32.to_le_bytes());
+    for &caps in meas_caps {
+        out.u32(caps);
+    }
+    let alignment = 0;
+    out.u32(alignment);
     let src_gen_lo = children.first().map_or(0, |c| c.src_gen_lo);
     let src_gen_hi = children.last().map_or(0, |c| c.src_gen_hi);
-    out.extend_from_slice(&logical_id.to_le_bytes());
-    out.extend_from_slice(&derived_gen.to_le_bytes());
-    out.extend_from_slice(&src_gen_lo.to_le_bytes());
-    out.extend_from_slice(&src_gen_hi.to_le_bytes());
-    out.extend_from_slice(&cube_mask.to_le_bytes());
-    out.extend_from_slice(&stream_caps.to_le_bytes());
-    out.extend_from_slice(&(children.len() as u32).to_le_bytes());
-    out.extend_from_slice(&level.to_le_bytes());
-    out.extend_from_slice(&block_ref.to_le_bytes());
-    out.extend_from_slice(&nbytes.to_le_bytes());
-    key_lo.encode_into(&mut out);
-    key_hi.encode_into(&mut out);
-    debug_assert_eq!(out.len(), CONTRIB_HDR_WIRE_LEN);
-    for ch in children {
-        ch.encode_into(&mut out);
+    for v in [logical_id, derived_gen, src_gen_lo, src_gen_hi] {
+        out.u64(v);
     }
-    out
+    for v in [cube_mask, stream_caps, nchildren, level, block_ref, nbytes] {
+        out.u32(v);
+    }
+    out.key(key_lo);
+    out.key(key_hi);
+    for ch in children {
+        out.child(ch);
+    }
 }
 
-/// Decodes and validates a `SEC_PREAGG_CONTRIB` payload into its children.
-pub fn decode_contrib_children(raw: &[u8]) -> Option<Vec<ContribChild>> {
+/// Decodes and validates a `SEC_PREAGG_CONTRIB` payload into `out` and returns the number of its children.
+pub fn decode_contrib_children(raw: &[u8], out: &mut [ContribChild; SIFT_CONTRIB_FANOUT]) -> Option<usize> {
     if raw.len() < CONTRIB_HDR_WIRE_LEN {
         return None;
     }
@@ -196,148 +212,154 @@ pub fn decode_contrib_children(raw: &[u8]) -> Option<Vec<ContribChild>> {
     if magic != SIFT_CONTRIB_META_MAGIC
         || version != SIFT_CONTRIB_META_VER
         || nchildren > SIFT_CONTRIB_FANOUT
-        || raw.len() != CONTRIB_HDR_WIRE_LEN + nchildren * CONTRIB_CHILD_WIRE_LEN
+        || raw.len() != contrib_sec_len(nchildren)
     {
         return None;
     }
-    let mut out = Vec::with_capacity(nchildren);
-    for i in 0..nchildren {
-        let off = CONTRIB_HDR_WIRE_LEN + i * CONTRIB_CHILD_WIRE_LEN;
-        out.push(ContribChild::decode(&raw[off..off + CONTRIB_CHILD_WIRE_LEN])?);
+    for (slot, child) in out.iter_mut().zip(raw[CONTRIB_HDR_WIRE_LEN..].chunks_exact(CONTRIB_CHILD_WIRE_LEN)) {
+        *slot = ContribChild::decode(child)?;
     }
-    Some(out)
+    Some(nchildren)
 }
 
-/// Planned strategy for building one contrib tree node from prior children + current children.
-#[derive(Clone, Debug, Eq, PartialEq)]
+/// Positions of children within one node.
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
+pub struct ChildSet(u16);
+
+const _: () = assert!(SIFT_CONTRIB_FANOUT == u16::BITS as usize);
+
+impl ChildSet {
+    /// Positions in `children` of the nodes that `other` lacks.
+    fn missing_from(children: &[ContribChild], other: &[ContribChild]) -> Self {
+        let missing = children.iter().enumerate().filter(|(_, ch)| !other.iter().any(|o| o.same_node(ch)));
+        Self(missing.fold(0, |set, (i, _)| set | 1 << i))
+    }
+    pub const fn len(self) -> usize {
+        self.0.count_ones() as usize
+    }
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+    pub fn iter(self) -> impl Iterator<Item = usize> {
+        (0..SIFT_CONTRIB_FANOUT).filter(move |i| self.0 >> i & 1 != 0)
+    }
+}
+
+/// How to build one node from its prior version and its current children.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum ContribNodeStrategy {
-    /// Merge prior node + newly added children (`nret == 0 && nadd > 0 && 1 + nadd < nchildren`).
-    AppendMerge { added_indices: Vec<usize> },
-    /// Retract retired + add added via `sift_preagg_contrib_patch_parts`.
-    RetractPatch { retired_prior_indices: Vec<usize>, added_indices: Vec<usize> },
-    /// Rebuild node from all current children.
+    /// Merge the prior node with the added children.
+    AppendMerge { added: ChildSet },
+    /// Subtract the retired prior children and add the added ones.
+    RetractPatch { retired: ChildSet, added: ChildSet },
+    /// Merge all current children.
     FullRebuild,
 }
 
-/// Diffs `prior` child `(logical_id, derived_gen)` pairs against `cur` and chooses build strategy.
-pub fn plan_contrib_node_diff(prior: &[(u64, u64)], cur: &[(u64, u64)], stream_caps: u32) -> ContribNodeStrategy {
-    if prior.is_empty() || cur.is_empty() {
+/// Compares the children of the prior node with the current ones and chooses the cheapest build.
+pub fn plan_contrib_node_diff(prior: &[ContribChild], cur: &[ContribChild], stream_caps: u32) -> ContribNodeStrategy {
+    if prior.is_empty() || cur.is_empty() || prior.len().max(cur.len()) > SIFT_CONTRIB_FANOUT {
         return ContribNodeStrategy::FullRebuild;
     }
-    let mut retired = Vec::new();
-    for (i, &(pid, pgen)) in prior.iter().enumerate() {
-        if !cur.iter().any(|&(cid, cgen)| cid == pid && cgen == pgen) {
-            if retired.len() >= SIFT_CONTRIB_FANOUT {
-                return ContribNodeStrategy::FullRebuild;
-            }
-            retired.push(i);
-        }
-    }
-    let mut added = Vec::new();
-    for (j, &(cid, cgen)) in cur.iter().enumerate() {
-        if !prior.iter().any(|&(pid, pgen)| pid == cid && pgen == cgen) {
-            if added.len() >= SIFT_CONTRIB_FANOUT {
-                return ContribNodeStrategy::FullRebuild;
-            }
-            added.push(j);
-        }
-    }
-    if retired.is_empty() && !added.is_empty() && 1 + added.len() < cur.len() {
-        ContribNodeStrategy::AppendMerge { added_indices: added }
-    } else if (stream_caps & SIFT_PSTREAM_MERGE_ONLY) == 0
-        && (!retired.is_empty() || !added.is_empty())
-        && retired.len() + added.len() < cur.len()
-    {
-        ContribNodeStrategy::RetractPatch { retired_prior_indices: retired, added_indices: added }
+    let retired = ChildSet::missing_from(prior, cur);
+    let added = ChildSet::missing_from(cur, prior);
+    let changed = retired.len() + added.len();
+    if retired.is_empty() && !added.is_empty() && 1 + changed < cur.len() {
+        ContribNodeStrategy::AppendMerge { added }
+    } else if (stream_caps & SIFT_PSTREAM_MERGE_ONLY) == 0 && changed > 0 && changed < cur.len() {
+        ContribNodeStrategy::RetractPatch { retired, added }
     } else {
         ContribNodeStrategy::FullRebuild
     }
 }
 
-/// One fence-aligned bucket produced by [`plan_contrib_level_buckets`].
+/// The prior node that a bucket continues.
+#[derive(Copy, Clone, Debug, Eq, PartialEq)]
+pub enum PriorNode {
+    None,
+    Root,
+    /// Position among the prior nodes of the level.
+    At(usize),
+}
+
+/// Consecutive children that form one node.
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub struct ContribBucket {
     pub start: usize,
     pub len: usize,
-    /// Index into `prev_lvl`, or `-1` for none, or `-2` for `prev_root`.
-    pub prev_idx: i32,
+    pub prior: PriorNode,
 }
 
-/// Partitions `cur` ranges `(src_gen_lo, src_gen_hi)` into fence-aligned buckets of up to
-/// `SIFT_CONTRIB_FANOUT` children (`sift_preagg_contrib_tree_build` level loop).
-pub fn plan_contrib_level_buckets(
-    cur_bounds: &[(u64, u64)],
-    prev_hi: &[u64],
-    has_prev_root_at_lvl: bool,
-) -> Vec<ContribBucket> {
-    let ncur = cur_bounds.len();
-    if ncur == 0 {
-        return Vec::new();
+/// Partitions the source ranges of a level into nodes that keep the upper fences of the prior nodes.
+/// A level that fits in one node has a single bucket.
+#[derive(Clone, Debug)]
+pub struct ContribLevelBuckets<'a> {
+    bounds: &'a [(u64, u64)],
+    prior_hi: &'a [u64],
+    has_prior_root: bool,
+    start: usize,
+    next_prior: usize,
+}
+
+impl<'a> ContribLevelBuckets<'a> {
+    pub const fn new(bounds: &'a [(u64, u64)], prior_hi: &'a [u64], has_prior_root: bool) -> Self {
+        Self { bounds, prior_hi, has_prior_root, start: 0, next_prior: 0 }
     }
-    if ncur <= SIFT_CONTRIB_FANOUT {
-        return vec![ContribBucket { start: 0, len: ncur, prev_idx: if has_prev_root_at_lvl { -2 } else { -1 } }];
-    }
-    let mut out = Vec::new();
-    let mut ci = 0usize;
-    let mut pi = 0usize;
-    while ci != ncur {
-        let mut pm: i32 = -1;
-        let mut len = 0usize;
-        pi += prev_hi[pi..].iter().take_while(|&&v| v < cur_bounds[ci].0).count();
-        if pi < prev_hi.len() && cur_bounds[ci].0 <= prev_hi[pi] {
-            let fence_hi = prev_hi[pi];
-            let is_last_prev = pi + 1 == prev_hi.len();
-            while ci + len < ncur && len < SIFT_CONTRIB_FANOUT && (is_last_prev || cur_bounds[ci + len].1 <= fence_hi) {
-                len += 1;
-            }
-            if len > 0 {
-                pm = pi as i32;
-                pi += 1;
-            } else {
-                len = SIFT_CONTRIB_FANOUT.min(ncur - ci);
-                pi += 1;
-            }
-        } else {
-            len = SIFT_CONTRIB_FANOUT.min(ncur - ci);
+
+    /// Length of the bucket at the start of `rest`, whose lowest source is `lo`, and the prior node it continues.
+    fn next_node(&mut self, lo: u64, rest: &[(u64, u64)]) -> (usize, PriorNode) {
+        self.next_prior += self.prior_hi[self.next_prior..].iter().take_while(|&&hi| hi < lo).count();
+        let Some(&fence) = self.prior_hi.get(self.next_prior) else {
+            return (rest.len(), PriorNode::None);
+        };
+        let at = self.next_prior;
+        self.next_prior += 1;
+        let is_last = self.next_prior == self.prior_hi.len();
+        match rest.iter().take_while(|b| is_last || b.1 <= fence).count() {
+            0 => (rest.len(), PriorNode::None),
+            len => (len, PriorNode::At(at)),
         }
-        out.push(ContribBucket { start: ci, len, prev_idx: pm });
-        ci += len;
     }
-    if out.len() == 1 && has_prev_root_at_lvl {
-        out[0].prev_idx = -2;
-    }
-    out
 }
 
-/// Checks whether a previous contrib node matches a bucket's exact children & bounds.
+impl Iterator for ContribLevelBuckets<'_> {
+    type Item = ContribBucket;
+
+    fn next(&mut self) -> Option<ContribBucket> {
+        let (start, bounds) = (self.start, self.bounds);
+        let &(lo, _) = bounds.get(start)?;
+        let rest = &bounds[start..bounds.len().min(start + SIFT_CONTRIB_FANOUT)];
+        let (len, prior) = if bounds.len() <= SIFT_CONTRIB_FANOUT {
+            (rest.len(), if self.has_prior_root { PriorNode::Root } else { PriorNode::None })
+        } else {
+            self.next_node(lo, rest)
+        };
+        self.start += len;
+        Some(ContribBucket { start, len, prior })
+    }
+}
+
+/// Checks whether a prior node was built from exactly these children.
 pub fn prev_node_matches_bucket(
     prev_nchildren: u32,
     prev_lo: u64,
     prev_hi: u64,
     prev_chash: u64,
-    cur_pairs: &[(u64, u64)],
-    cur_lo: u64,
-    cur_hi: u64,
+    children: &[ContribChild],
 ) -> bool {
-    prev_nchildren as usize == cur_pairs.len()
-        && prev_lo == cur_lo
-        && prev_hi == cur_hi
-        && prev_chash == contrib_children_hash(cur_pairs)
+    prev_nchildren as usize == children.len()
+        && children.first().is_some_and(|c| c.src_gen_lo == prev_lo)
+        && children.last().is_some_and(|c| c.src_gen_hi == prev_hi)
+        && prev_chash == contrib_children_hash(children)
 }
 
-/// Checks memory budget for rebuilding a contrib node from `child_nbytes` children.
-pub fn contrib_node_within_budget(
-    budget: u64,
-    nchildren: usize,
-    child_nbytes: &[u64],
-    fixed_per_child: u64,
-    blcksz: u64,
-) -> bool {
+/// Checks memory budget for rebuilding a contrib node from children of `child_nbytes` bytes.
+pub fn contrib_node_within_budget(budget: u64, child_nbytes: &[u64], fixed_per_child: u64, blcksz: u64) -> bool {
     if budget == 0 {
         return true;
     }
     let limit = budget / 8;
     let largest = child_nbytes.iter().copied().max().unwrap_or(0);
     let per = fixed_per_child.saturating_add(largest.max(2 * blcksz));
-    (nchildren as u64).saturating_mul(per) <= limit
+    (child_nbytes.len() as u64).saturating_mul(per) <= limit
 }

@@ -453,7 +453,7 @@ pub(crate) unsafe fn cd_fold_collect_corrs_exec(
     want: *const bool,
     att_bloom: u64,
     input_leaves: *const sift_abi::PgBitmapset,
-    cd_digests: *mut SiftPreaggCdDigestC,
+    cd_digests: *mut CdDigest,
     work_cx: *mut sift_abi::HostMemCtx,
     gran_cx: *mut sift_abi::HostMemCtx,
     corr: *mut CCorrRowBuf,

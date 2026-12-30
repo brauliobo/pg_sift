@@ -10,7 +10,6 @@ unsafe fn sift_derived_list_stamps_current(
 ) -> bool {
     unsafe { crate::f2::preagg::pdl::preagg::sift_derived_list_stamps_current(verdict.cast(), dlp, snap) }
 }
-use super::super::contrib_cd::SiftPreaggCdDigestC;
 use super::super::derived_ledger_api::{record_granule_span, sift_derived_granule_record, sift_derived_record};
 use super::super::distinct::SiftDictEnc;
 #[cfg(feature = "testing")]
@@ -77,6 +76,7 @@ use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::{SIFT_F2_FMT_2_4, SIFT_PART_FLAG_DV_SETTLED};
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_preagg::cd_stamp::CdDigest;
 use sift_pg_base::pg::externs::sift_format_write_ceiling;
 #[derive(Copy, Clone)]
 pub(crate) struct PackedPreaggSource {
@@ -309,7 +309,7 @@ unsafe fn granule_clean_in_prior(
                 (*input_ref.base).store.cast(),
             )
         } else {
-            SiftPreaggCdDigestC::default()
+            CdDigest::default()
         };
         if !prior.batch_dv && !prior.dv.is_null() {
             let dg = sift_dv_granule(prior.dv, g);

@@ -26,7 +26,6 @@ pub(crate) fn push_dicts_section(dict: SiftPartBuf, sections: &mut [CSecInput], 
         *nsections += 1;
     }
 }
-use super::super::contrib_cd::SiftPreaggCdDigestC;
 use super::super::derived_ledger_api::{
     CDerivedOutput, record_granule_span, record_is_slice, record_range_slice, sift_derived_append,
     sift_derived_append_carried, sift_derived_granule_record, sift_derived_lower, sift_derived_next_record,
@@ -60,6 +59,7 @@ use core::ptr;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_PART_FLAG_DV_SETTLED;
 use sift_abi::pg::INVALID_BLOCK_NUMBER;
+use sift_f2_preagg::cd_stamp::CdDigest;
 use sift_f2_preagg::merge_plan::{ComputeWriteCubePlanArgs, compute_carried_slice_flags, compute_write_cube_plan};
 pub unsafe fn sift_preagg_write_payload(
     index: *mut sift_abi::HostRel,
@@ -142,7 +142,7 @@ pub(super) unsafe fn write_cube(
     sec: CSecInput,
     partials: CSecInput,
     raw_sec: CSecInput,
-    cd_digests: *const SiftPreaggCdDigestC,
+    cd_digests: *const CdDigest,
     desc: *const SiftPartDesc,
     mut record: SiftDerivedRecord,
     ng: u32,

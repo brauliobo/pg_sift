@@ -38,7 +38,6 @@ use crate::host::sift_rowbuf_add_granule_cols;
 unsafe fn sift_corr_row_init(corr: *mut CCorrRowBuf, rel: *mut sift_abi::HostRel, cx: *mut sift_abi::HostMemCtx) {
     unsafe { crate::host::sift_corr_row_init(corr, rel.cast(), cx) }
 }
-use super::super::contrib_cd::SiftPreaggCdDigestC;
 use super::super::corr::{SiftPreaggCorrFilterC, sift_preagg_apply_corrections};
 use super::super::distinct::SiftDictEnc;
 #[cfg(feature = "testing")]
@@ -78,6 +77,7 @@ use sift_abi::col::SIFT_COLT_BYTEA;
 use sift_abi::ffi::CSiftGranuleDesc;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
 use sift_abi::pg::PG_MAX_ALLOC_SIZE;
+use sift_f2_preagg::cd_stamp::CdDigest;
 use sift_pg_base::guard::opt_slice;
 const _: () = assert!(size_of::<CSiftCell>() == 56);
 /// C-ABI mirror of `SiftGranuleColDigest` (24 bytes).
@@ -214,11 +214,11 @@ pub(super) unsafe fn cd_granule_digest_exec(
     att_bloom: u64,
     inputs: *const sift_abi::PgBitmapset,
     store: *const CF2Store,
-) -> SiftPreaggCdDigestC {
+) -> CdDigest {
     unsafe {
         sift_f2c_phase_visit(66);
         if gm.is_null() || att_bloom == 0 || ((*gm).attnum_bloom & att_bloom) == 0 {
-            return SiftPreaggCdDigestC::default();
+            return CdDigest::default();
         }
         let mut it = [0u8; 72];
         let mut cols: *mut CGranuleColDigest = ptr::null_mut();
@@ -237,7 +237,7 @@ pub(super) unsafe fn cd_granule_digest_exec(
         }
         if !any {
             sift_pg_base::guard::free_opt(cols);
-            return SiftPreaggCdDigestC::default();
+            return CdDigest::default();
         }
         let (mut h0, mut h1) = (0u64, 0u64);
         let cols_s = sift_pg_base::guard::opt_slice_mut(cols, ncols as usize);
@@ -248,7 +248,7 @@ pub(super) unsafe fn cd_granule_digest_exec(
             h1 ^= c.hash_hi;
         }
         sift_host_free(cols);
-        SiftPreaggCdDigestC { delta_cut: (*gm).delta_cut, h0: if h0 == 0 && h1 == 0 { 1 } else { h0 }, h1 }
+        CdDigest { delta_cut: (*gm).delta_cut, h0: if h0 == 0 && h1 == 0 { 1 } else { h0 }, h1 }
     }
 }
 unsafe fn rowbuf_write_cell_val(

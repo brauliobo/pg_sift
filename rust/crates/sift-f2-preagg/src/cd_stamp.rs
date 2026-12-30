@@ -3,6 +3,8 @@
 //! Safe column-delta stamp validation, legacy upgrade, DV subset checks,
 //! and dictionary equality helpers backing `src/col/f2/preagg/cd_stamp.c`.
 
+use crate::contrib_cd_abi_types::SiftGranuleStateC;
+
 pub const SIFT_PREAGG_CD_MAGIC: u32 = 0x5043_4431;
 pub const SIFT_GRANULE_STATE_MAGIC: u32 = 0x4753_5431;
 pub const SIFT_GRANULE_STATE_VERSION: u16 = 2;
@@ -14,12 +16,15 @@ pub const SIFT_GSTATE_EXACT_DIGEST: u16 = 1 << 3;
 pub const SIFT_GSTATE_NO_DV_SLICE: u32 = u32::MAX;
 
 /// Column-delta digest (`SiftPreaggCdDigest`).
+#[repr(C)]
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
 pub struct CdDigest {
     pub delta_cut: u64,
     pub h0: u64,
     pub h1: u64,
 }
+
+const _: () = assert!(size_of::<CdDigest>() == 24);
 
 impl CdDigest {
     #[inline]
@@ -28,100 +33,56 @@ impl CdDigest {
     }
 }
 
-/// Decoded legacy entry from `SEC_PREAGG_CD_STAMPS` (`SiftPreaggCdEntry`, 24 bytes).
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct LegacyCdEntry {
-    pub slot: u32,
-    pub h0: u64,
-    pub h1: u64,
-}
-
-/// Decodes `SEC_PREAGG_CD_STAMPS` legacy section (`sift_preagg_cd_read`).
-pub fn decode_legacy_cd_sec(raw: &[u8]) -> Option<Vec<LegacyCdEntry>> {
-    if raw.len() < 8 {
+/// Granule states of a `SEC_PREAGG_CD_STAMPS` section, which stores a slot and an exact digest per entry.
+pub fn legacy_cd_states(raw: &[u8]) -> Option<impl ExactSizeIterator<Item = SiftGranuleStateC>> {
+    const ENTRY: usize = 24;
+    let (header, entries) = raw.split_at_checked(8)?;
+    let magic = u32::from_le_bytes(header[0..4].try_into().ok()?);
+    let count = u32::from_le_bytes(header[4..8].try_into().ok()?) as usize;
+    if magic != SIFT_PREAGG_CD_MAGIC || entries.len() != count.checked_mul(ENTRY)? {
         return None;
     }
-    let magic = u32::from_le_bytes(raw[0..4].try_into().ok()?);
-    let count = u32::from_le_bytes(raw[4..8].try_into().ok()?) as usize;
-    if magic != SIFT_PREAGG_CD_MAGIC || raw.len() != 8 + count.checked_mul(24)? {
-        return None;
-    }
-    let mut out = Vec::with_capacity(count);
-    for i in 0..count {
-        let off = 8 + i * 24;
-        let slot = u32::from_le_bytes(raw[off..off + 4].try_into().ok()?);
-        let h0 = u64::from_le_bytes(raw[off + 8..off + 16].try_into().ok()?);
-        let h1 = u64::from_le_bytes(raw[off + 16..off + 24].try_into().ok()?);
-        out.push(LegacyCdEntry { slot, h0, h1 });
-    }
-    Some(out)
+    let word = |e: &[u8], at: usize| u64::from_le_bytes(core::array::from_fn(|i| e[at + i]));
+    Some(entries.chunks_exact(ENTRY).map(move |e| SiftGranuleStateC {
+        slot: word(e, 0) as u32,
+        flags: u32::from(SIFT_GSTATE_HAS_DELTA | SIFT_GSTATE_EXACT_DIGEST),
+        hash_lo: word(e, 8),
+        hash_hi: word(e, 16),
+        dv_slice: SIFT_GSTATE_NO_DV_SLICE,
+        ..SiftGranuleStateC::default()
+    }))
 }
 
-/// One planned granule-state entry (`SiftGranuleState` fields) for `sift_preagg_cd_serialize`.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq)]
-pub struct PlannedGranuleState {
-    pub slot: u32,
-    pub flags: u16,
-    pub dv_gen: u64,
-    pub delta_cut: u64,
-    pub hash_lo: u64,
-    pub hash_hi: u64,
-    pub ndead: u32,
-    pub dv_slice: u32,
-}
-
-/// Builds non-empty `PlannedGranuleState` entries for `[0, ng)` (`sift_preagg_cd_serialize`).
-/// Returns `(entries, has_any_delta)`.
-pub fn build_cd_state_entries(
+/// Writes the states of the granules of `out` that have deletes or a column delta to the front of `out`.
+/// Returns their number and whether any has a column delta.
+pub fn build_cd_states(
     digests: Option<&[CdDigest]>,
     dv_ndead: Option<&[u32]>,
     dv_gen: u64,
     dv_settled: bool,
-    ng: usize,
-) -> (Vec<PlannedGranuleState>, bool) {
-    if ng == 0 || (digests.is_none() && dv_ndead.is_none()) {
-        return (Vec::new(), false);
-    }
-    let mut entries = Vec::new();
-    let mut has_delta = false;
-    for g in 0..ng {
+    out: &mut [SiftGranuleStateC],
+) -> (usize, bool) {
+    let (mut count, mut has_delta) = (0, false);
+    for g in 0..out.len() {
         let ndead = dv_ndead.and_then(|d| d.get(g).copied()).unwrap_or(0);
-        let has_dv = ndead > 0;
-        let dig = digests.and_then(|d| d.get(g).copied()).unwrap_or_default();
-        let has_cd = !dig.is_zero();
-        if has_cd {
-            has_delta = true;
-        }
-        if !has_dv && !has_cd {
+        let digest = digests.and_then(|d| d.get(g).copied()).filter(|d| !d.is_zero());
+        if ndead == 0 && digest.is_none() {
             continue;
         }
-        let mut flags = 0u16;
-        if has_dv {
-            flags |= SIFT_GSTATE_HAS_DV;
-            if dv_settled {
-                flags |= SIFT_GSTATE_DV_SETTLED;
-            }
+        let mut state = SiftGranuleStateC { slot: g as u32, dv_slice: SIFT_GSTATE_NO_DV_SLICE, ..Default::default() };
+        if ndead > 0 {
+            state.flags |= u32::from(SIFT_GSTATE_HAS_DV | if dv_settled { SIFT_GSTATE_DV_SETTLED } else { 0 });
+            (state.dv_gen, state.ndead, state.dv_slice) = (dv_gen, ndead, g as u32);
         }
-        if has_cd {
-            flags |= SIFT_GSTATE_HAS_DELTA | SIFT_GSTATE_EXACT_DIGEST;
+        if let Some(digest) = digest {
+            state.flags |= u32::from(SIFT_GSTATE_HAS_DELTA | SIFT_GSTATE_EXACT_DIGEST);
+            (state.delta_cut, state.hash_lo, state.hash_hi) = (digest.delta_cut, digest.h0, digest.h1);
+            has_delta = true;
         }
-        entries.push(PlannedGranuleState {
-            slot: g as u32,
-            flags,
-            dv_gen: if has_dv { dv_gen } else { 0 },
-            delta_cut: if has_cd { dig.delta_cut } else { 0 },
-            hash_lo: if has_cd { dig.h0 } else { 0 },
-            hash_hi: if has_cd { dig.h1 } else { 0 },
-            ndead: if has_dv { ndead } else { 0 },
-            dv_slice: if has_dv { g as u32 } else { SIFT_GSTATE_NO_DV_SLICE },
-        });
+        out[count] = state;
+        count += 1;
     }
-    (entries, has_delta)
-}
-
-/// Checks whether a stored `SiftPartDict` matches an encoded `SiftDictEnc` (`same_dictionary`).
-pub fn dicts_bytes_equal(stored: &[&[u8]], base: &[&[u8]]) -> bool {
-    stored.len() == base.len() && stored.iter().zip(base.iter()).all(|(a, b)| a == b)
+    (count, has_delta)
 }
 
 /// Checks whether every dead row in sorted slice `old_rows` is present in sorted slice `cur_rows`
@@ -204,43 +165,29 @@ pub const fn cd_folded_header_check(
     None
 }
 
-#[derive(Debug)]
-pub struct CdFoldedGranMatchesArgs {
-    pub f_has: bool,
-    pub f_flags: u16,
-    pub f_delta_cut: u64,
-    pub fh0: u64,
-    pub fh1: u64,
-    pub a_has: bool,
-    pub a_flags: u16,
-    pub a_delta_cut: u64,
-    pub ah0: u64,
-    pub ah1: u64,
+/// Column delta that a granule state records.
+#[derive(Copy, Clone, Debug)]
+pub struct CdGranuleDelta {
+    pub flags: u32,
+    pub digest: CdDigest,
 }
-/// Compares one folded granule's projected digest against the applied granule state.
-pub const fn cd_folded_gran_matches(
-    CdFoldedGranMatchesArgs {
-        f_has,
-        f_flags,
-        f_delta_cut,
-        fh0,
-        fh1,
-        a_has,
-        a_flags,
-        a_delta_cut,
-        ah0,
-        ah1,
-    }: CdFoldedGranMatchesArgs,
-) -> bool {
-    if !f_has && !a_has {
-        return true;
+
+impl CdGranuleDelta {
+    const fn is_exact(&self) -> bool {
+        (self.flags & SIFT_GSTATE_EXACT_DIGEST as u32) != 0 && self.digest.delta_cut != 0
     }
-    f_has == a_has
-        && (f_flags & SIFT_GSTATE_EXACT_DIGEST) != 0
-        && (a_flags & SIFT_GSTATE_EXACT_DIGEST) != 0
-        && f_delta_cut != 0
-        && a_delta_cut != 0
-        && f_delta_cut >= a_delta_cut
-        && fh0 == ah0
-        && fh1 == ah1
+}
+
+/// Checks that a summary already applied the column delta that was folded into a granule.
+pub fn cd_folded_gran_matches(folded: Option<CdGranuleDelta>, applied: Option<CdGranuleDelta>) -> bool {
+    match (folded, applied) {
+        (None, None) => true,
+        (Some(f), Some(a)) => {
+            f.is_exact()
+                && a.is_exact()
+                && f.digest.delta_cut >= a.digest.delta_cut
+                && (f.digest.h0, f.digest.h1) == (a.digest.h0, a.digest.h1)
+        }
+        _ => false,
+    }
 }
