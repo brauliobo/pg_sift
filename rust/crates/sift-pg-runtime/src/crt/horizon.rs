@@ -130,7 +130,7 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
     pin_existing: bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res: Result<(), SiftStatus> = (|| unsafe {
+    let res: Result<(), sift_host::SiftError> = (|| unsafe {
         let lr = sift_r3_host_rel_lock_id(index);
         if !sift_r3_host_vac_lock_held(lr) {
             HORIZON.with(|cell| {
@@ -140,7 +140,7 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
                 }
             });
         }
-        sift_r3_host_vac_lock_share(index, &mut *err).into_result()?;
+        sift_pg_base::host_result!(sift_r3_host_vac_lock_share(index))?;
         sift_r3_host_xact_touch();
         if HORIZON
             .with(|cell| !core::mem::replace(&mut cell.borrow_mut().callbacks_registered, true))
@@ -160,7 +160,7 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
         };
         let mut fence = 0u64;
         if want_fence {
-            sift_r3_host_horizon_compute(index, &mut fence, &mut *err).into_result()?;
+            sift_pg_base::host_result!(sift_r3_host_horizon_compute(index, &mut fence))?;
         }
         let subxid = sift_r3_host_current_subxid();
         HORIZON.with(|cell| {
@@ -187,7 +187,10 @@ pub unsafe fn sift_rs_r3_horizon_vac_acquire(
         });
         Ok(())
     })();
-    res.err().unwrap_or(SiftStatus::Ok)
+    match res {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { sift_pg_base::guard::write_error(err, &e) },
+    }
 }
 fn vacuum_read_release(lr: CLockRelId, prefer_pin: bool) {
     HORIZON.with(|cell| {

@@ -60,14 +60,13 @@ pub unsafe fn sift_flip7_jsonb_spec_parse(
     cleaned: *const c_char,
     ncols_out: &mut c_int,
     ngroups_out: &mut c_int,
-    eb: &mut SiftErrBuf,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut c_void, sift_host::SiftError> {
     unsafe {
         let _mcxt = sift_pg_base::pg::PgMcxtGuard::switch(mcxt);
         let mut spec = ptr::null_mut();
-        let st = sift_rs_shred_spec_parse(cleaned, true, &mut spec, eb);
+        let res = sift_pg_base::host_result!(sift_rs_shred_spec_parse(cleaned, true, &mut spec));
         drop(_mcxt);
-        st.into_result()?;
+        res?;
         *ncols_out = (*spec).ncols;
         *ngroups_out = (*spec).ngroups;
         Ok(spec.cast())
@@ -413,23 +412,9 @@ pub unsafe fn col_shred_create_for_try(
     paths: *const c_char,
 ) -> Result<*mut SiftColShredAdapter, sift_host::SiftError> {
     let mut bad_key = [0; 256];
-    let a = sift_pg_base::guard::host_out(ptr::null_mut(), |o, eb| unsafe {
-        match sift_rs_col_shred_create_for(
-            mcxt,
-            desc.cast(),
-            natts,
-            paths,
-            bad_key.as_mut_ptr(),
-            256,
-            eb,
-        ) {
-            Ok(a) => {
-                *o = a;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })?;
+    let a = unsafe {
+        sift_rs_col_shred_create_for(mcxt, desc.cast(), natts, paths, bad_key.as_mut_ptr(), 256)
+    }?;
     if a.is_null() {
         let bk = unsafe { core::ffi::CStr::from_ptr(bad_key.as_ptr()) }.to_string_lossy();
         let msg = sift_pg_base::cstr::cstring_lossy(std::format!(

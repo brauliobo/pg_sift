@@ -189,25 +189,12 @@ pub(super) fn derived_validate_spec(
         let preagg = spec.cast::<CPreaggIndexSpec>();
         if !(unsafe { (*preagg).lookup.decl }).is_null() {
             let lookup_ptr = unsafe { &raw const (*preagg).lookup };
-            let mut view = unsafe {
-                sift_pg_f2_storage::host::try_thunk(ptr::null_mut(), || {
+            let mut v = unsafe {
+                sift_pg_base::pg::pg_try_call(|| {
                     sift_derived_list_prepare_on(lookup_ptr.cast(), false)
                 })
-            };
-            if let Ok(ref mut v) = view {
-                unsafe { sift_derived_list_view_end(v) };
-            } else {
-                let mut eb = sift_abi::SiftErrBuf::default();
-                let res = unsafe {
-                    sift_pg_f2_storage::host::try_thunk(&mut eb, || {
-                        sift_derived_list_prepare_on(lookup_ptr.cast(), false)
-                    })
-                };
-                match res {
-                    Ok(mut v) => unsafe { sift_derived_list_view_end(&mut v) },
-                    Err(st) => return Err(crate::guard::err_from_buf(st, &eb)),
-                }
-            }
+            }?;
+            unsafe { sift_derived_list_view_end(&mut v) };
         }
     }
     Ok(!spec.is_null())
@@ -343,17 +330,9 @@ pub(crate) fn subxact_vac_check(arg: *mut VacCheckCtx) {
     unsafe {
         pg_call(|| {
             let ctx = &mut *arg;
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let res = sift_pg_f2_storage::host::try_thunk(&mut eb, || {
-                sift_derived_needs_refresh(ctx.heap, ctx.index)
-            });
-            match res {
-                Ok(v) => {
-                    ctx.needed = v;
-                    Ok(())
-                }
-                Err(st) => Err(crate::guard::err_from_buf(st, &eb)),
-            }
+            ctx.needed =
+                sift_pg_base::pg::pg_try_call(|| sift_derived_needs_refresh(ctx.heap, ctx.index))?;
+            Ok(())
         });
     }
 }

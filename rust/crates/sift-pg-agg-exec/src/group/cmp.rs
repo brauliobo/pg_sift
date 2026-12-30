@@ -1,4 +1,4 @@
-use crate::abi::vec::{PG_MAX_ALLOC_SIZE, host_alloc_huge, host_realloc_huge};
+use crate::abi::vec::{PG_MAX_ALLOC_SIZE, allocate, resize};
 use crate::c::{sift_host_free, sift_host_limit_get};
 use crate::consts::{CMP_MAX_WORDS, CMP_NO_ID, SIFT_ARENA_ALIGN};
 use core::ffi::{c_char, c_int, c_void};
@@ -107,7 +107,7 @@ fn cmp_alloc_raw(c: &CSiftCompact, n: usize, align: usize, zero: bool) -> *mut c
         if !c.arena.is_null() {
             return (*c.arena).alloc(n, align, zero);
         }
-        host_alloc_huge(c.cx, n, align, zero, ptr::null_mut())
+        allocate(c.cx, n, align, zero)
             .unwrap_or(ptr::null_mut())
             .cast()
     }
@@ -122,9 +122,7 @@ unsafe fn cmp_free_raw(c: &CSiftCompact, p: *mut c_void) {
 unsafe fn regrow(c: &CSiftCompact, old: *mut c_void, oldn: usize, newn: usize) -> *mut c_void {
     unsafe {
         if c.arena.is_null() && !old.is_null() {
-            return host_realloc_huge(old.cast(), newn, ptr::null_mut())
-                .unwrap_or(ptr::null_mut())
-                .cast();
+            return resize(old.cast(), newn).unwrap_or(ptr::null_mut()).cast();
         }
         let p = cmp_alloc_raw(c, newn, CMP_ARRAY_ALIGN, false);
         if !p.is_null() && !old.is_null() && oldn > 0 {

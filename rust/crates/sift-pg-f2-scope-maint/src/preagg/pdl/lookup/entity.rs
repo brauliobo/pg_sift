@@ -169,14 +169,13 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
                 val_buf.as_mut_ptr().cast(),
             )?;
             drop(_mcxt);
-            let mut ok = false;
+            let ok = false;
             if !cache.is_null() {
                 let mut bv = <CDerivedListBuildView as FromZeros>::new_zeroed();
                 bv.snapshot = (*cache).snap;
                 bv.header = (*cache).h;
                 bv.where_str = (*cache).r.where_str.cast_mut();
-                let mut eb = sift_abi::SiftErrBuf::default();
-                let res = sift_pg_f2_storage::host::try_thunk(&mut eb, || {
+                let res = sift_pg_base::pg::pg_try_call(|| {
                     sift_derived_list_matches_view(lookup, &raw const bv)
                         && sift_derived_list_refs_current(
                             lookup,
@@ -188,11 +187,7 @@ pub(crate) unsafe fn sift_derived_list_slots_current(
                 });
                 sift_derived_cache_close(cache.cast(), PDL_ACCESS_SHARE_LOCK as i32);
                 sift_pdl_pg_mem_end(val_buf.as_mut_ptr().cast())?;
-                match res {
-                    Ok(v) => ok = v,
-                    Err(st) => return Err(crate::guard::err_from_buf(st, &eb)),
-                }
-                return Ok(ok);
+                return res;
             }
             sift_pdl_pg_mem_end(val_buf.as_mut_ptr().cast())?;
             Ok(ok)
@@ -238,8 +233,7 @@ pub unsafe fn sift_host_lookup_begin_for_index(
                 return Ok(ptr::null_mut());
             }
             let source = list_lookup_source_rs(index)?;
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let cache = match sift_pg_f2_storage::host::try_thunk(&mut eb, || {
+            let cache = sift_pg_base::pg::pg_try_call(|| {
                 sift_host_lookup_begin_open(
                     (&raw const source).cast(),
                     ncols,
@@ -248,10 +242,8 @@ pub unsafe fn sift_host_lookup_begin_for_index(
                     owns_cache_out,
                     schema_out.cast(),
                 )
-            }) {
-                Ok(p) => p.cast::<CDerivedListCache>(),
-                Err(st) => return Err(crate::guard::err_from_buf(st, &eb)),
-            };
+            })?
+            .cast::<CDerivedListCache>();
             if !cache.is_null() {
                 let card = palloc_pg(ncols.max(1) as usize, true)?.cast::<u8>();
                 let indkey = sift_pdl_indkey(index.cast());

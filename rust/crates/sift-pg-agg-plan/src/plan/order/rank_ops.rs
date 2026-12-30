@@ -127,8 +127,8 @@ pub unsafe fn sift_rs_rank_exec(
     unsafe {
         let ex = &mut *st;
         if !ex.done {
-            if let Err(rc) = rank_fill(ex, err) {
-                return rc;
+            if let Err(e) = rank_fill(ex) {
+                return sift_pg_base::guard::write_error(err, &e);
             }
         }
         if !ex.ts.is_null() {

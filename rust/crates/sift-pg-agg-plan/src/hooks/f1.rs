@@ -7,5 +7,4 @@ crate::agg_plan_hooks! {
     [unsafe extern "C" ] unsafe fn sift_conn_probe_begin(cx: *mut sift_abi::HostMemCtx, parent: *mut sift_abi::HostRel, key: i16, snap: *mut sift_abi::HostSnap) -> *mut core::ffi::c_void;
     [unsafe extern "C" ] unsafe fn sift_col_w128_to_decimal(v: sift_pg_agg_abi::f1_core_wide::SiftW128C, scale: core::ffi::c_int, buf: *mut core::ffi::c_char) -> core::ffi::c_int;
     [unsafe extern "C" ] unsafe fn sift_scope_members(h: *mut sift_abi::HostRel, i: *mut sift_abi::HostRel, kn: *const core::ffi::c_char, km: *mut sift_pg_base::abi::engine::CSiftKeyMap, sn: *mut sift_abi::HostSnap, k: *const i64, nk: core::ffi::c_int, n: *mut u32) -> *mut i64;
-    [] safe fn check_status(st: sift_abi::SiftStatus) -> Result<(), sift_abi::SiftStatus>;
 }

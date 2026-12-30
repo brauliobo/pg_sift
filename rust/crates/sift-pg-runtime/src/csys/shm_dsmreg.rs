@@ -1,9 +1,11 @@
-use crate::bm25::status::status_ok;
 use core::cell::RefCell;
 use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use core::sync::atomic::Ordering;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::guard::write_error;
+use sift_pg_base::host_result;
 pub use sift_pg_table::types::SiftDsmInitFn;
 use sift_shm::SIFT_DSM_CODE_ID_BYTES;
 use sift_shm::dsmreg::{
@@ -115,7 +117,7 @@ pub(crate) fn sift_rs_dsm_why_hint() -> *const c_char {
         }
     })
 }
-fn dir_segment_get(err: &mut SiftErrBuf) -> Result<*mut DsmDir, SiftStatus> {
+fn dir_segment_get() -> Result<*mut DsmDir, SiftError> {
     let cached = DSM_LOCAL.with(|c| c.borrow().dir);
     if !cached.is_null() {
         return Ok(cached);
@@ -123,15 +125,14 @@ fn dir_segment_get(err: &mut SiftErrBuf) -> Result<*mut DsmDir, SiftStatus> {
     let mut out_dir = ptr::null_mut();
     let mut why_buf = [0u8; 256];
     let mut shortage = false;
-    status_ok(unsafe {
-        sift_dsm_host_dir_segment(
+    unsafe {
+        host_result!(sift_dsm_host_dir_segment(
             &mut out_dir,
             why_buf.as_mut_ptr() as *mut c_char,
             why_buf.len(),
             &mut shortage,
-            err,
-        )
-    })?;
+        ))?;
+    }
     if shortage || out_dir.is_null() {
         DSM_LOCAL.with(|c| {
             c.borrow_mut()
@@ -142,8 +143,8 @@ fn dir_segment_get(err: &mut SiftErrBuf) -> Result<*mut DsmDir, SiftStatus> {
     DSM_LOCAL.with(|c| c.borrow_mut().dir = out_dir);
     Ok(out_dir)
 }
-fn dir_get(err: &mut SiftErrBuf) -> Result<*mut DsmDir, SiftStatus> {
-    let d = dir_segment_get(err)?;
+fn dir_get() -> Result<*mut DsmDir, SiftError> {
+    let d = dir_segment_get()?;
     if d.is_null() {
         return Ok(ptr::null_mut());
     }
@@ -207,10 +208,10 @@ fn dsm_try_impl(
 ) -> SiftStatus {
     unsafe {
         *out_ptr = ptr::null_mut();
-        let d = match dir_get(&mut *err) {
+        let d = match dir_get() {
             Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
             Ok(ptr) => ptr,
-            Err(st) => return st,
+            Err(e) => return write_error(err, &e),
         };
         let build_ptr = sift_dsm_host_code_id();
         let (name_bytes, build_bytes) = (cstr_bytes(name), cstr_bytes(build_ptr));
@@ -328,10 +329,10 @@ pub unsafe fn sift_rs_dsm_unmap(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     unsafe {
-        let d = match dir_get(err) {
+        let d = match dir_get() {
             Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
             Ok(ptr) => ptr,
-            Err(st) => return st,
+            Err(e) => return write_error(err, &e),
         };
         let build_ptr = sift_dsm_host_code_id();
         let (name_bytes, build_bytes) = (cstr_bytes(name), cstr_bytes(build_ptr));
@@ -362,10 +363,10 @@ pub unsafe fn sift_rs_dsm_find_build(
 ) -> SiftStatus {
     unsafe {
         *out_ptr = ptr::null_mut();
-        let d = match dir_get(&mut *err) {
+        let d = match dir_get() {
             Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
             Ok(ptr) => ptr,
-            Err(st) => return st,
+            Err(e) => return write_error(err, &e),
         };
         let (name_bytes, build_bytes) = (cstr_bytes(name), cstr_bytes(build));
         sift_dsm_host_addin_lock(false);
@@ -428,9 +429,9 @@ pub unsafe fn sift_dsm_note_mapped_bytes(name: *const c_char, bytes: u64) {
     }
 }
 fn resolve_dsm_slot(
-    dir: Result<*mut DsmDir, SiftStatus>,
+    dir: Result<*mut DsmDir, SiftError>,
     i: c_int,
-) -> Result<Option<(*mut DsmDir, usize)>, SiftStatus> {
+) -> Result<Option<(*mut DsmDir, usize)>, SiftError> {
     let d = dir?;
     if d.is_null() || i < 0 || (i as usize) >= DSM_DIR_ENTRIES {
         Ok(None)
@@ -447,10 +448,10 @@ pub(crate) unsafe fn sift_rs_dsm_list(
 ) -> SiftStatus {
     unsafe {
         *out_has_more = false;
-        let (d, idx) = match resolve_dsm_slot(dir_get(err), i) {
+        let (d, idx) = match resolve_dsm_slot(dir_get(), i) {
             Ok(Some(v)) => v,
             Ok(None) => return SiftStatus::Ok,
-            Err(st) => return st,
+            Err(e) => return write_error(err, &e),
         };
         let build_bytes = cstr_bytes(sift_dsm_host_code_id());
         let mut matched = false;
@@ -561,10 +562,10 @@ pub unsafe fn sift_rs_dsm_entry(
 ) -> SiftStatus {
     unsafe {
         *out_ok = false;
-        let (d, idx) = match resolve_dsm_slot(dir_segment_get(err), i) {
+        let (d, idx) = match resolve_dsm_slot(dir_segment_get(), i) {
             Ok(Some(v)) => v,
             Ok(None) => return SiftStatus::Ok,
-            Err(st) => return st,
+            Err(e) => return write_error(err, &e),
         };
         let ent = &(*d).ent[idx];
         let handle = ent.handle;
@@ -601,10 +602,10 @@ pub(crate) unsafe fn sift_rs_dsm_test_magic(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     *ok_out = false;
-    let d = match dir_segment_get(err) {
+    let d = match dir_segment_get() {
         Ok(ptr) if ptr.is_null() => return SiftStatus::Ok,
         Ok(ptr) => ptr,
-        Err(st) => return st,
+        Err(e) => return unsafe { write_error(err, &e) },
     };
     unsafe {
         *was_out = (*d).magic;

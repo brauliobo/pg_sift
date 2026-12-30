@@ -236,17 +236,13 @@ pub(crate) unsafe fn sift_derived_schedule(
                     read_buf.as_mut_ptr().cast(),
                     walk_buf.as_mut_ptr().cast(),
                 )?;
-                let mut eb = sift_abi::SiftErrBuf::default();
-                let more = match sift_pg_f2_storage::host::try_thunk(&mut eb, || {
+                let more = sift_pg_base::pg::pg_try_call(|| {
                     crate::host::sift_manifest_walk_partitions(
                         walk_buf.as_ptr().cast(),
                         sift_rs_derived_sched_visit_parts,
                         s.cast(),
                     )
-                }) {
-                    Ok(m) => m,
-                    Err(st) => return Err(crate::guard::err_from_buf(st, &eb)),
-                };
+                })?;
                 let _old_mcxt = sift_pg_base::pg::PgMcxtGuard::switch(old);
                 let planned = if !info.is_null() {
                     sift_pdl_workers(info.cast())

@@ -43,14 +43,17 @@ pub struct SiftAggOrder {
 unsafe fn expr_of(
     spec: &CSiftAggSpec,
     idx: usize,
-) -> Result<*mut sift_abi::handles::Expr, SiftStatus> {
+) -> Result<*mut sift_abi::handles::Expr, sift_host::SiftError> {
     if spec.ord_expr.is_null() {
         return Ok(ptr::null_mut());
     }
     let mut nth_item = core::ptr::null_mut();
     let st = unsafe { vx::sift_vx_nth(spec.ord_expr.cast(), idx as i64, &raw mut nth_item) };
     if st != SiftStatus::Ok {
-        return Err(st);
+        return Err(sift_pg_base::guard::err_from_buf(
+            st,
+            &SiftErrBuf::default(),
+        ));
     }
     Ok(nth_item.cast())
 }
@@ -67,7 +70,7 @@ unsafe fn sort_begin(o: &mut SiftAggOrder, eb: &mut SiftErrBuf) -> SiftStatus {
         for i in 0..nord {
             let ex = match expr_of(spec, i) {
                 Ok(p) => p,
-                Err(st) => return st,
+                Err(e) => return sift_pg_base::guard::write_error(eb, &e),
             };
             has_expr[i] = !ex.is_null();
             ord_pos[i] = spec.ord[i].pos;
@@ -324,7 +327,7 @@ pub unsafe extern "C" fn sift_agg_order_sweep(
             let first = sp.ord[0];
             let first_expr = match expr_of(sp, 0) {
                 Ok(p) => p,
-                Err(st) => return st,
+                Err(e) => return sift_pg_base::guard::write_error(eb, &e),
             };
             let mut meta_indexed: bool = Default::default();
             let mut meta_limit: f64 = Default::default();

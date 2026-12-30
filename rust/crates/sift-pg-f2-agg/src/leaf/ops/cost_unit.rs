@@ -225,8 +225,7 @@ unsafe fn accum_part_family_meta(
     index: *mut HostRel,
     rec: *const SiftDerivedRecord,
     out: *mut u8,
-    err: &mut SiftErrBuf,
-) -> Result<bool, SiftStatus> {
+) -> Result<bool, sift_host::SiftError> {
     unsafe {
         if rec.is_null() {
             return Ok(false);
@@ -240,10 +239,7 @@ unsafe fn accum_part_family_meta(
             index.cast(),
             ((&raw const rr.part).cast_mut()).cast(),
         );
-        let st = po.call(err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        sift_pg_base::host_result!(po.call())?;
         if po.arg0.is_null() {
             return Ok(false);
         }
@@ -253,25 +249,19 @@ unsafe fn accum_part_family_meta(
             po.arg0.cast(),
             pm.as_mut_ptr().cast(),
         );
-        let st = rd.call(err);
-        if st != SiftStatus::Ok {
-            return Err(st);
-        }
+        sift_pg_base::host_result!(rd.call())?;
         if !rd.flag0 {
             return Ok(false);
         }
-        #[allow(unused_unsafe)]
-        let (_, sh) = unsafe {
-            (leaf::preaggregate::DerivedPartShare::new(rec.cast_mut().cast())).with_status(err)
-        };
+        let mut eb = SiftErrBuf::default();
+        let (_, sh) =
+            leaf::preaggregate::DerivedPartShare::new(rec.cast_mut().cast()).with_status(&mut eb);
         let mut sc =
             leaf::preaggregate::PreaggFamilyMetaScale::new(sh.cost0, pm.as_mut_ptr().cast());
-
-        sc.call(err);
+        sc.call(&mut eb);
         let mut ac =
             leaf::preaggregate::PreaggFamilyMetaAccum::new(out.cast(), pm.as_mut_ptr().cast());
-
-        ac.call(err);
+        ac.call(&mut eb);
         Ok(true)
     }
 }
@@ -325,18 +315,18 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
                 );
                 st = cf.call(err);
                 if st == SiftStatus::Ok {
-                    match accum_part_family_meta(index, cf.arg0.cast(), fm_out, err) {
+                    match accum_part_family_meta(index, cf.arg0.cast(), fm_out) {
                         Ok(v) => has = v,
-                        Err(e) => st = e,
+                        Err(e) => st = sift_pg_base::guard::write_error(err, &e),
                     }
                 }
             } else {
                 let mut sample: SiftDerivedRecord = sift_pg_base::zero::FromZeros::new_zeroed();
                 st = read_directory_sample(index, meta, &raw mut ledger, &raw mut sample, err);
                 if st == SiftStatus::Ok {
-                    match accum_part_family_meta(index, &raw const sample, fm_out, err) {
+                    match accum_part_family_meta(index, &raw const sample, fm_out) {
                         Ok(v) => has = v,
-                        Err(e) => st = e,
+                        Err(e) => st = sift_pg_base::guard::write_error(err, &e),
                     }
                     if has && nlinks > 1 {
                         #[allow(unused_unsafe)]
@@ -361,9 +351,9 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
             if st == SiftStatus::Ok {
                 if is_global {
                     let record = global_record(&raw mut fl, err);
-                    match accum_part_family_meta(index, record.cast(), fm_out, err) {
+                    match accum_part_family_meta(index, record.cast(), fm_out) {
                         Ok(v) => has = v,
-                        Err(e) => st = e,
+                        Err(e) => st = sift_pg_base::guard::write_error(err, &e),
                     }
                 } else {
                     let (mut total_parts, mut probed, mut sampled) = (0u32, 0u32, 0u32);
@@ -384,14 +374,14 @@ pub(crate) unsafe fn sift_f2e_pg_cost_hdr_sample_family_meta(
                             continue;
                         }
                         probed += 1;
-                        match accum_part_family_meta(index, rec, fm_out, err) {
+                        match accum_part_family_meta(index, rec, fm_out) {
                             Ok(true) => {
                                 has = true;
                                 sampled += 1;
                             }
                             Ok(false) => {}
                             Err(e) => {
-                                st = e;
+                                st = sift_pg_base::guard::write_error(err, &e);
                                 break;
                             }
                         }

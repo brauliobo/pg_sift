@@ -15,9 +15,11 @@ use crate::f1::store::host::{PG_ELEVEL_ERROR, raise_ereport};
 use core::ffi::{c_char, c_void};
 use sift_abi::pg::{BOOLOID, INT4OID, INT8OID};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
-use sift_pg_base::pg::{externs, pg_try_eb, server};
+use sift_host::SiftError;
+use sift_pg_base::guard::{call_host, write_error};
+use sift_pg_base::pg::{check_interrupts, pg_try_call, server};
 use sift_pg_base::pg_leaf;
-pub(crate) type CtResult<T> = Result<T, SiftStatus>;
+pub(crate) type CtResult<T> = Result<T, SiftError>;
 sift_pg_base::pg_leaf!(TestArgument, sift_test_pg_argument, call(err: *mut SiftErrBuf) -> SiftStatus, in p0: *mut c_void, in n1: u32, in n0: u32, out n2: u32, out b0: bool, out u0: u64, out p1: *mut c_void, out i0: i64, in i1: i64, out p2: *mut c_void, out i2: i64);
 sift_pg_base::pg_leaf!(TestRelation, sift_test_pg_relation, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out n1: u32, out b0: bool, out p1: *mut c_void, out p0: *mut c_void, out i0: i64, out n2: u32, out u0: u64, out p2: *mut c_void, in p3: *mut c_void, in n3: u32, in u1: u64);
 sift_pg_base::pg_leaf!(TestMaintenance, sift_test_pg_maintenance, call(err: *mut SiftErrBuf) -> SiftStatus, in n0: u32, out i0: i64, out i1: i64, out b0: bool, out u0: u64, out u1: u64, out p0: *mut c_void, out n1: u32, out n2: u32, out n3: u32, out p1: *mut c_void, out b1: bool, out i2: i64);
@@ -29,167 +31,125 @@ unsafe extern "C" {
     pub(crate) static mut sift_ring_test_start: u32;
     pub(crate) static mut sift_lease_block0_x_locks: [u64; 4];
 }
-pub(crate) fn ct_err(msg: &str, err: *mut SiftErrBuf) -> SiftStatus {
-    raise_ereport(PG_ELEVEL_ERROR, 0, msg, None, None, err)
-}
-pub(crate) fn ct_err_code(
+pub(crate) fn ct_ereport(
+    elevel: i64,
     sqlstate: u32,
     msg: &str,
+    detail: Option<&str>,
     hint: Option<&str>,
-    err: *mut SiftErrBuf,
-) -> SiftStatus {
-    raise_ereport(PG_ELEVEL_ERROR, sqlstate, msg, None, hint, err)
+) -> CtResult<()> {
+    call_host(|eb| raise_ereport(elevel, sqlstate, msg, detail, hint, eb))
 }
-pub(crate) fn fc_arg(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    idx: u32,
-    err: *mut SiftErrBuf,
-) -> CtResult<(u64, bool, u32)> {
-    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 0).call_checked(err)? };
+pub(crate) fn ct_err(msg: &str) -> SiftError {
+    match ct_ereport(PG_ELEVEL_ERROR, 0, msg, None, None) {
+        Err(e) => e,
+        Ok(()) => SiftError::invariant(msg),
+    }
+}
+pub(crate) fn ct_err_code(sqlstate: u32, msg: &str, hint: Option<&str>) -> SiftError {
+    match ct_ereport(PG_ELEVEL_ERROR, sqlstate, msg, None, hint) {
+        Err(e) => e,
+        Ok(()) => SiftError::invariant(msg),
+    }
+}
+pub(crate) fn fc_arg(fcinfo: *mut sift_abi::HostCallInfo, idx: u32) -> CtResult<(u64, bool, u32)> {
+    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 0).try_run()? };
     Ok((a.u0, a.b0, a.n2))
 }
-pub(crate) fn fc_i32(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    idx: u32,
-    err: *mut SiftErrBuf,
-) -> CtResult<i32> {
-    Ok(fc_arg(fcinfo, idx, err)?.0 as i32)
+pub(crate) fn fc_i32(fcinfo: *mut sift_abi::HostCallInfo, idx: u32) -> CtResult<i32> {
+    Ok(fc_arg(fcinfo, idx)?.0 as i32)
 }
-pub(crate) fn fc_i64(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    idx: u32,
-    err: *mut SiftErrBuf,
-) -> CtResult<i64> {
-    Ok(fc_arg(fcinfo, idx, err)?.0 as i64)
+pub(crate) fn fc_i64(fcinfo: *mut sift_abi::HostCallInfo, idx: u32) -> CtResult<i64> {
+    Ok(fc_arg(fcinfo, idx)?.0 as i64)
 }
-pub(crate) fn fc_oid(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    idx: u32,
-    err: *mut SiftErrBuf,
-) -> CtResult<u32> {
-    Ok(fc_arg(fcinfo, idx, err)?.0 as u32)
+pub(crate) fn fc_oid(fcinfo: *mut sift_abi::HostCallInfo, idx: u32) -> CtResult<u32> {
+    Ok(fc_arg(fcinfo, idx)?.0 as u32)
 }
-pub(crate) fn fc_bool(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    idx: u32,
-    err: *mut SiftErrBuf,
-) -> CtResult<bool> {
-    Ok(fc_arg(fcinfo, idx, err)?.0 != 0)
+pub(crate) fn fc_bool(fcinfo: *mut sift_abi::HostCallInfo, idx: u32) -> CtResult<bool> {
+    Ok(fc_arg(fcinfo, idx)?.0 != 0)
 }
-pub(crate) fn fc_fxid(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    idx: u32,
-    err: *mut SiftErrBuf,
-) -> CtResult<u64> {
-    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 5).call_checked(err)? };
+pub(crate) fn fc_fxid(fcinfo: *mut sift_abi::HostCallInfo, idx: u32) -> CtResult<u64> {
+    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 5).try_run()? };
     Ok(a.u0)
 }
-pub(crate) fn fc_text(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    idx: u32,
-    err: *mut SiftErrBuf,
-) -> CtResult<String> {
-    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 1).call_checked(err)? };
+pub(crate) fn fc_text(fcinfo: *mut sift_abi::HostCallInfo, idx: u32) -> CtResult<String> {
+    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 1).try_run()? };
     let s = unsafe { sift_pg_base::cstr::cstr_lossy(a.p1.cast::<c_char>()) }.into_owned();
     Ok(s)
 }
 pub(crate) fn fc_array_raw(
     fcinfo: *mut sift_abi::HostCallInfo,
     idx: u32,
-    err: *mut SiftErrBuf,
 ) -> CtResult<(*const u8, usize)> {
-    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 2).call_checked(err)? };
+    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 2).try_run()? };
     Ok((a.p1.cast(), a.i0.max(0) as usize))
 }
-pub(crate) fn fc_jsonb(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    idx: u32,
-    err: *mut SiftErrBuf,
-) -> CtResult<*mut c_void> {
-    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 4).call_checked(err)? };
+pub(crate) fn fc_jsonb(fcinfo: *mut sift_abi::HostCallInfo, idx: u32) -> CtResult<*mut c_void> {
+    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n1: idx, n0: 4).try_run()? };
     Ok(a.p1)
 }
-pub(crate) fn text_datum(s: &str, err: *mut SiftErrBuf) -> CtResult<u64> {
+pub(crate) fn text_datum(s: &str) -> CtResult<u64> {
     let bytes = s.as_bytes();
-    let mut out = 0u64;
-    let st = unsafe {
-        pg_try_eb(err, || {
-            out = server::cstring_to_text_with_len(
-                bytes.as_ptr().cast(),
-                bytes.len() as core::ffi::c_int,
-            )
-            .addr() as u64;
+    unsafe {
+        pg_try_call(|| {
+            server::cstring_to_text_with_len(bytes.as_ptr().cast(), bytes.len() as core::ffi::c_int)
+                .addr() as u64
         })
-    };
-    checked(st)?;
-    Ok(out)
+    }
 }
-pub(crate) fn srf_init(fcinfo: *mut sift_abi::HostCallInfo, err: *mut SiftErrBuf) -> CtResult<()> {
-    checked(unsafe { pg_try_eb(err, || server::InitMaterializedSRF(fcinfo, 0)) })
+pub(crate) fn srf_init(fcinfo: *mut sift_abi::HostCallInfo) -> CtResult<()> {
+    unsafe { pg_try_call(|| server::InitMaterializedSRF(fcinfo, 0)) }
 }
 pub(crate) fn srf_put(
     fcinfo: *mut sift_abi::HostCallInfo,
     vals: &[u64],
     nulls: &[bool],
-    err: *mut SiftErrBuf,
 ) -> CtResult<()> {
-    let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 9);
-    test::checked(unsafe { a.call(err) })
+    unsafe {
+        pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 9).try_call()
+    }
 }
 pub(crate) fn res_row(
     fcinfo: *mut sift_abi::HostCallInfo,
     vals: &[u64],
     nulls: &[bool],
-    err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
-    let mut out = 0u64;
-    let st = unsafe {
-        pg_try_eb(err, || {
-            out = sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(
+    unsafe {
+        pg_try_call(|| {
+            sift_pg_agg_plan_cold::plan::quarantine::pg_entry::sift_result_row(
                 fcinfo.cast(),
                 vals.as_ptr().cast_mut().cast(),
                 nulls.as_ptr().cast_mut(),
-            ) as u64;
+            ) as u64
         })
-    };
-    checked(st)?;
-    Ok(out)
+    }
 }
 pub(crate) fn tuple_row(
     fcinfo: *mut sift_abi::HostCallInfo,
     vals: &[u64],
     nulls: &[bool],
-    err: *mut SiftErrBuf,
-) -> CtResult<u64> {
-    let mut a = pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 11);
-    test::checked(unsafe { a.call(err) })?;
-    Ok(a.u0)
-}
-pub(crate) fn make_array(
-    elems: &[u64],
-    elem_oid: u32,
-    typlen: i64,
-    typalign: u8,
-    err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
     let a = unsafe {
-        pg_leaf!(TestArgument; n2: elem_oid, n1: 0, n0: 12, p1: elems.as_ptr().cast_mut(), i2: i64::from(typalign), i1: typlen, i0: elems.len() as i64).call_checked(err)?
+        pg_leaf!(TestArgument; p2: nulls.as_ptr().cast_mut(), p1: vals.as_ptr().cast_mut(), p0: fcinfo, n0: 11).try_run()?
     };
     Ok(a.u0)
 }
-pub(crate) fn make_i64_array(elems: &[i64], err: *mut SiftErrBuf) -> CtResult<u64> {
+pub(crate) fn make_array(elems: &[u64], elem_oid: u32, typlen: i64, typalign: u8) -> CtResult<u64> {
+    let a = unsafe {
+        pg_leaf!(TestArgument; n2: elem_oid, n1: 0, n0: 12, p1: elems.as_ptr().cast_mut(), i2: i64::from(typalign), i1: typlen, i0: elems.len() as i64).try_run()?
+    };
+    Ok(a.u0)
+}
+pub(crate) fn make_i64_array(elems: &[i64]) -> CtResult<u64> {
     let d: Vec<u64> = elems.iter().map(|&v| v as u64).collect();
-    make_array(&d, INT8OID, 8, b'd', err)
+    make_array(&d, INT8OID, 8, b'd')
 }
-pub(crate) fn make_bool_array(elems: &[bool], err: *mut SiftErrBuf) -> CtResult<u64> {
+pub(crate) fn make_bool_array(elems: &[bool]) -> CtResult<u64> {
     let d: Vec<u64> = elems.iter().map(|&b| u64::from(b)).collect();
-    make_array(&d, BOOLOID, 1, b'c', err)
+    make_array(&d, BOOLOID, 1, b'c')
 }
-pub(crate) fn srf_per_query_mcxt(
-    fcinfo: *mut sift_abi::HostCallInfo,
-    err: *mut SiftErrBuf,
-) -> CtResult<*mut c_void> {
-    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n0: 13).call_checked(err)? };
+pub(crate) fn srf_per_query_mcxt(fcinfo: *mut sift_abi::HostCallInfo) -> CtResult<*mut c_void> {
+    let a = unsafe { pg_leaf!(TestArgument; p0: fcinfo, n0: 13).try_run()? };
     Ok(a.p1)
 }
 fn deconstruct_arr<T>(
@@ -199,10 +159,9 @@ fn deconstruct_arr<T>(
     align: u8,
     len: i64,
     conv: fn(u64) -> T,
-    err: &mut SiftErrBuf,
 ) -> CtResult<Vec<Option<T>>> {
     let a = unsafe {
-        pg_leaf!(TestArgument; p0: fcinfo, n2: elem_oid, n1: idx, n0: 3, i1: i64::from(align), i0: len).call_checked(err)?
+        pg_leaf!(TestArgument; p0: fcinfo, n2: elem_oid, n1: idx, n0: 3, i1: i64::from(align), i0: len).try_run()?
     };
     let n = a.i2.max(0) as usize;
     let mut out = Vec::with_capacity(n);
@@ -221,16 +180,14 @@ fn deconstruct_arr<T>(
 pub(crate) fn deconstruct_i32_arr(
     fcinfo: *mut sift_abi::HostCallInfo,
     idx: u32,
-    err: &mut SiftErrBuf,
 ) -> CtResult<Vec<Option<i32>>> {
-    deconstruct_arr(fcinfo, idx, INT4OID, b'i', 4, |d| d as i32, err)
+    deconstruct_arr(fcinfo, idx, INT4OID, b'i', 4, |d| d as i32)
 }
 pub(crate) fn deconstruct_i64_arr(
     fcinfo: *mut sift_abi::HostCallInfo,
     idx: u32,
-    err: &mut SiftErrBuf,
 ) -> CtResult<Vec<Option<i64>>> {
-    deconstruct_arr(fcinfo, idx, INT8OID, b'd', 8, |d| d as i64, err)
+    deconstruct_arr(fcinfo, idx, INT8OID, b'd', 8, |d| d as i64)
 }
 #[inline]
 pub(crate) fn sift_mix64(mut x: u64) -> u64 {
@@ -239,8 +196,8 @@ pub(crate) fn sift_mix64(mut x: u64) -> u64 {
     x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
     x ^ (x >> 31)
 }
-pub(crate) fn pg_f1_check_int(err: *mut SiftErrBuf) -> CtResult<()> {
-    checked(unsafe { externs::sift_r3_host_check_interrupts(err) })
+pub(crate) fn pg_f1_check_int() -> CtResult<()> {
+    check_interrupts()
 }
 pub unsafe extern "C" fn sift_rs_core_test_dispatch(
     id: u32,
@@ -251,14 +208,14 @@ pub unsafe extern "C" fn sift_rs_core_test_dispatch(
 ) -> SiftStatus {
     unsafe {
         let r = match id {
-            1..=12 => test::f1_dir::dispatch(id, fcinfo.cast(), err),
-            14..=22 => test::f1_store::dispatch(id, fcinfo.cast(), err),
-            23..=48 => test::maint::dispatch(id, fcinfo.cast(), err),
-            49..=60 => test::mem_leak::dispatch(id, fcinfo.cast(), err),
-            61..=76 => test::par_shm::dispatch(id, fcinfo.cast(), err),
-            77..=95 => test::root::dispatch(id, fcinfo.cast(), err),
-            96..=122 => test::store::dispatch(id, fcinfo.cast(), err),
-            _ => Err(ct_err("unknown core_test dispatch id", err)),
+            1..=12 => test::f1_dir::dispatch(id, fcinfo.cast()),
+            14..=22 => test::f1_store::dispatch(id, fcinfo.cast()),
+            23..=48 => test::maint::dispatch(id, fcinfo.cast()),
+            49..=60 => test::mem_leak::dispatch(id, fcinfo.cast()),
+            61..=76 => test::par_shm::dispatch(id, fcinfo.cast()),
+            77..=95 => test::root::dispatch(id, fcinfo.cast()),
+            96..=122 => test::store::dispatch(id, fcinfo.cast()),
+            _ => Err(ct_err("unknown core_test dispatch id")),
         };
         match r {
             Ok(Some(v)) => {
@@ -271,7 +228,7 @@ pub unsafe extern "C" fn sift_rs_core_test_dispatch(
                 *is_null_out = true;
                 SiftStatus::Ok
             }
-            Err(st) => st,
+            Err(e) => write_error(err, &e),
         }
     }
 }
@@ -282,12 +239,15 @@ pub unsafe extern "C" fn sift_rs_core_test_worker(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     let r = match which {
-        0 => test::maint::run_pg_worker_main(p0, err),
-        1 => test::par_shm::run_morsel_worker(p1, err),
-        2 => test::par_shm::run_barrier_worker(p1, err),
+        0 => test::maint::run_pg_worker_main(p0),
+        1 => test::par_shm::run_morsel_worker(p1),
+        2 => test::par_shm::run_barrier_worker(p1),
         _ => Ok(()),
     };
-    r.err().unwrap_or(SiftStatus::Ok)
+    match r {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { write_error(err, &e) },
+    }
 }
 pub unsafe extern "C" fn sift_rs_core_test_am_build(
     heap: *mut HostRel,
@@ -296,21 +256,22 @@ pub unsafe extern "C" fn sift_rs_core_test_am_build(
     res_out: *mut *mut c_void,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    match test::f1_dir::run_test_ambuild(heap, index, info.cast(), err) {
+    match test::f1_dir::run_test_ambuild(heap, index, info.cast()) {
         Ok(p) => {
             unsafe { *res_out = p };
             SiftStatus::Ok
         }
-        Err(st) => st,
+        Err(e) => unsafe { write_error(err, &e) },
     }
 }
 pub unsafe extern "C" fn sift_rs_core_test_am_buildempty(
     index: *mut HostRel,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    test::f1_dir::run_test_ambuildempty(index, err)
-        .err()
-        .unwrap_or(SiftStatus::Ok)
+    match test::f1_dir::run_test_ambuildempty(index) {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { write_error(err, &e) },
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_core_test_cb(
@@ -366,9 +327,6 @@ pub unsafe extern "C" fn sift_rs_core_test_guc_assign(
     extra: *const c_void,
 ) {
     unsafe { test::gucs::guc_assign_cb(which, extra) };
-}
-pub(crate) fn checked(status: SiftStatus) -> CtResult<()> {
-    if status.is_ok() { Ok(()) } else { Err(status) }
 }
 #[repr(C)]
 #[derive(Debug)]

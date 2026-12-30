@@ -294,17 +294,6 @@ pub fn write_err_buf(
         eb.set(status, msg, detail.unwrap_or(""), hint.unwrap_or(""));
     }
 }
-#[inline]
-#[cfg(feature = "host-pg")]
-pub unsafe fn host_alloc_huge(
-    cx: *mut HostMemCtx,
-    bytes: usize,
-    align: usize,
-    zero: bool,
-    err: *mut SiftErrBuf,
-) -> Result<*mut u8, SiftStatus> {
-    unsafe { allocate(cx, bytes, align, zero).map_err(|e| crate::guard::write_error(err, &e)) }
-}
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn allocate(
     cx: *mut HostMemCtx,
@@ -319,15 +308,6 @@ pub(crate) unsafe fn allocate(
     }
     let flags = 1 | if zero { 4 } else { 0 };
     unsafe { c_try(|| MemoryContextAllocAligned(target, bytes, align, flags)).map(|p| p.cast()) }
-}
-#[inline]
-#[cfg(feature = "host-pg")]
-pub unsafe fn host_realloc_huge(
-    ptr: *mut u8,
-    new_bytes: usize,
-    err: *mut SiftErrBuf,
-) -> Result<*mut u8, SiftStatus> {
-    unsafe { resize(ptr, new_bytes).map_err(|e| crate::guard::write_error(err, &e)) }
 }
 #[cfg(feature = "host-pg")]
 pub(crate) unsafe fn resize(

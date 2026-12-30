@@ -6,43 +6,35 @@ use super::bsort_merge::{
     bsort_heap_free_runs, heap_init_runs, heap_next_row, read_pod, row_buffer, tape_rewind,
 };
 use crate::c::{sift_host_buffile_read_exact, sift_host_buffile_seek, sift_host_check_interrupts};
-use crate::hooks::check_status;
 use crate::plan::consts::SEEK_SET;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use sift_abi::{HostSlot, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::guard::write_error;
+use sift_pg_base::host_result;
 use sift_pg_base::pg::frame::global as pg_global;
 use sift_pg_core::st_try;
 use sift_planner::sort_layout::BSORT_LEN_MASK;
-unsafe fn read_random_row(
-    s: &mut CSiftBlockSort,
-    err: &mut SiftErrBuf,
-) -> Result<(*const u8, u32), SiftStatus> {
+unsafe fn read_random_row(s: &mut CSiftBlockSort) -> Result<(*const u8, u32), SiftError> {
     unsafe {
         sift_apc_bsort_phase_visit(BSORT_PHASE_READ_RANDOM_ROW);
         let (lfn, loff) = (s.rpos.last_fileno, s.rpos.last_offset);
-        check_status(sift_host_buffile_seek(
-            s.rand_file,
-            lfn,
-            loff,
-            SEEK_SET,
-            err,
-        ))?;
+        host_result!(sift_host_buffile_seek(s.rand_file, lfn, loff, SEEK_SET))?;
         let mut hdr = BsRandHdr::default();
-        (read_pod(s.rand_file, &mut hdr, err))?;
+        read_pod(s.rand_file, &mut hdr)?;
         s.rpos.prev_fileno = hdr.prev_fileno;
         s.rpos.prev_offset = hdr.prev_offset;
         let (mut out_cap, old_buf) = (s.out_cap, s.out_buf);
-        let out_buf = (row_buffer(s, old_buf, &mut out_cap, hdr.len, err))?;
+        let out_buf = row_buffer(s, old_buf, &mut out_cap, hdr.len)?;
         s.out_buf = out_buf;
         s.out_cap = out_cap;
         if hdr.len > 0 {
-            check_status(sift_host_buffile_read_exact(
+            host_result!(sift_host_buffile_read_exact(
                 s.rand_file,
                 out_buf,
                 hdr.len as usize,
-                err,
             ))?;
         }
         s.stats.read += (size_of::<BsRandHdr>() as u64) + u64::from(hdr.len);
@@ -57,8 +49,7 @@ unsafe fn read_random_row(
 unsafe fn next_row_dir(
     s: &mut CSiftBlockSort,
     forward: bool,
-    err: &mut SiftErrBuf,
-) -> Result<Option<(*const u8, u32)>, SiftStatus> {
+) -> Result<Option<(*const u8, u32)>, SiftError> {
     unsafe {
         if s.bound == 0 || s.total_rows == 0 {
             return Ok(None);
@@ -116,13 +107,13 @@ unsafe fn next_row_dir(
                 s.rpos.last_fileno = s.rpos.prev_fileno;
                 s.rpos.last_offset = s.rpos.prev_offset;
             }
-            let row = read_random_row(s, err)?;
+            let row = read_random_row(s)?;
             return Ok(Some(row));
         }
         if s.bound > 0 && s.emitted >= (s.bound as u64) {
             return Ok(None);
         }
-        let Some((row, lf, _k0)) = heap_next_row(s, err)? else {
+        let Some((row, lf, _k0)) = heap_next_row(s)? else {
             return Ok(None);
         };
         s.emitted += 1;
@@ -138,7 +129,7 @@ pub unsafe fn sift_rs_bsort_next_raw(
 ) -> SiftStatus {
     unsafe {
         let sr = &mut *s;
-        match next_row_dir(sr, true, &mut *err) {
+        match next_row_dir(sr, true) {
             Ok(Some((ptr, len))) => {
                 *out = ptr;
                 *out_len = len;
@@ -149,7 +140,7 @@ pub unsafe fn sift_rs_bsort_next_raw(
                 *has_row_out = false;
                 SiftStatus::Ok
             }
-            Err(st) => st,
+            Err(e) => write_error(err, &e),
         }
     }
 }
@@ -163,19 +154,19 @@ pub unsafe fn sift_rs_bsort_get_slot(
     unsafe {
         sift_apc_bsort_clear_slot(slot);
         let sr = &mut *s;
-        let (mut row, len) = match next_row_dir(sr, forward, err) {
+        let (mut row, len) = match next_row_dir(sr, forward) {
             Ok(Some(v)) => v,
             Ok(None) => {
                 *has_row_out = false;
                 return SiftStatus::Ok;
             }
-            Err(st) => return st,
+            Err(e) => return write_error(err, &e),
         };
         if !ptr::eq(row, sr.out_buf) {
             let (mut cap, old) = (sr.out_cap, sr.out_buf);
-            let buf = match row_buffer(sr, old, &mut cap, len, err) {
+            let buf = match row_buffer(sr, old, &mut cap, len) {
                 Ok(b) => b,
-                Err(st) => return st,
+                Err(e) => return write_error(err, &e),
             };
             sr.out_buf = buf;
             sr.out_cap = cap;
@@ -214,13 +205,13 @@ pub unsafe fn sift_rs_bsort_skip(
         }
         for _ in 0..n {
             st_try!(sift_host_check_interrupts(err));
-            match next_row_dir(sr, true, err) {
+            match next_row_dir(sr, true) {
                 Ok(Some(_)) => {}
                 Ok(None) => {
                     *ok_out = false;
                     return SiftStatus::Ok;
                 }
-                Err(st) => return st,
+                Err(e) => return write_error(err, &e),
             }
         }
         *ok_out = true;
@@ -236,12 +227,12 @@ pub unsafe fn sift_rs_bsort_rescan(s: *mut CSiftBlockSort, err: &mut SiftErrBuf)
             return SiftStatus::Ok;
         }
         bsort_heap_free_runs(sr);
-        if let Err(st) = tape_rewind(&sr.tape, err) {
-            return st;
+        if let Err(e) = tape_rewind(&sr.tape) {
+            return write_error(err, &e);
         }
-        match heap_init_runs(sr, sr.tape.nruns as u32, err) {
+        match heap_init_runs(sr, sr.tape.nruns as u32) {
             Ok(()) => SiftStatus::Ok,
-            Err(st) => st,
+            Err(e) => write_error(err, &e),
         }
     }
 }

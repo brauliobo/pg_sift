@@ -237,19 +237,15 @@ pub unsafe extern "C" fn sift_rs_pdl_derived_build_worker(
             sift_pdl_pg_uncommitted_guard_init(guard_ptr, w_index.cast())?;
             let lv_bytes = (*sh).lookup_view_bytes;
             if lv_bytes > 0 {
-                let mut eb = sift_abi::SiftErrBuf::default();
-                let lv = sift_pg_f2_storage::host::try_thunk(&mut eb, || {
+                (*build).lookup_view = sift_pg_base::pg::pg_try_call(|| {
                     sift_derived_list_view_unpack(
                         sh.byte_add(sh_sz).cast(),
                         lv_bytes,
                         w_snap.cast(),
                         guard_cx_of(build),
                     )
-                });
-                match lv {
-                    Ok(p) => (*build).lookup_view = p.cast(),
-                    Err(st) => return Err(crate::guard::err_from_buf(st, &eb)),
-                }
+                })?
+                .cast();
             }
             let body_res = (|| -> Result<(), SiftError> {
                 if w_restored {

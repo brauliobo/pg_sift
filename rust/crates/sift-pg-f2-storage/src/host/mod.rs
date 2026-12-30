@@ -12,7 +12,7 @@ pub mod pg_hash;
 #[cfg(feature = "host-pg")]
 mod trampoline;
 #[cfg(feature = "host-pg")]
-pub use trampoline::{host_try_unit, try_thunk};
+pub use trampoline::host_try_unit;
 mod agg_types;
 pub use agg_types::*;
 #[cfg(feature = "host-pg")]

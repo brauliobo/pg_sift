@@ -1,4 +1,4 @@
-use crate::abi::vec::{host_alloc_huge, host_realloc_huge, sift_host_current_mcxt};
+use crate::abi::vec::{allocate, resize, sift_host_current_mcxt};
 use crate::c::{sift_host_free, sift_host_limit_get};
 use core::ffi::{c_int, c_void};
 use core::mem::{offset_of, size_of};
@@ -64,8 +64,7 @@ pub unsafe extern "C" fn sift_pf_plan(
 ) -> *mut CSiftPfPlan {
     unsafe {
         let cx = sift_host_current_mcxt();
-        let Ok(p_raw) = host_alloc_huge(cx, size_of::<CSiftPfPlan>(), 8, true, ptr::null_mut())
-        else {
+        let Ok(p_raw) = allocate(cx, size_of::<CSiftPfPlan>(), 8, true) else {
             return ptr::null_mut();
         };
         let plan_p = p_raw.cast::<CSiftPfPlan>();
@@ -99,9 +98,9 @@ pub unsafe extern "C" fn sift_pf_plan(
                     let ncap = if cap != 0 { cap * 2 } else { 16 };
                     let bytes = (ncap as usize) * size_of::<CSiftPfRun>();
                     let new_runs = if plan.runs.is_null() {
-                        host_alloc_huge(cx, bytes, 8, false, ptr::null_mut())
+                        allocate(cx, bytes, 8, false)
                     } else {
-                        host_realloc_huge(plan.runs.cast(), bytes, ptr::null_mut())
+                        resize(plan.runs.cast(), bytes)
                     };
                     let Ok(ptr_r) = new_runs else {
                         sift_pf_free(plan_p);

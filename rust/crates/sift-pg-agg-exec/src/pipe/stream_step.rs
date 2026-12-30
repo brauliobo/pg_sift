@@ -398,24 +398,19 @@ pub unsafe fn sift_rs_stream_init(
         s.nvals = nvals;
         let nk = nkeys.max(0) as usize;
         let nv = nvals.max(0) as usize;
-        let alloc_arr =
-            |count: usize, elem_size: usize, align: usize| -> Result<*mut c_void, SiftStatus> {
-                let p = alloc_pg_bytes(ptr::null_mut(), count * elem_size, align, false, err);
-                if p.is_null() {
-                    Err(SiftStatus::ErrOom)
-                } else {
-                    Ok(p.cast())
-                }
-            };
-        let Ok(p) = alloc_arr(nk, size_of::<i64>(), align_of::<i64>()) else {
+        let alloc_arr = |count: usize, elem_size: usize, align: usize| -> Option<*mut c_void> {
+            let p = alloc_pg_bytes(ptr::null_mut(), count * elem_size, align, false, err);
+            (!p.is_null()).then(|| p.cast())
+        };
+        let Some(p) = alloc_arr(nk, size_of::<i64>(), align_of::<i64>()) else {
             return SiftStatus::ErrOom;
         };
         s.cur_group.key = p.cast();
-        let Ok(p) = alloc_arr(nk, size_of::<bool>(), 1) else {
+        let Some(p) = alloc_arr(nk, size_of::<bool>(), 1) else {
             return SiftStatus::ErrOom;
         };
         s.cur_group.key_nulls = p.cast();
-        let Ok(p) = alloc_arr(
+        let Some(p) = alloc_arr(
             nv,
             size_of::<CSiftStreamVal>(),
             align_of::<CSiftStreamVal>(),
@@ -424,7 +419,7 @@ pub unsafe fn sift_rs_stream_init(
         };
         s.cur_group.v = p.cast();
         for i in 0..3 {
-            let Ok(pk) = alloc_arr(nk, size_of::<i64>(), align_of::<i64>()) else {
+            let Some(pk) = alloc_arr(nk, size_of::<i64>(), align_of::<i64>()) else {
                 return SiftStatus::ErrOom;
             };
             s.scratch[i].key = pk.cast();

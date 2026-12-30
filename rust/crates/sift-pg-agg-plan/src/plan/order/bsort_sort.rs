@@ -2,13 +2,13 @@ use super::bsort::{
     BsEntry, CSiftBlockSort, SIFT_PAR_MAX_THREADS, SiftBsRawCmp, bsort_alloc_in_cx,
     bsort_compare_rows, bsort_fits, sift_apc_bsort_par_run, sift_apc_bsort_pfree,
 };
-use crate::c::sift_host_check_interrupts;
-use crate::hooks::check_status;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
 use core::sync::atomic::{AtomicU32, Ordering};
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
+use sift_pg_base::pg::check_interrupts;
 use sift_planner::fallible_sort::{fallible_introsort_stoppable, merge_sorted_slices};
 use sift_planner::sort_layout::{
     BSORT_LEN_MASK, BSORT_PAR_CHUNK, BSORT_PAR_MIN_ROWS, bsort_log2_depth, bsort_slice_range,
@@ -48,11 +48,10 @@ struct BsOrder {
     cmp: Option<SiftBsRawCmp>,
     arg: *mut sift_abi::PgNode,
     stop: *const AtomicU32,
-    err: *mut SiftErrBuf,
 }
 impl BsOrder {
     #[inline]
-    unsafe fn cmp_entries(&self, a: &BsEntry, b: &BsEntry) -> Result<i32, SiftStatus> {
+    unsafe fn cmp_entries(&self, a: &BsEntry, b: &BsEntry) -> Result<i32, SiftError> {
         unsafe {
             if !self.s.is_null() {
                 let sr = &mut *self.s;
@@ -65,7 +64,6 @@ impl BsOrder {
                     arena.add(b.off as usize),
                     b.len_flags,
                     b.k0,
-                    self.err,
                 )?;
                 sr.stats.run_comparisons += 1;
                 if c != 0 {
@@ -86,12 +84,12 @@ impl BsOrder {
         }
     }
     #[inline]
-    unsafe fn stopped(&self) -> Result<bool, SiftStatus> {
+    unsafe fn stopped(&self) -> Result<bool, SiftError> {
         unsafe {
             if !self.s.is_null() {
                 let sr = &*self.s;
                 if (sr.stats.run_comparisons & 1023) == 0 {
-                    check_status(sift_host_check_interrupts(self.err))?;
+                    check_interrupts()?;
                 }
             }
             if !self.stop.is_null() {
@@ -122,7 +120,6 @@ unsafe extern "C" fn bsort_par_worker(_worker: c_int, ctx: *mut c_void) {
             cmp: job.cmp,
             arg: job.arg.cast(),
             stop: &job.stop,
-            err: ptr::null_mut(),
         };
         loop {
             if job.stop.load(Ordering::Relaxed) != 0 {
@@ -150,10 +147,7 @@ unsafe extern "C" fn bsort_par_stop(ctx: *mut c_void) {
     let job = unsafe { &*ctx.cast::<BsParSortJob>() };
     job.stop.store(1, Ordering::Relaxed);
 }
-pub unsafe fn bsort_sort_in_memory(
-    s: &mut CSiftBlockSort,
-    err: *mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+pub unsafe fn bsort_sort_in_memory(s: &mut CSiftBlockSort) -> Result<(), SiftError> {
     unsafe {
         if s.nrows <= 1 {
             return Ok(());
@@ -187,18 +181,17 @@ pub unsafe fn bsort_sort_in_memory(
                     next_slice: AtomicU32::new(0),
                     stop: AtomicU32::new(0),
                 };
-                check_status(sift_apc_bsort_par_run(
+                host_result!(sift_apc_bsort_par_run(
                     nt,
                     bsort_par_worker,
                     bsort_par_stop,
                     ptr::addr_of_mut!(job).cast(),
-                    err,
                 ))?;
                 let mut bounds = [0u64; SIFT_PAR_MAX_THREADS + 1];
                 for (t, slot) in bounds.iter_mut().enumerate().take(nt as usize + 1) {
                     *slot = (s.nrows.saturating_mul(t as u64)) / (nt as u64);
                 }
-                let tmp = bsort_alloc_in_cx(s, tmp_bytes, false, err)?.cast::<BsEntry>();
+                let tmp = bsort_alloc_in_cx(s, tmp_bytes, false)?.cast::<BsEntry>();
                 let (nrows, mut src_ptr, mut dst_ptr) = (s.nrows as usize, s.entries, tmp);
                 let (mut slices, arena, raw_arg) = (nt as usize, s.arena, s.raw_arg);
                 while slices > 1 {
@@ -239,14 +232,13 @@ pub unsafe fn bsort_sort_in_memory(
             }
         }
         if s.is_tuple {
-            return check_status(sift_pg_agg_abi::externs::sift_tgv_bsort_tuple_sort(
+            return host_result!(sift_pg_agg_abi::externs::sift_tgv_bsort_tuple_sort(
                 s.tuple_ctx.cast(),
                 s.arena,
                 s.entries.cast::<c_void>(),
                 s.nrows,
                 ptr::addr_of!(s.first_key).cast::<c_void>(),
                 &mut s.stats.run_comparisons,
-                err,
             ));
         }
         let (entries_ptr, nrows) = (s.entries, s.nrows as usize);
@@ -256,7 +248,6 @@ pub unsafe fn bsort_sort_in_memory(
             cmp: s.raw_cmp,
             arg: s.raw_arg.cast(),
             stop: ptr::null(),
-            err,
         };
         let arr = sift_pg_base::guard::opt_slice_mut(entries_ptr, nrows);
         fallible_introsort_stoppable(arr, depth, &mut |a, b| o.cmp_entries(a, b), &mut || {

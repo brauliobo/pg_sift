@@ -200,33 +200,24 @@ pub(crate) unsafe fn sift_pg_w5b_scope_changed<K>(
     changed: *mut K,
     why_out: &mut i32,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        match unsafe {
-            {
-                let mut result_i1: i64 = 0;
-                crate::check_status(storage::sift_f2s_pg_scope_changed(
-                    i64::from(ord),
-                    rel.cast(),
-                    stamp.cast_mut().cast(),
-                    snap,
-                    keys.cast_mut().cast(),
-                    km,
-                    changed.cast(),
-                    u64::from(cap),
-                    u64::from(nkeys),
-                    &raw mut result_i1,
-                    err,
-                ))
-                .map(|()| result_i1)
-            }
-        } {
-            Ok(a) => {
-                *why_out = a as i32;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })
+    let mut result_i1: i64 = 0;
+    sift_pg_base::guard::call_host(|err| unsafe {
+        storage::sift_f2s_pg_scope_changed(
+            i64::from(ord),
+            rel.cast(),
+            stamp.cast_mut().cast(),
+            snap,
+            keys.cast_mut().cast(),
+            km,
+            changed.cast(),
+            u64::from(cap),
+            u64::from(nkeys),
+            &raw mut result_i1,
+            err,
+        )
+    })?;
+    *why_out = result_i1 as i32;
+    Ok(())
 }
 unsafe fn scope_rel_or_hop_index(
     sub: u64,

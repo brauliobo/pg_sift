@@ -116,7 +116,7 @@ fn shmem_try_locked(
     name: &'static CStr,
     size: usize,
     found: &mut bool,
-) -> Result<*mut c_void, SiftStatus> {
+) -> Result<*mut c_void, sift_host::SiftError> {
     let mut r = EntrySharedStruct::default();
     let mut eb = SiftErrBuf::default();
     r.p0 = name.as_ptr().cast_mut().cast();
@@ -132,7 +132,7 @@ fn shmem_try_locked(
         *found = false;
         return Ok(ptr::null_mut());
     }
-    Err(st)
+    Err(sift_pg_base::guard::err_from_buf(st, &eb))
 }
 unsafe fn create_seg_raw(
     name: *const c_char,
@@ -140,13 +140,11 @@ unsafe fn create_seg_raw(
     why_out: *mut c_char,
     why_cap: usize,
     shortage_out: &mut bool,
-    err: &mut SiftErrBuf,
-) -> Result<*mut DsmSegment, SiftStatus> {
+) -> Result<*mut DsmSegment, sift_host::SiftError> {
     *shortage_out = false;
     let mut own = EntryOwnerState::default();
     own.i32s_0 = 0;
-    let st = unsafe { own.call(err) };
-    st.into_result()?;
+    unsafe { own.try_call()? };
     #[cfg(feature = "testing")]
     if unsafe { crate::csys::shm_dsmreg::sift_rs_dsm_test_fails(name) } {
         let mut rel = own;
@@ -171,7 +169,8 @@ unsafe fn create_seg_raw(
         let mut rel = own;
         rel.i32s_0 = 1;
         rel.b0 = false;
-        let _ = unsafe { rel.call(err) };
+        let mut eb2 = SiftErrBuf::default();
+        let _ = unsafe { rel.call(&mut eb2) };
         return Ok(cr.p4);
     }
     let (sqlcode, _) = unsafe { core_clear_saved_err(false) };
@@ -190,9 +189,7 @@ unsafe fn create_seg_raw(
         *shortage_out = true;
         return Ok(ptr::null_mut());
     }
-    // SAFETY: caller guarantees `err` is writable when non-null.
-    unsafe { sift_pg_base::guard::write_opt(err, eb) };
-    Err(st)
+    Err(sift_pg_base::guard::err_from_buf(st, &eb))
 }
 pub(crate) unsafe fn dsm_host_dir_segment(
     out_dir: &mut *mut DsmDir,
@@ -227,7 +224,7 @@ pub(crate) unsafe fn dsm_host_dir_segment(
         });
         let made = match made {
             Ok(m) => m,
-            Err(st) => return st,
+            Err(e) => return sift_pg_base::guard::write_error(err, &e),
         };
         if made.is_null() || (*made).load(Ordering::Relaxed) == 0 {
             match create_seg_raw(
@@ -236,11 +233,10 @@ pub(crate) unsafe fn dsm_host_dir_segment(
                 why_out,
                 why_cap,
                 &mut *(shortage_out),
-                err,
             ) {
                 Ok(p) if p.is_null() => return SiftStatus::Ok,
                 Ok(p) => dsm_detach(p),
-                Err(st) => return st,
+                Err(e) => return sift_pg_base::guard::write_error(err, &e),
             }
         }
         let mut r = EntryNamedSegment::default();
@@ -353,12 +349,11 @@ pub(crate) unsafe fn dsm_host_create_entry(
     unsafe { *out_seg = ptr::null_mut() };
     *shortage_out = false;
 
-    let seg =
-        match unsafe { create_seg_raw(name, size, why_out, why_cap, &mut *(shortage_out), err) } {
-            Ok(s) if s.is_null() => return SiftStatus::Ok,
-            Ok(s) => s,
-            Err(st) => return st,
-        };
+    let seg = match unsafe { create_seg_raw(name, size, why_out, why_cap, &mut *(shortage_out)) } {
+        Ok(s) if s.is_null() => return SiftStatus::Ok,
+        Ok(s) => s,
+        Err(e) => return unsafe { sift_pg_base::guard::write_error(err, &e) },
+    };
     let mut r = EntrySegmentPin::default();
     r.b0 = true;
     r.b1 = true;

@@ -8,9 +8,11 @@ use super::cachebudget::{
     sift_r3_host_mcxt_set_parent, sift_r3_host_pfree, track_entry,
 };
 use super::memtrack::CMemContextCallback;
-use crate::f1::scan::check_status;
 use core::ffi::{c_char, c_void};
 use sift_abi::{HostMemCtx, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::guard::write_error;
+use sift_pg_base::host_result;
 pub(crate) fn compact_tracking() {
     resolve_resets();
     let reserved = CACHE.with(|cell| {
@@ -36,28 +38,28 @@ pub(crate) fn compact_tracking() {
         unsafe { sift_r3_host_mcxt_delete(idle_slab) };
     }
 }
-pub(crate) fn root_context(err: *mut SiftErrBuf) -> Result<*mut HostMemCtx, SiftStatus> {
+pub(crate) fn root_context() -> Result<*mut HostMemCtx, SiftError> {
     resolve_resets();
     let cur = CACHE.with(|c| c.borrow().cache_root);
     if !cur.is_null() {
         return Ok(cur);
     }
     let mut root = core::ptr::null_mut();
-    check_status(unsafe { sift_r3_host_cache_create_root(&mut root, err) })?;
+    unsafe { host_result!(sift_r3_host_cache_create_root(&mut root))? };
     CACHE.with(|c| c.borrow_mut().cache_root = root);
-    let _ = register_container(root, err)?;
+    let _ = register_container(root)?;
     Ok(root)
 }
 pub(crate) unsafe fn sift_rs_r3_cache_root_context(
     out_cx: *mut *mut HostMemCtx,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    match root_context(err) {
+    match root_context() {
         Ok(cx) => {
             unsafe { *out_cx = cx };
             SiftStatus::Ok
         }
-        Err(st) => st,
+        Err(e) => unsafe { write_error(err, &e) },
     }
 }
 pub unsafe fn sift_rs_r3_cache_create_context(
@@ -65,8 +67,8 @@ pub unsafe fn sift_rs_r3_cache_create_context(
     out_cx: *mut *mut HostMemCtx,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    let res: Result<*mut HostMemCtx, SiftStatus> = (|| unsafe {
-        let root = root_context(err)?;
+    let res: Result<*mut HostMemCtx, SiftError> = (|| unsafe {
+        let root = root_context()?;
         let root_slot = CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
             let slot = &raw mut s.inline_containers[0];
@@ -77,11 +79,11 @@ pub unsafe fn sift_rs_r3_cache_create_context(
             }
         });
         if let Some(slot) = root_slot {
-            cache_sync_container(slot, err)?;
+            cache_sync_container(slot)?;
         }
         let mut cx = core::ptr::null_mut();
-        sift_r3_host_cache_create_child(root, name, &mut cx, err).into_result()?;
-        register_container(cx, err)?;
+        host_result!(sift_r3_host_cache_create_child(root, name, &mut cx))?;
+        register_container(cx)?;
         CACHE.with(|cell| {
             let mut s = cell.borrow_mut();
             let slot = &raw mut s.inline_containers[0];
@@ -96,7 +98,7 @@ pub unsafe fn sift_rs_r3_cache_create_context(
             unsafe { *out_cx = cx };
             SiftStatus::Ok
         }
-        Err(st) => st,
+        Err(e) => unsafe { write_error(err, &e) },
     }
 }
 pub unsafe fn sift_rs_r3_cache_adopt_in(
@@ -109,9 +111,9 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
         let parent = if !parent_in.is_null() {
             parent_in
         } else {
-            match root_context(err) {
+            match root_context() {
                 Ok(r) => r,
-                Err(st) => return st,
+                Err(e) => return write_error(err, &e),
             }
         };
         let (self_c, self_te, old_ate, new_owner, new_ate, need_sync_new, need_reserve) = CACHE
@@ -151,13 +153,13 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
                     need_reserve,
                 )
             });
-        if need_sync_new && let Err(st) = cache_sync_container(new_owner, err) {
-            return st;
+        if need_sync_new && let Err(e) = cache_sync_container(new_owner) {
+            return write_error(err, &e);
         }
         if need_reserve {
-            match alloc_tracking_slot::<CEntrySlot>(err) {
+            match alloc_tracking_slot::<CEntrySlot>() {
                 Ok(p) => CACHE.with(|c| c.borrow_mut().reserved_entry = p),
-                Err(st) => return st,
+                Err(e) => return write_error(err, &e),
             }
         }
         let mut free_c: *mut CContainerSlot = core::ptr::null_mut();
@@ -223,8 +225,8 @@ pub unsafe fn sift_rs_r3_cache_adopt_in(
         if !free_c.is_null() {
             free_container(free_c);
         }
-        if need_track_new && let Err(st) = track_entry(cx, new_owner, err) {
-            return st;
+        if need_track_new && let Err(e) = track_entry(cx, new_owner) {
+            return write_error(err, &e);
         }
         CACHE.with(|c| c.borrow_mut().update_total());
         SiftStatus::Ok
@@ -259,8 +261,8 @@ pub unsafe fn sift_rs_r3_cache_resync_context(
     resolve_resets();
     let container = CACHE.with(|cell| cell.borrow().find_container_raw(cx));
     if !container.is_null() {
-        if let Err(st) = cache_sync_container(container, err) {
-            return st;
+        if let Err(e) = cache_sync_container(container) {
+            return unsafe { write_error(err, &e) };
         }
         CACHE.with(|c| c.borrow_mut().update_total());
         return SiftStatus::Ok;

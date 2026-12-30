@@ -599,8 +599,13 @@ pub unsafe extern "C" fn sift_host_alloc_huge(
     zero: bool,
     err: *mut SiftErrBuf,
 ) -> *mut u8 {
-    unsafe { crate::abi::vec::host_alloc_huge(cx.cast(), bytes, align, zero, err) }
-        .unwrap_or(ptr::null_mut())
+    match unsafe { crate::abi::vec::allocate(cx.cast(), bytes, align, zero) } {
+        Ok(p) => p,
+        Err(e) => {
+            unsafe { crate::guard::write_error(err, &e) };
+            ptr::null_mut()
+        }
+    }
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_host_realloc_huge(
@@ -608,7 +613,13 @@ pub unsafe extern "C" fn sift_host_realloc_huge(
     new_bytes: usize,
     err: *mut SiftErrBuf,
 ) -> *mut u8 {
-    unsafe { crate::abi::vec::host_realloc_huge(p, new_bytes, err) }.unwrap_or(ptr::null_mut())
+    match unsafe { crate::abi::vec::resize(p, new_bytes) } {
+        Ok(p) => p,
+        Err(e) => {
+            unsafe { crate::guard::write_error(err, &e) };
+            ptr::null_mut()
+        }
+    }
 }
 pub extern "C" fn group_int_datum(typid: u32, x: i64) -> u64 {
     use sift_abi::pg::{BOOLOID, DATEOID, INT2OID, INT4OID, NUMERICOID};

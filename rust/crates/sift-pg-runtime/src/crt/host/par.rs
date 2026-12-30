@@ -184,5 +184,5 @@ pub unsafe extern "C" fn sift_par_run(
     ok
 }
 super::host_fns! { unsafe
-    pub(crate) fn sift_par_host_alloc_morsel_queue(bytes: usize, err: *mut SiftErrBuf) -> Result<*mut CMorselQueue, SiftStatus> => pg::sift_crt_pg_alloc_aligned(ptr::null_mut(), bytes as u64, 128, 0).map(|p| p.cast()).map_err(|e| sift_pg_base::guard::write_error(err, &e));
+    pub(crate) fn sift_par_host_alloc_morsel_queue(bytes: usize) -> Result<*mut CMorselQueue, sift_host::SiftError> => pg::sift_crt_pg_alloc_aligned(ptr::null_mut(), bytes as u64, 128, 0).map(|p| p.cast());
 }

@@ -20,7 +20,7 @@ use core::ffi::{CStr, c_char, c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_BOUND_BYTES;
 use sift_abi::hash::SIFT_FIB64;
-use sift_abi::{HostMemCtx, HostRel, SiftErrBuf, SiftStatus};
+use sift_abi::{HostMemCtx, HostRel};
 const SIFT_LF_COLD_LEVEL: u8 = 2;
 const SIFT_LF_EXT_REMOTE: u8 = 1 << 0;
 use crate::f2::consts::SIFT_UNIQ_BLOOM_PROBES;
@@ -100,18 +100,6 @@ use crate::f2::storage::root::stor::{
     sift_f2d_make_strinfo_bytes_try, sift_f2d_uniq_filter_pg_hash_try,
     sift_f2d_uniq_filter_pg_init_try,
 };
-#[inline]
-fn set_err_msg(err: *mut SiftErrBuf, status: SiftStatus, msg: &str) -> SiftStatus {
-    if let Some(eb) = unsafe { err.as_mut() } {
-        let bytes = msg.as_bytes();
-        let n = bytes.len().min(eb.msg.len() - 1);
-        eb.status = status as u32;
-        eb.msg_len = n as u32;
-        eb.msg[..n].copy_from_slice(&bytes[..n]);
-        eb.msg[n] = 0;
-    }
-    status
-}
 /* ---- Marks hooks ---- */
 pub unsafe fn sift_f2d_part_key_marks_load_try(
     rel: *mut HostRel,
@@ -332,38 +320,29 @@ pub unsafe fn sift_f2d_encode_granule_batch_try(
     }
 }
 unsafe fn open_l0_granule_batch(
-    _rel: *mut c_void,
     b: *const u8,
     v_out: &mut CGranuleView,
-    err: &mut SiftErrBuf,
-) -> Result<(u32, u32, u32), SiftStatus> {
+) -> Result<(u32, u32, u32), sift_host::SiftError> {
     unsafe {
         let hdr = &*b.cast::<CL0BatchKeyHeader>();
-        let st = crate::guard::run_ffi(err, || {
-            crate::f2::storage::granule::core::sift_rs_granule_open(
-                b.add(SIFT_L0_BATCH_HDR_SIZE).cast(),
-                hdr.bytes.saturating_sub(SIFT_L0_BATCH_HDR_SIZE as u32),
-                ptr::null(),
-                v_out,
-            )
-        });
-        st.into_result()?;
+        crate::f2::storage::granule::core::sift_rs_granule_open(
+            b.add(SIFT_L0_BATCH_HDR_SIZE).cast(),
+            hdr.bytes.saturating_sub(SIFT_L0_BATCH_HDR_SIZE as u32),
+            ptr::null(),
+            v_out,
+        )?;
         let vnrows = u32::from((*v_out.hdr).nrows);
         if vnrows != hdr.nrows {
-            return Err(set_err_msg(
-                err,
-                SiftStatus::ErrCorruptData,
-                &format!(
-                    "sift: a slab batch of {} rows holds a granule of {}",
-                    hdr.nrows, vnrows
-                ),
-            ));
+            return Err(sift_host::SiftError::corrupt_data(format!(
+                "sift: a slab batch of {} rows holds a granule of {}",
+                hdr.nrows, vnrows
+            )));
         }
         Ok((hdr.nrows, hdr.xmin, hdr.cmin))
     }
 }
 pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
-    rel: *mut HostRel,
+    _rel: *mut HostRel,
     rb: *mut crate::f2::storage::l0::rowbuf_sort::SiftRowBuf,
     spec: *const sift_pg_base::abi::CSiftPartSpec,
     b: *const u8,
@@ -372,15 +351,7 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-        let (nrows, xmin, cmin) = sift_pg_base::guard::host_out((0, 0, 0), |out, err| {
-            match open_l0_granule_batch(rel.cast(), b, &mut v, err) {
-                Ok(val) => {
-                    *out = val;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            }
-        })?;
+        let (nrows, xmin, cmin) = open_l0_granule_batch(b, &mut v)?;
         if tid != 0 {
             let mut tids = [0u64; SIFT_GRANULE_ROWS];
             crate::f2::storage::granule::core::sift_rs_granule_tids_head(
@@ -433,21 +404,13 @@ pub unsafe fn sift_f2d_l0_decode_granule_batch_try(
     }
 }
 pub unsafe fn sift_f2d_l0_granule_batch_tids_try(
-    rel: *mut HostRel,
+    _rel: *mut HostRel,
     b: *const u8,
     tids: *mut u64,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
         let mut v: CGranuleView = sift_pg_base::zero::FromZeros::new_zeroed();
-        let (nrows, _, _) = sift_pg_base::guard::host_out((0, 0, 0), |out, err| {
-            match open_l0_granule_batch(rel.cast(), b, &mut v, err) {
-                Ok(val) => {
-                    *out = val;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            }
-        })?;
+        let (nrows, _, _) = open_l0_granule_batch(b, &mut v)?;
         crate::f2::storage::granule::core::sift_rs_granule_tids_head(&v, nrows as c_int, tids)
     }
 }

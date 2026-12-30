@@ -168,7 +168,7 @@ pub unsafe fn sift_rs_row_pack_decode_block(
         Ok(blk_ptr)
     }
 }
-fn row_bytes_slice(b: &SiftRowPackBlkC, row: u32) -> Result<&[u8], SiftStatus> {
+fn row_bytes_slice(b: &SiftRowPackBlkC, row: u32) -> Result<&[u8], SiftError> {
     let base = core::ptr::from_ref(b).cast::<u8>();
     let cols_sz = usize::from(b.ncols) * core::mem::size_of::<SiftRowPackColC>();
     let bytes = unsafe {
@@ -180,13 +180,17 @@ fn row_bytes_slice(b: &SiftRowPackBlkC, row: u32) -> Result<&[u8], SiftStatus> {
     let o0 = (row as usize) * 4;
     let o1 = o0 + 4;
     if o1 + 4 > bytes.len() {
-        return Err(SiftStatus::ErrCorruptOtherData);
+        return Err(SiftError::corrupt_other_data(
+            "sift: a row of a row pack is damaged",
+        ));
     }
     let from =
         u32::from_le_bytes([bytes[o0], bytes[o0 + 1], bytes[o0 + 2], bytes[o0 + 3]]) as usize;
     let to = u32::from_le_bytes([bytes[o1], bytes[o1 + 1], bytes[o1 + 2], bytes[o1 + 3]]) as usize;
     if from > to || to > bytes.len() || to - from < 8 {
-        return Err(SiftStatus::ErrCorruptOtherData);
+        return Err(SiftError::corrupt_other_data(
+            "sift: a row of a row pack is damaged",
+        ));
     }
     Ok(&bytes[from..to])
 }
@@ -199,8 +203,7 @@ pub unsafe fn sift_rs_row_pack_holds(
         if b.is_null() || row >= (*b).nrows {
             return Ok(false);
         }
-        let rb = row_bytes_slice(&*b, row)
-            .map_err(|_| SiftError::corrupt_other_data("sift: a row of a row pack is damaged"))?;
+        let rb = row_bytes_slice(&*b, row)?;
         Ok(u64::from_le_bytes([rb[0], rb[1], rb[2], rb[3], rb[4], rb[5], rb[6], rb[7]]) == tid)
     }
 }
@@ -218,10 +221,7 @@ pub unsafe fn sift_rs_row_pack_row(
         let br = &*b;
         let rb = match row_bytes_slice(br, row) {
             Ok(s) => s,
-            Err(st) => {
-                write_err(err, st, "sift: a row of a row pack is damaged", "", "");
-                return st;
-            }
+            Err(e) => return sift_pg_base::guard::write_error(err, &e),
         };
         let ncols = usize::from(br.ncols);
         let head = align8(core::mem::size_of::<SiftRowPackRowC>());

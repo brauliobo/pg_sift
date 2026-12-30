@@ -128,16 +128,14 @@ unsafe fn sb_append_try(
     out: *mut CStringInfoData,
     src: *const u8,
     len: usize,
-    eb: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), sift_host::SiftError> {
     unsafe {
         if len == 0 {
             return Ok(());
         }
         let sc = sift_util_scope_get();
         if sc.is_null() {
-            let st = sift_host_stringinfo_append(out, src, len, eb);
-            return if st.is_ok() { Ok(()) } else { Err(st) };
+            return sift_pg_base::host_result!(sift_host_stringinfo_append(out, src, len));
         }
         {
             let s = &mut *out.cast::<CStringInfoData>();
@@ -174,22 +172,21 @@ unsafe fn encode_and_append(
             cc_raise(st, &eb);
         }
         let app_res = if append_when && flag && len > 0 {
-            sb_append_try(out, ptr_out, len, &mut eb)
+            sb_append_try(out, ptr_out, len)
         } else {
             Ok(())
         };
         sift_rs_cc_buf_free(ptr_out, len, cap);
-        if let Err(app_st) = app_res {
+        if let Err(e) = app_res {
+            let app_st = sift_pg_base::guard::write_error(&mut eb, &e);
+            drop(e);
             sift_util_raise(ptr::null_mut(), app_st, &eb);
         }
         flag
     }
 }
 #[inline]
-unsafe fn cc_acquire_try(
-    c: *const CSiftCc,
-    eb: &mut SiftErrBuf,
-) -> Result<(*mut c_void, bool), SiftStatus> {
+unsafe fn cc_acquire_try(c: *const CSiftCc) -> Result<(*mut c_void, bool), sift_host::SiftError> {
     unsafe {
         if c.is_null() {
             return Ok((ptr::null_mut(), false));
@@ -202,16 +199,14 @@ unsafe fn cc_acquire_try(
             return Ok((ptr::null_mut(), false));
         }
         let mut rs = ptr::null_mut();
-        let st = sift_rs_cc_open(
+        sift_pg_base::host_result!(sift_rs_cc_open(
             cr.lazy_blob,
             cr.lazy_len,
             false,
             true,
             cr.lazy_nrows,
             &mut rs,
-            eb,
-        );
-        st.into_result()?;
+        ))?;
         Ok((rs, true))
     }
 }
@@ -222,9 +217,11 @@ unsafe fn cc_call_rs(
 ) {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let (rs, eph) = match cc_acquire_try(c, &mut eb) {
+        let (rs, eph) = match cc_acquire_try(c) {
             Ok(pair) => pair,
-            Err(st) => {
+            Err(e) => {
+                let st = sift_pg_base::guard::write_error(&mut eb, &e);
+                drop(e);
                 cc_raise(st, &eb);
             }
         };
@@ -241,9 +238,11 @@ unsafe fn cc_call_rs(
 unsafe fn cc_query_rs<T>(c: *const CSiftCc, f: impl FnOnce(*const c_void) -> T) -> T {
     unsafe {
         let mut eb = SiftErrBuf::default();
-        let (rs, eph) = match cc_acquire_try(c, &mut eb) {
+        let (rs, eph) = match cc_acquire_try(c) {
             Ok(pair) => pair,
-            Err(st) => {
+            Err(e) => {
+                let st = sift_pg_base::guard::write_error(&mut eb, &e);
+                drop(e);
                 cc_raise(st, &eb);
             }
         };
@@ -267,9 +266,10 @@ pub(crate) unsafe fn cc_call_a(
             (*a).used
         };
         let mut eb = SiftErrBuf::default();
-        let (rs, eph) = match cc_acquire_try(c, &mut eb) {
+        let (rs, eph) = match cc_acquire_try(c) {
             Ok(pair) => pair,
-            Err(st) => {
+            Err(e) => {
+                let st = sift_pg_base::guard::write_error(&mut eb, &e);
                 fill_worker_err(err, st, &eb);
                 return false;
             }

@@ -6,8 +6,8 @@ use crate::scope::store::structs::CScopeParts;
 use crate::shared::{CSiftPartTailView, CSiftPartitionEntry};
 use core::ffi::{c_char, c_void};
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::ffi::{CSiftExtent, CSiftGranuleDesc};
-use sift_abi::{HostRel, SiftStatus};
 pub(crate) unsafe fn sift_pg_w5a_cdi_snapshot_map(
     rel: *mut HostRel,
     e: *const CSiftPartitionEntry,
@@ -17,32 +17,21 @@ pub(crate) unsafe fn sift_pg_w5a_cdi_snapshot_map(
     xc: *mut c_void,
     out: *mut *mut c_void,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        match unsafe {
-            {
-                let mut result_p6 = core::ptr::null_mut();
-                crate::check_status(
-                    crate::scope::store::pg::storage::sift_f2s_pg_cdi_snapshot_map(
-                        rel,
-                        e.cast_mut().cast(),
-                        tail.cast_mut().cast(),
-                        part,
-                        xc.cast(),
-                        version,
-                        &raw mut result_p6,
-                        err,
-                    ),
-                )
-                .map(|()| result_p6)
-            }
-        } {
-            Ok(a) => {
-                unsafe { *out = a.cast() };
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })
+    let mut result_p6 = core::ptr::null_mut();
+    sift_pg_base::guard::call_host(|err| unsafe {
+        crate::scope::store::pg::storage::sift_f2s_pg_cdi_snapshot_map(
+            rel,
+            e.cast_mut().cast(),
+            tail.cast_mut().cast(),
+            part,
+            xc.cast(),
+            version,
+            &raw mut result_p6,
+            err,
+        )
+    })?;
+    unsafe { *out = result_p6.cast() };
+    Ok(())
 }
 sift_pg_base::pg_plain_fns! {
     pub(crate) sift_pg_w5a_cdi_read_tids(rel: *mut HostRel, part: *mut sift_pg_col::host::types::CSiftPart, dir: *const CSiftGranuleDesc, g: u32, gm: *const c_void, out: &mut *mut u64) -> Result<(), sift_host::SiftError> => crate::scope::store::pg::pg_try_copy(|| { *out = crate::host::sift_cdi_read_tids(rel, part, dir.cast(), g, gm.cast()) });
@@ -423,32 +412,23 @@ pub(crate) unsafe fn sift_pg_w6b_par_launch(
     launched_out: &mut i32,
     ok_out: &mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    crate::call_host_ptr(|err| {
-        match unsafe {
-            {
-                let mut result_i1: i64 = 0;
-                let mut result_u1: u64 = 0;
-                crate::check_status(crate::scope::store::pg::storage::sift_f2s_pg_par_launch(
-                    i64::from(nworkers),
-                    ldr.cast(),
-                    label.cast_mut().cast(),
-                    idx,
-                    phase.cast(),
-                    &raw mut result_i1,
-                    &raw mut result_u1,
-                    err,
-                ))
-                .map(|()| (result_i1, result_u1))
-            }
-        } {
-            Ok(a) => {
-                *ok_out = a.1 != 0;
-                *launched_out = a.0 as i32;
-                SiftStatus::Ok
-            }
-            Err(st) => st,
-        }
-    })
+    let mut result_i1: i64 = 0;
+    let mut result_u1: u64 = 0;
+    crate::call_host_ptr(|err| unsafe {
+        crate::scope::store::pg::storage::sift_f2s_pg_par_launch(
+            i64::from(nworkers),
+            ldr.cast(),
+            label.cast_mut().cast(),
+            idx,
+            phase.cast(),
+            &raw mut result_i1,
+            &raw mut result_u1,
+            err,
+        )
+    })?;
+    *ok_out = result_u1 != 0;
+    *launched_out = result_i1 as i32;
+    Ok(())
 }
 #[inline]
 pub(crate) unsafe fn sift_pg_w6b_lz4w_init(

@@ -2,17 +2,17 @@ use super::bsort::{
     CSiftBlockSort, sift_rs_bsort_begin_tuple, sift_rs_bsort_finish, sift_rs_bsort_put_slot,
 };
 use super::rank_tail::{
-    fallible_sort, rank_cmp_direct, rank_demote_varied, rank_direct_isnull, rank_direct_put,
-    rank_free_hash, rank_prefix_sort, rank_tie_sort, rank_varlena_eq, varlena_is_extended,
-    varlena_parts,
+    rank_cmp_direct, rank_demote_varied, rank_direct_isnull, rank_direct_put, rank_free_hash,
+    rank_prefix_sort, rank_tie_sort, rank_varlena_eq, varlena_is_extended, varlena_parts,
 };
 use crate::abi::consts::MAX_ALLOC_SIZE;
-use crate::c::sift_host_check_interrupts;
-use crate::hooks::check_status;
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
-use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::host_result;
+use sift_pg_base::pg::check_interrupts;
+use sift_planner::fallible_sort::fallible_sort;
 use sift_planner::sort_layout::{
     PackedRow, PackedRow128, RANK_MAX_KEYS, RANK_SAMPLE, RankKeyKind, maxalign, rank_bit_width_u32,
     rank_bit_width_u64, rank_hash_bytes, rank_hash_u64, rank_lsd_radix_sort_64,
@@ -186,15 +186,14 @@ unsafe fn rank_intern(
     key_bytes: &mut usize,
     k: &mut RankKeyState,
     mut d: usize,
-    err: &mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, SiftError> {
     unsafe {
         if k.byval {
             d = rank_mask_byval(k.typlen, d as u64) as usize;
         } else if k.typlen == -1 {
             let is_ext = varlena_is_extended(d as *const u8);
             if is_ext {
-                check_status(sift_apc_rank_detoast(rowcxt, d, &mut d, err))?;
+                host_result!(sift_apc_rank_detoast(rowcxt, d, &mut d))?;
             }
         }
         let h = rank_hash(k, d);
@@ -217,20 +216,14 @@ unsafe fn rank_intern(
                 k.typlen as usize
             };
             if k.valcxt.is_null() {
-                check_status(sift_apc_rank_cxt_new(
+                host_result!(sift_apc_rank_cxt_new(
                     cxt,
                     c"sift rank key".as_ptr(),
                     (&raw mut k.valcxt).cast(),
-                    err,
                 ))?;
             }
             let mut copy = ptr::null_mut();
-            check_status(sift_apc_rank_cxt_alloc(
-                k.valcxt.cast(),
-                len,
-                &mut copy,
-                err,
-            ))?;
+            host_result!(sift_apc_rank_cxt_alloc(k.valcxt.cast(), len, &mut copy))?;
             if len > 0 {
                 sift_pg_base::guard::copy_opt(d as *const u8, copy, len);
             }
@@ -254,8 +247,7 @@ struct IdVal {
 unsafe fn rank_of(
     rowcxt: *mut sift_abi::HostMemCtx,
     k: &RankKeyState,
-    err: &mut SiftErrBuf,
-) -> Result<(Vec<u32>, u32), SiftStatus> {
+) -> Result<(Vec<u32>, u32), SiftError> {
     unsafe {
         if k.nd == 0 {
             return Ok((Vec::new(), 0));
@@ -269,10 +261,10 @@ unsafe fn rank_of(
             });
         }
         let ssup = k.ssup;
-        fallible_sort(&mut vals, &mut |a, b| {
+        fallible_sort(&mut vals, &mut |a, b| -> Result<i32, SiftError> {
             let mut c: c_int = 0;
-            let st = sift_apc_rank_apply_cmp(ssup.cast(), a.val, b.val, &mut c, err);
-            if st == SiftStatus::Ok { Ok(c) } else { Err(st) }
+            host_result!(sift_apc_rank_apply_cmp(ssup.cast(), a.val, b.val, &mut c))?;
+            Ok(c)
         })?;
         let mut rank = vec![0u32; nd + 1];
         let mut r = 0u32;
@@ -281,9 +273,12 @@ unsafe fn rank_of(
                 true
             } else {
                 let mut c: c_int = 0;
-                check_status({
-                    sift_apc_rank_apply_cmp(ssup.cast(), vals[i - 1].val, vals[i].val, &mut c, err)
-                })?;
+                host_result!(sift_apc_rank_apply_cmp(
+                    ssup.cast(),
+                    vals[i - 1].val,
+                    vals[i].val,
+                    &mut c,
+                ))?;
                 c != 0
             };
             if bump {
@@ -337,7 +332,7 @@ fn meta_val(m: &KeyPackMeta, k: &RankKeyState, r: usize) -> (u64, u64) {
     };
     (nb, v)
 }
-unsafe fn rank_sort(st: &mut RankState, err: *mut SiftErrBuf) -> Result<(), SiftStatus> {
+unsafe fn rank_sort(st: &mut RankState) -> Result<(), SiftError> {
     unsafe {
         let n = st.nrows as usize;
         let nkeys = st.keys.len();
@@ -354,12 +349,12 @@ unsafe fn rank_sort(st: &mut RankState, err: *mut SiftErrBuf) -> Result<(), Sift
             if st.keys[i].kind != RankKeyKind::Ranked {
                 continue;
             }
-            let (rank, max_rank) = rank_of(st.rowcxt.cast(), &st.keys[i], &mut *err)?;
+            let (rank, max_rank) = rank_of(st.rowcxt.cast(), &st.keys[i])?;
             if !rank.is_empty() {
                 let ids = &mut st.keys[i].ids;
                 for (r, id) in ids.iter_mut().take(n).enumerate() {
                     if (r & 4095) == 0 {
-                        check_status(sift_host_check_interrupts(err))?;
+                        check_interrupts()?;
                     }
                     *id = rank[*id as usize];
                 }
@@ -402,9 +397,9 @@ unsafe fn rank_sort(st: &mut RankState, err: *mut SiftErrBuf) -> Result<(), Sift
         st.perm.clear();
         let mut pk: Option<Vec<PackedRow>> = None;
         let mut pk128: Option<Vec<PackedRow128>> = None;
-        let check_int = |r: usize| -> Result<(), SiftStatus> {
+        let check_int = |r: usize| -> Result<(), SiftError> {
             if (r & 4095) == 0 {
-                check_status(sift_host_check_interrupts(err))?;
+                check_interrupts()?;
             }
             Ok(())
         };
@@ -444,10 +439,10 @@ unsafe fn rank_sort(st: &mut RankState, err: *mut SiftErrBuf) -> Result<(), Sift
             st.perm.extend(rows.iter().map(|x| x.row));
             pk128 = Some(rows);
         } else {
-            rank_prefix_sort(st, p, &mut *err)?;
+            rank_prefix_sort(st, p)?;
         }
         if p < nkeys {
-            rank_tie_sort(st, p, pk.as_deref(), pk128.as_deref(), err)?;
+            rank_tie_sort(st, p, pk.as_deref(), pk128.as_deref())?;
         }
         drop(pk);
         drop(pk128);
@@ -484,11 +479,7 @@ pub unsafe fn rank_free(st: &mut RankState) {
         st.ntie_groups = 0;
     }
 }
-unsafe fn rank_to_bsort(
-    st: &mut RankState,
-    why_code: u8,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+unsafe fn rank_to_bsort(st: &mut RankState, why_code: u8) -> Result<(), SiftError> {
     unsafe {
         let nkeys = st.keys.len();
         let mut atts = [0i16; RANK_MAX_KEYS];
@@ -503,7 +494,7 @@ unsafe fn rank_to_bsort(
         }
         let mut ts = ptr::null_mut();
         let budget = sift_apc_rank_work_mem_bytes() as u64;
-        check_status(sift_rs_bsort_begin_tuple(
+        host_result!(sift_rs_bsort_begin_tuple(
             st.pcxt,
             st.desc,
             nkeys as i32,
@@ -515,15 +506,13 @@ unsafe fn rank_to_bsort(
             -1,
             st.random,
             &mut ts,
-            err,
         ))?;
         for &tup in st.tups.iter().take(st.nrows as usize) {
             sift_apc_rank_store_tuple(st.scan_slot.cast(), tup);
-            let st_put = sift_rs_bsort_put_slot(ts, st.scan_slot.cast(), err);
-            if st_put != SiftStatus::Ok {
+            if let Err(e) = host_result!(sift_rs_bsort_put_slot(ts, st.scan_slot.cast())) {
                 sift_apc_rank_clear_slot(st.scan_slot.cast());
                 super::bsort::sift_bsort_end(ts);
-                return Err(st_put);
+                return Err(e);
             }
         }
         sift_apc_rank_clear_slot(st.scan_slot.cast());
@@ -540,8 +529,7 @@ unsafe fn rank_put(
     vals: &[usize],
     nulls: &[bool],
     max_rows: u64,
-    err: &mut SiftErrBuf,
-) -> Result<(), SiftStatus> {
+) -> Result<(), SiftError> {
     unsafe {
         let row = st.nrows as usize;
         if row == st.cap {
@@ -597,14 +585,8 @@ unsafe fn rank_put(
                     st.keys[i].has_null = true;
                     st.keys[i].ids[row] = 0;
                 } else {
-                    let id = rank_intern(
-                        cxt,
-                        rowcxt.cast(),
-                        &mut st.key_bytes,
-                        &mut st.keys[i],
-                        d,
-                        err,
-                    )?;
+                    let id =
+                        rank_intern(cxt, rowcxt.cast(), &mut st.key_bytes, &mut st.keys[i], d)?;
                     st.keys[i].ids[row] = id;
                 }
             } else if kind != RankKeyKind::Raw {
@@ -616,7 +598,7 @@ unsafe fn rank_put(
         Ok(())
     }
 }
-unsafe fn rank_is_sorted(st: &RankState, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
+unsafe fn rank_is_sorted(st: &RankState) -> Result<bool, SiftError> {
     for k in &st.keys {
         if k.kind == RankKeyKind::Raw {
             return Ok(false);
@@ -636,15 +618,14 @@ unsafe fn rank_is_sorted(st: &RankState, err: &mut SiftErrBuf) -> Result<bool, S
                     if k.nulls_first { 1 } else { -1 }
                 } else {
                     let mut cmp: c_int = 0;
-                    check_status(unsafe {
-                        sift_apc_rank_apply_cmp(
+                    unsafe {
+                        host_result!(sift_apc_rank_apply_cmp(
                             k.ssup.cast(),
                             k.val[(ia - 1) as usize],
                             k.val[(ib - 1) as usize],
                             &mut cmp,
-                            err,
-                        )
-                    })?;
+                        ))?;
+                    }
                     cmp
                 }
             } else {
@@ -660,7 +641,7 @@ unsafe fn rank_is_sorted(st: &RankState, err: &mut SiftErrBuf) -> Result<bool, S
     }
     Ok(true)
 }
-pub unsafe fn rank_fill(st: &mut RankState, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+pub unsafe fn rank_fill(st: &mut RankState) -> Result<(), SiftError> {
     unsafe {
         let nkeys = st.keys.len();
         let row_width = size_of::<PackedRow128>()
@@ -683,7 +664,7 @@ pub unsafe fn rank_fill(st: &mut RankState, err: &mut SiftErrBuf) -> Result<(), 
             let mut vals = [0usize; RANK_MAX_KEYS];
             let mut nulls = [false; RANK_MAX_KEYS];
             let mut got_row = false;
-            check_status(sift_apc_rank_exec_child(
+            host_result!(sift_apc_rank_exec_child(
                 st.child.cast(),
                 maxatt,
                 st.tupcxt.cast(),
@@ -695,36 +676,27 @@ pub unsafe fn rank_fill(st: &mut RankState, err: &mut SiftErrBuf) -> Result<(), 
                 vals.as_mut_ptr(),
                 nulls.as_mut_ptr(),
                 &mut got_row,
-                err,
             ))?;
             if !got_row {
                 break;
             }
-            check_status(sift_host_check_interrupts(err))?;
+            check_interrupts()?;
             if !st.ts.is_null() {
                 continue;
             }
-            rank_put(
-                st,
-                tup,
-                tup_len,
-                &vals[..nkeys],
-                &nulls[..nkeys],
-                max_rows,
-                err,
-            )?;
+            rank_put(st, tup, tup_len, &vals[..nkeys], &nulls[..nkeys], max_rows)?;
             if st.bytes + st.key_bytes > work_bytes || st.nrows >= max_rows {
-                rank_to_bsort(st, 1, err)?;
+                rank_to_bsort(st, 1)?;
             } else if st.nrows == sample {
                 rank_demote_varied(st);
                 if st.keys[0].kind == RankKeyKind::Raw {
-                    rank_to_bsort(st, 2, err)?;
+                    rank_to_bsort(st, 2)?;
                 }
                 sample = sample.saturating_mul(2);
             }
         }
         if !st.ts.is_null() {
-            check_status(sift_rs_bsort_finish(st.ts, err))?;
+            host_result!(sift_rs_bsort_finish(st.ts))?;
         } else if st.nrows <= 1 {
             st.perm.clear();
             if st.nrows == 1 {
@@ -735,7 +707,7 @@ pub unsafe fn rank_fill(st: &mut RankState, err: &mut SiftErrBuf) -> Result<(), 
             st.mem = st.bytes + st.key_bytes + if st.nrows != 0 { size_of::<u32>() } else { 0 };
             st.current = 0;
             st.eof = false;
-        } else if rank_is_sorted(st, err)? {
+        } else if rank_is_sorted(st)? {
             let n = st.nrows as usize;
             st.perm = (0..(n as u32)).collect();
             st.prefix_keys = nkeys as i32;
@@ -747,10 +719,10 @@ pub unsafe fn rank_fill(st: &mut RankState, err: &mut SiftErrBuf) -> Result<(), 
         } else {
             rank_demote_varied(st);
             if st.keys[0].kind == RankKeyKind::Raw {
-                rank_to_bsort(st, 2, err)?;
-                check_status(sift_rs_bsort_finish(st.ts, err))?;
+                rank_to_bsort(st, 2)?;
+                host_result!(sift_rs_bsort_finish(st.ts))?;
             } else {
-                rank_sort(st, err)?;
+                rank_sort(st)?;
             }
         }
         st.done = true;

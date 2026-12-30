@@ -164,70 +164,70 @@ fn filter_block_has(f: *const c_void, key: u64) -> bool {
         ((mask[page % SIFT_BLK_PAGES][off / 64] >> (off & 63)) & 1) != 0
     }
 }
-pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<Option<u64>> {
+pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
     match id {
         77 => {
-            let a = unsafe { pg_leaf!(TestRoot; n0: 0).call_checked(err)? };
+            let a = unsafe { pg_leaf!(TestRoot; n0: 0).try_run()? };
             Ok(Some(u64::from(a.n1)))
         }
         78 => {
-            let n = fc_i32(fc.cast(), 0, err)?;
+            let n = fc_i32(fc.cast(), 0)?;
             for _ in 0..n {
-                unsafe { pg_leaf!(TestRoot; n1: 4, n0: 1).call_checked(err)? };
+                unsafe { pg_leaf!(TestRoot; n1: 4, n0: 1).try_call()? };
             }
             Ok(Some(n as u64))
         }
         79 => {
-            let on = fc_bool(fc.cast(), 0, err)?;
+            let on = fc_bool(fc.cast(), 0)?;
             unsafe { *sift_core_test_guc_var(50).cast::<bool>() = on };
             Ok(Some(u64::from(on)))
         }
         80 => {
-            let mut qa = unsafe { pg_leaf!(TestRoot; n0: 0).call_checked(err)? };
+            let mut qa = unsafe { pg_leaf!(TestRoot; n0: 0).try_run()? };
             let limit = qa.u3;
-            let mut ca = unsafe { pg_leaf!(TestRoot; n1: 0, n0: 1).call_checked(err)? };
+            let mut ca = unsafe { pg_leaf!(TestRoot; n1: 0, n0: 1).try_run()? };
             if !ca.b0 {
                 return Ok(Some(0));
             }
-            crate::crt::test::checked(unsafe { qa.call(err) })?;
+            unsafe { qa.try_call()? };
             let used = qa.u2;
             if used >= limit {
                 return Ok(Some(0));
             }
             ca.n1 = 1;
             ca.u0 = 1;
-            crate::crt::test::checked(unsafe { ca.call(err) })?;
+            unsafe { ca.try_call()? };
             if !ca.b0 {
                 return Ok(Some(0));
             }
-            crate::crt::test::checked(unsafe { qa.call(err) })?;
+            unsafe { qa.try_call()? };
             let mut exact = qa.u2 == used + 1;
             ca.n1 = 2;
             ca.u0 = limit - used;
-            crate::crt::test::checked(unsafe { ca.call(err) })?;
+            unsafe { ca.try_call()? };
             if ca.b0 {
                 ca.n1 = 3;
                 ca.u0 = limit - used;
-                crate::crt::test::checked(unsafe { ca.call(err) })?;
+                unsafe { ca.try_call()? };
                 exact = false;
             }
             ca.n1 = 0;
-            crate::crt::test::checked(unsafe { ca.call(err) })?;
+            unsafe { ca.try_call()? };
             let c2 = ca.b0;
-            crate::crt::test::checked(unsafe { qa.call(err) })?;
+            unsafe { qa.try_call()? };
             Ok(Some(u64::from(c2 && exact && qa.u2 == used)))
         }
         81 => {
-            let a = unsafe { pg_leaf!(TestRoot; n0: 0).call_checked(err)? };
-            make_i64_array(&[a.u0 as i64, a.u1 as i64, a.u2 as i64], err).map(Some)
+            let a = unsafe { pg_leaf!(TestRoot; n0: 0).try_run()? };
+            make_i64_array(&[a.u0 as i64, a.u1 as i64, a.u2 as i64]).map(Some)
         }
         82 => {
-            let (tids, ntid) = fc_array_raw(fc.cast(), 0, err)?;
-            let (lossy, nlossy) = fc_array_raw(fc.cast(), 1, err)?;
-            let maxbytes = fc_i64(fc.cast(), 2, err)?;
-            let (probes, nprobe) = fc_array_raw(fc.cast(), 3, err)?;
+            let (tids, ntid) = fc_array_raw(fc.cast(), 0)?;
+            let (lossy, nlossy) = fc_array_raw(fc.cast(), 1)?;
+            let maxbytes = fc_i64(fc.cast(), 2)?;
+            let (probes, nprobe) = fc_array_raw(fc.cast(), 3)?;
             let a = unsafe {
-                pg_leaf!(TestRoot; n0: 2, p1: lossy.cast_mut(), p0: tids.cast_mut(), i2: maxbytes, i1: nlossy as i64, i0: ntid as i64).call_checked(err)?
+                pg_leaf!(TestRoot; n0: 2, p1: lossy.cast_mut(), p0: tids.cast_mut(), i2: maxbytes, i1: nlossy as i64, i0: ntid as i64).try_run()?
             };
             let f = a.p2;
             let mut has = Vec::with_capacity(nprobe);
@@ -250,26 +250,26 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                     ptr::read_unaligned(fp.add(48).cast::<u64>()),
                 )
             };
-            let arr = make_bool_array(&has, err)?;
+            let arr = make_bool_array(&has)?;
             res_row(
                 fc.cast(),
                 &[nsb, ep, lp, tups, arr, mismatches as u64],
                 &[false; 6],
-                err,
             )
             .map(Some)
         }
         83 => {
             let oa = unsafe {
-                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK).call_checked(err)?
+                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK)
+                    .try_run()?
             };
             let rel = oa.p0;
-            let ma = unsafe { pg_leaf!(TestRoot; n0: 3, p0: rel).call_checked(err)? };
-            close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK, err)?;
+            let ma = unsafe { pg_leaf!(TestRoot; n0: 3, p0: rel).try_run()? };
+            close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK)?;
             Ok(Some(ma.i0 as u64))
         }
         84 => {
-            let name = fc_text(fc.cast(), 0, err)?;
+            let name = fc_text(fc.cast(), 0)?;
             for &(n, pid) in PHASE_TABLE {
                 if n == name {
                     return Ok(Some(pid as u64));
@@ -279,18 +279,17 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 ERRCODE_INVALID_PARAMETER_VALUE,
                 &format!("no phase gate \"{name}\" in the registry core/test_phase.h"),
                 None,
-                err,
             ))
         }
         85..=89 => {
-            let mut a = pg_leaf!(TestRoot; n2: fc_oid(fc.cast(), 0, err)?, n1: id - 85, n0: 4, i0: i64::from(fc_i32(fc.cast(), 1, err)?));
+            let mut a = pg_leaf!(TestRoot; n2: fc_oid(fc.cast(), 0)?, n1: id - 85, n0: 4, i0: i64::from(fc_i32(fc.cast(), 1)?));
             if id == 86 {
-                a.b0 = fc_bool(fc.cast(), 2, err)?;
+                a.b0 = fc_bool(fc.cast(), 2)?;
             }
             if id == 88 || id == 89 {
-                a.i1 = i64::from(fc_i32(fc.cast(), 2, err)?);
+                a.i1 = i64::from(fc_i32(fc.cast(), 2)?);
             }
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            unsafe { a.try_call()? };
             Ok(Some(if id == 85 {
                 a.i0 as u64
             } else if id == 86 {
@@ -300,24 +299,22 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             }))
         }
         90 => {
-            let jb = fc_jsonb(fc.cast(), 0, err)?;
-            let mut a = pg_leaf!(TestRoot; n0: 5, p1: jb, p0: fc);
-            crate::crt::test::checked(unsafe { a.call(err) })?;
+            let jb = fc_jsonb(fc.cast(), 0)?;
+            unsafe { pg_leaf!(TestRoot; n0: 5, p1: jb, p0: fc).try_call()? };
             Ok(None)
         }
         91 => {
             for (idx, nm) in [(0u32, "kind"), (1, "as_vacuum"), (2, "a"), (3, "b")] {
-                let (_, is_null, nargs) = fc_arg(fc.cast(), idx, err)?;
+                let (_, is_null, nargs) = fc_arg(fc.cast(), idx)?;
                 if idx >= nargs || is_null {
                     return Err(ct_err_code(
                         ERRCODE_INVALID_PARAMETER_VALUE,
                         &format!("sift._test_catalog_write: {nm} must not be null"),
                         None,
-                        err,
                     ));
                 }
             }
-            let kind = fc_text(fc.cast(), 0, err)?;
+            let kind = fc_text(fc.cast(), 0)?;
             let k = match kind.as_str() {
                 "update" => 0u32,
                 "insert" => 1,
@@ -331,24 +328,23 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                         ERRCODE_INVALID_PARAMETER_VALUE,
                         &format!("sift._test_catalog_write: unknown kind \"{kind}\""),
                         None,
-                        err,
                     ));
                 }
             };
             unsafe {
-                pg_leaf!(TestRoot; b0: fc_bool(fc.cast(), 1, err)?, n3: fc_oid(fc.cast(), 3, err)?, n2: fc_oid(fc.cast(), 2, err)?, n1: k, n0: 6).call_checked(err)?
+                pg_leaf!(TestRoot; b0: fc_bool(fc.cast(), 1)?, n3: fc_oid(fc.cast(), 3)?, n2: fc_oid(fc.cast(), 2)?, n1: k, n0: 6).try_call()?
             };
             Ok(Some(0))
         }
         92 => {
-            let v = fc_i64(fc.cast(), 0, err)? as u32;
+            let v = fc_i64(fc.cast(), 0)? as u32;
             unsafe { sift_ring_test_start = v };
             sift_rs_ring_test_clear();
             Ok(Some(0))
         }
         93 => {
-            srf_init(fc.cast(), err)?;
-            let old = switch_mcxt(srf_per_query_mcxt(fc.cast(), err)?.cast());
+            srf_init(fc.cast())?;
+            let old = switch_mcxt(srf_per_query_mcxt(fc.cast())?.cast());
             let n = sift_rs_ring_test_count();
             let r: CtResult<()> = (|| {
                 for i in 0..n {
@@ -365,12 +361,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                         )
                     } {
                         let ns = unsafe { CStr::from_ptr(name.as_ptr()) }.to_string_lossy();
-                        srf_put(
-                            fc.cast(),
-                            &[text_datum(&ns, err)?, takes, wraps],
-                            &[false; 3],
-                            err,
-                        )?;
+                        srf_put(fc.cast(), &[text_datum(&ns)?, takes, wraps], &[false; 3])?;
                     }
                 }
                 Ok(())
@@ -379,28 +370,24 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             r.map(|()| Some(0))
         }
         94 => {
-            let slots = fc_i32(fc.cast(), 0, err)? as u32;
-            let steps = fc_i32(fc.cast(), 1, err)? as u32;
+            let slots = fc_i32(fc.cast(), 0)? as u32;
+            let steps = fc_i32(fc.cast(), 1)? as u32;
             let mut ok = false;
-            let st = unsafe { sift_rs_ring_test_walk(slots, steps, &mut ok, &mut *err) };
-            if st.is_ok() {
-                Ok(Some(u64::from(ok)))
-            } else {
-                Err(st)
-            }
+            unsafe { sift_pg_base::host_result!(sift_rs_ring_test_walk(slots, steps, &mut ok))? };
+            Ok(Some(u64::from(ok)))
         }
         95 => {
             let oa = unsafe {
-                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK).call_checked(err)?
+                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK)
+                    .try_run()?
             };
             let rel = oa.p0;
             let wa = unsafe {
-                pg_leaf!(TestRoot; n1: 0, n0: 7, p0: rel, u0: fc_fxid(fc.cast(), 1, err)?)
-                    .call_checked(err)?
+                pg_leaf!(TestRoot; n1: 0, n0: 7, p0: rel, u0: fc_fxid(fc.cast(), 1)?).try_run()?
             };
-            close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK, err)?;
+            close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK)?;
             Ok(Some(u64::from(wa.b0)))
         }
-        _ => Err(ct_err("unknown root test id", err)),
+        _ => Err(ct_err("unknown root test id")),
     }
 }

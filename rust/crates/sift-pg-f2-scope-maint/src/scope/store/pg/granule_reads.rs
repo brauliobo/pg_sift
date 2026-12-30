@@ -221,35 +221,28 @@ unsafe fn granule_point_call(
     o: *mut c_void,
     nl: *mut bool,
 ) -> Result<(), sift_host::SiftError> {
-    sift_pg_base::guard::call_host(|err| {
-        unsafe {
-            {
-                crate::check_status(match sub {
-                    7 => crate::scope::store::pg::storage::sift_f2s_pg_granule_point_ints(
-                        i64::from(leaf),
-                        v.cast_mut().cast(),
-                        at.cast_mut().cast(),
-                        o.cast(),
-                        nl,
-                        u64::from(n),
-                        err,
-                    ),
-                    8 => crate::scope::store::pg::storage::sift_f2s_pg_granule_point_f8(
-                        i64::from(leaf),
-                        v.cast_mut().cast(),
-                        at.cast_mut().cast(),
-                        o.cast(),
-                        nl,
-                        u64::from(n),
-                        err,
-                    ),
-                    _ => SiftStatus::ErrInvalidParam,
-                })
-                .map(|()| ())
-            }
+    sift_pg_base::guard::call_host(|err| unsafe {
+        match sub {
+            7 => crate::scope::store::pg::storage::sift_f2s_pg_granule_point_ints(
+                i64::from(leaf),
+                v.cast_mut().cast(),
+                at.cast_mut().cast(),
+                o.cast(),
+                nl,
+                u64::from(n),
+                err,
+            ),
+            8 => crate::scope::store::pg::storage::sift_f2s_pg_granule_point_f8(
+                i64::from(leaf),
+                v.cast_mut().cast(),
+                at.cast_mut().cast(),
+                o.cast(),
+                nl,
+                u64::from(n),
+                err,
+            ),
+            _ => SiftStatus::ErrInvalidParam,
         }
-        .err()
-        .unwrap_or(SiftStatus::Ok)
     })
 }
 sift_pg_base::pg_plain_fns! {

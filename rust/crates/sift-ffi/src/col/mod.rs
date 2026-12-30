@@ -70,7 +70,7 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
         sift_rs_col_shred_add_present:
             sift_pg_runtime::root::col::jsonb::sift_rs_col_shred_add_present,
         #[cfg(feature = "host-pg")]
-        sift_rs_col_shred_create_for: |a0, a1, a2, a3, a4, a5, a6| unsafe {
+        sift_rs_col_shred_create_for: |a0, a1, a2, a3, a4, a5| unsafe {
             sift_pg_runtime::root::col::jsonb::sift_rs_col_shred_create_for(
                 a0,
                 a1.cast(),
@@ -78,7 +78,6 @@ pub(crate) static COL_HOST: sift_pg_col::host::ColHost = sift_pg_col::host::ColH
                 a3,
                 a4,
                 a5,
-                a6,
             )
         },
         #[cfg(feature = "host-pg")]

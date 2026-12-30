@@ -76,7 +76,7 @@ fn reg_guc(kind: u32, var_id: u32, name: &str, desc: &'static CStr, mut a: TestM
     a.n2 = var_id;
     a.p0 = cn.as_ptr().cast_mut().cast();
     a.p1 = desc.as_ptr().cast_mut().cast();
-    let _ = crate::crt::test::checked(unsafe { a.call(&mut eb) });
+    let _ = unsafe { a.call(&mut eb) };
 }
 fn reg_bool(var_id: u32, name: &str, desc: &'static CStr, boot: bool) {
     let a = pg_leaf!(TestMemory; b0: boot);

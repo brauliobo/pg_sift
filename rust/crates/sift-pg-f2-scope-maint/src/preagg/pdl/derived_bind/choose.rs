@@ -334,16 +334,12 @@ pub(super) fn sync_partition(
     if !options.is_null() {
         derived_set_options_rs(index.cast(), options)?;
         if !partitioned {
-            let mut eb = sift_abi::SiftErrBuf::default();
-            let nr = unsafe {
-                sift_pg_f2_storage::host::try_thunk(&mut eb, || {
+            if unsafe {
+                sift_pg_base::pg::pg_try_call(|| {
                     sift_derived_needs_refresh(heap.cast(), index.cast())
                 })
-            };
-            match nr {
-                Ok(true) => derived_request_rs(index.cast())?,
-                Ok(false) => {}
-                Err(st) => return Err(crate::guard::err_from_buf(st, &eb)),
+            }? {
+                derived_request_rs(index.cast())?;
             }
         }
     }

@@ -628,9 +628,9 @@ pub unsafe fn sift_rs_par_run(
             };
             run.ring = Some(Box::new(MorselRing::new(slots)));
         } else {
-            run.q = match sift_par_host_alloc_morsel_queue(sift_morsel_size(1), err) {
+            run.q = match sift_par_host_alloc_morsel_queue(sift_morsel_size(1)) {
                 Ok(q_ptr) => q_ptr,
-                Err(st) => return st,
+                Err(e) => return sift_pg_base::guard::write_error(err, &e),
             };
             let items = cfg_ref.items;
             let _ = sift_rs_morsel_init_weighted(run.q, 1, &items, ptr::null(), cfg_ref.nthreads);

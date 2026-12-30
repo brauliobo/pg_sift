@@ -63,11 +63,6 @@ pub fn nullable_mut<T>(values: &mut [T]) -> *mut T {
 }
 #[cfg(feature = "host-pg")]
 #[inline]
-pub fn check_status(status: sift_abi::SiftStatus) -> Result<(), sift_abi::SiftStatus> {
-    if status.is_ok() { Ok(()) } else { Err(status) }
-}
-#[cfg(feature = "host-pg")]
-#[inline]
 pub unsafe fn pg_try_fn(
     rel: *mut sift_abi::HostRel,
     f: impl FnOnce() -> Result<(), sift_host::SiftError>,
@@ -85,26 +80,6 @@ pub fn call_host_ptr(
     f: impl FnOnce(*mut sift_abi::SiftErrBuf) -> sift_abi::SiftStatus,
 ) -> Result<(), sift_host::SiftError> {
     guard::call_host(|eb| f(eb))
-}
-#[cfg(feature = "host-pg")]
-#[inline]
-pub fn call_host_val<T>(
-    f: impl FnOnce(*mut sift_abi::SiftErrBuf) -> Result<T, sift_abi::SiftStatus>,
-) -> Result<T, sift_host::SiftError> {
-    let mut out: Option<T> = None;
-    guard::call_host(|eb| match f(eb) {
-        Ok(v) => {
-            out = Some(v);
-            sift_abi::SiftStatus::Ok
-        }
-        Err(st) => st,
-    })?;
-    out.ok_or_else(|| {
-        err_of(
-            sift_abi::SiftStatus::ErrInvariant,
-            "call_host_val missing output",
-        )
-    })
 }
 #[cfg(feature = "host-pg")]
 #[cold]

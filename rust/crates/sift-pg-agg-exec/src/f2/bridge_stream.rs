@@ -1,4 +1,4 @@
-use crate::abi::vec::{PG_MAX_ALLOC_SIZE, host_alloc_huge, host_realloc_huge};
+use crate::abi::vec::{PG_MAX_ALLOC_SIZE, allocate, resize};
 use crate::c::sift_host_free;
 use crate::pg::externs::work_mem;
 use crate::shared::exec_abi_vec::CSiftVec;
@@ -133,8 +133,7 @@ pub unsafe fn sift_f2_stream_put(s_raw: *mut CF2Scan, key: u64) -> bool {
         let scan = &mut *s_raw.cast::<CF2Scan>();
         let cx = scan.cx;
         if scan.stream.is_null() {
-            let Ok(p) = host_alloc_huge(cx, size_of::<CSiftF2Stream>(), 8, true, ptr::null_mut())
-            else {
+            let Ok(p) = allocate(cx, size_of::<CSiftF2Stream>(), 8, true) else {
                 return false;
             };
             scan.stream = p.cast::<CSiftF2Stream>();
@@ -149,9 +148,9 @@ pub unsafe fn sift_f2_stream_put(s_raw: *mut CF2Scan, key: u64) -> bool {
                 return false;
             }
             let new_k = if st.key.is_null() {
-                host_alloc_huge(cx, bytes as usize, 8, false, ptr::null_mut())
+                allocate(cx, bytes as usize, 8, false)
             } else {
-                host_realloc_huge(st.key.cast(), bytes as usize, ptr::null_mut())
+                resize(st.key.cast(), bytes as usize)
             };
             let Ok(ptr_k) = new_k else {
                 return false;

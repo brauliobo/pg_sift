@@ -10,8 +10,7 @@ pub(crate) unsafe fn sift_host_with_stage_guard(
         let mut stage_guard = [0u64; 175]; // sizeof(SiftUncommittedGuard) == 1400, 8-byte aligned
         let sg = stage_guard.as_mut_ptr().cast();
         sift_pdl_pg_uncommitted_guard_init(sg, index.cast())?;
-        let mut eb = sift_abi::SiftErrBuf::default();
-        let res = unsafe { sift_pg_f2_storage::host::try_thunk(&mut eb, || fn_cb(sg.cast(), arg)) };
+        let res = unsafe { sift_pg_base::pg::pg_try_call(|| fn_cb(sg.cast(), arg)) };
         match res {
             Ok(ok) => {
                 if ok {
@@ -23,7 +22,7 @@ pub(crate) unsafe fn sift_host_with_stage_guard(
                 }
                 Ok(ok)
             }
-            Err(_st) => {
+            Err(_) => {
                 sift_pdl_pg_uncommitted_guard_rethrow(sg, 0)?;
                 Ok(false)
             }

@@ -173,8 +173,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
     paths: *const c_char,
     bad_key_out: *mut c_char,
     bad_key_cap: usize,
-    eb: *mut sift_abi::SiftErrBuf,
-) -> Result<*mut SiftColShredAdapter, sift_abi::SiftStatus> {
+) -> Result<*mut SiftColShredAdapter, sift_host::SiftError> {
     unsafe {
         let a_ptr = crate::root::filter::host_alloc_typed::<SiftColShredAdapter>(mcxt, 1, true);
         if a_ptr.is_null() {
@@ -204,7 +203,7 @@ pub unsafe fn sift_rs_col_shred_create_for(
         }
         let cleaned = take_image_marks(mcxt, paths, a.attr, natts);
         let (mut ncols, mut ngroups) = (0i32, 0i32);
-        a.spec = sift_flip7_jsonb_spec_parse(mcxt, cleaned, &mut ncols, &mut ngroups, &mut *eb)?;
+        a.spec = sift_flip7_jsonb_spec_parse(mcxt, cleaned, &mut ncols, &mut ngroups)?;
         if a.spec.is_null() || ngroups < 1 {
             return Ok(ptr::null_mut());
         }

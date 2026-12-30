@@ -1,7 +1,5 @@
 use super::verify::CExtent;
-use super::{
-    MAX_BLOCK_NUMBER, cstr_or_empty, set_err, sift_r3_host_check_interrupts, sift_r3_host_rel_name,
-};
+use super::{MAX_BLOCK_NUMBER, cstr_or_empty, sift_r3_host_rel_name};
 pub use crate::abi::consts::{
     SIFT_WRITE_BULK, SIFT_WRITE_INIT, SIFT_WRITE_LAYOUT, SIFT_WRITE_SHARED,
 };
@@ -11,9 +9,12 @@ use crate::crt::host::io_stream::{
     sift_r3_host_wt_is_bulk, sift_r3_host_wt_spare_take,
 };
 use crate::crt::host::leaf::op_io;
-use crate::crt::host::{pg, write_res};
+use crate::crt::host::pg;
 use sift_abi::format::SIFT_PAGE_PAYLOAD;
 use sift_abi::{SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::guard::write_error;
+use sift_pg_base::pg::check_interrupts;
 const RUN_MIN: u32 = 16;
 const RUN_MAX: u32 = 1024;
 const RUN_BIG: u32 = 8192;
@@ -118,8 +119,7 @@ fn wt_take(
     want: u32,
     min: u32,
     got: &mut u32,
-    err: &mut SiftErrBuf,
-) -> Result<u32, SiftStatus> {
+) -> Result<u32, SiftError> {
     unsafe {
         let mut start = 0u32;
         if sift_r3_host_wt_spare_take(wt, want, min, &mut start, got) {
@@ -130,23 +130,15 @@ fn wt_take(
             sift_r3_host_wt_bulk_take(wt, want, &mut start, &mut overflow);
             if overflow {
                 let name = cstr_or_empty(sift_r3_host_rel_name(sift_r3_host_wt_index(wt).cast()));
-                let msg =
-                    format!("sift index \"{name}\" cannot grow past {MAX_BLOCK_NUMBER} blocks");
-                return Err(set_err(
-                    err,
-                    SiftStatus::ErrLimit,
-                    &msg,
-                    None,
-                    Some(
-                        "A relation holds at most 32 TB with 8 kB blocks: partition the table so that each index stays below it.",
-                    ),
+                return Err(SiftError::limit(
+                    format!("sift index \"{name}\" cannot grow past {MAX_BLOCK_NUMBER} blocks"),
+                    "A relation holds at most 32 TB with 8 kB blocks: partition the table so that each index stays below it.",
                 ));
             }
             *got = want;
             return Ok(start);
         }
-        let (s, g) = op_io::wt_shared_take(wt, u64::from(want), u64::from(min))
-            .map_err(|e| sift_pg_base::guard::write_error(err, &e))?;
+        let (s, g) = op_io::wt_shared_take(wt, u64::from(want), u64::from(min))?;
         *got = g;
         Ok(s)
     }
@@ -158,12 +150,12 @@ pub(crate) unsafe fn sift_rs_r3_wt_reserve(
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
     let mut got = 0u32;
-    match wt_take(wt, nblocks, nblocks, &mut got, err) {
+    match wt_take(wt, nblocks, nblocks, &mut got) {
         Ok(blk) => {
             unsafe { *out_blk = blk };
             SiftStatus::Ok
         }
-        Err(st) => st,
+        Err(e) => unsafe { write_error(err, &e) },
     }
 }
 #[inline]
@@ -226,40 +218,36 @@ fn sw_log_local(sw: &mut CStreamWriter) -> Result<(), sift_host::SiftError> {
     sw.nlocal = 0;
     Ok(())
 }
-fn sw_flush(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+fn sw_flush(sw: &mut CStreamWriter) -> Result<(), SiftError> {
     unsafe {
         if sw.page.is_null() {
             return Ok(());
         }
         crate::crt::host::pg_syms::sift_page_set_used(sw.page.cast(), sw.used as u16);
         if sift_r3_host_wt_is_bulk(sw.wt.cast()) {
-            write_res(
-                err,
-                op_io::wt_put_bulk(sw.wt.cast(), sw.page.cast(), u64::from(sw.blk)),
-            )
-            .into_result()?;
+            op_io::wt_put_bulk(sw.wt.cast(), sw.page.cast(), u64::from(sw.blk))?;
         } else {
             if sw.nlocal as usize >= SW_BATCH_PAGES {
-                write_res(err, sw_log_local(sw)).into_result()?;
+                sw_log_local(sw)?;
             }
             let idx = sw.nlocal as usize;
             sw.local_blk[idx] = sw.blk;
             sw.nlocal += 1;
             if sw.nlocal as usize == SW_BATCH_PAGES {
-                write_res(err, sw_log_local(sw)).into_result()?;
+                sw_log_local(sw)?;
             }
         }
         sw.page = core::ptr::null_mut();
-        sift_r3_host_check_interrupts(err).into_result()
+        check_interrupts()
     }
 }
-fn sw_start_page(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> Result<(), SiftStatus> {
+fn sw_start_page(sw: &mut CStreamWriter) -> Result<(), SiftError> {
     unsafe {
         if sw.run_next == sw.run_end {
             let min = run_min(sw);
             let want = run_want(sw, min);
             let mut got = 0u32;
-            let start = wt_take(sw.wt.cast(), want, min, &mut got, err)?;
+            let start = wt_take(sw.wt.cast(), want, min, &mut got)?;
             sw.run_next = start;
             sw.run_end = start + got;
             sw.blocks += u64::from(got);
@@ -267,18 +255,13 @@ fn sw_start_page(sw: &mut CStreamWriter, err: &mut SiftErrBuf) -> Result<(), Sif
         }
         sw.blk = sw.run_next;
         sw.run_next += 1;
-        write_res(
-            err,
-            pg::sift_crt_pg_extent_add((&raw mut sw.ext).cast(), u64::from(sw.blk)),
-        )
-        .into_result()?;
+        pg::sift_crt_pg_extent_add((&raw mut sw.ext).cast(), u64::from(sw.blk))?;
         let local_slot = if sw.local.is_null() {
             core::ptr::null_mut()
         } else {
             sw.local.add((sw.nlocal as usize) * 8192)
         };
-        let page = op_io::wt_get_page(sw.wt.cast(), local_slot.cast())
-            .map_err(|e| sift_pg_base::guard::write_error(err, &e))?;
+        let page = op_io::wt_get_page(sw.wt.cast(), local_slot.cast())?;
         sw.page = page;
         crate::crt::host::pg_syms::sift_page_init_data(
             sw.page.cast(),
@@ -295,36 +278,28 @@ pub unsafe fn sift_rs_r3_sw_write(
     mut len: usize,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    (|| unsafe {
+    let res: Result<(), SiftError> = (|| unsafe {
         let sw = &mut *sw_ptr;
         if let Some(emit_fn) = sw.emit {
-            write_res(
-                err,
-                pg::sift_crt_pg_write_bytes(
-                    (emit_fn as *mut u8).cast(),
-                    sw.emit_arg.cast(),
-                    data,
-                    len as u64,
-                ),
-            )
-            .into_result()?;
+            pg::sift_crt_pg_write_bytes(
+                (emit_fn as *mut u8).cast(),
+                sw.emit_arg.cast(),
+                data,
+                len as u64,
+            )?;
             sw.pos += len as u64;
             return Ok(());
         }
         if !sw.spool.is_null() {
-            write_res(
-                err,
-                pg::sift_crt_pg_spool_write(sw.spool.cast(), data, len as u64),
-            )
-            .into_result()?;
+            pg::sift_crt_pg_spool_write(sw.spool.cast(), data, len as u64)?;
             sw.pos += len as u64;
             return Ok(());
         }
         let mut p = data.cast::<u8>();
         while len > 0 {
             if sw.page.is_null() || sw.used == SIFT_PAGE_PAYLOAD {
-                sw_flush(sw, &mut *err)?;
-                sw_start_page(sw, &mut *err)?;
+                sw_flush(sw)?;
+                sw_start_page(sw)?;
             }
             let n = len.min(SIFT_PAGE_PAYLOAD - sw.used);
             let dst = sw.page.cast::<u8>().add(24 + sw.used);
@@ -335,9 +310,11 @@ pub unsafe fn sift_rs_r3_sw_write(
             len -= n;
         }
         Ok(())
-    })()
-    .err()
-    .unwrap_or(SiftStatus::Ok)
+    })();
+    match res {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { write_error(err, &e) },
+    }
 }
 pub unsafe fn sift_rs_r3_sw_finish(
     sw_ptr: *mut CStreamWriter,
@@ -345,25 +322,23 @@ pub unsafe fn sift_rs_r3_sw_finish(
     out_ext: *mut *mut CExtent,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    (|| unsafe {
+    let res: Result<(), SiftError> = (|| unsafe {
         let sw = &mut *sw_ptr;
-        sw_flush(sw, &mut *err)?;
+        sw_flush(sw)?;
         if sw.nlocal > 0 {
-            write_res(err, sw_log_local(sw)).into_result()?;
+            sw_log_local(sw)?;
         }
         let rem = sw.run_end - sw.run_next;
         if rem > 0 {
-            write_res(
-                err,
-                op_io::wt_spare_push(sw.wt.cast(), u64::from(sw.run_next), u64::from(rem)),
-            )
-            .into_result()?;
+            op_io::wt_spare_push(sw.wt.cast(), u64::from(sw.run_next), u64::from(rem))?;
         }
         sw.run_next = sw.run_end;
         *out_nextents = sw.ext.n;
         *out_ext = sw.ext.ext;
         Ok(())
-    })()
-    .err()
-    .unwrap_or(SiftStatus::Ok)
+    })();
+    match res {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { write_error(err, &e) },
+    }
 }

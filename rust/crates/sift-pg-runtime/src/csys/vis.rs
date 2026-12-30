@@ -1,10 +1,12 @@
-use crate::bm25::status::status_ok;
 use core::cell::RefCell;
 use core::ffi::{c_int, c_void};
 use core::ptr;
 use sift_abi::format::SIFT_OFFMASK_WORDS;
 use sift_abi::pg::{INVALID_BLOCK_NUMBER, INVALID_BUFFER};
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
+use sift_host::SiftError;
+use sift_pg_base::guard::write_error;
+use sift_pg_base::host_result;
 use sift_shm::vis::{
     VIS_RANGE_MAP_PAGES, VisPageCache, VmPass, mask_past_heap, set_bit_range, vm_bytes_to_pagemask,
     vm_slice_allvisible,
@@ -222,11 +224,7 @@ pub unsafe extern "C" fn sift_vis_end(v: *mut CSiftVis) {
         }
     }
 }
-fn vm_map_slice<'a>(
-    v: &mut CSiftVis,
-    mapblk: u32,
-    err: &mut SiftErrBuf,
-) -> Result<Option<&'a [u8]>, SiftStatus> {
+fn vm_map_slice<'a>(v: &mut CSiftVis, mapblk: u32) -> Result<Option<&'a [u8]>, SiftError> {
     unsafe {
         if mapblk >= v.vm_nblocks {
             return Ok(None);
@@ -238,12 +236,11 @@ fn vm_map_slice<'a>(
                 v.vmbuf = INVALID_BUFFER;
             }
             let (mut buf, mut contents) = (INVALID_BUFFER, ptr::null());
-            status_ok(sift_vis_host_read_vm_buf(
+            host_result!(sift_vis_host_read_vm_buf(
                 v.heap,
                 mapblk,
                 &mut buf,
                 &mut contents,
-                err,
             ))?;
             v.vmbuf = buf;
             return Ok(Some(sift_pg_base::guard::opt_slice(contents, VM_MAPSIZE)));
@@ -252,12 +249,17 @@ fn vm_map_slice<'a>(
         Ok(Some(sift_pg_base::guard::opt_slice(contents, VM_MAPSIZE)))
     }
 }
-fn dir_current(v: &mut CSiftVis, err: &mut SiftErrBuf) -> Result<bool, SiftStatus> {
+fn dir_current(v: &mut CSiftVis) -> Result<bool, SiftError> {
     if !v.index.is_null() && !v.dir_moved {
         let mut moved = false;
-        status_ok(unsafe {
-            sift_vis_host_dir_check(v.index, &mut v.dirbuf, v.dir_version, &mut moved, err)
-        })?;
+        unsafe {
+            host_result!(sift_vis_host_dir_check(
+                v.index,
+                &mut v.dirbuf,
+                v.dir_version,
+                &mut moved,
+            ))?;
+        }
         v.dir_moved = moved;
     }
     Ok(!v.dir_moved)
@@ -268,7 +270,7 @@ pub unsafe fn sift_rs_vis_sb_mask(
     pagemask: *mut u64,
     err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    (|| unsafe {
+    let res: Result<(), SiftError> = (|| unsafe {
         let (vis, out) = (
             v,
             sift_pg_base::guard::opt_slice_mut(pagemask, SIFT_PAGEMASK_WORDS),
@@ -277,32 +279,34 @@ pub unsafe fn sift_rs_vis_sb_mask(
             out.fill(0);
             return Ok(());
         }
-        sift_vis_host_test_pause(err).into_result()?;
+        host_result!(sift_vis_host_test_pause())?;
         let mut bytes = [0u8; SIFT_PAGEMASK_WORDS * 16];
         let first = (sb as u64) * (VM_BYTES_PER_SB as u64);
         let off = (first % (VM_MAPSIZE as u64)) as usize;
         let head = VM_BYTES_PER_SB.min(VM_MAPSIZE - off);
         let mapblk0 = (first / (VM_MAPSIZE as u64)) as u32;
-        match vm_map_slice(vis, mapblk0, err)? {
+        match vm_map_slice(vis, mapblk0)? {
             Some(map) => bytes[..head].copy_from_slice(&map[off..off + head]),
             None => bytes[..head].fill(0),
         }
         if head < VM_BYTES_PER_SB {
             let tail = VM_BYTES_PER_SB - head;
-            match vm_map_slice(vis, mapblk0 + 1, err)? {
+            match vm_map_slice(vis, mapblk0 + 1)? {
                 Some(map) => bytes[head..head + tail].copy_from_slice(&map[..tail]),
                 None => bytes[head..head + tail].fill(0),
             }
         }
         vm_bytes_to_pagemask(&bytes, out);
         mask_past_heap(vis.heap_nblocks, (sb as u64) * (SIFT_SB_PAGES as u64), out);
-        if out.iter().any(|&w| w != 0) && !dir_current(vis, err)? {
+        if out.iter().any(|&w| w != 0) && !dir_current(vis)? {
             out.fill(0);
         }
         Ok(())
-    })()
-    .err()
-    .unwrap_or(SiftStatus::Ok)
+    })();
+    match res {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { write_error(err, &e) },
+    }
 }
 pub unsafe fn sift_rs_vis_range_allvisible(
     v: *mut CSiftVis,
@@ -311,7 +315,7 @@ pub unsafe fn sift_rs_vis_range_allvisible(
     out: *mut bool,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    (|| unsafe {
+    let res: Result<(), SiftError> = (|| unsafe {
         let vis = &mut *v;
         *out = false;
         let pages_per_map: u64 = (VM_MAPSIZE as u64) * 4;
@@ -328,7 +332,7 @@ pub unsafe fn sift_rs_vis_range_allvisible(
         for mapblk in first_map..=last_map {
             let seg_from = from0.max(mapblk * pages_per_map);
             let seg_to = to.min((mapblk + 1) * pages_per_map);
-            let Some(map) = vm_map_slice(vis, mapblk as u32, &mut *err)? else {
+            let Some(map) = vm_map_slice(vis, mapblk as u32)? else {
                 return Ok(());
             };
             if !vm_slice_allvisible(
@@ -339,11 +343,13 @@ pub unsafe fn sift_rs_vis_range_allvisible(
                 return Ok(());
             }
         }
-        *out = dir_current(vis, &mut *err)?;
+        *out = dir_current(vis)?;
         Ok(())
-    })()
-    .err()
-    .unwrap_or(SiftStatus::Ok)
+    })();
+    match res {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { write_error(err, &e) },
+    }
 }
 pub unsafe fn sift_rs_vis_blocks_allvisible(
     v: *mut CSiftVis,
@@ -352,7 +358,7 @@ pub unsafe fn sift_rs_vis_blocks_allvisible(
     bits: *mut u64,
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
-    (|| unsafe {
+    let res: Result<(), SiftError> = (|| unsafe {
         let nwords = (n as usize).div_ceil(64);
         let out = sift_pg_base::guard::opt_slice_mut(bits, nwords);
         out.fill(0);
@@ -360,7 +366,7 @@ pub unsafe fn sift_rs_vis_blocks_allvisible(
         if !vis.use_vm || n == 0 {
             return Ok(());
         }
-        sift_vis_host_test_pause(err).into_result()?;
+        host_result!(sift_vis_host_test_pause())?;
         let blks = sift_pg_base::guard::opt_slice(blocks, n as usize);
         let mut curmap = INVALID_BLOCK_NUMBER;
         let mut map_opt: Option<&[u8]> = None;
@@ -372,7 +378,7 @@ pub unsafe fn sift_rs_vis_blocks_allvisible(
             let mapblk = (byteno / (VM_MAPSIZE as u64)) as u32;
             if mapblk != curmap {
                 curmap = mapblk;
-                map_opt = vm_map_slice(vis, mapblk, &mut *err)?;
+                map_opt = vm_map_slice(vis, mapblk)?;
             }
             if let Some(map) = map_opt
                 && blk < vis.heap_nblocks
@@ -382,13 +388,15 @@ pub unsafe fn sift_rs_vis_blocks_allvisible(
             }
             off = next_off;
         }
-        if out.iter().any(|&w| w != 0) && !dir_current(vis, &mut *err)? {
+        if out.iter().any(|&w| w != 0) && !dir_current(vis)? {
             out.fill(0);
         }
         Ok(())
-    })()
-    .err()
-    .unwrap_or(SiftStatus::Ok)
+    })();
+    match res {
+        Ok(()) => SiftStatus::Ok,
+        Err(e) => unsafe { write_error(err, &e) },
+    }
 }
 pub unsafe fn sift_rs_vis_filter_mask(
     blk: u32,
@@ -510,35 +518,28 @@ pub unsafe extern "C" fn sift_vis_stream_end(v: *mut CSiftVis) {
         }
     }
 }
-fn ensure_page_cache(
-    v: &mut CSiftVis,
-    err: *mut SiftErrBuf,
-) -> Result<&mut VisPageCache, SiftStatus> {
+fn ensure_page_cache(v: &mut CSiftVis) -> Result<&mut VisPageCache, SiftError> {
     unsafe {
         if v.pagevis.is_null() {
-            let mut raw = ptr::null_mut();
-            let st = sift_pg_base::guard::run_ffi(err, || {
-                let (ptr, _owned) =
-                    sift_pg_base::pg::mcxt::pg_own_box(v.mcxt, VisPageCache::default())?;
-                raw = ptr;
-                Ok(())
-            });
-            if st != SiftStatus::Ok {
-                return Err(st);
-            }
+            let (raw, _owned) =
+                sift_pg_base::pg::mcxt::pg_own_box(v.mcxt, VisPageCache::default())?;
             v.pagevis = raw.cast();
         }
         Ok(&mut *(v.pagevis as *mut VisPageCache))
     }
 }
-fn stream_take(v: &mut CSiftVis, err: &mut SiftErrBuf) -> Result<i32, SiftStatus> {
+fn stream_take(v: &mut CSiftVis) -> Result<i32, SiftError> {
     v.stream_consumed += 1;
     if v.stream_buffer == INVALID_BUFFER && !v.stream_eof {
         let mut buf = INVALID_BUFFER;
         let mut seq = 0u64;
-        status_ok(unsafe {
-            sift_vis_host_stream_next_buf(v.stream.cast(), &mut buf, &mut seq, err)
-        })?;
+        unsafe {
+            host_result!(sift_vis_host_stream_next_buf(
+                v.stream.cast(),
+                &mut buf,
+                &mut seq,
+            ))?;
+        }
         v.stream_buffer = buf;
         v.stream_eof = buf == INVALID_BUFFER;
         if !v.stream_eof {
@@ -566,9 +567,9 @@ pub unsafe fn sift_rs_vis_filter_page(
         );
         let mut buf = INVALID_BUFFER;
         if !vis.stream.is_null() {
-            match stream_take(vis, &mut *err) {
+            match stream_take(vis) {
                 Ok(b) => buf = b,
-                Err(st) => return st,
+                Err(e) => return write_error(err, &e),
             }
         }
         if blk >= vis.heap_nblocks {
@@ -601,13 +602,13 @@ pub unsafe fn sift_rs_vis_filter_page(
         let mut full = false;
         if sift_vis_host_page_cache_enabled() {
             let (stream_consumed, whole) = (vis.stream_consumed, vis.whole);
-            let cache = match ensure_page_cache(vis, err) {
+            let cache = match ensure_page_cache(vis) {
                 Ok(c) => c,
-                Err(st) => {
+                Err(e) => {
                     if buf != INVALID_BUFFER {
                         sift_vis_host_release_buf(buf);
                     }
-                    return st;
+                    return write_error(err, &e);
                 }
             };
             if let Some((slot, found)) = cache.get_or_insert(blk) {

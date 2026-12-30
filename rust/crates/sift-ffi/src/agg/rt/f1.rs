@@ -33,5 +33,4 @@ pub const PLAN_F1: F1Hooks = F1Hooks {
     },
     sift_col_w128_to_decimal: crate::f1::core::wide::sift_col_w128_to_decimal,
     sift_scope_members: crate::f1::leaf::b3_exports::sift_scope_members,
-    check_status: crate::f1::scan::check_status,
 };

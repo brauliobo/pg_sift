@@ -24,7 +24,6 @@ use crate::names_driver::{sift_rs_col_names_before, sift_rs_col_names_follow_ddl
 use crate::pg_prim::{
     sift_cpg_arg_i32, sift_cpg_check_interrupts, sift_cpg_ereport_msg, sift_cpg_mcxt_create,
 };
-use crate::pg_rs_call_out;
 use crate::scope::declaration::NOTICE_ELEVEL;
 use crate::suggest_walk::sift_rs_suggest_walk_doc;
 use core::ffi::{c_char, c_int, c_void};
@@ -338,42 +337,37 @@ pub unsafe fn suggest_spec_try(
     count: c_int,
     counts: (*mut c_int, *mut c_int),
     sample: *const c_void,
-    eb: &mut SiftErrBuf,
-) -> Result<*mut c_char, SiftStatus> {
+) -> Result<*mut c_char, sift_host::SiftError> {
     let (ncols, ngroups) = counts;
     let tree = sift_rs_suggest_new(unsafe { *ncols }, unsafe { *ngroups });
-    let st = unsafe {
-        access::sift_cm_names_sample(
-            rel.cast(),
-            (sample as *mut u8).cast(),
-            tree.cast(),
-            (sift_rs_suggest_walk_doc as *mut u8).cast(),
-            (sift_rs_suggest_docs as *mut u8).cast(),
-            attno as i64,
-            count as i64,
-            eb,
-        )
-    };
-    let mut result = ptr::null_mut();
-    let mut final_st = st;
-    if final_st == SiftStatus::Ok {
-        result = unsafe { sift_rs_suggest_emit(&mut *tree, col, ncols, ngroups) };
+    let res = (|| -> Result<*mut c_char, sift_host::SiftError> {
+        unsafe {
+            sift_pg_base::host_result!(access::sift_cm_names_sample(
+                rel.cast(),
+                (sample as *mut u8).cast(),
+                tree.cast(),
+                (sift_rs_suggest_walk_doc as *mut u8).cast(),
+                (sift_rs_suggest_docs as *mut u8).cast(),
+                attno as i64,
+                count as i64,
+            ))?;
+        }
+        let result = unsafe { sift_rs_suggest_emit(&mut *tree, col, ncols, ngroups) };
         if !result.is_null() {
             let mut spec = ptr::null_mut();
-            final_st = unsafe { sift_rs_shred_spec_parse(result, false, &mut spec, eb) };
+            unsafe {
+                sift_pg_base::host_result!(sift_rs_shred_spec_parse(result, false, &mut spec))?
+            };
         }
-    }
+        Ok(result)
+    })();
     unsafe { sift_rs_suggest_free(tree) };
     let _ = (
         sift_cpg_check_interrupts,
         sift_cpg_mcxt_create,
         sift_keystore_follow_names,
     );
-    if final_st == SiftStatus::Ok {
-        Ok(result)
-    } else {
-        Err(final_st)
-    }
+    res
 }
 pub unsafe extern "C" fn sift_col_suggest_spec(
     rel: *mut HostRel,
@@ -385,14 +379,9 @@ pub unsafe extern "C" fn sift_col_suggest_spec(
     sample: *const SiftColSample,
 ) -> *mut c_char {
     unsafe {
-        pg_rs_call_out(rel, ptr::null_mut(), |out, eb| {
-            match suggest_spec_try(rel, attno, col, count, (ncols, ngroups), sample.cast(), eb) {
-                Ok(res) => {
-                    *out = res;
-                    SiftStatus::Ok
-                }
-                Err(st) => st,
-            }
+        sift_pg_base::pg::frame::pg_result_out(rel, ptr::null_mut(), |out| {
+            *out = suggest_spec_try(rel, attno, col, count, (ncols, ngroups), sample.cast())?;
+            Ok(())
         })
     }
 }
@@ -587,7 +576,6 @@ pub unsafe fn names_sql_dispatch(
                         ))?;
                     }
                     let (mut ncols, mut ngroups) = (0, 0);
-                    let mut eb = SiftErrBuf::default();
                     suggest_spec_try(
                         rel,
                         attno,
@@ -595,9 +583,7 @@ pub unsafe fn names_sql_dispatch(
                         sample,
                         (&mut ncols, &mut ngroups),
                         ptr::null(),
-                        &mut eb,
                     )
-                    .map_err(|st| sift_host::SiftError::from_err_buf(st, &eb))
                 })();
                 sift_cpg_table_close(rel, ACCESS_SHARE_LOCK);
                 let res = run?;

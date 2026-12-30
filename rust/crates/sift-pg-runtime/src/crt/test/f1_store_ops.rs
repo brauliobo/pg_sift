@@ -3,9 +3,11 @@ use crate::crt::test::f1_store::prelude::*;
 use crate::crt::test::f1_store::{
     SIFT_ALLOC_MAX_LOCKED, SIFT_TOMB_DIR_LANE, SIFT_WRITE_SHARED, close_rel, find_segment_rs,
     maint_lock, maint_unlock, open_index, read_segment_rs, sleep_ms_rs, write_test_segment_rs,
+    wt_finish_ct, wt_open_ct,
 };
-use crate::f1::store::host::{InspectRuntime, StoreCallback, StoreLock};
+use crate::f1::store::host::{InspectRuntime, StoreCallback};
 use core::ffi::c_void;
+use sift_pg_base::host_result;
 use sift_pg_base::pg_leaf;
 pub(super) unsafe extern "C" fn add_seg_cb(
     _m: *mut sift_abi::handles::SiftMetaPageData,
@@ -48,65 +50,39 @@ pub(crate) fn seg_write_rs(
     seed: u64,
     piece: u32,
     align: u32,
-    err: *mut SiftErrBuf,
 ) -> CtResult<u64> {
     unsafe {
-        maint_lock(index, false, err)?;
-        let mut generation = 0u64;
-        let st = sift_rs_f1_store_new_gen(index, &mut generation, &mut *err);
-        if !st.is_ok() {
-            maint_unlock(index, false);
-            return Err(st);
-        }
-        let wt = match crate::f1::store::host::wt_open_op(index, SIFT_WRITE_SHARED as u32, err) {
-            Ok(v) => v,
-            Err(st) => {
-                maint_unlock(index, false);
-                return Err(st);
-            }
-        };
-        let mut entry = CSiftSegEntry::default();
-        if let Err(st) = write_test_segment_rs(
-            wt, generation, nbytes, seed, piece, align, &mut entry, &mut *err,
-        ) {
-            maint_unlock(index, false);
-            return Err(st);
-        }
-        let mut fa = StoreLock::default();
-        fa.n0 = 9;
-        fa.p0 = wt;
-        let st = fa.call(err);
-        if !st.is_ok() {
-            maint_unlock(index, false);
-            return Err(st);
-        }
-        let chg = CSiftDirChange {
-            fn_cb: Some(add_seg_cb),
-            arg: ptr::from_mut(&mut entry).cast(),
-            nadd: 1,
-            extra: INVALID_BUFFER,
-            ..CSiftDirChange::default()
-        };
-        let st = dir_update_rs(index, &chg, err);
+        maint_lock(index, false)?;
+        let res = (|| -> CtResult<u64> {
+            let mut generation = 0u64;
+            host_result!(sift_rs_f1_store_new_gen(index, &mut generation))?;
+            let wt = wt_open_ct(index, SIFT_WRITE_SHARED as u32)?;
+            let mut entry = CSiftSegEntry::default();
+            write_test_segment_rs(wt, generation, nbytes, seed, piece, align, &mut entry)?;
+            wt_finish_ct(wt)?;
+            let chg = CSiftDirChange {
+                fn_cb: Some(add_seg_cb),
+                arg: ptr::from_mut(&mut entry).cast(),
+                nadd: 1,
+                extra: INVALID_BUFFER,
+                ..CSiftDirChange::default()
+            };
+            host_result!(dir_update_rs(index, &chg))?;
+            Ok(generation)
+        })();
         maint_unlock(index, false);
-        st.into_result()?;
-        Ok(generation)
+        res
     }
 }
-pub(crate) fn seg_drop_rs(
-    index: *mut sift_abi::HostRel,
-    mut generation: u64,
-    err: *mut SiftErrBuf,
-) -> CtResult<i64> {
-    maint_lock(index, false, err)?;
-    let st = lock_page(index, SIFT_DIRECTORY_BLKNO, true, err);
-    if !st.is_ok() {
+pub(crate) fn seg_drop_rs(index: *mut sift_abi::HostRel, mut generation: u64) -> CtResult<i64> {
+    maint_lock(index, false)?;
+    if let Err(e) = host_result!(lock_page(index, SIFT_DIRECTORY_BLKNO, true)) {
         maint_unlock(index, false);
-        return Err(st);
+        return Err(e);
     }
     let mut blocks = 1i64;
     let r = (|| -> CtResult<()> {
-        let Some(seg) = find_segment_rs(index, generation, err)? else {
+        let Some(seg) = find_segment_rs(index, generation)? else {
             blocks = -1;
             return Ok(());
         };
@@ -127,48 +103,47 @@ pub(crate) fn seg_drop_rs(
             extra: INVALID_BUFFER,
             ..CSiftDirChange::default()
         };
-        let st = dir_update_rs(index, &chg, err);
-        if st.is_ok() { Ok(()) } else { Err(st) }
+        host_result!(dir_update_rs(index, &chg))
     })();
     unlock_page(index, SIFT_DIRECTORY_BLKNO, true);
     maint_unlock(index, false);
     r.map(|()| blocks)
 }
-pub(crate) fn sweep_rs(index: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> CtResult<i64> {
+pub(crate) fn sweep_rs(index: *mut sift_abi::HostRel) -> CtResult<i64> {
     unsafe {
-        maint_lock(index, true, err)?;
+        maint_lock(index, true)?;
         let mut orphans = ptr::null_mut();
-        let st = sift_rs_r3_store_orphans(index, ptr::null_mut(), &mut orphans, err);
-        if !st.is_ok() {
+        if let Err(e) = host_result!(sift_rs_r3_store_orphans(
+            index,
+            ptr::null_mut(),
+            &mut orphans,
+        )) {
             maint_unlock(index, true);
-            return Err(st);
+            return Err(e);
         }
         let (mut n, mut ext) = (0i32, ptr::null_mut());
-        let st = sift_rs_r3_store_block_extents(orphans, &mut n, &mut ext, err);
-        let blocks = if st.is_ok() {
-            let mut s = 0i64;
-            for i in 0..n.max(0) as usize {
-                s += i64::from((*ext.add(i)).nblocks);
-            }
-            s
-        } else {
-            0
-        };
-        let st = if st.is_ok() && n > 0 {
-            let chg = CSiftDirChange {
-                release: ext,
-                nrelease: n,
-                extra: INVALID_BUFFER,
-                ..CSiftDirChange::default()
-            };
-            dir_update_rs(index, &chg, err)
-        } else {
-            st
-        };
+        let r = host_result!(sift_rs_r3_store_block_extents(orphans, &mut n, &mut ext)).and_then(
+            |()| {
+                let mut blocks = 0i64;
+                for i in 0..n.max(0) as usize {
+                    blocks += i64::from((*ext.add(i)).nblocks);
+                }
+                if n > 0 {
+                    let chg = CSiftDirChange {
+                        release: ext,
+                        nrelease: n,
+                        extra: INVALID_BUFFER,
+                        ..CSiftDirChange::default()
+                    };
+                    host_result!(dir_update_rs(index, &chg))?;
+                }
+                Ok(blocks)
+            },
+        );
         bms_free(orphans.cast());
         sift_pg_base::guard::free_opt(ext);
         maint_unlock(index, true);
-        if st.is_ok() { Ok(blocks) } else { Err(st) }
+        r
     }
 }
 pub(crate) fn alloc_many_rs(
@@ -176,67 +151,63 @@ pub(crate) fn alloc_many_rs(
     nblocks: u32,
     count: i32,
     release: i32,
-    err: *mut SiftErrBuf,
 ) -> CtResult<u32> {
     unsafe {
-        maint_lock(index, false, err)?;
-        let mut generation = 0u64;
-        let st = sift_rs_f1_store_new_gen(index, &mut generation, &mut *err);
-        if !st.is_ok() {
-            maint_unlock(index, false);
-            return Err(st);
-        }
-        let locked = (nblocks as usize) <= SIFT_ALLOC_MAX_LOCKED;
-        let mut bufs = [INVALID_BUFFER; SIFT_ALLOC_MAX_LOCKED];
-        let mut ext = Vec::with_capacity(count.max(0) as usize);
-        for _ in 0..count.max(0) {
-            let mut start = INVALID_BLOCK_NUMBER;
-            let bptr = if locked {
-                bufs.as_mut_ptr()
-            } else {
-                ptr::null_mut()
-            };
-            let st = crate::guard::run_ffi(err, || {
-                sift_rs_f1_alloc_extent(index, nblocks, SIFT_PT_DATA, generation, bptr, &mut start)
-            });
-            if !st.is_ok() {
-                maint_unlock(index, false);
-                return Err(st);
-            }
-            if locked {
-                for &b in &bufs[..nblocks as usize] {
-                    UnlockReleaseBuffer(b);
+        maint_lock(index, false)?;
+        let res = (|| -> CtResult<u32> {
+            let mut generation = 0u64;
+            host_result!(sift_rs_f1_store_new_gen(index, &mut generation))?;
+            let locked = (nblocks as usize) <= SIFT_ALLOC_MAX_LOCKED;
+            let mut bufs = [INVALID_BUFFER; SIFT_ALLOC_MAX_LOCKED];
+            let mut ext = Vec::with_capacity(count.max(0) as usize);
+            for _ in 0..count.max(0) {
+                let mut start = INVALID_BLOCK_NUMBER;
+                let bptr = if locked {
+                    bufs.as_mut_ptr()
+                } else {
+                    ptr::null_mut()
+                };
+                sift_rs_f1_alloc_extent(
+                    index,
+                    nblocks,
+                    SIFT_PT_DATA,
+                    generation,
+                    bptr,
+                    &mut start,
+                )?;
+                if locked {
+                    for &b in &bufs[..nblocks as usize] {
+                        UnlockReleaseBuffer(b);
+                    }
                 }
+                ext.push(CSiftExtent { start, nblocks });
             }
-            ext.push(CSiftExtent { start, nblocks });
-        }
-        let last = ext.last().map_or(INVALID_BLOCK_NUMBER, |e| e.start);
-        let rel: Vec<CSiftExtent> = ext
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| release == 1 || (release == 2 && i % 2 == 0))
-            .map(|(_, &e)| e)
-            .collect();
-        let st = if !rel.is_empty() {
-            let chg = CSiftDirChange {
-                release: rel.as_ptr(),
-                nrelease: rel.len() as i32,
-                extra: INVALID_BUFFER,
-                ..CSiftDirChange::default()
-            };
-            dir_update_rs(index, &chg, err)
-        } else {
-            SiftStatus::Ok
-        };
+            let last = ext.last().map_or(INVALID_BLOCK_NUMBER, |e| e.start);
+            let rel: Vec<CSiftExtent> = ext
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| release == 1 || (release == 2 && i % 2 == 0))
+                .map(|(_, &e)| e)
+                .collect();
+            if !rel.is_empty() {
+                let chg = CSiftDirChange {
+                    release: rel.as_ptr(),
+                    nrelease: rel.len() as i32,
+                    extra: INVALID_BUFFER,
+                    ..CSiftDirChange::default()
+                };
+                host_result!(dir_update_rs(index, &chg))?;
+            }
+            Ok(last)
+        })();
         maint_unlock(index, false);
-        if st.is_ok() { Ok(last) } else { Err(st) }
+        res
     }
 }
-pub(super) fn tomb_pjdir_head(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf) -> CtResult<u32> {
+pub(super) fn tomb_pjdir_head(rel: *mut sift_abi::HostRel) -> CtResult<u32> {
     unsafe {
         let mut snap = ptr::null_mut();
-        let st = dir_read_rs(rel, true, ptr::null(), &mut snap, err);
-        st.into_result()?;
+        host_result!(dir_read_rs(rel, true, ptr::null(), &mut snap))?;
         let ep = sift_tomb_find_seg(snap.cast());
         let hdr_blk = if ep.is_null() {
             None
@@ -248,24 +219,29 @@ pub(super) fn tomb_pjdir_head(rel: *mut sift_abi::HostRel, err: *mut SiftErrBuf)
             return Ok(INVALID_BLOCK_NUMBER);
         };
         let (mut hb, mut hp) = (INVALID_BUFFER, ptr::null_mut());
-        let st = lane_read_locked_rs(rel, hblk, PG_BUF_SHARE as i32, &mut hb, &mut hp, err);
-        st.into_result()?;
+        host_result!(lane_read_locked_rs(
+            rel,
+            hblk,
+            PG_BUF_SHARE as i32,
+            &mut hb,
+            &mut hp,
+        ))?;
         let dh = (*lane_hdr_ptr(hp)).lanes[SIFT_TOMB_DIR_LANE].head;
         UnlockReleaseBuffer(hb);
         Ok(dh)
     }
 }
-pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResult<Option<u64>> {
+pub(crate) fn dispatch(id: u32, fc: *mut c_void) -> CtResult<Option<u64>> {
     match id {
         14 => {
-            let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
-            let nb = fc_i64(fc.cast(), 1, err)?;
-            let seed = fc_i64(fc.cast(), 2, err)?;
-            let piece = fc_i32(fc.cast(), 3, err)?;
-            let align = fc_i32(fc.cast(), 4, err)?;
+            let idx = open_index(fc_oid(fc.cast(), 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
+            let nb = fc_i64(fc.cast(), 1)?;
+            let seed = fc_i64(fc.cast(), 2)?;
+            let piece = fc_i32(fc.cast(), 3)?;
+            let align = fc_i32(fc.cast(), 4)?;
             if nb < 0 || piece < 0 || align < 0 {
-                let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err);
-                return Err(ct_err("negative size", err));
+                let _ = close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK);
+                return Err(ct_err("negative size"));
             }
             let r = seg_write_rs(
                 idx.cast(),
@@ -273,65 +249,64 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 seed as u64,
                 piece as u32,
                 align as u32,
-                err,
             );
-            close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
+            close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
             r.map(Some)
         }
         15 => {
-            let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-            let blk = fc_i64(fc.cast(), 1, err)? as u32;
-            let g = fc_i64(fc.cast(), 2, err)? as u64;
+            let idx = open_index(fc_oid(fc.cast(), 0)?, PG_ACCESS_SHARE_LOCK, None)?;
+            let blk = fc_i64(fc.cast(), 1)? as u32;
+            let g = fc_i64(fc.cast(), 2)? as u64;
             let mut buf = INVALID_BUFFER;
             let mut _p = ptr::null_mut();
             let mut cond = false;
-            let st = read_buf_op(ReadBufOpArgs {
-                rel: idx.cast(),
-                blk,
-                read_kind: 0,
-                old_buf: INVALID_BUFFER,
-                lock_mode: PG_BUF_SHARE,
-                buf_out: &mut buf,
-                page_out: &mut _p,
-                cond_ok: &mut cond,
-                err,
-            });
-            if !st.is_ok() {
-                let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
-                return Err(st);
+            if let Err(e) = sift_pg_base::guard::call_host(|eb| {
+                read_buf_op(ReadBufOpArgs {
+                    rel: idx.cast(),
+                    blk,
+                    read_kind: 0,
+                    old_buf: INVALID_BUFFER,
+                    lock_mode: PG_BUF_SHARE,
+                    buf_out: &mut buf,
+                    page_out: &mut _p,
+                    cond_ok: &mut cond,
+                    err: eb,
+                })
+            }) {
+                let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK);
+                return Err(e);
             }
-            let st = check_page_rs(idx.cast(), buf, SIFT_PT_SEGHEADER, g, err);
+            let r = host_result!(check_page_rs(idx.cast(), buf, SIFT_PT_SEGHEADER, g));
             unsafe { UnlockReleaseBuffer(buf) };
-            close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)?;
-            if st.is_ok() { Ok(Some(0)) } else { Err(st) }
+            close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK)?;
+            r.map(|()| Some(0))
         }
         16 => {
-            let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-            let g = fc_i64(fc.cast(), 1, err)? as u64;
-            let mode = fc_i32(fc.cast(), 2, err)?;
-            let delay = fc_i32(fc.cast(), 3, err)?;
+            let idx = open_index(fc_oid(fc.cast(), 0)?, PG_ACCESS_SHARE_LOCK, None)?;
+            let g = fc_i64(fc.cast(), 1)? as u64;
+            let mode = fc_i32(fc.cast(), 2)?;
+            let delay = fc_i32(fc.cast(), 3)?;
             let mut n = -1i64;
-            if let Some(seg) = find_segment_rs(idx.cast(), g, err)? {
-                sleep_ms_rs(delay, err)?;
-                n = read_segment_rs(idx.cast(), &seg, mode, err)? as i64;
+            if let Some(seg) = find_segment_rs(idx.cast(), g)? {
+                sleep_ms_rs(delay)?;
+                n = read_segment_rs(idx.cast(), &seg, mode)? as i64;
             }
-            close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)?;
+            close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK)?;
             Ok(Some(n as u64))
         }
         17 => {
-            let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ROW_EXCLUSIVE_LOCK, None, err)?;
-            let r = seg_drop_rs(idx.cast(), fc_i64(fc.cast(), 1, err)? as u64, err);
-            close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK, err)?;
+            let idx = open_index(fc_oid(fc.cast(), 0)?, PG_ROW_EXCLUSIVE_LOCK, None)?;
+            let r = seg_drop_rs(idx.cast(), fc_i64(fc.cast(), 1)? as u64);
+            close_rel(idx.cast(), PG_ROW_EXCLUSIVE_LOCK)?;
             r.map(|v| Some(v as u64))
         }
         18 => {
-            let idx = open_index(fc_oid(fc.cast(), 0, err)?, PG_ACCESS_SHARE_LOCK, None, err)?;
-            srf_init(fc.cast(), err)?;
+            let idx = open_index(fc_oid(fc.cast(), 0)?, PG_ACCESS_SHARE_LOCK, None)?;
+            srf_init(fc.cast())?;
             let mut snap = ptr::null_mut();
-            let st = dir_read_rs(idx.cast(), true, ptr::null(), &mut snap, err);
-            if !st.is_ok() {
-                let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err);
-                return Err(st);
+            if let Err(e) = host_result!(dir_read_rs(idx.cast(), true, ptr::null(), &mut snap)) {
+                let _ = close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK);
+                return Err(e);
             }
             let gens: Vec<u64> = unsafe { (*snap).segs_slice() }
                 .iter()
@@ -339,7 +314,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 .collect();
             unsafe { sift_dir_free(snap) };
             for g in gens {
-                if let Some(seg) = find_segment_rs(idx.cast(), g, err)? {
+                if let Some(seg) = find_segment_rs(idx.cast(), g)? {
                     srf_put(
                         fc.cast(),
                         &[
@@ -350,15 +325,14 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                             seg.extents.len() as u64,
                         ],
                         &[false; 5],
-                        err,
                     )?;
                 }
             }
-            close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK, err)?;
+            close_rel(idx.cast(), PG_ACCESS_SHARE_LOCK)?;
             Ok(Some(0))
         }
         19 => {
-            let reset = fc_bool(fc.cast(), 0, err)?;
+            let reset = fc_bool(fc.cast(), 0)?;
             let dp = unsafe { sift_core_test_guc_var(122).cast::<i64>() };
             let ap = unsafe { sift_core_test_guc_var(123).cast::<i64>() };
             let vals = unsafe { [*dp as u64, *ap as u64] };
@@ -368,7 +342,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                     *ap = 0;
                 }
             }
-            tuple_row(fc.cast(), &vals, &[false; 2], err).map(Some)
+            tuple_row(fc.cast(), &vals, &[false; 2]).map(Some)
         }
         20 => {
             let vals = [
@@ -376,28 +350,28 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                 J_RECORDS_READ.swap(0, Ordering::Relaxed),
                 J_PAGES_SKIPPED.swap(0, Ordering::Relaxed),
             ];
-            res_row(fc.cast(), &vals, &[false; 3], err).map(Some)
+            res_row(fc.cast(), &vals, &[false; 3]).map(Some)
         }
         21 => {
             let oa = unsafe {
-                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK).call_checked(err)?
+                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0)?, n0: 0, i0: PG_ACCESS_SHARE_LOCK)
+                    .try_run()?
             };
             let rel = oa.p0;
-            let dh = tomb_pjdir_head(rel.cast(), err)?;
+            let dh = tomb_pjdir_head(rel.cast())?;
             let mut nblks = 0u32;
-            let _ = rel_nblocks(rel.cast(), &mut nblks, err);
+            let _ = host_result!(rel_nblocks(rel.cast(), &mut nblks));
             let mut mn = 0u16;
             if nblks > 0 {
                 let mut b = INVALID_BUFFER;
                 let mut p = ptr::null_mut();
-                if lane_read_locked_rs(
+                if host_result!(lane_read_locked_rs(
                     rel.cast(),
                     SIFT_METAPAGE_BLKNO,
                     PG_BUF_SHARE as i32,
                     &mut b,
                     &mut p,
-                    err,
-                )
+                ))
                 .is_ok()
                 {
                     unsafe {
@@ -415,8 +389,14 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
             if dh != INVALID_BLOCK_NUMBER {
                 let mut db = INVALID_BUFFER;
                 let mut p = ptr::null_mut();
-                if lane_read_locked_rs(rel.cast(), dh, PG_BUF_SHARE as i32, &mut db, &mut p, err)
-                    .is_ok()
+                if host_result!(lane_read_locked_rs(
+                    rel.cast(),
+                    dh,
+                    PG_BUF_SHARE as i32,
+                    &mut db,
+                    &mut p,
+                ))
+                .is_ok()
                 {
                     unsafe {
                         let d = p.add(SIFT_PAGE_DATA_OFFSET);
@@ -432,7 +412,7 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                     unsafe { UnlockReleaseBuffer(db) };
                 }
             }
-            close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK, err)?;
+            close_rel(rel.cast(), PG_ACCESS_SHARE_LOCK)?;
             res_row(
                 fc.cast(),
                 &[
@@ -443,22 +423,27 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                     u64::from(ok),
                 ],
                 &[false; 5],
-                err,
             )
             .map(Some)
         }
         22 => {
             let oa = unsafe {
-                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0, err)?, n0: 0, i0: PG_ACCESS_EXCLUSIVE_LOCK).call_checked(err)?
+                pg_leaf!(TestRelation; n1: fc_oid(fc.cast(), 0)?, n0: 0, i0: PG_ACCESS_EXCLUSIVE_LOCK).try_run()?
             };
             let rel = oa.p0;
-            let dh = tomb_pjdir_head(rel.cast(), err)?;
+            let dh = tomb_pjdir_head(rel.cast())?;
             let mut fl = false;
             if dh != INVALID_BLOCK_NUMBER {
                 let mut db = INVALID_BUFFER;
                 let mut p = ptr::null_mut();
-                if lane_read_locked_rs(rel.cast(), dh, PG_BUF_EXCL as i32, &mut db, &mut p, err)
-                    .is_ok()
+                if host_result!(lane_read_locked_rs(
+                    rel.cast(),
+                    dh,
+                    PG_BUF_EXCL as i32,
+                    &mut db,
+                    &mut p,
+                ))
+                .is_ok()
                 {
                     let mut qa = InspectRuntime::default();
                     qa.n0 = 21;
@@ -467,24 +452,24 @@ pub(crate) fn dispatch(id: u32, fc: *mut c_void, err: *mut SiftErrBuf) -> CtResu
                     if qa.b0 {
                         let mut xs = CSiftXlog::default();
                         let mut wp = ptr::null_mut();
-                        if xlog_start(rel.cast(), &mut xs, err).is_ok()
-                            && xlog_register(&mut xs, db, 0, &mut wp, err).is_ok()
+                        if host_result!(xlog_start(rel.cast(), &mut xs)).is_ok()
+                            && host_result!(xlog_register(&mut xs, db, 0, &mut wp)).is_ok()
                         {
                             unsafe {
                                 let cp = wp.add(SIFT_PAGE_DATA_OFFSET + 16).cast::<u32>();
                                 ptr::write_unaligned(cp, ptr::read_unaligned(cp) ^ 1);
                             }
-                            let _ = xlog_finish(&mut xs, err);
+                            let _ = host_result!(xlog_finish(&mut xs));
                             fl = true;
                         }
                     }
                     unsafe { UnlockReleaseBuffer(db) };
                 }
             }
-            close_rel(rel.cast(), PG_ACCESS_EXCLUSIVE_LOCK, err)?;
+            close_rel(rel.cast(), PG_ACCESS_EXCLUSIVE_LOCK)?;
             Ok(Some(u64::from(fl)))
         }
-        _ => Err(ct_err("unknown f1_store test id", err)),
+        _ => Err(ct_err("unknown f1_store test id")),
     }
 }
 pub unsafe extern "C" fn sift_maint_relocate_test(rel: *mut sift_abi::HostRel, recut: u64) -> bool {
