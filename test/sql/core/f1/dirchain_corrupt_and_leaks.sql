@@ -3,6 +3,7 @@
 -- are copied past the room the count gave them.
 CREATE EXTENSION pg_sift_test CASCADE;
 SET client_min_messages = warning;
+SET sift.test_create_format1 = on;
 SET sift.test_dir_flat_max = 4;
 SET sift.test_dir_leaf_max = 3;
 SET sift.test_dir_root_max = 8;

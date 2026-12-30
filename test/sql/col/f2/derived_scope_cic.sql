@@ -66,7 +66,7 @@ CREATE FUNCTION pg_temp.unsealed(index_oid regclass) RETURNS bool LANGUAGE sql A
 $$;
 SELECT dblink_connect('build', format('host=%L port=%L dbname=%L user=%L',
 	current_setting('unix_socket_directories'), current_setting('port'), current_database(), current_user)) AS connected \gset
-SELECT dblink_exec('build', $$SET search_path = derived_scope_cic, public; SET sift.test_build_gate = on$$) AS configured \gset
+SELECT dblink_exec('build', $$SET search_path = derived_scope_cic, public; SET sift.test_create_format1 = off; SET sift.test_build_gate = on$$) AS configured \gset
 CREATE INDEX CONCURRENTLY events_col ON events USING sift_col (id, member_id, event_date, kind, amount, archived_at)
 	WITH (key_order = 'member_id, event_date', preagg = 'basic', track_changes = 'ctid');
 
@@ -113,6 +113,7 @@ DROP INDEX events_cancelled;
 
 SELECT dblink_connect('build', format('host=%L port=%L dbname=%L user=%L',
 	current_setting('unix_socket_directories'), current_setting('port'), current_database(), current_user)) AS connected \gset
+SELECT dblink_exec('build', 'SET sift.test_create_format1 = off') AS configured \gset
 BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
 SELECT count(*) AS pinned FROM events \gset
 SELECT dblink_send_query('build', $$

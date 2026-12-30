@@ -2,6 +2,7 @@
 -- of different spellings (0.0 and 0.00, 12 hours and 0.5 day); a table with write buffer rows, updates and deletes gives the same rows with the source filter and without; and
 -- CREATE INDEX CONCURRENTLY on a table whose index entries do not fit in maintenance_work_mem gives an index that holds every row.
 SET client_min_messages = warning;
+SET sift.test_create_format1 = on;
 SET max_parallel_workers_per_gather = 0;
 
 CREATE TABLE ow (id int, a int, n numeric(38, 6), iv interval, g int) USING sift_table;

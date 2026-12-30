@@ -32,7 +32,7 @@ SELECT
     'alpha_' || (g % 13)::text || ' beta_' || (g % 19)::text || ' delta_common token_b2'
 FROM generate_series(1, 1200) AS g;
 
-SELECT sift.maintain('docs_bm25_idx');
+SELECT busy, dead_rows, promoted, merged, blocks_after < blocks_before AS shorter, status FROM sift.maintain('docs_bm25_idx');
 
 DELETE FROM docs WHERE id % 4 = 0;
 UPDATE docs SET body = body || ' updated_tok' WHERE id % 9 = 0;
@@ -45,7 +45,7 @@ SELECT
     'alpha_' || (g % 11)::text || ' gamma_' || (g % 7)::text || ' delta_common token_b3'
 FROM generate_series(1, 800) AS g;
 
-SELECT sift.maintain('docs_bm25_idx');
+SELECT busy, dead_rows, promoted, merged, blocks_after < blocks_before AS shorter, status FROM sift.maintain('docs_bm25_idx');
 SELECT sift.verify('docs_bm25_idx', true);
 
 DO $$

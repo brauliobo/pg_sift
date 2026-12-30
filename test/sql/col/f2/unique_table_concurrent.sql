@@ -68,7 +68,7 @@ ROLLBACK;
 
 DO $$ BEGIN PERFORM pg_advisory_lock(x'51F7'::int, 21); PERFORM pg_advisory_lock(x'51F7'::int, 20); END $$;
 SELECT dblink_connect('cic', format('dbname=%s user=%s', current_database(), current_user));
-SELECT dblink_exec('cic', 'SET sift.async_maintenance = off; SET max_parallel_maintenance_workers = 0; SET sift.test_build_gate = on; SET statement_timeout = ''120s''');
+SELECT dblink_exec('cic', 'SET sift.async_maintenance = off; SET max_parallel_maintenance_workers = 0; SET sift.test_create_format1 = off; SET sift.test_build_gate = on; SET statement_timeout = ''120s''');
 SELECT dblink_send_query('cic', 'CREATE UNIQUE INDEX CONCURRENTLY facts_id ON facts USING sift_col (id) WITH (track_changes = off)');
 DO $$ BEGIN PERFORM wait_gate(21); END $$;
 
@@ -155,7 +155,7 @@ DELETE FROM facts WHERE entity_id <= 100;
 
 DO $$ BEGIN PERFORM pg_advisory_lock(x'51F7'::int, 21); PERFORM pg_advisory_lock(x'51F7'::int, 20); END $$;
 SELECT dblink_connect('cic', format('dbname=%s user=%s', current_database(), current_user));
-SELECT dblink_exec('cic', 'SET sift.async_maintenance = off; SET max_parallel_maintenance_workers = 2; SET min_parallel_table_scan_size = 0; SET sift.test_limits = ''f2_granule_rows=64''; SET sift.test_build_gate = on; SET statement_timeout = ''120s''');
+SELECT dblink_exec('cic', 'SET sift.async_maintenance = off; SET max_parallel_maintenance_workers = 2; SET min_parallel_table_scan_size = 0; SET sift.test_limits = ''f2_granule_rows=64''; SET sift.test_create_format1 = off; SET sift.test_build_gate = on; SET statement_timeout = ''120s''');
 SELECT dblink_send_query('cic', 'CREATE UNIQUE INDEX CONCURRENTLY facts_entity ON facts USING sift_col (entity_id) WITH (track_changes = off)');
 DO $$ BEGIN PERFORM wait_gate(21); END $$;
 

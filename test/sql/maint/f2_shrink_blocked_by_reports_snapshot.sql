@@ -4,6 +4,7 @@
 -- an open snapshot, and clear it back to NULL once the snapshot ends.
 
 \set ON_ERROR_STOP on
+DO $$ BEGIN IF current_setting('sift.test_create_format1', true) IS NOT NULL THEN PERFORM set_config('sift.test_create_format1', 'off', false); END IF; END $$;
 CREATE EXTENSION IF NOT EXISTS pg_sift;
 
 CREATE TABLE mem1 (
