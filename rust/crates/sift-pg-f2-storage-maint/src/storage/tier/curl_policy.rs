@@ -335,11 +335,10 @@ unsafe fn curl_state_close_inner(c: *mut CSiftCurl) {
     }
     unsafe {
         let raw = (*c).rs;
-        if raw.is_null() {
-            return;
-        }
         (*c).rs = ptr::null_mut();
-        let mut st = Box::from_raw(raw.cast::<CurlMultiState>());
+        let Some(mut st) = sift_pg_base::guard::take_raw_box(raw.cast::<CurlMultiState>()) else {
+            return;
+        };
         let cr = &*c;
         for xf in st.drain_all() {
             if xf.added && xf.easy != 0 {
@@ -351,8 +350,7 @@ unsafe fn curl_state_close_inner(c: *mut CSiftCurl) {
             if xf.headers != 0 {
                 (cr.slist_free_all)((xf.headers as *mut u8).cast());
             }
-            if xf.xfer_box != 0 {
-                let bx = Box::from_raw(xf.xfer_box as *mut CCurlXferData);
+            if let Some(bx) = sift_pg_base::guard::take_raw_box(xf.xfer_box as *mut CCurlXferData) {
                 if !bx.held.is_null() {
                     sift_curl_c_free_err(bx.held);
                 }
@@ -423,7 +421,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_submit(
                 if !hdrs.is_null() {
                     (cr.slist_free_all)(hdrs);
                 }
-                drop(Box::from_raw(xfer_box));
+                sift_pg_base::guard::drop_raw_box(xfer_box);
                 let _ = write_tier_err(
                     tier_err,
                     SIFT_TIER_E_IO,
@@ -513,10 +511,9 @@ pub(crate) unsafe fn sift_rs_curl_multi_pop(
         let Some(xf) = st.pop_done(owner as usize) else {
             return Ok(());
         };
-        if xf.xfer_box == 0 {
+        let Some(bx) = sift_pg_base::guard::take_raw_box(xf.xfer_box as *mut CCurlXferData) else {
             return Ok(());
-        }
-        let bx = Box::from_raw(xf.xfer_box as *mut CCurlXferData);
+        };
         if !bx.held.is_null() {
             held_out.write(bx.held);
             found_out.write(true);
@@ -569,8 +566,7 @@ pub(crate) unsafe fn sift_rs_curl_multi_cancel(
         if xf.headers != 0 {
             (cr.slist_free_all)((xf.headers as *mut u8).cast());
         }
-        if xf.xfer_box != 0 {
-            let bx = Box::from_raw(xf.xfer_box as *mut CCurlXferData);
+        if let Some(bx) = sift_pg_base::guard::take_raw_box(xf.xfer_box as *mut CCurlXferData) {
             if !bx.held.is_null() {
                 sift_curl_c_free_err(bx.held);
             }

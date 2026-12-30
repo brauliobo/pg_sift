@@ -611,9 +611,7 @@ pub unsafe fn cd_chain_out_disk_ptr(o_p: *mut u8) -> *mut u8 {
     ptr::from_mut(&mut o.d).cast()
 }
 pub unsafe fn cd_chain_out_drop(o_p: *mut u8) {
-    if !o_p.is_null() {
-        unsafe { drop(Box::from_raw(o_p.cast::<ChainOutRs>())) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(o_p.cast::<ChainOutRs>()) };
 }
 pub unsafe fn cd_entry_zero(out: *mut u8) {
     unsafe {

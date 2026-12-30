@@ -67,7 +67,7 @@ pub(crate) unsafe fn two_shared_sel_unref(s: *mut TwoSharedSel) {
         unsafe {
             (*s).refs -= 1;
             if (*s).refs == 0 {
-                drop(Box::from_raw(s));
+                sift_pg_base::guard::drop_raw_box(s);
             }
         }
     }
@@ -84,7 +84,9 @@ pub(crate) unsafe fn two_shared_comp_unref(c: *mut TwoSharedComp) {
         unsafe {
             (*c).refs -= 1;
             if (*c).refs == 0 {
-                let bx = Box::from_raw(c);
+                let Some(bx) = sift_pg_base::guard::take_raw_box(c) else {
+                    return;
+                };
                 preagg_span_unref(bx.gran.span);
                 if !bx.ix.slots.is_null() {
                     sift_f2pg_two_pfree(bx.ix.slots.cast());
@@ -105,7 +107,7 @@ pub(crate) unsafe fn two_shared_dim_unref(d: *mut TwoSharedDim) {
         unsafe {
             (*d).refs -= 1;
             if (*d).refs == 0 {
-                drop(Box::from_raw(d));
+                sift_pg_base::guard::drop_raw_box(d);
             }
         }
     }
@@ -122,7 +124,7 @@ pub(crate) unsafe fn two_shared_dist_unref(d: *mut TwoSharedDist) {
         unsafe {
             (*d).refs -= 1;
             if (*d).refs == 0 {
-                drop(Box::from_raw(d));
+                sift_pg_base::guard::drop_raw_box(d);
             }
         }
     }

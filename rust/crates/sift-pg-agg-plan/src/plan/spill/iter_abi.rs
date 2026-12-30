@@ -49,9 +49,7 @@ pub unsafe fn gspill_iter_set_owned_inner(
     unsafe { (*it.cast::<RsGroupSpillIter>()).owned_slot = slot.cast() };
 }
 pub unsafe fn gspill_iter_drop_mem_inner(p: *mut RsGroupSpillIter) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RsGroupSpillIter>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p) };
 }
 pub unsafe fn gspill_iter_next_inner(
     it: *mut RsGroupSpillIter,

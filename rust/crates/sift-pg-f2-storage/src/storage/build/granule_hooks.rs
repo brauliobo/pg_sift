@@ -785,10 +785,9 @@ pub unsafe fn sift_f2d_uniq_filter_finish(
 ) -> *mut c_void {
     unsafe {
         sift_pg_base::guard::write_opt(len_out, 0);
-        if b.is_null() {
+        let Some(br) = sift_pg_base::guard::take_raw_box(b.cast::<UniqFilterBuild>()) else {
             return ptr::null_mut();
-        }
-        let br = Box::from_raw(b.cast::<UniqFilterBuild>());
+        };
         if !br.scratch.is_null() {
             crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(br.scratch);
         }

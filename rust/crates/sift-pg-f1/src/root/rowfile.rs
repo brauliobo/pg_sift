@@ -267,10 +267,9 @@ pub(crate) unsafe fn sift_rs_rowfile_get(
 }
 pub(crate) unsafe fn sift_rs_rowfile_close(rf: *mut SiftRowFileRs) -> Result<(), SiftError> {
     unsafe {
-        if rf.is_null() {
+        let Some(mut boxed) = sift_pg_base::guard::take_raw_box(rf.cast::<SiftRowFileRs>()) else {
             return Ok(());
-        }
-        let mut boxed = Box::from_raw(rf.cast::<SiftRowFileRs>());
+        };
         sift_cpg_mcxt_disarm_drop(boxed.drop_slot.cast());
         let file = boxed.file;
         boxed.file = ptr::null_mut();

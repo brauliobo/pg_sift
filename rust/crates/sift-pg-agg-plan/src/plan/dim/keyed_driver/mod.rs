@@ -132,9 +132,7 @@ pub struct CDkArgs {
     pub pval: CShmKeyedProbeVal,
 }
 pub unsafe fn keyed_local_drop(p: *mut sift_abi::PgNode) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<KeyedLocalCache>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<KeyedLocalCache>()) };
 }
 fn rel_loc_from_c(v: CRelFileLocator) -> RelLoc {
     RelLoc {

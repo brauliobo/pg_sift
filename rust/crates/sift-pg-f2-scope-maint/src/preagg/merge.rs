@@ -109,9 +109,7 @@ pub(crate) unsafe fn sift_rs_preagg_merge_groups_new(
     }
 }
 pub(crate) unsafe fn sift_rs_preagg_merge_groups_free(handle: *mut c_void) {
-    if !handle.is_null() {
-        unsafe { drop(Box::from_raw(handle.cast::<MergeGroupsState>())) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(handle.cast::<MergeGroupsState>()) };
 }
 pub(crate) unsafe fn sift_rs_preagg_merge_granule(
     handle: *mut c_void,

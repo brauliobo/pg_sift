@@ -696,10 +696,9 @@ pub unsafe fn sift_corr_row_diff_after_fold(
     dead: *const *const u64,
 ) {
     unsafe {
-        if snap.is_null() {
+        let Some(snap_box) = sift_pg_base::guard::take_raw_box(snap) else {
             return;
-        }
-        let snap_box = Box::from_raw(snap);
+        };
         if !buf.is_null() && !after.is_null() {
             let br = &mut *buf;
             let an = (*after.cast::<CSiftRowBuf>()).n as usize;

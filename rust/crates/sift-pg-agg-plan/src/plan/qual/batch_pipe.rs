@@ -56,9 +56,7 @@ pub struct RustBq {
     pub narrow: Vec<*mut i32>,
 }
 unsafe extern "C" fn drop_bq(p: *mut c_void) {
-    if !p.is_null() {
-        let _ = unsafe { Box::from_raw(p.cast::<RustBq>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RustBq>()) };
 }
 #[derive(Debug)]
 pub struct S1QualPipeHost {

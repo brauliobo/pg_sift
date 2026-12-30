@@ -92,11 +92,6 @@ pub struct DimEnt {
     pub stale: bool,
     pub _owned: *mut OwnedSlot,
 }
-pub unsafe extern "C" fn drop_dim_ent(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<DimEnt>()) });
-    }
-}
 pub struct SiftDimTry {
     pub mcx: *mut HostMemCtx,
     pub rcx: *mut HostMemCtx,
@@ -138,11 +133,6 @@ impl core::fmt::Debug for SiftDimTry {
         f.debug_struct("SiftDimTry")
             .field("key", &self.key)
             .finish()
-    }
-}
-pub unsafe extern "C" fn drop_dim_try(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<SiftDimTry>()) });
     }
 }
 #[repr(C)]
@@ -273,7 +263,7 @@ fn syscache_ids() -> Result<[i32; 5], SiftError> {
             .compare_exchange(ptr::null_mut(), boxed, Ordering::AcqRel, Ordering::Acquire)
             .is_err()
         {
-            drop(Box::from_raw(boxed));
+            sift_pg_base::guard::drop_raw_box(boxed);
         }
         Ok(ids)
     }

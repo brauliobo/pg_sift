@@ -229,7 +229,7 @@ pub(crate) unsafe fn sift_tier_list_close(be: *mut CTierBackend, page: *mut CTie
         let (b, p) = (&*be, &mut *page);
         if !p.cursor.is_null() {
             if b.is_local {
-                drop(Box::from_raw(p.cursor.cast::<FileListCursor>()));
+                sift_pg_base::guard::drop_raw_box(p.cursor.cast::<FileListCursor>());
             } else {
                 sift_host_free(p.cursor);
             }

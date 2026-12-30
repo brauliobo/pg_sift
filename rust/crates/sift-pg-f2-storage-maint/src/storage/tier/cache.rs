@@ -528,7 +528,7 @@ pub(crate) unsafe fn tier_cache_destroy_rs(c: *mut CSiftTierCache) {
         let eng = (*c).engine;
         if !eng.is_null() {
             (*c).engine = ptr::null_mut();
-            drop(Box::from_raw(eng.cast::<TierCacheHost>()));
+            sift_pg_base::guard::drop_raw_box(eng.cast::<TierCacheHost>());
         }
     }
 }

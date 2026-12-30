@@ -133,10 +133,9 @@ pub(crate) unsafe fn probe_open_impl(
     }
 }
 pub unsafe fn probe_close_impl(h: *mut SegmentHeapProbe) -> Result<(), SiftError> {
-    if h.is_null() {
+    let Some(pr) = (unsafe { sift_pg_base::guard::take_raw_box(h) }) else {
         return Ok(());
-    }
-    let pr = unsafe { Box::from_raw(h.cast::<SegmentHeapProbe>()) };
+    };
     unsafe { sift_r3_probe_close_rel(pr.rel) }
 }
 pub(crate) unsafe fn probe_key_impl(

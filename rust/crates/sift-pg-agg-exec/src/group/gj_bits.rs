@@ -114,10 +114,9 @@ pub unsafe fn sift_rs_gj_bits_set(b: *mut c_void, ord: u64, err: &mut SiftErrBuf
 
 pub unsafe fn sift_rs_gj_bits_close(b: *mut c_void) {
     unsafe {
-        if b.is_null() {
+        let Some(gb) = sift_pg_base::guard::take_raw_box(b.cast::<RsGjBits>()) else {
             return;
-        }
-        let gb = Box::from_raw(b.cast::<RsGjBits>());
+        };
         if !gb.file.is_null() {
             sift_host_buffile_close(gb.file);
         }
@@ -125,8 +124,5 @@ pub unsafe fn sift_rs_gj_bits_close(b: *mut c_void) {
 }
 
 pub unsafe extern "C" fn sift_rs_gj_bits_drop_mem(b: *mut RsGjBits) {
-    if b.is_null() {
-        return;
-    }
-    let _ = unsafe { Box::from_raw(b) };
+    unsafe { sift_pg_base::guard::drop_raw_box(b) };
 }

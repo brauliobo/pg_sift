@@ -232,8 +232,9 @@ pub unsafe fn sift_f2_scope_lookup_free(ls_ptr: *mut *mut c_void) {
         }
         {
             *ls_ptr = ptr::null_mut();
-            let state = Box::from_raw(raw.cast::<LookupState>());
-            pg_lookup_ctx_free(state.pg_ctx.cast());
+            if let Some(state) = sift_pg_base::guard::take_raw_box(raw.cast::<LookupState>()) {
+                pg_lookup_ctx_free(state.pg_ctx.cast());
+            }
         }
     }
 }

@@ -668,10 +668,9 @@ pub unsafe fn sift_r3_dvb_finish(
     out: *mut *mut c_char,
 ) -> Result<(), SiftError> {
     unsafe {
-        if b.is_null() {
+        let Some(mut bx) = sift_pg_base::guard::take_raw_box(b) else {
             return Err(SiftError::invalid("dvb_finish: null builder"));
-        }
-        let mut bx = Box::from_raw(b);
+        };
         let (p, l) = dvb_finish_impl(&mut bx, ptr::null())?;
         *len_out = l;
         *out = p;

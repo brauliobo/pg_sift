@@ -217,9 +217,7 @@ pub unsafe fn sift_rs_par_words_new(sh_raw: *const CSiftParWordShape, cap: u32) 
     .cast()
 }
 pub unsafe extern "C" fn sift_rs_par_words_drop(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RsParWords>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsParWords>()) };
 }
 pub unsafe fn sift_rs_par_words_reset(p: *mut RsParWords) {
     let w = unsafe { &mut *p.cast::<RsParWords>() };

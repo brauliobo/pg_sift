@@ -76,9 +76,7 @@ pub unsafe fn sift_rs_dyn_builder_create(cfg: *const CSiftDynConfig) -> *mut c_v
     }
 }
 pub unsafe fn sift_rs_dyn_builder_drop(b: *mut c_void) {
-    if !b.is_null() {
-        drop(unsafe { Box::from_raw(b.cast::<RsDynBuilder>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(b.cast::<RsDynBuilder>()) };
 }
 #[inline]
 unsafe fn builder_mut<'a>(b: *mut RsDynBuilder) -> Option<&'a mut DynBuilder> {
@@ -197,9 +195,7 @@ pub unsafe fn sift_rs_dyn_builder_finish(b: *mut c_void) -> *mut c_void {
     Box::into_raw(Box::new(RsDynPart::from_part(part))).cast()
 }
 pub unsafe fn sift_rs_dyn_part_drop(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RsDynPart>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsDynPart>()) };
 }
 pub unsafe fn sift_rs_dyn_part_stats(p: *const c_void) -> CSiftDynStats {
     if p.is_null() {

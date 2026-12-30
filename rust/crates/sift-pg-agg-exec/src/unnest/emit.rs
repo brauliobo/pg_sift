@@ -376,9 +376,7 @@ pub fn sift_rs_un_pair_buf_new(
     Box::into_raw(Box::new(UnnestPairBuf::new(ts, ws, tids, tl, tbv))).cast()
 }
 pub unsafe extern "C" fn sift_rs_un_pair_buf_drop(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<UnnestPairBuf>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<UnnestPairBuf>()) };
 }
 unsafe fn flush_pair_buf_inner(
     buf: &mut UnnestPairBuf,

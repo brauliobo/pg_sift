@@ -74,9 +74,7 @@ pub fn sift_rs_un_row_tests_buf_new() -> *mut c_void {
     Box::into_raw(Box::new(RowTestsScratch::new())).cast()
 }
 pub unsafe extern "C" fn sift_rs_un_row_tests_buf_drop(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RowTestsScratch>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RowTestsScratch>()) };
 }
 #[derive(Debug)]
 pub struct SiftRsUnElemEvalChunksArgs<'a0> {

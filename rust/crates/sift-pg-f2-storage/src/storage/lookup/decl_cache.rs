@@ -218,9 +218,7 @@ pub unsafe fn sift_rs_dirty_view_insert(
     Ok(())
 }
 pub unsafe fn sift_rs_lookup_cache_free(h: *mut c_void) {
-    if !h.is_null() {
-        unsafe { drop(Box::from_raw(h.cast::<LookupCacheHost>())) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(h.cast::<LookupCacheHost>()) };
 }
 pub unsafe fn sift_rs_str_pool_find(
     h: *const c_void,

@@ -73,9 +73,7 @@ pub unsafe fn sift_rs_mf_batch_set_owner(ptr: *mut ManifestBatchHandle, owned: *
     }
 }
 pub unsafe extern "C" fn sift_rs_mf_batch_free(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        let _ = unsafe { Box::from_raw(ptr.cast::<ManifestBatchHandle>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<ManifestBatchHandle>()) };
 }
 pub unsafe fn sift_rs_mf_batch_put(
     ptr: *mut ManifestBatchHandle,

@@ -596,9 +596,7 @@ pub(crate) fn sift_rs_f1_scan_new() -> *mut c_void {
     Box::into_raw(Box::new(F1ScanEngine::default())).cast()
 }
 pub(crate) unsafe fn sift_rs_f1_scan_free(rs: *mut F1ScanEngine) {
-    if !rs.is_null() {
-        let _ = unsafe { Box::from_raw(rs.cast::<F1ScanEngine>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(rs) };
 }
 pub(crate) unsafe fn sift_rs_f1_scan_open_state(
     rs: *mut F1ScanEngine,

@@ -12,10 +12,9 @@ use sift_gpu::{SIFT_VK_MAXCOLS, SiftVkKey, SiftVkTabKey, wire_gran_meta};
 use sift_host::SiftError;
 use sift_pg_base::pg::frame::{global as pg_global, pg_result_out};
 pub unsafe extern "C" fn sift_rs_gpu_f2_drop_priv(priv_ptr: *mut GpuPlanPriv) {
-    if priv_ptr.is_null() {
+    let Some(mut pv) = (unsafe { sift_pg_base::guard::take_raw_box(priv_ptr) }) else {
         return;
-    }
-    let mut pv = unsafe { Box::from_raw(priv_ptr) };
+    };
     release_pins(&mut pv);
 }
 pub unsafe extern "C" fn sift_gpu_f2_tab_key(

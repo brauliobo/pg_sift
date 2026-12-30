@@ -184,7 +184,7 @@ pub unsafe fn group_bulk_free(g_raw: *mut c_void) {
         let g = &mut *g_raw.cast::<CSiftAggGroup>();
         let b = g.bulk.cast::<RsAggBulk>();
         if !b.is_null() {
-            drop(Box::from_raw(b));
+            sift_pg_base::guard::drop_raw_box(b);
             g.bulk = ptr::null_mut();
         }
     }

@@ -313,7 +313,9 @@ pub unsafe fn sift_r3_dv_image_merge(
                 }
             }
         }
-        let mut bx = Box::from_raw(b);
+        let Some(mut bx) = sift_pg_base::guard::take_raw_box(b) else {
+            return Err(SiftError::invalid("dvb_finish: null builder"));
+        };
         let (ptr, out_len) = dvb_finish_impl(&mut bx, ptr::null())?;
         *len = out_len;
         *out = ptr;

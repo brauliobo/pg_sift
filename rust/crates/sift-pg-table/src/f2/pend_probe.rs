@@ -20,7 +20,7 @@ pub fn sift_rs_pend_probe_new() -> *mut PendingProbe {
     Box::into_raw(Box::new(PendingProbe::default()))
 }
 pub unsafe fn sift_rs_pend_probe_free(probe: *mut PendingProbe) {
-    drop(unsafe { Box::from_raw(probe) });
+    unsafe { sift_pg_base::guard::drop_raw_box(probe) };
 }
 pub unsafe fn sift_rs_pend_probe_page(
     probe: *mut PendingProbe,
@@ -116,9 +116,7 @@ pub unsafe fn sift_rs_f2_orphan_batch_take(
     }
 }
 pub unsafe fn sift_rs_f2_orphan_batch_free(b: *mut c_void) {
-    if !b.is_null() {
-        let _ = unsafe { Box::from_raw(b.cast::<F2OrphanBatch>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(b.cast::<F2OrphanBatch>()) };
 }
 pub fn sift_rs_f2_vm_clear_stripes(ranges: &[CClearRange]) -> u32 {
     let rs = ranges;

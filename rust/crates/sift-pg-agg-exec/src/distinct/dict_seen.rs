@@ -62,9 +62,7 @@ pub fn sift_rs_dictseen_create(cap_bytes: u64) -> *mut SiftRsDictSeen {
     Box::into_raw(state)
 }
 pub unsafe extern "C" fn sift_rs_dictseen_drop(p: *mut c_void) {
-    if !p.is_null() {
-        unsafe { drop(Box::from_raw(p.cast::<SiftRsDictSeen>())) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<SiftRsDictSeen>()) };
 }
 pub unsafe fn sift_dictseen_fits(src: *const CSiftDictSrc) -> bool {
     unsafe {

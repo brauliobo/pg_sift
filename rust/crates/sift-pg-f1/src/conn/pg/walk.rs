@@ -251,8 +251,7 @@ pub(crate) unsafe fn sift_r3_conn_walk_end(
     walk: *mut ConnWalkHandle,
     _err: &mut SiftErrBuf,
 ) -> SiftStatus {
-    if !walk.is_null() {
-        let mut h = unsafe { Box::from_raw(walk) };
+    if let Some(mut h) = unsafe { sift_pg_base::guard::take_raw_box(walk) } {
         if h.pages.is_null() {
             unsafe { sift_tomb_key_end(&mut h.walk) };
         }

@@ -112,7 +112,7 @@ fn pool() -> &'static PoolState {
         {
             Ok(_) => &*fresh,
             Err(existing) => {
-                drop(Box::from_raw(fresh));
+                sift_pg_base::guard::drop_raw_box(fresh);
                 &*existing
             }
         }

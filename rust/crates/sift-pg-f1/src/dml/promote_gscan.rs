@@ -266,9 +266,7 @@ pub(crate) fn sift_rs_f1_gnav_new(nsrc: c_int) -> *mut c_void {
     Box::into_raw(Box::new(F1GScanNav::new(nsrc))).cast()
 }
 pub(crate) unsafe fn sift_rs_f1_gnav_free(nav: *mut F1GScanNav) {
-    if !nav.is_null() {
-        let _ = unsafe { Box::from_raw(nav.cast::<F1GScanNav>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(nav) };
 }
 pub(crate) unsafe fn sift_rs_f1_gnav_range(nav: *mut F1GScanNav, sb_lo: u32, sb_hi: u32) {
     if !nav.is_null() {

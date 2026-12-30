@@ -11,7 +11,6 @@ use crate::abi::pg_leaves::{
     fast_barrier, fast_lock_acquire, fast_lock_release, invariant_check, mcxt_alloc,
     mcxt_alloc_huge, mcxt_create_small, mcxt_cur, mcxt_switch, palloc0, par_worker_num,
     pwt_pg_entry, repalloc_huge_try, shm_mq_receive, shm_mq_send, sift_ht_ext, sift_rec_table_init,
-    sift_rs_own,
 };
 use crate::abi::vec::{CSiftAggSlot64, CSiftSaltedHT};
 use crate::abi::win_topn::CSiftRecBuf;
@@ -50,11 +49,6 @@ pub struct CSiftRadixLocal {
     has_ht: bool,
     rec: CSiftRecBuf,
 }
-unsafe extern "C" fn drop_radix_stage(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RadixStageBuf>()) });
-    }
-}
 unsafe fn local_alloc(
     c: *mut CSiftParCoord,
     sh: *const CSiftRadixShape,
@@ -69,14 +63,13 @@ unsafe fn local_alloc(
             let lcap = (*c).local_cap;
             c_try(|| sift_rec_table_init(&raw mut (*l).ht, lcap, &*sh))?;
         }
-        let stage = Box::into_raw(Box::new(RadixStageBuf::new(
-            (*c).n_parts,
-            (*c).radix_bits,
-            (*c).stage_cap,
-        )));
-        (*l).stage = stage;
         let cx = mcxt_cur();
-        (*l).stage_own = c_try(|| sift_rs_own(cx, stage.cast(), drop_radix_stage))?;
+        let (stage, stage_own) = sift_pg_base::pg::mcxt::pg_own_box(
+            cx,
+            RadixStageBuf::new((*c).n_parts, (*c).radix_bits, (*c).stage_cap),
+        )?;
+        (*l).stage = stage;
+        (*l).stage_own = stage_own.cast();
     }
     Ok(l)
 }
@@ -555,11 +548,6 @@ pub struct CSiftRadixSink {
     rs: *mut RadixSinkBuf,
     own: *mut c_void,
 }
-unsafe extern "C" fn drop_radix_sink(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RadixSinkBuf>()) });
-    }
-}
 unsafe fn sink_send(mqh: *mut sift_abi::handles::ShmMqHandle, d: &[u8]) -> Result<(), SiftError> {
     let res = unsafe { c_try(|| shm_mq_send(mqh, d.len(), d.as_ptr().cast(), false, true)) }?;
     if res == PG_SHM_MQ_DETACHED {
@@ -584,10 +572,13 @@ pub unsafe extern "C" fn sift_radix_sink_new(
             (*s).consume = consume;
             (*s).arg = arg;
             if !mqh.is_null() {
-                let rs = Box::into_raw(Box::new(RadixSinkBuf::new(SIFT_RADIX_PAYLOAD as usize)));
-                (*s).rs = rs;
                 let cx = mcxt_cur();
-                (*s).own = c_try(|| sift_rs_own(cx, rs.cast(), drop_radix_sink))?;
+                let (rs, own) = sift_pg_base::pg::mcxt::pg_own_box(
+                    cx,
+                    RadixSinkBuf::new(SIFT_RADIX_PAYLOAD as usize),
+                )?;
+                (*s).rs = rs;
+                (*s).own = own.cast();
             }
             Ok(s)
         })

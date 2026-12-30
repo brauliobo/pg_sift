@@ -199,9 +199,7 @@ pub unsafe fn sift_col_delta_pass_begin(
     }
 }
 pub unsafe fn sift_col_delta_pass_end(p: *mut SiftColDeltaPassRs) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p) };
 }
 pub unsafe fn sift_col_delta_pass_class(
     p: &mut SiftColDeltaPassRs,
@@ -419,7 +417,7 @@ pub unsafe fn sift_col_delta_compact_plan_free(plan: *mut CSiftColDeltaCompactPl
         }
         let p = &mut *plan;
         if !p.fate.is_null() {
-            drop(Box::from_raw(p.fate.cast::<Vec<u8>>()));
+            sift_pg_base::guard::drop_raw_box(p.fate.cast::<Vec<u8>>());
             p.fate = ptr::null_mut();
         }
         cdc_fate_free(plan);
@@ -442,10 +440,9 @@ pub unsafe fn sift_col_delta_carry_begin(
 }
 pub unsafe fn sift_col_delta_carry_free(c: *mut SiftColDeltaCarryRs) {
     unsafe {
-        if c.is_null() {
+        let Some(mut b) = sift_pg_base::guard::take_raw_box(c) else {
             return;
-        }
-        let mut b = Box::from_raw(c);
+        };
         sift_col_delta_batch_free((&raw mut b.page));
         cdc_run_free(b.run_opaque);
     }

@@ -45,9 +45,7 @@ pub unsafe extern "C" fn sift_mstats_begin(ncols: u16) -> *mut SiftMStatsBuilder
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_mstats_free(b: *mut SiftMStatsBuilder) {
-    if !b.is_null() {
-        drop(unsafe { Box::from_raw(b) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(b) };
 }
 fn col_acc_mut(b: &mut SiftMStatsBuilder, c: i32, repeat: u64) -> Option<&mut MColAcc> {
     if c < 0 || repeat == 0 {
@@ -273,11 +271,10 @@ pub unsafe extern "C" fn sift_mstats_finish(
     len: *mut u64,
 ) -> *mut c_void {
     unsafe {
-        if b.is_null() {
+        let Some(br) = sift_pg_base::guard::take_raw_box(b) else {
             sift_pg_base::guard::write_opt(len, 0);
             return ptr::null_mut();
-        }
-        let br = Box::from_raw(b);
+        };
         let (nc, nj) = (usize::from(br.ncols), usize::from(br.njoints));
         let mut cols = vec![SiftMStatsCol::default(); nc];
         let mut col_ndvs = Vec::with_capacity(nc);

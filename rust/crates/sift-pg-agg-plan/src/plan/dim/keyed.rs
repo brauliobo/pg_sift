@@ -56,11 +56,6 @@ impl core::fmt::Debug for RsKeyedDim {
             .finish()
     }
 }
-pub unsafe extern "C" fn drop_rs_keyed_dim(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RsKeyedDim>()) });
-    }
-}
 unsafe extern "C" fn probe_abort_cb(arg: *mut c_void) {
     unsafe {
         if arg.is_null() {

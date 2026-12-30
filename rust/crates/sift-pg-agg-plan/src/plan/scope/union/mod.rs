@@ -20,7 +20,7 @@ use crate::plan::scope::union_probe::{
     sift_agg_scope_union_probe_has_member, sift_agg_scope_union_probe_has_via_key,
     sift_agg_scope_union_probe_open, union_ix_cache_inval,
 };
-use core::ffi::{c_int, c_void};
+use core::ffi::c_int;
 use core::ptr;
 use sift_abi::ffi::CSiftConnStamp;
 use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
@@ -72,11 +72,6 @@ pub struct UnionSemiProbeRt {
     via_key: i64,
     via_checked: bool,
     via_pass_all: bool,
-}
-unsafe extern "C" fn drop_union_probe_rt(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        drop(unsafe { Box::from_raw(ptr.cast::<UnionSemiProbeRt>()) });
-    }
 }
 pub extern "C" fn sift_rs_union_ix_cache_inval_cb() {
     union_ix_cache_inval();

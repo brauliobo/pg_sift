@@ -10,14 +10,14 @@ use crate::plan::node::datum::{
 use crate::plan::node::{
     INT8OID, OwnedSlot, SAGG_C_TEXT, SIFT_AGG_MAX_KEYS, SIFT_AGG_SCALE_DATUM, SIFT_VEC_ALIGN,
     SIFT_VEC_LEN, SIFT_VEC_PAD, SIFT_VEC_WORDS, SVD_EXTRACT, SVEC_DATUM, SVEC_DICT32, SVEC_I64,
-    SVEC_NUM256, SVEC_STRVIEW, agg_class, base_type, own_in_cx, owned_drop, pg_free,
-    pg_mcxt_create, rs_out, rs_void, text_bytes_equal,
+    SVEC_NUM256, SVEC_STRVIEW, agg_class, base_type, owned_drop, pg_free, pg_mcxt_create, rs_out,
+    rs_void, text_bytes_equal,
 };
 use crate::plan::spill::ht::{
     genkey_equal_res, genkey_find_res, genkey_free_res, genkey_intern_res, genkey_new_res,
     genkey_reset_res, genkey_value_hash_res,
 };
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_agg_vexpr::agg_root::{genkeys_presize_target, genkeys_raw_probe_step};
 use sift_agg_vexpr::datum::{agg_type_is_generic, next_dict_epoch};
@@ -66,11 +66,6 @@ impl core::fmt::Debug for RsAggGenKeys {
         f.debug_struct("RsAggGenKeys")
             .field("nkeys", &self.nkeys)
             .finish()
-    }
-}
-unsafe extern "C" fn drop_rs_genkeys(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RsAggGenKeys>()) });
     }
 }
 #[inline]
@@ -309,10 +304,9 @@ pub fn genkeys_new_res(
         let Some(gk) = g else {
             return Ok(ptr::null_mut());
         };
-        let raw = Box::into_raw(gk);
+        let (raw, owned) = sift_pg_base::pg::mcxt::pg_own_box(cx, *gk)?;
         (*raw).spec.key = (*raw).key_cols.as_mut_ptr();
-        let owned = own_in_cx(cx, raw.cast(), drop_rs_genkeys)?;
-        (*raw).owned = owned;
+        (*raw).owned = owned.cast();
         Ok(raw)
     }
 }

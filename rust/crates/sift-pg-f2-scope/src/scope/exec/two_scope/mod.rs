@@ -400,9 +400,7 @@ pub unsafe fn sift_rs_two_scope_ent_month_match(
     }
 }
 pub unsafe fn sift_rs_two_scope_collector_drop(ptr: *mut TwoScopeCollectorHandle) {
-    if !ptr.is_null() {
-        drop(unsafe { Box::from_raw(ptr) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr) };
 }
 pub fn sift_rs_two_scope_build_group_acc(
     plans: &[TwoScopeAccPlanC],

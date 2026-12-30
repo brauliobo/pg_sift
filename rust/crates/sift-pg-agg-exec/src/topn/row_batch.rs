@@ -312,7 +312,9 @@ pub unsafe extern "C" fn sift_agg_row_batch_end(b: *mut CSiftAggRowBatch) {
     }
     unsafe {
         pwt_pg_entry(|| {
-            let bx = Box::from_raw(b);
+            let Some(bx) = sift_pg_base::guard::take_raw_box(b) else {
+                return Ok(());
+            };
             for d in 0..bx.ndims {
                 if !bx.dims[d].slot.is_null() {
                     let sl = bx.dims[d].slot;

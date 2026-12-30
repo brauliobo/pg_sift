@@ -136,9 +136,7 @@ pub(crate) unsafe fn sift_rs_f1_shrink_layout(
     }
 }
 pub(crate) unsafe fn sift_store_shrink_layout_free(l: *mut RsShrinkLayout) {
-    if !l.is_null() {
-        drop(unsafe { Box::from_raw(l) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(l) };
 }
 pub(crate) fn sift_store_shrink_above(lay: &RsShrinkLayout, keep: u32) -> i64 {
     let mut blocks: i64 = lay.chain.iter().filter(|&&b| b >= keep).count() as i64;

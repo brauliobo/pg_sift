@@ -369,9 +369,7 @@ pub unsafe fn sift_rs_sweep_plan_new(
     }
 }
 pub unsafe extern "C" fn sift_rs_sweep_plan_drop(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RsSweepPlan>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsSweepPlan>()) };
 }
 pub unsafe fn sift_rs_sweep_route_batch(
     p: *mut RsSweepPlan,

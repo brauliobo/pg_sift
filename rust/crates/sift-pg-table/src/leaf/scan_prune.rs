@@ -17,15 +17,15 @@ use crate::leaf::{CSiftF2PgIo, d_op, hold_pin_try, sift_f2_pg_gate, sift_f2_pg_p
 use crate::types::{
     CColView, CF2KeySet, CF2TimeWin, CSiftColDeltaGranMap, CSiftDictPredCache, CSiftF2GranuleBuf,
     CSiftF2PartPin, CSiftF2Rel, CSiftF2Store, CSiftKeyPlan, CSiftPartTailView, CSiftPartitionEntry,
-    CSiftPlanSnapshot, CSiftPredSet, CSiftZone, sift_host_mcxt_register_cb,
+    CSiftPlanSnapshot, CSiftPredSet, CSiftZone,
 };
 use core::ffi::{c_int, c_void};
 use core::mem::size_of;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::agg::{SIFT_CELL_F8, SIFT_CELL_INT, SIFT_CELL_STR};
 use sift_abi::format::SIFT_PART_EXT_SLAB;
 use sift_abi::pg::BLCKSZ;
-use sift_abi::{HostRel, SiftErrBuf};
 use sift_f2_manifest::wire::SiftPartitionEntry;
 use sift_host::SiftError;
 use sift_pg_base::abi::consts_shared::{
@@ -70,11 +70,6 @@ pub(crate) struct PruneStateRs {
     part_sq: Vec<*mut c_void>,
     part_miss: Vec<bool>,
 }
-unsafe extern "C" fn prune_drop_cb(arg: *mut c_void) {
-    if !arg.is_null() {
-        unsafe { drop(Box::from_raw(arg.cast::<PruneStateRs>())) };
-    }
-}
 pub unsafe fn sift_rs_f2_prune_new(
     preds: (*const c_void, *mut c_void, c_int),
     att_bloom: u64,
@@ -85,7 +80,7 @@ pub unsafe fn sift_rs_f2_prune_new(
 ) -> *mut c_void {
     let (preds, psets, npreds) = preds;
     unsafe {
-        let mut st = Box::new(PruneStateRs {
+        let st = PruneStateRs {
             preds,
             psets,
             npreds,
@@ -100,14 +95,14 @@ pub unsafe fn sift_rs_f2_prune_new(
             part_skip: ptr::null_mut(),
             part_sq: Vec::new(),
             part_miss: Vec::new(),
-        });
-        if !st.keys.bound_plan.is_null() {
-            st.keys.bound_plan = ptr::from_ref(&st.plan).cast();
-        }
-        let raw = Box::into_raw(st);
+        };
         let cur = sift_r3_mcxt_current();
-        let mut eb = SiftErrBuf::default();
-        let _ = sift_host_mcxt_register_cb(cur, prune_drop_cb, raw.cast(), &mut eb);
+        let Ok((raw, _)) = sift_pg_base::pg::mcxt::pg_own_box(cur, st) else {
+            return ptr::null_mut();
+        };
+        if !(*raw).keys.bound_plan.is_null() {
+            (*raw).keys.bound_plan = ptr::from_ref(&(*raw).plan).cast();
+        }
         raw.cast()
     }
 }

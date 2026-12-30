@@ -261,9 +261,7 @@ unsafe fn rs_ob_set_xstamp(e: *mut SiftSegEntry, xw: *const c_void) {
     }
 }
 unsafe fn colb_old_close(o: *mut ColOld) {
-    if !o.is_null() {
-        let b = unsafe { Box::from_raw(o) };
-
+    if let Some(b) = unsafe { sift_pg_base::guard::take_raw_box(o) } {
         let _ = unsafe { pg::col_rel_file_view_close(b.view.cast()) };
     }
 }
@@ -571,9 +569,7 @@ pub(crate) unsafe fn close_chosen_plan(
     if !old.is_null() {
         unsafe { colb_old_close(old.cast()) };
     }
-    if !bt_owned.is_null() {
-        let _ = unsafe { Box::from_raw(bt_owned.cast::<BtPlan>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(bt_owned.cast::<BtPlan>()) };
     unsafe { mcxt_delete(cx) };
 }
 pub(crate) unsafe fn build_from_old(

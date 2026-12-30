@@ -57,7 +57,7 @@ unsafe fn open_dv_walk_state(
             pg::run(|eb| pg::raw::tomb_walk_begin((&raw mut (*ws).walk).cast(), log, eb))
         {
             let _ = host_result!(dv_settle_end_rs(dv_st));
-            drop(Box::from_raw(ws));
+            sift_pg_base::guard::drop_raw_box(ws);
             return Err(e);
         }
         Ok((ws, (*dv_st).rs))
@@ -237,10 +237,9 @@ pub(crate) unsafe fn end_dv_walk(
     fold: bool,
 ) -> Result<(), SiftError> {
     unsafe {
-        if state.is_null() {
+        let Some(ws) = sift_pg_base::guard::take_raw_box(state.cast::<DvWalkState>()) else {
             return Ok(());
-        }
-        let ws = Box::from_raw(state.cast::<DvWalkState>());
+        };
         let end_r =
             pg::run(|eb| pg::raw::tomb_walk_end((&raw const ws.walk).cast_mut().cast(), eb));
         let _ = host_result!(dv_settle_end_rs(ws.st));
@@ -405,10 +404,9 @@ pub(crate) unsafe fn reap_overflow_begin(
 }
 pub(crate) unsafe fn reap_overflow_end(state: *mut c_void) {
     unsafe {
-        if state.is_null() {
+        let Some(h) = sift_pg_base::guard::take_raw_box(state.cast::<HeapDeadRs>()) else {
             return;
-        }
-        let h = Box::from_raw(state.cast::<HeapDeadRs>());
+        };
         let _ = host_result!(sift_host_pg_mcxt_delete(h.scx));
         crate::col::pg_prim::sift_cpg_slot_drop(h.slot);
         let _ = pg::run(|eb| pg::raw::table_index_fetch_end(h.scan.cast(), eb));

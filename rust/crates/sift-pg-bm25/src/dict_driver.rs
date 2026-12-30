@@ -69,10 +69,8 @@ pub fn sift_rs_dw_new(packed: bool, pos2: bool, fmt64: bool, post_end: u64) -> *
 }
 
 pub unsafe fn sift_rs_dw_drop(w: *mut RsDictWriter) {
-    if !w.is_null() {
-        // SAFETY: `w` was allocated via `Box::into_raw` in `sift_rs_dw_new`.
-        drop(unsafe { Box::from_raw(w) });
-    }
+    // SAFETY: `w` was allocated via `Box::into_raw` in `sift_rs_dw_new`.
+    unsafe { sift_pg_base::guard::drop_raw_box(w) };
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -147,10 +145,8 @@ pub fn sift_rs_dr_open(
 }
 
 pub unsafe fn sift_rs_dr_drop(d: *mut RsDictReader) {
-    if !d.is_null() {
-        // SAFETY: `d` was allocated via `Box::into_raw` in `sift_rs_dr_open`.
-        drop(unsafe { Box::from_raw(d) });
-    }
+    // SAFETY: `d` was allocated via `Box::into_raw` in `sift_rs_dr_open`.
+    unsafe { sift_pg_base::guard::drop_raw_box(d) };
 }
 
 pub fn sift_rs_dr_set_fmt11(d: &mut RsDictReader) {
@@ -250,10 +246,8 @@ pub unsafe fn sift_rs_di_open(
 }
 
 pub unsafe fn sift_rs_di_drop(it: *mut RsDictIter) {
-    if !it.is_null() {
-        // SAFETY: `it` was allocated via `Box::into_raw` in `sift_rs_di_open`.
-        drop(unsafe { Box::from_raw(it) });
-    }
+    // SAFETY: `it` was allocated via `Box::into_raw` in `sift_rs_di_open`.
+    unsafe { sift_pg_base::guard::drop_raw_box(it) };
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -315,10 +309,8 @@ pub unsafe fn sift_rs_tm_new(
 }
 
 pub unsafe fn sift_rs_tm_drop(m: *mut RsTermMatcher) {
-    if !m.is_null() {
-        // SAFETY: `m` was allocated via `Box::into_raw` in `sift_rs_tm_new`.
-        drop(unsafe { Box::from_raw(m) });
-    }
+    // SAFETY: `m` was allocated via `Box::into_raw` in `sift_rs_tm_new`.
+    unsafe { sift_pg_base::guard::drop_raw_box(m) };
 }
 
 fn write_opt_cstr(opt: Option<&[u8]>, ptr_out: *mut *const c_char, len_out: &mut c_int) {

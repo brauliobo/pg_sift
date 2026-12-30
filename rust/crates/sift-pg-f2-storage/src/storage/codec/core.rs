@@ -146,9 +146,7 @@ pub unsafe fn sift_rs_cc_open(
     }
 }
 pub unsafe fn sift_rs_cc_drop(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        drop(unsafe { Box::from_raw(ptr.cast::<RsCcHandle>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<RsCcHandle>()) };
 }
 #[inline]
 unsafe fn handle_ref<'a>(p: *const RsCcHandle) -> Result<&'a RsCcHandle, SiftError> {

@@ -681,9 +681,7 @@ pub(crate) fn two_par_clone_outer_plan(op_raw: &StreamOuterPlan) -> *mut c_void 
 }
 
 pub(crate) unsafe fn two_par_drop_outer_plan(op_raw: *mut StreamOuterPlan) {
-    if !op_raw.is_null() {
-        drop(unsafe { Box::from_raw(op_raw) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(op_raw) };
 }
 
 pub(crate) unsafe fn two_par_fold_partials(fold: *mut u8, disjoint: u32) {

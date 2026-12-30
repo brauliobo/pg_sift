@@ -7,7 +7,6 @@ use crate::abi::pg_leaves::{
     group_dist_fused_merge_batch, group_dist_gflat_flush, group_dist_put_slot_prefix,
     group_dist_tiered_finish, group_spill_if_over, mcxt_alloc0, phase_visit, pwt_pg_entry,
     sift_bytes_init, sift_bytes_put, sift_bytes_reset, sift_bytes_room, sift_dist_cache_seen,
-    sift_rs_own,
 };
 use crate::abi::spec::CSiftAggSpec;
 use crate::abi::vec::CSiftAggSlot64;
@@ -316,23 +315,17 @@ pub struct CSiftAggParDist {
     key: CSiftBytes,
     rs: *mut ParDistBatcher,
 }
-unsafe extern "C" fn drop_dist_batcher(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<ParDistBatcher>()) });
-    }
-}
 pub unsafe fn sift_agg_par_dist_new(g: *mut CSiftAggGroup) -> *mut CSiftAggParDist {
     unsafe {
         pwt_pg_entry(|| {
             let cx = (*g).cx;
             let d = mcxt_alloc0(cx, size_of::<CSiftAggParDist>())?.cast::<CSiftAggParDist>();
             (*d).g = g;
-            let rs = Box::into_raw(Box::new(ParDistBatcher::new(
-                (*g).ndist.max(0) as usize,
-                (*g).nfused.max(0) as usize,
-            )));
+            let (rs, _) = sift_pg_base::pg::mcxt::pg_own_box(
+                cx,
+                ParDistBatcher::new((*g).ndist.max(0) as usize, (*g).nfused.max(0) as usize),
+            )?;
             (*d).rs = rs;
-            let _ = c_try(|| sift_rs_own(cx, rs.cast(), drop_dist_batcher))?;
             c_try(|| sift_bytes_init(&raw mut (*d).key, cx))?;
             Ok(d)
         })

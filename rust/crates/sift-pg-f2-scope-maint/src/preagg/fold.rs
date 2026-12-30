@@ -550,9 +550,7 @@ pub unsafe fn sift_rs_preagg_stream_new(
     }
 }
 pub unsafe fn sift_rs_preagg_stream_free(handle: *mut StreamFoldState) {
-    if !handle.is_null() {
-        unsafe { drop(Box::from_raw(handle)) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(handle) };
 }
 unsafe fn with_stream_inputs<R>(
     st: &mut StreamFoldState,
@@ -752,9 +750,7 @@ pub unsafe fn sift_rs_preagg_images_new(
     }
 }
 pub unsafe fn sift_rs_preagg_images_free(handle: *mut PreaggImageSet) {
-    if !handle.is_null() {
-        unsafe { drop(Box::from_raw(handle)) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(handle) };
 }
 pub unsafe fn sift_rs_preagg_image_intern(
     handle: *mut PreaggImageSet,

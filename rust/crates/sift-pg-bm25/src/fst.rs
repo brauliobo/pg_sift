@@ -19,9 +19,7 @@ pub fn sift_rs_fst_builder_new() -> *mut RsFstBuilder {
     }))
 }
 pub unsafe fn sift_rs_fst_builder_drop(b: *mut RsFstBuilder) {
-    if !b.is_null() {
-        let _ = unsafe { Box::from_raw(b) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(b) };
 }
 pub unsafe fn sift_rs_fst_builder_set_hash(b: *mut RsFstBuilder, fn_ptr: SiftFstHashFn) {
     if let Some(builder) = unsafe { b.as_mut() } {

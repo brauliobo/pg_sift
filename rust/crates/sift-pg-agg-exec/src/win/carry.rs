@@ -38,9 +38,7 @@ pub unsafe fn sift_rs_win_carry_create(spec: &CSiftWinCarrySpec) -> *mut c_void 
     Box::into_raw(Box::new(WinCarryTable::new(col_slot, typid, max_bytes))).cast()
 }
 pub unsafe extern "C" fn sift_rs_win_carry_drop(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<WinCarryTable>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<WinCarryTable>()) };
 }
 #[inline]
 fn datum_at(typid: u32, v: &VecView<'_>, r: usize) -> usize {

@@ -8,8 +8,8 @@ use crate::hooks::{
 use crate::plan::dim::cache::{
     CACHE_CX, DimEnt, DimStamp, SiftDimTry, dimcache_ent_pin, dimcache_expr_changed, dimcache_init,
     dimcache_journal_stamp, dimcache_journal_try, dimcache_pin_release_cb, dimcache_readable,
-    dimcache_same_storage, dimcache_type_sensitive, dimcache_unstable, drop_dim_ent, drop_dim_try,
-    index_loc_and_hash, journal_index, node_to_string, plain_scan, rel_meta, scan_expr,
+    dimcache_same_storage, dimcache_type_sensitive, dimcache_unstable, index_loc_and_hash,
+    journal_index, node_to_string, plain_scan, rel_meta, scan_expr,
 };
 use crate::plan::dim::registry::{
     CDimHashPair, dimcache_find_live_inner, dimcache_publish_inner, dimcache_retire_key_inner,
@@ -17,7 +17,7 @@ use crate::plan::dim::registry::{
 };
 use crate::plan::node::ca;
 use crate::plan::node::ca::Request;
-use crate::plan::node::{own_in_cx, pg_alloc_cx, pg_mcxt_create};
+use crate::plan::node::{pg_alloc_cx, pg_mcxt_create};
 use core::cell::Cell;
 use core::ptr;
 use sift_abi::ffi::{CRelFileLocator, CSiftConnStamp};
@@ -281,9 +281,8 @@ pub unsafe fn sift_dimcache_try(
             t.expr_epoch = expr_epoch();
             t.type_epoch = type_epoch();
         }
-        let raw = Box::into_raw(t);
-        let owned = own_in_cx(mcx, raw.cast(), drop_dim_try)?;
-        (*raw)._owned = owned;
+        let (raw, owned) = sift_pg_base::pg::mcxt::pg_own_box(mcx, *t)?;
+        (*raw)._owned = owned.cast();
         Ok(raw)
     }
 }
@@ -411,9 +410,8 @@ pub fn dimcache_ent_new(t: &SiftDimTry) -> Result<*mut DimEnt, SiftError> {
             e.index_loc = t.index_loc;
             e.stamp = t.stamp;
         }
-        let raw = Box::into_raw(e);
-        let owned = own_in_cx(t.rcx, raw.cast(), drop_dim_ent)?;
-        unsafe { (*raw)._owned = owned };
+        let (raw, owned) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(t.rcx, *e) }?;
+        unsafe { (*raw)._owned = owned.cast() };
         Ok(raw)
     })();
     unsafe { sift_r3_mcxt_switch(old) };

@@ -420,10 +420,9 @@ pub unsafe fn sift_rs_col_dead_add(d: *mut SiftColDeadRs, key: u64) -> Result<()
 }
 pub unsafe fn sift_rs_col_dead_end(d: *mut SiftColDeadRs) -> Result<(), SiftError> {
     unsafe {
-        if d.is_null() {
+        let Some(mut boxed) = sift_pg_base::guard::take_raw_box(d) else {
             return Ok(());
-        }
-        let mut boxed = Box::from_raw(d);
+        };
         let res = boxed.flush();
         if !boxed.cxt.is_null() {
             crate::execution_kernels::sift_r3_mcxt_delete(boxed.cxt);

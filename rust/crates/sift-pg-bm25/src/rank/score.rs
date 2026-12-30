@@ -661,8 +661,7 @@ pub(crate) unsafe fn rank_seek_unit_pages_rs(
 /* ---- Direct C-ABI lifecycle/setter exports ---- */
 pub unsafe fn sift_rs_r3_rank_drop(r: *mut Ranker) {
     unsafe {
-        if !r.is_null() {
-            let mut boxed = Box::from_raw(r);
+        if let Some(mut boxed) = sift_pg_base::guard::take_raw_box(r) {
             if !boxed.spill.is_null() {
                 rank_hitspill_end(boxed.spill);
                 boxed.spill = ptr::null_mut();

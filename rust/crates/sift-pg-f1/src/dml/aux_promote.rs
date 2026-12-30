@@ -375,9 +375,9 @@ pub(crate) fn maint_op_impl(op: c_int, io: &mut CF1MaintOp) -> Result<(), SiftEr
                     let nsegs = rd_at::<c_int>(dir, dir_off::NSEGS).max(0) as usize;
                     if !metas_ptr.is_null() {
                         let slice_ptr = core::ptr::slice_from_raw_parts_mut(metas_ptr, nsegs);
-                        drop(Box::from_raw(slice_ptr));
+                        sift_pg_base::guard::drop_raw_box(slice_ptr);
                     }
-                    drop(Box::from_raw(pctx));
+                    sift_pg_base::guard::drop_raw_box(pctx);
                     pfree(dir.cast());
                 }
                 if io.i0 > 0 {

@@ -26,9 +26,7 @@ pub(crate) struct RsWbufMtab {
     map: HashMap<[u8; SIFT_MAX_TERM_BYTES + 1], Box<CWbufTermEnt>>,
 }
 unsafe extern "C" fn drop_wbuf_mtab(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RsWbufMtab>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsWbufMtab>()) };
 }
 pub(crate) unsafe fn eval_mtab_count(mtab: *mut RsWbufMtab) -> c_int {
     if mtab.is_null() {

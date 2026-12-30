@@ -27,9 +27,7 @@ pub fn sift_rs_tiered_create(budget_bytes: u64) -> *mut SiftRsTieredSet {
     Box::into_raw(Box::new(SiftRsTieredSet(TieredSetCore::new(budget_bytes))))
 }
 pub unsafe extern "C" fn sift_rs_tiered_drop(ts: *mut c_void) {
-    if !ts.is_null() {
-        unsafe { drop(Box::from_raw(ts.cast::<SiftRsTieredSet>())) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ts.cast::<SiftRsTieredSet>()) };
 }
 pub unsafe fn sift_rs_tiered_bytes(ts: *const SiftRsTieredSet) -> u64 {
     unsafe { ts.as_ref() }.map_or(0, |t| t.0.bytes())

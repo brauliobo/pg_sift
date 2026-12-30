@@ -227,11 +227,10 @@ unsafe fn release_gran(
     f_ptr: *mut TwoFoldGran,
     err: *mut SiftErrBuf,
 ) {
-    if f_ptr.is_null() {
+    let Some(f) = (unsafe { sift_pg_base::guard::take_raw_box(f_ptr) }) else {
         return;
-    }
+    };
     unsafe {
-        let f = Box::from_raw(f_ptr);
         preagg_span_unref(f.gran.span);
         if !f.shared_comp.is_null() {
             two_shared_comp_unref(f.shared_comp);

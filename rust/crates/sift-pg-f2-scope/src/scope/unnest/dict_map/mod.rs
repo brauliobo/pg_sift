@@ -391,10 +391,10 @@ pub(crate) unsafe fn dict_open_inner(u: &mut CUnRun) -> Result<(), sift_host::Si
 }
 pub(crate) fn dict_close_inner(u: &mut CUnRun) {
     unsafe {
-        if u.dict_map.is_null() {
+        let Some(mut dm) = sift_pg_base::guard::take_raw_box(u.dict_map.cast::<UnDictMapState>())
+        else {
             return;
-        }
-        let mut dm = Box::from_raw(u.dict_map.cast::<UnDictMapState>());
+        };
         u.dict_map = ptr::null_mut();
         let mut m = dm.dim_mask;
         while m != 0 {

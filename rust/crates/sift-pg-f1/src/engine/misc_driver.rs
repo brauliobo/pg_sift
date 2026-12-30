@@ -481,10 +481,9 @@ pub(crate) unsafe fn sift_rs_f1_hyb_fold_end(
     state: *mut sift_abi::handles::SiftAggScan,
 ) -> Result<(), SiftError> {
     unsafe {
-        if state.is_null() {
+        let Some(st) = sift_pg_base::guard::take_raw_box(state.cast::<HybFoldState>()) else {
             return Ok(());
-        }
-        let st = Box::from_raw(state.cast::<HybFoldState>());
+        };
         host_mcxt_delete(st.cx)
     }
 }

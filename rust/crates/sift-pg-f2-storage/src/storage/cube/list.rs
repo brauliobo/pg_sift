@@ -133,9 +133,7 @@ pub fn sift_rs_slc_builder_new(groups: &[CListCubeGroup], ngroups: u16) -> *mut 
     .cast()
 }
 pub unsafe fn sift_rs_slc_builder_drop(b: *mut c_void) {
-    if !b.is_null() {
-        drop(unsafe { Box::from_raw(b.cast::<RsListCubeBuilder>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(b.cast::<RsListCubeBuilder>()) };
 }
 pub unsafe fn sift_rs_slc_builder_invalidate(b: *mut c_void, group_idx: u8) {
     if b.is_null() {

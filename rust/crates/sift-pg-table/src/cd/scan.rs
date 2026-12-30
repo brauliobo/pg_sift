@@ -108,10 +108,9 @@ fn part_bytes(sp: &ScanPart) -> usize {
 }
 pub unsafe extern "C" fn sift_rs_col_delta_scan_release(arg: *mut c_void) {
     unsafe {
-        if arg.is_null() {
+        let Some(ds) = sift_pg_base::guard::take_raw_box(arg.cast::<SiftColDeltaScanRs>()) else {
             return;
-        }
-        let ds = Box::from_raw(arg.cast::<SiftColDeltaScanRs>());
+        };
         for sp in ds.parts.values() {
             if !sp.map.is_null() {
                 sift_col_delta_part_map_unref(sp.map.cast());
@@ -145,7 +144,7 @@ pub unsafe fn sift_rs_col_delta_scan_begin(
         let (par_h, pt_h) = match cds_alloc_holders_try(cx, raw.cast()) {
             Ok(v) => v,
             Err(e) => {
-                drop(Box::from_raw(raw));
+                sift_pg_base::guard::drop_raw_box(raw);
                 return Err(e);
             }
         };

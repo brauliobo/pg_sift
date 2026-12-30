@@ -106,10 +106,10 @@ pub unsafe fn sc_begin_try(
 pub unsafe fn sc_end_try(sc: *mut sift_abi::HostScan) -> Result<(), sift_host::SiftError> {
     let mut io = sift_pg_base::req!(CSiftF2PgIo; p1: sc.cast(), a: 0);
     d_op(14, &mut io)?;
-    if io.p2.is_null() {
+    let Some(mut s) = (unsafe { sift_pg_base::guard::take_raw_box(io.p2.cast::<ScanStateRs>()) })
+    else {
         return Ok(());
-    }
-    let mut s = unsafe { Box::from_raw(io.p2.cast::<ScanStateRs>()) };
+    };
     if s.window.is_some() {
         LAST_SCAN_WORK.set(s.work);
     }

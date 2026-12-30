@@ -213,8 +213,7 @@ unsafe fn scan_rs_mut<'a>(sc: *mut sift_abi::HostScan) -> &'a mut ScanStateRs {
 }
 fn sc_par_free_im(p: *mut c_void) {
     unsafe {
-        if !p.is_null() {
-            let im = Box::from_raw(p.cast::<ParImage>());
+        if let Some(im) = sift_pg_base::guard::take_raw_box(p.cast::<ParImage>()) {
             pg_mcxt_delete(im.cx);
         }
     }
@@ -305,10 +304,9 @@ pub unsafe fn sc_par_init_try(
 ) -> Result<usize, SiftError> {
     let rid = crate::leaf::rel_id(rel);
     let raw = sift_rs_f2_par_img_take(rid);
-    if raw.is_null() {
+    let Some(im) = (unsafe { sift_pg_base::guard::take_raw_box(raw.cast::<ParImage>()) }) else {
         return Err(SiftError::invariant("sc_par_init_try: null ParImage"));
-    }
-    let im = unsafe { Box::from_raw(raw.cast::<ParImage>()) };
+    };
     d_op(
         15,
         &mut sift_pg_base::req!(CSiftF2PgIo; p0: rel.cast(), p1: pscan.cast(), a: 0),

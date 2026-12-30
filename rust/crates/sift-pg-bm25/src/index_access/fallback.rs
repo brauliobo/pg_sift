@@ -277,10 +277,11 @@ pub unsafe extern "C" fn sift_rs_bm25a_fb_end(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_err(err, || {
-        if rs_ptr.is_null() {
+        let Some(mut fb) =
+            (unsafe { sift_pg_base::guard::take_raw_box(rs_ptr.cast::<FbScanState>()) })
+        else {
             return Ok(());
-        }
-        let mut fb = unsafe { Box::from_raw(rs_ptr.cast::<FbScanState>()) };
+        };
         let r1 = fb.release();
         let r2 = fb.op(FallbackOp::End as c_int, 0, false, 0.0);
         r1?;

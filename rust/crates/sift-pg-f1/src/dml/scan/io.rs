@@ -64,7 +64,7 @@ fn pop_errctx_box(p: *mut c_void) {
     if !p.is_null() {
         unsafe {
             sift_errctx_pop(p.cast());
-            drop(Box::from_raw(p.cast::<[u64; 25]>()));
+            sift_pg_base::guard::drop_raw_box(p.cast::<[u64; 25]>());
         }
     }
 }
@@ -111,9 +111,8 @@ pub(crate) fn scan_host_op_impl(op: c_int, io: &mut CF1ScanHostOp) -> Result<(),
         7 => unsafe {
             *io.p0.cast::<CItemPointerData>() = key_tid(io.u64_0);
             if !io.p1.is_null() {
-                let p = io.p1;
-                io.p1 = ptr::null_mut();
-                drop(Box::from_raw(p.cast::<F1FetchCtxRs>()));
+                let p = core::mem::replace(&mut io.p1, ptr::null_mut());
+                sift_pg_base::guard::drop_raw_box(p.cast::<F1FetchCtxRs>());
             }
         },
         _ => {}

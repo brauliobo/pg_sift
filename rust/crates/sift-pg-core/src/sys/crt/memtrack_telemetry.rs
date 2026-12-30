@@ -15,9 +15,7 @@ pub fn sift_rs_memt_kinds_new() -> *mut MemKinds {
     Box::into_raw(Box::new(MemKinds::default()))
 }
 pub unsafe fn sift_rs_memt_kinds_drop(ptr: *mut MemKinds) {
-    if !ptr.is_null() {
-        let _ = unsafe { Box::from_raw(ptr) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr) };
 }
 pub unsafe fn sift_rs_memt_kinds_add(k: *mut MemKinds, name: *const c_char, bytes: u64) {
     unsafe {

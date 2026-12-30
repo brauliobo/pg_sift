@@ -54,10 +54,8 @@ pub unsafe fn sift_rs_pw_new(
 }
 
 pub unsafe fn sift_rs_pw_drop(w: *mut RsPostw) {
-    if !w.is_null() {
-        // SAFETY: `w` was allocated via `Box::into_raw` in `sift_rs_pw_new`.
-        drop(unsafe { Box::from_raw(w) });
-    }
+    // SAFETY: `w` was allocated via `Box::into_raw` in `sift_rs_pw_new`.
+    unsafe { sift_pg_base::guard::drop_raw_box(w) };
 }
 
 pub fn sift_rs_pw_set_field(w: &mut RsPostw, field: c_int) {

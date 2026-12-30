@@ -56,9 +56,7 @@ pub unsafe fn sift_rs_win_spill_codec_new(
     }
 }
 pub unsafe extern "C" fn sift_rs_win_spill_codec_drop(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<WinSpillCodec>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<WinSpillCodec>()) };
 }
 pub unsafe fn sift_rs_win_spill_codec_cmp(
     codec: &WinSpillCodec,

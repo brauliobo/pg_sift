@@ -90,13 +90,10 @@ pub unsafe fn sift_rs_distinct_create(
     Box::into_raw(Box::new(RsDistinct::new(cx, 0, budget, has_emit)))
 }
 pub unsafe extern "C" fn sift_rs_distinct_drop(p: *mut RsDistinct) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p) };
 }
 pub unsafe extern "C" fn sift_rs_distinct_drop_mem(p: *mut RsDistinct) {
-    if !p.is_null() {
-        let mut d = unsafe { Box::from_raw(p) };
+    if let Some(mut d) = unsafe { sift_pg_base::guard::take_raw_box(p) } {
         if !d.spill.is_null() {
             unsafe { crate::spill::set::sift_rs_spill_drop_mem(d.spill.cast()) };
             d.spill = ptr::null_mut();

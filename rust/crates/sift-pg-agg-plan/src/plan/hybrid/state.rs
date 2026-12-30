@@ -347,9 +347,7 @@ impl Default for RustHybState {
     }
 }
 pub unsafe extern "C" fn hyb_state_drop(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        let _ = unsafe { Box::from_raw(ptr.cast::<RustHybState>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<RustHybState>()) };
 }
 pub fn hyb_shell_ptrs(
     sh: *mut sift_abi::PgNode,

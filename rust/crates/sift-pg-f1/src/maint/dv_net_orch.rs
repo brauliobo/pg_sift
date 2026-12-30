@@ -91,8 +91,9 @@ pub unsafe fn sift_rs_dv_settle_new(
 }
 pub unsafe fn sift_rs_dv_settle_free(st: *mut DvSettleRs, err: &mut SiftErrBuf) -> SiftStatus {
     let _f = || {
-        if !st.is_null() {
-            let mut boxed = unsafe { Box::from_raw(st.cast::<DvSettleRs>()) };
+        if let Some(mut boxed) =
+            unsafe { sift_pg_base::guard::take_raw_box(st.cast::<DvSettleRs>()) }
+        {
             boxed.close_seg()?;
         }
         Ok(())

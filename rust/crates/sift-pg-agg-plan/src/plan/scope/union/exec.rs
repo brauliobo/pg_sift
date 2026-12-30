@@ -684,12 +684,7 @@ pub unsafe extern "C" fn sift_rs_union_probe_cb(
                         via_checked: false,
                         via_pass_all: false,
                     });
-                    let raw = Box::into_raw(rt);
-                    let _ = exec::own(
-                        ps0.2,
-                        raw.cast(),
-                        (drop_union_probe_rt as *const ()).cast_mut().cast(),
-                    )?;
+                    let (raw, _) = sift_pg_base::pg::mcxt::pg_own_box(ps0.2.cast(), *rt)?;
                     let _ = exec::shared_shell(nd.cast(), 1, raw.cast())?;
                 }
                 Some(UnionProbeStep::Next) => {

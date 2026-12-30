@@ -636,10 +636,11 @@ pub unsafe extern "C" fn sift_rs_bm25a_cscan_end(
     err: *mut SiftErrBuf,
 ) -> SiftStatus {
     status_from_err(err, || {
-        if rs_ptr.is_null() {
+        let Some(mut ss) =
+            (unsafe { sift_pg_base::guard::take_raw_box(rs_ptr.cast::<CScanState>()) })
+        else {
             return Ok(());
-        }
-        let mut ss = unsafe { Box::from_raw(rs_ptr.cast::<CScanState>()) };
+        };
         let close_res = ss.close_scan();
         unsafe { cscan_end_rs(ss.pg_handles, node) };
         close_res

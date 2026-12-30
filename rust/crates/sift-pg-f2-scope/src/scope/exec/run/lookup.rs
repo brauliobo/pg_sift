@@ -75,8 +75,7 @@ pub(crate) unsafe fn pg_lookup_ctx_new(
 
 pub(crate) unsafe fn pg_lookup_ctx_free(ptr: *mut LookupPgCtx) {
     unsafe {
-        if !ptr.is_null() {
-            let ctx = Box::from_raw(ptr);
+        if let Some(ctx) = sift_pg_base::guard::take_raw_box(ptr) {
             pg_mcxt_delete(ctx.lcx);
         }
     }

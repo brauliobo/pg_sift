@@ -34,8 +34,7 @@ pub struct DistinctWrap {
 }
 unsafe extern "C" fn distinct_wrap_drop(p: *mut c_void) {
     unsafe {
-        if !p.is_null() {
-            let w = Box::from_raw(p.cast::<DistinctWrap>());
+        if let Some(w) = sift_pg_base::guard::take_raw_box(p.cast::<DistinctWrap>()) {
             crate::leaf::drop_tx_guarded(w.rs, sift_rs_distinct_drop, sift_rs_distinct_drop_mem);
         }
     }
@@ -72,8 +71,7 @@ pub struct FusedSpillWrap {
 }
 pub unsafe extern "C" fn fused_spill_wrap_drop(p: *mut c_void) {
     unsafe {
-        if !p.is_null() {
-            let w = Box::from_raw(p.cast::<FusedSpillWrap>());
+        if let Some(w) = sift_pg_base::guard::take_raw_box(p.cast::<FusedSpillWrap>()) {
             crate::leaf::drop_tx_guarded(
                 w.rs,
                 sift_rs_fused_spill_drop,

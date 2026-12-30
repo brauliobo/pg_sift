@@ -51,9 +51,7 @@ struct RustQualSource {
     mask: [u64; SIFT_VEC_WORDS],
 }
 unsafe extern "C" fn drop_qual_source(p: *mut c_void) {
-    if !p.is_null() {
-        let _ = unsafe { Box::from_raw(p.cast::<RustQualSource>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RustQualSource>()) };
 }
 #[inline]
 fn agg_class_of(t: u32) -> u32 {
@@ -83,9 +81,7 @@ pub struct RustPgQual {
     slots: Vec<c_int>,
 }
 unsafe extern "C" fn drop_pgqual(p: *mut c_void) {
-    if !p.is_null() {
-        let _ = unsafe { Box::from_raw(p.cast::<RustPgQual>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RustPgQual>()) };
 }
 fn add_input_col(inp: &mut CSiftAggInput, att: i16, typid: u32, vec_ty: u32, scale: i16) -> c_int {
     let idx = inp.ncols as usize;

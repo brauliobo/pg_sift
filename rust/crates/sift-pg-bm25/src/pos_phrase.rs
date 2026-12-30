@@ -95,9 +95,7 @@ pub fn sift_rs_posblk_bits_new() -> *mut PosStreamBits {
     Box::into_raw(Box::new(PosStreamBits::with_capacity(8192)))
 }
 pub unsafe fn sift_rs_posblk_bits_free(w: *mut PosStreamBits) {
-    if !w.is_null() {
-        drop(unsafe { Box::from_raw(w) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(w) };
 }
 pub unsafe fn sift_rs_posblk_bits_preamble(
     w: *mut PosStreamBits,

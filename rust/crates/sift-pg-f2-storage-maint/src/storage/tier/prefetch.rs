@@ -483,10 +483,9 @@ pub unsafe extern "C" fn sift_tier_pf_open(
 }
 pub unsafe extern "C" fn sift_tier_pf_close(pf: *mut RustTierPrefetch) {
     unsafe {
-        if pf.is_null() {
+        let Some(mut state) = sift_pg_base::guard::take_raw_box(pf) else {
             return;
-        }
-        let mut state = Box::from_raw(pf);
+        };
         if !state.remote.is_null() {
             let slot = state
                 .remote

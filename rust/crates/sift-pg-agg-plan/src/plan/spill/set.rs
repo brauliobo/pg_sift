@@ -293,9 +293,7 @@ pub unsafe fn gspill_set_owned_inner(sp: *mut RsGroupSpill, slot: *mut sift_abi:
     unsafe { (*sp).owned_slot = slot.cast() };
 }
 pub unsafe fn gspill_drop_mem_inner(p: *mut RsGroupSpill) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p) };
 }
 pub unsafe fn gspill_close_inner(sp: *mut RsGroupSpill) {
     unsafe {

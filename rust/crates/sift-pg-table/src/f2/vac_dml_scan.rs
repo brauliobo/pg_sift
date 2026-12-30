@@ -327,9 +327,7 @@ pub unsafe fn sift_rs_f2_val_bmp_test(
     unsafe { &*bmp }.is_set(blk, off, from_blk)
 }
 pub unsafe fn sift_rs_f2_val_bmp_free(bmp: *mut F2ValidateBitmap) {
-    if !bmp.is_null() {
-        let _ = unsafe { Box::from_raw(bmp) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(bmp) };
 }
 pub fn sift_rs_f2_par_img_push(relid: u32, subid: u32, ptr: *mut u8) {
     F2_PAR_IMAGES.with(|q| q.borrow_mut().push(relid, subid, ptr as usize));

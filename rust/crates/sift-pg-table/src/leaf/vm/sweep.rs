@@ -198,9 +198,7 @@ pub struct VmHostCtx {
     cur_pd: Vec<u64>,
 }
 pub unsafe fn vm_ctx_end(vp: *mut VmHostCtx) {
-    if !vp.is_null() {
-        unsafe { drop(Box::from_raw(vp.cast::<VmHostCtx>())) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(vp) };
 }
 pub unsafe fn vm_io_try(
     rel: *mut sift_abi::HostRel,

@@ -359,9 +359,7 @@ pub unsafe fn sift_rs_analyzer_create(
     }))
 }
 pub unsafe extern "C" fn sift_rs_analyzer_drop(a: *mut c_void) {
-    if !a.is_null() {
-        let _ = unsafe { Box::from_raw(a.cast::<RsAnalyzer>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(a.cast::<RsAnalyzer>()) };
 }
 pub unsafe extern "C" fn sift_rs_analyzer_ts(a: *const RsAnalyzer) -> *mut c_void {
     unsafe { a.as_ref() }.map_or(ptr::null_mut(), |an| an.ts)

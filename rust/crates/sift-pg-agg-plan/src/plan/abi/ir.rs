@@ -173,7 +173,5 @@ pub unsafe fn c_bytes_to_string(ptr: *const c_char, len: usize) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 pub unsafe fn drop_boxed<T>(ptr: *mut T) {
-    if !ptr.is_null() {
-        drop(unsafe { Box::from_raw(ptr) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr) };
 }

@@ -221,9 +221,9 @@ pub extern "C" fn sift_rs_ks_cache_evict() -> bool {
     }
 }
 pub(crate) unsafe extern "C" fn sift_rs_ks_view_drop(ptr: *mut c_void) {
-    if ptr.is_null() {
+    let Some(mut ks) = (unsafe { sift_pg_base::guard::take_raw_box(ptr.cast::<RsKeyStore>()) })
+    else {
         return;
-    }
-    let mut ks = unsafe { Box::from_raw(ptr.cast::<RsKeyStore>()) };
+    };
     ks.unpin();
 }

@@ -478,10 +478,9 @@ pub unsafe extern "C" fn sift_f2_key_marks_finish(
     len: *mut u64,
 ) -> *mut c_void {
     unsafe {
-        if s.is_null() {
+        let Some(sb) = sift_pg_base::guard::take_raw_box(s) else {
             return ptr::null_mut();
-        }
-        let sb = Box::from_raw(s);
+        };
         let blob =
             crate::f2::storage::meta::key_marks::sift_key_marks_finish(sb.builder.cast(), len);
         if !sb.ok {

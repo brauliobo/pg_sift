@@ -178,10 +178,9 @@ pub unsafe extern "C" fn sift_rs_f1_unpar_morsel(
 pub unsafe extern "C" fn sift_rs_f1_unpar_end(scan: *mut sift_abi::handles::SiftAggScan) {
     unsafe {
         pg_global::result(|| {
-            if scan.is_null() {
+            let Some(mut p) = sift_pg_base::guard::take_raw_box(scan.cast::<F1UnPar>()) else {
                 return Ok(());
-            }
-            let mut p = Box::from_raw(scan.cast::<F1UnPar>());
+            };
             let result = crate::engine::pg::unnest_open::close_run(&mut p.u);
             mcxt_delete(p.cx);
             result

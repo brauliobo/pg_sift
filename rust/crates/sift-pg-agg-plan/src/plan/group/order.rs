@@ -293,7 +293,9 @@ pub unsafe extern "C" fn sift_agg_order_end(o: *mut SiftAggOrder) {
     }
     unsafe {
         tgv_pg_rs_call(ptr::null_mut(), |eb| {
-            let ord = Box::from_raw(o);
+            let Some(ord) = sift_pg_base::guard::take_raw_box(o) else {
+                return SiftStatus::Ok;
+            };
             if !ord.sort.is_null() {
                 sift_bsort_end(ord.sort);
             }

@@ -583,10 +583,7 @@ pub unsafe fn sift_two_stream_outer_new(p: *const c_void, seg_budget: u64) -> *m
     }
 }
 pub unsafe fn sift_two_stream_outer_free(b: *mut StreamOuterBatchState) {
-    if b.is_null() {
-        return;
-    }
-    unsafe { drop(Box::from_raw(b)) };
+    unsafe { sift_pg_base::guard::drop_raw_box(b) };
 }
 pub unsafe fn sift_two_stream_outer_reset(b: *mut StreamOuterBatchState) {
     if b.is_null() {

@@ -1,10 +1,10 @@
-use crate::common::{SIFT_TBL_OFFMASK_WORDS, SNAPSHOT_DIRTY, SNAPSHOT_MVCC, err_from_buf};
+use crate::common::{SIFT_TBL_OFFMASK_WORDS, SNAPSHOT_DIRTY, SNAPSHOT_MVCC};
 use crate::host::{sift_cache_scan_bytes, sift_pdel_idx_free};
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr;
+use sift_abi::HostRel;
 use sift_abi::format::SIFT_DV_MASK_WORDS;
-use sift_abi::{HostRel, SiftErrBuf, SiftStatus};
 use sift_table_am::gcache::PagePdelLru;
 sift_pg_base::pg_backend_local! {
     static PD_EPOCHS: Cell<u64> = const { Cell::new(0) };
@@ -118,14 +118,6 @@ pub unsafe fn sift_rs_tbl_f2_predicate_scan(
 ) -> Result<(), sift_host::SiftError> {
     unsafe { sift_pg_base::host_result!(predicate_scan_try(rel, snap)) }
 }
-unsafe extern "C" fn page_pdel_reset_cb(arg: *mut c_void) {
-    if arg.is_null() {
-        return;
-    }
-    unsafe {
-        let _ = Box::from_raw(arg.cast::<SiftTblPagePdelRs>());
-    }
-}
 pub unsafe fn sift_rs_mv_page_pdel_get(
     pdel_ptr: *mut SiftTblPagePdelRs,
     part_id: u64,
@@ -161,17 +153,10 @@ pub unsafe fn sift_rs_tbl_f2_filter_page(
     cx: *mut sift_abi::HostMemCtx,
 ) -> Result<(), sift_host::SiftError> {
     unsafe {
-        let mut eb = SiftErrBuf::default();
         let mut pdel_ptr = *pdel_slot;
         if pdel_ptr.is_null() {
-            let boxed = Box::into_raw(Box::new(SiftTblPagePdelRs::default())).cast();
-            let st =
-                crate::types::sift_host_mcxt_register_cb(cx, page_pdel_reset_cb, boxed, &mut eb);
-            if st != SiftStatus::Ok {
-                drop(Box::from_raw(boxed.cast::<SiftTblPagePdelRs>()));
-                return Err(err_from_buf(st, &eb));
-            }
-            pdel_ptr = boxed;
+            let (boxed, _) = sift_pg_base::pg::mcxt::pg_own_box(cx, SiftTblPagePdelRs::default())?;
+            pdel_ptr = boxed.cast();
             *pdel_slot = pdel_ptr;
         }
         filter_page_visit_try(vis.cast(), vblock, offmask, pdel_ptr, cx)?;

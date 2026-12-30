@@ -376,7 +376,7 @@ pub unsafe fn register_box_drop<T>(
             &mut slot
         ));
         if res.is_err() {
-            drop(Box::from_raw(raw));
+            sift_pg_base::guard::drop_raw_box(raw);
         }
         res.map(|()| slot)
     }

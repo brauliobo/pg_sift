@@ -17,9 +17,7 @@ pub struct SiftRsFilterReg {
     inner: FilterReg,
 }
 pub unsafe extern "C" fn sift_rs_freg_drop(r: *mut SiftRsFilterReg) {
-    if !r.is_null() {
-        unsafe { drop(Box::from_raw(r)) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(r) };
 }
 pub unsafe fn sift_rs_freg_add(
     r: *mut SiftRsFilterReg,

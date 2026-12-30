@@ -491,9 +491,7 @@ pub unsafe fn sift_tbl_vm_orphan_prep_complete(prep: *const VmOrphanPrep) -> boo
     unsafe { (*(prep)).complete }
 }
 pub unsafe fn sift_tbl_vm_orphan_prep_free(prep: *mut VmOrphanPrep) {
-    if !prep.is_null() {
-        let _ = unsafe { Box::from_raw(prep) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(prep) };
 }
 #[derive(Copy, Clone, Debug)]
 pub struct VmVacuumOpts {

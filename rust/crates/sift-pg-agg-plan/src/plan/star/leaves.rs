@@ -67,15 +67,6 @@ struct RustDimLeaves {
     emitted: *mut sift_abi::PgNode,
 }
 
-/// # Safety
-/// `p` must be null or from `Box::into_raw(Box::new(RustDimLeaves))`.
-unsafe extern "C" fn drop_dim_leaves(p: *mut c_void) {
-    if !p.is_null() {
-        // SAFETY: created by `Box::into_raw` in `dim_leaves_open`.
-        let _ = unsafe { Box::from_raw(p.cast::<RustDimLeaves>()) };
-    }
-}
-
 struct IosRwCtx {
     indextlist: *mut PgList,
     relid: u32,
@@ -584,12 +575,8 @@ pub fn dim_leaves_open(
     l.econtext = executor::expression_context(ps)?;
     let _ = executor::set_scan_tuple(l.econtext, l.scan);
     l.proj = executor::build_projection(tlist.cast(), l.econtext, l.out_slot, ps, l.scan)?;
-    let raw = Box::into_raw(rl).cast::<c_void>();
-    let _ = pg::own(
-        cx,
-        raw.cast(),
-        (drop_dim_leaves as *const ()).cast_mut().cast(),
-    )?;
+    // SAFETY: `cx` is a valid PG MemoryContext.
+    let (raw, _) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx.cast(), *rl) }?;
     let _ = pg::switch(old);
     let _ = size_of::<CStarAggBatch>();
     Ok(raw.cast())

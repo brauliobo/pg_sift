@@ -13,9 +13,7 @@ pub fn sift_rs_du64g_create(budget_bytes: u64, radix_cap: u64) -> *mut SiftRsDu6
     ))))
 }
 pub unsafe extern "C" fn sift_rs_du64g_drop(d: *mut c_void) {
-    if !d.is_null() {
-        unsafe { drop(Box::from_raw(d.cast::<SiftRsDu64G>())) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(d.cast::<SiftRsDu64G>()) };
 }
 pub unsafe fn sift_rs_du64g_set_budget(d: *mut SiftRsDu64G, budget_bytes: u64) {
     if let Some(set) = unsafe { d.as_mut() } {

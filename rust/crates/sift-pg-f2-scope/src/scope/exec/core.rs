@@ -112,9 +112,7 @@ pub fn sift_rs_scope_lc_table_new(naggs: i32) -> *mut c_void {
     Box::into_raw(tab).cast()
 }
 pub unsafe fn sift_rs_scope_lc_table_drop(ptr: *mut ListCubeExecTable) {
-    if !ptr.is_null() {
-        drop(unsafe { Box::from_raw(ptr) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr) };
 }
 #[derive(Debug)]
 pub struct SiftRsScopeLcTableFoldArgs<'a0, 'a1> {

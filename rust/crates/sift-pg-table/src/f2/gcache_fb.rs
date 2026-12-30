@@ -50,10 +50,9 @@ fn frame_leave_keep(f: &mut SiftF2FrameRs) {
     frame_drop_keep(f);
 }
 pub unsafe fn sift_rs_f2_gcache_frame_free(f_ptr: *mut SiftF2FrameRs) {
-    if f_ptr.is_null() {
+    let Some(mut f) = (unsafe { sift_pg_base::guard::take_raw_box(f_ptr) }) else {
         return;
-    }
-    let mut f = unsafe { Box::from_raw(f_ptr.cast::<SiftF2FrameRs>()) };
+    };
     frame_leave_keep(&mut f);
 }
 fn frame_get_rs(

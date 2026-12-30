@@ -523,7 +523,5 @@ pub unsafe extern "C" fn sift_test_tid_index_visit(ix: *const TidIndex, lo: u64,
 #[cfg(feature = "testing")]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_test_tid_index_free(ix: *mut TidIndex) {
-    if !ix.is_null() {
-        drop(unsafe { Box::from_raw(ix) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ix) };
 }

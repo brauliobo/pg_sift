@@ -51,9 +51,7 @@ impl Drop for MorselCxRs {
     }
 }
 unsafe extern "C" fn morsel_drop_cb(arg: *mut c_void) {
-    if !arg.is_null() {
-        unsafe { drop(Box::from_raw(arg.cast::<MorselCxRs>())) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(arg.cast::<MorselCxRs>()) };
 }
 pub(super) unsafe fn par_morsel_begin_rs(
     scan: *mut sift_abi::HostIndexScan,
@@ -101,11 +99,11 @@ pub(super) unsafe fn par_morsel_begin_rs(
                 eb,
             )
         }) {
-            drop(Box::from_raw(raw));
+            sift_pg_base::guard::drop_raw_box(raw);
             return Err(e);
         }
         if recheck_out {
-            drop(Box::from_raw(raw));
+            sift_pg_base::guard::drop_raw_box(raw);
             return Err(sift_host::SiftError::new(sift_host::SiftErrorKind::HostSqlState {
                 sqlstate: sift_col_am::am_orch::make_sqlstate(b'0', b'A', b'0', b'0', b'0') as u32,
                 msg: "a qual of the aggregate cannot be decided on the stored values".to_owned(),

@@ -111,9 +111,7 @@ pub(crate) fn sift_rs_f1_vac_batch_new(oldest: u32, budget: u64) -> *mut c_void 
     Box::into_raw(Box::new(F1VacBatch::new(oldest, budget))).cast()
 }
 pub(crate) unsafe fn sift_rs_f1_vac_batch_free(batch: *mut F1VacBatch) {
-    if !batch.is_null() {
-        let _ = unsafe { Box::from_raw(batch.cast::<F1VacBatch>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(batch) };
 }
 pub(crate) unsafe fn sift_rs_f1_vac_batch_runs_room(batch: *const F1VacBatch) -> c_int {
     if batch.is_null() {
@@ -401,10 +399,9 @@ pub(crate) unsafe fn sift_rs_f1_copy_finish(
     tups_recently_dead: *mut f64,
 ) {
     unsafe {
-        if ctx.is_null() {
+        let Some(boxed) = sift_pg_base::guard::take_raw_box(ctx.cast::<CF1CopyCtx>()) else {
             return;
-        }
-        let boxed = Box::from_raw(ctx.cast::<CF1CopyCtx>());
+        };
         if !num_tuples.is_null() {
             *num_tuples = boxed.counter.num_tuples;
         }
@@ -459,7 +456,5 @@ pub(crate) unsafe fn sift_rs_f1_tidset_next(set: *mut F1ValidateTidSet, out: &mu
     }
 }
 pub(crate) unsafe fn sift_rs_f1_tidset_free(set: *mut F1ValidateTidSet) {
-    if !set.is_null() {
-        let _ = unsafe { Box::from_raw(set.cast::<F1ValidateTidSet>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(set) };
 }

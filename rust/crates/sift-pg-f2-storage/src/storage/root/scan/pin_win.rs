@@ -93,10 +93,9 @@ pub(super) use crate::storage::root::scan::prims::{
 };
 unsafe extern "C" fn pin_win_drop_cb(arg: *mut c_void) {
     unsafe {
-        if arg.is_null() {
+        let Some(w) = sift_pg_base::guard::take_raw_box(arg.cast::<PinWin>()) else {
             return;
-        }
-        let w = Box::from_raw(arg.cast::<PinWin>());
+        };
         for p in &w.parts {
             sift_f2s3_pin_win_release_part(p.c_part.cast());
         }
@@ -161,7 +160,7 @@ pub unsafe extern "C" fn sift_pin_win_new(
                 let st =
                     sift_f2s3_pin_win_init_cx_try(raw.cast(), pin_win_drop_cb, &mut cx, &mut ceb);
                 if st != SiftStatus::Ok {
-                    drop(Box::from_raw(raw));
+                    sift_pg_base::guard::drop_raw_box(raw);
                     return Err(err_from_buf(st, &ceb));
                 }
                 (*raw).cx = cx;

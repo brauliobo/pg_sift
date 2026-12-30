@@ -97,9 +97,7 @@ pub unsafe fn sift_rs_trail_open(
     Ok((Box::into_raw(trail).cast(), ptr::null()))
 }
 pub unsafe fn sift_rs_trail_free(ptr: *mut TrailState) {
-    if !ptr.is_null() {
-        let _ = unsafe { Box::from_raw(ptr.cast::<TrailState>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr) };
 }
 #[derive(Copy, Clone, Debug)]
 pub struct TrailPageRead {

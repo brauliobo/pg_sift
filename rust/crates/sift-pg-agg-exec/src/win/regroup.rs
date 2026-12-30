@@ -80,9 +80,7 @@ pub unsafe fn sift_rs_win_rg_new(
     Box::into_raw(Box::new(rg))
 }
 pub unsafe extern "C" fn sift_rs_win_rg_drop(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<WinRegroup>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<WinRegroup>()) };
 }
 pub unsafe fn sift_rs_win_rg_push_row(
     p: *mut WinRegroup,

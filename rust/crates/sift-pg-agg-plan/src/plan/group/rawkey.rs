@@ -8,9 +8,7 @@ pub fn sift_rs_rawkeys_new() -> *mut SiftRsRawKeys {
     Box::into_raw(Box::new(SiftRsRawKeys(RawKeysCore::new())))
 }
 pub unsafe fn sift_rs_rawkeys_drop(m: *mut SiftRsRawKeys) {
-    if !m.is_null() {
-        unsafe { drop(Box::from_raw(m)) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(m) };
 }
 pub unsafe fn sift_rs_rawkeys_presize(m: *mut SiftRsRawKeys, n: u32) {
     if let Some(rk) = unsafe { m.as_mut() } {

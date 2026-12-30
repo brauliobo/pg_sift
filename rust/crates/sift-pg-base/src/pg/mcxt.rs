@@ -178,9 +178,8 @@ pub unsafe fn pg_own_box<T>(
     val: T,
 ) -> Result<(*mut T, *mut sift_abi::handles::SiftRsOwned), SiftError> {
     unsafe extern "C" fn drop_box<T>(ptr: *mut c_void) {
-        if !ptr.is_null() {
-            drop(unsafe { Box::from_raw(ptr.cast::<T>()) });
-        }
+        // SAFETY: `ptr` was allocated by `Box::into_raw` below and is owned by the PG callback slot.
+        unsafe { crate::guard::drop_raw_box(ptr.cast::<T>()) };
     }
     let cx = if cx.is_null() {
         unsafe { mcxt_current() }

@@ -481,7 +481,7 @@ unsafe fn dv_fold_prepare(
 
             sift_dv_walk_end(&mut w);
             if let Err(e) = walk_res {
-                drop(Box::from_raw(builder));
+                sift_pg_base::guard::drop_raw_box(builder);
                 return Err(e);
             }
 

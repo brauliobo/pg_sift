@@ -665,7 +665,7 @@ pub fn gensort_end(s_u64: u64) -> Result<(), SiftError> {
         if !own.is_null() {
             let _ = sift_pg_agg_plan::plan::join::pg::pg_drop_owned_slot(own.cast());
         } else {
-            drop(Box::from_raw(s_u64 as usize as *mut RustGenSort));
+            sift_pg_base::guard::drop_raw_box(s_u64 as usize as *mut RustGenSort);
         }
         if !ts.is_null() {
             let _ = executor::sort_end(ts.cast())?;

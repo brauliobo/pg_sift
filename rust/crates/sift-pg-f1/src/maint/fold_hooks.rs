@@ -138,7 +138,7 @@ unsafe fn marks_each_new(log: *mut sift_abi::HostF1Log) -> Result<*mut c_void, S
         }));
         if let Err(e) = pg::run(|eb| pg::raw::tomb_each_begin((&raw mut (*m).each).cast(), log, eb))
         {
-            drop(Box::from_raw(m));
+            sift_pg_base::guard::drop_raw_box(m);
             return Err(e);
         }
         Ok(m.cast())
@@ -158,10 +158,9 @@ pub(crate) unsafe fn sift_r3_dv_fold_marks(
 }
 pub(crate) unsafe fn sift_r3_marks_end(marks: *mut c_void) -> Result<(), SiftError> {
     unsafe {
-        if marks.is_null() {
+        let Some(m) = sift_pg_base::guard::take_raw_box(marks.cast::<FoldMarks>()) else {
             return Ok(());
-        }
-        let m = Box::from_raw(marks.cast::<FoldMarks>());
+        };
         pg::run(|eb| pg::raw::tomb_each_end((&raw const m.each).cast_mut().cast(), eb))
     }
 }
@@ -396,10 +395,9 @@ pub(crate) unsafe fn sift_r3_fold_clear(st_p: *mut c_void, n: u32) -> Result<(),
 }
 pub(crate) unsafe fn sift_r3_fold_end(st_p: *mut c_void, dropped: bool) -> Result<u64, SiftError> {
     unsafe {
-        if st_p.is_null() {
+        let Some(mut f) = sift_pg_base::guard::take_raw_box(st_p.cast::<Fold>()) else {
             return Ok(0);
-        }
-        let mut f = Box::from_raw(st_p.cast::<Fold>());
+        };
         let index = f.index;
         let mut ch = crate::track::SiftTombChanC::default();
         if !dropped && pg::dvecs(f.log, (&raw mut ch).cast()).0 > 0 {

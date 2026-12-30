@@ -300,8 +300,7 @@ pub(crate) fn xtest_open_inner(u: &mut CUnRun) {
     }
 }
 pub(crate) fn xtest_close_inner(u: &mut CUnRun) {
-    if !u.xtest.is_null() {
-        let xt = unsafe { Box::from_raw(u.xtest.cast::<UnXTestState>()) };
+    if let Some(xt) = unsafe { sift_pg_base::guard::take_raw_box(u.xtest.cast::<UnXTestState>()) } {
         u.xtest = ptr::null_mut();
         let nact = unsafe { sift_rs_xtest_nactive(xt.rs.cast()) };
         let msg = format!(

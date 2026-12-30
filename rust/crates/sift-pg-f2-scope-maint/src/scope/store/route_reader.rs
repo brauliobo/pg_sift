@@ -42,7 +42,7 @@ struct RouteReaderRegistry(HashSet<usize>);
 impl Drop for RouteReaderRegistry {
     fn drop(&mut self) {
         for addr in self.0.drain() {
-            let _ = unsafe { Box::from_raw(addr as *mut RouteReaderHandle) };
+            unsafe { sift_pg_base::guard::drop_raw_box(addr as *mut RouteReaderHandle) };
         }
     }
 }
@@ -112,7 +112,7 @@ pub(crate) unsafe fn sift_rs_f2b_route_reader_free(handle: *mut RouteReaderHandl
             .try_with(|reg| reg.borrow_mut().0.remove(&(handle as usize)))
             .unwrap_or(false);
         if removed {
-            let _ = unsafe { Box::from_raw(handle.cast::<RouteReaderHandle>()) };
+            unsafe { sift_pg_base::guard::drop_raw_box(handle.cast::<RouteReaderHandle>()) };
         }
     }
 }

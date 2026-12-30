@@ -41,10 +41,9 @@ pub unsafe fn sift_rs_pick_sim_finish(
     out: *mut PickSimResultC,
 ) {
     unsafe {
-        if sim.is_null() {
+        let Some(s) = sift_pg_base::guard::take_raw_box(sim) else {
             return;
-        }
-        let s = Box::from_raw(sim);
+        };
         let c = &*cost;
         let res = s.finish(bt_blocks, degree, c.seq_us, c.random_us);
         *out = PickSimResultC {

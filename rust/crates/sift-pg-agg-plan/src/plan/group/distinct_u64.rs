@@ -59,9 +59,7 @@ pub fn sift_rs_du64_create(budget_bytes: u64) -> *mut SiftRsDistinctU64 {
     ))))
 }
 pub unsafe extern "C" fn sift_rs_du64_drop(d: *mut c_void) {
-    if !d.is_null() {
-        unsafe { drop(Box::from_raw(d.cast::<SiftRsDistinctU64>())) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(d.cast::<SiftRsDistinctU64>()) };
 }
 pub unsafe fn sift_rs_du64_add(d: *mut SiftRsDistinctU64, vals: *const u64, n: u32) -> u32 {
     unsafe {

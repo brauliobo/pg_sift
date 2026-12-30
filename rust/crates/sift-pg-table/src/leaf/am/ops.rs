@@ -522,10 +522,10 @@ pub unsafe fn vac_spool_io_try(
             io.p0 = Box::into_raw(Box::new(tb)).cast();
         }
         13 => {
-            if !io.p0.is_null() {
-                let p = io.p0;
-                io.p0 = ptr::null_mut();
-                let tb = unsafe { Box::from_raw(p.cast::<StrayTreeBuf>()) };
+            if let Some(tb) = unsafe {
+                let p = core::mem::replace(&mut io.p0, ptr::null_mut());
+                sift_pg_base::guard::take_raw_box(p.cast::<StrayTreeBuf>())
+            } {
                 if let StrayTreeBuf::Disk(f) = *tb {
                     c_op(
                         25,

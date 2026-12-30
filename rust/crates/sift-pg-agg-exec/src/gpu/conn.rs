@@ -244,11 +244,10 @@ pub unsafe fn gpu_conn_open(
     }
 }
 pub unsafe fn gpu_conn_close(c: *mut SiftGpuConn) {
-    if c.is_null() {
-        return;
-    }
     unsafe {
-        let conn = Box::from_raw(c);
+        let Some(conn) = sift_pg_base::guard::take_raw_box(c) else {
+            return;
+        };
         if !conn.rcx.is_null() {
             let _ = crate::shared::externs::sift_gpu_pg_release(
                 ptr::null_mut(),

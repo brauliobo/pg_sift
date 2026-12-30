@@ -117,10 +117,7 @@ pub unsafe fn sift_rs_rank_new(
     }))
 }
 pub unsafe extern "C" fn sift_rs_rank_drop(ptr: *mut c_void) {
-    if ptr.is_null() {
-        return;
-    }
-    let _ = unsafe { Box::from_raw(ptr.cast::<RankState>()) };
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<RankState>()) };
 }
 pub unsafe fn sift_rs_rank_exec(
     st: *mut RankState,

@@ -550,10 +550,9 @@ pub unsafe fn vmc_clear_page_cb(arg: *mut c_void, base: u64, words: *const u64) 
     vm_op(&mut io).is_ok() && io.b0
 }
 pub(crate) unsafe fn vmc_clear_ranges_end(arg: *mut VmClearRangesCtx) {
-    if arg.is_null() {
+    let Some(mut c) = (unsafe { sift_pg_base::guard::take_raw_box(arg) }) else {
         return;
-    }
-    let mut c = unsafe { Box::from_raw(arg) };
+    };
     if c.vmbuf != 0 {
         let _ = vm_op(&mut CSiftF2PgIo {
             p0: c.rel.cast(),

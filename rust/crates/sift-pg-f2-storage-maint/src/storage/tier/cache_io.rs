@@ -342,11 +342,7 @@ unsafe fn stage_take(stage: *mut CTierReadStage) -> Option<Box<StagedChunks>> {
     unsafe {
         let raw = (*stage)._a as usize as *mut StagedChunks;
         *stage = CTierReadStage::default();
-        if raw.is_null() {
-            None
-        } else {
-            Some(Box::from_raw(raw))
-        }
+        sift_pg_base::guard::take_raw_box(raw)
     }
 }
 pub(crate) fn be_get(

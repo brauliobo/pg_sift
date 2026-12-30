@@ -365,10 +365,9 @@ pub(crate) unsafe fn sift_rs_two_stream_par_flush(
 }
 pub(crate) unsafe fn sift_two_stream_par_close(par: *mut StreamParState) {
     unsafe {
-        if par.is_null() {
+        let Some(state) = sift_pg_base::guard::take_raw_box(par) else {
             return;
-        }
-        let state = Box::from_raw(par);
+        };
         if state.started {
             stream_stop_cb((&raw const *state).cast_mut().cast());
             crate::f2::scope::unnest::two_plan::helpers::two_par_pool_drain();

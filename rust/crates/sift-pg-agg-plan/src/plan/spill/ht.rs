@@ -44,11 +44,6 @@ pub(crate) struct RsGenKey {
     cx: *mut HostMemCtx,
     vcx: *mut c_void,
 }
-unsafe extern "C" fn drop_genkey_table(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<GenKeyTable>()) });
-    }
-}
 pub fn sift_genkey_supported(typid: u32) -> bool {
     rs_out(|| genkey_supported(typid))
 }
@@ -68,8 +63,8 @@ pub fn genkey_new_res(
         sift_pg_base::req!(ca::Type; oid0: typid, arg0: finfos.cast(), arg1: cx.cast()).run()?;
     let k =
         pg_alloc_cx(cx, size_of::<RsGenKey>(), align_of::<RsGenKey>(), true)?.cast::<RsGenKey>();
-    let tbl = Box::into_raw(Box::new(GenKeyTable::new()));
-    let owned = own_in_cx(cx, tbl.cast(), drop_genkey_table)?;
+    let (tbl, owned) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(cx, GenKeyTable::new()) }?;
+    let owned = owned.cast();
     let vcx = pg_mcxt_create(0, cx, c"sift generic key values")?;
     unsafe {
         *k = RsGenKey {

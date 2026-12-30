@@ -73,9 +73,7 @@ pub unsafe fn sift_rs_fold_idx_new(
     }))
 }
 pub unsafe extern "C" fn sift_rs_fold_idx_drop(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        let _ = unsafe { Box::from_raw(ptr.cast::<SiftRsFoldIdx>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<SiftRsFoldIdx>()) };
 }
 pub unsafe fn sift_rs_fold_idx_add(
     x: *mut SiftRsFoldIdx,

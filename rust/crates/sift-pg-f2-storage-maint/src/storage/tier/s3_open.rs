@@ -177,7 +177,7 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_submit(
             err,
         );
         if rc != SIFT_TIER_OK {
-            drop(Box::from_raw(raw));
+            sift_pg_base::guard::drop_raw_box(raw);
             return rc;
         }
         let mut inflight: c_int = 0;
@@ -220,11 +220,10 @@ pub(crate) unsafe fn sift_rs_s3_async_pop(
             popped_out.write(false);
             return Ok(());
         }
-        if ud.is_null() {
+        let Some(req) = sift_pg_base::guard::take_raw_box(ud.cast::<S3AsyncReq>()) else {
             popped_out.write(false);
             return Ok(());
-        }
-        let req = Box::from_raw(ud.cast::<S3AsyncReq>());
+        };
         if st_tier == SIFT_TIER_OK {
             st_tier = validate_range_response(&req.curl_req, &req.key, req.off, req.len, &mut terr);
             let code = req.curl_req.status as u16;
@@ -254,19 +253,18 @@ pub(crate) unsafe extern "C" fn sift_r3_s3_async_cancel(be: *mut CTierBackend, r
         if req.is_null() {
             return;
         }
-        let (b, r) = (
-            &*be.cast::<CS3Be>(),
-            Box::from_raw(req.cast::<S3AsyncReq>()),
-        );
+        let Some(r) = sift_pg_base::guard::take_raw_box(req.cast::<S3AsyncReq>()) else {
+            return;
+        };
+        let b = &*be.cast::<CS3Be>();
         sift_curl_multi_cancel(b.curl, r.xfer.cast());
     }
 }
 pub(crate) unsafe extern "C" fn sift_r3_s3_close(be: *mut CTierBackend) {
     unsafe {
-        if be.is_null() {
+        let Some(mut b) = sift_pg_base::guard::take_raw_box(be.cast::<CS3Be>()) else {
             return;
-        }
-        let mut b = Box::from_raw(be.cast::<CS3Be>());
+        };
         sift_curl_close(b.curl.cast());
         b.secret.as_bytes_mut().fill(0);
         b.token.as_bytes_mut().fill(0);

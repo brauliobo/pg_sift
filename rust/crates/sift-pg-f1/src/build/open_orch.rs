@@ -729,11 +729,10 @@ pub(crate) unsafe fn sift_rs_colb_open_finish(
     o: *mut ColOpenRs,
 ) -> Result<(), SiftError> {
     unsafe {
-        if o.is_null() {
+        let Some(mut ob) = sift_pg_base::guard::take_raw_box(o) else {
             return Ok(());
-        }
+        };
         let e = &*env;
-        let mut ob = Box::from_raw(o);
         for i in 0..(ob.g.n.max(0) as usize) {
             if !ob.cx[i].is_null() {
                 if ob.nrows[i] == 0 || open_mut(2) {

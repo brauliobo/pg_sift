@@ -23,9 +23,7 @@ pub type SiftSrcOpen = unsafe extern "C" fn(
     *const SiftAggBq,
 ) -> *mut SiftAggSource;
 unsafe extern "C" fn drop_fold_state(state: *mut SiftSrcFoldState) {
-    if !state.is_null() {
-        unsafe { drop(Box::from_raw(state.cast::<SrcFoldState>())) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(state.cast::<SrcFoldState>()) };
 }
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn sift_rs_srcfold_add_col(

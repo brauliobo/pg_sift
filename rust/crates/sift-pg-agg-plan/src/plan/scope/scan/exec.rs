@@ -179,12 +179,7 @@ pub fn scan_begin(node: *mut PgNode, estate: *mut PgNode, eflags: i32) -> Result
         } else {
             kty
         };
-        let raw = Box::into_raw(rt);
-        let _ = exec::own(
-            ps0.2,
-            raw.cast(),
-            (drop_scope_scan_rt as *const ()).cast_mut().cast(),
-        )?;
+        let (raw, _) = sift_pg_base::pg::mcxt::pg_own_box(ps0.2.cast(), *rt)?;
         let _ = exec::scope_shell(node, 1, raw.cast())?;
         Ok(())
     }

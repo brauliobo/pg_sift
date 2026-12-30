@@ -233,14 +233,9 @@ fn regfree_inner(re: *mut EmbedRegexT) {
         if re.is_null() {
             return;
         }
-        // SAFETY: `re` is non-null and writable.
-        let rx_ptr = unsafe { (*re).posix.cast::<Regex>() };
-        if !rx_ptr.is_null() {
-            // SAFETY: `rx_ptr` was created with `Box::into_raw` in `pg_regcomp`.
-            drop(unsafe { Box::from_raw(rx_ptr) });
-        }
-        // SAFETY: `re` is non-null and writable.
+        // SAFETY: `re` is non-null and writable; `(*re).posix` was created via `Box::into_raw`.
         unsafe {
+            sift_pg_base::guard::drop_raw_box((*re).posix.cast::<Regex>());
             (*re).magic = 0;
             (*re).posix = ptr::null_mut();
         }

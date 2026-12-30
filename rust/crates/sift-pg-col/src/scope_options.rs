@@ -34,9 +34,7 @@ pub unsafe fn sift_rs_scope_parse(
     }
 }
 pub unsafe fn sift_rs_scope_parsed_drop(p: *mut SiftRsScopeParsed) {
-    if !p.is_null() {
-        unsafe { drop(Box::from_raw(p)) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p) };
 }
 pub unsafe fn sift_rs_scope_parsed_len(p: *const SiftRsScopeParsed) -> c_int {
     unsafe { p.as_ref() }.map_or(0, |s| s.specs.len() as i32)

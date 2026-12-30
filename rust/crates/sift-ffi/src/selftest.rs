@@ -91,7 +91,8 @@ pub unsafe extern "C" fn sift_rs_selftest_handle_drop(ptr: *mut c_void) {
         return;
     }
     let _ = panic::catch_unwind(AssertUnwindSafe(|| {
-        let _boxed = unsafe { Box::from_raw(ptr.cast::<SelftestHandle>()) };
+        // SAFETY: `ptr` was created with `Box::into_raw` in `sift_rs_selftest_handle_new`.
+        unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<SelftestHandle>()) };
         HANDLE_LIVE.fetch_sub(1, Ordering::Relaxed);
         HANDLE_DROPPED.fetch_add(1, Ordering::Relaxed);
     }));

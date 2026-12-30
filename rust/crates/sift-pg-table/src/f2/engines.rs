@@ -129,9 +129,7 @@ pub fn sift_rs_f2_vac_batch_new() -> *mut F2VacDeadBatch {
     Box::into_raw(Box::new(F2VacDeadBatch::default()))
 }
 pub unsafe fn sift_rs_f2_vac_batch_free(b: *mut F2VacDeadBatch) {
-    if !b.is_null() {
-        let _ = unsafe { Box::from_raw(b) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(b) };
 }
 pub unsafe fn sift_rs_f2_vac_batch_push(
     b: *mut F2VacDeadBatch,

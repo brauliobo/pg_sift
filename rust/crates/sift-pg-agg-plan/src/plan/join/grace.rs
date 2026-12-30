@@ -655,9 +655,7 @@ pub fn sift_rs_gjoin_create(
     Box::into_raw(Box::new(GraceJoinHandle { inner }))
 }
 pub unsafe extern "C" fn sift_rs_gjoin_drop(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<GraceJoinHandle>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<GraceJoinHandle>()) };
 }
 pub unsafe fn sift_rs_gjoin_build(
     h: *mut GraceJoinHandle,

@@ -81,9 +81,7 @@ pub unsafe fn sift_rs_par_win_ring_new(
     Box::into_raw(state).cast()
 }
 pub unsafe extern "C" fn sift_rs_par_win_ring_drop(p: *mut c_void) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RsParWinRing>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsParWinRing>()) };
 }
 pub unsafe fn sift_rs_par_win_slot_clear(p: *mut RsParWinRing, slot_idx: u32) {
     let st = unsafe { &mut *p };

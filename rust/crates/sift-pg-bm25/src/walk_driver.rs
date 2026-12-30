@@ -30,10 +30,8 @@ pub fn sift_rs_lb_collect(
 }
 
 pub unsafe fn sift_rs_lb_drop(s: *mut RsBoundSession) {
-    if !s.is_null() {
-        // SAFETY: `s` was allocated via `Box::into_raw` in `sift_rs_lb_collect`.
-        drop(unsafe { Box::from_raw(s) });
-    }
+    // SAFETY: `s` was allocated via `Box::into_raw` in `sift_rs_lb_collect`.
+    unsafe { sift_pg_base::guard::drop_raw_box(s) };
 }
 
 pub fn sift_rs_lb_term(

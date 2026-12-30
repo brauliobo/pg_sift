@@ -564,7 +564,5 @@ pub(crate) fn sift_rs_f1_wide_dict_view(
     *nbytes_out = d.bytes.len();
 }
 pub(crate) unsafe fn sift_rs_f1_wide_dict_drop(dict: *mut RsWideDict) {
-    if !dict.is_null() {
-        drop(unsafe { Box::from_raw(dict) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(dict) };
 }

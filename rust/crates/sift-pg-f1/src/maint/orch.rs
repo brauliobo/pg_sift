@@ -96,9 +96,7 @@ pub(crate) unsafe fn sift_rs_mw_begin(
     Box::into_raw(w).cast()
 }
 pub(crate) unsafe extern "C" fn sift_rs_mw_free(w: *mut c_void) {
-    if !w.is_null() {
-        drop(unsafe { Box::from_raw(w.cast::<MergeWindowRs>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(w.cast::<MergeWindowRs>()) };
 }
 pub(crate) unsafe fn sift_rs_mw_take(
     w: *mut MergeWindowRs,

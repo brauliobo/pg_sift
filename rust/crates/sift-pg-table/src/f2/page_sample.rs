@@ -111,7 +111,9 @@ pub unsafe fn sift_rs_tbl_f2_page_end(pg_ptr: *mut SiftTblF2PageRs) {
     if pg_ptr.is_null() {
         return;
     }
-    let mut pg = unsafe { Box::from_raw(pg_ptr) };
+    let Some(mut pg) = (unsafe { sift_pg_base::guard::take_raw_box(pg_ptr) }) else {
+        return;
+    };
     page_clear_rows(&mut pg);
     let owner = pg.owner;
     drop(pg);

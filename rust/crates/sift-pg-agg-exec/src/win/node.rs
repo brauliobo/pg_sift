@@ -524,11 +524,10 @@ pub unsafe extern "C" fn sift_rs_pwt_win_end(
     unsafe {
         run_ffi(err, || {
             let p: *mut WindowState = u64_p(fast_state(opaque(node)));
-            if p.is_null() {
+            let Some(mut st) = sift_pg_base::guard::take_raw_box(p) else {
                 return Ok(());
-            }
+            };
             fast_set_state(opaque(node), u64_p(0));
-            let mut st = Box::from_raw(p);
             let r = window_release(&mut st);
             let rcx = st.row_cx;
             let _ = c_try(|| MemoryContextDelete(rcx));

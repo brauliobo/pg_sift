@@ -99,13 +99,10 @@ pub(crate) unsafe fn create(s: &CSiftWinxSpec) -> Result<Box<RsWinx>, SiftError>
     }
 }
 pub unsafe fn sift_rs_winx_drop(p: *mut RsWinx) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p) };
 }
 pub unsafe fn sift_rs_winx_drop_mem(p: *mut RsWinx) {
-    if !p.is_null() {
-        let mut w = unsafe { Box::from_raw(p) };
+    if let Some(mut w) = unsafe { sift_pg_base::guard::take_raw_box(p) } {
         w.pspill = ptr::null_mut();
         drop(w);
     }

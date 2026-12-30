@@ -104,9 +104,7 @@ impl Drop for TrackCtxRs {
     }
 }
 unsafe extern "C" fn trk_ctx_release_cb(state: *mut c_void) {
-    if !state.is_null() {
-        unsafe { drop(Box::from_raw(state.cast::<TrackCtxRs>())) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(state.cast::<TrackCtxRs>()) };
 }
 unsafe fn setup_target(
     cx: *mut sift_abi::HostMemCtx,
@@ -361,7 +359,7 @@ impl Drop for BusyGuard {
             ctx.busy = false;
             if ctx.recursive {
                 let rcx = ctx.cx;
-                drop(Box::from_raw(self.ctx));
+                sift_pg_base::guard::drop_raw_box(self.ctx);
                 leaf::f2r_delete_recursive(self.old_cx.cast(), rcx);
             }
             let _ = self.entry;
@@ -441,9 +439,7 @@ pub(super) unsafe fn trk_trigger_rust(
                 || (*ctx_ptr).cid != cur_cid
                 || (*ctx_ptr).epoch != stage_ep
             {
-                if !ctx_ptr.is_null() {
-                    drop(Box::from_raw(ctx_ptr));
-                }
+                sift_pg_base::guard::drop_raw_box(ctx_ptr);
                 let rc = sift_pg_base::guard::host_out(core::ptr::null_mut(), |output, eb| {
                     leaf::f2r_reset_track(entry, output, eb)
                 })?;

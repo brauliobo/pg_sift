@@ -157,6 +157,56 @@ pub unsafe fn free_opt<T>(p: *mut T) {
     }
 }
 
+/// Reclaims a `Box<T>` previously leaked via `Box::into_raw`, returning `None` if `p` is null.
+///
+/// # Safety
+/// When `p` is non-null, it must have been produced by `Box::into_raw` for `T`
+/// and must not be reclaimed or dereferenced again after this call.
+#[inline]
+pub unsafe fn take_raw_box<T: ?Sized>(p: *mut T) -> Option<Box<T>> {
+    if p.is_null() {
+        None
+    } else {
+        // SAFETY: caller guarantees `p` came from `Box::into_raw::<T>` and is uniquely owned.
+        Some(unsafe { Box::from_raw(p) })
+    }
+}
+
+/// Replaces `*slot` with null and reclaims the `Box<T>` it pointed to, returning `None` if null.
+///
+/// # Safety
+/// When `*slot` is non-null, it must have been produced by `Box::into_raw` for `T`
+/// and must not have another owning alias.
+#[inline]
+pub unsafe fn take_raw_box_opt<T>(slot: &mut *mut T) -> Option<Box<T>> {
+    let p = core::mem::replace(slot, core::ptr::null_mut());
+    // SAFETY: caller guarantees `p` came from `Box::into_raw::<T>` and is uniquely owned.
+    unsafe { take_raw_box(p) }
+}
+
+/// Drops a `Box<T>` previously leaked via `Box::into_raw` (no-op if null).
+///
+/// # Safety
+/// When `p` is non-null, it must have been produced by `Box::into_raw` for `T`
+/// and must not be dropped or dereferenced again after this call.
+#[inline]
+pub unsafe fn drop_raw_box<T: ?Sized>(p: *mut T) {
+    // SAFETY: caller upholds `take_raw_box` ownership contract.
+    drop(unsafe { take_raw_box(p) });
+}
+
+/// Atomically clears `*slot` to null and drops the `Box<T>` it pointed to (no-op if null),
+/// making double-free structurally impossible.
+///
+/// # Safety
+/// When `*slot` is non-null, it must have been produced by `Box::into_raw` for `T`
+/// and must not have another owning alias.
+#[inline]
+pub unsafe fn drop_raw_box_opt<T>(slot: &mut *mut T) {
+    // SAFETY: caller upholds `take_raw_box_opt` ownership contract.
+    drop(unsafe { take_raw_box_opt(slot) });
+}
+
 /// Writes `val` into `out` if non-null.
 ///
 /// # Safety

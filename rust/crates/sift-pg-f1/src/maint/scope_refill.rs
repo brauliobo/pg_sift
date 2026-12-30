@@ -119,8 +119,7 @@ pub unsafe fn sift_rs_maint_scope_run_end(
     eb: &mut SiftErrBuf,
 ) -> SiftStatus {
     let _f = || {
-        if !run_p.is_null() {
-            let r = unsafe { Box::from_raw(run_p.cast::<ScopeRunRs>()) };
+        if let Some(r) = unsafe { sift_pg_base::guard::take_raw_box(run_p.cast::<ScopeRunRs>()) } {
             let r1 = unsafe { host_mcxt_delete(r.cx) };
             let r2 = unsafe { host_mcxt_delete(r.slice) };
             r1.and(r2)?;

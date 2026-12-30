@@ -558,9 +558,7 @@ struct RsAggText {
     slot: *mut sift_abi::PgNode,
 }
 unsafe extern "C" fn drop_agg_text_mem(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        let _ = unsafe { Box::from_raw(ptr.cast::<RsAggText>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<RsAggText>()) };
 }
 fn empty_page_match() -> CSiftPageMatch {
     CSiftPageMatch {
@@ -915,7 +913,7 @@ pub unsafe fn sift_agg_text_close(ptr: *mut sift_abi::PgNode) {
                 core::ptr::null_mut(),
             )?;
             let (index, cx) = (t.index, t.cx);
-            drop(Box::from_raw(ptr.cast::<RsAggText>()));
+            sift_pg_base::guard::drop_raw_box(ptr.cast::<RsAggText>());
             leaf::close_index(index.cast(), ACCESS_SHARE_LOCK as u64)?;
             leaf::delete_context(cx)?;
             Ok(())

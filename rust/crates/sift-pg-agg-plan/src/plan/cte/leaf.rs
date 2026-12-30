@@ -118,19 +118,8 @@ pub fn with_cstr<T>(
 
 /// Registers a boxed Rust object with PG `CurrentMemoryContext` via `sift_rs_own`.
 fn own_in_pg_mcxt<T>(val: T) -> Result<PgPtr, SiftError> {
-    unsafe fn drop_box<T>(ptr: *mut sift_abi::PgNode) {
-        if !ptr.is_null() {
-            // SAFETY: `ptr` came from `Box::into_raw` in `own_in_pg_mcxt`.
-            let _ = unsafe { Box::from_raw(ptr.cast::<T>()) };
-        }
-    }
-    let raw = Box::into_raw(Box::new(val));
-    let drop_fn = drop_box::<T> as *const ();
-    if let Err(e) = pg::own(core::ptr::null_mut(), raw.cast(), drop_fn.cast_mut().cast()) {
-        // SAFETY: registration failed; reclaim allocation immediately.
-        let _ = unsafe { Box::from_raw(raw) };
-        return Err(e);
-    }
+    // SAFETY: null context registers on CurrentMemoryContext.
+    let (raw, _) = unsafe { sift_pg_base::pg::mcxt::pg_own_box(core::ptr::null_mut(), val) }?;
     Ok(PgPtr { raw: raw.cast() })
 }
 

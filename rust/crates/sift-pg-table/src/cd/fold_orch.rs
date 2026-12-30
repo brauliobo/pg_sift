@@ -400,8 +400,7 @@ pub unsafe extern "C" fn sift_tbl_cd_fo_open(
 }
 unsafe extern "C" fn fold_state_drop(ptr: *mut c_void) {
     unsafe {
-        if !ptr.is_null() {
-            let mut f = Box::from_raw(ptr.cast::<FoldState>());
+        if let Some(mut f) = sift_pg_base::guard::take_raw_box(ptr.cast::<FoldState>()) {
             trail_free(&mut f.trail);
             trail_free(&mut f.pre);
         }

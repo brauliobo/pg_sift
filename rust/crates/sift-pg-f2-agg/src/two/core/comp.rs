@@ -37,9 +37,7 @@ pub struct TwoGranSetBox {
     inner: TwoGranSet,
 }
 unsafe extern "C" fn gran_set_gone(arg: *mut c_void) {
-    if !arg.is_null() {
-        drop(unsafe { Box::from_raw(arg.cast::<TwoGranSetBox>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(arg.cast::<TwoGranSetBox>()) };
 }
 pub unsafe extern "C" fn two_preagg_gran_set_new(cx: *mut HostMemCtx) -> *mut c_void {
     let mut out = ptr::null_mut();

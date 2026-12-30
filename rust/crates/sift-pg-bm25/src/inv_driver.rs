@@ -60,10 +60,8 @@ pub fn sift_rs_ib_new(
 }
 
 pub unsafe fn sift_rs_ib_drop(b: *mut RsInvBuf) {
-    if !b.is_null() {
-        // SAFETY: `b` was allocated via `Box::into_raw` in `sift_rs_ib_new`.
-        drop(unsafe { Box::from_raw(b) });
-    }
+    // SAFETY: `b` was allocated via `Box::into_raw` in `sift_rs_ib_new`.
+    unsafe { sift_pg_base::guard::drop_raw_box(b) };
 }
 
 pub fn sift_rs_ib_f21(b: &mut RsInvBuf, f21: bool, seg_postings: u64, blob_max: u64) {

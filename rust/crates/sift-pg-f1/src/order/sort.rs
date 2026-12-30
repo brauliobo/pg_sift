@@ -321,10 +321,9 @@ pub(crate) unsafe fn colsort_next_impl(
 }
 pub unsafe fn colsort_end_impl(ptr: *mut SiftColSorterRust) -> Result<(), SiftError> {
     unsafe {
-        if ptr.is_null() {
+        let Some(mut s) = sift_pg_base::guard::take_raw_box(ptr.cast::<SiftColSorterRust>()) else {
             return Ok(());
-        }
-        let mut s = Box::from_raw(ptr.cast::<SiftColSorterRust>());
+        };
         let _ = sift_r3_sort_pg_ts_end(s.pg_ts, false);
         if let Some(ref mut rg) = s.ranges {
             for rf in &mut rg.files {

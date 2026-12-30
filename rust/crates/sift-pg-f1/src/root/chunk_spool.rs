@@ -146,7 +146,7 @@ pub(crate) fn close_spool_inner(s: *mut SiftChunkSpoolRs) -> Result<(), SiftErro
         }
         let (file, cxt, slot) = ((*s).file, (*s).cxt, (*s).drop_slot);
         sift_cpg_mcxt_disarm_drop(slot.cast());
-        drop(Box::from_raw(s));
+        sift_pg_base::guard::drop_raw_box(s);
         if !file.is_null() {
             sift_pg_base::host_result!(sift_cpg_buffile_close(file.cast()))?;
         }
@@ -581,7 +581,7 @@ pub unsafe fn sift_rs_chunkplan_make(
         #[cfg(not(feature = "testing"))]
         let (tlayer, tunb, tchunk) = (0, false, 0);
         let zero_pol = SiftCcPolicy::default();
-        let plan_box = Box::into_raw(Box::new(SiftChunkPlanRs {
+        let mut plan_box = Box::new(SiftChunkPlanRs {
             sc,
             pol: vec![zero_pol; ncols],
             str_cols: str_cols.clone(),
@@ -600,10 +600,10 @@ pub unsafe fn sift_rs_chunkplan_make(
                 layer: 0,
             },
             drop_slot: ptr::null_mut(),
-        }));
+        });
         let _ = sift_cpg_mcxt_switch(tcx);
         let mut host = PlanHostDirect {
-            plan: plan_box,
+            plan: &raw mut *plan_box,
             rref,
         };
         let built = ChunkPlanState::build(
@@ -619,27 +619,20 @@ pub unsafe fn sift_rs_chunkplan_make(
         );
         let _ = sift_cpg_mcxt_switch(caller);
         let del_res = host_mcxt_delete(tcx);
-        let built = match built {
-            Ok(v) => v,
-            Err(e) => {
-                drop(Box::from_raw(plan_box));
-                return Err(e);
-            }
-        };
+        let built = built?;
         del_res?;
         match built {
             Some(st) => {
-                (*plan_box).chunk_rows = st.chunk_rows;
-                (*plan_box).mem_cap = st.mem_cap;
-                (*plan_box).dict_cap = st.dict_cap;
-                (*plan_box).state = st;
+                plan_box.chunk_rows = st.chunk_rows;
+                plan_box.mem_cap = st.mem_cap;
+                plan_box.dict_cap = st.dict_cap;
+                plan_box.state = st;
                 #[cfg(feature = "testing")]
                 {
                     gucs::SIFT_TEST_COL_SPOOL_USED_ROWS
-                        .store((*plan_box).chunk_rows as i32, Ordering::Relaxed);
+                        .store(plan_box.chunk_rows as i32, Ordering::Relaxed);
                 }
-                let (owned_plan, slot) =
-                    crate::pg::mcxt::pg_own_box(caller, *Box::from_raw(plan_box))?;
+                let (owned_plan, slot) = crate::pg::mcxt::pg_own_box(caller, *plan_box)?;
                 (*owned_plan).drop_slot = slot.cast();
                 *out = owned_plan.cast();
             }
@@ -648,7 +641,6 @@ pub unsafe fn sift_rs_chunkplan_make(
                 {
                     gucs::SIFT_TEST_COL_SPOOL_USED_ROWS.store(0, Ordering::Relaxed);
                 }
-                drop(Box::from_raw(plan_box));
                 *out = ptr::null_mut();
             }
         }

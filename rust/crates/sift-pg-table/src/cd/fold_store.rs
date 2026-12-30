@@ -81,9 +81,7 @@ pub unsafe fn sift_rs_fold_store_visits(
     (*searches, *splits) = (found, split);
 }
 pub unsafe fn sift_rs_fold_store_free(ptr: *mut PgFoldStore) {
-    if !ptr.is_null() {
-        let _ = unsafe { Box::from_raw(ptr) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr) };
 }
 pub unsafe fn sift_rs_fold_store_want_add(
     ptr: *mut PgFoldStore,

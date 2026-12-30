@@ -702,10 +702,9 @@ pub unsafe fn sift_rs_scope_merge_emit_counted(
     nkeys_out: *mut i64,
 ) -> Result<(), sift_host::SiftError> {
     sift_pg_base::guard::call_host(|err| unsafe {
-        if merge.is_null() {
+        let Some(mut state) = sift_pg_base::guard::take_raw_box(merge) else {
             return SiftStatus::Ok;
-        }
-        let mut state = Box::from_raw(merge);
+        };
         let st = if state.spilled {
             crate::status_of(err, emit_spilled(&mut state, emit_fn, arg, nkeys_out))
         } else {
@@ -717,10 +716,8 @@ pub unsafe fn sift_rs_scope_merge_emit_counted(
 }
 pub unsafe fn sift_scope_merge_free(merge: *mut ScopeMergeState) {
     unsafe {
-        if merge.is_null() {
-            return;
+        if let Some(state) = sift_pg_base::guard::take_raw_box(merge) {
+            pg_merge_ctx_free(state.pg_ctx.cast());
         }
-        let state = Box::from_raw(merge);
-        pg_merge_ctx_free(state.pg_ctx.cast());
     }
 }

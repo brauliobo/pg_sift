@@ -36,10 +36,8 @@ pub fn sift_rs_ks_read_open(
 }
 
 pub unsafe fn sift_rs_ks_read_drop(r: *mut RsKeySpoolRead) {
-    if !r.is_null() {
-        // SAFETY: `r` was allocated via `Box::into_raw` in `sift_rs_ks_read_open`.
-        drop(unsafe { Box::from_raw(r) });
-    }
+    // SAFETY: `r` was allocated via `Box::into_raw` in `sift_rs_ks_read_open`.
+    unsafe { sift_pg_base::guard::drop_raw_box(r) };
 }
 
 pub fn sift_rs_ks_read_group(
@@ -69,10 +67,8 @@ pub fn sift_rs_pos_cache_new() -> *mut RsPosCache {
 }
 
 pub unsafe fn sift_rs_pos_cache_drop(c: *mut RsPosCache) {
-    if !c.is_null() {
-        // SAFETY: `c` was allocated via `Box::into_raw` in `sift_rs_pos_cache_new`.
-        drop(unsafe { Box::from_raw(c) });
-    }
+    // SAFETY: `c` was allocated via `Box::into_raw` in `sift_rs_pos_cache_new`.
+    unsafe { sift_pg_base::guard::drop_raw_box(c) };
 }
 
 pub unsafe fn sift_rs_pos_get(
@@ -110,10 +106,8 @@ pub unsafe fn sift_rs_pr_open(meta: PosMeta, inline_pos: *const u8) -> *mut RsPo
 }
 
 pub unsafe fn sift_rs_pr_drop(r: *mut RsPosReader) {
-    if !r.is_null() {
-        // SAFETY: `r` was allocated via `Box::into_raw` in `sift_rs_pr_open`.
-        drop(unsafe { Box::from_raw(r) });
-    }
+    // SAFETY: `r` was allocated via `Box::into_raw` in `sift_rs_pr_open`.
+    unsafe { sift_pg_base::guard::drop_raw_box(r) };
 }
 
 pub fn sift_rs_pr_next<'a>(

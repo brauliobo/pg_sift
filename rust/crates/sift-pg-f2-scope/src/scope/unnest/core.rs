@@ -112,9 +112,7 @@ pub fn sift_rs_xtest_new(ntests: i32) -> *mut c_void {
     Box::into_raw(Box::new(XTestEngine::new(ntests.max(0) as usize))).cast()
 }
 pub unsafe fn sift_rs_xtest_drop(ptr: *mut XTestEngine) {
-    if !ptr.is_null() {
-        drop(unsafe { Box::from_raw(ptr) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr) };
 }
 pub unsafe fn sift_rs_xtest_item_begin(ptr: *mut XTestEngine, k: i32, stream: i32, nparts: i32) {
     if ptr.is_null() || k < 0 || stream < 0 || nparts <= 0 {

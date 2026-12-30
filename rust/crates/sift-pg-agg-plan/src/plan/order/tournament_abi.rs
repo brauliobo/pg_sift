@@ -55,9 +55,7 @@ pub unsafe fn sift_rs_tourn_create(
     unsafe { crate::guard::run_ffi(err, _f) }
 }
 pub unsafe extern "C" fn sift_rs_tourn_drop(t: *mut c_void) {
-    if !t.is_null() {
-        unsafe { drop(Box::from_raw(t.cast::<SiftRsTournament>())) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(t.cast::<SiftRsTournament>()) };
 }
 pub unsafe fn sift_rs_tourn_stats(t: *mut SiftRsTournament) -> *mut SiftTournStats {
     unsafe { t.as_mut() }.map_or(ptr::null_mut(), |tr| &raw mut tr.st)

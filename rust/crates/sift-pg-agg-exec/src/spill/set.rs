@@ -151,13 +151,10 @@ pub unsafe fn sift_rs_spill_create(cx: *mut HostMemCtx, nparts: u32) -> *mut RsS
     Box::into_raw(s)
 }
 pub unsafe fn sift_rs_spill_drop(p: *mut RsSpillSet) {
-    if !p.is_null() {
-        drop(unsafe { Box::from_raw(p.cast::<RsSpillSet>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p) };
 }
 pub unsafe fn sift_rs_spill_drop_mem(p: *mut RsSpillSet) {
-    if !p.is_null() {
-        let mut s = unsafe { Box::from_raw(p.cast::<RsSpillSet>()) };
+    if let Some(mut s) = unsafe { sift_pg_base::guard::take_raw_box(p) } {
         s.file.fill(ptr::null_mut());
         drop(s);
     }

@@ -312,10 +312,9 @@ unsafe extern "C" fn topn_fetch_tramp(
 unsafe extern "C" fn topn_close_tramp(src: *mut c_void) {
     unsafe {
         pg_global::result(|| {
-            if src.is_null() {
+            let Some(s) = sift_pg_base::guard::take_raw_box(src.cast::<TopNSrc>()) else {
                 return Ok(());
-            }
-            let s = Box::from_raw(src.cast::<TopNSrc>());
+            };
             let mut rfe = pg_leaf!(RootPage; i32s_0: 7, p0: s.fetch, b0: true);
             let mut rsl = pg_leaf!(RootPage; i32s_0: 7, p0: s.slot, b1: true);
             let _ = rfe.try_call();

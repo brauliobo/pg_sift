@@ -320,12 +320,12 @@ impl Host for CAbiHost {
     }
     fn xlog_finish(&self, xlog: XlogHandle) -> Result<u64, SiftError> {
         unsafe {
-            if xlog.0 == 0 {
+            let Some(mut tx) = crate::guard::take_raw_box(xlog.0 as usize as *mut CAbiXlogTx)
+            else {
                 return Err(SiftError::invariant(
                     "xlog_finish called with null XlogHandle",
                 ));
-            }
-            let mut tx = Box::from_raw(xlog.0 as usize as *mut CAbiXlogTx);
+            };
             let mut eb = SiftErrBuf::default();
             let st = sift_host_xlog_finish(tx.xlog, &mut eb);
             sift_host_buf_release_batch(tx.bufs.as_mut_ptr(), tx.len as u32);
@@ -338,10 +338,10 @@ impl Host for CAbiHost {
     }
     fn xlog_abort(&self, xlog: XlogHandle) {
         unsafe {
-            if xlog.0 == 0 {
+            let Some(mut tx) = crate::guard::take_raw_box(xlog.0 as usize as *mut CAbiXlogTx)
+            else {
                 return;
-            }
-            let mut tx = Box::from_raw(xlog.0 as usize as *mut CAbiXlogTx);
+            };
             sift_host_xlog_abort(tx.xlog);
             sift_host_buf_release_batch(tx.bufs.as_mut_ptr(), tx.len as u32);
         }

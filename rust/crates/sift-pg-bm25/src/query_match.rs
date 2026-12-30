@@ -345,9 +345,7 @@ pub unsafe fn sift_rs_doc_open(
     Ok(())
 }
 pub unsafe extern "C" fn sift_rs_doc_drop(d: *mut c_void) {
-    if !d.is_null() {
-        let _ = unsafe { Box::from_raw(d.cast::<RsDoc>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(d.cast::<RsDoc>()) };
 }
 pub unsafe fn sift_doc_ntokens(d: *const RsDoc) -> c_int {
     unsafe { d.as_ref() }.map_or(0, |doc| doc.toks.len() as i32)

@@ -14,7 +14,7 @@ use crate::plan::scope::pg_leaf::{
     guc_snapshot, lappend, list_len, list_nth, pg_alloc_typed, pg_free, scope_pg_call, u2p,
 };
 use crate::plan::scope::plan_path::emit::sift_agg_scope_parts_kept;
-use core::ffi::{c_char, c_int, c_void};
+use core::ffi::{c_char, c_int};
 use core::ptr;
 use sift_abi::agg::{SVEC_DATUM, SVEC_F64, SVEC_I32, SVEC_I64};
 use sift_abi::{SiftErrBuf, SiftStatus};
@@ -103,11 +103,6 @@ pub struct ScopeScanRt {
     join: f64,
     pairs: f64,
     fallback: *const c_char,
-}
-unsafe extern "C" fn drop_scope_scan_rt(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        drop(unsafe { Box::from_raw(ptr.cast::<ScopeScanRt>()) });
-    }
 }
 #[inline]
 fn fmix64(mut k: u64) -> u64 {

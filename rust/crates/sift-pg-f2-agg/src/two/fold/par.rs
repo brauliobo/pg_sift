@@ -128,9 +128,7 @@ pub(crate) struct TwoPreaggBatchBox {
     pub cx_pool: Vec<*mut HostMemCtx>,
 }
 pub(super) unsafe extern "C" fn two_batch_gone(arg: *mut c_void) {
-    if !arg.is_null() {
-        drop(unsafe { Box::from_raw(arg.cast::<TwoPreaggBatchBox>()) });
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(arg.cast::<TwoPreaggBatchBox>()) };
 }
 #[inline(always)]
 pub(crate) unsafe fn two_agg_desc_at(

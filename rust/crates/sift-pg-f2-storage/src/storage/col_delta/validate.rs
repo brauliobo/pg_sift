@@ -676,10 +676,9 @@ pub unsafe extern "C" fn sift_cdi_validation_begin(
 }
 pub unsafe extern "C" fn sift_cdi_validation_end(c: *mut SiftCdiValidation) {
     unsafe {
-        if c.is_null() {
+        let Some(mut val) = sift_pg_base::guard::take_raw_box(c) else {
             return;
-        }
-        let mut val = Box::from_raw(c);
+        };
         let membership =
             val.slabs.resident_bytes() + val.heads.resident_bytes() + 2 * size_of::<RemapPages>();
         val.note_peak();

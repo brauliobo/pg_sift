@@ -44,9 +44,8 @@ impl FetchStateRs {
 }
 unsafe extern "C" fn ft_drop_cb(arg: *mut c_void) {
     unsafe {
-        if !arg.is_null() {
+        if let Some(mut f) = sift_pg_base::guard::take_raw_box(arg.cast::<FetchStateRs>()) {
             sift_rs_f2_snap_key_drop(arg);
-            let mut f = Box::from_raw(arg.cast::<FetchStateRs>());
             if !f.held {
                 f.drop_gb();
             }
@@ -91,7 +90,7 @@ fn ft_new(
     let mut ceb = SiftErrBuf::default();
     let st = unsafe { sift_host_mcxt_register_cb(par, ft_drop_cb, rs.cast(), &mut ceb) };
     if st != SiftStatus::Ok {
-        unsafe { drop(Box::from_raw(rs)) };
+        unsafe { sift_pg_base::guard::drop_raw_box(rs) };
         return Err(crate::guard::err_from_buf(st, &ceb));
     }
     let fr = unsafe { &mut *rs };

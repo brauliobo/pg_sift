@@ -222,10 +222,9 @@ pub unsafe fn sift_f2d_compact_ranges_begin_try(
     })
 }
 pub unsafe fn sift_f2d_compact_ranges_end(ranges: *mut CompactRanges) {
-    if ranges.is_null() {
+    let Some(r) = (unsafe { sift_pg_base::guard::take_raw_box(ranges) }) else {
         return;
-    }
-    let r = unsafe { Box::from_raw(ranges.cast::<CompactRanges>()) };
+    };
     unsafe { crate::f2::storage::l0::rowbuf::sift_r3_rb_ctx_delete(r.cx) };
 }
 unsafe fn range_part_marks<'a>(

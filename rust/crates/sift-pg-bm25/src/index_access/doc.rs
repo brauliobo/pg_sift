@@ -316,10 +316,9 @@ unsafe extern "C" fn attr_fetch_cb(
 }
 unsafe extern "C" fn attr_close_cb(arg: *mut c_void) {
     unsafe {
-        if arg.is_null() {
+        let Some(h) = sift_pg_base::guard::take_raw_box(arg.cast::<HeapAttrState>()) else {
             return;
-        }
-        let h = Box::from_raw(arg.cast::<HeapAttrState>());
+        };
         attr_src_close_rs(h.heap, h.slot);
     }
 }

@@ -349,10 +349,9 @@ fn release_dev(vk: &mut SiftVk) {
     }
 }
 pub unsafe extern "C" fn sift_vk_close(vk: *mut SiftVk) {
-    if vk.is_null() {
+    let Some(mut b) = (unsafe { sift_pg_base::guard::take_raw_box(vk) }) else {
         return;
-    }
-    let mut b = unsafe { Box::from_raw(vk) };
+    };
     let old = sigs_block();
     if b.inflight {
         settle_all(&mut b);

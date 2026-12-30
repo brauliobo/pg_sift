@@ -132,9 +132,7 @@ impl RsSipState {
     }
 }
 unsafe extern "C" fn drop_sip_state_mem(p: *mut c_void) {
-    if !p.is_null() {
-        let _ = unsafe { Box::from_raw(p.cast::<RsSipState>()) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(p.cast::<RsSipState>()) };
 }
 /* ---- Shared public SIP helpers ---- */
 pub fn sip_emit_row_impl(
@@ -614,7 +612,7 @@ pub unsafe extern "C" fn sift_ile_sip_end(node: *mut sift_abi::PgCustomScanState
                 leaf::disown(st.own)?;
             }
             leaf::set_scan(node.cast(), ptr::null_mut())?;
-            drop(Box::from_raw(rsp));
+            sift_pg_base::guard::drop_raw_box(rsp);
             Ok(())
         })
     }

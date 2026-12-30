@@ -105,9 +105,7 @@ pub unsafe fn sift_rs_mc_gens_snapshot(
     n as c_int
 }
 pub unsafe fn sift_rs_mc_gens_free(ptr: *mut McGenTracker<*mut c_void>) {
-    if !ptr.is_null() {
-        let _ = unsafe { Box::from_raw(ptr) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr) };
 }
 pub unsafe fn sift_rs_mc_gens_len(ptr: *const McGenTracker<*mut c_void>) -> c_int {
     unsafe { ptr.as_ref() }.map_or(0, |t| t.len() as c_int)

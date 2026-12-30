@@ -168,7 +168,7 @@ pub unsafe fn sift_rs_bw_walk_partdir(
 pub unsafe fn sift_rs_bw_free_entries(ptr: *mut SiftPartitionEntry, n: i32) {
     if !ptr.is_null() && n > 0 {
         let slice = core::ptr::slice_from_raw_parts_mut(ptr, n as usize);
-        drop(unsafe { Box::from_raw(slice) });
+        unsafe { sift_pg_base::guard::drop_raw_box(slice) };
     }
 }
 

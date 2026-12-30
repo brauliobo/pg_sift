@@ -437,7 +437,7 @@ pub unsafe fn sift_rs_gpu_f2_plan(
         let st =
             sift_r3_gpu_plan_cx_create(mcxt, pv_raw.cast(), &mut plan_cx, &mut load_cx, &mut eb);
         if !st.is_ok() {
-            drop(Box::from_raw(pv_raw));
+            sift_pg_base::guard::drop_raw_box(pv_raw);
             return Err(SiftError::from_err_buf(st, &eb));
         }
         let (p, pv) = (&mut *p_ptr, &mut *pv_raw);

@@ -164,9 +164,7 @@ pub unsafe fn sift_rs_gpu_build_cpu_rows(
     }
 }
 pub unsafe extern "C" fn sift_rs_gpu_drop_cpu_rows(ptr: *mut c_void) {
-    if !ptr.is_null() {
-        unsafe { drop(Box::from_raw(ptr.cast::<Vec<CpuGranule>>())) };
-    }
+    unsafe { sift_pg_base::guard::drop_raw_box(ptr.cast::<Vec<CpuGranule>>()) };
 }
 pub unsafe extern "C" fn sift_rs_gpu_cpu_rows_cb(
     arg: *const c_void,
