@@ -5,12 +5,12 @@ sift-pg-agg-exec	3649	3507
 sift-pg-agg-plan	5221	2326
 sift-pg-agg-plan-cold	153	127
 sift-pg-base	266	265
-sift-pg-bm25	2793	1974
+sift-pg-bm25	2793	1966
 sift-pg-col	1390	947
 sift-pg-core	929	965
 sift-pg-f1	7113	4134
 sift-pg-f2-agg	3328	2545
-sift-pg-f2-scope	1274	769
+sift-pg-f2-scope	1269	769
 sift-pg-f2-scope-maint	6931	5139
 sift-pg-f2-storage	7794	5593
 sift-pg-f2-storage-maint	697	297
